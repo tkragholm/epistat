@@ -17,10 +17,12 @@
 //!
 //! # fn main() -> Result<(), Box<dyn std::error::Error>> {
 //! let new_person = [true, false, false, true];
-//! let start = [1, 4, 20, 1];
-//! let end = [5, 9, 22, 3];
+//! let start = DateCol::unix(&[1, 4, 20, 1])?;
+//! let end = DateCol::unix(&[5, 9, 22, 3])?;
 //! let spans = merge_sorted_spans(&new_person, &start, &end, 0)?;
-//! assert_eq!(spans.bounds(&start, &end)?, (vec![1, 20, 1], vec![9, 22, 3]));
+//! let (first, last) = spans.bounds(&start, &end)?;
+//! let unix = |days: Vec<Day>| days.iter().map(|d| d.unix_days()).collect::<Vec<_>>();
+//! assert_eq!((unix(first), unix(last)), (vec![1, 20, 1], vec![9, 22, 3]));
 //! # Ok(())
 //! # }
 //! ```
@@ -106,11 +108,13 @@
 //!
 //! # Conventions
 //!
-//! Date columns are counts of days since 1970-01-01 as `i64`, the type
-//! registers deliver and Arrow's `Date32` widens to; a single date is an
-//! `epistat_core::Day` ([`Day`]), which names its epoch. SAS dates, days since
-//! 1960-01-01, enter through `Day::from_sas_days` or `Day::from_sas_column`,
-//! never as bare `i64`. Row numbers and
+//! A date column is a [`DateCol`], made with its epoch named:
+//! `DateCol::unix` for days since 1970-01-01, `DateCol::sas` for SAS days
+//! since 1960-01-01, `DateCol::unix_i32` for Arrow's `Date32`. A null marks
+//! a missing date where the function's documentation gives it a meaning, and
+//! is refused elsewhere. A single date is a [`Day`], which is made with its
+//! epoch named too, so SAS and Unix days cannot be mixed. Dates a function
+//! returns are [`Day`]s. Row numbers and
 //! component numbers are `u32`, and a function that takes more rows than that
 //! refuses them. Every function returns results that depend only on its
 //! inputs, never on a thread count or hash order.
@@ -123,11 +127,11 @@
 //!
 //! | at the root | canonical path |
 //! |---|---|
-//! | [`Error`], [`RegisterError`], [`CodeItemProblem`], [`CrosswalkProblem`], [`PedigreeProblem`] | `error` (private module, named at the root only) |
+//! | [`Error`], [`CodeItemProblem`], [`CrosswalkProblem`], [`PedigreeProblem`] | `error` (private module, named at the root only) |
 //! | [`CpiTable`], `DENMARK_ANNUAL_CPI` | [`cpi`] |
 //! | [`AgeRule`], [`LeapBirthday`], [`age_at`], [`age_in_years`], [`birthday_on_age`] | [`age`] |
 //! | [`Icd10Chapter`], [`NormalizedDiagnosis`], [`UnknownChapter`], [`icd10_chapter_label`], [`normalize_diagnosis_code`] | [`icd10`] |
-//! | [`SAS_EPOCH_OFFSET_DAYS`], [`SAS_EPOCH_OFFSET_SECONDS`], [`YearOverlap`], [`YearOverlapOptions`], [`add_months`], [`add_years`], [`calendar_year_overlaps`], [`calendar_year_overlaps_with`], [`civil_from_days`], [`day_from_sas_seconds`], [`days_from_civil`], [`dominant_year`], [`overlap_weighted_mean`], [`sas_seconds_to_unix`], [`unix_seconds_to_sas`], [`year_from_days`] | [`person_time`] |
+//! | [`EmptyYears`], [`SAS_EPOCH_OFFSET_DAYS`], [`SAS_EPOCH_OFFSET_SECONDS`], [`YearOverlap`], [`YearOverlapOptions`], [`add_months`], [`add_years`], [`calendar_year_overlaps`], [`civil_from_days`], [`day_from_sas_seconds`], [`days_from_civil`], [`dominant_year`], [`overlap_weighted_mean`], [`sas_seconds_to_unix`], [`unix_seconds_to_sas`], [`year_from_days`] | [`person_time`] |
 //! | [`connected_components`] | [`relations`] |
 //! | [`MergedSpans`], [`merge_sorted_spans`] | [`spans`] |
 //!
@@ -159,6 +163,7 @@ pub mod costs;
 pub mod cpi;
 #[cfg(feature = "denmark")]
 pub mod education;
+mod dates;
 mod error;
 pub mod events;
 pub mod exposure;
@@ -197,32 +202,16 @@ pub use cpi::CpiTable;
 pub use cpi::DENMARK_ANNUAL_CPI;
 pub use error::{CodeItemProblem, CrosswalkProblem, Error, PedigreeProblem};
 
-/// The name of the error before it was shared with the other crates' naming.
-#[doc(hidden)]
-#[deprecated(
-    since = "0.2.0",
-    note = "use `epistat_register::Error`; removed in 0.3.0"
-)]
-pub type RegisterError = Error;
-
 pub use epistat_core::Day;
 pub use icd10::{
     Icd10Chapter, NormalizedDiagnosis, UnknownChapter, icd10_chapter_label,
     normalize_diagnosis_code, strip_register_prefix,
 };
 pub use person_time::{
-    SAS_EPOCH_OFFSET_DAYS, SAS_EPOCH_OFFSET_SECONDS, YearOverlap, YearOverlapOptions, add_months,
-    add_years, calendar_year_overlaps, calendar_year_overlaps_with, civil_from_days,
-    day_from_sas_seconds, days_from_civil, dominant_year, overlap_weighted_mean,
-    sas_seconds_to_unix, unix_seconds_to_sas, year_from_days,
-};
-#[expect(
-    deprecated,
-    reason = "the 0.1 paths of the SAS date functions stay for one release"
-)]
-pub use person_time::{
-    civil_from_days_sas, civil_from_sas_seconds, days_from_civil_sas, sas_days_to_unix,
-    unix_days_to_sas,
+    EmptyYears, SAS_EPOCH_OFFSET_DAYS, SAS_EPOCH_OFFSET_SECONDS, YearOverlap, YearOverlapOptions,
+    add_months, add_years, calendar_year_overlaps, civil_from_days, day_from_sas_seconds,
+    days_from_civil, dominant_year, overlap_weighted_mean, sas_seconds_to_unix,
+    unix_seconds_to_sas, year_from_days,
 };
 pub use relations::connected_components;
 pub use spans::{MergedSpans, merge_sorted_spans};
@@ -230,7 +219,8 @@ pub use spans::{MergedSpans, merge_sorted_spans};
 // Types of other crates that the public signatures name, so that a caller
 // needs no second dependency, and no second version of one, to use them.
 pub use epistat_core::{
-    Classify, Coefficients, ErrorKind, Glance, InputError, Level, VarianceKind,
+    Classify, Coefficients, Concept, DateCol, Epoch, ErrorKind, FitError, FitPolicy, Glance,
+    InputError, Level, VarianceKind,
 };
 pub use epistat_optim::Error as OptimError;
 
@@ -248,7 +238,7 @@ pub use epistat_optim::Error as OptimError;
 pub mod prelude {
     pub use crate::lexis::{Cuts, Split};
     pub use crate::{
-        AgeRule, CpiTable, Day, Icd10Chapter, LeapBirthday, MergedSpans, NormalizedDiagnosis,
+        AgeRule, CpiTable, DateCol, Day, Icd10Chapter, LeapBirthday, MergedSpans, NormalizedDiagnosis,
         YearOverlap, age, age_at, age_in_years, birthday_on_age, calendar_year_overlaps, codes,
         comorbidity, connected_components, costs, cpi, events, exposure, icd10, intervals, lexis,
         merge_sorted_spans, normalize_diagnosis_code, pedigree, perinatal, person_time, pre2dup,

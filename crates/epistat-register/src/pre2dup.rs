@@ -102,14 +102,15 @@
 //!    second generation method (PRE2DUP). BMC Med Inform Decis Mak.
 //!    2015;15:21.
 
-use epistat_core::{Extensible, InputError, check};
+use epistat_core::{DateCol, Day, InputError, check};
 
 use crate::Error;
+use crate::dates;
 use crate::error::{csr, length, row_count};
-use crate::exposure::Pauses;
+use crate::exposure::{PauseDays, Pauses, pause_days};
 
 /// Purchases in CSR layout by person.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct Purchases<'a> {
     /// `person_offsets[p]..person_offsets[p + 1]` are the rows of person `p`.
     /// The rows of a person need not be sorted.
@@ -117,8 +118,8 @@ pub struct Purchases<'a> {
     /// The group of each row, an index into the parameters, or [`None`] for a
     /// row that belongs to no group.
     pub group: &'a [Option<u32>],
-    /// The day of each row.
-    pub day: &'a [i64],
+    /// The day of each row, with no null.
+    pub day: DateCol<'a>,
     /// The amount purchased in DDD, positive and finite, or [`None`] when the
     /// register has none.
     pub ddd: &'a [Option<f64>],
@@ -130,12 +131,20 @@ pub struct Purchases<'a> {
     pub typical_refill_days: &'a [Option<f64>],
 }
 
+/// [`Purchases`] with the days read as Unix days.
+struct PurchaseDays<'a> {
+    person_offsets: &'a [usize],
+    group: &'a [Option<u32>],
+    day: &'a [i64],
+    ddd: &'a [Option<f64>],
+    packages: &'a [f64],
+    typical_refill_days: &'a [Option<f64>],
+}
+
 /// The parameters of a drug group, the paper's ATC class parameters.
 ///
-/// No value has a default, since each depends on the drug. A literal names
-/// every field and ends in `..GroupParameters::UNSET`, whose fields are NaN,
-/// so a field left out is refused by [`drug_use_periods`] as
-/// `input.domain`, naming the field and the group.
+/// No value has a default, since each depends on the drug, so a literal
+/// names every field.
 ///
 /// ```
 /// use epistat_register::pre2dup::GroupParameters;
@@ -146,11 +155,12 @@ pub struct Purchases<'a> {
 ///     upper_ddd_per_day: 10.0,
 ///     min_period_days: 15.0,
 ///     max_refill_days: 120.0,
-///     ..GroupParameters::UNSET
 /// };
 /// assert!(statins.max_refill_days > 0.0);
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(deny_unknown_fields))]
 pub struct GroupParameters {
     /// The lower limit of the daily dose in DDD: a lower average ends a
     /// period.
@@ -164,56 +174,37 @@ pub struct GroupParameters {
     pub min_period_days: f64,
     /// The longest refill length allowed in continuous use, in days.
     pub max_refill_days: f64,
-    #[doc(hidden)]
-    pub _extensible: Extensible,
 }
 
-impl GroupParameters {
-    /// Every parameter NaN, the base of a literal: see the type's
-    /// documentation.
-    pub const UNSET: Self = Self {
-        lower_ddd_per_day: f64::NAN,
-        common_ddd_per_day: f64::NAN,
-        upper_ddd_per_day: f64::NAN,
-        min_period_days: f64::NAN,
-        max_refill_days: f64::NAN,
-        _extensible: Extensible::NEW,
-    };
+epistat_core::spec! {
+    /// The global parameters of the method. The defaults are the values of
+    /// Tanskanen et al. 2015, section 2.5.1 and 2.8: 300 days, 30 days, 10
+    /// DDD a day, 150 days, `DVAR = 0.5` and 0.2.
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    pub struct GlobalParameters {
+        optional {
+            /// The longest refill time within which temporal averages are
+            /// computed.
+            max_refill_for_average_days / get_max_refill_for_average_days: f64 = 300.0, r _;
+            /// The longest hospital stay added to the end of a period.
+            max_hospital_stay_days / get_max_hospital_stay_days: f64 = 30.0, r _;
+            /// The highest daily dose in DDD.
+            max_ddd_per_day / get_max_ddd_per_day: f64 = 10.0, r _;
+            /// The longest duration of a single purchase.
+            max_single_purchase_days / get_max_single_purchase_days: f64 = 150.0, r _;
+            /// The weight of the coefficient of variation in the refill
+            /// length, `DVAR`.
+            dvar / get_dvar: f64 = 0.5, r _;
+            /// The constant for imperfect adherence in a single purchase.
+            adherence / get_adherence: f64 = 0.2, r _;
+        }
+    }
 }
 
-/// The global parameters of the method. A literal that changes some of them
-/// ends in `..GlobalParameters::TANSKANEN_2015`.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct GlobalParameters {
-    /// The longest refill time within which temporal averages are computed.
-    pub max_refill_for_average_days: f64,
-    /// The longest hospital stay added to the end of a period.
-    pub max_hospital_stay_days: f64,
-    /// The highest daily dose in DDD.
-    pub max_ddd_per_day: f64,
-    /// The longest duration of a single purchase.
-    pub max_single_purchase_days: f64,
-    /// The weight of the coefficient of variation in the refill length,
-    /// `DVAR`.
-    pub dvar: f64,
-    /// The constant for imperfect adherence in a single purchase.
-    pub adherence: f64,
-    #[doc(hidden)]
-    pub _extensible: Extensible,
-}
-
-impl GlobalParameters {
-    /// The values of Tanskanen et al. 2015, section 2.5.1 and 2.8: 300 days,
-    /// 30 days, 10 DDD a day, 150 days, `DVAR = 0.5` and 0.2.
-    pub const TANSKANEN_2015: Self = Self {
-        max_refill_for_average_days: 300.0,
-        max_hospital_stay_days: 30.0,
-        max_ddd_per_day: 10.0,
-        max_single_purchase_days: 150.0,
-        dvar: 0.5,
-        adherence: 0.2,
-        _extensible: Extensible::NEW,
-    };
+impl Default for GlobalParameters {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 /// The drug use periods, ordered by person, group and start.
@@ -225,7 +216,7 @@ pub struct DrugUsePeriods {
     /// The group of each period.
     pub(crate) group: Vec<u32>,
     /// The day of the first purchase.
-    pub(crate) start: Vec<i64>,
+    pub(crate) start: Vec<Day>,
     /// The real day on which the period ends.
     pub(crate) end: Vec<f64>,
     /// The number of purchase days in the period.
@@ -255,7 +246,7 @@ impl DrugUsePeriods {
 
     /// The day of the first purchase.
     #[must_use]
-    pub fn start(&self) -> &[i64] {
+    pub fn start(&self) -> &[Day] {
         &self.start
     }
 
@@ -308,11 +299,10 @@ impl DrugUsePeriods {
     }
 
     /// The first whole day of period `i` that it does not cover, `ceil(end)`,
-    /// or [`None`] when there is no period `i` or its end is not a day an
-    /// `i64` holds.
+    /// or [`None`] when there is no period `i` or its end is not a [`Day`].
     #[must_use]
-    pub fn end_day(&self, i: usize) -> Option<i64> {
-        crate::exposure::ceil_day(*self.end.get(i)?)
+    pub fn end_day(&self, i: usize) -> Option<Day> {
+        crate::exposure::ceil_day(*self.end.get(i)?).and_then(Day::from_unix_days)
     }
 }
 
@@ -429,10 +419,10 @@ pub(crate) fn temporal_averages(
 
 /// Checks the columns and the parameters.
 fn validate(
-    p: &Purchases<'_>,
+    p: &PurchaseDays<'_>,
     groups: &[GroupParameters],
     globals: &GlobalParameters,
-    stays: Option<&Pauses<'_>>,
+    stays: Option<&PauseDays<'_>>,
 ) -> Result<usize, Error> {
     // None is built in: the caller states the parameters of every group.
     check::non_empty("group parameters", groups.len())?;
@@ -577,8 +567,25 @@ pub fn drug_use_periods(
     globals: &GlobalParameters,
     stays: Option<&Pauses<'_>>,
 ) -> Result<DrugUsePeriods, Error> {
-    let persons = validate(purchases, groups, globals, stays)?;
-    let p = purchases;
+    let day = dates::required("day", &purchases.day)?;
+    let stay_days = stays.map(pause_days).transpose()?;
+    let p = &PurchaseDays {
+        person_offsets: purchases.person_offsets,
+        group: purchases.group,
+        day: day.values(),
+        ddd: purchases.ddd,
+        packages: purchases.packages,
+        typical_refill_days: purchases.typical_refill_days,
+    };
+    let stays = stays
+        .zip(stay_days.as_ref())
+        .map(|(s, (start, end))| PauseDays {
+            person_offsets: s.person_offsets,
+            start: start.values(),
+            end: end.values(),
+        });
+    let stays = stays.as_ref();
+    let persons = validate(p, groups, globals, stays)?;
     let mut out = DrugUsePeriods::default();
     let mut rows: Vec<(u32, i64, usize)> = Vec::new();
     let mut person_stays: Vec<(i64, i64)> = Vec::new();
@@ -715,7 +722,7 @@ pub fn drug_use_periods(
                 let days = end - start as f64 - hd;
                 out.person.push(u32::try_from(person).unwrap_or(u32::MAX));
                 out.group.push(group);
-                out.start.push(start);
+                out.start.push(dates::day("start", out.start.len(), start)?);
                 out.end.push(end);
                 out.n_purchases.push(u32::try_from(k).unwrap_or(u32::MAX));
                 out.ddd.push(total);

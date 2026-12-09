@@ -23,20 +23,23 @@
 //! them, such as days 1 to 5 and 6 to 7, do not. A grace of `g` allows `g`
 //! days between them.
 //!
-//! The sweep is one pass and takes no sorting. It relies on the sort order,
-//! which is not checked beyond the first row beginning a key. It is the sweep
+//! The sweep is one pass and takes no sorting. It checks the order it relies
+//! on, the starts of a key not decreasing, and refuses rows out of it. It is
+//! the sweep
 //! of [`crate::stays::stays`], which also returns the rows of each span and
 //! takes ends that are not known; here it records only the two rows of each
 //! span, with nothing allocated but the output.
 //!
 //! # Edge cases
 //!
-//! - Times are integers in one unit. The sum of `reach` and `grace` saturates at
-//!   the `i64` limits, so a very late end plus a grace cannot wrap round and
-//!   merge unrelated intervals.
+//! - The days are those of [`DateCol`]s, whose epoch was named where they were
+//!   made, and the grace is a number of days. The sum of `reach` and `grace`
+//!   saturates, so a very late end plus a grace cannot wrap round and merge
+//!   unrelated intervals.
 //! - An interval inside an earlier one does not shorten the reach.
 //! - Empty input gives no spans.
-//! - Columns of different lengths, a first row that does not begin a key, a row
+//! - Columns of different lengths, a null day, a first row that does not begin
+//!   a key, a start before the start of the row above it within a key, a row
 //!   that ends before it starts, and more rows than a `u32` holds are refused.
 
 #![expect(
@@ -44,7 +47,10 @@
     reason = "row numbers are checked against the u32 limit before they are narrowed"
 )]
 
+use epistat_core::{DateCol, Day};
+
 use crate::Error;
+use crate::dates;
 use crate::error::{length, row_count};
 use crate::stays::{Recorder, sweep_rows};
 
@@ -66,9 +72,16 @@ impl MergedSpans {
     ///
     /// # Errors
     ///
-    /// [`Error::Input`] when the columns differ in length, and
-    /// [`Error::OutOfRange`] when a span names a row beyond them.
-    pub fn bounds(&self, start: &[i64], end: &[i64]) -> Result<(Vec<i64>, Vec<i64>), Error> {
+    /// [`Error::Input`] when the columns differ in length or hold a null,
+    /// and [`Error::OutOfRange`] when a span names a row beyond them.
+    pub fn bounds(
+        &self,
+        start: &DateCol<'_>,
+        end: &DateCol<'_>,
+    ) -> Result<(Vec<Day>, Vec<Day>), Error> {
+        let start = dates::required("start", start)?;
+        let end = dates::required("end", end)?;
+        let (start, end) = (start.values(), end.values());
         length("end", start.len(), end.len())?;
         length("last_row", self.first_row.len(), self.last_row.len())?;
         let row = |what: &'static str, span: usize, row: u32| {
@@ -83,32 +96,41 @@ impl MergedSpans {
         let mut starts = Vec::with_capacity(self.first_row.len());
         let mut ends = Vec::with_capacity(self.first_row.len());
         for (span, (&first, &last)) in self.first_row.iter().zip(&self.last_row).enumerate() {
-            starts.push(start[row("first_row", span, first)?]);
-            ends.push(end[row("last_row", span, last)?]);
+            let (first, last) = (row("first_row", span, first)?, row("last_row", span, last)?);
+            starts.push(dates::day("start", first, start[first])?);
+            ends.push(dates::day("end", last, end[last])?);
         }
         Ok((starts, ends))
     }
 }
 
-/// Merge intervals sorted by key, start and end.
+/// Merge intervals of days sorted by key, start and end.
 ///
 /// `new_key[i]` says row `i` is the first row of a key, and must be true for
-/// row 0. `start` and `end` are in one unit and `end[i] >= start[i]`. A row
-/// extends the current span when its start is at most the latest end of the
-/// earlier rows of the key plus `grace`.
+/// row 0. `start` and `end` are the first and last days of each interval,
+/// with `end[i] >= start[i]`. A row extends the current span when its start
+/// is at most `grace_days` days after the latest end of the earlier rows of
+/// the key.
 ///
 /// # Errors
 ///
-/// [`Error::Input`] when the columns differ in length or there are more rows
-/// than a `u32` row number holds, [`Error::FirstRowBeginsNoKey`] when the
-/// first row does not begin a key, and [`Error::EndBeforeStart`] for a row
-/// with an end before its start.
+/// [`Error::Input`] when the columns differ in length or hold a null, there
+/// are more rows than a `u32` row number holds, or a start is before the
+/// start of the row above it within a key ([`InputError::Unsorted`] at the
+/// row), [`Error::FirstRowBeginsNoKey`] when the first row does not begin a
+/// key, and [`Error::EndBeforeStart`] for a row with an end before its
+/// start.
+///
+/// [`InputError::Unsorted`]: epistat_core::InputError::Unsorted
 pub fn merge_sorted_spans(
     new_key: &[bool],
-    start: &[i64],
-    end: &[i64],
-    grace: i64,
+    start: &DateCol<'_>,
+    end: &DateCol<'_>,
+    grace_days: u32,
 ) -> Result<MergedSpans, Error> {
+    let start = dates::required("start", start)?;
+    let end = dates::required("end", end)?;
+    let (start, end) = (start.values(), end.values());
     let n = start.len();
     length("end", n, end.len())?;
     length("new_key", n, new_key.len())?;
@@ -125,8 +147,8 @@ pub fn merge_sorted_spans(
         |row| new_key[row],
         start,
         |row| Some(end[row]),
-        grace,
-        false,
+        i64::from(grace_days),
+        true,
         &mut spans,
     )?;
     Ok(spans)

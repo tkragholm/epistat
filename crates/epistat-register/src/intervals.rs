@@ -74,12 +74,14 @@
 //!   an empty list, not an error.
 //! - A window or clip bound with `hi < lo` is refused. `hi == lo` is an empty
 //!   window.
-//! - Days are `i64`, and `end + 1` in a conversion from closed ends that would
-//!   overflow is refused.
+//! - Days are [`Day`]s, and a last day of [`Day::MAX`], whose half-open end
+//!   is not a day, is refused in a conversion from closed ends.
 
-use epistat_core::InputError;
+use epistat_core::{Col, DateCol, Day, InputError};
 
 use crate::Error;
+use crate::asof::DayColumn;
+use crate::dates;
 use crate::error::{csr, length, row_count};
 use crate::spans::MergedSpans;
 
@@ -94,9 +96,9 @@ use crate::spans::MergedSpans;
 #[non_exhaustive]
 pub struct SpanSet {
     /// First day of each interval.
-    pub start: Vec<i64>,
+    pub start: Vec<Day>,
     /// One past the last day of each interval.
-    pub end: Vec<i64>,
+    pub end: Vec<Day>,
     /// Row range of each key, of length keys plus one.
     pub key_offsets: Vec<usize>,
 }
@@ -110,7 +112,7 @@ impl SpanSet {
     /// are not a non-decreasing sequence from 0 to the number of intervals, or
     /// an interval overlaps the one before it, and [`Error::EndBeforeStart`]
     /// for an empty or inverted interval.
-    pub fn new(start: Vec<i64>, end: Vec<i64>, key_offsets: Vec<usize>) -> Result<Self, Error> {
+    pub fn new(start: Vec<Day>, end: Vec<Day>, key_offsets: Vec<usize>) -> Result<Self, Error> {
         let set = Self {
             start,
             end,
@@ -126,21 +128,25 @@ impl SpanSet {
     ///
     /// # Errors
     ///
-    /// As [`SpanSet::new`], and [`Error::DayOverflow`] when a last day is
-    /// `i64::MAX`.
+    /// As [`SpanSet::new`], [`Error::Input`] when a day is null, and
+    /// [`Error::DayOverflow`] when a last day is [`Day::MAX`].
     pub fn from_closed(
-        start: Vec<i64>,
-        last_day: &[i64],
+        start: &DateCol<'_>,
+        last_day: &DateCol<'_>,
         key_offsets: Vec<usize>,
     ) -> Result<Self, Error> {
+        let start = days_of(&dates::required("start", start)?);
+        let last_day = days_of(&dates::required("last_day", last_day)?);
         let end = last_day
             .iter()
-            .map(|&day| closed_to_half_open(day))
-            .collect::<Option<Vec<_>>>()
-            .ok_or_else(|| Error::DayOverflow {
-                what: "last_day",
-                row: last_day.iter().position(|&d| d == i64::MAX).unwrap_or(0),
-            })?;
+            .enumerate()
+            .map(|(row, &day)| {
+                closed_to_half_open(day).ok_or(Error::DayOverflow {
+                    what: "last_day",
+                    row,
+                })
+            })
+            .collect::<Result<Vec<_>, _>>()?;
         Self::new(start, end, key_offsets)
     }
 
@@ -163,26 +169,46 @@ impl SpanSet {
     ///
     /// [`Error::Input`] when the columns differ in length, the offsets
     /// are not a non-decreasing sequence from 0 to the number of intervals, the
-    /// window columns do not have one entry per key, or the intervals of a
-    /// key overlap or are out of order, and [`Error::EndBeforeStart`] when a
-    /// window ends before it starts or an interval has a last day before its
-    /// start.
+    /// window columns do not have one entry per key or hold a null, or the
+    /// intervals of a key overlap or are out of order, and
+    /// [`Error::EndBeforeStart`] when a window ends before it starts or an
+    /// interval has a last day before its start.
     pub fn from_closed_within(
-        start: &[Option<i64>],
-        last_day: &[Option<i64>],
+        start: &DateCol<'_>,
+        last_day: &DateCol<'_>,
+        key_offsets: &[usize],
+        window_start: &DateCol<'_>,
+        window_end: &DateCol<'_>,
+    ) -> Result<Self, Error> {
+        let window_start = dates::required("window_start", window_start)?;
+        let window_end = dates::required("window_end", window_end)?;
+        Self::closed_within(
+            &dates::nullable(start),
+            &dates::nullable(last_day),
+            key_offsets,
+            window_start.values(),
+            window_end.values(),
+        )
+    }
+
+    /// [`SpanSet::from_closed_within`] on columns of Unix days.
+    pub(crate) fn closed_within<S: DayColumn + ?Sized, L: DayColumn + ?Sized>(
+        start: &S,
+        last_day: &L,
         key_offsets: &[usize],
         window_start: &[i64],
         window_end: &[i64],
     ) -> Result<Self, Error> {
-        length("last_day", start.len(), last_day.len())?;
-        check_offsets(key_offsets, start.len(), "closed intervals")?;
+        length("last_day", start.rows(), last_day.rows())?;
+        check_offsets(key_offsets, start.rows(), "closed intervals")?;
         let keys = key_offsets.len() - 1;
         check_window(window_start, window_end, keys)?;
         let mut out = Builder::new(keys);
         for key in 0..keys {
             let (lo, hi) = (window_start[key], window_end[key]);
             for i in key_offsets[key]..key_offsets[key + 1] {
-                if let (Some(s), Some(d)) = (start[i], last_day[i])
+                let (first, last) = (start.day_at(i), last_day.day_at(i));
+                if let (Some(s), Some(d)) = (first, last)
                     && d < s
                 {
                     return Err(Error::EndBeforeStart {
@@ -190,9 +216,9 @@ impl SpanSet {
                         row: i,
                     });
                 }
-                let s = start[i].map_or(lo, |s| s.max(lo));
-                let e = last_day[i].map_or(hi, |d| d.saturating_add(1).min(hi));
-                out.push(s, e);
+                let s = first.map_or(lo, |s| s.max(lo));
+                let e = last.map_or(hi, |d| d.saturating_add(1).min(hi));
+                out.push_days(s, e);
             }
             out.close_key();
         }
@@ -214,14 +240,16 @@ impl SpanSet {
     /// [`Error::Input`] when the columns differ in length, the spans are not
     /// in key order or a span crosses keys, [`Error::FirstRowBeginsNoKey`]
     /// when the first row does not begin a key, [`Error::OutOfRange`] when a
-    /// span names a row out of range, and [`Error::DayOverflow`] when a last
-    /// day is `i64::MAX`.
+    /// span names a row out of range or a day is null, and
+    /// [`Error::DayOverflow`] when a last day is [`Day::MAX`].
     pub fn from_merged_spans(
         merged: &MergedSpans,
         new_key: &[bool],
-        start: &[i64],
-        last_day: &[i64],
+        start: &DateCol<'_>,
+        last_day: &DateCol<'_>,
     ) -> Result<Self, Error> {
+        let start = days_of(&dates::required("start", start)?);
+        let last_day = days_of(&dates::required("last_day", last_day)?);
         let n = new_key.len();
         length("start", n, start.len())?;
         length("last_day", n, last_day.len())?;
@@ -283,7 +311,7 @@ impl SpanSet {
 
     /// The inclusive last day of each interval.
     #[must_use]
-    pub fn last_days(&self) -> Vec<i64> {
+    pub fn last_days(&self) -> Vec<Day> {
         self.end
             .iter()
             .map(|&end| half_open_to_closed(end))
@@ -314,7 +342,7 @@ impl SpanSet {
         self.start
             .iter()
             .zip(&self.end)
-            .map(|(&s, &e)| i128::from(e) - i128::from(s))
+            .map(|(&s, &e)| i128::from(e.days_since(s)))
             .sum()
     }
 
@@ -326,7 +354,7 @@ impl SpanSet {
         length("end", self.start.len(), self.end.len())?;
         check_offsets(&self.key_offsets, self.start.len(), what)?;
         for key in 0..self.n_keys() {
-            let mut previous_end = i64::MIN;
+            let mut previous_end = Day::MIN;
             for row in self.range(key) {
                 let (s, e) = (self.start[row], self.end[row]);
                 if s >= e {
@@ -342,18 +370,27 @@ impl SpanSet {
     }
 }
 
-/// The half-open end for an inclusive last day: `last_day + 1`, or [`None`]
-/// for `i64::MAX`.
+/// The half-open end for an inclusive last day: the day after, or [`None`]
+/// for [`Day::MAX`].
 #[must_use]
-pub fn closed_to_half_open(last_day: i64) -> Option<i64> {
-    last_day.checked_add(1)
+pub fn closed_to_half_open(last_day: Day) -> Option<Day> {
+    last_day.checked_add_days(1)
 }
 
-/// The inclusive last day for a half-open end: `end - 1`, saturating at
-/// `i64::MIN`.
+/// The inclusive last day for a half-open end: the day before, saturating at
+/// [`Day::MIN`].
 #[must_use]
-pub fn half_open_to_closed(end: i64) -> i64 {
-    end.saturating_sub(1)
+pub fn half_open_to_closed(end: Day) -> Day {
+    end.checked_add_days(-1).unwrap_or(Day::MIN)
+}
+
+/// The days of a column of Unix days, each checked to be a [`Day`] when the
+/// column was made.
+fn days_of(col: &Col<'_, i64>) -> Vec<Day> {
+    col.values()
+        .iter()
+        .map(|&d| Day::from_unix_days(d).unwrap_or(Day::MIN))
+        .collect()
 }
 
 /// Counts of the rows of raw start and end columns by what is wrong with them.
@@ -378,12 +415,13 @@ pub struct IntervalCounts {
 ///
 /// [`Error::Input`] when the columns differ in length.
 pub fn validate_intervals(
-    start: &[Option<i64>],
-    end: &[Option<i64>],
+    start: &DateCol<'_>,
+    end: &DateCol<'_>,
 ) -> Result<IntervalCounts, Error> {
+    let (start, end) = (dates::nullable(start), dates::nullable(end));
     length("end", start.len(), end.len())?;
     let mut counts = IntervalCounts::default();
-    for (s, e) in start.iter().zip(end) {
+    for (s, e) in start.iter().zip(end.iter()) {
         match (s, e) {
             (Some(s), Some(e)) if s < e => counts.valid += 1,
             (Some(s), Some(e)) if s == e => counts.empty += 1,
@@ -411,8 +449,21 @@ impl Builder {
         }
     }
 
-    fn push(&mut self, start: i64, end: i64) {
+    fn push(&mut self, start: Day, end: Day) {
         if start < end {
+            self.out.start.push(start);
+            self.out.end.push(end);
+        }
+    }
+
+    /// [`Builder::push`] of Unix days, which are [`Day`]s whenever
+    /// `start < end`: both lie between days of the input.
+    fn push_days(&mut self, start: i64, end: i64) {
+        if let (true, Some(start), Some(end)) = (
+            start < end,
+            Day::from_unix_days(start),
+            Day::from_unix_days(end),
+        ) {
             self.out.start.push(start);
             self.out.end.push(end);
         }
@@ -502,8 +553,8 @@ pub fn subtract(a: &SpanSet, b: &SpanSet) -> Result<SpanSet, Error> {
 /// ends before it starts.
 pub fn complement_within(
     a: &SpanSet,
-    window_start: &[i64],
-    window_end: &[i64],
+    window_start: &DateCol<'_>,
+    window_end: &DateCol<'_>,
 ) -> Result<SpanSet, Error> {
     let window = window_set(window_start, window_end, a.n_keys())?;
     subtract(&window, a)
@@ -515,7 +566,7 @@ pub fn complement_within(
 ///
 /// [`Error::Input`] when `a` is malformed or `lo` and `hi` do not have
 /// one entry per key of `a`, and [`Error::EndBeforeStart`] when `hi < lo`.
-pub fn clip(a: &SpanSet, lo: &[i64], hi: &[i64]) -> Result<SpanSet, Error> {
+pub fn clip(a: &SpanSet, lo: &DateCol<'_>, hi: &DateCol<'_>) -> Result<SpanSet, Error> {
     let window = window_set(lo, hi, a.n_keys())?;
     intersect(a, &window)
 }
@@ -538,11 +589,14 @@ fn check_offsets(offsets: &[usize], rows: usize, what: &'static str) -> Result<(
     Ok(())
 }
 
-fn window_set(lo: &[i64], hi: &[i64], keys: usize) -> Result<SpanSet, Error> {
+fn window_set(lo: &DateCol<'_>, hi: &DateCol<'_>, keys: usize) -> Result<SpanSet, Error> {
+    let lo = dates::required("window start", lo)?;
+    let hi = dates::required("window end", hi)?;
+    let (lo, hi) = (lo.values(), hi.values());
     check_window(lo, hi, keys)?;
     let mut out = Builder::new(keys);
     for (&s, &e) in lo.iter().zip(hi) {
-        out.push(s, e);
+        out.push_days(s, e);
         out.close_key();
     }
     Ok(out.out)
@@ -601,7 +655,9 @@ impl SpanSet {
         clippy::cast_possible_truncation,
         reason = "day differences of register data are far below 2^53, and keys are checked against u32"
     )]
-    pub fn switches(&self, origin: &[i64]) -> Result<Switches, Error> {
+    pub fn switches(&self, origin: &DateCol<'_>) -> Result<Switches, Error> {
+        let origin = dates::required("origin", origin)?;
+        let origin = origin.values();
         self.check("span set")?;
         length("origin", self.n_keys(), origin.len())?;
         let mut out = Switches::default();
@@ -619,7 +675,7 @@ impl SpanSet {
                 for (day, value) in [(s, 1.0), (e, 0.0)] {
                     out.key.push(key as u32);
                     out.time
-                        .push(Some((i128::from(day) - i128::from(o)) as f64));
+                        .push(Some((i128::from(day.unix_days()) - i128::from(o)) as f64));
                     out.value.push(Some(value));
                 }
             }
@@ -649,11 +705,16 @@ impl SpanSet {
     )]
     pub fn follow_up_rows(
         &self,
-        window_start: &[i64],
-        window_end: &[i64],
-        origin: &[i64],
+        window_start: &DateCol<'_>,
+        window_end: &DateCol<'_>,
+        origin: &DateCol<'_>,
     ) -> Result<FollowUpRows, Error> {
         let inside = clip(self, window_start, window_end)?;
+        let window_start = dates::required("window start", window_start)?;
+        let window_end = dates::required("window end", window_end)?;
+        let origin = dates::required("origin", origin)?;
+        let (window_start, window_end, origin) =
+            (window_start.values(), window_end.values(), origin.values());
         length("origin", self.n_keys(), origin.len())?;
         let mut out = FollowUpRows::default();
         let time = |day: i64, o: i64| (i128::from(day) - i128::from(o)) as f64;
@@ -671,11 +732,11 @@ impl SpanSet {
             let range = inside.range(key);
             let mut row = range.start;
             while row < range.end {
-                let s = inside.start[row];
-                let mut e = inside.end[row];
+                let s = inside.start[row].unix_days();
+                let mut e = inside.end[row].unix_days();
                 row += 1;
-                while row < range.end && inside.start[row] == e {
-                    e = inside.end[row];
+                while row < range.end && inside.start[row].unix_days() == e {
+                    e = inside.end[row].unix_days();
                     row += 1;
                 }
                 push(cursor, s, false);

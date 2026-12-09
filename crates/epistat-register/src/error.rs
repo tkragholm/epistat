@@ -6,11 +6,12 @@
 //! [`Error::Input`] with the shared [`InputError`], so they read as in every
 //! other epistat crate. Input that is well formed but breaks a contract of
 //! this crate has a variant of its own, with the row or the name it concerns.
-//! [`Classify`] gives a binding the kind and a stable code.
+//! [`Classify`] gives a binding the shared concept code and the crate that
+//! raised it.
 
 use std::fmt;
 
-use epistat_core::{Classify, ErrorKind, InputError, check};
+use epistat_core::{Classify, Concept, FitError, InputError, Refusal, check};
 
 use crate::codes::MapKind;
 
@@ -23,7 +24,7 @@ pub enum Error {
     /// outside its domain or more rows than a `u32` row number holds.
     #[error(transparent)]
     Input(#[from] InputError),
-    /// `register.end_before_start`: row `row` of `what`, an interval, window or
+    /// `input.domain`: row `row` of `what`, an interval, window or
     /// span, ends before it starts (for a half-open interval, ends where it
     /// starts).
     #[error("{what} ends before it starts at row {row}")]
@@ -33,7 +34,7 @@ pub enum Error {
         /// The row, key, person or window, as the function documents.
         row: usize,
     },
-    /// `register.out_of_range`: a value that names a row, person, group, key or
+    /// `input.domain`: a value that names a row, person, group, key or
     /// condition is not below the number there are.
     #[error("{what}{} is {value}, not below {limit}", at_row(*.row))]
     OutOfRange {
@@ -46,23 +47,23 @@ pub enum Error {
         /// The number of rows, persons, groups or keys there are.
         limit: u64,
     },
-    /// `register.first_row_begins_no_key`: the first row of `what` does not
+    /// `input.domain`: the first row of `what` does not
     /// begin a key.
     #[error("the first row of {what} does not begin a key")]
     FirstRowBeginsNoKey {
         /// The argument that marks the first row of each key.
         what: &'static str,
     },
-    /// `register.day_overflow`: a day computed for row `row` does not fit in an
-    /// `i64`.
-    #[error("a day of {what} at row {row} does not fit in an i64")]
+    /// `input.domain`: a day computed for row `row` lies outside the days a
+    /// [`Day`](epistat_core::Day) holds.
+    #[error("a day of {what} at row {row} lies outside the days a Day holds")]
     DayOverflow {
         /// The day: a birthday, an end or a half-open end.
         what: &'static str,
         /// The row it was computed for.
         row: usize,
     },
-    /// `register.code_item`: an item of a code specification cannot be read.
+    /// `input.domain`: an item of a code specification cannot be read.
     #[error("code item {item:?} {problem}")]
     CodeItem {
         /// The item as written.
@@ -70,7 +71,7 @@ pub enum Error {
         /// What is wrong with it.
         problem: CodeItemProblem,
     },
-    /// `register.duplicate_name`: a name that must be unique is given twice.
+    /// `input.duplicate`: a name that must be unique is given twice.
     #[error("{what} {name:?} is given twice")]
     DuplicateName {
         /// What the name names: a condition, a set, a label, a person.
@@ -78,7 +79,7 @@ pub enum Error {
         /// The name.
         name: String,
     },
-    /// `register.unknown_name`: a name that the map does not hold.
+    /// `input.domain`: a name that the map does not hold.
     #[error("there is no {what} {name:?}")]
     UnknownName {
         /// What the name should name.
@@ -86,7 +87,7 @@ pub enum Error {
         /// The name.
         name: String,
     },
-    /// `register.supersedes`: a condition supersedes itself or a key that names
+    /// `input.domain`: a condition supersedes itself or a key that names
     /// no condition of the map.
     #[error(
         "condition {key:?} supersedes {target:?}, which is itself or not a condition of the map"
@@ -97,7 +98,7 @@ pub enum Error {
         /// The key it supersedes.
         target: String,
     },
-    /// `register.shared_code`: two entries of `what` claim the same code, where
+    /// `input.duplicate`: two entries of `what` claim the same code, where
     /// each code belongs to one entry.
     #[error("{what} {first:?} and {second:?} share a code")]
     SharedCode {
@@ -108,14 +109,14 @@ pub enum Error {
         /// The second entry.
         second: String,
     },
-    /// `register.no_items`: a set built by intersection or difference has no
+    /// `unsupported.option`: a set built by intersection or difference has no
     /// original items, so a longest prefix cannot be read from it.
     #[error("the set {set:?} has no original items, so a longest prefix cannot be read from it")]
     NoItems {
         /// The name of the set.
         set: String,
     },
-    /// `register.crosswalk`: a pair of a crosswalk cannot be used.
+    /// `input.domain`, or `input.duplicate` for a repeated pair: a pair of a crosswalk cannot be used.
     #[error("crosswalk pair {from} to {to}: {problem}")]
     Crosswalk {
         /// The source code as given.
@@ -125,7 +126,7 @@ pub enum Error {
         /// What is wrong with the pair.
         problem: CrosswalkProblem,
     },
-    /// `register.pedigree`: the parents of a person are impossible.
+    /// `input.domain`: the parents of a person are impossible.
     #[error("person {person} {problem}")]
     Pedigree {
         /// The person's identifier.
@@ -133,7 +134,7 @@ pub enum Error {
         /// What is wrong.
         problem: PedigreeProblem,
     },
-    /// `register.group_too_large`: a group of relatives is larger than the
+    /// `input.domain`: a group of relatives is larger than the
     /// limit the caller set.
     #[error("{what} {id} has {size} members among the rows, more than the limit {limit}")]
     GroupTooLarge {
@@ -147,7 +148,7 @@ pub enum Error {
         /// The limit.
         limit: usize,
     },
-    /// `register.required`: an option or a column that `by` needs is not given.
+    /// `input.role`: an option or a column that `by` needs is not given.
     #[error("{by} needs {what}")]
     Required {
         /// What is missing.
@@ -155,7 +156,7 @@ pub enum Error {
         /// The option or function that needs it.
         by: &'static str,
     },
-    /// `register.too_few`: an argument has fewer values than the method needs.
+    /// `input.empty`: an argument has fewer values than the method needs.
     #[error("{what} has {found} values, fewer than the {needed} needed")]
     TooFew {
         /// The argument.
@@ -165,14 +166,18 @@ pub enum Error {
         /// The number given.
         found: usize,
     },
-    /// The optimiser of a fit failed.
+    /// The optimiser of a fit failed, with its own code.
     #[error(transparent)]
     Optim(#[from] epistat_optim::Error),
-    /// `register.missing_reference_year`: the reference year has no price
+    /// A fit was refused for a concern its policy does not accept, such as
+    /// non-convergence: `fit.not_converged`.
+    #[error(transparent)]
+    Refused(Refusal),
+    /// `input.domain`: the reference year has no price
     /// index.
     #[error("Reference price year {0} is missing from the CPI table.")]
     MissingReferenceYear(i32),
-    /// `register.missing_years`: one or more years have no price index, sorted
+    /// `input.domain`: one or more years have no price index, sorted
     /// and without duplicates.
     #[error("Missing CPI adjustment factors for years: {}", join_years(.0))]
     MissingYears(Vec<i32>),
@@ -285,54 +290,65 @@ fn at_row(row: Option<usize>) -> String {
 }
 
 impl Classify for Error {
-    fn kind(&self) -> ErrorKind {
+    fn code(&self) -> Concept {
         match self {
-            Self::Input(error) => error.kind(),
-            Self::Optim(error) => error.kind(),
+            Self::Input(error) => error.code(),
+            Self::Optim(error) => error.code(),
+            Self::Refused(refusal) => refusal.code(),
             Self::EndBeforeStart { .. }
             | Self::OutOfRange { .. }
             | Self::FirstRowBeginsNoKey { .. }
             | Self::DayOverflow { .. }
             | Self::CodeItem { .. }
-            | Self::DuplicateName { .. }
             | Self::UnknownName { .. }
             | Self::Supersedes { .. }
-            | Self::SharedCode { .. }
-            | Self::NoItems { .. }
-            | Self::Crosswalk { .. }
             | Self::Pedigree { .. }
             | Self::GroupTooLarge { .. }
-            | Self::Required { .. }
-            | Self::TooFew { .. }
             | Self::MissingReferenceYear(_)
-            | Self::MissingYears(_) => ErrorKind::Input,
+            | Self::MissingYears(_) => Concept::Domain,
+            Self::Crosswalk {
+                problem: CrosswalkProblem::Repeated,
+                ..
+            }
+            | Self::DuplicateName { .. }
+            | Self::SharedCode { .. } => Concept::Duplicate,
+            Self::Crosswalk { .. } => Concept::Domain,
+            Self::NoItems { .. } => Concept::UnsupportedOption,
+            Self::Required { .. } => Concept::Role,
+            Self::TooFew { .. } => Concept::Empty,
         }
     }
 
-    fn code(&self) -> &'static str {
+    /// `"epistat-register"`, or the lower crate whose error a variant wraps.
+    fn origin(&self) -> &'static str {
         match self {
-            Self::Input(error) => error.code(),
-            Self::Optim(error) => error.code(),
-            Self::EndBeforeStart { .. } => "register.end_before_start",
-            Self::OutOfRange { .. } => "register.out_of_range",
-            Self::FirstRowBeginsNoKey { .. } => "register.first_row_begins_no_key",
-            Self::DayOverflow { .. } => "register.day_overflow",
-            Self::CodeItem { .. } => "register.code_item",
-            Self::DuplicateName { .. } => "register.duplicate_name",
-            Self::UnknownName { .. } => "register.unknown_name",
-            Self::Supersedes { .. } => "register.supersedes",
-            Self::SharedCode { .. } => "register.shared_code",
-            Self::NoItems { .. } => "register.no_items",
-            Self::Crosswalk { .. } => "register.crosswalk",
-            Self::Pedigree { .. } => "register.pedigree",
-            Self::GroupTooLarge { .. } => "register.group_too_large",
-            Self::Required { .. } => "register.required",
-            Self::TooFew { .. } => "register.too_few",
-            Self::MissingReferenceYear(_) => "register.missing_reference_year",
-            Self::MissingYears(_) => "register.missing_years",
+            Self::Optim(error) => error.origin(),
+            Self::Refused(refusal) => refusal.origin(),
+            _ => ORIGIN,
         }
     }
 }
+
+impl From<Refusal> for Error {
+    fn from(refusal: Refusal) -> Self {
+        Self::Refused(refusal)
+    }
+}
+
+impl<F> From<FitError<F, Self>> for Error {
+    fn from(error: FitError<F, Self>) -> Self {
+        error.into_error()
+    }
+}
+
+impl<F> From<FitError<F, epistat_optim::Error>> for Error {
+    fn from(error: FitError<F, epistat_optim::Error>) -> Self {
+        Self::Optim(error.into_error())
+    }
+}
+
+/// The crate's name, the origin of its errors and refusals.
+pub(crate) const ORIGIN: &str = "epistat-register";
 
 /// `found` equals `expected`, or [`InputError::Length`].
 pub(crate) fn length(what: &'static str, expected: usize, found: usize) -> Result<(), Error> {

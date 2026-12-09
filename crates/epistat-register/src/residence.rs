@@ -52,34 +52,36 @@
 //! 2. Schmidt M, Pedersen L, Sorensen HT. The Danish Civil Registration System
 //!    as a tool in epidemiology. Eur J Epidemiol. 2014;29(8):541-9.
 
+use epistat_core::{Col, DateCol, Day, InputError, check};
+
 use crate::Error;
-use crate::asof::{AsOf, Granularity, Policy, Ties, Undated, choose_sorted};
+use crate::asof::{AsOf, AsofTies, Granularity, Policy, Undated, choose_sorted};
+use crate::dates;
 use crate::error::{csr, length};
+use crate::intervals::SpanSet;
 
 /// The spell that started last by a day, an unknown start first.
-const LATEST_STARTED: AsOf = AsOf {
-    policy: Policy::OnOrBefore,
-    max_gap: None,
-    ties: Ties::Last,
-    undated: Undated::Earliest,
-    granularity: Granularity::Day,
-    _extensible: Extensible::NEW,
-};
+fn latest_started() -> AsOf {
+    AsOf::new()
+        .policy(Policy::OnOrBefore)
+        .ties(AsofTies::Last)
+        .undated(Undated::Earliest)
+        .granularity(Granularity::Day)
+}
 
 /// The first departure on or after a day.
-const FIRST_ON_OR_AFTER: AsOf = AsOf {
-    policy: Policy::OnOrAfter,
-    max_gap: None,
-    ties: Ties::First,
-    undated: Undated::Skip,
-    granularity: Granularity::Day,
-    _extensible: Extensible::NEW,
-};
-use crate::intervals::SpanSet;
-use epistat_core::{Extensible, InputError, check};
+fn first_on_or_after() -> AsOf {
+    AsOf::new()
+        .policy(Policy::OnOrAfter)
+        .ties(AsofTies::First)
+        .undated(Undated::Skip)
+        .granularity(Granularity::Day)
+}
 
 /// The direction of a move.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum Direction {
     /// Leaving.
     Out,
@@ -88,18 +90,21 @@ pub enum Direction {
 }
 
 /// Dated moves of persons, in CSR layout.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct Events<'a> {
     /// Event range of each person, of length persons plus one.
     pub person_offsets: &'a [usize],
-    /// The day of each event; within a person it must not decrease.
-    pub day: &'a [i64],
+    /// The day of each event, with no null; within a person it must not
+    /// decrease.
+    pub day: DateCol<'a>,
     /// The direction of each event.
     pub direction: &'a [Direction],
 }
 
 /// How a day with both an emigration and an immigration of one person is read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum SameDay {
     /// A trip that began and ended that day: every event of the day is dropped.
     Cancel,
@@ -117,9 +122,9 @@ pub struct Spells {
     /// Spell range of each person, of length persons plus one.
     pub person_offsets: Vec<usize>,
     /// First day of residence, or `None` for residence from an unknown time.
-    pub from: Vec<Option<i64>>,
+    pub from: Vec<Option<Day>>,
     /// Last day of residence, or `None` for residence that has not ended.
-    pub to: Vec<Option<i64>>,
+    pub to: Vec<Option<Day>>,
 }
 
 impl Spells {
@@ -141,8 +146,8 @@ impl Spells {
     /// and [`Error::EndBeforeStart`] when a spell ends before it starts.
     pub fn new(
         person_offsets: Vec<usize>,
-        from: Vec<Option<i64>>,
-        to: Vec<Option<i64>>,
+        from: Vec<Option<Day>>,
+        to: Vec<Option<Day>>,
     ) -> Result<Self, Error> {
         length("to", from.len(), to.len())?;
         csr("person offsets", &person_offsets, from.len())?;
@@ -190,10 +195,17 @@ impl Spells {
     /// # Errors
     ///
     /// [`Error::Input`] when the window columns do not have one entry
-    /// per person or the spells are not a layout of sorted, disjoint spells,
-    /// which [`residence_spells`] always gives, and [`Error::EndBeforeStart`]
-    /// when a window ends before it starts.
-    pub fn span_set(&self, window_start: &[i64], window_end: &[i64]) -> Result<SpanSet, Error> {
+    /// per person or hold a null, or the spells are not a layout of sorted,
+    /// disjoint spells, which [`residence_spells`] always gives, and
+    /// [`Error::EndBeforeStart`] when a window ends before it starts.
+    pub fn span_set(
+        &self,
+        window_start: &DateCol<'_>,
+        window_end: &DateCol<'_>,
+    ) -> Result<SpanSet, Error> {
+        let window_start = dates::required("window_start", window_start)?;
+        let window_end = dates::required("window_end", window_end)?;
+        let (window_start, window_end) = (window_start.values(), window_end.values());
         let persons = self.person_offsets.len().saturating_sub(1);
         length("window start", persons, window_start.len())?;
         length("window end", persons, window_end.len())?;
@@ -217,17 +229,19 @@ impl Spells {
             }
             offsets.push(from.len());
         }
-        SpanSet::from_closed_within(&from, &to, &offsets, window_start, window_end)
+        SpanSet::closed_within(&from[..], &to[..], &offsets, window_start, window_end)
     }
 }
 
-impl Events<'_> {
-    fn check(&self) -> Result<(), Error> {
-        let n = self.day.len();
+impl<'a> Events<'a> {
+    /// The checked days of the events.
+    fn check(&self) -> Result<Col<'a, i64>, Error> {
+        let day = dates::required("day", &self.day)?;
+        let n = day.len();
         length("direction", n, self.direction.len())?;
         csr("person offsets", self.person_offsets, n)?;
         for w in self.person_offsets.windows(2) {
-            check::sorted_by("day", &self.day[w[0]..w[1]], i64::cmp).map_err(
+            check::sorted_by("day", &day.values()[w[0]..w[1]], i64::cmp).map_err(
                 |error| match error {
                     InputError::Unsorted { what, row } => InputError::Unsorted {
                         what,
@@ -237,7 +251,7 @@ impl Events<'_> {
                 },
             )?;
         }
-        Ok(())
+        Ok(day)
     }
 
     fn persons(&self) -> usize {
@@ -245,16 +259,23 @@ impl Events<'_> {
     }
 }
 
-/// The usable events of one person, alternating in direction, in order of day.
-fn alternating(e: &Events<'_>, person: usize, same_day: SameDay, out: &mut Vec<(i64, Direction)>) {
+/// The usable events of one person, alternating in direction, in order of
+/// day; `days` are the checked days of the events.
+fn alternating(
+    e: &Events<'_>,
+    days: &[i64],
+    person: usize,
+    same_day: SameDay,
+    out: &mut Vec<(i64, Direction)>,
+) {
     out.clear();
     let (lo, hi) = (e.person_offsets[person], e.person_offsets[person + 1]);
     let mut i = lo;
     while i < hi {
-        let day = e.day[i];
+        let day = days[i];
         let mut j = i;
         let (mut has_out, mut has_in) = (false, false);
-        while j < hi && e.day[j] == day {
+        while j < hi && days[j] == day {
             match e.direction[j] {
                 Direction::Out => has_out = true,
                 Direction::In => has_in = true,
@@ -278,26 +299,28 @@ fn alternating(e: &Events<'_>, person: usize, same_day: SameDay, out: &mut Vec<(
 /// # Errors
 ///
 /// [`Error::Input`] when the columns differ in length, the offsets are
-/// not a layout over the events, or a person's days decrease.
+/// not a layout over the events, a day is null, or a person's days decrease.
 pub fn residence_spells(e: &Events<'_>, same_day: SameDay) -> Result<Spells, Error> {
-    e.check()?;
+    let days = e.check()?;
     let mut out = Spells {
         person_offsets: vec![0],
         ..Spells::default()
     };
     let mut events = Vec::new();
+    let as_day = |d: i64| Day::from_unix_days(d).unwrap_or(Day::MIN);
     for person in 0..e.persons() {
-        alternating(e, person, same_day, &mut events);
+        alternating(e, days.values(), person, same_day, &mut events);
         for (k, &(day, direction)) in events.iter().enumerate() {
             match direction {
                 Direction::Out if k == 0 => {
                     out.from.push(None);
-                    out.to.push(Some(day));
+                    out.to.push(Some(as_day(day)));
                 }
                 Direction::Out => {}
                 Direction::In => {
-                    out.from.push(Some(day));
-                    out.to.push(events.get(k + 1).map(|&(next, _)| next));
+                    out.from.push(Some(as_day(day)));
+                    out.to
+                        .push(events.get(k + 1).map(|&(next, _)| as_day(next)));
                 }
             }
         }
@@ -311,10 +334,16 @@ pub fn residence_spells(e: &Events<'_>, same_day: SameDay) -> Result<Spells, Err
 ///
 /// # Errors
 ///
-/// [`Error::Input`] when the query columns differ in length, and
-/// [`Error::OutOfRange`] when a person is not below the number of persons of
-/// `spells`.
-pub fn resident_on(spells: &Spells, person: &[u32], day: &[i64]) -> Result<Vec<bool>, Error> {
+/// [`Error::Input`] when the query columns differ in length or a query day
+/// is null, and [`Error::OutOfRange`] when a person is not below the number
+/// of persons of `spells`.
+pub fn resident_on(
+    spells: &Spells,
+    person: &[u32],
+    day: &DateCol<'_>,
+) -> Result<Vec<bool>, Error> {
+    let day = dates::required("day", day)?;
+    let day = day.values();
     length("day", person.len(), day.len())?;
     let persons = spells.person_offsets.len().saturating_sub(1);
     person
@@ -330,8 +359,10 @@ pub fn resident_on(spells: &Spells, person: &[u32], day: &[i64]) -> Result<Vec<b
             // Spells are sorted and disjoint, so only the last one that has
             // started by `d`, an unknown start counting as started, can hold
             // it.
-            let started = choose_sorted(&spells.from[range.clone()], d, &LATEST_STARTED);
-            Ok(started.is_some_and(|i| spells.to[range.start + i].is_none_or(|to| d <= to)))
+            let started = choose_sorted(&spells.from[range.clone()], d, &latest_started());
+            Ok(started.is_some_and(|i| {
+                spells.to[range.start + i].is_none_or(|to| d <= to.unix_days())
+            }))
         })
         .collect()
 }
@@ -359,24 +390,27 @@ fn person_in_range(row: usize, person: u32, persons: usize) -> Result<usize, Err
 ///
 /// As [`residence_spells`], [`Error::OutOfRange`] when a person is not
 /// below the number of persons, and [`Error::Input`] when the query columns
-/// differ in length.
+/// differ in length or a query day is null.
 pub fn first_departure_on_or_after(
     e: &Events<'_>,
     same_day: SameDay,
     person: &[u32],
-    day: &[i64],
-) -> Result<Vec<Option<i64>>, Error> {
-    e.check()?;
+    day: &DateCol<'_>,
+) -> Result<Vec<Option<Day>>, Error> {
+    let days = e.check()?;
+    let day = dates::required("day", day)?;
+    let day = day.values();
     length("day", person.len(), day.len())?;
     let mut events = Vec::new();
-    let mut departures = Vec::new();
+    let mut departures: Vec<Option<i64>> = Vec::new();
+    let rule = first_on_or_after();
     person
         .iter()
         .zip(day)
         .enumerate()
         .map(|(row, (&p, &d))| {
             let p = person_in_range(row, p, e.persons())?;
-            alternating(e, p, same_day, &mut events);
+            alternating(e, days.values(), p, same_day, &mut events);
             departures.clear();
             departures.extend(
                 events
@@ -384,7 +418,9 @@ pub fn first_departure_on_or_after(
                     .filter(|&&(_, direction)| direction == Direction::Out)
                     .map(|&(day, _)| Some(day)),
             );
-            Ok(choose_sorted(&departures, d, &FIRST_ON_OR_AFTER).and_then(|i| departures[i]))
+            Ok(choose_sorted(&departures[..], d, &rule)
+                .and_then(|i| departures[i])
+                .and_then(Day::from_unix_days))
         })
         .collect()
 }
@@ -425,21 +461,39 @@ impl EndReason {
     }
 }
 
+/// The days on which observation of a person can end early, each `None`
+/// when it did not happen. The fields are named so that no two dates can be
+/// swapped.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Exits {
+    /// The day of death.
+    pub death: Option<Day>,
+    /// The day of emigration.
+    pub emigration: Option<Day>,
+    /// The day on which the delivered data stop.
+    pub data_cut: Option<Day>,
+}
+
 /// The earliest of death, emigration, a data cut and the study end, with the
 /// reason. On a tie the reason is the first of death, emigration, data cut,
 /// administrative end that has the earliest day.
+///
+/// ```
+/// use epistat_core::Day;
+/// use epistat_register::residence::{EndReason, Exits, observation_end};
+///
+/// let study_end = Day::from_civil(2023, 12, 31).expect("a date");
+/// let death = Day::from_civil(2021, 5, 2).expect("a date");
+/// let exits = Exits { death: Some(death), ..Exits::default() };
+/// assert_eq!(observation_end(study_end, exits), (death, EndReason::Death));
+/// ```
 #[must_use]
-pub fn observation_end(
-    study_end: i64,
-    death: Option<i64>,
-    emigration: Option<i64>,
-    cut: Option<i64>,
-) -> (i64, EndReason) {
+pub fn observation_end(study_end: Day, exits: Exits) -> (Day, EndReason) {
     let mut best = (study_end, EndReason::Administrative);
     for (day, reason) in [
-        (cut, EndReason::DataCut),
-        (emigration, EndReason::Emigration),
-        (death, EndReason::Death),
+        (exits.data_cut, EndReason::DataCut),
+        (exits.emigration, EndReason::Emigration),
+        (exits.death, EndReason::Death),
     ] {
         if let Some(day) = day
             && day <= best.0

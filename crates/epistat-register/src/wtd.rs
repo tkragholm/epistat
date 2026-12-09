@@ -90,18 +90,23 @@
 //!    based on the parametric waiting time distribution. Pharmacoepidemiol
 //!    Drug Saf. 2016;25(12):1451-9.
 
+use core::fmt;
+
 use epistat_optim::bfgs::Bfgs;
 use epistat_stats::dist::{gamma, normal};
 
 use crate::Error;
-use crate::error::csr;
+use crate::dates;
+use crate::error::{ORIGIN, csr};
 use epistat_core::{
-    Coefficients, Covariance, EffectScale, Estimate, Glance, InputError, Level, Term, Tidy,
-    VarianceKind,
+    Acceptances, Day, Coefficients, Col, Covariance, DateCol, Diagnostics, EffectScale, Estimate,
+    FitError, FitPolicy, Fitted, Glance, InputError, Level, Table, Term, Tidy, VarianceKind,
 };
 
 /// The family of the inter-arrival distribution.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum Family {
     /// Log-normal with log-mean `mu` and log-standard deviation `sigma`.
     LogNormal,
@@ -109,8 +114,19 @@ pub enum Family {
     Weibull,
 }
 
+impl Family {
+    const fn name(self) -> &'static str {
+        match self {
+            Self::LogNormal => "log-normal",
+            Self::Weibull => "Weibull",
+        }
+    }
+}
+
 /// Which waiting time [`waiting_times`] takes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum WaitingTime {
     /// From the start of the window to the first dispensing in it, the WTD
     /// of Hallas et al.
@@ -120,41 +136,116 @@ pub enum WaitingTime {
     Reverse,
 }
 
-/// The name of [`WaitingTime`] before it was distinguished from
-/// [`crate::residence::Direction`].
-#[doc(hidden)]
-#[deprecated(since = "0.2.0", note = "use `wtd::WaitingTime`; removed in 0.3.0")]
-pub type Direction = WaitingTime;
+epistat_core::spec! {
+    /// The parametric waiting time distribution of Støvring et al., fitted
+    /// to waiting times in `(0, window_days]` by [`Wtd::fit`].
+    ///
+    /// ```
+    /// use epistat_core::{Fitted, Tidy};
+    /// use epistat_register::wtd::{Family, Wtd};
+    ///
+    /// let times: Vec<f64> = (0..200).map(|i| f64::from(i % 50) * 7.0 + 1.0).collect();
+    /// let fit = Wtd::new(Family::LogNormal, 365.0).fit(&times)?;
+    /// let table = fit.tidy()?;
+    /// assert_eq!(table.names().collect::<Vec<_>>(), ["logit(prevalent)", "mu", "log(sigma)"]);
+    /// assert_eq!(fit.glance().n, 200);
+    /// # Ok::<(), epistat_register::Error>(())
+    /// ```
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    pub struct Wtd {
+        required {
+            /// The family of the inter-arrival distribution.
+            family / get_family: Family, r _;
+            /// The width `delta` of the observation window, in days.
+            window_days / get_window_days: f64, r _;
+        }
+        optional {
+            /// The level of the fit's intervals.
+            level / get_level: Level = Level::P95, r _;
+            /// What the fit accepts of a likelihood search that did not
+            /// converge.
+            policy / get_policy: FitPolicy = FitPolicy::strict(), r _;
+        }
+    }
+}
 
 /// A fitted parametric WTD.
 #[derive(Clone, Debug, PartialEq)]
-#[non_exhaustive]
 pub struct WtdFit {
-    /// The family of the inter-arrival distribution.
-    pub family: Family,
-    /// The share of prevalent users, `gamma`.
-    pub prevalent: f64,
-    /// `(mu, sigma)` for the log-normal, `(alpha, beta)` for the Weibull.
-    pub parameters: (f64, f64),
-    /// The mean inter-arrival time `M`, in days.
-    pub mean_interarrival: f64,
-    /// The maximised log-likelihood.
-    pub log_likelihood: f64,
-    /// The number of waiting times.
-    pub n: usize,
-    /// The window width `delta`, in days.
-    pub window_days: f64,
-    /// Whether BFGS met its gradient or cost tolerance.
-    pub converged: bool,
-    /// The parameters on the scale of estimation: `logit(gamma)` and then
-    /// `mu, log(sigma)` or `log(alpha), log(beta)`.
-    pub estimation_scale: [f64; 3],
-    /// The gradient of the mean negative log-likelihood at the estimate, on
-    /// the scale of estimation.
-    pub gradient: [f64; 3],
+    spec: Wtd,
+    prevalent: f64,
+    parameters: (f64, f64),
+    mean_interarrival: f64,
+    log_likelihood: f64,
+    n: usize,
+    estimation_scale: [f64; 3],
+    gradient: [f64; 3],
+    diagnostics: Diagnostics,
 }
 
 impl WtdFit {
+    /// The specification the fit was made by.
+    #[must_use]
+    pub const fn spec(&self) -> &Wtd {
+        &self.spec
+    }
+
+    /// The family of the inter-arrival distribution.
+    #[must_use]
+    pub const fn family(&self) -> Family {
+        self.spec.family
+    }
+
+    /// The share of prevalent users, `gamma`.
+    #[must_use]
+    pub const fn prevalent(&self) -> f64 {
+        self.prevalent
+    }
+
+    /// `(mu, sigma)` for the log-normal, `(alpha, beta)` for the Weibull.
+    #[must_use]
+    pub const fn parameters(&self) -> (f64, f64) {
+        self.parameters
+    }
+
+    /// The mean inter-arrival time `M`, in days.
+    #[must_use]
+    pub const fn mean_interarrival(&self) -> f64 {
+        self.mean_interarrival
+    }
+
+    /// The maximised log-likelihood.
+    #[must_use]
+    pub const fn log_likelihood(&self) -> f64 {
+        self.log_likelihood
+    }
+
+    /// The number of waiting times.
+    #[must_use]
+    pub const fn n(&self) -> usize {
+        self.n
+    }
+
+    /// The window width `delta`, in days.
+    #[must_use]
+    pub const fn window_days(&self) -> f64 {
+        self.spec.window_days
+    }
+
+    /// The parameters on the scale of estimation: `logit(gamma)` and then
+    /// `mu, log(sigma)` or `log(alpha), log(beta)`.
+    #[must_use]
+    pub const fn estimation_scale(&self) -> [f64; 3] {
+        self.estimation_scale
+    }
+
+    /// The gradient of the mean negative log-likelihood at the estimate, on
+    /// the scale of estimation.
+    #[must_use]
+    pub const fn gradient(&self) -> [f64; 3] {
+        self.gradient
+    }
+
     /// The duration of a prescription: the `k` percentile of the
     /// inter-arrival distribution, the time within which a share `k` of
     /// prevalent users redeem again. Støvring et al. use `k = 0.8`. [`None`]
@@ -165,7 +256,7 @@ impl WtdFit {
             return None;
         }
         let (a, b) = self.parameters;
-        Some(match self.family {
+        Some(match self.spec.family {
             Family::LogNormal => (a + b * normal::quantile(k)).exp(),
             Family::Weibull => (-(1.0 - k).ln()).powf(1.0 / a) / b,
         })
@@ -175,7 +266,65 @@ impl WtdFit {
     #[must_use]
     pub fn recurrence_density(&self, t: f64) -> f64 {
         let (a, b) = self.parameters;
-        density(self.family, a, b, t).0
+        density(self.spec.family, a, b, t).0
+    }
+
+    const fn names(&self) -> [&'static str; 3] {
+        match self.spec.family {
+            Family::LogNormal => ["logit(prevalent)", "mu", "log(sigma)"],
+            Family::Weibull => ["logit(prevalent)", "log(alpha)", "log(beta)"],
+        }
+    }
+}
+
+impl fmt::Display for WtdFit {
+    /// The family, the window, the share of prevalent users and the mean
+    /// inter-arrival time, then the diagnostics.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        writeln!(
+            f,
+            "Parametric waiting time distribution, {} inter-arrival times, \
+             window of {} days, n = {}",
+            self.spec.family.name(),
+            self.spec.window_days,
+            self.n
+        )?;
+        write!(
+            f,
+            "prevalent share {:.4}; mean inter-arrival time {:.4} days; log-likelihood {:.4}",
+            self.prevalent, self.mean_interarrival, self.log_likelihood
+        )?;
+        let diagnostics = self.diagnostics.to_string();
+        if !diagnostics.is_empty() {
+            write!(f, "\n{diagnostics}")?;
+        }
+        Ok(())
+    }
+}
+
+impl Fitted for WtdFit {
+    type Error = Error;
+
+    fn diagnostics(&self) -> &Diagnostics {
+        &self.diagnostics
+    }
+
+    fn glance(&self) -> Glance {
+        Glance::new(self.n, self.n, self.diagnostics.converged().unwrap_or(true))
+            .with_log_likelihood(Some(self.log_likelihood), None)
+            .with_information(Some(2.0 * 3.0 - 2.0 * self.log_likelihood), None)
+            .with_iterations(self.diagnostics.convergence().map(|c| c.iterations))
+    }
+
+    /// One row per parameter on the scale of estimation: `term` and
+    /// `estimate`.
+    fn to_table(&self) -> Table<'static> {
+        let terms: Vec<String> = self.names().iter().map(|&n| n.to_owned()).collect();
+        Table::builder()
+            .text("term", terms)
+            .f64("estimate", Col::from_vec(self.estimation_scale.to_vec()))
+            .build()
+            .expect("two columns of three rows with distinct names")
     }
 }
 
@@ -185,27 +334,10 @@ impl WtdFit {
 /// The fit computes no information matrix, so every standard error, interval
 /// and p-value is `None`, whichever variance is asked for; the table names
 /// the estimates and the glance reports the fit.
-///
-/// ```
-/// use epistat_core::Tidy;
-/// use epistat_register::wtd::{Family, fit_wtd};
-///
-/// let times: Vec<f64> = (0..200).map(|i| f64::from(i % 50) * 7.0 + 1.0).collect();
-/// let fit = fit_wtd(&times, 365.0, Family::LogNormal)?;
-/// let table = fit.tidy()?;
-/// assert_eq!(table.names().collect::<Vec<_>>(), ["logit(prevalent)", "mu", "log(sigma)"]);
-/// assert_eq!(fit.glance().n, 200);
-/// # Ok::<(), epistat_register::Error>(())
-/// ```
 impl Tidy for WtdFit {
-    type Error = Error;
-
     fn coefficients(&self, level: Level, variance: VarianceKind) -> Result<Coefficients, Error> {
-        let names = match self.family {
-            Family::LogNormal => ["logit(prevalent)", "mu", "log(sigma)"],
-            Family::Weibull => ["logit(prevalent)", "log(alpha)", "log(beta)"],
-        };
-        let terms = names
+        let terms = self
+            .names()
             .iter()
             .zip(self.estimation_scale)
             .map(|(&name, b)| Term::new(name, Some(Estimate::point(b)), None))
@@ -223,10 +355,8 @@ impl Tidy for WtdFit {
         VarianceKind::ModelBased
     }
 
-    fn glance(&self) -> Glance {
-        Glance::new(self.n, self.n, self.converged)
-            .with_log_likelihood(Some(self.log_likelihood), None)
-            .with_information(Some(2.0 * 3.0 - 2.0 * self.log_likelihood), None)
+    fn level(&self) -> Level {
+        self.spec.level
     }
 }
 
@@ -284,91 +414,104 @@ fn objective(family: Family, times: &[f64], delta: f64, x: &[f64]) -> (f64, Vec<
     (value / n, grad.iter().map(|v| v / n).collect())
 }
 
-/// Fits the parametric WTD of Støvring et al. to waiting times in
-/// `(0, window_days]`.
-///
-/// # Errors
-///
-/// [`Error::TooFew`] when there are fewer than three times,
-/// [`Error::Input`] when the window is not positive and finite or a time is
-/// outside `(0, window_days]` (with its row), and [`Error::Optim`] when the
-/// optimiser cannot start.
-pub fn fit_wtd(times: &[f64], window_days: f64, family: Family) -> Result<WtdFit, Error> {
-    if !(window_days.is_finite() && window_days > 0.0) {
-        return Err(InputError::Domain {
-            what: "window_days",
-            value: window_days,
-            domain: "positive and finite",
-            row: None,
+impl Wtd {
+    /// Fits the parametric WTD to waiting times in `(0, window_days]`.
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Failed`] with [`Error::TooFew`] when there are fewer than
+    /// three times, with [`Error::Input`] when the window is not positive and
+    /// finite or a time is outside `(0, window_days]` (with its row), and
+    /// with [`Error::Optim`] when the optimiser cannot start.
+    /// [`FitError::Refused`], with the fit inside, when the likelihood search
+    /// did not converge and the policy does not accept it.
+    pub fn fit(&self, times: &[f64]) -> Result<WtdFit, FitError<WtdFit, Error>> {
+        let (family, window_days) = (self.family, self.window_days);
+        if !(window_days.is_finite() && window_days > 0.0) {
+            return Err(Error::from(InputError::Domain {
+                what: "window_days",
+                value: window_days,
+                domain: "positive and finite",
+                row: None,
+            })
+            .into());
         }
-        .into());
-    }
-    if times.len() < 3 {
-        return Err(Error::TooFew {
-            what: "times",
-            needed: 3,
-            found: times.len(),
-        });
-    }
-    if let Some(i) = times.iter().position(|&t| !(t > 0.0 && t <= window_days)) {
-        return Err(if times[i].is_finite() {
-            InputError::Domain {
+        if times.len() < 3 {
+            return Err(Error::TooFew {
                 what: "times",
-                value: times[i],
-                domain: "(0, window_days]",
-                row: Some(i),
+                needed: 3,
+                found: times.len(),
             }
-        } else {
-            InputError::NotFinite {
-                what: "times",
-                row: i,
-                column: None,
+            .into());
+        }
+        if let Some(i) = times.iter().position(|&t| !(t > 0.0 && t <= window_days)) {
+            return Err(Error::from(if times[i].is_finite() {
+                InputError::Domain {
+                    what: "times",
+                    value: times[i],
+                    domain: "(0, window_days]",
+                    row: Some(i),
+                }
+            } else {
+                InputError::NotFinite {
+                    what: "times",
+                    row: i,
+                    column: None,
+                }
+            })
+            .into());
+        }
+        #[expect(clippy::cast_precision_loss, reason = "a count of persons")]
+        let n = times.len() as f64;
+        let start = match family {
+            Family::LogNormal => {
+                let logs: Vec<f64> = times.iter().map(|t| t.ln()).collect();
+                let mean = logs.iter().sum::<f64>() / n;
+                let var = logs.iter().map(|l| (l - mean) * (l - mean)).sum::<f64>() / n;
+                [0.0, mean, 0.5 * var.max(1e-4).ln()]
             }
-        }
-        .into());
-    }
-    #[expect(clippy::cast_precision_loss, reason = "a count of persons")]
-    let n = times.len() as f64;
-    let start = match family {
-        Family::LogNormal => {
-            let logs: Vec<f64> = times.iter().map(|t| t.ln()).collect();
-            let mean = logs.iter().sum::<f64>() / n;
-            let var = logs.iter().map(|l| (l - mean) * (l - mean)).sum::<f64>() / n;
-            [0.0, mean, 0.5 * var.max(1e-4).ln()]
-        }
-        Family::Weibull => {
-            let mean = times.iter().sum::<f64>() / n;
-            [0.0, 0.0, -mean.ln()]
-        }
-    };
-    let bfgs = Bfgs {
-        max_iterations: 500,
-        gradient_tolerance: 1e-10,
+            Family::Weibull => {
+                let mean = times.iter().sum::<f64>() / n;
+                [0.0, 0.0, -mean.ln()]
+            }
+        };
+        let gradient_tolerance = 1e-10;
         // Stop on a step that leaves the cost unchanged, and refuse any step
-        // that raises it; the gradient tolerance decides convergence.
-        cost_tolerance: f64::MIN_POSITIVE,
-        ..Bfgs::default()
-    };
-    let minimum = bfgs.minimize(&start, |x| objective(family, times, window_days, x), None)?;
-    let (x, gradient) = polish(family, times, window_days, &minimum.x, &minimum.gradient);
-    let converged = minimum.converged || norm(&gradient) < bfgs.gradient_tolerance;
-    let (prevalent, a, b) = natural(family, &x);
-    let mean_interarrival = match family {
-        Family::LogNormal => (a + 0.5 * b * b).exp(),
-        Family::Weibull => gamma::ln_gamma(1.0 + 1.0 / a).exp() / b,
-    };
-    Ok(WtdFit {
-        family,
-        prevalent,
-        parameters: (a, b),
-        mean_interarrival,
-        log_likelihood: -minimum.value * n,
-        n: times.len(),
-        window_days,
-        converged,
-        estimation_scale: [x[0], x[1], x[2]],
-        gradient,
-    })
+        // that raises it; the gradient tolerance decides convergence. A
+        // search that stops short is polished below and judged by its final
+        // gradient, so the search itself accepts stopping early.
+        let bfgs = Bfgs::new()
+            .max_iterations(500_usize)
+            .gradient_tolerance(gradient_tolerance)
+            .cost_tolerance(f64::MIN_POSITIVE)
+            .policy(FitPolicy::strict().accept_non_convergence());
+        let minimum = bfgs
+            .minimize(&start, |x| objective(family, times, window_days, x), None)
+            .map_err(|e| FitError::Failed(Error::from(e)))?;
+        let (x, gradient) = polish(family, times, window_days, &minimum.x, &minimum.gradient);
+        let converged = minimum.converged() || norm(&gradient) < gradient_tolerance;
+        let (prevalent, a, b) = natural(family, &x);
+        let mean_interarrival = match family {
+            Family::LogNormal => (a + 0.5 * b * b).exp(),
+            Family::Weibull => gamma::ln_gamma(1.0 + 1.0 / a).exp() / b,
+        };
+        let diagnostics = Diagnostics::new(Acceptances::none().with_policy(self.policy))
+            .with_convergence(converged, minimum.iterations);
+        FitError::check(
+            WtdFit {
+                spec: *self,
+                prevalent,
+                parameters: (a, b),
+                mean_interarrival,
+                log_likelihood: -minimum.value * n,
+                n: times.len(),
+                estimation_scale: [x[0], x[1], x[2]],
+                gradient,
+                diagnostics,
+            },
+            ORIGIN,
+        )
+    }
 }
 
 fn norm(v: &[f64]) -> f64 {
@@ -449,8 +592,8 @@ fn polish(
 ///
 /// # Errors
 ///
-/// [`Error::Input`] when the offsets are not a layout over the days
-/// or the window is empty or inverted (`window_start` not below
+/// [`Error::Input`] when the offsets are not a layout over the days, a day
+/// is null, or the window is empty or inverted (`window_start` not before
 /// `window_end`).
 #[expect(
     clippy::cast_precision_loss,
@@ -458,12 +601,15 @@ fn polish(
 )]
 pub fn waiting_times(
     person_offsets: &[usize],
-    day: &[i64],
-    window_start: i64,
-    window_end: i64,
+    day: &DateCol<'_>,
+    window_start: Day,
+    window_end: Day,
     direction: WaitingTime,
 ) -> Result<Vec<f64>, Error> {
+    let day = dates::required("day", day)?;
+    let day = day.values();
     csr("person_offsets", person_offsets, day.len())?;
+    let (window_start, window_end) = (window_start.unix_days(), window_end.unix_days());
     if window_end <= window_start {
         return Err(InputError::NotBelow {
             what: "window_start",

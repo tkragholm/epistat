@@ -36,8 +36,8 @@
 //! year of the query, so a record dated on any day of that year is in force in
 //! it.
 //!
-//! When the chosen date has several records, [`Ties::Last`] takes the last in
-//! row order and [`Ties::First`] the first, so a caller that orders the rows of
+//! When the chosen date has several records, [`AsofTies::Last`] takes the last in
+//! row order and [`AsofTies::First`] the first, so a caller that orders the rows of
 //! a day by a tie-breaking column settles ties by it.
 //!
 //! A record without a date is read by [`Undated`]. [`Undated::Skip`] never
@@ -52,15 +52,15 @@
 //!
 //! | elsewhere | here |
 //! |---|---|
-//! | `data.table` `x[i, roll = Inf]` | `OnOrBefore`, `Ties::Last` on rows unique by key and day |
-//! | `data.table` `x[i, roll = -Inf]` | `OnOrAfter`, `Ties::First` on rows unique by key and day |
-//! | `data.table` `x[i, roll = g]`, `roll = -g` | the same with `max_gap: Some(g)` |
+//! | `data.table` `x[i, roll = Inf]` | `OnOrBefore`, `AsofTies::Last` on rows unique by key and day |
+//! | `data.table` `x[i, roll = -Inf]` | `OnOrAfter`, `AsofTies::First` on rows unique by key and day |
+//! | `data.table` `x[i, roll = g]`, `roll = -g` | the same with `.max_gap(g)` |
 //! | `data.table` `x[i, roll = "nearest"]` | `Nearest` |
 //! | polars `join_asof(strategy = "backward")` | `OnOrBefore` (`Before` without exact matches) |
 //! | polars `join_asof(strategy = "forward")` | `OnOrAfter` (`After` without exact matches) |
-//! | polars `join_asof(tolerance = g)` | `max_gap: Some(g)` |
-//! | [`crate::snapshots::at_index`] | `OnOrBeforeElseAfter`, `Ties::Last`, `Undated::Skip`, day |
-//! | [`crate::snapshots::in_force`] | `OnOrBefore`, `Ties::Last`, `Undated::Earliest`, year |
+//! | polars `join_asof(tolerance = g)` | `.max_gap(g)` |
+//! | [`crate::snapshots::at_index`] | `OnOrBeforeElseAfter`, `AsofTies::Last`, `Undated::Skip`, day |
+//! | [`crate::snapshots::in_force`] | `OnOrBefore`, `AsofTies::Last`, `Undated::Earliest`, year |
 //!
 //! A rolling join of `data.table` takes the row beside the date it rolls to,
 //! the last of the day when it rolls forward and the first when it rolls
@@ -82,8 +82,8 @@
 //!
 //! - A key with no records gives no record for any query.
 //! - Records out of order within a key (a dated record before an undated one,
-//!   or a date before the one above it), a query key beyond the keys and a
-//!   negative gap are refused.
+//!   or a date before the one above it) and a query key beyond the keys are
+//!   refused.
 //!
 //! # References
 //!
@@ -95,26 +95,28 @@
     reason = "row numbers are checked against the u32 limit before they are narrowed"
 )]
 
-use epistat_core::{Extensible, InputError};
+use epistat_core::{Col, DateCol, Day, InputError};
 
 use crate::Error;
+use crate::dates;
 use crate::error::{csr, length, row_count};
 use crate::person_time::year_from_days;
 
 /// Dated records of keys, in CSR layout.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct Records<'a> {
     /// Record range of each key, of length keys plus one.
     pub key_offsets: &'a [usize],
-    /// The date of each record, a day count, or `None` for an undated
-    /// record. Within a key the undated come first, then the dated in order
-    /// of date.
-    pub day: &'a [Option<i64>],
+    /// The date of each record, null for an undated record. Within a key the
+    /// undated come first, then the dated in order of date.
+    pub day: DateCol<'a>,
 }
 
 /// Which records are candidates and which of them is chosen.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 #[non_exhaustive]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum Policy {
     /// The latest record dated strictly before the query.
     Before,
@@ -134,7 +136,9 @@ pub enum Policy {
 
 /// Which of several records of the chosen date is taken.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub enum Ties {
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+pub enum AsofTies {
     /// The first in row order.
     First,
     /// The last in row order.
@@ -144,6 +148,8 @@ pub enum Ties {
 
 /// How a record without a date is read.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum Undated {
     /// It is never taken.
     #[default]
@@ -155,6 +161,8 @@ pub enum Undated {
 
 /// The unit in which dates are compared.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum Granularity {
     /// Days.
     #[default]
@@ -164,24 +172,34 @@ pub enum Granularity {
     Year,
 }
 
-/// The rule of an as-of lookup. The default is the latest record on or
-/// before the query, with no limit on the gap, the last of a day, undated
-/// records skipped and days compared.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub struct AsOf {
-    /// Which records are candidates and which is chosen.
-    pub policy: Policy,
-    /// The largest distance of a candidate from the query, in the unit of the
-    /// granularity, or `None` for no limit.
-    pub max_gap: Option<i64>,
-    /// Which of several records of one date is taken.
-    pub ties: Ties,
-    /// How an undated record is read.
-    pub undated: Undated,
-    /// The unit of comparison.
-    pub granularity: Granularity,
-    #[doc(hidden)]
-    pub _extensible: Extensible,
+epistat_core::spec! {
+    /// The rule of an as-of lookup. By default the latest record on or
+    /// before the query, with no limit on the gap, the last of a day,
+    /// undated records skipped and days compared.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+    pub struct AsOf {
+        optional {
+            /// Which records are candidates and which is chosen.
+            policy / get_policy: Policy = Policy::OnOrBefore, r "roll";
+            /// Which of several records of one date is taken.
+            ties / get_ties: AsofTies = AsofTies::Last, r "mult";
+            /// How an undated record is read.
+            undated / get_undated: Undated = Undated::Skip, r _;
+            /// The unit of comparison.
+            granularity / get_granularity: Granularity = Granularity::Day, r _;
+        }
+        maybe {
+            /// The largest distance of a candidate from the query, in the
+            /// unit of the granularity; no limit when unset.
+            max_gap / get_max_gap: u32, r "roll";
+        }
+    }
+}
+
+impl Default for AsOf {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 /// The row of the record in force for each query, by the rule.
@@ -195,34 +213,24 @@ pub struct AsOf {
 ///
 /// [`Error::Input`] when the query columns differ in length, the offsets are
 /// not a layout over the records, there are more records than a `u32`
-/// numbers, the records of a key are out of order ([`InputError::Unsorted`]
-/// at the row), or the gap is negative ([`InputError::Domain`]);
-/// [`Error::OutOfRange`] when a query key is not below the number of keys.
+/// numbers, or the records of a key are out of order
+/// ([`InputError::Unsorted`] at the row); [`Error::OutOfRange`] when a query
+/// key is not below the number of keys.
 pub fn as_of(
     records: &Records<'_>,
     query_key: &[u32],
-    query_day: &[Option<i64>],
+    query_day: &DateCol<'_>,
     rule: &AsOf,
 ) -> Result<Vec<Option<u32>>, Error> {
-    let n = records.day.len();
+    let day = dates::nullable(&records.day);
+    let query_day = dates::nullable(query_day);
+    let n = day.len();
     length("query_day", query_key.len(), query_day.len())?;
     csr("key offsets", records.key_offsets, n)?;
     row_count("day", n)?;
-    if let Some(gap) = rule.max_gap
-        && gap < 0
-    {
-        return Err(InputError::Domain {
-            what: "max_gap",
-            #[expect(clippy::cast_precision_loss, reason = "a number of days or years")]
-            value: gap as f64,
-            domain: "[0, inf)",
-            row: None,
-        }
-        .into());
-    }
     for w in records.key_offsets.windows(2) {
         for row in w[0] + 1..w[1] {
-            let in_order = match (records.day[row - 1], records.day[row]) {
+            let in_order = match (day.get(row - 1), day.get(row)) {
                 (Some(_), None) => false,
                 (Some(a), Some(b)) => a <= b,
                 (None, _) => true,
@@ -235,9 +243,9 @@ pub fn as_of(
     let keys = records.key_offsets.len() - 1;
     query_key
         .iter()
-        .zip(query_day)
+        .zip(query_day.iter())
         .enumerate()
-        .map(|(i, (&key, &day))| {
+        .map(|(i, (&key, query))| {
             let k = key as usize;
             if k >= keys {
                 return Err(Error::OutOfRange {
@@ -248,16 +256,69 @@ pub fn as_of(
                 });
             }
             let lookup = Lookup {
-                day: records.day,
+                day: &day,
                 lo: records.key_offsets[k],
                 hi: records.key_offsets[k + 1],
                 rule,
             };
-            Ok(day
+            Ok(query
                 .and_then(|q| pick(&lookup, rule, unit(rule, q)))
                 .map(|row| row as u32))
         })
         .collect()
+}
+
+/// A column of days, each a count since 1970-01-01 or `None`, read by row.
+pub(crate) trait DayColumn {
+    /// The number of rows.
+    fn rows(&self) -> usize;
+    /// The day of row `row`, `None` where it has none.
+    fn day_at(&self, row: usize) -> Option<i64>;
+}
+
+impl DayColumn for [Option<i64>] {
+    fn rows(&self) -> usize {
+        self.len()
+    }
+
+    fn day_at(&self, row: usize) -> Option<i64> {
+        self[row]
+    }
+}
+
+impl DayColumn for [Option<Day>] {
+    fn rows(&self) -> usize {
+        self.len()
+    }
+
+    fn day_at(&self, row: usize) -> Option<i64> {
+        self[row].map(Day::unix_days)
+    }
+}
+
+impl DayColumn for Col<'_, i64> {
+    fn rows(&self) -> usize {
+        self.len()
+    }
+
+    fn day_at(&self, row: usize) -> Option<i64> {
+        self.get(row)
+    }
+}
+
+/// The first row of `lo..hi` for which `pred` fails, where `pred` holds on
+/// a prefix of the rows.
+fn partition_point(lo: usize, hi: usize, pred: impl Fn(usize) -> bool) -> usize {
+    let (mut lo, mut hi) = (lo, hi);
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2;
+        if pred(mid) {
+            lo = mid + 1;
+        } else {
+            hi = mid;
+        }
+    }
+    lo
 }
 
 /// A chosen row and its distance from the query, `None` for unknown.
@@ -266,11 +327,15 @@ type Candidate = (usize, Option<i128>);
 /// The position chosen by `rule` among the dates of one key, which are
 /// sorted with the undated first, for a query given in the unit of the
 /// granularity: a day, or a calendar year. The order is not checked.
-pub(crate) fn choose_sorted(day: &[Option<i64>], query_unit: i64, rule: &AsOf) -> Option<usize> {
+pub(crate) fn choose_sorted<D: DayColumn + ?Sized>(
+    day: &D,
+    query_unit: i64,
+    rule: &AsOf,
+) -> Option<usize> {
     let lookup = Lookup {
         day,
         lo: 0,
-        hi: day.len(),
+        hi: day.rows(),
         rule,
     };
     pick(&lookup, rule, query_unit)
@@ -280,7 +345,11 @@ pub(crate) fn choose_sorted(day: &[Option<i64>], query_unit: i64, rule: &AsOf) -
 /// given in the unit of the granularity: a day, or a calendar year. It is the
 /// choice [`as_of`] makes on the same dates sorted stably with the undated
 /// first, found in one scan per side with nothing allocated.
-pub(crate) fn choose_unsorted(day: &[Option<i64>], query_unit: i64, rule: &AsOf) -> Option<usize> {
+pub(crate) fn choose_unsorted<D: DayColumn + ?Sized>(
+    day: &D,
+    query_unit: i64,
+    rule: &AsOf,
+) -> Option<usize> {
     pick(&Scan { day, rule }, rule, query_unit)
 }
 
@@ -347,24 +416,26 @@ fn pick(sides: &impl Sides, rule: &AsOf, q: i64) -> Option<usize> {
 /// The sides of one key's dates in any order, each found in one scan. Among
 /// rows of one day, or among the undated, the first and the last in row
 /// order are those a stable sort keeps first and last.
-struct Scan<'a> {
-    day: &'a [Option<i64>],
+struct Scan<'a, D: ?Sized> {
+    day: &'a D,
     rule: &'a AsOf,
 }
 
-impl Scan<'_> {
+impl<D: DayColumn + ?Sized> Scan<'_, D> {
     /// The row of the best day among the dated rows whose unit passes
     /// `candidate`, where `better(d, best)` says day `d` beats the best day
-    /// so far; a tie goes to the later row under [`Ties::Last`].
+    /// so far; a tie goes to the later row under [`AsofTies::Last`].
     fn best(
         &self,
         candidate: impl Fn(i64) -> bool,
         better: impl Fn(i64, i64) -> bool,
     ) -> Option<(usize, i64)> {
-        let last = self.rule.ties == Ties::Last;
+        let last = self.rule.ties == AsofTies::Last;
         let mut best: Option<(usize, i64)> = None;
-        for (row, day) in self.day.iter().enumerate() {
-            let Some(d) = *day else { continue };
+        for row in 0..self.day.rows() {
+            let Some(d) = self.day.day_at(row) else {
+                continue;
+            };
             if !candidate(unit(self.rule, d)) {
                 continue;
             }
@@ -377,7 +448,7 @@ impl Scan<'_> {
     }
 }
 
-impl Sides for Scan<'_> {
+impl<D: DayColumn + ?Sized> Sides for Scan<'_, D> {
     fn before(&self, uq: i64, strict: bool) -> Option<Candidate> {
         let found = self.best(|u| u < uq || (!strict && u == uq), |d, b| d > b);
         if let Some((row, d)) = found {
@@ -386,11 +457,11 @@ impl Sides for Scan<'_> {
         if self.rule.undated != Undated::Earliest {
             return None;
         }
-        let undated = |row: &usize| self.day[*row].is_none();
-        let rows = 0..self.day.len();
+        let undated = |row: &usize| self.day.day_at(*row).is_none();
+        let rows = 0..self.day.rows();
         let row = match self.rule.ties {
-            Ties::Last => rows.rev().find(undated),
-            Ties::First => rows.into_iter().find(undated),
+            AsofTies::Last => rows.rev().find(undated),
+            AsofTies::First => rows.into_iter().find(undated),
         }?;
         Some((row, None))
     }
@@ -403,32 +474,32 @@ impl Sides for Scan<'_> {
 
 /// The sides of one key's dates in the records, sorted with the undated
 /// first, each found by binary search.
-struct Lookup<'a> {
-    day: &'a [Option<i64>],
+struct Lookup<'a, D: ?Sized> {
+    day: &'a D,
     lo: usize,
     hi: usize,
     rule: &'a AsOf,
 }
 
-impl Lookup<'_> {
+impl<D: DayColumn + ?Sized> Lookup<'_, D> {
     fn day(&self, row: usize) -> i64 {
-        self.day[row].expect("a dated row")
+        self.day.day_at(row).expect("a dated row")
     }
 
     /// The first dated row of the key.
     fn dated(&self) -> usize {
-        self.lo + self.day[self.lo..self.hi].partition_point(Option::is_none)
+        partition_point(self.lo, self.hi, |row| self.day.day_at(row).is_none())
     }
 
     /// The first row from `from` on for which `before` fails.
     fn boundary(&self, from: usize, before: impl Fn(i64) -> bool) -> usize {
-        from + self.day[from..self.hi].partition_point(|d| before(d.expect("a dated row")))
+        partition_point(from, self.hi, |row| before(self.day(row)))
     }
 }
 
 // Inlined into each copy of `pick` for the lookup, rather than called
 // through a shared symbol.
-impl Sides for Lookup<'_> {
+impl<D: DayColumn + ?Sized> Sides for Lookup<'_, D> {
     #[inline(always)]
     #[expect(clippy::inline_always, reason = "timed with the searches inlined")]
     fn before(&self, uq: i64, strict: bool) -> Option<Candidate> {
@@ -440,8 +511,8 @@ impl Sides for Lookup<'_> {
         if end > dated {
             let last = end - 1;
             let row = match self.rule.ties {
-                Ties::Last => last,
-                Ties::First => {
+                AsofTies::Last => last,
+                AsofTies::First => {
                     let chosen = self.day(last);
                     self.boundary(dated, |d| d < chosen)
                 }
@@ -451,8 +522,8 @@ impl Sides for Lookup<'_> {
         match (self.rule.undated, dated > self.lo) {
             (Undated::Earliest, true) => {
                 let row = match self.rule.ties {
-                    Ties::Last => dated - 1,
-                    Ties::First => self.lo,
+                    AsofTies::Last => dated - 1,
+                    AsofTies::First => self.lo,
                 };
                 Some((row, None))
             }
@@ -472,8 +543,8 @@ impl Sides for Lookup<'_> {
             return None;
         }
         let row = match self.rule.ties {
-            Ties::First => first,
-            Ties::Last => {
+            AsofTies::First => first,
+            AsofTies::Last => {
                 let chosen = self.day(first);
                 self.boundary(first, |d| d <= chosen) - 1
             }

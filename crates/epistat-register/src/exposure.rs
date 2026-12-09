@@ -130,9 +130,10 @@
 //!    Epidemiology. 1997;8(6):666-70.
 
 use crate::Error;
+use crate::dates;
 use crate::error::{csr, length, row_count};
 use crate::intervals::SpanSet;
-use epistat_core::{InputError, check};
+use epistat_core::{Col, DateCol, Day, InputError, check};
 
 /// How one group of drugs is taken, declared by the caller.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -176,7 +177,7 @@ pub enum Stock {
 }
 
 /// Dispensings in CSR layout by person.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct Dispensings<'a> {
     /// `person_offsets[p]..person_offsets[p + 1]` are the rows of person `p`.
     /// The rows of a person need not be sorted.
@@ -185,22 +186,48 @@ pub struct Dispensings<'a> {
     /// row that matches no group. Such rows are counted in
     /// [`Periods::unassigned`] and used for nothing else.
     pub group: &'a [Option<u32>],
-    /// The day of each row.
-    pub day: &'a [i64],
+    /// The day of each row, with no null.
+    pub day: DateCol<'a>,
     /// The quantity of each row, positive and finite.
     pub quantity: &'a [f64],
 }
 
-/// Spans in which supply is not consumed, in CSR layout by person.
+/// [`Dispensings`] with the days read as Unix days.
 #[derive(Clone, Copy, Debug)]
+pub(crate) struct DispensingDays<'a> {
+    pub(crate) person_offsets: &'a [usize],
+    pub(crate) group: &'a [Option<u32>],
+    pub(crate) day: &'a [i64],
+    pub(crate) quantity: &'a [f64],
+}
+
+/// Spans in which supply is not consumed, in CSR layout by person.
+#[derive(Clone, Debug)]
 pub struct Pauses<'a> {
     /// `person_offsets[p]..person_offsets[p + 1]` are the pauses of person `p`.
     /// The offsets must give the same number of persons as the dispensings.
     pub person_offsets: &'a [usize],
-    /// The first paused day of each pause, sorted within a person.
-    pub start: &'a [i64],
-    /// The first day after the pause, at least its start.
-    pub end: &'a [i64],
+    /// The first paused day of each pause, sorted within a person, with no
+    /// null.
+    pub start: DateCol<'a>,
+    /// The first day after the pause, at least its start, with no null.
+    pub end: DateCol<'a>,
+}
+
+/// [`Pauses`] with the days read as Unix days.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct PauseDays<'a> {
+    pub(crate) person_offsets: &'a [usize],
+    pub(crate) start: &'a [i64],
+    pub(crate) end: &'a [i64],
+}
+
+/// The Unix days of the columns of `pauses`, refused when one holds a null.
+pub(crate) fn pause_days<'a>(pauses: &Pauses<'a>) -> Result<(Col<'a, i64>, Col<'a, i64>), Error> {
+    Ok((
+        dates::required("pause start", &pauses.start)?,
+        dates::required("pause end", &pauses.end)?,
+    ))
 }
 
 /// The assumptions, the dose rule, the stock rule and the pauses together.
@@ -214,6 +241,53 @@ pub struct Supply<'a> {
     pub stock: Stock,
     /// Spans in which the supply is not consumed.
     pub pauses: Option<&'a Pauses<'a>>,
+}
+
+/// [`Supply`] with the days of its pauses read as Unix days.
+#[derive(Clone, Copy, Debug)]
+struct SupplyDays<'a> {
+    assumptions: &'a [Assumption],
+    rule: DoseRule,
+    stock: Stock,
+    pauses: Option<PauseDays<'a>>,
+}
+
+/// The days of `d` and of the pauses of `s`, read once: the borrowed or
+/// converted columns, which the resolved views borrow.
+struct Resolved<'a> {
+    day: Col<'a, i64>,
+    pauses: Option<(Col<'a, i64>, Col<'a, i64>)>,
+}
+
+impl<'a> Resolved<'a> {
+    fn new(d: &Dispensings<'a>, s: Option<&Supply<'a>>) -> Result<Self, Error> {
+        Ok(Self {
+            day: dates::required("day", &d.day)?,
+            pauses: s.and_then(|s| s.pauses).map(pause_days).transpose()?,
+        })
+    }
+
+    fn dispensings<'b>(&'b self, d: &Dispensings<'b>) -> DispensingDays<'b> {
+        DispensingDays {
+            person_offsets: d.person_offsets,
+            group: d.group,
+            day: self.day.values(),
+            quantity: d.quantity,
+        }
+    }
+
+    fn supply<'b>(&'b self, s: &Supply<'b>) -> SupplyDays<'b> {
+        SupplyDays {
+            assumptions: s.assumptions,
+            rule: s.rule,
+            stock: s.stock,
+            pauses: s.pauses.zip(self.pauses.as_ref()).map(|(p, (start, end))| PauseDays {
+                person_offsets: p.person_offsets,
+                start: start.values(),
+                end: end.values(),
+            }),
+        }
+    }
 }
 
 /// The first whole day on or after the real day `x`, or [`None`] when `x` is
@@ -238,7 +312,7 @@ pub struct Periods {
     /// The group of each period.
     pub(crate) group: Vec<u32>,
     /// The day of the first dispensing of the period.
-    pub(crate) start: Vec<i64>,
+    pub(crate) start: Vec<Day>,
     /// The real day on which the supply of the period runs out.
     pub(crate) end: Vec<f64>,
     /// The number of days with a dispensing in the period, same-day dispensings
@@ -268,7 +342,7 @@ impl Periods {
 
     /// The day of the first dispensing of the period.
     #[must_use]
-    pub fn start(&self) -> &[i64] {
+    pub fn start(&self) -> &[Day] {
         &self.start
     }
 
@@ -317,19 +391,19 @@ impl Periods {
     }
 
     /// The first whole day of period `i` with no supply left, `ceil(end)`, or
-    /// [`None`] when there is no period `i` or its end is not a day an `i64`
-    /// holds. The period covers the days `start..end_day`, which are the days
+    /// [`None`] when there is no period `i` or its end is not a [`Day`]. The
+    /// period covers the days `start..end_day`, which are the days
     /// [`exposed_on`] reads as exposed.
     #[must_use]
-    pub fn end_day(&self, i: usize) -> Option<i64> {
-        ceil_day(*self.end.get(i)?)
+    pub fn end_day(&self, i: usize) -> Option<Day> {
+        ceil_day(*self.end.get(i)?).and_then(Day::from_unix_days)
     }
 
     /// The last day of period `i` with some supply left, `end_day - 1`, or
     /// [`None`] as for [`end_day`](Self::end_day).
     #[must_use]
-    pub fn last_day(&self, i: usize) -> Option<i64> {
-        self.end_day(i)?.checked_sub(1)
+    pub fn last_day(&self, i: usize) -> Option<Day> {
+        self.end_day(i)?.checked_add_days(-1)
     }
 
     /// The periods of one group as a half-open [`SpanSet`] over `persons`
@@ -365,7 +439,7 @@ impl Periods {
             }
             offsets[p + 1] += 1;
             start.push(self.start[i]);
-            end.push(ceil_day(self.end[i]).ok_or(Error::DayOverflow {
+            end.push(self.end_day(i).ok_or(Error::DayOverflow {
                 what: "end",
                 row: i,
             })?);
@@ -423,7 +497,7 @@ fn validate_assumptions(a: &[Assumption]) -> Result<(), Error> {
     Ok(())
 }
 
-fn validate(d: &Dispensings<'_>, s: &Supply<'_>) -> Result<usize, Error> {
+fn validate(d: &DispensingDays<'_>, s: &SupplyDays<'_>) -> Result<usize, Error> {
     validate_assumptions(s.assumptions)?;
     if let DoseRule::Fixed { days } = s.rule
         && !(days.is_finite() && days > 0.0)
@@ -456,7 +530,7 @@ fn validate(d: &Dispensings<'_>, s: &Supply<'_>) -> Result<usize, Error> {
         });
     }
     let persons = o.len() - 1;
-    if let Some(p) = s.pauses {
+    if let Some(p) = &s.pauses {
         let po = p.person_offsets;
         length("pause offsets", o.len(), po.len())?;
         length("pause end", p.start.len(), p.end.len())?;
@@ -480,21 +554,6 @@ fn validate(d: &Dispensings<'_>, s: &Supply<'_>) -> Result<usize, Error> {
         }
     }
     Ok(persons)
-}
-
-/// A lag of 0 days or more, or [`InputError::Domain`].
-fn negative_lag(lag_days: i64) -> Result<(), Error> {
-    if lag_days < 0 {
-        return Err(InputError::Domain {
-            what: "lag_days",
-            #[expect(clippy::cast_precision_loss, reason = "a number of days")]
-            value: lag_days as f64,
-            domain: "[0, inf)",
-            row: None,
-        }
-        .into());
-    }
-    Ok(())
 }
 
 /// The supply of one dispensing day: its start `s`, its end, the day and
@@ -533,7 +592,7 @@ fn advance(start: f64, days: f64, pauses: &[(i64, i64)], cursor: &mut usize) -> 
 }
 
 /// Every supply of every person and group, in order of person, group and day.
-fn walk(d: &Dispensings<'_>, s: &Supply<'_>, persons: usize) -> (Vec<Step>, u64) {
+fn walk(d: &DispensingDays<'_>, s: &SupplyDays<'_>, persons: usize) -> (Vec<Step>, u64) {
     let mut steps = Vec::new();
     let mut unassigned = 0_u64;
     let mut order: Vec<(u32, i64, usize)> = Vec::new();
@@ -552,7 +611,7 @@ fn walk(d: &Dispensings<'_>, s: &Supply<'_>, persons: usize) -> (Vec<Step>, u64)
         }
         order.sort_unstable();
         pauses.clear();
-        if let Some(pz) = s.pauses {
+        if let Some(pz) = &s.pauses {
             for i in pz.person_offsets[p]..pz.person_offsets[p + 1] {
                 pauses.push((pz.start[i], pz.end[i]));
             }
@@ -591,7 +650,7 @@ fn walk(d: &Dispensings<'_>, s: &Supply<'_>, persons: usize) -> (Vec<Step>, u64)
 
 /// The recurrence for one person and group.
 fn series(
-    s: &Supply<'_>,
+    s: &SupplyDays<'_>,
     group: u32,
     person: u32,
     days: &[(i64, f64, f64)],
@@ -656,8 +715,10 @@ fn series(
 /// [`Error::OutOfRange`] when a group has no assumption, and
 /// [`Error::EndBeforeStart`] for a pause that ends before it starts.
 pub fn exposure_periods(d: &Dispensings<'_>, s: &Supply<'_>) -> Result<Periods, Error> {
-    let persons = validate(d, s)?;
-    let (steps, unassigned) = walk(d, s, persons);
+    let resolved = Resolved::new(d, Some(s))?;
+    let (d, s) = (resolved.dispensings(d), resolved.supply(s));
+    let persons = validate(&d, &s)?;
+    let (steps, unassigned) = walk(&d, &s, persons);
     let mut out = Periods {
         unassigned,
         ..Periods::default()
@@ -669,7 +730,7 @@ pub fn exposure_periods(d: &Dispensings<'_>, s: &Supply<'_>) -> Result<Periods, 
         if step.new_period {
             out.person.push(step.person);
             out.group.push(step.group);
-            out.start.push(step.day);
+            out.start.push(dates::day("start", out.start.len(), step.day)?);
             out.end.push(0.0);
             out.n_dispensing_days.push(0);
             out.quantity.push(0.0);
@@ -701,21 +762,21 @@ pub enum DoseMode<'a> {
 }
 
 /// Windows `[start, end)` for which a cumulative dose is wanted.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct Windows<'a> {
     /// The person of each window, a position among the persons of the
     /// dispensings.
     pub person: &'a [u32],
     /// The group of each window, an index into the assumptions.
     pub group: &'a [u32],
-    /// The first day of each window.
-    pub start: &'a [i64],
-    /// The first day after each window, at least its start.
-    pub end: &'a [i64],
+    /// The first day of each window, with no null.
+    pub start: DateCol<'a>,
+    /// The first day after each window, at least its start, with no null.
+    pub end: DateCol<'a>,
 }
 
 /// The cumulative dose of each window of a person and group, with the window
-/// moved back by `lag_days`.
+/// moved back by `lag_days` days.
 ///
 /// Under [`DoseMode::AtDispensing`] the dispensings are the rows with a group
 /// and no assumptions are used, so the groups of the windows are matched with
@@ -723,21 +784,30 @@ pub struct Windows<'a> {
 ///
 /// # Errors
 ///
-/// [`Error::Input`] for window columns of different lengths or a negative
-/// lag, [`Error::EndBeforeStart`] for a window that ends before it starts,
+/// [`Error::Input`] for window columns of different lengths or a null day,
+/// [`Error::EndBeforeStart`] for a window that ends before it starts,
 /// [`Error::OutOfRange`] for a person out of range and, under
 /// [`DoseMode::ProratedOverSupply`], the errors of [`exposure_periods`].
 pub fn cumulative_dose(
     d: &Dispensings<'_>,
     windows: &Windows<'_>,
-    lag_days: i64,
+    lag_days: u32,
     mode: DoseMode<'_>,
 ) -> Result<Vec<f64>, Error> {
+    let supply = match mode {
+        DoseMode::AtDispensing => None,
+        DoseMode::ProratedOverSupply(supply) => Some(supply),
+    };
+    let resolved = Resolved::new(d, supply)?;
+    let d = resolved.dispensings(d);
+    let window_start = dates::required("window start", &windows.start)?;
+    let window_end = dates::required("window end", &windows.end)?;
+    let (window_start, window_end) = (window_start.values(), window_end.values());
+    let lag_days = i64::from(lag_days);
     let m = windows.person.len();
     length("window group", m, windows.group.len())?;
-    length("window start", m, windows.start.len())?;
-    length("window end", m, windows.end.len())?;
-    negative_lag(lag_days)?;
+    length("window start", m, window_start.len())?;
+    length("window end", m, window_end.len())?;
     let o = d.person_offsets;
     csr("person_offsets", o, d.day.len())?;
     length("group", d.day.len(), d.group.len())?;
@@ -752,7 +822,7 @@ pub fn cumulative_dose(
                 limit: persons as u64,
             });
         }
-        if windows.end[w] < windows.start[w] {
+        if window_end[w] < window_start[w] {
             return Err(Error::EndBeforeStart {
                 what: "window",
                 row: w,
@@ -765,8 +835,8 @@ pub fn cumulative_dose(
             for (w, slot) in out.iter_mut().enumerate() {
                 let p = windows.person[w] as usize;
                 let (lo, hi) = (
-                    windows.start[w].saturating_sub(lag_days),
-                    windows.end[w].saturating_sub(lag_days),
+                    window_start[w].saturating_sub(lag_days),
+                    window_end[w].saturating_sub(lag_days),
                 );
                 let mut sum = 0.0;
                 for row in o[p]..o[p + 1] {
@@ -779,15 +849,16 @@ pub fn cumulative_dose(
             }
         }
         DoseMode::ProratedOverSupply(supply) => {
-            let persons = validate(d, supply)?;
-            let (steps, _) = walk(d, supply, persons);
+            let supply = resolved.supply(supply);
+            let persons = validate(&d, &supply)?;
+            let (steps, _) = walk(&d, &supply, persons);
             for (w, slot) in out.iter_mut().enumerate() {
                 let (person, group) = (windows.person[w], windows.group[w]);
                 let lo = steps.partition_point(|s| (s.person, s.group) < (person, group));
                 let hi = steps.partition_point(|s| (s.person, s.group) <= (person, group));
                 let (w0, w1) = (
-                    windows.start[w].saturating_sub(lag_days) as f64,
-                    windows.end[w].saturating_sub(lag_days) as f64,
+                    window_start[w].saturating_sub(lag_days) as f64,
+                    window_end[w].saturating_sub(lag_days) as f64,
                 );
                 let mut sum = 0.0;
                 for step in &steps[lo..hi] {
@@ -805,35 +876,38 @@ pub fn cumulative_dose(
 }
 
 /// Days at which exposure status is wanted.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct PointTable<'a> {
     /// The person of each point.
     pub person: &'a [u32],
     /// The group of each point.
     pub group: &'a [u32],
-    /// The day of each point.
-    pub day: &'a [i64],
+    /// The day of each point, with no null.
+    pub day: DateCol<'a>,
 }
 
 /// Whether each point lies in a period of its person and group, with the point
-/// moved back by `lag_days`. A period covers a day `t` when `start <= t < end`.
+/// moved back by `lag_days` days. A period covers a day `t` when
+/// `start <= t < end`.
 ///
 /// # Errors
 ///
-/// [`Error::Input`] for columns of different lengths or a negative lag.
+/// [`Error::Input`] for columns of different lengths or a null day.
 pub fn exposed_on(
     periods: &Periods,
     query: &PointTable<'_>,
-    lag_days: i64,
+    lag_days: u32,
 ) -> Result<Vec<bool>, Error> {
+    let day = dates::required("point day", &query.day)?;
+    let day = day.values();
+    let lag_days = i64::from(lag_days);
     let m = query.person.len();
     length("point group", m, query.group.len())?;
-    length("point day", m, query.day.len())?;
-    negative_lag(lag_days)?;
+    length("point day", m, day.len())?;
     Ok((0..m)
         .map(|i| {
             let key = (query.person[i], query.group[i]);
-            let t = query.day[i].saturating_sub(lag_days);
+            let t = day[i].saturating_sub(lag_days);
             let upto = partition_by(periods, key, t);
             upto > 0 && {
                 let k = upto - 1;
@@ -848,7 +922,11 @@ fn partition_by(periods: &Periods, key: (u32, u32), t: i64) -> usize {
     let (mut lo, mut hi) = (0, periods.len());
     while lo < hi {
         let mid = lo + (hi - lo) / 2;
-        let at = (periods.person[mid], periods.group[mid], periods.start[mid]);
+        let at = (
+            periods.person[mid],
+            periods.group[mid],
+            periods.start[mid].unix_days(),
+        );
         if at <= (key.0, key.1, t) {
             lo = mid + 1;
         } else {

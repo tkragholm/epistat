@@ -15,7 +15,9 @@
 //! against them. [`at_index`] and [`in_force`] are two rules of the keyed
 //! lookup [`crate::asof::as_of`] applied to one person's rows in any order.
 
-use crate::asof::{AsOf, Granularity, Policy, Ties, Undated, choose_unsorted};
+use epistat_core::Day;
+
+use crate::asof::{AsOf, AsofTies, Granularity, Policy, Undated, choose_unsorted};
 
 /// The position of the snapshot that describes a person on `index`: the
 /// latest snapshot dated on or before it, or, when there is none, the
@@ -23,15 +25,13 @@ use crate::asof::{AsOf, Granularity, Policy, Ties, Undated, choose_unsorted};
 /// order is taken. A snapshot without a date is never taken, and without an
 /// index day there is no snapshot.
 #[must_use]
-pub fn at_index(days: &[Option<i64>], index: Option<i64>) -> Option<usize> {
-    let rule = AsOf {
-        policy: Policy::OnOrBeforeElseAfter,
-        ties: Ties::Last,
-        undated: Undated::Skip,
-        granularity: Granularity::Day,
-        ..AsOf::default()
-    };
-    chosen(days, index?, &rule)
+pub fn at_index(days: &[Option<Day>], index: Option<Day>) -> Option<usize> {
+    let rule = AsOf::new()
+        .policy(Policy::OnOrBeforeElseAfter)
+        .ties(AsofTies::Last)
+        .undated(Undated::Skip)
+        .granularity(Granularity::Day);
+    chosen(days, index?.unix_days(), &rule)
 }
 
 /// The position of the spell in force in `reference_year`, from the day each
@@ -51,14 +51,12 @@ pub fn at_index(days: &[Option<i64>], index: Option<i64>) -> Option<usize> {
 /// Only the first day is read. A rule that ranks by the level a record
 /// attains before its recency is a different rule.
 #[must_use]
-pub fn in_force(valid_from: &[Option<i64>], reference_year: i64) -> Option<usize> {
-    let rule = AsOf {
-        policy: Policy::OnOrBefore,
-        ties: Ties::Last,
-        undated: Undated::Earliest,
-        granularity: Granularity::Year,
-        ..AsOf::default()
-    };
+pub fn in_force(valid_from: &[Option<Day>], reference_year: i64) -> Option<usize> {
+    let rule = AsOf::new()
+        .policy(Policy::OnOrBefore)
+        .ties(AsofTies::Last)
+        .undated(Undated::Earliest)
+        .granularity(Granularity::Year);
     chosen(valid_from, reference_year, &rule)
 }
 
@@ -66,7 +64,7 @@ pub fn in_force(valid_from: &[Option<i64>], reference_year: i64) -> Option<usize
 /// `rule` for the query in the unit of its granularity, as if the rows were
 /// sorted stably with the undated first, so that a tie between rows keeps
 /// their input order. One scan, with nothing allocated.
-fn chosen(days: &[Option<i64>], query_unit: i64, rule: &AsOf) -> Option<usize> {
+fn chosen(days: &[Option<Day>], query_unit: i64, rule: &AsOf) -> Option<usize> {
     choose_unsorted(days, query_unit, rule)
 }
 

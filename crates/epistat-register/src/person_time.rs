@@ -26,7 +26,7 @@
 //! when there is no floor and no cap, and to the number of its days from the
 //! floor to the cap otherwise. A floor and a cap together apportion a window
 //! of fixed length, such as the first year after an index date, over the
-//! calendar years it spans ([`calendar_year_overlaps_with`]).
+//! calendar years it spans ([`calendar_year_overlaps`]).
 //!
 //! # SAS epoch
 //!
@@ -55,15 +55,19 @@
 //!
 //! - An `end` in an earlier year than `start` spans no year and gives nothing.
 //! - An `end` earlier than `start` in the same year gives that year with an
-//!   overlap of zero, which is kept only when `keep_empty` is set.
+//!   overlap of zero, which is kept only under [`EmptyYears::Keep`].
 //! - A floor after the end, a cap before the start, or a cap before the
 //!   floor clips every overlap to zero. The years listed are those of
-//!   `start` to `end` whatever the floor and cap, so with `keep_empty` the
+//!   `start` to `end` whatever the floor and cap, so with
+//!   [`EmptyYears::Keep`] the
 //!   years outside them are listed with an overlap of zero.
 //!
 
 use epistat_core::day::is_leap_year;
-use epistat_core::{Day, Extensible};
+use epistat_core::Day;
+
+use crate::Error;
+use crate::error::length;
 
 pub use epistat_core::day::year_of as year_from_days;
 pub use epistat_core::day::{add_months, add_years};
@@ -75,28 +79,6 @@ pub const SAS_EPOCH_OFFSET_DAYS: i64 = 3_653;
 /// Seconds from 1960-01-01 00:00:00, the SAS datetime epoch, to
 /// 1970-01-01 00:00:00: 315 619 200.
 pub const SAS_EPOCH_OFFSET_SECONDS: i64 = SAS_EPOCH_OFFSET_DAYS * 86_400;
-
-/// A SAS date, in days from 1960-01-01, as days from 1970-01-01.
-#[doc(hidden)]
-#[deprecated(
-    since = "0.2.0",
-    note = "use epistat_core::Day::from_sas_days(d).map(Day::unix_days), or Day::from_sas_column; removed in 0.3.0"
-)]
-#[must_use]
-pub const fn sas_days_to_unix(sas_days: i64) -> i64 {
-    sas_days - SAS_EPOCH_OFFSET_DAYS
-}
-
-/// A day count from 1970-01-01 as a SAS date, in days from 1960-01-01.
-#[doc(hidden)]
-#[deprecated(
-    since = "0.2.0",
-    note = "use epistat_core::Day::sas_days; removed in 0.3.0"
-)]
-#[must_use]
-pub const fn unix_days_to_sas(unix_days: i64) -> i64 {
-    unix_days + SAS_EPOCH_OFFSET_DAYS
-}
 
 /// A SAS datetime, in seconds from 1960-01-01 00:00:00, as seconds from
 /// 1970-01-01 00:00:00.
@@ -111,29 +93,6 @@ pub const fn unix_seconds_to_sas(unix_seconds: i64) -> i64 {
     unix_seconds + SAS_EPOCH_OFFSET_SECONDS
 }
 
-/// Days from 1960-01-01, the value SAS stores for a date, to the proleptic
-/// Gregorian date `(y, m, d)`.
-#[doc(hidden)]
-#[deprecated(
-    since = "0.2.0",
-    note = "use epistat_core::Day::from_civil(y, m, d).map(Day::sas_days), which refuses a date that does not exist; removed in 0.3.0"
-)]
-#[must_use]
-pub fn days_from_civil_sas(y: i64, m: i64, d: i64) -> i64 {
-    days_from_civil(y, m, d) + SAS_EPOCH_OFFSET_DAYS
-}
-
-/// The proleptic Gregorian `(year, month, day)` of a SAS date.
-#[doc(hidden)]
-#[deprecated(
-    since = "0.2.0",
-    note = "use epistat_core::Day::from_sas_days(d).map(Day::to_civil); removed in 0.3.0"
-)]
-#[must_use]
-pub fn civil_from_days_sas(sas_days: i64) -> (i64, i64, i64) {
-    civil_from_days(sas_days - SAS_EPOCH_OFFSET_DAYS)
-}
-
 /// The day of a SAS datetime, in seconds from 1960-01-01 00:00:00, and the
 /// seconds since midnight of that day, from 0 to 86 399, also before 1960.
 /// `None` for a day beyond [`Day::MIN`] to [`Day::MAX`].
@@ -144,22 +103,6 @@ pub fn day_from_sas_seconds(sas_seconds: i64) -> Option<(Day, i64)> {
         Day::from_unix_days(unix.div_euclid(86_400))?,
         unix.rem_euclid(86_400),
     ))
-}
-
-/// The `((year, month, day), seconds_since_midnight)` of a SAS datetime. The
-/// seconds are from 0 to 86 399, also before 1960.
-#[doc(hidden)]
-#[deprecated(
-    since = "0.2.0",
-    note = "use day_from_sas_seconds, which returns the day as an epistat_core::Day; removed in 0.3.0"
-)]
-#[must_use]
-pub fn civil_from_sas_seconds(sas_seconds: i64) -> ((i64, i64, i64), i64) {
-    let unix = sas_seconds_to_unix(sas_seconds);
-    (
-        civil_from_days(unix.div_euclid(86_400)),
-        unix.rem_euclid(86_400),
-    )
 }
 
 /// One calendar year's share of an interval.
@@ -175,45 +118,43 @@ pub struct YearOverlap {
     pub calendar_days: i64,
 }
 
-/// Append to `out` the calendar years `[start, end]` spans, with its overlap in
-/// each.
-///
-/// The overlap with year `y` is
-/// `min(end, 31 Dec y) - max(start, 1 Jan y, floor) + 1`, clipped at zero. A
-/// `None` floor sets no bound. Years with no overlap are appended only when
-/// `keep_empty` is set. An `end` in an earlier year than `start` spans no
-/// year and appends nothing, and an `end` earlier in the same year appends that
-/// year with an overlap of zero.
-pub fn calendar_year_overlaps(
-    start: i64,
-    end: i64,
-    floor: Option<i64>,
-    keep_empty: bool,
-    out: &mut Vec<YearOverlap>,
-) {
-    calendar_year_overlaps_with(
-        start,
-        end,
-        &YearOverlapOptions {
-            floor,
-            keep_empty,
-            ..YearOverlapOptions::default()
-        },
-        out,
-    );
+epistat_core::spec! {
+    /// Which days of an interval count in [`calendar_year_overlaps`], and
+    /// whether years without any are listed. By default every day counts and
+    /// only years with overlap are listed.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+    pub struct YearOverlapOptions {
+        optional {
+            /// Whether years with no overlap are listed.
+            empty_years / get_empty_years: EmptyYears = EmptyYears::Skip, r _;
+        }
+        maybe {
+            /// The first day that counts.
+            floor / get_floor: Day, r _;
+            /// The last day that counts.
+            cap / get_cap: Day, r _;
+        }
+    }
 }
 
-/// Which days of an interval count in [`calendar_year_overlaps_with`].
+impl Default for YearOverlapOptions {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// Whether [`calendar_year_overlaps`] lists the years of an interval in
+/// which no day counts.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub struct YearOverlapOptions {
-    /// The first day that counts, or `None` for no bound below.
-    pub floor: Option<i64>,
-    /// The last day that counts, or `None` for no bound above.
-    pub cap: Option<i64>,
-    /// Whether years with no overlap are appended.
-    pub keep_empty: bool,
-    #[doc(hidden)]
-    pub _extensible: Extensible,
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+pub enum EmptyYears {
+    /// Only years with overlap are listed.
+    #[default]
+    Skip,
+    /// Every year from that of `start` to that of `end` is listed, with an
+    /// overlap of zero where no day counts.
+    Keep,
 }
 
 /// Append to `out` the calendar years `[start, end]` spans, with its overlap in
@@ -223,36 +164,39 @@ pub struct YearOverlapOptions {
 /// `min(end, 31 Dec y, cap) - max(start, 1 Jan y, floor) + 1`, clipped at
 /// zero, with a missing bound setting no limit. The years are those of
 /// `start` to `end`; years with no overlap, outside the floor and the cap
-/// included, are appended only when `keep_empty` is set. A floor after the
-/// cap counts no day.
+/// included, are appended only under [`EmptyYears::Keep`]. A floor after the
+/// cap counts no day. An `end` in an earlier year than `start` spans no year
+/// and appends nothing, and an `end` earlier in the same year appends that
+/// year with an overlap of zero.
 ///
 /// ```
-/// use epistat_register::person_time::{
-///     YearOverlapOptions, calendar_year_overlaps_with, days_from_civil,
-/// };
+/// use epistat_core::Day;
+/// use epistat_register::person_time::{YearOverlapOptions, calendar_year_overlaps};
 ///
 /// // The first 365 days after an index date of 1 July 2020, within
 /// // follow-up to the end of 2022.
-/// let index = days_from_civil(2020, 7, 1);
-/// let options = YearOverlapOptions {
-///     floor: Some(index),
-///     cap: Some(index + 364),
-///     ..YearOverlapOptions::default()
-/// };
+/// let index = Day::from_civil(2020, 7, 1).expect("a date");
+/// let options = YearOverlapOptions::new()
+///     .floor(index)
+///     .cap(index.checked_add_days(364).expect("a date"));
 /// let mut out = Vec::new();
-/// calendar_year_overlaps_with(index, days_from_civil(2022, 12, 31), &options, &mut out);
+/// let end = Day::from_civil(2022, 12, 31).expect("a date");
+/// calendar_year_overlaps(index, end, &options, &mut out);
 /// let days: Vec<_> = out.iter().map(|y| (y.calendar_year, y.overlap_days)).collect();
 /// assert_eq!(days, [(2020, 184), (2021, 181)]);
 /// ```
-pub fn calendar_year_overlaps_with(
-    start: i64,
-    end: i64,
+pub fn calendar_year_overlaps(
+    start: Day,
+    end: Day,
     options: &YearOverlapOptions,
     out: &mut Vec<YearOverlap>,
 ) {
-    let keep_empty = options.keep_empty;
-    let lower = options.floor.map_or(start, |floor| start.max(floor));
-    let upper = options.cap.map_or(end, |cap| end.min(cap));
+    let (start, end) = (start.unix_days(), end.unix_days());
+    let keep_empty = options.empty_years == EmptyYears::Keep;
+    let lower = options
+        .floor
+        .map_or(start, |floor| start.max(floor.unix_days()));
+    let upper = options.cap.map_or(end, |cap| end.min(cap.unix_days()));
     // Only the years of `lower` to `upper` can have overlap, and they lie
     // within those of `start` to `end`, so without empty years the walk
     // covers them alone. The first day of each year is stepped from the
@@ -283,30 +227,35 @@ pub fn calendar_year_overlaps_with(
 /// The calendar year that holds most of an interval: the year with the most
 /// overlap days, the earlier on a tie. `years` and `overlap_days` are
 /// parallel, as [`calendar_year_overlaps`] gives them; `None` when they are
-/// empty or differ in length.
-#[must_use]
-pub fn dominant_year(years: &[i64], overlap_days: &[i64]) -> Option<i64> {
-    if years.len() != overlap_days.len() {
-        return None;
-    }
-    years
+/// empty.
+///
+/// # Errors
+///
+/// [`Error::Input`] when the columns differ in length.
+pub fn dominant_year(years: &[i64], overlap_days: &[i64]) -> Result<Option<i64>, Error> {
+    length("overlap_days", years.len(), overlap_days.len())?;
+    Ok(years
         .iter()
         .zip(overlap_days)
         .min_by_key(|&(&year, &days)| (std::cmp::Reverse(days), year))
-        .map(|(&year, _)| year)
+        .map(|(&year, _)| year))
 }
 
 /// The mean of yearly values weighted by each year's overlap days, over the
 /// years that have a value: `sum(v d) / sum(d)`, summed in the order given.
 /// A missing year leaves the weights of the others to sum alone, so a year of
 /// life with one year's income recorded has that year's value. `None` when no
-/// year with a value has overlap, or the slices differ in length.
-#[must_use]
+/// year with a value has overlap.
+///
+/// # Errors
+///
+/// [`Error::Input`] when the columns differ in length.
 #[expect(clippy::cast_precision_loss, reason = "day counts are far below 2^53")]
-pub fn overlap_weighted_mean(overlap_days: &[i64], values: &[Option<f64>]) -> Option<f64> {
-    if overlap_days.len() != values.len() {
-        return None;
-    }
+pub fn overlap_weighted_mean(
+    overlap_days: &[i64],
+    values: &[Option<f64>],
+) -> Result<Option<f64>, Error> {
+    length("values", overlap_days.len(), values.len())?;
     let (mut weighted, mut days) = (0.0, 0_i64);
     for (&d, value) in overlap_days.iter().zip(values) {
         if let Some(value) = value {
@@ -314,7 +263,7 @@ pub fn overlap_weighted_mean(overlap_days: &[i64], values: &[Option<f64>]) -> Op
             days += d;
         }
     }
-    (days != 0).then(|| weighted / days as f64)
+    Ok((days != 0).then(|| weighted / days as f64))
 }
 
 #[cfg(test)]

@@ -26,15 +26,16 @@ rustdoc-args = ["--cfg", "docsrs"]
 # bring their own price index. The feature is for the index only: the Danish
 # Charlson coding of `comorbidity` is always built.
 denmark = []
-# Serde support for `icd10::Icd10Chapter`, as its label string.
-serde = ["dep:serde"]
+# Serde support for the specifications and the enums they hold, and for
+# `icd10::Icd10Chapter` as its label string.
+serde = ["dep:serde", "epistat-core/serde"]
 
 [dependencies]
 epistat-core = { path = "../epistat-core", version = "0.1.0" }
 epistat-optim = { path = "../epistat-optim", version = "0.2.0" }
 epistat-stats = { path = "../epistat-stats", version = "0.3.0" }
 thiserror = "2"
-serde = { version = "1", optional = true }
+serde = { version = "1", features = ["derive"], optional = true }
 
 [dev-dependencies]
 epistat-testkit = { path = "../epistat-testkit" }
