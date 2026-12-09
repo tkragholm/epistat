@@ -23,6 +23,9 @@ use crate::surv::{Followup, IntervalCensored, Surv, SurvData};
 pub(crate) struct Roles<'s> {
     /// The outcome; required.
     pub surv: Option<&'s Surv<Followup>>,
+    /// The one event code a method of one event models, the other codes
+    /// censored; the status is then bound as 0 and 1.
+    pub cause: Option<u32>,
     /// The case weights, with their kind.
     pub weights: Option<&'s Weights>,
     /// The offset.
@@ -52,6 +55,7 @@ impl Default for Roles<'_> {
     fn default() -> Self {
         Self {
             surv: None,
+            cause: None,
             weights: None,
             offset: None,
             strata: None,
@@ -238,8 +242,15 @@ impl<'t> Kept<'t> {
 
 /// The event column of `surv` read as the engine's `i32` status, with the
 /// number of codes: borrowed from an `i32` column of codes from 0, read by
-/// core's event role from any other kind.
-fn status<'t>(table: &Table<'t>, surv: &Surv<Followup>) -> Result<(Col<'t, i32>, u32)> {
+/// core's event role from any other kind. With `cause`, the status is 1
+/// where it is that code and 0 elsewhere, one code, as R's
+/// `Surv(time, status == cause)`; the recoded column is a copy, 4 bytes a
+/// row.
+fn status<'t>(
+    table: &Table<'t>,
+    surv: &Surv<Followup>,
+    cause: Option<u32>,
+) -> Result<(Col<'t, i32>, u32)> {
     let name = surv
         .get_event()
         .ok_or(InputError::RoleNotSet { role: "event" })?;
@@ -278,7 +289,19 @@ fn status<'t>(table: &Table<'t>, surv: &Surv<Followup>) -> Result<(Col<'t, i32>,
         Some(causes) => causes,
         None => largest.max(1),
     };
-    Ok((status, n_codes))
+    let Some(cause) = cause else {
+        return Ok((status, n_codes));
+    };
+    if cause == 0 || cause > n_codes {
+        return Err(Error::out_of_range(format!(
+            "cause: {cause} is not an event code of {name}, whose codes are 1 to {n_codes}"
+        )));
+    }
+    let code = i32::try_from(cause).map_err(|_| {
+        Error::out_of_range(format!("cause: {cause} is above the largest status code"))
+    })?;
+    let recoded = status.values().iter().map(|&s| i32::from(s == code)).collect();
+    Ok((Col::from_vec(recoded), 1))
 }
 
 /// A code role read from `table`.
@@ -311,7 +334,7 @@ pub(crate) fn bind<'t>(
         .get_entry()
         .map(|name| Role::new("entry", name).numeric(table))
         .transpose()?;
-    let (status, n_codes) = status(table, surv)?;
+    let (status, n_codes) = status(table, surv, roles.cause)?;
     Ok(Bound {
         stop,
         start,

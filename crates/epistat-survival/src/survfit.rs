@@ -317,14 +317,21 @@ epistat_core::spec! {
         }
         maybe {
             /// The column of the groups, one curve each.
-            groups / get_groups: String, r "formula";
+            groups / get_groups: String as into, r "formula";
+            /// The event code to model, the rows with another code censored,
+            /// as R's `Surv(time, status == cause)`. Required when the event
+            /// column has several codes; with one code it may be left unset.
+            /// One minus the curve of a cause with competing events is not its
+            /// cumulative incidence: that is
+            /// [`AalenJohansen`](crate::aalen_johansen::AalenJohansen).
+            cause / get_cause: u32, r _;
             /// The column of the case weights and what they mean.
-            weights / get_weights: Weights, r "weights";
+            weights / get_weights: Weights as into, r "weights";
             /// The column of the clusters of the infinitesimal jackknife
             /// variance, which a cluster role makes the variance.
-            cluster / get_cluster: String, r "cluster";
+            cluster / get_cluster: String as into, r "cluster";
             /// The column of the subject ids of counting-process data.
-            id / get_id: String, r "id";
+            id / get_id: String as into, r "id";
             /// `true` for the infinitesimal jackknife variance and `false`
             /// for the model-based one; unset, `survfit`'s rule chooses, see
             /// the [module documentation](self).
@@ -354,6 +361,7 @@ impl Survfit {
     pub fn fit(&self, data: &Table<'_>) -> Result<Curve> {
         let roles = Roles {
             surv: Some(self.get_surv()),
+            cause: self.get_cause().copied(),
             weights: self.get_weights(),
             strata: self.get_groups().map(String::as_str),
             strata_role: "groups",
@@ -378,7 +386,8 @@ impl Survfit {
     /// The id column gives the subjects of a counting-process data set. It
     /// decides which times are reported and the censoring counts, and it is
     /// the cluster of the jackknife variance when there is no cluster
-    /// column. The specification's column names are not read.
+    /// column. The specification's column names and cause are not read:
+    /// `data` holds one event code.
     ///
     /// # Errors
     ///
@@ -627,8 +636,9 @@ pub(crate) fn by_strata(data: &SurvData<'_>, opts: &Survfit) -> Result<SurvfitCu
     let surv = data.followup();
     if surv.n_codes() != 1 {
         return Err(Error::not_applicable(format!(
-            "survfit takes one event code and the data has {}; \
-             use aalen_johansen::AalenJohansen for competing events",
+            "survfit takes one event code and the data has {}; set cause for the curve of \
+             one code, the others censored, or use AalenJohansen for the incidence of \
+             competing events",
             surv.n_codes()
         )));
     }

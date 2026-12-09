@@ -371,11 +371,11 @@ epistat_core::spec! {
     pub struct Survreg {
         required {
             /// The outcome: right-censored or interval-censored times.
-            surv / get_surv: SurvregOutcome, r "formula";
+            surv / get_surv: SurvregOutcome as into, r "formula";
         }
         optional {
             /// The covariates, built into the design after an intercept.
-            terms / get_terms: Terms = Terms::new(), r "formula";
+            terms / get_terms: Terms as into = Terms::new(), r "formula";
             /// The distribution of the error term.
             distribution / get_distribution: Distribution = Distribution::Weibull, r "dist";
             /// The largest number of trial points.
@@ -409,17 +409,23 @@ epistat_core::spec! {
             /// stratum. Refused with the exponential and Rayleigh
             /// distributions, which fix their own, and with strata.
             scale / get_scale: f64, r "scale";
+            /// The event code to model, the rows with another code censored,
+            /// as R's `Surv(time, status == cause)`. Required when the event
+            /// column has several codes; with one code it may be left unset.
+            /// Refused with an interval-censored outcome, which has no event
+            /// codes.
+            cause / get_cause: u32, r _;
             /// The column of the strata, each with its own scale, R's
             /// `strata()` term.
-            strata / get_strata: String, r "strata";
+            strata / get_strata: String as into, r "strata";
             /// The column of the clusters of the robust variance, which it
             /// makes the default of [`Tidy::tidy`](epistat_core::Tidy::tidy), R's `cluster`.
-            cluster / get_cluster: String, r "cluster";
+            cluster / get_cluster: String as into, r "cluster";
             /// The column of the case weights and what they mean. Sampling
             /// weights have no model-based variance and need a cluster role.
-            weights / get_weights: Weights, r "weights";
+            weights / get_weights: Weights as into, r "weights";
             /// The column of the offset, added to the linear predictor.
-            offset / get_offset: String, r "offset";
+            offset / get_offset: String as into, r "offset";
         }
     }
 }
@@ -432,6 +438,7 @@ impl Survreg {
                 SurvregOutcome::Right(surv) => Some(surv),
                 SurvregOutcome::Interval(_) => None,
             },
+            cause: self.get_cause().copied(),
             weights: self.get_weights(),
             offset: self.get_offset().map(String::as_str),
             strata: self.get_strata().map(String::as_str),
@@ -496,6 +503,12 @@ impl Survreg {
                 (result, basis)
             }
             SurvregOutcome::Interval(surv) => {
+                if self.get_cause().is_some() {
+                    return Err(Error::options(
+                        "cause: an interval-censored outcome has no event codes",
+                    )
+                    .into());
+                }
                 let bound = bind::bind_interval(surv, &roles, table, counts)?;
                 let design = bound
                     .design()
@@ -522,8 +535,9 @@ impl Survreg {
     /// Fits the model to the design `x` on `data`, the engine of
     /// [`fit`](Self::fit) for a caller that has bound the data and built the
     /// design itself, with an intercept column first if the model has one.
-    /// The specification's roles and terms are not read. The coefficients
-    /// are named `x0, x1, ..` by position.
+    /// The specification's roles, terms and cause are not read: a follow-up
+    /// `data` holds one event code. The coefficients are named `x0, x1, ..`
+    /// by position.
     ///
     /// # Errors
     ///
@@ -709,7 +723,8 @@ pub(super) fn times_of<K: OutcomeKind>(
             }
             if surv.n_codes() != 1 {
                 return Err(Error::not_applicable(format!(
-                    "survreg needs a binary status; the data has {} event codes",
+                    "survreg takes one event code and the data has {}; set cause for one \
+                     code, the others censored",
                     surv.n_codes()
                 )));
             }

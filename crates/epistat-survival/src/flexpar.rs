@@ -243,14 +243,14 @@ epistat_core::spec! {
         }
         optional {
             /// The covariates, built into the design without an intercept.
-            terms / get_terms: Terms = Terms::new(), r "formula";
+            terms / get_terms: Terms as into = Terms::new(), r "formula";
             /// The scale of the model.
             scale / get_scale: FlexparScale = FlexparScale::Hazard, r "scale";
             /// The degrees of freedom of the baseline spline besides its
             /// intercept, at least 1.
             df / get_df: usize = 3, r "df";
             /// The time-varying effects.
-            tvc / get_tvc: Vec<TimeVarying> = Vec::new(), r "tvc";
+            tvc / get_tvc: Vec<TimeVarying> as list = Vec::new(), r "tvc";
             /// Convergence is declared when the Newton decrement is at most
             /// `tolerance (1 + |log likelihood|)`.
             tolerance / get_tolerance: f64 = 1e-12, r _;
@@ -270,22 +270,26 @@ epistat_core::spec! {
             /// The knots of the baseline on the `ln t` scale, boundary knots
             /// included and `df + 1` in all. Unset, the smallest and largest
             /// log event time and the quantiles between them.
-            knots / get_knots: Vec<f64>, r "knots";
+            knots / get_knots: Vec<f64> as into, r "knots";
             /// The column of the clusters of the robust variance, which it
             /// makes the default of the coefficient table.
-            cluster / get_cluster: String, r "cluster";
+            cluster / get_cluster: String as into, r "cluster";
             /// The column of the person of each row, which a scale other
             /// than the hazard needs to refuse split follow-up.
-            id / get_id: String, r _;
+            id / get_id: String as into, r _;
             /// The column of the case weights and what they mean. Sampling
             /// weights need a cluster role.
-            weights / get_weights: Weights, r "weights";
+            weights / get_weights: Weights as into, r "weights";
             /// The column of the offset, added to the linear predictor.
-            offset / get_offset: String, r "offset";
+            offset / get_offset: String as into, r "offset";
             /// The column of the expected hazard of the reference population
             /// at each row's exit time, for an excess hazard model on the
             /// hazard scale.
-            bhazard / get_bhazard: String, r "bhazard";
+            bhazard / get_bhazard: String as into, r "bhazard";
+            /// The event code to model, the rows with another code censored,
+            /// as R's `Surv(time, status == cause)`. Required when the event
+            /// column has several codes; with one code it may be left unset.
+            cause / get_cause: u32, r _;
         }
     }
 }
@@ -294,6 +298,7 @@ impl Flexpar {
     fn roles(&self) -> Roles<'_> {
         Roles {
             surv: Some(self.get_surv()),
+            cause: self.get_cause().copied(),
             weights: self.get_weights(),
             offset: self.get_offset().map(String::as_str),
             cluster: self.get_cluster().map(String::as_str),
@@ -365,7 +370,8 @@ impl Flexpar {
     /// intercept, since the baseline has its own; the coefficients are
     /// named `x0, x1, ..`. `bhazard` is the expected hazard of the
     /// reference population at the exit time of each row, for an excess
-    /// hazard model, or `None` for an ordinary model.
+    /// hazard model, or `None` for an ordinary model. The specification's
+    /// roles, terms and cause are not read: `data` holds one event code.
     ///
     /// # Errors
     ///
@@ -656,7 +662,7 @@ pub(crate) fn fit(
     let surv = data.followup();
     if surv.n_codes() != 1 {
         return Err(Error::not_applicable(
-            "flexpar needs a binary status: use SurvData::cause for competing events",
+            "flexpar takes one event code: set cause for one code, the others censored",
         ));
     }
     let (stop, event) = (surv.stop(), surv.status());
