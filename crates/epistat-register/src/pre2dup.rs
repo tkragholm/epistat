@@ -17,72 +17,95 @@
 //! Per person and drug group (the paper's ATC code), purchases on one day are
 //! added into one purchase, and the purchases are taken in order of day.
 //!
-//! **Refill times.** `T_i` is the number of days from purchase `i` to purchase
-//! `i + 1`, less the hospital days between them. For the last purchase the
-//! dose of the one before is assumed, `T_i = DDD_i / (DDD_{i-1} / T_{i-1})`.
+//! **Refill times.** $T_i$ is the number of days from purchase $i$ to purchase
+//! $i + 1$, less the hospital days between them. For the last purchase the
+//! dose of the one before is assumed,
 //!
-//! **Temporal average** (equation 1). The history is cut where `T_i` exceeds
-//! the maximum refill time of the averages (300 days in the paper), and in
-//! each run of at least three purchases
+//! $$
+//! T_i = \mathrm{DDD}_ i / (\mathrm{DDD}_ {i-1} / T_{i-1}),
+//! $$
 //!
-//! ```text
-//! DDDAVG_i = (DDD_{i-1} + 4 DDD_i + DDD_{i+1}) / (T_{i-1} + 4 T_i + T_{i+1})
-//! ```
+//! with $\mathrm{DDD}_ i$ the DDD of purchase $i$.
 //!
-//! with the weights `(5, 1)` on `(i, i + 1)` for the first purchase of the run
-//! and `(1, 5)` on `(i - 1, i)` for the last. Runs of one or two purchases
-//! have no average. `DDDAVGcv` is the standard deviation of the person's
-//! averages in the group over their mean.
+//! **Temporal average** (equation 1). The history is cut into runs where
+//! $T_i$ exceeds the maximum refill time of the averages,
+//! `max_refill_for_average_days` (300 days in the paper), and in each run of
+//! at least three purchases
+//!
+//! $$
+//! \mathrm{DDDAVG}_ i = \frac{\mathrm{DDD}_ {i-1} + 4 \thinspace \mathrm{DDD}_ i + \mathrm{DDD}_ {i+1}}{T_{i-1} + 4 T_i + T_{i+1}},
+//! $$
+//!
+//! with the weights $(5, 1)$ on $(i, i + 1)$ for the first purchase of the run
+//! and $(1, 5)$ on $(i - 1, i)$ for the last. Within a run, the refill time of
+//! its last purchase is the assumed one above, also when a long refill time
+//! after it cut the run. Runs of one or two purchases have no average.
+//! $\mathrm{DDDAVG}_ {\text{cv}}$ is the sample standard deviation of the
+//! person's averages in the group over their mean, and 0 when the person has
+//! fewer than two averages in the group.
 //!
 //! **Expected refill length** (equation 2). For a purchase with an average,
-//! `d_i = min(DDDAVG_i, upper)` and
+//! $d_i = \min(\mathrm{DDDAVG}_ i, u)$, with $u$ the lower of the group's and
+//! the global upper limit of the daily dose, and
 //!
-//! ```text
-//! ERFL_i = min(DDD_i (1 + DVAR * DDDAVGcv) / d_i, max_refill_days),   DVAR = 0.5
-//! ```
+//! $$
+//! \mathrm{ERFL}_ i = \min\left\lbrace \frac{\mathrm{DDD}_ i (1 + \mathrm{DVAR} \cdot \mathrm{DDDAVG}_ {\text{cv}})}{d_i}, \thinspace R \right\rbrace,
+//! $$
 //!
-//! **Joining.** The period continues from purchase `i` to `i + 1` when
-//! `ERFL_i >= T_i`. Otherwise the stockpiling test: when `DDDAVG_i` is below
-//! both `DDDAVG_{i-1}` and `DDDAVG_{i+1}`, purchases `i - 1` and `i` are taken
-//! together as if bought at `i - 1`, and the period continues when their
-//! expected refill length reaches `T_{i-1} + T_i`. A purchase whose average is
-//! below the group's lower limit of daily dose ends the period, with the
-//! duration of a single purchase. A purchase with no average joins the next
-//! when its single-purchase duration reaches `T_i`.
+//! with $R$ the group's `max_refill_days` and $\mathrm{DVAR}$ the setting
+//! `dvar`, 0.5 in the paper.
+//!
+//! **Joining.** The period continues from purchase $i$ to $i + 1$ when
+//! $\mathrm{ERFL}_ i \ge T_i$. Otherwise the stockpiling test: when purchase
+//! $i - 1$ is in the same period and $\mathrm{DDDAVG}_ i$ is below both
+//! $\mathrm{DDDAVG}_ {i-1}$ and $\mathrm{DDDAVG}_ {i+1}$, purchases $i - 1$
+//! and $i$ are taken together as if bought at $i - 1$, and the period
+//! continues when their expected refill length, $\mathrm{ERFL}_ i$ with
+//! $\mathrm{DDD}_ {i-1} + \mathrm{DDD}_ i$ in place of $\mathrm{DDD}_ i$,
+//! reaches $T_{i-1} + T_i$. A purchase whose average is below the group's
+//! lower limit of daily dose ends the period, with the duration of a single
+//! purchase. A purchase with no average joins the next when its
+//! single-purchase duration reaches $T_i$.
 //!
 //! **Single purchase.** The typical refill length of the package times the
 //! number of packages when the caller knows it, else
-//! `DDD (1 + 0.2) / common_ddd_per_day`, else the group's minimum period
-//! length; at most the longest single purchase (150 days in the paper).
+//! $\mathrm{DDD}_ i (1 + a) / c$, with $a$ the setting `adherence` (0.2 in the
+//! paper) and $c$ the group's `common_ddd_per_day`, else the group's minimum
+//! period length; at most the longest single purchase (150 days in the paper).
 //!
-//! **End of a period** (equation 3), from its last purchase `i` and its number
-//! of purchases `k`:
+//! **End of a period** (equation 3), from its last purchase $i$ and its number
+//! of purchases $k$:
 //!
-//! ```text
-//! END = day_i + DDD_i (1 + 0.5 DDDAVGcv) / d_i * (1 + exp(-k)) + HD_i
-//! ```
+//! $$
+//! \mathrm{END} = \text{day}_ i + \frac{\mathrm{DDD}_ i (1 + 0.5 \thinspace \mathrm{DDDAVG}_ {\text{cv}})}{d_i} \bigl(1 + e^{-k}\bigr) + \mathrm{HD}_ i,
+//! $$
 //!
-//! with the single-purchase duration in place of the middle term when the
-//! purchase has no average or ended the period by the lower limit. `HD_i` is
-//! the hospital days of the stays that start before the supply ends, taken in
-//! order, each extending the end; a stay longer than the longest stay (30 days
-//! in the paper) is not added, and ends the extension. A period lasts at least
-//! the group's minimum period length. As in [`crate::exposure`], the end is a
-//! real day and a period covers day `t` when `start <= t < end`.
+//! where the factor 0.5 is fixed and does not follow `dvar`. The
+//! single-purchase duration takes the place of the middle term when the
+//! purchase has no average or no DDD, or ended the period by the lower limit.
+//! $\mathrm{HD}_ i$ is the hospital days of the stays that start before the
+//! supply ends, taken in order, each extending the end by its days from
+//! $\text{day}_ i$ on; a stay longer than the longest stay,
+//! `max_hospital_stay_days` (30 days in the paper), is not added, and ends the
+//! extension. A period lasts at least the group's minimum period length. As in
+//! [`crate::exposure`], the end is a real day and a period covers day $t$ when
+//! $\text{start} \le t \lt \text{end}$.
 //!
 //! The daily dose of a period is its DDD over its days less its hospital
-//! days.
+//! days, $\sum_j \mathrm{DDD}_ j / (\mathrm{END} - \text{start} - H)$, with $H$
+//! the hospital days of the stays inside $[\text{start}, \mathrm{END})$.
 //!
 //! # Readings of the paper
 //!
 //! The paper leaves some steps open, and these are the choices made here:
 //!
 //! - Purchases on one day are one purchase. The paper does not say; two rows
-//!   on a day would give `T = 0` and averages that mean nothing.
-//! - `DDDAVGcv` uses the sample standard deviation, with `n - 1`.
+//!   on a day would give $T = 0$ and averages that mean nothing.
+//! - $\mathrm{DDDAVG}_ {\text{cv}}$ uses the sample standard deviation, with
+//!   $n - 1$.
 //! - The lower limit of the daily dose is compared with the average before the
 //!   upper limit is applied, and the upper limit (10 DDD a day in the paper,
-//!   or a lower one the caller gives for a group) caps `d_i`.
+//!   or a lower one the caller gives for a group) caps $d_i$.
 //! - The expected refill length of two purchases in the stockpiling test is
 //!   capped by `max_refill_days` as one purchase is.
 //! - The iteration of the paper, which reruns the core with refill lengths
@@ -95,9 +118,9 @@
 //!
 //! # Scale
 //!
-//! One sort per person and one pass over the purchases and stays: `O(n log m)`
-//! for `m` purchases of the largest person. Serial; the output is ordered by
-//! person, group and start.
+//! One sort per person and one pass over the purchases and stays:
+//! $O(n \log m)$ for $n$ purchases with $m$ of them in the largest person.
+//! Serial; the output is ordered by person, group and start.
 //!
 //! # References
 //!
@@ -165,7 +188,7 @@ epistat_core::spec! {
     /// Drug use periods from purchases by the PRE2DUP method of Tanskanen et
     /// al.: each row of the table is a purchase. The defaults of the global
     /// settings are the paper's, section 2.5.1 and 2.8: 300 days, 30 days,
-    /// 10 DDD a day, 150 days, `DVAR = 0.5` and 0.2.
+    /// 10 DDD a day, 150 days, $\mathrm{DVAR} = 0.5$ and 0.2.
     ///
     /// ```
     /// use epistat_core::Table;
@@ -221,7 +244,7 @@ epistat_core::spec! {
             /// The longest duration of a single purchase, in whole days.
             max_single_purchase_days / get_max_single_purchase_days: u32 = 150, r _;
             /// The weight of the coefficient of variation in the refill
-            /// length, `DVAR`.
+            /// length, $\mathrm{DVAR}$.
             dvar / get_dvar: f64 = 0.5, r _;
             /// The constant for imperfect adherence in a single purchase.
             adherence / get_adherence: f64 = 0.2, r _;
@@ -482,8 +505,9 @@ impl DrugUsePeriods {
         self.person.is_empty()
     }
 
-    /// The first whole day of period `i` that it does not cover, `ceil(end)`,
-    /// or [`None`] when there is no period `i` or its end is not a [`Day`].
+    /// The first whole day of period `i` that it does not cover,
+    /// $\lceil \text{end} \rceil$, or [`None`] when there is no period `i` or
+    /// its end is not a [`Day`].
     #[must_use]
     pub fn end_day(&self, i: usize) -> Option<Day> {
         crate::exposure::ceil_day(*self.end.get(i)?).and_then(Day::from_unix_days)
@@ -536,7 +560,7 @@ fn hospital_days(stays: &[(i64, i64)], from: f64, to: f64) -> f64 {
         .sum()
 }
 
-/// The refill times `T_i` of a series.
+/// The refill times $T_i$ of a series.
 #[expect(clippy::cast_precision_loss, reason = "days of register data")]
 fn refill_times(p: &[Purchase], stays: &[(i64, i64)]) -> Vec<Option<f64>> {
     let m = p.len();
@@ -1000,7 +1024,8 @@ mod tests {
 
     /// Table 2 of Tanskanen et al.: five purchases of 10 DDD, 10, 5, 15 and 10
     /// days apart. The paper prints the averages and the refill lengths
-    /// `DDD / DDDAVG` to two decimals.
+    /// $\mathrm{DDD} / \mathrm{DDDAVG}$ to two decimals.
+
     #[test]
     fn the_averages_of_table_2() {
         let ddd = [Some(10.0); 5];
