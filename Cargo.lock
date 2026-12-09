@@ -589,6 +589,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "epistat-arrow"
+version = "0.1.0"
+dependencies = [
+ "arrow-array",
+ "arrow-buffer",
+ "arrow-schema",
+ "epistat-core",
+]
+
+[[package]]
 name = "epistat-causal"
 version = "0.1.0"
 dependencies = [
