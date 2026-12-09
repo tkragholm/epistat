@@ -16,4 +16,5 @@ mod prepared_designs;
 mod robust_se;
 mod study_path;
 mod tweedie_reference;
+mod weighted_loglik;
 mod weighted_tweedie;

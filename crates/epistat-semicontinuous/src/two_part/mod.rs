@@ -552,7 +552,9 @@ impl TwoPartFit {
     /// The log-likelihood of `data` under the model: the binomial
     /// log-likelihood of the logit part and the gamma log-likelihood of the
     /// positive outcomes, with the gamma dispersion the mean squared Pearson
-    /// residual of the positive outcomes. The weights of `data` are not used.
+    /// residual of the positive outcomes. Each row's term is multiplied by
+    /// its weight, and the dispersion is the weighted mean, so that with whole
+    /// weights it is the log-likelihood of the rows repeated as often.
     ///
     /// # Errors
     ///
@@ -564,6 +566,7 @@ impl TwoPartFit {
             data.y(),
             &prediction.prob_positive,
             &prediction.mean_positive,
+            data.weights_column().map(|w| crate::utils::col_slice(w, 0)),
         ))
     }
 }
@@ -865,8 +868,15 @@ fn with_separation(diagnostics: Diagnostics, separated: bool) -> Diagnostics {
 
 /// The two-part log-likelihood of `y` at the predicted probabilities and
 /// positive means, with the gamma dispersion from the Pearson residuals of
-/// the positive outcomes.
-pub(crate) fn log_likelihood(y: &[f64], prob: &[f64], mean_pos: &[f64]) -> f64 {
+/// the positive outcomes, each row's term and residual weighted by `weights`
+/// when given. A row of weight 0 adds nothing.
+pub(crate) fn log_likelihood(
+    y: &[f64],
+    prob: &[f64],
+    mean_pos: &[f64],
+    weights: Option<&[f64]>,
+) -> f64 {
+    let weight = |i: usize| weights.map_or(1.0, |w| w[i]);
     // The logarithm of the probability of each row's outcome.
     let mut ln_observed: Vec<f64> = y
         .iter()
@@ -881,14 +891,15 @@ pub(crate) fn log_likelihood(y: &[f64], prob: &[f64], mean_pos: &[f64]) -> f64 {
     let mut phi_sum = 0.0;
     let mut n_pos = 0.0;
     for i in 0..y.len() {
-        let yi = y[i];
+        let (yi, wi) = (y[i], weight(i));
+        if wi == 0.0 {
+            continue;
+        }
+        loglik += wi * ln_observed[i];
         if yi > 0.0 {
-            loglik += ln_observed[i];
             let mu = mean_pos[i].max(1e-12);
-            phi_sum += (yi - mu).powi(2) / (mu * mu);
-            n_pos += 1.0;
-        } else {
-            loglik += ln_observed[i];
+            phi_sum += wi * ((yi - mu).powi(2) / (mu * mu));
+            n_pos += wi;
         }
     }
 
@@ -904,12 +915,12 @@ pub(crate) fn log_likelihood(y: &[f64], prob: &[f64], mean_pos: &[f64]) -> f64 {
     let mut ln_scale: Vec<f64> = mean_pos.iter().map(|m| m.max(1e-12) * phi).collect();
     math::ln_in_place(&mut ln_scale);
     for i in 0..y.len() {
-        let yi = y[i];
-        if yi > 0.0 {
+        let (yi, wi) = (y[i], weight(i));
+        if yi > 0.0 && wi != 0.0 {
             let mu = mean_pos[i].max(1e-12);
             let scale = mu * phi;
-            loglik +=
-                (shape - 1.0) * ln_y[i] + (-(yi / scale)) - ln_gamma(shape) - shape * ln_scale[i];
+            loglik += wi
+                * ((shape - 1.0) * ln_y[i] + (-(yi / scale)) - ln_gamma(shape) - shape * ln_scale[i]);
         }
     }
     loglik

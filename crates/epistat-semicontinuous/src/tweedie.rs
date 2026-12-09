@@ -369,16 +369,21 @@ impl TweedieFit {
         ))
     }
 
-    /// The quasi-log-likelihood $-D / 2$ of `data`, with $D$ the unweighted
-    /// deviance, as the information criteria of [`compare`](crate::compare)
-    /// use it.
+    /// The quasi-log-likelihood $-D / 2$ of `data`, with $D$ the
+    /// [`deviance`](Self::deviance), weighted as it is, as the information
+    /// criteria of [`compare`](crate::compare) use it.
     ///
     /// # Errors
     ///
     /// As [`deviance`](Self::deviance).
     pub fn quasi_log_likelihood(&self, data: &CostData<'_>) -> Result<f64, Error> {
         let mu = column_mat(&self.predict(data.x())?.mean);
-        Ok(quasi_log_likelihood(data.y_column(), &mu, self.power))
+        Ok(quasi_log_likelihood(
+            data.y_column(),
+            &mu,
+            self.power,
+            data.weights_column(),
+        ))
     }
 }
 
@@ -761,9 +766,18 @@ fn sample_weight_at(sample_weights: Option<MatRef<'_, f64>>, row: usize) -> f64 
     sample_weights.map_or(1.0, |weights| weights[(row, 0)])
 }
 
-/// The quasi-log-likelihood $-D / 2$ of the unweighted deviance.
-pub(crate) fn quasi_log_likelihood(y: MatRef<'_, f64>, mu: &Mat<f64>, power: f64) -> f64 {
-    let dev = deviance(y, mu, power);
+/// The quasi-log-likelihood $-D / 2$ of the deviance weighted by `weights`
+/// when given, NaN for a power outside $[1, 2]$.
+pub(crate) fn quasi_log_likelihood(
+    y: MatRef<'_, f64>,
+    mu: &Mat<f64>,
+    power: f64,
+    weights: Option<MatRef<'_, f64>>,
+) -> f64 {
+    if !power.is_finite() || !(1.0..=2.0).contains(&power) {
+        return f64::NAN;
+    }
+    let dev = weighted_deviance(y, mu, power, weights);
     if dev.is_finite() { -0.5 * dev } else { dev }
 }
 

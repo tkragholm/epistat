@@ -63,7 +63,10 @@
 //! log-likelihood is the quasi-likelihood $-D / 2$, the log-normal one is that
 //! of the positive outcomes, with $n$ the positive rows that entered the fit,
 //! and the two-part one is the binomial plus the gamma log-likelihood at the
-//! moment estimate of the dispersion.
+//! moment estimate of the dispersion. With weights $w_i$ each is
+//! $\ell = \sum_i w_i \ell_i$, the dispersion and the deviance weighted too,
+//! as R's `logLik` of a weighted `glm`, so that whole weights give the
+//! log-likelihood of the rows repeated as often; $n$ stays the rows.
 //!
 //! # Folds
 //!
@@ -76,7 +79,8 @@
 //!
 //! # Weights
 //!
-//! Every fit uses the weights and clusters of the data.
+//! Every fit uses the weights and clusters of the data, and the information
+//! criteria use the weights. The metrics are unweighted.
 //!
 //! # References
 //!
@@ -1004,7 +1008,8 @@ fn tweedie_candidates(data: &CostData<'_>, powers: &[f64]) -> Result<Vec<Tweedie
         };
         let pred = model.predict(x)?;
         let metrics = compute_model_fit_metrics(y, &pred.mean, Some(power))?;
-        let ll = tweedie_quasi_log_likelihood(y, &column_mat(&pred.mean), power);
+        let ll =
+            tweedie_quasi_log_likelihood(y, &column_mat(&pred.mean), power, data.weights_column());
         let information_criteria = compute_information_criteria(ll, x.ncols(), y.nrows())?;
         candidates.push(TweedieCandidate {
             power,
@@ -1201,13 +1206,14 @@ fn build_information_criteria(
                 crate::utils::col_slice(y, 0),
                 &pred.prob_positive,
                 &pred.mean_positive,
+                weights.map(|w| crate::utils::col_slice(w, 0)),
             );
             let ic = compute_information_criteria(ll, 2 * x.ncols(), y.nrows())?;
             rows.push(row(candidate, Likelihood::TwoPart, ic));
         }
     }
     if let (Some(tweedie), Some(pred)) = (tweedie, predictions.tweedie.as_ref()) {
-        let ll = tweedie_quasi_log_likelihood(y, &column_mat(&pred.mean), tweedie.power);
+        let ll = tweedie_quasi_log_likelihood(y, &column_mat(&pred.mean), tweedie.power, weights);
         let ic = compute_information_criteria(ll, x.ncols(), y.nrows())?;
         rows.push(row(
             Candidate::Tweedie {
