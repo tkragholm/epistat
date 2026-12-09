@@ -107,45 +107,114 @@ impl StateOptions {
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct StateEstimate {
+    pub(crate) group: u32,
+    pub(crate) n_subjects: usize,
+    pub(crate) estimate: Vec<f64>,
+    pub(crate) beyond: Vec<bool>,
+}
+
+impl StateEstimate {
     /// The caller's stratum code, 0 without a stratum column.
-    pub group: u32,
+    #[must_use]
+    pub const fn group(&self) -> u32 {
+        self.group
+    }
+
     /// The number of clusters.
-    pub n_subjects: usize,
+    #[must_use]
+    pub const fn n_subjects(&self) -> usize {
+        self.n_subjects
+    }
+
     /// The estimate, row-major by time and then by state or transition.
-    pub estimate: Vec<f64>,
+    #[must_use]
+    pub fn estimate(&self) -> &[f64] {
+        &self.estimate
+    }
+
     /// Whether the time is after the last exit time of the stratum.
-    pub beyond: Vec<bool>,
+    #[must_use]
+    pub fn beyond(&self) -> &[bool] {
+        &self.beyond
+    }
 }
 
 /// Pseudo-observations of a multi-state process.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct StatePseudo {
+    pub(crate) times: Vec<f64>,
+    pub(crate) width: usize,
+    pub(crate) transitions: Vec<(u32, u32)>,
+    pub(crate) group: Vec<u32>,
+    pub(crate) subject: Vec<u32>,
+    pub(crate) values: Vec<f64>,
+    pub(crate) groups: Vec<StateEstimate>,
+    pub(crate) n_rows: usize,
+    pub(crate) n_used: usize,
+}
+
+impl StatePseudo {
     /// The times, ascending.
-    pub times: Vec<f64>,
+    #[must_use]
+    pub fn times(&self) -> &[f64] {
+        &self.times
+    }
+
     /// The number of values for each subject and time: the states, or the
     /// transitions for the cumulative hazard.
-    pub width: usize,
+    #[must_use]
+    pub const fn width(&self) -> usize {
+        self.width
+    }
+
     /// The transitions as `(from, to)` state ranks, which are the status codes
     /// less 1, ordered by `to` and then `from`, for the cumulative hazard and
     /// empty otherwise. The columns are in this order. With a stratum column
     /// they are those that occur in any stratum, and a transition that does not
     /// occur in a stratum has the value 0 there.
-    pub transitions: Vec<(u32, u32)>,
+    #[must_use]
+    pub fn transitions(&self) -> &[(u32, u32)] {
+        &self.transitions
+    }
+
     /// The stratum of each subject, as in [`StateEstimate::group`].
-    pub group: Vec<u32>,
+    #[must_use]
+    pub fn group(&self) -> &[u32] {
+        &self.group
+    }
+
     /// The caller's label of each subject, the cluster column or else the id
     /// column, in order of stratum and then label.
-    pub subject: Vec<u32>,
+    #[must_use]
+    pub fn subject(&self) -> &[u32] {
+        &self.subject
+    }
+
     /// The pseudo-observations, row-major by subject, time and then state or
     /// transition.
-    pub values: Vec<f64>,
+    #[must_use]
+    pub fn values(&self) -> &[f64] {
+        &self.values
+    }
+
     /// The estimate of each stratum.
-    pub groups: Vec<StateEstimate>,
+    #[must_use]
+    pub fn groups(&self) -> &[StateEstimate] {
+        &self.groups
+    }
+
     /// The number of rows given.
-    pub n_rows: usize,
+    #[must_use]
+    pub const fn n_rows(&self) -> usize {
+        self.n_rows
+    }
+
     /// The number of rows of positive weight, which are the rows used.
-    pub n_used: usize,
+    #[must_use]
+    pub const fn n_used(&self) -> usize {
+        self.n_used
+    }
 }
 
 

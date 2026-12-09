@@ -83,18 +83,50 @@ pub(crate) use engine::*;
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct AfCurve {
+    pub(crate) times: Vec<f64>,
+    pub(crate) af: Vec<Option<f64>>,
+    pub(crate) se: Vec<Option<f64>>,
+    pub(crate) lower: Vec<Option<f64>>,
+    pub(crate) upper: Vec<Option<f64>>,
+    pub(crate) ratio: Vec<Option<f64>>,
+}
+
+impl AfCurve {
     /// The times, as given.
-    pub times: Vec<f64>,
+    #[must_use]
+    pub fn times(&self) -> &[f64] {
+        &self.times
+    }
+
     /// `AF(t)`.
-    pub af: Vec<Option<f64>>,
+    #[must_use]
+    pub fn af(&self) -> &[Option<f64>] {
+        &self.af
+    }
+
     /// The standard error of `AF(t)`.
-    pub se: Vec<Option<f64>>,
+    #[must_use]
+    pub fn se(&self) -> &[Option<f64>] {
+        &self.se
+    }
+
     /// The lower confidence limit.
-    pub lower: Vec<Option<f64>>,
+    #[must_use]
+    pub fn lower(&self) -> &[Option<f64>] {
+        &self.lower
+    }
+
     /// The upper confidence limit.
-    pub upper: Vec<Option<f64>>,
+    #[must_use]
+    pub fn upper(&self) -> &[Option<f64>] {
+        &self.upper
+    }
+
     /// The ratio `F_0(t) / F(t)` of the risks, the complement of `AF(t)`.
-    pub ratio: Vec<Option<f64>>,
+    #[must_use]
+    pub fn ratio(&self) -> &[Option<f64>] {
+        &self.ratio
+    }
 }
 
 

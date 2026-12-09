@@ -192,23 +192,57 @@ impl Default for ProbTransOptions {
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct ProbTrans {
+    pub(crate) n_states: usize,
+    pub(crate) direction: ProbTransDirection,
+    pub(crate) predt: f64,
+    pub(crate) time: Vec<f64>,
+    pub(crate) probability: Vec<f64>,
+    pub(crate) se: Option<Vec<Option<f64>>>,
+    pub(crate) covariance: Option<Vec<Covariance>>,
+}
+
+impl ProbTrans {
     /// The number of states.
-    pub n_states: usize,
+    #[must_use]
+    pub const fn n_states(&self) -> usize {
+        self.n_states
+    }
+
     /// The direction of the product.
-    pub direction: ProbTransDirection,
+    #[must_use]
+    pub const fn direction(&self) -> ProbTransDirection {
+        self.direction
+    }
+
     /// The time `predt`.
-    pub predt: f64,
+    #[must_use]
+    pub const fn predt(&self) -> f64 {
+        self.predt
+    }
+
     /// The times of the rows: for a forward product `predt`, then the event
     /// times after it.
-    pub time: Vec<f64>,
+    #[must_use]
+    pub fn time(&self) -> &[f64] {
+        &self.time
+    }
+
     /// The probability at each time, row-major by state left and state entered:
     /// entry `t * n_states^2 + from * n_states + to`. For a forward product the
     /// first time has the identity.
-    pub probability: Vec<f64>,
+    #[must_use]
+    pub fn probability(&self) -> &[f64] {
+        &self.probability
+    }
+
     /// The standard error of each entry of `probability`, laid out as it is,
     /// `None` where the variance is below zero, which only rounding can cause.
     /// The outer `None` is without `se`.
-    pub se: Option<Vec<Option<f64>>>,
+    #[must_use]
+    pub fn se(&self) -> Option<&[Option<f64>]> {
+        self.se.as_deref()
+    }
+
     /// The covariance of the entries of `probability` at each time, for
     /// `covariance` in the options: one matrix of `n_states^2` by
     /// `n_states^2` for each time, whose entry `(r, c)` is the covariance of
@@ -217,7 +251,10 @@ pub struct ProbTrans {
     /// matrices are aligned to the rows of `time`. `mstate`'s `varMatrix` of a
     /// fixed horizon holds the matrix of row `k` in slice `k + 1`, and repeats
     /// the first one in the first slice.
-    pub covariance: Option<Vec<Covariance>>,
+    #[must_use]
+    pub fn covariance(&self) -> Option<&[Covariance]> {
+        self.covariance.as_deref()
+    }
 }
 
 impl ProbTrans {

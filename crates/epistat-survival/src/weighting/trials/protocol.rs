@@ -13,15 +13,27 @@ pub(crate) use engine::*;
 /// The rows of the models of the switch weights, from [`protocol_rows`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProtocolRows {
+    pub(crate) fitted: Vec<bool>,
+    pub(crate) previous: Vec<bool>,
+}
+
+impl ProtocolRows {
     /// Whether each row is one the models are fitted on, for
     /// [`WeightRows::fitted`](super::WeightRows::fitted).
-    pub fitted: Vec<bool>,
+    #[must_use]
+    pub fn fitted(&self) -> &[bool] {
+        &self.fitted
+    }
+
     /// The treatment of the row before, as `TrialEmulation`'s `am_1`: `false`
     /// in the first row of a person from which the person is followed (the
     /// first eligible row) and in the rows before it, the treatment of the row
     /// before otherwise. It is the `previous` of
     /// [`PersonPeriod`](super::PersonPeriod) that reproduces `TrialEmulation`.
-    pub previous: Vec<bool>,
+    #[must_use]
+    pub fn previous(&self) -> &[bool] {
+        &self.previous
+    }
 }
 
 

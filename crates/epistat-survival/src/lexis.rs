@@ -154,20 +154,52 @@ const CHUNK: usize = 8192;
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct Lexis {
+    pub(crate) entry: Vec<Vec<f64>>,
+    pub(crate) interval: Vec<Vec<u32>>,
+    pub(crate) length: Vec<f64>,
+    pub(crate) status: Vec<i32>,
+    pub(crate) row: Vec<u32>,
+    pub(crate) breaks: Vec<Vec<f64>>,
+}
+
+impl Lexis {
     /// For each scale, the value at the start of each piece.
-    pub entry: Vec<Vec<f64>>,
+    #[must_use]
+    pub fn entry(&self) -> &[Vec<f64>] {
+        &self.entry
+    }
+
     /// For each scale, the number of its breaks at or before the start of
     /// each piece, up to rounding, see the module documentation.
-    pub interval: Vec<Vec<u32>>,
+    #[must_use]
+    pub fn interval(&self) -> &[Vec<u32>] {
+        &self.interval
+    }
+
     /// The length of each piece: its person-time, in the unit of the data.
-    pub length: Vec<f64>,
+    #[must_use]
+    pub fn length(&self) -> &[f64] {
+        &self.length
+    }
+
     /// The status of each piece: the status of the row on its last piece and
     /// 0 on the others.
-    pub status: Vec<i32>,
+    #[must_use]
+    pub fn status(&self) -> &[i32] {
+        &self.status
+    }
+
     /// The row of the input each piece came from, counted from 0.
-    pub row: Vec<u32>,
+    #[must_use]
+    pub fn row(&self) -> &[u32] {
+        &self.row
+    }
+
     /// For each scale, its breaks sorted and unique.
-    pub breaks: Vec<Vec<f64>>,
+    #[must_use]
+    pub fn breaks(&self) -> &[Vec<f64>] {
+        &self.breaks
+    }
 }
 
 impl Lexis {

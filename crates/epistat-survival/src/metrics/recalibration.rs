@@ -136,28 +136,72 @@ impl SmoothOptions {
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct SmoothedPoint {
+    pub(crate) predicted: f64,
+    pub(crate) observed: f64,
+    pub(crate) n_neighbours: usize,
+}
+
+impl SmoothedPoint {
     /// The distinct predicted risk, after rounding.
-    pub predicted: f64,
+    #[must_use]
+    pub const fn predicted(&self) -> f64 {
+        self.predicted
+    }
+
     /// The mean pseudo-value of the rows of the neighbourhood.
-    pub observed: f64,
+    #[must_use]
+    pub const fn observed(&self) -> f64 {
+        self.observed
+    }
+
     /// The number of rows of the neighbourhood.
-    pub n_neighbours: usize,
+    #[must_use]
+    pub const fn n_neighbours(&self) -> usize {
+        self.n_neighbours
+    }
 }
 
 /// The smoothed calibration curve at one time.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct SmoothedCurve {
+    pub(crate) time: f64,
+    pub(crate) bandwidth: f64,
+    pub(crate) points: Vec<SmoothedPoint>,
+    pub(crate) n_rows: usize,
+    pub(crate) n_used: usize,
+}
+
+impl SmoothedCurve {
     /// The time the risks are for.
-    pub time: f64,
+    #[must_use]
+    pub const fn time(&self) -> f64 {
+        self.time
+    }
+
     /// The fraction of rows in a neighbourhood that was used.
-    pub bandwidth: f64,
+    #[must_use]
+    pub const fn bandwidth(&self) -> f64 {
+        self.bandwidth
+    }
+
     /// One point for each distinct predicted risk, ascending.
-    pub points: Vec<SmoothedPoint>,
+    #[must_use]
+    pub fn points(&self) -> &[SmoothedPoint] {
+        &self.points
+    }
+
     /// The number of rows given.
-    pub n_rows: usize,
+    #[must_use]
+    pub const fn n_rows(&self) -> usize {
+        self.n_rows
+    }
+
     /// The number of rows of positive weight.
-    pub n_used: usize,
+    #[must_use]
+    pub const fn n_used(&self) -> usize {
+        self.n_used
+    }
 }
 
 /// The pseudo-values of the risk by `time` of the used rows, in the order of the
@@ -300,29 +344,86 @@ impl RecalibrationOptions {
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct Recalibration {
+    pub(crate) time: f64,
+    pub(crate) intercept: f64,
+    pub(crate) slope: f64,
+    pub(crate) covariance: Covariance,
+    pub(crate) information: [f64; 4],
+    pub(crate) information_condition: f64,
+    pub(crate) scale: RecalibrationScale,
+    pub(crate) n_rows: usize,
+    pub(crate) n_used: usize,
+    pub(crate) converged: bool,
+    pub(crate) iterations: usize,
+}
+
+impl Recalibration {
     /// The time the risks are for.
-    pub time: f64,
+    #[must_use]
+    pub const fn time(&self) -> f64 {
+        self.time
+    }
+
     /// The intercept `a`: 0 for predictions that are right on average.
-    pub intercept: f64,
+    #[must_use]
+    pub const fn intercept(&self) -> f64 {
+        self.intercept
+    }
+
     /// The slope `b`: 1 for predictions that are right at every level.
-    pub slope: f64,
+    #[must_use]
+    pub const fn slope(&self) -> f64 {
+        self.slope
+    }
+
     /// The sandwich covariance of `(a, b)`, 2 by 2.
-    pub covariance: Covariance,
+    #[must_use]
+    pub const fn covariance(&self) -> &Covariance {
+        &self.covariance
+    }
+
     /// The information matrix `A` of the fit, row-major.
-    pub information: [f64; 4],
+    #[must_use]
+    pub const fn information(&self) -> [f64; 4] {
+        self.information
+    }
+
     /// The condition number of `A` in the 1-norm. The coefficients lose about
     /// this many times the rounding unit to the solve.
-    pub information_condition: f64,
+    #[must_use]
+    pub const fn information_condition(&self) -> f64 {
+        self.information_condition
+    }
+
     /// The scale.
-    pub scale: RecalibrationScale,
+    #[must_use]
+    pub const fn scale(&self) -> RecalibrationScale {
+        self.scale
+    }
+
     /// The number of rows given.
-    pub n_rows: usize,
+    #[must_use]
+    pub const fn n_rows(&self) -> usize {
+        self.n_rows
+    }
+
     /// The number of rows of positive weight.
-    pub n_used: usize,
+    #[must_use]
+    pub const fn n_used(&self) -> usize {
+        self.n_used
+    }
+
     /// Whether the iteration stopped on its tolerance.
-    pub converged: bool,
+    #[must_use]
+    pub const fn converged(&self) -> bool {
+        self.converged
+    }
+
     /// The number of steps taken.
-    pub iterations: usize,
+    #[must_use]
+    pub const fn iterations(&self) -> usize {
+        self.iterations
+    }
 }
 
 impl Recalibration {

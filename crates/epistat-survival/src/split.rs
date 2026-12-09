@@ -174,22 +174,59 @@ impl Default for SplitOptions {
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct Split {
+    pub(crate) start: Vec<f64>,
+    pub(crate) stop: Vec<f64>,
+    pub(crate) status: Vec<i32>,
+    pub(crate) row: Vec<u32>,
+    pub(crate) episode: Vec<u32>,
+    pub(crate) ends_at_cut: Vec<bool>,
+    pub(crate) cuts: Vec<f64>,
+}
+
+impl Split {
     /// The start of each piece.
-    pub start: Vec<f64>,
+    #[must_use]
+    pub fn start(&self) -> &[f64] {
+        &self.start
+    }
+
     /// The stop of each piece.
-    pub stop: Vec<f64>,
+    #[must_use]
+    pub fn stop(&self) -> &[f64] {
+        &self.stop
+    }
+
     /// The status of each piece: the status of the row on its last piece and
     /// 0 on the others.
-    pub status: Vec<i32>,
+    #[must_use]
+    pub fn status(&self) -> &[i32] {
+        &self.status
+    }
+
     /// The row of the input each piece came from, counted from 0.
-    pub row: Vec<u32>,
+    #[must_use]
+    pub fn row(&self) -> &[u32] {
+        &self.row
+    }
+
     /// The episode of each piece, counted from 1, see the module
     /// documentation.
-    pub episode: Vec<u32>,
+    #[must_use]
+    pub fn episode(&self) -> &[u32] {
+        &self.episode
+    }
+
     /// Whether each piece ends at a cut point and not at the stop of its row.
-    pub ends_at_cut: Vec<bool>,
+    #[must_use]
+    pub fn ends_at_cut(&self) -> &[bool] {
+        &self.ends_at_cut
+    }
+
     /// The cut points used: sorted, unique, after the tie rule.
-    pub cuts: Vec<f64>,
+    #[must_use]
+    pub fn cuts(&self) -> &[f64] {
+        &self.cuts
+    }
 }
 
 impl Split {

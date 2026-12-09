@@ -156,15 +156,32 @@ impl InverseLink {
 /// The rows of the population for one level of the term.
 #[derive(Debug, Clone, Copy)]
 pub struct YatesLevel<'a> {
+    pub(crate) population: Counterfactual<'a>,
+    pub(crate) base: Option<epistat_linalg::MatRef<'a, f64>>,
+    pub(crate) weights: Option<&'a [f64]>,
+}
+
+impl<'a> YatesLevel<'a> {
     /// The rows: the design matrix itself, or a base design with columns set to
     /// the level.
-    pub population: Counterfactual<'a>,
+    #[must_use]
+    pub const fn population(&self) -> &Counterfactual<'a> {
+        &self.population
+    }
+
     /// The base design of [`Counterfactual::Columns`], with one row per row
     /// of the population. Ignored for [`Counterfactual::Design`].
-    pub base: Option<epistat_linalg::MatRef<'a, f64>>,
+    #[must_use]
+    pub const fn base(&self) -> Option<&epistat_linalg::MatRef<'a, f64>> {
+        self.base.as_ref()
+    }
+
     /// A weight for each row, for example the case weights of the fit. Equal
     /// weights when `None`.
-    pub weights: Option<&'a [f64]>,
+    #[must_use]
+    pub const fn weights(&self) -> Option<&'a [f64]> {
+        self.weights
+    }
 }
 
 /// Which tests between the levels to compute.
@@ -185,28 +202,72 @@ pub enum YatesTest {
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct WaldTest {
+    pub(crate) label: String,
+    pub(crate) chi_square: f64,
+    pub(crate) df: usize,
+    pub(crate) p_value: Option<f64>,
+}
+
+impl WaldTest {
     /// `global`, `i vs j` or `i vs mean`, with levels counted from 1.
-    pub label: String,
+    #[must_use]
+    pub fn label(&self) -> &str {
+        &self.label
+    }
+
     /// The chi-square statistic.
-    pub chi_square: f64,
+    #[must_use]
+    pub const fn chi_square(&self) -> f64 {
+        self.chi_square
+    }
+
     /// The degrees of freedom: the rank of the covariance of the contrasts.
-    pub df: usize,
+    #[must_use]
+    pub const fn df(&self) -> usize {
+        self.df
+    }
+
     /// The p-value, `None` with no degrees of freedom.
-    pub p_value: Option<f64>,
+    #[must_use]
+    pub const fn p_value(&self) -> Option<f64> {
+        self.p_value
+    }
 }
 
 /// The result of [`yates`].
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct Yates {
+    pub(crate) estimate: Vec<f64>,
+    pub(crate) se: Vec<Option<f64>>,
+    pub(crate) covariance: Covariance,
+    pub(crate) tests: Vec<WaldTest>,
+}
+
+impl Yates {
     /// The population marginal mean of each level.
-    pub estimate: Vec<f64>,
+    #[must_use]
+    pub fn estimate(&self) -> &[f64] {
+        &self.estimate
+    }
+
     /// Its standard error, `None` for a negative variance.
-    pub se: Vec<Option<f64>>,
+    #[must_use]
+    pub fn se(&self) -> &[Option<f64>] {
+        &self.se
+    }
+
     /// The covariance of the means, `n_levels` by `n_levels`.
-    pub covariance: Covariance,
+    #[must_use]
+    pub const fn covariance(&self) -> &Covariance {
+        &self.covariance
+    }
+
     /// The tests.
-    pub tests: Vec<WaldTest>,
+    #[must_use]
+    pub fn tests(&self) -> &[WaldTest] {
+        &self.tests
+    }
 }
 
 

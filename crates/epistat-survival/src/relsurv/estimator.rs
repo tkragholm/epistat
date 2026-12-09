@@ -106,42 +106,116 @@ impl Default for NetOptions {
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct NetSurvival {
+    pub(crate) stratum: u32,
+    pub(crate) times: Vec<f64>,
+    pub(crate) cumulative_excess_hazard: Vec<f64>,
+    pub(crate) variance: Vec<f64>,
+    pub(crate) survival: Vec<f64>,
+    pub(crate) lower: Vec<Option<f64>>,
+    pub(crate) upper: Vec<Option<f64>>,
+    pub(crate) n_at_risk: Vec<f64>,
+    pub(crate) events: Vec<f64>,
+}
+
+impl NetSurvival {
     /// The caller's code of the stratum, 0 when the data has no strata.
-    pub stratum: u32,
+    #[must_use]
+    pub const fn stratum(&self) -> u32 {
+        self.stratum
+    }
+
     /// The reported times.
-    pub times: Vec<f64>,
+    #[must_use]
+    pub fn times(&self) -> &[f64] {
+        &self.times
+    }
+
     /// The estimate of the cumulative excess hazard at each time.
-    pub cumulative_excess_hazard: Vec<f64>,
+    #[must_use]
+    pub fn cumulative_excess_hazard(&self) -> &[f64] {
+        &self.cumulative_excess_hazard
+    }
+
     /// The variance of the cumulative excess hazard.
-    pub variance: Vec<f64>,
+    #[must_use]
+    pub fn variance(&self) -> &[f64] {
+        &self.variance
+    }
+
     /// The net survival `exp(-Lambda)`.
-    pub survival: Vec<f64>,
+    #[must_use]
+    pub fn survival(&self) -> &[f64] {
+        &self.survival
+    }
+
     /// The lower limit, `None` where the transform is undefined, as the log
     /// log scale is for a cumulative hazard that is not positive.
-    pub lower: Vec<Option<f64>>,
+    #[must_use]
+    pub fn lower(&self) -> &[Option<f64>] {
+        &self.lower
+    }
+
     /// The upper limit, `None` where the lower is.
-    pub upper: Vec<Option<f64>>,
+    #[must_use]
+    pub fn upper(&self) -> &[Option<f64>] {
+        &self.upper
+    }
+
     /// The number of persons at risk at the time, or with an interval the
     /// person-time at risk in it divided by its width.
-    pub n_at_risk: Vec<f64>,
+    #[must_use]
+    pub fn n_at_risk(&self) -> &[f64] {
+        &self.n_at_risk
+    }
+
     /// The number of events at the time, or in the interval.
-    pub events: Vec<f64>,
+    #[must_use]
+    pub fn events(&self) -> &[f64] {
+        &self.events
+    }
 }
 
 /// The net survival of one stratum at a time, as [`NetSurvival::at`] reads it.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct NetSurvivalAt {
+    pub(crate) time: f64,
+    pub(crate) survival: f64,
+    pub(crate) lower: Option<f64>,
+    pub(crate) upper: Option<f64>,
+    pub(crate) n_at_risk: f64,
+}
+
+impl NetSurvivalAt {
     /// The reported time read: the last at or before the time asked for.
-    pub time: f64,
+    #[must_use]
+    pub const fn time(&self) -> f64 {
+        self.time
+    }
+
     /// The net survival.
-    pub survival: f64,
+    #[must_use]
+    pub const fn survival(&self) -> f64 {
+        self.survival
+    }
+
     /// The lower limit, `None` where the transform is undefined.
-    pub lower: Option<f64>,
+    #[must_use]
+    pub const fn lower(&self) -> Option<f64> {
+        self.lower
+    }
+
     /// The upper limit.
-    pub upper: Option<f64>,
+    #[must_use]
+    pub const fn upper(&self) -> Option<f64> {
+        self.upper
+    }
+
     /// The number at risk.
-    pub n_at_risk: f64,
+    #[must_use]
+    pub const fn n_at_risk(&self) -> f64 {
+        self.n_at_risk
+    }
 }
 
 impl NetSurvival {

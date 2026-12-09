@@ -187,31 +187,73 @@ impl ResidualOptions {
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct CoxResiduals {
+    pub(crate) kind: CoxResidualKind,
+    pub(crate) columns: Vec<Option<Vec<f64>>>,
+    pub(crate) rows: Vec<u32>,
+    pub(crate) groups: Vec<u32>,
+    pub(crate) time: Vec<f64>,
+    pub(crate) stratum: Vec<u32>,
+    pub(crate) n_rows: usize,
+    pub(crate) n_used: usize,
+}
+
+impl CoxResiduals {
     /// The kind that was computed.
-    pub kind: CoxResidualKind,
+    #[must_use]
+    pub const fn kind(&self) -> CoxResidualKind {
+        self.kind
+    }
+
     /// One entry per coefficient for the score, Schoenfeld, scaled Schoenfeld,
     /// `dfbeta` and `dfbetas` kinds and one entry for the martingale and
     /// deviance kinds. A column is `None` where the coefficient is `None`.
     /// Every column has one value per row of `rows`, per group of `groups` or
     /// per event of `time`.
-    pub columns: Vec<Option<Vec<f64>>>,
+    #[must_use]
+    pub fn columns(&self) -> &[Option<Vec<f64>>] {
+        &self.columns
+    }
+
     /// The row of the data of each value, in ascending order, for the kinds
     /// with one value per row without `collapse`; empty otherwise. For the
     /// Schoenfeld kinds it is the row of each event.
-    pub rows: Vec<u32>,
+    #[must_use]
+    pub fn rows(&self) -> &[u32] {
+        &self.rows
+    }
+
     /// With `collapse`, the code of each group in ascending order: the cluster
     /// or id the caller gave, or the codes passed. Empty otherwise.
-    pub groups: Vec<u32>,
+    #[must_use]
+    pub fn groups(&self) -> &[u32] {
+        &self.groups
+    }
+
     /// For the Schoenfeld kinds, the time of each event, rows ordered by
     /// stratum and time. Empty otherwise.
-    pub time: Vec<f64>,
+    #[must_use]
+    pub fn time(&self) -> &[f64] {
+        &self.time
+    }
+
     /// For the Schoenfeld kinds with strata, the stratum code of each event as
     /// the caller gave it. Empty otherwise.
-    pub stratum: Vec<u32>,
+    #[must_use]
+    pub fn stratum(&self) -> &[u32] {
+        &self.stratum
+    }
+
     /// The rows of the data.
-    pub n_rows: usize,
+    #[must_use]
+    pub const fn n_rows(&self) -> usize {
+        self.n_rows
+    }
+
     /// The rows with a weight above zero.
-    pub n_used: usize,
+    #[must_use]
+    pub const fn n_used(&self) -> usize {
+        self.n_used
+    }
 }
 
 /// One stratum's rows of positive weight, in descending exit order, ties in

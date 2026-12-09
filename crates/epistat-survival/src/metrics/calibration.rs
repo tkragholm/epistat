@@ -257,38 +257,92 @@ impl CalibrationOptions {
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct RiskGroup {
+    pub(crate) lower: f64,
+    pub(crate) upper: f64,
+    pub(crate) n: usize,
+    pub(crate) predicted: f64,
+    pub(crate) observed: Option<f64>,
+}
+
+impl RiskGroup {
     /// The lower cut point: the group holds risks above it, or at it for the
     /// first group. For a group of one distinct value, that value.
-    pub lower: f64,
+    #[must_use]
+    pub const fn lower(&self) -> f64 {
+        self.lower
+    }
+
     /// The upper cut point, included. For a group of one distinct value, that
     /// value.
-    pub upper: f64,
+    #[must_use]
+    pub const fn upper(&self) -> f64 {
+        self.upper
+    }
+
     /// The number of rows.
-    pub n: usize,
+    #[must_use]
+    pub const fn n(&self) -> usize {
+        self.n
+    }
+
     /// The mean predicted risk.
-    pub predicted: f64,
+    #[must_use]
+    pub const fn predicted(&self) -> f64 {
+        self.predicted
+    }
+
     /// The observed risk by the time, `None` when the time is after the last
     /// time in the group.
-    pub observed: Option<f64>,
+    #[must_use]
+    pub const fn observed(&self) -> Option<f64> {
+        self.observed
+    }
 }
 
 /// The result of [`estimate`].
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct CalibrationGroups {
+    pub(crate) time: f64,
+    pub(crate) breaks: Vec<f64>,
+    pub(crate) groups: Vec<RiskGroup>,
+    pub(crate) n_rows: usize,
+    pub(crate) n_used: usize,
+/// The rows left out and the acceptances in force.
+    diagnostics: Diagnostics,
+}
+
+impl CalibrationGroups {
     /// The time the risks are for.
-    pub time: f64,
+    #[must_use]
+    pub const fn time(&self) -> f64 {
+        self.time
+    }
+
     /// The cut points, ascending. Empty when each distinct prediction is a
     /// group.
-    pub breaks: Vec<f64>,
+    #[must_use]
+    pub fn breaks(&self) -> &[f64] {
+        &self.breaks
+    }
+
     /// The groups with at least one row, by ascending risk.
-    pub groups: Vec<RiskGroup>,
+    #[must_use]
+    pub fn groups(&self) -> &[RiskGroup] {
+        &self.groups
+    }
+
     /// The number of rows given.
-    pub n_rows: usize,
+    #[must_use]
+    pub const fn n_rows(&self) -> usize {
+        self.n_rows
+    }
+
     /// The number of rows of positive weight.
-    pub n_used: usize,
-    /// The rows left out and the acceptances in force.
-    diagnostics: Diagnostics,
+    #[must_use]
+    pub const fn n_used(&self) -> usize {
+        self.n_used
+    }
 }
 
 

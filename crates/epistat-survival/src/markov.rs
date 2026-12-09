@@ -700,33 +700,85 @@ impl fmt::Display for MarkovTest {
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 pub struct MarkovTest {
+    pub(crate) trace: Vec<f64>,
+    pub(crate) variance: Vec<f64>,
+    pub(crate) normalised_trace: Vec<Option<f64>>,
+    pub(crate) n_occupied: Vec<f64>,
+    pub(crate) n_events_after: Vec<f64>,
+    pub(crate) statistic: Vec<Option<f64>>,
+    pub(crate) p_value: Vec<Option<f64>>,
+    pub(crate) qualifying: Vec<u32>,
+    pub(crate) n_rows: usize,
+    pub(crate) n_used: usize,
+}
+
+impl MarkovTest {
     /// The trace `Z_j(s)`, `grid * qualifying` values.
-    pub trace: Vec<f64>,
+    #[must_use]
+    pub fn trace(&self) -> &[f64] {
+        &self.trace
+    }
+
     /// The variance estimate `V_j(s)`, `grid * qualifying` values.
-    pub variance: Vec<f64>,
+    #[must_use]
+    pub fn variance(&self) -> &[f64] {
+        &self.variance
+    }
+
     /// The normalised trace `Z_j(s) / sqrt(V_j(s))`, `grid * qualifying`
     /// values; `None` where the variance is not positive, a slot the
     /// statistic counts as 0.
-    pub normalised_trace: Vec<Option<f64>>,
+    #[must_use]
+    pub fn normalised_trace(&self) -> &[Option<f64>] {
+        &self.normalised_trace
+    }
+
     /// Stays at risk whose individual occupied the state at the landmark,
     /// `grid * qualifying` values.
-    pub n_occupied: Vec<f64>,
+    #[must_use]
+    pub fn n_occupied(&self) -> &[f64] {
+        &self.n_occupied
+    }
+
     /// Transitions under test after each landmark, `grid` values.
-    pub n_events_after: Vec<f64>,
+    #[must_use]
+    pub fn n_events_after(&self) -> &[f64] {
+        &self.n_events_after
+    }
+
     /// The statistic of each qualifying state, `qualifying` values. `None` for
     /// a state whose variance is not positive at any landmark: no trace of it
     /// can be normalised, so it has no test.
-    pub statistic: Vec<Option<f64>>,
+    #[must_use]
+    pub fn statistic(&self) -> &[Option<f64>] {
+        &self.statistic
+    }
+
     /// The wild-bootstrap p-value of each qualifying state, `qualifying` values.
     /// `None` without replicates, and for a state without a statistic.
-    pub p_value: Vec<Option<f64>>,
+    #[must_use]
+    pub fn p_value(&self) -> &[Option<f64>] {
+        &self.p_value
+    }
+
     /// The qualifying states as the caller gave them, which label the columns
     /// of the values above. The first is the origin of the transition.
-    pub qualifying: Vec<u32>,
+    #[must_use]
+    pub fn qualifying(&self) -> &[u32] {
+        &self.qualifying
+    }
+
     /// The number of rows of the data, including rows of weight 0.
-    pub n_rows: usize,
+    #[must_use]
+    pub const fn n_rows(&self) -> usize {
+        self.n_rows
+    }
+
     /// The number of rows used, which are the rows of weight 1.
-    pub n_used: usize,
+    #[must_use]
+    pub const fn n_used(&self) -> usize {
+        self.n_used
+    }
 }
 
 

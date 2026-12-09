@@ -337,24 +337,71 @@ pub enum Referent {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Windows {
+    pub(crate) set: Vec<u32>,
+    pub(crate) id: Vec<u32>,
+    pub(crate) start: Vec<Day>,
+    pub(crate) end: Vec<Day>,
+    pub(crate) is_case: Vec<bool>,
+    pub(crate) sets_without_referent: Vec<u32>,
+    pub(crate) sets_case_outside_observation: Vec<u32>,
+    pub(crate) n_referents_outside_observation: usize,
+    pub(crate) n_referents_on_event_day: usize,
+}
+
+impl Windows {
     /// The set of each window: the position of its event in the input.
-    pub set: Vec<u32>,
+    #[must_use]
+    pub fn set(&self) -> &[u32] {
+        &self.set
+    }
+
     /// The id of the person of each window.
-    pub id: Vec<u32>,
+    #[must_use]
+    pub fn id(&self) -> &[u32] {
+        &self.id
+    }
+
     /// The first day of each window.
-    pub start: Vec<Day>,
+    #[must_use]
+    pub fn start(&self) -> &[Day] {
+        &self.start
+    }
+
     /// The last day of each window.
-    pub end: Vec<Day>,
+    #[must_use]
+    pub fn end(&self) -> &[Day] {
+        &self.end
+    }
+
     /// Whether the window is the hazard window of its set.
-    pub is_case: Vec<bool>,
+    #[must_use]
+    pub fn is_case(&self) -> &[bool] {
+        &self.is_case
+    }
+
     /// The sets dropped because no referent window was left.
-    pub sets_without_referent: Vec<u32>,
+    #[must_use]
+    pub fn sets_without_referent(&self) -> &[u32] {
+        &self.sets_without_referent
+    }
+
     /// The sets dropped because the hazard window is not within observation.
-    pub sets_case_outside_observation: Vec<u32>,
+    #[must_use]
+    pub fn sets_case_outside_observation(&self) -> &[u32] {
+        &self.sets_case_outside_observation
+    }
+
     /// The referent windows dropped because they are not within observation.
-    pub n_referents_outside_observation: usize,
+    #[must_use]
+    pub const fn n_referents_outside_observation(&self) -> usize {
+        self.n_referents_outside_observation
+    }
+
     /// The referent windows dropped because they contain the event day.
-    pub n_referents_on_event_day: usize,
+    #[must_use]
+    pub const fn n_referents_on_event_day(&self) -> usize {
+        self.n_referents_on_event_day
+    }
 }
 
 impl Windows {

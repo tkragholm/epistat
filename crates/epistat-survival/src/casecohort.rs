@@ -423,37 +423,89 @@ impl Estimator for CaseCohort {
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct CaseCohortFit {
-    /// One coefficient per column of the design, `None` for an aliased column
-    /// and for every column when the fit has no estimate.
-    pub coefficients: Vec<Option<f64>>,
+    pub(crate) coefficients: Vec<Option<f64>>,
+    pub(crate) covariance: Covariance,
+    pub(crate) naive_covariance: Covariance,
+    pub(crate) phase_two_covariance: Covariance,
+    pub(crate) optimal_allocation: Option<Vec<Option<f64>>>,
+    pub(crate) method: CaseCohortMethod,
+    pub(crate) n_cohort: f64,
+    pub(crate) n_subcohort: usize,
+    pub(crate) n_cases: usize,
+    pub(crate) n_cases_outside: usize,
+    pub(crate) naming: Naming,
+    pub(crate) level: Level,
+/// The trial points of the fit that gives the coefficients, and whether
+/// every fit stopped on the convergence limit.
+    pub(crate) diagnostics: Diagnostics,
+}
+
+impl CaseCohortFit {
+    /// The estimated coefficients, on the scale of the linear predictor,
+    /// `None` for an aliased column.
+    #[must_use]
+    pub fn estimates(&self) -> &[Option<f64>] {
+        &self.coefficients
+    }
+
     /// The covariance matrix of the coefficients, `var` of `cch`: the model
     /// part plus the sampling part, or Barlow's with [`PhaseOneVariance::Barlow`].
-    pub covariance: Covariance,
+    #[must_use]
+    pub const fn covariance(&self) -> &Covariance {
+        &self.covariance
+    }
+
     /// The model-based covariance of the fit that gives the variance, before
     /// the sampling part is added. `cch` stores the sum in `naive.var`.
-    pub naive_covariance: Covariance,
+    #[must_use]
+    pub const fn naive_covariance(&self) -> &Covariance {
+        &self.naive_covariance
+    }
+
     /// The part of the variance for sampling the subcohort, `phase2var`.
-    pub phase_two_covariance: Covariance,
+    #[must_use]
+    pub const fn phase_two_covariance(&self) -> &Covariance {
+        &self.phase_two_covariance
+    }
+
     /// For Borgan's methods, the proportion of the subcohort to take from each
     /// stratum to minimise the variance of each coefficient, `opt` of `cch`: one
     /// row per stratum and one column per coefficient, row-major. `None`
     /// otherwise.
-    pub optimal_allocation: Option<Vec<Option<f64>>>,
+    #[must_use]
+    pub fn optimal_allocation(&self) -> Option<&[Option<f64>]> {
+        self.optimal_allocation.as_deref()
+    }
+
     /// The method.
-    pub method: CaseCohortMethod,
+    #[must_use]
+    pub const fn method(&self) -> CaseCohortMethod {
+        self.method
+    }
+
     /// The cohort size, summed over the strata.
-    pub n_cohort: f64,
+    #[must_use]
+    pub const fn n_cohort(&self) -> f64 {
+        self.n_cohort
+    }
+
     /// The number of subcohort members among the rows.
-    pub n_subcohort: usize,
+    #[must_use]
+    pub const fn n_subcohort(&self) -> usize {
+        self.n_subcohort
+    }
+
     /// The number of cases among the rows.
-    pub n_cases: usize,
+    #[must_use]
+    pub const fn n_cases(&self) -> usize {
+        self.n_cases
+    }
+
     /// The number of cases outside the subcohort.
-    pub n_cases_outside: usize,
-    pub(crate) naming: Naming,
-    pub(crate) level: Level,
-    /// The trial points of the fit that gives the coefficients, and whether
-    /// every fit stopped on the convergence limit.
-    pub(crate) diagnostics: Diagnostics,
+    #[must_use]
+    pub const fn n_cases_outside(&self) -> usize {
+        self.n_cases_outside
+    }
 }
 
 /// The rows of a Cox fit with their covariates, the offset and the weight.

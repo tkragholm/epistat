@@ -443,39 +443,98 @@ impl PseudoOptions {
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct GroupEstimate {
+    pub(crate) group: u32,
+    pub(crate) n_subjects: usize,
+    pub(crate) estimate: Vec<f64>,
+    pub(crate) beyond: Vec<bool>,
+}
+
+impl GroupEstimate {
     /// The caller's stratum code, 0 without a stratum column.
-    pub group: u32,
+    #[must_use]
+    pub const fn group(&self) -> u32 {
+        self.group
+    }
+
     /// The number of subjects.
-    pub n_subjects: usize,
+    #[must_use]
+    pub const fn n_subjects(&self) -> usize {
+        self.n_subjects
+    }
+
     /// The estimate at each time.
-    pub estimate: Vec<f64>,
+    #[must_use]
+    pub fn estimate(&self) -> &[f64] {
+        &self.estimate
+    }
+
     /// Whether the time is after the last exit time of the group, so that the
     /// estimate is the curve's last value carried forward.
-    pub beyond: Vec<bool>,
+    #[must_use]
+    pub fn beyond(&self) -> &[bool] {
+        &self.beyond
+    }
 }
 
 /// Pseudo-observations at a set of times.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct PseudoValues {
+    pub(crate) times: Vec<f64>,
+    pub(crate) group: Vec<u32>,
+    pub(crate) subject: Vec<u32>,
+    pub(crate) values: Vec<f64>,
+    pub(crate) groups: Vec<GroupEstimate>,
+    pub(crate) n_rows: usize,
+    pub(crate) n_used: usize,
+/// The label of each subject, when the values come from a table.
+    pub(crate) labels: Option<Vec<String>>,
+}
+
+impl PseudoValues {
     /// The times, ascending.
-    pub times: Vec<f64>,
+    #[must_use]
+    pub fn times(&self) -> &[f64] {
+        &self.times
+    }
+
     /// The group of each subject, as in [`GroupEstimate::group`].
-    pub group: Vec<u32>,
+    #[must_use]
+    pub fn group(&self) -> &[u32] {
+        &self.group
+    }
+
     /// The caller's label of each subject: the cluster column, else the id
     /// column, else the row number of the data. Subjects are in order of group,
     /// and in a group of label for the columns, and of row for rows.
-    pub subject: Vec<u32>,
+    #[must_use]
+    pub fn subject(&self) -> &[u32] {
+        &self.subject
+    }
+
     /// The pseudo-observations, row-major by subject and then time.
-    pub values: Vec<f64>,
+    #[must_use]
+    pub fn values(&self) -> &[f64] {
+        &self.values
+    }
+
     /// The estimate of each group.
-    pub groups: Vec<GroupEstimate>,
+    #[must_use]
+    pub fn groups(&self) -> &[GroupEstimate] {
+        &self.groups
+    }
+
     /// The number of rows given.
-    pub n_rows: usize,
+    #[must_use]
+    pub const fn n_rows(&self) -> usize {
+        self.n_rows
+    }
+
     /// The number of rows of positive weight, which are the rows used.
-    pub n_used: usize,
-    /// The label of each subject, when the values come from a table.
-    pub(crate) labels: Option<Vec<String>>,
+    #[must_use]
+    pub const fn n_used(&self) -> usize {
+        self.n_used
+    }
 }
 
 
@@ -484,13 +543,30 @@ pub struct PseudoValues {
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub struct Stacked {
+    pub(crate) y: Vec<f64>,
+    pub(crate) x: epistat_core::Matrix,
+    pub(crate) cluster: Vec<u32>,
+}
+
+impl Stacked {
     /// The response, the pseudo-observations by subject and then time.
-    pub y: Vec<f64>,
+    #[must_use]
+    pub fn y(&self) -> &[f64] {
+        &self.y
+    }
+
     /// The design: an intercept, then an indicator of each time after the
     /// first when the time is a factor, then the covariates.
-    pub x: epistat_core::Matrix,
+    #[must_use]
+    pub const fn x(&self) -> &epistat_core::Matrix {
+        &self.x
+    }
+
     /// The subject of each row, the cluster of the covariance.
-    pub cluster: Vec<u32>,
+    #[must_use]
+    pub fn cluster(&self) -> &[u32] {
+        &self.cluster
+    }
 }
 
 impl PseudoValues {

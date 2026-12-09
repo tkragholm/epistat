@@ -432,31 +432,78 @@ impl<'a> PseudoDataBuilder<'a> {
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct PseudoRegression {
-    /// The coefficients, one per column of the design.
-    pub coefficients: Vec<f64>,
+    pub(crate) coefficients: Vec<f64>,
+    pub(crate) covariance: epistat_core::Covariance,
+    pub(crate) fitted: Vec<f64>,
+    pub(crate) n_obs: usize,
+    pub(crate) n_clusters: usize,
+    pub(crate) link: Link,
+    pub(crate) information: Vec<f64>,
+    pub(crate) information_condition: f64,
+    pub(crate) leverage: Option<Vec<f64>>,
+    pub(crate) naming: Naming,
+    pub(crate) level: Level,
+/// Whether the iteration stopped on its tolerance, and its steps.
+    pub(crate) diagnostics: Diagnostics,
+}
+
+impl PseudoRegression {
+    /// The estimated coefficients, on the scale of the linear predictor.
+    #[must_use]
+    pub fn estimates(&self) -> &[f64] {
+        &self.coefficients
+    }
+
     /// The sandwich covariance, `p` by `p`.
-    pub covariance: epistat_core::Covariance,
+    #[must_use]
+    pub const fn covariance(&self) -> &epistat_core::Covariance {
+        &self.covariance
+    }
+
     /// The fitted means.
-    pub fitted: Vec<f64>,
+    #[must_use]
+    pub fn fitted(&self) -> &[f64] {
+        &self.fitted
+    }
+
     /// The number of observations, which are the rows of the design.
-    pub n_obs: usize,
+    #[must_use]
+    pub const fn n_obs(&self) -> usize {
+        self.n_obs
+    }
+
     /// The number of clusters.
-    pub n_clusters: usize,
+    #[must_use]
+    pub const fn n_clusters(&self) -> usize {
+        self.n_clusters
+    }
+
     /// The link.
-    pub link: Link,
+    #[must_use]
+    pub const fn link(&self) -> Link {
+        self.link
+    }
+
     /// The information matrix `A`, row-major, `p` by `p`.
-    pub information: Vec<f64>,
+    #[must_use]
+    pub fn information(&self) -> &[f64] {
+        &self.information
+    }
+
     /// The condition number of the information matrix `A` in the 1-norm.
     /// Coefficients lose about this many times the rounding unit to the
     /// solve.
-    pub information_condition: f64,
+    #[must_use]
+    pub const fn information_condition(&self) -> f64 {
+        self.information_condition
+    }
+
     /// The leverage of each observation, `w mu'^2 x' A^-1 x`, when the
     /// covariance is [`SandwichType::Hc3`], which divides each score by one less it.
-    pub leverage: Option<Vec<f64>>,
-    pub(crate) naming: Naming,
-    pub(crate) level: Level,
-    /// Whether the iteration stopped on its tolerance, and its steps.
-    pub(crate) diagnostics: Diagnostics,
+    #[must_use]
+    pub fn leverage(&self) -> Option<&[f64]> {
+        self.leverage.as_deref()
+    }
 }
 
 impl PseudoRegression {

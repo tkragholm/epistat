@@ -275,14 +275,31 @@ impl Default for RttrightOptions {
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct RttrightWeights {
+    pub(crate) weights: epistat_core::Matrix,
+    pub(crate) n_rows: usize,
+    pub(crate) n_used: usize,
+}
+
+impl RttrightWeights {
     /// The weights, one row per row of the data and one column per reporting
     /// time, or one column when no time was given. Rows of weight 0 have
     /// weight 0.
-    pub weights: epistat_core::Matrix,
+    #[must_use]
+    pub const fn weights(&self) -> &epistat_core::Matrix {
+        &self.weights
+    }
+
     /// The number of rows given.
-    pub n_rows: usize,
+    #[must_use]
+    pub const fn n_rows(&self) -> usize {
+        self.n_rows
+    }
+
     /// The number of rows of positive weight.
-    pub n_used: usize,
+    #[must_use]
+    pub const fn n_used(&self) -> usize {
+        self.n_used
+    }
 }
 
 

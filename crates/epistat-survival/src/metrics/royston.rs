@@ -283,11 +283,23 @@ impl fmt::Display for RoystonFit {
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct RoystonAdjustment {
+    pub(crate) n_events: f64,
+    pub(crate) n_coef: usize,
+}
+
+impl RoystonAdjustment {
     /// The number of events the model was fitted on. It must exceed
     /// `n_coef`.
-    pub n_events: f64,
+    #[must_use]
+    pub const fn n_events(&self) -> f64 {
+        self.n_events
+    }
+
     /// The number of coefficients of the model.
-    pub n_coef: usize,
+    #[must_use]
+    pub const fn n_coef(&self) -> usize {
+        self.n_coef
+    }
 }
 
 
@@ -311,30 +323,77 @@ impl Default for RoystonOptions {
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct RoystonFit {
+    pub(crate) d: Option<f64>,
+    pub(crate) se_d: Option<f64>,
+    pub(crate) r_d: Option<f64>,
+    pub(crate) r_ko: Option<f64>,
+    pub(crate) r_n: Option<f64>,
+    pub(crate) c_gh: Option<f64>,
+    pub(crate) beta: Option<f64>,
+    pub(crate) n_rows: usize,
+    pub(crate) n_used: usize,
+}
+
+impl RoystonFit {
     /// `D`, adjusted when an adjustment was asked for.
-    pub d: Option<f64>,
+    #[must_use]
+    pub const fn d(&self) -> Option<f64> {
+        self.d
+    }
+
     /// The standard error of `D`.
-    pub se_d: Option<f64>,
+    #[must_use]
+    pub const fn se_d(&self) -> Option<f64> {
+        self.se_d
+    }
+
     /// `R.D`, the explained variation of Royston and Sauerbrei, adjusted when
     /// an adjustment was asked for.
-    pub r_d: Option<f64>,
+    #[must_use]
+    pub const fn r_d(&self) -> Option<f64> {
+        self.r_d
+    }
+
     /// `R.KO`, the measure of Kent and O'Quigley, from the variance of the
     /// predictor. `None` for fewer than two rows.
-    pub r_ko: Option<f64>,
+    #[must_use]
+    pub const fn r_ko(&self) -> Option<f64> {
+        self.r_ko
+    }
+
     /// `R.N`, the Nagelkerke measure of the fit. `None` from [`estimate`],
     /// which has no fit, and from [`from_fit`] when the fit has no log
     /// likelihood.
-    pub r_n: Option<f64>,
+    #[must_use]
+    pub const fn r_n(&self) -> Option<f64> {
+        self.r_n
+    }
+
     /// `C.GH`, the concordance of Gonen and Heller. `None` when it was not
     /// asked for or fewer than two rows were used.
-    pub c_gh: Option<f64>,
+    #[must_use]
+    pub const fn c_gh(&self) -> Option<f64> {
+        self.c_gh
+    }
+
     /// The coefficient of the normal scores, `D` before scaling and
     /// adjustment.
-    pub beta: Option<f64>,
+    #[must_use]
+    pub const fn beta(&self) -> Option<f64> {
+        self.beta
+    }
+
     /// The number of rows given.
-    pub n_rows: usize,
+    #[must_use]
+    pub const fn n_rows(&self) -> usize {
+        self.n_rows
+    }
+
     /// The number of rows of positive weight.
-    pub n_used: usize,
+    #[must_use]
+    pub const fn n_used(&self) -> usize {
+        self.n_used
+    }
 }
 
 

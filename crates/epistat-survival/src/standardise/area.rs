@@ -28,15 +28,37 @@ use crate::rmst::contrast;
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct StandardisedRmst {
+    pub(crate) tau: f64,
+    pub(crate) rmst: Vec<f64>,
+    pub(crate) covariance: Option<Covariance>,
+    pub(crate) level: Level,
+}
+
+impl StandardisedRmst {
     /// The horizon.
-    pub tau: f64,
+    #[must_use]
+    pub const fn tau(&self) -> f64 {
+        self.tau
+    }
+
     /// The area under the survival curve of each level.
-    pub rmst: Vec<f64>,
+    #[must_use]
+    pub fn rmst(&self) -> &[f64] {
+        &self.rmst
+    }
+
     /// The covariance of the areas of the levels, `None` without standard
     /// errors.
-    pub covariance: Option<Covariance>,
+    #[must_use]
+    pub const fn covariance(&self) -> Option<&Covariance> {
+        self.covariance.as_ref()
+    }
+
     /// The confidence level of the limits.
-    pub level: Level,
+    #[must_use]
+    pub const fn level(&self) -> Level {
+        self.level
+    }
 }
 
 impl StandardisedRmst {

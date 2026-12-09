@@ -510,12 +510,29 @@ pub struct CoxModelFit {
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]
 pub struct ChiSquareTest {
+    pub(crate) statistic: f64,
+    pub(crate) df: usize,
+    pub(crate) p_value: f64,
+}
+
+impl ChiSquareTest {
     /// The statistic.
-    pub statistic: f64,
+    #[must_use]
+    pub const fn statistic(&self) -> f64 {
+        self.statistic
+    }
+
     /// The rank of the fit.
-    pub df: usize,
+    #[must_use]
+    pub const fn df(&self) -> usize {
+        self.df
+    }
+
     /// The upper tail probability.
-    pub p_value: f64,
+    #[must_use]
+    pub const fn p_value(&self) -> f64 {
+        self.p_value
+    }
 }
 
 impl ChiSquareTest {
@@ -542,21 +559,48 @@ impl ChiSquareTest {
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 #[non_exhaustive]
 pub struct CoxTests {
+    pub(crate) wald: Option<ChiSquareTest>,
+    pub(crate) robust_wald: Option<ChiSquareTest>,
+    pub(crate) score: Option<ChiSquareTest>,
+    pub(crate) robust_score: Option<ChiSquareTest>,
+    pub(crate) likelihood_ratio: Option<ChiSquareTest>,
+}
+
+impl CoxTests {
     /// The Wald test with the model-based covariance matrix.
-    pub wald: Option<ChiSquareTest>,
+    #[must_use]
+    pub const fn wald(&self) -> Option<ChiSquareTest> {
+        self.wald
+    }
+
     /// The Wald test with the cluster-robust covariance matrix. `None` without
     /// clusters, and when the robust matrix does not have the rank of the fit.
     /// This is the test `summary.coxph` reports as the Wald test when clusters
     /// are given.
-    pub robust_wald: Option<ChiSquareTest>,
+    #[must_use]
+    pub const fn robust_wald(&self) -> Option<ChiSquareTest> {
+        self.robust_wald
+    }
+
     /// The score (log-rank) test, defined also when a coefficient diverges.
-    pub score: Option<ChiSquareTest>,
+    #[must_use]
+    pub const fn score(&self) -> Option<ChiSquareTest> {
+        self.score
+    }
+
     /// The score test with the sum of the cross-products of the cluster score
     /// sums in place of the information, `rscore` of a `coxph` fit.
-    pub robust_score: Option<ChiSquareTest>,
+    #[must_use]
+    pub const fn robust_score(&self) -> Option<ChiSquareTest> {
+        self.robust_score
+    }
+
     /// The likelihood-ratio test, twice the gain in log partial likelihood
     /// from the starting coefficients to the estimate.
-    pub likelihood_ratio: Option<ChiSquareTest>,
+    #[must_use]
+    pub const fn likelihood_ratio(&self) -> Option<ChiSquareTest> {
+        self.likelihood_ratio
+    }
 }
 
 impl CoxModelFit {

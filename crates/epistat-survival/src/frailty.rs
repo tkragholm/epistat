@@ -607,15 +607,37 @@ pub enum ThetaStatus {
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]
 pub struct ThetaStep {
+    pub(crate) theta: f64,
+    pub(crate) log_partial_likelihood: f64,
+    pub(crate) marginal_log_likelihood: Option<f64>,
+    pub(crate) converged: bool,
+}
+
+impl ThetaStep {
     /// The variance of the frailty.
-    pub theta: f64,
+    #[must_use]
+    pub const fn theta(&self) -> f64 {
+        self.theta
+    }
+
     /// The partial log likelihood at the solution for this theta.
-    pub log_partial_likelihood: f64,
+    #[must_use]
+    pub const fn log_partial_likelihood(&self) -> f64 {
+        self.log_partial_likelihood
+    }
+
     /// The profile marginal log likelihood, `c.loglik` of `coxph`, `None`
     /// when a case weight is not 1.
-    pub marginal_log_likelihood: Option<f64>,
+    #[must_use]
+    pub const fn marginal_log_likelihood(&self) -> Option<f64> {
+        self.marginal_log_likelihood
+    }
+
     /// Whether the fit at this theta converged.
-    pub converged: bool,
+    #[must_use]
+    pub const fn converged(&self) -> bool {
+        self.converged
+    }
 }
 
 /// The likelihood-ratio test of theta = 0, on the boundary of the parameter
@@ -623,72 +645,195 @@ pub struct ThetaStep {
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]
 pub struct BoundaryTest {
+    pub(crate) statistic: f64,
+    pub(crate) p_value: f64,
+}
+
+impl BoundaryTest {
     /// Twice the gain of the profile marginal log likelihood over the Cox model.
-    pub statistic: f64,
+    #[must_use]
+    pub const fn statistic(&self) -> f64 {
+        self.statistic
+    }
+
     /// Half the upper tail of the chi-square with one degree of freedom, the
     /// 50:50 mixture of 0 and chi-square 1 of Self and Liang.
-    pub p_value: f64,
+    #[must_use]
+    pub const fn p_value(&self) -> f64 {
+        self.p_value
+    }
 }
 
 /// A shared gamma frailty Cox model. See the module documentation.
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 pub struct FrailtyFit {
-    /// One coefficient per column of the design, `None` for an aliased column.
-    pub coefficients: Vec<Option<f64>>,
+    pub(crate) coefficients: Vec<Option<f64>>,
+    pub(crate) se: Vec<Option<f64>>,
+    pub(crate) covariance: Covariance,
+    pub(crate) covariance_sandwich: Covariance,
+    pub(crate) diagonal_se: Vec<Option<f64>>,
+    pub(crate) diagonal_covariance: Covariance,
+    pub(crate) diagonal_covariance_sandwich: Covariance,
+    pub(crate) frailties: Vec<Option<f64>>,
+    pub(crate) frailty_variances: Vec<Option<f64>>,
+    pub(crate) theta: f64,
+    pub(crate) theta_status: ThetaStatus,
+    pub(crate) kendall_tau: f64,
+    pub(crate) log_partial_likelihood: f64,
+    pub(crate) penalised_log_likelihood: f64,
+    pub(crate) marginal_log_likelihood: Option<f64>,
+    pub(crate) cox_log_likelihood: Option<f64>,
+    pub(crate) likelihood_ratio: Option<BoundaryTest>,
+    pub(crate) score_at_zero: Option<f64>,
+    pub(crate) theta_score: Option<f64>,
+    pub(crate) theta_interval: Option<Interval>,
+    pub(crate) ln_theta_se: Option<f64>,
+    pub(crate) history: Vec<ThetaStep>,
+    pub(crate) n_events: f64,
+    pub(crate) n_rows: usize,
+    pub(crate) n_used: usize,
+    pub(crate) n_clusters: usize,
+    pub(crate) naming: Naming,
+    pub(crate) level: Level,
+/// The convergence of the final fit, in trial points (Newton) or EM
+/// steps, recorded as not converged also when theta is unbounded.
+    pub(crate) diagnostics: Diagnostics,
+}
+
+impl FrailtyFit {
+    /// The estimated coefficients, on the scale of the linear predictor,
+    /// `None` for an aliased column.
+    #[must_use]
+    pub fn estimates(&self) -> &[Option<f64>] {
+        &self.coefficients
+    }
+
     /// Standard errors from `covariance`.
-    pub se: Vec<Option<f64>>,
+    #[must_use]
+    pub fn se(&self) -> &[Option<f64>] {
+        &self.se
+    }
+
     /// The coefficient block of the inverse of the whole penalised
     /// information, `p` by `p`, `var` of `coxph(sparse = FALSE)`.
     /// `None` in an entry of an aliased column, and everywhere when the
     /// iterative solve did not meet its tolerance.
-    pub covariance: Covariance,
+    #[must_use]
+    pub const fn covariance(&self) -> &Covariance {
+        &self.covariance
+    }
+
     /// The covariance with the penalty's curvature taken out,
     /// `H^-1 (H - P) H^-1`, `var2` of `coxph(sparse = FALSE)`.
-    pub covariance_sandwich: Covariance,
+    #[must_use]
+    pub const fn covariance_sandwich(&self) -> &Covariance {
+        &self.covariance_sandwich
+    }
+
     /// Standard errors from `diagonal_covariance`.
-    pub diagonal_se: Vec<Option<f64>>,
+    #[must_use]
+    pub fn diagonal_se(&self) -> &[Option<f64>] {
+        &self.diagonal_se
+    }
+
     /// The covariance with the frailty block of the information replaced by
     /// its diagonal, `var` of `coxph(sparse = TRUE)`, the default for more
     /// than five clusters.
-    pub diagonal_covariance: Covariance,
+    #[must_use]
+    pub const fn diagonal_covariance(&self) -> &Covariance {
+        &self.diagonal_covariance
+    }
+
     /// `var2` of `coxph(sparse = TRUE)`.
-    pub diagonal_covariance_sandwich: Covariance,
+    #[must_use]
+    pub const fn diagonal_covariance_sandwich(&self) -> &Covariance {
+        &self.diagonal_covariance_sandwich
+    }
+
     /// The log frailty of each cluster of the data, `frail` of `coxph`,
     /// centred so that the frailties have mean 1. `None` for a cluster whose
     /// rows all have weight zero.
-    pub frailties: Vec<Option<f64>>,
+    #[must_use]
+    pub fn frailties(&self) -> &[Option<f64>] {
+        &self.frailties
+    }
+
     /// The variance of each log frailty from the diagonal form, `fvar` of
     /// `coxph(sparse = TRUE)`.
-    pub frailty_variances: Vec<Option<f64>>,
+    #[must_use]
+    pub fn frailty_variances(&self) -> &[Option<f64>] {
+        &self.frailty_variances
+    }
+
     /// The variance of the frailty.
-    pub theta: f64,
+    #[must_use]
+    pub const fn theta(&self) -> f64 {
+        self.theta
+    }
+
     /// How `theta` was reached.
-    pub theta_status: ThetaStatus,
+    #[must_use]
+    pub const fn theta_status(&self) -> ThetaStatus {
+        self.theta_status
+    }
+
     /// Kendall's tau of two members of a cluster, `theta / (theta + 2)`.
-    pub kendall_tau: f64,
+    #[must_use]
+    pub const fn kendall_tau(&self) -> f64 {
+        self.kendall_tau
+    }
+
     /// The partial log likelihood at the estimate, `loglik[2]` of `coxph`.
-    pub log_partial_likelihood: f64,
+    #[must_use]
+    pub const fn log_partial_likelihood(&self) -> f64 {
+        self.log_partial_likelihood
+    }
+
     /// The penalised log likelihood that the fit maximises.
-    pub penalised_log_likelihood: f64,
+    #[must_use]
+    pub const fn penalised_log_likelihood(&self) -> f64 {
+        self.penalised_log_likelihood
+    }
+
     /// The profile marginal log likelihood at theta, `c.loglik` of `coxph`.
     /// `None` when a case weight is not 1.
-    pub marginal_log_likelihood: Option<f64>,
+    #[must_use]
+    pub const fn marginal_log_likelihood(&self) -> Option<f64> {
+        self.marginal_log_likelihood
+    }
+
     /// The partial log likelihood of the Cox model without frailty, which is
     /// the marginal log likelihood at theta = 0. `None` when a case weight is
     /// not 1.
-    pub cox_log_likelihood: Option<f64>,
+    #[must_use]
+    pub const fn cox_log_likelihood(&self) -> Option<f64> {
+        self.cox_log_likelihood
+    }
+
     /// The test of theta = 0, given when theta is estimated.
-    pub likelihood_ratio: Option<BoundaryTest>,
+    #[must_use]
+    pub const fn likelihood_ratio(&self) -> Option<BoundaryTest> {
+        self.likelihood_ratio
+    }
+
     /// The score of the profile marginal log likelihood in theta at theta =
     /// 0, `(1/2) sum_i [(D_i - Lambda_i)^2 - D_i]` from the Cox fit. Given
     /// for Breslow ties and case weights of 1 when the Cox model is fitted,
     /// which it is unless theta is fixed at a positive value with other
     /// weights.
-    pub score_at_zero: Option<f64>,
+    #[must_use]
+    pub const fn score_at_zero(&self) -> Option<f64> {
+        self.score_at_zero
+    }
+
     /// The score of the profile in theta at the reported theta, for Breslow
     /// ties and case weights of 1; near 0 at an interior estimate.
-    pub theta_score: Option<f64>,
+    #[must_use]
+    pub const fn theta_score(&self) -> Option<f64> {
+        self.theta_score
+    }
+
     /// The profile-likelihood interval of theta at [`Frailty::level`]:
     /// the thetas where the profile is `q / 2` below its maximum, `q` the
     /// chi-square quantile on one degree of freedom. The lower limit is 0
@@ -696,28 +841,50 @@ pub struct FrailtyFit {
     /// when the profile is still above it at `1e4`. Given by
     /// [`Theta::Profile`] with Breslow ties for an interior or boundary
     /// estimate.
-    pub theta_interval: Option<Interval>,
+    #[must_use]
+    pub const fn theta_interval(&self) -> Option<Interval> {
+        self.theta_interval
+    }
+
     /// The standard error of `ln theta`, `(-c''(ln theta))^(-1/2)` with the
     /// second derivative of the profile from a central difference of its
     /// score, steps of `1e-3` on `ln theta`. Given by [`Theta::Profile`]
     /// with Breslow ties for an interior estimate where the second
     /// derivative is negative.
-    pub ln_theta_se: Option<f64>,
+    #[must_use]
+    pub const fn ln_theta_se(&self) -> Option<f64> {
+        self.ln_theta_se
+    }
+
     /// Every theta fitted, in order.
-    pub history: Vec<ThetaStep>,
+    #[must_use]
+    pub fn history(&self) -> &[ThetaStep] {
+        &self.history
+    }
+
     /// The summed weight of the events.
-    pub n_events: f64,
+    #[must_use]
+    pub const fn n_events(&self) -> f64 {
+        self.n_events
+    }
+
     /// Every row of the data.
-    pub n_rows: usize,
+    #[must_use]
+    pub const fn n_rows(&self) -> usize {
+        self.n_rows
+    }
+
     /// The rows with a weight above zero.
-    pub n_used: usize,
+    #[must_use]
+    pub const fn n_used(&self) -> usize {
+        self.n_used
+    }
+
     /// Clusters with a row of positive weight.
-    pub n_clusters: usize,
-    pub(crate) naming: Naming,
-    pub(crate) level: Level,
-    /// The convergence of the final fit, in trial points (Newton) or EM
-    /// steps, recorded as not converged also when theta is unbounded.
-    pub(crate) diagnostics: Diagnostics,
+    #[must_use]
+    pub const fn n_clusters(&self) -> usize {
+        self.n_clusters
+    }
 }
 
 /// The columns of the design that are not constant and not linear

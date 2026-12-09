@@ -72,18 +72,50 @@ pub enum ControlRule {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Controls {
+    pub(crate) case: Vec<u32>,
+    pub(crate) id: Vec<u32>,
+    pub(crate) day: Vec<Day>,
+    pub(crate) start: Vec<Day>,
+    pub(crate) end: Vec<Day>,
+    pub(crate) cases_short: Vec<u32>,
+}
+
+impl Controls {
     /// The position of the control's case event in the input.
-    pub case: Vec<u32>,
+    #[must_use]
+    pub fn case(&self) -> &[u32] {
+        &self.case
+    }
+
     /// The id of the control's person.
-    pub id: Vec<u32>,
+    #[must_use]
+    pub fn id(&self) -> &[u32] {
+        &self.id
+    }
+
     /// The index day, the day of the case event.
-    pub day: Vec<Day>,
+    #[must_use]
+    pub fn day(&self) -> &[Day] {
+        &self.day
+    }
+
     /// The control's first observed day.
-    pub start: Vec<Day>,
+    #[must_use]
+    pub fn start(&self) -> &[Day] {
+        &self.start
+    }
+
     /// The control's last observed day.
-    pub end: Vec<Day>,
+    #[must_use]
+    pub fn end(&self) -> &[Day] {
+        &self.end
+    }
+
     /// The case events with fewer than `per_case` controls.
-    pub cases_short: Vec<u32>,
+    #[must_use]
+    pub fn cases_short(&self) -> &[u32] {
+        &self.cases_short
+    }
 }
 
 impl Controls {
@@ -146,11 +178,23 @@ fn draw(pool: &[usize], k: usize, ok: &impl Fn(usize) -> bool, seed: Seed) -> Ve
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct CaseTimeControlWindows {
+    pub(crate) windows: Windows,
+    pub(crate) case_group: Vec<bool>,
+}
+
+impl CaseTimeControlWindows {
     /// The windows. Sets `0..n_cases` are the case events, in their order,
     /// and set `n_cases + k` is control `k`.
-    pub windows: Windows,
+    #[must_use]
+    pub const fn windows(&self) -> &Windows {
+        &self.windows
+    }
+
     /// For each window, whether it belongs to a case's set.
-    pub case_group: Vec<bool>,
+    #[must_use]
+    pub fn case_group(&self) -> &[bool] {
+        &self.case_group
+    }
 }
 
 

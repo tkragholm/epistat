@@ -215,27 +215,70 @@ fn fit_iptw(
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub struct EstimatedCox {
+    pub(crate) fit: CoxModelFit,
+    pub(crate) coefficients: Vec<Option<f64>>,
+    pub(crate) covariance: Covariance,
+    pub(crate) se: Vec<Option<f64>>,
+    pub(crate) known_weights_covariance: Covariance,
+    pub(crate) known_weights_se: Vec<Option<f64>>,
+    pub(crate) weight_covariance: Option<Covariance>,
+    pub(crate) n_units: usize,
+}
+
+impl EstimatedCox {
+    /// The estimated coefficients, on the scale of the linear predictor,
+    /// `None` for an aliased column.
+    #[must_use]
+    pub fn estimates(&self) -> &[Option<f64>] {
+        &self.coefficients
+    }
+
     /// The weighted fit of [`crate::cox::fit`].
-    pub fit: CoxModelFit,
-    /// The coefficients, every one defined: an aliased column is an error.
-    pub coefficients: Vec<Option<f64>>,
+    #[must_use]
+    pub const fn fit(&self) -> &CoxModelFit {
+        &self.fit
+    }
+
     /// The covariance of the coefficients that accounts for the estimation of
     /// every model of the weights, `p` by `p`. This is the variance to report.
-    pub covariance: Covariance,
+    #[must_use]
+    pub const fn covariance(&self) -> &Covariance {
+        &self.covariance
+    }
+
     /// The standard errors from `covariance`, `None` for a negative variance.
-    pub se: Vec<Option<f64>>,
+    #[must_use]
+    pub fn se(&self) -> &[Option<f64>] {
+        &self.se
+    }
+
     /// The covariance that takes the weights as known, over the same units:
     /// the sandwich of the weighted Cox fit alone, which is smaller.
-    pub known_weights_covariance: Covariance,
+    #[must_use]
+    pub const fn known_weights_covariance(&self) -> &Covariance {
+        &self.known_weights_covariance
+    }
+
     /// The standard errors from `known_weights_covariance`.
-    pub known_weights_se: Vec<Option<f64>>,
+    #[must_use]
+    pub fn known_weights_se(&self) -> &[Option<f64>] {
+        &self.known_weights_se
+    }
+
     /// For propensity weights alone, the covariance of the parameters of the
     /// weights from the stacked sandwich: the propensity coefficients, then
     /// the marginal probability of treatment for stabilised weights.
     /// `None` otherwise.
-    pub weight_covariance: Option<Covariance>,
+    #[must_use]
+    pub const fn weight_covariance(&self) -> Option<&Covariance> {
+        self.weight_covariance.as_ref()
+    }
+
     /// The number of units the estimating functions were summed over.
-    pub n_units: usize,
+    #[must_use]
+    pub const fn n_units(&self) -> usize {
+        self.n_units
+    }
 }
 
 /// The fit weighted by the weights of `estimated`, with the terms of every model

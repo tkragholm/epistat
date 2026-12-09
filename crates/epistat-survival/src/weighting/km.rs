@@ -76,22 +76,49 @@ pub(crate) use engine::*;
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct WeightedKm {
+    pub(crate) times: Vec<f64>,
+    pub(crate) groups: Vec<u32>,
+    pub(crate) surv: Vec<f64>,
+    pub(crate) covariance: Vec<Covariance>,
+    pub(crate) covariance_known: Vec<Covariance>,
+}
+
+impl WeightedKm {
     /// The times, as given.
-    pub times: Vec<f64>,
+    #[must_use]
+    pub fn times(&self) -> &[f64] {
+        &self.times
+    }
+
     /// The caller's stratum code of each group, 0 without strata.
-    pub groups: Vec<u32>,
+    #[must_use]
+    pub fn groups(&self) -> &[u32] {
+        &self.groups
+    }
+
     /// The survival probability, `surv[g * times.len() + t]` for group
     /// position `g`, read by the group's code with [`WeightedKm::at`] or
     /// [`WeightedKm::survival`]. The curve is 1 before the first event of its
     /// group.
-    pub surv: Vec<f64>,
+    #[must_use]
+    pub fn surv(&self) -> &[f64] {
+        &self.surv
+    }
+
     /// The covariance between the curves of the groups at each time that
     /// accounts for the estimation of the weights, one matrix over the groups
     /// for each entry of `times`. `None` in the row and column of a group
     /// whose curve is 0.
-    pub covariance: Vec<Covariance>,
+    #[must_use]
+    pub fn covariance(&self) -> &[Covariance] {
+        &self.covariance
+    }
+
     /// The same with the weights taken as known.
-    pub covariance_known: Vec<Covariance>,
+    #[must_use]
+    pub fn covariance_known(&self) -> &[Covariance] {
+        &self.covariance_known
+    }
 }
 
 impl WeightedKm {
@@ -320,25 +347,59 @@ impl WeightedKm {
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct WeightedKmAt {
+    pub(crate) time: f64,
+    pub(crate) survival: f64,
+    pub(crate) se: Option<f64>,
+    pub(crate) se_known: Option<f64>,
+}
+
+impl WeightedKmAt {
     /// The chosen time read: the last at or before the time asked for.
-    pub time: f64,
+    #[must_use]
+    pub const fn time(&self) -> f64 {
+        self.time
+    }
+
     /// The survival probability.
-    pub survival: f64,
+    #[must_use]
+    pub const fn survival(&self) -> f64 {
+        self.survival
+    }
+
     /// Its standard error accounting for the estimation of the weights.
-    pub se: Option<f64>,
+    #[must_use]
+    pub const fn se(&self) -> Option<f64> {
+        self.se
+    }
+
     /// Its standard error with the weights taken as known.
-    pub se_known: Option<f64>,
+    #[must_use]
+    pub const fn se_known(&self) -> Option<f64> {
+        self.se_known
+    }
 }
 
 /// The difference of the risks of two weighted curves at one time.
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct KmDifference {
+    pub(crate) difference: Estimate,
+    pub(crate) known: Estimate,
+}
+
+impl KmDifference {
     /// `(1 - S_group) - (1 - S_other)`, with the standard error and interval
     /// that account for the estimation of the weights.
-    pub difference: Estimate,
+    #[must_use]
+    pub const fn difference(&self) -> Estimate {
+        self.difference
+    }
+
     /// The same difference with the weights taken as known.
-    pub known: Estimate,
+    #[must_use]
+    pub const fn known(&self) -> Estimate {
+        self.known
+    }
 }
 
 /// What the variance needs of the estimated weights.

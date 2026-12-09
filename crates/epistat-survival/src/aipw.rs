@@ -300,23 +300,50 @@ fn truncation(rule: PropensityRule) -> Result<Option<ProbabilityBounds>> {
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct AipwSurv {
+    pub(crate) risks: Standardised,
+    pub(crate) times: Vec<f64>,
+    pub(crate) influence: Influence,
+    pub(crate) n_trimmed: usize,
+    pub(crate) weights: Option<WeightSummary>,
+}
+
+impl AipwSurv {
     /// The risks and their standard errors and covariances. Level 0 is the
     /// risk had everyone been untreated and level 1 treated, so that
     /// [`Standardised::contrast`]`(1, 0)` is the effect of treatment.
-    pub risks: Standardised,
+    #[must_use]
+    pub const fn risks(&self) -> &Standardised {
+        &self.risks
+    }
+
     /// The times.
-    pub times: Vec<f64>,
+    #[must_use]
+    pub fn times(&self) -> &[f64] {
+        &self.times
+    }
+
     /// The influence function of the risks per person, `phi - est`: column
     /// `l * times.len() + s` is level `l` at `times[s]`, keyed by the rows of
     /// the data ([`Keys::Rows`]), so it is clustered by position or by
     /// `Clusters::per_row`, not by unit codes. Its rule is that of the standard
     /// errors, without a small-sample factor, so the variance of the two
     /// columns of a time is the covariance in `risks`.
-    pub influence: Influence,
+    #[must_use]
+    pub const fn influence(&self) -> &Influence {
+        &self.influence
+    }
+
     /// The number of propensities set to a limit of the truncation.
-    pub n_trimmed: usize,
+    #[must_use]
+    pub const fn n_trimmed(&self) -> usize {
+        self.n_trimmed
+    }
+
     /// The summary of the weights `1 / pi_a` of the treatment of each person.
-    pub weights: Option<WeightSummary>,
+    #[must_use]
+    pub const fn weights(&self) -> Option<WeightSummary> {
+        self.weights
+    }
 }
 
 impl AipwSurv {

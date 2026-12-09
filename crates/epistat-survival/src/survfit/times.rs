@@ -156,35 +156,107 @@ impl CurveIndex {
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct CurveAt {
+    pub(crate) group: u32,
+    pub(crate) time: Vec<f64>,
+    pub(crate) n_risk: Vec<f64>,
+    pub(crate) n_event: Vec<f64>,
+    pub(crate) n_censor: Vec<f64>,
+    pub(crate) count_risk: Vec<u32>,
+    pub(crate) count_event: Vec<u32>,
+    pub(crate) count_censor: Vec<u32>,
+    pub(crate) surv: Vec<f64>,
+    pub(crate) se: Vec<Option<f64>>,
+    pub(crate) lower: Vec<Option<f64>>,
+    pub(crate) upper: Vec<Option<f64>>,
+    pub(crate) cumhaz: Vec<f64>,
+    pub(crate) se_cumhaz: Vec<Option<f64>>,
+}
+
+impl CurveAt {
     /// The caller's stratum code.
-    pub group: u32,
+    #[must_use]
+    pub const fn group(&self) -> u32 {
+        self.group
+    }
+
     /// The chosen times that were kept.
-    pub time: Vec<f64>,
+    #[must_use]
+    pub fn time(&self) -> &[f64] {
+        &self.time
+    }
+
     /// The weight at risk.
-    pub n_risk: Vec<f64>,
+    #[must_use]
+    pub fn n_risk(&self) -> &[f64] {
+        &self.n_risk
+    }
+
     /// The weight of events since the previous chosen time.
-    pub n_event: Vec<f64>,
+    #[must_use]
+    pub fn n_event(&self) -> &[f64] {
+        &self.n_event
+    }
+
     /// The weight censored since the previous chosen time.
-    pub n_censor: Vec<f64>,
+    #[must_use]
+    pub fn n_censor(&self) -> &[f64] {
+        &self.n_censor
+    }
+
     /// The number of rows at risk.
-    pub count_risk: Vec<u32>,
+    #[must_use]
+    pub fn count_risk(&self) -> &[u32] {
+        &self.count_risk
+    }
+
     /// The number of events since the previous chosen time.
-    pub count_event: Vec<u32>,
+    #[must_use]
+    pub fn count_event(&self) -> &[u32] {
+        &self.count_event
+    }
+
     /// The number of censorings since the previous chosen time.
-    pub count_censor: Vec<u32>,
+    #[must_use]
+    pub fn count_censor(&self) -> &[u32] {
+        &self.count_censor
+    }
+
     /// The survival probability.
-    pub surv: Vec<f64>,
+    #[must_use]
+    pub fn surv(&self) -> &[f64] {
+        &self.surv
+    }
+
     /// Its standard error, `None` where undefined.
-    pub se: Vec<Option<f64>>,
+    #[must_use]
+    pub fn se(&self) -> &[Option<f64>] {
+        &self.se
+    }
+
     /// The lower confidence limit. Empty with [`ConfType::None`](super::ConfType::None).
-    pub lower: Vec<Option<f64>>,
+    #[must_use]
+    pub fn lower(&self) -> &[Option<f64>] {
+        &self.lower
+    }
+
     /// The upper confidence limit. Empty with [`ConfType::None`](super::ConfType::None).
-    pub upper: Vec<Option<f64>>,
+    #[must_use]
+    pub fn upper(&self) -> &[Option<f64>] {
+        &self.upper
+    }
+
     /// The cumulative hazard.
-    pub cumhaz: Vec<f64>,
+    #[must_use]
+    pub fn cumhaz(&self) -> &[f64] {
+        &self.cumhaz
+    }
+
     /// The standard error of the cumulative hazard, `None` where it is not
     /// finite.
-    pub se_cumhaz: Vec<Option<f64>>,
+    #[must_use]
+    pub fn se_cumhaz(&self) -> &[Option<f64>] {
+        &self.se_cumhaz
+    }
 }
 
 impl GroupCurve {

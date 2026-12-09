@@ -169,31 +169,75 @@ pub struct RateTable {
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct ExpectedSums {
+    pub(crate) per_row: Vec<f64>,
+    pub(crate) cells: Vec<f64>,
+    pub(crate) person_time: Vec<f64>,
+    pub(crate) total: f64,
+    pub(crate) offtable: f64,
+}
+
+impl ExpectedSums {
     /// The expected count of each row of the data, its cumulative reference
     /// hazard over the follow-up on the table, not weighted. 0 for a row that
     /// was not used.
-    pub per_row: Vec<f64>,
+    #[must_use]
+    pub fn per_row(&self) -> &[f64] {
+        &self.per_row
+    }
+
     /// The expected count of each cell of the table, weighted, in the order of
     /// the table: the first dimension varies fastest.
-    pub cells: Vec<f64>,
+    #[must_use]
+    pub fn cells(&self) -> &[f64] {
+        &self.cells
+    }
+
     /// The person-time in each cell, weighted, in the units of the follow-up.
-    pub person_time: Vec<f64>,
+    #[must_use]
+    pub fn person_time(&self) -> &[f64] {
+        &self.person_time
+    }
+
     /// The total expected count, the compensated sum of the cells.
-    pub total: f64,
+    #[must_use]
+    pub const fn total(&self) -> f64 {
+        self.total
+    }
+
     /// Weighted person-time off the table, in the units of the follow-up.
-    pub offtable: f64,
+    #[must_use]
+    pub const fn offtable(&self) -> f64 {
+        self.offtable
+    }
 }
 
 /// Expected counts of cells that were summed elsewhere.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct KeyedExpected {
+    pub(crate) per_cell: Vec<f64>,
+    pub(crate) total: f64,
+    pub(crate) offtable: f64,
+}
+
+impl KeyedExpected {
     /// The expected count of each cell given, 0 for a cell off the table.
-    pub per_cell: Vec<f64>,
+    #[must_use]
+    pub fn per_cell(&self) -> &[f64] {
+        &self.per_cell
+    }
+
     /// The total expected count, the compensated sum of the cells.
-    pub total: f64,
+    #[must_use]
+    pub const fn total(&self) -> f64 {
+        self.total
+    }
+
     /// The person-time of the cells off the table.
-    pub offtable: f64,
+    #[must_use]
+    pub const fn offtable(&self) -> f64 {
+        self.offtable
+    }
 }
 
 impl RateTable {

@@ -192,16 +192,38 @@ impl Default for CondenseOptions {
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct Condensed {
+    pub(crate) start: Vec<f64>,
+    pub(crate) stop: Vec<f64>,
+    pub(crate) status: Vec<i32>,
+    pub(crate) row: Vec<u32>,
+}
+
+impl Condensed {
     /// The start of each row, the earliest start of the rows merged into it.
-    pub start: Vec<f64>,
+    #[must_use]
+    pub fn start(&self) -> &[f64] {
+        &self.start
+    }
+
     /// The stop of each row.
-    pub stop: Vec<f64>,
+    #[must_use]
+    pub fn stop(&self) -> &[f64] {
+        &self.stop
+    }
+
     /// The status of each row.
-    pub status: Vec<i32>,
+    #[must_use]
+    pub fn status(&self) -> &[i32] {
+        &self.status
+    }
+
     /// The row of the input that each row stands for, the last of the rows
     /// merged. The other columns of that row, such as its covariates, are the
     /// covariates of all the rows merged into it. Ascending.
-    pub row: Vec<u32>,
+    #[must_use]
+    pub fn row(&self) -> &[u32] {
+        &self.row
+    }
 }
 
 impl Condensed {

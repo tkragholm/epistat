@@ -110,27 +110,69 @@ impl Default for RateOptions {
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub struct Rates {
+    pub(crate) fit: Fit,
+    pub(crate) n_input: usize,
+    pub(crate) n_used: usize,
+    pub(crate) n_zero_length: usize,
+    pub(crate) n_separated: usize,
+    pub(crate) separated: Vec<usize>,
+    pub(crate) events: f64,
+    pub(crate) person_time: f64,
+}
+
+impl Rates {
     /// The Poisson fit, over the pieces used only: the coefficients with
     /// `None` for an aliased or a separated column, and the covariance.
-    pub fit: Fit,
+    #[must_use]
+    pub const fn fit(&self) -> &Fit {
+        &self.fit
+    }
+
     /// The number of pieces or cells given.
-    pub n_input: usize,
+    #[must_use]
+    pub const fn n_input(&self) -> usize {
+        self.n_input
+    }
+
     /// The number used: those with positive exposure that no separated column
     /// leaves out.
-    pub n_used: usize,
+    #[must_use]
+    pub const fn n_used(&self) -> usize {
+        self.n_used
+    }
+
     /// The number left out for having no exposure.
-    pub n_zero_length: usize,
+    #[must_use]
+    pub const fn n_zero_length(&self) -> usize {
+        self.n_zero_length
+    }
+
     /// The number left out because a separated column is not 0 on them.
-    pub n_separated: usize,
+    #[must_use]
+    pub const fn n_separated(&self) -> usize {
+        self.n_separated
+    }
+
     /// The columns that are 0 on every piece with events and of one sign on
     /// the others, in ascending order, whose coefficients have no finite
     /// estimate; see the module documentation.
-    pub separated: Vec<usize>,
+    #[must_use]
+    pub fn separated(&self) -> &[usize] {
+        &self.separated
+    }
+
     /// The sum of the events of the pieces used, which is that of all
     /// pieces.
-    pub events: f64,
+    #[must_use]
+    pub const fn events(&self) -> f64 {
+        self.events
+    }
+
     /// The sum of the exposure of the pieces used.
-    pub person_time: f64,
+    #[must_use]
+    pub const fn person_time(&self) -> f64 {
+        self.person_time
+    }
 }
 
 /// Why a coefficient or a contrast of a rate model has no estimate.
@@ -155,32 +197,86 @@ pub enum Unestimable {
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]
 pub struct LinCi {
+    pub(crate) estimate: Option<f64>,
+    pub(crate) se: Option<f64>,
+    pub(crate) lower: Option<f64>,
+    pub(crate) upper: Option<f64>,
+    pub(crate) p_value: Option<f64>,
+    pub(crate) unestimable: Option<Unestimable>,
+}
+
+impl LinCi {
     /// `l beta`, `None` when the contrast is not estimable.
-    pub estimate: Option<f64>,
+    #[must_use]
+    pub const fn estimate(&self) -> Option<f64> {
+        self.estimate
+    }
+
     /// Its standard error.
-    pub se: Option<f64>,
+    #[must_use]
+    pub const fn se(&self) -> Option<f64> {
+        self.se
+    }
+
     /// The lower limit.
-    pub lower: Option<f64>,
+    #[must_use]
+    pub const fn lower(&self) -> Option<f64> {
+        self.lower
+    }
+
     /// The upper limit.
-    pub upper: Option<f64>,
+    #[must_use]
+    pub const fn upper(&self) -> Option<f64> {
+        self.upper
+    }
+
     /// The two-sided Wald p-value of `l beta = 0`.
-    pub p_value: Option<f64>,
+    #[must_use]
+    pub const fn p_value(&self) -> Option<f64> {
+        self.p_value
+    }
+
     /// Why the contrast has no estimate, `None` when it has one.
-    pub unestimable: Option<Unestimable>,
+    #[must_use]
+    pub const fn unestimable(&self) -> Option<Unestimable> {
+        self.unestimable
+    }
 }
 
 /// The exponential of a prediction and its limits, as a row of `ci.exp`.
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]
 pub struct ExpCi {
+    pub(crate) estimate: Option<f64>,
+    pub(crate) lower: Option<f64>,
+    pub(crate) upper: Option<f64>,
+    pub(crate) unestimable: Option<Unestimable>,
+}
+
+impl ExpCi {
     /// `exp(l beta)`, `None` when the contrast is not estimable.
-    pub estimate: Option<f64>,
+    #[must_use]
+    pub const fn estimate(&self) -> Option<f64> {
+        self.estimate
+    }
+
     /// The lower limit.
-    pub lower: Option<f64>,
+    #[must_use]
+    pub const fn lower(&self) -> Option<f64> {
+        self.lower
+    }
+
     /// The upper limit.
-    pub upper: Option<f64>,
+    #[must_use]
+    pub const fn upper(&self) -> Option<f64> {
+        self.upper
+    }
+
     /// Why the contrast has no estimate, `None` when it has one.
-    pub unestimable: Option<Unestimable>,
+    #[must_use]
+    pub const fn unestimable(&self) -> Option<Unestimable> {
+        self.unestimable
+    }
 }
 
 /// The refusal of `value`, at row `row` of `what`, where a count or a length

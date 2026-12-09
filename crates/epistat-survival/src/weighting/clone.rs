@@ -218,28 +218,75 @@ pub enum Strategy {
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Cloned {
+    pub(crate) row: Vec<u32>,
+    pub(crate) arm: Vec<usize>,
+    pub(crate) person: Vec<u32>,
+    pub(crate) ids: Vec<u32>,
+    pub(crate) deviation: Vec<bool>,
+    pub(crate) at_risk: Vec<bool>,
+    pub(crate) outcome: Vec<bool>,
+    pub(crate) n_persons: usize,
+    pub(crate) n_without_follow_up: usize,
+}
+
+impl Cloned {
     /// The row of the input each clone row is made from, for building the
     /// designs of the models.
-    pub row: Vec<u32>,
+    #[must_use]
+    pub fn row(&self) -> &[u32] {
+        &self.row
+    }
+
     /// The strategy of each clone row, an index into the strategies.
-    pub arm: Vec<usize>,
+    #[must_use]
+    pub fn arm(&self) -> &[usize] {
+        &self.arm
+    }
+
     /// The person of each clone row, numbered from 0 in the order of the input,
     /// which is increasing unit order.
-    pub person: Vec<u32>,
+    #[must_use]
+    pub fn person(&self) -> &[u32] {
+        &self.person
+    }
+
     /// The unit code of each person, in increasing order: `ids[person[k]]` is
     /// the unit of clone row `k`.
-    pub ids: Vec<u32>,
+    #[must_use]
+    pub fn ids(&self) -> &[u32] {
+        &self.ids
+    }
+
     /// Whether the row is the first deviation of its clone.
-    pub deviation: Vec<bool>,
+    #[must_use]
+    pub fn deviation(&self) -> &[bool] {
+        &self.deviation
+    }
+
     /// Whether the row is in the model of the weights of its strategy.
-    pub at_risk: Vec<bool>,
+    #[must_use]
+    pub fn at_risk(&self) -> &[bool] {
+        &self.at_risk
+    }
+
     /// Whether the outcome happens in the row. False in a deviation row.
-    pub outcome: Vec<bool>,
+    #[must_use]
+    pub fn outcome(&self) -> &[bool] {
+        &self.outcome
+    }
+
     /// The number of persons.
-    pub n_persons: usize,
+    #[must_use]
+    pub const fn n_persons(&self) -> usize {
+        self.n_persons
+    }
+
     /// The persons with no clone row that carries an outcome observation, for
     /// any strategy.
-    pub n_without_follow_up: usize,
+    #[must_use]
+    pub const fn n_without_follow_up(&self) -> usize {
+        self.n_without_follow_up
+    }
 }
 
 impl Cloned {
@@ -507,13 +554,30 @@ pub struct DeviationModel<'a> {
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct DeviationWeights {
+    pub(crate) weight: Vec<f64>,
+    pub(crate) probability: Vec<f64>,
+    pub(crate) coefficients: Vec<Vec<f64>>,
+}
+
+impl DeviationWeights {
     /// The weight of each clone row through the row.
-    pub weight: Vec<f64>,
+    #[must_use]
+    pub fn weight(&self) -> &[f64] {
+        &self.weight
+    }
+
     /// The fitted probability of deviating, under the denominator model, in each
     /// clone row (also those not at risk).
-    pub probability: Vec<f64>,
+    #[must_use]
+    pub fn probability(&self) -> &[f64] {
+        &self.probability
+    }
+
     /// The coefficients of the denominator model of each strategy.
-    pub coefficients: Vec<Vec<f64>>,
+    #[must_use]
+    pub fn estimates(&self) -> &[Vec<f64>] {
+        &self.coefficients
+    }
 }
 
 

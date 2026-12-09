@@ -252,20 +252,40 @@ impl Default for IpcwOptions {
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct IpcwWeights {
+    pub(crate) weight_at_stop: Vec<f64>,
+    pub(crate) weight_at_start: Vec<f64>,
+    pub(crate) censored: Vec<bool>,
+    pub(crate) coefficients: Option<Vec<Option<f64>>>,
+    pub(crate) diagnostics: Diagnostics,
+/// The source row of each row, when rows with a null were left out.
+    rows: Option<Vec<usize>>,
+}
+
+impl IpcwWeights {
     /// `1 / G(stop-)` of each row, stabilised when asked.
-    pub weight_at_stop: Vec<f64>,
+    #[must_use]
+    pub fn weight_at_stop(&self) -> &[f64] {
+        &self.weight_at_stop
+    }
+
     /// `1 / G(start)` of each row, stabilised when asked.
-    pub weight_at_start: Vec<f64>,
+    #[must_use]
+    pub fn weight_at_start(&self) -> &[f64] {
+        &self.weight_at_start
+    }
+
     /// Whether each row is a censoring event.
-    pub censored: Vec<bool>,
+    #[must_use]
+    pub fn censored(&self) -> &[bool] {
+        &self.censored
+    }
+
     /// The coefficients of the Cox model of censoring, `None` for the
     /// Kaplan-Meier model and for an aliased column.
-    pub coefficients: Option<Vec<Option<f64>>>,
-    /// The convergence of the Cox model of censoring and what the policy
-    /// accepted of it; clean for the Kaplan-Meier model.
-    pub diagnostics: Diagnostics,
-    /// The source row of each row, when rows with a null were left out.
-    rows: Option<Vec<usize>>,
+    #[must_use]
+    pub fn estimates(&self) -> Option<&[Option<f64>]> {
+        self.coefficients.as_deref()
+    }
 }
 
 

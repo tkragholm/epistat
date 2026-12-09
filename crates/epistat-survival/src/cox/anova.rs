@@ -62,33 +62,82 @@ const EPS: f64 = 1e-9;
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]
 pub struct AnovaRow {
+    pub(crate) log_likelihood: Option<f64>,
+    pub(crate) rank: usize,
+    pub(crate) chisq: Option<f64>,
+    pub(crate) df: Option<usize>,
+    pub(crate) p_value: Option<f64>,
+}
+
+impl AnovaRow {
     /// The maximised log partial likelihood, `None` when the model has none.
-    pub log_likelihood: Option<f64>,
+    #[must_use]
+    pub const fn log_likelihood(&self) -> Option<f64> {
+        self.log_likelihood
+    }
+
     /// The rank of the model, the number of coefficients that are not aliased.
-    pub rank: usize,
+    #[must_use]
+    pub const fn rank(&self) -> usize {
+        self.rank
+    }
+
     /// `2 (l_k - l_{k-1})`, `None` in the first row and where either log
     /// likelihood is `None`.
-    pub chisq: Option<f64>,
+    #[must_use]
+    pub const fn chisq(&self) -> Option<f64> {
+        self.chisq
+    }
+
     /// `r_k - r_{k-1}`, `None` in the first row.
-    pub df: Option<usize>,
+    #[must_use]
+    pub const fn df(&self) -> Option<usize> {
+        self.df
+    }
+
     /// The upper tail of the chi-square distribution at the statistic, `None`
     /// where the statistic is or the degrees of freedom are 0.
-    pub p_value: Option<f64>,
+    #[must_use]
+    pub const fn p_value(&self) -> Option<f64> {
+        self.p_value
+    }
 }
 
 /// An analysis of deviance table, the result of [`anova`] and [`anova_terms`].
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct AnovaTable {
+    pub(crate) rows: Vec<AnovaRow>,
+    pub(crate) n_rows: usize,
+    pub(crate) n_used: usize,
+    pub(crate) n_events: f64,
+}
+
+impl AnovaTable {
     /// One row per model. For [`anova_terms`] the first row is the null model
     /// and row `k` adds term `k - 1`.
-    pub rows: Vec<AnovaRow>,
+    #[must_use]
+    pub fn rows(&self) -> &[AnovaRow] {
+        &self.rows
+    }
+
     /// The rows of the data.
-    pub n_rows: usize,
+    #[must_use]
+    pub const fn n_rows(&self) -> usize {
+        self.n_rows
+    }
+
     /// The rows with a weight above zero.
-    pub n_used: usize,
+    #[must_use]
+    pub const fn n_used(&self) -> usize {
+        self.n_used
+    }
+
     /// The summed weight of the events.
-    pub n_events: f64,
+    #[must_use]
+    pub const fn n_events(&self) -> f64 {
+        self.n_events
+    }
 }
 
 fn tolerance(a: f64, b: f64) -> f64 {

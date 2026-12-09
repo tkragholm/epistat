@@ -289,25 +289,67 @@ impl Default for BrierOptions {
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct BrierScore {
+    pub(crate) times: Vec<f64>,
+    pub(crate) brier: Vec<f64>,
+    pub(crate) null_brier: Vec<f64>,
+    pub(crate) rsquared: Vec<Option<f64>>,
+    pub(crate) p0: Vec<f64>,
+    pub(crate) eff_n: Vec<f64>,
+    pub(crate) n_rows: usize,
+    pub(crate) n_used: usize,
+/// The rows left out and the acceptances in force.
+    diagnostics: Diagnostics,
+}
+
+impl BrierScore {
     /// The times, as given.
-    pub times: Vec<f64>,
+    #[must_use]
+    pub fn times(&self) -> &[f64] {
+        &self.times
+    }
+
     /// The Brier score of the predictions at each time.
-    pub brier: Vec<f64>,
+    #[must_use]
+    pub fn brier(&self) -> &[f64] {
+        &self.brier
+    }
+
     /// The Brier score of the Kaplan-Meier model at each time.
-    pub null_brier: Vec<f64>,
+    #[must_use]
+    pub fn null_brier(&self) -> &[f64] {
+        &self.null_brier
+    }
+
     /// `1 - brier / null_brier`, `None` where the Kaplan-Meier model has score 0.
-    pub rsquared: Vec<Option<f64>>,
+    #[must_use]
+    pub fn rsquared(&self) -> &[Option<f64>] {
+        &self.rsquared
+    }
+
     /// One minus the Kaplan-Meier estimate of survival at each time,
     /// `detail = TRUE` of `brier`.
-    pub p0: Vec<f64>,
+    #[must_use]
+    pub fn p0(&self) -> &[f64] {
+        &self.p0
+    }
+
     /// The effective sample size at each time.
-    pub eff_n: Vec<f64>,
+    #[must_use]
+    pub fn eff_n(&self) -> &[f64] {
+        &self.eff_n
+    }
+
     /// The number of rows given.
-    pub n_rows: usize,
+    #[must_use]
+    pub const fn n_rows(&self) -> usize {
+        self.n_rows
+    }
+
     /// The number of rows of positive weight.
-    pub n_used: usize,
-    /// The rows left out and the acceptances in force.
-    diagnostics: Diagnostics,
+    #[must_use]
+    pub const fn n_used(&self) -> usize {
+        self.n_used
+    }
 }
 
 

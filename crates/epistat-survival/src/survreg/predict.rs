@@ -69,12 +69,29 @@ pub enum TermsReference {
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct SurvregPrediction {
+    pub(crate) fit: Vec<f64>,
+    pub(crate) se: Option<Vec<f64>>,
+    pub(crate) width: usize,
+}
+
+impl SurvregPrediction {
     /// The predictions.
-    pub fit: Vec<f64>,
+    #[must_use]
+    pub fn fit(&self) -> &[f64] {
+        &self.fit
+    }
+
     /// The standard errors, laid out as `fit`, when asked for.
-    pub se: Option<Vec<f64>>,
+    #[must_use]
+    pub fn se(&self) -> Option<&[f64]> {
+        self.se.as_deref()
+    }
+
     /// The number of values per row.
-    pub width: usize,
+    #[must_use]
+    pub const fn width(&self) -> usize {
+        self.width
+    }
 }
 
 /// The kinds of residual of [`SurvregFit::residuals`], named as in
@@ -110,17 +127,39 @@ pub enum SurvregResidualKind {
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct Dfbeta {
+    pub(crate) values: Vec<Option<f64>>,
+    pub(crate) n_rows: usize,
+    pub(crate) width: usize,
+    pub(crate) groups: Option<Vec<u32>>,
+}
+
+impl Dfbeta {
     /// Row-major, `width` values for each output row. `None` for an aliased
     /// column, for a row the fit gives no probability, and for a standardised
     /// value of a parameter with no variance.
-    pub values: Vec<Option<f64>>,
+    #[must_use]
+    pub fn values(&self) -> &[Option<f64>] {
+        &self.values
+    }
+
     /// The number of output rows: the rows of the data, or the groups.
-    pub n_rows: usize,
+    #[must_use]
+    pub const fn n_rows(&self) -> usize {
+        self.n_rows
+    }
+
     /// The number of columns: the coefficients, then the log scales when they
     /// are estimated.
-    pub width: usize,
+    #[must_use]
+    pub const fn width(&self) -> usize {
+        self.width
+    }
+
     /// The code of each output row when the rows were collapsed.
-    pub groups: Option<Vec<u32>>,
+    #[must_use]
+    pub fn groups(&self) -> Option<&[u32]> {
+        self.groups.as_deref()
+    }
 }
 
 impl SurvregFit {

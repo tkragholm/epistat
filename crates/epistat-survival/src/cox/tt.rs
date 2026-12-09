@@ -164,14 +164,31 @@ impl Default for TtOptions {
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct CoxTtFit {
+    pub(crate) fit: CoxModelFit,
+    pub(crate) n_expanded: usize,
+    pub(crate) n_risk_sets: usize,
+}
+
+impl CoxTtFit {
     /// The fit of the expansion. `n_rows` and `n_used` count the rows of the
     /// data, not of the expansion. `n_events` and every other field is as in
     /// [`fit`].
-    pub fit: CoxModelFit,
+    #[must_use]
+    pub const fn fit(&self) -> &CoxModelFit {
+        &self.fit
+    }
+
     /// The rows of the expansion, one for each event time and row at risk.
-    pub n_expanded: usize,
+    #[must_use]
+    pub const fn n_expanded(&self) -> usize {
+        self.n_expanded
+    }
+
     /// The risk sets: the distinct event times within strata.
-    pub n_risk_sets: usize,
+    #[must_use]
+    pub const fn n_risk_sets(&self) -> usize {
+        self.n_risk_sets
+    }
 }
 
 /// One risk set: where its rows start among the rows of the stratum sorted by

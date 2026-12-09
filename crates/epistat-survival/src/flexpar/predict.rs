@@ -44,19 +44,46 @@ pub enum FlexparContrast {
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct FlexparPrediction {
+    pub(crate) time: f64,
+    pub(crate) estimate: Option<f64>,
+    pub(crate) se: Option<f64>,
+    pub(crate) lower: Option<f64>,
+    pub(crate) upper: Option<f64>,
+}
+
+impl FlexparPrediction {
     /// The time.
-    pub time: f64,
+    #[must_use]
+    pub const fn time(&self) -> f64 {
+        self.time
+    }
+
     /// The estimate, `None` where it is undefined, as a hazard ratio at a
     /// time where a hazard is not positive.
-    pub estimate: Option<f64>,
+    #[must_use]
+    pub const fn estimate(&self) -> Option<f64> {
+        self.estimate
+    }
+
     /// The standard error of the estimate by the delta method, `None` where
     /// it is undefined.
-    pub se: Option<f64>,
+    #[must_use]
+    pub const fn se(&self) -> Option<f64> {
+        self.se
+    }
+
     /// The lower limit, `None` where the hazard is not positive and its
     /// logarithm is undefined.
-    pub lower: Option<f64>,
+    #[must_use]
+    pub const fn lower(&self) -> Option<f64> {
+        self.lower
+    }
+
     /// The upper limit.
-    pub upper: Option<f64>,
+    #[must_use]
+    pub const fn upper(&self) -> Option<f64> {
+        self.upper
+    }
 }
 
 struct Point {

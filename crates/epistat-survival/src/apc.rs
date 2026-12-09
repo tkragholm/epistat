@@ -307,96 +307,241 @@ impl Default for ApcOptions {
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ApcCurve {
+    pub(crate) at: Vec<f64>,
+    pub(crate) values: Vec<Option<Estimate>>,
+}
+
+impl ApcCurve {
     /// The distinct values, ascending.
-    pub at: Vec<f64>,
+    #[must_use]
+    pub fn at(&self) -> &[f64] {
+        &self.at
+    }
+
     /// The rate or rate ratio at each, with its interval; `None` when the
     /// fit leaves it not estimable.
-    pub values: Vec<Option<Estimate>>,
+    #[must_use]
+    pub fn values(&self) -> &[Option<Estimate>] {
+        &self.values
+    }
 }
 
 /// The deviance of one model and its residual degrees of freedom.
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ModelDeviance {
+    pub(crate) deviance: f64,
+    pub(crate) residual_df: usize,
+}
+
+impl ModelDeviance {
     /// The deviance.
-    pub deviance: f64,
+    #[must_use]
+    pub const fn deviance(&self) -> f64 {
+        self.deviance
+    }
+
     /// The cells used less the parameters.
-    pub residual_df: usize,
+    #[must_use]
+    pub const fn residual_df(&self) -> usize {
+        self.residual_df
+    }
 }
 
 /// A likelihood ratio test of two nested models.
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct DevianceTest {
+    pub(crate) df: usize,
+    pub(crate) deviance: f64,
+    pub(crate) p_value: f64,
+}
+
+impl DevianceTest {
     /// The difference of the residual degrees of freedom.
-    pub df: usize,
+    #[must_use]
+    pub const fn df(&self) -> usize {
+        self.df
+    }
+
     /// The difference of the deviances, not negative.
-    pub deviance: f64,
+    #[must_use]
+    pub const fn deviance(&self) -> f64 {
+        self.deviance
+    }
+
     /// The upper tail of the chi-square distribution at `deviance`.
-    pub p_value: f64,
+    #[must_use]
+    pub const fn p_value(&self) -> f64 {
+        self.p_value
+    }
 }
 
 /// The analysis of deviance of the sub-models, as the table of `apc.fit`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct Deviances {
+    pub(crate) age: ModelDeviance,
+    pub(crate) age_drift: ModelDeviance,
+    pub(crate) age_cohort: ModelDeviance,
+    pub(crate) age_period: ModelDeviance,
+    pub(crate) age_period_cohort: ModelDeviance,
+    pub(crate) drift: DevianceTest,
+    pub(crate) cohort_given_drift: DevianceTest,
+    pub(crate) period_given_cohort: DevianceTest,
+    pub(crate) cohort_given_period: DevianceTest,
+    pub(crate) period_given_drift: DevianceTest,
+}
+
+impl Deviances {
     /// Age alone.
-    pub age: ModelDeviance,
+    #[must_use]
+    pub const fn age(&self) -> ModelDeviance {
+        self.age
+    }
+
     /// Age and drift.
-    pub age_drift: ModelDeviance,
+    #[must_use]
+    pub const fn age_drift(&self) -> ModelDeviance {
+        self.age_drift
+    }
+
     /// Age and cohort.
-    pub age_cohort: ModelDeviance,
+    #[must_use]
+    pub const fn age_cohort(&self) -> ModelDeviance {
+        self.age_cohort
+    }
+
     /// Age and period.
-    pub age_period: ModelDeviance,
+    #[must_use]
+    pub const fn age_period(&self) -> ModelDeviance {
+        self.age_period
+    }
+
     /// Age, period and cohort.
-    pub age_period_cohort: ModelDeviance,
+    #[must_use]
+    pub const fn age_period_cohort(&self) -> ModelDeviance {
+        self.age_period_cohort
+    }
+
     /// The drift, age and drift against age.
-    pub drift: DevianceTest,
+    #[must_use]
+    pub const fn drift(&self) -> DevianceTest {
+        self.drift
+    }
+
     /// The cohort given the drift, age-cohort against age and drift.
-    pub cohort_given_drift: DevianceTest,
+    #[must_use]
+    pub const fn cohort_given_drift(&self) -> DevianceTest {
+        self.cohort_given_drift
+    }
+
     /// The period given the cohort, the full model against age-cohort.
-    pub period_given_cohort: DevianceTest,
+    #[must_use]
+    pub const fn period_given_cohort(&self) -> DevianceTest {
+        self.period_given_cohort
+    }
+
     /// The cohort given the period, the full model against age-period.
-    pub cohort_given_period: DevianceTest,
+    #[must_use]
+    pub const fn cohort_given_period(&self) -> DevianceTest {
+        self.cohort_given_period
+    }
+
     /// The period given the drift, age-period against age and drift.
-    pub period_given_drift: DevianceTest,
+    #[must_use]
+    pub const fn period_given_drift(&self) -> DevianceTest {
+        self.period_given_drift
+    }
 }
 
 /// A fitted age-period-cohort model.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ApcFit {
-    /// Whether the Poisson fits converged, the acceptances in force and the
-    /// rows left out.
+/// Whether the Poisson fits converged, the acceptances in force and the
+/// rows left out.
     diagnostics: Diagnostics,
-    /// The number of cells given.
+/// The number of cells given.
     n_cells: usize,
-    /// The number of cells the full model used.
+/// The number of cells the full model used.
     n_used: usize,
-    /// The events of the cells.
+/// The events of the cells.
     n_events: f64,
+    pub(crate) parametrisation: Parametrisation,
+    pub(crate) age: ApcCurve,
+    pub(crate) period: ApcCurve,
+    pub(crate) cohort: ApcCurve,
+    pub(crate) drift: Option<Estimate>,
+    pub(crate) age_drift: Option<Estimate>,
+    pub(crate) reference_period: f64,
+    pub(crate) reference_cohort: f64,
+    pub(crate) knots: [Vec<f64>; 3],
+    pub(crate) deviances: Deviances,
+}
+
+impl ApcFit {
     /// The parametrisation of the effects.
-    pub parametrisation: Parametrisation,
+    #[must_use]
+    pub const fn parametrisation(&self) -> Parametrisation {
+        self.parametrisation
+    }
+
     /// The age effect, a rate per unit of person-time.
-    pub age: ApcCurve,
+    #[must_use]
+    pub const fn age(&self) -> &ApcCurve {
+        &self.age
+    }
+
     /// The period effect, a rate ratio.
-    pub period: ApcCurve,
+    #[must_use]
+    pub const fn period(&self) -> &ApcCurve {
+        &self.period
+    }
+
     /// The cohort effect, a rate ratio.
-    pub cohort: ApcCurve,
+    #[must_use]
+    pub const fn cohort(&self) -> &ApcCurve {
+        &self.cohort
+    }
+
     /// The drift of the full model, the rate ratio per unit of period, with
     /// its interval.
-    pub drift: Option<Estimate>,
+    #[must_use]
+    pub const fn drift(&self) -> Option<Estimate> {
+        self.drift
+    }
+
     /// The drift of the age-drift model.
-    pub age_drift: Option<Estimate>,
+    #[must_use]
+    pub const fn age_drift(&self) -> Option<Estimate> {
+        self.age_drift
+    }
+
     /// The reference period used.
-    pub reference_period: f64,
+    #[must_use]
+    pub const fn reference_period(&self) -> f64 {
+        self.reference_period
+    }
+
     /// The reference cohort used.
-    pub reference_cohort: f64,
+    #[must_use]
+    pub const fn reference_cohort(&self) -> f64 {
+        self.reference_cohort
+    }
+
     /// The knots of the age, period and cohort splines, boundary knots
     /// included, ascending.
-    pub knots: [Vec<f64>; 3],
+    #[must_use]
+    pub const fn knots(&self) -> &[Vec<f64>; 3] {
+        &self.knots
+    }
+
     /// The table of deviances.
-    pub deviances: Deviances,
+    #[must_use]
+    pub const fn deviances(&self) -> Deviances {
+        self.deviances
+    }
 }
 
 

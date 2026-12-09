@@ -157,14 +157,36 @@ pub(crate) use engine::*;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct SetInformation {
+    pub(crate) set: u32,
+    pub(crate) rows: usize,
+    pub(crate) cases: usize,
+    pub(crate) varies: bool,
+}
+
+impl SetInformation {
     /// The label of the set, as given.
-    pub set: u32,
+    #[must_use]
+    pub const fn set(&self) -> u32 {
+        self.set
+    }
+
     /// The rows used.
-    pub rows: usize,
+    #[must_use]
+    pub const fn rows(&self) -> usize {
+        self.rows
+    }
+
     /// The rows with the outcome (cases, or events).
-    pub cases: usize,
+    #[must_use]
+    pub const fn cases(&self) -> usize {
+        self.cases
+    }
+
     /// Whether some covariate takes more than one value among the rows.
-    pub varies: bool,
+    #[must_use]
+    pub const fn varies(&self) -> bool {
+        self.varies
+    }
 }
 
 impl SetInformation {
@@ -186,21 +208,58 @@ impl SetInformation {
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct InformativeSets {
+    pub(crate) sets: Vec<SetInformation>,
+    pub(crate) n_sets: usize,
+    pub(crate) n_informative_sets: usize,
+    pub(crate) n_rows: usize,
+    pub(crate) n_informative_rows: usize,
+    pub(crate) n_informative_cases: usize,
+    pub(crate) informative_by_column: Vec<usize>,
+}
+
+impl InformativeSets {
     /// Every set, in the order of its first row.
-    pub sets: Vec<SetInformation>,
+    #[must_use]
+    pub fn sets(&self) -> &[SetInformation] {
+        &self.sets
+    }
+
     /// The number of sets.
-    pub n_sets: usize,
+    #[must_use]
+    pub const fn n_sets(&self) -> usize {
+        self.n_sets
+    }
+
     /// The number of informative sets.
-    pub n_informative_sets: usize,
+    #[must_use]
+    pub const fn n_informative_sets(&self) -> usize {
+        self.n_informative_sets
+    }
+
     /// The number of rows used.
-    pub n_rows: usize,
+    #[must_use]
+    pub const fn n_rows(&self) -> usize {
+        self.n_rows
+    }
+
     /// The number of rows in informative sets.
-    pub n_informative_rows: usize,
+    #[must_use]
+    pub const fn n_informative_rows(&self) -> usize {
+        self.n_informative_rows
+    }
+
     /// The number of cases in informative sets.
-    pub n_informative_cases: usize,
+    #[must_use]
+    pub const fn n_informative_cases(&self) -> usize {
+        self.n_informative_cases
+    }
+
     /// For each column of the design, the number of sets with both outcome
     /// levels in which it varies.
-    pub informative_by_column: Vec<usize>,
+    #[must_use]
+    pub fn informative_by_column(&self) -> &[usize] {
+        &self.informative_by_column
+    }
 }
 
 

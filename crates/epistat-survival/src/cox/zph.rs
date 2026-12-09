@@ -128,35 +128,97 @@ impl Default for ZphOptions {
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct CoxZph {
+    pub(crate) transform: ZphTransform,
+    pub(crate) terms: Vec<Vec<usize>>,
+    pub(crate) tests: Vec<Option<ChiSquareTest>>,
+    pub(crate) global: Option<ChiSquareTest>,
+    pub(crate) time: Vec<f64>,
+    pub(crate) x: Vec<f64>,
+    pub(crate) rows: Vec<u32>,
+    pub(crate) stratum: Vec<u32>,
+    pub(crate) y: Vec<Vec<Option<f64>>>,
+    pub(crate) covariance: Covariance,
+    pub(crate) n_rows: usize,
+    pub(crate) n_used: usize,
+}
+
+impl CoxZph {
     /// The transform that was used.
-    pub transform: ZphTransform,
+    #[must_use]
+    pub const fn transform(&self) -> ZphTransform {
+        self.transform
+    }
+
     /// The columns of the design in each term, aliased columns left out and
     /// terms with no column left dropped.
-    pub terms: Vec<Vec<usize>>,
+    #[must_use]
+    pub fn terms(&self) -> &[Vec<usize>] {
+        &self.terms
+    }
+
     /// The test of each term, `None` when it cannot be computed.
-    pub tests: Vec<Option<ChiSquareTest>>,
+    #[must_use]
+    pub fn tests(&self) -> &[Option<ChiSquareTest>] {
+        &self.tests
+    }
+
     /// The test of the model.
-    pub global: Option<ChiSquareTest>,
+    #[must_use]
+    pub const fn global(&self) -> Option<ChiSquareTest> {
+        self.global
+    }
+
     /// The time of each event, in order of stratum, time and then the row of the
     /// data.
-    pub time: Vec<f64>,
+    #[must_use]
+    pub fn time(&self) -> &[f64] {
+        &self.time
+    }
+
     /// The transformed time of each event.
-    pub x: Vec<f64>,
+    #[must_use]
+    pub fn x(&self) -> &[f64] {
+        &self.x
+    }
+
     /// The row of the data of each event.
-    pub rows: Vec<u32>,
+    #[must_use]
+    pub fn rows(&self) -> &[u32] {
+        &self.rows
+    }
+
     /// The stratum code of each event as the caller gave it, empty without
     /// strata.
-    pub stratum: Vec<u32>,
+    #[must_use]
+    pub fn stratum(&self) -> &[u32] {
+        &self.stratum
+    }
+
     /// The scaled Schoenfeld residuals, one vector per term with one value per
     /// event, `None` where the term plays no part in the stratum.
-    pub y: Vec<Vec<Option<f64>>>,
+    #[must_use]
+    pub fn y(&self) -> &[Vec<Option<f64>>] {
+        &self.y
+    }
+
     /// The inverse of the matrix that scaled `y`, `terms` by `terms`, with
     /// `None` in every entry when it cannot be inverted.
-    pub covariance: Covariance,
+    #[must_use]
+    pub const fn covariance(&self) -> &Covariance {
+        &self.covariance
+    }
+
     /// The rows of the data.
-    pub n_rows: usize,
+    #[must_use]
+    pub const fn n_rows(&self) -> usize {
+        self.n_rows
+    }
+
     /// The rows with a weight above zero.
-    pub n_used: usize,
+    #[must_use]
+    pub const fn n_used(&self) -> usize {
+        self.n_used
+    }
 }
 
 /// The transform of time at a time.

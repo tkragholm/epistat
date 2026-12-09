@@ -53,9 +53,28 @@ impl ExcessOptions {
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ExcessFit {
-    /// The estimate of each parameter: `None` for an interval in which no one
-    /// is at risk, and minus infinity for an interval at the boundary.
-    pub coefficients: Vec<Option<f64>>,
+    pub(crate) coefficients: Vec<Option<f64>>,
+    pub(crate) at_bound: Vec<bool>,
+    pub(crate) covariance: Option<Covariance>,
+    pub(crate) log_likelihood: f64,
+    pub(crate) deviance: f64,
+/// Whether the decrement fell below the tolerance, and the iterations
+/// used.
+    pub(crate) diagnostics: Diagnostics,
+    pub(crate) n_cells: usize,
+    pub(crate) events: Vec<f64>,
+    pub(crate) expected_events: Vec<f64>,
+    pub(crate) person_time: Vec<f64>,
+}
+
+impl ExcessFit {
+    /// The estimated coefficients, on the scale of the linear predictor,
+    /// `None` for an aliased column.
+    #[must_use]
+    pub fn estimates(&self) -> &[Option<f64>] {
+        &self.coefficients
+    }
+
     /// Whether the estimate of the parameter is at the boundary of an excess
     /// hazard of 0, where the log likelihood increases towards its supremum
     /// as the log excess hazard goes to minus infinity. The log likelihood is
@@ -68,29 +87,57 @@ pub struct ExcessFit {
     /// the boundary when it converges with that derivative not positive, or
     /// earlier when its fitted excess events fall below `1e-10` of its
     /// events, and fits the other parameters with these at 0 excess hazard.
-    pub at_bound: Vec<bool>,
+    #[must_use]
+    pub fn at_bound(&self) -> &[bool] {
+        &self.at_bound
+    }
+
     /// The inverse of the Fisher information at the estimate, `None` in the
     /// rows and columns of an interval without person-time or at the boundary,
     /// and `None` as a whole when the fit did not converge.
-    pub covariance: Option<Covariance>,
+    #[must_use]
+    pub const fn covariance(&self) -> Option<&Covariance> {
+        self.covariance.as_ref()
+    }
+
     /// The log likelihood `sum d ln(mu) - mu` over the cells, without the
     /// constant of the Poisson mass function.
-    pub log_likelihood: f64,
+    #[must_use]
+    pub const fn log_likelihood(&self) -> f64 {
+        self.log_likelihood
+    }
+
     /// The deviance of the cells, as `glm` gives it for the same cells.
-    pub deviance: f64,
-    /// Whether the decrement fell below the tolerance, and the iterations
-    /// used.
-    pub(crate) diagnostics: Diagnostics,
+    #[must_use]
+    pub const fn deviance(&self) -> f64 {
+        self.deviance
+    }
+
     /// The number of cells: records, or with
     /// [`ExcessOptions::aggregate`] distinct pairs of an interval and covariate
     /// values.
-    pub n_cells: usize,
+    #[must_use]
+    pub const fn n_cells(&self) -> usize {
+        self.n_cells
+    }
+
     /// The events in each interval.
-    pub events: Vec<f64>,
+    #[must_use]
+    pub fn events(&self) -> &[f64] {
+        &self.events
+    }
+
     /// The expected number of events in each interval.
-    pub expected_events: Vec<f64>,
+    #[must_use]
+    pub fn expected_events(&self) -> &[f64] {
+        &self.expected_events
+    }
+
     /// The person-time in each interval.
-    pub person_time: Vec<f64>,
+    #[must_use]
+    pub fn person_time(&self) -> &[f64] {
+        &self.person_time
+    }
 }
 
 #[derive(Clone, Copy)]

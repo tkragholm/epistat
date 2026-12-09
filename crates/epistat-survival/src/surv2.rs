@@ -261,26 +261,68 @@ impl TimelineOptions {
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct Counting {
+    pub(crate) id: Vec<u32>,
+    pub(crate) start: Option<Vec<f64>>,
+    pub(crate) stop: Vec<f64>,
+    pub(crate) status: Vec<Option<u32>>,
+    pub(crate) istate: Option<Vec<u32>>,
+    pub(crate) covariates: Vec<Vec<Option<f64>>>,
+    pub(crate) row: Vec<u32>,
+    pub(crate) stop_row: Vec<u32>,
+}
+
+impl Counting {
     /// The subject of each interval.
-    pub id: Vec<u32>,
+    #[must_use]
+    pub fn id(&self) -> &[u32] {
+        &self.id
+    }
+
     /// The start of each interval, `None` when no subject has more than one
     /// interval (rule 8).
-    pub start: Option<Vec<f64>>,
+    #[must_use]
+    pub fn start(&self) -> Option<&[f64]> {
+        self.start.as_deref()
+    }
+
     /// The end of each interval.
-    pub stop: Vec<f64>,
+    #[must_use]
+    pub fn stop(&self) -> &[f64] {
+        &self.stop
+    }
+
     /// The status at the end of each interval, 0 for none, and `None` where it
     /// is missing.
-    pub status: Vec<Option<u32>>,
+    #[must_use]
+    pub fn status(&self) -> &[Option<u32>] {
+        &self.status
+    }
+
     /// The state at the start of each interval, when the subjects have an
     /// initial state (rule 6).
-    pub istate: Option<Vec<u32>>,
+    #[must_use]
+    pub fn istate(&self) -> Option<&[u32]> {
+        self.istate.as_deref()
+    }
+
     /// The covariates of the observation each interval begins at, after the
     /// last value is carried forward if asked. One column per input column.
-    pub covariates: Vec<Vec<Option<f64>>>,
+    #[must_use]
+    pub fn covariates(&self) -> &[Vec<Option<f64>>] {
+        &self.covariates
+    }
+
     /// The input row each interval begins at. Ascending.
-    pub row: Vec<u32>,
+    #[must_use]
+    pub fn row(&self) -> &[u32] {
+        &self.row
+    }
+
     /// The input row each interval ends at.
-    pub stop_row: Vec<u32>,
+    #[must_use]
+    pub fn stop_row(&self) -> &[u32] {
+        &self.stop_row
+    }
 }
 
 impl Counting {

@@ -29,18 +29,40 @@ pub(crate) const SWEEP_LIMIT: f64 = 3e8;
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ExpectedCurve {
+    pub(crate) stratum: u32,
+    pub(crate) times: Vec<f64>,
+    pub(crate) survival: Vec<Option<f64>>,
+    pub(crate) n: Vec<usize>,
+}
+
+impl ExpectedCurve {
     /// The caller's code of the stratum, 0 when the data has no strata.
-    pub stratum: u32,
+    #[must_use]
+    pub const fn stratum(&self) -> u32 {
+        self.stratum
+    }
+
     /// The times asked for.
-    pub times: Vec<f64>,
+    #[must_use]
+    pub fn times(&self) -> &[f64] {
+        &self.times
+    }
+
     /// The expected survival at each time, `None` when no row is in the set
     /// that defines it: no one at risk for the conditional curve, no one with
     /// that much potential follow-up for Hakulinen's.
-    pub survival: Vec<Option<f64>>,
+    #[must_use]
+    pub fn survival(&self) -> &[Option<f64>] {
+        &self.survival
+    }
+
     /// The number of rows in the set at each time: every row for Ederer I,
     /// the rows with at least that much potential follow-up for Hakulinen,
     /// the rows at risk for the conditional curve.
-    pub n: Vec<usize>,
+    #[must_use]
+    pub fn n(&self) -> &[usize] {
+        &self.n
+    }
 }
 
 /// The caller's code of dense stratum `dense` of `data`, 0 without strata.

@@ -459,82 +459,207 @@ impl Estimator for LogNormalFrailty {
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]
 pub struct VarianceStep {
+    pub(crate) variance: f64,
+    pub(crate) log_partial_likelihood: f64,
+    pub(crate) integrated_log_likelihood: Option<f64>,
+    pub(crate) converged: bool,
+}
+
+impl VarianceStep {
     /// The variance of the log frailty.
-    pub variance: f64,
+    #[must_use]
+    pub const fn variance(&self) -> f64 {
+        self.variance
+    }
+
     /// The partial log likelihood at the solution for this variance.
-    pub log_partial_likelihood: f64,
+    #[must_use]
+    pub const fn log_partial_likelihood(&self) -> f64 {
+        self.log_partial_likelihood
+    }
+
     /// The integrated partial log likelihood, `None` where it is not
     /// defined.
-    pub integrated_log_likelihood: Option<f64>,
+    #[must_use]
+    pub const fn integrated_log_likelihood(&self) -> Option<f64> {
+        self.integrated_log_likelihood
+    }
+
     /// Whether the fit at this variance converged.
-    pub converged: bool,
+    #[must_use]
+    pub const fn converged(&self) -> bool {
+        self.converged
+    }
 }
 
 /// A shared log-normal frailty Cox model. See the module documentation.
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 pub struct LogNormalFit {
-    /// One coefficient per column of the design, `None` for an aliased column.
-    pub coefficients: Vec<Option<f64>>,
+    pub(crate) coefficients: Vec<Option<f64>>,
+    pub(crate) se: Vec<Option<f64>>,
+    pub(crate) covariance: Covariance,
+    pub(crate) diagonal_se: Vec<Option<f64>>,
+    pub(crate) diagonal_covariance: Covariance,
+    pub(crate) frailties: Vec<Option<f64>>,
+    pub(crate) frailty_variances: Vec<Option<f64>>,
+    pub(crate) variance: f64,
+    pub(crate) variance_status: ThetaStatus,
+    pub(crate) log_partial_likelihood: f64,
+    pub(crate) penalised_log_likelihood: f64,
+    pub(crate) integrated_log_likelihood: f64,
+    pub(crate) cox_log_likelihood: f64,
+    pub(crate) likelihood_ratio: Option<BoundaryTest>,
+    pub(crate) variance_interval: Option<Interval>,
+    pub(crate) history: Vec<VarianceStep>,
+    pub(crate) n_events: f64,
+    pub(crate) n_rows: usize,
+    pub(crate) n_used: usize,
+    pub(crate) n_clusters: usize,
+    pub(crate) naming: Naming,
+    pub(crate) level: Level,
+/// The convergence of the final fit in Newton trial points, recorded as
+/// not converged also when the variance is unbounded.
+    pub(crate) diagnostics: Diagnostics,
+}
+
+impl LogNormalFit {
+    /// The estimated coefficients, on the scale of the linear predictor,
+    /// `None` for an aliased column.
+    #[must_use]
+    pub fn estimates(&self) -> &[Option<f64>] {
+        &self.coefficients
+    }
+
     /// Standard errors from `covariance`.
-    pub se: Vec<Option<f64>>,
+    #[must_use]
+    pub fn se(&self) -> &[Option<f64>] {
+        &self.se
+    }
+
     /// The coefficient block of the inverse of the whole penalised
     /// information, `p` by `p`. `None` in an entry of an aliased column, and
     /// everywhere when the iterative solve did not meet its tolerance.
-    pub covariance: Covariance,
+    #[must_use]
+    pub const fn covariance(&self) -> &Covariance {
+        &self.covariance
+    }
+
     /// Standard errors from `diagonal_covariance`.
-    pub diagonal_se: Vec<Option<f64>>,
+    #[must_use]
+    pub fn diagonal_se(&self) -> &[Option<f64>] {
+        &self.diagonal_se
+    }
+
     /// The covariance with the frailty block of the information replaced by
     /// its diagonal, as `coxme`'s sparse approximation.
-    pub diagonal_covariance: Covariance,
+    #[must_use]
+    pub const fn diagonal_covariance(&self) -> &Covariance {
+        &self.diagonal_covariance
+    }
+
     /// The log frailty `b_i` of each cluster of the data, `ranef` of
     /// `coxme`, with mean 0. `None` for a cluster whose rows all have weight
     /// zero.
-    pub frailties: Vec<Option<f64>>,
+    #[must_use]
+    pub fn frailties(&self) -> &[Option<f64>] {
+        &self.frailties
+    }
+
     /// The variance of each log frailty from the diagonal form of the
     /// information.
-    pub frailty_variances: Vec<Option<f64>>,
+    #[must_use]
+    pub fn frailty_variances(&self) -> &[Option<f64>] {
+        &self.frailty_variances
+    }
+
     /// The variance `sigma^2` of the log frailty.
-    pub variance: f64,
+    #[must_use]
+    pub const fn variance(&self) -> f64 {
+        self.variance
+    }
+
     /// How `variance` was reached.
-    pub variance_status: ThetaStatus,
+    #[must_use]
+    pub const fn variance_status(&self) -> ThetaStatus {
+        self.variance_status
+    }
+
     /// The partial log likelihood at the estimate, `coxme`'s `Fitted`.
-    pub log_partial_likelihood: f64,
+    #[must_use]
+    pub const fn log_partial_likelihood(&self) -> f64 {
+        self.log_partial_likelihood
+    }
+
     /// The penalised log likelihood that the fit maximises, `coxme`'s
     /// `Penalized`.
-    pub penalised_log_likelihood: f64,
+    #[must_use]
+    pub const fn penalised_log_likelihood(&self) -> f64 {
+        self.penalised_log_likelihood
+    }
+
     /// The integrated partial log likelihood at `variance`, `coxme`'s
     /// `Integrated`; with [`Criterion::Restricted`] the restricted criterion
     /// `IPL_R`, which does not compare models with other coefficients.
-    pub integrated_log_likelihood: f64,
+    #[must_use]
+    pub const fn integrated_log_likelihood(&self) -> f64 {
+        self.integrated_log_likelihood
+    }
+
     /// The same criterion at a variance of 0: the partial log likelihood of
     /// the Cox model without frailty, less `(1/2) ln det` of its information
     /// for the restricted criterion.
-    pub cox_log_likelihood: f64,
+    #[must_use]
+    pub const fn cox_log_likelihood(&self) -> f64 {
+        self.cox_log_likelihood
+    }
+
     /// The test of a variance of 0 on the criterion maximised, given when the
     /// variance is estimated.
-    pub likelihood_ratio: Option<BoundaryTest>,
+    #[must_use]
+    pub const fn likelihood_ratio(&self) -> Option<BoundaryTest> {
+        self.likelihood_ratio
+    }
+
     /// The profile-likelihood interval of the variance at
     /// [`LogNormalFrailty::level`]. The lower limit is 0 when the integrated
     /// likelihood at 0 is above the cut, and the upper limit `None` when it is
     /// still above it at `1e4`. Given when the variance is estimated, inside
     /// the range searched or on the boundary.
-    pub variance_interval: Option<Interval>,
+    #[must_use]
+    pub const fn variance_interval(&self) -> Option<Interval> {
+        self.variance_interval
+    }
+
     /// Every variance fitted, in order, when the variance is estimated.
-    pub history: Vec<VarianceStep>,
+    #[must_use]
+    pub fn history(&self) -> &[VarianceStep] {
+        &self.history
+    }
+
     /// The summed weight of the events.
-    pub n_events: f64,
+    #[must_use]
+    pub const fn n_events(&self) -> f64 {
+        self.n_events
+    }
+
     /// Every row of the data.
-    pub n_rows: usize,
+    #[must_use]
+    pub const fn n_rows(&self) -> usize {
+        self.n_rows
+    }
+
     /// The rows with a weight above zero.
-    pub n_used: usize,
+    #[must_use]
+    pub const fn n_used(&self) -> usize {
+        self.n_used
+    }
+
     /// Clusters with a row of positive weight.
-    pub n_clusters: usize,
-    pub(crate) naming: Naming,
-    pub(crate) level: Level,
-    /// The convergence of the final fit in Newton trial points, recorded as
-    /// not converged also when the variance is unbounded.
-    pub(crate) diagnostics: Diagnostics,
+    #[must_use]
+    pub const fn n_clusters(&self) -> usize {
+        self.n_clusters
+    }
 }
 
 fn check_options(opts: &LogNormalFrailty, data: &SurvData<'_>) -> Result<()> {

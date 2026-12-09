@@ -45,16 +45,43 @@ pub(crate) use engine::*;
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct Cells {
+    pub(crate) codes: Vec<Vec<u32>>,
+    pub(crate) length: Vec<f64>,
+    pub(crate) events: Vec<f64>,
+    pub(crate) pieces: Vec<u64>,
+    pub(crate) n_input: usize,
+}
+
+impl Cells {
     /// For each key, the level of each cell.
-    pub codes: Vec<Vec<u32>>,
+    #[must_use]
+    pub fn codes(&self) -> &[Vec<u32>] {
+        &self.codes
+    }
+
     /// The person-time of each cell.
-    pub length: Vec<f64>,
+    #[must_use]
+    pub fn length(&self) -> &[f64] {
+        &self.length
+    }
+
     /// The events of each cell.
-    pub events: Vec<f64>,
+    #[must_use]
+    pub fn events(&self) -> &[f64] {
+        &self.events
+    }
+
     /// The number of pieces in each cell, at least 1.
-    pub pieces: Vec<u64>,
+    #[must_use]
+    pub fn pieces(&self) -> &[u64] {
+        &self.pieces
+    }
+
     /// The number of pieces that went in.
-    pub n_input: usize,
+    #[must_use]
+    pub const fn n_input(&self) -> usize {
+        self.n_input
+    }
 }
 
 impl Cells {

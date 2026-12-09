@@ -441,12 +441,29 @@ impl Estimator for Flexpar {
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct TimeVaryingFit {
+    pub(crate) column: usize,
+    pub(crate) knots: Vec<f64>,
+    pub(crate) coefficients: Vec<f64>,
+}
+
+impl TimeVaryingFit {
     /// The column of the covariate matrix.
-    pub column: usize,
+    #[must_use]
+    pub const fn column(&self) -> usize {
+        self.column
+    }
+
     /// The knots of the spline on the `ln t` scale, boundary knots included.
-    pub knots: Vec<f64>,
+    #[must_use]
+    pub fn knots(&self) -> &[f64] {
+        &self.knots
+    }
+
     /// The coefficients of the spline functions.
-    pub coefficients: Vec<f64>,
+    #[must_use]
+    pub fn estimates(&self) -> &[f64] {
+        &self.coefficients
+    }
 }
 
 /// A fitted model.
@@ -462,53 +479,130 @@ pub struct TimeVaryingFit {
     reason = "four independent diagnostics of the fit, each a yes or no"
 )]
 pub struct FlexParFit {
-    /// The intercept and the baseline spline coefficients, `df + 1` values.
-    pub gamma: Vec<f64>,
-    /// The coefficient of each column of `x`, `None` for an aliased column.
-    pub beta: Vec<Option<f64>>,
-    /// The coefficients of each time-varying term.
-    pub tvc_coefficients: Vec<Vec<f64>>,
-    /// The time-varying terms with their knots.
-    pub tvc: Vec<TimeVaryingFit>,
-    /// The inverse of the observed information, or `None` where it is not
-    /// positive definite.
-    pub covariance: Option<Covariance>,
-    /// The cluster-robust covariance, with clusters in the data and a
-    /// positive definite information.
-    pub robust_covariance: Option<Covariance>,
-    /// The log likelihood at the estimate.
-    pub log_likelihood: f64,
-    /// The log likelihood of the model without covariates and time-varying
-    /// terms, `None` with an offset or when that model does not converge.
-    pub null_log_likelihood: Option<f64>,
-    /// The knots of the baseline spline on the `ln t` scale.
-    pub knots: Vec<f64>,
-    /// The scale of the model.
-    pub scale: FlexparScale,
-    /// Whether Newton's method stopped without converging and the estimate
-    /// is that of Newton's method again from the minimum BFGS found.
-    pub after_bfgs: bool,
-    /// Not converged with a coefficient above 30 in absolute value, which is
-    /// what a covariate that separates the outcomes does to a fit.
-    pub diverging: bool,
-    /// Whether the derivative of the linear predictor in log time is positive
-    /// at every event time and on the grid described in the module
-    /// documentation.
-    pub monotone_on_data: bool,
-    /// The number of rows of positive weight.
-    pub n_rows: usize,
-    /// The sum of the weights of the events.
-    pub n_events: f64,
+    pub(crate) gamma: Vec<f64>,
+    pub(crate) beta: Vec<Option<f64>>,
+    pub(crate) tvc_coefficients: Vec<Vec<f64>>,
+    pub(crate) tvc: Vec<TimeVaryingFit>,
+    pub(crate) covariance: Option<Covariance>,
+    pub(crate) robust_covariance: Option<Covariance>,
+    pub(crate) log_likelihood: f64,
+    pub(crate) null_log_likelihood: Option<f64>,
+    pub(crate) knots: Vec<f64>,
+    pub(crate) scale: FlexparScale,
+    pub(crate) after_bfgs: bool,
+    pub(crate) diverging: bool,
+    pub(crate) monotone_on_data: bool,
+    pub(crate) n_rows: usize,
+    pub(crate) n_events: f64,
     design: Design,
     theta: Vec<f64>,
     pub(crate) sampling: bool,
     pub(crate) naming: Naming,
     pub(crate) level: Level,
-    /// The convergence of the Newton iterations, with those after a BFGS
-    /// run, and a diverging fit as separation.
+/// The convergence of the Newton iterations, with those after a BFGS
+/// run, and a diverging fit as separation.
     pub(crate) diagnostics: Diagnostics,
-    /// What a fit made from a table keeps to predict for new rows.
+/// What a fit made from a table keeps to predict for new rows.
     pub(crate) basis: Option<Box<TableBasis>>,
+}
+
+impl FlexParFit {
+    /// The intercept and the baseline spline coefficients, `df + 1` values.
+    #[must_use]
+    pub fn gamma(&self) -> &[f64] {
+        &self.gamma
+    }
+
+    /// The coefficient of each column of `x`, `None` for an aliased column.
+    #[must_use]
+    pub fn beta(&self) -> &[Option<f64>] {
+        &self.beta
+    }
+
+    /// The coefficients of each time-varying term.
+    #[must_use]
+    pub fn tvc_coefficients(&self) -> &[Vec<f64>] {
+        &self.tvc_coefficients
+    }
+
+    /// The time-varying terms with their knots.
+    #[must_use]
+    pub fn tvc(&self) -> &[TimeVaryingFit] {
+        &self.tvc
+    }
+
+    /// The inverse of the observed information, or `None` where it is not
+    /// positive definite.
+    #[must_use]
+    pub const fn covariance(&self) -> Option<&Covariance> {
+        self.covariance.as_ref()
+    }
+
+    /// The cluster-robust covariance, with clusters in the data and a
+    /// positive definite information.
+    #[must_use]
+    pub const fn robust_covariance(&self) -> Option<&Covariance> {
+        self.robust_covariance.as_ref()
+    }
+
+    /// The log likelihood at the estimate.
+    #[must_use]
+    pub const fn log_likelihood(&self) -> f64 {
+        self.log_likelihood
+    }
+
+    /// The log likelihood of the model without covariates and time-varying
+    /// terms, `None` with an offset or when that model does not converge.
+    #[must_use]
+    pub const fn null_log_likelihood(&self) -> Option<f64> {
+        self.null_log_likelihood
+    }
+
+    /// The knots of the baseline spline on the `ln t` scale.
+    #[must_use]
+    pub fn knots(&self) -> &[f64] {
+        &self.knots
+    }
+
+    /// The scale of the model.
+    #[must_use]
+    pub const fn scale(&self) -> FlexparScale {
+        self.scale
+    }
+
+    /// Whether Newton's method stopped without converging and the estimate
+    /// is that of Newton's method again from the minimum BFGS found.
+    #[must_use]
+    pub const fn after_bfgs(&self) -> bool {
+        self.after_bfgs
+    }
+
+    /// Not converged with a coefficient above 30 in absolute value, which is
+    /// what a covariate that separates the outcomes does to a fit.
+    #[must_use]
+    pub const fn diverging(&self) -> bool {
+        self.diverging
+    }
+
+    /// Whether the derivative of the linear predictor in log time is positive
+    /// at every event time and on the grid described in the module
+    /// documentation.
+    #[must_use]
+    pub const fn monotone_on_data(&self) -> bool {
+        self.monotone_on_data
+    }
+
+    /// The number of rows of positive weight.
+    #[must_use]
+    pub const fn n_rows(&self) -> usize {
+        self.n_rows
+    }
+
+    /// The sum of the weights of the events.
+    #[must_use]
+    pub const fn n_events(&self) -> f64 {
+        self.n_events
+    }
 }
 
 impl FlexParFit {

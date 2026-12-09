@@ -224,33 +224,90 @@ pub(crate) fn advance_step(
 #[derive(Debug, Default, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct Curves {
+    pub(crate) causes: Vec<u32>,
+    pub(crate) group: Vec<u32>,
+    pub(crate) time: Vec<f64>,
+    pub(crate) n_risk: Vec<f64>,
+    pub(crate) n_at_risk: Vec<f64>,
+    pub(crate) n_event: Vec<f64>,
+    pub(crate) n_event_cause: Vec<Vec<f64>>,
+    pub(crate) event_free: Vec<f64>,
+    pub(crate) cif: Vec<Vec<f64>>,
+    pub(crate) n_rows: usize,
+    pub(crate) n_used: usize,
+}
+
+impl Curves {
     /// The causes, ascending, as the status codes them and as the `cause` of
     /// the options and [`bootstrap`] names them. [`AalenJohansen::fit_data`] lists every
     /// code from 1 to `n_codes`, observed or not.
-    pub causes: Vec<u32>,
+    #[must_use]
+    pub fn causes(&self) -> &[u32] {
+        &self.causes
+    }
+
     /// The group of each row, the caller's stratum codes.
-    pub group: Vec<u32>,
+    #[must_use]
+    pub fn group(&self) -> &[u32] {
+        &self.group
+    }
+
     /// The distinct exit time of each row.
-    pub time: Vec<f64>,
+    #[must_use]
+    pub fn time(&self) -> &[f64] {
+        &self.time
+    }
+
     /// Weighted at risk just before `time`.
-    pub n_risk: Vec<f64>,
+    #[must_use]
+    pub fn n_risk(&self) -> &[f64] {
+        &self.n_risk
+    }
+
     /// The same in individuals.
-    pub n_at_risk: Vec<f64>,
+    #[must_use]
+    pub fn n_at_risk(&self) -> &[f64] {
+        &self.n_at_risk
+    }
+
     /// Weighted events of every cause.
-    pub n_event: Vec<f64>,
+    #[must_use]
+    pub fn n_event(&self) -> &[f64] {
+        &self.n_event
+    }
+
     /// Weighted events of each cause, one column per cause in the order of
     /// `causes`. The columns sum to `n_event` at each time, added in cause
     /// order.
-    pub n_event_cause: Vec<Vec<f64>>,
+    #[must_use]
+    pub fn n_event_cause(&self) -> &[Vec<f64>] {
+        &self.n_event_cause
+    }
+
     /// `S(t)`.
-    pub event_free: Vec<f64>,
+    #[must_use]
+    pub fn event_free(&self) -> &[f64] {
+        &self.event_free
+    }
+
     /// `F_k(t)`, one column per cause in the order of `causes`.
-    pub cif: Vec<Vec<f64>>,
+    #[must_use]
+    pub fn cif(&self) -> &[Vec<f64>] {
+        &self.cif
+    }
+
     /// The number of rows given.
-    pub n_rows: usize,
+    #[must_use]
+    pub const fn n_rows(&self) -> usize {
+        self.n_rows
+    }
+
     /// The number of rows the estimate is built from. The rows of weight 0 are
     /// left out, so this is [`SurvData::n_used`].
-    pub n_used: usize,
+    #[must_use]
+    pub const fn n_used(&self) -> usize {
+        self.n_used
+    }
 }
 
 /// One group's rows at one distinct exit time. Its weight of each cause is
@@ -855,15 +912,34 @@ pub(crate) fn by_strata(data: &SurvData<'_>, opts: &AalenJohansenOptions) -> Res
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct GroupInfluence {
+    pub(crate) group: u32,
+    pub(crate) clusters: Vec<u32>,
+    pub(crate) se_rmean: Vec<f64>,
+    pub(crate) influence: Option<Influence>,
+}
+
+impl GroupInfluence {
     /// The group, as in [`Curves::group`].
-    pub group: u32,
+    #[must_use]
+    pub const fn group(&self) -> u32 {
+        self.group
+    }
+
     /// The caller's code of each cluster of the group, ascending: the cluster
     /// column, else the id column, else the row number of the data.
-    pub clusters: Vec<u32>,
+    #[must_use]
+    pub fn clusters(&self) -> &[u32] {
+        &self.clusters
+    }
+
     /// `horizon * state`, row-major, the states being the event-free state and
     /// then each cause: the standard error of the restricted time in the state
     /// from the origin to each horizon.
-    pub se_rmean: Vec<f64>,
+    #[must_use]
+    pub fn se_rmean(&self) -> &[f64] {
+        &self.se_rmean
+    }
+
     /// The influence function of each cluster on the event-free probability
     /// and the incidence of each cause at the influence times, per cluster,
     /// with the codes of `clusters` as units: column `t * states + s` is
@@ -871,7 +947,10 @@ pub struct GroupInfluence {
     /// and then each cause. Its rule has no small-sample factor, as the
     /// standard errors, which its variance gives up to rounding. `None`
     /// without influence times.
-    pub influence: Option<Influence>,
+    #[must_use]
+    pub const fn influence(&self) -> Option<&Influence> {
+        self.influence.as_ref()
+    }
 }
 
 /// The standard errors of the Aalen-Johansen estimate by the infinitesimal
@@ -882,47 +961,134 @@ pub struct GroupInfluence {
 #[derive(Debug, Clone, PartialEq, Default)]
 #[non_exhaustive]
 pub struct AalenJohansenVariance {
+    pub(crate) causes: Vec<u32>,
+    pub(crate) group: Vec<u32>,
+    pub(crate) time: Vec<f64>,
+    pub(crate) event_free: Vec<f64>,
+    pub(crate) cif: Vec<Vec<f64>>,
+    pub(crate) se_event_free: Vec<f64>,
+    pub(crate) se_cif: Vec<Vec<f64>>,
+    pub(crate) cumhaz: Vec<Vec<f64>>,
+    pub(crate) se_cumhaz: Vec<Vec<f64>>,
+    pub(crate) se_time_event_free: Vec<f64>,
+    pub(crate) se_time: Vec<Vec<f64>>,
+    pub(crate) origin: f64,
+    pub(crate) horizons: Vec<f64>,
+    pub(crate) influence_times: Vec<f64>,
+    pub(crate) groups: Vec<GroupInfluence>,
+    pub(crate) n_rows: usize,
+    pub(crate) n_used: usize,
+}
+
+impl AalenJohansenVariance {
     /// The causes, as in [`Curves::causes`].
-    pub causes: Vec<u32>,
+    #[must_use]
+    pub fn causes(&self) -> &[u32] {
+        &self.causes
+    }
+
     /// The group of each row, as in [`Curves::group`].
-    pub group: Vec<u32>,
+    #[must_use]
+    pub fn group(&self) -> &[u32] {
+        &self.group
+    }
+
     /// The distinct exit time of each row, as in [`Curves::time`].
-    pub time: Vec<f64>,
+    #[must_use]
+    pub fn time(&self) -> &[f64] {
+        &self.time
+    }
+
     /// `S(t)` from the recursion the errors come from, equal to
     /// [`Curves::event_free`] up to rounding.
-    pub event_free: Vec<f64>,
+    #[must_use]
+    pub fn event_free(&self) -> &[f64] {
+        &self.event_free
+    }
+
     /// `F_k(t)`, one column per cause, equal to [`Curves::cif`] up to rounding.
-    pub cif: Vec<Vec<f64>>,
+    #[must_use]
+    pub fn cif(&self) -> &[Vec<f64>] {
+        &self.cif
+    }
+
     /// The standard error of `S(t)`, `fit$std.err` of `survfit` in the column of
     /// the event-free state.
-    pub se_event_free: Vec<f64>,
+    #[must_use]
+    pub fn se_event_free(&self) -> &[f64] {
+        &self.se_event_free
+    }
+
     /// The standard error of `F_k(t)`, one column per cause.
-    pub se_cif: Vec<Vec<f64>>,
+    #[must_use]
+    pub fn se_cif(&self) -> &[Vec<f64>] {
+        &self.se_cif
+    }
+
     /// The cumulative hazard of each cause from the event-free state, one column
     /// per cause, 0 for a cause that is not observed.
-    pub cumhaz: Vec<Vec<f64>>,
+    #[must_use]
+    pub fn cumhaz(&self) -> &[Vec<f64>] {
+        &self.cumhaz
+    }
+
     /// The standard error of each cumulative hazard, `fit$std.chaz`.
-    pub se_cumhaz: Vec<Vec<f64>>,
+    #[must_use]
+    pub fn se_cumhaz(&self) -> &[Vec<f64>] {
+        &self.se_cumhaz
+    }
+
     /// The standard error of the restricted time event-free from the origin to
     /// each time, `fit$std.auc` of the event-free state.
-    pub se_time_event_free: Vec<f64>,
+    #[must_use]
+    pub fn se_time_event_free(&self) -> &[f64] {
+        &self.se_time_event_free
+    }
+
     /// The same for the restricted time lost to each cause, one column per
     /// cause.
-    pub se_time: Vec<Vec<f64>>,
+    #[must_use]
+    pub fn se_time(&self) -> &[Vec<f64>] {
+        &self.se_time
+    }
+
     /// The origin of the restricted times: the earliest start time, or without
     /// start times the smaller of 0 and the earliest exit time, over every row
     /// used, as `survfit` takes its `t0`.
-    pub origin: f64,
+    #[must_use]
+    pub const fn origin(&self) -> f64 {
+        self.origin
+    }
+
     /// The horizons of [`AalenJohansenVarianceOptions::horizons`].
-    pub horizons: Vec<f64>,
+    #[must_use]
+    pub fn horizons(&self) -> &[f64] {
+        &self.horizons
+    }
+
     /// The times of [`AalenJohansenVarianceOptions::influence_times`].
-    pub influence_times: Vec<f64>,
+    #[must_use]
+    pub fn influence_times(&self) -> &[f64] {
+        &self.influence_times
+    }
+
     /// What is not one value per row, for each group in ascending order.
-    pub groups: Vec<GroupInfluence>,
+    #[must_use]
+    pub fn groups(&self) -> &[GroupInfluence] {
+        &self.groups
+    }
+
     /// The number of rows given.
-    pub n_rows: usize,
+    #[must_use]
+    pub const fn n_rows(&self) -> usize {
+        self.n_rows
+    }
+
     /// The number of rows of positive weight, which are the rows used.
-    pub n_used: usize,
+    #[must_use]
+    pub const fn n_used(&self) -> usize {
+        self.n_used
+    }
 }
 
 
@@ -1794,21 +1960,38 @@ fn scatter(by_age: &[f64], replicate: usize, n_replicates: usize, block: &mut [f
 /// [`cell_risk_differences`].
 #[derive(Debug, Clone, PartialEq)]
 pub struct CellRiskDifference {
+    pub(crate) estimates: Vec<Option<f64>>,
+    pub(crate) horizon: Option<f64>,
+    pub(crate) draws: Vec<Vec<f64>>,
+}
+
+impl CellRiskDifference {
     /// The exposed arm's cumulative incidence of the cause minus the
     /// comparator arm's, at each age in the order given: the last step at or
     /// before the age, 0 before the first. `None` past the cell's horizon, and
     /// at every age when an arm has no row or no row of the cell has the cause
     /// as its status.
-    pub estimates: Vec<Option<f64>>,
+    #[must_use]
+    pub fn estimates(&self) -> &[Option<f64>] {
+        &self.estimates
+    }
+
     /// The last time both arms are observed. An arm whose last exit is a
     /// censoring is observed up to that time, and one whose last exit is an
     /// event without limit. The smaller of the two arms', `None` when an arm
     /// has no row.
-    pub horizon: Option<f64>,
+    #[must_use]
+    pub const fn horizon(&self) -> Option<f64> {
+        self.horizon
+    }
+
     /// The bootstrap differences at each age in the order given, one per
     /// replicate. Empty when the cell is not estimable in the bootstrap, see
     /// [`bootstrap`].
-    pub draws: Vec<Vec<f64>>,
+    #[must_use]
+    pub fn draws(&self) -> &[Vec<f64>] {
+        &self.draws
+    }
 }
 
 /// Each arm's cumulative incidence of one cell at each age, with its
@@ -1816,17 +1999,34 @@ pub struct CellRiskDifference {
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 pub struct CellIncidence {
+    pub(crate) arms: Vec<Option<[f64; 2]>>,
+    pub(crate) horizon: Option<f64>,
+    pub(crate) draws: [Vec<Vec<f64>>; 2],
+}
+
+impl CellIncidence {
     /// The exposed and the comparator arm's cumulative incidence of the cause
     /// at each age in the order given: the last step at or before the age, 0
     /// before the first. `None` at every age when an arm has no row or no row
     /// of the cell has the cause as its status. The horizon is not applied.
-    pub arms: Vec<Option<[f64; 2]>>,
+    #[must_use]
+    pub fn arms(&self) -> &[Option<[f64; 2]>] {
+        &self.arms
+    }
+
     /// The last time both arms are observed, as in [`CellRiskDifference`].
-    pub horizon: Option<f64>,
+    #[must_use]
+    pub const fn horizon(&self) -> Option<f64> {
+        self.horizon
+    }
+
     /// The bootstrap incidence of the exposed arm and of the comparator arm
     /// at each age in the order given, one per replicate. Empty when the cell
     /// is not estimable in the bootstrap, see [`bootstrap`].
-    pub draws: [Vec<Vec<f64>>; 2],
+    #[must_use]
+    pub const fn draws(&self) -> &[Vec<Vec<f64>>; 2] {
+        &self.draws
+    }
 }
 
 

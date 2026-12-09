@@ -7,13 +7,30 @@ use crate::error::{Error, Result};
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]
 pub struct RestrictedMean {
+    pub(crate) tau: f64,
+    pub(crate) mean: f64,
+    pub(crate) se: Option<f64>,
+}
+
+impl RestrictedMean {
     /// The horizon the curve was integrated to.
-    pub tau: f64,
+    #[must_use]
+    pub const fn tau(&self) -> f64 {
+        self.tau
+    }
+
     /// The area under the curve from its origin to `tau`.
-    pub mean: f64,
+    #[must_use]
+    pub const fn mean(&self) -> f64 {
+        self.mean
+    }
+
     /// Its standard error, `None` where the variance is undefined, as when
     /// everyone at risk at a time has the event.
-    pub se: Option<f64>,
+    #[must_use]
+    pub const fn se(&self) -> Option<f64> {
+        self.se
+    }
 }
 
 pub(crate) fn restricted_mean(curve: &GroupCurve, tau: f64) -> Result<RestrictedMean> {

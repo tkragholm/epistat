@@ -387,52 +387,139 @@ impl Estimator for Sccs {
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub struct SccsFit {
-    /// The log relative incidences, one per column, `None` for an aliased
-    /// column and for every column when the fit has no estimate.
-    pub coefficients: Vec<Option<f64>>,
+    pub(crate) coefficients: Vec<Option<f64>>,
+    pub(crate) covariance: Covariance,
+    pub(crate) robust_covariance: Option<Covariance>,
+    pub(crate) se: Vec<Option<f64>>,
+    pub(crate) robust_se: Option<Vec<Option<f64>>>,
+    pub(crate) log_likelihood: Option<f64>,
+    pub(crate) null_log_likelihood: Option<f64>,
+    pub(crate) n_persons: usize,
+    pub(crate) n_persons_used: usize,
+    pub(crate) n_persons_without_events: usize,
+    pub(crate) n_persons_one_piece: usize,
+    pub(crate) n_events: f64,
+    pub(crate) n_informative_by_column: Vec<usize>,
+    pub(crate) rank: usize,
+    pub(crate) iterations: usize,
+    pub(crate) converged: bool,
+    pub(crate) monotone_columns: Vec<usize>,
+    pub(crate) naming: Naming,
+    pub(crate) level: Level,
+    pub(crate) diagnostics: Diagnostics,
+}
+
+impl SccsFit {
+    /// The estimated coefficients, on the scale of the linear predictor,
+    /// `None` for an aliased column.
+    #[must_use]
+    pub fn estimates(&self) -> &[Option<f64>] {
+        &self.coefficients
+    }
+
     /// The model-based covariance, `p` by `p`, `None` where its row or
     /// column is a coefficient that is `None`.
-    pub covariance: Covariance,
+    #[must_use]
+    pub const fn covariance(&self) -> &Covariance {
+        &self.covariance
+    }
+
     /// The person-level sandwich covariance, laid out as `covariance`, when
     /// there is an estimate.
-    pub robust_covariance: Option<Covariance>,
+    #[must_use]
+    pub const fn robust_covariance(&self) -> Option<&Covariance> {
+        self.robust_covariance.as_ref()
+    }
+
     /// The standard errors of the coefficients, the square roots of the
     /// diagonal of `covariance`.
-    pub se: Vec<Option<f64>>,
+    #[must_use]
+    pub fn se(&self) -> &[Option<f64>] {
+        &self.se
+    }
+
     /// The standard errors from `robust_covariance`, when it is formed.
-    pub robust_se: Option<Vec<Option<f64>>>,
+    #[must_use]
+    pub fn robust_se(&self) -> Option<&[Option<f64>]> {
+        self.robust_se.as_deref()
+    }
+
     /// The log likelihood at the estimate, `None` without an estimate.
-    pub log_likelihood: Option<f64>,
+    #[must_use]
+    pub const fn log_likelihood(&self) -> Option<f64> {
+        self.log_likelihood
+    }
+
     /// The log likelihood at `beta = 0`, `None` when no person has an event in
     /// a person with more than one piece.
-    pub null_log_likelihood: Option<f64>,
+    #[must_use]
+    pub const fn null_log_likelihood(&self) -> Option<f64> {
+        self.null_log_likelihood
+    }
+
     /// The people in the data.
-    pub n_persons: usize,
+    #[must_use]
+    pub const fn n_persons(&self) -> usize {
+        self.n_persons
+    }
+
     /// The people who add to the likelihood: events in at least two pieces.
-    pub n_persons_used: usize,
+    #[must_use]
+    pub const fn n_persons_used(&self) -> usize {
+        self.n_persons_used
+    }
+
     /// The people dropped because their events sum to 0.
-    pub n_persons_without_events: usize,
+    #[must_use]
+    pub const fn n_persons_without_events(&self) -> usize {
+        self.n_persons_without_events
+    }
+
     /// The people dropped because all their observation is one piece.
-    pub n_persons_one_piece: usize,
+    #[must_use]
+    pub const fn n_persons_one_piece(&self) -> usize {
+        self.n_persons_one_piece
+    }
+
     /// The events of the people used.
-    pub n_events: f64,
+    #[must_use]
+    pub const fn n_events(&self) -> f64 {
+        self.n_events
+    }
+
     /// For each column, the people used whose value of the column is not the
     /// same in all their pieces. For the indicator of a risk window these are
     /// the cases with an event who were observed both in and out of the
     /// window, the exposed cases that inform its coefficient.
-    pub n_informative_by_column: Vec<usize>,
+    #[must_use]
+    pub fn n_informative_by_column(&self) -> &[usize] {
+        &self.n_informative_by_column
+    }
+
     /// The columns that are not aliased.
-    pub rank: usize,
+    #[must_use]
+    pub const fn rank(&self) -> usize {
+        self.rank
+    }
+
     /// The Newton steps taken.
-    pub iterations: usize,
+    #[must_use]
+    pub const fn iterations(&self) -> usize {
+        self.iterations
+    }
+
     /// Whether the log likelihood stopped changing within the step limit with
     /// no diverging coefficient.
-    pub converged: bool,
+    #[must_use]
+    pub const fn converged(&self) -> bool {
+        self.converged
+    }
+
     /// The columns whose coefficient diverges. Empty when none do.
-    pub monotone_columns: Vec<usize>,
-    pub(crate) naming: Naming,
-    pub(crate) level: Level,
-    pub(crate) diagnostics: Diagnostics,
+    #[must_use]
+    pub fn monotone_columns(&self) -> &[usize] {
+        &self.monotone_columns
+    }
 }
 
 /// Sums of one block of persons at one coefficient vector.
@@ -888,20 +975,57 @@ fn informative_by_column(data: &SccsData<'_>, x: MatRef<'_, f64>, persons: &Pers
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]
 pub struct RelativeIncidence {
+    pub(crate) coefficient: f64,
+    pub(crate) se: f64,
+    pub(crate) relative_incidence: f64,
+    pub(crate) lower: f64,
+    pub(crate) upper: f64,
+    pub(crate) z: f64,
+    pub(crate) p_value: f64,
+}
+
+impl RelativeIncidence {
     /// The coefficient, the log relative incidence.
-    pub coefficient: f64,
+    #[must_use]
+    pub const fn coefficient(&self) -> f64 {
+        self.coefficient
+    }
+
     /// Its standard error, model-based or robust as asked.
-    pub se: f64,
+    #[must_use]
+    pub const fn se(&self) -> f64 {
+        self.se
+    }
+
     /// `exp(coefficient)`.
-    pub relative_incidence: f64,
+    #[must_use]
+    pub const fn relative_incidence(&self) -> f64 {
+        self.relative_incidence
+    }
+
     /// The lower limit, `exp(coefficient - z se)`.
-    pub lower: f64,
+    #[must_use]
+    pub const fn lower(&self) -> f64 {
+        self.lower
+    }
+
     /// The upper limit, `exp(coefficient + z se)`.
-    pub upper: f64,
+    #[must_use]
+    pub const fn upper(&self) -> f64 {
+        self.upper
+    }
+
     /// The Wald statistic, `coefficient / se`.
-    pub z: f64,
+    #[must_use]
+    pub const fn z(&self) -> f64 {
+        self.z
+    }
+
     /// The two-sided p-value of the Wald statistic.
-    pub p_value: f64,
+    #[must_use]
+    pub const fn p_value(&self) -> f64 {
+        self.p_value
+    }
 }
 
 impl SccsFit {
@@ -1035,19 +1159,51 @@ pub struct Pieces {
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]
 pub struct WindowSummary {
+    pub(crate) series: usize,
+    pub(crate) window: usize,
+    pub(crate) cases: usize,
+    pub(crate) informative_cases: usize,
+    pub(crate) events: f64,
+    pub(crate) time: f64,
+}
+
+impl WindowSummary {
     /// The exposure series.
-    pub series: usize,
+    #[must_use]
+    pub const fn series(&self) -> usize {
+        self.series
+    }
+
     /// The window within the series.
-    pub window: usize,
+    #[must_use]
+    pub const fn window(&self) -> usize {
+        self.window
+    }
+
     /// The people with observed time in the window.
-    pub cases: usize,
+    #[must_use]
+    pub const fn cases(&self) -> usize {
+        self.cases
+    }
+
     /// The people with observed time in the window, at least one event and
     /// observed time outside the window too, who carry information about it.
-    pub informative_cases: usize,
+    #[must_use]
+    pub const fn informative_cases(&self) -> usize {
+        self.informative_cases
+    }
+
     /// The events in the window.
-    pub events: f64,
+    #[must_use]
+    pub const fn events(&self) -> f64 {
+        self.events
+    }
+
     /// The observed time in the window.
-    pub time: f64,
+    #[must_use]
+    pub const fn time(&self) -> f64 {
+        self.time
+    }
 }
 
 impl Pieces {

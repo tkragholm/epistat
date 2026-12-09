@@ -167,19 +167,46 @@ pub enum MsProfile<'a> {
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct CumulativeHazards {
+    pub(crate) transitions: Vec<(u32, u32)>,
+    pub(crate) n_states: u32,
+    pub(crate) time: Vec<f64>,
+    pub(crate) cumulative_hazard: Vec<Vec<f64>>,
+    pub(crate) covariance: Option<Vec<Covariance>>,
+}
+
+impl CumulativeHazards {
     /// The transitions, from state and to state, in the order of the model.
-    pub transitions: Vec<(u32, u32)>,
+    #[must_use]
+    pub fn transitions(&self) -> &[(u32, u32)] {
+        &self.transitions
+    }
+
     /// The number of states, the codes being `1..=n_states`.
-    pub n_states: u32,
+    #[must_use]
+    pub const fn n_states(&self) -> u32 {
+        self.n_states
+    }
+
     /// The event times of every transition, ascending, and the last time of
     /// follow-up when it is later than the last event.
-    pub time: Vec<f64>,
+    #[must_use]
+    pub fn time(&self) -> &[f64] {
+        &self.time
+    }
+
     /// The cumulative hazard of each transition at each time, by transition.
-    pub cumulative_hazard: Vec<Vec<f64>>,
+    #[must_use]
+    pub fn cumulative_hazard(&self) -> &[Vec<f64>] {
+        &self.cumulative_hazard
+    }
+
     /// The covariance of the cumulative hazards at each time, one matrix over
     /// the transitions for each entry of `time`, in the order of
     /// `transitions`. `None` without variances.
-    pub covariance: Option<Vec<Covariance>>,
+    #[must_use]
+    pub fn covariance(&self) -> Option<&[Covariance]> {
+        self.covariance.as_deref()
+    }
 }
 
 impl CumulativeHazards {

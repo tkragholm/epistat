@@ -123,10 +123,22 @@ impl Default for TimeFix {
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct FixedTimes {
+    pub(crate) start: Option<Vec<f64>>,
+    pub(crate) stop: Vec<f64>,
+}
+
+impl FixedTimes {
     /// The start times, or `None` when the input had none.
-    pub start: Option<Vec<f64>>,
+    #[must_use]
+    pub fn start(&self) -> Option<&[f64]> {
+        self.start.as_deref()
+    }
+
     /// The stop times.
-    pub stop: Vec<f64>,
+    #[must_use]
+    pub fn stop(&self) -> &[f64] {
+        &self.stop
+    }
 }
 
 

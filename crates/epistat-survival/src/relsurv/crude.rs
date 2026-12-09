@@ -22,32 +22,89 @@ pub(crate) use engine::*;
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct CrudeMortality {
+    pub(crate) stratum: u32,
+    pub(crate) times: Vec<f64>,
+    pub(crate) disease: Vec<f64>,
+    pub(crate) disease_variance: Vec<f64>,
+    pub(crate) other: Vec<f64>,
+    pub(crate) other_variance: Vec<f64>,
+    pub(crate) disease_limits: Vec<(f64, f64)>,
+    pub(crate) other_limits: Vec<(f64, f64)>,
+    pub(crate) survival: Vec<f64>,
+    pub(crate) n_at_risk: Vec<f64>,
+    pub(crate) events: Vec<f64>,
+}
+
+impl CrudeMortality {
     /// The caller's code of the stratum, 0 when the data has no strata.
-    pub stratum: u32,
+    #[must_use]
+    pub const fn stratum(&self) -> u32 {
+        self.stratum
+    }
+
     /// The distinct exit times.
-    pub times: Vec<f64>,
+    #[must_use]
+    pub fn times(&self) -> &[f64] {
+        &self.times
+    }
+
     /// The probability of having died of the disease by each time, the
     /// cumulative excess hazard weighted by the observed survival.
-    pub disease: Vec<f64>,
+    #[must_use]
+    pub fn disease(&self) -> &[f64] {
+        &self.disease
+    }
+
     /// Its variance. The variance is a weighted sum of squares updated by
     /// recurrence, so rounding can take it below 0; such a value is
     /// reported as 0.
-    pub disease_variance: Vec<f64>,
+    #[must_use]
+    pub fn disease_variance(&self) -> &[f64] {
+        &self.disease_variance
+    }
+
     /// The probability of having died of other causes, at the population's
     /// rates, by each time.
-    pub other: Vec<f64>,
+    #[must_use]
+    pub fn other(&self) -> &[f64] {
+        &self.other
+    }
+
     /// Its variance, below 0 only by rounding and then reported as 0.
-    pub other_variance: Vec<f64>,
+    #[must_use]
+    pub fn other_variance(&self) -> &[f64] {
+        &self.other_variance
+    }
+
     /// The normal limits of `disease`, `estimate -/+ z se`.
-    pub disease_limits: Vec<(f64, f64)>,
+    #[must_use]
+    pub fn disease_limits(&self) -> &[(f64, f64)] {
+        &self.disease_limits
+    }
+
     /// The normal limits of `other`.
-    pub other_limits: Vec<(f64, f64)>,
+    #[must_use]
+    pub fn other_limits(&self) -> &[(f64, f64)] {
+        &self.other_limits
+    }
+
     /// The observed survival of Kaplan and Meier, `1 - disease - other`.
-    pub survival: Vec<f64>,
+    #[must_use]
+    pub fn survival(&self) -> &[f64] {
+        &self.survival
+    }
+
     /// The number at risk at each time.
-    pub n_at_risk: Vec<f64>,
+    #[must_use]
+    pub fn n_at_risk(&self) -> &[f64] {
+        &self.n_at_risk
+    }
+
     /// The number of deaths at each time.
-    pub events: Vec<f64>,
+    #[must_use]
+    pub fn events(&self) -> &[f64] {
+        &self.events
+    }
 }
 
 

@@ -49,55 +49,159 @@ pub enum Group {
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 pub struct CaseMixRow {
+    pub(crate) level: u32,
+    pub(crate) age: f64,
+    pub(crate) status: Standardisation,
+    pub(crate) n: [usize; 2],
+    pub(crate) events: [usize; 2],
+    pub(crate) reference_events: [usize; 2],
+    pub(crate) incidence: [f64; 2],
+    pub(crate) difference: Replicated,
+    pub(crate) risk_ratio: Replicated,
+    pub(crate) own_mix_difference: Replicated,
+    pub(crate) standardised_difference: Replicated,
+    pub(crate) standardised_risk_ratio: Replicated,
+    pub(crate) gap: Replicated,
+    pub(crate) case_mix: Replicated,
+    pub(crate) within_group: Replicated,
+    pub(crate) case_mix_share: Replicated,
+    pub(crate) ratio_to_reference: Replicated,
+    pub(crate) standardised_ratio_to_reference: Replicated,
+}
+
+impl CaseMixRow {
     /// The level.
-    pub level: u32,
+    #[must_use]
+    pub const fn level(&self) -> u32 {
+        self.level
+    }
+
     /// The age.
-    pub age: f64,
+    #[must_use]
+    pub const fn age(&self) -> f64 {
+        self.age
+    }
+
     /// Whether the level is standardised.
-    pub status: Standardisation,
+    #[must_use]
+    pub const fn status(&self) -> Standardisation {
+        self.status
+    }
+
     /// The level's exposed and comparator people with positive weight.
-    pub n: [usize; 2],
+    #[must_use]
+    pub const fn n(&self) -> [usize; 2] {
+        self.n
+    }
+
     /// Events of the cause at or before the age in the level's exposed and
     /// comparator arms, unweighted.
-    pub events: [usize; 2],
+    #[must_use]
+    pub const fn events(&self) -> [usize; 2] {
+        self.events
+    }
+
     /// The same for the reference level.
-    pub reference_events: [usize; 2],
+    #[must_use]
+    pub const fn reference_events(&self) -> [usize; 2] {
+        self.reference_events
+    }
+
     /// `F_E,k` and `F_C,k` at the age.
-    pub incidence: [f64; 2],
+    #[must_use]
+    pub const fn incidence(&self) -> [f64; 2] {
+        self.incidence
+    }
+
     /// `RD_k`.
-    pub difference: Replicated,
+    #[must_use]
+    pub const fn difference(&self) -> &Replicated {
+        &self.difference
+    }
+
     /// `RR_k`, undefined where the comparator incidence is not positive.
-    pub risk_ratio: Replicated,
+    #[must_use]
+    pub const fn risk_ratio(&self) -> &Replicated {
+        &self.risk_ratio
+    }
+
     /// `E_k`, the difference at the level's own mix.
-    pub own_mix_difference: Replicated,
+    #[must_use]
+    pub const fn own_mix_difference(&self) -> &Replicated {
+        &self.own_mix_difference
+    }
+
     /// `E*_k`, the difference at the reference's mix.
-    pub standardised_difference: Replicated,
+    #[must_use]
+    pub const fn standardised_difference(&self) -> &Replicated {
+        &self.standardised_difference
+    }
+
     /// `RR*_k`.
-    pub standardised_risk_ratio: Replicated,
+    #[must_use]
+    pub const fn standardised_risk_ratio(&self) -> &Replicated {
+        &self.standardised_risk_ratio
+    }
+
     /// `E_k - E_r`.
-    pub gap: Replicated,
+    #[must_use]
+    pub const fn gap(&self) -> &Replicated {
+        &self.gap
+    }
+
     /// The case-mix part of the gap.
-    pub case_mix: Replicated,
+    #[must_use]
+    pub const fn case_mix(&self) -> &Replicated {
+        &self.case_mix
+    }
+
     /// The part of the gap within groups.
-    pub within_group: Replicated,
+    #[must_use]
+    pub const fn within_group(&self) -> &Replicated {
+        &self.within_group
+    }
+
     /// The case-mix part over the gap, undefined where the gap is 0.
-    pub case_mix_share: Replicated,
+    #[must_use]
+    pub const fn case_mix_share(&self) -> &Replicated {
+        &self.case_mix_share
+    }
+
     /// `RR_k / RR_r`.
-    pub ratio_to_reference: Replicated,
+    #[must_use]
+    pub const fn ratio_to_reference(&self) -> &Replicated {
+        &self.ratio_to_reference
+    }
+
     /// `RR*_k / RR_r`.
-    pub standardised_ratio_to_reference: Replicated,
+    #[must_use]
+    pub const fn standardised_ratio_to_reference(&self) -> &Replicated {
+        &self.standardised_ratio_to_reference
+    }
 }
 
 /// The result of [`case_mix`].
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 pub struct CaseMix {
+    pub(crate) rows: Vec<CaseMixRow>,
+    pub(crate) groups: Vec<(u32, Group)>,
+}
+
+impl CaseMix {
     /// Per level, the reference first and the others in ascending code, one
     /// row per age at which the level has an estimate, in ascending age.
-    pub rows: Vec<CaseMixRow>,
+    #[must_use]
+    pub fn rows(&self) -> &[CaseMixRow] {
+        &self.rows
+    }
+
     /// The group of each mix code that the exposed of a standardised level
     /// carry, in ascending code.
-    pub groups: Vec<(u32, Group)>,
+    #[must_use]
+    pub fn groups(&self) -> &[(u32, Group)] {
+        &self.groups
+    }
 }
 
 impl CaseMix {

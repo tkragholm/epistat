@@ -53,39 +53,108 @@ pub(crate) use engine::*;
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct PathCurve {
+    pub(crate) id: u32,
+    pub(crate) time: Vec<f64>,
+    pub(crate) stratum: Vec<Option<u32>>,
+    pub(crate) n_risk: Vec<f64>,
+    pub(crate) n_event: Vec<f64>,
+    pub(crate) n_censor: Vec<f64>,
+    pub(crate) cumulative_hazard: Vec<f64>,
+    pub(crate) survival: Vec<f64>,
+    pub(crate) se: Option<Vec<f64>>,
+    pub(crate) lower: Option<Vec<Option<f64>>>,
+    pub(crate) upper: Option<Vec<Option<f64>>>,
+}
+
+impl PathCurve {
     /// The subject.
-    pub id: u32,
+    #[must_use]
+    pub const fn id(&self) -> u32 {
+        self.id
+    }
+
     /// The times, ascending when the intervals are in order.
-    pub time: Vec<f64>,
+    #[must_use]
+    pub fn time(&self) -> &[f64] {
+        &self.time
+    }
+
     /// The caller's code of the stratum each time is read from, `None`
     /// without strata.
-    pub stratum: Vec<Option<u32>>,
+    #[must_use]
+    pub fn stratum(&self) -> &[Option<u32>] {
+        &self.stratum
+    }
+
     /// The sum of the case weights at risk at each time, in its stratum.
-    pub n_risk: Vec<f64>,
+    #[must_use]
+    pub fn n_risk(&self) -> &[f64] {
+        &self.n_risk
+    }
+
     /// The sum of the case weights of the events at each time.
-    pub n_event: Vec<f64>,
+    #[must_use]
+    pub fn n_event(&self) -> &[f64] {
+        &self.n_event
+    }
+
     /// The sum of the case weights that leave without the event.
-    pub n_censor: Vec<f64>,
+    #[must_use]
+    pub fn n_censor(&self) -> &[f64] {
+        &self.n_censor
+    }
+
     /// The cumulative hazard.
-    pub cumulative_hazard: Vec<f64>,
+    #[must_use]
+    pub fn cumulative_hazard(&self) -> &[f64] {
+        &self.cumulative_hazard
+    }
+
     /// The survival.
-    pub survival: Vec<f64>,
+    #[must_use]
+    pub fn survival(&self) -> &[f64] {
+        &self.survival
+    }
+
     /// The standard error of the cumulative hazard, that is of `log S`.
-    pub se: Option<Vec<f64>>,
+    #[must_use]
+    pub fn se(&self) -> Option<&[f64]> {
+        self.se.as_deref()
+    }
+
     /// The lower confidence limit, `None` where it is undefined.
-    pub lower: Option<Vec<Option<f64>>>,
+    #[must_use]
+    pub fn lower(&self) -> Option<&[Option<f64>]> {
+        self.lower.as_deref()
+    }
+
     /// The upper confidence limit.
-    pub upper: Option<Vec<Option<f64>>>,
+    #[must_use]
+    pub fn upper(&self) -> Option<&[Option<f64>]> {
+        self.upper.as_deref()
+    }
 }
 
 /// The curves of [`survfit_paths`], one per subject in order of first appearance.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct PathCurves {
+    pub(crate) strata: Vec<Option<u32>>,
+    pub(crate) curves: Vec<PathCurve>,
+}
+
+impl PathCurves {
     /// The caller's code of each stratum, `None` without strata.
-    pub strata: Vec<Option<u32>>,
+    #[must_use]
+    pub fn strata(&self) -> &[Option<u32>] {
+        &self.strata
+    }
+
     /// One curve per subject.
-    pub curves: Vec<PathCurve>,
+    #[must_use]
+    pub fn curves(&self) -> &[PathCurve] {
+        &self.curves
+    }
 }
 
 

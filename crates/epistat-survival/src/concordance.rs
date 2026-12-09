@@ -402,28 +402,67 @@ impl Default for ConcordanceOptions {
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]
 pub struct PairCounts {
+    pub(crate) concordant: f64,
+    pub(crate) discordant: f64,
+    pub(crate) tied_x: f64,
+    pub(crate) tied_y: f64,
+    pub(crate) tied_xy: f64,
+}
+
+impl PairCounts {
     /// Pairs where the death had the smaller score, or the larger when the
     /// orientation is reversed.
-    pub concordant: f64,
+    #[must_use]
+    pub const fn concordant(&self) -> f64 {
+        self.concordant
+    }
+
     /// Pairs where the death had the larger score, or the smaller when the
     /// orientation is reversed.
-    pub discordant: f64,
+    #[must_use]
+    pub const fn discordant(&self) -> f64 {
+        self.discordant
+    }
+
     /// Comparable pairs with equal scores.
-    pub tied_x: f64,
+    #[must_use]
+    pub const fn tied_x(&self) -> f64 {
+        self.tied_x
+    }
+
     /// Pairs of deaths at one time with different scores.
-    pub tied_y: f64,
+    #[must_use]
+    pub const fn tied_y(&self) -> f64 {
+        self.tied_y
+    }
+
     /// Pairs of deaths at one time with equal scores.
-    pub tied_xy: f64,
+    #[must_use]
+    pub const fn tied_xy(&self) -> f64 {
+        self.tied_xy
+    }
 }
 
 /// The counts of one stratum, labelled by the caller's stratum code.
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]
 pub struct StratumCounts {
+    pub(crate) code: u32,
+    pub(crate) counts: PairCounts,
+}
+
+impl StratumCounts {
     /// The caller's code of the stratum.
-    pub code: u32,
+    #[must_use]
+    pub const fn code(&self) -> u32 {
+        self.code
+    }
+
     /// Its counts.
-    pub counts: PairCounts,
+    #[must_use]
+    pub const fn counts(&self) -> PairCounts {
+        self.counts
+    }
 }
 
 /// The concordance of a score with the outcome, as `concordance` reports
@@ -431,27 +470,69 @@ pub struct StratumCounts {
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct ConcordanceFit {
+    pub(crate) counts: PairCounts,
+    pub(crate) concordance: Option<f64>,
+    pub(crate) variance: Option<f64>,
+    pub(crate) cox_variance: Option<f64>,
+    pub(crate) strata: Vec<StratumCounts>,
+    pub(crate) influence: Option<Influence>,
+    pub(crate) n_rows: usize,
+    pub(crate) n_used: usize,
+}
+
+impl ConcordanceFit {
     /// The counts over all strata.
-    pub counts: PairCounts,
+    #[must_use]
+    pub const fn counts(&self) -> PairCounts {
+        self.counts
+    }
+
     /// The concordance, `None` when no pair is comparable.
-    pub concordance: Option<f64>,
+    #[must_use]
+    pub const fn concordance(&self) -> Option<f64> {
+        self.concordance
+    }
+
     /// The infinitesimal jackknife variance of the concordance, `None` when
     /// it was not asked for or no pair is comparable.
-    pub variance: Option<f64>,
+    #[must_use]
+    pub const fn variance(&self) -> Option<f64> {
+        self.variance
+    }
+
     /// The variance from the Cox score statistic, `None` as `variance`.
-    pub cox_variance: Option<f64>,
+    #[must_use]
+    pub const fn cox_variance(&self) -> Option<f64> {
+        self.cox_variance
+    }
+
     /// The counts of each stratum with a used row, in the order of the
     /// caller's codes. Empty without a stratum column.
-    pub strata: Vec<StratumCounts>,
+    #[must_use]
+    pub fn strata(&self) -> &[StratumCounts] {
+        &self.strata
+    }
+
     /// The influence function of the concordance, per row: `n` times the
     /// `dfbeta` of `concordance`, keyed by the rows of the data, zero for
     /// rows not used. Its rule is that of `variance`, which it reproduces with
     /// the data's clusters. `None` unless asked for.
-    pub influence: Option<Influence>,
+    #[must_use]
+    pub const fn influence(&self) -> Option<&Influence> {
+        self.influence.as_ref()
+    }
+
     /// The number of rows given.
-    pub n_rows: usize,
+    #[must_use]
+    pub const fn n_rows(&self) -> usize {
+        self.n_rows
+    }
+
     /// The number of rows of positive weight.
-    pub n_used: usize,
+    #[must_use]
+    pub const fn n_used(&self) -> usize {
+        self.n_used
+    }
 }
 
 /// The ranks, times and weights of one stratum, as contiguous columns.

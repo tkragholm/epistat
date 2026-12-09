@@ -415,26 +415,15 @@ impl Default for CoxSurvfitOptions {
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct StratumBaseline {
-    /// The caller's code of the stratum, `None` without strata.
-    pub code: Option<u32>,
-    /// The distinct event times.
-    pub time: Vec<f64>,
-    /// The sum of the case weights of the events at each time.
-    pub n_events: Vec<f64>,
-    /// The sum of the case weights of the rows at risk at each time.
-    pub n_risk: Vec<f64>,
-    /// The increment of the cumulative hazard at each time.
-    pub hazard: Vec<f64>,
-    /// The cumulative hazard `H(t)` at each time.
-    pub cumulative_hazard: Vec<f64>,
-    /// The sum of `v(s)` up to each time: the variance of the cumulative
-    /// hazard if the coefficients were known.
-    pub cumulative_variance: Vec<f64>,
-    /// The sum of `xbar(s)` up to each time, `p` values per time.
-    pub cumulative_xbar: Vec<f64>,
-    /// The sum of the case weights of the rows that leave the risk set at each
-    /// time without the event, the rows of other causes included.
-    pub n_censor: Vec<f64>,
+    pub(crate) code: Option<u32>,
+    pub(crate) time: Vec<f64>,
+    pub(crate) n_events: Vec<f64>,
+    pub(crate) n_risk: Vec<f64>,
+    pub(crate) hazard: Vec<f64>,
+    pub(crate) cumulative_hazard: Vec<f64>,
+    pub(crate) cumulative_variance: Vec<f64>,
+    pub(crate) cumulative_xbar: Vec<f64>,
+    pub(crate) n_censor: Vec<f64>,
     // The increments behind the cumulative sums, for curves that add them
     // over a covariate path, and the Kalbfleisch-Prentice log increments
     // (empty unless that curve was asked for).
@@ -442,6 +431,64 @@ pub struct StratumBaseline {
     xbar_increment: Vec<f64>,
     log_km: Vec<f64>,
     cumulative_log_km: Vec<f64>,
+}
+
+impl StratumBaseline {
+    /// The caller's code of the stratum, `None` without strata.
+    #[must_use]
+    pub const fn code(&self) -> Option<u32> {
+        self.code
+    }
+
+    /// The distinct event times.
+    #[must_use]
+    pub fn time(&self) -> &[f64] {
+        &self.time
+    }
+
+    /// The sum of the case weights of the events at each time.
+    #[must_use]
+    pub fn n_events(&self) -> &[f64] {
+        &self.n_events
+    }
+
+    /// The sum of the case weights of the rows at risk at each time.
+    #[must_use]
+    pub fn n_risk(&self) -> &[f64] {
+        &self.n_risk
+    }
+
+    /// The increment of the cumulative hazard at each time.
+    #[must_use]
+    pub fn hazard(&self) -> &[f64] {
+        &self.hazard
+    }
+
+    /// The cumulative hazard `H(t)` at each time.
+    #[must_use]
+    pub fn cumulative_hazard(&self) -> &[f64] {
+        &self.cumulative_hazard
+    }
+
+    /// The sum of `v(s)` up to each time: the variance of the cumulative
+    /// hazard if the coefficients were known.
+    #[must_use]
+    pub fn cumulative_variance(&self) -> &[f64] {
+        &self.cumulative_variance
+    }
+
+    /// The sum of `xbar(s)` up to each time, `p` values per time.
+    #[must_use]
+    pub fn cumulative_xbar(&self) -> &[f64] {
+        &self.cumulative_xbar
+    }
+
+    /// The sum of the case weights of the rows that leave the risk set at each
+    /// time without the event, the rows of other causes included.
+    #[must_use]
+    pub fn n_censor(&self) -> &[f64] {
+        &self.n_censor
+    }
 }
 
 impl StratumBaseline {
@@ -455,21 +502,53 @@ impl StratumBaseline {
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct BaselineHazard {
-    /// One entry per stratum in the order of the codes, one entry without strata.
-    pub strata: Vec<StratumBaseline>,
-    /// The reference `c` of the covariates.
-    pub centre: Vec<f64>,
-    /// The weighted mean of the offsets `o_c`, 0 without an offset.
-    pub offset_centre: f64,
-    /// The form of the hazard.
-    pub hazard_type: CoxHazardType,
-    /// `exp(-c' beta)`, the factor from the centred baseline to the baseline
-    /// of a subject with every covariate 0 (`centered = FALSE`).
-    pub uncentring_factor: f64,
-    /// The weighted rows used, `n_used` of the data.
-    pub n_used: usize,
+    pub(crate) strata: Vec<StratumBaseline>,
+    pub(crate) centre: Vec<f64>,
+    pub(crate) offset_centre: f64,
+    pub(crate) hazard_type: CoxHazardType,
+    pub(crate) uncentring_factor: f64,
+    pub(crate) n_used: usize,
     beta: Vec<f64>,
     variance: Vec<f64>,
+}
+
+impl BaselineHazard {
+    /// One entry per stratum in the order of the codes, one entry without strata.
+    #[must_use]
+    pub fn strata(&self) -> &[StratumBaseline] {
+        &self.strata
+    }
+
+    /// The reference `c` of the covariates.
+    #[must_use]
+    pub fn centre(&self) -> &[f64] {
+        &self.centre
+    }
+
+    /// The weighted mean of the offsets `o_c`, 0 without an offset.
+    #[must_use]
+    pub const fn offset_centre(&self) -> f64 {
+        self.offset_centre
+    }
+
+    /// The form of the hazard.
+    #[must_use]
+    pub const fn hazard_type(&self) -> CoxHazardType {
+        self.hazard_type
+    }
+
+    /// `exp(-c' beta)`, the factor from the centred baseline to the baseline
+    /// of a subject with every covariate 0 (`centered = FALSE`).
+    #[must_use]
+    pub const fn uncentring_factor(&self) -> f64 {
+        self.uncentring_factor
+    }
+
+    /// The weighted rows used, `n_used` of the data.
+    #[must_use]
+    pub const fn n_used(&self) -> usize {
+        self.n_used
+    }
 }
 
 impl BaselineHazard {
@@ -519,74 +598,179 @@ impl BaselineHazard {
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct CoxPrediction {
+    pub(crate) fit: Vec<f64>,
+    pub(crate) se: Option<Vec<f64>>,
+}
+
+impl CoxPrediction {
     /// The predicted value of each row.
-    pub fit: Vec<f64>,
+    #[must_use]
+    pub fn fit(&self) -> &[f64] {
+        &self.fit
+    }
+
     /// The standard error of each row when `se` is computed.
-    pub se: Option<Vec<f64>>,
+    #[must_use]
+    pub fn se(&self) -> Option<&[f64]> {
+        self.se.as_deref()
+    }
 }
 
 /// The result of [`predict_terms`].
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct TermsPrediction {
+    pub(crate) fit: Vec<f64>,
+    pub(crate) se: Option<Vec<f64>>,
+    pub(crate) n_terms: usize,
+    pub(crate) constant: f64,
+}
+
+impl TermsPrediction {
     /// Row-major, one row per row and one column per group.
-    pub fit: Vec<f64>,
+    #[must_use]
+    pub fn fit(&self) -> &[f64] {
+        &self.fit
+    }
+
     /// The standard errors laid out as `fit`, when requested.
-    pub se: Option<Vec<f64>>,
+    #[must_use]
+    pub fn se(&self) -> Option<&[f64]> {
+        self.se.as_deref()
+    }
+
     /// The number of groups.
-    pub n_terms: usize,
+    #[must_use]
+    pub const fn n_terms(&self) -> usize {
+        self.n_terms
+    }
+
     /// `sum of beta_a mean_a`, the constant `predict.coxph` returns as an
     /// attribute: the linear predictor is the sum of the terms plus this
     /// plus the offset, less the reference.
-    pub constant: f64,
+    #[must_use]
+    pub const fn constant(&self) -> f64 {
+        self.constant
+    }
 }
 
 /// The times of the curves of one stratum.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct CurveTimes {
+    pub(crate) code: Option<u32>,
+    pub(crate) time: Vec<f64>,
+    pub(crate) n_risk: Vec<f64>,
+    pub(crate) n_event: Vec<f64>,
+    pub(crate) n_censor: Vec<f64>,
+}
+
+impl CurveTimes {
     /// The caller's code of the stratum, `None` without strata.
-    pub code: Option<u32>,
+    #[must_use]
+    pub const fn code(&self) -> Option<u32> {
+        self.code
+    }
+
     /// The distinct event times, ascending.
-    pub time: Vec<f64>,
+    #[must_use]
+    pub fn time(&self) -> &[f64] {
+        &self.time
+    }
+
     /// The sum of the case weights of the rows at risk.
-    pub n_risk: Vec<f64>,
+    #[must_use]
+    pub fn n_risk(&self) -> &[f64] {
+        &self.n_risk
+    }
+
     /// The sum of the case weights of the events.
-    pub n_event: Vec<f64>,
+    #[must_use]
+    pub fn n_event(&self) -> &[f64] {
+        &self.n_event
+    }
+
     /// The sum of the case weights of the rows that leave without the event.
-    pub n_censor: Vec<f64>,
+    #[must_use]
+    pub fn n_censor(&self) -> &[f64] {
+        &self.n_censor
+    }
 }
 
 /// The curve of one row of new data.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct RowCurve {
+    pub(crate) stratum: Option<u32>,
+    pub(crate) cumulative_hazard: Vec<f64>,
+    pub(crate) survival: Vec<f64>,
+    pub(crate) se: Option<Vec<f64>>,
+    pub(crate) lower: Option<Vec<Option<f64>>>,
+    pub(crate) upper: Option<Vec<Option<f64>>>,
+/// The position of the stratum in [`SurvCurves::strata`].
+    slot: usize,
+}
+
+impl RowCurve {
     /// The caller's code of the stratum of the row, `None` without strata.
     /// [`SurvCurves::times_of`] gives the times of the curve.
-    pub stratum: Option<u32>,
+    #[must_use]
+    pub const fn stratum(&self) -> Option<u32> {
+        self.stratum
+    }
+
     /// The cumulative hazard `theta H(t)` at the times of the stratum.
-    pub cumulative_hazard: Vec<f64>,
+    #[must_use]
+    pub fn cumulative_hazard(&self) -> &[f64] {
+        &self.cumulative_hazard
+    }
+
     /// `exp(-cumulative_hazard)`, or the Kalbfleisch-Prentice estimate
     /// `exp(theta sum of l)` of [`CurveType::KalbfleischPrentice`].
-    pub survival: Vec<f64>,
+    #[must_use]
+    pub fn survival(&self) -> &[f64] {
+        &self.survival
+    }
+
     /// The standard error of the cumulative hazard, that is of `log S`.
-    pub se: Option<Vec<f64>>,
+    #[must_use]
+    pub fn se(&self) -> Option<&[f64]> {
+        self.se.as_deref()
+    }
+
     /// The lower confidence limit, `None` where it is undefined.
-    pub lower: Option<Vec<Option<f64>>>,
+    #[must_use]
+    pub fn lower(&self) -> Option<&[Option<f64>]> {
+        self.lower.as_deref()
+    }
+
     /// The upper confidence limit.
-    pub upper: Option<Vec<Option<f64>>>,
-    /// The position of the stratum in [`SurvCurves::strata`].
-    slot: usize,
+    #[must_use]
+    pub fn upper(&self) -> Option<&[Option<f64>]> {
+        self.upper.as_deref()
+    }
 }
 
 /// The curves of [`survfit`], one per row of the new data.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct SurvCurves {
+    pub(crate) strata: Vec<CurveTimes>,
+    pub(crate) curves: Vec<RowCurve>,
+}
+
+impl SurvCurves {
     /// The times of every stratum.
-    pub strata: Vec<CurveTimes>,
+    #[must_use]
+    pub fn strata(&self) -> &[CurveTimes] {
+        &self.strata
+    }
+
     /// One curve per row of new data, in order.
-    pub curves: Vec<RowCurve>,
+    #[must_use]
+    pub fn curves(&self) -> &[RowCurve] {
+        &self.curves
+    }
 }
 
 impl SurvCurves {

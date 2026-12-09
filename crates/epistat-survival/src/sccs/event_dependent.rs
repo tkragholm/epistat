@@ -95,28 +95,64 @@ impl Default for EventDependentOptions {
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub struct EventDependentFit {
-    /// The coefficients: the exposure columns, then the age bands after the
-    /// first. `None` for all when the last fit has no estimate or a column is
-    /// aliased.
-    pub coefficients: Vec<Option<f64>>,
-    /// The sandwich covariance, `p` by `p`, `None` without estimate.
-    pub covariance: Covariance,
-    /// The square roots of its diagonal.
-    pub se: Vec<Option<f64>>,
-    /// The number of exposure columns, before the age columns.
-    pub n_exposure_columns: usize,
-    /// The cases.
-    pub n_cases: usize,
-    /// The doses dropped because they come after the case's event.
-    pub n_doses_after_event: usize,
-    /// The strata at each level of the stack, level 0 first.
-    pub n_strata_by_level: Vec<usize>,
-    /// The outer iterations.
+    pub(crate) coefficients: Vec<Option<f64>>,
+    pub(crate) covariance: Covariance,
+    pub(crate) se: Vec<Option<f64>>,
+    pub(crate) n_exposure_columns: usize,
+    pub(crate) n_cases: usize,
+    pub(crate) n_doses_after_event: usize,
+    pub(crate) n_strata_by_level: Vec<usize>,
+/// The outer iterations.
     pub(crate) iterations: usize,
-    /// Whether the outer iteration met its tolerance within the limit.
+/// Whether the outer iteration met its tolerance within the limit.
     pub(crate) converged: bool,
-    /// The convergence of the outer iteration and of the last fit.
+/// The convergence of the outer iteration and of the last fit.
     pub(crate) diagnostics: Diagnostics,
+}
+
+impl EventDependentFit {
+    /// The estimated coefficients, on the scale of the linear predictor,
+    /// `None` for an aliased column.
+    #[must_use]
+    pub fn estimates(&self) -> &[Option<f64>] {
+        &self.coefficients
+    }
+
+    /// The sandwich covariance, `p` by `p`, `None` without estimate.
+    #[must_use]
+    pub const fn covariance(&self) -> &Covariance {
+        &self.covariance
+    }
+
+    /// The square roots of its diagonal.
+    #[must_use]
+    pub fn se(&self) -> &[Option<f64>] {
+        &self.se
+    }
+
+    /// The number of exposure columns, before the age columns.
+    #[must_use]
+    pub const fn n_exposure_columns(&self) -> usize {
+        self.n_exposure_columns
+    }
+
+    /// The cases.
+    #[must_use]
+    pub const fn n_cases(&self) -> usize {
+        self.n_cases
+    }
+
+    /// The doses dropped because they come after the case's event.
+    #[must_use]
+    pub const fn n_doses_after_event(&self) -> usize {
+        self.n_doses_after_event
+    }
+
+    /// The strata at each level of the stack, level 0 first.
+    #[must_use]
+    pub fn n_strata_by_level(&self) -> &[usize] {
+        &self.n_strata_by_level
+    }
 }
 
 /// One piece of a case.

@@ -44,10 +44,22 @@ impl StratumWeightOptions {
 #[derive(Clone, Debug, Default, PartialEq)]
 #[non_exhaustive]
 pub struct StratumWeightDraws {
+    pub(crate) fixed: Vec<Option<f64>>,
+    pub(crate) recomputed: Vec<Option<f64>>,
+}
+
+impl StratumWeightDraws {
     /// With the baseline weights times the cluster draw.
-    pub fixed: Vec<Option<f64>>,
+    #[must_use]
+    pub fn fixed(&self) -> &[Option<f64>] {
+        &self.fixed
+    }
+
     /// With the stratum weights recomputed from the draw.
-    pub recomputed: Vec<Option<f64>>,
+    #[must_use]
+    pub fn recomputed(&self) -> &[Option<f64>] {
+        &self.recomputed
+    }
 }
 
 /// One arm: its rows in time order, grouped into distinct times.

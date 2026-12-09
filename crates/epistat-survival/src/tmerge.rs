@@ -308,36 +308,100 @@ pub enum Kind {
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct Variable {
+    pub(crate) name: String,
+    pub(crate) kind: Kind,
+    pub(crate) values: Vec<Option<f64>>,
+}
+
+impl Variable {
     /// The name given at the first operation.
-    pub name: String,
+    #[must_use]
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
     /// Covariate or event.
-    pub kind: Kind,
+    #[must_use]
+    pub const fn kind(&self) -> Kind {
+        self.kind
+    }
+
     /// One value per output row.
-    pub values: Vec<Option<f64>>,
+    #[must_use]
+    pub fn values(&self) -> &[Option<f64>] {
+        &self.values
+    }
 }
 
 /// How the observations of one operation fell against the intervals.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Counts {
+    pub(crate) early: usize,
+    pub(crate) late: usize,
+    pub(crate) gap: usize,
+    pub(crate) within: usize,
+    pub(crate) boundary: usize,
+    pub(crate) leading: usize,
+    pub(crate) trailing: usize,
+    pub(crate) tied: usize,
+    pub(crate) missid: usize,
+}
+
+impl Counts {
     /// Before the first interval of the subject.
-    pub early: usize,
+    #[must_use]
+    pub const fn early(&self) -> usize {
+        self.early
+    }
+
     /// After the last interval.
-    pub late: usize,
+    #[must_use]
+    pub const fn late(&self) -> usize {
+        self.late
+    }
+
     /// In a gap between intervals.
-    pub gap: usize,
+    #[must_use]
+    pub const fn gap(&self) -> usize {
+        self.gap
+    }
+
     /// Strictly inside an interval.
-    pub within: usize,
+    #[must_use]
+    pub const fn within(&self) -> usize {
+        self.within
+    }
+
     /// At the join of two touching intervals.
-    pub boundary: usize,
+    #[must_use]
+    pub const fn boundary(&self) -> usize {
+        self.boundary
+    }
+
     /// At the start of an interval that does not touch the one before.
-    pub leading: usize,
+    #[must_use]
+    pub const fn leading(&self) -> usize {
+        self.leading
+    }
+
     /// At the stop of an interval that the next does not touch.
-    pub trailing: usize,
+    #[must_use]
+    pub const fn trailing(&self) -> usize {
+        self.trailing
+    }
+
     /// Observations whose subject and time repeat those of the one before.
-    pub tied: usize,
+    #[must_use]
+    pub const fn tied(&self) -> usize {
+        self.tied
+    }
+
     /// Observations whose id is not in the base table.
-    pub missid: usize,
+    #[must_use]
+    pub const fn missid(&self) -> usize {
+        self.missid
+    }
 }
 
 /// Start-stop data being built.

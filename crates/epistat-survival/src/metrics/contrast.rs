@@ -52,20 +52,57 @@ pub(crate) use engine::*;
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct ScoreContrast {
+    pub(crate) times: Vec<f64>,
+    pub(crate) difference: Vec<Option<f64>>,
+    pub(crate) se: Vec<Option<f64>>,
+    pub(crate) lower: Vec<Option<f64>>,
+    pub(crate) upper: Vec<Option<f64>>,
+    pub(crate) p_value: Vec<Option<f64>>,
+    pub(crate) n_used: usize,
+}
+
+impl ScoreContrast {
     /// The times.
-    pub times: Vec<f64>,
+    #[must_use]
+    pub fn times(&self) -> &[f64] {
+        &self.times
+    }
+
     /// The model minus the reference.
-    pub difference: Vec<Option<f64>>,
+    #[must_use]
+    pub fn difference(&self) -> &[Option<f64>] {
+        &self.difference
+    }
+
     /// The standard error of the difference.
-    pub se: Vec<Option<f64>>,
+    #[must_use]
+    pub fn se(&self) -> &[Option<f64>] {
+        &self.se
+    }
+
     /// The lower confidence limit.
-    pub lower: Vec<Option<f64>>,
+    #[must_use]
+    pub fn lower(&self) -> &[Option<f64>] {
+        &self.lower
+    }
+
     /// The upper confidence limit.
-    pub upper: Vec<Option<f64>>,
+    #[must_use]
+    pub fn upper(&self) -> &[Option<f64>] {
+        &self.upper
+    }
+
     /// The p-value of the Wald test of a difference of 0.
-    pub p_value: Vec<Option<f64>>,
+    #[must_use]
+    pub fn p_value(&self) -> &[Option<f64>] {
+        &self.p_value
+    }
+
     /// The number of rows of positive weight.
-    pub n_used: usize,
+    #[must_use]
+    pub const fn n_used(&self) -> usize {
+        self.n_used
+    }
 }
 
 

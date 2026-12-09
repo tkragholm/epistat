@@ -221,18 +221,40 @@ impl Ncc {
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct InclusionProbabilities {
+    pub(crate) probability: Vec<f64>,
+    pub(crate) case_rows: Vec<u32>,
+    pub(crate) risk_set_size: Vec<usize>,
+    pub(crate) sampling_probability: Vec<f64>,
+}
+
+impl InclusionProbabilities {
     /// The probability of each person of the cohort that they were sampled as
     /// a control for at least one case, 1 for a case. A person who is at risk
     /// at no case time has 0.
-    pub probability: Vec<f64>,
+    #[must_use]
+    pub fn probability(&self) -> &[f64] {
+        &self.probability
+    }
+
     /// The rows of the cases in ascending order.
-    pub case_rows: Vec<u32>,
+    #[must_use]
+    pub fn case_rows(&self) -> &[u32] {
+        &self.case_rows
+    }
+
     /// The size `n_j` of the risk set of each case, in the order of
     /// `case_rows`, the case itself included.
-    pub risk_set_size: Vec<usize>,
+    #[must_use]
+    pub fn risk_set_size(&self) -> &[usize] {
+        &self.risk_set_size
+    }
+
     /// The probability `m / (n_j - 1)` that a given other member of the risk set
     /// is sampled for each case, in the order of `case_rows`.
-    pub sampling_probability: Vec<f64>,
+    #[must_use]
+    pub fn sampling_probability(&self) -> &[f64] {
+        &self.sampling_probability
+    }
 }
 
 /// A sum with its rounding error.
@@ -377,13 +399,30 @@ fn weighted_data<'a>(
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct NccBaseline {
+    pub(crate) times: Vec<f64>,
+    pub(crate) cumulative_hazard: Vec<f64>,
+    pub(crate) last_time: f64,
+}
+
+impl NccBaseline {
     /// The distinct event times in ascending order.
-    pub times: Vec<f64>,
+    #[must_use]
+    pub fn times(&self) -> &[f64] {
+        &self.times
+    }
+
     /// The cumulative hazard at each of them.
-    pub cumulative_hazard: Vec<f64>,
+    #[must_use]
+    pub fn cumulative_hazard(&self) -> &[f64] {
+        &self.cumulative_hazard
+    }
+
     /// The largest exit time among the rows of the fit. The baseline is not
     /// known after it.
-    pub last_time: f64,
+    #[must_use]
+    pub const fn last_time(&self) -> f64 {
+        self.last_time
+    }
 }
 
 

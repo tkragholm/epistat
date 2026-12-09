@@ -988,23 +988,60 @@ fn rate_tolerance(opts: &MultistateOptions, rows: usize, states: usize) -> Resul
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct OccupationEstimate {
+    pub(crate) probabilities: Vec<f64>,
+    pub(crate) at_risk: Vec<f64>,
+    pub(crate) at_risk_by_state: Vec<f64>,
+    pub(crate) initial: Vec<f64>,
+    pub(crate) n_states: usize,
+    pub(crate) n_rows: usize,
+    pub(crate) n_used: usize,
+}
+
+impl OccupationEstimate {
     /// `time * state`, row-major: the probability of each state after each
     /// time. State `k` is status code `k + 1`.
-    pub probabilities: Vec<f64>,
+    #[must_use]
+    pub fn probabilities(&self) -> &[f64] {
+        &self.probabilities
+    }
+
     /// The total weight at risk at each time.
-    pub at_risk: Vec<f64>,
+    #[must_use]
+    pub fn at_risk(&self) -> &[f64] {
+        &self.at_risk
+    }
+
     /// `time * state`, row-major: the weight at risk in each state at each
     /// time, the rows in the state whose interval covers the time.
-    pub at_risk_by_state: Vec<f64>,
+    #[must_use]
+    pub fn at_risk_by_state(&self) -> &[f64] {
+        &self.at_risk_by_state
+    }
+
     /// The distribution over the states before the first time, as given or as
     /// formed from the opening rows.
-    pub initial: Vec<f64>,
+    #[must_use]
+    pub fn initial(&self) -> &[f64] {
+        &self.initial
+    }
+
     /// The number of states, `n_codes` of the data.
-    pub n_states: usize,
+    #[must_use]
+    pub const fn n_states(&self) -> usize {
+        self.n_states
+    }
+
     /// The number of rows of the data, including rows of weight 0.
-    pub n_rows: usize,
+    #[must_use]
+    pub const fn n_rows(&self) -> usize {
+        self.n_rows
+    }
+
     /// The number of rows of positive weight, which are the rows used.
-    pub n_used: usize,
+    #[must_use]
+    pub const fn n_used(&self) -> usize {
+        self.n_used
+    }
 }
 
 impl OccupationEstimate {
@@ -1021,19 +1058,46 @@ impl OccupationEstimate {
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct Replicates {
+    pub(crate) values: Vec<f64>,
+    pub(crate) n_replicates: usize,
+    pub(crate) n_states: usize,
+    pub(crate) n_rows: usize,
+    pub(crate) n_used: usize,
+}
+
+impl Replicates {
     /// The replicates concatenated in replicate order. Without horizons each is
     /// `time * state`, the occupation probabilities. With horizons each is
     /// `horizon * state`, the restricted expected time in each state from the
     /// origin to the horizon.
-    pub values: Vec<f64>,
+    #[must_use]
+    pub fn values(&self) -> &[f64] {
+        &self.values
+    }
+
     /// The number of replicates.
-    pub n_replicates: usize,
+    #[must_use]
+    pub const fn n_replicates(&self) -> usize {
+        self.n_replicates
+    }
+
     /// The number of states, `n_codes` of the data.
-    pub n_states: usize,
+    #[must_use]
+    pub const fn n_states(&self) -> usize {
+        self.n_states
+    }
+
     /// The number of rows of the data, including rows of weight 0.
-    pub n_rows: usize,
+    #[must_use]
+    pub const fn n_rows(&self) -> usize {
+        self.n_rows
+    }
+
     /// The number of rows of positive weight, which are the rows used.
-    pub n_used: usize,
+    #[must_use]
+    pub const fn n_used(&self) -> usize {
+        self.n_used
+    }
 }
 
 /// What the data give the shared code, once checked: the ranks of the states,
@@ -1230,47 +1294,118 @@ impl OccupationVarianceOptions {
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct OccupationVariance {
+    pub(crate) probabilities: Vec<f64>,
+    pub(crate) se: Vec<f64>,
+    pub(crate) transitions: Vec<(u32, u32)>,
+    pub(crate) cumhaz: Vec<f64>,
+    pub(crate) se_cumhaz: Vec<f64>,
+    pub(crate) se_time: Vec<f64>,
+    pub(crate) se_initial: Vec<f64>,
+    pub(crate) horizons: Vec<f64>,
+    pub(crate) se_rmean: Vec<f64>,
+    pub(crate) n_states: usize,
+    pub(crate) n_clusters: usize,
+    pub(crate) clusters: Vec<u32>,
+    pub(crate) influence_times: Vec<f64>,
+    pub(crate) influence: Option<Influence>,
+    pub(crate) n_rows: usize,
+    pub(crate) n_used: usize,
+}
+
+impl OccupationVariance {
     /// `time * state`, row-major: the probability of each state after each
     /// time, from the recursion the standard errors come from. It equals
     /// [`OccupationEstimate::probabilities`] up to rounding, and is the estimate the
     /// errors belong to.
-    pub probabilities: Vec<f64>,
+    #[must_use]
+    pub fn probabilities(&self) -> &[f64] {
+        &self.probabilities
+    }
+
     /// `time * state`, row-major: the standard error of the probability of each
     /// state, `fit$std.err` of `survfit`.
-    pub se: Vec<f64>,
+    #[must_use]
+    pub fn se(&self) -> &[f64] {
+        &self.se
+    }
+
     /// The transitions that occur among the rows used, as `(from, to)` ranks of
     /// states, ordered by `to` and then `from`, the order of the columns of
     /// `fit$cumhaz`. A move to the state the row is in is a transition. `survfit`
     /// also has a column for a transition seen only in rows of weight 0, which
     /// is not used here.
-    pub transitions: Vec<(u32, u32)>,
+    #[must_use]
+    pub fn transitions(&self) -> &[(u32, u32)] {
+        &self.transitions
+    }
+
     /// `time * transition`: the cumulative hazard of each transition.
-    pub cumhaz: Vec<f64>,
+    #[must_use]
+    pub fn cumhaz(&self) -> &[f64] {
+        &self.cumhaz
+    }
+
     /// `time * transition`: its standard error, `fit$std.chaz`.
-    pub se_cumhaz: Vec<f64>,
+    #[must_use]
+    pub fn se_cumhaz(&self) -> &[f64] {
+        &self.se_cumhaz
+    }
+
     /// `time * state`: the standard error of the restricted time in each state
     /// from `origin` to each time, `fit$std.auc`. It is exact when `times`
     /// holds every event time.
-    pub se_time: Vec<f64>,
+    #[must_use]
+    pub fn se_time(&self) -> &[f64] {
+        &self.se_time
+    }
+
     /// The standard error of each state's initial probability, 0 when the
     /// initial distribution is given.
-    pub se_initial: Vec<f64>,
+    #[must_use]
+    pub fn se_initial(&self) -> &[f64] {
+        &self.se_initial
+    }
+
     /// The horizons of [`OccupationVarianceOptions::horizons`].
-    pub horizons: Vec<f64>,
+    #[must_use]
+    pub fn horizons(&self) -> &[f64] {
+        &self.horizons
+    }
+
     /// `horizon * state`: the standard error of the restricted time in each
     /// state from the origin to the horizon, the `se(rmean)` that
     /// `summary(fit, rmean = horizon)` gives for a `fit` made with
     /// `influence = TRUE`.
-    pub se_rmean: Vec<f64>,
+    #[must_use]
+    pub fn se_rmean(&self) -> &[f64] {
+        &self.se_rmean
+    }
+
     /// The number of states.
-    pub n_states: usize,
+    #[must_use]
+    pub const fn n_states(&self) -> usize {
+        self.n_states
+    }
+
     /// The number of clusters, the cluster column or else the ids, among the
     /// rows used.
-    pub n_clusters: usize,
+    #[must_use]
+    pub const fn n_clusters(&self) -> usize {
+        self.n_clusters
+    }
+
     /// The caller's code of each cluster, ascending.
-    pub clusters: Vec<u32>,
+    #[must_use]
+    pub fn clusters(&self) -> &[u32] {
+        &self.clusters
+    }
+
     /// The times of [`OccupationVarianceOptions::influence_times`].
-    pub influence_times: Vec<f64>,
+    #[must_use]
+    pub fn influence_times(&self) -> &[f64] {
+        &self.influence_times
+    }
+
     /// The influence function of each cluster on the probability of each
     /// state at the influence times, per cluster, with the codes of `clusters`
     /// as units: column `t * n_states + s` is state `s` at influence time `t`.
@@ -1280,11 +1415,22 @@ pub struct OccupationVariance {
     /// gives up to rounding. Only the times asked for are kept, since all of
     /// them would hold `clusters * times * states` values. `None` without
     /// influence times.
-    pub influence: Option<Influence>,
+    #[must_use]
+    pub const fn influence(&self) -> Option<&Influence> {
+        self.influence.as_ref()
+    }
+
     /// The number of rows of the data, including rows of weight 0.
-    pub n_rows: usize,
+    #[must_use]
+    pub const fn n_rows(&self) -> usize {
+        self.n_rows
+    }
+
     /// The number of rows of positive weight, which are the rows used.
-    pub n_used: usize,
+    #[must_use]
+    pub const fn n_used(&self) -> usize {
+        self.n_used
+    }
 }
 
 impl OccupationVariance {

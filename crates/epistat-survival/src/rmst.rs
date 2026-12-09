@@ -334,30 +334,87 @@ impl Rmst {
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct GroupRmst {
+    pub(crate) group: String,
+    pub(crate) n: usize,
+    pub(crate) rmst: f64,
+    pub(crate) se: Option<f64>,
+    pub(crate) rmst_lower: Option<f64>,
+    pub(crate) rmst_upper: Option<f64>,
+    pub(crate) rmtl: f64,
+    pub(crate) rmtl_lower: Option<f64>,
+    pub(crate) rmtl_upper: Option<f64>,
+    pub(crate) last_time: f64,
+    pub(crate) ends_in_event: bool,
+}
+
+impl GroupRmst {
     /// The label of the arm.
-    pub group: String,
+    #[must_use]
+    pub fn group(&self) -> &str {
+        &self.group
+    }
+
     /// The number of rows used in the group.
-    pub n: usize,
+    #[must_use]
+    pub const fn n(&self) -> usize {
+        self.n
+    }
+
     /// The restricted mean survival time.
-    pub rmst: f64,
+    #[must_use]
+    pub const fn rmst(&self) -> f64 {
+        self.rmst
+    }
+
     /// Its standard error, which is also that of the time lost, `None` where
     /// it is undefined.
-    pub se: Option<f64>,
+    #[must_use]
+    pub const fn se(&self) -> Option<f64> {
+        self.se
+    }
+
     /// The lower confidence limit of the restricted mean survival time.
-    pub rmst_lower: Option<f64>,
+    #[must_use]
+    pub const fn rmst_lower(&self) -> Option<f64> {
+        self.rmst_lower
+    }
+
     /// The upper confidence limit of the restricted mean survival time.
-    pub rmst_upper: Option<f64>,
+    #[must_use]
+    pub const fn rmst_upper(&self) -> Option<f64> {
+        self.rmst_upper
+    }
+
     /// The restricted mean time lost, `tau - rmst`.
-    pub rmtl: f64,
+    #[must_use]
+    pub const fn rmtl(&self) -> f64 {
+        self.rmtl
+    }
+
     /// The lower confidence limit of the time lost.
-    pub rmtl_lower: Option<f64>,
+    #[must_use]
+    pub const fn rmtl_lower(&self) -> Option<f64> {
+        self.rmtl_lower
+    }
+
     /// The upper confidence limit of the time lost.
-    pub rmtl_upper: Option<f64>,
+    #[must_use]
+    pub const fn rmtl_upper(&self) -> Option<f64> {
+        self.rmtl_upper
+    }
+
     /// The last time of the group's curve.
-    pub last_time: f64,
+    #[must_use]
+    pub const fn last_time(&self) -> f64 {
+        self.last_time
+    }
+
     /// Whether every row at the last time has the event, so that the curve is
     /// determined beyond it.
-    pub ends_in_event: bool,
+    #[must_use]
+    pub const fn ends_in_event(&self) -> bool {
+        self.ends_in_event
+    }
 }
 
 /// The restricted means of two arms and their contrast, as `rmst2` reports
@@ -650,50 +707,133 @@ pub enum RmstEffect {
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct RmstRegression {
-    /// The effect modelled.
-    pub effect: RmstEffect,
-    /// The horizon used.
-    pub tau: f64,
-    /// The largest horizon the data determine, see [`RmstHorizon::Largest`].
-    pub tau_largest: f64,
-    /// The coefficients: the intercept, the arm and then the covariates.
-    pub coefficients: Vec<f64>,
-    /// Their standard errors.
-    pub se: Vec<Option<f64>>,
-    /// The covariance matrix, `p` by `p`.
-    pub covariance: Covariance,
-    /// `coefficient / se`.
-    pub z: Vec<Option<f64>>,
-    /// The two-sided normal p-value of each coefficient.
-    pub p_value: Vec<Option<f64>>,
+    pub(crate) effect: RmstEffect,
+    pub(crate) tau: f64,
+    pub(crate) tau_largest: f64,
+    pub(crate) coefficients: Vec<f64>,
+    pub(crate) se: Vec<Option<f64>>,
+    pub(crate) covariance: Covariance,
+    pub(crate) z: Vec<Option<f64>>,
+    pub(crate) p_value: Vec<Option<f64>>,
+    pub(crate) ratio: Option<Vec<f64>>,
+    pub(crate) lower: Vec<Option<f64>>,
+    pub(crate) upper: Vec<Option<f64>>,
+    pub(crate) level: Level,
+    pub(crate) n_used: usize,
+    pub(crate) n_rows: usize,
+/// The convergence of the weighted fit, which a fit that did not
+/// converge never reaches.
+    pub(crate) diagnostics: epistat_core::Diagnostics,
+}
+
+impl RmstRegression {
+    /// The estimated coefficients, on the scale of the linear predictor.
+    #[must_use]
+    pub fn estimates(&self) -> &[f64] {
+        &self.coefficients
+    }
+
     /// `exp(coefficient)` for a ratio, `None` for a difference.
-    pub ratio: Option<Vec<f64>>,
+    #[must_use]
+    pub fn ratios(&self) -> Option<&[f64]> {
+        self.ratio.as_deref()
+    }
+
+    /// The effect modelled.
+    #[must_use]
+    pub const fn effect(&self) -> RmstEffect {
+        self.effect
+    }
+
+    /// The horizon used.
+    #[must_use]
+    pub const fn tau(&self) -> f64 {
+        self.tau
+    }
+
+    /// The largest horizon the data determine, see [`RmstHorizon::Largest`].
+    #[must_use]
+    pub const fn tau_largest(&self) -> f64 {
+        self.tau_largest
+    }
+
+    /// Their standard errors.
+    #[must_use]
+    pub fn se(&self) -> &[Option<f64>] {
+        &self.se
+    }
+
+    /// The covariance matrix, `p` by `p`.
+    #[must_use]
+    pub const fn covariance(&self) -> &Covariance {
+        &self.covariance
+    }
+
+    /// `coefficient / se`.
+    #[must_use]
+    pub fn z(&self) -> &[Option<f64>] {
+        &self.z
+    }
+
+    /// The two-sided normal p-value of each coefficient.
+    #[must_use]
+    pub fn p_value(&self) -> &[Option<f64>] {
+        &self.p_value
+    }
+
     /// The lower limit, on the scale of the ratio for a ratio and of the
     /// coefficient for a difference.
-    pub lower: Vec<Option<f64>>,
+    #[must_use]
+    pub fn lower(&self) -> &[Option<f64>] {
+        &self.lower
+    }
+
     /// The upper limit, on the same scale.
-    pub upper: Vec<Option<f64>>,
-    /// The confidence level of the limits.
-    pub level: Level,
+    #[must_use]
+    pub fn upper(&self) -> &[Option<f64>] {
+        &self.upper
+    }
+
     /// The number of rows used.
-    pub n_used: usize,
+    #[must_use]
+    pub const fn n_used(&self) -> usize {
+        self.n_used
+    }
+
     /// The number of rows given.
-    pub n_rows: usize,
-    /// The convergence of the weighted fit, which a fit that did not
-    /// converge never reaches.
-    pub(crate) diagnostics: epistat_core::Diagnostics,
+    #[must_use]
+    pub const fn n_rows(&self) -> usize {
+        self.n_rows
+    }
 }
 
 /// The three effects of `rmst2` with covariates.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct AdjustedRmst {
+    pub(crate) difference: RmstRegression,
+    pub(crate) ratio: RmstRegression,
+    pub(crate) loss_ratio: RmstRegression,
+}
+
+impl AdjustedRmst {
     /// The difference of restricted mean survival times.
-    pub difference: RmstRegression,
+    #[must_use]
+    pub const fn difference(&self) -> &RmstRegression {
+        &self.difference
+    }
+
     /// The ratio of restricted mean survival times.
-    pub ratio: RmstRegression,
+    #[must_use]
+    pub const fn ratio(&self) -> &RmstRegression {
+        &self.ratio
+    }
+
     /// The ratio of restricted mean times lost.
-    pub loss_ratio: RmstRegression,
+    #[must_use]
+    pub const fn loss_ratio(&self) -> &RmstRegression {
+        &self.loss_ratio
+    }
 }
 
 

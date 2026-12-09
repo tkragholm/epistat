@@ -303,17 +303,44 @@ fn censoring_curve(time: &[f64], event: &[i32], weight: &[f64]) -> Steps {
 #[derive(Debug, Clone, Default, PartialEq)]
 #[non_exhaustive]
 pub struct FineGrayRows {
+    pub(crate) row: Vec<u32>,
+    pub(crate) start: Vec<f64>,
+    pub(crate) stop: Vec<f64>,
+    pub(crate) status: Vec<i32>,
+    pub(crate) weight: Vec<f64>,
+}
+
+impl FineGrayRows {
     /// The input row each row comes from.
-    pub row: Vec<u32>,
+    #[must_use]
+    pub fn row(&self) -> &[u32] {
+        &self.row
+    }
+
     /// Interval start.
-    pub start: Vec<f64>,
+    #[must_use]
+    pub fn start(&self) -> &[f64] {
+        &self.start
+    }
+
     /// Interval stop.
-    pub stop: Vec<f64>,
+    #[must_use]
+    pub fn stop(&self) -> &[f64] {
+        &self.stop
+    }
+
     /// 1 when the interval ends in the cause of interest, 0 otherwise, the
     /// status of the row as `finegray`'s `fgstatus`.
-    pub status: Vec<i32>,
+    #[must_use]
+    pub fn status(&self) -> &[i32] {
+        &self.status
+    }
+
     /// Weight of the row.
-    pub weight: Vec<f64>,
+    #[must_use]
+    pub fn weight(&self) -> &[f64] {
+        &self.weight
+    }
 }
 
 impl FineGrayRows {

@@ -25,17 +25,44 @@ pub const ICSS: [[f64; 5]; 3] = [
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct StandardisedNet {
+    pub(crate) times: Vec<f64>,
+    pub(crate) survival: Vec<Option<f64>>,
+    pub(crate) se: Vec<Option<f64>>,
+    pub(crate) lower: Vec<Option<f64>>,
+    pub(crate) upper: Vec<Option<f64>>,
+}
+
+impl StandardisedNet {
     /// The times asked for.
-    pub times: Vec<f64>,
+    #[must_use]
+    pub fn times(&self) -> &[f64] {
+        &self.times
+    }
+
     /// The standardised net survival, `None` beyond the last reported time of
     /// a group with a positive weight.
-    pub survival: Vec<Option<f64>>,
+    #[must_use]
+    pub fn survival(&self) -> &[Option<f64>] {
+        &self.survival
+    }
+
     /// Its standard error.
-    pub se: Vec<Option<f64>>,
+    #[must_use]
+    pub fn se(&self) -> &[Option<f64>] {
+        &self.se
+    }
+
     /// The lower limit, `None` where the transform is undefined.
-    pub lower: Vec<Option<f64>>,
+    #[must_use]
+    pub fn lower(&self) -> &[Option<f64>] {
+        &self.lower
+    }
+
     /// The upper limit.
-    pub upper: Vec<Option<f64>>,
+    #[must_use]
+    pub fn upper(&self) -> &[Option<f64>] {
+        &self.upper
+    }
 }
 
 

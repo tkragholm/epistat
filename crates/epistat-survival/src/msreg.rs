@@ -451,15 +451,37 @@ impl fmt::Display for MsregFit {
 /// One transition of the model.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MsTransition {
+    pub(crate) from: u32,
+    pub(crate) to: u32,
+    pub(crate) baseline: usize,
+    pub(crate) n_events: usize,
+}
+
+impl MsTransition {
     /// The state it leaves.
-    pub from: u32,
+    #[must_use]
+    pub const fn from(&self) -> u32 {
+        self.from
+    }
+
     /// The state it enters.
-    pub to: u32,
+    #[must_use]
+    pub const fn to(&self) -> u32 {
+        self.to
+    }
+
     /// The index of its baseline hazard among the baselines of the model, in
     /// the order of the group codes.
-    pub baseline: usize,
+    #[must_use]
+    pub const fn baseline(&self) -> usize {
+        self.baseline
+    }
+
     /// The number of rows of positive weight in which the transition happens.
-    pub n_events: usize,
+    #[must_use]
+    pub const fn n_events(&self) -> usize {
+        self.n_events
+    }
 }
 
 /// A coefficient: a column of the covariates, or the constant 1, in a set of
@@ -550,28 +572,60 @@ impl Default for MsOptions {
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub struct MsModel {
-    /// The transitions, in the order of the state they leave and the state they
-    /// enter.
-    pub transitions: Vec<MsTransition>,
-    /// The terms, one coefficient each, in the order of the columns of the
-    /// fit.
-    pub terms: Vec<MsTerm>,
-    /// The number of states, `n_codes` of the data.
-    pub n_states: u32,
-    /// The Cox fit of the stacked rows. Its coefficients and covariance are by
-    /// term. `n_rows` and `n_used` are those of the data, and the rows of the
-    /// stacked data are counted in [`n_stacked`](Self::n_stacked).
-    pub fit: CoxModelFit,
-    /// The number of rows of the stacked data, a row for each transition that
-    /// leaves the state of a row of positive weight.
-    pub n_stacked: usize,
-    /// The number of subjects.
-    pub n_ids: usize,
+    pub(crate) transitions: Vec<MsTransition>,
+    pub(crate) terms: Vec<MsTerm>,
+    pub(crate) n_states: u32,
+    pub(crate) fit: CoxModelFit,
+    pub(crate) n_stacked: usize,
+    pub(crate) n_ids: usize,
     stacked: SurvBuf,
     design: Mat<f64>,
     n_covariates: usize,
     ties: CoxTies,
     last_time: f64,
+}
+
+impl MsModel {
+    /// The transitions, in the order of the state they leave and the state they
+    /// enter.
+    #[must_use]
+    pub fn transitions(&self) -> &[MsTransition] {
+        &self.transitions
+    }
+
+    /// The terms, one coefficient each, in the order of the columns of the
+    /// fit.
+    #[must_use]
+    pub fn terms(&self) -> &[MsTerm] {
+        &self.terms
+    }
+
+    /// The number of states, `n_codes` of the data.
+    #[must_use]
+    pub const fn n_states(&self) -> u32 {
+        self.n_states
+    }
+
+    /// The Cox fit of the stacked rows. Its coefficients and covariance are by
+    /// term. `n_rows` and `n_used` are those of the data, and the rows of the
+    /// stacked data are counted in [`n_stacked`](Self::n_stacked).
+    #[must_use]
+    pub const fn fit(&self) -> &CoxModelFit {
+        &self.fit
+    }
+
+    /// The number of rows of the stacked data, a row for each transition that
+    /// leaves the state of a row of positive weight.
+    #[must_use]
+    pub const fn n_stacked(&self) -> usize {
+        self.n_stacked
+    }
+
+    /// The number of subjects.
+    #[must_use]
+    pub const fn n_ids(&self) -> usize {
+        self.n_ids
+    }
 }
 
 impl MsModel {

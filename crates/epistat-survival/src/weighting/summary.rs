@@ -4,22 +4,59 @@
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]
 pub struct WeightSummary {
+    pub(crate) n: usize,
+    pub(crate) sum: f64,
+    pub(crate) min: f64,
+    pub(crate) max: f64,
+    pub(crate) mean: f64,
+    pub(crate) coefficient_of_variation: Option<f64>,
+    pub(crate) effective_sample_size: f64,
+}
+
+impl WeightSummary {
     /// The number of weights.
-    pub n: usize,
+    #[must_use]
+    pub const fn n(&self) -> usize {
+        self.n
+    }
+
     /// The sum of the weights.
-    pub sum: f64,
+    #[must_use]
+    pub const fn sum(&self) -> f64 {
+        self.sum
+    }
+
     /// The smallest weight.
-    pub min: f64,
+    #[must_use]
+    pub const fn min(&self) -> f64 {
+        self.min
+    }
+
     /// The largest weight.
-    pub max: f64,
+    #[must_use]
+    pub const fn max(&self) -> f64 {
+        self.max
+    }
+
     /// The mean weight.
-    pub mean: f64,
+    #[must_use]
+    pub const fn mean(&self) -> f64 {
+        self.mean
+    }
+
     /// The standard deviation, with divisor `n - 1`, over the mean. `None`
     /// for fewer than two weights.
-    pub coefficient_of_variation: Option<f64>,
+    #[must_use]
+    pub const fn coefficient_of_variation(&self) -> Option<f64> {
+        self.coefficient_of_variation
+    }
+
     /// Kish's effective sample size `(sum w)^2 / sum w^2`, the size of an
     /// unweighted sample with the same variance of its mean.
-    pub effective_sample_size: f64,
+    #[must_use]
+    pub const fn effective_sample_size(&self) -> f64 {
+        self.effective_sample_size
+    }
 }
 
 impl WeightSummary {

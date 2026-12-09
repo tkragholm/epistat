@@ -191,56 +191,152 @@ impl Default for StandardiseOptions {
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct Standardised {
+    pub(crate) n_levels: usize,
+    pub(crate) n_times: usize,
+    pub(crate) n_rows: usize,
+    pub(crate) n_used: usize,
+    pub(crate) risk: Vec<Option<f64>>,
+    pub(crate) se: Option<Vec<Option<f64>>>,
+    pub(crate) lower: Option<Vec<Option<f64>>>,
+    pub(crate) upper: Option<Vec<Option<f64>>>,
+    pub(crate) covariance: Option<Vec<Covariance>>,
+    pub(crate) level: Level,
+}
+
+impl Standardised {
     /// The number of levels.
-    pub n_levels: usize,
+    #[must_use]
+    pub const fn n_levels(&self) -> usize {
+        self.n_levels
+    }
+
     /// The number of times.
-    pub n_times: usize,
+    #[must_use]
+    pub const fn n_times(&self) -> usize {
+        self.n_times
+    }
+
     /// The rows of the data.
-    pub n_rows: usize,
+    #[must_use]
+    pub const fn n_rows(&self) -> usize {
+        self.n_rows
+    }
+
     /// The rows of positive weight, the population.
-    pub n_used: usize,
+    #[must_use]
+    pub const fn n_used(&self) -> usize {
+        self.n_used
+    }
+
     /// The standardised risk.
-    pub risk: Vec<Option<f64>>,
+    #[must_use]
+    pub fn risk(&self) -> &[Option<f64>] {
+        &self.risk
+    }
+
     /// The standard error, with `se`.
-    pub se: Option<Vec<Option<f64>>>,
+    #[must_use]
+    pub fn se(&self) -> Option<&[Option<f64>]> {
+        self.se.as_deref()
+    }
+
     /// The lower normal limit, with `se`.
-    pub lower: Option<Vec<Option<f64>>>,
+    #[must_use]
+    pub fn lower(&self) -> Option<&[Option<f64>]> {
+        self.lower.as_deref()
+    }
+
     /// The upper normal limit, with `se`.
-    pub upper: Option<Vec<Option<f64>>>,
+    #[must_use]
+    pub fn upper(&self) -> Option<&[Option<f64>]> {
+        self.upper.as_deref()
+    }
+
     /// The covariance of the standardised risks of the levels at each time,
     /// `n_times` matrices of `n_levels` by `n_levels`, with `se`.
-    pub covariance: Option<Vec<Covariance>>,
+    #[must_use]
+    pub fn covariance(&self) -> Option<&[Covariance]> {
+        self.covariance.as_deref()
+    }
+
     /// The confidence level of the limits.
-    pub level: Level,
+    #[must_use]
+    pub const fn level(&self) -> Level {
+        self.level
+    }
 }
 
 /// The risk difference and the risk ratio of two levels at every time.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct StandardiseContrast {
+    pub(crate) difference: Vec<Option<f64>>,
+    pub(crate) ratio: Vec<Option<f64>>,
+    pub(crate) difference_inference: Option<Inference>,
+    pub(crate) ratio_inference: Option<Inference>,
+}
+
+impl StandardiseContrast {
     /// The risk of the first level minus that of the second.
-    pub difference: Vec<Option<f64>>,
+    #[must_use]
+    pub fn difference(&self) -> &[Option<f64>] {
+        &self.difference
+    }
+
     /// The risk of the first level over that of the second, `None` where the
     /// second is 0.
-    pub ratio: Vec<Option<f64>>,
+    #[must_use]
+    pub fn ratio(&self) -> &[Option<f64>] {
+        &self.ratio
+    }
+
     /// Standard errors, limits and p-values, with `se`.
-    pub difference_inference: Option<Inference>,
+    #[must_use]
+    pub const fn difference_inference(&self) -> Option<&Inference> {
+        self.difference_inference.as_ref()
+    }
+
     /// As `difference_inference` for the ratio, tested against 1.
-    pub ratio_inference: Option<Inference>,
+    #[must_use]
+    pub const fn ratio_inference(&self) -> Option<&Inference> {
+        self.ratio_inference.as_ref()
+    }
 }
 
 /// The standard error, limits and p-value of a contrast at every time.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct Inference {
+    pub(crate) se: Vec<Option<f64>>,
+    pub(crate) lower: Vec<Option<f64>>,
+    pub(crate) upper: Vec<Option<f64>>,
+    pub(crate) p_value: Vec<Option<f64>>,
+}
+
+impl Inference {
     /// The standard error.
-    pub se: Vec<Option<f64>>,
+    #[must_use]
+    pub fn se(&self) -> &[Option<f64>] {
+        &self.se
+    }
+
     /// The lower normal limit.
-    pub lower: Vec<Option<f64>>,
+    #[must_use]
+    pub fn lower(&self) -> &[Option<f64>] {
+        &self.lower
+    }
+
     /// The upper normal limit.
-    pub upper: Vec<Option<f64>>,
+    #[must_use]
+    pub fn upper(&self) -> &[Option<f64>] {
+        &self.upper
+    }
+
     /// The two-sided p-value of the Wald test of no effect.
-    pub p_value: Vec<Option<f64>>,
+    #[must_use]
+    pub fn p_value(&self) -> &[Option<f64>] {
+        &self.p_value
+    }
 }
 
 impl Standardised {

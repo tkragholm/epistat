@@ -617,60 +617,156 @@ impl Default for ScoreOptions {
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct ScoreBrier {
+    pub(crate) times: Vec<f64>,
+    pub(crate) brier: Vec<f64>,
+    pub(crate) se: Vec<Option<f64>>,
+    pub(crate) influence: Option<Influence>,
+    pub(crate) n_rows: usize,
+    pub(crate) n_used: usize,
+}
+
+impl ScoreBrier {
     /// The times, as given.
-    pub times: Vec<f64>,
+    #[must_use]
+    pub fn times(&self) -> &[f64] {
+        &self.times
+    }
+
     /// The Brier score.
-    pub brier: Vec<f64>,
+    #[must_use]
+    pub fn brier(&self) -> &[f64] {
+        &self.brier
+    }
+
     /// Its standard error, `None` unless asked for and defined (at least two
     /// rows).
-    pub se: Vec<Option<f64>>,
+    #[must_use]
+    pub fn se(&self) -> &[Option<f64>] {
+        &self.se
+    }
+
     /// The influence function at each time, one column per time, keyed by
     /// the rows of positive weight in the order of the data, on the scale
     /// `sum IF / N` of `Score`. Its rule has the `N - 1` divisor of `se`, which
     /// the variance of a column reproduces. `None` unless asked for.
-    pub influence: Option<Influence>,
+    #[must_use]
+    pub const fn influence(&self) -> Option<&Influence> {
+        self.influence.as_ref()
+    }
+
     /// The number of rows given.
-    pub n_rows: usize,
+    #[must_use]
+    pub const fn n_rows(&self) -> usize {
+        self.n_rows
+    }
+
     /// The number of rows of positive weight.
-    pub n_used: usize,
+    #[must_use]
+    pub const fn n_used(&self) -> usize {
+        self.n_used
+    }
 }
 
 /// The index of prediction accuracy at each time.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct Ipa {
+    pub(crate) times: Vec<f64>,
+    pub(crate) ipa: Vec<Option<f64>>,
+    pub(crate) se: Vec<Option<f64>>,
+}
+
+impl Ipa {
     /// The times, as given.
-    pub times: Vec<f64>,
+    #[must_use]
+    pub fn times(&self) -> &[f64] {
+        &self.times
+    }
+
     /// `1 - B / B_0`, `None` where the null model has score 0.
-    pub ipa: Vec<Option<f64>>,
+    #[must_use]
+    pub fn ipa(&self) -> &[Option<f64>] {
+        &self.ipa
+    }
+
     /// Its standard error, `None` unless both scores kept their influence
     /// functions and it is defined.
-    pub se: Vec<Option<f64>>,
+    #[must_use]
+    pub fn se(&self) -> &[Option<f64>] {
+        &self.se
+    }
 }
 
 /// The area under the ROC curve at each time.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct Auc {
+    pub(crate) times: Vec<f64>,
+    pub(crate) auc: Vec<Option<f64>>,
+    pub(crate) se: Vec<Option<f64>>,
+    pub(crate) n_cases: Vec<usize>,
+    pub(crate) n_survivors: Vec<usize>,
+    pub(crate) n_competing: Vec<usize>,
+    pub(crate) influence: Option<Influence>,
+    pub(crate) n_rows: usize,
+    pub(crate) n_used: usize,
+}
+
+impl Auc {
     /// The times, as given.
-    pub times: Vec<f64>,
+    #[must_use]
+    pub fn times(&self) -> &[f64] {
+        &self.times
+    }
+
     /// The area, `None` where there is no case or no control.
-    pub auc: Vec<Option<f64>>,
+    #[must_use]
+    pub fn auc(&self) -> &[Option<f64>] {
+        &self.auc
+    }
+
     /// Its standard error, `None` unless asked for and defined.
-    pub se: Vec<Option<f64>>,
+    #[must_use]
+    pub fn se(&self) -> &[Option<f64>] {
+        &self.se
+    }
+
     /// The number of cases at each time.
-    pub n_cases: Vec<usize>,
+    #[must_use]
+    pub fn n_cases(&self) -> &[usize] {
+        &self.n_cases
+    }
+
     /// The number of rows still at risk after each time.
-    pub n_survivors: Vec<usize>,
+    #[must_use]
+    pub fn n_survivors(&self) -> &[usize] {
+        &self.n_survivors
+    }
+
     /// The number of rows with a competing event by each time.
-    pub n_competing: Vec<usize>,
+    #[must_use]
+    pub fn n_competing(&self) -> &[usize] {
+        &self.n_competing
+    }
+
     /// The influence function, as for [`Score::influence`], with zeros at a
     /// time without a case or a control.
-    pub influence: Option<Influence>,
+    #[must_use]
+    pub const fn influence(&self) -> Option<&Influence> {
+        self.influence.as_ref()
+    }
+
     /// The number of rows given.
-    pub n_rows: usize,
+    #[must_use]
+    pub const fn n_rows(&self) -> usize {
+        self.n_rows
+    }
+
     /// The number of rows of positive weight.
-    pub n_used: usize,
+    #[must_use]
+    pub const fn n_used(&self) -> usize {
+        self.n_used
+    }
 }
 
 /// The sorted rows and the censoring weights shared by every time.

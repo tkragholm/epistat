@@ -189,14 +189,26 @@ impl Survcheck {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Flagged {
+    pub(crate) rows: Vec<u32>,
+    pub(crate) ids: Vec<u32>,
+/// The id code of the subject of the first row, as the caller gave it.
+    first_id: u32,
+}
+
+impl Flagged {
     /// Row numbers from 0 in the order of the input, ascending. The row is
     /// the one that starts the interval compared with the one before it.
-    pub rows: Vec<u32>,
+    #[must_use]
+    pub fn rows(&self) -> &[u32] {
+        &self.rows
+    }
+
     /// The id codes of the subjects with a flagged row, as the caller gave
     /// them, ascending.
-    pub ids: Vec<u32>,
-    /// The id code of the subject of the first row, as the caller gave it.
-    first_id: u32,
+    #[must_use]
+    pub fn ids(&self) -> &[u32] {
+        &self.ids
+    }
 }
 
 impl Flagged {
@@ -211,35 +223,89 @@ impl Flagged {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Transition {
+    pub(crate) from: u32,
+    pub(crate) to: u32,
+    pub(crate) count: usize,
+}
+
+impl Transition {
     /// The state the row starts in, 0 when it is not given.
-    pub from: u32,
+    #[must_use]
+    pub const fn from(&self) -> u32 {
+        self.from
+    }
+
     /// The status the row ends with, 0 for censored.
-    pub to: u32,
+    #[must_use]
+    pub const fn to(&self) -> u32 {
+        self.to
+    }
+
     /// The number of rows.
-    pub count: usize,
+    #[must_use]
+    pub const fn count(&self) -> usize {
+        self.count
+    }
 }
 
 /// What [`check`](fn@check) found.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct SurvcheckReport {
+    pub(crate) overlap: Flagged,
+    pub(crate) gap: Flagged,
+    pub(crate) jump: Flagged,
+    pub(crate) teleport: Flagged,
+    pub(crate) transitions: Vec<Transition>,
+    pub(crate) istate: Vec<u32>,
+    pub(crate) n_ids: usize,
+}
+
+impl SurvcheckReport {
     /// Rows that start before the row before them stopped.
-    pub overlap: Flagged,
+    #[must_use]
+    pub const fn overlap(&self) -> &Flagged {
+        &self.overlap
+    }
+
     /// Rows that start after the row before them stopped, in the expected
     /// state.
-    pub gap: Flagged,
+    #[must_use]
+    pub const fn gap(&self) -> &Flagged {
+        &self.gap
+    }
+
     /// Rows that start after the row before them stopped, in another state.
-    pub jump: Flagged,
+    #[must_use]
+    pub const fn jump(&self) -> &Flagged {
+        &self.jump
+    }
+
     /// Rows that start when the row before them stopped, in another state.
-    pub teleport: Flagged,
+    #[must_use]
+    pub const fn teleport(&self) -> &Flagged {
+        &self.teleport
+    }
+
     /// The transitions, by `from` and then `to`, with a count above zero.
-    pub transitions: Vec<Transition>,
+    #[must_use]
+    pub fn transitions(&self) -> &[Transition] {
+        &self.transitions
+    }
+
     /// The state each row is in at its start, by row: the state the earlier
     /// rows of the subject led to, or the given `istate` for a subject's
     /// first row. 0 for a first row without one.
-    pub istate: Vec<u32>,
+    #[must_use]
+    pub fn istate(&self) -> &[u32] {
+        &self.istate
+    }
+
     /// The number of distinct ids.
-    pub n_ids: usize,
+    #[must_use]
+    pub const fn n_ids(&self) -> usize {
+        self.n_ids
+    }
 }
 
 impl SurvcheckReport {

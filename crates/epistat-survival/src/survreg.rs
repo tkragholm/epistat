@@ -596,20 +596,68 @@ impl Estimator for Survreg {
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct SurvregFit {
-    /// One coefficient per column of the design, `None` for an aliased column.
-    pub coefficients: Vec<Option<f64>>,
+    pub(crate) coefficients: Vec<Option<f64>>,
+    pub(crate) log_scale: Vec<f64>,
+    pub(crate) scale_estimated: bool,
+    pub(crate) covariance: Covariance,
+    pub(crate) robust_covariance: Covariance,
+    pub(crate) n_clusters: usize,
+    pub(crate) log_likelihood: f64,
+    pub(crate) null_log_likelihood: f64,
+    pub(crate) outer_product_steps: u32,
+    pub(crate) rank: usize,
+    pub(crate) linear_predictors: Vec<f64>,
+    pub(crate) column_means: Vec<f64>,
+    pub(crate) t_df: Option<f64>,
+    pub(crate) n_rows: usize,
+    pub(crate) n_used: usize,
+    pub(crate) distribution: Distribution,
+    pub(crate) n_strata: usize,
+/// Whether the data had a cluster column, which makes the robust
+/// variance the default.
+    pub(crate) clustered: bool,
+/// Whether the case weights were sampling weights, which have no
+/// model-based variance.
+    pub(crate) sampling: bool,
+    pub(crate) naming: Naming,
+    pub(crate) level: Level,
+    pub(crate) diagnostics: Diagnostics,
+/// What a fit made from a table keeps to predict for new rows.
+    pub(crate) basis: Option<Box<TableBasis>>,
+}
+
+impl SurvregFit {
+    /// The estimated coefficients, on the scale of the linear predictor,
+    /// `None` for an aliased column.
+    #[must_use]
+    pub fn estimates(&self) -> &[Option<f64>] {
+        &self.coefficients
+    }
+
     /// The log of the scale of each stratum, one entry when there are no
     /// strata. All equal to the log of the fixed scale when it is fixed.
-    pub log_scale: Vec<f64>,
+    #[must_use]
+    pub fn log_scale(&self) -> &[f64] {
+        &self.log_scale
+    }
+
     /// Whether the scale was estimated. False for a fixed scale, where the
     /// variance has no rows for it.
-    pub scale_estimated: bool,
+    #[must_use]
+    pub const fn scale_estimated(&self) -> bool {
+        self.scale_estimated
+    }
+
     /// The variance matrix over the coefficients and, when the scale is
     /// estimated, the log scales, `q` by `q` with `q` the number of
     /// coefficients plus the number of estimated log scales. `None` in the row
     /// and column of an aliased coefficient, and in every entry when the
     /// information matrix at the estimate is not positive semi-definite.
-    pub covariance: Covariance,
+    #[must_use]
+    pub const fn covariance(&self) -> &Covariance {
+        &self.covariance
+    }
+
     /// The robust (sandwich) variance, laid out as `covariance`: the sum over
     /// the clusters of the products of the cluster totals of the weighted
     /// dfbeta residuals, which is `var` of `survreg(robust = TRUE)`, each row
@@ -617,47 +665,87 @@ pub struct SurvregFit {
     /// model-based one, `naive.var` of `survreg`, and is the one the
     /// residuals use. All entries are `None` when the model-based variance is
     /// not defined.
-    pub robust_covariance: Covariance,
+    #[must_use]
+    pub const fn robust_covariance(&self) -> &Covariance {
+        &self.robust_covariance
+    }
+
     /// The number of clusters of the robust variance: those of the data, or
     /// the rows used when there are none.
-    pub n_clusters: usize,
+    #[must_use]
+    pub const fn n_clusters(&self) -> usize {
+        self.n_clusters
+    }
+
     /// The log likelihood at the estimate, in the density of the times.
-    pub log_likelihood: f64,
+    #[must_use]
+    pub const fn log_likelihood(&self) -> f64 {
+        self.log_likelihood
+    }
+
     /// The log likelihood of the model with an intercept only and the same
     /// distribution and scale structure.
-    pub null_log_likelihood: f64,
+    #[must_use]
+    pub const fn null_log_likelihood(&self) -> f64 {
+        self.null_log_likelihood
+    }
+
     /// The Newton steps taken from the outer product of the row scores.
-    pub outer_product_steps: u32,
+    #[must_use]
+    pub const fn outer_product_steps(&self) -> u32 {
+        self.outer_product_steps
+    }
+
     /// The columns that are not aliased.
-    pub rank: usize,
+    #[must_use]
+    pub const fn rank(&self) -> usize {
+        self.rank
+    }
+
     /// The linear predictor `x'beta` plus the offset of every row of the
     /// data, rows of weight 0 included. Aliased columns are left out.
-    pub linear_predictors: Vec<f64>,
+    #[must_use]
+    pub fn linear_predictors(&self) -> &[f64] {
+        &self.linear_predictors
+    }
+
     /// The unweighted mean of each design column over every row of the data,
     /// `means` of `survreg`, which `type = "terms"` centres on.
-    pub column_means: Vec<f64>,
+    #[must_use]
+    pub fn column_means(&self) -> &[f64] {
+        &self.column_means
+    }
+
     /// The degrees of freedom of the t distribution, when that is the
     /// distribution.
-    pub t_df: Option<f64>,
+    #[must_use]
+    pub const fn t_df(&self) -> Option<f64> {
+        self.t_df
+    }
+
     /// The rows of the data.
-    pub n_rows: usize,
+    #[must_use]
+    pub const fn n_rows(&self) -> usize {
+        self.n_rows
+    }
+
     /// The rows fitted: those with a weight above zero.
-    pub n_used: usize,
+    #[must_use]
+    pub const fn n_used(&self) -> usize {
+        self.n_used
+    }
+
     /// The distribution fitted.
-    pub distribution: Distribution,
+    #[must_use]
+    pub const fn distribution(&self) -> Distribution {
+        self.distribution
+    }
+
     /// The number of strata of the scale, 1 when the data have none.
-    pub n_strata: usize,
-    /// Whether the data had a cluster column, which makes the robust
-    /// variance the default.
-    pub(crate) clustered: bool,
-    /// Whether the case weights were sampling weights, which have no
-    /// model-based variance.
-    pub(crate) sampling: bool,
-    pub(crate) naming: Naming,
-    pub(crate) level: Level,
-    pub(crate) diagnostics: Diagnostics,
-    /// What a fit made from a table keeps to predict for new rows.
-    pub(crate) basis: Option<Box<TableBasis>>,
+    #[must_use]
+    pub const fn n_strata(&self) -> usize {
+        self.n_strata
+    }
 }
 
 impl SurvregFit {

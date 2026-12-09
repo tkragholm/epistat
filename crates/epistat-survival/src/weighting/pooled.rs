@@ -310,43 +310,95 @@ pub(crate) use engine::*;
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub struct PooledIpcw {
-    /// The weight of each row through the row: the product over the rows of its
-    /// subject up to and including it.
-    pub weight: Vec<f64>,
-    /// The weight of each row before it: the product over the earlier rows of
-    /// its subject, 1 for the first.
-    pub weight_before: Vec<f64>,
-    /// Whether each row is a censoring event. All false for treatment weights.
-    pub censored: Vec<bool>,
-    /// The treatment of each row, for treatment weights, otherwise `None`.
-    pub treated: Option<Vec<bool>>,
-    /// The weight through the row before truncation, `None` without truncation.
-    pub untruncated: Option<Vec<f64>>,
-    /// Whether each row is in the fit: not after the first censoring event of its
-    /// subject.
-    pub active: Vec<bool>,
-    /// The fitted probability of censoring, or of treatment, in each row under the
-    /// denominator model.
-    pub probability: Vec<f64>,
-    /// The coefficients of the denominator model.
-    pub coefficients: Vec<f64>,
-    /// The coefficients of the numerator model, `None` without one.
-    pub numerator_coefficients: Option<Vec<f64>>,
-    /// The summary of `weight` over the active rows.
-    pub summary: Option<WeightSummary>,
+    pub(crate) weight: Vec<f64>,
+    pub(crate) weight_before: Vec<f64>,
+    pub(crate) censored: Vec<bool>,
+    pub(crate) treated: Option<Vec<bool>>,
+    pub(crate) untruncated: Option<Vec<f64>>,
+    pub(crate) active: Vec<bool>,
+    pub(crate) probability: Vec<f64>,
+    pub(crate) coefficients: Vec<f64>,
+    pub(crate) numerator_coefficients: Option<Vec<f64>>,
+    pub(crate) summary: Option<WeightSummary>,
     pub(super) numerator_probability: Option<Vec<f64>>,
-    /// Whether the weight through each row, and before it, was set to a limit of
-    /// the truncation.
+/// Whether the weight through each row, and before it, was set to a limit of
+/// the truncation.
     pub(super) clamped: Option<(Vec<bool>, Vec<bool>)>,
-    /// The lower and upper limit of the truncation.
+/// The lower and upper limit of the truncation.
     pub(super) limits: Option<[QuantileLimit; 2]>,
     pub(super) subject: Vec<u32>,
-    /// The rows in the order of their subject and stop.
+/// The rows in the order of their subject and stop.
     pub(super) order: Vec<u32>,
     pub(super) design: Mat<f64>,
     pub(super) numerator_design: Option<Mat<f64>>,
-    /// The source row of each row, when rows with a null were left out.
+/// The source row of each row, when rows with a null were left out.
     pub(super) rows: Option<Vec<usize>>,
+}
+
+impl PooledIpcw {
+    /// The weight of each row through the row: the product over the rows of its
+    /// subject up to and including it.
+    #[must_use]
+    pub fn weight(&self) -> &[f64] {
+        &self.weight
+    }
+
+    /// The weight of each row before it: the product over the earlier rows of
+    /// its subject, 1 for the first.
+    #[must_use]
+    pub fn weight_before(&self) -> &[f64] {
+        &self.weight_before
+    }
+
+    /// Whether each row is a censoring event. All false for treatment weights.
+    #[must_use]
+    pub fn censored(&self) -> &[bool] {
+        &self.censored
+    }
+
+    /// The treatment of each row, for treatment weights, otherwise `None`.
+    #[must_use]
+    pub fn treated(&self) -> Option<&[bool]> {
+        self.treated.as_deref()
+    }
+
+    /// The weight through the row before truncation, `None` without truncation.
+    #[must_use]
+    pub fn untruncated(&self) -> Option<&[f64]> {
+        self.untruncated.as_deref()
+    }
+
+    /// Whether each row is in the fit: not after the first censoring event of its
+    /// subject.
+    #[must_use]
+    pub fn active(&self) -> &[bool] {
+        &self.active
+    }
+
+    /// The fitted probability of censoring, or of treatment, in each row under the
+    /// denominator model.
+    #[must_use]
+    pub fn probability(&self) -> &[f64] {
+        &self.probability
+    }
+
+    /// The coefficients of the denominator model.
+    #[must_use]
+    pub fn estimates(&self) -> &[f64] {
+        &self.coefficients
+    }
+
+    /// The coefficients of the numerator model, `None` without one.
+    #[must_use]
+    pub fn numerator_coefficients(&self) -> Option<&[f64]> {
+        self.numerator_coefficients.as_deref()
+    }
+
+    /// The summary of `weight` over the active rows.
+    #[must_use]
+    pub const fn summary(&self) -> Option<WeightSummary> {
+        self.summary
+    }
 }
 
 impl PooledIpcw {

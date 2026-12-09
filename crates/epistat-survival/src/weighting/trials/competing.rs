@@ -93,17 +93,34 @@ pub(crate) use engine::*;
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct MsmCompeting {
+    pub(crate) event: Msm,
+    pub(crate) competing: Msm,
+    pub(crate) covariance: Covariance,
+}
+
+impl MsmCompeting {
     /// The model of the event, fitted on the rows without the competing event.
-    pub event: Msm,
+    #[must_use]
+    pub const fn event(&self) -> &Msm {
+        &self.event
+    }
+
     /// The model of the competing event, fitted on every row.
-    pub competing: Msm,
+    #[must_use]
+    pub const fn competing(&self) -> &Msm {
+        &self.competing
+    }
+
     /// The clustered covariance of the coefficients of both models,
     /// `(beta, gamma)`, `2p` by `2p`: the event model's `p` coefficients, then
     /// the competing model's. Its diagonal blocks are the covariances of
     /// `event` and `competing`, entry `(i, p + j)` the covariance of the
     /// event model's coefficient `i` with the competing model's coefficient
     /// `j`.
-    pub covariance: Covariance,
+    #[must_use]
+    pub const fn covariance(&self) -> &Covariance {
+        &self.covariance
+    }
 }
 
 
@@ -139,15 +156,37 @@ fn add_information(m: &mut Mat<f64>, x: &[f64], scale: f64) {
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct CompetingIncidence {
+    pub(crate) risk: Vec<f64>,
+    pub(crate) se: Vec<Option<f64>>,
+    pub(crate) competing_risk: Vec<f64>,
+    pub(crate) competing_se: Vec<Option<f64>>,
+}
+
+impl CompetingIncidence {
     /// The risk of the event by each time, in the presence of the competing
     /// event.
-    pub risk: Vec<f64>,
+    #[must_use]
+    pub fn risk(&self) -> &[f64] {
+        &self.risk
+    }
+
     /// The delta-method standard error of `risk`.
-    pub se: Vec<Option<f64>>,
+    #[must_use]
+    pub fn se(&self) -> &[Option<f64>] {
+        &self.se
+    }
+
     /// The risk of the competing event by each time.
-    pub competing_risk: Vec<f64>,
+    #[must_use]
+    pub fn competing_risk(&self) -> &[f64] {
+        &self.competing_risk
+    }
+
     /// The delta-method standard error of `competing_risk`.
-    pub competing_se: Vec<Option<f64>>,
+    #[must_use]
+    pub fn competing_se(&self) -> &[Option<f64>] {
+        &self.competing_se
+    }
 }
 
 

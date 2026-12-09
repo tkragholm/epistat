@@ -148,18 +148,45 @@ pub enum TrialWeightFit {
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct RowWeights {
+    pub(crate) weight: Vec<f64>,
+    pub(crate) numerator_probability: Vec<f64>,
+    pub(crate) denominator_probability: Vec<f64>,
+    pub(crate) numerator_coefficients: Vec<Vec<f64>>,
+    pub(crate) denominator_coefficients: Vec<Vec<f64>>,
+}
+
+impl RowWeights {
     /// The weight of each row.
-    pub weight: Vec<f64>,
+    #[must_use]
+    pub fn weight(&self) -> &[f64] {
+        &self.weight
+    }
+
     /// The probability of the numerator model of each row, of the value 1 of the
     /// response.
-    pub numerator_probability: Vec<f64>,
+    #[must_use]
+    pub fn numerator_probability(&self) -> &[f64] {
+        &self.numerator_probability
+    }
+
     /// The probability of the denominator model of each row.
-    pub denominator_probability: Vec<f64>,
+    #[must_use]
+    pub fn denominator_probability(&self) -> &[f64] {
+        &self.denominator_probability
+    }
+
     /// The coefficients of the numerator models, for the previous treatment 0 and
     /// 1, or one model when pooled.
-    pub numerator_coefficients: Vec<Vec<f64>>,
+    #[must_use]
+    pub fn numerator_coefficients(&self) -> &[Vec<f64>] {
+        &self.numerator_coefficients
+    }
+
     /// The coefficients of the denominator models, as `numerator_coefficients`.
-    pub denominator_coefficients: Vec<Vec<f64>>,
+    #[must_use]
+    pub fn denominator_coefficients(&self) -> &[Vec<f64>] {
+        &self.denominator_coefficients
+    }
 }
 
 fn check_design(name: &'static str, x: MatRef<'_, f64>, n: usize) -> Result<()> {
@@ -337,14 +364,36 @@ fn ratio_weights(
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct Msm {
+    pub(crate) coefficients: Vec<f64>,
+    pub(crate) covariance: Covariance,
+    pub(crate) n_rows: usize,
+    pub(crate) n_persons: usize,
+}
+
+impl Msm {
     /// The coefficients.
-    pub coefficients: Vec<f64>,
+    #[must_use]
+    pub fn estimates(&self) -> &[f64] {
+        &self.coefficients
+    }
+
     /// The covariance of the coefficients clustered by person, `p` by `p`.
-    pub covariance: Covariance,
+    #[must_use]
+    pub const fn covariance(&self) -> &Covariance {
+        &self.covariance
+    }
+
     /// The number of rows.
-    pub n_rows: usize,
+    #[must_use]
+    pub const fn n_rows(&self) -> usize {
+        self.n_rows
+    }
+
     /// The number of persons.
-    pub n_persons: usize,
+    #[must_use]
+    pub const fn n_persons(&self) -> usize {
+        self.n_persons
+    }
 }
 
 impl Msm {
@@ -728,10 +777,22 @@ impl Clustered for TrialStack<'_> {
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct CumulativeIncidence {
+    pub(crate) risk: Vec<f64>,
+    pub(crate) se: Vec<Option<f64>>,
+}
+
+impl CumulativeIncidence {
     /// `1 - mean(prod over s <= t of (1 - p_s))` at each time.
-    pub risk: Vec<f64>,
+    #[must_use]
+    pub fn risk(&self) -> &[f64] {
+        &self.risk
+    }
+
     /// The delta-method standard error at each time.
-    pub se: Vec<Option<f64>>,
+    #[must_use]
+    pub fn se(&self) -> &[Option<f64>] {
+        &self.se
+    }
 }
 
 

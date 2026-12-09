@@ -644,19 +644,51 @@ impl Default for RiskOptions {
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct AbsoluteRisk {
+    pub(crate) n_rows: usize,
+    pub(crate) n_times: usize,
+    pub(crate) risk: Vec<Option<f64>>,
+    pub(crate) se: Option<Vec<Option<f64>>>,
+    pub(crate) lower: Option<Vec<Option<f64>>>,
+    pub(crate) upper: Option<Vec<Option<f64>>>,
+}
+
+impl AbsoluteRisk {
     /// The number of new rows.
-    pub n_rows: usize,
+    #[must_use]
+    pub const fn n_rows(&self) -> usize {
+        self.n_rows
+    }
+
     /// The number of times.
-    pub n_times: usize,
+    #[must_use]
+    pub const fn n_times(&self) -> usize {
+        self.n_times
+    }
+
     /// The absolute risk of the cause.
-    pub risk: Vec<Option<f64>>,
+    #[must_use]
+    pub fn risk(&self) -> &[Option<f64>] {
+        &self.risk
+    }
+
     /// The standard error, with `se`.
-    pub se: Option<Vec<Option<f64>>>,
+    #[must_use]
+    pub fn se(&self) -> Option<&[Option<f64>]> {
+        self.se.as_deref()
+    }
+
     /// The lower confidence limit, with `se` and limits other than
     /// `RiskLimits::None`.
-    pub lower: Option<Vec<Option<f64>>>,
+    #[must_use]
+    pub fn lower(&self) -> Option<&[Option<f64>]> {
+        self.lower.as_deref()
+    }
+
     /// The upper confidence limit.
-    pub upper: Option<Vec<Option<f64>>>,
+    #[must_use]
+    pub fn upper(&self) -> Option<&[Option<f64>]> {
+        self.upper.as_deref()
+    }
 }
 
 impl<'a> CauseSpecificCox<'a> {

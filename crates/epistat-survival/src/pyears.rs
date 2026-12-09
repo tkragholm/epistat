@@ -316,24 +316,61 @@ impl Default for PyearsOptions {
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct PyearsTable {
+    pub(crate) dims: Vec<usize>,
+    pub(crate) person_time: Vec<f64>,
+    pub(crate) n: Vec<u64>,
+    pub(crate) events: Vec<f64>,
+    pub(crate) offtable: f64,
+    pub(crate) n_rows: usize,
+    pub(crate) n_used: usize,
+/// The name and the label of each cell of every dimension, for a table
+/// made by [`Pyears`]; empty on the engine path.
+    labels: Vec<(String, Vec<String>)>,
+}
+
+impl PyearsTable {
     /// The number of cells in each dimension, in the order given. Empty when
     /// no dimension was given, and then there is one cell.
-    pub dims: Vec<usize>,
+    #[must_use]
+    pub fn dims(&self) -> &[usize] {
+        &self.dims
+    }
+
     /// Person-time in each cell, divided by the scale.
-    pub person_time: Vec<f64>,
+    #[must_use]
+    pub fn person_time(&self) -> &[f64] {
+        &self.person_time
+    }
+
     /// The number of rows that contributed time to each cell.
-    pub n: Vec<u64>,
+    #[must_use]
+    pub fn n(&self) -> &[u64] {
+        &self.n
+    }
+
     /// The weighted number of events in each cell.
-    pub events: Vec<f64>,
+    #[must_use]
+    pub fn events(&self) -> &[f64] {
+        &self.events
+    }
+
     /// Person-time that fell outside the table, divided by the scale.
-    pub offtable: f64,
+    #[must_use]
+    pub const fn offtable(&self) -> f64 {
+        self.offtable
+    }
+
     /// The number of rows of the data, including rows of weight 0.
-    pub n_rows: usize,
+    #[must_use]
+    pub const fn n_rows(&self) -> usize {
+        self.n_rows
+    }
+
     /// The number of rows used, those with positive weight.
-    pub n_used: usize,
-    /// The name and the label of each cell of every dimension, for a table
-    /// made by [`Pyears`]; empty on the engine path.
-    labels: Vec<(String, Vec<String>)>,
+    #[must_use]
+    pub const fn n_used(&self) -> usize {
+        self.n_used
+    }
 }
 
 impl fmt::Display for PyearsTable {
