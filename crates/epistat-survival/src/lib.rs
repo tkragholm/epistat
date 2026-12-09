@@ -324,7 +324,7 @@ pub use epistat_core::{
 pub use error::{Error, Result};
 // The specifications of the table door and their fits, at the root as in
 // every crate.
-pub use aalen_johansen::{AalenJohansen, AalenJohansenFit};
+pub use aalen_johansen::{AalenJohansen, AalenJohansenFit, ArmIncidence, ArmIncidenceFit};
 pub use absrisk::{Csc, CscFit};
 pub use apc::{Apc, ApcFit};
 pub use casecohort::{CaseCohort, CaseCohortFit};

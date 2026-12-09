@@ -179,6 +179,8 @@ use crate::survfit::confint::{Scale, limits};
 use crate::timefix::TimeFix;
 
 pub(crate) mod engine;
+mod arms;
+pub use arms::{ArmIncidence, ArmIncidenceFit, ArmIncidenceRow};
 pub(crate) use engine::*;
 
 const CENSORED: i32 = 0;
@@ -1311,6 +1313,8 @@ pub(crate) fn variance_dfbeta(
 /// cells needs. The two modes give different draws, not the same draws at a
 /// different cost.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 #[non_exhaustive]
 pub enum Draw {
     /// Weights over the clusters of each cell, drawn from that cell's seed.
