@@ -279,7 +279,7 @@ pub mod prelude {
     pub use crate::ipw::{self, PropensityInput, PropensityOptions, PropensityWeights};
     pub use crate::positivity::{self, CellInput, OverlapInput, OverlapOptions};
     pub use crate::tmle::survival::{SurvivalGlmInput, SurvivalInput, SurvivalOptions};
-    pub use crate::tmle::{self, Tmle, TmleGlmOptions, TmleOptions};
+    pub use crate::tmle::{self, Tmle, TmleFit};
     pub use crate::{
         Bootstrap, CaseWeights, ClusterRule, Clusters, Contrast, Estimand, Estimate, Influence,
         Level, Seed,

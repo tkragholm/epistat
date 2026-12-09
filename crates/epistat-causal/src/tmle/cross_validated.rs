@@ -51,12 +51,12 @@
 //! [`super::tmle`] on the same predictions, and the two differ in the
 //! variance: the centring within folds and the divisor. With folds of
 //! unequal weight the pooled fluctuation solves the score equation of every
-//! person and the fold means weigh the folds equally, so [`super::Tmle::score`]
+//! person and the fold means weigh the folds equally, so [`super::TmleFit::score`]
 //! of the fold-averaged estimator is not 0 but of the order of the
 //! differences in fold weight times the fold scores.
 //!
 //! The variance treats the predictions as given, which is right for
-//! out-of-fold predictions. [`super::Tmle::initial`] is the fold-averaged
+//! out-of-fold predictions. [`super::TmleFit::initial`] is the fold-averaged
 //! plug-in of the predictions before targeting.
 //!
 //! The reference is the estimator written out in R from the same folds and
@@ -75,7 +75,7 @@
 use epistat_core::Estimand;
 
 use super::{
-    Fluctuation, PlugIn, Targeting, Tmle, TmleInput, TmleOptions, check_propensity, finish,
+    Fluctuation, PlugIn, Settings, Targeting, TmleFit, TmleInput, check_propensity, finish,
     fluctuate, prepare,
 };
 use crate::error::{Error, Result};
@@ -86,7 +86,8 @@ use crate::superlearner::check_given;
 /// out-of-fold predictions, `fold` the fold of each person numbered from 0,
 /// as the module documentation describes.
 ///
-/// The options are those of [`super::tmle`] for the effect in the population.
+/// The options are those of [`super::Tmle::fit_predictions`] for the effect
+/// in the population.
 /// The weights of the input are the case weights of the fluctuation and of
 /// the fold means. [`crate::crossfit::cross_fit`] gives predictions and folds
 /// for it:
@@ -117,9 +118,9 @@ use crate::superlearner::check_given;
 /// };
 /// let glm = GlmLearner::default();
 /// let fitted = cross_fit(&data, &glm, &glm, &CrossFitOptions::new(Folds::drawn(5, Seed(2))))?;
-/// let fit = tmle::cv_tmle(&fitted.input(&data), &fitted.fold, &TmleOptions::default())?;
+/// let fit = Tmle::new(DrEstimand::Ate).fit_cross_validated(&fitted.input(&data), &fitted.fold)?;
 /// assert!(fit.contrast.difference.se.is_some());
-/// # Ok::<(), epistat_causal::Error>(())
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 ///
 /// # Errors
@@ -129,7 +130,7 @@ use crate::superlearner::check_given;
 /// [`Error::Invalid`] for an estimand other than the ATE, fewer than two
 /// folds, a fold number without persons and a fold without persons of
 /// positive weight.
-pub fn cv_tmle(input: &TmleInput<'_>, fold: &[usize], opts: &TmleOptions) -> Result<Tmle> {
+pub(super) fn cv_tmle(input: &TmleInput<'_>, fold: &[usize], opts: &Settings) -> Result<TmleFit> {
     if opts.estimand != Estimand::Ate {
         return Err(Error::invalid(
             "estimand",
@@ -211,7 +212,7 @@ pub fn cv_tmle(input: &TmleInput<'_>, fold: &[usize], opts: &TmleOptions) -> Res
             .collect();
         (mean, influence)
     });
-    let n_trimmed = g
+    let n_truncated = g
         .iter()
         .filter(|&&x| x < p.bound || 1.0 - x < p.bound0)
         .count();
@@ -234,11 +235,11 @@ pub fn cv_tmle(input: &TmleInput<'_>, fold: &[usize], opts: &TmleOptions) -> Res
             s0.into_iter().map(Some).collect(),
         ),
         targeting,
-        n_trimmed,
+        n_truncated,
         rule(p.cluster.is_some()),
         opts,
     )?;
-    Ok(Tmle {
+    Ok(TmleFit {
         fluctuation_root: f.root,
         n_clamped,
         ..result

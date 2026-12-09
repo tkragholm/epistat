@@ -175,15 +175,17 @@ impl PredictionRange {
     }
 }
 
-/// The population a targeted estimate of the ATT or ATC is averaged over.
+/// The persons a targeted estimate of the effect on the treated or on the
+/// controls uses.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum Support {
-    /// The persons of the target whose propensity is within the bounds of
-    /// the propensity, as R's `tmle` restricts them.
+    /// The persons outside the support of the other arm left out, with the
+    /// propensity recalibrated, as R's `tmle` does when each arm keeps more
+    /// than ten persons.
     #[default]
     Restrict,
-    /// Every person of the target.
+    /// Every person.
     All,
 }

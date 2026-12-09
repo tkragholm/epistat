@@ -137,6 +137,8 @@ use crate::stack::{Correction, corrected_influence, fit_influence};
 /// Which variance an estimate carries.
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum Variance {
     /// The variance of the efficient influence function, with the predictions
     /// taken as given.
@@ -412,7 +414,7 @@ impl Aipw {
 }
 
 /// Binomial for an outcome of only 0 and 1, Gaussian otherwise.
-fn default_family(outcome: &[f64]) -> Family {
+pub(crate) fn default_family(outcome: &[f64]) -> Family {
     if is_binary(outcome) {
         Family::Binomial
     } else {

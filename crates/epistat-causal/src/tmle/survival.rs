@@ -502,7 +502,8 @@ pub fn tmle_survival(input: &SurvivalInput<'_>, opts: &SurvivalOptions) -> Resul
             let m = n as f64;
             5.0 / m.sqrt() / m.ln()
         }
-        PropensityBound::At(bounds) => {
+        PropensityBound::At { lower, upper } => {
+            let bounds = crate::tmle::at_bounds(lower, upper)?;
             let (lower, upper) = (bounds.lower(), bounds.upper());
             if (1.0 - lower).to_bits() != upper.to_bits() {
                 return Err(Error::invalid(
@@ -711,7 +712,7 @@ fn predictions(
 
 /// [`tmle_survival`] with the event and censoring hazards and the propensity
 /// from logistic models fitted to the data (see the module documentation), as
-/// [`crate::tmle::tmle_glm`] does for a binary outcome.
+/// [`crate::tmle::Tmle::fit`] does for a binary outcome.
 ///
 /// # Errors
 ///

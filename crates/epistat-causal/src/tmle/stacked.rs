@@ -36,7 +36,7 @@
 //! model and `1 / (Q (1 - Q))` for a linear one, 0 for a prediction at the
 //! outcome bound. The influences of the models' coefficients are `H^-1 U_i`
 //! with the working weights of their last iteration, as `sandwich::estfun`
-//! and `bread` take them and as [`crate::aipw::aipw_glm`] stacks its models.
+//! and `bread` take them and as [`crate::aipw::Aipw::fit`] stacks its models.
 
 use epistat_linalg::{Mat, MatRef};
 
@@ -44,7 +44,7 @@ use super::{Fluctuated, Prepared};
 use crate::shared::compensated;
 use crate::stack::{Correction, corrected_influence};
 
-/// The fitted outcome models of [`super::tmle_glm`] and the influences of
+/// The fitted outcome models of [`super::Tmle::fit_data`] and the influences of
 /// their coefficients, one row per person.
 pub(super) enum Outcome<'a> {
     /// One model on the design with the treatment as its last column.
@@ -59,7 +59,7 @@ pub(super) enum Outcome<'a> {
     },
 }
 
-/// The fitted models of [`super::tmle_glm`].
+/// The fitted models of [`super::Tmle::fit_data`].
 pub(super) struct Models<'a> {
     /// The design of the propensity model.
     pub z: MatRef<'a, f64>,

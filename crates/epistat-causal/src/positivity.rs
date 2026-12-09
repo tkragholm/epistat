@@ -8,7 +8,7 @@
 //! largest value, type 7 quantiles at the probabilities of the options (R's
 //! `quantile` default, unweighted), and the number and weight of persons with
 //! a propensity strictly below and strictly above the bounds of the options,
-//! whom [`crate::aipw::AipwOptions::trim`] with those bounds would remove.
+//! whom [`crate::PropensityRule::Trim`] with those bounds would remove.
 //!
 //! The common support is the interval from the larger of the two arms'
 //! smallest propensities to the smaller of their largest, its ends included,

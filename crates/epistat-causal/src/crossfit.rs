@@ -3,7 +3,7 @@
 //!
 //! # What it computes
 //!
-//! [`crate::aipw::aipw`] and [`crate::tmle::tmle`] take the predictions
+//! [`crate::aipw::Aipw::fit_predictions`] and [`crate::tmle::Tmle::fit_predictions`] take the predictions
 //! `mu1(x) = E[Y | A = 1, X = x]`, `mu0(x)` and the propensity `e(x) = P(A =
 //! 1 | X = x)` and give a variance that treats them as fixed. That variance
 //! is right when the models are fitted to data other than the person's own,
@@ -115,7 +115,7 @@ pub struct CrossFitted {
 }
 
 impl CrossFitted {
-    /// The input of [`crate::aipw::aipw`] and [`crate::tmle::tmle`] with these
+    /// The input of [`crate::aipw::Aipw::fit_predictions`] and [`crate::tmle::Tmle::fit_predictions`] with these
     /// predictions and the outcome, treatment, weights and clusters of
     /// `data`.
     #[must_use]
@@ -167,9 +167,9 @@ impl CrossFitted {
 /// };
 /// let learner = SuperLearner::new(library(), Seed(1));
 /// let fitted = cross_fit(&data, &learner, &learner, &CrossFitOptions::new(Folds::drawn(5, Seed(2))))?;
-/// let fit = aipw::aipw(&fitted.input(&data), &AipwOptions::default())?;
-/// assert!(fit.contrast.difference.se.is_some());
-/// # Ok::<(), epistat_causal::Error>(())
+/// let fit = Aipw::new(DrEstimand::Ate).fit_predictions(&fitted.input(&data))?;
+/// assert!(fit.difference().se.is_some());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 ///
 /// # Errors

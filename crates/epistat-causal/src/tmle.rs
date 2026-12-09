@@ -2,7 +2,7 @@
 //! outcomes, as the R package `tmle` does it. The risk by a time with right
 //! censoring, in discrete time, is in [`survival`]. Cross-validated TMLE, on
 //! predictions from models fitted outside each person's fold, is
-//! [`cv_tmle`].
+//! [`Tmle::fit_cross_validated`].
 //!
 //! # Algorithm
 //!
@@ -17,12 +17,12 @@
 //! `[l, u]` the observed range of `Y` ([`OutcomeRange::Observed`], as `tmle`)
 //! or a known one ([`OutcomeRange::Known`]), and so are the predictions, which
 //! are then bounded to `[delta, 1 - delta]` with `delta` =
-//! [`TmleOptions::outcome_bound`] (`1 - alpha` of `tmle`, by default 0.0005).
+//! [`Tmle::outcome_bound`] (`1 - alpha` of `tmle`, by default 0.0005).
 //! A binary outcome has `l = 0` and `u = 1`. Estimates and influences are mapped
 //! back by `u - l`.
 //!
 //! Propensity bound. With the bounds `[b_l, b_u]` of
-//! [`TmleOptions::propensity_bound`], `g1 = max(g, b_l)` and
+//! [`Tmle::propensity_bound`], `g1 = max(g, b_l)` and
 //! `g0 = max(1 - g, 1 - b_u)`, as `tmle`'s `gbound`, with `b = b_l` for both
 //! when the bounds are symmetric about 1/2 (`b_u = 1 - b_l`). `tmle`'s
 //! default is `b = 5 / (sqrt(n) ln n)`, here [`PropensityBound::Tmle`]; the
@@ -30,7 +30,7 @@
 //! sets [`PropensityBound::Tmle`].
 //!
 //! Predictions. For a binary outcome, every outcome 0 or 1, the predictions
-//! given to [`tmle`] are probabilities, and one outside `[0, 1]`, such as a log
+//! given to [`Tmle::fit_predictions`] are probabilities, and one outside `[0, 1]`, such as a log
 //! odds or a percent, is refused rather than moved into the range. Predictions
 //! of a continuous outcome outside its range are bounded with the others, as
 //! `tmle` bounds them by its `Qbounds`.
@@ -52,7 +52,7 @@
 //! augmented estimator of [`crate::aipw`] at `Q*`. The two covariates target each
 //! mean separately; the single covariate `H1 - H0` would target the difference
 //! only. The fit stops at R's `glm` rule, so the equations hold to its
-//! tolerance, which [`Tmle::score`] reports.
+//! tolerance, which [`TmleFit::score`] reports.
 //!
 //! Solving the score equations. No person has both covariates, so the fit
 //! is two separate one-coefficient fits, and each arm's score
@@ -75,7 +75,7 @@
 //! second is the rounding of the sum, below which no solution can go. Where
 //! the fit did not converge, or an arm's score is above the tolerance, the
 //! arm's coefficient is the root of its equation, bracketed by stepping out
-//! from 0 and located by the ITP method ([`Tmle::fluctuation_root`]). The
+//! from 0 and located by the ITP method ([`TmleFit::fluctuation_root`]). The
 //! root solves the equation to the rounding of the score, and a root that
 //! still misses the tolerance is an error, so no reported fluctuation leaves
 //! its score away from 0.
@@ -97,7 +97,7 @@
 //!
 //! The effect on the treated ([`Estimand::Att`]). The one-step estimator of van der
 //! Laan and Gruber (2016) along the universal least favourable path, which moves
-//! both `Q` and `g` in steps of size `h` ([`TmleOptions::step`]), as `tmle`'s
+//! both `Q` and `g` in steps of size `h` ([`Tmle::step`]), as `tmle`'s
 //! `oneStepATT`. With `q = mean(w A)`, the target is `psi = mean(w (Q_1 - Q_0) g1)
 //! / q` and the efficient influence function `IC = w [ (A - (1 - A) g1 / g0)(Y* -
 //! Q(A)) + A (Q_1 - Q_0 - psi) ] / q`. The sign of `h` is that of `-mean(q IC)`.
@@ -116,7 +116,7 @@
 //! [Y* ln Q(A) + (1 - Y*) ln(1 - Q(A)) + A ln g1 + (1 - A) ln g0])` falls; the
 //! estimate is the one before the first step that does not lower it. At most
 //! `max(1000, 2 / h)` steps are taken. As `h` goes to 0 the mean of `IC` at the
-//! estimate ([`Tmle::score`]) tends to `psi (q - mean(w g1)) / q` and not to 0:
+//! estimate ([`TmleFit::score`]) tends to `psi (q - mean(w g1)) / q` and not to 0:
 //! the derivative of the loss along the path has `(A - g)(Q_1 - Q_0 - psi)`
 //! where `IC` has `A (Q_1 - Q_0 - psi)`, and the plug-in divides by `q` and not
 //! by the mean of the moved `g`. The remainder is of the order of the movement
@@ -129,7 +129,7 @@
 //! controls the other way round).
 //!
 //! Support of the effect on the treated. With
-//! [`TmleOptions::restrict_support`], as `tmle`: the controls whose propensity is
+//! [`Support::Restrict`], as `tmle`: the controls whose propensity is
 //! below the smallest of the treated are left out of the effect on the treated,
 //! and the treated above the largest of the controls out of the effect on the
 //! controls, when more than 10 controls and more than 10 treated remain in those
@@ -137,15 +137,15 @@
 //! least 90 percent of the arm that loses persons remain, by the intercept `c` of
 //! an unweighted logistic regression of `A` with offset `logit g` among them,
 //! `logit g <- c + logit g`. Otherwise `tmle` refits its learners on the
-//! covariates and `g` among them, which [`tmle_glm`] does with a logistic model
-//! on the propensity design and `g`, and [`tmle`], which has no covariates, with
+//! covariates and `g` among them, which [`Tmle::fit`] does with a logistic model
+//! on the propensity design and `g`, and [`Tmle::fit_predictions`], which has no covariates, with
 //! the intercept as above. Case weights are rescaled to mean 1 among the persons
 //! used.
 //!
 //! # Variance
 //!
 //! The variance of the efficient influence function with the fitted models
-//! taken as given, from [`Tmle::influence`]: the influences of the rows of a
+//! taken as given, from [`TmleFit::influence`]: the influences of the rows of a
 //! cluster summed first, centred, with the factor `G / (G - 1)` for `G`
 //! clusters (`ClusterRule::SmallSample`), every person used its own cluster
 //! when there are none. The rule is `tmle`'s, whose `var.psi` is `var(IC) /
@@ -155,7 +155,7 @@
 //! different for clusters of unequal size by the weighting of the clusters. The
 //! ratio has the delta-method standard error `(IF_1 - ratio IF_0) / mean_0`.
 //! Clusters without a person used do not count. For the one-step path the
-//! influence function does not have mean 0 (see [`Tmle::score`]), and the
+//! influence function does not have mean 0 (see [`TmleFit::score`]), and the
 //! centring removes its mean.
 //!
 //! This variance takes the predictions as given. It is right when both models
@@ -164,7 +164,7 @@
 //! cross-fitting or from data other than the sample. When one of two models
 //! fitted to the same data is wrong, the estimate stays consistent but this
 //! variance can be too small or too large. For the effect in the population
-//! [`tmle_glm`] then offers [`Variance::Stacked`]: the score equations of the
+//! [`Tmle::fit`] then offers [`Variance::Stacked`]: the score equations of the
 //! propensity and outcome models are stacked under the fluctuation's equations
 //! and the means', and the influence of a person is that of the whole stack by
 //! M-estimation, valid when either model is right. The derivation is in the
@@ -172,7 +172,7 @@
 //! by the same rule. The two agree when both models are right, up to terms
 //! that vanish with `n`.
 //!
-//! [`Tmle::initial`] is the plug-in estimate from the predictions before
+//! [`TmleFit::initial`] is the plug-in estimate from the predictions before
 //! targeting: the weighted means of the bounded predictions for the effect in
 //! the population, and the target `psi` at the start of the one-step path for
 //! the effect on an arm.
@@ -218,19 +218,21 @@ pub(crate) mod fluctuation;
 mod stacked;
 pub mod survival;
 
-pub use cross_validated::cv_tmle;
-
 use epistat_core::{
-    CaseWeights, Coefficients, Contrast, Covariance, Estimand, Glance, Level, Probability, Tidy,
-    VarianceKind,
+    Acceptances, CaseWeights, CodeOrder, Coefficients, Contrast, Covariance, Diagnostics, Estimand,
+    Estimator, FitError, FitPolicy, Fitted, Glance, Level, Missing, OpenProbability, Probability,
+    Table, Tidy, VarianceKind, Weights,
 };
 use epistat_glm::{Family, Glm, GlmFit, Link};
 use epistat_inference::{ClusterRule, Influence};
+use epistat_linalg::design::Terms;
 use epistat_linalg::{Mat, MatRef};
 use epistat_simd::math;
 use epistat_stats::weighted::ProbabilityBounds;
 
 use crate::aipw::{AipwInput, GlmInput, Variance, fit_and_predict_data, fitted_mean};
+use crate::bind::Roles;
+use crate::choices::{DrEstimand, PredictionRange, Support};
 use crate::error::{Error, Model, Result, domain, domain_at, empty};
 use crate::shared::{
     binary_predictions, case_weights, check_arms, check_design, check_estimand, check_finite,
@@ -239,13 +241,15 @@ use crate::shared::{
 };
 use crate::stack::fit_influence;
 
-/// The predictions of the models and the data of [`tmle`], the same as those of
-/// [`crate::aipw::aipw`]. The predictions `mu1` and `mu0` are on the scale of the
+/// The predictions of the models and the data of [`Tmle::fit_predictions`], the same as those of
+/// [`crate::aipw::Aipw::fit_predictions`]. The predictions `mu1` and `mu0` are on the scale of the
 /// outcome.
 pub type TmleInput<'a> = AipwInput<'a>;
 
 /// The range `[l, u]` that maps the outcome to `[0, 1]`.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum OutcomeRange {
     /// The smallest and largest outcome, as `tmle`.
     #[default]
@@ -261,6 +265,8 @@ pub enum OutcomeRange {
 
 /// The bounds of `g` in the clever covariates, `tmle`'s `gbound`.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum PropensityBound {
     /// No bound, the default here; `tmle`'s default is [`Self::Tmle`].
     #[default]
@@ -271,74 +277,372 @@ pub enum PropensityBound {
     /// The bounds `[b_l, b_u]`: `g` is bounded below by `b_l` and `1 - g` by
     /// `1 - b_u`. The effect on the treated or on the controls, and
     /// [`survival`], take bounds symmetric about 1/2 only.
-    At(ProbabilityBounds),
+    At {
+        /// The lower bound $b_l$.
+        lower: OpenProbability,
+        /// The upper bound $b_u$, above $b_l$.
+        upper: OpenProbability,
+    },
 }
 
-/// The outcome model of [`tmle_glm`].
+impl PropensityBound {
+    /// The bounds `[b, 1 - b]`.
+    #[must_use]
+    pub fn symmetric(bound: OpenProbability) -> Self {
+        Self::At {
+            lower: bound,
+            upper: bound.complement(),
+        }
+    }
+}
+
+/// The bounds of [`PropensityBound::At`], with `lower < upper`.
+pub(crate) fn at_bounds(
+    lower: OpenProbability,
+    upper: OpenProbability,
+) -> Result<ProbabilityBounds> {
+    let (l, u) = (lower.value(), upper.value());
+    if l >= u {
+        return Err(domain("propensity_bound", u, "0 < lower < upper < 1"));
+    }
+    let probability = |p: f64| Probability::new(p).expect("an open probability is a probability");
+    ProbabilityBounds::new(probability(l), probability(u))
+        .map_err(|_| domain("propensity_bound", u, "0 < lower < upper < 1"))
+}
+
+/// The outcome model of [`Tmle::fit`].
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum OutcomeModel {
     /// One model with the treatment as a column after the design, the main-terms
     /// model of `tmle` with `Q.SL.library = "SL.glm"`.
     #[default]
     Pooled,
-    /// One model in each arm, as [`crate::aipw::aipw_glm`].
+    /// One model in each arm, as [`crate::aipw::Aipw::fit`].
     ByArm,
 }
 
-/// What the estimators do besides the data.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct TmleOptions {
-    /// The population the effect refers to: the ATE (the default), ATT or ATC,
-    /// `tmle`'s `ATE`, `ATT` and `ATC`.
-    pub estimand: Estimand,
-    /// The level of the confidence limits, by default 95%.
-    pub level: Level,
-    /// The range that maps the outcome to `[0, 1]`. The default is the observed
-    /// range.
-    pub range: OutcomeRange,
-    /// The bounds of the propensity. The default is none, where `tmle`'s is
-    /// [`PropensityBound::Tmle`].
-    pub propensity_bound: PropensityBound,
-    /// The bound `delta` of the scaled outcome predictions, which are kept in
-    /// `[delta, 1 - delta]`, with `0 < delta < 0.5`. The default is 0.0005, as
-    /// `tmle`.
-    pub outcome_bound: f64,
-    /// The step `h` of the one-step estimator of the effect on the treated or on
-    /// the controls. The default is 0.001, as `tmle`.
-    pub step: f64,
-    /// Whether the effect on the treated or on the controls leaves out persons
-    /// outside the support of the other arm, as `tmle`. The default is true.
-    pub restrict_support: bool,
-    /// Whether [`tmle`] moves a given prediction of a binary outcome that is
-    /// outside `[0, 1]` to the nearer bound, counted in [`Tmle::n_clamped`],
-    /// instead of refusing it. The default refuses: such a prediction is
-    /// usually a log odds or a percent, not a probability.
-    pub clamp_predictions: bool,
-    /// The fluctuation of the effect in the population. The default is
-    /// [`Fluctuation::Covariate`], `tmle`'s.
-    pub fluctuation: Fluctuation,
-}
-
-impl Default for TmleOptions {
-    fn default() -> Self {
-        Self {
-            estimand: Estimand::Ate,
-            level: Level::default(),
-            range: OutcomeRange::Observed,
-            propensity_bound: PropensityBound::None,
-            outcome_bound: 0.0005,
-            step: 0.001,
-            restrict_support: true,
-            clamp_predictions: false,
-            fluctuation: Fluctuation::Covariate,
+epistat_core::spec! {
+    /// Targeted maximum likelihood estimation, as R's `tmle`: the outcome,
+    /// treatment, case weights and clusters by name, the terms of the
+    /// outcome and propensity models, and the population of the estimate.
+    ///
+    /// [`fit`](Self::fit) fits the outcome model and a logistic propensity
+    /// model, each with an intercept. [`fit_predictions`](Self::fit_predictions)
+    /// takes the predictions of models fitted elsewhere, and
+    /// [`fit_cross_validated`](Self::fit_cross_validated) out-of-fold
+    /// predictions with their folds. A nuisance model that did not converge
+    /// or whose classes the covariates separate is refused unless
+    /// [`nuisance_policy`](Self::nuisance_policy) accepts it.
+    ///
+    /// ```
+    /// use epistat_causal::tmle::Tmle;
+    /// use epistat_causal::DrEstimand;
+    /// use epistat_core::Table;
+    /// use epistat_linalg::design::Terms;
+    ///
+    /// let n = 200;
+    /// let age: Vec<f64> = (0..n).map(|i| (i % 10) as f64 / 10.0).collect();
+    /// let treated: Vec<bool> = (0..n).map(|i| (i * 7) % 10 < 3 + i % 4).collect();
+    /// let event: Vec<bool> = (0..n)
+    ///     .map(|i| (i * 13) % 10 < 4 + usize::from(treated[i]) * 2)
+    ///     .collect();
+    /// let cohort = Table::builder()
+    ///     .f64("age", &age)
+    ///     .bool("statin", &treated)
+    ///     .bool("mace", &event)
+    ///     .build()?;
+    /// let x = Terms::new().numeric("age");
+    /// let fit = Tmle::new(DrEstimand::Ate)
+    ///     .outcome("mace")
+    ///     .treatment("statin")
+    ///     .outcome_terms(x.clone())
+    ///     .propensity_terms(x)
+    ///     .fit(&cohort)?;
+    /// assert!(fit.contrast.difference.se.is_some());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct Tmle {
+        required {
+            /// The population the effect refers to: everyone, the treated or
+            /// the controls, `tmle`'s `ATE`, `ATT` and `ATC`.
+            estimand / get_estimand: DrEstimand, r _;
+        }
+        optional {
+            /// The covariates of the outcome model.
+            outcome_terms / get_outcome_terms: Terms = Terms::new(), r "Q.SL.library";
+            /// The covariates of the logistic propensity model.
+            propensity_terms / get_propensity_terms: Terms = Terms::new(), r "g.SL.library";
+            /// The form of the fitted outcome model: one model with the
+            /// treatment as a column, as `tmle`, or one in each arm.
+            outcome_model / get_outcome_model: OutcomeModel = OutcomeModel::Pooled, r _;
+            /// The variance of a fit with fitted models: of the efficient
+            /// influence function, or, for the effect in the population, of
+            /// the models' estimating equations stacked with the estimator's.
+            variance / get_variance: Variance = Variance::Efficient, r _;
+            /// The range that maps the outcome to `[0, 1]`: the observed one,
+            /// as `tmle`, or one known in advance.
+            range / get_range: OutcomeRange = OutcomeRange::Observed, r _;
+            /// The bounds of the propensity in the clever covariates: none by
+            /// default, where `tmle`'s is [`PropensityBound::Tmle`].
+            propensity_bound / get_propensity_bound: PropensityBound = PropensityBound::None, r "gbound";
+            /// The bound $\delta$ of the scaled outcome predictions, kept in
+            /// $[\delta, 1 - \delta]$ with $0 < \delta < 0.5$; 0.0005, as
+            /// `tmle`.
+            outcome_bound / get_outcome_bound: f64 = 0.0005, r "alpha";
+            /// The step $h$ of the one-step estimator of the effect on the
+            /// treated or on the controls; 0.001, as `tmle`.
+            step / get_step: f64 = 0.001, r _;
+            /// The persons the effect on the treated or on the controls uses:
+            /// those within the support of the other arm, as `tmle`, or all.
+            support / get_support: Support = Support::Restrict, r _;
+            /// What is done with a given prediction of a binary outcome
+            /// outside `[0, 1]`: refused by default.
+            predictions / get_predictions: PredictionRange = PredictionRange::Refuse, r _;
+            /// The fluctuation of the effect in the population: with the
+            /// clever covariates, as `tmle`, or weighted, as `ltmle`.
+            fluctuation / get_fluctuation: Fluctuation = Fluctuation::Covariate, r _;
+            /// What the outcome and propensity models accept of a fit they
+            /// flag: non-convergence and separation are refused unless
+            /// accepted here.
+            nuisance_policy / get_nuisance_policy: FitPolicy = FitPolicy::strict(), r _;
+            /// The level of every interval.
+            level / get_level: Level = Level::P95, r _;
+            /// What a null in a column a role or term reads does: refused by
+            /// default, or with [`Missing::DropRows`] its row left out and
+            /// counted in the diagnostics.
+            missing / get_missing: Missing = Missing::Error, r _;
+            /// The order in which the cluster role numbers its labels.
+            cluster_order / get_cluster_order: CodeOrder = CodeOrder::Natural, r _;
+        }
+        maybe {
+            /// The column of the outcome: a number, or a bool or 0 and 1.
+            outcome / get_outcome: String, r "Y";
+            /// The column of the treatment: a bool, or 0 and 1.
+            treatment / get_treatment: String, r "A";
+            /// The family of the outcome model: binomial or Gaussian. Unset,
+            /// it is binomial for an outcome of only 0 and 1 and Gaussian
+            /// otherwise.
+            family / get_family: Family, r "family";
+            /// The column of the case weights and what they mean; frequency
+            /// weights are refused.
+            weights / get_weights: Weights, r "obsWeights";
+            /// The column of the clusters, whose influences are summed
+            /// before the variance is formed.
+            cluster / get_cluster: String, r "id";
         }
     }
+}
+
+impl Tmle {
+    /// The settings of the specification.
+    fn settings(&self) -> Settings {
+        Settings {
+            estimand: self.estimand.into(),
+            level: self.level,
+            range: self.range,
+            propensity_bound: self.propensity_bound,
+            outcome_bound: self.outcome_bound,
+            step: self.step,
+            restrict_support: self.support == Support::Restrict,
+            clamp_predictions: self.predictions.clamps(),
+            fluctuation: self.fluctuation,
+            policy: self.nuisance_policy,
+        }
+    }
+
+    /// `fit` with the specification and the diagnostics of a fit with
+    /// fitted models, whose nuisance policy it records.
+    fn finished(&self, mut fit: TmleFit, fitted_models: bool) -> TmleFit {
+        let acceptances = if fitted_models {
+            Acceptances::none().with_policy(self.nuisance_policy)
+        } else {
+            Acceptances::none()
+        };
+        fit.diagnostics = Diagnostics::new(acceptances);
+        fit.spec = self.clone();
+        fit
+    }
+
+    /// Fits the outcome and propensity models to `data`, the roles read from
+    /// the columns the specification names and each design built from its
+    /// terms with an intercept, and targets the estimate.
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Failed`] with [`Error::Input`] for a role not set, a
+    /// column missing or of a kind its role cannot read and a null unless
+    /// [`Missing::DropRows`] is set; [`Error::Linalg`] for a design that
+    /// cannot be built; [`Error::Unsupported`] for frequency weights; and
+    /// the errors of [`fit_data`](Self::fit_data).
+    pub fn fit(&self, data: &Table<'_>) -> core::result::Result<TmleFit, FitError<TmleFit, Error>> {
+        self.fit_counted(data, None)
+    }
+
+    fn fit_counted(
+        &self,
+        data: &Table<'_>,
+        counts: Option<&[u32]>,
+    ) -> core::result::Result<TmleFit, FitError<TmleFit, Error>> {
+        let roles = Roles {
+            outcome: self.outcome.as_deref(),
+            treatment: self.treatment.as_deref(),
+            weights: self.weights.as_ref(),
+            cluster: self.cluster.as_deref(),
+            cluster_order: self.cluster_order,
+            terms: vec![
+                (&self.outcome_terms, Model::Outcome),
+                (&self.propensity_terms, Model::Propensity),
+            ],
+            missing: self.missing,
+        };
+        let kept = roles.kept(data, counts)?;
+        let bound = roles.bind(kept.table(data), kept.counts(counts))?;
+        let input = GlmInput {
+            outcome: bound.outcome.values(),
+            treatment: bound.treatment.values(),
+            outcome_design: bound.designs[0].x(),
+            propensity_design: bound.designs[1].x(),
+            weight: bound.case_weights()?,
+            cluster: bound.cluster(),
+        };
+        let mut fit = self.fit_data(&input)?;
+        fit.diagnostics = kept.record(fit.diagnostics);
+        fit.rows = kept.rows().map(<[usize]>::to_vec);
+        Ok(fit)
+    }
+
+    /// The targeted estimator with generalised linear models fitted to
+    /// `input`, the engine of [`fit`](Self::fit) for a caller that has built
+    /// the designs and read the roles itself. The specification's roles and
+    /// terms are not read.
+    ///
+    /// The outcome model is fitted to the scaled outcome `Y*`, logistic for
+    /// [`Family::Binomial`] and linear for [`Family::Gaussian`], as `tmle`
+    /// with `Q.SL.library = "SL.glm"` and `cvQinit = FALSE`, in the form of
+    /// [`outcome_model`](Self::outcome_model). Both designs need a constant
+    /// column, the intercept. Both models get the case weights rescaled to
+    /// mean 1.
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Failed`] with the errors of
+    /// [`fit_predictions`](Self::fit_predictions); [`Error::Input`] for a
+    /// design with another number of rows than the data, without columns or
+    /// with a value that is not finite; [`Error::Invalid`] for a family
+    /// other than the two above, a design without a constant column and
+    /// [`Variance::Stacked`] with an estimand other than the effect in the
+    /// population; [`Error::Aliased`] for a model that has an aliased
+    /// column; [`Error::Separation`] for a propensity model whose fitted
+    /// probabilities are numerically 0 or 1; [`Error::Fit`] for a model the
+    /// nuisance policy refuses.
+    pub fn fit_data(
+        &self,
+        input: &GlmInput<'_>,
+    ) -> core::result::Result<TmleFit, FitError<TmleFit, Error>> {
+        let family = self
+            .family
+            .unwrap_or_else(|| crate::aipw::default_family(input.outcome));
+        let fit = tmle_glm(
+            input,
+            family,
+            self.outcome_model,
+            self.variance,
+            &self.settings(),
+        )?;
+        Ok(self.finished(fit, true))
+    }
+
+    /// The targeted estimator on the predictions of the outcome and
+    /// propensity models in `input`, on the scale of the outcome. The
+    /// specification's roles, terms, family and nuisance policy are not
+    /// read.
+    ///
+    /// For a binary outcome the predictions are probabilities, and one
+    /// outside `[0, 1]` is refused, unless
+    /// [`predictions`](Self::predictions) moves it to the nearer bound.
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Failed`] with [`Error::Input`] for inputs of different
+    /// lengths, no persons, a value that is not finite, a propensity outside
+    /// `(0, 1)`, an outcome outside the known range, a prediction of a
+    /// binary outcome outside `[0, 1]` unless it is clamped, and options
+    /// outside their ranges; [`Error::Invalid`] for an outcome with one
+    /// value and a group without persons of positive weight;
+    /// [`Error::Infeasible`] for a fluctuation whose score equation has no
+    /// finite root; [`Error::NotConverged`] for a recalibration or a
+    /// one-step path that does not converge.
+    pub fn fit_predictions(
+        &self,
+        input: &AipwInput<'_>,
+    ) -> core::result::Result<TmleFit, FitError<TmleFit, Error>> {
+        let fit = tmle(input, &self.settings())?;
+        Ok(self.finished(fit, false))
+    }
+
+    /// The cross-validated targeted estimator of the effect in the
+    /// population on out-of-fold predictions, `fold` the fold of each person
+    /// numbered from 0, as [`cross_validated`] describes.
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Failed`] with the errors of
+    /// [`fit_predictions`](Self::fit_predictions); [`Error::Input`] for
+    /// `fold` without one entry per person; [`Error::Invalid`] for an
+    /// estimand other than the ATE, fewer than two folds, a fold number
+    /// without persons and a fold without persons of positive weight.
+    pub fn fit_cross_validated(
+        &self,
+        input: &AipwInput<'_>,
+        fold: &[usize],
+    ) -> core::result::Result<TmleFit, FitError<TmleFit, Error>> {
+        let fit = cross_validated::cv_tmle(input, fold, &self.settings())?;
+        Ok(self.finished(fit, false))
+    }
+}
+
+impl Estimator for Tmle {
+    type Fit = TmleFit;
+    type Error = Error;
+
+    fn fit(&self, data: &Table<'_>) -> core::result::Result<TmleFit, FitError<TmleFit, Error>> {
+        Self::fit(self, data)
+    }
+
+    /// The fit with the resample counts multiplying the case weights.
+    fn fit_resampled(
+        &self,
+        data: &Table<'_>,
+        counts: &[u32],
+    ) -> core::result::Result<TmleFit, FitError<TmleFit, Error>> {
+        self.fit_counted(data, Some(counts))
+    }
+}
+
+/// The settings of the estimator a specification gives.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Settings {
+    pub estimand: Estimand,
+    pub level: Level,
+    pub range: OutcomeRange,
+    pub propensity_bound: PropensityBound,
+    pub outcome_bound: f64,
+    pub step: f64,
+    pub restrict_support: bool,
+    pub clamp_predictions: bool,
+    pub fluctuation: Fluctuation,
+    pub policy: FitPolicy,
 }
 
 /// The fluctuation of the effect in the population.
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum Fluctuation {
     /// `logit Q*_a = logit Q_a + e_a H_a`, a logistic fit with the clever
     /// covariates, as `tmle`.
@@ -347,23 +651,6 @@ pub enum Fluctuation {
     /// `logit Q*_a = logit Q_a + e_a`, an intercept fitted in each arm with the
     /// case weights `w H_a`, as `ltmle`.
     Weighted,
-}
-
-/// What [`tmle_glm`] does besides the data: the options of [`tmle`] and the
-/// outcome model it fits.
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
-pub struct TmleGlmOptions {
-    /// The options of the targeting.
-    pub tmle: TmleOptions,
-    /// The outcome model. The default is [`OutcomeModel::Pooled`], `tmle`'s
-    /// main-terms model.
-    pub outcome_model: OutcomeModel,
-    /// The variance of the effect in the population: of the efficient
-    /// influence function ([`Variance::Efficient`], the default, `tmle`'s), or
-    /// of the estimating equations of the models stacked under those of the
-    /// fluctuation and the means ([`Variance::Stacked`]). See the module
-    /// documentation for when each is right.
-    pub variance: Variance,
 }
 
 /// How the outcome predictions were moved.
@@ -417,7 +704,7 @@ impl PlugIn {
 /// The result of a targeted estimator.
 #[non_exhaustive]
 #[derive(Debug, Clone)]
-pub struct Tmle {
+pub struct TmleFit {
     /// The population of the estimate.
     pub estimand: Estimand,
     /// The mean outcome had everyone been treated (`mean1`), had no one been
@@ -448,7 +735,7 @@ pub struct Tmle {
     pub variance: Variance,
     /// The mean of the efficient influence function of the difference at the
     /// targeted predictions, the mean of the combination `[1, -1]` of
-    /// [`Tmle::influence`]: 0 up to the tolerance of the
+    /// [`TmleFit::influence`]: 0 up to the tolerance of the
     /// fluctuation for the effect in the population, and up to the step and the
     /// remainder described in the module documentation for the one-step path.
     pub score: f64,
@@ -457,22 +744,40 @@ pub struct Tmle {
     /// The bounds of the propensity, `None` when there are none.
     pub propensity_bound: Option<ProbabilityBounds>,
     /// The number of persons used whose `g` or `1 - g` was below the bound.
-    pub n_trimmed: usize,
+    pub n_truncated: usize,
     /// The number of persons used, fewer than all for the effect on the treated
     /// or on the controls under the support rule.
     pub n_used: usize,
     /// The given predictions of a binary outcome moved into `[0, 1]` under
-    /// [`TmleOptions::clamp_predictions`], 0 otherwise.
+    /// [`PredictionRange::Clamp`], 0 otherwise.
     pub n_clamped: usize,
     covariance: Covariance,
     /// The level of the intervals.
     level: Level,
+    diagnostics: Diagnostics,
+    spec: Tmle,
+    rows: Option<Vec<usize>>,
+}
+
+impl TmleFit {
+    /// The specification that was fitted.
+    #[must_use]
+    pub const fn spec(&self) -> &Tmle {
+        &self.spec
+    }
+
+    /// The rows of the table the persons are, when rows with a null were
+    /// left out; `None` when every row was read.
+    #[must_use]
+    pub fn rows(&self) -> Option<&[usize]> {
+        self.rows.as_deref()
+    }
 }
 
 /// The table of the two means `mean1` and `mean0` on the outcome's scale,
-/// with the influence-function covariance of [`Tmle::influence`], the only
+/// with the influence-function covariance of [`TmleFit::influence`], the only
 /// one the estimator has ([`VarianceKind::Robust`]).
-impl Tidy for Tmle {
+impl Tidy for TmleFit {
     fn coefficients(&self, level: Level, variance: VarianceKind) -> Result<Coefficients> {
         let theta = [self.contrast.mean1.estimate, self.contrast.mean0.estimate];
         means_table(theta, &self.covariance, level, variance)
@@ -487,7 +792,28 @@ impl Tidy for Tmle {
     }
 }
 
-crate::fitted::fitted!(Tmle, "Targeted maximum likelihood estimation", |s| diagnostics &crate::fitted::CLEAN, glance Glance::new(s.targeted1.len(), s.n_used));
+impl Fitted for TmleFit {
+    type Error = Error;
+
+    fn diagnostics(&self) -> &Diagnostics {
+        &self.diagnostics
+    }
+
+    fn glance(&self) -> Glance {
+        Glance::new(self.targeted1.len(), self.n_used)
+    }
+
+    fn to_table(&self) -> Table<'static> {
+        crate::fitted::tidy_table(self)
+    }
+}
+
+impl core::fmt::Display for TmleFit {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        let title = format!("Targeted maximum likelihood estimation, {}", self.estimand);
+        crate::fitted::display(self, &title, f)
+    }
+}
 
 /// The data after the checks, on the scale of the targeting.
 struct Prepared<'a> {
@@ -529,7 +855,7 @@ fn prepare<'a>(
     treatment: &'a [bool],
     weight: Option<CaseWeights<'_>>,
     cluster: Option<&'a [u32]>,
-    opts: &TmleOptions,
+    opts: &Settings,
 ) -> Result<Prepared<'a>> {
     let n = treatment.len();
     if n == 0 {
@@ -597,19 +923,9 @@ fn prepare<'a>(
             }
             (b, b, Some(symmetric(b)?))
         }
-        PropensityBound::At(bounds) => {
+        PropensityBound::At { lower, upper } => {
+            let bounds = at_bounds(lower, upper)?;
             let (lower, upper) = (bounds.lower(), bounds.upper());
-            if !(lower > 0.0 && lower < upper && upper < 1.0) {
-                return Err(domain(
-                    "propensity_bound",
-                    if lower > 0.0 && lower < upper {
-                        upper
-                    } else {
-                        lower
-                    },
-                    "0 < lower < upper < 1",
-                ));
-            }
             // Bounds symmetric about 1/2 bound g and 1 - g by the same value.
             let lower0 = if (1.0 - lower).to_bits() == upper.to_bits() {
                 lower
@@ -704,8 +1020,8 @@ fn targeted(
     q0: &[f64],
     g: &[f64],
     refit: Refit<'_>,
-    opts: &TmleOptions,
-) -> Result<Tmle> {
+    opts: &Settings,
+) -> Result<TmleFit> {
     match opts.estimand {
         Estimand::Att | Estimand::Atc => on_arm(p, q1, q0, g, refit, opts),
         _ => population(p, q1, q0, g, opts),
@@ -728,7 +1044,7 @@ struct Fluctuated {
     iterations: usize,
 }
 
-/// The fluctuation of [`TmleOptions::fluctuation`] on scaled and bounded
+/// The fluctuation of [`Tmle::fluctuation`] on scaled and bounded
 /// predictions, each arm's equation solved as the module documentation
 /// describes.
 fn fluctuate(
@@ -736,7 +1052,7 @@ fn fluctuate(
     q1: &[f64],
     q0: &[f64],
     g: &[f64],
-    opts: &TmleOptions,
+    opts: &Settings,
 ) -> Result<Fluctuated> {
     let weighted = opts.fluctuation == Fluctuation::Weighted;
     let g1: Vec<f64> = g.iter().map(|&x| x.max(p.bound)).collect();
@@ -845,8 +1161,8 @@ fn population(
     q1: &[f64],
     q0: &[f64],
     g: &[f64],
-    opts: &TmleOptions,
-) -> Result<Tmle> {
+    opts: &Settings,
+) -> Result<TmleFit> {
     let f = fluctuate(p, q1, q0, g, opts)?;
     let influence = efficient_influence(p, &f);
     population_result(p, q1, q0, g, f, influence, Variance::Efficient, opts)
@@ -886,8 +1202,8 @@ fn population_result(
     f: Fluctuated,
     influence: [Vec<f64>; 2],
     variance: Variance,
-    opts: &TmleOptions,
-) -> Result<Tmle> {
+    opts: &Settings,
+) -> Result<TmleFit> {
     let n = p.w.len();
     let back = |x: f64| x * p.width + p.lower;
     let [s0, s1] = f
@@ -900,7 +1216,7 @@ fn population_result(
         compensated((0..n).map(|i| p.w[i] * back(q1[i]))) / total,
         compensated((0..n).map(|i| p.w[i] * back(q0[i]))) / total,
     );
-    let n_trimmed = g
+    let n_truncated = g
         .iter()
         .filter(|&&x| x < p.bound || 1.0 - x < p.bound0)
         .count();
@@ -924,11 +1240,11 @@ fn population_result(
             s0.into_iter().map(Some).collect(),
         ),
         targeting,
-        n_trimmed,
+        n_truncated,
         ClusterRule::SmallSample,
         opts,
     )
-    .map(|result| Tmle {
+    .map(|result| TmleFit {
         fluctuation_root: f.root,
         variance,
         ..result
@@ -1027,7 +1343,7 @@ fn support(
     p: &Prepared<'_>,
     g: &[f64],
     refit: Refit<'_>,
-    opts: &TmleOptions,
+    opts: &Settings,
 ) -> Result<(Vec<usize>, Vec<f64>, bool)> {
     let n = g.len();
     let all = || (0..n).collect::<Vec<usize>>();
@@ -1243,8 +1559,8 @@ fn on_arm(
     q0: &[f64],
     g: &[f64],
     refit: Refit<'_>,
-    opts: &TmleOptions,
-) -> Result<Tmle> {
+    opts: &Settings,
+) -> Result<TmleFit> {
     let n = g.len();
     let (rows, calibrated, recalibrated) = support(p, g, refit, opts)?;
     let m = rows.len();
@@ -1273,7 +1589,7 @@ fn on_arm(
             }
         })
         .collect();
-    let n_trimmed = ga
+    let n_truncated = ga
         .iter()
         .filter(|&&x| x < p.bound || 1.0 - x.clamp(p.bound, 1.0) < p.bound)
         .count();
@@ -1330,7 +1646,7 @@ fn on_arm(
             steps: path.steps,
             recalibrated,
         },
-        n_trimmed,
+        n_truncated,
         ClusterRule::SmallSample,
         opts,
     )
@@ -1348,10 +1664,10 @@ fn finish(
     rows: Option<&[usize]>,
     targeted: (Vec<Option<f64>>, Vec<Option<f64>>),
     targeting: Targeting,
-    n_trimmed: usize,
+    n_truncated: usize,
     rule: ClusterRule,
-    opts: &TmleOptions,
-) -> Result<Tmle> {
+    opts: &Settings,
+) -> Result<TmleFit> {
     let n = p.w.len();
     let all: Vec<usize>;
     let rows = if let Some(rows) = rows {
@@ -1369,7 +1685,7 @@ fn finish(
     let clusters = clusters(p.cluster, n)?;
     let (contrast, covariance) =
         contrast_and_covariance(values, &influence, clusters.as_ref(), opts.level)?;
-    Ok(Tmle {
+    Ok(TmleFit {
         level: opts.level,
         estimand: opts.estimand,
         contrast,
@@ -1383,10 +1699,13 @@ fn finish(
         score,
         range: (p.lower, p.lower + p.width),
         propensity_bound: p.bounds,
-        n_trimmed,
+        n_truncated,
         n_used: rows.len(),
         n_clamped: 0,
         covariance,
+        diagnostics: Diagnostics::new(Acceptances::none()),
+        spec: Tmle::new(DrEstimand::try_from(opts.estimand)?),
+        rows: None,
     })
 }
 
@@ -1394,13 +1713,13 @@ fn finish(
 /// models, with the variance of the efficient influence function.
 ///
 /// The predictions are mapped to `[0, 1]` by the range of
-/// [`TmleOptions::range`] and bounded by [`TmleOptions::outcome_bound`], as
+/// [`Tmle::range`] and bounded by [`Tmle::outcome_bound`], as
 /// `tmle` does with predictions it is given. For the effect on the treated or on
 /// the controls the support rule recalibrates the propensity by an intercept in
 /// both of its cases.
 ///
 /// For a binary outcome the predictions are probabilities, and one outside
-/// `[0, 1]` is refused, unless [`TmleOptions::clamp_predictions`] moves it to
+/// `[0, 1]` is refused, unless [`PredictionRange::Clamp`] moves it to
 /// the nearer bound.
 ///
 /// # Errors
@@ -1415,7 +1734,7 @@ fn finish(
 /// [`Error::Infeasible`] for a fluctuation whose score equation has no
 /// finite root; [`Error::NotConverged`] for a recalibration or a one-step path
 /// that does not converge.
-pub fn tmle(input: &TmleInput<'_>, opts: &TmleOptions) -> Result<Tmle> {
+fn tmle(input: &TmleInput<'_>, opts: &Settings) -> Result<TmleFit> {
     let p = prepare(
         input.outcome,
         input.treatment,
@@ -1453,19 +1772,19 @@ pub fn tmle(input: &TmleInput<'_>, opts: &TmleOptions) -> Result<Tmle> {
 /// logistic model for the treatment, with the variance of the efficient
 /// influence function or, for the effect in the population, of the models'
 /// estimating equations stacked with the estimator's
-/// ([`TmleGlmOptions::variance`]).
+/// ([`Tmle::variance`]).
 ///
 /// The outcome model is fitted to the scaled outcome `Y*`, logistic for
 /// [`Family::Binomial`] and linear for [`Family::Gaussian`], as `tmle` with
 /// `Q.SL.library = "SL.glm"` and `cvQinit = FALSE`, in the form of
-/// [`TmleGlmOptions::outcome_model`]; [`OutcomeModel::Pooled`] is `tmle`'s
+/// [`Tmle::outcome_model`]; [`OutcomeModel::Pooled`] is `tmle`'s
 /// main-terms model. Both designs need a constant column, the intercept. The propensity model is a logistic regression of the
 /// treatment on `propensity_design`. Both get the case weights rescaled to
 /// mean 1.
 ///
 /// # Errors
 ///
-/// The errors of [`tmle`]; [`Error::Input`] for a design with another number
+/// The errors of [`Tmle::fit_predictions`]; [`Error::Input`] for a design with another number
 /// of rows than the data, without columns or with a value that is not finite;
 /// [`Error::Invalid`] for a family other than the two above, a design
 /// without a constant column and [`Variance::Stacked`] with an estimand other
@@ -1474,8 +1793,13 @@ pub fn tmle(input: &TmleInput<'_>, opts: &TmleOptions) -> Result<Tmle> {
 /// [`Error::Separation`] for a propensity model whose fitted probabilities are
 /// numerically 0 or 1; [`Error::NotConverged`] for a model that does not
 /// converge.
-pub fn tmle_glm(input: &GlmInput<'_>, family: Family, options: &TmleGlmOptions) -> Result<Tmle> {
-    let opts = &options.tmle;
+fn tmle_glm(
+    input: &GlmInput<'_>,
+    family: Family,
+    outcome_model: OutcomeModel,
+    variance: Variance,
+    opts: &Settings,
+) -> Result<TmleFit> {
     let p = prepare(
         input.outcome,
         input.treatment,
@@ -1498,7 +1822,7 @@ pub fn tmle_glm(input: &GlmInput<'_>, family: Family, options: &TmleGlmOptions) 
             ));
         }
     };
-    let stacked = options.variance == Variance::Stacked;
+    let stacked = variance == Variance::Stacked;
     if stacked && opts.estimand != Estimand::Ate {
         return Err(Error::invalid(
             "variance",
@@ -1507,15 +1831,15 @@ pub fn tmle_glm(input: &GlmInput<'_>, family: Family, options: &TmleGlmOptions) 
     }
     let a: Vec<f64> = p.treatment.iter().map(|&t| flag(t)).collect();
     let z = input.propensity_design;
-    let logistic = Glm::new(Family::Binomial, Link::Logit);
+    let logistic = Glm::new(Family::Binomial, Link::Logit).policy(opts.policy);
     let propensity_data = glm_data(z, &a, Some(&p.w), None, Model::Propensity)?;
     let (propensity_fit, propensity) =
         fit_and_predict_data(&logistic, &propensity_data, Model::Propensity)?;
     check_separation(&propensity)?;
-    let glm = Glm::new(family, link);
+    let glm = Glm::new(family, link).policy(opts.policy);
     let x = input.outcome_design;
     let what = Model::Outcome;
-    let (q1, q0, outcome) = match options.outcome_model {
+    let (q1, q0, outcome) = match outcome_model {
         OutcomeModel::Pooled => {
             let k = x.ncols();
             let design = Mat::from_fn(n, k + 1, |i, j| if j < k { x[(i, j)] } else { a[i] });
