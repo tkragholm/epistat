@@ -216,6 +216,21 @@ pub struct EValues {
     pub level: Option<Level>,
 }
 
+impl Display for EValues {
+    /// The risk ratio and the E-value of the estimate and of its limits.
+    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+        let number = |v: Option<f64>| v.map_or_else(|| "NA".to_owned(), |v| format!("{v:.3}"));
+        write!(
+            f,
+            "RR {:.3}, E-value {:.3} (lower limit {}, upper limit {})",
+            self.rr,
+            self.estimate,
+            number(self.lower),
+            number(self.upper)
+        )
+    }
+}
+
 /// The effect measure an estimate given to [`evalues`] is.
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

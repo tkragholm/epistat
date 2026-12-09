@@ -140,7 +140,7 @@ mod network;
 use core::fmt;
 use std::collections::BTreeMap;
 
-use epistat_core::{Estimate, InputError, Interval, Level, NullDistribution, Scale, Test};
+use epistat_core::{Estimate, InputError, Interval, Level, NullDistribution, Scale, Table, Test};
 use epistat_linalg::eigen::pinv;
 use epistat_stats::dist::tilted::Tilted;
 
@@ -185,6 +185,58 @@ pub struct ExactData<'a> {
 }
 
 impl<'a> ExactData<'a> {
+    /// The data of the columns of `table`, borrowed: the `f64` column
+    /// `events`, the `f64` columns `terms` of interest and the `f64` columns
+    /// `nuisance` covariates. Trials and strata are set with
+    /// [`trials_from`](Self::trials_from) and
+    /// [`strata_from`](Self::strata_from).
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Input`] for a column that is missing, not `f64` or null.
+    pub fn from_table(
+        table: &'a Table<'_>,
+        events: &str,
+        terms: &[&'a str],
+        nuisance: &[&'a str],
+    ) -> Result<Self, Error> {
+        let mut data = Self::new(crate::tables::numbers(table, "events", events)?);
+        for &name in terms {
+            data = data.term(name, crate::tables::numbers(table, "term", name)?);
+        }
+        for &name in nuisance {
+            data = data.nuisance(name, crate::tables::numbers(table, "nuisance", name)?);
+        }
+        Ok(data)
+    }
+
+    /// The trials of each row from the `f64` column `name` of `table`.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Input`] for a column that is missing, not `f64` or null.
+    pub fn trials_from(self, table: &'a Table<'_>, name: &str) -> Result<Self, Error> {
+        Ok(self.trials(crate::tables::numbers(table, "trials", name)?))
+    }
+
+    /// The stratum of each row from the `u32` column `name` of `table`.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Input`] for a column that is missing, not `u32` or null.
+    pub fn strata_from(self, table: &'a Table<'_>, name: &str) -> Result<Self, Error> {
+        let column = table.u32(name)?;
+        if let Some(row) = column.first_null() {
+            return Err(InputError::Missing {
+                role: "strata",
+                name: name.to_owned(),
+                row,
+            }
+            .into());
+        }
+        Ok(self.strata(column.values()))
+    }
+
     /// The events of each row: 0 or 1 for a binary outcome, or a count up
     /// to the row's [trials](Self::trials).
     #[must_use]

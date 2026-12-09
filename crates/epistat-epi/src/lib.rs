@@ -160,6 +160,8 @@ pub mod prelude {
         ProbResult, SeSp, Selection,
     };
     pub use crate::decomposition::Decomposition;
+    pub use crate::exact_logistic::{ExactData, ExactFit, ExactLogistic};
+    pub use crate::fisher::{Fisher, FisherTest};
     pub use crate::evalue::{EValues, EffectMeasure, Outcome};
     pub use crate::mantel_haenszel::{BreslowDay, Continuity};
     pub use crate::rates::{RatioInterval, Standardised, Strata};
@@ -167,7 +169,8 @@ pub mod prelude {
     pub use crate::sir::{ObservedExpected, SirInterval, SirStrata};
     pub use crate::{
         Counts2x2, PersonTime, PersonTime2, balance, bias, bounds, crude, decomposition, evalue,
-        mantel_haenszel, rates, rosenbaum, signed_rank, sir, standardisation, tables,
+        exact_logistic, fisher, mantel_haenszel, rates, rosenbaum, signed_rank, sir, standardisation,
+        tables,
     };
     pub use epistat_core::{
         Bootstrap, CaseWeights, Estimate, Interval, Level, Per, Probability, Scale, Seed, Table,

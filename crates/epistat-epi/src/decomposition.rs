@@ -150,6 +150,17 @@ pub struct Decomposition {
     pub rate: f64,
 }
 
+impl std::fmt::Display for Decomposition {
+    /// The gap and its two parts, to four significant digits.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "gap {:.4} = composition {:.4} + rate {:.4}",
+            self.gap, self.composition, self.rate
+        )
+    }
+}
+
 /// A gap split into its two parts, each `None` when its own terms are not
 /// finite. See [`kitagawa_parts`].
 #[non_exhaustive]

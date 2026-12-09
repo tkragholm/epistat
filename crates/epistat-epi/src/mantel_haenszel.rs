@@ -149,6 +149,14 @@ pub struct Pooled {
     pub n_strata_used: usize,
 }
 
+impl fmt::Display for Pooled {
+    /// The estimate as [`Estimate`] prints it, and the number of strata
+    /// used.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}, {} strata", self.estimate, self.n_strata_used)
+    }
+}
+
 /// The chi-square tests of the module are the shared `epistat_core::Test`,
 /// with `df` the degrees of freedom of the chi-square reference.
 pub use epistat_core::Test;

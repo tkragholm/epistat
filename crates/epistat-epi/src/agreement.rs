@@ -48,7 +48,8 @@
 //! 2. Feinstein AR, Cicchetti DV. High agreement but low kappa: I. The
 //!    problems of two paradoxes. J Clin Epidemiol 1990;43:543-549.
 
-use epistat_core::{Bootstrap, InputError, Matrix};
+use epistat_core::role::Role;
+use epistat_core::{Bootstrap, InputError, Matrix, Table};
 use epistat_inference::bootstrap::cluster_totals;
 
 use crate::Error;
@@ -146,6 +147,56 @@ impl Classification {
     }
 }
 
+impl Classification {
+    /// The table of one record per person: whether the classification is
+    /// positive and whether the reference is.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Input`] for slices of different length and for no records.
+    pub fn from_records(classified: &[bool], reference: &[bool]) -> Result<Self, Error> {
+        columns(&[
+            ("classification", classified.len()),
+            ("reference", reference.len()),
+        ])?;
+        if classified.is_empty() {
+            return Err(InputError::Empty {
+                what: "classification",
+            }
+            .into());
+        }
+        let mut cells = [0.0_f64; 4];
+        for (&c, &r) in classified.iter().zip(reference) {
+            let cell = match (r, c) {
+                (true, true) => 0,
+                (true, false) => 1,
+                (false, true) => 2,
+                (false, false) => 3,
+            };
+            cells[cell] += 1.0;
+        }
+        Ok(Self::new(cells[0], cells[1], cells[2], cells[3]))
+    }
+
+    /// [`from_records`](Self::from_records) of the binary columns
+    /// `classification` and `reference` of `table`, each a bool column or 0
+    /// and 1.
+    ///
+    /// # Errors
+    ///
+    /// As [`from_records`](Self::from_records), and [`Error::Input`] for a
+    /// column that is missing, not binary or null.
+    pub fn from_table(
+        table: &Table<'_>,
+        classification: &str,
+        reference: &str,
+    ) -> Result<Self, Error> {
+        let classified = Role::new("classification", classification).binary(table)?;
+        let reference = Role::new("reference", reference).binary(table)?;
+        Self::from_records(classified.values(), reference.values())
+    }
+}
+
 /// A table at the point estimate and in each replicate of a bootstrap.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ReplicatedTable {
@@ -229,6 +280,39 @@ pub fn cluster_bootstrap(
             }
         })
         .collect())
+}
+
+/// [`cluster_bootstrap`] of the columns of `table`: the `u32` column
+/// `cluster`, the binary column `reference` and the binary columns
+/// `classifications`, each a bool column or 0 and 1.
+///
+/// # Errors
+///
+/// As [`cluster_bootstrap`], and [`Error::Input`] for a column that is
+/// missing, of the wrong kind or null.
+pub fn cluster_bootstrap_from_table(
+    table: &Table<'_>,
+    cluster: &str,
+    reference: &str,
+    classifications: &[&str],
+    bootstrap: Bootstrap,
+) -> Result<Vec<ReplicatedTable>, Error> {
+    let column = table.u32(cluster)?;
+    if let Some(row) = column.first_null() {
+        return Err(InputError::Missing {
+            role: "cluster",
+            name: cluster.to_owned(),
+            row,
+        }
+        .into());
+    }
+    let reference = Role::new("reference", reference).binary(table)?;
+    let held = classifications
+        .iter()
+        .map(|name| Role::new("classification", name).binary(table))
+        .collect::<Result<Vec<_>, _>>()?;
+    let views: Vec<&[bool]> = held.iter().map(|c| c.values()).collect();
+    cluster_bootstrap(column.values(), reference.values(), &views, bootstrap)
 }
 
 #[cfg(test)]
