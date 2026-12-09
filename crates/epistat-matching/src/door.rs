@@ -697,6 +697,12 @@ epistat_core::spec! {
             policy / get_policy: FitPolicy = FitPolicy::strict(), r _;
             /// The level of the intervals.
             level / get_level: Level = Level::P95, r "conf_level";
+            /// A row with no outcome or no value of a term:
+            /// [`Missing::Error`], the default, refuses the table, and
+            /// [`Missing::DropRows`] leaves the row out of the matched
+            /// sample, its set kept with the rows that remain, and counts
+            /// it in the diagnostics.
+            missing / get_missing: Missing = Missing::Error, r _;
         }
     }
 }
@@ -725,8 +731,9 @@ impl MatchOutcome {
         spec
     }
 
-    /// The matched sample of `matched` in `table`, the table matched.
-    fn sample(&self, matched: &Matched, table: &Table<'_>) -> Result<MatchedSample, Error> {
+    /// The matched sample of `matched` in `table`, the table matched, and
+    /// the number of its rows left out under [`Missing::DropRows`].
+    fn sample(&self, matched: &Matched, table: &Table<'_>) -> Result<(MatchedSample, usize), Error> {
         let door = matched.door().ok_or_else(|| Error::DataMismatch {
             reason: "the match was run on a view; estimate its effect with \
                      effects::estimate_effects"
@@ -741,20 +748,79 @@ impl MatchOutcome {
             });
         }
         let n = u32::try_from(data.len()).map_err(|_| Error::TooManyUnits)?;
+        let complete = self.complete_rows(table)?;
+        let selected = complete
+            .as_ref()
+            .map(|rows| table.select(rows))
+            .transpose()?;
+        let read = selected.as_ref().unwrap_or(table);
+        // The values of the rows read, placed at their rows of the table;
+        // a row left out holds 0 and is removed from the sample below.
+        let spread = |values: Vec<f64>| -> Vec<f64> {
+            match &complete {
+                None => values,
+                Some(rows) => {
+                    let mut full = vec![0.0; table.n_rows()];
+                    for (&row, value) in rows.iter().zip(values) {
+                        full[row] = value;
+                    }
+                    full
+                }
+            }
+        };
         let outcome = Role::new("outcome", &self.outcome)
-            .numeric(table)?
+            .numeric(read)?
             .into_values();
-        let mut units = UnitData::new((0..n).collect(), data.treated(), outcome)?;
+        let mut units = UnitData::new((0..n).collect(), data.treated(), spread(outcome))?;
         if !self.terms.is_empty() {
-            let design = Design::build(&self.terms, table, Intercept::Absorbed)
+            let design = Design::build(&self.terms, read, Intercept::Absorbed)
                 .map_err(|e| Error::option("terms", e.to_string()))?;
             let x = design.x();
             for (j, name) in design.coding().names().iter().enumerate() {
                 let values: Vec<f64> = (0..x.nrows()).map(|i| x[(i, j)]).collect();
-                units = units.with_covariate(name.clone(), values)?;
+                units = units.with_covariate(name.clone(), spread(values))?;
             }
         }
-        MatchedSample::from_matched(matched, &units)
+        let sample = MatchedSample::from_matched(matched, &units)?;
+        let Some(rows) = complete else {
+            return Ok((sample, 0));
+        };
+        let mut is_complete = vec![false; table.n_rows()];
+        for row in rows {
+            is_complete[row] = true;
+        }
+        let kept: Vec<usize> = (0..sample.len())
+            .filter(|&i| is_complete[sample.unit_row(i)])
+            .collect();
+        let dropped = sample.len() - kept.len();
+        Ok((sample.select(&kept), dropped))
+    }
+
+    /// The rows of `table` with an outcome and a value of every term under
+    /// [`Missing::DropRows`], `None` when no row is left out or under
+    /// [`Missing::Error`].
+    fn complete_rows(&self, table: &Table<'_>) -> Result<Option<Vec<usize>>, Error> {
+        if self.missing != Missing::DropRows {
+            return Ok(None);
+        }
+        let mut columns = vec![self.outcome.as_str()];
+        columns.extend(self.terms.columns());
+        let rows = table.complete_rows(&columns)?;
+        Ok((rows.len() < table.n_rows()).then_some(rows))
+    }
+
+    /// The estimates with the rows left out of the sample in their
+    /// diagnostics.
+    fn record_dropped(&self, estimates: EffectEstimates, dropped: usize) -> EffectEstimates {
+        if self.missing != Missing::DropRows {
+            return estimates;
+        }
+        let diagnostics = estimates.diagnostics;
+        let accepted = diagnostics.accepted().with_missing(Missing::DropRows);
+        EffectEstimates {
+            diagnostics: diagnostics.with_rows_dropped(dropped).with_accepted(accepted),
+            ..estimates
+        }
     }
 
     /// The effect in `table` of the match `matched` run on it.
@@ -763,8 +829,11 @@ impl MatchOutcome {
         matched: &Matched,
         table: &Table<'_>,
     ) -> Result<EffectEstimates, FitError<EffectEstimates, Error>> {
-        let sample = self.sample(matched, table).map_err(FitError::Failed)?;
+        let (sample, dropped) = self.sample(matched, table).map_err(FitError::Failed)?;
+        let note = |estimates| self.record_dropped(estimates, dropped);
         estimate_effects(&sample, &self.effect_spec(matched.estimand().requested))
+            .map(note)
+            .map_err(|error| error.map_fit(note))
     }
 }
 
@@ -817,10 +886,11 @@ impl EffectFit<'_> {
         table: &Table<'_>,
         bootstrap: Bootstrap,
     ) -> Result<Replicates<EffectEstimates>, FitError<Replicates<EffectEstimates>, Error>> {
-        let sample = self
+        let (sample, dropped) = self
             .outcome
             .sample(self.matched, table)
             .map_err(FitError::Failed)?;
+        let note = |estimates| self.outcome.record_dropped(estimates, dropped);
         let spec = self.outcome.effect_spec(self.matched.estimand().requested);
         let members = sample.set_members().map_err(FitError::Failed)?;
         let n_sets = u32::try_from(members.len()).map_err(|_| FitError::Failed(Error::TooManyUnits))?;
@@ -831,7 +901,9 @@ impl EffectFit<'_> {
             .map_err(|error| FitError::Failed(error.into()))?;
         bootstrap_with(&sets, Resample::rows(), bootstrap, |_, counts| {
             if counts.iter().all(|&count| count == 1) {
-                return estimate_effects(&sample, &spec).map_err(FitError::into_error);
+                return estimate_effects(&sample, &spec)
+                    .map(note)
+                    .map_err(FitError::into_error);
             }
             let rows: Vec<usize> = counts
                 .iter()

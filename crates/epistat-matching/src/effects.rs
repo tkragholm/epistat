@@ -518,6 +518,11 @@ impl MatchedSample {
         Ok(members)
     }
 
+    /// The row of the unit data that row `i` of the sample came from.
+    pub(crate) fn unit_row(&self, i: usize) -> usize {
+        self.unit[i]
+    }
+
     fn pair_labels(&self) -> Result<Vec<usize>, Error> {
         self.pair
             .iter()
