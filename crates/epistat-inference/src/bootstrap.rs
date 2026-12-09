@@ -29,11 +29,11 @@
 //! T = sum_g k_g v_g
 //! ```
 //!
-//! The caller builds a ratio or other statistic from the totals. The counts
+//! The caller builds a ratio or other statistic from the totals, one row of
+//! a [`Matrix`] per replicate. The counts
 //! `k_g` come from `epistat_rng::resample_counts`, which draws each cluster
 //! index with the multiply-and-shift mapping of `Stream::below`, so the
-//! draws carry its negligible bias. The output holds `replicates * columns`
-//! totals, replicate by replicate. All columns use the same counts within a
+//! draws carry its negligible bias. All columns use the same counts within a
 //! replicate. [`cluster_mean_difference`] is one such statistic: the mean of a
 //! value in one group of rows minus its mean in another, from four totals per
 //! replicate, undefined in a replicate that draws no row of a group.
@@ -86,7 +86,7 @@
 
 #[cfg(doc)]
 use epistat_core::InputError;
-use epistat_core::{Bootstrap, check};
+use epistat_core::{Bootstrap, Matrix, check};
 use epistat_rng::{Stream, rademacher_sum, rademacher_sums, replicate_seed, resample_counts};
 use epistat_stats::sum::{exact, exact_by_group, lanes};
 use rayon::prelude::*;
@@ -148,14 +148,23 @@ const LANES: usize = 8;
 /// drawn `k` times contributes `k` times its values. Replicate `r` draws from
 /// `replicate_seed(seed, r)`.
 ///
-/// Returns `replicates * columns.len()` totals, replicate by replicate.
+/// Returns one row per replicate and one column per column of `columns`, or
+/// no rows when the columns have length zero.
 ///
 /// # Errors
 ///
 /// [`InputError::Empty`] for no columns, [`InputError::Length`] when they
 /// differ in length, and [`InputError::NotFinite`] for a NaN or infinite
-/// value, at its row and column.
-pub fn cluster_totals(columns: &[&[f64]], bootstrap: Bootstrap) -> Result<Vec<f64>, Error> {
+/// value, at its row and column, or for a total that overflows.
+pub fn cluster_totals(columns: &[&[f64]], bootstrap: Bootstrap) -> Result<Matrix<f64>, Error> {
+    let totals = cluster_totals_flat(columns, bootstrap)?;
+    let rows = if totals.is_empty() { 0 } else { bootstrap.replicates };
+    Ok(Matrix::new(rows, columns.len(), totals)?)
+}
+
+/// [`cluster_totals`] as `replicates * columns.len()` totals, replicate by
+/// replicate, empty for columns of length zero.
+fn cluster_totals_flat(columns: &[&[f64]], bootstrap: Bootstrap) -> Result<Vec<f64>, Error> {
     let Bootstrap { replicates, seed } = bootstrap;
     let clusters = columns
         .first()
@@ -253,7 +262,7 @@ pub fn cluster_mean_difference(
         Vec::new()
     } else {
         let views: Vec<&[f64]> = cells.iter().map(Vec::as_slice).collect();
-        cluster_totals(&views, bootstrap)?
+        cluster_totals_flat(&views, bootstrap)?
             .as_chunks::<4>()
             .0
             .iter()
@@ -333,7 +342,7 @@ pub fn cluster_weighted_mean_difference(
         Vec::new()
     } else {
         let views: Vec<&[f64]> = cells.iter().map(Vec::as_slice).collect();
-        cluster_totals(&views, bootstrap)?
+        cluster_totals_flat(&views, bootstrap)?
             .as_chunks::<4>()
             .0
             .iter()
