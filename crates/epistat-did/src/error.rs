@@ -35,7 +35,7 @@ pub enum Error {
     /// unit is never treated, before or after `did`'s pre-processing.
     #[error("no unit is never treated in the panel")]
     NoNeverTreated,
-    /// `input.domain`: the periods span more than 2^32 values, or a period
+    /// `input.domain`: the periods span more than $2^{32}$ values, or a period
     /// relative to treatment does not fit in 64 bits.
     #[error("the periods span more than 2^32 values")]
     Periods,
@@ -256,9 +256,10 @@ pub enum Error {
         /// The propensity.
         value: f64,
     },
-    /// `fit.numerical`: a probability `gamma` that the pre-treatment
-    /// outcome is observed is outside `(gamma_floor, 1]` for a unit of
-    /// MissingDiD whose outcome is observed.
+    /// `fit.numerical`: a probability $\gamma$ that the pre-treatment
+    /// outcome is observed is outside $(\gamma_{\text{floor}}, 1]$ for a unit
+    /// of MissingDiD whose outcome is observed, with $\gamma_{\text{floor}}$
+    /// the option [`crate::MissingDid::gamma_floor`].
     #[error("gamma of unit {unit} is {value}, outside ({floor}, 1]")]
     MissingnessRange {
         /// The unit.

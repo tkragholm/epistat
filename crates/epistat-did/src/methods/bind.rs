@@ -18,7 +18,7 @@ use crate::error::Error;
 use crate::methods::dcdh::SwitchingPanel;
 use crate::methods::staggered::StaggeredPanel;
 
-/// The largest integer an `f64` holds exactly, `2^53`.
+/// The largest integer an `f64` holds exactly, $2^{53}$.
 const EXACT: f64 = 9_007_199_254_740_992.0;
 
 /// The column a required role names, or [`InputError::RoleNotSet`].
@@ -31,7 +31,7 @@ pub(crate) fn required<'s>(
 }
 
 /// The rows of an integer role: integer columns as they are, whole `f64`
-/// values of at most `2^53` in size, and dates as days since 1970-01-01.
+/// values of at most $2^{53}$ in size, and dates as days since 1970-01-01.
 pub(crate) fn integers(role: &Role<'_>, table: &Table<'_>) -> Result<Vec<Option<i64>>, InputError> {
     match role.column(table)? {
         Column::I64(col) => Ok(col.iter().collect()),

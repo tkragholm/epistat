@@ -91,12 +91,16 @@ pub(crate) struct CellSummary {
     pub observations: usize,
     /// Sum of the weights.
     pub weight_sum: f64,
-    /// Effective sample size implied by the weights, `(sum w)^2 / sum w^2`. It
+    /// Effective sample size implied by the weights, $(\sum_i w_i)^2 / \sum_i w_i^2$. It
     /// equals `observations` when all weights are equal.
     pub effective_n: f64,
     /// Weighted mean outcome.
     pub mean_outcome: f64,
-    /// Weighted variance of the outcome with divisor `sum w`, not `sum w - 1`.
+    /// Weighted variance of the outcome with divisor $\sum_i w_i$, not
+    /// $\sum_i w_i - 1$, computed as
+    /// $\sum_i w_i y_i^2 / \sum_i w_i - \bar y \max(\bar y, 0)$ with $\bar y$
+    /// the weighted mean. For a negative mean the second term is zero, so the
+    /// value is the weighted second moment rather than the variance.
     pub variance: f64,
 }
 
@@ -199,8 +203,10 @@ pub(crate) struct DrDidConfig {
     pub tol: f64,
     /// Number of replications of the multiplier bootstrap behind the confidence
     /// interval. With 0, the default, the interval is the normal interval
-    /// `att +- z se` at `confidence_level`, as `DRDID` reports with its default
-    /// `boot = FALSE` and `did::att_gt` with `bstrap = FALSE`. A positive count
+    /// $\widehat{\text{att}} \pm z \thinspace \mathrm{se}$ at
+    /// `confidence_level`, $z$ its normal quantile, as `DRDID` reports with
+    /// its default `boot = FALSE` and `did::att_gt` with `bstrap = FALSE`. A
+    /// positive count
     /// makes it the percentile interval of that many Rademacher multiplier
     /// replicates of the influence function.
     pub bootstrap_reps: usize,
@@ -255,8 +261,9 @@ pub(crate) struct DrDidEstimate {
     /// Standard error from the influence function, not accounting for
     /// clustering.
     pub se: f64,
-    /// Lower end of the confidence interval: `att - z se` at the configured
-    /// level, or the multiplier-bootstrap percentile when
+    /// Lower end of the confidence interval:
+    /// $\widehat{\text{att}} - z \thinspace \mathrm{se}$ at the configured
+    /// level, $z$ its normal quantile, or the multiplier-bootstrap percentile when
     /// [`DrDidConfig::bootstrap_reps`] is positive. The improved estimators
     /// always return the normal interval.
     pub ci_low: f64,
@@ -356,7 +363,7 @@ pub(crate) struct DidCcHausmanTest {
     /// Standard error of the difference, from the difference of the two
     /// influence functions.
     pub difference_se: f64,
-    /// Test statistic, `(difference / difference_se)^2`.
+    /// Test statistic, the squared ratio of `difference` to `difference_se`.
     pub statistic: f64,
     /// p-value of the statistic against a chi-square distribution with one
     /// degree of freedom.

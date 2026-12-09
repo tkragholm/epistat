@@ -22,11 +22,11 @@
 //!   clusters. A cell without an estimate has none in the table.
 //! - [`Aggte`]: the points `rel(e)`, `cohort(g)` or `period(t)` and the
 //!   term `overall`, on the covariance of their influence functions.
-//! - [`DcdhFit`]: `effect(l)`, `placebo(l)` for `l = 1, 2, ...` and `average`, on the fit's
+//! - [`DcdhFit`]: `effect(l)`, `placebo(l)` for $l = 1, 2, \dots$ and `average`, on the fit's
 //!   covariance of the effects and placebos; the average total effect has
 //!   only its own variance.
 //! - [`SynthDidFit`] and [`StaggeredSynthDidFit`]: `att` and the post
-//!   periods or event times `rel(e)`, from `e = 0`, each
+//!   periods or event times `rel(e)`, from $e = 0$, each
 //!   with the variance of [`SynthDid::variance`](crate::SynthDid::variance)
 //!   and no covariance between them. Its kind is
 //!   [`VarianceKind::Replicate`], the variance over the jackknife,

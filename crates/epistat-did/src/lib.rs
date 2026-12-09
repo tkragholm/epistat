@@ -175,13 +175,19 @@
 //!
 //! # Inference
 //!
-//! Each estimator returns the influence function `psi_i` of every unit, and
-//! the standard error is `sqrt(mean((psi_i - mean(psi))^2) / n)`. The intervals
-//! are `att +- z se`, `z` the normal quantile of the options' level, or
-//! percentile intervals of a Rademacher multiplier bootstrap when the options
-//! ask for a `Bootstrap`. With clusters, the
-//! units are replaced by the sums of the centred `psi_i` within each cluster,
-//! divided by `n`, without the factor `G / (G - 1)`, as in `did`;
+//! Each estimator returns the influence function $\psi_i$ of every unit, and
+//! the standard error of an estimate $\hat\theta$ is
+//!
+//! $$
+//! \mathrm{se}(\hat\theta) = \frac{1}{n} \sqrt{\sum_{i=1}^{n} (\psi_i - \bar\psi)^2}.
+//! $$
+//!
+//! The intervals are $\hat\theta \pm z \thinspace \mathrm{se}$, $z$ the normal
+//! quantile of the options' level, or percentile intervals of a Rademacher
+//! multiplier bootstrap when the options ask for a `Bootstrap`. With $G$
+//! clusters, the units are replaced by the sums of the centred $\psi_i$
+//! within each cluster, divided by $n$, without the factor $G / (G - 1)$, as
+//! in `did`;
 //! [`engine::did_standard_error`] and [`engine::did_covariance`] are that variance. The
 //! multiplier bootstrap draws a Rademacher weight per unit or cluster and
 //! replicate, each replicate seeded from the caller's seed and its index.

@@ -4,19 +4,21 @@
 //!
 //! # Intervals
 //!
-//! With the estimate `b`, its standard error `s` and `q` the
+//! With the estimate $b$, its standard error $s$ and $q$ the
 //! [`Level::upper_probability`] quantile of the reference distribution,
 //!
-//! ```text
-//! interval = b - q s, b + q s,       p = 2 P(T > |b / s|),
-//! ```
+//! $$
+//! \text{interval} = (b - q s, \thickspace b + q s), \qquad
+//! p = 2 \Pr(T > \lvert b / s \rvert),
+//! $$
 //!
-//! where `T` is standard normal ([`Reference::Normal`]) or Student t with
-//! `nu` degrees of freedom ([`Reference::StudentT`]). `fixest` uses the t
-//! distribution for linear models, with `nu = G - 1` for the smallest number
-//! of clusters `G` of a clustered covariance and `nu = n - K` otherwise
-//! (`ssc(t.df = "min")`, its default), and the normal for Poisson and logit
-//! models; `marginaleffects` and `didimputation` use the normal.
+//! where $T$ is standard normal ([`Reference::Normal`]) or Student t with
+//! $\nu$ degrees of freedom ([`Reference::StudentT`]). `fixest` uses the t
+//! distribution for linear models, with $\nu = G - 1$ for the smallest number
+//! of clusters $G$ of a clustered covariance and $\nu = n - K$ otherwise
+//! (`ssc(t.df = "min")`, its default), $\nu$ at least 1, and the normal for
+//! Poisson and logit models; `marginaleffects` and `didimputation` use the
+//! normal.
 //!
 //! The interval is `None` without a finite, non-negative standard error, and
 //! the p-value is `None` unless the standard error is positive, as in
@@ -31,7 +33,7 @@ use epistat_stats::dist::t;
 
 use crate::error::Error;
 
-/// The distribution of `b / s` under the null hypothesis.
+/// The distribution of $b / s$ under the null hypothesis.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Reference {
     /// The standard normal.
@@ -51,8 +53,8 @@ impl Reference {
     }
 
     /// The reference of `fixest` for a linear model with the covariance
-    /// `cov` of `n` rows: t with `G - 1` degrees of freedom when the
-    /// covariance is clustered, `n - K` otherwise, and at least one.
+    /// `cov` of $n$ rows: t with $G - 1$ degrees of freedom when the
+    /// covariance is clustered, $n - K$ otherwise, and at least one.
     pub(crate) fn fixest_linear(cov: &FeolsCovariance, n: usize) -> Self {
         let nu = cov
             .min_clusters
@@ -151,8 +153,8 @@ pub(crate) fn event_study(
     )?)
 }
 
-/// The cluster rule of a covariance with `fixest`'s factor `G / (G - 1)` when
-/// `g_adj` is set.
+/// The cluster rule of a covariance with `fixest`'s factor $G / (G - 1)$, $G$
+/// the number of clusters, when the argument is true.
 pub(crate) const fn fixest_rule(g_adj: bool) -> ClusterRule {
     if g_adj {
         ClusterRule::SmallSample
