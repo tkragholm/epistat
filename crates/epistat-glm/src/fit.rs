@@ -7,32 +7,36 @@
 //!
 //! # Algorithm
 //!
-//! For observation `i` let `y` be the response, `w` the prior weight, `o` the
-//! offset, `x` the row of the design matrix and `β` the coefficients. The linear
-//! predictor is `η = x'β + o`, the mean is `μ = g⁻¹(η)` for the link `g`, `V` is
-//! the variance function of the family, and `μ'(η) = dμ/dη`.
+//! For observation $i$ let $y$ be the response, $w$ the prior weight, $o$ the
+//! offset, $x$ the row of the design matrix and $\beta$ the coefficients. The
+//! linear predictor is $\eta = x^\top \beta + o$, the mean is
+//! $\mu = g^{-1}(\eta)$ for the link $g$, $V$ is the variance function of the
+//! family, and $\mu^{\prime}(\eta) = d\mu / d\eta$.
 //!
 //! Start. Unless starting coefficients are given, the mean starts at the
-//! family's starting value `μ0(y, w)` and `η = g(μ0)`, so `μ = g⁻¹(η)` is `μ0`
-//! up to the bounds of the inverse link. Given coefficients, `η` and `μ` are
-//! computed from them. The deviance `D_old` is computed at this `μ`.
+//! family's starting value $\mu_0(y, w)$ and $\eta = g(\mu_0)$, so
+//! $\mu = g^{-1}(\eta)$ is $\mu_0$ up to the bounds of the inverse link. Given
+//! coefficients, $\eta$ and $\mu$ are computed from them. The deviance
+//! $D_{\text{old}}$ is computed at this $\mu$.
 //!
 //! Each iteration forms the working response and the working weight
 //!
-//! ```text
-//! z = η - o + (y - μ) / μ'(η)
-//! W = w μ'(η)² / V(μ)
-//! ```
+//! $$
+//! \begin{aligned}
+//! z &= \eta - o + (y - \mu) / \mu^{\prime}(\eta) \cr
+//! W &= w \mu^{\prime}(\eta)^2 / V(\mu)
+//! \end{aligned}
+//! $$
 //!
 //! and solves the weighted least-squares problem for the new coefficients by the
 //! normal equations
 //!
-//! ```text
-//! (X'WX + R) β = X'W z
-//! ```
+//! $$
+//! (X^\top W X + R) \beta = X^\top W z
+//! $$
 //!
-//! where `R` is the ridge, below. A row whose prior weight is not positive, or
-//! whose `μ'(η)` is 0, gets `z = 0` and `W = 0` and does not enter. The system is
+//! where $R$ is the ridge, below. A row whose prior weight is not positive, or
+//! whose $\mu^{\prime}(\eta)$ is 0, gets $z = 0$ and $W = 0$ and does not enter. The system is
 //! solved by `epistat_linalg`, which tries a Cholesky factorisation, then
 //! Bunch-Kaufman, then LU with partial and with full pivoting. Its weighted
 //! products do not depend on the number of threads. The working responses and
@@ -40,79 +44,84 @@
 //! row by row in parallel chunks, and the deviance and the Pearson sum add
 //! their terms in row order on one thread, so the fit does not depend on the
 //! number of threads either.
-//! R solves the same problem by a pivoted QR of `sqrt(W) X`, which agrees to
-//! about 1e-11 on well-conditioned designs. The normal equations square the
+//! R solves the same problem by a pivoted QR of $\sqrt{W} X$, which agrees to
+//! about $10^{-11}$ on well-conditioned designs. The normal equations square the
 //! condition number, so a design with nearly collinear columns loses about twice
 //! as many digits as in R.
 //!
-//! Then `η`, `μ` and the deviance `D = Σ w d(y, μ)` are computed at the new `β`,
-//! with `d` the unit deviance of the family.
+//! Then $\eta$, $\mu$ and the deviance $D = \sum_i w_i d(y_i, \mu_i)$ are
+//! computed at the new $\beta$, with $d$ the unit deviance of the family.
 //!
 //! # Step halving
 //!
-//! If `D` is not finite, or some `μ` is outside the range of the family, `β` is
+//! If $D$ is not finite, or some $\mu$ is outside the range of the family, $\beta$ is
 //! replaced by the mean of itself and the coefficients of the previous iteration,
-//! and `η`, `μ` and `D` are recomputed. This repeats until both are valid, at
+//! and $\eta$, $\mu$ and $D$ are recomputed. This repeats until both are valid, at
 //! most `max_iterations` times, after which the fit fails with
 //! [`Error::StepHalving`]. If there are no previous coefficients, because the
 //! first step from the family's starting means is invalid, the fit fails with
 //! [`Error::NoValidStart`]. [`GlmFit::boundary`] is true when the last iteration
-//! halved. R's `glm.fit` also halves on an invalid `η`, which is not checked here.
+//! halved. R's `glm.fit` also halves on an invalid $\eta$, which is not checked here.
 //!
 //! With [`StepHalving::Rising`], a step is also halved while it raises
-//! the deviance by a relative `(D - D_old) / (0.1 + |D|)` of at least the
-//! tolerance, with `λ Σ β_j²` over the penalised coefficients added to both
-//! deviances under a ridge `λ`, from the second iteration on or from the first when starting
-//! coefficients are given, the rule of R's `glm2` (Marschner IC. glm2:
+//! the deviance by a relative
+//! $(D - D_{\text{old}}) / (0.1 + \lvert D \rvert)$ of at least the
+//! tolerance, with $\lambda \sum_j \beta_j^2$ over the penalised coefficients
+//! added to both deviances under a ridge $\lambda$, from the second iteration
+//! on or from the first when starting coefficients are given, the rule of R's
+//! `glm2` (Marschner IC. glm2:
 //! fitting generalized linear models with convergence problems. R J.
 //! 2011;3(2):12-15).
 //!
 //! That rule lets a step through that goes far too long and still lowers the
-//! deviance. With the gamma family and log link a row whose outcome is `R`
-//! times its mean asks for a step of `R - 1` in its linear predictor, where
-//! `ln R` is the best one, and the deviance grows only linearly beyond it. The
+//! deviance. With the gamma family and log link a row whose outcome is $R$
+//! times its mean asks for a step of $R - 1$ in its linear predictor, where
+//! $\log R$ is the best one, and the deviance grows only linearly beyond it. The
 //! iteration then comes back by 1 per step. With
-//! [`StepHalving::SufficientDecrease`] with the share `c`, a step `t d`, with `d` the full
-//! step and `t` a power of 1/2, is halved unless
+//! [`StepHalving::SufficientDecrease`] with the share $c$, a step $t d$, with
+//! $d$ the full step and $t$ a power of 1/2, is halved unless
 //!
-//! ```text
-//! D(β_old + t d) <= D(β_old) - 2 c t d' (X'WX + R) d,
-//! ```
+//! $$
+//! D(\beta_{\text{old}} + t d) \le D(\beta_{\text{old}}) - 2 c t \thinspace d^\top (X^\top W X + R) d,
+//! $$
 //!
 //! up to the relative tolerance of the rule above and with the penalty in both
-//! deviances. `-2 d' (X'WX + R) d` is the slope of the penalised deviance along
-//! `d` at `β_old`, so the step has to give the share `c` of what the slope
-//! promises, Armijo's rule (Nocedal J, Wright SJ. Numerical Optimization. 2nd
-//! ed. Springer; 2006. Section 3.1). Near the maximum a full Newton step gives
-//! half of it. A full step of Fisher scoring gives `1 - k/2` of it where the
-//! observed curvature along `d` is `k` times the expected one, so at `c = 0.1`
-//! steps are left alone up to `k = 1.8`, where the iteration still contracts by
-//! 0.8 per step.
+//! deviances. $-2 d^\top (X^\top W X + R) d$ is the slope of the penalised
+//! deviance along $d$ at $\beta_{\text{old}}$, so the step has to give the
+//! share $c$ of what the slope promises, Armijo's rule (Nocedal J, Wright SJ.
+//! Numerical Optimization. 2nd ed. Springer; 2006. Section 3.1). Near the
+//! maximum a full Newton step gives half of it. A full step of Fisher scoring
+//! gives $1 - k/2$ of it where the observed curvature along $d$ is $k$ times
+//! the expected one, so at $c = 0.1$ steps are left alone up to $k = 1.8$,
+//! where the iteration still contracts by 0.8 per step.
 //!
 //! # Convergence
 //!
 //! The iteration stops, converged, when
 //!
-//! ```text
-//! |D - D_old| / (|D| + 0.1) < epsilon
-//! ```
+//! $$
+//! \frac{\lvert D - D_{\text{old}} \rvert}{\lvert D \rvert + 0.1} \lt \epsilon
+//! $$
 //!
-//! with `epsilon = tolerance`, by default `1e-8`. Otherwise `D_old = D` and the
+//! with $\epsilon$ = `tolerance`, by default $10^{-8}$. Otherwise
+//! $D_{\text{old}} = D$ and the
 //! iteration continues, up to `max_iterations`, by default 25. The fit then
 //! did not converge, and the coefficients are those of the last iteration; it
 //! is refused unless the specification's policy accepts non-convergence. The rule is that of R's `glm.control` \[1\].
 //!
-//! With [`ConvergenceRule::DevianceAndCoefficients`] and a tolerance `τ`, the iteration stops only
-//! when, in the same iteration, the coefficients have also stopped moving:
+//! With [`ConvergenceRule::DevianceAndCoefficients`] and a tolerance $\tau$,
+//! the iteration stops only when, in the same iteration, the coefficients have
+//! also stopped moving:
 //!
-//! ```text
-//! max_j  s_j |β_j - β_j,old| / (s_j |β_j| + 1)  <  τ
-//! ```
+//! $$
+//! \max_j \frac{s_j \lvert \beta_j - \beta_{j,\text{old}} \rvert}{s_j \lvert \beta_j \rvert + 1} \lt \tau
+//! $$
 //!
-//! with `β_old` the coefficients of the iteration before, or the starting
-//! coefficients, and `s_j` the root mean square of column `j` under the prior
-//! weights, `sqrt(Σ w x_j² / Σ w)` ([`coefficient_change`]). `s_j β_j` is the
-//! size of column `j`'s part of the linear predictor, so the measure is a
+//! with $\beta_{\text{old}}$ the coefficients of the iteration before, or the
+//! starting coefficients, and $s_j$ the root mean square of column $j$ under
+//! the prior weights, $\sqrt{\sum_i w_i x_{ij}^2 / \sum_i w_i}$
+//! ([`coefficient_change`]). $s_j \beta_j$ is the
+//! size of column $j$'s part of the linear predictor, so the measure is a
 //! relative change where that part exceeds 1 and an absolute change of the
 //! linear predictor where it is smaller, the same for a column in any units.
 //! Without starting coefficients the first iteration has nothing to compare
@@ -126,105 +135,121 @@
 //! `converged = false`, as without the coefficient rule ([`converges`]).
 //!
 //! The deviance rule alone stops further from the maximum the more rows there
-//! are. Near the maximum `D - D_min ≈ φ z²`, with `z` the distance from it in
-//! standard errors (the Mahalanobis distance under the covariance), and
-//! `D ≈ φ (n - k)`. An iteration that contracts the error by `ρ` per step stops
-//! when the change `(1 - ρ²)(D - D_min)` falls below `epsilon D`, so
-//! `z ≈ ρ sqrt(epsilon (n - k) / (1 - ρ²))`: at `ρ = 0.1`, `10^-3` standard
-//! errors at `10^4` rows and `3·10^-2` at `10^7`. Fisher scoring, as with the
+//! are. Near the maximum $D - D_{\min} \approx \phi z^2$, with $z$ the
+//! distance from it in standard errors (the Mahalanobis distance under the
+//! covariance), and $D \approx \phi (n - k)$. An iteration that contracts the
+//! error by $\rho$ per step stops when the change
+//! $(1 - \rho^2)(D - D_{\min})$ falls below $\epsilon D$, so
+//! $z \approx \rho \sqrt{\epsilon (n - k) / (1 - \rho^2)}$: at $\rho = 0.1$,
+//! $10^{-3}$ standard errors at $10^4$ rows and $3 \cdot 10^{-2}$ at $10^7$.
+//! Fisher scoring, as with the
 //! gamma family and log link, contracts linearly and stops there; Newton's
 //! method, as with a canonical link, contracts quadratically and lands far
-//! nearer. The coefficient rule bounds the last step instead, whatever `n`,
-//! and the distance after it is about `ρ / (1 - ρ)` times that step, below
-//! the step when `ρ < 1/2`. On large samples `ρ` is small. On a small,
-//! dispersed sample, such as a few dozen weighted costs, `ρ` can be 0.8 with
+//! nearer. The coefficient rule bounds the last step instead, whatever $n$,
+//! and the distance after it is about $\rho / (1 - \rho)$ times that step, below
+//! the step when $\rho \lt 1/2$. On large samples $\rho$ is small. On a small,
+//! dispersed sample, such as a few dozen weighted costs, $\rho$ can be 0.8 with
 //! alternating signs; the coefficient rule may then not hold within
 //! `max_iterations`, and the fit stops there, still nearer the maximum than
 //! the deviance rule alone leaves it.
 //!
 //! # Aliased columns
 //!
-//! R's pivoted QR (LINPACK `dqrdc2`) tests the columns of `U = sqrt(W) X` in
-//! order. Column `j` is aliased when the part of it left after projecting out the
-//! columns kept before it has a norm below `tol` times its own norm,
+//! R's pivoted QR (LINPACK `dqrdc2`) tests the columns of $U = \sqrt{W} X$ in
+//! order. Column $j$ is aliased when the part of it left after projecting out the
+//! columns kept before it has a norm below $\text{tol}$ times its own norm,
 //!
-//! ```text
-//! ‖u_j - P_kept u_j‖ < tol ‖u_j‖,        tol = min(1e-7, epsilon / 1000)
-//! ```
+//! $$
+//! \lVert u_j - P_{\text{kept}} u_j \rVert \lt \text{tol} \thinspace \lVert u_j \rVert,
+//! \qquad \text{tol} = \min(10^{-7}, \epsilon / 1000)
+//! $$
 //!
-//! and a column of zeros is aliased. With the default `epsilon = 1e-8` that is a
-//! relative norm of 1e-11. The first of a dependent set is kept, so the last
+//! and a column of zeros is aliased. With the default $\epsilon = 10^{-8}$ that is a
+//! relative norm of $10^{-11}$. The first of a dependent set is kept, so the last
 //! dummy of a set that adds up to the intercept is dropped. R reports `NA` for the
 //! coefficient and the standard error of an aliased column and fits the others,
-//! with `n_w - rank` degrees of freedom. [`Glm::fit_data`] does the same: the
+//! with $n_w - \text{rank}$ degrees of freedom. [`Glm::fit_data`] does the same: the
 //! coefficient, the standard error and the covariance entries of an aliased
 //! column are `None`, and [`GlmFit::rank`] counts the others.
 //!
 //! The decisions are those of modified Gram-Schmidt with a second pass of
-//! orthogonalisation on `U` at the working weights of the first iteration, in
-//! order, which keeps the residual norm accurate to the rounding of `U`
-//! itself, far below `tol`, so exactly aliased columns are found. The set is
+//! orthogonalisation on $U$ at the working weights of the first iteration, in
+//! order, which keeps the residual norm accurate to the rounding of $U$
+//! itself, far below $\text{tol}$, so exactly aliased columns are found. The set is
 //! fixed from then on, where R tests again in each iteration, so a column
 //! whose aliasing depends on the weights as they change between iterations is
 //! not treated as R does. The test is skipped when `ridge` is positive, since
 //! the penalised system is not singular.
 //!
-//! Gram-Schmidt holds the `n` values of every column it tests. A column whose
-//! decision is clear from the weighted Gram matrix `G = U'U`, which the first
-//! iteration forms anyway, is settled from `G` without it; Gram-Schmidt runs
+//! Gram-Schmidt holds the $n$ values of every column it tests. A column whose
+//! decision is clear from the weighted Gram matrix $G = U^\top U$, which the first
+//! iteration forms anyway, is settled from $G$ without it; Gram-Schmidt runs
 //! only up to a column the bound below does not settle. The decisions are the
 //! same either way. The derivation follows.
 //!
-//! Let `u` be the unit roundoff, `γ_m = m u / (1 - m u)`, `K` the `k` columns
-//! kept before column `j`, and `ρ` the exact relative distance of `u_j` from
-//! the span of `U_K`. With `C` the Gram matrix of the columns of `K` and `j`
-//! scaled to unit norm, `ρ²` is the Schur complement of `C_KK` in `C`.
+//! Let $u$ be the unit roundoff, $\gamma_m = m u / (1 - m u)$, $K$ the $k$
+//! columns kept before column $j$, and $\rho$ the exact relative distance of
+//! $u_j$ from the span of $U_K$. With $C$ the Gram matrix of the columns of
+//! $K$ and $j$ scaled to unit norm, $\rho^2$ is the Schur complement of
+//! $C_{KK}$ in $C$.
 //!
-//! *Gram-Schmidt keeps a column with `ρ` large enough.* Each update
-//! `v ← fl(v - d q)` of the two passes errs by at most `7 u |u_j|` when the
-//! kept columns have norm at most `1 + γ_n` and `|v| <= 2 |u_j|`, which holds
-//! while `4 k γ_n <= 1`, since an inexact projection on a vector of norm
-//! below `√2` does not increase the norm by more than the error of its
-//! coefficient. The `2k` updates err by `14 k u |u_j|` in all. The computed
-//! columns `q_a` span the columns `u_a + e_a` with `|e_a| <= c |u_a|`,
-//! `c = (14 k + 2) u`, the two counting the normalisation. A vector of the form
-//! `u_j - Q c` is then at least `dist(u_j, span(U_K + E)) >= ρ |u_j| - c √k
-//! |u_j| / σ` from zero, with `σ = sqrt(λ_min(C_KK)) - c √k`, by comparing the
-//! two spans at the minimiser over the perturbed one. The computed norm of
-//! the residual is at least `1 - γ_n - u` times its true norm, and the
-//! column's own norm at most `1 + γ_n + u` times its true one. Gram-Schmidt
-//! therefore keeps column `j` when
+//! *Gram-Schmidt keeps a column with $\rho$ large enough.* Each update
+//! $v \leftarrow \operatorname{fl}(v - d q)$ of the two passes errs by at most
+//! $7 u \lVert u_j \rVert$ when the kept columns have norm at most
+//! $1 + \gamma_n$ and $\lVert v \rVert \le 2 \lVert u_j \rVert$, which holds
+//! while $4 k \gamma_n \le 1$, since an inexact projection on a vector of norm
+//! below $\sqrt{2}$ does not increase the norm by more than the error of its
+//! coefficient. The $2k$ updates err by $14 k u \lVert u_j \rVert$ in all. The
+//! computed columns $q_a$ span the columns $u_a + e_a$ with
+//! $\lVert e_a \rVert \le c \lVert u_a \rVert$, $c = (14 k + 2) u$, the two
+//! counting the normalisation. A vector of the form $u_j - Q c$ is then at
+//! least
+//! $\operatorname{dist}(u_j, \operatorname{span}(U_K + E)) \ge \rho \lVert u_j \rVert - c \sqrt{k} \thinspace \lVert u_j \rVert / \sigma$
+//! from zero, with $\sigma = \sqrt{\lambda_{\min}(C_{KK})} - c \sqrt{k}$, by
+//! comparing the two spans at the minimiser over the perturbed one. The
+//! computed norm of the residual is at least $1 - \gamma_n - u$ times its true
+//! norm, and the column's own norm at most $1 + \gamma_n + u$ times its true
+//! one. Gram-Schmidt therefore keeps column $j$ when
 //!
-//! ```text
-//! ρ - c √k / σ - 14 k u  >=  tol (1 + γ_n + u) / (1 - γ_n - u).
-//! ```
+//! $$
+//! \rho - c \sqrt{k} / \sigma - 14 k u \ge \text{tol} \thinspace \frac{1 + \gamma_n + u}{1 - \gamma_n - u}.
+//! $$
 //!
-//! *The Gram matrix bounds `ρ` from below.* Each entry of the computed `G` errs
-//! by at most `γ_n |u_a| |u_b|`, in any order of summation, so the computed
-//! normalised entries err by at most `η = 2.01 γ_n + 5 u`. The Cholesky factor
-//! `L` computed from them is the exact factor of a matrix within
-//! `γ_{k+2} |L| |L'|` of them, and the rows of `L` have norm near one. The
-//! computed factor is thus the exact factor of `M = C + F` with
-//! `|F|_2 <= φ = (k + 1) (η + 2 γ_{k+2})`. As `C >= M - φ I` and Schur
-//! complements keep the order of positive definite matrices,
-//! `ρ² >= s(M - φ I) >= s(M) - φ (1 + 2 |y|²)` when `λ_min(M_KK) >= 2 φ`, with
-//! `s(M) = 1 - |l|²` the square of the last pivot, `l` the solution of
-//! `L_KK l = c_Kj` and `y = L_KK^{-T} l` the minimiser of the Schur form. The
-//! inverse `Z` of `L_KK` is built row by row as columns are kept; when
-//! `k u |L|_F |Z|_F <= 1/4` the inverse of `L_KK` has a norm at most twice
-//! `|Z|_F` (Higham 2002, section 8.2), which bounds `|y| <= 2 |l| |Z|_F` and
-//! `λ_min(M_KK) >= 1 / (2 |Z|_F)²`, and also `λ_min(C_KK) >= λ_min(M_KK) - φ`
-//! for `σ` above. The rounding of `1 - |l|²` adds `(k + 2) u (1 + |l|²)`.
+//! *The Gram matrix bounds $\rho$ from below.* Each entry of the computed $G$
+//! errs by at most $\gamma_n \lVert u_a \rVert \thinspace \lVert u_b \rVert$,
+//! in any order of summation, so the computed normalised entries err by at
+//! most $\eta = 2.01 \gamma_n + 5 u$. The Cholesky factor $L$ computed from
+//! them is the exact factor of a matrix within
+//! $\gamma_{k+2} \lvert L \rvert \thinspace \lvert L^\top \rvert$ of them, and
+//! the rows of $L$ have norm near one. The computed factor is thus the exact
+//! factor of $M = C + F$ with
+//! $\lVert F \rVert_2 \le \phi = (k + 1) (\eta + 2 \gamma_{k+2})$. As
+//! $C \succeq M - \phi I$ and Schur complements keep the order of positive
+//! definite matrices,
+//! $\rho^2 \ge s(M - \phi I) \ge s(M) - \phi (1 + 2 \lVert y \rVert^2)$ when
+//! $\lambda_{\min}(M_{KK}) \ge 2 \phi$, with $s(M) = 1 - \lVert l \rVert^2$
+//! the square of the last pivot, $l$ the solution of $L_{KK} l = c_{Kj}$ and
+//! $y = L_{KK}^{-\top} l$ the minimiser of the Schur form. The inverse $Z$ of
+//! $L_{KK}$ is built row by row as columns are kept; when
+//! $k u \lVert L \rVert_F \lVert Z \rVert_F \le 1/4$ the inverse of $L_{KK}$
+//! has a norm at most twice $\lVert Z \rVert_F$ (Higham 2002, section 8.2),
+//! which bounds $\lVert y \rVert \le 2 \lVert l \rVert \thinspace \lVert Z \rVert_F$
+//! and $\lambda_{\min}(M_{KK}) \ge 1 / (2 \lVert Z \rVert_F)^2$, and also
+//! $\lambda_{\min}(C_{KK}) \ge \lambda_{\min}(M_{KK}) - \phi$ for $\sigma$
+//! above. The rounding of $1 - \lVert l \rVert^2$ adds
+//! $(k + 2) u (1 + \lVert l \rVert^2)$, and that of the square root a factor
+//! $1 - u$.
 //!
-//! A column is kept without Gram-Schmidt when the lower bound on `ρ` from the
-//! second part meets the condition of the first, with a further `4 u` of
-//! margin. Otherwise, at the first such column, Gram-Schmidt decides the
-//! columns up to it and the screen resumes on the columns it kept; at a second
-//! such column, or when the conditions on `Z` and `λ_min` fail, Gram-Schmidt
-//! decides all columns. An aliased column is never settled by the screen: at
-//! `n = 10^7` rows the bounds settle only columns with `ρ` above about
-//! `10^-4`, and an aliased column has `ρ` at the rounding level, so it always
-//! goes to Gram-Schmidt, which holds the columns up to it.
+//! A column is kept without Gram-Schmidt when the lower bound on $\rho$ from the
+//! second part meets the condition of the first, with a further factor
+//! $1 + 4 u$ of margin, and when $\gamma_n \le 1/64$. Otherwise, at the first
+//! such column, Gram-Schmidt decides the columns up to it and the screen
+//! resumes on the columns it kept; at a second such column, or when the
+//! conditions on $Z$ and $\lambda_{\min}$ fail, Gram-Schmidt decides all
+//! columns. An aliased column is never settled by the screen: at $n = 10^7$
+//! rows the bounds settle only columns with $\rho$ above about $10^{-4}$, and
+//! an aliased column has $\rho$ at the rounding level, so it always goes to
+//! Gram-Schmidt, which holds the columns up to it.
 //!
 //! In Gram-Schmidt each projection is a sum over the rows in row order. The
 //! first-pass projections on a kept column are made on all later columns at
@@ -232,41 +257,41 @@
 //!
 //! # Dispersion and covariance
 //!
-//! The dispersion is 1 for the binomial and Poisson families, and for the others
-//! the Pearson estimate
+//! The dispersion is 1 for the binomial, Poisson and negative binomial
+//! families, and for the others the Pearson estimate
 //!
-//! ```text
-//! φ = Σ W r²  /  (n_w - k),        r = (y - μ) / μ'(η)
-//! ```
+//! $$
+//! \hat\phi = \frac{\sum_i W_i r_i^2}{n_w - k}, \qquad r_i = \frac{y_i - \mu_i}{\mu^{\prime}(\eta_i)}
+//! $$
 //!
-//! summed over rows with positive working weight `W`, those of the last
-//! iteration, with `r` the working residual at the final `μ` and `η`, as R's
-//! `summary.glm` computes it. `n_w` is the number of rows with positive prior
-//! weight and `k` the rank, the number of coefficients that are not
+//! summed over rows with positive working weight $W$, those of the last
+//! iteration, with $r$ the working residual at the final $\mu$ and $\eta$, as R's
+//! `summary.glm` computes it. $n_w$ is the number of rows with positive prior
+//! weight and $k$ the rank, the number of coefficients that are not
 //! aliased. It is
-//! `None` when `n_w <= k`, and the covariance is then `None` too. The covariance
+//! `None` when $n_w \le k$, and the covariance is then `None` too. The covariance
 //! matrix is
 //!
-//! ```text
-//! φ (X'WX + R)⁻¹
-//! ```
+//! $$
+//! \hat\phi (X^\top W X + R)^{-1}
+//! $$
 //!
 //! over the columns that are not aliased, with `None` in the rows and columns of
 //! the others,
 //!
-//! with `W` the working weights of the last iteration, which were computed from
-//! the `μ` before the last update, as R's `summary.glm` does. The working weights
-//! are reported as [`GlmFit::working_weights`]. The deviance, `η` and `μ` are those
+//! with $W$ the working weights of the last iteration, which were computed from
+//! the $\mu$ before the last update, as R's `summary.glm` does. The working weights
+//! are reported as [`GlmFit::working_weights`]. The deviance, $\eta$ and $\mu$ are those
 //! after the last update.
 //!
 //! # Ridge
 //!
-//! `ridge` is added to the diagonal of `X'WX` for every coefficient but the first.
+//! `ridge` is added to the diagonal of $X^\top W X$ for every coefficient but the first.
 //! The first column of `X` is taken to be the intercept, which is not penalised,
 //! so a nonzero ridge refuses a design whose first column is not constant with
 //! [`Error::NotIntercept`]. The default is 0, which is R's fit. The covariance above includes the ridge,
 //! so with a nonzero ridge it is the covariance of the penalised normal
-//! equations and not `φ (X'WX)⁻¹`.
+//! equations and not $\hat\phi (X^\top W X)^{-1}$.
 //!
 //! # Arguments
 //!
@@ -283,7 +308,7 @@
 //! aliased column, and refuses any other fit: the strict fit an estimator
 //! needs when it reuses the coefficients of a nuisance model, such as a
 //! propensity score. [`Glm::linear_predictor`] and [`Glm::predict`] give
-//! `η = x'β + o` and `μ = g⁻¹(η)` on new rows, with the arithmetic of the fit,
+//! $\eta = x^\top \hat\beta + o$ and $\mu = g^{-1}(\eta)$ on new rows, with the arithmetic of the fit,
 //! so that on the rows of the fit they reproduce [`GlmFit::linear_predictor`] and
 //! [`GlmFit::fitted`] to the bit. An aliased coefficient enters them as 0, as it
 //! entered the fit, which is what R's `predict.glm` does for a fit that is not
@@ -365,7 +390,7 @@ epistat_core::spec! {
             tolerance / get_tolerance: f64 = 1e-8, r "epsilon";
             /// The most iterations.
             max_iterations / get_max_iterations: usize = 25, r "maxit";
-            /// Added to the diagonal of $X'WX$ for every coefficient but the
+            /// Added to the diagonal of $X^\top W X$ for every coefficient but the
             /// first, which is then the intercept and must be constant.
             ridge / get_ridge: f64 = 0.0, r _;
             /// When the iteration stops; see the
@@ -533,8 +558,8 @@ impl ConvergenceRule {
     }
 }
 
-/// `2 d' G d` for the step `d` from `old` to `new` and the information `G`, ridge
-/// included: how fast the penalised deviance falls along `d` at `old`.
+/// $2 d^\top G d$ for the step $d$ from `old` to `new` and the information $G$, ridge
+/// included: how fast the penalised deviance falls along $d$ at `old`.
 #[must_use]
 pub fn promised_decrease(information: MatRef<'_, f64>, new: &[f64], old: &[f64]) -> f64 {
     let step: Vec<f64> = new.iter().zip(old).map(|(b, o)| b - o).collect();
@@ -549,7 +574,7 @@ pub fn promised_decrease(information: MatRef<'_, f64>, new: &[f64], old: &[f64])
 
 /// Whether a step to the penalised deviance `criterion` from `old` gives too little:
 /// less than `required`, the share of the promised decrease that is asked for, by a
-/// relative `(criterion - old + required) / (0.1 + |criterion|)` of at least
+/// relative `(criterion - old + required) / (0.1 + criterion.abs())` of at least
 /// `tolerance`. With `required` 0 it is whether the step raises the deviance.
 #[must_use]
 pub fn falls_short(criterion: f64, old: f64, required: f64, tolerance: f64) -> bool {
@@ -557,7 +582,8 @@ pub fn falls_short(criterion: f64, old: f64, required: f64, tolerance: f64) -> b
 }
 
 /// The root mean square of each column of `x` under the prior `weights`,
-/// `sqrt(Σ w x_j² / Σ w)`, or under unit weights without them: the `s_j` of
+/// $\sqrt{\sum_i w_i x_{ij}^2 / \sum_i w_i}$, or under unit weights without
+/// them: the $s_j$ of
 /// [`coefficient_change`]. Rows with weight 0 do not count; with no weight at
 /// all every scale is 0.
 #[must_use]
@@ -587,8 +613,9 @@ fn scales_of(columns: &[&[f64]], weights: Option<&[f64]>, n: usize) -> Vec<f64> 
 
 /// The change of the coefficients from `previous` to `current` that
 /// [`ConvergenceRule::DevianceAndCoefficients`] bounds,
-/// `max_j s_j |current_j - previous_j| / (s_j |current_j| + 1)`, with the
-/// column scales `s_j` of [`column_scales`]. A column of scale 0 does not
+/// $\max_j s_j \lvert b_j - b_j^{\text{old}} \rvert / (s_j \lvert b_j \rvert + 1)$
+/// with $b$ = `current` and $b^{\text{old}}$ = `previous`, with the
+/// column scales $s_j$ of [`column_scales`]. A column of scale 0 does not
 /// count. Infinite when a coefficient is not finite.
 ///
 /// Exposed for fitters that take [`Glm::fit_data`]'s steps on their own, so that
@@ -743,7 +770,7 @@ impl GlmFit {
         self.boundary
     }
 
-    /// The IRLS weights $w \mu'(\eta)^2 / V(\mu)$ of the last iteration,
+    /// The IRLS weights $w \mu^{\prime}(\eta)^2 / V(\mu)$ of the last iteration,
     /// which R reports as the fit's weights.
     #[must_use]
     pub fn working_weights(&self) -> &[f64] {
@@ -758,7 +785,7 @@ impl GlmFit {
     }
 
     /// The model-based covariance, `dispersion` times the inverse of
-    /// $X'WX$ with the ridge on every diagonal entry but the first, with the
+    /// $X^\top W X$ with the ridge on every diagonal entry but the first, with the
     /// last iteration's weights, as R's `summary.glm` computes it. The rows
     /// and columns of aliased coefficients are `None`, and so is every entry
     /// when the dispersion is or the weights are sampling weights, whose
@@ -882,7 +909,7 @@ impl GlmFit {
         self.bread.as_ref().unwrap_or(&self.covariance)
     }
 
-    /// The linear predictor $\eta = x'\beta + o$ of the fit on the rows of
+    /// The linear predictor $\eta = x^\top \beta + o$ of the fit on the rows of
     /// `x`, with the offset $o$ (0 when `None`), formed as the fit formed
     /// it. An aliased coefficient enters as 0.
     ///
@@ -911,7 +938,7 @@ impl GlmFit {
         Ok(eta)
     }
 
-    /// The mean $\mu = g^{-1}(x'\beta + o)$ of the fit on the rows of `x`,
+    /// The mean $\mu = g^{-1}(x^\top \beta + o)$ of the fit on the rows of `x`,
     /// with the fit's own inverse link, which keeps a mean off the bounds of
     /// its range as R's does. On the rows of the fit it is
     /// [`fitted`](Self::fitted).
@@ -1342,7 +1369,8 @@ impl Glm {
         })
     }
 
-    /// `λ Σ β_j²` over the coefficients the ridge `λ` penalises, which is 0 without one.
+    /// $\lambda \sum_j \beta_j^2$ over the coefficients the ridge $\lambda$
+    /// penalises, which is 0 without one.
     fn penalty(&self, beta: &[f64]) -> f64 {
         self.ridge * beta.iter().skip(1).map(|b| b * b).sum::<f64>()
     }
@@ -1392,7 +1420,7 @@ pub fn kept_columns(x: MatRef<'_, f64>, weights: &[f64], epsilon: f64) -> Vec<bo
     independent_columns(&columns, weights, epsilon, &gram)
 }
 
-/// The columns of `sqrt(W) X` that R's `dqrdc2` keeps, as
+/// The columns of $\sqrt{W} X$ that R's `dqrdc2` keeps, as
 /// [`exact_independent_columns`] decides them, settled from the weighted Gram
 /// matrix `gram` where its error bound allows and by Gram-Schmidt otherwise.
 ///
@@ -1450,9 +1478,9 @@ pub(crate) fn screened_columns(
 
 /// The constants of the error bounds of the screen.
 struct Bounds {
-    /// The unit roundoff `u`.
+    /// The unit roundoff $u$.
     u: f64,
-    /// The bound `eta` on an entry of the normalised Gram matrix.
+    /// The bound $\eta$ on an entry of the normalised Gram matrix.
     eta: f64,
     /// The relative norm a column must keep for Gram-Schmidt to keep it, with
     /// the rounding of its two norms.
@@ -1460,7 +1488,7 @@ struct Bounds {
 }
 
 impl Bounds {
-    /// `None` when `n u` is too large for the bounds, `gamma_n > 1 / 64`.
+    /// `None` when $n u$ is too large for the bounds, $\gamma_n \gt 1 / 64$.
     fn new(n: usize, tol: f64) -> Option<Self> {
         let u = f64::EPSILON / 2.0;
         let gamma = gamma(n as f64, u)?;
@@ -1471,21 +1499,21 @@ impl Bounds {
         })
     }
 
-    /// `phi`, the bound on the norm of the error of the normalised Gram
-    /// matrix and of its Cholesky factor over `k + 1` columns.
+    /// $\phi$, the bound on the norm of the error of the normalised Gram
+    /// matrix and of its Cholesky factor over $k + 1$ columns.
     fn phi(&self, k: usize) -> f64 {
         let size = k as f64 + 1.0;
         size * (self.eta + 2.0 * gamma(size + 1.0, self.u).unwrap_or(f64::INFINITY))
     }
 }
 
-/// `gamma_m = m u / (1 - m u)`, `None` when `m u >= 1`.
+/// $\gamma_m = m u / (1 - m u)$, `None` when $m u \ge 1$.
 fn gamma(m: f64, u: f64) -> Option<f64> {
     (m * u < 1.0).then(|| m * u / (1.0 - m * u))
 }
 
-/// The Cholesky factor `L` of the normalised Gram matrix over the kept
-/// columns, its inverse `Z`, and the Frobenius norms of both.
+/// The Cholesky factor $L$ of the normalised Gram matrix over the kept
+/// columns, its inverse $Z$, and the Frobenius norms of both.
 #[derive(Default)]
 struct Screen {
     kept: Vec<usize>,
@@ -1496,8 +1524,8 @@ struct Screen {
     z_norm2: f64,
 }
 
-/// The row of a column against the kept ones, `l = L^{-1} c`, and the square
-/// of its last pivot, `1 - |l|^2` on the normalised scale.
+/// The row of a column against the kept ones, $l = L^{-1} c$, and the square
+/// of its last pivot, $1 - \lVert l \rVert^2$ on the normalised scale.
 struct Row {
     l: Vec<f64>,
     pivot2: f64,
@@ -1534,8 +1562,8 @@ impl Screen {
     }
 
     /// Whether the bounds that the screen rests on hold for the kept columns:
-    /// `k u |L|_F |Z|_F <= 1/4`, so that the computed `Z` bounds `L^{-1}`, and
-    /// `lambda_low >= 2 phi`.
+    /// $k u \lVert L \rVert_F \lVert Z \rVert_F \le 1/4$, so that the computed
+    /// $Z$ bounds $L^{-1}$, and $\lambda_{\text{low}} \ge 2 \phi$.
     fn holds(&self, bounds: &Bounds) -> Option<(f64, f64)> {
         let k = self.k();
         if k == 0 {
@@ -1625,8 +1653,8 @@ impl Screen {
     }
 }
 
-/// The columns of `sqrt(W) X` that R's `dqrdc2` keeps: true where the norm left
-/// after projecting out the kept columns before it is at least `tol` times the
+/// The columns of $\sqrt{W} X$ that R's `dqrdc2` keeps: true where the norm left
+/// after projecting out the kept columns before it is at least $\text{tol}$ times the
 /// norm of the column. Modified Gram-Schmidt with a second pass, in column
 /// order. It holds the columns, `n` values each, while it runs.
 ///
@@ -1635,7 +1663,7 @@ impl Screen {
 /// projections of the first pass are made as each kept column is finished, on
 /// every later column at once and in parallel, which is the same sequence of
 /// operations on each column as projecting column `j` on all of them when its
-/// turn comes; the second pass runs at its turn. The update `u -= d q` of one
+/// turn comes; the second pass runs at its turn. The update $u \leftarrow u - d q$ of one
 /// projection is made in the same pass over the rows as the sum of the next,
 /// which reads the updated value, so every value has the bits of the plain
 /// sequence.
@@ -1683,12 +1711,13 @@ pub(crate) fn exact_independent_columns(columns: &[&[f64]], w2: &[f64], epsilon:
     keep
 }
 
-/// A projection summed on a column whose update `u -= d q` is not yet made:
-/// the coefficient `d` and the position of `q` among the kept columns.
+/// A projection summed on a column whose update $u \leftarrow u - d q$ is not
+/// yet made: the coefficient $d$ and the position of $q$ among the kept columns.
 type Deferred = Option<(f64, usize)>;
 
-/// Makes the update `u -= d q` of `deferred` and returns `sum_i q_i u_i` over
-/// the updated `u` for the column `q`, or `sum_i u_i^2` without one, in one
+/// Makes the update $u \leftarrow u - d q$ of `deferred` and returns
+/// $\sum_i q_i u_i$ over the updated $u$ for the column $q$, or
+/// $\sum_i u_i^2$ without one, in one
 /// pass over the rows.
 fn update_and_dot(u: &mut [f64], deferred: Option<(f64, &[f64])>, q: Option<&[f64]>) -> f64 {
     match (deferred, q) {
