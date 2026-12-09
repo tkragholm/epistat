@@ -68,12 +68,12 @@
 //! $$
 //! \begin{aligned}
 //! D &= \operatorname{sign}(b) \operatorname{sign}(t) \sqrt{8 \lvert t \rvert / \pi} \cr
-//! \mathrm{se}(D) &= \mathrm{se}_0(D) \lvert b \rvert / (r \sqrt{\lvert t \rvert}) \cr
+//! \mathrm{se}(D) &= \mathrm{se}_ 0(D) \lvert b \rvert / (r \sqrt{\lvert t \rvert}) \cr
 //! R_D^2 &= 1 - r \left(1 - \frac{b^2}{1 + b^2}\right)
 //! \end{aligned}
 //! $$
 //!
-//! where $\mathrm{se}_0(D)$ is the unadjusted standard error. When $t$ is 0 the
+//! where $\mathrm{se}_ 0(D)$ is the unadjusted standard error. When $t$ is 0 the
 //! adjusted standard error is `None`.
 //! [`from_fit`] reads `e` and `p` from the fit: the events of the rows used
 //! and the number of columns of the design, aliased ones included, as `royston`
