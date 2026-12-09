@@ -1042,7 +1042,7 @@ fn fit_cross_fitted_nuisance(
     })
 }
 
-/// The rows of each cross-fitting fold, from [`epistat_rng::CrossFitting`]
+/// The rows of each cross-fitting fold, from [`epistat_rng::Folds`]
 /// with the four cells as strata, so that each fold holds its share of each
 /// cell. A cell needs at least one row per fold, which puts a row of every
 /// cell in every fold.
