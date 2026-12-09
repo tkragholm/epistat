@@ -450,8 +450,8 @@ impl States for AnyStates {
 
 impl Shared<'_> {
     /// The whole recursion for the clusters from `g0` on, one block. Returns
-    /// the sums of squares: per time $[U\ (\text{states}), C\ (\text{transitions}), A\
-    /// (\text{states})]$, then per horizon the states, then the initial $U$. The
+    /// the sums of squares: per time the states of $U$, the transitions of $C$
+    /// and the states of $A$, then per horizon the states, then the initial $U$. The
     /// influence values of the snapshots go to `out`, cluster by snapshot by
     /// state.
     fn block(&self, g0: usize, out: &mut [f64]) -> Vec<f64> {
