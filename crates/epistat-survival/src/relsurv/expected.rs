@@ -11,8 +11,8 @@ use crate::surv::SurvData;
 /// since the origin of the follow-up scale.
 ///
 /// The hazard of a row is piecewise constant between the cuts of the rate
-/// table, so its cumulative hazard `H(t)` is piecewise linear and its expected
-/// survival is `exp(-H(t))`. The pieces run from time 0, not from the entry
+/// table, so its cumulative hazard $H(t)$ is piecewise linear and its expected
+/// survival is $\exp(-H(t))$. The pieces run from time 0, not from the entry
 /// time of a row with delayed entry, because the weights of the Pohar Perme
 /// estimator are the inverse of the expected survival since the origin.
 ///
@@ -463,7 +463,7 @@ pub(crate) struct RowPieces<'a> {
 }
 
 impl RowPieces<'_> {
-    /// The cumulative hazard at a `t` known to be in `[0, horizon]`, 0 for a
+    /// The cumulative hazard at a $t$ known to be in $[0, \text{horizon}]$, 0 for a
     /// row without pieces.
     pub(crate) fn cumulative_within(&self, t: f64) -> f64 {
         if self.ends.is_empty() {
@@ -517,8 +517,8 @@ impl RowPieces<'_> {
         }
     }
 
-    /// Calls `f(a, b, hazard)` for each stretch `(a, b]` of `(lo, hi]` over
-    /// which the hazard is constant, in order, for `0 <= lo < hi <= horizon`.
+    /// Calls `f(a, b, hazard)` for each stretch $(a, b]$ of $(\text{lo}, \text{hi}]$ over
+    /// which the hazard is constant, in order, for $0 \le \text{lo} < \text{hi} \le \text{horizon}$.
     /// The stretches end exactly at `hi`.
     pub(crate) fn pieces_within(&self, lo: f64, hi: f64, mut f: impl FnMut(f64, f64, f64)) {
         let ends = self.ends;

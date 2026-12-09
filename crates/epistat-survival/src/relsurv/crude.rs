@@ -76,7 +76,7 @@ impl CrudeMortality {
         &self.other_variance
     }
 
-    /// The normal limits of `disease`, `estimate -/+ z se`.
+    /// The normal limits of `disease`, $\text{estimate} \mp z \thinspace \mathrm{se}$.
     #[must_use]
     pub fn disease_limits(&self) -> &[(f64, f64)] {
         &self.disease_limits
