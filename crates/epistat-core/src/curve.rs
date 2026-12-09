@@ -24,15 +24,18 @@
 //! assert_eq!(points[0].estimate.estimate, 0.95);
 //! assert_eq!(points[0].estimate.se, Some(0.05));
 //! assert!(curve.at(Horizon::new(12.0)?).is_err());
+//! assert_eq!(curve.to_table().n_rows(), 3);
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
 use core::fmt;
 
 use crate::check::InputError;
+use crate::col::Col;
 use crate::error::{Classify, Concept};
 use crate::estimate::{Estimate, Interval};
 use crate::level::Level;
+use crate::table::Table;
 use crate::time::{Horizon, TimeUnit};
 
 /// What a curve estimates.
@@ -383,6 +386,33 @@ impl Curve {
                 series.end,
             )
         })
+    }
+
+    /// The curve as one long, owned table, the form the bindings export:
+    /// `group`, `state`, `time`, `estimate`, `se`, `lower`, `upper` and
+    /// `n_at_risk`, one row per row of the curve, with nulls where a number
+    /// is undefined.
+    ///
+    /// # Panics
+    ///
+    /// Never: the columns have one length and distinct names.
+    #[must_use]
+    pub fn to_table(&self) -> Table<'static> {
+        let (group, state): (Vec<String>, Vec<String>) = self
+            .keys()
+            .map(|(group, state)| (group.to_owned(), state.to_owned()))
+            .unzip();
+        Table::builder()
+            .text("group", group)
+            .text("state", state)
+            .f64("time", Col::from_vec(self.time.clone()))
+            .f64("estimate", Col::from_vec(self.estimate.clone()))
+            .f64("se", Col::from_options(&self.se))
+            .f64("lower", Col::from_options(&self.lower))
+            .f64("upper", Col::from_options(&self.upper))
+            .f64("n_at_risk", Col::from_options(&self.n_at_risk))
+            .build()
+            .expect("the columns of a curve have one length and distinct names")
     }
 
     /// Every series read at `horizon`: the row in force at that time, the
