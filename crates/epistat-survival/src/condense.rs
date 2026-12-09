@@ -110,11 +110,7 @@ epistat_core::spec! {
             /// Whether a row that ended in an event is merged into the next.
             rule / get_rule: EventMerge, r _;
         }
-        optional {
-            /// What a null in a column a role reads does. A row left out
-            /// is not merged and does not come back.
-            missing / get_missing: Missing = Missing::Error, r "na.action";
-        }
+        optional {}
         maybe {
             /// The covariates that must agree for two rows to merge; their
             /// columns are compared as they are, not as a design. Without
@@ -126,7 +122,8 @@ epistat_core::spec! {
 
 impl Condense {
     /// The rows of `data` left after merging, whose [`row`](Condensed::row)
-    /// is a row of `data`.
+    /// is a row of `data`. A null in a column the specification reads is
+    /// refused: every row is merged or kept.
     ///
     /// # Errors
     ///
@@ -143,7 +140,7 @@ impl Condense {
         let mut columns = roles.columns();
         let key_columns: Vec<&str> = self.get_terms().map(Terms::columns).unwrap_or_default();
         columns.extend(&key_columns);
-        let kept = Kept::rows(data, &columns, *self.get_missing(), None)?;
+        let kept = Kept::rows(data, &columns, Missing::Error, None)?;
         let table = kept.table(data);
         let bound = bind::bind(&roles, table, None)?;
         let key = bind::row_keys(table, &key_columns)?;

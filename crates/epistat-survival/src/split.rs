@@ -112,16 +112,14 @@ epistat_core::spec! {
             /// The rule that makes times and cut points equal when they
             /// differ by rounding error; `survival::aeqSurv`'s by default.
             timefix / get_timefix: TimeFix = TimeFix::default(), r _;
-            /// What a null in a column a role reads does. A row left out
-            /// has no piece.
-            missing / get_missing: Missing = Missing::Error, r "na.action";
         }
     }
 }
 
 impl SplitTimes {
     /// The pieces of every row of `data`, whose [`row`](Split::row) is a
-    /// row of `data`.
+    /// row of `data`. A null in a column the specification reads is
+    /// refused: every row has its pieces.
     ///
     /// # Errors
     ///
@@ -132,7 +130,7 @@ impl SplitTimes {
             surv: Some(self.get_surv()),
             ..Roles::default()
         };
-        let kept = Kept::rows(data, &roles.columns(), *self.get_missing(), None)?;
+        let kept = Kept::rows(data, &roles.columns(), Missing::Error, None)?;
         let bound = bind::bind(&roles, kept.table(data), None)?;
         let mut split = self.fit_data(&bound.data()?)?;
         kept.to_source(&mut split.row);
