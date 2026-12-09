@@ -8,30 +8,34 @@
 //!
 //! # Residuals
 //!
-//! For row `i` with response `y`, prior weight `w`, mean `μ`, linear
-//! predictor `η`, variance function `V` and unit deviance `d`
+//! For row $i$ with response $y$, prior weight $w$, mean $\mu$, linear
+//! predictor $\eta$, variance function $V$ and unit deviance $d$
 //! ([`GlmFit::residuals`]):
 //!
-//! ```text
-//! response    y - μ
-//! working     (y - μ) / μ'(η)
-//! Pearson     (y - μ) sqrt(w) / sqrt(V(μ))
-//! deviance    sign(y - μ) sqrt(w d(y, μ))
-//! Anscombe    sqrt(w) (A(y) - A(μ)) / (A'(μ) sqrt(V(μ))),   A = ∫ V^(-1/3)
-//! ```
+//! $$
+//! \begin{aligned}
+//! \text{response} &\quad y - \mu \cr
+//! \text{working} &\quad (y - \mu) / \mu^{\prime}(\eta) \cr
+//! \text{Pearson} &\quad (y - \mu) \sqrt{w} / \sqrt{V(\mu)} \cr
+//! \text{deviance} &\quad \operatorname{sign}(y - \mu) \sqrt{w \thinspace d(y, \mu)} \cr
+//! \text{Anscombe} &\quad \sqrt{w} \big(A(y) - A(\mu)\big) / \big(A^{\prime}(\mu) \sqrt{V(\mu)}\big),
+//! \qquad A = \textstyle\int V^{-1/3}
+//! \end{aligned}
+//! $$
 //!
-//! The deviance residual is negative when `y <= μ`, as R's. A row of prior
+//! The deviance residual is negative when $y \le \mu$, as R's. A row of prior
 //! weight 0 has Pearson and deviance residuals of 0 and the response and
 //! working residuals of its response and mean, as in R, except that R's
 //! binomial family sets the response of such a row to 0 before the fit. The Anscombe residual \[3\] makes
 //! the residual of the transformed response nearly normal. For the variance
-//! `μ^p` of the Gaussian, Poisson, gamma and Tweedie families,
-//! `A(t) = t^(1 - p/3) / (1 - p/3)` (`ln t` at `p = 3`) and the residual is
-//! `sqrt(w) (A(y) - A(μ)) / μ^(p/6)`: `1.5 (y^(2/3) - μ^(2/3)) / μ^(1/6)` for
-//! the Poisson and `3 (y^(1/3) - μ^(1/3)) / μ^(1/3)` for the gamma family.
-//! For the binomial `A(t) = B(2/3, 2/3) I_t(2/3, 2/3)`, with `I` the
+//! $\mu^p$ of the Gaussian, Poisson, gamma and Tweedie families,
+//! $A(t) = t^{1 - p/3} / (1 - p/3)$ ($\log t$ at $p = 3$) and the residual is
+//! $\sqrt{w} \big(A(y) - A(\mu)\big) / \mu^{p/6}$: $1.5 (y^{2/3} - \mu^{2/3}) / \mu^{1/6}$
+//! for the Poisson and $3 (y^{1/3} - \mu^{1/3}) / \mu^{1/3}$ for the gamma
+//! family, each times $\sqrt{w}$. For the binomial
+//! $A(t) = B(2/3, 2/3) \thinspace I_t(2/3, 2/3)$, with $I$ the
 //! regularised incomplete beta function, and the residual is
-//! `sqrt(w) (A(y) - A(μ)) / (μ (1 - μ))^(1/6)`. The quasi families take the
+//! $\sqrt{w} \big(A(y) - A(\mu)\big) / \big(\mu (1 - \mu)\big)^{1/6}$. The quasi families take the
 //! residual of their variance. The negative binomial has no closed form and
 //! is refused.
 //!
@@ -40,49 +44,53 @@
 //! The leverage of row `i` is the diagonal of the hat matrix of the weighted
 //! least-squares problem of the last iteration,
 //!
-//! ```text
-//! h_i = W_i x_i' (X'WX)^-1 x_i,     W_i = w_i μ'(η_i)² / V(μ_i)
-//! ```
+//! $$
+//! h_i = W_i x_i^\top (X^\top W X)^{-1} x_i, \qquad W_i = w_i \mu^{\prime}(\eta_i)^2 / V(\mu_i)
+//! $$
 //!
-//! over the columns that are not aliased, with `W` the working weights the
-//! fit reports and `(X'WX)^-1` its covariance divided by its dispersion. The
+//! over the columns that are not aliased, with $W$ the working weights the
+//! fit reports and $(X^\top W X)^{-1}$ its covariance divided by its dispersion. The
 //! same function gives the leverages of the HC3 sandwich of
 //! [`GlmFit::sandwich`], so the two agree to the bit. R forms them from the QR
-//! decomposition of `sqrt(W) X` and agrees to about `κ(X'WX) 1e-16`. As R, a
-//! leverage above `1 - 10 ε` is taken as 1. A row of prior weight 0 has no
+//! decomposition of $\sqrt{W} X$ and agrees to about $\kappa(X^\top W X) \cdot 10^{-16}$,
+//! with $\kappa$ the condition number. As R, a
+//! leverage above $1 - 10 \varepsilon$ is taken as 1. A row of prior weight 0 has no
 //! leverage, `None`, where R leaves the row out.
 //!
 //! # Standardised and studentised residuals and Cook's distance
 //!
-//! With `φ` the dispersion of the fit (1 for the binomial, Poisson and
-//! negative binomial families, the Pearson estimate otherwise), `p` the rank
-//! and `r_P`, `r_D` the Pearson and deviance residuals ([`GlmFit::influence`]):
+//! With $\phi$ the dispersion of the fit (1 for the binomial, Poisson and
+//! negative binomial families, the Pearson estimate otherwise), $p$ the rank
+//! and $r_P$, $r_D$ the Pearson and deviance residuals ([`GlmFit::influence`]):
 //!
-//! ```text
-//! standardised      r / sqrt(φ (1 - h))                    r = r_P or r_D
-//! studentised       r_P / sqrt(1 - h)                      φ fixed
-//!                   r_P / (σ_(i) sqrt(1 - h))              φ estimated
-//! Cook's distance   (r_P / (1 - h))² h / (φ p)
-//! σ_(i)²            (Σ_j e_j² - e_i² / (1 - h_i)) / (n - p - 1)
-//! ```
+//! $$
+//! \begin{aligned}
+//! \text{standardised} &\quad r_i / \sqrt{\phi (1 - h_i)}, \qquad r = r_P \text{ or } r_D \cr
+//! \text{studentised} &\quad r_{P,i} / \sqrt{1 - h_i} \quad (\phi \text{ fixed}), \qquad
+//!   r_{P,i} / \big(\sigma_{(i)} \sqrt{1 - h_i}\big) \quad (\phi \text{ estimated}) \cr
+//! \text{Cook distance} &\quad \big(r_{P,i} / (1 - h_i)\big)^2 h_i / (\phi p) \cr
+//! \sigma_{(i)}^2 &= \Big(\sum_j e_j^2 - e_i^2 / (1 - h_i)\Big) / (n - p - 1)
+//! \end{aligned}
+//! $$
 //!
-//! with `e_j = sqrt(W_j) (y_j - μ_j) / μ'(η_j)` and `n` the rows of positive
-//! prior weight, so that `Σ e_j² = φ (n - p)`. `σ_(i)` is the residual
-//! scale with row `i` left out, by the one-step deletion formula of a
+//! with $e_j = \sqrt{W_j} (y_j - \mu_j) / \mu^{\prime}(\eta_j)$ and $n$ the rows of positive
+//! prior weight, so that $\sum_j e_j^2 = \phi (n - p)$. $\sigma_{(i)}$ is the residual
+//! scale with row $i$ left out, by the one-step deletion formula of a
 //! weighted least-squares fit \[1\]. These are R 4.6's `rstandard.glm` (both
 //! types), `rstudent.glm` and `cooks.distance.glm`, and for a Gaussian fit
 //! with the identity link those of `lm`. A value whose leverage is 1, or
-//! whose `σ_(i)` is undefined (`n - p - 1 <= 0`), is `None`.
+//! whose $\sigma_{(i)}$ is undefined ($n - p - 1 \le 0$), is `None`.
 //!
-//! R differs in two places. `rstudent` divides by `σ_(i)` for a
+//! R differs in two places. `rstudent` divides by $\sigma_{(i)}$ for a
 //! `negative.binomial` family, whose dispersion it estimates; here it is 1,
-//! as the fit's. And R sets to zero, before `σ_(i)`, the `e_j` below
-//! `100 ε` times their median; the difference is below the rounding of
-//! `Σ e_j²`.
+//! as the fit's. And R sets to zero, before $\sigma_{(i)}$, the $e_j$ below
+//! $100 \varepsilon$ times their median; the difference is below the rounding of
+//! $\sum_j e_j^2$.
 //!
 //! # Goodness of fit
 //!
-//! The Pearson statistic is `X² = Σ w (y - μ)² / V(μ) = Σ r_P²` over the
+//! The Pearson statistic is
+//! $X^2 = \sum_i w_i (y_i - \mu_i)^2 / V(\mu_i) = \sum_i r_{P,i}^2$ over the
 //! rows of positive weight, at the final means ([`GlmFit::pearson_chi_square`],
 //! and [`pearson_statistic`] for any model with Pearson residuals). The
 //! residual degrees of freedom are the rows of positive weight less the
@@ -90,7 +98,7 @@
 //! ([`residual_df`]). It differs from the
 //! fit's dispersion times its residual degrees of freedom, which uses the
 //! working weights of the last iteration, by the last step of the
-//! iteration. [`GlmFit::goodness_of_fit`] refers `X²` or the deviance to the
+//! iteration. [`GlmFit::goodness_of_fit`] refers $X^2$ or the deviance to the
 //! chi-square on the residual degrees of freedom, for a family whose
 //! dispersion is fixed at 1; the approximation needs fitted means that are
 //! not small \[2\].
@@ -121,13 +129,13 @@ use crate::{Error, Family, GlmData, GlmFit};
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Residual {
-    /// `y - μ`, R's `type = "response"`.
+    /// $y - \mu$, R's `type = "response"`.
     Response,
-    /// `(y - μ) / μ'(η)`, R's `type = "working"`.
+    /// $(y - \mu) / \mu^{\prime}(\eta)$, R's `type = "working"`.
     Working,
-    /// `(y - μ) sqrt(w) / sqrt(V(μ))`, R's `type = "pearson"`.
+    /// $(y - \mu) \sqrt{w} / \sqrt{V(\mu)}$, R's `type = "pearson"`.
     Pearson,
-    /// `sign(y - μ) sqrt(w d(y, μ))`, R's `type = "deviance"`, the default
+    /// $\operatorname{sign}(y - \mu) \sqrt{w \thinspace d(y, \mu)}$, R's `type = "deviance"`, the default
     /// of `residuals.glm`.
     Deviance,
     /// The Anscombe residual, for the Gaussian, binomial, Poisson, gamma and
@@ -154,24 +162,24 @@ pub enum GoodnessOfFit {
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct InfluenceMeasures {
-    /// The leverage `h_i`, the diagonal of the hat matrix.
+    /// The leverage $h_i$, the diagonal of the hat matrix.
     pub leverage: Vec<Option<f64>>,
-    /// The Pearson residual over `sqrt(φ (1 - h))`, R's
+    /// The Pearson residual over $\sqrt{\phi (1 - h)}$, R's
     /// `rstandard(type = "pearson")`.
     pub standardised_pearson: Vec<Option<f64>>,
-    /// The deviance residual over `sqrt(φ (1 - h))`, R's
+    /// The deviance residual over $\sqrt{\phi (1 - h)}$, R's
     /// `rstandard(type = "deviance")`.
     pub standardised_deviance: Vec<Option<f64>>,
-    /// The Pearson residual over `σ_(i) sqrt(1 - h)`, with the scale of the
+    /// The Pearson residual over $\sigma_{(i)} \sqrt{1 - h}$, with the scale of the
     /// fit without the row, R's `rstudent`.
     pub studentised: Vec<Option<f64>>,
     /// Cook's distance, R's `cooks.distance`.
     pub cooks_distance: Vec<Option<f64>>,
 }
 
-/// The leverages `W_i x_i' A x_i` of the rows of `reduced`, the design
-/// without aliased columns, with `inverse` the inverse of `X'WX` over those
-/// columns and `working_weights` the `W_i`. The terms of each quadratic form
+/// The leverages $W_i x_i^\top A x_i$ of the rows of `reduced`, the design
+/// without aliased columns, with `inverse` the inverse $A$ of $X^\top W X$ over those
+/// columns and `working_weights` the $W_i$. The terms of each quadratic form
 /// are added in the order of the entries of `inverse`, row by row.
 pub(crate) fn leverages_of(
     reduced: MatRef<'_, f64>,
@@ -213,8 +221,8 @@ fn leverages_of_columns(
 }
 
 /// The prior weight of row `i` of `data`.
-/// The Pearson statistic `Σ w_i r_i²` of the `n` rows with unweighted
-/// Pearson residuals `r_i = residual(i)` and prior or frequency weights `w_i`
+/// The Pearson statistic $\sum_i w_i r_i^2$ of the $n$ rows with unweighted
+/// Pearson residuals $r_i$ = `residual(i)` and prior or frequency weights $w_i$
 /// (1 without weights), summed in row order over the rows of positive
 /// weight; `residual` is not called for a row of weight 0. Divided by
 /// [`residual_df`] it is the Pearson estimate of the dispersion.
@@ -260,7 +268,7 @@ pub struct ResidualDf {
 
 /// The rows of positive weight among `n` rows with weights `weights` (all
 /// of them without weights) and the residual degrees of freedom of a fit of
-/// rank `rank` to them: `used - rank`, or `Σ w - rank` when `kind` is
+/// rank `rank` to them: `used - rank`, or $\sum_i w_i$ less `rank` when `kind` is
 /// [`WeightKind::Frequency`], each row counting its weight times. This is
 /// R's `df.residual` of a `glm` with prior weights.
 ///
@@ -298,13 +306,13 @@ fn prior(data: &GlmData<'_>, i: usize) -> f64 {
     data.weights().map_or(1.0, |w| w[i])
 }
 
-/// `B(2/3, 2/3)`, the scale of the binomial Anscombe transform.
+/// $B(2/3, 2/3)$, the scale of the binomial Anscombe transform.
 fn beta_two_thirds() -> f64 {
     (2.0 * ln_gamma(2.0 / 3.0) - ln_gamma(4.0 / 3.0)).exp()
 }
 
 /// The Anscombe residual of `y` at `mu` with prior weight `w` under the
-/// variance `μ^power`.
+/// variance $\mu^{\text{power}}$.
 fn anscombe_power(y: f64, mu: f64, w: f64, power: f64) -> f64 {
     let exponent = 1.0 - power / 3.0;
     let transform = |t: f64| {
@@ -513,7 +521,7 @@ impl GlmFit {
         Ok(out)
     }
 
-    /// The Pearson statistic `Σ w (y - μ)² / V(μ)` over the rows of positive
+    /// The Pearson statistic $\sum_i w_i (y_i - \mu_i)^2 / V(\mu_i)$ over the rows of positive
     /// prior weight of `data`, the data of the fit, at the final means.
     ///
     /// # Errors
