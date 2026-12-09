@@ -2,13 +2,13 @@
 //! under the curve, with the standard error from the paired influence
 //! functions, as the contrasts of `riskRegression::Score` (`contrasts = TRUE`).
 //!
-//! Two models scored on the same rows have influence functions $\mathrm{IF}_a$ and
-//! $\mathrm{IF}_b$ for the same metric, each with the first-order error of the estimate
-//! as its mean. The estimand is the difference $\theta_a - \theta_b$ of the two metrics, estimated by $\hat\theta_a - \hat\theta_b$. It has the influence function $\mathrm{IF}_a -
-//! \mathrm{IF}_b$, and its standard error is
+//! Two models scored on the same rows have influence functions $\mathrm{IF}_ a$ and
+//! $\mathrm{IF}_ b$ for the same metric, each with the first-order error of the estimate
+//! as its mean. The estimand is the difference $\theta_a - \theta_b$ of the two metrics, estimated by $\hat\theta_a - \hat\theta_b$. It has the influence function $\mathrm{IF}_ a -
+//! \mathrm{IF}_ b$, and its standard error is
 //!
 //! $$
-//! \mathrm{se} = \mathrm{sd}(\mathrm{IF}_a - \mathrm{IF}_b) / \sqrt{N},
+//! \mathrm{se} = \mathrm{sd}(\mathrm{IF}_ a - \mathrm{IF}_ b) / \sqrt{N},
 //! $$
 //!
 //! with $\mathrm{sd}$ taking the
