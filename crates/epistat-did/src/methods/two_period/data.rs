@@ -10,7 +10,7 @@ use crate::error::Error;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Design<'a> {
     /// Each row is a unit observed in both periods, with its outcome change
-    /// `Y_post - Y_pre`, `DRDID`'s `panel = TRUE`.
+    /// $Y_{\text{post}} - Y_{\text{pre}}$, `DRDID`'s `panel = TRUE`.
     Panel {
         /// The change in outcome of each unit.
         change: &'a [f64],
@@ -336,9 +336,17 @@ mod tests {
 /// The canonical 2x2 difference in means of a repeated cross-section without
 /// covariates: the change of the treated arm's weighted mean minus the
 /// comparison arm's, with the standard error
-/// `sqrt(sum over the four cells of v_c / n_c)`, `v_c` the weighted variance of
-/// the cell with divisor `sum w` and `n_c = (sum w)^2 / sum w^2` its effective
-/// size, and the normal interval at `level`.
+///
+/// $$
+/// \widehat{\mathrm{se}} = \sqrt{\sum_c \frac{v_c}{n_c}}, \qquad
+/// v_c = \frac{\sum_{i \in c} w_i y_i^2}{\sum_{i \in c} w_i} - \bar y_c \max(\bar y_c, 0), \qquad
+/// n_c = \frac{(\sum_{i \in c} w_i)^2}{\sum_{i \in c} w_i^2},
+/// $$
+///
+/// summed over the four cells $c$, with $\bar y_c$ the cell's weighted mean
+/// and $n_c$ its effective size, and the normal interval at `level`. For a
+/// cell mean of zero or more, $v_c$ is the weighted variance with divisor
+/// $\sum w$; for a negative mean it is the weighted mean of $y^2$.
 ///
 /// # Errors
 ///
