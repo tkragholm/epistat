@@ -199,7 +199,7 @@ pub(crate) use closures::{
     Action, Censoring, Covariate, GFormulaOptions, Intervention, Outcome, PersonPeriods,
     Restriction,
 };
-pub(crate) use history::{History, Term};
+pub use history::{History, Term};
 pub use spec::*;
 
 /// The distribution of a time-varying covariate given its history.
@@ -297,6 +297,12 @@ pub struct SimulatedEstimate {
 }
 
 impl SimulatedEstimate {
+    /// The simulated estimate, `None` where it is undefined.
+    #[must_use]
+    pub const fn estimate(&self) -> Option<f64> {
+        self.estimate
+    }
+
     /// The standard error of the simulation (see the module documentation).
     #[must_use]
     pub const fn monte_carlo_se(&self) -> Option<f64> {

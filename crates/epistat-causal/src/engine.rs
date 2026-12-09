@@ -45,6 +45,7 @@ pub use crate::gformula::closures::{
     Action, Censoring, Competing, Condition, Covariate, DynamicRule, GFormulaOptions, Intervention,
     Outcome, PersonPeriods, Restriction, Rule, gformula,
 };
+pub use crate::gformula::{History, Term};
 pub use crate::mediation::efficient::{
     EfficientEstimator, EfficientInput, EfficientLearners, EfficientOptions, mediate_efficient,
 };
