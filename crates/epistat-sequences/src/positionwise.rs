@@ -95,7 +95,7 @@ use crate::{Attempt, Error, Restarts};
 ///
 /// // Three sequences of four years in states 0, 1 and 2.
 /// let encoded = [0, 0, 1, 1, 0, 1, 1, 1, 2, 2, 2, 2];
-/// let set = SequenceSet::new(&encoded, 4, 3, None)?;
+/// let set = SequenceSet::builder(&encoded).length(4).alphabet(3).build()?;
 /// assert_eq!((set.count(), set.length(), set.alphabet()), (3, 4, 3));
 /// assert_eq!(set.at(2), [2, 2, 2, 2]);
 /// # Ok::<(), epistat_sequences::Error>(())
@@ -114,23 +114,75 @@ pub struct SequenceSet<'a> {
     costs: Option<&'a [f64]>,
 }
 
-/// The name of [`SequenceSet`] before 0.3, which clashed with
-/// `epistat_core::Panel`, the person-period key.
-#[doc(hidden)]
-#[deprecated(since = "0.3.0", note = "use `SequenceSet`; removed in 0.4.0")]
-pub type Panel<'a> = SequenceSet<'a>;
+/// The parts of a [`SequenceSet`] before they are checked, from
+/// [`SequenceSet::builder`]. The length and the alphabet have no default.
+#[must_use]
+#[derive(Clone, Copy, Debug)]
+pub struct SequenceSetBuilder<'a> {
+    encoded: &'a [u8],
+    length: Option<usize>,
+    alphabet: Option<usize>,
+    costs: Option<&'a [f64]>,
+}
 
-impl<'a> SequenceSet<'a> {
-    /// A set over `encoded`, which holds sequences of `length` symbols one
+impl<'a> SequenceSetBuilder<'a> {
+    /// The number of positions in each sequence.
+    pub const fn length(mut self, length: usize) -> Self {
+        self.length = Some(length);
+        self
+    }
+
+    /// The number of states a symbol rank can take, the size of the
+    /// alphabet.
+    pub const fn alphabet(mut self, alphabet: usize) -> Self {
+        self.alphabet = Some(alphabet);
+        self
+    }
+
+    /// A dense `length * alphabet * alphabet` table of position-wise
+    /// substitution costs, indexed `(position * alphabet + from) * alphabet +
+    /// to`. Without one the distance is plain Hamming.
+    pub const fn costs(mut self, costs: &'a [f64]) -> Self {
+        self.costs = Some(costs);
+        self
+    }
+
+    /// The set over the symbols, which hold sequences of `length` symbols one
     /// after another, each a rank below `alphabet`.
     ///
     /// # Errors
     ///
-    /// [`Error::Input`] when the length or alphabet is zero, a symbol is
-    /// outside the alphabet, the cost table is not dense, or there are more
-    /// than `2^32` sequences; [`Error::Ragged`] when the symbols do not divide
-    /// into sequences of `length`.
-    pub fn new(
+    /// [`Error::Input`] when the length or alphabet is not set or is zero, a
+    /// symbol is outside the alphabet, the cost table is not dense, or there
+    /// are more than `2^32` sequences; [`Error::Ragged`] when the symbols do
+    /// not divide into sequences of `length`.
+    pub fn build(self) -> Result<SequenceSet<'a>, Error> {
+        let length = self
+            .length
+            .ok_or(InputError::RoleNotSet { role: "length" })?;
+        let alphabet = self
+            .alphabet
+            .ok_or(InputError::RoleNotSet { role: "alphabet" })?;
+        SequenceSet::checked(self.encoded, length, alphabet, self.costs)
+    }
+}
+
+impl<'a> SequenceSet<'a> {
+    /// A set over `encoded`, to be given its length, its alphabet and,
+    /// for dynamic Hamming distance, its costs before
+    /// [`build`](SequenceSetBuilder::build).
+    pub const fn builder(encoded: &'a [u8]) -> SequenceSetBuilder<'a> {
+        SequenceSetBuilder {
+            encoded,
+            length: None,
+            alphabet: None,
+            costs: None,
+        }
+    }
+
+    /// The set over `encoded` with these parts, checked as
+    /// [`build`](SequenceSetBuilder::build) checks them.
+    pub(crate) fn checked(
         encoded: &'a [u8],
         length: usize,
         alphabet: usize,
@@ -353,7 +405,7 @@ impl Frequencies {
 }
 
 /// Members of each cluster, in ascending index.
-// `usize as u32` on a sequence index. `SequenceSet::new` refuses a panel of more than
+// `usize as u32` on a sequence index. `SequenceSet::builder` refuses a panel of more than
 // `u32::MAX` sequences, so it cannot truncate.
 fn members_by_cluster(labels: &[u32], k: usize) -> Vec<Vec<u32>> {
     let mut members: Vec<Vec<u32>> = (0..k).map(|_| Vec::new()).collect();

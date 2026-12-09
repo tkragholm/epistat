@@ -26,7 +26,7 @@ use crate::error::check_symbols;
 ///     "unemployed", "employed", "employed",
 /// ])?;
 /// assert_eq!(encoded, [2, 2, 0, 1, 0, 0]);
-/// let set = SequenceSet::new(&encoded, 3, states.len(), None)?;
+/// let set = SequenceSet::builder(&encoded).length(3).alphabet(states.len()).build()?;
 /// assert_eq!(states.decode(set.at(1))?, ["unemployed", "employed", "employed"]);
 /// # Ok::<(), epistat_sequences::Error>(())
 /// ```
@@ -107,7 +107,7 @@ impl Alphabet {
     }
 
     /// The ranks of `states`, one per state in the same order, ready for
-    /// [`SequenceSet::new`](crate::SequenceSet::new).
+    /// [`SequenceSet::builder`](crate::SequenceSet::builder).
     ///
     /// # Errors
     ///

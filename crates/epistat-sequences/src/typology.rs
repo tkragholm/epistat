@@ -68,7 +68,7 @@
 use std::cmp::Ordering;
 use std::collections::HashMap;
 
-use epistat_core::{Bootstrap, Extensible, InputError, Seed};
+use epistat_core::{Bootstrap, InputError, Seed};
 use epistat_rng::{dirichlet_weights, replicate_seed, resample_counts};
 use epistat_stats::sum::decimal::FixedPoint;
 use epistat_stats::sum::{compensated, exact_by_group, lanes};
@@ -77,7 +77,7 @@ use rayon::prelude::*;
 use crate::Error;
 use crate::error::{length, weights as check_weights};
 use crate::positionwise::SequenceSet;
-use crate::validation::{FitSettings, Typology, fit_typology, refit_agreements};
+use crate::validation::{FitOptions, RefitWeights, Typology, fit_typology, refit_agreements};
 
 /// The people of a typology: one sequence each, with a weight, a cluster and
 /// an arm.
@@ -124,33 +124,25 @@ impl<'a> People<'a> {
     }
 }
 
-/// What [`typology_report`] computes besides the fit.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Validation {
-    /// The decimals of the fixed-point sums of weights.
-    pub sums: FixedPoint,
-    /// The replicates and root seed of the share bootstrap; no replicates
-    /// leave the draws empty.
-    pub shares: Bootstrap,
-    /// The seed of each stability replicate's cluster weights.
-    pub stability: Vec<Seed>,
-    /// The numbers of types whose stability is checked.
-    pub stability_types: Vec<usize>,
-    #[doc(hidden)]
-    pub _extensible: Extensible,
-}
-
-impl Validation {
-    /// Fixed-point sums to `sums` decimals, without share bootstrap or
-    /// stability check.
-    #[must_use]
-    pub fn new(sums: FixedPoint) -> Self {
-        Self {
-            sums,
-            shares: Bootstrap::new(0, Seed(0)),
-            stability: Vec::new(),
-            stability_types: Vec::new(),
-            _extensible: Extensible::default(),
+epistat_core::spec! {
+    /// What [`typology_report`] computes besides the fit: the precision of
+    /// its sums of weights, the share bootstrap and the stability check. By
+    /// default neither the bootstrap nor the stability check runs.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct ValidationOptions {
+        required {
+            /// The decimals of the fixed-point sums of weights, as
+            /// [`FixedPoint::new`] takes them.
+            sum_decimals / get_sum_decimals: u32, r _;
+        }
+        optional {
+            /// The replicates and root seed of the share bootstrap; no
+            /// replicates leave the draws empty.
+            shares / get_shares: Bootstrap = Bootstrap::new(0, Seed(0)), r _;
+            /// The seed of each stability replicate's cluster weights.
+            stability / get_stability: Vec<Seed> = Vec::new(), r _;
+            /// The numbers of types whose stability is checked.
+            stability_types / get_stability_types: Vec<usize> = Vec::new(), r _;
         }
     }
 }
@@ -219,28 +211,28 @@ pub struct TypologyReport {
 ///
 /// # Errors
 ///
-/// As [`fit_typology`] and [`refit_agreements`]; [`Error::Sum`] for a
-/// fixed-point total out of range; [`Error::Input`] for no people.
+/// As [`fit_typology`] and [`refit_agreements`]; [`Error::Sum`] for decimals
+/// [`FixedPoint::new`] refuses or a fixed-point total out of range; [`Error::Input`] for no people.
 pub fn typology_report(
     people: &People<'_>,
-    settings: &FitSettings,
+    settings: &FitOptions,
     seed: Seed,
-    validation: &Validation,
+    validation: &ValidationOptions,
 ) -> Result<TypologyReport, Error> {
     let set = people.sequences;
     if set.count == 0 {
         return Err(InputError::Empty { what: "people" }.into());
     }
-    let sums = validation.sums;
+    let sums = FixedPoint::new(validation.sum_decimals).map_err(Error::Sum)?;
     let (distinct, of_person, weights) = distinct_sequences(people, sums)?;
     let encoded: Vec<u8> = distinct
         .iter()
         .flat_map(|&person| set.at(person as usize).iter().copied())
         .collect();
-    let fitted = SequenceSet::new(&encoded, set.length, set.alphabet, None)?;
+    let fitted = SequenceSet::checked(&encoded, set.length, set.alphabet, None)?;
     let typology = fit_typology(&fitted, &weights, settings, seed)?;
     let labels = &typology.attempt.labels;
-    let k = settings.k;
+    let k = *settings.get_k();
     let mut weight_by_type = vec![0.0; k];
     for (&weight, &label) in weights.iter().zip(labels) {
         weight_by_type[label as usize] += weight;
@@ -256,7 +248,7 @@ pub fn typology_report(
     }
 
     let stability = stability(
-        people, &of_person, &fitted, &weights, settings, seed, validation,
+        people, &of_person, &fitted, &weights, settings, seed, validation, sums,
     )?;
     Ok(TypologyReport {
         distinct,
@@ -387,7 +379,7 @@ fn share_draws(
     Ok((0..bootstrap.replicates)
         .into_par_iter()
         .map(|r| {
-            let counts = resample_counts(g, replicate_seed(bootstrap.seed.value(), r as u64));
+            let counts = resample_counts(g, replicate_seed(bootstrap.seed, r as u64));
             let cells: Vec<f64> = columns
                 .iter()
                 .map(|column| lanes::sum_map2(&counts, column, |c, v| f64::from(c) * v))
@@ -421,20 +413,20 @@ fn stability(
     of_person: &[u32],
     fitted: &SequenceSet<'_>,
     weights: &[f64],
-    settings: &FitSettings,
+    settings: &FitOptions,
     seed: Seed,
-    validation: &Validation,
+    validation: &ValidationOptions,
+    sums: FixedPoint,
 ) -> Result<Vec<Stability>, Error> {
     if validation.stability.is_empty() || validation.stability_types.is_empty() {
         return Ok(Vec::new());
     }
-    let sums = validation.sums;
     let n = weights.len();
     let replicate_weights: Vec<Vec<f64>> = validation
         .stability
         .par_iter()
         .map_init(Vec::new, |u, seed| {
-            dirichlet_weights(people.clusters, seed.value(), u);
+            dirichlet_weights(people.clusters, *seed, u);
             let mut totals = vec![0_i128; n];
             for (i, &w) in people.weight.iter().enumerate() {
                 let term = w * u[people.cluster[i] as usize];
@@ -454,12 +446,13 @@ fn stability(
         .iter()
         .filter(|&&k| k <= n)
         .map(|&k| {
-            let at_k = FitSettings {
-                k,
-                ..settings.clone()
-            };
+            let at_k = settings.clone().k(k);
             let reference = fit_typology(fitted, weights, &at_k, seed)?.attempt.labels;
-            let agreements = refit_agreements(fitted, weights, &flat, &reference, &at_k, seed)?;
+            let refit = RefitWeights {
+                full: weights,
+                replicates: &flat,
+            };
+            let agreements = refit_agreements(fitted, refit, &reference, &at_k, seed)?;
             let mut rands = Vec::new();
             let mut shares = Vec::new();
             let mut degenerate = 0;

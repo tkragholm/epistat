@@ -5,10 +5,10 @@
 //! or a negative weight is [`Error::Input`] with the shared [`InputError`], as
 //! in every other epistat crate. Input that is well formed but breaks a
 //! function's own contract, such as a number of types the sequences cannot
-//! fill, has a variant of its own. [`Classify`] gives a binding the kind and a
-//! stable code.
+//! fill, has a variant of its own. [`Classify`] gives a binding the shared
+//! concept code and the crate that raised the error.
 
-use epistat_core::{Classify, ErrorKind, InputError, check};
+use epistat_core::{Classify, Concept, InputError, check};
 
 /// Why a function refused its input.
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
@@ -20,7 +20,7 @@ pub enum Error {
     /// or alphabet, or more sequences than 32-bit positions can number.
     #[error(transparent)]
     Input(#[from] InputError),
-    /// `sequences.ragged`: `found` values do not divide into rows of `width`: encoded symbols into
+    /// `input.length`: `found` values do not divide into rows of `width`: encoded symbols into
     /// sequences of a common length, or replicate weights into replicates of
     /// one weight per sequence.
     #[error("{what}: {found} values do not divide into rows of {width}")]
@@ -32,10 +32,10 @@ pub enum Error {
         /// The length of a row.
         width: usize,
     },
-    /// `sequences.no_restarts`: a fit asked for no restart.
+    /// `input.domain`: a fit asked for no restart.
     #[error("a fit needs at least one restart")]
     NoRestarts,
-    /// `sequences.types`: a fit asked for `k` types from `sequences` distinct
+    /// `input.domain`: a fit asked for `k` types from `sequences` distinct
     /// sequences: none, or
     /// more types than sequences.
     #[error("asked for {k} types from {sequences} distinct sequences")]
@@ -45,11 +45,11 @@ pub enum Error {
         /// The distinct sequences there are.
         sequences: usize,
     },
-    /// `sequences.no_positive_weight`: no sequence has a positive weight, so
+    /// `fit.undefined`: no sequence has a positive weight, so
     /// there is nothing to draw from.
     #[error("no sequence has a positive weight; there is nothing to draw from")]
     NoPositiveWeight,
-    /// `sequences.costs_on_set`: a [`SequenceSet`](crate::SequenceSet) that
+    /// `unsupported.combination`: a [`SequenceSet`](crate::SequenceSet) that
     /// carries a cost table was given to a function that reads its costs from
     /// the [`Distance`](crate::Distance); give the table as
     /// `Distance::DynamicHamming { costs: Costs::Given(table) }`.
@@ -57,14 +57,14 @@ pub enum Error {
         "the sequence set carries a cost table, which this function does not read; give the costs on the distance"
     )]
     CostsOnSet,
-    /// `sequences.unknown_distance`: a distance name other than `"dhd"`,
+    /// `input.domain`: a distance name other than `"dhd"`,
     /// `"hamming"` and `"om"`.
     #[error("unknown distance {name:?}; choose from \"dhd\", \"hamming\" and \"om\"")]
     UnknownDistance {
         /// The name given.
         name: String,
     },
-    /// `sequences.unknown_state`: a state label that is not in the
+    /// `input.domain`: a state label that is not in the
     /// [`Alphabet`](crate::Alphabet).
     #[error("state {label:?} at position {row} is not in the alphabet")]
     UnknownState {
@@ -73,7 +73,7 @@ pub enum Error {
         /// Its position in the states encoded.
         row: usize,
     },
-    /// `sequences.duplicate_state`: an [`Alphabet`](crate::Alphabet) names a
+    /// `input.duplicate`: an [`Alphabet`](crate::Alphabet) names a
     /// state twice, so the label would have two ranks.
     #[error("the alphabet names state {label:?} twice")]
     DuplicateState {
@@ -81,39 +81,33 @@ pub enum Error {
         label: String,
     },
     /// A fixed-point sum of weights met a term or reached a total it cannot
-    /// hold.
+    /// hold, with the code of `epistat-stats`.
     #[error(transparent)]
     Sum(epistat_stats::Error),
 }
 
 impl Classify for Error {
-    fn kind(&self) -> ErrorKind {
+    fn code(&self) -> Concept {
         match self {
-            Self::Input(error) => error.kind(),
-            Self::Ragged { .. }
-            | Self::NoRestarts
-            | Self::Types { .. }
-            | Self::NoPositiveWeight
-            | Self::CostsOnSet
+            Self::Input(error) => error.code(),
+            Self::Ragged { .. } => Concept::Length,
+            Self::Types { .. }
             | Self::UnknownDistance { .. }
             | Self::UnknownState { .. }
-            | Self::DuplicateState { .. } => ErrorKind::Input,
-            Self::Sum(error) => error.kind(),
+            | Self::NoRestarts => Concept::Domain,
+            Self::NoPositiveWeight => Concept::Undefined,
+            Self::CostsOnSet => Concept::UnsupportedCombination,
+            Self::DuplicateState { .. } => Concept::Duplicate,
+            Self::Sum(error) => error.code(),
         }
     }
 
-    fn code(&self) -> &'static str {
+    /// `"epistat-sequences"`, or `"epistat-stats"` for a fixed-point sum it
+    /// refused.
+    fn origin(&self) -> &'static str {
         match self {
-            Self::Input(error) => error.code(),
-            Self::Ragged { .. } => "sequences.ragged",
-            Self::NoRestarts => "sequences.no_restarts",
-            Self::Types { .. } => "sequences.types",
-            Self::NoPositiveWeight => "sequences.no_positive_weight",
-            Self::CostsOnSet => "sequences.costs_on_set",
-            Self::UnknownDistance { .. } => "sequences.unknown_distance",
-            Self::UnknownState { .. } => "sequences.unknown_state",
-            Self::DuplicateState { .. } => "sequences.duplicate_state",
-            Self::Sum(error) => error.code(),
+            Self::Sum(error) => error.origin(),
+            _ => "epistat-sequences",
         }
     }
 }

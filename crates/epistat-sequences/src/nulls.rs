@@ -105,7 +105,7 @@ impl NullModel {
 ///
 /// A dense table over the whole alphabet rather than a map: skipping the
 /// symbols with no weight is what the cumulative sum does anyway.
-// `usize as u8` on a symbol rank, which `SequenceSet::new` has already checked is
+// `usize as u8` on a symbol rank, which `SequenceSet::builder` has already checked is
 // below the alphabet size, and ranks are `u8`.
 fn cumulative(weight_by_symbol: &[f64]) -> (Vec<u8>, Vec<f64>) {
     let mut symbols = Vec::new();
@@ -172,7 +172,7 @@ pub fn null_sequences(
     let (length, alphabet) = (panel.length, panel.alphabet);
 
     let drawn = {
-        let mut stream = Stream::seeded(seed.value());
+        let mut stream = Stream::seeded(seed);
         let mut drawn: Vec<u8> = Vec::with_capacity(panel.count * length);
 
         match model {

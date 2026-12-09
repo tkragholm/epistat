@@ -93,7 +93,7 @@ use std::collections::{HashMap, HashSet};
 
 use rayon::prelude::*;
 
-use epistat_core::{Bootstrap, Extensible, InputError, Seed};
+use epistat_core::{Bootstrap, InputError, Seed};
 use epistat_rng::replicate_seed;
 use epistat_stats::sum::compensated;
 
@@ -112,18 +112,20 @@ use crate::{Attempt, Error, Restarts};
 /// from the weights it fits, as described in the module documentation.
 ///
 /// ```
-/// use epistat_sequences::{Costs, Distance, OmCosts};
+/// use epistat_sequences::{ConstantCosts, Costs, Distance, OmCosts};
 ///
 /// let derived = Distance::optimal_matching();
 /// assert_eq!(derived, Distance::named("om")?);
 /// let given = Distance::OptimalMatching {
-///     costs: Costs::Given(OmCosts::constant(4, 2.0, 1.0)?),
+///     costs: Costs::Given(OmCosts::constant(4, ConstantCosts { substitution: 2.0, indel: 1.0 })?),
 /// };
 /// assert_eq!(given.name(), "om");
 /// # Ok::<(), epistat_sequences::Error>(())
 /// ```
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum Distance {
     /// One per mismatched position.
     Hamming,
@@ -192,47 +194,39 @@ impl Distance {
     }
 }
 
-/// The settings every fit in a batch shares.
-#[derive(Clone, Debug, PartialEq)]
-pub struct FitSettings {
-    /// The distance the fits use.
-    pub distance: Distance,
-    /// Number of types.
-    pub k: usize,
-    /// The number of restarts of a fit, at least one. The functions of this
-    /// module fit once per null replicate or per refit, and each fit draws
-    /// its restart seeds with [`Restarts::from_seed`]`(seed, restarts)` from
-    /// its own seed: [`replicate_seed`]`(bootstrap.seed, r)` for null
-    /// replicate `r` of [`null_silhouettes`], which is also the seed of that
-    /// replicate's null draw, and `seed` itself for every refit of [`refit_agreements`] and for
+epistat_core::spec! {
+    /// The options every fit in a batch shares: the distance, the number of
+    /// types, the restarts and the iterations of each.
+    ///
+    /// The functions of this module fit once per null replicate or per refit,
+    /// and each fit draws its restart seeds with
+    /// [`Restarts::from_seed`]`(seed, restarts)` from its own seed:
+    /// [`replicate_seed`]`(bootstrap.seed, r)` for null replicate `r` of
+    /// [`null_silhouettes`], which is also the seed of that replicate's null
+    /// draw, and `seed` itself for every refit of [`refit_agreements`] and for
     /// [`fit_typology`]. A caller that needs other restart seeds calls
     /// [`positionwise::kmedoids`] or [`CondensedMatrix::kmedoids`] with
     /// [`Restarts::from_seeds`].
-    pub restarts: usize,
-    /// Cap on the iterations of each seeding's alternating loop.
-    pub max_iterations: usize,
-    #[doc(hidden)]
-    pub _extensible: Extensible,
-}
-
-impl FitSettings {
-    /// `k` types under `distance`, with 10 restarts of at most 100
-    /// iterations each; a literal sets the others:
     ///
     /// ```
-    /// use epistat_sequences::validation::{Distance, FitSettings};
+    /// use epistat_sequences::validation::{Distance, FitOptions};
     ///
-    /// let settings = FitSettings { restarts: 4, ..FitSettings::new(Distance::Hamming, 3) };
-    /// assert_eq!((settings.k, settings.max_iterations), (3, 100));
+    /// let options = FitOptions::new(Distance::Hamming, 3_usize).restarts(4_usize);
+    /// assert_eq!((*options.get_k(), *options.get_max_iterations()), (3, 100));
     /// ```
-    #[must_use]
-    pub const fn new(distance: Distance, k: usize) -> Self {
-        Self {
-            distance,
-            k,
-            restarts: 10,
-            max_iterations: 100,
-            _extensible: Extensible::NEW,
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct FitOptions {
+        required {
+            /// The distance the fits use.
+            distance / get_distance: Distance, r "method";
+            /// The number of types.
+            k / get_k: usize, r "k";
+        }
+        optional {
+            /// The number of restarts of a fit, at least one.
+            restarts / get_restarts: usize = 10, r _;
+            /// The most iterations of each restart's alternating loop.
+            max_iterations / get_max_iterations: usize = 100, r _;
         }
     }
 }
@@ -689,7 +683,7 @@ fn fit(
     weights: &[f64],
     order: &[u32],
     fit_weights: &[f64],
-    settings: &FitSettings,
+    settings: &FitOptions,
     seed: Seed,
     score: bool,
 ) -> Result<Typology, Error> {
@@ -726,7 +720,7 @@ fn fit(
         Distance::Hamming => None,
     };
     let encoded = gather(set, order);
-    let ordered = SequenceSet::new(&encoded, set.length, set.alphabet, costs.as_deref())?;
+    let ordered = SequenceSet::checked(&encoded, set.length, set.alphabet, costs.as_deref())?;
     let attempt = positionwise::kmedoids(&ordered, fit_weights, k, &restarts, max_iterations)?;
     let silhouette = if score {
         positionwise::silhouette(&ordered, fit_weights, &attempt.labels)?
@@ -762,16 +756,14 @@ fn fit(
 ///
 /// ```
 /// use epistat_core::Seed;
-/// use epistat_sequences::{Distance, FitSettings, SequenceSet, fit_typology};
+/// use epistat_sequences::{Distance, FitOptions, SequenceSet, fit_typology};
 ///
 /// // Two groups of identical courses: always in state 0, always in state 1.
 /// let encoded = [0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1];
-/// let set = SequenceSet::new(&encoded, 3, 2, None)?;
-/// let settings = FitSettings {
-///     restarts: 5,
-///     max_iterations: 50,
-///     ..FitSettings::new(Distance::dynamic_hamming(), 2)
-/// };
+/// let set = SequenceSet::builder(&encoded).length(3).alphabet(2).build()?;
+/// let settings = FitOptions::new(Distance::dynamic_hamming(), 2_usize)
+///     .restarts(5_usize)
+///     .max_iterations(50_usize);
 /// let typology = fit_typology(&set, &[1.0; 4], &settings, Seed(1))?;
 /// let labels = &typology.attempt.labels;
 /// assert_eq!(labels[0], labels[1]);
@@ -789,7 +781,7 @@ fn fit(
 pub fn fit_typology(
     set: &SequenceSet<'_>,
     weights: &[f64],
-    settings: &FitSettings,
+    settings: &FitOptions,
     seed: Seed,
 ) -> Result<Typology, Error> {
     length("weights", set.count, weights.len())?;
@@ -839,13 +831,13 @@ fn fit_distinct(
     set: &SequenceSet<'_>,
     weights: &[f64],
     costs: &OmCosts,
-    settings: &FitSettings,
+    settings: &FitOptions,
     seed: Seed,
 ) -> Result<Typology, Error> {
     let restarts = Restarts::from_seed(seed, settings.restarts)?;
     let (first, of_row, summed) = distinct(set, weights);
     let encoded = gather(set, &first);
-    let sequences = SequenceSet::new(&encoded, set.length, set.alphabet, None)?;
+    let sequences = SequenceSet::checked(&encoded, set.length, set.alphabet, None)?;
     let matrix = CondensedMatrix::optimal_matching(&sequences, costs)?;
     let order: Vec<u32> = (0..first.len() as u32).collect();
     let fitted = matrix.kmedoids(
@@ -875,7 +867,7 @@ fn fit_distinct(
 }
 
 /// That a fit has at least one restart, before any replicate is drawn.
-fn check_restarts(settings: &FitSettings) -> Result<(), Error> {
+fn check_restarts(settings: &FitOptions) -> Result<(), Error> {
     if settings.restarts == 0 {
         return Err(Error::NoRestarts);
     }
@@ -937,7 +929,7 @@ pub fn null_silhouettes(
     panel: &SequenceSet<'_>,
     weights: &[f64],
     model: NullModel,
-    settings: &FitSettings,
+    settings: &FitOptions,
     bootstrap: Bootstrap,
 ) -> Result<Vec<Option<f64>>, Error> {
     length("weights", panel.count, weights.len())?;
@@ -951,17 +943,19 @@ pub fn null_silhouettes(
     }
     check_restarts(settings)?;
     each_replicate(bootstrap.replicates, &settings.distance, |replicate| {
-        let seed = Seed(replicate_seed(bootstrap.seed.value(), replicate as u64));
+        let seed = replicate_seed(bootstrap.seed, replicate as u64);
         let drawn = nulls::null_sequences(panel, weights, model, seed)?;
         let (encoded, merged, kept) = collapse(&drawn, panel.length, weights, panel.alphabet);
         if merged.len() < settings.k {
             return Ok(None);
         }
-        let null = SequenceSet::new(&encoded, panel.length, kept.len(), None)?;
-        let null_settings = FitSettings {
-            distance: restricted(&settings.distance, panel.length, panel.alphabet, &kept),
-            ..settings.clone()
-        };
+        let null = SequenceSet::checked(&encoded, panel.length, kept.len(), None)?;
+        let null_settings = settings.clone().distance(restricted(
+            &settings.distance,
+            panel.length,
+            panel.alphabet,
+            &kept,
+        ));
         let order: Vec<u32> = (0..null.count as u32).collect();
         let typology = fit(&null, &merged, &order, &merged, &null_settings, seed, true)?;
         Ok(typology.silhouette)
@@ -1048,14 +1042,24 @@ pub fn null_summary(drawn: &[Option<f64>], observed: Option<f64>) -> NullSummary
 /// agreeing, or [`None`] when the replicate was not refitted.
 pub type AgreementPair = Option<(Option<f64>, Option<f64>)>;
 
+/// The two kinds of weight [`refit_agreements`] reads.
+#[derive(Clone, Copy, Debug)]
+pub struct RefitWeights<'a> {
+    /// One weight per sequence, the weights of the reference partition and of
+    /// every comparison with it.
+    pub full: &'a [f64],
+    /// One weight per sequence for each replicate, replicate by replicate.
+    pub replicates: &'a [f64],
+}
+
 /// Agreement of refits under replicate weights with a reference partition.
 ///
-/// `replicate_weights` holds one weight per sequence of `panel` for each
+/// `weights.replicates` holds one weight per sequence of `panel` for each
 /// replicate, replicate by replicate. Each replicate with at least `k`
 /// sequences of positive weight derives its costs from its weights, or takes
 /// the given costs, refits
 /// with `seed` in the order heaviest first, ties by the sequence, and is
-/// compared with `reference` under the full-data `weights`. Returns one entry
+/// compared with `reference` under the full-data `weights.full`. Returns one entry
 /// per replicate, in order: the adjusted Rand index and the share agreeing, each
 /// as in [`Agreement`] (`None` when undefined), or `None` for the whole entry
 /// when the replicate had too few sequences of positive weight.
@@ -1070,12 +1074,15 @@ pub type AgreementPair = Option<(Option<f64>, Option<f64>)>;
 /// more than the sequences and [`Error::NoRestarts`] without a restart.
 pub fn refit_agreements(
     panel: &SequenceSet<'_>,
-    weights: &[f64],
-    replicate_weights: &[f64],
+    weights: RefitWeights<'_>,
     reference: &[u32],
-    settings: &FitSettings,
+    settings: &FitOptions,
     seed: Seed,
 ) -> Result<Vec<AgreementPair>, Error> {
+    let RefitWeights {
+        full: weights,
+        replicates: replicate_weights,
+    } = weights;
     let count = panel.count;
     length("weights", count, weights.len())?;
     length("reference", count, reference.len())?;

@@ -700,11 +700,11 @@ impl CondensedMatrix {
     /// distances are those of [`condensed`] with the narrowed costs.
     ///
     /// ```
-    /// use epistat_sequences::{CondensedMatrix, OmCosts, SequenceSet};
+    /// use epistat_sequences::{CondensedMatrix, ConstantCosts, OmCosts, SequenceSet};
     ///
     /// let encoded = [0, 0, 1, 0, 1, 1];
-    /// let set = SequenceSet::new(&encoded, 2, 2, None)?;
-    /// let costs = OmCosts::constant(2, 2.0, 1.0)?;
+    /// let set = SequenceSet::builder(&encoded).length(2).alphabet(2).build()?;
+    /// let costs = OmCosts::constant(2, ConstantCosts { substitution: 2.0, indel: 1.0 })?;
     /// let matrix = CondensedMatrix::optimal_matching(&set, &costs)?;
     /// // One substitution (or an insertion and a deletion) apart, then two.
     /// assert_eq!(matrix.values(), [2.0, 4.0, 2.0]);

@@ -19,6 +19,8 @@ use crate::validation::{indel_for, substitution_costs};
 /// the same in every fit.
 #[non_exhaustive]
 #[derive(Clone, Debug, Default, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum Costs<T> {
     /// From the weights of the sequences each fit uses: the transition costs
     /// of [`transition_costs`](crate::transition_costs) for dynamic Hamming
@@ -27,6 +29,16 @@ pub enum Costs<T> {
     Derived,
     /// These costs, in every fit.
     Given(T),
+}
+
+/// The two costs of [`OmCosts::constant`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct ConstantCosts {
+    /// The cost of substituting one state for another, TraMineR's `cval`.
+    pub substitution: f64,
+    /// The cost of inserting or deleting one state, TraMineR's `indel`.
+    pub indel: f64,
 }
 
 /// The substitution and indel costs of optimal matching.
@@ -39,20 +51,42 @@ pub enum Costs<T> {
 /// precision to about `1e-6` relative.
 ///
 /// ```
-/// use epistat_sequences::OmCosts;
+/// use epistat_sequences::{ConstantCosts, OmCosts};
 ///
 /// // TraMineR's sm = "CONSTANT" with indel 1: substitution costs 2.
-/// let costs = OmCosts::constant(3, 2.0, 1.0)?;
+/// let costs = OmCosts::constant(3, ConstantCosts { substitution: 2.0, indel: 1.0 })?;
 /// assert_eq!(costs.substitution()[1], 2.0);
 /// assert_eq!(costs.substitution()[4], 0.0);
 /// assert_eq!(costs.indel(), 1.0);
 /// # Ok::<(), epistat_sequences::Error>(())
 /// ```
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(try_from = "OmCostsForm"))]
 pub struct OmCosts {
     substitution: Vec<f64>,
     alphabet: usize,
     indel: f64,
+}
+
+/// The fields of [`OmCosts`] as they are deserialised, checked by
+/// [`OmCosts::new`].
+#[cfg(feature = "serde")]
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct OmCostsForm {
+    substitution: Vec<f64>,
+    alphabet: usize,
+    indel: f64,
+}
+
+#[cfg(feature = "serde")]
+impl TryFrom<OmCostsForm> for OmCosts {
+    type Error = Error;
+
+    fn try_from(form: OmCostsForm) -> Result<Self, Error> {
+        Self::new(form.substitution, form.alphabet, form.indel)
+    }
 }
 
 impl OmCosts {
@@ -117,7 +151,11 @@ impl OmCosts {
     /// # Errors
     ///
     /// As [`new`](Self::new).
-    pub fn constant(alphabet: usize, substitution: f64, indel: f64) -> Result<Self, Error> {
+    pub fn constant(alphabet: usize, costs: ConstantCosts) -> Result<Self, Error> {
+        let ConstantCosts {
+            substitution,
+            indel,
+        } = costs;
         let matrix = (0..alphabet * alphabet)
             .map(|at| {
                 if at / alphabet == at % alphabet {
@@ -140,7 +178,7 @@ impl OmCosts {
     ///
     /// // State 0 always becomes 1, so that pair costs 2 - 1 = 1.
     /// let encoded = [0, 1, 0, 1, 2, 2];
-    /// let set = SequenceSet::new(&encoded, 2, 3, None)?;
+    /// let set = SequenceSet::builder(&encoded).length(2).alphabet(3).build()?;
     /// let costs = OmCosts::trate(&set, &[1.0, 2.0, 1.0])?;
     /// assert_eq!(costs.substitution()[1], 1.0);
     /// assert_eq!(costs.indel(), 1.0);

@@ -19,7 +19,7 @@ use crate::Error;
 ///
 /// let restarts = Restarts::from_seed(Seed(20_381), 10)?;
 /// assert_eq!(restarts.len(), 10);
-/// assert_eq!(restarts.seeds()[1], Seed(replicate_seed(20_381, 1)));
+/// assert_eq!(restarts.seeds()[1], replicate_seed(Seed(20_381), 1));
 /// # Ok::<(), epistat_sequences::Error>(())
 /// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -36,7 +36,7 @@ impl Restarts {
     pub fn from_seed(seed: Seed, count: usize) -> Result<Self, Error> {
         Self::from_seeds(
             (0..count as u64)
-                .map(|i| Seed(replicate_seed(seed.value(), i)))
+                .map(|i| replicate_seed(seed, i))
                 .collect(),
         )
     }

@@ -19,8 +19,8 @@
 //!
 //! // Two groups of identical courses: always in state 0, always in state 1.
 //! let encoded = [0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1];
-//! let set = SequenceSet::new(&encoded, 3, 2, None)?;
-//! let settings = FitSettings::new(Distance::dynamic_hamming(), 2);
+//! let set = SequenceSet::builder(&encoded).length(3).alphabet(2).build()?;
+//! let settings = FitOptions::new(Distance::dynamic_hamming(), 2_usize);
 //! let typology = fit_typology(&set, &[1.0; 4], &settings, Seed(1))?;
 //! assert_eq!(typology.attempt.labels[0], typology.attempt.labels[1]);
 //! assert_eq!(typology.silhouette, Some(1.0));
@@ -31,12 +31,12 @@
 //!
 //! | R | epistat |
 //! |---|---|
-//! | `TraMineR::seqdef(data, alphabet = a)` | [`Alphabet::new`]`(a)`, [`Alphabet::encode`] for each sequence and [`SequenceSet::new`] over the ranks |
+//! | `TraMineR::seqdef(data, alphabet = a)` | [`Alphabet::new`]`(a)`, [`Alphabet::encode`] for each sequence and [`SequenceSet::builder`] over the ranks |
 //! | `seqdist(s, method = "HAM")` | [`Distance::Hamming`] |
 //! | `seqdist(s, method = "DHD")` | [`Distance::dynamic_hamming`], with the costs of [`validation::transition_costs`] |
 //! | `seqdist(s, method = "OM", sm = "TRATE", indel = i)` | [`Distance::optimal_matching`], or [`OmCosts::trate`] and [`optimal_matching::condensed`] for the matrix |
 //! | `seqdist(s, method = "OM", sm = "CONSTANT", cval = c)` | [`OmCosts::constant`] |
-//! | `WeightedCluster::wcKMedoids(diss, k, weights = w)` | [`fit_typology`]`(&set, &w, &`[`FitSettings`]`::new(distance, k), seed)`, or [`CondensedMatrix::kmedoids`] on a matrix |
+//! | `WeightedCluster::wcKMedoids(diss, k, weights = w)` | [`fit_typology`]`(&set, &w, &`[`FitOptions`]`::new(distance, k), seed)`, or [`CondensedMatrix::kmedoids`] on a matrix |
 //! | `wcAggregateCases(s)` | done inside [`fit_typology`] under optimal matching |
 //! | `wcClusterQuality(diss, cl, weights = w)$stats[["ASWw"]]` | [`Typology::silhouette`], or [`CondensedMatrix::silhouette`] on a matrix |
 //! | `seqdist` with simulated sequences for a null comparison | [`null_sequences`] with a [`NullModel`], [`null_silhouettes`] and [`null_summary`] |
@@ -154,33 +154,23 @@ pub mod typology;
 pub mod validation;
 
 pub use alphabet::Alphabet;
-pub use costs::{Costs, OmCosts};
+pub use costs::{ConstantCosts, Costs, OmCosts};
 pub use error::Error;
-
-/// The name of the error before the crates shared one error type.
-#[doc(hidden)]
-#[deprecated(
-    since = "0.3.0",
-    note = "use `epistat_sequences::Error`; removed in 0.4.0"
-)]
-pub type SequenceError = Error;
 
 pub use nulls::{NullModel, null_sequences};
 pub use optimal_matching::{CondensedMatrix, condensed};
-#[expect(deprecated, reason = "the 0.2 name stays reachable for one release")]
-pub use positionwise::Panel;
-pub use positionwise::SequenceSet;
+pub use positionwise::{SequenceSet, SequenceSetBuilder};
 pub use restarts::Restarts;
-pub use typology::{People, TypologyReport, typology_report};
+pub use typology::{People, TypologyReport, ValidationOptions, typology_report};
 pub use validation::{
-    Agreement, AgreementPair, Distance, FitSettings, NullSummary, Typology, fit_typology,
-    indel_for, null_silhouettes, null_summary, partition_agreement, refit_agreements,
+    Agreement, AgreementPair, Distance, FitOptions, NullSummary, RefitWeights, Typology,
+    fit_typology, indel_for, null_silhouettes, null_summary, partition_agreement, refit_agreements,
     substitution_costs, transition_costs,
 };
 
 // Types of other crates that the public signatures name, so that a caller
 // needs no second dependency, and no second version of one, to use them.
-pub use epistat_core::{Classify, ErrorKind, InputError};
+pub use epistat_core::{Classify, Concept, ErrorKind, InputError};
 
 /// What one seeding and its alternating loop settle.
 ///
@@ -229,17 +219,17 @@ pub(crate) fn best_attempt(attempts: Vec<Attempt>) -> Option<Attempt> {
 /// for course in [["employed"; 3], ["employed"; 3], ["unemployed"; 3], ["unemployed"; 3]] {
 ///     encoded.extend(states.encode(&course)?);
 /// }
-/// let set = SequenceSet::new(&encoded, 3, states.len(), None)?;
-/// let settings = FitSettings::new(Distance::Hamming, 2);
+/// let set = SequenceSet::builder(&encoded).length(3).alphabet(states.len()).build()?;
+/// let settings = FitOptions::new(Distance::Hamming, 2_usize);
 /// let typology = fit_typology(&set, &[1.0; 4], &settings, Seed(7))?;
 /// assert_eq!(typology.attempt.medoids.len(), 2);
 /// # Ok::<(), epistat_sequences::Error>(())
 /// ```
 pub mod prelude {
     pub use crate::{
-        Agreement, Alphabet, Attempt, CondensedMatrix, Costs, Distance, FitSettings, NullModel,
-        OmCosts, Restarts, SequenceSet, Typology, fit_typology, null_sequences, null_silhouettes,
-        partition_agreement, refit_agreements,
+        Agreement, Alphabet, Attempt, CondensedMatrix, ConstantCosts, Costs, Distance, FitOptions,
+        NullModel, OmCosts, RefitWeights, Restarts, SequenceSet, Typology, fit_typology,
+        null_sequences, null_silhouettes, partition_agreement, refit_agreements,
     };
     pub use epistat_core::{Bootstrap, Seed};
 }
