@@ -401,7 +401,7 @@ use epistat_linalg::{Mat, MatRef};
 use epistat_stats::dist::chi_square::sf as chi_square_sf;
 use rayon::prelude::*;
 
-use super::fitted::{CoxModel, Record, RecordedOptions};
+use super::fitted::{CoxModel, HorizonBasis, Record, RecordedOptions};
 use super::sweep::{BLOCK_ROWS, Block, Moments, RiskSets, Sums, terms};
 use super::{CoxTies, moments};
 use crate::check::{check_lengths, refuse_non_finite, refuse_non_finite_matrix};
@@ -493,6 +493,9 @@ pub struct CoxModelFit {
     pub(crate) coding: Option<Coding>,
     /// The column of the offset, for a fit made from a table with one.
     pub(crate) offset_column: Option<String>,
+    /// The baseline hazard and how new rows find their stratum, for a
+    /// prediction at a horizon. Kept by a fit made from a table.
+    pub(crate) horizon: Option<Box<HorizonBasis>>,
 }
 
 /// A chi-square test: the statistic, its degrees of freedom and the upper tail
@@ -581,6 +584,7 @@ impl CoxModelFit {
             groups: None,
             coding: None,
             offset_column: None,
+            horizon: None,
         })
     }
 }
@@ -989,6 +993,10 @@ impl Cox {
             fit.groups = Some(design.coding().groups());
             fit.coding = Some(design.coding().clone());
             fit.offset_column = self.get_offset().cloned();
+            if counts.is_none() && self.get_cause().is_none() {
+                fit.horizon = HorizonBasis::of(&fit, &surv, design.x(), &bound, self)
+                    .map(Box::new);
+            }
             kept.record(&mut fit.diagnostics);
             Ok(fit)
         })
@@ -2227,6 +2235,7 @@ pub(crate) fn newton(model: &impl PartialLikelihood, settings: &Newton<'_>) -> R
             groups: None,
             coding: None,
             offset_column: None,
+            horizon: None,
         });
     }
     let initial_loglik = start.loglik;
@@ -2460,6 +2469,7 @@ pub(crate) fn newton(model: &impl PartialLikelihood, settings: &Newton<'_>) -> R
         groups: None,
         coding: None,
         offset_column: None,
+        horizon: None,
     })
 }
 

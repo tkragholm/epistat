@@ -548,6 +548,48 @@ pub struct Baseline {
     variance: Vec<f64>,
 }
 
+impl Baseline {
+    /// The cumulative hazard $\hat H(t \mid x) = \hat H_0(t)\, e^{(x - c)^\top \hat\beta + o - o_c}$
+    /// at `t` of a row with covariates `x` and offset `offset` in the stratum
+    /// at `slot` of [`strata`](Self::strata), with its standard error, as
+    /// [`survfit`] gives them at its last event time not after `t`. Before
+    /// the first event time both are 0.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Undefined`] when the risk score of the row is not finite.
+    pub(crate) fn cumulative_hazard_at(
+        &self,
+        slot: usize,
+        x: &[f64],
+        offset: f64,
+        t: f64,
+    ) -> Result<(f64, f64)> {
+        let p = self.centre.len();
+        let z: Vec<f64> = x.iter().zip(&self.centre).map(|(v, c)| v - c).collect();
+        let eta = z.iter().zip(&self.beta).map(|(v, b)| v * b).sum::<f64>() + offset
+            - self.offset_centre;
+        let theta = eta.exp();
+        if !theta.is_finite() {
+            return Err(Error::undefined(
+                "risk score",
+                "the risk score of a row is not finite",
+            ));
+        }
+        let base = &self.strata[slot];
+        let k = base.count_up_to(t);
+        if k == 0 {
+            return Ok((0.0, 0.0));
+        }
+        let h0 = base.cumulative_hazard[k - 1];
+        let g: Vec<f64> = (0..p)
+            .map(|a| h0 * z[a] - base.cumulative_xbar[(k - 1) * p + a])
+            .collect();
+        let variance = (base.cumulative_variance[k - 1] + quad(&self.variance, p, &g)) * theta * theta;
+        Ok((h0 * theta, variance.max(0.0).sqrt()))
+    }
+}
+
 /// The result of [`predict`]: a value per row, and its standard error when
 /// requested.
 #[derive(Debug, Clone, PartialEq)]

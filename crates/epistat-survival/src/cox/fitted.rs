@@ -6,7 +6,7 @@
 use epistat_core::role::Role;
 use epistat_core::{
     Coefficients, Col, Covariance, Diagnostics, EffectScale, Fitted, Glance, Level, Predict,
-    Prediction, Table, Tidy, VarianceKind, WeightKind,
+    CodeOrder, Prediction, Table, Tidy, VarianceKind, WeightKind,
 };
 use epistat_linalg::MatRef;
 use epistat_stats::likelihood;
@@ -14,6 +14,9 @@ use rayon::prelude::*;
 
 use super::CoxTies;
 use super::design::{Cox, CoxModelFit, CoxTests};
+use super::predict::{Baseline, BaselineOptions, FittedModel, basehaz};
+use crate::bind::Bound;
+use epistat_core::TimeUnit;
 use crate::error::{Error, Result};
 use crate::surv::SurvData;
 use crate::timefix::TimeFix;
@@ -651,27 +654,113 @@ mod tests {
     }
 }
 
+/// What a fit made from a table keeps for a prediction at a horizon: the
+/// baseline hazard of [`basehaz`] with its default options, the unit of the
+/// fit's time, and the strata column with its labels in code order.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct HorizonBasis {
+    baseline: Baseline,
+    unit: Option<TimeUnit>,
+    strata: Option<(String, CodeOrder, Vec<String>)>,
+}
+
+impl HorizonBasis {
+    /// The basis of `fit` on the data and design it was made on, `None`
+    /// when the baseline is undefined, as for a fit without an estimate.
+    pub(crate) fn of(
+        fit: &CoxModelFit,
+        data: &SurvData<'_>,
+        x: MatRef<'_, f64>,
+        bound: &Bound<'_>,
+        spec: &Cox,
+    ) -> Option<Self> {
+        let model = FittedModel::new(fit, data, x).ok()?;
+        let baseline = basehaz(&model, &BaselineOptions::default()).ok()?;
+        let strata = match (spec.get_strata(), bound.strata()) {
+            (Some(name), Some(coded)) => Some((
+                name.clone(),
+                *spec.get_code_order(),
+                (0..coded.n_codes())
+                    .map(|k| {
+                        coded
+                            .label(u32::try_from(k).unwrap_or(u32::MAX))
+                            .map_or_else(String::new, |l| l.to_string())
+                    })
+                    .collect(),
+            )),
+            _ => None,
+        };
+        Some(Self {
+            baseline,
+            unit: bound.unit(),
+            strata,
+        })
+    }
+
+    /// The slot in the baseline of each row of `new`, `None` for a row whose
+    /// stratum is null or has no event time.
+    fn slots(&self, new: &Table<'_>) -> Result<Vec<Option<usize>>> {
+        let slot_of = |code: Option<u32>| self.baseline.strata.iter().position(|s| s.code == code);
+        let Some((name, order, labels)) = &self.strata else {
+            return Ok(vec![slot_of(None); new.n_rows()]);
+        };
+        let coded = Role::new("strata", name).keep_nulls().code(new, *order)?;
+        let codes = coded.codes();
+        let mut fit_code = Vec::with_capacity(coded.n_codes());
+        for k in 0..coded.n_codes() {
+            let label = coded
+                .label(u32::try_from(k).unwrap_or(u32::MAX))
+                .map_or_else(String::new, |l| l.to_string());
+            let found = labels.iter().position(|l| *l == label).ok_or_else(|| {
+                Error::value(format!("strata: the level {label} is not a stratum of the fit"))
+            })?;
+            fit_code.push(u32::try_from(found).unwrap_or(u32::MAX));
+        }
+        Ok((0..new.n_rows())
+            .map(|i| {
+                codes
+                    .get(i)
+                    .and_then(|c| slot_of(Some(fit_code[c as usize])))
+            })
+            .collect())
+    }
+}
+
 impl Predict for CoxModelFit {
-    /// The linear predictor ([`Prediction::Link`]) or the relative hazard,
-    /// its exponential ([`Prediction::Response`]), of each row of `new`,
-    /// with its standard error and interval at the fit's level from the
-    /// fit's default covariance. The design is rebuilt with the fit's
-    /// coding, and the offset read from `new` when the model has one. The
-    /// linear predictor is $x^\top \hat\beta$ with no centring, R's
+    /// The linear predictor ([`Prediction::Link`]), the relative hazard, its
+    /// exponential ([`Prediction::Response`]), or the probability of being
+    /// event-free ([`Prediction::Survival`]) or of the event
+    /// ([`Prediction::Risk`]) by a horizon, of each row of `new`, with its
+    /// standard error and interval at the fit's level from the fit's default
+    /// covariance. The design is rebuilt with the fit's coding, and the
+    /// offset and the stratum read from `new` when the model has them.
+    ///
+    /// The linear predictor is $x^\top \hat\beta$ with no centring, R's
     /// `predict(fit, newdata, type = "lp", reference = "zero")`; an aliased
     /// coefficient counts as 0. The interval of the relative hazard is the
     /// exponential of that of the linear predictor, and its standard error
-    /// the delta method's, $e^{\eta}\,\mathrm{se}(\eta)$. A row with a null in
-    /// a column the model reads is null. The columns are `estimate`, `se`,
-    /// `lower` and `upper`.
+    /// the delta method's, $e^{\eta}\,\mathrm{se}(\eta)$.
+    ///
+    /// The survival at a horizon $t$ is $e^{-\hat H(t \mid x)}$ with the
+    /// baseline hazard the fit kept, the curve of `survfit(fit, newdata)` at
+    /// its last event time not after $t$; the risk is one less it. The
+    /// interval is that of `conf.type = "log"`,
+    /// $e^{-\hat H \pm z\,\mathrm{se}(\hat H)}$ with the upper limit at most 1,
+    /// and the standard error the delta method's, $S\,\mathrm{se}(\hat H)$.
+    /// A row in a stratum without an event time is null.
+    ///
+    /// A row with a null in a column the model reads is null. The columns
+    /// are `estimate`, `se`, `lower` and `upper`.
     ///
     /// # Errors
     ///
     /// [`Error::Unsupported`] for a fit not made from a table, which has no
-    /// coding, and for a risk or survival prediction, which needs the
-    /// baseline hazard of the fit's data: use [`survfit`](crate::cox::survfit)
-    /// on the fitted model. [`Error::Linalg`] for a column that is missing or
-    /// of another kind, or a level the fit did not see.
+    /// coding, and for a risk or survival prediction from a fit without a
+    /// baseline hazard: one made by resampling, one of a cause-specific
+    /// hazard, and one whose baseline is undefined. [`Error::Linalg`] for a
+    /// column that is missing or of another kind, or a level the fit did not
+    /// see; [`Error::Missing`] for a horizon in a unit when the fit's time
+    /// has none.
     fn predict(&self, new: &Table<'_>, what: Prediction) -> Result<Table<'static>> {
         let coding = self.coding.as_ref().ok_or_else(|| {
             Error::unsupported(
@@ -679,14 +768,24 @@ impl Predict for CoxModelFit {
                 "predict: a prediction from a table needs a fit made from a table",
             )
         })?;
-        let response = match what {
-            Prediction::Link => false,
-            Prediction::Response => true,
+        let horizon = match what {
+            Prediction::Link | Prediction::Response => None,
+            Prediction::Risk(h) | Prediction::Survival(h) => {
+                let basis = self.horizon.as_deref().ok_or_else(|| {
+                    Error::unsupported(
+                        "predict",
+                        "predict: a risk or survival prediction needs the baseline hazard a fit \
+                         from a table keeps; this fit has none, being resampled, of a \
+                         cause-specific hazard, or without an estimate",
+                    )
+                })?;
+                Some((basis, crate::check::horizon_time(h, basis.unit)?))
+            }
             _ => {
                 return Err(Error::unsupported(
                     "predict",
-                    "predict: a risk or survival prediction needs the baseline hazard of the \
-                     fit's data; use cox::survfit on the fitted model",
+                    "predict: the Cox model gives the linear predictor, the relative hazard, \
+                     and the risk and survival at a horizon",
                 ));
             }
         };
@@ -706,6 +805,10 @@ impl Predict for CoxModelFit {
             }
             None => None,
         };
+        let slots = match horizon {
+            Some((basis, _)) => Some(basis.slots(new)?),
+            None => None,
+        };
         let covariance = match self.variance_used() {
             VarianceKind::Robust => self.robust_covariance.as_ref(),
             _ => Some(&self.covariance),
@@ -718,7 +821,8 @@ impl Predict for CoxModelFit {
         let mut upper = Vec::with_capacity(n);
         let mut row = vec![0.0; beta.len()];
         for i in 0..n {
-            if !complete[i] {
+            let slot = slots.as_ref().map(|s| s[i]);
+            if !complete[i] || slot == Some(None) {
                 estimate.push(None);
                 se.push(None);
                 lower.push(None);
@@ -732,14 +836,25 @@ impl Predict for CoxModelFit {
                     0.0
                 };
             }
-            let eta = row.iter().zip(&beta).map(|(v, b)| v * b).sum::<f64>()
-                + offset.as_ref().map_or(0.0, |o| o[i]);
+            let o = offset.as_ref().map_or(0.0, |o| o[i]);
+            if let (Some((basis, t)), Some(Some(slot))) = (horizon, slot) {
+                let (h, h_se) = basis.baseline.cumulative_hazard_at(slot, &row, o, t)?;
+                let survival = (-h).exp();
+                let (lo, hi) = ((-h - q * h_se).exp(), (-h + q * h_se).exp().min(1.0));
+                let risk = matches!(what, Prediction::Risk(_));
+                estimate.push(Some(if risk { 1.0 - survival } else { survival }));
+                se.push(Some(survival * h_se));
+                lower.push(Some(if risk { 1.0 - hi } else { lo }));
+                upper.push(Some(if risk { 1.0 - lo } else { hi }));
+                continue;
+            }
+            let eta = row.iter().zip(&beta).map(|(v, b)| v * b).sum::<f64>() + o;
             let eta_se = covariance
                 .and_then(|c| c.quadratic(&row))
                 .filter(|v| *v >= 0.0)
                 .map(f64::sqrt);
             let (lo, hi) = (eta_se.map(|s| eta - q * s), eta_se.map(|s| eta + q * s));
-            if response {
+            if what == Prediction::Response {
                 let hazard = eta.exp();
                 estimate.push(Some(hazard));
                 se.push(eta_se.map(|s| hazard * s));
