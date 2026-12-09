@@ -8,19 +8,24 @@
 //! larger pool faer could split the work, which these functions do not let it
 //! do.
 //!
-//! - [`lu_partial`]: LU with partial pivoting, `P A = L U`, faer's
+//! - [`lu_partial`]: LU with partial pivoting, $P A = L U$, faer's
 //!   `partial_piv_lu`. It factorises every square matrix, so a singular one
 //!   shows as a solution that is not finite, which is returned as it is.
-//! - [`llt`]: the Cholesky factorisation `A = L L'` of the lower triangle,
+//! - [`llt`]: the Cholesky factorisation $A = L L^\top$ of the lower triangle,
 //!   faer's `llt`, or `None` when a pivot is not positive.
-//! - [`least_squares`]: the least-squares solution of `A x = b` by the QR
-//!   factorisation with column pivoting, faer's `col_piv_qr`, and
+//! - [`least_squares`]: the least-squares solution of $A x = b$ by the QR
+//!   factorisation with column pivoting, $A P = Q R$, faer's `col_piv_qr`, and
 //!   [`least_squares_rank`], the same solution with the numerical rank of
-//!   `A`.
+//!   $A$.
 //!
 //! These return faer's result without the checks of [`solve`](crate::solve()):
 //! a solution that is not finite is not refused. They are for code that
 //! applies its own rule to the solution.
+//!
+//! # References
+//!
+//! 1. Golub GH, Van Loan CF. Matrix Computations. 4th ed. Baltimore: Johns
+//!    Hopkins University Press; 2013. Sections 3.4, 4.2 and 5.4.
 
 use faer::prelude::{Solve, SolveLstsq};
 use faer::{Mat, MatRef, Side};
@@ -36,7 +41,7 @@ fn check_square(a: MatRef<'_, f64>, b: MatRef<'_, f64>) -> Result<(), Error> {
     check_length("rows of b", b.nrows(), a.nrows())
 }
 
-/// `x` with `A x = b`, by LU with partial pivoting.
+/// $x$ with $A x = b$, by LU with partial pivoting.
 ///
 /// # Errors
 ///
@@ -47,7 +52,7 @@ pub fn lu_partial(a: MatRef<'_, f64>, b: MatRef<'_, f64>) -> Result<Mat<f64>, Er
     Ok(on_one_thread(|| a.partial_piv_lu().solve(b)))
 }
 
-/// `x` with `A x = b` by the Cholesky factorisation of the lower triangle of
+/// $x$ with $A x = b$ by the Cholesky factorisation of the lower triangle of
 /// `a`, or `None` when the factorisation meets a pivot that is not positive.
 ///
 /// # Errors
@@ -61,8 +66,8 @@ pub fn llt(a: MatRef<'_, f64>, b: MatRef<'_, f64>) -> Result<Option<Mat<f64>>, E
     }))
 }
 
-/// The `x` that minimises `|A x - b|` in the Euclidean norm, by the QR
-/// factorisation of `a` with column pivoting.
+/// The $x$ that minimises $\lVert A x - b \rVert_2$, by the QR factorisation
+/// of `a` with column pivoting.
 ///
 /// # Errors
 ///
@@ -86,16 +91,18 @@ pub fn least_squares(a: MatRef<'_, f64>, b: MatRef<'_, f64>) -> Result<Mat<f64>,
 pub struct LeastSquares {
     /// The solution, the same as [`least_squares`] gives.
     pub x: Mat<f64>,
-    /// The number of diagonal entries `r_ii` of the pivoted `R` with
-    /// `|r_ii| > max(m, n) eps |r_11|`, for an `m` by `n` matrix. Below `n`
-    /// the columns are linearly dependent to working precision, and `x` is
+    /// The number of diagonal entries $r_{ii}$ of the pivoted $R$ with
+    /// $\lvert r_{ii} \rvert \gt \max(m, n) \thinspace \epsilon \thinspace \lvert r_{11} \rvert$,
+    /// for an $m$ by $n$ matrix and $\epsilon$ the machine epsilon, and 0
+    /// when $r_{11} = 0$. Below $n$ the columns are linearly dependent to
+    /// working precision, and $x$ is
     /// one of many minimisers whose entries mean nothing on their own.
     pub rank: usize,
 }
 
 /// [`least_squares`] with the numerical rank of `a`, read from the diagonal
 /// of `R` in the QR factorisation with column pivoting, whose entries do not
-/// grow in magnitude down the diagonal. The threshold, `max(m, n)` times the
+/// grow in magnitude down the diagonal. The threshold, $\max(m, n)$ times the
 /// machine epsilon times the largest, is the one numpy's `matrix_rank` uses
 /// on singular values. A matrix of zeros has rank 0.
 ///
