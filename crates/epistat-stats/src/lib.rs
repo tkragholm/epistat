@@ -16,7 +16,7 @@
 //! | [`trimmed`] | the trimmed mean, its standard error from the winsorised variance and its influence function |
 //! | [`ttest`] | one-sample, paired and two-sample t-tests, pooled or Welch |
 //! | [`logistic`] | the logistic function, the logit and their logs |
-//! | [`wald`], [`coefficients`] | an estimate with its Wald interval and p-value, and a fit's coefficient table |
+//! | [`wald`], [`wald_from_log`], [`coefficients`] | an estimate, or a ratio from its log, with its Wald interval and p-value, and a fit's coefficient table |
 //! | [`likelihood`] | log-sum-exp, softmax and information criteria |
 //! | [`mcmc`] | autocorrelation, effective sample size and split R-hat |
 //! | [`cluster`] | k-means from given centres |
@@ -91,7 +91,7 @@ mod wald;
 pub mod weighted;
 
 pub use error::Error;
-pub use wald::{coefficients, wald};
+pub use wald::{coefficients, wald, wald_from_log};
 
 // Types of other crates that the public signatures name, so that a caller
 // needs no second dependency, and no second version of one, to use them.
@@ -104,16 +104,18 @@ pub use epistat_core::{Classify, Concept, Covariance, EffectScale, ErrorKind, In
 ///
 /// let z = Normal::new(0.0, 1.0)?;
 /// assert!((z.quantile(0.975) - 1.959_963_984_540_054).abs() < 1e-12);
-/// let hr = wald(0.51_f64.ln().exp(), Some(0.09), Level::P95, Scale::Log);
+/// let hr = wald_from_log(0.51_f64.ln(), Some(0.09), Level::P95);
 /// assert!(hr.interval.is_some());
 /// # Ok::<(), epistat_stats::Error>(())
 /// ```
 pub mod prelude {
+    pub use crate::ttest::{TTest, Variance};
     pub use crate::dist::{
         self, Beta, Binomial, ChiSquared, FisherF, Gamma, Normal, Poisson, StudentT,
     };
     pub use crate::{
-        cluster, coefficients, likelihood, logistic, mcmc, moments, quantile, sum, wald, weighted,
+        cluster, coefficients, likelihood, logistic, mcmc, moments, quantile, sum, wald,
+        wald_from_log, weighted,
     };
     pub use epistat_core::{CaseWeights, Coefficients, Estimate, Interval, Level, Scale};
 }

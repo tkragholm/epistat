@@ -1,23 +1,34 @@
 //! The Wald estimate: an estimate with its normal interval and p-value.
 //!
+//! There is one function per scale, named for what it takes, so a log
+//! coefficient cannot be passed where a ratio is meant or the other way
+//! round:
+//!
+//! - [`wald`] takes an estimate $b$ on its own scale, such as a difference;
+//! - [`wald_from_log`] takes the log of a ratio, $\beta = \ln b$, such as a
+//!   Cox or logistic coefficient, with the standard error of $\beta$, and
+//!   returns the ratio $e^\beta$ with its interval.
+//!
 //! # Formulas
 //!
-//! With the estimate `b`, its standard error `s` and `z` the
-//! [`Level::upper_probability`] quantile of the standard normal,
+//! With the standard error $s$ and $z$ the [`Level::upper_probability`]
+//! quantile of the standard normal,
 //!
-//! ```text
-//! Identity:  interval = b - z s, b + z s,            p = 2 Phi(-|b / s|),
-//! Log:       interval = exp(ln b - z s), exp(ln b + z s),   p = 2 Phi(-|ln b / s|),
-//! ```
+//! $$
+//! \text{identity:}\quad b \pm z s, \qquad p = 2\Phi(-|b / s|),
+//! $$
 //!
-//! where on [`Scale::Log`] `s` is the standard error of `ln b`, as for a
-//! ratio. The p-value tests `b = 0` on the identity scale and `b = 1` on the
-//! log scale. `Phi(-|t|)` is the lower tail, computed directly, so a small
+//! $$
+//! \text{log:}\quad e^{\beta - z s},\ e^{\beta + z s}, \qquad p = 2\Phi(-|\beta / s|).
+//! $$
+//!
+//! The p-value tests $b = 0$ on the identity scale and $e^\beta = 1$ on the
+//! log scale. $\Phi(-|t|)$ is the lower tail, computed directly, so a small
 //! p-value keeps its relative precision.
 //!
-//! The interval is `None` without a finite, non-negative standard error, and
-//! the p-value is `None` unless the standard error is positive. On the log
-//! scale both are `None` unless `b` is positive.
+//! The interval is `None` without a finite, non-negative standard error or
+//! without a finite estimate, and the p-value is `None` unless the standard
+//! error is positive.
 
 use epistat_core::{
     Coefficients, Covariance, EffectScale, Estimate, Interval, Level, Reference, Scale, Term,
@@ -27,31 +38,71 @@ use epistat_core::{
 use crate::Error;
 use crate::dist::{normal, t};
 
-/// The Wald estimate of `estimate` with the standard error `se` at `level`,
-/// on `scale`.
+/// The Wald estimate of `estimate`, on its own scale, with the standard error
+/// `se` at `level`.
+///
+/// ```
+/// use epistat_core::Level;
+/// use epistat_stats::wald;
+///
+/// let difference = wald(2.0, Some(0.5), Level::P95);
+/// assert!((difference.lower().unwrap() - 1.020_018).abs() < 1e-6);
+/// ```
 #[must_use]
-pub fn wald(estimate: f64, se: Option<f64>, level: Level, scale: Scale) -> Estimate {
-    let point = Estimate::point(estimate).with_se(se).with_scale(scale);
+pub fn wald(estimate: f64, se: Option<f64>, level: Level) -> Estimate {
+    let point = Estimate::point(estimate)
+        .with_se(se)
+        .with_scale(Scale::Identity);
     let Some(se) = se.filter(|s| s.is_finite() && *s >= 0.0) else {
         return point;
     };
-    let centre = match scale {
-        Scale::Log if estimate > 0.0 && estimate.is_finite() => estimate.ln(),
-        Scale::Log => return point,
-        _ => estimate,
-    };
-    if !centre.is_finite() {
+    if !estimate.is_finite() {
         return point;
     }
     let z = normal::two_sided_z(level);
-    let (lower, upper) = (centre - z * se, centre + z * se);
-    let (lower, upper) = match scale {
-        Scale::Log => (lower.exp(), upper.exp()),
-        _ => (lower, upper),
-    };
-    let p_value = (se > 0.0).then(|| normal::two_sided_p(centre / se));
+    let p_value = (se > 0.0).then(|| normal::two_sided_p(estimate / se));
     point
-        .with_interval(Some(Interval::new(Some(lower), Some(upper), level)))
+        .with_interval(Some(Interval::new(
+            Some(estimate - z * se),
+            Some(estimate + z * se),
+            level,
+        )))
+        .with_p_value(p_value)
+}
+
+/// The Wald estimate of the ratio $e^\beta$ from the log coefficient
+/// `log_estimate` $= \beta$ and its standard error `se`, at `level`: the
+/// interval is $e^{\beta \pm z s}$, and the estimate is on
+/// [`Scale::Log`], so its standard error is that of $\beta$.
+///
+/// ```
+/// use epistat_core::Level;
+/// use epistat_stats::wald_from_log;
+///
+/// // A Cox coefficient and its standard error.
+/// let hr = wald_from_log(-0.673, Some(0.09), Level::P95);
+/// assert!((hr.estimate - 0.510).abs() < 1e-3);
+/// assert!(hr.lower().unwrap() < hr.estimate && hr.estimate < hr.upper().unwrap());
+/// ```
+#[must_use]
+pub fn wald_from_log(log_estimate: f64, se: Option<f64>, level: Level) -> Estimate {
+    let point = Estimate::point(log_estimate.exp())
+        .with_se(se)
+        .with_scale(Scale::Log);
+    let Some(se) = se.filter(|s| s.is_finite() && *s >= 0.0) else {
+        return point;
+    };
+    if !log_estimate.is_finite() {
+        return point;
+    }
+    let z = normal::two_sided_z(level);
+    let p_value = (se > 0.0).then(|| normal::two_sided_p(log_estimate / se));
+    point
+        .with_interval(Some(Interval::new(
+            Some((log_estimate - z * se).exp()),
+            Some((log_estimate + z * se).exp()),
+            level,
+        )))
         .with_p_value(p_value)
 }
 
@@ -63,7 +114,7 @@ pub fn wald(estimate: f64, se: Option<f64>, level: Level, scale: Scale) -> Estim
 /// The standard errors are the square roots of the covariance's diagonal,
 /// `None` where it is undefined or negative. A coefficient that is `None`,
 /// such as an aliased column, gives a term without an estimate. With the
-/// normal reference each term is [`wald`]`(b, se, level, Scale::Identity)`;
+/// normal reference each term is [`wald`]`(b, se, level)`;
 /// with a t reference the quantile and p-value are those of `t`:
 ///
 /// ```text
@@ -125,7 +176,7 @@ pub fn coefficients(
             };
             let statistic = se.filter(|&s| s > 0.0).map(|s| b / s);
             let estimate = match df {
-                None => wald(b, se, level, Scale::Identity),
+                None => wald(b, se, level),
                 Some(df) => t_wald(b, se, level, df),
             };
             Term::new(name, Some(estimate), statistic)
