@@ -174,13 +174,22 @@
 //! 4. Beyersmann J, Allignol A, Schumacher M. Competing risks and multistate
 //!    models with R. New York: Springer; 2012.
 
+use core::fmt;
+
 use epistat_core::StandardErrors;
-use epistat_core::{InputError, Level};
+use epistat_core::{
+    CodeOrder, Diagnostics, FitError, FitPolicy, Fitted, Glance, Horizon, InputError, Level,
+    Missing, Table,
+};
 use epistat_linalg::MatRef;
+use epistat_linalg::design::Terms;
 use epistat_stats::dist::normal;
 use rayon::prelude::*;
 
+use crate::bind::{self, Kept, Roles};
 use crate::check::{check_lengths, refuse_non_finite};
+use crate::fitted::StrataLabels;
+use crate::surv::Surv;
 use crate::cox::{Cox, CoxModelFit, CoxTies};
 use crate::error::{Error, Result};
 use crate::surv::{SurvBuf, SurvData};
@@ -196,8 +205,367 @@ pub use limits::RiskLimits;
 pub(crate) mod engine;
 pub(crate) use engine::*;
 
+/// How the event-free survival is formed from the cause-specific hazards,
+/// `product.limit` of `predict.CauseSpecificCox`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+#[non_exhaustive]
+pub enum EventFree {
+    /// The product limit of one minus the hazard, `product.limit = TRUE`.
+    #[default]
+    ProductLimit,
+    /// The exponential of minus the cumulative hazard,
+    /// `product.limit = FALSE`.
+    Exponential,
+}
+
+epistat_core::spec! {
+    /// Cause-specific Cox models and the absolute risk of a cause they
+    /// predict, R's `riskRegression::CSC(Hist(time, status) ~ terms, data)`
+    /// and `predict(fit, newdata, times, cause)`: the outcome, the terms and
+    /// the strata by column name, and the choices of the fit and of the
+    /// prediction.
+    ///
+    /// [`fit`](Self::fit) gives a [`CscFit`], refused with the fit inside
+    /// when a model did not converge or its likelihood is monotone and the
+    /// policy does not accept it; [`CscFit::predict`] gives the absolute
+    /// risk of new rows, given the fitted table again. Every model has the
+    /// same terms and strata. See the [module documentation](self).
+    ///
+    /// ```no_run
+    /// use epistat_core::Table;
+    /// use epistat_survival::Surv;
+    /// use epistat_survival::absrisk::Csc;
+    ///
+    /// # let data = Table::builder().build()?;
+    /// # let new = Table::builder().build()?;
+    /// let csc = Csc::new(Surv::right("time", "status"), "age");
+    /// let fit = csc.fit(&data)?;
+    /// let risk = fit.predict(&data, &new, &[5.0.into()], 1)?;
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct Csc {
+        required {
+            /// The outcome: the exit time, the entry time for delayed
+            /// entry, and the status, 0 censored and one code per cause.
+            surv / get_surv: Surv, r "formula";
+            /// The covariates of every model, built without an intercept.
+            terms / get_terms: Terms as into, r "formula";
+        }
+        optional {
+            /// How tied events enter the partial likelihoods.
+            ties / get_ties: CoxTies = CoxTies::Efron, r "ties";
+            /// What the second model is.
+            surv_type / get_surv_type: SurvType = SurvType::Hazard, r "surv.type";
+            /// The rule that makes times equal when they differ by rounding
+            /// error; `survival::aeqSurv`'s by default.
+            timefix / get_timefix: TimeFix = TimeFix::default(), r _;
+            /// What the fit accepts of the models: non-convergence and a
+            /// monotone likelihood.
+            policy / get_policy: FitPolicy = FitPolicy::strict(), r _;
+            /// How the event-free survival is formed in a prediction.
+            product_limit / get_product_limit: EventFree = EventFree::ProductLimit, r "product.limit";
+            /// Whether a prediction has standard errors.
+            se / get_se: StandardErrors = StandardErrors::None, r "se";
+            /// How the standard error takes the derivative of the product
+            /// limit.
+            influence / get_influence: InfluenceForm = InfluenceForm::Exact, r _;
+            /// The scale of the confidence limits of a prediction.
+            limits / get_limits: RiskLimits = RiskLimits::LogLog, r "absRisk.transform";
+            /// The level of the limits.
+            level / get_level: Level = Level::P95, r "level";
+            /// What a null in a column a role reads does.
+            missing / get_missing: Missing = Missing::Error, r _;
+            /// The order in which the strata are numbered.
+            code_order / get_code_order: CodeOrder = CodeOrder::Natural, r _;
+        }
+        maybe {
+            /// The column of the strata, shared by every model.
+            strata / get_strata: String as into, r "formula";
+        }
+    }
+}
+
+impl Csc {
+    fn roles(&self) -> Roles<'_> {
+        Roles {
+            surv: Some(self.get_surv()),
+            strata: self.get_strata().map(String::as_str),
+            order: *self.get_code_order(),
+            terms: Some(self.get_terms()),
+            ..Roles::default()
+        }
+    }
+
+    fn options(&self) -> CscOptions {
+        CscOptions {
+            ties: *self.get_ties(),
+            timefix: *self.get_timefix(),
+            surv_type: *self.get_surv_type(),
+        }
+    }
+
+    const fn n_models(&self, n_codes: u32) -> usize {
+        match self.get_surv_type() {
+            SurvType::Survival { .. } => 2,
+            _ => n_codes as usize,
+        }
+    }
+
+    /// The cause-specific models of `data`.
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Refused`] with the fit when a model did not converge or
+    /// its likelihood is monotone and the policy does not accept it.
+    /// [`FitError::Failed`] for a column that is missing, of the wrong kind
+    /// or null, and the errors of the engine form
+    /// [`CauseSpecificCox::fit`](crate::absrisk::CauseSpecificCox::fit).
+    pub fn fit(&self, data: &Table<'_>) -> core::result::Result<CscFit, FitError<CscFit, Error>> {
+        let roles = self.roles();
+        let kept = Kept::rows(data, &roles.columns(), *self.get_missing(), None)?;
+        let table = kept.table(data);
+        let bound = bind::bind(&roles, table, None)?;
+        let surv = bound.data()?;
+        let design = bound
+            .design()
+            .ok_or_else(|| Error::internal("the specification has terms"))?;
+        let n_models = self.n_models(surv.followup().n_codes());
+        let designs = vec![design.x(); n_models];
+        let model = CauseSpecificCox::fit(&surv, &designs, &self.options())?;
+        let fits = model.fits().to_vec();
+        let converged = fits.iter().all(|f| f.converged);
+        let iterations = fits.iter().map(|f| f.iterations).max().unwrap_or(0);
+        let separated: Vec<String> = fits
+            .iter()
+            .enumerate()
+            .flat_map(|(m, f)| {
+                f.diagnostics
+                    .separated()
+                    .unwrap_or_default()
+                    .iter()
+                    .map(move |c| format!("model {}: {c}", m + 1))
+            })
+            .collect();
+        let mut diagnostics = Diagnostics::default().with_convergence(converged, iterations);
+        if !separated.is_empty() {
+            diagnostics = diagnostics.with_separation(separated);
+        }
+        let fit = CscFit {
+            spec: self.clone(),
+            fits,
+            strata: bound.strata().map(|coded| {
+                StrataLabels::of(
+                    self.get_strata().map_or("", String::as_str),
+                    *self.get_code_order(),
+                    coded,
+                )
+            }),
+            n_rows: data.n_rows(),
+            n_used: surv.n_used(),
+            diagnostics,
+        };
+        let result = bind::settle(fit, |f| &mut f.diagnostics, *self.get_policy());
+        bind::finish(result, |mut fit| {
+            kept.record(&mut fit.diagnostics);
+            Ok(fit)
+        })
+    }
+}
+
+/// Cause-specific Cox models fitted by [`Csc`], which predict the absolute
+/// risk of a cause given the table they were fitted to.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CscFit {
+    spec: Csc,
+    fits: Vec<CoxModelFit>,
+    strata: Option<StrataLabels>,
+    n_rows: usize,
+    n_used: usize,
+    diagnostics: Diagnostics,
+}
+
+impl CscFit {
+    /// The fit of each model: one per cause in the order of the codes, or
+    /// the cause and the time to any event.
+    #[must_use]
+    pub fn fits(&self) -> &[CoxModelFit] {
+        &self.fits
+    }
+
+    /// The absolute risk of `cause` by each of `horizons` for every row of
+    /// `new`, as `predict.CauseSpecificCox(type = "absRisk")`, from the
+    /// models fitted to `data`, which must be the table given to
+    /// [`Csc::fit`].
+    ///
+    /// # Errors
+    ///
+    /// An input error for a column of `new` that is missing, of the wrong
+    /// kind or null, a level of a factor or a stratum the fit did not have,
+    /// a horizon in a unit the outcome does not state, `data` other than
+    /// the fitted table, and the errors of
+    /// [`CauseSpecificCox::predict`](crate::absrisk::CauseSpecificCox::predict).
+    pub fn predict(
+        &self,
+        data: &Table<'_>,
+        new: &Table<'_>,
+        horizons: &[Horizon],
+        cause: u32,
+    ) -> Result<AbsoluteRisk> {
+        let spec = &self.spec;
+        let roles = spec.roles();
+        let kept = Kept::rows(data, &roles.columns(), *spec.get_missing(), None)?;
+        let table = kept.table(data);
+        let bound = bind::bind(&roles, table, None)?;
+        let surv = bound.data()?;
+        let design = bound
+            .design()
+            .ok_or_else(|| Error::internal("the specification has terms"))?;
+        let designs = vec![design.x(); self.fits.len()];
+        let model =
+            CauseSpecificCox::from_fits(&surv, &designs, self.fits.clone(), &spec.options())?;
+        let (x, complete) = design.coding().apply_with_nulls(new)?;
+        if let Some(row) = complete.iter().position(|&c| !c) {
+            return Err(InputError::Domain {
+                what: "new",
+                value: f64::NAN,
+                domain: "rows with a value in every column of the terms",
+                row: Some(row),
+            }
+            .into());
+        }
+        let strata = self
+            .strata
+            .as_ref()
+            .map(|labels| {
+                labels.codes(new)?.into_iter().enumerate().map(|(row, code)| {
+                    code.ok_or_else(|| {
+                        Error::from(InputError::Domain {
+                            what: "strata",
+                            value: f64::NAN,
+                            domain: "a stratum of the fit",
+                            row: Some(row),
+                        })
+                    })
+                })
+                .collect::<Result<Vec<u32>>>()
+            })
+            .transpose()?;
+        let new_designs = vec![x.as_ref(); self.fits.len()];
+        let times = bind::horizon_times(horizons, bound.unit())?;
+        model.predict(
+            &NewRows {
+                designs: &new_designs,
+                stratum: strata.as_deref(),
+                offset: None,
+            },
+            &times,
+            cause,
+            &RiskOptions {
+                product_limit: *spec.get_product_limit() == EventFree::ProductLimit,
+                se: *spec.get_se(),
+                influence: *spec.get_influence(),
+                limits: *spec.get_limits(),
+                level: *spec.get_level(),
+            },
+        )
+    }
+}
+
+impl Fitted for CscFit {
+    type Error = Error;
+
+    fn diagnostics(&self) -> &Diagnostics {
+        &self.diagnostics
+    }
+
+    fn glance(&self) -> Glance {
+        Glance::new(self.n_rows, self.n_used)
+            .with_iterations(self.diagnostics.convergence().map(|c| c.iterations))
+    }
+
+    /// The coefficient tables of the models, one below the other, with a
+    /// column `model` counting them from 1.
+    fn to_table(&self) -> Table<'static> {
+        let mut model = Vec::new();
+        let mut term = Vec::new();
+        let mut estimate = Vec::new();
+        let mut se = Vec::new();
+        for (m, fit) in self.fits.iter().enumerate() {
+            let names = fit.names.clone().unwrap_or_else(|| {
+                epistat_core::Coefficients::positional_names(fit.coefficients.len())
+            });
+            for (k, name) in names.into_iter().enumerate() {
+                model.push((m + 1) as u64);
+                term.push(name);
+                estimate.push(fit.coefficients.get(k).copied().flatten());
+                se.push(fit.se.get(k).copied().flatten());
+            }
+        }
+        Table::builder()
+            .col("model", model)
+            .col("term", term)
+            .col("estimate", epistat_core::Col::from_options(&estimate))
+            .col("se", epistat_core::Col::from_options(&se))
+            .build()
+            .expect("the columns have one length and distinct names")
+    }
+}
+
+impl fmt::Display for CscFit {
+    /// Each model in turn.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "Cause-specific Cox models, n = {} ({} used)", self.n_rows, self.n_used)?;
+        for (m, fit) in self.fits.iter().enumerate() {
+            write!(f, "\n\nModel {}:\n{fit}", m + 1)?;
+        }
+        if !self.diagnostics.is_clean() {
+            write!(f, "\n{}", self.diagnostics)?;
+        }
+        Ok(())
+    }
+}
+
+impl fmt::Display for AbsoluteRisk {
+    /// The shape of the prediction.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "Absolute risk of {} rows at {} times", self.n_rows, self.n_times)
+    }
+}
+
+impl AbsoluteRisk {
+    /// One row per new row and time: `row`, `time`, the position of the
+    /// time, `risk`, `se`, `lower` and `upper`, null where undefined.
+    ///
+    /// # Panics
+    ///
+    /// Never: the columns have one length and distinct names.
+    #[must_use]
+    pub fn to_table(&self) -> Table<'static> {
+        let n = self.risk.len();
+        let width = self.n_times.max(1);
+        let none = vec![None; n];
+        let col = |v: &Option<Vec<Option<f64>>>| {
+            epistat_core::Col::from_options(v.as_ref().unwrap_or(&none))
+        };
+        Table::builder()
+            .col("row", (0..n).map(|k| (k / width) as u64).collect::<Vec<u64>>())
+            .col("time", (0..n).map(|k| (k % width) as u64).collect::<Vec<u64>>())
+            .col("risk", epistat_core::Col::from_options(&self.risk))
+            .col("se", col(&self.se))
+            .col("lower", col(&self.lower))
+            .col("upper", col(&self.upper))
+            .build()
+            .expect("the columns have one length and distinct names")
+    }
+}
+
 /// What the second model of `CSC` is, `surv.type`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 #[non_exhaustive]
 pub enum SurvType {
     /// One model for every cause. The event-free survival is formed from all

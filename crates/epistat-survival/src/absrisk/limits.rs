@@ -4,6 +4,8 @@
 /// The scale on which the confidence limits of an absolute risk are formed,
 /// `absRisk.transform` of `confint.predictCSC`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 #[non_exhaustive]
 pub enum RiskLimits {
     /// No limits.

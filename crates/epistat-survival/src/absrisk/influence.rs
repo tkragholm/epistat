@@ -471,6 +471,8 @@ fn risk_sets(
 /// Without the product limit the survival is the exponential of minus the
 /// cumulative hazard and the two forms are the same.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 #[non_exhaustive]
 pub enum InfluenceForm {
     /// The derivative of the product limit itself, `d log S(s_j-) = - sum over
