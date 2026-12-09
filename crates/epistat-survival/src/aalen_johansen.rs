@@ -5,17 +5,21 @@
 //!
 //! # Algorithm
 //!
-//! Within a group, let `t_1 < t_2 < ...` be the distinct exit times. At `t` let
-//! `Y(t)` be the weight at risk just before `t`, `d_k(t)` the weight of events
-//! of cause `k` at `t` and `d(t) = sum_k d_k(t)`. The event-free probability
-//! `S` and the cumulative incidence `F_k` of cause `k` advance by
+//! Within a group, let $t_1 < t_2 < \dots$ be the distinct exit times. At $t$ let
+//! $Y(t)$ be the weight at risk just before $t$, $d_k(t)$ the weight of events
+//! of cause $k$ at $t$ and $d(t) = \sum_k d_k(t)$. The estimand is the
+//! cumulative incidence $F_k(t) = \Pr(T \le t, \text{cause} = k)$ of each cause
+//! $k$, with $T$ the time to the first event of any cause. The event-free
+//! probability $S$ and the cumulative incidence $F_k$ advance by
 //!
-//! ```text
-//! F_k(t) = F_k(t-) + S(t-) d_k(t) / Y(t)
-//! S(t)   = S(t-) (1 - d(t) / Y(t))
-//! ```
+//! $$
+//! \begin{aligned}
+//! F_k(t) &= F_k(t^-) + S(t^-)\thinspace\frac{d_k(t)}{Y(t)} \cr
+//! S(t) &= S(t^-)\left(1 - \frac{d(t)}{Y(t)}\right)
+//! \end{aligned}
+//! $$
 //!
-//! starting from `S = 1` and `F_k = 0` \[1\]\[2\]. Each cause increment is weighted by
+//! starting from $S = 1$ and $F_k = 0$ \[1\]\[2\]. Each cause increment is weighted by
 //! the event-free probability just before the time, not at it, which is what
 //! separates the estimator from one minus the Kaplan-Meier estimate when
 //! competing causes are present. A time with nobody at risk moves nothing.
@@ -24,8 +28,8 @@
 //!
 //! Without delayed entry the weight at risk is the weight of everyone who has
 //! not yet left, a reverse cumulative sum over the distinct times. With entry
-//! times a row is at risk on `(entry, time]`, so at `t` the risk set is
-//! everyone who entered strictly before `t` less everyone who left strictly
+//! times a row is at risk on $(\text{entry}, \text{time}]$, so at $t$ the risk set is
+//! everyone who entered strictly before $t$ less everyone who left strictly
 //! before it. A running balance over the merged entry and exit times gives both
 //! terms: the changes at each distinct time are summed, and the balance is read
 //! before they are added, which makes the entry inequality strict and the exit
@@ -59,7 +63,7 @@
 //! The estimate, the weight at risk, the number at risk and the number of events
 //! at each distinct exit time are those of `survival::survfit` on a factor
 //! status (`pstate`, `n.risk`, `n.event`), with case weights, groups and
-//! `Surv(entry, time, status)` where a row is at risk on `(entry, time]`, so an
+//! `Surv(entry, time, status)` where a row is at risk on $(\text{entry}, \text{time}]$, so an
 //! entry that equals another row's exit time does not put it at risk at that
 //! time. `survfit` lists the same times, censoring-only times included. The
 //! unweighted estimate also agrees with `etm::etm`, `cmprsk::cuminc` and
@@ -76,7 +80,13 @@
 //! estimate with respect to its case weight times the weight. The influences are
 //! summed within a cluster, the cluster column, else the id column, else the row
 //! itself as `survfit` does without an id, and the variance is the sum of squares
-//! over the clusters. The recursion is that of `multistate::influence`, which
+//! over the clusters. For an estimate $\hat\theta(t)$, row $i$ with case weight
+//! $w_i$ and cluster $c$,
+//!
+//! $$
+//! \widehat{\operatorname{Var}}\bigl(\hat\theta(t)\bigr) = \sum_{c}
+//! \Bigl(\sum_{i \in c} w_i \frac{\partial \hat\theta(t)}{\partial w_i}\Bigr)^2 .
+//! $$ The recursion is that of `multistate::influence`, which
 //! the multi-state estimate shares, with the event-free state and one state per
 //! cause. The result lines up with the rows of [`AalenJohansen::fit_data`], and can carry the
 //! influence of every cluster at chosen times, as pseudo-values need. It does
@@ -87,9 +97,9 @@
 //!
 //! [`bootstrap`] repeats the estimate for the exposed and the
 //! comparator arm of many cells, each a subset of the rows, under random
-//! cluster weights. A replicate draws one `Exp(1)` variate per cluster, scales
+//! cluster weights. A replicate draws one $\mathrm{Exp}(1)$ variate per cluster, scales
 //! the variates to sum to the number of clusters, which is the Bayesian
-//! bootstrap with a Dirichlet(1, ..., 1) weight vector scaled to mean 1 \[3\],
+//! bootstrap with a $\mathrm{Dirichlet}(1, \dots, 1)$ weight vector scaled to mean 1 \[3\],
 //! and multiplies each row's weight by the weight of its cluster. The incidence
 //! of one cause is read at the requested ages. Two properties make this cheaper
 //! than repeating the point estimate:
@@ -184,17 +194,20 @@ pub(crate) use stratum_weights::{StratumWeightOptions, stratum_weight_bootstrap}
 
 /// Advances the estimator over one distinct time.
 ///
-/// `survival` is `S(t-)` on entry and `S(t)` on return. With `Y` the weight at
-/// risk just before the time, `d_any` the weighted events of every cause and
-/// `d_causes[k]` those of cause `k`,
+/// `survival` is $S(t^-)$ on entry and $S(t)$ on return. With $Y$ the weight at
+/// risk just before the time, $d_{\text{any}}$ the weighted events of every cause and
+/// `d_causes[k]` those of cause $k$,
 ///
-/// ```text
-/// F_k  <- F_k + S(t-) d_k / Y,        S(t) = S(t-) (1 - d_any / Y).
-/// ```
+/// $$
+/// \begin{aligned}
+/// F_k &\leftarrow F_k + S(t^-)\thinspace\frac{d_k}{Y} \cr
+/// S(t) &= S(t^-)\left(1 - \frac{d_{\text{any}}}{Y}\right)
+/// \end{aligned}
+/// $$
 ///
-/// `incidence[k]` is `F_k` and gains the increment of cause `k`. The
-/// increment is `S(t-) * d / Y`, formed in that order, and the survival is
-/// `S(t-) * (1 - d_any / Y)`. A time with nobody at risk, `at_risk <= 0` or NaN,
+/// `incidence[k]` is $F_k$ and gains the increment of cause $k$. The
+/// increment is $S(t^-) \cdot d_k / Y$, formed in that order, and the survival is
+/// $S(t^-) \cdot (1 - d_{\text{any}} / Y)$. A time with nobody at risk, `at_risk` at most 0 or NaN,
 /// moves nothing. That can arise only with zero weights, where every `d` is zero
 /// too. The shorter of `incidence` and `d_causes` decides how many causes
 /// are advanced.
@@ -298,13 +311,13 @@ impl Curves {
         &self.n_event_cause
     }
 
-    /// `S(t)`.
+    /// $S(t)$.
     #[must_use]
     pub fn event_free(&self) -> &[f64] {
         &self.event_free
     }
 
-    /// `F_k(t)`, one column per cause in the order of `causes`.
+    /// $F_k(t)$, one column per cause in the order of `causes`.
     #[must_use]
     pub fn cif(&self) -> &[Vec<f64>] {
         &self.cif
@@ -340,7 +353,8 @@ type GroupBlocks = (Vec<(Block, f64, f64)>, Vec<f64>);
 ///
 /// Rows are ordered by group and time with a stable sort. `causes` is the
 /// ascending list of codes that get a column, and every nonzero event is in it.
-/// `entry`, when given, is the delayed-entry time: a row is at risk on `(entry, time]`. Every exit
+/// `entry`, when given, is the delayed-entry time: a row is at risk on
+/// $(\text{entry}, \text{time}]$. Every exit
 /// time appears, including times with censoring only, which leave the
 /// probabilities unchanged.
 // `==` on times is exact on purpose, as in `Arm::build`: rows share a time or
@@ -465,8 +479,8 @@ fn risk_without_entry(blocks: &[Block]) -> (Vec<f64>, Vec<f64>) {
 
 /// At risk just before each exit time under delayed entry.
 ///
-/// A row is at risk on `(entry, time]`, so at `t` the risk set is everyone who
-/// entered strictly before `t` less everyone who left strictly before it. One
+/// A row is at risk on $(\text{entry}, \text{time}]$, so at $t$ the risk set is everyone who
+/// entered strictly before $t$ less everyone who left strictly before it. One
 /// running balance over the merged entry and exit times gives both terms: the
 /// changes at each distinct time are summed, and the balance is read before
 /// they are added, which makes both inequalities strict.
@@ -845,7 +859,7 @@ impl AalenJohansen {
     /// cause `k`. `groups` holds one code per row of `data`, any `u32`
     /// values, and the series are labelled by them. Without groups there is
     /// one group, labelled `all`. A start time is the delayed-entry time: a row is at
-    /// risk on `(start, stop]`. The tie rule is applied to the times first.
+    /// risk on $(\text{start}, \text{stop}]$. The tie rule is applied to the times first.
     /// Rows of weight 0 are not used. They are counted in `n_rows` and not
     /// in `n_used`, and a time that only they carry does not appear. The
     /// specification's column names are not read.
@@ -1018,27 +1032,27 @@ impl AalenJohansenVariance {
         &self.time
     }
 
-    /// `S(t)` from the recursion the errors come from, equal to
+    /// $S(t)$ from the recursion the errors come from, equal to
     /// [`Curves::event_free`] up to rounding.
     #[must_use]
     pub fn event_free(&self) -> &[f64] {
         &self.event_free
     }
 
-    /// `F_k(t)`, one column per cause, equal to [`Curves::cif`] up to rounding.
+    /// $F_k(t)$, one column per cause, equal to [`Curves::cif`] up to rounding.
     #[must_use]
     pub fn cif(&self) -> &[Vec<f64>] {
         &self.cif
     }
 
-    /// The standard error of `S(t)`, `fit$std.err` of `survfit` in the column of
+    /// The standard error of $S(t)$, `fit$std.err` of `survfit` in the column of
     /// the event-free state.
     #[must_use]
     pub fn se_event_free(&self) -> &[f64] {
         &self.se_event_free
     }
 
-    /// The standard error of `F_k(t)`, one column per cause.
+    /// The standard error of $F_k(t)$, one column per cause.
     #[must_use]
     pub fn se_cif(&self) -> &[Vec<f64>] {
         &self.se_cif
@@ -2254,8 +2268,8 @@ mod curve_tests {
         assert_eq!(out.n_at_risk, vec![2.0, 1.0, 2.0, 1.0]);
     }
 
-    /// Hand-computed: two people from 0, a third only from 2.5, so at t = 1 the
-    /// risk set is 2 and the hazard 1/2. At t = 3 the late entrant and the
+    /// Hand-computed: two people from 0, a third only from 2.5, so at $t = 1$ the
+    /// risk set is 2 and the hazard $1/2$. At $t = 3$ the late entrant and the
     /// person leaving at 4 are at risk.
     #[test]
     fn a_late_entrant_is_not_at_risk_before_they_enter() {

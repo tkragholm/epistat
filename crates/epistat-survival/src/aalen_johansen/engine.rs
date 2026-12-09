@@ -42,7 +42,7 @@ pub struct AalenJohansenVarianceOptions {
 /// for the recursion, and for how memory is bounded: the influence of every
 /// cluster at every time is never held, only that at
 /// [`AalenJohansenVarianceOptions::influence_times`], and the time is
-/// `O(clusters * times * causes)`.
+/// $O(\text{clusters} \cdot \text{times} \cdot \text{causes})$.
 ///
 /// `survfit` starts the restricted times at the earliest start time over
 /// every stratum together, and so does this. Its `start.time` argument, which

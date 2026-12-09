@@ -105,43 +105,43 @@ impl CaseMixRow {
         self.reference_events
     }
 
-    /// `F_E,k` and `F_C,k` at the age.
+    /// $F_{E,k}$ and $F_{C,k}$ at the age.
     #[must_use]
     pub const fn incidence(&self) -> [f64; 2] {
         self.incidence
     }
 
-    /// `RD_k`.
+    /// $RD_k$.
     #[must_use]
     pub const fn difference(&self) -> &Replicated {
         &self.difference
     }
 
-    /// `RR_k`, undefined where the comparator incidence is not positive.
+    /// $RR_k$, undefined where the comparator incidence is not positive.
     #[must_use]
     pub const fn risk_ratio(&self) -> &Replicated {
         &self.risk_ratio
     }
 
-    /// `E_k`, the difference at the level's own mix.
+    /// $E_k$, the difference at the level's own mix.
     #[must_use]
     pub const fn own_mix_difference(&self) -> &Replicated {
         &self.own_mix_difference
     }
 
-    /// `E*_k`, the difference at the reference's mix.
+    /// $E^\ast_k$, the difference at the reference's mix.
     #[must_use]
     pub const fn standardised_difference(&self) -> &Replicated {
         &self.standardised_difference
     }
 
-    /// `RR*_k`.
+    /// $RR^\ast_k$.
     #[must_use]
     pub const fn standardised_risk_ratio(&self) -> &Replicated {
         &self.standardised_risk_ratio
     }
 
-    /// `E_k - E_r`.
+    /// $E_k - E_r$.
     #[must_use]
     pub const fn gap(&self) -> &Replicated {
         &self.gap
@@ -165,13 +165,13 @@ impl CaseMixRow {
         &self.case_mix_share
     }
 
-    /// `RR_k / RR_r`.
+    /// $RR_k / RR_r$.
     #[must_use]
     pub const fn ratio_to_reference(&self) -> &Replicated {
         &self.ratio_to_reference
     }
 
-    /// `RR*_k / RR_r`.
+    /// $RR^\ast_k / RR_r$.
     #[must_use]
     pub const fn standardised_ratio_to_reference(&self) -> &Replicated {
         &self.standardised_ratio_to_reference

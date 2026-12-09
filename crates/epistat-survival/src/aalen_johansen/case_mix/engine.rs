@@ -51,39 +51,51 @@ pub struct CaseMixOptions {
 /// # Algorithm
 ///
 /// **Levels and weights.** A person belongs to the level they carry, in both
-/// arms, and a person without a level is left out. Within level `k` and
-/// stratum `s` of the matching, an exposed person has weight 1 and a
-/// comparator `n_E,k(s) / n_C,k(s)`, so the comparators of a level are
+/// arms, and a person without a level is left out. Within level $k$ and
+/// stratum $s$ of the matching, an exposed person has weight 1 and a
+/// comparator $n_{E,k}(s) / n_{C,k}(s)$, where $n_{E,k}(s)$ and $n_{C,k}(s)$
+/// count the exposed and the comparators, so the comparators of a level are
 /// standardised to its exposed; a comparator in a stratum without exposed of
 /// the level has weight 0.
 ///
-/// **Arms.** `F_E,k(t)` and `F_C,k(t)` are the weighted Aalen-Johansen
-/// cumulative incidences of the cause by `t` in the two arms
+/// **Arms.** $F_{E,k}(t)$ and $F_{C,k}(t)$ are the weighted Aalen-Johansen
+/// cumulative incidences of the cause by $t$ in the two arms
 /// ([`estimate`](super::estimate)), each read as the last step at or before
-/// `t`. The difference is `RD_k = F_E,k - F_C,k` and the ratio `RR_k = F_E,k /
-/// F_C,k`.
+/// $t$. The difference and the ratio are
 ///
-/// **Groups.** Within level `k` and pooled group `g` of the mix, the exposed
-/// of the group have weight 1 and a comparator of the level in stratum `s`
-/// the weight `n_E,k,g(s) / n_C,k(s)`, so the comparators follow the group's
-/// exposed over the strata. The same estimator gives `F_E,k,g`, `F_C,k,g` and
-/// the group's difference `d_k,g = F_E,k,g - F_C,k,g`.
+/// $$
+/// RD_k = F_{E,k} - F_{C,k}, \qquad RR_k = \frac{F_{E,k}}{F_{C,k}} .
+/// $$
 ///
-/// **Standardisation and decomposition.** With `p_k,g` the share of the
-/// exposed of level `k` in group `g`, the effect at the level's own mix is
-/// `E_k = sum_g p_k,g d_k,g` and at the reference level `r`'s mix `E*_k =
-/// sum_g p_r,g d_k,g`. The gap `E_k - E_r` is the sum of
+/// **Groups.** Within level $k$ and pooled group $g$ of the mix, the exposed
+/// of the group have weight 1 and a comparator of the level in stratum $s$
+/// the weight $n_{E,k,g}(s) / n_{C,k}(s)$, so the comparators follow the group's
+/// exposed over the strata. The same estimator gives $F_{E,k,g}$, $F_{C,k,g}$ and
+/// the group's difference $d_{k,g} = F_{E,k,g} - F_{C,k,g}$.
 ///
-/// ```text
-/// case mix = sum_g (p_k,g - p_r,g) d_r,g
-/// within   = sum_g p_k,g (d_k,g - d_r,g)
-/// ```
+/// **Standardisation and decomposition.** With $p_{k,g}$ the share of the
+/// exposed of level $k$ in group $g$, the effect at the level's own mix is
+/// $E_k = \sum_g p_{k,g}\thinspace d_{k,g}$ and at the mix of the reference level $r$
+/// it is $E^\ast_k = \sum_g p_{r,g}\thinspace d_{k,g}$. The gap $E_k - E_r$ is the sum of
+///
+/// $$
+/// \begin{aligned}
+/// \text{case mix} &= \sum_g (p_{k,g} - p_{r,g})\thinspace d_{r,g} \cr
+/// \text{within} &= \sum_g p_{k,g}\thinspace (d_{k,g} - d_{r,g})
+/// \end{aligned}
+/// $$
 ///
 /// the difference in composition at the reference's group differences and the
 /// difference in group differences at the level's composition, a Kitagawa
 /// split \[1\]. The case-mix share is the case-mix part over the gap. On the
-/// ratio scale the result gives `RR_k / RR_r` and the standardised ratio
-/// `RR*_k = sum_g p_r,g F_E,k,g / sum_g p_r,g F_C,k,g` over `RR_r`. The sums
+/// ratio scale the result gives $RR_k / RR_r$ and the standardised ratio
+/// $RR^\ast_k / RR_r$, with
+///
+/// $$
+/// RR^\ast_k = \frac{\sum_g p_{r,g}\thinspace F_{E,k,g}}{\sum_g p_{r,g}\thinspace F_{C,k,g}} .
+/// $$
+///
+/// The sums
 /// over groups run over the groups of the reference in ascending code, with
 /// the pooled group last, added as [`Replicated::weighted_sum`] adds.
 ///

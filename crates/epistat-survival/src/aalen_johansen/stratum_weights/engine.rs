@@ -8,7 +8,7 @@ use super::*;
 /// replicates.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct StratumWeightOptions {
-    /// The decimals each term of the stratum sums `N_E(s)` and `N_C(s)` is
+    /// The decimals each term of the stratum sums $N_E(s)$ and $N_C(s)$ is
     /// rounded to before the terms are added exactly, at most 22.
     pub places: u32,
     /// How near-equal times are treated. The default is `survival`'s rule,
@@ -21,7 +21,7 @@ pub struct StratumWeightOptions {
 /// replicate.
 ///
 /// The clusters are the cluster column of `data`, which is required, as
-/// recoded by [`SurvData`]: `G` is the number of distinct clusters. The
+/// recoded by [`SurvData`]: $G$ is the number of distinct clusters. The
 /// baseline weight of a row is the weight of `data`, 1 without one. The arm
 /// of each row is `exposed`, `true` for the exposed arm, and its stratum is
 /// `stratum`, any codes. Replicate `r` draws the cluster weights from
@@ -30,24 +30,27 @@ pub struct StratumWeightOptions {
 ///
 /// # Algorithm
 ///
-/// A row is a person with a cluster `f`, such as a family, a stratum `s`, an
-/// arm and a baseline weight `b_i`. Replicate `r` draws a weight `u_f` for
-/// every cluster with `epistat_rng::dirichlet_weights(G, seed_r)`, `G`
-/// independent `Exp(1)` variates scaled to sum to `G` \[1\], and estimates the
+/// A row $i$ is a person with a cluster $f$, such as a family, a stratum $s$, an
+/// arm and a baseline weight $b_i$. Replicate $r$ draws a weight $u_f$ for
+/// every cluster with `epistat_rng::dirichlet_weights(G, seed_r)`, $G$
+/// independent $\mathrm{Exp}(1)$ variates scaled to sum to $G$ \[1\], and estimates the
 /// cumulative incidence of one cause in each arm twice:
 ///
-/// - with the weights fixed: row `i` weighs `u_f b_i`;
-/// - with the weights recomputed: let `N_E(s)` and `N_C(s)` be the sums of
-///   `u_f` over the exposed and over the comparator rows of stratum `s`.
-///   An exposed row weighs `u_f` and a comparator row `u_f N_E(s) / N_C(s)`,
-///   or 0 when `N_C(s)` is 0. These are the stratification weights of the
+/// - with the weights fixed: row $i$ weighs $u_f b_i$;
+/// - with the weights recomputed: let $N_E(s)$ and $N_C(s)$ be the sums of
+///   $u_f$ over the exposed and over the comparator rows of stratum $s$.
+///   An exposed row weighs $u_f$ and a comparator row
+///   $u_f N_E(s) / N_C(s)$, or 0 when $N_C(s)$ is 0. These are the stratification weights of the
 ///   effect in the exposed \[2\], formed again from each replicate's draw, so
 ///   that the interval reflects that the weights are estimated \[3\].
 ///
 /// The risk difference at an age is the exposed arm's cumulative incidence
-/// minus the comparator arm's.
+/// minus the comparator arm's, $F_E(t) - F_C(t)$, each the Aalen-Johansen
+/// estimate under the row weights above. The draws are the bootstrap
+/// distribution of that difference, and its variance is estimated by their
+/// sample variance.
 ///
-/// `N_E(s)` and `N_C(s)` are exact sums: each term is rounded to `places`
+/// $N_E(s)$ and $N_C(s)$ are exact sums: each term is rounded to `places`
 /// decimals and the terms are added in fixed point, with
 /// `epistat_stats::sum::decimal::FixedPoint`, so they do not depend on the
 /// order of the rows.
