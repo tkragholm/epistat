@@ -6,11 +6,11 @@
 
 use std::sync::Arc;
 
-use epistat_core::{Column, Role, Seed, Table};
+use epistat_core::{Column, Missing, Role, Seed, Table};
 use epistat_linalg::design::Terms;
 
 use super::{AgeLimit, ControlReuse, Options, Pass, PassSeeds, Ratio, one_pass};
-use crate::door::{Door, Labels, Uses, labels};
+use crate::door::{Door, Labels, Uses, kept_rows, labels, record_dropped};
 use crate::named_constraints::Rule;
 use crate::views::{
     ColumnKind, DateCol, IdOrder, Label, Residence, RiskSetCohortBuilder, SpellEnd,
@@ -115,7 +115,7 @@ epistat_core::spec! {
     ///
     /// let matched = RiskSet::new(Seed(20_261_128), Ratio::tiers([4, 3, 2])?)
     ///     .id("id")
-    ///     .birth("birth")
+    ///     .birth_date("birth")
     ///     .index_date("diagnosis")
     ///     .passes(vec![
     ///         Pass::new("municipality", ["sex", "municipality"]),
@@ -152,12 +152,18 @@ epistat_core::spec! {
             /// spells or an emigration column.
             resident / get_resident: bool = true, r _;
             /// Whether a person may be drawn as a control more than once.
-            controls / get_controls: ControlReuse = ControlReuse::Once, r _;
+            control_reuse / get_control_reuse: ControlReuse = ControlReuse::Once, r _;
             /// The seed of each pass.
             pass_seeds / get_pass_seeds: PassSeeds = PassSeeds::Replicate, r _;
             /// The order of the ids, which sets the order cases are taken in
             /// and each pool is scanned in.
             id_order / get_id_order: IdOrder = IdOrder::Natural, r _;
+            /// What a null id or birth date does: [`Missing::Error`], the
+            /// default, refuses it, and [`Missing::DropRows`] leaves the
+            /// person out of the cohort, of its balance and of its
+            /// effects, and counts the row in the diagnostics. A null in
+            /// another date column has its own meaning, given there.
+            missing / get_missing: Missing = Missing::Error, r _;
         }
         maybe {
             /// A person is a case only if the index date is before this age.
@@ -170,7 +176,7 @@ epistat_core::spec! {
             /// The column of the person ids: text, a factor or integers.
             id / get_id: String as into, r _;
             /// The column of the birth dates, without nulls.
-            birth / get_birth: String as into, r _;
+            birth_date / get_birth_date: String as into, r _;
             /// The column of the date a person becomes a case. A null: never
             /// a case, at risk as a comparator throughout.
             index_date / get_index_date: String as into, r _;
@@ -184,12 +190,12 @@ epistat_core::spec! {
             comparator_until / get_comparator_until: String as into, r _;
             /// The column of the day a person enters the cohort. A null: at
             /// risk from birth.
-            entry / get_entry: String as into, r "entry";
+            entry_date / get_entry_date: String as into, r "entry";
             /// The column of the date of death. A null: alive throughout.
-            death / get_death: String as into, r _;
+            death_date / get_death_date: String as into, r _;
             /// The column of the emigration date, the first day abroad, for
             /// residence without a spells table. A null: not emigrated.
-            emigration / get_emigration: String as into, r _;
+            emigration_date / get_emigration_date: String as into, r _;
             /// The columns of the spells table that [`fit`](Self::fit)
             /// takes.
             spells / get_spells: SpellColumns, r _;
@@ -209,7 +215,8 @@ impl RiskSet {
     /// Those of [`data`](Self::data) and of [`match_cases`](super::match_cases).
     pub fn fit(&self, persons: &Table<'_>, spells: &Table<'_>) -> Result<Matched, Error> {
         let cohort = self.data(persons, Some(spells))?;
-        self.fit_data(&cohort)
+        let dropped = self.kept(persons)?.1;
+        Ok(record_dropped(self.fit_data(&cohort)?, self.missing, dropped))
     }
 
     /// Matches the cases of `persons`, with residence from the emigration
@@ -220,7 +227,18 @@ impl RiskSet {
     /// As [`fit`](Self::fit).
     pub fn fit_persons(&self, persons: &Table<'_>) -> Result<Matched, Error> {
         let cohort = self.data(persons, None)?;
-        self.fit_data(&cohort)
+        let dropped = self.kept(persons)?.1;
+        Ok(record_dropped(self.fit_data(&cohort)?, self.missing, dropped))
+    }
+
+    /// The table of the persons the cohort reads, when
+    /// [`Missing::DropRows`] left one out, and the number left out.
+    pub(crate) fn kept<'t>(&self, persons: &Table<'t>) -> Result<(Option<Table<'t>>, usize), Error> {
+        let columns: Vec<&str> = [self.id.as_deref(), self.birth_date.as_deref()]
+            .into_iter()
+            .flatten()
+            .collect();
+        kept_rows(persons, &columns, self.missing)
     }
 
     /// Matches the cases of a cohort read before, by [`data`](Self::data)
@@ -246,7 +264,7 @@ impl RiskSet {
             alive: self.alive,
             resident: self.resident,
             age_limit: self.age_limit,
-            controls: self.controls,
+            control_reuse: self.control_reuse,
             common_support: self.common_support,
             score: self.score.clone(),
             pass_seeds: self.pass_seeds,
@@ -271,10 +289,12 @@ impl RiskSet {
         persons: &Table<'_>,
         spells: Option<&Table<'_>>,
     ) -> Result<RiskSetCohort, Error> {
-        let residence = match (spells, &self.spells, self.emigration.as_deref()) {
+        let kept = self.kept(persons)?.0;
+        let persons = kept.as_ref().unwrap_or(persons);
+        let residence = match (spells, &self.spells, self.emigration_date.as_deref()) {
             (Some(_), _, Some(_)) => {
                 return Err(Error::option(
-                    "emigration",
+                    "emigration_date",
                     "residence is read from the spells table or from an emigration column; \
                      drop one",
                 ));
@@ -306,14 +326,16 @@ impl RiskSet {
         persons: &Table<'_>,
         residence: Option<Residence>,
     ) -> Result<RiskSetCohort, Error> {
+        let kept = self.kept(persons)?.0;
+        let persons = kept.as_ref().unwrap_or(persons);
         let id = self
             .id
             .as_deref()
             .ok_or_else(|| Error::option("id", "name the column of the person ids"))?;
         let birth = self
-            .birth
+            .birth_date
             .as_deref()
-            .ok_or_else(|| Error::option("birth", "name the column of the birth dates"))?;
+            .ok_or_else(|| Error::option("birth_date", "name the column of the birth dates"))?;
         let birth = DateCol::unix_days(Role::new("birth", birth).date(persons)?);
         let can_be_case = self
             .can_be_case
@@ -345,10 +367,10 @@ impl RiskSet {
         if let Some(name) = self.comparator_until.as_deref() {
             builder = builder.comparator_until(date("comparator until", name)?);
         }
-        if let Some(name) = self.entry.as_deref() {
+        if let Some(name) = self.entry_date.as_deref() {
             builder = builder.entry_date(date("entry", name)?);
         }
-        if let Some(name) = self.death.as_deref() {
+        if let Some(name) = self.death_date.as_deref() {
             builder = builder.death_date(date("death", name)?);
         }
         if let Some(residence) = residence {

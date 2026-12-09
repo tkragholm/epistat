@@ -46,7 +46,7 @@
 //! everyone eligible: a control may serve in several trials, and a person may
 //! be a control in a trial before the one in which the person initiates.
 //!
-//! * [`ControlReuse::OncePerRun`] removes a person who was drawn as a control
+//! * [`ControlReuse::Once`] removes a person who was drawn as a control
 //!   from the pool of the later trials, as controls are used once in matching
 //!   without replacement. The person stays a possible initiator.
 //! * `initiators_as_earlier_controls = false` removes from the pool of a trial
@@ -80,6 +80,7 @@
 //! analysis and are not computed here.
 
 use crate::Error;
+use crate::risk_set::ControlReuse;
 use crate::matching::job::TransitionMode;
 use crate::matching::{CovariateRecord, MatchJob, MatchingRecord, RandomSelection};
 use crate::role_transition::IdRanks;
@@ -279,19 +280,6 @@ impl<'a, R: MatchingRecord> TrialPanelBuilder<'a, R> {
     }
 }
 
-/// Whether a person who served as a control may serve again in a later trial.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ControlReuse {
-    /// A control may serve in any number of trials. This is the sequential
-    /// trial design of Danaei et al.
-    #[default]
-    AcrossTrials,
-    /// A person drawn as a control in one trial is not a control in a later
-    /// trial. The person can still be an initiator.
-    OncePerRun,
-}
-
 /// Options of the expansion and of the matching across trials.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -318,7 +306,7 @@ impl Default for TrialOptions {
         Self {
             first_period: None,
             last_period: None,
-            control_reuse: ControlReuse::AcrossTrials,
+            control_reuse: ControlReuse::Replace,
             initiators_as_earlier_controls: true,
             censor_at_deviation: true,
         }
@@ -940,10 +928,10 @@ impl<'p, R: MatchingRecord> TrialPool<'p, R> {
 /// running [`TrialPool::job`] with the options of the study and a seed from
 /// [`trial_seed`].
 ///
-/// Under [`ControlReuse::AcrossTrials`] the trials do not depend on each
+/// Under [`ControlReuse::Replace`] the trials do not depend on each
 /// other, and they are matched in parallel on the rayon pool; `run` must give
 /// the same matching for the same pool whatever else runs, which a seed from
-/// [`trial_seed`] does. Under [`ControlReuse::OncePerRun`] a trial depends on
+/// [`trial_seed`] does. Under [`ControlReuse::Once`] a trial depends on
 /// the controls drawn before it, and the trials are matched one after the
 /// other in order of their start. Either way the output is in order of the
 /// start and does not depend on the number of threads.
@@ -986,7 +974,7 @@ where
     let plan = plan(panel, options);
     let panel_order = IdRanks::of_ids(panel.len(), |person| panel[person].record.id());
     let trials = match options.control_reuse {
-        ControlReuse::AcrossTrials => {
+        ControlReuse::Replace => {
             let starts: Vec<(&i64, &(Day, Vec<Enrolment>))> = plan.trials.iter().collect();
             let context = TrialContext::new(panel, &plan, options, matching, panel_order.as_ref());
             let results: Vec<Option<Result<TrialResult, Error>>> = starts
@@ -1002,7 +990,7 @@ where
                 .flatten()
                 .collect::<Result<Vec<_>, _>>()?
         }
-        ControlReuse::OncePerRun => {
+        ControlReuse::Once => {
             in_order(panel, &plan, options, matching, panel_order.as_ref(), &run)?
         }
     };
@@ -1011,7 +999,7 @@ where
 
 /// The trials of the plan one after the other, in order of their start. A
 /// person drawn as a control leaves the pools of the later trials under
-/// [`ControlReuse::OncePerRun`].
+/// [`ControlReuse::Once`].
 fn in_order<R, F>(
     panel: &[TrialPerson<R>],
     plan: &Plan,
@@ -1025,7 +1013,7 @@ where
     F: Fn(&TrialPool<'_, R>) -> Result<PassOutcome, Error>,
 {
     let context = TrialContext::new(panel, plan, options, matching, panel_order);
-    let once = options.control_reuse == ControlReuse::OncePerRun;
+    let once = options.control_reuse == ControlReuse::Once;
     let mut used_as_control = vec![false; panel.len()];
     let mut trials = Vec::new();
     for (period, (date, enrolments)) in &plan.trials {

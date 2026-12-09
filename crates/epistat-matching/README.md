@@ -116,7 +116,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // municipality and then in its region; no control drawn twice.
     let spec = RiskSet::new(Seed(20_261_128), Ratio::up_to(4)?)
         .id("id")
-        .birth("birth")
+        .birth_date("birth")
         .index_date("diagnosis")
         .spells(SpellColumns::new("id", "from", "to", SpellEnd::Exclusive))
         .passes([

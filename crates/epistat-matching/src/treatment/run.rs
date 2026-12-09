@@ -104,7 +104,7 @@ pub(super) fn run(data: &TreatmentData, options: &Options) -> Result<Matched, Er
         .filter(|&row| !treated[row])
         .map(|row| u32::try_from(row).expect("rows fit u32"))
         .collect();
-    let sampling: Option<BTreeMap<u32, f64>> = data.sampling_weights().map(|weights| {
+    let sampling: Option<BTreeMap<u32, f64>> = data.weights().map(|weights| {
         groups
             .rows
             .iter()
@@ -294,7 +294,7 @@ pub(super) fn run(data: &TreatmentData, options: &Options) -> Result<Matched, Er
         .count();
     // The weights of the stratifying methods; cardinality matching's are
     // those of its selection.
-    if let (Some(strata), Some(weights)) = (built.strata.as_mut(), data.sampling_weights())
+    if let (Some(strata), Some(weights)) = (built.strata.as_mut(), data.weights())
         && !matches!(options.method, Method::Cardinality(_))
     {
         sampling_weighted(strata, &groups, weights, options.estimand);
@@ -317,7 +317,7 @@ pub(super) fn run(data: &TreatmentData, options: &Options) -> Result<Matched, Er
     } else {
         (MatchRole::Control, MatchRole::Treated)
     };
-    let header = header(options, &estimand, data.sampling_weights().is_some());
+    let header = header(options, &estimand, data.weights().is_some());
     let pass = PassSummary {
         name: "all".to_string(),
         ran: true,
@@ -365,7 +365,7 @@ pub(super) fn run(data: &TreatmentData, options: &Options) -> Result<Matched, Er
         propensity: propensity.map(Box::new),
         strata: built.strata,
         other_discarded,
-        sampling_weights: data.sampling_weights().map(<[f64]>::to_vec),
+        sampling_weights: data.weights().map(<[f64]>::to_vec),
         report,
         data_key: Some(DataKey::of_treatment(data)),
         score_subclasses: matches!(options.method, Method::Subclass(_)),
@@ -504,7 +504,7 @@ fn check_columns(
             Rule::BirthWindow { .. } => {}
         }
     }
-    if data.sampling_weights().is_some() {
+    if data.weights().is_some() {
         check_sampling(options)?;
     }
     Ok(covariates)

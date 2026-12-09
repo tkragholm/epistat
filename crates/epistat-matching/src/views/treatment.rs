@@ -100,7 +100,7 @@ impl TreatmentData {
     /// The sampling weights of the units, in row order, when the view has
     /// them.
     #[must_use]
-    pub fn sampling_weights(&self) -> Option<&[f64]> {
+    pub fn weights(&self) -> Option<&[f64]> {
         self.sampling_weights.as_deref()
     }
 
@@ -210,7 +210,7 @@ impl<'a> TreatmentDataBuilder<'a> {
     /// A match that would read them in a way this crate does not follow
     /// (a Mahalanobis or scaled Euclidean distance, `mahvars`, genetic and
     /// cardinality matching) refuses them.
-    pub const fn sampling_weights(mut self, weights: CaseWeights<'a>) -> Self {
+    pub const fn weights(mut self, weights: CaseWeights<'a>) -> Self {
         self.sampling_weights = Some(weights);
         self
     }

@@ -33,7 +33,7 @@
 //! | alive | true | through `exit` |
 //! | resident | true, refused without residence data | none |
 //! | age limit | none | none |
-//! | controls | drawn once across the passes | independent per risk set |
+//! | control reuse | drawn once across the passes | independent per risk set |
 //! | pass seeds | `replicate_seed(seed, k)` for pass `k` | |
 //!
 //! The dates need not be calendar dates. Measured from each person's start
@@ -221,7 +221,7 @@ pub struct Options {
     /// Whether a person may be drawn as a control more than once. Default:
     /// once in the whole run.
     #[serde(default)]
-    pub controls: ControlReuse,
+    pub control_reuse: ControlReuse,
     /// Trim the cases and controls outside the common support of the score.
     /// Needs `score`. Default: none.
     #[serde(default)]
@@ -255,7 +255,7 @@ impl Options {
             alive: true,
             resident: true,
             age_limit: None,
-            controls: ControlReuse::Once,
+            control_reuse: ControlReuse::Once,
             common_support: None,
             score: None,
             pass_seeds: PassSeeds::Replicate,
@@ -523,16 +523,21 @@ impl AgeLimit {
     }
 }
 
-/// Whether a person may be drawn as a control more than once.
+/// Whether a person may be drawn as a control more than once: in risk-set
+/// matching across the cases and passes of a run, in sequential trials
+/// across the trials.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ControlReuse {
-    /// A control is drawn at most once in the whole run, across the passes.
+    /// A control is drawn at most once in the whole run. In sequential
+    /// trials a person drawn as a control is not a control in a later
+    /// trial, though still an initiator.
     #[default]
     Once,
     /// A control may serve any number of cases, as independent risk-set
-    /// samples do in `Epi::ccwc()`.
+    /// samples do in `Epi::ccwc()`, or any number of trials, the sequential
+    /// trial design of Danaei et al.
     Replace,
 }
 

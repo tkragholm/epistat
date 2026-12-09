@@ -9,8 +9,8 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use epistat_core::{
-    Acceptances, Column, Diagnostics, Estimand, Estimator, FitError, FitPolicy, Level, Refusal,
-    Role, Seed, Table, Weights,
+    Acceptances, Column, Diagnostics, Estimand, Estimator, FitError, FitPolicy, Level, Missing,
+    Refusal, Role, Seed, Table, WeightKind, Weights,
 };
 use epistat_linalg::design::{Design, Intercept, Terms, Variable};
 
@@ -71,6 +71,13 @@ epistat_core::spec! {
             id_order / get_id_order: IdOrder = IdOrder::Natural, r _;
             /// The concerns of the propensity model the match accepts.
             propensity_policy / get_propensity_policy: FitPolicy = FitPolicy::strict(), r _;
+            /// What a null id, treatment or weight does:
+            /// [`Missing::Error`], the default, refuses it, and
+            /// [`Missing::DropRows`] leaves the row out of the match, of
+            /// its balance and of its effects, and counts it in the
+            /// diagnostics. Nulls in the covariates are the method's to
+            /// handle.
+            missing / get_missing: Missing = Missing::Error, r _;
         }
         maybe {
             /// The column of the ids. Unset, the ids are the row numbers
@@ -89,8 +96,9 @@ epistat_core::spec! {
             discard / get_discard: Discard, r "discard";
             /// The seed of the draws, required exactly when something draws.
             seed / get_seed: Seed, r _;
-            /// The column of the sampling weights.
-            sampling_weights / get_sampling_weights: String as into, r "s.weights";
+            /// The sampling weights, `Weights::sampling(column)`; weights of
+            /// another kind are refused.
+            weights / get_weights: Weights, r "s.weights";
         }
     }
 }
@@ -106,8 +114,24 @@ impl MatchGroups {
     /// [`FitError::Failed`] with the errors of [`data`](Self::data) and of
     /// [`treatment::match_groups`](crate::treatment::match_groups).
     pub fn fit(&self, table: &Table<'_>) -> Result<Matched, FitError<Matched, Error>> {
-        let data = self.data(table)?;
-        self.fit_data(&data)
+        let (kept, dropped) = self.kept(table)?;
+        let data = self.data(kept.as_ref().unwrap_or(table))?;
+        let note = |matched: Matched| record_dropped(matched, self.missing, dropped);
+        self.fit_data(&data).map(note).map_err(|error| error.map_fit(note))
+    }
+
+    /// The columns whose nulls [`missing`](Self::missing) decides on.
+    fn null_free(&self) -> Vec<&str> {
+        let mut columns: Vec<&str> = self.treatment.as_deref().into_iter().collect();
+        columns.extend(self.id.as_deref());
+        columns.extend(self.weights.as_ref().map(Weights::column));
+        columns
+    }
+
+    /// The table of the rows the match reads, when
+    /// [`Missing::DropRows`] left one out, and the number left out.
+    pub(crate) fn kept<'t>(&self, table: &Table<'t>) -> Result<(Option<Table<'t>>, usize), Error> {
+        kept_rows(table, &self.null_free(), self.missing)
     }
 
     /// Matches the groups of a view read before, by [`data`](Self::data)
@@ -201,7 +225,7 @@ impl MatchGroups {
             .into_values();
         let mut roles = vec![treatment];
         roles.extend(self.id.as_deref());
-        roles.extend(self.sampling_weights.as_deref());
+        roles.extend(self.weights.as_ref().map(Weights::column));
         let columns = self.columns(table, &roles)?;
 
         let builder = match self.id.as_deref() {
@@ -260,11 +284,17 @@ impl MatchGroups {
                 ),
             };
         }
-        match self.sampling_weights.as_deref() {
+        match &self.weights {
             None => builder.build(),
-            Some(name) => {
-                let weights = Weights::sampling(name).read(table)?;
-                builder.sampling_weights(weights.case_weights()).build()
+            Some(weights) => {
+                if weights.kind() != WeightKind::Sampling {
+                    return Err(Error::option(
+                        "weights",
+                        "the weights are sampling weights; give Weights::sampling(column)",
+                    ));
+                }
+                let weights = weights.read(table)?;
+                builder.weights(weights.case_weights()).build()
             }
         }
     }
@@ -319,6 +349,36 @@ impl Estimator for MatchGroups {
         let (spec, resampled) = self.resample(data, counts)?;
         spec.fit(&resampled)
     }
+}
+
+/// The rows of `table` with a value in every one of `columns` under
+/// [`Missing::DropRows`], as a table when a row was left out, and the
+/// number left out; nothing is left out under [`Missing::Error`].
+pub(crate) fn kept_rows<'t>(
+    table: &Table<'t>,
+    columns: &[&str],
+    missing: Missing,
+) -> Result<(Option<Table<'t>>, usize), Error> {
+    if missing != Missing::DropRows || columns.is_empty() {
+        return Ok((None, 0));
+    }
+    let rows = table.complete_rows(columns)?;
+    let dropped = table.n_rows() - rows.len();
+    if dropped == 0 {
+        return Ok((None, 0));
+    }
+    Ok((Some(table.select(&rows)?), dropped))
+}
+
+/// `matched` with, under [`Missing::DropRows`], the rows left out and the
+/// acceptance recorded in its diagnostics.
+pub(crate) fn record_dropped(matched: Matched, missing: Missing, dropped: usize) -> Matched {
+    if missing != Missing::DropRows {
+        return matched;
+    }
+    let diagnostics = epistat_core::Fitted::diagnostics(&matched).clone();
+    let accepted = diagnostics.accepted().with_missing(Missing::DropRows);
+    matched.with_diagnostics(diagnostics.with_rows_dropped(dropped).with_accepted(accepted))
 }
 
 /// The columns a specification reads, each with the kind its uses ask for;
@@ -556,6 +616,15 @@ enum DoorData {
 }
 
 impl Door {
+    /// The table of the rows the match read, when its specification's
+    /// [`Missing::DropRows`] left one out.
+    fn kept<'t>(&self, table: &Table<'t>) -> Result<Option<Table<'t>>, Error> {
+        Ok(match self {
+            Self::Groups(spec) => spec.kept(table)?.0,
+            Self::RiskSet(spec) => spec.kept(table)?.0,
+        })
+    }
+
     /// The engine's data of `table`, read as the match read it. A risk-set
     /// match reads its person table without residence, which neither the
     /// balance nor the effect reads.
@@ -652,6 +721,8 @@ impl MatchOutcome {
                      effects::estimate_effects"
                 .to_string(),
         })?;
+        let kept = door.kept(table)?;
+        let table = kept.as_ref().unwrap_or(table);
         let data = door.data(table)?;
         if matched.data_key() != Some(data.key()) {
             return Err(Error::DataMismatch {
@@ -806,7 +877,8 @@ impl Matched {
         let door = self.door().ok_or_else(|| Error::DataMismatch {
             reason: "the match was run on a view; balance it with balance_data".to_string(),
         })?;
-        match door.data(table)? {
+        let kept = door.kept(table)?;
+        match door.data(kept.as_ref().unwrap_or(table))? {
             DoorData::Groups(data) => self.balance_data(&data, options),
             DoorData::RiskSet(cohort) => self.balance_data(&cohort, options),
         }

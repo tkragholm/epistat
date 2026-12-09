@@ -244,7 +244,7 @@ fn run_pass<'c>(
         .with_ratio(ratio(primary))
         .with_ratio_fallback(fallbacks.into_iter().map(ratio).collect())
         .with_birth_window(window)
-        .with_replacement(options.controls == ControlReuse::Replace)
+        .with_replacement(options.control_reuse == ControlReuse::Replace)
         .with_exact_matches(prepared.keys[pass].iter().cloned())
         .with_common_support(options.common_support)
         .with_constraints(alive)
@@ -345,7 +345,7 @@ pub(super) fn run(cohort: &RiskSetCohort, options: &Options) -> Result<Matched, 
                 _ => sets.push((case, index, vec![control])),
             }
             cascade.matched[case as usize] = true;
-            if options.controls == ControlReuse::Once {
+            if options.control_reuse == ControlReuse::Once {
                 cascade.drawn[control as usize] = true;
             }
         }
@@ -426,7 +426,7 @@ pub(super) fn run(cohort: &RiskSetCohort, options: &Options) -> Result<Matched, 
         sets,
         set_index_day: Some(set_index_day),
         case_day: Some(case_day),
-        replacement: options.controls == ControlReuse::Replace,
+        replacement: options.control_reuse == ControlReuse::Replace,
         rank,
         unmatched,
         unlisted: 0,
@@ -452,7 +452,7 @@ fn header(
     records: &[Rec<'_>],
 ) -> Vec<String> {
     let n_passes = options.passes.len();
-    let reuse = match options.controls {
+    let reuse = match options.control_reuse {
         ControlReuse::Once => "controls drawn once",
         ControlReuse::Replace => "controls drawn with replacement",
     };

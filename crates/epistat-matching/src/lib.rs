@@ -104,9 +104,9 @@
 //! // municipality and then in its region; no control drawn twice.
 //! let spec = RiskSet::new(Seed(20_261_128), Ratio::up_to(4)?)
 //!     .id("id")
-//!     .birth("birth")
+//!     .birth_date("birth")
 //!     .index_date("diagnosis")
-//!     .emigration("emigration")
+//!     .emigration_date("emigration")
 //!     .passes([
 //!         Pass::new("municipality", ["sex", "municipality"]),
 //!         Pass::new("region", ["sex", "region"]),
@@ -515,7 +515,7 @@ pub mod engine {
         AtRiskSpan, DefaultAtRiskRule, DefaultRiskSetPolicy, RiskSetPolicy,
     };
     pub use crate::trials::{
-        ControlReuse, PeriodDates, PeriodStrata, TrialColumns, TrialMatching, TrialMember,
+        PeriodDates, PeriodStrata, TrialColumns, TrialMatching, TrialMember,
         TrialOptions, TrialOutcome, TrialPanel, TrialPanelBuilder, TrialPool, TrialRecord,
         TrialResult, TrialView, expand_trial_columns, match_trials, matched_trial_columns,
         trial_seed,
