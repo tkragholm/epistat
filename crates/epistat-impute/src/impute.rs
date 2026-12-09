@@ -631,3 +631,26 @@ fn augmented_problem(
         }
     }
 }
+
+impl core::fmt::Display for Imputed {
+    /// The number of data sets and iterations, then one line per column
+    /// with its missing cells, as `mice` prints a `mids` object.
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        writeln!(
+            f,
+            "Multiply imputed data: {} data sets, {} iterations",
+            self.m, self.max_iterations
+        )?;
+        let names = self.data.names();
+        for (j, rows) in self.missing_rows.iter().enumerate() {
+            let name = names
+                .and_then(|names| names.get(j))
+                .map_or_else(|| format!("x{j}"), Clone::clone);
+            writeln!(f, "  {name}: {} missing", rows.len())?;
+        }
+        if self.n_aliased_dropped > 0 {
+            writeln!(f, "  {} aliased predictors dropped", self.n_aliased_dropped)?;
+        }
+        Ok(())
+    }
+}

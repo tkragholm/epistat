@@ -240,9 +240,9 @@ pub use epistat_rng::Error as RngError;
 pub mod prelude {
     pub use crate::{
         Analysis, Dfcom, Impute, ImputeMethod, Imputed, MatchType, NelsonAalenTies, PassiveFn,
-        Pooled, PooledFit, PooledVector, Seed, VariableKind, VectorAnalysis, nelson_aalen,
+        Pooled, PooledFit, PooledVector, VariableKind, VectorAnalysis, nelson_aalen,
     };
-    pub use epistat_core::{Covariance, Level, Table};
+    pub use epistat_core::prelude::*;
 }
 
 #[cfg(doctest)]

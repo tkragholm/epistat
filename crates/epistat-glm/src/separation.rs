@@ -3,9 +3,9 @@
 //!
 //! [`check`] decides it from the data alone, before any fit, as R's
 //! `detectseparation::detect_separation` does. [`Glm::fit`](crate::Glm::fit)
-//! runs it first when [`Glm::separation`](crate::Glm::separation) is
-//! [`OnSeparation::Refuse`](crate::OnSeparation::Refuse) and returns [`Error::Separation`] with the
-//! columns whose estimates are infinite.
+//! runs it first for a binomial model, records the columns whose estimates
+//! are infinite in the fit's diagnostics, and refuses the fit unless its
+//! policy accepts separation.
 //!
 //! # Definitions
 //!
@@ -96,7 +96,7 @@
 //! likelihood interval needs: some separating `d` has `d_j > 0` exactly when
 //! `Σ_i μ_i x̄_i = -e_j` has no solution `μ >= 0` (Farkas's lemma \[3\]),
 //! solved as `Σ_i μ_i x̃_i = -M'e_j`.
-//! [`Separation::limits`] gives the signs of one solution of Konis's
+//! [`SeparationCheck::limits`] gives the signs of one solution of Konis's
 //! programme; the profile likelihood intervals ask
 //! this question for each coefficient and direction. For a Poisson or
 //! negative binomial outcome with the log link the same holds with a count
@@ -200,7 +200,7 @@ impl fmt::Display for Kind {
 /// The result of [`check`].
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
-pub struct Separation {
+pub struct SeparationCheck {
     /// Whether the classes are separated, and how.
     pub kind: Kind,
     /// Where each coefficient's estimate lies, `None` for an aliased column.
@@ -213,7 +213,7 @@ pub struct Separation {
     names: Option<Vec<String>>,
 }
 
-impl Separation {
+impl SeparationCheck {
     /// Whether the classes are separated, completely or quasi-completely.
     #[must_use]
     pub fn separated(&self) -> bool {
@@ -241,7 +241,7 @@ impl Separation {
     }
 }
 
-impl fmt::Display for Separation {
+impl fmt::Display for SeparationCheck {
     /// The kind of separation, then one line per column with where its
     /// estimate lies, as `detectseparation` prints it.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -578,7 +578,7 @@ fn infeasible(columns: Vec<f64>, g: &[f64]) -> Result<bool, Error> {
 /// [`Error::Response`] for a response outside `[0, 1]`, [`Error::Input`]
 /// when no row has a positive weight, and [`Error::Programme`] when the
 /// simplex method fails.
-pub fn check(data: &GlmData<'_>) -> Result<Separation, Error> {
+pub fn check(data: &GlmData<'_>) -> Result<SeparationCheck, Error> {
     let signed = Signed::of(data, Rows::Binomial)?;
     let p = signed.p;
     let mut limits = vec![None; p];
@@ -587,7 +587,7 @@ pub fn check(data: &GlmData<'_>) -> Result<Separation, Error> {
         .names()
         .map(|names| names.iter().map(|&n| n.to_owned()).collect());
     if signed.kept.is_empty() {
-        return Ok(Separation {
+        return Ok(SeparationCheck {
             kind: Kind::NotSeparated,
             limits,
             direction,
@@ -615,7 +615,7 @@ pub fn check(data: &GlmData<'_>) -> Result<Separation, Error> {
     } else {
         Kind::QuasiComplete
     };
-    Ok(Separation {
+    Ok(SeparationCheck {
         kind,
         limits,
         direction,

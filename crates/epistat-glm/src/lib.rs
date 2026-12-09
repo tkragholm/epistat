@@ -310,10 +310,7 @@ pub mod prelude {
         RiskFit, RiskRegression, RiskScale, SandwichType, ThetaRule, between_within, brant,
         expit,
     };
-    pub use epistat_core::{
-        CaseWeights, Coefficients, Covariance, Estimator, FitError, FitPolicy, Fitted, Level,
-        Predict, Prediction, Table, Tidy, VarianceKind, Weights,
-    };
+    pub use epistat_core::prelude::*;
     pub use epistat_linalg::design::{Factor, Knots, Spline, Terms};
 }
 
