@@ -9,7 +9,7 @@
 //! | [`BoolCol`] | `true` or `false` | `&[bool]`, Arrow's bit-packed booleans |
 //! | [`TextCol`] | UTF-8 text | `&[String]`, `&[&str]`, Arrow's offsets and bytes or string views |
 //! | [`FactorCol`] | codes into a list of distinct labels | an R factor, a polars categorical, an Arrow dictionary |
-//! | [`DateCol`] | day counts with a named [`Epoch`] | Unix days, SAS days, Arrow's `Date32` |
+//! | [`DateCol`] | day counts with a named [`Epoch`], or [`Day`]s | Unix days, SAS days, Arrow's `Date32`, `&[Day]` |
 //!
 //! A column made from parts that could be inconsistent, such as Arrow's
 //! offsets or a factor's codes, is checked once when it is made, so reading
@@ -1141,20 +1141,26 @@ fn check_levels(levels: &TextCol<'_>) -> Result<(), InputError> {
 // ---------------------------------------------------------------------------
 // Dates
 
-/// A column of day counts with their epoch named.
+/// A column of day counts with their epoch named, or of [`Day`]s.
 ///
 /// It is made from Unix days (`i64`, or `i32` as Arrow's `Date32`) or SAS
 /// days, and every day with a value is checked, when the column is made, to
-/// be a [`Day`]. A date role reads it as `i64` days since 1970-01-01.
+/// be a [`Day`]. A column of [`Day`]s, as epistat's functions return them,
+/// is borrowed as it is. A date role reads it as `i64` days since
+/// 1970-01-01.
 ///
 /// ```
 /// use epistat_core::column::DateCol;
-/// use epistat_core::day::Epoch;
+/// use epistat_core::day::{Day, Epoch};
 ///
 /// let entry = DateCol::sas(&[23_435_i64, 3_653])?;
 /// assert_eq!(entry.epoch(), Epoch::Sas);
 /// assert_eq!(entry.day(1).map(|d| d.to_string()), Some("1970-01-01".into()));
 /// assert_eq!(entry.unix_days().values(), [19_782, 0]);
+///
+/// let days = [Day::from_civil(2024, 2, 29).expect("a leap day")];
+/// let exit = DateCol::of_days(&days);
+/// assert_eq!(exit.day(0), Some(days[0]));
 /// # Ok::<(), epistat_core::InputError>(())
 /// ```
 #[derive(Clone, Debug)]
@@ -1167,6 +1173,7 @@ pub struct DateCol<'a> {
 enum Days<'a> {
     I32(Col<'a, i32>),
     I64(Col<'a, i64>),
+    Day(Col<'a, Day>),
 }
 
 impl<'a> DateCol<'a> {
@@ -1198,6 +1205,26 @@ impl<'a> DateCol<'a> {
         }
     }
 
+    /// A column of [`Day`]s, as epistat's functions return them. Every
+    /// value is a day, so nothing is checked, and nothing is copied.
+    #[must_use]
+    pub fn of_days(days: impl Into<Col<'a, Day>>) -> Self {
+        Self {
+            days: Days::Day(days.into()),
+            epoch: Epoch::Unix,
+        }
+    }
+
+    /// A column of [`Day`]s with nulls, copied once into Unix days.
+    #[must_use]
+    pub fn of_optional_days(days: &[Option<Day>]) -> Self {
+        let unix: Vec<Option<i64>> = days.iter().map(|d| d.map(Day::unix_days)).collect();
+        Self {
+            days: Days::I64(Col::from_options(&unix)),
+            epoch: Epoch::Unix,
+        }
+    }
+
     /// A column of days counted from `epoch`. Nothing is copied.
     ///
     /// # Errors
@@ -1223,6 +1250,7 @@ impl<'a> DateCol<'a> {
         let days = match &self.days {
             Days::I32(days) => Days::I32(days.take(rows)),
             Days::I64(days) => Days::I64(days.take(rows)),
+            Days::Day(days) => Days::Day(days.take(rows)),
         };
         Self {
             days,
@@ -1242,6 +1270,7 @@ impl<'a> DateCol<'a> {
         match &self.days {
             Days::I32(days) => days.len(),
             Days::I64(days) => days.len(),
+            Days::Day(days) => days.len(),
         }
     }
 
@@ -1257,6 +1286,7 @@ impl<'a> DateCol<'a> {
         match &self.days {
             Days::I32(days) => days.null_count(),
             Days::I64(days) => days.null_count(),
+            Days::Day(days) => days.null_count(),
         }
     }
 
@@ -1266,6 +1296,7 @@ impl<'a> DateCol<'a> {
         match &self.days {
             Days::I32(days) => days.first_null(),
             Days::I64(days) => days.first_null(),
+            Days::Day(days) => days.first_null(),
         }
     }
 
@@ -1279,6 +1310,7 @@ impl<'a> DateCol<'a> {
         match &self.days {
             Days::I32(days) => days.is_valid(row),
             Days::I64(days) => days.is_valid(row),
+            Days::Day(days) => days.is_valid(row),
         }
     }
 
@@ -1294,6 +1326,7 @@ impl<'a> DateCol<'a> {
             Days::I64(days) => days
                 .get(row)
                 .and_then(|d| Day::from_days(d, self.epoch)),
+            Days::Day(days) => days.get(row),
         }
     }
 
@@ -1302,7 +1335,16 @@ impl<'a> DateCol<'a> {
     pub const fn raw_i64(&self) -> Option<&Col<'a, i64>> {
         match &self.days {
             Days::I64(days) => Some(days),
-            Days::I32(_) => None,
+            Days::I32(_) | Days::Day(_) => None,
+        }
+    }
+
+    /// The days as given, when the column holds [`Day`]s.
+    #[must_use]
+    pub const fn raw_days(&self) -> Option<&Col<'a, Day>> {
+        match &self.days {
+            Days::Day(days) => Some(days),
+            Days::I32(_) | Days::I64(_) => None,
         }
     }
 
@@ -1317,6 +1359,7 @@ impl<'a> DateCol<'a> {
             // overflow.
             Days::I64(days) => days.map_valid(|d| d - offset),
             Days::I32(days) => days.map_valid(|d| i64::from(d) - offset),
+            Days::Day(days) => days.map_valid(Day::unix_days),
         }
     }
 }

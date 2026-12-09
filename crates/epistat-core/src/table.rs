@@ -384,6 +384,11 @@ impl<'a> TableBuilder<'a> {
         self.push(name, DateCol::sas(days).map(Column::Date))
     }
 
+    /// A date column of [`Day`](crate::Day)s, borrowed as they are.
+    pub fn days(self, name: impl Into<Arc<str>>, days: impl Into<Col<'a, crate::Day>>) -> Self {
+        self.push(name, Ok(Column::Date(DateCol::of_days(days))))
+    }
+
     /// A column of any kind.
     pub fn column(self, name: impl Into<Arc<str>>, column: impl Into<Column<'a>>) -> Self {
         self.push(name, Ok(column.into()))
