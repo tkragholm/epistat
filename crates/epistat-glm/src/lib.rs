@@ -191,7 +191,7 @@
 //! | `predict(fit, newdata, se.fit = TRUE)` | [`GlmFit::predictions`] |
 //! | `anova(m0, m1, test = "Chisq")`, `drop1(fit, test = "F")` | [`compare`], [`GlmFit::drop1`]`(&data, test)` on the fit's table |
 //! | `AER::dispersiontest(fit, trafo = 2)` | [`dispersion_test`] |
-//! | `car::linearHypothesis(fit, c("b", "c"), vcov. = vcovHC(fit, "HC3"))` | [`GlmFit::wald_test`] with [`Variance::Sandwich`] |
+//! | `car::linearHypothesis(fit, c("b", "c"), vcov. = vcovHC(fit, "HC3"))` | [`GlmFit::wald_test`] with [`WaldVcov::Robust`] |
 //! | `multcomp::glht(fit, linfct = L)` | [`GlmFit::linear_combinations`] |
 //! | `add1(fit, scope, test = "Chisq")`, `step(fit, direction = "both", k = log(n))` | [`GlmFit::add1`], [`stepwise::step`] with [`stepwise::Step`] |
 //! | `ResourceSelection::hoslem.test(y, p, g = 10)`, `rms::val.prob(p, y)` | [`calibration::hosmer_lemeshow`], [`calibration::calibration_line`] |
@@ -261,7 +261,7 @@ pub use family::{Family, Link};
 pub use feols::{Feols, FeolsCovariance, FeolsFit, FeolsVcov, GDf, KFixef, Ssc};
 pub use fit::{ConvergenceRule, Glm, GlmFit, StepHalving};
 pub use gee::{Association, Correlation, Gee, GeeFit, RobustVariance};
-pub use hypotheses::{RobustReference, Variance, WaldReference};
+pub use hypotheses::{RobustReference, WaldReference, WaldVcov};
 pub use logbinomial::{LogBinomial, LogBinomialFit};
 pub use multinom::{Multinom, MultinomFit};
 pub use negbin::{NegBin, NegBinFit, ThetaRule};

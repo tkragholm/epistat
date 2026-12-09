@@ -4,7 +4,7 @@
 //!
 //! # Covariance
 //!
-//! [`Variance`] chooses the covariance `V` of the coefficients: the fit's own
+//! [`WaldVcov`] chooses the covariance `V` of the coefficients: the fit's own
 //! model-based one, or a sandwich of [`GlmFit::sandwich`] (HC0, HC1, HC3, or
 //! clustered), which needs the fit's data again.
 //!
@@ -69,14 +69,14 @@ use crate::{Error, Family, GlmData, GlmFit, SandwichType};
 /// The covariance of the coefficients a test or combination uses.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug)]
-pub enum Variance<'a> {
+pub enum WaldVcov<'a> {
     /// The fit's model-based covariance, [`GlmFit::covariance`].
-    Model,
+    ModelBased,
     /// The sandwich of [`GlmFit::sandwich`] without clusters.
-    Sandwich(SandwichType),
+    Robust(SandwichType),
     /// The sandwich of [`GlmFit::sandwich`] with the scores summed within
     /// clusters.
-    Clustered(&'a Clusters, SandwichType),
+    Cluster(&'a Clusters, SandwichType),
 }
 
 /// The reference of a joint Wald test.
@@ -104,21 +104,21 @@ pub enum RobustReference {
 
 impl GlmFit {
     /// The covariance `variance` chooses, from the fit and its data.
-    fn chosen(&self, data: &GlmData<'_>, variance: Variance<'_>) -> Result<Covariance, Error> {
+    fn chosen(&self, data: &GlmData<'_>, variance: WaldVcov<'_>) -> Result<Covariance, Error> {
         match variance {
-            Variance::Model => {
+            WaldVcov::ModelBased => {
                 self.check_data(data)?;
                 Ok(self.covariance.clone())
             }
-            Variance::Sandwich(kind) => self.sandwich(data, None, kind),
-            Variance::Clustered(clusters, kind) => self.sandwich(data, Some(clusters), kind),
+            WaldVcov::Robust(kind) => self.sandwich(data, None, kind),
+            WaldVcov::Cluster(clusters, kind) => self.sandwich(data, Some(clusters), kind),
         }
     }
 
     /// The degrees of freedom of a t reference under `variance`, as the
     /// module describes, or `None` for the normal.
-    fn combination_df(&self, variance: Variance<'_>) -> Option<f64> {
-        (matches!(variance, Variance::Model)
+    fn combination_df(&self, variance: WaldVcov<'_>) -> Option<f64> {
+        (matches!(variance, WaldVcov::ModelBased)
             && !self.family().fixed_dispersion()
             && self.residual_df > 0)
             .then_some(self.residual_df as f64)
@@ -167,7 +167,7 @@ impl GlmFit {
     ///
     /// ```
     /// use epistat_core::Level;
-    /// use epistat_glm::hypotheses::Variance;
+    /// use epistat_glm::hypotheses::WaldVcov;
     /// use epistat_glm::{Family, Glm, GlmData, Link, from_columns};
     ///
     /// let age = [30.0, 41.0, 52.0, 38.0, 60.0, 45.0, 33.0, 58.0];
@@ -183,7 +183,7 @@ impl GlmFit {
     /// let slope = &fit.linear_combinations(
     ///     &data,
     ///     &[&[("age", 1.0), ("age:smoker", 1.0)]],
-    ///     Variance::Model,
+    ///     WaldVcov::ModelBased,
     ///     Level::P95,
     /// )?[0];
     /// let sum = fit.coefficient("age").unwrap() + fit.coefficient("age:smoker").unwrap();
@@ -202,7 +202,7 @@ impl GlmFit {
         &self,
         data: &GlmData<'_>,
         combinations: &[&[(&str, f64)]],
-        variance: Variance<'_>,
+        variance: WaldVcov<'_>,
         level: Level,
     ) -> Result<Vec<Estimate>, Error> {
         let weights: Vec<Vec<f64>> = combinations
@@ -258,7 +258,7 @@ impl GlmFit {
         &self,
         data: &GlmData<'_>,
         combinations: &[&[(&str, f64)]],
-        variance: Variance<'_>,
+        variance: WaldVcov<'_>,
         reference: WaldReference,
     ) -> Result<Test, Error> {
         if combinations.is_empty() {
@@ -328,7 +328,7 @@ impl GlmFit {
     /// [module](crate::hypotheses#joint-tests).
     ///
     /// ```
-    /// use epistat_glm::hypotheses::{Variance, WaldReference};
+    /// use epistat_glm::hypotheses::{WaldReference, WaldVcov};
     /// use epistat_glm::{Family, Glm, GlmData, Link, SandwichType, from_columns};
     ///
     /// let age = [30.0, 41.0, 52.0, 38.0, 60.0, 45.0, 33.0, 58.0, 47.0, 36.0];
@@ -343,7 +343,7 @@ impl GlmFit {
     /// let test = fit.wald_test(
     ///     &data,
     ///     &["group b", "group c"],
-    ///     Variance::Sandwich(SandwichType::Hc3),
+    ///     WaldVcov::Robust(SandwichType::Hc3),
     ///     WaldReference::ChiSquare,
     /// )?;
     /// assert_eq!(test.df, Some(2.0));
@@ -357,7 +357,7 @@ impl GlmFit {
         &self,
         data: &GlmData<'_>,
         names: &[&str],
-        variance: Variance<'_>,
+        variance: WaldVcov<'_>,
         reference: WaldReference,
     ) -> Result<Test, Error> {
         if let Some(row) = (1..names.len()).find(|&k| names[..k].contains(&names[k])) {
