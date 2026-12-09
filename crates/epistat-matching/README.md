@@ -126,7 +126,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .constraints([Constraint::birth_window(30)]);
     let matched = spec.fit_spells(&persons, &spells)?;
     println!("{matched}");
-    let sizes: Vec<usize> = matched.sets().map(|set| set.controls.len()).collect();
+    let sizes: Vec<usize> = matched.sets().map(|set| set.controls().len()).collect();
     assert_eq!(sizes, [3, 4]);
 
     let balance = matched.balance(&persons)?;
