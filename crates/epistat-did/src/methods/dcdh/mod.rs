@@ -395,6 +395,82 @@ impl Dcdh {
     /// unit, period or another role that may not have one, and the checks
     /// of [`SwitchingPanel`]; otherwise as [`fit_data`](Self::fit_data).
     pub fn fit(&self, table: &Table<'_>) -> Result<DcdhFit, FitError<DcdhFit, Error>> {
+        let bound = self.bind(table)?;
+        self.fit_data(&bound.view()?)
+    }
+
+    /// The treatment paths of the switchers in the columns of `table` that
+    /// the roles name, as [`design`] gives them for the panel.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Input`] for a role that is not set, a column that is missing
+    /// or of the wrong kind, or a null where none may be; otherwise as
+    /// [`design`].
+    pub fn design(&self, table: &Table<'_>, coverage: f64) -> Result<DcdhDesign, Error> {
+        design::design(&self.bind(table)?.view()?, self, coverage)
+    }
+
+    /// The periods of the switchers' first change in treatment in the
+    /// columns of `table` that the roles name, as [`first_switch_dates`]
+    /// gives them for the panel.
+    ///
+    /// # Errors
+    ///
+    /// As [`design`](Self::design), and otherwise as
+    /// [`first_switch_dates`].
+    pub fn first_switch_dates(
+        &self,
+        table: &Table<'_>,
+        by_baseline: bool,
+    ) -> Result<Vec<DcdhSwitchDates>, Error> {
+        design::first_switch_dates(&self.bind(table)?.view()?, self, by_baseline)
+    }
+
+    /// The heterogeneity of the effects in the covariates
+    /// [`het_covariates`](Self::het_covariates) names, in the columns of
+    /// `table` that the roles name, as [`heterogeneity`] gives it for the
+    /// panel.
+    ///
+    /// # Errors
+    ///
+    /// As [`design`](Self::design), and otherwise as [`heterogeneity`].
+    pub fn heterogeneity(
+        &self,
+        table: &Table<'_>,
+        effects: Option<&[usize]>,
+    ) -> Result<Vec<DcdhHeterogeneity>, Error> {
+        het::heterogeneity(&self.bind(table)?.view()?, self, effects)
+    }
+
+    /// The estimator on the units of each subgroup of the column
+    /// [`by`](Self::by) names, in the columns of `table` that the roles
+    /// name, as [`by`](fn@by) gives it for the panel.
+    ///
+    /// # Errors
+    ///
+    /// As [`design`](Self::design), and otherwise as [`by`](fn@by).
+    pub fn fit_by(&self, table: &Table<'_>) -> Result<Vec<DcdhSubgroup>, Error> {
+        subsets::by(&self.bind(table)?.view()?, self)
+    }
+
+    /// The estimator for the most common treatment paths of the switchers
+    /// in the columns of `table` that the roles name, as [`by_path`] gives
+    /// it for the panel.
+    ///
+    /// # Errors
+    ///
+    /// As [`design`](Self::design), and otherwise as [`by_path`].
+    pub fn fit_by_path(
+        &self,
+        table: &Table<'_>,
+        paths: Option<usize>,
+    ) -> Result<Vec<DcdhPathResult>, Error> {
+        subsets::by_path(&self.bind(table)?.view()?, self, paths)
+    }
+
+    /// The switching panel the roles name in `table`.
+    fn bind(&self, table: &Table<'_>) -> Result<BoundSwitching, Error> {
         let roles = SwitchingRoles {
             unit: self.unit.as_ref(),
             period: self.period.as_ref(),
@@ -408,8 +484,7 @@ impl Dcdh {
             het_covariates: self.het_covariates.as_ref(),
             cluster_order: self.cluster_order,
         };
-        let bound = BoundSwitching::read(&roles, table)?;
-        self.fit_data(&bound.view()?)
+        BoundSwitching::read(&roles, table)
     }
 
     /// The event-study effects of the first treatment change, their
