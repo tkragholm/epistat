@@ -1,6 +1,6 @@
 //! [`Glm::fit`] on a table, and the prediction of its fit for new rows.
 
-use epistat_core::role::Role;
+use epistat_core::role::Nulls;
 use epistat_core::{Col, Estimator, FitError, Predict, Prediction, Table, Tidy, VarianceKind};
 use epistat_stats::dist::{normal, t};
 
@@ -67,6 +67,7 @@ impl Glm {
             outcome: self.get_outcome().map(String::as_str),
             weights: self.get_weights(),
             offset: self.get_offset().map(String::as_str),
+            exposure: self.get_exposure().map(String::as_str),
             cluster: self.get_cluster().map(String::as_str),
             cluster_order: *self.get_cluster_order(),
             terms: self.get_terms(),
@@ -180,9 +181,14 @@ impl Predict for GlmFit {
             }
         };
         let (x, mut complete) = coding.apply_with_nulls(new).map_err(Error::Design)?;
-        let offset = match self.spec().get_offset() {
-            Some(name) => {
-                let column = Role::new("offset", name).keep_nulls().numeric(new)?;
+        let spec = self.spec();
+        let offset = match bind::offset(
+            spec.get_offset().map(String::as_str),
+            spec.get_exposure().map(String::as_str),
+            new,
+            Nulls::Keep,
+        )? {
+            Some(column) => {
                 let values: Vec<f64> = (0..new.n_rows())
                     .map(|i| {
                         complete[i] &= column.is_valid(i);

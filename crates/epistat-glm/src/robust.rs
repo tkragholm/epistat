@@ -708,6 +708,7 @@ impl RiskRegression {
             outcome: self.get_outcome().map(String::as_str),
             weights: self.get_weights(),
             offset: self.get_offset().map(String::as_str),
+            exposure: None,
             cluster: self.get_cluster().map(String::as_str),
             cluster_order: *self.get_cluster_order(),
             terms: self.get_terms(),

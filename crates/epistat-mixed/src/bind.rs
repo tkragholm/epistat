@@ -21,6 +21,7 @@ pub(crate) struct Roles<'s> {
     pub slope: Option<&'s str>,
     pub weights: Option<&'s Weights>,
     pub offset: Option<&'s str>,
+    pub exposure: Option<&'s str>,
     pub terms: &'s Terms,
     pub intercept: Intercept,
     pub missing: Missing,
@@ -41,7 +42,7 @@ pub(crate) struct Bound<'t> {
 impl Roles<'_> {
     /// The columns the roles read.
     fn columns(&self) -> Vec<&str> {
-        let mut columns: Vec<&str> = [self.outcome, self.group, self.slope, self.offset]
+        let mut columns: Vec<&str> = [self.outcome, self.group, self.slope, self.offset, self.exposure]
             .into_iter()
             .flatten()
             .collect();
@@ -89,10 +90,16 @@ impl Roles<'_> {
             .map(|name| Role::new("slope", name).numeric(table))
             .transpose()?;
         let weights = self.weights.map(|w| w.read(table)).transpose()?;
-        let offset = self
-            .offset
-            .map(|name| Role::new("offset", name).numeric(table))
-            .transpose()?;
+        let offset = match (self.offset, self.exposure) {
+            (Some(_), Some(_)) => {
+                return Err(Error::Unsupported {
+                    what: "both an offset and an exposure, whose log is the offset",
+                });
+            }
+            (Some(name), None) => Some(Role::new("offset", name).numeric(table)?),
+            (None, Some(name)) => Some(log_exposure(name, table)?),
+            (None, None) => None,
+        };
         let design = Design::build(self.terms, table, self.intercept).map_err(Error::Design)?;
         let names = design.names().to_vec();
         Ok(Bound {
@@ -105,6 +112,24 @@ impl Roles<'_> {
             names,
         })
     }
+}
+
+/// The log of the exposure column `name`, the offset it stands for.
+fn log_exposure<'t>(name: &str, table: &Table<'t>) -> Result<Col<'t, f64>, Error> {
+    let column = Role::new("exposure", name).numeric(table)?;
+    if let Some(row) = column.values().iter().position(|&value| value <= 0.0) {
+        return Err(InputError::InColumn {
+            name: name.to_owned(),
+            error: Box::new(InputError::Domain {
+                what: "exposure",
+                value: column.values()[row],
+                domain: "(0, inf)",
+                row: Some(row),
+            }),
+        }
+        .into());
+    }
+    Ok(Col::from_vec(column.values().iter().map(|value| value.ln()).collect()))
 }
 
 impl Bound<'_> {

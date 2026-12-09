@@ -1,7 +1,7 @@
 //! The roles of a model read from a table, and the design built from its
 //! terms: what every model's `fit` does before its engine runs.
 
-use epistat_core::role::{Role, WeightColumn, Weights};
+use epistat_core::role::{Nulls, Role, WeightColumn, Weights};
 use epistat_core::{
     CaseWeights, CodeOrder, Col, Column, Diagnostics, FitError, FitPolicy, Fitted, InputError,
     Missing, Table, WeightKind,
@@ -20,6 +20,8 @@ pub(crate) struct Roles<'s> {
     pub weights: Option<&'s Weights>,
     /// The offset.
     pub offset: Option<&'s str>,
+    /// The exposure, whose log is the offset.
+    pub exposure: Option<&'s str>,
     /// The clusters.
     pub cluster: Option<&'s str>,
     /// The order the cluster role numbers its labels in.
@@ -48,7 +50,7 @@ impl<'s> Roles<'s> {
     /// The columns the roles read: the outcome, the weights, the offset, the
     /// clusters and the columns of the terms.
     pub(crate) fn columns(&self) -> Vec<&'s str> {
-        let mut columns: Vec<&'s str> = [self.outcome, self.offset, self.cluster]
+        let mut columns: Vec<&'s str> = [self.outcome, self.offset, self.exposure, self.cluster]
             .into_iter()
             .flatten()
             .collect();
@@ -213,10 +215,7 @@ pub(crate) fn covariates<'t>(
         (Some(_), None) => WeightKind::Frequency,
         _ => weight_kind,
     };
-    let offset = roles
-        .offset
-        .map(|name| Role::new("offset", name).numeric(table))
-        .transpose()?;
+    let offset = offset(roles.offset, roles.exposure, table, Nulls::Refuse)?;
     let clusters = roles
         .cluster
         .map(|name| Clusters::of_column(table, name, roles.cluster_order))
@@ -230,6 +229,57 @@ pub(crate) fn covariates<'t>(
         offset,
         clusters,
     })
+}
+
+/// The offset of a table: the column of the offset role, or the log of the
+/// column of the exposure role, as Stata's `exposure()` and R's
+/// `offset(log(exposure))`. A null row stays null under
+/// [`Nulls::Keep`].
+///
+/// # Errors
+///
+/// [`Error::Invalid`] when both roles are set; those of
+/// [`Role::numeric`]; and [`InputError::Domain`] for an exposure that is
+/// not above 0.
+pub(crate) fn offset<'t>(
+    offset: Option<&str>,
+    exposure: Option<&str>,
+    table: &Table<'t>,
+    nulls: Nulls,
+) -> Result<Option<Col<'t, f64>>, Error> {
+    fn role<'n>(role: &'static str, name: &'n str, nulls: Nulls) -> Role<'n> {
+        let role = Role::new(role, name);
+        if nulls == Nulls::Keep { role.keep_nulls() } else { role }
+    }
+    match (offset, exposure) {
+        (Some(_), Some(_)) => Err(Error::Invalid(
+            "both offset and exposure: the exposure's log is the offset, so set one",
+        )),
+        (Some(name), None) => Ok(Some(role("offset", name, nulls).numeric(table)?)),
+        (None, Some(name)) => {
+            let column = role("exposure", name, nulls).numeric(table)?;
+            if let Some(row) = column.iter().position(|value| value.is_some_and(|v| v <= 0.0)) {
+                return Err(InputError::InColumn {
+                    name: name.to_owned(),
+                    error: Box::new(InputError::Domain {
+                        what: "exposure",
+                        value: column.values()[row],
+                        domain: "(0, inf)",
+                        row: Some(row),
+                    }),
+                }
+                .into());
+            }
+            let log = if column.null_count() == 0 {
+                Col::from_vec(column.values().iter().map(|v| v.ln()).collect())
+            } else {
+                let rows: Vec<Option<f64>> = column.iter().map(|v| v.map(f64::ln)).collect();
+                Col::from_options(&rows)
+            };
+            Ok(Some(log))
+        }
+        (None, None) => Ok(None),
+    }
 }
 
 /// The view of a bound table for the engine of a model built on [`Glm`]:

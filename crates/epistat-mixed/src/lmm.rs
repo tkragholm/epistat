@@ -358,6 +358,7 @@ impl Lmm {
             slope: self.get_slope().map(String::as_str),
             weights: self.get_weights(),
             offset: self.get_offset().map(String::as_str),
+            exposure: None,
             terms: self.get_terms(),
             intercept: *self.get_intercept(),
             missing: *self.get_missing(),

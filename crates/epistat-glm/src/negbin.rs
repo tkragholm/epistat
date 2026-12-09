@@ -167,6 +167,11 @@ epistat_core::spec! {
             weights / get_weights: Weights as into, r "weights";
             /// The column added to the linear predictor.
             offset / get_offset: String as into, r "offset";
+            /// The column of each row's exposure, such as its person-years,
+            /// whose log is the offset: Stata's `exposure()`, R's
+            /// `offset(log(exposure))`. Refused beside an
+            /// [`offset`](Self::offset).
+            exposure / get_exposure: String as into, r "offset";
             /// The column of the clusters of the robust covariance, which
             /// then is the default of the fit's table.
             cluster / get_cluster: String as into, r "cluster";
@@ -187,6 +192,7 @@ impl NegBin {
             outcome: self.outcome.as_deref(),
             weights: self.weights.as_ref(),
             offset: self.offset.as_deref(),
+            exposure: self.exposure.as_deref(),
             cluster: self.cluster.as_deref(),
             cluster_order: self.cluster_order,
             terms: &self.terms,

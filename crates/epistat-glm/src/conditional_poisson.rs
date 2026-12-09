@@ -412,6 +412,7 @@ impl ConditionalPoisson {
             outcome: self.outcome.as_deref(),
             weights: self.weights.as_ref(),
             offset: self.offset.as_deref(),
+            exposure: None,
             cluster: Some(group),
             cluster_order: self.group_order,
             terms: &self.terms,

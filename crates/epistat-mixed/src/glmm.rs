@@ -202,6 +202,11 @@ epistat_core::spec! {
             weights / get_weights: Weights as into, r "weights";
             /// The column of a known part of the linear predictor.
             offset / get_offset: String as into, r "offset";
+            /// The column of each row's exposure, such as its person-years,
+            /// whose log is the offset: Stata's `exposure()`, R's
+            /// `offset(log(exposure))`. Refused beside an
+            /// [`offset`](Self::offset).
+            exposure / get_exposure: String as into, r "offset";
         }
     }
 }
@@ -1227,6 +1232,7 @@ impl Glmm {
             slope: None,
             weights: self.get_weights(),
             offset: self.get_offset().map(String::as_str),
+            exposure: self.get_exposure().map(String::as_str),
             terms: self.get_terms(),
             intercept: *self.get_intercept(),
             missing: *self.get_missing(),

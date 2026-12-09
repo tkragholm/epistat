@@ -334,6 +334,7 @@ impl Firth {
             outcome: self.outcome.as_deref(),
             weights: self.weights.as_ref(),
             offset: self.offset.as_deref(),
+            exposure: None,
             cluster: None,
             cluster_order: CodeOrder::Natural,
             terms: &self.terms,

@@ -279,6 +279,7 @@ impl Propensity {
             outcome: Some(treatment),
             weights: self.weights.as_ref(),
             offset: None,
+            exposure: None,
             cluster: None,
             cluster_order: CodeOrder::Natural,
             terms: &self.terms,

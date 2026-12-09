@@ -269,6 +269,7 @@ fn fit_table(
         outcome: parts.outcome,
         weights: parts.weights,
         offset: parts.offset,
+        exposure: None,
         cluster: None,
         cluster_order: CodeOrder::Natural,
         terms: parts.terms,

@@ -213,6 +213,7 @@ impl Within {
             outcome: self.outcome.as_deref(),
             weights: self.weights.as_ref(),
             offset: None,
+            exposure: None,
             cluster: Some(
                 self.cluster
                     .as_deref()

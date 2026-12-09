@@ -713,6 +713,7 @@ impl Ordinal {
             outcome: Some(name),
             weights: self.weights.as_ref(),
             offset: self.offset.as_deref(),
+            exposure: None,
             cluster: None,
             cluster_order: self.cluster_order,
             terms: &self.terms,

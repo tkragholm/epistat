@@ -387,6 +387,11 @@ epistat_core::spec! {
             weights / get_weights: Weights as into, r "weights";
             /// The column added to the linear predictor.
             offset / get_offset: String as into, r "offset";
+            /// The column of each row's exposure, such as its person-years,
+            /// whose log is the offset: Stata's `exposure()`, R's
+            /// `offset(log(exposure))`. Read the same way by `predict`, and
+            /// refused beside an [`offset`](Self::offset).
+            exposure / get_exposure: String as into, r "offset";
             /// The column of the clusters, which makes the clustered sandwich
             /// the default covariance, as `sandwich::vcovCL(fit, cluster = )`.
             cluster / get_cluster: String as into, r "cluster";

@@ -276,6 +276,7 @@ impl Gee {
             outcome: self.outcome.as_deref(),
             weights: self.weights.as_ref(),
             offset: self.offset.as_deref(),
+            exposure: None,
             cluster: None,
             cluster_order: self.code_order,
             terms: &self.terms,
