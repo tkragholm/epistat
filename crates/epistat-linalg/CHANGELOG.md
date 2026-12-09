@@ -6,12 +6,12 @@ The crate has one error type with stable codes, adds restricted and natural cubi
 
 ### Breaking changes
 
-- `DesignError`, `SolveError` and `basis::KnotError` are replaced by `epistat_linalg::Error`, a non-exhaustive enum with the variants `Input` (wrapping `epistat_core::InputError`), `Singular`, `Boundary`, `OutsideBoundary`, `TooFewKnots`, `TooFewObservations` and `TooFewDistinct`. The old `Length`, `Weight`, `Tolerance`, `Shape`, `NotFinite` and `Unsorted` variants are now `Error::Input`. It is not `Copy` or `Eq`. Match on `Error` or read `code()` through `epistat_core::Classify`.
+- `DesignError`, `SolveError` and `basis::KnotError` are replaced by `epistat_linalg::Error`, a non-exhaustive enum with the variants `Input` (wrapping `epistat_core::InputError`), `Singular`, `Boundary`, `OutsideBoundary`, `TooFewKnots`, `TooFewObservations` and `TooFewDistinct`. The old `Length`, `Weight`, `Tolerance`, `Shape`, `NotFinite` and `Unsorted` variants are now `Error::Input`. It is not `Copy` or `Eq`. Match on `Error` or read `code()` through `epistat_core::Classify`, which gives one of core's concepts, such as `input.domain` or `fit.singular`, the same in every epistat crate, and `origin()`, which gives `epistat-linalg`. The aliases `DesignError`, `SolveError` and `basis::KnotError` are removed.
 - `Solution` is `#[non_exhaustive]`. Read its fields and do not build it with a struct literal.
 - `solve`, `inverse`, `Factor::new` and `Factor::solve` refuse a matrix or right-hand side with NaN or an infinity before they factorise, with `Error::Input` and `InputError::NotFinite` naming the first such entry, and an empty list of attempts with `Error::NoAttempts`. Both were reported as `Error::Singular`, which now means only that no factorisation gave a finite solution.
 - The `nightly` feature is removed. It enabled faer's AVX-512 kernels. A program that wants them can turn on faer's `nightly` feature in its own manifest, and results then differ in the last bits on a machine with AVX-512. On x86, last bits also depend on which vector instructions the processor offers.
 - The crate depends on `epistat-core` and `epistat-stats`, and its minimum supported Rust version is 1.100, up from 1.85.
-- `SolveOptions` has a hidden field, so a literal ends in `..Default::default()`; a new option is then not a breaking change.
+- `SolveOptions` has private fields and is written `SolveOptions::new().max_condition(limit)`, so a new option is not a breaking change.
 - `basis::Basis` is sealed: the bases of this crate and of the epistat crates built on it implement it, and a type of another crate cannot. Sealing it later would break such an impl.
 - `blocks::weighted_xtz` refuses a NaN or infinite `z` with `Error::Input` holding `InputError::NotFinite` at its row, as it refuses such a weight. A finite `z` gives the same bits.
 
@@ -29,7 +29,9 @@ The crate has one error type with stable codes, adds restricted and natural cubi
 - `cholesky::cholesky_lower_in_place`, the factor of `cholesky_lower` with the same bits, computed in place by tiles and with the `parallel` feature on the rayon pool, several times faster for a matrix of a few thousand rows.
 - `cholesky::cholesky_lower` with `Pivot`, and `cholesky_factor` with `Regularisation`, `CholeskySolver` for repeated solves of one dimension, and `eigen::pinv`, the generalised inverse of a symmetric matrix.
 - `gram`, `congruence`, `block_scaled_gram`, `block_xtv` and `BlockSum`, products over fixed blocks of rows.
-- `design::from_columns`, a design matrix from columns.
+- `design::Terms`, the covariates of a model as a typed list: numeric columns, factors with a reference level, natural and restricted cubic splines with knots by degrees of freedom, Harrell's rule or given, and interactions. An integer column must be declared numeric or a factor.
+- `design::Design::build`, the model matrix of terms on an `epistat_core::Table`, written once, column-major, with an `Intercept` the model chooses. Factors are coded by R's rule, and coefficients are named `age`, `sex[M]`, `ns(bmi)[2]` and `exposed:sex[M]`. Its `Coding` keeps the names, the terms with their reference levels, the factor levels and the spline knots, and `Coding::apply` writes the same columns for new rows, refusing a level it did not see.
+- A `serde` feature, which serialises terms and codings and deserialises terms.
 - `weight_error`, which says what is wrong with a weight vector.
 - Re-exports of faer's `Col` and `Par`.
 - A `prelude` module, an example and a table of R calls at the crate root, and the README example compiled as a doctest.
@@ -41,11 +43,6 @@ The crate has one error type with stable codes, adds restricted and natural cubi
 
 - `cholesky_lower_in_place` solves its panels four rows at a time and updates the trailing matrix in register blocks of 4 by 8 entries where the CPU has AVX2, through `epistat-simd`, on which the crate now depends. The factor keeps its bits.
 - `basis::basis_matrix` writes each block of rows into the matrix's columns as it is computed, rather than filling a row-major copy and copying it over on one thread, which halves its peak memory. Results are unchanged.
-
-### Deprecated
-
-- `DesignError`, `SolveError` and `basis::KnotError`, aliases of `Error`, use `Error`. Deprecated items are removed in 0.5.0.
-- Deprecated items are hidden from the documentation, and each deprecation note names the release that removes the item, 0.5.0.
 
 ### Results
 

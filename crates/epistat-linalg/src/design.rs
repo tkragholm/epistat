@@ -1,9 +1,96 @@
-//! Helpers for design matrices: building one from columns, finding the columns that are linearly
-//! independent within every group of rows, and selecting columns and rows.
+//! The model matrix of a list of terms, and helpers for design matrices:
+//! the columns that are linearly independent within every group of rows,
+//! and selections of columns and rows.
 //!
-//! # Algorithm
+//! # Terms and the design
 //!
-//! [`independent_columns`] grows a Cholesky factorisation \[1\] one column
+//! A model's covariates are a typed list of [`Terms`] over the columns of a
+//! [`Table`](epistat_core::Table): numeric columns, factors with a reference
+//! level, natural and restricted cubic splines, and interactions.
+//! [`Design::build`] writes the matrix once, column-major, and keeps a
+//! [`Coding`]: the coefficient names, the term of each column with a
+//! factor's reference level, the factor levels, and the spline knots and
+//! boundary. [`Coding::apply`] writes the same columns for new rows with
+//! the same levels and knots, refuses a level it did not see, and never
+//! places knots again, the mistake R's `makepredictcall` exists to prevent.
+//!
+//! ```
+//! use epistat_core::Table;
+//! use epistat_linalg::design::{Design, Factor, Intercept, Terms};
+//!
+//! let age = [30.0, 41.0, 52.0, 38.0, 60.0, 45.0];
+//! let sex = ["F", "M", "M", "F", "F", "M"];
+//! let parity = [1_i32, 2, 1, 3, 2, 1];
+//! let data = Table::builder()
+//!     .f64("age", &age)
+//!     .text("sex", &sex)
+//!     .i32("parity", &parity)
+//!     .build()?;
+//! let terms = Terms::new()
+//!     .numeric("age")
+//!     .factor("sex")
+//!     .factor(Factor::new("parity").reference("1"));
+//! let design = Design::build(&terms, &data, Intercept::Included)?;
+//! assert_eq!(
+//!     design.names(),
+//!     ["(Intercept)", "age", "sex[M]", "parity[2]", "parity[3]"]
+//! );
+//! assert_eq!(design.x()[(1, 2)], 1.0);
+//! # Ok::<(), epistat_linalg::Error>(())
+//! ```
+//!
+//! # Coding
+//!
+//! A numeric column enters as it is; integers are converted exactly and a
+//! bool column reads as 0 and 1. A factor with levels $l_1, \dots, l_K$ in
+//! their natural order (numbers by value, text by its bytes, a factor
+//! column's levels in their own order, `false` before `true`) is coded by
+//! indicator columns, as R's treatment contrasts:
+//!
+//! $$
+//! x_{ik} = \begin{cases} 1 & \text{if row } i \text{ has level } l_k, \\ 0 & \text{otherwise,} \end{cases}
+//! $$
+//!
+//! for every level but the reference level, the first unless named. A
+//! spline's columns are its basis at the column's values; see
+//! [`basis`](crate::basis).
+//!
+//! An interaction has the products of its variables' columns, the first
+//! variable's varying fastest. Terms are ordered by their number of
+//! variables, main effects first, as R orders a formula's terms. A factor in
+//! a term is coded against its reference level when the rest of the term is
+//! the intercept or is contained in an earlier term, and with every level
+//! otherwise. This is R's rule \[1\]: `sex + exposed:sex` has
+//! `exposed:sex[M]` beside `sex[M]` when `exposed` is in the terms, and an
+//! exposure slope for each sex, `exposed:sex[F]` and `exposed:sex[M]`, when
+//! it is not.
+//!
+//! # The intercept
+//!
+//! The intercept belongs to the model, which passes an [`Intercept`]: a
+//! column of ones for a GLM ([`Intercept::Included`]), none for a Cox model
+//! whose baseline hazard holds it ([`Intercept::Absorbed`], which refuses a
+//! constant column), and none at all for R's `~ 0 + ...`
+//! ([`Intercept::Excluded`], where the first factor has a column for every
+//! level).
+//!
+//! # Names
+//!
+//! Coefficients are named `age`, `sex[M]`, `ns(bmi)[2]`, `rcs(age)[1]` and
+//! `exposed:sex[M]`. R's `sexM` is not used: a column `a1` with level `0`
+//! and a column `a10` would give one name. Two columns of one name are an
+//! error.
+//!
+//! # An integer column
+//!
+//! An integer column can be a number or a code, so a term must say which:
+//! [`Terms::numeric`] or [`Terms::factor`]. [`Terms::add`] infers the kind
+//! only where it is unambiguous: an `f64` column is numeric, and text,
+//! factor and bool columns are factors.
+//!
+//! # Independent columns
+//!
+//! [`independent_columns`] grows a Cholesky factorisation \[2\] one column
 //! at a time. Let `G_g = X_g' W_g X_g` be the weighted Gram matrix of the rows
 //! in group `g`, with the rows added in order. For a candidate column `c`
 //! and the kept columns `k(1), ..., k(m)`, each group has a lower triangular
@@ -32,7 +119,7 @@
 //! `tolerance` of 1e-8 on the Gram matrix drops a column whose relative norm
 //! after projection is below 1e-4.
 //!
-//! # Groups
+//! ## Groups
 //!
 //! With `groups` set to `None` all rows are one group. Otherwise `groups[i]`
 //! numbers the group of row `i` from 0, and a column must be independent in
@@ -45,12 +132,24 @@
 //!
 //! # References
 //!
-//! 1. Golub GH, Van Loan CF. Matrix Computations. 4th ed. Baltimore: Johns
+//! 1. Chambers JM, Hastie TJ, editors. Statistical Models in S. Pacific
+//!    Grove: Wadsworth and Brooks/Cole; 1992. Chapter 2, the coding of
+//!    factors in a model formula.
+//! 2. Golub GH, Van Loan CF. Matrix Computations. 4th ed. Baltimore: Johns
 //!    Hopkins University Press; 2013.
+
+mod coding;
+mod terms;
+
+pub use coding::{
+    Coding, Design, FactorCoding, Intercept, Levels, Part, PartCoding, SplineCoding, TermCoding,
+    VariableCoding,
+};
+pub use terms::{Factor, Knots, Spline, SplineKind, Terms, Variable};
 
 use faer::{Mat, MatRef};
 
-use epistat_core::{InputError, check};
+use epistat_core::InputError;
 
 use crate::error::{Error, check_length, check_weights};
 
@@ -169,37 +268,6 @@ pub fn independent_columns(
         flags[k] = true;
     }
     Ok(flags)
-}
-
-/// The design matrix with the given columns, in order, after a column of ones
-/// when `intercept` is true: column-major, one row per entry of a column.
-///
-/// This is the way from columns of a table to the `MatRef` the estimators
-/// take, without a closure over the row and column index.
-///
-/// # Errors
-///
-/// [`Error::Input`] when there are no columns and no intercept, when a column
-/// has no rows, when the columns differ in length, or when an entry is not
-/// finite.
-pub fn from_columns(columns: &[&[f64]], intercept: bool) -> Result<Mat<f64>, Error> {
-    let Some(first) = columns.first() else {
-        return Err(Error::Input(InputError::Empty { what: "columns" }));
-    };
-    let n = first.len();
-    check::non_empty("columns", n)?;
-    for column in columns {
-        check::same_length("columns", n, column.len())?;
-        check::finite("columns", column)?;
-    }
-    let offset = usize::from(intercept);
-    Ok(Mat::from_fn(n, columns.len() + offset, |i, j| {
-        if j < offset {
-            1.0
-        } else {
-            columns[j - offset][i]
-        }
-    }))
 }
 
 /// The columns of `x` whose flag is true, in order.

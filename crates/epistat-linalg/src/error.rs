@@ -2,8 +2,8 @@
 
 use epistat_core::{Classify, Concept, InputError};
 
-/// Why a solve, a product over a design, or a basis refused its input or
-/// failed.
+/// Why a solve, a product over a design, a basis or a design refused its
+/// input or failed.
 ///
 /// Each variant's documentation starts with its [`Concept`], the code
 /// [`Classify::code`] returns.
@@ -13,7 +13,8 @@ pub enum Error {
     /// The code of the wrapped error: the input cannot be used, such as a
     /// matrix that is not square, a right-hand side, weight or group column
     /// of the wrong length, a weight that is negative or not finite, a knot
-    /// that is not finite or out of order.
+    /// that is not finite or out of order, or a design's column that is
+    /// missing, of the wrong kind or null.
     #[error(transparent)]
     Input(#[from] InputError),
     /// `fit.singular`: no attempted factorisation gave a finite solution:
@@ -57,19 +58,122 @@ pub enum Error {
     /// `input.domain`: fewer than three distinct knots can be placed.
     #[error("fewer than three distinct knots can be placed")]
     TooFewDistinct,
+    /// The code of the wrapped error, raised while a design coded the
+    /// variable `variable`.
+    #[error("{variable}: {error}")]
+    InVariable {
+        /// The variable, a column of the table.
+        variable: String,
+        /// What went wrong.
+        error: Box<Error>,
+    },
+    /// `input.column_kind`: a variable's column holds integers, which can be
+    /// a number or a code, and the terms do not say which.
+    #[error(
+        "the column \"{variable}\" holds integers; say whether it is numeric or a factor"
+    )]
+    Ambiguous {
+        /// The variable.
+        variable: String,
+    },
+    /// `input.duplicate`: the terms give one variable two codings, such as
+    /// a factor with two reference levels, or a number and a spline.
+    #[error("the terms code the variable \"{variable}\" in two ways")]
+    Conflicting {
+        /// The variable.
+        variable: String,
+    },
+    /// `input.duplicate`: a term is given twice, or two columns of a design
+    /// have one name.
+    #[error("the design has \"{name}\" twice")]
+    Duplicate {
+        /// The term's label or the column's name.
+        name: String,
+    },
+    /// `input.domain`: an interaction names fewer than two variables, or one
+    /// variable twice.
+    #[error("the interaction {label} needs two or more distinct variables")]
+    Interaction {
+        /// The interaction's label.
+        label: String,
+    },
+    /// `input.domain`: a factor's reference level is not one of its levels.
+    #[error("the reference level \"{level}\" is not a level; the levels are {levels}")]
+    NoSuchLevel {
+        /// The reference level asked for.
+        level: String,
+        /// The levels, separated by commas.
+        levels: String,
+    },
+    /// `input.domain`: a factor has one level, so it has no contrast.
+    #[error("the factor has one level, \"{level}\", and nothing to contrast it with")]
+    OneLevel {
+        /// The level.
+        level: String,
+    },
+    /// `input.domain`: new data holds a level the design did not see, which
+    /// has no column and no coefficient.
+    #[error("the level \"{level}\" was not in the data the design was built on")]
+    UnseenLevel {
+        /// The level.
+        level: String,
+    },
+    /// `unsupported.combination`: a knot rule that the spline does not take,
+    /// such as Harrell's rule for a natural spline.
+    #[error("{spline} does not place knots by {rule}")]
+    KnotRule {
+        /// The kind of spline.
+        spline: &'static str,
+        /// The rule asked for.
+        rule: &'static str,
+    },
+    /// `fit.singular`: a column of a design whose intercept is absorbed by
+    /// the model, as in a Cox model, is constant, so it is aliased with the
+    /// baseline and has no coefficient.
+    #[error(
+        "the column {name} is constant, and a model without an intercept column cannot \
+         estimate it; drop the term or the rows that make it constant"
+    )]
+    Constant {
+        /// The column's name.
+        name: String,
+    },
+}
+
+impl Error {
+    /// The same error, raised while coding the variable `variable`.
+    pub(crate) fn in_variable(self, variable: &str) -> Self {
+        match self {
+            Self::InVariable { .. } | Self::Ambiguous { .. } | Self::Conflicting { .. } => self,
+            other => Self::InVariable {
+                variable: variable.to_owned(),
+                error: Box::new(other),
+            },
+        }
+    }
 }
 
 impl Classify for Error {
     fn code(&self) -> Concept {
         match self {
             Self::Input(error) => error.code(),
-            Self::Singular | Self::IllConditioned { .. } => Concept::Singular,
+            Self::InVariable { error, .. } => error.code(),
+            Self::Singular | Self::IllConditioned { .. } | Self::Constant { .. } => {
+                Concept::Singular
+            }
             Self::NoAttempts => Concept::Empty,
             Self::Boundary
             | Self::OutsideBoundary
             | Self::TooFewKnots
             | Self::TooFewObservations
-            | Self::TooFewDistinct => Concept::Domain,
+            | Self::TooFewDistinct
+            | Self::Interaction { .. }
+            | Self::NoSuchLevel { .. }
+            | Self::OneLevel { .. }
+            | Self::UnseenLevel { .. } => Concept::Domain,
+            Self::Ambiguous { .. } => Concept::ColumnKind,
+            Self::Conflicting { .. } | Self::Duplicate { .. } => Concept::Duplicate,
+            Self::KnotRule { .. } => Concept::UnsupportedCombination,
         }
     }
 

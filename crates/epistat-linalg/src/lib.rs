@@ -31,6 +31,10 @@
 //! | `MASS::ginv(m)` | `eigen::pinv(&m, k, tolerance)`, for a symmetric `k x k` matrix |
 //! | `Hmisc::rcspline.eval(x, knots)` | `basis::RestrictedCubic::new(&knots, true)?` |
 //! | `splines::ns(x, knots = k, Boundary.knots = b)` | `basis::NaturalSpline::new(&k, b, false)?` |
+//! | `model.matrix(~ age + sex, data)` | `design::Design::build(&Terms::new().numeric("age").factor("sex"), &data, Intercept::Included)?` |
+//! | `relevel(sex, ref = "M")` in a formula | `Terms::new().factor(Factor::new("sex").reference("M"))` |
+//! | `ns(bmi, df = 3)`, `rms::rcs(age, 4)` in a formula | `.spline(Spline::natural("bmi", Knots::df(3)))`, `.spline(Spline::restricted_cubic("age", Knots::harrell(4)))` |
+//! | `predict(fit, newdata)`'s model matrix | `coding.apply(&new)?`, with the fit's levels and knots |
 //!
 //! R's `solve` refuses a matrix whose reciprocal condition number is below
 //! machine epsilon. [`solve_with`] does the same with
@@ -57,7 +61,9 @@
 //!   in blocks of [`ROW_BLOCK`] rows and added in block order.
 //! - [`cholesky`] holds the lower Cholesky factor with a caller-chosen pivot
 //!   rule, entry by entry or in place by tiles, with the same bits.
-//! - [`design`] finds linearly independent columns and selects rows and
+//! - [`design`] builds the model matrix of a list of [`Terms`](design::Terms)
+//!   on a table, with coefficient names, factor coding and spline knots kept
+//!   for new data, finds linearly independent columns and selects rows and
 //!   columns.
 //! - [`small`] holds the triangular solves, inverse, log determinant and
 //!   quadratic form of a small positive definite matrix on a row-major slice,
