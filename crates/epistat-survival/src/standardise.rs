@@ -114,7 +114,7 @@
 use std::ops::Range;
 
 use epistat_core::{
-    Covariance, FitError, Horizon, InputError, Intervention, Level as ConfidenceLevel, Table,
+    Covariance, FitError, Horizon, InputError, Intervention, Level, StandardErrors, Table,
 };
 
 use epistat_linalg::MatRef;
@@ -176,8 +176,8 @@ impl<'a> ExposureLevel<'a> {
 impl Default for StandardiseOptions {
     fn default() -> Self {
         Self {
-            se: false,
-            level: ConfidenceLevel::default(),
+            se: StandardErrors::None,
+            level: Level::default(),
             product_limit: true,
             influence: InfluenceForm::Exact,
         }
@@ -211,7 +211,7 @@ pub struct Standardised {
     /// `n_times` matrices of `n_levels` by `n_levels`, with `se`.
     pub covariance: Option<Vec<Covariance>>,
     /// The confidence level of the limits.
-    pub level: ConfidenceLevel,
+    pub level: Level,
 }
 
 /// The risk difference and the risk ratio of two levels at every time.
@@ -419,9 +419,9 @@ epistat_core::spec! {
         }
         optional {
             /// Whether to give standard errors and limits.
-            se / get_se: bool = true, r "se";
+            se / get_se: StandardErrors = StandardErrors::Compute, r "se";
             /// The confidence level of the limits.
-            level / get_level: ConfidenceLevel = ConfidenceLevel::P95, r "level";
+            level / get_level: Level = Level::P95, r "level";
         }
     }
 }
@@ -433,17 +433,25 @@ impl Standardise {
     ///
     /// # Errors
     ///
-    /// [`FitError::Refused`] with the Cox fit when the model's policy
-    /// refuses it. [`FitError::Failed`] with the errors of the model's fit,
+    /// [`FitError::Refused`] with the standardised risks, computed from the
+    /// refused Cox fit, when the model's policy refuses that fit.
+    /// [`FitError::Failed`] with the errors of the model's fit,
     /// of [`Intervention::apply`], of rebuilding the design from an
     /// intervened table, as for a level the model did not see, a horizon in
     /// a unit when the outcome has none, and the errors of [`cox`](fn@cox).
     pub fn fit(
         &self,
         data: &Table<'_>,
-    ) -> core::result::Result<Standardised, FitError<CoxModelFit, Error>> {
+    ) -> core::result::Result<Standardised, FitError<Standardised, Error>> {
         let model = self.get_model();
-        let fit = model.fit(data)?;
+        let (fit, refusal) = match model.fit(data) {
+            Ok(fit) => (fit, None),
+            Err(FitError::Refused(refused)) => {
+                let (fit, refusal) = refused.into_parts();
+                (fit, Some(refusal))
+            }
+            Err(FitError::Failed(error)) => return Err(FitError::Failed(error)),
+        };
         let roles = model.roles();
         let kept = Kept::rows(data, &roles.columns(), *model.get_missing(), None)?;
         let table = kept.table(data);
@@ -475,7 +483,11 @@ impl Standardise {
             level: *self.get_level(),
             ..StandardiseOptions::default()
         };
-        Ok(cox(&surv, design.x(), &fit, model, &levels, &times, &opts)?)
+        let standardised = cox(&surv, design.x(), &fit, model, &levels, &times, &opts)?;
+        match refusal {
+            Some(refusal) => Err(FitError::refused(standardised, refusal)),
+            None => Ok(standardised),
+        }
     }
 }
 
@@ -651,7 +663,7 @@ fn setup<'a>(
     let weight: Vec<f64> = raw.iter().map(|w| w / total).collect();
     let rows_of_levels = prepare(levels, models, &rows)?;
     let base = Baselines::new(models)?;
-    let infl = if opts.se {
+    let infl = if opts.se.computed() {
         Some(Influence::new(models, &base)?)
     } else {
         None

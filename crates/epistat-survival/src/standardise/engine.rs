@@ -9,9 +9,9 @@ use super::*;
 pub struct StandardiseOptions {
     /// Whether to give standard errors and limits. It is an error for a
     /// covariance of a model that is not defined.
-    pub se: bool,
+    pub se: StandardErrors,
     /// The confidence level of the limits.
-    pub level: ConfidenceLevel,
+    pub level: Level,
     /// Whether the event-free survival of cause-specific models is the product
     /// limit, as `product.limit` of `predict.CauseSpecificCox`, or the
     /// exponential of minus the cumulative hazard. Not read for one Cox model.
@@ -119,7 +119,7 @@ pub fn cox_rmst<'a>(
         }
         gram = evaluated.gram;
     }
-    let covariance = if opts.se {
+    let covariance = if opts.se.computed() {
         let values = gram.unwrap_or_else(|| vec![0.0; n_levels * n_levels]);
         Some(covariance::from_values(n_levels, &values)?)
     } else {
