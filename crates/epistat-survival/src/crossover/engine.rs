@@ -37,7 +37,7 @@ pub struct ExposureIntervals<'a> {
 /// Builds the hazard and referent windows of each event.
 ///
 /// `event_day` and `person` have one entry per event, and so does each column
-/// of `observation` when given. `hazard_days` is the length `h` of the hazard
+/// of `observation` when given. `hazard_days` is the length $h$ of the hazard
 /// window, at least 1, and `lag` the days between its end and the event, at
 /// least 0. See the module documentation for what is dropped.
 ///
@@ -88,7 +88,7 @@ pub fn build_windows(
 /// Builds the hazard and referent windows of each event with strata the
 /// caller defines: the referents of event `i` are the shifts that are
 /// nonzero multiples of `spacing` days and keep the event day within
-/// `[strata.first[i], strata.last[i]]`. Otherwise as [`build_windows`].
+/// $[\text{first} _i, \text{last} _i]$. Otherwise as [`build_windows`].
 ///
 /// # Errors
 ///
