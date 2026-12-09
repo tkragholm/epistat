@@ -4,17 +4,17 @@
 use epistat_semicontinuous::prelude::*;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let n = 40;
-    let x = Mat::from_fn(n, 2, |i, j| if j == 0 { 1.0 } else { i as f64 / 10.0 });
-    let y: Vec<f64> = (0..n)
-        .map(|i| if i % 4 == 0 { 0.0 } else { 1.0 + 0.1 * i as f64 })
+    let age: Vec<f64> = (0..40).map(|i| f64::from(i) / 10.0).collect();
+    let cost: Vec<f64> = (0..40)
+        .map(|i| if i % 4 == 0 { 0.0 } else { 1.0 + 0.1 * f64::from(i) })
         .collect();
-    let data = CostData::builder(x.as_ref(), &y).build()?;
+    let data = Table::builder().f64("age", &age).f64("cost", &cost).build()?;
 
-    let model = two_part::fit(&data, &TwoPartOptions::default(), None)?;
-    let prediction = model.predict(x.as_ref())?;
-    println!("mean cost {}", prediction.mean.iter().sum::<f64>() / n as f64);
-    println!("{:?}", model.gamma.tidy()?);
+    let fit = TwoPart::new()
+        .outcome("cost")
+        .terms(Terms::new().numeric("age"))
+        .fit(&data)?;
+    println!("{fit}");
     Ok(())
 }
 ```
@@ -26,10 +26,11 @@ by quasi-likelihood, log-normal regression with Duan's smearing
 retransformation, and the marginalised two-part model for panels, fitted by
 MCMC with correlated subject effects.
 
-Each method has one entry point, `two_part::fit`, `tweedie::fit`,
-`lognormal::fit`, `mtp::fit` and `compare::{compare, cross_validate,
-select}`, on a checked view of the data, `CostData` or `LongitudinalData`,
-and every function returns the crate's one `Error`. The two-part,
+Each model has a specification, `TwoPart`, `Tweedie`, `LogNormal` and
+`Mtp`, that names the columns of a table it reads and fits them, and
+`compare::{compare, cross_validate, select}` compare the models on the
+engine's checked view of the data. Every function returns the crate's one
+`Error`. The two-part,
 log-normal and Tweedie regressions are fitted by `epistat-glm` with
 `glm.fit`'s iteration. The gamma and Tweedie fits run on until the
 coefficients have also stopped moving, up to the iteration limit, so they

@@ -265,11 +265,8 @@ fn finish_by_newton(
         ridge: *model.get_ridge(),
         scales: &epistat_glm::fit::column_scales(design, Some(weights)),
     };
-    let (solution, steps) = problem.solve(
-        &start,
-        *model.get_tolerance(),
-        *model.get_max_iterations(),
-    )?;
+    let (solution, steps) =
+        problem.solve(&start, *model.get_tolerance(), *model.get_max_iterations())?;
     let mut coefficients = vec![0.0; x.ncols()];
     for (&j, b) in kept.iter().zip(solution) {
         coefficients[j] = b;

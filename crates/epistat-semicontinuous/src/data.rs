@@ -123,15 +123,16 @@ pub(crate) fn column(values: &[f64]) -> MatRef<'_, f64> {
 ///
 /// ```
 /// use epistat_linalg::Mat;
-/// use epistat_semicontinuous::{CostData, two_part};
+/// use epistat_semicontinuous::TwoPart;
+/// use epistat_semicontinuous::engine::CostData;
 ///
 /// let n = 40;
 /// let x = Mat::from_fn(n, 2, |i, j| if j == 0 { 1.0 } else { i as f64 / 10.0 });
 /// let y: Vec<f64> = (0..n).map(|i| if i % 4 == 0 { 0.0 } else { 1.0 + 0.1 * i as f64 }).collect();
 /// let data = CostData::builder(x.as_ref(), &y).build()?;
-/// let model = two_part::fit(&data, &two_part::TwoPartOptions::default(), None)?;
-/// assert_eq!(model.logit.coefficients.len(), 2);
-/// # Ok::<(), epistat_semicontinuous::Error>(())
+/// let fit = TwoPart::new().fit_data(&data)?;
+/// assert_eq!(fit.logit.coefficients.len(), 2);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[derive(Clone, Copy, Debug)]
 pub struct CostData<'a> {

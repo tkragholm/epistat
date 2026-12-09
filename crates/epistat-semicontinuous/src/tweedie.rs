@@ -138,7 +138,7 @@ use epistat_simd::math;
 
 pub(crate) const LINEAR_PREDICTOR_CLIP: f64 = 30.0;
 
-/// The options of [`fit`].
+/// The controls of a fit, from [`Tweedie`](crate::Tweedie).
 ///
 /// `max_iterations` and `tolerance` are R's `maxit` and `epsilon` of
 /// `glm.control`, with `maxit` at 50 rather than 25, and `tolerance` bounds the
@@ -146,7 +146,7 @@ pub(crate) const LINEAR_PREDICTOR_CLIP: f64 = 30.0;
 /// Below about `1e-13` that change may not be reached in rounding, and the fit
 /// then runs to `max_iterations`.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct TweedieOptions {
+pub(crate) struct TweedieOptions {
     /// The most IRLS iterations.
     pub max_iterations: usize,
     /// The fit has converged when the relative change of the deviance,
@@ -184,7 +184,7 @@ impl Default for TweedieOptions {
 /// of freedom, as R's `summary.glm` does, the sandwich table to the normal.
 #[non_exhaustive]
 #[derive(Debug, Clone)]
-pub struct TweedieModel {
+pub struct TweedieFit {
     /// The coefficients, one per column of the design.
     pub coefficients: Vec<f64>,
     /// The Tweedie power `p`.
@@ -239,7 +239,7 @@ pub struct TweediePrediction {
     pub mean: Vec<f64>,
 }
 
-impl Tidy for TweedieModel {
+impl Tidy for TweedieFit {
     fn coefficients(&self, level: Level, variance: VarianceKind) -> Result<Coefficients, Error> {
         table(
             &TableParts {
@@ -267,7 +267,20 @@ impl Tidy for TweedieModel {
     }
 }
 
-impl Fitted for TweedieModel {
+impl TweedieFit {
+    /// The fit with the level of its coefficient table.
+    pub(crate) const fn with_level(mut self, level: Level) -> Self {
+        self.level = level;
+        self
+    }
+
+    /// The rows the table door left out, recorded in the diagnostics.
+    pub(crate) fn record_dropped(&mut self, kept: &crate::bind::Kept<'_>) {
+        self.diagnostics = kept.record(core::mem::take(&mut self.diagnostics));
+    }
+}
+
+impl Fitted for TweedieFit {
     type Error = Error;
 
     fn diagnostics(&self) -> &Diagnostics {
@@ -285,14 +298,14 @@ impl Fitted for TweedieModel {
     }
 }
 
-impl core::fmt::Display for TweedieModel {
+impl core::fmt::Display for TweedieFit {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         let title = format!("Tweedie model with power {} and log link", self.power);
         crate::tidy::display(self, &title, f)
     }
 }
 
-impl TweedieModel {
+impl TweedieFit {
     /// The mean of the predicted outcome over the rows of `x`, without forming the
     /// predictions.
     ///
@@ -346,7 +359,7 @@ impl TweedieModel {
     }
 }
 
-impl Model for TweedieModel {
+impl Model for TweedieFit {
     type Prediction = TweediePrediction;
     type Report = TweedieReport;
 
@@ -371,7 +384,7 @@ pub(crate) fn fit_tweedie(
     power: f64,
     options: TweedieOptions,
     inference: Inference,
-) -> Result<TweedieModel, Error> {
+) -> Result<TweedieFit, Error> {
     fit_tweedie_weighted(x, y, None, None, power, options, inference, None)
 }
 
@@ -393,7 +406,7 @@ fn fit_tweedie_weighted(
     // converges in fewer iterations to the same optimum. `None` starts from the
     // intercept-only model.
     warm: Option<&[f64]>,
-) -> Result<TweedieModel, Error> {
+) -> Result<TweedieFit, Error> {
     if !(1.0..=2.0).contains(&power) {
         return Err(crate::error::domain("power", power, "[1, 2]"));
     }
@@ -433,7 +446,7 @@ fn fit_tweedie_once(
     request: FinalFit<'_>,
     options: TweedieOptions,
     warm: Option<&[f64]>,
-) -> Result<TweedieModel, Error> {
+) -> Result<TweedieFit, Error> {
     let FinalFit {
         x,
         y,
@@ -500,7 +513,7 @@ fn finalize_fit(
     request: FinalFit<'_>,
     beta_final: &Mat<f64>,
     iterations: usize,
-) -> Result<TweedieModel, Error> {
+) -> Result<TweedieFit, Error> {
     let FinalFit {
         x,
         y,
@@ -574,7 +587,7 @@ fn finalize_fit(
         cluster_count,
         attempts: Vec::new(),
     };
-    Ok(TweedieModel {
+    Ok(TweedieFit {
         coefficients: column_values(beta_final),
         power,
         se: standard_errors(covariance.as_ref(), p),
@@ -604,12 +617,12 @@ fn finalize_fit(
 /// whose first column is not a constant intercept; [`Error::NotConverged`],
 /// [`Error::Saturated`], [`Error::NotFinite`] or [`Error::Singular`] when the
 /// fit fails and the strategy does not recover it.
-pub fn fit(
+pub(crate) fn fit(
     data: &CostData<'_>,
     power: f64,
     options: &TweedieOptions,
     warm: Option<&[f64]>,
-) -> Result<TweedieModel, Error> {
+) -> Result<TweedieFit, Error> {
     let inference = options.variance.resolve(data)?;
     let mut model = fit_tweedie_weighted(
         data.x(),
@@ -780,7 +793,7 @@ mod tests {
         clusters: Option<&[u32]>,
         power: f64,
         options: TweedieOptions,
-    ) -> Result<TweedieModel, Error> {
+    ) -> Result<TweedieFit, Error> {
         let y: Vec<f64> = (0..y.nrows()).map(|i| y[(i, 0)]).collect();
         let builder = CostData::builder(x, &y);
         let data = match clusters {
@@ -1034,7 +1047,7 @@ mod tests {
 
         let data = CostData::builder(x.as_ref(), &y).build().expect("data");
         match fit(&data, 1.5, &options, None) {
-            Ok(TweedieModel { report, .. }) => {
+            Ok(TweedieFit { report, .. }) => {
                 assert!(report.meta.fallback_attempts > 0);
                 assert_ne!(report.attempts.len(), 0);
             }

@@ -1,0 +1,463 @@
+//! The specifications of the cost models: the roles they read from a table,
+//! the design, and the controls of the fit.
+
+use epistat_core::role::Weights;
+use epistat_core::{Estimator, FitError, Level, Missing, Table};
+use epistat_linalg::design::{Intercept, Terms};
+
+use crate::Error;
+use crate::bind::Roles;
+use crate::data::CostData;
+use crate::error::ORIGIN;
+use crate::fit::FitStrategy;
+use crate::lognormal::{self, LogNormalFit, LogNormalOptions};
+use crate::tweedie::{self, TweedieFit, TweedieOptions};
+use crate::two_part::{
+    self, Regularization, SeparatedLogit, TwoPartFit, TwoPartOptions, TwoPartWarmStart,
+};
+use crate::variance::Variance;
+
+epistat_core::spec! {
+    /// A two-part model of a semicontinuous outcome such as a cost: a logit
+    /// for a positive outcome on every row and a gamma regression with log
+    /// link on the positive rows, as `glm(y > 0 ~ x, binomial)` with
+    /// `glm(y ~ x, Gamma(link = "log"), subset = y > 0)`.
+    ///
+    /// The outcome, weights and clusters are columns of the table named by
+    /// their setters, and the covariates of both parts one list of
+    /// [`Terms`], with an intercept unless [`intercept`](Self::intercept)
+    /// says otherwise. The controls are those of R's `glm.control`, except
+    /// 50 iterations rather than 25, since a near-separated logit takes
+    /// more steps.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct TwoPart {
+        optional {
+            /// The covariates of both parts.
+            terms / get_terms: Terms = Terms::new(), r "formula";
+            /// Whether the design has a column of ones.
+            intercept / get_intercept: Intercept = Intercept::Included, r "formula";
+            /// The level of the Wald intervals of the coefficient tables.
+            level / get_level: Level = Level::P95, r "level";
+            /// What a null in a column the model reads does.
+            missing / get_missing: Missing = Missing::Error, r "na.action";
+            /// The most IRLS iterations of each part.
+            max_iterations / get_max_iterations: usize = 50, r "maxit";
+            /// The relative change of the deviance below which a part has
+            /// converged, $|D - D_{old}| / (|D| + 0.1)$; for the gamma part
+            /// also the bound on the change of its coefficients.
+            tolerance / get_tolerance: f64 = 1e-8, r "epsilon";
+            /// The intercept-only prevalence of
+            /// [`SeparatedLogit::InterceptOnly`] is kept in
+            /// $[\epsilon, 1 - \epsilon]$ for this $\epsilon$.
+            min_prevalence / get_min_prevalence: f64 = 1e-6, r _;
+            /// The penalty of both parts.
+            regularization / get_regularization: Regularization = Regularization::None, r _;
+            /// The covariance of each part: by default the sandwich for
+            /// clustered data or sampling weights and the model-based
+            /// covariance otherwise.
+            variance / get_variance: Variance = Variance::Auto, r _;
+            /// What a logit without a finite estimate does: refused by
+            /// default.
+            separation / get_separation: SeparatedLogit = SeparatedLogit::Refuse, r _;
+            /// Whether a logit whose smaller class has no more rows than the
+            /// design has columns is replaced by the intercept-only
+            /// prevalence model, whatever [`separation`](Self::separation)
+            /// says.
+            intercept_only_when_sparse / get_intercept_only_when_sparse: bool = false, r _;
+            /// What a fit that fails does.
+            strategy / get_strategy: FitStrategy = FitStrategy::Strict, r _;
+        }
+        maybe {
+            /// The column of the outcome, non-negative.
+            outcome / get_outcome: String, r "formula";
+            /// The weights of both parts, of their kind.
+            weights / get_weights: Weights, r "weights";
+            /// The column of the clusters of a clustered sandwich.
+            cluster / get_cluster: String, r "cluster";
+            /// The starting coefficients of the two parts, such as the
+            /// full-sample fit for a bootstrap replicate. Coefficients of
+            /// the wrong length are not used, and that part starts cold.
+            start / get_start: TwoPartWarmStart, r "start";
+        }
+    }
+}
+
+epistat_core::spec! {
+    /// A Tweedie model with log link and variance power $p$ in $[1, 2]$,
+    /// fitted by quasi-likelihood: `glm(y ~ x, statmod::tweedie(var.power =
+    /// p, link.power = 0))`.
+    ///
+    /// The roles and the design are those of [`TwoPart`]. The controls are
+    /// those of R's `glm.control`, with 50 iterations rather than 25.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct Tweedie {
+        required {
+            /// The variance power $p$, the variance being $\phi \mu^p$.
+            power / get_power: f64, r "var.power";
+        }
+        optional {
+            /// The covariates.
+            terms / get_terms: Terms = Terms::new(), r "formula";
+            /// Whether the design has a column of ones.
+            intercept / get_intercept: Intercept = Intercept::Included, r "formula";
+            /// The level of the Wald intervals of the coefficient table.
+            level / get_level: Level = Level::P95, r "level";
+            /// What a null in a column the model reads does.
+            missing / get_missing: Missing = Missing::Error, r "na.action";
+            /// The most IRLS iterations.
+            max_iterations / get_max_iterations: usize = 50, r "maxit";
+            /// The fit has converged when the relative change of the
+            /// deviance and the change of the coefficients are both below
+            /// this, or when the first is in the last iteration.
+            tolerance / get_tolerance: f64 = 1e-8, r "epsilon";
+            /// The L2 penalty on the sum scale of the weights, on every
+            /// coefficient but the intercept.
+            ridge / get_ridge: f64 = 0.0, r _;
+            /// The covariance: by default the sandwich for clustered data or
+            /// sampling weights and the model-based covariance otherwise.
+            variance / get_variance: Variance = Variance::Auto, r _;
+            /// What a fit that fails does.
+            strategy / get_strategy: FitStrategy = FitStrategy::Strict, r _;
+        }
+        maybe {
+            /// The column of the outcome, non-negative.
+            outcome / get_outcome: String, r "formula";
+            /// The weights, of their kind.
+            weights / get_weights: Weights, r "weights";
+            /// The column of the clusters of a clustered sandwich.
+            cluster / get_cluster: String, r "cluster";
+            /// The starting coefficients, used when there is one per column
+            /// of the design.
+            start / get_start: Vec<f64>, r "start";
+        }
+    }
+}
+
+epistat_core::spec! {
+    /// A log-normal regression of the positive outcomes with Duan's smearing
+    /// factor: `lm(log(y) ~ x, subset = y > 0)`.
+    ///
+    /// The roles and the design are those of [`TwoPart`]; the weights are
+    /// prior or frequency weights.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct LogNormal {
+        optional {
+            /// The covariates.
+            terms / get_terms: Terms = Terms::new(), r "formula";
+            /// Whether the design has a column of ones.
+            intercept / get_intercept: Intercept = Intercept::Included, r "formula";
+            /// The level of the Wald intervals of the coefficient table.
+            level / get_level: Level = Level::P95, r "level";
+            /// What a null in a column the model reads does.
+            missing / get_missing: Missing = Missing::Error, r "na.action";
+            /// The L2 penalty on every coefficient but the intercept.
+            ridge / get_ridge: f64 = 0.0, r _;
+            /// The covariance: by default the sandwich for clustered data or
+            /// sampling weights and the model-based covariance otherwise.
+            variance / get_variance: Variance = Variance::Auto, r _;
+            /// What a fit that fails does.
+            strategy / get_strategy: FitStrategy = FitStrategy::Strict, r _;
+        }
+        maybe {
+            /// The column of the outcome, non-negative.
+            outcome / get_outcome: String, r "formula";
+            /// The weights, of their kind.
+            weights / get_weights: Weights, r "weights";
+            /// The column of the clusters of a clustered sandwich.
+            cluster / get_cluster: String, r "cluster";
+        }
+    }
+}
+
+impl Default for TwoPart {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Default for LogNormal {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// The relaxed strategy of [`TwoPart::stable`] and [`LogNormal::stable`]:
+/// from a ridge of `1e-3`, up to three retries.
+const STABLE_STRATEGY: FitStrategy = FitStrategy::Relaxed {
+    fallback_lambda: 1e-3,
+    max_retries: 3,
+};
+
+impl TwoPart {
+    /// A ridge of `1e-4` on both parts, with the relaxed strategy from a
+    /// ridge of `1e-3` and up to three retries.
+    #[must_use]
+    pub fn stable() -> Self {
+        Self::new()
+            .regularization(Regularization::Ridge { lambda: 1e-4 })
+            .strategy(STABLE_STRATEGY)
+    }
+
+    /// The controls of the fit.
+    pub(crate) const fn controls(&self) -> TwoPartOptions {
+        TwoPartOptions {
+            max_iterations: self.max_iterations,
+            tolerance: self.tolerance,
+            min_prevalence: self.min_prevalence,
+            regularization: self.regularization,
+            variance: self.variance,
+            separation: self.separation,
+            intercept_only_when_sparse: self.intercept_only_when_sparse,
+            strategy: self.strategy,
+        }
+    }
+
+    const fn roles(&self) -> Roles<'_> {
+        Roles {
+            outcome: match &self.outcome {
+                Some(outcome) => Some(outcome.as_str()),
+                None => None,
+            },
+            weights: self.weights.as_ref(),
+            cluster: match &self.cluster {
+                Some(cluster) => Some(cluster.as_str()),
+                None => None,
+            },
+            terms: &self.terms,
+            intercept: self.intercept,
+            missing: self.missing,
+        }
+    }
+
+    /// Fit the model to the columns of `data` its setters name.
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Failed`] with the error of [`fit_data`](Self::fit_data),
+    /// or with [`Error::Input`] when the outcome is not set, a column is
+    /// missing or of the wrong kind, or a null is met under
+    /// [`Missing::Error`].
+    pub fn fit(&self, data: &Table<'_>) -> Result<TwoPartFit, FitError<TwoPartFit, Error>> {
+        self.fit_counted(data, None)
+    }
+
+    /// Fit the model to the data given as numbers, the engine's path.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Input`] for a penalty outside its domain
+    /// ([`Regularization`]); [`Error::Unsupported`] for a model-based
+    /// covariance with sampling weights; [`Error::NoPositiveOutcome`] when no
+    /// outcome with a positive weight is positive; [`Error::Separation`] for
+    /// a logit without a finite estimate under [`SeparatedLogit::Refuse`];
+    /// [`Error::NotConverged`], [`Error::Saturated`], [`Error::NotFinite`]
+    /// or [`Error::Singular`] when a part fails and the strategy does not
+    /// recover it.
+    pub fn fit_data(&self, data: &CostData<'_>) -> Result<TwoPartFit, FitError<TwoPartFit, Error>> {
+        FitError::check(self.fit_unchecked(data)?, ORIGIN)
+    }
+
+    fn fit_unchecked(&self, data: &CostData<'_>) -> Result<TwoPartFit, Error> {
+        let fit = two_part::fit(data, &self.controls(), self.start.as_ref())?;
+        Ok(fit.with_level(self.level))
+    }
+
+    fn fit_counted(
+        &self,
+        data: &Table<'_>,
+        counts: Option<&[u32]>,
+    ) -> Result<TwoPartFit, FitError<TwoPartFit, Error>> {
+        let roles = self.roles();
+        let kept = roles.kept(data, counts)?;
+        let bound = roles.bind(kept.table(data), kept.counts(counts))?;
+        let names = bound.names();
+        let mut fit = self.fit_unchecked(&bound.view(&names)?)?;
+        fit.record_dropped(&kept);
+        FitError::check(fit, ORIGIN)
+    }
+}
+
+impl Tweedie {
+    /// The controls of the fit.
+    pub(crate) const fn controls(&self) -> TweedieOptions {
+        TweedieOptions {
+            max_iterations: self.max_iterations,
+            tolerance: self.tolerance,
+            l2_penalty: self.ridge,
+            variance: self.variance,
+            strategy: self.strategy,
+        }
+    }
+
+    const fn roles(&self) -> Roles<'_> {
+        Roles {
+            outcome: match &self.outcome {
+                Some(outcome) => Some(outcome.as_str()),
+                None => None,
+            },
+            weights: self.weights.as_ref(),
+            cluster: match &self.cluster {
+                Some(cluster) => Some(cluster.as_str()),
+                None => None,
+            },
+            terms: &self.terms,
+            intercept: self.intercept,
+            missing: self.missing,
+        }
+    }
+
+    /// Fit the model to the columns of `data` its setters name.
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Failed`] with the error of [`fit_data`](Self::fit_data),
+    /// or with [`Error::Input`] when the outcome is not set, a column is
+    /// missing or of the wrong kind, or a null is met under
+    /// [`Missing::Error`].
+    pub fn fit(&self, data: &Table<'_>) -> Result<TweedieFit, FitError<TweedieFit, Error>> {
+        self.fit_counted(data, None)
+    }
+
+    /// Fit the model to the data given as numbers, the engine's path.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Input`] for a power outside $[1, 2]$; [`Error::Unsupported`]
+    /// for a model-based covariance with sampling weights, and for a ridge on
+    /// a design whose first column is not a constant intercept;
+    /// [`Error::NotConverged`], [`Error::Saturated`], [`Error::NotFinite`]
+    /// or [`Error::Singular`] when the fit fails and the strategy does not
+    /// recover it.
+    pub fn fit_data(&self, data: &CostData<'_>) -> Result<TweedieFit, FitError<TweedieFit, Error>> {
+        FitError::check(self.fit_unchecked(data)?, ORIGIN)
+    }
+
+    fn fit_unchecked(&self, data: &CostData<'_>) -> Result<TweedieFit, Error> {
+        let fit = tweedie::fit(data, self.power, &self.controls(), self.start.as_deref())?;
+        Ok(fit.with_level(self.level))
+    }
+
+    fn fit_counted(
+        &self,
+        data: &Table<'_>,
+        counts: Option<&[u32]>,
+    ) -> Result<TweedieFit, FitError<TweedieFit, Error>> {
+        let roles = self.roles();
+        let kept = roles.kept(data, counts)?;
+        let bound = roles.bind(kept.table(data), kept.counts(counts))?;
+        let names = bound.names();
+        let mut fit = self.fit_unchecked(&bound.view(&names)?)?;
+        fit.record_dropped(&kept);
+        FitError::check(fit, ORIGIN)
+    }
+}
+
+impl LogNormal {
+    /// A ridge of `1e-4`, with the relaxed strategy from a ridge of `1e-3`
+    /// and up to three retries.
+    #[must_use]
+    pub fn stable() -> Self {
+        Self::new().ridge(1e-4).strategy(STABLE_STRATEGY)
+    }
+
+    /// The controls of the fit.
+    pub(crate) const fn controls(&self) -> LogNormalOptions {
+        LogNormalOptions {
+            l2_penalty: self.ridge,
+            variance: self.variance,
+            strategy: self.strategy,
+        }
+    }
+
+    const fn roles(&self) -> Roles<'_> {
+        Roles {
+            outcome: match &self.outcome {
+                Some(outcome) => Some(outcome.as_str()),
+                None => None,
+            },
+            weights: self.weights.as_ref(),
+            cluster: match &self.cluster {
+                Some(cluster) => Some(cluster.as_str()),
+                None => None,
+            },
+            terms: &self.terms,
+            intercept: self.intercept,
+            missing: self.missing,
+        }
+    }
+
+    /// Fit the model to the columns of `data` its setters name.
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Failed`] with the error of [`fit_data`](Self::fit_data),
+    /// or with [`Error::Input`] when the outcome is not set, a column is
+    /// missing or of the wrong kind, or a null is met under
+    /// [`Missing::Error`].
+    pub fn fit(&self, data: &Table<'_>) -> Result<LogNormalFit, FitError<LogNormalFit, Error>> {
+        self.fit_counted(data, None)
+    }
+
+    /// Fit the model to the data given as numbers, the engine's path.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Unsupported`] for sampling weights, for a model-based
+    /// covariance with them, and for a ridge on a design whose first column
+    /// is not a constant intercept; [`Error::NoPositiveOutcome`] without a
+    /// positive outcome; [`Error::NotFinite`] or [`Error::Singular`] when the
+    /// fit fails and the strategy does not recover it.
+    pub fn fit_data(
+        &self,
+        data: &CostData<'_>,
+    ) -> Result<LogNormalFit, FitError<LogNormalFit, Error>> {
+        FitError::check(self.fit_unchecked(data)?, ORIGIN)
+    }
+
+    fn fit_unchecked(&self, data: &CostData<'_>) -> Result<LogNormalFit, Error> {
+        let fit = lognormal::fit(data, &self.controls())?;
+        Ok(fit.with_level(self.level))
+    }
+
+    fn fit_counted(
+        &self,
+        data: &Table<'_>,
+        counts: Option<&[u32]>,
+    ) -> Result<LogNormalFit, FitError<LogNormalFit, Error>> {
+        let roles = self.roles();
+        let kept = roles.kept(data, counts)?;
+        let bound = roles.bind(kept.table(data), kept.counts(counts))?;
+        let names = bound.names();
+        let mut fit = self.fit_unchecked(&bound.view(&names)?)?;
+        fit.record_dropped(&kept);
+        FitError::check(fit, ORIGIN)
+    }
+}
+
+/// The [`Estimator`] of each specification: [`fit`](Estimator::fit) is the
+/// specification's own, and [`fit_resampled`](Estimator::fit_resampled)
+/// multiplies the weights by the resample counts.
+macro_rules! estimator {
+    ($spec:ty, $fit:ty) => {
+        impl Estimator for $spec {
+            type Fit = $fit;
+            type Error = Error;
+
+            fn fit(&self, data: &Table<'_>) -> Result<$fit, FitError<$fit, Error>> {
+                Self::fit(self, data)
+            }
+
+            fn fit_resampled(
+                &self,
+                data: &Table<'_>,
+                counts: &[u32],
+            ) -> Result<$fit, FitError<$fit, Error>> {
+                self.fit_counted(data, Some(counts))
+            }
+        }
+    };
+}
+
+estimator!(TwoPart, TwoPartFit);
+estimator!(Tweedie, TweedieFit);
+estimator!(LogNormal, LogNormalFit);

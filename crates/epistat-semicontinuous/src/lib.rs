@@ -5,38 +5,38 @@
 //! and the marginalised two-part model for panels, with model comparison and
 //! selection.
 //!
-//! | method | entry point | data | result |
+//! | method | specification | data | result |
 //! |---|---|---|---|
-//! | two-part model | [`two_part::fit`] | [`CostData`] | [`two_part::TwoPartModel`] |
-//! | Tweedie GLM | [`tweedie::fit`] | [`CostData`] | [`tweedie::TweedieModel`] |
-//! | log-normal with smearing | [`lognormal::fit`] | [`CostData`] | [`lognormal::LogNormalModel`] |
-//! | marginalised two-part model | [`mtp::fit`] | [`LongitudinalData`] | [`mtp::MtpModel`] |
-//! | comparison, cross-validation, selection | [`compare::compare`], [`compare::cross_validate`], [`compare::select`] | [`CostData`] | [`compare::ModelComparison`], [`compare::CrossValidation`], [`compare::Selection`] |
+//! | two-part model | [`TwoPart`] | a [`Table`](epistat_core::Table) | [`two_part::TwoPartFit`] |
+//! | Tweedie GLM | [`Tweedie`] | a [`Table`](epistat_core::Table) | [`tweedie::TweedieFit`] |
+//! | log-normal with smearing | [`LogNormal`] | a [`Table`](epistat_core::Table) | [`lognormal::LogNormalFit`] |
+//! | marginalised two-part model | [`mtp::Mtp`] | [`engine::LongitudinalData`] | [`mtp::MtpFit`] |
+//! | comparison, cross-validation, selection | [`compare::Compare`], [`compare::CrossValidate`], [`compare::select`] | [`engine::CostData`] | [`compare::ModelComparison`], [`compare::CrossValidation`], [`compare::Selection`] |
 //!
-//! Each module explains its method. The data views check their columns once
-//! ([`data`]); a bootstrap builds the view of the full sample once and refits it
-//! under many weight columns with [`CostData::with_weights`], or, for designs of
-//! indicator columns, with the compact designs of [`prepared`], a supported API
-//! for bootstraps that refit one design many times. Every function returns
-//! the one [`Error`].
+//! Each module explains its method. A specification names the columns of
+//! the table it reads, the outcome, the weights and the clusters, and the
+//! covariates as [`Terms`](epistat_linalg::design::Terms); `fit` reads them
+//! and fits. The [`engine`] holds the data given as numbers, which
+//! `fit_data` takes, and the compact designs a bootstrap refits under many
+//! weight columns. Every function returns the one [`Error`].
 //!
 //! The [`prelude`] holds the names a first program needs. A two-part model of
-//! a cost with zeros, its coefficient tables and its mean prediction:
+//! a cost with zeros and its coefficient tables:
 //!
 //! ```
 //! use epistat_semicontinuous::prelude::*;
 //!
-//! let n = 40;
-//! let x = Mat::from_fn(n, 2, |i, j| if j == 0 { 1.0 } else { i as f64 / 10.0 });
-//! let y: Vec<f64> = (0..n)
-//!     .map(|i| if i % 4 == 0 { 0.0 } else { 1.0 + 0.1 * i as f64 })
+//! let age: Vec<f64> = (0..40).map(|i| f64::from(i) / 10.0).collect();
+//! let cost: Vec<f64> = (0..40)
+//!     .map(|i| if i % 4 == 0 { 0.0 } else { 1.0 + 0.1 * f64::from(i) })
 //!     .collect();
-//! let data = CostData::builder(x.as_ref(), &y).build()?;
-//! let model = two_part::fit(&data, &TwoPartOptions::default(), None)?;
-//! let odds_ratios = model.logit.tidy()?.exp().expect("log odds ratios");
-//! assert!(odds_ratios.get("x1").is_some());
-//! let mean = model.predict_mean(x.as_ref(), None)?;
-//! assert!(mean > 0.0);
+//! let data = Table::builder().f64("age", &age).f64("cost", &cost).build()?;
+//! let fit = TwoPart::new()
+//!     .outcome("cost")
+//!     .terms(Terms::new().numeric("age"))
+//!     .fit(&data)?;
+//! let odds_ratios = fit.logit.tidy()?.exp().expect("log odds ratios");
+//! assert!(odds_ratios.get("age").is_some());
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
@@ -44,13 +44,13 @@
 //!
 //! | R | epistat |
 //! |---|---|
-//! | `glm(y > 0 ~ x, family = binomial)` and `glm(y ~ x, family = Gamma(link = "log"), subset = y > 0)` | [`two_part::fit`]`(&data, &`[`TwoPartOptions`](two_part::TwoPartOptions)`::default(), None)`, the parts in `logit` and `gamma` |
-//! | `glm(y ~ x, family = statmod::tweedie(var.power = p, link.power = 0))` | [`tweedie::fit`]`(&data, p, &`[`TweedieOptions`](tweedie::TweedieOptions)`::default(), None, None)` |
-//! | `lm(log(y) ~ x, subset = y > 0)` with Duan's smearing | [`lognormal::fit`]`(&data, &`[`LogNormalOptions`](lognormal::LogNormalOptions)`::default())` |
-//! | `glm(..., weights = w)`, `sandwich::vcovCL(fit, cluster = g, type = "HC0")` | [`CostDataBuilder::weights`] with [`CaseWeights`](epistat_core::CaseWeights), [`CostDataBuilder::clusters`] and [`Variance`] |
-//! | `glmnet::glmnet(x, y, alpha, lambda)` in each part | [`Regularization`](two_part::Regularization) in the options |
+//! | `glm(y > 0 ~ x, family = binomial)` and `glm(y ~ x, family = Gamma(link = "log"), subset = y > 0)` | [`TwoPart::new`]`().outcome("y").terms(..).fit(&data)`, the parts in `logit` and `gamma` |
+//! | `glm(y ~ x, family = statmod::tweedie(var.power = p, link.power = 0))` | [`Tweedie::new`]`(p).outcome("y").terms(..).fit(&data)` |
+//! | `lm(log(y) ~ x, subset = y > 0)` with Duan's smearing | [`LogNormal::new`]`().outcome("y").terms(..).fit(&data)` |
+//! | `glm(..., weights = w, start = s)`, `sandwich::vcovCL(fit, cluster = g, type = "HC0")` | [`TwoPart::weights`] with [`Weights`](epistat_core::Weights), [`TwoPart::start`], [`TwoPart::cluster`] and [`Variance`] |
+//! | `glmnet::glmnet(x, y, alpha, lambda)` in each part | [`TwoPart::regularization`] with [`Regularization`](two_part::Regularization) |
 //! | `AIC(fit)`, `BIC(fit)`, cross-validation with `caret` | [`compare::compare`], [`compare::cross_validate`], [`compare::select`] |
-//! | `brms::brm(bf(y ~ x, hu ~ x), family = hurdle_lognormal())` with subject effects | [`mtp::fit`] on a [`LongitudinalData`] |
+//! | `brms::brm(bf(y ~ x, hu ~ x), family = hurdle_lognormal())` with subject effects | [`mtp::Mtp::fit_data`] on a [`engine::LongitudinalData`] |
 //!
 //! # Results
 //!
@@ -87,10 +87,11 @@
 //! two-part model on clustered data too, computed no covariance for the
 //! Tweedie and log-normal fits unless the sandwich was asked for, replaced a
 //! logit whose smaller class had no more rows than the design has columns by
-//! the intercept-only model without an error, and cut the cross-validation folds from rows. The defaults here are
-//! [`Variance::Auto`], [`Separation::Refuse`](two_part::Separation::Refuse)
-//! and [`FoldRule::Clusters`](compare::FoldRule::Clusters). Each earlier
-//! choice is an explicit setting:
+//! the intercept-only model without an error, and cut the cross-validation
+//! folds from rows. The defaults here are [`Variance::Auto`],
+//! [`SeparatedLogit::Refuse`](two_part::SeparatedLogit::Refuse) and
+//! [`FoldRule::Clusters`](compare::FoldRule::Clusters). Each earlier choice
+//! is an explicit setting:
 //!
 //! ```
 //! use epistat_semicontinuous::prelude::*;
@@ -104,53 +105,44 @@
 //! let clusters: Vec<u32> = (0..n as u32).map(|i| i / 3).collect();
 //! let data = CostData::builder(x.as_ref(), &y).clusters(&clusters).build()?;
 //!
-//! let two_part_options = TwoPartOptions {
-//!     variance: Variance::ModelBased,
-//!     separation: Separation::InterceptOnly,
-//!     intercept_only_when_sparse: true,
-//!     ..TwoPartOptions::default()
-//! };
-//! let tweedie_options = TweedieOptions {
-//!     variance: Variance::None,
-//!     ..TweedieOptions::default()
-//! };
-//! let lognormal_options = LogNormalOptions {
-//!     variance: Variance::None,
-//!     ..LogNormalOptions::default()
-//! };
-//! let compare_options = CompareOptions {
-//!     two_part: two_part_options,
-//!     tweedie: tweedie_options,
-//!     lognormal: lognormal_options,
-//!     fold_rule: FoldRule::Rows,
-//!     ..CompareOptions::new(Seed(42))
-//! };
+//! let two_part = TwoPart::new()
+//!     .variance(Variance::ModelBased)
+//!     .separation(SeparatedLogit::InterceptOnly)
+//!     .intercept_only_when_sparse(true);
+//! let tweedie = Tweedie::new(1.5).variance(Variance::None);
+//! let lognormal = LogNormal::new().variance(Variance::None);
+//! let comparison = Compare::new(Seed(42))
+//!     .two_part(two_part.clone())
+//!     .tweedie(tweedie.clone())
+//!     .lognormal(lognormal)
+//!     .fold_rule(FoldRule::Rows);
 //!
-//! let model = two_part::fit(&data, &two_part_options, None)?;
-//! assert_eq!(model.report.variance, Some(VarianceKind::ModelBased));
-//! let tweedie = tweedie::fit(&data, 1.5, &tweedie_options, None)?;
+//! let fit = two_part.fit_data(&data)?;
+//! assert_eq!(fit.report.variance, Some(VarianceKind::ModelBased));
+//! let tweedie = tweedie.fit_data(&data)?;
 //! assert!(tweedie.covariance.is_none());
-//! let comparison = compare::compare(&data, &compare_options)?;
+//! let comparison = compare::compare(&data, &comparison)?;
 //! assert!(!comparison.in_sample.is_empty());
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
-//! [`CrossValidationOptions`](compare::CrossValidationOptions) takes the same
-//! `fold_rule` and fit options. These settings give the earlier choices, not
-//! always the earlier numbers, since some estimates were corrected. With
-//! sampling weights the model-based covariance is refused, so no setting gives
-//! the earlier one there.
+//! [`CrossValidate`](compare::CrossValidate) takes the same `fold_rule` and
+//! model controls. These settings give the earlier choices, not always the
+//! earlier numbers, since some estimates were corrected. With sampling
+//! weights the model-based covariance is refused, so no setting gives the
+//! earlier one there.
 
+mod bind;
 pub mod compare;
 pub mod counterfactual;
-pub mod data;
+mod data;
 mod error;
 mod fit;
 mod glm_part;
 pub mod lognormal;
 pub mod mtp;
 mod newton;
-pub mod prepared;
+mod prepared;
 pub mod preprocess;
 mod tidy;
 pub mod tweedie;
@@ -159,13 +151,32 @@ mod variance;
 
 mod covariance;
 mod matrix_ops;
+mod spec;
 pub(crate) mod utils;
 
 pub(crate) use data::check_columns;
-pub use data::{CostData, CostDataBuilder, LongitudinalData, LongitudinalDataBuilder};
 pub use error::Error;
 pub use fit::{AttemptDiagnostics, AttemptOutcome, FitMetadata, FitStrategy, Model, SolverKind};
+pub use spec::{LogNormal, Tweedie, TwoPart};
 pub use variance::Variance;
+
+/// The data given as numbers, which the specifications' `fit_data` takes,
+/// and the compact designs a bootstrap refits under many weight columns.
+///
+/// [`CostData`](engine::CostData) and
+/// [`LongitudinalData`](engine::LongitudinalData) check their columns once;
+/// [`CostData::with_weights`](engine::CostData::with_weights) refits the
+/// view of the full sample under another weight column. The prepared
+/// designs read a design of indicator columns once into a compact form and
+/// refit it under many weight columns, in batches of [`BATCH`](engine::BATCH)
+/// at a time. They have no promise beyond that of the crate's version.
+pub mod engine {
+    pub use crate::data::{CostData, CostDataBuilder, LongitudinalData, LongitudinalDataBuilder};
+    pub use crate::prepared::{
+        BATCH, MAX_COLUMNS, PreparedGammaDesign, PreparedGammaFit, PreparedPredictionDesign,
+        PreparedScratch, PreparedTwoPartDesign, PreparedTwoPartFit,
+    };
+}
 
 // Types of other crates that the public signatures name, so that a caller
 // needs no second dependency, and no second version of one, to use them.
@@ -176,33 +187,35 @@ pub use epistat_glm::Error as GlmError;
 pub use epistat_linalg::Error as LinalgError;
 pub use epistat_stats::Error as StatsError;
 
-/// The names a first program needs: the data views and their builders, the
-/// entry modules with their options and models, and the `epistat_core` and
-/// faer types their signatures use.
+/// The names a first program needs: the specifications and their choices,
+/// the fits, the engine's data views, and the `epistat_core`, linalg and faer
+/// types their signatures use.
 ///
 /// ```
 /// use epistat_semicontinuous::prelude::*;
 ///
-/// let x = Mat::from_fn(12, 2, |i, j| if j == 0 { 1.0 } else { (i % 4) as f64 });
+/// let x: Vec<f64> = (0..12).map(|i| f64::from(i % 4)).collect();
 /// let y = [0.0, 2.0, 3.5, 4.0, 0.0, 1.5, 3.0, 5.0, 0.0, 2.5, 0.0, 4.5];
-/// let data = CostData::builder(x.as_ref(), &y).build()?;
-/// let model = lognormal::fit(&data, &LogNormalOptions::default())?;
-/// assert_eq!(model.coefficients.len(), 2);
+/// let data = Table::builder().f64("x", &x).f64("y", &y).build()?;
+/// let fit = LogNormal::new().outcome("y").terms(Terms::new().numeric("x")).fit(&data)?;
+/// assert_eq!(fit.coefficients.len(), 2);
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub mod prelude {
-    pub use crate::compare::{self, CompareOptions, CrossValidationOptions, FoldRule};
-    pub use crate::lognormal::{self, LogNormalModel, LogNormalOptions};
-    pub use crate::mtp::{self, MtpModel, MtpOptions};
-    pub use crate::tweedie::{self, TweedieModel, TweedieOptions};
+    pub use crate::compare::{self, Compare, CrossValidate, FoldRule};
+    pub use crate::engine::{CostData, CostDataBuilder, LongitudinalData, LongitudinalDataBuilder};
+    pub use crate::lognormal::{self, LogNormalFit};
+    pub use crate::mtp::{self, Mtp, MtpFit};
+    pub use crate::tweedie::{self, TweedieFit};
     pub use crate::two_part::{
-        self, PartFit, Regularization, Separation, TwoPartModel, TwoPartOptions,
+        self, PartFit, Regularization, SeparatedLogit, TwoPartFit, TwoPartWarmStart,
     };
-    pub use crate::{
-        CostData, CostDataBuilder, FitStrategy, LongitudinalData, LongitudinalDataBuilder, Model,
-        Variance,
+    pub use crate::{FitStrategy, LogNormal, Model, Tweedie, TwoPart, Variance};
+    pub use epistat_core::{
+        CaseWeights, Coefficients, Covariance, FitError, Fitted, Level, Missing, Seed, Table, Tidy,
+        Weights,
     };
-    pub use epistat_core::{CaseWeights, Coefficients, Covariance, Level, Seed, Tidy};
+    pub use epistat_linalg::design::{Intercept, Terms};
     pub use epistat_linalg::{Mat, MatRef};
 }
 

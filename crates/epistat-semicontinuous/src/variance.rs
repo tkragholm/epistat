@@ -29,6 +29,8 @@ use crate::data::CostData;
 /// retries a failed factorisation with a ridge growing from `1e-10`.
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum Variance {
     /// The sandwich when the data carry clusters or sampling weights, the
     /// model-based covariance otherwise.

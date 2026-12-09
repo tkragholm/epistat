@@ -4,6 +4,8 @@ use epistat_stats::dist::gamma::ln_gamma;
 
 /// Hyperparameters for the correlated MTP prior set.
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(deny_unknown_fields))]
 pub struct MtpPriors {
     /// Variance for Normal(0, variance) prior on binary coefficients.
     pub alpha_variance: f64,

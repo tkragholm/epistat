@@ -4,8 +4,9 @@ use epistat_core::{Bootstrap, CaseWeights, Interval, Level, Matrix, WeightKind};
 use epistat_inference::interval::{Percentile, percentile};
 use epistat_rng::Stream;
 
-use super::{TwoPartOptions, fit_two_part_weighted};
+use super::fit_two_part_weighted;
 use crate::Error;
+use crate::TwoPart;
 use crate::data::CostData;
 use crate::matrix_ops::select_rows_ref;
 use crate::utils::usize_to_f64;
@@ -42,7 +43,7 @@ pub struct BootstrapSummary {
 ///
 /// Replicate `r` draws `n` rows with replacement from one
 /// [`Stream`](epistat_rng::Stream) seeded with `draws.seed`, the replicates
-/// drawn in turn, and fits them with `options` and the weights of the drawn
+/// drawn in turn, and fits them with the controls of `model` and the weights of the drawn
 /// rows, without the strategy's retries and without covariances. A replicate
 /// that does not converge, saturates or gives values that are not finite is
 /// skipped when `max_failures` is given, and the bootstrap fails once more
@@ -56,7 +57,7 @@ pub struct BootstrapSummary {
 /// or the error of a replicate that cannot be skipped.
 pub fn bootstrap(
     data: &CostData<'_>,
-    options: &TwoPartOptions,
+    model: &TwoPart,
     draws: Bootstrap,
     max_failures: Option<usize>,
 ) -> Result<BootstrapDraws, Error> {
@@ -68,7 +69,7 @@ pub fn bootstrap(
             what: "clusters in a row bootstrap",
         });
     }
-    let options = *options;
+    let options = model.controls();
     let inference = Variance::None.resolve(data)?;
     let (x, y) = (data.x(), data.y());
     let n = data.n_rows();

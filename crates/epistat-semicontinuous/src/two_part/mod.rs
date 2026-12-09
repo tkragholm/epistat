@@ -35,7 +35,7 @@
 //! as given. A constant indicator has no finite logit, and neither has an
 //! unpenalised logit whose classes the covariates separate
 //! ([`epistat_glm::separation`]); the fit refuses both unless
-//! [`Separation::InterceptOnly`] asks for the intercept-only prevalence
+//! [`SeparatedLogit::InterceptOnly`] asks for the intercept-only prevalence
 //! model. A penalty on the slopes keeps the estimate finite under separation,
 //! so a penalised logit is fitted with its covariates. Without a warm start the gamma part starts from the intercept-only
 //! model, `ln` of the weighted mean of the positive outcomes, rather than at
@@ -114,11 +114,13 @@ use std::collections::BTreeSet;
 ///
 /// Every penalty leaves the first column, the intercept, unpenalised, as
 /// glm's ridge and glmnet do; a penalty on a design whose first column is not
-/// constant is refused with [`Error::Unsupported`]. [`fit`] refuses a penalty
+/// constant is refused with [`Error::Unsupported`]. [`TwoPart::fit`](crate::TwoPart::fit) refuses a penalty
 /// that is negative or not finite, an elastic-net mixing share outside
 /// `[0, 1]` and a prior scale that is not positive.
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum Regularization {
     /// No penalty.
     None,
@@ -178,7 +180,7 @@ impl Regularization {
     }
 }
 
-/// What [`fit`] does with a logit part that has no finite estimate.
+/// What a two-part fit does with a logit part that has no finite estimate.
 ///
 /// A constant indicator has no logit to fit. Without a penalty
 /// ([`Regularization`]) neither has one whose classes the covariates separate:
@@ -189,7 +191,9 @@ impl Regularization {
 /// has a finite estimate there and is fitted.
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum Separation {
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+pub enum SeparatedLogit {
     /// Refuse the fit with [`Error::Separation`].
     #[default]
     Refuse,
@@ -201,13 +205,13 @@ pub enum Separation {
     InterceptOnly,
 }
 
-/// The options of [`fit`].
+/// The controls of a fit, from [`TwoPart`](crate::TwoPart).
 ///
 /// The defaults are those of R's `glm.control` (`epsilon` is `tolerance`),
 /// except `maxit`, `max_iterations`, at 50 rather than R's 25, since a
 /// near-separated logit takes more steps.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct TwoPartOptions {
+pub(crate) struct TwoPartOptions {
     /// The most IRLS iterations of each part.
     pub max_iterations: usize,
     /// The relative change of the deviance below which a part has converged,
@@ -217,7 +221,7 @@ pub struct TwoPartOptions {
     /// iteration up to `max_iterations`. Below about `1e-13` that change may
     /// not be reached in rounding.
     pub tolerance: f64,
-    /// The intercept-only prevalence of [`Separation::InterceptOnly`] is kept
+    /// The intercept-only prevalence of [`SeparatedLogit::InterceptOnly`] is kept
     /// in `[min_prevalence, 1 - min_prevalence]`.
     pub min_prevalence: f64,
     /// The penalty.
@@ -227,7 +231,7 @@ pub struct TwoPartOptions {
     pub variance: Variance,
     /// What a logit without a finite estimate does; refused by default, as
     /// R's `glm` warns that fitted probabilities of 0 or 1 occurred.
-    pub separation: Separation,
+    pub separation: SeparatedLogit,
     /// Whether a logit whose smaller class has no more rows than the design
     /// has columns is replaced by the intercept-only prevalence model
     /// ([`InterceptOnly::Sparse`]), whatever `separation` says: so few rows do
@@ -246,25 +250,9 @@ impl Default for TwoPartOptions {
             min_prevalence: 1e-6,
             regularization: Regularization::None,
             variance: Variance::Auto,
-            separation: Separation::Refuse,
+            separation: SeparatedLogit::Refuse,
             intercept_only_when_sparse: false,
             strategy: FitStrategy::Strict,
-        }
-    }
-}
-
-impl TwoPartOptions {
-    /// A ridge of 1e-4 on both parts, with the relaxed strategy from a ridge
-    /// of 1e-3 and up to three retries.
-    #[must_use]
-    pub fn stable_defaults() -> Self {
-        Self {
-            regularization: Regularization::Ridge { lambda: 1e-4 },
-            strategy: FitStrategy::Relaxed {
-                fallback_lambda: 1e-3,
-                max_retries: 3,
-            },
-            ..Self::default()
         }
     }
 }
@@ -292,7 +280,7 @@ pub enum InterceptOnly {
         columns: usize,
     },
     /// The smaller class has `minority` rows, no more than the `columns` of
-    /// the design, and [`TwoPartOptions::intercept_only_when_sparse`] is set.
+    /// the design, and [`TwoPart::intercept_only_when_sparse`](crate::TwoPart::intercept_only_when_sparse) is set.
     Sparse {
         /// The rows of the smaller class.
         minority: usize,
@@ -303,8 +291,8 @@ pub enum InterceptOnly {
 
 impl InterceptOnly {
     /// Whether `separation` refuses a logit without an estimate for this reason.
-    pub(crate) fn is_refused(self, separation: Separation) -> bool {
-        separation == Separation::Refuse && !matches!(self, Self::Sparse { .. })
+    pub(crate) fn is_refused(self, separation: SeparatedLogit) -> bool {
+        separation == SeparatedLogit::Refuse && !matches!(self, Self::Sparse { .. })
     }
 }
 
@@ -426,7 +414,7 @@ impl core::fmt::Display for PartFit {
 /// A fitted two-part model.
 #[non_exhaustive]
 #[derive(Debug, Clone)]
-pub struct TwoPartModel {
+pub struct TwoPartFit {
     /// The logit part, `Pr(y > 0)`.
     pub logit: PartFit,
     /// The gamma part with log link, `E[y | y > 0]`.
@@ -436,7 +424,28 @@ pub struct TwoPartModel {
     diagnostics: Diagnostics,
 }
 
-impl Fitted for TwoPartModel {
+impl TwoPartFit {
+    /// The fit with the level of the coefficient tables of both parts.
+    pub(crate) const fn with_level(mut self, level: Level) -> Self {
+        self.logit.level = level;
+        self.gamma.level = level;
+        self
+    }
+
+    /// The rows the table door left out, recorded in the diagnostics of the
+    /// fit and of both parts.
+    pub(crate) fn record_dropped(&mut self, kept: &crate::bind::Kept<'_>) {
+        for diagnostics in [
+            &mut self.diagnostics,
+            &mut self.logit.diagnostics,
+            &mut self.gamma.diagnostics,
+        ] {
+            *diagnostics = kept.record(core::mem::take(diagnostics));
+        }
+    }
+}
+
+impl Fitted for TwoPartFit {
     type Error = Error;
 
     /// The convergence of both parts together, and separation where the
@@ -463,7 +472,7 @@ impl Fitted for TwoPartModel {
     }
 }
 
-impl core::fmt::Display for TwoPartModel {
+impl core::fmt::Display for TwoPartFit {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         writeln!(f, "Two-part model")?;
         writeln!(f, "{}", self.logit)?;
@@ -490,8 +499,8 @@ pub struct TwoPartReport {
     /// Fit metadata of the two parts together.
     pub meta: FitMetadata,
     /// Why the logit part is the intercept-only prevalence model, `None` when
-    /// it was fitted. Only [`Separation::InterceptOnly`] and
-    /// [`TwoPartOptions::intercept_only_when_sparse`] give one.
+    /// it was fitted. Only [`SeparatedLogit::InterceptOnly`] and
+    /// [`TwoPart::intercept_only_when_sparse`](crate::TwoPart::intercept_only_when_sparse) give one.
     pub logit_intercept_only: Option<InterceptOnly>,
     /// The covariance of both parts, `None` when none was computed.
     pub variance: Option<VarianceKind>,
@@ -502,7 +511,7 @@ pub struct TwoPartReport {
     pub attempts: Vec<AttemptDiagnostics>,
 }
 
-impl TwoPartModel {
+impl TwoPartFit {
     /// The mean of the predicted outcome over the rows of `x`, without forming the
     /// predictions.
     ///
@@ -554,7 +563,7 @@ impl TwoPartModel {
     }
 }
 
-impl Model for TwoPartModel {
+impl Model for TwoPartFit {
     type Prediction = TwoPartPrediction;
     type Report = TwoPartReport;
 
@@ -587,7 +596,8 @@ impl Model for TwoPartModel {
 /// for a bootstrap replicate: a replicate converges from them to the same
 /// optimum in fewer iterations. Coefficients of the wrong length are not
 /// used, and that part starts cold.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct TwoPartWarmStart {
     /// Logit coefficients.
     pub logit: Vec<f64>,
@@ -595,8 +605,8 @@ pub struct TwoPartWarmStart {
     pub gamma: Vec<f64>,
 }
 
-impl From<&TwoPartModel> for TwoPartWarmStart {
-    fn from(model: &TwoPartModel) -> Self {
+impl From<&TwoPartFit> for TwoPartWarmStart {
+    fn from(model: &TwoPartFit) -> Self {
         Self {
             logit: model.logit.coefficients.clone(),
             gamma: model.gamma.coefficients.clone(),
@@ -617,14 +627,14 @@ impl From<&TwoPartModel> for TwoPartWarmStart {
 /// [`Error::Unsupported`] for a model-based covariance with sampling weights;
 /// [`Error::NoPositiveOutcome`] when no outcome with a positive weight is
 /// positive; [`Error::Separation`] for a logit without a finite estimate
-/// under [`Separation::Refuse`]; [`Error::NotConverged`], [`Error::Saturated`],
+/// under [`SeparatedLogit::Refuse`]; [`Error::NotConverged`], [`Error::Saturated`],
 /// [`Error::NotFinite`] or [`Error::Singular`] when a part fails and the
 /// strategy does not recover it.
-pub fn fit(
+pub(crate) fn fit(
     data: &CostData<'_>,
     options: &TwoPartOptions,
     warm: Option<&TwoPartWarmStart>,
-) -> Result<TwoPartModel, Error> {
+) -> Result<TwoPartFit, Error> {
     let options = *options;
     options.regularization.check()?;
     let inference = options.variance.resolve(data)?;
@@ -687,7 +697,7 @@ pub(crate) fn fit_two_part_weighted(
     options: TwoPartOptions,
     inference: Inference,
     warm: Option<&TwoPartWarmStart>,
-) -> Result<TwoPartModel, Error> {
+) -> Result<TwoPartFit, Error> {
     let p = x.ncols();
     let is_positive: Vec<f64> = y.iter().map(|&v| f64::from(v > 0.0)).collect();
     let logit = fit_logit(
@@ -788,9 +798,9 @@ pub(crate) fn fit_two_part_weighted(
         ..FitMetadata::default()
     };
     // The intercept-only replacement of a separated logit is the choice of
-    // `Separation::InterceptOnly`, recorded as accepted separation.
+    // `SeparatedLogit::InterceptOnly`, recorded as accepted separation.
     let separated = matches!(logit_intercept_only, Some(InterceptOnly::Separable { .. }));
-    let accepted = if options.separation == Separation::InterceptOnly {
+    let accepted = if options.separation == SeparatedLogit::InterceptOnly {
         Acceptances::none().with_policy(FitPolicy::strict().accept_separation())
     } else {
         Acceptances::none()
@@ -831,11 +841,8 @@ pub(crate) fn fit_two_part_weighted(
         attempts: Vec::new(),
     };
 
-    let diagnostics = with_separation(
-        crate::tidy::diagnostics(&report.meta, accepted),
-        separated,
-    );
-    Ok(TwoPartModel {
+    let diagnostics = with_separation(crate::tidy::diagnostics(&report.meta, accepted), separated);
+    Ok(TwoPartFit {
         logit: part(Part::Logit, &logit, cov_logit, y.len()),
         gamma: part(Part::Gamma, &gamma, cov_gamma, positive_indices.len()),
         report,
@@ -924,14 +931,14 @@ mod tests {
     use epistat_core::{Bootstrap, CaseWeights, Matrix, Seed};
     use rstest::rstest;
 
-    fn fitted(x: &Mat<f64>, y: &[f64], options: TwoPartOptions) -> TwoPartModel {
+    fn fitted(x: &Mat<f64>, y: &[f64], options: TwoPartOptions) -> TwoPartFit {
         let data = CostData::builder(x.as_ref(), y).build().expect("data");
         fit(&data, &options, None).expect("fit")
     }
 
     fn intercept_only() -> TwoPartOptions {
         TwoPartOptions {
-            separation: Separation::InterceptOnly,
+            separation: SeparatedLogit::InterceptOnly,
             ..TwoPartOptions::default()
         }
     }
@@ -1176,7 +1183,7 @@ mod tests {
         );
         let y: Vec<f64> = (0..n).map(|i| 10.0 + usize_to_f64(i)).collect();
         let options = TwoPartOptions {
-            separation: Separation::InterceptOnly,
+            separation: SeparatedLogit::InterceptOnly,
             ..TwoPartOptions::stable_defaults()
         };
         let model = fitted(&x, &y, options);

@@ -69,14 +69,15 @@ use rayon::prelude::*;
 use crate::data::{CostData, column};
 use crate::fit::Model;
 use crate::lognormal::{
-    LogNormalModel, LogNormalOptions, log_likelihood as lognormal_log_likelihood,
+    LogNormalFit, LogNormalOptions, log_likelihood as lognormal_log_likelihood,
 };
 use crate::matrix_ops::{select_rows_ref, select_values_ref};
+use crate::spec::{LogNormal, Tweedie, TwoPart};
 use crate::tweedie::{
-    TweedieModel, TweedieOptions, deviance as tweedie_deviance, fit_tweedie,
+    TweedieFit, TweedieOptions, deviance as tweedie_deviance, fit_tweedie,
     quasi_log_likelihood as tweedie_quasi_log_likelihood,
 };
-use crate::two_part::{TwoPartModel, TwoPartOptions, log_likelihood as two_part_log_likelihood};
+use crate::two_part::{TwoPartFit, log_likelihood as two_part_log_likelihood};
 use crate::utils::column_mat;
 use crate::variance::Variance;
 use crate::{Error, lognormal, tweedie, two_part};
@@ -171,6 +172,8 @@ pub enum Likelihood {
 /// How [`cross_validate`] cuts its folds.
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum FoldRule {
     /// Whole clusters to folds when the data carry clusters, rows otherwise.
     #[default]
@@ -217,7 +220,7 @@ pub struct TweedieCandidate {
     /// The Tweedie power.
     pub power: f64,
     /// The fitted model.
-    pub model: TweedieModel,
+    pub model: TweedieFit,
     /// In-sample metrics.
     pub metrics: ModelFitMetrics,
     /// Information criteria from the quasi-likelihood.
@@ -229,7 +232,7 @@ pub struct TweedieCandidate {
 #[derive(Debug, Clone)]
 pub struct LogNormalCandidate {
     /// The fitted model.
-    pub model: LogNormalModel,
+    pub model: LogNormalFit,
     /// In-sample metrics on the positive outcomes, `None` without one.
     pub metrics: Option<ModelFitMetrics>,
     /// Information criteria on the positive outcomes.
@@ -251,65 +254,57 @@ pub struct TweedieCvCandidate {
 #[derive(Debug, Clone, Default)]
 pub struct ComparisonModels {
     /// The two-part model.
-    pub two_part: Option<TwoPartModel>,
+    pub two_part: Option<TwoPartFit>,
     /// The two-part model with the elastic-net options, when they were given.
-    pub two_part_elastic_net: Option<TwoPartModel>,
+    pub two_part_elastic_net: Option<TwoPartFit>,
     /// The Tweedie model at the comparison's power.
-    pub tweedie: Option<TweedieModel>,
+    pub tweedie: Option<TweedieFit>,
     /// The log-normal model.
-    pub lognormal: Option<LogNormalModel>,
+    pub lognormal: Option<LogNormalFit>,
 }
 
-/// The options of [`compare`].
-///
-/// No default: the seed of the fold assignment is the caller's.
-#[derive(Debug, Clone, PartialEq)]
-pub struct CompareOptions {
-    /// The Tweedie powers to fit. The comparison's Tweedie model takes 1.5
-    /// when listed, else the first.
-    pub tweedie_powers: Vec<f64>,
-    /// Options of the two-part fit.
-    pub two_part: TwoPartOptions,
-    /// Options of a second two-part fit with an elastic-net penalty.
-    pub two_part_elastic_net: Option<TwoPartOptions>,
-    /// Options of the Tweedie fits at the comparison's power and in the
-    /// cross-validation.
-    pub tweedie: TweedieOptions,
-    /// Options of the log-normal fit.
-    pub lognormal: LogNormalOptions,
-    /// The number of folds of the cross-validation, at least 2 and at most
-    /// the number of units, rows or clusters, which are dealt to the folds in
-    /// a random order.
-    pub folds: usize,
-    /// How the folds are cut.
-    pub fold_rule: FoldRule,
-    /// The seed of the fold assignment.
-    pub seed: Seed,
-    /// Whether to fit the two-part model.
-    pub include_two_part: bool,
-    /// Whether to fit the Tweedie model.
-    pub include_tweedie: bool,
-    /// Whether to fit the log-normal model.
-    pub include_lognormal: bool,
-}
-
-impl CompareOptions {
-    /// Powers 1.2, 1.5 and 1.8, default fits, five folds of whole clusters
-    /// assigned from `seed`, every model included.
-    #[must_use]
-    pub fn new(seed: Seed) -> Self {
-        Self {
-            tweedie_powers: vec![1.2, 1.5, 1.8],
-            two_part: TwoPartOptions::default(),
-            two_part_elastic_net: None,
-            tweedie: TweedieOptions::default(),
-            lognormal: LogNormalOptions::default(),
-            folds: 5,
-            fold_rule: FoldRule::Clusters,
-            seed,
-            include_two_part: true,
-            include_tweedie: true,
-            include_lognormal: true,
+epistat_core::spec! {
+    /// A comparison of the two-part, Tweedie and log-normal models of one
+    /// cost by [`compare`]: in-sample metrics, information criteria and
+    /// cross-validated metrics over folds dealt from a seed.
+    ///
+    /// The seed has no default; the controls of each model are those of
+    /// its specification, whose roles and starting values the comparison
+    /// does not read. Each Tweedie fit takes its power from
+    /// [`tweedie_powers`](Self::tweedie_powers), the comparison's model
+    /// 1.5 when listed, else the first.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct Compare {
+        required {
+            /// The seed of the fold assignment.
+            seed / get_seed: Seed, r "seed";
+        }
+        optional {
+            /// The Tweedie powers to fit.
+            tweedie_powers / get_tweedie_powers: Vec<f64> = vec![1.2, 1.5, 1.8], r _;
+            /// The controls of the two-part fit.
+            two_part / get_two_part: TwoPart = TwoPart::new(), r _;
+            /// The controls of the Tweedie fits.
+            tweedie / get_tweedie: Tweedie = Tweedie::new(1.5), r _;
+            /// The controls of the log-normal fit.
+            lognormal / get_lognormal: LogNormal = LogNormal::new(), r _;
+            /// The number of folds, at least 2 and at most the number of
+            /// units, rows or clusters, which are dealt to the folds in a
+            /// random order.
+            folds / get_folds: usize = 5, r "K";
+            /// How the folds are cut.
+            fold_rule / get_fold_rule: FoldRule = FoldRule::Clusters, r _;
+            /// Whether to fit the two-part model.
+            include_two_part / get_include_two_part: bool = true, r _;
+            /// Whether to fit the Tweedie model.
+            include_tweedie / get_include_tweedie: bool = true, r _;
+            /// Whether to fit the log-normal model.
+            include_lognormal / get_include_lognormal: bool = true, r _;
+        }
+        maybe {
+            /// The controls of a second two-part fit with an elastic-net
+            /// penalty.
+            two_part_elastic_net / get_two_part_elastic_net: TwoPart, r _;
         }
     }
 }
@@ -355,46 +350,38 @@ pub struct ModelComparison {
     pub constant_folds: usize,
 }
 
-/// The options of [`cross_validate`].
-///
-/// No default: the seed of the fold assignment is the caller's.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct CrossValidationOptions {
-    /// The number of folds, at least 2 and at most the number of rows, or of
-    /// clusters when whole clusters go to folds. The units, rows or clusters,
-    /// are dealt to the folds in a random order, so the folds' sizes differ by
-    /// at most one.
-    pub folds: usize,
-    /// How the folds are cut.
-    pub fold_rule: FoldRule,
-    /// The seed of the fold assignment.
-    pub seed: Seed,
-    /// Options of the two-part fits.
-    pub two_part: TwoPartOptions,
-    /// Options of the Tweedie fits.
-    pub tweedie: TweedieOptions,
-    /// Options of the log-normal fits.
-    pub lognormal: LogNormalOptions,
-    /// Whether to cross-validate the two-part model.
-    pub include_two_part: bool,
-    /// Whether to cross-validate the log-normal model.
-    pub include_lognormal: bool,
-}
-
-impl CrossValidationOptions {
-    /// Five folds of whole clusters assigned from `seed`, default fits, every
-    /// model included.
-    #[must_use]
-    pub fn new(seed: Seed) -> Self {
-        Self {
-            folds: 5,
-            fold_rule: FoldRule::Clusters,
-            seed,
-            two_part: TwoPartOptions::default(),
-            tweedie: TweedieOptions::default(),
-            lognormal: LogNormalOptions::default(),
-            include_two_part: true,
-            include_lognormal: true,
+epistat_core::spec! {
+    /// A K-fold cross-validation of the two-part model, the Tweedie model
+    /// at each power and the log-normal model by [`cross_validate`].
+    ///
+    /// The seed has no default; the controls of each model are those of
+    /// its specification, whose roles and starting values the
+    /// cross-validation does not read, and the power of the Tweedie
+    /// specification is replaced by each power cross-validated.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct CrossValidate {
+        required {
+            /// The seed of the fold assignment.
+            seed / get_seed: Seed, r "seed";
+        }
+        optional {
+            /// The number of folds, at least 2 and at most the number of
+            /// rows, or of clusters when whole clusters go to folds. The
+            /// units are dealt to the folds in a random order, so the folds'
+            /// sizes differ by at most one.
+            folds / get_folds: usize = 5, r "K";
+            /// How the folds are cut.
+            fold_rule / get_fold_rule: FoldRule = FoldRule::Clusters, r _;
+            /// The controls of the two-part fits.
+            two_part / get_two_part: TwoPart = TwoPart::new(), r _;
+            /// The controls of the Tweedie fits.
+            tweedie / get_tweedie: Tweedie = Tweedie::new(1.5), r _;
+            /// The controls of the log-normal fits.
+            lognormal / get_lognormal: LogNormal = LogNormal::new(), r _;
+            /// Whether to cross-validate the two-part model.
+            include_two_part / get_include_two_part: bool = true, r _;
+            /// Whether to cross-validate the log-normal model.
+            include_lognormal / get_include_lognormal: bool = true, r _;
         }
     }
 }
@@ -482,19 +469,19 @@ pub struct Selection {
 ///
 /// [`Error::Input`] for a Tweedie power that is not finite; the error of a
 /// full-sample fit or of a fold.
-pub fn compare(data: &CostData<'_>, options: &CompareOptions) -> Result<ModelComparison, Error> {
+pub fn compare(data: &CostData<'_>, options: &Compare) -> Result<ModelComparison, Error> {
     check::finite("tweedie_powers", &options.tweedie_powers)?;
     let x = data.x();
     let y = data.y_column();
     let two_part_default = options
         .include_two_part
-        .then(|| two_part::fit(data, &options.two_part, None))
+        .then(|| two_part::fit(data, &options.two_part.controls(), None))
         .transpose()?;
     let two_part_elastic_net = options
         .include_two_part
-        .then_some(options.two_part_elastic_net)
+        .then_some(options.two_part_elastic_net.as_ref())
         .flatten()
-        .map(|elastic_net_options| two_part::fit(data, &elastic_net_options, None))
+        .map(|elastic_net| two_part::fit(data, &elastic_net.controls(), None))
         .transpose()?;
 
     let tweedie_power = options
@@ -506,11 +493,11 @@ pub fn compare(data: &CostData<'_>, options: &CompareOptions) -> Result<ModelCom
         .unwrap_or(1.5);
     let tweedie_model = options
         .include_tweedie
-        .then(|| tweedie::fit(data, tweedie_power, &options.tweedie, None))
+        .then(|| tweedie::fit(data, tweedie_power, &options.tweedie.controls(), None))
         .transpose()?;
     let lognormal_model = options
         .include_lognormal
-        .then(|| lognormal::fit(data, &options.lognormal))
+        .then(|| lognormal::fit(data, &options.lognormal.controls()))
         .transpose()?;
 
     let tweedie_candidates = tweedie_candidates(data, &options.tweedie_powers)?;
@@ -552,33 +539,30 @@ pub fn compare(data: &CostData<'_>, options: &CompareOptions) -> Result<ModelCom
     let cv_default = cross_validate(
         data,
         &options.tweedie_powers,
-        &CrossValidationOptions {
-            folds: options.folds,
-            fold_rule: options.fold_rule,
-            seed: options.seed,
-            two_part: options.two_part,
-            tweedie: options.tweedie,
-            lognormal: options.lognormal,
-            include_two_part: options.include_two_part,
-            include_lognormal: options.include_lognormal,
-        },
+        &CrossValidate::new(options.seed)
+            .folds(options.folds)
+            .fold_rule(options.fold_rule)
+            .two_part(options.two_part.clone())
+            .tweedie(options.tweedie.clone())
+            .lognormal(options.lognormal.clone())
+            .include_two_part(options.include_two_part)
+            .include_lognormal(options.include_lognormal),
     )?;
     let cv_elastic_net = options
         .two_part_elastic_net
-        .map(|elastic_net_options| {
+        .as_ref()
+        .map(|elastic_net| {
             cross_validate(
                 data,
                 &[],
-                &CrossValidationOptions {
-                    folds: options.folds,
-                    fold_rule: options.fold_rule,
-                    seed: options.seed,
-                    two_part: elastic_net_options,
-                    tweedie: options.tweedie,
-                    lognormal: options.lognormal,
-                    include_two_part: true,
-                    include_lognormal: false,
-                },
+                &CrossValidate::new(options.seed)
+                    .folds(options.folds)
+                    .fold_rule(options.fold_rule)
+                    .two_part(elastic_net.clone())
+                    .tweedie(options.tweedie.clone())
+                    .lognormal(options.lognormal.clone())
+                    .include_two_part(true)
+                    .include_lognormal(false),
             )
         })
         .transpose()?;
@@ -636,11 +620,15 @@ pub fn compare(data: &CostData<'_>, options: &CompareOptions) -> Result<ModelCom
 pub fn cross_validate(
     data: &CostData<'_>,
     powers: &[f64],
-    options: &CrossValidationOptions,
+    options: &CrossValidate,
 ) -> Result<CrossValidation, Error> {
     check::finite("powers", powers)?;
     let n = data.n_rows();
-    let options = *options;
+    let (two_part_controls, tweedie_controls, lognormal_controls) = (
+        options.two_part.controls(),
+        options.tweedie.controls(),
+        options.lognormal.controls(),
+    );
     let (fold_rule, test_sets) = fold_rows(data, options.folds, options.fold_rule, options.seed)?;
 
     let fold_metrics = test_sets
@@ -658,19 +646,19 @@ pub fn cross_validate(
             let constant = is_constant(test.y());
 
             if options.include_two_part {
-                let fitted = two_part::fit(&train_data, &options.two_part, None)?;
+                let fitted = two_part::fit(&train_data, &two_part_controls, None)?;
                 let prediction = fitted.predict(test.x.as_ref())?;
                 two_part = compute_model_fit_metrics(test.y(), &prediction.mean, None)?;
             }
 
             for (pos, power) in powers.iter().copied().enumerate() {
-                let model = tweedie::fit(&train_data, power, &options.tweedie, None)?;
+                let model = tweedie::fit(&train_data, power, &tweedie_controls, None)?;
                 let prediction = model.predict(test.x.as_ref())?;
                 tweedie[pos] = compute_model_fit_metrics(test.y(), &prediction.mean, Some(power))?;
             }
 
             if options.include_lognormal {
-                let model = lognormal::fit(&train_data, &options.lognormal)?;
+                let model = lognormal::fit(&train_data, &lognormal_controls)?;
                 let prediction = model.predict(test.x.as_ref())?;
                 lognormal = positive_metrics(&test.y, &prediction.mean_positive)?;
             }
@@ -966,7 +954,7 @@ struct InSamplePredictions {
 fn build_in_sample(
     y: MatRef<'_, f64>,
     predictions: &InSamplePredictions,
-    tweedie: Option<&TweedieModel>,
+    tweedie: Option<&TweedieFit>,
 ) -> Result<Vec<ModelScore>, Error> {
     let mut scores = Vec::new();
     if let Some(pred) = predictions.two_part.as_ref() {
@@ -997,8 +985,8 @@ fn build_information_criteria(
     y: MatRef<'_, f64>,
     weights: Option<MatRef<'_, f64>>,
     predictions: &InSamplePredictions,
-    tweedie: Option<&TweedieModel>,
-    lognormal: Option<&LogNormalModel>,
+    tweedie: Option<&TweedieFit>,
+    lognormal: Option<&LogNormalFit>,
 ) -> Result<Vec<ModelInformationCriteria>, Error> {
     let row = |candidate, likelihood, ic: InformationCriteria| ModelInformationCriteria {
         candidate,

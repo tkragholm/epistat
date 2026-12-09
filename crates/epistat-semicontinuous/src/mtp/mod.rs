@@ -47,59 +47,63 @@ pub use posterior::{
 };
 pub use priors::MtpPriors;
 pub use types::{
-    FamilyRandomEffects, MtpAcceptanceRates, MtpConvergenceSummary, MtpModel, MtpOptions,
-    MtpProposalTuning, MtpReport, MtpSamplerDiagnostics, PositivePartDistribution,
-    RandomEffectsStructure,
+    FamilyRandomEffects, Mtp, MtpAcceptanceRates, MtpConvergenceSummary, MtpFit, MtpProposalTuning,
+    MtpReport, MtpSamplerDiagnostics, PositivePartDistribution, RandomEffectsStructure,
 };
 
 #[cfg(feature = "bench-internals")]
 pub use sampler::{benchmark_weighted_xtx, benchmark_weighted_xtz};
 
-use crate::{Error, LongitudinalData};
+use crate::Error;
+use crate::data::LongitudinalData;
 
-/// Fit the marginalised two-part model by MCMC.
-///
-/// One chain draws from `options.seed`; several draw from
-/// `epistat_rng::replicate_seed(options.seed, i)`, run on scoped threads, and
-/// add the split-R-hat summary. The posterior summary is that of the draws of
-/// every chain together.
-///
-/// # Errors
-///
-/// [`Error::Input`] for no chains or an iteration count, burn-in or thinning
-/// that keeps no draw; [`Error::Invalid`] for priors or proposal tuning that
-/// are not valid; [`Error::MissingFamilies`] for family effects without
-/// family codes; [`Error::NoPositiveOutcome`]; the numerical errors of the
-/// starting values.
-pub fn fit(data: &LongitudinalData<'_>, options: &MtpOptions) -> Result<MtpModel, Error> {
-    if options.chains == 0 {
-        return Err(crate::error::domain("chains", 0.0, "at least 1"));
+impl Mtp {
+    /// Fit the marginalised two-part model by MCMC to the panel `data`.
+    ///
+    /// One chain draws from the seed; several draw from
+    /// `epistat_rng::replicate_seed(seed, i)`, run on scoped threads, and
+    /// add the split-R-hat summary. The posterior summary is that of the
+    /// draws of every chain together.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Input`] for no chains or an iteration count, burn-in or
+    /// thinning that keeps no draw; [`Error::Invalid`] for priors or
+    /// proposal tuning that are not valid; [`Error::MissingFamilies`] for
+    /// family effects without family codes; [`Error::NoPositiveOutcome`];
+    /// the numerical errors of the starting values.
+    pub fn fit_data(&self, data: &LongitudinalData<'_>) -> Result<MtpFit, Error> {
+        let chain_count = *self.get_chains();
+        if chain_count == 0 {
+            return Err(crate::error::domain("chains", 0.0, "at least 1"));
+        }
+        let config = self.sampler_config();
+        if config.family_random_effects != FamilyRandomEffects::Disabled && data.family().is_none()
+        {
+            return Err(Error::MissingFamilies);
+        }
+        let input = data.to_owned_input();
+        let (chains, posterior_summary, convergence, draws) = if chain_count == 1 {
+            let (report, samples) = sampler::fit_single_chain(&input, config)?;
+            let summary = report.posterior_summary.clone();
+            (vec![report], summary, None, vec![samples])
+        } else {
+            let fit = sampler::fit_chains(&input, config, chain_count)?;
+            (
+                fit.chain_reports,
+                fit.pooled_posterior_summary,
+                Some(fit.convergence),
+                fit.chain_posteriors,
+            )
+        };
+        Ok(MtpFit {
+            n_binary_covariates: data.x_binary().ncols(),
+            n_mean_covariates: data.x_mean().ncols(),
+            random_effect_dimension: self.get_random_effects().random_effect_dimension(),
+            chains,
+            posterior_summary,
+            convergence,
+            draws: self.get_keep_draws().then_some(draws),
+        })
     }
-    let config = options.sampler_config();
-    if config.family_random_effects != FamilyRandomEffects::Disabled && data.family().is_none() {
-        return Err(Error::MissingFamilies);
-    }
-    let input = data.to_owned_input();
-    let (chains, posterior_summary, convergence, draws) = if options.chains == 1 {
-        let (report, samples) = sampler::fit_single_chain(&input, config)?;
-        let summary = report.posterior_summary.clone();
-        (vec![report], summary, None, vec![samples])
-    } else {
-        let fit = sampler::fit_chains(&input, config, options.chains)?;
-        (
-            fit.chain_reports,
-            fit.pooled_posterior_summary,
-            Some(fit.convergence),
-            fit.chain_posteriors,
-        )
-    };
-    Ok(MtpModel {
-        n_binary_covariates: data.x_binary().ncols(),
-        n_mean_covariates: data.x_mean().ncols(),
-        random_effect_dimension: options.random_effects.random_effect_dimension(),
-        chains,
-        posterior_summary,
-        convergence,
-        draws: options.keep_draws.then_some(draws),
-    })
 }

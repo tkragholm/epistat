@@ -17,6 +17,8 @@ pub(crate) fn validate_chain_count(found: usize, min: usize) -> Result<(), Error
 /// Random-effects structure used by the longitudinal MTP model.
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum RandomEffectsStructure {
     /// Subject-level random intercepts for binary and mean parts.
     InterceptsOnly,
@@ -38,6 +40,8 @@ impl RandomEffectsStructure {
 /// Positive-part distribution for outcomes where `y > 0`.
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum PositivePartDistribution {
     /// Log-skew-normal positive part with skewness parameter `kappa`.
     #[default]
@@ -49,6 +53,8 @@ pub enum PositivePartDistribution {
 /// Optional family-level random-effects layer.
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum FamilyRandomEffects {
     /// No family-level random effects.
     #[default]
@@ -134,6 +140,8 @@ pub(super) fn validate_draw_dimensions(
 /// Andrieu, C. and Thoms, J. (2008). A tutorial on adaptive MCMC. Statistics and
 /// Computing 18(4), 343-373.
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(deny_unknown_fields))]
 pub struct MtpProposalTuning {
     /// Minimum allowed proposal scale.
     pub min_draw_scale: f64,
@@ -185,62 +193,53 @@ impl MtpProposalTuning {
     }
 }
 
-/// The options of [`fit`](super::fit).
-///
-/// No default: the seed of the chains is the caller's. [`MtpOptions::new`]
-/// gives 4,000 iterations with a burn-in of 1,000 and every fourth draw kept,
-/// random intercepts only, a log-skew-normal positive part, no family effects
-/// and four chains.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct MtpOptions {
-    /// MCMC iterations of each chain, burn-in included.
-    pub iterations: usize,
-    /// Burn-in iterations discarded before draws are kept.
-    pub burn_in: usize,
-    /// Keep every `thin`-th draw after burn-in.
-    pub thin: usize,
-    /// The root seed. A single chain draws from it; chain `i` of several
-    /// draws from `epistat_rng::replicate_seed(seed, i)`, so a chain does
-    /// not depend on the other chains or on the thread that runs it.
-    pub seed: Seed,
-    /// The subject random effects.
-    pub random_effects: RandomEffectsStructure,
-    /// Whether the proposal scales adapt during burn-in.
-    pub adapt_during_burn_in: bool,
-    /// The priors.
-    pub priors: MtpPriors,
-    /// The proposal scales and their adaptation.
-    pub proposal: MtpProposalTuning,
-    /// The distribution of the positive part.
-    pub positive_part: PositivePartDistribution,
-    /// Whether to add family-level random intercepts.
-    pub family_random_effects: FamilyRandomEffects,
-    /// The number of chains. With one chain there is no convergence summary.
-    pub chains: usize,
-    /// Whether the fit keeps every chain's draws.
-    pub keep_draws: bool,
-}
-
-impl MtpOptions {
-    /// The options described on [`MtpOptions`], with root seed `seed`.
-    #[must_use]
-    pub fn new(seed: Seed) -> Self {
-        Self {
-            iterations: 4_000,
-            burn_in: 1_000,
-            thin: 4,
-            seed,
-            random_effects: RandomEffectsStructure::InterceptsOnly,
-            adapt_during_burn_in: true,
-            priors: MtpPriors::default(),
-            proposal: MtpProposalTuning::default(),
-            positive_part: PositivePartDistribution::LogSkewNormal,
-            family_random_effects: FamilyRandomEffects::Disabled,
-            chains: 4,
-            keep_draws: false,
+epistat_core::spec! {
+    /// The marginalised two-part model of a panel, fitted by MCMC: a logit
+    /// for a positive outcome and the mean of the outcome over both parts on
+    /// the log scale, with subject random effects.
+    ///
+    /// The seed has no default. The other choices default to 4,000
+    /// iterations with a burn-in of 1,000 and every fourth draw kept, random
+    /// intercepts only, a log-skew-normal positive part, no family effects
+    /// and four chains.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct Mtp {
+        required {
+            /// The root seed. A single chain draws from it; chain $i$ of
+            /// several draws from `epistat_rng::replicate_seed(seed, i)`, so
+            /// a chain does not depend on the other chains or on the thread
+            /// that runs it.
+            seed / get_seed: Seed, r "seed";
+        }
+        optional {
+            /// MCMC iterations of each chain, burn-in included.
+            iterations / get_iterations: usize = 4_000, r "iter";
+            /// Burn-in iterations discarded before draws are kept.
+            burn_in / get_burn_in: usize = 1_000, r "warmup";
+            /// Keep every `thin`-th draw after burn-in.
+            thin / get_thin: usize = 4, r "thin";
+            /// The subject random effects.
+            random_effects / get_random_effects: RandomEffectsStructure = RandomEffectsStructure::InterceptsOnly, r _;
+            /// Whether the proposal scales adapt during burn-in.
+            adapt_during_burn_in / get_adapt_during_burn_in: bool = true, r _;
+            /// The priors.
+            priors / get_priors: MtpPriors = MtpPriors::default(), r "prior";
+            /// The proposal scales and their adaptation.
+            proposal / get_proposal: MtpProposalTuning = MtpProposalTuning::default(), r _;
+            /// The distribution of the positive part.
+            positive_part / get_positive_part: PositivePartDistribution = PositivePartDistribution::LogSkewNormal, r _;
+            /// Whether to add family-level random intercepts.
+            family_random_effects / get_family_random_effects: FamilyRandomEffects = FamilyRandomEffects::Disabled, r _;
+            /// The number of chains. With one chain there is no convergence
+            /// summary.
+            chains / get_chains: usize = 4, r "chains";
+            /// Whether the fit keeps every chain's draws.
+            keep_draws / get_keep_draws: bool = false, r _;
         }
     }
+}
 
+impl Mtp {
     /// The number of draws each chain keeps.
     #[must_use]
     pub const fn retained_draws(&self) -> usize {
@@ -271,11 +270,11 @@ pub(crate) fn test_fit_options() -> MtpFitOptions {
     test_config().fit_options
 }
 
-/// The sampler's options of [`MtpOptions::new`] with seed 42, for the tests
+/// The sampler's options of [`Mtp::new`] with seed 42, for the tests
 /// of the sampler.
 #[cfg(test)]
 pub(crate) fn test_config() -> MtpSamplerConfig {
-    MtpOptions::new(Seed(42)).sampler_config()
+    Mtp::new(Seed(42)).sampler_config()
 }
 
 /// The sampler's options.
@@ -312,7 +311,7 @@ impl MtpSamplerConfig {
 /// posterior draws, not estimates with a covariance.
 #[non_exhaustive]
 #[derive(Debug, Clone)]
-pub struct MtpModel {
+pub struct MtpFit {
     /// Number of covariates in the binary design matrix.
     pub n_binary_covariates: usize,
     /// Number of covariates in the marginal-mean design matrix.

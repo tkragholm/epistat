@@ -13,7 +13,9 @@
 //! [`Error::NotFinite`] is
 //! retried with a stronger ridge; every other error ends the fit at once.
 
-use epistat_core::{Classify, CoefficientError, Concept, FitError, InputError, Refusal, VarianceKind};
+use epistat_core::{
+    Classify, CoefficientError, Concept, FitError, InputError, Refusal, VarianceKind,
+};
 
 /// Why a model could not be fitted or a summary could not be formed.
 #[non_exhaustive]
@@ -93,7 +95,7 @@ pub enum Error {
     /// `fit.separation`: the logit part of a two-part model has no
     /// finite maximum-likelihood estimate, for the reason given, and the
     /// options do not ask for the intercept-only fallback
-    /// ([`Separation::InterceptOnly`](crate::two_part::Separation::InterceptOnly)).
+    /// ([`SeparatedLogit::InterceptOnly`](crate::two_part::SeparatedLogit::InterceptOnly)).
     #[error("the logit part has no finite estimate: {reason:?}")]
     Separation {
         /// Why the logit cannot be fitted.

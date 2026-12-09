@@ -19,8 +19,8 @@
 //!
 //! # Agreement with the dense fits
 //!
-//! The fits take the steps of [`tweedie::fit`](crate::tweedie::fit) at power 2 and of
-//! [`two_part::fit`](crate::two_part::fit): the same start, step halving and stopping
+//! The fits take the steps of [`Tweedie::fit_data`](crate::Tweedie::fit_data) at power 2
+//! and of [`TwoPart::fit_data`](crate::TwoPart::fit_data): the same start, step halving and stopping
 //! rules, the gamma fits' coefficient rule
 //! ([`tweedie`](crate::tweedie#convergence)) included. The arithmetic is done in another order, so results agree up to rounding and are
 //! not bit-identical to the dense fits. A fit here is deterministic in its inputs and does
@@ -60,8 +60,8 @@
 //! ```
 //! use epistat_core::CaseWeights;
 //! use epistat_linalg::Mat;
-//! use epistat_semicontinuous::prepared::{PreparedGammaDesign, PreparedScratch};
-//! use epistat_semicontinuous::{CostData, tweedie};
+//! use epistat_semicontinuous::engine::{CostData, PreparedGammaDesign, PreparedScratch};
+//! use epistat_semicontinuous::{Tweedie, Variance};
 //!
 //! let n = 2_000;
 //! let x = Mat::from_fn(n, 3, |i, j| match j {
@@ -71,27 +71,26 @@
 //! });
 //! let y: Vec<f64> = (0..n).map(|i| 100.0 + 40.0 * x[(i, 1)] + (i % 17) as f64).collect();
 //! let data = CostData::builder(x.as_ref(), &y).build()?;
-//! let options = tweedie::TweedieOptions::default();
-//! let point = tweedie::fit(&data, 2.0, &options, None)?;
+//! let model = Tweedie::new(2.0);
+//! let point = model.fit_data(&data)?;
 //!
 //! let design = PreparedGammaDesign::new(x.as_ref(), &y).expect("representable");
 //! let mut scratch = PreparedScratch::default();
 //! let weights: Vec<f64> = (0..n).map(|i| 0.5 + (i % 7) as f64 / 7.0).collect();
 //! let weights = CaseWeights::new(&weights)?;
-//! let replicate_options = tweedie::TweedieOptions {
-//!     variance: epistat_semicontinuous::Variance::None,
-//!     ..options
-//! };
-//! let beta = match design.fit(weights, &point.coefficients, &options, &mut scratch) {
+//! let beta = match design.fit(weights, &point.coefficients, &model, &mut scratch) {
 //!     Ok(fit) => fit.coefficients,
 //!     Err(_) => {
 //!         let replicate = data.with_weights(weights)?;
-//!         let warm = Some(point.coefficients.as_slice());
-//!         tweedie::fit(&replicate, 2.0, &replicate_options, warm)?.coefficients
+//!         let replicate_model = model
+//!             .clone()
+//!             .variance(Variance::None)
+//!             .start(point.coefficients.clone());
+//!         replicate_model.fit_data(&replicate)?.coefficients
 //!     }
 //! };
 //! assert_eq!(beta.len(), 3);
-//! # Ok::<(), epistat_semicontinuous::Error>(())
+//! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
 //! [`FitStrategy::Relaxed`]: crate::FitStrategy::Relaxed
@@ -110,12 +109,13 @@ use crate::Error;
 use crate::glm_part::GLM_TOLERANCE;
 use crate::glm_part::SUFFICIENT_DECREASE;
 use crate::matrix_ops::{center_columns, column_is_constant, weighted_column_means};
-use crate::tweedie::{LINEAR_PREDICTOR_CLIP, TweedieOptions};
+use crate::tweedie::LINEAR_PREDICTOR_CLIP;
 use crate::two_part::irls::{
     GAMMA_LOG_LINK_ETA_CLAMP, gamma_deviance, prevalence_coefficients, ridge, separation,
 };
 use crate::two_part::{InterceptOnly, Regularization, TwoPartOptions, TwoPartWarmStart};
 use crate::utils::{add_ridge_to_diagonal, exp_clamped_in_place, inverse_logit_in_place};
+use crate::{Tweedie, TwoPart};
 use epistat_glm::fit::{coefficient_change, falls_short, kept_columns, promised_decrease};
 use epistat_glm::{Family, Link};
 use epistat_linalg::{Attempt, Factor, Method};
@@ -633,7 +633,7 @@ impl PreparedGammaDesign {
 
     /// The gamma log-link fit under `weights`, from the raw-scale coefficients `warm`.
     ///
-    /// It takes the steps of [`tweedie::fit`](crate::tweedie::fit) at power 2, which are
+    /// It takes the steps of [`Tweedie::fit_data`](crate::Tweedie::fit_data) at power 2, which are
     /// those of [`epistat_glm::Glm::fit`], reading `max_iterations`, `tolerance` and
     /// `l2_penalty` from `options`. It makes one attempt and computes no standard errors.
     ///
@@ -645,9 +645,10 @@ impl PreparedGammaDesign {
         &self,
         weights: CaseWeights<'_>,
         warm: &[f64],
-        options: &TweedieOptions,
+        model: &Tweedie,
         scratch: &mut PreparedScratch,
     ) -> Result<PreparedGammaFit, Error> {
+        let options = model.controls();
         let weights = check_weights(weights, self.rows.n)?;
         let warm = self.start(warm, options.l2_penalty)?;
         fit_compact_gamma(
@@ -676,9 +677,10 @@ impl PreparedGammaDesign {
         &self,
         weights: [CaseWeights<'_>; BATCH],
         warm: &[f64],
-        options: &TweedieOptions,
+        model: &Tweedie,
         scratch: &mut PreparedScratch,
     ) -> [Result<PreparedGammaFit, Error>; BATCH] {
+        let options = model.controls();
         let n = self.rows.n;
         let mut fits = [const { None }; BATCH];
         if let Ok(warm) = self.start(warm, options.l2_penalty)
@@ -699,7 +701,7 @@ impl PreparedGammaDesign {
         }
         std::array::from_fn(|k| match fits[k].take() {
             Some(fit) => fit.map(|fit| self.finish(fit)),
-            None => self.fit(weights[k], warm, options, scratch),
+            None => self.fit(weights[k], warm, model, scratch),
         })
     }
 }
@@ -806,7 +808,7 @@ impl PreparedTwoPartDesign {
 
     /// The logit and gamma fits under `weights`, from the raw-scale coefficients `warm`.
     ///
-    /// They take the steps of [`two_part::fit`](crate::two_part::fit), which are those
+    /// They take the steps of [`TwoPart::fit_data`](crate::TwoPart::fit_data), which are those
     /// of [`epistat_glm::Glm::fit`], reading `max_iterations`, `tolerance`,
     /// `min_prevalence`, `separation` and `regularization` from `options`. It makes one
     /// attempt and computes no covariance.
@@ -819,10 +821,10 @@ impl PreparedTwoPartDesign {
         &self,
         weights: CaseWeights<'_>,
         warm: &TwoPartWarmStart,
-        options: &TwoPartOptions,
+        model: &TwoPart,
         scratch: &mut PreparedScratch,
     ) -> Result<PreparedTwoPartFit, Error> {
-        let options = *options;
+        let options = model.controls();
         if let Regularization::ElasticNet { .. } = options.regularization {
             return Err(Error::Unsupported {
                 what: "an elastic net in a compact design",
@@ -862,9 +864,10 @@ impl PreparedTwoPartDesign {
         &self,
         weights: [CaseWeights<'_>; BATCH],
         warm: &TwoPartWarmStart,
-        options: &TwoPartOptions,
+        model: &TwoPart,
         scratch: &mut PreparedScratch,
     ) -> [Result<PreparedTwoPartFit, Error>; BATCH] {
+        let options = &model.controls();
         let (n, p) = (self.all.n, self.all.p);
         let side_by_side = !matches!(options.regularization, Regularization::ElasticNet { .. })
             && self.full_support(options) == Ok(None)
@@ -905,7 +908,7 @@ impl PreparedTwoPartDesign {
                     logit_intercept_only: None,
                 })
             }
-            _ => self.fit(weights[k], warm, options, scratch),
+            _ => self.fit(weights[k], warm, model, scratch),
         })
     }
 
@@ -1392,7 +1395,7 @@ impl PreparedPredictionDesign {
     }
 
     /// The mean of `exp(x * beta)` over the rows, with the linear predictor clamped as in
-    /// [`TweedieModel::predict_mean`](crate::tweedie::TweedieModel::predict_mean): `Σ w_i m_i / Σ w_i`
+    /// [`TweedieFit::predict_mean`](crate::tweedie::TweedieFit::predict_mean): `Σ w_i m_i / Σ w_i`
     /// over the rows with `w_i != 0`. `beta` is on the raw design.
     ///
     /// # Panics
@@ -1407,7 +1410,7 @@ impl PreparedPredictionDesign {
     }
 
     /// The mean of the two-part prediction over the rows, as in
-    /// [`TwoPartModel::predict_mean`](crate::two_part::TwoPartModel::predict_mean): `Σ w_i m_i / Σ w_i`
+    /// [`TwoPartFit::predict_mean`](crate::two_part::TwoPartFit::predict_mean): `Σ w_i m_i / Σ w_i`
     /// over the rows with `w_i != 0`. The coefficients are on the raw design.
     ///
     /// # Panics

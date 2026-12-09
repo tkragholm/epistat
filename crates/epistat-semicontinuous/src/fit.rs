@@ -8,9 +8,9 @@ use crate::Error;
 mod sealed {
     /// Implemented by the fitted models of this crate only.
     pub trait Sealed {}
-    impl Sealed for crate::two_part::TwoPartModel {}
-    impl Sealed for crate::tweedie::TweedieModel {}
-    impl Sealed for crate::lognormal::LogNormalModel {}
+    impl Sealed for crate::two_part::TwoPartFit {}
+    impl Sealed for crate::tweedie::TweedieFit {}
+    impl Sealed for crate::lognormal::LogNormalFit {}
 }
 
 /// Predictions and diagnostics of a fitted cost model.
@@ -77,6 +77,8 @@ impl Default for FitMetadata {
 /// [`FitMetadata::fallback_attempts`].
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum FitStrategy {
     /// Fail on the first failure.
     #[default]

@@ -61,9 +61,9 @@ use crate::{Error, check_columns};
 use epistat_glm::diagnostics::residual_df;
 use epistat_simd::math;
 
-/// The options of [`fit`].
+/// The controls of a fit, from [`LogNormal`](crate::LogNormal).
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct LogNormalOptions {
+pub(crate) struct LogNormalOptions {
     /// L2 (ridge) penalty on every coefficient but the first, the intercept,
     /// glm's `ridge`; a penalty on a design whose first column is not
     /// constant is refused.
@@ -85,22 +85,6 @@ impl Default for LogNormalOptions {
     }
 }
 
-impl LogNormalOptions {
-    /// A ridge of 1e-4, with the relaxed strategy from a ridge of 1e-3 and up
-    /// to three retries.
-    #[must_use]
-    pub fn stable_defaults() -> Self {
-        Self {
-            l2_penalty: 1e-4,
-            strategy: FitStrategy::Relaxed {
-                fallback_lambda: 1e-3,
-                max_retries: 3,
-            },
-            ..Self::default()
-        }
-    }
-}
-
 /// A fitted log-normal model with its smearing factor.
 ///
 /// [`Tidy`] gives its coefficient table on the log scale of the outcome:
@@ -109,7 +93,7 @@ impl LogNormalOptions {
 /// means.
 #[non_exhaustive]
 #[derive(Debug, Clone)]
-pub struct LogNormalModel {
+pub struct LogNormalFit {
     /// The coefficients of `ln y`, one per column of the design.
     pub coefficients: Vec<f64>,
     /// Duan's smearing factor, the weighted mean of the exponentiated residuals.
@@ -165,7 +149,7 @@ pub struct LogNormalPrediction {
     pub mean_positive: Vec<f64>,
 }
 
-impl Tidy for LogNormalModel {
+impl Tidy for LogNormalFit {
     fn coefficients(&self, level: Level, variance: VarianceKind) -> Result<Coefficients, Error> {
         table(
             &TableParts {
@@ -191,7 +175,20 @@ impl Tidy for LogNormalModel {
     }
 }
 
-impl Fitted for LogNormalModel {
+impl LogNormalFit {
+    /// The fit with the level of its coefficient table.
+    pub(crate) const fn with_level(mut self, level: Level) -> Self {
+        self.level = level;
+        self
+    }
+
+    /// The rows the table door left out, recorded in the diagnostics.
+    pub(crate) fn record_dropped(&mut self, kept: &crate::bind::Kept<'_>) {
+        self.diagnostics = kept.record(core::mem::take(&mut self.diagnostics));
+    }
+}
+
+impl Fitted for LogNormalFit {
     type Error = Error;
 
     fn diagnostics(&self) -> &Diagnostics {
@@ -209,13 +206,13 @@ impl Fitted for LogNormalModel {
     }
 }
 
-impl core::fmt::Display for LogNormalModel {
+impl core::fmt::Display for LogNormalFit {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         crate::tidy::display(self, "Log-normal model of the positive outcomes", f)
     }
 }
 
-impl LogNormalModel {
+impl LogNormalFit {
     /// The mean of the predicted positive outcome over the rows of `x`,
     /// without forming the predictions.
     ///
@@ -258,7 +255,7 @@ impl LogNormalModel {
     }
 }
 
-impl Model for LogNormalModel {
+impl Model for LogNormalFit {
     type Prediction = LogNormalPrediction;
     type Report = LogNormalReport;
 
@@ -289,7 +286,7 @@ pub(crate) fn log_likelihood(
     x: MatRef<'_, f64>,
     y: MatRef<'_, f64>,
     weights: Option<MatRef<'_, f64>>,
-    model: &LogNormalModel,
+    model: &LogNormalFit,
 ) -> f64 {
     let eta = linear_predictor(x, &column_mat(&model.coefficients));
     // ln y of every row, NaN or -inf where y is not positive and not read.
@@ -343,7 +340,7 @@ pub(crate) fn log_likelihood(
 /// [`Error::NoPositiveOutcome`] when no outcome with a positive weight is
 /// positive; [`Error::Singular`] when the least-squares system cannot be
 /// solved and the strategy does not recover it.
-pub fn fit(data: &CostData<'_>, options: &LogNormalOptions) -> Result<LogNormalModel, Error> {
+pub(crate) fn fit(data: &CostData<'_>, options: &LogNormalOptions) -> Result<LogNormalFit, Error> {
     let inference = options.variance.resolve(data)?;
     let mut model = fit_lognormal(
         data.x(),
@@ -365,7 +362,7 @@ pub(crate) fn fit_lognormal(
     clusters: Option<&[u32]>,
     options: LogNormalOptions,
     inference: Inference,
-) -> Result<LogNormalModel, Error> {
+) -> Result<LogNormalFit, Error> {
     let retried = run_with_retries(
         options,
         options.strategy,
@@ -391,7 +388,7 @@ fn fit_lognormal_with_lambda(
     clusters: Option<&[u32]>,
     options: LogNormalOptions,
     inference: Inference,
-) -> Result<LogNormalModel, Error> {
+) -> Result<LogNormalFit, Error> {
     // A positive row with weight 0 leaves the fit.
     let weight_at = |i: usize| weights.map_or(1.0, |w| w.as_slice()[i]);
     let positive_indices: Vec<usize> = (0..y.nrows())
@@ -466,7 +463,7 @@ fn fit_lognormal_with_lambda(
         cluster_count,
         attempts: Vec::new(),
     };
-    Ok(LogNormalModel {
+    Ok(LogNormalFit {
         coefficients: beta.clone(),
         smearing_factor: smearing,
         se: standard_errors(covariance.as_ref(), p),
