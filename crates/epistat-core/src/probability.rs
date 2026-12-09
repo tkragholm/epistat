@@ -19,6 +19,7 @@
 //! );
 //! let trim = OpenProbability::new(0.01)?;
 //! assert_eq!(Probability::from(trim).value(), 0.01);
+//! assert_eq!(OpenProbability::HALF.value(), 0.5);
 //! # Ok::<(), InputError>(())
 //! ```
 
@@ -94,6 +95,9 @@ impl fmt::Display for Probability {
 pub struct OpenProbability(f64);
 
 impl OpenProbability {
+    /// 1/2, the default of a median or a balanced split.
+    pub const HALF: Self = Self(0.5);
+
     /// `p`, checked.
     ///
     /// # Errors
