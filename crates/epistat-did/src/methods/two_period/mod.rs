@@ -89,6 +89,7 @@ pub mod nuisance;
 
 pub use data::{Design, TwoPeriodData, TwoPeriodDataBuilder};
 
+use epistat_core::{Acceptances, Diagnostics};
 use epistat_core::{Bootstrap, Estimate, FitPolicy, InputError, Level, check};
 use epistat_inference::{ClusterRule, Clusters, Influence, InfluenceScale, Keys};
 
@@ -259,6 +260,10 @@ pub struct TwoPeriod {
     /// The influence function, one value per row, under
     /// [`ClusterRule::NoSmallSample`], the rule of `DRDID` and `did`.
     pub influence: Influence,
+    /// The level of the interval.
+    pub(crate) level: Level,
+    /// How the fit was reached.
+    pub(crate) diagnostics: Diagnostics,
 }
 
 /// The two-period ATT of `data` by `options.estimator`.
@@ -481,6 +486,8 @@ fn finish(
         level,
     );
     Ok(TwoPeriod {
+        level,
+        diagnostics: Diagnostics::new(Acceptances::none()),
         estimator,
         estimate: estimate_from(fit.att, se, ci, level),
         n_treated: fit.treated_n,

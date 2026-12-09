@@ -35,6 +35,7 @@
 //! 1. Sant'Anna PHC, Xu Q. Difference-in-differences with compositional
 //!    changes. Working paper, 2023.
 
+use epistat_core::{Acceptances, Diagnostics};
 use epistat_linalg::{Mat, MatRef};
 use epistat_rng::Folds;
 use epistat_stats::dist::chi_square::sf as chi_square_sf;
@@ -164,6 +165,10 @@ pub struct DidCc {
     /// fold order: empty when every model was fitted on the covariates, as
     /// it always is without [`DidCcOptions::propensity_fallback`].
     pub propensity_fallbacks: Vec<PropensityFallback>,
+    /// The level of the interval.
+    pub(crate) level: Level,
+    /// How the fit was reached.
+    pub(crate) diagnostics: Diagnostics,
 }
 
 /// The Hausman comparison of the robust and the stationary estimates.
@@ -276,6 +281,8 @@ fn prepare(
 
 fn result(assumption: Assumption, fit: DidCcEstimate, level: Level) -> Result<DidCc, Error> {
     Ok(DidCc {
+        level,
+        diagnostics: Diagnostics::new(Acceptances::none()),
         assumption,
         estimate: crate::inference::estimate_from(
             fit.att,

@@ -29,6 +29,8 @@
 //!   and no covariance between them. Its kind is
 //!   [`VarianceKind::Replicate`], the variance over the jackknife,
 //!   placebo or bootstrap replicates.
+//! - [`TwoPeriod`], [`TripleDid`] and [`DidCc`]: the term `att`, on its
+//!   influence-function variance.
 //! - [`BaconDecomposition`]: each 2x2 estimate, named
 //!   `treated(g):untreated(h)` or `treated(g):never`, and `within`, without
 //!   standard errors.
@@ -51,13 +53,16 @@ use crate::inference::did_variance;
 use crate::methods::att_gt::{Aggte, AggteType, AttGtFit};
 use crate::methods::bacon::BaconDecomposition;
 use crate::methods::dcdh::Dcdh;
+use crate::methods::did_cc::DidCc;
 use crate::methods::etwfe::{EtwfeFit, EtwfeTerm};
 use crate::methods::fe_output::{covariate_names, relative_period_name};
 use crate::methods::fitted::{display, tidy_table};
 use crate::methods::imputation::{Imputation, ImputationTerm};
 use crate::methods::sunab::SunabFit;
 use crate::methods::synthdid::SynthDid;
+use crate::methods::triple_did::TripleDid;
 use crate::methods::twfe::TwfeFit;
+use crate::methods::two_period::TwoPeriod;
 use crate::methods::two_stage::TwoStage;
 
 fn value(estimate: Option<&epistat_core::Estimate>) -> Option<f64> {
@@ -703,6 +708,80 @@ impl fmt::Display for BaconDecomposition {
         display(self, "Goodman-Bacon decomposition", f)
     }
 }
+
+/// The one-term table `att` of an estimate with its own standard error.
+fn att_table(
+    estimate: &epistat_core::Estimate,
+    level: Level,
+    variance: VarianceKind,
+) -> Result<Coefficients, Error> {
+    robust_only(variance)?;
+    normal_table(
+        vec!["att".to_owned()],
+        &[Some(estimate.estimate)],
+        diagonal(&[estimate.se.map(|se| se * se)])?,
+        level,
+        variance,
+    )
+}
+
+macro_rules! att_fit {
+    ($fit:ty, $title:literal, |$this:ident| $n:expr) => {
+        impl Tidy for $fit {
+            fn coefficients(
+                &self,
+                level: Level,
+                variance: VarianceKind,
+            ) -> Result<Coefficients, Error> {
+                att_table(&self.estimate, level, variance)
+            }
+
+            fn default_variance(&self) -> VarianceKind {
+                VarianceKind::Robust
+            }
+
+            fn level(&self) -> Level {
+                self.level
+            }
+        }
+
+        impl Fitted for $fit {
+            type Error = Error;
+
+            fn diagnostics(&self) -> &Diagnostics {
+                &self.diagnostics
+            }
+
+            fn glance(&self) -> Glance {
+                let $this = self;
+                let n = $n;
+                Glance::new(n, n)
+            }
+
+            fn to_table(&self) -> Table<'static> {
+                tidy_table(self)
+            }
+        }
+
+        impl fmt::Display for $fit {
+            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                display(self, $title, f)
+            }
+        }
+    };
+}
+
+att_fit!(TwoPeriod, "Two-period difference-in-differences", |fit| fit
+    .n_treated
+    + fit.n_control);
+att_fit!(TripleDid, "Triple difference-in-differences", |fit| fit
+    .influence
+    .n_units());
+att_fit!(
+    DidCc,
+    "Difference-in-differences under compositional changes",
+    |fit| fit.n_treated_post + fit.n_treated_pre + fit.n_control_post + fit.n_control_pre
+);
 
 #[cfg(test)]
 mod tests {

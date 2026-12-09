@@ -30,6 +30,7 @@
 //! 1. Ortiz-Villavicencio M, Sant'Anna PHC. Better understanding triple
 //!    differences estimators. Working paper, 2025.
 
+use epistat_core::{Acceptances, Diagnostics};
 use epistat_core::{Bootstrap, CaseWeights, Estimate, InputError, Level, check};
 use epistat_inference::{Clusters, Influence};
 use epistat_linalg::MatRef;
@@ -223,6 +224,10 @@ pub struct TripleDid {
     /// The influence function, one value per unit, under
     /// [`epistat_inference::ClusterRule::NoSmallSample`].
     pub influence: Influence,
+    /// The level of the interval.
+    pub(crate) level: Level,
+    /// How the fit was reached.
+    pub(crate) diagnostics: Diagnostics,
 }
 
 /// The doubly robust triple-difference ATT of `data`.
@@ -300,6 +305,8 @@ pub fn estimate(data: &TripleDidData<'_>, options: &TripleDidOptions) -> Result<
         (se, ci)
     };
     Ok(TripleDid {
+        level: options.level,
+        diagnostics: Diagnostics::new(Acceptances::none()),
         estimate: estimate_from(att_ddd, se, ci, options.level),
         influence: row_influence(influence_function)?,
     })
