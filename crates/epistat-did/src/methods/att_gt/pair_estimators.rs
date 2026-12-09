@@ -1,4 +1,4 @@
-//! Repeated cross-section `ATT(g,t)` with covariate adjustment,
+//! Repeated cross-section $\mathrm{ATT}(g,t)$ with covariate adjustment,
 //! `did::att_gt(panel = FALSE)`.
 //!
 //! Each cell takes the rows of its two periods, the cohort's as treated and
@@ -6,8 +6,9 @@
 //! cross-section estimator. The input is first pre-processed as `did` does it
 //! (see [`AttGtSample`](super::AttGtSample)). Influence vectors have one entry
 //! per kept row, indexed by [`AttGtSample::units`](super::AttGtSample::units),
-//! and a cell fitted on `n_cell` of the `n` rows has its vector scaled by
-//! `n / n_cell`, so that `sqrt(sum(psi^2)) / n` is its standard error.
+//! and a cell fitted on $n_{\text{cell}}$ of the $n$ rows has its vector
+//! scaled by $n / n_{\text{cell}}$, so that $\sqrt{\sum_i \psi_i^2} / n$ is
+//! its standard error.
 
 use crate::error::Error;
 use crate::methods::drdid::ipw_or::{
@@ -250,7 +251,7 @@ fn estimate_rc_cell(
     ))
 }
 
-/// Repeated cross-section `ATT(g,t)`, `did::att_gt(..., panel = FALSE)`,
+/// Repeated cross-section $\mathrm{ATT}(g,t)$, `did::att_gt(..., panel = FALSE)`,
 /// with the influence vectors indexed by the kept rows.
 ///
 /// # Errors

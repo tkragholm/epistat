@@ -1,4 +1,5 @@
-//! Panel `ATT(g,t)` with covariate adjustment, `did::att_gt(panel = TRUE)`.
+//! Panel $\mathrm{ATT}(g,t)$ with covariate adjustment,
+//! `did::att_gt(panel = TRUE)`.
 //!
 //! [`super::pair_estimators`] treats the two periods of a cell as independent
 //! samples, which is right for repeated cross-sections. On a panel they are
@@ -12,12 +13,13 @@
 //! One unit is one observation, so every cell's influence vector has one
 //! entry per unit, indexed by position in the sorted codes of the units the
 //! pre-processing kept ([`AttGtSample::units`](super::AttGtSample::units));
-//! units absent from a cell carry zero. A cell fitted on `n_cell` of the `n` units has its vector
-//! scaled by `n / n_cell`, so that, as in `did`,
+//! units absent from a cell carry zero. A cell fitted on $n_{\text{cell}}$
+//! of the $n$ units has its vector scaled by $n / n_{\text{cell}}$, so that,
+//! as in `did`,
 //!
-//! ```text
-//! se = sqrt(sum(psi^2)) / n
-//! ```
+//! $$
+//! \mathrm{se} = \frac{1}{n} \sqrt{\sum_{i=1}^{n} \psi_i^2}
+//! $$
 //!
 //! for every cell, and the vectors of different cells are on one scale for the
 //! aggregations, the bands and the `HonestDiD` covariance. A row-indexed
@@ -403,7 +405,7 @@ struct RepeatedScratch {
 /// the influence function.
 ///
 /// This is `did`'s `allow_unbalanced_panel = TRUE`: each row's influence is
-/// scaled by `n / n_rows` and summed by unit, and the standard error is that
+/// scaled by $n / n_{\text{rows}}$ and summed by unit, and the standard error is that
 /// of the summed vector, which accounts for a unit observed in both periods.
 fn estimate_repeated_cell(
     rows: &Rows<'_>,
@@ -473,7 +475,7 @@ fn estimate_repeated_cell(
     Ok((cell_fit(&fit, se, ci), folded))
 }
 
-/// Panel `ATT(g,t)`, `did::att_gt(..., panel = TRUE)`, with the influence
+/// Panel $\mathrm{ATT}(g,t)$, `did::att_gt(..., panel = TRUE)`, with the influence
 /// vectors indexed by the sorted unit codes of the sample.
 ///
 /// The input is first pre-processed as `did` does it, and each cell is fitted

@@ -518,7 +518,7 @@ fn a_covariate_no_comparator_in_the_cell_holds_is_dropped_for_that_cell() {
 /// and their own never-treated comparators, observed from two periods before
 /// the index to three after. Every unit of a set follows the set's own
 /// trend, and the treated gain 1 from their index on. Within a set the
-/// trends cancel, so ATT(g,t) is 1 after the index and 0 before it; pooling
+/// trends cancel, so $\mathrm{ATT}(g,t)$ is 1 after the index and 0 before it; pooling
 /// every comparator mixes three trends and reports something else.
 #[test]
 fn matched_comparators_recover_the_effect_where_the_pool_reports_the_trends() {

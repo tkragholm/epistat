@@ -1,10 +1,11 @@
-//! The fixed-weight aggregations of ATT(g,t): [`CellWeights::Equal`],
-//! [`CellWeights::TreatedCount`] and [`CellWeights::TotalWeight`].
+//! The fixed-weight aggregations of $\mathrm{ATT}(g,t)$:
+//! [`CellWeights::Equal`], [`CellWeights::TreatedCount`] and
+//! [`CellWeights::TotalWeight`].
 //!
 //! The weights within a key are normalised to sum to 1 and taken as known,
 //! so the influence function of an aggregate is the weighted sum of its
 //! cells' and nothing more. It counts the covariance between cells that
-//! share units, which `sum(w^2 se^2)` would not.
+//! share units, which $\sum_k w_k^2 \mathrm{se}_ k^2$ would not.
 //!
 //! [`CellWeights::Equal`]: super::CellWeights::Equal
 //! [`CellWeights::TreatedCount`]: super::CellWeights::TreatedCount
@@ -37,7 +38,8 @@ pub(super) fn raw_weight(cell: &Cell, weights: CellWeights) -> f64 {
 /// The estimate and the influence function are built cell by cell in index
 /// order, each product rounded before it is added. The standard error is that of
 /// the combined influence function: clustered as `did` clusters it when
-/// `clusters` is given, and otherwise `sqrt(mean((psi - mean psi)^2) / n)`.
+/// `clusters` is given, and otherwise
+/// $\sqrt{n^{-1} \sum_i (\psi_i - \bar\psi)^2 / n}$.
 pub(super) fn by_event_time(
     cells: &[Cell],
     influence: &[&[f64]],

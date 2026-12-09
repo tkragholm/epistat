@@ -1,24 +1,31 @@
-//! Simultaneous bands over the cells of an ATT(g,t) by the multiplier
-//! bootstrap, as `did:::mboot` forms them.
+//! Simultaneous bands over the cells of an $\mathrm{ATT}(g,t)$ by the
+//! multiplier bootstrap, as `did:::mboot` forms them.
 //!
 //! # Algorithm
 //!
-//! Replicate `b` draws a Rademacher weight `w_gb` per cluster, or per unit
+//! Replicate $b$ draws a Rademacher weight $v_{gb}$ per cluster, or per unit
 //! without clusters, from `replicate_seed(seed, b)`, and forms
-//! `T_bj = sqrt(G) mean_g(w_gb S_gj)` for every cell `j`, with `S_gj` the sum
-//! of the cell's influence function in cluster `g`. The draws are not scaled
+//!
+//! $$
+//! T_{bj} = \sqrt{G} \thinspace \frac{1}{G} \sum_{g=1}^{G} v_{gb} S_{gj}
+//! $$
+//!
+//! for every cell $j$, with $S_{gj}$ the sum of the cell's influence function
+//! in cluster $g$ and $G$ the number of clusters. The draws are not scaled
 //! by the analytic standard error:
 //!
-//! - the scale `sigma_j` of each cell is the interquartile range of its draws
-//!   divided by `qnorm(0.75) - qnorm(0.25)`, so a few extreme draws do not
-//!   move it, and its standard error is `sigma_j sqrt(G) / n`;
-//! - the critical value is the type 1 quantile at `1 - alpha`, the inverse
-//!   empirical CDF, of `max_j |T_bj| / sigma_j` over the cells.
+//! - the scale $\sigma_j$ of each cell is the interquartile range of its
+//!   draws divided by $\Phi^{-1}(0.75) - \Phi^{-1}(0.25)$, so a few extreme
+//!   draws do not move it, and its standard error is $\sigma_j \sqrt{G} / n$;
+//! - the critical value $c$ is the type 1 quantile at $1 - \alpha$, the
+//!   inverse empirical CDF, of $\max_j \lvert T_{bj} \rvert / \sigma_j$ over
+//!   the cells.
 //!
-//! The bands are `att +- crit * se`. A cell whose draws are degenerate takes
-//! no part in the maximum, as in `did`, and has no standard error or band.
-//! Clusters are numbered in increasing code, as `did` numbers them, and the
-//! result does not depend on the number of threads.
+//! The bands are $\mathrm{ATT}(g,t) \pm c \thinspace \mathrm{se}$. A cell
+//! whose draws are degenerate takes no part in the maximum, as in `did`, and
+//! has no standard error or band. Clusters are numbered in increasing code,
+//! as `did` numbers them, and the result does not depend on the number of
+//! threads.
 //!
 //! # References
 //!
@@ -45,7 +52,8 @@ pub struct AttGtBand {
     pub event_time: i64,
     /// The cell's estimate, its bootstrap standard error (`None` where the
     /// cell's draws are degenerate) and the simultaneous interval
-    /// `estimate -+ critical_value * se`, with no p-value, since the band
+    /// $\hat\theta \mp c \thinspace \mathrm{se}$ with $c$ the
+    /// `critical_value`, with no p-value, since the band
     /// holds for all cells at once.
     pub estimate: Estimate,
 }

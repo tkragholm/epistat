@@ -1,4 +1,4 @@
-//! The columns of a [`StaggeredPanel`] as the ATT(g,t) routes read them, one
+//! The columns of a [`StaggeredPanel`] as the $\mathrm{ATT}(g,t)$ routes read them, one
 //! row at a time.
 
 use epistat_linalg::MatRef;

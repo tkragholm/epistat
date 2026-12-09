@@ -2,27 +2,28 @@
 //!
 //! # Method
 //!
-//! The pre-treatment cells are the `ATT(g,t)` with `t < g`. Under parallel
-//! trends their estimates `b` are jointly zero, and with `V` their covariance
-//! matrix from the influence functions the statistic is
+//! The pre-treatment cells are the $\mathrm{ATT}(g,t)$ with $t \lt g$. Under
+//! parallel trends their estimates $b$ are jointly zero, and with $V$ their
+//! covariance matrix from the influence functions the statistic is
 //!
-//! ```text
-//! W = b' V^-1 b  ~  chi-square(q),
-//! ```
+//! $$
+//! W = b^\top V^{-1} b \sim \chi^2_q,
+//! $$
 //!
-//! with `q` the number of cells used. `did` forms `V` as
-//! `psi' psi / n^2` and, when `att_gt` was clustered and not bootstrapped, from
-//! the cluster sums of `psi`; here the covariance is
-//! [`did_covariance`](crate::did_covariance), which
+//! with $q$ the number of cells used. `did` forms $V$ as
+//! $\psi^\top \psi / n^2$ and, when `att_gt` was clustered and not
+//! bootstrapped, from the cluster sums of $\psi$; here the covariance is
+//! [`did_covariance`](crate::engine::did_covariance), which
 //! centres the influence functions. The two agree to rounding for influence
 //! functions that average to zero.
 //!
-//! Cells whose standard error is at most `10 sqrt(eps)` are left out, as `did`
+//! Cells whose standard error is at most $10 \sqrt{\epsilon}$, with
+//! $\epsilon$ the machine epsilon, are left out, as `did`
 //! leaves out cells with a missing standard error, and so is the base cell of a
 //! universal base period, which has no estimate here. `did` returns no
 //! statistic when the matrix is singular, judged by its reciprocal condition
 //! number against machine epsilon; this function returns
-//! [`Error::Singular`](crate::Error::Singular) by the same rule, with the 1-norm
+//! [`Error::Singular`] by the same rule, with the 1-norm
 //! condition number. The p-value is the chi-square survival function, not
 //! rounded to five decimals as `did` rounds it.
 //!

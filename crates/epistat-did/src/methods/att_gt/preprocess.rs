@@ -5,12 +5,13 @@
 //!
 //! 1. A cohort first treated after the last period plus the anticipation
 //!    periods is recoded as never treated.
-//! 2. If no unit is never treated, the periods from `c - anticipation` on are
-//!    dropped, `c` the last cohort. Under the never-treated comparison group
-//!    `c` is recoded as never treated; under the not-yet-treated group it
-//!    stays a cohort, serves as a comparison in every remaining period and has
-//!    no cells of its own. The matched comparison group has no counterpart in
-//!    `did` and needs never-treated units.
+//! 2. If no unit is never treated, the periods from $c$ minus the
+//!    anticipation on are dropped, $c$ the last cohort. Under the
+//!    never-treated comparison group $c$ is recoded as never treated; under
+//!    the not-yet-treated group it stays a cohort, serves as a comparison in
+//!    every remaining period and has no cells of its own. The matched
+//!    comparison group has no counterpart in `did` and needs never-treated
+//!    units.
 //! 3. Units treated in the first remaining period, or within the anticipation
 //!    periods of it, are dropped. The cohorts estimated are the remaining ones
 //!    after the first period plus the anticipation periods.
@@ -36,7 +37,7 @@ pub(super) enum Route {
     RepeatedCrossSection,
 }
 
-/// The rows an ATT(g,t) route estimates on.
+/// The rows an $\mathrm{ATT}(g,t)$ route estimates on.
 pub(super) struct Prepared {
     /// The input rows kept, ascending.
     pub rows: Vec<usize>,
