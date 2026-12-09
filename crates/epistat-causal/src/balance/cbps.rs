@@ -58,8 +58,8 @@
 //!                     [ (n/n_t) e xx'       (n/n_t)^2 e/(1-e) xx'        ]
 //! ```
 //!
-//! as in the `CBPS` package. With [`Cbps::two_step`], `W` is fixed at a
-//! start that [`Cbps::start`] chooses. [`TwoStepStart::Package`], the
+//! as in the `CBPS` package. With [`TwoStepStart::Package`] or [`TwoStepStart::Logistic`] as
+//! [`Cbps::start`], `W` is fixed at a start. [`TwoStepStart::Package`], the
 //! default, is the start of `CBPS::CBPS`: the logistic fit of `epistat_glm`,
 //! `beta_0`, scaled by the factor `a` in `[0.8, 1.1]` that minimises the
 //! continuously updated `J(a beta_0)`, found by Brent's method with tolerance
@@ -69,13 +69,13 @@
 //! [`TwoStepStart::Logistic`] takes `W = V(beta_0)^-1` at the logistic fit
 //! itself, polished by Newton steps to a score of at most 1e-14, since the fit
 //! stops at a deviance change of 1e-8 and would leave `W` imprecise. Its
-//! minimum differs from the package's in the fourth digit. Without
-//! `two_step`, `W = V(beta)^-1` is updated at every `beta`, which is the
+//! minimum differs from the package's in the fourth digit. With
+//! [`TwoStepStart::Updated`], `W = V(beta)^-1` is updated at every `beta`, which is the
 //! continuously updated estimator.
 //!
 //! `J` is not convex, so it is minimised from two starts, as the package does:
 //! the logistic fit and the just identified solution (when it exists). The one
-//! with the smaller `J` is returned, with its [`Start`]. With `two_step`, `J` is
+//! with the smaller `J` is returned, with its [`Start`]. With a fixed `W`, `J` is
 //! minimised by Newton steps with the exact Hessian `2 (G'WG + C)`, `G = dg/dbeta`,
 //! `C = sum_m v_m d^2 g_m / dbeta^2`, `v = W g`, and the Gauss-Newton matrix `G'WG`
 //! where the Hessian is not positive definite. The step is halved until `J` falls
@@ -219,7 +219,10 @@ pub enum Identification {
     Over,
 }
 
-/// Where the two-step estimator fixes its weighting matrix.
+/// How the weighting matrix of the generalised method of moments is chosen:
+/// fixed at a start, as the two-step estimator does, or updated at every
+/// coefficient.
+#[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
@@ -231,6 +234,17 @@ pub enum TwoStepStart {
     Package,
     /// The logistic maximum likelihood fit, polished to a score of 1e-14.
     Logistic,
+    /// The weighting matrix is not fixed but updated at every coefficient, the
+    /// continuously updated estimator, as `CBPS::CBPS` does with `twostep =
+    /// FALSE`.
+    Updated,
+}
+
+impl TwoStepStart {
+    /// Whether the weighting matrix is fixed at a start.
+    pub(crate) const fn two_step(self) -> bool {
+        !matches!(self, Self::Updated)
+    }
 }
 
 /// Where the minimum of the over-identified objective was found from.
@@ -261,11 +275,8 @@ pub(crate) struct CbpsOptions {
     pub estimand: Estimand,
     /// Just or over identified. The default is over identified.
     pub identification: Identification,
-    /// Whether the weighting matrix is fixed (the default) or updated at every
-    /// coefficient.
-    pub two_step: bool,
-    /// Where a fixed weighting matrix is evaluated. The default is the
-    /// package's start.
+    /// Where a fixed weighting matrix is evaluated, or that it is updated at
+    /// every coefficient. The default is the package's start.
     pub start: TwoStepStart,
     /// Whether the weights sum to 1 in each group, as the `CBPS` package does by
     /// default.
@@ -322,12 +333,10 @@ epistat_core::spec! {
             terms / get_terms: Terms as into = Terms::new(), r "formula";
             /// Just or over identified; over identified by default.
             identification / get_identification: Identification = Identification::Over, r "method";
-            /// Whether the weighting matrix is fixed (the default) or updated
-            /// at every coefficient.
-            two_step / get_two_step: bool = true, r "twostep";
-            /// Where a fixed weighting matrix is evaluated: the package's
-            /// start by default.
-            start / get_start: TwoStepStart = TwoStepStart::Package, r _;
+            /// How the weighting matrix is chosen: fixed at the package's
+            /// start by default, fixed at the logistic fit, or updated at
+            /// every coefficient (`twostep = FALSE`).
+            start / get_start: TwoStepStart = TwoStepStart::Package, r "twostep";
             /// Whether the weights sum to 1 in each group, as the `CBPS`
             /// package does by default.
             standardise / get_standardise: bool = true, r "standardize";
@@ -362,7 +371,6 @@ impl Cbps {
         CbpsOptions {
             estimand: self.estimand,
             identification: self.identification,
-            two_step: self.two_step,
             start: self.start,
             standardise: self.standardise,
             tolerance: self.tolerance,
@@ -1449,14 +1457,14 @@ pub(crate) fn cbps(input: &CbpsInput<'_>, opts: &CbpsOptions) -> Result<CbpsFit>
     check_probs(&prob.probs(&ml))?;
     // Where a fixed weighting matrix is evaluated, and the logistic fit whose
     // objective is reported beside the minimum.
-    let (fixed_at, logistic_at, start_scale) = match (opts.two_step, opts.start) {
-        (true, TwoStepStart::Package) => {
+    let (fixed_at, logistic_at, start_scale) = match opts.start {
+        TwoStepStart::Package => {
             let scale = prob.package_scale(&glm_fit)?;
             let scaled: Vec<f64> = glm_fit.iter().map(|b| b * scale).collect();
             (Some(scaled), glm_fit.clone(), Some(scale))
         }
-        (true, TwoStepStart::Logistic) => (Some(ml.clone()), ml.clone(), None),
-        (false, _) => (None, ml.clone(), None),
+        TwoStepStart::Logistic => (Some(ml.clone()), ml.clone(), None),
+        TwoStepStart::Updated => (None, ml.clone(), None),
     };
     let w_fixed = fixed_at
         .as_ref()
@@ -1634,7 +1642,7 @@ pub(crate) fn cbps(input: &CbpsInput<'_>, opts: &CbpsOptions) -> Result<CbpsFit>
             let mut a = Mat::from_fn(k, k, |r, c| {
                 compensated((0..2 * k).map(|m| jac[(m, r)] * wg[(m, c)]))
             });
-            if opts.two_step {
+            if opts.start.two_step() {
                 // The exact derivative of the minimiser: add the second-order
                 // term when that keeps the matrix positive definite, as it does
                 // at a strict minimum.
@@ -1675,8 +1683,8 @@ pub(crate) fn cbps(input: &CbpsInput<'_>, opts: &CbpsOptions) -> Result<CbpsFit>
     // `s_i (E_i - a_1 - kappa_i a_2)` below, with `E_i` the part of `G_i' v` for
     // person i, `v = W g`, and `a_1` and `a_2` the parts of `G' v` of the two blocks.
     // These terms are proportional to `g`.
-    let exact = opts.identification == Identification::Over && opts.two_step;
-    let newton_step = (opts.identification == Identification::Exact || opts.two_step)
+    let exact = opts.identification == Identification::Over && opts.start.two_step();
+    let newton_step = (opts.identification == Identification::Exact || opts.start.two_step())
         .then(|| compensated(prob.eta(&step).iter().map(|d| d * d)).sqrt());
     let mut extra = vec![vec![0.0; k]; if exact { n } else { 0 }];
     let (mut a1, mut a2) = (vec![0.0; k], vec![0.0; k]);
@@ -1702,7 +1710,7 @@ pub(crate) fn cbps(input: &CbpsInput<'_>, opts: &CbpsOptions) -> Result<CbpsFit>
     }
     // The continuously updated fit: the exact derivative of its minimiser, where
     // the Hessian of `J` is positive definite, else the first-order form below.
-    let updated = if opts.identification == Identification::Over && !opts.two_step {
+    let updated = if opts.identification == Identification::Over && !opts.start.two_step() {
         prob.cu_influence(e_final)?
     } else {
         None
