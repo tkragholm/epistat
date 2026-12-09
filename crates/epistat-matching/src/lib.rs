@@ -3,68 +3,74 @@
 //! Matching for cohort studies, as R's `MatchIt` and `Epi::ccwc()` do it,
 //! with results that do not depend on the number of threads.
 //!
-//! The crate has two front doors. Each takes the data as columns and its
-//! options as a plain struct, and returns a [`Matched`]: the matched sets,
-//! the weights, and every focal unit left unmatched with the reason.
+//! Treatment-group matching reads a core [`Table`](epistat_core::Table):
+//! [`MatchGroups`] names its columns by role, takes the estimand, which has
+//! no default, and returns a [`Matched`]: the matched sets, the weights, and
+//! every focal unit left unmatched with the reason. The result keeps its
+//! specification, so [`Matched::balance`] and [`Matched::effect`] read the
+//! same table by name.
 //!
 //! | the data | the task | the door |
 //! |---|---|---|
-//! | one row per unit, a treatment fixed at baseline, covariates | treatment-group matching, `matchit()` | [`treatment::match_groups`] on a [`TreatmentData`] |
-//! | one row per person; people become cases on a date and controls must be at risk on that date | risk-set matching, `ccwc()` with the rules of a register study | [`risk_set::match_cases`] on a [`RiskSetCohort`] |
-//! | people start treatment in periods, one trial per period | sequential trials | [`match_trials`] |
+//! | one row per unit, a treatment fixed at baseline, covariates | treatment-group matching, `matchit()` | [`MatchGroups`] on a table |
+//! | one row per person; people become cases on a date and controls must be at risk on that date | risk-set matching, `ccwc()` with the rules of a register study | [`risk_set::match_cases`] on an [`engine::RiskSetCohort`] |
+//! | people start treatment in periods, one trial per period | sequential trials | [`engine::match_trials`] |
 //!
-//! Both doors share the columns ([`Col`], and [`DateCol`] for dates, whose
-//! epoch is named at the call), the named constraints ([`Constraint`],
-//! [`Caliper`]), the result ([`Matched`]) and balance ([`Matched::balance`]
-//! with [`BalanceOptions`]). The [`prelude`] holds these names.
+//! Ids are numbered in their natural order, integers by value and text by
+//! its bytes; [`IdOrder::Text`] numbers integers as text, the order of
+//! earlier releases. The [`engine`] module holds the views a match reads,
+//! the records and matchers it runs and the options of each method, for a
+//! caller that builds its columns itself. The [`prelude`] holds the names
+//! of the doors.
 //!
 //! ## Treatment-group matching, as `matchit()`
 //!
 //! ```
+//! use epistat_core::Table;
+//! use epistat_linalg::design::Terms;
 //! use epistat_matching::prelude::*;
 //! use epistat_matching::treatment::{Method, Nearest};
 //!
 //! // Twelve units, four of them treated.
-//! let ids: Vec<String> = (1..=12).map(|i| format!("u{i:02}")).collect();
 //! let treat: Vec<bool> = (0..12).map(|i| i < 4).collect();
 //! let age = [30.0, 42.0, 25.0, 51.0, 28.0, 33.0, 45.0, 22.0, 39.0, 60.0, 31.0, 48.0];
 //! let sex = ["f", "m", "f", "m", "f", "m", "m", "f", "f", "m", "f", "m"];
-//! let data = TreatmentData::builder(&ids, &treat)
-//!     .numeric("age", &age[..])
-//!     .categorical("sex", &sex[..])
+//! let y = [3.0, 4.5, 2.0, 5.0, 2.5, 3.5, 4.0, 1.5, 3.0, 6.0, 2.5, 4.5];
+//! let table = Table::builder()
+//!     .bool("treat", &treat[..])
+//!     .f64("age", &age[..])
+//!     .text("sex", &sex[..])
+//!     .f64("y", &y[..])
 //!     .build()?;
 //!
 //! // matchit(treat ~ age + sex, data): 1:1 nearest neighbour on a logistic
 //! // propensity score, for the ATT, without replacement.
-//! let m = treatment::match_groups(&data, &treatment::Options::default())?;
+//! let spec = MatchGroups::new(Estimand::Att)
+//!     .treatment("treat")
+//!     .covariates(Terms::new().numeric("age").factor("sex"));
+//! let m = spec.apply(&table)?;
 //! println!("{m}");
 //!
 //! // summary(m)
-//! let balance = m.balance(&data, &BalanceOptions::default())?;
+//! let balance = m.balance(&table, &BalanceOptions::default())?;
 //! println!("{balance}");
 //!
+//! // avg_comparisons(lm(y ~ treat, match.data(m), weights), vcov = ~subclass)
+//! let effect = m.effect(Outcome::linear("y")).fit(&table)?;
+//! assert!(effect.difference.estimate.is_finite());
+//!
 //! // matchit(..., ratio = 2, replace = TRUE, caliper = 0.5, exact = ~sex)
-//! let m2 = treatment::match_groups(
-//!     &data,
-//!     &treatment::Options {
-//!         method: Method::Nearest(Nearest {
-//!             ratio: 2,
-//!             replace: true,
-//!             caliper: Some(Caliper::Sd(0.5)),
-//!             ..Nearest::default()
-//!         }),
-//!         constraints: vec![Constraint::exact("sex")],
-//!         ..treatment::Options::default()
-//!     },
-//! )?;
-//!
-//! // match_data(m2) and get_matches(m2), written with the caller's ids.
-//! let mut csv = Vec::new();
-//! m2.unit_table().write_csv(&mut csv, &ids)?;
-//! m2.long_table().write_csv(&mut csv, &ids)?;
-//! # Ok::<(), epistat_matching::Error>(())
+//! let m2 = spec
+//!     .method(Method::Nearest(Nearest {
+//!         ratio: 2,
+//!         replace: true,
+//!         caliper: Some(Caliper::Sd(0.5)),
+//!         ..Nearest::default()
+//!     }))
+//!     .constraints(vec![Constraint::exact("sex")])
+//!     .apply(&table)?;
+//! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
-//!
 //! ## Risk-set matching, as `ccwc()`
 //!
 //! Each case is matched to controls drawn among the people at risk on its
@@ -73,6 +79,7 @@
 //!
 //! ```
 //! use epistat_matching::prelude::*;
+//! use epistat_matching::engine::{DateCol, Residence, RiskSetCohort, SpellEnd};
 //! use epistat_matching::risk_set::{Pass, Ratio};
 //!
 //! // Two cases, c1 and c2, and twelve others; days since 1970-01-01.
@@ -121,12 +128,12 @@
 //!
 //! | R | here |
 //! |---|---|
-//! | `matchit(treat ~ x1 + x2, data)` | [`treatment::match_groups`]`(&data, &Options::default())`, the covariates the columns of the [`TreatmentData`] |
+//! | `matchit(treat ~ x1 + x2, data)` | [`MatchGroups`]`::new(estimand).treatment("treat").covariates(Terms::new().numeric("x1").numeric("x2")).apply(&table)` |
 //! | `matchit(method = "nearest", ratio, replace, caliper, m.order)` | [`treatment::Method::Nearest`] with [`treatment::Nearest`] |
 //! | `method = "optimal"`, `"full"`, `"quick"`, `"genetic"`, `"subclass"`, `"exact"`, `"cem"`, `"cardinality"` | the variant of [`treatment::Method`] of that name; the [`treatment`] module has a table of their estimands |
 //! | `distance = "glm"`, `"mahalanobis"`, `"robust_mahalanobis"`, `"euclidean"`, a vector, a matrix | [`treatment::Distance`] |
 //! | `exact = ~x`, `caliper = c(x = 5)`, `std.caliper` | [`Constraint::exact`], [`Constraint::within`], [`Caliper::Sd`] or [`Caliper::Units`] |
-//! | `estimand = "ATC"` | `estimand: Estimand::Atc` |
+//! | `estimand = "ATC"` | `MatchGroups::new(Estimand::Atc)` |
 //! | `print(m)` | `println!("{m}")` on the [`Matched`] |
 //! | `match.data(m)` | [`Matched::unit_table`], with `weight` and `weight_normalized` |
 //! | `get_matches(m)` | [`Matched::long_table`] |
@@ -135,7 +142,7 @@
 //! | `summary(m, interactions = TRUE, addlvariables = ~z)` | [`BalanceOptions`] `terms` and `covariates` |
 //! | `cobalt::bal.tab(m, thresholds = c(m = .1), binary = "raw")` | [`BalanceOptions`] with [`Thresholds`] and [`BinaryDifference::Raw`], then [`Balance::threshold_checks`] |
 //! | `Epi::ccwc(entry, exit, fail, controls, match)` | [`risk_set::match_cases`]: `index_date` is `fail`, the ratio is `controls`, the exact keys of a [`risk_set::Pass`] are `match` |
-//! | `marginaleffects::avg_comparisons(lm(y ~ treat * x, md, weights), vcov = ~subclass)` after `match.data(m)` | [`effects::estimate_effects`] on [`effects::MatchedSample::from_matched`] |
+//! | `marginaleffects::avg_comparisons(lm(y ~ treat * x, md, weights), vcov = ~subclass)` after `match.data(m)` | [`Matched::effect`] with [`Outcome`], fitted to the table |
 //! | `rbounds::psens(y_treated, y_control, Gamma)` on the matched pairs | [`sensitivity::wilcoxon_bounds`] on [`sensitivity::matched_sets_from`] |
 //! | `MatchThem::matchthem()` and `mice::pool()` of the effects | the door on each completed set and [`imputation::pooled_from_matched`] |
 //!
@@ -198,9 +205,11 @@
 //! | `MatchedSample::from_match_data`, `from_long_matches` | [`effects::MatchedSample::from_matched`]; deprecated |
 //! | `sensitivity::matched_sets` | [`sensitivity::matched_sets_from`]; deprecated |
 //! | `imputation::match_imputed`, `estimate_pooled` | the door on each completed set and [`imputation::pooled_from_matched`]; deprecated |
-//! | `arrow::ArrowRecords` | [`Col::from_arrow`](epistat_core::Col::from_arrow) with the views' builders |
-//! | [`MatchJob`] and the record traits | unchanged, for record types of the caller's own and custom constraints; [`Matched::from_outcome`] reads its outcome and [`Matched::from_outcome_on`] ties it to a view for [`Matched::balance`] |
-//! | the methods' functions (`match_optimal`, `match_full`, `cem_strata` and the rest) | unchanged, behind [`treatment::Method`] |
+//! | `arrow::ArrowRecords` | `epistat-arrow`'s table, read by [`MatchGroups`] |
+//! | `treatment::match_groups(&data, &Options::default())` | [`MatchGroups`] on a table; the engine's [`treatment::Options::new`] takes the estimand |
+//! | `Matched::balance` on a view | [`Matched::balance_data`]; [`Matched::balance`] reads the table |
+//! | `EffectSpec::new(model)` | [`effects::EffectSpec::new`] with the target |
+//! | the views, [`engine::MatchJob`], the record traits and the methods' functions at the root | [`engine`] |
 //!
 //! The deprecated items work for this release, are hidden from these pages,
 //! and are removed in 0.4.0.
@@ -433,7 +442,6 @@ pub mod test_utils;
 #[cfg(any(test, feature = "test-utils"))]
 pub use test_utils::{code, date, label, numbered, record, test_outcome};
 
-pub use cohort::{Cohort, CohortBuilder, CohortRow};
 pub use constraints::CaliperMissing;
 pub use epistat_core::Day;
 pub use matched::{
@@ -442,11 +450,6 @@ pub use matched::{
     UnmatchedUnit,
 };
 pub use named_constraints::{Caliper, Constraint, OnMissing, Rule};
-pub use views::{
-    Col, ColumnKind, DateCol, ExactMissing, IdOrder, Label, LabelColumn, Residence, RiskSetCohort,
-    RiskSetCohortBuilder, SpellEnd, TreatmentData, TreatmentDataBuilder, UnixDays,
-};
-
 #[expect(
     deprecated,
     reason = "the deprecated items stay at their paths for one release"
@@ -457,88 +460,100 @@ pub use balance::{
     balance_diagnostics, balance_improvement, balance_report, balance_summary,
     balance_threshold_summary,
 };
-#[expect(
-    deprecated,
-    reason = "the released path of the effective sample size, kept for one release"
-)]
-pub use matching::effective_sample_size;
-pub use matching::exact_match_subclasses;
-#[expect(
-    deprecated,
-    reason = "the deprecated items stay at their paths for one release"
-)]
-pub use matching::{
-    Assignment, CbpsConfig, CbpsFit, CbpsMethod, CovariateEncodingConfig, CovariateMatrix,
-    CovariateRecord, CrossValidation, DateDistance, DeterministicSelection, DiscardedUnits,
-    DistanceChannel, DistanceConfig, DistanceMetric, ElasticNetCvConfig, ElasticNetLogisticConfig,
-    EuclideanDistancePreparation, EuclideanPreparationConfig, EuclideanScale,
-    IdMapEuclideanDistance, IdMapMahalanobisDistance, IdMapPropensityScoreDistance, LambdaRule,
-    LogisticRegressionConfig, MahalanobisCovarianceStrategy, MahalanobisDistance,
-    MahalanobisDistancePreparation, MahalanobisPreparationConfig, MahalanobisTransform, MatchJob,
-    MatchOrder, MatchWeightMethod, MatchingRecord, MatrixDistance, MissingValuePolicy,
-    NearestBirthDateSelection, NearestSelection, PairDistanceMatrix, PairWeight, PairWeightRow,
-    PairWeightSet, PairWeightTable, PropensityDistancePreparation, PropensityEstimator,
-    PropensityLink, PropensityMatchedOutcome, PropensityScoreConfig, PropensityScoreDistance,
-    PropensityScoreEstimate, PropensityScoreOutputScale, RandomSelection, ReconstructedEpisode,
-    ReconstructedMatchedPair, ReconstructedMatchingOptions, ReconstructedMatchingOutput,
-    ReconstructedMatchingTier, ResidentAtIndexRecord, RoleIndexedRecord, Rounds, ScoreTable,
-    SelectionStrategy, SubclassReferenceGroup, SubclassSummary, SubclassedUnits,
-    SubclassificationConfig, SubclassificationOutcome, UnitRole, UnitWeightRow, UnitWeightSet,
-    UnitWeightTable, VariableRatio, VectorTable, cross_validation_folds,
-    estimate_propensity_and_match, match_weights_from_pairs, pair_weights_from_pairs,
-    prepare_euclidean_distance_config, prepare_mahalanobis_distance_config,
-    prepare_propensity_distance_config, reconstruct_case_control_pairs,
-    subclassify_by_propensity_score_map, subclassify_with_set_aside_scores,
-};
-pub use matching::{
-    BalanceCategory, BalanceLevel, BalanceMode, FineBalance, FineBalanceOutcome, match_fine_balance,
-};
-pub use matching::{
-    BalanceMeasure, CardinalityLimits, CardinalityOutcome, CardinalityRequest, GeneticFit,
-    GeneticLoss, GeneticMatchOptions, GeneticMatches, GeneticOutcome, GeneticProblem,
-    GeneticSearch, LossRule, StratumReport, match_cardinality, pair_units,
-};
-pub use matching::{
-    CemBinning, CemKind, CemRule, CemStrata, CemVariable, cem_k2k_pairs, cem_strata, cem_subclasses,
-};
-pub use matching::{
-    FullMatchConfig, OptimalRequest, QuickMatchOptions, Retain, SeedMethod, match_full,
-    match_optimal, quick_clusters, quick_match_subclasses,
-};
-pub use role_transition::{AtRiskSpan, DefaultAtRiskRule, DefaultRiskSetPolicy, RiskSetPolicy};
-#[expect(
-    deprecated,
-    reason = "the deprecated items stay at their paths for one release"
-)]
-pub use role_transition::{
-    ExposedPerson, ExposureDensityControl, ExposureDensityOutcome, exposure_density_sets,
-};
-pub use trials::{
-    ControlReuse, PeriodDates, PeriodStrata, TrialColumns, TrialMatching, TrialMember,
-    TrialOptions, TrialOutcome, TrialPanel, TrialPanelBuilder, TrialPool, TrialRecord, TrialResult,
-    TrialView, expand_trial_columns, match_trials, matched_trial_columns, trial_seed,
-};
-pub use types::{
-    AgeLimitYears, BalanceDiagnostics, BalanceRecord, BalanceRecordBuilder, BalanceReport,
-    BalanceReportOptions, BalanceThresholdSummary, BalanceThresholds, BaseRecord,
-    BirthDateWindowDays, CategoricalBalance, CategoricalLevelBalance, CommonSupport,
-    CommonSupportFailureReason, ConstraintReason, ControlIdx, CovariateRef, CovariateValue,
-    DistanceCaliper, DistanceCaliperReason, EstimandDriftReason, ExclusionReason,
-    InvalidCriteriaReason, MatchDiagnostics, MatchOutcome, MatchRatio, MatchedPair,
-    MatchingCriteria, NumericBalance, NumericBalanceThresholdCheck, NumericBalanceTransform,
-    RoleTransitionOptions, RoleTransitionRecord, SupplementalBalanceCovariates, TrimmedUnits,
-    UniqueValueId, ValidatedMatchingCriteria,
-};
-pub use types::{
-    BalanceImprovement, BalanceSummary, GroupSampleSizes, LevelImprovement, NumericImprovement,
-    PairDistance, SampleSizeTable,
-};
+pub use views::IdOrder;
 
-#[expect(
-    deprecated,
-    reason = "the deprecated items stay at their paths for one release"
-)]
-pub use spec::{MatchSpec, SpecInput, SpecOutput, run_spec};
+/// The engine under the table doors: the views a match reads, the records
+/// and matchers it runs, and the options of each method, for a caller that
+/// builds its columns itself or runs one matcher alone.
+pub mod engine {
+    pub use crate::cohort::{Cohort, CohortBuilder, CohortRow};
+    pub use crate::views::{
+        Col, ColumnKind, DateCol, ExactMissing, IdOrder, Label, LabelColumn, Residence, RiskSetCohort,
+        RiskSetCohortBuilder, SpellEnd, TreatmentData, TreatmentDataBuilder, UnixDays,
+    };
+    #[expect(
+        deprecated,
+        reason = "the released path of the effective sample size, kept for one release"
+    )]
+    pub use crate::matching::effective_sample_size;
+    pub use crate::matching::exact_match_subclasses;
+    #[expect(
+        deprecated,
+        reason = "the deprecated items stay at their paths for one release"
+    )]
+    pub use crate::matching::{
+        Assignment, CbpsConfig, CbpsFit, CbpsMethod, CovariateEncodingConfig, CovariateMatrix,
+        CovariateRecord, CrossValidation, DateDistance, DeterministicSelection, DiscardedUnits,
+        DistanceChannel, DistanceConfig, DistanceMetric, ElasticNetCvConfig, ElasticNetLogisticConfig,
+        EuclideanDistancePreparation, EuclideanPreparationConfig, EuclideanScale,
+        IdMapEuclideanDistance, IdMapMahalanobisDistance, IdMapPropensityScoreDistance, LambdaRule,
+        LogisticRegressionConfig, MahalanobisCovarianceStrategy, MahalanobisDistance,
+        MahalanobisDistancePreparation, MahalanobisPreparationConfig, MahalanobisTransform, MatchJob,
+        MatchOrder, MatchWeightMethod, MatchingRecord, MatrixDistance, MissingValuePolicy,
+        NearestBirthDateSelection, NearestSelection, PairDistanceMatrix, PairWeight, PairWeightRow,
+        PairWeightSet, PairWeightTable, PropensityDistancePreparation, PropensityEstimator,
+        PropensityLink, PropensityMatchedOutcome, PropensityScoreConfig, PropensityScoreDistance,
+        PropensityScoreEstimate, PropensityScoreOutputScale, RandomSelection, ReconstructedEpisode,
+        ReconstructedMatchedPair, ReconstructedMatchingOptions, ReconstructedMatchingOutput,
+        ReconstructedMatchingTier, ResidentAtIndexRecord, RoleIndexedRecord, Rounds, ScoreTable,
+        SelectionStrategy, SubclassReferenceGroup, SubclassSummary, SubclassedUnits,
+        SubclassificationConfig, SubclassificationOutcome, UnitRole, UnitWeightRow, UnitWeightSet,
+        UnitWeightTable, VariableRatio, VectorTable, cross_validation_folds,
+        estimate_propensity_and_match, match_weights_from_pairs, pair_weights_from_pairs,
+        prepare_euclidean_distance_config, prepare_mahalanobis_distance_config,
+        prepare_propensity_distance_config, reconstruct_case_control_pairs,
+        subclassify_by_propensity_score_map, subclassify_with_set_aside_scores,
+    };
+    pub use crate::matching::{
+        BalanceCategory, BalanceLevel, BalanceMode, FineBalance, FineBalanceOutcome, match_fine_balance,
+    };
+    pub use crate::matching::{
+        BalanceMeasure, CardinalityLimits, CardinalityOutcome, CardinalityRequest, GeneticFit,
+        GeneticLoss, GeneticMatchOptions, GeneticMatches, GeneticOutcome, GeneticProblem,
+        GeneticSearch, LossRule, StratumReport, match_cardinality, pair_units,
+    };
+    pub use crate::matching::{
+        CemBinning, CemKind, CemRule, CemStrata, CemVariable, cem_k2k_pairs, cem_strata, cem_subclasses,
+    };
+    pub use crate::matching::{
+        FullMatchConfig, OptimalRequest, QuickMatchOptions, Retain, SeedMethod, match_full,
+        match_optimal, quick_clusters, quick_match_subclasses,
+    };
+    pub use crate::role_transition::{AtRiskSpan, DefaultAtRiskRule, DefaultRiskSetPolicy, RiskSetPolicy};
+    #[expect(
+        deprecated,
+        reason = "the deprecated items stay at their paths for one release"
+    )]
+    pub use crate::role_transition::{
+        ExposedPerson, ExposureDensityControl, ExposureDensityOutcome, exposure_density_sets,
+    };
+    pub use crate::trials::{
+        ControlReuse, PeriodDates, PeriodStrata, TrialColumns, TrialMatching, TrialMember,
+        TrialOptions, TrialOutcome, TrialPanel, TrialPanelBuilder, TrialPool, TrialRecord, TrialResult,
+        TrialView, expand_trial_columns, match_trials, matched_trial_columns, trial_seed,
+    };
+    pub use crate::types::{
+        AgeLimitYears, BalanceDiagnostics, BalanceRecord, BalanceRecordBuilder, BalanceReport,
+        BalanceReportOptions, BalanceThresholdSummary, BalanceThresholds, BaseRecord,
+        BirthDateWindowDays, CategoricalBalance, CategoricalLevelBalance, CommonSupport,
+        CommonSupportFailureReason, ConstraintReason, ControlIdx, CovariateRef, CovariateValue,
+        DistanceCaliper, DistanceCaliperReason, EstimandDriftReason, ExclusionReason,
+        InvalidCriteriaReason, MatchDiagnostics, MatchOutcome, MatchRatio, MatchedPair,
+        MatchingCriteria, NumericBalance, NumericBalanceThresholdCheck, NumericBalanceTransform,
+        RoleTransitionOptions, RoleTransitionRecord, SupplementalBalanceCovariates, TrimmedUnits,
+        UniqueValueId, ValidatedMatchingCriteria,
+    };
+    pub use crate::types::{
+        BalanceImprovement, BalanceSummary, GroupSampleSizes, LevelImprovement, NumericImprovement,
+        PairDistance, SampleSizeTable,
+    };
+    #[expect(
+        deprecated,
+        reason = "the deprecated items stay at their paths for one release"
+    )]
+    pub use crate::spec::{MatchSpec, SpecInput, SpecOutput, run_spec};
+}
+pub(crate) use engine::*;
 
 // The types of other epistat crates that the public items name, so a
 // caller needs no second dependency, and no second version of one. Wrapped
@@ -579,27 +594,25 @@ pub fn benchmark_eqq_distance_stats(
     balance::benchmark_eqq_distance_stats(case_values, control_values)
 }
 
-/// The names a first match needs: the two doors, their input views, the
-/// columns, the constraints, the seed, the result, balance and the estimand.
+/// The names a first match needs: the table door and its outcome, the
+/// risk-set and treatment modules, the constraints, the seed, the result,
+/// balance and the estimand.
 ///
 /// ```
 /// use epistat_matching::prelude::*;
 ///
-/// let options = treatment::Options {
-///     estimand: Estimand::Atc,
-///     ..treatment::Options::default()
-/// };
-/// assert!(options.check().is_ok());
+/// let spec = MatchGroups::new(Estimand::Atc).treatment("treat");
+/// assert_eq!(*spec.get_estimand(), Estimand::Atc);
 /// ```
 ///
-/// The engine underneath ([`MatchJob`], the record traits
-/// and the methods' functions) and [`Error`] are imported from the crate
-/// root, as every epistat crate's error is.
+/// The engine underneath ([`engine::MatchJob`], the views, the record traits
+/// and the methods' functions) is in [`engine`], and [`Error`] is imported
+/// from the crate root, as every epistat crate's error is.
 pub mod prelude {
     pub use crate::{
-        Balance, BalanceOptions, BinaryDifference, Caliper, CaliperMissing, Col, Constraint,
-        DateCol, Day, Matched, Residence, RiskSetCohort, Role, Seed, SpellEnd, Thresholds,
-        TreatmentData, Unmatched, risk_set, treatment,
+        Balance, BalanceOptions, BinaryDifference, Caliper, CaliperMissing, Constraint, Day,
+        IdOrder, MatchGroups, Matched, Outcome, Role, Seed, Thresholds, Unmatched, risk_set,
+        treatment,
     };
     pub use epistat_core::Estimand;
 }
