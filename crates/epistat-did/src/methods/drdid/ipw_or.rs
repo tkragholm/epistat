@@ -5,68 +5,106 @@
 //! `std_ipw_did_panel`, `reg_did_panel`, `std_ipw_did_rc` and `reg_did_rc`;
 //! and, from the same pieces, the traditional doubly robust repeated
 //! cross-section estimator `drdid_rc1`, which combines the IPW weights with
-//! the outcome residuals `Y - m_T(X)` and adds the projections of both
+//! the outcome residuals $Y - \hat m_T(X)$ and adds the projections of both
 //! regressions and of the propensity score to its influence function.
 //!
 //! # Algorithm
 //!
-//! Weights are normalised to mean one, `w_i = v_i / mean(v)`, so every mean
-//! below is over the whole sample. `D_i` is treatment, `T_i` the post period
-//! of a repeated cross-section, `X_i` the design row with its intercept.
+//! Weights are normalised to mean one, $w_i = v_i / \bar v$, so every mean
+//! below is over the whole sample of $n$ rows; $\bar c$ is the mean of a
+//! vector $c$. $D_i$ is treatment, $T_i$ the post period of a repeated
+//! cross-section, $X_i$ the design row with its intercept.
 //!
-//! The propensity score `p(X)` is the logistic regression of `D` on `X` with
-//! prior weights `w`, by maximum likelihood, capped at `1 - propensity_clip`.
-//! Comparators with `p >= 0.995` are trimmed (`DRDID`'s `trim.level`); treated
-//! units never are. Its asymptotic linear representation is
-//! `l_i = n w_i (D_i - p_i) X_i' H^-1` with `H = sum_i w_i p_i (1 - p_i) X_i X_i'`.
+//! The propensity score $\hat p(X)$ is the logistic regression of $D$ on $X$
+//! with prior weights $w$, by maximum likelihood, capped at
+//! `1 - propensity_clip`. Comparators with $\hat p \ge 0.995$ are trimmed
+//! (`DRDID`'s `trim.level`), $t_i = 0$; treated units never are, $t_i = 1$.
+//! Its asymptotic linear representation is
+//! $l_i = n w_i (D_i - \hat p_i) X_i^\top H^{-1}$ with
+//! $H = \sum_i w_i \hat p_i (1 - \hat p_i) X_i X_i^\top$.
 //!
-//! Panel IPW, on `dY = Y_1 - Y_0`, with `a_i = trim_i w_i D_i` and
-//! `b_i = trim_i w_i p_i (1 - D_i) / (1 - p_i)`:
+//! Panel IPW, on $\Delta Y = Y_1 - Y_0$, with $a_i = t_i w_i D_i$ and
+//! $b_i = t_i w_i \hat p_i (1 - D_i) / (1 - \hat p_i)$:
 //!
-//! ```text
-//! ATT    = mean(a dY) / mean(a) - mean(b dY) / mean(b) = eta_1 - eta_0
-//! psi_i  = a_i (dY_i - eta_1) / mean(a)
-//!        - [ b_i (dY_i - eta_0) + l_i M ] / mean(b),
-//! M      = sum_i b_i (dY_i - eta_0) X_i / n
-//! ```
+//! $$
+//! \begin{aligned}
+//! \widehat{\text{ATT}} &= \frac{\overline{a \Delta Y}}{\bar a} - \frac{\overline{b \Delta Y}}{\bar b} = \hat\eta_1 - \hat\eta_0, \cr
+//! \psi_i &= \frac{a_i (\Delta Y_i - \hat\eta_1)}{\bar a} -
+//!   \frac{b_i (\Delta Y_i - \hat\eta_0) + l_i M}{\bar b}, \cr
+//! M &= \frac{1}{n} \sum_i b_i (\Delta Y_i - \hat\eta_0) X_i.
+//! \end{aligned}
+//! $$
 //!
-//! Repeated cross-section IPW splits `a` and `b` by period, `a_t = a T`,
-//! `a_0 = a (1 - T)` and so on, with each cell's normalised mean
-//! `att_c = mean(c Y) / mean(c)`:
+//! Repeated cross-section IPW splits $a$ and $b$ by period,
+//! $a_{1,i} = a_i T_i$, $a_{0,i} = a_i (1 - T_i)$ and so on. Each cell
+//! $c \in \lbrace a_1, a_0, b_1, b_0 \rbrace$ has the normalised mean
+//! $\hat\mu_c = \overline{c Y} / \bar c$ and the influence
+//! $\phi_{c,i} = c_i (Y_i - \hat\mu_c) / \bar c$:
 //!
-//! ```text
-//! ATT    = (att_{a1} - att_{a0}) - (att_{b1} - att_{b0})
-//! psi_i  = sum over the four cells of +-c_i (Y_i - att_c) / mean(c)
-//!        - l_i (M_1 - M_0),
-//! M_t    = sum_i b_{t,i} (Y_i - att_{bt}) X_i / (n mean(b_t))
-//! ```
+//! $$
+//! \begin{aligned}
+//! \widehat{\text{ATT}} &= (\hat\mu_{a_1} - \hat\mu_{a_0}) - (\hat\mu_{b_1} - \hat\mu_{b_0}), \cr
+//! \psi_i &= \phi_{a_1,i} - \phi_{a_0,i} - \phi_{b_1,i} + \phi_{b_0,i} - l_i (M_1 - M_0), \cr
+//! M_t &= \frac{1}{n \bar b_t} \sum_i b_{t,i} (Y_i - \hat\mu_{b_t}) X_i.
+//! \end{aligned}
+//! $$
 //!
-//! Panel outcome regression fits `dY ~ X` by weighted least squares among the
-//! comparators, `m(X) = X beta`, with representation
-//! `r_i = w_i (1 - D_i) (dY_i - m_i) X_i' B^-1`, `B = sum_i w_i (1 - D_i) X_i X_i' / n`.
-//! With `a_i = w_i D_i`,
+//! Panel outcome regression fits $\Delta Y$ on $X$ by weighted least squares
+//! among the comparators, $\hat m(X) = X^\top \hat\beta$, with representation
+//! $r_i = w_i (1 - D_i) (\Delta Y_i - \hat m_i) X_i^\top B^{-1}$,
+//! $B = n^{-1} \sum_i w_i (1 - D_i) X_i X_i^\top$. With $a_i = w_i D_i$ and
+//! $N = n^{-1} \sum_i a_i X_i$,
 //!
-//! ```text
-//! ATT    = mean(a dY) / mean(a) - mean(a m) / mean(a)
-//! psi_i  = a_i (dY_i - eta_1) / mean(a)
-//!        - [ a_i (m_i - eta_0) + r_i N ] / mean(a),   N = sum_i a_i X_i / n
-//! ```
+//! $$
+//! \begin{aligned}
+//! \widehat{\text{ATT}} &= \frac{\overline{a \Delta Y}}{\bar a} - \frac{\overline{a \hat m}}{\bar a} = \hat\eta_1 - \hat\eta_0, \cr
+//! \psi_i &= \frac{a_i (\Delta Y_i - \hat\eta_1)}{\bar a} -
+//!   \frac{a_i (\hat m_i - \hat\eta_0) + r_i N}{\bar a}.
+//! \end{aligned}
+//! $$
 //!
-//! Repeated cross-section outcome regression fits `Y ~ X` among the
-//! comparators of each period, `m_0` and `m_1`, averages `m_1 - m_0` over all
-//! treated rows, and subtracts both regressions' representations projected on
-//! `N`:
+//! Repeated cross-section outcome regression fits $Y$ on $X$ among the
+//! comparators of each period, $\hat m_0$ and $\hat m_1$, with
+//! representations $r_{0,i}$ and $r_{1,i}$ as above on the comparators of the
+//! period. It averages $\hat m_1 - \hat m_0$ over all treated rows and
+//! subtracts both regressions' representations projected on $N$; with
+//! $a_{t,i} = a_i \mathbf{1}(T_i = t)$ and $\phi$ as for IPW,
 //!
-//! ```text
-//! ATT    = (mean(a_1 Y)/mean(a_1) - mean(a_0 Y)/mean(a_0))
-//!        - mean(a (m_1 - m_0)) / mean(a)
-//! psi_i  = treated terms - [ a_i (m_1 - m_0 - eta_0)_i + (r_1 - r_0)_i N ] / mean(a)
-//! ```
+//! $$
+//! \begin{aligned}
+//! \widehat{\text{ATT}} &= \left( \frac{\overline{a_1 Y}}{\bar a_1} - \frac{\overline{a_0 Y}}{\bar a_0} \right) -
+//!   \frac{\overline{a (\hat m_1 - \hat m_0)}}{\bar a}, \cr
+//! \psi_i &= \phi_{a_1,i} - \phi_{a_0,i} -
+//!   \frac{a_i (\hat m_{1,i} - \hat m_{0,i} - \hat\eta_0) + (r_{1,i} - r_{0,i}) N}{\bar a},
+//! \end{aligned}
+//! $$
 //!
-//! The standard error is `sqrt(mean((psi - mean(psi))^2) / n)`, `DRDID`'s
-//! `sd(psi) sqrt(n - 1) / n`. Each projection `l M` is formed as
-//! `n w_i (D_i - p_i) X_i' (H^-1 M)`, one solve per term rather than the
-//! `n x k` representation.
+//! $\hat\eta_0$ the last mean of the estimate.
+//!
+//! The traditional doubly robust estimator, `drdid_rc1`, takes the cells of
+//! repeated cross-section IPW on the residual $R_i = Y_i - \hat m_{T_i}(X_i)$
+//! of the comparators' regression of the row's own period:
+//! $\hat\mu_c = \overline{c R} / \bar c$ and
+//! $\phi_{c,i} = c_i (R_i - \hat\mu_c) / \bar c$. With
+//! $N_c = (n \bar c)^{-1} \sum_i c_i X_i$ and $M_t$ as for IPW on $R$,
+//!
+//! $$
+//! \begin{aligned}
+//! \widehat{\text{ATT}} &= (\hat\mu_{a_1} - \hat\mu_{a_0}) - (\hat\mu_{b_1} - \hat\mu_{b_0}), \cr
+//! \psi_i &= \phi_{a_1,i} - \phi_{a_0,i} - \phi_{b_1,i} + \phi_{b_0,i} - l_i (M_1 - M_0) \cr
+//!   &\quad - r_{1,i} (N_{a_1} - N_{b_1}) - r_{0,i} (N_{a_0} - N_{b_0}).
+//! \end{aligned}
+//! $$
+//!
+//! `DRDID::drdid_rc1` adds the period-0 term with the other sign,
+//! $+ r_{0,i} (N_{a_0} - N_{b_0})$, as the derivative of
+//! $-\hat\mu_{a_0} + \hat\mu_{b_0}$ gives it.
+//!
+//! The standard error is
+//! $\widehat{\mathrm{se}} = n^{-1} \sqrt{\sum_i (\psi_i - \bar\psi)^2}$,
+//! `DRDID`'s `sd(psi) * sqrt(n - 1) / n`. Each projection $l_i M$ is formed as
+//! $n w_i (D_i - \hat p_i) X_i^\top (H^{-1} M)$, one solve per term rather
+//! than the $n \times k$ representation.
 //!
 //! The columns of `X` are pruned to those the fit can identify: over every
 //! row for the propensity score, and within the comparators (of each period,
@@ -309,7 +347,7 @@ fn mean(values: &[f64]) -> f64 {
     lanes::sum(values) / usize_to_f64(values.len())
 }
 
-/// `sum_i c_i X_i / n`.
+/// $n^{-1} \sum_i c_i X_i$.
 fn moment(sample: &Sample, c: &[f64]) -> Vec<f64> {
     let n_f = usize_to_f64(sample.n());
     let mut out = vec![0.0; sample.feature_count];
@@ -324,7 +362,7 @@ fn moment(sample: &Sample, c: &[f64]) -> Vec<f64> {
     out
 }
 
-/// `sum_i c_i X_i X_i'`, row-major.
+/// $\sum_i c_i X_i X_i^\top$, row-major.
 fn gram(sample: &Sample, c: &[f64]) -> Result<Vec<f64>, DrDidError> {
     let k = sample.feature_count;
     let design = MatRef::from_row_major_slice(&sample.design, sample.n(), k);
@@ -365,8 +403,8 @@ fn propensity(sample: &Sample, config: DrDidConfig) -> Result<Vec<f64>, DrDidErr
     ))
 }
 
-/// `l_i M` for every row, with `l` the propensity score's asymptotic linear
-/// representation: `n w_i (D_i - p_i) X_i' H^-1 M`.
+/// $l_i M$ for every row, with $l$ the propensity score's asymptotic linear
+/// representation: $n w_i (D_i - \hat p_i) X_i^\top H^{-1} M$.
 fn propensity_projection(
     sample: &Sample,
     scores: &[f64],
@@ -405,7 +443,7 @@ fn outcome_fit(sample: &Sample, fit_weight: &[f64], ridge: f64) -> Result<Vec<f6
     Ok(predict_linear(&sample.design, k, &beta))
 }
 
-/// `r_i N` for every row, with `r` the asymptotic linear representation of
+/// $r_i N$ for every row, with $r$ the asymptotic linear representation of
 /// the regression [`outcome_fit`] fitted with `fit_weight`, whose
 /// predictions are `prediction`.
 fn outcome_projection(
@@ -739,7 +777,9 @@ fn dr_repeated(sample: &Sample, config: DrDidConfig) -> Result<DrDidEstimate, Dr
 /// `DRDID::drdid_rc1`: the weighted propensity score and the comparators'
 /// outcome regression in each period, comparators with a score of 0.995 or
 /// more trimmed, and an influence function that includes the estimation of
-/// all three models. The intercept is prepended to the covariates.
+/// all three models. The intercept is prepended to the covariates. See the
+/// module documentation for the formulas, and for the sign of the period-0
+/// regression term, which differs from `drdid_rc1`'s.
 pub(crate) fn estimate_dr_did_repeated_traditional(
     observations: &[DrDidRepeatedObservation],
     config: DrDidConfig,
