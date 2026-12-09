@@ -15,6 +15,12 @@
 //! | [`OrdinalData`] | [`Ordinal::fit_data`](crate::Ordinal::fit_data) |
 //! | [`MultinomData`] | [`Multinom::fit_data`](crate::Multinom::fit_data) |
 //!
+//! A fit made on a view takes the same view again in the calls that need
+//! its data, the `_data` forms such as
+//! [`GlmFit::residuals_data`](crate::GlmFit::residuals_data) and
+//! [`GlmFit::scores_data`](crate::GlmFit::scores_data); a fit from a table
+//! takes the table in the forms without the suffix.
+//!
 //! Each view is checked once when built. The engine has no promise beyond
 //! that of the crate's version.
 
