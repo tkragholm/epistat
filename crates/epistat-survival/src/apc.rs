@@ -98,14 +98,159 @@ use epistat_linalg::design::independent_columns;
 use epistat_stats::dist::chi_square;
 use epistat_stats::quantile::type7_counts;
 
+use core::fmt;
+
+use epistat_core::role::Role;
+use epistat_core::{Diagnostics, FitError, FitPolicy, Fitted, Glance, Missing, Table};
+
+use crate::bind::Kept;
 use crate::error::{Error, Result};
 use crate::lexis::rates::{RateOptions, Rates, fit_rates};
 
 pub(crate) mod engine;
 pub(crate) use engine::*;
 
+epistat_core::spec! {
+    /// The age-period-cohort model of rates with natural spline effects,
+    /// R's `Epi::apc.fit(data, A, P, D, Y, npar, ref.p, ref.c, dr.extr,
+    /// parm)`: the cells' age, period, events and person-time by column
+    /// name and the choices of `apc.fit`.
+    ///
+    /// [`fit`](Self::fit) gives an [`ApcFit`], refused with the fit inside
+    /// when one of the five Poisson fits did not converge and the policy
+    /// does not accept it. See the [module documentation](self) for the
+    /// model, its identification and the parametrisations.
+    ///
+    /// ```no_run
+    /// use epistat_core::Table;
+    /// use epistat_survival::apc::Apc;
+    ///
+    /// # let data = Table::builder().build()?;
+    /// let fit = Apc::new("age", "period", "deaths", "person_years").fit(&data)?;
+    /// println!("{fit}");
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct Apc {
+        required {
+            /// The column of the age of each cell.
+            age / get_age: String as into, r "A";
+            /// The column of the period of each cell.
+            period / get_period: String as into, r "P";
+            /// The column of the events of each cell, whole numbers.
+            event / get_event: String as into, r "D";
+            /// The column of the person-time of each cell.
+            time / get_time: String as into, r "Y";
+        }
+        optional {
+            /// The number of knots of the age, period and cohort splines,
+            /// each at least 2.
+            npar / get_npar: [usize; 3] = [5, 5, 5], r "npar";
+            /// The weights of the inner product that defines the
+            /// curvatures.
+            dr_extr / get_dr_extr: DriftWeights = DriftWeights::PersonTime, r "dr.extr";
+            /// Where the drift is reported.
+            parm / get_parm: Parametrisation = Parametrisation::Acp, r "parm";
+            /// The level of the intervals.
+            level / get_level: epistat_core::Level = epistat_core::Level::P95, r "alpha";
+            /// The relative change of the deviance that stops the Poisson
+            /// fits.
+            tolerance / get_tolerance: f64 = RateOptions::default().tolerance, r _;
+            /// The iteration limit of each Poisson fit.
+            max_iterations / get_max_iterations: usize = RateOptions::default().max_iterations, r _;
+            /// What the fit accepts: a Poisson fit that did not converge.
+            policy / get_policy: FitPolicy = FitPolicy::strict(), r _;
+            /// What a null in a column a role reads does.
+            missing / get_missing: Missing = Missing::Error, r _;
+        }
+        maybe {
+            /// The reference period; the median period of the events
+            /// without it.
+            ref_p / get_ref_p: f64, r "ref.p";
+            /// The reference cohort; the median cohort of the events
+            /// without it.
+            ref_c / get_ref_c: f64, r "ref.c";
+        }
+    }
+}
+
+impl Apc {
+    fn options(&self) -> ApcOptions {
+        ApcOptions {
+            knots: *self.get_npar(),
+            reference_period: self.get_ref_p().copied(),
+            reference_cohort: self.get_ref_c().copied(),
+            drift_weights: *self.get_dr_extr(),
+            parametrisation: *self.get_parm(),
+            fit: RateOptions {
+                tolerance: *self.get_tolerance(),
+                max_iterations: *self.get_max_iterations(),
+            },
+        }
+    }
+
+    /// The model of the cells in `data`.
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Refused`] with the fit when a Poisson fit did not
+    /// converge and the policy does not accept it. [`FitError::Failed`] for
+    /// a column that is missing, of the wrong kind or null, and the errors
+    /// of [`fit_data`](Self::fit_data).
+    pub fn fit(&self, data: &Table<'_>) -> core::result::Result<ApcFit, FitError<ApcFit, Error>> {
+        let columns = [
+            self.get_age().as_str(),
+            self.get_period(),
+            self.get_event(),
+            self.get_time(),
+        ];
+        let kept = Kept::rows(data, &columns, *self.get_missing(), None)?;
+        let table = kept.table(data);
+        let read = |role: &'static str, name: &str| {
+            Role::new(role, name).numeric(table).map_err(Error::from)
+        };
+        let age = read("age", self.get_age())?;
+        let period = read("period", self.get_period())?;
+        let events = read("event", self.get_event())?;
+        let time = read("time", self.get_time())?;
+        let fit = apc_fit(
+            age.values(),
+            period.values(),
+            events.values(),
+            time.values(),
+            &self.options(),
+            *self.get_level(),
+        )?;
+        let result = crate::bind::settle(fit, |f| &mut f.diagnostics, *self.get_policy());
+        crate::bind::finish(result, |mut fit| {
+            kept.record(&mut fit.diagnostics);
+            Ok(fit)
+        })
+    }
+
+    /// The model of cells given as slices, the engine of
+    /// [`fit`](Self::fit). The specification's columns are not read.
+    ///
+    /// # Errors
+    ///
+    /// As [`fit`](Self::fit), and as
+    /// [`engine::apc::apc_fit`](crate::engine::apc::apc_fit) for the cells.
+    pub fn fit_data(
+        &self,
+        age: &[f64],
+        period: &[f64],
+        events: &[f64],
+        time: &[f64],
+    ) -> core::result::Result<ApcFit, FitError<ApcFit, Error>> {
+        let fit = apc_fit(age, period, events, time, &self.options(), *self.get_level())?;
+        crate::bind::settle(fit, |f| &mut f.diagnostics, *self.get_policy())
+    }
+}
+
 /// Where the drift is reported; see the module documentation.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 #[non_exhaustive]
 pub enum Parametrisation {
     /// Age at the reference cohort, cohort with the drift, period curvature:
@@ -126,6 +271,8 @@ pub enum Parametrisation {
 /// The weights of the inner product that defines the curvatures, `dr.extr`
 /// of `apc.fit`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 #[non_exhaustive]
 pub enum DriftWeights {
     /// Person-time, `"Y"`.
@@ -219,6 +366,15 @@ pub struct Deviances {
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ApcFit {
+    /// Whether the Poisson fits converged, the acceptances in force and the
+    /// rows left out.
+    diagnostics: Diagnostics,
+    /// The number of cells given.
+    n_cells: usize,
+    /// The number of cells the full model used.
+    n_used: usize,
+    /// The events of the cells.
+    n_events: f64,
     /// The parametrisation of the effects.
     pub parametrisation: Parametrisation,
     /// The age effect, a rate per unit of person-time.
@@ -243,6 +399,79 @@ pub struct ApcFit {
     pub deviances: Deviances,
 }
 
+
+impl Fitted for ApcFit {
+    type Error = Error;
+
+    fn diagnostics(&self) -> &Diagnostics {
+        &self.diagnostics
+    }
+
+    fn glance(&self) -> Glance {
+        let mut glance = Glance::new(self.n_cells, self.n_used)
+            .with_deviance(
+                Some(self.deviances.age_period_cohort.deviance),
+                Some(self.deviances.age_period_cohort.residual_df as f64),
+            )
+            .with_iterations(self.diagnostics.convergence().map(|c| c.iterations));
+        if self.n_events.fract() == 0.0 && self.n_events >= 0.0 {
+            glance = glance.with_events(Some(self.n_events as usize));
+        }
+        glance
+    }
+
+    /// One row per value of each effect: `effect` (age, period or cohort),
+    /// `at`, `estimate`, `lower` and `upper`, null where not estimable.
+    fn to_table(&self) -> Table<'static> {
+        let mut effect = Vec::new();
+        let mut at = Vec::new();
+        let mut estimate = Vec::new();
+        let mut lower = Vec::new();
+        let mut upper = Vec::new();
+        for (name, curve) in [("age", &self.age), ("period", &self.period), ("cohort", &self.cohort)] {
+            for (&x, value) in curve.at.iter().zip(&curve.values) {
+                effect.push(name);
+                at.push(x);
+                estimate.push(value.as_ref().map(|e| e.estimate));
+                lower.push(value.as_ref().and_then(|e| e.interval).and_then(|i| i.lower));
+                upper.push(value.as_ref().and_then(|e| e.interval).and_then(|i| i.upper));
+            }
+        }
+        Table::builder()
+            .col("effect", effect)
+            .col("at", at)
+            .col("estimate", epistat_core::Col::from_options(&estimate))
+            .col("lower", epistat_core::Col::from_options(&lower))
+            .col("upper", epistat_core::Col::from_options(&upper))
+            .build()
+            .expect("the columns have one length and distinct names")
+    }
+}
+
+impl fmt::Display for ApcFit {
+    /// The drift and the analysis of deviance.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        writeln!(f, "Age-period-cohort model, {:?}", self.parametrisation)?;
+        match &self.drift {
+            Some(drift) => writeln!(f, "Drift: {drift}")?,
+            None => writeln!(f, "Drift: not estimable")?,
+        }
+        let d = &self.deviances;
+        for (name, m) in [
+            ("Age", d.age),
+            ("Age-drift", d.age_drift),
+            ("Age-cohort", d.age_cohort),
+            ("Age-period", d.age_period),
+            ("Age-period-cohort", d.age_period_cohort),
+        ] {
+            writeln!(f, "{name}: deviance {:.3} on {} df", m.deviance, m.residual_df)?;
+        }
+        if !self.diagnostics.is_clean() {
+            write!(f, "{}", self.diagnostics)?;
+        }
+        Ok(())
+    }
+}
 
 /// The likelihood ratio test of `smaller` within `larger`.
 fn test(larger: &ModelDeviance, smaller: &ModelDeviance) -> DevianceTest {

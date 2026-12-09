@@ -159,6 +159,17 @@ pub fn apc_fit(
     );
     let (full, age_alone, age_drift, age_cohort, age_period) =
         (full?, age_alone?, age_drift?, age_cohort?, age_period?);
+    let converged = [&full, &age_alone, &age_drift, &age_cohort, &age_period]
+        .iter()
+        .all(|r| r.fit.diagnostics().converged() != Some(false));
+    let iterations = full
+        .fit
+        .diagnostics()
+        .convergence()
+        .map_or(0, |c| c.iterations);
+    let n_cells = n;
+    let n_used = full.n_used;
+    let n_events = full.events;
 
     let width = full.fit.estimates().len();
     let drift_at = 1 + age_columns.len();
@@ -219,6 +230,10 @@ pub fn apc_fit(
         deviance(&full),
     );
     Ok(ApcFit {
+        diagnostics: Diagnostics::default().with_convergence(converged, iterations),
+        n_cells,
+        n_used,
+        n_events,
         parametrisation: options.parametrisation,
         age: ApcCurve {
             at: age_at,
