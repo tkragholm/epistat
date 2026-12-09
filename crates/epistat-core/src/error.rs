@@ -36,6 +36,7 @@
 //! | `fit.undefined` | undefined | the whole estimand is undefined, as with no events |
 //! | `fit.singular` | numerical | a singular or aliased system |
 //! | `fit.infeasible` | numerical | a program with no feasible point |
+//! | `fit.numerical` | numerical | the computation broke down on accepted input, as a value that overflowed, a NaN mid-search or a search direction that does not descend |
 //! | `unsupported.option` | unsupported | an option the method does not offer for this input |
 //! | `unsupported.combination` | unsupported | options that cannot be combined |
 //!
@@ -74,7 +75,7 @@ pub enum ErrorKind {
     /// person-time.
     Undefined,
     /// The input was accepted, and the computation failed on it: a singular
-    /// or aliased system, an infeasible program.
+    /// or aliased system, an infeasible program, an arithmetic breakdown.
     Numerical,
     /// The combination of options asks for something the method does not do.
     Unsupported,
@@ -179,6 +180,11 @@ pub enum Concept {
     /// `fit.infeasible`: a program with no feasible point.
     #[cfg_attr(feature = "serde", serde(rename = "fit.infeasible"))]
     Infeasible,
+    /// `fit.numerical`: the computation broke down on accepted input, as a
+    /// value that overflowed, a NaN mid-search or a search direction that
+    /// does not descend.
+    #[cfg_attr(feature = "serde", serde(rename = "fit.numerical"))]
+    Numerical,
     /// `unsupported.option`: an option the method does not offer for this
     /// input.
     #[cfg_attr(feature = "serde", serde(rename = "unsupported.option"))]
@@ -190,7 +196,7 @@ pub enum Concept {
 
 impl Concept {
     /// Every concept, in the order of the list in [`crate::error`].
-    pub const ALL: [Self; 21] = [
+    pub const ALL: [Self; 22] = [
         Self::Length,
         Self::Empty,
         Self::Missing,
@@ -210,6 +216,7 @@ impl Concept {
         Self::Undefined,
         Self::Singular,
         Self::Infeasible,
+        Self::Numerical,
         Self::UnsupportedOption,
         Self::UnsupportedCombination,
     ];
@@ -237,6 +244,7 @@ impl Concept {
             Self::Undefined => "fit.undefined",
             Self::Singular => "fit.singular",
             Self::Infeasible => "fit.infeasible",
+            Self::Numerical => "fit.numerical",
             Self::UnsupportedOption => "unsupported.option",
             Self::UnsupportedCombination => "unsupported.combination",
         }
@@ -263,7 +271,7 @@ impl Concept {
             | Self::AlmostSolved
             | Self::OffTable => ErrorKind::Refused,
             Self::Undefined => ErrorKind::Undefined,
-            Self::Singular | Self::Infeasible => ErrorKind::Numerical,
+            Self::Singular | Self::Infeasible | Self::Numerical => ErrorKind::Numerical,
             Self::UnsupportedOption | Self::UnsupportedCombination => ErrorKind::Unsupported,
         }
     }

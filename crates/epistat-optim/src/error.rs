@@ -48,19 +48,19 @@ pub enum Error {
         /// The best upper bound proved.
         bound: f64,
     },
-    /// `fit.singular`: an integer solution broke a row by more than rounding
-    /// explains, the mark of an ill-conditioned basis.
+    /// `fit.numerical`: an integer solution broke a row by more than
+    /// rounding explains, the mark of an ill-conditioned basis.
     Numerical,
-    /// `fit.singular`: a search direction of BFGS is not a descent
+    /// `fit.numerical`: a search direction of BFGS is not a descent
     /// direction, as when a starting inverse Hessian is not positive definite.
     NotDescent,
-    /// `input.not_finite`: a function returned a value at `x` that a search
+    /// `fit.numerical`: a function returned a value at `x` that a search
     /// cannot use: NaN, or `-inf` where a minimum is sought.
     NonFinite {
         /// The point at which the value was returned.
         x: f64,
     },
-    /// `input.not_finite`: an objective value of Nelder-Mead at a trial point
+    /// `fit.numerical`: an objective value of Nelder-Mead at a trial point
     /// cannot be ordered, such as NaN.
     Unordered,
     /// An iterative search refused its result, which did not converge, and
@@ -133,11 +133,14 @@ impl Classify for Error {
             Self::NoSignChange | Self::Overflow => Concept::Domain,
             Self::Infeasible | Self::DualInfeasible => Concept::Infeasible,
             Self::Unbounded => Concept::Undefined,
-            Self::Singular | Self::Numerical | Self::NotDescent => Concept::Singular,
+            Self::Singular => Concept::Singular,
+            Self::Numerical
+            | Self::NotDescent
+            | Self::NonFinite { .. }
+            | Self::Unordered => Concept::Numerical,
             Self::IterationLimit | Self::TimeLimit | Self::NoSolution { .. } => {
                 Concept::NotConverged
             }
-            Self::NonFinite { .. } | Self::Unordered => Concept::NotFinite,
         }
     }
 
