@@ -73,7 +73,7 @@
 //! as `AER::ivreg`'s `vcov` and `sandwich::vcovHC` and `vcovCL` give them, with
 //! the small-sample factor `c` of [`SandwichAdjustment`] on `n` rows, rank `k`
 //! and `G` clusters with a person of positive weight. The intervals and
-//! p-values of [`TwoSls`]'s table use Student's t on `n - k` degrees of freedom
+//! p-values of [`TwoSlsFit`]'s table use Student's t on `n - k` degrees of freedom
 //! for either covariance, as `AER`'s `summary` does.
 //!
 //! The diagnostics are those of `summary(fit, diagnostics = TRUE)` in `AER`,
@@ -124,7 +124,7 @@
 //! the canonical link of the outcome on `D = [X_1, X_0, V]`, with `V` the
 //! first-stage residuals. The coefficients of `V` test endogeneity. The
 //! second-stage model treats `V` as known, so its covariance is too small. The
-//! covariance of [`Tsri`] is the sandwich of the stacked estimating equations
+//! covariance of [`TsriFit`] is the sandwich of the stacked estimating equations
 //! of the two stages, with the first-stage coefficients `Pi_j` and the
 //! second-stage `theta`:
 //!
@@ -163,7 +163,7 @@
 //! [`Error::Singular`]. A diagnostic whose own regression is singular is
 //! `None`. `sigma` and the model-based covariance are `None` without residual
 //! degrees of freedom; the robust covariance is `None` where the small-sample
-//! factor does not exist. [`WaldIv::effect`] is `None` when the exposure
+//! factor does not exist. [`WaldIvFit::effect`] is `None` when the exposure
 //! difference is 0. Persons of weight 0 leave every sum and count.
 //!
 //! # References
@@ -191,9 +191,11 @@
 //!    1954;16(2):175-85.
 
 use epistat_core::{
-    CaseWeights, Coefficients, Covariance, EffectScale, Estimate, Glance, Level, Reference, Test,
-    Tidy, VarianceKind,
+    Acceptances, CaseWeights, CodeOrder, Coded, Coefficients, Col, Covariance, Diagnostics,
+    EffectScale, Estimate, Estimator, FitError, Fitted, Glance, InputError, Level, Missing,
+    Reference, Table, Test, Tidy, VarianceKind, Weights,
 };
+use epistat_linalg::design::{Design, Intercept, Terms};
 use epistat_glm::{Family, Glm};
 use epistat_inference::sandwich::{SandwichAdjustment, meat, sandwich_with_inverse};
 use epistat_inference::{Clusters, Influence, InfluenceScale, Keys};
@@ -204,6 +206,7 @@ use epistat_linalg::{
 use epistat_stats::sum::Compensated;
 use rayon::prelude::*;
 
+use crate::bind::{Kept, WeightRole, binary, columns, design, outcome_column, required};
 use crate::error::{Error, Model, Result, empty};
 use crate::shared::{
     case_weights, check_design, check_finite, check_len, clusters, coefficient_table,
@@ -230,24 +233,16 @@ pub struct IvInput<'a> {
     pub cluster: Option<&'a [u32]>,
 }
 
-/// What [`two_sls`] does besides the data.
+/// What two-stage least squares does besides the data, as the
+/// specification gives it.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct IvOptions {
+pub(crate) struct IvOptions {
     /// The level of the confidence limits, by default 95%.
     pub level: Level,
     /// The small-sample factor of the robust covariance, by default
     /// [`SandwichAdjustment::Hc1`], the default of `sandwich::vcovCL` and
     /// Stata's `vce(robust)` and `vce(cluster)`.
     pub adjustment: SandwichAdjustment,
-}
-
-impl Default for IvOptions {
-    fn default() -> Self {
-        Self {
-            level: Level::default(),
-            adjustment: SandwichAdjustment::Hc1,
-        }
-    }
 }
 
 /// The first-stage regression of one endogenous regressor.
@@ -269,7 +264,7 @@ pub struct FirstStage {
 /// The result of [`two_sls`].
 #[non_exhaustive]
 #[derive(Debug, Clone)]
-pub struct TwoSls {
+pub struct TwoSlsFit {
     /// The coefficients of the endogenous regressors, then of the exogenous
     /// ones, named `endogenous0`, ..., `exogenous0`, ... in the table.
     pub coefficients: Vec<f64>,
@@ -307,9 +302,12 @@ pub struct TwoSls {
     n: (usize, usize),
     /// The level of the intervals.
     level: Level,
+    diagnostics: Diagnostics,
+    rows: Option<Vec<usize>>,
+    spec: Option<TwoSls>,
 }
 
-impl TwoSls {
+impl TwoSlsFit {
     /// The names of the coefficients, in their order.
     #[must_use]
     pub fn names(&self) -> &[String] {
@@ -322,7 +320,7 @@ impl TwoSls {
 /// ([`VarianceKind::ModelBased`]) or the sandwich ([`VarianceKind::Robust`]).
 /// The default is the sandwich with clusters and the model-based covariance
 /// without.
-impl Tidy for TwoSls {
+impl Tidy for TwoSlsFit {
     fn coefficients(&self, level: Level, variance: VarianceKind) -> Result<Coefficients> {
         let covariance = match variance {
             VarianceKind::ModelBased => &self.model_covariance,
@@ -358,7 +356,7 @@ impl Tidy for TwoSls {
     }
 }
 
-crate::fitted::fitted!(TwoSls, "Two-stage least squares", |s| diagnostics &crate::fitted::CLEAN, glance Glance::new(s.n.0, s.n.1));
+crate::fitted::fitted!(TwoSlsFit, "Two-stage least squares", |s| diagnostics &s.diagnostics, glance Glance::new(s.n.0, s.n.1));
 
 /// The checked data of an instrumental variable estimator.
 pub(crate) struct Checked {
@@ -531,32 +529,6 @@ pub(crate) fn used_clusters(cluster: &[u32], omega: &[f64]) -> usize {
 /// Two-stage least squares, with the model-based and robust covariances and
 /// the diagnostics of `AER::ivreg`'s `summary(fit, diagnostics = TRUE)`.
 ///
-/// ```
-/// use epistat_causal::iv::{IvInput, IvOptions, two_sls};
-/// use epistat_linalg::Mat;
-///
-/// let n = 200;
-/// let z: Vec<f64> = (0..n).map(|i| ((i * 7) % 11) as f64).collect();
-/// let u: Vec<f64> = (0..n).map(|i| ((i * 13) % 5) as f64 - 2.0).collect();
-/// let a: Vec<f64> = (0..n).map(|i| 0.5 * z[i] + u[i] + ((i * 3) % 4) as f64).collect();
-/// let y: Vec<f64> = (0..n).map(|i| 2.0 * a[i] + 3.0 * u[i] + ((i * 5) % 3) as f64).collect();
-/// let endogenous = Mat::from_fn(n, 1, |i, _| a[i]);
-/// let intercept = Mat::from_fn(n, 1, |_, _| 1.0);
-/// let instruments = Mat::from_fn(n, 1, |i, _| z[i]);
-/// let input = IvInput {
-///     outcome: &y,
-///     endogenous: endogenous.as_ref(),
-///     exogenous: intercept.as_ref(),
-///     instruments: instruments.as_ref(),
-///     weight: None,
-///     cluster: None,
-/// };
-/// let fit = two_sls(&input, &IvOptions::default())?;
-/// assert!(fit.first_stage[0].f.statistic.unwrap() > 10.0);
-/// assert!(fit.sargan.is_none());
-/// # Ok::<(), epistat_causal::Error>(())
-/// ```
-///
 /// # Errors
 ///
 /// [`Error::Input`] for inputs of different lengths, no persons, a value
@@ -564,7 +536,7 @@ pub(crate) fn used_clusters(cluster: &[u32], omega: &[f64]) -> usize {
 /// [`Error::Invalid`] for fewer instruments than endogenous regressors and
 /// no more persons of positive weight than regressors; [`Error::Singular`]
 /// for instruments or projected regressors of deficient rank.
-pub fn two_sls(input: &IvInput<'_>, opts: &IvOptions) -> Result<TwoSls> {
+pub(crate) fn two_sls(input: &IvInput<'_>, opts: &IvOptions) -> Result<TwoSlsFit> {
     let c = check(input)?;
     let (n, omega, n_used) = (input.outcome.len(), &c.omega, c.n_used);
     let (k1, k0, l1) = (
@@ -724,7 +696,7 @@ pub fn two_sls(input: &IvInput<'_>, opts: &IvOptions) -> Result<TwoSls> {
         .map(|j| format!("endogenous{j}"))
         .chain((0..k0).map(|j| format!("exogenous{j}")))
         .collect();
-    Ok(TwoSls {
+    Ok(TwoSlsFit {
         level: opts.level,
         coefficients: beta,
         model_covariance,
@@ -740,6 +712,9 @@ pub fn two_sls(input: &IvInput<'_>, opts: &IvOptions) -> Result<TwoSls> {
         names,
         clustered,
         n: (n, n_used),
+        diagnostics: Diagnostics::new(Acceptances::none()),
+        rows: None,
+        spec: None,
     })
 }
 
@@ -956,25 +931,18 @@ pub struct WaldInput<'a> {
     pub cluster: Option<&'a [u32]>,
 }
 
-/// What [`wald_iv`] does besides the data.
+/// What the Wald estimator does besides the data, as the specification
+/// gives it.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct WaldOptions {
+pub(crate) struct WaldOptions {
     /// The level of the confidence limits, by default 95%.
     pub level: Level,
-}
-
-impl Default for WaldOptions {
-    fn default() -> Self {
-        Self {
-            level: Level::default(),
-        }
-    }
 }
 
 /// The result of [`wald_iv`].
 #[non_exhaustive]
 #[derive(Debug, Clone)]
-pub struct WaldIv {
+pub struct WaldIvFit {
     /// The ratio of the two differences, the effect of the exposure in the
     /// persons whose exposure the instrument moves; `None` when the exposure
     /// difference is 0.
@@ -992,6 +960,9 @@ pub struct WaldIv {
     /// covariance of the two differences; `None` where that covariance is
     /// undefined.
     pub fieller: Option<ConfidenceSet>,
+    diagnostics: Diagnostics,
+    rows: Option<Vec<usize>>,
+    spec: Option<WaldIv>,
 }
 
 /// The Wald estimator of the effect of an exposure with a binary instrument,
@@ -1002,7 +973,7 @@ pub struct WaldIv {
 /// [`Error::Input`] for inputs of different lengths, no persons and a value
 /// that is not finite; [`Error::Invalid`] when either value of the instrument
 /// has no person of positive weight.
-pub fn wald_iv(input: &WaldInput<'_>, opts: &WaldOptions) -> Result<WaldIv> {
+pub(crate) fn wald_iv(input: &WaldInput<'_>, opts: &WaldOptions) -> Result<WaldIvFit> {
     let n = input.instrument.len();
     if n == 0 {
         return Err(empty("instrument"));
@@ -1090,12 +1061,15 @@ pub fn wald_iv(input: &WaldInput<'_>, opts: &WaldOptions) -> Result<WaldIv> {
         ))
     };
     let fieller = fieller(&influence, groups.as_ref(), dy, da, opts.level)?;
-    Ok(WaldIv {
+    Ok(WaldIvFit {
         effect,
         outcome_difference,
         exposure_difference,
         influence,
         fieller,
+        diagnostics: Diagnostics::new(Acceptances::none()),
+        rows: None,
+        spec: None,
     })
 }
 
@@ -1120,9 +1094,10 @@ fn fieller(
     )))
 }
 
-/// What [`tsri`] does besides the data.
+/// What two-stage residual inclusion does besides the data, as the
+/// specification gives it.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct TsriOptions {
+pub(crate) struct TsriOptions {
     /// The family of the second stage, with its canonical link: binomial (the
     /// default), Poisson or Gaussian.
     pub family: Family,
@@ -1130,19 +1105,10 @@ pub struct TsriOptions {
     pub level: Level,
 }
 
-impl Default for TsriOptions {
-    fn default() -> Self {
-        Self {
-            family: Family::Binomial,
-            level: Level::default(),
-        }
-    }
-}
-
 /// The result of [`tsri`].
 #[non_exhaustive]
 #[derive(Debug, Clone)]
-pub struct Tsri {
+pub struct TsriFit {
     /// The second-stage coefficients: the endogenous regressors, the exogenous
     /// ones, then the first-stage residual of each endogenous regressor, named
     /// `endogenous0`, ..., `exogenous0`, ..., `residual0`, ... in the table.
@@ -1152,7 +1118,7 @@ pub struct Tsri {
     /// The model-based covariance of the second-stage fit, which treats the
     /// first-stage residuals as known and is too small; kept for comparison.
     pub second_stage_covariance: Covariance,
-    /// The Wald test, with [`Tsri::covariance`], that the coefficients of the
+    /// The Wald test, with [`TsriFit::covariance`], that the coefficients of the
     /// residuals are 0, a test of endogeneity; chi-square on `k_1` degrees of
     /// freedom.
     pub endogeneity: Test,
@@ -1166,9 +1132,12 @@ pub struct Tsri {
     n: (usize, usize),
     /// The level of the intervals.
     level: Level,
+    diagnostics: Diagnostics,
+    rows: Option<Vec<usize>>,
+    spec: Option<Tsri>,
 }
 
-impl Tsri {
+impl TsriFit {
     /// The names of the coefficients, in their order.
     #[must_use]
     pub fn names(&self) -> &[String] {
@@ -1179,7 +1148,7 @@ impl Tsri {
 /// The table of the second-stage coefficients with the stacked covariance,
 /// the only one reported ([`VarianceKind::Robust`]), on the scale of the
 /// family's link: log odds ratios, log rate ratios or differences.
-impl Tidy for Tsri {
+impl Tidy for TsriFit {
     fn coefficients(&self, level: Level, variance: VarianceKind) -> Result<Coefficients> {
         if variance != VarianceKind::Robust {
             return Err(Error::invalid(
@@ -1212,7 +1181,7 @@ impl Tidy for Tsri {
     }
 }
 
-crate::fitted::fitted!(Tsri, "Two-stage residual inclusion", |s| diagnostics &crate::fitted::CLEAN, glance Glance::new(s.n.0, s.n.1));
+crate::fitted::fitted!(TsriFit, "Two-stage residual inclusion", |s| diagnostics &s.diagnostics, glance Glance::new(s.n.0, s.n.1));
 
 /// Two-stage residual inclusion: a generalised linear model of the outcome on
 /// the regressors and the first-stage residuals, with the covariance of the
@@ -1226,7 +1195,7 @@ crate::fitted::fitted!(Tsri, "Two-stage residual inclusion", |s| diagnostics &cr
 /// [`Error::Aliased`], [`Error::NotConverged`] and [`Error::Fit`] for a
 /// second-stage fit that has an aliased column, does not converge or has an
 /// outcome outside the family's support.
-pub fn tsri(input: &IvInput<'_>, opts: &TsriOptions) -> Result<Tsri> {
+pub(crate) fn tsri(input: &IvInput<'_>, opts: &TsriOptions) -> Result<TsriFit> {
     let c = check(input)?;
     let cw = hcat(input.exogenous, input.instruments);
     let (link, variance_function) = crate::aipw::canonical(opts.family)?;
@@ -1329,7 +1298,7 @@ pub fn tsri(input: &IvInput<'_>, opts: &TsriOptions) -> Result<Tsri> {
         .chain((0..k - k1).map(|j| format!("exogenous{j}")))
         .chain((0..k1).map(|j| format!("residual{j}")))
         .collect();
-    Ok(Tsri {
+    Ok(TsriFit {
         level: opts.level,
         coefficients: theta,
         covariance,
@@ -1339,6 +1308,9 @@ pub fn tsri(input: &IvInput<'_>, opts: &TsriOptions) -> Result<Tsri> {
         family: opts.family,
         names,
         n: (n, c.n_used),
+        diagnostics: Diagnostics::new(Acceptances::none()),
+        rows: None,
+        spec: None,
     })
 }
 
@@ -1354,4 +1326,611 @@ fn residual_test(b: &[f64], covariance: &Covariance, start: usize) -> Test {
         .and_then(|block| Covariance::from_values(k1, &block).ok())
         .and_then(|block| epistat_inference::wald::test(b, &block).ok())
         .unwrap_or_else(|| Test::chi_square(None, k1 as f64, None))
+}
+
+/// The roles of an instrumental variable estimator, by the names its
+/// specification gives.
+pub(crate) struct IvRoles<'s> {
+    pub outcome: Option<&'s str>,
+    pub endogenous: &'s Terms,
+    pub covariates: &'s Terms,
+    pub instruments: &'s Terms,
+    pub weights: Option<&'s Weights>,
+    pub cluster: Option<&'s str>,
+    pub cluster_order: CodeOrder,
+    pub missing: Missing,
+}
+
+/// A table bound to the roles of an instrumental variable estimator.
+pub(crate) struct BoundIv<'t> {
+    outcome: Col<'t, f64>,
+    endogenous: Design,
+    covariates: Design,
+    instruments: Design,
+    weights: WeightRole<'t>,
+    clusters: Option<Coded<'t>>,
+}
+
+impl IvRoles<'_> {
+    /// The rows of `data` the fit reads.
+    pub(crate) fn kept<'t>(&self, data: &Table<'t>, counts: Option<&[u32]>) -> Result<Kept<'t>> {
+        let read = columns(
+            &[self.outcome, self.cluster],
+            self.weights,
+            &[self.endogenous, self.covariates, self.instruments],
+        );
+        Kept::of(data, &read, self.missing, counts)
+    }
+
+    /// The roles read from `table`: the outcome, a number or a bool read as
+    /// 0 and 1; the endogenous regressors and the instruments without an
+    /// intercept; the covariates with one.
+    pub(crate) fn bind<'t>(&self, table: &Table<'t>, counts: Option<&[u32]>) -> Result<BoundIv<'t>> {
+        let outcome = outcome_column(table, required("outcome", self.outcome)?)?;
+        if self.endogenous.is_empty() {
+            return Err(InputError::RoleNotSet { role: "endogenous" }.into());
+        }
+        if self.instruments.is_empty() {
+            return Err(InputError::RoleNotSet { role: "instruments" }.into());
+        }
+        Ok(BoundIv {
+            outcome,
+            endogenous: design(table, self.endogenous, Intercept::Excluded, Model::Outcome)?,
+            covariates: design(table, self.covariates, Intercept::Included, Model::Outcome)?,
+            instruments: design(table, self.instruments, Intercept::Excluded, Model::FirstStage)?,
+            weights: WeightRole::read(table, self.weights, counts)?,
+            clusters: crate::bind::clusters(table, self.cluster, self.cluster_order)?,
+        })
+    }
+}
+
+impl BoundIv<'_> {
+    /// The engine view of the bound table.
+    pub(crate) fn input(&self) -> Result<IvInput<'_>> {
+        Ok(IvInput {
+            outcome: self.outcome.values(),
+            endogenous: self.endogenous.x(),
+            exogenous: self.covariates.x(),
+            instruments: self.instruments.x(),
+            weight: self.weights.case_weights()?,
+            cluster: self.clusters.as_ref().map(|c| c.codes().values()),
+        })
+    }
+
+    /// The names of the regressors: the endogenous ones, then the
+    /// covariates with the intercept.
+    pub(crate) fn names(&self) -> impl Iterator<Item = String> + '_ {
+        self.endogenous
+            .names()
+            .iter()
+            .chain(self.covariates.names())
+            .cloned()
+    }
+
+    /// The names of the endogenous regressors.
+    pub(crate) fn endogenous_names(&self) -> &[String] {
+        self.endogenous.names()
+    }
+}
+
+/// The roles of an instrumental variable specification, which has the
+/// fields `outcome`, `endogenous`, `covariates`, `instruments`, `weights`,
+/// `cluster`, `cluster_order` and `missing`.
+macro_rules! iv_roles {
+    ($spec:expr) => {
+        IvRoles {
+            outcome: $spec.outcome.as_deref(),
+            endogenous: &$spec.endogenous,
+            covariates: &$spec.covariates,
+            instruments: &$spec.instruments,
+            weights: $spec.weights.as_ref(),
+            cluster: $spec.cluster.as_deref(),
+            cluster_order: $spec.cluster_order,
+            missing: $spec.missing,
+        }
+    };
+}
+pub(crate) use iv_roles;
+
+epistat_core::spec! {
+    /// Two-stage least squares, as `AER::ivreg(y ~ a + x | z + x)`: the
+    /// outcome, case weights and clusters by name, and the terms of the
+    /// endogenous regressors, the covariates and the excluded instruments.
+    ///
+    /// [`fit`](Self::fit) builds the covariates' design with an intercept
+    /// and the endogenous regressors and instruments without one, and gives
+    /// the coefficients with the model-based and robust covariances and the
+    /// diagnostics of `summary(fit, diagnostics = TRUE)`, named by their
+    /// terms.
+    ///
+    /// ```
+    /// use epistat_causal::iv::TwoSls;
+    /// use epistat_core::Table;
+    /// use epistat_linalg::design::Terms;
+    ///
+    /// let n = 200;
+    /// let z: Vec<f64> = (0..n).map(|i| ((i * 7) % 11) as f64).collect();
+    /// let u: Vec<f64> = (0..n).map(|i| ((i * 13) % 5) as f64 - 2.0).collect();
+    /// let a: Vec<f64> = (0..n).map(|i| 0.5 * z[i] + u[i] + ((i * 3) % 4) as f64).collect();
+    /// let y: Vec<f64> = (0..n).map(|i| 2.0 * a[i] + 3.0 * u[i] + ((i * 5) % 3) as f64).collect();
+    /// let data = Table::builder().f64("y", &y).f64("a", &a).f64("z", &z).build()?;
+    /// let fit = TwoSls::new()
+    ///     .outcome("y")
+    ///     .endogenous(Terms::new().numeric("a"))
+    ///     .instruments(Terms::new().numeric("z"))
+    ///     .fit(&data)?;
+    /// assert!(fit.first_stage[0].f.statistic.unwrap() > 10.0);
+    /// assert!(fit.sargan.is_none());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct TwoSls {
+        required {}
+        optional {
+            /// The endogenous regressors.
+            endogenous / get_endogenous: Terms = Terms::new(), r "formula";
+            /// The covariates, which are their own instruments; the
+            /// intercept is added.
+            covariates / get_covariates: Terms = Terms::new(), r "formula";
+            /// The excluded instruments, at least as many columns as the
+            /// endogenous regressors.
+            instruments / get_instruments: Terms = Terms::new(), r "formula";
+            /// The small-sample factor of the robust covariance:
+            /// [`SandwichAdjustment::Hc1`] by default, as `sandwich::vcovCL`
+            /// and Stata's `vce(robust)` and `vce(cluster)`.
+            adjustment / get_adjustment: SandwichAdjustment = SandwichAdjustment::Hc1, r "type";
+            /// The level of the intervals.
+            level / get_level: Level = Level::P95, r "level";
+            /// What a null in a column a role or term reads does: refused by
+            /// default, or with [`Missing::DropRows`] its row left out and
+            /// counted in the diagnostics.
+            missing / get_missing: Missing = Missing::Error, r "na.action";
+            /// The order in which the cluster role numbers its labels.
+            cluster_order / get_cluster_order: CodeOrder = CodeOrder::Natural, r _;
+        }
+        maybe {
+            /// The column of the outcome: a number, or a bool or 0 and 1.
+            outcome / get_outcome: String, r "formula";
+            /// The column of the case weights and what they mean; frequency
+            /// weights are refused.
+            weights / get_weights: Weights, r "weights";
+            /// The column of the clusters of the robust covariance.
+            cluster / get_cluster: String, r "cluster";
+        }
+    }
+}
+
+impl TwoSls {
+    /// Fits the model to `data`, the roles read from the columns the
+    /// specification names and the designs built from its terms.
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Failed`] with [`Error::Input`] for a role or terms not
+    /// set, a column missing or of a kind its role cannot read and a null
+    /// unless [`Missing::DropRows`] is set; [`Error::Linalg`] for a design
+    /// that cannot be built; [`Error::Unsupported`] for frequency weights;
+    /// and the errors of [`fit_data`](Self::fit_data).
+    pub fn fit(&self, data: &Table<'_>) -> core::result::Result<TwoSlsFit, FitError<TwoSlsFit, Error>> {
+        self.fit_counted(data, None)
+    }
+
+    fn fit_counted(
+        &self,
+        data: &Table<'_>,
+        counts: Option<&[u32]>,
+    ) -> core::result::Result<TwoSlsFit, FitError<TwoSlsFit, Error>> {
+        let roles = iv_roles!(self);
+        let kept = roles.kept(data, counts)?;
+        let bound = roles.bind(kept.table(data), kept.counts(counts))?;
+        let mut fit = self.fit_data(&bound.input()?)?;
+        fit.names = bound.names().collect();
+        fit.diagnostics = kept.record(fit.diagnostics);
+        fit.rows = kept.rows().map(<[usize]>::to_vec);
+        Ok(fit)
+    }
+
+    /// Two-stage least squares on the designs of `input`, the engine of
+    /// [`fit`](Self::fit), with the coefficients named `endogenous0`, ...,
+    /// `exogenous0`, .... The specification's roles and terms are not read.
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Failed`] with [`Error::Input`] for inputs of different
+    /// lengths, no persons, a value that is not finite and no endogenous
+    /// regressor or instrument; [`Error::Invalid`] for fewer instruments than
+    /// endogenous regressors and no more persons of positive weight than
+    /// regressors; [`Error::Singular`] for instruments or projected
+    /// regressors of deficient rank.
+    pub fn fit_data(
+        &self,
+        input: &IvInput<'_>,
+    ) -> core::result::Result<TwoSlsFit, FitError<TwoSlsFit, Error>> {
+        let opts = IvOptions {
+            level: self.level,
+            adjustment: self.adjustment,
+        };
+        let mut fit = two_sls(input, &opts)?;
+        fit.spec = Some(self.clone());
+        Ok(fit)
+    }
+}
+
+impl Estimator for TwoSls {
+    type Fit = TwoSlsFit;
+    type Error = Error;
+
+    fn fit(&self, data: &Table<'_>) -> core::result::Result<TwoSlsFit, FitError<TwoSlsFit, Error>> {
+        Self::fit(self, data)
+    }
+
+    /// The fit with the resample counts multiplying the case weights.
+    fn fit_resampled(
+        &self,
+        data: &Table<'_>,
+        counts: &[u32],
+    ) -> core::result::Result<TwoSlsFit, FitError<TwoSlsFit, Error>> {
+        self.fit_counted(data, Some(counts))
+    }
+}
+
+impl TwoSlsFit {
+    /// The specification of the fit, `None` for a fit through the engine
+    /// alone.
+    #[must_use]
+    pub fn spec(&self) -> Option<&TwoSls> {
+        self.spec.as_ref()
+    }
+
+    /// The rows of the table the fit used, when rows with a null were left
+    /// out; `None` when every row was used.
+    #[must_use]
+    pub fn rows(&self) -> Option<&[usize]> {
+        self.rows.as_deref()
+    }
+}
+
+epistat_core::spec! {
+    /// The Wald estimator of the effect of an exposure with a binary
+    /// instrument, as `ivreg(y ~ a | z)` with a binary `z`: the outcome, the
+    /// exposure, the instrument, case weights and clusters by name. It
+    /// gives the ratio of the instrument's effects on the outcome and on the
+    /// exposure with the delta-method variance and the Fieller set.
+    ///
+    /// ```
+    /// use epistat_causal::iv::WaldIv;
+    /// use epistat_core::Table;
+    ///
+    /// let n = 200;
+    /// let z: Vec<bool> = (0..n).map(|i| i % 2 == 0).collect();
+    /// let a: Vec<f64> = (0..n).map(|i| f64::from(u8::from(z[i] || i % 5 == 0))).collect();
+    /// let y: Vec<f64> = (0..n).map(|i| 2.0 * a[i] + ((i * 7) % 3) as f64).collect();
+    /// let data = Table::builder().f64("y", &y).f64("a", &a).bool("z", &z).build()?;
+    /// let fit = WaldIv::new().outcome("y").exposure("a").instrument("z").fit(&data)?;
+    /// assert!(fit.effect.is_some());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct WaldIv {
+        required {}
+        optional {
+            /// The level of the intervals and of the Fieller set.
+            level / get_level: Level = Level::P95, r "level";
+            /// What a null in a column a role reads does: refused by
+            /// default, or with [`Missing::DropRows`] its row left out and
+            /// counted in the diagnostics.
+            missing / get_missing: Missing = Missing::Error, r "na.action";
+            /// The order in which the cluster role numbers its labels.
+            cluster_order / get_cluster_order: CodeOrder = CodeOrder::Natural, r _;
+        }
+        maybe {
+            /// The column of the outcome: a number, or a bool or 0 and 1.
+            outcome / get_outcome: String, r "formula";
+            /// The column of the exposure: a number, or a bool or 0 and 1.
+            exposure / get_exposure: String, r "formula";
+            /// The column of the binary instrument: a bool, or 0 and 1.
+            instrument / get_instrument: String, r "formula";
+            /// The column of the case weights and what they mean; frequency
+            /// weights are refused.
+            weights / get_weights: Weights, r "weights";
+            /// The column of the clusters.
+            cluster / get_cluster: String, r "cluster";
+        }
+    }
+}
+
+impl WaldIv {
+    /// The estimate from `data`, the roles read from the columns the
+    /// specification names.
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Failed`] with [`Error::Input`] for a role not set, a
+    /// column missing or of a kind its role cannot read and a null unless
+    /// [`Missing::DropRows`] is set; [`Error::Unsupported`] for frequency
+    /// weights; and the errors of [`fit_data`](Self::fit_data).
+    pub fn fit(&self, data: &Table<'_>) -> core::result::Result<WaldIvFit, FitError<WaldIvFit, Error>> {
+        self.fit_counted(data, None)
+    }
+
+    fn fit_counted(
+        &self,
+        data: &Table<'_>,
+        counts: Option<&[u32]>,
+    ) -> core::result::Result<WaldIvFit, FitError<WaldIvFit, Error>> {
+        let outcome = required("outcome", self.outcome.as_deref())?;
+        let exposure = required("exposure", self.exposure.as_deref())?;
+        let instrument = required("instrument", self.instrument.as_deref())?;
+        let read = columns(
+            &[Some(outcome), Some(exposure), Some(instrument), self.cluster.as_deref()],
+            self.weights.as_ref(),
+            &[],
+        );
+        let kept = Kept::of(data, &read, self.missing, counts)?;
+        let table = kept.table(data);
+        let y = outcome_column(table, outcome)?;
+        let a = outcome_column(table, exposure)?;
+        let z = binary(table, "instrument", instrument)?;
+        let weights = WeightRole::read(table, self.weights.as_ref(), kept.counts(counts))?;
+        let clusters = crate::bind::clusters(table, self.cluster.as_deref(), self.cluster_order)?;
+        let input = WaldInput {
+            outcome: y.values(),
+            exposure: a.values(),
+            instrument: z.values(),
+            weight: weights.case_weights()?,
+            cluster: clusters.as_ref().map(|c| c.codes().values()),
+        };
+        let mut fit = self.fit_data(&input)?;
+        fit.diagnostics = kept.record(fit.diagnostics);
+        fit.rows = kept.rows().map(<[usize]>::to_vec);
+        Ok(fit)
+    }
+
+    /// The estimate on the columns of `input`, the engine of
+    /// [`fit`](Self::fit). The specification's roles are not read.
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Failed`] with [`Error::Input`] for inputs of different
+    /// lengths, no persons and a value that is not finite;
+    /// [`Error::Invalid`] when either value of the instrument has no person
+    /// of positive weight.
+    pub fn fit_data(
+        &self,
+        input: &WaldInput<'_>,
+    ) -> core::result::Result<WaldIvFit, FitError<WaldIvFit, Error>> {
+        let mut fit = wald_iv(input, &WaldOptions { level: self.level })?;
+        fit.spec = Some(self.clone());
+        Ok(fit)
+    }
+}
+
+impl Estimator for WaldIv {
+    type Fit = WaldIvFit;
+    type Error = Error;
+
+    fn fit(&self, data: &Table<'_>) -> core::result::Result<WaldIvFit, FitError<WaldIvFit, Error>> {
+        Self::fit(self, data)
+    }
+
+    /// The fit with the resample counts multiplying the case weights.
+    fn fit_resampled(
+        &self,
+        data: &Table<'_>,
+        counts: &[u32],
+    ) -> core::result::Result<WaldIvFit, FitError<WaldIvFit, Error>> {
+        self.fit_counted(data, Some(counts))
+    }
+}
+
+impl WaldIvFit {
+    /// The specification of the fit, `None` for a fit through the engine
+    /// alone.
+    #[must_use]
+    pub fn spec(&self) -> Option<&WaldIv> {
+        self.spec.as_ref()
+    }
+
+    /// The rows of the table the fit used, when rows with a null were left
+    /// out; `None` when every row was used.
+    #[must_use]
+    pub fn rows(&self) -> Option<&[usize]> {
+        self.rows.as_deref()
+    }
+
+    fn named(&self) -> [(&'static str, Option<&Estimate>); 3] {
+        [
+            ("effect", self.effect.as_ref()),
+            ("outcome_difference", Some(&self.outcome_difference)),
+            ("exposure_difference", Some(&self.exposure_difference)),
+        ]
+    }
+}
+
+impl Fitted for WaldIvFit {
+    type Error = Error;
+
+    fn diagnostics(&self) -> &Diagnostics {
+        &self.diagnostics
+    }
+
+    fn glance(&self) -> Glance {
+        let n = self.influence.n_units();
+        Glance::new(n, n)
+    }
+
+    /// One row per estimate: `effect`, `outcome_difference` and
+    /// `exposure_difference`.
+    fn to_table(&self) -> Table<'static> {
+        crate::fitted::estimates_table(&self.named())
+    }
+}
+
+impl core::fmt::Display for WaldIvFit {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        crate::fitted::display_estimates(
+            f,
+            "Wald estimator with a binary instrument",
+            &self.named(),
+            &self.diagnostics,
+        )?;
+        match &self.fieller {
+            Some(set) => write!(f, "Fieller set: {set:?}"),
+            None => Ok(()),
+        }
+    }
+}
+
+epistat_core::spec! {
+    /// Two-stage residual inclusion, as `glm(y ~ a + x +
+    /// residuals(lm(a ~ z + x)), family)`: the roles and terms of
+    /// [`TwoSls`] and the family of the second stage, with the covariance of
+    /// the stacked estimating equations of both stages.
+    ///
+    /// ```
+    /// use epistat_causal::iv::Tsri;
+    /// use epistat_causal::Family;
+    /// use epistat_core::Table;
+    /// use epistat_linalg::design::Terms;
+    ///
+    /// let n = 300;
+    /// let z: Vec<f64> = (0..n).map(|i| ((i * 7) % 11) as f64 / 10.0).collect();
+    /// let a: Vec<f64> = (0..n).map(|i| z[i] + ((i * 3) % 4) as f64 / 4.0).collect();
+    /// let y: Vec<bool> = (0..n).map(|i| (i * 13) % 10 < 3 + (a[i] * 2.0) as usize).collect();
+    /// let data = Table::builder().bool("y", &y).f64("a", &a).f64("z", &z).build()?;
+    /// let fit = Tsri::new(Family::Binomial)
+    ///     .outcome("y")
+    ///     .endogenous(Terms::new().numeric("a"))
+    ///     .instruments(Terms::new().numeric("z"))
+    ///     .fit(&data)?;
+    /// assert_eq!(fit.names()[0], "a");
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct Tsri {
+        required {
+            /// The family of the second stage, with its canonical link:
+            /// binomial, Poisson or Gaussian. It sets the scale of the
+            /// effect: a log odds ratio, a log rate ratio or a difference.
+            family / get_family: Family, r "family";
+        }
+        optional {
+            /// The endogenous regressors.
+            endogenous / get_endogenous: Terms = Terms::new(), r "formula";
+            /// The covariates, which are their own instruments; the
+            /// intercept is added.
+            covariates / get_covariates: Terms = Terms::new(), r "formula";
+            /// The excluded instruments.
+            instruments / get_instruments: Terms = Terms::new(), r "formula";
+            /// The level of the intervals.
+            level / get_level: Level = Level::P95, r "level";
+            /// What a null in a column a role or term reads does: refused by
+            /// default, or with [`Missing::DropRows`] its row left out and
+            /// counted in the diagnostics.
+            missing / get_missing: Missing = Missing::Error, r "na.action";
+            /// The order in which the cluster role numbers its labels.
+            cluster_order / get_cluster_order: CodeOrder = CodeOrder::Natural, r _;
+        }
+        maybe {
+            /// The column of the outcome: a number, or a bool or 0 and 1.
+            outcome / get_outcome: String, r "formula";
+            /// The column of the case weights and what they mean; frequency
+            /// weights are refused.
+            weights / get_weights: Weights, r "weights";
+            /// The column of the clusters.
+            cluster / get_cluster: String, r "cluster";
+        }
+    }
+}
+
+impl Tsri {
+    /// Fits both stages to `data`, the roles read from the columns the
+    /// specification names and the designs built from its terms.
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Failed`] with [`Error::Input`] for a role or terms not
+    /// set, a column missing or of a kind its role cannot read and a null
+    /// unless [`Missing::DropRows`] is set; [`Error::Linalg`] for a design
+    /// that cannot be built; [`Error::Unsupported`] for frequency weights;
+    /// and the errors of [`fit_data`](Self::fit_data).
+    pub fn fit(&self, data: &Table<'_>) -> core::result::Result<TsriFit, FitError<TsriFit, Error>> {
+        self.fit_counted(data, None)
+    }
+
+    fn fit_counted(
+        &self,
+        data: &Table<'_>,
+        counts: Option<&[u32]>,
+    ) -> core::result::Result<TsriFit, FitError<TsriFit, Error>> {
+        let roles = iv_roles!(self);
+        let kept = roles.kept(data, counts)?;
+        let bound = roles.bind(kept.table(data), kept.counts(counts))?;
+        let mut fit = self.fit_data(&bound.input()?)?;
+        fit.names = bound
+            .names()
+            .chain(bound.endogenous_names().iter().map(|name| format!("residual({name})")))
+            .collect();
+        fit.diagnostics = kept.record(fit.diagnostics);
+        fit.rows = kept.rows().map(<[usize]>::to_vec);
+        Ok(fit)
+    }
+
+    /// Both stages on the designs of `input`, the engine of
+    /// [`fit`](Self::fit), with the coefficients named `endogenous0`, ...,
+    /// `exogenous0`, ..., `residual0`, .... The specification's roles and
+    /// terms are not read.
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Failed`] with the errors of [`TwoSls::fit_data`]'s input;
+    /// [`Error::Invalid`] for a family other than Gaussian, binomial and
+    /// Poisson; [`Error::Singular`] for instruments of deficient rank or a
+    /// second stage whose information is singular; [`Error::Aliased`],
+    /// [`Error::NotConverged`] and [`Error::Fit`] for a second-stage fit that
+    /// has an aliased column, does not converge or has an outcome outside the
+    /// family's support.
+    pub fn fit_data(&self, input: &IvInput<'_>) -> core::result::Result<TsriFit, FitError<TsriFit, Error>> {
+        let opts = TsriOptions {
+            family: self.family,
+            level: self.level,
+        };
+        let mut fit = tsri(input, &opts)?;
+        fit.spec = Some(self.clone());
+        Ok(fit)
+    }
+}
+
+impl Estimator for Tsri {
+    type Fit = TsriFit;
+    type Error = Error;
+
+    fn fit(&self, data: &Table<'_>) -> core::result::Result<TsriFit, FitError<TsriFit, Error>> {
+        Self::fit(self, data)
+    }
+
+    /// The fit with the resample counts multiplying the case weights.
+    fn fit_resampled(
+        &self,
+        data: &Table<'_>,
+        counts: &[u32],
+    ) -> core::result::Result<TsriFit, FitError<TsriFit, Error>> {
+        self.fit_counted(data, Some(counts))
+    }
+}
+
+impl TsriFit {
+    /// The specification of the fit, `None` for a fit through the engine
+    /// alone.
+    #[must_use]
+    pub fn spec(&self) -> Option<&Tsri> {
+        self.spec.as_ref()
+    }
+
+    /// The rows of the table the fit used, when rows with a null were left
+    /// out; `None` when every row was used.
+    #[must_use]
+    pub fn rows(&self) -> Option<&[usize]> {
+        self.rows.as_deref()
+    }
 }

@@ -150,3 +150,47 @@ pub(crate) fn display_weights(
     }
     Ok(())
 }
+
+/// Named estimates as one long, owned table: one row per estimate, with the
+/// columns `term`, `estimate`, `se`, `p_value`, `lower` and `upper`. An
+/// estimate that is `None`, or an undefined number, is a null.
+pub(crate) fn estimates_table(rows: &[(&str, Option<&epistat_core::Estimate>)]) -> Table<'static> {
+    let column = |f: fn(&epistat_core::Estimate) -> Option<f64>| -> Col<'static, f64> {
+        let values: Vec<Option<f64>> = rows.iter().map(|(_, e)| e.and_then(f)).collect();
+        Col::from_options(&values)
+    };
+    Table::builder()
+        .text(
+            "term",
+            rows.iter().map(|(name, _)| (*name).to_owned()).collect::<Vec<String>>(),
+        )
+        .f64("estimate", column(|e| Some(e.estimate)))
+        .f64("se", column(|e| e.se))
+        .f64("p_value", column(|e| e.p_value))
+        .f64("lower", column(|e| e.interval.and_then(|i| i.lower)))
+        .f64("upper", column(|e| e.interval.and_then(|i| i.upper)))
+        .build()
+        .expect("the columns of an estimates table have one length and distinct names")
+}
+
+/// The printed form of named estimates: the title, a line per estimate, and
+/// a line for each concern the diagnostics hold.
+pub(crate) fn display_estimates(
+    f: &mut fmt::Formatter<'_>,
+    title: &str,
+    rows: &[(&str, Option<&epistat_core::Estimate>)],
+    diagnostics: &Diagnostics,
+) -> fmt::Result {
+    writeln!(f, "{title}")?;
+    for (name, estimate) in rows {
+        match estimate {
+            Some(estimate) => writeln!(f, "{name}: {estimate}")?,
+            None => writeln!(f, "{name}: undefined")?,
+        }
+    }
+    let lines = diagnostics.to_string();
+    if !lines.is_empty() {
+        write!(f, "{lines}")?;
+    }
+    Ok(())
+}
