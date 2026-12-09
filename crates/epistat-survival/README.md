@@ -6,18 +6,23 @@ use epistat_survival::prelude::*;
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let time = [2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0, 12.0, 13.0];
     let status = [1, 0, 1, 1, 1, 1, 0, 1, 1, 0, 1, 0];
-    let arm: [u32; 12] = [0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 1, 0];
-    let data = SurvData::builder(&time, &status).build()?;
+    let arm = ["a", "b", "a", "b", "a", "b", "a", "b", "a", "b", "b", "a"];
+    let data = Table::builder()
+        .f64("time", &time)
+        .i32("status", &status)
+        .text("arm", &arm)
+        .build()?;
+    let surv = Surv::right().time("time").event("status");
 
     // coxph(Surv(time, status) ~ arm) and its hazard ratio.
-    let x = from_columns(&[&arm.map(f64::from)], false)?;
-    let fit = cox::fit(&data, x.as_ref(), &CoxOptions::default())?;
-    println!("{:?}", fit.tidy()?.exp());
+    let fit = Cox::new(surv.clone()).terms(Terms::new().factor("arm")).fit(&data)?;
+    println!("{fit}");
+    println!("{:?}", fit.ratio("arm[b]")?);
 
-    // survfit(Surv(time, status) ~ arm): the median in each arm.
-    let km = survfit::estimate(&data, Some(&arm), &SurvfitOptions::default())?;
-    for curve in &km.groups {
-        println!("arm {}: median {:?}", curve.group, curve.median()?.time);
+    // survfit(Surv(time, status) ~ arm), read at time 6.
+    let km = Survfit::new(surv).groups("arm").fit(&data)?;
+    for point in km.at(Horizon::new(6.0)?)? {
+        println!("arm {}: {:?}", point.group, point.estimate);
     }
     Ok(())
 }
