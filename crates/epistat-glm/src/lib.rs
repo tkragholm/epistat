@@ -193,7 +193,7 @@
 //! | `AER::dispersiontest(fit, trafo = 2)` | [`Overdispersion::new`]`().trafo(`[`Trafo::Quadratic`]`).test(&fit, &data)` |
 //! | `car::linearHypothesis(fit, c("b", "c"), vcov. = vcovHC(fit, "HC3"))` | [`GlmFit::wald_test`] with [`WaldVcov::Robust`] |
 //! | `multcomp::glht(fit, linfct = L)` | [`GlmFit::linear_combinations`] |
-//! | `add1(fit, scope, test = "Chisq")`, `step(fit, direction = "both", k = log(n))` | [`GlmFit::add1`], [`stepwise::step`] with [`stepwise::Step`] |
+//! | `add1(fit, scope, test = "Chisq")`, `step(fit, direction = "both", k = log(n))` | [`GlmFit::add1`], [`stepwise::Step::new`]`(model).criterion(Criterion::Bic).select(&data)` |
 //! | `ResourceSelection::hoslem.test(y, p, g = 10)`, `rms::val.prob(p, y)` | [`calibration::hosmer_lemeshow`], [`calibration::calibration_line`] |
 //! | `pscl::hurdle(y ~ x \| z, dist = "negbin")`, `pscl::zeroinfl(y ~ x \| z)` | [`Hurdle::new`]`(`[`CountDist::NegBin`]`).outcome("y").terms(x).zero_terms(z).fit(&data)`, and the same with [`ZeroInfl::new`] |
 //! | `glm(y ~ x, family = binomial(link = "log"))`, `logbin::logbin(y ~ x)` | [`LogBinomial::new`]`().fit(&data)` |

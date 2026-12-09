@@ -76,10 +76,8 @@ impl Selected {
 
 impl From<Selection> for Selected {
     fn from(selection: Selection) -> Self {
-        Self {
-            terms: selection.terms,
-            fit: selection.fit,
-        }
+        let (terms, fit) = selection.into_parts();
+        Self { terms, fit }
     }
 }
 
@@ -231,14 +229,15 @@ impl Resample {
 ///
 /// The terms are the labels of [`GlmDataBuilder::terms`](crate::GlmDataBuilder::terms),
 /// or the column names when the data have none, and each resample carries
-/// them, so that `select` can call [`step`](crate::stepwise::step) or
-/// [`eliminate`](crate::stepwise::eliminate) on it.
+/// them, so that `select` can call [`engine::step`](crate::engine::step) or
+/// [`engine::eliminate`](crate::engine::eliminate) on it.
 ///
 /// ```
 /// use epistat_core::{Bootstrap, Seed};
 /// use epistat_glm::selection_bootstrap::bootstrap_selection;
-/// use epistat_glm::stepwise::{Step, step};
-/// use epistat_glm::{Family, Glm, GlmData, Link, from_columns};
+/// use epistat_glm::engine::{self, GlmData};
+/// use epistat_glm::stepwise::Step;
+/// use epistat_glm::{Family, Glm, Link, from_columns};
 ///
 /// let age = [30.0, 41.0, 52.0, 38.0, 60.0, 45.0, 33.0, 58.0, 47.0, 36.0, 55.0, 42.0];
 /// let noise = [0.3, -1.2, 0.8, 0.1, -0.4, 1.1, -0.7, 0.2, -0.9, 0.5, 0.0, -0.3];
@@ -247,9 +246,9 @@ impl Resample {
 /// let data = GlmData::builder(x.as_ref(), &y)
 ///     .names(&["(Intercept)", "age", "noise"])
 ///     .build()?;
-/// let glm = Glm::new(Family::Binomial, Link::Logit);
+/// let spec = Step::new(Glm::new(Family::Binomial, Link::Logit));
 /// let result = bootstrap_selection(&data, Bootstrap::new(20, Seed(1)), "age", |d| {
-///     Ok(step(&glm, d, &Step::default())?.into())
+///     Ok(engine::step(&spec, d)?.into())
 /// })?;
 /// assert_eq!(result.draws.len(), 20);
 /// assert_eq!(result.inclusion.len(), 3);

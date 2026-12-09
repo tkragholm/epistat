@@ -44,7 +44,7 @@
 //!
 //! # Step
 //!
-//! [`step`] follows R's `step`. The criterion of a fit is `extractAIC`'s
+//! [`Step`] follows R's `step`. The criterion of a fit is `extractAIC`'s
 //!
 //! ```text
 //! C = AIC + (k - 2) p
@@ -74,7 +74,7 @@
 //!
 //! # Elimination by p-value
 //!
-//! [`eliminate`] drops, while one exceeds [`Elimination::p_threshold`], the term
+//! [`Elimination`] drops, while one exceeds [`Elimination::p_threshold`], the term
 //! whose deletion has the largest p-value in the table of [`GlmFit::drop1`],
 //! the first of equal p-values, among the terms that may be dropped. A term
 //! that removes no parameter is dropped first. R has no function for this;
@@ -97,11 +97,15 @@ use epistat_stats::dist::{chi_square, f};
 use crate::nested::{
     Deletion, Kept, NestedTest, Preference, factors_of, glm_wave, intercept_term, term_order,
 };
+use epistat_core::Table;
+
 use crate::{Error, Glm, GlmData, GlmFit};
 
-/// The direction of [`step`].
+/// The direction of [`Step`].
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum Direction {
     /// Drop or add a term at each step, R's default.
     #[default]
@@ -112,9 +116,11 @@ pub enum Direction {
     Forward,
 }
 
-/// The penalty per parameter of the criterion of [`step`].
+/// The penalty per parameter of the criterion of [`Step`].
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum Criterion {
     /// Akaike's, `k = 2`.
     #[default]
@@ -126,79 +132,124 @@ pub enum Criterion {
     Penalty(f64),
 }
 
-/// The options of [`step`].
-///
-/// ```
-/// use epistat_glm::stepwise::{Criterion, Direction, Step};
-///
-/// let options = Step {
-///     direction: Direction::Backward,
-///     criterion: Criterion::Bic,
-///     lower: &["age"],
-///     ..Step::default()
-/// };
-/// assert_eq!(options.max_steps, 1000);
-/// ```
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Step<'a> {
-    /// The direction of the search.
-    pub direction: Direction,
-    /// The criterion.
-    pub criterion: Criterion,
-    /// The terms that are in every model, R's `scope$lower`.
-    pub lower: &'a [&'a str],
-    /// The terms of the starting model, besides the intercept; `None` for
-    /// every term of the data, or for [`Direction::Forward`] the terms of
-    /// `lower`.
-    pub start: Option<&'a [&'a str]>,
-    /// The most steps taken, R's `steps`.
-    pub max_steps: usize,
-}
-
-impl Default for Step<'_> {
-    /// Both ways by AIC from every term, nothing forced in, R's defaults.
-    fn default() -> Self {
-        Self {
-            direction: Direction::Both,
-            criterion: Criterion::Aic,
-            lower: &[],
-            start: None,
-            max_steps: 1000,
+epistat_core::spec! {
+    /// Selection of the terms of a model by an information criterion, as
+    /// R's `step`; see the [module](self#step), and its first section on
+    /// what selection is for.
+    ///
+    /// The model's terms are the largest model; its family, link, roles
+    /// and controls are those of every fit.
+    ///
+    /// ```
+    /// use epistat_core::Table;
+    /// use epistat_glm::stepwise::{Direction, Step};
+    /// use epistat_glm::{Glm, Link};
+    /// use epistat_linalg::design::Terms;
+    ///
+    /// let data = Table::builder()
+    ///     .col("age", &[30.0, 41.0, 52.0, 38.0, 60.0, 45.0, 33.0, 58.0, 47.0, 36.0, 55.0, 42.0])
+    ///     .col("noise", &[0.3, -1.2, 0.8, 0.1, -0.4, 1.1, -0.7, 0.2, -0.9, 0.5, 0.0, -0.3])
+    ///     .col("y", &[0.0, 0.0, 1.0, 0.0, 1.0, 1.0, 0.0, 1.0, 1.0, 0.0, 1.0, 0.0])
+    ///     .build()?;
+    /// let model = Glm::binomial(Link::Logit)
+    ///     .outcome("y")
+    ///     .terms(Terms::new().numeric("age").numeric("noise"));
+    /// let selected = Step::new(model).direction(Direction::Backward).select(&data)?;
+    /// assert!(selected.terms().contains(&"(Intercept)".to_owned()));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct Step {
+        required {
+            /// The largest model, whose terms are selected among.
+            model / get_model: Glm, r "object";
+        }
+        optional {
+            /// The direction of the search.
+            direction / get_direction: Direction = Direction::Both, r "direction";
+            /// The criterion, R's `k`.
+            criterion / get_criterion: Criterion = Criterion::Aic, r "k";
+            /// The terms that are in every model, R's `scope$lower`.
+            lower / get_lower: Vec<String> as list = Vec::new(), r "scope";
+            /// The most steps taken.
+            max_steps / get_max_steps: usize = 1000, r "steps";
+        }
+        maybe {
+            /// The terms of the starting model, besides the intercept: every
+            /// term of the model when unset, or for [`Direction::Forward`]
+            /// the terms of [`lower`](Self::lower).
+            start / get_start: Vec<String> as list, r _;
         }
     }
 }
 
-/// The options of [`eliminate`]. No default: the threshold at which a
-/// term is kept is the caller's.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Elimination<'a> {
-    /// The test of each deletion.
-    pub test: NestedTest,
-    /// A term is dropped while its p-value exceeds this, R's `alpha` of
-    /// backward elimination.
-    pub p_threshold: f64,
-    /// The terms that are never dropped.
-    pub lower: &'a [&'a str],
-    /// The terms of the starting model besides the intercept; `None` for
-    /// every term of the data.
-    pub start: Option<&'a [&'a str]>,
-    /// The most terms dropped.
-    pub max_steps: usize,
-}
-
-impl Elimination<'_> {
-    /// Elimination at `p_threshold` by the chi-square test, from every
-    /// term, nothing forced in.
-    #[must_use]
-    pub const fn new(p_threshold: f64) -> Self {
-        Self {
-            test: NestedTest::ChiSquare,
-            p_threshold,
-            lower: &[],
-            start: None,
-            max_steps: 1000,
+epistat_core::spec! {
+    /// Backward elimination of the terms of a model by p-value; see the
+    /// [module](self#elimination-by-p-value), and its first section on what
+    /// selection is for. No default threshold: the level at which a term is
+    /// kept is the caller's.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct Elimination {
+        required {
+            /// The largest model, whose terms are eliminated from.
+            model / get_model: Glm, r _;
+            /// A term is dropped while its p-value exceeds this.
+            p_threshold / get_p_threshold: f64, r _;
+        }
+        optional {
+            /// The test of each deletion.
+            test / get_test: NestedTest = NestedTest::ChiSquare, r "test";
+            /// The terms that are never dropped.
+            lower / get_lower: Vec<String> as list = Vec::new(), r "scope";
+            /// The most terms dropped.
+            max_steps / get_max_steps: usize = 1000, r _;
+        }
+        maybe {
+            /// The terms of the starting model besides the intercept; every
+            /// term of the model when unset.
+            start / get_start: Vec<String> as list, r _;
         }
     }
+}
+
+impl Step {
+    /// The selection among the terms of [`model`](Self::model) on `data`:
+    /// the model's roles bound from the table, each term the columns of one
+    /// term of its design.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Input`] for an outcome role that is not set or a column that
+    /// is missing, of the wrong kind or null; [`Error::Design`] when the
+    /// design cannot be built; and the errors of
+    /// [`engine::step`](crate::engine::step).
+    pub fn select(&self, data: &Table<'_>) -> Result<Selection, Error> {
+        self.model.on_table(data, |view| step(self, view))
+    }
+}
+
+impl Elimination {
+    /// The elimination among the terms of [`model`](Self::model) on `data`,
+    /// bound as [`Step::select`] binds it.
+    ///
+    /// # Errors
+    ///
+    /// As [`Step::select`], with those of
+    /// [`engine::eliminate`](crate::engine::eliminate).
+    pub fn select(&self, data: &Table<'_>) -> Result<Selection, Error> {
+        self.model.on_table(data, |view| eliminate(self, view))
+    }
+}
+
+/// The terms of `lower` and `start` as the selection reads them.
+fn term_lists<'a>(
+    lower: &'a [String],
+    start: Option<&'a Vec<String>>,
+) -> (Vec<&'a str>, Option<Vec<&'a str>>) {
+    (
+        lower.iter().map(String::as_str).collect(),
+        start.map(|start| start.iter().map(String::as_str).collect()),
+    )
 }
 
 /// The fit with one more term, a row of [`Add1`].
@@ -254,31 +305,57 @@ pub struct StepRecord {
     pub residual_df: f64,
     /// The residual deviance.
     pub residual_deviance: f64,
-    /// The criterion `AIC + (k - 2) p` of [`step`], or the AIC for
-    /// [`eliminate`], `None` for a family without a likelihood.
+    /// The criterion `AIC + (k - 2) p` of [`Step`], or the AIC for
+    /// [`Elimination`], `None` for a family without a likelihood.
     pub criterion: Option<f64>,
-    /// For [`eliminate`], the p-value of the deletion; `None` otherwise.
+    /// For [`Elimination`], the p-value of the deletion; `None` otherwise.
     pub p_value: Option<f64>,
 }
 
-/// The result of [`step`] and [`eliminate`].
+/// The result of [`Step`] and [`Elimination`].
 #[non_exhaustive]
 #[derive(Clone, Debug)]
 pub struct Selection {
-    /// The terms of the selected model, intercept included, in the order of
-    /// their first columns.
-    pub terms: Vec<String>,
-    /// The columns of the data in the selected model, ascending.
-    pub columns: Vec<usize>,
-    /// The fit of the selected model, on the columns `columns` with their
-    /// names.
-    pub fit: GlmFit,
-    /// The models visited, the start first.
-    pub path: Vec<StepRecord>,
+    terms: Vec<String>,
+    columns: Vec<usize>,
+    fit: GlmFit,
+    path: Vec<StepRecord>,
 }
 
 impl Selection {
-    /// Whether each column of the data is in the selected model, for
+    /// The terms of the selected model, intercept included, in the order of
+    /// their first columns.
+    #[must_use]
+    pub fn terms(&self) -> &[String] {
+        &self.terms
+    }
+
+    /// The columns of the design in the selected model, ascending.
+    #[must_use]
+    pub fn columns(&self) -> &[usize] {
+        &self.columns
+    }
+
+    /// The fit of the selected model, on the columns
+    /// [`columns`](Self::columns) with their names.
+    #[must_use]
+    pub const fn fit(&self) -> &GlmFit {
+        &self.fit
+    }
+
+    /// The terms and the fit, taken out.
+    #[must_use]
+    pub fn into_parts(self) -> (Vec<String>, GlmFit) {
+        (self.terms, self.fit)
+    }
+
+    /// The models visited, the start first.
+    #[must_use]
+    pub fn path(&self) -> &[StepRecord] {
+        &self.path
+    }
+
+    /// Whether each column of the design is in the selected model, for
     /// [`select_columns`].
     #[must_use]
     pub fn keep(&self, columns: usize) -> Vec<bool> {
@@ -563,7 +640,7 @@ fn deletions(
     })
 }
 
-/// The rank of a candidate of [`step`]: the deletion of an aliased term
+/// The rank of a candidate of [`Step`]: the deletion of an aliased term
 /// first, the last of them, then the smallest criterion, the first of equal
 /// ones.
 fn step_preference(c: usize, df: f64, aic: Option<f64>) -> Option<Preference> {
@@ -780,43 +857,17 @@ fn penalty(criterion: Criterion, data: &GlmData<'_>) -> Result<f64, Error> {
     }
 }
 
-/// Selects the terms of a model of `glm` among the terms of `data` by an
-/// information criterion, as R's `step`; see the
-/// [module](crate::stepwise#step), and its first section on what selection
-/// is for.
-///
-/// ```
-/// use epistat_glm::stepwise::{Direction, Step, step};
-/// use epistat_glm::{Family, Glm, GlmData, Link, from_columns};
-///
-/// let age = [30.0, 41.0, 52.0, 38.0, 60.0, 45.0, 33.0, 58.0, 47.0, 36.0, 55.0, 42.0];
-/// let noise = [0.3, -1.2, 0.8, 0.1, -0.4, 1.1, -0.7, 0.2, -0.9, 0.5, 0.0, -0.3];
-/// let y = [0.0, 0.0, 1.0, 0.0, 1.0, 1.0, 0.0, 1.0, 1.0, 0.0, 1.0, 0.0];
-/// let x = from_columns(&[&age, &noise], true)?;
-/// let data = GlmData::builder(x.as_ref(), &y)
-///     .names(&["(Intercept)", "age", "noise"])
-///     .build()?;
-/// let options = Step { direction: Direction::Backward, ..Step::default() };
-/// let selected = step(&Glm::new(Family::Binomial, Link::Logit), &data, &options)?;
-/// assert!(selected.terms.contains(&"(Intercept)".to_owned()));
-/// assert_eq!(selected.path[0].change, None);
-/// # Ok::<(), Box<dyn std::error::Error>>(())
-/// ```
-///
-/// # Errors
-///
-/// [`Error::Invalid`] for a term of the options that is not a term of the
-/// data or a term of `lower` outside the starting model;
-/// [`Error::Input`] for a penalty that is negative or not finite;
-/// [`Error::Unsupported`] under sampling weights and for a family without a
-/// likelihood; and the errors of [`Glm::fit`] for a fit or refit.
-pub fn step(glm: &Glm, data: &GlmData<'_>, options: &Step<'_>) -> Result<Selection, Error> {
+/// The selection of [`Step`] on the view `data`; see
+/// [`engine::step`](crate::engine::step).
+pub(crate) fn step(options: &Step, data: &GlmData<'_>) -> Result<Selection, Error> {
+    let glm = &options.model;
+    let (lower, start_terms) = term_lists(&options.lower, options.start.as_ref());
     let backward = options.direction != Direction::Forward;
     let forward = options.direction != Direction::Backward;
     let (space, forced, included) = starting(
         data,
-        options.lower,
-        options.start,
+        &lower,
+        start_terms.as_deref(),
         options.direction != Direction::Forward,
     )?;
     let k = penalty(options.criterion, data)?;
@@ -904,36 +955,11 @@ pub fn step(glm: &Glm, data: &GlmData<'_>, options: &Step<'_>) -> Result<Selecti
     Ok(selection(&space, current, path))
 }
 
-/// Drops the terms of a model of `glm` among the terms of `data` one at a
-/// time, the one of largest p-value first, while it exceeds the threshold; see the
-/// [module](crate::stepwise#elimination-by-p-value), and its first section on
-/// what selection is for.
-///
-/// ```
-/// use epistat_glm::stepwise::{Elimination, eliminate};
-/// use epistat_glm::{Family, Glm, GlmData, Link, from_columns};
-///
-/// let age = [30.0, 41.0, 52.0, 38.0, 60.0, 45.0, 33.0, 58.0, 47.0, 36.0, 55.0, 42.0];
-/// let noise = [0.3, -1.2, 0.8, 0.1, -0.4, 1.1, -0.7, 0.2, -0.9, 0.5, 0.0, -0.3];
-/// let y = [0.0, 0.0, 1.0, 0.0, 1.0, 1.0, 0.0, 1.0, 1.0, 0.0, 1.0, 0.0];
-/// let x = from_columns(&[&age, &noise], true)?;
-/// let data = GlmData::builder(x.as_ref(), &y)
-///     .names(&["(Intercept)", "age", "noise"])
-///     .build()?;
-/// let selected = eliminate(&Glm::new(Family::Binomial, Link::Logit), &data, &Elimination::new(0.1))?;
-/// assert!(selected.path.iter().skip(1).all(|r| r.p_value.is_some_and(|p| p > 0.1)));
-/// # Ok::<(), Box<dyn std::error::Error>>(())
-/// ```
-///
-/// # Errors
-///
-/// [`Error::Input`] for a threshold outside $(0, 1)$, and those of [`step`]
-/// and [`GlmFit::drop1`].
-pub fn eliminate(
-    glm: &Glm,
-    data: &GlmData<'_>,
-    options: &Elimination<'_>,
-) -> Result<Selection, Error> {
+/// The elimination of [`Elimination`] on the view `data`; see
+/// [`engine::eliminate`](crate::engine::eliminate).
+pub(crate) fn eliminate(options: &Elimination, data: &GlmData<'_>) -> Result<Selection, Error> {
+    let glm = &options.model;
+    let (lower, start_terms) = term_lists(&options.lower, options.start.as_ref());
     if !(options.p_threshold > 0.0 && options.p_threshold < 1.0) {
         return Err(epistat_core::InputError::Domain {
             what: "p_threshold",
@@ -943,7 +969,7 @@ pub fn eliminate(
         }
         .into());
     }
-    let (space, forced, included) = starting(data, options.lower, options.start, true)?;
+    let (space, forced, included) = starting(data, &lower, start_terms.as_deref(), true)?;
     let start = included.iter().all(|&i| i).then(|| data.start()).flatten();
     let fit = space.fit(glm, &included, start)?;
     let mut current = Model { included, fit };

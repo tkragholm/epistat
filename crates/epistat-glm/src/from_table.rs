@@ -1,7 +1,7 @@
 //! [`Glm::fit`] on a table, and the prediction of its fit for new rows.
 
-use epistat_core::role::Nulls;
 use epistat_core::covariance::Vcov;
+use epistat_core::role::Nulls;
 use epistat_core::{
     Col, Estimator, FitError, InputError, Predict, Prediction, Table, Tidy, VarianceKind,
 };
@@ -62,6 +62,24 @@ impl Glm {
     /// the fitted values are then those of the rows kept, in order.
     pub fn fit(&self, data: &Table<'_>) -> Result<GlmFit, FitError<GlmFit, Error>> {
         self.fit_counted(data, None)
+    }
+
+    /// `call` on the view of `data` bound under the specification's roles,
+    /// terms and [`Missing`](epistat_core::Missing), with the term label of
+    /// each column and the specification's starting coefficients.
+    pub(crate) fn on_table<T>(
+        &self,
+        data: &Table<'_>,
+        call: impl FnOnce(&GlmData<'_>) -> Result<T, Error>,
+    ) -> Result<T, Error> {
+        let roles = self.roles();
+        let kept = bind::Kept::rows(data, &roles.columns(), *self.get_missing(), None)?;
+        let bound = bind::bind(&roles, kept.table(data), None)?;
+        let names = bound.names();
+        let labels = bound.design.coding().column_terms();
+        let view = bind::view(&bound, &names, self.get_start().map(Vec::as_slice))?
+            .with_terms(Some(&labels));
+        call(&view)
     }
 
     /// The roles of the specification.

@@ -149,3 +149,40 @@ pub fn classic_park_test(
 pub fn brant(data: &OrdinalData<'_>) -> Result<crate::BrantTest, Error> {
     crate::ordinal::brant(data)
 }
+
+/// The selection of [`Step`](crate::stepwise::Step) among the terms of
+/// `data`, as R's `step`; see the [module](crate::stepwise#step). A term is
+/// the set of columns that share a label of
+/// [`GlmDataBuilder::terms`], or one column when the data have none. The
+/// specification's model gives the family, link and controls; its roles
+/// and terms are not read.
+///
+/// # Errors
+///
+/// [`Error::Invalid`] for a term of the specification that is not a term of
+/// the data or a term of `lower` outside the starting model;
+/// [`Error::Input`] for a penalty that is negative or not finite;
+/// [`Error::Unsupported`] under sampling weights and for a family without a
+/// likelihood; and the errors of the fits and refits.
+pub fn step(
+    spec: &crate::stepwise::Step,
+    data: &GlmData<'_>,
+) -> Result<crate::stepwise::Selection, Error> {
+    crate::stepwise::step(spec, data)
+}
+
+/// The backward elimination of
+/// [`Elimination`](crate::stepwise::Elimination) among the terms of `data`,
+/// read as [`step`] reads them; see the
+/// [module](crate::stepwise#elimination-by-p-value).
+///
+/// # Errors
+///
+/// [`Error::Input`] for a threshold outside $(0, 1)$, and those of [`step`]
+/// and [`GlmFit::drop1`].
+pub fn eliminate(
+    spec: &crate::stepwise::Elimination,
+    data: &GlmData<'_>,
+) -> Result<crate::stepwise::Selection, Error> {
+    crate::stepwise::eliminate(spec, data)
+}
