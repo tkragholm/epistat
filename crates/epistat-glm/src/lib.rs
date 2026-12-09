@@ -1,27 +1,34 @@
 //! Generalised linear models fitted by iteratively reweighted least squares,
 //! as R's `glm.fit` does.
 //!
-//! [`Glm::fit`] takes a [`GlmData`], a design matrix, a response and optional
-//! prior weights, offset and starting coefficients checked once, and returns a
-//! [`GlmFit`]. [`GlmFit::full_rank`] gives every coefficient of a fit that converged
-//! with no aliased column, and [`Glm::linear_predictor`] and [`Glm::predict`]
-//! carry a fit to new rows. The families and
-//! links, with their formulas, are described in the documentation of [`Family`]
-//! and [`Link`]. The fit is checked against R's `glm()`, including the `NA` that
-//! R reports for an aliased column, which is `None` here. The [`fit`] module
-//! explains the method, with its formulas, edge cases and references. The
-//! [`prelude`] holds the names a first program needs.
+//! [`Glm`] is the specification of a model, R's `glm` call: the family and
+//! link, the columns of the outcome, weights, offset and clusters by name,
+//! the covariates as [`Terms`](epistat_linalg::design::Terms), and the
+//! controls. [`Glm::fit`] reads them from a [`Table`](epistat_core::Table),
+//! builds the design with an intercept, and returns a [`GlmFit`], whose
+//! coefficients are named by the design (`age`, `sex[M]`, `ns(bmi)[2]`). A
+//! fit that did not converge, or a binomial outcome the covariates separate,
+//! is refused with the fit inside the error unless the specification's
+//! policy accepts it. The families and links, with their formulas, are
+//! described in the documentation of [`Family`] and [`Link`]. The fit is
+//! checked against R's `glm()`, including the `NA` that R reports for an
+//! aliased column, which is `None` here. The [`fit`] module explains the
+//! method, with its formulas, edge cases and references. The [`prelude`]
+//! holds the names a first program needs, and [`engine`] the views a crate
+//! that has built its own design fits through.
 //!
-//! A logistic regression and its table of odds ratios:
+//! A logistic regression and its odds ratio by name:
 //!
 //! ```
 //! use epistat_glm::prelude::*;
 //!
 //! let age = [30.0, 41.0, 52.0, 38.0, 60.0, 45.0, 33.0, 58.0];
-//! let x = from_columns(&[&age], true)?;
-//! let y = [0.0, 1.0, 1.0, 0.0, 1.0, 0.0, 0.0, 1.0];
-//! let data = GlmData::builder(x.as_ref(), &y).names(&["(Intercept)", "age"]).build()?;
-//! let fit = Glm::new(Family::Binomial, Link::Logit).fit(&data)?;
+//! let admitted = [0_i32, 1, 1, 0, 1, 0, 0, 1];
+//! let data = Table::builder().f64("age", &age).i32("admitted", &admitted).build()?;
+//! let fit = Glm::binomial(Link::Logit)
+//!     .outcome("admitted")
+//!     .terms(Terms::new().numeric("age"))
+//!     .fit(&data)?;
 //! let odds_ratios = fit.tidy()?.exp().expect("log odds ratios");
 //! assert!(odds_ratios.get("age").is_some());
 //! # Ok::<(), Box<dyn std::error::Error>>(())
@@ -85,17 +92,15 @@
 //! risks of a binary outcome. [`stepwise`] has `add1`, stepwise selection by
 //! AIC or BIC and backward elimination by p-value, for prediction and
 //! description, and [`selection_bootstrap`] the bootstrap of a whole
-//! selection procedure. [`design`] builds a design from numeric columns,
-//! factors and interactions, with the column names and term labels these
-//! take.
+//! selection procedure.
 //!
 //! [`zeroinfl`] fits hurdle and zero-inflated Poisson and negative binomial
 //! models with a logit zero part, as `pscl::hurdle` and `pscl::zeroinfl` do.
 //!
 //! [`separation`] finds separation of a binomial outcome before any fit, as
 //! `detectseparation::detect_separation` does, and names the coefficients
-//! that go to infinity; [`OnSeparation::Refuse`] makes [`Glm::fit`] refuse
-//! such data. [`profile`] gives the profile likelihood intervals of a fit's
+//! that go to infinity; [`Glm::fit`] runs it before a binomial fit unless
+//! the policy accepts separation. [`profile`] gives the profile likelihood intervals of a fit's
 //! coefficients, as `confint()` on a `glm`, with an infinite limit where
 //! separation or a group of zero counts lets a coefficient go to infinity.
 //! [`firth`] fits Firth's penalised logistic regression, as `logistf`, with
@@ -125,8 +130,11 @@
 //!
 //! | R | epistat |
 //! |---|---|
-//! | `glm(y ~ x, family = binomial)` | [`Glm::new`]`(`[`Family::Binomial`]`, `[`Link::Logit`]`).fit(&data)` on a [`GlmData`] |
-//! | `glm(..., weights = w)` for frequency or sampling weights, `offset = o`, `start = s` | [`GlmDataBuilder::case_weights`] with [`CaseWeights`](epistat_core::CaseWeights), [`GlmDataBuilder::offset`], [`GlmDataBuilder::start`] |
+//! | `glm(y ~ age + sex, family = binomial, data)` | [`Glm::binomial`]`(`[`Link::Logit`]`).outcome("y").terms(Terms::new().numeric("age").factor("sex")).fit(&data)` |
+//! | `glm(..., weights = w)` for prior, frequency or sampling weights, `offset = o`, `start = s` | [`Glm::weights`] with [`Weights`](epistat_core::Weights), [`Glm::offset`], [`Glm::start`] |
+//! | `glm(y ~ 0 + f)` | [`Glm::no_intercept`] |
+//! | `sandwich::vcovCL(fit, cluster = ~ family)` as the table's covariance | [`Glm::cluster`] |
+//! | `predict(fit, newdata, type = "response")` | [`predict`](epistat_core::Predict::predict)`(&new, `[`Prediction::Response`](epistat_core::Prediction::Response)`)` |
 //! | `summary(fit)$coefficients`, `exp(coef(fit))` | [`Tidy::tidy`](epistat_core::Tidy::tidy) on a [`GlmFit`], then `exp()` on the table |
 //! | `sandwich::vcovHC(fit, type = "HC0")`, `"HC1"`, `"HC3"`, `sandwich::vcovCL(fit, cluster = g)` | [`GlmFit::sandwich`] with [`SandwichType::Unadjusted`], [`SandwichType::Hc1`], [`SandwichType::Hc3`] and clusters |
 //! | `glm(..., method = "detect_separation")` of detectseparation | [`separation::check`]`(&data)` |
@@ -147,7 +155,6 @@
 //! | `AER::dispersiontest(fit, trafo = 2)` | [`dispersion_test`] |
 //! | `car::linearHypothesis(fit, c("b", "c"), vcov. = vcovHC(fit, "HC3"))` | [`GlmFit::wald_test`] with [`Variance::Sandwich`] |
 //! | `multcomp::glht(fit, linfct = L)` | [`GlmFit::linear_combinations`] |
-//! | `model.matrix(~ age + relevel(f, "b") + age:f)` | [`design::Design::builder`] with `numeric`, `factor` and `interaction` |
 //! | `add1(fit, scope, test = "Chisq")`, `step(fit, direction = "both", k = log(n))` | [`GlmFit::add1`], [`stepwise::step`] with [`stepwise::Step`] |
 //! | `ResourceSelection::hoslem.test(y, p, g = 10)`, `rms::val.prob(p, y)` | [`calibration::hosmer_lemeshow`], [`calibration::calibration_line`] |
 //! | `pscl::hurdle(y ~ x \| z, dist = "negbin")`, `pscl::zeroinfl(y ~ x \| z)` | [`Hurdle::new`]`(`[`CountDist::NegBin`]`).fit(&count, &zero)`, [`ZeroInfl::new`]`(`[`CountDist::Poisson`]`).fit(&count, &zero)` with a [`GlmData`] for each part |
@@ -160,19 +167,21 @@
 pub mod absorb;
 pub mod attributable;
 mod between;
+mod bind;
 pub mod calibration;
 mod columns;
 pub mod conditional_poisson;
 mod data;
-pub mod design;
 pub mod diagnostics;
 pub mod elastic_net;
+pub mod engine;
 mod error;
 mod family;
 pub mod feols;
 pub mod firth;
 pub mod fit;
 mod fitted;
+mod from_table;
 pub mod gee;
 pub mod hypotheses;
 pub mod logbinomial;
@@ -203,10 +212,7 @@ pub mod zeroinfl;
 pub use absorb::{Absorb, AbsorbMethod, Demeaned, FixedEffectValues, FixedEffects, Singletons};
 pub use between::between_within;
 pub use conditional_poisson::{ConditionalPoisson, ConditionalPoissonFit};
-pub use data::{
-    GeeData, GeeDataBuilder, GlmData, GlmDataBuilder, MultinomData, MultinomDataBuilder,
-    OrdinalData, OrdinalDataBuilder,
-};
+pub(crate) use data::{GeeData, GlmData, MultinomData, OrdinalData};
 pub use diagnostics::{GoodnessOfFit, Influence, Residual, ResidualDf};
 pub use elastic_net::{ElasticNet, ElasticNetFit, PenaltyFactors, ResponseScaling};
 pub use epistat_linalg::{Mat, MatRef};
@@ -254,13 +260,16 @@ pub use epistat_stats::Error as StatsError;
 pub mod prelude {
     pub use crate::{
         Absorb, Association, BrantTest, Correlation, ElasticNet, ElasticNetFit, Family, Feols,
-        FeolsFit, FixedEffects, Gee, GeeData, GeeDataBuilder, GeeFit, Glm, GlmData, GlmDataBuilder,
-        GlmFit, Link, Mat, MatRef, Multinom, MultinomData, MultinomDataBuilder, MultinomFit,
-        NegBin, NegBinFit, Ordinal, OrdinalData, OrdinalDataBuilder, OrdinalFit, OrdinalLink,
-        PenaltyFactors, ResponseScaling, RiskFit, RiskScale, SandwichType, ThetaRule, Vcov,
-        between_within, brant, expit, risk_regression,
+        FeolsFit, FixedEffects, Gee, GeeFit, Glm, GlmFit, Link, Mat, MatRef, Multinom, MultinomFit,
+        NegBin, NegBinFit, Ordinal, OrdinalFit, OrdinalLink, PenaltyFactors, ResponseScaling,
+        RiskFit, RiskScale, SandwichType, ThetaRule, Vcov, between_within, brant, expit,
+        risk_regression,
     };
-    pub use epistat_core::{CaseWeights, Coefficients, Covariance, Level, Tidy, VarianceKind};
+    pub use epistat_core::{
+        CaseWeights, Coefficients, Covariance, Estimator, FitError, FitPolicy, Fitted, Level,
+        Predict, Prediction, Table, Tidy, VarianceKind, Weights,
+    };
+    pub use epistat_linalg::design::{Factor, Knots, Spline, Terms};
 }
 
 #[cfg(doctest)]

@@ -130,7 +130,7 @@ impl GlmFit {
 
     /// The predictions with `covariance` and a t quantile on `df` degrees of
     /// freedom, or the normal one without.
-    fn predict_with(
+    pub(crate) fn predict_with(
         &self,
         x: MatRef<'_, f64>,
         offset: Option<&[f64]>,

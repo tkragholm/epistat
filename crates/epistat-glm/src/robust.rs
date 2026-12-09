@@ -145,6 +145,8 @@ use crate::{Error, Family, Glm, GlmData, Link, fit::GlmFit};
 /// `ClusterCount` gives `N / (N - 1)` there.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum SandwichType {
     /// No factor: HC0, and CR0 with clusters.
     Unadjusted,
