@@ -4,22 +4,41 @@
 use epistat_did::prelude::*;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    // Twenty units over four periods: ten first treated in period 3, whose
-    // outcome rises by 2 from then on, and ten never treated.
-    let (mut unit, mut period, mut cohort, mut y) = (vec![], vec![], vec![], vec![]);
-    for u in 0..20_u32 {
-        for t in 1..=4_i64 {
-            unit.push(u);
-            period.push(t);
-            cohort.push((u < 10).then_some(3));
-            let effect = if u < 10 && t >= 3 { 2.0 } else { 0.0 };
-            y.push(f64::from(u % 4) + 0.5 * t as f64 + effect);
+    // 60 units over 2015 to 2020: cohorts first treated in 2017 and 2019,
+    // and never treated, whose first treated year is None (R's did codes 0).
+    let (mut id, mut year, mut first, mut y) = (vec![], vec![], vec![], vec![]);
+    for u in 0..60_i64 {
+        let cohort = [Some(2017_i64), Some(2019), None][(u % 3) as usize];
+        for t in 2015..=2020_i64 {
+            id.push(u);
+            year.push(t);
+            first.push(cohort);
+            let effect = cohort.map_or(0.0, |g| if t >= g { 1.5 } else { 0.0 });
+            y.push((u % 7) as f64 + 0.3 * (t - 2015) as f64 + effect);
         }
     }
-    let panel = StaggeredPanel::builder(&unit, &period, &cohort, &y).build()?;
-    let fit = AttGt::new(Comparison::NeverTreated).fit_panel(&panel)?;
+    let panel = Table::builder()
+        .col("id", id)
+        .col("year", year)
+        .col("first_treat", first)
+        .col("y", y)
+        .build()?;
+
+    // att_gt(yname = "y", tname = "year", idname = "id",
+    //        gname = "first_treat", control_group = "notyettreated")
+    let fit = AttGt::new(Comparison::NotYetTreated)
+        .outcome("y")
+        .period("year")
+        .unit("id")
+        .first_treated("first_treat")
+        .fit(&panel)?;
+    println!("{fit}");
+
+    // aggte(type = "dynamic")
     let dynamic = fit.aggregate(&Aggregation::dynamic())?;
-    println!("{:?}", dynamic.overall);
+    if let Some(overall) = dynamic.overall() {
+        println!("overall ATT {overall}");
+    }
     Ok(())
 }
 ```
