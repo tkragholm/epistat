@@ -1,7 +1,7 @@
 //! The weighted average silhouette width, from the cluster distance sums.
 //!
 //! Both distance families produce the same intermediate: for every sequence
-//! `i` and cluster `c`, `S(i, c) = sum_{j in c} w_j d(i, j)`. The position-wise
+//! $i$ and cluster $c$, $S(i, c) = \sum_{j \in c} w_j \thinspace d(i, j)$. The position-wise
 //! functions derive it from symbol-weight tables and the optimal-matching
 //! triangle from a quadratic pass. What turns those sums into the silhouette
 //! is the same for both and lives here.
@@ -10,28 +10,31 @@
 //!
 //! The silhouette of Rousseeuw \[1\] compares the mean distance of a sequence to
 //! its own cluster with the mean distance to the nearest other cluster. With
-//! cluster weights `W_c = sum_{j in c} w_j`, and `c(i)` the cluster of `i`:
+//! cluster weights $W_c = \sum_{j \in c} w_j$, and $c(i)$ the cluster of $i$:
 //!
-//! ```text
-//! a(i) = S(i, c(i)) / W_{c(i)}
-//! b(i) = min over c != c(i) with W_c > 0 of  S(i, c) / W_c
-//! s(i) = (b(i) - a(i)) / max(a(i), b(i))
-//! ASWw = sum_i w_i s(i) / sum_i w_i          over the sequences scored
-//! ```
+//! $$
+//! \begin{aligned}
+//! a(i) &= S\bigl(i, c(i)\bigr) / W_{c(i)} \cr
+//! b(i) &= \min_{c \ne c(i),\thickspace W_c > 0} S(i, c) / W_c \cr
+//! s(i) &= \frac{b(i) - a(i)}{\max\bigl(a(i), b(i)\bigr)} \cr
+//! \text{ASWw} &= \frac{\sum_i w_i \thinspace s(i)}{\sum_i w_i},
+//! \end{aligned}
+//! $$
 //!
-//! This is the weighting of the ASWw statistic of WeightedCluster \[2\]. The
-//! denominator of `a(i)` is the full cluster weight, including `w_i` with its
+//! with both sums of the last line over the sequences scored. This is the
+//! weighting of the ASWw statistic of WeightedCluster \[2\]. The
+//! denominator of $a(i)$ is the full cluster weight, including $w_i$ with its
 //! zero distance to itself, and the average over sequences is weighted by
-//! `w_i`. The cluster weights and the two running totals accumulate in the
+//! $w_i$. The cluster weights and the two running totals accumulate in the
 //! caller's order. The nearest other cluster is the first strict minimum in
 //! rank order.
 //!
 //! # Edge cases
 //!
 //! - Fewer than two clusters give `None`.
-//! - A cluster of zero total weight is left out of `b(i)`.
+//! - A cluster of zero total weight is left out of $b(i)$.
 //! - A sequence is not scored when its own cluster has zero weight, when no
-//!   other cluster has positive weight, or when `a(i) = b(i) = 0`.
+//!   other cluster has positive weight, or when $a(i) = b(i) = 0$.
 //! - When no sequence is scored the result is `None`. WeightedCluster gives 0
 //!   for these cases; the silhouette is undefined there, and a 0 would be
 //!   read as a measured value.
@@ -70,9 +73,9 @@ pub(crate) fn rank_labels(labels: &[u32]) -> (Vec<u32>, usize) {
     (ranks, distinct.len())
 }
 
-/// The weighted average silhouette width over `k` clusters.
+/// The weighted average silhouette width over $k$ clusters.
 ///
-/// `sums` is row-major with `k` columns, and `row(i)` is the row that holds
+/// `sums` is row-major with $k$ columns, and `row(i)` is the row that holds
 /// sequence `i`'s sums, which is `i` itself for the position-wise kernel and
 /// the sequence's offset into the triangle for optimal matching. `weights` and
 /// `ranks` are in the caller's order.
