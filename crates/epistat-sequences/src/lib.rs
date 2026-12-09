@@ -113,6 +113,9 @@
 //! - A cluster of zero total weight is skipped in the silhouette, and so is a
 //!   sequence whose own cluster has zero weight.
 //! - `k` greater than the number of sequences, or zero, is refused.
+//! - A fit whose best restart stopped at `max_iterations` with a medoid still
+//!   moving is refused as `fit.not_converged`, with the fit inside the
+//!   [`FitError`], unless its [`FitPolicy`] accepts non-convergence.
 //! - Optimal matching holds `n (n - 1) / 2` single-precision values, 4 bytes
 //!   each. At 10 000 sequences that is 200 MB, and at 100 000 it is 20 GB.
 //!   [`fit_typology`] merges identical sequences first, so `n` is the number
@@ -170,7 +173,7 @@ pub use validation::{
 
 // Types of other crates that the public signatures name, so that a caller
 // needs no second dependency, and no second version of one, to use them.
-pub use epistat_core::{Classify, Concept, ErrorKind, InputError};
+pub use epistat_core::{Classify, Concept, Diagnostics, ErrorKind, FitError, FitPolicy, InputError};
 
 /// What one seeding and its alternating loop settle.
 ///
@@ -185,12 +188,25 @@ pub struct Attempt {
     pub medoids: Vec<u32>,
     /// The cluster of each sequence, the rank of its nearest medoid.
     pub labels: Vec<u32>,
-    /// The iterations of the alternating loop that ran.
-    pub iterations: usize,
-    /// Whether the loop ended because no medoid moved.
-    pub converged: bool,
     /// The weighted sum of distances to the nearest medoid.
     pub objective: f64,
+    /// The iterations of the alternating loop that ran, whether it ended
+    /// because no medoid moved, and the fit policy in force.
+    pub diagnostics: Diagnostics,
+}
+
+impl Attempt {
+    /// Whether the alternating loop ended because no medoid moved.
+    #[must_use]
+    pub fn converged(&self) -> bool {
+        self.diagnostics.converged() != Some(false)
+    }
+
+    /// The iterations of the alternating loop that ran.
+    #[must_use]
+    pub fn iterations(&self) -> usize {
+        self.diagnostics.convergence().map_or(0, |c| c.iterations)
+    }
 }
 
 /// The attempt with the least objective, the earliest on a tie.

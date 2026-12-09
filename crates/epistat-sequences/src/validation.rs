@@ -93,12 +93,12 @@ use std::collections::{HashMap, HashSet};
 
 use rayon::prelude::*;
 
-use epistat_core::{Bootstrap, InputError, Seed};
+use epistat_core::{Bootstrap, FitError, FitPolicy, InputError, Seed};
 use epistat_rng::replicate_seed;
 use epistat_stats::sum::compensated;
 
 use crate::costs::{Costs, OmCosts, check_position_costs, restrict_position_costs};
-use crate::error::{check_symbols, length, weights as check_weight_values};
+use crate::error::{ORIGIN, check_symbols, length, weights as check_weight_values};
 use crate::nulls::{self, NullModel};
 use crate::optimal_matching::CondensedMatrix;
 use crate::positionwise::{self, SequenceSet};
@@ -196,7 +196,8 @@ impl Distance {
 
 epistat_core::spec! {
     /// The options every fit in a batch shares: the distance, the number of
-    /// types, the restarts and the iterations of each.
+    /// types, the restarts and the iterations of each, and what a fit
+    /// accepts of its own convergence.
     ///
     /// The functions of this module fit once per null replicate or per refit,
     /// and each fit draws its restart seeds with
@@ -227,6 +228,10 @@ epistat_core::spec! {
             restarts / get_restarts: usize = 10, r _;
             /// The most iterations of each restart's alternating loop.
             max_iterations / get_max_iterations: usize = 100, r _;
+            /// What a fit accepts when the best restart's loop stopped at
+            /// `max_iterations` with a medoid still moving. Refused by
+            /// default.
+            policy / get_policy: FitPolicy = FitPolicy::strict(), r _;
         }
     }
 }
@@ -671,13 +676,22 @@ fn check_costs(set: &SequenceSet<'_>, distance: &Distance) -> Result<(), Error> 
     }
 }
 
+/// `typology` as it is when its fit converged or the policy accepts that it
+/// did not, and refused otherwise.
+fn refuse(typology: Typology) -> Result<Typology, FitError<Typology, Error>> {
+    let diagnostics = typology.attempt.diagnostics.clone();
+    FitError::check_with(typology, ORIGIN, &diagnostics)
+}
+
 /// One fit over `set`, with derived costs taken from `weights` over the set
 /// in the set's order.
 ///
 /// `order` is the order the fit walks, a permutation of the set, and
 /// `fit_weights` the weights in that order. Returns the best attempt, its
-/// labels in `order`'s order, and, when asked, the silhouette of the fit.
-/// Given costs were checked against the set by [`check_costs`].
+/// labels in `order`'s order, and, when asked, the silhouette of the fit,
+/// refused when the fit did not converge and `settings.policy` does not
+/// accept that. Given costs were checked against the set by
+/// [`check_costs`].
 fn fit(
     set: &SequenceSet<'_>,
     weights: &[f64],
@@ -686,8 +700,8 @@ fn fit(
     settings: &FitOptions,
     seed: Seed,
     score: bool,
-) -> Result<Typology, Error> {
-    let (k, max_iterations) = (settings.k, settings.max_iterations);
+) -> Result<Typology, FitError<Typology, Error>> {
+    let (k, max_iterations, policy) = (settings.k, settings.max_iterations, settings.policy);
     let restarts = Restarts::from_seed(seed, settings.restarts)?;
     let costs = match &settings.distance {
         Distance::OptimalMatching { costs } => {
@@ -700,13 +714,20 @@ fn fit(
                 }
             };
             let matrix = CondensedMatrix::optimal_matching(set, costs)?;
-            let attempt = matrix.kmedoids(order, fit_weights, k, &restarts, max_iterations)?;
+            let attempt = matrix.kmedoids_unrefused(
+                order,
+                fit_weights,
+                k,
+                &restarts,
+                max_iterations,
+                policy,
+            )?;
             let silhouette = if score {
                 matrix.silhouette(order, fit_weights, &attempt.labels)?
             } else {
                 None
             };
-            return Ok(Typology {
+            return refuse(Typology {
                 attempt,
                 silhouette,
             });
@@ -721,13 +742,20 @@ fn fit(
     };
     let encoded = gather(set, order);
     let ordered = SequenceSet::checked(&encoded, set.length, set.alphabet, costs.as_deref())?;
-    let attempt = positionwise::kmedoids(&ordered, fit_weights, k, &restarts, max_iterations)?;
+    let attempt = positionwise::kmedoids_unrefused(
+        &ordered,
+        fit_weights,
+        k,
+        &restarts,
+        max_iterations,
+        policy,
+    )?;
     let silhouette = if score {
         positionwise::silhouette(&ordered, fit_weights, &attempt.labels)?
     } else {
         None
     };
-    Ok(Typology {
+    refuse(Typology {
         attempt,
         silhouette,
     })
@@ -773,17 +801,20 @@ fn fit(
 ///
 /// # Errors
 ///
-/// [`Error::Input`] when the weights do not match the set, a weight is
-/// negative or NaN, or given costs do not fit the set; [`Error::CostsOnSet`]
-/// when the set carries a cost table; [`Error::NoRestarts`] when
-/// `settings.restarts` is zero, and [`Error::Types`] when `settings.k` is zero
-/// or more than the sequences, the distinct sequences under optimal matching.
+/// [`FitError::Refused`], with the typology inside, when the best restart did
+/// not converge and `settings.policy` does not accept that.
+/// [`FitError::Failed`] with [`Error::Input`] when the weights do not match
+/// the set, a weight is negative or NaN, or given costs do not fit the set;
+/// [`Error::CostsOnSet`] when the set carries a cost table;
+/// [`Error::NoRestarts`] when `settings.restarts` is zero, and
+/// [`Error::Types`] when `settings.k` is zero or more than the sequences, the
+/// distinct sequences under optimal matching.
 pub fn fit_typology(
     set: &SequenceSet<'_>,
     weights: &[f64],
     settings: &FitOptions,
     seed: Seed,
-) -> Result<Typology, Error> {
+) -> Result<Typology, FitError<Typology, Error>> {
     length("weights", set.count, weights.len())?;
     check_weight_values("weights", weights)?;
     check_costs(set, &settings.distance)?;
@@ -833,19 +864,20 @@ fn fit_distinct(
     costs: &OmCosts,
     settings: &FitOptions,
     seed: Seed,
-) -> Result<Typology, Error> {
+) -> Result<Typology, FitError<Typology, Error>> {
     let restarts = Restarts::from_seed(seed, settings.restarts)?;
     let (first, of_row, summed) = distinct(set, weights);
     let encoded = gather(set, &first);
     let sequences = SequenceSet::checked(&encoded, set.length, set.alphabet, None)?;
     let matrix = CondensedMatrix::optimal_matching(&sequences, costs)?;
     let order: Vec<u32> = (0..first.len() as u32).collect();
-    let fitted = matrix.kmedoids(
+    let fitted = matrix.kmedoids_unrefused(
         &order,
         &summed,
         settings.k,
         &restarts,
         settings.max_iterations,
+        settings.policy,
     )?;
     let silhouette = matrix.silhouette(&order, &summed, &fitted.labels)?;
     let attempt = Attempt {
@@ -860,7 +892,7 @@ fn fit_distinct(
             .collect(),
         ..fitted
     };
-    Ok(Typology {
+    refuse(Typology {
         attempt,
         silhouette,
     })

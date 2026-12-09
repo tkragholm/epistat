@@ -89,7 +89,10 @@ use rayon::prelude::*;
 
 use crate::costs::OmCosts;
 use crate::error::{below, check_symbols, length};
-use crate::fit::{FitDistance, check_lengths, check_partition, check_types, check_weights, fit};
+use crate::fit::{
+    FitDistance, check_lengths, check_partition, check_types, check_weights, fit, refuse,
+};
+use epistat_core::{FitError, FitPolicy};
 use crate::positionwise::SequenceSet;
 use crate::silhouette::{rank_labels, weighted_average};
 use crate::{Attempt, Error, Restarts};
@@ -362,13 +365,18 @@ impl CondensedMatrix {
     /// members resolves in.
     ///
     /// Restart `i` seeds from `Stream::seeded(restarts.seeds()[i])` and the
-    /// restart with the least objective is kept, the earliest on a tie.
+    /// restart with the least objective is kept, the earliest on a tie. It is
+    /// refused when its loop stopped at `max_iterations` with a medoid still
+    /// moving, unless `policy` accepts non-convergence.
     ///
     /// # Errors
     ///
-    /// [`Error::Input`] when the weights do not match the offsets, a weight
-    /// is negative or not finite, or an offset is outside the triangle;
-    /// [`Error::Types`] when `k` is zero or more than the sequences.
+    /// [`FitError::Refused`], with the attempt inside, when the best attempt
+    /// did not converge and `policy` does not accept that.
+    /// [`FitError::Failed`] with [`Error::Input`] when the weights do not
+    /// match the offsets, a weight is negative or not finite, or an offset is
+    /// outside the triangle; [`Error::Types`] when `k` is zero or more than
+    /// the sequences.
     pub fn kmedoids(
         &self,
         offsets: &[u32],
@@ -376,6 +384,21 @@ impl CondensedMatrix {
         k: usize,
         restarts: &Restarts,
         max_iterations: usize,
+        policy: FitPolicy,
+    ) -> Result<Attempt, FitError<Attempt, Error>> {
+        refuse(self.kmedoids_unrefused(offsets, weights, k, restarts, max_iterations, policy)?)
+    }
+
+    /// [`kmedoids`](Self::kmedoids) with the best attempt returned whether or
+    /// not it converged.
+    pub(crate) fn kmedoids_unrefused(
+        &self,
+        offsets: &[u32],
+        weights: &[f64],
+        k: usize,
+        restarts: &Restarts,
+        max_iterations: usize,
+        policy: FitPolicy,
     ) -> Result<Attempt, Error> {
         let count = offsets.len();
         check_weights(count, weights)?;
@@ -385,7 +408,7 @@ impl CondensedMatrix {
             matrix: self,
             offsets,
         };
-        fit(&distance, count, weights, k, restarts, max_iterations)
+        fit(&distance, count, weights, k, restarts, max_iterations, policy)
     }
 
     /// Weighted sum of distances from every sequence to every cluster.

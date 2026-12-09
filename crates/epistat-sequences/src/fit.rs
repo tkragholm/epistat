@@ -6,10 +6,11 @@
 //! seeding, the alternating loop, the final assignment and the objective, and
 //! the choice between restarts.
 
+use epistat_core::{Acceptances, Diagnostics, FitError, FitPolicy};
 use epistat_rng::Stream;
 use rayon::prelude::*;
 
-use crate::error::{below, length, weights as weight_values};
+use crate::error::{ORIGIN, below, length, weights as weight_values};
 use crate::{Attempt, Error, Restarts, best_attempt};
 
 /// What a fit needs to know about a distance. Positions are the caller's
@@ -82,7 +83,9 @@ pub(crate) fn check_partition(
 }
 
 /// Every restart of the fit, in parallel, and the best of them. Restart `i`
-/// seeds from `Stream::seeded(restarts.seeds()[i])`.
+/// seeds from `Stream::seeded(restarts.seeds()[i])`. The best attempt is
+/// returned whether or not it converged, its diagnostics recording `policy`;
+/// the caller refuses it.
 pub(crate) fn fit<D: FitDistance>(
     distance: &D,
     count: usize,
@@ -90,14 +93,22 @@ pub(crate) fn fit<D: FitDistance>(
     k: usize,
     restarts: &Restarts,
     max_iterations: usize,
+    policy: FitPolicy,
 ) -> Result<Attempt, Error> {
     // The restarts are independent, and each owns a stream seeded from the
     // caller's, so the set is one deterministic fit.
     let attempts: Vec<Attempt> = epistat_optim::multistart::run(restarts.len(), |attempt| {
         let mut stream = Stream::seeded(restarts.seeds()[attempt]);
-        one_fit(distance, count, weights, k, max_iterations, &mut stream)
+        one_fit(distance, count, weights, k, max_iterations, policy, &mut stream)
     });
     best_attempt(attempts).ok_or(Error::NoRestarts)
+}
+
+/// `attempt` as it is when it converged or its policy accepts that it did
+/// not, and refused otherwise.
+pub(crate) fn refuse(attempt: Attempt) -> Result<Attempt, FitError<Attempt, Error>> {
+    let diagnostics = attempt.diagnostics.clone();
+    FitError::check_with(attempt, ORIGIN, &diagnostics)
 }
 
 /// k-means++ seeding: `k` starting medoids, drawn proportional to `d^2 * w`.
@@ -162,6 +173,7 @@ fn one_fit<D: FitDistance>(
     weights: &[f64],
     k: usize,
     max_iterations: usize,
+    policy: FitPolicy,
     stream: &mut Stream,
 ) -> Attempt {
     let mut medoids = seed_medoids(distance, count, weights, k, stream);
@@ -205,8 +217,8 @@ fn one_fit<D: FitDistance>(
     Attempt {
         medoids,
         labels,
-        iterations,
-        converged,
         objective,
+        diagnostics: Diagnostics::new(Acceptances::none().with_policy(policy))
+            .with_convergence(converged, iterations),
     }
 }

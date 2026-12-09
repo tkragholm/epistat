@@ -76,10 +76,12 @@
 
 use rayon::prelude::*;
 
-use epistat_core::InputError;
+use epistat_core::{FitError, FitPolicy, InputError};
 
 use crate::error::{check_symbols, length as length_check, positive};
-use crate::fit::{FitDistance, check_lengths, check_partition, check_types, check_weights, fit};
+use crate::fit::{
+    FitDistance, check_lengths, check_partition, check_types, check_weights, fit, refuse,
+};
 use crate::silhouette::{rank_labels, weighted_average};
 use crate::{Attempt, Error, Restarts};
 
@@ -422,12 +424,16 @@ fn members_by_cluster(labels: &[u32], k: usize) -> Vec<Vec<u32>> {
 /// `max_iterations`. The restarts run in parallel,
 /// each with its own stream.
 ///
-/// The [`Attempt`] holds the final medoids, the labels, the iterations run,
-/// whether it converged, and the total weighted distance to the chosen
-/// medoids, which is what the restarts are chosen on.
+/// The [`Attempt`] holds the final medoids, the labels, the total weighted
+/// distance to the chosen medoids, which is what the restarts are chosen on,
+/// and in its diagnostics the iterations run and whether it converged. The
+/// best attempt is refused when its loop stopped at `max_iterations` with a
+/// medoid still moving, unless `policy` accepts non-convergence.
 ///
 /// # Errors
 ///
+/// [`FitError::Refused`], with the attempt inside, when the best attempt did
+/// not converge and `policy` does not accept that. [`FitError::Failed`] with
 /// [`Error::Input`] when the weights do not match the panel one to
 /// one or a weight is negative or not finite, [`Error::Types`] when `k` is
 /// zero or more than the sequences, and [`Error::NoRestarts`] without a
@@ -438,10 +444,23 @@ pub fn kmedoids(
     k: usize,
     restarts: &Restarts,
     max_iterations: usize,
+    policy: FitPolicy,
+) -> Result<Attempt, FitError<Attempt, Error>> {
+    refuse(kmedoids_unrefused(panel, weights, k, restarts, max_iterations, policy)?)
+}
+
+/// [`kmedoids`] with the best attempt returned whether or not it converged.
+pub(crate) fn kmedoids_unrefused(
+    panel: &SequenceSet<'_>,
+    weights: &[f64],
+    k: usize,
+    restarts: &Restarts,
+    max_iterations: usize,
+    policy: FitPolicy,
 ) -> Result<Attempt, Error> {
     check_weights(panel.count, weights)?;
     check_types(panel.count, k)?;
-    fit(panel, panel.count, weights, k, restarts, max_iterations)
+    fit(panel, panel.count, weights, k, restarts, max_iterations, policy)
 }
 
 /// The medoids whose distances a [`MedoidTable`] adds side by side.

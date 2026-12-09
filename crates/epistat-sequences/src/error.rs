@@ -8,7 +8,10 @@
 //! fill, has a variant of its own. [`Classify`] gives a binding the shared
 //! concept code and the crate that raised the error.
 
-use epistat_core::{Classify, Concept, InputError, check};
+use epistat_core::{Classify, Concept, FitError, InputError, Refusal, check};
+
+/// The crate an error of this crate comes from.
+pub(crate) const ORIGIN: &str = "epistat-sequences";
 
 /// Why a function refused its input.
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
@@ -84,6 +87,23 @@ pub enum Error {
     /// hold, with the code of `epistat-stats`.
     #[error(transparent)]
     Sum(epistat_stats::Error),
+    /// A k-medoids fit that did not converge was refused, and the caller
+    /// passed the refusal on with `?`. The code is that of the [`Refusal`],
+    /// `fit.not_converged`.
+    #[error(transparent)]
+    Refused(Refusal),
+}
+
+impl From<Refusal> for Error {
+    fn from(refusal: Refusal) -> Self {
+        Self::Refused(refusal)
+    }
+}
+
+impl<F> From<FitError<F, Error>> for Error {
+    fn from(error: FitError<F, Error>) -> Self {
+        error.into_error()
+    }
 }
 
 impl Classify for Error {
@@ -99,6 +119,7 @@ impl Classify for Error {
             Self::CostsOnSet => Concept::UnsupportedCombination,
             Self::DuplicateState { .. } => Concept::Duplicate,
             Self::Sum(error) => error.code(),
+            Self::Refused(refusal) => refusal.code(),
         }
     }
 
@@ -107,7 +128,8 @@ impl Classify for Error {
     fn origin(&self) -> &'static str {
         match self {
             Self::Sum(error) => error.origin(),
-            _ => "epistat-sequences",
+            Self::Refused(refusal) => refusal.origin(),
+            _ => ORIGIN,
         }
     }
 }
