@@ -8,7 +8,8 @@
 //! [`sandwich`] gives the M-estimator sandwich covariance and its
 //! small-sample factors. [`bootstrap`] draws multiplier and cluster bootstrap
 //! replicates and unit resampling counts.
-//! [`interval`] turns an estimate and
+//! [`delta`] gives the standard error of a function of estimates by the delta
+//! method, with a numerical gradient. [`interval`] turns an estimate and
 //! a standard error, or a set of replicates, into a confidence interval.
 //! [`wald`] tests that several estimates are jointly zero. [`Clusters`]
 //! numbers the clusters the others sum over. [`simultaneous`] gives critical
@@ -90,6 +91,8 @@
 //! | `sandwich::vcovCL(fit, cluster = g, type = "HC0", cadjust = FALSE)` | [`sandwich::SandwichAdjustment::None`] |
 //! | `stats::p.adjust(p, "holm")` | [`multiplicity::adjust`]`(&p, Adjustment::Holm, None)` |
 //! | `mice::pool(fit)` for one coefficient | [`pooling::rubin`] with a [`Dfcom`] |
+//! | `car::deltaMethod(fit, "b1 / b2")`, `msm::deltamethod` | [`delta_method`] |
+//! | `numDeriv::grad(f, x)` | [`delta::gradient`] |
 //! | `sd(psi) / sqrt(length(psi))` | [`influence::se`] |
 //! | `mice::D1(fit1, fit0)` | [`pooling::d1`] |
 //! | `quantile(x, c(0.025, 0.975), type = 7)` | [`interval::percentile`] with [`interval::Percentile::Type7`] |
@@ -105,6 +108,7 @@ struct ReadmeDoctests;
 pub mod bootstrap;
 mod clusters;
 pub mod curve;
+pub mod delta;
 pub mod influence;
 mod input;
 pub mod interval;
@@ -118,6 +122,7 @@ pub mod simultaneous;
 pub mod wald;
 
 pub use clusters::Clusters;
+pub use delta::delta_method;
 pub use pooling::{Dfcom, rubin};
 pub use influence::{ClusterRule, Influence, InfluenceScale, KeyedBy, Keys};
 pub use input::CovarianceInput;
@@ -271,7 +276,7 @@ mod tests {
     }
 }
 
-/// The names a first program uses: Rubin's rules, the influence function and its clusters, the modules that
+/// The names a first program uses: the delta method, Rubin's rules, the influence function and its clusters, the modules that
 /// turn them into variances and intervals, the main result types, and the
 /// `epistat_core` types their signatures take.
 ///
@@ -294,8 +299,8 @@ pub mod prelude {
     pub use crate::simultaneous::MultiplierBands;
     pub use crate::{
         ClusterRule, Clusters, CovarianceInput, Dfcom, Influence, InfluenceScale, KeyedBy, Keys,
-        bootstrap, curve, influence, interval, multiplicity, pooling, rubin, sandwich,
-        simultaneous, wald,
+        bootstrap, curve, delta, delta_method, influence, interval, multiplicity, pooling, rubin,
+        sandwich, simultaneous, wald,
     };
     pub use epistat_core::{Bootstrap, Covariance, Estimate, Interval, Level, Seed, Test};
 }
