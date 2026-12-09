@@ -491,6 +491,8 @@ pub struct CoxModelFit {
     /// The coding of the design, for a fit made from a table, which
     /// prediction applies to new rows.
     pub(crate) coding: Option<Coding>,
+    /// The column of the offset, for a fit made from a table with one.
+    pub(crate) offset_column: Option<String>,
 }
 
 /// A chi-square test: the statistic, its degrees of freedom and the upper tail
@@ -578,6 +580,7 @@ impl CoxModelFit {
             level: Level::P95,
             groups: None,
             coding: None,
+            offset_column: None,
         })
     }
 }
@@ -985,6 +988,7 @@ impl Cox {
             fit.names = Some(design.names().to_vec());
             fit.groups = Some(design.coding().groups());
             fit.coding = Some(design.coding().clone());
+            fit.offset_column = self.get_offset().cloned();
             kept.record(&mut fit.diagnostics);
             Ok(fit)
         })
@@ -2222,6 +2226,7 @@ pub(crate) fn newton(model: &impl PartialLikelihood, settings: &Newton<'_>) -> R
             level: Level::P95,
             groups: None,
             coding: None,
+            offset_column: None,
         });
     }
     let initial_loglik = start.loglik;
@@ -2454,6 +2459,7 @@ pub(crate) fn newton(model: &impl PartialLikelihood, settings: &Newton<'_>) -> R
         level: Level::P95,
         groups: None,
         coding: None,
+        offset_column: None,
     })
 }
 

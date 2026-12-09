@@ -3,9 +3,10 @@
 //! data and options it was fitted on, which a call that takes the fit back
 //! checks.
 
+use epistat_core::role::Role;
 use epistat_core::{
-    Coefficients, Covariance, Diagnostics, EffectScale, Fitted, Glance, Level, Tidy, VarianceKind,
-    WeightKind,
+    Coefficients, Col, Covariance, Diagnostics, EffectScale, Fitted, Glance, Level, Predict,
+    Prediction, Table, Tidy, VarianceKind, WeightKind,
 };
 use epistat_linalg::MatRef;
 use epistat_stats::likelihood;
@@ -663,5 +664,115 @@ mod tests {
             y[(b, 0)] = x[(a, 0)];
             assert_ne!(fingerprint_design(y.as_ref()), base, "rows {a} and {b}");
         }
+    }
+}
+
+impl Predict for CoxModelFit {
+    /// The linear predictor ([`Prediction::Link`]) or the relative hazard,
+    /// its exponential ([`Prediction::Response`]), of each row of `new`,
+    /// with its standard error and interval at the fit's level from the
+    /// fit's default covariance. The design is rebuilt with the fit's
+    /// coding, and the offset read from `new` when the model has one. The
+    /// linear predictor is $x^\top \hat\beta$ with no centring, R's
+    /// `predict(fit, newdata, type = "lp", reference = "zero")`; an aliased
+    /// coefficient counts as 0. The interval of the relative hazard is the
+    /// exponential of that of the linear predictor, and its standard error
+    /// the delta method's, $e^{\eta}\,\mathrm{se}(\eta)$. A row with a null in
+    /// a column the model reads is null. The columns are `estimate`, `se`,
+    /// `lower` and `upper`.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Unsupported`] for a fit not made from a table, which has no
+    /// coding, and for a risk or survival prediction, which needs the
+    /// baseline hazard of the fit's data: use [`survfit`](crate::cox::survfit)
+    /// on the fitted model. [`Error::Linalg`] for a column that is missing or
+    /// of another kind, or a level the fit did not see.
+    fn predict(&self, new: &Table<'_>, what: Prediction) -> Result<Table<'static>> {
+        let coding = self.coding.as_ref().ok_or_else(|| {
+            Error::unsupported(
+                "predict",
+                "predict: a prediction from a table needs a fit made from a table",
+            )
+        })?;
+        let response = match what {
+            Prediction::Link => false,
+            Prediction::Response => true,
+            _ => {
+                return Err(Error::unsupported(
+                    "predict",
+                    "predict: a risk or survival prediction needs the baseline hazard of the \
+                     fit's data; use cox::survfit on the fitted model",
+                ));
+            }
+        };
+        let (x, mut complete) = coding.apply_with_nulls(new)?;
+        let n = new.n_rows();
+        let offset: Option<Vec<f64>> = match &self.offset_column {
+            Some(name) => {
+                let column = Role::new("offset", name).keep_nulls().numeric(new)?;
+                Some(
+                    (0..n)
+                        .map(|i| {
+                            complete[i] &= column.is_valid(i);
+                            if complete[i] { column.values()[i] } else { 0.0 }
+                        })
+                        .collect(),
+                )
+            }
+            None => None,
+        };
+        let covariance = match self.variance_used() {
+            VarianceKind::Robust => self.robust_covariance.as_ref(),
+            _ => Some(&self.covariance),
+        };
+        let q = epistat_stats::dist::normal::quantile(self.level.upper_probability());
+        let beta: Vec<f64> = self.coefficients.iter().map(|b| b.unwrap_or(0.0)).collect();
+        let mut estimate = Vec::with_capacity(n);
+        let mut se = Vec::with_capacity(n);
+        let mut lower = Vec::with_capacity(n);
+        let mut upper = Vec::with_capacity(n);
+        let mut row = vec![0.0; beta.len()];
+        for i in 0..n {
+            if !complete[i] {
+                estimate.push(None);
+                se.push(None);
+                lower.push(None);
+                upper.push(None);
+                continue;
+            }
+            for (j, value) in row.iter_mut().enumerate() {
+                *value = if self.coefficients[j].is_some() {
+                    x[(i, j)]
+                } else {
+                    0.0
+                };
+            }
+            let eta = row.iter().zip(&beta).map(|(v, b)| v * b).sum::<f64>()
+                + offset.as_ref().map_or(0.0, |o| o[i]);
+            let eta_se = covariance
+                .and_then(|c| c.quadratic(&row))
+                .filter(|v| *v >= 0.0)
+                .map(f64::sqrt);
+            let (lo, hi) = (eta_se.map(|s| eta - q * s), eta_se.map(|s| eta + q * s));
+            if response {
+                let hazard = eta.exp();
+                estimate.push(Some(hazard));
+                se.push(eta_se.map(|s| hazard * s));
+                lower.push(lo.map(f64::exp));
+                upper.push(hi.map(f64::exp));
+            } else {
+                estimate.push(Some(eta));
+                se.push(eta_se);
+                lower.push(lo);
+                upper.push(hi);
+            }
+        }
+        Ok(Table::builder()
+            .f64("estimate", Col::from_options(&estimate))
+            .f64("se", Col::from_options(&se))
+            .f64("lower", Col::from_options(&lower))
+            .f64("upper", Col::from_options(&upper))
+            .build()?)
     }
 }
