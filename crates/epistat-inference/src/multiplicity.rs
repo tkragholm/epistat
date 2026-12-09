@@ -2,53 +2,58 @@
 //!
 //! [`adjust`] gives the Bonferroni, Holm \[1\], Hochberg \[2\], Hommel \[3\],
 //! Benjamini-Hochberg \[4\] and Benjamini-Yekutieli \[5\] adjusted p-values,
-//! with the arithmetic of `stats::p.adjust` in R. With `n` the number of
-//! comparisons, `p_(1) <= ... <= p_(k)` the sorted p-values and `k` their
-//! number, the adjusted value of the `i`th smallest is
+//! with the arithmetic of `stats::p.adjust` in R. With $n$ the number of
+//! comparisons, $p_{(1)} \le \dots \le p_{(k)}$ the sorted p-values and $k$ their
+//! number, the adjusted value of the $i$th smallest is
 //!
-//! ```text
-//! Bonferroni            min(1, n p_(i))
-//! Holm                  min(1, max_{j <= i} (n + 1 - j) p_(j))
-//! Hochberg              min(1, min_{j >= i} (n + 1 - (k + 1 - j)) p_(j))
-//! Benjamini-Hochberg    min(1, min_{j >= i} (n / j) p_(j))
-//! Benjamini-Yekutieli   min(1, min_{j >= i} (q n / j) p_(j)),    q = sum_{m=1}^{n} 1/m
-//! ```
+//! $$
+//! \begin{aligned}
+//! \text{Bonferroni:} &\quad \min\bigl(1, \thinspace n p_{(i)}\bigr), \cr
+//! \text{Holm:} &\quad \min\bigl(1, \thinspace \max_{j \le i} (n + 1 - j) \thinspace p_{(j)}\bigr), \cr
+//! \text{Hochberg:} &\quad \min\bigl(1, \thinspace \min_{j \ge i} (n + 1 - j) \thinspace p_{(j)}\bigr), \cr
+//! \text{Benjamini-Hochberg:} &\quad \min\bigl(1, \thinspace \min_{j \ge i} (n / j) \thinspace p_{(j)}\bigr), \cr
+//! \text{Benjamini-Yekutieli:} &\quad \min\bigl(1, \thinspace \min_{j \ge i} (q n / j) \thinspace p_{(j)}\bigr), \qquad q = \textstyle\sum_{m=1}^{n} 1/m.
+//! \end{aligned}
+//! $$
 //!
 //! Holm is a step-down and Hochberg a step-up procedure, so one is a running
 //! maximum from the smallest p-value and the other a running minimum from the
 //! largest. Hommel's procedure has no short form. It pads the p-values with
-//! ones to `n`, and for `m` from `n - 1` down to 2 takes the smallest of
-//! `m p_i / i` over the `m - 1` largest p-values for the `n - m + 1` smallest,
-//! as the loop of `p.adjust` does, and returns the larger of the running
-//! maximum and `p`. A set of one comparison is returned unchanged and Hommel
+//! ones to $n$ and starts every adjusted value at $\min_i n p_{(i)} / i$.
+//! For $m$ from $n - 1$ down to 2 it takes
+//! $q_1 = \min_{2 \le l \le m} m \thinspace p_{(n - m + l)} / l$ over the $m - 1$
+//! largest p-values, raises the adjusted value of the $i$th smallest,
+//! $i \le n - m + 1$, to $\min(m p_{(i)}, q_1)$ and that of each larger one to
+//! $\min(m p_{(n - m + 1)}, q_1)$, as the loop of `p.adjust` does, and returns
+//! the larger of the running maximum and $p$. A set of one comparison is returned unchanged and Hommel
 //! with two comparisons is Hochberg's, as in R.
 //!
 //! The p-values are sorted stably, so ties keep their input order, and tied
 //! p-values receive equal adjusted values under Holm, Hochberg and the two
 //! false discovery rate methods. The result is in the order of the input.
-//! `n` may exceed the number of p-values, for tests whose p-values are not
+//! $n$ may exceed the number of p-values, for tests whose p-values are not
 //! in the vector.
 //!
 //! # Missing values
 //!
 //! R drops a missing p-value and the number of comparisons with it. A NaN here
-//! is an error, since dropping it changes `n` without the caller saying so.
+//! is an error, since dropping it changes $n$ without the caller saying so.
 //!
 //! # Cost
 //!
 //! The sort is a radix sort on the bits of the p-values, so Bonferroni, Holm,
-//! Hochberg and the two false discovery rate methods are `O(k)`. Hommel's
-//! loop is `O(n^2)`. Its steps are independent up to a running maximum, which
+//! Hochberg and the two false discovery rate methods are $O(k)$. Hommel's
+//! loop is $O(n^2)$. Its steps are independent up to a running maximum, which
 //! is exact, so they are spread over the threads and the result does not
-//! depend on their number. It takes about 0.01 s at 10^4 tests and 1.3 s at
-//! 10^5 on six cores and 12 threads, and is unsuitable beyond about 10^6.
+//! depend on their number. It takes about 0.01 s at $10^4$ tests and 1.3 s at
+//! $10^5$ on six cores and 12 threads, and is unsuitable beyond about $10^6$.
 //!
 //! # Accuracy
 //!
 //! Every method but Benjamini-Yekutieli is the same sequence of products and
-//! comparisons as R's and agrees to the bit. The harmonic sum `q` is added in
+//! comparisons as R's and agrees to the bit. The harmonic sum $q$ is added in
 //! order from 1, as R adds it, and differs from R's only if R accumulates in
-//! extended precision, by at most `n` units in the last place of `q`.
+//! extended precision, by at most $n$ units in the last place of $q$.
 //!
 //! # References
 //!
@@ -180,7 +185,7 @@ const BUCKETS: usize = 1 << DIGIT_BITS;
 ///
 /// A least-significant-digit radix sort on the key is stable, so ties keep
 /// their input order for either direction (a descending sort sorts the
-/// complemented key). It does `O(k)` work in sequential passes where a
+/// complemented key). It does $O(k)$ work in sequential passes where a
 /// comparison sort on the positions reads `p` at random; a pass is skipped
 /// when every key has the same digit, as for the high bits of values in
 /// `[0, 1]`.
@@ -228,7 +233,7 @@ fn sorted_keys(p: &[f64], descending: bool) -> Vec<(u64, usize)> {
     items
 }
 
-/// A running minimum from the largest p-value of `factor(i) * p`, with `i`
+/// A running minimum from the largest p-value of `factor(i)` times $p$, with $i$
 /// running from the number of p-values down to 1 as R's `i <- lp:1`, capped
 /// at 1.
 fn step_up(p: &[f64], factor: impl Fn(f64) -> f64) -> Vec<f64> {
@@ -243,12 +248,12 @@ fn step_up(p: &[f64], factor: impl Fn(f64) -> f64) -> Vec<f64> {
     out
 }
 
-/// The steps of Hommel's loop for `j` from `n - 1` down to 2 that the
+/// The steps of Hommel's loop for $j$ from $n - 1$ down to 2 that the
 /// range `steps` covers, as a running maximum into `pa`.
 ///
-/// Step `j` takes `q1`, the smallest of `j p_i / k` over the `j - 1` largest
-/// p-values with `k` from 2, sets the adjusted value of the `n - j + 1`
-/// smallest to `min(j p_i, q1)` and of the others to the value of the last of
+/// Step $j$ takes $q_1 = \min_{2 \le k \le j} j \thinspace p_{(n - j + k)} / k$ over the $j - 1$ largest
+/// p-values, sets the adjusted value of the $n - j + 1$
+/// smallest to $\min(j p_{(i)}, q_1)$ and of the others to the value of the last of
 /// those, and raises `pa` to it. A maximum is exact and does not depend on
 /// the order of the steps, so ranges can be done apart and combined.
 fn hommel_steps(sorted: &[f64], steps: std::ops::Range<usize>, pa: &mut [f64]) {

@@ -2,44 +2,46 @@
 //!
 //! # Method
 //!
-//! A plug-in estimate `theta_hat = Psi(P_hat)` evaluates the target at
+//! A plug-in estimate $\hat\theta = \Psi(\hat P)$ evaluates the target at
 //! fitted nuisance models (an outcome regression, a propensity score). Its
 //! first-order bias is minus the mean of the efficient influence function
-//! `D(O; P_hat)` evaluated at those fits, so the one-step estimator \[1, 2\]
+//! $D(O; \hat P)$ evaluated at those fits, so the one-step estimator \[1, 2\]
 //! adds that mean back:
 //!
-//! ```text
-//! theta_1 = theta_hat + sum_i D_i / n,      D_i = D(O_i; P_hat)
-//! ```
+//! $$
+//! \hat\theta_1 = \hat\theta + \frac{1}{n} \sum_{i=1}^{n} D_i, \qquad D_i = D(O_i; \hat P).
+//! $$
 //!
-//! Under the conditions that make `theta_1` asymptotically linear, its
-//! influence function is `D` centred at its mean, and its variance is that
+//! Under the conditions that make $\hat\theta_1$ asymptotically linear, its
+//! influence function is $D$ centred at its mean, and its variance is that
 //! of [`Influence::variance`], which centres the values, with or without
-//! clusters. [`one_step`] takes the plug-in estimates and the values `D_i`
+//! clusters. [`one_step`] takes the plug-in estimates and the values $D_i$
 //! uncentred, on the per-unit scale of [`crate::influence`], and returns the
 //! corrected estimates with their covariance.
 //!
 //! # A mean with missing outcomes
 //!
-//! For the mean of an outcome `Y` observed when `R = 1`, missing at random
-//! given covariates `X`, with an outcome regression `m(X) = E[Y | X, R = 1]`
-//! and a response probability `pi(X) = P(R = 1 | X)`, the plug-in estimate is
+//! For the mean of an outcome $Y$ observed when $R = 1$, missing at random
+//! given covariates $X$, with an outcome regression $m(X) = \mathbb{E}(Y \mid X, R = 1)$
+//! and a response probability $\pi(X) = \Pr(R = 1 \mid X)$, the plug-in estimate is
 //! the mean of the predictions and the efficient influence function is
 //!
-//! ```text
-//! theta_hat = sum_i m(X_i) / n
-//! D_i       = R_i (Y_i - m(X_i)) / pi(X_i) + m(X_i) - theta_hat
-//! ```
+//! $$
+//! \begin{aligned}
+//! \hat\theta &= \frac{1}{n} \sum_{i=1}^{n} m(X_i), \cr
+//! D_i &= \frac{R_i \bigl(Y_i - m(X_i)\bigr)}{\pi(X_i)} + m(X_i) - \hat\theta,
+//! \end{aligned}
+//! $$
 //!
-//! with `R_i (Y_i - m(X_i))` taken as 0 when `Y_i` is missing. The one-step
+//! with $R_i (Y_i - m(X_i))$ taken as 0 when $Y_i$ is missing. The one-step
 //! estimate is then the augmented inverse probability weighted estimator
 //! \[3\], and its standard error the influence-function one. The variance
-//! leaves out the uncertainty of `m` and `pi` only to second order, which is
+//! leaves out the uncertainty of $m$ and $\pi$ only to second order, which is
 //! the property that makes the correction worth making; it is valid when
 //! both are estimated well enough, and either may be misspecified for
 //! consistency when the other is right.
 //!
-//! The same form serves a treatment effect, with `D` the difference of the
+//! The same form serves a treatment effect, with $D$ the difference of the
 //! two arms' terms, or any target whose efficient influence function the
 //! caller can evaluate.
 //!
