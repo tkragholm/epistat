@@ -669,6 +669,70 @@ pub(crate) fn check_rows(data: &GlmData<'_>, rows: Rows) -> Result<SeparationChe
     })
 }
 
+impl crate::Glm {
+    /// Whether the outcome is separated, and where each coefficient's
+    /// estimate lies, for the model on `data`: the outcome, weights and
+    /// design read from the table as [`fit`](crate::Glm::fit) reads them,
+    /// before any fit, as `detectseparation::detect_separation` does. A
+    /// binomial outcome is signed as the [module documentation](self)
+    /// describes, a count of the Poisson, negative binomial or Tweedie
+    /// family as a log-linear model's. The coefficients are named as the
+    /// fit names them.
+    ///
+    /// ```
+    /// use epistat_core::Table;
+    /// use epistat_glm::separation::{Kind, Limit};
+    /// use epistat_glm::{Glm, Link};
+    ///
+    /// // No event among the unexposed.
+    /// let exposed = [0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0];
+    /// let event = [false, false, false, false, true, false, true, false];
+    /// let data = Table::builder().col("exposed", &exposed).col("event", &event).build()?;
+    /// let check = Glm::binomial(Link::Logit)
+    ///     .outcome("event")
+    ///     .terms("exposed")
+    ///     .separation(&data)?;
+    /// assert_eq!(check.kind, Kind::QuasiComplete);
+    /// assert_eq!(check.limits, [Some(Limit::MinusInfinity), Some(Limit::PlusInfinity)]);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// The errors of reading the roles and building the design, as in
+    /// [`fit`](crate::Glm::fit), and those of
+    /// [`separation_data`](crate::Glm::separation_data).
+    pub fn separation(&self, data: &epistat_core::Table<'_>) -> Result<SeparationCheck, Error> {
+        self.on_table(data, |view| self.separation_data(view))
+    }
+
+    /// [`separation`](crate::Glm::separation) on the outcome and design of
+    /// `data`, its engine form. The specification's roles and terms are
+    /// not read; its family is.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Unsupported`] for the Gaussian and gamma families and a
+    /// Tweedie power outside $[1, 2)$, whose outcomes cannot be separated;
+    /// [`Error::Response`] for an outcome outside the family's range,
+    /// [`Error::Input`] when no row has a positive weight, and
+    /// [`Error::Programme`] when the simplex method fails.
+    pub fn separation_data(&self, data: &GlmData<'_>) -> Result<SeparationCheck, Error> {
+        use crate::Family;
+        let rows = match *self.get_family() {
+            Family::Binomial | Family::QuasiBinomial => Rows::Binomial,
+            Family::Poisson | Family::QuasiPoisson | Family::NegativeBinomial { .. } => Rows::Count,
+            Family::Tweedie { power } if (1.0..2.0).contains(&power) => Rows::Count,
+            _ => {
+                return Err(Error::Unsupported {
+                    what: "a separation check of a family whose outcome cannot be separated",
+                });
+            }
+        };
+        check_rows(data, rows)
+    }
+}
+
 /// Whether coefficient `column` can go to $+\infty$ (with `upward`) or $-\infty$
 /// without lowering the likelihood, with the signed rows `signed`: whether
 /// a direction along which the likelihood never falls moves it that way.
