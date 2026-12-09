@@ -4,16 +4,17 @@
 //!
 //! # Model
 //!
-//! A binary or proportion response `y` with prior weight `w` has
-//! `ln P(y = 1 | x) = η = x'β + o`, so `exp(β_j)` is a risk ratio. The
-//! probabilities must stay at most 1, so the parameter space is
-//! `{β : η_i <= 0 for every row}`. The log likelihood
+//! A binary or proportion response $y$ with prior weight $w$ has
+//! $\log \Pr(y = 1 \mid x) = \eta = x^\top \beta + o$, so $\exp(\beta_j)$ is a
+//! risk ratio. The probabilities must stay at most 1, so the parameter space is
+//! $\lbrace \beta : \eta_i \le 0 \text{ for every row} \rbrace$. The log
+//! likelihood
 //!
-//! ```text
-//! l(β) = Σ w [ y η + (1 - y) ln(1 - e^η) ]
-//! ```
+//! $$
+//! l(\beta) = \sum_i w_i \bigl\lbrack y_i \eta_i + (1 - y_i) \log(1 - e^{\eta_i}) \bigr\rbrack
+//! $$
 //!
-//! is concave there, since `ln(1 - e^η)` is concave in `η`, and its maximum
+//! is concave there, since $\log(1 - e^{\eta})$ is concave in $\eta$, and its maximum
 //! can lie on the boundary, with fitted probabilities equal to 1. There R's
 //! `glm` fails to find starting values or stops at its iteration limit, and
 //! the usual covariance is not valid.
@@ -21,32 +22,36 @@
 //! # Algorithm
 //!
 //! The start is the Poisson fit with log link, its intercept lowered until
-//! every `η` is below 0, or the data's starting coefficients if they are
+//! every $\eta$ is below 0, or the data's starting coefficients if they are
 //! inside. From it [`Glm::fit`] with the binomial family and log link, R's
 //! Fisher scoring, fits the model. If it converges without halving a step
 //! in its last iteration and every fitted probability is below `1 - 1e-6`,
 //! the maximum is interior: the
 //! estimate and the covariance, the inverse of the expected information
-//! `X' diag(w p / (1 - p)) X`, are those of `glm`.
+//! $X^\top \operatorname{diag}(w p / (1 - p)) X$ with $p = e^{\eta}$, are those
+//! of `glm`.
 //!
 //! Otherwise a log-barrier method finds the constrained maximum: Newton's
 //! method on
 //!
-//! ```text
-//! φ_μ(β) = l(β) + μ Σ w ln(-η)
-//! ```
+//! $$
+//! \varphi_\mu(\beta) = l(\beta) + \mu \sum_i w_i \log(-\eta_i)
+//! $$
 //!
-//! for `μ = 1, 0.1, 0.01, ...`, each from the previous maximum, with the
-//! gradient `X' g` and information `X' diag(h) X`,
+//! for $\mu = 1, 0.1, 0.01, \dots$, each from the previous maximum, with the
+//! gradient $X^\top g$ and information $X^\top \operatorname{diag}(h) X$,
 //!
-//! ```text
-//! g = w [ y - (1 - y) p / (1 - p) + μ / η ]
-//! h = w [ (1 - y) p / (1 - p)² + μ / η² ]          p = e^η
-//! ```
+//! $$
+//! \begin{aligned}
+//! g_i &= w_i \Bigl\lbrack y_i - (1 - y_i) \frac{p_i}{1 - p_i} + \frac{\mu}{\eta_i} \Bigr\rbrack \cr
+//! h_i &= w_i \Bigl\lbrack (1 - y_i) \frac{p_i}{(1 - p_i)^2} + \frac{\mu}{\eta_i^2} \Bigr\rbrack
+//! \end{aligned}
+//! $$
 //!
-//! and steps halved to stay inside. At a maximum of `φ_μ` the log likelihood
-//! is within `μ Σ w` of the constrained maximum (the duality gap of the
-//! barrier), so `μ` falls until `μ Σ w <= 1e-10 (|l| + 1)`. From the barrier
+//! with $p_i = e^{\eta_i}$, and steps halved to stay inside. At a maximum of
+//! $\varphi_\mu$ the log likelihood is within $\mu \sum_i w_i$ of the
+//! constrained maximum (the duality gap of the barrier), so $\mu$ falls until
+//! $\mu \sum_i w_i \le 10^{-10} (\lvert l \rvert + 1)$. From the barrier
 //! maximum `glm`'s fit, by the same test, decides whether the maximum is
 //! interior after all, and then gives the estimate and covariance as above.
 //! Else the maximum is on the boundary: the estimate is the barrier's, the
@@ -342,9 +347,9 @@ impl Barrier<'_> {
         self.value_at(&self.eta(beta)?).map(|(v, _)| v)
     }
 
-    /// `φ_μ` at the linear predictors `eta`, with a bound on its rounding.
-    /// The terms of the log likelihood are negative, so their absolute
-    /// values add to `|l|`.
+    /// $\varphi_\mu$ at the linear predictors `eta`, with a bound on its
+    /// rounding. The terms of the log likelihood are negative, so their
+    /// absolute values add to $\lvert l \rvert$.
     fn value_at(&self, eta: &[f64]) -> Option<(f64, f64)> {
         let mut barrier = 0.0;
         let mut size = 0.0;
@@ -417,7 +422,7 @@ fn interior_fit(
     })
 }
 
-/// `y η + (1 - y) ln(1 - e^η)`, the second term only where `y < 1`.
+/// $y \eta + (1 - y) \log(1 - e^{\eta})$, the second term only where $y \lt 1$.
 fn row_log_likelihood(y: f64, eta: f64) -> f64 {
     let mut term = y * eta;
     if y < 1.0 {
@@ -524,7 +529,7 @@ impl LogBinomial {
     }
 
     /// A start inside the space: the data's, or the Poisson fit with the
-    /// intercept, the first constant column, lowered until every `η < 0`.
+    /// intercept, the first constant column, lowered until every $\eta \lt 0$.
     fn start(&self, data: &GlmData<'_>, barrier: &Barrier<'_>) -> Result<Vec<f64>, Error> {
         if let Some(start) = data.start()
             && barrier.eta(start).is_some()
