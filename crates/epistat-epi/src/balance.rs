@@ -45,8 +45,8 @@
 //! \operatorname{var} = \frac{\sum_i w_i (x_i - \bar x)^2}{D},
 //! \qquad
 //! D = \begin{cases}
-//! W - \sum_i w_i^2 / W & \text{prior and sampling weights} \\
-//! W - 1 & \text{frequency weights,}
+//! W - \sum_i w_i^2 / W, & \text{prior and sampling weights,} \cr
+//! W - 1, & \text{frequency weights,}
 //! \end{cases}
 //! $$
 //!

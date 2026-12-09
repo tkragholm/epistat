@@ -15,33 +15,36 @@
 //! [`smd`] is the standardised mean difference of a continuous variable \[2\], and
 //! [`smd_proportion`] the same for a binary variable from its proportions \[1\]:
 //!
-//! ```text
-//! d = (mean_a - mean_b) / sqrt((var_a + var_b) / 2)
-//! d = (p_a - p_b) / sqrt((p_a (1 - p_a) + p_b (1 - p_b)) / 2)
-//! ```
+//! $$
+//! d = \frac{\bar x_a - \bar x_b}{\sqrt{(s_a^2 + s_b^2) / 2}}, \qquad
+//! d = \frac{p_a - p_b}{\sqrt{\bigl(p_a (1 - p_a) + p_b (1 - p_b)\bigr) / 2}},
+//! $$
 //!
-//! The denominator is not weighted by group size. [`variance_ratio`] is
-//! `var_a / var_b`.
+//! with $\bar x$ the means, $s^2$ the variances and $p$ the proportions of
+//! groups $a$ and $b$. The denominator is not weighted by group size.
+//! [`variance_ratio`] is $s_a^2 / s_b^2$.
 //!
-//! [`ecdf_distance`] compares the empirical distribution functions `F_a` and
-//! `F_b` at every distinct value `v_1, ..., v_K` in the pooled sample, and returns
+//! [`ecdf_distance`] compares the empirical distribution functions $F_a$ and
+//! $F_b$ at every distinct value $v_1, \dots, v_K$ in the pooled sample, and returns
 //!
-//! ```text
-//! mean = (1/K) sum_k |F_a(v_k) - F_b(v_k)|,    max = max_k |F_a(v_k) - F_b(v_k)|
-//! ```
+//! $$
+//! \text{mean} = \frac{1}{K} \sum_k \bigl\lvert F_a(v_k) - F_b(v_k) \bigr\rvert, \qquad
+//! \text{max} = \max_k \bigl\lvert F_a(v_k) - F_b(v_k) \bigr\rvert.
+//! $$
 //!
 //! The maximum is the Kolmogorov-Smirnov statistic. [`ecdf_distance_weighted`]
 //! is the same on weighted points, and [`ecdf_gaps_sorted`] gives the gaps
 //! themselves. [`eqq_distance`] does the same
 //! for the empirical quantile functions \[3\]. For groups of equal size it
 //! compares the order statistics pair by pair. Otherwise it reads both groups at
-//! `N = max(n_a, n_b)` probabilities `k / (N - 1)`, `k = 0, ..., N - 1`, with the
+//! $N = \max(n_a, n_b)$ probabilities $k / (N - 1)$, $k = 0, \dots, N - 1$, with the
 //! type 7 quantile. Both functions ignore non-finite values and return `None` if a
 //! group has none left.
 //!
-//! [`cramers_v`] is `sqrt(chi² / n)` for the two-way table of group by category,
-//! with expected counts `row * n_group / n`. With two groups the usual divisor
-//! `min(rows - 1, columns - 1)` is 1. Categories absent from both groups are
+//! [`cramers_v`] is $\sqrt{\chi^2 / n}$ for the two-way table of group by
+//! category, with the expected count of a cell the product of its row and
+//! group totals over $n$. With two groups the usual divisor
+//! $\min(\text{rows} - 1, \text{columns} - 1)$ is 1. Categories absent from both groups are
 //! skipped, and so is a group with an expected count of exactly zero, which
 //! only happens when that group is empty.
 //! [`cramers_v_weighted`] is the same on weights, which are scale free.
@@ -54,7 +57,7 @@
 //!
 //! [`ks_test`] is R's two-sample `ks.test`: the largest gap between the two
 //! empirical distribution functions, with the exact p-value given ties below
-//! `m n = 10000` and Kolmogorov's limit above. The method is in the
+//! $m n = 10000$ and Kolmogorov's limit above. The method is in the
 //! documentation of the `ks` submodule's functions.
 //!
 //! # References
@@ -154,7 +157,7 @@ pub fn smd_proportion(p_a: f64, p_b: f64) -> Result<f64, Error> {
     }
 }
 
-/// `variance_a / variance_b`.
+/// $s_a^2 / s_b^2$, the variance of group $a$ over that of group $b$.
 ///
 /// # Errors
 ///
@@ -295,7 +298,7 @@ pub fn ecdf_distance_weighted_ordered(
 /// quantile functions (Ho, Imai, King and Stuart 2011).
 ///
 /// Groups of equal size compare their order statistics. Otherwise both are
-/// read at `max(n_a, n_b)` evenly spaced probabilities from 0 to 1 by R's
+/// read at $\max(n_a, n_b)$ evenly spaced probabilities from 0 to 1 by R's
 /// type 7 quantile. Non-finite values are ignored.
 ///
 /// # Errors
@@ -339,7 +342,7 @@ pub fn eqq_distance(a: &[f64], b: &[f64]) -> Result<(f64, f64), Error> {
 /// reached, so a `p` equal to the weight of the smaller values returns the next
 /// value.
 ///
-/// At `p = 1` the step function returns the largest value of the larger group
+/// At $p = 1$ the step function returns the largest value of the larger group
 /// with positive weight. MatchIt's few-valued branch returns the largest value
 /// of the pooled sample there, which differs when the larger group does not
 /// reach it. That is a defect in `MatchIt` 4.8.2, and this function does not
