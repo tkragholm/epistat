@@ -3,56 +3,87 @@
 //!
 //! # Algorithm
 //!
-//! The weights are `w_k = exp(l_k)` with, for a row `k` and the censoring event
-//! times `t_l` of its stratum,
+//! The weights are $w_k = \exp(l_k)$ with, for a row $k$ and the censoring event
+//! times $t_l$ of its stratum, in the Cox model
 //!
-//! ```text
-//! l_k = Lambda^cox_k - s Lambda^km_k              (Cox model, s = 1 if stabilised)
-//! l_k = (1 - s) Lambda^km_k                       (Kaplan-Meier model)
-//! Lambda^km_k  = sum over t_l in (entry_k, stop_k) of delta_l        (weight at the stop)
-//!              = sum over t_l in (entry_k, start_k] of delta_l       (weight at the start)
-//! Lambda^cox_k = sum over the rows q of the subject up to k of rho_q
-//!                (sum over t_l in the interval of q of h_l)
-//! ```
+//! $$
+//! l_k = \Lambda_k^{\text{cox}} - s \Lambda_k^{\text{km}},
+//! $$
 //!
-//! with `delta_l = log Y_l - log (Y_l - d_l)` the jump of the Kaplan-Meier
-//! censoring hazard, `Y_l` the number at risk and `d_l` the number censored at
-//! `t_l`, `rho = exp(x' b)` the risk score, and `h_l` the increment of the
-//! baseline cumulative hazard of the Cox model. The interval of the row `q` is
-//! `(start_q, stop_q]` for the rows before `k` and `(start_k, stop_k)` for `k`
-//! itself with the weight at the stop, which has no part for `k` with the weight at
+//! with $s = 1$ if the weights are stabilised and $s = 0$ otherwise, and in the
+//! Kaplan-Meier model
+//!
+//! $$
+//! l_k = (1 - s) \Lambda_k^{\text{km}}.
+//! $$
+//!
+//! With the weight at the stop the cumulative hazards are
+//!
+//! $$
+//! \Lambda_k^{\text{km}} = \sum_{t_l \in (\text{entry} _k,\thinspace \text{stop} _k)} \delta_l,
+//! $$
+//!
+//! and with the weight at the start the sum runs over
+//! $t_l \in (\text{entry} _k, \text{start} _k]$. For the Cox model
+//!
+//! $$
+//! \Lambda_k^{\text{cox}} = \sum_{q \le k} \rho_q
+//! \sum_{t_l \in I_q} h_l,
+//! $$
+//!
+//! with the sum over the rows $q$ of the subject up to $k$ and $I_q$ the
+//! interval of row $q$. Here
+//! $\delta_l = \log Y_l - \log (Y_l - d_l)$ is the jump of the Kaplan-Meier
+//! censoring hazard, $Y_l$ the number at risk and $d_l$ the number censored at
+//! $t_l$, $\rho = \exp(x^\top b)$ the risk score, and $h_l$ the increment of the
+//! baseline cumulative hazard of the Cox model. The interval $I_q$ of the row $q$ is
+//! $(\text{start} _q, \text{stop} _q]$ for the rows before $k$ and
+//! $(\text{start} _k, \text{stop} _k)$ for $k$
+//! itself with the weight at the stop, which has no part for $k$ with the weight at
 //! the start.
 //!
-//! The increment is `h = W / S_0` for Breslow ties and `h = (W / d) sum over j < d of
-//! 1 / (S_0 - (j / d) E_0)` for Efron ties, with `S_0` the sum of `rho` over the
-//! risk set, `E_0` its sum over the censored rows at `t_l`, and `W` the weight of
-//! those rows, as in [`crate::cox::basehaz`].
+//! The increment is $h = W / S_0$ for Breslow ties and
 //!
-//! Perturbing the case weight `omega_u` of a unit `u`, who owns some of the rows
+//! $$
+//! h = \frac{W}{d} \sum_{j=0}^{d-1} \frac{1}{S_0 - (j/d) E_0}
+//! $$
+//!
+//! for Efron ties, with $S_0$ the sum of $\rho$ over the
+//! risk set, $E_0$ its sum over the censored rows at $t_l$, and $W$ the weight of
+//! those rows, as in [`crate::cox::basehaz`]. The code has $W = d$, the number of
+//! censored rows, because the data carry no case weights.
+//!
+//! Perturbing the case weight $\omega_u$ of a unit $u$, who owns some of the rows
 //! of the censoring process, changes the quantities of the process as follows.
-//! `Y_l` changes by the number of its rows at risk at `t_l` and `d_l` by the
-//! number of its rows censored at `t_l`; `S_0` by the sum of `rho` over those at
-//! risk, `E_0` by that over those censored, and `W` by the number censored; and the
-//! coefficients move by `V s_u`, with `V` the covariance of the Cox fit and `s_u`
-//! the sum of its score residuals over the rows of `u` (the derivative of the
+//! $Y_l$ changes by the number of its rows at risk at $t_l$ and $d_l$ by the
+//! number of its rows censored at $t_l$; $S_0$ by the sum of $\rho$ over those at
+//! risk, $E_0$ by that over those censored, and $W$ by the number censored; and the
+//! coefficients move by $V s_u$, with $V$ the covariance of the Cox fit and $s_u$
+//! the sum of its score residuals over the rows of $u$ (the derivative of the
 //! partial log likelihood with respect to the case weight). With
 //!
-//! ```text
-//! IF_u(delta_l) = at_u(l) (1 / Y_l - 1 / (Y_l - d_l)) + e_u(l) / (Y_l - d_l)
-//! IF_u(h_l)     = h_W e_u(l) + h_S R_u(l) + h_E E_u(l) + (h_S S_1 + h_E E_1)' V s_u
-//! ```
+//! $$
+//! \begin{aligned}
+//! \operatorname{IF} _u(\delta_l) &= a_u(l) \Bigl( \frac{1}{Y_l} - \frac{1}{Y_l - d_l} \Bigr) +{} \cr
+//!   & \qquad \frac{e_u(l)}{Y_l - d_l}, \cr
+//! \operatorname{IF} _u(h_l) &= h_W e_u(l) + h_S R_u(l) + h_E E_u(l) +{} \cr
+//!   & \qquad (h_S S_1 + h_E E_1)^\top V s_u,
+//! \end{aligned}
+//! $$
 //!
-//! and `at_u`, `e_u`, `R_u`, `E_u` the counts and sums of `u`, and with `h_W`, `h_S`,
-//! `h_E` the derivatives of `h` with respect to `W`, `S_0`, `E_0` and `S_1`, `E_1`
-//! the sums of `rho x` that `S_0` and `E_0` have, the influence of the weights
+//! and $a_u$, $e_u$, $R_u$, $E_u$ the counts and sums of $u$ (the number of its
+//! rows at risk, the number censored, the sum of $\rho$ over those at risk and
+//! over those censored), and with $h_W$, $h_S$,
+//! $h_E$ the derivatives of $h$ with respect to $W$, $S_0$, $E_0$ and $S_1$, $E_1$
+//! the sums of $\rho x$ that $S_0$ and $E_0$ have, the influence of the weights
 //! needed by [`Nuisance::add`] is a sum over the censoring event times, of the
-//! coefficients of the log weights, called `A` below, times these. The coefficient
-//! of time `t_l` is the sum of `a_k` over the rows whose log weight has the time in
+//! coefficients of the log weights, called $A$ below, times these. The coefficient
+//! of time $t_l$ is the sum of $a_k$ over the rows whose log weight has the time in
 //! its interval, found for all times with differences of a cumulative sum, so that
-//! the cost is `O((n + L) log n)` per column of `a`.
+//! the cost is $O((n + L) \log n)$ per column of $a$.
 //!
-//! The part that goes through the coefficients is `kappa' V s_u` with `kappa` the
-//! sum over rows of `a_k` times the derivative of `l_k` with respect to the
+//! The part that goes through the coefficients is $\kappa^\top V s_u$ with $\kappa$ the
+//! sum over rows of $a_k$ times the derivative of $l_k$ with respect to the
 //! coefficients.
 
 use epistat_core::Refusal;
@@ -70,11 +101,11 @@ use crate::timefix::TimeFix;
 struct Group {
     /// The distinct stops of the censoring events.
     times: Vec<f64>,
-    /// `1 / Y - 1 / (Y - d)` and `1 / (Y - d)`: the derivatives of `delta`.
+    /// $1 / Y - 1 / (Y - d)$ and $1 / (Y - d)$: the derivatives of $\delta$.
     km_at_risk: Vec<f64>,
     km_event: Vec<f64>,
     /// The Cox model: the increment of the baseline hazard, its derivatives with
-    /// respect to `W`, `S_0` and `E_0`, `S_1` and `E_1` with `p` values per time,
+    /// respect to $W$, $S_0$ and $E_0$, $S_1$ and $E_1$ with $p$ values per time,
     /// and the cumulative hazard after each time with 0 first.
     h_w: Vec<f64>,
     h_s: Vec<f64>,
@@ -89,9 +120,9 @@ struct CoxPart<'a> {
     x: MatRef<'a, f64>,
     p: usize,
     risk: Vec<f64>,
-    /// `V` row-major.
+    /// $V$ row-major.
     covariance: Vec<f64>,
-    /// `s_u`, one row per unit.
+    /// $s_u$, one row per unit.
     score: Mat<f64>,
 }
 
@@ -101,12 +132,12 @@ pub(super) struct ProcessNuisance<'a> {
     unit_of_row: Vec<usize>,
     groups: Vec<Group>,
     cox: Option<CoxPart<'a>>,
-    /// The factor of `Lambda^km` in the log weight.
+    /// The factor of $\Lambda^{\text{km}}$ in the log weight.
     km_sign: f64,
 }
 
 /// For the rows sorted by stop and by start: the sums of `value` over the rows
-/// with `start < t <= stop` at each time of `times`, ascending.
+/// with $\text{start} < t \le \text{stop}$ at each time in `times`, ascending.
 fn at_risk_sums(
     by_stop: &[usize],
     by_start: &[usize],

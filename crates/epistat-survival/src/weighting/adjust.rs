@@ -1,17 +1,23 @@
 //! The terms of the variance that come from estimating the weights.
 //!
-//! An outcome estimate `beta` solves `sum_u U_u(beta; w) = 0` with row weights
-//! `w_k(theta)` that depend on estimated parameters `theta` of a nuisance model,
-//! which solve `sum_u psi_u(theta) = 0`. Perturbing the case weight of unit `u`
-//! moves `beta` by `V (U_u + sum_k g_k IF_u(w_k))`, with `V` the inverse of minus
-//! the derivative of `U`, `g_k` the derivative of the outcome equations with
-//! respect to the weight of row `k` and `IF_u(w_k)` the change of that weight.
-//! Weights are positive, so `IF_u(w_k) = w_k IF_u(log w_k)` and, with `a_k = g_k
-//! w_k`, the term to add to the influence of unit `u` is
+//! An outcome estimate $\beta$ solves $\sum_u U_u(\beta; w) = 0$ with row weights
+//! $w_k(\theta)$ that depend on estimated parameters $\theta$ of a nuisance model,
+//! which solve $\sum_u \psi_u(\theta) = 0$. Perturbing the case weight of unit $u$
+//! moves $\beta$ by
 //!
-//! ```text
-//! sum over rows k of a_k IF_u(log w_k).
-//! ```
+//! $$
+//! V \Bigl( U_u + \sum_k g_k \operatorname{IF} _u(w_k) \Bigr),
+//! $$
+//!
+//! with $V$ the inverse of minus the derivative of $U$, $g_k$ the derivative of
+//! the outcome equations with respect to the weight of row $k$ and
+//! $\operatorname{IF} _u(w_k)$ the change of that weight. Weights are positive, so
+//! $\operatorname{IF} _u(w_k) = w_k \operatorname{IF} _u(\log w_k)$ and, with
+//! $a_k = g_k w_k$, the term to add to the influence of unit $u$ is
+//!
+//! $$
+//! \sum_k a_k \operatorname{IF} _u(\log w_k).
+//! $$
 //!
 //! A [`Nuisance`] forms this for every unit and for several columns `a` at once.
 //! Weights that are products of the weights of several models have the sum of the
@@ -19,9 +25,10 @@
 //! models are fitted separately, so that the influence of the parameters of one
 //! does not depend on the others.
 //!
-//! For a logistic model with `q` parameters, `IF_u(theta) = -A^-1 psi_u` with `A`
-//! the derivative of the summed estimating functions, so with `K = sum_k a_k d log
-//! w_k / d theta` (`q` values per column) the term is `psi_u' N` where `A N = -K`.
+//! For a logistic model with $q$ parameters, $\operatorname{IF} _u(\theta) = -A^{-1} \psi_u$ with $A$
+//! the derivative of the summed estimating functions, so with
+//! $K = \sum_k a_k \thinspace \partial \log w_k / \partial\theta$ ($q$ values per column)
+//! the term is $\psi_u^\top N$ where $A N = -K$.
 //! The estimating functions of a unit are summed from its items, so no matrix of
 //! units by parameters is formed: the terms are added into one matrix of units by
 //! columns of `a`.
@@ -37,12 +44,12 @@ use epistat_glm::PropensityWeights;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[non_exhaustive]
 pub enum WeightAt {
-    /// The weight of an outcome observed at the end of the row: `1 / G(stop-)`
+    /// The weight of an outcome observed at the end of the row: $1 / G(\text{stop}-)$
     /// of [`ipcw`](super::ipcw), and `weight` of [`pooled`](super::pooled), the
     /// product through the row.
     #[default]
     Stop,
-    /// The weight at the start of the row, `1 / G(start)` and `weight_before`:
+    /// The weight at the start of the row, $1 / G(\text{start})$ and `weight_before`:
     /// the weight a row carries over its interval in split follow-up.
     Start,
 }
@@ -50,13 +57,13 @@ pub enum WeightAt {
 /// One set of estimated weights, with its contribution to the influence of
 /// every unit.
 pub(super) trait Nuisance {
-    /// Add `sum over rows k of a[k, m] IF_u(log w_k)` to `total[(u, m)]` for every
-    /// unit `u` and column `m`. `a` has one row per row of the outcome data and
+    /// Add $\sum_k a_{km} \operatorname{IF} _u(\log w_k)$ to `total[(u, m)]` for every
+    /// unit $u$ and column $m$. `a` has one row per row of the outcome data and
     /// `total` one row per unit.
     fn add(&self, a: MatRef<'_, f64>, total: &mut Mat<f64>) -> Result<()>;
 }
 
-/// Solve `A N = -K` for the symmetric derivative `A` of a logistic model.
+/// Solve $A N = -K$ for the symmetric derivative $A$ of a logistic model.
 fn influence_matrix(factor: &Factor, k: &Mat<f64>) -> Result<Mat<f64>> {
     let minus = Mat::from_fn(k.nrows(), k.ncols(), |i, j| -k[(i, j)]);
     factor.solve(minus.as_ref()).map_err(Error::from)
@@ -162,8 +169,8 @@ impl<'a> PooledNuisance<'a> {
 }
 
 impl PooledNuisance<'_> {
-    /// The part of `K` from the truncated rows: for each limit `L`, the sum of `a`
-    /// over the rows set to it times `d log L / d theta`, with `dL / dtheta` the
+    /// The part of $K$ from the truncated rows: for each limit $L$, the sum of $a$
+    /// over the rows set to it times $\partial \log L / \partial\theta$, with $\partial L / \partial\theta$ the
     /// interpolation of the derivatives of the weights of its two order
     /// statistics. As `(parameter, column, value)` entries, `None` without
     /// truncation.

@@ -45,24 +45,33 @@
 //! # Variance
 //!
 //! The treatment weights come from a propensity model whose parameters
-//! `alpha` solve `sum_i psi_i(alpha) = 0`, and the outcome estimate `beta`
-//! from weights `w_i(alpha)` solves `sum_i U_i(beta; w(alpha)) = 0`. Treating
+//! $\alpha$ solve $\sum_i \psi_i(\alpha) = 0$, and the outcome estimate $\beta$
+//! from weights $w_i(\alpha)$ solves $\sum_i U_i(\beta; w(\alpha)) = 0$. Treating
 //! the weights as known gives the robust variance of `coxph(weights =,
 //! robust = TRUE)`. Stacking the two sets of equations gives the M-estimation
-//! variance of Shu, Young, Toh and Wang (2021) and of `WeightIt::coxph_weightit`,
-//! `A^-1 B A^-T` with
+//! variance of Shu, Young, Toh and Wang \[3\] and of `WeightIt::coxph_weightit`,
+//! $A^{-1} B A^{-\top}$ with
 //!
-//! ```text
-//! A = [ d psi / d alpha        0            ]      B = sum over units of
-//!     [ d U / d alpha     d U / d beta      ]          (psi_u, U_u)(psi_u, U_u)'
-//! ```
+//! $$
+//! A = \begin{pmatrix} \partial\psi/\partial\alpha & 0 \cr
+//! \partial U/\partial\alpha & \partial U/\partial\beta \end{pmatrix},
+//! \qquad
+//! B = \sum_u s_u s_u^\top, \qquad s_u = \begin{pmatrix} \psi_u \cr U_u \end{pmatrix},
+//! $$
 //!
-//! The off-diagonal block is the dependence of the outcome equations on the
-//! weights, `d U / d alpha = sum_i (d U / d w_i) (d w_i / d alpha)`. For the
-//! Cox score `d U / d w_i` is the score residual of subject `i` divided by its
-//! weight, and for the Kaplan-Meier curve it is the infinitesimal jackknife
-//! derivative. The stabilised weights add the marginal probability of
-//! treatment as a parameter, fitted by the equation `sum_i (a_i - pi) = 0`.
+//! the sum running over units. The off-diagonal block is the dependence of
+//! the outcome equations on the weights,
+//!
+//! $$
+//! \frac{\partial U}{\partial\alpha} = \sum_i \frac{\partial U}{\partial w_i}
+//! \frac{\partial w_i}{\partial\alpha}.
+//! $$
+//!
+//! For the Cox score $\partial U/\partial w_i$ is the score residual of subject
+//! $i$ divided by its weight, and for the Kaplan-Meier curve it is the
+//! infinitesimal jackknife derivative. The stabilised weights add the marginal
+//! probability of treatment $\pi$ as a parameter, fitted by the equation
+//! $\sum_i (a_i - \pi) = 0$ with $a_i$ the treatment of subject $i$.
 //!
 //! The estimating functions of a unit (a subject, or a cluster of subjects)
 //! are summed before the outer product is formed, so subjects with several
@@ -76,26 +85,37 @@
 //! the product of those of the models named in a [`OutcomeWeights`]: the propensity model
 //! of treatment, and the pooled logistic, Kaplan-Meier or Cox model of
 //! censoring. Write the stacked equations for one model of weights with parameters
-//! `theta` as above. The influence of a unit `u` on the outcome estimate is
-//! `V (U_u + sum over rows k of g_k IF_u(w_k))` with `V` the inverse of minus the
-//! derivative of `U`, `g_k = d U / d w_k` and `IF_u(w_k)` the change of the weight
-//! of row `k` when the case weight of unit `u` is perturbed; for a model with
-//! parameters this is `-A^-1 psi_u` times `d w_k / d theta`, which is what stacking
-//! gives. Writing it as an influence applies to every model of weights, also the
-//! Kaplan-Meier and Cox models of the censoring hazard, whose parameters are
-//! the jumps of a baseline hazard. The weights are positive, so `IF_u(w_k) = w_k
-//! IF_u(log w_k)`, and the log of a product is a sum: the term of each model is
-//! added to the influence, and the models, fitted separately, do not affect each
-//! other's parameters. The variance is the sum over units of the outer products of
-//! the total influences, `V (sum (U_u + terms)(U_u + terms)') V`. With treatment
-//! weights alone it equals the stacked variance above up to rounding, and the
-//! stacked form is the one used for them.
+//! $\theta$ as above. The influence of a unit $u$ on the outcome estimate is
+//!
+//! $$
+//! V \Bigl( U_u + \sum_k g_k \operatorname{IF} _u(w_k) \Bigr),
+//! $$
+//!
+//! with the sum over the rows $k$, $V$ the inverse of minus the derivative of
+//! $U$, $g_k = \partial U/\partial w_k$ and $\operatorname{IF} _u(w_k)$ the change
+//! of the weight of row $k$ when the case weight of unit $u$ is perturbed. For a
+//! model with parameters this is $-A^{-1}\psi_u$ times
+//! $\partial w_k/\partial\theta$, which is what stacking gives. Writing it as an
+//! influence applies to every model of weights, also the Kaplan-Meier and Cox
+//! models of the censoring hazard, whose parameters are the jumps of a baseline
+//! hazard. The weights are positive, so
+//! $\operatorname{IF} _u(w_k) = w_k \operatorname{IF} _u(\log w_k)$, and the log of
+//! a product is a sum: the term of each model is added to the influence, and the
+//! models, fitted separately, do not affect each other's parameters. The variance
+//! is the sum over units of the outer products of the total influences,
+//!
+//! $$
+//! V \Bigl( \sum_u (U_u + \text{terms} _u)(U_u + \text{terms} _u)^\top \Bigr) V.
+//! $$
+//!
+//! With treatment weights alone it equals the stacked variance above up to
+//! rounding, and the stacked form is the one used for them.
 //!
 //! The terms for a logistic model (propensity, pooled censoring) need the
-//! derivative `d log w_k / d theta` and `psi_u` of its items, which are added into
+//! derivative $\partial \log w_k/\partial\theta$ and $\psi_u$ of its items, which are added into
 //! one matrix of units by outcome parameters, without the matrix of units by
 //! parameters of the weights that stacking would form. The Kaplan-Meier censoring
-//! model has the jumps `log Y_l - log (Y_l - d_l)` of its cumulative hazard and
+//! model has the jumps $\log Y_l - \log (Y_l - d_l)$ of its cumulative hazard and
 //! the Cox model the increments of its baseline hazard, together with the
 //! coefficients, whose influence is the covariance times the score residual of the
 //! unit; see `censoring` for the derivatives. All are computed from sums over the
@@ -103,23 +123,23 @@
 //!
 //! # Memory and cost
 //!
-//! With censoring weights, [`cox::fit`] holds the score residuals of the rows (`rows x p`, in
-//! two copies), the sums of the residuals by unit (`units x p`), and again the
+//! With censoring weights, [`cox::fit`] holds the score residuals of the rows ($\text{rows} \times p$, in
+//! two copies), the sums of the residuals by unit ($\text{units} \times p$), and again the
 //! sums with the terms of the weights added. No matrix of units by parameters of
 //! the weights is formed, as stacking would: a term is added into the same
-//! `units x p` matrix, so the memory does not grow with the number of parameters of
-//! the weights. [`km::estimate`] holds `rows x curves` and `units x
-//! curves` for one time at a time. At register scale, with `10^7` units and `p =
-//! 10`, a matrix of units is `10^7 x 10 x 8` bytes, 0.8 GB, and there are two of
+//! $\text{units} \times p$ matrix, so the memory does not grow with the number of parameters of
+//! the weights. [`km::estimate`] holds $\text{rows} \times \text{curves}$ and $\text{units} \times
+//! \text{curves}$ for one time at a time. At register scale, with $10^7$ units and $p =
+//! 10$, a matrix of units is $10^7 \times 10 \times 8$ bytes, 0.8 GB, and there are two of
 //! them besides the residuals. The matrices of units could be streamed by
 //! forming the terms unit by unit, but the rows of a unit are scattered in the
 //! data and the residuals are needed for every unit, so that is not done.
 //!
-//! The time is `O((n + L) log n)` per outcome parameter for the Kaplan-Meier and
-//! Cox models of censoring, with `L` the number of censoring times, and `O(n q)`
-//! per outcome parameter for logistic models with `q` parameters. With propensity
+//! The time is $O((n + L) \log n)$ per outcome parameter for the Kaplan-Meier and
+//! Cox models of censoring, with $L$ the number of censoring times, and $O(n q)$
+//! per outcome parameter for logistic models with $q$ parameters. With propensity
 //! weights alone, [`cox::fit`] and [`km::estimate`] stack the propensity model and
-//! hold `units x (q + p)` and `units x q`.
+//! hold $\text{units} \times (q + p)$ and $\text{units} \times q$.
 //!
 //! # What is not here
 //!
