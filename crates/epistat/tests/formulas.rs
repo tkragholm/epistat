@@ -381,7 +381,12 @@ fn formula_rule(s: &[char], context: Context) -> Option<&'static str> {
             for name in GREEK {
                 let end = i + name.len();
                 let lower: String = s.iter().skip(i).take(name.len()).collect::<String>().to_lowercase();
-                if lower == *name && matches!(s.get(end), Some('_' | '^')) {
+                let marked = match s.get(end) {
+                    Some('^') => true,
+                    Some('_') => subscript(s, end + 1),
+                    _ => false,
+                };
+                if lower == *name && marked {
                     return Some("beta_j outside $");
                 }
             }
