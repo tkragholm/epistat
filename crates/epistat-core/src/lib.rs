@@ -141,6 +141,7 @@ pub mod permutation;
 pub mod policy;
 pub mod probability;
 pub mod refusal;
+pub mod time;
 pub mod weights;
 
 pub use bootstrap::{Bootstrap, Seed};
@@ -168,6 +169,7 @@ pub use policy::{
 };
 pub use probability::{OpenProbability, Probability};
 pub use refusal::{FitError, Refusal, Refused};
+pub use time::{Horizon, Per, TimeUnit};
 pub use weights::{CaseWeights, WeightKind};
 
 /// The names a first program uses, for `use epistat_core::prelude::*;`.
