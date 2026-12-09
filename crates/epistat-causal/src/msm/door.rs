@@ -114,8 +114,8 @@ epistat_core::spec! {
             /// The column of the case weights and what they mean, the same in
             /// each row of a unit; frequency weights are refused.
             weights / get_weights: Weights as into, r _;
-            /// The truncation of the weights at their type 7 quantiles `t`
-            /// and `1 - t` over every row, as `ipwtm(trunc = t)`; `t` at
+            /// The truncation of the weights at their type 7 quantiles $t$
+            /// and $1 - t$ over every row, as `ipwtm(trunc = t)`; $t$ at
             /// most one half. It moves the weights, not the propensities.
             weight_truncation / get_weight_truncation: Probability, r "trunc";
         }
@@ -136,7 +136,7 @@ impl MsmWeights {
     /// [`Error::Linalg`] for a design that cannot be built;
     /// [`Error::Unsupported`] for frequency weights; [`Error::Invalid`] for
     /// case weights or resample counts that differ within a unit and
-    /// truncation limits that are not `0 < lower < upper < 1`; and the errors of
+    /// truncation limits that are not $0 \lt \text{lower} \lt \text{upper} \lt 1$; and the errors of
     /// [`fit_data`](Self::fit_data).
     pub fn fit(
         &self,

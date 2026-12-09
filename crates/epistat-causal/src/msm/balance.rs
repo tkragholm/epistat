@@ -95,7 +95,7 @@ fn mean(x: &[f64], w: &[f64]) -> Option<f64> {
     (total > 0.0).then(|| compensated(x.iter().zip(w).map(|(x, w)| x * w)) / total)
 }
 
-/// The variance of `x` with the reliability weights `w`, or `p (1 - p)` of a
+/// The variance of $x$ with the reliability weights $w$, or $p (1 - p)$ of a
 /// binary covariate.
 fn spread(x: &[f64], w: &[f64], binary: bool) -> Option<f64> {
     if binary {

@@ -5,20 +5,24 @@
 //! # Weights
 //!
 //! The table has a row per unit (person) and period, sorted by unit and
-//! period, with the binary treatment `a_t` of the period and the designs of
-//! the treatment models. The denominator model gives `p_t = P(A_t = 1 |
-//! history)`, a logistic regression on a design that holds the confounders
-//! up to the period and the earlier treatment; the numerator model gives
-//! `q_t = P(A_t = 1 | earlier treatment, baseline)` on its own design. The
-//! weight of a unit's row `t` is the product over its rows up to `t`:
+//! period, with the binary treatment $a_t$ of the period and the designs of
+//! the treatment models. The denominator model gives
+//! $p_t = \Pr(A_t = 1 \mid \text{history})$, a logistic regression on a design
+//! that holds the confounders up to the period and the earlier treatment; the
+//! numerator model gives
+//! $q_t = \Pr(A_t = 1 \mid \text{earlier treatment, baseline})$ on its own
+//! design. The weight of a unit's row $t$ is the product over its rows up to
+//! $t$:
 //!
-//! ```text
-//! plain:       W_t  = prod over j <= t of 1 / f(a_j; p_j)
-//! stabilised:  SW_t = prod over j <= t of f(a_j; q_j) / f(a_j; p_j)
-//! f(a; p) = p if a = 1, 1 - p if a = 0
-//! ```
+//! $$
+//! \begin{aligned}
+//! &\text{plain:} && W_t = \prod_{j \le t} 1 / f(a_j; p_j) \cr
+//! &\text{stabilised:} && \mathrm{SW}_ t = \prod_{j \le t} f(a_j; q_j) / f(a_j; p_j)
+//! \end{aligned}
+//! $$
 //!
-//! (Robins, Hernan and Brumback 2000). [`ModelForm::PerPeriod`] fits each
+//! with $f(a; p) = p$ if $a = 1$ and $1 - p$ if $a = 0$ (Robins, Hernan and
+//! Brumback 2000). [`ModelForm::PerPeriod`] fits each
 //! model on each period's rows separately, `WeightIt::weightitMSM(method =
 //! "glm")`: a column of the design that is zero in every row of a period's
 //! fit is left out of that period's model, so one design can hold the earlier
@@ -47,28 +51,31 @@
 //! marginal structural model, on rows of the table with the weights times the
 //! units' sample weights: every row for a model of an outcome in each period,
 //! or the last row of each unit ([`PeriodWeights::last_rows`]) for an outcome
-//! at the end. With `theta` its coefficients, `U_r` the score of row `r`,
-//! `gamma` the coefficients of every treatment model stacked, `G` the
-//! inverse of their information (block diagonal), `psi_u` the scores of unit
-//! `u`'s rows in their fits and `dlog_r = d log w_r / d gamma`, the influence
-//! of unit `u` is
+//! at the end. With $\theta$ its coefficients, $U_r$ the score of row $r$,
+//! $\gamma$ the coefficients of every treatment model stacked, $G$ the
+//! inverse of their information (block diagonal), $\psi_u$ the scores of unit
+//! $u$'s rows in their fits and $d_r = \partial \log w_r / \partial \gamma$,
+//! the influence of unit $u$ is
 //!
-//! ```text
-//! IF_u = H^-1 ( sum over u's rows r of U_r + B G psi_u ),    B = sum_r U_r dlog_r'
-//! dlog_r = sum over u's rows j <= r in the fits of
-//!          -(a_j - p_j) z_j for the denominator and (a_j - q_j) z~_j for the numerator
-//! ```
+//! $$
+//! \mathrm{IF}_ u = H^{-1} \Bigl( \sum_{r \in u} U_r + B G \psi_u \Bigr), \qquad
+//! B = \sum_r U_r d_r^\top,
+//! $$
 //!
-//! the stacked estimating equations of every treatment model and the outcome
-//! model, `WeightIt::glm_weightit` on a `weightitMSM` object (`vcov =
-//! "asympt"`). [`WeightVariance::Fixed`](crate::balancing::WeightVariance::Fixed) leaves out `B G psi_u` and takes the
-//! weights as known (`vcov = "HC0"`, or `sandwich::vcovCL(type = "HC0",
-//! cadjust = FALSE)` clustered by unit). A truncated weight is its limit, and
-//! the limit moves with the models through the two order statistics it
-//! interpolates, `(1 - h) w_(j) + h w_(j+1)`, whose derivatives replace that
-//! of the row; the ranks are held fixed. The units are the influence's units,
-//! with the crate's rule: the `n` divisor without clusters, `G / (G - 1)`
-//! with clusters of units.
+//! with $d_r$ the sum over $u$'s rows $j \le r$ in the fits of
+//! $-(a_j - p_j) z_j$ for the denominator and $(a_j - q_j) \tilde z_j$ for the
+//! numerator: the stacked estimating equations of every treatment model and
+//! the outcome model, `WeightIt::glm_weightit` on a `weightitMSM` object
+//! (`vcov = "asympt"`).
+//! [`WeightVariance::Fixed`](crate::balancing::WeightVariance::Fixed) leaves
+//! out $B G \psi_u$ and takes the weights as known (`vcov = "HC0"`, or
+//! `sandwich::vcovCL(type = "HC0", cadjust = FALSE)` clustered by unit). A
+//! truncated weight is its limit, and the limit moves with the models through
+//! the two order statistics it interpolates,
+//! $(1 - h) w_{(j)} + h w_{(j+1)}$, whose derivatives replace that of the
+//! row; the ranks are held fixed. The units are the influence's units, with
+//! the crate's rule: the $n$ divisor without clusters, $G / (G - 1)$ with
+//! clusters of units.
 //!
 //! # Balance by period
 //!
@@ -76,8 +83,8 @@
 //! covariate's mean between the treated and untreated rows of the period's
 //! fit, with the sample weights alone and with the weights, raw and
 //! standardised by the pooled standard deviation with the sample weights
-//! alone, `sqrt((s1^2 + s0^2) / 2)`: the variance with reliability weights
-//! for a continuous covariate and `p (1 - p)` for one that is 0 or 1
+//! alone, $\sqrt{(s_1^2 + s_0^2) / 2}$: the variance with reliability weights
+//! for a continuous covariate and $p (1 - p)$ for one that is 0 or 1
 //! (`cobalt::bal.tab` on a `weightitMSM` object, `s.d.denom = "pooled"`). The
 //! weights are those of the row or, as `cobalt` takes them, the unit's last
 //! ([`WeightsAt`]).
@@ -267,7 +274,7 @@ impl WeightQuantiles {
         self.max
     }
 
-    /// Kish's effective sample size `(sum w)^2 / sum w^2`, `None` when every
+    /// Kish's effective sample size $(\sum w)^2 / \sum w^2$, `None` when every
     /// weight is 0.
     #[must_use]
     pub const fn effective_sample_size(&self) -> Option<f64> {
@@ -313,7 +320,7 @@ struct Truncation {
 struct Models {
     design: Mat<f64>,
     fitted: Vec<TreatmentModel>,
-    /// The inverse of each model's information, `H^-1` of its fit.
+    /// The inverse of each model's information, $H^{-1}$ of its fit.
     breads: Vec<Mat<f64>>,
     /// The position of each model's first coefficient in the stack.
     offsets: Vec<usize>,
@@ -383,7 +390,7 @@ impl PeriodWeights {
         &self.weights
     }
 
-    /// The plain weight of each row, `prod 1 / f(a_j; p_j)`.
+    /// The plain weight of each row, $\prod_j 1 / f(a_j; p_j)$.
     #[must_use]
     pub fn plain(&self) -> &[f64] {
         &self.plain
@@ -494,8 +501,8 @@ impl PeriodWeights {
     }
 
     /// Add to `out` the derivative of the log of the factor of row `r`,
-    /// which is in the fits: `-(a - p) z` for the denominator and `(a - q) z~`
-    /// for the numerator, each in the block of its model.
+    /// which is in the fits: $-(a - p) z$ for the denominator and
+    /// $(a - q) \tilde z$ for the numerator, each in the block of its model.
     fn add_factor_gradient(&self, r: usize, out: &mut [f64]) {
         let a = f64::from(u8::from(self.treatment[r]));
         self.denominator.add_score(r, -1.0, a, 0, out);
@@ -525,8 +532,8 @@ impl Models {
             .map_or(0, |(o, m)| o + m.columns.len())
     }
 
-    /// Add `sign (a - p) z` of row `r` to the block of its model in `out`,
-    /// whose blocks start at `start`.
+    /// Add `sign` times $(a - p) z$ of row `r` to the block of its model in
+    /// `out`, whose blocks start at `start`.
     fn add_score(&self, r: usize, sign: f64, a: f64, start: usize, out: &mut [f64]) {
         let Some(m) = self.model_of_row[r] else {
             return;

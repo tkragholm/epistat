@@ -181,8 +181,9 @@ impl PeriodWeights {
         })
     }
 
-    /// `B = sum_r U_r dlog_r'`, `k x d` row by row, from the scores `U` of
-    /// the model's rows `rows`. Each unit's rows are visited in order with
+    /// $B = \sum_r U_r \thinspace (\partial \log w_r / \partial \gamma)^\top$,
+    /// $k \times d$ row by row, from the scores `U` of the model's rows
+    /// `rows`. Each unit's rows are visited in order with
     /// the running derivative of the log weight; a truncated row takes the
     /// derivative of its limit.
     fn score_derivative(&self, rows: &[usize], scores: MatRef<'_, f64>) -> Vec<f64> {
