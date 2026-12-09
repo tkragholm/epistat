@@ -1,55 +1,68 @@
 //! Roots of a function of one variable in a bracket: bisection, and the ITP
 //! method of Oliveira and Takahashi.
 //!
-//! Both take an interval `[lower, upper]` at whose ends the function has
+//! Both take an interval `[lower, upper]` at whose ends the function $f$ has
 //! values of opposite sign, so that a continuous function has a root inside,
 //! and shrink it around a point where the sign changes.
 //!
 //! # Bisection
 //!
-//! [`Bisection::solve`] keeps a bracket `[a, b]` whose end values differ in sign, a
-//! value below zero counting as negative and zero or above as non-negative.
-//! Each step evaluates the midpoint `m = a + (b - a) / 2` and replaces the end
-//! whose value has the sign of `f(m)`. It stops, converged, when the midpoint
-//! is no longer strictly inside the bracket, so `a` and `b` are adjacent
-//! doubles, or after a step when
+//! [`Bisection::solve`] keeps a bracket $[a, b]$ whose end values differ in
+//! sign, a value below zero counting as negative and zero or above as
+//! non-negative. Each step evaluates the midpoint $m = a + (b - a) / 2$ and
+//! replaces the end whose value has the sign of $f(m)$. It stops, converged,
+//! when the midpoint is no longer strictly inside the bracket, so $a$ and $b$
+//! are adjacent doubles, or after a step when
 //!
-//! ```text
-//! b - a <= absolute_tolerance + relative_tolerance * |m|,
-//! ```
+//! $$
+//! b - a \le \tau_{\text{abs}} + \tau_{\text{rel}} \thinspace \lvert m \rvert,
+//! $$
 //!
-//! and otherwise after `max_iterations` steps, not converged. The root is the
-//! midpoint of the last bracket. A NaN value counts as non-negative. The
-//! defaults, no absolute tolerance, a relative tolerance of `2 ε` and 2,200
-//! steps, are the rule of survival's Kalbfleisch-Prentice increment and reach
-//! adjacent doubles from any finite bracket, since each step halves the
-//! bracket and the doubles span fewer than 2,100 halvings.
+//! with $\tau_{\text{abs}}$ the `absolute_tolerance`, $\tau_{\text{rel}}$ the
+//! `relative_tolerance` and $m$ the midpoint just evaluated, and otherwise
+//! after `max_iterations` steps, not converged. The root is the midpoint of the
+//! last bracket. A NaN value counts as non-negative. The defaults, no absolute
+//! tolerance, a relative tolerance of $2 \varepsilon$ with $\varepsilon$ the
+//! machine epsilon, and 2,200 steps, are the rule of survival's
+//! Kalbfleisch-Prentice increment and reach adjacent doubles from any finite
+//! bracket, since each step halves the bracket and the doubles span fewer than
+//! 2,100 halvings.
 //!
 //! # ITP
 //!
-//! [`Itp::solve`] is the interpolate, truncate and project method \[1\]. Each step
-//! computes the regula falsi point `x_f` of the bracket `[a, b]`, moves it
-//! towards the midpoint `m` by `delta = kappa1 (b - a)^kappa2` (or to `m` when
-//! it is closer than that), and projects the result into the ball of radius
+//! [`Itp::solve`] is the interpolate, truncate and project method \[1\]. Write
+//! $\epsilon$ for the `tolerance`, $[a_0, b_0]$ for the first bracket and
+//! $[a, b]$ for the current one, with midpoint $m$. Step $j$, counted from 0,
+//! computes the regula falsi point
 //!
-//! ```text
-//! r_j = tolerance * 2^(n_max - j) - (b - a) / 2,   n_max = n_half + n0,
-//! n_half = ceil(log2((b0 - a0) / (2 tolerance))),
-//! ```
+//! $$
+//! x_f = \frac{f(b) \thinspace a - f(a) \thinspace b}{f(b) - f(a)},
+//! $$
 //!
-//! around `m`, with `j` the steps taken and `[a0, b0]` the first bracket. The
-//! ball keeps the bracket no wider than bisection's after the same number of
-//! steps would be, times `2^n0`, so the search ends within `n_max` steps
-//! whatever the function (\[1\], Theorem 2.1), and on a twice differentiable
-//! function with a simple root it converges with order `kappa2` (Theorem 2.3).
-//! It stops, converged, when `b - a <= 2 tolerance`, after `n_max` steps
-//! (where the bracket is that narrow but for the rounding of its ends), when
-//! the midpoint is no longer strictly inside the bracket, or at a point where
-//! the function is 0. It returns the midpoint of the last bracket, or that
-//! point, which lies within `tolerance` of a sign change, up to the rounding
-//! of the ends. The defaults are those the paper argues
-//! for, `kappa1 = 0.2 / (b0 - a0)`, `kappa2 = 2` and `n0 = 1`, with the
-//! tolerance of R's `uniroot`, `ε^(1/4)`.
+//! or $m$ when an end value or $x_f$ is not finite, and moves it towards $m$ by
+//! $\delta = \kappa_1 (b - a)^{\kappa_2}$, or to $m$ when it is closer than
+//! that. It then projects the result into the ball of radius $r_j$ around $m$,
+//!
+//! $$
+//! \begin{aligned}
+//! r_j &= \max\bigl(0, \thickspace \epsilon \thinspace 2^{n_{\max} - j} - (b - a) / 2\bigr), \cr
+//! n_{\max} &= n_{1/2} + n_0, \qquad
+//! n_{1/2} = \max\Bigl(0, \thickspace \Bigl\lceil \log_2 \frac{b_0 - a_0}{2 \epsilon} \Bigr\rceil\Bigr).
+//! \end{aligned}
+//! $$
+//!
+//! The ball keeps the bracket no wider than bisection's after the same number
+//! of steps would be, times $2^{n_0}$, so the search ends within $n_{\max}$
+//! steps whatever the function (\[1\], Theorem 2.1), and on a twice
+//! differentiable function with a simple root it converges with order
+//! $\kappa_2$ (Theorem 2.3). It stops, converged, when $b - a \le 2 \epsilon$,
+//! after $n_{\max}$ steps (where the bracket is that narrow but for the
+//! rounding of its ends), when the midpoint is no longer strictly inside the
+//! bracket, or at a point where the function is 0. It returns the midpoint of
+//! the last bracket, or that point, which lies within $\epsilon$ of a sign
+//! change, up to the rounding of the ends. The defaults are those the paper
+//! argues for, $\kappa_1 = 0.2 / (b_0 - a_0)$, $\kappa_2 = 2$ and $n_0 = 1$,
+//! with the tolerance of R's `uniroot`, $\varepsilon^{1/4}$.
 //!
 //! The function may return an infinite value, which counts by its sign; the
 //! step is then the midpoint. A NaN value is an error.
@@ -197,8 +210,8 @@ impl Itp {
     /// A root of `f` in `[lower, upper]` by the ITP method of Oliveira and
     /// Takahashi, as described in the module documentation.
     ///
-    /// A root at an end is returned at once with no steps. `value` is `f(x)`;
-    /// when `x` is the midpoint of the last bracket, `f` is evaluated there
+    /// A root at an end is returned at once with no steps. `value` is $f(x)$;
+    /// when $x$ is the midpoint of the last bracket, `f` is evaluated there
     /// once more and the evaluation is counted.
     ///
     /// # Errors
@@ -288,7 +301,7 @@ fn bisect(
     })
 }
 
-/// `x * 2^k`, exact while the result is a normal double.
+/// $x \cdot 2^k$, exact while the result is a normal double.
 fn times_power_of_two(mut x: f64, mut k: i64) -> f64 {
     // 2^1000 and 2^-1000: biased exponents 2023 and 23.
     let up = f64::from_bits(2_023_u64 << 52);
