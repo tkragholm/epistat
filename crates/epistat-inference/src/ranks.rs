@@ -9,35 +9,42 @@
 //!
 //! # Method
 //!
-//! With `K` estimates `theta_i` and `R` replicates `theta*_ir`, rank 1 is the
-//! lowest estimate and the rank of `i` is `1 + #{j : theta_j < theta_i}`.
+//! With $K$ estimates $\hat\theta_i$ and $R$ replicates $\theta_{ir}^{\ast}$, rank 1 is the
+//! lowest estimate and the rank of $i$ is $1 + \sum_j \mathbf{1}(\hat\theta_j \lt \hat\theta_i)$.
+//! With $\Delta_{ijr}^{\ast} = \theta_{ir}^{\ast} - \theta_{jr}^{\ast}$ and
+//! $\hat\Delta_{ij} = \hat\theta_i - \hat\theta_j$,
 //!
-//! ```text
-//! s_ij = sd over r of (theta*_ir - theta*_jr)                (divisor R - 1)
-//! M_r  = max over i < j with s_ij > 0 of
-//!            |(theta*_ir - theta*_jr) - (theta_i - theta_j)| / s_ij
-//! c    = M_(k) of the sorted M_r, k = min(R - 1, floor(level R)), from 0
-//! ```
+//! $$
+//! \begin{aligned}
+//! s_{ij} &= \sqrt{\frac{1}{R - 1} \sum_{r=1}^{R} \bigl(\Delta_{ijr}^{\ast} - \bar\Delta_{ij}^{\ast}\bigr)^2}, \cr
+//! M_r &= \max_{i \lt j, \thinspace s_{ij} > 0} \frac{\lvert \Delta_{ijr}^{\ast} - \hat\Delta_{ij} \rvert}{s_{ij}}, \cr
+//! c &= M_{(m)}, \qquad m = \min\bigl(R - 1, \thinspace \lfloor (1 - \alpha) R \rfloor\bigr),
+//! \end{aligned}
+//! $$
 //!
-//! The pair `(i, j)` is separated when `|theta_i - theta_j| > c s_ij`, and the
-//! set of the rank of `i` runs from `1 + #{j separated below i}` to
-//! `K - #{j separated above i}`. All pairs are covered together with the
+//! with $M_{(0)} \le \dots \le M_{(R-1)}$ the sorted $M_r$, counted from 0,
+//! and $1 - \alpha$ the confidence of the level. $M_r$ is 0 when no pair varies.
+//! The pair $(i, j)$ is separated when $\lvert \hat\Delta_{ij} \rvert > c \thinspace s_{ij}$, and the
+//! set of the rank of $i$ runs from 1 plus the number of estimates separated
+//! below $i$ to $K$ minus the number separated above it. All pairs are covered together with the
 //! confidence of the level, so the sets hold jointly. A pair whose
-//! difference does not vary over the replicates, `s_ij = 0` or undefined,
+//! difference does not vary over the replicates, $s_{ij} = 0$ or undefined,
 //! enters neither the maximum nor the separation. A constant series has
 //! standard deviation exactly 0, which a summed variance can miss by a
 //! rounding error.
 //!
 //! [`empirical_bayes`] shrinks each estimate towards their mean,
 //!
-//! ```text
-//! theta_EB_i = mean + (1 - B_i)(theta_i - mean),    B_i = s_i^2 / (s_i^2 + tau^2)
-//! tau^2      = max(0, var(theta) - mean(s_i^2))
-//! ```
+//! $$
+//! \begin{aligned}
+//! \hat\theta_i^{\mathrm{EB}} &= \bar\theta + (1 - B_i)(\hat\theta_i - \bar\theta), \qquad B_i = \frac{s_i^2}{s_i^2 + \tau^2}, \cr
+//! \tau^2 &= \max\Bigl(0, \thinspace \frac{1}{K - 1} \sum_{i=1}^{K} (\hat\theta_i - \bar\theta)^2 - \frac{1}{K} \sum_{i=1}^{K} s_i^2\Bigr),
+//! \end{aligned}
+//! $$
 //!
-//! with `s_i` the standard error of `theta_i` and `var` the sample variance of
-//! the estimates (0 for one estimate). Where `s_i^2 + tau^2` is 0 the estimate
-//! is kept.
+//! with $\bar\theta$ the mean of the estimates, $s_i$ the standard error of
+//! $\hat\theta_i$, and the sample variance taken as 0 for one estimate. Where
+//! $s_i^2 + \tau^2$ is 0 the estimate is kept.
 //!
 //! [`ranking`] gives both with each estimate's percentile interval, R's type 7
 //! quantiles of its replicates, in one row per estimate.
@@ -74,7 +81,7 @@ pub struct RankSet {
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct RankSets {
-    /// The joint critical value `c`.
+    /// The joint critical value $c$.
     pub critical: f64,
     /// One set per estimate, in the order given.
     pub sets: Vec<RankSet>,
@@ -84,7 +91,7 @@ pub struct RankSets {
 }
 
 /// The simultaneous rank confidence sets of `estimates` from `draws`, where
-/// `draws[i][r]` is replicate `r` of estimate `i`. See the
+/// `draws[i][r]` is replicate $r$ of estimate $i$. See the
 /// [module](self).
 ///
 /// # Errors
@@ -292,7 +299,7 @@ pub fn ranking(
 mod tests {
     use super::*;
 
-    /// Draws of `k` groups around `centres`, with noise of size `noise`, from
+    /// Draws of $k$ groups around `centres`, with noise of size `noise`, from
     /// a fixed sequence so that the test needs no generator.
     fn draws(centres: &[f64], noise: f64, n: usize) -> Vec<Vec<f64>> {
         centres
