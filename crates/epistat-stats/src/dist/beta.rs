@@ -1,66 +1,69 @@
 //! The regularised incomplete beta function and the beta distribution, on
 //! which the t and F distributions rest.
 //!
-//! The t tail is a regularised incomplete beta function. With `t` the
-//! variable, `nu` the degrees of freedom and `x = nu / (nu + t^2)`,
+//! The t tail is a regularised incomplete beta function. With $t$ the
+//! variable, $\nu$ the degrees of freedom and $x = \nu / (\nu + t^2)$,
 //!
-//! ```text
-//! P(T > |t|) = (1/2) I_x(nu/2, 1/2),
-//! ```
+//! $$
+//! \Pr(T > \lvert t \rvert) = \tfrac{1}{2} I_x(\nu/2, 1/2),
+//! $$
 //!
-//! and `I_x(a, b)` is evaluated by the continued fraction of DLMF 8.17.22,
+//! and $I_x(a, b)$, with $y = 1 - x$, is evaluated by the continued fraction
+//! of DLMF 8.17.22,
 //!
-//! ```text
-//! I_x(a, b) = x^a y^b / (a B(a, b)) / (1 + d_1 / (1 + d_2 / (1 + ...))),
-//! d_2m     =  m (b - m) x / ((a + 2m - 1)(a + 2m)),
-//! d_2m+1   = -(a + m)(a + b + m) x / ((a + 2m)(a + 2m + 1)),
-//! ```
+//! $$
+//! \begin{aligned}
+//! I_x(a, b) &= \frac{x^a y^b}{a B(a, b)} \cdot \cfrac{1}{1 + \cfrac{d_1}{1 + \cfrac{d_2}{1 + \dotsb}}}, \cr
+//! d_{2m} &= \frac{m (b - m) x}{(a + 2m - 1)(a + 2m)}, \cr
+//! d_{2m+1} &= -\frac{(a + m)(a + b + m) x}{(a + 2m)(a + 2m + 1)},
+//! \end{aligned}
+//! $$
 //!
-//! on the side of `(a + 1) / (a + b + 2)` where it converges fast, using
-//! `I_x(a, b) = 1 - I_y(b, a)` on the other. The tail below that point is
+//! on the side of $(a + 1) / (a + b + 2)$ where it converges fast, using
+//! $I_x(a, b) = 1 - I_y(b, a)$ on the other. The tail below that point is
 //! therefore computed directly and keeps its relative precision far out.
 //!
 //! The fraction is evaluated from the top by the modified Lentz method
-//! \[2, 3\], with each step's `1 + c_n` rewritten so that it is not formed by
-//! cancellation when `c_n` is close to `-1`, which happens at every odd step
-//! when a shape is large and `x` is close to 1: there `1 + d_n` is formed from
-//! `y`. It stops when the convergents `n` and `n - 2` agree to `2 eps`. The
+//! \[2, 3\], with each step's $1 + c_n$ rewritten so that it is not formed by
+//! cancellation when $c_n$ is close to $-1$, which happens at every odd step
+//! when a shape is large and $x$ is close to 1: there $1 + d_n$ is formed from
+//! $y$. It stops when the convergents $n$ and $n - 2$ agree to $2 \epsilon$. The
 //! number of terms grows like the square root of the larger shape, and the
 //! limit on it is set from that growth with room to spare, so the fraction
 //! converges wherever it is used.
 //!
-//! The factor `x^a y^b / B(a, b)` is formed from the smaller of `x` and `y`.
-//! While a shape is below 10 it is `exp(a ln x + b ln y - ln B(a, b))`, with
-//! [`super::gamma::ln_gamma`], whose relative error is about `1e-15`; when a
-//! shape is 1000 or more, `ln B(a, b)` comes from the Stirling series of the
-//! difference `ln Gamma(a + b) - ln Gamma(large)` instead of from three large
+//! The factor $x^a y^b / B(a, b)$ is formed from the smaller of $x$ and $y$.
+//! While a shape is below 10 it is $\exp(a \log x + b \log y - \log B(a, b))$, with
+//! [`super::gamma::ln_gamma`], whose relative error is about $10^{-15}$; when a
+//! shape is 1000 or more, $\log B(a, b)$ comes from the Stirling series of the
+//! difference $\log \Gamma(a + b) - \log \Gamma(\max(a, b))$ instead of from three large
 //! log-gamma values that cancel. When both shapes are 10 or more it is formed
 //! about the mean from Stirling's formula, so that the terms of first order in
-//! `x - a / (a + b)` cancel before they are formed and the error is eps times
+//! $x - a / (a + b)$ cancel before they are formed and the error is $\epsilon$ times
 //! the exponent itself rather than times its terms, which near the centre are
-//! of the size `a + b` (see `power_factor`). The quantile is found by
+//! of the size $a + b$ (see `power_factor`). The quantile is found by
 //! Newton's method on the tail inside a bracket.
 //!
-//! Against mpmath at 50 digits over shapes from `1e-3` to `1e7`, the error is
-//! within a bound of eps times the magnitude of the exponent plus
-//! `64 eps + 4 sqrt(a + b) eps` for the fraction. The functions agree with
-//! R's `pt`, `qt` and `pbeta` to about `1e-13` relative, not bit for bit.
+//! Against mpmath at 50 digits over shapes from $10^{-3}$ to $10^7$, the error is
+//! within a bound of $\epsilon$ times the magnitude of the exponent plus
+//! $64 \epsilon + 4 \sqrt{a + b} \thinspace \epsilon$ for the fraction. The functions agree with
+//! R's `pt`, `qt` and `pbeta` to about $10^{-13}$ relative, not bit for bit.
 //!
 //! # The beta quantile
 //!
-//! [`quantile`] inverts `I_x(a, b)` for `x` in `(0, 1)`. The unknown is
-//! the logit `t = ln(x / y)` with `y = 1 - x`, which keeps both `x` and `y`
+//! [`quantile`] inverts $I_x(a, b)$ for $x$ in $(0, 1)$. The unknown is
+//! the logit $t = \log(x / y)$ with $y = 1 - x$, which keeps both $x$ and $y$
 //! accurate at either end of the interval and turns a small shape into a
-//! smooth problem. With `F(t) = I_x(a, b)` and the density of `t`,
-//! `x^a y^b / B(a, b)`, the equation is solved for the smaller tail on the
-//! log scale, `ln F = ln p` for `p <= 1/2` and `ln (1 - F) = ln (1 - p)`
+//! smooth problem. With $F(t) = I_x(a, b)$ and the density of $t$,
+//! $x^a y^b / B(a, b)$, the equation is solved for the smaller tail on the
+//! log scale, $\log F = \log p$ for $p \le 1/2$ and $\log(1 - F) = \log(1 - p)$
 //! above, by Newton's method inside a bracket that is halved when a step
-//! leaves it. The slope of `ln F` is `x^a y^b / (B F)` and that of `ln (1 - F)`
-//! is minus `x^a y^b / (B (1 - F))`. The upper tail is `I_y(b, a)`, formed
-//! from `y` directly. A last Newton step on `ln x` (or on `ln y` when `y` is
-//! the smaller) removes the rounding that `t` carries, which is of the size
-//! `|t| eps` in `x` and matters when `x` is small. The result is `x`; for a
-//! `p` near 1 the information about `y` is in `p` and not in `x`, as in R.
+//! leaves it. The slope of $\log F$ is $x^a y^b / (B F)$ and that of $\log(1 - F)$
+//! is $-x^a y^b / (B (1 - F))$. The upper tail is $I_y(b, a)$, formed
+//! from $y$ directly. A last Newton step on $\log x$ (or on $\log y$ when $y$ is
+//! the smaller) removes the rounding that $t$ carries, which is of the size
+//! $\lvert t \rvert \epsilon$ in $x$ and matters when $x$ is small. The result is $x$; for a
+//! $p$ near 1 the information about $y$ is in $p$ and not in $x$, as in R.
 //!
 //! # References
 //!
@@ -75,29 +78,31 @@
 
 use super::gamma::ln_gamma;
 
-/// From this smaller shape on, `x^a y^b / B(a, b)` is formed about the mean
-/// with Stirling corrections instead of from `ln B(a, b)`.
+/// From this smaller shape on, $x^a y^b / B(a, b)$ is formed about the mean
+/// with Stirling corrections instead of from $\log B(a, b)$.
 const CENTRED_FROM: f64 = 10.0;
 
 /// A value with a finite reciprocal, for a Lentz ratio that is exactly zero.
 const TINY: f64 = f64::MIN_POSITIVE / f64::EPSILON;
 
-/// The most terms the continued fraction takes for shapes `a` and `b`.
+/// The most terms the continued fraction takes for shapes $a$ and $b$.
 ///
-/// Near the switching point `x = (a + 1) / (a + b + 2)` the number of terms
-/// grows like the square root of the larger shape. Over shapes from `1e-3` to
-/// `1e7` the most measured is 121 terms at `a = 100`, `b = 0.003`, which is
+/// Near the switching point $x = (a + 1) / (a + b + 2)$ the number of terms
+/// grows like the square root of the larger shape. Over shapes from $10^{-3}$ to
+/// $10^7$ the most measured is 121 terms at $a = 100$, $b = 0.003$, which is
 /// 0.42 of this limit; elsewhere the share is smaller.
 fn term_limit(a: f64, b: f64) -> f64 {
     128.0 + 16.0 * a.max(b).sqrt()
 }
 
-/// `d_n` and `1 + d_n` of DLMF 8.17.23, for `n = 2m` or `n = 2m + 1`.
+/// $d_n$ and $1 + d_n$ of DLMF 8.17.23, for $n = 2m$ or $n = 2m + 1$.
 ///
-/// For odd `n`, `d_n` is close to `-1` when `x` is close to 1 and a shape is
-/// large, and `1 + d_n` is then formed from `y` without the cancellation:
-/// `(a + 2m)(a + 2m + 1) (1 + d_n) = a (2m + 1 - b) + m (3m + 2 - b)
-/// + (a + m)(a + b + m) y`.
+/// For odd $n$, $d_n$ is close to $-1$ when $x$ is close to 1 and a shape is
+/// large, and $1 + d_n$ is then formed from $y$ without the cancellation:
+///
+/// $$
+/// (a + 2m)(a + 2m + 1) (1 + d_n) = a (2m + 1 - b) + m (3m + 2 - b) + (a + m)(a + b + m) y.
+/// $$
 fn coefficient(odd: bool, m: f64, a: f64, b: f64, x: f64, y: f64) -> (f64, f64) {
     if odd {
         let denominator = (a + 2.0 * m) * (a + 2.0 * m + 1.0);
@@ -115,19 +120,19 @@ fn coefficient(odd: bool, m: f64, a: f64, b: f64, x: f64, y: f64) -> (f64, f64) 
     }
 }
 
-/// The reciprocal of the continued fraction `1 + d_1 / (1 + d_2 / (1 + ...))`
-/// of DLMF 8.17.22, the factor of `x^a y^b / (a B(a, b))` in `I_x(a, b)`, or
+/// The reciprocal of the continued fraction $1 + d_1 / (1 + d_2 / (1 + \dotsb))$
+/// of DLMF 8.17.22, the factor of $x^a y^b / (a B(a, b))$ in $I_x(a, b)$, or
 /// `None` when it has not converged within [`term_limit`] terms.
 ///
 /// The fraction is evaluated from the top by the modified Lentz method, with
-/// the ratios `C_n = A_n / A_{n-1}` and `D_n = B_{n-1} / B_n` of successive
-/// numerators and denominators. With `c_n = d_n / C_{n-1}` and
-/// `e_n = d_n D_{n-1}`, the recurrences `C_n = 1 + c_n` and `1 / D_n = 1 + e_n`
-/// are written `C_n = (1 + d_n) - c_n c_{n-1}` and
-/// `1 / D_n = (1 + d_n) - e_n e_{n-1}`, which are exact rewritings that take
-/// `1 + d_n` from [`coefficient`] and so avoid the cancellation of `1 + c_n`
-/// when `c_n` is close to `-1`. It stops when the convergents `f_n` and
-/// `f_{n-2}` agree to `2 eps`. One step is not enough: where `d_n` is tiny, a
+/// the ratios $C_n = A_n / A_{n-1}$ and $D_n = B_{n-1} / B_n$ of successive
+/// numerators and denominators. With $c_n = d_n / C_{n-1}$ and
+/// $e_n = d_n D_{n-1}$, the recurrences $C_n = 1 + c_n$ and $1 / D_n = 1 + e_n$
+/// are written $C_n = (1 + d_n) - c_n c_{n-1}$ and
+/// $1 / D_n = (1 + d_n) - e_n e_{n-1}$, which are exact rewritings that take
+/// $1 + d_n$ from [`coefficient`] and so avoid the cancellation of $1 + c_n$
+/// when $c_n$ is close to $-1$. It stops when the convergents $f_n$ and
+/// $f_{n-2}$ agree to $2 \epsilon$. One step is not enough: where $d_n$ is tiny, a
 /// single step leaves the value unchanged long before it has converged.
 fn beta_fraction(a: f64, b: f64, x: f64, y: f64) -> Option<f64> {
     let limit = term_limit(a, b);
@@ -169,13 +174,13 @@ fn beta_fraction(a: f64, b: f64, x: f64, y: f64) -> Option<f64> {
     None
 }
 
-/// `z - ln(1 + z)` for `z > -1`, with `ratio = 1 + z` formed by the caller
-/// without cancellation. For `z` in `[-1/2, 1]`, with `w = z / (2 + z)`,
-/// `ln(1 + z) = 2 (w + w^3 / 3 + w^5 / 5 + ...)` and `z - 2 w = z w`, so
-/// `z - ln(1 + z) = z w - 2 w^3 (1/3 + w^2 / 5 + ...)`, whose two terms have
-/// the same sign or differ by a factor of at least 6 while `|w| <= 1/3`.
-/// Outside, `z - ln(ratio)` loses at most a factor of 3, and `ratio` keeps
-/// its relative precision as `z` approaches `-1`, where `1 + z` would not.
+/// $z - \log(1 + z)$ for $z > -1$, with `ratio` $= 1 + z$ formed by the caller
+/// without cancellation. For $z$ in $[-1/2, 1]$, with $w = z / (2 + z)$,
+/// $\log(1 + z) = 2 (w + w^3 / 3 + w^5 / 5 + \dotsb)$ and $z - 2 w = z w$, so
+/// $z - \log(1 + z) = z w - 2 w^3 (1/3 + w^2 / 5 + \dotsb)$, whose two terms have
+/// the same sign or differ by a factor of at least 6 while $\lvert w \rvert \le 1/3$.
+/// Outside, $z$ minus the log of `ratio` loses at most a factor of 3, and `ratio` keeps
+/// its relative precision as $z$ approaches $-1$, where $1 + z$ would not.
 fn log1p_gap(z: f64, ratio: f64) -> f64 {
     if (-0.5..=1.0).contains(&z) {
         let w = z / (2.0 + z);
@@ -196,10 +201,10 @@ fn log1p_gap(z: f64, ratio: f64) -> f64 {
     }
 }
 
-/// The Stirling correction `ln Gamma(z) - [(z - 1/2) ln z - z + ln(2 pi) / 2]`
-/// for `z >= 10`, by its asymptotic series
-/// `sum_k B_2k / (2k (2k - 1) z^(2k - 1))` (DLMF 5.11.1) to `k = 8`. The first
-/// term left out is below `2e-18` from `z = 10`.
+/// The Stirling correction $\log \Gamma(z) - [(z - 1/2) \log z - z + \log(2 \pi) / 2]$
+/// for $z \ge 10$, by its asymptotic series
+/// $\sum_k B_{2k} / (2k (2k - 1) z^{2k - 1})$ (DLMF 5.11.1) to $k = 8$. The first
+/// term left out is below $2 \times 10^{-18}$ from $z = 10$.
 fn stirling_correction(z: f64) -> f64 {
     let r = 1.0 / (z * z);
     let series = 1.0 / 12.0
@@ -212,37 +217,37 @@ fn stirling_correction(z: f64) -> f64 {
     series / z
 }
 
-/// `x^a y^b / B(a, b)`, with `y = 1 - x`; `ln_beta` is `ln B(a, b)` when the
+/// $x^a y^b / B(a, b)$, with $y = 1 - x$; `ln_beta` is $\log B(a, b)$ when the
 /// caller has it.
 ///
-/// Both logarithms come from the smaller of `x` and `y`, which carries the
+/// Both logarithms come from the smaller of $x$ and $y$, which carries the
 /// more information about the point. While a shape is below [`CENTRED_FROM`]
-/// the factor is `exp(a ln x + b ln y - ln B(a, b))`, which loses eps times
+/// the factor is $\exp(a \log x + b \log y - \log B(a, b))$, which loses $\epsilon$ times
 /// the magnitude of the exponent's terms. From there on, with
-/// `x0 = a / (a + b)`, `y0 = b / (a + b)` and `e = x - x0`, Stirling's formula
+/// $x_0 = a / (a + b)$, $y_0 = b / (a + b)$ and $e = x - x_0$, Stirling's formula
 /// for the three gamma functions gives
 ///
-/// ```text
-/// x^a y^b / B(a, b) = sqrt(a b / (2 pi (a + b)))
-///     exp(-[a g(e / x0) + b g(-e / y0)] - D(a) - D(b) + D(a + b)),
-/// ```
+/// $$
+/// \frac{x^a y^b}{B(a, b)} = \sqrt{\frac{a b}{2 \pi (a + b)}}
+/// \exp\Bigl(-\bigl[a g(e / x_0) + b g(-e / y_0)\bigr] - D(a) - D(b) + D(a + b)\Bigr),
+/// $$
 ///
-/// with `g(z) = z - ln(1 + z)` and `D` the Stirling correction. The terms of
-/// first order in `e` cancel exactly before they are formed, since
-/// `a e / x0 = b e / y0`, so the exponent is small near the centre and its
-/// error is eps times its own size.
+/// with $g(z) = z - \log(1 + z)$ and $D$ the Stirling correction. The terms of
+/// first order in $e$ cancel exactly before they are formed, since
+/// $a e / x_0 = b e / y_0$, so the exponent is small near the centre and its
+/// error is $\epsilon$ times its own size.
 pub(super) fn power_factor(a: f64, b: f64, x: f64, y: f64, ln_beta: Option<f64>) -> f64 {
     let (scale, exponent) = power_parts(a, b, x, y, ln_beta);
     scale * exponent.exp()
 }
 
-/// `ln(x^a y^b / B(a, b))`, from the terms of [`power_factor`].
+/// $\log(x^a y^b / B(a, b))$, from the terms of [`power_factor`].
 pub(super) fn ln_power_factor(a: f64, b: f64, x: f64, y: f64) -> f64 {
     let (scale, exponent) = power_parts(a, b, x, y, None);
     scale.ln() + exponent
 }
 
-/// `(scale, exponent)` with `x^a y^b / B(a, b) = scale exp(exponent)`, as
+/// `(scale, exponent)` with $x^a y^b / B(a, b)$ equal to `scale` times the exponential of `exponent`, as
 /// [`power_factor`] describes them.
 fn power_parts(a: f64, b: f64, x: f64, y: f64, ln_beta: Option<f64>) -> (f64, f64) {
     if a.min(b) >= CENTRED_FROM {
@@ -267,10 +272,10 @@ fn power_parts(a: f64, b: f64, x: f64, y: f64, ln_beta: Option<f64>) -> (f64, f6
     }
 }
 
-/// `P(X <= x)` for `X` beta with shapes `a` and `b`, R's `pbeta(x, a, b)`:
-/// [`regularised`] with `y = 1 - x`. NaN when a shape is not positive and
-/// finite or `x` is NaN; 0 below 0 and 1 above 1. Near `x = 1`, where `1 - x`
-/// loses digits, pass `y` to [`regularised`] directly.
+/// $\Pr(X \le x)$ for $X$ beta with shapes $a$ and $b$, R's `pbeta(x, a, b)`:
+/// [`regularised`] with $y = 1 - x$. NaN when a shape is not positive and
+/// finite or $x$ is NaN; 0 below 0 and 1 above 1. Near $x = 1$, where $1 - x$
+/// loses digits, pass $y$ to [`regularised`] directly.
 #[must_use]
 pub fn cdf(x: f64, a: f64, b: f64) -> f64 {
     if x.is_nan() || !(a > 0.0 && b > 0.0 && a.is_finite() && b.is_finite()) {
@@ -279,8 +284,8 @@ pub fn cdf(x: f64, a: f64, b: f64) -> f64 {
     regularised(a, b, x, 1.0 - x)
 }
 
-/// `P(X > x)`, R's `pbeta(x, a, b, lower.tail = FALSE)`: `I_y(b, a)` with
-/// `y = 1 - x`, computed directly so that a small upper tail keeps its
+/// $\Pr(X > x)$, R's `pbeta(x, a, b, lower.tail = FALSE)`: $I_y(b, a)$ with
+/// $y = 1 - x$, computed directly so that a small upper tail keeps its
 /// relative precision. NaN as for [`cdf`]; 1 below 0 and 0 above 1.
 #[must_use]
 pub fn sf(x: f64, a: f64, b: f64) -> f64 {
@@ -290,12 +295,12 @@ pub fn sf(x: f64, a: f64, b: f64) -> f64 {
     regularised(b, a, 1.0 - x, x)
 }
 
-/// The beta density at `x`, R's `dbeta(x, a, b)`,
-/// `x^(a - 1) (1 - x)^(b - 1) / B(a, b)`, from the factor
-/// `x^a y^b / B(a, b)` of the incomplete beta function divided by `x y`, so
-/// that it has that factor's accuracy at large shapes. At `x = 0` it is
-/// infinite for `a < 1`, `b` for `a = 1` and 0 above, and at `x = 1` the same
-/// with the shapes exchanged; 0 outside `[0, 1]`. NaN as for [`cdf`].
+/// The beta density at $x$, R's `dbeta(x, a, b)`,
+/// $x^{a - 1} (1 - x)^{b - 1} / B(a, b)$, from the factor
+/// $x^a y^b / B(a, b)$ of the incomplete beta function divided by $x y$, so
+/// that it has that factor's accuracy at large shapes. At $x = 0$ it is
+/// infinite for $a < 1$, $b$ for $a = 1$ and 0 above, and at $x = 1$ the same
+/// with the shapes exchanged; 0 outside $[0, 1]$. NaN as for [`cdf`].
 #[must_use]
 pub fn pdf(x: f64, a: f64, b: f64) -> f64 {
     if x.is_nan() || !(a > 0.0 && b > 0.0 && a.is_finite() && b.is_finite()) {
@@ -334,8 +339,9 @@ pub fn ln_pdf(x: f64, a: f64, b: f64) -> f64 {
 }
 
 /// The density at the end of the interval where the shape `near` acts:
-/// `x^(near - 1)` at `x = 0` is infinite below 1, 1 at 1 and 0 above, and
-/// the constant at `near = 1` is `1 / B(1, far) = far`.
+/// with $n$ = `near` and $f$ = `far`, $x^{n - 1}$ at $x = 0$ is infinite
+/// below 1, 1 at 1 and 0 above, and the constant at $n = 1$ is
+/// $1 / B(1, f) = f$.
 fn end_density(near: f64, far: f64) -> f64 {
     match near.partial_cmp(&1.0) {
         Some(core::cmp::Ordering::Less) => f64::INFINITY,
@@ -344,17 +350,17 @@ fn end_density(near: f64, far: f64) -> f64 {
     }
 }
 
-/// The regularised incomplete beta function `I_x(a, b)`, R's `pbeta(x, a, b)`,
-/// for `x` in `[0, 1]` given with `y = 1 - x` computed without cancellation.
-/// It is 0 for `x <= 0` and 1 for `y <= 0`. NaN when a shape is not positive
-/// and finite, `x` or `y` is NaN, or the continued fraction has not converged
-/// within its term limit, which over shapes from `1e-3` to `1e7` it does in
+/// The regularised incomplete beta function $I_x(a, b)$, R's `pbeta(x, a, b)`,
+/// for $x$ in $[0, 1]$ given with $y = 1 - x$ computed without cancellation.
+/// It is 0 for $x \le 0$ and 1 for $y \le 0$. NaN when a shape is not positive
+/// and finite, $x$ or $y$ is NaN, or the continued fraction has not converged
+/// within its term limit, which over shapes from $10^{-3}$ to $10^{7}$ it does in
 /// less than half the limit.
 ///
 /// The continued fraction DLMF 8.17.22 is evaluated on the side of
-/// `(a + 1) / (a + b + 2)` where it converges, with
-/// `I_x(a, b) = 1 - I_y(b, a)` on the other, so the tail below that point is
-/// computed directly. The factor `x^a y^b / B(a, b)` is formed about the mean
+/// $(a + 1) / (a + b + 2)$ where it converges, with
+/// $I_x(a, b) = 1 - I_y(b, a)$ on the other, so the tail below that point is
+/// computed directly. The factor $x^a y^b / B(a, b)$ is formed about the mean
 /// when both shapes are 10 or more and on the log scale below (module
 /// documentation).
 #[must_use]
@@ -362,7 +368,7 @@ pub fn regularised(a: f64, b: f64, x: f64, y: f64) -> f64 {
     regularised_with(a, b, x, y, None)
 }
 
-/// [`regularised`], with `ln B(a, b)` given when the caller has it.
+/// [`regularised`], with $\log B(a, b)$ given when the caller has it.
 fn regularised_with(a: f64, b: f64, x: f64, y: f64, ln_beta: Option<f64>) -> f64 {
     if x.is_nan() || y.is_nan() || !(a > 0.0 && b > 0.0 && a.is_finite() && b.is_finite()) {
         return f64::NAN;
@@ -381,9 +387,9 @@ fn regularised_with(a: f64, b: f64, x: f64, y: f64, ln_beta: Option<f64>) -> f64
     }
 }
 
-/// The tails of the beta distribution at the logit `t`: `(ln x, ln y, F, S)`
-/// with `x = 1 / (1 + e^-t)`, `F = I_x(a, b)` and `S = 1 - F = I_y(b, a)`.
-/// `F` and `S` are NaN when the continued fraction does not converge.
+/// The tails of the beta distribution at the logit $t$: $(\log x, \log y, F, S)$
+/// with $x = 1 / (1 + e^{-t})$, $F = I_x(a, b)$ and $S = 1 - F = I_y(b, a)$.
+/// $F$ and $S$ are NaN when the continued fraction does not converge.
 fn beta_at_logit(a: f64, b: f64, ln_beta: f64, t: f64) -> (f64, f64, f64, f64) {
     let (ln_x, ln_y) = (-(-t).exp().ln_1p(), -t.exp().ln_1p());
     let (x, y) = (ln_x.exp(), ln_y.exp());
@@ -395,10 +401,10 @@ fn beta_at_logit(a: f64, b: f64, ln_beta: f64, t: f64) -> (f64, f64, f64, f64) {
     )
 }
 
-/// `ln B(a, b)`. When a shape is 1000 or more the sum of three log-gamma
-/// values loses `eps` times its size, so the larger shape enters through the
-/// difference of [`ln_gamma_ratio`], `ln B = ln Gamma(small) - (ln Gamma(a + b)
-/// - ln Gamma(large))`.
+/// $\log B(a, b)$. When a shape is 1000 or more the sum of three log-gamma
+/// values loses $\epsilon$ times its size, so the larger shape enters through the
+/// difference of [`ln_gamma_ratio`]: with $s = \min(a, b)$ and $l = \max(a, b)$,
+/// $\log B(a, b) = \log \Gamma(s) - \bigl(\log \Gamma(a + b) - \log \Gamma(l)\bigr)$.
 fn ln_beta(a: f64, b: f64) -> f64 {
     let (small, large) = if a < b { (a, b) } else { (b, a) };
     if large < 1000.0 {
@@ -408,10 +414,10 @@ fn ln_beta(a: f64, b: f64) -> f64 {
     }
 }
 
-/// The quantile of the beta distribution with shapes `a` and `b`: the `x` with
-/// `I_x(a, b) = p`, R's `qbeta(p, a, b)`. It is 0 for `p = 0` and 1 for
-/// `p = 1`. NaN when a shape is not positive and finite, `p` is outside
-/// `[0, 1]`, or the incomplete beta function does not converge. A quantile
+/// The quantile of the beta distribution with shapes $a$ and $b$: the $x$ with
+/// $I_x(a, b) = p$, R's `qbeta(p, a, b)`. It is 0 for $p = 0$ and 1 for
+/// $p = 1$. NaN when a shape is not positive and finite, $p$ is outside
+/// $[0, 1]$, or the incomplete beta function does not converge. A quantile
 /// below the smallest positive `f64` is 0.
 ///
 /// See the module documentation for the method.
@@ -436,10 +442,10 @@ pub(crate) fn quantile_or_none(p: f64, a: f64, b: f64) -> Option<f64> {
     invert(a, b, upper, ln_target)
 }
 
-/// The upper-tail quantile, the `x` with `P(X > x) = p`, R's
-/// `qbeta(p, a, b, lower.tail = FALSE)`. It is [`quantile`] at `1 - p`
-/// without forming `1 - p` where that would round: below `p = 1/2` it solves
-/// for the upper tail at `ln p` itself. 1 at `p = 0` and 0 at `p = 1`; NaN as
+/// The upper-tail quantile, the $x$ with $\Pr(X > x) = p$, R's
+/// `qbeta(p, a, b, lower.tail = FALSE)`. It is [`quantile`] at $1 - p$
+/// without forming $1 - p$ where that would round: below $p = 1/2$ it solves
+/// for the upper tail at $\log p$ itself. 1 at $p = 0$ and 0 at $p = 1$; NaN as
 /// for [`quantile`].
 #[must_use]
 pub fn isf(p: f64, a: f64, b: f64) -> f64 {
@@ -463,7 +469,7 @@ pub(crate) fn isf_or_none(p: f64, a: f64, b: f64) -> Option<f64> {
     invert(a, b, upper, ln_target)
 }
 
-/// The `x` whose lower tail (or upper tail, with `upper`) has the log
+/// The $x$ whose lower tail (or upper tail, with `upper`) has the log
 /// `ln_target`, by the search of the module documentation.
 fn invert(a: f64, b: f64, upper: bool, ln_target: f64) -> Option<f64> {
     let ln_beta = ln_beta(a, b);
@@ -528,11 +534,14 @@ fn invert(a: f64, b: f64, upper: bool, ln_target: f64) -> Option<f64> {
     }
 }
 
-/// `ln Gamma(a + b) - ln Gamma(a)`, without the cancellation of two large
-/// log-gamma values when `a` is large. From `a = 1000` the difference of the
+/// $\log \Gamma(a + b) - \log \Gamma(a)$, without the cancellation of two large
+/// log-gamma values when $a$ is large. From $a = 1000$ the difference of the
 /// Stirling series is formed term by term:
-/// `b ln a + (a + b - 1/2) ln(1 + b / a) - b + c(a + b) - c(a)`, with
-/// `c(z) = 1/(12 z) - 1/(360 z^3) + 1/(1260 z^5) - 1/(1680 z^7)`.
+///
+/// $$
+/// b \log a + \bigl(a + b - \tfrac{1}{2}\bigr) \log(1 + b / a) - b + c(a + b) - c(a), \qquad
+/// c(z) = \frac{1}{12 z} - \frac{1}{360 z^3} + \frac{1}{1260 z^5} - \frac{1}{1680 z^7}.
+/// $$
 pub(super) fn ln_gamma_ratio(a: f64, b: f64) -> f64 {
     if a < 1000.0 {
         return ln_gamma(a + b) - ln_gamma(a);
@@ -581,15 +590,15 @@ mod tests {
     const EPS: f64 = f64::EPSILON;
 
     /// The relative error allowed in a tail that [`regularised`] computes
-    /// directly. The factor `x^a y^b / B(a, b)` is an exponential, so its
+    /// directly. The factor $x^a y^b / B(a, b)$ is an exponential, so its
     /// relative error is the absolute error of its exponent: below
-    /// [`CENTRED_FROM`], eps times the magnitudes of `a ln x`, `b ln y` and the
-    /// three log-gamma values, each with a relative error below `5 eps`, so the
-    /// coefficient is 8; from there on, eps times `a g(u) + b g(v)` and the
-    /// error `eps (a |u| + b |v|)` of the formed `u` and `v` (see
+    /// [`CENTRED_FROM`], $\epsilon$ times the magnitudes of $a \log x$, $b \log y$ and the
+    /// three log-gamma values, each with a relative error below $5 \epsilon$, so the
+    /// coefficient is 8; from there on, $\epsilon$ times $a g(u) + b g(v)$ and the
+    /// error $\epsilon (a \lvert u \rvert + b \lvert v \rvert)$ of the formed $u$ and $v$ (see
     /// [`power_factor`]), with the same coefficient. The continued fraction
-    /// takes of the order of `sqrt(a + b)` terms with a few roundings each,
-    /// `64 eps + 4 sqrt(a + b) eps`. The shapes here are below 1000.
+    /// takes of the order of $\sqrt{a + b}$ terms with a few roundings each,
+    /// $64 \epsilon + 4 \sqrt{a + b} \thinspace \epsilon$. The shapes here are below 1000.
     fn direct_bound(a: f64, b: f64, x: f64, y: f64) -> f64 {
         let terms = if a.min(b) >= CENTRED_FROM {
             let s = a + b;
@@ -609,7 +618,7 @@ mod tests {
     /// Checks `regularised(a, b, x, y)` against `want`, whose complement is
     /// `other`, both from a closed form with an error of `slack` eps. A tail
     /// below the switching point is computed directly and held to
-    /// [`direct_bound`] relative; one above is `1 - I_y(b, a)` and held to
+    /// [`direct_bound`] relative; one above is $1 - I_y(b, a)$ and held to
     /// that bound times `other`.
     fn assert_tail(a: f64, b: f64, x: f64, y: f64, want: f64, other: f64, slack: f64) {
         let got = regularised(a, b, x, y);
@@ -670,9 +679,9 @@ mod tests {
         }
     }
 
-    /// `I_x(a, b)` and its complement for integer shapes and `x = p / 16`, as
-    /// the binomial sum `sum_{j >= a} C(n, j) p^j (16 - p)^(n - j) / 16^n`
-    /// with `n = a + b - 1`, exact in integers; each is rounded once.
+    /// $I_x(a, b)$ and its complement for integer shapes and $x = p / 16$, as
+    /// the binomial sum $\sum_{j \ge a} \binom{n}{j} p^j (16 - p)^{n - j} / 16^n$
+    /// with $n = a + b - 1$, exact in integers; each is rounded once.
     fn binomial_sum(a: u32, b: u32, p: u128) -> (f64, f64) {
         let n = a + b - 1;
         let (mut lower, mut upper, mut choose) = (0_u128, 0_u128, 1_u128);
