@@ -48,7 +48,7 @@
 //! panel's clusters gives `G/(G - 1) B (sum_g s_g s_g') B`, the reported
 //! covariance without its factor `(n - 1)/(n - K)`, under the
 //! [`ClusterRule`](epistat_inference::ClusterRule) of the factor `G/(G - 1)`
-//! of [`TwfeOptions::ssc`].
+//! of [`Twfe::ssc`].
 //!
 //! # Interpretation
 //!
@@ -71,8 +71,9 @@
 //!    doi:10.1016/j.jeconom.2020.09.006
 //! 3. Bergé L. The R package `fixest` 0.14.2: `feols` and `i()`.
 
-use epistat_core::{Acceptances, Diagnostics};
 use std::collections::BTreeSet;
+
+use epistat_core::{Acceptances, Diagnostics, FitError, Table, WeightKind};
 
 use epistat_core::{Covariance, Estimate, EventStudy, Level};
 use epistat_glm::{Absorb, Feols, FixedEffects, Singletons, Ssc, Vcov};
@@ -88,7 +89,9 @@ use epistat_core::{EffectScale, VarianceKind};
 /// The treatment terms.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TwfeSpec {
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+pub enum TwfeForm {
     /// One indicator of being treated, `feols(y ~ treat | id + t)`.
     Static,
     /// One indicator per relative period, `feols(y ~ i(rel, ref = reference) |
@@ -102,7 +105,7 @@ pub enum TwfeSpec {
     },
 }
 
-impl Default for TwfeSpec {
+impl Default for TwfeForm {
     /// The event study with reference period -1 and no bins.
     fn default() -> Self {
         Self::EventStudy {
@@ -112,18 +115,59 @@ impl Default for TwfeSpec {
     }
 }
 
-/// The options of [`fit`].
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct TwfeOptions {
-    /// The treatment terms; by default the event study with reference period
-    /// -1 and no bins.
-    pub spec: TwfeSpec,
-    /// The demeaning, `fixef.tol` and `fixef.iter` of `feols`.
-    pub absorb: Absorb,
-    /// The small-sample correction of the covariance, `ssc` of `feols`.
-    pub ssc: Ssc,
-    /// The level of the intervals.
-    pub level: Level,
+panel_spec! {
+    /// The two-way fixed-effects regression of `fixest::feols`, static or
+    /// as an event study, with the covariance clustered by the cluster role,
+    /// or by unit without one.
+    ///
+    /// [`fit`](Self::fit) reads the columns its roles name from a table, one
+    /// row per unit and period, and sorts them by unit and period;
+    /// [`fit_panel`](Self::fit_panel) takes a [`StaggeredPanel`] and ignores
+    /// the roles.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct Twfe {
+        required {}
+        optional {
+            /// The treatment terms; by default the event study with
+            /// reference period -1 and no bins.
+            form / get_form: TwfeForm = TwfeForm::default(), r _;
+            /// The demeaning, `fixef.tol` and `fixef.iter` of `feols`.
+            absorb / get_absorb: Absorb = Absorb::new(), r "fixef.tol";
+            /// The small-sample correction of the covariance.
+            ssc / get_ssc: Ssc = Ssc::new(), r "ssc";
+            /// The level of the intervals.
+            level / get_level: Level = Level::P95, r "level";
+        }
+        weights: WeightKind::Prior, "The column of the prior weights of the regression, `feols`'s `weights`.";
+    }
+}
+
+impl Twfe {
+    /// The regression of the columns of `table` that the roles name.
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Failed`] with [`Error::Input`] for a role that is not
+    /// set, a column that is missing, of the wrong kind or null where it may
+    /// not be, and the checks of [`StaggeredPanel`]; otherwise as
+    /// [`fit_panel`](Self::fit_panel).
+    pub fn fit(&self, table: &Table<'_>) -> Result<TwfeFit, FitError<TwfeFit, Error>> {
+        let bound = self.bind(table)?;
+        self.fit_panel(&bound.view()?)
+    }
+
+    /// The regression of `panel`; the roles are not read.
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Failed`] with [`Error::NoTreatment`] for no treated row,
+    /// [`Error::Bins`] for bins that do not contain the reference,
+    /// [`Error::Periods`] for periods that span more than 2^32 values,
+    /// [`Error::Unsupported`] for repeated cross-sections and
+    /// [`Error::Glm`] for the errors of the fit.
+    pub fn fit_panel(&self, panel: &StaggeredPanel<'_>) -> Result<TwfeFit, FitError<TwfeFit, Error>> {
+        Ok(estimate(panel, self)?)
+    }
 }
 
 /// One treatment coefficient.
@@ -168,6 +212,8 @@ pub struct TwfeFit {
     pub n_rows: usize,
     /// The rows removed as singletons.
     pub removed_singletons: usize,
+    /// The names of the covariates, as the coefficient table names them.
+    pub(crate) covariate_names: Vec<String>,
     /// The level of the intervals.
     pub(crate) level: Level,
     /// How the fit was reached.
@@ -217,16 +263,8 @@ impl TwfeFit {
     }
 }
 
-/// Fits the two-way fixed-effects regression of `options.spec` to `panel`,
-/// with the covariance clustered by the panel's clusters, or by unit when it
-/// has none.
-///
-/// # Errors
-///
-/// [`Error::NoTreatment`] for no treated row, [`Error::Bins`] for bins that do
-/// not contain the reference, [`Error::Periods`] for periods that span more
-/// than 2^32 values, and [`Error::Glm`] for the errors of the fit.
-pub fn fit(panel: &StaggeredPanel<'_>, options: &TwfeOptions) -> Result<TwfeFit, Error> {
+/// The regression of `options` on `panel`.
+fn estimate(panel: &StaggeredPanel<'_>, options: &Twfe) -> Result<TwfeFit, Error> {
     let n = panel.len();
     let period = panel.period();
     let first_treated = panel.first_treated();
@@ -236,17 +274,17 @@ pub fn fit(panel: &StaggeredPanel<'_>, options: &TwfeOptions) -> Result<TwfeFit,
     let relative = |i: usize| -> Option<i64> {
         let g = first_treated[i]?;
         let r = period[i].saturating_sub(g);
-        Some(match options.spec {
-            TwfeSpec::EventStudy {
+        Some(match options.form {
+            TwfeForm::EventStudy {
                 bins: Some((lo, hi)),
                 ..
             } => r.clamp(lo, hi),
             _ => r,
         })
     };
-    let periods: Vec<Option<i64>> = match options.spec {
-        TwfeSpec::Static => vec![None],
-        TwfeSpec::EventStudy { reference, bins } => {
+    let periods: Vec<Option<i64>> = match options.form {
+        TwfeForm::Static => vec![None],
+        TwfeForm::EventStudy { reference, bins } => {
             if let Some((lo, hi)) = bins
                 && !(lo <= reference && reference <= hi)
             {
@@ -265,8 +303,8 @@ pub fn fit(panel: &StaggeredPanel<'_>, options: &TwfeOptions) -> Result<TwfeFit,
     let k_terms = periods.len();
     let p_cov = panel.covariates().map_or(0, |x| x.ncols());
     let mut x = Mat::<f64>::zeros(n, k_terms + p_cov);
-    match options.spec {
-        TwfeSpec::Static => {
+    match options.form {
+        TwfeForm::Static => {
             let column = x.col_as_slice_mut(0);
             for (i, v) in column.iter_mut().enumerate() {
                 if first_treated[i].is_some_and(|g| period[i] >= g) {
@@ -277,7 +315,7 @@ pub fn fit(panel: &StaggeredPanel<'_>, options: &TwfeOptions) -> Result<TwfeFit,
                 return Err(Error::NoTreatment);
             }
         }
-        TwfeSpec::EventStudy { .. } => {
+        TwfeForm::EventStudy { .. } => {
             let position: Vec<i64> = periods.iter().map(|p| p.unwrap_or(0)).collect();
             for i in 0..n {
                 if let Some(r) = relative(i)
@@ -344,11 +382,12 @@ pub fn fit(panel: &StaggeredPanel<'_>, options: &TwfeOptions) -> Result<TwfeFit,
     }
     let influence =
         fe_output::influence(columns, units, fe_output::fixest_rule(options.ssc.g_adj))?;
-    let reference = match options.spec {
-        TwfeSpec::Static => None,
-        TwfeSpec::EventStudy { reference, .. } => Some(reference),
+    let reference = match options.form {
+        TwfeForm::Static => None,
+        TwfeForm::EventStudy { reference, .. } => Some(reference),
     };
     Ok(TwfeFit {
+        covariate_names: fe_output::covariate_names(panel),
         level: options.level,
         diagnostics: Diagnostics::new(Acceptances::none()),
         table,

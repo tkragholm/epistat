@@ -87,7 +87,7 @@
 //! # Intervals
 //!
 //! The intervals and p-values of the estimands and of the pre-trend
-//! coefficients use the normal distribution at [`ImputationOptions::level`],
+//! coefficients use the normal distribution at [`Imputation::level`],
 //! as the package forms `estimate +- 1.96 se`; at the default level the
 //! quantile is `1.959964`, not the package's rounded `1.96`.
 //!
@@ -111,7 +111,7 @@
 
 pub(crate) mod first_stage;
 
-use epistat_core::{Acceptances, Diagnostics};
+use epistat_core::{Acceptances, Diagnostics, FitError, Table, WeightKind};
 use std::collections::{BTreeSet, HashMap};
 
 use epistat_core::{Covariance, Estimate, Level, check};
@@ -122,6 +122,7 @@ use epistat_linalg::Mat;
 use first_stage::{FirstStage, Projection, Projector};
 
 use crate::error::Error;
+use crate::methods::bind::{BoundPanel, in_table_order, required, table_rows};
 use crate::methods::fe_output::TableSpec;
 use crate::methods::fe_output::{self, Reference};
 use crate::methods::staggered::StaggeredPanel;
@@ -131,6 +132,8 @@ use epistat_stats::sum::lanes;
 /// What the imputed effects are averaged into.
 #[non_exhaustive]
 #[derive(Clone, Debug, Default, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum ImputationTarget {
     /// One mean over every treated row, the package's default.
     #[default]
@@ -138,14 +141,17 @@ pub enum ImputationTarget {
     /// One mean per horizon `t - g >= 0`: the given horizons, or with `None`
     /// every horizon of the panel (`horizon = TRUE`).
     Horizons(Option<Vec<i64>>),
-    /// One mean per column of the caller's weights, each one value per row
-    /// of the panel, read on the treated rows and zero on the untreated ones.
-    Weights(Vec<Vec<f64>>),
+    /// One mean per column of the caller's weights, named here and read
+    /// from the table by [`Imputation::fit`]: one value per row, read on
+    /// the treated rows and zero on the untreated ones.
+    Weights(Vec<String>),
 }
 
 /// Which pre-trend coefficients to fit.
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum Pretrends {
     /// Every relative period before treatment but the reference
     /// (`pretrends = TRUE`).
@@ -154,19 +160,34 @@ pub enum Pretrends {
     Periods(Vec<i64>),
 }
 
-/// The options of [`estimate`], with the defaults of `did_imputation`.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct ImputationOptions {
-    /// The estimands; by default the static effect.
-    pub target: ImputationTarget,
-    /// The pre-trend coefficients, or `None`, the default.
-    pub pretrends: Option<Pretrends>,
-    /// The demeaning of the first stage and of the variance's projections.
-    pub absorb: Absorb,
-    /// Whether to return the weights `v_it` of every estimand.
-    pub keep_weights: bool,
-    /// The level of the intervals.
-    pub level: Level,
+panel_spec! {
+    /// The imputation estimator of Borusyak, Jaravel and Spiess, as
+    /// `didimputation::did_imputation` computes it, with standard errors
+    /// clustered by the cluster role, or by unit without one.
+    ///
+    /// [`fit`](Self::fit) reads the columns its roles name from a table, one
+    /// row per unit and period, and sorts them by unit and period; the
+    /// per-row results are put back in the table's row order.
+    /// [`fit_panel`](Self::fit_panel) takes a [`StaggeredPanel`] and ignores
+    /// the roles, and its per-row results are in the panel's order.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct Imputation {
+        required {}
+        optional {
+            /// The estimands; by default the static effect.
+            target / get_target: ImputationTarget = ImputationTarget::Static, r "horizon";
+            /// The pre-trend coefficients, or none, the default.
+            pretrends / get_pretrends: Option<Pretrends> = None, r "pretrends";
+            /// The demeaning of the first stage and of the variance's
+            /// projections.
+            absorb / get_absorb: Absorb = Absorb::new(), r _;
+            /// Whether to return the weights `v_it` of every estimand.
+            keep_weights / get_keep_weights: bool = false, r _;
+            /// The level of the intervals.
+            level / get_level: Level = Level::P95, r _;
+        }
+        weights: WeightKind::Prior, "The column of the prior weights, `wname`.";
+    }
 }
 
 /// What an estimand averages.
@@ -235,7 +256,7 @@ impl ImputationPretrends {
 /// The imputation estimates.
 #[non_exhaustive]
 #[derive(Clone, Debug)]
-pub struct Imputation {
+pub struct ImputationFit {
     pub(crate) table: TableSpec,
     /// The estimands, in the order of the target (horizons increasing).
     pub effects: Vec<ImputationEffect>,
@@ -244,7 +265,7 @@ pub struct Imputation {
     pub covariance: Covariance,
     /// The influence functions of the estimands that are defined, one column
     /// each in their order with one value per unit in the estimation in
-    /// increasing code; `None` when none is. [`Imputation::influence_of`]
+    /// increasing code; `None` when none is. [`ImputationFit::influence_of`]
     /// finds the column of an estimand.
     pub influence: Option<Influence>,
     /// The units in the estimation.
@@ -264,8 +285,9 @@ pub struct Imputation {
     /// `y - y^(0)` on every row: the imputed effect on treated rows, the
     /// first-stage residual on untreated rows, `None` on dropped rows.
     pub residualised: Vec<Option<f64>>,
-    /// With [`ImputationOptions::keep_weights`], the weights `v_it` of each
-    /// estimand, one per input row, zero on rows outside the estimation.
+    /// With [`Imputation::keep_weights`], the weights `v_it` of each
+    /// estimand, one per row of the input, zero on rows outside the
+    /// estimation.
     pub weights: Option<Vec<Vec<f64>>>,
     /// The level of the intervals.
     pub(crate) level: Level,
@@ -273,7 +295,7 @@ pub struct Imputation {
     pub(crate) diagnostics: Diagnostics,
 }
 
-impl Imputation {
+impl ImputationFit {
     /// The influence function of estimand `j`; `None` for an undefined
     /// estimand or one out of range.
     #[must_use]
@@ -417,25 +439,78 @@ pub(crate) fn first_stage_fixed_effects(
     )?)
 }
 
-/// Estimates the imputation estimator of Borusyak, Jaravel and Spiess, with
-/// standard errors clustered by the panel's clusters, or by unit when it has
-/// none. See the module documentation.
-///
-/// # Errors
-///
-/// [`Error::Input`] for target weights of the wrong length or not finite,
-/// [`Error::Horizon`] for a negative horizon, [`Error::Pretrend`] for a
-/// pre-trend period that is not negative, [`Error::TargetOnUntreated`] for
-/// target weights on untreated rows, [`Error::Periods`] for periods out of
-/// range, and [`Error::Glm`] for the errors of the first stage.
+impl Imputation {
+    /// The imputation estimates of the columns of `table` that the roles name.
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Failed`] with [`Error::Input`] for a role that is not
+    /// set, a column that is missing, of the wrong kind or null where it may
+    /// not be, and the checks of [`StaggeredPanel`]; otherwise as
+    /// [`fit_panel`](Self::fit_panel).
+    pub fn fit(&self, table: &Table<'_>) -> Result<ImputationFit, FitError<ImputationFit, Error>> {
+        let names: Vec<&str> = match &self.target {
+            ImputationTarget::Weights(names) => names.iter().map(String::as_str).collect(),
+            _ => Vec::new(),
+        };
+        let bound = if names.is_empty() {
+            self.bind(table)?
+        } else {
+            let roles = self.panel_roles();
+            required(roles.unit, "unit").map_err(Error::from)?;
+            BoundPanel::read(&roles, table, &names)?
+        };
+        let fit = estimate(&bound.view()?, self, &bound.extra)?;
+        Ok(fit.in_table_order(&bound.rows))
+    }
+
+    /// The imputation estimates of `panel`; the roles are not read.
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Failed`] with [`Error::Input`] for invalid target
+    /// weights, [`Error::Unsupported`] for target weights by name, which
+    /// [`fit`](Self::fit) reads, and for repeated cross-sections,
+    /// [`Error::Horizon`] for a negative horizon, [`Error::Pretrend`] for a
+    /// pre-trend period that is not negative, [`Error::TargetOnUntreated`]
+    /// for target weights on untreated rows, [`Error::Periods`] for periods
+    /// out of range, and [`Error::Glm`] for the errors of the first stage.
+    pub fn fit_panel(&self, panel: &StaggeredPanel<'_>) -> Result<ImputationFit, FitError<ImputationFit, Error>> {
+        if matches!(self.target, ImputationTarget::Weights(_)) {
+            return Err(Error::Unsupported {
+                what: "target weights by column name on a panel view",
+            }
+            .into());
+        }
+        Ok(estimate(panel, self, &[])?)
+    }
+}
+
+impl ImputationFit {
+    /// The per-row results with panel row `i` at table row `rows[i]`.
+    fn in_table_order(mut self, rows: &[u32]) -> Self {
+        self.dropped_rows = table_rows(&self.dropped_rows, rows);
+        self.residualised = in_table_order(&self.residualised, rows);
+        if let Some(weights) = &mut self.weights {
+            for column in weights {
+                *column = in_table_order(column, rows);
+            }
+        }
+        self
+    }
+}
+
+/// The imputation estimates of `options` on `panel`, with the target
+/// weights `targets` read by name.
 #[expect(
     clippy::too_many_lines,
     reason = "one pass from the first stage to the estimands and their variance"
 )]
-pub fn estimate(
+fn estimate(
     panel: &StaggeredPanel<'_>,
-    options: &ImputationOptions,
-) -> Result<Imputation, Error> {
+    options: &Imputation,
+    targets: &[Vec<f64>],
+) -> Result<ImputationFit, Error> {
     let n = panel.len();
     let prepared = Prepared::new(panel)?;
     let fe = first_stage_fixed_effects(panel, &prepared)?;
@@ -482,7 +557,9 @@ pub fn estimate(
                 horizons.iter().map(|&h| Column::Horizon(h)).collect(),
             )
         }
-        ImputationTarget::Weights(given) => {
+        ImputationTarget::Weights(names) => {
+            let given = targets;
+            check::same_length("target weights", names.len(), given.len())?;
             for (j, column) in given.iter().enumerate() {
                 check::same_length("target weights", n, column.len())?;
                 check::finite("target weights", column)?;
@@ -628,7 +705,7 @@ pub fn estimate(
         )?),
     };
 
-    Ok(Imputation {
+    Ok(ImputationFit {
         level: options.level,
         diagnostics: Diagnostics::new(Acceptances::none()),
         table: TableSpec {

@@ -642,3 +642,20 @@ impl BoundTwoPeriods {
         })
     }
 }
+
+/// Values in panel order put back in table order: `rows[i]` is the table
+/// row of panel row `i`, and every table row has one panel row.
+pub(crate) fn in_table_order<T: Clone + Default>(values: &[T], rows: &[u32]) -> Vec<T> {
+    let mut out = vec![T::default(); values.len()];
+    for (value, &row) in values.iter().zip(rows) {
+        out[row as usize] = value.clone();
+    }
+    out
+}
+
+/// Panel row numbers put back as table row numbers, ascending.
+pub(crate) fn table_rows(panel_rows: &[usize], rows: &[u32]) -> Vec<usize> {
+    let mut out: Vec<usize> = panel_rows.iter().map(|&i| rows[i] as usize).collect();
+    out.sort_unstable();
+    out
+}

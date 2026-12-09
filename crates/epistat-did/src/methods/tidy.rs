@@ -55,15 +55,15 @@ use crate::methods::bacon::BaconDecomposition;
 use crate::methods::dcdh::Dcdh;
 use crate::methods::did_cc::DidCcFit;
 use crate::methods::etwfe::{EtwfeFit, EtwfeTerm};
-use crate::methods::fe_output::{covariate_names, relative_period_name};
+use crate::methods::fe_output::relative_period_name;
 use crate::methods::fitted::{display, tidy_table};
-use crate::methods::imputation::{Imputation, ImputationTerm};
+use crate::methods::imputation::{ImputationFit, ImputationTerm};
 use crate::methods::sunab::SunabFit;
 use crate::methods::synthdid::SynthDid;
 use crate::methods::triple_did::TripleDidFit;
 use crate::methods::twfe::TwfeFit;
 use crate::methods::two_period::TwoPeriodFit;
-use crate::methods::two_stage::TwoStage;
+use crate::methods::two_stage::TwoStageFit;
 
 fn value(estimate: Option<&epistat_core::Estimate>) -> Option<f64> {
     estimate.map(|e| e.estimate)
@@ -75,7 +75,7 @@ impl Tidy for TwfeFit {
             .terms
             .iter()
             .map(|term| relative_period_name(term.relative_period))
-            .chain(covariate_names(self.covariate_coefficients.len()))
+            .chain(self.covariate_names.iter().cloned())
             .collect();
         let estimates: Vec<Option<f64>> = self
             .terms
@@ -128,7 +128,7 @@ impl Tidy for SunabFit {
             .cells
             .iter()
             .map(|cell| format!("cohort({}):rel({})", cell.cohort, cell.relative_period))
-            .chain(covariate_names(self.covariate_coefficients.len()))
+            .chain(self.covariate_names.iter().cloned())
             .collect();
         let estimates: Vec<Option<f64>> = self
             .cells
@@ -242,7 +242,7 @@ impl fmt::Display for EtwfeFit {
     }
 }
 
-impl Tidy for Imputation {
+impl Tidy for ImputationFit {
     fn coefficients(&self, level: Level, variance: VarianceKind) -> Result<Coefficients, Error> {
         let names = self
             .effects
@@ -271,7 +271,7 @@ impl Tidy for Imputation {
     }
 }
 
-impl Fitted for Imputation {
+impl Fitted for ImputationFit {
     type Error = Error;
 
     fn diagnostics(&self) -> &Diagnostics {
@@ -287,7 +287,7 @@ impl Fitted for Imputation {
     }
 }
 
-impl fmt::Display for Imputation {
+impl fmt::Display for ImputationFit {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         display(
             self,
@@ -297,7 +297,7 @@ impl fmt::Display for Imputation {
     }
 }
 
-impl Tidy for TwoStage {
+impl Tidy for TwoStageFit {
     fn coefficients(&self, level: Level, variance: VarianceKind) -> Result<Coefficients, Error> {
         let names = self
             .terms
@@ -322,7 +322,7 @@ impl Tidy for TwoStage {
     }
 }
 
-impl Fitted for TwoStage {
+impl Fitted for TwoStageFit {
     type Error = Error;
 
     fn diagnostics(&self) -> &Diagnostics {
@@ -338,7 +338,7 @@ impl Fitted for TwoStage {
     }
 }
 
-impl fmt::Display for TwoStage {
+impl fmt::Display for TwoStageFit {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         display(self, "Two-stage difference-in-differences of Gardner", f)
     }

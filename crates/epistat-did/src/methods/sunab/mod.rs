@@ -63,7 +63,7 @@
 //! clusters gives the reported covariance without its factor
 //! `(n - 1)/(n - K)`, under the
 //! [`ClusterRule`](epistat_inference::ClusterRule) of the factor `G/(G - 1)`
-//! of [`SunabOptions::ssc`].
+//! of [`Sunab::ssc`].
 //!
 //! # Where this differs from `fixest` 0.14.2
 //!
@@ -85,7 +85,7 @@
 //!    doi:10.1016/j.jeconom.2020.09.006
 //! 2. Bergé L. The R package `fixest` 0.14.2: `sunab`, `aggregate.fixest`.
 
-use epistat_core::{Acceptances, Diagnostics};
+use epistat_core::{Acceptances, Diagnostics, FitError, Table, WeightKind};
 use std::collections::{BTreeMap, BTreeSet};
 
 use epistat_core::{Covariance, Estimate, EventStudy, Level};
@@ -103,6 +103,8 @@ use epistat_stats::sum::compensated;
 /// The cohorts that serve as controls besides the never treated.
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum SunabControl {
     /// The never treated and the cohorts without a row from their first
     /// treated period on, as `sunab` by default.
@@ -117,6 +119,8 @@ pub enum SunabControl {
 /// A relative period left out of the interactions.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum SunabReference {
     /// This relative period.
     Period(i64),
@@ -129,6 +133,8 @@ pub enum SunabReference {
 /// The binning of the relative periods (`bin.rel` of `sunab`).
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum SunabBins {
     /// None.
     #[default]
@@ -155,37 +161,36 @@ impl SunabBins {
     }
 }
 
-/// The options of [`fit`], with the defaults of `sunab`.
-#[derive(Clone, Debug, PartialEq)]
-pub struct SunabOptions {
-    /// The control cohorts; by default the never treated.
-    pub control: SunabControl,
-    /// The relative periods left out (`ref.p`); by default -1.
-    pub references: Vec<SunabReference>,
-    /// The binning of the relative periods; by default none.
-    pub bins: SunabBins,
-    /// The demeaning, `fixef.tol` and `fixef.iter` of `feols`.
-    pub absorb: Absorb,
-    /// The small-sample correction of the covariance, `ssc` of `feols`.
-    pub ssc: Ssc,
-    /// The level of the intervals.
-    pub level: Level,
-}
-
-impl SunabOptions {
-    /// The options with the comparison group `control`, which defines the
-    /// estimate and so has no default, and `fixest::sunab`'s defaults
-    /// otherwise.
-    #[must_use]
-    pub fn new(control: SunabControl) -> Self {
-        Self {
-            control,
-            references: vec![SunabReference::Period(-1)],
-            bins: SunabBins::None,
-            absorb: Absorb::new(),
-            ssc: Ssc::new(),
-            level: Level::default(),
+panel_spec! {
+    /// The interaction-weighted event study of Sun and Abraham, as
+    /// `fixest::feols(y ~ sunab(g, t) | id + t)` fits it, with the
+    /// covariance clustered by the cluster role, or by unit without one.
+    /// The comparison cohorts define the estimate, so
+    /// [`new`](Self::new) takes them.
+    ///
+    /// [`fit`](Self::fit) reads the columns its roles name from a table, one
+    /// row per unit and period, and sorts them by unit and period;
+    /// [`fit_panel`](Self::fit_panel) takes a [`StaggeredPanel`] and ignores
+    /// the roles.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct Sunab {
+        required {
+            /// The control cohorts besides the never treated.
+            control / get_control: SunabControl, r "ref.c";
         }
+        optional {
+            /// The relative periods left out; by default -1.
+            references / get_references: Vec<SunabReference> = vec![SunabReference::Period(-1)], r "ref.p";
+            /// The binning of the relative periods; by default none.
+            bins / get_bins: SunabBins = SunabBins::None, r "bin.rel";
+            /// The demeaning, `fixef.tol` and `fixef.iter` of `feols`.
+            absorb / get_absorb: Absorb = Absorb::new(), r "fixef.tol";
+            /// The small-sample correction of the covariance.
+            ssc / get_ssc: Ssc = Ssc::new(), r "ssc";
+            /// The level of the intervals.
+            level / get_level: Level = Level::P95, r "level";
+        }
+        weights: WeightKind::Prior, "The column of the prior weights of the regression, `feols`'s `weights`.";
     }
 }
 
@@ -276,6 +281,8 @@ pub struct SunabFit {
     /// with [`SunabControl::LastTreated`], those from the last cohort's first
     /// treated period on.
     pub excluded_rows: usize,
+    /// The names of the covariates, as the coefficient table names them.
+    pub(crate) covariate_names: Vec<String>,
     /// The level of the intervals.
     pub(crate) level: Level,
     /// How the fit was reached.
@@ -360,16 +367,35 @@ fn cohort_rows(
     Ok(seen)
 }
 
-/// Fits the interaction-weighted event study of `options` to `panel`, with
-/// the covariance clustered by the panel's clusters, or by unit when it has
-/// none. See the module documentation.
-///
-/// # Errors
-///
-/// [`Error::Bins`] for unusable bins, [`Error::NoTreatment`] for no
-/// indicator, [`Error::Periods`] for periods out of range, and [`Error::Glm`]
-/// for the errors of the fit.
-pub fn fit(panel: &StaggeredPanel<'_>, options: &SunabOptions) -> Result<SunabFit, Error> {
+impl Sunab {
+    /// The event study of the columns of `table` that the roles name.
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Failed`] with [`Error::Input`] for a role that is not
+    /// set, a column that is missing, of the wrong kind or null where it may
+    /// not be, and the checks of [`StaggeredPanel`]; otherwise as
+    /// [`fit_panel`](Self::fit_panel).
+    pub fn fit(&self, table: &Table<'_>) -> Result<SunabFit, FitError<SunabFit, Error>> {
+        let bound = self.bind(table)?;
+        self.fit_panel(&bound.view()?)
+    }
+
+    /// The event study of `panel`; the roles are not read.
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Failed`] with [`Error::Bins`] for unusable bins,
+    /// [`Error::NoTreatment`] for no indicator, [`Error::Periods`] for
+    /// periods out of range, [`Error::Unsupported`] for repeated
+    /// cross-sections and [`Error::Glm`] for the errors of the fit.
+    pub fn fit_panel(&self, panel: &StaggeredPanel<'_>) -> Result<SunabFit, FitError<SunabFit, Error>> {
+        Ok(estimate(panel, self)?)
+    }
+}
+
+/// The event study of `options` on `panel`.
+fn estimate(panel: &StaggeredPanel<'_>, options: &Sunab) -> Result<SunabFit, Error> {
     let n = panel.len();
     match options.bins {
         SunabBins::Clamp { lo, hi } if lo > hi => return Err(Error::Bins),
@@ -659,6 +685,7 @@ pub fn fit(panel: &StaggeredPanel<'_>, options: &SunabOptions) -> Result<SunabFi
     let covariate_coefficients = (k_cells..p).map(coefficient).collect();
 
     Ok(SunabFit {
+        covariate_names: fe_output::covariate_names(panel),
         level: options.level,
         diagnostics: Diagnostics::new(Acceptances::none()),
         table,

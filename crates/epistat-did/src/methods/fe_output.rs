@@ -240,7 +240,11 @@ pub(crate) fn relative_period_name(period: Option<i64>) -> String {
     period.map_or_else(|| "treated".to_owned(), |r| format!("rel({r})"))
 }
 
-/// The names `x0`, `x1`, ... of `n` covariates.
-pub(crate) fn covariate_names(n: usize) -> impl Iterator<Item = String> {
-    (0..n).map(|k| format!("x{k}"))
+/// The names of the panel's covariates: those the panel was given, or
+/// `x0`, `x1`, ...
+pub(crate) fn covariate_names(panel: &crate::methods::staggered::StaggeredPanel<'_>) -> Vec<String> {
+    let n = panel.covariates().map_or(0, |x| x.ncols());
+    panel
+        .covariate_names()
+        .map_or_else(|| (0..n).map(|k| format!("x{k}")).collect(), <[String]>::to_vec)
 }

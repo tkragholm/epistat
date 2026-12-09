@@ -270,12 +270,12 @@ pub use methods::dcdh::{
 pub use methods::did_cc;
 pub use methods::etwfe;
 pub use methods::etwfe::{
-    EtwfeCoefficient, EtwfeControl, EtwfeEffect, EtwfeEffects, EtwfeFamily, EtwfeFit, EtwfeOptions,
+    EtwfeCoefficient, EtwfeControl, EtwfeEffect, EtwfeEffects, EtwfeFamily, Etwfe, EtwfeFit,
     EtwfeTerm, EtwfeType, EtwfeVcov,
 };
 pub use methods::imputation;
 pub use methods::imputation::{
-    Imputation, ImputationEffect, ImputationOptions, ImputationPretrends, ImputationTarget,
+    Imputation, ImputationEffect, ImputationFit, ImputationPretrends, ImputationTarget,
     ImputationTerm, PretrendTerm, Pretrends,
 };
 pub use methods::missing;
@@ -292,7 +292,7 @@ pub use methods::missing::{
 pub use methods::staggered::{StaggeredPanel, StaggeredPanelBuilder, StaggeredPanelData};
 pub use methods::sunab;
 pub use methods::sunab::{
-    SunabAggregate, SunabBins, SunabCell, SunabControl, SunabFit, SunabOptions, SunabReference,
+    SunabAggregate, SunabBins, SunabCell, SunabControl, Sunab, SunabFit, SunabReference,
     SunabTerm,
 };
 pub use methods::synthdid;
@@ -302,11 +302,11 @@ pub use methods::synthdid::{
 };
 pub use methods::triple_did;
 pub use methods::twfe;
-pub use methods::twfe::{TwfeFit, TwfeOptions, TwfeSpec, TwfeTerm};
+pub use methods::twfe::{Twfe, TwfeFit, TwfeForm, TwfeTerm};
 pub use methods::two_period;
 pub use methods::two_period::{TwoPeriodData, TwoPeriodDataBuilder};
 pub use methods::two_stage;
-pub use methods::two_stage::{TwoStage, TwoStageOptions, TwoStageSpec, TwoStageTerm};
+pub use methods::two_stage::{TwoStage, TwoStageFit, TwoStageForm, TwoStageTerm};
 
 // Types of other crates that the public signatures name, so that a caller
 // needs no second dependency, and no second version of one, to use them.
@@ -340,9 +340,9 @@ pub mod prelude {
         Inference,
     };
     pub use crate::{
-        DcdhOptions, EtwfeOptions, ImputationOptions, MissingData, MissingOptions, StaggeredPanel,
-        StaggeredPanelBuilder, SunabOptions, SwitchingPanel, SynthDidOptions, TwfeOptions,
-        TwfeSpec, TwoPeriodData, TwoPeriodDataBuilder, TwoStageOptions, bacon, cohort, continuous,
+        DcdhOptions, Etwfe, Imputation, MissingData, MissingOptions, StaggeredPanel,
+        StaggeredPanelBuilder, Sunab, SwitchingPanel, SynthDidOptions, Twfe, TwfeForm,
+        TwoPeriodData, TwoPeriodDataBuilder, TwoStage, bacon, cohort, continuous,
         dcdh, did_cc, etwfe, imputation, missing, sunab, synthdid, triple_did, twfe, two_period,
         two_stage,
     };

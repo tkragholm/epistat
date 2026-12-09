@@ -38,7 +38,7 @@
 //! [`epistat_glm::absorb`] and the regression is fitted by
 //! [`epistat_glm::feols`], so the cost is linear in the rows at a fixed
 //! number of cells and covariates. The covariance is the one
-//! [`EtwfeOptions::vcov`] names, clustered by the panel's clusters or by unit
+//! [`Etwfe::vcov`] names, clustered by the panel's clusters or by unit
 //! when it has none; `fixest`'s default, which `etwfe` keeps, is iid. The
 //! intervals and p-values of the coefficients use the t distribution, with
 //! `G - 1` degrees of freedom for a clustered covariance and `n - K`
@@ -75,7 +75,7 @@
 //! average effect is `J psi_u`. [`Influence::variance`] over unit clusters
 //! gives the unit-clustered covariance without the factor `(n - 1)/(n - K)`,
 //! under the [`ClusterRule`](epistat_inference::ClusterRule) of the factor
-//! `G/(G - 1)` of [`EtwfeOptions::ssc`].
+//! `G/(G - 1)` of [`Etwfe::ssc`].
 //!
 //! # Nonlinear models
 //!
@@ -164,7 +164,7 @@
 
 mod glm;
 
-use epistat_core::{Acceptances, Diagnostics};
+use epistat_core::{Acceptances, Diagnostics, FitError, FitPolicy, Table, WeightKind};
 use std::collections::BTreeSet;
 
 use epistat_core::{Covariance, Estimate, Level};
@@ -172,7 +172,7 @@ use epistat_glm::{Absorb, Feols, FixedEffects, Singletons, Ssc, Vcov};
 use epistat_inference::Influence;
 use epistat_linalg::Mat;
 
-use crate::error::Error;
+use crate::error::{Error, ORIGIN};
 use crate::methods::fe_output::TableSpec;
 use crate::methods::fe_output::{self, Reference};
 use crate::methods::staggered::StaggeredPanel;
@@ -182,6 +182,8 @@ use epistat_stats::sum::compensated;
 /// The family of the regression, each with its canonical link.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum EtwfeFamily {
     /// The linear model with absorbed fixed effects, `etwfe`'s default.
     #[default]
@@ -195,6 +197,8 @@ pub enum EtwfeFamily {
 /// The controls of the regression.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum EtwfeControl {
     /// The untreated rows of every cohort (`cgroup = "notyet"`), `etwfe`'s
     /// default.
@@ -206,6 +210,8 @@ pub enum EtwfeControl {
 /// The fixed effects besides the periods.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum EtwfeEffects {
     /// One per cohort, `etwfe`'s default.
     #[default]
@@ -217,6 +223,8 @@ pub enum EtwfeEffects {
 /// The covariance of the coefficients.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum EtwfeVcov {
     /// Homoskedastic (`vcov = "iid"`), `fixest`'s default here.
     #[default]
@@ -227,52 +235,53 @@ pub enum EtwfeVcov {
     Clustered,
 }
 
-/// The options of [`fit`], with the defaults of `etwfe` and of
-/// `fixest::feols` and `feglm`.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct EtwfeOptions {
-    /// The family; by default the linear model.
-    pub family: EtwfeFamily,
-    /// The controls; by default the not yet treated.
-    pub control: EtwfeControl,
-    /// The fixed effects; by default the cohorts. The Poisson and logit
-    /// models take cohort effects only.
-    pub effects: EtwfeEffects,
-    /// The covariance of the coefficients, from which the standard errors of
-    /// the average effects follow; by default iid.
-    pub vcov: EtwfeVcov,
-    /// The small-sample correction of the covariance, `ssc` of `fixest`; for
-    /// the Poisson and logit models only `k_adj` and `g_adj` apply, as they
-    /// have no fixed effects.
-    pub ssc: Ssc,
-    /// The demeaning of the linear model, `fixef.tol` and `fixef.iter`.
-    pub absorb: Absorb,
-    /// The convergence tolerance of the deviance of the Poisson and logit
-    /// models, `glm.tol` of `feglm`; by default `1e-8`.
-    pub tolerance: f64,
-    /// The largest number of iterations of the Poisson and logit models,
-    /// `glm.iter`; by default 25.
-    pub max_iterations: usize,
-    /// The level of the intervals.
-    pub level: Level,
-}
-
-impl EtwfeOptions {
-    /// The options with the comparison group `control`, which defines the
-    /// estimate and so has no default, and `etwfe`'s defaults otherwise.
-    #[must_use]
-    pub fn new(control: EtwfeControl) -> Self {
-        Self {
-            family: EtwfeFamily::Gaussian,
-            control,
-            effects: EtwfeEffects::Cohort,
-            vcov: EtwfeVcov::Iid,
-            ssc: Ssc::new(),
-            absorb: Absorb::new(),
-            tolerance: 1e-8,
-            max_iterations: 25,
-            level: Level::default(),
+panel_spec! {
+    /// Wooldridge's extended two-way fixed-effects regression and its
+    /// average effects, as `etwfe::etwfe` and `etwfe::emfx` compute them,
+    /// with the defaults of `etwfe` and of `fixest::feols` and `feglm`. The
+    /// controls define the estimate, so [`new`](Self::new) takes them.
+    ///
+    /// [`fit`](Self::fit) reads the columns its roles name from a table, one
+    /// row per unit and period, and sorts them by unit and period;
+    /// [`fit_panel`](Self::fit_panel) takes a [`StaggeredPanel`] and ignores
+    /// the roles. A Poisson or logit model that has not converged is refused
+    /// unless the fit policy accepts it.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct Etwfe {
+        required {
+            /// The controls.
+            control / get_control: EtwfeControl, r "cgroup";
         }
+        optional {
+            /// The family; by default the linear model.
+            family / get_family: EtwfeFamily = EtwfeFamily::Gaussian, r "family";
+            /// The fixed effects; by default the cohorts. The Poisson and
+            /// logit models take cohort effects only.
+            effects / get_effects: EtwfeEffects = EtwfeEffects::Cohort, r "ivar";
+            /// The covariance of the coefficients, from which the standard
+            /// errors of the average effects follow; by default iid.
+            vcov / get_vcov: EtwfeVcov = EtwfeVcov::Iid, r "vcov";
+            /// The small-sample correction of the covariance; for the
+            /// Poisson and logit models only `k_adj` and `g_adj` apply, as
+            /// they have no fixed effects.
+            ssc / get_ssc: Ssc = Ssc::new(), r "ssc";
+            /// The demeaning of the linear model, `fixef.tol` and
+            /// `fixef.iter`.
+            absorb / get_absorb: Absorb = Absorb::new(), r "fixef.tol";
+            /// The convergence tolerance of the deviance of the Poisson and
+            /// logit models; by default `1e-8`.
+            tolerance / get_tolerance: f64 = 1e-8, r "glm.tol";
+            /// The largest number of iterations of the Poisson and logit
+            /// models; by default 25.
+            max_iterations / get_max_iterations: usize = 25, r "glm.iter";
+            /// What the Poisson and logit fits accept. Strict, the default,
+            /// refuses a fit whose deviance has not converged within the
+            /// iterations, with the fit inside the error.
+            policy / get_policy: FitPolicy = FitPolicy::strict(), r _;
+            /// The level of the intervals.
+            level / get_level: Level = Level::P95, r _;
+        }
+        weights: WeightKind::Prior, "The column of the prior weights of the regression, `etwfe`'s `weights`.";
     }
 }
 
@@ -425,19 +434,41 @@ impl EtwfeFit {
     }
 }
 
-/// Fits the extended two-way fixed-effects regression of `options` to
-/// `panel` and its average effects. See the module documentation.
-///
-/// # Errors
-///
-/// [`Error::NoNeverTreated`] for never-treated controls without
-/// never-treated units, [`Error::NoTreatment`] for no treated cell,
-/// [`Error::Periods`] for periods out of range, [`Error::Unsupported`] for
-/// unit effects in a Poisson or logit model, and [`Error::Glm`] for the
-/// errors of the fit, among them
-/// [`epistat_glm::Error::Response`] for a response outside the family's
-/// support (its row that of the input row).
-pub fn fit(panel: &StaggeredPanel<'_>, options: &EtwfeOptions) -> Result<EtwfeFit, Error> {
+impl Etwfe {
+    /// The regression and its average effects of the columns of `table` that the roles name.
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Failed`] with [`Error::Input`] for a role that is not
+    /// set, a column that is missing, of the wrong kind or null where it may
+    /// not be, and the checks of [`StaggeredPanel`]; otherwise as
+    /// [`fit_panel`](Self::fit_panel).
+    pub fn fit(&self, table: &Table<'_>) -> Result<EtwfeFit, FitError<EtwfeFit, Error>> {
+        let bound = self.bind(table)?;
+        self.fit_panel(&bound.view()?)
+    }
+
+    /// The regression and its average effects of `panel`; the roles are not read.
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Refused`], with the fit, for a Poisson or logit model
+    /// that has not converged and a policy that does not accept it.
+    /// [`FitError::Failed`] with [`Error::NoNeverTreated`] for never-treated
+    /// controls without never-treated units, [`Error::NoTreatment`] for no
+    /// treated cell, [`Error::Periods`] for periods out of range,
+    /// [`Error::Unsupported`] for unit effects in a Poisson or logit model
+    /// and for repeated cross-sections, and [`Error::Glm`] for the errors of
+    /// the fit, among them [`epistat_glm::Error::Response`] for a response
+    /// outside the family's support (its row that of the input row).
+    pub fn fit_panel(&self, panel: &StaggeredPanel<'_>) -> Result<EtwfeFit, FitError<EtwfeFit, Error>> {
+        let fit = estimate(panel, self)?;
+        FitError::check(fit, ORIGIN)
+    }
+}
+
+/// The regression of `options` on `panel`.
+fn estimate(panel: &StaggeredPanel<'_>, options: &Etwfe) -> Result<EtwfeFit, Error> {
     match glm::model(options.family) {
         None => fit_linear(panel, options),
         Some(_) if options.effects == EtwfeEffects::Unit => Err(Error::Unsupported {
@@ -818,12 +849,12 @@ fn unit_codes(unit: &[u32], rows: &[usize]) -> (Vec<u32>, Vec<u32>) {
     (units, codes)
 }
 
-/// The linear model of [`fit`].
+/// The linear model of [`Etwfe::fit_panel`].
 #[expect(
     clippy::too_many_lines,
     reason = "one pass from the layout to the design, the fit and the averages"
 )]
-fn fit_linear(panel: &StaggeredPanel<'_>, options: &EtwfeOptions) -> Result<EtwfeFit, Error> {
+fn fit_linear(panel: &StaggeredPanel<'_>, options: &Etwfe) -> Result<EtwfeFit, Error> {
     let layout = Layout::new(panel, options.control)?;
     let n = layout.n();
     let p = layout.p;
@@ -1010,7 +1041,7 @@ fn fit_linear(panel: &StaggeredPanel<'_>, options: &EtwfeOptions) -> Result<Etwf
 
     Ok(EtwfeFit {
         level: options.level,
-        diagnostics: Diagnostics::new(Acceptances::none()),
+        diagnostics: Diagnostics::new(Acceptances::none().with_policy(options.policy)),
         table,
         coefficients,
         covariance: cov.matrix,

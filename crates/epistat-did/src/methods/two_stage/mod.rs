@@ -12,10 +12,10 @@
 //!    `y~_it = y_it - alpha^_i - lambda^_t - x_it' delta^`.
 //! 3. The second stage regresses `y~` on the treatment indicators by weighted
 //!    least squares over all rows, without an intercept: being treated
-//!    ([`TwoStageSpec::Static`], `i(treat, ref = 0)`), or one indicator per
+//!    ([`TwoStageForm::Static`], `i(treat, ref = 0)`), or one indicator per
 //!    period relative to treatment of the units ever treated, with the
 //!    reference periods and the never treated left out
-//!    ([`TwoStageSpec::EventStudy`], `i(rel, ref = c(-1, Inf))`). The
+//!    ([`TwoStageForm::EventStudy`], `i(rel, ref = c(-1, Inf))`). The
 //!    indicators are exclusive, so each coefficient is the weighted mean of
 //!    `y~` over its rows; an indicator without rows of positive weight has no
 //!    coefficient.
@@ -65,7 +65,7 @@
 //!    and efficient estimation. Rev Econ Stud. 2024;91(6):3253-85.
 //!    doi:10.1093/restud/rdae007
 
-use epistat_core::{Acceptances, Diagnostics};
+use epistat_core::{Acceptances, Diagnostics, FitError, Table, WeightKind};
 use std::collections::BTreeSet;
 
 use epistat_core::{Covariance, Estimate, Level};
@@ -73,6 +73,7 @@ use epistat_glm::{Absorb, Feols};
 use epistat_inference::{ClusterRule, Influence};
 
 use crate::error::Error;
+use crate::methods::bind::{in_table_order, table_rows};
 use crate::methods::fe_output::TableSpec;
 use crate::methods::fe_output::{self, Reference};
 use crate::methods::imputation::first_stage::{FirstStage, Projection, Projector};
@@ -85,7 +86,9 @@ use epistat_core::{EffectScale, VarianceKind};
 /// The second-stage indicators.
 #[non_exhaustive]
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub enum TwoStageSpec {
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+pub enum TwoStageForm {
     /// One indicator of being treated, `second_stage = ~ i(treat, ref =
     /// FALSE)`.
     #[default]
@@ -98,17 +101,32 @@ pub enum TwoStageSpec {
     },
 }
 
-/// The options of [`estimate`].
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct TwoStageOptions {
-    /// The second stage; by default the static effect.
-    pub spec: TwoStageSpec,
-    /// The demeaning of the first stage and of the variance's projections.
-    pub absorb: Absorb,
-    /// Whether to return the projections `z_i' Gamma` of each term.
-    pub keep_projections: bool,
-    /// The level of the intervals.
-    pub level: Level,
+panel_spec! {
+    /// The two-stage estimator of Gardner, as `did2s::did2s` computes it
+    /// with indicator second stages, with standard errors clustered by the
+    /// cluster role, or by unit without one.
+    ///
+    /// [`fit`](Self::fit) reads the columns its roles name from a table, one
+    /// row per unit and period, and sorts them by unit and period; the
+    /// per-row results are put back in the table's row order.
+    /// [`fit_panel`](Self::fit_panel) takes a [`StaggeredPanel`] and ignores
+    /// the roles, and its per-row results are in the panel's order.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct TwoStage {
+        required {}
+        optional {
+            /// The second stage; by default the static effect.
+            form / get_form: TwoStageForm = TwoStageForm::Static, r "second_stage";
+            /// The demeaning of the first stage and of the variance's
+            /// projections.
+            absorb / get_absorb: Absorb = Absorb::new(), r _;
+            /// Whether to return the projections `z_i' Gamma` of each term.
+            keep_projections / get_keep_projections: bool = false, r _;
+            /// The level of the intervals.
+            level / get_level: Level = Level::P95, r _;
+        }
+        weights: WeightKind::Prior, "The column of the prior weights, `weights`.";
+    }
 }
 
 /// One second-stage coefficient.
@@ -125,7 +143,7 @@ pub struct TwoStageTerm {
 /// The two-stage estimates.
 #[non_exhaustive]
 #[derive(Clone, Debug)]
-pub struct TwoStage {
+pub struct TwoStageFit {
     pub(crate) table: TableSpec,
     /// The coefficients, in increasing relative period.
     pub terms: Vec<TwoStageTerm>,
@@ -134,7 +152,7 @@ pub struct TwoStage {
     pub covariance: Covariance,
     /// The influence functions of the coefficients that are defined, one
     /// column each in their order with one value per unit in the estimation
-    /// in increasing code; `None` when none is. [`TwoStage::influence_of`]
+    /// in increasing code; `None` when none is. [`TwoStageFit::influence_of`]
     /// finds the column of a coefficient.
     pub influence: Option<Influence>,
     /// The units in the estimation.
@@ -152,9 +170,9 @@ pub struct TwoStage {
     /// The residualised outcome `y - y^(0)` of every row, `None` on dropped
     /// rows.
     pub residualised: Vec<Option<f64>>,
-    /// With [`TwoStageOptions::keep_projections`], `z_i' Gamma` of each term
-    /// on the untreated rows of the first stage, one value per input row and
-    /// zero elsewhere.
+    /// With [`TwoStage::keep_projections`], `z_i' Gamma` of each term
+    /// on the untreated rows of the first stage, one value per row of the
+    /// input and zero elsewhere.
     pub projections: Option<Vec<Vec<f64>>>,
     /// The level of the intervals.
     pub(crate) level: Level,
@@ -162,7 +180,7 @@ pub struct TwoStage {
     pub(crate) diagnostics: Diagnostics,
 }
 
-impl TwoStage {
+impl TwoStageFit {
     /// The influence function of coefficient `j`; `None` for an undefined
     /// coefficient or one out of range.
     #[must_use]
@@ -172,22 +190,56 @@ impl TwoStage {
     }
 }
 
-/// Estimates Gardner's two-stage estimator, with standard errors clustered by
-/// the panel's clusters, or by unit when it has none. See the module
-/// documentation.
-///
-/// # Errors
-///
-/// [`Error::Reference`] for a reference period that is not negative,
-/// [`Error::Periods`] for periods out of range, and [`Error::Glm`] for the
-/// errors of the first stage.
+impl TwoStage {
+    /// The two-stage estimates of the columns of `table` that the roles name.
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Failed`] with [`Error::Input`] for a role that is not
+    /// set, a column that is missing, of the wrong kind or null where it may
+    /// not be, and the checks of [`StaggeredPanel`]; otherwise as
+    /// [`fit_panel`](Self::fit_panel).
+    pub fn fit(&self, table: &Table<'_>) -> Result<TwoStageFit, FitError<TwoStageFit, Error>> {
+        let bound = self.bind(table)?;
+        let fit = estimate(&bound.view()?, self)?;
+        Ok(fit.in_table_order(&bound.rows))
+    }
+
+    /// The two-stage estimates of `panel`; the roles are not read.
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Failed`] with [`Error::Reference`] for a reference
+    /// period that is not negative, [`Error::Periods`] for periods out of
+    /// range, [`Error::Unsupported`] for repeated cross-sections, and
+    /// [`Error::Glm`] for the errors of the first stage.
+    pub fn fit_panel(&self, panel: &StaggeredPanel<'_>) -> Result<TwoStageFit, FitError<TwoStageFit, Error>> {
+        Ok(estimate(panel, self)?)
+    }
+}
+
+impl TwoStageFit {
+    /// The per-row results with panel row `i` at table row `rows[i]`.
+    fn in_table_order(mut self, rows: &[u32]) -> Self {
+        self.dropped_rows = table_rows(&self.dropped_rows, rows);
+        self.residualised = in_table_order(&self.residualised, rows);
+        if let Some(projections) = &mut self.projections {
+            for column in projections {
+                *column = in_table_order(column, rows);
+            }
+        }
+        self
+    }
+}
+
+/// The two-stage estimates of `options` on `panel`.
 #[expect(
     clippy::too_many_lines,
     reason = "one pass from the first stage to the second and its variance"
 )]
-pub fn estimate(panel: &StaggeredPanel<'_>, options: &TwoStageOptions) -> Result<TwoStage, Error> {
+fn estimate(panel: &StaggeredPanel<'_>, options: &TwoStage) -> Result<TwoStageFit, Error> {
     let n = panel.len();
-    if let TwoStageSpec::EventStudy { references } = &options.spec
+    if let TwoStageForm::EventStudy { references } = &options.form
         && let Some(&bad) = references.iter().find(|&&r| r >= 0)
     {
         return Err(Error::Reference(bad));
@@ -214,9 +266,9 @@ pub fn estimate(panel: &StaggeredPanel<'_>, options: &TwoStageOptions) -> Result
     let n_units = index.units.len();
 
     // The indicator of each row: its term, or None.
-    let periods: Vec<Option<i64>> = match &options.spec {
-        TwoStageSpec::Static => vec![None],
-        TwoStageSpec::EventStudy { references } => {
+    let periods: Vec<Option<i64>> = match &options.form {
+        TwoStageForm::Static => vec![None],
+        TwoStageForm::EventStudy { references } => {
             let set: BTreeSet<i64> = (0..n)
                 .filter(|&i| used[i] && stage.weight[i] > 0.0)
                 .filter_map(|i| prepared.event[i])
@@ -226,9 +278,9 @@ pub fn estimate(panel: &StaggeredPanel<'_>, options: &TwoStageOptions) -> Result
         }
     };
     let term_of = |i: usize| -> Option<usize> {
-        match options.spec {
-            TwoStageSpec::Static => stage.treated[i].then_some(0),
-            TwoStageSpec::EventStudy { .. } => {
+        match options.form {
+            TwoStageForm::Static => stage.treated[i].then_some(0),
+            TwoStageForm::EventStudy { .. } => {
                 let e = prepared.event[i]?;
                 periods.binary_search(&Some(e)).ok()
             }
@@ -329,7 +381,7 @@ pub fn estimate(panel: &StaggeredPanel<'_>, options: &TwoStageOptions) -> Result
             }),
         })
         .collect();
-    Ok(TwoStage {
+    Ok(TwoStageFit {
         level: options.level,
         diagnostics: Diagnostics::new(Acceptances::none()),
         table: TableSpec {

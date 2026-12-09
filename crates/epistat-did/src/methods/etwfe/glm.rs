@@ -11,7 +11,7 @@ use epistat_linalg::{MatRef, ROW_BLOCK};
 use rayon::prelude::*;
 
 use super::{
-    EtwfeCoefficient, EtwfeEffect, EtwfeFamily, EtwfeFit, EtwfeOptions, EtwfeTerm, EtwfeVcov,
+    Etwfe, EtwfeCoefficient, EtwfeEffect, EtwfeFamily, EtwfeFit, EtwfeTerm, EtwfeVcov,
     Layout, effect_influence, unit_codes,
 };
 use crate::error::Error;
@@ -222,7 +222,7 @@ const fn count(v: f64) -> usize {
     v as usize
 }
 
-/// The Poisson or logit model of [`fit`](super::fit), with cohort and
+/// The Poisson or logit model of [`Etwfe::fit_panel`], with cohort and
 /// period dummies, and its average effects on the scale of the mean.
 #[expect(
     clippy::too_many_lines,
@@ -230,7 +230,7 @@ const fn count(v: f64) -> usize {
 )]
 pub(super) fn fit(
     panel: &StaggeredPanel<'_>,
-    options: &EtwfeOptions,
+    options: &Etwfe,
     family: Family,
     link: Link,
 ) -> Result<EtwfeFit, Error> {
@@ -517,7 +517,7 @@ pub(super) fn fit(
 
     Ok(EtwfeFit {
         level: options.level,
-        diagnostics: Diagnostics::new(Acceptances::none())
+        diagnostics: Diagnostics::new(Acceptances::none().with_policy(options.policy))
             .with_convergence(fit.converged, fit.iterations),
         table: TableSpec {
             reference: Reference::Normal,
