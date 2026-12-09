@@ -125,7 +125,7 @@ use epistat_linalg::design::Terms;
 use epistat_linalg::{Attempt, Mat, MatRef, inverse, weighted_gram};
 
 use crate::aipw::{VarianceFunction, canonical};
-use crate::bind::Roles;
+use crate::bind::{Kept, Roles};
 use crate::counterfactual::Intervention;
 use crate::error::{Error, Model, Result, empty};
 use crate::ipw::treatment_weight;
@@ -135,6 +135,7 @@ use crate::shared::{
     influence, means_table, row_keys, rule,
 };
 use crate::stack::{Columns, Correction, corrected_influence, fit_influence, root_glm};
+use epistat_core::Role;
 
 /// The data of [`Gcomputation::fit_data`] and
 /// [`Gcomputation::fit_doubly_robust_data`].
@@ -254,6 +255,12 @@ epistat_core::spec! {
             /// The column of the clusters, whose influences are summed
             /// before the variance is formed.
             cluster / get_cluster: String as into, r "clusterid";
+            /// The column of subgroups: the means are standardised to the
+            /// population of the estimand within each level as well, from
+            /// the one outcome model fitted to every person, as `stdGlm`
+            /// with `subsetnew` for each level. Integers, text, a factor or
+            /// a bool; refused with the doubly robust forms.
+            by / get_by: String as into, r _;
         }
     }
 }
@@ -313,9 +320,18 @@ impl Gcomputation {
             terms,
             missing: self.missing,
         };
-        let kept = roles.kept(data, counts)?;
+        if self.by.is_some() && self.doubly_robust.is_some() {
+            return Err(Error::Unsupported {
+                what: "standardising within subgroups with the doubly robust forms",
+            }
+            .into());
+        }
+        let mut read = roles.columns();
+        read.extend(self.by.as_deref());
+        let kept = Kept::of(data, &read, self.missing, counts)?;
         let table = kept.table(data);
         let bound = roles.bind(table, kept.counts(counts))?;
+        let groups = self.by.as_deref().map(|name| Groups::read(table, name)).transpose()?;
         let arm = |value: bool| -> Result<Mat<f64>> {
             let counterfactual = Intervention::set(treatment, value).apply(table)?;
             bound.designs[0]
@@ -332,9 +348,13 @@ impl Gcomputation {
             weight: bound.case_weights()?,
             cluster: bound.cluster(),
         };
-        let mut fit = match self.doubly_robust {
-            Some(_) => self.fit_doubly_robust_data(&input, bound.designs[1].x())?,
-            None => self.fit_data(&input)?,
+        let mut fit = match (self.doubly_robust, &groups) {
+            (Some(_), _) => self.fit_doubly_robust_data(&input, bound.designs[1].x())?,
+            (None, Some(groups)) => {
+                let fit = gcomputation_glm(&input, self.family, &self.settings(), Some(groups))?;
+                self.finished(fit)
+            }
+            (None, None) => self.fit_data(&input)?,
         };
         fit.diagnostics = kept.record(fit.diagnostics);
         fit.rows = kept.rows().map(<[usize]>::to_vec);
@@ -401,7 +421,7 @@ impl Gcomputation {
         &self,
         input: &GcomputationInput<'_>,
     ) -> core::result::Result<GcomputationFit, FitError<GcomputationFit, Error>> {
-        let fit = gcomputation_glm(input, self.family, &self.settings())?;
+        let fit = gcomputation_glm(input, self.family, &self.settings(), None)?;
         Ok(self.finished(fit))
     }
 
@@ -482,9 +502,54 @@ pub struct GcomputationFit {
     diagnostics: Diagnostics,
     spec: Gcomputation,
     rows: Option<Vec<usize>>,
+    subgroups: Vec<Subgroup>,
+}
+
+/// The standardised means within one level of the subgroups of
+/// [`Gcomputation::by`].
+#[non_exhaustive]
+#[derive(Debug, Clone, PartialEq)]
+pub struct Subgroup {
+    level: String,
+    contrast: Contrast,
+    n: usize,
+}
+
+impl Subgroup {
+    /// The level, as the column holds it.
+    #[must_use]
+    pub fn level(&self) -> &str {
+        &self.level
+    }
+
+    /// The means within the level, their difference and their ratio, with
+    /// the standard errors of [`GcomputationFit::contrast`].
+    #[must_use]
+    pub const fn contrast(&self) -> &Contrast {
+        &self.contrast
+    }
+
+    /// The treated mean minus the control mean within the level.
+    #[must_use]
+    pub const fn difference(&self) -> &Estimate {
+        &self.contrast.difference
+    }
+
+    /// The number of persons of the level in the population of the
+    /// estimand with a positive weight.
+    #[must_use]
+    pub const fn n(&self) -> usize {
+        self.n
+    }
 }
 
 impl GcomputationFit {
+    /// The standardised means within each level of the subgroups, in the
+    /// natural order of the levels; empty without [`Gcomputation::by`].
+    #[must_use]
+    pub fn subgroups(&self) -> &[Subgroup] {
+        &self.subgroups
+    }
     /// The population of the means.
     #[must_use]
     pub const fn estimand(&self) -> &Estimand {
@@ -597,11 +662,21 @@ impl core::fmt::Display for GcomputationFit {
             }
         };
         let title = format!("{method}, {}", self.estimand);
-        crate::fitted::display_contrast(f, &title, &self.contrast, &self.diagnostics)
+        crate::fitted::display_contrast(f, &title, &self.contrast, &self.diagnostics)?;
+        for group in &self.subgroups {
+            writeln!(f)?;
+            writeln!(f, "Within {} = {} (n = {})", self.spec.by.as_deref().unwrap_or("by"), group.level, group.n)?;
+            match f.precision() {
+                Some(d) => write!(f, "{:.d$}", group.contrast)?,
+                None => write!(f, "{}", group.contrast)?,
+            }
+        }
+        Ok(())
     }
 }
 
 /// The checked data of an estimator.
+#[derive(Clone)]
 struct Prepared<'a> {
     input: &'a GcomputationInput<'a>,
     omega: Vec<f64>,
@@ -757,6 +832,7 @@ fn finish(
         // Replaced by the specification that fits it.
         spec: Gcomputation::new(opts.estimand, Family::Gaussian),
         rows: None,
+        subgroups: Vec::new(),
     })
 }
 
@@ -779,6 +855,7 @@ fn gcomputation_glm(
     input: &GcomputationInput<'_>,
     family: Family,
     opts: &Settings,
+    groups: Option<&Groups>,
 ) -> Result<GcomputationFit> {
     let p = prepare(input, family, opts)?;
     let (x1, x0) = (input.treated_design, input.control_design);
@@ -788,13 +865,82 @@ fn gcomputation_glm(
     let glm = root_glm(family, p.link).policy(opts.policy);
     let (fit, beta) = fit_glm(&glm, &data, model)?;
     let outcome = fit_influence(&fit, &data, model)?;
-    let s = standardise(&p, &fit, [x1, x0])?;
-    let columns = corrected_influence(
-        Mat::<f64>::identity(2, 2).as_ref(),
-        s.terms.as_ref(),
-        &[Correction::new(s.derivative.as_ref(), outcome.as_ref())],
-    );
-    finish(&p, &s, &columns, None, beta, None, opts)
+    let standardised = |p: &Prepared<'_>| -> Result<(Standardised, Columns)> {
+        let s = standardise(p, &fit, [x1, x0])?;
+        let columns = corrected_influence(
+            Mat::<f64>::identity(2, 2).as_ref(),
+            s.terms.as_ref(),
+            &[Correction::new(s.derivative.as_ref(), outcome.as_ref())],
+        );
+        Ok((s, columns))
+    };
+    let (s, columns) = standardised(&p)?;
+    let mut result = finish(&p, &s, &columns, None, beta, None, opts)?;
+    if let Some(groups) = groups {
+        check_len("by", groups.codes.len(), p.omega.len())?;
+        let n = p.omega.len();
+        let cluster = clusters(input.cluster, n)?;
+        for (code, level) in groups.labels.iter().enumerate() {
+            let target: Vec<f64> = (0..n)
+                .map(|i| if groups.codes[i] as usize == code { p.target[i] } else { 0.0 })
+                .collect();
+            let positive = (0..n).filter(|&i| p.omega[i] * target[i] > 0.0).count();
+            if positive == 0 {
+                return Err(Error::invalid_at(
+                    "by",
+                    code,
+                    "a level with no persons of positive weight in the population of the estimand",
+                ));
+            }
+            let within = Prepared { target, ..p.clone() };
+            let (s, columns) = standardised(&within)?;
+            let influence = influence(
+                [columns.column(0), columns.column(1)],
+                row_keys(0..n)?,
+                rule(input.cluster.is_some()),
+            )?;
+            let (contrast, _) =
+                contrast_and_covariance(s.theta, &influence, cluster.as_ref(), opts.level)?;
+            result.subgroups.push(Subgroup {
+                level: level.clone(),
+                contrast,
+                n: positive,
+            });
+        }
+    }
+    Ok(result)
+}
+
+/// The subgroup of each person, coded from 0, and the label of each code.
+struct Groups {
+    codes: Vec<u32>,
+    labels: Vec<String>,
+}
+
+impl Groups {
+    /// The subgroups in the column `name` of `table`, in the natural order
+    /// of their labels; a null is refused.
+    fn read(table: &Table<'_>, name: &str) -> Result<Self> {
+        let coded = Role::new("by", name).code(table, CodeOrder::Natural)?;
+        if let Some(row) = coded.codes().first_null() {
+            return Err(InputError::Missing {
+                role: "by",
+                name: name.to_owned(),
+                row,
+            }
+            .into());
+        }
+        let labels = (0..coded.n_codes())
+            .map(|code| {
+                let code = u32::try_from(code).expect("codes are u32");
+                coded.label(code).map_or_else(String::new, |label| label.to_string())
+            })
+            .collect();
+        Ok(Self {
+            codes: coded.codes().values().to_vec(),
+            labels,
+        })
+    }
 }
 
 /// The fitted logistic propensity model, its predictions and the influence

@@ -43,7 +43,7 @@ pub(crate) struct Bound<'t> {
 
 impl Roles<'_> {
     /// The columns the roles read.
-    fn columns(&self) -> Vec<&str> {
+    pub(crate) fn columns(&self) -> Vec<&str> {
         let mut columns: Vec<&str> = [self.outcome, self.treatment, self.cluster]
             .into_iter()
             .flatten()

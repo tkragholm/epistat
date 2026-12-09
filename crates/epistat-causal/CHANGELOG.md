@@ -12,6 +12,7 @@ Every specification reads a `Table` through named roles, `fit(&data)`, and keeps
 - `GFormula` reads bool baseline, time-varying and outcome columns as 0 and 1.
 - `GFormula` regimes take dynamic rules, `RegimeAction::Dynamic` with a `RegimeValue` for where a condition on the history holds and where it does not, as gfoRmula's dynamic interventions.
 - `CrossFit::new(folds, family)`, cross-fitted predictions from a table with the learners given to `fit`; its `CrossFitFit::input()` and `fold()` feed `Aipw::fit_predictions`, `Tmle::fit_predictions` and `Tmle::fit_cross_validated`. `cross_fit` stays in `engine` for designs built by hand.
+- `Gcomputation::by(column)` standardises within each level of a column as well, from the one outcome model, with the influence-function standard errors of the overall means (`stdGlm` with `subsetnew` per level); `GcomputationFit::subgroups()`.
 - `TmleSurvival::new(horizon_index)`: the interval form is the setter `interval`, read by the table door, which refuses a specification without it.
 
 ## [0.1.0] - unreleased
