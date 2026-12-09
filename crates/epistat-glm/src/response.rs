@@ -64,6 +64,7 @@
 //! 3. Newey WK, McFadden D. Large sample estimation and hypothesis testing.
 //!    In: Handbook of Econometrics, vol. 4. 1994. p. 2111-245.
 
+use epistat_core::propensity::Stabilisation;
 use epistat_core::{CaseWeights, InputError};
 use epistat_linalg::{Mat, MatRef};
 
@@ -78,8 +79,8 @@ pub const POSITIVITY: &str = "probability of being complete";
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct ResponseOptions {
     /// Whether the weights are multiplied by the weighted proportion of
-    /// complete persons.
-    pub stabilise: bool,
+    /// complete persons, [`Stabilisation::Marginal`].
+    pub stabilisation: Stabilisation,
 }
 
 /// A fitted logistic model of being complete, the weights of the complete
@@ -168,12 +169,12 @@ impl ResponseModel {
             }
             .into());
         }
-        let scale = if options.stabilise { pi } else { 1.0 };
+        let scale = if options.stabilisation == Stabilisation::Marginal { pi } else { 1.0 };
         let weights: Vec<f64> = (0..n)
             .map(|i| if complete[i] { scale / p[i] } else { 0.0 })
             .collect();
         let q = design.ncols();
-        let d = q + usize::from(options.stabilise);
+        let d = q + usize::from(options.stabilisation == Stabilisation::Marginal);
         let mut influence = Mat::<f64>::zeros(n, d);
         fit.checked(&data)?
             .influence_into(influence.as_mut().subcols_mut(0, q))?;
@@ -183,7 +184,7 @@ impl ResponseModel {
                 log_weight_gradient[(i, j)] = -(1.0 - p[i]) * design[(i, j)];
             }
         }
-        if options.stabilise {
+        if options.stabilisation == Stabilisation::Marginal {
             for i in 0..n {
                 influence[(i, q)] = s[i] * (r[i] - pi) / total;
                 if complete[i] {
@@ -198,7 +199,7 @@ impl ResponseModel {
             weights,
             sample_weight: s,
             complete: complete.to_vec(),
-            marginal: options.stabilise.then_some(pi),
+            marginal: (options.stabilisation == Stabilisation::Marginal).then_some(pi),
             influence,
             log_weight_gradient,
         })

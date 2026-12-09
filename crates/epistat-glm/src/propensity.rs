@@ -117,20 +117,7 @@ pub enum OptimalSubset {
     Alpha(f64),
 }
 
-/// Whether the weights are multiplied by the marginal probability of the
-/// arm, `stabilize` of `weightit`.
-#[non_exhaustive]
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
-pub enum Stabilisation {
-    /// The weights as the table of the module gives them.
-    #[default]
-    None,
-    /// The weights of the ATE times the share of the case weights in the
-    /// arm.
-    Marginal,
-}
+pub use epistat_core::propensity::Stabilisation;
 
 /// The summary of the weights of one arm, as `summary.weightit` reports it.
 #[non_exhaustive]
@@ -598,17 +585,6 @@ impl PropensityWeights {
     #[must_use]
     pub const fn model(&self) -> &GlmFit {
         &self.model
-    }
-
-    /// The coefficients $\hat\gamma$ of the propensity model, one per column
-    /// of the design.
-    #[must_use]
-    pub fn coefficients(&self) -> Vec<f64> {
-        self.model
-            .estimates()
-            .iter()
-            .map(|c| c.unwrap_or(f64::NAN))
-            .collect()
     }
 
     /// The design of the propensity model, one row per person.
