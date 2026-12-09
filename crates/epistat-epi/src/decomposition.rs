@@ -128,13 +128,14 @@
 //! 3. Efron B, Tibshirani RJ. An Introduction to the Bootstrap. New York:
 //!    Chapman & Hall; 1993.
 
-use epistat_core::{Bootstrap, Estimate, InputError, Level, Per, TimeUnit, check};
+use epistat_core::{Bootstrap, Estimate, InputError, Level, Per, Table, TimeUnit, check};
 use epistat_inference::bootstrap::{Replicated, cluster_totals};
 use epistat_stats::sum::exact;
 use epistat_stats::wald;
 
 use crate::Error;
 use crate::error::undefined;
+use crate::tables::numbers;
 use crate::rates::StrataPair;
 
 /// A gap split into its two parts.
@@ -189,6 +190,28 @@ impl Populations<'_> {
     }
 }
 
+impl<'a> Populations<'a> {
+    /// The populations of `table`, one row per stratum, borrowed: the `f64` columns of the same names as the fields.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Input`] for a column that is missing, not `f64` or null.
+    pub fn from_table(
+        table: &'a Table<'_>,
+        shares: &str,
+        rates: &str,
+        reference_shares: &str,
+        reference_rates: &str,
+    ) -> Result<Self, Error> {
+        Ok(Self {
+            shares: numbers(table, "shares", shares)?,
+            rates: numbers(table, "rates", rates)?,
+            reference_shares: numbers(table, "reference_shares", reference_shares)?,
+            reference_rates: numbers(table, "reference_rates", reference_rates)?,
+        })
+    }
+}
+
 /// Two populations whose strata need not be the same: in stratum `i`, A has
 /// the weight `weights[i]` and the mean rate `rates[i]`, and the reference B
 /// `reference_weights[i]` and `reference_rates[i]`. A weight of 0 means the
@@ -205,6 +228,28 @@ pub struct LevelRates<'a> {
     pub reference_rates: &'a [f64],
 }
 
+impl<'a> LevelRates<'a> {
+    /// The populations of `table`, one row per stratum, borrowed: the `f64` columns of the same names as the fields.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Input`] for a column that is missing, not `f64` or null.
+    pub fn from_table(
+        table: &'a Table<'_>,
+        weights: &str,
+        rates: &str,
+        reference_weights: &str,
+        reference_rates: &str,
+    ) -> Result<Self, Error> {
+        Ok(Self {
+            weights: numbers(table, "weights", weights)?,
+            rates: numbers(table, "rates", rates)?,
+            reference_weights: numbers(table, "reference_weights", reference_weights)?,
+            reference_rates: numbers(table, "reference_rates", reference_rates)?,
+        })
+    }
+}
+
 /// The shares of two populations and the variances of their rates, over the
 /// same strata, for [`kitagawa_variance`].
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -217,6 +262,28 @@ pub struct RateVariances<'a> {
     pub reference_shares: &'a [f64],
     /// The variance of B's rate in each stratum.
     pub reference_variances: &'a [f64],
+}
+
+impl<'a> RateVariances<'a> {
+    /// The shares and variances of `table`, one row per stratum, borrowed: the `f64` columns of the same names as the fields.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Input`] for a column that is missing, not `f64` or null.
+    pub fn from_table(
+        table: &'a Table<'_>,
+        shares: &str,
+        variances: &str,
+        reference_shares: &str,
+        reference_variances: &str,
+    ) -> Result<Self, Error> {
+        Ok(Self {
+            shares: numbers(table, "shares", shares)?,
+            variances: numbers(table, "variances", variances)?,
+            reference_shares: numbers(table, "reference_shares", reference_shares)?,
+            reference_variances: numbers(table, "reference_variances", reference_variances)?,
+        })
+    }
 }
 
 /// Four named columns, checked to be of one length with at least one row.
@@ -509,6 +576,28 @@ pub struct LevelTotals<'a> {
     pub reference_weights: &'a [f64],
     /// B's sum of weight times outcome in each stratum.
     pub reference_weighted_sums: &'a [f64],
+}
+
+impl<'a> LevelTotals<'a> {
+    /// The totals of `table`, one row per stratum, borrowed: the `f64` columns of the same names as the fields.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Input`] for a column that is missing, not `f64` or null.
+    pub fn from_table(
+        table: &'a Table<'_>,
+        weights: &str,
+        weighted_sums: &str,
+        reference_weights: &str,
+        reference_weighted_sums: &str,
+    ) -> Result<Self, Error> {
+        Ok(Self {
+            weights: numbers(table, "weights", weights)?,
+            weighted_sums: numbers(table, "weighted_sums", weighted_sums)?,
+            reference_weights: numbers(table, "reference_weights", reference_weights)?,
+            reference_weighted_sums: numbers(table, "reference_weighted_sums", reference_weighted_sums)?,
+        })
+    }
 }
 
 /// The mean rates of weighted sums: `sum / weight` where the weight is

@@ -157,7 +157,7 @@ use std::fmt;
 
 use crate::exact::binomial_two_sided;
 use crate::limits::interval;
-use epistat_core::{Estimate, Interval, Level, Per, Scale, TimeUnit, check};
+use epistat_core::{Estimate, Interval, Level, Per, Scale, Table, TimeUnit, check};
 use epistat_stats::dist::normal;
 use epistat_stats::dist::poisson::{self, Method};
 use epistat_stats::dist::{beta, chi_square, f};
@@ -381,6 +381,43 @@ pub struct Strata<'a> {
     pub events: &'a [f64],
     /// The person-time in each stratum.
     pub time: &'a [f64],
+}
+
+impl<'a> Strata<'a> {
+    /// The strata of `table`, one row each, borrowed: the `f64` columns
+    /// `events` and `time`.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Input`] for a column that is missing, not `f64` or null.
+    pub fn from_table(table: &'a Table<'_>, events: &str, time: &str) -> Result<Self, Error> {
+        Ok(Self {
+            events: crate::tables::numbers(table, "events", events)?,
+            time: crate::tables::numbers(table, "time", time)?,
+        })
+    }
+}
+
+impl<'a> StrataPair<'a> {
+    /// A group and its reference from the columns of one table, one row
+    /// per stratum, borrowed: the `f64` columns `events` and `time` of the
+    /// group and `reference_events` and `reference_time` of the reference.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Input`] for a column that is missing, not `f64` or null.
+    pub fn from_table(
+        table: &'a Table<'_>,
+        events: &str,
+        time: &str,
+        reference_events: &str,
+        reference_time: &str,
+    ) -> Result<Self, Error> {
+        Ok(Self {
+            group: Strata::from_table(table, events, time)?,
+            reference: Strata::from_table(table, reference_events, reference_time)?,
+        })
+    }
 }
 
 /// A group and its reference, each by stratum of the same standard.

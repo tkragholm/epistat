@@ -91,7 +91,8 @@ use std::fmt;
 
 use crate::exact::poisson_two_sided;
 use crate::limits::interval;
-use epistat_core::{Estimate, Level, Per, Scale, Test, TimeUnit, check};
+use epistat_core::role::Role;
+use epistat_core::{Estimate, Level, Per, Scale, Table, Test, TimeUnit, check};
 use epistat_stats::dist::chi_square::sf as chi_square_sf;
 use epistat_stats::dist::normal;
 use epistat_stats::dist::poisson::{self, Method};
@@ -134,6 +135,50 @@ pub struct SirStrata<'a> {
     pub observed: &'a [f64],
     /// The events expected in each stratum.
     pub expected: &'a [f64],
+}
+
+impl ObservedExpected {
+    /// The observed and the expected events of one cohort: the exact sums of
+    /// the numeric columns `observed` and `expected` of `table`, one value per
+    /// person or stratum.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Input`] for a column that is missing, not numeric or null,
+    /// for no rows, and for a value that is negative or not finite.
+    pub fn from_table(table: &Table<'_>, observed: &str, expected: &str) -> Result<Self, Error> {
+        let observed = Role::new("observed", observed).numeric(table)?;
+        let expected = Role::new("expected", expected).numeric(table)?;
+        crate::error::columns(&[
+            ("observed", observed.values().len()),
+            ("expected", expected.values().len()),
+        ])?;
+        crate::error::counts("observed", observed.values())?;
+        crate::error::counts("expected", expected.values())?;
+        Ok(Self {
+            observed: epistat_stats::sum::exact(observed.values().iter().copied()),
+            expected: epistat_stats::sum::exact(expected.values().iter().copied()),
+        })
+    }
+}
+
+impl<'a> SirStrata<'a> {
+    /// The strata of `table`, one row each, borrowed: the `f64` columns
+    /// `observed` and `expected`.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Input`] for a column that is missing, not `f64` or null.
+    pub fn from_table(
+        table: &'a Table<'_>,
+        observed: &str,
+        expected: &str,
+    ) -> Result<Self, Error> {
+        Ok(Self {
+            observed: crate::tables::numbers(table, "observed", observed)?,
+            expected: crate::tables::numbers(table, "expected", expected)?,
+        })
+    }
 }
 
 /// How the interval of an SIR is found.

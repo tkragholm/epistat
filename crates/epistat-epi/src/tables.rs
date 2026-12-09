@@ -28,7 +28,7 @@
 //! columns of a [`Table`] chosen by name, with every sum exact:
 //!
 //! ```
-//! use epistat_core::Table;
+//! use epistat_core::{InputError, Table};
 //! use epistat_epi::{Counts2x2, PersonTime, PersonTime2};
 //!
 //! let data = Table::builder()
@@ -47,11 +47,31 @@
 //! ```
 
 use epistat_core::role::Role;
-use epistat_core::Table;
+use epistat_core::{InputError, Table};
 use epistat_stats::sum;
 
 use crate::Error;
 use crate::error::{columns, counts};
+
+/// The values of the `f64` column `name` of `table`, borrowed, with no null.
+/// `role` names what the column is read as.
+pub(crate) fn numbers<'t>(
+    table: &'t Table<'_>,
+    role: &'static str,
+    name: &str,
+) -> Result<&'t [f64], Error> {
+    let column = table.f64(name)?;
+    if let Some(row) = column.first_null() {
+        return Err(InputError::Missing {
+            role,
+            name: name.to_owned(),
+            row,
+        }
+        .into());
+    }
+    Ok(column.values())
+}
+
 
 /// A 2 x 2 table of counts by exposure and outcome. Cells may be fractional,
 /// as in a table corrected for bias or a weighted one.
