@@ -17,7 +17,7 @@ pub struct DcdhBootstrapTerm {
     /// `l` for effect `l`, `-l` for placebo `l`, 0 for the average.
     pub relative_period: i64,
     /// The estimate on the data, with the standard deviation of the
-    /// replicates' estimates (`B - 1` in the denominator, over the
+    /// replicates' estimates ($B - 1$ in the denominator, over the $B$
     /// replicates that have one, `None` with fewer than two) as its standard
     /// error, the normal interval at the options' level and the normal
     /// p-value; `None` when the data give no estimate.
