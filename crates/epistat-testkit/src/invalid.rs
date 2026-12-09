@@ -227,7 +227,7 @@ where
     assert_input_error(label, || {
         call().map_err(|error| {
             assert_eq!(
-                error.code(),
+                error.code().as_str(),
                 code,
                 "{label}: error {error:?} has code {}, expected {code}",
                 error.code()
@@ -312,7 +312,7 @@ pub fn assert_rejects_bad_input_with_codes<T, E>(
 pub fn assert_codes_unique<E: Classify>(prefix: &str, errors: &[E]) {
     let mut seen: Vec<&'static str> = Vec::with_capacity(errors.len());
     for error in errors {
-        let code = error.code();
+        let code = error.code().as_str();
         let part = |s: &str| {
             !s.is_empty()
                 && s.bytes()
