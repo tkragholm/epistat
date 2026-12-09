@@ -290,12 +290,13 @@ panel_spec! {
             sparsify / get_sparsify: bool = true, r "sparsify";
             /// The standard error; by default none.
             variance / get_variance: SynthVariance = SynthVariance::None, r "method";
-            /// What the Frank-Wolfe runs accept. The default accepts a run
-            /// that stops at `max_iterations` with the objective still
-            /// falling, as `synthdid` does, and records it in the
-            /// diagnostics; [`FitPolicy::strict`] refuses it, with the fit
-            /// inside the error.
-            policy / get_policy: FitPolicy = FitPolicy::strict().accept_non_convergence(), r _;
+            /// What the Frank-Wolfe runs accept. [`FitPolicy::strict`], the
+            /// default, refuses a run that stops at `max_iterations` with
+            /// the objective still falling, with the fit inside the error.
+            /// `synthdid` stops there without a warning, which is common;
+            /// `FitPolicy::strict().accept_non_convergence()` accepts it as
+            /// `synthdid` does and records it in the diagnostics.
+            policy / get_policy: FitPolicy = FitPolicy::strict(), r _;
             /// The level of the normal intervals; by default 95%.
             level / get_level: Level = Level::P95, r _;
         }
