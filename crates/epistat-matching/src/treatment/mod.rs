@@ -1440,17 +1440,9 @@ impl Options {
             _ => {}
         }
         check_distance_values(&self.distance, "distance")?;
-        let reads_covariates = match self.method {
-            Method::Exact | Method::Cem(_) | Method::Cardinality(_) | Method::Genetic(_) => true,
-            Method::RandomEligible(_) => false,
-            _ => !matches!(self.distance, Distance::Score { .. } | Distance::Matrix(_)),
-        };
-        if !reads_covariates && self.covariates != Covariates::All {
-            return Err(Error::option(
-                "covariates",
-                "the distance and the method read no covariates; drop them",
-            ));
-        }
+        // Covariates that neither the distance nor the method reads, as with
+        // a given score, are the covariates of the balance tables, as the
+        // formula of `matchit()` is with a numeric `distance`.
         if let Covariates::Named(names) = &self.covariates
             && names.is_empty()
         {

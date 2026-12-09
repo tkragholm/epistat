@@ -88,10 +88,13 @@ epistat_core::spec! {
             /// and 1.
             treatment / get_treatment: String as into, r "formula";
             /// The covariates of the distance, main effects only, which the
-            /// propensity model fits under the default distance. Unset,
-            /// every column but the id, the treatment and the sampling
-            /// weights; an integer column must then be named with
-            /// [`Terms::numeric`] or [`Terms::factor`].
+            /// propensity model fits under the default distance. With a
+            /// given score or distance matrix they are not matched on and
+            /// are the covariates of the balance tables, as the formula of
+            /// `matchit()` is with a numeric `distance`. Unset, every column
+            /// but the id, the treatment and the sampling weights; an
+            /// integer column must then be named with [`Terms::numeric`] or
+            /// [`Terms::factor`].
             terms / get_terms: Terms as into, r "formula";
             /// Leave out the units outside the common support of the score.
             discard / get_discard: Discard, r "discard";
