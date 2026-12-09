@@ -2,75 +2,106 @@
 //! treatments that switch on and off and may take several values, as
 //! `DIDmultiplegtDYN::did_multiplegt_dyn` computes it.
 //!
+//! # Estimand
+//!
+//! Effect $l$ estimates the actual-versus-status-quo effect of reference 1:
+//! the weighted mean over the switchers of
+//! $\mathbb{E}[Y_{g,F_g-1+l} - Y_{g,F_g-1+l}(D_{g,1}, \dots, D_{g,1})]$, the
+//! outcome $l$ periods after the first switch against the outcome had the
+//! group kept its baseline treatment, under parallel trends among groups
+//! with the same baseline and no anticipation. The normalised effect
+//! divides it by the switchers' mean change in treatment. The average total
+//! effect is the effect per unit of treatment: the sum of the effects of
+//! the switchers' changes in treatment, current and lagged, over the sum of
+//! those changes.
+//!
 //! # Algorithm
 //!
-//! Each group `g` has the baseline treatment `D_g1`, its first observed one,
-//! and `F_g`, the first period in which its treatment differs from it
-//! (`T + 1` if it never does). A group switches in when its mean treatment
-//! from `F_g` to `T_g` is above `D_g1` and out when it is below. `T_g` is the
-//! last period in which some group with the same baseline (and stratum) has
-//! not yet switched, less one. The effect `l` periods after the first switch
-//! compares the switchers' outcome change from `F_g - 1` to `F_g - 1 + l`
-//! with that of the groups with the same baseline whose treatment has not
-//! changed by `F_g - 1 + l`:
+//! Each group $g$ has the baseline treatment $D_{g,1}$, its first observed
+//! one, and $F_g$, the first period in which its treatment differs from it
+//! ($T + 1$ if it never does). A group switches in ($S_g = 1$) when its mean
+//! treatment from $F_g$ to $T_g$ is above $D_{g,1}$ and out ($S_g = 0$) when
+//! it is below. $T_g$ is the last period in which some group with the same
+//! baseline (and stratum) has not yet switched, less one. The effect $l$
+//! periods after the first switch compares the switchers' outcome change
+//! from $F_g - 1$ to $F_g - 1 + l$ with that of the groups with the same
+//! baseline whose treatment has not changed by $F_g - 1 + l$:
 //!
-//! ```text
-//! DID_{+,l} = (1/N^1_l) sum_{g: S_g = 1, F_g - 1 + l <= T_g} N_{g,F_g-1+l}
-//!             [ (Y_{g,F_g-1+l} - Y_{g,F_g-1})
-//!               - sum_{g': D_g'1 = D_g1, F_g' > F_g-1+l} N_{g',F_g-1+l}
-//!                 (Y_{g',F_g-1+l} - Y_{g',F_g-1}) / N^c_{F_g-1+l,D_g1} ],
-//! ```
+//! $$
+//! \begin{aligned}
+//! \text{DID}_ {+,l} = \frac{1}{N^1_l} \sum_{g : S_g = 1,\ F_g - 1 + l \le T_g} N_{g,F_g-1+l}
+//! \Bigl[ & (Y_{g,F_g-1+l} - Y_{g,F_g-1}) \cr
+//! & - \sum_{g^{\prime} : D_{g^{\prime},1} = D_{g,1},\ F_{g^{\prime}} > F_g - 1 + l}
+//! \frac{N_{g^{\prime},F_g-1+l}}{N^c_{F_g-1+l,D_{g,1}}}
+//! (Y_{g^{\prime},F_g-1+l} - Y_{g^{\prime},F_g-1}) \Bigr],
+//! \end{aligned}
+//! $$
 //!
-//! `DID_{-,l}` the same for switchers out with the sign reversed, and
-//! `DID_l = (N^1_l DID_{+,l} + N^0_l DID_{-,l}) / (N^1_l + N^0_l)`, where
-//! `N_{g,t}` is the weight of a cell and `N^1_l`, `N^0_l` the weighted
+//! with $N^c_{t,d}$ the weighted number of groups with baseline $d$ not yet
+//! switched at $t$, $\text{DID}_ {-,l}$ the same for switchers out with the
+//! sign reversed, and
+//!
+//! $$
+//! \text{DID}_ l = \frac{N^1_l \thinspace \text{DID}_ {+,l} + N^0_l \thinspace \text{DID}_ {-,l}}{N^1_l + N^0_l},
+//! $$
+//!
+//! where $N_{g,t}$ is the weight of a cell and $N^1_l$, $N^0_l$ the weighted
 //! numbers of switchers in and out. As in the package, every sum is written
-//! as `DID_l = (1/G) sum_g U_{g,l}` over the `G` groups. Placebo `l` is the
-//! same with the difference `Y_{g,F_g-1-l} - Y_{g,F_g-1}` for the same
-//! switchers, among those observed then. The normalised effect divides
-//! `DID_l` by the switchers' mean of `sum_{k=0}^{l-1} |D_{g,F_g+k} - D_g1|`.
-//! The average total effect is
+//! as $\text{DID}_ l = \frac{1}{G} \sum_g U_{g,l}$ over the $G$ groups.
+//! Placebo $l$ is the same with the difference $Y_{g,F_g-1-l} - Y_{g,F_g-1}$
+//! for the same switchers, among those observed then. The normalised effect
+//! divides $\text{DID}_ l$ by the switchers' mean of
 //!
-//! ```text
-//! delta = sum_l w_l DID_l / sum_l w_l delta^D_l,
-//! ```
+//! $$
+//! \delta^D_{g,l} = (2 S_g - 1) \sum_{k=0}^{l-1} (D_{g,F_g+k} - D_{g,1}),
+//! $$
 //!
-//! with `w_l` the share of the switchers of effect `l` and `delta^D_l` the
-//! switchers' mean of `|D_{g,F_g-1+l} - D_g1|`, formed by direction and
-//! combined with the weight of each direction's denominator.
+//! the change in treatment in the direction of the switch, missing
+//! treatments left out, with the two directions' means combined in the
+//! proportions $N^1_l$ and $N^0_l$. The average total effect is
+//!
+//! $$
+//! \delta = \frac{\sum_l \bigl( N^1_l \thinspace \text{DID}_ {+,l} + N^0_l \thinspace \text{DID}_ {-,l} \bigr)}
+//! {\sum_l \bigl( N^1_l \thinspace \delta^{D,+}_ l + N^0_l \thinspace \delta^{D,-}_ l \bigr)},
+//! $$
+//!
+//! with $\delta^{D,+}_ l$ and $\delta^{D,-}_ l$ the means of
+//! $(2 S_g - 1)(D_{g,F_g-1+l} - D_{g,1})$ over the switchers in and out of
+//! effect $l$.
 //!
 //! With controls, every long difference of the outcome is first reduced by
-//! `theta_d' (X_{g,t} - X_{g,t-l})`, where `theta_d` is the coefficient of
-//! the weighted regression of first differences of the outcome on those of
-//! the controls with fixed effects of period, baseline and stratum, among
-//! the not-yet switchers with baseline `d`. With `trends_nonparam`, the
+//! $\theta_d^\top (X_{g,t} - X_{g,t-l})$, where $\theta_d$ is the coefficient
+//! of the weighted regression of first differences of the outcome on those
+//! of the controls with fixed effects of period, baseline and stratum, among
+//! the not-yet switchers with baseline $d$. With `trends_nonparam`, the
 //! comparison groups are further restricted to the switcher's stratum.
 //!
 //! # Options
 //!
 //! - `trends_lin` allows a linear trend specific to each group. Groups that
 //!   switch in the second period are dropped, the outcome and the controls
-//!   become first differences and the first period goes. Effect `l` is then
-//!   `sum_{k=1}^{l} DID_k` on the first differences, all `l` of them over
-//!   the switchers for which every one can be estimated, and its influence
-//!   function the same sum: for a switcher this is
-//!   `Y_{F_g-1+l} - Y_{F_g-1} - l (Y_{F_g-1} - Y_{F_g-2})` less the same for
+//!   become first differences and the first period goes. Effect $l$ is then
+//!   $\sum_{k=1}^{l} \text{DID}_ k$ on the first differences, all $l$ of them
+//!   over the switchers for which every one can be estimated, and its
+//!   influence function the same sum: for a switcher this is
+//!   $Y_{F_g-1+l} - Y_{F_g-1} - l (Y_{F_g-1} - Y_{F_g-2})$ less the same for
 //!   its controls. Placebos alike. There is no average total effect.
 //! - `same_switchers` keeps the switchers that have, at each of
-//!   `F_g - 1 + k` for `k = 1..=L`, a long difference and a control with one,
-//!   and `F_g - 1 + L <= T_g`. With `same_switchers_pl` the placebos further
-//!   need, at each `F_g - 1 - k` for `k = 1..=L_pl`, the difference
-//!   `Y_{F_g-1-k} - Y_{F_g-1}` and a control that has not switched by
-//!   `F_g - 1 - k`.
+//!   $F_g - 1 + k$ for $k = 1, \dots, L$, a long difference and a control
+//!   with one, and $F_g - 1 + L \le T_g$. With `same_switchers_pl` the
+//!   placebos further need, at each $F_g - 1 - k$ for
+//!   $k = 1, \dots, L_{\text{pl}}$, the difference $Y_{F_g-1-k} - Y_{F_g-1}$
+//!   and a control that has not switched by $F_g - 1 - k$.
 //! - `less_conservative_se` demeans a switcher's long difference in the
-//!   variance within its treatment path `(D_g1, F_g, D_{g,F_g}, ...,
-//!   D_{g,F_g-1+l})` when another group shares the path, else within
-//!   `(D_g1, F_g, D_{g,F_g})` when another group shares that, else within
-//!   `(D_g1, F_g)`, and the small-sample factor counts the switchers' cells.
-//!   The placebos keep the default cohorts, as in the package.
-//! - `continuous` with order `p` compares groups within the stratum whatever
-//!   their baseline, and adds the controls `1{t >= j} D_g1^k` for every
-//!   period `j` after the first and `k = 1..=p`: without a change of
+//!   variance within its treatment path
+//!   $(D_{g,1}, F_g, D_{g,F_g}, \dots, D_{g,F_g-1+l})$ when another group
+//!   shares the path, else within $(D_{g,1}, F_g, D_{g,F_g})$ when another
+//!   group shares that, else within $(D_{g,1}, F_g)$, and the small-sample
+//!   factor counts the switchers' cells. The placebos keep the default
+//!   cohorts, as in the package.
+//! - `continuous` with order $p$ compares groups within the stratum whatever
+//!   their baseline, and adds the controls $\mathbf{1}(t \ge j) D_{g,1}^k$
+//!   for every period $j$ after the first and $k = 1, \dots, p$: without a change of
 //!   treatment the outcome evolves as a polynomial in the baseline with
 //!   coefficients specific to each period. The switchers' cohorts use the
 //!   indicator of having switched times the direction of the switch, and
@@ -85,29 +116,33 @@
 //! # Variance
 //!
 //! The variance is that of the package's influence-function estimator. Each
-//! group's term `U^var_{g,l}` is `U_{g,l}` with every cell's long difference
-//! demeaned within its cohort (switchers by baseline, first-switch date,
-//! treatment at `F_g` and stratum; controls by baseline, period and
-//! stratum, or the union of the two when a cohort has one member) and
-//! scaled by `sqrt(n / (n - 1))` for a cohort of `n` groups or clusters.
-//! With controls, the term of the estimated `theta_d` is subtracted. Then
+//! group's term $U^{\text{var}}_ {g,l}$ is $U_{g,l}$ with every cell's long
+//! difference demeaned within its cohort (switchers by baseline,
+//! first-switch date, treatment at $F_g$ and stratum; controls by baseline,
+//! period and stratum, or the union of the two when a cohort has one
+//! member) and scaled by $\sqrt{n / (n - 1)}$ for a cohort of $n$ groups or
+//! clusters. With controls, the term of the estimated $\theta_d$ is
+//! subtracted. The terms of the two directions combine as the estimates do,
+//! and the normalised effect's are divided by its denominator. Then
 //!
-//! ```text
-//! se(DID_l)^2 = (1/G^2) sum_c (sum_{g in c} U^var_{g,l})^2
-//! ```
+//! $$
+//! \widehat{\operatorname{Var}}(\text{DID}_ l) = \frac{1}{G^2} \sum_c \Bigl( \sum_{g \in c} U^{\text{var}}_ {g,l} \Bigr)^2
+//! $$
 //!
-//! over the clusters `c` (the groups without clustering), without centring.
+//! over the clusters $c$ (the groups without clustering), without centring.
 //! The covariance of two estimates is the same sum of products, which gives
 //! the joint tests that all effects, or all placebos, are zero and that the
-//! effects are equal. The intervals are `estimate +- z se`, with
-//! `z = qnorm(0.5 ci_level + 0.5)`, and the p-values `2 Phi(-|estimate / se|)`.
+//! effects are equal. The intervals are $\hat\delta \pm z \thinspace \mathrm{se}$
+//! with $z = \Phi^{-1}(0.5 \thinspace \text{level} + 0.5)$, and the p-values
+//! $2 \Phi(-\lvert \hat\delta / \mathrm{se} \rvert)$.
 //!
-//! [`DcdhFit::influence`] holds `psi_g = G U^var_{g,l}`, normalised like the
-//! estimate, on the per-unit scale of [`epistat_inference::Influence`]
-//! under [`ClusterRule::NoSmallSample`]. [`Influence::variance`] centres the
-//! cluster sums and the package does not, so the two agree when the values
-//! sum to zero. Without clusters the reported variance is the centred one
-//! plus `(sum_g psi_g)^2 / G^3`.
+//! [`DcdhFit::influence`] holds $\psi_g = U^{\text{var}}_ {g,l}$ of each
+//! group, normalised like the estimate, on the per-unit scale of
+//! [`epistat_inference::Influence`] under [`ClusterRule::NoSmallSample`], so
+//! that the reported variance is $\sum_c (\sum_{g \in c} \psi_g)^2 / G^2$.
+//! [`Influence::variance`] centres the cluster sums and the package does
+//! not, so the two agree when the values sum to zero. Without clusters the
+//! reported variance is the centred one plus $(\sum_g \psi_g)^2 / G^3$.
 //!
 //! # The package's versions, and where this departs from them
 //!
@@ -116,8 +151,8 @@
 //! not on CRAN. The two releases compute the same numbers on these options
 //! except where 2.4.0 changed a rule, and there this module follows 2.4.0:
 //!
-//! - The variance term of `theta_d` scales the inverse of the controls' Gram
-//!   matrix by the sum of `N_gt` over the not-yet switchers of baseline `d`
+//! - The variance term of $\theta_d$ scales the inverse of the controls' Gram
+//!   matrix by the sum of $N_{g,t}$ over the not-yet switchers of baseline $d$
 //!   that enter its regression. 2.2.0 sums over all groups and baselines,
 //!   which changes the standard errors with controls and more than one
 //!   baseline treatment.
@@ -129,7 +164,8 @@
 //!
 //! It departs from both releases in these points:
 //!
-//! - The covariance matrix is `sum_c psi_c psi_c' / G^2`. The package's
+//! - The covariance matrix is $\sum_c \psi_c \psi_c^\top / G^2$, with
+//!   $\psi_c$ the vector of the cluster's sums. The package's
 //!   `coef$vcov` takes the first group's term for every group off the
 //!   diagonal, so its covariances are wrong; its joint tests form them
 //!   correctly, and agree with these.
@@ -141,7 +177,7 @@
 //! - The input is one row per group and period; the package averages
 //!   duplicate rows. The stratum and the cluster must be constant within a
 //!   group. The package leaves the stratum missing in the cells its
-//!   balancing adds, which changes `T_g` with `trends_nonparam` on an
+//!   balancing adds, which changes $T_g$ with `trends_nonparam` on an
 //!   unbalanced panel; here those cells take their group's stratum.
 //! - Controls that are collinear among the not-yet switchers of a baseline,
 //!   or a baseline whose groups share one first-switch date, are an error;
@@ -169,7 +205,7 @@
 //!   one baseline, in that period) is left out, as the package's
 //!   generalised inverse leaves it out; other collinear controls are an
 //!   error.
-//! - `predict_het` needs the outcome at `F_g - 2` to decide which dimensions
+//! - `predict_het` needs the outcome at $F_g - 2$ to decide which dimensions
 //!   of the cells vary only with `trends_lin`; the package always does
 //!   (`!is.null(trends_lin)` is always true). A switcher alone in its cell
 //!   adds nothing to the HC2 covariance, where the package gives NaN, and
@@ -200,7 +236,7 @@
 //! periods for each effect and placebo, times the number of controls, with
 //! one sort for the cluster counts. `same_switchers` adds a pass per effect
 //! and placebo, `trends_lin` runs `L` passes of up to `L` effects, and
-//! `average_time_periods` counts controls over pairs of periods, `T^2` per
+//! `average_time_periods` counts controls over pairs of periods, $T^2$ per
 //! group. Nothing is parallel except the bootstrap's replicates, which do
 //! not share draws, so the results do not depend on the number of
 //! threads.
@@ -592,7 +628,7 @@ impl DcdhFit {
         &self.effects
     }
 
-    /// Placebos `1..=L_pl`.
+    /// Placebos $1, \dots, L_{\text{pl}}$.
     #[must_use]
     pub fn placebos(&self) -> &[DcdhTerm] {
         &self.placebos
@@ -642,8 +678,9 @@ impl DcdhFit {
         &self.placebo_normalization
     }
 
-    /// Average number of periods over which an effect accumulates
-    /// (`delta_D_avg_total`); `None` with `trends_lin`.
+    /// Average number of periods over which an effect accumulates, the
+    /// package's average of the total effect's horizons; `None` with
+    /// `trends_lin`.
     #[must_use]
     pub const fn delta_d_avg_total(&self) -> Option<f64> {
         self.delta_d_avg_total
@@ -721,7 +758,7 @@ impl DcdhFit {
 }
 
 /// The `average_time_periods` output: over the switchers' changes in treatment
-/// at `F_g + k`, the mean of `M_g - k`, the number of periods from `F_g + k`
+/// at $F_g + k$, the mean of $M_g - k$, the number of periods from $F_g + k$
 /// to the last effect the switcher contributes to, weighted by the size of
 /// the change.
 #[non_exhaustive]
@@ -1377,8 +1414,16 @@ fn expand(panel: &Panel, psi: &[f64]) -> Vec<f64> {
     out
 }
 
-/// `delta_D_avg_total`: over the switchers' cells `F_g - 1 + j`, the mean of
-/// `min(L, T_g - F_g + 1) - j + 1` weighted by the change in treatment.
+/// The package's average of the total effect's horizons: over the
+/// switchers' cells $F_g - 1 + j$ of effects $j = 1, \dots, L$,
+///
+/// $$
+/// \frac{\sum_{(g,j)} \delta_{g,j} \thinspace \bigl( \min(L, T_g - F_g + 1) - j + 1 \bigr)}{\sum_{(g,j)} \delta_{g,j}},
+/// \qquad \delta_{g,j} = (2 S_g - 1)(D_{g,F_g-1+j} - D_{g,1}),
+/// $$
+///
+/// unweighted by the cells' weights, a cell with a zero or missing change
+/// left out.
 #[expect(
     clippy::needless_range_loop,
     reason = "a cell's index also gives its group"
