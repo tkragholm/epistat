@@ -97,10 +97,10 @@
 //!     }
 //! }
 //! let table = Table::builder()
-//!     .i64("id", unit)
-//!     .i64("year", period)
-//!     .i64("first_treat", cohort.as_slice())
-//!     .f64("y", y)
+//!     .col("id", unit)
+//!     .col("year", period)
+//!     .col("first_treat", cohort.as_slice())
+//!     .col("y", y)
 //!     .build()?;
 //! let fit = AttGt::new(Comparison::NeverTreated)
 //!     .unit("id")
@@ -110,7 +110,7 @@
 //!     .base_period(BasePeriod::Universal)
 //!     .fit(&table)?;
 //! let dynamic = fit.aggregate(&Aggregation::dynamic())?;
-//! assert!((dynamic.overall.unwrap().estimate.estimate - 2.0).abs() < 1e-12);
+//! assert!((dynamic.overall().unwrap().estimate - 2.0).abs() < 1e-12);
 //! let study = fit.event_study(&Aggregation::dynamic())?;
 //! assert_eq!(study.reference(), -1);
 //! # Ok::<(), Box<dyn std::error::Error>>(())

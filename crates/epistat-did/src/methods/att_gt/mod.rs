@@ -344,27 +344,27 @@ epistat_core::spec! {
         }
         maybe {
             /// The column of the unit; unset for repeated cross-sections.
-            unit / get_unit: String, r "idname";
+            unit / get_unit: String as into, r "idname";
             /// The column of the period, integers or dates.
-            period / get_period: String, r "tname";
+            period / get_period: String as into, r "tname";
             /// The column of the period each unit is first treated, null for
             /// never treated, constant within a unit.
-            first_treated / get_first_treated: String, r "gname";
+            first_treated / get_first_treated: String as into, r "gname";
             /// The column of the outcome.
-            outcome / get_outcome: String, r "yname";
+            outcome / get_outcome: String as into, r "yname";
             /// The covariates, read at the earlier period of each cell; the
             /// estimator adds the intercept.
-            covariates / get_covariates: Terms, r "xformla";
+            terms / get_terms: Terms as into, r "xformla";
             /// The column of the sampling weights, positive and, on a panel,
             /// constant within a unit.
-            weights / get_weights: String, r "weightsname";
+            weights / get_weights: String as into, r "weightsname";
             /// The column of the clusters, constant within a unit. They
             /// cluster the cells' standard errors and every aggregation,
             /// band and pre-test.
-            cluster / get_cluster: String, r "clustervars";
+            cluster / get_cluster: String as into, r "clustervars";
             /// The column of the cohort each never-treated unit was matched
             /// to, read under [`Comparison::MatchedNeverTreated`].
-            comparison_cohort / get_comparison_cohort: String, r _;
+            comparison_cohort / get_comparison_cohort: String as into, r _;
             /// A multiplier bootstrap for the cells' intervals, `DRDID`'s
             /// `boot = TRUE`: percentile intervals of Rademacher draws of
             /// each cell's influence function. Unset, the intervals are
@@ -824,10 +824,10 @@ impl AttGt {
     ///     }
     /// }
     /// let table = Table::builder()
-    ///     .i64("id", unit)
-    ///     .i64("year", period)
-    ///     .i64("first_treat", cohort.as_slice())
-    ///     .f64("y", y)
+    ///     .col("id", unit)
+    ///     .col("year", period)
+    ///     .col("first_treat", cohort.as_slice())
+    ///     .col("y", y)
     ///     .build()?;
     /// let fit = AttGt::new(Comparison::NeverTreated)
     ///     .unit("id")
@@ -840,7 +840,7 @@ impl AttGt {
     /// assert!((after.estimate.unwrap().estimate - 2.0).abs() < 1e-12);
     ///
     /// let dynamic = fit.aggregate(&Aggregation::dynamic())?;
-    /// assert!((dynamic.overall.unwrap().estimate.estimate - 2.0).abs() < 1e-12);
+    /// assert!((dynamic.overall().unwrap().estimate - 2.0).abs() < 1e-12);
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     ///
@@ -869,7 +869,7 @@ impl AttGt {
             period: self.period.as_ref(),
             first_treated: self.first_treated.as_ref(),
             outcome: self.outcome.as_ref(),
-            covariates: self.covariates.as_ref(),
+            covariates: self.terms.as_ref(),
             weights: self.weights.as_ref(),
             cluster: self.cluster.as_ref(),
             cluster_order: self.cluster_order,

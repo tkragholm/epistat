@@ -231,23 +231,23 @@ epistat_core::spec! {
         }
         maybe {
             /// The column of the unit.
-            unit / get_unit: String, r "idname";
+            unit / get_unit: String as into, r "idname";
             /// The column of the period, with two distinct values.
-            period / get_period: String, r "tname";
+            period / get_period: String as into, r "tname";
             /// The column of whether the unit is in the group that is
             /// treated, `S`.
-            group / get_group: String, r "gname";
+            group / get_group: String as into, r "gname";
             /// The column of whether the unit is in the eligible partition,
             /// `Q`.
-            partition / get_partition: String, r "pname";
+            partition / get_partition: String as into, r "pname";
             /// The column of the outcome.
-            outcome / get_outcome: String, r "yname";
+            outcome / get_outcome: String as into, r "yname";
             /// The covariates, without the intercept.
-            covariates / get_covariates: Terms, r "xformla";
+            terms / get_terms: Terms as into, r "xformla";
             /// The column of the prior weights, positive.
-            weights / get_weights: String, r "weightsname";
+            weights / get_weights: String as into, r "weightsname";
             /// The column of the clusters.
-            cluster / get_cluster: String, r "cluster";
+            cluster / get_cluster: String as into, r "cluster";
             /// A multiplier bootstrap for the interval, as
             /// [`TwoPeriod::bootstrap`](crate::two_period::TwoPeriod::bootstrap);
             /// unset, the interval is normal. Not with clusters.
@@ -293,7 +293,7 @@ impl TripleDid {
             period: self.period.as_ref(),
             outcome: self.outcome.as_ref(),
             arms: Arms::Triple { group, partition },
-            covariates: self.covariates.as_ref(),
+            covariates: self.terms.as_ref(),
             weights: self.weights.as_ref(),
             cluster: self.cluster.as_ref(),
             cluster_order: self.cluster_order,

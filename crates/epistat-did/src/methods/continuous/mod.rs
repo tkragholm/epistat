@@ -300,15 +300,15 @@ epistat_core::spec! {
         }
         maybe {
             /// The column of the unit.
-            unit / get_unit: String, r "idname";
+            unit / get_unit: String as into, r "idname";
             /// The column of the period, with two distinct values.
-            period / get_period: String, r "tname";
+            period / get_period: String as into, r "tname";
             /// The column of the dose, 0 for the controls.
-            dose / get_dose: String, r "dname";
+            dose / get_dose: String as into, r "dname";
             /// The column of the outcome.
-            outcome / get_outcome: String, r "yname";
+            outcome / get_outcome: String as into, r "yname";
             /// The column of the prior weights, not negative.
-            weights / get_weights: String, r "weightsname";
+            weights / get_weights: String as into, r "weightsname";
         }
     }
 }

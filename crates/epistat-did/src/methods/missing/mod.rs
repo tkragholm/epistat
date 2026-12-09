@@ -512,17 +512,17 @@ epistat_core::spec! {
         }
         maybe {
             /// The column of the unit.
-            unit / get_unit: String, r _;
+            unit / get_unit: String as into, r _;
             /// The column of the period, with two distinct values.
-            period / get_period: String, r _;
+            period / get_period: String as into, r _;
             /// The column of whether the unit is treated.
-            treated / get_treated: String, r _;
+            treated / get_treated: String as into, r _;
             /// The column of the outcome.
-            outcome / get_outcome: String, r _;
+            outcome / get_outcome: String as into, r _;
             /// The covariates, without the intercept.
-            covariates / get_covariates: Terms, r _;
+            terms / get_terms: Terms as into, r _;
             /// The column of the clusters.
-            cluster / get_cluster: String, r _;
+            cluster / get_cluster: String as into, r _;
         }
     }
 }
@@ -547,7 +547,7 @@ impl MissingDid {
             period: self.period.as_ref(),
             outcome: self.outcome.as_ref(),
             arms: Arms::Treated(treated),
-            covariates: self.covariates.as_ref(),
+            covariates: self.terms.as_ref(),
             weights: None,
             cluster: self.cluster.as_ref(),
             cluster_order: self.cluster_order,

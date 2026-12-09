@@ -329,7 +329,7 @@ pub struct Aggte {
     pub points: Vec<AggtePoint>,
     /// The overall effect, with a pointwise interval. Under fixed weights
     /// only the simple summary has one.
-    pub overall: Option<AggteOverall>,
+    pub(crate) overall: Option<AggteOverall>,
     /// The multiplier of a point's standard error in its interval: the
     /// pointwise normal quantile, or the uniform critical value when
     /// [`Aggte::uniform_band`] is set.
@@ -347,6 +347,21 @@ pub struct Aggte {
 }
 
 impl Aggte {
+    /// The overall effect with its standard error and pointwise interval;
+    /// `None` for a summary without one, as under fixed weights every
+    /// summary but the simple one.
+    #[must_use]
+    pub fn overall(&self) -> Option<&Estimate> {
+        self.overall.as_ref().map(|overall| &overall.estimate)
+    }
+
+    /// The overall effect with the number of cells behind it and their
+    /// total weight.
+    #[must_use]
+    pub const fn overall_summary(&self) -> Option<&AggteOverall> {
+        self.overall.as_ref()
+    }
+
     /// The influence function of the points, in order, followed by that of
     /// the overall effect when there is one, over the units of the
     /// ATT(g,t)'s influence function.

@@ -304,21 +304,21 @@ epistat_core::spec! {
         }
         maybe {
             /// The column of the unit; unset for repeated cross-sections.
-            unit / get_unit: String, r "idname";
+            unit / get_unit: String as into, r "idname";
             /// The column of the period, with two distinct values.
-            period / get_period: String, r "tname";
+            period / get_period: String as into, r "tname";
             /// The column of whether the row's unit is treated.
-            treated / get_treated: String, r "dname";
+            treated / get_treated: String as into, r "dname";
             /// The column of the outcome.
-            outcome / get_outcome: String, r "yname";
+            outcome / get_outcome: String as into, r "yname";
             /// The covariates, without the intercept, which the estimators
             /// add.
-            covariates / get_covariates: Terms, r "xformla";
+            terms / get_terms: Terms as into, r "xformla";
             /// The column of the prior weights, positive.
-            weights / get_weights: String, r "weightsname";
+            weights / get_weights: String as into, r "weightsname";
             /// The column of the clusters, which make the standard error
             /// that of `did` with `clustervars`.
-            cluster / get_cluster: String, r _;
+            cluster / get_cluster: String as into, r _;
             /// A multiplier bootstrap for the interval, `boot = TRUE` with
             /// `boot.type = "multiplier"`: the percentile interval of
             /// Rademacher draws of the influence function, replicate `r`
@@ -368,7 +368,7 @@ impl TwoPeriod {
             period: self.period.as_ref(),
             outcome: self.outcome.as_ref(),
             arms: Arms::Treated(required(self.treated.as_ref(), "treated").unwrap_or_default()),
-            covariates: self.covariates.as_ref(),
+            covariates: self.terms.as_ref(),
             weights: self.weights.as_ref(),
             cluster: self.cluster.as_ref(),
             cluster_order: self.cluster_order,
@@ -384,9 +384,9 @@ impl TwoPeriod {
     ///
     /// // Two periods of a repeated cross-section, the treated rising by 2 more.
     /// let table = Table::builder()
-    ///     .bool("treated", &[true, true, true, true, false, false, false, false][..])
-    ///     .i64("year", vec![1_i64, 1, 2, 2, 1, 1, 2, 2])
-    ///     .f64("y", vec![1.0, 1.2, 4.1, 3.9, 1.1, 0.9, 2.0, 2.1])
+    ///     .col("treated", &[true, true, true, true, false, false, false, false][..])
+    ///     .col("year", vec![1_i64, 1, 2, 2, 1, 1, 2, 2])
+    ///     .col("y", vec![1.0, 1.2, 4.1, 3.9, 1.1, 0.9, 2.0, 2.1])
     ///     .build()?;
     /// let fit = TwoPeriod::new()
     ///     .estimator(TwoPeriodEstimator::OutcomeRegression)

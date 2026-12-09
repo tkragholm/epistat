@@ -161,15 +161,15 @@ epistat_core::spec! {
         }
         maybe {
             /// The column of the period, with two distinct values.
-            period / get_period: String, r _;
+            period / get_period: String as into, r _;
             /// The column of whether the row is treated.
-            treated / get_treated: String, r _;
+            treated / get_treated: String as into, r _;
             /// The column of the outcome.
-            outcome / get_outcome: String, r _;
+            outcome / get_outcome: String as into, r _;
             /// The covariates, without the intercept.
-            covariates / get_covariates: Terms, r _;
+            terms / get_terms: Terms as into, r _;
             /// The column of the prior weights, positive.
-            weights / get_weights: String, r _;
+            weights / get_weights: String as into, r _;
             /// A multiplier bootstrap for the intervals: the percentile
             /// interval of Rademacher draws of the influence function.
             /// Unset, the intervals are normal.
@@ -274,11 +274,11 @@ impl epistat_core::Fitted for DidCcTest {
         let one = |v: Option<f64>| Col::from_options(&[v]);
         let defined = |v: f64| Some(v).filter(|v| v.is_finite());
         Table::builder()
-            .f64("difference", one(defined(self.difference)))
-            .f64("se", one(defined(self.se)))
-            .f64("statistic", one(test.statistic))
-            .f64("df", one(test.df))
-            .f64("p_value", one(test.p_value))
+            .col("difference", one(defined(self.difference)))
+            .col("se", one(defined(self.se)))
+            .col("statistic", one(test.statistic))
+            .col("df", one(test.df))
+            .col("p_value", one(test.p_value))
             .build()
             .expect("five columns of one row with distinct names")
     }
@@ -310,7 +310,7 @@ impl DidCc {
             period: self.period.as_ref(),
             outcome: self.outcome.as_ref(),
             arms: Arms::Treated(treated),
-            covariates: self.covariates.as_ref(),
+            covariates: self.terms.as_ref(),
             weights: self.weights.as_ref(),
             cluster: None,
             cluster_order: CodeOrder::Natural,

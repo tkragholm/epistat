@@ -180,7 +180,7 @@ panel_spec! {
         }
         optional {
             /// The relative periods left out; by default -1.
-            references / get_references: Vec<SunabReference> = vec![SunabReference::Period(-1)], r "ref.p";
+            references / get_references: Vec<SunabReference> as list = vec![SunabReference::Period(-1)], r "ref.p";
             /// The binning of the relative periods; by default none.
             bins / get_bins: SunabBins = SunabBins::None, r "bin.rel";
             /// The demeaning, `fixef.tol` and `fixef.iter` of `feols`.

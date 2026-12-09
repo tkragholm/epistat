@@ -361,26 +361,27 @@ epistat_core::spec! {
             /// [`first_switch_dates`] and [`heterogeneity`] ignore it.
             bootstrap / get_bootstrap: Bootstrap, r "bootstrap";
             /// The column of the unit, the group.
-            unit / get_unit: String, r "group";
+            unit / get_unit: String as into, r "group";
             /// The column of the period, integers or dates.
-            period / get_period: String, r "time";
+            period / get_period: String as into, r "time";
             /// The column of the outcome, null where missing.
-            outcome / get_outcome: String, r "outcome";
+            outcome / get_outcome: String as into, r "outcome";
             /// The column of the treatment, null where missing.
-            treatment / get_treatment: String, r "treatment";
+            treatment / get_treatment: String as into, r "treatment";
             /// The column of the sampling weights.
-            weights / get_weights: String, r "weight";
-            /// The controls.
-            controls / get_controls: epistat_linalg::design::Terms, r "controls";
+            weights / get_weights: String as into, r "weight";
+            /// The covariates the long differences are reduced by, R's
+            /// `controls`.
+            terms / get_terms: epistat_linalg::design::Terms as into, r "controls";
             /// The column of the strata, constant within a unit:
             /// comparisons are made within strata.
-            strata / get_strata: String, r "trends_nonparam";
+            strata / get_strata: String as into, r "trends_nonparam";
             /// The column of the clusters, constant within a unit.
-            cluster / get_cluster: String, r "cluster";
+            cluster / get_cluster: String as into, r "cluster";
             /// The column of the subgroups of [`by`], constant within a unit.
-            by / get_by: String, r "by";
+            by / get_by: String as into, r "by";
             /// The covariates of [`heterogeneity`], constant within a unit.
-            het_covariates / get_het_covariates: epistat_linalg::design::Terms, r "predict_het";
+            het_terms / get_het_terms: epistat_linalg::design::Terms as into, r "predict_het";
         }
     }
 }
@@ -428,7 +429,7 @@ impl Dcdh {
     }
 
     /// The heterogeneity of the effects in the covariates
-    /// [`het_covariates`](Self::het_covariates) names, in the columns of
+    /// [`het_terms`](Self::het_terms) names, in the columns of
     /// `table` that the roles name, as [`heterogeneity`] gives it for the
     /// panel.
     ///
@@ -477,11 +478,11 @@ impl Dcdh {
             outcome: self.outcome.as_ref(),
             treatment: self.treatment.as_ref(),
             weights: self.weights.as_ref(),
-            controls: self.controls.as_ref(),
+            controls: self.terms.as_ref(),
             strata: self.strata.as_ref(),
             cluster: self.cluster.as_ref(),
             by: self.by.as_ref(),
-            het_covariates: self.het_covariates.as_ref(),
+            het_covariates: self.het_terms.as_ref(),
             cluster_order: self.cluster_order,
         };
         BoundSwitching::read(&roles, table)

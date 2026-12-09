@@ -33,7 +33,7 @@ macro_rules! panel_spec {
         panel_spec! {
             @spec $(#[$meta])* $name [$($required)*] [$($optional)*] [$($($maybe)*)?] [
                 #[doc = $weights_doc]
-                weights / get_weights: String, r "weights";
+                weights / get_weights: String as into, r "weights";
             ]
         }
         panel_spec! {
@@ -59,20 +59,20 @@ macro_rules! panel_spec {
                 maybe {
                     $($maybe)*
                     /// The column of the unit, coded in natural order.
-                    unit / get_unit: String, r _;
+                    unit / get_unit: String as into, r _;
                     /// The column of the period, integers or dates.
-                    period / get_period: String, r _;
+                    period / get_period: String as into, r _;
                     /// The column of the period each unit is first treated,
                     /// null for never treated, constant within a unit.
-                    first_treated / get_first_treated: String, r _;
+                    first_treated / get_first_treated: String as into, r _;
                     /// The column of the outcome.
-                    outcome / get_outcome: String, r _;
+                    outcome / get_outcome: String as into, r _;
                     /// The covariates, without an intercept.
-                    covariates / get_covariates: epistat_linalg::design::Terms, r _;
+                    terms / get_terms: epistat_linalg::design::Terms as into, r _;
                     $($weights)*
                     /// The column of the clusters, constant within a unit;
                     /// without it each unit is its own cluster.
-                    cluster / get_cluster: String, r "cluster";
+                    cluster / get_cluster: String as into, r "cluster";
                 }
             }
         }
@@ -88,7 +88,7 @@ macro_rules! panel_spec {
                     period: self.period.as_ref(),
                     first_treated: self.first_treated.as_ref(),
                     outcome: self.outcome.as_ref(),
-                    covariates: self.covariates.as_ref(),
+                    covariates: self.terms.as_ref(),
                     weights: panel_spec!(@weights self $($weights)?$(($field))?),
                     cluster: self.cluster.as_ref(),
                     cluster_order: self.cluster_order,
