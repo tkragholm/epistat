@@ -23,6 +23,35 @@
 //! unexposed ones, the rate ratio is `(x1 / t1) / (x0 / t0)` and the rate
 //! difference `x1 / t1 - x0 / t0`. Each is `None` where it is not a finite
 //! number.
+//!
+//! Each table is filled from one record per person, as slices or as the
+//! columns of a [`Table`] chosen by name, with every sum exact:
+//!
+//! ```
+//! use epistat_core::Table;
+//! use epistat_epi::{Counts2x2, PersonTime, PersonTime2};
+//!
+//! let data = Table::builder()
+//!     .col("treated", &[true, true, false, false])
+//!     .col("admitted", &[1, 0, 0, 1])
+//!     .col("events", &[2.0, 1.0, 0.0, 3.0])
+//!     .col("person_years", &[10.0, 5.0, 4.0, 8.0])
+//!     .build()?;
+//! let counts = Counts2x2::from_table(&data, "treated", "admitted")?;
+//! assert_eq!((counts.exposed_cases, counts.unexposed_noncases), (1.0, 1.0));
+//! let all = PersonTime::from_table(&data, "events", "person_years")?;
+//! assert_eq!((all.events, all.time), (6.0, 27.0));
+//! let arms = PersonTime2::from_table(&data, "treated", "events", "person_years")?;
+//! assert_eq!((arms.exposed_events, arms.unexposed_time), (3.0, 12.0));
+//! # Ok::<(), epistat_epi::Error>(())
+//! ```
+
+use epistat_core::role::Role;
+use epistat_core::Table;
+use epistat_stats::sum;
+
+use crate::Error;
+use crate::error::{columns, counts};
 
 /// A 2 x 2 table of counts by exposure and outcome. Cells may be fractional,
 /// as in a table corrected for bias or a weighted one.
@@ -91,6 +120,54 @@ pub struct PersonTime {
     pub time: f64,
 }
 
+impl Counts2x2 {
+    /// The table of one row per person of `table`: the binary column
+    /// `exposure` and the binary column `case`, each a bool column or 0
+    /// and 1.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Input`] for a column that is missing, not binary or null,
+    /// and for a table without rows.
+    pub fn from_table(table: &Table<'_>, exposure: &str, case: &str) -> Result<Self, Error> {
+        let exposed = Role::new("exposure", exposure).binary(table)?;
+        let case = Role::new("case", case).binary(table)?;
+        Self::from_records(exposed.values(), case.values())
+    }
+}
+
+impl PersonTime {
+    /// The events and person-time of one group: the exact sums of
+    /// `events` and `time`, one value per person.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Input`] for slices of different length, no rows, or a value
+    /// that is negative or not finite.
+    pub fn from_records(events: &[f64], time: &[f64]) -> Result<Self, Error> {
+        columns(&[("events", events.len()), ("time", time.len())])?;
+        counts("events", events)?;
+        counts("time", time)?;
+        Ok(Self {
+            events: sum::exact(events.iter().copied()),
+            time: sum::exact(time.iter().copied()),
+        })
+    }
+
+    /// [`from_records`](Self::from_records) of the numeric columns
+    /// `events` and `time` of `table`.
+    ///
+    /// # Errors
+    ///
+    /// As [`from_records`](Self::from_records), and [`Error::Input`] for a
+    /// column that is missing, not numeric or null.
+    pub fn from_table(table: &Table<'_>, events: &str, time: &str) -> Result<Self, Error> {
+        let events = Role::new("events", events).numeric(table)?;
+        let time = Role::new("time", time).numeric(table)?;
+        Self::from_records(events.values(), time.values())
+    }
+}
+
 /// The events and person-time of an exposed and an unexposed group.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PersonTime2 {
@@ -105,6 +182,59 @@ pub struct PersonTime2 {
 }
 
 impl PersonTime2 {
+    /// The events and person-time of the exposed and the unexposed, one
+    /// value per person: the exact sums of `events` and `time` within each
+    /// value of `exposed`.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Input`] for slices of different length, no rows, or a value
+    /// that is negative or not finite.
+    pub fn from_records(exposed: &[bool], events: &[f64], time: &[f64]) -> Result<Self, Error> {
+        columns(&[
+            ("exposed", exposed.len()),
+            ("events", events.len()),
+            ("time", time.len()),
+        ])?;
+        counts("events", events)?;
+        counts("time", time)?;
+        let arm = |values: &[f64], arm: bool| {
+            sum::exact(
+                exposed
+                    .iter()
+                    .zip(values)
+                    .filter(|&(&e, _)| e == arm)
+                    .map(|(_, &v)| v),
+            )
+        };
+        Ok(Self {
+            exposed_events: arm(events, true),
+            exposed_time: arm(time, true),
+            unexposed_events: arm(events, false),
+            unexposed_time: arm(time, false),
+        })
+    }
+
+    /// [`from_records`](Self::from_records) of `table`: the binary column
+    /// `exposure`, a bool column or 0 and 1, and the numeric columns
+    /// `events` and `time`.
+    ///
+    /// # Errors
+    ///
+    /// As [`from_records`](Self::from_records), and [`Error::Input`] for a
+    /// column that is missing, of the wrong kind or null.
+    pub fn from_table(
+        table: &Table<'_>,
+        exposure: &str,
+        events: &str,
+        time: &str,
+    ) -> Result<Self, Error> {
+        let exposed = Role::new("exposure", exposure).binary(table)?;
+        let events = Role::new("events", events).numeric(table)?;
+        let time = Role::new("time", time).numeric(table)?;
+        Self::from_records(exposed.values(), events.values(), time.values())
+    }
+
     /// The rate ratio, or `None` when it is undefined.
     #[must_use]
     pub fn rate_ratio(&self) -> Option<f64> {

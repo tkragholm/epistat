@@ -108,9 +108,10 @@ use crate::Error;
 use crate::error::{columns, count, undefined};
 use std::fmt;
 
-use epistat_core::{Estimate, InputError, Level, Scale, check};
+use epistat_core::role::Role;
+use epistat_core::{CodeOrder, Estimate, InputError, Level, Scale, Table, check};
 use epistat_stats::dist::chi_square::sf as chi_square_sf;
-use epistat_stats::sum::compensated;
+use epistat_stats::sum::{self, compensated};
 use epistat_stats::{wald, wald_from_log};
 
 use crate::tables::{Counts2x2, PersonTime2};
@@ -813,10 +814,9 @@ pub fn rate_ratio_homogeneity(strata: &[PersonTime2]) -> Result<RateHomogeneity,
 ///
 /// # Errors
 ///
-/// [`crate::Error`] for slices of different length and [`crate::Error`]
-/// for no records.
+/// [`Error::Input`] for slices of different length and for no records.
 pub fn tables_from_records(
-    stratum: &[usize],
+    stratum: &[u32],
     exposed: &[bool],
     case: &[bool],
 ) -> Result<Vec<Counts2x2>, Error> {
@@ -828,11 +828,120 @@ pub fn tables_from_records(
     let Some(&top) = stratum.iter().max() else {
         return Err(InputError::Empty { what: "stratum" }.into());
     };
-    let mut tables = vec![Counts2x2::empty(); top + 1];
+    let mut tables = vec![Counts2x2::empty(); top as usize + 1];
     for ((&s, &e), &c) in stratum.iter().zip(exposed).zip(case) {
-        tables[s].add(e, c);
+        tables[s as usize].add(e, c);
     }
     Ok(tables)
+}
+
+/// The 2 x 2 tables of the strata of `table`, one row per person: the
+/// strata from the column `stratum` (integers, text, a factor or bool),
+/// coded in natural order, so the tables follow the order of the stratum
+/// labels; the binary columns `exposure` and `case`, each a bool column or
+/// 0 and 1.
+///
+/// ```
+/// use epistat_core::{Level, Table};
+/// use epistat_epi::mantel_haenszel::{odds_ratio, tables_from_table};
+///
+/// let data = Table::builder()
+///     .col("sex", &["F", "F", "F", "F", "M", "M", "M", "M"])
+///     .col("treated", &[true, true, false, false, true, true, false, false])
+///     .col("admitted", &[true, false, true, false, true, false, false, true])
+///     .build()?;
+/// let tables = tables_from_table(&data, "sex", "treated", "admitted")?;
+/// assert_eq!(tables.len(), 2);
+/// let pooled = odds_ratio(&tables, Level::P95)?;
+/// assert_eq!(pooled.n_strata_used, 2);
+/// # Ok::<(), epistat_epi::Error>(())
+/// ```
+///
+/// # Errors
+///
+/// [`Error::Input`] for a column that is missing, of the wrong kind or
+/// null, and for a table without rows.
+pub fn tables_from_table(
+    table: &Table<'_>,
+    stratum: &str,
+    exposure: &str,
+    case: &str,
+) -> Result<Vec<Counts2x2>, Error> {
+    let strata = Role::new("stratum", stratum).code(table, CodeOrder::Natural)?;
+    let exposed = Role::new("exposure", exposure).binary(table)?;
+    let case = Role::new("case", case).binary(table)?;
+    tables_from_records(strata.codes().values(), exposed.values(), case.values())
+}
+
+/// The events and person-time of the exposed and the unexposed in each
+/// stratum, from one record per person: the stratum code, whether the person
+/// is exposed, and the person's events and person-time, summed exactly.
+/// Strata are numbered from 0, as in [`tables_from_records`].
+///
+/// # Errors
+///
+/// [`Error::Input`] for slices of different length, no records, or events
+/// or time that are negative or not finite.
+pub fn person_time_from_records(
+    stratum: &[u32],
+    exposed: &[bool],
+    events: &[f64],
+    time: &[f64],
+) -> Result<Vec<PersonTime2>, Error> {
+    columns(&[
+        ("stratum", stratum.len()),
+        ("exposed", exposed.len()),
+        ("events", events.len()),
+        ("time", time.len()),
+    ])?;
+    crate::error::counts("events", events)?;
+    crate::error::counts("time", time)?;
+    let Some(&top) = stratum.iter().max() else {
+        return Err(InputError::Empty { what: "stratum" }.into());
+    };
+    // The rows of each stratum and arm, in row order, so each sum is exact
+    // over the same values whatever the order of the rows.
+    let cells = 2 * (top as usize + 1);
+    let mut rows: Vec<Vec<usize>> = vec![Vec::new(); cells];
+    for (row, (&s, &e)) in stratum.iter().zip(exposed).enumerate() {
+        rows[2 * s as usize + usize::from(e)].push(row);
+    }
+    let total = |cell: usize, values: &[f64]| sum::exact(rows[cell].iter().map(|&row| values[row]));
+    Ok((0..=top as usize)
+        .map(|s| PersonTime2 {
+            exposed_events: total(2 * s + 1, events),
+            exposed_time: total(2 * s + 1, time),
+            unexposed_events: total(2 * s, events),
+            unexposed_time: total(2 * s, time),
+        })
+        .collect())
+}
+
+/// [`person_time_from_records`] of `table`: the strata from the column
+/// `stratum`, coded in natural order as in [`tables_from_table`]; the
+/// binary column `exposure`; and the numeric columns `events` and `time`.
+///
+/// # Errors
+///
+/// As [`person_time_from_records`], and [`Error::Input`] for a column that
+/// is missing, of the wrong kind or null.
+pub fn person_time_from_table(
+    table: &Table<'_>,
+    stratum: &str,
+    exposure: &str,
+    events: &str,
+    time: &str,
+) -> Result<Vec<PersonTime2>, Error> {
+    let strata = Role::new("stratum", stratum).code(table, CodeOrder::Natural)?;
+    let exposed = Role::new("exposure", exposure).binary(table)?;
+    let events = Role::new("events", events).numeric(table)?;
+    let time = Role::new("time", time).numeric(table)?;
+    person_time_from_records(
+        strata.codes().values(),
+        exposed.values(),
+        events.values(),
+        time.values(),
+    )
 }
 
 #[cfg(test)]
