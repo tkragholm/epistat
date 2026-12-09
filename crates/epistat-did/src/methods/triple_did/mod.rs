@@ -2,29 +2,40 @@
 //! Sant'Anna \[1\], as R's `triplediff::ddd` estimates them with two periods.
 //!
 //! The specification [`TripleDid`] fits a panel of two periods from a table,
-//! or a [`TripleDidData`]: the group `S` (whether the unit is in the group
-//! that is treated, such as an enabled region), the partition `Q` (whether
+//! or a [`TripleDidData`]: the group $S$ (whether the unit is in the group
+//! that is treated, such as an enabled region), the partition $Q$ (whether
 //! it is eligible, such as an eligible age group), the outcome change and
 //! optional weights, covariates and clusters. It returns a
 //! [`TripleDidFit`].
 //!
 //! # Algorithm
 //!
+//! The estimand is the average effect on the focal group,
+//! $\tau = \mathbb{E}[Y_1(1) - Y_1(0) \mid S = 1, Q = 1]$, identified when
+//! the difference in trends between $Q = 1$ and $Q = 0$ is the same in both
+//! values of $S$ without treatment \[1\].
+//!
 //! The units fall in four subgroups, numbered as `triplediff` numbers them:
-//! 4 is `S = 1, Q = 1`, the focal group; 3 is `S = 1, Q = 0`; 2 is
-//! `S = 0, Q = 1`; 1 is `S = 0, Q = 0`. Then
+//! 4 is $S = 1, Q = 1$, the focal group; 3 is $S = 1, Q = 0$; 2 is
+//! $S = 0, Q = 1$; 1 is $S = 0, Q = 0$. Then
 //!
-//! ```text
-//! ATT_DDD = ATT(4 vs 3) + ATT(4 vs 2) - ATT(4 vs 1),
-//! ```
+//! $$
+//! \hat\tau_{\text{DDD}} = \hat\tau_{4,3} + \hat\tau_{4,2} - \hat\tau_{4,1},
+//! $$
 //!
-//! each term the panel doubly robust estimate of
-//! [`two_period`](crate::two_period) on subgroup 4 against one comparator
-//! subgroup, with the intercept added to the covariates. The influence
-//! function is the signed sum of the three, each scaled by `n / n_k` for the
-//! `n_k` units of its comparison, as `triplediff::att_dr` scales them. The
-//! standard error, clustering and bootstrap interval are those of
-//! [`two_period`](crate::two_period).
+//! each $\hat\tau_{4,k}$ the panel doubly robust estimate of
+//! [`two_period`](crate::two_period) on subgroup 4 against comparator
+//! subgroup $k$, with the intercept added to the covariates. With $n$ units in
+//! all and $n_k$ in subgroups 4 and $k$ together, the influence function is
+//!
+//! $$
+//! \psi_i = \frac{n}{n_3} \psi_{4,3,i} + \frac{n}{n_2} \psi_{4,2,i} - \frac{n}{n_1} \psi_{4,1,i},
+//! $$
+//!
+//! each $\psi_{4,k,i}$ zero for a unit outside the comparison, as
+//! `triplediff::att_dr` scales them. The standard error, clustering and
+//! bootstrap interval are those of [`two_period`](crate::two_period), on
+//! this $\psi$.
 //!
 //! # References
 //!
@@ -119,7 +130,7 @@ pub struct TripleDidFit {
 }
 
 impl TripleDidFit {
-    /// The ATT of the focal group `S = 1, Q = 1` against the three comparison
+    /// The ATT of the focal group $S = 1, Q = 1$ against the three comparison
     /// groups, with its standard error, interval and normal p-value.
     #[must_use]
     pub const fn effect(&self) -> &Estimate {
