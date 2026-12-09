@@ -2,7 +2,8 @@
 //! columns of a [`Table`] by role, reads them into the engine's
 //! [`TreatmentData`] and runs [`treatment::match_groups`](crate::treatment::match_groups).
 //! The result keeps the specification, so its balance and effects read the
-//! same table again by name.
+//! same table again by name. [`RiskSet`](crate::RiskSet) is the door of
+//! risk-set matching and keeps its specification the same way.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -20,7 +21,9 @@ use crate::error::ORIGIN;
 use crate::named_constraints::Rule;
 use crate::treatment::{Covariates, Discard, Distance, Method, Options};
 use crate::views::{ColumnKind, DateCol, IdOrder};
-use crate::{Balance, BalanceOptions, Constraint, Error, Matched, TreatmentData};
+use crate::matched::DataKey;
+use crate::risk_set::RiskSet;
+use crate::{Balance, BalanceOptions, Constraint, Error, Matched, RiskSetCohort, TreatmentData};
 
 epistat_core::spec! {
     /// Treatment-group matching on the columns of a table, as `matchit()`
@@ -124,7 +127,7 @@ impl MatchGroups {
                 return Err(Error::Refused(refusal));
             }
         }
-        Ok(matched.with_door(Arc::new(self.clone())))
+        Ok(matched.with_door(Arc::new(Door::Groups(self.clone()))))
     }
 
     /// The engine's options of the specification.
@@ -237,52 +240,77 @@ impl MatchGroups {
         table: &Table<'_>,
         roles: &[&str],
     ) -> Result<Vec<(String, ColumnKind)>, Error> {
-        // The kind each use of a column asks for.
-        let mut declared: BTreeMap<String, Option<ColumnKind>> = BTreeMap::new();
-        let mut declare = |name: &str, kind: Option<ColumnKind>| -> Result<(), Error> {
-            match declared.get(name) {
-                Some(Some(before)) if kind.is_some_and(|kind| kind != *before) => {
-                    Err(Error::option(
-                        "covariates",
-                        format!(
-                            "{name} is read both as {before:?} and as {kind:?}; use it one way"
-                        ),
-                    ))
-                }
-                Some(Some(_)) => Ok(()),
-                _ => {
-                    declared.insert(name.to_string(), kind);
-                    Ok(())
-                }
-            }
-        };
+        let mut uses = Uses::default();
         if let Some(terms) = &self.covariates {
-            for term in terms.iter() {
-                let [variable] = term else {
-                    return Err(unsupported_term());
-                };
-                match variable {
-                    Variable::Column(name) => declare(name, None)?,
-                    Variable::Numeric(name) => declare(name, Some(ColumnKind::Numeric))?,
-                    Variable::Factor(factor) => {
-                        declare(factor.column(), Some(ColumnKind::Categorical))?;
-                    }
-                    _ => return Err(unsupported_term()),
-                }
-            }
+            uses.terms(terms)?;
         }
         for (name, kind) in option_columns(self) {
-            declare(&name, kind)?;
+            uses.declare(&name, kind)?;
         }
-        let names: Vec<&str> = if self.covariates.is_some() {
+        if self.covariates.is_some() {
+            uses.read(table)
+        } else {
+            uses.check(table)?;
             table
                 .names()
-                .filter(|name| declared.contains_key(*name))
+                .filter(|name| !roles.contains(name))
+                .map(|name| {
+                    let column = table.column("covariate", name)?;
+                    let kind = kind_of(name, column, uses.kind(name))?;
+                    Ok((name.to_string(), kind))
+                })
                 .collect()
-        } else {
-            table.names().filter(|name| !roles.contains(name)).collect()
-        };
-        for name in declared.keys() {
+        }
+    }
+}
+
+/// The columns a specification reads, each with the kind its uses ask for;
+/// `None` for uses that read either numbers or labels.
+#[derive(Default)]
+pub(crate) struct Uses(BTreeMap<String, Option<ColumnKind>>);
+
+impl Uses {
+    /// Records a use of `name` that reads it as `kind`.
+    pub(crate) fn declare(&mut self, name: &str, kind: Option<ColumnKind>) -> Result<(), Error> {
+        match self.0.get(name) {
+            Some(Some(before)) if kind.is_some_and(|kind| kind != *before) => Err(Error::option(
+                "covariates",
+                format!("{name} is read both as {before:?} and as {kind:?}; use it one way"),
+            )),
+            Some(Some(_)) => Ok(()),
+            _ => {
+                self.0.insert(name.to_string(), kind);
+                Ok(())
+            }
+        }
+    }
+
+    /// Records the columns of main-effect terms.
+    pub(crate) fn terms(&mut self, terms: &Terms) -> Result<(), Error> {
+        for term in terms.iter() {
+            let [variable] = term else {
+                return Err(unsupported_term());
+            };
+            match variable {
+                Variable::Column(name) => self.declare(name, None)?,
+                Variable::Numeric(name) => self.declare(name, Some(ColumnKind::Numeric))?,
+                Variable::Factor(factor) => {
+                    self.declare(factor.column(), Some(ColumnKind::Categorical))?;
+                }
+                _ => return Err(unsupported_term()),
+            }
+        }
+        Ok(())
+    }
+
+    /// The kind the uses of `name` ask for.
+    fn kind(&self, name: &str) -> Option<ColumnKind> {
+        self.0.get(name).copied().flatten()
+    }
+
+    /// Refuses a column the table does not have.
+    fn check(&self, table: &Table<'_>) -> Result<(), Error> {
+        for name in self.0.keys() {
             if !table.contains(name) {
                 return Err(Error::UnknownColumn {
                     name: name.clone(),
@@ -290,11 +318,19 @@ impl MatchGroups {
                 });
             }
         }
-        names
-            .into_iter()
+        Ok(())
+    }
+
+    /// The columns used, in the order of the table, with the kind each is
+    /// read as.
+    pub(crate) fn read(&self, table: &Table<'_>) -> Result<Vec<(String, ColumnKind)>, Error> {
+        self.check(table)?;
+        table
+            .names()
+            .filter(|name| self.0.contains_key(*name))
             .map(|name| {
                 let column = table.column("covariate", name)?;
-                let kind = kind_of(name, column, declared.get(name).copied().flatten())?;
+                let kind = kind_of(name, column, self.kind(name))?;
                 Ok((name.to_string(), kind))
             })
             .collect()
@@ -317,7 +353,7 @@ fn table_covariates(spec: &MatchGroups) -> Result<Covariates, Error> {
     Ok(Covariates::Named(names))
 }
 
-fn unsupported_term() -> Error {
+pub(crate) fn unsupported_term() -> Error {
     Error::option(
         "covariates",
         "matching reads main effects only; name the columns without interactions or splines",
@@ -379,7 +415,7 @@ fn option_columns(spec: &MatchGroups) -> Vec<(String, Option<ColumnKind>)> {
 /// The kind `column` is read as: numbers for `F64`, labels for text, a
 /// factor or `Bool`, days for a date, and the declared kind for integers,
 /// which may be either.
-fn kind_of(
+pub(crate) fn kind_of(
     name: &str,
     column: &Column<'_>,
     declared: Option<ColumnKind>,
@@ -415,12 +451,12 @@ fn kind_of(
 }
 
 /// The labels of a categorical column, nulls as `None`.
-enum Labels<'t> {
+pub(crate) enum Labels<'t> {
     Text(Vec<Option<&'t str>>),
     Integers(Vec<Option<i128>>),
 }
 
-fn labels<'t>(name: &str, column: &'t Column<'_>) -> Result<Labels<'t>, Error> {
+pub(crate) fn labels<'t>(name: &str, column: &'t Column<'_>) -> Result<Labels<'t>, Error> {
     let integers = |values: Vec<Option<i128>>| Ok(Labels::Integers(values));
     match column {
         Column::Text(text) => Ok(Labels::Text(text.iter().collect())),
@@ -442,6 +478,59 @@ fn labels<'t>(name: &str, column: &'t Column<'_>) -> Result<Labels<'t>, Error> {
             expected: ColumnKind::Categorical,
             found: ColumnKind::Numeric,
         }),
+    }
+}
+
+/// The specification a match was run with on a table, which reads the
+/// table again for balance and effects.
+#[derive(Debug)]
+pub(crate) enum Door {
+    /// Treatment-group matching.
+    Groups(MatchGroups),
+    /// Risk-set matching.
+    RiskSet(RiskSet),
+}
+
+/// The engine's data of a door, read again from the table matched.
+enum DoorData {
+    Groups(TreatmentData),
+    RiskSet(RiskSetCohort),
+}
+
+impl Door {
+    /// The engine's data of `table`, read as the match read it. A risk-set
+    /// match reads its person table without residence, which neither the
+    /// balance nor the effect reads.
+    fn data(&self, table: &Table<'_>) -> Result<DoorData, Error> {
+        match self {
+            Self::Groups(spec) => spec.data(table).map(DoorData::Groups),
+            Self::RiskSet(spec) => spec.persons(table, None).map(DoorData::RiskSet),
+        }
+    }
+}
+
+impl DoorData {
+    fn key(&self) -> DataKey {
+        match self {
+            Self::Groups(data) => DataKey::of_treatment(data),
+            Self::RiskSet(cohort) => DataKey::of_risk_set(cohort),
+        }
+    }
+
+    fn len(&self) -> usize {
+        match self {
+            Self::Groups(data) => data.len(),
+            Self::RiskSet(cohort) => cohort.len(),
+        }
+    }
+
+    /// Whether each row is treated. A risk-set match takes the role of each
+    /// row from the match, so the flags only fill the column.
+    fn treated(&self) -> Vec<bool> {
+        match self {
+            Self::Groups(data) => data.treated().to_vec(),
+            Self::RiskSet(cohort) => cohort.can_be_case().to_vec(),
+        }
     }
 }
 
@@ -509,7 +598,7 @@ impl EffectFit<'_> {
                 .to_string(),
         })?;
         let data = door.data(table)?;
-        if self.matched.data_key() != Some(crate::matched::DataKey::of_treatment(&data)) {
+        if self.matched.data_key() != Some(data.key()) {
             return Err(Error::DataMismatch {
                 reason: "the table is not the one matched".to_string(),
             });
@@ -518,7 +607,7 @@ impl EffectFit<'_> {
         let outcome = Role::new("outcome", &self.outcome.column)
             .numeric(table)?
             .into_values();
-        let mut units = UnitData::new((0..n).collect(), data.treated().to_vec(), outcome)?;
+        let mut units = UnitData::new((0..n).collect(), data.treated(), outcome)?;
         for name in &self.outcome.covariates {
             let values = Role::new("covariate", name).numeric(table)?.into_values();
             units = units.with_covariate(name.clone(), values)?;
@@ -536,19 +625,23 @@ impl EffectFit<'_> {
 
 impl Matched {
     /// The balance of the covariates in `table`, the table this match was
-    /// run on by [`MatchGroups::apply`], before and after matching.
+    /// run on by [`MatchGroups::apply`] or the person table of
+    /// [`RiskSet::apply`], before and after matching.
     ///
     /// # Errors
     ///
     /// [`Error::DataMismatch`] for a match not run on a table, or a table
     /// other than the one matched; those of reading the table as
-    /// [`MatchGroups::data`] does; and those of
+    /// [`MatchGroups::data`] or [`RiskSet::data`] does; and those of
     /// [`balance_data`](Self::balance_data).
     pub fn balance(&self, table: &Table<'_>, options: &BalanceOptions) -> Result<Balance, Error> {
         let door = self.door().ok_or_else(|| Error::DataMismatch {
             reason: "the match was run on a view; balance it with balance_data".to_string(),
         })?;
-        self.balance_data(&door.data(table)?, options)
+        match door.data(table)? {
+            DoorData::Groups(data) => self.balance_data(&data, options),
+            DoorData::RiskSet(cohort) => self.balance_data(&cohort, options),
+        }
     }
 
     /// The effect of the treatment on `outcome`, fitted to the table matched

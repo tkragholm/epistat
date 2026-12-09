@@ -414,6 +414,7 @@ mod cohort;
 pub mod constraints;
 mod door;
 pub use door::{EffectFit, MatchGroups, Outcome};
+pub use risk_set::RiskSet;
 pub mod effects;
 mod error;
 pub use error::Error;
@@ -582,8 +583,8 @@ pub fn benchmark_eqq_distance_stats(
 pub mod prelude {
     pub use crate::{
         Balance, BalanceOptions, BinaryDifference, Caliper, CaliperMissing, Constraint, Day,
-        IdOrder, MatchGroups, Matched, Outcome, Role, Seed, Thresholds, Unmatched, risk_set,
-        treatment,
+        IdOrder, MatchGroups, Matched, Outcome, RiskSet, Role, Seed, Thresholds,
+        Unmatched, risk_set, treatment,
     };
     pub use epistat_core::Estimand;
 }

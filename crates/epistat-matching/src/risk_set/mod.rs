@@ -45,6 +45,10 @@
 //! caliper and the calendar start of the prior drug as another.
 
 mod run;
+mod table;
+
+pub use crate::views::SpellEnd;
+pub use table::{RiskSet, SpellColumns};
 
 use std::num::NonZeroU32;
 

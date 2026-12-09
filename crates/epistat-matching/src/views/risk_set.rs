@@ -5,6 +5,7 @@ use std::borrow::Cow;
 use std::collections::HashMap;
 
 use epistat_core::Day;
+use serde::{Deserialize, Serialize};
 
 use super::{
     Col, ColumnKind, Columns, DateCol, ExactMissing, IdOrder, Label, LabelColumn, Pending,
@@ -20,7 +21,8 @@ use crate::role_transition::IdRanks;
 /// There is no default: registers differ, and a wrong reading moves every
 /// spell end by a day.
 #[non_exhaustive]
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum SpellEnd {
     /// `to` is the first day abroad, not a day of residence.
     Exclusive,

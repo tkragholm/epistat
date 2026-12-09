@@ -492,7 +492,7 @@ pub struct Matched {
     score_subclasses: bool,
     /// The specification of a match run on a table, which reads the table
     /// again for balance and effects; `None` for a match run on a view.
-    door: Option<Arc<crate::door::MatchGroups>>,
+    door: Option<Arc<crate::door::Door>>,
     membership: OnceLock<[Membership; 2]>,
 }
 
@@ -731,14 +731,14 @@ impl Matched {
     }
 
     /// The same result with the specification that read its table.
-    pub(crate) fn with_door(mut self, door: Arc<crate::door::MatchGroups>) -> Self {
+    pub(crate) fn with_door(mut self, door: Arc<crate::door::Door>) -> Self {
         self.door = Some(door);
         self
     }
 
     /// The specification that read the table of the match, `None` for a
     /// match run on a view.
-    pub(crate) fn door(&self) -> Option<&crate::door::MatchGroups> {
+    pub(crate) fn door(&self) -> Option<&crate::door::Door> {
         self.door.as_deref()
     }
 
