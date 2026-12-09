@@ -164,8 +164,9 @@ impl Tidy for CoxTtFit {
         self.fit.variance_used()
     }
 
+    /// The level of the fit of the expansion.
     fn level(&self) -> Level {
-        Level::P95
+        Tidy::level(&self.fit)
     }
 }
 
@@ -187,8 +188,9 @@ impl Tidy for MsModel {
         self.fit.variance_used()
     }
 
+    /// The level of the stacked Cox fit.
     fn level(&self) -> Level {
-        Level::P95
+        Tidy::level(&self.fit)
     }
 }
 
@@ -333,8 +335,9 @@ impl Tidy for EstimatedCox {
         VarianceKind::Robust
     }
 
+    /// The level of the weighted Cox fit.
     fn level(&self) -> Level {
-        Level::P95
+        Tidy::level(&self.fit)
     }
 }
 
