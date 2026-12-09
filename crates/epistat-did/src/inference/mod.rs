@@ -55,9 +55,9 @@ pub(crate) fn validate_confidence_level(confidence_level: f64) -> bool {
     confidence_level.is_finite() && confidence_level > 0.0 && confidence_level < 1.0
 }
 
-/// The Wald interval `estimate -/+ z se` at the given confidence level, `NaN`
-/// at both ends when the level is outside (0, 1), the estimate or the
-/// standard error is NaN, or the standard error is negative.
+/// The Wald interval $\hat\theta \mp z \thinspace \mathrm{se}$ at the given
+/// confidence level, `NaN` at both ends when the level is outside $(0, 1)$,
+/// the estimate or the standard error is NaN, or the standard error is negative.
 pub(crate) fn normal_interval(estimate: f64, se: f64, confidence_level: f64) -> (f64, f64) {
     let Ok(level) = epistat_core::Level::alpha(1.0 - confidence_level) else {
         return (f64::NAN, f64::NAN);
@@ -73,13 +73,14 @@ pub(crate) fn normal_interval(estimate: f64, se: f64, confidence_level: f64) -> 
     )
 }
 
-/// Two-sided normal critical value for a confidence level in (0, 1).
+/// Two-sided normal critical value for a confidence level in $(0, 1)$:
+/// $z = \Phi^{-1}(0.5 \thinspace \ell + 0.5)$ for level $\ell$.
 #[must_use]
 pub(crate) fn z_score_for_confidence(confidence_level: f64) -> f64 {
     epistat_stats::dist::normal::quantile(0.5 * confidence_level + 0.5)
 }
 
-/// The influence function of `columns` estimates over `n` units, `values`
+/// The influence function of `columns` estimates over $n$ units, `values`
 /// column after column, keyed as `clusters` are keyed, or by row when they
 /// have no keys or are not given.
 pub(crate) fn did_influence(
@@ -118,8 +119,8 @@ pub(crate) fn did_variance(
 }
 
 /// Standard error of an estimate from its influence function:
-/// `sqrt(sum((psi_i - mean(psi))^2)) / n`, [`did_variance`] with every unit
-/// its own cluster. NaN for fewer than two values or a value that is not
+/// $\sqrt{\sum_{i=1}^{n} (\psi_i - \bar\psi)^2} / n$, [`did_variance`] with
+/// every unit its own cluster. NaN for fewer than two values or a value that is not
 /// finite.
 #[must_use]
 pub(crate) fn standard_error_from_influence(influence_function: &[f64]) -> f64 {
@@ -130,9 +131,9 @@ pub(crate) fn standard_error_from_influence(influence_function: &[f64]) -> f64 {
 }
 
 /// Percentile interval of the Rademacher multiplier bootstrap of an estimate
-/// with the given influence function: the `alpha / 2` and `1 - alpha / 2`
-/// quantiles of the replicates, with `alpha = 1 - confidence_level`.
-/// Replicate `r` is seeded with `replicate_seed(seed, r)`, so the interval does
+/// with the given influence function: the $\alpha / 2$ and $1 - \alpha / 2$
+/// quantiles of the replicates, with $\alpha = 1 -$ `confidence_level`.
+/// Replicate $r$ is seeded with `replicate_seed(seed, r)`, so the interval does
 /// not depend on the number of threads. An empty influence function gives
 /// `(NaN, NaN)`.
 #[must_use]

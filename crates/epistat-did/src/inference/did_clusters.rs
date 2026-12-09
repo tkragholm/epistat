@@ -2,30 +2,31 @@
 //!
 //! # Method
 //!
-//! For `n` units with influence function values `psi_i` and `G` clusters, the
-//! cluster sum is the sum of the centred values in the cluster, divided by `n`:
+//! For $n$ units with influence function values $\psi_i$ and $G$ clusters,
+//! the cluster sum is the sum of the centred values in the cluster, divided
+//! by $n$:
 //!
-//! ```text
-//! s_g = (1/n) sum_{i in g} (psi_i - mean(psi))
-//! ```
+//! $$
+//! s_g = \frac{1}{n} \sum_{i \in g} (\psi_i - \bar\psi).
+//! $$
 //!
-//! The variance is `sum_g s_g^2` and the covariance of two estimates `a` and
-//! `b` is `sum_g s_ga s_gb`. There is no finite-cluster factor `G / (G - 1)`,
-//! which is what `did::aggte` and `did::att_gt` do when `clustervars` is set
-//! and `bstrap = FALSE`. [`did_standard_error`] and [`did_covariance`] are
-//! [`epistat_inference::Influence::variance_with`] under
-//! `ClusterRule::NoSmallSample`, the rule named at each call so that the
-//! factor does not enter; under `ClusterRule::SmallSample` the same variance
-//! has it. [`did_cluster_sums`] gives the `s_g` themselves.
+//! The variance is $\sum_g s_g^2$ and the covariance of two estimates $a$
+//! and $b$ is $\sum_g s_{ga} s_{gb}$. There is no finite-cluster factor
+//! $G / (G - 1)$, which is what `did::aggte` and `did::att_gt` do when
+//! `clustervars` is set and `bstrap = FALSE`. [`did_standard_error`] and
+//! [`did_covariance`] are [`epistat_inference::Influence::variance_with`]
+//! under `ClusterRule::NoSmallSample`, the rule named at each call so that
+//! the factor does not enter; under `ClusterRule::SmallSample` the same
+//! variance has it. [`did_cluster_sums`] gives the $s_g$ themselves.
 //!
-//! R forms the same sums without centring. The two differ by
-//! `mean(psi)^2 / n` per unit, which is zero to rounding for an influence
-//! function evaluated at its own estimate.
+//! R forms the same sums without centring. With every unit its own cluster
+//! the two variances differ by $\bar\psi^2 / n$, which is zero to rounding
+//! for an influence function evaluated at its own estimate.
 //!
 //! With every unit its own cluster, the standard error is the unclustered
-//! one, `sqrt(mean((psi_i - mean(psi))^2) / n)`. With fewer than two clusters
-//! there is no variance, and the standard error and every entry of the
-//! covariance are `None`.
+//! one, $\sqrt{n^{-1} \sum_i (\psi_i - \bar\psi)^2 / n}$. With fewer than
+//! two clusters there is no variance, and the standard error and every entry
+//! of the covariance are `None`.
 //!
 //! # Determinism
 //!
