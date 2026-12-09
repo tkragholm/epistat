@@ -529,7 +529,7 @@ impl Lmm {
             .gradient_tolerance(*self.get_tolerance())
             .policy(FitPolicy::strict().accept_non_convergence());
         let start: Vec<f64> = index.iter().map(|&j| theta[j]).collect();
-        let result = bfgs.minimize(
+        let result = bfgs.minimise(
             &start,
             |point| match problem.evaluate(&full(point), true) {
                 Ok(e) => (

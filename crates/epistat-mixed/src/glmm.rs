@@ -1186,7 +1186,7 @@ impl<'a> Problem<'a> {
                 t
             };
             let minimum = bfgs
-                .minimize(
+                .minimise(
                     &start,
                     |point| {
                         let mut trial = cache.clone();
