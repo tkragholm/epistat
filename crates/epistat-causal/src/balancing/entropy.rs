@@ -5,31 +5,34 @@
 //! Take the groups to weight: the controls for the effect on the treated (ATT),
 //! the treated for the effect on the controls (ATC), both for the effect in the
 //! population (ATE). The target is the treated, the controls or everyone. With
-//! sample weights `s_i`, base weights `q_i` and balance columns `c_i`
+//! sample weights $s_i$, base weights $q_i$ and balance columns $c_i$
 //! (the covariates, and their higher moments and products if asked for), the
-//! weights of a group `g` solve
+//! weights of a group $g$ solve
 //!
-//! ```text
-//! min  sum_{i in g} s_i w_i log(w_i / q_i)   subject to
-//! sum_{i in g} s_i w_i = sum_{i in T} s_i,   sum_{i in g} s_i w_i c_i = sum_{i in T} s_i c_i
-//! ```
+//! $$
+//! \min \sum_{i \in g} s_i w_i \log(w_i / q_i) \quad \text{subject to} \quad
+//! \sum_{i \in g} s_i w_i = \sum_{i \in T} s_i, \quad
+//! \sum_{i \in g} s_i w_i c_i = \sum_{i \in T} s_i c_i
+//! $$
 //!
-//! (Hainmueller 2012), where `T` is the target. With `u_i = (c_i - m) / sd` for
-//! the mean `m` and standard deviation `sd` of each column in the target, the
-//! solution is `w_i = kappa q_i exp(lambda' u_i)`, where `lambda` minimises the
+//! (Hainmueller 2012), where $T$ is the target. With
+//! $u_i = (c_i - m) / \mathrm{sd}$ for the mean $m$ and standard deviation
+//! $\mathrm{sd}$ of each column in the target, the solution is
+//! $w_i = \kappa q_i \exp(\lambda^\top u_i)$, where $\lambda$ minimises the
 //! convex function
 //!
-//! ```text
-//! F(lambda) = log sum_{i in g} s_i q_i exp(lambda' u_i)
-//! ```
+//! $$
+//! F(\lambda) = \log \sum_{i \in g} s_i q_i \exp(\lambda^\top u_i)
+//! $$
 //!
-//! and `kappa` makes the weights sum to the size of the target. The gradient of
-//! `F` is the weighted mean of `u` in `g`, which is the standardised difference
-//! from the target, and the Hessian is its weighted covariance. They are
-//! computed in blocks of rows that do not depend on the number of threads.
+//! and $\kappa$ makes the weights sum to the size of the target. The gradient
+//! of $F$ is the weighted mean of $u$ in $g$, which is the standardised
+//! difference from the target, and the Hessian is its weighted covariance.
+//! They are computed in blocks of rows that do not depend on the number of
+//! threads.
 //!
-//! Damped Newton steps `-H^-1 grad` are taken from `lambda = 0`, with the step
-//! halved until `F` falls by the Armijo amount (`c = 1e-4`) plus eight units of
+//! Damped Newton steps $-H^{-1} \nabla F$ are taken from $\lambda = 0$, with the step
+//! halved until $F$ falls by the Armijo amount ($c = 10^{-4}$) plus eight units of
 //! rounding. Newton's method is invariant to the scaling of the columns, so the
 //! standardisation serves the stopping rule: the iteration stops when the
 //! largest standardised difference of the weighted means from the target is at
@@ -53,12 +56,14 @@
 //!
 //! # Variance
 //!
-//! The multipliers solve `sum psi_i = 0` with `psi_i = s_i b_i (1[i in T] - 1[i in
-//! g] w_i)`, `b_i = (1, u_i)`, where the constant in `b_i` is the normalisation.
-//! With `G_g = sum_{i in g} s_i w_i b_i b_i'` the influence of the multipliers
-//! is `G_g^-1 psi_i`, and `d log w_i / d lambda_g = b_i` for `i in g`. The target
+//! The multipliers solve $\sum_i \psi_i = 0$ with
+//! $\psi_i = s_i b_i (\mathbf{1}(i \in T) - \mathbf{1}(i \in g) w_i)$,
+//! $b_i = (1, u_i)$, where the constant in $b_i$ is the normalisation. With
+//! $G_g = \sum_{i \in g} s_i w_i b_i b_i^\top$ the influence of the
+//! multipliers is $G_g^{-1} \psi_i$, and
+//! $\partial \log w_i / \partial \lambda_g = b_i$ for $i \in g$. The target
 //! mean and standard deviation enter as constants of the parametrisation, and the
-//! mean of the target is estimated through `psi_i`. These feed
+//! mean of the target is estimated through $\psi_i$. These feed
 //! [`BalanceWeights::weighted_regression`](super::BalanceWeights::weighted_regression)
 //! and [`BalanceWeights::mean_difference`](super::BalanceWeights::mean_difference).
 //! Zhao and Percival (2017) show that an estimate with these weights is
@@ -495,7 +500,7 @@ struct Armsolve {
     converged: bool,
 }
 
-/// `F` and the weights `a_i exp(eta_i - max)` at `lambda`.
+/// $F$ and the weights $a_i \exp(\eta_i - \max_j \eta_j)$ at $\lambda$.
 fn evaluate(u: MatRef<'_, f64>, a: &[f64], lambda: &[f64]) -> (f64, Vec<f64>, f64) {
     let m = u.nrows();
     let p = u.ncols();
