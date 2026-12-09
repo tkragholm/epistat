@@ -895,7 +895,7 @@ impl Problem {
 /// One end in the form of a lower end: the largest of $x - k s$.
 struct Side {
     analog: f64,
-    /// The end at `1/2`, at the level and at `(1 + level) / 2`.
+    /// The end at $1/2$, at the level and at $(1 + \text{level}) / 2$.
     values: [f64; 3],
     selected: Vec<usize>,
 }

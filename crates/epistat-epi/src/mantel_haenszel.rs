@@ -649,7 +649,7 @@ pub fn breslow_day(tables: &[Counts2x2], statistic: BreslowDay) -> Result<Test, 
 }
 
 /// The strata that say something about a common rate ratio, as
-/// `(x1, n, ln(t1 / t0))` with $n = x_1 + x_0$: both arms have person-time and
+/// $(x_1, n, \log(t_1 / t_0))$ with $n = x_1 + x_0$: both arms have person-time and
 /// there is at least one event.
 fn informative(strata: &[PersonTime2]) -> Vec<(f64, f64, f64)> {
     strata
@@ -670,7 +670,7 @@ fn informative(strata: &[PersonTime2]) -> Vec<(f64, f64, f64)> {
 }
 
 /// The probability $p = 1 / (1 + \exp(-\eta))$ that an event of a stratum is
-/// in the exposed arm, and `1 - p`, each formed without subtracting.
+/// in the exposed arm, and $1 - p$, each formed without subtracting.
 fn arm_probabilities(eta: f64) -> (f64, f64) {
     (
         epistat_stats::logistic::expit(eta),

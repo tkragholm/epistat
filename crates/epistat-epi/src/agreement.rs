@@ -74,7 +74,7 @@ pub struct Classification {
     pub true_negatives: f64,
 }
 
-/// `numerator / denominator`, `None` when the denominator is zero.
+/// The quotient of `numerator` and `denominator`, `None` when the denominator is zero.
 fn proportion(numerator: f64, denominator: f64) -> Option<f64> {
     (denominator != 0.0).then(|| numerator / denominator)
 }

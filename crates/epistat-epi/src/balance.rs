@@ -140,7 +140,7 @@ impl fmt::Display for KsTest {
 epistat_core::spec! {
     /// The two-sample Kolmogorov-Smirnov test of a numeric column between
     /// the treated rows and the others, R's `ks.test(x, y)`: exact given
-    /// ties below `m n = 10000`, by Kolmogorov's limit from there on. The
+    /// ties below $m n = 10000$, by Kolmogorov's limit from there on. The
     /// method is that of [`crate::engine::balance::ks_test`].
     ///
     /// ```

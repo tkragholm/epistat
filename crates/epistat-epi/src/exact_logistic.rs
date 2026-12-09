@@ -340,14 +340,14 @@ impl ExactTerm {
         self.median_unbiased
     }
 
-    /// `P(T <= t)` at a coefficient of 0, the p-value against a negative
+    /// $\Pr(T \le t)$ at a coefficient of 0, the p-value against a negative
     /// coefficient.
     #[must_use]
     pub const fn p_less(&self) -> Option<f64> {
         self.p_less
     }
 
-    /// `P(T >= t)` at a coefficient of 0, the p-value against a positive
+    /// $\Pr(T \ge t)$ at a coefficient of 0, the p-value against a positive
     /// coefficient.
     #[must_use]
     pub const fn p_greater(&self) -> Option<f64> {

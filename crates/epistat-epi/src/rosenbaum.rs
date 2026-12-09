@@ -389,7 +389,7 @@ impl SignedRanks {
 /// this module. The search doubles `gamma` from 2 until the bound reaches
 /// `alpha` and then bisects to adjacent doubles, so the value is the crossing
 /// to the last bit of the bracket. The result is 1 when the bound reaches
-/// `alpha` already at `gamma = 1`, where the test is not significant without
+/// `alpha` already at $\Gamma = 1$, where the test is not significant without
 /// hidden bias, and infinite when it stays below `alpha` up to
 /// $\Gamma = 2^{64}$.
 ///

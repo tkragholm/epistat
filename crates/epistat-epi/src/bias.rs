@@ -342,8 +342,8 @@ pub fn correct_exposure_predictive(
 /// Corrects a table for misclassification of the outcome from the
 /// predictive values of the outcome classification among the exposed and
 /// among the unexposed. The true cases among the exposed are
-/// `a PPV + b (1 - NPV)` with the exposed values, and among the unexposed
-/// `c PPV + d (1 - NPV)` with the unexposed ones.
+/// $a \thinspace \mathrm{PPV} + b (1 - \mathrm{NPV})$ with the exposed values, and among the unexposed
+/// $c \thinspace \mathrm{PPV} + d (1 - \mathrm{NPV})$ with the unexposed ones.
 ///
 /// # Errors
 ///
@@ -372,7 +372,7 @@ pub fn correct_outcome_predictive(
 ///
 /// The recorded cases of a group that are real are `PPV` times the recorded,
 /// and they are the share `Se` of all real cases, so the true cases are the
-/// recorded times `PPV / Se`. The specificity this implies differs between
+/// recorded times $\mathrm{PPV} / \mathrm{Se}$. The specificity this implies differs between
 /// groups of different risk. With the same `PPV` and `Se` in both groups the
 /// risk ratio is unchanged.
 ///
@@ -395,7 +395,7 @@ pub fn correct_outcome_ppv(t: &Counts2x2, p: &ByExposure<PpvSe>) -> Result<Corre
 /// Corrects a table for misclassification of the exposure from the positive
 /// predictive value and the sensitivity of the exposure classification among
 /// cases and among non-cases: the truly exposed are the recorded exposed
-/// times `PPV / Se`, as in [`correct_outcome_ppv`].
+/// times $\mathrm{PPV} / \mathrm{Se}$, as in [`correct_outcome_ppv`].
 ///
 /// # Errors
 ///
@@ -500,9 +500,9 @@ pub fn confounding_bias_factor(confounder: &Confounder) -> Result<f64, Error> {
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct MissedExposure {
-    /// The true share exposed that the recorded share implies, `p / Se`.
+    /// The true share exposed that the recorded share implies, $p / \mathrm{Se}$.
     pub implied_prevalence: f64,
-    /// The factor `(1 - p) / (1 - p / Se)` that the observed risk difference
+    /// The factor $(1 - p) / (1 - p / \mathrm{Se})$ that the observed risk difference
     /// is multiplied by; `None` where the implied share is 1 or more, which
     /// no correction fits.
     pub inflation: Option<f64>,
@@ -1389,11 +1389,11 @@ fn check_options(o: &ProbOptions) -> Result<(), Error> {
     Ok(())
 }
 
-/// A binomial variate by splitting at a beta variate: with `x ~ Beta(k, n + 1
-/// - k)` for `k = 1 + n / 2`, the `k`-th smallest of `n` uniforms, the count
-/// of uniforms below `p` is `k` plus a binomial on the larger half when
-/// `x < p`, and a binomial on the smaller half otherwise. Exact, and
-/// logarithmic in `n` in beta draws.
+/// A binomial variate by splitting at a beta variate: with
+/// $x \sim \mathrm{Beta}(k, n + 1 - k)$ for $k = 1 + \lfloor n / 2 \rfloor$, the
+/// $k$-th smallest of $n$ uniforms, the count of uniforms below $p$ is $k$
+/// plus a binomial on the larger half when $x \lt p$, and a binomial on the
+/// smaller half otherwise. Exact, and logarithmic in $n$ in beta draws.
 fn binomial(stream: &mut Stream, mut n: u64, mut p: f64) -> Option<u64> {
     if !(0.0..=1.0).contains(&p) {
         return None;
@@ -1885,7 +1885,7 @@ pub struct ProbMissedExposure {
 /// with no distribution fitted to it. With random error, the observed
 /// difference is shifted by a standard normal draw times its standard error
 /// before it is corrected, which needs [`Estimate::se`]. A draw whose implied
-/// prevalence `observed_prevalence / Se` is 1 or more is discarded and
+/// prevalence $p / \mathrm{Se}$ is 1 or more is discarded and
 /// counted in [`AdjustedResult::n_discarded`]; the summaries are then
 /// conditional on a sensitivity above `observed_prevalence`, as the module
 /// documentation sets out.
@@ -2138,7 +2138,7 @@ mod tests {
 
     /// The correction of a risk difference for exposure missed with known
     /// sensitivity and perfect specificity: the true difference is the
-    /// observed one times `(1 - p) / (1 - p / Se)`.
+    /// observed one times $(1 - p) / (1 - p / \mathrm{Se})$.
     #[test]
     fn the_known_sensitivity_case_is_the_inflation_factor() {
         let (pi, se, r1, r0, n) = (0.2, 0.7, 0.3, 0.1, 1_000_000.0);

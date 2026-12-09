@@ -142,7 +142,7 @@ impl Stratum {
     }
 
     /// The candidates for the lower and the upper end of the unobserved mean
-    /// of `Y(t)`, which lies in arm `1 - t`.
+    /// of $Y(t)$, which lies in arm $1 - t$.
     fn candidates(&self, t: usize, rule: Rule) -> ([Option<Piece>; 3], [Option<Piece>; 3]) {
         let u = 1 - t;
         let mut lower = [Some(Self::zero()), None, None];

@@ -266,19 +266,19 @@ pub struct Bounds {
 }
 
 impl Bounds {
-    /// The average effect, `E[Y(1)] - E[Y(0)]`.
+    /// The average effect, $\mathbb{E}[Y(1)] - \mathbb{E}[Y(0)]$.
     #[must_use]
     pub const fn effect(&self) -> &Ends {
         &self.effect
     }
 
-    /// The risk with the treatment, `E[Y(1)]`.
+    /// The risk with the treatment, $\mathbb{E}[Y(1)]$.
     #[must_use]
     pub const fn risk1(&self) -> &Ends {
         &self.risk1
     }
 
-    /// The risk without it, `E[Y(0)]`.
+    /// The risk without it, $\mathbb{E}[Y(0)]$.
     #[must_use]
     pub const fn risk0(&self) -> &Ends {
         &self.risk0

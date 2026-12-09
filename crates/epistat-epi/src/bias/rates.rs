@@ -3,15 +3,15 @@
 //! # Algorithm
 //!
 //! Exposure misclassification moves cases and person-time between the
-//! exposure groups. With sensitivity $\mathrm{Se}_0$ and specificity
-//! $\mathrm{Sp}_0$ of the exposure classification among the cases, and
-//! $\mathrm{Se}_1$ and $\mathrm{Sp}_1$ for the person-time, the true exposed
+//! exposure groups. With sensitivity $\mathrm{Se}_ 0$ and specificity
+//! $\mathrm{Sp}_ 0$ of the exposure classification among the cases, and
+//! $\mathrm{Se}_ 1$ and $\mathrm{Sp}_ 1$ for the person-time, the true exposed
 //! cases and person-time are
 //!
 //! $$
 //! \begin{aligned}
-//! A &= \frac{a - (1 - \mathrm{Sp}_0) (a + b)}{\mathrm{Se}_0 - (1 - \mathrm{Sp}_0)}, & B &= (a + b) - A, \cr
-//! C &= \frac{c - (1 - \mathrm{Sp}_1) (c + d)}{\mathrm{Se}_1 - (1 - \mathrm{Sp}_1)}, & D &= (c + d) - C,
+//! A &= \frac{a - (1 - \mathrm{Sp}_ 0) (a + b)}{\mathrm{Se}_ 0 - (1 - \mathrm{Sp}_ 0)}, & B &= (a + b) - A, \cr
+//! C &= \frac{c - (1 - \mathrm{Sp}_ 1) (c + d)}{\mathrm{Se}_ 1 - (1 - \mathrm{Sp}_ 1)}, & D &= (c + d) - C,
 //! \end{aligned}
 //! $$
 //!
@@ -149,7 +149,7 @@ pub fn correct_exposure_rates(t: &PersonTime2, m: &RateMisclass) -> Result<Corre
 /// Corrects the cases of a rate table for misclassification of the outcome
 /// from the positive predictive value and the sensitivity of the outcome
 /// classification among the exposed and among the unexposed: the true events
-/// are the recorded times `PPV / Se`, and the person-time is kept.
+/// are the recorded times $\mathrm{PPV} / \mathrm{Se}$, and the person-time is kept.
 ///
 /// # Errors
 ///

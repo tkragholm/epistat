@@ -76,8 +76,8 @@ impl Polynomial {
 
     /// The polynomial with coefficients `exp(ln_coefficients[i])`, `-inf`
     /// for 0. Each is split into its power of two and the rest, so its
-    /// relative error is that of `exp` on an argument below `ln 2` plus the
-    /// rounding of `l - e ln 2`, about `(|l| + 2) u`.
+    /// relative error is that of `exp` on an argument below $\log 2$ plus the
+    /// rounding of $l - e \log 2$, about $(\lvert l \rvert + 2) u$.
     pub(super) fn from_logs(ln_coefficients: &[f64]) -> Self {
         let mut c = Vec::with_capacity(ln_coefficients.len());
         for &l in ln_coefficients {

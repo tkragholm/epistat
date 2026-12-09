@@ -18,9 +18,9 @@
 //! two-sided one. The upper ends
 //! come from the same search on the negated responses. The scores, scale
 //! included, are recomputed at each `tau`, as `senmwCI` does. Each crossing
-//! is bracketed by `min(treated) - max(controls)`, where every treated unit
+//! is bracketed by $\min(\text{treated}) - \max(\text{controls})$, where every treated unit
 //! is the largest of its set and the deviate is at its largest, and
-//! `max(treated) - min(controls)`, where it is at its smallest, and bisected
+//! $\max(\text{treated}) - \min(\text{controls})$, where it is at its smallest, and bisected
 //! to adjacent doubles. `senmwCI` finds the same crossings with `uniroot` to
 //! a tolerance of the bracket's width over `5e5`.
 //!

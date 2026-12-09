@@ -45,7 +45,7 @@ use super::{BiasError, Dist};
 use crate::Error;
 
 /// The sensitivity and specificity of a classification in one stratum. An
-/// analysis needs `sensitivity + specificity > 1`, a classification better
+/// analysis needs $\mathrm{Se} + \mathrm{Sp} > 1$, a classification better
 /// than chance, which [`checked`](Self::checked) tests.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SeSp {

@@ -738,7 +738,7 @@ mod tests {
     };
 
     /// One binary covariate given the events: the hypergeometric counts
-    /// `C(n1, t) C(n0, m - t)`.
+    /// $\binom{n_1}{t} \binom{n_0}{m - t}$.
     #[test]
     fn one_binary_covariate_is_hypergeometric() {
         let groups = vec![
