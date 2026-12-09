@@ -155,6 +155,7 @@ pub(super) fn fit_cbps(
         converged: true,
         iterations: fit.weights.iterations(),
         aliased_columns,
+        separated: Vec::new(),
         lambda: None,
         cross_validation: None,
         cbps: Some(CbpsFit {

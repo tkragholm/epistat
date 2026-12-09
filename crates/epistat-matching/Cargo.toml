@@ -31,6 +31,9 @@ parallel = [
     "epistat-inference/parallel",
     "epistat-glm/parallel",
 ]
+# Serialisation of the specifications that name columns of a table, whose
+# covariates are linalg's terms.
+serde = ["epistat-linalg/serde", "epistat-glm/serde"]
 bench-internals = []
 # Small fixtures for tests and benchmarks: `date`, `record` and `test_outcome`.
 test-utils = []

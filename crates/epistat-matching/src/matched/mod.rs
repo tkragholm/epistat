@@ -12,7 +12,7 @@ pub use tables::{LongTable, PairTable, UnitTable};
 pub(crate) use tables::{field as csv_field, write_lines};
 
 use std::fmt;
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
 use epistat_core::Seed;
 use serde::{Deserialize, Serialize};
@@ -490,6 +490,9 @@ pub struct Matched {
     /// Whether the subclasses are those of subclassification, whose pair
     /// distances `summary.matchit()` leaves out unless asked.
     score_subclasses: bool,
+    /// The specification of a match run on a table, which reads the table
+    /// again for balance and effects; `None` for a match run on a view.
+    door: Option<Arc<crate::door::MatchGroups>>,
     membership: OnceLock<[Membership; 2]>,
 }
 
@@ -641,6 +644,7 @@ impl Matched {
             report: parts.report,
             data_key: parts.data_key,
             score_subclasses: parts.score_subclasses,
+            door: None,
             membership: OnceLock::new(),
         }
     }
@@ -724,6 +728,18 @@ impl Matched {
     /// Whether the subclasses are those of subclassification.
     pub(crate) const fn score_subclasses(&self) -> bool {
         self.score_subclasses
+    }
+
+    /// The same result with the specification that read its table.
+    pub(crate) fn with_door(mut self, door: Arc<crate::door::MatchGroups>) -> Self {
+        self.door = Some(door);
+        self
+    }
+
+    /// The specification that read the table of the match, `None` for a
+    /// match run on a view.
+    pub(crate) fn door(&self) -> Option<&crate::door::MatchGroups> {
+        self.door.as_deref()
     }
 
     /// The rows of the other group outside common support.

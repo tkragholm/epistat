@@ -126,6 +126,11 @@ pub struct PropensityScoreEstimate {
     /// occurred". It marks complete or quasi-complete separation, where the
     /// likelihood has no finite maximum and the scores are not reliable.
     pub fitted_at_boundary: bool,
+    /// The columns that separate the groups, as the generalised linear model
+    /// finds them: the likelihood has no finite maximum along them. Empty
+    /// when there are none, and for the elastic net and the covariate
+    /// balancing score.
+    pub separated: Vec<String>,
     /// The penalty of an elastic net fit, given or chosen by cross-validation.
     /// `None` for the generalised linear model.
     pub lambda: Option<f64>,
@@ -491,6 +496,7 @@ pub fn prepare_propensity_distance_config<R: CovariateRecord>(
         iterations: fit.iterations,
         aliased_columns: fit.aliased_columns,
         fitted_at_boundary,
+        separated: fit.separated,
         lambda: fit.lambda,
         cross_validation: fit.cross_validation,
         cbps: fit.cbps,

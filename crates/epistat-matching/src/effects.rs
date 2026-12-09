@@ -130,7 +130,8 @@ use rayon::prelude::*;
 use crate::output::{LongMatches, MatchData};
 
 /// The outcome model.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum OutcomeModel {
     /// Linear regression, fitted by weighted least squares.
     Linear,
@@ -139,7 +140,8 @@ pub enum OutcomeModel {
 }
 
 /// What the cluster-robust variance clusters by.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Clustering {
     /// The pair or subclass, for a match without replacement.
     Pair,
@@ -164,13 +166,13 @@ pub struct EffectSpec {
 }
 
 impl EffectSpec {
-    /// A model of the outcome, the effect in the treated and the variance by
-    /// pair, without interactions.
+    /// A model of the outcome and the rows the effect is averaged over,
+    /// with the variance by pair, without interactions.
     #[must_use]
-    pub const fn new(model: OutcomeModel) -> Self {
+    pub const fn new(model: OutcomeModel, target: Estimand) -> Self {
         Self {
             model,
-            target: Estimand::Att,
+            target,
             interactions: false,
             clustering: Clustering::Pair,
         }
@@ -365,6 +367,7 @@ impl MatchedSample {
     /// };
     /// use epistat_matching::treatment::{self, Distance, Mahalanobis, Options};
     /// use epistat_matching::TreatmentData;
+    /// use epistat_core::Estimand;
     ///
     /// let ids: Vec<String> = (0..8).map(|i| format!("u{i}")).collect();
     /// let treated = [true, true, true, false, false, false, false, false];
@@ -379,7 +382,7 @@ impl MatchedSample {
     /// let units = UnitData::new(codes, treated.to_vec(), y.to_vec())?;
     /// let sample = MatchedSample::from_matched(&matched, &units)?;
     /// assert_eq!(sample.len(), 6);
-    /// let effect = estimate_effects(&sample, &EffectSpec::new(OutcomeModel::Linear))?;
+    /// let effect = estimate_effects(&sample, &EffectSpec::new(OutcomeModel::Linear, Estimand::Att))?;
     /// assert!(effect.difference.estimate.is_finite());
     /// # Ok::<(), epistat_matching::Error>(())
     /// ```

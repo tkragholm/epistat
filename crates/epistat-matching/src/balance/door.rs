@@ -284,7 +284,7 @@ impl BalanceRow {
 /// let data = TreatmentData::builder(&ids, &treated).numeric("age", &age[..]).build()?;
 /// let options = Options { distance: Distance::Mahalanobis(Mahalanobis::default()), ..Options::default() };
 /// let matched = treatment::match_groups(&data, &options)?;
-/// let balance = matched.balance(&data, &BalanceOptions {
+/// let balance = matched.balance_data(&data, &BalanceOptions {
 ///     thresholds: Thresholds { mean_diff: Some(0.1), ..Thresholds::default() },
 ///     ..BalanceOptions::default()
 /// })?;
@@ -514,7 +514,7 @@ impl Matched {
     ///     ..Options::default()
     /// };
     /// let matched = treatment::match_groups(&data, &options)?;
-    /// let balance = matched.balance(&data, &BalanceOptions::default())?;
+    /// let balance = matched.balance_data(&data, &BalanceOptions::default())?;
     /// let age = &balance.rows()[0];
     /// assert_eq!(age.term, "age");
     /// assert_eq!(age.after.mean_case, Some(35.0));
@@ -531,7 +531,7 @@ impl Matched {
     /// covariate the data do not have as a numeric or categorical column;
     /// [`Error::Option`] for a threshold out of range, no covariate, or a
     /// covariate called `distance` beside the score.
-    pub fn balance(
+    pub fn balance_data(
         &self,
         data: &impl BalanceInput,
         options: &BalanceOptions,
@@ -1099,7 +1099,7 @@ impl Balance {
     /// let data = TreatmentData::builder(&ids, &treated).numeric("age", &age[..]).build()?;
     /// let options = Options { distance: Distance::Mahalanobis(Mahalanobis::default()), ..Options::default() };
     /// let matched = treatment::match_groups(&data, &options)?;
-    /// let tidy = matched.balance(&data, &BalanceOptions::default())?.tidy();
+    /// let tidy = matched.balance_data(&data, &BalanceOptions::default())?.tidy();
     /// let at = (0..tidy.len())
     ///     .find(|&i| tidy.statistic[i] == Statistic::MeanCase && !tidy.after[i])
     ///     .expect("the mean before matching");

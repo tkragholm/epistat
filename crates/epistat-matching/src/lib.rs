@@ -112,7 +112,7 @@
 //! let sizes: Vec<usize> = matched.sets().map(|set| set.controls.len()).collect();
 //! assert_eq!(sizes, [3, 4]);
 //!
-//! let balance = matched.balance(&cohort, &BalanceOptions::default())?;
+//! let balance = matched.balance_data(&cohort, &BalanceOptions::default())?;
 //! println!("{balance}");
 //! # Ok::<(), epistat_matching::Error>(())
 //! ```
@@ -405,6 +405,8 @@ pub mod abadie_imbens;
 mod balance;
 mod cohort;
 pub mod constraints;
+mod door;
+pub use door::{EffectFit, MatchGroups, Outcome};
 pub mod effects;
 mod error;
 pub use error::Error;

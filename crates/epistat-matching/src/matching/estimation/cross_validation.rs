@@ -452,6 +452,7 @@ pub(super) fn fit_elastic_net_cv(
         converged: fit.converged,
         iterations: fit.iterations,
         aliased_columns: Vec::new(),
+        separated: Vec::new(),
         lambda: Some(chosen),
         cbps: None,
         at_boundary: false,

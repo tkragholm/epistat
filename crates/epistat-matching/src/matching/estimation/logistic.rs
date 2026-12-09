@@ -45,6 +45,9 @@ pub(super) struct LogisticFit {
     pub(super) iterations: usize,
     /// Names of the aliased columns.
     pub(super) aliased_columns: Vec<String>,
+    /// The columns the generalised linear model found to separate the
+    /// groups; empty for the penalised and balancing fits.
+    pub(super) separated: Vec<String>,
     /// The penalty of an elastic net fit.
     pub(super) lambda: Option<f64>,
     pub(super) cross_validation: Option<CrossValidation>,
@@ -94,7 +97,12 @@ pub(super) fn fit_glm(
         .filter(|(coefficient, _)| coefficient.is_none())
         .map(|(_, name)| name.clone())
         .collect();
+    let separated = epistat_core::Fitted::diagnostics(&fit)
+        .separated()
+        .map(<[String]>::to_vec)
+        .unwrap_or_default();
     Ok(LogisticFit {
+        separated,
         coefficients: fit.estimates().to_vec(),
         linear_predictor: fit.linear_predictor().to_vec(),
         probabilities: fit.fitted().to_vec(),
@@ -306,6 +314,7 @@ pub(super) fn fit_elastic_net_logistic(
         converged: fit.converged,
         iterations: fit.iterations,
         aliased_columns: Vec::new(),
+        separated: Vec::new(),
         lambda: Some(config.lambda),
         cross_validation: None,
         cbps: None,
