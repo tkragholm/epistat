@@ -3,8 +3,8 @@
 //!
 //! # Algorithm
 //!
-//! Cases are matched in order of event date. A control is at risk on day `d`
-//! when `d` lies in its at-risk span `from <= d < until`, which depends on the
+//! Cases are matched in order of event date. A control is at risk on day $d$
+//! when $d$ lies in its at-risk span, `from` $\le d <$ `until`, which depends on the
 //! control alone: under the default rule `from` is the entry date (or none)
 //! and `until` the event date (or none), and a policy of the caller's may give
 //! its own span (see [`AtRiskSpan`](super::AtRiskSpan)). The constraints this
@@ -19,7 +19,7 @@
 //! * a rule that allows every pair.
 //!
 //! A control that has been drawn is refused when drawing without replacement.
-//! For a case on day `d`, each control of its stratum and birth window is in
+//! For a case on day $d$, each control of its stratum and birth window is in
 //! exactly one of these states, checked in the order the scan checks them:
 //!
 //! 1. not at risk, counted as excluded by the risk-set filter;
@@ -71,18 +71,19 @@
 //!
 //! # Complexity
 //!
-//! For `n` records in strata of at most `m`, `L = ceil(log2 m)`, `k` rules,
-//! `s` periods of residence per record at most, and `c` cases drawing `r`
-//! controls each: sorting the dates is `O(n (k + s) log n)`; every record
-//! changes state `O(k + s)` times, at `O(k s)` to find its state plus, in a
-//! counted stratum, `O(log m)` per tree or `O(L log m)` with a wavelet matrix.
-//! A counted case costs `O(k log m)` for its counts and `O(r L log m)` for its
-//! draws; a listed case with `w` controls in its window costs
-//! `O(w k + w log w)`. A reached case costs `O((w / C) (k + log C) + C + h log h)`
-//! with `C` the chunk size and `h` the controls the value rule allows. Memory
-//! is `O(n (k + s))` words, with `k + 3` trees and possibly a wavelet matrix of
-//! `L` words per record in a counted stratum, and a position, a value and
-//! `(k + 3) / C` counts per record in a reached one.
+//! For $n$ records in strata of at most $m$, $L = \lceil \log_2 m \rceil$,
+//! $k$ rules, $s$ periods of residence per record at most, and $c$ cases
+//! drawing $r$ controls each: sorting the dates is $O\bigl(n (k + s) \log n\bigr)$;
+//! every record changes state $O(k + s)$ times, at $O(k s)$ to find its state
+//! plus, in a counted stratum, $O(\log m)$ per tree or $O(L \log m)$ with a
+//! wavelet matrix. A counted case costs $O(k \log m)$ for its counts and
+//! $O(r L \log m)$ for its draws; a listed case with $w$ controls in its
+//! window costs $O(w k + w \log w)$. A reached case costs
+//! $O\bigl((w / C) (k + \log C) + C + h \log h\bigr)$ with $C$ the chunk size
+//! and $h$ the controls the value rule allows. Memory is $O\bigl(n (k + s)\bigr)$
+//! words, with $k + 3$ trees and possibly a wavelet matrix of $L$ words per
+//! record in a counted stratum, and a position, a value and $(k + 3) / C$
+//! counts per record in a reached one.
 //!
 //! # References
 //!

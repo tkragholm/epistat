@@ -6,14 +6,14 @@
 //! [`Fenwick`] is a binary indexed tree (Fenwick 1994) of counts over the
 //! positions `0..n`. Entry `i` (1-based) holds the sum of the `i & -i`
 //! positions that end at `i`, so a prefix sum and a point update each visit
-//! at most `log2 n + 1` entries. The `k`-th active position is found by
+//! at most $\log_2 n + 1$ entries. The $k$-th active position is found by
 //! descending the implicit tree from its largest power of two.
 //!
-//! [`WaveletMatrix`] answers "the `k`-th smallest value among the active
+//! [`WaveletMatrix`] answers "the $k$-th smallest value among the active
 //! points whose position is in `l..r`" for points with distinct values in
 //! `0..n`, with the wavelet matrix of Claude, Navarro and Ordóñez (2015) over
 //! the values and a Fenwick tree of active points on each of its levels.
-//! Level `t` sorts the points stably by the top `t` bits of
+//! Level $t$ sorts the points stably by the top $t$ bits of
 //! their values, most significant first: points whose next bit is 0 go first,
 //! in the order they had, then those whose bit is 1. Each level stores, for
 //! every prefix of its order, how many points have a 0 bit there, which maps a
@@ -22,16 +22,16 @@
 //! popcount. A
 //! Fenwick tree on each level counts the active points of that level's order.
 //! A query descends one level per bit: it counts the active points of the
-//! range whose bit is 0, goes to the zeros if `k` is below that count, and to
-//! the ones with `k` reduced by it otherwise.
+//! range whose bit is 0, goes to the zeros if $k$ is below that count, and to
+//! the ones with $k$ reduced by it otherwise.
 //!
 //! # Complexity
 //!
-//! For `n` points and `L = ceil(log2 n)` levels: building is `O(n L)` time and
-//! about `(n + 1) L` 32-bit words for the Fenwick trees and `3 n L / 64` for
-//! the bit vectors; switching a point on or off and the `k`-th
-//! query are `O(L log n)`. [`Fenwick`] builds in `O(n)` and answers in
-//! `O(log n)`.
+//! For $n$ points and $L = \lceil \log_2 n \rceil$ levels: building is
+//! $O(n L)$ time and about $(n + 1) L$ 32-bit words for the Fenwick trees and
+//! $3 n L / 64$ for the bit vectors; switching a point on or off and the
+//! $k$-th query are $O(L \log n)$. [`Fenwick`] builds in $O(n)$ and answers
+//! in $O(\log n)$.
 //!
 //! # References
 //!

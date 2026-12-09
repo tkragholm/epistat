@@ -16,9 +16,9 @@
 //!
 //! # Complexity
 //!
-//! One radix sort of `n` 64-bit keys for `n` records, `O(n)`, and `2 n`
-//! words. A subset of `m` records of a cohort of `n` costs `O(n)` time and
-//! `n + 2 m` words.
+//! One radix sort of $n$ 64-bit keys for $n$ records, $O(n)$, and $2 n$
+//! words. A subset of $m$ records of a cohort of $n$ costs $O(n)$ time and
+//! $n + 2 m$ words.
 
 use crate::matching::MatchingRecord;
 
