@@ -10,22 +10,36 @@
 //!
 //! # Likelihood
 //!
-//! A set with `n` rows of which `d` are cases contributes the probability
-//! that the cases are the `d` that they are, out of all the sets of `d` rows
-//! from the `n`, each set weighted by the product of its risk scores
-//! `exp(beta' x_j + o_j)`. That is the exact partial likelihood of
-//! [`CoxTies::Exact`], whose algorithm, cost and references are in the
-//! [`cox::design`](crate::cox::design) module. With one case and `n - 1`
-//! controls it is the multinomial logit of the case among the `n`, and with
-//! one control and one case the logistic regression of the difference of
-//! their covariates. A set without a case or without a control adds nothing to
-//! the likelihood, the score or the information.
+//! The estimand is the log odds ratio $\beta$ of a case against a control per
+//! unit of each covariate, within matched sets. A set $s$ with $n_s$ rows of
+//! which $d_s$ are cases contributes the probability that the cases are the
+//! $d_s$ that they are, out of all the subsets of $d_s$ rows from the $n_s$,
+//! each subset weighted by the product of its risk scores
+//! $\exp(\beta^\top x_j + o_j)$ with offset $o_j$:
+//!
+//! $$
+//! L(\beta) = \prod_s \frac{\exp\bigl(\sum_{j \in D_s} \beta^\top x_j + o_j\bigr)}
+//! {\sum_{R \subset s,\, \lvert R \rvert = d_s} \exp\bigl(\sum_{j \in R} \beta^\top x_j + o_j\bigr)}
+//! $$
+//!
+//! where $D_s$ is the set of cases of $s$. That is the exact partial
+//! likelihood of [`CoxTies::Exact`], whose algorithm, cost and references are
+//! in the [`cox::design`](crate::cox::design) module. With one case and
+//! $n_s - 1$ controls it is the multinomial logit of the case among the $n_s$,
+//! and with one control and one case the logistic regression of the
+//! difference of their covariates. A set without a case or without a control
+//! adds nothing to the likelihood, the score or the information.
+//!
+//! The variance is the inverse of the observed information of the log
+//! likelihood at the estimate, or with a method other than `Exact` and
+//! clusters given, the sandwich estimator over clusters of
+//! [`Cox`](crate::cox::Cox).
 //!
 //! The other methods replace the exact likelihood by an approximation for tied
 //! events. `Breslow`, which `clogit` also calls `approximate`, gives every case
-//! the whole set as its denominator, and `Efron` removes `k / d` of the cases
-//! from the denominator of the `k`-th. They are faster for sets with many
-//! cases and give a different estimate.
+//! the whole set as its denominator, and `Efron` removes $k / d_s$ of the
+//! cases from the denominator of the $k$-th. They are faster for sets with
+//! many cases and give a different estimate.
 //!
 //! # What is returned
 //!
@@ -53,6 +67,12 @@
 //! The tests compare coefficients, standard errors, both log likelihoods and
 //! the iteration count with `survival::clogit` on the `infert` data and on a
 //! simulated set of matched case-control data, for the four methods.
+//!
+//! # References
+//!
+//! 1. Breslow NE, Day NE. Statistical Methods in Cancer Research, volume I:
+//!    The Analysis of Case-Control Studies. Lyon: IARC; 1980.
+//! 2. Therneau T. `survival::clogit`, R package survival.
 
 use epistat_core::role::{Role, Weights};
 use epistat_core::{
