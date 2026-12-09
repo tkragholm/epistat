@@ -1,9 +1,9 @@
 //! Error distributions and link functions, as R's `family` objects define them.
 //!
-//! A [`Family`] gives the variance function `V(μ)`, the unit deviance, the
-//! starting mean and the valid responses. A [`Link`] gives the link `g(μ)`, its
-//! inverse and the derivative `dμ/dη` of the inverse. The model is `g(μ) = η`,
-//! with `η` the linear predictor.
+//! A [`Family`] gives the variance function $V(\mu)$, the unit deviance, the
+//! starting mean and the valid responses. A [`Link`] gives the link $g(\mu)$,
+//! its inverse and the derivative $d\mu / d\eta$ of the inverse. The model is
+//! $g(\mu) = \eta$, with $\eta$ the linear predictor.
 //!
 //! # Families and links
 //!
@@ -46,68 +46,68 @@
 //!
 //! # Families
 //!
-//! With prior weight `w`, response `y` and mean `μ`, the unit deviance below is
-//! multiplied by `w` \[3\].
+//! With prior weight $w$, response $y$ and mean $\mu$, the unit deviance below is
+//! multiplied by $w$ \[3\].
 //!
-//! ```text
-//! family      V(μ)      unit deviance d(y, μ)                          start μ0
-//! Gaussian    1         (y - μ)²                                       y
-//! Binomial    μ(1-μ)    2 [y ln(y/μ) + (1-y) ln((1-y)/(1-μ))]          (w y + 0.5) / (w + 1)
-//! Poisson     μ         2 [y ln(y/μ) - (y - μ)]                        y + 0.1
-//! Gamma       μ²        -2 [ln(y/μ) - (y - μ)/μ]                      y
-//! Tweedie(p)  μ^p       see below                                      y, or 0.1 if y = 0
-//! NegBin(θ)   μ + μ²/θ  2 [y ln(max(1,y)/μ) - (y+θ) ln((y+θ)/(μ+θ))]  y, or 1/6 if y = 0
-//! ```
+//! | family | $V(\mu)$ | unit deviance $d(y, \mu)$ | start $\mu_0$ |
+//! | --- | --- | --- | --- |
+//! | Gaussian | $1$ | $(y - \mu)^2$ | $y$ |
+//! | Binomial | $\mu (1 - \mu)$ | $2 \lbrack y \log(y / \mu) + (1 - y) \log((1 - y) / (1 - \mu)) \rbrack$ | $(w y + 0.5) / (w + 1)$ |
+//! | Poisson | $\mu$ | $2 \lbrack y \log(y / \mu) - (y - \mu) \rbrack$ | $y + 0.1$ |
+//! | Gamma | $\mu^2$ | $-2 \lbrack \log(y / \mu) - (y - \mu) / \mu \rbrack$ | $y$ |
+//! | Tweedie($p$) | $\mu^p$ | see below | $y$, or $0.1$ if $y = 0$ |
+//! | NegBin($\theta$) | $\mu + \mu^2 / \theta$ | $2 \lbrack y \log(\max(1, y) / \mu) - (y + \theta) \log((y + \theta) / (\mu + \theta)) \rbrack$ | $y$, or $1/6$ if $y = 0$ |
 //!
-//! The negative binomial family of type 2 \[4\] has variance `μ + μ²/θ` for a
-//! given `θ`, and its deviance is that of `MASS::negative.binomial`. `θ` is
+//! The negative binomial family of type 2 \[4\] has variance
+//! $\mu + \mu^2 / \theta$ for a given $\theta$, and its deviance is that of
+//! `MASS::negative.binomial`. $\theta$ is
 //! estimated by [`crate::negbin`]. The quasi-Poisson and quasi-binomial
 //! families have the variance and deviance of the Poisson and binomial
 //! families, with the dispersion estimated by the Pearson statistic instead of
 //! fixed at 1, so the standard errors are scaled by its square root and the
 //! fit has no likelihood.
 //!
-//! A term `y ln(y/μ)` is 0 when `y = 0`. For the Poisson family with `y = 0` the
-//! deviance is `2 μ`. In the gamma deviance a response of 0 is treated as
-//! `y/μ = 1`.
+//! A term $y \log(y / \mu)$ is 0 when $y = 0$. For the Poisson family with
+//! $y = 0$ the deviance is $2 \mu$. In the gamma deviance the logarithm
+//! $\log(y / \mu)$ of a response of 0 is taken as 0.
 //!
-//! The binomial response is a proportion of successes in `[0, 1]`, and the prior
-//! weight is the number of trials. The Tweedie family has variance `μ^p` \[1\],
-//! defined for `p` outside `(0, 1)`, and a fit with `p` in `(0, 1)` is refused.
-//! For `p` other than 0, 1 and 2 its unit deviance is
+//! The binomial response is a proportion of successes in $\lbrack 0, 1 \rbrack$, and the prior
+//! weight is the number of trials. The Tweedie family has variance $\mu^p$ \[1\],
+//! defined for $p$ outside $(0, 1)$, and a fit with $p$ in $(0, 1)$ is refused.
+//! For $p$ other than 0, 1 and 2 its unit deviance is
 //!
-//! ```text
-//! d(y, μ) = 2 [ y^{2-p} / ((1-p)(2-p)) - y μ^{1-p} / (1-p) + μ^{2-p} / (2-p) ]
-//! ```
+//! $$
+//! d(y, \mu) = 2 \Bigl\lbrack \frac{y^{2-p}}{(1-p)(2-p)} - \frac{y \mu^{1-p}}{1-p} + \frac{\mu^{2-p}}{2-p} \Bigr\rbrack
+//! $$
 //!
-//! with the first term taken as 0 when `y = 0`. The powers 0, 1 and 2 use the
-//! Gaussian, Poisson and gamma deviances. For `1 < p < 2` the distribution is a
+//! with the first term taken as 0 when $y = 0$. The powers 0, 1 and 2 use the
+//! Gaussian, Poisson and gamma deviances. For $1 \lt p \lt 2$ the distribution is a
 //! compound Poisson-gamma law with a point mass at 0 \[1\] \[2\].
 //!
-//! At `p = 2` a response of 0 has no gamma density, but the fit accepts it as
+//! At $p = 2$ a response of 0 has no gamma density, but the fit accepts it as
 //! the quasi-likelihood of `statmod::tweedie(var.power = 2)` does, with the
 //! unit deviance
 //!
-//! ```text
-//! d(y, μ) = 2 [ y/μ - y/y₁ + ln(μ/y₁) ],    y₁ = y, or 0.1 if y = 0
-//! ```
+//! $$
+//! d(y, \mu) = 2 \Bigl\lbrack \frac{y}{\mu} - \frac{y}{y_1} + \log \frac{\mu}{y_1} \Bigr\rbrack,
+//! \qquad y_1 = y \text{, or } 0.1 \text{ if } y = 0
+//! $$
 //!
-//! which is the gamma deviance for `y > 0` and `2 ln(10 μ)` for `y = 0`. Above
-//! 2 the deviance of a zero is infinite and a zero is refused.
+//! which is the gamma deviance for $y \gt 0$ and $2 \log(10 \mu)$ for $y = 0$.
+//! Above 2 the deviance of a zero is infinite and a zero is refused.
 //!
 //! # Valid responses and means
 //!
-//! ```text
-//! family             valid y                        valid μ
-//! Gaussian           finite                         finite
-//! Binomial           0 <= y <= 1                    0 < μ < 1
-//! Poisson            finite, y >= 0                 finite, μ > 0
-//! Tweedie, p <= 2    finite, y >= 0                 finite, μ > 0
-//! Tweedie, p > 2     finite, y > 0                  finite, μ > 0
-//! Gamma              finite, y > 0                  finite, μ > 0
-//! NegBin, QuasiPoisson   finite, y >= 0             finite, μ > 0
-//! QuasiBinomial      0 <= y <= 1                    0 < μ < 1
-//! ```
+//! | family | valid $y$ | valid $\mu$ |
+//! | --- | --- | --- |
+//! | Gaussian | finite | finite |
+//! | Binomial | $0 \le y \le 1$ | $0 \lt \mu \lt 1$ |
+//! | Poisson | finite, $y \ge 0$ | finite, $\mu \gt 0$ |
+//! | Tweedie, $p \le 2$ | finite, $y \ge 0$ | finite, $\mu \gt 0$ |
+//! | Tweedie, $p \gt 2$ | finite, $y \gt 0$ | finite, $\mu \gt 0$ |
+//! | Gamma | finite, $y \gt 0$ | finite, $\mu \gt 0$ |
+//! | NegBin, QuasiPoisson | finite, $y \ge 0$ | finite, $\mu \gt 0$ |
+//! | QuasiBinomial | $0 \le y \le 1$ | $0 \lt \mu \lt 1$ |
 //!
 //! An invalid response is an error before fitting. An invalid mean during
 //! fitting triggers step halving. The binomial, Poisson and negative binomial
@@ -115,25 +115,27 @@
 //!
 //! # Links
 //!
-//! ```text
-//! link       g(μ)          μ = g⁻¹(η)                dμ/dη
-//! identity   μ             η                         1
-//! log        ln μ          max(exp η, ε)             max(exp η, ε)
-//! logit      ln(μ/(1-μ))   e / (1 + e)               exp η / (1 + exp η)²
-//! cloglog    ln(-ln(1-μ))  1 - exp(-exp η)           exp(η - exp η)
-//! probit     Φ⁻¹(μ)        Φ(η)                      φ(η)
-//! ```
+//! | link | $g(\mu)$ | $\mu = g^{-1}(\eta)$ | $d\mu / d\eta$ |
+//! | --- | --- | --- | --- |
+//! | identity | $\mu$ | $\eta$ | $1$ |
+//! | log | $\log \mu$ | $\max(e^{\eta}, \varepsilon)$ | $\max(e^{\eta}, \varepsilon)$ |
+//! | logit | $\log(\mu / (1 - \mu))$ | $e / (1 + e)$ | $e^{\eta} / (1 + e^{\eta})^2$ |
+//! | cloglog | $\log(-\log(1 - \mu))$ | $1 - \exp(-e^{\eta})$ | $\max(\exp(\eta_c - e^{\eta_c}), \varepsilon)$ |
+//! | probit | $\Phi^{-1}(\mu)$ | $\Phi(\eta)$ | $\max(\varphi(\eta), \varepsilon)$ |
 //!
-//! with `Φ` and `φ` the standard normal distribution function and density of
-//! `epistat-stats`. The probit inverse clamps `η` to `±T`, with
-//! `T = -Φ⁻¹(ε)`, and its derivative is at least `ε`, as R's
+//! with $\varepsilon$ = `f64::EPSILON`, $\Phi$ and $\varphi$ the standard
+//! normal distribution function and density of `epistat-stats`, and
+//! $\eta_c = \min(\eta, 700)$. The cloglog and probit inverses are clamped to
+//! $\lbrack \varepsilon, 1 - \varepsilon \rbrack$, and the probit inverse
+//! clamps $\eta$ to $\pm T$ first, with $T = -\Phi^{-1}(\varepsilon)$, as R's
 //! `binomial("probit")` does.
 //!
-//! with `ε = f64::EPSILON`. For the logit inverse, `e = exp η` for
-//! `|η| <= 30`, `e = ε` for `η < -30` and `e = 1/ε` for `η > 30`. The derivative
-//! of the logit inverse is `ε` for `|η| > 30`. These are the bounds of R's
-//! `binomial()$linkinv` and `mu.eta`, and they keep the mean off 0 and 1 and the
-//! working weight off 0 when `η` is large.
+//! For the logit inverse, $e = e^{\eta}$ for $\lvert \eta \rvert \le 30$,
+//! $e = \varepsilon$ for $\eta \lt -30$ and $e = 1/\varepsilon$ for
+//! $\eta \gt 30$. The derivative of the logit inverse is $\varepsilon$ for
+//! $\lvert \eta \rvert \gt 30$. These are the bounds of R's
+//! `binomial()$linkinv` and `mu.eta`, and they keep the mean off 0 and 1 and
+//! the working weight off 0 when $\eta$ is large.
 //!
 //! # References
 //!
@@ -160,16 +162,16 @@ use epistat_simd::math;
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum Link {
-    /// `eta = mu`.
+    /// $\eta = \mu$.
     Identity,
-    /// `eta = ln mu`.
+    /// $\eta = \log \mu$.
     Log,
-    /// `eta = ln(mu / (1 - mu))`.
+    /// $\eta = \log(\mu / (1 - \mu))$.
     Logit,
-    /// `eta = ln(-ln(1 - mu))`, with `mu` in `(0, 1)`.
+    /// $\eta = \log(-\log(1 - \mu))$, with $\mu$ in $(0, 1)$.
     Cloglog,
-    /// `eta = Phi^-1(mu)`, with `Phi` the standard normal distribution
-    /// function and `mu` in `(0, 1)`.
+    /// $\eta = \Phi^{-1}(\mu)$, with $\Phi$ the standard normal distribution
+    /// function and $\mu$ in $(0, 1)$.
     Probit,
 }
 
@@ -184,20 +186,20 @@ pub enum Family {
     /// A proportion of successes, with the number of trials as the prior
     /// weight.
     Binomial,
-    /// Variance `mu`.
+    /// Variance $\mu$.
     Poisson,
-    /// Variance `mu^2`.
+    /// Variance $\mu^2$.
     Gamma,
-    /// Variance `mu^power`, for `power` outside `(0, 1)`. Powers 0, 1 and 2
+    /// Variance $\mu^p$ with $p$ = `power`, outside $(0, 1)$. Powers 0, 1 and 2
     /// are the Gaussian, Poisson and gamma variances.
     Tweedie {
         /// The exponent of the variance function.
         power: f64,
     },
-    /// Negative binomial of type 2: variance `mu + mu^2 / theta` for a given
-    /// finite `theta > 0`. The dispersion is fixed at 1.
+    /// Negative binomial of type 2: variance $\mu + \mu^2 / \theta$ for a given
+    /// finite $\theta \gt 0$. The dispersion is fixed at 1.
     NegativeBinomial {
-        /// The shape `theta`.
+        /// The shape $\theta$.
         theta: f64,
     },
     /// The Poisson variance with the dispersion estimated.
@@ -211,7 +213,7 @@ const THRESHOLD: f64 = 30.0;
 const CLOGLOG_ETA_CAP: f64 = 700.0;
 
 impl Link {
-    /// The linear predictor `g(mu)` at the mean `mu`.
+    /// The linear predictor $g(\mu)$ at the mean `mu`.
     #[must_use]
     pub fn link(self, mu: f64) -> f64 {
         match self {
@@ -223,7 +225,7 @@ impl Link {
         }
     }
 
-    /// The mean `g^-1(eta)` at `eta`. The inverses keep the mean off 0 and
+    /// The mean $g^{-1}(\eta)$ at `eta`. The inverses keep the mean off 0 and
     /// 1 by machine epsilon, as R's do.
     #[must_use]
     pub fn inverse(self, eta: f64) -> f64 {
@@ -238,7 +240,7 @@ impl Link {
         }
     }
 
-    /// The mean and `d mu / d eta` at `eta`, as [`Link::inverse`] and
+    /// The mean and $d\mu / d\eta$ at `eta`, as [`Link::inverse`] and
     /// [`Link::derivative`] give them, with the exponential of the log and
     /// logit links computed once.
     #[must_use]
@@ -295,7 +297,7 @@ impl Link {
         }
     }
 
-    /// Whether the inverse and slope of the link are functions of `exp(eta)`,
+    /// Whether the inverse and slope of the link are functions of $e^{\eta}$,
     /// which [`Link::inverse_and_derivative_from`] takes.
     #[inline]
     pub(crate) fn takes_exp(self) -> bool {
@@ -303,7 +305,7 @@ impl Link {
     }
 
     /// [`Link::inverse_and_derivative`] of the log and logit links from
-    /// `exp(eta)`, `exp` from `epistat_simd::math`; the other links compute
+    /// $e^{\eta}$, `exp` from `epistat_simd::math`; the other links compute
     /// their own.
     #[inline]
     pub(crate) fn inverse_and_derivative_from(self, eta: f64, exp: f64) -> (f64, f64) {
@@ -331,7 +333,7 @@ impl Link {
         }
     }
 
-    /// `d mu / d eta` at `eta`.
+    /// $d\mu / d\eta$ at `eta`.
     #[must_use]
     pub fn derivative(self, eta: f64) -> f64 {
         match self {
@@ -502,7 +504,7 @@ impl Family {
 
     /// The family's parameter is in its range: a Tweedie power not in
     /// `(0, 1)`, where no Tweedie distribution exists, and a finite positive
-    /// negative binomial `theta`; otherwise [`InputError::Domain`].
+    /// negative binomial $\theta$; otherwise [`InputError::Domain`].
     pub(crate) fn check(self) -> Result<(), crate::Error> {
         let (what, value, domain, valid) = match self {
             Self::Tweedie { power } => (
