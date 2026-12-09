@@ -88,15 +88,6 @@ impl CpiTable {
         Ok(Self { index_by_year })
     }
 
-    /// The table of `rows` as given, the later row winning a repeated year.
-    fn unchecked(rows: impl IntoIterator<Item = (i32, f64)>) -> Self {
-        let mut index_by_year = BTreeMap::new();
-        for (year, index) in rows {
-            index_by_year.insert(year, index);
-        }
-        Self { index_by_year }
-    }
-
     /// The first and the last year with an index, `None` for an empty table.
     /// Years between them without an index are listed by
     /// [`CpiTable::missing_years`].
@@ -112,7 +103,9 @@ impl CpiTable {
     #[cfg(feature = "denmark")]
     #[must_use]
     pub fn denmark() -> Self {
-        Self::unchecked(DENMARK_ANNUAL_CPI.iter().copied())
+        Self {
+            index_by_year: DENMARK_ANNUAL_CPI.iter().copied().collect(),
+        }
     }
 
     /// The `(year, index)` rows in ascending year order.
