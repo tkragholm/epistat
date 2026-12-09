@@ -3,13 +3,13 @@
 //!
 //! # Method
 //!
-//! For models `1, ..., m` fitted to the same rows, with maximised log partial
-//! likelihoods `l_k` and ranks `r_k` (the number of coefficients that are not
-//! aliased), row `k > 1` of the table tests model `k` against model `k - 1`:
+//! For models $1, \dots, m$ fitted to the same rows, with maximised log partial
+//! likelihoods $l_k$ and ranks $r_k$ (the number of coefficients that are not
+//! aliased), row $k > 1$ of the table tests model $k$ against model $k - 1$:
 //!
-//! ```text
-//! chisq_k = 2 (l_k - l_{k-1}),   df_k = r_k - r_{k-1},   p_k = P(chi2_{df_k} > chisq_k).
-//! ```
+//! $$
+//! \chi^2_k = 2 (l_k - l_{k-1}), \qquad \mathrm{df} _k = r_k - r_{k-1}, \qquad p_k = \Pr(\chi^2 _{\mathrm{df} _k} > \chi^2_k).
+//! $$
 //!
 //! The first row has the log likelihood only. This is the large-sample test of
 //! the model with the extra terms against the one without \[1\]. [`anova`]
@@ -82,14 +82,14 @@ impl AnovaRow {
         self.rank
     }
 
-    /// `2 (l_k - l_{k-1})`, `None` in the first row and where either log
+    /// $2 (l_k - l_{k-1})$, `None` in the first row and where either log
     /// likelihood is `None`.
     #[must_use]
     pub const fn chisq(&self) -> Option<f64> {
         self.chisq
     }
 
-    /// `r_k - r_{k-1}`, `None` in the first row.
+    /// $r_k - r_{k-1}$, `None` in the first row.
     #[must_use]
     pub const fn df(&self) -> Option<usize> {
         self.df

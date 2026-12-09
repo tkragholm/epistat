@@ -9,7 +9,7 @@
 ///
 /// The view borrows from the [`SurvData`](super::SurvData) it came from and
 /// costs nothing to make. The map itself holds one `u32` per level, not per
-/// row, so it is 40 MB only when every row of 10^7 is its own level.
+/// row, so it is 40 MB only when every row of $10^7$ is its own level.
 #[derive(Debug, Clone, Copy)]
 pub struct Levels<'a> {
     pub(super) labels: Option<&'a [u32]>,

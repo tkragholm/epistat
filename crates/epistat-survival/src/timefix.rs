@@ -56,14 +56,18 @@
 //!
 //! # Fast path
 //!
-//! If every finite value is an integer and `tol < 1` and `max|y| * tol <= 1/2`,
+//! If every finite value is an integer and $\text{tol} < 1$ and $\max\lvert y \rvert \cdot \text{tol} \le 1/2$,
 //! no two values can be tied and the sort is skipped. Proof: distinct integers
 //! differ by at least one, and the subtraction of two integers in `f64` is
-//! monotone, so `dy >= 1`. Then `dy <= tol` is false since `tol < 1`. The mean
-//! is at most `max|y|` up to the relative error of one sum, one division and
-//! the rounding of `dy / m`, at most a few units of `2^-53`, so
-//! `dy / m >= (1 - 4 * 2^-53) / max|y| >= 2 * (1 - 4 * 2^-53) * tol > tol`
-//! using `max|y| * tol <= 1/2`. Neither branch of the rule holds, so there is
+//! monotone, so $\mathrm{dy} \ge 1$. Then $\mathrm{dy} \le \text{tol}$ is false since $\text{tol} < 1$. The mean
+//! is at most $\max\lvert y \rvert$ up to the relative error of one sum, one division and
+//! the rounding of $\mathrm{dy} / m$, at most a few units of $2^{-53}$, so
+//!
+//! $$
+//! \mathrm{dy} / m \ge \frac{1 - 4 \cdot 2^{-53}}{\max\lvert y \rvert} \ge 2 (1 - 4 \cdot 2^{-53}) \text{tol} > \text{tol}
+//! $$
+//!
+//! using $\max\lvert y \rvert \cdot \text{tol} \le 1/2$. Neither branch of the rule holds, so there is
 //! no chain and the result is the same as the full computation. Day numbers
 //! (about 2e4) are far inside the bound of about 3.3e7 at the default
 //! tolerance.

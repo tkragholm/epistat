@@ -92,7 +92,7 @@
 //! sum over levels runs in code order whatever the caller's numbering. A
 //! column that is already exactly `0..k` is used as given, detected in one
 //! pass. A column that is not is recoded into an owned `Vec<u32>`, 4 bytes
-//! per row, which is 40 MB per column at 10^7 rows. While recoding, a lookup
+//! per row, which is 40 MB per column at $10^7$ rows. While recoding, a lookup
 //! table of up to as many entries is held, so the peak is about 80 MB per
 //! sparse column. [`SurvData::n_strata`] and its two siblings give `k`, and 0
 //! when the column is absent. The recoded codes are what the accessors
@@ -122,7 +122,7 @@
 //! ([`n_rows`](SurvData::n_rows) against [`n_used`](SurvData::n_used)).
 //! [`SurvData::used_rows`] iterates over the rows with positive weight
 //! without allocating, and [`SurvData::used_index`] collects them when a fit
-//! needs a slice, which costs 4 bytes per used row (40 MB at 10^7) and is
+//! needs a slice, which costs 4 bytes per used row (40 MB at $10^7$) and is
 //! `None` when every row is used. Neither is cached, so a fit that needs the
 //! index more than once keeps its own.
 //!
@@ -572,7 +572,7 @@ impl<'a, K: OutcomeKind> SurvData<'a, K> {
     /// The rows with positive weight as a vector, or `None` when every row
     /// is used and the index would only list `0..n_rows`.
     ///
-    /// Built on each call in one pass: 4 bytes per used row, 40 MB at 10^7.
+    /// Built on each call in one pass: 4 bytes per used row, 40 MB at $10^7$.
     #[must_use]
     pub fn used_index(&self) -> Option<Vec<u32>> {
         (self.n_used < self.n_rows).then(|| self.used_rows().collect())
@@ -620,7 +620,7 @@ impl<'a> SurvData<'a> {
     /// [`fix_times`]. Only start and stop can change. When no tie is found
     /// they stay borrowed, and when one is found they become owned, which
     /// costs 8 bytes per row for each of the two columns (80 MB each at
-    /// 10^7) and a transient pooled copy for the search of up to 16 bytes
+    /// $10^7$) and a transient pooled copy for the search of up to 16 bytes
     /// per row. Status, weights, the grouping codes and their level maps are
     /// moved through untouched. The data is taken by value so that nothing
     /// is cloned. Clone first to keep the original.

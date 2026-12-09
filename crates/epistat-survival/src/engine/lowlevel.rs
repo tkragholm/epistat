@@ -17,17 +17,17 @@ use crate::error::{Error, Result};
 
 /// Advances the Aalen-Johansen estimator over one distinct time.
 ///
-/// `survival` is `S(t-)` on entry and `S(t)` on return. With `Y` the weight
-/// at risk just before the time, `d_any` the weighted events of every cause
-/// and `d_causes[k]` those of cause `k`,
+/// `survival` is $S(t-)$ on entry and $S(t)$ on return. With $Y$ the weight
+/// at risk just before the time, $d_{\text{any}}$ the weighted events of every cause
+/// and `d_causes[k]` ($d_k$) those of cause $k$,
 ///
-/// ```text
-/// F_k  <- F_k + S(t-) d_k / Y,        S(t) = S(t-) (1 - d_any / Y).
-/// ```
+/// $$
+/// F_k \leftarrow F_k + S(t-) \frac{d_k}{Y}, \qquad S(t) = S(t-) \Bigl(1 - \frac{d_{\text{any}}}{Y}\Bigr).
+/// $$
 ///
-/// `incidence[k]` is `F_k` and gains the increment of cause `k`. The
-/// increment is `S(t-) * d / Y`, formed in that order, and the survival is
-/// `S(t-) * (1 - d_any / Y)`. A time with nobody at risk, `at_risk <= 0` or
+/// `incidence[k]` is $F_k$ and gains the increment of cause $k$. The
+/// increment is $S(t-) \cdot d / Y$, formed in that order, and the survival is
+/// $S(t-) \cdot (1 - d_{\text{any}} / Y)$. A time with nobody at risk, `at_risk <= 0` or
 /// NaN, moves nothing. This is the step of
 /// [`AalenJohansen::fit_data`](crate::aalen_johansen::AalenJohansen::fit_data) and of its
 /// bootstrap, so a caller that accumulates the same sums gets the same bits.

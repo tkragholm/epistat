@@ -12,32 +12,36 @@
 //!
 //! # The test
 //!
-//! Let `x_i` be the covariates of an event row, `xbar(t)` the mean over the risk
+//! Let $x_i$ be the covariates of an event row, $\bar x(t)$ the mean over the risk
 //! set at its time, as for the Schoenfeld residual of [`residuals`](mod@super::residuals),
-//! and `g(t)` the transformed time, centred at its mean over the event rows. The
-//! score for the coefficient of `g(t) x` is
+//! and $g(t)$ the transformed time, centred at its mean over the event rows. The
+//! score for the coefficient of $g(t) x$ is
 //!
-//! ```text
-//! u = sum over events i of g(t_i) w_i (x_i - xbar(t_i)).
-//! ```
+//! $$
+//! u = \sum_{i \text{ an event}} g(t_i) w_i (x_i - \bar x(t_i)).
+//! $$
 //!
-//! With `V(t)` the weighted covariance of `x` over the risk set at an event
+//! With $V(t)$ the weighted covariance of $x$ over the risk set at an event
 //! time, summed over the terms of Breslow's or Efron's likelihood as in
 //! [`fit`](super::fit), the information of the extended model at its null is the
-//! `2p` by `2p` matrix with blocks
+//! $2p$ by $2p$ matrix with blocks
 //!
-//! ```text
-//! [ sum V(t)      sum g V(t)   ]
-//! [ sum g V(t)    sum g^2 V(t) ].
-//! ```
+//! $$
+//! \begin{pmatrix}
+//! \sum V(t) & \sum g V(t) \cr
+//! \sum g V(t) & \sum g^2 V(t)
+//! \end{pmatrix},
+//! $$
 //!
-//! The statistic of a term with columns `J` is `u_J' (I^-1)_JJ u_J`, the
-//! quadratic form of the score on the columns of `J` in the inverse of the
-//! information of the model with the columns of all terms, with `|J|` degrees
+//! the sums running over the event times.
+//!
+//! The statistic of a term with columns $J$ is $u_J^\top (I^{-1})_ {JJ} u_J$, the
+//! quadratic form of the score on the columns of $J$ in the inverse of the
+//! information of the model with the columns of all terms, with $\lvert J \rvert$ degrees
 //! of freedom. The statistic of the model is the same over every column, with
-//! `p` degrees of freedom. With `singledf`, a term of several columns is tested
-//! as the one linear predictor of its columns: with `b` its coefficients,
-//! `(b' u_J)^2 (b' (I^-1)_JJ b)` on one degree of freedom, where `b` is the
+//! $p$ degrees of freedom. With `singledf`, a term of several columns is tested
+//! as the one linear predictor of its columns: with $b$ its coefficients,
+//! $(b^\top u_J)^2 / (b^\top (I^{-1})_ {JJ} b)$ on one degree of freedom, where $b$ is the
 //! estimate. Columns whose coefficient is `None` are left out of everything.
 //!
 //! # The transforms of time

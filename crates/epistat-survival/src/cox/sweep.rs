@@ -39,7 +39,7 @@ use super::moments::{self, Gathered};
 /// block and is swept as one running sum.
 pub(crate) const BLOCK_ROWS: usize = 1 << 14;
 
-/// The sums `sum c x^r` for `r = 0, 1, 2`, with the lower triangle of `r = 2`
+/// The sums $\sum c x^r$ for $r = 0, 1, 2$, with the lower triangle of $r = 2$
 /// when the second moment is wanted.
 #[derive(Clone)]
 pub(crate) struct Moments {

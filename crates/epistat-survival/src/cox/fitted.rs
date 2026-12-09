@@ -770,14 +770,14 @@ impl Predict for CoxModelFit {
     /// `predict(fit, newdata, type = "lp", reference = "zero")`; an aliased
     /// coefficient counts as 0. The interval of the relative hazard is the
     /// exponential of that of the linear predictor, and its standard error
-    /// the delta method's, $e^{\eta}\,\mathrm{se}(\eta)$.
+    /// the delta method's, $e^{\eta} \mathrm{se}(\eta)$.
     ///
     /// The survival at a horizon $t$ is $e^{-\hat H(t \mid x)}$ with the
     /// baseline hazard the fit kept, the curve of `survfit(fit, newdata)` at
     /// its last event time not after $t$; the risk is one less it. The
     /// interval is that of `conf.type = "log"`,
-    /// $e^{-\hat H \pm z\,\mathrm{se}(\hat H)}$ with the upper limit at most 1,
-    /// and the standard error the delta method's, $S\,\mathrm{se}(\hat H)$.
+    /// $e^{-\hat H \pm z \mathrm{se}(\hat H)}$ with the upper limit at most 1,
+    /// and the standard error the delta method's, $S \mathrm{se}(\hat H)$.
     /// A row in a stratum without an event time is null.
     ///
     /// A Fine-Gray fit made with [`Baseline::Keep`] gives the risk of its

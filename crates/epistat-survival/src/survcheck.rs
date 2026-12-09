@@ -69,7 +69,7 @@
 //! # Memory
 //!
 //! The permutation, the state of each row and the label of each row take 9
-//! bytes per row, 90 MB at 10^7 rows. The row lists of the four flags are not
+//! bytes per row, 90 MB at $10^7$ rows. The row lists of the four flags are not
 //! capped. Each row has at most one label, so together they are at most 4
 //! bytes per row, the size of the data's own id column, and a cap would make
 //! the counts and the report disagree.

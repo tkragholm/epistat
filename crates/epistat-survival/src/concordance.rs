@@ -85,12 +85,12 @@
 //! on $c$ is
 //!
 //! $$
-//! \text{dfbeta}_k = \frac{w_k \bigl( (1 - s) a_k - (1 + s) b_k - s e_k \bigr)}{2 P}
+//! \text{dfbeta} _k = \frac{w_k \bigl( (1 - s) a_k - (1 + s) b_k - s e_k \bigr)}{2 P}
 //! $$
 //!
-//! and the variance is the sum of $\text{dfbeta}_k^2$, over clusters first when
+//! and the variance is the sum of $\text{dfbeta} _k^2$, over clusters first when
 //! the data has them. It is taken by [`Influence::variance`] on the influence
-//! function $n \, \text{dfbeta}_k$ of the $n$ rows, without a small-sample factor, which
+//! function $n\thinspace\text{dfbeta} _k$ of the $n$ rows, without a small-sample factor, which
 //! centres the cluster sums: their mean is zero up to rounding, and with one
 //! cluster the variance is `None`. The two sums per row of the second tree give $a_k$,
 //! $b_k$ and $e_k$ in the same sweep: row $k$ as the death takes them from the

@@ -10,22 +10,20 @@
 //! # Algorithm
 //!
 //! Take the weighted rows, apply the tie rule to the times, and work within
-//! each stratum. For each distinct time `t` at which a row of the stratum has
-//! the event, the risk set is `R(t)`, the rows with `a_j < t <= t_j` (every row
-//! with `t_j >= t` when there is no entry time). Each row of `R(t)` gives one
+//! each stratum. For each distinct time $t$ at which a row of the stratum has
+//! the event, the risk set is $R(t)$, the rows with $a_j < t \le t_j$ (every row
+//! with $t_j \ge t$ when there is no entry time). Each row $j$ of $R(t)$ gives one
 //! row of the expansion, with
 //!
-//! ```text
-//! exit time   t
-//! status      1 if the row has the event at t, otherwise 0
-//! covariates  g_k(x_jk, t) for a transformed column k, x_jk otherwise
-//! weight, cluster and offset of row j
-//! stratum     the risk set (stratum, t)
-//! ```
+//! - exit time $t$,
+//! - status 1 if the row has the event at $t$, otherwise 0,
+//! - covariates $g_k(x_{jk}, t)$ for a transformed column $k$, $x_{jk}$ otherwise,
+//! - weight, cluster and offset of row $j$,
+//! - stratum the risk set (stratum, $t$).
 //!
 //! The expansion is fitted as right-censored data in which every risk set is a
 //! stratum. A stratum with one event time has the partial likelihood term
-//! `sum over D(t) of (beta x - log S_0(t))` of that time and no other, so the
+//! $\sum_{j \in D(t)} (\beta^\top x_j - \log S_0(t))$ of that time and no other, so the
 //! sum over the risk sets is the partial likelihood of the original data with
 //! the covariates evaluated at each event time \[2\]. Ties among events at one
 //! time are handled inside the risk set by the rule of `Cox::ties`, so
@@ -43,7 +41,7 @@
 //! `coxph` takes an R function of the covariate, the time, the risk set and the
 //! weights. A closure cannot cross a binding to R or Python, so
 //! [`TimeTransform`] has the transforms that a binding can name:
-//! `x * t`, `x * log(t)`, `x * (t > cut)` and the default of `coxph`, the
+//! $x t$, $x \log t$, $x \mathbf{1}(t > \text{cut})$ and the default of `coxph`, the
 //! logit of the rank of `x` in the risk set (O'Brien's transform \[3\]). It
 //! also takes a closure of `(x, t)` and a closure of a whole risk set, which
 //! the transforms that look across rows need. The closures see one column at
@@ -52,8 +50,8 @@
 //! # Size of the expansion
 //!
 //! The expansion has one row for each pair of an event time and a row at risk
-//! at it. With `n` rows and `m` distinct event times it is about `n m / 2` rows
-//! when nobody is censored early, which is 10^12 rows for 10^7 rows and 10^5
+//! at it. With $n$ rows and $m$ distinct event times it is about $n m / 2$ rows
+//! when nobody is censored early, which is $10^{12}$ rows for $10^7$ rows and $10^5$
 //! times. [`fit_tt`] counts the rows first, in one sort and `m` binary
 //! searches, and refuses when `TtOptions::max_expanded_rows` is exceeded or the
 //! count is more than a `u32` addresses. Each row of the expansion takes
@@ -65,7 +63,7 @@
 //! example) or sample the risk sets, which this function does not do.
 //!
 //! The rows of a stratum with entry times are found by a scan of the rows with
-//! `t_j >= t`, which costs the rows that have not yet entered as well, so a
+//! $t_j \ge t$, which costs the rows that have not yet entered as well, so a
 //! stratum with long delayed entry costs more than its expansion.
 //!
 //! # References

@@ -8,8 +8,8 @@
 //! rows at scattered positions are first copied into a [`Gathered`] run. The
 //! cells above the diagonal of the second moment are never written or read.
 
-/// Adds `c_i x_i` to `m1` and `c_i x_i x_i'` to the lower triangle of `m2`
-/// (a full `p * p` array, or empty when the second moment is not wanted) for
+/// Adds $c_i x_i$ to `m1` and $c_i x_i x_i^\top$ to the lower triangle of `m2`
+/// (a full $p \times p$ array, or empty when the second moment is not wanted) for
 /// each row `i` of the row-major `x`, which has `p` columns and one row per
 /// entry of `c`, in row order.
 pub(crate) fn add_rows(p: usize, x: &[f64], c: &[f64], m1: &mut [f64], m2: &mut [f64]) {
