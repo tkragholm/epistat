@@ -324,7 +324,7 @@ fn fit_multinomial(
     let x = Mat::from_fn(n, q, |i, j| design[i * q + j]);
     let weights = CaseWeights::new(&w).map_err(|e| Error::fit(what, e.into()))?;
     let data = MultinomData::builder(x.as_ref(), &y, levels)
-        .case_weights(weights)
+        .weights(weights)
         .build()
         .map_err(|e| Error::fit(what, e))?;
     let fit = Multinom::new()
@@ -332,7 +332,7 @@ fn fit_multinomial(
         .fit_data(&data)
         .map_err(|e| Error::fit(what, e.into_error()))?;
     if !fit.converged {
-        return Err(Error::NotConverged {
+        return Err(Error::SearchFailed {
             model: what,
             iterations: Some(fit.iterations),
         });

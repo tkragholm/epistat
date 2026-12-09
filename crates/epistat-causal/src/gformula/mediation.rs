@@ -74,10 +74,11 @@
 
 use epistat_rng::replicate_seed;
 
+use super::closures::{replicate_means, with_limits};
 use super::simulate::{self, EFFECTS, NESTED, NestedPlan};
 use super::{
     Covariate, GFormulaOptions, Intervention, Models, Outcome, PersonPeriods, SimulatedEstimate,
-    fit, prepare, replicate_means, with_limits,
+    fit, prepare,
 };
 use crate::error::{Error, Result};
 use crate::mediation::proportion_defined;

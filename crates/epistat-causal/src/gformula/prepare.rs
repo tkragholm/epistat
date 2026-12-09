@@ -107,7 +107,7 @@ pub(super) fn prepare<'a>(
     if options.simulated == Some(0) {
         return Err(domain("simulated", 0.0, "at least 1"));
     }
-    if let super::Reference::Intervention(i) = options.reference
+    if let super::Comparison::Intervention(i) = options.comparison
         && i >= interventions.len()
     {
         return Err(Error::invalid(
@@ -429,7 +429,7 @@ pub(super) fn prepare<'a>(
         rules,
         ranges,
         observed,
-        reference: options.reference.strategy(),
+        reference: options.comparison.strategy(),
         baseline_lags: options.baseline_lags,
         truncate: options.truncate,
         end_of_follow_up,

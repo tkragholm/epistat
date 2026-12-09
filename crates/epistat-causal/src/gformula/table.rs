@@ -3,13 +3,10 @@
 
 use epistat_core::{CodeOrder, Panel, Role, Table};
 
-use super::{
-    Covariate, GFormula, GFormulaMediation, GFormulaOptions, Intervention, NaturalEffects,
-    Outcome, PersonPeriods, gformula, gformula_mediation,
-};
+use super::PersonPeriods;
 use crate::error::{Error, Result};
 
-/// The person-period table of [`gformula`] and [`gformula_mediation`] read
+/// The person-period table of the g-formula read
 /// from a table: the person, the period and the baseline and time-varying
 /// variables by name, with the position of each variable for the
 /// [`Term`](super::Term)s of the models and the rules of the strategies.
@@ -72,7 +69,7 @@ fn numbers(table: &Table<'_>, role: &'static str, name: &str) -> Result<Vec<f64>
 }
 
 impl<'d, 't> GFormulaData<'d, 't> {
-    /// The person in the column `unit`, the period in the column `period`
+    /// The person in the column `id`, the period in the column `period`
     /// (an integer column, or whole numbers), and the variables, each a
     /// number, with a null read as NaN.
     ///
@@ -83,12 +80,12 @@ impl<'d, 't> GFormulaData<'d, 't> {
     /// person and in increasing period.
     pub fn read(
         table: &'d Table<'t>,
-        unit: &str,
+        id: &str,
         period: &str,
         baseline: &[&str],
         time_varying: &[&str],
     ) -> Result<Self> {
-        let unit = Role::new("unit", unit).code(table, CodeOrder::FirstSeen)?;
+        let unit = Role::new("id", id).code(table, CodeOrder::FirstSeen)?;
         let unit = unit.codes().values().to_vec();
         let period = crate::bind::periods(table, period)?;
         Panel::new(&unit, &period)?;
@@ -154,7 +151,7 @@ impl<'d, 't> GFormulaData<'d, 't> {
         numbers(self.table, "outcome", name)
     }
 
-    fn with_periods<R>(&self, f: impl FnOnce(&PersonPeriods<'_>) -> Result<R>) -> Result<R> {
+    pub(crate) fn with_periods<R>(&self, f: impl FnOnce(&PersonPeriods<'_>) -> Result<R>) -> Result<R> {
         let baseline: Vec<&[f64]> = self.baseline.iter().map(Vec::as_slice).collect();
         let time_varying: Vec<&[f64]> = self.time_varying.iter().map(Vec::as_slice).collect();
         let data = PersonPeriods {
@@ -163,38 +160,5 @@ impl<'d, 't> GFormulaData<'d, 't> {
             time_varying: &time_varying,
         };
         f(&data)
-    }
-
-    /// [`gformula`] on the table.
-    ///
-    /// # Errors
-    ///
-    /// Those of [`gformula`].
-    pub fn gformula(
-        &self,
-        covariates: &[Covariate],
-        outcome: &Outcome<'_>,
-        interventions: &[Intervention],
-        options: &GFormulaOptions,
-    ) -> Result<GFormula> {
-        self.with_periods(|data| gformula(data, covariates, outcome, interventions, options))
-    }
-
-    /// [`gformula_mediation`] on the table.
-    ///
-    /// # Errors
-    ///
-    /// Those of [`gformula_mediation`].
-    pub fn gformula_mediation(
-        &self,
-        covariates: &[Covariate],
-        outcome: &Outcome<'_>,
-        interventions: &[Intervention],
-        effects: &NaturalEffects,
-        options: &GFormulaOptions,
-    ) -> Result<GFormulaMediation> {
-        self.with_periods(|data| {
-            gformula_mediation(data, covariates, outcome, interventions, effects, options)
-        })
     }
 }
