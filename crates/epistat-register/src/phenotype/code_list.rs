@@ -21,12 +21,12 @@
 //!
 //! # Classification
 //!
-//! Let categories `1, ..., K` be declared in order, category `k` with prefix
-//! set `P_k`. A code `c` has the category
+//! Let categories $0, \dots, K - 1$ be declared in order, category $k$ with
+//! prefix set $P_k$. A code $c$ has the category
 //!
-//! ```text
-//! k(c) = min { k : c starts with some p in P_k }
-//! ```
+//! $$
+//! k(c) = \min \lbrace k : c \text{ starts with some } p \in P_k \rbrace
+//! $$
 //!
 //! and none when no prefix matches. Declaration order is a priority: of two
 //! categories whose prefixes overlap, the one declared first takes every code

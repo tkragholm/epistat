@@ -277,7 +277,7 @@ impl<'a> SiblingGroups<'a> {
 /// The label of sibling group `number`: `sibgrp_` and the number in at least
 /// eight digits, so `sibgrp_00000012` for group 12.
 ///
-/// Below 10^8 groups the labels sort in the order of their numbers.
+/// Below $10^8$ groups the labels sort in the order of their numbers.
 #[must_use]
 pub fn sibling_group_label(number: u32) -> String {
     format!("sibgrp_{number:08}")
