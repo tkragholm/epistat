@@ -9,66 +9,86 @@
 //!
 //! # Algorithm
 //!
-//! A stratum is a 2 x 2 table `a, b, c, d` of exposed cases, exposed
-//! non-cases, unexposed cases and unexposed non-cases, or the events `x1`,
-//! `x0` and person-time `t1`, `t0` of the exposed and the unexposed. With
-//! `n = a + b + c + d`, `n1 = a + b`, `n0 = c + d`, `m1 = a + c`,
-//! `m0 = b + d` and `T = t1 + t0`, every sum below runs over the strata, in
-//! stratum order and compensated.
+//! A stratum is a 2 x 2 table $a, b, c, d$ of exposed cases, exposed
+//! non-cases, unexposed cases and unexposed non-cases, or the events $x_1$,
+//! $x_0$ and person-time $t_1$, $t_0$ of the exposed and the unexposed. With
+//! $n = a + b + c + d$, $n_1 = a + b$, $n_0 = c + d$, $m_1 = a + c$,
+//! $m_0 = b + d$ and $T = t_1 + t_0$, every sum below runs over the strata, in
+//! stratum order and compensated. The odds ratio, with the variance of
+//! Robins, Breslow and Greenland, is
 //!
-//! ```text
-//! OR   = R / S,   R = sum a d / n,   S = sum b c / n
-//! P = (a + d) / n,   Q = (b + c) / n
-//! Var(ln OR) = sum P R_i / (2 R^2) + sum (P S_i + Q R_i) / (2 R S) + sum Q S_i / (2 S^2)
-//!              with R_i = a d / n, S_i = b c / n          (Robins, Breslow, Greenland)
+//! $$
+//! \begin{aligned}
+//! \mathrm{OR} &= R / S, \qquad R = \sum R_i, \quad S = \sum S_i, \qquad R_i = a d / n, \quad S_i = b c / n, \cr
+//! P_i &= (a + d) / n, \qquad Q_i = (b + c) / n, \cr
+//! \operatorname{Var}(\log \mathrm{OR}) &= \frac{\sum P_i R_i}{2 R^2} + \frac{\sum (P_i S_i + Q_i R_i)}{2 R S} + \frac{\sum Q_i S_i}{2 S^2}.
+//! \end{aligned}
+//! $$
 //!
-//! RR   = (sum a n0 / n) / (sum c n1 / n)
-//! Var(ln RR) = sum (n1 n0 m1 / n^2 - a c / n) / ((sum a n0 / n) (sum c n1 / n))
+//! The risk ratio and the rate ratio are
 //!
-//! IRR  = (sum x1 t0 / T) / (sum x0 t1 / T)
-//! Var(ln IRR) = sum (t1 t0 (x1 + x0) / T^2) / ((sum x1 t0 / T) (sum x0 t1 / T))
+//! $$
+//! \begin{aligned}
+//! \mathrm{RR} &= \frac{\sum a n_0 / n}{\sum c n_1 / n}, &
+//! \operatorname{Var}(\log \mathrm{RR}) &= \frac{\sum (n_1 n_0 m_1 / n^2 - a c / n)}{\bigl(\sum a n_0 / n\bigr) \bigl(\sum c n_1 / n\bigr)}, \cr
+//! \mathrm{IRR} &= \frac{\sum x_1 t_0 / T}{\sum x_0 t_1 / T}, &
+//! \operatorname{Var}(\log \mathrm{IRR}) &= \frac{\sum t_1 t_0 (x_1 + x_0) / T^2}{\bigl(\sum x_1 t_0 / T\bigr) \bigl(\sum x_0 t_1 / T\bigr)},
+//! \end{aligned}
+//! $$
 //!
-//! RD   = sum (a n0 - c n1) / n  /  sum n1 n0 / n
-//! Var(RD) = [ RD sum (c (n1/n)^2 - a (n0/n)^2 + (n1/n)(n0/n)(n0 - n1)/2)
-//!             + sum (a (n0 - c) / n + c (n1 - a) / n) / 2 ] / (sum n1 n0 / n)^2
+//! and the risk difference and the rate difference
 //!
-//! IRD  = sum (x1 t0 - x0 t1) / T  /  sum t1 t0 / T
-//! Var(IRD) = sum ((t1 t0 / T)^2 (x1 / t1^2 + x0 / t0^2)) / (sum t1 t0 / T)^2
-//! ```
+//! $$
+//! \begin{aligned}
+//! \mathrm{RD} &= \frac{\sum (a n_0 - c n_1) / n}{\sum n_1 n_0 / n}, \cr
+//! \operatorname{Var}(\mathrm{RD}) &= \Bigl[ \mathrm{RD} \sum \Bigl( c \frac{n_1^2}{n^2} - a \frac{n_0^2}{n^2} + \frac{n_1 n_0 (n_0 - n_1)}{2 n^2} \Bigr) + \frac{1}{2} \sum \frac{a (n_0 - c) + c (n_1 - a)}{n} \Bigr] \Big/ \Bigl(\sum n_1 n_0 / n\Bigr)^2, \cr
+//! \mathrm{IRD} &= \frac{\sum (x_1 t_0 - x_0 t_1) / T}{\sum t_1 t_0 / T}, \cr
+//! \operatorname{Var}(\mathrm{IRD}) &= \frac{\sum (t_1 t_0 / T)^2 (x_1 / t_1^2 + x_0 / t_0^2)}{\bigl(\sum t_1 t_0 / T\bigr)^2}.
+//! \end{aligned}
+//! $$
 //!
 //! The Greenland-Robins variance of the risk difference is the one `metafor`
-//! writes. The interval is `estimate -/+ z se`, on the log scale for the
-//! ratios, with `z` the normal quantile at [`Level::upper_probability`], and
+//! writes. The interval is $\text{estimate} \mp z\thinspace\mathrm{se}$, on the log scale for the
+//! ratios, with $z$ the normal quantile at [`Level::upper_probability`], and
 //! the p-value is the two-sided normal one, as [`epistat_stats::wald`] forms
 //! them. No continuity
 //! constant is added to a zero cell.
 //!
 //! The Mantel-Haenszel chi-square is
 //!
-//! ```text
-//! (|sum (a - n1 m1 / n)| - c)^2 / sum (n1 n0 m1 m0 / (n^2 (n - 1)))
-//! ```
+//! $$
+//! \frac{\bigl(\bigl\lvert \sum (a - n_1 m_1 / n) \bigr\rvert - h\bigr)^2}{\sum n_1 n_0 m_1 m_0 / \bigl(n^2 (n - 1)\bigr)}
+//! $$
 //!
-//! and the rate version replaces the variance by `sum xt t1 t0 / T^2`, with
-//! `xt = x1 + x0` and the numerator `sum (x1 - xt t1 / T)`. The continuity
-//! correction is `c = 1/2` when the numerator is at least 1/2 and 0 otherwise,
+//! and the rate version replaces the variance by $\sum x_t t_1 t_0 / T^2$,
+//! with $x_t = x_1 + x_0$, and the numerator by $\sum (x_1 - x_t t_1 / T)$.
+//! The continuity correction is $h = 1/2$ when the absolute numerator is at
+//! least 1/2 and 0 otherwise,
 //! as in `stats::mantelhaen.test`, so the corrected statistic is never smaller
 //! than a half-unit shift allows. A stratum of
 //! one person adds nothing to the variance.
 //!
-//! The Breslow-Day statistic compares each `a` with the value `N11` it would
-//! have if the odds ratio were the pooled one. `N11` is the root in `(0, min(n1,
-//! m1))` of `(OR - 1) N^2 - A N + OR n1 m1 = 0` with `A = OR (n1 + m1) + n0 - m1`.
-//! The root is formed as `2 OR n1 m1 / (A + sqrt(A^2 - 4 OR (OR - 1) n1 m1))`,
-//! which does not cancel when `OR` is near 1 and is `n1 m1 / n` at `OR = 1`
-//! without a special case. Then
+//! The Breslow-Day statistic compares each $a$ with the value $N_{11}$ it
+//! would have if the odds ratio were the pooled one. $N_{11}$ is the root in
+//! $(0, \min(n_1, m_1))$ of $(\mathrm{OR} - 1) N^2 - A N + \mathrm{OR}\thinspace n_1 m_1 = 0$
+//! with $A = \mathrm{OR} (n_1 + m_1) + n_0 - m_1$. The root is formed as
 //!
-//! ```text
-//! BD = sum (a - N11)^2 / V,        V = (1/N11 + 1/N12 + 1/N21 + 1/N22)^-1
-//! TA = BD - (sum (a - N11))^2 / sum V
-//! ```
+//! $$
+//! N_{11} = \frac{2\thinspace \mathrm{OR}\thinspace n_1 m_1}{A + \sqrt{A^2 - 4\thinspace \mathrm{OR} (\mathrm{OR} - 1) n_1 m_1}},
+//! $$
 //!
-//! over the strata with `N11 > 0`, both case and non-case margins positive and
+//! which does not cancel when $\mathrm{OR}$ is near 1 and is $n_1 m_1 / n$ at
+//! $\mathrm{OR} = 1$ without a special case. With $N_{12} = n_1 - N_{11}$,
+//! $N_{21} = m_1 - N_{11}$ and $N_{22} = n - n_1 - m_1 + N_{11}$,
+//!
+//! $$
+//! \begin{aligned}
+//! \mathrm{BD} &= \sum \frac{(a - N_{11})^2}{V}, \qquad V = \Bigl(\frac{1}{N_{11}} + \frac{1}{N_{12}} + \frac{1}{N_{21}} + \frac{1}{N_{22}}\Bigr)^{-1}, \cr
+//! \mathrm{TA} &= \mathrm{BD} - \frac{\bigl(\sum (a - N_{11})\bigr)^2}{\sum V}
+//! \end{aligned}
+//! $$
+//!
+//! over the strata with $N_{11} > 0$, both case and non-case margins positive and
 //! both exposure arms non-empty, on one degree of freedom fewer than their
 //! number. A stratum with an empty arm says nothing about homogeneity, and
 //! `metafor` divides by zero in it.
@@ -77,7 +97,7 @@
 //!
 //! Input that leaves an estimate or a test undefined is the error
 //! [`Error::Undefined`]. A pooled estimate is undefined when its numerator or
-//! denominator sum is 0: all `a d / n` or all `b c / n` for the odds ratio,
+//! denominator sum is 0: all $a d / n$ or all $b c / n$ for the odds ratio,
 //! no exposed or no unexposed cases for the risk and rate ratio, no stratum
 //! with both groups for a difference. A test is undefined with no cases or
 //! no non-cases, with zero variance, or with fewer than two strata for the
@@ -85,8 +105,9 @@
 //!
 //! # Accuracy
 //!
-//! Each estimate and variance is a ratio of sums of at most `k` positive or
-//! signed terms, so the error is of order `k eps kappa`, with `kappa` the ratio
+//! Each estimate and variance is a ratio of sums of at most $k$ positive or
+//! signed terms, so the error is of order $k \epsilon \kappa$, with $\epsilon$
+//! the machine epsilon and $\kappa$ the ratio
 //! of the sum of the absolute terms to the absolute sum. The tests state the
 //! deviation from `metafor::rma.mh` and `stats::mantelhaen.test`.
 //!
@@ -470,7 +491,7 @@ fn chi_square_test(statistic: f64, df: usize) -> Test {
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum Continuity {
-    /// Yates's correction, `c = 1/2` when the numerator is at least 1/2, as
+    /// Yates's correction, $h = 1/2$ when the absolute numerator is at least 1/2, as
     /// `stats::mantelhaen.test(correct = TRUE)`.
     Yates,
     /// No correction, `correct = FALSE`.
@@ -484,7 +505,7 @@ pub enum Continuity {
 pub enum BreslowDay {
     /// The Breslow-Day statistic as it is.
     Plain,
-    /// Tarone's corrected statistic, `BD - (sum e)^2 / sum v`.
+    /// Tarone's corrected statistic, $\mathrm{BD} - (\sum e)^2 / \sum v$.
     Tarone,
 }
 
@@ -628,7 +649,7 @@ pub fn breslow_day(tables: &[Counts2x2], statistic: BreslowDay) -> Result<Test, 
 }
 
 /// The strata that say something about a common rate ratio, as
-/// `(x1, n, ln(t1 / t0))` with `n = x1 + x0`: both arms have person-time and
+/// `(x1, n, ln(t1 / t0))` with $n = x_1 + x_0$: both arms have person-time and
 /// there is at least one event.
 fn informative(strata: &[PersonTime2]) -> Vec<(f64, f64, f64)> {
     strata
@@ -648,7 +669,7 @@ fn informative(strata: &[PersonTime2]) -> Vec<(f64, f64, f64)> {
         .collect()
 }
 
-/// The probability `p = 1 / (1 + exp(-eta))` that an event of a stratum is
+/// The probability $p = 1 / (1 + \exp(-\eta))$ that an event of a stratum is
 /// in the exposed arm, and `1 - p`, each formed without subtracting.
 fn arm_probabilities(eta: f64) -> (f64, f64) {
     (
@@ -658,17 +679,19 @@ fn arm_probabilities(eta: f64) -> (f64, f64) {
 }
 
 /// The analogue of the Breslow-Day test for rate ratios: that the rate ratio
-/// is the same in every stratum, with the Mantel-Haenszel rate ratio `psi`
+/// is the same in every stratum, with the Mantel-Haenszel rate ratio $\psi$
 /// in place of the common one, or Tarone's corrected statistic when
 /// `statistic` is [`BreslowDay::Tarone`].
 ///
-/// Given the `n = x1 + x0` events of a stratum, `x1` is binomial with
-/// probability `p = psi t1 / (psi t1 + t0)` under a common ratio, so
+/// Given the $n = x_1 + x_0$ events of a stratum, $x_1$ is binomial with
+/// probability $p = \psi t_1 / (\psi t_1 + t_0)$ under a common ratio, so
 ///
-/// ```text
-/// BD = sum (x1 - n p)^2 / (n p (1 - p))
-/// TA = BD - (sum (x1 - n p))^2 / sum n p (1 - p)
-/// ```
+/// $$
+/// \begin{aligned}
+/// \mathrm{BD} &= \sum \frac{(x_1 - n p)^2}{n p (1 - p)}, \cr
+/// \mathrm{TA} &= \mathrm{BD} - \frac{\bigl(\sum (x_1 - n p)\bigr)^2}{\sum n p (1 - p)}
+/// \end{aligned}
+/// $$
 ///
 /// over the strata with person-time in both arms and at least one event, on
 /// one degree of freedom fewer than their number. Tarone's correction makes
@@ -722,23 +745,28 @@ pub struct RateHomogeneity {
 
 /// The likelihood ratio and Pearson tests of a common rate ratio over strata.
 ///
-/// Given the `n_s = x1 + x0` events of stratum `s`, `x1` is binomial with
-/// `logit p_s = beta + ln(t1 / t0)`, and a common rate ratio is
-/// `psi = exp(beta)`. The conditional maximum likelihood estimate solves
-/// `sum (x1 - n p) = 0` by Newton's method from the log of the
+/// Given the $n_s = x_1 + x_0$ events of stratum $s$, $x_1$ is binomial with
+/// $\operatorname{logit} p_s = \beta + \log(t_1 / t_0)$, and a common rate
+/// ratio is $\psi = \exp(\beta)$. The conditional maximum likelihood estimate
+/// solves $\sum (x_1 - n_s p_s) = 0$ by Newton's method from the log of the
 /// Mantel-Haenszel ratio, with step halving when the log likelihood would
-/// fall, and stops when a step is below `4 eps max(1, |beta|)`. Then
+/// fall, and stops when a step is at most
+/// $4 \epsilon \max(1, \lvert \beta \rvert)$, with $\epsilon$ the machine
+/// epsilon. Then
 ///
-/// ```text
-/// G2 = 2 sum [x1 ln(x1 / (n p)) + x0 ln(x0 / (n (1 - p)))],   a term with a zero count is 0
-/// X2 = sum (x1 - n p)^2 / (n p (1 - p))
-/// ```
+/// $$
+/// \begin{aligned}
+/// G^2 &= 2 \sum \Bigl[x_1 \log\frac{x_1}{n_s p_s} + x_0 \log\frac{x_0}{n_s (1 - p_s)}\Bigr], \cr
+/// X^2 &= \sum \frac{(x_1 - n_s p_s)^2}{n_s p_s (1 - p_s)},
+/// \end{aligned}
+/// $$
 ///
-/// on one degree of freedom fewer than the strata with person-time in both
-/// arms and at least one event. `G2` is the likelihood ratio test of the
+/// where a term with a zero count is 0, on one degree of freedom fewer than
+/// the strata with person-time in both arms and at least one event. $G^2$ is
+/// the likelihood ratio test of the
 /// interaction of exposure and stratum in a Poisson regression of the counts
 /// with the log person-time as offset, since that model and the binomial one
-/// have the same likelihood ratio, and `X2` is the Pearson statistic of
+/// have the same likelihood ratio, and $X^2$ is the Pearson statistic of
 /// `glm(cbind(x1, x0) ~ 1, offset = log(t1 / t0), family = binomial)`.
 ///
 /// # Errors
