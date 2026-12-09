@@ -398,7 +398,7 @@ epistat_core::spec! {
     ///     .f64("age", &age)
     ///     .i32("family", &family)
     ///     .build()?;
-    /// let fit = Frailty::new(Surv::right().time("time").event("status"), "family")
+    /// let fit = Frailty::new(Surv::right("time", "status"), "family")
     ///     .terms(Terms::new().numeric("age"))
     ///     .theta(Theta::Fixed(0.5))
     ///     .fit(&data)?;

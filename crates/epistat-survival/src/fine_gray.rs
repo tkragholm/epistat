@@ -692,7 +692,7 @@ epistat_core::spec! {
     ///     .i32("status", &status)
     ///     .f64("age", &age)
     ///     .build()?;
-    /// let fit = FineGray::new(Surv::right().time("time").event("status"), 1)
+    /// let fit = FineGray::new(Surv::right("time", "status"), 1)
     ///     .terms(Terms::new().numeric("age"))
     ///     .fit(&data)?;
     /// assert!(fit.ratio("age")?.estimate > 0.0);

@@ -44,7 +44,7 @@
 //!     .build()?;
 //!
 //! // The cause-specific hazard of cause 1, the competing event censored.
-//! let cox = Cox::new(Surv::right().time("time").event("status"))
+//! let cox = Cox::new(Surv::right("time", "status"))
 //!     .cause(1)
 //!     .terms(Terms::new().factor("arm"))
 //!     .fit(&data)?;
@@ -52,13 +52,13 @@
 //! assert!(hazard_ratio.estimate > 0.0);
 //!
 //! // Kaplan-Meier curves of the event of interest, read at time 5.
-//! let km = Survfit::new(Surv::right().time("time").event("event"))
+//! let km = Survfit::new(Surv::right("time", "event"))
 //!     .groups("arm")
 //!     .fit(&data)?;
 //! assert_eq!(km.at(Horizon::new(5.0)?)?.len(), 2);
 //!
 //! // Both causes: the subdistribution hazard of cause 1 and the incidence.
-//! let both = Surv::right().time("time").event("status");
+//! let both = Surv::right("time", "status");
 //! let fine_gray = FineGray::new(both.clone(), 1)
 //!     .terms(Terms::new().factor("arm"))
 //!     .fit(&data)?;
@@ -202,7 +202,7 @@
 //!
 //! | R | epistat |
 //! |---|---|
-//! | `Surv(time, status)`, `Surv(start, stop, status)` | [`Surv::right`]`().time("time").event("status")`, with [`entry`](Surv::entry) for delayed entry |
+//! | `Surv(time, status)`, `Surv(start, stop, status)` | [`Surv::right`]`("time", "status")`, with [`entry`](Surv::entry) for delayed entry |
 //! | `coxph(Surv(t, d) ~ x + strata(s) + cluster(id), weights = w)` | [`Cox`](cox::Cox)`::new(surv).terms(..).strata("s").cluster("id").weights(..).fit(&data)` |
 //! | `summary(fit)$conf.int`, `exp(coef(fit))` | [`Tidy::tidy`], or `fit.ratio("x")` for one coefficient |
 //! | `cox.zph(fit)`, `residuals(fit, type = "dfbeta")`, `predict(fit)`, `survfit(fit, newdata)` | [`cox::zph`](fn@cox::zph), [`cox::residuals`](fn@cox::residuals), [`cox::predict`](fn@cox::predict), [`cox::survfit`] |
@@ -355,7 +355,7 @@ pub use epistat_stats::weighted::ProbabilityBounds;
 ///     .f64("time", &[1.0, 2.0, 3.0, 4.0, 5.0])
 ///     .i32("status", &[1, 0, 1, 1, 0])
 ///     .build()?;
-/// let km = Survfit::new(Surv::right().time("time").event("status")).fit(&data)?;
+/// let km = Survfit::new(Surv::right("time", "status")).fit(&data)?;
 /// assert_eq!(km.time(), [0.0, 1.0, 2.0, 3.0, 4.0, 5.0]);
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```

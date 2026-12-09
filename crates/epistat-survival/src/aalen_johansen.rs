@@ -461,7 +461,7 @@ epistat_core::spec! {
     ///     .f64("time", &time)
     ///     .i32("status", &status)
     ///     .build()?;
-    /// let curve = AalenJohansen::new(Surv::right().time("time").event("status"))
+    /// let curve = AalenJohansen::new(Surv::right("time", "status"))
     ///     .fit(&data)?;
     /// let at_five = curve.at(Horizon::new(5.0)?)?;
     /// assert_eq!(at_five.len(), 2);

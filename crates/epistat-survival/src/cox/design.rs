@@ -684,7 +684,7 @@ epistat_core::spec! {
     ///     .i32("status", &status)
     ///     .text("arm", &arm)
     ///     .build()?;
-    /// let fit = Cox::new(Surv::right().time("time").event("status"))
+    /// let fit = Cox::new(Surv::right("time", "status"))
     ///     .terms(Terms::new().factor("arm"))
     ///     .fit(&data)?;
     /// let hazard_ratio = fit.ratio("arm[b]")?;
@@ -762,7 +762,7 @@ impl Cox {
     /// other estimators: no column names, every other choice at its
     /// default.
     pub(crate) fn engine() -> Self {
-        Self::new(Surv::right())
+        Self::new(Surv::engine())
     }
 
     /// The same specification with the event code `cause`, or none.

@@ -852,7 +852,7 @@ struct Named {
 ///     .text("sex", &["F", "M"])
 ///     .build()?;
 /// let expected = Expected::new(&table)
-///     .follow_up(Surv::right().time("years").event("dead").unit(TimeUnit::Years))
+///     .follow_up(Surv::right("years", "dead").unit(TimeUnit::Years))
 ///     .map("age", "age_entry")
 ///     .map("sex", "sex")
 ///     .fit(&cohort)?;

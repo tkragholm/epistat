@@ -18,15 +18,16 @@ use super::{Followup, IntervalCensored, OutcomeKind};
 ///
 /// | R | epistat |
 /// |---|---|
-/// | `Surv(time, status)` | `Surv::right().time("time").event("status")` |
-/// | `Surv(start, stop, status)` | `Surv::right().entry("start").time("stop").event("status")` |
+/// | `Surv(time, status)` | `Surv::right("time", "status")` |
+/// | `Surv(start, stop, status)` | `Surv::right("stop", "status").entry("start")` |
 /// | `Surv(time, factor(status))` | the same, with causes or states 1 to k in `status` |
-/// | `Surv(lower, upper, type = "interval2")` | `Surv::interval().lower("lower").upper("upper")` |
+/// | `Surv(lower, upper, type = "interval2")` | `Surv::interval("lower", "upper")` |
 ///
 /// The event column holds 0 for censoring and 1 to k for the event, cause
 /// or state entered, or `true` for an event in a bool column. The number of
 /// codes is the largest code present unless [`causes`](Self::causes) states
-/// it.
+/// it. A method of one event reads a status with several codes only with
+/// its `cause` set, the other codes censored, as R's `status == 1`.
 ///
 /// The time unit is optional. A method that combines the time with an
 /// outside scale, such as the expected count from a rate table, requires
@@ -36,7 +37,7 @@ use super::{Followup, IntervalCensored, OutcomeKind};
 /// use epistat_core::TimeUnit;
 /// use epistat_survival::Surv;
 ///
-/// let surv = Surv::right().time("years").event("dead").unit(TimeUnit::Years);
+/// let surv = Surv::right("years", "dead").unit(TimeUnit::Years);
 /// assert_eq!(surv.get_time(), Some("years"));
 /// assert_eq!(surv.get_unit(), Some(TimeUnit::Years));
 /// ```
@@ -97,6 +98,14 @@ impl<K: OutcomeKind> Surv<K> {
         }
     }
 
+    /// The outcome of a specification fitted only through its `fit_data`,
+    /// on data bound already: no column is named. The table door `fit`
+    /// refuses it, naming the first column it lacks.
+    #[must_use]
+    pub const fn engine() -> Self {
+        Self::empty()
+    }
+
     /// The unit of the times, for a method that combines them with an
     /// outside scale such as a rate table.
     #[must_use]
@@ -113,16 +122,17 @@ impl<K: OutcomeKind> Surv<K> {
 }
 
 impl Surv<Followup> {
-    /// Right-censored follow-up, `Surv(time, event)`; with
+    /// Right-censored follow-up, `Surv(time, event)`: the column of the
+    /// exit time and the column of the event status. With
     /// [`entry`](Self::entry), counting-process data,
     /// `Surv(entry, time, event)`.
     #[must_use]
-    pub const fn right() -> Self {
-        Self::empty()
+    pub fn right(time: impl Into<String>, event: impl Into<String>) -> Self {
+        Self::empty().time(time).event(event)
     }
 
     /// The column of the exit time, where the event status applies. Follows
-    /// R's `time` or `time2`.
+    /// R's `time` or `time2`. Required: a parameter of [`right`](Self::right).
     #[must_use]
     pub fn time(mut self, column: impl Into<String>) -> Self {
         self.time = Some(column.into());
@@ -140,6 +150,7 @@ impl Surv<Followup> {
 
     /// The column of the event status: 0 for censored, 1 to k for the
     /// event, cause or state entered, or a bool. Follows R's `event`.
+    /// Required: a parameter of [`right`](Self::right).
     #[must_use]
     pub fn event(mut self, column: impl Into<String>) -> Self {
         self.event = Some(column.into());
@@ -203,23 +214,26 @@ impl Surv<Followup> {
 
 impl Surv<IntervalCensored> {
     /// Interval-censored times, `Surv(lower, upper, type = "interval2")`:
-    /// the event lies between the two times, exactly at a time where they
-    /// are equal. The ends are read as
+    /// the columns of the lower and the upper end of each interval. The
+    /// event lies between the two times, exactly at a time where they are
+    /// equal. The ends are read as
     /// [`SurvData::interval_builder`](crate::SurvData::interval_builder)
     /// reads them.
     #[must_use]
-    pub const fn interval() -> Self {
-        Self::empty()
+    pub fn interval(lower: impl Into<String>, upper: impl Into<String>) -> Self {
+        Self::empty().lower(lower).upper(upper)
     }
 
-    /// The column of the lower end of each interval.
+    /// The column of the lower end of each interval. Required: a parameter
+    /// of [`interval`](Self::interval).
     #[must_use]
     pub fn lower(mut self, column: impl Into<String>) -> Self {
         self.lower = Some(column.into());
         self
     }
 
-    /// The column of the upper end of each interval.
+    /// The column of the upper end of each interval. Required: a parameter
+    /// of [`interval`](Self::interval).
     #[must_use]
     pub fn upper(mut self, column: impl Into<String>) -> Self {
         self.upper = Some(column.into());

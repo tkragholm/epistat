@@ -359,7 +359,7 @@ epistat_core::spec! {
     ///     .i32("status", &status)
     ///     .text("arm", &arm)
     ///     .build()?;
-    /// let fit = Survreg::new(Surv::right().time("time").event("status"))
+    /// let fit = Survreg::new(Surv::right("time", "status"))
     ///     .terms(Terms::new().factor("arm"))
     ///     .distribution(Distribution::Weibull)
     ///     .fit(&data)?;

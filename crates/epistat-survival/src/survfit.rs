@@ -281,7 +281,7 @@ epistat_core::spec! {
     ///     .i32("status", &status)
     ///     .text("arm", &arm)
     ///     .build()?;
-    /// let curve = Survfit::new(Surv::right().time("time").event("status"))
+    /// let curve = Survfit::new(Surv::right("time", "status"))
     ///     .groups("arm")
     ///     .fit(&data)?;
     /// let at_five = curve.at(Horizon::new(5.0)?)?;
@@ -337,7 +337,7 @@ impl Survfit {
     /// The specification for curves on data already bound, for the steps
     /// of other estimators: every choice at its default.
     pub(crate) fn engine() -> Self {
-        Self::new(Surv::right())
+        Self::new(Surv::engine())
     }
 
     /// The curves of `data`, one series of survival per group, labelled by

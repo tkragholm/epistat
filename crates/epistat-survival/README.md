@@ -12,7 +12,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .i32("status", &status)
         .text("arm", &arm)
         .build()?;
-    let surv = Surv::right().time("time").event("status");
+    let surv = Surv::right("time", "status");
 
     // coxph(Surv(time, status) ~ arm) and its hazard ratio.
     let fit = Cox::new(surv.clone()).terms(Terms::new().factor("arm")).fit(&data)?;
