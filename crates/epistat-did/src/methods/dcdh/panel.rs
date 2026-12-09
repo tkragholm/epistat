@@ -4,7 +4,7 @@
 
 use crate::error::Error;
 
-use super::{DcdhOptions, SwitchingPanel};
+use super::{Dcdh, SwitchingPanel};
 
 /// Not available, as R's `NA`. Every quantity that R stores with `NA` is NaN
 /// here, so that sums with `na.rm = TRUE` skip the same terms.
@@ -127,7 +127,7 @@ pub(super) fn ordered(x: f64) -> i64 {
     clippy::too_many_lines,
     reason = "the sample rules of did_multiplegt_main, in R's order"
 )]
-pub(super) fn prepare(data: &SwitchingPanel<'_>, options: &DcdhOptions) -> Result<Panel, Error> {
+pub(super) fn prepare(data: &SwitchingPanel<'_>, options: &Dcdh) -> Result<Panel, Error> {
     let n = data.len();
     let n_controls = data.controls().map_or(0, |x| x.ncols());
     let clustered = data.clusters().is_some();
@@ -649,7 +649,7 @@ fn finish(
     (t_min, t_max): (i64, i64),
     times: Vec<i64>,
     clustered: bool,
-    options: &DcdhOptions,
+    options: &Dcdh,
 ) -> Panel {
     let &Subset {
         keep,

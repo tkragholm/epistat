@@ -11,7 +11,7 @@ use epistat_stats::dist::t::{quantile as t_quantile, sf as t_sf};
 use crate::error::Error;
 
 use super::panel::{index_of, ordered, prepare};
-use super::{DcdhOptions, SwitchingPanel, counts, domain, validate};
+use super::{Dcdh, SwitchingPanel, counts, domain, validate};
 
 /// One coefficient of [`heterogeneity`].
 #[non_exhaustive]
@@ -55,7 +55,7 @@ pub struct DcdhHeterogeneity {
 ///
 /// # Errors
 ///
-/// The errors of [`estimate`](super::estimate); [`Error::Unsupported`] for
+/// The errors of [`Dcdh::fit_data`](super::Dcdh::fit_data); [`Error::Unsupported`] for
 /// a panel without heterogeneity covariates or with controls, and with
 /// `normalized`, which the package refuses too; [`Error::Input`] for an
 /// empty set of covariates or a selected effect that is not estimated; and
@@ -70,7 +70,7 @@ pub struct DcdhHeterogeneity {
 )]
 pub fn heterogeneity(
     data: &SwitchingPanel<'_>,
-    options: &DcdhOptions,
+    options: &Dcdh,
     effects: Option<&[usize]>,
 ) -> Result<Vec<DcdhHeterogeneity>, Error> {
     validate(options)?;

@@ -263,8 +263,8 @@ pub use methods::cohort;
 pub use methods::continuous;
 pub use methods::dcdh;
 pub use methods::dcdh::{
-    Dcdh, DcdhAvgTimePeriods, DcdhBootstrap, DcdhBootstrapTerm, DcdhDesign, DcdhEffectsEqual,
-    DcdhHeterogeneity, DcdhOptions, DcdhPath, DcdhPathResult, DcdhSubgroup, DcdhSwitchDate,
+    Dcdh, DcdhAvgTimePeriods, DcdhBootstrap, DcdhBootstrapTerm, DcdhDesign, DcdhEffectsEqual, DcdhFit,
+    DcdhHeterogeneity, DcdhPath, DcdhPathResult, DcdhSubgroup, DcdhSwitchDate,
     DcdhSwitchDates, DcdhSwitchers, DcdhTerm, SwitchingPanel, SwitchingPanelBuilder,
 };
 pub use methods::did_cc;
@@ -340,7 +340,7 @@ pub mod prelude {
         Inference,
     };
     pub use crate::{
-        DcdhOptions, Etwfe, Imputation, MissingData, MissingOptions, StaggeredPanel,
+        Dcdh, Etwfe, Imputation, MissingData, MissingOptions, StaggeredPanel,
         StaggeredPanelBuilder, Sunab, SwitchingPanel, SynthDid, Twfe, TwfeForm,
         TwoPeriodData, TwoPeriodDataBuilder, TwoStage, bacon, cohort, continuous,
         dcdh, did_cc, etwfe, imputation, missing, sunab, synthdid, triple_did, twfe, two_period,

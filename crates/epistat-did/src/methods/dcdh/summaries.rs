@@ -10,7 +10,7 @@
 
 use super::core::DirectionTerms;
 use super::panel::Panel;
-use super::{DcdhAvgTimePeriods, DcdhOptions, DcdhSwitchers, DcdhTerm};
+use super::{DcdhAvgTimePeriods, Dcdh, DcdhSwitchers, DcdhTerm};
 
 /// `normalized_weights`: the weight of lag `k` in normalised effect `l` is
 ///
@@ -73,7 +73,7 @@ pub(super) fn lag_weights(
 /// `|D_{g,F_g+k} - D_g1| (M_g - k)` to the numerator and
 /// `|D_{g,F_g+k} - D_g1|` to the denominator. With `same_switchers` only
 /// switchers with `M_g = L` contribute.
-pub(super) fn time_periods(panel: &Panel, l: usize, options: &DcdhOptions) -> DcdhAvgTimePeriods {
+pub(super) fn time_periods(panel: &Panel, l: usize, options: &Dcdh) -> DcdhAvgTimePeriods {
     let nt = panel.nt;
     let gn = panel.n_grid_groups();
     let observed = |c: usize| !panel.y[c].is_nan();

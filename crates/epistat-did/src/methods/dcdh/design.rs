@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use super::panel::{Panel, ordered, prepare};
 use crate::error::Error;
 
-use super::{DcdhOptions, SwitchingPanel, counts, domain, validate};
+use super::{Dcdh, SwitchingPanel, counts, domain, validate};
 
 /// One treatment path of [`design`].
 #[non_exhaustive]
@@ -128,12 +128,12 @@ pub(super) fn ranked_paths(panel: &Panel, l: usize) -> (Vec<(DcdhPath, Vec<usize
 ///
 /// # Errors
 ///
-/// The errors of [`estimate`](super::estimate), [`Error::Input`] for a
+/// The errors of [`Dcdh::fit_data`](super::Dcdh::fit_data), [`Error::Input`] for a
 /// `coverage` outside `(0, 1]`, and [`Error::Unsupported`] with
 /// `continuous`.
 pub fn design(
     data: &SwitchingPanel<'_>,
-    options: &DcdhOptions,
+    options: &Dcdh,
     coverage: f64,
 ) -> Result<DcdhDesign, Error> {
     validate(options)?;
@@ -173,14 +173,14 @@ pub fn design(
 ///
 /// # Errors
 ///
-/// The errors of [`estimate`](super::estimate).
+/// The errors of [`Dcdh::fit_data`](super::Dcdh::fit_data).
 ///
 /// # Panics
 ///
 /// Only when a number of periods does not fit in `usize`.
 pub fn first_switch_dates(
     data: &SwitchingPanel<'_>,
-    options: &DcdhOptions,
+    options: &Dcdh,
     by_baseline: bool,
 ) -> Result<Vec<DcdhSwitchDates>, Error> {
     validate(options)?;

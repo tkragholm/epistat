@@ -2,8 +2,10 @@
 //! the rows of the views their estimators take.
 //!
 //! A panel of staggered adoption is read by [`BoundPanel`] into a
-//! [`StaggeredPanel`]; a sample of two periods by [`BoundTwoPeriods`] into
-//! one row per unit (a panel) or per row (repeated cross-sections).
+//! [`StaggeredPanel`]; a panel of a treatment that switches by
+//! [`BoundSwitching`] into a [`SwitchingPanel`]; a sample of two periods by
+//! [`BoundTwoPeriods`] into one row per unit (a panel) or per row (repeated
+//! cross-sections).
 
 use epistat_core::{
     CaseWeights, CodeOrder, Column, InputError, Labels, Panel, Role, Table, WeightKind,
@@ -12,6 +14,7 @@ use epistat_linalg::Mat;
 use epistat_linalg::design::{Design, Intercept, Terms};
 
 use crate::error::Error;
+use crate::methods::dcdh::SwitchingPanel;
 use crate::methods::staggered::StaggeredPanel;
 
 /// The largest integer an `f64` holds exactly, `2^53`.
@@ -658,4 +661,113 @@ pub(crate) fn table_rows(panel_rows: &[usize], rows: &[u32]) -> Vec<usize> {
     let mut out: Vec<usize> = panel_rows.iter().map(|&i| rows[i] as usize).collect();
     out.sort_unstable();
     out
+}
+
+/// The names of the columns a switching panel reads, from a specification.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct SwitchingRoles<'s> {
+    pub unit: Option<&'s String>,
+    pub period: Option<&'s String>,
+    pub outcome: Option<&'s String>,
+    pub treatment: Option<&'s String>,
+    pub weights: Option<&'s String>,
+    pub controls: Option<&'s Terms>,
+    pub strata: Option<&'s String>,
+    pub cluster: Option<&'s String>,
+    pub by: Option<&'s String>,
+    pub het_covariates: Option<&'s Terms>,
+    pub cluster_order: CodeOrder,
+}
+
+/// The owned columns of a switching panel, sorted by unit and period.
+#[derive(Clone, Debug)]
+pub(crate) struct BoundSwitching {
+    unit: Vec<u32>,
+    period: Vec<i64>,
+    outcome: Vec<Option<f64>>,
+    treatment: Vec<Option<f64>>,
+    weights: Option<Vec<f64>>,
+    controls: Option<Mat<f64>>,
+    strata: Option<Vec<u32>>,
+    clusters: Option<Vec<u32>>,
+    subgroups: Option<Vec<u32>>,
+    het_covariates: Option<Mat<f64>>,
+}
+
+impl BoundSwitching {
+    /// The columns of `roles` in `table`, sorted by unit and period. The
+    /// outcome and the treatment may be null; the unit is coded in natural
+    /// order and the strata and subgroups in natural order too.
+    pub(crate) fn read(roles: &SwitchingRoles<'_>, table: &Table<'_>) -> Result<Self, Error> {
+        let (unit, _) = codes("unit", required(roles.unit, "unit")?, table, CodeOrder::Natural)?;
+        let period = present(integers(
+            &Role::new("period", required(roles.period, "period")?),
+            table,
+        )?);
+        let nullable = |role: &'static str, name: &str| -> Result<Vec<Option<f64>>, InputError> {
+            Ok(Role::new(role, name)
+                .keep_nulls()
+                .numeric(table)?
+                .iter()
+                .collect())
+        };
+        let outcome = nullable("outcome", required(roles.outcome, "outcome")?)?;
+        let treatment = nullable("treatment", required(roles.treatment, "treatment")?)?;
+        let weights = roles
+            .weights
+            .map(|name| numeric("weights", name, table))
+            .transpose()?;
+        let code = |role: &'static str, name: Option<&String>, order: CodeOrder| {
+            name.map(|name| codes(role, name, table, order).map(|(codes, _)| codes))
+                .transpose()
+        };
+        let strata = code("trends_nonparam", roles.strata, CodeOrder::Natural)?;
+        let clusters = code("cluster", roles.cluster, roles.cluster_order)?;
+        let subgroups = code("by", roles.by, CodeOrder::Natural)?;
+        let controls = covariates(roles.controls, table)?.map(|(x, _)| x);
+        let het_covariates = covariates(roles.het_covariates, table)?.map(|(x, _)| x);
+        let order = Panel::sort_order(&unit, &period)?;
+        let order = order.as_slice();
+        Ok(Self {
+            unit: take(&unit, order),
+            period: take(&period, order),
+            outcome: take(&outcome, order),
+            treatment: take(&treatment, order),
+            weights: weights.as_deref().map(|w| take(w, order)),
+            controls: controls.as_ref().map(|x| take_rows(x, order)),
+            strata: strata.as_deref().map(|c| take(c, order)),
+            clusters: clusters.as_deref().map(|c| take(c, order)),
+            subgroups: subgroups.as_deref().map(|c| take(c, order)),
+            het_covariates: het_covariates.as_ref().map(|x| take_rows(x, order)),
+        })
+    }
+
+    /// The switching panel of the columns.
+    pub(crate) fn view(&self) -> Result<SwitchingPanel<'_>, Error> {
+        let mut builder = SwitchingPanel::builder(
+            &self.unit,
+            &self.period,
+            &self.outcome[..],
+            &self.treatment[..],
+        );
+        if let Some(weights) = &self.weights {
+            builder = builder.weights(CaseWeights::new(weights)?);
+        }
+        if let Some(x) = &self.controls {
+            builder = builder.controls(x.as_ref());
+        }
+        if let Some(strata) = &self.strata {
+            builder = builder.strata(strata);
+        }
+        if let Some(clusters) = &self.clusters {
+            builder = builder.clusters(clusters);
+        }
+        if let Some(subgroups) = &self.subgroups {
+            builder = builder.subgroups(subgroups);
+        }
+        if let Some(x) = &self.het_covariates {
+            builder = builder.het_covariates(x.as_ref());
+        }
+        builder.build()
+    }
 }

@@ -75,11 +75,11 @@
 //!   coefficients specific to each period. The switchers' cohorts use the
 //!   indicator of having switched times the direction of the switch, and
 //!   the normalisation and the average total effect the treatment itself.
-//! - [`Dcdh::normalized_weights`] and [`Dcdh::avg_time_periods`]
+//! - [`DcdhFit::normalized_weights`] and [`DcdhFit::avg_time_periods`]
 //!   describe the switchers' treatment changes. [`design`],
 //!   [`first_switch_dates`], [`heterogeneity`], [`by`] and [`by_path`] are
 //!   the package's `design`, `date_first_switch`, `predict_het`, `by` and
-//!   `by_path`, and [`DcdhOptions::bootstrap`] its `bootstrap`.
+//!   `by_path`, and [`Dcdh::bootstrap`] its `bootstrap`.
 //!
 //! # Variance
 //!
@@ -101,7 +101,7 @@
 //! effects are equal. The intervals are `estimate +- z se`, with
 //! `z = qnorm(0.5 ci_level + 0.5)`, and the p-values `2 Phi(-|estimate / se|)`.
 //!
-//! [`Dcdh::influence`] holds `psi_g = G U^var_{g,l}`, normalised like the
+//! [`DcdhFit::influence`] holds `psi_g = G U^var_{g,l}`, normalised like the
 //! estimate, on the per-unit scale of [`epistat_inference::Influence`]
 //! under [`ClusterRule::NoSmallSample`]. [`Influence::variance`] centres the
 //! cluster sums and the package does not, so the two agree when the values
@@ -236,7 +236,7 @@ pub use self::design::{
 pub use self::het::{DcdhHeterogeneity, heterogeneity};
 pub use self::subsets::{DcdhPathResult, DcdhSubgroup, by, by_path};
 
-use epistat_core::{Acceptances, Diagnostics};
+use epistat_core::{Acceptances, CodeOrder, Diagnostics, FitError, Table};
 use epistat_core::{Bootstrap, Covariance, Estimate, InputError, Interval, Level};
 use epistat_inference::{ClusterRule, Influence, InfluenceScale, Keys};
 use epistat_linalg::Mat;
@@ -244,6 +244,7 @@ use epistat_stats::dist::normal;
 use rayon::prelude::*;
 
 use crate::error::Error;
+use crate::methods::bind::{BoundSwitching, SwitchingRoles};
 use crate::methods::fe_output;
 
 use self::controls::Controls;
@@ -254,6 +255,8 @@ use self::summaries::{lag_weights, time_periods};
 /// Which switchers enter the effects.
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum DcdhSwitchers {
     /// Switchers in and out (`switchers = ""`).
     #[default]
@@ -267,6 +270,8 @@ pub enum DcdhSwitchers {
 /// The test that effects are equal (`effects_equal`).
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum DcdhEffectsEqual {
     /// No test.
     #[default]
@@ -282,82 +287,157 @@ pub enum DcdhEffectsEqual {
     },
 }
 
-/// The options of [`estimate`], named after `did_multiplegt_dyn`'s
-/// arguments, with the package's defaults.
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "the options are the R function's logical arguments"
-)]
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct DcdhOptions {
-    /// The number of effects requested (`effects`), at least 1; by default 1.
-    pub effects: usize,
-    /// The number of placebos requested (`placebo`), at most `effects`; by
-    /// default 0.
-    pub placebo: usize,
-    /// Normalised effects (`normalized`).
-    pub normalized: bool,
-    /// Which switchers to use (`switchers`).
-    pub switchers: DcdhSwitchers,
-    /// Only never-switchers as controls (`only_never_switchers`).
-    pub only_never_switchers: bool,
-    /// Keep groups whose treatment goes both above and below its baseline
-    /// (`dont_drop_larger_lower`).
-    pub dont_drop_larger_lower: bool,
-    /// Drop a group's outcomes from its first missing treatment, when that
-    /// is before its first switch (`drop_if_d_miss_before_first_switch`).
-    pub drop_if_d_miss_before_first_switch: bool,
-    /// The equality test (`effects_equal`).
-    pub effects_equal: DcdhEffectsEqual,
-    /// The level of the intervals (`ci_level`); by default 95%.
-    pub level: Level,
-    /// Group-specific linear trends (`trends_lin`): effect `l` is the sum of
-    /// effects `1..=l` on the outcome's first difference, each over the
-    /// switchers for which all of them can be estimated. There is no
-    /// average total effect.
-    pub trends_lin: bool,
-    /// A continuous baseline treatment (`continuous`): the polynomial order
-    /// in the baseline of the outcome's evolution without a change in
-    /// treatment, at least 1.
-    pub continuous: Option<usize>,
-    /// Only switchers for which every effect can be estimated
-    /// (`same_switchers`).
-    pub same_switchers: bool,
-    /// With `same_switchers`, only switchers for which every placebo can
-    /// also be estimated enter the placebos (`same_switchers_pl`).
-    pub same_switchers_pl: bool,
-    /// Switchers demeaned within their treatment paths in the variance
-    /// (`less_conservative_se`; `more_granular_demeaning` of 2.4.0 sets the
-    /// same option).
-    pub less_conservative_se: bool,
-    /// Compute [`Dcdh::avg_time_periods`].
-    pub avg_time_periods: bool,
-    /// The bootstrap of [`Dcdh::bootstrap`] (`bootstrap`), at least two
-    /// replicates; `None` for the analytic inference alone, the default.
-    /// [`design`], [`first_switch_dates`] and [`heterogeneity`] ignore it.
-    pub bootstrap: Option<Bootstrap>,
+epistat_core::spec! {
+    /// The `did_multiplegt_dyn` estimator of de Chaisemartin and
+    /// D'Haultfoeuille, its options named after the package's arguments,
+    /// with the package's defaults.
+    ///
+    /// [`fit`](Self::fit) reads a table with one row per unit and period:
+    /// the unit, the period, the outcome and the treatment, either of the
+    /// last two null where missing, and optionally sampling weights,
+    /// controls, strata, clusters, subgroups and the covariates of the
+    /// heterogeneity regression. [`fit_data`](Self::fit_data) takes a
+    /// [`SwitchingPanel`] and ignores the roles, as [`design`],
+    /// [`first_switch_dates`], [`heterogeneity`], [`by`] and [`by_path`] do.
+    #[expect(
+        clippy::struct_excessive_bools,
+        reason = "the options are the R function's logical arguments"
+    )]
+    #[derive(Debug, Clone, PartialEq)]
+    pub struct Dcdh {
+        optional {
+            /// The number of effects requested, at least 1; by default 1.
+            effects / get_effects: usize = 1, r "effects";
+            /// The number of placebos requested, at most `effects`; by
+            /// default 0.
+            placebo / get_placebo: usize = 0, r "placebo";
+            /// Normalised effects.
+            normalized / get_normalized: bool = false, r "normalized";
+            /// Which switchers to use.
+            switchers / get_switchers: DcdhSwitchers = DcdhSwitchers::Both, r "switchers";
+            /// Only never-switchers as controls.
+            only_never_switchers / get_only_never_switchers: bool = false,
+                r "only_never_switchers";
+            /// Keep groups whose treatment goes both above and below its
+            /// baseline.
+            dont_drop_larger_lower / get_dont_drop_larger_lower: bool = false,
+                r "dont_drop_larger_lower";
+            /// Drop a group's outcomes from its first missing treatment, when
+            /// that is before its first switch.
+            drop_if_d_miss_before_first_switch / get_drop_if_d_miss_before_first_switch: bool =
+                false, r "drop_if_d_miss_before_first_switch";
+            /// The equality test of the effects.
+            effects_equal / get_effects_equal: DcdhEffectsEqual = DcdhEffectsEqual::No,
+                r "effects_equal";
+            /// The level of the intervals; by default 95%.
+            level / get_level: Level = Level::P95, r "ci_level";
+            /// Group-specific linear trends: effect `l` is the sum of effects
+            /// `1..=l` on the outcome's first difference, each over the
+            /// switchers for which all of them can be estimated. There is no
+            /// average total effect.
+            trends_lin / get_trends_lin: bool = false, r "trends_lin";
+            /// Only switchers for which every effect can be estimated.
+            same_switchers / get_same_switchers: bool = false, r "same_switchers";
+            /// With `same_switchers`, only switchers for which every placebo
+            /// can also be estimated enter the placebos.
+            same_switchers_pl / get_same_switchers_pl: bool = false, r "same_switchers_pl";
+            /// Switchers demeaned within their treatment paths in the
+            /// variance (`more_granular_demeaning` of 2.4.0 sets the same
+            /// option).
+            less_conservative_se / get_less_conservative_se: bool = false,
+                r "less_conservative_se";
+            /// Compute [`DcdhFit::avg_time_periods`].
+            avg_time_periods / get_avg_time_periods: bool = false, r _;
+            /// How the cluster labels are numbered.
+            cluster_order / get_cluster_order: CodeOrder = CodeOrder::Natural, r _;
+        }
+        maybe {
+            /// A continuous baseline treatment: the polynomial order in the
+            /// baseline of the outcome's evolution without a change in
+            /// treatment, at least 1.
+            continuous / get_continuous: usize, r "continuous";
+            /// The bootstrap of [`DcdhFit::bootstrap`], at least two
+            /// replicates; unset, the analytic inference alone. [`design`],
+            /// [`first_switch_dates`] and [`heterogeneity`] ignore it.
+            bootstrap / get_bootstrap: Bootstrap, r "bootstrap";
+            /// The column of the unit, the group.
+            unit / get_unit: String, r "group";
+            /// The column of the period, integers or dates.
+            period / get_period: String, r "time";
+            /// The column of the outcome, null where missing.
+            outcome / get_outcome: String, r "outcome";
+            /// The column of the treatment, null where missing.
+            treatment / get_treatment: String, r "treatment";
+            /// The column of the sampling weights.
+            weights / get_weights: String, r "weight";
+            /// The controls.
+            controls / get_controls: epistat_linalg::design::Terms, r "controls";
+            /// The column of the strata, constant within a unit:
+            /// comparisons are made within strata.
+            strata / get_strata: String, r "trends_nonparam";
+            /// The column of the clusters, constant within a unit.
+            cluster / get_cluster: String, r "cluster";
+            /// The column of the subgroups of [`by`], constant within a unit.
+            by / get_by: String, r "by";
+            /// The covariates of [`heterogeneity`], constant within a unit.
+            het_covariates / get_het_covariates: epistat_linalg::design::Terms, r "predict_het";
+        }
+    }
 }
 
-impl Default for DcdhOptions {
-    fn default() -> Self {
-        Self {
-            effects: 1,
-            placebo: 0,
-            normalized: false,
-            switchers: DcdhSwitchers::Both,
-            only_never_switchers: false,
-            dont_drop_larger_lower: false,
-            drop_if_d_miss_before_first_switch: false,
-            effects_equal: DcdhEffectsEqual::No,
-            level: Level::default(),
-            trends_lin: false,
-            continuous: None,
-            same_switchers: false,
-            same_switchers_pl: false,
-            less_conservative_se: false,
-            avg_time_periods: false,
-            bootstrap: None,
-        }
+impl Dcdh {
+    /// The estimates of the columns of `table` that the roles name.
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Failed`] with [`Error::Input`] for a role that is not
+    /// set, a column that is missing or of the wrong kind, a null in the
+    /// unit, period or another role that may not have one, and the checks
+    /// of [`SwitchingPanel`]; otherwise as [`fit_data`](Self::fit_data).
+    pub fn fit(&self, table: &Table<'_>) -> Result<DcdhFit, FitError<DcdhFit, Error>> {
+        let roles = SwitchingRoles {
+            unit: self.unit.as_ref(),
+            period: self.period.as_ref(),
+            outcome: self.outcome.as_ref(),
+            treatment: self.treatment.as_ref(),
+            weights: self.weights.as_ref(),
+            controls: self.controls.as_ref(),
+            strata: self.strata.as_ref(),
+            cluster: self.cluster.as_ref(),
+            by: self.by.as_ref(),
+            het_covariates: self.het_covariates.as_ref(),
+            cluster_order: self.cluster_order,
+        };
+        let bound = BoundSwitching::read(&roles, table)?;
+        self.fit_data(&bound.view()?)
+    }
+
+    /// The event-study effects of the first treatment change, their
+    /// placebos, the average total effect and the package's analytic
+    /// inference, with the bootstrap of [`bootstrap`](Self::bootstrap)
+    /// beside it; the roles are not read. See the module documentation for
+    /// the estimator and the variance.
+    ///
+    /// The sample rules are the package's: groups whose treatment goes both
+    /// above and below the baseline lose their rows from the period when
+    /// both have happened, baselines (by stratum) whose groups all switch at
+    /// the same date are dropped, periods without a control are dropped per
+    /// baseline, and missing treatments are filled by the package's
+    /// conventions.
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Failed`] with [`Error::Input`] for options outside their
+    /// domain, [`Error::Unsupported`] for options that do not combine,
+    /// [`Error::NoEffect`] when no effect can be estimated,
+    /// [`Error::EmptyPeriod`] for a period that loses all its rows, and
+    /// [`Error::Controls`] for controls that cannot be used.
+    ///
+    /// # Panics
+    ///
+    /// Only when a number of periods or effects does not fit in `i64`.
+    pub fn fit_data(&self, data: &SwitchingPanel<'_>) -> Result<DcdhFit, FitError<DcdhFit, Error>> {
+        Ok(estimate(data, self)?)
     }
 }
 
@@ -382,10 +462,10 @@ pub struct DcdhTerm {
     pub n_switchers_weighted: f64,
 }
 
-/// The result of [`estimate`].
+/// The result of [`Dcdh::fit`].
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
-pub struct Dcdh {
+pub struct DcdhFit {
     /// Effects `1..=L`, where `L` is the number requested or fewer when the
     /// data allow fewer.
     pub effects: Vec<DcdhTerm>,
@@ -415,7 +495,7 @@ pub struct Dcdh {
     /// entry `k` of row `l - 1` is the weight of lag `k`, for `k < l`.
     /// `None` for an effect without a normalisation.
     pub normalized_weights: Vec<Option<Vec<f64>>>,
-    /// With [`DcdhOptions::avg_time_periods`], the average number of periods
+    /// With [`Dcdh::avg_time_periods`], the average number of periods
     /// over which a dose of treatment affects the outcome.
     pub avg_time_periods: Option<DcdhAvgTimePeriods>,
     /// `G`, the number of units that divides every estimate.
@@ -427,14 +507,14 @@ pub struct Dcdh {
     pub clusters: Option<Vec<u32>>,
     /// The influence functions of the estimates with a standard error, one
     /// column each in the order of the effects, the placebos and the
-    /// average total effect, one value per unit of [`Dcdh::units`] (0 for a
+    /// average total effect, one value per unit of [`DcdhFit::units`] (0 for a
     /// unit without rows in the estimation), normalised like the estimate;
     /// `None` when no estimate has a standard error. The columns are under
     /// [`ClusterRule::NoSmallSample`]; see the module documentation for how
     /// [`Influence::variance`] relates to the reported standard errors.
-    /// [`Dcdh::influence_of`] finds the column of an estimate.
+    /// [`DcdhFit::influence_of`] finds the column of an estimate.
     pub influence: Option<Influence>,
-    /// With [`DcdhOptions::bootstrap`], the bootstrap standard errors.
+    /// With [`Dcdh::bootstrap`], the bootstrap standard errors.
     pub bootstrap: Option<DcdhBootstrap>,
     /// The level of the intervals.
     pub(crate) level: Level,
@@ -442,7 +522,7 @@ pub struct Dcdh {
     pub(crate) diagnostics: Diagnostics,
 }
 
-impl Dcdh {
+impl DcdhFit {
     /// The influence function of estimate `j`, counting the effects, then
     /// the placebos, then the average total effect; `None` for an estimate
     /// without a standard error or one out of range.
@@ -543,7 +623,7 @@ fn combine(
     panel: &Panel,
     plus: Option<&Terms>,
     minus: Option<&Terms>,
-    options: &DcdhOptions,
+    options: &Dcdh,
 ) -> Combined {
     let gn = panel.n_grid_groups();
     let cells = gn * panel.nt;
@@ -670,32 +750,8 @@ fn equality_test(estimates: &[Option<f64>], sums: &[Option<Vec<f64>>]) -> Option
     wald(&db, &dvd)
 }
 
-/// The `did_multiplegt_dyn` estimator of de Chaisemartin and
-/// D'Haultfoeuille: event-study effects of the first treatment change for
-/// treatments that switch on and off or take several values, their
-/// placebos, the average total effect and the package's analytic inference,
-/// with the bootstrap of [`DcdhOptions::bootstrap`] beside it. See the
-/// module documentation for the estimator and the variance.
-///
-/// The sample rules are the package's: groups whose treatment goes both
-/// above and below the baseline lose their rows from the period when both
-/// have happened, baselines (by stratum) whose groups all switch at the
-/// same date are dropped, periods without a control are dropped per
-/// baseline, and missing treatments are filled by the package's
-/// conventions.
-///
-/// # Errors
-///
-/// [`Error::Input`] for options outside their domain,
-/// [`Error::Unsupported`] for options that do not combine,
-/// [`Error::NoEffect`] when no effect can be estimated,
-/// [`Error::EmptyPeriod`] for a period that loses all its rows, and
-/// [`Error::Controls`] for controls that cannot be used.
-///
-/// # Panics
-///
-/// Only when a number of periods or effects does not fit in `i64`.
-pub fn estimate(data: &SwitchingPanel<'_>, options: &DcdhOptions) -> Result<Dcdh, Error> {
+/// The estimates of `options` on `data`.
+pub(super) fn estimate(data: &SwitchingPanel<'_>, options: &Dcdh) -> Result<DcdhFit, Error> {
     validate(options)?;
     let mut result = analytic(data, options)?;
     if let Some(draws) = options.bootstrap {
@@ -705,7 +761,7 @@ pub fn estimate(data: &SwitchingPanel<'_>, options: &DcdhOptions) -> Result<Dcdh
 }
 
 /// The estimates with the analytic inference alone.
-fn analytic(data: &SwitchingPanel<'_>, options: &DcdhOptions) -> Result<Dcdh, Error> {
+fn analytic(data: &SwitchingPanel<'_>, options: &Dcdh) -> Result<DcdhFit, Error> {
     let panel = prepare(data, options)?;
     let controls = if panel.controls.is_empty() {
         None
@@ -727,7 +783,7 @@ fn domain(what: &'static str, value: f64, domain: &'static str) -> Error {
     .into()
 }
 
-fn validate(options: &DcdhOptions) -> Result<(), Error> {
+fn validate(options: &Dcdh) -> Result<(), Error> {
     if options.effects == 0 {
         return Err(domain("effects", 0.0, "1 or more"));
     }
@@ -771,7 +827,7 @@ struct Counts {
     out_placebos: usize,
 }
 
-fn counts(panel: &Panel, options: &DcdhOptions) -> Result<Counts, Error> {
+fn counts(panel: &Panel, options: &Dcdh) -> Result<Counts, Error> {
     let gn = panel.n_grid_groups();
     let max_of = |inc: f64, f: &dyn Fn(usize) -> Option<i64>| {
         (0..gn).filter(|&g| panel.s_g[g] == inc).filter_map(f).max()
@@ -813,7 +869,7 @@ fn counts(panel: &Panel, options: &DcdhOptions) -> Result<Counts, Error> {
 fn directions(
     panel: &Panel,
     controls: Option<&Controls>,
-    options: &DcdhOptions,
+    options: &Dcdh,
     k: &Counts,
 ) -> (Option<DirectionTerms>, Option<DirectionTerms>) {
     let (run_in, run_out) = match options.switchers {
@@ -899,11 +955,11 @@ type Finished = (DcdhTerm, Option<Vec<f64>>, Option<Vec<f64>>, Vec<f64>);
 fn assemble(
     data: &SwitchingPanel<'_>,
     panel: &Panel,
-    options: &DcdhOptions,
+    options: &Dcdh,
     k: &Counts,
     inn: Option<&DirectionTerms>,
     out: Option<&DirectionTerms>,
-) -> Result<Dcdh, Error> {
+) -> Result<DcdhFit, Error> {
     let gn = panel.n_grid_groups();
     let (l, l_pl) = (k.l, k.l_pl);
     let z = z_of(options.level);
@@ -1094,7 +1150,7 @@ fn assemble(
         )?)
     };
 
-    Ok(Dcdh {
+    Ok(DcdhFit {
         level: options.level,
         diagnostics: Diagnostics::new(Acceptances::none()),
         effects,

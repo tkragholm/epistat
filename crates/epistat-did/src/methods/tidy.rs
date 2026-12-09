@@ -21,7 +21,7 @@
 //!   clusters. A cell without an estimate has none in the table.
 //! - [`Aggte`]: the points `rel(e)`, `cohort(g)` or `period(t)` and the
 //!   term `overall`, on the covariance of their influence functions.
-//! - [`Dcdh`]: `effect(l)`, `placebo(l)` for `l = 1, 2, ...` and `average`, on the fit's
+//! - [`DcdhFit`]: `effect(l)`, `placebo(l)` for `l = 1, 2, ...` and `average`, on the fit's
 //!   covariance of the effects and placebos; the average total effect has
 //!   only its own variance.
 //! - [`SynthDidFit`] and [`StaggeredSynthDidFit`]: `att` and the post
@@ -37,7 +37,7 @@
 //!   standard errors.
 //!
 //! At the fit's level and without a bootstrap, the intervals of [`AttGtFit`],
-//! [`Aggte`] and [`Dcdh`] are those of the fit to rounding. With a
+//! [`Aggte`] and [`DcdhFit`] are those of the fit to rounding. With a
 //! bootstrap or a uniform band the fit's own intervals are the bootstrap's;
 //! the table's stay normal and pointwise.
 
@@ -53,7 +53,7 @@ use crate::error::Error;
 use crate::inference::did_variance;
 use crate::methods::att_gt::{Aggte, AggteType, AttGtFit};
 use crate::methods::bacon::BaconDecomposition;
-use crate::methods::dcdh::Dcdh;
+use crate::methods::dcdh::DcdhFit;
 use crate::methods::did_cc::DidCcFit;
 use crate::methods::etwfe::{EtwfeFit, EtwfeTerm};
 use crate::methods::fe_output::relative_period_name;
@@ -538,7 +538,7 @@ impl fmt::Display for Aggte {
     }
 }
 
-impl Tidy for Dcdh {
+impl Tidy for DcdhFit {
     fn coefficients(&self, level: Level, variance: VarianceKind) -> Result<Coefficients, Error> {
         robust_only(variance)?;
         let terms = self
@@ -588,7 +588,7 @@ impl Tidy for Dcdh {
     }
 }
 
-impl Fitted for Dcdh {
+impl Fitted for DcdhFit {
     type Error = Error;
 
     fn diagnostics(&self) -> &Diagnostics {
@@ -604,7 +604,7 @@ impl Fitted for Dcdh {
     }
 }
 
-impl fmt::Display for Dcdh {
+impl fmt::Display for DcdhFit {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         display(self, "de Chaisemartin and D'Haultfoeuille", f)
     }

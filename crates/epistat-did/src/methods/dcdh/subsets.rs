@@ -11,7 +11,7 @@ use crate::error::Error;
 
 use super::design::ranked_paths;
 use super::panel::prepare;
-use super::{Dcdh, DcdhOptions, SwitchingPanel, counts, domain, estimate, validate};
+use super::{DcdhFit, Dcdh, SwitchingPanel, counts, domain, estimate, validate};
 
 /// The estimates for one level of [`by`].
 #[non_exhaustive]
@@ -20,7 +20,7 @@ pub struct DcdhSubgroup {
     /// The subgroup code.
     pub level: u32,
     /// The estimates on its units.
-    pub result: Result<Dcdh, Error>,
+    pub result: Result<DcdhFit, Error>,
 }
 
 /// The estimates for one treatment path of [`by_path`].
@@ -33,7 +33,7 @@ pub struct DcdhPathResult {
     pub n_units: usize,
     /// The estimates from those switchers and the not-yet switchers with
     /// the same baseline treatment.
-    pub result: Result<Dcdh, Error>,
+    pub result: Result<DcdhFit, Error>,
 }
 
 /// The estimator on the units of each subgroup of the panel
@@ -43,9 +43,9 @@ pub struct DcdhPathResult {
 /// # Errors
 ///
 /// [`Error::Unsupported`] for a panel without subgroups, and the errors of
-/// [`estimate`] for invalid options; the estimates of each subgroup carry
+/// [`Dcdh::fit_data`] for invalid options; the estimates of each subgroup carry
 /// their own.
-pub fn by(data: &SwitchingPanel<'_>, options: &DcdhOptions) -> Result<Vec<DcdhSubgroup>, Error> {
+pub fn by(data: &SwitchingPanel<'_>, options: &Dcdh) -> Result<Vec<DcdhSubgroup>, Error> {
     validate(options)?;
     let Some(subgroups) = data.subgroups() else {
         return Err(Error::Unsupported {
@@ -75,7 +75,7 @@ pub fn by(data: &SwitchingPanel<'_>, options: &DcdhOptions) -> Result<Vec<DcdhSu
 /// # Errors
 ///
 /// [`Error::Input`] for `paths` of zero, [`Error::Unsupported`] with
-/// `continuous`, and the errors of [`estimate`] on the whole panel; the
+/// `continuous`, and the errors of [`Dcdh::fit_data`] on the whole panel; the
 /// estimates of each path carry their own.
 ///
 /// # Panics
@@ -83,7 +83,7 @@ pub fn by(data: &SwitchingPanel<'_>, options: &DcdhOptions) -> Result<Vec<DcdhSu
 /// Only when a number of periods does not fit in `i64`.
 pub fn by_path(
     data: &SwitchingPanel<'_>,
-    options: &DcdhOptions,
+    options: &Dcdh,
     paths: Option<usize>,
 ) -> Result<Vec<DcdhPathResult>, Error> {
     validate(options)?;
@@ -109,9 +109,9 @@ pub fn by_path(
         let r = panel.times.partition_point(|&t| t < time);
         i64::try_from(r).expect("rank fits i64") + 1
     };
-    let sub_options = DcdhOptions {
+    let sub_options = Dcdh {
         same_switchers: true,
-        ..*options
+        ..options.clone()
     };
     Ok(ranked
         .into_iter()

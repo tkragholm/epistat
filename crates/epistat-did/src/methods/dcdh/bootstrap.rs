@@ -7,7 +7,7 @@ use rayon::prelude::*;
 use epistat_core::{Bootstrap, Estimate};
 use epistat_rng::{replicate_seed, resample_counts};
 
-use super::{Dcdh, DcdhOptions, SwitchingPanel, analytic, normal_estimate, z_of};
+use super::{DcdhFit, Dcdh, SwitchingPanel, analytic, normal_estimate, z_of};
 use epistat_stats::sum::lanes;
 
 /// One estimate with its bootstrap standard error.
@@ -26,7 +26,7 @@ pub struct DcdhBootstrapTerm {
     pub replicates: usize,
 }
 
-/// The bootstrap inference of [`Dcdh::bootstrap`].
+/// The bootstrap inference of [`DcdhFit::bootstrap`].
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 pub struct DcdhBootstrap {
@@ -57,8 +57,8 @@ pub struct DcdhBootstrap {
 /// estimation times the threads of the pool, and a smaller pool bounds it.
 pub(super) fn run(
     data: &SwitchingPanel<'_>,
-    options: &DcdhOptions,
-    analytic_fit: &Dcdh,
+    options: &Dcdh,
+    analytic_fit: &DcdhFit,
     draws: Bootstrap,
 ) -> DcdhBootstrap {
     let n = data.len();
@@ -72,9 +72,9 @@ pub(super) fn run(
         .iter()
         .map(|u| units.partition_point(|v| v < u))
         .collect();
-    let inner = DcdhOptions {
+    let inner = Dcdh {
         bootstrap: None,
-        ..*options
+        ..options.clone()
     };
     let (l, l_pl) = (analytic_fit.effects.len(), analytic_fit.placebos.len());
     let replicate = |r: usize| -> Vec<Option<f64>> {
