@@ -13,10 +13,9 @@ pub struct RoystonOptions {
     /// The status code that is the event. Required when the status has more
     /// than one code, as for [`Cox::cause`](crate::cox::Cox::cause). The default is `None`.
     pub cause: Option<u32>,
-    /// Give each group of equal predictors the mean of the normal scores of
-    /// its ranks, `ties = TRUE` of `royston`. Without it a row takes the score
-    /// of the mean rank of its group.
-    pub ties: bool,
+    /// The normal score of a group of equal predictors, `ties` of
+    /// `royston`.
+    pub ties: RankTies,
     /// The correction for overfitting, `adjust` of `royston`. The default is
     /// `None`, no correction, as `adjust = FALSE`.
     pub adjust: Option<RoystonAdjustment>,
@@ -28,12 +27,12 @@ pub struct RoystonOptions {
 /// What [`from_fit`] takes besides the data, the design and the fit.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct FitOptions {
-    /// Give a group of equal predictors the mean of its scores, `ties` of
+    /// The normal score of a group of equal predictors, `ties` of
     /// [`RoystonOptions`].
-    pub ties: bool,
-    /// Correct for overfitting with the events and coefficients of the fit,
-    /// `adjust` of `royston`. The default is `false`.
-    pub adjust: bool,
+    pub ties: RankTies,
+    /// Whether to correct for overfitting with the events and coefficients
+    /// of the fit, `adjust` of `royston`. The default is none.
+    pub adjust: Overfitting,
     /// Compute `C.GH`, see [`RoystonOptions::gonen_heller`].
     pub gonen_heller: bool,
 }
@@ -182,7 +181,7 @@ pub fn from_fit(
     )?
     .fit;
     let code = cox.get_cause().copied();
-    let adjust = if opts.adjust {
+    let adjust = if opts.adjust == Overfitting::Correct {
         let timefixed = data.clone().with_timefix(*cox.get_timefix())?;
         let ev = timefixed.followup();
         let k = match (code, ev.n_codes()) {

@@ -87,12 +87,29 @@ use crate::timefix::TimeFix;
 pub(crate) mod engine;
 pub(crate) use engine::*;
 
+/// How a censoring time tied with an event time is ordered, `ties` of
+/// `brier`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+#[non_exhaustive]
+pub enum CensoringTies {
+    /// The censoring times move right by half the smallest gap between
+    /// times, so a row censored at an event time is at risk at it, as
+    /// `ties = TRUE`.
+    #[default]
+    Shift,
+    /// The times stay as they are, as `ties = FALSE`.
+    Keep,
+}
+
+
 
 impl Default for BrierOptions {
     fn default() -> Self {
         Self {
             timefix: TimeFix::default(),
-            ties: true,
+            ties: CensoringTies::Shift,
         }
     }
 }

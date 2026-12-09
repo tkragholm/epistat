@@ -154,12 +154,12 @@ pub fn survfit_paths(
                 } else {
                     (-h).exp()
                 });
-                if opts.se_fit {
+                if opts.se.computed() {
                     se.push((var1 + quad(&m.variance, p, &d)).sqrt());
                 }
             }
         }
-        if opts.se_fit {
+        if opts.se.computed() {
             let (lower, upper) = bands(opts.conf_type, &curve.survival, Some(&se), z_value);
             curve.lower = lower;
             curve.upper = upper;

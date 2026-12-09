@@ -21,10 +21,13 @@ pub struct MsOptions {
     pub terms: MsTerms,
     /// The baseline hazards.
     pub baseline: MsBaseline,
-    /// Whether to give the cluster-robust covariance, with the subject (or the
-    /// cluster column of the data) as the cluster. True, as `coxph` does with
-    /// an `id`.
-    pub robust: bool,
+    /// The covariance of the coefficients: [`Vcov::Cluster`], the
+    /// cluster-robust one with the subject (or the cluster column of the
+    /// data) as the cluster, as `coxph` does with an `id`, or
+    /// [`Vcov::ModelBased`]. [`Vcov::Robust`] is the sandwich with the
+    /// subject as the cluster too, since a subject's rows are not
+    /// independent.
+    pub vcov: Vcov,
     /// The starting values of the coefficients, one per term, as in
     /// [`Cox`].
     pub start: Option<Vec<f64>>,

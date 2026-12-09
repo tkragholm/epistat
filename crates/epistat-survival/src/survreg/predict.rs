@@ -1,6 +1,7 @@
 //! Predictions and residuals of a [`SurvregFit`], as `predict.survreg` and
 //! `residuals.survreg`.
 
+use epistat_core::{StandardErrors, Vcov};
 use epistat_core::{Predict, Prediction, Table, Tidy, VarianceKind, check};
 use epistat_linalg::MatRef;
 use epistat_stats::dist::normal;
@@ -238,8 +239,8 @@ impl SurvregFit {
             }
             _ => &[],
         };
-        let variance = if options.se_fit {
-            Some(if options.robust {
+        let variance = if options.se.computed() {
+            Some(if options.vcov != Vcov::ModelBased {
                 self.dense_of(self.robust_covariance.as_slice())?
             } else {
                 self.dense_variance()?
@@ -256,7 +257,7 @@ impl SurvregFit {
             _ => offsets.len().max(1),
         };
         let mut fit = Vec::with_capacity(n * width);
-        let mut se = options.se_fit.then(|| Vec::with_capacity(n * width));
+        let mut se = options.se.computed().then(|| Vec::with_capacity(n * width));
         let mut row = vec![0.0_f64; p];
         for i in 0..n {
             for (j, r) in row.iter_mut().enumerate() {

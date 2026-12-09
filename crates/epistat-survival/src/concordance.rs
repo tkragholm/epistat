@@ -162,6 +162,7 @@
     reason = "times and scores tie when they are equal, which is the definition of a tie"
 )]
 
+use epistat_core::StandardErrors;
 use std::cmp::Ordering;
 
 use epistat_core::InputError;
@@ -175,6 +176,22 @@ use crate::timefix::TimeFix;
 
 pub(crate) mod engine;
 pub(crate) use engine::*;
+
+/// Whether a concordance keeps the influence of each row, `dfbeta` of
+/// `concordance`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+#[non_exhaustive]
+pub enum RowInfluence {
+    /// The influence is not kept.
+    #[default]
+    None,
+    /// The influence of each row on the concordance is kept. It is part of
+    /// the variance, which must be computed.
+    Keep,
+}
+
 
 /// How the event times are weighted. See the module documentation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -201,8 +218,8 @@ impl Default for ConcordanceOptions {
             reverse: false,
             ymin: None,
             ymax: None,
-            variance: true,
-            influence: false,
+            se: StandardErrors::Compute,
+            influence: RowInfluence::None,
         }
     }
 }
@@ -585,13 +602,13 @@ fn sweep(local: &Local, opts: &ConcordanceOptions) -> Result<Swept> {
     if !local.death.iter().any(|&d| d) {
         return Ok(Swept {
             counts,
-            partners: opts.variance.then(|| vec![[0.0; 3]; m]),
+            partners: opts.se.computed().then(|| vec![[0.0; 3]; m]),
         });
     }
     let order = sweep_order(local);
     let v = time_weights(local, &order, opts)?;
     let by_start = start_order(local);
-    let mut partners = opts.variance.then(|| vec![[0.0_f64; 3]; m]);
+    let mut partners = opts.se.computed().then(|| vec![[0.0_f64; 3]; m]);
     let mut risk = Bag::new(local.n_ranks);
     let mut deaths = Bag::new(local.n_ranks);
     let mut z2 = 0.0_f64;

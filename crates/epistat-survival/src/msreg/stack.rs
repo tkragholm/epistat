@@ -1,6 +1,7 @@
 //! The stacked data of a multi-state model: one copy of each row for every
 //! transition that leaves the state the row starts in.
 
+use epistat_core::Vcov;
 use epistat_core::InputError;
 use epistat_linalg::{Mat, MatRef};
 
@@ -190,10 +191,11 @@ pub(super) fn fit(data: &SurvData<'_>, x: MatRef<'_, f64>, opts: &MsOptions) -> 
     let mut weight = data.weight().map(|_| Vec::with_capacity(n_stacked));
     let mut stratum = Vec::with_capacity(n_stacked);
     let mut offset = data.offset().map(|_| Vec::with_capacity(n_stacked));
+    let robust = opts.vcov != Vcov::ModelBased;
     let clusters = data
         .cluster()
-        .or_else(|| opts.robust.then(|| data.id()).flatten());
-    let mut cluster = (opts.robust && clusters.is_some()).then(|| Vec::with_capacity(n_stacked));
+        .or_else(|| robust.then(|| data.id()).flatten());
+    let mut cluster = (robust && clusters.is_some()).then(|| Vec::with_capacity(n_stacked));
     let mut n_events = vec![0_usize; n_transitions];
     let mut last_time = f64::NEG_INFINITY;
     let mut out = 0_usize;

@@ -9,7 +9,7 @@ use super::*;
 pub struct ProbTransOptions {
     /// Whether to give the standard errors, `variance` of `probtrans`. They
     /// need the covariances of the cumulative hazards.
-    pub se: bool,
+    pub se: StandardErrors,
     /// The form of the variance.
     pub method: ProbTransMethod,
     /// The direction of the product.
@@ -47,7 +47,7 @@ pub fn probtrans(h: &CumulativeHazards, predt: f64, opts: &ProbTransOptions) -> 
             row: None,
         }));
     }
-    let variance = opts.se || opts.covariance;
+    let variance = opts.se.computed() || opts.covariance;
     if variance && h.covariance.is_none() {
         return Err(Error::fit(
             "se: the cumulative hazards have no covariances; ask `msfit` for them or set `se` false",

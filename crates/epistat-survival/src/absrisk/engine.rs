@@ -26,7 +26,7 @@ pub struct RiskOptions {
     pub product_limit: bool,
     /// Whether to give standard errors, `se`, from the influence functions of
     /// the models, see the module documentation.
-    pub se: bool,
+    pub se: StandardErrors,
     /// How the standard error takes the derivative of the product limit.
     /// `Exact`, the derivative of the estimate. `InfluenceForm::Exponential`
     /// is riskRegression's, see the module documentation. It is not read

@@ -208,6 +208,7 @@
     reason = "the entry points check that the row count fits in u32"
 )]
 
+use epistat_core::StandardErrors;
 use epistat_core::{InputError, Level};
 use std::borrow::Cow;
 
@@ -368,7 +369,7 @@ impl Default for CoxPredictOptions {
             reference: None,
             centring: Centring::Coxph,
             variance: CoxVariance::Auto,
-            se_fit: false,
+            se: StandardErrors::None,
             hazard: None,
         }
     }
@@ -396,7 +397,7 @@ impl Default for CoxSurvfitOptions {
             centring: Centring::Coxph,
             hazard: None,
             variance: CoxVariance::Auto,
-            se_fit: true,
+            se: StandardErrors::Compute,
             conf_type: ConfType::Log,
             level: Level::default(),
             curve_type: CurveType::ExpCumulativeHazard,
@@ -516,7 +517,7 @@ impl BaselineHazard {
 pub struct CoxPrediction {
     /// The predicted value of each row.
     pub fit: Vec<f64>,
-    /// The standard error of each row when `se_fit` was set.
+    /// The standard error of each row when `se` is computed.
     pub se: Option<Vec<f64>>,
 }
 

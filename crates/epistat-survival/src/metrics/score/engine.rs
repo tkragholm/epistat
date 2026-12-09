@@ -53,14 +53,14 @@ pub struct ScoreOptions {
     /// only when the status has one event code; with several the choice is
     /// the caller's, where `Score` takes the first cause.
     pub cause: Option<u32>,
-    /// Compute the standard errors, `se.fit = TRUE` of `Score`.
-    pub variance: bool,
+    /// Whether to compute the standard errors, `se.fit` of `Score`.
+    pub se: StandardErrors,
     /// Leave the estimation of the censoring distribution out of the standard
     /// errors, `conservative = TRUE` of `Score`.
     pub conservative: bool,
-    /// Keep the influence function of every row, which an IPA standard error
-    /// needs. Costs 8 bytes per row and time.
-    pub keep_influence: bool,
+    /// Whether to keep the influence function of every row, which an IPA
+    /// standard error needs. Costs 8 bytes per row and time.
+    pub influence: RowInfluence,
     /// Which rows are controls of the area, competing risks only.
     pub controls: ControlSet,
     /// How a row at exactly the evaluation time is counted, area only.
@@ -156,7 +156,8 @@ pub fn null_brier(
 
 /// The index of prediction accuracy, `1 - B / B_0`, of a model against the
 /// null model, with the standard error of `Score` when both kept their
-/// influence functions (`keep_influence`).
+/// influence functions
+/// ([`RowInfluence::Keep`](crate::concordance::RowInfluence::Keep)).
 ///
 /// # Errors
 ///
@@ -246,7 +247,7 @@ pub fn auc(
             auc_column(&core, opts, j, t, &m)
         })
         .collect::<Result<_>>()?;
-    let influence = (opts.keep_influence && opts.variance)
+    let influence = (opts.influence == RowInfluence::Keep && opts.se.computed())
         .then(|| {
             let cols: Vec<Option<Vec<f64>>> = columns.iter().map(|c| c.influence.clone()).collect();
             core.influence(&cols)

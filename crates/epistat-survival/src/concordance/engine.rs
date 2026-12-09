@@ -21,11 +21,12 @@ pub struct ConcordanceOptions {
     pub ymin: Option<f64>,
     /// Give weight 0 to the event times above this, as `ymax` does.
     pub ymax: Option<f64>,
-    /// Compute the two variances. Costs 24 bytes per used row.
-    pub variance: bool,
-    /// Return the influence of each row on the concordance, `dfbeta` of
-    /// `concordance`. Needs `variance`.
-    pub influence: bool,
+    /// Whether to compute the two variances and the standard error. Costs
+    /// 24 bytes per used row.
+    pub se: StandardErrors,
+    /// Whether to keep the influence of each row on the concordance,
+    /// `dfbeta` of `concordance`. Needs the standard errors.
+    pub influence: RowInfluence,
 }
 
 /// Concordance of `score` with the outcome of `data`.
@@ -53,7 +54,7 @@ pub fn estimate(
             return Err(Error::options(format!("{name} must be a finite number")));
         }
     }
-    if opts.influence && !opts.variance {
+    if opts.influence == RowInfluence::Keep && !opts.se.computed() {
         return Err(Error::options(
             "influence: the influence of the rows is part of the variance, which is off",
         ));
@@ -121,11 +122,11 @@ pub fn estimate(
     if opts.reverse {
         concordance = concordance.map(|c| 1.0 - c);
     }
-    let cox_variance = (defined && opts.variance).then(|| total[5] / (4.0 * pairs * pairs));
+    let cox_variance = (defined && opts.se.computed()).then(|| total[5] / (4.0 * pairs * pairs));
 
     let mut variance = None;
     let mut influence = None;
-    if defined && opts.variance {
+    if defined && opts.se.computed() {
         let mut dfbeta = vec![0.0_f64; data.n_rows()];
         let c = [
             (1.0 - somer) / (2.0 * pairs),
@@ -162,7 +163,7 @@ pub fn estimate(
         )?;
         let clusters = data.cluster().map(Clusters::from_codes);
         variance = rows.variance(clusters.as_ref())?.get(0, 0);
-        if opts.influence {
+        if opts.influence == RowInfluence::Keep {
             influence = Some(rows);
         }
     }

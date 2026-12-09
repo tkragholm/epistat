@@ -212,6 +212,7 @@ pub(crate) mod hazard;
 pub(crate) mod probtrans;
 mod stack;
 
+use epistat_core::Vcov;
 use epistat_linalg::{Mat, MatRef};
 
 use crate::cox::{Cox, CoxModelFit, CoxTies};
@@ -314,7 +315,7 @@ impl Default for MsOptions {
             transitions: None,
             terms: MsTerms::Separate,
             baseline: MsBaseline::Separate,
-            robust: true,
+            vcov: Vcov::Cluster,
             start: None,
             max_iterations: *cox.get_max_iterations(),
             tolerance: *cox.get_tolerance(),

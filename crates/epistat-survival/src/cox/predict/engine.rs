@@ -59,7 +59,7 @@ pub struct CoxPredictOptions {
     /// The covariance of the standard errors.
     pub variance: CoxVariance,
     /// Whether to give standard errors, `se.fit`.
-    pub se_fit: bool,
+    pub se: StandardErrors,
     /// The hazard form of the expected number, `None` as in [`BaselineOptions`].
     pub hazard: Option<CoxHazardType>,
 }
@@ -75,7 +75,7 @@ pub struct CoxSurvfitOptions {
     pub variance: CoxVariance,
     /// Whether to give the standard error, `se.fit`. Without it there are no
     /// confidence limits.
-    pub se_fit: bool,
+    pub se: StandardErrors,
     /// The kind of confidence limit.
     pub conf_type: ConfType,
     /// The confidence level, `conf.int`.
@@ -192,7 +192,7 @@ pub fn predict(
         },
     };
     let mut fit = Vec::with_capacity(rows);
-    let mut se = opts.se_fit.then(|| Vec::with_capacity(rows));
+    let mut se = opts.se.computed().then(|| Vec::with_capacity(rows));
     let mut centre = vec![0.0; p];
     let mut z = vec![0.0; p];
     match kind {
@@ -336,7 +336,7 @@ pub fn predict_terms(
     };
     let k = groups.len();
     let mut fit = Vec::with_capacity(rows * k);
-    let mut se = opts.se_fit.then(|| Vec::with_capacity(rows * k));
+    let mut se = opts.se.computed().then(|| Vec::with_capacity(rows * k));
     let mut centre = vec![0.0; p];
     let mut z = vec![0.0; p];
     for i in 0..rows {
@@ -430,7 +430,7 @@ pub fn survfit(
         } else {
             cumulative_hazard.iter().map(|h| (-h).exp()).collect()
         };
-        let std_err = opts.se_fit.then(|| {
+        let std_err = opts.se.computed().then(|| {
             (0..n)
                 .map(|k| {
                     for a in 0..p {

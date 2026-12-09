@@ -174,6 +174,7 @@
 //! 4. Beyersmann J, Allignol A, Schumacher M. Competing risks and multistate
 //!    models with R. New York: Springer; 2012.
 
+use epistat_core::StandardErrors;
 use epistat_core::{InputError, Level};
 use epistat_linalg::MatRef;
 use epistat_stats::dist::normal;
@@ -259,7 +260,7 @@ impl Default for RiskOptions {
     fn default() -> Self {
         Self {
             product_limit: true,
-            se: false,
+            se: StandardErrors::None,
             influence: InfluenceForm::Exact,
             limits: RiskLimits::LogLog,
             level: Level::default(),
@@ -376,7 +377,7 @@ impl<'a> CauseSpecificCox<'a> {
         let ctx = self.context(new, times, cause, opts)?;
         let n_rows = new.designs[0].nrows();
         let n_times = times.len();
-        let influence = if opts.se {
+        let influence = if opts.se.computed() {
             Some(Influence::new(&self.inputs(), &ctx.base)?)
         } else {
             None
@@ -386,7 +387,7 @@ impl<'a> CauseSpecificCox<'a> {
             .map(|r| ctx.row(r, new, times, influence.as_ref()))
             .collect();
         let mut risk = Vec::with_capacity(n_rows * n_times);
-        let mut std_err = opts.se.then(|| Vec::with_capacity(n_rows * n_times));
+        let mut std_err = opts.se.computed().then(|| Vec::with_capacity(n_rows * n_times));
         for row in &per_row {
             risk.extend_from_slice(&row.risk);
             if let Some(out) = std_err.as_mut() {

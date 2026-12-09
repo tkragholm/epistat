@@ -189,6 +189,8 @@
     reason = "times and markers tie when they are equal, which is the definition of a tie"
 )]
 
+use crate::concordance::RowInfluence;
+use epistat_core::StandardErrors;
 use epistat_core::InputError;
 use epistat_inference::{ClusterRule, Influence, InfluenceScale, Keys};
 use epistat_linalg::MatRef;
@@ -284,9 +286,9 @@ impl Default for ScoreOptions {
         Self {
             timefix: TimeFix::Exact,
             cause: None,
-            variance: true,
+            se: StandardErrors::Compute,
             conservative: false,
-            keep_influence: false,
+            influence: RowInfluence::None,
             controls: ControlSet::EventFreeAndCompeting,
             horizon: HorizonRule::Inclusive,
         }
@@ -466,7 +468,7 @@ impl<'a> Core<'a> {
 
     /// Whether the estimation of `G` enters the standard error at time `t`.
     fn uses_censoring_term(&self, opts: &ScoreOptions, t: f64) -> bool {
-        self.supplied.is_none() && !opts.conservative && opts.variance && t < self.sorted.max_time
+        self.supplied.is_none() && !opts.conservative && opts.se.computed() && t < self.sorted.max_time
     }
 
     /// The influence of the Kaplan-Meier estimate of `G` on a metric, for the
@@ -599,7 +601,7 @@ fn brier_column(
     let nf = n as f64;
     let mean = epistat_stats::sum::compensated(residual.iter().copied()) / nf;
     let brier = mean;
-    if !opts.variance {
+    if !opts.se.computed() {
         return Ok(BrierColumn {
             brier,
             se: None,
@@ -627,7 +629,7 @@ fn collect_score(
     times: &[f64],
     columns: &[BrierColumn],
 ) -> Result<Score> {
-    let influence = (opts.keep_influence && opts.variance)
+    let influence = (opts.influence == RowInfluence::Keep && opts.se.computed())
         .then(|| {
             let cols: Vec<Option<Vec<f64>>> = columns.iter().map(|c| c.influence.clone()).collect();
             core.influence(&cols)
@@ -763,7 +765,7 @@ fn auc_column(
         .sum();
     let denominator = dc * dn;
     let auc = numerator / denominator;
-    if !opts.variance {
+    if !opts.se.computed() {
         return Ok(counts(Some(auc), None, None));
     }
     let mut influence: Vec<f64> = (0..n)

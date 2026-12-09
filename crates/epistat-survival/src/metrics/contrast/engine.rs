@@ -13,8 +13,9 @@ pub struct ContrastOptions {
 
 /// The Brier score of `model` minus that of `reference`.
 ///
-/// Both scores must have been made with `keep_influence` and
-/// `variance`, on the same data and times.
+/// Both scores must have been made with
+/// [`RowInfluence::Keep`](crate::concordance::RowInfluence::Keep) and
+/// standard errors, on the same data and times.
 ///
 /// # Errors
 ///

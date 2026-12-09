@@ -5,7 +5,7 @@
 use super::*;
 
 /// The options of [`SurvregFit::predict`].
-#[derive(Debug, Clone, PartialEq, Default)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct SurvregPredictOptions {
     /// What to predict.
     pub kind: SurvregPredictType,
@@ -13,7 +13,7 @@ pub struct SurvregPredictOptions {
     /// variance of the fit. For a quantile with an estimated scale the
     /// variance of the log scale and its covariance with the coefficients
     /// enter.
-    pub se_fit: bool,
+    pub se: StandardErrors,
     /// The dense stratum code (see [`SurvData::stratum`]) of each row, which
     /// gives the scale of a quantile. Needed for a quantile when the fit has
     /// more than one stratum, and not read otherwise.
@@ -23,10 +23,24 @@ pub struct SurvregPredictOptions {
     /// `predict.survreg` leaves the offset of new data out of a quantile,
     /// which it includes for the fitted data; here it is included.
     pub offset: Option<Vec<f64>>,
-    /// Whether the standard errors use the robust variance of the fit instead
-    /// of the model-based one, as `predict.survreg` does for a fit with
-    /// `robust = TRUE`.
-    pub robust: bool,
+    /// The covariance the standard errors use: the fit's robust one for
+    /// [`Vcov::Robust`] and [`Vcov::Cluster`], as `predict.survreg` does
+    /// for a fit with `robust = TRUE`, and the model-based one for
+    /// [`Vcov::ModelBased`].
+    pub vcov: Vcov,
+}
+
+impl Default for SurvregPredictOptions {
+    /// The linear predictor without standard errors, as `predict.survreg`.
+    fn default() -> Self {
+        Self {
+            kind: SurvregPredictType::default(),
+            se: StandardErrors::None,
+            strata: None,
+            offset: None,
+            vcov: Vcov::ModelBased,
+        }
+    }
 }
 
 /// The options of [`SurvregFit::dfbeta`].

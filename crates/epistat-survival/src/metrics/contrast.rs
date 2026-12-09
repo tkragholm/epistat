@@ -13,7 +13,7 @@
 //! Phi(|difference / se|))`: the Wald test that the two scores are equal.
 //!
 //! Compare a model with the null model by scoring both with
-//! [`ScoreOptions::keep_influence`](super::score::ScoreOptions::keep_influence)
+//! [`ScoreOptions::influence`](super::score::ScoreOptions::influence)
 //! and passing [`null_brier`](super::score::null_brier)'s score as the
 //! reference, as `Score` does with `null.model = TRUE`. The influence of the
 //! scores is that of the options they were made with, so a Cox censoring model
@@ -81,8 +81,8 @@ fn contrast(
 ) -> Result<ScoreContrast> {
     let (Some(a), Some(b)) = (model_influence, reference_influence) else {
         return Err(Error::fit(
-            "the scores need their influence functions: compute them with variance and \
-             keep_influence",
+            "the scores need their influence functions: compute them with standard errors \
+             and RowInfluence::Keep",
         ));
     };
     if a.keys() != b.keys() {

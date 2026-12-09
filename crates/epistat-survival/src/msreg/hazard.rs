@@ -1,5 +1,6 @@
 //! The cumulative hazards of a covariate profile, `mstate::msfit`.
 
+use epistat_core::StandardErrors;
 use epistat_core::{Covariance, InputError};
 use rayon::prelude::*;
 
@@ -22,7 +23,7 @@ impl Default for MsFitOptions {
         Self {
             hazard: None,
             variance: CoxVariance::Model,
-            se: true,
+            se: StandardErrors::Compute,
             vartype: MsVarType::Aalen,
             offset: 0.0,
         }
@@ -232,7 +233,7 @@ impl MsModel {
                 row: None,
             }));
         }
-        if opts.se && opts.vartype == MsVarType::Greenwood {
+        if opts.se.computed() && opts.vartype == MsVarType::Greenwood {
             if !self.terms.is_empty() {
                 return Err(Error::options(
                     "vartype: the Greenwood variance is for a model without coefficients",
@@ -326,12 +327,12 @@ impl MsModel {
         }
         let n_t = time.len();
 
-        let greenwood = opts.se && opts.vartype == MsVarType::Greenwood;
+        let greenwood = opts.se.computed() && opts.vartype == MsVarType::Greenwood;
         let mut cumulative_hazard = vec![vec![0.0; n_t]; k_n];
         // The partial derivative of the cumulative hazard of each transition
         // with respect to the coefficients, at each time, and the baseline
         // variance part.
-        let with_gradient = opts.se && !greenwood;
+        let with_gradient = opts.se.computed() && !greenwood;
         let mut gradient = vec![vec![0.0; n_t * p]; if with_gradient { k_n } else { 0 }];
         let mut base_var = vec![vec![0.0; n_t]; if with_gradient { k_n } else { 0 }];
         for k in 0..k_n {
@@ -358,7 +359,7 @@ impl MsModel {
         let covariance = if greenwood {
             Some(self.greenwood_covariance(&strata, &theta, &time))
         } else {
-            opts.se.then(|| {
+            opts.se.computed().then(|| {
                 let mut pairs = Vec::with_capacity(k_n * (k_n + 1) / 2);
                 for a in 0..k_n {
                     for b in a..k_n {

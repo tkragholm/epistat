@@ -126,6 +126,37 @@ use epistat_stats::sum::compensated;
 pub(crate) mod engine;
 pub(crate) use engine::*;
 
+/// The normal score of a group of equal predictors, `ties` of `royston`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+#[non_exhaustive]
+pub enum RankTies {
+    /// Each row of the group takes the mean of the normal scores of the
+    /// group's ranks, as `ties = TRUE`.
+    #[default]
+    MeanScore,
+    /// Each row takes the normal score of the group's mean rank, as
+    /// `ties = FALSE`.
+    MeanRank,
+}
+
+/// Whether the measures of a fit are corrected for overfitting with its
+/// events and coefficients, `adjust` of `royston`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+#[non_exhaustive]
+pub enum Overfitting {
+    /// No correction, as `adjust = FALSE`.
+    #[default]
+    None,
+    /// The correction with the events of the rows used and the
+    /// coefficients of the fit.
+    Correct,
+}
+
+
 /// The correction for overfitting of Royston and Sauerbrei: the number of
 /// events and of coefficients of the model that produced the predictor.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -143,7 +174,7 @@ impl Default for RoystonOptions {
         Self {
             timefix: TimeFix::default(),
             cause: None,
-            ties: true,
+            ties: RankTies::MeanScore,
             adjust: None,
             gonen_heller: true,
         }
@@ -188,8 +219,8 @@ pub struct Royston {
 impl Default for FitOptions {
     fn default() -> Self {
         Self {
-            ties: true,
-            adjust: false,
+            ties: RankTies::MeanScore,
+            adjust: Overfitting::None,
             gonen_heller: true,
         }
     }
@@ -212,7 +243,7 @@ fn sign(x: f64) -> f64 {
     clippy::float_cmp,
     reason = "values are tied when they are equal, as `duplicated` and `match` in R decide"
 )]
-fn normal_scores(eta: &[f64], ties: bool) -> Vec<f64> {
+fn normal_scores(eta: &[f64], ties: RankTies) -> Vec<f64> {
     let n = eta.len();
     let nf = n as f64;
     let mut order: Vec<usize> = (0..n).collect();
@@ -227,7 +258,7 @@ fn normal_scores(eta: &[f64], ties: bool) -> Vec<f64> {
         }
         let value = if hi - lo == 1 {
             score((lo + 1) as f64)
-        } else if ties {
+        } else if ties == RankTies::MeanScore {
             let mut sum = 0.0;
             for k in lo..hi {
                 sum += score((k + 1) as f64);

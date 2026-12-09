@@ -10,9 +10,9 @@ pub struct BrierOptions {
     /// The rule that makes times equal when they differ by rounding error,
     /// applied to the data first. The default is that of `survival::aeqSurv`.
     pub timefix: TimeFix,
-    /// Move the censoring times right by half the smallest gap, `ties = TRUE`
-    /// of `brier`.
-    pub ties: bool,
+    /// How a censoring time tied with an event time is ordered, `ties` of
+    /// `brier`.
+    pub ties: CensoringTies,
 }
 
 /// The distinct event times of the rows of positive weight after the tie rule,
@@ -124,7 +124,7 @@ pub fn estimate(
         .iter()
         .map(|&r| {
             let t = stop[r as usize];
-            if opts.ties && status[r as usize] == 0 {
+            if opts.ties == CensoringTies::Shift && status[r as usize] == 0 {
                 t + min_gap / 2.0
             } else {
                 t

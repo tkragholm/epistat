@@ -15,7 +15,7 @@ pub struct MsFitOptions {
     /// cluster term.
     pub variance: CoxVariance,
     /// Whether to give the variances and covariances, `variance` of `msfit`.
-    pub se: bool,
+    pub se: StandardErrors,
     /// The form of the variance of the cumulative hazards, `vartype` of
     /// `msfit`.
     pub vartype: MsVarType,

@@ -1,5 +1,6 @@
 //! The transition probabilities of a multi-state model, `mstate::probtrans`.
 
+use epistat_core::StandardErrors;
 use epistat_core::{Covariance, InputError, check};
 use rayon::prelude::*;
 
@@ -42,7 +43,7 @@ pub enum ProbTransDirection {
 impl Default for ProbTransOptions {
     fn default() -> Self {
         Self {
-            se: true,
+            se: StandardErrors::Compute,
             method: ProbTransMethod::Aalen,
             direction: ProbTransDirection::Forward,
             covariance: false,

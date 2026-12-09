@@ -5,12 +5,14 @@
 use super::*;
 
 /// Settings of a prediction.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct FlexparPredictOptions {
     /// The level of the limits.
     pub level: Level,
-    /// Use the cluster-robust covariance, which the fit must have.
-    pub robust: bool,
+    /// The covariance of the limits: the fit's cluster-robust one, which the
+    /// fit must have, for [`Vcov::Robust`] and [`Vcov::Cluster`], and the
+    /// model-based one for [`Vcov::ModelBased`].
+    pub vcov: Vcov,
     /// Predict from a fit whose derivative in log time is not positive
     /// everywhere on the data.
     pub allow_non_monotone: bool,

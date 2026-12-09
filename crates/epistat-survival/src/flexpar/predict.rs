@@ -1,5 +1,6 @@
 //! Predictions and contrasts with delta-method intervals.
 
+use epistat_core::Vcov;
 use epistat_core::{Covariance, InputError, Level, Prediction, Table, Tidy, VarianceKind};
 use epistat_linalg::MatRef;
 use epistat_stats::dist::normal;
@@ -71,13 +72,14 @@ fn covariance<'a>(fit: &'a FlexParFit, opts: &FlexparPredictOptions) -> Result<&
             "the fitted spline is not increasing on the data, so its curves are not survivor functions: set allow_non_monotone to predict anyway",
         ));
     }
-    let c = if opts.robust {
+    let robust = opts.vcov != Vcov::ModelBased;
+    let c = if robust {
         fit.robust_covariance.as_ref()
     } else {
         fit.covariance.as_ref()
     };
     c.map(Covariance::as_slice).ok_or_else(|| {
-        Error::fit(if opts.robust {
+        Error::fit(if robust {
             "the fit has no robust covariance: it needs clusters and a positive definite information"
         } else {
             "the information of the fit is not positive definite, so it has no covariance"
