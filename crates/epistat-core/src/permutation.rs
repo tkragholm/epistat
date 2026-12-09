@@ -50,7 +50,8 @@ impl Permutation {
     ///
     /// [`InputError::TooLarge`] for more rows than a `u32` row number holds,
     /// [`InputError::Domain`] for a row number of `order.len()` or more, and
-    /// [`InputError::Duplicate`] at the first position that repeats a row.
+    /// [`InputError::DuplicateOf`] at the first position that repeats a row,
+    /// with the position it repeats.
     pub fn new(order: Vec<u32>) -> Result<Self, InputError> {
         fits_rows(order.len())?;
         let mut seen = vec![false; order.len()];
@@ -64,9 +65,14 @@ impl Permutation {
                 });
             };
             if *slot {
-                return Err(InputError::Duplicate {
+                let first = order[..position]
+                    .iter()
+                    .position(|&earlier| earlier == row)
+                    .unwrap_or(position);
+                return Err(InputError::DuplicateOf {
                     what: "permutation",
                     row: position,
+                    first,
                 });
             }
             *slot = true;

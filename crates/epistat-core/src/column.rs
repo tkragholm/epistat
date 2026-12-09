@@ -899,7 +899,8 @@ impl<'a> FactorCol<'a> {
     ///
     /// [`InputError::Domain`] at the first row whose code names no level,
     /// [`InputError::Missing`] for a null level, and
-    /// [`InputError::Duplicate`] for a level given twice.
+    /// [`InputError::DuplicateOf`] for a level given twice, with both
+    /// positions.
     pub fn new(
         codes: impl Into<Col<'a, u32>>,
         levels: impl Into<TextCol<'a>>,
@@ -1058,9 +1059,10 @@ fn check_levels(levels: &TextCol<'_>) -> Result<(), InputError> {
         .collect();
     sorted.sort_unstable();
     if let Some(pair) = sorted.windows(2).find(|pair| pair[0].0 == pair[1].0) {
-        return Err(InputError::Duplicate {
+        return Err(InputError::DuplicateOf {
             what: "levels",
-            row: pair[0].1.max(pair[1].1),
+            row: pair[1].1,
+            first: pair[0].1,
         });
     }
     Ok(())

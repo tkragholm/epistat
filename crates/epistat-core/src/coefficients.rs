@@ -410,10 +410,11 @@ fn validate(
 ) -> Result<(), InputError> {
     check::same_length("covariance", terms.len(), covariance.dim())?;
     for (row, term) in terms.iter().enumerate() {
-        if terms[..row].iter().any(|earlier| earlier.name == term.name) {
-            return Err(InputError::Duplicate {
+        if let Some(first) = terms[..row].iter().position(|earlier| earlier.name == term.name) {
+            return Err(InputError::DuplicateOf {
                 what: "term names",
                 row,
+                first,
             });
         }
         let Some(estimate) = term.estimate else {
@@ -479,8 +480,8 @@ impl Coefficients {
     /// # Errors
     ///
     /// [`InputError::Length`] when the covariance's dimension differs from
-    /// the number of terms, [`InputError::Duplicate`] for a name that an
-    /// earlier term has, with the later term's position, and
+    /// the number of terms, [`InputError::DuplicateOf`] for a name that an
+    /// earlier term has, with both terms' positions, and
     /// [`InputError::Domain`] for a term whose estimate is not finite, is on
     /// the log scale (the table holds coefficients, `exp` gives the ratios),
     /// has an interval at another level than `level`, or has a p-value beside
@@ -626,15 +627,20 @@ impl Coefficients {
     /// # Errors
     ///
     /// [`InputError::Domain`] for a group that names a coefficient the
-    /// table does not have, and [`InputError::Duplicate`] for a coefficient
-    /// in two groups or a label used twice, with the later group's position.
+    /// table does not have, [`InputError::DuplicateOf`] for a label used
+    /// twice, with both groups' positions, and [`InputError::Duplicate`] for
+    /// a coefficient in two groups, with the later group's position.
     pub fn with_groups(mut self, groups: Vec<TermGroup>) -> Result<Self, InputError> {
         let mut seen = vec![false; self.terms.len()];
         for (row, group) in groups.iter().enumerate() {
-            if groups[..row].iter().any(|earlier| earlier.label == group.label) {
-                return Err(InputError::Duplicate {
+            if let Some(first) = groups[..row]
+                .iter()
+                .position(|earlier| earlier.label == group.label)
+            {
+                return Err(InputError::DuplicateOf {
                     what: "term group labels",
                     row,
+                    first,
                 });
             }
             for name in &group.names {

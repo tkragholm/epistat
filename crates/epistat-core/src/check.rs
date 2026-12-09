@@ -98,13 +98,23 @@ pub enum InputError {
         /// The first such row.
         row: usize,
     },
-    /// `input.duplicate`: row `row` of an argument repeats row `row - 1`
-    /// where the rows must be distinct.
+    /// `input.duplicate`: row `row` of a sorted argument repeats row
+    /// `row - 1` where the rows must be distinct.
     Duplicate {
         /// The argument.
         what: &'static str,
         /// The first such row.
         row: usize,
+    },
+    /// `input.duplicate`: row `row` of an argument repeats the earlier row
+    /// `first`, where the rows must be distinct.
+    DuplicateOf {
+        /// The argument.
+        what: &'static str,
+        /// The repeating row.
+        row: usize,
+        /// The earlier row it repeats.
+        first: usize,
     },
     /// `input.not_constant`: an argument that must be constant within a unit
     /// takes two values in unit `unit`.
@@ -252,6 +262,9 @@ impl fmt::Display for InputError {
             Self::Duplicate { what, row } => {
                 write!(f, "{what} repeats at row {row} the row above it")
             }
+            Self::DuplicateOf { what, row, first } => {
+                write!(f, "{what}: row {row} repeats row {first}")
+            }
             Self::NotConstant { what, unit } => {
                 write!(f, "{what} is not constant within unit {unit}")
             }
@@ -331,7 +344,7 @@ impl Classify for InputError {
             Self::InColumn { error, .. } => error.code(),
             Self::RoleNotSet { .. } => Concept::Role,
             Self::Unsorted { .. } => Concept::Unsorted,
-            Self::Duplicate { .. } => Concept::Duplicate,
+            Self::Duplicate { .. } | Self::DuplicateOf { .. } => Concept::Duplicate,
             Self::NotConstant { .. } => Concept::NotConstant,
         }
     }
