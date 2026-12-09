@@ -126,6 +126,7 @@ pub mod coefficients;
 pub mod col;
 pub mod covariance;
 pub mod day;
+pub mod diagnostics;
 pub mod error;
 pub mod estimand;
 pub mod estimate;
@@ -147,6 +148,7 @@ pub use coefficients::{Coefficients, EffectScale, Glance, Term, Tidy, TidyRow, V
 pub use col::Col;
 pub use covariance::Covariance;
 pub use day::Day;
+pub use diagnostics::{Convergence, Diagnostics, SkippedCell};
 pub use error::{Classify, Concept, ErrorKind, UnknownConcept};
 pub use estimand::Estimand;
 pub use estimate::{Contrast, Coverage, Estimate, Interval, Scale};
