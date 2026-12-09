@@ -1,7 +1,7 @@
 //! Cox regression: the partial likelihood fit, its tests, residuals and
 //! predictions, as `survival::coxph` and its methods.
 //!
-//! [`fit`] fits a design matrix on a [`SurvData`](crate::SurvData) with
+//! [`fit`] fits a design matrix on a [`SurvData`](crate::engine::SurvData) with
 //! Breslow, Efron or exact ties, delayed entry, strata, case weights, offsets
 //! and a cluster-robust variance, following `coxph` in its iteration; it is
 //! documented in the [`design`] module. [`residuals`](mod@residuals) and
@@ -26,21 +26,30 @@ pub(crate) mod sweep;
 mod table;
 pub mod tt;
 pub mod zph;
-pub use anova::{AnovaRow, AnovaTable, anova, anova_terms};
+pub use anova::{AnovaRow, AnovaTable};
+#[allow(unused_imports)]
+pub(crate) use anova::{anova, anova_terms};
 pub(crate) use design::fit;
-pub use design::{ChiSquareTest, Cox, CoxModelFit, CoxTests, score_residuals};
+pub use design::{ChiSquareTest, Cox, CoxModelFit, CoxTests};
+#[allow(unused_imports)]
+pub(crate) use design::{score_residuals};
 pub use fitted::CoxModel;
-pub use predict::predict_expected_martingale;
-pub use predict::{
-    BaselineHazard, BaselineOptions, Centring, ConfType, CoxHazardType, CoxPredictOptions,
-    CoxPredictType, CoxPrediction, CoxSurvfitOptions, CoxVariance, Curve, CurveTimes, CurveType,
-    FittedModel, NewData, PathCurve, PathCurves, PathData, Reference, StratumBaseline, SurvCurves,
-    TermsPrediction, basehaz, predict, predict_terms, reference_means, reference_offset, survfit,
-    survfit_paths,
-};
-pub use residuals::{Collapse, CoxResidualKind, CoxResiduals, ResidualOptions, residuals};
-pub use tt::{CoxTtFit, RiskSetTransform, TimeTransform, TtColumn, TtOptions, fit_tt};
-pub use zph::{CoxZph, ZphOptions, ZphTransform, zph};
+#[allow(unused_imports)]
+pub(crate) use predict::{predict_expected_martingale};
+pub use predict::{BaselineHazard, Centring, ConfType, CoxHazardType, CoxPredictType, CoxPrediction, CoxVariance, Curve, CurveTimes, CurveType, PathCurve, PathCurves, Reference, StratumBaseline, SurvCurves, TermsPrediction};
+#[allow(unused_imports)]
+pub(crate) use predict::{PathData, survfit_paths};
+#[allow(unused_imports)]
+pub(crate) use predict::{BaselineOptions, CoxPredictOptions, CoxSurvfitOptions, FittedModel, NewData, basehaz, predict, predict_terms, reference_means, reference_offset, survfit};
+pub use residuals::{Collapse, CoxResidualKind, CoxResiduals};
+#[allow(unused_imports)]
+pub(crate) use residuals::{ResidualOptions, residuals};
+pub use tt::{CoxTtFit, RiskSetTransform, TimeTransform, TtColumn};
+#[allow(unused_imports)]
+pub(crate) use tt::{TtOptions, fit_tt};
+pub use zph::{CoxZph, ZphTransform};
+#[allow(unused_imports)]
+pub(crate) use zph::{ZphOptions, zph};
 
 /// How events that share a time are placed in the partial likelihood, R's
 /// `ties`.

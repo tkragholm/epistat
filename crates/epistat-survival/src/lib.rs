@@ -270,6 +270,7 @@ pub mod condense;
 mod covariance;
 pub mod cox;
 pub mod crossover;
+pub mod engine;
 mod error;
 mod expanded;
 pub mod fine_gray;
@@ -280,7 +281,6 @@ pub mod informative;
 mod ldl;
 pub mod lexis;
 mod logistic;
-pub mod lowlevel;
 pub mod markov;
 pub mod metrics;
 pub mod msreg;
@@ -297,7 +297,7 @@ pub mod sccs;
 pub mod split;
 pub mod standardise;
 mod step;
-pub mod surv;
+mod surv;
 pub mod surv2;
 pub mod survcheck;
 pub mod survdiff;
@@ -312,9 +312,6 @@ pub use epistat_core::{
     Bootstrap, Coefficients, Col, Covariance, EffectScale, Glance, Level, Matrix, Seed, Tidy,
     VarianceKind,
 };
-/// The design matrix type the engine fitters take, column-major, so that a
-/// caller needs no other crate for it.
-pub use epistat_linalg::{Mat, MatRef};
 pub use error::{Error, Result};
 // The specifications of the table door and their fits, at the root as in
 // every crate.
@@ -332,11 +329,7 @@ pub use sccs::{Sccs, SccsFit};
 pub use standardise::Standardise;
 pub use survfit::{Survfit, SurvfitFit};
 pub use survreg::{Survreg, SurvregFit};
-pub use surv::{
-    AnyOutcome, Cause, Followup, FollowupSurv, IntervalCensored, IntervalDataBuilder, IntervalKind,
-    IntervalSurv, Levels, Outcome, OutcomeKind, Surv, SurvBuf, SurvBufBuilder, SurvData,
-    SurvDataBuilder, UsedRows,
-};
+pub use surv::{Followup, IntervalCensored, OutcomeKind, Surv};
 
 // Types of other crates that the public signatures name, so that a caller
 // needs no second dependency, and no second version of one, to use them.
@@ -374,7 +367,7 @@ pub mod prelude {
     pub use crate::multistate::{self, Multistate};
     pub use crate::ratetable::{self, Expected, RateTable};
     pub use crate::survfit::{self, Survfit, SurvfitFit};
-    pub use crate::{Bootstrap, Level, Seed, Surv, SurvData, Tidy};
+    pub use crate::{Bootstrap, Level, Seed, Surv, Tidy};
     pub use crate::{clogit, pseudo, pyears, rmst, survdiff, survreg, timefix, weighting};
     pub use epistat_core::role::Weights;
     pub use epistat_core::{

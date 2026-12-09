@@ -75,6 +75,10 @@ use epistat_stats::dist::normal;
 use super::Standardised;
 use crate::error::{Error, Result};
 
+pub(crate) mod engine;
+#[allow(unused_imports)]
+pub(crate) use engine::*;
+
 /// The attributable fraction at each time of a [`Standardised`] result.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
@@ -93,68 +97,6 @@ pub struct AfCurve {
     pub ratio: Vec<Option<f64>>,
 }
 
-/// `AF(t) = 1 - F_0(t) / F(t)` from the standardised risks of the level
-/// `unexposed` and the level `observed` at each of `times`, the times of the
-/// call that made `s`.
-///
-/// # Errors
-///
-/// An input error for a level outside the levels of `s`, the same level
-/// twice, `times` of another length than the times of `s`.
-pub fn af_from_standardised(
-    s: &Standardised,
-    times: &[f64],
-    unexposed: usize,
-    observed: usize,
-    level: Level,
-    scale: IntervalScale,
-) -> Result<AfCurve> {
-    if times.len() != s.n_times {
-        return Err(InputError::Length {
-            what: "times",
-            expected: s.n_times,
-            found: times.len(),
-        }
-        .into());
-    }
-    if unexposed == observed {
-        return Err(Error::options(
-            "the unexposed and the observed level must be different levels",
-        ));
-    }
-    let contrast = s.contrast(unexposed, observed)?;
-    let z = normal::quantile(level.upper_probability());
-    let t = s.n_times;
-    let mut curve = AfCurve {
-        times: times.to_vec(),
-        af: Vec::with_capacity(t),
-        se: Vec::with_capacity(t),
-        lower: Vec::with_capacity(t),
-        upper: Vec::with_capacity(t),
-        ratio: contrast.ratio.clone(),
-    };
-    for k in 0..t {
-        let r = contrast.ratio[k];
-        let af = r.map(|r| 1.0 - r);
-        let se = contrast.ratio_inference.as_ref().and_then(|inf| inf.se[k]);
-        curve.af.push(af);
-        curve.se.push(se);
-        let limits = match (af, r, se) {
-            (Some(af), Some(r), Some(se)) => match scale {
-                IntervalScale::Identity => Some((af - z * se, af + z * se)),
-                IntervalScale::LogComplement if r > 0.0 => {
-                    let half = z * se / r;
-                    Some((1.0 - r * half.exp(), 1.0 - r * (-half).exp()))
-                }
-                _ => None,
-            },
-            _ => None,
-        };
-        curve.lower.push(limits.map(|l| l.0));
-        curve.upper.push(limits.map(|l| l.1));
-    }
-    Ok(curve)
-}
 
 #[cfg(test)]
 mod tests;

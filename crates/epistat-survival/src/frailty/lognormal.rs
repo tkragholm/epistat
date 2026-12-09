@@ -210,7 +210,7 @@ use epistat_linalg::MatRef;
 use epistat_linalg::design::Terms;
 use epistat_stats::dist::chi_square::sf as chi_square_sf;
 
-use super::engine::{Determinant, Failure};
+use super::penalised::{Determinant, Failure};
 use super::{
     BoundaryTest, Distribution, FrailtyMethod, Prepared, Problem, Search, ThetaStatus,
     check_iteration, check_offset, expand, failure, prepare, profile, profile_interval, singletons,
@@ -763,9 +763,9 @@ pub(crate) fn fit(
 
 #[cfg(test)]
 mod tests {
-    use super::super::engine::{Penalty, State};
+    use super::super::penalised::{Penalty, State};
     use super::*;
-    use crate::SurvBuf;
+    use crate::engine::SurvBuf;
     use epistat_linalg::Mat;
 
     /// A small clustered data set with tied times, so that Efron's

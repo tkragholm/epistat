@@ -62,6 +62,10 @@ use crate::cox::Cox;
 use crate::error::Result;
 use crate::surv::SurvData;
 
+pub(crate) mod engine;
+#[allow(unused_imports)]
+pub(crate) use engine::*;
+
 /// The response model of missing-data weights, as a term of the variance.
 struct ResponseNuisance<'a> {
     model: &'a ResponseModel,
@@ -100,58 +104,4 @@ impl Nuisance for ResponseNuisance<'_> {
     }
 }
 
-/// Fit the Cox model of `data` on `x` weighted by the inverse probability of
-/// response weights of `response`, and give the variance that accounts for
-/// the response model being estimated; see the [module](self).
-///
-/// `subject` is the person of each row, a position in `response`, or `None`
-/// when the rows are the persons. The rows of incomplete persons have weight
-/// 0 and their covariates are not read. Without clusters they may be left
-/// out of `data`. With clusters they are kept, so that their persons count
-/// in their clusters: a person without rows is a unit of its own. `data` must carry
-/// no case weights: the sample weights are those of `response`.
-/// [`EstimatedCox::weight_covariance`] is `None`.
-///
-/// # Errors
-///
-/// An input error for the invalid input of [`crate::cox::fit`], for data with
-/// case weights, for `subject` of the wrong length or naming an unknown
-/// person, or `None` when the rows are not the persons, for rows of one
-/// person in several clusters, and for exact ties; [`crate::Error::NotConverged`]
-/// and [`crate::Error::Aliased`] for a fit that does not converge or has an
-/// aliased column, and the errors of a solve that fails.
-pub fn cox_fit(
-    data: &SurvData<'_>,
-    x: MatRef<'_, f64>,
-    response: &ResponseModel,
-    subject: Option<&[u32]>,
-    opts: &Cox,
-) -> Result<EstimatedCox> {
-    let n = data.n_rows();
-    let n_subjects = response.len();
-    check_subjects(n, n_subjects, subject)?;
-    let subject_of_row: Vec<usize> = (0..n)
-        .map(|row| subject.map_or(row, |s| s[row] as usize))
-        .collect();
-    let subj = |row: usize| subject_of_row[row];
-    let (unit_of_subject, n_units) = units(n_subjects, &subj, data.cluster(), data.n_clusters())?;
-    let unit_of_row: Vec<usize> = (0..n).map(|row| unit_of_subject[subj(row)]).collect();
-    let (s, w) = (response.sample_weight(), response.weights());
-    let weight: Vec<f64> = subject_of_row.iter().map(|&i| s[i] * w[i]).collect();
-    let nuisance = ResponseNuisance {
-        model: response,
-        subject_of_row,
-        unit_of_subject,
-    };
-    fit_prepared(
-        data,
-        x,
-        opts,
-        &Prepared {
-            weight,
-            unit_of_row,
-            n_units,
-            nuisances: vec![Box::new(nuisance)],
-        },
-    )
-}
+

@@ -9,7 +9,7 @@
 )]
 
 use super::{ConcordanceOptions, TimeWeight, estimate};
-use crate::SurvData;
+use crate::engine::SurvData;
 use epistat_rng::Stream;
 
 /// What enumerating every pair gives for time weight `N`, as the five counts

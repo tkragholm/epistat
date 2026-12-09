@@ -60,33 +60,10 @@ use crate::surv::{SurvBuf, SurvData};
 use crate::survfit::{self, Survfit};
 use crate::timefix::TimeFix;
 
-/// The model of the censoring hazard.
-#[derive(Debug, Clone, Copy)]
-#[non_exhaustive]
-pub enum CensoringModel<'a> {
-    /// The Kaplan-Meier curve of censoring, by the strata of the data.
-    KaplanMeier,
-    /// A Cox model of the censoring hazard on the columns of `x`, one row per
-    /// row of the data, stratified by the strata of the data.
-    Cox {
-        /// The design of the censoring model, which may change between rows of
-        /// a subject.
-        x: MatRef<'a, f64>,
-    },
-}
+pub(crate) mod engine;
+pub(crate) use engine::*;
 
-/// What [`fit`] does besides the data and the model.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct IpcwOptions {
-    /// Multiply by the Kaplan-Meier censoring survival of the stratum,
-    /// stabilising the weights. The default is unstabilised weights.
-    pub stabilise: bool,
-    /// The ties of the Cox model of censoring, `Efron` as in `coxph`.
-    pub ties: CoxTies,
-    /// The rule that makes times equal when they differ by rounding error,
-    /// applied to the times before anything is estimated.
-    pub timefix: TimeFix,
-}
+
 
 impl Default for IpcwOptions {
     fn default() -> Self {
@@ -113,17 +90,6 @@ pub struct Ipcw {
     pub coefficients: Option<Vec<Option<f64>>>,
 }
 
-/// The censoring weights of the rows of `data` from `model`.
-///
-/// # Errors
-///
-/// An input error for interval-censored data, for a design with another
-/// number of rows than the data or a value that is not finite, when a subject
-/// has two last rows at the same stop, when the Cox model of censoring does
-/// not converge, and when the censoring survival is 0 before a row.
-pub fn fit(data: &SurvData<'_>, model: CensoringModel<'_>, opts: &IpcwOptions) -> Result<Ipcw> {
-    fit_parts(data, model, opts).map(|(weights, _)| weights)
-}
 
 /// What the variance of an outcome that uses the weights needs besides the
 /// weights.

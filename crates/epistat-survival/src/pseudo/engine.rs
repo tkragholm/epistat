@@ -1,114 +1,187 @@
-//! The infinitesimal jackknife of the Aalen-Johansen estimate, read from the
-//! influence that [`aalen_johansen::variance`] returns.
-//!
-//! The incidence of a cause has no closed form that is cheaper than the
-//! recursion of the estimate itself, so it is taken from
-//! [`aalen_johansen::variance`], which returns the influence of every cluster
-//! at the times asked for. The area under a curve has the influence
-//! `integral of U_g(s) ds`, the influence of the curve integrated, and the
-//! integral needs the influence at every exit time up to the horizon. Holding all
-//! of it takes clusters by exit times by states values, so the influence is
-//! asked for a chunk of exit times at a time and integrated as it arrives, see
-//! [`steps`](super::steps). The caller bounds what is held at once with
-//! [`PseudoOptions::max_influence_values`](super::PseudoOptions), and each pass
-//! over a chunk costs a run of the recursion. [`aalen_johansen::variance`]
-//! cannot give the integral itself, since it keeps each cluster's integral
-//! inside the recursion and returns only the sum of squares; an output of the
-//! integral at chosen horizons would make the area targets one pass.
+//! The engine forms of [`pseudo`](super): the functions on bound data
+//! and their options, public in [`crate::engine`].
 
-use crate::aalen_johansen::{AalenJohansenOptions, AalenJohansenVarianceOptions, variance_dfbeta};
-use crate::error::{Error, Result};
-use crate::surv::SurvData;
-use crate::timefix::TimeFix;
+#[allow(unused_imports)]
+use super::*;
 
-use super::Target;
-use super::steps::{Steps, read};
-use super::table::{Group, Reading};
+/// What [`estimate`] does besides the data and the times.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PseudoOptions {
+    /// What is estimated. It has no default.
+    pub target: Target,
+    /// How the pseudo-values are made. The default is `survival::pseudo`'s.
+    pub method: PseudoMethod,
+    /// How near-equal times are treated. The default is `survival`'s rule,
+    /// see [`TimeFix`].
+    pub timefix: TimeFix,
+    /// The most values of influence the incidence and time-lost targets may
+    /// hold at once under the infinitesimal jackknife. The influence at one
+    /// time is subjects times states values, so a bound below that is an error;
+    /// above it the influence is read a chunk of times at a time, one run of
+    /// the recursion for each, and the values do not change. `None`, the
+    /// default, sets no bound and takes one run.
+    pub max_influence_values: Option<usize>,
+}
 
-/// The influence of every cluster of every group on the target at the times
-/// in `reading`, row-major by cluster, one vector per group in the order of
-/// `groups`.
+/// The pseudo-observations of the subjects of every group at `times`.
 ///
-/// `data` already follows the tie rule.
-pub(super) fn run(
-    data: &SurvData<'_>,
-    groups: &[Group],
-    reading: &Reading<'_>,
-    max_values: Option<usize>,
-) -> Result<Vec<Vec<f64>>> {
-    let at = reading.at;
-    let k = at.len();
-    let integrate = matches!(
-        reading.target,
+/// See the [module documentation](self) for the targets, the methods and what
+/// the options mean.
+///
+/// # Errors
+///
+/// An input error when `times` is empty, not finite or not strictly
+/// ascending, or a time of a restricted mean is before the origin of the
+/// curves; the data have no row of positive weight, a subject has rows in more
+/// than one stratum, the tie rule fails (see [`SurvData::with_timefix`]), a
+/// cause is outside `1..=n_codes`, the exact jackknife meets a group of fewer
+/// than two subjects, or the bound on influence values is exceeded.
+pub fn estimate(data: &SurvData<'_>, times: &[f64], opts: &PseudoOptions) -> Result<Pseudo> {
+    if times.is_empty() {
+        return Err(Error::from(InputError::Empty { what: "times" }));
+    }
+    check_ascending(times, "times", true)?;
+    let data = data.clone().with_timefix(opts.timefix)?;
+    if let Some(cause) = opts.target.cause() {
+        data.cause(cause)?;
+    }
+    let groups = table::build(&data, opts.target.cause())?;
+    let origin = groups[0].origin;
+    if matches!(
+        opts.target,
         Target::RestrictedMean | Target::RestrictedTimeLost { .. }
-    );
-    let state = reading.target.cause().map_or(0, |c| c as usize);
-    let states = data.followup().n_codes() as usize + 1;
-    let horizon = at[k - 1];
-    let grid: Vec<f64> = if integrate {
-        let mut all: Vec<f64> = groups
+    ) && times[0] < origin
+    {
+        return Err(Error::value(format!(
+            "the time {} of a restricted mean is before the start of the curves, {origin}",
+            times[0]
+        )));
+    }
+    let k = times.len();
+    let mut reads = Vec::with_capacity(groups.len());
+    let mut estimates = Vec::with_capacity(groups.len());
+    for group in &groups {
+        let read: Vec<usize> = times
             .iter()
-            .flat_map(|g| g.times.iter().copied())
-            .filter(|&t| t <= horizon)
+            .map(|&t| group.times.partition_point(|&x| x <= t))
             .collect();
-        all.sort_by(f64::total_cmp);
-        all.dedup();
-        all
-    } else {
-        at.to_vec()
-    };
-    let blocks: Vec<usize> = groups.iter().map(Group::n_clusters).collect();
-    let clusters: usize = blocks.iter().sum();
-    let per_pass = match max_values {
-        None => grid.len().max(1),
-        Some(limit) => {
-            let per_time = clusters.saturating_mul(states);
-            let fit = limit.checked_div(per_time).unwrap_or(0);
-            if fit == 0 {
-                return Err(Error::options(format!(
-                    "the influence of {clusters} clusters in {states} states at one time is \
-                     {per_time} values, more than the {limit} allowed"
-                )));
-            }
-            fit
-        }
-    };
-    read(
-        &Steps {
-            knots: &grid,
-            at,
-            integrate,
-        },
-        &blocks,
-        1,
-        per_pass,
-        |chunk| {
-            let (result, dfbeta) = variance_dfbeta(
-                data,
-                &AalenJohansenOptions {
-                    timefix: TimeFix::Exact,
-                },
-                &AalenJohansenVarianceOptions {
-                    horizons: Vec::new(),
-                    influence_times: chunk.to_vec(),
-                },
-            )?;
-            let t = chunk.len();
-            Ok(groups
+        let mut estimate = vec![0.0; k];
+        table::evaluate(
+            &table::Columns {
+                times: &group.times,
+                risk: &group.risk,
+                events: &group.events,
+                cause_events: &group.cause_events,
+            },
+            group.origin,
+            &table::Reading {
+                target: opts.target,
+                at: times,
+                reads: &read,
+            },
+            &mut estimate,
+        );
+        reads.push(read);
+        estimates.push(estimate);
+    }
+
+    // The influence of every subject, for each group, when that is the method.
+    let influences: Vec<Vec<f64>> = match opts.method {
+        PseudoMethod::Jackknife => Vec::new(),
+        PseudoMethod::InfinitesimalJackknife => match opts.target {
+            Target::Survival | Target::RestrictedMean => groups
                 .iter()
-                .zip(result.groups.iter().zip(&dfbeta))
-                .map(|(group, (influence, values))| {
-                    debug_assert_eq!(group.labels, influence.clusters);
-                    let n = group.n_clusters();
-                    let mut column = Vec::with_capacity(n * t);
-                    for c in 0..n {
-                        for i in 0..t {
-                            column.push(values[(c * t + i) * states + state]);
-                        }
-                    }
-                    column
+                .zip(&reads)
+                .map(|(g, read)| {
+                    infinitesimal::run(
+                        g,
+                        &table::Reading {
+                            target: opts.target,
+                            at: times,
+                            reads: read,
+                        },
+                    )
                 })
-                .collect())
+                .collect(),
+            Target::CumulativeHazard | Target::CauseHazard { .. } => groups
+                .iter()
+                .zip(&reads)
+                .map(|(g, read)| {
+                    hazard::run(
+                        g,
+                        &table::Reading {
+                            target: opts.target,
+                            at: times,
+                            reads: read,
+                        },
+                    )
+                })
+                .collect(),
+            _ => chunked::run(
+                &data,
+                &groups,
+                &table::Reading {
+                    target: opts.target,
+                    at: times,
+                    reads: &reads[0],
+                },
+                opts.max_influence_values,
+            )?,
         },
-    )
+    };
+
+    let mut out = Pseudo {
+        times: times.to_vec(),
+        group: Vec::new(),
+        subject: Vec::new(),
+        values: Vec::new(),
+        groups: Vec::new(),
+        n_rows: data.n_rows(),
+        n_used: data.n_used(),
+    };
+    for (gi, group) in groups.iter().enumerate() {
+        let n = group.n_clusters();
+        let reading = table::Reading {
+            target: opts.target,
+            at: times,
+            reads: &reads[gi],
+        };
+        match opts.method {
+            PseudoMethod::Jackknife => {
+                if n < 2 {
+                    return Err(Error::no_information(format!(
+                        "the jackknife needs two subjects in a group, and group {} has {n}",
+                        group.code
+                    )));
+                }
+                out.values
+                    .extend(jackknife::run(group, &reading, &estimates[gi]));
+            }
+            PseudoMethod::InfinitesimalJackknife => {
+                #[expect(
+                    clippy::cast_precision_loss,
+                    reason = "a subject count is far below 2^53"
+                )]
+                let n_f = n as f64;
+                for c in 0..n {
+                    for slot in 0..k {
+                        out.values
+                            .push(estimates[gi][slot] + n_f * influences[gi][c * k + slot]);
+                    }
+                }
+            }
+        }
+        out.group.extend(std::iter::repeat_n(group.code, n));
+        out.subject.extend_from_slice(&group.labels);
+        out.groups.push(GroupEstimate {
+            group: group.code,
+            n_subjects: n,
+            estimate: estimates[gi].clone(),
+            beyond: times
+                .iter()
+                .map(|&t| t > group.times[group.times.len() - 1])
+                .collect(),
+        });
+    }
+    Ok(out)
 }

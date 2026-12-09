@@ -254,20 +254,30 @@
 //!     for age standardising survival ratios. Eur J Cancer.
 //!     2004;40(15):2307-2316.
 
-mod cohort;
-mod crude;
-mod difference;
-mod estimator;
-mod excess;
+pub(crate) mod cohort;
+pub(crate) mod crude;
+pub(crate) mod difference;
+pub(crate) mod estimator;
+pub(crate) mod excess;
 mod expected;
-mod standardise;
+pub(crate) mod standardise;
 
-pub use cohort::{ExpectedCurve, ExpectedMethod, expected_survival};
-pub use crude::{CrudeMortality, crude_mortality};
-pub use difference::{NetSurvivalTest, net_survival_test};
-pub use estimator::{
-    Grid, NetMethod, NetOptions, NetSurvival, NetSurvivalAt, NetTransform, net_survival,
-};
-pub use excess::{ExcessFit, ExcessOptions, excess_hazard};
+pub use cohort::{ExpectedCurve};
+#[allow(unused_imports)]
+pub(crate) use cohort::{ExpectedMethod, expected_survival};
+pub use crude::{CrudeMortality};
+#[allow(unused_imports)]
+pub(crate) use crude::{crude_mortality};
+pub use difference::{NetSurvivalTest};
+#[allow(unused_imports)]
+pub(crate) use difference::{net_survival_test};
+pub use estimator::{Grid, NetMethod, NetSurvival, NetSurvivalAt, NetTransform};
+#[allow(unused_imports)]
+pub(crate) use estimator::{NetOptions, net_survival};
+pub use excess::{ExcessFit};
+#[allow(unused_imports)]
+pub(crate) use excess::{ExcessOptions, excess_hazard};
 pub use expected::ExpectedHazard;
-pub use standardise::{ICSS, StandardisedNet, standardise_net};
+pub use standardise::{ICSS, StandardisedNet};
+#[allow(unused_imports)]
+pub(crate) use standardise::{standardise_net};

@@ -208,8 +208,8 @@
 //! 6. Therneau TM, Crowson C, Atkinson E. Multi-state models and competing
 //!    risks. Vignette of the survival package, version 3.8-12.
 
-mod hazard;
-mod probtrans;
+pub(crate) mod hazard;
+pub(crate) mod probtrans;
 mod stack;
 
 use epistat_linalg::{Mat, MatRef};
@@ -220,10 +220,15 @@ use crate::surv::{SurvBuf, SurvData};
 use crate::survcheck::Policy;
 use crate::timefix::TimeFix;
 
-pub use hazard::{CumulativeHazards, MsFitOptions, MsProfile, MsVarType};
-pub use probtrans::{
-    ProbTrans, ProbTransDirection, ProbTransMethod, ProbTransOptions, probtrans, probtrans_many,
-};
+pub use hazard::{CumulativeHazards, MsProfile, MsVarType};
+#[allow(unused_imports)]
+pub(crate) use hazard::{MsFitOptions};
+pub use probtrans::{ProbTrans, ProbTransDirection, ProbTransMethod};
+#[allow(unused_imports)]
+pub(crate) use probtrans::{ProbTransOptions, probtrans, probtrans_many};
+
+pub(crate) mod engine;
+pub(crate) use engine::*;
 
 /// One transition of the model.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -299,36 +304,6 @@ pub enum MsBaseline {
     Groups(Vec<u32>),
 }
 
-/// What [`fit`] takes besides the data and the covariates.
-#[derive(Debug, Clone, PartialEq)]
-pub struct MsOptions {
-    /// How tied events enter the partial likelihood, as in [`Cox`].
-    /// `Efron`, as in `coxph`.
-    pub ties: CoxTies,
-    /// The rule that makes times equal when they differ by rounding error,
-    /// applied before the follow-up is checked. The default is the rule of
-    /// `survival::aeqSurv`, which `coxph` applies.
-    pub timefix: TimeFix,
-    /// The transitions of the model, from state and to state, in any order. The
-    /// default is those the data has, [`observed_transitions`].
-    pub transitions: Option<Vec<(u32, u32)>>,
-    /// The coefficients.
-    pub terms: MsTerms,
-    /// The baseline hazards.
-    pub baseline: MsBaseline,
-    /// Whether to give the cluster-robust covariance, with the subject (or the
-    /// cluster column of the data) as the cluster. True, as `coxph` does with
-    /// an `id`.
-    pub robust: bool,
-    /// The starting values of the coefficients, one per term, as in
-    /// [`Cox`].
-    pub start: Option<Vec<f64>>,
-    /// The largest number of trial points, as in [`Cox`].
-    pub max_iterations: usize,
-    /// The relative change of the log partial likelihood at which the iteration
-    /// stops, as in [`Cox`].
-    pub tolerance: f64,
-}
 
 impl Default for MsOptions {
     fn default() -> Self {
@@ -390,19 +365,6 @@ impl MsModel {
     }
 }
 
-/// The transitions the data has among the rows of positive weight: the pairs of
-/// the state a row starts in and the state it ends in, in the order of the
-/// state they leave and the state they enter.
-///
-/// The times go through `timefix` and the follow-up is checked as in [`fit`].
-///
-/// # Errors
-///
-/// An input error as for [`fit`], for the data and the follow-up.
-pub fn observed_transitions(data: &SurvData<'_>, timefix: TimeFix) -> Result<Vec<(u32, u32)>> {
-    let (data, istate) = resolve(data, timefix)?;
-    stack::observed(&data, &istate)
-}
 
 /// The data with the tie rule applied and the state each row starts in.
 fn resolve<'a>(data: &SurvData<'a>, timefix: TimeFix) -> Result<(SurvData<'a>, Vec<u32>)> {
@@ -419,30 +381,4 @@ fn resolve<'a>(data: &SurvData<'a>, timefix: TimeFix) -> Result<(SurvData<'a>, V
     Ok((data, check.istate))
 }
 
-/// Fit the transition-specific Cox models of a multi-state process.
-///
-/// `data` has an id, `n_codes` states and, usually, a start column and an
-/// `istate`. `x` has one row for each row of `data` and the covariates in its
-/// columns. See the [module documentation](self) for the model, the rows and
-/// the terms.
-///
-/// Without covariates and without terms, which is `x` with no column and
-/// [`MsTerms::Separate`] or [`MsTerms::Common`], the model is the baseline
-/// hazards only, and the predictions are the Nelson-Aalen type estimates of
-/// each transition. [`MsModel::coefficients`] is then empty, and `fit` is the
-/// [`crate::cox::fit`] of a design without columns.
-///
-/// # Errors
-///
-/// An input error when `data` has no id column, one status code, or
-/// interval-censored times, when the follow-up of a subject has an overlap, a
-/// jump or a teleport, when a row of positive weight starts in an unknown state
-/// or ends in the state it starts in, when `x` has another number of rows than
-/// `data` or a value that is not finite, when a transition is out of range, a
-/// duplicate or leaves and enters one state, when a term names a column or a
-/// transition that does not exist or two terms give one covariate in one
-/// transition two coefficients, when `baseline` or `start` have the
-/// wrong length, and as [`crate::cox::fit`] for its options.
-pub fn fit(data: &SurvData<'_>, x: MatRef<'_, f64>, opts: &MsOptions) -> Result<MsModel> {
-    stack::fit(data, x, opts)
-}
+

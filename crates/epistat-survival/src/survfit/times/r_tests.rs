@@ -37,7 +37,7 @@
 
 use std::collections::HashMap;
 
-use crate::SurvData;
+use crate::engine::SurvData;
 use crate::survfit::{
     ConfType, CurveIndex, GroupCurve, HazardType, ReadOptions, SurvfitOptions, SurvivalType,
     by_strata as estimate,

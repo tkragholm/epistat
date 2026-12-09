@@ -152,7 +152,7 @@
 mod design;
 mod link;
 mod model;
-mod predict;
+pub(crate) mod predict;
 mod start;
 
 use std::collections::HashSet;
@@ -176,9 +176,9 @@ use crate::fitted::{Naming, TableBasis};
 use crate::ldl;
 use crate::surv::{Surv, SurvData};
 
-pub use self::predict::{
-    FlexparContrast, FlexparPredictOptions, FlexparPrediction, Predict, contrast, predict,
-};
+pub use self::predict::{FlexparContrast, FlexparPrediction, Predict};
+#[allow(unused_imports)]
+pub(crate) use self::predict::{FlexparPredictOptions, contrast, predict};
 
 /// The scale on which the survivor function is linear in the covariates.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

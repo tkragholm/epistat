@@ -5,7 +5,7 @@
 use epistat_linalg::MatRef;
 use epistat_stats::dist::gamma::ln_gamma;
 
-use super::engine::{Layout, State};
+use super::penalised::{Layout, State};
 use crate::cox::{Cox, CoxTies};
 use crate::error::{Error, Result};
 use crate::surv::SurvData;

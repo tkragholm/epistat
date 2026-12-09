@@ -222,7 +222,7 @@
 
 mod dist;
 mod newton;
-mod predict;
+pub(crate) mod predict;
 mod robust;
 mod tdist;
 
@@ -236,10 +236,9 @@ use epistat_linalg::MatRef;
 use epistat_linalg::design::{Intercept, Terms};
 use newton::{Control, Problem, factorise, newton};
 
-pub use predict::{
-    Dfbeta, DfbetaOptions, SurvregPredictOptions, SurvregPredictType, SurvregPrediction,
-    SurvregResidualKind, TermsReference,
-};
+pub use predict::{Dfbeta, SurvregPredictType, SurvregPrediction, SurvregResidualKind, TermsReference};
+#[allow(unused_imports)]
+pub(crate) use predict::{DfbetaOptions, SurvregPredictOptions};
 
 use crate::bind::{self, Kept, Roles};
 use crate::covariance;

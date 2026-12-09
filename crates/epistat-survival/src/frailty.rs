@@ -278,7 +278,7 @@
 //!     Lifetime Data Anal. 1995;1(2):145-56.
 
 mod em;
-mod engine;
+mod penalised;
 pub mod lognormal;
 
 use std::borrow::Cow;
@@ -294,7 +294,7 @@ use epistat_optim::{brent, root};
 use epistat_stats::dist::chi_square::{quantile as chi_square_quantile, sf as chi_square_sf};
 
 use self::em::{EmInput, fit_em};
-use self::engine::{Determinant, Eval, Failure, Layout, Penalty, Rows, State};
+use self::penalised::{Determinant, Eval, Failure, Layout, Penalty, Rows, State};
 use crate::bind::{self, Roles};
 use crate::check::{check_lengths, refuse_non_finite_matrix};
 use crate::covariance;

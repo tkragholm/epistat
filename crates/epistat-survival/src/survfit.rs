@@ -165,7 +165,7 @@ mod group;
 mod jackknife;
 mod quantile;
 mod rmean;
-mod times;
+pub(crate) mod times;
 
 use core::fmt;
 
@@ -182,7 +182,9 @@ use crate::timefix::TimeFix;
 
 pub(crate) use rmean::restricted_mean;
 pub use rmean::RestrictedMean;
-pub use times::{CurveAt, CurveIndex, ReadOptions};
+pub use times::{CurveAt, CurveIndex};
+#[allow(unused_imports)]
+pub(crate) use times::{ReadOptions};
 
 /// The estimator of the survival curve, `stype` in `survfit`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

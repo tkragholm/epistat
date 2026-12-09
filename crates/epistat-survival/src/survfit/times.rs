@@ -16,18 +16,9 @@ use super::{GroupCurve, SurvfitCurves};
 use crate::check::check_ascending;
 use crate::error::{Error, Result};
 
-/// How a read behaves where `summary.survfit` has arguments.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct ReadOptions {
-    /// Keep chosen times after the last time of the curve, `extend` in
-    /// `summary.survfit`. The default drops them.
-    pub extend: bool,
-    /// Sum events and censorings between chosen times, `dosum`. `None` sums
-    /// when the chosen times are strictly increasing and looks up otherwise,
-    /// which is `summary.survfit`'s default. `Some(true)` is an error for
-    /// times that are not strictly increasing.
-    pub sum: Option<bool>,
-}
+pub(crate) mod engine;
+pub(crate) use engine::*;
+
 
 /// Where chosen times fall among the times of a curve.
 #[derive(Debug, Clone, PartialEq)]

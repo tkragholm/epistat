@@ -6,6 +6,9 @@ use crate::error::{Error, Result};
 use epistat_core::{Level, check};
 use epistat_stats::dist::normal;
 
+pub(crate) mod engine;
+pub(crate) use engine::*;
+
 /// The weights of the International Cancer Survival Standards 1, 2 and 3 for
 /// the age groups 15 to 44, 45 to 54, 55 to 64, 65 to 74 and 75 and over at
 /// diagnosis (Corazziari et al. 2004), in that order. Standard 1 is for
@@ -35,99 +38,4 @@ pub struct StandardisedNet {
     pub upper: Vec<Option<f64>>,
 }
 
-/// The net survival of age groups standardised to `weights`, at `times`.
-///
-/// `curves` holds one curve per age group, such as the strata of
-/// [`super::net_survival`] by age group, and `weights` one weight per curve,
-/// such as a row of [`ICSS`], scaled to sum to 1. The curve of group `k` at
-/// `t` is its estimate at its last reported time at or before `t`, 1 with no
-/// variance before its first, and undefined after its last, since the group
-/// has no follow-up there. With `R_k` and `V_k` the net survival and the
-/// variance of the cumulative excess hazard of group `k`,
-///
-/// ```text
-/// R(t)      = sum_k w_k R_k(t)
-/// Var R(t)  = sum_k w_k^2 R_k(t)^2 V_k(t)
-/// ```
-///
-/// by the delta method for `R_k = exp(-Lambda_k)` and independent groups, as
-/// in the traditional approach of Corazziari et al. and Lambert et al. The
-/// limits are normal on the scale of `transform`: `R -/+ z se` for
-/// [`NetTransform::Plain`], `R exp(-/+ z se / R)` for [`NetTransform::Log`], and for
-/// [`NetTransform::LogLog`] normal limits of `ln Lambda` with `Lambda = -ln R`
-/// and the standard error `se / (R Lambda)`, undefined when `Lambda` is not
-/// positive, as for one curve. A group of weight 0 is left out.
-///
-/// # Errors
-///
-/// An input error for no curve, a number of weights other than the number of
-/// curves, a weight that is negative or not finite, weights that sum to 0,
-/// times that are not finite.
-pub fn standardise_net(
-    curves: &[NetSurvival],
-    weights: &[f64],
-    times: &[f64],
-    level: Level,
-    transform: NetTransform,
-) -> Result<StandardisedNet> {
-    check::non_empty("curves", curves.len())?;
-    check::same_length("weights", curves.len(), weights.len())?;
-    check::weights("weights", weights)?;
-    let total = epistat_stats::sum::exact(weights.iter().copied());
-    if total <= 0.0 {
-        return Err(Error::no_information("the weights sum to 0"));
-    }
-    check::finite("times", times)?;
-    let z = normal::quantile(level.upper_probability());
-    let mut out = StandardisedNet {
-        times: times.to_vec(),
-        survival: Vec::with_capacity(times.len()),
-        se: Vec::with_capacity(times.len()),
-        lower: Vec::with_capacity(times.len()),
-        upper: Vec::with_capacity(times.len()),
-    };
-    for &t in times {
-        let mut estimate = Some((0.0_f64, 0.0_f64));
-        for (curve, &w) in curves.iter().zip(weights) {
-            if w == 0.0 {
-                continue;
-            }
-            let share = w / total;
-            let at = match curve.times.iter().rposition(|&x| x <= t) {
-                None => Some((1.0, 0.0)),
-                Some(k) if k + 1 == curve.times.len() && t > curve.times[k] => None,
-                Some(k) => Some((curve.survival[k], curve.variance[k])),
-            };
-            estimate = estimate
-                .zip(at)
-                .map(|((r, v), (rk, vk))| (r + share * rk, v + share * share * rk * rk * vk));
-        }
-        let Some((r, v)) = estimate else {
-            out.survival.push(None);
-            out.se.push(None);
-            out.lower.push(None);
-            out.upper.push(None);
-            continue;
-        };
-        let se = v.sqrt();
-        let limits = match transform {
-            NetTransform::Plain => Some((r - z * se, r + z * se)),
-            NetTransform::Log => Some((r * (-z * se / r).exp(), r * (z * se / r).exp())),
-            NetTransform::LogLog => {
-                let lambda = -r.ln();
-                (lambda > 0.0).then(|| {
-                    let shift = z * se / (r * lambda);
-                    (
-                        (-(lambda.ln() + shift).exp()).exp(),
-                        (-(lambda.ln() - shift).exp()).exp(),
-                    )
-                })
-            }
-        };
-        out.survival.push(Some(r));
-        out.se.push(Some(se));
-        out.lower.push(limits.map(|l| l.0));
-        out.upper.push(limits.map(|l| l.1));
-    }
-    Ok(out)
-}
+

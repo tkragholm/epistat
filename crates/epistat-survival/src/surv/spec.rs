@@ -9,7 +9,7 @@ use super::{Followup, IntervalCensored, OutcomeKind};
 
 /// The outcome of a survival model by column name, R's `Surv()`.
 ///
-/// `K` is the kind of outcome, as on [`SurvData`](crate::SurvData):
+/// `K` is the kind of outcome, as on [`SurvData`](crate::engine::SurvData):
 /// [`Followup`] for right-censored and counting-process data, made by
 /// [`Surv::right`], and [`IntervalCensored`] for left- and interval-censored
 /// times, made by [`Surv::interval`]. A specification takes the kinds its
@@ -217,7 +217,7 @@ impl Surv<IntervalCensored> {
     /// the columns of the lower and the upper end of each interval. The
     /// event lies between the two times, exactly at a time where they are
     /// equal. The ends are read as
-    /// [`SurvData::interval_builder`](crate::SurvData::interval_builder)
+    /// [`SurvData::interval_builder`](crate::engine::SurvData::interval_builder)
     /// reads them.
     #[must_use]
     pub fn interval(lower: impl Into<String>, upper: impl Into<String>) -> Self {
