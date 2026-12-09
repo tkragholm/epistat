@@ -126,8 +126,8 @@ epistat_core::spec! {
     ///     .treatment("statin")
     ///     .variance(TTestVariance::Pooled)
     ///     .test(&data)?;
-    /// assert_eq!(pooled.test().df, Some(9.0));
-    /// assert!(welch.test().df.unwrap() < 9.0);
+    /// assert_eq!(pooled.test().df(), Some(9.0));
+    /// assert!(welch.test().df().unwrap() < 9.0);
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[derive(Clone, Debug, PartialEq)]
