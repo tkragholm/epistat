@@ -65,7 +65,7 @@ use epistat_core::InputError;
 
 use crate::check::refuse_non_finite;
 use crate::error::{Error, Result};
-use crate::surv::{Surv, SurvData};
+use crate::surv::{FollowupSurv, SurvData};
 use crate::timefix::{TimeFix, fix_times};
 
 /// Settings of [`expand`].
@@ -256,7 +256,7 @@ type Fixed = (Vec<f64>, Vec<f64>, Vec<f64>);
 /// The tie rule on start, stop and cuts pooled. Returns the cuts, start and
 /// stop after the rule, or `None` when nothing is tied. The start is empty for
 /// data without a start column.
-fn pooled_fix(data: &Surv<'_>, cuts: &[f64], policy: TimeFix) -> Result<Option<Fixed>> {
+fn pooled_fix(data: &FollowupSurv<'_>, cuts: &[f64], policy: TimeFix) -> Result<Option<Fixed>> {
     let m = cuts.len();
     let n = data.len();
     if m == 0 || n == 0 {

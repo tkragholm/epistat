@@ -93,6 +93,8 @@ use crate::error::{Error, Result};
 
 /// How times that differ by rounding error are treated.
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 #[non_exhaustive]
 pub enum TimeFix {
     /// Times are compared exactly and nothing changes.

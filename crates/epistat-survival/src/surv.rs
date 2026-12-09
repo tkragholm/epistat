@@ -147,19 +147,21 @@ mod dense;
 mod interval;
 mod levels;
 mod rows;
+mod spec;
 
 pub use cause::Cause;
 use dense::{Dense, RecodedParts};
 pub use interval::{IntervalDataBuilder, IntervalKind, IntervalSurv};
 pub use levels::Levels;
 pub use rows::UsedRows;
+pub use spec::Surv;
 
 /// Follow-up intervals with an event status.
 ///
 /// Built only through [`SurvData`], which checks the columns. See the
 /// [module documentation](self) for what the columns mean.
 #[derive(Debug, Clone)]
-pub struct Surv<'a> {
+pub struct FollowupSurv<'a> {
     start: Option<Cow<'a, [f64]>>,
     stop: Cow<'a, [f64]>,
     status: &'a [i32],
@@ -167,7 +169,7 @@ pub struct Surv<'a> {
     timefix: TimeFix,
 }
 
-impl<'a> Surv<'a> {
+impl<'a> FollowupSurv<'a> {
     /// Start of each risk interval, or `None` when every row is at risk from
     /// the beginning of follow-up.
     #[must_use]
@@ -239,7 +241,7 @@ impl<'a> Surv<'a> {
 pub enum Outcome<'s, 'a> {
     /// Risk intervals with an event status, as R's `right`, `counting`,
     /// `mright` and `mcounting` types.
-    Followup(&'s Surv<'a>),
+    Followup(&'s FollowupSurv<'a>),
     /// Exact, right-, left- and interval-censored times, as R's `interval`
     /// and `interval2` types.
     Interval(&'s IntervalSurv<'a>),
@@ -284,7 +286,7 @@ impl OutcomeKind for AnyOutcome {}
 /// [`SurvData::into_followup`] and [`SurvData::into_interval`] check it.
 #[derive(Debug, Clone)]
 enum Stored<'a> {
-    Followup(Surv<'a>),
+    Followup(FollowupSurv<'a>),
     Interval(IntervalSurv<'a>),
 }
 
@@ -365,7 +367,7 @@ impl<'a> SurvData<'a> {
 
     /// The follow-up outcome.
     #[must_use]
-    pub fn followup(&self) -> &Surv<'a> {
+    pub fn followup(&self) -> &FollowupSurv<'a> {
         match &self.outcome {
             Stored::Followup(surv) => surv,
             Stored::Interval(_) => unreachable!("follow-up data holds follow-up columns"),
@@ -863,7 +865,7 @@ impl<'a> SurvDataBuilder<'a> {
         let c = self.columns;
         let checked = c.check()?;
         Ok(SurvData {
-            outcome: Stored::Followup(Surv {
+            outcome: Stored::Followup(FollowupSurv {
                 start: c.start.map(Cow::Borrowed),
                 stop: Cow::Borrowed(c.stop),
                 status: c.status,
@@ -926,7 +928,7 @@ impl SurvBuf {
     #[must_use]
     pub fn as_data(&self) -> SurvData<'_> {
         SurvData {
-            outcome: Stored::Followup(Surv {
+            outcome: Stored::Followup(FollowupSurv {
                 start: self.start.as_deref().map(Cow::Borrowed),
                 stop: Cow::Borrowed(&self.stop),
                 status: &self.status,

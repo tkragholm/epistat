@@ -1,0 +1,380 @@
+//! The roles of a survival specification read from a table: what every
+//! specification's `fit` does before its engine runs.
+//!
+//! A specification names its columns; [`bind`] reads them through core's
+//! role readers, so a role gets the same check and message as in every
+//! crate, and [`Bound::data`] lends them to the engine as a [`SurvData`].
+//! Columns are borrowed where the table holds them in the type the engine
+//! reads: `f64` times, an `i32` status, `u32` codes. Under
+//! [`Missing::DropRows`] the rows with a null in a column a role reads are
+//! left out first, and counted in the fit's diagnostics.
+
+use epistat_core::role::{Role, WeightColumn, Weights};
+use epistat_core::{
+    CaseWeights, CodeOrder, Coded, Col, Column, Diagnostics, FitError, FitPolicy, Fitted,
+    InputError, Missing, Table, TimeUnit, WeightKind,
+};
+use epistat_linalg::design::{Design, Intercept, Terms};
+
+use crate::error::{Error, ORIGIN, Result};
+use crate::surv::{Followup, Surv, SurvData};
+
+/// The roles a specification reads, by the names it gives.
+#[derive(Default)]
+pub(crate) struct Roles<'s> {
+    /// The outcome; required.
+    pub surv: Option<&'s Surv<Followup>>,
+    /// The case weights, with their kind.
+    pub weights: Option<&'s Weights>,
+    /// The offset.
+    pub offset: Option<&'s str>,
+    /// The baseline strata.
+    pub strata: Option<&'s str>,
+    /// The clusters of a robust variance or a cluster bootstrap.
+    pub cluster: Option<&'s str>,
+    /// The person of each row.
+    pub id: Option<&'s str>,
+    /// The state at the start of each row.
+    pub istate: Option<&'s str>,
+    /// The groups whose curves an estimator draws, apart from the strata.
+    pub groups: Option<&'s str>,
+    /// The order code roles number their labels in.
+    pub order: CodeOrder,
+    /// The covariates, built into a design without an intercept.
+    pub terms: Option<&'s Terms>,
+}
+
+impl<'s> Roles<'s> {
+    /// The columns the roles read.
+    pub(crate) fn columns(&self) -> Vec<&'s str> {
+        let mut columns: Vec<&'s str> = self.surv.map(Surv::columns).unwrap_or_default();
+        columns.extend(
+            [
+                self.offset,
+                self.strata,
+                self.cluster,
+                self.id,
+                self.istate,
+                self.groups,
+            ]
+            .into_iter()
+            .flatten(),
+        );
+        if let Some(weights) = self.weights {
+            columns.push(weights.column());
+        }
+        if let Some(terms) = self.terms {
+            columns.extend(terms.columns());
+        }
+        columns
+    }
+}
+
+/// A table bound to a specification's roles.
+pub(crate) struct Bound<'t> {
+    stop: Col<'t, f64>,
+    start: Option<Col<'t, f64>>,
+    status: Col<'t, i32>,
+    n_codes: u32,
+    weights: Option<Col<'t, f64>>,
+    weight_kind: WeightKind,
+    offset: Option<Col<'t, f64>>,
+    strata: Option<Coded<'t>>,
+    cluster: Option<Coded<'t>>,
+    id: Option<Coded<'t>>,
+    istate: Option<Col<'t, u32>>,
+    groups: Option<Coded<'t>>,
+    design: Option<Design>,
+    unit: Option<TimeUnit>,
+}
+
+impl<'t> Bound<'t> {
+    /// The bound columns as the engine's view.
+    ///
+    /// # Errors
+    ///
+    /// The checks of [`SurvData`]'s builder: a status above the number of
+    /// codes, an entry not below its exit, a state above the codes.
+    pub(crate) fn data(&self) -> Result<SurvData<'_>> {
+        let mut builder = SurvData::builder(self.stop.values(), self.status.values())
+            .n_codes(self.n_codes);
+        if let Some(start) = &self.start {
+            builder = builder.start(start.values());
+        }
+        if let Some(weights) = &self.weights {
+            builder = builder.case_weights(CaseWeights::of_kind(weights.values(), self.weight_kind)?);
+        }
+        if let Some(offset) = &self.offset {
+            builder = builder.offset(offset.values());
+        }
+        if let Some(strata) = &self.strata {
+            builder = builder.stratum(strata.codes().values());
+        }
+        if let Some(cluster) = &self.cluster {
+            builder = builder.cluster(cluster.codes().values());
+        }
+        if let Some(id) = &self.id {
+            builder = builder.id(id.codes().values());
+        }
+        if let Some(istate) = &self.istate {
+            builder = builder.istate(istate.values());
+        }
+        builder.build()
+    }
+
+    /// The design of the terms, when the roles have terms.
+    pub(crate) fn design(&self) -> Option<&Design> {
+        self.design.as_ref()
+    }
+
+    /// The codes of the groups role, and their labels.
+    pub(crate) fn groups(&self) -> Option<&Coded<'t>> {
+        self.groups.as_ref()
+    }
+
+    /// The codes of the strata role, and their labels.
+    pub(crate) fn strata(&self) -> Option<&Coded<'t>> {
+        self.strata.as_ref()
+    }
+
+    /// The number of event codes.
+    pub(crate) const fn n_codes(&self) -> u32 {
+        self.n_codes
+    }
+
+    /// The unit of the outcome's times, when the outcome states one.
+    pub(crate) const fn unit(&self) -> Option<TimeUnit> {
+        self.unit
+    }
+}
+
+/// The rows of a table that a fit reads under its specification's
+/// [`Missing`]: every row under [`Missing::Error`], where the role that reads
+/// a null refuses it, and under [`Missing::DropRows`] the rows with a value
+/// in every column the roles read.
+pub(crate) struct Kept<'t> {
+    missing: Missing,
+    selected: Option<Table<'t>>,
+    counts: Option<Vec<u32>>,
+    dropped: usize,
+}
+
+impl<'t> Kept<'t> {
+    /// The rows of `data` complete in `columns` under `missing`, with the
+    /// resample counts `counts` of the rows kept.
+    pub(crate) fn rows(
+        data: &Table<'t>,
+        columns: &[&str],
+        missing: Missing,
+        counts: Option<&[u32]>,
+    ) -> Result<Self> {
+        let mut kept = Self {
+            missing,
+            selected: None,
+            counts: None,
+            dropped: 0,
+        };
+        if let Some(counts) = counts {
+            crate::check::check_lengths(&[
+                ("table", data.n_rows()),
+                ("resample counts", counts.len()),
+            ])?;
+        }
+        if missing == Missing::Error {
+            return Ok(kept);
+        }
+        let rows = data.complete_rows(columns)?;
+        kept.dropped = data.n_rows() - rows.len();
+        if kept.dropped > 0 {
+            kept.selected = Some(data.select(&rows)?);
+            kept.counts = counts.map(|counts| rows.iter().map(|&row| counts[row]).collect());
+        }
+        Ok(kept)
+    }
+
+    /// The table to bind: `data`, or its kept rows when a row was left out.
+    pub(crate) fn table<'k>(&'k self, data: &'k Table<'t>) -> &'k Table<'t> {
+        self.selected.as_ref().unwrap_or(data)
+    }
+
+    /// The resample counts of the table to bind.
+    pub(crate) fn counts<'k>(&'k self, counts: Option<&'k [u32]>) -> Option<&'k [u32]> {
+        if self.selected.is_some() {
+            self.counts.as_deref()
+        } else {
+            counts
+        }
+    }
+
+    /// Records in `diagnostics`, under [`Missing::DropRows`], the rows left
+    /// out and the acceptance.
+    pub(crate) fn record(&self, diagnostics: &mut Diagnostics) {
+        if self.missing == Missing::DropRows {
+            let taken = core::mem::take(diagnostics);
+            let accepted = taken.accepted().with_missing(Missing::DropRows);
+            *diagnostics = taken
+                .with_rows_dropped(self.dropped)
+                .with_accepted(accepted);
+        }
+    }
+}
+
+/// The event column of `surv` read as the engine's `i32` status, with the
+/// number of codes: borrowed from an `i32` column of codes from 0, read by
+/// core's event role from any other kind.
+fn status<'t>(table: &Table<'t>, surv: &Surv<Followup>) -> Result<(Col<'t, i32>, u32)> {
+    let name = surv
+        .get_event()
+        .ok_or(InputError::RoleNotSet { role: "event" })?;
+    let role = Role::new("event", name);
+    let (status, largest) = match role.column(table)? {
+        Column::I32(col) if col.values().iter().all(|&code| code >= 0) => {
+            let largest = col.values().iter().copied().max().unwrap_or(0);
+            (col.clone(), largest.unsigned_abs())
+        }
+        _ => {
+            let events = role.event(table)?;
+            let largest = events.causes();
+            let values = events
+                .status()
+                .values()
+                .iter()
+                .map(|&code| {
+                    i32::try_from(code).map_err(|_| InputError::Domain {
+                        what: "event",
+                        value: f64::from(code),
+                        domain: "a cause of at most i32::MAX",
+                        row: None,
+                    })
+                })
+                .collect::<core::result::Result<Vec<i32>, InputError>>()?;
+            (Col::from_vec(values), largest)
+        }
+    };
+    let n_codes = match surv.get_causes() {
+        Some(causes) if causes < largest => {
+            return Err(Error::out_of_range(format!(
+                "causes: the event column {name} has code {largest}, above the {causes} causes \
+                 stated"
+            )));
+        }
+        Some(causes) => causes,
+        None => largest.max(1),
+    };
+    Ok((status, n_codes))
+}
+
+/// A code role read from `table`.
+fn code<'t>(
+    table: &Table<'t>,
+    role: &'static str,
+    name: Option<&str>,
+    order: CodeOrder,
+) -> Result<Option<Coded<'t>>> {
+    Ok(name
+        .map(|name| Role::new(role, name).code(table, order))
+        .transpose()?)
+}
+
+/// The roles of `roles` read from `table`, with `counts`, when given, as
+/// frequency weights multiplying the case weights: a row counted 0 times
+/// has weight 0 and does not enter a fit.
+pub(crate) fn bind<'t>(
+    roles: &Roles<'_>,
+    table: &Table<'t>,
+    counts: Option<&[u32]>,
+) -> Result<Bound<'t>> {
+    let surv = roles.surv.ok_or(InputError::RoleNotSet { role: "surv" })?;
+    surv.check_kind()?;
+    let time = surv
+        .get_time()
+        .ok_or(InputError::RoleNotSet { role: "time" })?;
+    let stop = Role::new("time", time).numeric(table)?;
+    let start = surv
+        .get_entry()
+        .map(|name| Role::new("entry", name).numeric(table))
+        .transpose()?;
+    let (status, n_codes) = status(table, surv)?;
+    if let Some(counts) = counts {
+        crate::check::check_lengths(&[("table", table.n_rows()), ("resample counts", counts.len())])?;
+    }
+    let read: Option<WeightColumn<'t>> = roles.weights.map(|w| w.read(table)).transpose()?;
+    let weight_kind = match (&read, counts) {
+        (Some(w), _) => w.kind(),
+        (None, Some(_)) => WeightKind::Frequency,
+        (None, None) => WeightKind::Prior,
+    };
+    let weights = match (read, counts) {
+        (Some(w), Some(counts)) => Some(Col::from_vec(
+            w.values()
+                .iter()
+                .zip(counts)
+                .map(|(&w, &c)| w * f64::from(c))
+                .collect(),
+        )),
+        (None, Some(counts)) => Some(Col::from_vec(
+            counts.iter().map(|&c| f64::from(c)).collect(),
+        )),
+        (Some(w), None) => Some(w.into_col()),
+        (None, None) => None,
+    };
+    let offset = roles
+        .offset
+        .map(|name| Role::new("offset", name).numeric(table))
+        .transpose()?;
+    let istate = roles
+        .istate
+        .map(|name| Role::new("istate", name).event(table).map(|e| e.into_status()))
+        .transpose()?;
+    let design = roles
+        .terms
+        .map(|terms| Design::build(terms, table, Intercept::Absorbed))
+        .transpose()?;
+    Ok(Bound {
+        stop,
+        start,
+        status,
+        n_codes,
+        weights,
+        weight_kind,
+        offset,
+        strata: code(table, "strata", roles.strata, roles.order)?,
+        cluster: code(table, "cluster", roles.cluster, roles.order)?,
+        id: code(table, "id", roles.id, roles.order)?,
+        istate,
+        groups: code(table, "groups", roles.groups, roles.order)?,
+        design,
+        unit: surv.get_unit(),
+    })
+}
+
+/// `result` with `finish` applied to its fit, accepted or refused; a
+/// failure of `finish` is the call's failure.
+pub(crate) fn finish<F, G>(
+    result: core::result::Result<F, FitError<F, Error>>,
+    finish: impl FnOnce(F) -> Result<G>,
+) -> core::result::Result<G, FitError<G, Error>> {
+    match result {
+        Ok(fit) => Ok(finish(fit)?),
+        Err(FitError::Refused(refused)) => {
+            let (fit, refusal) = refused.into_parts();
+            Err(FitError::refused(finish(fit)?, refusal))
+        }
+        Err(FitError::Failed(error)) => Err(FitError::Failed(error)),
+    }
+}
+
+/// `fit` with `policy`'s acceptances recorded in `diagnostics`, refused when
+/// a concern its diagnostics hold is not accepted.
+pub(crate) fn settle<F: Fitted>(
+    fit: F,
+    diagnostics: impl FnOnce(&mut F) -> &mut Diagnostics,
+    policy: FitPolicy,
+) -> core::result::Result<F, FitError<F, Error>> {
+    let mut fit = fit;
+    let slot = diagnostics(&mut fit);
+    let taken = core::mem::take(slot);
+    let accepted = taken.accepted().with_policy(policy);
+    *slot = taken.with_accepted(accepted);
+    FitError::check(fit, ORIGIN)
+}

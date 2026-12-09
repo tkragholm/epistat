@@ -651,7 +651,7 @@ fn has_repeated_events(data: &SurvData<'_>) -> bool {
 }
 
 /// The origin of the curves: the smaller of 0 and every start and stop time.
-fn used_origin(data: &SurvData<'_>, surv: &crate::surv::Surv<'_>) -> f64 {
+fn used_origin(data: &SurvData<'_>, surv: &crate::surv::FollowupSurv<'_>) -> f64 {
     let mut origin = 0.0_f64;
     for row in data.used_rows() {
         let r = row as usize;

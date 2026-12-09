@@ -27,6 +27,8 @@ default = ["parallel"]
 parallel = ["epistat-linalg/parallel", "epistat-inference/parallel", "epistat-glm/parallel"]
 # Build `SurvData` from Apache Arrow arrays without copying, see `epistat_survival::arrow`.
 arrow = ["dep:arrow-array"]
+# Serialise and deserialise the specifications, as the bindings do.
+serde = ["dep:serde", "epistat-core/serde", "epistat-linalg/serde", "epistat-glm/serde"]
 
 [dependencies]
 epistat-core = { path = "../epistat-core", version = "0.1.0" }
@@ -39,6 +41,7 @@ epistat-rng = { path = "../epistat-rng", version = "0.2.0" }
 epistat-simd = { path = "../epistat-simd", version = "0.1.0" }
 epistat-stats = { path = "../epistat-stats", version = "0.3.0" }
 rayon = "1.10"
+serde = { version = "1.0.200", features = ["derive"], optional = true }
 thiserror = "2"
 
 [dev-dependencies]

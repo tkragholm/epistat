@@ -245,6 +245,7 @@ pub mod aalen_johansen;
 pub mod absrisk;
 pub mod aipw;
 pub mod apc;
+mod bind;
 #[cfg(feature = "arrow")]
 pub mod arrow;
 pub mod casecohort;
@@ -303,7 +304,7 @@ pub use epistat_linalg::{Mat, MatRef};
 pub use error::{Error, Result};
 pub use surv::{
     AnyOutcome, Cause, Followup, IntervalCensored, IntervalDataBuilder, IntervalKind, IntervalSurv,
-    Levels, Outcome, OutcomeKind, Surv, SurvBuf, SurvBufBuilder, SurvData, SurvDataBuilder,
+    FollowupSurv, Levels, Outcome, OutcomeKind, Surv, SurvBuf, SurvBufBuilder, SurvData, SurvDataBuilder,
     UsedRows,
 };
 
