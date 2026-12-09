@@ -60,15 +60,14 @@
 //! | `ppoints(n)`, `qqnorm(y)`, `qqline(y)` | `quantile_plot::ppoints(n)`, `qqnorm(&y)`, `qqline(&y)` |
 //! | `mean(x)`, `sd(x)` | `moments::mean_sd(&x, moments::Divisor::NMinusOne)` |
 //! | `mean(x, trim = 0.2)`, `WRS2::trimse(x, 0.2)` | `trimmed::trimmed_mean(&x, 0.2)?`, its `estimate` and `se` |
-//! | `t.test(x, y)`, `t.test(x, y, var.equal = TRUE)` | `ttest::two_sample(&x, &y, Variance::Welch, ...)`, `Variance::Pooled` |
-//! | `t.test(x, y, paired = TRUE)`, `t.test(x, mu = 5)` | `ttest::paired(&x, &y, ...)`, `ttest::one_sample(&x, ...)` |
+//! | `t.test(x, y)`, `t.test(x, y, var.equal = TRUE)` | `TTest::new().two_sample(&x, &y)?`, `TTest::new().variance(Variance::Pooled)` |
+//! | `t.test(x, y, paired = TRUE)`, `t.test(x, mu = 5)` | `TTest::new().paired(&x, &y)?`, `TTest::new().mu(5.0).one_sample(&x)?` |
 //!
 //! The distribution functions return NaN for a parameter outside the domain,
 //! as R's do; every other function reports an undefined result as `None` and
 //! invalid input as an [`Error`].
 //!
-//! The modules `normal`, `gamma`, `student` and `poisson` are deprecated
-//! forwarders to [`dist`]. Covariate balance, decompositions, E-values,
+//! Covariate balance, decompositions, E-values,
 //! Rosenbaum bounds, the signed rank distribution and standardisation are in
 //! `epistat-epi`.
 #![warn(missing_docs)]
@@ -79,16 +78,12 @@ pub mod cut;
 pub mod density;
 pub mod dist;
 mod error;
-pub mod gamma;
 pub mod likelihood;
 pub mod logistic;
 pub mod mcmc;
 pub mod moments;
-pub mod normal;
-pub mod poisson;
 pub mod quantile;
 pub mod quantile_plot;
-pub mod student;
 pub mod sum;
 pub mod trimmed;
 pub mod ttest;
@@ -100,7 +95,7 @@ pub use wald::{coefficients, wald};
 
 // Types of other crates that the public signatures name, so that a caller
 // needs no second dependency, and no second version of one, to use them.
-pub use epistat_core::{Classify, Covariance, EffectScale, ErrorKind, InputError, VarianceKind};
+pub use epistat_core::{Classify, Concept, Covariance, EffectScale, ErrorKind, InputError, VarianceKind};
 
 /// The names a first program uses, for `use epistat_stats::prelude::*;`.
 ///

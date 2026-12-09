@@ -20,11 +20,17 @@ repository.workspace = true
 all-features = true
 rustdoc-args = ["--cfg", "docsrs"]
 
+[features]
+# Serialize and deserialize the test settings, for bindings that fill them
+# from a dictionary.
+serde = ["dep:serde", "epistat-core/serde", "epistat-optim/serde"]
+
 [dependencies]
 epistat-core = { path = "../epistat-core", version = "0.1.0" }
 epistat-optim = { path = "../epistat-optim", version = "0.2.0" }
 epistat-simd = { path = "../epistat-simd", version = "0.1.0" }
 rayon = "1.10"
+serde = { version = "1.0.200", features = ["derive"], optional = true }
 thiserror = "2"
 
 [dev-dependencies]

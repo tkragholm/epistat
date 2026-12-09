@@ -62,7 +62,7 @@
 //! 2. Satterthwaite FE. An approximate distribution of estimates of variance
 //!    components. Biometrics Bulletin. 1946;2(6):110-4.
 
-use epistat_core::{Estimate, Extensible, InputError, Interval, Level, Reference, Scale, Test};
+use epistat_core::{Estimate, InputError, Interval, Level, Reference, Scale, Test};
 
 use crate::Error;
 use crate::dist::t;
@@ -71,6 +71,8 @@ use crate::sum::lanes;
 /// The alternative hypothesis of a test of one parameter. The three are all
 /// there are, so the enum is exhaustive.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum Alternative {
     /// The parameter is above its null value.
     Greater,
@@ -84,6 +86,8 @@ pub enum Alternative {
 /// The variance of a two-sample test.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum Variance {
     /// Welch's separate variances with Satterthwaite's degrees of freedom,
     /// R's default `var.equal = FALSE`.
@@ -93,38 +97,49 @@ pub enum Variance {
     Pooled,
 }
 
-/// The options of a t-test.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct TTestOptions {
-    /// The mean, or difference of means, under the null hypothesis, R's
-    /// `mu`. Default 0.
-    pub null: f64,
-    /// The alternative hypothesis. Default two-sided.
-    pub alternative: Alternative,
-    /// The confidence level of the interval. Default 95%.
-    pub level: Level,
-    #[doc(hidden)]
-    pub _extensible: Extensible,
+epistat_core::spec! {
+    /// Student's t-test, as R's `t.test`: one sample, paired, or two samples.
+    ///
+    /// ```
+    /// use epistat_stats::ttest::{TTest, Variance};
+    ///
+    /// let x = [5.1, 4.9, 5.6, 5.8, 6.0, 5.3];
+    /// let y = [4.2, 4.8, 4.4, 5.0, 4.1];
+    /// let welch = TTest::new().two_sample(&x, &y)?;
+    /// let pooled = TTest::new().variance(Variance::Pooled).two_sample(&x, &y)?;
+    /// assert_eq!(pooled.test.df, Some(9.0));
+    /// assert!(welch.test.df.unwrap() < 9.0);
+    /// # Ok::<(), epistat_stats::Error>(())
+    /// ```
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    pub struct TTest {
+        optional {
+            /// The mean, or difference of means, under the null hypothesis.
+            /// Default 0.
+            mu / get_mu: f64 = 0.0, r "mu";
+            /// The alternative hypothesis. Default two-sided.
+            alternative / get_alternative: Alternative = Alternative::TwoSided, r "alternative";
+            /// The confidence level of the interval. Default 95%.
+            level / get_level: Level = Level::P95, r "conf.level";
+            /// The variance of a two-sample test. Default Welch's.
+            variance / get_variance: Variance = Variance::Welch, r "var.equal";
+        }
+    }
 }
 
-impl Default for TTestOptions {
+impl Default for TTest {
     fn default() -> Self {
-        Self {
-            null: 0.0,
-            alternative: Alternative::TwoSided,
-            level: Level::P95,
-            _extensible: Extensible::NEW,
-        }
+        Self::new()
     }
 }
 
 /// The result of a t-test.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct TTest {
+pub struct TTestResult {
     /// The mean, the difference of means `x - y` or the mean of the paired
     /// differences, with its standard error, its interval under the
-    /// alternative and the p-value of [`TTest::test`].
+    /// alternative and the p-value of [`TTestResult::test`].
     pub estimate: Estimate,
     /// The t statistic, its degrees of freedom and its p-value.
     pub test: Test,
@@ -133,159 +148,145 @@ pub struct TTest {
     pub means: Option<(f64, f64)>,
 }
 
-/// The one-sample t-test of the mean of `x`, as `t.test(x, mu = null)`; see
-/// the [module](self).
-///
-/// ```
-/// use epistat_stats::ttest::{TTestOptions, one_sample};
-///
-/// let x = [5.1, 4.9, 5.6, 5.8, 6.0, 5.3, 4.7, 5.5];
-/// let result = one_sample(&x, TTestOptions { null: 5.0, ..TTestOptions::default() })?;
-/// assert_eq!(result.test.df, Some(7.0));
-/// assert!(result.estimate.interval.unwrap().contains(5.3625) == Some(true));
-/// # Ok::<(), epistat_stats::Error>(())
-/// ```
-///
-/// # Errors
-///
-/// [`Error::Input`] for fewer than two values, a value that is NaN or
-/// infinite, or a null value that is not finite; [`Error::Constant`] for
-/// essentially constant values.
-pub fn one_sample(x: &[f64], options: TTestOptions) -> Result<TTest, Error> {
-    check_null(options.null)?;
-    let (m, v) = sample("x", x, 2)?;
-    one_sample_of(m, v, x.len(), options)
+impl TTest {
+    /// The one-sample t-test of the mean of `x`, as `t.test(x, mu = mu)`;
+    /// see the [module](self).
+    ///
+    /// ```
+    /// use epistat_stats::ttest::TTest;
+    ///
+    /// let x = [5.1, 4.9, 5.6, 5.8, 6.0, 5.3, 4.7, 5.5];
+    /// let result = TTest::new().mu(5.0).one_sample(&x)?;
+    /// assert_eq!(result.test.df, Some(7.0));
+    /// assert!(result.estimate.interval.unwrap().contains(5.3625) == Some(true));
+    /// # Ok::<(), epistat_stats::Error>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Input`] for fewer than two values, a value that is NaN or
+    /// infinite, or a null value that is not finite; [`Error::Constant`] for
+    /// essentially constant values.
+    pub fn one_sample(&self, x: &[f64]) -> Result<TTestResult, Error> {
+        check_null(self.mu)?;
+        let (m, v) = sample("x", x, 2)?;
+        one_sample_of(m, v, x.len(), self)
+    }
+
+    /// The paired t-test of the differences `x_i - y_i`, as
+    /// `t.test(x, y, paired = TRUE, mu = mu)`; see the [module](self).
+    ///
+    /// ```
+    /// use epistat_stats::ttest::TTest;
+    ///
+    /// let before = [140.0, 152.0, 138.0, 147.0, 160.0, 155.0];
+    /// let after = [135.0, 150.0, 136.0, 141.0, 152.0, 151.0];
+    /// let result = TTest::new().paired(&before, &after)?;
+    /// assert!((result.estimate.estimate - 4.5).abs() < 1e-12);
+    /// # Ok::<(), epistat_stats::Error>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Input`] when `x` and `y` differ in length, and those of
+    /// [`TTest::one_sample`] for the differences.
+    pub fn paired(&self, x: &[f64], y: &[f64]) -> Result<TTestResult, Error> {
+        if x.len() != y.len() {
+            return Err(InputError::Length {
+                what: "y",
+                expected: x.len(),
+                found: y.len(),
+            }
+            .into());
+        }
+        // The differences are formed where they are summed. A sum that is not
+        // finite sends the columns, then the differences, through the checks
+        // of the values in the order the errors are reported.
+        let total = lanes::sum_map2(x, y, |a, b| a - b);
+        let checked = total.is_finite();
+        if !checked {
+            finite("x", x)?;
+            finite("y", y)?;
+        }
+        check_null(self.mu)?;
+        if !checked && let Some(row) = x.iter().zip(y).position(|(a, b)| !(a - b).is_finite()) {
+            return Err(InputError::NotFinite {
+                what: "x",
+                row,
+                column: None,
+            }
+            .into());
+        }
+        least("x", x.len(), 2)?;
+        let (m, v) = mean_variance(total, x.len(), |m| {
+            lanes::sum_map2(x, y, |a, b| {
+                let d = a - b;
+                (d - m) * (d - m)
+            })
+        });
+        one_sample_of(m, v, x.len(), self)
+    }
+
+    /// The two-sample t-test of the difference of the means of `x` and `y`,
+    /// as `t.test(x, y, var.equal = ..., mu = mu)`, with the variance of
+    /// [`TTest::variance`]; see the [module](self).
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Input`] for a value that is NaN or infinite, a null value
+    /// that is not finite, and too few values: two in each group for Welch's
+    /// test, and one in each and three in all for the pooled test;
+    /// [`Error::Constant`] for essentially constant values.
+    pub fn two_sample(&self, x: &[f64], y: &[f64]) -> Result<TTestResult, Error> {
+        check_null(self.mu)?;
+        let least = match self.variance {
+            Variance::Welch => 2,
+            Variance::Pooled => 1,
+        };
+        let (mx, vx) = sample("x", x, least)?;
+        let (my, vy) = sample("y", y, least)?;
+        let (nx, ny) = (x.len() as f64, y.len() as f64);
+        let (se, df) = match self.variance {
+            Variance::Welch => {
+                let (ax, ay) = (vx / nx, vy / ny);
+                let se2 = ax + ay;
+                (
+                    se2.sqrt(),
+                    se2 * se2 / (ax * ax / (nx - 1.0) + ay * ay / (ny - 1.0)),
+                )
+            }
+            Variance::Pooled => {
+                if x.len() + y.len() < 3 {
+                    return Err(InputError::Length {
+                        what: "x and y together",
+                        expected: 3,
+                        found: x.len() + y.len(),
+                    }
+                    .into());
+                }
+                let df = nx + ny - 2.0;
+                let mut pooled = 0.0;
+                if x.len() > 1 {
+                    pooled += (nx - 1.0) * vx;
+                }
+                if y.len() > 1 {
+                    pooled += (ny - 1.0) * vy;
+                }
+                pooled /= df;
+                ((pooled * (1.0 / nx + 1.0 / ny)).sqrt(), df)
+            }
+        };
+        constant(se, mx.abs().max(my.abs()))?;
+        Ok(finish(mx - my, se, df, Some((mx, my)), self))
+    }
 }
 
 /// The one-sample test of `n` values with mean `m` and variance `v`.
-fn one_sample_of(m: f64, v: f64, n: usize, options: TTestOptions) -> Result<TTest, Error> {
+fn one_sample_of(m: f64, v: f64, n: usize, options: &TTest) -> Result<TTestResult, Error> {
     let n = n as f64;
     let se = (v / n).sqrt();
     constant(se, m.abs())?;
     Ok(finish(m, se, n - 1.0, None, options))
-}
-
-/// The paired t-test of the differences `x_i - y_i`, as
-/// `t.test(x, y, paired = TRUE, mu = null)`; see the [module](self).
-///
-/// ```
-/// use epistat_stats::ttest::{TTestOptions, paired};
-///
-/// let before = [140.0, 152.0, 138.0, 147.0, 160.0, 155.0];
-/// let after = [135.0, 150.0, 136.0, 141.0, 152.0, 151.0];
-/// let result = paired(&before, &after, TTestOptions::default())?;
-/// assert!((result.estimate.estimate - 4.5).abs() < 1e-12);
-/// # Ok::<(), epistat_stats::Error>(())
-/// ```
-///
-/// # Errors
-///
-/// [`Error::Input`] when `x` and `y` differ in length, and those of
-/// [`one_sample`] for the differences.
-pub fn paired(x: &[f64], y: &[f64], options: TTestOptions) -> Result<TTest, Error> {
-    if x.len() != y.len() {
-        return Err(InputError::Length {
-            what: "y",
-            expected: x.len(),
-            found: y.len(),
-        }
-        .into());
-    }
-    // The differences are formed where they are summed. A sum that is not
-    // finite sends the columns, then the differences, through the checks of
-    // the values in the order the errors are reported.
-    let total = lanes::sum_map2(x, y, |a, b| a - b);
-    let checked = total.is_finite();
-    if !checked {
-        finite("x", x)?;
-        finite("y", y)?;
-    }
-    check_null(options.null)?;
-    if !checked && let Some(row) = x.iter().zip(y).position(|(a, b)| !(a - b).is_finite()) {
-        return Err(InputError::NotFinite {
-            what: "x",
-            row,
-            column: None,
-        }
-        .into());
-    }
-    least("x", x.len(), 2)?;
-    let (m, v) = mean_variance(total, x.len(), |m| {
-        lanes::sum_map2(x, y, |a, b| {
-            let d = a - b;
-            (d - m) * (d - m)
-        })
-    });
-    one_sample_of(m, v, x.len(), options)
-}
-
-/// The two-sample t-test of the difference of the means of `x` and `y`, as
-/// `t.test(x, y, var.equal = ..., mu = null)`; see the [module](self).
-///
-/// ```
-/// use epistat_stats::ttest::{TTestOptions, Variance, two_sample};
-///
-/// let x = [5.1, 4.9, 5.6, 5.8, 6.0, 5.3];
-/// let y = [4.2, 4.8, 4.4, 5.0, 4.1];
-/// let welch = two_sample(&x, &y, Variance::Welch, TTestOptions::default())?;
-/// let pooled = two_sample(&x, &y, Variance::Pooled, TTestOptions::default())?;
-/// assert_eq!(pooled.test.df, Some(9.0));
-/// assert!(welch.test.df.unwrap() < 9.0);
-/// # Ok::<(), epistat_stats::Error>(())
-/// ```
-///
-/// # Errors
-///
-/// [`Error::Input`] for a value that is NaN or infinite, a null value that is
-/// not finite, and too few values: two in each group for Welch's test, and
-/// one in each and three in all for the pooled test; [`Error::Constant`]
-/// for essentially constant values.
-pub fn two_sample(
-    x: &[f64],
-    y: &[f64],
-    variance: Variance,
-    options: TTestOptions,
-) -> Result<TTest, Error> {
-    check_null(options.null)?;
-    let least = match variance {
-        Variance::Welch => 2,
-        Variance::Pooled => 1,
-    };
-    let (mx, vx) = sample("x", x, least)?;
-    let (my, vy) = sample("y", y, least)?;
-    let (nx, ny) = (x.len() as f64, y.len() as f64);
-    let (se, df) = match variance {
-        Variance::Welch => {
-            let (ax, ay) = (vx / nx, vy / ny);
-            let se2 = ax + ay;
-            (
-                se2.sqrt(),
-                se2 * se2 / (ax * ax / (nx - 1.0) + ay * ay / (ny - 1.0)),
-            )
-        }
-        Variance::Pooled => {
-            if x.len() + y.len() < 3 {
-                return Err(InputError::Length {
-                    what: "x and y together",
-                    expected: 3,
-                    found: x.len() + y.len(),
-                }
-                .into());
-            }
-            let df = nx + ny - 2.0;
-            let mut pooled = 0.0;
-            if x.len() > 1 {
-                pooled += (nx - 1.0) * vx;
-            }
-            if y.len() > 1 {
-                pooled += (ny - 1.0) * vy;
-            }
-            pooled /= df;
-            ((pooled * (1.0 / nx + 1.0 / ny)).sqrt(), df)
-        }
-    };
-    constant(se, mx.abs().max(my.abs()))?;
-    Ok(finish(mx - my, se, df, Some((mx, my)), options))
 }
 
 /// The mean and variance of `values`, with at least `at_least` of them; the
@@ -343,13 +344,13 @@ fn finite(what: &'static str, values: &[f64]) -> Result<(), Error> {
     }
 }
 
-fn check_null(null: f64) -> Result<(), Error> {
-    if null.is_finite() {
+fn check_null(mu: f64) -> Result<(), Error> {
+    if mu.is_finite() {
         Ok(())
     } else {
         Err(InputError::Domain {
-            what: "null",
-            value: null,
+            what: "mu",
+            value: mu,
             domain: "finite",
             row: None,
         }
@@ -371,8 +372,8 @@ fn constant(se: f64, scale: f64) -> Result<(), Error> {
 
 /// The test of the estimate `d` with standard error `se` on `df` degrees of
 /// freedom.
-fn finish(d: f64, se: f64, df: f64, means: Option<(f64, f64)>, options: TTestOptions) -> TTest {
-    let statistic = (d - options.null) / se;
+fn finish(d: f64, se: f64, df: f64, means: Option<(f64, f64)>, options: &TTest) -> TTestResult {
+    let statistic = (d - options.mu) / se;
     let c = options.level.confidence_value();
     let (p, lower, upper) = match options.alternative {
         Alternative::TwoSided => {
@@ -394,7 +395,7 @@ fn finish(d: f64, se: f64, df: f64, means: Option<(f64, f64)>, options: TTestOpt
             Some(d + t::quantile(c, df) * se),
         ),
     };
-    TTest {
+    TTestResult {
         estimate: Estimate::new(
             d,
             Some(se),

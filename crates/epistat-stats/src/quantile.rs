@@ -488,16 +488,6 @@ fn interpolated(values: &[f64], ends: Option<&[f64]>, p: f64) -> f64 {
     at(lower) * (1.0 - fraction) + at(upper) * fraction
 }
 
-/// The order statistic nearest to position `p (n - 1)`.
-#[doc(hidden)]
-#[deprecated(
-    since = "0.3.0",
-    note = "use `epistat_stats::compat::rounded_rank`; removed in 0.4.0"
-)]
-#[must_use]
-pub fn rounded_rank(sorted: &[f64], p: f64) -> Option<f64> {
-    crate::compat::rounded_rank(sorted, p)
-}
 
 fn has_nan(sample: &[f64]) -> bool {
     sample.iter().any(|v| v.is_nan())

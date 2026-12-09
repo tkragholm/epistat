@@ -98,7 +98,7 @@
 //!    2005. Section 3.4.
 
 use epistat_core::{InputError, check};
-use epistat_optim::root::{Bisection, bisect};
+use epistat_optim::root::Bisection;
 use epistat_simd::math;
 
 use crate::Error;
@@ -290,7 +290,9 @@ fn sheather_jones(values: &[f64]) -> Result<f64, Error> {
         }
         tries += 1;
     }
-    let root = bisect(equation, lower, upper, &Bisection::default()).map_err(|_| sparse)?;
+    let root = Bisection::new()
+        .solve(equation, lower, upper)
+        .map_err(|_| sparse)?;
     Ok(root.x)
 }
 

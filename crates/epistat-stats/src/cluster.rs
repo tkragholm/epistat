@@ -58,11 +58,6 @@ pub enum KMeansAlgorithm {
     HartiganWong,
 }
 
-/// The error of [`kmeans`] before 0.3.0.
-#[doc(hidden)]
-#[deprecated(since = "0.3.0", note = "use `epistat_stats::Error`; removed in 0.4.0")]
-pub type KMeansError = Error;
-
 /// A partition into clusters.
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]

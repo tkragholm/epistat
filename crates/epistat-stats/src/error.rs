@@ -1,11 +1,12 @@
 //! The error of every fallible function in the crate.
 
-use epistat_core::{Classify, ErrorKind, InputError};
+use epistat_core::{Classify, Concept, InputError, WeightKind};
 
 /// Why a function of this crate could not give a result.
 ///
 /// Invalid input is [`Error::Input`], with the same variants and messages as
-/// in every epistat crate. The distribution functions of [`crate::dist`] do
+/// in every epistat crate. The code of each other variant, a core
+/// [`Concept`], is given in its documentation. The distribution functions of [`crate::dist`] do
 /// not fail: they return NaN for a parameter outside the domain.
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, thiserror::Error)]
@@ -13,14 +14,14 @@ pub enum Error {
     /// The input cannot be used.
     #[error(transparent)]
     Input(#[from] InputError),
-    /// `stats.empty_cluster`: a cluster of a k-means partition lost all its
+    /// `fit.undefined`: a cluster of a k-means partition lost all its
     /// points, where R's `kmeans()` stops with "empty cluster".
     #[error("cluster {cluster} is empty")]
     EmptyCluster {
         /// The cluster.
         cluster: usize,
     },
-    /// `stats.fixed_point_rounding`: the rounding of a fixed-point sum to
+    /// `input.domain`: the rounding of a fixed-point sum to
     /// `places` decimals could take more than `1e-12` of the magnitude of its
     /// terms, which are too small for the decimals kept.
     #[error(
@@ -35,21 +36,21 @@ pub enum Error {
         /// The sum of the magnitudes of the terms, rounded as they are.
         magnitude: f64,
     },
-    /// `stats.fixed_point_overflow`: a term or the total of a fixed-point sum
+    /// `input.domain`: a term or the total of a fixed-point sum
     /// to `places` decimals has a magnitude of `10^(38 - places)` or more.
     #[error("a term or the total is too large for a sum to {places} decimals")]
     FixedPointOverflow {
         /// The decimals each term is rounded to.
         places: u32,
     },
-    /// `stats.fixed_point_not_finite`: a term of a fixed-point sum to `places`
+    /// `input.not_finite`: a term of a fixed-point sum to `places`
     /// decimals is NaN or infinite.
     #[error("a term of a sum to {places} decimals is NaN or infinite")]
     FixedPointNotFinite {
         /// The decimals each term is rounded to.
         places: u32,
     },
-    /// `stats.non_positive_divisor`: the divisor `what` is zero or negative,
+    /// `fit.undefined`: the divisor `what` is zero or negative,
     /// as the divisor `W - sum(w^2) / W` of a weighted variance is when one
     /// row carries all the weight.
     #[error("{what} is not positive")]
@@ -57,38 +58,41 @@ pub enum Error {
         /// The divisor.
         what: &'static str,
     },
-    /// `stats.constant`: the values of `what` are essentially constant, so
+    /// `fit.undefined`: the values of `what` are essentially constant, so
     /// that a statistic would divide by a rounding error.
     #[error("{what} are essentially constant")]
     Constant {
         /// The values.
         what: &'static str,
     },
+    /// `unsupported.option`: `what` is not defined for weights of this
+    /// kind, as the weighted variance for sampling weights.
+    #[error("{what} is not defined for {kind:?} weights")]
+    UnsupportedWeights {
+        /// The quantity asked for.
+        what: &'static str,
+        /// The kind of the weights given.
+        kind: WeightKind,
+    },
 }
 
 impl Classify for Error {
-    fn kind(&self) -> ErrorKind {
+    fn code(&self) -> Concept {
         match self {
-            Self::Input(e) => e.kind(),
-            Self::EmptyCluster { .. }
-            | Self::FixedPointRounding { .. }
-            | Self::FixedPointOverflow { .. }
-            | Self::FixedPointNotFinite { .. }
-            | Self::NonPositiveDivisor { .. }
-            | Self::Constant { .. } => ErrorKind::Numerical,
+            Self::Input(e) => e.code(),
+            Self::FixedPointRounding { .. } | Self::FixedPointOverflow { .. } => Concept::Domain,
+            Self::FixedPointNotFinite { .. } => Concept::NotFinite,
+            Self::EmptyCluster { .. } | Self::NonPositiveDivisor { .. } | Self::Constant { .. } => {
+                Concept::Undefined
+            }
+            Self::UnsupportedWeights { .. } => Concept::UnsupportedOption,
         }
     }
 
-    fn code(&self) -> &'static str {
-        match self {
-            Self::Input(e) => e.code(),
-            Self::EmptyCluster { .. } => "stats.empty_cluster",
-            Self::FixedPointRounding { .. } => "stats.fixed_point_rounding",
-            Self::FixedPointOverflow { .. } => "stats.fixed_point_overflow",
-            Self::FixedPointNotFinite { .. } => "stats.fixed_point_not_finite",
-            Self::NonPositiveDivisor { .. } => "stats.non_positive_divisor",
-            Self::Constant { .. } => "stats.constant",
-        }
+    /// `"epistat-stats"`: the input was checked here, whichever crate defines
+    /// its error type.
+    fn origin(&self) -> &'static str {
+        "epistat-stats"
     }
 }
 
