@@ -3,41 +3,68 @@
 //!
 //! # Algorithm
 //!
-//! With case weights `w`, the weight at risk at the event time `t_l` of a
-//! group is `Y_l`, the sum of `w` over the rows with `start < t_l <= stop`, and
-//! the weight of events is `d_l`. The curve is `S(t) = prod_{t_l <= t} (1 -
-//! d_l / Y_l)`, which is `survfit` with weights. Then
+//! The estimand is the survival function $S(t)$ of the population reweighted by
+//! the weights, the marginal survival of each group, and the risks $1 - S(t)$
+//! and their difference and ratio.
 //!
-//! ```text
-//! log S(t) = sum_{t_l <= t} log(Y_l - d_l) - log Y_l.
-//! ```
+//! With case weights $w$, the weight at risk at the event time $t_l$ of a
+//! group is $Y_l$, the sum of $w$ over the rows with
+//! $\text{start} < t_l \le \text{stop}$, and
+//! the weight of events is $d_l$. The curve is
 //!
-//! Its derivative with respect to the weight of one row (start `s`, stop `u`,
-//! event indicator `delta`) is
+//! $$
+//! S(t) = \prod_{t_l \le t} \Bigl( 1 - \frac{d_l}{Y_l} \Bigr),
+//! $$
 //!
-//! ```text
-//! phi(t) = delta p(u) 1(u <= t) + 1(s < t) (G(min(u, t)) - G(s)),
-//! p_l = -1 / (Y_l - d_l),   g_l = d_l / (Y_l (Y_l - d_l)),   G(x) = sum_{t_l <= x} g_l.
-//! ```
+//! which is `survfit` with weights. Then
 //!
-//! This is the infinitesimal jackknife of Reid (1981) and Therneau and
-//! Grambsch (2000, section 2.9), which `survfit(robust = TRUE)` uses. The
-//! influence of a unit is `sum of w phi` over its rows, and the variance of
-//! the curve with the weights taken as known is `S(t)^2` times the sum over
-//! units of the square of the influence of `log S`. A unit is a cluster, a
-//! subject or a row, in that order of preference.
+//! $$
+//! \log S(t) = \sum_{t_l \le t} \bigl( \log (Y_l - d_l) - \log Y_l \bigr).
+//! $$
+//!
+//! Its derivative with respect to the weight of one row (start $s$, stop $u$,
+//! event indicator $\delta$) is
+//!
+//! $$
+//! \phi(t) = \delta \thinspace p(u) \thinspace \mathbf{1}(u \le t) + \mathbf{1}(s < t) \bigl( G(\min(u, t)) - G(s) \bigr),
+//! $$
+//!
+//! with
+//!
+//! $$
+//! p_l = -\frac{1}{Y_l - d_l}, \qquad g_l = \frac{d_l}{Y_l (Y_l - d_l)}, \qquad
+//! G(x) = \sum_{t_l \le x} g_l,
+//! $$
+//!
+//! and $p(u) = p_l$ at the event time $t_l = u$.
+//! This is the infinitesimal jackknife of Reid \[1\] and Therneau and
+//! Grambsch \[2\], section 2.9, which `survfit(robust = TRUE)` uses. The
+//! influence of a unit is $\sum_k w_k \phi_k$ over its rows, and the variance of
+//! the curve with the weights taken as known is
+//!
+//! $$
+//! \widehat{\operatorname{Var}}\bigl(S(t)\bigr) = S(t)^2 \sum_u \bigl( \operatorname{IF} _u \log S(t) \bigr)^2,
+//! $$
+//!
+//! the sum over units of the square of the influence of $\log S$. A unit is a
+//! cluster, a subject or a row, in that order of preference.
 //!
 //! [`estimate`] adds the estimation of the propensity weights. The curve
-//! depends on the parameters `theta` of the weights through
-//! `d log S / d theta = sum over rows of phi (d w / d theta)`, and the
-//! parameters have the influence `-A^-1 psi_u` of the unit (see the
-//! [module documentation of `weighting`](super)). The influence of `log S` is
+//! depends on the parameters $\theta$ of the weights through
+//!
+//! $$
+//! \frac{\partial \log S}{\partial \theta} = \sum_k \phi_k \frac{\partial w_k}{\partial \theta},
+//! $$
+//!
+//! over the rows $k$, and the
+//! parameters have the influence $-A^{-1} \psi_u$ of the unit (see the
+//! [module documentation of `weighting`](super)). The influence of $\log S$ is
 //! the sum of the two, and the variance is formed from it. Covariances between
 //! the curves of different groups are formed from the same influences, so a
 //! contrast between arms has its own standard error.
 //!
 //! The curves are evaluated at the times asked for, which keeps the work at
-//! `O(n log m)` per time and the memory at one value per unit.
+//! $O(n \log m)$ per time and the memory at one value per unit.
 //!
 //! # Edge cases
 //!
@@ -48,10 +75,10 @@
 //!
 //! # References
 //!
-//! Reid N. Influence functions for censored data. Ann Stat 1981;9(1):78-92.
-//! Therneau TM, Grambsch PM. Modeling Survival Data. Springer 2000, section 2.9.
-//! Cole SR, Hernan MA. Adjusted survival curves with inverse probability
-//! weights. Comput Methods Programs Biomed 2004;75(1):45-49.
+//! 1. Reid N. Influence functions for censored data. Ann Stat 1981;9(1):78-92.
+//! 2. Therneau TM, Grambsch PM. Modeling Survival Data. Springer 2000.
+//! 3. Cole SR, Hernan MA. Adjusted survival curves with inverse probability
+//!    weights. Comput Methods Programs Biomed 2004;75(1):45-49.
 
 use epistat_core::{Contrast, Covariance, Estimate, Level, Scale};
 use epistat_linalg::{Factor, Mat};
@@ -188,10 +215,10 @@ impl WeightedKm {
         Ok(wald(risk, self.se(group, time), level))
     }
 
-    /// The difference of the risks `(1 - S_group) - (1 - S_other)` at
+    /// The difference of the risks $(1 - S_{\text{group}}) - (1 - S_{\text{other}})$ at
     /// `times[time]`, with the standard errors of the difference that account
     /// for the estimation of the weights and that take them as known,
-    /// `sqrt(V_gg + V_hh - 2 V_gh)` from the covariances of the two curves,
+    /// $\sqrt{V_{gg} + V_{hh} - 2 V_{gh}}$ from the covariances of the two curves,
     /// and normal intervals at `level` with the p-values of no difference.
     /// `group` and `other` are the caller's codes, entries of `groups`, such as the treated and
     /// the control arm.
@@ -248,14 +275,14 @@ impl WeightedKm {
 
     /// The risks `1 - S` of `group` and `other` (the caller's codes, entries of
     /// `groups`, such as the treated and the control arm) at `times[time]`, their difference
-    /// `risk_group - risk_other` and their ratio `risk_group / risk_other`,
+    /// $r_g - r_h$ and their ratio $r_g / r_h$ for the risks $r_g$ of `group` and $r_h$ of `other`,
     /// with standard errors that account for the estimation of the weights
     /// and normal intervals at `level`.
     ///
-    /// The difference has the variance `w' V w` of the covariance `V` of the
-    /// two curves at the time, `w = (1, -1)` on the two groups
+    /// The difference has the variance $c^\top V c$ of the covariance $V$ of the
+    /// two curves at the time, $c = (1, -1)$ on the two groups
     /// ([`Covariance::quadratic`]). The ratio has the delta-method variance of
-    /// its logarithm, `V_gg / r_g^2 + V_hh / r_h^2 - 2 V_gh / (r_g r_h)`, and
+    /// its logarithm, $V_{gg} / r_g^2 + V_{hh} / r_h^2 - 2 V_{gh} / (r_g r_h)$, and
     /// its interval and p-value are formed on the log scale
     /// ([`Scale::Log`]). The ratio is `None` when the risk of `other` is 0; a
     /// standard error is `None` where a covariance it needs is.
@@ -499,7 +526,7 @@ fn estimate_known_core(data: &SurvData<'_>, times: &[f64], opts: &KmOptions) -> 
 struct Group {
     label: u32,
     events: Vec<f64>,
-    /// `p_l` and the prefix sums of `g_l`, one more entry than events.
+    /// $p_l$ and the prefix sums of $g_l$, one more entry than events.
     p: Vec<f64>,
     gsum: Vec<f64>,
     /// First event index at which the risk set is exhausted.
