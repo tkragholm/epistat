@@ -4,9 +4,9 @@
 //!
 //! # Algorithm
 //!
-//! Row `i` has an outcome `y_i`, regressors `x_i1, ..., x_ik`, a weight
-//! `w_i >= 0`, a group `f(i)` whose effect is absorbed, and a cluster `g(i)`
-//! that the bootstrap draws. For a linear probability model of a binary `y`
+//! Row $i$ has an outcome $y_i$, regressors $x_{i1}, \dots, x_{ik}$, a weight
+//! $w_i \ge 0$, a group $f(i)$ whose effect is absorbed, and a cluster $g(i)$
+//! that the bootstrap draws. For a linear probability model of a binary $y$
 //! with a fixed effect per family and the family as the cluster, this is the
 //! within-family (sibling) estimator of a risk difference.
 //!
@@ -14,58 +14,69 @@
 //! intercept. With [`Centre::Sample`] every row is in one group, which is the
 //! same model with one common intercept, fitted to the same rows and bootstrap.
 //!
-//! Each column `v` (the regressors and the outcome) is centred at its
+//! Each column $v$ (the regressors and the outcome) is centred at its
 //! weighted group mean,
 //!
-//! ```text
-//! v~_i = v_i - S_f(v) / S_f(1),      S_f(v) = sum_{j in f} w_j v_j,
-//! ```
+//! $$
+//! \tilde v_i = v_i - S_{f(i)}(v) / S_{f(i)}(1), \qquad S_f(v) = \sum_{j \in f} w_j v_j,
+//! $$
 //!
 //! and the coefficients solve the normal equations of the centred columns,
 //! which give the coefficients of the model with group effects by the
 //! Frisch-Waugh-Lovell theorem \[1\]:
 //!
-//! ```text
-//! A b = c,      A_ab = sum_i (w_i x~_ia) x~_ib,      c_a = sum_i (w_i x~_ia) y~_i.
-//! ```
+//! $$
+//! A b = c, \qquad A_{ab} = \sum_i (w_i \tilde x_{ia}) \tilde x_{ib}, \qquad
+//! c_a = \sum_i (w_i \tilde x_{ia}) \tilde y_i.
+//! $$
 //!
-//! The products are rounded as written, `w x~_a` first, with `a` the earlier
-//! regressor of the pair. A group of one row has every `v~` zero and
+//! The products are rounded as written, $w \tilde x_a$ first, with $a$ the earlier
+//! regressor of the pair. A group of one row has every $\tilde v$ zero and
 //! contributes nothing. The system is solved by
 //! [`epistat_linalg::small::solve_dropping_aliased`], which leaves out a
 //! regressor whose pivot, given the regressors kept before it, is at most
-//! [`Within::tolerance`] times `max(A_aa, 1)`; its coefficient is `None`. The
+//! [`Within::tolerance`] times $\max(A_{aa}, 1)$; its coefficient is `None`. The
 //! first [`Within::always_keep`] regressors are not tested, and when one of
 //! them fails the test every coefficient is `None`.
 //!
 //! ## Sums
 //!
-//! The group sums `S_f` and the point's `A` and `c` are fixed-point sums
+//! The group sums $S_f$ and the point's $A$ and $c$ are fixed-point sums
 //! ([`FixedPoint`]): each term is rounded to [`Within::decimals`] decimals and the
 //! terms are added exactly, so the point estimate does not depend on the order
 //! of the rows. A column with large values needs few enough decimals that the
-//! scaled total stays below `10^38`.
+//! scaled total stays below $10^{38}$.
 //!
 //! ## Bootstrap
 //!
-//! Replicate `r` of the pairs cluster bootstrap \[2\]\[3\] draws `G` of the `G`
+//! Replicate $r$ of the pairs cluster bootstrap \[2\]\[3\] draws $G$ of the $G$
 //! clusters with replacement, by [`epistat_inference::bootstrap::cluster_totals`]
 //! with `replicate_seed(seed, r)`. The centring is not repeated: every
 //! replicate reads the centred columns of the point fit, which under
 //! [`Centre::Groups`] are those of the replicate too, since a family drawn
-//! twice has the same mean in both copies. Each entry of `A` and `c` in the
+//! twice has the same mean in both copies. Each entry of $A$ and $c$ in the
 //! replicate is
 //!
-//! ```text
-//! A*_ab = sum_g k_g T_g(a, b),
-//! ```
+//! $$
+//! A^\ast_{ab} = \sum_g k_g T_g(a, b),
+//! $$
 //!
-//! with `k_g` the times cluster `g` is drawn and `T_g` the correctly rounded
+//! with $k_g$ the times cluster $g$ is drawn and $T_g$ the correctly rounded
 //! sum of the terms of its rows ([`epistat_stats::sum::exact_by_group`]). The
 //! replicate solves the same system with the same rule for aliased
 //! regressors. The point and a replicate that draws every cluster once can
 //! differ in the last bits, since the point's terms are rounded to fixed
 //! point first.
+//!
+//! The variance is the covariance of the draws $b^\ast_r$ over the $R^{\prime}$
+//! replicates in which every coefficient defined at the point is defined and
+//! finite,
+//!
+//! $$
+//! \hat V_{ab} = \frac{1}{R^{\prime} - 1} \sum_r (b^\ast_{ra} - \bar b^\ast_a)(b^\ast_{rb} - \bar b^\ast_b),
+//! $$
+//!
+//! and the intervals are Wald intervals from it, referred to the normal.
 //!
 //! # Determinism
 //!
@@ -525,7 +536,9 @@ impl WithinFit {
     /// The covariance of the draws over the replicates in which every
     /// coefficient that is defined at the point is defined and finite,
     ///
-    /// $$\hat V_{ab} = \frac{1}{R' - 1} \sum_r (b^*_{ra} - \bar b^*_a)(b^*_{rb} - \bar b^*_b),$$
+    /// $$
+    /// \hat V_{ab} = \frac{1}{R^{\prime} - 1} \sum_r (b^\ast_{ra} - \bar b^\ast_a)(b^\ast_{rb} - \bar b^\ast_b),
+    /// $$
     ///
     /// each sum added in replicate order. `None` for an aliased coefficient,
     /// and everywhere with fewer than two such replicates.
