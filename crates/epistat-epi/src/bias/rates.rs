@@ -3,32 +3,35 @@
 //! # Algorithm
 //!
 //! Exposure misclassification moves cases and person-time between the
-//! exposure groups. With sensitivity `Se_0` and specificity `Sp_0` of the
-//! exposure classification among the cases, and `Se_1` and `Sp_1` for the
-//! person-time, the true exposed cases and person-time are
+//! exposure groups. With sensitivity $\mathrm{Se}_0$ and specificity
+//! $\mathrm{Sp}_0$ of the exposure classification among the cases, and
+//! $\mathrm{Se}_1$ and $\mathrm{Sp}_1$ for the person-time, the true exposed
+//! cases and person-time are
 //!
-//! ```text
-//! A = ( a - (1 - Sp_0) (a + b) ) / ( Se_0 - (1 - Sp_0) ),      B = (a + b) - A
-//! C = ( c - (1 - Sp_1) (c + d) ) / ( Se_1 - (1 - Sp_1) ),      D = (c + d) - C
-//! ```
+//! $$
+//! \begin{aligned}
+//! A &= \frac{a - (1 - \mathrm{Sp}_0) (a + b)}{\mathrm{Se}_0 - (1 - \mathrm{Sp}_0)}, & B &= (a + b) - A, \cr
+//! C &= \frac{c - (1 - \mathrm{Sp}_1) (c + d)}{\mathrm{Se}_1 - (1 - \mathrm{Sp}_1)}, & D &= (c + d) - C,
+//! \end{aligned}
+//! $$
 //!
-//! with `a`, `b` the cases and `c`, `d` the person-time of the exposed and
+//! with $a$, $b$ the cases and $c$, $d$ the person-time of the exposed and
 //! unexposed, as `episensr::probsens_irr` corrects them \[1\]. The
-//! rate ratio is `(A / C) / (B / D)`. `probsens_irr` reports
-//! `(A / (A + C)) / (B / (B + D))` instead, which treats the person-time as
+//! rate ratio is $(A / C) / (B / D)$. `probsens_irr` reports
+//! $\bigl(A / (A + C)\bigr) / \bigl(B / (B + D)\bigr)$ instead, which treats the person-time as
 //! non-cases and is close to the rate ratio only when the cases are few
 //! beside the person-time.
 //!
 //! For the outcome, a validation study's positive predictive value and an
 //! assumed sensitivity give the true events of a group as the recorded times
-//! `PPV / Se`. The person-time is left as it is, which assumes that the
+//! $\mathrm{PPV} / \mathrm{Se}$. The person-time is left as it is, which assumes that the
 //! person-time a missed or a false event would move is small beside the
 //! total, as it is for a rare outcome.
 //!
 //! The probabilistic version draws the parameters as
 //! [`super::probabilistic_misclass`] does and, with random error, shifts the
-//! corrected log rate ratio by a standard normal draw times `sqrt(1 / a + 1 /
-//! b)`, the standard error of the observed log rate ratio. `probsens_irr`
+//! corrected log rate ratio by a standard normal draw times
+//! $\sqrt{1 / a + 1 / b}$, the standard error of the observed log rate ratio. `probsens_irr`
 //! takes the standard error from the exact binomial interval instead.
 //!
 //! # References

@@ -532,15 +532,16 @@ pub struct ExposureRecord {
 /// says, where the comparators are everyone not recorded as exposed and so
 /// hold the exposed that were missed.
 ///
-/// With `p` the share recorded as exposed and `Se` the sensitivity, the true
-/// share is `p / Se`. The comparators' risk is a mixture pulled toward that
-/// of the exposed, and the true difference is the observed one times
+/// With $p$ the share recorded as exposed and $\mathrm{Se}$ the sensitivity,
+/// the true share is $p / \mathrm{Se}$. The comparators' risk is a mixture
+/// pulled toward that of the exposed, and the true difference is the
+/// observed one times
 ///
-/// ```text
-/// (1 - p) / (1 - p / Se),
-/// ```
+/// $$
+/// \frac{1 - p}{1 - p / \mathrm{Se}},
+/// $$
 ///
-/// which is 1 at `Se = 1`. A true share of 1 or more fits no correction, and
+/// which is 1 at $\mathrm{Se} = 1$. A true share of 1 or more fits no correction, and
 /// [`MissedExposure::inflation`] is then `None`. This is the correction of
 /// [`correct_exposure`] with perfect specificity, read off the risk
 /// difference alone \[1\].

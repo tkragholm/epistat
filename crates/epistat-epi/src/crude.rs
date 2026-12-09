@@ -5,15 +5,16 @@
 //!
 //! [`Counts2x2::from_records`] counts the persons by exposure and outcome,
 //! and [`Counts2x2::from_groups`] counts the cases and non-cases of each
-//! group. [`crude_risks`] then gives, with `a, b, c, d` the exposed cases,
-//! exposed non-cases, unexposed cases and unexposed non-cases, `n1 = a + b`
-//! and `n0 = c + d`,
+//! group. [`crude_risks`] then gives, with $a, b, c, d$ the exposed cases,
+//! exposed non-cases, unexposed cases and unexposed non-cases, $n_1 = a + b$
+//! and $n_0 = c + d$, the risks $p_1 = a / n_1$ and $p_0 = c / n_0$ and
 //!
-//! ```text
-//! p1 = a / n1,   p0 = c / n0
-//! RD = p1 - p0,          Var(RD)    = p1 (1 - p1) / n1 + p0 (1 - p0) / n0
-//! RR = p1 / p0,          Var(ln RR) = 1/a - 1/n1 + 1/c - 1/n0
-//! ```
+//! $$
+//! \begin{aligned}
+//! \mathrm{RD} &= p_1 - p_0, & \operatorname{Var}(\mathrm{RD}) &= \frac{p_1 (1 - p_1)}{n_1} + \frac{p_0 (1 - p_0)}{n_0}, \cr
+//! \mathrm{RR} &= p_1 / p_0, & \operatorname{Var}(\log \mathrm{RR}) &= \frac{1}{a} - \frac{1}{n_1} + \frac{1}{c} - \frac{1}{n_0},
+//! \end{aligned}
+//! $$
 //!
 //! with Wald intervals, on the log scale for the ratio, and the two-sided
 //! normal p-values of no effect. These are the one-table forms of the

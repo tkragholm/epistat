@@ -10,19 +10,21 @@
 //!
 //! # Formulas
 //!
-//! With `a` exposed cases, `b` exposed non-cases, `c` unexposed cases and `d`
+//! With $a$ exposed cases, $b$ exposed non-cases, $c$ unexposed cases and $d$
 //! unexposed non-cases,
 //!
-//! ```text
-//! risk ratio      = (a / (a + b)) / (c / (c + d)),
-//! odds ratio      = (a d) / (c b),
-//! risk difference = a / (a + b) - c / (c + d),
-//! ```
+//! $$
+//! \begin{aligned}
+//! \text{risk ratio} &= \frac{a / (a + b)}{c / (c + d)}, \cr
+//! \text{odds ratio} &= \frac{a d}{c b}, \cr
+//! \text{risk difference} &= \frac{a}{a + b} - \frac{c}{c + d},
+//! \end{aligned}
+//! $$
 //!
-//! and with `x1`, `t1` the exposed events and person-time and `x0`, `t0` the
-//! unexposed ones, the rate ratio is `(x1 / t1) / (x0 / t0)` and the rate
-//! difference `x1 / t1 - x0 / t0`. Each is `None` where it is not a finite
-//! number.
+//! and with $x_1$, $t_1$ the exposed events and person-time and $x_0$, $t_0$
+//! the unexposed ones, the rate ratio is $(x_1 / t_1) / (x_0 / t_0)$ and the
+//! rate difference $x_1 / t_1 - x_0 / t_0$. Each is `None` where it is not a
+//! finite number.
 //!
 //! Each table is filled from one record per person, as slices or as the
 //! columns of a [`Table`] chosen by name, with every sum exact:
