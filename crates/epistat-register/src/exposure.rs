@@ -13,58 +13,70 @@
 //! # Method
 //!
 //! Per person and drug group, the dispensings are sorted by day and
-//! dispensings on one day are added into one supply. For the supply `i` of
-//! quantity `u_i` on day `t_i`, the duration in days is `u_i / d_i`, where the
-//! daily dose `d_i` follows the [`DoseRule`]:
+//! dispensings on one day are added into one supply. For the supply $i$ of
+//! quantity $u_i$ on day $t_i$, the duration in days is $D_i = u_i / d_i$,
+//! where the daily dose $d_i$ follows the [`DoseRule`]. With
+//! $d_{\text{default}}$, $d_{\min}$ and $d_{\max}$ the fields `dose_default`,
+//! `dose_min` and `dose_max` of the [`Assumption`]:
 //!
-//! ```text
-//! Default:   d_i = dose_default
-//! Observed:  d_i = clamp(u_i / (t_{i+1} - t_i), dose_min, dose_max)   (last: dose_default)
-//! Fixed:     duration_i = days * (number of dispensings on day t_i)
-//! ```
+//! - [`DoseRule::Default`]: $d_i = d_{\text{default}}$.
+//! - [`DoseRule::Observed`]:
+//!   $d_i = \min\lbrace \max\lbrace u_i / (t_{i+1} - t_i), d_{\min} \rbrace, d_{\max} \rbrace$,
+//!   with $t_{i+1}$ the next dispensing day of the group, and
+//!   $d_i = d_{\text{default}}$ for the last supply.
+//! - [`DoseRule::Fixed`]: $D_i = \text{days} \cdot r_i$, with $\text{days}$
+//!   the field `days` and $r_i$ the number of dispensings on day $t_i$.
 //!
-//! The recurrence keeps the real day `e` on which the supply runs out:
+//! The recurrence keeps the real day $e$ on which the supply runs out. With
+//! $g$ the field `grace_days` and $c$ the cap on stock, the supply of
+//! dispensing $i$ starts on
 //!
-//! ```text
-//! if first, or t_i > e + grace:   close the period, start a new one at t_i, s_i = t_i
-//! else:                           s_i = t_i + min(max(e - t_i, 0), cap)
-//! e = advance(s_i, duration_i, pauses)
-//! ```
+//! $$
+//! s_i = \begin{cases} t_i & \text{if } i \text{ is the first supply or } t_i > e + g, \cr t_i + \min\lbrace \max(e - t_i, 0), c \rbrace & \text{otherwise,} \end{cases}
+//! $$
 //!
-//! where `cap` is `max_stock_days` under [`Stock::CarryForward`], so that
+//! and then $e \leftarrow \operatorname{advance}(s_i, D_i, \text{pauses})$. In
+//! the first case the period before is closed and a new one starts at $t_i$.
+//! The cap $c$ is `max_stock_days` under [`Stock::CarryForward`], so that
 //! supply carried over from earlier dispensings is kept up to the cap and the
 //! rest is lost, and 0 under [`Stock::Discard`]. A dispensing on the day the
-//! supply runs out continues the period, and so does one within `grace_days`
+//! supply runs out continues the period, and so does one within $g$ days
 //! after it. A grace period does not add days of supply: the supply of a
 //! dispensing after a gap starts on the day it is dispensed.
 //!
-//! The pauses are spans `[start, end)` of a person, typically hospital
-//! admissions, in which the supply is not consumed. `advance(s, d, pauses)`
-//! walks the person's pauses in start order. For each pause `[a, b)` with
-//! `b > position` and `a < position + remaining`, it takes `max(0, a -
-//! position)` from `remaining` and sets `position = max(position, b)`, and it
-//! returns `position + remaining`. A pause that starts after the supply has
-//! run out extends nothing. The start of successive supplies of a person and
-//! group never decreases, so a pointer over the pauses only moves forward and
-//! the work for a person is `O(dispensings + pauses)`.
+//! The pauses are spans $[\text{start}, \text{end})$ of a person, typically
+//! hospital admissions, in which the supply is not consumed.
+//! $\operatorname{advance}(s, D, \text{pauses})$ starts at the position
+//! $x = s$ with $r = D$ days remaining and walks the person's pauses in start
+//! order. For each pause $[a, b)$ with $b > x$ and $a \lt x + r$, it sets
+//! $r \leftarrow r - \max(0, a - x)$ and $x \leftarrow \max(x, b)$, and it
+//! returns $x + r$. A pause that starts after the supply has run out extends
+//! nothing. The start of successive supplies of a person and group never
+//! decreases, so a pointer over the pauses only moves forward and the work
+//! for a person is $O(\text{dispensings} + \text{pauses})$.
 //!
-//! The end of a period is the real day `e` of its last supply. A period
-//! covers a day `t` when `start <= t < e`, so a day on which some supply is
-//! left is a day of exposure, and [`Periods::end_day`] is `ceil(e)`, the first
-//! whole day with no supply left: a supply that starts on day 0 and runs out
-//! at 4.9 covers days 0 to 4 and ends on day 5. [`Periods::last_day`] is the
-//! day before, the last day covered. Under this rule [`exposed_on`],
-//! [`Periods::end_day`] and [`Periods::span_set`] agree on every day, also
-//! when the supply is not a whole number of days.
+//! The end of a period is the real day $e$ of its last supply. A period
+//! covers a day $t$ when $\text{start} \le t \lt e$, so a day on which some
+//! supply is left is a day of exposure, and [`Periods::end_day`] is
+//! $\lceil e \rceil$, the first whole day with no supply left: a supply that
+//! starts on day 0 and runs out at 4.9 covers days 0 to 4 and ends on day 5.
+//! [`Periods::last_day`] is the day before, the last day covered. Under this
+//! rule [`exposed_on`], [`Periods::end_day`] and [`Periods::span_set`] agree
+//! on every day, also when the supply is not a whole number of days.
 //!
 //! The daily dose of a period is the total quantity over the sum of the
-//! durations of its supplies, fixed-order sums in dispensing order. Under
-//! [`DoseRule::Default`] it equals `dose_default`, and under
-//! [`DoseRule::Observed`] it is the quantity-weighted harmonic mean of the
-//! doses. It is [`None`] when the sum of durations is 0.
+//! durations of its supplies, $\sum_i u_i / \sum_i D_i$, fixed-order sums in
+//! dispensing order. Under [`DoseRule::Default`] it equals
+//! $d_{\text{default}}$, and under [`DoseRule::Observed`] it is the
+//! quantity-weighted harmonic mean of the doses. It is [`None`] when the sum
+//! of durations is 0.
 //!
 //! Without cap, pauses and grace, the recurrence has the closed form
-//! `e_i = S_i + max_{j<=i}(t_j - S_{j-1})` with `S_i` the cumulative duration,
+//!
+//! $$
+//! e_i = S_i + \max_{j \le i} (t_j - S_{j-1}), \qquad S_i = \sum_{k=1}^{i} D_k, \quad S_0 = 0,
+//! $$
+//!
 //! which the tests use as an oracle.
 //!
 //! # Cumulative dose
@@ -72,8 +84,13 @@
 //! [`DoseMode::AtDispensing`] is the sum of the quantities dispensed in a
 //! window, the usual Danish choice, and needs no assumption.
 //! [`DoseMode::ProratedOverSupply`] spreads each supply uniformly over
-//! `[s_i, e_i)` and adds the part of it inside the window, `u_i * overlap /
-//! (e_i - s_i)` in real days. A lag moves the window back by that many days.
+//! $[s_i, e_i)$ and adds the part of it inside the window $[w_0, w_1)$,
+//!
+//! $$
+//! u_i \cdot \frac{\max\lbrace 0, \min(w_1, e_i) - \max(w_0, s_i) \rbrace}{e_i - s_i},
+//! $$
+//!
+//! in real days. A lag moves the window back by that many days.
 //!
 //! # Units
 //!
@@ -85,8 +102,8 @@
 //!
 //! # Scale
 //!
-//! One sort of each person's dispensings and one pass: `O(n log m)` for `m`
-//! dispensings of the largest person. Results do not depend on a thread count:
+//! One sort of each person's dispensings and one pass: $O(n \log m)$ for $n$
+//! dispensings with $m$ of them in the largest person. Results do not depend on a thread count:
 //! the function is serial and the output is ordered by person, group and
 //! start.
 //!
@@ -396,7 +413,8 @@ impl Periods {
         self.person.is_empty()
     }
 
-    /// The first whole day of period `i` with no supply left, `ceil(end)`, or
+    /// The first whole day of period `i` with no supply left,
+    /// $\lceil \text{end} \rceil$, or
     /// [`None`] when there is no period `i` or its end is not a [`Day`]. The
     /// period covers the days `start..end_day`, which are the days
     /// [`exposed_on`] reads as exposed.
@@ -405,7 +423,8 @@ impl Periods {
         ceil_day(*self.end.get(i)?).and_then(Day::from_unix_days)
     }
 
-    /// The last day of period `i` with some supply left, `end_day - 1`, or
+    /// The last day of period `i` with some supply left, the day before
+    /// `end_day`, or
     /// [`None`] as for [`end_day`](Self::end_day).
     #[must_use]
     pub fn last_day(&self, i: usize) -> Option<Day> {
@@ -893,8 +912,9 @@ pub struct PointTable<'a> {
 }
 
 /// Whether each point lies in a period of its person and group, with the point
-/// moved back by `lag_days` days. A period covers a day `t` when
-/// `start <= t < end`.
+/// moved back by `lag_days` days. A period covers a day $t$ when
+/// $\text{start} \le t \lt \text{end}$.
+
 ///
 /// # Errors
 ///

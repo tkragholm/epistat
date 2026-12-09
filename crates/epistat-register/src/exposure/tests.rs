@@ -340,7 +340,8 @@ fn refusals() {
 }
 
 /// The closed form of the module docs: without cap, pauses and grace,
-/// `e_i = S_i + max_{j<=i}(t_j - S_{j-1})` with `S` the cumulative duration.
+/// $e_i = S_i + \max_{j \le i} (t_j - S_{j-1})$ with $S$ the cumulative
+/// duration.
 #[test]
 fn the_closed_form_holds_without_cap_pauses_and_grace() {
     let mut rng = SplitMix64::new(7);
