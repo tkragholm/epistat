@@ -98,20 +98,27 @@
 //!
 //! # Algorithm
 //!
-//! Chain `c = 1..m`, iteration `t = 1..maxit`, the incomplete columns `j` in
-//! the visit order. With `O_j` the rows where column `j` is observed, `M_j` the
-//! rows where it is missing, and `X_j` the predictors as currently completed
-//! (nominal predictors as indicators of the levels after the first):
+//! Chain $c = 1, \dots, m$, iteration $t = 1, \dots, T$ (`maxit`), the
+//! incomplete columns $j$ in the visit order. With $O_j$ the rows where column
+//! $j$ is observed, $M_j$ the rows where it is missing, $X$ the predictors as
+//! currently completed (nominal predictors as indicators of the levels after
+//! the first), $X_{M_j}$ its rows in $M_j$, $\operatorname{chol}(V)$ the lower
+//! Cholesky factor of $V$, and $z$ and $\tilde z$ vectors of independent
+//! standard normals:
 //!
-//! ```text
-//! Norm:    (b, V, RSS) from least squares on O_j, sigma* = sqrt(RSS / chi2_(n-p)),
-//!          beta* = b + chol(V) z sigma*,   y_mis = X_M beta* + sigma* z'
-//! Pmm:     as Norm, then a donor from O_j with predicted value near X_M beta*
-//! Logreg:  augmented IRLS, beta* = b + chol(V) z,  y_mis = 1 with probability
-//!          expit(X_M beta*)
-//! Polyreg: augmented multinomial logit, beta* = b + chol(V) z, the class by
-//!          inverse distribution function
-//! ```
+//! - Norm: $(b, V, \mathrm{RSS})$ from least squares on $O_j$ with $n$ rows
+//!   and $p$ columns, $\sigma^{\ast} = \sqrt{\mathrm{RSS} / \chi^2_{n-p}}$ for a
+//!   chi-square variate $\chi^2_{n-p}$ with $n - p$ degrees of freedom,
+//!   $\beta^{\ast} = b + \operatorname{chol}(V) z \thinspace \sigma^{\ast}$ and
+//!   $y_{M_j} = X_{M_j} \beta^{\ast} + \sigma^{\ast} \tilde z$.
+//! - Pmm: as Norm, then a donor from $O_j$ with predicted value near
+//!   $X_{M_j} \beta^{\ast}$.
+//! - Logreg: augmented IRLS, $\beta^{\ast} = b + \operatorname{chol}(V) z$, and
+//!   $y_i = 1$ with probability $\operatorname{expit}(x_i^\top \beta^{\ast})$
+//!   for each row $i$ of $M_j$.
+//! - Polyreg: augmented multinomial logit,
+//!   $\beta^{\ast} = b + \operatorname{chol}(V) z$, the class by the inverse
+//!   distribution function.
 //!
 //! The formulas and the matching rule are in the documentation of the
 //! `parts` module, which is public for the tests that compare each step with
@@ -148,6 +155,25 @@
 //! and in the predictors of every incomplete covariate. See [`survival`]. With
 //! competing risks the cumulative hazards of every cause and the indicators of
 //! all causes are needed, which this crate does not compute.
+//!
+//! # Pooling
+//!
+//! The estimand is that of the analysis, estimated on each completed data
+//! set. With $\hat Q_l$ and $U_l$ the estimate and its variance from data set
+//! $l = 1, \dots, m$, Rubin's rules \[1\] give the pooled estimate and its
+//! total variance
+//!
+//! $$
+//! \bar Q = \frac{1}{m} \sum_{l=1}^{m} \hat Q_l, \qquad
+//! T = \bar U + \Bigl(1 + \frac{1}{m}\Bigr) B, \qquad
+//! \bar U = \frac{1}{m} \sum_{l=1}^{m} U_l, \qquad
+//! B = \frac{1}{m - 1} \sum_{l=1}^{m} (\hat Q_l - \bar Q)^2,
+//! $$
+//!
+//! with $B$ a covariance matrix of the same form for a vector of estimates.
+//! The interval uses a $t$ distribution with the Barnard-Rubin degrees of
+//! freedom \[10\] for the complete-data degrees of freedom of [`Dfcom`]. The
+//! arithmetic is that of [`epistat_inference::pooling`].
 //!
 //! # Congeniality
 //!
@@ -191,6 +217,8 @@
 //!    input. Stat Sci. 1994;9(4):538-58.
 //! 9. von Hippel PT. How to impute interactions, squares, and other
 //!    transformed variables. Sociol Methodol. 2009;39(1):265-91.
+//! 10. Barnard J, Rubin DB. Small-sample degrees of freedom with multiple
+//!     imputation. Biometrika. 1999;86(4):948-55.
 #![warn(missing_docs)]
 
 mod data;

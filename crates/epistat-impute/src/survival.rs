@@ -2,30 +2,32 @@
 //!
 //! To impute a covariate of a Cox model, the imputation model has to contain
 //! the outcome. White and Royston \[1\] show that for a small covariate effect
-//! the conditional distribution of the covariate given the survival time `T`
-//! and the event indicator `d` is approximately linear in `d` and in the
-//! cumulative hazard `H(T)`, not in `log T`. The two columns `d` and `H(T)`
+//! the conditional distribution of the covariate given the survival time $T$
+//! and the event indicator $d$ is approximately linear in $d$ and in the
+//! cumulative hazard $H(T)$, not in $\log T$. The two columns $d$ and $H(T)$
 //! are therefore added as complete predictors of every incomplete covariate,
-//! where `H` is the Nelson-Aalen estimate from the observed `(T, d)`.
+//! where $H$ is the Nelson-Aalen estimate from the observed $(T, d)$.
 //!
 //! # Algorithm
 //!
-//! [`nelson_aalen`] gives each person `i` the value at their own time `T_i`
+//! [`nelson_aalen`] gives each person $i$ the value at their own time $T_i$
 //! of
 //!
-//! ```text
-//! H(t) = sum over event times s <= t of  h_s
-//! h_s  = d_s / n_s                        (NelsonAalenTies::Breslow)
-//! h_s  = sum_{k=0}^{d_s-1} 1 / (n_s - k)  (NelsonAalenTies::Efron)
-//! ```
+//! $$
+//! H(t) = \sum_{s \le t} h_s, \qquad
+//! h_s = \frac{d_s}{n_s} \ \text{(Breslow)}, \qquad
+//! h_s = \sum_{k=0}^{d_s - 1} \frac{1}{n_s - k} \ \text{(Efron)},
+//! $$
 //!
-//! with `d_s` the events at time `s` and `n_s` the number with `T >= s`.
-//! The two agree without tied event times. The sort is `O(n log n)`.
+//! the sum over the event times $s$, with $d_s$ the events at time $s$ and
+//! $n_s$ the number with $T \ge s$. Breslow and Efron are the values of
+//! `NelsonAalenTies`. The two agree without tied event times. The sort is
+//! $O(n \log n)$.
 //! `NelsonAalenTies::Efron` is `mice::nelsonaalen`, which evaluates
 //! `survival::basehaz(coxph(Surv(time, status) ~ 1))` at each person's time,
 //! and `coxph` handles ties as Efron does. `NelsonAalenTies::Breslow` is the textbook
 //! Nelson-Aalen estimator, `coxph(ties = "breslow")`. A person's own event at
-//! `T_i` is included in `H(T_i)`.
+//! $T_i$ is included in $H(T_i)$.
 //!
 //! The time must start at 0 for every person: there is no delayed entry, and
 //! with delayed entry the risk set would need the entry times.

@@ -9,48 +9,51 @@
 //!
 //! # Linear model
 //!
-//! [`linear_fit`] is least squares of `y` on the columns of `x` with `n`
-//! rows and `p` columns, giving `b = (X'X)^-1 X'y`, `V = (X'X)^-1`, the
-//! residual sum of squares `RSS` and `df = n - p`. A column that is a linear
+//! [`linear_fit`] is least squares of $y$ on the columns of $X$ with $n$
+//! rows and $p$ columns, giving $b = (X^\top X)^{-1} X^\top y$,
+//! $V = (X^\top X)^{-1}$, the residual sum of squares $\mathrm{RSS}$ and
+//! $n - p$ degrees of freedom. A column that is a linear
 //! combination of the columns before it is aliased: its coefficient is 0 and
 //! it is left out of `V`, as `mice` sets it to 0 (`rank.adjust`).
 //! [`draw_linear`] is `mice:::.norm.draw`:
 //!
-//! ```text
-//! sigma* = sqrt(RSS / chi2),         chi2 ~ chi-square(df)
-//! beta*  = b + chol(V) z sigma*,     z ~ N(0, I)
-//! ```
+//! $$
+//! \sigma^{\ast} = \sqrt{\mathrm{RSS} / c}, \qquad
+//! \beta^{\ast} = b + \operatorname{chol}(V) z \thinspace \sigma^{\ast},
+//! $$
 //!
-//! with `chol(V)` the lower Cholesky factor. `mice` adds a ridge to `V` only
+//! with $c$ a chi-square variate with $n - p$ degrees of freedom,
+//! $z \sim N(0, I)$ and $\operatorname{chol}(V)$ the lower Cholesky factor. `mice` adds a ridge to `V` only
 //! when the inverse fails, which does not occur here because aliased columns
 //! are removed first.
 //!
 //! # Predictive mean matching
 //!
 //! [`SortedDonors`] holds the donors' predicted values in order. For a
-//! recipient with predicted value `t` and `k` donors, the eligible donors are
-//! those whose distance `|yhat - t|` does not exceed the `k`-th smallest
-//! distance, so donors tied at the cut are all eligible, as in
-//! `mice:::.pmm.match`. The donor is the one at position `floor(u c)` among
-//! the `c` eligible donors in sorted order, for a uniform `u`. The search is a
-//! binary search and an expansion of a window, `O(log n + k)` per recipient
-//! after an `O(n log n)` sort. `mice`'s default search (`matchindex`) takes
+//! recipient with predicted value $t$ and $k$ donors, the eligible donors are
+//! those whose distance $\lvert \hat y - t \rvert$ does not exceed the $k$-th
+//! smallest distance, so donors tied at the cut are all eligible, as in
+//! `mice:::.pmm.match`. The donor is the one at position
+//! $\lfloor u c \rfloor$ among the $c$ eligible donors in sorted order, for a
+//! uniform $u$. The search is a binary search and an expansion of a window,
+//! $O(\log n + k)$ per recipient after an $O(n \log n)$ sort. `mice`'s default search (`matchindex`) takes
 //! exactly `k` donors and breaks a tie at the cut by the position in its own
 //! sort, so the two differ only where predicted values are tied.
 //!
 //! # Logistic and multinomial models
 //!
-//! [`augmentation`] is `mice:::augment`: `2 p k` rows are added to the
-//! `p` predictor columns, for `k` observed outcome values. For each column
+//! [`augmentation`] is `mice:::augment`: $2 p k$ rows are added to the
+//! $p$ predictor columns, for $k$ observed outcome values. For each column
 //! the rows are placed at the mean plus or minus half a standard deviation,
 //! clamped to the observed range, one pair per outcome value, with weight
-//! `(p + 1) / (2 p k)` each. They keep the likelihood finite when the observed
+//! $(p + 1) / (2 p k)$ each. They keep the likelihood finite when the observed
 //! data separate the outcome. [`logistic_fit`] and [`multinomial_fit`] fit by
 //! the Newton and IRLS routines of `epistat-glm`, [`draw_coefficients`] draws
-//! `beta* = b + chol(V) z` for the logistic and multinomial models, and
+//! $\beta^{\ast} = b + \operatorname{chol}(V) z$ for the logistic and
+//! multinomial models, and
 //! [`class_probabilities`] and [`class_from_uniform`] turn the coefficients
 //! into a class: the first class whose cumulative probability reaches the
-//! uniform `u`.
+//! uniform $u$.
 //!
 //! # References
 //!
@@ -85,7 +88,8 @@ pub struct LinearFit {
     pub coefficients: Vec<f64>,
     /// Whether each column is in the model, false for an aliased column.
     pub active: Vec<bool>,
-    /// `(X'X)^-1` of the active columns, row-major, side `active.iter().filter(..).count()`.
+    /// $(X^\top X)^{-1}$ of the active columns, row-major, side
+    /// `active.iter().filter(..).count()`.
     pub covariance: Vec<f64>,
     /// The residual sum of squares.
     pub rss: f64,
@@ -150,7 +154,7 @@ fn converged(
 }
 
 /// The covariance of the active coefficients divided by the dispersion, which
-/// is `(X'X)^-1` for the Gaussian model. A zero dispersion gives zeros, and an
+/// is $(X^\top X)^{-1}$ for the Gaussian model. A zero dispersion gives zeros, and an
 /// undefined dispersion or entry is [`Error::Covariance`].
 fn unscaled_covariance(
     full: &[Option<f64>],
@@ -175,15 +179,16 @@ fn unscaled_covariance(
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct ParameterDraw {
-    /// `beta*`, 0 for an aliased column.
+    /// $\beta^{\ast}$, 0 for an aliased column.
     pub beta: Vec<f64>,
-    /// `sigma*`.
+    /// $\sigma^{\ast}$.
     pub sigma: f64,
 }
 
-/// `sigma* = sqrt(RSS / chi_square)` and `beta* = b + chol(V) z sigma*`, from a
-/// chi-square draw with `fit.df` degrees of freedom and the standard normals
-/// `z`, one per active column.
+/// $\sigma^{\ast} = \sqrt{\mathrm{RSS} / c}$ and
+/// $\beta^{\ast} = b + \operatorname{chol}(V) z \thinspace \sigma^{\ast}$, from a
+/// chi-square draw $c$ = `chi_square` with `fit.df` degrees of freedom and the
+/// standard normals $z$, one per active column.
 ///
 /// # Errors
 ///
@@ -460,7 +465,7 @@ pub struct LogisticFit {
     pub coefficients: Vec<f64>,
     /// Whether each column is in the model.
     pub active: Vec<bool>,
-    /// The covariance of the active coefficients, `(X'WX)^-1`.
+    /// The covariance of the active coefficients, $(X^\top W X)^{-1}$.
     pub covariance: Vec<f64>,
 }
 
