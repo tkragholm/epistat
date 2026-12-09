@@ -1,45 +1,46 @@
 //! BFGS minimisation with the line search of Moré and Thuente.
 //!
-//! [`Bfgs`] minimises a smooth function of `n` variables from its value and
-//! gradient, keeping an estimate of the inverse Hessian. [`MoreThuente`] chooses
-//! the step along each direction. Both are written for the small problems of
-//! statistical estimation, where `n` is a few dozen at most and the inverse
-//! Hessian is stored densely.
+//! [`Bfgs`] minimises a smooth function $f : \mathbb{R}^n \to \mathbb{R}$ from
+//! its value and gradient, keeping an estimate of the inverse Hessian.
+//! [`MoreThuente`] chooses the step along each direction. Both are written for
+//! the small problems of statistical estimation, where $n$ is a few dozen at
+//! most and the inverse Hessian is stored densely.
 //!
 //! # Algorithm
 //!
-//! The iterate is `x`, the gradient `g`, and `H` the inverse Hessian estimate. `H`
-//! starts as the identity, or as the matrix passed to [`Bfgs::minimise`]. Each
-//! iteration takes the direction
+//! The iterate is $x$, the gradient $g$, and $H$ the inverse Hessian estimate.
+//! $H$ starts as the identity, or as the matrix passed to [`Bfgs::minimise`].
+//! Each iteration takes the direction
 //!
-//! ```text
+//! $$
 //! d = -H g
-//! ```
+//! $$
 //!
-//! and asks the line search for a step `a` along `d` with initial trial `a = 1`.
-//! With `s = a d` and `y = g(x + s) - g(x)`, and when `y's > 0`, the update of
-//! Nocedal and Wright \[2\] (eq. 6.17) is
+//! and asks the line search for a step $a$ along $d$ with initial trial $a = 1$.
+//! With $s = a d$ and $y = g(x + s) - g(x)$, and when $y^\top s > 0$, the update
+//! of Nocedal and Wright \[2\] (eq. 6.17) is
 //!
-//! ```text
-//! r  = 1 / y's
-//! H+ = (I - r s y') H (I - r y s') + r s s'
-//! ```
+//! $$
+//! H_{+} = (I - r s y^\top) H (I - r y s^\top) + r s s^\top,
+//! \qquad r = \frac{1}{y^\top s}.
+//! $$
 //!
-//! When `y's <= 0` the update is skipped and `H` is kept, so `H` stays positive
-//! definite as long as it started so \[2\]. If `d` is not a descent direction,
-//! `g'd >= 0`, the search fails with [`Error::NotDescent`]. This can
-//! happen when an inverse Hessian passed by the caller is not positive
+//! When $y^\top s \le 0$ the update is skipped and $H$ is kept, so $H$ stays
+//! positive definite as long as it started so \[2\]. If $d$ is not a descent
+//! direction, $g^\top d \ge 0$, the search fails with [`Error::NotDescent`].
+//! This can happen when an inverse Hessian passed by the caller is not positive
 //! definite.
 //!
 //! # Stopping rules
 //!
 //! [`Bfgs`] checks, in this order:
 //!
-//! 1. At the start of an iteration, `|g| < gradient_tolerance`, the Euclidean
-//!    norm. The result is converged, [`Termination::GradientTolerance`]. This
-//!    also holds at iteration 0.
-//! 2. After the step, `|f_old - f_new| < cost_tolerance`, an absolute change.
-//!    The result is converged, [`Termination::CostTolerance`].
+//! 1. At the start of an iteration, the Euclidean norm $\lVert g \rVert$ is
+//!    below `gradient_tolerance`. The result is converged,
+//!    [`Termination::GradientTolerance`]. This also holds at iteration 0.
+//! 2. After the step, the absolute change $\lvert f_{\text{old}} -
+//!    f_{\text{new}} \rvert$ is below `cost_tolerance`. The result is
+//!    converged, [`Termination::CostTolerance`].
 //!    This holds also for a step whose value is above the current one by less
 //!    than `cost_tolerance`: the cost has stopped changing beyond rounding, and
 //!    the result is the current point.
@@ -56,81 +57,94 @@
 //! result inside, unless [`Bfgs::policy`] accepts non-convergence (see
 //! [`crate::termination`]).
 //!
-//! The defaults are 100 iterations, `gradient_tolerance = sqrt(ε)` and
-//! `cost_tolerance = ε`, with `ε = f64::EPSILON`. Because rule 3 refuses a step
-//! that raises the cost, the costs of the iterates do not increase and the
-//! returned [`Minimum`] is the last iterate, with its value and gradient.
+//! The defaults are 100 iterations, a `gradient_tolerance` of
+//! $\sqrt{\varepsilon}$ and a `cost_tolerance` of $\varepsilon$, with
+//! $\varepsilon$ = `f64::EPSILON`. Because rule 3 refuses a step that raises
+//! the cost, the costs of the iterates do not increase and the returned
+//! [`Minimum`] is the last iterate, with its value and gradient.
 //!
 //! # Line search
 //!
 //! [`MoreThuente`] follows the algorithm of Moré and Thuente \[1\] as it is
-//! implemented in MINPACK (`cvsrch` and `cstep`). Write `f(a) = f(x + a d)`.
-//! It looks for a step that satisfies the strong Wolfe conditions
+//! implemented in MINPACK (`cvsrch` and `cstep`). Write $\phi(a) = f(x + a d)$,
+//! so that $\phi(0) = f(x)$ and $\phi^{\prime}(0) = g^\top d$. The search looks
+//! for a step that satisfies the strong Wolfe conditions
 //!
-//! ```text
-//! f(a)   <= f(0) + c1 a g'd          sufficient decrease
-//! |f'(a)| <= c2 |g'd|                 curvature,   f'(a) = g(x + a d)'d
-//! ```
+//! $$
+//! \begin{aligned}
+//! \phi(a) &\le \phi(0) + c_1 a \thinspace g^\top d
+//!   && \text{sufficient decrease,} \cr
+//! \lvert \phi^{\prime}(a) \rvert &\le c_2 \lvert g^\top d \rvert,
+//!   \quad \phi^{\prime}(a) = g(x + a d)^\top d
+//!   && \text{curvature,}
+//! \end{aligned}
+//! $$
 //!
-//! with `0 < c1 < c2 < 1`. The defaults are `c1 = 1e-4` and `c2 = 0.9`, the usual
-//! choice for quasi-Newton directions \[2\] \[3\]. The step is kept in
-//! `[step_min, step_max]`, by default `[sqrt(ε), ∞)`.
+//! with $0 < c_1 < c_2 < 1$. The defaults are $c_1 = 10^{-4}$ and $c_2 = 0.9$,
+//! the usual choice for quasi-Newton directions \[2\] \[3\]. The step is kept
+//! in $[a_{\min}, a_{\max}]$ (`step_min`, `step_max`), by default
+//! $[\sqrt{\varepsilon}, \infty)$.
 //!
-//! The search keeps an interval of uncertainty with end points `l` and `u`, each
-//! a step with its value and derivative, and a trial step `t`. Until a step has
-//! been found whose derivative has the opposite sign to the end point's, the
-//! interval is not bracketed and the trial is extrapolated. While it is not
-//! bracketed, the trial is limited to
+//! The search keeps an interval of uncertainty with end points $l$ and $u$,
+//! each a step with its value and derivative, and a trial step $t$. Until a
+//! step has been found whose derivative has the opposite sign to the end
+//! point's, the interval is not bracketed and the trial is extrapolated. While
+//! it is not bracketed, the trial is limited to
 //!
-//! ```text
-//! [ l, t + 4 (t - l) ]
-//! ```
+//! $$
+//! [ l, \thickspace t + 4 (t - l) ]
+//! $$
 //!
 //! so the step grows by a factor of at most 4 beyond the last trial. In the
 //! first stage the search works on the modified function
 //!
-//! ```text
-//! ψ(a) = f(a) - c1 a g'd,        ψ'(a) = f'(a) - c1 g'd
-//! ```
+//! $$
+//! \psi(a) = \phi(a) - c_1 a \thinspace g^\top d,
+//! \qquad \psi^{\prime}(a) = \phi^{\prime}(a) - c_1 g^\top d
+//! $$
 //!
-//! whenever the trial has `f(t) <= f(l)` but fails sufficient decrease. A
-//! minimiser of `ψ` that is bracketed this way lies in an interval that contains
-//! steps satisfying both conditions \[1\]. The first stage ends when
-//! `f(t)` satisfies sufficient decrease and `f'(t) >= min(c1, c2) g'd`. After
-//! that the search uses `f` itself.
+//! whenever the trial has $\phi(t) \le \phi(l)$ but fails sufficient decrease.
+//! A minimiser of $\psi$ that is bracketed this way lies in an interval that
+//! contains steps satisfying both conditions \[1\]. The first stage ends when
+//! $\phi(t)$ satisfies sufficient decrease and
+//! $\phi^{\prime}(t) \ge \min(c_1, c_2) \thinspace g^\top d$. After that the
+//! search uses $\phi$ itself.
 //!
 //! Each trial is evaluated, tested against the termination rules below, and
 //! otherwise passed to a safeguarded step `cstep` that updates the interval and
-//! proposes the next trial. Write `l` for the end point with the lowest value,
-//! `f` for values and `d` for derivatives. The four cases of `cstep` are:
+//! proposes the next trial. Write $l$ for the end point with the lowest value,
+//! and $\phi$ and $\phi^{\prime}$ for values and derivatives. The four cases of
+//! `cstep` are:
 //!
-//! 1. `f(t) > f(l)`. The minimum is bracketed. The cubic through `l` and `t`
-//!    that matches both values and derivatives gives `a_c`, and the quadratic
-//!    through `f(l)`, `f(t)` and `d(l)` gives `a_q`. The next trial is `a_c`
-//!    when it is closer to `l` than `a_q`, and the midpoint of `a_c` and `a_q`
-//!    otherwise. The interval becomes `[l, t]`.
-//! 2. `f(t) <= f(l)` and `d(t)` has the opposite sign to `d(l)`. The minimum is
-//!    bracketed. The cubic `a_c` and the secant step `a_s` on the derivatives
-//!    are formed, and the one farther from `t` is the next trial. The interval
-//!    becomes `[t, l]`.
-//! 3. `f(t) <= f(l)`, the derivatives have the same sign, and `|d(t)| < |d(l)|`.
+//! 1. $\phi(t) > \phi(l)$. The minimum is bracketed. The cubic through $l$ and
+//!    $t$ that matches both values and derivatives gives $a_c$, and the
+//!    quadratic through $\phi(l)$, $\phi(t)$ and $\phi^{\prime}(l)$ gives $a_q$.
+//!    The next trial is $a_c$ when it is closer to $l$ than $a_q$, and the
+//!    midpoint $(a_c + a_q) / 2$ otherwise. The interval becomes $[l, t]$.
+//! 2. $\phi(t) \le \phi(l)$ and $\phi^{\prime}(t)$ has the opposite sign to
+//!    $\phi^{\prime}(l)$. The minimum is bracketed. The cubic $a_c$ and the
+//!    secant step $a_s$ on the derivatives are formed, and the one farther from
+//!    $t$ is the next trial. The interval becomes $[t, l]$.
+//! 3. $\phi(t) \le \phi(l)$, the derivatives have the same sign, and
+//!    $\lvert \phi^{\prime}(t) \rvert < \lvert \phi^{\prime}(l) \rvert$.
 //!    The cubic is computed with its discriminant clamped at 0. It is used when
 //!    its extrapolation parameter is negative and the discriminant is not zero,
-//!    and otherwise the step limit in the direction of the search, `step_max` or
-//!    `step_min`, is used. The secant step `a_s` is also formed. If the minimum is
-//!    bracketed the nearer of the two to `t` is taken, and otherwise the farther.
-//!    The interval becomes `[t, u]`.
-//! 4. `f(t) <= f(l)`, the derivatives have the same sign, and
-//!    `|d(t)| >= |d(l)|`. If the minimum is bracketed, the next trial is the
-//!    cubic through `t` and `u`. Otherwise it is `step_max` or `step_min`,
-//!    whichever lies in the direction of descent. The interval becomes `[t, u]`.
+//!    and otherwise the step limit in the direction of the search, $a_{\max}$
+//!    or $a_{\min}$, is used. The secant step $a_s$ is also formed. If the
+//!    minimum is bracketed the nearer of the two to $t$ is taken, and otherwise
+//!    the farther. The interval becomes $[t, u]$.
+//! 4. $\phi(t) \le \phi(l)$, the derivatives have the same sign, and
+//!    $\lvert \phi^{\prime}(t) \rvert \ge \lvert \phi^{\prime}(l) \rvert$.
+//!    If the minimum is bracketed, the next trial is the cubic through $t$ and
+//!    $u$. Otherwise it is $a_{\max}$ or $a_{\min}$, whichever lies in the
+//!    direction of descent. The interval becomes $[t, u]$.
 //!
 //! The proposal is then clamped to the current interval. In cases 1 and 3, where
 //! the step is bounded, and when the minimum is bracketed, it is also limited to
 //!
-//! ```text
-//! l + 0.66 (u - l)
-//! ```
+//! $$
+//! l + 0.66 \thinspace (u - l)
+//! $$
 //!
 //! so the next trial stays well inside the interval. After `cstep`, if the
 //! minimum is bracketed and the interval has not shrunk to below 0.66 times the
@@ -138,8 +152,8 @@
 //! bisection guarantees that the width falls geometrically \[1\].
 //!
 //! `cstep` changes nothing and reports failure when its inputs are inconsistent:
-//! the trial lies outside a bracketed interval, the derivative at `l` does not
-//! point toward `t`, or the step limits cross. The next trial is then `l`, and
+//! the trial lies outside a bracketed interval, the derivative at $l$ does not
+//! point toward $t$, or the step limits cross. The next trial is then $l$, and
 //! the search ends after evaluating it.
 //!
 //! # Termination of the line search
@@ -148,9 +162,9 @@
 //!
 //! - the trial satisfies both strong Wolfe conditions;
 //! - the interval is bracketed and the trial lies on its boundary, or the interval
-//!   is narrower than `x_tolerance` times its upper end, by default `1e-10`;
-//! - the trial is at `step_max` and still decreasing enough, or at `step_min` and
-//!   still not decreasing enough;
+//!   is narrower than `x_tolerance` times its upper end, by default $10^{-10}$;
+//! - the trial is at $a_{\max}$ and still decreasing enough, or at $a_{\min}$
+//!   and still not decreasing enough;
 //! - `cstep` failed;
 //! - the cost at the trial is not finite;
 //! - `max_evaluations` evaluations have been made, by default 40.
@@ -175,8 +189,8 @@ use crate::termination::{diagnostics, settle};
 
 epistat_core::spec! {
     /// The Moré-Thuente line search: finds a step that satisfies the strong
-    /// Wolfe conditions $f(x + a d) \le f(x) + c_1 a g'd$ and
-    /// $|g(x + a d)'d| \le c_2 |g'd|$.
+    /// Wolfe conditions $f(x + a d) \le f(x) + c_1 a \thinspace g^\top d$ and
+    /// $\lvert g(x + a d)^\top d \rvert \le c_2 \lvert g^\top d \rvert$.
     #[derive(Clone, Copy, Debug, PartialEq)]
     pub struct MoreThuente {
         optional {
@@ -276,7 +290,7 @@ impl Bfgs {
     /// starting inverse Hessian.
     ///
     /// An iteration whose step does not satisfy the curvature condition
-    /// `y's > 0` keeps the previous inverse Hessian.
+    /// $y^\top s > 0$ keeps the previous inverse Hessian.
     ///
     /// # Errors
     ///
@@ -401,7 +415,7 @@ impl Bfgs {
     }
 }
 
-/// `(I - r s y') H (I - r y s') + r s s'`.
+/// $(I - r s y^\top) H (I - r y s^\top) + r s s^\top$.
 fn bfgs_update(h: &[f64], s: &[f64], y: &[f64], r: f64) -> Vec<f64> {
     let n = s.len();
     // left[i][j] = delta_ij - r s_i y_j, right = left'.
@@ -555,8 +569,8 @@ impl MoreThuente {
     }
 }
 
-/// One safeguarded step of Moré and Thuente: updates the interval `[x, y]`
-/// with the trial `t` and replaces `t.step` by the next trial step. Returns
+/// One safeguarded step of Moré and Thuente: updates the interval $[x, y]$
+/// with the trial $t$ and replaces `t.step` by the next trial step. Returns
 /// whether the minimum is bracketed and whether the step was taken (`false`
 /// when the inputs were inconsistent and nothing changed).
 fn cstep(
