@@ -31,7 +31,7 @@
 //!
 //! # Variance
 //!
-//! [`Aipw::influence`] holds the influence functions of the two means on the
+//! [`AipwFit::influence`] holds the influence functions of the two means on the
 //! per-unit scale, each person a unit coded by its row number. Every variance
 //! is `Influence::variance` of them, with the influences of a cluster summed
 //! first and centred, every person its own cluster when there are none. The
@@ -43,13 +43,13 @@
 //! clusters, as `sandwich::vcovCL` and `WeightIt` apply it. Fewer than two
 //! clusters leave the standard errors `None`.
 //!
-//! [`Variance::Efficient`], from [`aipw`], is the variance of the efficient
+//! [`Variance::Efficient`], from [`Aipw::fit_predictions`], is the variance of the efficient
 //! estimator when both models are right, and the right one for predictions
 //! that come from cross-fitting. It takes the predictions as fixed, so with
 //! models that were fitted to the same data it is not valid when only one
 //! model is right.
 //!
-//! [`Variance::Stacked`], from [`aipw_glm`]: the estimating equations of the
+//! [`Variance::Stacked`], from [`Aipw::fit`] and [`Aipw::fit_data`]: the estimating equations of the
 //! three fitted models (outcome among the treated, outcome among the controls,
 //! propensity) are stacked with the equation of the estimator. With parameters
 //! `beta` solving `sum s_i(beta) = 0`, and `G = - sum d s_i / d beta`, the
@@ -65,8 +65,8 @@
 //!
 //! A propensity of exactly 0 or 1, or outside the open interval, is an error. The
 //! propensity may be truncated at limits of the caller's with
-//! [`AipwOptions::truncation`], which changes the estimand and is off by default;
-//! [`Aipw::n_trimmed`] counts the rows it moved, and the derivative of a
+//! [`PropensityRule::Truncate`], which changes the estimand and is off by default;
+//! [`AipwFit::n_truncated`] counts the rows it moved, and the derivative of a
 //! truncated propensity with respect to the propensity model is taken as 0. A
 //! truncated propensity is no longer the probability of treatment, so the
 //! estimator is consistent only when the outcome model is right, and the
@@ -76,22 +76,24 @@
 //! [`crate::positivity::propensity_overlap`] counts the persons beyond given
 //! bounds.
 //!
-//! [`AipwOptions::trim`] removes the persons whose propensity is outside
+//! [`PropensityRule::Trim`] removes the persons whose propensity is outside
 //! bounds instead (Crump, Hotz, Imbens and Mitnik 2009), as `PSweight` with
 //! `delta` does: the estimate keeps its double robustness and refers to the
 //! population of the persons kept, those whose covariates give a propensity in
 //! `[lower, upper]`, with the estimand (everyone, the treated or the controls)
-//! taken among them. [`Aipw::trimmed`] holds the bounds and the persons kept.
-//! [`aipw_glm`] selects them by the propensity model fitted to everyone and
+//! taken among them. [`AipwFit::trimmed`] holds the bounds and the persons kept.
+//! [`Aipw::fit`] selects them by the propensity model fitted to everyone and
 //! then fits all three models to the persons kept, as `PSweight` refits its
-//! propensity model; [`aipw`] selects them by the propensities given. The
+//! propensity model; [`Aipw::fit_predictions`] selects them by the propensities given. The
 //! standard errors take the persons kept as given. `PSweight` keeps a
 //! propensity strictly inside `(delta, 1 - delta)`, which differs from the
 //! bounds here only for a propensity exactly at a bound. All
-//! persons in one arm, a target group of weight 0, an estimand other than the
-//! ATE, ATT and ATC, and a fitted propensity model that does not converge, has
-//! an aliased column or has fitted probabilities numerically 0 or 1
-//! (separation) are errors. The estimate may lie outside the range of the
+//! persons in one arm, a target group of weight 0, and a fitted model with
+//! an aliased column or a propensity model with fitted probabilities
+//! numerically 0 or 1 are errors. A nuisance model that does not converge,
+//! or whose classes the covariates separate, is refused unless
+//! [`Aipw::nuisance_policy`] accepts it, and the result then records the
+//! acceptance in its diagnostics. The estimate may lie outside the range of the
 //! outcome, a known property of the estimator. The ratio is `None` when the
 //! mean of the controls is 0.
 //!
@@ -111,19 +113,24 @@
 //!    estimation of average treatment effects. Biometrika. 2009;96(1):187-99.
 
 use epistat_core::{
-    CaseWeights, Coefficients, Contrast, Covariance, Estimand, Glance, Level, Tidy, VarianceKind,
+    Acceptances, CaseWeights, CodeOrder, Coefficients, Contrast, Covariance, Diagnostics, Estimand,
+    Estimate, Estimator, FitError, FitPolicy, Fitted, Glance, Level, Missing, Table, Tidy,
+    VarianceKind, Weights,
 };
 use epistat_glm::engine::GlmData;
 use epistat_glm::{Family, Glm, GlmFit, Link};
 use epistat_inference::{Clusters, Influence};
+use epistat_linalg::design::Terms;
 use epistat_linalg::{Mat, MatRef};
 use epistat_stats::weighted::ProbabilityBounds;
 
+use crate::bind::Roles;
+use crate::choices::{DrEstimand, PredictionRange, PropensityRule};
 use crate::error::{Error, Model, Result, domain_at, empty};
 use crate::shared::{
     binary_predictions, case_weights, check_arms, check_design, check_estimand, check_finite,
     check_intercept, check_len, check_separation, clusters, compensated, contrast_and_covariance,
-    fit_glm, glm_data, influence, means_table, row_keys, rule,
+    fit_glm, glm_data, influence, is_binary, means_table, row_keys, rule,
 };
 use crate::stack::{Correction, corrected_influence, fit_influence};
 
@@ -139,52 +146,110 @@ pub enum Variance {
     Stacked,
 }
 
-/// What the estimators do besides the data.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct AipwOptions {
-    /// The population the effect refers to: the ATE (the default), ATT or ATC,
-    /// `riskRegression::ate`'s `estimator` population.
-    pub estimand: Estimand,
-    /// The level of the confidence limits, by default 95%.
-    pub level: Level,
-    /// Bounds at which the propensity is truncated, with
-    /// `0 < lower < upper < 1`. The default is no truncation.
-    pub truncation: Option<ProbabilityBounds>,
-    /// Bounds outside which persons are removed by their propensity, with
-    /// `0 < lower < upper < 1`; a person is kept when `lower <= e <= upper`.
-    /// The estimate then refers to the persons kept. The default keeps
-    /// everyone. Not together with `truncation`.
-    pub trim: Option<ProbabilityBounds>,
-    /// Whether [`aipw`] moves a given prediction of a binary outcome that is
-    /// outside `[0, 1]` to the nearer bound, counted in [`Aipw::n_clamped`],
-    /// instead of refusing it. The default refuses: such a prediction is
-    /// usually a log odds or a percent, not a probability.
-    pub clamp_predictions: bool,
-}
-
-impl Default for AipwOptions {
-    fn default() -> Self {
-        Self {
-            estimand: Estimand::Ate,
-            level: Level::default(),
-            truncation: None,
-            trim: None,
-            clamp_predictions: false,
+epistat_core::spec! {
+    /// Augmented inverse probability weighting, as
+    /// `riskRegression::ate(estimator = "AIPTW")`: the outcome, treatment,
+    /// case weights and clusters by name, the terms of the outcome and
+    /// propensity models, and the population of the estimate.
+    ///
+    /// [`fit`](Self::fit) fits the outcome model in each arm and a logistic
+    /// propensity model, each with an intercept, and gives the variance
+    /// that accounts for their estimation ([`Variance::Stacked`]).
+    /// [`fit_predictions`](Self::fit_predictions) takes the predictions of
+    /// models fitted elsewhere, such as cross-fitted learners, and gives the
+    /// variance of the efficient influence function
+    /// ([`Variance::Efficient`]). A nuisance model that did not converge or
+    /// whose fitted probabilities are separated is refused unless
+    /// [`nuisance_policy`](Self::nuisance_policy) accepts it.
+    ///
+    /// ```
+    /// use epistat_causal::aipw::Aipw;
+    /// use epistat_causal::DrEstimand;
+    /// use epistat_core::Table;
+    /// use epistat_linalg::design::Terms;
+    ///
+    /// let n = 200;
+    /// let age: Vec<f64> = (0..n).map(|i| (i % 10) as f64 / 10.0).collect();
+    /// let treated: Vec<bool> = (0..n).map(|i| (i * 7) % 10 < 3 + i % 4).collect();
+    /// let event: Vec<bool> = (0..n)
+    ///     .map(|i| (i * 13) % 10 < 4 + usize::from(treated[i]) * 2)
+    ///     .collect();
+    /// let cohort = Table::builder()
+    ///     .f64("age", &age)
+    ///     .bool("statin", &treated)
+    ///     .bool("mace", &event)
+    ///     .build()?;
+    /// let x = Terms::new().numeric("age");
+    /// let fit = Aipw::new(DrEstimand::Ate)
+    ///     .outcome("mace")
+    ///     .treatment("statin")
+    ///     .outcome_terms(x.clone())
+    ///     .propensity_terms(x)
+    ///     .fit(&cohort)?;
+    /// let risk_difference = fit.difference();
+    /// assert!(risk_difference.se.is_some());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct Aipw {
+        required {
+            /// The population the effect refers to: everyone, the treated or
+            /// the controls.
+            estimand / get_estimand: DrEstimand, r "estimand";
+        }
+        optional {
+            /// The covariates of the outcome model, fitted in each arm.
+            outcome_terms / get_outcome_terms: Terms = Terms::new(), r "event";
+            /// The covariates of the logistic propensity model.
+            propensity_terms / get_propensity_terms: Terms = Terms::new(), r "treatment";
+            /// What is done with propensities near 0 or 1: nothing by
+            /// default, or truncation or trimming at bounds.
+            propensity_rule / get_propensity_rule: PropensityRule = PropensityRule::None, r _;
+            /// What is done with a given prediction of a binary outcome
+            /// outside `[0, 1]`: refused by default.
+            predictions / get_predictions: PredictionRange = PredictionRange::Refuse, r _;
+            /// What the outcome and propensity models accept of a fit they
+            /// flag: non-convergence and separation are refused unless
+            /// accepted here.
+            nuisance_policy / get_nuisance_policy: FitPolicy = FitPolicy::strict(), r _;
+            /// The level of every interval.
+            level / get_level: Level = Level::P95, r "conf.level";
+            /// What a null in a column a role or term reads does: refused by
+            /// default, or with [`Missing::DropRows`] its row left out and
+            /// counted in the diagnostics.
+            missing / get_missing: Missing = Missing::Error, r "na.action";
+            /// The order in which the cluster role numbers its labels.
+            cluster_order / get_cluster_order: CodeOrder = CodeOrder::Natural, r _;
+        }
+        maybe {
+            /// The column of the outcome: a number, or a bool or 0 and 1.
+            outcome / get_outcome: String, r "event";
+            /// The column of the treatment: a bool, or 0 and 1.
+            treatment / get_treatment: String, r "treatment";
+            /// The family of the outcome model, with its canonical link:
+            /// Gaussian, binomial or Poisson. Unset, it is binomial for an
+            /// outcome of only 0 and 1 and Gaussian otherwise.
+            family / get_family: Family, r "family";
+            /// The column of the case weights and what they mean; frequency
+            /// weights are refused.
+            weights / get_weights: Weights, r "weights";
+            /// The column of the clusters, whose influences are summed
+            /// before the variance is formed.
+            cluster / get_cluster: String, r "cluster";
         }
     }
 }
 
-/// The predictions of the models and the data of the core estimator.
+/// The predictions of the models and the data of
+/// [`Aipw::fit_predictions`].
 #[derive(Debug, Clone, Copy)]
 pub struct AipwInput<'a> {
     /// The outcome, 0 or 1 or continuous.
     pub outcome: &'a [f64],
     /// Whether each person is treated.
     pub treatment: &'a [bool],
-    /// `E[Y | A = 1, X]` of each person.
-    pub mu1: &'a [f64],
-    /// `E[Y | A = 0, X]` of each person.
-    pub mu0: &'a [f64],
+    /// The predictions of the outcome model in each arm.
+    pub predictions: ArmPredictions<'a>,
     /// `P(A = 1 | X)` of each person.
     pub propensity: &'a [f64],
     /// Case weights, 1 for each person when `None`; a person of weight 0
@@ -194,43 +259,284 @@ pub struct AipwInput<'a> {
     pub cluster: Option<&'a [u32]>,
 }
 
+/// The predictions of an outcome model for every person with the treatment
+/// set to each arm.
+#[derive(Debug, Clone, Copy)]
+pub struct ArmPredictions<'a> {
+    /// `E[Y | A = 1, X]` of each person.
+    pub treated: &'a [f64],
+    /// `E[Y | A = 0, X]` of each person.
+    pub control: &'a [f64],
+}
+
+/// The settings of the estimator a specification gives.
+#[derive(Debug, Clone, Copy)]
+struct Settings {
+    estimand: Estimand,
+    level: Level,
+    truncation: Option<ProbabilityBounds>,
+    trim: Option<ProbabilityBounds>,
+    clamp_predictions: bool,
+    policy: FitPolicy,
+}
+
+impl Aipw {
+    /// The settings of the specification, with its bounds checked.
+    fn settings(&self) -> Result<Settings> {
+        Ok(Settings {
+            estimand: self.estimand.into(),
+            level: self.level,
+            truncation: self.propensity_rule.truncation()?,
+            trim: self.propensity_rule.trimming()?,
+            clamp_predictions: self.predictions.clamps(),
+            policy: self.nuisance_policy,
+        })
+    }
+
+    /// The diagnostics of a fit under the specification: the acceptances of
+    /// its nuisance policy.
+    fn diagnostics(&self) -> Diagnostics {
+        Diagnostics::new(Acceptances::none().with_policy(self.nuisance_policy))
+    }
+
+    /// Fits the outcome model in each arm and the logistic propensity model
+    /// to `data`, the roles read from the columns the specification names
+    /// and each design built from its terms with an intercept, and gives the
+    /// estimate with the variance that accounts for the models.
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Failed`] with [`Error::Input`] for a role not set, a
+    /// column missing or of a kind its role cannot read and a null unless
+    /// [`Missing::DropRows`] is set; [`Error::Linalg`] for a design that
+    /// cannot be built; [`Error::Unsupported`] for frequency weights; and
+    /// the errors of [`fit_data`](Self::fit_data).
+    pub fn fit(&self, data: &Table<'_>) -> core::result::Result<AipwFit, FitError<AipwFit, Error>> {
+        self.fit_counted(data, None)
+    }
+
+    fn fit_counted(
+        &self,
+        data: &Table<'_>,
+        counts: Option<&[u32]>,
+    ) -> core::result::Result<AipwFit, FitError<AipwFit, Error>> {
+        let roles = Roles {
+            outcome: self.outcome.as_deref(),
+            treatment: self.treatment.as_deref(),
+            weights: self.weights.as_ref(),
+            cluster: self.cluster.as_deref(),
+            cluster_order: self.cluster_order,
+            terms: vec![
+                (&self.outcome_terms, Model::Outcome),
+                (&self.propensity_terms, Model::Propensity),
+            ],
+            missing: self.missing,
+        };
+        let kept = roles.kept(data, counts)?;
+        let bound = roles.bind(kept.table(data), kept.counts(counts))?;
+        let input = GlmInput {
+            outcome: bound.outcome.values(),
+            treatment: bound.treatment.values(),
+            outcome_design: bound.designs[0].x(),
+            propensity_design: bound.designs[1].x(),
+            weight: bound.case_weights()?,
+            cluster: bound.cluster(),
+        };
+        let mut fit = self.fit_data(&input)?;
+        fit.diagnostics = kept.record(fit.diagnostics);
+        fit.rows = kept.rows().map(<[usize]>::to_vec);
+        Ok(fit)
+    }
+
+    /// The estimate with generalised linear models fitted to `input`, the
+    /// engine of [`fit`](Self::fit) for a caller that has built the designs
+    /// and read the roles itself. The specification's roles and terms are
+    /// not read.
+    ///
+    /// The outcome model is fitted to each arm separately, the family with
+    /// its canonical link. The propensity model is a logistic regression of
+    /// the treatment on `propensity_design`. Case weights enter every fit
+    /// and the estimator.
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Failed`] with the errors of
+    /// [`fit_predictions`](Self::fit_predictions); [`Error::Input`] for a
+    /// design with another number of rows than the data, without columns or
+    /// with a value that is not finite; [`Error::Invalid`] for an outcome
+    /// family other than the three above and a design without a constant
+    /// (intercept) column; [`Error::Aliased`] for a model that has an
+    /// aliased column, [`Error::Fit`] for a response outside the support of
+    /// the family and a model the nuisance policy refuses, and
+    /// [`Error::Separation`] for a propensity model whose fitted
+    /// probabilities are numerically 0 or 1. With trimming, the row of a
+    /// separation error is that of the whole input.
+    pub fn fit_data(
+        &self,
+        input: &GlmInput<'_>,
+    ) -> core::result::Result<AipwFit, FitError<AipwFit, Error>> {
+        let family = self.family.unwrap_or_else(|| default_family(input.outcome));
+        let mut fit = aipw_glm(input, family, &self.settings()?)?;
+        fit.diagnostics = self.diagnostics();
+        fit.spec = self.clone();
+        Ok(fit)
+    }
+
+    /// The augmented estimator on the predictions of the outcome and
+    /// propensity models in `input`, with the variance of the efficient
+    /// influence function. The specification's roles, terms, family and
+    /// nuisance policy are not read.
+    ///
+    /// For a binary outcome, every outcome 0 or 1, the predictions are
+    /// probabilities and one outside `[0, 1]`, such as a log odds or a
+    /// percent, is refused, unless [`predictions`](Self::predictions) moves
+    /// it to the nearer bound.
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Failed`] with [`Error::Input`] for inputs of different
+    /// lengths, no persons, a value that is not finite, a propensity outside
+    /// `(0, 1)` and, for a binary outcome, a prediction outside `[0, 1]`
+    /// unless it is clamped; [`Error::Invalid`] for bounds that are not `0 <
+    /// lower < upper < 1`, a group without persons of positive weight, among
+    /// those kept when trimming, and a target population of weight 0.
+    pub fn fit_predictions(
+        &self,
+        input: &AipwInput<'_>,
+    ) -> core::result::Result<AipwFit, FitError<AipwFit, Error>> {
+        let mut fit = aipw(input, &self.settings()?)?;
+        fit.diagnostics = Diagnostics::new(Acceptances::none());
+        fit.spec = self.clone();
+        Ok(fit)
+    }
+}
+
+/// Binomial for an outcome of only 0 and 1, Gaussian otherwise.
+fn default_family(outcome: &[f64]) -> Family {
+    if is_binary(outcome) {
+        Family::Binomial
+    } else {
+        Family::Gaussian
+    }
+}
+
+impl Estimator for Aipw {
+    type Fit = AipwFit;
+    type Error = Error;
+
+    fn fit(&self, data: &Table<'_>) -> core::result::Result<AipwFit, FitError<AipwFit, Error>> {
+        Self::fit(self, data)
+    }
+
+    /// The fit with the resample counts multiplying the case weights.
+    fn fit_resampled(
+        &self,
+        data: &Table<'_>,
+        counts: &[u32],
+    ) -> core::result::Result<AipwFit, FitError<AipwFit, Error>> {
+        self.fit_counted(data, Some(counts))
+    }
+}
+
 /// The result of an augmented estimator.
-#[non_exhaustive]
 #[derive(Debug, Clone)]
-pub struct Aipw {
-    /// The population of the estimate.
-    pub estimand: Estimand,
-    /// The mean outcome had everyone been treated (`mean1`), had no one been
-    /// treated (`mean0`), their difference and their ratio, the ratio with the
-    /// delta-method standard error, its interval on the scale of the ratio and
-    /// the p-value of a ratio of 1; `None` when `mean0` is 0.
-    pub contrast: Contrast,
-    /// The influence functions of `mean1` (column 0) and `mean0` (column 1),
-    /// per person on the per-unit scale, keyed by row, with the rule of the
-    /// standard errors: `NoSmallSample` without clusters, `SmallSample` with
-    /// them. Their `variance` with the clusters `Clusters::per_row(cluster)`
-    /// (or none) reproduces the standard errors. With trimming the rows are
-    /// those of the persons kept, numbered as in the input.
-    pub influence: Influence,
-    /// The variance of the estimates.
-    pub variance: Variance,
-    /// The number of persons whose propensity was truncated.
-    pub n_trimmed: usize,
-    /// The smallest propensity used, after truncation.
-    pub min_propensity: f64,
-    /// The largest propensity used, after truncation.
-    pub max_propensity: f64,
-    /// The given predictions of a binary outcome moved into `[0, 1]` under
-    /// [`AipwOptions::clamp_predictions`], 0 otherwise.
-    pub n_clamped: usize,
-    /// The persons kept under [`AipwOptions::trim`], whose population the
-    /// estimate refers to; `None` without trimming.
-    pub trimmed: Option<Trimmed>,
+pub struct AipwFit {
+    estimand: Estimand,
+    contrast: Contrast,
+    influence: Influence,
+    variance: Variance,
+    n_truncated: usize,
+    min_propensity: f64,
+    max_propensity: f64,
+    n_clamped: usize,
+    trimmed: Option<Trimmed>,
     /// The persons, and those of them with a positive weight.
     n: (usize, usize),
     covariance: Covariance,
-    /// The level of the intervals.
     level: Level,
+    diagnostics: Diagnostics,
+    spec: Aipw,
+    rows: Option<Vec<usize>>,
+}
+
+impl AipwFit {
+    /// The population of the estimate.
+    #[must_use]
+    pub const fn estimand(&self) -> Estimand {
+        self.estimand
+    }
+
+    /// The mean outcome had everyone been treated (`mean1`), had no one been
+    /// treated (`mean0`), their difference and their ratio, the ratio with
+    /// the delta-method standard error, its interval on the scale of the
+    /// ratio and the p-value of a ratio of 1; `None` when `mean0` is 0.
+    #[must_use]
+    pub const fn contrast(&self) -> &Contrast {
+        &self.contrast
+    }
+
+    /// The treated mean minus the control mean: a risk difference for a
+    /// binary outcome.
+    #[must_use]
+    pub fn difference(&self) -> Estimate {
+        self.contrast.difference.clone()
+    }
+
+    /// The influence functions of `mean1` (column 0) and `mean0` (column 1),
+    /// per person on the per-unit scale, keyed by row, with the rule of the
+    /// standard errors: `NoSmallSample` without clusters, `SmallSample` with
+    /// them. Their `variance` with the clusters (or none) reproduces the
+    /// standard errors. With trimming the rows are those of the persons
+    /// kept, numbered as in the input.
+    #[must_use]
+    pub const fn influence(&self) -> &Influence {
+        &self.influence
+    }
+
+    /// The variance of the estimates.
+    #[must_use]
+    pub const fn variance(&self) -> Variance {
+        self.variance
+    }
+
+    /// The number of persons whose propensity was truncated.
+    #[must_use]
+    pub const fn n_truncated(&self) -> usize {
+        self.n_truncated
+    }
+
+    /// The smallest and largest propensity used, after truncation.
+    #[must_use]
+    pub const fn propensity_range(&self) -> (f64, f64) {
+        (self.min_propensity, self.max_propensity)
+    }
+
+    /// The given predictions of a binary outcome moved into `[0, 1]` under
+    /// [`PredictionRange::Clamp`], 0 otherwise.
+    #[must_use]
+    pub const fn n_clamped(&self) -> usize {
+        self.n_clamped
+    }
+
+    /// The persons kept under [`PropensityRule::Trim`], whose population
+    /// the estimate refers to; `None` without trimming.
+    #[must_use]
+    pub const fn trimmed(&self) -> Option<&Trimmed> {
+        self.trimmed.as_ref()
+    }
+
+    /// The specification that was fitted.
+    #[must_use]
+    pub const fn spec(&self) -> &Aipw {
+        &self.spec
+    }
+
+    /// The rows of the table the persons are, when rows with a null were
+    /// left out; `None` when every row was read.
+    #[must_use]
+    pub fn rows(&self) -> Option<&[usize]> {
+        self.rows.as_deref()
+    }
 }
 
 /// The cohort after trimming by the propensity.
@@ -262,9 +568,9 @@ impl Trimmed {
 }
 
 /// The table of the two means `mean1` and `mean0` on the outcome's scale,
-/// with the influence-function covariance of [`Aipw::influence`], the only
-/// one the estimator has ([`VarianceKind::Robust`]).
-impl Tidy for Aipw {
+/// with the influence-function covariance of [`AipwFit::influence`], the
+/// only one the estimator has ([`VarianceKind::Robust`]).
+impl Tidy for AipwFit {
     fn coefficients(&self, level: Level, variance: VarianceKind) -> Result<Coefficients> {
         let theta = [self.contrast.mean1.estimate, self.contrast.mean0.estimate];
         means_table(theta, &self.covariance, level, variance)
@@ -279,7 +585,39 @@ impl Tidy for Aipw {
     }
 }
 
-crate::fitted::fitted!(Aipw, "Augmented inverse probability weighting", |s| diagnostics &crate::fitted::CLEAN, glance Glance::new(s.n.0, s.n.1));
+impl Fitted for AipwFit {
+    type Error = Error;
+
+    fn diagnostics(&self) -> &Diagnostics {
+        &self.diagnostics
+    }
+
+    fn glance(&self) -> Glance {
+        Glance::new(self.n.0, self.n.1)
+    }
+
+    fn to_table(&self) -> Table<'static> {
+        crate::fitted::tidy_table(self)
+    }
+}
+
+impl core::fmt::Display for AipwFit {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        let title = format!(
+            "Augmented inverse probability weighting, {}, {} variance{}",
+            self.estimand,
+            match self.variance {
+                Variance::Efficient => "efficient influence function",
+                Variance::Stacked => "stacked estimating equation",
+            },
+            self.trimmed.as_ref().map_or_else(String::new, |t| format!(
+                ", {} persons trimmed",
+                t.n_removed
+            )),
+        );
+        crate::fitted::display(self, &title, f)
+    }
+}
 
 /// What the estimators share: the terms of the ratios, and the influences of the
 /// means with the models taken as fixed.
@@ -295,23 +633,23 @@ struct Core {
     influence: [Vec<f64>; 2],
 }
 
-fn core(input: &AipwInput<'_>, opts: &AipwOptions) -> Result<Core> {
+fn core(input: &AipwInput<'_>, opts: &Settings) -> Result<Core> {
     let n = input.treatment.len();
     if n == 0 {
         return Err(empty("treatment"));
     }
     check_estimand(opts.estimand)?;
     check_len("outcome", input.outcome.len(), n)?;
-    check_len("mu1", input.mu1.len(), n)?;
-    check_len("mu0", input.mu0.len(), n)?;
+    check_len("mu1", input.predictions.treated.len(), n)?;
+    check_len("mu0", input.predictions.control.len(), n)?;
     check_len("propensity", input.propensity.len(), n)?;
     if let Some(c) = input.cluster {
         check_len("cluster", c.len(), n)?;
     }
     check_bounds("truncation", opts.truncation)?;
     check_finite("outcome", input.outcome)?;
-    check_finite("mu1", input.mu1)?;
-    check_finite("mu0", input.mu0)?;
+    check_finite("mu1", input.predictions.treated)?;
+    check_finite("mu0", input.predictions.control)?;
     let omega = case_weights("weight", input.weight, n)?;
     let mut e = Vec::with_capacity(n);
     let mut clipped = Vec::with_capacity(n);
@@ -330,7 +668,12 @@ fn core(input: &AipwInput<'_>, opts: &AipwOptions) -> Result<Core> {
     let (mut u1, mut u0, mut d) = (vec![0.0; n], vec![0.0; n], vec![0.0; n]);
     for i in 0..n {
         let a = f64::from(u8::from(input.treatment[i]));
-        let (y, m1, m0, p) = (input.outcome[i], input.mu1[i], input.mu0[i], e[i]);
+        let (y, m1, m0, p) = (
+            input.outcome[i],
+            input.predictions.treated[i],
+            input.predictions.control[i],
+            e[i],
+        );
         let ate1 = m1 + a * (y - m1) / p;
         let ate0 = m0 + (1.0 - a) * (y - m0) / (1.0 - p);
         match opts.estimand {
@@ -390,7 +733,7 @@ fn check_bounds(what: &'static str, bounds: Option<ProbabilityBounds>) -> Result
 
 /// The trimming bounds of the options, checked, with the options of the
 /// estimate on the persons kept.
-fn trimming(opts: &AipwOptions) -> Result<Option<(ProbabilityBounds, AipwOptions)>> {
+fn trimming(opts: &Settings) -> Result<Option<(ProbabilityBounds, Settings)>> {
     let Some(bounds) = opts.trim else {
         return Ok(None);
     };
@@ -403,7 +746,7 @@ fn trimming(opts: &AipwOptions) -> Result<Option<(ProbabilityBounds, AipwOptions
     }
     Ok(Some((
         bounds,
-        AipwOptions {
+        Settings {
             trim: None,
             ..*opts
         },
@@ -450,9 +793,9 @@ fn finish(
     dfbeta: &[Vec<f64>; 2],
     cluster: Option<&[u32]>,
     variance: Variance,
-    opts: &AipwOptions,
+    opts: &Settings,
     rows: Option<&[usize]>,
-) -> Result<Aipw> {
+) -> Result<AipwFit> {
     let n = c.omega.len();
     let keys = match rows {
         Some(rows) => row_keys(rows.iter().copied())?,
@@ -474,19 +817,22 @@ fn finish(
     };
     let (contrast, covariance) =
         contrast_and_covariance(c.theta, &influence, clusters.as_ref(), opts.level)?;
-    Ok(Aipw {
+    Ok(AipwFit {
         level: opts.level,
         estimand: opts.estimand,
         contrast,
         influence,
         variance,
-        n_trimmed: c.clipped.iter().filter(|&&x| x).count(),
+        n_truncated: c.clipped.iter().filter(|&&x| x).count(),
         min_propensity: c.e.iter().copied().fold(f64::INFINITY, f64::min),
         max_propensity: c.e.iter().copied().fold(f64::NEG_INFINITY, f64::max),
         n_clamped: 0,
         trimmed: None,
         n: (n, c.omega.iter().filter(|&&w| w > 0.0).count()),
         covariance,
+        diagnostics: Diagnostics::new(Acceptances::none()),
+        spec: Aipw::new(DrEstimand::try_from(opts.estimand)?),
+        rows: None,
     })
 }
 
@@ -495,7 +841,7 @@ fn finish(
 ///
 /// For a binary outcome, every outcome 0 or 1, the predictions `mu1` and
 /// `mu0` are probabilities and one outside `[0, 1]`, such as a log odds or a
-/// percent, is refused, unless [`AipwOptions::clamp_predictions`] moves it to
+/// percent, is refused, unless [`PredictionRange::Clamp`] moves it to
 /// the nearer bound.
 ///
 /// # Errors
@@ -507,7 +853,7 @@ fn finish(
 /// lower < upper < 1`, both together, an estimand other than the ATE, ATT and
 /// ATC, a group without persons of positive weight, among those kept when
 /// trimming, and a target population of weight 0.
-pub fn aipw(input: &AipwInput<'_>, opts: &AipwOptions) -> Result<Aipw> {
+fn aipw(input: &AipwInput<'_>, opts: &Settings) -> Result<AipwFit> {
     let Some((bounds, inner)) = trimming(opts)? else {
         return aipw_rows(input, opts, None);
     };
@@ -528,13 +874,16 @@ pub fn aipw(input: &AipwInput<'_>, opts: &AipwOptions) -> Result<Aipw> {
     if let Some(i) = input.propensity.iter().position(|&p| !(p > 0.0 && p < 1.0)) {
         return Err(domain_at("propensity", input.propensity[i], "(0, 1)", i));
     }
-    check_len("mu1", input.mu1.len(), n)?;
-    check_len("mu0", input.mu0.len(), n)?;
-    check_finite("mu1", input.mu1)?;
-    check_finite("mu0", input.mu0)?;
+    check_len("mu1", input.predictions.treated.len(), n)?;
+    check_len("mu0", input.predictions.control.len(), n)?;
+    check_finite("mu1", input.predictions.treated)?;
+    check_finite("mu0", input.predictions.control)?;
     let ([mu1, mu0], n_clamped) = binary_predictions(
         input.outcome,
-        [("mu1", input.mu1), ("mu0", input.mu0)],
+        [
+            ("mu1", input.predictions.treated),
+            ("mu0", input.predictions.control),
+        ],
         opts.clamp_predictions,
     )?;
     let trimmed = Trimmed::new(bounds, kept(input.propensity, bounds));
@@ -550,8 +899,10 @@ pub fn aipw(input: &AipwInput<'_>, opts: &AipwOptions) -> Result<Aipw> {
     let kept_input = AipwInput {
         outcome: &outcome,
         treatment: &treatment,
-        mu1: &mu1,
-        mu0: &mu0,
+        predictions: ArmPredictions {
+            treated: &mu1,
+            control: &mu0,
+        },
         propensity: &propensity,
         weight: weight.as_deref().map(CaseWeights::new).transpose()?,
         cluster: cluster.as_deref(),
@@ -562,21 +913,34 @@ pub fn aipw(input: &AipwInput<'_>, opts: &AipwOptions) -> Result<Aipw> {
     Ok(result)
 }
 
-/// [`aipw`] without trimming, its influence keyed by `rows`, or by row
+/// The estimator on given predictions without trimming, its influence keyed by `rows`, or by row
 /// number when `None`.
-fn aipw_rows(input: &AipwInput<'_>, opts: &AipwOptions, rows: Option<&[usize]>) -> Result<Aipw> {
-    check_len("mu1", input.mu1.len(), input.treatment.len())?;
-    check_len("mu0", input.mu0.len(), input.treatment.len())?;
-    check_finite("mu1", input.mu1)?;
-    check_finite("mu0", input.mu0)?;
+fn aipw_rows(input: &AipwInput<'_>, opts: &Settings, rows: Option<&[usize]>) -> Result<AipwFit> {
+    check_len(
+        "mu1",
+        input.predictions.treated.len(),
+        input.treatment.len(),
+    )?;
+    check_len(
+        "mu0",
+        input.predictions.control.len(),
+        input.treatment.len(),
+    )?;
+    check_finite("mu1", input.predictions.treated)?;
+    check_finite("mu0", input.predictions.control)?;
     let ([mu1, mu0], n_clamped) = binary_predictions(
         input.outcome,
-        [("mu1", input.mu1), ("mu0", input.mu0)],
+        [
+            ("mu1", input.predictions.treated),
+            ("mu0", input.predictions.control),
+        ],
         opts.clamp_predictions,
     )?;
     let input = AipwInput {
-        mu1: &mu1,
-        mu0: &mu0,
+        predictions: ArmPredictions {
+            treated: &mu1,
+            control: &mu0,
+        },
         ..*input
     };
     let c = core(&input, opts)?;
@@ -592,7 +956,7 @@ fn aipw_rows(input: &AipwInput<'_>, opts: &AipwOptions, rows: Option<&[usize]>) 
     Ok(result)
 }
 
-/// The data of [`aipw_glm`] and of [`crate::tmle::tmle_glm`].
+/// The data of [`Aipw::fit_data`] and of the targeted estimator with fitted models.
 #[derive(Debug, Clone, Copy)]
 pub struct GlmInput<'a> {
     /// The outcome.
@@ -740,7 +1104,7 @@ impl Arm {
 ///
 /// # Errors
 ///
-/// The errors of [`aipw`]; [`Error::Input`] for a design with another number
+/// The errors of the estimator on given predictions; [`Error::Input`] for a design with another number
 /// of rows than the data, without columns or with a value that is not finite;
 /// [`Error::Invalid`] for an outcome family other than the three above and a
 /// design without a constant (intercept) column;
@@ -749,7 +1113,7 @@ impl Arm {
 /// for a propensity model whose fitted probabilities are numerically 0 or 1
 /// and [`Error::NotConverged`] for a model that does not converge. With
 /// trimming, the row of a separation error is that of the whole input.
-pub fn aipw_glm(input: &GlmInput<'_>, family: Family, opts: &AipwOptions) -> Result<Aipw> {
+fn aipw_glm(input: &GlmInput<'_>, family: Family, opts: &Settings) -> Result<AipwFit> {
     let Some((bounds, inner)) = trimming(opts)? else {
         return aipw_glm_rows(input, family, opts, None);
     };
@@ -783,15 +1147,16 @@ pub fn aipw_glm(input: &GlmInput<'_>, family: Family, opts: &AipwOptions) -> Res
     Ok(result)
 }
 
-/// The checked input of [`aipw_glm`].
+/// The checked input of the estimator with fitted models.
 struct CheckedGlm {
+    policy: FitPolicy,
     link: Link,
     variance_function: VarianceFunction,
     omega: Vec<f64>,
     a: Vec<f64>,
 }
 
-fn check_glm(input: &GlmInput<'_>, family: Family, opts: &AipwOptions) -> Result<CheckedGlm> {
+fn check_glm(input: &GlmInput<'_>, family: Family, opts: &Settings) -> Result<CheckedGlm> {
     let n = input.treatment.len();
     if n == 0 {
         return Err(empty("treatment"));
@@ -810,6 +1175,7 @@ fn check_glm(input: &GlmInput<'_>, family: Family, opts: &AipwOptions) -> Result
         .map(|&t| f64::from(u8::from(t)))
         .collect();
     Ok(CheckedGlm {
+        policy: opts.policy,
         link,
         variance_function,
         omega,
@@ -817,7 +1183,7 @@ fn check_glm(input: &GlmInput<'_>, family: Family, opts: &AipwOptions) -> Result
     })
 }
 
-/// The logistic propensity model of [`aipw_glm`], its data and its
+/// The logistic propensity model of the estimator with fitted models, its data and its
 /// predictions, refused under separation.
 fn fit_propensity<'a>(
     z: MatRef<'a, f64>,
@@ -825,7 +1191,7 @@ fn fit_propensity<'a>(
 ) -> Result<(GlmFit, GlmData<'a>, Vec<f64>)> {
     let propensity_data = glm_data(z, &checked.a, Some(&checked.omega), None, Model::Propensity)?;
     let (fit, propensity) = fit_and_predict_data(
-        &Glm::new(Family::Binomial, Link::Logit),
+        &Glm::new(Family::Binomial, Link::Logit).policy(checked.policy),
         &propensity_data,
         Model::Propensity,
     )?;
@@ -833,21 +1199,21 @@ fn fit_propensity<'a>(
     Ok((fit, propensity_data, propensity))
 }
 
-/// [`aipw_glm`] without trimming, its influence keyed by `rows`, or by row
+/// the estimator with fitted models without trimming, its influence keyed by `rows`, or by row
 /// number when `None`.
 fn aipw_glm_rows(
     input: &GlmInput<'_>,
     family: Family,
-    opts: &AipwOptions,
+    opts: &Settings,
     rows: Option<&[usize]>,
-) -> Result<Aipw> {
+) -> Result<AipwFit> {
     let checked = check_glm(input, family, opts)?;
     let n = checked.a.len();
     let (link, variance_function) = (checked.link, checked.variance_function);
     let (omega, a) = (&checked.omega, &checked.a);
     let (x, z) = (input.outcome_design, input.propensity_design);
     let (propensity_fit, propensity_data, propensity) = fit_propensity(z, &checked)?;
-    let glm = Glm::new(family, link);
+    let glm = Glm::new(family, link).policy(opts.policy);
     let (treated, controls) = (
         Arm::new(x, input.outcome, omega, input.treatment, true),
         Arm::new(x, input.outcome, omega, input.treatment, false),
@@ -859,8 +1225,10 @@ fn aipw_glm_rows(
     let data = AipwInput {
         outcome: input.outcome,
         treatment: input.treatment,
-        mu1: &m1,
-        mu0: &m0,
+        predictions: ArmPredictions {
+            treated: &m1,
+            control: &m0,
+        },
         propensity: &propensity,
         weight: input.weight,
         cluster: input.cluster,

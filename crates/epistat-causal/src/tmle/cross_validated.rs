@@ -144,16 +144,19 @@ pub fn cv_tmle(input: &TmleInput<'_>, fold: &[usize], opts: &TmleOptions) -> Res
         opts,
     )?;
     let n = p.w.len();
-    check_len("mu1", input.mu1.len(), n)?;
-    check_len("mu0", input.mu0.len(), n)?;
+    check_len("mu1", input.predictions.treated.len(), n)?;
+    check_len("mu0", input.predictions.control.len(), n)?;
     check_len("propensity", input.propensity.len(), n)?;
     check_len("fold", fold.len(), n)?;
-    check_finite("mu1", input.mu1)?;
-    check_finite("mu0", input.mu0)?;
+    check_finite("mu1", input.predictions.treated)?;
+    check_finite("mu0", input.predictions.control)?;
     let count = check_given(fold)?;
     let ([mu1, mu0], n_clamped) = binary_predictions(
         input.outcome,
-        [("mu1", input.mu1), ("mu0", input.mu0)],
+        [
+            ("mu1", input.predictions.treated),
+            ("mu0", input.predictions.control),
+        ],
         opts.clamp_predictions,
     )?;
     check_propensity(input.propensity)?;

@@ -25,6 +25,8 @@ default = ["parallel"]
 # On by default. Turns on faer's threads in the crates this one builds on.
 # Without it faer runs on one thread and the crate builds for WebAssembly.
 parallel = ["epistat-linalg/parallel", "epistat-inference/parallel", "epistat-glm/parallel", "epistat-mixed/parallel"]
+# Serialises and deserialises the specifications, for the bindings.
+serde = ["dep:serde", "epistat-core/serde", "epistat-linalg/serde", "epistat-glm/serde"]
 
 [dependencies]
 epistat-core = { path = "../epistat-core", version = "0.1.0" }
@@ -37,6 +39,7 @@ epistat-rng = { path = "../epistat-rng", version = "0.2.0" }
 epistat-simd = { path = "../epistat-simd", version = "0.1.0" }
 epistat-stats = { path = "../epistat-stats", version = "0.3.0" }
 rayon = "1.10"
+serde = { version = "1.0.200", features = ["derive"], optional = true }
 thiserror = "2"
 
 [dev-dependencies]

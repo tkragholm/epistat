@@ -204,6 +204,13 @@ pub enum Error {
         /// Why it failed.
         source: Box<Error>,
     },
+    /// `unsupported.option`: an option or input the method does not offer,
+    /// such as frequency weights where each row is one person.
+    #[error("not available: {what}")]
+    Unsupported {
+        /// What is not available.
+        what: &'static str,
+    },
     /// A result the estimator flagged and its specification did not
     /// accept, such as a nuisance model that did not converge. The
     /// concept is that of the concern.
@@ -230,6 +237,7 @@ impl Classify for Error {
             Self::Aliased { .. } | Self::Singular { .. } => Concept::Singular,
             Self::Infeasible { .. } => Concept::Infeasible,
             Self::NotConverged { .. } => Concept::NotConverged,
+            Self::Unsupported { .. } => Concept::UnsupportedOption,
         }
     }
 

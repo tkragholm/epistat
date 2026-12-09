@@ -57,7 +57,7 @@ use epistat_glm::Family;
 use epistat_linalg::{Mat, MatRef};
 use rayon::prelude::*;
 
-use crate::aipw::AipwInput;
+use crate::aipw::{AipwInput, ArmPredictions};
 use crate::error::{Error, Model, Result, empty};
 use crate::shared::{case_weights, check_arms, check_design, check_finite, check_len, is_binary};
 use crate::superlearner::{Folds, Learner, LearnerData, Rows, select_rows};
@@ -123,8 +123,10 @@ impl CrossFitted {
         AipwInput {
             outcome: data.outcome,
             treatment: data.treatment,
-            mu1: &self.mu1,
-            mu0: &self.mu0,
+            predictions: ArmPredictions {
+                treated: &self.mu1,
+                control: &self.mu0,
+            },
             propensity: &self.propensity,
             weight: data.weight,
             cluster: data.cluster,

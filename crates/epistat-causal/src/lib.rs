@@ -204,8 +204,11 @@
 
 pub mod aipw;
 pub mod balance;
+mod bind;
+mod choices;
 pub mod crossfit;
 mod dual;
+pub mod engine;
 mod error;
 mod fitted;
 pub mod gcomputation;
@@ -224,6 +227,7 @@ pub mod superlearner;
 pub mod tmle;
 pub mod weak_iv;
 
+pub use choices::{DrEstimand, PredictionRange, PropensityRule, Support};
 pub use epistat_core::{Bootstrap, CaseWeights, Contrast, Estimand, Estimate, Level, Panel, Seed};
 pub use epistat_inference::{ClusterRule, Clusters, Influence, KeyedBy};
 pub use epistat_stats::weighted::ProbabilityBounds;
@@ -232,12 +236,14 @@ pub use error::{Error, Model, Result};
 // Types of other crates that the public signatures name, so that a caller
 // needs no second dependency, and no second version of one, to use them.
 pub use epistat_core::{
-    Classify, Coefficients, Covariance, ErrorKind, Glance, InputError, Interval, Matrix,
-    VarianceKind,
+    Classify, Coefficients, Concept, Covariance, FitError, FitPolicy, Glance, InputError, Interval,
+    Matrix, Missing, OpenProbability, Table, VarianceKind, Weights,
 };
 pub use epistat_glm::Error as GlmError;
+pub use epistat_glm::{Family, Link};
 pub use epistat_inference::Error as InferenceError;
 pub use epistat_linalg::Error as LinalgError;
+pub use epistat_linalg::design::{Factor, Knots, Spline, Terms};
 
 /// The names a first program needs: the entry modules with their inputs,
 /// options and results, and the `epistat_core` and `epistat_glm` types their
@@ -262,7 +268,7 @@ pub use epistat_linalg::Error as LinalgError;
 /// # Ok::<(), epistat_causal::Error>(())
 /// ```
 pub mod prelude {
-    pub use crate::aipw::{self, Aipw, AipwInput, AipwOptions, GlmInput, Trimmed};
+    pub use crate::aipw::{self, Aipw, AipwFit, Trimmed};
     pub use crate::balance::{
         self, Cbps, CbpsInput, CbpsOptions, EntropyInput, EntropyOptions, Identification,
     };
@@ -278,6 +284,7 @@ pub mod prelude {
         Bootstrap, CaseWeights, ClusterRule, Clusters, Contrast, Estimand, Estimate, Influence,
         Level, Seed,
     };
+    pub use crate::{DrEstimand, PredictionRange, PropensityRule, Support, Terms};
     pub use epistat_core::Tidy;
     pub use epistat_glm::Family;
     pub use epistat_linalg::{Mat, MatRef};
