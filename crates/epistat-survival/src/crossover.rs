@@ -184,8 +184,8 @@ pub enum Referent {
 pub struct Windows {
     /// The set of each window: the position of its event in the input.
     pub set: Vec<u32>,
-    /// The person of each window.
-    pub person: Vec<u32>,
+    /// The id of the person of each window.
+    pub id: Vec<u32>,
     /// The first day of each window.
     pub start: Vec<Day>,
     /// The last day of each window.
@@ -417,7 +417,7 @@ fn build_with(
                         )));
                     };
                     w.set.push(i as u32);
-                    w.person.push(person[i]);
+                    w.id.push(person[i]);
                     w.start.push(a);
                     w.end.push(b);
                     w.is_case.push(k == 0);
@@ -430,7 +430,7 @@ fn build_with(
     for w in blocks {
         let w = w?;
         out.set.extend(w.set);
-        out.person.extend(w.person);
+        out.id.extend(w.id);
         out.start.extend(w.start);
         out.end.extend(w.end);
         out.is_case.extend(w.is_case);

@@ -26,8 +26,8 @@ pub struct Observation<'a> {
 /// Intervals of exposure, both ends included, one per element.
 #[derive(Debug, Clone, Copy)]
 pub struct ExposureIntervals<'a> {
-    /// The person of each interval.
-    pub person: &'a [u32],
+    /// The id of the person of each interval.
+    pub id: &'a [u32],
     /// The first day of each interval.
     pub start: &'a [Day],
     /// The last day of each interval, not before the first.
@@ -150,9 +150,9 @@ pub fn exposure_in_windows(
     exposure: &ExposureIntervals<'_>,
     measure: Measure,
 ) -> Result<Vec<f64>> {
-    let m = exposure.person.len();
+    let m = exposure.id.len();
     check_lengths(&[
-        ("exposure person", m),
+        ("exposure id", m),
         ("exposure start", exposure.start.len()),
         ("exposure end", exposure.end.len()),
     ])?;
@@ -163,17 +163,17 @@ pub fn exposure_in_windows(
     }
     check_lengths(&[
         ("windows set", windows.len()),
-        ("windows person", windows.person.len()),
+        ("windows id", windows.id.len()),
         ("windows start", windows.start.len()),
         ("windows end", windows.end.len()),
     ])?;
     let mut order: Vec<usize> = (0..m).collect();
-    order.sort_by_key(|&i| (exposure.person[i], exposure.start[i], exposure.end[i]));
+    order.sort_by_key(|&i| (exposure.id[i], exposure.start[i], exposure.end[i]));
     // Merged intervals as (person, start, end) in day counts, sorted.
     let mut merged: Vec<(u32, i64, i64)> = Vec::with_capacity(m);
     for &i in &order {
         let (p, a, b) = (
-            exposure.person[i],
+            exposure.id[i],
             exposure.start[i].unix_days(),
             exposure.end[i].unix_days(),
         );
@@ -186,7 +186,7 @@ pub fn exposure_in_windows(
         .into_par_iter()
         .map(|r| {
             let (p, a, b) = (
-                windows.person[r],
+                windows.id[r],
                 windows.start[r].unix_days(),
                 windows.end[r].unix_days(),
             );

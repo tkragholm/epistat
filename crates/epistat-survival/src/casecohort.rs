@@ -238,7 +238,7 @@ epistat_core::spec! {
             level / get_level: Level = Level::P95, r _;
             /// What a null in a column a role or term reads does.
             missing / get_missing: Missing = Missing::Error, r "na.action";
-            /// The order in which the stratum role numbers its labels.
+            /// The order in which the strata role numbers its labels.
             code_order / get_code_order: CodeOrder = CodeOrder::Natural, r _;
         }
         maybe {
@@ -247,7 +247,7 @@ epistat_core::spec! {
             subcohort / get_subcohort: String as into, r "subcoh";
             /// The column of the sampling strata of the subcohort, required
             /// by Borgan's methods and refused by the others.
-            stratum / get_stratum: String as into, r "stratum";
+            strata / get_strata: String as into, r "stratum";
             /// The event code to model when the event column has several.
             cause / get_cause: u32, r _;
             /// The column of the person of each row, which must not repeat.
@@ -312,15 +312,15 @@ impl CaseCohort {
             .ok_or(epistat_core::InputError::RoleNotSet { role: "subcohort" })
             .map_err(Error::from)?;
         columns.push(subcohort);
-        columns.extend(self.get_stratum().map(String::as_str));
+        columns.extend(self.get_strata().map(String::as_str));
         let kept = Kept::rows(data, &columns, *self.get_missing(), None)?;
         let table = kept.table(data);
         let members = Role::new("subcohort", subcohort)
             .binary(table)
             .map_err(Error::from)?;
         let stratum = self
-            .get_stratum()
-            .map(|name| Role::new("stratum", name).code(table, *self.get_code_order()))
+            .get_strata()
+            .map(|name| Role::new("strata", name).code(table, *self.get_code_order()))
             .transpose()
             .map_err(Error::from)?;
         let bound = bind::bind(&roles, table, None)?;

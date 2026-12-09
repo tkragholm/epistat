@@ -74,8 +74,8 @@ pub enum ControlRule {
 pub struct Controls {
     /// The position of the control's case event in the input.
     pub case: Vec<u32>,
-    /// The control's person code.
-    pub person: Vec<u32>,
+    /// The id of the control's person.
+    pub id: Vec<u32>,
     /// The index day, the day of the case event.
     pub day: Vec<Day>,
     /// The control's first observed day.

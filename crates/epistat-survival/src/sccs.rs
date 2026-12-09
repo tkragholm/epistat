@@ -189,8 +189,8 @@ const PERSON_BLOCK: usize = 512;
 /// contiguous, and the pieces of two people are never interleaved.
 #[derive(Debug, Clone, Copy)]
 pub struct SccsData<'a> {
-    /// The person of each piece.
-    pub person: &'a [u32],
+    /// The person of each piece, the id.
+    pub id: &'a [u32],
     /// The length of each piece, positive and finite.
     pub length: &'a [f64],
     /// The number of events in each piece, not negative and finite.
@@ -230,12 +230,12 @@ epistat_core::spec! {
             level / get_level: Level = Level::P95, r _;
             /// What a null in a column a role or term reads does.
             missing / get_missing: Missing = Missing::Error, r "na.action";
-            /// The order in which the person role numbers its labels.
+            /// The order in which the id role numbers its labels.
             code_order / get_code_order: CodeOrder = CodeOrder::Natural, r _;
         }
         maybe {
-            /// The column of the person of each piece. Required.
-            person / get_person: String as into, r "indiv";
+            /// The column of the person of each piece, the id. Required.
+            id / get_id: String as into, r "indiv";
             /// The column of the length of each piece, positive. Required.
             length / get_length: String as into, r _;
             /// The column of the number of events in each piece. Required.
@@ -279,14 +279,14 @@ impl Sccs {
     /// a design that cannot be built, and the errors of
     /// [`fit_data`](Self::fit_data).
     pub fn fit(&self, data: &Table<'_>) -> core::result::Result<SccsFit, FitError<SccsFit, Error>> {
-        let person = required("person", self.get_person())?;
+        let person = required("id", self.get_id())?;
         let length = required("length", self.get_length())?;
         let events = required("events", self.get_events())?;
         let mut columns = vec![person, length, events];
         columns.extend(self.get_terms().columns());
         let kept = Kept::rows(data, &columns, *self.get_missing(), None)?;
         let table = kept.table(data);
-        let person = Role::new("person", person)
+        let person = Role::new("id", person)
             .code(table, *self.get_code_order())
             .map_err(Error::from)?;
         let length = Role::new("length", length)
@@ -298,7 +298,7 @@ impl Sccs {
         let design =
             Design::build(self.get_terms(), table, Intercept::Absorbed).map_err(Error::from)?;
         let data = SccsData {
-            person: person.codes().values(),
+            id: person.codes().values(),
             length: length.values(),
             events: events.values(),
         };
@@ -473,16 +473,16 @@ struct Persons {
 }
 
 fn persons_of(data: &SccsData<'_>) -> Result<Persons> {
-    let n = data.person.len();
+    let n = data.id.len();
     let mut ranges = Vec::new();
     let mut start = 0;
     for i in 1..=n {
-        if i == n || data.person[i] != data.person[start] {
+        if i == n || data.id[i] != data.id[start] {
             ranges.push((start, i));
             start = i;
         }
     }
-    let mut ids: Vec<u32> = ranges.iter().map(|&(a, _)| data.person[a]).collect();
+    let mut ids: Vec<u32> = ranges.iter().map(|&(a, _)| data.id[a]).collect();
     ids.sort_unstable();
     if ids.windows(2).any(|w| w[0] == w[1]) {
         return Err(Error::order(
@@ -635,7 +635,7 @@ fn blocked(
 }
 
 fn check_data(data: &SccsData<'_>, x: MatRef<'_, f64>) -> Result<()> {
-    let n = data.person.len();
+    let n = data.id.len();
     check_lengths(&[
         ("person", n),
         ("length", data.length.len()),
@@ -1051,9 +1051,9 @@ pub struct WindowSummary {
 }
 
 impl Pieces {
-    /// The position of each piece's person in the input.
+    /// The id of each piece's person: its position in the input.
     #[must_use]
-    pub fn person(&self) -> &[u32] {
+    pub fn id(&self) -> &[u32] {
         &self.person
     }
 
@@ -1151,7 +1151,7 @@ impl Pieces {
     #[must_use]
     pub fn data<'a>(&'a self, length: &'a [f64]) -> SccsData<'a> {
         SccsData {
-            person: &self.person,
+            id: &self.person,
             length,
             events: &self.events,
         }

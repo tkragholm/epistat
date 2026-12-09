@@ -9,8 +9,8 @@ use super::*;
 pub struct CaseEvents<'a> {
     /// The day of each case event.
     pub day: &'a [Day],
-    /// The person of each case event.
-    pub person: &'a [u32],
+    /// The id of the person of each case event.
+    pub id: &'a [u32],
     /// The matching key of each case event, such as a code of sex and birth
     /// year; `None` matches every candidate.
     pub key: Option<&'a [u64]>,
@@ -19,8 +19,8 @@ pub struct CaseEvents<'a> {
 /// The people who may be drawn as controls, one entry per person.
 #[derive(Debug, Clone)]
 pub struct Candidates<'a> {
-    /// The person code, as in the exposure data.
-    pub person: &'a [u32],
+    /// The id of the person, as in the exposure data.
+    pub id: &'a [u32],
     /// The first observed day.
     pub start: &'a [Day],
     /// The last observed day.
@@ -53,19 +53,19 @@ pub fn sample_controls(
     seed: Seed,
 ) -> Result<Controls> {
     let n = cases.day.len();
-    let m = candidates.person.len();
-    check_lengths(&[("cases day", n), ("cases person", cases.person.len())])?;
+    let m = candidates.id.len();
+    check_lengths(&[("cases day", n), ("cases id", cases.id.len())])?;
     if let Some(k) = cases.key {
         check_lengths(&[("cases day", n), ("cases key", k.len())])?;
     }
     check_lengths(&[
-        ("candidates person", m),
+        ("candidates id", m),
         ("candidates start", candidates.start.len()),
         ("candidates end", candidates.end.len()),
         ("candidates first_event", candidates.first_event.len()),
     ])?;
     if let Some(k) = candidates.key {
-        check_lengths(&[("candidates person", m), ("candidates key", k.len())])?;
+        check_lengths(&[("candidates id", m), ("candidates key", k.len())])?;
     }
     if cases.key.is_some() != candidates.key.is_some() {
         return Err(Error::missing(
@@ -141,7 +141,7 @@ pub fn sample_controls(
             let ok = |i: usize| {
                 candidates.start[i] <= day
                     && day <= candidates.end[i]
-                    && candidates.person[i] != cases.person[c]
+                    && candidates.id[i] != cases.id[c]
             };
             draw(pool, per_case, &ok, replicate_seed(seed, c as u64))
         })
@@ -153,7 +153,7 @@ pub fn sample_controls(
         }
         for i in chosen {
             out.case.push(c as u32);
-            out.person.push(candidates.person[i]);
+            out.id.push(candidates.id[i]);
             out.day.push(cases.day[c]);
             out.start.push(candidates.start[i]);
             out.end.push(candidates.end[i]);
@@ -192,7 +192,7 @@ pub fn case_time_control_windows(
     let day: Vec<Day> = case_day.iter().chain(&controls.day).copied().collect();
     let person: Vec<u32> = case_person
         .iter()
-        .chain(&controls.person)
+        .chain(&controls.id)
         .copied()
         .collect();
     let (start, end): (Vec<Day>, Vec<Day>) = match case_observation {

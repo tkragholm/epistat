@@ -76,9 +76,9 @@ pub struct SemiparametricPieces {
 }
 
 impl SemiparametricPieces {
-    /// The position of each piece's person in the input.
+    /// The id of each piece's person: its position in the input.
     #[must_use]
-    pub fn person(&self) -> &[u32] {
+    pub fn id(&self) -> &[u32] {
         &self.person
     }
 
@@ -129,7 +129,7 @@ impl SemiparametricPieces {
     #[must_use]
     pub fn data(&self) -> SccsData<'_> {
         SccsData {
-            person: &self.person,
+            id: &self.person,
             length: &self.length,
             events: &self.events,
         }

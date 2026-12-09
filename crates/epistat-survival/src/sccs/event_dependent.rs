@@ -386,7 +386,7 @@ fn event_dependent_unchecked(
     loop {
         let f = fit(
             &SccsData {
-                person: &person,
+                id: &person,
                 length: &length,
                 events: &events,
             },
