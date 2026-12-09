@@ -68,7 +68,7 @@
 //!    censored, perturbed, or curtailed post-event exposures. Biostatistics
 //!    2009;10(1):3-16.
 
-use epistat_core::{Covariance, InputError};
+use epistat_core::{Covariance, Diagnostics, FitError, InputError};
 use epistat_linalg::{Attempt, Mat, Method, inverse};
 
 use super::{Sccs, SccsData, Settings, WindowSpec, fit};
@@ -110,7 +110,8 @@ pub struct EventDependentOptions {
     pub tolerance: f64,
     /// The most outer iterations.
     pub max_iterations: usize,
-    /// The controls of each fit; its roles, terms and policy are not read.
+    /// The controls of each fit and the policy of the whole; its roles and
+    /// terms are not read.
     pub fit: Sccs,
 }
 
@@ -145,9 +146,11 @@ pub struct EventDependentFit {
     /// The strata at each level of the stack, level 0 first.
     pub n_strata_by_level: Vec<usize>,
     /// The outer iterations.
-    pub iterations: usize,
+    pub(crate) iterations: usize,
     /// Whether the outer iteration met its tolerance within the limit.
-    pub converged: bool,
+    pub(crate) converged: bool,
+    /// The convergence of the outer iteration and of the last fit.
+    pub(crate) diagnostics: Diagnostics,
 }
 
 /// One piece of a case.
@@ -298,12 +301,24 @@ fn cut(spec: &EventDependentSpec<'_>, i: usize) -> (Vec<Piece>, usize) {
 /// are not increasing, the windows are not contiguous, start before the dose
 /// or end at an infinite time, the age cuts are not strictly increasing, the
 /// tolerance is not positive, or a fit fails.
+pub fn fit_event_dependent(
+    spec: &EventDependentSpec<'_>,
+    opts: &EventDependentOptions,
+) -> core::result::Result<EventDependentFit, FitError<EventDependentFit, Error>> {
+    let mut fit = event_dependent_unchecked(spec, opts)?;
+    let estimated = fit.coefficients.iter().any(Option::is_some);
+    fit.diagnostics =
+        Diagnostics::default().with_convergence(fit.converged && estimated, fit.iterations);
+    crate::bind::settle(fit, |fit| &mut fit.diagnostics, *opts.fit.get_policy())
+}
+
+/// [`fit_event_dependent`] with no refusal.
 #[expect(
     clippy::cast_possible_truncation,
     clippy::cast_precision_loss,
     reason = "strata and columns are far below u32 and 2^53"
 )]
-pub fn fit_event_dependent(
+fn event_dependent_unchecked(
     spec: &EventDependentSpec<'_>,
     opts: &EventDependentOptions,
 ) -> Result<EventDependentFit> {
@@ -418,6 +433,7 @@ pub fn fit_event_dependent(
         n_strata_by_level,
         iterations: 0,
         converged: false,
+        diagnostics: Diagnostics::default(),
     };
     let mut beta = vec![0.0; n_expo];
     let mut events = weighted(&beta);

@@ -436,6 +436,9 @@ pub struct RmstRegression {
     pub n_used: usize,
     /// The number of rows given.
     pub n_rows: usize,
+    /// The convergence of the weighted fit, which a fit that did not
+    /// converge never reaches.
+    pub(crate) diagnostics: epistat_core::Diagnostics,
 }
 
 /// The three effects of `rmst2` with covariates.
@@ -571,6 +574,9 @@ pub fn rmst2_regression(
         )?)
         .map_err(Error::model("the regression"))?;
     let beta = fit.full_rank().map_err(Error::model("the regression"))?;
+    let iterations = epistat_core::Fitted::diagnostics(&fit)
+        .convergence()
+        .map_or(0, |c| c.iterations);
     let log_link = link == Link::Log;
     let mean: Vec<f64> = (0..n)
         .map(|i| {
@@ -676,5 +682,6 @@ pub fn rmst2_regression(
         level: opts.level,
         n_used: data.n_used(),
         n_rows: n,
+        diagnostics: epistat_core::Diagnostics::default().with_convergence(true, iterations),
     })
 }

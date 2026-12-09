@@ -5,7 +5,7 @@
     reason = "a weight of 0 or 1 and the end of a follow-up are compared with the values they were copied from"
 )]
 
-use epistat_core::{Covariance, InputError, check};
+use epistat_core::{Covariance, Diagnostics, FitError, FitPolicy, InputError, check};
 
 use super::ExpectedHazard;
 use super::expected::Reader;
@@ -45,6 +45,9 @@ pub struct ExcessOptions {
     pub tolerance: f64,
     /// The most iterations.
     pub max_iterations: usize,
+    /// What the fit accepts of a result it flags: a fit that did not
+    /// converge is refused by default.
+    pub policy: FitPolicy,
 }
 
 impl ExcessOptions {
@@ -57,6 +60,7 @@ impl ExcessOptions {
             aggregate: false,
             tolerance: 1e-12,
             max_iterations: 100,
+            policy: FitPolicy::strict(),
         }
     }
 }
@@ -94,10 +98,9 @@ pub struct ExcessFit {
     pub log_likelihood: f64,
     /// The deviance of the cells, as `glm` gives it for the same cells.
     pub deviance: f64,
-    /// The iterations used.
-    pub iterations: usize,
-    /// Whether the decrement fell below the tolerance.
-    pub converged: bool,
+    /// Whether the decrement fell below the tolerance, and the iterations
+    /// used.
+    pub(crate) diagnostics: Diagnostics,
     /// The number of cells: records, or with
     /// [`ExcessOptions::aggregate`] distinct pairs of an interval and covariate
     /// values.
@@ -461,8 +464,21 @@ fn reduced(info: &[f64], fixed: &[bool], q: usize) -> Vec<f64> {
 /// are not finite, expected hazards for another number of rows, follow-up
 /// beyond what `expected` covers, weights other than 0 and 1, a status with
 /// several event codes, no person-time, and an information matrix that is
-/// singular, as with a constant or collinear covariate.
+/// singular, as with a constant or collinear covariate, each as
+/// [`FitError::Failed`]; [`FitError::Refused`] with the fit when it did not
+/// converge and [`ExcessOptions::policy`] does not accept it.
 pub fn excess_hazard(
+    data: &SurvData<'_>,
+    x: MatRef<'_, f64>,
+    expected: &ExpectedHazard,
+    opts: &ExcessOptions,
+) -> core::result::Result<ExcessFit, FitError<ExcessFit, Error>> {
+    let fit = excess_unchecked(data, x, expected, opts)?;
+    crate::bind::settle(fit, |fit| &mut fit.diagnostics, opts.policy)
+}
+
+/// [`excess_hazard`] with no refusal.
+fn excess_unchecked(
     data: &SurvData<'_>,
     x: MatRef<'_, f64>,
     expected: &ExpectedHazard,
@@ -725,8 +741,7 @@ pub fn excess_hazard(
         covariance,
         log_likelihood: current.ll,
         deviance: current.deviance,
-        iterations,
-        converged,
+        diagnostics: Diagnostics::default().with_convergence(converged, iterations),
         n_cells,
         events,
         expected_events: dstar,

@@ -28,7 +28,7 @@ use epistat_glm::Link;
 use crate::casecohort::CaseCohortFit;
 use crate::cox::CoxTtFit;
 use crate::error::{Error, Result};
-use crate::fitted::{Naming, fitted_with_diagnostics, fitted_without_diagnostics};
+use crate::fitted::{Naming, fitted_with_diagnostics};
 use crate::flexpar::{FlexParFit, FlexparScale};
 use crate::frailty::FrailtyFit;
 use crate::frailty::lognormal::LogNormalFit;
@@ -402,7 +402,8 @@ impl Tidy for EventDependentFit {
 impl EventDependentFit {
     /// The one-row summary of the fit.
     pub(crate) fn summary(&self) -> Glance {
-        Glance::new(self.n_cases, self.n_cases).with_iterations(Some(self.iterations))
+        Glance::new(self.n_cases, self.n_cases)
+            .with_iterations(self.diagnostics.convergence().map(|c| c.iterations))
     }
 }
 
@@ -437,7 +438,7 @@ impl ExcessFit {
         Glance::new(self.n_cells, self.n_cells)
             .with_log_likelihood(Some(self.log_likelihood), None)
             .with_deviance(Some(self.deviance), None)
-            .with_iterations(Some(self.iterations))
+            .with_iterations(self.diagnostics.convergence().map(|c| c.iterations))
     }
 }
 
@@ -557,7 +558,7 @@ impl Tidy for RmstRegression {
     }
 
     fn level(&self) -> Level {
-        Level::P95
+        self.level
     }
 }
 
@@ -565,6 +566,7 @@ impl RmstRegression {
     /// The one-row summary of the fit.
     pub(crate) fn summary(&self) -> Glance {
         Glance::new(self.n_rows, self.n_used)
+            .with_iterations(self.diagnostics.convergence().map(|c| c.iterations))
     }
 }
 
@@ -576,9 +578,6 @@ fitted_with_diagnostics! {
     CaseCohortFit => "Cox model of a case-cohort study",
     SccsFit => "Self-controlled case series",
     PseudoRegression => "Regression on pseudo-observations",
-}
-
-fitted_without_diagnostics! {
     EventDependentFit => "Self-controlled case series for event-dependent exposures",
     ExcessFit => "Excess hazard model",
     RmstRegression => "Regression of the restricted mean survival time",
