@@ -306,8 +306,7 @@ pub struct PropensityScoreConfig {
     /// Refit the model on the units that common-support trimming keeps, as
     /// `matchit(reestimate = TRUE)` does. It needs a trimming policy, which
     /// [`prepare_propensity_distance_config`](super::prepare_propensity_distance_config)
-    /// and [`estimate_propensity_and_match`](super::estimate_propensity_and_match)
-    /// take from the caller and the matching criteria.
+    /// takes from the caller and the matching criteria.
     pub reestimate: bool,
 }
 

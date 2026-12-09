@@ -96,9 +96,8 @@ pub trait MatchingRecord: Send + Sync {
     fn death_date(&self) -> Option<Day> {
         None
     }
-    /// Optional emigration date. If provided, used to derive residency at index
-    /// (see [`ResidentAtIndexRecord`]): a record is non-resident from this date
-    /// onward.
+    /// Optional emigration date. If provided, a record is non-resident from
+    /// this date onward.
     fn emigration_date(&self) -> Option<Day> {
         None
     }

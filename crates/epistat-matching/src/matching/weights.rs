@@ -279,7 +279,7 @@ impl UnitWeightSet {
     }
 
     /// Effective sample size for case weights, summed in the order of the
-    /// unit identifiers. See [`effective_sample_size`].
+    /// unit identifiers: Kish's $(\sum_i w_i)^2 / \sum_i w_i^2$.
     ///
     /// # Errors
     ///
@@ -289,7 +289,7 @@ impl UnitWeightSet {
     }
 
     /// Effective sample size for control weights, summed in the order of the
-    /// unit identifiers. See [`effective_sample_size`].
+    /// unit identifiers: Kish's $(\sum_i w_i)^2 / \sum_i w_i^2$.
     ///
     /// # Errors
     ///

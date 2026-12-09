@@ -29,7 +29,7 @@ pub struct BalanceDiagnostics {
 ///
 /// The standardized mean differences divide by a standard deviation from the
 /// sample before matching, chosen by the realised estimand as in
-/// [`balance_report`](crate::balance_report). A binary variable has no variance
+/// [`Matched::balance`](crate::Matched::balance). A binary variable has no variance
 /// ratio, and its eCDF and eQQ distances are the absolute difference in
 /// proportions. The eQQ distances read the larger group at the smaller group's
 /// cumulative weights as a step function, as `summary()` of MatchIt does with

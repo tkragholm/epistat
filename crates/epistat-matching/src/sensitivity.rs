@@ -6,7 +6,7 @@
 //! matched set. The functions here show how strong that change would have to
 //! be to alter the conclusion. They work on the output of any matching
 //! method that gives sets with one treated unit: [`matched_sets_from`] reads
-//! the sets of a [`Matched`](crate::Matched), and [`MatchedSet`]s can be
+//! the sets of a [`Matched`], and [`MatchedSet`]s can be
 //! built by hand. The numerical work is in
 //! [`epistat_epi::rosenbaum`] and [`epistat_epi::evalue`], which are
 //! re-exported here.

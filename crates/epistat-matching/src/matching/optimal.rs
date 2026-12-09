@@ -1016,8 +1016,7 @@ pub(super) fn pair_outcome<R: MatchingRecord>(
 /// The cases are the focal group. The limits count controls per case, so
 /// a match for the effect in the controls is made with the controls as cases.
 /// A unit with no admissible pair is in no subclass. The weights are the
-/// subclass weights of [`SubclassedUnits`], before MatchIt's rescaling, which
-/// [`SubclassedUnits::match_data`] applies on request.
+/// subclass weights of [`SubclassedUnits`], before MatchIt's rescaling.
 ///
 /// A caliper, an exact stratum or a constraint removes pairs from the problem.
 /// `matchit(method = "full")` also takes calipers, but only when `min.controls`
