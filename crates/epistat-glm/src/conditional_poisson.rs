@@ -105,7 +105,7 @@ epistat_core::spec! {
         optional {
             /// The covariates, built into the design without a column of
             /// ones, which the groups condition out.
-            terms / get_terms: Terms = Terms::new(), r "formula";
+            terms / get_terms: Terms as into = Terms::new(), r "formula";
             /// The Newton decrement below which the fit has converged.
             tolerance / get_tolerance: f64 = 1e-10, r _;
             /// The most Newton steps.
@@ -125,14 +125,14 @@ epistat_core::spec! {
         }
         maybe {
             /// The column of the counts.
-            outcome / get_outcome: String, r "formula";
+            outcome / get_outcome: String as into, r "formula";
             /// The column of the groups whose intercepts are conditioned
             /// out, required.
-            group / get_group: String, r "eliminate";
+            group / get_group: String as into, r "eliminate";
             /// The column of the prior weights.
-            weights / get_weights: Weights, r "weights";
+            weights / get_weights: Weights as into, r "weights";
             /// The column added to the linear predictor.
-            offset / get_offset: String, r "offset";
+            offset / get_offset: String as into, r "offset";
         }
     }
 }

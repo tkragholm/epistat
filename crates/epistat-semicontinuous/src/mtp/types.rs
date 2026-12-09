@@ -247,7 +247,7 @@ epistat_core::spec! {
             keep_draws / get_keep_draws: bool = false, r _;
             /// The covariates of the marginal mean, and of the logit unless
             /// [`binary_terms`](Self::binary_terms) is set.
-            terms / get_terms: Terms = Terms::new(), r "formula";
+            terms / get_terms: Terms as into = Terms::new(), r "formula";
             /// Whether each design has a column of ones.
             intercept / get_intercept: Intercept = Intercept::Included, r "formula";
             /// What a null in a column the model reads does.
@@ -255,17 +255,17 @@ epistat_core::spec! {
         }
         maybe {
             /// The column of the outcome, non-negative.
-            outcome / get_outcome: String, r "formula";
+            outcome / get_outcome: String as into, r "formula";
             /// The column of the subject of each row.
-            id / get_id: String, r "id";
+            id / get_id: String as into, r "id";
             /// The column of the time of each row, the period of the panel.
-            period / get_period: String, r "time";
+            period / get_period: String as into, r "time";
             /// The column of the family of each row, read for family
             /// intercepts.
-            family / get_family: String, r "family";
+            family / get_family: String as into, r "family";
             /// The covariates of the logit for a positive outcome, when they
             /// differ from [`terms`](Self::terms).
-            binary_terms / get_binary_terms: Terms, r "hu";
+            binary_terms / get_binary_terms: Terms as into, r "hu";
         }
     }
 }

@@ -165,7 +165,7 @@ epistat_core::spec! {
         optional {
             /// The covariates of the count part, built into its design with
             /// a column of ones.
-            terms / get_terms: Terms = Terms::new(), r "formula";
+            terms / get_terms: Terms as into = Terms::new(), r "formula";
             /// The Newton decrement below which the fit has converged.
             tolerance / get_tolerance: f64 = 1e-10, r _;
             /// The most Newton steps.
@@ -182,17 +182,17 @@ epistat_core::spec! {
         }
         maybe {
             /// The column of the counts.
-            outcome / get_outcome: String, r "formula";
+            outcome / get_outcome: String as into, r "formula";
             /// The covariates of the zero part, built into its design with a
             /// column of ones; those of the count part when not set, as
             /// `y ~ x` without `| z`.
-            zero_terms / get_zero_terms: Terms, r "formula";
+            zero_terms / get_zero_terms: Terms as into, r "formula";
             /// The column of the prior weights, shared by the two parts.
-            weights / get_weights: Weights, r "weights";
+            weights / get_weights: Weights as into, r "weights";
             /// The column added to the linear predictor of the count part.
-            offset / get_offset: String, r "offset";
+            offset / get_offset: String as into, r "offset";
             /// The column added to the linear predictor of the zero part.
-            zero_offset / get_zero_offset: String, r "offset";
+            zero_offset / get_zero_offset: String as into, r "offset";
         }
     }
 }
@@ -210,7 +210,7 @@ epistat_core::spec! {
         optional {
             /// The covariates of the count part, built into its design with
             /// a column of ones.
-            terms / get_terms: Terms = Terms::new(), r "formula";
+            terms / get_terms: Terms as into = Terms::new(), r "formula";
             /// The Newton decrement below which the fit has converged.
             tolerance / get_tolerance: f64 = 1e-10, r _;
             /// The most Newton steps.
@@ -227,17 +227,17 @@ epistat_core::spec! {
         }
         maybe {
             /// The column of the counts.
-            outcome / get_outcome: String, r "formula";
+            outcome / get_outcome: String as into, r "formula";
             /// The covariates of the zero part, built into its design with a
             /// column of ones; those of the count part when not set, as
             /// `y ~ x` without `| z`.
-            zero_terms / get_zero_terms: Terms, r "formula";
+            zero_terms / get_zero_terms: Terms as into, r "formula";
             /// The column of the prior weights, shared by the two parts.
-            weights / get_weights: Weights, r "weights";
+            weights / get_weights: Weights as into, r "weights";
             /// The column added to the linear predictor of the count part.
-            offset / get_offset: String, r "offset";
+            offset / get_offset: String as into, r "offset";
             /// The column added to the linear predictor of the zero part.
-            zero_offset / get_zero_offset: String, r "offset";
+            zero_offset / get_zero_offset: String as into, r "offset";
         }
     }
 }

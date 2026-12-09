@@ -143,7 +143,7 @@ epistat_core::spec! {
         optional {
             /// The covariates, built into the design without a column of
             /// ones, which the centring absorbs.
-            terms / get_terms: Terms = Terms::new(), r "formula";
+            terms / get_terms: Terms as into = Terms::new(), r "formula";
             /// A pivot at most this share of $\max(A_{aa}, 1)$ drops
             /// regressor $a$.
             tolerance / get_tolerance: f64 = ALIAS_TOLERANCE, r _;
@@ -160,12 +160,12 @@ epistat_core::spec! {
         }
         maybe {
             /// The column of the outcome.
-            outcome / get_outcome: String, r "formula";
+            outcome / get_outcome: String as into, r "formula";
             /// The column of the weights, 1 for every row without it.
-            weights / get_weights: Weights, r "weights";
+            weights / get_weights: Weights as into, r "weights";
             /// The column of the clusters, the groups of
             /// [`Centre::Groups`] and the units the bootstrap draws.
-            cluster / get_cluster: String, r "cluster";
+            cluster / get_cluster: String as into, r "cluster";
             /// The replicates and seed of the bootstrap, none without it.
             bootstrap / get_bootstrap: Bootstrap, r "R";
         }

@@ -628,7 +628,7 @@ epistat_core::spec! {
         }
         optional {
             /// The covariates, built into the design with the intercept.
-            terms / get_terms: Terms = Terms::new(), r "formula";
+            terms / get_terms: Terms as into = Terms::new(), r "formula";
             /// The small-sample form of the sandwich.
             sandwich / get_sandwich: SandwichType = SandwichType::ClusterCount, r "type";
             /// What the fit accepts of a result it flags: non-convergence is
@@ -645,13 +645,13 @@ epistat_core::spec! {
         }
         maybe {
             /// The column of the outcome, a bool or 0 and 1.
-            outcome / get_outcome: String, r "formula";
+            outcome / get_outcome: String as into, r "formula";
             /// The column of the case weights and what they mean.
-            weights / get_weights: Weights, r "weights";
+            weights / get_weights: Weights as into, r "weights";
             /// The column added to the linear predictor.
-            offset / get_offset: String, r "offset";
+            offset / get_offset: String as into, r "offset";
             /// The column of the clusters, within which the scores are summed.
-            cluster / get_cluster: String, r "cluster";
+            cluster / get_cluster: String as into, r "cluster";
         }
     }
 }

@@ -209,7 +209,7 @@ epistat_core::spec! {
         }
         optional {
             /// The covariates, built into the design.
-            terms / get_terms: Terms = Terms::new(), r "formula";
+            terms / get_terms: Terms as into = Terms::new(), r "formula";
             /// Whether the design has a column of ones.
             intercept / get_intercept: Intercept = Intercept::Included, r "formula";
             /// The estimator of the association parameters.
@@ -239,15 +239,15 @@ epistat_core::spec! {
             /// Poisson and binomial families.
             fix_scale / get_fix_scale: f64, r "scale.fix";
             /// The column of the outcome.
-            outcome / get_outcome: String, r "formula";
+            outcome / get_outcome: String as into, r "formula";
             /// The column of the prior weights.
-            weights / get_weights: Weights, r "weights";
+            weights / get_weights: Weights as into, r "weights";
             /// The column added to the linear predictor.
-            offset / get_offset: String, r "offset";
+            offset / get_offset: String as into, r "offset";
             /// The column of the clusters.
-            cluster / get_cluster: String, r "id";
+            cluster / get_cluster: String as into, r "id";
             /// The column of the waves, which order the rows of a cluster.
-            wave / get_wave: String, r "waves";
+            wave / get_wave: String as into, r "waves";
         }
     }
 }

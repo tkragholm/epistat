@@ -191,7 +191,7 @@ epistat_core::spec! {
     pub struct Propensity {
         optional {
             /// The covariates of the propensity model.
-            terms / get_terms: Terms = Terms::new(), r "formula";
+            terms / get_terms: Terms as into = Terms::new(), r "formula";
             /// The population the weights refer to.
             estimand / get_estimand: Estimand = Estimand::Ate, r "estimand";
             /// Whether the weights of the ATE are stabilised.
@@ -210,9 +210,9 @@ epistat_core::spec! {
         }
         maybe {
             /// The column of the treatment, a bool or 0 and 1.
-            treatment / get_treatment: String, r "formula";
+            treatment / get_treatment: String as into, r "formula";
             /// The column of the case weights and what they mean.
-            weights / get_weights: Weights, r "s.weights";
+            weights / get_weights: Weights as into, r "s.weights";
             /// Restricts the weights of the ATE to an optimal subset.
             optimal_subset / get_optimal_subset: OptimalSubset, r "estimand";
         }

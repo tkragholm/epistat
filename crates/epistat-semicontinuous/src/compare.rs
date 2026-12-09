@@ -291,13 +291,13 @@ epistat_core::spec! {
         }
         optional {
             /// The covariates of every model.
-            terms / get_terms: Terms = Terms::new(), r "formula";
+            terms / get_terms: Terms as into = Terms::new(), r "formula";
             /// Whether the design has a column of ones.
             intercept / get_intercept: Intercept = Intercept::Included, r "formula";
             /// What a null in a column the comparison reads does.
             missing / get_missing: Missing = Missing::Error, r "na.action";
             /// The Tweedie powers to fit.
-            tweedie_powers / get_tweedie_powers: Vec<f64> = vec![1.2, 1.5, 1.8], r _;
+            tweedie_powers / get_tweedie_powers: Vec<f64> as into = vec![1.2, 1.5, 1.8], r _;
             /// The controls of the two-part fit.
             two_part / get_two_part: TwoPart = TwoPart::new(), r _;
             /// The controls of the Tweedie fits.
@@ -319,12 +319,12 @@ epistat_core::spec! {
         }
         maybe {
             /// The column of the outcome, non-negative.
-            outcome / get_outcome: String, r "formula";
+            outcome / get_outcome: String as into, r "formula";
             /// The weights of every model, of their kind.
-            weights / get_weights: Weights, r "weights";
+            weights / get_weights: Weights as into, r "weights";
             /// The column of the clusters, which the folds keep whole under
             /// [`FoldRule::Clusters`] and the sandwiches use.
-            cluster / get_cluster: String, r "cluster";
+            cluster / get_cluster: String as into, r "cluster";
             /// The controls of a second two-part fit with an elastic-net
             /// penalty.
             two_part_elastic_net / get_two_part_elastic_net: TwoPart, r _;
@@ -393,14 +393,14 @@ epistat_core::spec! {
         }
         optional {
             /// The covariates of every model.
-            terms / get_terms: Terms = Terms::new(), r "formula";
+            terms / get_terms: Terms as into = Terms::new(), r "formula";
             /// Whether the design has a column of ones.
             intercept / get_intercept: Intercept = Intercept::Included, r "formula";
             /// What a null in a column the cross-validation reads does.
             missing / get_missing: Missing = Missing::Error, r "na.action";
             /// The Tweedie powers to cross-validate; none leaves the Tweedie
             /// model out.
-            tweedie_powers / get_tweedie_powers: Vec<f64> = vec![1.2, 1.5, 1.8], r _;
+            tweedie_powers / get_tweedie_powers: Vec<f64> as into = vec![1.2, 1.5, 1.8], r _;
             /// The number of folds, at least 2 and at most the number of
             /// rows, or of clusters when whole clusters go to folds. The
             /// units are dealt to the folds in a random order, so the folds'
@@ -421,12 +421,12 @@ epistat_core::spec! {
         }
         maybe {
             /// The column of the outcome, non-negative.
-            outcome / get_outcome: String, r "formula";
+            outcome / get_outcome: String as into, r "formula";
             /// The weights of every model, of their kind.
-            weights / get_weights: Weights, r "weights";
+            weights / get_weights: Weights as into, r "weights";
             /// The column of the clusters, which the folds keep whole under
             /// [`FoldRule::Clusters`] and the sandwiches use.
-            cluster / get_cluster: String, r "cluster";
+            cluster / get_cluster: String as into, r "cluster";
         }
     }
 }

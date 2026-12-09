@@ -236,10 +236,10 @@ epistat_core::spec! {
         optional {
             /// The covariates, built into the design without a column of
             /// ones: the thresholds are the intercepts.
-            terms / get_terms: Terms = Terms::new(), r "formula";
+            terms / get_terms: Terms as into = Terms::new(), r "formula";
             /// The category-specific covariates, with a coefficient for
             /// each threshold: the partial proportional odds model.
-            nominal / get_nominal: Terms = Terms::new(), r "nominal";
+            nominal / get_nominal: Terms as into = Terms::new(), r "nominal";
             /// The largest Newton step, relative to $1 + \max |\theta|$ over
             /// the parameters, at which the fit has converged.
             tolerance / get_tolerance: f64 = 1e-10, r _;
@@ -261,13 +261,13 @@ epistat_core::spec! {
             /// The column of the categories: integers, ordered by value, or
             /// a factor, ordered by its levels. Text has no order of its own
             /// and is refused.
-            outcome / get_outcome: String, r "formula";
+            outcome / get_outcome: String as into, r "formula";
             /// The column of the prior weights.
-            weights / get_weights: Weights, r "weights";
+            weights / get_weights: Weights as into, r "weights";
             /// The column added to the linear predictor.
-            offset / get_offset: String, r "offset";
+            offset / get_offset: String as into, r "offset";
             /// The column of the clusters of the robust covariance.
-            cluster / get_cluster: String, r _;
+            cluster / get_cluster: String as into, r _;
         }
     }
 }

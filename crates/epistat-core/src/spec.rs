@@ -23,21 +23,29 @@
 //!             /// What the propensity model accepts of its own fit.
 //!             propensity_policy / get_propensity_policy: FitPolicy = FitPolicy::strict(), r _;
 //!         }
+//!             /// The number of folds of cross-fitting.
+//!             folds / get_folds: u32 = 5, r "V";
+//!         }
 //!         maybe {
 //!             /// The column of the outcome.
-//!             outcome / get_outcome: String, r "outcome";
+//!             outcome / get_outcome: String as into, r "outcome";
 //!             /// The propensity score below which rows are trimmed.
 //!             trim / get_trim: OpenProbability, r "trim";
+//!             /// The columns the propensity model adjusts for.
+//!             confounders / get_confounders: Vec<String> as list, r "W";
 //!         }
 //!     }
 //! }
 //!
 //! let aipw = Aipw::new(Estimand::Att)
 //!     .outcome("mace")
+//!     .folds(10)
 //!     .trim(OpenProbability::new(0.01)?)
+//!     .confounders(["age", "sex"])
 //!     .propensity_policy(FitPolicy::strict().accept_separation());
 //! assert_eq!(*aipw.get_estimand(), Estimand::Att);
 //! assert_eq!(aipw.get_outcome().map(String::as_str), Some("mace"));
+//! assert_eq!(*aipw.get_folds(), 10);
 //! assert_eq!(*aipw.get_level(), Level::P95);
 //! # Ok::<(), epistat_core::InputError>(())
 //! ```
@@ -52,12 +60,23 @@
 //! - `maybe`: `None` until set, for a role or option that may be left out.
 //!
 //! Each field is written `name / getter: Type`, followed by its R argument
-//! as `r "conf.level"`, or `r _` for an option R does not have. For each
-//! field the macro writes:
+//! as `r "conf.level"`, or `r _` for an option R does not have. The type
+//! may carry a conversion:
 //!
-//! - a consuming `#[must_use]` setter `name(value: impl Into<Type>)`, which
-//!   for a `maybe` field sets `Some(value)`. Setters take typed values that
-//!   were checked when they were made, so they do not fail;
+//! - none, for numbers, enums and other `Copy` values: the setter takes the
+//!   type itself, so an integer literal such as `.folds(10)` is read as the
+//!   field's own integer type;
+//! - `as into`, for owned values with conversions, such as a `String` from
+//!   `&str` or `Terms` from a column name: the setter takes
+//!   `impl Into<Type>`;
+//! - `as list`, for a `Vec<T>`: the setter takes any iterator of values
+//!   convertible to `T`, such as `["age", "sex"]` for a `Vec<String>`.
+//!
+//! For each field the macro writes:
+//!
+//! - a consuming `#[must_use]` setter `name(value)`, which for a `maybe`
+//!   field sets `Some(value)`. Setters take typed values that were checked
+//!   when they were made, so they do not fail;
 //! - a getter, `&Type` or `Option<&Type>`. Getters need a name of their own,
 //!   since the setter has the field's; epistat names them `get_` and the
 //!   field;
@@ -75,6 +94,17 @@
 //! the type. Because the fields are private, a new option is an addition
 //! that breaks no caller.
 
+/// A list field of a specification, written `as list` in [`spec!`]: the
+/// type of its items.
+pub trait List: FromIterator<<Self as List>::Item> {
+    /// The type of one item.
+    type Item;
+}
+
+impl<T> List for Vec<T> {
+    type Item = T;
+}
+
 /// Writes a specification type: private fields, `new` with the required
 /// choices, a consuming setter and a getter for each field, serde, and a
 /// doc line naming each field's R argument.
@@ -88,25 +118,47 @@ macro_rules! spec {
     (@r $r:literal) => {
         concat!("Follows R's `", $r, "`.")
     };
+    (@arg $ty:ty) => {
+        $ty
+    };
+    (@arg $ty:ty, into) => {
+        impl ::core::convert::Into<$ty>
+    };
+    (@arg $ty:ty, list) => {
+        impl ::core::iter::IntoIterator<
+            Item = impl ::core::convert::Into<<$ty as $crate::spec::List>::Item>,
+        >
+    };
+    (@value $value:ident) => {
+        $value
+    };
+    (@value $value:ident, into) => {
+        ::core::convert::Into::into($value)
+    };
+    (@value $value:ident, list) => {
+        ::core::iter::Iterator::collect(
+            ::core::iter::Iterator::map(::core::iter::IntoIterator::into_iter($value), ::core::convert::Into::into),
+        )
+    };
     (
         $(#[$meta:meta])*
         $vis:vis struct $name:ident {
             $(required {
                 $(
                     $(#[$rdoc:meta])*
-                    $rfield:ident / $rget:ident : $rty:ty, r $rr:tt;
+                    $rfield:ident / $rget:ident : $rty:ty $(as $rconv:ident)?, r $rr:tt;
                 )*
             })?
             $(optional {
                 $(
                     $(#[$odoc:meta])*
-                    $ofield:ident / $oget:ident : $oty:ty = $odefault:expr, r $or:tt;
+                    $ofield:ident / $oget:ident : $oty:ty $(as $oconv:ident)? = $odefault:expr, r $or:tt;
                 )*
             })?
             $(maybe {
                 $(
                     $(#[$mdoc:meta])*
-                    $mfield:ident / $mget:ident : $mty:ty, r $mr:tt;
+                    $mfield:ident / $mget:ident : $mty:ty $(as $mconv:ident)?, r $mr:tt;
                 )*
             })?
         }
@@ -126,9 +178,9 @@ macro_rules! spec {
             /// The specification with the choices that have no default; every
             /// other field takes its default or is left unset.
             #[must_use]
-            pub fn new($($( $rfield: impl ::core::convert::Into<$rty> ),*)?) -> Self {
+            pub fn new($($( $rfield: $crate::spec!(@arg $rty $(, $rconv)?) ),*)?) -> Self {
                 Self {
-                    $($( $rfield: $rfield.into(), )*)?
+                    $($( $rfield: $crate::spec!(@value $rfield $(, $rconv)?), )*)?
                     $($( $ofield: $odefault, )*)?
                     $($( $mfield: ::core::option::Option::None, )*)?
                 }
@@ -140,8 +192,8 @@ macro_rules! spec {
                 /// Required: a parameter of `new`.
                 #[doc = $crate::spec!(@r $rr)]
                 #[must_use]
-                pub fn $rfield(mut self, value: impl ::core::convert::Into<$rty>) -> Self {
-                    self.$rfield = value.into();
+                pub fn $rfield(mut self, value: $crate::spec!(@arg $rty $(, $rconv)?)) -> Self {
+                    self.$rfield = $crate::spec!(@value value $(, $rconv)?);
                     self
                 }
 
@@ -158,8 +210,8 @@ macro_rules! spec {
                 #[doc = concat!("Default: `", stringify!($odefault), "`.")]
                 #[doc = $crate::spec!(@r $or)]
                 #[must_use]
-                pub fn $ofield(mut self, value: impl ::core::convert::Into<$oty>) -> Self {
-                    self.$ofield = value.into();
+                pub fn $ofield(mut self, value: $crate::spec!(@arg $oty $(, $oconv)?)) -> Self {
+                    self.$ofield = $crate::spec!(@value value $(, $oconv)?);
                     self
                 }
 
@@ -176,8 +228,8 @@ macro_rules! spec {
                 /// Unset by default.
                 #[doc = $crate::spec!(@r $mr)]
                 #[must_use]
-                pub fn $mfield(mut self, value: impl ::core::convert::Into<$mty>) -> Self {
-                    self.$mfield = ::core::option::Option::Some(value.into());
+                pub fn $mfield(mut self, value: $crate::spec!(@arg $mty $(, $mconv)?)) -> Self {
+                    self.$mfield = ::core::option::Option::Some($crate::spec!(@value value $(, $mconv)?));
                     self
                 }
 

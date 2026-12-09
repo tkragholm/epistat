@@ -70,7 +70,7 @@ epistat_core::spec! {
     pub struct Multinom {
         optional {
             /// The covariates, built into the design.
-            terms / get_terms: Terms = Terms::new(), r "formula";
+            terms / get_terms: Terms as into = Terms::new(), r "formula";
             /// Whether the design has a column of ones.
             intercept / get_intercept: Intercept = Intercept::Included, r "formula";
             /// The largest Newton step, relative to $1 + \max_j |b_j|$, at
@@ -94,9 +94,9 @@ epistat_core::spec! {
         }
         maybe {
             /// The column of the classes: integers, text or a factor.
-            outcome / get_outcome: String, r "formula";
+            outcome / get_outcome: String as into, r "formula";
             /// The column of the prior weights.
-            weights / get_weights: Weights, r "weights";
+            weights / get_weights: Weights as into, r "weights";
         }
     }
 }

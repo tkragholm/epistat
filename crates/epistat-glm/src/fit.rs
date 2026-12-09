@@ -344,7 +344,7 @@ epistat_core::spec! {
         }
         optional {
             /// The covariates, built into the design with the intercept.
-            terms / get_terms: Terms = Terms::new(), r "formula";
+            terms / get_terms: Terms as into = Terms::new(), r "formula";
             /// Whether the design has a column of ones:
             /// [`Intercept::Included`], or [`Intercept::Excluded`] for R's
             /// `y ~ 0 + ...`.
@@ -382,16 +382,16 @@ epistat_core::spec! {
         maybe {
             /// The column of the outcome: numbers in the family's support, or
             /// a bool or 0 and 1 column for a binomial outcome.
-            outcome / get_outcome: String, r "formula";
+            outcome / get_outcome: String as into, r "formula";
             /// The column of the case weights and what they mean.
-            weights / get_weights: Weights, r "weights";
+            weights / get_weights: Weights as into, r "weights";
             /// The column added to the linear predictor.
-            offset / get_offset: String, r "offset";
+            offset / get_offset: String as into, r "offset";
             /// The column of the clusters, which makes the clustered sandwich
             /// the default covariance, as `sandwich::vcovCL(fit, cluster = )`.
-            cluster / get_cluster: String, r "cluster";
+            cluster / get_cluster: String as into, r "cluster";
             /// Starting coefficients, one per column of the design.
-            start / get_start: Vec<f64>, r "start";
+            start / get_start: Vec<f64> as into, r "start";
             /// A heteroskedasticity-robust covariance without clusters, of
             /// this form, as the default of the fit's table:
             /// `sandwich::vcovHC(fit, type)` with `Unadjusted` for HC0,

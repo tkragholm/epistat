@@ -33,7 +33,7 @@ epistat_core::spec! {
     pub struct TwoPart {
         optional {
             /// The covariates of both parts.
-            terms / get_terms: Terms = Terms::new(), r "formula";
+            terms / get_terms: Terms as into = Terms::new(), r "formula";
             /// Whether the design has a column of ones.
             intercept / get_intercept: Intercept = Intercept::Included, r "formula";
             /// The level of the Wald intervals of the coefficient tables.
@@ -69,11 +69,11 @@ epistat_core::spec! {
         }
         maybe {
             /// The column of the outcome, non-negative.
-            outcome / get_outcome: String, r "formula";
+            outcome / get_outcome: String as into, r "formula";
             /// The weights of both parts, of their kind.
-            weights / get_weights: Weights, r "weights";
+            weights / get_weights: Weights as into, r "weights";
             /// The column of the clusters of a clustered sandwich.
-            cluster / get_cluster: String, r "cluster";
+            cluster / get_cluster: String as into, r "cluster";
             /// The starting coefficients of the two parts, such as the
             /// full-sample fit for a bootstrap replicate. Coefficients of
             /// the wrong length are not used, and that part starts cold.
@@ -97,7 +97,7 @@ epistat_core::spec! {
         }
         optional {
             /// The covariates.
-            terms / get_terms: Terms = Terms::new(), r "formula";
+            terms / get_terms: Terms as into = Terms::new(), r "formula";
             /// Whether the design has a column of ones.
             intercept / get_intercept: Intercept = Intercept::Included, r "formula";
             /// The level of the Wald intervals of the coefficient table.
@@ -121,14 +121,14 @@ epistat_core::spec! {
         }
         maybe {
             /// The column of the outcome, non-negative.
-            outcome / get_outcome: String, r "formula";
+            outcome / get_outcome: String as into, r "formula";
             /// The weights, of their kind.
-            weights / get_weights: Weights, r "weights";
+            weights / get_weights: Weights as into, r "weights";
             /// The column of the clusters of a clustered sandwich.
-            cluster / get_cluster: String, r "cluster";
+            cluster / get_cluster: String as into, r "cluster";
             /// The starting coefficients, used when there is one per column
             /// of the design.
-            start / get_start: Vec<f64>, r "start";
+            start / get_start: Vec<f64> as into, r "start";
         }
     }
 }
@@ -143,7 +143,7 @@ epistat_core::spec! {
     pub struct LogNormal {
         optional {
             /// The covariates.
-            terms / get_terms: Terms = Terms::new(), r "formula";
+            terms / get_terms: Terms as into = Terms::new(), r "formula";
             /// Whether the design has a column of ones.
             intercept / get_intercept: Intercept = Intercept::Included, r "formula";
             /// The level of the Wald intervals of the coefficient table.
@@ -160,11 +160,11 @@ epistat_core::spec! {
         }
         maybe {
             /// The column of the outcome, non-negative.
-            outcome / get_outcome: String, r "formula";
+            outcome / get_outcome: String as into, r "formula";
             /// The weights, of their kind.
-            weights / get_weights: Weights, r "weights";
+            weights / get_weights: Weights as into, r "weights";
             /// The column of the clusters of a clustered sandwich.
-            cluster / get_cluster: String, r "cluster";
+            cluster / get_cluster: String as into, r "cluster";
         }
     }
 }

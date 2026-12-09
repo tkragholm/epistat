@@ -147,7 +147,7 @@ epistat_core::spec! {
             /// The criterion the model is fitted by.
             criterion / get_criterion: Criterion = Criterion::Reml, r "REML";
             /// The fixed effects.
-            terms / get_terms: Terms = Terms::new(), r "formula";
+            terms / get_terms: Terms as into = Terms::new(), r "formula";
             /// Whether the design of the fixed effects has a column of ones.
             intercept / get_intercept: Intercept = Intercept::Included, r "formula";
             /// What the fit accepts of its own optimisation.
@@ -166,17 +166,17 @@ epistat_core::spec! {
         }
         maybe {
             /// The column of the outcome.
-            outcome / get_outcome: String, r "formula";
+            outcome / get_outcome: String as into, r "formula";
             /// The column of the grouping factor, `g` in `(1 | g)`: integers,
             /// text or a factor.
-            group / get_group: String, r "formula";
+            group / get_group: String as into, r "formula";
             /// The column of the variable `t` of a random slope, as
             /// `(1 + t | g)`.
-            slope / get_slope: String, r "formula";
+            slope / get_slope: String as into, r "formula";
             /// Prior weights, the only kind a mixed model reads.
-            weights / get_weights: Weights, r "weights";
+            weights / get_weights: Weights as into, r "weights";
             /// The column of a known part of the mean.
-            offset / get_offset: String, r "offset";
+            offset / get_offset: String as into, r "offset";
         }
     }
 }

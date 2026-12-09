@@ -129,10 +129,10 @@ epistat_core::spec! {
         optional {
             /// The covariates, built into the design without a column of
             /// ones, which the fixed effects absorb.
-            terms / get_terms: Terms = Terms::new(), r "fml";
+            terms / get_terms: Terms as into = Terms::new(), r "fml";
             /// The columns of the factors whose effects are absorbed, the
             /// part of `fml` after `|`.
-            fixed_effects / get_fixed_effects: Vec<String> = Vec::new(), r "fml";
+            fixed_effects / get_fixed_effects: Vec<String> as list = Vec::new(), r "fml";
             /// Whether the rows of levels with one row are removed.
             singletons / get_singletons: Singletons = Singletons::Remove, r "fixef.rm";
             /// The controls of the demeaning.
@@ -154,11 +154,11 @@ epistat_core::spec! {
         }
         maybe {
             /// The column of the outcome.
-            outcome / get_outcome: String, r "fml";
+            outcome / get_outcome: String as into, r "fml";
             /// The column of the prior or frequency weights.
-            weights / get_weights: Weights, r "weights";
+            weights / get_weights: Weights as into, r "weights";
             /// The column of the clusters of the default covariance.
-            cluster / get_cluster: String, r "cluster";
+            cluster / get_cluster: String as into, r "cluster";
         }
     }
 }

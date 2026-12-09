@@ -257,7 +257,7 @@ epistat_core::spec! {
         }
         optional {
             /// The covariates, built into the design.
-            terms / get_terms: Terms = Terms::new(), r "x";
+            terms / get_terms: Terms as into = Terms::new(), r "x";
             /// Whether the design has a column of ones.
             intercept / get_intercept: Intercept = Intercept::Included, r "intercept";
             /// The bound on the largest variance-weighted squared coefficient
@@ -290,13 +290,13 @@ epistat_core::spec! {
             /// The factor that multiplies the penalty of each column of the
             /// design: 1 for every column when not set, 0 for an
             /// unpenalised column such as the intercept.
-            penalty_factor / get_penalty_factor: Vec<f64>, r "penalty.factor";
+            penalty_factor / get_penalty_factor: Vec<f64> as into, r "penalty.factor";
             /// The column of the outcome.
-            outcome / get_outcome: String, r "y";
+            outcome / get_outcome: String as into, r "y";
             /// The column of the case weights and what they mean.
-            weights / get_weights: Weights, r "weights";
+            weights / get_weights: Weights as into, r "weights";
             /// The column added to the linear predictor.
-            offset / get_offset: String, r "offset";
+            offset / get_offset: String as into, r "offset";
         }
     }
 }

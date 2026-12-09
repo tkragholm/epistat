@@ -94,7 +94,7 @@ epistat_core::spec! {
     pub struct LogBinomial {
         optional {
             /// The covariates, built into the design.
-            terms / get_terms: Terms = Terms::new(), r "formula";
+            terms / get_terms: Terms as into = Terms::new(), r "formula";
             /// Whether the design has a column of ones.
             intercept / get_intercept: Intercept = Intercept::Included, r "formula";
             /// The tolerance of `glm`'s fits (`epsilon`) and of each barrier
@@ -115,11 +115,11 @@ epistat_core::spec! {
         }
         maybe {
             /// The column of the outcome, a bool or proportions.
-            outcome / get_outcome: String, r "formula";
+            outcome / get_outcome: String as into, r "formula";
             /// The column of the prior weights, the numbers of trials.
-            weights / get_weights: Weights, r "weights";
+            weights / get_weights: Weights as into, r "weights";
             /// The column added to the linear predictor.
-            offset / get_offset: String, r "offset";
+            offset / get_offset: String as into, r "offset";
         }
     }
 }

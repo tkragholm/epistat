@@ -175,7 +175,7 @@ epistat_core::spec! {
             /// The quadrature of the likelihood.
             nodes / get_nodes: Nodes = Nodes::Laplace, r "nAGQ";
             /// The fixed effects.
-            terms / get_terms: Terms = Terms::new(), r "formula";
+            terms / get_terms: Terms as into = Terms::new(), r "formula";
             /// Whether the design of the fixed effects has a column of ones.
             intercept / get_intercept: Intercept = Intercept::Included, r "formula";
             /// What the fit accepts of its own optimisation.
@@ -195,13 +195,13 @@ epistat_core::spec! {
         maybe {
             /// The column of the outcome: a proportion for the binomial
             /// family, with the number of trials as the weight, or a count.
-            outcome / get_outcome: String, r "formula";
+            outcome / get_outcome: String as into, r "formula";
             /// The column of the grouping factor, `g` in `(1 | g)`.
-            group / get_group: String, r "formula";
+            group / get_group: String as into, r "formula";
             /// Prior weights, the number of trials of a binomial proportion.
-            weights / get_weights: Weights, r "weights";
+            weights / get_weights: Weights as into, r "weights";
             /// The column of a known part of the linear predictor.
-            offset / get_offset: String, r "offset";
+            offset / get_offset: String as into, r "offset";
         }
     }
 }

@@ -132,7 +132,7 @@ epistat_core::spec! {
             /// The link: [`Link::Log`] or [`Link::Identity`].
             link / get_link: Link = Link::Log, r "link";
             /// The covariates, built into the design.
-            terms / get_terms: Terms = Terms::new(), r "formula";
+            terms / get_terms: Terms as into = Terms::new(), r "formula";
             /// Whether the design has a column of ones.
             intercept / get_intercept: Intercept = Intercept::Included, r "formula";
             /// R's `epsilon`, for the fits of `β` and, under
@@ -162,14 +162,14 @@ epistat_core::spec! {
             /// instead of Poisson.
             init_theta / get_init_theta: f64, r "init.theta";
             /// The column of the counts.
-            outcome / get_outcome: String, r "formula";
+            outcome / get_outcome: String as into, r "formula";
             /// The column of the prior weights.
-            weights / get_weights: Weights, r "weights";
+            weights / get_weights: Weights as into, r "weights";
             /// The column added to the linear predictor.
-            offset / get_offset: String, r "offset";
+            offset / get_offset: String as into, r "offset";
             /// The column of the clusters of the robust covariance, which
             /// then is the default of the fit's table.
-            cluster / get_cluster: String, r "cluster";
+            cluster / get_cluster: String as into, r "cluster";
         }
     }
 }
