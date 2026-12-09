@@ -420,14 +420,49 @@ pub fn rate_difference(strata: &[PersonTime2], level: Level) -> Result<Pooled, E
     ))
 }
 
+/// The Breslow-Day statistic of the strata's `(e, v)`, Tarone's when asked,
+/// on one degree of freedom fewer than the strata.
+fn homogeneity_test(terms: &[(f64, f64)], kind: BreslowDay) -> Test {
+    let mut statistic = total(terms.iter().map(|&(e, v)| e * e / v)).max(0.0);
+    if kind == BreslowDay::Tarone {
+        let sum_e = total(terms.iter().map(|&(e, _)| e));
+        let sum_v = total(terms.iter().map(|&(_, v)| v));
+        statistic = (statistic - sum_e * sum_e / sum_v).max(0.0);
+    }
+    chi_square_test(statistic, terms.len() - 1)
+}
+
 fn chi_square_test(statistic: f64, df: usize) -> Test {
     let df = df as f64;
     let statistic = statistic.is_finite().then_some(statistic);
     Test::chi_square(statistic, df, statistic.map(|x| chi_square_sf(x, df)))
 }
 
-fn continuity_shift(delta: f64, continuity: bool) -> f64 {
-    if continuity && delta.abs() >= 0.5 {
+/// Whether a Mantel-Haenszel test corrects for continuity, R's `correct`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+pub enum Continuity {
+    /// Yates's correction, `c = 1/2` when the numerator is at least 1/2, as
+    /// `stats::mantelhaen.test(correct = TRUE)`.
+    Yates,
+    /// No correction, `correct = FALSE`.
+    None,
+}
+
+/// Which statistic a test of homogeneity of the odds or rate ratio reports.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+pub enum BreslowDay {
+    /// The Breslow-Day statistic as it is.
+    Plain,
+    /// Tarone's corrected statistic, `BD - (sum e)^2 / sum v`.
+    Tarone,
+}
+
+fn continuity_shift(delta: f64, continuity: Continuity) -> f64 {
+    if continuity == Continuity::Yates && delta.abs() >= 0.5 {
         0.5
     } else {
         0.0
@@ -436,14 +471,14 @@ fn continuity_shift(delta: f64, continuity: bool) -> f64 {
 
 /// The Cochran-Mantel-Haenszel test of no association over the 2 x 2 tables,
 /// on 1 degree of freedom, with the continuity correction of
-/// `stats::mantelhaen.test` when `continuity` is set. `None` without cases or
-/// without non-cases, or with zero variance.
+/// `stats::mantelhaen.test` when `continuity` is [`Continuity::Yates`].
+/// `None` without cases or without non-cases, or with zero variance.
 ///
 /// # Errors
 ///
 /// [`crate::Error`] for no strata, a negative or non-finite cell, or an empty
 /// stratum.
-pub fn cmh_test(tables: &[Counts2x2], continuity: bool) -> Result<Option<Test>, Error> {
+pub fn cmh_test(tables: &[Counts2x2], continuity: Continuity) -> Result<Option<Test>, Error> {
     check_tables(tables)?;
     let n = |t: &Counts2x2| {
         t.exposed_cases + t.exposed_noncases + t.unexposed_cases + t.unexposed_noncases
@@ -481,14 +516,15 @@ pub fn cmh_test(tables: &[Counts2x2], continuity: bool) -> Result<Option<Test>, 
 }
 
 /// The Mantel-Haenszel test that the rate ratio is 1 over strata of events
-/// and person-time, on 1 degree of freedom. `None` without events or with zero
-/// variance.
+/// and person-time, on 1 degree of freedom, with the continuity correction
+/// of [`cmh_test`] when `continuity` is [`Continuity::Yates`]. `None` without
+/// events or with zero variance.
 ///
 /// # Errors
 ///
 /// [`crate::Error`] for no strata, a negative or non-finite value, or an empty
 /// stratum.
-pub fn rate_ratio_test(strata: &[PersonTime2], continuity: bool) -> Result<Option<Test>, Error> {
+pub fn rate_ratio_test(strata: &[PersonTime2], continuity: Continuity) -> Result<Option<Test>, Error> {
     check_strata(strata)?;
     let tt = |s: &PersonTime2| s.exposed_time + s.unexposed_time;
     if total(strata.iter().map(|s| s.exposed_events + s.unexposed_events)) == 0.0 {
@@ -510,7 +546,7 @@ pub fn rate_ratio_test(strata: &[PersonTime2], continuity: bool) -> Result<Optio
 }
 
 /// The Breslow-Day test that the odds ratio is the same in every stratum, or
-/// Tarone's corrected statistic when `tarone` is set. Only the strata with
+/// Tarone's corrected statistic when `statistic` is [`BreslowDay::Tarone`]. Only the strata with
 /// positive expected count, both margins positive and both arms non-empty enter, and the degrees of
 /// freedom are their number less one. `None` when the pooled odds ratio is
 /// undefined or fewer than two strata enter.
@@ -519,7 +555,7 @@ pub fn rate_ratio_test(strata: &[PersonTime2], continuity: bool) -> Result<Optio
 ///
 /// [`crate::Error`] for no strata, a negative or non-finite cell, or an empty
 /// stratum.
-pub fn breslow_day(tables: &[Counts2x2], tarone: bool) -> Result<Option<Test>, Error> {
+pub fn breslow_day(tables: &[Counts2x2], statistic: BreslowDay) -> Result<Option<Test>, Error> {
     check_tables(tables)?;
     let n = |t: &Counts2x2| {
         t.exposed_cases + t.exposed_noncases + t.unexposed_cases + t.unexposed_noncases
@@ -562,13 +598,7 @@ pub fn breslow_day(tables: &[Counts2x2], tarone: bool) -> Result<Option<Test>, E
     if terms.len() < 2 {
         return Ok(None);
     }
-    let mut statistic = total(terms.iter().map(|&(e, v)| e * e / v)).max(0.0);
-    if tarone {
-        let sum_e = total(terms.iter().map(|&(e, _)| e));
-        let sum_v = total(terms.iter().map(|&(_, v)| v));
-        statistic = (statistic - sum_e * sum_e / sum_v).max(0.0);
-    }
-    Ok(Some(chi_square_test(statistic, terms.len() - 1)))
+    Ok(Some(homogeneity_test(&terms, statistic)))
 }
 
 /// The strata that say something about a common rate ratio, as
@@ -603,8 +633,8 @@ fn arm_probabilities(eta: f64) -> (f64, f64) {
 
 /// The analogue of the Breslow-Day test for rate ratios: that the rate ratio
 /// is the same in every stratum, with the Mantel-Haenszel rate ratio `psi`
-/// in place of the common one, or Tarone's corrected statistic when `tarone`
-/// is set.
+/// in place of the common one, or Tarone's corrected statistic when
+/// `statistic` is [`BreslowDay::Tarone`].
 ///
 /// Given the `n = x1 + x0` events of a stratum, `x1` is binomial with
 /// probability `p = psi t1 / (psi t1 + t0)` under a common ratio, so
@@ -624,7 +654,10 @@ fn arm_probabilities(eta: f64) -> (f64, f64) {
 ///
 /// [`crate::Error`] for no strata, a negative or non-finite value, events without
 /// person-time, or an empty stratum.
-pub fn rate_ratio_breslow_day(strata: &[PersonTime2], tarone: bool) -> Result<Option<Test>, Error> {
+pub fn rate_ratio_breslow_day(
+    strata: &[PersonTime2],
+    statistic: BreslowDay,
+) -> Result<Option<Test>, Error> {
     check_strata(strata)?;
     let pooled = rate_ratio(strata, Level::default())?;
     let Some(psi) = pooled
@@ -645,13 +678,7 @@ pub fn rate_ratio_breslow_day(strata: &[PersonTime2], tarone: bool) -> Result<Op
     if terms.len() < 2 {
         return Ok(None);
     }
-    let mut statistic = total(terms.iter().map(|&(e, v)| e * e / v)).max(0.0);
-    if tarone {
-        let sum_e = total(terms.iter().map(|&(e, _)| e));
-        let sum_v = total(terms.iter().map(|&(_, v)| v));
-        statistic = (statistic - sum_e * sum_e / sum_v).max(0.0);
-    }
-    Ok(Some(chi_square_test(statistic, terms.len() - 1)))
+    Ok(Some(homogeneity_test(&terms, statistic)))
 }
 
 /// The likelihood ratio and Pearson tests that the rate ratio is the same in

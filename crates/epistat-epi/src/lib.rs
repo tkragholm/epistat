@@ -80,7 +80,7 @@
 //! | `prop.test(c(a, c), c(a + b, c + d), correct = FALSE)` interval | the difference of [`crude::crude_risks`] |
 //! | `metafor::rma.mh(measure = "OR")` | [`mantel_haenszel::odds_ratio`] |
 //! | `metafor::rma.mh(measure = "RR")` | [`mantel_haenszel::risk_ratio`] |
-//! | `stats::mantelhaen.test(x, correct = TRUE)` | [`mantel_haenszel::cmh_test`] with `continuity` set |
+//! | `stats::mantelhaen.test(x, correct = TRUE)` | [`mantel_haenszel::cmh_test`] with [`mantel_haenszel::Continuity::Yates`] |
 //! | `EValue::evalues.RR(est, lo, hi)` | [`evalue::evalues`] with an [`epistat_core::Estimate`] and [`evalue::EffectMeasure::RiskRatio`] |
 //! | `EValue::evalues.HR(est, lo, hi, rare)` | [`evalue::evalues`] with [`evalue::EffectMeasure::HazardRatio`] |
 //! | `EValue::svalues.RR(est, lo, hi)` | [`evalue::selection_evalues_rr`] |
@@ -146,6 +146,7 @@ pub mod prelude {
     };
     pub use crate::decomposition::Decomposition;
     pub use crate::evalue::{EValues, EffectMeasure, Outcome};
+    pub use crate::mantel_haenszel::{BreslowDay, Continuity};
     pub use crate::rates::{RatioInterval, Standardised, Strata};
     pub use crate::rosenbaum::{WilcoxonBounds, WilcoxonDistribution};
     pub use crate::sir::SirInterval;
