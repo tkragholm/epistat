@@ -92,15 +92,15 @@
 //! \begin{aligned}
 //! \widehat{\text{ATT}} &= (\hat\mu_{a_1} - \hat\mu_{a_0}) - (\hat\mu_{b_1} - \hat\mu_{b_0}), \cr
 //! \psi_i &= \phi_{a_1,i} - \phi_{a_0,i} - \phi_{b_1,i} + \phi_{b_0,i} - l_i (M_1 - M_0) \cr
-//!   &\quad - r_{1,i} (N_{a_1} - N_{b_1}) - r_{0,i} (N_{a_0} - N_{b_0}).
+//!   &\quad - r_{1,i} (N_{a_1} - N_{b_1}) + r_{0,i} (N_{a_0} - N_{b_0}).
 //! \end{aligned}
 //! $$
 //!
-//! This is the sign of `DRDID` 1.3.0 and earlier. `DRDID` 1.4.0 adds the
-//! period-0 term with the other sign, $+ r_{0,i} (N_{a_0} - N_{b_0})$, after
-//! Appendix B of Sant'Anna and Zhao \[1\], as the derivative of
-//! $-\hat\mu_{a_0} + \hat\mu_{b_0}$ gives it. The point estimate is the
-//! same; the standard error is not.
+//! The period-0 regression enters through $-\hat\mu_{a_0} + \hat\mu_{b_0}$,
+//! whose derivative gives its term the sign opposite to the period-1 term's,
+//! as in Appendix B of Sant'Anna and Zhao \[1\] and `DRDID` 1.4.0 and later.
+//! `DRDID` 1.3.0 and earlier add it with the period-1 sign, which leaves the
+//! point estimate as it is and changes the standard error.
 //!
 //! The standard error is
 //! $\widehat{\mathrm{se}} = n^{-1} \sqrt{\sum_i (\psi_i - \bar\psi)^2}$,
@@ -765,10 +765,10 @@ fn dr_repeated(sample: &Sample, config: DrDidConfig) -> Result<DrDidEstimate, Dr
     let influence = (0..n)
         .map(|i| {
             let treated_part =
-                treated_post_psi[i] - treated_pre_psi[i] + (treated_or_post[i] + treated_or_pre[i]);
+                treated_post_psi[i] - treated_pre_psi[i] + (treated_or_post[i] - treated_or_pre[i]);
             let control_part = control_post_psi[i] - control_pre_psi[i]
                 + ps_term[i]
-                + (control_or_post[i] + control_or_pre[i]);
+                + (control_or_post[i] - control_or_pre[i]);
             treated_part - control_part
         })
         .collect();
@@ -780,8 +780,7 @@ fn dr_repeated(sample: &Sample, config: DrDidConfig) -> Result<DrDidEstimate, Dr
 /// outcome regression in each period, comparators with a score of 0.995 or
 /// more trimmed, and an influence function that includes the estimation of
 /// all three models. The intercept is prepended to the covariates. See the
-/// module documentation for the formulas, and for the sign of the period-0
-/// regression term, which is that of `DRDID` 1.3.0 and differs from 1.4.0's.
+/// module documentation for the formulas.
 pub(crate) fn estimate_dr_did_repeated_traditional(
     observations: &[DrDidRepeatedObservation],
     config: DrDidConfig,

@@ -205,17 +205,18 @@ fn mean(values: &[f64]) -> f64 {
 ///
 /// $$
 /// \begin{aligned}
-/// \psi_i = {} & \phi_i(a_1, R) - \phi_i(a_0, R) - r_{1,i}^{0} N_{a_1} - r_{0,i}^{0} N_{a_0} \cr
-///   & - \lbrace \phi_i(b_1, R) - \phi_i(b_0, R) + l_i (M_1 - M_0) - r_{1,i}^{0} N_{b_1} - r_{0,i}^{0} N_{b_0} \rbrace \cr
+/// \psi_i = {} & \phi_i(a_1, R) - \phi_i(a_0, R) - r_{1,i}^{0} N_{a_1} + r_{0,i}^{0} N_{a_0} \cr
+///   & - \lbrace \phi_i(b_1, R) - \phi_i(b_0, R) + l_i (M_1 - M_0) - r_{1,i}^{0} N_{b_1} + r_{0,i}^{0} N_{b_0} \rbrace \cr
 ///   & + \phi_i(a, \hat\delta_1) - \phi_i(a_1, \hat\delta_1) - \phi_i(a, \hat\delta_0) + \phi_i(a_0, \hat\delta_0) \cr
 ///   & + (r_{1,i}^{1} - r_{1,i}^{0}) Q_1 - (r_{0,i}^{1} - r_{0,i}^{0}) Q_0,
 /// \end{aligned}
 /// $$
 ///
 /// and the standard error $n^{-1} \sqrt{\sum_i (\psi_i - \bar\psi)^2}$. The
-/// period-0 terms $r_{0,i}^{0} N_{a_0}$ and $r_{0,i}^{0} N_{b_0}$ carry the
-/// sign of `DRDID::drdid_rc` 1.3.0 and earlier; `DRDID` 1.4.0 reverses it,
-/// after Appendix B of Sant'Anna and Zhao \[1\]. The point estimate is the same.
+/// period-0 terms $r_{0,i}^{0} N_{a_0}$ and $r_{0,i}^{0} N_{b_0}$ have the
+/// sign of Appendix B of Sant'Anna and Zhao \[1\] and of `DRDID::drdid_rc`
+/// 1.4.0 and later. `DRDID` 1.3.0 and earlier give them the other sign, which
+/// leaves the point estimate as it is and changes the standard error.
 ///
 /// # References
 ///
@@ -472,13 +473,12 @@ pub fn estimate_drdid_repeated_efficient(
 
     let influence_function = (0..n)
         .map(|row| {
-            let treat = inf_treat_post[row] - inf_treat_pre[row]
-                + inf_treat_or_post[row]
-                + inf_treat_or_pre[row];
+            let treat = inf_treat_post[row] - inf_treat_pre[row] + inf_treat_or_post[row]
+                - inf_treat_or_pre[row];
             let cont = inf_cont_post[row] - inf_cont_pre[row]
                 + inf_cont_ps[row]
                 + inf_cont_or_post[row]
-                + inf_cont_or_pre[row];
+                - inf_cont_or_pre[row];
             let efficiency = (inf_eff1[row] - inf_eff2[row]) - (inf_eff3[row] - inf_eff4[row]);
             let regression = inf_or_post[row] - inf_or_pre[row];
             (treat - cont) + efficiency + regression
