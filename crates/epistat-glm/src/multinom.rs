@@ -4,19 +4,30 @@
 //! penalty from a table: the classes are read from the outcome column and
 //! numbered in the specification's class order, whose first class is the
 //! baseline. [`Multinom::fit_data`] fits the same model to a built design.
-//! With classes `0, ..., K - 1`, class 0 is the baseline, and the
-//! probability of class `k` for a row `x` is
+//! With classes $0, \dots, K - 1$, class 0 is the baseline, and the
+//! probability of class $k$ for a row $x$ is
 //!
-//! ```text
-//! P(k | x) = exp(x'b_k) / (1 + sum_{l=1}^{K-1} exp(x'b_l)),   k >= 1
-//! P(0 | x) = 1 / (1 + sum_{l=1}^{K-1} exp(x'b_l))
-//! ```
+//! $$
+//! \Pr(k \mid x) = \frac{\exp(x^\top b_k)}{1 + \sum_{l=1}^{K-1} \exp(x^\top b_l)}, \quad k \ge 1,
+//! \qquad
+//! \Pr(0 \mid x) = \frac{1}{1 + \sum_{l=1}^{K-1} \exp(x^\top b_l)},
+//! $$
 //!
-//! with one coefficient vector `b_k` of length `p` for each class but the
-//! baseline. The log-likelihood with case weights `w` is
-//! `sum w (x'b_y - log(1 + sum exp(x'b_l)))`. It is concave, with gradient
-//! `sum w (1[y = k] - P(k | x)) x` in block `k` and Hessian blocks
-//! `-sum w P(k | x) (1[k = l] - P(l | x)) x x'`.
+//! with one coefficient vector $b_k$ of length $p$ for each class but the
+//! baseline, and $b_0 = 0$. The estimand is $b_k$, the log of the odds of
+//! class $k$ against the baseline per unit of each covariate. The
+//! log-likelihood with case weights $w_i$ is
+//!
+//! $$
+//! \ell(b) = \sum_i w_i \Big(x_i^\top b_{y_i} - \log\Big(1 + \sum_{l=1}^{K-1} \exp(x_i^\top b_l)\Big)\Big).
+//! $$
+//!
+//! It is concave, with gradient
+//! $\sum_i w_i (\mathbf{1}(y_i = k) - \Pr(k \mid x_i)) x_i$ in block $k$ and
+//! Hessian blocks
+//! $-\sum_i w_i \Pr(k \mid x_i) (\mathbf{1}(k = l) - \Pr(l \mid x_i)) x_i x_i^\top$.
+//! The covariance of $\hat b$ is the inverse of the information, the negative
+//! Hessian at $\hat b$, as `summary()` of `nnet::multinom()` reports.
 //!
 //! # Algorithm
 //!
@@ -48,6 +59,11 @@
 //! The fit is checked against `nnet::multinom()` 7.3-21: coefficients,
 //! fitted probabilities, residual deviance and the standard errors of
 //! `summary()`.
+//!
+//! # References
+//!
+//! 1. Venables WN, Ripley BD. Modern Applied Statistics with S. 4th ed. New
+//!    York: Springer; 2002. The `nnet` function `multinom`.
 
 use std::ops::Range;
 
@@ -130,7 +146,7 @@ pub struct MultinomFit {
 }
 
 impl MultinomFit {
-    /// The number of classes `K`.
+    /// The number of classes $K$.
     #[must_use]
     pub const fn classes(&self) -> usize {
         self.classes
@@ -142,14 +158,14 @@ impl MultinomFit {
         self.columns
     }
 
-    /// The coefficients `b_1, ..., b_{K-1}` of the classes after the baseline,
-    /// class by class, `(K - 1) * p` values.
+    /// The coefficients $b_1, \dots, b_{K-1}$ of the classes after the
+    /// baseline, class by class, $(K - 1) p$ values.
     #[must_use]
     pub fn estimates(&self) -> &[f64] {
         &self.coefficients
     }
 
-    /// The fitted probabilities, row by row, `n * K` values.
+    /// The fitted probabilities, row by row, $n K$ values.
     #[must_use]
     pub fn probabilities(&self) -> &[f64] {
         &self.probabilities
@@ -161,14 +177,14 @@ impl MultinomFit {
         self.log_likelihood
     }
 
-    /// The residual deviance, `-2` times the log-likelihood, as `nnet` reports.
+    /// The residual deviance, $-2$ times the log-likelihood, as `nnet` reports.
     #[must_use]
     pub const fn deviance(&self) -> f64 {
         self.deviance
     }
 
     /// The covariance of the coefficients, the inverse of the information,
-    /// `(K - 1) p` square in the order of `coefficients`.
+    /// $(K - 1) p$ square in the order of `coefficients`.
     #[must_use]
     pub const fn covariance(&self) -> &Covariance {
         &self.covariance
@@ -186,7 +202,7 @@ impl MultinomFit {
         self.converged
     }
 
-    /// The fitted probabilities, `n * K` values, taken out of the fit
+    /// The fitted probabilities, $n K$ values, taken out of the fit
     /// without a copy.
     #[must_use]
     pub fn into_probabilities(self) -> Vec<f64> {
@@ -236,7 +252,7 @@ impl MultinomFit {
     }
 
     /// The log of the odds of class `class` against the baseline for a row of
-    /// covariates, `x'b_class`, with `class` in `1..classes`; `None` for the
+    /// covariates, $x^\top b_k$ for $k$ = `class` in `1..classes`; `None` for the
     /// baseline class 0 or another class outside the model, or a row whose
     /// length is not the number of columns.
     #[must_use]
@@ -538,8 +554,8 @@ fn evaluate(
 }
 
 /// One pass over the rows of [`derivatives`]: the gradient of class `k`, or
-/// the entries of the information in rows `(k - 1) p + a` for `a` in
-/// `columns` and columns `(l - 1) p + b` for every `b`.
+/// the entries of the information in rows $(k - 1) p + a$ for $a$ in
+/// `columns` and columns $(l - 1) p + b$ for every $b$.
 #[derive(Clone)]
 enum Pass {
     Gradient {
