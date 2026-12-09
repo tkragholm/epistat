@@ -12,30 +12,29 @@
 //!
 //! # Policies
 //!
-//! With `q` the query date and `d` a record's date, the candidates and the
+//! With $q$ the query date and $d$ a record's date, the candidates and the
 //! choice among them are
 //!
-//! ```text
-//! Before                 d <  q    the latest
-//! OnOrBefore             d <= q    the latest
-//! After                  d >  q    the earliest
-//! OnOrAfter              d >= q    the earliest
-//! Nearest                the OnOrBefore choice and the After choice,
-//!                        whichever is nearer, the OnOrBefore one on a tie
-//! OnOrBeforeElseAfter    the OnOrBefore choice, else the After choice
-//! ```
+//! | [`Roll`] | candidates | choice |
+//! |---|---|---|
+//! | `Before` | $d \lt q$ | the latest |
+//! | `OnOrBefore` | $d \le q$ | the latest |
+//! | `After` | $d > q$ | the earliest |
+//! | `OnOrAfter` | $d \ge q$ | the earliest |
+//! | `Nearest` | | the `OnOrBefore` choice and the `After` choice, whichever is nearer, the `OnOrBefore` one on a tie |
+//! | `OnOrBeforeElseAfter` | | the `OnOrBefore` choice, else the `After` choice |
 //!
-//! A maximum gap `m`, in days under day granularity and in years under year
-//! granularity, removes the candidates with `|q - d| > m` before the
+//! A maximum gap $m$, in days under day granularity and in years under year
+//! granularity, removes the candidates with $\lvert q - d \rvert > m$ before the
 //! choice, so with a gap a policy can return no record where it would
 //! otherwise return a distant one, and `OnOrBeforeElseAfter` falls back to the
 //! later record when the earlier one is too far away.
 //!
 //! Under [`Granularity::Year`] the comparison and the distance are of calendar
-//! years, `year(d)` against `year(q)`, and the choice among the candidates is
-//! still by day: `OnOrBefore` takes the latest record dated in or before the
-//! year of the query, so a record dated on any day of that year is in force in
-//! it.
+//! years, $\operatorname{year}(d)$ against $\operatorname{year}(q)$, and the
+//! choice among the candidates is still by day: `OnOrBefore` takes the latest
+//! record dated in or before the year of the query, so a record dated on any
+//! day of that year is in force in it.
 //!
 //! When the chosen date has several records, [`AsofTies::Last`] takes the last in
 //! row order and [`AsofTies::First`] the first, so a caller that orders the rows of
@@ -73,7 +72,7 @@
 //! The records of each key are sorted with the undated first, then by date.
 //! Each query is two binary searches in its key's records, one for the
 //! boundary of the candidates and one for the edge of the chosen day's run of
-//! ties: `O((n + q) log n)` with `n` records and `q` queries, nothing
+//! ties: $O((n + k) \log n)$ with $n$ records and $k$ queries, nothing
 //! allocated but the output. The output is in query order and depends only on
 //! the input. [`crate::snapshots`] applies the same rules to one key's rows in
 //! any order by a scan per side, which picks the row a stable sort followed by

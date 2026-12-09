@@ -23,12 +23,14 @@
 //! it uses.
 //!
 //! [`AgeRule::CivilYears`] counts the birthdays that have passed. With birth
-//! date `(by, bm, bd)` and reference date `(y, m, d)`,
+//! date $(y_b, m_b, d_b)$ and reference date $(y, m, d)$, as year, month and
+//! day,
 //!
-//! ```text
-//! age = y - by - 1   if (m, d) < (bm, bd)
-//! age = y - by       otherwise
-//! ```
+//! $$
+//! \text{age} = \begin{cases} y - y_b - 1 & \text{if } (m, d) \lt (m_b, d_b), \cr y - y_b & \text{otherwise,} \end{cases}
+//! $$
+//!
+//! with month and day compared in that order.
 //!
 //! This is exact except for a birth date of 29 February in a year that is not a
 //! leap year, where there is no birthday to compare with. [`LeapBirthday`]
@@ -45,7 +47,7 @@
 //! under `March1` and 19 under `February28`. On 1 March 2019 both give 19, and
 //! in a leap year both change on 29 February.
 //!
-//! [`AgeRule::DaysOver365_25`] is `floor(days / 365.25)`, with `days` the
+//! [`AgeRule::DaysOver365_25`] is $\lfloor n / 365.25 \rfloor$, with $n$ the
 //! number of days from birth to the reference date. It agrees with the civil
 //! rules for most dates and differs by one year on some days near a birthday,
 //! because a civil year is 365 or 366 days.
@@ -131,8 +133,8 @@ pub(crate) fn age_in_days(birth_day: i64, at_day: i64, rule: AgeRule) -> Option<
 ///
 /// Under [`AgeRule::CivilYears`] this is the birthday, with the convention of
 /// the rule for a 29 February birth. Under [`AgeRule::DaysOver365_25`] it is
-/// `birth + ceil(1461 age / 4)` days. Returns [`None`] when the day is beyond
-/// `Day::MAX`.
+/// $\text{birth} + \lceil 1461 \cdot \text{age} / 4 \rceil$ days. Returns
+/// [`None`] when the day is beyond `Day::MAX`.
 #[must_use]
 pub fn birthday_on_age(birth: Day, age: u32, rule: AgeRule) -> Option<Day> {
     birthday_days(birth.unix_days(), age, rule).and_then(Day::from_unix_days)
