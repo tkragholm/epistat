@@ -1,10 +1,10 @@
 //! Standard errors, covariances, confidence intervals and tests for
 //! estimators.
 //!
-//! The crate has thirteen parts. [`influence`] gives covariances from an
+//! The crate has fourteen parts. [`influence`] gives covariances from an
 //! influence function, with or without clusters, through [`Influence`], and
-//! [`one_step`] corrects a plug-in estimate by the mean of its influence
-//! function.
+//! for one estimate its standard error by [`influence::se`]; [`one_step`]
+//! corrects a plug-in estimate by the mean of its influence function.
 //! [`sandwich`] gives the M-estimator sandwich covariance and its
 //! small-sample factors. [`bootstrap`] draws multiplier and cluster bootstrap
 //! replicates and unit resampling counts.
@@ -90,6 +90,7 @@
 //! | `sandwich::vcovCL(fit, cluster = g, type = "HC0", cadjust = FALSE)` | [`sandwich::SandwichAdjustment::None`] |
 //! | `stats::p.adjust(p, "holm")` | [`multiplicity::adjust`]`(&p, Adjustment::Holm, None)` |
 //! | `mice::pool(fit)` for one coefficient | [`pooling::rubin`] with a [`Dfcom`] |
+//! | `sd(psi) / sqrt(length(psi))` | [`influence::se`] |
 //! | `mice::D1(fit1, fit0)` | [`pooling::d1`] |
 //! | `quantile(x, c(0.025, 0.975), type = 7)` | [`interval::percentile`] with [`interval::Percentile::Type7`] |
 //! | `rowsum(x, g, reorder = TRUE)` cluster order | [`Clusters::from_sorted_labels`] |

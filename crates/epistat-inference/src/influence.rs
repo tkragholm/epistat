@@ -5,7 +5,9 @@
 //! `psi_i` is the influence function of unit `i` \[1\]. Its variance is then
 //! estimated from the sample values of `psi_i`. [`Influence`] holds those
 //! values, for one estimate or several, with the unit code of each row and
-//! the cluster rule its estimator reports standard errors under.
+//! the cluster rule its estimator reports standard errors under. For the
+//! common case of one estimate, [`se`] and [`se_clustered`] give its standard
+//! error from the values alone.
 //!
 //! # Scale
 //!
@@ -484,34 +486,12 @@ impl Influence {
         if groups < 2 {
             return Ok(Covariance::new(k, vec![None; k * k])?);
         }
-        let sizes: Option<Vec<f64>> = clusters.map(|c| {
-            let mut sizes = vec![0.0; c.count()];
-            for &g in c.of() {
-                sizes[g as usize] += 1.0;
-            }
-            sizes
-        });
+        let sizes: Option<Vec<f64>> = clusters.map(cluster_sizes);
         let nf = n as f64;
         let centred: Vec<Vec<f64>> = (0..k)
-            .map(|j| {
-                let column = self.column(j);
-                let mean = lanes::sum(column) / nf;
-                match (clusters, &sizes) {
-                    (Some(c), Some(sizes)) => c
-                        .sums(column.iter().copied())
-                        .iter()
-                        .zip(sizes)
-                        .map(|(s, size)| s - size * mean)
-                        .collect(),
-                    _ => column.iter().map(|v| v - mean).collect(),
-                }
-            })
+            .map(|j| centred(self.column(j), clusters.zip(sizes.as_deref())))
             .collect();
-        let g = groups as f64;
-        let factor = match rule {
-            ClusterRule::SmallSample => g / (g - 1.0),
-            ClusterRule::NoSmallSample => 1.0,
-        };
+        let factor = rule_factor(rule, groups);
         let mut values = vec![None; k * k];
         for a in 0..k {
             for b in a..k {
@@ -633,6 +613,152 @@ impl Influence {
                 check_length("clusters", self.keys.len(), clusters.len())?;
                 Ok(Cow::Borrowed(clusters))
             }
+        }
+    }
+}
+
+/// The number of units in each cluster, as `f64`.
+fn cluster_sizes(clusters: &Clusters) -> Vec<f64> {
+    let mut sizes = vec![0.0; clusters.count()];
+    for &g in clusters.of() {
+        sizes[g as usize] += 1.0;
+    }
+    sizes
+}
+
+/// One column of an influence function centred at its mean: the deviation of
+/// each value, or with clusters `S_g - n_g mean` for each cluster's sum `S_g`
+/// over its `n_g` units.
+fn centred(column: &[f64], clusters: Option<(&Clusters, &[f64])>) -> Vec<f64> {
+    let mean = lanes::sum(column) / column.len() as f64;
+    match clusters {
+        Some((c, sizes)) => c
+            .sums(column.iter().copied())
+            .iter()
+            .zip(sizes)
+            .map(|(s, size)| s - size * mean)
+            .collect(),
+        None => column.iter().map(|v| v - mean).collect(),
+    }
+}
+
+/// The factor `c` of `rule` for `groups` clusters.
+fn rule_factor(rule: ClusterRule, groups: usize) -> f64 {
+    let g = groups as f64;
+    match rule {
+        ClusterRule::SmallSample => g / (g - 1.0),
+        ClusterRule::NoSmallSample => 1.0,
+    }
+}
+
+/// The standard error of one estimate from its influence function `psi`, one
+/// value per unit on the per-unit scale, every unit its own cluster.
+///
+/// It is the square root of the variance of the module under
+/// [`ClusterRule::SmallSample`], which without clusters is
+///
+/// $$
+/// \widehat{\mathrm{se}} = \sqrt{\frac{1}{n (n - 1)} \sum_{i=1}^{n} (\psi_i - \bar\psi)^2},
+/// $$
+///
+/// R's `sd(psi) / sqrt(length(psi))`, and equals
+/// [`Influence::variance`] of the same values under that rule to the bit.
+/// For the factor of [`ClusterRule::NoSmallSample`], or for several
+/// estimates, build an [`Influence`].
+///
+/// ```
+/// use epistat_inference::influence;
+///
+/// // The influence function of a mean, psi_i = x_i - mean.
+/// let x = [2.0, 4.0, 3.0, 7.0, 5.0, 3.0];
+/// let mean = x.iter().sum::<f64>() / 6.0;
+/// let psi: Vec<f64> = x.iter().map(|v| v - mean).collect();
+/// let se = influence::se(&psi)?;
+/// assert!((se * se - 3.2 / 6.0).abs() < 1e-15);
+/// # Ok::<(), epistat_inference::Error>(())
+/// ```
+///
+/// # Errors
+///
+/// [`InputError::Empty`] for no values, [`InputError::NotFinite`] for a value
+/// that is not finite, [`Error::Undefined`] for a single value, and
+/// [`Error::NotFinite`] for a variance that overflows.
+pub fn se(psi: &[f64]) -> Result<f64, Error> {
+    single_se(psi, None)
+}
+
+/// [`se`] with units dependent within `clusters`: the cluster-robust standard
+/// error of the module under [`ClusterRule::SmallSample`], with the factor
+/// $G / (G - 1)$ for $G$ clusters, R's `sandwich::vcovCL` with
+/// `cadjust = TRUE`.
+///
+/// Entry `i` of `psi` is row `i` of the estimator's input. The clusters are
+/// given by position, as [`Clusters::from_codes`] gives them, or keyed by
+/// rows, as [`Clusters::per_row`] gives them; clusters keyed by unit codes
+/// are refused, since a row number is also a valid unit code.
+///
+/// ```
+/// use epistat_inference::{Clusters, influence};
+///
+/// let psi = [-2.0, 0.0, -1.0, 3.0, 1.0, -1.0];
+/// let school = Clusters::per_row(&[0, 0, 1, 1, 2, 2])?;
+/// // Cluster sums -2, 2 and 0, three clusters: 3/2 * 8 / 36.
+/// let se = influence::se_clustered(&psi, &school)?;
+/// assert!((se * se - 1.0 / 3.0).abs() < 1e-15);
+/// # Ok::<(), epistat_inference::Error>(())
+/// ```
+///
+/// # Errors
+///
+/// As [`se`], with [`Error::Undefined`] for fewer than two clusters,
+/// [`Error::KeyMismatch`] for clusters keyed by unit codes,
+/// [`InputError::Length`] for positional clusters of another length, and
+/// [`InputError::Domain`] for a row the keyed clusters do not cover.
+pub fn se_clustered(psi: &[f64], clusters: &Clusters) -> Result<f64, Error> {
+    single_se(psi, Some(clusters))
+}
+
+fn single_se(psi: &[f64], clusters: Option<&Clusters>) -> Result<f64, Error> {
+    let n = psi.len();
+    check::non_empty("influence function", n)?;
+    check::finite("influence function", psi)?;
+    let clusters = clusters.map(|c| by_rows(c, n)).transpose()?;
+    let clusters = clusters.as_deref();
+    let groups = clusters.map_or(n, Clusters::count);
+    if groups < 2 {
+        return Err(Error::Undefined {
+            what: "the standard error",
+            reason: "fewer than two clusters",
+        });
+    }
+    let sizes = clusters.map(cluster_sizes);
+    let centred = centred(psi, clusters.zip(sizes.as_deref()));
+    let nf = n as f64;
+    let variance = rule_factor(ClusterRule::SmallSample, groups) * lanes::dot(&centred, &centred)
+        / (nf * nf);
+    if variance.is_finite() {
+        Ok(variance.sqrt())
+    } else {
+        Err(Error::NotFinite)
+    }
+}
+
+/// `clusters` with one entry per row `0..n`, in order.
+fn by_rows(clusters: &Clusters, n: usize) -> Result<Cow<'_, Clusters>, Error> {
+    match (clusters.keyed_by(), clusters.keys()) {
+        (Some(KeyedBy::Units), _) => Err(Error::KeyMismatch {
+            influence: KeyedBy::Rows,
+            clusters: KeyedBy::Units,
+        }),
+        (_, Some(keys))
+            if keys.len() != n || keys.iter().enumerate().any(|(i, &k)| k as usize != i) =>
+        {
+            let rows = (0..check::fits_u32("influence function", n)?).collect::<Vec<_>>();
+            Ok(Cow::Owned(clusters.for_keys(&rows)?))
+        }
+        _ => {
+            check_length("clusters", n, clusters.len())?;
+            Ok(Cow::Borrowed(clusters))
         }
     }
 }
