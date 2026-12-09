@@ -12,9 +12,9 @@
 //! forms the linear predictor, the mean, the deviance and, when asked, the sums the next
 //! step needs, so no column of the length of the sample is stored:
 //!
-//! - gamma with log link: `X'v` with `v_i = w_i (eta_i + (y_i - mu_i) / mu_i)`
-//! - logit: `X'AX` with `a_i = w_i mu_i (1 - mu_i)`, and `X'v` with
-//!   `v_i = a_i (eta_i + (y_i - mu_i) / (mu_i (1 - mu_i)))`
+//! - gamma with log link: $X^\top v$ with $v_i = w_i \left( \eta_i + (y_i - \mu_i) / \mu_i \right)$
+//! - logit: $X^\top A X$ with $A = \operatorname{diag}(a_i)$, $a_i = w_i \mu_i (1 - \mu_i)$, and
+//!   $X^\top v$ with $v_i = a_i \left( \eta_i + (y_i - \mu_i) / (\mu_i (1 - \mu_i)) \right)$
 //!
 //! A pass near convergence leaves the sums out, since the last iterate does not use them.
 //! When the fit goes on after all, the sums are made by another pass at the same iterate.
@@ -24,7 +24,7 @@
 //!
 //! Every lane makes the operations of the one-column fit in the same order: the sums over
 //! rows are sequential, the deviance is added over eight positions as in
-//! `epistat_stats::sum::lanes`, and `exp` and `ln` do not depend on the position of a
+//! `epistat_stats::sum::lanes`, and $\exp$ and $\log$ do not depend on the position of a
 //! value in a slice. A lane whose deviance or mean is not finite, or whose deviance falls too
 //! little, needs a halved step, and the one-column fit makes that fit from the start.
 
@@ -169,7 +169,7 @@ impl BatchProducts {
     }
 }
 
-/// The sums `X'v` for every lane.
+/// The sums $X^\top v$ for every lane.
 #[derive(Debug, Default)]
 struct BatchSums {
     columns: Vec<Lane>,
@@ -725,8 +725,8 @@ pub(super) fn fit_logit(
     out
 }
 
-/// The weighted means over the rows of `design` for every lane, `Σ w_i m_i / Σ w_i` added
-/// in row order, where `means` turns the linear predictors of a block under
+/// The weighted means over the rows of `design` for every lane, $\sum_i w_i m_i / \sum_i w_i$
+/// added in row order, where `means` turns the linear predictors of a block under
 /// `coefficients`, one buffer for each, into the rows' means in the first.
 pub(super) fn weighted_means<const K: usize>(
     design: &CompactRows,

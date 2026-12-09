@@ -9,11 +9,15 @@
 //! binary. Every product then runs on that form, and the centring the dense fits apply
 //! to the design is applied by algebra instead:
 //!
-//! ```text
-//! X~'WX~ = X'WX - W m m'     X~'Wz = X'Wz - m (1'Wz)
-//! ```
+//! $$
+//! \tilde X^\top W \tilde X = X^\top W X - s \thinspace m m^\top, \qquad \tilde X^\top W z = X^\top W z - m \thinspace (\mathbf{1}^\top W z),
+//! $$
 //!
-//! where `m` holds the weighted column means and `W` the sum of the weights. Non-binary
+//! where $W$ is the diagonal matrix of the weights, $s$ their sum, $m$ the weighted
+//! column means with $m_0 = 0$ for the intercept, and $\tilde X = X - \mathbf{1} m^\top$.
+//! The first holds among the columns other than the intercept; the intercept's row and
+//! column of $\tilde X^\top W \tilde X$ are $s$ on the diagonal and 0 elsewhere, since
+//! every centred column has weighted mean 0. Non-binary
 //! columns are stored with their unweighted mean subtracted, which removes most of the
 //! cancellation from that subtraction and leaves every slope unchanged.
 //!
@@ -128,14 +132,14 @@ pub const MAX_COLUMNS: usize = 255;
 /// Smallest accepted share of a Cholesky pivot in its diagonal element.
 ///
 /// The pivot of column `j` is the part of the column not explained by the columns before
-/// it, so the share is `1 - R^2` of that regression. Exactly collinear columns leave a
+/// it, so the share is $1 - R^2$ of that regression. Exactly collinear columns leave a
 /// share near machine epsilon, and the fit is then decided by rounding in the matrix. The
 /// spline terms of an age column legitimately reach about 1e-7, well above this bound.
 const MIN_PIVOT_SHARE: f64 = 1e-10;
 
 /// Smallest accepted ratio of a centred diagonal element to the raw one.
 ///
-/// A column that is nearly constant under a replicate's weights loses about `-log10` of
+/// A column that is nearly constant under a replicate's weights loses about $-\log_{10}$ of
 /// this ratio in digits when the centring is subtracted.
 const MIN_CENTRED_SHARE: f64 = 1e-6;
 
@@ -158,9 +162,9 @@ struct CompactRows {
 /// The cross products of a design under one weight column.
 #[derive(Debug, Default)]
 struct Products {
-    /// The lower triangle of `X'WX` as a `p` by `p` table. Row and column 0 stay unused.
+    /// The lower triangle of $X^\top W X$ as a $p \times p$ table. Row and column 0 stay unused.
     lower: Vec<f64>,
-    /// `X'w`, with the sum of the weights in position 0.
+    /// $X^\top w$, with the sum of the weights in position 0.
     sums: Vec<f64>,
     dense_dense: Vec<f64>,
     binary_dense: Vec<f64>,
@@ -282,8 +286,8 @@ impl CompactRows {
         out.extend(self.dense_cols.iter().map(|&j| slopes[j]));
     }
 
-    /// `eta = intercept + X' slopes` on the shifted design. Position 0 of `slopes` is
-    /// not read.
+    /// The linear predictor $\eta$, `intercept` plus $X$ times `slopes`, on the shifted
+    /// design. Position 0 of `slopes` is not read.
     fn linear_predictor(
         &self,
         intercept: f64,
@@ -307,7 +311,7 @@ impl CompactRows {
         shifted - lanes::dot(&slopes[1..self.p], &self.shifts[1..])
     }
 
-    /// `out = X'w` on the shifted design, with the sum of `w` in position 0.
+    /// $X^\top w$ into `out` on the shifted design, with the sum of `w` in position 0.
     fn weighted_sums(&self, w: &[f64], dense_acc: &mut Vec<f64>, out: &mut [f64]) {
         let d = self.dense_cols.len();
         out.fill(0.0);
@@ -331,8 +335,8 @@ impl CompactRows {
         }
     }
 
-    /// The lower triangle of `X'WX` and the sums `X'w` on the shifted design, from one
-    /// pass over the rows.
+    /// The lower triangle of $X^\top W X$ and the sums $X^\top w$ on the shifted design,
+    /// from one pass over the rows.
     fn weighted_gram(&self, w: &[f64], products: &mut Products) {
         let (p, d) = (self.p, self.dense_cols.len());
         let Products {
@@ -1084,7 +1088,7 @@ struct CompactGammaControl {
     /// glm's `epsilon`, on the relative change of the deviance and on the
     /// change of the coefficients.
     tolerance: f64,
-    /// A converged fit whose largest `|eta|` reaches this is refused with
+    /// A converged fit whose largest $\lvert \eta \rvert$ reaches this is refused with
     /// [`Error::Saturated`].
     eta_bound: f64,
 }
@@ -1095,7 +1099,7 @@ struct CompactGammaControl {
 /// information is factored once; a step is halved while the deviance is not finite or
 /// falls by less than [`SUFFICIENT_DECREASE`] of what its slope promises, with the
 /// [`penalty`] ([`epistat_glm::Glm::sufficient_decrease`]); and the fit stops when
-/// `|D - D_old| / (|D| + 0.1)` and glm's coefficient change
+/// $\lvert D - D_{\text{old}} \rvert / (\lvert D \rvert + 0.1)$ and glm's coefficient change
 /// ([`epistat_glm::fit::coefficient_change`]) on the centred design are both below the
 /// tolerance. One that does not stop in `max_iterations` goes on with Newton's method
 /// ([`compact_newton`]) and then with these steps again, as the dense fit does. The
@@ -1257,9 +1261,9 @@ fn fit_compact_gamma(
 /// Newton's method for the gamma log-link fit of the compact `design`, from and to the
 /// coefficients `beta` of the shifted design with no centring.
 ///
-/// The steps are those of [`crate::newton`] at `p = 2`: the observed information has the
-/// weights `h_i = w_i y_i / mu_i`, and the score those of `h_i - w_i`. Each step is solved
-/// on the columns centred at their means under `h`. A step is halved as in
+/// The steps are those of [`crate::newton`] at $p = 2$: the observed information has the
+/// weights $h_i = w_i y_i / \mu_i$, and the score the weights $h_i - w_i$. Each step is
+/// solved on the columns centred at their means under $h$. A step is halved as in
 /// [`fit_compact_gamma`], whose `means` and `scales` measure the coefficient change.
 /// Returns the steps taken.
 #[expect(
@@ -1353,7 +1357,8 @@ fn compact_newton(
     })
 }
 
-/// `ridge Σ β_j²` over the coefficients but the intercept.
+/// $\lambda \sum_{j \ge 1} \beta_j^2$, with $\lambda$ the `ridge`, over the coefficients
+/// but the intercept.
 fn penalty(ridge: f64, beta: &[f64]) -> f64 {
     ridge * beta.iter().skip(1).map(|b| b * b).sum::<f64>()
 }
@@ -1364,8 +1369,9 @@ fn rises(criterion: f64, old: f64, tolerance: f64) -> bool {
     falls_short(criterion, old, 0.0, tolerance)
 }
 
-/// The binomial deviance of a 0/1 indicator, `-2 sum w_i ln` of the fitted
-/// probability of the observed class, as glm computes it.
+/// The binomial deviance of a 0/1 indicator, $-2 \sum_i w_i \log \hat p_{i}$ with
+/// $\hat p_{i}$ the fitted probability of the observed class of row $i$, as glm
+/// computes it.
 fn binomial_deviance(y: &[f64], prob: &[f64], weights: &[f64]) -> f64 {
     let mut terms: Vec<f64> = y
         .iter()
@@ -1404,9 +1410,9 @@ impl PreparedPredictionDesign {
         self.rows.n
     }
 
-    /// The mean of `exp(x * beta)` over the rows, with the linear predictor clamped as in
-    /// [`TweedieFit::predict_mean`](crate::tweedie::TweedieFit::predict_mean): `Σ w_i m_i / Σ w_i`
-    /// over the rows with `w_i != 0`. `beta` is on the raw design.
+    /// The mean of $\exp(x_i^\top \beta)$ over the rows, with the linear predictor clamped as
+    /// in [`TweedieFit::predict_mean`](crate::tweedie::TweedieFit::predict_mean):
+    /// $\sum_i w_i m_i / \sum_i w_i$ over the rows with $w_i \ne 0$. `beta` is on the raw design.
     ///
     /// # Panics
     ///
@@ -1420,8 +1426,8 @@ impl PreparedPredictionDesign {
     }
 
     /// The mean of the two-part prediction over the rows, as in
-    /// [`TwoPartFit::predict_mean`](crate::two_part::TwoPartFit::predict_mean): `Σ w_i m_i / Σ w_i`
-    /// over the rows with `w_i != 0`. The coefficients are on the raw design.
+    /// [`TwoPartFit::predict_mean`](crate::two_part::TwoPartFit::predict_mean):
+    /// $\sum_i w_i m_i / \sum_i w_i$ over the rows with $w_i \ne 0$. The coefficients are on the raw design.
     ///
     /// # Panics
     ///
@@ -1486,7 +1492,7 @@ impl PreparedPredictionDesign {
             .all(|w| w.len() == self.rows.n && w.iter().all(|&w| w != 0.0))
     }
 
-    /// `Σ w_i m_i / Σ w_i` over the rows with `w_i != 0`, added in row order,
+    /// $\sum_i w_i m_i / \sum_i w_i$ over the rows with $w_i \ne 0$, added in row order,
     /// where `means` turns the linear predictors of a run of such rows under
     /// `coefficients`, one buffer for each, into the rows' means in the first.
     fn weighted_mean<const K: usize>(
@@ -1539,7 +1545,7 @@ impl PreparedPredictionDesign {
     }
 }
 
-/// The two-part mean `p m` of each row in the first slice, from the linear predictors of
+/// The two-part mean $p m$ of each row in the first slice, from the linear predictors of
 /// the logit and of the gamma part.
 fn two_part_means([prob, mean]: [&mut [f64]; 2]) {
     inverse_logit_in_place(prob);
