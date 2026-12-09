@@ -231,7 +231,7 @@ impl CoxModelFit {
     /// an aliased column and for every column when the fit is degenerate or
     /// a coefficient diverges.
     #[must_use]
-    pub fn coefficients(&self) -> &[Option<f64>] {
+    pub fn estimates(&self) -> &[Option<f64>] {
         &self.coefficients
     }
 

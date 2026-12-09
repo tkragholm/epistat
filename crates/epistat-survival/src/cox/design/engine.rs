@@ -14,7 +14,7 @@ use super::*;
 /// has residuals of zero. A column whose coefficient is `None`, such as one
 /// that is aliased, is `None`.
 ///
-/// `coefficients` is normally `CoxModelFit::coefficients`. Any other value is
+/// `coefficients` is normally `CoxModelFit::estimates`. Any other value is
 /// the residual at that point, with a column left out where it is `None`. The
 /// clusters of `data` are not used. `data`, `x` and `opts` are read as in
 /// [`fit`], so the residuals are those of the model that `fit` estimates.

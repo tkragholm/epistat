@@ -59,7 +59,7 @@ pub fn observed_transitions(data: &SurvData<'_>, timefix: TimeFix) -> Result<Vec
 /// Without covariates and without terms, which is `x` with no column and
 /// [`MsTerms::Separate`] or [`MsTerms::Common`], the model is the baseline
 /// hazards only, and the predictions are the Nelson-Aalen type estimates of
-/// each transition. [`MsModel::coefficients`] is then empty, and `fit` is the
+/// each transition. [`MsModel::estimates`] is then empty, and `fit` is the
 /// [`crate::cox::fit`] of a design without columns.
 ///
 /// # Errors

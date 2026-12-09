@@ -354,7 +354,7 @@ pub struct MsModel {
 impl MsModel {
     /// The coefficients of the terms, `None` for an aliased term, one per term.
     #[must_use]
-    pub fn coefficients(&self) -> &[Option<f64>] {
+    pub fn estimates(&self) -> &[Option<f64>] {
         &self.fit.coefficients
     }
 
