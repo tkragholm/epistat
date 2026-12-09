@@ -579,6 +579,13 @@ impl AalenJohansenFit {
     }
 }
 
+impl AsRef<Curve> for AalenJohansenFit {
+    fn as_ref(&self) -> &Curve {
+        &self.curve
+    }
+}
+
+
 impl fmt::Display for AalenJohansenFit {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}", self.curve)?;

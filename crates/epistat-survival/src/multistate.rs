@@ -939,6 +939,13 @@ impl MultistateFit {
     }
 }
 
+impl AsRef<Curve> for MultistateFit {
+    fn as_ref(&self) -> &Curve {
+        &self.curve
+    }
+}
+
+
 impl fmt::Display for MultistateFit {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}", self.curve)?;

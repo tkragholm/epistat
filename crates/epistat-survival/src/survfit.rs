@@ -615,6 +615,13 @@ impl SurvfitFit {
     }
 }
 
+impl AsRef<Curve> for SurvfitFit {
+    fn as_ref(&self) -> &Curve {
+        &self.curve
+    }
+}
+
+
 impl fmt::Display for SurvfitFit {
     /// The variance and level, then per group the rows, the events, and
     /// the median with its interval, `NA` where the curve does not reach

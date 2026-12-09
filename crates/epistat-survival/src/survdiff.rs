@@ -394,6 +394,13 @@ impl SurvdiffTest {
     }
 }
 
+impl AsRef<Test> for SurvdiffTest {
+    fn as_ref(&self) -> &Test {
+        &self.test
+    }
+}
+
+
 impl fmt::Display for SurvdiffTest {
     /// One line per group with its rows, observed and expected events, then
     /// the test.
@@ -458,6 +465,13 @@ impl OneSample {
         self.n_used
     }
 }
+
+impl AsRef<Test> for OneSample {
+    fn as_ref(&self) -> &Test {
+        &self.test
+    }
+}
+
 
 impl fmt::Display for OneSample {
     /// The observed and expected events, then the test.
