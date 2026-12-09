@@ -6,75 +6,83 @@
 //!
 //! # What it estimates
 //!
-//! With covariates `W`, a binary exposure `A`, a binary confounder `Z` of the
-//! mediators and the outcome that `A` affects, mediators `M` (one or more
-//! columns) and an outcome `Y`, the interventional mean with the exposure at
-//! `a'` and the mediators drawn from their distribution under `a*` given `W`
-//! is
+//! With covariates $W$, a binary exposure $A$, a binary confounder $Z$ of the
+//! mediators and the outcome that $A$ affects, mediators $M$ (one or more
+//! columns) and an outcome $Y$, the interventional mean with the exposure at
+//! $a^{\prime}$ and the mediators drawn from their distribution under
+//! $a^\ast$ given $W$ is
 //!
-//! ```text
-//! theta(a', a*) = E_W sum_z int b(a', z, m, W) q(z | a', W) p(m | a*, W) dm
-//! b(a, z, m, w) = E[Y | A = a, Z = z, M = m, W = w]
-//! q(z | a, w)   = P(Z = z | A = a, W = w)
-//! p(m | a, w)   = the density of M given A = a, W = w, marginal over Z
-//! ```
+//! $$
+//! \begin{aligned}
+//! \theta(a^{\prime}, a^\ast) &= \mathbb{E}_ W \sum_z \int b(a^{\prime}, z, m, W) \thinspace q(z \mid a^{\prime}, W) \thinspace p(m \mid a^\ast, W) \thinspace dm \cr
+//! b(a, z, m, w) &= \mathbb{E}[Y \mid A = a, Z = z, M = m, W = w] \cr
+//! q(z \mid a, w) &= \Pr(Z = z \mid A = a, W = w) \cr
+//! p(m \mid a, w) &= \text{the density of } M \text{ given } A = a, W = w \text{, marginal over } Z
+//! \end{aligned}
+//! $$
 //!
-//! the same mean `y(a', a*)` that [`super::MediateInterventional`] gives by
-//! parametric g-computation, and the effects are its differences as in
-//! [`MarginalMediation`]. Without the confounder `Z` drops out and
-//! `theta(a', a*)` is the mean `E[Y(a', M(a*))]` of the natural effects
-//! (Tchetgen Tchetgen and Shpitser 2012).
+//! the same mean $y(a^{\prime}, a^\ast)$ that [`super::MediateInterventional`]
+//! gives by parametric g-computation, and the effects are its differences as
+//! in [`MarginalMediation`]. Without the confounder $Z$ drops out and
+//! $\theta(a^{\prime}, a^\ast)$ is the mean
+//! $\mathbb{E}[Y(a^{\prime}, M(a^\ast))]$ of the natural effects (Tchetgen
+//! Tchetgen and Shpitser 2012).
 //!
 //! # The efficient influence function
 //!
-//! With `g(a | w) = P(A = a | W = w)`, `h(a | m, w) = P(A = a | M = m, W =
-//! w)` and `r(z | a, m, w) = P(Z = z | A = a, M = m, W = w)`, the ratio of
-//! mediator densities is written without a density of `M` (Lemma 1 of
+//! With $g(a \mid w) = \Pr(A = a \mid W = w)$,
+//! $h(a \mid m, w) = \Pr(A = a \mid M = m, W = w)$ and
+//! $r(z \mid a, m, w) = \Pr(Z = z \mid A = a, M = m, W = w)$, the ratio of
+//! mediator densities is written without a density of $M$ (Lemma 1 of
 //! Díaz et al.):
 //!
-//! ```text
-//! c(z, m, w) = p(m | a*, w) / p(m | a', z, w)
-//!            = g(a' | w) / g(a* | w) * q(z | a', w) / r(z | a', m, w) * h(a* | m, w) / h(a' | m, w)
-//! u(z, w)    = E[ b(a', z, M, W) c(z, M, W) | Z = z, A = a', W = w ]
-//! v(w)       = E[ Qbar(M, W) | A = a*, W = w ],   Qbar(m, w) = sum_z b(a', z, m, w) q(z | a', w)
-//! ```
+//! $$
+//! \begin{aligned}
+//! c(z, m, w) &= \frac{p(m \mid a^\ast, w)}{p(m \mid a^{\prime}, z, w)}
+//! = \frac{g(a^{\prime} \mid w)}{g(a^\ast \mid w)} \cdot \frac{q(z \mid a^{\prime}, w)}{r(z \mid a^{\prime}, m, w)} \cdot \frac{h(a^\ast \mid m, w)}{h(a^{\prime} \mid m, w)} \cr
+//! u(z, w) &= \mathbb{E}\bigl[ b(a^{\prime}, z, M, W) \thinspace c(z, M, W) \bigm| Z = z, A = a^{\prime}, W = w \bigr] \cr
+//! v(w) &= \mathbb{E}\bigl[ \bar Q(M, W) \bigm| A = a^\ast, W = w \bigr], \qquad \bar Q(m, w) = \textstyle\sum_z b(a^{\prime}, z, m, w) \thinspace q(z \mid a^{\prime}, w)
+//! \end{aligned}
+//! $$
 //!
-//! and the efficient influence function of `theta(a', a*)` is `D - theta`
-//! with
+//! and the efficient influence function of $\theta(a^{\prime}, a^\ast)$ is
+//! $D - \theta$ with $D = D_Y + D_Z + D_M + v(W)$,
 //!
-//! ```text
-//! D = 1{A = a'} / g(a' | W) c(Z, M, W) (Y - b(a', Z, M, W))       D_Y
-//!   + 1{A = a'} / g(a' | W) (u(1, W) - u(0, W)) (Z - q(1 | a', W)) D_Z
-//!   + 1{A = a*} / g(a* | W) (Qbar(M, W) - v(W))                  D_M
-//!   + v(W)
-//! ```
+//! $$
+//! \begin{aligned}
+//! D_Y &= \frac{\mathbf{1}(A = a^{\prime})}{g(a^{\prime} \mid W)} \thinspace c(Z, M, W) \bigl(Y - b(a^{\prime}, Z, M, W)\bigr) \cr
+//! D_Z &= \frac{\mathbf{1}(A = a^{\prime})}{g(a^{\prime} \mid W)} \bigl(u(1, W) - u(0, W)\bigr) \bigl(Z - q(1 \mid a^{\prime}, W)\bigr) \cr
+//! D_M &= \frac{\mathbf{1}(A = a^\ast)}{g(a^\ast \mid W)} \bigl(\bar Q(M, W) - v(W)\bigr)
+//! \end{aligned}
+//! $$
 //!
-//! For the natural effects `q = r = 1`, `D_Z = 0` and `c = g(a') h(a*) /
-//! (g(a*) h(a'))`, the efficient influence function of Tchetgen Tchetgen
-//! and Shpitser.
+//! For the natural effects $q = r = 1$, $D_Z = 0$ and
+//! $c = g(a^{\prime}) h(a^\ast) / (g(a^\ast) h(a^{\prime}))$, the efficient
+//! influence function of Tchetgen Tchetgen and Shpitser.
 //!
 //! # Nuisance models
 //!
 //! Each is fitted by its learner of [`EfficientLearners`], with the case
 //! weights, to the columns
 //!
-//! ```text
-//! g  A on W                  binomial
-//! h  A on (M, W)             binomial
-//! b  Y on (M, Z, A, W)       binomial for a binary outcome, Gaussian otherwise
-//! q  Z on (A, W)             binomial
-//! r  Z on (A, M, W)          binomial
-//! u  b(a', Z, M, W) c(Z, M, W) on (Z, A, W)   Gaussian, predicted at A = a'
-//! v  Qbar(M, W) on (A, W)                     Gaussian, predicted at A = a*
-//! ```
+//! | Model | Response | Covariates | Family |
+//! | --- | --- | --- | --- |
+//! | $g$ | $A$ | $W$ | binomial |
+//! | $h$ | $A$ | $(M, W)$ | binomial |
+//! | $b$ | $Y$ | $(M, Z, A, W)$ | binomial for a binary outcome, Gaussian otherwise |
+//! | $q$ | $Z$ | $(A, W)$ | binomial |
+//! | $r$ | $Z$ | $(A, M, W)$ | binomial |
+//! | $u$ | $b(a^{\prime}, Z, M, W) \thinspace c(Z, M, W)$ | $(Z, A, W)$ | Gaussian, predicted at $A = a^{\prime}$ |
+//! | $v$ | $\bar Q(M, W)$ | $(A, W)$ | Gaussian, predicted at $A = a^\ast$ |
 //!
-//! without `Z` for the natural effects. The pseudo-outcomes of `u` and `v`
-//! are computed on the rows the models are fitted to, from `b`, `g`, `h`,
-//! `q` and `r` fitted to those rows, for every row with the exposure set to
-//! `a'` in `b`, `q` and `r`, as `medoutcon` builds them. `u` is fitted for
-//! each `(a', a*)` and `v` for each `a'`. The outcome is mapped to `[0, 1]`
-//! by its observed range `[l, u]` first, `Y* = (Y - l) / (u - l)`, as
-//! `medoutcon` maps it, and the estimates and influences are mapped back.
+//! without $Z$ for the natural effects. The pseudo-outcomes of $u$ and $v$
+//! are computed on the rows the models are fitted to, from $b$, $g$, $h$,
+//! $q$ and $r$ fitted to those rows, for every row with the exposure set to
+//! $a^{\prime}$ in $b$, $q$ and $r$, as `medoutcon` builds them. $u$ is fitted
+//! for each $(a^{\prime}, a^\ast)$ and $v$ for each $a^{\prime}$. The outcome
+//! is mapped to $[0, 1]$ by its observed range $[l, u]$ first,
+//! $Y^\ast = (Y - l) / (u - l)$, as `medoutcon` maps it, and the estimates and
+//! influences are mapped back.
 //!
 //! With [`EfficientOptions::folds`] the persons are divided into folds
 //! ([`FoldAssignment`], stratified by the exposure, clusters whole) and each person's
@@ -83,54 +91,69 @@
 //! person. The folds are fitted in parallel and the predictions gathered by
 //! person, so they do not depend on the number of threads.
 //!
-//! [`EfficientOptions::propensity_rule`] keeps `g(a | W)` and `h(a | M, W)`
-//! for each `a` within its bounds; `medoutcon`'s are `[0.005, 0.995]`.
+//! [`EfficientOptions::propensity_rule`] keeps $g(a \mid W)$ and
+//! $h(a \mid M, W)$ for each $a$ within its bounds; `medoutcon`'s are
+//! $[0.005, 0.995]$.
 //!
 //! # The one-step estimator
 //!
-//! `theta_os = sum_i w_i D_i / sum_i w_i`, with each `D_i` from the models
-//! of its fold. Stabilised ([`EfficientOptions::stabilisation`], the default, as
-//! `medoutcon`), `D_Y`, `D_Z` and `D_M` are divided by the weighted means in
-//! the person's fold of `1{A = a'} c / g(a')`, `1{A = a'} / g(a')` and
-//! `1{A = a*} / g(a*)`, which keeps the limit distribution (Díaz et al.,
-//! section 4).
+//! $\hat\theta_{\text{os}} = \sum_i w_i D_i / \sum_i w_i$, with each $D_i$ from
+//! the models of its fold. Stabilised ([`EfficientOptions::stabilisation`],
+//! the default, as `medoutcon`), $D_Y$, $D_Z$ and $D_M$ are divided by the
+//! weighted means in the person's fold of
+//! $\mathbf{1}(A = a^{\prime}) c / g(a^{\prime})$,
+//! $\mathbf{1}(A = a^{\prime}) / g(a^{\prime})$ and
+//! $\mathbf{1}(A = a^\ast) / g(a^\ast)$, which keeps the limit distribution
+//! (Díaz et al., section 4).
 //!
 //! # The targeted estimator
 //!
-//! On the scale of `Y*`, with the predictions bounded to `[delta, 1 -
-//! delta]` before their logits are taken (`delta` =
+//! On the scale of $Y^\ast$, with the predictions bounded to
+//! $[\delta, 1 - \delta]$ before their logits are taken ($\delta$ =
 //! [`EfficientOptions::outcome_bound`]), the cross-fitted predictions are
-//! moved along logistic paths whose scores are the three terms of `D`:
+//! moved along logistic paths whose scores are the three terms of $D$. With
+//! the weights $w \mathbf{1}(A = a^{\prime}) / g(a^{\prime})$, the two
+//! updates
 //!
-//! ```text
-//! repeat
-//!     logit b~(a', z) = logit b(a', z) + e_Y c(z, M, W)          weights w 1{A = a'} / g(a')
-//!     logit q~(1)     = logit q(1 | a') + e_Z (u(1) - u(0))      weights w 1{A = a'} / g(a')
-//! until |sum w 1{A = a'} / g(a') c~ (Y* - b~(a', Z))| / sum w and
-//!       |sum w 1{A = a'} / g(a') (u(1) - u(0)) (Z - q~(1))| / sum w
-//!       are below se(theta_os) / ln n
-//! Qbar~ = sum_z b~(a', z) q~(z)
-//! logit v~ = logit v + e_M                                       weights w 1{A = a*} / g(a*)
-//! theta_tmle = sum w v~ / sum w
-//! ```
+//! $$
+//! \begin{aligned}
+//! \operatorname{logit} \tilde b(a^{\prime}, z) &= \operatorname{logit} b(a^{\prime}, z) + \epsilon_Y c(z, M, W) \cr
+//! \operatorname{logit} \tilde q(1) &= \operatorname{logit} q(1 \mid a^{\prime}) + \epsilon_Z \bigl(u(1) - u(0)\bigr)
+//! \end{aligned}
+//! $$
 //!
-//! with `c~` from `q~`, each `e` the root of its score equation
-//! (`crate::tmle`'s bracketed root), `Y*` the response of the first,
-//! `Z` of the second and `Qbar~` of the last, and `n` the persons of
+//! are repeated until both
+//! $\lvert \sum w \mathbf{1}(A = a^{\prime}) / g(a^{\prime}) \thinspace \tilde c \thinspace (Y^\ast - \tilde b(a^{\prime}, Z)) \rvert / \sum w$
+//! and
+//! $\lvert \sum w \mathbf{1}(A = a^{\prime}) / g(a^{\prime}) \thinspace (u(1) - u(0)) (Z - \tilde q(1)) \rvert / \sum w$
+//! are below $\mathrm{se}(\hat\theta_{\text{os}}) / \log n$. Then
+//! $\tilde Q = \sum_z \tilde b(a^{\prime}, z) \tilde q(z)$, and with the
+//! weights $w \mathbf{1}(A = a^\ast) / g(a^\ast)$
+//!
+//! $$
+//! \operatorname{logit} \tilde v = \operatorname{logit} v + \epsilon_M,
+//! \qquad
+//! \hat\theta_{\text{tmle}} = \textstyle\sum w \tilde v / \sum w,
+//! $$
+//!
+//! with $\tilde c$ from $\tilde q$, each $\epsilon$ the root of its score
+//! equation (`crate::tmle`'s bracketed root), $Y^\ast$ the response of the
+//! first, $Z$ of the second and $\tilde Q$ of the last, and $n$ the persons of
 //! positive weight. This is the algorithm of section 4 of Díaz et al. as
-//! `medoutcon` runs it: `u` is kept from the initial fits, and `v` is moved
-//! by an intercept with the weights `1{A = a*} / g(a*)` rather than refitted
-//! to `Qbar~`, the same score equation. More than
+//! `medoutcon` runs it: $u$ is kept from the initial fits, and $v$ is moved
+//! by an intercept with the weights $\mathbf{1}(A = a^\ast) / g(a^\ast)$
+//! rather than refitted to $\tilde Q$, the same score equation. More than
 //! [`EfficientOptions::max_iterations`] rounds is an error.
 //!
 //! # Variance
 //!
-//! The influence of person `i` on `theta` is `w_i (D_i - theta_os) / sum w`
-//! on the scale of `Y`, for both estimators: the targeted estimator has the
-//! influence function of the one-step estimator, as in `medoutcon`. The
-//! variances are those of `Influence::variance` with the crate's rule, the
-//! `n` divisor without clusters and `G / (G - 1)` with `G` clusters, where
-//! `medoutcon` divides by `n - 1`.
+//! The influence of person $i$ on $\theta$ is
+//! $w_i (D_i - \hat\theta_{\text{os}}) / \sum w$ on the scale of $Y$, for both
+//! estimators: the targeted estimator has the influence function of the
+//! one-step estimator, as in `medoutcon`. The variances are those of
+//! `Influence::variance` with the crate's rule, the $n$ divisor without
+//! clusters and $G / (G - 1)$ with $G$ clusters, where `medoutcon` divides by
+//! $n - 1$.
 //!
 //! # How it relates to g-computation
 //!
@@ -139,18 +162,18 @@
 //! the outcome. When those models are right it is consistent and efficient
 //! within them; when any is wrong it is not. The estimators here are
 //! consistent when one of the combinations of Lemma 2 of Díaz et al. is
-//! right (`v` or `g` together with `(q, h, r)`, `(b, q)` or `(b, u)`), and
+//! right ($v$ or $g$ together with $(q, h, r)$, $(b, q)$ or $(b, u)$), and
 //! efficient in the nonparametric model when all converge fast enough.
 //! With generalised linear models as learners and no cross-fitting, both are
 //! consistent where the models of [`super::MediateInterventional`] are right
 //! and those here contain the truth, and the two then differ by
-//! `O(n^-1/2)`, as two regular estimators of one mean.
+//! $O(n^{-1/2})$, as two regular estimators of one mean.
 //!
 //! # Edge cases
 //!
 //! The exposure needs persons of positive weight at both levels, the
 //! confounder values 0 and 1, and the outcome two values. A prediction of
-//! `g`, `h`, `q` or `r` that is not strictly between 0 and 1 after the
+//! $g$, $h$, $q$ or $r$ that is not strictly between 0 and 1 after the
 //! bounds is an error, as is a fold without persons of positive weight at
 //! an exposure level when the weights are stabilised. A learner that fails
 //! is [`Error::Learner`] with its fold.
@@ -280,9 +303,9 @@ pub struct EfficientOptions {
     /// Whether the terms of the influence function are divided by the means
     /// of their weights in each fold, by default true, as `medoutcon`.
     pub stabilisation: Stabilisation,
-    /// The bound `delta` of the scaled predictions of the targeted estimator,
-    /// kept in `[delta, 1 - delta]` before their logits are taken, with
-    /// `0 < delta < 0.5`. The default is `1e-5`, as `medoutcon`.
+    /// The bound $\delta$ of the scaled predictions of the targeted estimator,
+    /// kept in $[\delta, 1 - \delta]$ before their logits are taken, with
+    /// $0 \lt \delta \lt 0.5$. The default is `1e-5`, as `medoutcon`.
     pub outcome_bound: f64,
     /// The most rounds of the targeted estimator's fluctuations of `b` and
     /// `q`, at least 1, by default 10.
@@ -309,23 +332,23 @@ impl EfficientOptions {
     }
 }
 
-/// The nuisance predictions of some persons, indexed by exposure level `a`,
-/// confounder level `z` and, for `u` and `v`, `[a'][a*]`.
+/// The nuisance predictions of some persons, indexed by exposure level $a$,
+/// confounder level $z$ and, for $u$ and $v$, by $a^{\prime}$ and $a^\ast$.
 #[derive(Default)]
 struct Nuisance {
-    /// `g(a | W)`, bounded.
+    /// $g(a \mid W)$, bounded.
     g: [Vec<f64>; 2],
-    /// `h(a | M, W)`, bounded.
+    /// $h(a \mid M, W)$, bounded.
     h: [Vec<f64>; 2],
-    /// `q(1 | a, W)`, 1 without a confounder.
+    /// $q(1 \mid a, W)$, 1 without a confounder.
     q1: [Vec<f64>; 2],
-    /// `r(1 | a, M, W)`, 1 without a confounder.
+    /// $r(1 \mid a, M, W)$, 1 without a confounder.
     r1: [Vec<f64>; 2],
-    /// `b(a, z, M, W)`.
+    /// $b(a, z, M, W)$.
     b: [[Vec<f64>; 2]; 2],
-    /// `u(1, a', W) - u(0, a', W)` for `(a', a*)`, 0 without a confounder.
+    /// $u(1, a^{\prime}, W) - u(0, a^{\prime}, W)$ for $(a^{\prime}, a^\ast)$, 0 without a confounder.
     u_diff: [[Vec<f64>; 2]; 2],
-    /// `v(a*, W)` of the pseudo-outcome of `a'`.
+    /// $v(a^\ast, W)$ of the pseudo-outcome of $a^{\prime}$.
     v: [[Vec<f64>; 2]; 2],
 }
 
@@ -463,7 +486,7 @@ fn predict_at(
     Ok(p)
 }
 
-/// `P(A = a)` for `a = 0, 1` from `P(A = 1)`, within the bounds and strictly
+/// $\Pr(A = a)$ for $a = 0, 1$ from $\Pr(A = 1)$, within the bounds and strictly
 /// between 0 and 1.
 fn arms(p1: &[f64], bound: Option<ProbabilityBounds>, name: &'static str) -> Result<[Vec<f64>; 2]> {
     let out = [0.0, 1.0].map(|a| {
@@ -665,8 +688,8 @@ fn full_column(n: usize, rows: &[usize], values: &[f64]) -> Vec<f64> {
     out
 }
 
-/// Each person's efficient influence function `D` of `theta(a', a*)` on the
-/// scale of `Y*`.
+/// Each person's efficient influence function $D$ of $\theta(a^{\prime}, a^\ast)$ on the
+/// scale of $Y^\ast$.
 #[expect(clippy::too_many_arguments, reason = "the pieces of one contrast")]
 fn influence_terms(
     nu: &Nuisance,
@@ -734,7 +757,7 @@ fn influence_terms(
         .collect())
 }
 
-/// The targeted estimate of `theta(a', a*)` on the scale of `Y*`, with the
+/// The targeted estimate of $\theta(a^{\prime}, a^\ast)$ on the scale of $Y^\ast$, with the
 /// scaled influence values `d` of the one-step estimator.
 #[expect(clippy::too_many_arguments, reason = "the pieces of one contrast")]
 fn targeted(
