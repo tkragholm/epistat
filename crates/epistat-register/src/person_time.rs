@@ -11,20 +11,22 @@
 //!
 //! # Algorithm
 //!
-//! The interval `[start, end]` has both days included. Its share of calendar
-//! year `y`, optionally clipped below at a floor day and above at a cap day,
-//! is
+//! The interval $[\text{start}, \text{end}]$ has both days included. Its
+//! share of calendar year $y$, optionally clipped below at a floor day and
+//! above at a cap day, is
 //!
-//! ```text
-//! overlap(y) = max(0, min(end, 31 Dec y, cap) - max(start, 1 Jan y, floor) + 1)
-//! length(y)  = 366 if y is a leap year, else 365
-//! ```
+//! $$
+//! \begin{aligned}
+//! \operatorname{overlap}(y) &= \max\bigl(0, \min(\text{end}, \text{31 Dec } y, \text{cap}) - \max(\text{start}, \text{1 Jan } y, \text{floor}) + 1\bigr), \cr
+//! \operatorname{length}(y) &= \begin{cases} 366 & \text{if } y \text{ is a leap year,} \cr 365 & \text{otherwise,} \end{cases}
+//! \end{aligned}
+//! $$
 //!
 //! for every year from the year of `start` to the year of `end`. The ratio
-//! `overlap / length` prorates an annual value to the part of the year the
-//! interval covers. The overlaps of one interval sum to its inclusive length
-//! when there is no floor and no cap, and to the number of its days from the
-//! floor to the cap otherwise. A floor and a cap together apportion a window
+//! $\operatorname{overlap}(y) / \operatorname{length}(y)$ prorates an annual
+//! value to the part of the year the interval covers. The overlaps of one
+//! interval sum to its inclusive length when there is no floor and no cap,
+//! and to the number of its days from the floor to the cap otherwise. A floor and a cap together apportion a window
 //! of fixed length, such as the first year after an index date, over the
 //! calendar years it spans ([`calendar_year_overlaps`]).
 //!
@@ -180,9 +182,9 @@ pub fn calendar_year_overlaps(start: Day, end: Day, out: &mut Vec<YearOverlap>) 
 /// Append to `out` the calendar years `[start, end]` spans, with its overlap in
 /// each, counting only days from the floor to the cap of `options`.
 ///
-/// The overlap with year `y` is
-/// `min(end, 31 Dec y, cap) - max(start, 1 Jan y, floor) + 1`, clipped at
-/// zero, with a missing bound setting no limit. The years are those of
+/// The overlap with year $y$ is
+/// $\min(\text{end}, \text{31 Dec } y, \text{cap}) - \max(\text{start}, \text{1 Jan } y, \text{floor}) + 1$,
+/// clipped at zero, with a missing bound setting no limit. The years are those of
 /// `start` to `end`; years with no overlap, outside the floor and the cap
 /// included, are appended only under [`EmptyYears::Keep`]. A floor after the
 /// cap counts no day. An `end` in an earlier year than `start` spans no year
@@ -262,7 +264,8 @@ pub fn dominant_year(years: &[i64], overlap_days: &[i64]) -> Result<Option<i64>,
 }
 
 /// The mean of yearly values weighted by each year's overlap days, over the
-/// years that have a value: `sum(v d) / sum(d)`, summed in the order given.
+/// years that have a value, $\sum_y v_y d_y / \sum_y d_y$ with $v_y$ the value
+/// and $d_y$ the overlap days of year $y$, summed in the order given.
 /// A missing year leaves the weights of the others to sum alone, so a year of
 /// life with one year's income recorded has that year's value. `None` when no
 /// year with a value has overlap.
