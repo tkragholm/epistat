@@ -52,7 +52,7 @@ pub fn estimate(
     predicted: MatRef<'_, f64>,
     times: &[f64],
     opts: &BrierOptions,
-) -> Result<Brier> {
+) -> Result<BrierScore> {
     if times.is_empty() {
         return Err(Error::from(InputError::Empty { what: "times" }));
     }
@@ -186,7 +186,7 @@ pub fn estimate(
         .zip(&null_brier)
         .map(|(&b, &b0)| (b0 > 0.0).then(|| 1.0 - b / b0))
         .collect();
-    Ok(Brier {
+    Ok(BrierScore {
         times: times.to_vec(),
         brier,
         null_brier,
@@ -195,5 +195,6 @@ pub fn estimate(
         eff_n: columns.iter().map(|c| c.2).collect(),
         n_rows: n,
         n_used: data.n_used(),
+        diagnostics: epistat_core::Diagnostics::default(),
     })
 }

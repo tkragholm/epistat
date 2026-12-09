@@ -657,3 +657,31 @@ pub(crate) fn days(table: &Table<'_>, role: &'static str, name: &str) -> Result<
         })
         .collect()
 }
+
+/// The numeric columns `names` of `table` as a matrix, one column each.
+pub(crate) fn matrix(
+    table: &Table<'_>,
+    role: &'static str,
+    names: &[String],
+) -> Result<epistat_linalg::Mat<f64>> {
+    let columns = names
+        .iter()
+        .map(|name| Role::new(role, name).numeric(table))
+        .collect::<core::result::Result<Vec<_>, InputError>>()?;
+    Ok(epistat_linalg::Mat::from_fn(
+        table.n_rows(),
+        columns.len(),
+        |i, j| columns[j].values()[i],
+    ))
+}
+
+/// The times of `horizons` in the unit of the data, `unit`.
+pub(crate) fn horizon_times(
+    horizons: &[epistat_core::Horizon],
+    unit: Option<TimeUnit>,
+) -> Result<Vec<f64>> {
+    horizons
+        .iter()
+        .map(|&h| crate::check::horizon_time(h, unit))
+        .collect()
+}
