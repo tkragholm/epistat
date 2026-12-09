@@ -300,7 +300,7 @@ pub enum Dimension<'a> {
         /// scale, finite for every row used.
         origin: &'a [f64],
         /// The cut points, finite, not decreasing and at least two. There are
-        /// `cuts.len() - 1` cells, the cell `j` being $[\text{cuts}_j, \text{cuts}_{j+1})$.
+        /// `cuts.len() - 1` cells, the cell `j` being $[c_j, c_{j+1})$.
         cuts: &'a [f64],
     },
 }
