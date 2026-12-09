@@ -110,6 +110,7 @@ fn estimators() -> Vec<(&'static str, &'static [Setter])> {
         epistat::did::SynthDid,
         epistat::did::TripleDid,
         epistat::did::Twfe,
+        epistat::did::TwoByTwo,
         epistat::did::TwoPeriod,
         epistat::did::TwoStage,
         epistat::epi::exact_logistic::ExactLogistic,
@@ -130,6 +131,7 @@ fn estimators() -> Vec<(&'static str, &'static [Setter])> {
         epistat::glm::ZeroInfl,
         epistat::glm::firth::Firth,
         epistat::matching::MatchGroups,
+        epistat::matching::abadie_imbens::AbadieImbens,
         epistat::matching::RiskSet,
         epistat::mixed::Glmm,
         epistat::mixed::Lmm,
@@ -158,6 +160,7 @@ fn estimators() -> Vec<(&'static str, &'static [Setter])> {
 /// not a data operation: tests, weights and summaries.
 fn table_readers() -> Vec<(&'static str, &'static [Setter])> {
     each![specification:
+        epistat::causal::CrossFit,
         epistat::causal::GpsOutcome,
         epistat::causal::MsmOutcome,
         epistat::epi::balance::BalanceTable,

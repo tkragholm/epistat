@@ -45,6 +45,7 @@ fn specifications() -> Vec<Listed> {
         epistat::causal::AndersonRubin => Some("ivmodel::AR.test"),
         epistat::causal::Cbps => Some("CBPS::CBPS"),
         epistat::causal::Clr => Some("ivmodel::CLR"),
+        epistat::causal::CrossFit => None,
         epistat::causal::EntropyBalance => Some("WeightIt::weightit"),
         epistat::causal::GEstimation => Some("DTRreg::DTRreg"),
         epistat::causal::Gcomputation => Some("stdReg::stdGlm"),
@@ -80,6 +81,7 @@ fn specifications() -> Vec<Listed> {
         epistat::did::SynthDid => Some("synthdid::synthdid_estimate"),
         epistat::did::TripleDid => Some("triplediff::ddd"),
         epistat::did::Twfe => Some("fixest::feols"),
+        epistat::did::TwoByTwo => None,
         epistat::did::TwoPeriod => Some("DRDID::drdid_panel"),
         epistat::did::TwoStage => Some("did2s::did2s"),
         epistat::did::two_period::NuisanceOptions => None,
@@ -131,6 +133,7 @@ fn specifications() -> Vec<Listed> {
 
         // matching
         epistat::matching::MatchGroups => Some("matchit"),
+        epistat::matching::abadie_imbens::AbadieImbens => Some("Matching::Match"),
         epistat::matching::MatchOutcome => Some("marginaleffects::avg_comparisons"),
         epistat::matching::RiskSet => Some("Epi::ccwc"),
         epistat::matching::risk_set::SpellColumns => None,
@@ -154,6 +157,8 @@ fn specifications() -> Vec<Listed> {
         epistat::register::AsOf => None,
         epistat::register::Cases => None,
         epistat::register::Comorbidity => None,
+        epistat::register::CumulativeDose => None,
+        epistat::register::ExposedOn => None,
         epistat::register::ExposurePeriods => Some("AdhereR::compute.treatment.episodes"),
         epistat::register::Lexis => Some("Epi::splitLexis"),
         epistat::register::MergeSpans => None,
