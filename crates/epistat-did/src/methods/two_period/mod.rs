@@ -333,7 +333,8 @@ epistat_core::spec! {
             /// The confidence level of the interval. Every estimator's
             /// normal interval uses the normal quantile of this level;
             /// `DRDID`'s `drdid_imp_panel` and `drdid_imp_rc` form
-            /// `att +- 1.96 se` at 95% only.
+            /// $\widehat{\text{ATT}} \pm 1.96 \thinspace \widehat{\mathrm{se}}$
+            /// at 95% only.
             level / get_level: Level = Level::P95, r _;
             /// How the cluster labels are numbered.
             cluster_order / get_cluster_order: CodeOrder = CodeOrder::Natural, r _;
