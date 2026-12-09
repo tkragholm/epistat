@@ -167,8 +167,10 @@ epistat_core::spec! {
             max_iterations / get_max_iterations: usize = 25, r "maxit";
             /// How $\theta$ is located.
             theta_rule / get_theta_rule: ThetaRule = ThetaRule::Tight, r _;
-            /// What the fit accepts of a result it flags: non-convergence is
-            /// refused unless accepted here.
+            /// What the fit accepts of a result it flags: non-convergence,
+            /// and under the log link separation (a group of rows without
+            /// events, whose coefficient goes to $-\infty$), are refused
+            /// unless accepted here.
             policy / get_policy: FitPolicy = FitPolicy::strict(), r _;
             /// The level of every interval the fit reports.
             level / get_level: Level = Level::P95, r "level";
@@ -237,8 +239,9 @@ impl NegBin {
     ///
     /// # Errors
     ///
-    /// [`FitError::Refused`] with the fit when it did not converge and the
-    /// policy does not accept it; [`FitError::Failed`] with the errors of
+    /// [`FitError::Refused`] with the fit when it did not converge or the
+    /// counts are separated and the policy does not accept it;
+    /// [`FitError::Failed`] with the errors of
     /// reading the roles and building the design, as in
     /// [`Glm::fit`], and of [`fit_data`](Self::fit_data).
     pub fn fit(&self, data: &Table<'_>) -> Result<NegBinFit, FitError<NegBinFit, Error>> {
@@ -635,16 +638,22 @@ impl NegBin {
     /// default start, the fit of `y + 0.1`, gives a negative mean, as it can
     /// with an offset.
     ///
+    /// Under the log link and a policy that does not accept separation, the
+    /// counts are checked for it after the fit, as
+    /// [`Glm::fit_data`] checks a Poisson fit, and the columns whose
+    /// estimates go to infinity are recorded in the fit's diagnostics.
+    ///
     /// # Errors
     ///
-    /// [`FitError::Refused`] with the fit when it did not converge and the
-    /// policy does not accept it. [`FitError::Failed`] with
+    /// [`FitError::Refused`] with the fit when it did not converge or the
+    /// counts are separated and the policy does not accept it.
+    /// [`FitError::Failed`] with
     /// [`Error::Unsupported`] for a link other than log or identity,
     /// [`Error::Input`] for a tolerance that is not positive and finite, no
     /// iterations or an `init_theta` that is not finite and positive, and the
     /// errors of [`Glm::fit`], such as [`Error::Response`] for a negative count
     /// and [`Error::NoValidStart`] when the first fit leaves the domain of the
-    /// link.
+    /// link, and [`Error::Programme`] when the separation check fails.
     pub fn fit_data(&self, data: &GlmData<'_>) -> Result<NegBinFit, FitError<NegBinFit, Error>> {
         if !matches!(self.link, Link::Log | Link::Identity) {
             return Err(Error::Unsupported {
@@ -655,6 +664,7 @@ impl NegBin {
         data.prior_weights_only("frequency or sampling weights for a negative binomial fit")?;
         crate::error::tolerance("tolerance", self.tolerance)?;
         crate::error::iterations("max_iterations", self.max_iterations)?;
+        let finish = |fit: NegBinFit| self.finish(fit, data);
         let (y, weights) = (data.y(), data.weights());
         let n = y.len();
         let ones = vec![1.0; n];
@@ -699,7 +709,7 @@ impl NegBin {
                 let eps = f64::EPSILON.powf(0.25);
                 let initial = theta_ml(y, &mu, w, n_w, self.max_iterations, eps);
                 if no_estimate(&initial, y, &mu, w) {
-                    return poisson_limit(first).settle(self.policy);
+                    return finish(poisson_limit(first));
                 }
                 let (mut th, mut info) = (initial.theta, initial.information);
                 converged &= !initial.limit_reached;
@@ -722,7 +732,7 @@ impl NegBin {
                     let previous = th;
                     let update = theta_ml(y, &mu, w, n_w, self.max_iterations, eps);
                     if no_estimate(&update, y, &mu, w) {
-                        return poisson_limit(first).settle(self.policy);
+                        return finish(poisson_limit(first));
                     }
                     th = update.theta;
                     info = update.information;
@@ -742,7 +752,7 @@ impl NegBin {
                 let tight_tolerance = self.tolerance.max(1e-10);
                 let start = moment_start(y, &mu, w, n_w);
                 let (mut th, mut info) = match theta_tight(y, &mu, w, start) {
-                    Located::Limit => return poisson_limit(first).settle(self.policy),
+                    Located::Limit => return finish(poisson_limit(first)),
                     Located::Finite(th, info, ok) => {
                         converged &= ok;
                         (th, info)
@@ -759,7 +769,7 @@ impl NegBin {
                     converged &= fit.converged;
                     mu.clone_from(&fit.fitted);
                     let (new_th, new_info) = match theta_tight(y, &mu, w, th) {
-                        Located::Limit => return poisson_limit(first).settle(self.policy),
+                        Located::Limit => return finish(poisson_limit(first)),
                         Located::Finite(t, i, ok) => {
                             converged &= ok;
                             (t, i)
@@ -792,7 +802,7 @@ impl NegBin {
             };
             (statistic, p_value)
         });
-        NegBinFit {
+        finish(NegBinFit {
             glm: fit,
             theta: Some(theta),
             theta_se: (information > 0.0).then(|| (1.0 / information).sqrt()),
@@ -803,8 +813,29 @@ impl NegBin {
             lr_vs_poisson,
             diagnostics: crate::fitted::iterative(converged, alternations),
             level: self.level,
+        })
+    }
+
+    /// `fit` with the columns separation sends to infinity in its
+    /// diagnostics, for the log link under a policy that does not accept
+    /// separation, then settled under the policy.
+    fn finish(
+        &self,
+        mut fit: NegBinFit,
+        data: &GlmData<'_>,
+    ) -> Result<NegBinFit, FitError<NegBinFit, Error>> {
+        if self.link == Link::Log && !self.policy.get_separation().accepts() {
+            let columns = fit
+                .glm
+                .spec()
+                .separated_columns(data, crate::separation::Rows::Count, Some(&fit.glm))?;
+            if let Some(columns) = columns {
+                let names = fit.glm.names();
+                let named = columns.iter().map(|&j| names[j].clone()).collect();
+                fit.diagnostics = core::mem::take(&mut fit.diagnostics).with_separation(named);
+            }
         }
-        .settle(self.policy)
+        fit.settle(self.policy)
     }
 }
 

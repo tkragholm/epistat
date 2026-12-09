@@ -1099,7 +1099,7 @@ impl Glm {
     /// ridge only the intercept's, otherwise those of the
     /// [`separation`](crate::separation) programmes, which do not run when
     /// `fit` certifies that the rows are not separated.
-    fn separated_columns(
+    pub(crate) fn separated_columns(
         &self,
         data: &GlmData<'_>,
         rows: crate::separation::Rows,
