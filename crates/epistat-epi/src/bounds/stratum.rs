@@ -3,20 +3,22 @@
 //!
 //! The cells of a stratum are indexed 0 to 3: treated cases, treated
 //! non-cases, untreated cases and untreated non-cases. The unobserved mean of
-//! `Y(t)` lies in the arm `u = 1 - t` and enters the risk of `Y(t)` times
-//! that arm's share. Its candidate ends, as functions of the counts `x` of
-//! the stratum, homogeneous of degree 1 and divided by `n_s`, are
+//! $Y(t)$ lies in the arm $u = 1 - t$ and enters the risk of $Y(t)$ times
+//! that arm's share. Its candidate ends, as functions of the counts $x$ of
+//! the stratum, homogeneous of degree 1 and divided by $n_s$, are
 //!
-//! ```text
-//! 0
-//! 1          n_u / n_s                            the arm's share
-//! own        x_{u,case} / n_s                     the arm's observed risk r_u
-//! cross + s  (n_u / n_s) (x_{t,case} / n_t + s)   the other arm's risk r_t, moved by s
-//! ```
+//! $$
+//! \begin{array}{lll}
+//! \text{0:} & 0, & \cr
+//! \text{1:} & n_u / n_s, & \text{the arm's share,} \cr
+//! \text{own:} & x_{u,\text{case}} / n_s, & \text{the arm's observed risk } r_u, \cr
+//! \text{cross} + s\text{:} & (n_u / n_s) (x_{t,\text{case}} / n_t + s), & \text{the other arm's risk } r_t \text{, moved by } s,
+//! \end{array}
+//! $$
 //!
-//! and the derivative of `cross + s` is `r_t + s` by each cell of arm `u`,
-//! `(n_u / n_t) (1 - r_t)` by the cases of arm `t` and `-(n_u / n_t) r_t` by
-//! its non-cases.
+//! and the derivative of $\text{cross} + s$ is $r_t + s$ by each cell of arm
+//! $u$, $(n_u / n_t) (1 - r_t)$ by the cases of arm $t$ and
+//! $-(n_u / n_t) r_t$ by its non-cases.
 
 use crate::bounds::{Assumptions, Bounds, End, Ends, Monotone, StratumShares};
 use crate::{Counts2x2, Error};
@@ -121,7 +123,7 @@ impl Stratum {
         })
     }
 
-    /// The observed risk of arm `t = 1 - u` moved by `shift`, where it has
+    /// The observed risk of arm $t = 1 - u$ moved by `shift`, where it has
     /// persons.
     fn cross(&self, u: usize, shift: f64) -> Option<Piece> {
         let t = 1 - u;
@@ -209,7 +211,7 @@ impl Stratum {
 
     /// Whether two derivatives agree on the cells with persons, up to
     /// rounding: each is formed in at most four operations on numbers of
-    /// the size of the larger, so `64 ε` of that size is many times their
+    /// the size of the larger, so $64 \epsilon$ of that size is many times their
     /// error.
     fn same_on_support(&self, a: &[f64; 4], b: &[f64; 4]) -> bool {
         (0..4).filter(|&c| self.q[c] > 0.0).all(|c| {
@@ -236,7 +238,8 @@ impl Stratum {
         Some([observed.plus(low, 1.0), observed.plus(high, 1.0)])
     }
 
-    /// `sum_c q_c g_c^2 - f^2` of an end `f` with derivative `g`, at least 0.
+    /// $\sum_c q_c g_c^2 - f^2$ of an end $f$ with derivative $g$, which is at
+    /// least 0 but for rounding.
     fn spread(&self, term: Term) -> Option<f64> {
         let g = term.gradient?;
         let second: f64 = (0..4).map(|c| self.q[c] * g[c] * g[c]).sum();
@@ -246,7 +249,7 @@ impl Stratum {
 
 /// A function of one stratum's cell shares that bounds an end: its value
 /// and its derivative by the cell shares, of the end extended to counts as
-/// a function homogeneous of degree 1, so that `sum_c q_c g_c` is the value.
+/// a function homogeneous of degree 1, so that $\sum_c q_c g_c$ is the value.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Candidate {
     pub(super) value: f64,
