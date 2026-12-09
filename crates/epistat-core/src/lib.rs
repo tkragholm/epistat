@@ -137,6 +137,7 @@ pub mod level;
 pub mod matrix;
 pub mod panel;
 pub mod permutation;
+pub mod policy;
 pub mod weights;
 
 pub use bootstrap::{Bootstrap, Seed};
@@ -157,6 +158,10 @@ pub use level::Level;
 pub use matrix::Matrix;
 pub use panel::Panel;
 pub use permutation::Permutation;
+pub use policy::{
+    Acceptances, CellFailure, Concern, FitPolicy, Missing, NonConvergence, OffTable, Separation,
+    Solver,
+};
 pub use weights::{CaseWeights, WeightKind};
 
 /// The names a first program uses, for `use epistat_core::prelude::*;`.
