@@ -677,14 +677,17 @@ impl BoundedSimplex {
     }
 
     /// The largest amount the perturbation can add to the objective,
-    /// $\sum_j \varepsilon_j \max(\lvert l_j \rvert, \lvert u_j \rvert)$ over
-    /// the perturbed columns, with $\varepsilon_j$ the signed perturbation of
-    /// column $j$ and an infinite bound counting as 0.
+    /// $\sum_j \lvert \varepsilon_j \rvert \max(\lvert l_j \rvert, \lvert u_j \rvert)$
+    /// over the perturbed columns, with $\varepsilon_j$ the perturbation of
+    /// column $j$ and an infinite bound counting as 0. The perturbation of a
+    /// column with $u_j \le 0$ is negative and adds
+    /// $\varepsilon_j x_j \ge 0$, so every column's share is positive.
     #[must_use]
     pub(crate) fn perturbation_total(&self) -> f64 {
         (0..self.n)
             .map(|j| {
-                self.eps[j] * finite_or(self.lo[j].abs(), 0.0).max(finite_or(self.hi[j].abs(), 0.0))
+                self.eps[j].abs()
+                    * finite_or(self.lo[j].abs(), 0.0).max(finite_or(self.hi[j].abs(), 0.0))
             })
             .sum()
     }
@@ -1881,6 +1884,35 @@ mod tests {
             compared += 1;
         }
         assert!(compared > 100);
+    }
+
+    /// A column with $u \le 0$ has a negative perturbation that adds
+    /// $\varepsilon x \ge 0$ to the solved value, so it adds to the largest
+    /// effect too. Here the optimum, 6, has $x_0 = 0$ and $x_1 = 3$, and the
+    /// solved value $6 + 3 \varepsilon_1$ is within the largest effect,
+    /// $3 \varepsilon_1 + 2 \lvert \varepsilon_0 \rvert$, of it; with the signed
+    /// perturbation that effect would be $3 \varepsilon_1 - 2 \lvert \varepsilon_0 \rvert$.
+    #[test]
+    fn a_negative_column_adds_to_the_largest_effect_of_the_perturbation() {
+        let mut lp = BoundedSimplex::new(
+            1,
+            &[1.0, 1.0],
+            &[1.0, 2.0],
+            &[-2.0, 0.0],
+            &[0.0, 3.0],
+            &[-5.0],
+            &[5.0],
+        )
+        .unwrap();
+        lp.perturb_costs();
+        assert!(lp.eps[0] < 0.0 && lp.eps[1] > 0.0);
+        let total = lp.perturbation_total();
+        assert_eq!(total, 2.0 * lp.eps[0].abs() + 3.0 * lp.eps[1]);
+        lp.solve(None).unwrap();
+        let optimum = 6.0;
+        assert!((lp.objective() - optimum).abs() < 1e-12);
+        assert!(lp.relaxation_bound() >= optimum);
+        assert!(lp.relaxation_bound() <= optimum + total + 1e-12);
     }
 
     #[test]
