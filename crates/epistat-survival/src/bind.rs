@@ -38,6 +38,9 @@ pub(crate) struct Roles<'s> {
     pub strata_role: &'static str,
     /// The clusters of a robust variance or a cluster bootstrap.
     pub cluster: Option<&'s str>,
+    /// The name of the setter that sets [`cluster`](Self::cluster), which
+    /// an error about the column names: `cluster` or `frailty`.
+    pub cluster_role: &'static str,
     /// The person of each row.
     pub id: Option<&'s str>,
     /// The state at the start of each row.
@@ -61,6 +64,7 @@ impl Default for Roles<'_> {
             strata: None,
             strata_role: "strata",
             cluster: None,
+            cluster_role: "cluster",
             id: None,
             istate: None,
             order: CodeOrder::default(),
@@ -394,7 +398,7 @@ fn common<'t>(roles: &Roles<'_>, table: &Table<'t>, counts: Option<&[u32]>) -> R
         weight_kind,
         offset,
         strata: code(table, roles.strata_role, roles.strata, roles.order)?,
-        cluster: code(table, "cluster", roles.cluster, roles.order)?,
+        cluster: code(table, roles.cluster_role, roles.cluster, roles.order)?,
         id: code(table, "id", roles.id, roles.order)?,
         istate,
         design,

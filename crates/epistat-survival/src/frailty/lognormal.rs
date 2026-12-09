@@ -353,6 +353,7 @@ impl LogNormalFrailty {
             offset: self.get_offset().map(String::as_str),
             strata: self.get_strata().map(String::as_str),
             cluster: Some(self.get_frailty()),
+            cluster_role: "frailty",
             order: *self.get_code_order(),
             terms: Some(self.get_terms()),
             ..Roles::default()
