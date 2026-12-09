@@ -4,7 +4,7 @@
 //!
 //! # Algorithm
 //!
-//! Person `i` has a sequence, a weight `w_i >= 0`, a cluster `g(i)`, such as a
+//! Person $i$ has a sequence, a weight $w_i \ge 0$, a cluster $g(i)$, such as a
 //! family, and an arm, exposed or comparator. [`typology_report`] does five
 //! things.
 //!
@@ -16,24 +16,39 @@
 //! 2. Fit. [`fit_typology`] fits the distinct sequences with their weights
 //!    and the costs of the distance derived from them. The weight of a type is
 //!    the sum of its sequences' weights, added in the sorted order.
-//! 3. Shares. With `W_A(t)` the fixed-point sum of the weights of the people
-//!    of arm `A` in type `t`, and `W_A` the fixed-point sum of those sums over
-//!    the types, the share is `100 W_A(t) / W_A`, in percent, undefined when
-//!    `W_A` is 0, and the difference is exposed minus comparator.
-//! 4. Share bootstrap. Replicate `r` of the pairs cluster bootstrap \[1\] draws
-//!    `G` of the `G` clusters with replacement,
+//! 3. Shares. With $W_A(t)$ the fixed-point sum of the weights of the people
+//!    of arm $A$ in type $t$, and $W_A$ the fixed-point sum of those sums over
+//!    the types, the share of type $t$ in arm $A$ is, in percent,
+//!
+//!    $$
+//!    p_A(t) = 100 \thinspace \frac{W_A(t)}{W_A},
+//!    $$
+//!
+//!    undefined when $W_A = 0$. The estimate for type $t$ is the difference
+//!    in share, exposed minus comparator.
+//! 4. Share bootstrap. Replicate $r$ of the pairs cluster bootstrap \[1\] draws
+//!    $G$ of the $G$ clusters with replacement,
 //!    `epistat_rng::resample_counts(G, replicate_seed(seed, r))`, and each
-//!    `W_A(t)` of the replicate is `sum_g k_g T_g(A, t)`, with `k_g` the times
-//!    cluster `g` is drawn and `T_g` the correctly rounded sum of the weights
-//!    of its people in the cell ([`epistat_stats::sum::exact_by_group`]).
-//!    The sum over clusters is that of [`epistat_stats::sum::lanes::sum_map2`].
-//!    The arm total is the pairwise sum of its cells in type order, the first
-//!    half of the types and then the second, recursively. The typology stays
-//!    fixed.
-//! 5. Stability. Replicate `r` gives each cluster the weight
-//!    `epistat_rng::dirichlet_weights(G, seeds[r])` (the fractional random
-//!    weight, or Bayesian, bootstrap \[2\]\[3\]), and each distinct sequence the
-//!    fixed-point sum of `w_i u_g(i)` over its people. For each number of
+//!    $W_A(t)$ of the replicate is
+//!
+//!    $$
+//!    W_A^{(r)}(t) = \sum_{g} k_g \thinspace T_g(A, t),
+//!    $$
+//!
+//!    with $k_g$ the times cluster $g$ is drawn and $T_g(A, t)$ the correctly
+//!    rounded sum of the weights of its people in the cell
+//!    ([`epistat_stats::sum::exact_by_group`]). The sum over clusters is that
+//!    of [`epistat_stats::sum::lanes::sum_map2`]. The arm total is the
+//!    pairwise sum of its cells in type order, the first half of the types and
+//!    then the second, recursively. The typology stays fixed. The difference
+//!    in share of each replicate is returned, undefined when either arm has no
+//!    weight in it, and the caller forms the standard error or a percentile
+//!    interval from these draws.
+//! 5. Stability. Replicate $r$ gives each cluster $g$ the weight $u_g$ from
+//!    `epistat_rng::dirichlet_weights(G, seeds[r])`, exponential variates
+//!    scaled to mean 1 (the fractional random weight, or Bayesian, bootstrap
+//!    \[2\]\[3\]), and each distinct sequence the fixed-point sum of
+//!    $w_i \thinspace u_{g(i)}$ over its people. For each number of
 //!    types asked for, the distinct sequences are fitted with the full
 //!    weights, and [`refit_agreements`] refits them under each replicate's
 //!    weights and compares each refit with that fit under the full weights.
@@ -42,7 +57,7 @@
 //!
 //! The mean of the adjusted Rand indices, and of the shares agreeing, is the
 //! compensated sum ([`epistat_stats::sum::compensated`]) in replicate order
-//! divided by their number, over the replicates whose refit has at least `k`
+//! divided by their number, over the replicates whose refit has at least $k$
 //! sequences of positive weight and a defined index.
 //!
 //! # Edge cases
@@ -91,8 +106,8 @@ pub struct People<'a> {
 
 impl<'a> People<'a> {
     /// The people from their sequences, weights, cluster codes and arms,
-    /// `true` for the exposed. The clusters are numbered `0` to `G - 1`, with
-    /// `G` one more than the largest code; a code no person carries still
+    /// `true` for the exposed. The clusters are numbered $0$ to $G - 1$, with
+    /// $G$ one more than the largest code; a code no person carries still
     /// takes part in the draws.
     ///
     /// # Errors
@@ -171,7 +186,7 @@ pub struct Stability {
     pub k: usize,
     /// Replicates with a defined adjusted Rand index.
     pub replicates: usize,
-    /// Replicates with fewer than `k` sequences of positive weight, or an
+    /// Replicates with fewer than $k$ sequences of positive weight, or an
     /// undefined index.
     pub degenerate: usize,
     /// The mean adjusted Rand index over the replicates counted.
@@ -354,7 +369,7 @@ fn point_shares(
         .collect())
 }
 
-/// `100 part / total`, `None` when the total is 0.
+/// `part` as a percentage of `total`, `None` when the total is 0.
 fn share(part: f64, total: f64) -> Option<f64> {
     (total != 0.0).then(|| 100.0 * part / total)
 }
@@ -397,8 +412,8 @@ fn share_draws(
         .collect())
 }
 
-/// The pairwise sum: the first half, of `len / 2` terms, plus the second,
-/// recursively, as polars 1.41 sums columns across a row.
+/// The pairwise sum of $n$ terms: the first $\lfloor n / 2 \rfloor$ plus the
+/// rest, recursively, as polars 1.41 sums columns across a row.
 fn pairwise(values: &[f64]) -> f64 {
     match values.len() {
         0 => 0.0,
