@@ -137,8 +137,8 @@ pub struct GpsInput<'a> {
 /// What [`gps_weights`] does besides the data.
 #[derive(Debug, Clone, PartialEq)]
 pub struct GpsOptions {
-    /// The population the weights refer to: [`Estimand::Ate`], the default,
-    /// or [`Estimand::Att`] with a focal level. A continuous treatment has the
+    /// The population the weights refer to: [`Estimand::Ate`], or
+    /// [`Estimand::Att`] with a focal level. A continuous treatment has the
     /// ATE only.
     pub estimand: Estimand,
     /// The focal level of [`Estimand::Att`].
@@ -153,10 +153,13 @@ pub struct GpsOptions {
     pub multinom: Multinom,
 }
 
-impl Default for GpsOptions {
-    fn default() -> Self {
+impl GpsOptions {
+    /// The options for `estimand`, with the defaults otherwise: no focal
+    /// level, no stabilisation and a strict multinomial fit.
+    #[must_use]
+    pub fn new(estimand: Estimand) -> Self {
         Self {
-            estimand: Estimand::Ate,
+            estimand,
             focal: None,
             stabilise: false,
             multinom: Multinom::new(),
@@ -387,7 +390,7 @@ fn correlation(a: &[f64], x: &[f64], w: &[f64]) -> Option<f64> {
 ///     design: design.as_ref(),
 ///     weight: None,
 /// };
-/// let weights = gps_weights(&input, &GpsOptions::default())?;
+/// let weights = gps_weights(&input, &GpsOptions::new(Estimand::Ate))?;
 /// let y: Vec<f64> = (0..n).map(|i| x[i] + a[i] as f64).collect();
 /// let levels = Mat::from_fn(n, 3, |i, j| f64::from(u8::from(a[i] == j)));
 /// let means = weights.weighted_regression(&y, levels.as_ref(), None, WeightVariance::Estimated)?;

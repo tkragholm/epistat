@@ -247,8 +247,8 @@ pub struct CbpsInput<'a> {
 /// What [`cbps`] does besides the data.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct CbpsOptions {
-    /// The population the weights refer to: the ATE (the default), ATT or
-    /// ATC, `CBPS`'s `ATT = 0, 1, 2`.
+    /// The population the weights refer to: the ATE, ATT or ATC, `CBPS`'s
+    /// `ATT = 0, 1, 2`.
     pub estimand: Estimand,
     /// Just or over identified. The default is over identified.
     pub identification: Identification,
@@ -268,10 +268,12 @@ pub struct CbpsOptions {
     pub max_iterations: usize,
 }
 
-impl Default for CbpsOptions {
-    fn default() -> Self {
+impl CbpsOptions {
+    /// The options for `estimand`, with the defaults otherwise.
+    #[must_use]
+    pub const fn new(estimand: Estimand) -> Self {
         Self {
-            estimand: Estimand::Ate,
+            estimand,
             identification: Identification::Over,
             two_step: true,
             start: TwoStepStart::Package,

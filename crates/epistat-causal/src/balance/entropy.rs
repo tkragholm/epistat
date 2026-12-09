@@ -113,7 +113,7 @@ pub struct EntropyInput<'a> {
 /// What [`entropy_balance`] does besides the data.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct EntropyOptions {
-    /// The population to balance to: the ATE (the default), ATT or ATC.
+    /// The population to balance to: the ATE, ATT or ATC.
     pub estimand: Estimand,
     /// The largest standardised difference between the weighted means and the
     /// target that is accepted. The default is `1e-10`.
@@ -122,10 +122,12 @@ pub struct EntropyOptions {
     pub max_iterations: usize,
 }
 
-impl Default for EntropyOptions {
-    fn default() -> Self {
+impl EntropyOptions {
+    /// The options for `estimand`, with the defaults otherwise.
+    #[must_use]
+    pub const fn new(estimand: Estimand) -> Self {
         Self {
-            estimand: Estimand::Ate,
+            estimand,
             tolerance: 1e-10,
             max_iterations: 100,
         }
