@@ -157,17 +157,21 @@
 
 use std::borrow::Cow;
 
-use epistat_core::Seed;
+use epistat_core::role::Weights;
+use epistat_core::{CodeOrder, Curve, CurveRow, Level, Measure, Missing, Seed, Table};
 use epistat_inference::Influence;
 use epistat_rng::{dirichlet_weights, replicate_seed};
 use epistat_stats::sum::compensated;
 use rayon::prelude::*;
 
+use crate::bind::{self, Kept, Roles};
 use crate::check::{check_ascending, check_lengths, refuse_non_finite};
 use crate::error::{Error, Result};
 use crate::order::{dense_index, dense_of_present, pick_used};
-use crate::surv::SurvData;
+use crate::surv::{Surv, SurvData};
 use crate::survcheck::Policy;
+use crate::survfit::ConfType;
+use crate::survfit::confint::{Scale, limits};
 use crate::timefix::TimeFix;
 
 mod stays;
@@ -687,6 +691,149 @@ fn bootstrap_rows(
         .collect::<Result<_>>()?;
 
     Ok(per_replicate.concat())
+}
+
+epistat_core::spec! {
+    /// State occupation probabilities of a multi-state process by the
+    /// Aalen-Johansen product integral, R's `survfit(Surv(start, stop,
+    /// state) ~ 1, id = id, istate = istate)`: the outcome, the subject ids,
+    /// the starting states, weights and clusters by column name.
+    ///
+    /// The event column holds 0 for censoring and the code from 1 of the
+    /// state a row ends in; the states are the codes from 1 to the largest.
+    /// The outcome needs an entry time, the start of each row. See the
+    /// [module documentation](self) for the data and the checks.
+    /// [`fit`](Self::fit) gives one [`Curve`] of state occupation with a
+    /// series per state.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct Multistate {
+        required {
+            /// The outcome: the entry and exit time of each row and the
+            /// state it ends in, 0 for censoring.
+            surv / get_surv: Surv, r "formula";
+            /// The column of the subject ids.
+            id / get_id: String, r "id";
+        }
+        optional {
+            /// Whether the curve has standard errors and intervals, by the
+            /// infinitesimal jackknife over the clusters that `survfit`
+            /// reports.
+            variance / get_variance: bool = true, r "se.fit";
+            /// The transformation of the confidence limits.
+            conf_type / get_conf_type: ConfType = ConfType::Log, r "conf.type";
+            /// The level of the confidence limits.
+            level / get_level: Level = Level::P95, r "conf.int";
+            /// The rule that makes times equal when they differ by rounding
+            /// error; `survival::aeqSurv`'s by default.
+            timefix / get_timefix: TimeFix = TimeFix::default(), r "timefix";
+            /// What a null in a column a role reads does.
+            missing / get_missing: Missing = Missing::Error, r "na.action";
+            /// The order in which the ids and clusters are numbered.
+            code_order / get_code_order: CodeOrder = CodeOrder::Natural, r _;
+        }
+        maybe {
+            /// The column of the state each row starts in, a code from 1;
+            /// unset, it is resolved from the subject's earlier rows.
+            istate / get_istate: String, r "istate";
+            /// The column of the case weights and what they mean.
+            weights / get_weights: Weights, r "weights";
+            /// The column of the clusters of the variance; the ids without
+            /// it.
+            cluster / get_cluster: String, r "cluster";
+            /// The distribution over the states before the first time, one
+            /// entry per state; unset, it is formed from the opening rows of
+            /// the subjects, weighted, as `survfit` without `p0`.
+            initial / get_initial: Vec<f64>, r "p0";
+        }
+    }
+}
+
+impl Multistate {
+    /// The probability of every state over time, as one curve. Each series
+    /// starts at the origin of follow-up, the smaller of 0 and every time,
+    /// with the initial distribution, and has a row at each event time to
+    /// the last. Each series is labelled by its state code.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Input`] for a role that is not set, a column that is
+    /// missing, of the wrong kind or null, and the errors of [`estimate`]
+    /// and [`variance`].
+    pub fn fit(&self, data: &Table<'_>) -> Result<Curve> {
+        let roles = Roles {
+            surv: Some(self.get_surv()),
+            weights: self.get_weights(),
+            id: Some(self.get_id().as_str()),
+            cluster: self.get_cluster().map(String::as_str),
+            istate: self.get_istate().map(String::as_str),
+            order: *self.get_code_order(),
+            ..Roles::default()
+        };
+        let kept = Kept::rows(data, &roles.columns(), *self.get_missing(), None)?;
+        let bound = bind::bind(&roles, kept.table(data), None)?;
+        let fixed = bound.data()?.with_timefix(*self.get_timefix())?;
+        let surv = fixed.followup();
+        let mut times: Vec<f64> = fixed
+            .used_rows()
+            .filter(|&row| surv.status()[row as usize] != 0)
+            .map(|row| surv.stop()[row as usize])
+            .collect();
+        times.sort_by(f64::total_cmp);
+        times.dedup();
+        let origin = crate::survfit::used_origin(&fixed, surv);
+        let options = MultistateOptions {
+            timefix: TimeFix::Exact,
+            rate_tolerance: None,
+            initial: self.get_initial().cloned(),
+        };
+        let estimate = estimate(&fixed, &times, &options)?;
+        let se = if *self.get_variance() {
+            Some(variance(
+                &fixed,
+                &times,
+                &options,
+                &OccupationVarianceOptions::new(origin),
+            )?)
+        } else {
+            None
+        };
+        let z = epistat_stats::dist::normal::quantile(self.get_level().upper_probability());
+        let conf_type = *self.get_conf_type();
+        let row = |time: f64, p: f64, se: Option<f64>| {
+            let se = se.filter(|value| value.is_finite());
+            let (lower, upper) = match se {
+                Some(s) if conf_type != ConfType::None => {
+                    let (lower, upper) = limits(conf_type, z, p, s, Scale::Surv, None);
+                    (
+                        Some(lower).filter(|v| v.is_finite()),
+                        Some(upper).filter(|v| v.is_finite()),
+                    )
+                }
+                _ => (None, None),
+            };
+            CurveRow::new(time, p)
+                .with_se(se)
+                .with_interval(lower, upper)
+        };
+        let states = estimate.n_states;
+        let end = times.last().copied().unwrap_or(origin);
+        let mut curve = Curve::builder(Measure::StateOccupation, *self.get_level());
+        if let Some(unit) = bound.unit() {
+            curve.unit(unit);
+        }
+        for s in 0..states {
+            curve.series("all", &(s + 1).to_string(), origin, end)?;
+            if times.first().is_none_or(|&t| t > origin) {
+                let se_initial = se.as_ref().map(|v| v.se_initial[s]);
+                curve.row(row(origin, estimate.initial[s], se_initial))?;
+            }
+            for (i, &time) in times.iter().enumerate() {
+                let se = se.as_ref().map(|v| v.se[i * states + s]);
+                curve.row(row(time, estimate.probabilities[i * states + s], se))?;
+            }
+        }
+        Ok(curve.build()?)
+    }
 }
 
 /// Settings of [`estimate`] and [`bootstrap`].
