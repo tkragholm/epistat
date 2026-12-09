@@ -216,20 +216,6 @@ impl PropensityScoreEstimate {
             .map(|position| self.distance_scores[position])
     }
 
-    /// Replace the distance-scale scores by those of `scores`, which must
-    /// have a score for every unit of the estimate.
-    pub(crate) fn set_distance_scores(&mut self, scores: &ScoreTable) {
-        if *scores.ids() == *self.ids {
-            self.distance_scores = Arc::from(scores.values());
-        } else {
-            self.distance_scores = self
-                .ids
-                .iter()
-                .map(|id| scores.get(*id).copied().unwrap_or(f64::NAN))
-                .collect();
-        }
-    }
-
     /// The distance-scale scores as a [`ScoreTable`] that shares this
     /// estimate's ids and scores.
     #[must_use]
@@ -296,14 +282,8 @@ pub struct EuclideanDistancePreparation {
 }
 
 /// Matched output combined with in-crate propensity estimation details.
-#[doc(hidden)]
-#[deprecated(
-    since = "0.3.0",
-    note = "use Matched, from treatment::match_groups with Distance::Propensity, whose propensity() is the fitted model; removed in 0.4.0"
-)]
 #[derive(Debug, Clone)]
-#[non_exhaustive]
-pub struct PropensityMatchedOutcome {
+pub(crate) struct PropensityMatchedOutcome {
     /// Matching outcome.
     pub outcome: MatchOutcome,
     /// Propensity estimation output used to build matching distance.
@@ -692,13 +672,7 @@ pub(crate) fn encode_covariates_pooled<R: CovariateRecord>(
 /// # Errors
 ///
 /// Returns [`Error`] when preprocessing or model fitting fails.
-#[doc(hidden)]
-#[deprecated(
-    since = "0.3.0",
-    note = "use treatment::match_groups with Distance::Propensity; removed in 0.4.0"
-)]
-#[expect(deprecated, reason = "returns the deprecated outcome type")]
-pub fn estimate_propensity_and_match<
+pub(crate) fn estimate_propensity_and_match<
     R: MatchingRecord + CovariateRecord,
     S: SelectionStrategy<R> + Clone + Send + Sync,
     G: ConstraintGroup<R> + ?Sized,

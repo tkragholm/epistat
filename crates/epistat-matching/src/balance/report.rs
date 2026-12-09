@@ -34,21 +34,15 @@
 //! 3. Cramér H. Mathematical Methods of Statistics. Princeton University Press,
 //!    1946.
 
-#![expect(
-    deprecated,
-    reason = "the functions on records are deprecated in favour of Matched::balance and work for one more release, and Matched::balance runs on their engine"
-)]
-
 use super::input::BalanceWeights;
 use super::stats::{standard_deviation, standardised_difference};
 use crate::Error;
 use crate::matching::{ColumnReader, CovariateRecord, NameScan};
 use crate::types::{
-    BalanceImprovement, BalanceReport, BalanceReportOptions, BalanceSummary,
-    BalanceThresholdSummary, BalanceThresholds, CategoricalBalance, CategoricalLevelBalance,
-    CovariateRef, CovariateValue, Estimand, GroupSampleSizes, LevelImprovement, MatchOutcome,
-    MatchedPair, NumericBalance, NumericBalanceThresholdCheck, NumericBalanceTransform,
-    NumericImprovement, PairDistance, SampleSizeTable,
+    BalanceReport, BalanceReportOptions, BalanceSummary, CategoricalBalance,
+    CategoricalLevelBalance, CovariateRef, CovariateValue, Estimand, GroupSampleSizes,
+    MatchedPair, NumericBalance, NumericBalanceTransform, PairDistance,
+    SampleSizeTable,
 };
 use epistat_core::CaseWeights;
 use epistat_epi::balance::{
@@ -63,66 +57,17 @@ use rayon::prelude::*;
 use std::collections::HashMap;
 use std::sync::Arc;
 
-/// Compute pre- and post-match covariate balance summaries.
-///
-/// The cases and the controls are the two slices the pairs were matched
-/// from, the cases the focal group: the treated units for the ATT and the
-/// untreated for the ATC. Each difference is the cases' minus the controls',
-/// so under the ATC it is `summary.matchit()`'s with the sign changed and a
-/// variance ratio is the reciprocal of `summary.matchit()`'s.
-///
-/// "Pre" statistics use every record passed in with weight one. "Post"
-/// statistics weight each record by the unit weights the outcome gives for its
-/// realised estimand (see [`MatchOutcome::match_weights`] with [`MatchWeightMethod::for_estimand`](crate::MatchWeightMethod::for_estimand)),
-/// so a record of weight zero does not enter them. This is
-/// [`balance_summary`] on [`BalanceWeights::from_outcome`].
-///
-/// Standardised differences follow the documentation of MatchIt's
-/// `summary.matchit()`. The difference in weighted means is divided by a
-/// standard deviation taken from the records before matching, the same one
-/// before and after: the focal group's, which is the cases', for the ATT and
-/// the ATC, and the square root of the mean of the two variances for the ATE
-/// and the ATM. [`balance_summary`] on weights given from outside reads the
-/// cases as the treated group and takes the controls' for the ATC. A
-/// continuous variable has the sample variance, a variable whose values are all
-/// zero or one has `p (1 - p)` and no variance ratio. After matching the
-/// variance is the reliability-weight estimator of `cov.wt()`. The eCDF mean and
-/// maximum are weighted and evaluated at every distinct value among all
-/// records, and for a binary variable both are the absolute difference in
-/// proportions.
-///
-/// The eQQ distances are those of `summary(standardize = FALSE)`: the larger
-/// group is read at the smaller group's cumulative weights as a step function
-/// (see [`epistat_epi::balance::eqq_distance_weighted`]). Cramér's V uses the
-/// weights as counts.
-///
-/// # Errors
-///
-/// [`Error::UnsupportedEstimand`] when the outcome's realised estimand is not
-/// one a matcher targets.
-#[doc(hidden)]
-#[deprecated(since = "0.3.0", note = "use Matched::balance; removed in 0.4.0")]
-pub fn balance_report<R: CovariateRecord>(
-    cases: &[R],
-    controls: &[R],
-    outcome: &MatchOutcome,
-    options: &BalanceReportOptions,
-) -> Result<BalanceReport, Error> {
-    let weights = BalanceWeights::from_outcome(outcome)?;
-    Ok(compute_summary(cases, controls, &weights, options, false).report)
-}
-
 /// Covariate balance before and after matching on weights given from outside,
 /// with the sample size table and the pair distances.
 ///
 /// `weights` gives a matching weight to each unit, so the weights can come from
 /// subclassification, the exact method, full matching, matching with
-/// replacement, or from no matching at all ([`BalanceWeights::unmatched`]).
+/// replacement, or from no matching at all.
 /// With sampling weights, the statistics before matching use them and those
 /// after matching use the matching weights multiplied by them, and the
 /// standardiser is the standard deviation of the sample before matching under
-/// the sampling weights. Otherwise the statistics are those of
-/// [`balance_report`].
+/// the sampling weights. Without them the statistics are those of the
+/// module's formulas.
 ///
 /// The pair distances are computed from `weights.pairs`. The sample size table
 /// counts a unit as discarded when `weights.discarded` has it.
@@ -131,9 +76,7 @@ pub fn balance_report<R: CovariateRecord>(
 ///
 /// [`Error::InvalidWeight`] for a weight that is negative or not
 /// finite.
-#[doc(hidden)]
-#[deprecated(since = "0.3.0", note = "use Matched::balance; removed in 0.4.0")]
-pub fn balance_summary<R: CovariateRecord>(
+pub(crate) fn balance_summary<R: CovariateRecord>(
     cases: &[R],
     controls: &[R],
     weights: &BalanceWeights,
@@ -350,119 +293,6 @@ fn sample_sizes<R: CovariateRecord>(
     SampleSizeTable {
         cases: group(sample.cases, &sample.case_weights, case_discarded),
         controls: group(sample.controls, &sample.control_weights, control_discarded),
-    }
-}
-
-/// Percent balance improvement of every statistic that has a value before and
-/// after matching.
-///
-/// An improvement is `100 (|before| - |after|) / |before|`. For the variance
-/// ratio it is computed on the absolute logarithm of the ratio, since a ratio
-/// of 0.5 is as far from balance as a ratio of 2. It is `None` where the value
-/// before matching is 0, which MatchIt reports as 0 or negative infinity, and
-/// where either value is undefined.
-#[must_use]
-#[doc(hidden)]
-#[deprecated(since = "0.3.0", note = "use Balance::improvement; removed in 0.4.0")]
-pub fn balance_improvement(report: &BalanceReport) -> BalanceImprovement {
-    let percent = |before: Option<f64>, after: Option<f64>| {
-        let (before, after) = (before?.abs(), after?.abs());
-        (before.is_finite() && after.is_finite() && before > 0.0)
-            .then(|| 100.0 * (before - after) / before)
-    };
-    let log_ratio = |ratio: Option<f64>| ratio.filter(|value| *value > 0.0).map(f64::ln);
-    BalanceImprovement {
-        numeric: report
-            .numeric
-            .iter()
-            .map(|row| NumericImprovement {
-                name: row.name.clone(),
-                smd: percent(row.smd_pre, row.smd_post),
-                var_ratio: percent(log_ratio(row.var_ratio_pre), log_ratio(row.var_ratio_post)),
-                ecdf_mean: percent(row.ecdf_mean_diff_pre, row.ecdf_mean_diff_post),
-                ecdf_max: percent(row.ecdf_max_diff_pre, row.ecdf_max_diff_post),
-                eqq_mean: percent(row.eqq_mean_diff_pre, row.eqq_mean_diff_post),
-                eqq_max: percent(row.eqq_max_diff_pre, row.eqq_max_diff_post),
-            })
-            .collect(),
-        categorical: report
-            .categorical
-            .iter()
-            .flat_map(|covariate| {
-                covariate.levels.iter().map(|level| LevelImprovement {
-                    name: covariate.name.clone(),
-                    level: level.level.clone(),
-                    smd: percent(level.smd_pre, level.smd_post),
-                })
-            })
-            .collect(),
-    }
-}
-
-/// Evaluate post-match numeric balance diagnostics against configured thresholds.
-#[must_use]
-#[doc(hidden)]
-#[deprecated(
-    since = "0.3.0",
-    note = "use BalanceOptions::thresholds and Balance::threshold_checks; removed in 0.4.0"
-)]
-pub fn balance_threshold_summary(
-    report: &BalanceReport,
-    thresholds: &BalanceThresholds,
-) -> BalanceThresholdSummary {
-    let numeric = report
-        .numeric
-        .iter()
-        .map(|metric| {
-            // An undefined statistic cannot show balance, so an enabled check on it fails.
-            let smd_post_ok = thresholds.smd_abs_max.map(|threshold| {
-                metric
-                    .smd_post
-                    .is_some_and(|value| value.abs() <= threshold)
-            });
-            let var_ratio_post_ok = match (thresholds.var_ratio_min, thresholds.var_ratio_max) {
-                (None, None) => None,
-                (min, max) => Some(metric.var_ratio_post.is_some_and(|value| {
-                    min.is_none_or(|min| value >= min) && max.is_none_or(|max| value <= max)
-                })),
-            };
-            let ecdf_max_diff_post_ok = thresholds.ecdf_max_diff_max.map(|threshold| {
-                metric
-                    .ecdf_max_diff_post
-                    .is_some_and(|value| value <= threshold)
-            });
-            let eqq_max_diff_post_ok = thresholds.eqq_max_diff_max.map(|threshold| {
-                metric
-                    .eqq_max_diff_post
-                    .is_some_and(|value| value <= threshold)
-            });
-
-            let enabled_checks = [
-                smd_post_ok,
-                var_ratio_post_ok,
-                ecdf_max_diff_post_ok,
-                eqq_max_diff_post_ok,
-            ]
-            .into_iter()
-            .flatten()
-            .collect_vec();
-            let all_enabled_checks_ok = enabled_checks.iter().all(|check| *check);
-
-            NumericBalanceThresholdCheck {
-                name: metric.name.clone(),
-                smd_post_ok,
-                var_ratio_post_ok,
-                ecdf_max_diff_post_ok,
-                eqq_max_diff_post_ok,
-                all_enabled_checks_ok,
-            }
-        })
-        .collect_vec();
-
-    let all_enabled_checks_ok = numeric.iter().all(|check| check.all_enabled_checks_ok);
-    BalanceThresholdSummary {
-        numeric,
-        all_enabled_checks_ok,
     }
 }
 

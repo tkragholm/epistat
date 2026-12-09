@@ -1,32 +1,19 @@
 //! Matching after multiple imputation, and the pooled effect.
 //!
 //! The caller imputes the missing values and gives the `m` completed data
-//! sets. Nothing here imputes. Each set is an [`ImputedSet`], the cases and
-//! the controls with their imputed covariates, with the same ids in every
-//! set. Two approaches to matching follow the documentation of
-//! `MatchThem::matchthem()` \[1\] and Leyrat et al. \[2\]:
-//!
-//! * [`ImputationApproach::Within`]: every set is matched on a propensity
-//!   score fitted in that set, as [`estimate_propensity_and_match`] does for
-//!   one set.
-//! * [`ImputationApproach::Across`]: the propensity score is fitted in every
-//!   set, the `m` scores of a unit are averaged on the scale the matching uses
-//!   (the probability by default, or the linear predictor as set in the
-//!   [`PropensityScoreConfig`]), and every set is matched on the averaged
-//!   score. The averaged scores are in the `distance_scores` of each returned
-//!   estimate. The sets must hold the same units, and `reestimate` is not
-//!   allowed.
-//!
-//! [`estimate_pooled`] then estimates the effect in every matched set with
+//! sets. Nothing here imputes. Each set is matched by the door, and
+//! [`pooled_from_matched`] estimates the effect in every matched set with
 //! [`estimate_effects`], with the outcome and covariates of that set, and
 //! pools the effects over the sets by Rubin's rules with the Barnard-Rubin
-//! degrees of freedom ([`epistat_inference::pooling`]). Each set's variance is
-//! the squared standard error of its effect, cluster-robust as the
-//! [`EffectSpec`] says. The caller chooses the complete-data degrees of freedom
-//! with a [`CompleteDataDf`]. The usual rule, [`CompleteDataDf::Residual`], is
-//! the smallest, over the sets, of the number of rows of the fit less the
-//! number of coefficients, which is what `mice::pool()` takes from the first
-//! fit of sets of equal size.
+//! degrees of freedom ([`epistat_inference::pooling`]). Its documentation
+//! says how to match within each set or across the sets on the averaged
+//! score, the two approaches of `MatchThem::matchthem()` \[1\] and Leyrat et
+//! al. \[2\]. Each set's variance is the squared standard error of its
+//! effect, cluster-robust as the [`EffectSpec`] says. The caller chooses the
+//! complete-data degrees of freedom with a [`CompleteDataDf`]. The usual
+//! rule, [`CompleteDataDf::Residual`], is the smallest, over the sets, of the
+//! number of rows of the fit less the number of coefficients, which is what
+//! `mice::pool()` takes from the first fit of sets of equal size.
 //!
 //! A ratio or an odds ratio is pooled on the log scale, so [`PooledEffects`]
 //! holds the pooled log ratio and log odds ratio. Rubin's rules assume that
@@ -47,221 +34,15 @@
 //! 3. Rubin DB. Multiple Imputation for Nonresponse in Surveys. New York:
 //!    Wiley; 1987.
 
-#![expect(
-    deprecated,
-    reason = "the engine's path of matching after imputation works on the deprecated tables for one more release"
-)]
-
 use crate::{Error, Matched};
-use std::sync::Arc;
 
 use rayon::prelude::*;
 
 use epistat_inference::pooling::{Dfcom, Pooled, rubin_values};
 
-use crate::constraints::ConstraintGroup;
 use crate::effects::{
     Effect, EffectEstimates, EffectSpec, MatchedSample, UnitData, estimate_effects,
 };
-use crate::matching::{
-    CovariateRecord, DistanceConfig, MatchingRecord, PropensityMatchedOutcome,
-    PropensityScoreConfig, ScoreTable, SelectionStrategy, StandardMatchRequest,
-    estimate_propensity_and_match, match_standard, prepare_propensity_distance_config,
-};
-use crate::output::{MatchDataOptions, Units, match_data};
-use crate::types::{MatchRatio, MatchingCriteria};
-
-/// How the imputed data sets are combined in matching.
-#[doc(hidden)]
-#[deprecated(
-    since = "0.3.0",
-    note = "match each set with treatment::match_groups, as imputation::pooled_from_matched describes; removed in 0.4.0"
-)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ImputationApproach {
-    /// Match each data set on its own propensity score.
-    Within,
-    /// Match each data set on the propensity score averaged over the sets.
-    Across,
-}
-
-/// One completed data set: the cases and the controls with imputed
-/// covariates.
-#[doc(hidden)]
-#[deprecated(
-    since = "0.3.0",
-    note = "match each set with treatment::match_groups, as imputation::pooled_from_matched describes; removed in 0.4.0"
-)]
-#[derive(Debug)]
-pub struct ImputedSet<'a, R> {
-    /// The cases, the treated units for the effect in the treated.
-    pub cases: &'a [R],
-    /// The controls.
-    pub controls: &'a [R],
-}
-
-impl<R> Clone for ImputedSet<'_, R> {
-    fn clone(&self) -> Self {
-        *self
-    }
-}
-
-impl<R> Copy for ImputedSet<'_, R> {}
-
-/// The matches of the imputed data sets.
-#[doc(hidden)]
-#[deprecated(
-    since = "0.3.0",
-    note = "match each set with treatment::match_groups, as imputation::pooled_from_matched describes; removed in 0.4.0"
-)]
-#[derive(Debug, Clone)]
-#[non_exhaustive]
-pub struct ImputedMatches {
-    /// The approach used.
-    pub approach: ImputationApproach,
-    /// The match of each data set, in the order given.
-    pub sets: Vec<PropensityMatchedOutcome>,
-}
-
-/// Matches every imputed data set.
-///
-/// `criteria`, `strategy`, `ratio_fallback`, `extra_constraints` and
-/// `config` are those of [`estimate_propensity_and_match`] and apply to every
-/// set. With [`ImputationApproach::Across`] the matching trims to common
-/// support on the averaged score, as `criteria.common_support` says.
-///
-/// # Errors
-///
-/// See [`Error`].
-#[doc(hidden)]
-#[deprecated(
-    since = "0.3.0",
-    note = "match each set with treatment::match_groups, as imputation::pooled_from_matched describes; removed in 0.4.0"
-)]
-pub fn match_imputed<R, S, G>(
-    sets: &[ImputedSet<'_, R>],
-    approach: ImputationApproach,
-    criteria: &MatchingCriteria,
-    strategy: &S,
-    ratio_fallback: &[MatchRatio],
-    extra_constraints: &G,
-    config: &PropensityScoreConfig,
-) -> Result<ImputedMatches, Error>
-where
-    R: MatchingRecord + CovariateRecord,
-    S: SelectionStrategy<R> + Clone + Send + Sync,
-    G: ConstraintGroup<R> + ?Sized,
-{
-    if sets.len() < 2 {
-        return Err(Error::TooFewSets { found: sets.len() });
-    }
-    match approach {
-        ImputationApproach::Within => {
-            let matched = in_set_order(
-                sets.par_iter()
-                    .map(|set| {
-                        estimate_propensity_and_match(
-                            set.cases,
-                            set.controls,
-                            criteria,
-                            strategy.clone(),
-                            ratio_fallback,
-                            extra_constraints,
-                            config,
-                        )
-                    })
-                    .collect(),
-            )?;
-            Ok(ImputedMatches {
-                approach,
-                sets: matched,
-            })
-        }
-        ImputationApproach::Across => {
-            if config.reestimate {
-                return Err(Error::ReestimateAcross);
-            }
-            let estimates = in_set_order(
-                sets.par_iter()
-                    .map(|set| {
-                        prepare_propensity_distance_config(set.cases, set.controls, config, None)
-                            .map(|prepared| prepared.estimate)
-                    })
-                    .collect(),
-            )?;
-            let averaged = average_scores(&estimates, sets)?;
-            let distance_config =
-                DistanceConfig::propensity_score_table(averaged.clone(), config.caliper);
-            let matched = sets
-                .par_iter()
-                .zip(estimates)
-                .map(|(set, mut estimate)| {
-                    let request = StandardMatchRequest {
-                        criteria,
-                        strategy: strategy.clone(),
-                        constraints: extra_constraints,
-                        ratio_fallback,
-                        distance_config: Some(&distance_config),
-                    };
-                    let outcome = match_standard(set.cases, set.controls, request);
-                    estimate.set_distance_scores(&averaged);
-                    PropensityMatchedOutcome {
-                        outcome,
-                        propensity: estimate,
-                    }
-                })
-                .collect();
-            Ok(ImputedMatches {
-                approach,
-                sets: matched,
-            })
-        }
-    }
-}
-
-/// The mean over the sets of each unit's score, summed in the order of the
-/// sets, for the units of the first set in its order.
-fn average_scores<R: MatchingRecord>(
-    estimates: &[crate::PropensityScoreEstimate],
-    sets: &[ImputedSet<'_, R>],
-) -> Result<ScoreTable, Error> {
-    let first = &estimates[0];
-    let mut total: Vec<f64> = first.distance_scores.to_vec();
-    for (index, estimate) in estimates.iter().enumerate().skip(1) {
-        let same_order = estimate.ids == first.ids;
-        if estimate.distance_scores.len() != first.distance_scores.len() {
-            let id = sets[index]
-                .cases
-                .iter()
-                .chain(sets[index].controls)
-                .map(MatchingRecord::id)
-                .find(|&id| first.position(id).is_none())
-                .unwrap_or_default();
-            return Err(Error::UnitsDiffer { set: index, id });
-        }
-        for (position, id) in estimate.ids.iter().enumerate() {
-            let at = if same_order {
-                Some(position)
-            } else {
-                first.position(*id)
-            };
-            match at {
-                Some(at) => total[at] += estimate.distance_scores[position],
-                None => {
-                    return Err(Error::UnitsDiffer {
-                        set: index,
-                        id: *id,
-                    });
-                }
-            }
-        }
-    }
-    let m = estimates.len() as f64;
-    for value in &mut total {
-        *value /= m;
-    }
-    Ok(ScoreTable::new(Arc::clone(&first.ids), total.into()))
-}
 
 /// The complete-data degrees of freedom that the Barnard-Rubin correction
 /// of the pooled degrees of freedom uses.
@@ -426,73 +207,6 @@ pub fn pooled_from_matched(
     )?;
     let pooled = pool_effects(&per_set, df)?;
     Ok(ImputedEffects { per_set, pooled })
-}
-
-/// Estimates the effect in every matched data set and pools it.
-///
-/// `data` holds the treatment, outcome and covariates of each set, which may
-/// differ between sets when the outcome or the covariates were imputed. `df`
-/// is the rule for the complete-data degrees of freedom of the pooling.
-///
-/// # Errors
-///
-/// See [`Error`].
-#[doc(hidden)]
-#[deprecated(
-    since = "0.3.0",
-    note = "use imputation::pooled_from_matched; removed in 0.4.0"
-)]
-pub fn estimate_pooled<R: MatchingRecord>(
-    sets: &[ImputedSet<'_, R>],
-    matches: &ImputedMatches,
-    data: &[UnitData],
-    options: MatchDataOptions,
-    spec: &EffectSpec,
-    df: CompleteDataDf,
-) -> Result<ImputedEffects, Error> {
-    let check = |what, found| {
-        if found == sets.len() {
-            Ok(())
-        } else {
-            Err(Error::length(what, sets.len(), found))
-        }
-    };
-    check("matches", matches.sets.len())?;
-    check("data", data.len())?;
-    let per_set = in_set_order(
-        sets.par_iter()
-            .zip(&matches.sets)
-            .zip(data)
-            .map(|((set, matched), units_data)| {
-                estimate_set(set, matched, units_data, options, spec)
-            })
-            .collect(),
-    )?;
-    let pooled = pool_effects(&per_set, df)?;
-    Ok(ImputedEffects { per_set, pooled })
-}
-
-/// The effects in one matched data set.
-fn estimate_set<R: MatchingRecord>(
-    set: &ImputedSet<'_, R>,
-    matched: &PropensityMatchedOutcome,
-    units_data: &UnitData,
-    options: MatchDataOptions,
-    spec: &EffectSpec,
-) -> Result<EffectEstimates, Error> {
-    let ids = set
-        .cases
-        .iter()
-        .chain(set.controls)
-        .map(MatchingRecord::id)
-        .collect();
-    let anchor = (0..set.cases.len() + set.controls.len())
-        .map(|i| i < set.cases.len())
-        .collect();
-    let units = Units::new(ids, anchor)?;
-    let md = match_data(&matched.outcome, &units, options)?;
-    let sample = MatchedSample::from_match_data(&md, units_data)?;
-    estimate_effects(&sample, spec)
 }
 
 /// The results of the sets in the order of the sets, or the error of the

@@ -5,9 +5,9 @@
 //! unmeasured covariate could still change the odds of treatment within a
 //! matched set. The functions here show how strong that change would have to
 //! be to alter the conclusion. They work on the output of any matching
-//! method that gives sets with one treated unit: [`matched_sets`] reads the
-//! pairs and sets of [`crate::output::get_matches`], and [`MatchedSet`]s can
-//! be built by hand. The numerical work is in
+//! method that gives sets with one treated unit: [`matched_sets_from`] reads
+//! the sets of a [`Matched`](crate::Matched), and [`MatchedSet`]s can be
+//! built by hand. The numerical work is in
 //! [`epistat_epi::rosenbaum`] and [`epistat_epi::evalue`], which are
 //! re-exported here.
 //!
@@ -73,12 +73,6 @@ pub use epistat_epi::rosenbaum::{
     sensitivity_value,
 };
 
-use crate::effects::UnitData;
-#[expect(
-    deprecated,
-    reason = "the long table of the engine, read by the deprecated matched_sets"
-)]
-use crate::output::LongMatches;
 
 /// A matched set: the outcome of the treated unit and of its controls.
 #[derive(Debug, Clone, PartialEq)]
@@ -184,74 +178,6 @@ pub fn matched_sets_from(matched: &Matched, outcome: &[f64]) -> Result<Vec<Match
     }
     if sets.is_empty() {
         return Err(Error::NoSets);
-    }
-    Ok(sets)
-}
-
-/// The matched sets of a match in long form, with the outcomes from `units`.
-///
-/// Each pair number is a set. Rows with no pair number are left out. The
-/// treated unit of a set is the one `units` marks as treated, whichever role
-/// it has in the match.
-///
-/// # Errors
-///
-/// [`Error::UnknownUnit`] for a unit not in `units`, [`Error::NotOneTreated`]
-/// and [`Error::NoControl`] for a set that is not one treated unit with
-/// controls, [`Error::ReusedUnit`] for a unit that appears in more than one row
-/// with a pair number, in one set or in several, and
-/// [`Error::NoSets`].
-#[doc(hidden)]
-#[deprecated(
-    since = "0.3.0",
-    note = "use matched_sets_from on a Matched; removed in 0.4.0"
-)]
-#[expect(deprecated, reason = "reads the deprecated long table")]
-pub fn matched_sets(long: &LongMatches, units: &UnitData) -> Result<Vec<MatchedSet>, Error> {
-    // Each row is read once: its unit's row in `units`, which identifies the
-    // unit because `units` has no id twice, marks the unit as used.
-    let mut used = vec![false; units.treated_flags().len()];
-    let mut rows: Vec<(usize, bool, f64)> = Vec::new();
-    for row in 0..long.len() {
-        let Some(pair) = long.pair_id[row] else {
-            continue;
-        };
-        let unit = units.row_of(long.id[row])?;
-        if std::mem::replace(&mut used[unit], true) {
-            return Err(Error::ReusedUnit {
-                id: long.id[row].to_string(),
-            });
-        }
-        let (treated, outcome) = units.treatment_and_outcome_at(unit);
-        rows.push((pair, treated, outcome));
-    }
-    if rows.is_empty() {
-        return Err(Error::NoSets);
-    }
-    // Stable, so the rows of a set stay in the order of `long`.
-    rows.sort_by_key(|&(pair, _, _)| pair);
-    let mut sets = Vec::new();
-    for group in rows.chunk_by(|left, right| left.0 == right.0) {
-        let pair = group[0].0;
-        let treated = group.iter().filter(|row| row.1).collect::<Vec<_>>();
-        if treated.len() != 1 {
-            return Err(Error::NotOneTreated {
-                set: pair,
-                treated: treated.len(),
-            });
-        }
-        let controls = group
-            .iter()
-            .filter(|row| !row.1)
-            .map(|row| row.2)
-            .collect::<Vec<_>>();
-        if controls.is_empty() {
-            return Err(Error::NoControl { set: pair });
-        }
-        sets.push(MatchedSet {
-            treated: treated[0].2,
-            controls,
-        });
     }
     Ok(sets)
 }

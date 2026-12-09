@@ -19,7 +19,7 @@ use crate::matching::{
 };
 use crate::named_constraints::Rule;
 use crate::spec::{
-    CardinalityMatch, CemVariableSpec, DistanceSpec, SpecInput, SpecOutput, build_distance,
+    CardinalityMatch, CemVariableSpec, DistanceSpec, SpecOutput, build_distance,
     propensity_config, run_spec,
 };
 use crate::types::{ConstraintReason, Estimand, MatchOutcome, TrimmedUnits};
@@ -189,13 +189,7 @@ pub(super) fn run(data: &TreatmentData, options: &Options) -> Result<Matched, Er
     let (first_rows, second_rows) = groups.matcher_rows();
     let first = groups.records(first_rows);
     let second = groups.records(second_rows);
-    let output = run_spec(
-        &spec,
-        SpecInput::Standard {
-            cases: &first,
-            controls: &second,
-        },
-    )?;
+    let output = run_spec(&spec, &first, &second)?;
 
     let classifier = Classifier {
         groups: &groups,
@@ -256,11 +250,6 @@ pub(super) fn run(data: &TreatmentData, options: &Options) -> Result<Matched, Er
         SpecOutput::Cardinality(selection) => {
             report = Some(MethodReport::Cardinality(selection.outcome.strata.clone()));
             (from_cardinality(&groups, &selection, &classifier)?, None)
-        }
-        _ => {
-            return Err(Error::Invalid(
-                "the matcher returned an output the treatment task does not read".to_string(),
-            ));
         }
     };
     if options.discard.is_some_and(|discard| discard.reestimate)

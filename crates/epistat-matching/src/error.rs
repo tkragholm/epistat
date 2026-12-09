@@ -9,7 +9,6 @@
 //! are failures of a method on accepted input. [`Classify`] gives a binding the
 //! concept, shared by every epistat crate, and the crate that raised it.
 
-use crate::spec::MatchMode;
 use crate::types::{CommonSupportFailureReason, InvalidCriteriaReason};
 use epistat_core::{Classify, CoefficientError, Concept, FitError, InputError, Refusal};
 
@@ -53,13 +52,6 @@ pub enum Error {
     /// set.
     #[error("common support could not be set ({0})")]
     CommonSupport(CommonSupportFailureReason),
-    /// `unsupported.option`: the spec's mode needs input of another shape than
-    /// was given.
-    #[error("{}", input_mode_message(*mode))]
-    InputMode {
-        /// The mode of the spec.
-        mode: MatchMode,
-    },
     /// `input.duplicate`: two units share a code where every unit needs
     /// its own.
     #[error("the code {id} occurs more than once; give every unit its own code")]
@@ -952,23 +944,6 @@ pub enum Error {
     Coefficient(CoefficientError),
 }
 
-fn input_mode_message(mode: MatchMode) -> &'static str {
-    match mode {
-        MatchMode::Standard => {
-            "the spec is for standard matching and needs cases and controls; \
-             pass them, or set the mode to risk_set"
-        }
-        MatchMode::RiskSet | MatchMode::ExposureDensity => {
-            "the spec is for risk-set matching and needs one cohort; \
-             pass it, or set the mode to standard"
-        }
-        MatchMode::SequentialTrials => {
-            "the spec is for sequential trials and needs a panel of people \
-             with their periods; pass it, or set the mode to standard"
-        }
-    }
-}
-
 fn too_few_units_message(stratum: Option<&str>) -> String {
     match stratum {
         None => "too few units to make one subclass with the constraints given".to_string(),
@@ -1085,8 +1060,7 @@ impl Classify for Error {
             | Self::NoCommonSupport
             | Self::EmptySupport { .. }
             | Self::NoMatches => Concept::Undefined,
-            Self::InputMode { .. }
-            | Self::CbpsNeedsIntercept
+            Self::CbpsNeedsIntercept
             | Self::UnsupportedEstimand { .. } => Concept::UnsupportedOption,
             Self::DuplicateId { .. }
             | Self::DuplicateColumn { .. }

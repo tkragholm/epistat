@@ -122,21 +122,6 @@ pub trait RoleIndexedRecord: MatchingRecord {
     fn event_date(&self) -> Option<Day>;
 }
 
-/// Record type that can determine residency at a given index date.
-///
-/// No matcher reads it: [`MatchJob::with_resident_check`](crate::MatchJob::with_resident_check)
-/// reads [`MatchingRecord::emigration_date`], and periods of residence go to
-/// [`MatchJob::with_resident_spells`](crate::MatchJob::with_resident_spells).
-#[deprecated(
-    since = "0.3.0",
-    note = "with_resident_check reads emigration_date; give other residence as periods \
-            with with_resident_spells; removed in 0.4.0"
-)]
-pub trait ResidentAtIndexRecord: RoleIndexedRecord {
-    /// Whether the person lives in the study area on `index_date`.
-    fn is_resident_at(&self, index_date: Day) -> bool;
-}
-
 /// A record that carries covariates, for propensity models and balance reports.
 pub trait CovariateRecord: MatchingRecord {
     /// Map of the covariates of the record.
@@ -275,19 +260,6 @@ impl<R: MatchingRecord> RoleIndexedRecord for RoleTransitionRecord<R> {
     }
 }
 
-#[expect(deprecated, reason = "the deprecated trait's implementation")]
-impl<R: MatchingRecord> ResidentAtIndexRecord for RoleTransitionRecord<R> {
-    /// Resident at `index_date` unless an emigration date on or before it is known.
-    ///
-    /// Mirrors [`MatchJob::with_alive_check`](crate::matching::MatchJob::with_alive_check)
-    /// semantics: a control with no emigration date is treated as resident, and
-    /// one that emigrated strictly after the case index date is still resident.
-    fn is_resident_at(&self, index_date: Day) -> bool {
-        self.emigration_date()
-            .is_none_or(|emigration| emigration > index_date)
-    }
-}
-
 impl<R: CovariateRecord> CovariateRecord for RoleTransitionRecord<R> {
     delegate_covariate_record!(record);
 }
@@ -302,13 +274,6 @@ impl<R: MatchingRecord + ?Sized> MatchingRecord for &R {
 impl<R: RoleIndexedRecord + ?Sized> RoleIndexedRecord for &R {
     fn event_date(&self) -> Option<Day> {
         (**self).event_date()
-    }
-}
-
-#[expect(deprecated, reason = "the deprecated trait's implementation")]
-impl<R: ResidentAtIndexRecord + ?Sized> ResidentAtIndexRecord for &R {
-    fn is_resident_at(&self, index_date: Day) -> bool {
-        (**self).is_resident_at(index_date)
     }
 }
 

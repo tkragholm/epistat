@@ -377,30 +377,6 @@ where
     ) -> MatchJob<Mode, R, S, (G, crate::constraints::AntiExact), P> {
         self.with_constraint(crate::constraints::AntiExact::on_key(key))
     }
-
-    /// Add a gender match constraint.
-    ///
-    /// Adds [`ExactMatchConstraint::on_key`](crate::constraints::ExactMatchConstraint::on_key)
-    /// on the strata key `"sex"`, whose refusals are counted under
-    /// `gender_mismatch`. `run` refuses the job with
-    /// [`Error::MissingStratum`] when no case or no control has a value
-    /// under that key, as when sex is stored under another name; use
-    /// [`with_constraint`](Self::with_constraint) with
-    /// `ExactMatchConstraint::on_key` for another key.
-    #[must_use]
-    #[doc(hidden)]
-    #[deprecated(
-        since = "0.3.0",
-        note = "name the column: Constraint::exact(\"sex\") with the door, or with_constraint(ExactMatchConstraint::on_key(\"sex\")) on a MatchJob; removed in 0.4.0"
-    )]
-    pub fn with_gender_match(
-        mut self,
-    ) -> MatchJob<Mode, R, S, (G, crate::constraints::ExactMatchConstraint), P> {
-        self.required_keys.push("sex");
-        self.with_constraint(
-            crate::constraints::ExactMatchConstraint::on_key("sex").with_reason("gender_mismatch"),
-        )
-    }
 }
 
 impl<'a, R: MatchingRecord, S, G, P> MatchJob<StandardMode<'a, R>, R, S, G, P>
@@ -516,26 +492,6 @@ where
         self.with_constraint(MustBeAlive::at_index_date(death_selector::<R>))
     }
 
-    /// Add a custom alive-at-index constraint.
-    ///
-    /// Use this when death dates are provided by an external map.
-    #[must_use]
-    #[deprecated(
-        since = "0.3.0",
-        note = "use with_constraint(MustBeAlive::at_index_date(selector)), or give the \
-                records their death dates and use with_alive_check; removed in 0.4.0"
-    )]
-    pub fn with_alive_check_by<F>(
-        self,
-        selector: F,
-    ) -> MatchJob<Mode, R, S, (G, crate::constraints::MustBeAlive<F>), P>
-    where
-        F: Fn(&R) -> Option<Day> + Send + Sync,
-    {
-        use crate::constraints::MustBeAlive;
-        self.with_constraint(MustBeAlive::at_index_date(selector))
-    }
-
     /// Add a constraint ensuring controls are resident at each case's index
     /// date, read from their [`MatchingRecord::emigration_date`]: a control
     /// is resident before the date and not on or after it, and resident on
@@ -563,30 +519,6 @@ where
         self.with_constraint(crate::constraints::MustBeResidentInSpells::at_index_date(
             spells,
         ))
-    }
-
-    /// Add a custom residency-at-index constraint.
-    ///
-    /// Use this when residency is derived from study-specific fields.
-    #[must_use]
-    #[deprecated(
-        since = "0.3.0",
-        note = "give residence as periods with with_resident_spells, or as emigration dates \
-                with with_resident_check; removed in 0.4.0"
-    )]
-    #[expect(
-        deprecated,
-        reason = "the deprecated constraint of the deprecated method"
-    )]
-    pub fn with_resident_check_by<F>(
-        self,
-        check: F,
-    ) -> MatchJob<Mode, R, S, (G, crate::constraints::MustBeResident<F>), P>
-    where
-        F: Fn(&R, Day) -> bool + Send + Sync,
-    {
-        use crate::constraints::MustBeResident;
-        self.with_constraint(MustBeResident::at_index_date(check))
     }
 }
 

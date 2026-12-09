@@ -196,23 +196,21 @@
 //!
 //! | 0.2.0 | now |
 //! |---|---|
-//! | `MatchSpec` and `run_spec` | the serde form of [`treatment::Options`] and [`risk_set::Options`], run by the doors; deprecated |
-//! | `balance_report`, `balance_summary`, `BalanceWeights` | [`Matched::balance`]; deprecated |
-//! | `output::match_data`, `output::get_matches`, `MatchData`, `LongMatches`, `Units` and the `*_from_*` forms | [`Matched::unit_table`], [`Matched::long_table`], [`Matched::match_matrix`]; deprecated |
-//! | `MatchJob::with_gender_match` | [`Constraint::exact`] on the column that holds sex; deprecated |
-//! | `exposure_density_sets` | [`risk_set::match_cases`], whose [`LongTable`] gives a control's later index date; deprecated |
-//! | `estimate_propensity_and_match`, `PropensityMatchedOutcome` | [`treatment::match_groups`] with a propensity score; deprecated |
-//! | `MatchedSample::from_match_data`, `from_long_matches` | [`effects::MatchedSample::from_matched`]; deprecated |
-//! | `sensitivity::matched_sets` | [`sensitivity::matched_sets_from`]; deprecated |
-//! | `imputation::match_imputed`, `estimate_pooled` | the door on each completed set and [`imputation::pooled_from_matched`]; deprecated |
-//! | `arrow::ArrowRecords` | `epistat-arrow`'s table, read by [`MatchGroups`] |
+//! | `MatchSpec` and `run_spec` | [`MatchGroups`] and [`RiskSet`], whose serde form a binding reads |
+//! | `balance_report`, `balance_summary`, `BalanceWeights` | [`Matched::balance`] |
+//! | `output::match_data`, `output::get_matches`, `MatchData`, `LongMatches`, `Units` and the `*_from_*` forms | [`Matched::unit_table`], [`Matched::long_table`], [`Matched::match_matrix`] |
+//! | `MatchJob::with_gender_match` | [`Constraint::exact`] on the column that holds sex |
+//! | `exposure_density_sets` | [`RiskSet`], whose [`LongTable`] gives a control's later index date |
+//! | `estimate_propensity_and_match`, `PropensityMatchedOutcome` | [`MatchGroups`] with a propensity score |
+//! | `MatchedSample::from_match_data`, `from_long_matches` | [`Matched::effect`], or [`effects::MatchedSample::from_matched`] |
+//! | `sensitivity::matched_sets` | [`sensitivity::matched_sets_from`] |
+//! | `imputation::match_imputed`, `estimate_pooled` | the door on each completed set and [`imputation::pooled_from_matched`] |
+//! | `arrow::ArrowRecords` | `epistat-arrow`'s table, read by [`MatchGroups`] and [`RiskSet`] |
 //! | `treatment::match_groups(&data, &Options::default())` | [`MatchGroups`] on a table; the engine's [`treatment::Options::new`] takes the estimand |
+//! | `risk_set::match_cases(&cohort, &options)` | [`RiskSet`] on a person table and a spells table; the engine form stays |
 //! | `Matched::balance` on a view | [`Matched::balance_data`]; [`Matched::balance`] reads the table |
 //! | `EffectSpec::new(model)` | [`effects::EffectSpec::new`] with the target |
 //! | the views, [`engine::MatchJob`], the record traits and the methods' functions at the root | [`engine`] |
-//!
-//! The deprecated items work for this release, are hidden from these pages,
-//! and are removed in 0.4.0.
 #![warn(missing_docs)]
 
 // ---------------------------------------------------------------------------
@@ -425,13 +423,13 @@ mod matched;
 mod matching;
 pub mod multigroup;
 mod named_constraints;
-pub mod output;
+mod output;
 mod overlap;
 pub mod risk_set;
 mod role_transition;
 pub mod sensitivity;
 mod sorting;
-pub mod spec;
+mod spec;
 pub mod treatment;
 mod trials;
 mod types;
@@ -450,15 +448,9 @@ pub use matched::{
     UnmatchedUnit,
 };
 pub use named_constraints::{Caliper, Constraint, OnMissing, Rule};
-#[expect(
-    deprecated,
-    reason = "the deprecated items stay at their paths for one release"
-)]
 pub use balance::{
-    Balance, BalanceInput, BalanceOptions, BalanceRow, BalanceWeights, BinaryDifference,
-    MaxImbalance, Statistic, Stats, TermKind, ThresholdCheck, Thresholds, TidyBalance,
-    balance_diagnostics, balance_improvement, balance_report, balance_summary,
-    balance_threshold_summary,
+    Balance, BalanceInput, BalanceOptions, BalanceRow, BinaryDifference, MaxImbalance, Statistic,
+    Stats, TermKind, ThresholdCheck, Thresholds, TidyBalance,
 };
 pub use views::IdOrder;
 
@@ -471,16 +463,7 @@ pub mod engine {
         Col, ColumnKind, DateCol, ExactMissing, IdOrder, Label, LabelColumn, Residence, RiskSetCohort,
         RiskSetCohortBuilder, SpellEnd, TreatmentData, TreatmentDataBuilder, UnixDays,
     };
-    #[expect(
-        deprecated,
-        reason = "the released path of the effective sample size, kept for one release"
-    )]
-    pub use crate::matching::effective_sample_size;
     pub use crate::matching::exact_match_subclasses;
-    #[expect(
-        deprecated,
-        reason = "the deprecated items stay at their paths for one release"
-    )]
     pub use crate::matching::{
         Assignment, CbpsConfig, CbpsFit, CbpsMethod, CovariateEncodingConfig, CovariateMatrix,
         CovariateRecord, CrossValidation, DateDistance, DeterministicSelection, DiscardedUnits,
@@ -492,14 +475,14 @@ pub mod engine {
         MatchOrder, MatchWeightMethod, MatchingRecord, MatrixDistance, MissingValuePolicy,
         NearestBirthDateSelection, NearestSelection, PairDistanceMatrix, PairWeight, PairWeightRow,
         PairWeightSet, PairWeightTable, PropensityDistancePreparation, PropensityEstimator,
-        PropensityLink, PropensityMatchedOutcome, PropensityScoreConfig, PropensityScoreDistance,
+        PropensityLink, PropensityScoreConfig, PropensityScoreDistance,
         PropensityScoreEstimate, PropensityScoreOutputScale, RandomSelection, ReconstructedEpisode,
         ReconstructedMatchedPair, ReconstructedMatchingOptions, ReconstructedMatchingOutput,
-        ReconstructedMatchingTier, ResidentAtIndexRecord, RoleIndexedRecord, Rounds, ScoreTable,
+        ReconstructedMatchingTier, RoleIndexedRecord, Rounds, ScoreTable,
         SelectionStrategy, SubclassReferenceGroup, SubclassSummary, SubclassedUnits,
         SubclassificationConfig, SubclassificationOutcome, UnitRole, UnitWeightRow, UnitWeightSet,
         UnitWeightTable, VariableRatio, VectorTable, cross_validation_folds,
-        estimate_propensity_and_match, match_weights_from_pairs, pair_weights_from_pairs,
+        match_weights_from_pairs, pair_weights_from_pairs,
         prepare_euclidean_distance_config, prepare_mahalanobis_distance_config,
         prepare_propensity_distance_config, reconstruct_case_control_pairs,
         subclassify_by_propensity_score_map, subclassify_with_set_aside_scores,
@@ -520,13 +503,6 @@ pub mod engine {
         match_optimal, quick_clusters, quick_match_subclasses,
     };
     pub use crate::role_transition::{AtRiskSpan, DefaultAtRiskRule, DefaultRiskSetPolicy, RiskSetPolicy};
-    #[expect(
-        deprecated,
-        reason = "the deprecated items stay at their paths for one release"
-    )]
-    pub use crate::role_transition::{
-        ExposedPerson, ExposureDensityControl, ExposureDensityOutcome, exposure_density_sets,
-    };
     pub use crate::trials::{
         ControlReuse, PeriodDates, PeriodStrata, TrialColumns, TrialMatching, TrialMember,
         TrialOptions, TrialOutcome, TrialPanel, TrialPanelBuilder, TrialPool, TrialRecord, TrialResult,
@@ -534,24 +510,19 @@ pub mod engine {
     };
     pub use crate::types::{
         AgeLimitYears, BalanceDiagnostics, BalanceRecord, BalanceRecordBuilder, BalanceReport,
-        BalanceReportOptions, BalanceThresholdSummary, BalanceThresholds, BaseRecord,
+        BalanceReportOptions, BaseRecord,
         BirthDateWindowDays, CategoricalBalance, CategoricalLevelBalance, CommonSupport,
         CommonSupportFailureReason, ConstraintReason, ControlIdx, CovariateRef, CovariateValue,
         DistanceCaliper, DistanceCaliperReason, EstimandDriftReason, ExclusionReason,
         InvalidCriteriaReason, MatchDiagnostics, MatchOutcome, MatchRatio, MatchedPair,
-        MatchingCriteria, NumericBalance, NumericBalanceThresholdCheck, NumericBalanceTransform,
+        MatchingCriteria, NumericBalance, NumericBalanceTransform,
         RoleTransitionOptions, RoleTransitionRecord, SupplementalBalanceCovariates, TrimmedUnits,
         UniqueValueId, ValidatedMatchingCriteria,
     };
     pub use crate::types::{
-        BalanceImprovement, BalanceSummary, GroupSampleSizes, LevelImprovement, NumericImprovement,
+        BalanceSummary, GroupSampleSizes, NumericImprovement,
         PairDistance, SampleSizeTable,
     };
-    #[expect(
-        deprecated,
-        reason = "the deprecated items stay at their paths for one release"
-    )]
-    pub use crate::spec::{MatchSpec, SpecInput, SpecOutput, run_spec};
 }
 pub(crate) use engine::*;
 

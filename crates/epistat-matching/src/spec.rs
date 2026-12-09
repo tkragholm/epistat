@@ -1,22 +1,15 @@
-//! A match described as data, and one function that runs it.
+//! The wiring under the treatment door: a match described as data, and one
+//! function that runs it.
 //!
-//! [`MatchSpec`] and [`run_spec`] are deprecated and are removed at the next
-//! release that breaks the API. The options of the two doors,
-//! [`treatment::Options`](crate::treatment::Options) and
-//! [`risk_set::Options`](crate::risk_set::Options), have the serde form a
-//! binding reads, and [`treatment::match_groups`](crate::treatment::match_groups)
-//! and [`risk_set::match_cases`](crate::risk_set::match_cases) run them.
-//!
-//! [`MatchJob`] changes its type with every strategy and
-//! constraint added, which suits Rust and not a caller that reads its options
-//! at run time, such as a binding to R or Python. A [`MatchSpec`] names every
-//! option as a plain value, with serde, and [`run_spec`] checks it and builds
-//! the typed job. The spec is a layer over the job and adds no matching of
-//! its own: a spec and the job written out by hand give the same outcome.
+//! [`treatment::Options`](crate::treatment::Options) turn into a
+//! [`MatchSpec`], which names every option as a plain value. [`run_spec`]
+//! checks it and builds the typed [`MatchJob`] or calls the matcher of the
+//! method. The spec adds no matching of its own: a spec and the job written
+//! out by hand give the same outcome.
 //!
 //! Invalid options are errors here. The typed job reports an invalid
 //! configuration as a count in the diagnostics of an empty outcome, and
-//! [`run_spec`] turns that into a [`Error`] as well, so a caller never
+//! [`run_spec`] turns that into an [`Error`] as well, so a caller never
 //! mistakes it for a match that found nothing.
 //!
 //! # Algorithm
@@ -34,21 +27,12 @@
 //!    for parametric causal inference. Journal of Statistical Software
 //!    2011;42(8).
 
-#![expect(
-    deprecated,
-    reason = "the spec is deprecated in favour of the door and works for one more release, so its own code names its types"
-)]
-
 mod wiring;
 
 pub use wiring::{CardinalityMatch, CardinalitySpec, FitFuncSpec, GeneticSpec, LossSpec};
 
 use crate::Error;
-use crate::TrialMatching;
-use crate::constraints::{
-    AntiExact, Chained, ExactMatchConstraint, MustBeAlive, MustBeResidentInSpells, ResidenceSpell,
-    caliper_on_field,
-};
+use crate::constraints::{AntiExact, Chained, ExactMatchConstraint, caliper_on_field};
 use crate::matching::{
     Assignment, CbpsConfig, CbpsMethod, CemBinning, CemRule, CemVariable, CovariateEncodingConfig,
     CovariateRecord, DeterministicSelection, DistanceConfig, ElasticNetCvConfig,
@@ -58,7 +42,7 @@ use crate::matching::{
     MatchOrder, MatchingRecord, MissingValuePolicy, NearestBirthDateSelection, NearestSelection,
     OptimalRequest, PairDistanceMatrix, PropensityEstimator, PropensityLink, PropensityScoreConfig,
     PropensityScoreEstimate, PropensityScoreOutputScale, QuickMatchOptions, RandomSelection,
-    Retain, RoleIndexedRecord, Rounds, ScoreTable, SeedMethod, SelectionStrategy,
+    Retain, Rounds, ScoreTable, SeedMethod, SelectionStrategy,
     SubclassReferenceGroup, SubclassedUnits, SubclassificationConfig, SubclassificationOutcome,
     VariableRatio, apply_transposed, cem_k2k_pairs, cem_strata, cem_subclasses,
     estimate_propensity_and_match, exact_match_subclasses, match_fine_balance, match_full,
@@ -66,44 +50,16 @@ use crate::matching::{
     prepare_propensity_distance_config, quick_match_subclasses,
     subclassify_by_propensity_score_map,
 };
-use crate::role_transition::IdRanks;
-use crate::role_transition::{ExposureDensityOutcome, exposure_density_sets};
-use crate::trials::{TrialOptions, TrialOutcome, TrialPanel, match_trials, trial_seed};
 use crate::types::reject_invalid;
 use crate::types::{
-    AgeLimitYears, BirthDateWindowDays, CommonSupport, DistanceCaliper, Estimand, MatchOutcome,
-    MatchRatio, MatchingCriteria, RoleTransitionRecord,
+    BirthDateWindowDays, CommonSupport, DistanceCaliper, Estimand, MatchOutcome,
+    MatchRatio, MatchingCriteria,
 };
-use epistat_core::Day;
 use epistat_core::Seed;
 use epistat_linalg::cholesky::{Pivot, cholesky_lower};
 use rapidhash::RapidHashMap;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-
-/// Standard matching of a set of cases to a set of controls, or risk-set
-/// matching within one cohort.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum MatchMode {
-    /// Fixed cases and controls.
-    #[default]
-    Standard,
-    /// Each case takes controls from the units still at risk on its index
-    /// date. The units are one cohort, and a unit with a transition date is a
-    /// case.
-    RiskSet,
-    /// Exposure density sampling: risk-set matching in which the transition
-    /// date is the date of exposure. The output carries the index date of
-    /// each set and the date on which each control is later exposed.
-    ExposureDensity,
-    /// Sequential trial emulation: in each period at which people are
-    /// eligible, those who start treatment are matched to eligible people who
-    /// do not, by risk-set matching on the date of the period. The output
-    /// carries the sets of every trial, the start of follow-up of each person
-    /// and the period at which the person deviates from the assigned strategy.
-    SequentialTrials,
-}
 
 /// How controls are chosen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -786,14 +742,7 @@ impl Default for QuickSpec {
     clippy::struct_excessive_bools,
     reason = "each flag is one named option of matchit() or of the typed job"
 )]
-#[doc(hidden)]
-#[deprecated(
-    since = "0.3.0",
-    note = "use treatment::Options or risk_set::Options, which carry the serde form, with treatment::match_groups or risk_set::match_cases; removed in 0.4.0"
-)]
-pub struct MatchSpec {
-    /// Standard or risk-set matching.
-    pub mode: MatchMode,
+pub(crate) struct MatchSpec {
     /// How controls are chosen.
     pub method: MatchMethod,
     /// The distance between a case and a control.
@@ -814,14 +763,9 @@ pub struct MatchSpec {
     pub cardinality: CardinalitySpec,
     /// Fine, near-fine or refined balance on nominal keys. Optimal method only.
     pub fine_balance: Option<FineBalance>,
-    /// Options of [`MatchMode::SequentialTrials`]. The options of risk-set
-    /// matching (ratio, exact, birth window, age limit, alive, resident and
-    /// the rest) apply inside each trial. Every trial draws with a seed
-    /// derived from `seed` and the period of the trial.
-    pub trials: TrialOptions,
     /// How cases share the controls when each takes more than one. The
     /// default is sequential, and rounds for the nearest method as in
-    /// `matchit()`. Risk-set matching is always sequential.
+    /// `matchit()`.
     pub assignment: Option<AssignmentSpec>,
     /// Controls per case.
     pub ratio: usize,
@@ -864,13 +808,6 @@ pub struct MatchSpec {
     pub sex_key: String,
     /// Strata key of which each control value may be used once.
     pub unique_by_key: Option<String>,
-    /// Risk-set matching: the age in whole years below which a transition
-    /// makes a case. The default is `None`, no age limit.
-    pub age_limit_years: Option<u8>,
-    /// Risk-set matching: controls must be alive on the case's index date.
-    pub require_alive: bool,
-    /// Risk-set matching: controls must be resident on the case's index date.
-    pub require_resident: bool,
     /// The target estimand.
     pub estimand: Estimand,
     /// Seed of every random choice. There is no default: [`MatchSpec::validate`]
@@ -882,7 +819,6 @@ impl Default for MatchSpec {
     fn default() -> Self {
         let criteria = MatchingCriteria::default();
         Self {
-            mode: MatchMode::Standard,
             method: MatchMethod::Random,
             distance: DistanceSpec::default(),
             nearest: NearestSpec::default(),
@@ -893,7 +829,6 @@ impl Default for MatchSpec {
             genetic: GeneticSpec::default(),
             cardinality: CardinalitySpec::default(),
             fine_balance: None,
-            trials: TrialOptions::default(),
             assignment: None,
             ratio: criteria.match_ratio,
             ratio_fallback: Vec::new(),
@@ -908,9 +843,6 @@ impl Default for MatchSpec {
             match_sex: false,
             sex_key: "sex".to_string(),
             unique_by_key: None,
-            age_limit_years: None,
-            require_alive: false,
-            require_resident: false,
             estimand: criteria.estimand,
             seed: None,
         }
@@ -944,75 +876,9 @@ impl Default for FullSpec {
     }
 }
 
-/// The units a spec is run on.
-///
-/// New kinds of input may be added, so a `match` on it outside this crate
-/// needs a wildcard arm:
-///
-/// ```compile_fail
-/// use epistat_matching::{BaseRecord, SpecInput};
-///
-/// fn kind(input: SpecInput<'_, BaseRecord>) -> &'static str {
-///     match input {
-///         SpecInput::Standard { .. } => "standard",
-///         SpecInput::RiskSet { .. } => "risk set",
-///         SpecInput::Trials { .. } => "trials",
-///     }
-/// }
-/// ```
-///
-/// With the wildcard arm it compiles:
-///
-/// ```
-/// use epistat_matching::{BaseRecord, SpecInput};
-///
-/// fn kind(input: SpecInput<'_, BaseRecord>) -> &'static str {
-///     match input {
-///         SpecInput::Standard { .. } => "standard",
-///         SpecInput::RiskSet { .. } => "risk set",
-///         SpecInput::Trials { .. } => "trials",
-///         _ => "other",
-///     }
-/// }
-/// assert_eq!(kind(SpecInput::Standard { cases: &[], controls: &[] }), "standard");
-/// ```
-#[derive(Debug, Clone, Copy)]
-#[non_exhaustive]
-#[doc(hidden)]
-#[deprecated(
-    since = "0.3.0",
-    note = "use TreatmentData or RiskSetCohort with treatment::match_groups or risk_set::match_cases; removed in 0.4.0"
-)]
-pub enum SpecInput<'a, R> {
-    /// Cases and controls, for [`MatchMode::Standard`].
-    Standard {
-        /// The cases.
-        cases: &'a [R],
-        /// The controls.
-        controls: &'a [R],
-    },
-    /// One cohort, for [`MatchMode::RiskSet`] and [`MatchMode::ExposureDensity`].
-    RiskSet {
-        /// The cohort. A unit with a transition date is a case on that date.
-        cohort: &'a [RoleTransitionRecord<R>],
-    },
-    /// The people of a panel, for [`MatchMode::SequentialTrials`].
-    Trials {
-        /// One entry per person, with the periods in which the person is
-        /// observed.
-        panel: &'a TrialPanel<'a, R>,
-    },
-}
-
 /// What a spec produced.
 #[derive(Debug, Clone)]
-#[non_exhaustive]
-#[doc(hidden)]
-#[deprecated(
-    since = "0.3.0",
-    note = "use Matched, the result of treatment::match_groups and risk_set::match_cases; removed in 0.4.0"
-)]
-pub enum SpecOutput {
+pub(crate) enum SpecOutput {
     /// Pairs of cases and controls.
     Pairs {
         /// The pairs and their diagnostics.
@@ -1020,11 +886,6 @@ pub enum SpecOutput {
         /// The propensity model, when the distance was a fitted score.
         propensity: Option<Box<PropensityScoreEstimate>>,
     },
-    /// Exposure density sets, from [`MatchMode::ExposureDensity`].
-    ExposureDensity(Box<ExposureDensityOutcome>),
-    /// The trials of a sequential trial emulation, from
-    /// [`MatchMode::SequentialTrials`].
-    Trials(Box<TrialOutcome>),
     /// Strata with weights, from the exact method and from coarsened exact
     /// matching without k:k pairing.
     Exact(Box<SubclassedUnits>),
@@ -1121,7 +982,7 @@ impl MatchSpec {
     ///
     /// A [`Error`] naming the option that is out of range or conflicts
     /// with another, and how to fix it.
-    pub fn validate(&self) -> Result<(), Error> {
+    pub(crate) fn validate(&self) -> Result<(), Error> {
         self.root_seed()?;
         self.criteria().validate()?;
         for ratio in &self.ratio_fallback {
@@ -1225,24 +1086,12 @@ impl MatchSpec {
                 }
             }
         }
-        match self.mode {
-            MatchMode::Standard => self.validate_standard(),
-            MatchMode::RiskSet | MatchMode::ExposureDensity | MatchMode::SequentialTrials => {
-                self.validate_risk_set()
-            }
-        }
+        Ok(())
     }
 
     /// Options that only some methods read. A method that does not read one
     /// would ignore it, so it is an error naming the option.
     fn validate_read_by_method(&self) -> Result<(), Error> {
-        if self.trials != TrialOptions::default() && self.mode != MatchMode::SequentialTrials {
-            return Err(Error::option(
-                "trials",
-                "the trial options belong to sequential trial emulation; \
-                 set the mode to sequential_trials or drop them",
-            ));
-        }
         if self.fine_balance.is_some() && self.method != MatchMethod::Optimal {
             return Err(Error::option(
                 "fine_balance",
@@ -1298,13 +1147,6 @@ impl MatchSpec {
     }
 
     fn validate_nearest(&self) -> Result<(), Error> {
-        if self.mode != MatchMode::Standard {
-            return Err(Error::option(
-                "method",
-                "the nearest method ranks candidates by a distance and runs in standard mode; \
-                 use random, lowest_index or nearest_birth_date for risk-set matching",
-            ));
-        }
         if !self.ratio_fallback.is_empty() {
             return Err(Error::option(
                 "ratio_fallback",
@@ -1408,12 +1250,6 @@ impl MatchSpec {
     }
 
     fn validate_cem(&self) -> Result<(), Error> {
-        if self.mode != MatchMode::Standard {
-            return Err(Error::option(
-                "method",
-                "coarsened exact matching needs anchors and candidates in standard mode",
-            ));
-        }
         if self.cem.variables.is_empty() {
             return Err(Error::option(
                 "cem.variables",
@@ -1568,35 +1404,29 @@ impl MatchSpec {
         if self.discard.is_none() {
             return Ok(());
         }
-        let supported = self.mode == MatchMode::RiskSet
-            || (self.mode == MatchMode::Standard
-                && matches!(
-                    self.method,
-                    MatchMethod::Random
-                        | MatchMethod::LowestIndex
-                        | MatchMethod::NearestBirthDate
-                        | MatchMethod::Nearest
-                        | MatchMethod::Subclass
-                        | MatchMethod::Full
-                        | MatchMethod::Optimal
-                        | MatchMethod::Quick
-                        | MatchMethod::Genetic
-                ));
+        let supported = matches!(
+            self.method,
+            MatchMethod::Random
+                | MatchMethod::LowestIndex
+                | MatchMethod::NearestBirthDate
+                | MatchMethod::Nearest
+                | MatchMethod::Subclass
+                | MatchMethod::Full
+                | MatchMethod::Optimal
+                | MatchMethod::Quick
+                | MatchMethod::Genetic
+        );
         if !supported {
             return Err(Error::option(
                 "discard",
-                "common support is trimmed in risk-set mode and in standard mode with the \
-                 random, lowest_index, nearest_birth_date, nearest, subclass, full, optimal, \
-                 quick and genetic methods; drop it",
+                "common support is trimmed with the random, lowest_index, nearest_birth_date, \
+                 nearest, subclass, full, optimal, quick and genetic methods; drop it",
             ));
         }
-        let score_distance = match self.mode {
-            MatchMode::RiskSet => matches!(self.distance, DistanceSpec::Scores { .. }),
-            _ => matches!(
-                self.distance,
-                DistanceSpec::Propensity { .. } | DistanceSpec::Scores { .. }
-            ),
-        };
+        let score_distance = matches!(
+            self.distance,
+            DistanceSpec::Propensity { .. } | DistanceSpec::Scores { .. }
+        );
         if !score_distance {
             return Err(Error::option(
                 "discard",
@@ -1608,61 +1438,6 @@ impl MatchSpec {
             return Err(Error::option(
                 "reestimate",
                 "only a propensity model can be fitted again; set the distance to propensity",
-            ));
-        }
-        Ok(())
-    }
-
-    fn validate_standard(&self) -> Result<(), Error> {
-        for (option, set) in [
-            ("require_alive", self.require_alive),
-            ("require_resident", self.require_resident),
-            ("age_limit_years", self.age_limit_years.is_some()),
-        ] {
-            if set {
-                return Err(Error::option(
-                    option,
-                    "this option is read by risk-set matching only; \
-                     set the mode to risk_set or drop it",
-                ));
-            }
-        }
-        Ok(())
-    }
-
-    fn validate_risk_set(&self) -> Result<(), Error> {
-        if !matches!(
-            self.method,
-            MatchMethod::Random | MatchMethod::LowestIndex | MatchMethod::NearestBirthDate
-        ) {
-            return Err(risk_set_method_error());
-        }
-        if !matches!(
-            self.distance,
-            DistanceSpec::Date { .. } | DistanceSpec::Scores { .. }
-        ) {
-            return Err(Error::option(
-                "distance",
-                "risk-set matching takes a birth date or a score of your own as distance; \
-                 covariate distances need anchors and candidates in standard mode",
-            ));
-        }
-        if self
-            .assignment
-            .is_some_and(|a| a != AssignmentSpec::Sequential)
-        {
-            return Err(Error::option(
-                "assignment",
-                "risk-set matching assigns sequentially; drop the option",
-            ));
-        }
-        if self
-            .age_limit_years
-            .is_some_and(|years| AgeLimitYears::new(years).is_none())
-        {
-            return Err(Error::option(
-                "age_limit_years",
-                "the age limit is 0; use 1 year or more",
             ));
         }
         Ok(())
@@ -2156,72 +1931,28 @@ where
     Ok((outcome?, None))
 }
 
-/// Check a spec and run it on the units.
+/// Check a spec and run it on the cases and the controls.
 ///
 /// The spec is checked first, so an option that is out of range or conflicts
 /// with another is an error before any unit is read. The typed job is then
 /// built from the options and run, and an outcome the matcher built to report
 /// an invalid configuration becomes an error too.
 ///
-/// Matching on a covariate distance reads the covariates of the units, so the
-/// record type must carry them, as [`BalanceRecord`](crate::BalanceRecord) does.
-///
 /// # Errors
 ///
-/// A [`Error`] when the spec is invalid, when the units are not those of
-/// the spec's mode, when a distance cannot be built from the covariates, or
-/// when exact matching cannot run.
-#[doc(hidden)]
-#[deprecated(
-    since = "0.3.0",
-    note = "use treatment::match_groups or risk_set::match_cases, whose options carry the serde form; removed in 0.4.0"
-)]
-pub fn run_spec<R>(spec: &MatchSpec, input: SpecInput<'_, R>) -> Result<SpecOutput, Error>
+/// An [`Error`] when the spec is invalid, when a distance cannot be built
+/// from the covariates, or when exact matching cannot run.
+pub(crate) fn run_spec<R>(spec: &MatchSpec, cases: &[R], controls: &[R]) -> Result<SpecOutput, Error>
 where
     R: MatchingRecord + CovariateRecord,
 {
     spec.validate()?;
     if spec.match_sex {
-        require_sex_key(&spec.sex_key, &input)?;
+        // A sex key that no case or no control has would refuse every pair,
+        // as when sex is stored under another name.
+        crate::matching::job::require_keys([spec.sex_key.as_str()], &cases.iter(), &controls.iter())?;
     }
-    match (spec.mode, input) {
-        (
-            MatchMode::Standard,
-            SpecInput::Standard {
-                cases: anchors,
-                controls: candidates,
-            },
-        ) => run_standard(spec, anchors, candidates),
-        (MatchMode::RiskSet, SpecInput::RiskSet { cohort }) => Ok(SpecOutput::Pairs {
-            outcome: Box::new(run_risk_set(spec, cohort, None)?),
-            propensity: None,
-        }),
-        (MatchMode::ExposureDensity, SpecInput::RiskSet { cohort }) => {
-            run_exposure_density(spec, cohort)
-        }
-        (MatchMode::SequentialTrials, SpecInput::Trials { panel }) => run_trials(spec, panel),
-        (mode, _) => Err(Error::InputMode { mode }),
-    }
-}
-
-/// Refuses `match_sex` when no case, or no control, has a value under the
-/// sex key, as when sex is stored under another name: every pair would be
-/// refused on it. In risk-set input the cases are the records with a
-/// transition date and every record may be a control.
-fn require_sex_key<R: MatchingRecord>(key: &str, input: &SpecInput<'_, R>) -> Result<(), Error> {
-    match input {
-        SpecInput::Standard { cases, controls } => {
-            crate::matching::job::require_keys([key], &cases.iter(), &controls.iter())
-        }
-        SpecInput::RiskSet { cohort } => crate::matching::job::require_keys(
-            [key],
-            &cohort
-                .iter()
-                .filter(|record| record.transition_date.is_some()),
-            &cohort.iter(),
-        ),
-        SpecInput::Trials { .. } => Ok(()),
-    }
+    run_standard(spec, cases, controls)
 }
 
 /// A score of the caller's own is needed for every unit that is read. A unit
@@ -2750,145 +2481,7 @@ fn run_cem<R: MatchingRecord + CovariateRecord>(
     })
 }
 
-fn death_date<R: RoleIndexedRecord>(record: &R) -> Option<Day> {
-    record.death_date()
-}
-
-type Rec<R> = RoleTransitionRecord<R>;
-type DeathSelector<R> = fn(&Rec<R>) -> Option<Day>;
-type SpellSelector<R> = fn(&Rec<R>) -> Option<&'static [ResidenceSpell]>;
-
-fn run_exposure_density<R: MatchingRecord + CovariateRecord>(
-    spec: &MatchSpec,
-    cohort: &[RoleTransitionRecord<R>],
-) -> Result<SpecOutput, Error> {
-    let outcome = run_risk_set(spec, cohort, None)?;
-    let sets = exposure_density_sets(cohort, outcome)
-        .map_err(|error| Error::option("cohort", error.to_string()))?;
-    Ok(SpecOutput::ExposureDensity(Box::new(sets)))
-}
-
-fn run_trials<R: MatchingRecord + CovariateRecord>(
-    spec: &MatchSpec,
-    panel: &TrialPanel<'_, R>,
-) -> Result<SpecOutput, Error> {
-    let outcome = match_trials(panel, &spec.trials, &TrialMatching::default(), |pool| {
-        let in_trial = MatchSpec {
-            seed: Some(trial_seed(spec.root_seed()?, pool.period()).value()),
-            mode: MatchMode::RiskSet,
-            ..spec.clone()
-        };
-        run_risk_set(&in_trial, pool.records(), pool.id_order())
-    })
-    .map_err(|error| match error {
-        Error::Trial { source, .. } => *source,
-        other => Error::option("panel", other.to_string()),
-    })?;
-    Ok(SpecOutput::Trials(Box::new(outcome)))
-}
-
-/// The pairs of risk-set matching of `cohort`, which exposure density and
-/// each sequential trial also match by.
-fn run_risk_set<R: MatchingRecord + CovariateRecord>(
-    spec: &MatchSpec,
-    cohort: &[RoleTransitionRecord<R>],
-    id_order: Option<&IdRanks>,
-) -> Result<MatchOutcome, Error> {
-    check_scores_cover(&spec.distance, cohort.iter().map(MatchingRecord::id))?;
-    let distance = match &spec.distance {
-        DistanceSpec::Date { caliper } => {
-            typed_caliper("distance", *caliper)?.map(|caliper| DistanceConfig::date(Some(caliper)))
-        }
-        DistanceSpec::Scores { scores, caliper } => Some(DistanceConfig::propensity_score_map(
-            scores.iter().map(|(id, score)| (*id, *score)).collect(),
-            typed_caliper("distance", *caliper)?,
-        )),
-        DistanceSpec::Propensity { .. }
-        | DistanceSpec::Mahalanobis { .. }
-        | DistanceSpec::Euclidean { .. }
-        | DistanceSpec::Matrix { .. } => {
-            return Err(Error::option("distance", "not available in risk-set mode"));
-        }
-    };
-
-    let sex: Vec<ExactMatchConstraint> = if spec.match_sex {
-        vec![sex_match(&spec.sex_key)]
-    } else {
-        Vec::new()
-    };
-    let anti: Vec<AntiExact> = spec
-        .antiexact
-        .iter()
-        .map(|key| AntiExact::on_key(key.clone()))
-        .collect();
-    let calipers: Vec<_> = spec
-        .calipers
-        .iter()
-        .map(|(field, width)| caliper_on_field::<Rec<R>>(field, *width))
-        .collect();
-    let alive: Vec<MustBeAlive<DeathSelector<R>>> = if spec.require_alive {
-        vec![MustBeAlive::at_index_date(
-            death_date::<Rec<R>> as DeathSelector<R>,
-        )]
-    } else {
-        Vec::new()
-    };
-    let resident: Vec<MustBeResidentInSpells<'static, SpellSelector<R>>> = if spec.require_resident
-    {
-        vec![MustBeResidentInSpells::until_emigration()]
-    } else {
-        Vec::new()
-    };
-
-    let mut job = MatchJob::new_transition(cohort, spec.root_seed()?)
-        .with_id_order(id_order)
-        .with_common_support(spec.discard.map(Into::into))
-        .with_ratio(typed_ratio(spec)?)
-        .with_birth_window(typed_window(spec)?)
-        .with_replacement(spec.replace)
-        .with_estimand(spec.estimand)
-        .with_exact_matches(spec.exact.iter().cloned())
-        .with_unique_by_key(spec.unique_by_key.clone())
-        .with_ratio_fallback(typed_fallback(spec))
-        .with_constraints(sex)
-        .with_constraints(anti)
-        .with_constraints(calipers)
-        .with_constraints(alive)
-        .with_constraints(resident);
-    if let Some(years) = spec.age_limit_years.and_then(AgeLimitYears::new) {
-        job = job.with_age_limit(years);
-    }
-    if let Some(distance) = distance {
-        job = job.with_distance_config(distance);
-    }
-    match spec.method {
-        MatchMethod::Random => job
-            .with_strategy(RandomSelection::seeded(spec.root_seed()?))
-            .run(),
-        MatchMethod::LowestIndex => job.with_strategy(DeterministicSelection).run(),
-        MatchMethod::NearestBirthDate => job.with_strategy(NearestBirthDateSelection).run(),
-        MatchMethod::Nearest
-        | MatchMethod::Exact
-        | MatchMethod::Subclass
-        | MatchMethod::Cem
-        | MatchMethod::Quick
-        | MatchMethod::Optimal
-        | MatchMethod::Full
-        | MatchMethod::Genetic
-        | MatchMethod::Cardinality => Err(risk_set_method_error()),
-    }
-}
-
-/// The error for a method that risk-set matching cannot choose by.
-fn risk_set_method_error() -> Error {
-    Error::option(
-        "method",
-        "risk-set matching chooses among the units at risk; \
-         use random, lowest_index or nearest_birth_date",
-    )
-}
-
-/// Equal sex on `key`, counted under the reason of `MatchJob::with_gender_match`.
+/// Equal sex on `key`, its refusals counted under `gender_mismatch`.
 fn sex_match(key: &str) -> ExactMatchConstraint {
     ExactMatchConstraint::on_key(key).with_reason("gender_mismatch")
 }

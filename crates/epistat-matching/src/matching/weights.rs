@@ -67,29 +67,6 @@ pub enum MatchWeightMethod {
 }
 
 impl MatchWeightMethod {
-    /// [`Self::CaseUnitControlFractional`] under its name in 0.2.
-    #[doc(hidden)]
-    #[deprecated(
-        since = "0.3.0",
-        note = "use MatchWeightMethod::CaseUnitControlFractional; removed in 0.4.0"
-    )]
-    #[expect(
-        non_upper_case_globals,
-        reason = "the variant name of 0.2, kept for one release"
-    )]
-    pub const AnchorUnitCandidateFractional: Self = Self::CaseUnitControlFractional;
-    /// [`Self::ControlUnitCaseFractional`] under its name in 0.2.
-    #[doc(hidden)]
-    #[deprecated(
-        since = "0.3.0",
-        note = "use MatchWeightMethod::ControlUnitCaseFractional; removed in 0.4.0"
-    )]
-    #[expect(
-        non_upper_case_globals,
-        reason = "the variant name of 0.2, kept for one release"
-    )]
-    pub const CandidateUnitAnchorFractional: Self = Self::ControlUnitCaseFractional;
-
     /// The weighting method of an estimand for pairs whose cases are the
     /// focal group, as the pair matchers form them: fractional control weights
     /// for the ATT and the ATC, pair counts for the ATE and the ATM.
@@ -187,25 +164,6 @@ pub enum UnitRole {
     Case,
     /// A control.
     Control,
-}
-
-impl UnitRole {
-    /// The case role under its name in 0.2.
-    #[doc(hidden)]
-    #[deprecated(since = "0.3.0", note = "use UnitRole::Case; removed in 0.4.0")]
-    #[expect(
-        non_upper_case_globals,
-        reason = "the variant name of 0.2, kept for one release"
-    )]
-    pub const Anchor: Self = Self::Case;
-    /// The control role under its name in 0.2.
-    #[doc(hidden)]
-    #[deprecated(since = "0.3.0", note = "use UnitRole::Control; removed in 0.4.0")]
-    #[expect(
-        non_upper_case_globals,
-        reason = "the variant name of 0.2, kept for one release"
-    )]
-    pub const Candidate: Self = Self::Control;
 }
 
 /// Flat row for unit-weight table outputs.
@@ -444,26 +402,6 @@ pub fn pair_weights_from_pairs(pairs: &[MatchedPair], method: MatchWeightMethod)
             }
         }
     }
-}
-
-/// Kish's effective sample size, `(sum w)^2 / sum w^2`, of the weights.
-///
-/// This is [`epistat_stats::weighted::effective_sample_size`], which takes a
-/// slice; the weights are collected first.
-///
-/// # Errors
-///
-/// [`Error::Input`] for the first weight that is negative or not finite.
-#[doc(hidden)]
-#[deprecated(
-    since = "0.3.0",
-    note = "use epistat_stats::weighted::effective_sample_size on a slice; removed in 0.4.0"
-)]
-pub fn effective_sample_size<I>(weights: I) -> Result<Option<f64>, Error>
-where
-    I: IntoIterator<Item = f64>,
-{
-    kish(weights)
 }
 
 /// Kish's effective sample size of the weights, in the order given.

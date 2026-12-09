@@ -13,13 +13,12 @@
 //!
 //! A [`MatchedSample`] is a table with one row per matched unit and pair, with
 //! the treatment, the weight, the outcome, optional covariates, the pair and
-//! the unit of the row. [`MatchedSample::from_match_data`] builds it from
-//! [`crate::output::match_data`], whose rows are units. [`MatchedSample::from_long_matches`]
-//! builds it from [`crate::output::get_matches`], whose rows are units within
-//! pairs, so a control that is matched to several cases has a row in each.
-//! Use that form after matching with replacement. The outcome, the treatment
-//! and the covariates come from a [`UnitData`] keyed by the id of the unit,
-//! so every matching method gives the same input. The cases need not be the
+//! the unit of the row. [`MatchedSample::from_matched`] builds it from a
+//! [`Matched`]: from its unit table, whose rows are units, or after matching
+//! with replacement from its long table, whose rows are units within sets,
+//! so a control matched to several cases has a row in each. The outcome,
+//! the treatment and the covariates come from a [`UnitData`] keyed by the
+//! code of the unit, so every matching method gives the same input. The cases need not be the
 //! treated units: the treatment is read from the [`UnitData`], so a match for
 //! the effect in the controls works the same way.
 //!
@@ -124,10 +123,8 @@ use epistat_inference::Clusters;
 use epistat_inference::interval::{self, Percentile};
 use epistat_inference::sandwich::{meat, sandwich};
 use epistat_linalg::{Attempt, Mat, row_scaled_gram};
-use epistat_rng::{Stream, replicate_seed, resample_counts};
+use epistat_rng::{replicate_seed, resample_counts};
 use rayon::prelude::*;
-
-use crate::output::{LongMatches, MatchData};
 
 /// The outcome model.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -264,11 +261,6 @@ impl UnitData {
 
     pub(crate) fn covariate_columns(&self) -> &[Vec<f64>] {
         &self.covariates
-    }
-
-    /// The treatment and outcome of the unit in row `row`.
-    pub(crate) fn treatment_and_outcome_at(&self, row: usize) -> (bool, f64) {
-        (self.treated[row], self.outcome[row])
     }
 
     /// The row of a unit.
@@ -446,72 +438,6 @@ impl MatchedSample {
                 .collect(),
             pair,
             kept,
-        )
-    }
-
-    /// The sample of [`crate::output::match_data`]. Rows with weight 0 are
-    /// left out. The pair is the subclass of the row, which is `None` for
-    /// every row after matching with replacement.
-    ///
-    /// # Errors
-    ///
-    /// [`Error::UnknownUnit`] for a unit not in `units`, and those of
-    /// [`MatchedSample::new`].
-    #[doc(hidden)]
-    #[deprecated(
-        since = "0.3.0",
-        note = "use MatchedSample::from_matched; removed in 0.4.0"
-    )]
-    pub fn from_match_data(data: &MatchData, units: &UnitData) -> Result<Self, Error> {
-        let keep: Vec<usize> = (0..data.len()).filter(|&i| data.weight[i] > 0.0).collect();
-        let rows = keep
-            .iter()
-            .map(|&i| units.row_of(data.id[i]))
-            .collect::<Result<Vec<_>, _>>()?;
-        let pair = keep.iter().map(|&i| data.subclass[i]).collect();
-        let weight = keep.iter().map(|&i| data.weight[i]).collect();
-        Self::from_unit_rows(&rows, weight, pair, units)
-    }
-
-    /// The sample of [`crate::output::get_matches`], one row per unit and
-    /// pair. Rows with weight 0 are left out.
-    ///
-    /// # Errors
-    ///
-    /// As [`MatchedSample::from_match_data`].
-    #[doc(hidden)]
-    #[deprecated(
-        since = "0.3.0",
-        note = "use MatchedSample::from_matched, which takes the long table after matching with replacement; removed in 0.4.0"
-    )]
-    pub fn from_long_matches(data: &LongMatches, units: &UnitData) -> Result<Self, Error> {
-        let keep: Vec<usize> = (0..data.len()).filter(|&i| data.weight[i] > 0.0).collect();
-        let rows = keep
-            .iter()
-            .map(|&i| units.row_of(data.id[i]))
-            .collect::<Result<Vec<_>, _>>()?;
-        let pair = keep.iter().map(|&i| data.pair_id[i]).collect();
-        let weight = keep.iter().map(|&i| data.weight[i]).collect();
-        Self::from_unit_rows(&rows, weight, pair, units)
-    }
-
-    fn from_unit_rows(
-        rows: &[usize],
-        weight: Vec<f64>,
-        pair: Vec<Option<usize>>,
-        units: &UnitData,
-    ) -> Result<Self, Error> {
-        Self::new(
-            rows.iter().map(|&r| units.treated[r]).collect(),
-            weight,
-            rows.iter().map(|&r| units.outcome[r]).collect(),
-            units
-                .covariates
-                .iter()
-                .map(|column| rows.iter().map(|&r| column[r]).collect())
-                .collect(),
-            pair,
-            rows.to_vec(),
         )
     }
 
@@ -915,27 +841,6 @@ pub fn estimate_effects(
     })
 }
 
-/// The pair draws of a bootstrap: `bootstrap.replicates` lists of
-/// `n_clusters` indices in `0..n_clusters`, the list of replicate `r` drawn
-/// from the stream seeded with `replicate_seed(bootstrap.seed, r)`.
-///
-/// [`bootstrap`] reads the same draws as counts, which
-/// `epistat_rng::resample_counts` gives.
-#[doc(hidden)]
-#[deprecated(
-    note = "use epistat_rng::resample_counts(n_clusters, epistat_rng::replicate_seed(seed, r)), \
-            the same draws as counts; removed in 0.4.0"
-)]
-#[must_use]
-pub fn cluster_resamples(n_clusters: usize, bootstrap: Bootstrap) -> Vec<Vec<usize>> {
-    (0..bootstrap.replicates)
-        .map(|r| {
-            let mut stream = Stream::seeded(replicate_seed(bootstrap.seed, r as u64));
-            (0..n_clusters).map(|_| stream.below(n_clusters)).collect()
-        })
-        .collect()
-}
-
 /// The settings of a bootstrap.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct BootstrapOptions {
@@ -956,11 +861,6 @@ impl BootstrapOptions {
         }
     }
 }
-
-/// The settings of a bootstrap, under the name it had before the crate kept
-/// `*Spec` for the serde descriptions.
-#[deprecated(since = "0.3.0", note = "use BootstrapOptions; removed in 0.4.0")]
-pub type BootstrapSpec = BootstrapOptions;
 
 /// The bootstrap distribution of one statistic.
 #[derive(Debug, Clone, PartialEq)]

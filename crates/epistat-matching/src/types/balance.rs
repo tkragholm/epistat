@@ -219,28 +219,6 @@ pub struct NumericImprovement {
     pub eqq_max: Option<f64>,
 }
 
-/// Percent balance improvement of one level of a categorical covariate.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[non_exhaustive]
-pub struct LevelImprovement {
-    /// Covariate name.
-    pub name: String,
-    /// Level name.
-    pub level: String,
-    /// Improvement in the standardised mean difference.
-    pub smd: Option<f64>,
-}
-
-/// Percent balance improvement for a balance report.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[non_exhaustive]
-pub struct BalanceImprovement {
-    /// Numeric covariates in the order of the report.
-    pub numeric: Vec<NumericImprovement>,
-    /// Levels of categorical covariates in the order of the report.
-    pub categorical: Vec<LevelImprovement>,
-}
-
 /// Optional transformed numeric covariates included in balance summaries.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum NumericBalanceTransform {
@@ -294,93 +272,6 @@ pub struct SupplementalBalanceCovariates {
     /// Supplemental covariates for control/control records keyed by record code.
     #[serde(default)]
     pub controls: HashMap<u32, HashMap<String, CovariateValue>>,
-}
-
-/// Threshold configuration for post-match balance checks.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct BalanceThresholds {
-    /// Maximum allowed absolute post-match SMD.
-    pub smd_abs_max: Option<f64>,
-    /// Minimum allowed post-match variance ratio.
-    pub var_ratio_min: Option<f64>,
-    /// Maximum allowed post-match variance ratio.
-    pub var_ratio_max: Option<f64>,
-    /// Maximum allowed post-match eCDF max distance.
-    pub ecdf_max_diff_max: Option<f64>,
-    /// Maximum allowed post-match eQQ max distance.
-    pub eqq_max_diff_max: Option<f64>,
-}
-
-impl Default for BalanceThresholds {
-    fn default() -> Self {
-        Self {
-            smd_abs_max: Some(0.1),
-            var_ratio_min: Some(0.8),
-            var_ratio_max: Some(1.25),
-            ecdf_max_diff_max: Some(0.1),
-            eqq_max_diff_max: None,
-        }
-    }
-}
-
-impl BalanceThresholds {
-    /// Strict threshold profile for diagnostics-sensitive applications.
-    #[must_use]
-    pub const fn strict() -> Self {
-        Self {
-            smd_abs_max: Some(0.05),
-            var_ratio_min: Some(0.9),
-            var_ratio_max: Some(1.11),
-            ecdf_max_diff_max: Some(0.05),
-            eqq_max_diff_max: None,
-        }
-    }
-
-    /// Moderate threshold profile aligned with crate defaults.
-    #[must_use]
-    pub fn moderate() -> Self {
-        Self::default()
-    }
-
-    /// Lenient threshold profile for exploratory checks.
-    #[must_use]
-    pub const fn lenient() -> Self {
-        Self {
-            smd_abs_max: Some(0.15),
-            var_ratio_min: Some(0.67),
-            var_ratio_max: Some(1.5),
-            ecdf_max_diff_max: Some(0.15),
-            eqq_max_diff_max: None,
-        }
-    }
-}
-
-/// Threshold-check result for one numeric covariate.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[non_exhaustive]
-pub struct NumericBalanceThresholdCheck {
-    /// Covariate name.
-    pub name: String,
-    /// Whether post-match SMD is within threshold (or `None` when disabled).
-    pub smd_post_ok: Option<bool>,
-    /// Whether post-match variance ratio is within threshold (or `None` when disabled).
-    pub var_ratio_post_ok: Option<bool>,
-    /// Whether post-match eCDF max distance is within threshold (or `None` when disabled).
-    pub ecdf_max_diff_post_ok: Option<bool>,
-    /// Whether post-match eQQ max distance is within threshold (or `None` when disabled).
-    pub eqq_max_diff_post_ok: Option<bool>,
-    /// Aggregate pass/fail over enabled checks.
-    pub all_enabled_checks_ok: bool,
-}
-
-/// Summary of threshold checks across numeric covariates.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[non_exhaustive]
-pub struct BalanceThresholdSummary {
-    /// Per-covariate threshold checks.
-    pub numeric: Vec<NumericBalanceThresholdCheck>,
-    /// Aggregate pass/fail over all numeric covariates and enabled checks.
-    pub all_enabled_checks_ok: bool,
 }
 
 #[cfg(test)]

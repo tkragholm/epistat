@@ -64,11 +64,6 @@
 //! 2. Lopez MJ, Gutman R. Estimation of causal effects with multiple
 //!    treatments: a review and new ideas. Stat Sci. 2017;32(3):432-54.
 
-#![expect(
-    deprecated,
-    reason = "the fits take their data as separate arguments, the epistat-glm 0.2 form"
-)]
-
 use crate::Error;
 use epistat_core::Seed;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -85,9 +80,8 @@ use crate::matching::{
 use crate::types::{
     BalanceRecord, DistanceCaliper, MatchDiagnostics, MatchOutcome, MatchRatio, MatchedPair,
 };
-use crate::{
-    BalanceReport, BalanceReportOptions, BalanceWeights, DistanceConfig, MatchJob, balance_summary,
-};
+use crate::balance::{BalanceWeights, balance_summary};
+use crate::{BalanceReport, BalanceReportOptions, DistanceConfig, MatchJob};
 use epistat_core::Estimand;
 use epistat_glm::engine::MultinomData;
 use rapidhash::RapidHashMap;
@@ -599,10 +593,9 @@ fn outcome_of(pairs: Vec<MatchedPair>, focal_total: usize) -> MatchOutcome {
 /// The balance of the focal group against each other group on the final
 /// cohort.
 ///
-/// For each comparison, the report is that of
-/// [`balance_summary`] for the focal units and the units of the
-/// other group inside the common support, with the matching weights of the
-/// pairs of the final cohort. A unit outside the cohort has weight 0.
+/// For each comparison, the report is the balance of the focal units and the
+/// units of the other group inside the common support, with the matching
+/// weights of the pairs of the final cohort. A unit outside the cohort has weight 0.
 ///
 /// # Errors
 ///

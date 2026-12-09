@@ -25,59 +25,6 @@ use epistat_core::Day;
 use epistat_stats::sum::lanes;
 use std::marker::PhantomData;
 
-/// Equal values of one key of the strata map, refused under `gender_mismatch`.
-///
-/// This is [`ExactMatchConstraint::on_key`] with that reason.
-#[doc(hidden)]
-#[deprecated(
-    note = "use ExactMatchConstraint::on_key(key), with .allowing_unknown() for allow_unknown \
-            and .with_reason(\"gender_mismatch\") to keep the reason; removed in 0.4.0"
-)]
-pub struct GenderMatch {
-    /// The strata key whose values must agree.
-    pub key: String,
-    /// Whether a pair is allowed when either unit has no value.
-    pub allow_unknown: bool,
-}
-
-#[expect(deprecated, reason = "the released constraint, kept for one release")]
-impl GenderMatch {
-    /// The "sex" key; a pair is refused when either unit has no value.
-    #[must_use]
-    pub fn same_as_case() -> Self {
-        Self::on_key("sex")
-    }
-
-    /// The "sex" key; a pair where either unit has no value is allowed.
-    #[must_use]
-    pub fn same_as_case_or_unknown() -> Self {
-        Self {
-            allow_unknown: true,
-            ..Self::on_key("sex")
-        }
-    }
-
-    /// A key of the caller's; a pair is refused when either unit has no value.
-    #[must_use]
-    pub fn on_key(key: impl Into<String>) -> Self {
-        Self {
-            key: key.into(),
-            allow_unknown: false,
-        }
-    }
-}
-
-#[expect(deprecated, reason = "the released constraint, kept for one release")]
-impl<R: MatchingRecord> Constraint<R> for GenderMatch {
-    fn reason(&self) -> &'static str {
-        "gender_mismatch"
-    }
-
-    fn allows(&self, case: &R, control: &R, _ctx: &ConstraintContext<'_>) -> bool {
-        rules::key_agrees(case, control, &self.key, self.allow_unknown)
-    }
-}
-
 /// Constraint that refuses a pair whose units have the same value of a field.
 ///
 /// This is `antiexact` in `matchit()`: two units with the same value of the
@@ -198,11 +145,6 @@ pub enum CaliperMissing {
     /// still binds, on a smaller pool.
     MatchMissing,
 }
-
-/// The released name of [`CaliperMissing`].
-#[doc(hidden)]
-#[deprecated(note = "use CaliperMissing; removed in 0.4.0")]
-pub type MissingPolicy = CaliperMissing;
 
 /// Constraint that ensures a numeric field is within a certain caliper window.
 ///
@@ -473,47 +415,6 @@ where
             Self::Selector(selector) => selector(control),
             Self::RecordMethod => control.death_date(),
         }
-    }
-}
-
-/// Constraint that ensures the control is resident at the case's index date.
-#[deprecated(
-    since = "0.3.0",
-    note = "use MustBeResidentInSpells: MustBeResidentInSpells::until_emigration() for an \
-            emigration date, at_index_date with periods otherwise; removed in 0.4.0"
-)]
-pub struct MustBeResident<F> {
-    check: F,
-}
-
-#[expect(deprecated, reason = "the deprecated constraint's own methods")]
-impl<F> MustBeResident<F> {
-    /// Create a constraint that checks if the control is resident at the case's index date.
-    ///
-    /// Requires that the record implements [`RoleIndexedRecord`] to provide the index date.
-    pub const fn at_index_date(check: F) -> Self {
-        Self { check }
-    }
-}
-
-#[expect(deprecated, reason = "the deprecated constraint's own methods")]
-impl<R: RoleIndexedRecord, F> Constraint<R> for MustBeResident<F>
-where
-    F: Fn(&R, Day) -> bool + Send + Sync,
-{
-    fn reason(&self) -> &'static str {
-        "control_non_resident_at_index_date"
-    }
-
-    fn allows(&self, case: &R, control: &R, _ctx: &ConstraintContext<'_>) -> bool {
-        self.allows_at_risk(case, control)
-    }
-
-    fn allows_at_risk(&self, case: &R, control: &R) -> bool {
-        let Some(index_date) = case.event_date() else {
-            return true;
-        };
-        (self.check)(control, index_date)
     }
 }
 

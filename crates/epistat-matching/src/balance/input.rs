@@ -1,9 +1,5 @@
-#![expect(
-    deprecated,
-    reason = "BalanceWeights is deprecated and works for one more release"
-)]
-
 use crate::Error;
+#[cfg(test)]
 use crate::matching::MatchingRecord;
 use crate::matching::UnitWeightSet;
 use crate::types::{Estimand, MatchOutcome, MatchedPair};
@@ -19,14 +15,9 @@ use std::collections::{HashMap, HashSet};
 /// sampling weight one.
 ///
 /// The weights may come from any method: pair counts, subclassification, the
-/// exact method, full matching, or none at all ([`BalanceWeights::unmatched`]).
+/// exact method or full matching.
 #[derive(Debug, Clone)]
-#[doc(hidden)]
-#[deprecated(
-    since = "0.3.0",
-    note = "use Matched::balance, which reads the weights of the result; removed in 0.4.0"
-)]
-pub struct BalanceWeights {
+pub(crate) struct BalanceWeights {
     /// The estimand that chooses the standardiser of the differences: the
     /// cases' standard deviation for the ATT, the controls' for the ATC and
     /// the root mean of the two variances for the ATE and the ATM.
@@ -59,6 +50,7 @@ impl BalanceWeights {
 
     /// No matching: every unit has weight one, so the statistics after
     /// matching equal those before.
+    #[cfg(test)]
     #[must_use]
     pub fn unmatched<R: MatchingRecord>(cases: &[R], controls: &[R], estimand: Estimand) -> Self {
         let ones = |records: &[R]| records.iter().map(|record| (record.id(), 1.0)).collect();
@@ -71,34 +63,10 @@ impl BalanceWeights {
         )
     }
 
-    /// The matching weights of a pair-based outcome for its realised estimand,
-    /// with its pairs.
-    ///
-    /// The cases of a pair are its focal group, as the pair matchers form
-    /// them, under the ATT and the ATC alike. The cases then weigh 1 and their
-    /// standard deviation standardises the differences, which is the reading
-    /// `estimand` gives the ATT, so an ATC outcome's weights carry
-    /// [`Estimand::Att`].
-    ///
-    /// # Errors
-    ///
-    /// [`Error::UnsupportedEstimand`] when the realised estimand is not one a
-    /// matcher targets.
-    pub fn from_outcome(outcome: &MatchOutcome) -> Result<Self, Error> {
-        let estimand = outcome.diagnostics.realized_estimand;
-        let method = crate::MatchWeightMethod::for_estimand(estimand)?;
-        let standardiser = match estimand {
-            Estimand::Atc => Estimand::Att,
-            other => other,
-        };
-        let mut weights = Self::new(standardiser, outcome.match_weights(method));
-        weights.pairs.clone_from(&outcome.pairs);
-        Ok(weights)
-    }
-
     /// One weight per unit identifier, as subclassification and the exact method
     /// give them, split into the two groups. Units without a weight are
     /// unmatched.
+    #[cfg(test)]
     #[must_use]
     pub fn from_unit_weights<R: MatchingRecord>(
         cases: &[R],
@@ -126,6 +94,7 @@ impl BalanceWeights {
     }
 
     /// Add sampling weights.
+    #[cfg(test)]
     #[must_use]
     pub fn with_sampling_weights(mut self, sampling: HashMap<u32, f64>) -> Self {
         self.sampling = Some(sampling);
@@ -133,6 +102,7 @@ impl BalanceWeights {
     }
 
     /// Record the units discarded before matching.
+    #[cfg(test)]
     #[must_use]
     pub fn with_discarded(mut self, discarded: impl IntoIterator<Item = u32>) -> Self {
         self.discarded = discarded.into_iter().collect();
@@ -140,10 +110,36 @@ impl BalanceWeights {
     }
 
     /// Give the matched pairs, for the pair distances.
+    #[cfg(test)]
     #[must_use]
     pub fn with_pairs(mut self, pairs: Vec<MatchedPair>) -> Self {
         self.pairs = pairs;
         self
+    }
+
+    /// The matching weights of a pair-based outcome for its realised estimand,
+    /// with its pairs.
+    ///
+    /// The cases of a pair are its focal group, as the pair matchers form
+    /// them, under the ATT and the ATC alike. The cases then weigh 1 and their
+    /// standard deviation standardises the differences, which is the reading
+    /// `estimand` gives the ATT, so an ATC outcome's weights carry
+    /// [`Estimand::Att`].
+    ///
+    /// # Errors
+    ///
+    /// [`Error::UnsupportedEstimand`] when the realised estimand is not one a
+    /// matcher targets.
+    pub fn from_outcome(outcome: &MatchOutcome) -> Result<Self, Error> {
+        let estimand = outcome.diagnostics.realized_estimand;
+        let method = crate::MatchWeightMethod::for_estimand(estimand)?;
+        let standardiser = match estimand {
+            Estimand::Atc => Estimand::Att,
+            other => other,
+        };
+        let mut weights = Self::new(standardiser, outcome.match_weights(method));
+        weights.pairs.clone_from(&outcome.pairs);
+        Ok(weights)
     }
 
     /// Check that every weight is finite and not negative.

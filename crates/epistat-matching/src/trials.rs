@@ -932,10 +932,6 @@ impl<'p, R: MatchingRecord> TrialPool<'p, R> {
         MatchJob::new_transition(&self.records, seed).with_id_order(self.id_order.as_ref())
     }
 
-    /// The order of the pool's ids, when the panel fits one.
-    pub(crate) const fn id_order(&self) -> Option<&IdRanks> {
-        self.id_order.as_ref()
-    }
 }
 
 /// Match initiators to non-initiators in every trial of the panel.

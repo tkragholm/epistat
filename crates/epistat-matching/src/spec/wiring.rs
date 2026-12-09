@@ -5,8 +5,7 @@
 //! their results into a [`SpecOutput`].
 
 use super::{
-    CovariatesSpec, DistanceSpec, MatchMode, MatchSpec, OrderSpec, SpecOutput, build_distance,
-    scores_of,
+    CovariatesSpec, DistanceSpec, MatchSpec, OrderSpec, SpecOutput, build_distance, scores_of,
 };
 use crate::Error;
 use crate::matching::{
@@ -14,14 +13,10 @@ use crate::matching::{
     GeneticFit, GeneticMatchOptions, GeneticProblem, GeneticSearch, LossRule, MatchingRecord,
     encode_covariates_pooled, match_cardinality,
 };
-use crate::output::{
-    LongMatches, MatchData, MatchDataOptions, Units, get_matches_from_pairs,
-    match_data_from_weights,
-};
 use crate::types::{Estimand, MatchDiagnostics, MatchOutcome, MatchedPair, MatchingCriteria};
 use epistat_core::{Seed, Solver};
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::time::Duration;
 
 /// The balance measure that genetic matching tries to improve, `fit.func` of
@@ -211,74 +206,6 @@ pub struct CardinalityMatch {
     /// The ids of the units, the cases first and then the controls, each in
     /// the order given.
     pub ids: Vec<u32>,
-    /// Whether each unit is a case.
-    pub anchor: Vec<bool>,
-}
-
-impl CardinalityMatch {
-    /// The units, for [`get_matches`](crate::output::get_matches) and the other
-    /// outputs.
-    ///
-    /// # Errors
-    ///
-    /// [`Error::DuplicateId`] when an id occurs twice.
-    pub fn units(&self) -> Result<Units, Error> {
-        Units::new(self.ids.clone(), self.anchor.clone())
-    }
-
-    /// The weight of each selected unit by id, which is the form the balance
-    /// report takes through
-    /// [`BalanceWeights::from_unit_weights`](crate::BalanceWeights::from_unit_weights).
-    #[must_use]
-    pub fn unit_weights(&self) -> HashMap<u32, f64> {
-        self.ids
-            .iter()
-            .zip(&self.outcome.weights)
-            .filter(|(_, weight)| **weight > 0.0)
-            .map(|(&id, &weight)| (id, weight))
-            .collect()
-    }
-
-    /// The matched data: the units with their weight and, when the selection
-    /// was paired, their pair.
-    ///
-    /// # Errors
-    ///
-    /// [`Error::DuplicateId`] when an id occurs twice.
-    #[doc(hidden)]
-    #[deprecated(
-        since = "0.3.0",
-        note = "use treatment::match_groups with Method::Cardinality and Matched::unit_table; removed in 0.4.0"
-    )]
-    pub fn match_data(&self, options: MatchDataOptions) -> Result<MatchData, Error> {
-        let pair = self
-            .outcome
-            .pairs
-            .clone()
-            .unwrap_or_else(|| vec![None; self.ids.len()]);
-        match_data_from_weights(&self.outcome.weights, &pair, &self.units()?, options)
-    }
-
-    /// The long form of the pairs, which exist when `mahvars` was given.
-    ///
-    /// # Errors
-    ///
-    /// [`Error::NotPaired`] when the selection was not paired and
-    /// [`Error::DuplicateId`] when an id occurs twice.
-    #[doc(hidden)]
-    #[deprecated(
-        since = "0.3.0",
-        note = "use treatment::match_groups with Method::Cardinality and Matched::long_table; removed in 0.4.0"
-    )]
-    pub fn get_matches(&self, include_unmatched: bool) -> Result<LongMatches, Error> {
-        let pair = self.outcome.pairs.as_ref().ok_or(Error::NotPaired)?;
-        get_matches_from_pairs(
-            pair,
-            &self.outcome.weights,
-            &self.units()?,
-            include_unmatched,
-        )
-    }
 }
 
 impl MatchSpec {
@@ -303,12 +230,6 @@ impl MatchSpec {
     }
 
     pub(super) fn validate_genetic(&self) -> Result<(), Error> {
-        if self.mode != MatchMode::Standard {
-            return Err(Error::option(
-                "method",
-                "genetic matching needs anchors and candidates in standard mode",
-            ));
-        }
         self.reject_unused("genetic", &[])?;
         let genetic = &self.genetic;
         if genetic.pop_size == 1 {
@@ -370,12 +291,6 @@ impl MatchSpec {
     }
 
     pub(super) fn validate_cardinality(&self) -> Result<(), Error> {
-        if self.mode != MatchMode::Standard {
-            return Err(Error::option(
-                "method",
-                "cardinality matching needs anchors and candidates in standard mode",
-            ));
-        }
         self.reject_unused(
             "cardinality",
             &[
@@ -779,6 +694,5 @@ pub(super) fn run_cardinality<R: MatchingRecord + CovariateRecord>(
     Ok(SpecOutput::Cardinality(Box::new(CardinalityMatch {
         outcome,
         ids,
-        anchor: treated,
     })))
 }

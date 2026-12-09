@@ -6,7 +6,6 @@ mod engine;
 pub(crate) use engine::{StandardCommonSupport, standard_common_support, trimmed_ids};
 mod estimation;
 mod exact;
-pub(crate) use exact::has_subclass_weights;
 mod fine_balance;
 mod genetic;
 mod index;
@@ -36,21 +35,17 @@ pub use distance::{
     PairDistanceMatrix, PropensityScoreDistance, ScoreTable, VectorTable,
 };
 pub use engine::DiscardedUnits;
-pub(crate) use engine::{StandardMatchRequest, match_standard};
 pub(crate) use estimation::encode_covariates_pooled;
-#[expect(
-    deprecated,
-    reason = "the deprecated items stay at their paths for one release"
-)]
+pub(crate) use estimation::estimate_propensity_and_match;
 pub use estimation::{
     CbpsConfig, CbpsFit, CbpsMethod, CovariateEncodingConfig, CovariateMatrix, CrossValidation,
     ElasticNetCvConfig, ElasticNetLogisticConfig, EuclideanDistancePreparation,
     EuclideanPreparationConfig, EuclideanScale, LambdaRule, LogisticRegressionConfig,
     MahalanobisCovarianceStrategy, MahalanobisDistancePreparation, MahalanobisPreparationConfig,
     MahalanobisTransform, MissingValuePolicy, PropensityDistancePreparation, PropensityEstimator,
-    PropensityLink, PropensityMatchedOutcome, PropensityScoreConfig, PropensityScoreEstimate,
+    PropensityLink, PropensityScoreConfig, PropensityScoreEstimate,
     PropensityScoreOutputScale, cross_validation_folds, encode_covariates,
-    estimate_propensity_and_match, prepare_euclidean_distance_config,
+    prepare_euclidean_distance_config,
     prepare_mahalanobis_distance_config, prepare_propensity_distance_config,
 };
 pub use exact::{SubclassedUnits, exact_match_subclasses};
@@ -70,8 +65,6 @@ pub use reconstructed::{
     ReconstructedEpisode, ReconstructedMatchedPair, ReconstructedMatchingOptions,
     ReconstructedMatchingOutput, ReconstructedMatchingTier, reconstruct_case_control_pairs,
 };
-#[expect(deprecated, reason = "re-exported for one release")]
-pub use records::ResidentAtIndexRecord;
 pub(crate) use records::{CachedSlot, ColumnReader, NameScan, SlotCache};
 pub use records::{CovariateRecord, MatchingRecord, RoleIndexedRecord};
 pub use selection::{
@@ -82,8 +75,6 @@ pub use subclassification::{
     SubclassReferenceGroup, SubclassSummary, SubclassificationConfig, SubclassificationOutcome,
     subclassify_by_propensity_score_map, subclassify_with_set_aside_scores,
 };
-#[expect(deprecated, reason = "the released path, kept for one release")]
-pub use weights::effective_sample_size;
 pub use weights::{
     MatchWeightMethod, PairWeight, PairWeightRow, PairWeightSet, PairWeightTable, UnitRole,
     UnitWeightRow, UnitWeightSet, UnitWeightTable, match_weights_from_pairs,

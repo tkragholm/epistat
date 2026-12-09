@@ -54,14 +54,8 @@
 //! weights when there are any; for cardinality matching the weights of the
 //! selection.
 //!
-//! The matchers are those of the deprecated [`run_spec`](crate::run_spec):
-//! the options are turned into a [`MatchSpec`] and run, so the two routes
-//! give the same pairs and weights.
-
-#![expect(
-    deprecated,
-    reason = "the door runs its options as a MatchSpec through the spec wiring, so both routes give the same pairs"
-)]
+//! The options are turned into the crate's internal description of a match
+//! and run by the matcher of the method.
 
 mod run;
 
