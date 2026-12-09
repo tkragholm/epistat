@@ -12,48 +12,49 @@
 //!
 //! # The kinds
 //!
-//! Row `i` has weight `w_i`, risk score `theta_i = exp(beta' x_i + o_i)`, an
-//! interval `(a_i, t_i]` and an event indicator `delta_i`. At an event time `t`
-//! of a stratum, the risk set `R(t)` is the rows of the stratum with
-//! `a_j < t <= t_j`, and the terms of the partial likelihood are those of
+//! Row $i$ has weight $w_i$, risk score $\theta_i = \exp(\beta^\top x_i + o_i)$, an
+//! interval $(a_i, t_i]$ and an event indicator $\delta_i$. At an event time $t$
+//! of a stratum, the risk set $R(t)$ is the rows of the stratum with
+//! $a_j < t \le t_j$, and the terms of the partial likelihood are those of
 //! [`fit`](super::fit): Breslow's \[1\] one term with the weight sum of the
-//! events, Efron's \[2\] `d` terms with the mean weight `u` of the events and
-//! the risk set less `k / d` of the events, `k = 0, ..., d - 1`. A term has the
-//! denominators `D_0 = sum w_j theta_j` and `D_1 = sum w_j theta_j x_j` over its
-//! risk set.
+//! events, Efron's \[2\] $d$ terms with the mean weight $u$ of the events and
+//! the risk set less $k / d$ of the events, $k = 0, \dots, d - 1$. A term has the
+//! denominators $D_0 = \sum_{j \in R} w_j \theta_j$ and $D_1 = \sum_{j \in R} w_j \theta_j x_j$ over its
+//! risk set $R$.
 //!
-//! - Martingale: `delta_i - theta_i (H(t_i) - H(a_i))`, with `H` the Breslow or
-//!   Efron cumulative hazard, which at an event time is the sum of `u / D_0`
-//!   over the terms. A row that has its event at `t` is in the risk set of the
-//!   `k`-th term of that time with the fraction `1 - k / d` under Efron's
-//!   approximation, so its hazard at `t` is the sum of `u (1 - k / d) / D_0`.
+//! - Martingale: $\delta_i - \theta_i (H(t_i) - H(a_i))$, with $H$ the Breslow or
+//!   Efron cumulative hazard, which at an event time is the sum of $u / D_0$
+//!   over the terms. A row that has its event at $t$ is in the risk set of the
+//!   $k$-th term of that time with the fraction $1 - k / d$ under Efron's
+//!   approximation, so its hazard at $t$ is the sum of $u (1 - k / d) / D_0$.
 //!   The case weight enters the hazard through the risk set and not the factor
-//!   `theta_i`, as in `coxph`.
-//! - Deviance: from the martingale residual `m`, with `s` the status,
-//!   `sign(m) sqrt(-2 (m + s log(1 - m / s)))`, and `sign(m) sqrt(-2 m)` where
-//!   `s` is 0. With `collapse` the martingale residuals and the statuses are
+//!   $\theta_i$, as in `coxph`.
+//! - Deviance: from the martingale residual $m$, with $s$ the status,
+//!   $\operatorname{sign}(m) \sqrt{-2 (m + s \log(1 - m / s))}$, and
+//!   $\operatorname{sign}(m) \sqrt{-2 m}$ where
+//!   $s$ is 0. With `collapse` the martingale residuals and the statuses are
 //!   summed within the group first, so the deviance residual is that of the
-//!   group. `residuals.coxph` has `s log(s - m)` in place of `s log(1 - m / s)`.
-//!   The two are equal for `s` of 0 and 1, which is every row without
-//!   `collapse`. For a group with `s` of 2 or more R's value is not the
-//!   deviance, and is `NaN` with a warning when `m` is small, because
-//!   `m + s log(s - m)` is then positive. This function gives the deviance of
-//!   the group, `2 (s log(s / (s - m)) - m)` with the sign of `m`, which is
+//!   group. `residuals.coxph` has $s \log(s - m)$ in place of $s \log(1 - m / s)$.
+//!   The two are equal for $s$ of 0 and 1, which is every row without
+//!   `collapse`. For a group with $s$ of 2 or more R's value is not the
+//!   deviance, and is `NaN` with a warning when $m$ is small, because
+//!   $m + s \log(s - m)$ is then positive. This function gives the deviance of
+//!   the group, $2 (s \log(s / (s - m)) - m)$ with the sign of $m$, which is
 //!   never negative under the root.
 //! - Score: the derivative of the log partial likelihood with respect to each
 //!   coefficient through the weight of the row, as described for
 //!   [`score_residuals`].
-//! - Schoenfeld: one row per event, `x_i - xbar(t)`, with `xbar(t)` the mean of
-//!   `x` over the risk set weighted by `w theta`, and under Efron's
-//!   approximation the mean over the terms of `D_1 / D_0`. Rows of one time have
-//!   the same `xbar`. The rows are in the order of stratum, event time and then
+//! - Schoenfeld: one row per event, $x_i - \bar x(t)$, with $\bar x(t)$ the mean of
+//!   $x$ over the risk set weighted by $w \theta$, and under Efron's
+//!   approximation the mean over the terms of $D_1 / D_0$. Rows of one time have
+//!   the same $\bar x$. The rows are in the order of stratum, event time and then
 //!   the row of the data.
-//! - Scaled Schoenfeld: `d V r + beta`, with `d` the number of events used, `V`
-//!   the model-based covariance matrix of the fit and `r` the Schoenfeld
+//! - Scaled Schoenfeld: $d V r + \beta$, with $d$ the number of events used, $V$
+//!   the model-based covariance matrix of the fit and $r$ the Schoenfeld
 //!   residual \[3\].
-//! - `dfbeta`: the score residual times `V`, the approximate change of the
+//! - `dfbeta`: the score residual times $V$, the approximate change of the
 //!   coefficients on leaving the row out, and `dfbetas` the same divided by the
-//!   standard errors `sqrt(V_jj)`. `V` is the model-based covariance matrix also
+//!   standard errors $\sqrt{V_{jj}}$. $V$ is the model-based covariance matrix also
 //!   for a fit with clusters, as in `residuals.coxph`.
 //!
 //! # Weights and collapsing
@@ -338,8 +339,8 @@ impl Stratum {
         terms(&self.weight, &self.dying[range], efron)
     }
 
-    /// The mean of `D_1 / D_0` over the terms, and the sums over the terms of
-    /// `u / D_0` and of `u * fraction / D_0`, at an event time. `None` when a
+    /// The mean of $D_1 / D_0$ over the terms, and the sums over the terms of
+    /// $u / D_0$ and of $u \cdot \text{fraction} / D_0$, at an event time. `None` when a
     /// denominator is not positive and finite.
     pub(crate) fn at_time(
         &self,
