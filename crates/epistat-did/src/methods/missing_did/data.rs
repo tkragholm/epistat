@@ -209,23 +209,23 @@ impl<'a> MissingDataBuilder<'a> {
 /// the ranges are checked only where a value enters the estimator.
 #[derive(Debug, Clone, Copy)]
 pub struct MissingPredictions<'a> {
-    /// `pi(X)`. Enters for the controls.
+    /// $\pi(X)$. Enters for the controls.
     pub propensity: &'a [f64],
-    /// `gamma(X, 1)`, or `gamma(X, Y1, 1)`. Enters for treated units with
-    /// `Y0` observed.
+    /// $\gamma(X, 1)$, or $\gamma(X, Y_1, 1)$. Enters for treated units with
+    /// $Y_0$ observed.
     pub gamma_treated: &'a [f64],
-    /// `gamma(X, 0)`, or `gamma(X, Y1, 0)`. Enters for controls with `Y0`
+    /// $\gamma(X, 0)$, or $\gamma(X, Y_1, 0)$. Enters for controls with $Y_0$
     /// observed.
     pub gamma_control: &'a [f64],
-    /// `mu0(X, 1)`, or `mu0(X, Y1, 1)`. Enters for the treated.
+    /// $\mu_0(X, 1)$, or $\mu_0(X, Y_1, 1)$. Enters for the treated.
     pub pre_treated: &'a [f64],
-    /// `mu1(X, 0)`. Enters for every unit.
+    /// $\mu_1(X, 0)$. Enters for every unit.
     pub post_control: &'a [f64],
-    /// `mu0(X, 0)`, or `mu0(X, Y1, 0)`. Enters for every unit under `MarX`
+    /// $\mu_0(X, 0)$, or $\mu_0(X, Y_1, 0)$. Enters for every unit under `MarX`
     /// and for the controls under `MarXY1`.
     pub pre_control: &'a [f64],
-    /// `eta0(X)`: required under `MarXY1`, `None` under `MarX`, where it is
-    /// `mu0(X, 0)`.
+    /// $\eta_0(X)$: required under `MarXY1`, `None` under `MarX`, where it is
+    /// $\mu_0(X, 0)$.
     pub nested_control: Option<&'a [f64]>,
 }
 /// The folds of cross-fitting, as [`cross_fit_folds`] deals them.
@@ -235,9 +235,9 @@ pub struct CrossFitFolds {
     /// The fold of each unit, from 0 to the number of folds less 1.
     pub fold: Vec<usize>,
     /// The half of the training units each unit belongs to for the nested
-    /// regression: `false` for the half on which `mu0(., Y1, 0)` and
-    /// `gamma(., Y1, 0)` of the pseudo-outcome are fitted, `true` for the
-    /// half on whose controls `eta0` is fitted.
+    /// regression: `false` for the half on which $\mu_0(\cdot, Y_1, 0)$ and
+    /// $\gamma(\cdot, Y_1, 0)$ of the pseudo-outcome are fitted, `true` for the
+    /// half on whose controls $\eta_0$ is fitted.
     pub nested_half: Vec<bool>,
 }
 

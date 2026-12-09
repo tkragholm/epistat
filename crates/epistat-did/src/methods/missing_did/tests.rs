@@ -2,8 +2,8 @@ use epistat_linalg::Mat;
 
 use super::*;
 
-/// Two treated units and two controls, by hand. Treated 0 has `Y0`, treated
-/// 1 does not; control 2 has `Y0`, control 3 does not. The values are
+/// Two treated units and two controls, by hand. Treated 0 has $Y_0$, treated
+/// 1 does not; control 2 has $Y_0$, control 3 does not. The values are
 /// chosen so that every intermediate is exact in binary floating point.
 #[test]
 fn a_hand_computed_example() {
@@ -64,8 +64,8 @@ fn a_hand_computed_example() {
 }
 
 /// With a binary covariate the logistic models are saturated, so the fitted
-/// propensity is the share treated in each group and `gamma` the share with
-/// `Y0` in each group and arm. Newton's method stops after a step of at most
+/// propensity is the share treated in each group and $\gamma$ the share with
+/// $Y_0$ in each group and arm. Newton's method stops after a step of at most
 /// `1e-10`, which leaves an error of the order of its square; what remains
 /// is the rounding of the iterations, a few units in the last place of
 /// probabilities of order 1, here allowed 64.

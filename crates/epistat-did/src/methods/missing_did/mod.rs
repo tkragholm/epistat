@@ -3,91 +3,92 @@
 //!
 //! # Setting
 //!
-//! Each unit has covariates `X`, a treatment indicator `A`, a post-treatment
-//! outcome `Y1` that is always observed, and a pre-treatment outcome `Y0` that
-//! is observed when `R0 = 1`. The target is the ATT,
-//! `E[Y1(1) - Y1(0) | A = 1]`, under conditional parallel trends
-//! (`Y1(0) - Y0` independent of `A` given `X`), consistency and positivity of
-//! `pi(x) = P(A = 1 | X = x)`, and one of two missing-at-random assumptions:
+//! Each unit has covariates $X$, a treatment indicator $A$, a post-treatment
+//! outcome $Y_1$ that is always observed, and a pre-treatment outcome $Y_0$
+//! that is observed when $R_0 = 1$. The target is the ATT,
+//! $\theta = \mathbb{E}[Y_1(1) - Y_1(0) \mid A = 1]$, under conditional
+//! parallel trends ($Y_1(0) - Y_0$ independent of $A$ given $X$), consistency
+//! and positivity of $\pi(x) = \Pr(A = 1 \mid X = x)$, and one of two
+//! missing-at-random assumptions:
 //!
-//! - [`MissingAssumption::MarX`]: `Y0` independent of `R0` given `X` and `A`,
-//!   with `gamma(x, a) = P(R0 = 1 | X = x, A = a)` in `(0, 1)` (their
-//!   Assumption 2.3);
-//! - [`MissingAssumption::MarXY1`]: `Y0` independent of `R0` given `X`, `Y1`
-//!   and `A`, with `gamma(x, y1, a) = P(R0 = 1 | X, Y1, A)` in `(0, 1)`, so that
-//!   whether the baseline is recorded may depend on the later outcome (their
-//!   Assumption 2.4).
+//! - [`MissingAssumption::MarX`]: $Y_0$ independent of $R_0$ given $X$ and
+//!   $A$, with $\gamma(x, a) = \Pr(R_0 = 1 \mid X = x, A = a)$ in $(0, 1)$
+//!   (their Assumption 2.3);
+//! - [`MissingAssumption::MarXY1`]: $Y_0$ independent of $R_0$ given $X$,
+//!   $Y_1$ and $A$, with $\gamma(x, y_1, a) = \Pr(R_0 = 1 \mid X = x, Y_1 =
+//!   y_1, A = a)$ in $(0, 1)$, so that whether the baseline is recorded may
+//!   depend on the later outcome (their Assumption 2.4).
 //!
 //! # Formulas
 //!
-//! With `mu_t(x, a) = E[Y_t | X = x, A = a]`, where `mu_0` is fitted among the
-//! units with `R0 = 1`, the efficient influence function under `MarX` is
-//! (their equation 5)
+//! With $\mu_t(x, a) = \mathbb{E}[Y_t \mid X = x, A = a]$, where $\mu_0$ is
+//! fitted among the units with $R_0 = 1$, the efficient influence function
+//! under `MarX` is (their equation 5)
 //!
-//! ```text
-//! phi = A / E[A] * ( Y1 - mu0(X,1) - R0 / gamma(X,1) * (Y0 - mu0(X,1))
-//!                    - mu1(X,0) + mu0(X,0) )
-//!     - (1 - A) pi(X) / ((1 - pi(X)) E[A])
-//!                  * ( Y1 - mu1(X,0) - R0 / gamma(X,0) * (Y0 - mu0(X,0)) )
-//!     - A / E[A] * theta.
-//! ```
+//! $$
+//! \begin{aligned}
+//! \phi ={}& \frac{A}{\mathbb{E}[A]} \Bigl( Y_1 - \mu_0(X,1) - \frac{R_0}{\gamma(X,1)} \bigl(Y_0 - \mu_0(X,1)\bigr) - \mu_1(X,0) + \mu_0(X,0) \Bigr) \cr
+//! &- \frac{(1 - A) \thinspace \pi(X)}{\bigl(1 - \pi(X)\bigr) \mathbb{E}[A]} \Bigl( Y_1 - \mu_1(X,0) - \frac{R_0}{\gamma(X,0)} \bigl(Y_0 - \mu_0(X,0)\bigr) \Bigr) \cr
+//! &- \frac{A}{\mathbb{E}[A]} \thinspace \theta.
+//! \end{aligned}
+//! $$
 //!
-//! Under `MarXY1` the pre-treatment regression conditions on `Y1` as well,
-//! `mu0(x, y1, a) = E[Y0 | X = x, Y1 = y1, A = a, R0 = 1]`, and the nested
-//! regression `eta0(x) = E[mu0(x, Y1, 0) | X = x, A = 0]` takes the place of
-//! `mu0(X, 0)` (their equation 6):
+//! Under `MarXY1` the pre-treatment regression conditions on $Y_1$ as well,
+//! $\mu_0(x, y_1, a) = \mathbb{E}[Y_0 \mid X = x, Y_1 = y_1, A = a, R_0 = 1]$,
+//! and the nested regression $\eta_0(x) = \mathbb{E}[\mu_0(x, Y_1, 0) \mid X
+//! = x, A = 0]$ takes the place of $\mu_0(X, 0)$ (their equation 6):
 //!
-//! ```text
-//! phi = A / E[A] * ( Y1 - mu0(X,Y1,1) - R0 / gamma(X,Y1,1) * (Y0 - mu0(X,Y1,1))
-//!                    - mu1(X,0) + eta0(X) )
-//!     - (1 - A) pi(X) / ((1 - pi(X)) E[A])
-//!         * ( Y1 - mu0(X,Y1,0) - R0 / gamma(X,Y1,0) * (Y0 - mu0(X,Y1,0))
-//!             - mu1(X,0) + eta0(X) )
-//!     - A / E[A] * theta.
-//! ```
+//! $$
+//! \begin{aligned}
+//! \phi ={}& \frac{A}{\mathbb{E}[A]} \Bigl( Y_1 - \mu_0(X,Y_1,1) - \frac{R_0}{\gamma(X,Y_1,1)} \bigl(Y_0 - \mu_0(X,Y_1,1)\bigr) - \mu_1(X,0) + \eta_0(X) \Bigr) \cr
+//! &- \frac{(1 - A) \thinspace \pi(X)}{\bigl(1 - \pi(X)\bigr) \mathbb{E}[A]} \Bigl( Y_1 - \mu_0(X,Y_1,0) - \frac{R_0}{\gamma(X,Y_1,0)} \bigl(Y_0 - \mu_0(X,Y_1,0)\bigr) - \mu_1(X,0) + \eta_0(X) \Bigr) \cr
+//! &- \frac{A}{\mathbb{E}[A]} \thinspace \theta.
+//! \end{aligned}
+//! $$
 //!
-//! With `Y0` always observed and `gamma = 1` both reduce to the efficient
+//! With $Y_0$ always observed and $\gamma = 1$ both reduce to the efficient
 //! influence function of the panel DiD of Sant'Anna and Zhao \[2\] (their
-//! Remark 2.9), with the outcome regression of the change `Y1 - Y0` among the
-//! controls equal to `mu1(X,0) - mu0(X,0)`.
+//! Remark 2.9), with the outcome regression of the change $Y_1 - Y_0$ among
+//! the controls equal to $\mu_1(X,0) - \mu_0(X,0)$.
 //!
 //! # Algorithm
 //!
-//! The estimator solves the sample mean of `phi` = 0 with the nuisance
-//! functions replaced by estimates and `E[A]` by the share treated:
+//! The estimator solves $\frac{1}{n} \sum_i \phi_i = 0$ with the nuisance
+//! functions replaced by estimates and $\mathbb{E}[A]$ by the share treated:
 //!
-//! ```text
-//! theta = sum_i [ A_i t1_i - (1 - A_i) pi_i / (1 - pi_i) t0_i ] / sum_i A_i,
-//! ```
+//! $$
+//! \hat\theta = \frac{\sum_i \bigl[ A_i t_{1i} - (1 - A_i) \frac{\pi_i}{1 - \pi_i} t_{0i} \bigr]}{\sum_i A_i},
+//! $$
 //!
-//! with `t1` and `t0` the brackets of the treated and the control term above.
-//! The weights of the controls are `pi / (1 - pi)` divided by the number
-//! treated, as in the paper's equations 12 and 13; they are not normalised
-//! to sum to one as in `DRDID::drdid_panel`, so with complete data the
-//! estimate differs from the panel doubly robust
+//! with $t_1$ and $t_0$ the brackets of the treated and the control term
+//! above. The weights of the controls are $\pi / (1 - \pi)$ divided by the
+//! number treated, as in the paper's equations 12 and 13; they are not
+//! normalised to sum to one as in `DRDID::drdid_panel`, so with complete data
+//! the estimate differs from the panel doubly robust
 //! [`TwoPeriod`](crate::TwoPeriod)'s
-//! by the factor `sum (1 - A) pi / (1 - pi) / sum A` on the control term,
-//! which tends to 1 when the propensity model is right.
+//! by the factor $\sum_i (1 - A_i) \frac{\pi_i}{1 - \pi_i} / \sum_i A_i$ on
+//! the control term, which tends to 1 when the propensity model is right.
 //!
 //! [`MissingDid::fit`] and [`MissingDid::fit_data`] fit the nuisance
 //! models themselves:
 //!
-//! - `pi`: logistic regression of `A` on the propensity covariates, all units;
-//! - `gamma(., a)`: logistic regression of `R0` on the missingness covariates,
-//!   with `Y1` under `MarXY1`, among the units of arm `a`. An arm in which
-//!   every `Y0` is observed gets `gamma = 1`, the limit of the maximum
-//!   likelihood fit, without a model;
-//! - `mu0(., a)`: least squares of `Y0` on the outcome covariates, with `Y1`
-//!   under `MarXY1`, among the units of arm `a` with `R0 = 1`;
-//! - `mu1(., 0)`: least squares of `Y1` on the outcome covariates among the
-//!   controls;
-//! - `eta0` (`MarXY1` only): least squares of a pseudo-outcome on the nested
-//!   covariates among the controls. The pseudo-outcome is `mu0(X, Y1, 0)`
-//!   ([`NestedOutcome::Plain`]) or the augmented
-//!   `mu0(X, Y1, 0) + R0 (Y0 - mu0(X, Y1, 0)) / gamma(X, Y1, 0)`
-//!   ([`NestedOutcome::Augmented`], the default), which keeps the nested
-//!   regression consistent when `gamma` is right and `mu0` is not (their
-//!   Theorem 3.4).
+//! - $\pi$: logistic regression of $A$ on the propensity covariates, all
+//!   units;
+//! - $\gamma(\cdot, a)$: logistic regression of $R_0$ on the missingness
+//!   covariates, with $Y_1$ under `MarXY1`, among the units of arm $a$. An arm
+//!   in which every $Y_0$ is observed gets $\gamma = 1$, the limit of the
+//!   maximum likelihood fit, without a model;
+//! - $\mu_0(\cdot, a)$: least squares of $Y_0$ on the outcome covariates,
+//!   with $Y_1$ under `MarXY1`, among the units of arm $a$ with $R_0 = 1$;
+//! - $\mu_1(\cdot, 0)$: least squares of $Y_1$ on the outcome covariates
+//!   among the controls;
+//! - $\eta_0$ (`MarXY1` only): least squares of a pseudo-outcome on the
+//!   nested covariates among the controls. The pseudo-outcome is
+//!   $\mu_0(X, Y_1, 0)$ ([`NestedOutcome::Plain`]) or the augmented
+//!   $\mu_0(X, Y_1, 0) + R_0 \bigl(Y_0 - \mu_0(X, Y_1, 0)\bigr) / \gamma(X,
+//!   Y_1, 0)$ ([`NestedOutcome::Augmented`], the default), which keeps the
+//!   nested regression consistent when $\gamma$ is right and $\mu_0$ is not
+//!   (their Theorem 3.4).
 //!
 //! Every model has an intercept. The covariates are centred and scaled by
 //! their mean and standard deviation over all units before the fits, which
@@ -98,30 +99,30 @@
 //! quadratic convergence leaves an error of the order of the square of that
 //! step. A fit that does not stop within [`MissingDid::max_iterations`]
 //! steps, typically because of separation, is an error, and so is a design
-//! whose Cholesky pivot leaves less than `1e-10` of a column's own squared
+//! whose Cholesky pivot leaves less than $10^{-10}$ of a column's own squared
 //! norm, a column that is collinear with the others among the rows of the
 //! fit.
 //!
 //! With [`MissingDid::folds`] the units (or the clusters, when the data
 //! have them) are put in a random order from the seed and dealt to the folds
 //! in turn. For each fold the models are fitted on the other folds and
-//! predict for the fold, as in the paper's equation 10, and `theta` solves
-//! the estimating equation pooled over the folds. The paper writes the
+//! predict for the fold, as in the paper's equation 10, and $\hat\theta$
+//! solves the estimating equation pooled over the folds. The paper writes the
 //! estimate as the mean of the per-fold estimates (its equation 11), which is
 //! the same when every fold has the same number of treated units. Under
-//! `MarXY1` the paper fits `eta0` on a subsample independent of the models in
-//! its pseudo-outcome: within each fold's training units, the order above
-//! also deals every unit to one of two halves, `mu0(., Y1, 0)` and
-//! `gamma(., Y1, 0)` of the pseudo-outcome are fitted on the first, and
-//! `eta0` on the controls of the second. The models that enter `phi` are
+//! `MarXY1` the paper fits $\eta_0$ on a subsample independent of the models
+//! in its pseudo-outcome: within each fold's training units, the order above
+//! also deals every unit to one of two halves, $\mu_0(\cdot, Y_1, 0)$ and
+//! $\gamma(\cdot, Y_1, 0)$ of the pseudo-outcome are fitted on the first, and
+//! $\eta_0$ on the controls of the second. The models that enter $\phi$ are
 //! fitted on all the training units. [`cross_fit_folds`](crate::engine::cross_fit_folds) gives the
-//! folds and halves. Without cross-fitting every model, `eta0` included, is
+//! folds and halves. Without cross-fitting every model, $\eta_0$ included, is
 //! fitted on all units, as in the authors' simulations.
 //!
 //! [`MissingDid::fit_predictions`] takes the predictions of any learner
 //! instead, which is how random forests or other flexible models enter. For
 //! the inference to hold, each unit's predictions must come from models that
-//! were not fitted on that unit, by cross-fitting: split the units into `K`
+//! were not fitted on that unit, by cross-fitting: split the units into $K$
 //! folds, fit every model on the other folds, predict for the fold, and pass
 //! the out-of-fold predictions of all units. Under `MarXY1` the nested
 //! regression needs its own split within the training folds, as above. The
@@ -129,11 +130,12 @@
 //!
 //! # Variance
 //!
-//! The influence function returned is `phi_i` with `E[A]` replaced by the
-//! share treated, which sums to zero over the units at the estimate, as an
-//! [`Influence`] keyed by row under [`ClusterRule::NoSmallSample`]. The
-//! standard error is the standard deviation of the `phi_i` (divisor `n`)
-//! over `sqrt(n)`, the paper's `V[phi] / n`. With clusters it is the norm of
+//! The influence function returned is $\phi_i$ with $\mathbb{E}[A]$ replaced
+//! by the share treated, which sums to zero over the units at the estimate,
+//! as an [`Influence`] keyed by row under [`ClusterRule::NoSmallSample`]. The
+//! standard error is the standard deviation of the $\phi_i$ (divisor $n$)
+//! over $\sqrt{n}$, the square root of the paper's
+//! $\operatorname{Var}(\phi) / n$. With clusters it is the norm of
 //! the cluster sums of [`did_cluster_sums`](crate::engine::did_cluster_sums), as for
 //! the other estimators of the crate, and [`Influence::variance`] with the
 //! same clusters gives it to rounding. The variance takes the nuisance
@@ -142,15 +144,17 @@
 //! correctly specified. With parametric models fitted on the same data and
 //! only some of them right, the estimate stays consistent where the paper's
 //! multiple robustness says so, but this variance does not account for the
-//! estimation of the wrong models. The interval is `theta +- z se`.
+//! estimation of the wrong models. The interval is $\hat\theta \pm z
+//! \thinspace \mathrm{se}$.
 //!
 //! # Edge cases
 //!
-//! A propensity outside `(0, 1)` for a control, or a `gamma` outside
-//! `(gamma_floor, 1]` for a unit with `Y0` observed, is an error: the
-//! weights `1 / (1 - pi)` and `1 / gamma` are not trimmed or clipped unless
+//! A propensity outside $(0, 1)$ for a control, or a $\gamma$ outside
+//! $(\gamma_{\text{floor}}, 1]$ ([`MissingDid::gamma_floor`]) for a unit with $Y_0$
+//! observed, is an error: the weights $1 / (1 - \pi)$ and $1 / \gamma$ are
+//! not trimmed or clipped unless
 //! [`MissingDid::propensity_rule`] truncates the propensities. [`MissingDidFit`] reports the ranges of both where they enter, so
-//! that overlap can be judged. An arm without units, an arm without any `Y0`
+//! that overlap can be judged. An arm without units, an arm without any $Y_0$
 //! observed, values that are not finite, and inputs of different lengths are
 //! errors.
 //!
@@ -160,7 +164,7 @@
 //! `dgp.py`) computes the same estimator, with three differences, where this
 //! module follows the paper. It regresses the nested pseudo-outcome on the
 //! covariates of all units rather than of the controls, which is a different
-//! function when the treatment shifts `Y1` and matters when the propensity
+//! function when the treatment shifts $Y_1$ and matters when the propensity
 //! model is wrong. It clips the fitted propensity and `gamma` to
 //! `[0.01, 0.99]`, which changes the estimand where it binds; here they are
 //! used as fitted and refused at the caller's limits. Its simulations fit
@@ -204,11 +208,11 @@ use crate::methods::bind::{Arms, BoundTwoPeriods, TwoPeriodRoles, required};
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum MissingAssumption {
-    /// Whether `Y0` is observed depends on the covariates and the treatment,
+    /// Whether $Y_0$ is observed depends on the covariates and the treatment,
     /// the default.
     #[default]
     MarX,
-    /// Whether `Y0` is observed depends on the covariates, the treatment and
+    /// Whether $Y_0$ is observed depends on the covariates, the treatment and
     /// the post-treatment outcome.
     MarXY1,
 }
@@ -217,18 +221,19 @@ pub enum MissingAssumption {
 /// covariates of [`MissingData`], which on a table are the columns of the
 /// design of [`MissingDid::terms`] in order. Every model also has an intercept, and
 /// under [`MissingAssumption::MarXY1`] the missingness model and the
-/// regression of `Y0` also have `Y1`. `None`, the default for every model,
+/// regression of $Y_0$ also have $Y_1$. `None`, the default for every model,
 /// is every covariate; `Some(vec![])` is the intercept alone.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct NuisanceModels {
-    /// The propensity score `pi(x)`.
+    /// The propensity score $\pi(x)$.
     pub propensity: Option<Vec<usize>>,
-    /// The probability `gamma` that `Y0` is observed, one model per arm.
+    /// The probability $\gamma$ that $Y_0$ is observed, one model per arm.
     pub missingness: Option<Vec<usize>>,
-    /// The outcome regressions `mu0(., 1)`, `mu1(., 0)` and `mu0(., 0)`.
+    /// The outcome regressions $\mu_0(\cdot, 1)$, $\mu_1(\cdot, 0)$ and
+    /// $\mu_0(\cdot, 0)$.
     pub outcome: Option<Vec<usize>>,
-    /// The nested regression `eta0`, used under
+    /// The nested regression $\eta_0$, used under
     /// [`MissingAssumption::MarXY1`] only.
     pub nested: Option<Vec<usize>>,
 }
@@ -241,9 +246,9 @@ pub use crate::methods::CrossFitting;
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum NestedOutcome {
-    /// The fitted `mu0(X, Y1, 0)`.
+    /// The fitted $\mu_0(X, Y_1, 0)$.
     Plain,
-    /// `mu0(X, Y1, 0) + R0 (Y0 - mu0(X, Y1, 0)) / gamma(X, Y1, 0)`.
+    /// $\mu_0(X, Y_1, 0) + R_0 \bigl(Y_0 - \mu_0(X, Y_1, 0)\bigr) / \gamma(X, Y_1, 0)$.
     #[default]
     Augmented,
 }
@@ -274,13 +279,13 @@ epistat_core::spec! {
             models / get_models: NuisanceModels = NuisanceModels::default(), r _;
             /// The level of the confidence interval.
             level / get_level: Level = Level::P95, r _;
-            /// A `gamma` at or below this, for a unit whose `Y0` is
-            /// observed, is an error. By default 0: any positive `gamma` is
+            /// A $\gamma$ at or below this, for a unit whose $Y_0$ is
+            /// observed, is an error. By default 0: any positive $\gamma$ is
             /// accepted.
             gamma_floor / get_gamma_floor: f64 = 0.0, r _;
             /// What is done with the controls' propensities before they
             /// enter the estimate. [`PropensityRule::None`], the default,
-            /// uses them as they are and refuses one outside `(0, 1)`;
+            /// uses them as they are and refuses one outside $(0, 1)$;
             /// [`PropensityRule::Truncate`] moves each into its bounds;
             /// [`PropensityRule::Trim`] is refused, since removing units
             /// changes the sample the influence function is indexed by.
@@ -398,7 +403,7 @@ impl MissingDid {
     /// - [`Error::Input`] for options that are invalid, and a model column
     ///   outside the covariates.
     /// - [`Error::NoTreated`] and [`Error::NoComparison`] for an arm without
-    ///   units, and [`Error::NoObservedPre`] for an arm without `Y0`.
+    ///   units, and [`Error::NoObservedPre`] for an arm without $Y_0$.
     /// - [`Error::ConstantCovariate`] for a model covariate that does not
     ///   vary.
     /// - [`Error::NuisanceFit`] for a nuisance model that cannot be fitted,
@@ -420,25 +425,27 @@ impl MissingDid {
     ///
     /// For the standard error to hold, the predictions of a unit must come
     /// from models that did not see it. With folds from [`cross_fit_folds`](crate::engine::cross_fit_folds)
-    /// (or any other split into `K` folds), for each fold `k`:
+    /// (or any other split into $K$ folds), for each fold $k$:
     ///
-    /// ```text
-    /// train = units not in fold k
-    /// pi            classifier of A on X, fitted on train
-    /// gamma(., 1)   classifier of R0 on X (and Y1 under MarXY1), on the treated of train
-    /// gamma(., 0)   the same on the controls of train
-    /// mu0(., 1)     regression of Y0 on X (and Y1 under MarXY1), on the treated of train with Y0
-    /// mu1(., 0)     regression of Y1 on X, on the controls of train
-    /// mu0(., 0)     regression of Y0 on X (and Y1 under MarXY1), on the controls of train with Y0
-    /// predict all six for the units of fold k
-    /// ```
+    /// - `train` is the units not in fold $k$;
+    /// - $\pi$: a classifier of $A$ on $X$, fitted on `train`;
+    /// - $\gamma(\cdot, 1)$: a classifier of $R_0$ on $X$ (and $Y_1$ under
+    ///   `MarXY1`), on the treated of `train`;
+    /// - $\gamma(\cdot, 0)$: the same on the controls of `train`;
+    /// - $\mu_0(\cdot, 1)$: a regression of $Y_0$ on $X$ (and $Y_1$ under
+    ///   `MarXY1`), on the treated of `train` with $Y_0$;
+    /// - $\mu_1(\cdot, 0)$: a regression of $Y_1$ on $X$, on the controls of
+    ///   `train`;
+    /// - $\mu_0(\cdot, 0)$: a regression of $Y_0$ on $X$ (and $Y_1$ under
+    ///   `MarXY1`), on the controls of `train` with $Y_0$;
+    /// - all six predict for the units of fold $k$.
     ///
     /// Under MarXY1 the nested regression comes from the two halves of
-    /// `train` given by `nested_half`: fit `mu0(., Y1, 0)` and
-    /// `gamma(., Y1, 0)` again on the first half, form the pseudo-outcome
-    /// `m + R0 (Y0 - m) / g` (or `m`) with their predictions for the
-    /// controls of the second half, regress it on `X` among those controls,
-    /// and predict for fold `k`.
+    /// `train` given by `nested_half`: fit $\mu_0(\cdot, Y_1, 0)$ and
+    /// $\gamma(\cdot, Y_1, 0)$ again on the first half, form the pseudo-outcome
+    /// $m + R_0 (Y_0 - m) / g$ (or $m$) with their predictions $m$ and $g$ for
+    /// the controls of the second half, regress it on $X$ among those
+    /// controls, and predict for fold $k$.
     ///
     /// Probabilities from a classifier such as a random forest can be
     /// exactly 0 or 1, which is an error here where they enter. Clipping
@@ -472,19 +479,19 @@ impl MissingDid {
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 pub struct MissingNuisance {
-    /// `pi(X)`.
+    /// $\pi(X)$.
     pub propensity: Vec<f64>,
-    /// `gamma(X, 1)` or `gamma(X, Y1, 1)`.
+    /// $\gamma(X, 1)$ or $\gamma(X, Y_1, 1)$.
     pub gamma_treated: Vec<f64>,
-    /// `gamma(X, 0)` or `gamma(X, Y1, 0)`.
+    /// $\gamma(X, 0)$ or $\gamma(X, Y_1, 0)$.
     pub gamma_control: Vec<f64>,
-    /// `mu0(X, 1)` or `mu0(X, Y1, 1)`.
+    /// $\mu_0(X, 1)$ or $\mu_0(X, Y_1, 1)$.
     pub pre_treated: Vec<f64>,
-    /// `mu1(X, 0)`.
+    /// $\mu_1(X, 0)$.
     pub post_control: Vec<f64>,
-    /// `mu0(X, 0)` or `mu0(X, Y1, 0)`.
+    /// $\mu_0(X, 0)$ or $\mu_0(X, Y_1, 0)$.
     pub pre_control: Vec<f64>,
-    /// `eta0(X)`, under `MarXY1`.
+    /// $\eta_0(X)$, under `MarXY1`.
     pub nested_control: Option<Vec<f64>>,
 }
 
@@ -516,7 +523,7 @@ impl MissingDidFit {
         &self.estimate
     }
 
-    /// `phi_i` of every unit on the per-unit scale, keyed by row, under
+    /// $\phi_i$ of every unit on the per-unit scale, keyed by row, under
     /// [`ClusterRule::NoSmallSample`], the rule of the standard error: its
     /// variance with the clusters of the data (or none) gives the standard
     /// error to rounding. See the module documentation.
@@ -537,13 +544,13 @@ impl MissingDidFit {
         self.n_control
     }
 
-    /// The number of treated units with `Y0` observed.
+    /// The number of treated units with $Y_0$ observed.
     #[must_use]
     pub const fn observed_pre_treated(&self) -> usize {
         self.observed_pre_treated
     }
 
-    /// The number of controls with `Y0` observed.
+    /// The number of controls with $Y_0$ observed.
     #[must_use]
     pub const fn observed_pre_control(&self) -> usize {
         self.observed_pre_control
@@ -555,15 +562,15 @@ impl MissingDidFit {
         self.propensity_range
     }
 
-    /// The smallest and largest `gamma` among the treated with `Y0`
-    /// observed, `None` when no treated unit has `Y0`.
+    /// The smallest and largest `gamma` among the treated with $Y_0$
+    /// observed, `None` when no treated unit has $Y_0$.
     #[must_use]
     pub const fn gamma_treated_range(&self) -> Option<(f64, f64)> {
         self.gamma_treated_range
     }
 
-    /// The smallest and largest `gamma` among the controls with `Y0`
-    /// observed, `None` when no control has `Y0`.
+    /// The smallest and largest `gamma` among the controls with $Y_0$
+    /// observed, `None` when no control has $Y_0$.
     #[must_use]
     pub const fn gamma_control_range(&self) -> Option<(f64, f64)> {
         self.gamma_control_range

@@ -158,7 +158,7 @@ fn design(
     Ok(Design { data, cols })
 }
 
-/// Solves `G beta = b` for the Gram matrix of a fit, refusing a pivot that
+/// Solves $G \beta = b$ for the Gram matrix $G$ of a fit, refusing a pivot that
 /// marks a collinear column.
 fn solve(
     gram: &epistat_linalg::Mat<f64>,
@@ -209,9 +209,10 @@ fn least_squares(
     solve(&gram, &b, model)
 }
 
-/// The linear predictor `eta` and `exp(-|eta|)` of the units of `fit_rows`
-/// at `beta`, written into `eta` and `damped`, and the log-likelihood
-/// `sum y eta - log(1 + exp(eta))` over those units.
+/// The linear predictor $\eta$ and $\exp(-\lvert \eta \rvert)$ of the units
+/// of `fit_rows` at `beta`, written into `eta` and `damped`, and the
+/// log-likelihood $\sum_i \bigl( y_i \eta_i - \log(1 + e^{\eta_i}) \bigr)$ over
+/// those units.
 fn evaluate(
     design: &Design,
     y: &[f64],
@@ -534,8 +535,8 @@ fn and(a: &[bool], b: impl Fn(usize) -> bool) -> Vec<bool> {
     a.iter().enumerate().map(|(i, &x)| x && b(i)).collect()
 }
 
-/// `gamma` of one arm on the units of `eval`: 1 when every unit of the arm
-/// among `train` has `Y0`, otherwise the logistic fit.
+/// $\gamma$ of one arm on the units of `eval`: 1 when every unit of the arm
+/// among `train` has $Y_0$, otherwise the logistic fit.
 fn missingness(
     roles: &Roles,
     design: &Design,
