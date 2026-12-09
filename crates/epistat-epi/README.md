@@ -25,7 +25,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         unexposed_events: 12.0,
         unexposed_time: 1_500.0,
     };
-    let rr = rates::rate_ratio(&table, Level::P95)?.expect("events in both groups");
+    let rr = rates::rate_ratio(&table, Level::P95)?;
     println!("rate ratio {:.2}", rr.estimate);
     Ok(())
 }

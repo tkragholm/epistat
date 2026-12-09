@@ -50,16 +50,23 @@
 //! statistic is accumulated per stratum as
 //! `2 sum_g [ O_g (eta_g - a_0) - (mu_g - E_g e^{a_0}) ]`, which does not cancel.
 //!
-//! The excess absolute risk is `(O - E) / time * per`.
+//! The excess absolute risk is `(O - E) / time` times the multiplier of a
+//! [`Per`] for the unit of the person-time.
+//!
+//! The observed and expected counts are named fields of
+//! [`ObservedExpected`], and the counts of strata of [`SirStrata`], so the two
+//! cannot be swapped.
 //!
 //! # Undefined values
 //!
-//! With `E = 0` there is no estimate. With `O = 0` and `E > 0` the ratio is
-//! 0 and the lower limit is 0, except with the Wald interval, which is then
-//! `None`. A stratum with `E = 0` in a test over
-//! strata is an error, since its ratio is undefined and dropping it would
-//! change the question. The test of trend is `None` when the scores are equal
-//! or the maximum likelihood estimate of the slope does not exist.
+//! With `E = 0` there is no ratio, and [`sir`] is the error
+//! [`Error::ZeroExpected`]. With `O = 0` and `E > 0` the ratio is 0 and the
+//! lower limit is 0, except with the Wald interval, which is then `None`. A
+//! stratum with `E = 0` in a test over strata is the same error, since its
+//! ratio is undefined and dropping it would change the question. A test over
+//! fewer than two strata, a test of trend with equal scores or with no
+//! maximum likelihood estimate of the slope, and an excess risk over no
+//! person-time are [`Error::Undefined`].
 //!
 //! # Accuracy
 //!
@@ -79,12 +86,12 @@
 //! 3. Byar's approximation is given in Breslow and Day \[1\], section 2.5.
 
 use crate::Error;
-use crate::error::{count, finite_number};
+use crate::error::{count, undefined};
 use std::fmt;
 
 use crate::exact::poisson_two_sided;
 use crate::limits::interval;
-use epistat_core::{Estimate, Level, Scale, Test, check};
+use epistat_core::{Estimate, Level, Per, Scale, Test, TimeUnit, check};
 use epistat_stats::dist::chi_square::sf as chi_square_sf;
 use epistat_stats::dist::normal;
 use epistat_stats::dist::poisson::{self, Method};
@@ -110,6 +117,25 @@ impl fmt::Display for SirError {
 
 impl std::error::Error for SirError {}
 
+/// The observed and the expected events of a cohort or one stratum. The
+/// observed count may be fractional, as when it is a sum of weights.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ObservedExpected {
+    /// The events observed, `O`.
+    pub observed: f64,
+    /// The events expected at the reference rates, `E`.
+    pub expected: f64,
+}
+
+/// The observed and the expected events of each stratum, in the same order.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SirStrata<'a> {
+    /// The events observed in each stratum.
+    pub observed: &'a [f64],
+    /// The events expected in each stratum.
+    pub expected: &'a [f64],
+}
+
 /// How the interval of an SIR is found.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SirInterval {
@@ -128,27 +154,33 @@ fn check_count(observed: f64, expected: f64, row: Option<usize>) -> Result<(), E
     count("expected", expected, row)
 }
 
-/// The SIR `observed / expected` with the interval `method` at `level` and
-/// the exact two-sided p-value that the ratio is 1, `None` without expected
-/// events.
+/// The SIR `observed / expected` of `events` with the interval `method` at
+/// `level` and the exact two-sided p-value that the ratio is 1.
 ///
-/// The observed count may be fractional, as when it is a sum of weights, but
-/// then it has no exact p-value. With [`SirInterval::Wald`] the estimate is on
-/// [`Scale::Log`] with the standard error `1 / sqrt(O)` of `ln SIR`; the other
-/// intervals have no standard error.
+/// A fractional observed count has no exact p-value. With
+/// [`SirInterval::Wald`] the estimate is on [`Scale::Log`] with the standard
+/// error `1 / sqrt(O)` of `ln SIR`; the other intervals have no standard
+/// error.
+///
+/// ```
+/// use epistat_core::Level;
+/// use epistat_epi::sir::{ObservedExpected, SirInterval, sir};
+///
+/// let events = ObservedExpected { observed: 30.0, expected: 20.0 };
+/// let ratio = sir(events, Level::P95, SirInterval::Exact)?;
+/// assert!((ratio.estimate - 1.5).abs() < 1e-12);
+/// # Ok::<(), epistat_epi::Error>(())
+/// ```
 ///
 /// # Errors
 ///
-/// [`crate::Error`] for a negative or non-finite count.
-pub fn sir(
-    observed: f64,
-    expected: f64,
-    level: Level,
-    method: SirInterval,
-) -> Result<Option<Estimate>, Error> {
+/// [`crate::Error`] for a negative or non-finite count, and
+/// [`Error::ZeroExpected`] without expected events.
+pub fn sir(events: ObservedExpected, level: Level, method: SirInterval) -> Result<Estimate, Error> {
+    let ObservedExpected { observed, expected } = events;
     check_count(observed, expected, None)?;
     if expected == 0.0 {
-        return Ok(None);
+        return Err(SirError::ZeroExpected.into());
     }
     let ratio = observed / expected;
     let (lower, upper) = match method {
@@ -184,13 +216,13 @@ pub fn sir(
     let estimate = Estimate::point(ratio)
         .with_interval(interval(lower, upper, level))
         .with_p_value(p_value);
-    Ok(Some(match method {
+    Ok(match method {
         SirInterval::Wald if observed > 0.0 => estimate
             .with_se(Some(1.0 / observed.sqrt()))
             .with_scale(Scale::Log),
         SirInterval::Wald => estimate.with_scale(Scale::Log),
         _ => estimate,
-    }))
+    })
 }
 
 /// The mean `mu` with `2 [ o ln(o / mu) - o + mu ] = c` above or below `o`.
@@ -243,7 +275,8 @@ fn profile_limit(o: f64, c: f64, upper: bool) -> f64 {
     x
 }
 
-fn check_strata(observed: &[f64], expected: &[f64]) -> Result<(), Error> {
+fn check_strata(strata: SirStrata<'_>) -> Result<(&[f64], &[f64]), Error> {
+    let SirStrata { observed, expected } = strata;
     check::same_length("expected", observed.len(), expected.len())?;
     for (row, (&o, &e)) in observed.iter().zip(expected).enumerate() {
         check_count(o, e, Some(row))?;
@@ -251,7 +284,10 @@ fn check_strata(observed: &[f64], expected: &[f64]) -> Result<(), Error> {
             return Err(SirError::ZeroExpected.into());
         }
     }
-    Ok(())
+    if observed.len() < 2 {
+        return Err(undefined("the test over strata", "it needs at least two strata"));
+    }
+    Ok((observed, expected))
 }
 
 /// A likelihood ratio statistic on `df` degrees of freedom with its
@@ -263,17 +299,15 @@ fn chi_square(statistic: f64, df: usize) -> Test {
 }
 
 /// The likelihood ratio test that the SIRs of the strata are equal, on one
-/// degree of freedom less than the strata. `None` with fewer than two strata.
+/// degree of freedom less than the strata.
 ///
 /// # Errors
 ///
 /// [`crate::Error`] for slices of different length, a negative or non-finite
-/// count, or a stratum with no expected events.
-pub fn sir_homogeneity(observed: &[f64], expected: &[f64]) -> Result<Option<Test>, Error> {
-    check_strata(observed, expected)?;
-    if observed.len() < 2 {
-        return Ok(None);
-    }
+/// count, or a stratum with no expected events, and [`Error::Undefined`]
+/// for fewer than two strata.
+pub fn sir_homogeneity(strata: SirStrata<'_>) -> Result<Test, Error> {
+    let (observed, expected) = check_strata(strata)?;
     let pooled = compensated(observed.iter().copied()) / compensated(expected.iter().copied());
     let statistic = 2.0
         * compensated(observed.iter().zip(expected).map(|(&o, &e)| {
@@ -281,34 +315,34 @@ pub fn sir_homogeneity(observed: &[f64], expected: &[f64]) -> Result<Option<Test
             let log_part = if o > 0.0 { o * (o / fitted).ln() } else { 0.0 };
             log_part - (o - fitted)
         }));
-    Ok(Some(chi_square(statistic.max(0.0), observed.len() - 1)))
+    Ok(chi_square(statistic.max(0.0), observed.len() - 1))
 }
 
 /// The likelihood ratio test of a trend in the log SIR against the numeric
-/// `score` of each stratum, on 1 degree of freedom. `None` with fewer than two
-/// strata, equal scores, or a slope that has no finite maximum likelihood
-/// estimate.
+/// `score` of each stratum, on 1 degree of freedom.
 ///
 /// # Errors
 ///
 /// [`crate::Error`] for slices of different length, a negative or non-finite
-/// count, a stratum with no expected events, or a score that is not finite.
+/// count, a stratum with no expected events, or a score that is not finite,
+/// and [`Error::Undefined`] for fewer than two strata, equal scores, or a
+/// slope that has no finite maximum likelihood estimate.
 #[expect(
     clippy::float_cmp,
     reason = "equal scores give a model without a slope"
 )]
-pub fn sir_trend(observed: &[f64], expected: &[f64], score: &[f64]) -> Result<Option<Test>, Error> {
-    check_strata(observed, expected)?;
+pub fn sir_trend(strata: SirStrata<'_>, score: &[f64]) -> Result<Test, Error> {
+    let (observed, expected) = check_strata(strata)?;
     check::same_length("score", observed.len(), score.len())?;
     check::finite("score", score)?;
-    let k = observed.len();
-    if k < 2 || score.iter().all(|&s| s == score[0]) {
-        return Ok(None);
+    let no_slope = undefined("the test of trend", "the slope has no finite estimate");
+    if score.iter().all(|&s| s == score[0]) {
+        return Err(undefined("the test of trend", "the scores are equal"));
     }
     let total_o = compensated(observed.iter().copied());
     let total_e = compensated(expected.iter().copied());
     if total_o == 0.0 {
-        return Ok(Some(chi_square(0.0, 1)));
+        return Ok(chi_square(0.0, 1));
     }
     let weight_sum = compensated(expected.iter().copied());
     let centre = compensated(expected.iter().zip(score).map(|(&e, &s)| e * s)) / weight_sum;
@@ -341,7 +375,7 @@ pub fn sir_trend(observed: &[f64], expected: &[f64], score: &[f64]) -> Result<Op
         }
         let det = s0 * s2 - s1 * s1;
         if !(det > 0.0 && det.is_finite()) {
-            return Ok(None);
+            return Err(no_slope);
         }
         let da = (s2 * ua - s1 * ub) / det;
         let db = (s0 * ub - s1 * ua) / det;
@@ -371,7 +405,7 @@ pub fn sir_trend(observed: &[f64], expected: &[f64], score: &[f64]) -> Result<Op
         }
     }
     if !converged || !b.is_finite() || b.abs() > 1e6 {
-        return Ok(None);
+        return Err(no_slope);
     }
     let null_fit = total_o / total_e;
     let statistic = 2.0
@@ -385,27 +419,40 @@ pub fn sir_trend(observed: &[f64], expected: &[f64], score: &[f64]) -> Result<Op
                     o * (eta - a0) - (e * eta.exp() - e * null_fit)
                 }),
         );
-    Ok(Some(chi_square(statistic.max(0.0), 1)))
+    Ok(chi_square(statistic.max(0.0), 1))
 }
 
-/// The excess absolute risk `(observed - expected) / time * per`, for example
-/// per 1000 person-years. `None` without person-time.
+/// The excess absolute risk `(observed - expected) / time` of `events` over
+/// the person-time `time`, given in `unit`, expressed `per` person-time, as
+/// per 1000 person-years.
+///
+/// ```
+/// use epistat_core::{Per, TimeUnit};
+/// use epistat_epi::sir::{ObservedExpected, excess_absolute_risk};
+///
+/// let events = ObservedExpected { observed: 12.0, expected: 7.0 };
+/// let ear = excess_absolute_risk(events, 2_500.0, TimeUnit::Years, Per::thousand_person_years())?;
+/// assert!((ear - 2.0).abs() < 1e-12);
+/// # Ok::<(), epistat_epi::Error>(())
+/// ```
 ///
 /// # Errors
 ///
-/// [`crate::Error`] for a negative or non-finite count or time, or a `per` that is
-/// not positive and finite.
+/// [`crate::Error`] for a negative or non-finite count or time, and
+/// [`Error::Undefined`] for no person-time.
 pub fn excess_absolute_risk(
-    observed: f64,
-    expected: f64,
+    events: ObservedExpected,
     time: f64,
-    per: f64,
-) -> Result<Option<f64>, Error> {
+    unit: TimeUnit,
+    per: Per,
+) -> Result<f64, Error> {
+    let ObservedExpected { observed, expected } = events;
     check_count(observed, expected, None)?;
     count("time", time, None)?;
-    finite_number("per", per)?;
-    check::positive("per", per)?;
-    Ok((time > 0.0).then(|| (observed - expected) / time * per))
+    if time == 0.0 {
+        return Err(undefined("the excess absolute risk", "there is no person-time"));
+    }
+    Ok((observed - expected) / time * per.multiplier(unit))
 }
 
 #[cfg(test)]

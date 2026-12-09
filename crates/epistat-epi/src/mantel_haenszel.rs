@@ -75,12 +75,13 @@
 //!
 //! # Undefined values
 //!
-//! A pooled estimate is `None` when it is undefined, which is when its
-//! numerator or denominator sum is 0: all `a d / n` or all `b c / n` for the
-//! odds ratio, no exposed or no unexposed cases for the risk and rate ratio, no
-//! stratum with both groups for a difference. A test is `None` with no cases or
-//! no non-cases, with zero variance, or with fewer than two strata for
-//! the Breslow-Day test.
+//! Input that leaves an estimate or a test undefined is the error
+//! [`Error::Undefined`]. A pooled estimate is undefined when its numerator or
+//! denominator sum is 0: all `a d / n` or all `b c / n` for the odds ratio,
+//! no exposed or no unexposed cases for the risk and rate ratio, no stratum
+//! with both groups for a difference. A test is undefined with no cases or
+//! no non-cases, with zero variance, or with fewer than two strata for the
+//! Breslow-Day test.
 //!
 //! # Accuracy
 //!
@@ -104,7 +105,7 @@
 //!    1985;72:91-95.
 
 use crate::Error;
-use crate::error::{columns, count};
+use crate::error::{columns, count, undefined};
 use std::fmt;
 
 use epistat_core::{Estimate, InputError, Level, Scale, check};
@@ -140,9 +141,8 @@ impl std::error::Error for MhError {}
 pub struct Pooled {
     /// The estimate, a ratio or a difference, with its Wald interval and the
     /// two-sided normal p-value of no effect. A ratio is on [`Scale::Log`]:
-    /// its standard error is that of the log ratio. `None` where the pooled
-    /// estimate is undefined.
-    pub estimate: Option<Estimate>,
+    /// its standard error is that of the log ratio.
+    pub estimate: Estimate,
     /// The number of strata that compare the two groups, those with persons or
     /// person-time in both.
     pub n_strata_used: usize,
@@ -197,11 +197,9 @@ fn total(values: impl Iterator<Item = f64>) -> f64 {
     compensated(values)
 }
 
-const fn undefined(n_strata_used: usize) -> Pooled {
-    Pooled {
-        estimate: None,
-        n_strata_used,
-    }
+/// The error of a pooled estimate whose numerator or denominator sum is 0.
+const fn no_pooled(what: &'static str) -> Error {
+    undefined(what, "a sum it divides by, or divides, is 0")
 }
 
 /// The Wald estimate of a ratio from the variance of its log: the interval
@@ -209,13 +207,11 @@ const fn undefined(n_strata_used: usize) -> Pooled {
 fn ratio_result(ratio: f64, variance: f64, level: Level, used: usize) -> Pooled {
     let log = wald_from_log(ratio.ln(), Some(variance.sqrt()), level);
     Pooled {
-        estimate: Some(
-            Estimate::point(ratio)
-                .with_se(log.se)
-                .with_interval(log.interval)
-                .with_p_value(log.p_value)
-                .with_scale(Scale::Log),
-        ),
+        estimate: Estimate::point(ratio)
+            .with_se(log.se)
+            .with_interval(log.interval)
+            .with_p_value(log.p_value)
+            .with_scale(Scale::Log),
         n_strata_used: used,
     }
 }
@@ -223,7 +219,7 @@ fn ratio_result(ratio: f64, variance: f64, level: Level, used: usize) -> Pooled 
 /// The Wald estimate of a difference from its variance.
 fn difference_result(difference: f64, variance: f64, level: Level, used: usize) -> Pooled {
     Pooled {
-        estimate: Some(wald(difference, Some(variance.sqrt()), level)),
+        estimate: wald(difference, Some(variance.sqrt()), level),
         n_strata_used: used,
     }
 }
@@ -251,7 +247,7 @@ fn used_strata(strata: &[PersonTime2]) -> usize {
 /// # Errors
 ///
 /// [`crate::Error`] for no strata, a negative or non-finite cell, or an
-/// empty stratum.
+/// empty stratum, and [`Error::Undefined`] when the estimate is.
 pub fn odds_ratio(tables: &[Counts2x2], level: Level) -> Result<Pooled, Error> {
     check_tables(tables)?;
     let used = used_tables(tables);
@@ -265,7 +261,7 @@ pub fn odds_ratio(tables: &[Counts2x2], level: Level) -> Result<Pooled, Error> {
     let r = total(tables.iter().map(r_i));
     let s = total(tables.iter().map(s_i));
     if r == 0.0 || s == 0.0 {
-        return Ok(undefined(used));
+        return Err(no_pooled("the pooled odds ratio"));
     }
     let variance = 0.5
         * (total(tables.iter().map(|t| p_i(t) * r_i(t))) / (r * r)
@@ -299,7 +295,7 @@ pub fn risk_ratio(tables: &[Counts2x2], level: Level) -> Result<Pooled, Error> {
     if total(tables.iter().map(|t| t.exposed_cases)) == 0.0
         || total(tables.iter().map(|t| t.unexposed_cases)) == 0.0
     {
-        return Ok(undefined(used));
+        return Err(no_pooled("the pooled risk ratio"));
     }
     let numerator = total(tables.iter().map(|t| {
         ((t.exposed_cases + t.exposed_noncases) / n(t))
@@ -333,7 +329,7 @@ pub fn rate_ratio(strata: &[PersonTime2], level: Level) -> Result<Pooled, Error>
     if total(strata.iter().map(|s| s.exposed_events)) == 0.0
         || total(strata.iter().map(|s| s.unexposed_events)) == 0.0
     {
-        return Ok(undefined(used));
+        return Err(no_pooled("the pooled rate ratio"));
     }
     let numerator = total(strata.iter().map(|s| {
         (s.exposed_time / tt(s))
@@ -359,7 +355,7 @@ pub fn risk_difference(tables: &[Counts2x2], level: Level) -> Result<Pooled, Err
         (t.exposed_cases + t.exposed_noncases) * ((t.unexposed_cases + t.unexposed_noncases) / n(t))
     }));
     if weight == 0.0 {
-        return Ok(undefined(used));
+        return Err(no_pooled("the pooled risk difference"));
     }
     let beta = total(tables.iter().map(|t| {
         t.exposed_cases * ((t.unexposed_cases + t.unexposed_noncases) / n(t))
@@ -396,7 +392,7 @@ pub fn rate_difference(strata: &[PersonTime2], level: Level) -> Result<Pooled, E
             .map(|s| (s.exposed_time / tt(s)) * s.unexposed_time),
     );
     if weight == 0.0 {
-        return Ok(undefined(used));
+        return Err(no_pooled("the pooled rate difference"));
     }
     let beta = total(strata.iter().map(|s| {
         (s.exposed_events * s.unexposed_time - s.unexposed_events * s.exposed_time) / tt(s)
@@ -430,6 +426,16 @@ fn homogeneity_test(terms: &[(f64, f64)], kind: BreslowDay) -> Test {
         statistic = (statistic - sum_e * sum_e / sum_v).max(0.0);
     }
     chi_square_test(statistic, terms.len() - 1)
+}
+
+/// The error of a test over fewer than two informative strata.
+const fn too_few_strata() -> Error {
+    undefined("the test", "fewer than two strata carry information")
+}
+
+/// The error of a test statistic whose variance is 0.
+const fn no_variance() -> Error {
+    undefined("the test", "the variance of the statistic is 0")
 }
 
 fn chi_square_test(statistic: f64, df: usize) -> Test {
@@ -472,13 +478,13 @@ fn continuity_shift(delta: f64, continuity: Continuity) -> f64 {
 /// The Cochran-Mantel-Haenszel test of no association over the 2 x 2 tables,
 /// on 1 degree of freedom, with the continuity correction of
 /// `stats::mantelhaen.test` when `continuity` is [`Continuity::Yates`].
-/// `None` without cases or without non-cases, or with zero variance.
 ///
 /// # Errors
 ///
 /// [`crate::Error`] for no strata, a negative or non-finite cell, or an empty
-/// stratum.
-pub fn cmh_test(tables: &[Counts2x2], continuity: Continuity) -> Result<Option<Test>, Error> {
+/// stratum, and [`Error::Undefined`] without cases or without non-cases, or
+/// with zero variance.
+pub fn cmh_test(tables: &[Counts2x2], continuity: Continuity) -> Result<Test, Error> {
     check_tables(tables)?;
     let n = |t: &Counts2x2| {
         t.exposed_cases + t.exposed_noncases + t.unexposed_cases + t.unexposed_noncases
@@ -490,7 +496,7 @@ pub fn cmh_test(tables: &[Counts2x2], continuity: Continuity) -> Result<Option<T
             .map(|t| t.exposed_noncases + t.unexposed_noncases),
     );
     if cases == 0.0 || non_cases == 0.0 {
-        return Ok(None);
+        return Err(undefined("the test", "it needs cases and non-cases"));
     }
     let delta = total(tables.iter().map(|t| {
         t.exposed_cases
@@ -509,26 +515,25 @@ pub fn cmh_test(tables: &[Counts2x2], continuity: Continuity) -> Result<Option<T
         (n1 / n(t)) * (n0 / n(t)) * (m1 * (m0 / (n(t) - 1.0)))
     }));
     if variance == 0.0 {
-        return Ok(None);
+        return Err(no_variance());
     }
     let shifted = delta.abs() - continuity_shift(delta, continuity);
-    Ok(Some(chi_square_test(shifted * shifted / variance, 1)))
+    Ok(chi_square_test(shifted * shifted / variance, 1))
 }
 
 /// The Mantel-Haenszel test that the rate ratio is 1 over strata of events
 /// and person-time, on 1 degree of freedom, with the continuity correction
-/// of [`cmh_test`] when `continuity` is [`Continuity::Yates`]. `None` without
-/// events or with zero variance.
+/// of [`cmh_test`] when `continuity` is [`Continuity::Yates`].
 ///
 /// # Errors
 ///
 /// [`crate::Error`] for no strata, a negative or non-finite value, or an empty
-/// stratum.
-pub fn rate_ratio_test(strata: &[PersonTime2], continuity: Continuity) -> Result<Option<Test>, Error> {
+/// stratum, and [`Error::Undefined`] without events or with zero variance.
+pub fn rate_ratio_test(strata: &[PersonTime2], continuity: Continuity) -> Result<Test, Error> {
     check_strata(strata)?;
     let tt = |s: &PersonTime2| s.exposed_time + s.unexposed_time;
     if total(strata.iter().map(|s| s.exposed_events + s.unexposed_events)) == 0.0 {
-        return Ok(None);
+        return Err(undefined("the test", "there are no events"));
     }
     let delta = total(strata.iter().map(|s| {
         s.exposed_events - (s.exposed_events + s.unexposed_events) * (s.exposed_time / tt(s))
@@ -539,23 +544,23 @@ pub fn rate_ratio_test(strata: &[PersonTime2], continuity: Continuity) -> Result
             * (s.unexposed_time / tt(s))
     }));
     if variance == 0.0 {
-        return Ok(None);
+        return Err(no_variance());
     }
     let shifted = delta.abs() - continuity_shift(delta, continuity);
-    Ok(Some(chi_square_test(shifted * shifted / variance, 1)))
+    Ok(chi_square_test(shifted * shifted / variance, 1))
 }
 
 /// The Breslow-Day test that the odds ratio is the same in every stratum, or
 /// Tarone's corrected statistic when `statistic` is [`BreslowDay::Tarone`]. Only the strata with
 /// positive expected count, both margins positive and both arms non-empty enter, and the degrees of
-/// freedom are their number less one. `None` when the pooled odds ratio is
-/// undefined or fewer than two strata enter.
+/// freedom are their number less one.
 ///
 /// # Errors
 ///
 /// [`crate::Error`] for no strata, a negative or non-finite cell, or an empty
-/// stratum.
-pub fn breslow_day(tables: &[Counts2x2], statistic: BreslowDay) -> Result<Option<Test>, Error> {
+/// stratum, and [`Error::Undefined`] when the pooled odds ratio is undefined
+/// or fewer than two strata enter.
+pub fn breslow_day(tables: &[Counts2x2], statistic: BreslowDay) -> Result<Test, Error> {
     check_tables(tables)?;
     let n = |t: &Counts2x2| {
         t.exposed_cases + t.exposed_noncases + t.unexposed_cases + t.unexposed_noncases
@@ -571,7 +576,7 @@ pub fn breslow_day(tables: &[Counts2x2], statistic: BreslowDay) -> Result<Option
             .map(|t| (t.exposed_noncases / n(t)) * t.unexposed_cases),
     );
     if r == 0.0 || s == 0.0 {
-        return Ok(None);
+        return Err(no_pooled("the pooled odds ratio"));
     }
     let or = r / s;
     let mut terms = Vec::new();
@@ -596,9 +601,9 @@ pub fn breslow_day(tables: &[Counts2x2], statistic: BreslowDay) -> Result<Option
         terms.push((t.exposed_cases - n11, variance));
     }
     if terms.len() < 2 {
-        return Ok(None);
+        return Err(too_few_strata());
     }
-    Ok(Some(homogeneity_test(&terms, statistic)))
+    Ok(homogeneity_test(&terms, statistic))
 }
 
 /// The strata that say something about a common rate ratio, as
@@ -647,26 +652,22 @@ fn arm_probabilities(eta: f64) -> (f64, f64) {
 /// over the strata with person-time in both arms and at least one event, on
 /// one degree of freedom fewer than their number. Tarone's correction makes
 /// the statistic the score test at the conditional maximum likelihood
-/// estimate to first order, as it does for odds ratios. `None` when the
-/// Mantel-Haenszel ratio is 0 or undefined, or fewer than two strata enter.
+/// estimate to first order, as it does for odds ratios.
 ///
 /// # Errors
 ///
 /// [`crate::Error`] for no strata, a negative or non-finite value, events without
-/// person-time, or an empty stratum.
+/// person-time, or an empty stratum, and [`Error::Undefined`] when the
+/// Mantel-Haenszel ratio is 0 or undefined, or fewer than two strata enter.
 pub fn rate_ratio_breslow_day(
     strata: &[PersonTime2],
     statistic: BreslowDay,
-) -> Result<Option<Test>, Error> {
+) -> Result<Test, Error> {
     check_strata(strata)?;
-    let pooled = rate_ratio(strata, Level::default())?;
-    let Some(psi) = pooled
-        .estimate
-        .map(|r| r.estimate)
-        .filter(|&r| r > 0.0 && r.is_finite())
-    else {
-        return Ok(None);
-    };
+    let psi = rate_ratio(strata, Level::default())?.estimate.estimate;
+    if !(psi > 0.0 && psi.is_finite()) {
+        return Err(undefined("the test", "the pooled rate ratio is 0"));
+    }
     let ln_psi = psi.ln();
     let terms: Vec<(f64, f64)> = informative(strata)
         .into_iter()
@@ -676,9 +677,9 @@ pub fn rate_ratio_breslow_day(
         })
         .collect();
     if terms.len() < 2 {
-        return Ok(None);
+        return Err(too_few_strata());
     }
-    Ok(Some(homogeneity_test(&terms, statistic)))
+    Ok(homogeneity_test(&terms, statistic))
 }
 
 /// The likelihood ratio and Pearson tests that the rate ratio is the same in
@@ -719,31 +720,28 @@ pub struct RateHomogeneity {
 /// have the same likelihood ratio, and `X2` is the Pearson statistic of
 /// `glm(cbind(x1, x0) ~ 1, offset = log(t1 / t0), family = binomial)`.
 ///
-/// `None` when fewer than two strata enter, or when all their events are in
-/// one arm, so that the common ratio is 0 or infinite.
-///
 /// # Errors
 ///
 /// [`crate::Error`] for no strata, a negative or non-finite value, events without
-/// person-time, or an empty stratum.
-pub fn rate_ratio_homogeneity(strata: &[PersonTime2]) -> Result<Option<RateHomogeneity>, Error> {
+/// person-time, or an empty stratum, and [`Error::Undefined`] when fewer
+/// than two strata enter, or when all their events are in one arm, so that
+/// the common ratio is 0 or infinite.
+pub fn rate_ratio_homogeneity(strata: &[PersonTime2]) -> Result<RateHomogeneity, Error> {
     check_strata(strata)?;
     let cells = informative(strata);
     if cells.len() < 2 {
-        return Ok(None);
+        return Err(too_few_strata());
     }
     let exposed = total(cells.iter().map(|c| c.0));
     let unexposed = total(cells.iter().map(|c| c.1 - c.0));
+    let one_arm = undefined("the tests", "all events are in one arm");
     if exposed == 0.0 || unexposed == 0.0 {
-        return Ok(None);
+        return Err(one_arm);
     }
-    let Some(psi) = rate_ratio(strata, Level::default())?
-        .estimate
-        .map(|r| r.estimate)
-        .filter(|&r| r > 0.0)
-    else {
-        return Ok(None);
-    };
+    let psi = rate_ratio(strata, Level::default())?.estimate.estimate;
+    if !(psi > 0.0) {
+        return Err(one_arm);
+    }
     let log_likelihood = |beta: f64| {
         total(cells.iter().map(|&(x1, n, offset)| {
             let (p, q) = arm_probabilities(beta + offset);
@@ -800,12 +798,12 @@ pub fn rate_ratio_homogeneity(strata: &[PersonTime2]) -> Result<Option<RateHomog
         let e = x1 - n * p;
         pearson.push(e * e / (n * p * q));
     }
-    Ok(Some(RateHomogeneity {
+    Ok(RateHomogeneity {
         ratio: beta.exp(),
         likelihood_ratio: chi_square_test(total(deviance.into_iter()).max(0.0), df),
         pearson: chi_square_test(total(pearson.into_iter()), df),
         iterations,
-    }))
+    })
 }
 
 /// Builds the 2 x 2 tables of strata from one record per person: the stratum

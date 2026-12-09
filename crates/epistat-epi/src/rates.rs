@@ -9,22 +9,21 @@
 //!
 //! # Rates per person-time
 //!
-//! Every function that returns a rate or a difference of rates takes `per`,
-//! the person-time the rate is expressed per: 1 for a rate per unit of
-//! person-time, 1000 for one per 1000. The estimate, its standard error and
-//! its interval are multiplied by it after they are formed, so a p-value does
-//! not depend on it. `per` multiplies and is not the `scale` of
-//! `survival::pyears`, which divides. A group's events and person-time are
-//! named fields of [`PersonTime`] and [`PersonTime2`], so the two cannot be
-//! swapped:
+//! Every function that returns a rate or a difference of rates takes a
+//! [`Per`], the person-time the rate is expressed per, such as
+//! [`Per::thousand_person_years`], and the [`TimeUnit`] of the person-time
+//! given. The estimate, its standard error and its interval are multiplied
+//! by [`Per::multiplier`] for that unit after they are formed, so a p-value
+//! does not depend on it. A group's events and person-time are named fields
+//! of [`PersonTime`] and [`PersonTime2`], so the two cannot be swapped:
 //!
 //! ```
-//! use epistat_core::Level;
+//! use epistat_core::{Level, Per, TimeUnit};
 //! use epistat_epi::rates::{crude_rate, rate_ratio};
 //! use epistat_epi::{PersonTime, PersonTime2};
 //!
-//! let rate = crude_rate(PersonTime { events: 12.0, time: 5_000.0 }, Level::P95, 1_000.0)?
-//!     .expect("person-time");
+//! let group = PersonTime { events: 12.0, time: 5_000.0 };
+//! let rate = crude_rate(group, Level::P95, Per::thousand_person_years(), TimeUnit::Years)?;
 //! assert!((rate.estimate - 2.4).abs() < 1e-12);
 //! let table = PersonTime2 {
 //!     exposed_events: 30.0,
@@ -32,7 +31,7 @@
 //!     unexposed_events: 12.0,
 //!     unexposed_time: 1_500.0,
 //! };
-//! let rr = rate_ratio(&table, Level::P95)?.expect("events in both groups");
+//! let rr = rate_ratio(&table, Level::P95)?;
 //! assert!((rr.estimate - 3.125).abs() < 1e-12);
 //! # Ok::<(), epistat_epi::Error>(())
 //! ```
@@ -117,13 +116,16 @@
 //!
 //! # Undefined values
 //!
-//! A rate over person-time 0 is `None`. A standardised rate is `None` when a
-//! stratum with a positive weight has no person-time, since a rate over the
-//! other strata would be a different standard, and so is a ratio or
-//! difference of two standardised rates when either is; a ratio is also `None`
-//! when the reference rate is 0. The rate ratio is `None` when
-//! the denominator has no events or either time is 0; with no events in the
-//! numerator the ratio is 0 and has no interval or p-value.
+//! Input that leaves the estimate undefined is the error
+//! [`Error::Undefined`]. A rate over person-time 0 is undefined. A
+//! standardised rate is undefined when a stratum with a positive weight has
+//! no person-time, since a rate over the other strata would be a different
+//! standard, and so is a ratio or difference of two standardised rates when
+//! either is; a ratio is also undefined when the reference rate is 0. The
+//! rate ratio is undefined when the denominator has no events or either time
+//! is 0; with no events in the numerator the ratio is 0 and has no interval
+//! or p-value. The exact test and ratio are undefined without events or with
+//! a time of 0.
 //!
 //! # Accuracy
 //!
@@ -149,13 +151,13 @@
 //!    standardized rates with sparse data. Commun Stat Theory Methods
 //!    1999;28:2141-2160.
 
-use crate::error::{columns, count, counts, finite_number};
+use crate::error::{columns, count, counts, undefined};
 use crate::{Error, PersonTime, PersonTime2};
 use std::fmt;
 
 use crate::exact::binomial_two_sided;
 use crate::limits::interval;
-use epistat_core::{Estimate, Interval, Level, Scale, check};
+use epistat_core::{Estimate, Interval, Level, Per, Scale, TimeUnit, check};
 use epistat_stats::dist::normal;
 use epistat_stats::dist::poisson::{self, Method};
 use epistat_stats::dist::{beta, chi_square, f};
@@ -210,12 +212,6 @@ fn check_time(what: &'static str, x: f64) -> Result<(), Error> {
     count(what, x, None)
 }
 
-/// A person-time multiplier that is finite and positive.
-fn check_per(per: f64) -> Result<(), Error> {
-    finite_number("per", per)?;
-    Ok(check::positive("per", per)?)
-}
-
 /// `estimate` with its point, standard error and limits multiplied by `per`,
 /// a rate per unit of person-time made one per `per`.
 fn per_time(estimate: Estimate, per: f64) -> Estimate {
@@ -229,28 +225,38 @@ fn per_time(estimate: Estimate, per: f64) -> Estimate {
     scaled
 }
 
-/// The rate `events / time` per `per` person-time with the exact Poisson
-/// interval at `level`, `None` without person-time. The estimate has no
-/// standard error or p-value.
+/// The rate `events / time` of `group`, its time in `unit`, expressed `per`
+/// person-time, with the exact Poisson interval at `level`. The estimate has
+/// no standard error or p-value.
 ///
 /// # Errors
 ///
-/// [`crate::Error`] for a negative or non-finite count or time, or a `per`
-/// that is not positive and finite.
-pub fn crude_rate(group: PersonTime, level: Level, per: f64) -> Result<Option<Estimate>, Error> {
+/// [`crate::Error`] for a negative or non-finite count or time, and
+/// [`Error::Undefined`] without person-time.
+pub fn crude_rate(group: PersonTime, level: Level, per: Per, unit: TimeUnit) -> Result<Estimate, Error> {
     let PersonTime { events, time } = group;
     check_count("events", events)?;
     check_time("time", time)?;
-    check_per(per)?;
     if time == 0.0 {
-        return Ok(None);
+        return Err(no_time("the rate"));
     }
     let ci =
         poisson::cipoisson(events, time, level, Method::Exact).map_err(|_| RateError::Events)?;
-    Ok(Some(per_time(
+    Ok(per_time(
         Estimate::point(events / time).with_interval(interval(ci.lower, ci.upper, level)),
-        per,
-    )))
+        per.multiplier(unit),
+    ))
+}
+
+/// The error of an estimate over no person-time.
+const fn no_time(what: &'static str) -> Error {
+    undefined(what, "there is no person-time")
+}
+
+/// The error of a standardised rate with a stratum of weight and no
+/// person-time.
+const fn unstandardised(what: &'static str) -> Error {
+    undefined(what, "a stratum with a positive weight has no person-time")
 }
 
 /// The sums of one group standardised to a set of weights, over the strata
@@ -316,23 +322,24 @@ fn standardise(events: &[f64], time: &[f64], weights: &[f64]) -> Result<Option<P
     }))
 }
 
-/// The rate of `group` standardised to `weights`, per `per` person-time, with
-/// its variance and the gamma interval of Fay and Feuer at `level`. The
-/// weights are scaled to sum to 1. `None` when a stratum with a positive
-/// weight has no person-time.
+/// The rate of `group` standardised to `weights`, its time in `unit`,
+/// expressed `per` person-time, with its variance and the gamma interval of
+/// Fay and Feuer at `level`. The weights are scaled to sum to 1.
 ///
 /// # Errors
 ///
 /// [`crate::Error`] for columns of different length or no strata, a negative
-/// or non-finite count, time or weight, weights that sum to 0, or a `per`
-/// that is not positive and finite.
+/// or non-finite count, time or weight, or weights that sum to 0, and
+/// [`Error::Undefined`] when a stratum with a positive weight has no
+/// person-time.
 pub fn direct_standardised(
     group: Strata<'_>,
     weights: &[f64],
     level: Level,
-    per: f64,
-) -> Result<Option<Standardised>, Error> {
-    check_per(per)?;
+    per: Per,
+    unit: TimeUnit,
+) -> Result<Standardised, Error> {
+    let per = per.multiplier(unit);
     let Some(Parts {
         rate,
         variance,
@@ -340,7 +347,7 @@ pub fn direct_standardised(
         ..
     }) = standardise(group.events, group.time, weights)?
     else {
-        return Ok(None);
+        return Err(unstandardised("the standardised rate"));
     };
     let a = level.lower_probability();
     let lower = if rate == 0.0 {
@@ -356,7 +363,7 @@ pub fn direct_standardised(
         2.0 * (shifted * shifted / v_up),
     ))
     .map(|q| q * v_up / (2.0 * shifted));
-    Ok(Some(Standardised {
+    Ok(Standardised {
         rate: per_time(
             Estimate::point(rate)
                 .with_se(Some(variance.sqrt()))
@@ -364,7 +371,7 @@ pub fn direct_standardised(
             per,
         ),
         variance: variance * per * per,
-    }))
+    })
 }
 
 /// The events and person-time of one group in each stratum of a standard.
@@ -374,6 +381,15 @@ pub struct Strata<'a> {
     pub events: &'a [f64],
     /// The person-time in each stratum.
     pub time: &'a [f64],
+}
+
+/// A group and its reference, each by stratum of the same standard.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct StrataPair<'a> {
+    /// The group compared, the numerator of a ratio.
+    pub group: Strata<'a>,
+    /// The reference, the denominator of a ratio.
+    pub reference: Strata<'a>,
 }
 
 /// The interval of the ratio of two directly standardised rates.
@@ -390,44 +406,46 @@ pub enum RatioInterval {
     Log,
 }
 
-/// The two groups standardised to the same weights, or `None` when either
-/// has a stratum with a positive weight and no person-time.
-fn standardise_pair(
-    group: Strata<'_>,
-    reference: Strata<'_>,
-    weights: &[f64],
-) -> Result<Option<(Parts, Parts)>, Error> {
-    let one = standardise(group.events, group.time, weights)?;
-    let zero = standardise(reference.events, reference.time, weights)?;
-    Ok(one.zip(zero))
-}
-
-/// The ratio of the rate of `group` to that of `reference`, both directly
-/// standardised to `weights`, with the interval `interval` at `level`.
-///
-/// The ratio is `None` when the reference rate is 0 or either rate is
-/// undefined, as in [`direct_standardised`]. A ratio of 0 has the lower limit
-/// 0 and, with [`RatioInterval::Log`], no upper limit. With
-/// [`RatioInterval::Log`] the estimate is on [`Scale::Log`], with the
-/// standard error of the log ratio and the Wald p-value on that scale; the F
-/// intervals have neither.
+/// The two groups standardised to the same weights.
 ///
 /// # Errors
 ///
-/// [`crate::Error`] as for [`direct_standardised`], for either group.
+/// As [`standardise`], and [`Error::Undefined`] for `what` when either group
+/// has a stratum with a positive weight and no person-time.
+fn standardise_pair(
+    groups: StrataPair<'_>,
+    weights: &[f64],
+    what: &'static str,
+) -> Result<(Parts, Parts), Error> {
+    let StrataPair { group, reference } = groups;
+    let one = standardise(group.events, group.time, weights)?;
+    let zero = standardise(reference.events, reference.time, weights)?;
+    one.zip(zero).ok_or(unstandardised(what))
+}
+
+/// The ratio of the rate of `groups.group` to that of `groups.reference`,
+/// both directly standardised to `weights`, with the interval `interval` at
+/// `level`.
+///
+/// A ratio of 0 has the lower limit 0 and, with [`RatioInterval::Log`], no
+/// upper limit. With [`RatioInterval::Log`] the estimate is on
+/// [`Scale::Log`], with the standard error of the log ratio and the Wald
+/// p-value on that scale; the F intervals have neither.
+///
+/// # Errors
+///
+/// [`crate::Error`] as for [`direct_standardised`], for either group, and
+/// [`Error::Undefined`] when the reference rate is 0.
 pub fn standardised_ratio(
-    group: Strata<'_>,
-    reference: Strata<'_>,
+    groups: StrataPair<'_>,
     weights: &[f64],
     level: Level,
     interval: RatioInterval,
-) -> Result<Option<Estimate>, Error> {
-    let Some((one, zero)) = standardise_pair(group, reference, weights)? else {
-        return Ok(None);
-    };
+) -> Result<Estimate, Error> {
+    let (one, zero) = standardise_pair(groups, weights, "the standardised ratio")?;
     let (r1, v1, r0, v0) = (one.rate, one.variance, zero.rate, zero.variance);
     if r0 == 0.0 {
-        return Ok(None);
+        return Err(undefined("the standardised ratio", "the reference rate is 0"));
     }
     let estimate = r1 / r0;
     let a = level.lower_probability();
@@ -438,7 +456,7 @@ pub fn standardised_ratio(
     let (lower, upper) = match interval {
         RatioInterval::Log => {
             if r1 == 0.0 {
-                return Ok(Some(Estimate::point(0.0).with_scale(Scale::Log)));
+                return Ok(Estimate::point(0.0).with_scale(Scale::Log));
             }
             let w = wald(
                 estimate.ln(),
@@ -446,9 +464,9 @@ pub fn standardised_ratio(
                 level,
                 Scale::Log,
             );
-            return Ok(Some(Estimate::new(
+            return Ok(Estimate::new(
                 estimate, w.se, w.interval, w.p_value, w.scale,
-            )));
+            ));
         }
         RatioInterval::F => {
             let (s1, u1) = (r1 + one.w_max, v1 + one.w_max * one.w_max);
@@ -473,44 +491,33 @@ pub fn standardised_ratio(
             (lower, upper)
         }
     };
-    Ok(Some(
-        Estimate::point(estimate).with_interval(self::interval(lower, upper, level)),
-    ))
+    Ok(Estimate::point(estimate).with_interval(self::interval(lower, upper, level)))
 }
 
-/// The difference of the rate of `group` and that of `reference`, both
-/// directly standardised to `weights`, per `per` person-time, with the
-/// normal interval and p-value at `level` from the variance `V1 + V0`.
-///
-/// The difference is `None` when either rate is undefined, and its interval
-/// and p-value are `None` when both variances are 0.
+/// The difference of the rate of `groups.group` and that of
+/// `groups.reference`, both directly standardised to `weights`, their time in
+/// `unit`, expressed `per` person-time, with the normal interval and p-value
+/// at `level` from the variance `V1 + V0`. The interval and p-value are
+/// `None` when both variances are 0.
 ///
 /// # Errors
 ///
 /// [`crate::Error`] as for [`direct_standardised`], for either group.
 pub fn standardised_difference(
-    group: Strata<'_>,
-    reference: Strata<'_>,
+    groups: StrataPair<'_>,
     weights: &[f64],
     level: Level,
-    per: f64,
-) -> Result<Option<Estimate>, Error> {
-    check_per(per)?;
-    let Some((one, zero)) = standardise_pair(group, reference, weights)? else {
-        return Ok(None);
-    };
+    per: Per,
+    unit: TimeUnit,
+) -> Result<Estimate, Error> {
+    let per = per.multiplier(unit);
+    let (one, zero) = standardise_pair(groups, weights, "the standardised difference")?;
     let difference = one.rate - zero.rate;
     let se = (one.variance + zero.variance).sqrt();
     if se == 0.0 {
-        return Ok(Some(per_time(
-            Estimate::point(difference).with_se(Some(se)),
-            per,
-        )));
+        return Ok(per_time(Estimate::point(difference).with_se(Some(se)), per));
     }
-    Ok(Some(per_time(
-        wald(difference, se, level, Scale::Identity),
-        per,
-    )))
+    Ok(per_time(wald(difference, se, level, Scale::Identity), per))
 }
 
 /// The exposed events and time and the unexposed events and time.
@@ -557,102 +564,99 @@ fn wald(estimate: f64, se: f64, level: Level, scale: Scale) -> Estimate {
 /// `e` the events and `t` the person-time of [`PersonTime2`], with the Wald
 /// interval and p-value on the log scale at `level`, on [`Scale::Log`].
 ///
-/// `None` when the denominator has no events or either time is 0. With no
-/// events in the numerator the ratio is 0 and has no standard error,
-/// interval or p-value.
-///
-/// # Errors
-///
-/// [`crate::Error`] for a negative or non-finite count or time.
-pub fn rate_ratio(table: &PersonTime2, level: Level) -> Result<Option<Estimate>, Error> {
-    let (e1, t1, e0, t0) = check_pair(table)?;
-    if t1 == 0.0 || t0 == 0.0 || e0 == 0.0 {
-        return Ok(None);
-    }
-    if e1 == 0.0 {
-        return Ok(Some(Estimate::point(0.0).with_scale(Scale::Log)));
-    }
-    let log_ratio = (e1 / t1).ln() - (e0 / t0).ln();
-    Ok(Some(wald(
-        log_ratio,
-        (1.0 / e1 + 1.0 / e0).sqrt(),
-        level,
-        Scale::Log,
-    )))
-}
-
-/// The rate difference `e1 / t1 - e0 / t0` of the exposed and the unexposed,
-/// per `per` person-time, with the normal interval and p-value at `level`.
-///
-/// `None` when either time is 0. Without events the difference is 0 and its
-/// interval and p-value are `None`.
-///
-/// # Errors
-///
-/// [`crate::Error`] for a negative or non-finite count or time, or a `per`
-/// that is not positive and finite.
-pub fn rate_difference(
-    table: &PersonTime2,
-    level: Level,
-    per: f64,
-) -> Result<Option<Estimate>, Error> {
-    let (e1, t1, e0, t0) = check_pair(table)?;
-    check_per(per)?;
-    if t1 == 0.0 || t0 == 0.0 {
-        return Ok(None);
-    }
-    let se = (e1 / (t1 * t1) + e0 / (t0 * t0)).sqrt();
-    let difference = e1 / t1 - e0 / t0;
-    if se == 0.0 {
-        return Ok(Some(per_time(
-            Estimate::point(difference).with_se(Some(se)),
-            per,
-        )));
-    }
-    Ok(Some(per_time(
-        wald(difference, se, level, Scale::Identity),
-        per,
-    )))
-}
-
-/// The two-sided p-value of the exact conditional test that the two rates
-/// of `table` are equal, as `stats::poisson.test(c(e1, e0), c(t1, t0))` with
-/// the exposed first. `None` when
-/// there are no events or a person-time is 0.
+/// With no events in the numerator the ratio is 0 and has no standard
+/// error, interval or p-value.
 ///
 /// # Errors
 ///
 /// [`crate::Error`] for a negative or non-finite count or time, and
-/// [`crate::Error`] for a count more than `1e-7` from an integer.
-pub fn rate_ratio_exact_test(table: &PersonTime2) -> Result<Option<f64>, Error> {
+/// [`Error::Undefined`] when the denominator has no events or either time
+/// is 0.
+pub fn rate_ratio(table: &PersonTime2, level: Level) -> Result<Estimate, Error> {
+    let (e1, t1, e0, t0) = check_pair(table)?;
+    if t1 == 0.0 || t0 == 0.0 {
+        return Err(no_time("the rate ratio"));
+    }
+    if e0 == 0.0 {
+        return Err(undefined("the rate ratio", "the unexposed have no events"));
+    }
+    if e1 == 0.0 {
+        return Ok(Estimate::point(0.0).with_scale(Scale::Log));
+    }
+    let log_ratio = (e1 / t1).ln() - (e0 / t0).ln();
+    Ok(wald(
+        log_ratio,
+        (1.0 / e1 + 1.0 / e0).sqrt(),
+        level,
+        Scale::Log,
+    ))
+}
+
+/// The rate difference `e1 / t1 - e0 / t0` of the exposed and the unexposed,
+/// their time in `unit`, expressed `per` person-time, with the normal
+/// interval and p-value at `level`. Without events the difference is 0 and
+/// its interval and p-value are `None`.
+///
+/// # Errors
+///
+/// [`crate::Error`] for a negative or non-finite count or time, and
+/// [`Error::Undefined`] when either time is 0.
+pub fn rate_difference(
+    table: &PersonTime2,
+    level: Level,
+    per: Per,
+    unit: TimeUnit,
+) -> Result<Estimate, Error> {
+    let (e1, t1, e0, t0) = check_pair(table)?;
+    let per = per.multiplier(unit);
+    if t1 == 0.0 || t0 == 0.0 {
+        return Err(no_time("the rate difference"));
+    }
+    let se = (e1 / (t1 * t1) + e0 / (t0 * t0)).sqrt();
+    let difference = e1 / t1 - e0 / t0;
+    if se == 0.0 {
+        return Ok(per_time(Estimate::point(difference).with_se(Some(se)), per));
+    }
+    Ok(per_time(wald(difference, se, level, Scale::Identity), per))
+}
+
+/// The two-sided p-value of the exact conditional test that the two rates
+/// of `table` are equal, as `stats::poisson.test(c(e1, e0), c(t1, t0))` with
+/// the exposed first.
+///
+/// # Errors
+///
+/// [`crate::Error`] for a negative or non-finite count or time, and for a
+/// count more than `1e-7` from an integer, and [`Error::Undefined`] when
+/// there are no events or a person-time is 0.
+pub fn rate_ratio_exact_test(table: &PersonTime2) -> Result<f64, Error> {
     let (e1, t1, e0, t0) = check_pair(table)?;
     let (x1, x0) = (e1.round(), e0.round());
     if (e1 - x1).abs() > 1e-7 || (e0 - x0).abs() > 1e-7 {
         return Err(RateError::NotInteger.into());
     }
-    if t1 == 0.0 || t0 == 0.0 || x1 + x0 == 0.0 {
-        return Ok(None);
+    if t1 == 0.0 || t0 == 0.0 {
+        return Err(no_time("the exact test of the rate ratio"));
     }
-    Ok(Some(binomial_two_sided(x1, x1 + x0, t1 / (t1 + t0))))
+    if x1 + x0 == 0.0 {
+        return Err(undefined("the exact test of the rate ratio", "there are no events"));
+    }
+    Ok(binomial_two_sided(x1, x1 + x0, t1 / (t1 + t0)))
 }
 
 /// The rate ratio `(e1 / t1) / (e0 / t0)` of the exposed to the unexposed
 /// with its exact conditional interval at `level` and the exact two-sided
 /// p-value of equal rates, as `stats::poisson.test(c(e1, e0), c(t1, t0))`.
 ///
-/// `None` when there are no events or a time is 0. With `e0 = 0` the
-/// estimate is infinite, as `poisson.test` reports it, and the interval has
-/// no upper limit. The lower limit of a ratio with `e1 = 0` is 0. The
-/// estimate has no standard error.
+/// With `e0 = 0` the estimate is infinite, as `poisson.test` reports it, and
+/// the interval has no upper limit. The lower limit of a ratio with `e1 = 0`
+/// is 0. The estimate has no standard error.
 ///
 /// # Errors
 ///
-/// [`crate::Error`] for a negative or non-finite count or time, and for a
-/// count more than `1e-7` from an integer.
-pub fn rate_ratio_exact(table: &PersonTime2, level: Level) -> Result<Option<Estimate>, Error> {
-    let Some(p_value) = rate_ratio_exact_test(table)? else {
-        return Ok(None);
-    };
+/// As [`rate_ratio_exact_test`].
+pub fn rate_ratio_exact(table: &PersonTime2, level: Level) -> Result<Estimate, Error> {
+    let p_value = rate_ratio_exact_test(table)?;
     let (e1, t1, e0, t0) = parts(table);
     let (x1, x0) = (e1.round(), e0.round());
     let to_ratio = |p: f64| p / (1.0 - p) * (t0 / t1);
@@ -671,11 +675,9 @@ pub fn rate_ratio_exact(table: &PersonTime2, level: Level) -> Result<Option<Esti
     } else {
         f64::INFINITY
     };
-    Ok(Some(
-        Estimate::point(estimate)
-            .with_interval(interval(lower, upper, level))
-            .with_p_value(Some(p_value)),
-    ))
+    Ok(Estimate::point(estimate)
+        .with_interval(interval(lower, upper, level))
+        .with_p_value(Some(p_value)))
 }
 
 #[cfg(test)]

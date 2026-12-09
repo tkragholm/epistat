@@ -38,6 +38,15 @@ pub enum Error {
         /// The rule they break.
         rule: &'static str,
     },
+    /// `fit.undefined`: the estimand is undefined for this input, as a rate
+    /// over no person-time or a ratio over no events in its reference.
+    #[error("{what} is undefined: {reason}")]
+    Undefined {
+        /// The estimand.
+        what: &'static str,
+        /// Why the input leaves it undefined.
+        reason: &'static str,
+    },
     /// `fit.undefined`: a table corrected for bias has a negative cell: the
     /// assumed bias parameters are incompatible with the observed table.
     #[error("the parameters give a negative cell in the corrected table")]
@@ -77,7 +86,8 @@ impl Classify for Error {
             Self::Refused(refusal) => refusal.code(),
             Self::Invalid { .. } => Concept::Domain,
             Self::TooLarge => Concept::UnsupportedOption,
-            Self::NegativeCell
+            Self::Undefined { .. }
+            | Self::NegativeCell
             | Self::NoValidDraws { .. }
             | Self::NoInformation
             | Self::ZeroVariance
@@ -104,6 +114,21 @@ impl<F> From<FitError<F, Self>> for Error {
 
 pub(crate) const fn invalid(what: &'static str, rule: &'static str) -> Error {
     Error::Invalid { what, rule }
+}
+
+/// The error of an estimand that `reason` leaves undefined.
+pub(crate) const fn undefined(what: &'static str, reason: &'static str) -> Error {
+    Error::Undefined { what, reason }
+}
+
+/// `Ok(None)` for an estimand the input leaves undefined, so that a result
+/// holding several estimands can keep the others; any other error as it is.
+pub(crate) fn defined<T>(result: Result<T, Error>) -> Result<Option<T>, Error> {
+    match result {
+        Ok(value) => Ok(Some(value)),
+        Err(error) if error.code() == Concept::Undefined => Ok(None),
+        Err(error) => Err(error),
+    }
 }
 
 const fn domain(what: &'static str, value: f64, domain: &'static str) -> Error {

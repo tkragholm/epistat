@@ -93,7 +93,7 @@
 
 use epistat_core::{Estimate, Level};
 
-use crate::error::{Error, columns, invalid};
+use crate::error::{Error, columns, defined, invalid};
 use crate::exact::binomial_two_sided;
 use crate::limits::interval;
 use crate::rates::rate_ratio_exact;
@@ -206,7 +206,7 @@ pub fn sequence_symmetry(
         reason = "counts of persons, far below 2^53"
     )]
     let (x1, x0) = (index_first as f64, marker_first as f64);
-    let crude = rate_ratio_exact(
+    let crude = defined(rate_ratio_exact(
         &PersonTime2 {
             exposed_events: x1,
             exposed_time: 1.0,
@@ -214,7 +214,7 @@ pub fn sequence_symmetry(
             unexposed_time: 1.0,
         },
         level,
-    )?;
+    ))?;
     let adjusted = match (&crude, null_effect, probability_after) {
         (Some(c), Some(nsr), Some(p)) if nsr > 0.0 => Some(
             Estimate::point(c.estimate / nsr)

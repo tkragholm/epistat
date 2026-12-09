@@ -39,7 +39,7 @@
 
 use epistat_core::{Estimate, InputError, Level};
 
-use crate::error::columns;
+use crate::error::{columns, defined};
 use crate::mantel_haenszel;
 use crate::{Counts2x2, Error};
 
@@ -152,8 +152,8 @@ pub struct CrudeRisks {
 /// [`Error`] for a negative or non-finite cell, and for a table of no one.
 pub fn crude_risks(table: &Counts2x2, level: Level) -> Result<CrudeRisks, Error> {
     let tables = std::slice::from_ref(table);
-    let difference = mantel_haenszel::risk_difference(tables, level)?.estimate;
-    let ratio = mantel_haenszel::risk_ratio(tables, level)?.estimate;
+    let difference = defined(mantel_haenszel::risk_difference(tables, level))?.map(|p| p.estimate);
+    let ratio = defined(mantel_haenszel::risk_ratio(tables, level))?.map(|p| p.estimate);
     let risk = |cases: f64, noncases: f64| {
         let n = cases + noncases;
         (n > 0.0).then(|| cases / n)

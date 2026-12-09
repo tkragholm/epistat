@@ -33,10 +33,11 @@
 //!     unexposed_events: 12.0,
 //!     unexposed_time: 1_500.0,
 //! };
-//! let rr = rates::rate_ratio(&table, Level::P95)?.expect("events in both groups");
+//! let rr = rates::rate_ratio(&table, Level::P95)?;
 //! assert!((rr.estimate - 3.125).abs() < 1e-12);
 //!
-//! let ratio = sir::sir(30.0, 20.0, Level::P95, SirInterval::Exact)?.expect("expected events");
+//! let events = ObservedExpected { observed: 30.0, expected: 20.0 };
+//! let ratio = sir::sir(events, Level::P95, SirInterval::Exact)?;
 //! assert!((ratio.estimate - 1.5).abs() < 1e-12);
 //! # Ok(())
 //! # }
@@ -48,8 +49,12 @@
 //! estimate, its standard error, an [`epistat_core::Interval`] at the level
 //! asked for and a p-value, each `None` where the method does not define
 //! it, and the [`epistat_core::Scale`] on which the standard error and the
-//! interval were formed. A result whose estimate is undefined, such as a
-//! rate over no person-time, is `None` as a whole. Every interval takes an
+//! interval were formed. Input that leaves a whole estimate or test
+//! undefined, such as a rate over no person-time or a ratio with no expected
+//! events, is the error [`Error::Undefined`] or a variant of its own, all
+//! with the code `fit.undefined`; a part that is undefined inside a result,
+//! such as the risk ratio of [`crude::CrudeRisks`] without cases, is `None`.
+//! Every interval takes an
 //! [`epistat_core::Level`], whose default is a confidence of 0.95 and which
 //! keeps the number the caller gave, so `Level::confidence(0.95)` and
 //! `Level::alpha(0.05)` give the limits R gives for `conf.level = 0.95` and
@@ -135,8 +140,7 @@ pub use epistat_core::{Classify, ErrorKind, InputError};
 ///     unexposed_noncases: 90.0,
 /// };
 /// let pooled = mantel_haenszel::odds_ratio(&[table], Level::P95)?;
-/// let odds_ratio = pooled.estimate.expect("cases and non-cases in both groups");
-/// assert!((odds_ratio.estimate - 2.25).abs() < 1e-12);
+/// assert!((pooled.estimate.estimate - 2.25).abs() < 1e-12);
 /// # Ok::<(), epistat_epi::Error>(())
 /// ```
 pub mod prelude {
@@ -149,10 +153,13 @@ pub mod prelude {
     pub use crate::mantel_haenszel::{BreslowDay, Continuity};
     pub use crate::rates::{RatioInterval, Standardised, Strata};
     pub use crate::rosenbaum::{WilcoxonBounds, WilcoxonDistribution};
-    pub use crate::sir::SirInterval;
+    pub use crate::sir::{ObservedExpected, SirInterval, SirStrata};
     pub use crate::{
         Counts2x2, PersonTime, PersonTime2, balance, bias, bounds, crude, decomposition, evalue,
         mantel_haenszel, rates, rosenbaum, signed_rank, sir, standardisation, tables,
     };
-    pub use epistat_core::{Bootstrap, CaseWeights, Estimate, Interval, Level, Scale, Seed, Test};
+    pub use epistat_core::{
+        Bootstrap, CaseWeights, Estimate, Interval, Level, Per, Probability, Scale, Seed, Test,
+        TimeUnit,
+    };
 }
