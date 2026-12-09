@@ -12,7 +12,7 @@ use std::ops::AddAssign;
 
 use epistat_core::{InputError, check};
 
-use super::{GroupCurve, Survfit};
+use super::{GroupCurve, SurvfitCurves};
 use crate::check::check_ascending;
 use crate::error::{Error, Result};
 
@@ -261,7 +261,7 @@ impl GroupCurve {
     }
 }
 
-impl Survfit {
+impl SurvfitCurves {
     /// Every group's curve read at chosen times, in the order of
     /// [`groups`](Self::groups).
     ///
@@ -274,7 +274,7 @@ impl Survfit {
 
     /// Every group's curve with its starting point, as `survfit0`.
     #[must_use]
-    pub fn with_start(&self) -> Survfit {
+    pub fn with_start(&self) -> SurvfitCurves {
         let mut s = self.clone();
         s.groups = self.groups.iter().map(GroupCurve::with_start).collect();
         s

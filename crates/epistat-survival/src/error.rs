@@ -30,7 +30,9 @@
 //! specification does not accept, and the errors of the crates survival
 //! builds on, kept with their source and origin.
 
-use epistat_core::{Classify, CoefficientError, Concept, FitError, InputError, Refusal};
+use epistat_core::{
+    Classify, CoefficientError, Concept, CurveError, FitError, InputError, Refusal,
+};
 
 /// Why an estimator refused its input or could not finish.
 #[non_exhaustive]
@@ -208,6 +210,9 @@ pub enum Error {
     /// itself is in the [`FitError`] the fit returned.
     #[error(transparent)]
     Refused(#[from] Refusal),
+    /// A curve could not be built, or was read outside its follow-up.
+    #[error(transparent)]
+    Curve(#[from] CurveError),
 }
 
 impl Error {
@@ -339,6 +344,7 @@ impl Classify for Error {
             Self::Optim(error) => error.code(),
             Self::Coefficient(error) => error.code(),
             Self::Refused(refusal) => refusal.code(),
+            Self::Curve(error) => error.code(),
         }
     }
 
@@ -355,6 +361,7 @@ impl Classify for Error {
             Self::Optim(error) => error.origin(),
             Self::Coefficient(error) => error.origin(),
             Self::Refused(refusal) => refusal.origin(),
+            Self::Curve(error) => error.origin(),
             _ => ORIGIN,
         }
     }

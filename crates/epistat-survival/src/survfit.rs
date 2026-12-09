@@ -167,10 +167,15 @@ mod quantile;
 mod rmean;
 mod times;
 
+use epistat_core::role::Weights;
+use epistat_core::{
+    CodeOrder, Coded, Curve, CurveRow, InputError, Level, Measure, Missing, Table, TimeUnit,
+};
+
+use crate::bind::{self, Kept, Roles};
 use crate::error::{Error, Result};
-use crate::surv::SurvData;
+use crate::surv::{Surv, SurvData};
 use crate::timefix::TimeFix;
-use epistat_core::{InputError, Level};
 
 pub use rmean::RestrictedMean;
 pub use times::{CurveAt, CurveIndex, ReadOptions};
@@ -243,41 +248,196 @@ pub enum SurvfitVariance {
     InfinitesimalJackknife,
 }
 
-/// What [`estimate`] does besides the data.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct SurvfitOptions {
-    /// How near-equal times are treated. The default is `survival`'s rule,
-    /// see [`TimeFix`].
-    pub timefix: TimeFix,
-    /// The survival estimator.
-    pub survival: SurvivalType,
-    /// The hazard estimator.
-    pub hazard: HazardType,
-    /// The confidence limit transformation.
-    pub conf_type: ConfType,
-    /// The confidence level. Not used with [`ConfType::None`].
-    pub level: Level,
-    /// The standard error of the lower limit.
-    pub conf_lower: ConfLower,
-    /// `Some(true)` for the infinitesimal jackknife variance, `Some(false)`
-    /// for the model-based one, and `None` for `survfit`'s rule, see the
-    /// [module documentation](self).
-    pub robust: Option<bool>,
+epistat_core::spec! {
+    /// Survival curves by Kaplan-Meier, R's `survfit(Surv(time, status) ~
+    /// group)`: the outcome, the groups, weights, clusters and ids by column
+    /// name, the estimators and the confidence limits.
+    ///
+    /// [`fit`](Self::fit) reads the roles from a [`Table`] and gives one
+    /// [`Curve`] of survival with a series per group. The event column has
+    /// one event code; use [`AalenJohansen`](crate::aalen_johansen::AalenJohansen)
+    /// for competing events. [`fit_data`](Self::fit_data) is the engine path
+    /// on bound data, with every count and the cumulative hazard.
+    ///
+    /// ```
+    /// use epistat_core::{Horizon, Table};
+    /// use epistat_survival::{Surv, survfit::Survfit};
+    ///
+    /// let time = [2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0];
+    /// let status = [1, 0, 1, 1, 0, 1, 0, 1];
+    /// let arm = ["a", "b", "a", "b", "a", "b", "a", "b"];
+    /// let data = Table::builder()
+    ///     .f64("time", &time)
+    ///     .i32("status", &status)
+    ///     .text("arm", &arm)
+    ///     .build()?;
+    /// let curve = Survfit::new(Surv::right().time("time").event("status"))
+    ///     .groups("arm")
+    ///     .fit(&data)?;
+    /// let at_five = curve.at(Horizon::new(5.0)?)?;
+    /// assert_eq!(at_five.len(), 2);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct Survfit {
+        required {
+            /// The outcome: the exit time, the entry time for delayed entry,
+            /// and the event status with one event code.
+            surv / get_surv: Surv, r "formula";
+        }
+        optional {
+            /// The survival estimator.
+            survival / get_survival: SurvivalType = SurvivalType::KaplanMeier, r "stype";
+            /// The cumulative hazard estimator.
+            hazard / get_hazard: HazardType = HazardType::NelsonAalen, r "ctype";
+            /// The transformation of the confidence limits.
+            conf_type / get_conf_type: ConfType = ConfType::Log, r "conf.type";
+            /// The standard error of the lower limit.
+            conf_lower / get_conf_lower: ConfLower = ConfLower::Usual, r "conf.lower";
+            /// The level of the confidence limits.
+            level / get_level: Level = Level::P95, r "conf.int";
+            /// The rule that makes times equal when they differ by rounding
+            /// error; `survival::aeqSurv`'s by default.
+            timefix / get_timefix: TimeFix = TimeFix::default(), r "timefix";
+            /// What a null in a column a role reads does.
+            missing / get_missing: Missing = Missing::Error, r "na.action";
+            /// The order in which the groups, clusters and ids are numbered;
+            /// the series of the curve follow the group order.
+            code_order / get_code_order: CodeOrder = CodeOrder::Natural, r _;
+        }
+        maybe {
+            /// The column of the groups, one curve each.
+            groups / get_groups: String, r "formula";
+            /// The column of the case weights and what they mean.
+            weights / get_weights: Weights, r "weights";
+            /// The column of the clusters of the infinitesimal jackknife
+            /// variance, which a cluster role makes the variance.
+            cluster / get_cluster: String, r "cluster";
+            /// The column of the subject ids of counting-process data.
+            id / get_id: String, r "id";
+            /// `true` for the infinitesimal jackknife variance and `false`
+            /// for the model-based one; unset, `survfit`'s rule chooses, see
+            /// the [module documentation](self).
+            robust / get_robust: bool, r "robust";
+        }
+    }
 }
 
-impl Default for SurvfitOptions {
-    /// `survfit`'s defaults: Kaplan-Meier with Nelson-Aalen, log limits at
-    /// 95 per cent, the usual lower limit and `survfit`'s choice of variance.
-    fn default() -> Self {
-        Self {
-            timefix: TimeFix::default(),
-            survival: SurvivalType::default(),
-            hazard: HazardType::default(),
-            conf_type: ConfType::default(),
-            level: Level::default(),
-            conf_lower: ConfLower::default(),
-            robust: None,
+impl Survfit {
+    /// The specification for curves on data already bound, for the steps
+    /// of other estimators: every choice at its default.
+    pub(crate) fn engine() -> Self {
+        Self::new(Surv::right())
+    }
+
+    /// The curves of `data`, one series of survival per group, labelled by
+    /// the group column's labels. A series starts at the origin of follow-up,
+    /// the smaller of 0 and every time, with survival 1, and ends at the
+    /// group's last time; its rows are the reporting times of
+    /// [`GroupCurve`], with the number at risk weighted where the data are.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Input`] for a role that is not set, a column that is
+    /// missing, of the wrong kind or null, and the errors of
+    /// [`fit_data`](Self::fit_data).
+    pub fn fit(&self, data: &Table<'_>) -> Result<Curve> {
+        let roles = Roles {
+            surv: Some(self.get_surv()),
+            weights: self.get_weights(),
+            strata: self.get_groups().map(String::as_str),
+            cluster: self.get_cluster().map(String::as_str),
+            id: self.get_id().map(String::as_str),
+            order: *self.get_code_order(),
+            ..Roles::default()
+        };
+        let kept = Kept::rows(data, &roles.columns(), *self.get_missing(), None)?;
+        let bound = bind::bind(&roles, kept.table(data), None)?;
+        let curves = by_strata(&bound.data()?, self)?;
+        let strata = bound.strata();
+        curves.curve(|group| group_label(strata, group), bound.unit())
+    }
+
+    /// The curves of `data`, one per group, with every count, the
+    /// cumulative hazard and the variance they came from. `groups` holds one
+    /// code per row of `data`, any `u32` values, and the curves are
+    /// labelled by them; without groups there is one curve, coded 0. Rows of
+    /// weight 0 are not used. They count in `n_rows` and not in `n_used`.
+    ///
+    /// The id column gives the subjects of a counting-process data set. It
+    /// decides which times are reported and the censoring counts, and it is
+    /// the cluster of the jackknife variance when there is no cluster
+    /// column. The specification's column names are not read.
+    ///
+    /// # Errors
+    ///
+    /// An input error when `data` has a stratum column (pass the groups as
+    /// `groups`), `groups` has another length than `data`, `data` has more
+    /// than one event code, no row has positive weight, the tie rule fails
+    /// (see [`SurvData::with_timefix`]), `robust` is `false` with a cluster
+    /// column, or `true` for counting-process data with neither a cluster
+    /// nor an id column.
+    pub fn fit_data(&self, data: &SurvData<'_>, groups: Option<&[u32]>) -> Result<SurvfitCurves> {
+        by_strata(&data.with_groups(groups, "survfit", "groups")?, self)
+    }
+}
+
+impl SurvfitCurves {
+    /// The curves as one [`Curve`] of survival, each group's series
+    /// labelled by `label` of its code, in the time unit `unit` when known.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Curve`] for a curve the core type refuses, which the
+    /// estimates of [`Survfit`] never are.
+    pub fn to_curve(&self, unit: Option<TimeUnit>) -> Result<Curve> {
+        self.curve(|group| group.to_string(), unit)
+    }
+
+    fn curve(&self, label: impl Fn(u32) -> String, unit: Option<TimeUnit>) -> Result<Curve> {
+        let mut curve = Curve::builder(Measure::Survival, self.level);
+        if let Some(unit) = unit {
+            curve.unit(unit);
         }
+        let limits = self.conf_type != ConfType::None;
+        for group in &self.groups {
+            let end = group.time.last().copied().unwrap_or(group.origin);
+            curve.series(&label(group.group), "event-free", group.origin, end)?;
+            let starts_later = group.time.first().is_none_or(|&t| t > group.origin);
+            if starts_later {
+                curve.row(
+                    CurveRow::new(group.origin, 1.0)
+                        .with_se(Some(0.0))
+                        .with_interval(limits.then_some(1.0), limits.then_some(1.0))
+                        .with_n_at_risk(group.n_risk.first().copied()),
+                )?;
+            }
+            for (i, &time) in group.time.iter().enumerate() {
+                let (lower, upper) = if limits {
+                    (group.lower[i], group.upper[i])
+                } else {
+                    (None, None)
+                };
+                curve.row(
+                    CurveRow::new(time, group.surv[i])
+                        .with_se(group.se[i])
+                        .with_interval(lower, upper)
+                        .with_n_at_risk(Some(group.n_risk[i])),
+                )?;
+            }
+        }
+        Ok(curve.build()?)
+    }
+}
+
+/// The label of group `group` of the groups `strata`, `"all"` without
+/// groups.
+pub(crate) fn group_label(strata: Option<&Coded<'_>>, group: u32) -> String {
+    match strata {
+        None => "all".to_owned(),
+        Some(strata) => strata
+            .label(group)
+            .map_or_else(|| group.to_string(), |label| label.to_string()),
     }
 }
 
@@ -328,7 +488,7 @@ pub struct GroupCurve {
 /// The estimate of every group, and how it was made.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
-pub struct Survfit {
+pub struct SurvfitCurves {
     /// The number of rows given.
     pub n_rows: usize,
     /// The number of rows of positive weight, which are the rows used.
@@ -436,7 +596,7 @@ impl GroupCurve {
     }
 }
 
-impl Survfit {
+impl SurvfitCurves {
     /// The curve of the group with the caller's code `group`.
     #[must_use]
     pub fn group(&self, group: u32) -> Option<&GroupCurve> {
@@ -444,47 +604,14 @@ impl Survfit {
     }
 }
 
-/// The survival curves of every group, as `survfit(Surv(time, status) ~ group)`.
-///
-/// Status 0 is censoring and 1 the event, so `data` must have one event code.
-/// Use [`aalen_johansen::estimate`](crate::aalen_johansen::estimate) for
-/// competing events. `groups` holds one code per row of `data`, any `u32`
-/// values, and the curves are labelled by them; without groups there is one
-/// curve, coded 0. The tie
-/// rule of `opts` is applied to the times first. Rows of weight 0 are not
-/// used. They count in `n_rows` and not in `n_used`.
-///
-/// The id column gives the subjects of a counting-process data set. It decides
-/// which times are reported and the censoring counts, and it is the cluster of
-/// the jackknife variance when there is no cluster column.
-///
-/// # Errors
-///
-/// An input error when `data` has a stratum column (pass the groups as
-/// `groups`), `groups` has another length than `data`, `data` has more than
-/// one event code, no row has positive weight, the tie rule fails (see [`SurvData::with_timefix`]), `robust` is `Some(false)` with a
-/// cluster column, or `robust` is `Some(true)` for counting-process data with
-/// neither a cluster nor an id column.
-///
-/// # Panics
-///
-/// Never on valid data. The `expect`s mark invariants of the checked input.
-pub fn estimate(
-    data: &SurvData<'_>,
-    groups: Option<&[u32]>,
-    opts: &SurvfitOptions,
-) -> Result<Survfit> {
-    by_strata(&data.with_groups(groups, "survfit", "groups")?, opts)
-}
-
-/// The curves of [`estimate`] with the stratum column of `data` as the
+/// The curves of [`Survfit::fit_data`] with the stratum column of `data` as the
 /// groups, for the steps of other estimators that build their own groups.
 #[expect(
     clippy::float_cmp,
     reason = "a weight is whole when it equals its floor"
 )]
-pub(crate) fn by_strata(data: &SurvData<'_>, opts: &SurvfitOptions) -> Result<Survfit> {
-    let data = data.clone().with_timefix(opts.timefix)?;
+pub(crate) fn by_strata(data: &SurvData<'_>, opts: &Survfit) -> Result<SurvfitCurves> {
+    let data = data.clone().with_timefix(*opts.get_timefix())?;
     let surv = data.followup();
     if surv.n_codes() != 1 {
         return Err(Error::not_applicable(format!(
@@ -499,7 +626,7 @@ pub(crate) fn by_strata(data: &SurvData<'_>, opts: &SurvfitOptions) -> Result<Su
     let counting = surv.start().is_some();
     let has_cluster = data.cluster().is_some();
     let has_id = data.id().is_some();
-    let robust = match opts.robust {
+    let robust = match opts.get_robust().copied() {
         Some(true) => {
             if counting && !has_cluster && !has_id {
                 return Err(Error::missing(
@@ -529,16 +656,16 @@ pub(crate) fn by_strata(data: &SurvData<'_>, opts: &SurvfitOptions) -> Result<Su
     } else {
         SurvfitVariance::Greenwood
     };
-    let z = if opts.conf_type == ConfType::None {
+    let z = if *opts.get_conf_type() == ConfType::None {
         f64::NAN
     } else {
-        epistat_stats::dist::normal::quantile(opts.level.upper_probability())
+        epistat_stats::dist::normal::quantile(opts.get_level().upper_probability())
     };
     let settings = group::Settings {
-        survival: opts.survival,
-        hazard: opts.hazard,
-        conf_type: opts.conf_type,
-        conf_lower: opts.conf_lower,
+        survival: *opts.get_survival(),
+        hazard: *opts.get_hazard(),
+        conf_type: *opts.get_conf_type(),
+        conf_lower: *opts.get_conf_lower(),
         z,
         variance,
     };
@@ -616,12 +743,12 @@ pub(crate) fn by_strata(data: &SurvData<'_>, opts: &SurvfitOptions) -> Result<Su
         };
         groups.push(curve);
     }
-    Ok(Survfit {
+    Ok(SurvfitCurves {
         n_rows: data.n_rows(),
         n_used: data.n_used(),
         variance,
-        level: opts.level,
-        conf_type: opts.conf_type,
+        level: *opts.get_level(),
+        conf_type: *opts.get_conf_type(),
         groups,
     })
 }

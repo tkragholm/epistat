@@ -340,7 +340,7 @@ pub mod prelude {
     pub use crate::aalen_johansen::{self, AalenJohansenOptions, Curves};
     pub use crate::cox::{self, Cox, CoxModelFit, CoxTies};
     pub use crate::fine_gray::{self, CensoringStrata, FineGray};
-    pub use crate::survfit::{self, Survfit, SurvfitOptions};
+    pub use crate::survfit::{self, Survfit, SurvfitCurves};
     pub use crate::{
         Bootstrap, Coefficients, Covariance, Level, Mat, MatRef, Seed, SurvBuf, SurvData,
         SurvDataBuilder, Tidy, VarianceKind,

@@ -120,7 +120,7 @@ use crate::covariance;
 use crate::error::{Error, Result};
 use crate::metrics::censoring::CensoringKm;
 use crate::surv::SurvData;
-use crate::survfit::{ConfType, GroupCurve, SurvfitOptions, by_strata};
+use crate::survfit::{ConfType, GroupCurve, Survfit, by_strata};
 use crate::timefix::TimeFix;
 
 /// The horizon of the restricted means.
@@ -308,11 +308,9 @@ fn with_arm<'a>(data: &SurvData<'a>, arm: &'a [u32]) -> Result<SurvData<'a>> {
 fn horizon(data: &SurvData<'_>, opts: &RmstOptions) -> Result<(GroupCurve, GroupCurve, f64, f64)> {
     let fit = by_strata(
         data,
-        &SurvfitOptions {
-            timefix: opts.timefix,
-            conf_type: ConfType::None,
-            ..SurvfitOptions::default()
-        },
+        &Survfit::engine()
+            .timefix(opts.timefix)
+            .conf_type(ConfType::None),
     )?;
     let [curve0, curve1] = fit.groups.as_slice() else {
         return Err(Error::no_information(

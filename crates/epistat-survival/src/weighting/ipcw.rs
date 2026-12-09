@@ -16,7 +16,7 @@
 //!
 //! with `H_0` the Breslow or Efron baseline cumulative hazard of the censoring
 //! process, from [`crate::cox::basehaz`], `S_KM` the Kaplan-Meier curve of
-//! censoring from [`crate::survfit::estimate`], and `(s_k, u_k]` the rows. With
+//! censoring from [`Survfit::fit_data`](crate::survfit::Survfit::fit_data), and `(s_k, u_k]` the rows. With
 //! the Kaplan-Meier model the groups are the strata of the data. The Cox model
 //! has the strata of the data and covariates `x` that may change between rows,
 //! which is the time-varying censoring model of Robins and Finkelstein (2000).
@@ -57,7 +57,7 @@ use crate::cox::{
 use crate::error::{Error, Result};
 use crate::step::Steps;
 use crate::surv::{SurvBuf, SurvData};
-use crate::survfit::{self, SurvfitOptions};
+use crate::survfit::{self, Survfit};
 use crate::timefix::TimeFix;
 
 /// The model of the censoring hazard.
@@ -217,11 +217,9 @@ pub(super) fn fit_parts<'a>(
     // The Kaplan-Meier censoring survival of each stratum, on the log scale.
     let km = survfit::by_strata(
         &process,
-        &SurvfitOptions {
-            timefix: TimeFix::Exact,
-            conf_type: survfit::ConfType::None,
-            ..SurvfitOptions::default()
-        },
+        &Survfit::engine()
+            .timefix(TimeFix::Exact)
+            .conf_type(survfit::ConfType::None),
     )?;
     let km_steps: Vec<Steps> = (0..n_groups)
         .map(|g| {
