@@ -561,12 +561,33 @@ impl BalanceWeights {
 
     /// The mean outcome of the treated and of the controls with the weights,
     /// their difference, which estimates the effect for the target, and their
-    /// ratio.
+    /// ratio, with the variance that includes the estimation of the weights
+    /// ([`WeightVariance::Estimated`]) at the level of the weights.
+    /// [`mean_difference_with`](Self::mean_difference_with) takes other
+    /// options.
     ///
     /// # Errors
     ///
     /// As [`BalanceWeights::weighted_regression`].
     pub fn mean_difference(
+        &self,
+        outcome: &[f64],
+        cluster: Option<&[u32]>,
+    ) -> Result<MeanDifference> {
+        let options = OutcomeOptions {
+            variance: WeightVariance::Estimated,
+            level: self.level,
+        };
+        self.mean_difference_with(outcome, cluster, &options)
+    }
+
+    /// [`mean_difference`](Self::mean_difference) with the variance and
+    /// level of `options`.
+    ///
+    /// # Errors
+    ///
+    /// As [`BalanceWeights::weighted_regression`].
+    pub fn mean_difference_with(
         &self,
         outcome: &[f64],
         cluster: Option<&[u32]>,

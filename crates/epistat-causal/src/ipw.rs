@@ -122,9 +122,9 @@ epistat_core::spec! {
     ///     .map(|i| (i * 13) % 10 < 4 + usize::from(statin[i]) * 2)
     ///     .collect();
     /// let cohort = Table::builder()
-    ///     .f64("age", &age)
-    ///     .bool("statin", &statin)
-    ///     .bool("mace", &mace)
+    ///     .col("age", &age)
+    ///     .col("statin", &statin)
+    ///     .col("mace", &mace)
     ///     .build()?;
     /// let fit = Ipw::new(Estimand::Ate)
     ///     .outcome("mace")
@@ -145,7 +145,7 @@ epistat_core::spec! {
         }
         optional {
             /// The covariates of the propensity model.
-            terms / get_terms: Terms = Terms::new(), r "formula";
+            terms / get_terms: Terms as into = Terms::new(), r "formula";
             /// What the variance takes into account: the estimation of the
             /// propensity model by default, or the weights taken as known,
             /// `glm_weightit`'s `vcov = "HC0"`.
@@ -165,14 +165,14 @@ epistat_core::spec! {
         }
         maybe {
             /// The column of the outcome: a number, or a bool or 0 and 1.
-            outcome / get_outcome: String, r "formula";
+            outcome / get_outcome: String as into, r "formula";
             /// The column of the treatment, a bool or 0 and 1.
-            treatment / get_treatment: String, r "formula";
+            treatment / get_treatment: String as into, r "formula";
             /// The column of the case weights and what they mean.
-            weights / get_weights: Weights, r "s.weights";
+            weights / get_weights: Weights as into, r "s.weights";
             /// The column of the clusters, whose influences are summed
             /// before the variance is formed.
-            cluster / get_cluster: String, r "cluster";
+            cluster / get_cluster: String as into, r "cluster";
         }
     }
 }
@@ -394,7 +394,7 @@ impl Ipw {
                 dlog: fit.log_weight_derivative(),
             },
         );
-        let means = balance.mean_difference(outcome, cluster, &self.outcome_options())?;
+        let means = balance.mean_difference_with(outcome, cluster, &self.outcome_options())?;
         Ok(IpwFit {
             diagnostics: fit.diagnostics().clone(),
             balance,
