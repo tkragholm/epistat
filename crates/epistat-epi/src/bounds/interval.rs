@@ -4,25 +4,28 @@
 //!
 //! # The interval
 //!
-//! A parameter `θ` lies in `[θ_l, θ_u]`, and the ends are estimated with
-//! standard errors `σ_l` and `σ_u` by estimators that are asymptotically
-//! normal. An interval that covers the whole identified set at level
-//! `1 - α` widens each end by the two-sided `z_{1 - α/2}`; one that covers
-//! the parameter needs less, since the parameter is near at most one end
-//! when the set is wide. Imbens and Manski take
+//! A parameter $\theta$ lies in $[\theta_l, \theta_u]$, and the ends are
+//! estimated with standard errors $\sigma_l$ and $\sigma_u$ by estimators that
+//! are asymptotically normal. An interval that covers the whole identified
+//! set at level $1 - \alpha$ widens each end by the two-sided
+//! $z_{1 - \alpha/2}$; one that covers the parameter needs less, since the
+//! parameter is near at most one end when the set is wide. Imbens and Manski
+//! take
 //!
-//! ```text
-//! [θ_l - c σ_l, θ_u + c σ_u],
-//! Φ(c + Δ / max(σ_l, σ_u)) - Φ(-c) = 1 - α,   Δ = θ_u - θ_l,
-//! ```
+//! $$
+//! [\hat\theta_l - c \sigma_l, \hat\theta_u + c \sigma_u], \qquad
+//! \Phi\Bigl(c + \frac{\Delta}{\max(\sigma_l, \sigma_u)}\Bigr) - \Phi(-c) = 1 - \alpha, \qquad
+//! \Delta = \hat\theta_u - \hat\theta_l,
+//! $$
 //!
-//! whose `c` moves from `z_{1 - α/2}` for a point, `Δ = 0`, to the one-sided
-//! `z_{1 - α}` for a set many standard errors wide. The left side increases
-//! in `c`, so the root is unique in `[z_{1 - α}, z_{1 - α/2}]`, and it is
-//! found there by the ITP method of `epistat_optim::root::itp` to a bracket
-//! of `4 ε`. The value of `c` is then fixed to about `1e-14` by the rounding of
-//! the normal distribution function, whose slope at the root is at least
-//! `φ(z_{1 - α/2})`.
+//! whose $c$ moves from $z_{1 - \alpha/2}$ for a point, $\Delta = 0$, to the
+//! one-sided $z_{1 - \alpha}$ for a set many standard errors wide. The left
+//! side increases in $c$, so the root is unique in
+//! $[z_{1 - \alpha}, z_{1 - \alpha/2}]$, and it is found there by the ITP
+//! method of `epistat_optim::root::itp` to a bracket of $4 \epsilon$. The
+//! value of $c$ is then fixed to about `1e-14` by the rounding of the normal
+//! distribution function, whose slope at the root is at least
+//! $\varphi(z_{1 - \alpha/2})$.
 //!
 //! The coverage is uniform over the width of the set when the estimate of
 //! the width is superefficient near 0, an assumption of Imbens and Manski
@@ -37,14 +40,14 @@
 //! quantities is not, near a tie: its estimate is biased towards the inside
 //! of the set and its distribution is that of a maximum. This is the case of
 //! the ends that are minima or maxima over cells, levels of an instrument or
-//! candidates in [`crate::bounds`], such as `min(0, r1 - r0)` under a
+//! candidates in [`crate::bounds`], such as $\min(0, r_1 - r_0)$ under a
 //! decreasing response and an increasing selection, the natural bounds over
 //! the levels of an instrument and the Balke-Pearl bounds. Where two of the
 //! candidates are within a few standard errors of each other, the
 //! intersection-bounds inference of Chernozhukov, Lee and Rosen (2013) is
 //! needed: it corrects the estimated end for the bias of the maximum and
 //! takes a critical value from the distribution of the maximum of the
-//! normalised candidates. That method is not provided here. Away from ties
+//! normalised candidates. That method is in [`super::intersection`]. Away from ties
 //! the active candidate is selected with probability tending to 1, and the
 //! interval here applies.
 //!
@@ -140,7 +143,7 @@ pub fn imbens_manski(
     ))
 }
 
-/// The `c` with `Φ(c + d) - Φ(-c) = confidence`, between the one-sided
+/// The $c$ with $\Phi(c + d) - \Phi(-c)$ = `confidence`, between the one-sided
 /// and the two-sided quantile.
 fn critical(confidence: f64, two_sided: f64, d: f64) -> f64 {
     let f = |c: f64| normal::cdf(c + d) - normal::cdf(-c) - confidence;
