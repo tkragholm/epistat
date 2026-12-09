@@ -184,17 +184,8 @@ pub use epistat_survival as survival;
 
 /// The preludes of `epistat-core` and of every crate that is on.
 ///
-/// A name that two crates' preludes give to different items is left out
-/// whenever either crate is on, so that turning on a feature never changes
-/// or breaks what a name means in a program. Such a name is reached through
-/// its module:
-///
-/// | name | items | crates |
-/// |---|---|---|
-/// | `balance` | `epi::balance`, `causal::balance` | `epi`, `causal` |
-/// | `Band` | `did::Band`, `inference::curve::Band` | `did`, `inference` |
-/// | `missing` | `causal::missing`, `did::missing` | `causal`, `did` |
-/// | `Regularisation` | `linalg::Regularisation`, `semicontinuous::Regularisation` | `linalg`, `semicontinuous` |
+/// No two preludes give one name to different items, so turning on a
+/// feature never changes or breaks what a name means in a program.
 ///
 /// The shared traits, acceptances, units and result types are core's,
 /// named once whichever crates are on: `Estimator`, `Fitted`, `Tidy`,
@@ -257,23 +248,4 @@ pub mod prelude {
     pub use epistat_stats::prelude::*;
     #[cfg(feature = "survival")]
     pub use epistat_survival::prelude::*;
-
-    // A private name shadows the glob re-exports of the same name, so the
-    // prelude does not export it. Both lints name exactly that.
-    #[cfg(any(feature = "epi", feature = "causal"))]
-    #[expect(hidden_glob_reexports, unused_imports, reason = "withheld")]
-    use self::Withheld as balance;
-    #[cfg(any(feature = "did", feature = "inference"))]
-    #[expect(hidden_glob_reexports, unused_imports, reason = "withheld")]
-    use self::Withheld as Band;
-    #[cfg(any(feature = "causal", feature = "did"))]
-    #[expect(hidden_glob_reexports, unused_imports, reason = "withheld")]
-    use self::Withheld as missing;
-    #[cfg(any(feature = "linalg", feature = "semicontinuous"))]
-    #[expect(hidden_glob_reexports, unused_imports, reason = "withheld")]
-    use self::Withheld as Regularisation;
-
-    /// Stands in for the names left out of the prelude.
-    #[expect(dead_code, reason = "it only shadows names")]
-    enum Withheld {}
 }
