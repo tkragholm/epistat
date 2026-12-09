@@ -413,9 +413,9 @@ use crate::surv::SurvData;
 use crate::timefix::TimeFix;
 
 /// Largest number of trial points, `iter.max` of `coxph.control`.
-const MAX_ITERATIONS: usize = 20;
+pub(crate) const MAX_ITERATIONS: usize = 20;
 /// Relative change of the log partial likelihood at convergence, `eps`.
-const EPS: f64 = 1e-9;
+pub(crate) const EPS: f64 = 1e-9;
 /// Smallest pivot of the information matrix relative to its largest diagonal
 /// element, `.Machine$double.eps^0.75`, which is `2^-39`.
 const TOLER_CHOL: f64 = 1.818_989_403_545_856_5e-12;

@@ -251,9 +251,14 @@ use std::borrow::Cow;
 use std::cmp::Ordering;
 use std::collections::HashMap;
 
-use epistat_core::InputError;
+use epistat_core::role::Weights;
+use epistat_core::{
+    CodeOrder, Coefficients, Estimator, FitError, FitPolicy, InputError, Level, Missing, Table,
+};
+use epistat_linalg::design::Terms;
 use epistat_linalg::{Mat, MatRef};
 
+use crate::bind::{self, Kept, Roles};
 use crate::check::{check_lengths, check_row_count, refuse_non_finite_matrix};
 use crate::cox::design::{DenseClusters, Newton, Stepping, newton};
 use crate::cox::fitted::{CoxModel, Record, RecordedOptions};
@@ -262,6 +267,7 @@ use crate::error::{Error, Result};
 use crate::metrics::censoring::CensoringKm;
 use crate::order::pick_used;
 use crate::step::Steps;
+use crate::surv::Surv;
 use crate::surv::SurvData;
 use crate::timefix::TimeFix;
 
@@ -658,41 +664,200 @@ pub struct RowsOptions {
     pub censoring_strata: CensoringStrata,
 }
 
-/// The options of [`fit`].
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct FineGrayOptions {
-    /// The cause of interest, a status code in `1..=n_codes` of the data.
-    pub cause: u32,
-    /// How tied events enter the partial likelihood. `CoxTies::Exact` needs every
-    /// row weight to be 1; see [`fit`].
-    pub ties: CoxTies,
-    /// How times that differ by rounding error are treated. The default is the
-    /// rule of `survival::aeqSurv`, which `coxph` applies.
-    pub timefix: TimeFix,
-    /// The relative change of the log partial likelihood at which the
-    /// iteration stops, `eps` of `coxph.control`. It must be positive.
-    pub tolerance: f64,
-    /// The largest number of trial points, `iter.max` of `coxph.control`.
-    pub max_iterations: usize,
-    /// Whether the stratum column of the data is the censoring stratum.
-    pub censoring_strata: CensoringStrata,
+epistat_core::spec! {
+    /// The Fine-Gray model of the subdistribution hazard of one cause,
+    /// R's `cmprsk::crr`, or `coxph` on the rows of `survival::finegray`
+    /// with `cluster(id)`: the outcome, the cause, the terms, and the
+    /// censoring strata, clusters and weights by column name.
+    ///
+    /// [`fit`](Self::fit) reads the roles from a [`Table`] and builds the
+    /// design from [`terms`](Self::terms) without an intercept. The event
+    /// column holds 0 for censoring and a code from 1 for each cause; every
+    /// individual is at risk from time 0, so an entry time is refused. A fit
+    /// that did not converge, has no event of the cause, or whose likelihood
+    /// is monotone in a column is refused with the fit inside the error
+    /// unless [`policy`](Self::policy) accepts it.
+    ///
+    /// ```
+    /// use epistat_core::{Table, Tidy};
+    /// use epistat_linalg::design::Terms;
+    /// use epistat_survival::{Surv, fine_gray::FineGray};
+    ///
+    /// let time = [2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0];
+    /// let status = [1, 2, 1, 0, 1, 2, 1, 0, 2, 1];
+    /// let age = [50.0, 61.0, 45.0, 70.0, 58.0, 66.0, 49.0, 72.0, 63.0, 55.0];
+    /// let data = Table::builder()
+    ///     .f64("time", &time)
+    ///     .i32("status", &status)
+    ///     .f64("age", &age)
+    ///     .build()?;
+    /// let fit = FineGray::new(Surv::right().time("time").event("status"), 1)
+    ///     .terms(Terms::new().numeric("age"))
+    ///     .fit(&data)?;
+    /// assert!(fit.ratio("age")?.estimate > 0.0);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct FineGray {
+        required {
+            /// The outcome: the time and the event column, 0 for censoring
+            /// and a code from 1 for each cause.
+            surv / get_surv: Surv, r "ftime, fstatus";
+            /// The cause of interest, a code of the event column.
+            cause / get_cause: u32, r "failcode";
+        }
+        optional {
+            /// The covariates, built into the design without an intercept.
+            terms / get_terms: Terms = Terms::new(), r "cov1";
+            /// How tied events enter the partial likelihood.
+            /// [`CoxTies::Exact`] needs every row weight to be 1.
+            ties / get_ties: CoxTies = CoxTies::Efron, r "ties";
+            /// The rule that makes times equal when they differ by rounding
+            /// error; `survival::aeqSurv`'s by default.
+            timefix / get_timefix: TimeFix = TimeFix::default(), r "timefix";
+            /// The largest number of trial points.
+            max_iterations / get_max_iterations: usize = crate::cox::design::MAX_ITERATIONS, r "maxiter";
+            /// The relative change of the log partial likelihood at which the
+            /// iteration stops; finite and positive.
+            tolerance / get_tolerance: f64 = crate::cox::design::EPS, r "gtol";
+            /// What the fit accepts of a result it flags: non-convergence, no
+            /// event of the cause and a monotone likelihood are refused
+            /// unless accepted here.
+            policy / get_policy: FitPolicy = FitPolicy::strict(), r _;
+            /// The level of every interval the fit reports.
+            level / get_level: Level = Level::P95, r _;
+            /// What a null in a column a role or term reads does.
+            missing / get_missing: Missing = Missing::Error, r "na.action";
+            /// The order in which the censoring strata and cluster roles
+            /// number their labels.
+            code_order / get_code_order: CodeOrder = CodeOrder::Natural, r _;
+        }
+        maybe {
+            /// The column of the censoring strata, each with its own
+            /// censoring distribution, R's `cengroup`. The model keeps one
+            /// baseline subdistribution hazard.
+            censoring_strata / get_censoring_strata: String, r "cengroup";
+            /// The column of the clusters of the robust variance; each
+            /// individual is its own cluster without it.
+            cluster / get_cluster: String, r "cluster";
+            /// The column of the case weights and what they mean.
+            weights / get_weights: Weights, r "weights";
+        }
+    }
 }
 
-impl FineGrayOptions {
-    /// The options for `cause` with the defaults of `coxph`: Efron's
-    /// approximation for ties, the `aeqSurv` rule for times and the
-    /// convergence limits of [`Cox`].
-    #[must_use]
-    pub fn new(cause: u32) -> Self {
-        let cox = Cox::engine();
-        Self {
-            cause,
-            ties: *cox.get_ties(),
-            timefix: *cox.get_timefix(),
-            tolerance: *cox.get_tolerance(),
-            max_iterations: *cox.get_max_iterations(),
-            censoring_strata: CensoringStrata::Pooled,
-        }
+impl FineGray {
+    /// Fits the model to `data`: the outcome, censoring strata, clusters and
+    /// weights read from the columns the specification names, and the design
+    /// built from its terms without an intercept.
+    ///
+    /// The robust covariance, the sandwich with each individual its own
+    /// cluster or the clusters of the cluster role, is the default of
+    /// [`Tidy::tidy`](epistat_core::Tidy::tidy), as `crr` reports it; see
+    /// the [module documentation](self) for the method.
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Refused`] with the fit when it did not converge, has no
+    /// event of the cause, or its likelihood is monotone in a column, unless
+    /// the [`policy`](Self::policy) accepts it. [`FitError::Failed`] for a
+    /// role that is not set, a column that is missing, of the wrong kind or
+    /// null, a design that cannot be built, as for a constant column or no
+    /// column at all, an entry time, and the errors of
+    /// [`fit_data`](Self::fit_data).
+    pub fn fit(
+        &self,
+        data: &Table<'_>,
+    ) -> core::result::Result<CoxModelFit, FitError<CoxModelFit, Error>> {
+        self.fit_counted(data, None)
+    }
+
+    fn fit_counted(
+        &self,
+        data: &Table<'_>,
+        counts: Option<&[u32]>,
+    ) -> core::result::Result<CoxModelFit, FitError<CoxModelFit, Error>> {
+        let roles = Roles {
+            surv: Some(self.get_surv()),
+            weights: self.get_weights(),
+            strata: self.get_censoring_strata().map(String::as_str),
+            cluster: self.get_cluster().map(String::as_str),
+            order: *self.get_code_order(),
+            terms: Some(self.get_terms()),
+            ..Roles::default()
+        };
+        let kept = Kept::rows(data, &roles.columns(), *self.get_missing(), counts)?;
+        let bound = bind::bind(&roles, kept.table(data), kept.counts(counts))?;
+        let design = bound
+            .design()
+            .ok_or_else(|| Error::internal("a Fine-Gray specification has terms"))?;
+        let surv = bound.data()?;
+        let result = self.fit_named(&surv, design.x(), design.names());
+        bind::finish(result, |mut fit| {
+            fit.names = Some(design.names().to_vec());
+            fit.groups = Some(design.coding().groups());
+            fit.coding = Some(design.coding().clone());
+            kept.record(&mut fit.diagnostics);
+            Ok(fit)
+        })
+    }
+
+    /// Fits the model to the design `x` on `data`, the engine of
+    /// [`fit`](Self::fit) for a caller that has bound the data and built the
+    /// design itself. The stratum column of `data`, if any, is the censoring
+    /// stratum. The specification's roles and terms are not read. The
+    /// coefficients are named `x0, x1, ..` by position.
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Refused`] as for [`fit`](Self::fit). [`FitError::Failed`]
+    /// with an input error when `x` has no column, does not hold one row per
+    /// row of `data` or has a value that is not finite, when the tolerance is
+    /// not positive and finite, for [`CoxTies::Exact`] with clusters, with
+    /// case weights other than 1 or with a censoring after a competing event
+    /// in its stratum, and as for [`rows`].
+    pub fn fit_data(
+        &self,
+        data: &SurvData<'_>,
+        x: MatRef<'_, f64>,
+    ) -> core::result::Result<CoxModelFit, FitError<CoxModelFit, Error>> {
+        let names = Coefficients::positional_names(x.ncols());
+        self.fit_named(data, x, &names)
+    }
+
+    fn fit_named(
+        &self,
+        data: &SurvData<'_>,
+        x: MatRef<'_, f64>,
+        names: &[String],
+    ) -> core::result::Result<CoxModelFit, FitError<CoxModelFit, Error>> {
+        let mut fit = fit(data, x, self)?;
+        fit.level = *self.get_level();
+        fit.diagnostics =
+            crate::cox::design::diagnostics_of(&fit, *self.get_max_iterations(), names);
+        bind::settle(fit, |fit| &mut fit.diagnostics, *self.get_policy())
+    }
+}
+
+impl Estimator for FineGray {
+    type Fit = CoxModelFit;
+    type Error = Error;
+
+    fn fit(
+        &self,
+        data: &Table<'_>,
+    ) -> core::result::Result<CoxModelFit, FitError<CoxModelFit, Error>> {
+        Self::fit(self, data)
+    }
+
+    /// The fit with the resample counts as frequency weights, multiplying
+    /// the case weights when the specification has them.
+    fn fit_resampled(
+        &self,
+        data: &Table<'_>,
+        counts: &[u32],
+    ) -> core::result::Result<CoxModelFit, FitError<CoxModelFit, Error>> {
+        self.fit_counted(data, Some(counts))
     }
 }
 
@@ -806,60 +971,50 @@ pub fn risk_rows(
     )
 }
 
-/// Fit the subdistribution hazard model of a cause on a design matrix.
+/// The Fine-Gray fit of `x` on `data` under `opts`, with no diagnostics and
+/// no refusal. The stratum column of `data`, if any, is the censoring
+/// stratum.
 ///
-/// `x` holds the covariates, one row per row of `data` and one column per
-/// covariate, with no intercept column. A factor is its indicator columns. The
-/// cause is [`FineGrayOptions::cause`], a status code of `data`, and under
-/// [`CensoringStrata::ByStratum`] the stratum of `data` is the censoring
-/// stratum. Rows of weight 0 are
-/// dropped, the tie rule of `opts` is applied to the times, and every
-/// individual is at risk from time 0. The result is that of
-/// [`crate::cox::fit`] on the rows of [`rows`] with their weights:
-/// coefficients, covariances, tests, aliased columns and the convergence
-/// report. It is computed by the sweep of the module documentation, without
-/// the rows.
-///
-/// The robust covariance is the sandwich of the Cox fit on the rows with each
-/// row in its individual's cluster, which treats the weights as known. It is
-/// the variance `cmprsk::crr` reports, and `coxph` on the rows of `finegray`
-/// with `cluster(id)`, and it is always given: the clusters are the cluster
-/// column of `data`, else its id column, else each individual, one row of
-/// the data. It is the variance the fit's coefficient table reports by
-/// default; `se` and `covariance` keep the model-based variance. With
-/// `CoxTies::Exact` there is no robust variance. `n_rows` counts the rows of
-/// `data` and `n_used` those of positive weight.
-///
-/// # Errors
-///
-/// An input error when `x` has no column, does not hold one row per row of
-/// `data` or has a value that is not finite, when `opts.tolerance` is not positive
-/// and finite, for `CoxTies::Exact` with clusters, with case weights other than 1
-/// or with a censoring after a competing event in its stratum, and as for
-/// [`rows`].
-pub fn fit(data: &SurvData<'_>, x: MatRef<'_, f64>, opts: &FineGrayOptions) -> Result<CoxModelFit> {
+/// Rows of weight 0 are dropped, the tie rule of `opts` is applied to the
+/// times, and every individual is at risk from time 0. The result is that of
+/// the Cox fit on the rows of [`rows`] with their weights, computed by the
+/// sweep of the module documentation without the rows. The robust
+/// covariance is the sandwich of that fit with each row in its individual's
+/// cluster: the clusters are the cluster column of `data`, else its id
+/// column, else each individual. With `CoxTies::Exact` there is no robust
+/// variance. `n_rows` counts the rows of `data` and `n_used` those of
+/// positive weight.
+fn fit(data: &SurvData<'_>, x: MatRef<'_, f64>, opts: &FineGray) -> Result<CoxModelFit> {
     check_lengths(&[("stop", data.n_rows()), ("x", x.nrows())])?;
     if x.ncols() == 0 {
         return Err(InputError::Empty { what: "x" }.into());
     }
     refuse_non_finite_matrix(x, "x")?;
-    if !(opts.tolerance.is_finite() && opts.tolerance > 0.0) {
+    let tolerance = *opts.get_tolerance();
+    let ties = *opts.get_ties();
+    let cause = *opts.get_cause();
+    if !(tolerance.is_finite() && tolerance > 0.0) {
         return Err(Error::options("tolerance: must be finite and positive"));
     }
-    if opts.ties == CoxTies::Exact && data.cluster().is_some() {
+    if ties == CoxTies::Exact && data.cluster().is_some() {
         return Err(Error::unsupported(
             "ties",
             "ties: the exact method has no cluster-robust variance",
         ));
     }
+    let censoring_strata = if data.stratum().is_some() {
+        CensoringStrata::ByStratum
+    } else {
+        CensoringStrata::Pooled
+    };
     let mut fit = with_expansion(
         data,
-        opts.cause,
-        opts.timefix,
-        opts.censoring_strata,
+        cause,
+        *opts.get_timefix(),
+        censoring_strata,
         |expansion, index| {
             let source = |i: usize| index.map_or(i, |index| index[i] as usize);
-            if opts.ties == CoxTies::Exact {
+            if ties == CoxTies::Exact {
                 return exact(expansion, x, &source, opts);
             }
             let p = x.ncols();
@@ -883,7 +1038,7 @@ pub fn fit(data: &SurvData<'_>, x: MatRef<'_, f64>, opts: &FineGrayOptions) -> R
             if !expansion.event.contains(&expansion.cause) {
                 return CoxModelFit::degenerate(p, n_events, n, with_clusters);
             }
-            let (model, factor) = prepare(expansion, x, &source, opts.ties, clusters);
+            let (model, factor) = prepare(expansion, x, &source, ties, clusters);
             let summary = with_clusters.then(|| {
                 DenseClusters::of(&model.cluster, 0..model.cluster.len(), model.n_clusters)
             });
@@ -893,10 +1048,10 @@ pub fn fit(data: &SurvData<'_>, x: MatRef<'_, f64>, opts: &FineGrayOptions) -> R
                     p,
                     factor: &factor,
                     init: None,
-                    max_iterations: opts.max_iterations,
-                    tolerance: opts.tolerance,
+                    max_iterations: *opts.get_max_iterations(),
+                    tolerance,
                     stepping: Stepping::Counting,
-                    ties: opts.ties,
+                    ties,
                     n_events,
                     n_rows: n,
                     clusters: summary,
@@ -907,13 +1062,13 @@ pub fn fit(data: &SurvData<'_>, x: MatRef<'_, f64>, opts: &FineGrayOptions) -> R
     fit.n_rows = data.n_rows();
     fit.n_used = data.n_used();
     fit.record = Record::of(
-        CoxModel::FineGray { cause: opts.cause },
+        CoxModel::FineGray { cause },
         data,
         x,
         RecordedOptions {
-            ties: opts.ties,
-            timefix: opts.timefix,
-            cause: Some(opts.cause),
+            ties,
+            timefix: *opts.get_timefix(),
+            cause: Some(cause),
         },
     );
     Ok(fit)
@@ -931,7 +1086,7 @@ fn exact(
     expansion: &Expansion<'_>,
     x: MatRef<'_, f64>,
     source: &impl Fn(usize) -> usize,
-    opts: &FineGrayOptions,
+    opts: &FineGray,
 ) -> Result<CoxModelFit> {
     if expansion.weight.iter().any(|&w| w - 1.0 != 0.0) {
         return Err(Error::unsupported(
@@ -977,8 +1132,8 @@ fn exact(
         &Cox::engine()
             .ties(CoxTies::Exact)
             .timefix(TimeFix::Exact)
-            .tolerance(opts.tolerance)
-            .max_iterations(opts.max_iterations),
+            .tolerance(*opts.get_tolerance())
+            .max_iterations(*opts.get_max_iterations()),
     )
 }
 
