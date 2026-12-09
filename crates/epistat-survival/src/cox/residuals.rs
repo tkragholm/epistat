@@ -92,9 +92,9 @@
 //! The tests in `tests/cox/r_cox_residuals.rs` compare every kind with
 //! `residuals.coxph` on the `lung` data and on counting-process data with
 //! strata, weights and a cluster, for Breslow and Efron ties. The residuals are
-//! smooth functions of the coefficients and sums over at most `n` event times,
+//! smooth functions of the coefficients and sums over at most $n$ event times,
 //! so the tolerance is stated there from the condition number of the
-//! information matrix and `n` times the machine epsilon.
+//! information matrix and $n$ times the machine epsilon.
 //!
 //! # References
 //!
@@ -263,10 +263,10 @@ pub(crate) struct Stratum {
     pub(crate) code: u32,
     /// Centred covariates of the kept columns, `p` per row.
     pub(crate) x: Vec<f64>,
-    /// `exp(eta)` of each row, with the linear predictor centred.
+    /// $\exp(\eta)$ of each row, with the linear predictor centred.
     pub(crate) theta: Vec<f64>,
     pub(crate) weight: Vec<f64>,
-    /// `weight * theta`.
+    /// $\text{weight} \cdot \theta$.
     pub(crate) risk: Vec<f64>,
     pub(crate) stop: Vec<f64>,
     pub(crate) start: Vec<f64>,
@@ -779,8 +779,8 @@ fn labels_to_codes(collapse: Collapse, data: &SurvData<'_>, labels: &[u32]) -> V
     )
 }
 
-/// `sign(m) sqrt(-2 (m + s log(1 - m / s)))` for the martingale residual `m` of
-/// a row or group with status `s`, and `sign(m) sqrt(-2 m)` for `s` of 0.
+/// $\operatorname{sign}(m) \sqrt{-2 (m + s \log(1 - m / s))}$ for the martingale residual $m$ of
+/// a row or group with status $s$, and $\operatorname{sign}(m) \sqrt{-2 m}$ for $s$ of 0.
 fn deviance(m: f64, status: f64) -> Result<f64> {
     let inner = if status == 0.0 {
         m

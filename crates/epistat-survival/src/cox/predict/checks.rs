@@ -18,7 +18,7 @@ fn with_coefficients(mut model: CoxModelFit, beta: &[f64], variance: &[f64]) -> 
     model
 }
 
-/// Three rows at times 1, 2, 3 with the events at 1 and 2, and beta 0: the
+/// Three rows at times 1, 2, 3 with the events at 1 and 2, and $\beta = 0$: the
 /// risk sets are 3 and 2 rows, so the Breslow increments are 1/3 and 1/2 and
 /// the variance parts 1/9 and 1/4.
 #[test]

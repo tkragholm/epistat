@@ -10,10 +10,10 @@
 //!
 //! Row `i` is the interval `(start, stop]`, or `(zero, stop]` when the data
 //! has no start column. With the cut points sorted and unique, the row is cut
-//! at each cut `c` with `start < c < stop`. A cut equal to the start or to the
+//! at each cut $c$ with $\text{start} < c < \text{stop}$. A cut equal to the start or to the
 //! stop of the row cuts nothing, a cut outside the row cuts nothing, and a row
-//! with no cut inside it comes out unchanged. A row cut at `m` points gives
-//! `m + 1` pieces, in time order.
+//! with no cut inside it comes out unchanged. A row cut at $m$ points gives
+//! $m + 1$ pieces, in time order.
 //!
 //! The status of the row is on its last piece. Every earlier piece ends at a
 //! cut and has status 0, as a piece that is censored there.

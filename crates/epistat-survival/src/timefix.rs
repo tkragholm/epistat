@@ -9,20 +9,19 @@
 //!
 //! # Algorithm
 //!
-//! Let `y` be the finite start and stop values pooled, sorted and
-//! de-duplicated, with `n` values and mean absolute value `m`. With the
-//! tolerance `tol`, consecutive values `y[i]` and `y[i+1]` are tied when
+//! Let $y$ be the finite start and stop values pooled, sorted and
+//! de-duplicated, with $n$ values and mean absolute value $m$. With the
+//! tolerance $\text{tol}$, consecutive values $y_i$ and $y_{i+1}$ are tied when
 //!
-//! ```text
-//! dy = y[i+1] - y[i]
-//! dy <= tol   or   dy / m <= tol
-//! ```
+//! $$
+//! \mathrm{dy} = y_{i+1} - y_i \le \text{tol} \quad\text{or}\quad \mathrm{dy} / m \le \text{tol}
+//! $$
 //!
 //! which is the rule of `all.equal`: an absolute comparison for values near
 //! zero and a relative one elsewhere. The default tolerance is
-//! `sqrt(f64::EPSILON)`, about 1.49e-8. Ties chain. A run of consecutive tied
+//! $\sqrt{\varepsilon}$ with $\varepsilon$ the machine epsilon `f64::EPSILON`, about 1.49e-8. Ties chain. A run of consecutive tied
 //! values is one chain, and every value in it becomes the smallest of the
-//! chain. A chain can therefore span more than `tol` from end to end, because
+//! chain. A chain can therefore span more than $\text{tol}$ from end to end, because
 //! each link is only compared with its neighbour. Every start and stop is then
 //! replaced by the smallest value of its chain, and a value in no chain is
 //! unchanged. When no consecutive pair is tied, nothing is returned and the
@@ -43,13 +42,13 @@
 //!
 //! # The mean and where it can differ from R
 //!
-//! `m` is the sum of the absolute values divided by `n`. The sum is the
+//! $m$ is the sum of the absolute values divided by $n$. The sum is the
 //! correctly rounded sum ([`epistat_stats::sum::exact`]), then one division.
 //! R's `mean` sums in `long double` and adds a second-pass correction. On
 //! hardware where `long double` is the 80-bit format the two means can differ
 //! in the last bit, and where it is `f64` (Apple silicon, the platform of the
-//! reference tests) the correction is also in `f64`. A different `m` changes
-//! the outcome only for a pair whose `dy / m` lies exactly on `tol` to within
+//! reference tests) the correction is also in `f64`. A different $m$ changes
+//! the outcome only for a pair whose $\mathrm{dy} / m$ lies exactly on $\text{tol}$ to within
 //! one unit in the last place, which an input of day numbers or of times
 //! measured to a fixed precision does not produce. A sum that overflows is an
 //! error here, where R divides by infinity and ties everything.
@@ -115,7 +114,7 @@ pub enum TimeFix {
 }
 
 impl Default for TimeFix {
-    /// `survival`'s default: `Aeq` with `sqrt(f64::EPSILON)`.
+    /// `survival`'s default: `Aeq` with $\sqrt{\varepsilon}$, $\varepsilon$ being `f64::EPSILON`.
     fn default() -> Self {
         Self::Aeq {
             tolerance: f64::EPSILON.sqrt(),

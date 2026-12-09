@@ -4,7 +4,7 @@
 //! A stratum's rows are in descending exit order. At each event time, in
 //! descending order, rows enter the risk set when their exit is at or after the
 //! time and leave it when their entry is at or after the time, and the sums of
-//! the weights `c`, of `c x` and of `c x x'` over the risk set and over the
+//! the weights $c$, of $c x$ and of $c x x^\top$ over the risk set and over the
 //! events at the time are handed to a visitor.
 //!
 //! # Blocks
@@ -146,7 +146,7 @@ pub(crate) struct RiskSets<'a> {
 impl RiskSets<'_> {
     /// Visit every event time in descending order with the risk-set sums and
     /// the sums over the events at that time, at the per-row weights `risk`,
-    /// which are `w exp(beta' x)`.
+    /// which are $w \exp(\beta^\top x)$.
     pub(crate) fn sweep(
         &self,
         p: usize,

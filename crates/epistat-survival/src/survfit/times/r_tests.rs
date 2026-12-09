@@ -393,9 +393,9 @@ fn estimated_lung_curve_read_matches_r() {
 /// The Aalen-Johansen curves of `aalen_johansen::estimate`, read with the
 /// same index as a survfit curve, against `summary.survfitms`.
 ///
-/// Each value is a product of at most `m` factors or a sum of at most `m` terms
-/// that are at most 1, so the bound on the absolute difference is `(4 m + 4)
-/// eps`: relative `3 eps` per factor of the survival curve, and the cumulative
+/// Each value is a product of at most $m$ factors or a sum of at most $m$ terms
+/// that are at most 1, so the bound on the absolute difference is $(4 m + 4) \varepsilon$:
+/// relative $3 \varepsilon$ per factor of the survival curve, and the cumulative
 /// incidence adds terms no larger than the survival before them.
 #[test]
 fn aalen_johansen_curves_are_read_by_the_same_index() {

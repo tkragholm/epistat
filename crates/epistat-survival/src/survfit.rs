@@ -112,9 +112,9 @@
 //!   Before the first time of the curve it is the value of the first row, which
 //!   is the starting point when the curve has one.
 //! - The number at risk at `t` is the number at risk at the first curve time
-//!   `>= t`, since that is who is still being followed. After the last curve
+//!   $\ge t$, since that is who is still being followed. After the last curve
 //!   time nobody is, so it is 0.
-//! - Events and censorings are summed over the curve times in `(t_prev, t]`,
+//! - Events and censorings are summed over the curve times in $(t_{\text{prev}}, t]$,
 //!   where `t_prev` is the previous chosen time, and from the start of the
 //!   curve for the first chosen time. This needs strictly increasing times, and
 //!   `survfit` does it exactly then. Otherwise the chosen times are lookups
@@ -198,7 +198,7 @@ pub enum SurvivalType {
     /// The Kaplan-Meier product limit, `stype = 1`.
     #[default]
     KaplanMeier,
-    /// `exp(-H)` of the cumulative hazard, `stype = 2`.
+    /// $\exp(-H)$ of the cumulative hazard, `stype = 2`.
     ExpCumulativeHazard,
 }
 
@@ -223,12 +223,12 @@ pub enum HazardType {
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 #[non_exhaustive]
 pub enum ConfType {
-    /// Limits on the log scale, `S exp(-+ z se)`, the upper limit at most 1.
+    /// Limits on the log scale, $S \exp(\mp z \mathrm{se})$, the upper limit at most 1.
     #[default]
     Log,
-    /// Limits on the log-log scale, `exp(-exp(log(-log S) -+ z se / log S))`.
+    /// Limits on the log-log scale, $\exp(-\exp(\log(-\log S) \mp z \mathrm{se} / \log S))$.
     LogLog,
-    /// Limits on the probability scale, `S -+ z se S`, clipped to the unit
+    /// Limits on the probability scale, $S \mp z \mathrm{se} S$, clipped to the unit
     /// interval.
     Plain,
     /// Limits on the logit scale.
@@ -248,9 +248,9 @@ pub enum ConfLower {
     /// The curve's own standard error.
     #[default]
     Usual,
-    /// Peto's, `sqrt((1 - S) / Y)` on the log scale.
+    /// Peto's, $\sqrt{(1 - S) / Y}$ on the log scale.
     Peto,
-    /// The curve's standard error scaled by `sqrt(Y_last / Y)`, where `Y_last`
+    /// The curve's standard error scaled by $\sqrt{Y_{\text{last}} / Y}$, where $Y_{\text{last}}$
     /// is the weight at risk at the last time with an event.
     Modified,
 }
@@ -950,10 +950,10 @@ impl GroupCurve {
     /// confidence interval that the curve's limits give.
     ///
     /// Time `t` is the quantile of `p` where the distribution function
-    /// `1 - S` first reaches `p`. Where it is flat at `p`, within `sqrt(eps)`,
+    /// $1 - S$ first reaches $p$. Where it is flat at $p$, within $\sqrt{\text{eps}}$,
     /// it is the midpoint of the flat part, and at a flat part that ends the
     /// curve, the midpoint to the last time. As `survfit`'s `quantile`, a
-    /// probability of 0 gives 0, and one that is positive but below `sqrt(eps)`
+    /// probability of 0 gives 0, and one that is positive but below $\sqrt{\text{eps}}$
     /// gives `None`.
     ///
     /// # Errors

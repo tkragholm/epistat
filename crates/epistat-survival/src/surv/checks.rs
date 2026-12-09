@@ -109,7 +109,7 @@ pub(super) fn check_istate(istate: &[u32], n_codes: u32) -> Result<()> {
     }
 }
 
-/// Refuse a risk interval that is empty or reversed, `start >= stop`.
+/// Refuse a risk interval that is empty or reversed, $\text{start} \ge \text{stop}$.
 ///
 /// Both columns are finite when this runs.
 pub(super) fn check_intervals(start: &[f64], stop: &[f64]) -> Result<()> {

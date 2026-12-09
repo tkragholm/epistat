@@ -6,8 +6,8 @@
 //!
 //! A timeline data set has one row for each observation of a subject: the
 //! subject, the time, what was observed at that time (the status) and any
-//! covariates. A subject seen `k` times has `k` rows. [`counting`] turns the
-//! `k` observations of a subject into `k - 1` intervals, each from one
+//! covariates. A subject seen $k$ times has $k$ rows. [`counting`] turns the
+//! $k$ observations of a subject into $k - 1$ intervals, each from one
 //! observation to the next, with the status found at the end of the interval
 //! and the covariates and state of its beginning.
 //!
@@ -21,7 +21,7 @@
 //!    observations at the same time. Both are errors. The rows need not be
 //!    sorted. They are put in order of subject and time, and the intervals
 //!    come out in the order of the observation each begins at.
-//! 2. An interval begins at observation `j` and ends at `j + 1`, so a subject
+//! 2. An interval begins at observation $j$ and ends at $j + 1$, so a subject
 //!    with one observation gives no interval, and the last observation of a
 //!    subject gives only the end of an interval. Its covariates are never used.
 //! 3. A missing covariate value in observation `j` is replaced by the most

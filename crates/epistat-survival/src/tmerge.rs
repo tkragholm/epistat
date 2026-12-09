@@ -24,7 +24,7 @@
 //! the table `spans`, with an id, a start and a stop. The ids of the base
 //! table must be unique, every id of `spans` must be in the base table, and
 //! every id of the base table must be in `spans`. Each interval needs
-//! `tstart < tstop`. Without a start, every interval starts at 0, and every
+//! $\text{tstart} < \text{tstop}$. Without a start, every interval starts at 0, and every
 //! stop must then be above 0. Several intervals of one subject must not
 //! overlap. When a subject has several rows in `spans`, the output is in order
 //! of first appearance of the id in `spans`, and within a subject by stop;
@@ -100,7 +100,7 @@
 //!
 //! **`delay`.** For `tdc` and `cumtdc`, the time of an observation later than
 //! the first start of its subject is moved later by `delay`, so that a
-//! covariate known on day `t` is used from `t + delay`. An observation at or
+//! covariate known on day $t$ is used from $t + \text{delay}$. An observation at or
 //! before the first start is not moved.
 //!
 //! **Names.** Each variable has a name. An operation with the name of an
@@ -122,7 +122,7 @@
 //! order), classifies each by two binary searches in the subject's intervals,
 //! cuts intervals once for all the observations that fall within, and writes
 //! the variable in one pass over the intervals. The cost is
-//! `O((n + m) log m)` for `n` intervals and `m` observations, sorting
+//! $O((n + m) \log m)$ for $n$ intervals and $m$ observations, sorting
 //! included. All arithmetic is sums in table order, so the result is
 //! deterministic and independent of the number of threads, and nothing runs in
 //! parallel.

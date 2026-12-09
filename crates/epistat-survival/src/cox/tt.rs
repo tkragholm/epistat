@@ -1,9 +1,9 @@
 //! Cox regression with time-transform covariates, as `coxph(..., tt = )`.
 //!
 //! A covariate whose effect depends on time enters the partial likelihood as a
-//! function `g(x, t)` of its value and of the event time `t` at which it is
-//! evaluated, for example `x * log(t)` for a hazard ratio that drifts with log
-//! time \[1\]. The value of `g` is not a property of the row, so the data cannot
+//! function $g(x, t)$ of its value and of the event time $t$ at which it is
+//! evaluated, for example $x \log t$ for a hazard ratio that drifts with log
+//! time \[1\]. The value of $g$ is not a property of the row, so the data cannot
 //! be fitted as they stand. [`fit_tt`] expands them as `coxph` does and fits the
 //! expansion with [`fit`].
 //!
@@ -52,10 +52,10 @@
 //! The expansion has one row for each pair of an event time and a row at risk
 //! at it. With $n$ rows and $m$ distinct event times it is about $n m / 2$ rows
 //! when nobody is censored early, which is $10^{12}$ rows for $10^7$ rows and $10^5$
-//! times. [`fit_tt`] counts the rows first, in one sort and `m` binary
+//! times. [`fit_tt`] counts the rows first, in one sort and $m$ binary
 //! searches, and refuses when `TtOptions::max_expanded_rows` is exceeded or the
 //! count is more than a `u32` addresses. Each row of the expansion takes
-//! `8 p + 8` bytes for the covariates and the exit time, 4 for its stratum, 4
+//! $8 p + 8$ bytes for the covariates and the exit time, 4 for its stratum, 4
 //! for the index of its source row, 4 for the status, and 8 more for each of a
 //! weight, a cluster code and an offset when present. The expansion is built in
 //! memory and not streamed, because [`fit`] reads its design matrix many times.
@@ -104,18 +104,18 @@ pub type RiskSetTransform<'a> = dyn Fn(f64, &[f64], &[f64], &mut [f64]) + Sync +
 #[derive(Clone, Copy)]
 #[non_exhaustive]
 pub enum TimeTransform<'a> {
-    /// `x * t`.
+    /// $x t$.
     Product,
-    /// `x * ln(t)`. The event times must be positive.
+    /// $x \log t$. The event times must be positive.
     LogProduct,
-    /// `x * (t > cut)`, a hazard ratio that changes at `cut`.
+    /// $x \mathbf{1}(t > \text{cut})$, a hazard ratio that changes at `cut`.
     Step {
         /// The time after which the covariate has its value.
         cut: f64,
     },
-    /// The transform of `coxph` when no `tt` is given: for the `r`-th smallest
-    /// of the `m` values in the risk set, with the rank of tied values the
-    /// mean of their positions, `(r - 1/2) / (m - r + 1/2)`.
+    /// The transform of `coxph` when no `tt` is given: for the $r$-th smallest
+    /// of the $m$ values in the risk set, with the rank of tied values the
+    /// mean of their positions, $(r - 1/2) / (m - r + 1/2)$.
     OBrien,
     /// A closure of the covariate value and the event time.
     Function(&'a (dyn Fn(f64, f64) -> f64 + Sync + 'a)),
@@ -242,7 +242,7 @@ fn transform_column(
     }
 }
 
-/// `(r - 1/2) / (m - r + 1/2)` for the rank `r` of each value among `m`, tied
+/// $(r - 1/2) / (m - r + 1/2)$ for the rank $r$ of each value among $m$, tied
 /// values sharing the mean of their positions.
 #[expect(
     clippy::float_cmp,

@@ -150,7 +150,7 @@
 //! the log partial likelihood there:
 //!
 //! 1. The trial point is $\beta + I^{-1} U$, with $I$ and $U$ taken at the last
-//!    accepted `beta`. The first trial is the first Newton step.
+//!    accepted $\beta$. The first trial is the first Newton step.
 //! 2. The log partial likelihood $l$ at the trial point is computed. When
 //!    $\lvert 1 - l_{\text{prev}} / l \rvert \le \text{eps}$ the fit has converged at the trial point, with
 //!    `eps` of `Cox::tolerance`, `1e-9` by default as in `coxph.control`.
@@ -305,7 +305,7 @@
 //! The estimate is `None`, with zero iterations and `converged` false, when no
 //! row has a positive weight, no row has an event, every column is aliased, the
 //! information matrix is not positive semi-definite, or the log partial
-//! likelihood is not finite at `beta = 0`.
+//! likelihood is not finite at $\beta = 0$.
 //!
 //! The maximum of the partial likelihood does not exist when a column
 //! separates the events, for example when every row with `x = 1` is censored.
@@ -348,11 +348,11 @@
 //! iteration that take the same steps differ by the error of the solve, which
 //! is about the condition number of the information matrix on the scaled
 //! covariates times the machine epsilon. The tolerance is 8 times that for a
-//! coefficient and a standard error. The covariance tolerance is `p` times
+//! coefficient and a standard error. The covariance tolerance is $p$ times
 //! that, since each entry of a row of an inverse carries it, and the robust
-//! covariance twice as much again, since the error of `V` enters twice. The
-//! tolerance of a residual adds `n` times the machine epsilon, the error of a
-//! running sum over at most `n` event times, to `p` times the 8 above.
+//! covariance twice as much again, since the error of $V$ enters twice. The
+//! tolerance of a residual adds $n$ times the machine epsilon, the error of a
+//! running sum over at most $n$ event times, to $p$ times the 8 above.
 //!
 //! # Threads
 //!
@@ -456,7 +456,7 @@ pub struct CoxModelFit {
     pub(crate) coefficients: Vec<Option<f64>>,
     /// The model-based standard errors, `None` where the coefficient is.
     pub(crate) se: Vec<Option<f64>>,
-    /// The model-based covariance matrix of the coefficients, `p` by `p` on
+    /// The model-based covariance matrix of the coefficients, $p$ by $p$ on
     /// the scale of the columns given. An entry is `None` where its row or
     /// its column is a coefficient that is `None`.
     pub(crate) covariance: Covariance,
@@ -1191,7 +1191,7 @@ impl Stratum {
     }
 
     /// Visit every event time in descending order with the sums at the
-    /// per-row weights `risk`, which are `w exp(beta' x)`.
+    /// per-row weights `risk`, which are $w \exp(\beta^\top x)$.
     fn sweep(
         &self,
         p: usize,
@@ -1204,7 +1204,7 @@ impl Stratum {
     }
 
     /// The terms of the log partial likelihood at event time `position`, as
-    /// `(weight, fraction)`: the term has denominator `S - fraction * E` and
+    /// `(weight, fraction)`: the term has denominator $S - \text{fraction} \cdot E$ and
     /// is multiplied by `weight`. A single exact event has the Breslow term;
     /// sets of more are computed by `ExactScratch` before the terms are asked
     /// for.
@@ -1276,21 +1276,21 @@ impl ExactScratch {
     }
 }
 
-/// The log partial likelihood, the score and the information at one beta.
+/// The log partial likelihood, the score and the information at one $\beta$.
 pub(crate) struct Evaluation {
     pub(crate) loglik: f64,
     pub(crate) score: Vec<f64>,
-    /// `p` by `p`, symmetric.
+    /// $p$ by $p$, symmetric.
     pub(crate) information: Vec<f64>,
 }
 
 /// What the Newton iteration of [`newton`] reads of a model on scaled
 /// covariates.
 pub(crate) trait PartialLikelihood {
-    /// The log partial likelihood, score and information at `beta`, or `None`
+    /// The log partial likelihood, score and information at $\beta$, or `None`
     /// when any of them is not finite.
     fn evaluate(&self, beta: &[f64]) -> Option<Evaluation>;
-    /// The score residuals at `beta` summed within cluster, `p` per cluster
+    /// The score residuals at $\beta$ summed within cluster, $p$ per cluster
     /// code, or `None` when a risk score or a denominator is not finite.
     fn cluster_scores(&self, beta: &[f64]) -> Option<Vec<f64>>;
 }
@@ -1355,7 +1355,7 @@ struct Model {
 }
 
 impl Model {
-    /// The linear predictor and the weighted risk score `w exp(eta)` of every
+    /// The linear predictor and the weighted risk score $w \exp(\eta)$ of every
     /// row of `stratum`, or `None` when a risk score is not finite. Each row's
     /// values come from that row alone, so chunks of rows run in parallel.
     fn row_risk(stratum: &Stratum, p: usize, beta: &[f64]) -> Option<(Vec<f64>, Vec<f64>)> {
@@ -1520,7 +1520,7 @@ impl Model {
         tasks
     }
 
-    /// The log partial likelihood, score and information at `beta`, or `None`
+    /// The log partial likelihood, score and information at $\beta$, or `None`
     /// when any of them is not finite.
     ///
     /// The tasks of [`tasks`](Self::tasks) run in parallel, each summing its
@@ -2103,7 +2103,7 @@ impl DenseClusters {
     }
 }
 
-/// The sum of the cross-products of the cluster score sums at `beta`, or
+/// The sum of the cross-products of the cluster score sums at $\beta$, or
 /// `None` without clusters, with fewer than two, or when a score is not
 /// finite.
 fn cluster_meat(
@@ -2545,7 +2545,7 @@ pub(crate) fn newton(model: &impl PartialLikelihood, settings: &Newton<'_>) -> R
     })
 }
 
-/// `V M V'` for the symmetric `p` by `p` matrices `variance` and `meat`, as a
+/// $V M V^\top$ for the symmetric $p$ by $p$ matrices `variance` and `meat`, as a
 /// row-major vector.
 fn sandwich(variance: &[f64], meat: &Mat<f64>, p: usize) -> Vec<f64> {
     let inverse = Mat::from_fn(p, p, |a, b| variance[a * p + b]);

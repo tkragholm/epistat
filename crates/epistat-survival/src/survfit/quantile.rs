@@ -1,6 +1,6 @@
 //! Quantiles of a survival curve and of its confidence limits.
 
-/// The `sqrt(eps)` that decides when a flat part of the curve is at a
+/// The $\sqrt{\text{eps}}$ that decides when a flat part of the curve is at a
 /// requested level.
 pub(super) const TOLERANCE: f64 = 1.490_116_119_384_765_6e-8;
 

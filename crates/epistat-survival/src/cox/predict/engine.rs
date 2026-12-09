@@ -471,7 +471,7 @@ pub fn survfit(
 /// The expected number of events of the fitted data in the form of
 /// `predict.coxph(type = "expected")`: the status less the martingale residual.
 ///
-/// [`predict`] gives `(H(stop) - H(start)) theta` for the fitted data, as it
+/// [`predict`] gives $(H(\text{stop}) - H(\text{start})) \theta$ for the fitted data, as it
 /// does for new data, so that a row's expected number does not depend on
 /// whether it is predicted as fitted or as new. For an event at a time shared
 /// with other events under Efron ties the martingale form is the hazard before

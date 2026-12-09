@@ -68,7 +68,7 @@
 //!   a fit drops it.
 //! - A status below 0 or above `n_codes`.
 //! - An initial state above `n_codes`. 0 means unknown.
-//! - A row with `start >= stop`. Such an interval has no time at risk.
+//! - A row with $\text{start} \ge \text{stop}$. Such an interval has no time at risk.
 //!   Whether two stops count as the same time is a question for the tie
 //!   policy and is not decided here.
 //!

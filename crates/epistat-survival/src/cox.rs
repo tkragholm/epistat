@@ -68,16 +68,16 @@ pub enum CoxTies {
     /// Every event at a time has the whole risk set as its denominator.
     Breslow,
     /// Efron's approximation, with the weights of tied events averaged as in
-    /// `survival::coxph`: the `k`-th of `d` tied events has the risk set less
-    /// `k / d` of the weight of the tied events.
+    /// `survival::coxph`: the $k$-th of $d$ tied events has the risk set less
+    /// $k / d$ of the weight of the tied events.
     Efron,
     /// The exact partial likelihood, the discrete-time conditional logistic
-    /// likelihood: the `d` tied events at a time are one of the equally
-    /// likely sets of `d` rows from the risk set, each weighted by the product
+    /// likelihood: the $d$ tied events at a time are one of the equally
+    /// likely sets of $d$ rows from the risk set, each weighted by the product
     /// of its risk scores. It is available in [`fit`] only, for case weights
     /// of 1, without clusters, and without score residuals, as in `coxph`.
-    /// The cost at a time with `d` tied events among `n` at risk is
-    /// proportional to `d * n` times the square of the number of covariates.
+    /// The cost at a time with $d$ tied events among $n$ at risk is
+    /// proportional to $d n$ times the square of the number of covariates.
     Exact,
 }
 

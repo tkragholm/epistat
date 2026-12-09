@@ -1,7 +1,7 @@
 //! The moment sums of the Cox risk-set sweep and the information update from
 //! them.
 //!
-//! The sums `sum c x` and the lower triangle of `sum c x x'` over a run of
+//! The sums $\sum c x$ and the lower triangle of $\sum c x x^\top$ over a run of
 //! rows are added by [`epistat_simd::rank_one`], which holds the triangle in
 //! vector registers for the whole run and adds each row's terms in row order,
 //! with no fused multiply-add. A run of consecutive rows is added in place;
@@ -70,8 +70,8 @@ pub(crate) fn quotients(d1: &[f64], d0: f64, e: &mut [f64]) {
     }
 }
 
-/// Adds `u (d2 / d0 - e[a] e[b])` to the lower triangle of `information`, with
-/// `d2 = risk - fraction * dying` cell by cell and `e` from [`quotients`].
+/// Adds $u (d_2 / d_0 - e_a e_b)$ to the lower triangle of `information`, with
+/// $d_2 = \text{risk} - \text{fraction} \cdot \text{dying}$ cell by cell and $e$ from [`quotients`].
 pub(crate) fn add_information(
     p: usize,
     u: f64,

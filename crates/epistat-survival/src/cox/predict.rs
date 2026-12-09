@@ -184,7 +184,7 @@
 //! For the fitted data, `predict(type = "expected")` is the event indicator
 //! less the martingale residual. For a row with an event at a time shared with
 //! other events, under Efron ties, that is the hazard before the time plus the
-//! part `1 - j / d` of the hazard at it, where the expected number here is the
+//! part $1 - j / d$ of the hazard at it, where the expected number here is the
 //! cumulative hazard at the time, as `survival` computes it for new data and
 //! for `survival` and the standard errors of the fitted data. The two agree for
 //! every other row. The tests show both.
@@ -197,9 +197,9 @@
 //!
 //! The tests give [`basehaz`], [`predict`], [`predict_terms`] and [`survfit`]
 //! the coefficients and the covariance matrix that `coxph` returned, so that the
-//! differences are those of these functions. The sums over `T` event times
-//! carry an error of about `T` times the machine epsilon, and the products
-//! with `p` coefficients add `p` more. The bounds are in the test.
+//! differences are those of these functions. The sums over $T$ event times
+//! carry an error of about $T$ times the machine epsilon, and the products
+//! with $p$ coefficients add $p$ more. The bounds are in the test.
 //!
 //! # References
 //!
@@ -353,13 +353,13 @@ pub enum PredictReference {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum CoxPredictType {
-    /// `(x - reference)' beta + offset - mean offset`.
+    /// $(x - \text{reference})^\top \beta + \text{offset} - \text{mean offset}$.
     LinearPredictor,
     /// The exponential of the linear predictor.
     Risk,
     /// The expected number of events between the start and the stop of the row.
     Expected,
-    /// `exp(-expected)`.
+    /// $\exp(-\text{expected})$.
     Survival,
 }
 
@@ -395,7 +395,7 @@ pub use crate::survfit::ConfType;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[non_exhaustive]
 pub enum CurveType {
-    /// `exp(-H(t))` of the cumulative hazard, `stype = 2`.
+    /// $\exp(-H(t))$ of the cumulative hazard, `stype = 2`.
     #[default]
     ExpCumulativeHazard,
     /// The Kalbfleisch-Prentice product-limit estimate, `stype = 1`. It takes
@@ -486,7 +486,7 @@ impl StratumBaseline {
         &self.cumulative_variance
     }
 
-    /// The sum of `xbar(s)` up to each time, `p` values per time.
+    /// The sum of $\bar x(s)$ up to each time, $p$ values per time.
     #[must_use]
     pub fn cumulative_xbar(&self) -> &[f64] {
         &self.cumulative_xbar
@@ -501,7 +501,7 @@ impl StratumBaseline {
 }
 
 impl StratumBaseline {
-    /// The number of event times `s <= t`.
+    /// The number of event times $s \le t$.
     fn count_up_to(&self, t: f64) -> usize {
         self.time.partition_point(|&s| s <= t)
     }
@@ -528,7 +528,7 @@ impl BaselineHazard {
         &self.strata
     }
 
-    /// The reference `c` of the covariates.
+    /// The reference $c$ of the covariates.
     #[must_use]
     pub fn centre(&self) -> &[f64] {
         &self.centre
@@ -546,7 +546,7 @@ impl BaselineHazard {
         self.hazard_type
     }
 
-    /// `exp(-c' beta)`, the factor from the centred baseline to the baseline
+    /// $\exp(-c^\top \beta)$, the factor from the centred baseline to the baseline
     /// of a subject with every covariate 0 (`centered = FALSE`).
     #[must_use]
     pub const fn uncentring_factor(&self) -> f64 {
@@ -729,14 +729,14 @@ impl RowCurve {
         self.stratum
     }
 
-    /// The cumulative hazard `theta H(t)` at the times of the stratum.
+    /// The cumulative hazard $\theta H(t)$ at the times of the stratum.
     #[must_use]
     pub fn cumulative_hazard(&self) -> &[f64] {
         &self.cumulative_hazard
     }
 
-    /// `exp(-cumulative_hazard)`, or the Kalbfleisch-Prentice estimate
-    /// `exp(theta sum of l)` of [`CurveType::KalbfleischPrentice`].
+    /// $\exp(-H)$, or the Kalbfleisch-Prentice estimate
+    /// $\exp(\theta \sum l)$ of [`CurveType::KalbfleischPrentice`].
     #[must_use]
     pub fn survival(&self) -> &[f64] {
         &self.survival
@@ -1195,7 +1195,7 @@ impl BuildSpec {
 /// The log of the Kalbfleisch-Prentice survival increment at one time: the
 /// $l$ with $\sum_j w_j \theta_j / (1 - \exp(\theta_j l)) = s_0$, the sum over the events.
 ///
-/// `w` and `theta` are the case weight and the relative risk of each event and
+/// `w` and `theta` ($w$ and $\theta$) are the case weight and the relative risk of each event and
 /// $s_0$ the risk-set sum $\sum w \theta$. One event has the closed form
 /// $\log(1 - w \theta / s_0) / \theta$. With ties the left side increases from
 /// $\sum w \theta$ at $l = -\infty$ to infinity at 0, and the root is found
