@@ -112,16 +112,26 @@ epistat_core::spec! {
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 pub struct TripleDidFit {
+    estimate: Estimate,
+    influence: Influence,
+    pub(crate) level: Level,
+    pub(crate) diagnostics: Diagnostics,
+}
+
+impl TripleDidFit {
     /// The ATT of the focal group `S = 1, Q = 1` against the three comparison
     /// groups, with its standard error, interval and normal p-value.
-    pub estimate: Estimate,
+    #[must_use]
+    pub const fn effect(&self) -> &Estimate {
+        &self.estimate
+    }
+
     /// The influence function, one value per unit, under
     /// [`epistat_inference::ClusterRule::NoSmallSample`].
-    pub influence: Influence,
-    /// The level of the interval.
-    pub(crate) level: Level,
-    /// How the fit was reached.
-    pub(crate) diagnostics: Diagnostics,
+    #[must_use]
+    pub const fn influence(&self) -> &Influence {
+        &self.influence
+    }
 }
 
 impl TripleDid {

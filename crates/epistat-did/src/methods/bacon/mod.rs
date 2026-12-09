@@ -148,15 +148,25 @@ pub struct BaconWithin {
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct BaconDecomposition {
+    comparisons: Vec<BaconComparison>,
+    within: Option<BaconWithin>,
+    pub(crate) level: Level,
+    pub(crate) diagnostics: Diagnostics,
+}
+
+impl BaconDecomposition {
     /// The comparisons, by treated group and then comparison group, the
     /// never treated last.
-    pub comparisons: Vec<BaconComparison>,
+    #[must_use]
+    pub fn comparisons(&self) -> &[BaconComparison] {
+        &self.comparisons
+    }
+
     /// With covariates, the within-group component.
-    pub within: Option<BaconWithin>,
-    /// The level of the intervals.
-    pub(crate) level: Level,
-    /// How the fit was reached.
-    pub(crate) diagnostics: Diagnostics,
+    #[must_use]
+    pub fn within(&self) -> Option<&BaconWithin> {
+        self.within.as_ref()
+    }
 }
 
 /// The tolerance of the demeaning: on a balanced panel the two-way

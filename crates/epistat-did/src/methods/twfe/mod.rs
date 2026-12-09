@@ -190,38 +190,87 @@ pub struct TwfeTerm {
 #[derive(Clone, Debug)]
 pub struct TwfeFit {
     pub(crate) table: TableSpec,
+    terms: Vec<TwfeTerm>,
+    reference: Option<i64>,
+    covariate_coefficients: Vec<Option<Estimate>>,
+    covariance: Covariance,
+    df_k: usize,
+    n_clusters: usize,
+    influence: Option<Influence>,
+    n_units: usize,
+    n_rows: usize,
+    removed_singletons: usize,
+    pub(crate) covariate_names: Vec<String>,
+    pub(crate) level: Level,
+    pub(crate) diagnostics: Diagnostics,
+}
+
+impl TwfeFit {
     /// The treatment coefficients, in increasing relative period.
-    pub terms: Vec<TwfeTerm>,
+    #[must_use]
+    pub fn terms(&self) -> &[TwfeTerm] {
+        &self.terms
+    }
+
     /// The relative period left out of the event study, `None` for the
     /// static regression.
-    pub reference: Option<i64>,
+    #[must_use]
+    pub const fn reference(&self) -> Option<i64> {
+        self.reference
+    }
+
     /// The coefficients of the covariates, `None` when aliased.
-    pub covariate_coefficients: Vec<Option<Estimate>>,
+    #[must_use]
+    pub fn covariate_coefficients(&self) -> &[Option<Estimate>] {
+        &self.covariate_coefficients
+    }
+
     /// The clustered covariance of the treatment terms and then the
     /// covariates, `None` for dropped terms.
-    pub covariance: Covariance,
+    #[must_use]
+    pub const fn covariance(&self) -> &Covariance {
+        &self.covariance
+    }
+
     /// The `K` of the small-sample correction.
-    pub df_k: usize,
+    #[must_use]
+    pub const fn df_k(&self) -> usize {
+        self.df_k
+    }
+
     /// The number of clusters.
-    pub n_clusters: usize,
+    #[must_use]
+    pub const fn n_clusters(&self) -> usize {
+        self.n_clusters
+    }
+
     /// The influence functions of the coefficients that were estimated, the
     /// terms and then the covariates, one column each in that order, with
     /// one value per unit in the fit in increasing code; `None` when no
     /// coefficient was estimated. [`TwfeFit::influence_of`] finds the column
     /// of a coefficient.
-    pub influence: Option<Influence>,
+    #[must_use]
+    pub fn influence(&self) -> Option<&Influence> {
+        self.influence.as_ref()
+    }
+
     /// The units in the fit.
-    pub n_units: usize,
+    #[must_use]
+    pub const fn n_units(&self) -> usize {
+        self.n_units
+    }
+
     /// The rows in the fit.
-    pub n_rows: usize,
+    #[must_use]
+    pub const fn n_rows(&self) -> usize {
+        self.n_rows
+    }
+
     /// The rows removed as singletons.
-    pub removed_singletons: usize,
-    /// The names of the covariates, as the coefficient table names them.
-    pub(crate) covariate_names: Vec<String>,
-    /// The level of the intervals.
-    pub(crate) level: Level,
-    /// How the fit was reached.
-    pub(crate) diagnostics: Diagnostics,
+    #[must_use]
+    pub const fn removed_singletons(&self) -> usize {
+        self.removed_singletons
+    }
 }
 
 impl TwfeFit {

@@ -296,23 +296,48 @@ impl ContDid {
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 pub struct ContDidFit {
+    estimate: Estimate,
+    coefficients: Vec<f64>,
+    n_treated: usize,
+    n_control: usize,
+    influence: Influence,
+    pub(crate) level: Level,
+    pub(crate) diagnostics: Diagnostics,
+}
+
+impl ContDidFit {
     /// The unweighted mean over the treated units of the derivative of the
     /// fitted dose-response function at their dose, with its standard error
     /// from the influence function and the normal interval.
-    pub estimate: Estimate,
+    #[must_use]
+    pub const fn effect(&self) -> &Estimate {
+        &self.estimate
+    }
+
     /// The sieve coefficients, one per basis function in the basis's order.
-    pub coefficients: Vec<f64>,
+    #[must_use]
+    pub fn estimates(&self) -> &[f64] {
+        &self.coefficients
+    }
+
     /// Units with a positive dose.
-    pub n_treated: usize,
+    #[must_use]
+    pub const fn n_treated(&self) -> usize {
+        self.n_treated
+    }
+
     /// Units with dose 0.
-    pub n_control: usize,
+    #[must_use]
+    pub const fn n_control(&self) -> usize {
+        self.n_control
+    }
+
     /// The influence function, one value per unit and 0 for a negative dose,
     /// under [`epistat_inference::ClusterRule::NoSmallSample`].
-    pub influence: Influence,
-    /// The level of the interval.
-    pub(crate) level: Level,
-    /// How the fit was reached.
-    pub(crate) diagnostics: Diagnostics,
+    #[must_use]
+    pub const fn influence(&self) -> &Influence {
+        &self.influence
+    }
 }
 
 /// The ACRT of `data` under `options`.

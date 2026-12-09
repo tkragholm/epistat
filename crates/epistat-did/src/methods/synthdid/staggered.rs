@@ -35,26 +35,51 @@ pub struct SynthCohort {
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 pub struct StaggeredSynthDidFit {
+    estimate: Estimate,
+    event_time: Vec<Estimate>,
+    controls: Vec<u32>,
+    cohorts: Vec<SynthCohort>,
+    variance: Option<SynthReplicates>,
+    pub(crate) level: Level,
+    pub(crate) diagnostics: Diagnostics,
+}
+
+impl StaggeredSynthDidFit {
     /// The average effect over all treated cells, with the standard error of
     /// [`SynthDid::variance`], its normal interval and p-value.
-    pub estimate: Estimate,
+    #[must_use]
+    pub const fn effect(&self) -> &Estimate {
+        &self.estimate
+    }
+
     /// The effect at each event time `0, 1, ...` (periods since adoption),
     /// the cohorts' effect curves averaged with weights `N_a`, with a
     /// standard error from the same replicates. A bootstrap replicate that
     /// lacks a cohort has no value at the event times only that cohort
     /// reaches; those event times take their standard error over the
     /// replicates that have one.
-    pub event_time: Vec<Estimate>,
+    #[must_use]
+    pub fn event_time(&self) -> &[Estimate] {
+        &self.event_time
+    }
+
     /// The codes of the never-treated units.
-    pub controls: Vec<u32>,
+    #[must_use]
+    pub fn controls(&self) -> &[u32] {
+        &self.controls
+    }
+
     /// The cohorts, by adoption period.
-    pub cohorts: Vec<SynthCohort>,
+    #[must_use]
+    pub fn cohorts(&self) -> &[SynthCohort] {
+        &self.cohorts
+    }
+
     /// The replicates of the standard error, `None` without a variance.
-    pub variance: Option<SynthReplicates>,
-    /// The level of the intervals.
-    pub(crate) level: Level,
-    /// How the fit was reached.
-    pub(crate) diagnostics: Diagnostics,
+    #[must_use]
+    pub fn variance(&self) -> Option<&SynthReplicates> {
+        self.variance.as_ref()
+    }
 }
 
 /// The staggered estimate of `options` on `panel`.

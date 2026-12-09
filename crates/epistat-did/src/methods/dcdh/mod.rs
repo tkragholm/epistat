@@ -563,45 +563,127 @@ pub struct DcdhTerm {
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 pub struct DcdhFit {
+    effects: Vec<DcdhTerm>,
+    placebos: Vec<DcdhTerm>,
+    average_total_effect: DcdhTerm,
+    p_joint_effects: Option<f64>,
+    p_joint_placebos: Option<f64>,
+    p_equal_effects: Option<f64>,
+    covariance: Covariance,
+    normalization: Vec<Option<f64>>,
+    placebo_normalization: Vec<Option<f64>>,
+    delta_d_avg_total: Option<f64>,
+    normalized_weights: Vec<Option<Vec<f64>>>,
+    average_time_periods: Option<DcdhAverageTimePeriods>,
+    n_units: usize,
+    units: Vec<u32>,
+    clusters: Option<Vec<u32>>,
+    influence: Option<Influence>,
+    bootstrap: Option<DcdhBootstrap>,
+    pub(crate) level: Level,
+    pub(crate) diagnostics: Diagnostics,
+}
+
+impl DcdhFit {
     /// Effects `1..=L`, where `L` is the number requested or fewer when the
     /// data allow fewer.
-    pub effects: Vec<DcdhTerm>,
+    #[must_use]
+    pub fn effects(&self) -> &[DcdhTerm] {
+        &self.effects
+    }
+
     /// Placebos `1..=L_pl`.
-    pub placebos: Vec<DcdhTerm>,
+    #[must_use]
+    pub fn placebos(&self) -> &[DcdhTerm] {
+        &self.placebos
+    }
+
     /// The average total effect.
-    pub average_total_effect: DcdhTerm,
+    #[must_use]
+    pub const fn average_total_effect(&self) -> &DcdhTerm {
+        &self.average_total_effect
+    }
+
     /// Upper-tail probability of the Wald test that all effects are zero,
     /// with at least two effects that are all estimated.
-    pub p_joint_effects: Option<f64>,
+    #[must_use]
+    pub const fn p_joint_effects(&self) -> Option<f64> {
+        self.p_joint_effects
+    }
+
     /// The same for the placebos.
-    pub p_joint_placebos: Option<f64>,
+    #[must_use]
+    pub const fn p_joint_placebos(&self) -> Option<f64> {
+        self.p_joint_placebos
+    }
+
     /// The test that the effects are equal, when requested.
-    pub p_equal_effects: Option<f64>,
+    #[must_use]
+    pub const fn p_equal_effects(&self) -> Option<f64> {
+        self.p_equal_effects
+    }
+
     /// The covariance of the effects then the placebos, `None` where an
     /// estimate has no standard error.
-    pub covariance: Covariance,
+    #[must_use]
+    pub const fn covariance(&self) -> &Covariance {
+        &self.covariance
+    }
+
     /// With `normalized`, the denominator of each effect.
-    pub normalization: Vec<Option<f64>>,
+    #[must_use]
+    pub fn normalization(&self) -> &[Option<f64>] {
+        &self.normalization
+    }
+
     /// With `normalized`, the denominator of each placebo.
-    pub placebo_normalization: Vec<Option<f64>>,
+    #[must_use]
+    pub fn placebo_normalization(&self) -> &[Option<f64>] {
+        &self.placebo_normalization
+    }
+
     /// Average number of periods over which an effect accumulates
     /// (`delta_D_avg_total`); `None` with `trends_lin`.
-    pub delta_d_avg_total: Option<f64>,
+    #[must_use]
+    pub const fn delta_d_avg_total(&self) -> Option<f64> {
+        self.delta_d_avg_total
+    }
+
     /// With `normalized`, the weights that normalised effect `l` puts on the
     /// effects of the current treatment and its lags (`normalized_weights`):
     /// entry `k` of row `l - 1` is the weight of lag `k`, for `k < l`.
     /// `None` for an effect without a normalisation.
-    pub normalized_weights: Vec<Option<Vec<f64>>>,
+    #[must_use]
+    pub fn normalized_weights(&self) -> &[Option<Vec<f64>>] {
+        &self.normalized_weights
+    }
+
     /// With [`Dcdh::average_time_periods`], the average number of periods
     /// over which a dose of treatment affects the outcome.
-    pub average_time_periods: Option<DcdhAverageTimePeriods>,
+    #[must_use]
+    pub fn average_time_periods(&self) -> Option<&DcdhAverageTimePeriods> {
+        self.average_time_periods.as_ref()
+    }
+
     /// `G`, the number of units that divides every estimate.
-    pub n_units: usize,
+    #[must_use]
+    pub const fn n_units(&self) -> usize {
+        self.n_units
+    }
+
     /// The codes of those units, increasing: every unit left after the
     /// baseline rule, including those without rows in the estimation.
-    pub units: Vec<u32>,
+    #[must_use]
+    pub fn units(&self) -> &[u32] {
+        &self.units
+    }
+
     /// The cluster code of each of those units, when clustered.
-    pub clusters: Option<Vec<u32>>,
+    #[must_use]
+    pub fn clusters(&self) -> Option<&[u32]> {
+        self.clusters.as_deref()
+    }
+
     /// The influence functions of the estimates with a standard error, one
     /// column each in the order of the effects, the placebos and the
     /// average total effect, one value per unit of [`DcdhFit::units`] (0 for a
@@ -610,13 +692,16 @@ pub struct DcdhFit {
     /// [`ClusterRule::NoSmallSample`]; see the module documentation for how
     /// [`Influence::variance`] relates to the reported standard errors.
     /// [`DcdhFit::influence_of`] finds the column of an estimate.
-    pub influence: Option<Influence>,
+    #[must_use]
+    pub fn influence(&self) -> Option<&Influence> {
+        self.influence.as_ref()
+    }
+
     /// With [`Dcdh::bootstrap`], the bootstrap standard errors.
-    pub bootstrap: Option<DcdhBootstrap>,
-    /// The level of the intervals.
-    pub(crate) level: Level,
-    /// How the fit was reached.
-    pub(crate) diagnostics: Diagnostics,
+    #[must_use]
+    pub fn bootstrap(&self) -> Option<&DcdhBootstrap> {
+        self.bootstrap.as_ref()
+    }
 }
 
 impl DcdhFit {

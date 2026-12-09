@@ -349,30 +349,54 @@ pub struct AggteOverall {
 #[non_exhaustive]
 #[derive(Debug, Clone)]
 pub struct Aggte {
-    /// The summary.
-    pub aggregation: AggteType,
-    /// How its cells were weighted.
-    pub cell_weights: CellWeights,
-    /// The path by event time, cohort or period; empty for
-    /// [`AggteType::Simple`].
-    pub points: Vec<AggtePoint>,
-    /// The overall effect, with a pointwise interval. Under fixed weights
-    /// only the simple summary has one.
+    aggregation: AggteType,
+    cell_weights: CellWeights,
+    points: Vec<AggtePoint>,
     pub(crate) overall: Option<AggteOverall>,
-    /// The multiplier of a point's standard error in its interval: the
-    /// pointwise normal quantile, or the uniform critical value when
-    /// [`Aggte::uniform_band`] is set.
-    pub critical_value: f64,
-    /// Whether the intervals of the path use a uniform critical value, in
-    /// which case they are simultaneous and the points have no p-value.
-    pub uniform_band: bool,
+    critical_value: f64,
+    uniform_band: bool,
     influence: Influence,
     clusters: Option<Vec<u32>>,
     pub(crate) level: Level,
     anticipation: i64,
     base_period: BasePeriod,
-    /// How the fit was reached.
     pub(crate) diagnostics: Diagnostics,
+}
+
+impl Aggte {
+    /// The summary.
+    #[must_use]
+    pub const fn aggregation(&self) -> AggteType {
+        self.aggregation
+    }
+
+    /// How its cells were weighted.
+    #[must_use]
+    pub const fn cell_weights(&self) -> CellWeights {
+        self.cell_weights
+    }
+
+    /// The path by event time, cohort or period; empty for
+    /// [`AggteType::Simple`].
+    #[must_use]
+    pub fn points(&self) -> &[AggtePoint] {
+        &self.points
+    }
+
+    /// The multiplier of a point's standard error in its interval: the
+    /// pointwise normal quantile, or the uniform critical value when
+    /// [`Aggte::uniform_band`] is set.
+    #[must_use]
+    pub const fn critical_value(&self) -> f64 {
+        self.critical_value
+    }
+
+    /// Whether the intervals of the path use a uniform critical value, in
+    /// which case they are simultaneous and the points have no p-value.
+    #[must_use]
+    pub const fn uniform_band(&self) -> bool {
+        self.uniform_band
+    }
 }
 
 impl Aggte {

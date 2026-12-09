@@ -354,13 +354,30 @@ pub enum EtwfeType {
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct EtwfeEffect {
+    term: EtwfeType,
+    estimate: Estimate,
+    n_rows: usize,
+}
+
+impl EtwfeEffect {
     /// What it averages.
-    pub term: EtwfeType,
+    #[must_use]
+    pub const fn term(&self) -> EtwfeType {
+        self.term
+    }
+
     /// The mean contrast, with the standard error `sqrt(J V J')` (`None` when
     /// `J` is zero or the covariance undefined), its interval and p-value.
-    pub estimate: Estimate,
+    #[must_use]
+    pub const fn estimate(&self) -> &Estimate {
+        &self.estimate
+    }
+
     /// The rows it averages.
-    pub n_rows: usize,
+    #[must_use]
+    pub const fn n_rows(&self) -> usize {
+        self.n_rows
+    }
 }
 
 /// An extended two-way fixed-effects fit and its average effects.
@@ -368,53 +385,123 @@ pub struct EtwfeEffect {
 #[derive(Clone, Debug)]
 pub struct EtwfeFit {
     pub(crate) table: TableSpec,
+    coefficients: Vec<EtwfeCoefficient>,
+    covariance: Covariance,
+    effects: Vec<EtwfeEffect>,
+    effect_covariance: Covariance,
+    effect_influence: Option<Influence>,
+    influence: Option<Influence>,
+    df_k: usize,
+    n_units: usize,
+    n_rows: usize,
+    removed_singletons: usize,
+    excluded_rows: usize,
+    deviance: Option<f64>,
+    iterations: Option<usize>,
+    converged: bool,
+    pub(crate) level: Level,
+    pub(crate) diagnostics: Diagnostics,
+}
+
+impl EtwfeFit {
     /// The coefficients in `etwfe`'s order: for the Poisson and logit models
     /// the intercept first; the covariates and their cohort and period
     /// slopes; for the Poisson and logit models the cohort and period
     /// dummies; the cells by cohort and period; and the cells' slopes by
     /// covariate.
-    pub coefficients: Vec<EtwfeCoefficient>,
+    #[must_use]
+    pub fn estimates(&self) -> &[EtwfeCoefficient] {
+        &self.coefficients
+    }
+
     /// The covariance of the coefficients, `None` for dropped columns and,
     /// for the Poisson and logit models, everywhere when a factor of the
     /// correction does not exist.
-    pub covariance: Covariance,
+    #[must_use]
+    pub const fn covariance(&self) -> &Covariance {
+        &self.covariance
+    }
+
     /// The average effects on the scale of the mean: overall, by cohort, by
     /// period and by event time, each in increasing key.
-    pub effects: Vec<EtwfeEffect>,
+    #[must_use]
+    pub fn effects(&self) -> &[EtwfeEffect] {
+        &self.effects
+    }
+
     /// `J V J'` over the average effects.
-    pub effect_covariance: Covariance,
+    #[must_use]
+    pub const fn effect_covariance(&self) -> &Covariance {
+        &self.effect_covariance
+    }
+
     /// The influence function of each average effect, one column each in
     /// their order with one value per unit in the fit in increasing code.
-    pub effect_influence: Option<Influence>,
+    #[must_use]
+    pub fn effect_influence(&self) -> Option<&Influence> {
+        self.effect_influence.as_ref()
+    }
+
     /// The influence functions of the coefficients that were estimated, one
     /// column each in their order, with one value per unit in the fit in
     /// increasing code; `None` when no coefficient was estimated.
     /// [`EtwfeFit::influence_of`] finds the column of a coefficient.
-    pub influence: Option<Influence>,
+    #[must_use]
+    pub fn influence(&self) -> Option<&Influence> {
+        self.influence.as_ref()
+    }
+
     /// The `K` of the small-sample correction.
-    pub df_k: usize,
+    #[must_use]
+    pub const fn df_k(&self) -> usize {
+        self.df_k
+    }
+
     /// The units in the fit.
-    pub n_units: usize,
+    #[must_use]
+    pub const fn n_units(&self) -> usize {
+        self.n_units
+    }
+
     /// The rows in the fit.
-    pub n_rows: usize,
+    #[must_use]
+    pub const fn n_rows(&self) -> usize {
+        self.n_rows
+    }
+
     /// The rows removed as singletons by the linear model.
-    pub removed_singletons: usize,
+    #[must_use]
+    pub const fn removed_singletons(&self) -> usize {
+        self.removed_singletons
+    }
+
     /// The rows removed before the fit: those of always-treated cohorts and,
     /// without never-treated units under not-yet-treated controls, those
     /// from the last cohort's first treated period on; for the Poisson and
     /// logit models also those of weight zero.
-    pub excluded_rows: usize,
+    #[must_use]
+    pub const fn excluded_rows(&self) -> usize {
+        self.excluded_rows
+    }
+
     /// The residual deviance of the Poisson and logit models.
-    pub deviance: Option<f64>,
+    #[must_use]
+    pub const fn deviance(&self) -> Option<f64> {
+        self.deviance
+    }
+
     /// The iterations of the Poisson and logit models.
-    pub iterations: Option<usize>,
+    #[must_use]
+    pub const fn iterations(&self) -> Option<usize> {
+        self.iterations
+    }
+
     /// Whether the deviance converged within the iterations; true for the
     /// linear model.
-    pub converged: bool,
-    /// The level of the intervals.
-    pub(crate) level: Level,
-    /// How the fit was reached.
-    pub(crate) diagnostics: Diagnostics,
+    #[must_use]
+    pub const fn converged(&self) -> bool {
+        self.converged
+    }
 }
 
 impl EtwfeFit {

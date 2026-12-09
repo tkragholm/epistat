@@ -461,16 +461,33 @@ pub struct SynthFit {
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 pub struct SynthReplicates {
+    replicates: Vec<f64>,
+    influence: Option<Influence>,
+    undefined: Option<SynthUndefined>,
+}
+
+impl SynthReplicates {
     /// The replicate estimates: leave-one-out estimates for the jackknife, in
     /// increasing code of the units (or clusters) left out, refits for the
     /// placebo and the bootstrap, in replicate order.
-    pub replicates: Vec<f64>,
+    #[must_use]
+    pub fn replicates(&self) -> &[f64] {
+        &self.replicates
+    }
+
     /// The jackknife influence values of the units, as described in the
     /// module documentation; `None` for the other methods and the cluster
     /// jackknife.
-    pub influence: Option<Influence>,
+    #[must_use]
+    pub fn influence(&self) -> Option<&Influence> {
+        self.influence.as_ref()
+    }
+
     /// Why the standard error is undefined, when it is.
-    pub undefined: Option<SynthUndefined>,
+    #[must_use]
+    pub fn undefined(&self) -> Option<&SynthUndefined> {
+        self.undefined.as_ref()
+    }
 }
 
 /// Why a standard error is undefined.
@@ -490,29 +507,64 @@ pub enum SynthUndefined {
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 pub struct SynthDidFit {
+    estimate: Estimate,
+    effect_curve: Vec<Estimate>,
+    adoption: i64,
+    controls: Vec<u32>,
+    treated: Vec<u32>,
+    fit: SynthFit,
+    variance: Option<SynthReplicates>,
+    pub(crate) level: Level,
+    pub(crate) diagnostics: Diagnostics,
+}
+
+impl SynthDidFit {
+    /// The fitted weights and trace of the estimator.
+    #[must_use]
+    pub const fn fit(&self) -> &SynthFit {
+        &self.fit
+    }
+
     /// The average effect on the treated over the post periods, with the
     /// standard error of [`SynthDid::variance`] and its normal
     /// interval and p-value; the standard error `None` without a variance or
     /// where `synthdid` returns NA (see [`SynthReplicates::undefined`]).
-    pub estimate: Estimate,
+    #[must_use]
+    pub const fn effect(&self) -> &Estimate {
+        &self.estimate
+    }
+
     /// The effect in each post period, whose mean is the estimate, with a
     /// standard error from the same replicates.
-    pub effect_curve: Vec<Estimate>,
+    #[must_use]
+    pub fn effect_curve(&self) -> &[Estimate] {
+        &self.effect_curve
+    }
+
     /// The period the treated units are first treated in.
-    pub adoption: i64,
+    #[must_use]
+    pub const fn adoption(&self) -> i64 {
+        self.adoption
+    }
+
     /// The codes of the never-treated units, the order of
     /// [`SynthFit::omega`].
-    pub controls: Vec<u32>,
+    #[must_use]
+    pub fn controls(&self) -> &[u32] {
+        &self.controls
+    }
+
     /// The codes of the treated units.
-    pub treated: Vec<u32>,
-    /// The weights.
-    pub fit: SynthFit,
+    #[must_use]
+    pub fn treated(&self) -> &[u32] {
+        &self.treated
+    }
+
     /// The replicates of the standard error, `None` without a variance.
-    pub variance: Option<SynthReplicates>,
-    /// The level of the intervals.
-    pub(crate) level: Level,
-    /// How the fit was reached.
-    pub(crate) diagnostics: Diagnostics,
+    #[must_use]
+    pub fn variance(&self) -> Option<&SynthReplicates> {
+        self.variance.as_ref()
+    }
 }
 
 /// The method of a standard error as the variance routines take it.

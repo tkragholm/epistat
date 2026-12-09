@@ -193,31 +193,76 @@ epistat_core::spec! {
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 pub struct DidCcFit {
+    assumption: Assumption,
+    estimate: Estimate,
+    n_treated_post: usize,
+    n_treated_pre: usize,
+    n_control_post: usize,
+    n_control_pre: usize,
+    total_weight: f64,
+    influence: Influence,
+    propensity_fallbacks: Vec<PropensityFallback>,
+    pub(crate) level: Level,
+    pub(crate) diagnostics: Diagnostics,
+}
+
+impl DidCcFit {
     /// The assumption it was formed under.
-    pub assumption: Assumption,
+    #[must_use]
+    pub const fn assumption(&self) -> Assumption {
+        self.assumption
+    }
+
     /// The ATT with its standard error, interval and normal p-value.
-    pub estimate: Estimate,
+    #[must_use]
+    pub const fn effect(&self) -> &Estimate {
+        &self.estimate
+    }
+
     /// Treated rows in the post period.
-    pub n_treated_post: usize,
+    #[must_use]
+    pub const fn n_treated_post(&self) -> usize {
+        self.n_treated_post
+    }
+
     /// Treated rows in the pre period.
-    pub n_treated_pre: usize,
+    #[must_use]
+    pub const fn n_treated_pre(&self) -> usize {
+        self.n_treated_pre
+    }
+
     /// Comparison rows in the post period.
-    pub n_control_post: usize,
+    #[must_use]
+    pub const fn n_control_post(&self) -> usize {
+        self.n_control_post
+    }
+
     /// Comparison rows in the pre period.
-    pub n_control_pre: usize,
+    #[must_use]
+    pub const fn n_control_pre(&self) -> usize {
+        self.n_control_pre
+    }
+
     /// The sum of the prior weights.
-    pub total_weight: f64,
+    #[must_use]
+    pub const fn total_weight(&self) -> f64 {
+        self.total_weight
+    }
+
     /// The influence function, one value per row, under
     /// [`epistat_inference::ClusterRule::NoSmallSample`].
-    pub influence: Influence,
+    #[must_use]
+    pub const fn influence(&self) -> &Influence {
+        &self.influence
+    }
+
     /// The propensity models behind the estimate that took a fallback, in
     /// fold order: empty when every model was fitted on the covariates, as
     /// it always is without [`DidCc::propensity_fallback`].
-    pub propensity_fallbacks: Vec<PropensityFallback>,
-    /// The level of the interval.
-    pub(crate) level: Level,
-    /// How the fit was reached.
-    pub(crate) diagnostics: Diagnostics,
+    #[must_use]
+    pub fn propensity_fallbacks(&self) -> &[PropensityFallback] {
+        &self.propensity_fallbacks
+    }
 }
 
 /// The Hausman comparison of the robust and the stationary estimates.

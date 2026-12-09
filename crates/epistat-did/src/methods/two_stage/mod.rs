@@ -146,39 +146,94 @@ pub struct TwoStageTerm {
 #[derive(Clone, Debug)]
 pub struct TwoStageFit {
     pub(crate) table: TableSpec,
+    terms: Vec<TwoStageTerm>,
+    covariance: Covariance,
+    influence: Option<Influence>,
+    n_units: usize,
+    n_clusters: usize,
+    covariate_coefficients: Vec<Option<f64>>,
+    n_rows: usize,
+    n_untreated: usize,
+    dropped_rows: Vec<usize>,
+    residualised: Vec<Option<f64>>,
+    projections: Option<Vec<Vec<f64>>>,
+    pub(crate) level: Level,
+    pub(crate) diagnostics: Diagnostics,
+}
+
+impl TwoStageFit {
     /// The coefficients, in increasing relative period.
-    pub terms: Vec<TwoStageTerm>,
+    #[must_use]
+    pub fn terms(&self) -> &[TwoStageTerm] {
+        &self.terms
+    }
+
     /// Their corrected clustered covariance, `None` where a coefficient is
     /// undefined.
-    pub covariance: Covariance,
+    #[must_use]
+    pub const fn covariance(&self) -> &Covariance {
+        &self.covariance
+    }
+
     /// The influence functions of the coefficients that are defined, one
     /// column each in their order with one value per unit in the estimation
     /// in increasing code; `None` when none is. [`TwoStageFit::influence_of`]
     /// finds the column of a coefficient.
-    pub influence: Option<Influence>,
+    #[must_use]
+    pub fn influence(&self) -> Option<&Influence> {
+        self.influence.as_ref()
+    }
+
     /// The units in the estimation.
-    pub n_units: usize,
+    #[must_use]
+    pub const fn n_units(&self) -> usize {
+        self.n_units
+    }
+
     /// The number of clusters.
-    pub n_clusters: usize,
+    #[must_use]
+    pub const fn n_clusters(&self) -> usize {
+        self.n_clusters
+    }
+
     /// The coefficients of the first stage's covariates, `None` if aliased.
-    pub covariate_coefficients: Vec<Option<f64>>,
+    #[must_use]
+    pub fn covariate_coefficients(&self) -> &[Option<f64>] {
+        &self.covariate_coefficients
+    }
+
     /// The rows in the estimation.
-    pub n_rows: usize,
+    #[must_use]
+    pub const fn n_rows(&self) -> usize {
+        self.n_rows
+    }
+
     /// The untreated rows in the first stage.
-    pub n_untreated: usize,
+    #[must_use]
+    pub const fn n_untreated(&self) -> usize {
+        self.n_untreated
+    }
+
     /// The rows dropped because their untreated outcome cannot be imputed.
-    pub dropped_rows: Vec<usize>,
+    #[must_use]
+    pub fn dropped_rows(&self) -> &[usize] {
+        &self.dropped_rows
+    }
+
     /// The residualised outcome `y - y^(0)` of every row, `None` on dropped
     /// rows.
-    pub residualised: Vec<Option<f64>>,
+    #[must_use]
+    pub fn residualised(&self) -> &[Option<f64>] {
+        &self.residualised
+    }
+
     /// With [`TwoStage::keep_projections`], `z_i' Gamma` of each term
     /// on the untreated rows of the first stage, one value per row of the
     /// input and zero elsewhere.
-    pub projections: Option<Vec<Vec<f64>>>,
-    /// The level of the intervals.
-    pub(crate) level: Level,
-    /// How the fit was reached.
-    pub(crate) diagnostics: Diagnostics,
+    #[must_use]
+    pub fn projections(&self) -> Option<&[Vec<f64>]> {
+        self.projections.as_deref()
+    }
 }
 
 impl TwoStageFit {

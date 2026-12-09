@@ -363,30 +363,65 @@ epistat_core::spec! {
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 pub struct TwoPeriodFit {
+    estimator: TwoPeriodEstimator,
+    estimate: Estimate,
+    n_treated: usize,
+    n_control: usize,
+    total_weight: f64,
+    columns_dropped: usize,
+    influence: Influence,
+    pub(crate) level: Level,
+    pub(crate) diagnostics: Diagnostics,
+}
+
+impl TwoPeriodFit {
     /// The estimator that formed it.
-    pub estimator: TwoPeriodEstimator,
+    #[must_use]
+    pub const fn estimator(&self) -> TwoPeriodEstimator {
+        self.estimator
+    }
+
     /// The ATT with its standard error, interval and normal p-value; a part
     /// that is not finite is `None`. The interval is at
     /// [`TwoPeriod::level`].
-    pub estimate: Estimate,
+    #[must_use]
+    pub const fn effect(&self) -> &Estimate {
+        &self.estimate
+    }
+
     /// Treated rows.
-    pub n_treated: usize,
+    #[must_use]
+    pub const fn n_treated(&self) -> usize {
+        self.n_treated
+    }
+
     /// Comparison rows.
-    pub n_control: usize,
+    #[must_use]
+    pub const fn n_control(&self) -> usize {
+        self.n_control
+    }
+
     /// The sum of the prior weights.
-    pub total_weight: f64,
+    #[must_use]
+    pub const fn total_weight(&self) -> f64 {
+        self.total_weight
+    }
+
     /// Design columns dropped because the fit's own rows could not identify
     /// them: constant within an arm, or a combination of the columns before
     /// them. Zero for a full-rank design.
-    pub columns_dropped: usize,
+    #[must_use]
+    pub const fn columns_dropped(&self) -> usize {
+        self.columns_dropped
+    }
+
     /// The influence function, one value per row of the data (per unit of a
     /// panel read from a table, in the natural order of the unit labels),
     /// under [`ClusterRule::NoSmallSample`], the rule of `DRDID` and `did`.
-    pub influence: Influence,
-    /// The level of the interval.
-    pub(crate) level: Level,
-    /// How the fit was reached.
-    pub(crate) diagnostics: Diagnostics,
+    #[must_use]
+    pub const fn influence(&self) -> &Influence {
+        &self.influence
+    }
 }
 
 impl TwoPeriod {

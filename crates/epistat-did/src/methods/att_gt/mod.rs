@@ -573,15 +573,37 @@ pub struct EfficientBaseline {
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 pub struct EfficientWeights {
+    baselines: Vec<EfficientBaseline>,
+    covariance: Covariance,
+    precision_solution: Vec<f64>,
+    ridge: Option<f64>,
+}
+
+impl EfficientWeights {
     /// Each baseline with its estimate and weight, in increasing period.
-    pub baselines: Vec<EfficientBaseline>,
+    #[must_use]
+    pub fn baselines(&self) -> &[EfficientBaseline] {
+        &self.baselines
+    }
+
     /// The covariance `Omega` of the baselines' influence functions,
     /// `sum_i psi_ib psi_ic / n`.
-    pub covariance: Covariance,
+    #[must_use]
+    pub const fn covariance(&self) -> &Covariance {
+        &self.covariance
+    }
+
     /// The solution `v` of `Omega v = 1` before it is normalised to sum to 1.
-    pub precision_solution: Vec<f64>,
+    #[must_use]
+    pub fn precision_solution(&self) -> &[f64] {
+        &self.precision_solution
+    }
+
     /// The ridge added to `Omega` to solve it, `None` when none was needed.
-    pub ridge: Option<f64>,
+    #[must_use]
+    pub const fn ridge(&self) -> Option<f64> {
+        self.ridge
+    }
 }
 
 /// One cell `(g, t)` that [`AttGt`] attempted.

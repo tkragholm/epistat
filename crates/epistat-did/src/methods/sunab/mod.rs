@@ -241,52 +241,121 @@ pub struct SunabAggregate {
 #[derive(Clone, Debug)]
 pub struct SunabFit {
     pub(crate) table: TableSpec,
+    cells: Vec<SunabCell>,
+    aggregates: Vec<SunabAggregate>,
+    aggregate_covariance: Covariance,
+    references: Vec<i64>,
+    aggregate_influence: Option<Influence>,
+    covariate_coefficients: Vec<Option<Estimate>>,
+    covariance: Covariance,
+    df_k: usize,
+    n_clusters: usize,
+    influence: Option<Influence>,
+    n_units: usize,
+    n_rows: usize,
+    removed_singletons: usize,
+    excluded_rows: usize,
+    pub(crate) covariate_names: Vec<String>,
+    pub(crate) level: Level,
+    pub(crate) diagnostics: Diagnostics,
+}
+
+impl SunabFit {
     /// The cell coefficients, by relative period and then cohort, as
     /// `sunab` orders them.
-    pub cells: Vec<SunabCell>,
+    #[must_use]
+    pub fn cells(&self) -> &[SunabCell] {
+        &self.cells
+    }
+
     /// The aggregates: by relative period, increasing, then by cohort,
     /// increasing, then overall. An aggregate without cells is left out.
-    pub aggregates: Vec<SunabAggregate>,
+    #[must_use]
+    pub fn aggregates(&self) -> &[SunabAggregate] {
+        &self.aggregates
+    }
+
     /// The clustered covariance of the aggregates, `None` where undefined.
-    pub aggregate_covariance: Covariance,
+    #[must_use]
+    pub const fn aggregate_covariance(&self) -> &Covariance {
+        &self.aggregate_covariance
+    }
+
     /// The relative periods left out of the interactions, resolved and in
     /// increasing order.
-    pub references: Vec<i64>,
+    #[must_use]
+    pub fn references(&self) -> &[i64] {
+        &self.references
+    }
+
     /// The influence function of each aggregate, one column each in their
     /// order with one value per unit in the fit in increasing code; `None`
     /// when there is no aggregate.
-    pub aggregate_influence: Option<Influence>,
+    #[must_use]
+    pub fn aggregate_influence(&self) -> Option<&Influence> {
+        self.aggregate_influence.as_ref()
+    }
+
     /// The coefficients of the covariates, `None` when aliased.
-    pub covariate_coefficients: Vec<Option<Estimate>>,
+    #[must_use]
+    pub fn covariate_coefficients(&self) -> &[Option<Estimate>] {
+        &self.covariate_coefficients
+    }
+
     /// The clustered covariance of the cells and then the covariates, `None`
     /// for dropped terms.
-    pub covariance: Covariance,
+    #[must_use]
+    pub const fn covariance(&self) -> &Covariance {
+        &self.covariance
+    }
+
     /// The `K` of the small-sample correction.
-    pub df_k: usize,
+    #[must_use]
+    pub const fn df_k(&self) -> usize {
+        self.df_k
+    }
+
     /// The number of clusters.
-    pub n_clusters: usize,
+    #[must_use]
+    pub const fn n_clusters(&self) -> usize {
+        self.n_clusters
+    }
+
     /// The influence functions of the coefficients that were estimated, the
     /// cells and then the covariates, one column each in that order, with
     /// one value per unit in the fit in increasing code; `None` when no
     /// coefficient was estimated. [`SunabFit::influence_of`] finds the column
     /// of a coefficient.
-    pub influence: Option<Influence>,
+    #[must_use]
+    pub fn influence(&self) -> Option<&Influence> {
+        self.influence.as_ref()
+    }
+
     /// The units in the fit.
-    pub n_units: usize,
+    #[must_use]
+    pub const fn n_units(&self) -> usize {
+        self.n_units
+    }
+
     /// The rows in the fit.
-    pub n_rows: usize,
+    #[must_use]
+    pub const fn n_rows(&self) -> usize {
+        self.n_rows
+    }
+
     /// The rows removed as singletons.
-    pub removed_singletons: usize,
+    #[must_use]
+    pub const fn removed_singletons(&self) -> usize {
+        self.removed_singletons
+    }
+
     /// The rows removed before the fit: those of always-treated cohorts and,
     /// with [`SunabComparison::LastTreated`], those from the last cohort's first
     /// treated period on.
-    pub excluded_rows: usize,
-    /// The names of the covariates, as the coefficient table names them.
-    pub(crate) covariate_names: Vec<String>,
-    /// The level of the intervals.
-    pub(crate) level: Level,
-    /// How the fit was reached.
-    pub(crate) diagnostics: Diagnostics,
+    #[must_use]
+    pub const fn excluded_rows(&self) -> usize {
+        self.excluded_rows
+    }
 }
 
 impl SunabFit {

@@ -492,39 +492,94 @@ pub struct MissingNuisance {
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 pub struct MissingDidFit {
+    estimate: Estimate,
+    influence: Influence,
+    n_treated: usize,
+    n_control: usize,
+    observed_pre_treated: usize,
+    observed_pre_control: usize,
+    propensity_range: (f64, f64),
+    gamma_treated_range: Option<(f64, f64)>,
+    gamma_control_range: Option<(f64, f64)>,
+    folds: usize,
+    nuisance: MissingNuisance,
+    pub(crate) level: Level,
+    pub(crate) diagnostics: Diagnostics,
+}
+
+impl MissingDidFit {
     /// The ATT with its standard error, clustered when the data have
     /// clusters, the normal interval at [`MissingDid::level`] and the
     /// normal p-value; a part that is not finite is `None`.
-    pub estimate: Estimate,
+    #[must_use]
+    pub const fn effect(&self) -> &Estimate {
+        &self.estimate
+    }
+
     /// `phi_i` of every unit on the per-unit scale, keyed by row, under
     /// [`ClusterRule::NoSmallSample`], the rule of the standard error: its
     /// variance with the clusters of the data (or none) gives the standard
     /// error to rounding. See the module documentation.
-    pub influence: Influence,
+    #[must_use]
+    pub const fn influence(&self) -> &Influence {
+        &self.influence
+    }
+
     /// The number of treated units.
-    pub n_treated: usize,
+    #[must_use]
+    pub const fn n_treated(&self) -> usize {
+        self.n_treated
+    }
+
     /// The number of controls.
-    pub n_control: usize,
+    #[must_use]
+    pub const fn n_control(&self) -> usize {
+        self.n_control
+    }
+
     /// The number of treated units with `Y0` observed.
-    pub observed_pre_treated: usize,
+    #[must_use]
+    pub const fn observed_pre_treated(&self) -> usize {
+        self.observed_pre_treated
+    }
+
     /// The number of controls with `Y0` observed.
-    pub observed_pre_control: usize,
+    #[must_use]
+    pub const fn observed_pre_control(&self) -> usize {
+        self.observed_pre_control
+    }
+
     /// The smallest and largest propensity among the controls.
-    pub propensity_range: (f64, f64),
+    #[must_use]
+    pub const fn propensity_range(&self) -> (f64, f64) {
+        self.propensity_range
+    }
+
     /// The smallest and largest `gamma` among the treated with `Y0`
     /// observed, `None` when no treated unit has `Y0`.
-    pub gamma_treated_range: Option<(f64, f64)>,
+    #[must_use]
+    pub const fn gamma_treated_range(&self) -> Option<(f64, f64)> {
+        self.gamma_treated_range
+    }
+
     /// The smallest and largest `gamma` among the controls with `Y0`
     /// observed, `None` when no control has `Y0`.
-    pub gamma_control_range: Option<(f64, f64)>,
+    #[must_use]
+    pub const fn gamma_control_range(&self) -> Option<(f64, f64)> {
+        self.gamma_control_range
+    }
+
     /// The number of cross-fitting folds, 1 without cross-fitting.
-    pub folds: usize,
+    #[must_use]
+    pub const fn folds(&self) -> usize {
+        self.folds
+    }
+
     /// The predictions the estimate used.
-    pub nuisance: MissingNuisance,
-    /// The level of the interval.
-    pub(crate) level: Level,
-    /// How the fit was reached.
-    pub(crate) diagnostics: Diagnostics,
+    #[must_use]
+    pub const fn nuisance(&self) -> &MissingNuisance {
+        &self.nuisance
+    }
 }
 
 /// The ATT of `data` with nuisance models fitted here.

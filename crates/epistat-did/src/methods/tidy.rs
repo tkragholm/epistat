@@ -77,23 +77,23 @@ fn value(estimate: Option<&epistat_core::Estimate>) -> Option<f64> {
 impl Tidy for TwfeFit {
     fn coefficients(&self, level: Level, variance: VarianceKind) -> Result<Coefficients, Error> {
         let names = self
-            .terms
+            .terms()
             .iter()
             .map(|term| relative_period_name(term.relative_period))
             .chain(self.covariate_names.iter().cloned())
             .collect();
         let estimates: Vec<Option<f64>> = self
-            .terms
+            .terms()
             .iter()
             .map(|term| value(term.estimate.as_ref()))
             .chain(
-                self.covariate_coefficients
+                self.covariate_coefficients()
                     .iter()
                     .map(|e| value(e.as_ref())),
             )
             .collect();
         self.table
-            .table(names, &estimates, &self.covariance, level, variance)
+            .table(names, &estimates, &self.covariance(), level, variance)
     }
 
     fn default_variance(&self) -> VarianceKind {
@@ -113,7 +113,7 @@ impl Fitted for TwfeFit {
     }
 
     fn glance(&self) -> Glance {
-        Glance::new(self.n_rows, self.n_rows)
+        Glance::new(self.n_rows(), self.n_rows())
     }
 
     fn to_table(&self) -> Table<'static> {
@@ -130,23 +130,23 @@ impl fmt::Display for TwfeFit {
 impl Tidy for SunabFit {
     fn coefficients(&self, level: Level, variance: VarianceKind) -> Result<Coefficients, Error> {
         let names = self
-            .cells
+            .cells()
             .iter()
             .map(|cell| format!("cohort({}):rel({})", cell.cohort, cell.relative_period))
             .chain(self.covariate_names.iter().cloned())
             .collect();
         let estimates: Vec<Option<f64>> = self
-            .cells
+            .cells()
             .iter()
             .map(|cell| value(cell.estimate.as_ref()))
             .chain(
-                self.covariate_coefficients
+                self.covariate_coefficients()
                     .iter()
                     .map(|e| value(e.as_ref())),
             )
             .collect();
         self.table
-            .table(names, &estimates, &self.covariance, level, variance)
+            .table(names, &estimates, &self.covariance(), level, variance)
     }
 
     fn default_variance(&self) -> VarianceKind {
@@ -166,7 +166,7 @@ impl Fitted for SunabFit {
     }
 
     fn glance(&self) -> Glance {
-        Glance::new(self.n_rows + self.excluded_rows, self.n_rows)
+        Glance::new(self.n_rows() + self.excluded_rows(), self.n_rows())
     }
 
     fn to_table(&self) -> Table<'static> {
@@ -201,17 +201,17 @@ fn etwfe_name(term: EtwfeTerm) -> String {
 impl Tidy for EtwfeFit {
     fn coefficients(&self, level: Level, variance: VarianceKind) -> Result<Coefficients, Error> {
         let names = self
-            .coefficients
+            .estimates()
             .iter()
             .map(|c| etwfe_name(c.term))
             .collect();
         let estimates: Vec<Option<f64>> = self
-            .coefficients
+            .estimates()
             .iter()
             .map(|c| value(c.estimate.as_ref()))
             .collect();
         self.table
-            .table(names, &estimates, &self.covariance, level, variance)
+            .table(names, &estimates, &self.covariance(), level, variance)
     }
 
     fn default_variance(&self) -> VarianceKind {
@@ -231,9 +231,9 @@ impl Fitted for EtwfeFit {
     }
 
     fn glance(&self) -> Glance {
-        Glance::new(self.n_rows + self.excluded_rows, self.n_rows)
-            .with_deviance(self.deviance, None)
-            .with_iterations(self.iterations)
+        Glance::new(self.n_rows() + self.excluded_rows(), self.n_rows())
+            .with_deviance(self.deviance(), None)
+            .with_iterations(self.iterations())
     }
 
     fn to_table(&self) -> Table<'static> {
@@ -250,21 +250,21 @@ impl fmt::Display for EtwfeFit {
 impl Tidy for ImputationFit {
     fn coefficients(&self, level: Level, variance: VarianceKind) -> Result<Coefficients, Error> {
         let names = self
-            .effects
+            .effects()
             .iter()
-            .map(|effect| match effect.term {
+            .map(|effect| match effect.term() {
                 ImputationTerm::Treated => "treated".to_owned(),
                 ImputationTerm::Horizon(h) => relative_period_name(Some(h)),
                 ImputationTerm::Weights(k) => format!("weights({k})"),
             })
             .collect();
         let estimates: Vec<Option<f64>> = self
-            .effects
+            .effects()
             .iter()
-            .map(|effect| value(effect.estimate.as_ref()))
+            .map(|effect| value(effect.estimate()))
             .collect();
         self.table
-            .table(names, &estimates, &self.covariance, level, variance)
+            .table(names, &estimates, &self.covariance(), level, variance)
     }
 
     fn default_variance(&self) -> VarianceKind {
@@ -284,7 +284,7 @@ impl Fitted for ImputationFit {
     }
 
     fn glance(&self) -> Glance {
-        Glance::new(self.n_rows, self.n_rows)
+        Glance::new(self.n_rows(), self.n_rows())
     }
 
     fn to_table(&self) -> Table<'static> {
@@ -305,17 +305,17 @@ impl fmt::Display for ImputationFit {
 impl Tidy for TwoStageFit {
     fn coefficients(&self, level: Level, variance: VarianceKind) -> Result<Coefficients, Error> {
         let names = self
-            .terms
+            .terms()
             .iter()
             .map(|term| relative_period_name(term.relative_period))
             .collect();
         let estimates: Vec<Option<f64>> = self
-            .terms
+            .terms()
             .iter()
             .map(|term| value(term.estimate.as_ref()))
             .collect();
         self.table
-            .table(names, &estimates, &self.covariance, level, variance)
+            .table(names, &estimates, &self.covariance(), level, variance)
     }
 
     fn default_variance(&self) -> VarianceKind {
@@ -335,7 +335,7 @@ impl Fitted for TwoStageFit {
     }
 
     fn glance(&self) -> Glance {
-        Glance::new(self.n_rows, self.n_rows)
+        Glance::new(self.n_rows(), self.n_rows())
     }
 
     fn to_table(&self) -> Table<'static> {
@@ -490,14 +490,14 @@ impl fmt::Display for AttGtFit {
 impl Tidy for Aggte {
     fn coefficients(&self, level: Level, variance: VarianceKind) -> Result<Coefficients, Error> {
         robust_only(variance)?;
-        let name = |key: i64| match self.aggregation {
+        let name = |key: i64| match self.aggregation() {
             AggteType::Dynamic => relative_period_name(Some(key)),
             AggteType::Group => format!("cohort({key})"),
             _ => format!("period({key})"),
         };
-        let mut names: Vec<String> = self.points.iter().map(|p| name(p.key)).collect();
+        let mut names: Vec<String> = self.points().iter().map(|p| name(p.key)).collect();
         let mut estimates: Vec<Option<f64>> = self
-            .points
+            .points()
             .iter()
             .map(|p| Some(p.estimate.estimate))
             .collect();
@@ -546,31 +546,31 @@ impl Tidy for DcdhFit {
     fn coefficients(&self, level: Level, variance: VarianceKind) -> Result<Coefficients, Error> {
         robust_only(variance)?;
         let terms = self
-            .effects
+            .effects()
             .iter()
             .map(|t| (format!("effect({})", t.relative_period), t))
             .chain(
-                self.placebos
+                self.placebos()
                     .iter()
                     .map(|t| (format!("placebo({})", -t.relative_period), t)),
             )
             .chain(std::iter::once((
                 "average".to_owned(),
-                &self.average_total_effect,
+                self.average_total_effect(),
             )));
         let (names, estimates): (Vec<String>, Vec<Option<f64>>) = terms
             .map(|(name, term)| (name, value(term.estimate.as_ref())))
             .unzip();
         let k = estimates.len();
-        let inner = self.covariance.dim();
+        let inner = self.covariance().dim();
         let mut values = vec![None; k * k];
         for i in 0..inner.min(k) {
             for j in 0..inner.min(k) {
-                values[i * k + j] = self.covariance.get(i, j);
+                values[i * k + j] = self.covariance().get(i, j);
             }
         }
         values[k * k - 1] = self
-            .average_total_effect
+            .average_total_effect()
             .estimate
             .and_then(|e| e.se)
             .map(|se| se * se);
@@ -600,7 +600,7 @@ impl Fitted for DcdhFit {
     }
 
     fn glance(&self) -> Glance {
-        Glance::new(self.n_units, self.n_units)
+        Glance::new(self.n_units(), self.n_units())
     }
 
     fn to_table(&self) -> Table<'static> {
@@ -617,11 +617,11 @@ impl fmt::Display for DcdhFit {
 impl Tidy for SynthDidFit {
     fn coefficients(&self, level: Level, variance: VarianceKind) -> Result<Coefficients, Error> {
         only(variance, VarianceKind::Replicate)?;
-        let all = std::iter::once(&self.estimate).chain(&self.effect_curve);
+        let all = std::iter::once(self.effect()).chain(self.effect_curve());
         let names = std::iter::once("att".to_owned())
             .chain(
                 (0_i64..)
-                    .zip(&self.effect_curve)
+                    .zip(self.effect_curve())
                     .map(|(e, _)| relative_period_name(Some(e))),
             )
             .collect();
@@ -647,7 +647,7 @@ impl Fitted for SynthDidFit {
     }
 
     fn glance(&self) -> Glance {
-        let units = self.controls.len() + self.treated.len();
+        let units = self.controls().len() + self.treated().len();
         Glance::new(units, units)
     }
 
@@ -665,11 +665,11 @@ impl fmt::Display for SynthDidFit {
 impl Tidy for StaggeredSynthDidFit {
     fn coefficients(&self, level: Level, variance: VarianceKind) -> Result<Coefficients, Error> {
         only(variance, VarianceKind::Replicate)?;
-        let all = std::iter::once(&self.estimate).chain(&self.event_time);
+        let all = std::iter::once(self.effect()).chain(self.event_time());
         let names = std::iter::once("att".to_owned())
             .chain(
                 (0_i64..)
-                    .zip(&self.event_time)
+                    .zip(self.event_time())
                     .map(|(e, _)| relative_period_name(Some(e))),
             )
             .collect();
@@ -696,7 +696,7 @@ impl Fitted for StaggeredSynthDidFit {
 
     fn glance(&self) -> Glance {
         let units =
-            self.controls.len() + self.cohorts.iter().map(|c| c.treated.len()).sum::<usize>();
+            self.controls().len() + self.cohorts().iter().map(|c| c.treated.len()).sum::<usize>();
         Glance::new(units, units)
     }
 
@@ -715,15 +715,15 @@ impl Tidy for BaconDecomposition {
     fn coefficients(&self, level: Level, variance: VarianceKind) -> Result<Coefficients, Error> {
         robust_only(variance)?;
         let mut names: Vec<String> = self
-            .comparisons
+            .comparisons()
             .iter()
             .map(|c| match c.untreated {
                 Some(h) => format!("treated({}):untreated({h})", c.treated),
                 None => format!("treated({}):never", c.treated),
             })
             .collect();
-        let mut estimates: Vec<Option<f64>> = self.comparisons.iter().map(|c| c.estimate).collect();
-        if let Some(within) = self.within {
+        let mut estimates: Vec<Option<f64>> = self.comparisons().iter().map(|c| c.estimate).collect();
+        if let Some(within) = self.within() {
             names.push("within".to_owned());
             estimates.push(Some(within.estimate));
         }
@@ -748,7 +748,7 @@ impl Fitted for BaconDecomposition {
     }
 
     fn glance(&self) -> Glance {
-        let n = self.comparisons.len();
+        let n = self.comparisons().len();
         Glance::new(n, n)
     }
 
@@ -788,7 +788,7 @@ macro_rules! att_fit {
                 level: Level,
                 variance: VarianceKind,
             ) -> Result<Coefficients, Error> {
-                att_table($term, &self.estimate, level, variance)
+                att_table($term, self.effect(), level, variance)
             }
 
             fn default_variance(&self) -> VarianceKind {
@@ -830,31 +830,31 @@ att_fit!(
     TwoPeriodFit,
     "att",
     "Two-period difference-in-differences",
-    |fit| fit.n_treated + fit.n_control
+    |fit| fit.n_treated() + fit.n_control()
 );
 att_fit!(
     TripleDidFit,
     "att",
     "Triple difference-in-differences",
-    |fit| fit.influence.n_units()
+    |fit| fit.influence().n_units()
 );
 att_fit!(
     DidCcFit,
     "att",
     "Difference-in-differences under compositional changes",
-    |fit| fit.n_treated_post + fit.n_treated_pre + fit.n_control_post + fit.n_control_pre
+    |fit| fit.n_treated_post() + fit.n_treated_pre() + fit.n_control_post() + fit.n_control_pre()
 );
 att_fit!(
     MissingDidFit,
     "att",
     "Difference-in-differences with the pre-treatment outcome missing at random",
-    |fit| fit.n_treated + fit.n_control
+    |fit| fit.n_treated() + fit.n_control()
 );
 att_fit!(
     ContDidFit,
     "acrt",
     "Average causal response on the treated",
-    |fit| fit.n_treated + fit.n_control
+    |fit| fit.n_treated() + fit.n_control()
 );
 
 #[cfg(test)]

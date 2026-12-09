@@ -27,13 +27,30 @@ pub struct DcdhSubgroup {
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 pub struct DcdhPathResult {
+    path: Vec<f64>,
+    n_units: usize,
+    result: Result<DcdhFit, Error>,
+}
+
+impl DcdhPathResult {
     /// The treatments at `F_g - 1, ..., F_g - 1 + L`.
-    pub path: Vec<f64>,
+    #[must_use]
+    pub fn path(&self) -> &[f64] {
+        &self.path
+    }
+
     /// The switchers on the path in the whole panel.
-    pub n_units: usize,
+    #[must_use]
+    pub const fn n_units(&self) -> usize {
+        self.n_units
+    }
+
     /// The estimates from those switchers and the not-yet switchers with
     /// the same baseline treatment.
-    pub result: Result<DcdhFit, Error>,
+    #[must_use]
+    pub const fn result(&self) -> &Result<DcdhFit, Error> {
+        &self.result
+    }
 }
 
 /// The estimator on the units of each subgroup of the panel

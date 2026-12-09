@@ -215,13 +215,30 @@ pub enum ImputationTerm {
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct ImputationEffect {
+    term: ImputationTerm,
+    estimate: Option<Estimate>,
+    n_rows: usize,
+}
+
+impl ImputationEffect {
     /// What it averages.
-    pub term: ImputationTerm,
+    #[must_use]
+    pub const fn term(&self) -> ImputationTerm {
+        self.term
+    }
+
     /// The estimate with its conservative clustered standard error, interval
     /// and p-value, `None` when no imputed row carries weight.
-    pub estimate: Option<Estimate>,
+    #[must_use]
+    pub fn estimate(&self) -> Option<&Estimate> {
+        self.estimate.as_ref()
+    }
+
     /// The treated rows with positive weight in the estimand.
-    pub n_rows: usize,
+    #[must_use]
+    pub const fn n_rows(&self) -> usize {
+        self.n_rows
+    }
 }
 
 /// One pre-trend coefficient.
@@ -267,41 +284,101 @@ impl ImputationPretrends {
 #[derive(Clone, Debug)]
 pub struct ImputationFit {
     pub(crate) table: TableSpec,
+    effects: Vec<ImputationEffect>,
+    covariance: Covariance,
+    influence: Option<Influence>,
+    n_units: usize,
+    n_clusters: usize,
+    pretrends: Option<ImputationPretrends>,
+    covariate_coefficients: Vec<Option<f64>>,
+    n_rows: usize,
+    n_untreated: usize,
+    dropped_rows: Vec<usize>,
+    residualised: Vec<Option<f64>>,
+    weights: Option<Vec<Vec<f64>>>,
+    pub(crate) level: Level,
+    pub(crate) diagnostics: Diagnostics,
+}
+
+impl ImputationFit {
     /// The estimands, in the order of the target (horizons increasing).
-    pub effects: Vec<ImputationEffect>,
+    #[must_use]
+    pub fn effects(&self) -> &[ImputationEffect] {
+        &self.effects
+    }
+
     /// The covariance of the estimands, `sum_c s_c s_c'`, `None` where an
     /// estimand is undefined.
-    pub covariance: Covariance,
+    #[must_use]
+    pub const fn covariance(&self) -> &Covariance {
+        &self.covariance
+    }
+
     /// The influence functions of the estimands that are defined, one column
     /// each in their order with one value per unit in the estimation in
     /// increasing code; `None` when none is. [`ImputationFit::influence_of`]
     /// finds the column of an estimand.
-    pub influence: Option<Influence>,
+    #[must_use]
+    pub fn influence(&self) -> Option<&Influence> {
+        self.influence.as_ref()
+    }
+
     /// The units in the estimation.
-    pub n_units: usize,
+    #[must_use]
+    pub const fn n_units(&self) -> usize {
+        self.n_units
+    }
+
     /// The number of clusters.
-    pub n_clusters: usize,
+    #[must_use]
+    pub const fn n_clusters(&self) -> usize {
+        self.n_clusters
+    }
+
     /// The pre-trend regression, when asked for.
-    pub pretrends: Option<ImputationPretrends>,
+    #[must_use]
+    pub fn pretrends(&self) -> Option<&ImputationPretrends> {
+        self.pretrends.as_ref()
+    }
+
     /// The coefficients of the first stage's covariates, `None` if aliased.
-    pub covariate_coefficients: Vec<Option<f64>>,
+    #[must_use]
+    pub fn covariate_coefficients(&self) -> &[Option<f64>] {
+        &self.covariate_coefficients
+    }
+
     /// The rows in the estimation.
-    pub n_rows: usize,
+    #[must_use]
+    pub const fn n_rows(&self) -> usize {
+        self.n_rows
+    }
+
     /// The untreated rows in the first stage.
-    pub n_untreated: usize,
+    #[must_use]
+    pub const fn n_untreated(&self) -> usize {
+        self.n_untreated
+    }
+
     /// The rows dropped because their untreated outcome cannot be imputed.
-    pub dropped_rows: Vec<usize>,
+    #[must_use]
+    pub fn dropped_rows(&self) -> &[usize] {
+        &self.dropped_rows
+    }
+
     /// `y - y^(0)` on every row: the imputed effect on treated rows, the
     /// first-stage residual on untreated rows, `None` on dropped rows.
-    pub residualised: Vec<Option<f64>>,
+    #[must_use]
+    pub fn residualised(&self) -> &[Option<f64>] {
+        &self.residualised
+    }
+
     /// With [`Imputation::keep_weights`], the weights `v_it` of each
     /// estimand, one per row of the input, zero on rows outside the
     /// estimation.
-    pub weights: Option<Vec<Vec<f64>>>,
-    /// The level of the intervals.
-    pub(crate) level: Level,
-    /// How the fit was reached.
-    pub(crate) diagnostics: Diagnostics,
+    #[must_use]
+    pub fn weights(&self) -> Option<&[Vec<f64>]> {
+        self.weights.as_deref()
+    }
 }
 
 impl ImputationFit {
