@@ -11,25 +11,29 @@
 //!
 //! # Method
 //!
-//! Let `G` be the Kaplan-Meier estimate of the censoring distribution of a
-//! stratum, `G(t-)` its value just before `t`, and `w_i` the case weight of
-//! row `i`, divided by the total weight of its stratum when
-//! [`RttrightOptions::renorm`] is set. For a row with time `T_i` and a
-//! reporting time `t` the weight is
+//! Let $G$ be the Kaplan-Meier estimate of the censoring distribution of a
+//! stratum, $G(t-)$ its value just before $t$, and $w_i$ the case weight of
+//! row $i$, divided by the total weight of its stratum when
+//! [`RttrightOptions::renorm`] is set. For a row with time $T_i$ and a
+//! reporting time $t$ the weight is
 //!
-//! ```text
-//! w_i / G(min(T_i, t)-)   if row i had an event, or T_i >= t
-//! 0                       if row i was censored before t.
-//! ```
+//! $$
+//! \begin{cases}
+//! w_i / G(\min(T_i, t)-) & \text{if row } i \text{ had an event, or } T_i \ge t \cr
+//! 0 & \text{if row } i \text{ was censored before } t.
+//! \end{cases}
+//! $$
 //!
 //! Without a reporting time the weights are those of the end of follow-up:
-//! `w_i / G(T_i-)` for a row with an event and 0 for a row without. The
+//! $w_i / G(T_i-)$ for a row with an event and 0 for a row without. The
 //! weights of a stratum sum to the stratum's total at every time, so a
-//! weighted mean over the stratum is a mean of a complete sample.
+//! weighted mean over the stratum is a mean of a complete sample. The
+//! weights estimate nothing by themselves and carry no variance: the
+//! estimand and the variance are those of the estimator they are used in.
 //!
 //! A death and a censoring at one time are ordered with the death first: the
 //! censoring is in the risk set of nobody who died at that time, and it does
-//! not count in `G(t-)` for that time. `survival` makes this so by moving
+//! not count in $G(t-)$ for that time. `survival` makes this so by moving
 //! every censoring time right by half the smallest gap between times.
 //!
 //! # What is supported
@@ -42,16 +46,16 @@
 //!
 //! With a start column the data must have an id column, the rows of a subject
 //! must follow each other without gap or overlap, every subject must start at
-//! the same time `s`, and a subject's rows must have one case weight. Only a
+//! the same time $s$, and a subject's rows must have one case weight. Only a
 //! subject's last row may end in an event, and the last row says whether the
 //! subject was censored. `rttright` accepts the same data, and `survcheck`
 //! finds none of its flags. The subject is the unit: it is what is divided by
 //! in `renorm`, and the censoring distribution is that of the subjects' last
-//! rows. The weight of a subject at a reporting time `t` goes to one of its
-//! rows, the one with start `< t <= stop` when the subject was still under
+//! rows. The weight of a subject at a reporting time $t$ goes to one of its
+//! rows, the one with $\text{start} < t \le \text{stop}$ when the subject was still under
 //! follow-up at `t`, and the last row when it had an event before `t`. The
 //! other rows have weight 0. Without a reporting time, only the last row of a
-//! subject with an event has a weight. A reporting time must be after `s`.
+//! subject with an event has a weight. A reporting time must be after $s$.
 //!
 //! `rttright` in `survival` 3.8-12 is wrong for these data with reporting times:
 //! its branch for counting-process data selects the last row of each subject
@@ -64,11 +68,11 @@
 //!
 //! # Errors of the computed numbers
 //!
-//! `G` is a product of at most `m` factors, each rounded once, and the
-//! reciprocal of a value of `G` is formed once, so a weight differs from the
-//! exact value by a relative error of at most `(m + 3) eps`, where `m` is the
+//! $G$ is a product of at most $m$ factors, each rounded once, and the
+//! reciprocal of a value of $G$ is formed once, so a weight differs from the
+//! exact value by a relative error of at most $(m + 3)\varepsilon$, where $m$ is the
 //! number of distinct censoring times of its stratum. Dividing by the total
-//! weight adds `n eps` for a sum of `n` weights.
+//! weight adds $n\varepsilon$ for a sum of $n$ weights.
 //!
 //! # References
 //!
