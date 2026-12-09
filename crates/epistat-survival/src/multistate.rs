@@ -209,6 +209,9 @@ struct Occupation {
     probabilities: Vec<f64>,
     /// The total weight at risk at each time.
     at_risk: Vec<f64>,
+    /// `time * state`, row-major: the weight at risk in each state at each
+    /// time.
+    at_risk_by_state: Vec<f64>,
 }
 
 /// Which cells of the risk and transition tables each row adds its weight to.
@@ -400,7 +403,7 @@ fn occupation(
     }
 
     let plan = Plan::new(intervals, times, states);
-    let (probabilities, at_risk) = product_integral(
+    let (probabilities, at_risk, at_risk_by_state) = product_integral(
         intervals,
         weights,
         times,
@@ -413,6 +416,7 @@ fn occupation(
     Ok(Occupation {
         probabilities,
         at_risk,
+        at_risk_by_state,
     })
 }
 
@@ -446,8 +450,8 @@ fn initial_distribution(
 }
 
 /// The product integral over `times`: `states` probabilities per time, and with
-/// `with_risk` the total weight at risk at each time, otherwise an empty
-/// vector. The point estimate and every bootstrap replicate come through here.
+/// `with_risk` the total weight at risk at each time and the weight at risk in
+/// each state at each time, `time * state`, otherwise empty vectors. The point estimate and every bootstrap replicate come through here.
 fn product_integral(
     intervals: Rows<'_>,
     weights: &[f64],
@@ -457,7 +461,7 @@ fn product_integral(
     rate_tolerance: f64,
     with_risk: bool,
     plan: Option<&Plan>,
-) -> Result<(Vec<f64>, Vec<f64>)> {
+) -> Result<(Vec<f64>, Vec<f64>, Vec<f64>)> {
     // The accumulations for every time at once.
     let (at_risk, moves) = accumulate(
         intervals.starts,
@@ -515,7 +519,7 @@ fn product_integral(
             totals.push(compensated(risk.iter().copied()));
         }
     }
-    Ok((out, totals))
+    Ok((out, totals, if with_risk { at_risk } else { Vec::new() }))
 }
 
 /// The restricted mean time in each state up to `horizon`, from one replicate's
@@ -666,7 +670,7 @@ fn bootstrap_rows(
                 );
                 let weights: &[f64] = weights;
                 let initial = initial_distribution(first_states, first_positions, weights, states)?;
-                let (curve, _) = product_integral(
+                let (curve, _, _) = product_integral(
                     intervals,
                     weights,
                     times,
@@ -829,7 +833,11 @@ impl Multistate {
             }
             for (i, &time) in times.iter().enumerate() {
                 let se = se.as_ref().map(|v| v.se[i * states + s]);
-                curve.row(row(time, estimate.probabilities[i * states + s], se))?;
+                let n_at_risk = estimate.at_risk_by_state.get(i * states + s).copied();
+                curve.row(
+                    row(time, estimate.probabilities[i * states + s], se)
+                        .with_n_at_risk(n_at_risk),
+                )?;
             }
         }
         Ok(curve.build()?)
@@ -881,6 +889,9 @@ pub struct OccupationEstimate {
     pub probabilities: Vec<f64>,
     /// The total weight at risk at each time.
     pub at_risk: Vec<f64>,
+    /// `time * state`, row-major: the weight at risk in each state at each
+    /// time, the rows in the state whose interval covers the time.
+    pub at_risk_by_state: Vec<f64>,
     /// The distribution over the states before the first time, as given or as
     /// formed from the opening rows.
     pub initial: Vec<f64>,
@@ -1123,6 +1134,7 @@ pub fn estimate(
     Ok(OccupationEstimate {
         probabilities: occupation.probabilities,
         at_risk: occupation.at_risk,
+        at_risk_by_state: occupation.at_risk_by_state,
         initial,
         n_states: states,
         n_rows: prepared.data.n_rows(),
