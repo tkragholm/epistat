@@ -34,9 +34,9 @@
 //! df     = df_old * df_obs / (df_old + df_obs)
 //! ```
 //!
-//! With `dfcom = None`, the complete-data degrees of freedom are infinite and
-//! `df = df_old`. With `B = 0` and so `lambda = 0`, `df_old` is infinite and
-//! `df = df_obs`, or infinite when `dfcom` is. `mice::pool()` raises a
+//! With [`Dfcom::INFINITE`], the complete-data degrees of freedom are infinite
+//! and `df = df_old`. With `B = 0` and so `lambda = 0`, `df_old` is infinite
+//! and `df = df_obs`, or infinite when `dfcom` is. `mice::pool()` raises a
 //! `lambda` below `1e-4` to `1e-4`, which turns an infinite `df_old` into a
 //! very large one, so its `df` differs from this one by less than a part in
 //! a million in that case and is finite where this one is infinite.
@@ -46,6 +46,12 @@
 //!
 //! The pooling is checked against `mice::pool()` and `mice::pool.scalar()`
 //! 3.19.0.
+//!
+//! [`rubin`] takes one [`Estimate`] per data set. Estimates on the log scale,
+//! such as hazard ratios, are pooled as `log estimate` with their standard
+//! error, which is that of the log, and [`Pooled::to_estimate`] gives the
+//! pooled ratio back with its interval. [`rubin_values`] takes the estimates
+//! and variances as numbers.
 //!
 //! # Vectors and tests of several parameters
 //!
@@ -135,7 +141,7 @@
 //!    interest in prognostic modelling studies after multiple imputation:
 //!    current practice and guidelines. BMC Med Res Methodol. 2009;9:57.
 
-use epistat_core::{Covariance, InputError, Interval, Level, Reference, Test, check};
+use epistat_core::{Covariance, Estimate, InputError, Interval, Level, Reference, Scale, Test, check};
 use epistat_linalg::{Attempt, Mat, MatRef, Method, solve};
 use epistat_stats::dist::f::sf as f_sf;
 use epistat_stats::dist::t::quantile as t_quantile;
@@ -163,23 +169,100 @@ fn non_negative(what: &'static str, values: &[f64]) -> Result<(), Error> {
     }
 }
 
-/// A complete-data degrees of freedom that is `None` or positive.
-fn check_dfcom(dfcom: Option<f64>, allow_infinite: bool) -> Result<(), Error> {
-    match dfcom {
-        Some(d) if d.is_nan() || d <= 0.0 || (!allow_infinite && d.is_infinite()) => {
+/// The complete-data degrees of freedom of the analysis of each imputed data
+/// set, `dfcom` of `mice::pool`: infinite, or finite and above 0.
+///
+/// With finite degrees of freedom the pooled estimate is referred to the t
+/// distribution with the Barnard-Rubin degrees of freedom; with infinite
+/// ones, to Rubin's large-sample degrees of freedom. [`Dfcom::INFINITE`]
+/// differs from `mice`, which takes the residual degrees of freedom of a
+/// fitted model that has them.
+///
+/// ```
+/// use epistat_inference::pooling::Dfcom;
+///
+/// // a regression of 200 rows on an intercept and two covariates
+/// assert_eq!(Dfcom::residual(200, 3).get(), Some(197.0));
+/// assert_eq!(Dfcom::INFINITE.get(), None);
+/// assert!(Dfcom::finite(0.0).is_err());
+/// # Ok::<(), epistat_core::InputError>(())
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(
+    feature = "serde",
+    serde(try_from = "Option<f64>", into = "Option<f64>")
+)]
+pub struct Dfcom(Option<f64>);
+
+impl Dfcom {
+    /// Infinite complete-data degrees of freedom: no small-sample correction.
+    pub const INFINITE: Self = Self(None);
+
+    /// `df` complete-data degrees of freedom.
+    ///
+    /// # Errors
+    ///
+    /// [`InputError::Domain`] unless `df` is finite and above 0.
+    pub fn finite(df: f64) -> Result<Self, InputError> {
+        if df.is_finite() && df > 0.0 {
+            Ok(Self(Some(df)))
+        } else {
             Err(InputError::Domain {
                 what: "dfcom",
-                value: d,
-                domain: if allow_infinite {
-                    "(0, inf]"
-                } else {
-                    "(0, inf)"
-                },
+                value: df,
+                domain: "(0, inf)",
                 row: None,
-            }
-            .into())
+            })
         }
-        _ => Ok(()),
+    }
+
+    /// The residual degrees of freedom of a regression of `rows` rows on
+    /// `coefficients` coefficients, `rows - coefficients` and at least 1, as
+    /// `mice` takes them.
+    #[must_use]
+    #[expect(clippy::cast_precision_loss, reason = "row counts are far below 2^53")]
+    pub fn residual(rows: usize, coefficients: usize) -> Self {
+        Self(Some(rows.saturating_sub(coefficients).max(1) as f64))
+    }
+
+    /// The degrees of freedom of a Cox model with `events` events and
+    /// `coefficients` coefficients, `events - coefficients` and at least 1,
+    /// as `mice::get.dfcom` takes them. The information of a Cox model is in
+    /// the events, not the rows.
+    #[must_use]
+    #[expect(clippy::cast_precision_loss, reason = "event counts are far below 2^53")]
+    pub fn events(events: usize, coefficients: usize) -> Self {
+        Self(Some(events.saturating_sub(coefficients).max(1) as f64))
+    }
+
+    /// The degrees of freedom, `None` when infinite.
+    #[must_use]
+    pub const fn get(self) -> Option<f64> {
+        self.0
+    }
+}
+
+impl TryFrom<Option<f64>> for Dfcom {
+    type Error = InputError;
+
+    fn try_from(df: Option<f64>) -> Result<Self, InputError> {
+        df.map_or(Ok(Self::INFINITE), Self::finite)
+    }
+}
+
+impl From<Dfcom> for Option<f64> {
+    fn from(dfcom: Dfcom) -> Self {
+        dfcom.0
+    }
+}
+
+impl core::fmt::Display for Dfcom {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self.0 {
+            None => f.write_str("infinite complete-data df"),
+            Some(df) => write!(f, "{df} complete-data df"),
+        }
     }
 }
 
@@ -203,8 +286,11 @@ fn at_least_two(what: &'static str, m: usize) -> Result<(), Error> {
 pub struct Pooled {
     /// The number of imputed data sets.
     pub m: usize,
-    /// The pooled estimate.
+    /// The pooled estimate on the scale of the pooling: the log of the
+    /// estimates for estimates on [`Scale::Log`].
     pub estimate: f64,
+    /// The scale the estimates were pooled on.
+    pub scale: Scale,
     /// The within-imputation variance.
     pub within: f64,
     /// The between-imputation variance.
@@ -279,11 +365,115 @@ impl Pooled {
             level,
         )
     }
+
+    /// The pooled estimate on the scale of the estimates that were pooled,
+    /// with its standard error, its interval at `level` and the p-value of
+    /// no effect, from the t distribution on `df` degrees of freedom.
+    ///
+    /// On [`Scale::Identity`] this is [`estimate`](Self::estimate),
+    /// [`se`](Self::se), [`interval`](Self::interval) and the
+    /// [`p_value`](Self::p_value) of 0. On [`Scale::Log`] the estimate and
+    /// the limits are carried back by `exp`, the standard error stays that of
+    /// the log, and the p-value is that of a ratio of 1.
+    #[must_use]
+    pub fn to_estimate(&self, level: Level) -> Estimate {
+        let interval = self.interval(level);
+        // A null of 0 is finite, so the p-value is not refused.
+        let p_value = self.p_value(0.0).ok().flatten();
+        let (estimate, interval) = match self.scale {
+            Scale::Log => (
+                self.estimate.exp(),
+                Interval::new(
+                    interval.lower.map(f64::exp),
+                    interval.upper.map(f64::exp),
+                    level,
+                ),
+            ),
+            _ => (self.estimate, interval),
+        };
+        Estimate::new(estimate, self.se(), Some(interval), p_value, self.scale)
+    }
+}
+
+/// Pools one estimate per imputed data set by Rubin's rules, with the
+/// Barnard-Rubin degrees of freedom for a complete-data analysis on `dfcom`
+/// degrees of freedom.
+///
+/// Each estimate needs its standard error, and all must be on one scale.
+/// Estimates on [`Scale::Log`] are pooled as the log of the estimate with the
+/// standard error of the log; [`Pooled::to_estimate`] carries the result
+/// back.
+///
+/// ```
+/// use epistat_core::{Estimate, Level, Scale};
+/// use epistat_inference::pooling::{Dfcom, rubin};
+///
+/// // A hazard ratio from each of three imputed data sets.
+/// let fits = [(1.30, 0.10), (1.42, 0.11), (1.25, 0.10)]
+///     .map(|(hr, se_log)| Estimate::point(hr).with_se(Some(se_log)).with_scale(Scale::Log));
+/// let pooled = rubin(&fits, Dfcom::events(180, 4))?;
+/// let hr = pooled.to_estimate(Level::P95);
+/// assert!(hr.lower() < Some(hr.estimate) && Some(hr.estimate) < hr.upper());
+/// # Ok::<(), epistat_inference::Error>(())
+/// ```
+///
+/// # Errors
+///
+/// [`InputError::Empty`] for no estimate, [`InputError::Length`] for a single
+/// one, whose between variance is not defined, [`InputError::Missing`] for an
+/// estimate without a standard error, [`InputError::NotConstant`] for
+/// estimates on different scales, [`InputError::Domain`] for an estimate on
+/// the log scale that is not above 0 or a negative standard error, and
+/// [`InputError::NotFinite`] for an estimate or standard error that is not
+/// finite.
+pub fn rubin(estimates: &[Estimate], dfcom: Dfcom) -> Result<Pooled, Error> {
+    let first = estimates.first().ok_or_else(|| empty("estimates"))?;
+    at_least_two("estimates", estimates.len())?;
+    let scale = first.scale;
+    let mut values = Vec::with_capacity(estimates.len());
+    let mut ses = Vec::with_capacity(estimates.len());
+    for (row, estimate) in estimates.iter().enumerate() {
+        if estimate.scale != scale {
+            return Err(InputError::NotConstant {
+                what: "scale of the estimates",
+                unit: check::fits_u32("estimates", row)?,
+            }
+            .into());
+        }
+        let Some(se) = estimate.se else {
+            return Err(InputError::Missing {
+                role: "standard error",
+                name: "estimates".to_owned(),
+                row,
+            }
+            .into());
+        };
+        values.push(match scale {
+            Scale::Log if estimate.estimate > 0.0 => estimate.estimate.ln(),
+            Scale::Log => {
+                return Err(InputError::Domain {
+                    what: "estimate on the log scale",
+                    value: estimate.estimate,
+                    domain: "(0, inf)",
+                    row: Some(row),
+                }
+                .into());
+            }
+            _ => estimate.estimate,
+        });
+        ses.push(se);
+    }
+    non_negative("standard errors", &ses)?;
+    let variances: Vec<f64> = ses.iter().map(|se| se * se).collect();
+    let mut pooled = rubin_values(&values, &variances, dfcom)?;
+    pooled.scale = scale;
+    Ok(pooled)
 }
 
 /// Pools `estimates` and their `variances`, one of each per imputed data set,
 /// by Rubin's rules with the Barnard-Rubin degrees of freedom for a
-/// complete-data analysis on `dfcom` degrees of freedom (`None` for infinite).
+/// complete-data analysis on `dfcom` degrees of freedom: [`rubin`] for
+/// estimates and variances given as numbers, on the identity scale.
 ///
 /// # Errors
 ///
@@ -291,8 +481,8 @@ impl Pooled {
 /// lists differ in length, and with `expected` 2 for a single data set, whose
 /// between variance is not defined, [`InputError::NotFinite`] for an estimate
 /// or a variance that is not finite, and [`InputError::Domain`] for a
-/// negative variance or a `dfcom` that is not positive.
-pub fn rubin(estimates: &[f64], variances: &[f64], dfcom: Option<f64>) -> Result<Pooled, Error> {
+/// negative variance.
+pub fn rubin_values(estimates: &[f64], variances: &[f64], dfcom: Dfcom) -> Result<Pooled, Error> {
     let m = estimates.len();
     if m == 0 {
         return Err(empty("estimates"));
@@ -301,7 +491,7 @@ pub fn rubin(estimates: &[f64], variances: &[f64], dfcom: Option<f64>) -> Result
     at_least_two("estimates", m)?;
     finite("estimates", estimates)?;
     non_negative("variances", variances)?;
-    check_dfcom(dfcom, true)?;
+    let dfcom = dfcom.get();
     let mf = m as f64;
     let mut sum = 0.0;
     for q in estimates {
@@ -333,6 +523,7 @@ pub fn rubin(estimates: &[f64], variances: &[f64], dfcom: Option<f64>) -> Result
     Ok(Pooled {
         m,
         estimate,
+        scale: Scale::Identity,
         within,
         between,
         total,
@@ -358,22 +549,6 @@ fn barnard_rubin(m: f64, lambda: f64, dfcom: Option<f64>) -> f64 {
     } else {
         old * observed / (old + observed)
     }
-}
-
-/// The complete-data degrees of freedom of a model fitted to `rows`
-/// observations with `coefficients` parameters, `rows - coefficients`, at least
-/// 1, as `mice` takes it for a regression.
-#[must_use]
-pub fn dfcom_residual(rows: usize, coefficients: usize) -> f64 {
-    rows.saturating_sub(coefficients).max(1) as f64
-}
-
-/// The complete-data degrees of freedom of a Cox model, the number of events
-/// less the number of coefficients, at least 1, as `mice::get.dfcom` takes it.
-/// The information of a Cox model is in the events, not the rows.
-#[must_use]
-pub fn dfcom_events(events: usize, coefficients: usize) -> f64 {
-    events.saturating_sub(coefficients).max(1) as f64
 }
 
 /// A vector of estimates pooled over imputed data sets.
@@ -656,21 +831,19 @@ fn reiter_df(t: f64, r: f64, dfcom: f64) -> f64 {
 /// The test that `k` parameters equal `null` (zero when `None`), by D1 on the
 /// pooled estimates and covariances of `m` imputed data sets. `dfcom` is the
 /// complete-data degrees of freedom for Reiter's small-sample reference
-/// distribution, `None` for infinite; see [`dfcom_residual`] and
-/// [`dfcom_events`].
+/// distribution, or [`Dfcom::INFINITE`] for Li, Raghunathan and Rubin's.
 ///
 /// # Errors
 ///
 /// As [`rubin_vector`], [`InputError::Length`] for a `null` that is not `k`
-/// long, [`InputError::NotFinite`] for a `null` that is not finite,
-/// [`InputError::Domain`] for a `dfcom` that is not positive and finite, and
-/// [`Error::Imputations`] when `dfcom` is given and `k (m - 1)` is not above
+/// long, [`InputError::NotFinite`] for a `null` that is not finite, and
+/// [`Error::Imputations`] when `dfcom` is finite and `k (m - 1)` is not above
 /// 4.
 pub fn d1(
     estimates: MatRef<'_, f64>,
     covariances: &[MatRef<'_, f64>],
     null: Option<&[f64]>,
-    dfcom: Option<f64>,
+    dfcom: Dfcom,
 ) -> Result<MultiTest, Error> {
     let (rows, matrices) = check_sets(estimates, covariances)?;
     let (m, k) = (rows.len(), estimates.ncols());
@@ -678,7 +851,7 @@ pub fn d1(
         check_length("null", k, null.len())?;
         finite("null", null)?;
     }
-    check_dfcom(dfcom, false)?;
+    let dfcom = dfcom.get();
     let kf = k as f64;
     let t = kf * (m as f64 - 1.0);
     if dfcom.is_some() && t <= 4.0 {
@@ -922,7 +1095,7 @@ impl PooledOnScale {
 
 /// Pools `estimates` with the standard errors `ses`, one pair per imputed data
 /// set, after the transformation `transform`. The variance on the transformed
-/// scale is `se^2 g'(q)^2`. `dfcom` is as in [`rubin`].
+/// scale is `se^2 g'(q)^2`. `dfcom` is as in [`rubin_values`].
 ///
 /// # Errors
 ///
@@ -933,7 +1106,7 @@ pub fn rubin_transformed(
     estimates: &[f64],
     ses: &[f64],
     transform: Transform,
-    dfcom: Option<f64>,
+    dfcom: Dfcom,
 ) -> Result<PooledOnScale, Error> {
     check_length("standard errors", estimates.len(), ses.len())?;
     non_negative("standard errors", ses)?;
@@ -944,7 +1117,7 @@ pub fn rubin_transformed(
         on_scale.push(g);
         variances.push(se * se * slope * slope);
     }
-    let pooled = rubin(&on_scale, &variances, dfcom)?;
+    let pooled = rubin_values(&on_scale, &variances, dfcom)?;
     Ok(PooledOnScale {
         transform,
         estimate: transform.inverse(pooled.estimate),

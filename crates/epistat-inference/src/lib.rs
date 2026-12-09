@@ -89,7 +89,7 @@
 //! | `sandwich::vcovCL(fit, cluster = g, type = "HC0", cadjust = TRUE)` | [`sandwich::SandwichAdjustment::ClusterCount`] |
 //! | `sandwich::vcovCL(fit, cluster = g, type = "HC0", cadjust = FALSE)` | [`sandwich::SandwichAdjustment::None`] |
 //! | `stats::p.adjust(p, "holm")` | [`multiplicity::adjust`]`(&p, Adjustment::Holm, None)` |
-//! | `mice::pool(fit)` for one coefficient | [`pooling::rubin`] |
+//! | `mice::pool(fit)` for one coefficient | [`pooling::rubin`] with a [`Dfcom`] |
 //! | `mice::D1(fit1, fit0)` | [`pooling::d1`] |
 //! | `quantile(x, c(0.025, 0.975), type = 7)` | [`interval::percentile`] with [`interval::Percentile::Type7`] |
 //! | `rowsum(x, g, reorder = TRUE)` cluster order | [`Clusters::from_sorted_labels`] |
@@ -117,6 +117,7 @@ pub mod simultaneous;
 pub mod wald;
 
 pub use clusters::Clusters;
+pub use pooling::{Dfcom, rubin};
 pub use influence::{ClusterRule, Influence, InfluenceScale, KeyedBy, Keys};
 pub use input::CovarianceInput;
 
@@ -269,7 +270,7 @@ mod tests {
     }
 }
 
-/// The names a first program uses: the influence function and its clusters, the modules that
+/// The names a first program uses: Rubin's rules, the influence function and its clusters, the modules that
 /// turn them into variances and intervals, the main result types, and the
 /// `epistat_core` types their signatures take.
 ///
@@ -291,8 +292,9 @@ pub mod prelude {
     pub use crate::sandwich::SandwichAdjustment;
     pub use crate::simultaneous::MultiplierBands;
     pub use crate::{
-        ClusterRule, Clusters, CovarianceInput, Influence, InfluenceScale, KeyedBy, Keys,
-        bootstrap, curve, influence, interval, multiplicity, pooling, sandwich, simultaneous, wald,
+        ClusterRule, Clusters, CovarianceInput, Dfcom, Influence, InfluenceScale, KeyedBy, Keys,
+        bootstrap, curve, influence, interval, multiplicity, pooling, rubin, sandwich,
+        simultaneous, wald,
     };
-    pub use epistat_core::{Bootstrap, Covariance, Interval, Level, Seed, Test};
+    pub use epistat_core::{Bootstrap, Covariance, Estimate, Interval, Level, Seed, Test};
 }
