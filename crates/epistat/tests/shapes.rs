@@ -141,12 +141,15 @@ fn estimators() -> Vec<(&'static str, &'static [Setter])> {
         epistat::semicontinuous::TwoPart,
         epistat::semicontinuous::mtp::Mtp,
         epistat::survival::AalenJohansen,
+        epistat::survival::AipwSurvival,
+        epistat::survival::ArmIncidence,
         epistat::survival::CaseCohort,
         epistat::survival::Clogit,
         epistat::survival::Cox,
         epistat::survival::FineGray,
         epistat::survival::Flexpar,
         epistat::survival::Frailty,
+        epistat::survival::LexisRates,
         epistat::survival::LogNormalFrailty,
         epistat::survival::Multistate,
         epistat::survival::PseudoGlm,
@@ -283,6 +286,7 @@ fn iterative() -> Vec<(&'static str, &'static [Setter])> {
         epistat::survival::Frailty,
         epistat::survival::Initiators,
         epistat::survival::Ipcw,
+        epistat::survival::LexisRates,
         epistat::survival::LogNormalFrailty,
         epistat::survival::Msreg,
         epistat::survival::PseudoGlm,
@@ -401,6 +405,7 @@ fn tests_hold_a_core_test() {
     test_result::<epistat::epi::fisher::FisherTest>();
     test_result::<epistat::survival::SurvdiffTest>();
     test_result::<epistat::did::DidCcTest>();
+    test_result::<epistat::did::att_gt::PretrendWald>();
     test_result::<epistat::inference::pooling::MultiTest>();
     test_result::<epistat::glm::AnovaTest>();
     test_result::<epistat::glm::BrantTest>();
@@ -417,6 +422,7 @@ fn curves_are_core_curves() {
     curve::<epistat::core::Curve>();
     curve::<epistat::survival::SurvfitFit>();
     curve::<epistat::survival::AalenJohansenFit>();
+    curve::<epistat::survival::AipwSurvivalFit>();
     curve::<epistat::survival::MultistateFit>();
     curve::<epistat::survival::IptwKmFit>();
     curve::<epistat::survival::RsSurvFit>();

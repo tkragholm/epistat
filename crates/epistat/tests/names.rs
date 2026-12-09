@@ -186,6 +186,8 @@ fn specifications() -> Vec<Listed> {
 
         // survival
         epistat::survival::AalenJohansen => Some("survfit"),
+        epistat::survival::AipwSurvival => Some("riskRegression::ate"),
+        epistat::survival::ArmIncidence => None,
         epistat::survival::Apc => Some("Epi::apc.fit"),
         epistat::survival::Brier => Some("riskRegression::Score"),
         epistat::survival::Calibration => Some("riskRegression::Score"),
@@ -208,6 +210,7 @@ fn specifications() -> Vec<Listed> {
         epistat::survival::Ipcw => Some("riskRegression::ipcw"),
         epistat::survival::IptwKm => Some("adjustedCurves::adjustedsurv"),
         epistat::survival::Ipwtm => Some("ipw::ipwtm"),
+        epistat::survival::LexisRates => Some("Epi::glm.Lexis"),
         epistat::survival::LogNormalFrailty => Some("coxme::coxme"),
         epistat::survival::Markov => None,
         epistat::survival::Msfit => Some("mstate::msfit"),
