@@ -12,14 +12,14 @@ use super::core::DirectionTerms;
 use super::panel::Panel;
 use super::{Dcdh, DcdhAverageTimePeriods, DcdhSwitchers, DcdhTerm};
 
-/// `normalized_weights`: the weight of lag `k` in normalised effect `l` is
+/// `normalized_weights`: the weight of lag $k$ in normalised effect $l$ is
 ///
-/// ```text
-/// sum_g N_{g,F_g-1+l} |D_{g,F_g-1+l-k} - D_g1| / (delta_l N_l),
-/// ```
+/// $$
+/// \frac{1}{\delta_l N_l} \sum_g N_{g,F_g-1+l} \thinspace \lvert D_{g,F_g-1+l-k} - D_{g,1} \rvert,
+/// $$
 ///
-/// over the switchers of effect `l`, with `delta_l` its normalisation and
-/// `N_l` its weighted number of switchers.
+/// over the switchers of effect $l$ in both directions, with $\delta_l$ its
+/// normalisation and $N_l$ its weighted number of switchers.
 pub(super) fn lag_weights(
     panel: &Panel,
     inn: Option<&DirectionTerms>,
@@ -64,15 +64,15 @@ pub(super) fn lag_weights(
 
 /// `average_time_periods`, as `avg_cumul_cpp` of `DIDmultiplegtDYN` 2.4.0.
 ///
-/// A switcher `g` contributes when its outcome is observed at `F_g - 1`.
-/// Its horizon `T'_g` is the last period `P` in `F_g..=T_g` at which its
-/// outcome is observed and some group with the same baseline that has not
-/// switched by `P` has its outcome observed at `F_g - 1` and at `P`; then
-/// `M_g = min(L, T'_g - F_g + 1)`. Each `k < M_g` at which the switcher's
-/// outcome and treatment are observed and such a control exists adds
-/// `|D_{g,F_g+k} - D_g1| (M_g - k)` to the numerator and
-/// `|D_{g,F_g+k} - D_g1|` to the denominator. With `same_switchers` only
-/// switchers with `M_g = L` contribute.
+/// A switcher $g$ contributes when its outcome is observed at $F_g - 1$.
+/// Its horizon $T^{\prime}_ g$ is the last period $P$ in $F_g, \dots, T_g$ at
+/// which its outcome is observed and some group with the same baseline that
+/// has not switched by $P$ has its outcome observed at $F_g - 1$ and at $P$;
+/// then $M_g = \min(L, T^{\prime}_ g - F_g + 1)$. Each $k \lt M_g$ at which the
+/// switcher's outcome and treatment are observed and such a control exists
+/// adds $\lvert D_{g,F_g+k} - D_{g,1} \rvert (M_g - k)$ to the numerator and
+/// $\lvert D_{g,F_g+k} - D_{g,1} \rvert$ to the denominator. With
+/// `same_switchers` only switchers with $M_g = L$ contribute.
 pub(super) fn time_periods(panel: &Panel, l: usize, options: &Dcdh) -> DcdhAverageTimePeriods {
     let nt = panel.nt;
     let gn = panel.n_grid_groups();

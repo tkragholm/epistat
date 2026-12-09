@@ -33,7 +33,7 @@ pub struct DcdhPathResult {
 }
 
 impl DcdhPathResult {
-    /// The treatments at `F_g - 1, ..., F_g - 1 + L`.
+    /// The treatments at $F_g - 1, \dots, F_g - 1 + L$.
     #[must_use]
     pub fn path(&self) -> &[f64] {
         &self.path

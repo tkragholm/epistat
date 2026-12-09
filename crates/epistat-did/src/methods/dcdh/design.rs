@@ -13,7 +13,7 @@ use super::{Dcdh, SwitchingPanel, counts, domain, validate};
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 pub struct DcdhPath {
-    /// The treatments at `F_g - 1, F_g, ..., F_g - 1 + L`.
+    /// The treatments at $F_g - 1, F_g, \dots, F_g - 1 + L$.
     pub treatments: Vec<f64>,
     /// The number of switchers on the path.
     pub n_groups: usize,
@@ -26,12 +26,12 @@ pub struct DcdhPath {
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 pub struct DcdhDesign {
-    /// `L`, the number of effects estimated.
+    /// $L$, the number of effects estimated.
     pub effects: usize,
     /// The most common paths, by decreasing number of switchers, then by
     /// the treatments in increasing lexicographic order.
     pub paths: Vec<DcdhPath>,
-    /// The switchers observed over all of `F_g - 1..=F_g - 1 + L`.
+    /// The switchers observed over all of $F_g - 1, \dots, F_g - 1 + L$.
     pub n_switchers: usize,
     /// The share of those switchers on the paths listed.
     pub coverage: f64,
@@ -60,7 +60,7 @@ pub struct DcdhSwitchDates {
     pub dates: Vec<DcdhSwitchDate>,
 }
 
-/// Each switcher's path over `F_g - 1..=F_g - 1 + l` with the sum of its
+/// Each switcher's path over $F_g - 1, \dots, F_g - 1 + l$ with the sum of its
 /// weights there, for the switchers observed in all of those periods.
 pub(super) fn group_paths(panel: &Panel, l: usize) -> Vec<(usize, Vec<f64>, f64)> {
     let nt = panel.nt;
@@ -121,7 +121,8 @@ pub(super) fn ranked_paths(panel: &Panel, l: usize) -> (Vec<(DcdhPath, Vec<usize
 /// switch to the last effect estimated (`design`).
 ///
 /// A switcher enters when its treatment is observed in all of
-/// `F_g - 1..=F_g - 1 + L`, with the weight of the sum of its weights there.
+/// $F_g - 1, \dots, F_g - 1 + L$, with the weight of the sum of its weights
+/// there.
 /// The paths are listed by decreasing number of switchers until their
 /// weighted share reaches `coverage`, and the first path past it is listed
 /// too, as in `did_multiplegt_dyn_design`.
