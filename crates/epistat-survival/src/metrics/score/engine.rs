@@ -55,9 +55,10 @@ pub struct ScoreOptions {
     pub cause: Option<u32>,
     /// Whether to compute the standard errors, `se.fit` of `Score`.
     pub se: StandardErrors,
-    /// Leave the estimation of the censoring distribution out of the standard
-    /// errors, `conservative = TRUE` of `Score`.
-    pub conservative: bool,
+    /// Whether the estimation of the censoring distribution enters the
+    /// standard errors; [`CensoringUncertainty::Ignored`] is
+    /// `conservative = TRUE` of `Score`.
+    pub conservative: CensoringUncertainty,
     /// Whether to keep the influence function of every row, which an IPA
     /// standard error needs. Costs 8 bytes per row and time.
     pub influence: RowInfluence,
@@ -88,7 +89,7 @@ pub fn brier(
     times: &[f64],
     censoring: &ScoreCensoring<'_>,
     opts: &ScoreOptions,
-) -> Result<Score> {
+) -> Result<ScoreBrier> {
     let predicted = predictions.values;
     let core = Core::new(data, censoring, opts, times)?;
     check_times(times, core.sorted.max_time)?;
@@ -142,7 +143,7 @@ pub fn null_brier(
     times: &[f64],
     censoring: &ScoreCensoring<'_>,
     opts: &ScoreOptions,
-) -> Result<Score> {
+) -> Result<ScoreBrier> {
     let core = Core::new(data, censoring, opts, times)?;
     check_times(times, core.sorted.max_time)?;
     let marginal = marginal_risk(&core.sorted.time, &core.sorted.kind, times);
@@ -165,7 +166,7 @@ pub fn null_brier(
 /// different numbers of rows, with a score or influence function that does
 /// not have one value or column per time, or with influence functions of
 /// other rows.
-pub fn ipa(model: &Score, null: &Score) -> Result<Ipa> {
+pub fn ipa(model: &ScoreBrier, null: &ScoreBrier) -> Result<Ipa> {
     if model.times != null.times || model.n_rows != null.n_rows || model.n_used != null.n_used {
         return Err(Error::fit(
             "the model and the null model must be scored on the same data and times",

@@ -189,11 +189,16 @@
     reason = "times and markers tie when they are equal, which is the definition of a tie"
 )]
 
+use core::fmt;
+
+use crate::bind::{self, Kept, Roles};
 use crate::concordance::RowInfluence;
-use epistat_core::StandardErrors;
-use epistat_core::InputError;
+use crate::cox::Cox;
+use crate::surv::Surv;
+use epistat_core::{Diagnostics, Fitted, Glance, Horizon, InputError, Missing, StandardErrors, Table};
 use epistat_inference::{ClusterRule, Influence, InfluenceScale, Keys};
-use epistat_linalg::MatRef;
+use epistat_linalg::design::{Design, Intercept, Terms};
+use epistat_linalg::{Mat, MatRef};
 use rayon::prelude::*;
 
 use super::censoring::CensoringKm;
@@ -208,6 +213,313 @@ use crate::timefix::TimeFix;
 
 pub(crate) mod engine;
 pub(crate) use engine::*;
+
+/// Whether the estimation of the censoring distribution enters the standard
+/// errors, `conservative` of `Score`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+#[non_exhaustive]
+pub enum CensoringUncertainty {
+    /// It does, `conservative = FALSE`.
+    #[default]
+    Included,
+    /// It does not: the weights are taken as known, `conservative = TRUE`.
+    Ignored,
+}
+
+/// The model of the censoring distribution of [`Score`], `cens.model`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+#[non_exhaustive]
+pub enum CensModel {
+    /// The Kaplan-Meier estimate of the censoring times, `"km"`.
+    #[default]
+    KaplanMeier,
+    /// A Cox model of the censoring times on
+    /// [`censoring_terms`](Score::censoring_terms), `"cox"`.
+    Cox,
+}
+
+epistat_core::spec! {
+    /// The inverse probability of censoring weighted Brier score, the index
+    /// of prediction accuracy and the time-dependent area under the ROC
+    /// curve of predicted risks, R's `riskRegression::Score(list(risk),
+    /// formula, data, times, cens.model, conservative, se.fit)`: the
+    /// outcome and one column of predictions per horizon by name.
+    ///
+    /// [`fit`](Self::fit) gives a [`ScoreFit`]: the score of the
+    /// predictions and of the null model, the index of prediction accuracy
+    /// and the area. See the [module documentation](self).
+    ///
+    /// ```
+    /// use epistat_core::Table;
+    /// use epistat_survival::Surv;
+    /// use epistat_survival::metrics::score::Score;
+    ///
+    /// let data = Table::builder()
+    ///     .col("time", [1.0, 2.0, 3.0, 4.0, 5.0, 6.0])
+    ///     .col("status", [1, 0, 1, 1, 0, 0])
+    ///     .col("risk", [0.6, 0.5, 0.4, 0.3, 0.2, 0.1])
+    ///     .build()?;
+    /// let score = Score::new(Surv::right("time", "status"), [3.5], ["risk"]).fit(&data)?;
+    /// assert_eq!(score.brier().brier.len(), 1);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct Score {
+        required {
+            /// The outcome: the exit time and the status.
+            surv / get_surv: Surv, r "formula";
+            /// The evaluation times, increasing.
+            horizons / get_horizons: Vec<Horizon> as list, r "times";
+            /// The columns of predictions, one per horizon, in order.
+            predictions / get_predictions: Vec<String> as list, r "object";
+        }
+        optional {
+            /// What the predictions are: the risk of the event or the
+            /// probability of being free of it.
+            scale / get_scale: Predicted = Predicted::AbsoluteRisk, r _;
+            /// The model of the censoring distribution.
+            cens_model / get_cens_model: CensModel = CensModel::KaplanMeier, r "cens.model";
+            /// Whether to compute the standard errors.
+            se / get_se: StandardErrors = StandardErrors::Compute, r "se.fit";
+            /// Whether the estimation of the censoring distribution enters
+            /// the standard errors.
+            conservative / get_conservative: CensoringUncertainty = CensoringUncertainty::Included, r "conservative";
+            /// Which rows are the controls of the area under competing
+            /// risks.
+            comparison / get_comparison: ControlSet = ControlSet::EventFreeAndCompeting, r _;
+            /// How a row at exactly an evaluation time is counted in the
+            /// area.
+            rule / get_rule: HorizonRule = HorizonRule::Inclusive, r _;
+            /// The rule that makes times equal when they differ by rounding
+            /// error; exact by default, as `Score`.
+            timefix / get_timefix: TimeFix = TimeFix::Exact, r _;
+            /// What a null in a column a role reads does.
+            missing / get_missing: Missing = Missing::Error, r _;
+        }
+        maybe {
+            /// The event of interest when the status has several codes.
+            cause / get_cause: u32, r "cause";
+            /// The covariates of the Cox model of the censoring times.
+            censoring_terms / get_censoring_terms: Terms as into, r "formula";
+        }
+    }
+}
+
+impl Score {
+    fn options(&self, influence: RowInfluence) -> ScoreOptions {
+        ScoreOptions {
+            timefix: *self.get_timefix(),
+            cause: self.get_cause().copied(),
+            se: *self.get_se(),
+            conservative: *self.get_conservative(),
+            influence,
+            controls: *self.get_comparison(),
+            horizon: *self.get_rule(),
+        }
+    }
+
+    /// The scores of the predictions in `data`.
+    ///
+    /// # Errors
+    ///
+    /// An input error for a column that is missing, of the wrong kind or
+    /// null, a number of prediction columns other than of horizons, a Cox
+    /// censoring model without terms, a horizon in a unit the outcome does
+    /// not state, and the errors of
+    /// [`engine::metrics::score::brier`](crate::engine::metrics::score::brier)
+    /// and [`auc`](crate::engine::metrics::score::auc).
+    pub fn fit(&self, data: &Table<'_>) -> Result<ScoreFit> {
+        if self.get_predictions().len() != self.get_horizons().len() {
+            return Err(InputError::Length {
+                what: "predictions",
+                expected: self.get_horizons().len(),
+                found: self.get_predictions().len(),
+            }
+            .into());
+        }
+        let roles = Roles {
+            surv: Some(self.get_surv()),
+            ..Roles::default()
+        };
+        let mut columns = roles.columns();
+        columns.extend(self.get_predictions().iter().map(String::as_str));
+        if *self.get_cens_model() == CensModel::Cox {
+            let terms = self
+                .get_censoring_terms()
+                .ok_or(InputError::RoleNotSet { role: "censoring_terms" })?;
+            columns.extend(terms.columns());
+        }
+        let kept = Kept::rows(data, &columns, *self.get_missing(), None)?;
+        let table = kept.table(data);
+        let bound = bind::bind(&roles, table, None)?;
+        let predicted = bind::matrix(table, "predictions", self.get_predictions())?;
+        let times = bind::horizon_times(self.get_horizons(), bound.unit())?;
+        let design = match self.get_cens_model() {
+            CensModel::Cox => self
+                .get_censoring_terms()
+                .map(|terms| Design::build(terms, table, Intercept::Absorbed))
+                .transpose()?,
+            CensModel::KaplanMeier => None,
+        };
+        let censoring = match &design {
+            Some(design) => ScoreCensoring::Cox(CoxCensoring {
+                x: design.x(),
+                options: Cox::new(Surv::engine()),
+            }),
+            None => ScoreCensoring::KaplanMeier,
+        };
+        let mut fit = self.fit_data(&bound.data()?, predicted.as_ref(), &times, &censoring)?;
+        kept.record(&mut fit.diagnostics);
+        Ok(fit)
+    }
+
+    /// The scores on bound data, the engine of [`fit`](Self::fit):
+    /// `predicted` has one row per row of `data` and one column per time of
+    /// `times`, in the unit of the data, and `censoring` is the model of
+    /// the censoring distribution. The specification's columns, horizons
+    /// and censoring model are not read.
+    ///
+    /// # Errors
+    ///
+    /// As [`engine::metrics::score::brier`](crate::engine::metrics::score::brier)
+    /// and [`auc`](crate::engine::metrics::score::auc).
+    pub fn fit_data(
+        &self,
+        data: &SurvData<'_>,
+        predicted: MatRef<'_, f64>,
+        times: &[f64],
+        censoring: &ScoreCensoring<'_>,
+    ) -> Result<ScoreFit> {
+        let influence = if self.get_se().computed() {
+            RowInfluence::Keep
+        } else {
+            RowInfluence::None
+        };
+        let opts = self.options(influence);
+        let predictions = match self.get_scale() {
+            Predicted::AbsoluteRisk => Predictions::risk(predicted),
+            Predicted::EventFreeProbability => Predictions::event_free(predicted),
+        };
+        let model = brier(data, predictions, times, censoring, &opts)?;
+        let null = null_brier(data, times, censoring, &opts)?;
+        let ipa = ipa(&model, &null)?;
+        let marker = match self.get_scale() {
+            Predicted::AbsoluteRisk => None,
+            Predicted::EventFreeProbability => Some(Mat::from_fn(
+                predicted.nrows(),
+                predicted.ncols(),
+                |i, j| 1.0 - predicted[(i, j)],
+            )),
+        };
+        let auc = auc(
+            data,
+            marker.as_ref().map_or(predicted, Mat::as_ref),
+            times,
+            censoring,
+            &self.options(RowInfluence::None),
+        )?;
+        Ok(ScoreFit {
+            model,
+            null,
+            ipa,
+            auc,
+            diagnostics: Diagnostics::default(),
+        })
+    }
+}
+
+/// The scores of predictions, as `riskRegression::Score` reports them.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ScoreFit {
+    model: ScoreBrier,
+    null: ScoreBrier,
+    ipa: Ipa,
+    auc: Auc,
+    diagnostics: Diagnostics,
+}
+
+impl ScoreFit {
+    /// The Brier score of the predictions.
+    #[must_use]
+    pub const fn brier(&self) -> &ScoreBrier {
+        &self.model
+    }
+
+    /// The Brier score of the null model, the marginal risk.
+    #[must_use]
+    pub const fn null_brier(&self) -> &ScoreBrier {
+        &self.null
+    }
+
+    /// The index of prediction accuracy.
+    #[must_use]
+    pub const fn ipa(&self) -> &Ipa {
+        &self.ipa
+    }
+
+    /// The area under the ROC curve.
+    #[must_use]
+    pub const fn auc(&self) -> &Auc {
+        &self.auc
+    }
+}
+
+impl Fitted for ScoreFit {
+    type Error = Error;
+
+    fn diagnostics(&self) -> &Diagnostics {
+        &self.diagnostics
+    }
+
+    fn glance(&self) -> Glance {
+        Glance::new(self.model.n_rows, self.model.n_used)
+    }
+
+    /// One row per time: `time`, `brier`, `brier_se`, `null_brier`, `ipa`,
+    /// `ipa_se`, `auc` and `auc_se`, null where undefined.
+    fn to_table(&self) -> Table<'static> {
+        let col = |v: &[Option<f64>]| epistat_core::Col::from_options(v);
+        Table::builder()
+            .col("time", self.model.times.clone())
+            .col("brier", self.model.brier.clone())
+            .col("brier_se", col(&self.model.se))
+            .col("null_brier", self.null.brier.clone())
+            .col("ipa", col(&self.ipa.ipa))
+            .col("ipa_se", col(&self.ipa.se))
+            .col("auc", col(&self.auc.auc))
+            .col("auc_se", col(&self.auc.se))
+            .build()
+            .expect("the columns have one length and distinct names")
+    }
+}
+
+impl fmt::Display for ScoreFit {
+    /// The Brier score, the index of prediction accuracy and the area at
+    /// each time.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let na = |v: Option<f64>| v.map_or_else(|| "NA".to_owned(), |v| format!("{v:.4}"));
+        write!(f, "Scores, n = {} ({} used)", self.model.n_rows, self.model.n_used)?;
+        for k in 0..self.model.times.len() {
+            write!(
+                f,
+                "\ntime {}: Brier {:.4} (null {:.4}), IPA {}, AUC {}",
+                self.model.times[k],
+                self.model.brier[k],
+                self.null.brier[k],
+                na(self.ipa.ipa[k]),
+                na(self.auc.auc[k])
+            )?;
+        }
+        if !self.diagnostics.is_clean() {
+            write!(f, "\n{}", self.diagnostics)?;
+        }
+        Ok(())
+    }
+}
 
 
 
@@ -248,6 +560,8 @@ impl<'a> Predictions<'a> {
 
 /// The scale predictions are on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 #[non_exhaustive]
 pub enum Predicted {
     /// The probability of the event by the time.
@@ -259,6 +573,8 @@ pub enum Predicted {
 
 /// Which rows are controls when there is a competing event.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 #[non_exhaustive]
 pub enum ControlSet {
     /// Rows still at risk after the time, and rows with a competing event by
@@ -271,6 +587,8 @@ pub enum ControlSet {
 
 /// How a row whose time is exactly the evaluation time is counted.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 #[non_exhaustive]
 pub enum HorizonRule {
     /// An event at the time is a case, `Score`.
@@ -287,7 +605,7 @@ impl Default for ScoreOptions {
             timefix: TimeFix::Exact,
             cause: None,
             se: StandardErrors::Compute,
-            conservative: false,
+            conservative: CensoringUncertainty::Included,
             influence: RowInfluence::None,
             controls: ControlSet::EventFreeAndCompeting,
             horizon: HorizonRule::Inclusive,
@@ -298,7 +616,7 @@ impl Default for ScoreOptions {
 /// The Brier score at each time.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
-pub struct Score {
+pub struct ScoreBrier {
     /// The times, as given.
     pub times: Vec<f64>,
     /// The Brier score.
@@ -468,7 +786,9 @@ impl<'a> Core<'a> {
 
     /// Whether the estimation of `G` enters the standard error at time `t`.
     fn uses_censoring_term(&self, opts: &ScoreOptions, t: f64) -> bool {
-        self.supplied.is_none() && !opts.conservative && opts.se.computed() && t < self.sorted.max_time
+        self.supplied.is_none()
+            && opts.conservative == CensoringUncertainty::Included
+            && opts.se.computed() && t < self.sorted.max_time
     }
 
     /// The influence of the Kaplan-Meier estimate of `G` on a metric, for the
@@ -628,14 +948,14 @@ fn collect_score(
     opts: &ScoreOptions,
     times: &[f64],
     columns: &[BrierColumn],
-) -> Result<Score> {
+) -> Result<ScoreBrier> {
     let influence = (opts.influence == RowInfluence::Keep && opts.se.computed())
         .then(|| {
             let cols: Vec<Option<Vec<f64>>> = columns.iter().map(|c| c.influence.clone()).collect();
             core.influence(&cols)
         })
         .transpose()?;
-    Ok(Score {
+    Ok(ScoreBrier {
         times: times.to_vec(),
         brier: columns.iter().map(|c| c.brier).collect(),
         se: columns.iter().map(|c| c.se).collect(),

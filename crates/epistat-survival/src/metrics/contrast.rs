@@ -41,7 +41,7 @@
 use epistat_core::Level;
 use epistat_inference::Influence;
 
-use super::score::{Auc, Score, se_of};
+use super::score::{Auc, ScoreBrier, se_of};
 use crate::error::{Error, Result};
 
 pub(crate) mod engine;

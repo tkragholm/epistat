@@ -24,8 +24,8 @@ pub struct ContrastOptions {
 /// influence functions are of other rows, or when a score or influence
 /// function does not have one value or column per time.
 pub fn brier_difference(
-    model: &Score,
-    reference: &Score,
+    model: &ScoreBrier,
+    reference: &ScoreBrier,
     opts: &ContrastOptions,
 ) -> Result<ScoreContrast> {
     if model.times != reference.times
@@ -36,7 +36,7 @@ pub fn brier_difference(
             "the two scores must be on the same data and times",
         ));
     }
-    let values = |s: &Score| s.brier.iter().map(|&b| Some(b)).collect::<Vec<_>>();
+    let values = |s: &ScoreBrier| s.brier.iter().map(|&b| Some(b)).collect::<Vec<_>>();
     contrast(
         &model.times,
         model.n_used,
