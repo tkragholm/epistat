@@ -2,53 +2,60 @@
 //! outcome misclassification, selection and an unmeasured binary confounder,
 //! and their probabilistic versions.
 //!
-//! The table is a [`Counts2x2`], written `a, b, c, d` here as in
-//! [`crate::tables`]: `a` exposed cases, `b` exposed non-cases, `c`
-//! unexposed cases and `d` unexposed non-cases. The risk ratio is
-//! `(a / (a + b)) / (c / (c + d))`, the odds ratio `a d / (b c)` and the
-//! risk difference `a / (a + b) - c / (c + d)`. Bias parameters are assumed
+//! The table is a [`Counts2x2`], written $a, b, c, d$ here as in
+//! [`crate::tables`]: $a$ exposed cases, $b$ exposed non-cases, $c$
+//! unexposed cases and $d$ unexposed non-cases. The risk ratio is
+//! $\bigl(a / (a + b)\bigr) / \bigl(c / (c + d)\bigr)$, the odds ratio
+//! $a d / (b c)$ and the risk difference $a / (a + b) - c / (c + d)$. Bias parameters are assumed
 //! values, and nothing here estimates them. Each analysis takes them in a
 //! type whose fields name their stratum ([`ExposureMisclass`],
 //! [`OutcomeMisclass`], [`Selection`] and the others of the `roles` types).
 //!
 //! # Algorithm
 //!
-//! Exposure misclassification, with sensitivity `Se` and specificity `Sp` of
-//! the exposure classification among the cases and among the non-cases. The
-//! true numbers of exposed and unexposed cases and non-cases are
+//! Exposure misclassification, with sensitivity $\mathrm{Se}$ and specificity
+//! $\mathrm{Sp}$ of the exposure classification among the cases (subscript
+//! 1) and among the non-cases (subscript 0). The true numbers of exposed and
+//! unexposed cases and non-cases are
 //!
-//! ```text
-//! A = ( a - (1 - Sp_cases) (a + c) ) / ( Se_cases - (1 - Sp_cases) ),              C = (a + c) - A
-//! B = ( b - (1 - Sp_noncases) (b + d) ) / ( Se_noncases - (1 - Sp_noncases) ),     D = (b + d) - B
-//! ```
+//! $$
+//! \begin{aligned}
+//! A &= \frac{a - (1 - \mathrm{Sp}_ 1) (a + c)}{\mathrm{Se}_ 1 - (1 - \mathrm{Sp}_ 1)}, & C &= (a + c) - A, \cr
+//! B &= \frac{b - (1 - \mathrm{Sp}_ 0) (b + d)}{\mathrm{Se}_ 0 - (1 - \mathrm{Sp}_ 0)}, & D &= (b + d) - B,
+//! \end{aligned}
+//! $$
 //!
-//! and with predictive values `PPV` and `NPV` in place of `Se` and `Sp`,
-//! `A = a PPV_cases + c (1 - NPV_cases)` and
-//! `B = b PPV_noncases + d (1 - NPV_noncases)`. With the positive predictive
-//! value and the sensitivity, the truly exposed are the recorded exposed
-//! times `PPV / Se`. Outcome misclassification is the same with the roles of
-//! exposure and outcome exchanged, `Se` and `Sp` among the exposed and the
-//! unexposed, and `A = ( a - (1 - Sp_exposed) (a + b) ) / ( Se_exposed -
-//! (1 - Sp_exposed) )` for the true cases among the exposed,
-//! `A = a PPV_exposed + b (1 - NPV_exposed)` from predictive values and
-//! `A = a PPV_exposed / Se_exposed` from the positive predictive value and
-//! the sensitivity. `Se + Sp - 1` must be positive, or the classification is
-//! no better than chance, and [`SeSp::checked`] refuses a pair that is not.
+//! and with predictive values $\mathrm{PPV}$ and $\mathrm{NPV}$ in place of
+//! $\mathrm{Se}$ and $\mathrm{Sp}$, $A = a \thinspace \mathrm{PPV}_ 1 + c (1 - \mathrm{NPV}_ 1)$
+//! and $B = b \thinspace \mathrm{PPV}_ 0 + d (1 - \mathrm{NPV}_ 0)$. With the
+//! positive predictive value and the sensitivity, the truly exposed are the
+//! recorded exposed times $\mathrm{PPV} / \mathrm{Se}$. Outcome
+//! misclassification is the same with the roles of exposure and outcome
+//! exchanged, $\mathrm{Se}$ and $\mathrm{Sp}$ among the exposed (subscript 1)
+//! and the unexposed (subscript 0), and
+//! $A = \bigl(a - (1 - \mathrm{Sp}_ 1) (a + b)\bigr) / \bigl(\mathrm{Se}_ 1 - (1 - \mathrm{Sp}_ 1)\bigr)$
+//! for the true cases among the exposed,
+//! $A = a \thinspace \mathrm{PPV}_ 1 + b (1 - \mathrm{NPV}_ 1)$ from predictive
+//! values and $A = a \thinspace \mathrm{PPV}_ 1 / \mathrm{Se}_ 1$ from the
+//! positive predictive value and the sensitivity. $\mathrm{Se} + \mathrm{Sp} - 1$
+//! must be positive, or the classification is no better than chance, and
+//! [`SeSp::checked`] refuses a pair that is not.
 //!
-//! When exposure is recorded with sensitivity `Se` and no false positives and
-//! the comparators are everyone not recorded as exposed, [`missed_exposure`]
-//! corrects a risk difference without the table: with `p` the share recorded
-//! as exposed, the true difference is the observed one times
-//! `(1 - p) / (1 - p / Se)`, defined while `p / Se < 1`.
+//! When exposure is recorded with sensitivity $\mathrm{Se}$ and no false
+//! positives and the comparators are everyone not recorded as exposed,
+//! [`missed_exposure`] corrects a risk difference without the table: with $p$
+//! the share recorded as exposed, the true difference is the observed one
+//! times $(1 - p) / (1 - p / \mathrm{Se})$, defined while
+//! $p / \mathrm{Se} \lt 1$.
 //!
-//! Selection with the probability `s` of being in the table by cell: the
-//! corrected cells are `a / s_a`, `b / s_b`, `c / s_c` and `d / s_d`, and the
-//! odds ratio is multiplied by `(s_b s_c) / (s_a s_d)`.
+//! Selection with the probability $s$ of being in the table by cell: the
+//! corrected cells are $a / s_a$, $b / s_b$, $c / s_c$ and $d / s_d$, and the
+//! odds ratio is multiplied by $(s_b s_c) / (s_a s_d)$.
 //!
-//! A binary confounder with prevalence `p_1` among the exposed and `p_0` among
-//! the unexposed and association `R` with the outcome (risk ratio, odds ratio
-//! or risk difference, in the unexposed) divides the crude risk ratio by the
-//! bias factor `(p_1 (R - 1) + 1) / (p_0 (R - 1) + 1)`. [`adjust_confounding`]
+//! A binary confounder with prevalence $p_1$ among the exposed and $p_0$
+//! among the unexposed and association $R$ with the outcome (risk ratio,
+//! odds ratio or risk difference, in the unexposed) divides the crude risk
+//! ratio by the bias factor $\bigl(p_1 (R - 1) + 1\bigr) / \bigl(p_0 (R - 1) + 1\bigr)$. [`adjust_confounding`]
 //! builds the two confounder strata of the table and gives the standardised
 //! morbidity ratio and Mantel-Haenszel estimates, as `episensr::confounders`
 //! does.
@@ -56,42 +63,43 @@
 //! The probabilistic versions draw the bias parameters from [`Dist`]
 //! distributions, correct, and take the median and the
 //! [`Level::lower_probability`] and [`Level::upper_probability`] percentiles
-//! (type 7) of the corrected measures, `alpha / 2` and `1 - alpha / 2` for a
+//! (type 7) of the corrected measures, $\alpha / 2$ and $1 - \alpha / 2$ for a
 //! level given as alpha: the systematic error. Each summary is an
 //! [`Estimate`] with the median as its estimate and the percentiles as its
 //! interval. With `random_error`, the sampling error of the table is
 //! added as well. For misclassification this follows Fox, Lash and Greenland
 //! \[2\]: the true exposure prevalences among cases and non-cases are drawn
-//! from `Beta(A, C)` and `Beta(B, D)`, the predictive values follow from them,
+//! from $\mathrm{Beta}(A, C)$ and $\mathrm{Beta}(B, D)$, the predictive values follow from them,
 //! the observed cells are reclassified by binomial draws, and the corrected
 //! log measure is shifted by a standard normal draw times its standard error.
 //! For selection and confounding the shift is a standard normal draw times the
 //! standard error of the observed log measure.
 //!
 //! A draw is discarded when a corrected cell is not positive or a parameter is
-//! outside its range, which for a classification includes `Se + Sp <= 1`.
+//! outside its range, which for a classification includes $\mathrm{Se} + \mathrm{Sp} \le 1$.
 //! The number kept and the number discarded are returned, and so is every
 //! draw ([`Draws`]): its bias parameters and its corrected measures, so that a
 //! draw can be checked against the simple correction, plotted against a
 //! parameter, or summarised otherwise. The risk difference is summarised as
 //! the ratios are; with random error it is shifted by a standard normal draw
-//! times its standard error `sqrt(a c / (a + c)^3 + b d / (b + d)^3)`.
+//! times its standard error $\sqrt{a b / (a + b)^3 + c d / (c + d)^3}$.
 //!
 //! [`probabilistic_missed_exposure`] draws the sensitivity of
 //! [`missed_exposure`] with replacement from a sample of it, such as the
-//! bootstrap replicates of a validation study, and draw `r` gives
+//! bootstrap replicates of a validation study, and draw $r$ gives
 //!
-//! ```text
-//! systematic_r = D (1 - p) / (1 - p / Se_r),     total_r = (D - z_r s) (1 - p) / (1 - p / Se_r)
-//! ```
+//! $$
+//! \text{systematic}_ r = D \frac{1 - p}{1 - p / \mathrm{Se}_ r}, \qquad
+//! \text{total}_ r = (D - z_r s) \frac{1 - p}{1 - p / \mathrm{Se}_ r}
+//! $$
 //!
-//! for an observed difference `D` with standard error `s` and a standard
-//! normal draw `z_r`. The sampling error belongs to the observed difference,
-//! so it is inflated with it. `p` is taken as known, and the sensitivity as
-//! independent of `D`. A draw with `p / Se_r >= 1` is discarded, since the
-//! factor grows without bound as `Se_r` falls to `p` and does not exist from
+//! for an observed difference $D$ with standard error $s$ and a standard
+//! normal draw $z_r$. The sampling error belongs to the observed difference,
+//! so it is inflated with it. $p$ is taken as known, and the sensitivity as
+//! independent of $D$. A draw with $p / \mathrm{Se}_ r \ge 1$ is discarded, since the
+//! factor grows without bound as $\mathrm{Se}_ r$ falls to $p$ and does not exist from
 //! there on. The median and the limits are therefore those of the corrected
-//! difference given `Se > p`, the sensitivities that can leave a share `p`
+//! difference given $\mathrm{Se} > p$, the sensitivities that can leave a share $p$
 //! recorded. They describe the whole sample only when no draw is discarded.
 //!
 //! Rates (cases and person-time, a [`crate::PersonTime2`]) are corrected by
@@ -108,7 +116,7 @@
 //! specificity, then the other bias parameters), then the sampling error. A
 //! distribution is sampled by its quantile function at a uniform draw, and a
 //! sample of values by [`Stream::below`]. Two
-//! parameters with a correlation `rho` are drawn as correlated standard
+//! parameters with a correlation $\rho$ are drawn as correlated standard
 //! normals, mapped through the normal distribution function to uniforms, and
 //! through the two quantile functions.
 //!
@@ -430,8 +438,8 @@ fn check_selection(s: &Selection) -> Result<[f64; 4], Error> {
     Ok(p)
 }
 
-/// The factor `(s_c s_b) / (s_a s_d)` that the observed odds ratio is
-/// multiplied by to correct for selection, with `s_a` to `s_d` the selection
+/// The factor $(s_c s_b) / (s_a s_d)$ that the observed odds ratio is
+/// multiplied by to correct for selection, with $s_a$ to $s_d$ the selection
 /// probabilities of the cells `a` to `d` of the module.
 ///
 /// # Errors
@@ -2226,11 +2234,11 @@ mod tests {
         assert_eq!(bare.simulated.adjusted_total, None);
     }
 
-    /// With `m` equally likely sensitivities and factors `f_j`, the corrected
-    /// difference is a mixture of `m` normals, with distribution function
-    /// `mean_j Phi((x / f_j - D) / s)`. Its quantiles `x` and densities there
+    /// With $m$ equally likely sensitivities and factors $f_j$, the corrected
+    /// difference is a mixture of $m$ normals, with distribution function
+    /// $\frac{1}{m} \sum_j \Phi\bigl((x / f_j - D) / s\bigr)$. Its quantiles $x$ and densities there
     /// were found in R with `uniroot`, `pnorm` and `dnorm`. The percentile of
-    /// `n` draws at `q` has standard error `sqrt(q (1 - q) / n) / density`;
+    /// $n$ draws at $q$ has standard error $\sqrt{q (1 - q) / n} / \text{density}$;
     /// four of them are allowed.
     #[test]
     fn the_limits_are_the_quantiles_of_the_normal_mixture() {
