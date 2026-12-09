@@ -107,11 +107,11 @@
 //! let data = CostData::builder(x.as_ref(), &y).cluster(&clusters).build()?;
 //!
 //! let two_part = TwoPart::new()
-//!     .vcov(CostVariance::ModelBased)
+//!     .variance(CostVariance::ModelBased)
 //!     .policy(FitPolicy::strict().accept_separation())
 //!     .intercept_only_when_sparse(true);
-//! let tweedie = Tweedie::new(1.5).vcov(CostVariance::None);
-//! let lognormal = LogNormal::new().vcov(CostVariance::None);
+//! let tweedie = Tweedie::new(1.5).variance(CostVariance::None);
+//! let lognormal = LogNormal::new().variance(CostVariance::None);
 //! let comparison = Compare::new(Seed(42))
 //!     .two_part(two_part.clone())
 //!     .tweedie(tweedie.clone())

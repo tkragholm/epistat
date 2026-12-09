@@ -48,11 +48,11 @@ epistat_core::spec! {
             /// is kept in $[\epsilon, 1 - \epsilon]$ for this $\epsilon$.
             min_prevalence / get_min_prevalence: f64 = 1e-6, r _;
             /// The penalty of both parts.
-            regularisation / get_regularization: Regularisation = Regularisation::None, r _;
+            regularisation / get_regularisation: Regularisation = Regularisation::None, r _;
             /// The covariance of each part: by default the sandwich for
             /// clustered data or sampling weights and the model-based
             /// covariance otherwise.
-            vcov / get_vcov: CostVariance = CostVariance::Auto, r "vcov";
+            variance / get_variance: CostVariance = CostVariance::Auto, r "vcov";
             /// What the fit accepts of a result it flags. A logit without a
             /// finite estimate, separated classes or an outcome positive on
             /// every row, is replaced by the intercept-only prevalence model
@@ -116,7 +116,7 @@ epistat_core::spec! {
             ridge / get_ridge: f64 = 0.0, r _;
             /// The covariance: by default the sandwich for clustered data or
             /// sampling weights and the model-based covariance otherwise.
-            vcov / get_vcov: CostVariance = CostVariance::Auto, r "vcov";
+            variance / get_variance: CostVariance = CostVariance::Auto, r "vcov";
             /// Whether a fit that fails is retried with a ridge.
             retry / get_retry: Retry = Retry::None, r _;
         }
@@ -155,7 +155,7 @@ epistat_core::spec! {
             ridge / get_ridge: f64 = 0.0, r _;
             /// The covariance: by default the sandwich for clustered data or
             /// sampling weights and the model-based covariance otherwise.
-            vcov / get_vcov: CostVariance = CostVariance::Auto, r "vcov";
+            variance / get_variance: CostVariance = CostVariance::Auto, r "vcov";
             /// Whether a fit that fails is retried with a ridge.
             retry / get_retry: Retry = Retry::None, r _;
         }
@@ -206,7 +206,7 @@ impl TwoPart {
             tolerance: self.tolerance,
             min_prevalence: self.min_prevalence,
             regularisation: self.regularisation,
-            variance: self.vcov,
+            variance: self.variance,
             policy: self.policy,
             intercept_only_when_sparse: self.intercept_only_when_sparse,
             strategy: self.retry,
@@ -285,7 +285,7 @@ impl Tweedie {
             max_iterations: self.max_iterations,
             tolerance: self.tolerance,
             l2_penalty: self.ridge,
-            variance: self.vcov,
+            variance: self.variance,
             strategy: self.retry,
         }
     }
@@ -364,7 +364,7 @@ impl LogNormal {
     pub(crate) const fn controls(&self) -> LogNormalOptions {
         LogNormalOptions {
             l2_penalty: self.ridge,
-            variance: self.vcov,
+            variance: self.variance,
             strategy: self.retry,
         }
     }
