@@ -785,7 +785,7 @@ impl<'d, 't> RateTableBuilder<'d, 't> {
                 labels.push(None);
             }
         }
-        let scale = self.per.multiplier(self.unit);
+        let scale = self.per.multiplier(self.unit)?;
         let mut table = RateTable::from_long_columns(&long, rates.values(), scale)?;
         table.extended = self.extended;
         table.named = Some(Named {

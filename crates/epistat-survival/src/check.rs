@@ -163,10 +163,11 @@ mod tests {
 ///
 /// # Errors
 ///
-/// [`Error::Missing`](crate::Error::Missing) when the horizon is
-/// given in a unit and the data's time has none, so it cannot be converted.
+/// An input error for a time that is NaN or infinite, and
+/// [`Error::Missing`](crate::Error::Missing) when the horizon is given in a
+/// unit and the data's time has none, so it cannot be converted.
 pub(crate) fn horizon_time(horizon: Horizon, unit: Option<TimeUnit>) -> Result<f64> {
-    horizon.time_in(unit).ok_or_else(|| {
+    horizon.time_in(unit)?.ok_or_else(|| {
         Error::missing(format!(
             "unit: the horizon is in {} and the time of the data has no unit; give the \
              outcome a unit or the horizon in the data's unit",

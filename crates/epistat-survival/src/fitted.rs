@@ -207,9 +207,9 @@ pub(crate) fn prediction_table(
     upper: &[Option<f64>],
 ) -> Result<Table<'static>> {
     Ok(Table::builder()
-        .f64("estimate", Col::from_options(estimate))
-        .f64("se", Col::from_options(se))
-        .f64("lower", Col::from_options(lower))
-        .f64("upper", Col::from_options(upper))
+        .col("estimate", Col::from_options(estimate))
+        .col("se", Col::from_options(se))
+        .col("lower", Col::from_options(lower))
+        .col("upper", Col::from_options(upper))
         .build()?)
 }
