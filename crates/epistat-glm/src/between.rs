@@ -1,24 +1,185 @@
 //! The between-within split of columns into cluster means and deviations.
 
-use epistat_core::check;
+use core::fmt;
+
+use epistat_core::role::Role;
+use epistat_core::{CodeOrder, InputError, Missing, Table, check};
 use epistat_inference::Clusters;
 use epistat_linalg::{Mat, MatRef, ROW_BLOCK};
 use rayon::prelude::*;
 
 use crate::Error;
+use crate::bind::Kept;
+
+epistat_core::spec! {
+    /// The split of numeric columns into their cluster means and the
+    /// deviations from them, for a between-within model; see
+    /// [`engine::between_within`](crate::engine::between_within).
+    ///
+    /// Entering both as covariates in a model separates the within-cluster
+    /// effect, the coefficient of the deviation, from the between-cluster
+    /// contextual effect, that of the mean (Neuhaus JM, Kalbfleisch JD.
+    /// Between- and within-cluster covariate effects in the analysis of
+    /// clustered data. Biometrics. 1998;54(2):638-45).
+    ///
+    /// ```
+    /// use epistat_core::Table;
+    /// use epistat_glm::BetweenWithin;
+    ///
+    /// let data = Table::builder()
+    ///     .col("family", &[1_i64, 1, 2, 2, 2])
+    ///     .col("bmi", &[20.0, 24.0, 30.0, 27.0, 33.0])
+    ///     .build()?;
+    /// let split = BetweenWithin::new().columns(["bmi"]).cluster("family").apply(&data)?;
+    /// assert_eq!(split.means()[(1, 0)], 30.0);
+    /// assert_eq!(split.deviations()[(0, 0)], -2.0);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct BetweenWithin {
+        optional {
+            /// The order of the clusters, which is the order of the rows of
+            /// the means.
+            cluster_order / get_cluster_order: CodeOrder = CodeOrder::Natural, r _;
+            /// What a null in a column the split reads does.
+            missing / get_missing: Missing = Missing::Error, r "na.action";
+        }
+        maybe {
+            /// The numeric columns to split.
+            columns / get_columns: Vec<String> as list, r _;
+            /// The column of the clusters.
+            cluster / get_cluster: String as into, r _;
+        }
+    }
+}
+
+impl Default for BetweenWithin {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// The result of [`BetweenWithin::apply`]: the cluster means and the
+/// deviations of each column.
+#[derive(Clone, Debug)]
+pub struct BetweenWithinSplit {
+    names: Vec<String>,
+    of: Vec<u32>,
+    means: Mat<f64>,
+    deviations: Mat<f64>,
+}
+
+impl BetweenWithinSplit {
+    /// The names of the columns split, in the order of the columns of
+    /// [`means`](Self::means) and [`deviations`](Self::deviations).
+    #[must_use]
+    pub fn names(&self) -> &[String] {
+        &self.names
+    }
+
+    /// The cluster of each row, numbered in the order of the rows of
+    /// [`means`](Self::means).
+    #[must_use]
+    pub fn clusters(&self) -> &[u32] {
+        &self.of
+    }
+
+    /// The cluster means, one row per cluster and one column per column
+    /// split.
+    #[must_use]
+    pub fn means(&self) -> MatRef<'_, f64> {
+        self.means.as_ref()
+    }
+
+    /// The deviations from the cluster means, one row per row of the data
+    /// kept.
+    #[must_use]
+    pub fn deviations(&self) -> MatRef<'_, f64> {
+        self.deviations.as_ref()
+    }
+
+    /// One row per row of the data kept, with the columns `<name>_between`,
+    /// the mean of the row's cluster, and `<name>_within`, the deviation
+    /// from it, for each column split.
+    #[must_use]
+    pub fn to_table(&self) -> Table<'static> {
+        let mut builder = Table::builder();
+        for (j, name) in self.names.iter().enumerate() {
+            let between: Vec<f64> = self
+                .of
+                .iter()
+                .map(|&c| self.means[(c as usize, j)])
+                .collect();
+            let within: Vec<f64> = self.deviations.col_as_slice(j).to_vec();
+            builder = builder
+                .col(format!("{name}_between"), between)
+                .col(format!("{name}_within"), within);
+        }
+        builder
+            .build()
+            .expect("distinct names and columns of equal length")
+    }
+}
+
+impl fmt::Display for BetweenWithinSplit {
+    /// `between-within split of 2 columns over 40 clusters, 312 rows`.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "between-within split of {} columns over {} clusters, {} rows",
+            self.names.len(),
+            self.means.nrows(),
+            self.deviations.nrows()
+        )
+    }
+}
+
+impl BetweenWithin {
+    /// The split of the columns [`columns`](Self::columns) of `data` by the
+    /// clusters of [`cluster`](Self::cluster).
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Input`] for a role that is not set, no column to split, or a
+    /// column that is missing, of the wrong kind or null.
+    pub fn apply(&self, data: &Table<'_>) -> Result<BetweenWithinSplit, Error> {
+        let columns = self
+            .columns
+            .as_deref()
+            .ok_or(InputError::RoleNotSet { role: "columns" })?;
+        if columns.is_empty() {
+            return Err(InputError::Empty { what: "columns" }.into());
+        }
+        let cluster = self
+            .cluster
+            .as_deref()
+            .ok_or(InputError::RoleNotSet { role: "cluster" })?;
+        let mut read: Vec<&str> = columns.iter().map(String::as_str).collect();
+        read.push(cluster);
+        let kept = Kept::rows(data, &read, self.missing, None)?;
+        let data = kept.table(data);
+        let values = columns
+            .iter()
+            .map(|name| Role::new("columns", name).numeric(data))
+            .collect::<Result<Vec<_>, _>>()?;
+        let clusters = Clusters::of_column(data, cluster, self.cluster_order)?;
+        let x = Mat::from_fn(data.n_rows(), columns.len(), |i, j| values[j].values()[i]);
+        let (means, deviations) = between_within(x.as_ref(), &clusters)?;
+        Ok(BetweenWithinSplit {
+            names: columns.to_vec(),
+            of: clusters.of().to_vec(),
+            means,
+            deviations,
+        })
+    }
+}
 
 /// The clusters handled by one task.
 const CLUSTERS_PER_TASK: usize = 4096;
 
 /// The family means of the columns of `x` (one row per family, in the order of
 /// the clusters) and the deviations from them (one row per row of `x`), for a
-/// between-within model.
-///
-/// Entering both as covariates in a model separates the within-family effect,
-/// the coefficient of the deviation, from the between-family contextual
-/// effect, that of the mean (Neuhaus JM, Kalbfleisch JD. Between- and
-/// within-cluster covariate effects in the analysis of clustered data.
-/// Biometrics. 1998;54(2):638-45).
+/// between-within model; see [`BetweenWithin`].
 ///
 /// Each family is summed by one task over its rows in row order, so the result
 /// does not depend on the number of threads. A family whose values of a

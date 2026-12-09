@@ -27,13 +27,14 @@
 //! Each view is checked once when built. The engine has no promise beyond
 //! that of the crate's version.
 
+pub use crate::between::between_within;
+pub use crate::conditional_poisson::ConditionalPoissonData;
 pub use crate::data::{
     GeeData, GeeDataBuilder, GlmData, GlmDataBuilder, MultinomData, MultinomDataBuilder,
     OrdinalData, OrdinalDataBuilder,
 };
-pub use crate::conditional_poisson::ConditionalPoissonData;
-pub use crate::within::{WithinData, WithinDataBuilder};
 pub use crate::feols::{FeolsData, FeolsDataBuilder};
+pub use crate::within::{WithinData, WithinDataBuilder};
 
 use crate::nested::{Anova, Comparison};
 use crate::overdispersion::{DispersionTest, Overdispersion};

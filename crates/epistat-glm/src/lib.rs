@@ -249,7 +249,7 @@ mod working;
 pub mod zeroinfl;
 
 pub use absorb::{Absorb, AbsorbMethod, Demeaned, FixedEffectValues, FixedEffects, Singletons};
-pub use between::between_within;
+pub use between::{BetweenWithin, BetweenWithinSplit};
 pub use conditional_poisson::{ConditionalPoisson, ConditionalPoissonFit};
 pub(crate) use data::{GeeData, GlmData, MultinomData, OrdinalData};
 pub use diagnostics::{GoodnessOfFit, Influence, Residual, ResidualDf};
@@ -308,7 +308,7 @@ pub mod prelude {
         Absorb, Association, BrantTest, Correlation, ElasticNet, ElasticNetFit, Family, Feols,
         FeolsFit, FixedEffects, Gee, GeeFit, Glm, GlmFit, Link, Mat, MatRef, Multinom, MultinomFit,
         NegBin, NegBinFit, Ordinal, OrdinalFit, OrdinalLink, PenaltyFactors, ResponseScaling,
-        RiskFit, RiskRegression, RiskScale, SandwichType, ThetaRule, between_within, brant,
+        BetweenWithin, BetweenWithinSplit, RiskFit, RiskRegression, RiskScale, SandwichType, ThetaRule, brant,
         expit,
     };
     pub use epistat_core::prelude::*;
