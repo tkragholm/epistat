@@ -81,7 +81,13 @@ pub mod nelder_mead;
 pub mod root;
 pub mod simplex;
 
+pub use bfgs::{Bfgs, MoreThuente};
+pub use branch_and_bound::BranchAndBound;
+pub use brent::Brent;
 pub use error::Error;
+pub use frank_wolfe::FrankWolfe;
+pub use nelder_mead::NelderMead;
+pub use root::{Bisection, Itp};
 pub use termination::Termination;
 
 // Types of other crates that the public signatures name, so that a caller

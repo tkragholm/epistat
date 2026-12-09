@@ -92,6 +92,7 @@ mod wald;
 pub mod weighted;
 
 pub use error::Error;
+pub use ttest::{TTest, TTestResult, TTestVariance};
 pub use wald::{coefficients, wald, wald_from_log};
 
 // Types of other crates that the public signatures name, so that a caller
