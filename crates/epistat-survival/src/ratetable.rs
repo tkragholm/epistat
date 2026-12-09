@@ -973,146 +973,20 @@ impl<'r> Expected<'r> {
         &self,
         data: &Table<'_>,
     ) -> core::result::Result<ExpectedCounts, FitError<ExpectedCounts, Error>> {
-        let named = self.table.named.as_ref().ok_or_else(|| {
-            Error::unsupported(
-                "table",
-                "table: expected counts by column name need a table read by RateTable::from_long",
-            )
-        })?;
         let surv = self
             .follow_up
             .as_ref()
             .ok_or(Error::Input(InputError::RoleNotSet { role: "follow_up" }))?;
-        let unit = surv.get_unit().ok_or_else(|| {
-            Error::unsupported(
-                "unit",
-                "unit: the follow-up needs a time unit to be put on the rate table's scales",
-            )
-        })?;
-        for (dimension, _) in &self.map {
-            if !named.names.contains(dimension) {
-                return Err(Error::value(format!(
-                    "map: the rate table has no dimension {dimension}"
-                ))
-                .into());
-            }
-        }
-        let columns: Vec<&str> = named
-            .names
-            .iter()
-            .map(|name| {
-                self.map
-                    .iter()
-                    .find(|(dimension, _)| dimension == name)
-                    .map(|(_, column)| column.as_str())
-                    .ok_or_else(|| {
-                        Error::value(format!("map: no cohort column gives the dimension {name}"))
-                    })
-            })
-            .collect::<Result<_>>()?;
-        let roles = Roles {
-            surv: Some(surv),
-            weights: self.weights.as_ref(),
-            ..Roles::default()
-        };
-        let mut read = roles.columns();
-        read.extend(columns.iter().copied());
-        let kept = Kept::rows(data, &read, self.missing, None)?;
-        let table = kept.table(data);
-        let bound = bind::bind(&roles, table, None)?;
-        let followup = bound.data()?;
-        let scale_time = |values: &[f64]| -> Vec<f64> {
-            values
-                .iter()
-                .map(|&t| named.unit.convert(t, unit))
-                .collect()
-        };
-        let stop = scale_time(followup.followup().stop());
-        let start = followup.followup().start().map(scale_time);
-        let status = followup.followup().status().to_vec();
-        let mut builder = SurvData::builder(&stop, &status).n_codes(followup.followup().n_codes());
-        if let Some(start) = &start {
-            builder = builder.entry(start);
-        }
-        if let Some(weight) = followup.weight() {
-            builder = builder.prior_weight(weight);
-        }
-        let on_scale = builder.build()?;
-        let is_date = |column: &str| matches!(table.get(column), Some(Column::Date(_)));
-        let entry = columns
-            .iter()
-            .zip(&named.kinds)
-            .find(|&(column, kind)| *kind == DimKind::Calendar && is_date(column))
-            .map(|(column, _)| Role::new("map", *column).date(table))
-            .transpose()
-            .map_err(Error::Input)?;
-        let mut origins: Vec<Origin<'_>> = Vec::new();
-        let mut levels: Vec<Vec<u32>> = Vec::new();
-        for (d, column) in columns.iter().enumerate() {
-            match &named.labels[d] {
-                None if is_date(column) => {
-                    let days = Role::new("map", *column).date(table).map_err(Error::Input)?;
-                    let values = if named.kinds[d] == DimKind::Calendar {
-                        calendar_of_dates(days.values(), named.unit)?
-                    } else {
-                        let entry = entry.as_ref().ok_or_else(|| {
-                            Error::value(format!(
-                                "map: the age dimension {} is given by the birth date {column}, \
-                                 which needs the calendar dimension given by the date of time 0",
-                                named.names[d]
-                            ))
-                        })?;
-                        entry
-                            .values()
-                            .iter()
-                            .zip(days.values())
-                            .map(|(&at, &birth)| (at - birth) as f64 / named.unit.days())
-                            .collect()
-                    };
-                    origins.push(Origin::Owned(values));
-                }
-                None => {
-                    origins.push(Origin::Column(
-                        Role::new("map", *column)
-                            .numeric(table)
-                            .map_err(Error::Input)?,
-                    ));
-                }
-                Some(labels) => {
-                    let coded = Role::new("map", *column)
-                        .code(table, CodeOrder::Natural)
-                        .map_err(Error::Input)?;
-                    let translate: Vec<u32> = (0..coded.n_codes())
-                        .map(|code| {
-                            let label = coded
-                                .label(u32::try_from(code).unwrap_or(u32::MAX))
-                                .map_or_else(String::new, |label| label.to_string());
-                            labels
-                                .iter()
-                                .position(|l| *l == label)
-                                .and_then(|p| u32::try_from(p).ok())
-                                .ok_or_else(|| {
-                                    Error::value(format!(
-                                        "{column}: the label {label} is not a level of the \
-                                         rate table's dimension {}",
-                                        named.names[d]
-                                    ))
-                                })
-                        })
-                        .collect::<Result<_>>()?;
-                    levels.push(
-                        coded
-                            .codes()
-                            .values()
-                            .iter()
-                            .map(|&c| translate[c as usize])
-                            .collect(),
-                    );
-                }
-            }
-        }
-        let origin_slices: Vec<&[f64]> = origins.iter().map(Origin::values).collect();
-        let level_slices: Vec<&[u32]> = levels.iter().map(Vec::as_slice).collect();
+        let on = on_table(self.table, surv, &self.map, self.weights.as_ref(), self.missing, &[], data)?;
+        let on_scale = on.data(None)?;
+        let origin_slices = on.origins();
+        let level_slices = on.levels();
+        let named = self
+            .table
+            .named
+            .as_ref()
+            .ok_or_else(|| Error::internal("on_table checks that the table has names"))?;
+        let (unit, kept) = (on.unit, &on.kept);
         let counts = self
             .table
             .expected(&on_scale, &origin_slices, &level_slices)?;
@@ -1135,21 +1009,215 @@ impl<'r> Expected<'r> {
     }
 }
 
-/// The value of an age or calendar dimension at time 0 of each row.
-enum Origin<'a> {
-    /// Read from a numeric column.
-    Column(Col<'a, f64>),
-    /// Computed from date columns.
-    Owned(Vec<f64>),
+/// A cohort read onto a rate table by [`on_table`]: the kept rows, the
+/// follow-up in the table's unit and the value of each dimension at time 0.
+pub(crate) struct OnTable<'t> {
+    pub(crate) kept: Kept<'t>,
+    stop: Vec<f64>,
+    start: Option<Vec<f64>>,
+    status: Vec<i32>,
+    n_codes: u32,
+    weight: Option<Vec<f64>>,
+    origins: Vec<Vec<f64>>,
+    levels: Vec<Vec<u32>>,
+    /// The unit of the follow-up as given.
+    pub(crate) unit: TimeUnit,
+    /// The unit of the table's time dimensions, that of [`data`](Self::data).
+    pub(crate) table_unit: TimeUnit,
 }
 
-impl Origin<'_> {
-    fn values(&self) -> &[f64] {
-        match self {
-            Self::Column(col) => col.values(),
-            Self::Owned(values) => values,
+impl OnTable<'_> {
+    /// The follow-up in the table's unit, with `strata` when given.
+    pub(crate) fn data<'a>(&'a self, strata: Option<&'a [u32]>) -> Result<SurvData<'a>> {
+        let mut builder = SurvData::builder(&self.stop, &self.status).n_codes(self.n_codes);
+        if let Some(start) = &self.start {
+            builder = builder.entry(start);
+        }
+        if let Some(weight) = &self.weight {
+            builder = builder.prior_weight(weight);
+        }
+        if let Some(strata) = strata {
+            builder = builder.strata(strata);
+        }
+        builder.build()
+    }
+
+    /// Times in the follow-up's unit put in the table's unit.
+    pub(crate) fn rescale(&self, times: &[f64]) -> Vec<f64> {
+        times
+            .iter()
+            .map(|&t| self.table_unit.convert(t, self.unit))
+            .collect()
+    }
+
+    /// The value of each age or calendar dimension at time 0, one slice per
+    /// dimension.
+    pub(crate) fn origins(&self) -> Vec<&[f64]> {
+        self.origins.iter().map(Vec::as_slice).collect()
+    }
+
+    /// The level of each factor dimension, one slice per dimension.
+    pub(crate) fn levels(&self) -> Vec<&[u32]> {
+        self.levels.iter().map(Vec::as_slice).collect()
+    }
+}
+
+/// The rows of the cohort `data` read onto the rate `table`: the follow-up
+/// `surv` put in the table's unit, and each dimension read from the column
+/// `map` gives it, as `rmap` of `survexp`. The rows kept are those with a
+/// value in every column read, `extra` included, under `missing`.
+pub(crate) fn on_table<'t>(
+    table: &RateTable,
+    surv: &Surv,
+    map: &[(String, String)],
+    weights: Option<&Weights>,
+    missing: Missing,
+    extra: &[&str],
+    data: &Table<'t>,
+) -> Result<OnTable<'t>> {
+    let named = table.named.as_ref().ok_or_else(|| {
+        Error::unsupported(
+            "table",
+            "table: expected counts by column name need a table read by RateTable::from_long",
+        )
+    })?;
+    let unit = surv.get_unit().ok_or_else(|| {
+        Error::unsupported(
+            "unit",
+            "unit: the follow-up needs a time unit to be put on the rate table's scales",
+        )
+    })?;
+    for (dimension, _) in map {
+        if !named.names.contains(dimension) {
+            return Err(Error::value(format!(
+                "map: the rate table has no dimension {dimension}"
+            ))
+            .into());
         }
     }
+    let columns: Vec<&str> = named
+        .names
+        .iter()
+        .map(|name| {
+            map
+                .iter()
+                .find(|(dimension, _)| dimension == name)
+                .map(|(_, column)| column.as_str())
+                .ok_or_else(|| {
+                    Error::value(format!("map: no cohort column gives the dimension {name}"))
+                })
+        })
+        .collect::<Result<_>>()?;
+    let roles = Roles {
+        surv: Some(surv),
+        weights,
+        ..Roles::default()
+    };
+    let mut read = roles.columns();
+    read.extend(columns.iter().copied());
+    read.extend(extra.iter().copied());
+    let kept = Kept::rows(data, &read, missing, None)?;
+    let cohort = kept.table(data);
+    let bound = bind::bind(&roles, cohort, None)?;
+    let followup = bound.data()?;
+    let scale_time = |values: &[f64]| -> Vec<f64> {
+        values
+            .iter()
+            .map(|&t| named.unit.convert(t, unit))
+            .collect()
+    };
+    let stop = scale_time(followup.followup().stop());
+    let start = followup.followup().start().map(scale_time);
+    let status = followup.followup().status().to_vec();
+    let n_codes = followup.followup().n_codes();
+    let weight = followup.weight().map(<[f64]>::to_vec);
+    let is_date = |column: &str| matches!(cohort.get(column), Some(Column::Date(_)));
+    let entry = columns
+        .iter()
+        .zip(&named.kinds)
+        .find(|&(column, kind)| *kind == DimKind::Calendar && is_date(column))
+        .map(|(column, _)| Role::new("map", *column).date(cohort))
+        .transpose()
+        .map_err(Error::Input)?;
+    let mut origins: Vec<Vec<f64>> = Vec::new();
+    let mut levels: Vec<Vec<u32>> = Vec::new();
+    for (d, column) in columns.iter().enumerate() {
+        match &named.labels[d] {
+            None if is_date(column) => {
+                let days = Role::new("map", *column).date(cohort).map_err(Error::Input)?;
+                let values = if named.kinds[d] == DimKind::Calendar {
+                    calendar_of_dates(days.values(), named.unit)?
+                } else {
+                    let entry = entry.as_ref().ok_or_else(|| {
+                        Error::value(format!(
+                            "map: the age dimension {} is given by the birth date {column}, \
+                             which needs the calendar dimension given by the date of time 0",
+                            named.names[d]
+                        ))
+                    })?;
+                    entry
+                        .values()
+                        .iter()
+                        .zip(days.values())
+                        .map(|(&at, &birth)| (at - birth) as f64 / named.unit.days())
+                        .collect()
+                };
+                origins.push(values);
+            }
+            None => {
+                origins.push(
+                    Role::new("map", *column)
+                        .numeric(cohort)
+                        .map_err(Error::Input)?
+                        .values()
+                        .to_vec(),
+                );
+            }
+            Some(labels) => {
+                let coded = Role::new("map", *column)
+                    .code(cohort, CodeOrder::Natural)
+                    .map_err(Error::Input)?;
+                let translate: Vec<u32> = (0..coded.n_codes())
+                    .map(|code| {
+                        let label = coded
+                            .label(u32::try_from(code).unwrap_or(u32::MAX))
+                            .map_or_else(String::new, |label| label.to_string());
+                        labels
+                            .iter()
+                            .position(|l| *l == label)
+                            .and_then(|p| u32::try_from(p).ok())
+                            .ok_or_else(|| {
+                                Error::value(format!(
+                                    "{column}: the label {label} is not a level of the \
+                                     rate table's dimension {}",
+                                    named.names[d]
+                                ))
+                            })
+                    })
+                    .collect::<Result<_>>()?;
+                levels.push(
+                    coded
+                        .codes()
+                        .values()
+                        .iter()
+                        .map(|&c| translate[c as usize])
+                        .collect(),
+                );
+            }
+        }
+    }
+    Ok(OnTable {
+        kept,
+        stop,
+        start,
+        status,
+        n_codes,
+        weight,
+        origins,
+        levels,
+        unit,
+        table_unit: named.unit,
+    })
 }
 
 /// The calendar time of each date of `days`, Unix days, in `unit`: the day

@@ -261,6 +261,7 @@ pub(crate) mod estimator;
 pub(crate) mod excess;
 mod expected;
 pub(crate) mod standardise;
+mod specs;
 
 pub use cohort::{ExpectedCurve};
 #[allow(unused_imports)]
@@ -279,5 +280,9 @@ pub use excess::{ExcessFit};
 pub(crate) use excess::{ExcessOptions, excess_hazard};
 pub use expected::ExpectedHazard;
 pub use standardise::{ICSS, StandardisedNet};
+pub use specs::{
+    CmpRel, CmpRelFit, ExcessCells, RsDiff, RsSurv, RsSurvFit, Rsadd, Survexp, SurvexpFit,
+    SurvexpMethod,
+};
 #[allow(unused_imports)]
 pub(crate) use standardise::{standardise_net};

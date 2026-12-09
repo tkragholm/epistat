@@ -28,6 +28,8 @@ const EXACT_LIMIT: f64 = 3e8;
 
 /// The estimator of the cumulative excess hazard.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 #[non_exhaustive]
 pub enum NetMethod {
     /// Ederer II: the observed hazard minus the mean reference hazard of the
@@ -54,6 +56,8 @@ pub enum NetMethod {
 
 /// How the limits of the net survival are formed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 #[non_exhaustive]
 pub enum NetTransform {
     /// Normal limits for `ln Lambda`, where `Lambda` is the cumulative excess
@@ -67,6 +71,8 @@ pub enum NetTransform {
 
 /// The time points at which the estimate is formed.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 #[non_exhaustive]
 pub enum Grid {
     /// The continuous estimator, evaluated exactly at every distinct exit and
