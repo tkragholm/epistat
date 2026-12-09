@@ -106,14 +106,36 @@ impl Default for SubclassificationConfig {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct SubclassSummary {
+    subclass: usize,
+    case_count: usize,
+    control_count: usize,
+    subclass_propensity: Option<f64>,
+}
+
+impl SubclassSummary {
     /// Subclass index.
-    pub subclass: usize,
+    #[must_use]
+    pub const fn subclass(&self) -> usize {
+        self.subclass
+    }
+
     /// Number of case units in subclass.
-    pub case_count: usize,
+    #[must_use]
+    pub const fn case_count(&self) -> usize {
+        self.case_count
+    }
+
     /// Number of control units in subclass.
-    pub control_count: usize,
+    #[must_use]
+    pub const fn control_count(&self) -> usize {
+        self.control_count
+    }
+
     /// Case share in subclass (`case_count / total`) when total > 0.
-    pub subclass_propensity: Option<f64>,
+    #[must_use]
+    pub const fn subclass_propensity(&self) -> Option<f64> {
+        self.subclass_propensity
+    }
 }
 
 /// Result of propensity-score subclassification.
@@ -126,33 +148,80 @@ pub struct SubclassSummary {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct SubclassificationOutcome {
+    estimand: Estimand,
+    requested_subclasses: usize,
+    realized_subclasses: usize,
+    quantile_cuts: Vec<f64>,
+    ids: Vec<u32>,
+    case_count: usize,
+    subclass: Vec<Option<usize>>,
+    subclasses: Vec<SubclassSummary>,
+    #[serde(default)]
+    pub(crate) trimmed: crate::TrimmedUnits,
+}
+
+impl SubclassificationOutcome {
     /// Requested estimand for weighting.
-    pub estimand: Estimand,
+    #[must_use]
+    pub const fn estimand(&self) -> Estimand {
+        self.estimand
+    }
+
     /// Requested subclass count.
-    pub requested_subclasses: usize,
+    #[must_use]
+    pub const fn requested_subclasses(&self) -> usize {
+        self.requested_subclasses
+    }
+
     /// Realized subclass count after non-overlap filtering.
-    pub realized_subclasses: usize,
+    #[must_use]
+    pub const fn realized_subclasses(&self) -> usize {
+        self.realized_subclasses
+    }
+
     /// The requested count plus one quantiles of the reference scores, from the
     /// smallest to the largest. A unit belongs to the subclass whose interval
     /// starts at the largest quantile that is at most its score, and the
     /// largest interval also takes the units above the last quantile. With
     /// `min_n` above 0 the assignments can depart from these intervals.
-    pub quantile_cuts: Vec<f64>,
+    #[must_use]
+    pub fn quantile_cuts(&self) -> &[f64] {
+        &self.quantile_cuts
+    }
+
     /// The id of each unit.
-    pub ids: Vec<u32>,
+    #[must_use]
+    pub fn ids(&self) -> &[u32] {
+        &self.ids
+    }
+
     /// Number of cases. The units before this position are cases.
-    pub case_count: usize,
+    #[must_use]
+    pub const fn case_count(&self) -> usize {
+        self.case_count
+    }
+
     /// Subclass of each unit, `None` for a unit that is dropped because its
     /// score is missing or not finite or because its subclass lacks a group.
     /// Subclasses are numbered from 0 in order of score, skipping any that no
     /// unit falls in.
-    pub subclass: Vec<Option<usize>>,
+    #[must_use]
+    pub fn subclass(&self) -> &[Option<usize>] {
+        &self.subclass
+    }
+
     /// Subclass summaries.
-    pub subclasses: Vec<SubclassSummary>,
+    #[must_use]
+    pub fn subclasses(&self) -> &[SubclassSummary] {
+        &self.subclasses
+    }
+
     /// The units that common-support trimming left out before matching, empty
     /// when the match did not trim. They are not among the units above.
-    #[serde(default)]
-    pub trimmed: crate::TrimmedUnits,
+    #[must_use]
+    pub const fn trimmed(&self) -> &crate::TrimmedUnits {
+        &self.trimmed
+    }
 }
 
 /// No units, for the ATT.

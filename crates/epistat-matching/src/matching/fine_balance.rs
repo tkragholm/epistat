@@ -228,10 +228,28 @@ impl BalanceLevel {
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub struct FineBalanceOutcome {
+    outcome: PassOutcome,
+    levels: Vec<BalanceLevel>,
+}
+
+impl FineBalanceOutcome {
     /// The pairs and their diagnostics.
-    pub outcome: PassOutcome,
+    #[must_use]
+    pub const fn outcome(&self) -> &PassOutcome {
+        &self.outcome
+    }
+
+    /// The pairs and their diagnostics, by value.
+    #[must_use]
+    pub fn into_outcome(self) -> PassOutcome {
+        self.outcome
+    }
+
     /// The balance of each level, in the order of the levels.
-    pub levels: Vec<BalanceLevel>,
+    #[must_use]
+    pub fn levels(&self) -> &[BalanceLevel] {
+        &self.levels
+    }
 }
 
 type Key = Vec<Option<String>>;

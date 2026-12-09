@@ -144,8 +144,15 @@ pub struct PairWeightRow {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct PairWeightTable {
+    pub(crate) rows: Vec<PairWeightRow>,
+}
+
+impl PairWeightTable {
     /// Flat pair-level rows.
-    pub rows: Vec<PairWeightRow>,
+    #[must_use]
+    pub fn rows(&self) -> &[PairWeightRow] {
+        &self.rows
+    }
 }
 
 impl PairWeightTable {
@@ -186,8 +193,15 @@ pub struct UnitWeightRow {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct UnitWeightTable {
+    pub(crate) rows: Vec<UnitWeightRow>,
+}
+
+impl UnitWeightTable {
     /// Flat unit-level rows.
-    pub rows: Vec<UnitWeightRow>,
+    #[must_use]
+    pub fn rows(&self) -> &[UnitWeightRow] {
+        &self.rows
+    }
 }
 
 impl UnitWeightTable {
@@ -335,13 +349,13 @@ impl PassOutcome {
     /// The unit weights of the pairs by `method`.
     #[must_use]
     pub fn match_weights(&self, method: MatchWeightMethod) -> UnitWeightSet {
-        match_weights_from_pairs(&self.pairs, method)
+        match_weights_from_pairs(&self.pairs(), method)
     }
 
     /// The pair weights of the pairs by `method`.
     #[must_use]
     pub fn pair_weights(&self, method: MatchWeightMethod) -> PairWeightSet {
-        pair_weights_from_pairs(&self.pairs, method)
+        pair_weights_from_pairs(&self.pairs(), method)
     }
 }
 

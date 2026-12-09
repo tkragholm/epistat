@@ -88,62 +88,152 @@ use std::sync::{Arc, OnceLock};
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub struct PropensityScoreEstimate {
+    ids: Arc<[u32]>,
+    probabilities: Vec<f64>,
+    linear_predictor: Vec<f64>,
+    distance_scores: Arc<[f64]>,
+    index: Arc<OnceLock<RapidHashMap<u32, usize>>>,
+    coefficients: Vec<Option<f64>>,
+    column_names: Vec<String>,
+    dropped_columns: Vec<String>,
+    estimator: &'static str,
+    converged: bool,
+    iterations: usize,
+    aliased_columns: Vec<String>,
+    fitted_at_boundary: bool,
+    separated: Vec<String>,
+    lambda: Option<f64>,
+    cross_validation: Option<CrossValidation>,
+    cbps: Option<CbpsFit>,
+    discarded_cases: Vec<u32>,
+    discarded_controls: Vec<u32>,
+}
+
+impl PropensityScoreEstimate {
     /// The ids of the units, the cases first and then the controls, each
     /// in the order it was given. The three score columns below are in this
     /// order.
-    pub ids: Arc<[u32]>,
+    #[must_use]
+    pub const fn ids(&self) -> &Arc<[u32]> {
+        &self.ids
+    }
+
     /// Probability-scale propensity scores, by position in `ids`.
-    pub probabilities: Vec<f64>,
+    #[must_use]
+    pub fn probabilities(&self) -> &[f64] {
+        &self.probabilities
+    }
+
     /// Linear predictor values, by position in `ids`.
-    pub linear_predictor: Vec<f64>,
+    #[must_use]
+    pub fn linear_predictor(&self) -> &[f64] {
+        &self.linear_predictor
+    }
+
     /// Distance-scale scores (selected by [`PropensityScoreOutputScale`]), by
     /// position in `ids`.
-    pub distance_scores: Arc<[f64]>,
-    /// Finds the position of an id; built by the first call of
-    /// [`Self::position`].
-    index: Arc<OnceLock<RapidHashMap<u32, usize>>>,
+    #[must_use]
+    pub const fn distance_scores(&self) -> &Arc<[f64]> {
+        &self.distance_scores
+    }
+
     /// Fitted coefficients aligned with `column_names`. `None` for a column
     /// the generalised linear model could not identify, which R reports as
     /// `NA`; the names are in `aliased_columns`.
-    pub coefficients: Vec<Option<f64>>,
+    #[must_use]
+    pub fn estimates(&self) -> &[Option<f64>] {
+        &self.coefficients
+    }
+
     /// Design-matrix column names.
-    pub column_names: Vec<String>,
+    #[must_use]
+    pub fn column_names(&self) -> &[String] {
+        &self.column_names
+    }
+
     /// Columns left out of the design because every unit has the same value
     /// in them.
-    pub dropped_columns: Vec<String>,
+    #[must_use]
+    pub fn dropped_columns(&self) -> &[String] {
+        &self.dropped_columns
+    }
+
     /// Estimator used for this run.
-    pub estimator: &'static str,
+    #[must_use]
+    pub const fn estimator(&self) -> &'static str {
+        self.estimator
+    }
+
     /// Whether the fit met its stopping rule within the iteration limit.
-    pub converged: bool,
+    #[must_use]
+    pub const fn converged(&self) -> bool {
+        self.converged
+    }
+
     /// Iterations executed.
-    pub iterations: usize,
+    #[must_use]
+    pub const fn iterations(&self) -> usize {
+        self.iterations
+    }
+
     /// The columns the generalised linear model dropped because they are a
     /// linear combination of the columns before them, as R's `glm()` does.
     /// Always empty for the elastic net.
-    pub aliased_columns: Vec<String>,
+    #[must_use]
+    pub fn aliased_columns(&self) -> &[String] {
+        &self.aliased_columns
+    }
+
     /// Whether a fitted probability lies within ten machine epsilons of 0 or
     /// 1, the condition R reports as "fitted probabilities numerically 0 or 1
     /// occurred". It marks complete or quasi-complete separation, where the
     /// likelihood has no finite maximum and the scores are not reliable.
-    pub fitted_at_boundary: bool,
+    #[must_use]
+    pub const fn fitted_at_boundary(&self) -> bool {
+        self.fitted_at_boundary
+    }
+
     /// The columns that separate the groups, as the generalised linear model
     /// finds them: the likelihood has no finite maximum along them. Empty
     /// when there are none, and for the elastic net and the covariate
     /// balancing score.
-    pub separated: Vec<String>,
+    #[must_use]
+    pub fn separated(&self) -> &[String] {
+        &self.separated
+    }
+
     /// The penalty of an elastic net fit, given or chosen by cross-validation.
     /// `None` for the generalised linear model.
-    pub lambda: Option<f64>,
+    #[must_use]
+    pub const fn lambda(&self) -> Option<f64> {
+        self.lambda
+    }
+
     /// The cross-validation curve and the folds, for the cross-validated
     /// elastic net.
-    pub cross_validation: Option<CrossValidation>,
+    #[must_use]
+    pub fn cross_validation(&self) -> Option<&CrossValidation> {
+        self.cross_validation.as_ref()
+    }
+
     /// The statistics of a covariate balancing propensity score fit.
-    pub cbps: Option<CbpsFit>,
+    #[must_use]
+    pub fn cbps(&self) -> Option<&CbpsFit> {
+        self.cbps.as_ref()
+    }
+
     /// Case ids discarded by common-support trimming before the refit, when
     /// the model was re-estimated. Their scores are those of the first fit.
-    pub discarded_cases: Vec<u32>,
+    #[must_use]
+    pub fn discarded_cases(&self) -> &[u32] {
+        &self.discarded_cases
+    }
+
     /// Control ids discarded by common-support trimming before the refit.
-    pub discarded_controls: Vec<u32>,
+    #[must_use]
+    pub fn discarded_controls(&self) -> &[u32] {
+        &self.discarded_controls
+    }
 }
 
 impl PropensityScoreEstimate {

@@ -131,7 +131,7 @@ impl BalanceWeights {
     /// [`Error::UnsupportedEstimand`] when the realised estimand is not one a
     /// matcher targets.
     pub fn from_outcome(outcome: &PassOutcome) -> Result<Self, Error> {
-        let estimand = outcome.diagnostics.realized_estimand;
+        let estimand = outcome.diagnostics().realized_estimand;
         let method = crate::MatchWeightMethod::for_estimand(estimand)?;
         let standardiser = match estimand {
             Estimand::Atc => Estimand::Att,

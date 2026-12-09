@@ -214,40 +214,109 @@ impl<'a> CardinalityRequest<'a> {
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct StratumReport {
+    key: u64,
+    units: usize,
+    selected_treated: usize,
+    selected_control: usize,
+    proven_optimal: bool,
+    bound: f64,
+    nodes: u64,
+    pivots: u64,
+    max_violation: f64,
+}
+
+impl StratumReport {
     /// The exact key of the stratum, 0 without strata.
-    pub key: u64,
+    #[must_use]
+    pub const fn key(&self) -> u64 {
+        self.key
+    }
+
     /// Units in the stratum, discarded ones excluded.
-    pub units: usize,
+    #[must_use]
+    pub const fn units(&self) -> usize {
+        self.units
+    }
+
     /// Treated units selected.
-    pub selected_treated: usize,
+    #[must_use]
+    pub const fn selected_treated(&self) -> usize {
+        self.selected_treated
+    }
+
     /// Control units selected.
-    pub selected_control: usize,
+    #[must_use]
+    pub const fn selected_control(&self) -> usize {
+        self.selected_control
+    }
+
     /// Whether the search closed: no larger subset exists.
-    pub proven_optimal: bool,
+    #[must_use]
+    pub const fn proven_optimal(&self) -> bool {
+        self.proven_optimal
+    }
+
     /// The best upper bound on the size of the integer program's objective that
     /// the search proved.
-    pub bound: f64,
+    #[must_use]
+    pub const fn bound(&self) -> f64 {
+        self.bound
+    }
+
     /// Relaxations solved.
-    pub nodes: u64,
+    #[must_use]
+    pub const fn nodes(&self) -> u64 {
+        self.nodes
+    }
+
     /// Simplex pivots.
-    pub pivots: u64,
+    #[must_use]
+    pub const fn pivots(&self) -> u64 {
+        self.pivots
+    }
+
     /// The largest amount by which a constraint of the program is broken by the
     /// selection, in the program's own units, zero when all hold.
-    pub max_violation: f64,
+    #[must_use]
+    pub const fn max_violation(&self) -> f64 {
+        self.max_violation
+    }
 }
 
 /// The result of cardinality or profile matching.
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub struct CardinalityOutcome {
+    weights: Vec<f64>,
+    selected: Vec<bool>,
+    pairs: Option<Vec<Option<usize>>>,
+    strata: Vec<StratumReport>,
+}
+
+impl CardinalityOutcome {
     /// The weight of each unit: 0 for a unit that is not selected.
-    pub weights: Vec<f64>,
+    #[must_use]
+    pub fn weights(&self) -> &[f64] {
+        &self.weights
+    }
+
     /// Whether each unit is selected.
-    pub selected: Vec<bool>,
+    #[must_use]
+    pub fn selected(&self) -> &[bool] {
+        &self.selected
+    }
+
     /// The pair of each selected unit when `pair_on` was given, numbered from 0.
-    pub pairs: Option<Vec<Option<usize>>>,
+    #[must_use]
+    pub fn pairs(&self) -> Option<&[Option<usize>]> {
+        self.pairs.as_deref()
+    }
+
     /// One report per solved stratum, in order of the key.
-    pub strata: Vec<StratumReport>,
+    #[must_use]
+    pub fn strata(&self) -> &[StratumReport] {
+        &self.strata
+    }
 }
 
 #[derive(Clone, Copy, PartialEq)]

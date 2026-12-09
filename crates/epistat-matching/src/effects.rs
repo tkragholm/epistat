@@ -134,6 +134,7 @@ use epistat_core::{
 use epistat_stats::sum::compensated;
 use epistat_stats::sum::lanes;
 use epistat_stats::{wald, wald_from_log};
+use std::borrow::Cow;
 use std::collections::HashMap;
 
 use epistat_core::{Bootstrap, Interval, Level};
@@ -428,20 +429,28 @@ impl MatchedSample {
                 ),
             });
         }
-        let (rows, roles, sets, weights) = if matched.replacement() {
-            let table = matched.long_table();
-            let sets = table.set.into_iter().map(Some).collect::<Vec<_>>();
-            (table.row, table.role, sets, table.weight)
-        } else {
-            let table = matched.unit_table();
-            (table.row, table.role, table.set, table.weight_normalized)
-        };
+        let long;
+        let unit;
+        let (rows, roles, sets, weights): (&[u32], &[MatchRole], Cow<'_, [Option<u32>]>, &[f64]) =
+            if matched.replacement() {
+                long = matched.long_table();
+                let sets = long.set().iter().copied().map(Some).collect();
+                (long.row(), long.role(), Cow::Owned(sets), long.weight())
+            } else {
+                unit = matched.unit_table();
+                (
+                    unit.row(),
+                    unit.role(),
+                    Cow::Borrowed(unit.set()),
+                    unit.weight_normalized(),
+                )
+            };
         let risk_set = matched.focal_role() == MatchRole::Case;
         let mut kept = Vec::with_capacity(rows.len());
         let mut treated = Vec::with_capacity(rows.len());
         let mut pair = Vec::with_capacity(rows.len());
         let mut weight = Vec::with_capacity(rows.len());
-        for (((&row, &role), &set), &w) in rows.iter().zip(&roles).zip(&sets).zip(&weights) {
+        for (((&row, &role), &set), &w) in rows.iter().zip(roles).zip(sets.iter()).zip(weights) {
             if w <= 0.0 {
                 continue;
             }
@@ -1140,16 +1149,32 @@ impl BootstrapOptions {
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct BootstrapSummary {
-    /// The estimate in the matched sample.
-    pub estimate: f64,
+    estimate: f64,
+    se: f64,
+    normal: Interval,
+    percentile: Interval,
+}
+
+impl BootstrapSummary {
     /// The standard deviation of the replicates.
-    pub se: f64,
+    #[must_use]
+    pub const fn se(&self) -> f64 {
+        self.se
+    }
+
     /// The estimate plus and minus the normal quantile times `se`, without
     /// limits when `se` is NaN.
-    pub normal: Interval,
+    #[must_use]
+    pub const fn normal(&self) -> Interval {
+        self.normal
+    }
+
     /// The type 7 quantiles of the replicates at the lower and the upper
     /// probability of the level.
-    pub percentile: Interval,
+    #[must_use]
+    pub const fn percentile(&self) -> Interval {
+        self.percentile
+    }
 }
 
 /// The values of one statistic in every replicate, with its summary.
@@ -1166,13 +1191,23 @@ pub struct BootstrapStatistic {
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct BootstrapEffects {
+    difference: BootstrapStatistic,
+    ratio: Option<BootstrapStatistic>,
+    odds_ratio: Option<BootstrapStatistic>,
+}
+
+impl BootstrapEffects {
     /// The difference of the average predictions.
-    pub difference: BootstrapStatistic,
-    /// Their ratio, for a logistic model, when defined in every replicate and
-    /// in the sample.
-    pub ratio: Option<BootstrapStatistic>,
+    #[must_use]
+    pub const fn difference(&self) -> &BootstrapStatistic {
+        &self.difference
+    }
+
     /// The odds ratio, under the same condition.
-    pub odds_ratio: Option<BootstrapStatistic>,
+    #[must_use]
+    pub fn odds_ratio(&self) -> Option<&BootstrapStatistic> {
+        self.odds_ratio.as_ref()
+    }
 }
 
 /// The point estimates of a sample, refused as [`estimate_effects`] refuses

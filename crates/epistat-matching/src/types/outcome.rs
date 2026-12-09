@@ -357,20 +357,52 @@ impl MatchedPair {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct PassOutcome {
+    pub(crate) pairs: Vec<MatchedPair>,
+    pub(crate) unmatched_cases: usize,
+    pub(crate) used_controls: usize,
+    pub(crate) matched_cases: usize,
+    pub(crate) avg_controls_per_case: Option<f64>,
+    #[serde(default)]
+    pub(crate) diagnostics: MatchDiagnostics,
+}
+
+impl PassOutcome {
     /// Selected case/control pairs.
-    pub pairs: Vec<MatchedPair>,
+    #[must_use]
+    pub fn pairs(&self) -> &[MatchedPair] {
+        &self.pairs
+    }
+
     /// Number of unmatched eligible cases.
-    pub unmatched_cases: usize,
+    #[must_use]
+    pub const fn unmatched_cases(&self) -> usize {
+        self.unmatched_cases
+    }
+
     /// Number of unique controls used (0 when matching with replacement).
-    pub used_controls: usize,
+    #[must_use]
+    pub const fn used_controls(&self) -> usize {
+        self.used_controls
+    }
+
     /// Number of cases with at least one match.
-    pub matched_cases: usize,
+    #[must_use]
+    pub const fn matched_cases(&self) -> usize {
+        self.matched_cases
+    }
+
     /// Average number of selected controls among matched cases, `None` when no case
     /// is matched.
-    pub avg_controls_per_case: Option<f64>,
+    #[must_use]
+    pub const fn avg_controls_per_case(&self) -> Option<f64> {
+        self.avg_controls_per_case
+    }
+
     /// Structured run diagnostics.
-    #[serde(default)]
-    pub diagnostics: MatchDiagnostics,
+    #[must_use]
+    pub const fn diagnostics(&self) -> &MatchDiagnostics {
+        &self.diagnostics
+    }
 }
 
 impl PassOutcome {

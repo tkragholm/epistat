@@ -123,20 +123,20 @@ pub(super) fn fit_cbps(
         })
         .map_err(|error| Error::Causal(error.into_error()))?;
     let mut coefficients = vec![None; matrix.n_cols];
-    for (&column, &value) in columns.iter().zip(&fit.coefficients) {
+    for (&column, &value) in columns.iter().zip(fit.estimates()) {
         coefficients[column] = Some(value);
     }
     let linear_predictor: Vec<f64> = (0..n)
         .map(|row| {
             columns
                 .iter()
-                .zip(&fit.coefficients)
+                .zip(fit.estimates())
                 .map(|(&column, &b)| matrix.values[row * matrix.n_cols + column] * b)
                 .fold(0.0, |sum, term| sum + term)
         })
         .collect();
     let at_boundary = fit
-        .propensity
+        .propensity()
         .iter()
         .any(|&p| p <= PROBABILITY_BOUND || p >= 1.0 - PROBABILITY_BOUND);
     let aliased_columns = coefficients
@@ -149,7 +149,7 @@ pub(super) fn fit_cbps(
     Ok(LogisticFit {
         coefficients,
         linear_predictor,
-        probabilities: fit.propensity.clone(),
+        probabilities: fit.propensity().to_vec(),
         converged: true,
         iterations: fit.iterations(),
         aliased_columns,
@@ -157,10 +157,10 @@ pub(super) fn fit_cbps(
         lambda: None,
         cross_validation: None,
         cbps: Some(CbpsFit {
-            j_statistic: fit.objective_fixed.ok_or_else(missing)?,
-            logistic_j_statistic: fit.objective_logistic.ok_or_else(missing)?,
-            start_scale: fit.start_scale.ok_or_else(missing)?,
-            newton_step: fit.newton_step.ok_or_else(missing)?,
+            j_statistic: fit.objective_fixed().ok_or_else(missing)?,
+            logistic_j_statistic: fit.objective_logistic().ok_or_else(missing)?,
+            start_scale: fit.start_scale().ok_or_else(missing)?,
+            newton_step: fit.newton_step().ok_or_else(missing)?,
         }),
         at_boundary,
     })

@@ -11,7 +11,7 @@
 
 use std::cmp::Ordering;
 
-use epistat_epi::balance::ecdf_gaps_sorted;
+use epistat_epi::engine::balance::ecdf_gaps_sorted;
 use epistat_rng::Stream;
 use epistat_stats::dist::t;
 use epistat_stats::quantile;
@@ -58,20 +58,47 @@ pub enum LossRule {
 /// The balance measure, and the choices that go with it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct GeneticFit {
+    pub(crate) measure: BalanceMeasure,
+    pub(crate) loss: LossRule,
+    pub(crate) ks: bool,
+    pub(crate) paired: bool,
+    pub(crate) bootstrap: usize,
+}
+
+impl GeneticFit {
     /// The measure.
-    pub measure: BalanceMeasure,
+    #[must_use]
+    pub const fn measure(&self) -> BalanceMeasure {
+        self.measure
+    }
+
     /// The reduction of the p-values. Read for [`BalanceMeasure::PValues`]
     /// only.
-    pub loss: LossRule,
+    #[must_use]
+    pub const fn loss(&self) -> LossRule {
+        self.loss
+    }
+
     /// Whether the p-values include a Kolmogorov-Smirnov test per covariate.
-    pub ks: bool,
+    #[must_use]
+    pub const fn ks(&self) -> bool {
+        self.ks
+    }
+
     /// A paired t-test when true, as `paired = TRUE` of `GenMatch`, and
     /// Welch's unpaired test otherwise.
-    pub paired: bool,
+    #[must_use]
+    pub const fn paired(&self) -> bool {
+        self.paired
+    }
+
     /// Bootstrap replicates of the Kolmogorov-Smirnov p-value. With fewer than
     /// 10 the p-value of the test itself is used, which is exact for small
     /// samples and asymptotic for large ones, as `ks.test` has it.
-    pub bootstrap: usize,
+    #[must_use]
+    pub const fn bootstrap(&self) -> usize {
+        self.bootstrap
+    }
 }
 
 impl Default for GeneticFit {

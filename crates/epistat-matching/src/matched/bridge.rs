@@ -245,7 +245,7 @@ impl Matched {
         for (k, (name, outcome)) in passes.iter().enumerate() {
             let pass = u16::try_from(k).map_err(|_| Error::TooManyUnits)?;
             let mut set_of_case: HashMap<u32, usize> = HashMap::new();
-            for pair in &outcome.pairs {
+            for pair in outcome.pairs() {
                 let case = *row_of
                     .get(pair.case_id as usize)
                     .ok_or(Error::UnknownCase { id: pair.case_id })?;
@@ -263,7 +263,7 @@ impl Matched {
                 matched[case as usize] = true;
                 in_sets[control as usize] += 1;
             }
-            for id in &outcome.diagnostics.common_support_trimmed_ids.cases {
+            for id in &outcome.diagnostics().common_support_trimmed_ids.cases {
                 let row = *row_of
                     .get(*id as usize)
                     .ok_or(Error::UnknownCase { id: *id })?;
@@ -273,10 +273,10 @@ impl Matched {
                 name: (*name).to_string(),
                 ran: true,
                 seed: None,
-                cases: outcome.diagnostics.total_cases_evaluated,
-                matched: outcome.matched_cases,
-                unmatched: outcome.unmatched_cases,
-                discarded: outcome.diagnostics.common_support_trimmed_cases,
+                cases: outcome.diagnostics().total_cases_evaluated,
+                matched: outcome.matched_cases(),
+                unmatched: outcome.unmatched_cases(),
+                discarded: outcome.diagnostics().common_support_trimmed_cases,
                 set_sizes: Vec::new(),
             });
             let mut kept = (*outcome).clone();
@@ -296,7 +296,7 @@ impl Matched {
             .collect();
         let unlisted = passes
             .last()
-            .map_or(0, |(_, outcome)| outcome.unmatched_cases);
+            .map_or(0, |(_, outcome)| outcome.unmatched_cases());
         let n_focal =
             matched.iter().filter(|&&matched| matched).count() + unmatched.len() + unlisted;
         let header = vec![format!(

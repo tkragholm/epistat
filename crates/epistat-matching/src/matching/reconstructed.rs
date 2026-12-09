@@ -66,22 +66,64 @@ pub struct ReconstructedMatchingOptions {
 #[derive(Debug, Default)]
 #[non_exhaustive]
 pub struct ReconstructedMatchingOutput {
+    eligible_case_ids: HashSet<String>,
+    matched_case_ids: HashSet<String>,
+    matched_control_ids: HashSet<String>,
+    municipality_case_ids: HashSet<String>,
+    municipality_control_ids: HashSet<String>,
+    region_case_ids: HashSet<String>,
+    region_control_ids: HashSet<String>,
+    matched_pairs: Vec<ReconstructedMatchedPair>,
+}
+
+impl ReconstructedMatchingOutput {
     /// The cases that could be given controls.
-    pub eligible_case_ids: HashSet<String>,
+    #[must_use]
+    pub const fn eligible_case_ids(&self) -> &HashSet<String> {
+        &self.eligible_case_ids
+    }
+
     /// The cases with at least one control.
-    pub matched_case_ids: HashSet<String>,
+    #[must_use]
+    pub const fn matched_case_ids(&self) -> &HashSet<String> {
+        &self.matched_case_ids
+    }
+
     /// The controls matched to a case.
-    pub matched_control_ids: HashSet<String>,
+    #[must_use]
+    pub const fn matched_control_ids(&self) -> &HashSet<String> {
+        &self.matched_control_ids
+    }
+
     /// The cases that have a control matched by municipality.
-    pub municipality_case_ids: HashSet<String>,
+    #[must_use]
+    pub const fn municipality_case_ids(&self) -> &HashSet<String> {
+        &self.municipality_case_ids
+    }
+
     /// The controls matched by municipality.
-    pub municipality_control_ids: HashSet<String>,
+    #[must_use]
+    pub const fn municipality_control_ids(&self) -> &HashSet<String> {
+        &self.municipality_control_ids
+    }
+
     /// The cases that have a control matched by region.
-    pub region_case_ids: HashSet<String>,
+    #[must_use]
+    pub const fn region_case_ids(&self) -> &HashSet<String> {
+        &self.region_case_ids
+    }
+
     /// The controls matched by region.
-    pub region_control_ids: HashSet<String>,
+    #[must_use]
+    pub const fn region_control_ids(&self) -> &HashSet<String> {
+        &self.region_control_ids
+    }
+
     /// Every pair, in the order the controls were read.
-    pub matched_pairs: Vec<ReconstructedMatchedPair>,
+    #[must_use]
+    pub fn matched_pairs(&self) -> &[ReconstructedMatchedPair] {
+        &self.matched_pairs
+    }
 }
 
 #[derive(Clone, Copy)]

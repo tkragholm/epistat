@@ -125,7 +125,7 @@ impl SubclassedUnits {
         if !has_subclass_weights(estimand) {
             return None;
         }
-        let share = self.subclasses[self.subclass[position]?].subclass_propensity?;
+        let share = self.subclasses[self.subclass[position]?].subclass_propensity()?;
         Some(subclass_weight_for_estimand(
             estimand,
             share,

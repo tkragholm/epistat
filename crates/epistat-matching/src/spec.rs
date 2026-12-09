@@ -2141,7 +2141,7 @@ fn run_untrimmed<R: MatchingRecord + CovariateRecord>(
             }
             let outcome = match &spec.fine_balance {
                 Some(balance) => {
-                    match_fine_balance(anchors, candidates, &request, balance)?.outcome
+                    match_fine_balance(anchors, candidates, &request, balance)?.into_outcome()
                 }
                 None => match_optimal(anchors, candidates, &request)?,
             };

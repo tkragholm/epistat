@@ -285,7 +285,7 @@ pub fn match_within_clusters(
                 .with_replacement(true)
                 .with_distance_config(DistanceConfig::propensity_score_map(scores, width))
                 .run()
-                .map(|outcome| outcome.pairs)
+                .map(|outcome| outcome.pairs().to_vec())
         })
         .collect::<Result<_, Error>>()?;
     let pairs: Vec<MatchedPair> = per_cluster.into_iter().flatten().collect();
@@ -347,16 +347,43 @@ pub struct GroupMatch {
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub struct VectorMatchOutcome {
+    gps: GeneralisedPropensityScore,
+    discarded: Vec<u32>,
+    kept: Vec<u32>,
+    comparisons: Vec<GroupMatch>,
+    matched_focal: Vec<u32>,
+}
+
+impl VectorMatchOutcome {
     /// The score the matching used: the refit one when refitting.
-    pub gps: GeneralisedPropensityScore,
+    #[must_use]
+    pub const fn gps(&self) -> &GeneralisedPropensityScore {
+        &self.gps
+    }
+
     /// The units outside the common support.
-    pub discarded: Vec<u32>,
+    #[must_use]
+    pub fn discarded(&self) -> &[u32] {
+        &self.discarded
+    }
+
     /// The units inside it, in the order of the input.
-    pub kept: Vec<u32>,
+    #[must_use]
+    pub fn kept(&self) -> &[u32] {
+        &self.kept
+    }
+
     /// The match to each group other than the focal one, in order of group.
-    pub comparisons: Vec<GroupMatch>,
+    #[must_use]
+    pub fn comparisons(&self) -> &[GroupMatch] {
+        &self.comparisons
+    }
+
     /// The focal units matched in every comparison.
-    pub matched_focal: Vec<u32>,
+    #[must_use]
+    pub fn matched_focal(&self) -> &[u32] {
+        &self.matched_focal
+    }
 }
 
 /// The first centre is the point with the smallest first coordinate, and each
@@ -534,7 +561,7 @@ pub fn vector_match<R: CovariateRecord>(
     for comparison in &comparisons {
         let matched: HashSet<u32> = comparison
             .outcome
-            .pairs
+            .pairs()
             .iter()
             .map(|pair: &MatchedPair| pair.case_id)
             .collect();
@@ -556,7 +583,7 @@ pub fn vector_match<R: CovariateRecord>(
     for comparison in &mut comparisons {
         let pairs: Vec<MatchedPair> = comparison
             .outcome
-            .pairs
+            .pairs()
             .iter()
             .filter(|p| final_set.contains(&p.case_id))
             .copied()
@@ -629,7 +656,7 @@ pub fn balance_by_group<R: CovariateRecord>(
                 .collect();
             let weights = BalanceWeights::from_outcome(&comparison.outcome)?;
             balance_summary(&focal_records, &others, &weights, options)
-                .map(|summary| summary.report)
+                .map(|summary| summary.report().clone())
                 .map(|report| (comparison.group, report))
         })
         .collect()

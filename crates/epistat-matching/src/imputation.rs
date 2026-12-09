@@ -87,29 +87,67 @@ impl CompleteDataDf {
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct PooledEffects {
+    difference: Option<Pooled>,
+    ratio: Option<Pooled>,
+    log_ratio: Option<Pooled>,
+    odds_ratio: Option<Pooled>,
+    log_odds_ratio: Option<Pooled>,
+    complete_data_df: Option<f64>,
+}
+
+impl PooledEffects {
     /// The difference of the average predictions.
-    pub difference: Option<Pooled>,
-    /// The ratio of the average predictions. Prefer [`Self::log_ratio`].
-    pub ratio: Option<Pooled>,
+    #[must_use]
+    pub fn difference(&self) -> Option<&Pooled> {
+        self.difference.as_ref()
+    }
+
     /// The log of the ratio.
-    pub log_ratio: Option<Pooled>,
+    #[must_use]
+    pub fn log_ratio(&self) -> Option<&Pooled> {
+        self.log_ratio.as_ref()
+    }
+
     /// The odds ratio. Prefer [`Self::log_odds_ratio`].
-    pub odds_ratio: Option<Pooled>,
+    #[must_use]
+    pub fn odds_ratio(&self) -> Option<&Pooled> {
+        self.odds_ratio.as_ref()
+    }
+
     /// The log of the odds ratio.
-    pub log_odds_ratio: Option<Pooled>,
+    #[must_use]
+    pub fn log_odds_ratio(&self) -> Option<&Pooled> {
+        self.log_odds_ratio.as_ref()
+    }
+
     /// The complete-data degrees of freedom given to the pooling, `None` for
     /// infinite.
-    pub complete_data_df: Option<f64>,
+    #[must_use]
+    pub const fn complete_data_df(&self) -> Option<f64> {
+        self.complete_data_df
+    }
 }
 
 /// The effects of every data set and their pooled value.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct ImputedEffects {
+    per_set: Vec<EffectEstimates>,
+    pooled: PooledEffects,
+}
+
+impl ImputedEffects {
     /// The estimates of each data set, in the order given.
-    pub per_set: Vec<EffectEstimates>,
+    #[must_use]
+    pub fn per_set(&self) -> &[EffectEstimates] {
+        &self.per_set
+    }
+
     /// The pooled effects.
-    pub pooled: PooledEffects,
+    #[must_use]
+    pub const fn pooled(&self) -> &PooledEffects {
+        &self.pooled
+    }
 }
 
 /// Pools the effects of the data sets by Rubin's rules, with the

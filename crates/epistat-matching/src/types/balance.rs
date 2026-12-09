@@ -121,10 +121,22 @@ pub struct CategoricalBalance {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct BalanceReport {
+    pub(crate) numeric: Vec<NumericBalance>,
+    pub(crate) categorical: Vec<CategoricalBalance>,
+}
+
+impl BalanceReport {
     /// Numeric covariate summaries.
-    pub numeric: Vec<NumericBalance>,
+    #[must_use]
+    pub fn numeric(&self) -> &[NumericBalance] {
+        &self.numeric
+    }
+
     /// Categorical covariate summaries.
-    pub categorical: Vec<CategoricalBalance>,
+    #[must_use]
+    pub fn categorical(&self) -> &[CategoricalBalance] {
+        &self.categorical
+    }
 }
 
 /// Sample sizes of one group, as in the sample size table of MatchIt's
@@ -155,10 +167,22 @@ pub struct GroupSampleSizes {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct SampleSizeTable {
+    pub(crate) cases: GroupSampleSizes,
+    pub(crate) controls: GroupSampleSizes,
+}
+
+impl SampleSizeTable {
     /// The cases (treated units).
-    pub cases: GroupSampleSizes,
+    #[must_use]
+    pub const fn cases(&self) -> &GroupSampleSizes {
+        &self.cases
+    }
+
     /// The controls (control units).
-    pub controls: GroupSampleSizes,
+    #[must_use]
+    pub const fn controls(&self) -> &GroupSampleSizes {
+        &self.controls
+    }
 }
 
 /// Mean absolute difference between the members of matched pairs, for one
@@ -185,14 +209,31 @@ pub struct PairDistance {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct BalanceSummary {
+    pub(crate) report: BalanceReport,
+    pub(crate) sample_sizes: SampleSizeTable,
+    pub(crate) pair_distances: Vec<PairDistance>,
+}
+
+impl BalanceSummary {
     /// Covariate balance before and after matching.
-    pub report: BalanceReport,
+    #[must_use]
+    pub const fn report(&self) -> &BalanceReport {
+        &self.report
+    }
+
     /// Sample sizes before and after matching.
-    pub sample_sizes: SampleSizeTable,
+    #[must_use]
+    pub const fn sample_sizes(&self) -> &SampleSizeTable {
+        &self.sample_sizes
+    }
+
     /// Pair distances of the numeric covariates and then of each level of the
     /// categorical covariates, in the order of the report. Empty when no pairs
     /// were given.
-    pub pair_distances: Vec<PairDistance>,
+    #[must_use]
+    pub fn pair_distances(&self) -> &[PairDistance] {
+        &self.pair_distances
+    }
 }
 
 /// Percent balance improvement of one numeric covariate.

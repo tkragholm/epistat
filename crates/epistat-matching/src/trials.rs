@@ -341,29 +341,68 @@ pub struct TrialMember {
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub struct TrialResult {
+    period: i64,
+    index_date: Day,
+    n_eligible: usize,
+    n_initiators: usize,
+    outcome: PassOutcome,
+    members: Vec<TrialMember>,
+}
+
+impl TrialResult {
     /// The period at which the trial starts.
-    pub period: i64,
+    #[must_use]
+    pub const fn period(&self) -> i64 {
+        self.period
+    }
+
     /// The first day of the period, which is the index date of the sets. With
     /// [`PeriodDates::PerPerson`] each set has its initiator's date (the
     /// initiator's [`TrialMember::follow_up_start`]), and this is the earliest
     /// of them.
-    pub index_date: Day,
+    #[must_use]
+    pub const fn index_date(&self) -> Day {
+        self.index_date
+    }
+
     /// How many people were in the pool of the trial.
-    pub n_eligible: usize,
+    #[must_use]
+    pub const fn n_eligible(&self) -> usize {
+        self.n_eligible
+    }
+
     /// How many of them initiate treatment.
-    pub n_initiators: usize,
+    #[must_use]
+    pub const fn n_initiators(&self) -> usize {
+        self.n_initiators
+    }
+
     /// The pairs and diagnostics of the risk-set matching.
-    pub outcome: PassOutcome,
+    #[must_use]
+    pub const fn outcome(&self) -> &PassOutcome {
+        &self.outcome
+    }
+
     /// The people with a set, each once, in the order of the pairs.
-    pub members: Vec<TrialMember>,
+    #[must_use]
+    pub fn members(&self) -> &[TrialMember] {
+        &self.members
+    }
 }
 
 /// The trials of a run, in the order of their start.
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub struct TrialOutcome {
+    trials: Vec<TrialResult>,
+}
+
+impl TrialOutcome {
     /// The trials that have at least one initiator in the pool.
-    pub trials: Vec<TrialResult>,
+    #[must_use]
+    pub fn trials(&self) -> &[TrialResult] {
+        &self.trials
+    }
 }
 
 /// A person in a trial, by position in the panel.
@@ -1177,7 +1216,7 @@ impl<'a, R: MatchingRecord> TrialContext<'a, R> {
             });
             Some(at)
         };
-        for pair in &outcome.pairs {
+        for pair in outcome.pairs() {
             add(pair.case_id, &mut members);
             if let Some(at) = add(pair.control_id, &mut members) {
                 controls.push(pool[at].person);

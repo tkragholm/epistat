@@ -174,25 +174,67 @@ pub struct UnmatchedUnit {
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PassSummary {
+    pub(crate) name: String,
+    pub(crate) ran: bool,
+    pub(crate) seed: Option<Seed>,
+    pub(crate) cases: usize,
+    pub(crate) matched: usize,
+    pub(crate) unmatched: usize,
+    pub(crate) discarded: usize,
+    pub(crate) set_sizes: Vec<(usize, usize)>,
+}
+
+impl PassSummary {
     /// The pass's name.
-    pub name: String,
+    #[must_use]
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
     /// Whether it ran: a pass runs only when an earlier one left a case
     /// unmatched.
-    pub ran: bool,
+    #[must_use]
+    pub const fn ran(&self) -> bool {
+        self.ran
+    }
+
     /// The seed its draws came from; `None` for a result built from an
     /// engine outcome, which does not carry its seed.
-    pub seed: Option<Seed>,
+    #[must_use]
+    pub const fn seed(&self) -> Option<Seed> {
+        self.seed
+    }
+
     /// The cases it tried.
-    pub cases: usize,
+    #[must_use]
+    pub const fn cases(&self) -> usize {
+        self.cases
+    }
+
     /// The cases it matched.
-    pub matched: usize,
+    #[must_use]
+    pub const fn matched(&self) -> usize {
+        self.matched
+    }
+
     /// The cases it tried and left unmatched, apart from those it discarded.
-    pub unmatched: usize,
+    #[must_use]
+    pub const fn unmatched(&self) -> usize {
+        self.unmatched
+    }
+
     /// The cases outside common support.
-    pub discarded: usize,
+    #[must_use]
+    pub const fn discarded(&self) -> usize {
+        self.discarded
+    }
+
     /// The sets it made by their number of controls, as (controls, sets),
     /// the largest sets first.
-    pub set_sizes: Vec<(usize, usize)>,
+    #[must_use]
+    pub fn set_sizes(&self) -> &[(usize, usize)] {
+        &self.set_sizes
+    }
 }
 
 /// What a match made of its units.
@@ -235,12 +277,29 @@ pub enum MethodReport {
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EstimandReport {
+    requested: Estimand,
+    realised: Estimand,
+    drift: Vec<EstimandDriftReason>,
+}
+
+impl EstimandReport {
     /// The estimand of the options.
-    pub requested: Estimand,
+    #[must_use]
+    pub const fn requested(&self) -> Estimand {
+        self.requested
+    }
+
     /// The estimand of the matched units.
-    pub realised: Estimand,
+    #[must_use]
+    pub const fn realised(&self) -> Estimand {
+        self.realised
+    }
+
     /// Why the two differ; empty when they do not.
-    pub drift: Vec<EstimandDriftReason>,
+    #[must_use]
+    pub fn drift(&self) -> &[EstimandDriftReason] {
+        &self.drift
+    }
 }
 
 impl EstimandReport {
@@ -973,7 +1032,7 @@ impl Matched {
         self.engine
             .get(pass)
             .and_then(Option::as_ref)
-            .map(|outcome| &outcome.diagnostics)
+            .map(PassOutcome::diagnostics)
     }
 
     /// The focal units some pass tried.

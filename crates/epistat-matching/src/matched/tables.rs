@@ -15,25 +15,57 @@ use crate::Error;
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct UnitTable {
+    row: Vec<u32>,
+    role: Vec<MatchRole>,
+    set: Vec<Option<u32>>,
+    weight: Vec<f64>,
+    weight_normalized: Vec<f64>,
+    distance: Option<Vec<f64>>,
+}
+
+impl UnitTable {
     /// The unit's row in the caller's columns.
-    pub row: Vec<u32>,
+    #[must_use]
+    pub fn row(&self) -> &[u32] {
+        &self.row
+    }
+
     /// Its role.
-    pub role: Vec<MatchRole>,
+    #[must_use]
+    pub fn role(&self) -> &[MatchRole] {
+        &self.role
+    }
+
     /// The set, subclass or stratum it is in; `None` with replacement,
     /// where a unit can be in several, as `match_data()` drops `subclass`
     /// then.
-    pub set: Vec<Option<u32>>,
+    #[must_use]
+    pub fn set(&self) -> &[Option<u32>] {
+        &self.set
+    }
+
     /// The raw weight, as `matchit(normalize = FALSE)`: for pairs 1 for a
     /// focal unit and the sum over its sets of 1/m for a unit of the other
     /// group, m the units matched to the set's focal unit; for subclasses
     /// and strata the method's weight for the estimand.
-    pub weight: Vec<f64>,
+    #[must_use]
+    pub fn weight(&self) -> &[f64] {
+        &self.weight
+    }
+
     /// The weight rescaled to a mean of 1 in each role, as `match_data()`
     /// gives it by default.
-    pub weight_normalized: Vec<f64>,
+    #[must_use]
+    pub fn weight_normalized(&self) -> &[f64] {
+        &self.weight_normalized
+    }
+
     /// The unit's score, `match_data()`'s `distance`, when the match had
     /// one score per unit.
-    pub distance: Option<Vec<f64>>,
+    #[must_use]
+    pub fn distance(&self) -> Option<&[f64]> {
+        self.distance.as_deref()
+    }
 }
 
 /// One row per unit and set, as `get_matches()`: each set's focal unit with
@@ -42,40 +74,104 @@ pub struct UnitTable {
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct LongTable {
+    row: Vec<u32>,
+    set: Vec<u32>,
+    role: Vec<MatchRole>,
+    weight: Vec<f64>,
+    pass: Vec<u16>,
+    index_day: Option<Vec<i64>>,
+    later_index_day: Option<Vec<Option<i64>>>,
+}
+
+impl LongTable {
     /// The unit's row in the caller's columns.
-    pub row: Vec<u32>,
+    #[must_use]
+    pub fn row(&self) -> &[u32] {
+        &self.row
+    }
+
     /// The set, from 0, in the order made.
-    pub set: Vec<u32>,
+    #[must_use]
+    pub fn set(&self) -> &[u32] {
+        &self.set
+    }
+
     /// The unit's role in the set.
-    pub role: Vec<MatchRole>,
+    #[must_use]
+    pub fn role(&self) -> &[MatchRole] {
+        &self.role
+    }
+
     /// The unit's weight in the set.
-    pub weight: Vec<f64>,
+    #[must_use]
+    pub fn weight(&self) -> &[f64] {
+        &self.weight
+    }
+
     /// The pass that made the set, from 0.
-    pub pass: Vec<u16>,
+    #[must_use]
+    pub fn pass(&self) -> &[u16] {
+        &self.pass
+    }
+
     /// Risk-set matching: the set's index date, in days since 1970-01-01.
-    pub index_day: Option<Vec<i64>>,
+    #[must_use]
+    pub fn index_day(&self) -> Option<&[i64]> {
+        self.index_day.as_deref()
+    }
+
     /// Risk-set matching: for a control that becomes a case of the cohort
     /// after the set's date, that later index date, as incidence-density
     /// sampling allows; `None` for the focal row and other controls.
-    pub later_index_day: Option<Vec<Option<i64>>>,
+    #[must_use]
+    pub fn later_index_day(&self) -> Option<&[Option<i64>]> {
+        self.later_index_day.as_deref()
+    }
 }
 
 /// One row per pair, in the order drawn: columns of equal length.
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PairTable {
+    focal: Vec<u32>,
+    control: Vec<u32>,
+    set: Vec<u32>,
+    pass: Vec<u16>,
+    index_day: Option<Vec<i64>>,
+}
+
+impl PairTable {
     /// The focal unit's row.
-    pub focal: Vec<u32>,
+    #[must_use]
+    pub fn focal(&self) -> &[u32] {
+        &self.focal
+    }
+
     /// The row of the unit matched to it: a control, or a treated unit when
     /// the untreated are focal, under the ATC.
-    pub control: Vec<u32>,
+    #[must_use]
+    pub fn control(&self) -> &[u32] {
+        &self.control
+    }
+
     /// The set's number.
-    pub set: Vec<u32>,
+    #[must_use]
+    pub fn set(&self) -> &[u32] {
+        &self.set
+    }
+
     /// The pass that made the pair, from 0.
-    pub pass: Vec<u16>,
+    #[must_use]
+    pub fn pass(&self) -> &[u16] {
+        &self.pass
+    }
+
     /// Risk-set matching: the date the control was drawn on, which is the
     /// case's index date, in days since 1970-01-01.
-    pub index_day: Option<Vec<i64>>,
+    #[must_use]
+    pub fn index_day(&self) -> Option<&[i64]> {
+        self.index_day.as_deref()
+    }
 }
 
 macro_rules! table_len {

@@ -600,7 +600,7 @@ impl Matched {
         }
         let sampling = self.sampling_weights();
         check_weights(&rows, &first_weight, &second_weight, sampling)?;
-        let estimand = match self.estimand().requested {
+        let estimand = match self.estimand().requested() {
             Estimand::Atc if !view.everyone_second => Estimand::Atc,
             Estimand::Ate if !view.everyone_second => Estimand::Ate,
             _ => Estimand::Att,
@@ -674,11 +674,11 @@ impl Matched {
                 ..BalanceReportOptions::default()
             },
         )?;
-        let computed = !summary.pair_distances.is_empty();
+        let computed = !summary.pair_distances().is_empty();
         let rows = assemble(&summary, &covariates, distance.is_some(), &first, &second);
         Ok(Balance {
             rows,
-            sample_sizes: summary.sample_sizes,
+            sample_sizes: summary.sample_sizes().clone(),
             estimand,
             risk_set: view.everyone_second,
             sampled: self.sampling_weights().is_some(),
@@ -840,18 +840,18 @@ fn assemble(
     first: &[Selected<'_>],
     second: &[Selected<'_>],
 ) -> Vec<BalanceRow> {
-    let report = &summary.report;
-    let n_numeric = report.numeric.len();
+    let report = &summary.report();
+    let n_numeric = report.numeric().len();
     let pair = |at: usize| {
         summary
-            .pair_distances
+            .pair_distances()
             .get(at)
             .map_or((None, None), |distance| {
                 (distance.standardised, distance.raw)
             })
     };
     let numeric_row = |at: usize, kind: TermKind, covariate: Option<String>| {
-        let row = &report.numeric[at];
+        let row = &report.numeric()[at];
         BalanceRow {
             term: row.name.clone(),
             covariate,
@@ -898,13 +898,13 @@ fn assemble(
     };
     // The pair distances of the levels follow the numeric terms', in the
     // order of the report.
-    let mut level_start = Vec::with_capacity(report.categorical.len());
+    let mut level_start = Vec::with_capacity(report.categorical().len());
     let mut next = n_numeric;
-    for covariate in &report.categorical {
+    for covariate in report.categorical() {
         level_start.push(next);
         next += covariate.levels.len();
     }
-    let numeric_at = |name: &str| report.numeric.iter().position(|row| row.name == name);
+    let numeric_at = |name: &str| report.numeric().iter().position(|row| row.name == name);
     let mut rows = Vec::with_capacity(next);
     let mut used = vec![false; n_numeric];
     if with_distance && let Some(at) = numeric_at(DISTANCE) {
@@ -915,10 +915,10 @@ fn assemble(
     for (name, kind) in covariates {
         if *kind == ColumnKind::Categorical {
             binary_columns.insert(name.clone());
-            let Some(at) = report.categorical.iter().position(|c| &c.name == name) else {
+            let Some(at) = report.categorical().iter().position(|c| &c.name == name) else {
                 continue;
             };
-            let covariate = &report.categorical[at];
+            let covariate = &report.categorical()[at];
             for (k, level) in covariate.levels.iter().enumerate() {
                 rows.push(BalanceRow {
                     term: format!("{name}{}", level.level),
@@ -946,7 +946,7 @@ fn assemble(
         }
     }
     for at in (0..n_numeric).filter(|&at| !used[at]) {
-        let name = &report.numeric[at].name;
+        let name = &report.numeric()[at].name;
         let binary = factors(name).iter().all(|factor| {
             binary_columns
                 .iter()
@@ -1362,7 +1362,7 @@ impl Balance {
     fn write_sample_sizes(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let (case, control) = self.group_names();
         let sizes = &self.sample_sizes;
-        let groups = [&sizes.controls, &sizes.cases];
+        let groups = [&sizes.controls(), &sizes.cases()];
         // As R prints a column: with two decimals when a size in it is not
         // whole.
         let whole = |value: Option<f64>| value.is_none_or(|v| (v - v.round()).abs() < 1e-9);

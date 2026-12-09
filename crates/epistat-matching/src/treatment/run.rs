@@ -248,7 +248,7 @@ pub(super) fn run(data: &TreatmentData, options: &Options) -> Result<Matched, Er
             propensity,
         } => (from_subclassification(&groups, &outcome)?, propensity),
         SpecOutput::Cardinality(selection) => {
-            report = Some(MethodReport::Cardinality(selection.outcome.strata.clone()));
+            report = Some(MethodReport::Cardinality(selection.outcome.strata().to_vec()));
             (from_cardinality(&groups, &selection, &classifier)?, None)
         }
     };
@@ -259,9 +259,9 @@ pub(super) fn run(data: &TreatmentData, options: &Options) -> Result<Matched, Er
         // discarded units' those of the first, as `matchit()` reports them.
         let row_of = groups.rows_by_id();
         let mut column = distance.clone().unwrap_or_else(|| vec![0.0; n]);
-        for (position, id) in refit.ids.iter().enumerate() {
+        for (position, id) in refit.ids().iter().enumerate() {
             if let Some(&row) = row_of.get(*id as usize) {
-                column[row as usize] = refit.distance_scores[position];
+                column[row as usize] = refit.distance_scores()[position];
             }
         }
         distance = Some(column);
@@ -682,7 +682,7 @@ fn fit_propensity(
     )?;
     let mut distance = vec![0.0; data.len()];
     for (position, &row) in treated.iter().chain(controls).enumerate() {
-        distance[row as usize] = prepared.estimate.distance_scores[position];
+        distance[row as usize] = prepared.estimate.distance_scores()[position];
     }
     Ok((distance, prepared.estimate))
 }
@@ -818,12 +818,12 @@ fn cem_variables(cem: &Cem, covariates: &[(String, ColumnKind)]) -> Vec<CemVaria
 fn trimmed_units(output: &SpecOutput) -> TrimmedUnits {
     let mut trimmed = match output {
         SpecOutput::Pairs { outcome, .. } | SpecOutput::Genetic { outcome, .. } => {
-            outcome.diagnostics.common_support_trimmed_ids.clone()
+            outcome.diagnostics().common_support_trimmed_ids.clone()
         }
         SpecOutput::Full(units) | SpecOutput::Quick(units) | SpecOutput::Exact(units) => {
             units.trimmed.clone()
         }
-        SpecOutput::Subclass { outcome, .. } => outcome.trimmed.clone(),
+        SpecOutput::Subclass { outcome, .. } => outcome.trimmed().clone(),
         _ => TrimmedUnits::default(),
     };
     let estimate = match output {
@@ -835,10 +835,10 @@ fn trimmed_units(output: &SpecOutput) -> TrimmedUnits {
     if let Some(estimate) = estimate {
         trimmed
             .cases
-            .extend(estimate.discarded_cases.iter().copied());
+            .extend(estimate.discarded_cases().iter().copied());
         trimmed
             .controls
-            .extend(estimate.discarded_controls.iter().copied());
+            .extend(estimate.discarded_controls().iter().copied());
     }
     trimmed
 }
@@ -912,7 +912,7 @@ fn from_pairs(
     };
     let mut sets: Vec<(u32, u16, Vec<u32>)> = Vec::new();
     let mut set_of: HashMap<u32, usize> = HashMap::new();
-    for pair in &outcome.pairs {
+    for pair in outcome.pairs() {
         let focal = row(pair.case_id)?;
         let control = row(pair.control_id)?;
         let set = *set_of.entry(focal).or_insert_with(|| {
@@ -940,7 +940,7 @@ fn from_pairs(
         strata: None,
         unmatched,
         other_dropped: 0,
-        estimand: Some(EstimandReport::from_diagnostics(&outcome.diagnostics)),
+        estimand: Some(EstimandReport::from_diagnostics(&outcome.diagnostics())),
         engine: Some(engine),
     })
 }
@@ -1044,11 +1044,11 @@ fn from_subclassification(
     let n = groups.rows.len();
     let mut subclass = vec![None; n];
     let mut weight = vec![0.0; n];
-    for (position, id) in outcome.ids.iter().enumerate() {
+    for (position, id) in outcome.ids().iter().enumerate() {
         let row = *row_of
             .get(*id as usize)
             .ok_or(Error::UnknownCase { id: *id })?;
-        if let Some(number) = outcome.subclass[position] {
+        if let Some(number) = outcome.subclass()[position] {
             subclass[row as usize] = Some(u32::try_from(number).map_err(|_| Error::TooManyUnits)?);
             weight[row as usize] = outcome.weight(position).unwrap_or(0.0);
         }
@@ -1084,19 +1084,19 @@ fn from_cardinality(
         let row = *row_of
             .get(*id as usize)
             .ok_or(Error::UnknownCase { id: *id })? as usize;
-        if !outcome.selected[position] {
+        if !outcome.selected()[position] {
             continue;
         }
-        let number = match &outcome.pairs {
+        let number = match &outcome.pairs() {
             Some(pairs) => pairs[position],
             None => Some(0),
         };
         if let Some(number) = number {
             subclass[row] = Some(u32::try_from(number).map_err(|_| Error::TooManyUnits)?);
-            weight[row] = outcome.weights[position];
+            weight[row] = outcome.weights()[position];
         }
     }
-    let kind = if outcome.pairs.is_some() {
+    let kind = if outcome.pairs().is_some() {
         MatchKind::Subclasses
     } else {
         MatchKind::Selection
@@ -1291,8 +1291,8 @@ fn header(options: &Options, estimand: &EstimandReport, sampling: bool) -> Vec<S
     }
     lines.push(format!(
         "  estimand  {} (realised {})",
-        estimand.requested.as_str(),
-        estimand.realised.as_str()
+        estimand.requested().as_str(),
+        estimand.realised().as_str()
     ));
     let constraints: Vec<String> = options
         .constraints

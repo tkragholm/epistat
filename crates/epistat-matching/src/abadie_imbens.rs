@@ -274,26 +274,62 @@ impl AbadieImbensData {
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct AbadieImbensEstimate {
-    /// The estimate, bias adjusted when the spec asks for it.
-    pub estimate: f64,
+    estimate: f64,
+    estimate_unadjusted: f64,
+    se: f64,
+    se_sample: f64,
+    se_conditional: f64,
+    se_standard: f64,
+    units: usize,
+    times_matched: Vec<f64>,
+}
+
+impl AbadieImbensEstimate {
     /// The estimate without the bias adjustment.
-    pub estimate_unadjusted: f64,
+    #[must_use]
+    pub const fn estimate_unadjusted(&self) -> f64 {
+        self.estimate_unadjusted
+    }
+
     /// The standard error of the effect in the population, `Match`'s `se`.
-    pub se: f64,
+    #[must_use]
+    pub const fn se(&self) -> f64 {
+        self.se
+    }
+
     /// The standard error of the effect in the sample, from the variance
     /// `Match` gives with `sample = TRUE`.
-    pub se_sample: f64,
+    #[must_use]
+    pub const fn se_sample(&self) -> f64 {
+        self.se_sample
+    }
+
     /// The square root of the part of the population variance that the
     /// conditional variance does not account for, `Match`'s `se.cond`.
-    pub se_conditional: f64,
+    #[must_use]
+    pub const fn se_conditional(&self) -> f64 {
+        self.se_conditional
+    }
+
     /// The standard error that takes the differences as independent, `Match`'s
     /// `se.standard`, of the unadjusted differences.
-    pub se_standard: f64,
+    #[must_use]
+    pub const fn se_standard(&self) -> f64 {
+        self.se_standard
+    }
+
     /// The number of units the effect averages over.
-    pub units: usize,
+    #[must_use]
+    pub const fn units(&self) -> usize {
+        self.units
+    }
+
     /// How often each unit is a match, in the weights of `K_j` (zero for a
     /// unit that is no one's match).
-    pub times_matched: Vec<f64>,
+    #[must_use]
+    pub fn times_matched(&self) -> &[f64] {
+        &self.times_matched
+    }
 }
 
 /// The estimate, bias correction and variance of the matching estimator.

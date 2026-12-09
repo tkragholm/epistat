@@ -332,10 +332,10 @@ pub(super) fn run(cohort: &RiskSetCohort, options: &Options) -> Result<Matched, 
         for (row, reason) in reasons {
             reason_of[row] = Some(reason);
         }
-        for id in &outcome.diagnostics.common_support_trimmed_ids.cases {
+        for id in &outcome.diagnostics().common_support_trimmed_ids.cases {
             discarded[row_of[*id as usize] as usize] = true;
         }
-        for pair in &outcome.pairs {
+        for pair in outcome.pairs() {
             let case = row_of[pair.case_id as usize];
             let control = row_of[pair.control_id as usize];
             match sets.last_mut() {
@@ -349,18 +349,18 @@ pub(super) fn run(cohort: &RiskSetCohort, options: &Options) -> Result<Matched, 
                 cascade.drawn[control as usize] = true;
             }
         }
-        let trimmed = outcome.diagnostics.common_support_trimmed_cases;
+        let trimmed = outcome.diagnostics().common_support_trimmed_cases;
         passes.push(PassSummary {
             name: pass.name.clone(),
             ran: true,
             seed: Some(seed),
-            cases: outcome.diagnostics.total_cases_evaluated,
-            matched: outcome.matched_cases,
-            unmatched: outcome.unmatched_cases,
+            cases: outcome.diagnostics().total_cases_evaluated,
+            matched: outcome.matched_cases(),
+            unmatched: outcome.unmatched_cases(),
             discarded: trimmed,
             set_sizes: Vec::new(),
         });
-        left = outcome.unmatched_cases + trimmed > 0;
+        left = outcome.unmatched_cases() + trimmed > 0;
         let mut kept = outcome;
         kept.pairs = Vec::new();
         engine.push(Some(kept));

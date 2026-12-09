@@ -64,18 +64,50 @@ impl GeneticSearch {
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct GeneticOutcome {
+    weights: Vec<f64>,
+    loss: GeneticLoss,
+    matches: GeneticMatches,
+    generations: usize,
+    evaluations: usize,
+    history: Vec<GeneticLoss>,
+}
+
+impl GeneticOutcome {
     /// The best weights, one per matching variable.
-    pub weights: Vec<f64>,
+    #[must_use]
+    pub fn weights(&self) -> &[f64] {
+        &self.weights
+    }
+
     /// Their loss.
-    pub loss: GeneticLoss,
+    #[must_use]
+    pub const fn loss(&self) -> &GeneticLoss {
+        &self.loss
+    }
+
     /// The match for these weights.
-    pub matches: GeneticMatches,
+    #[must_use]
+    pub const fn matches(&self) -> &GeneticMatches {
+        &self.matches
+    }
+
     /// Generations run, not counting the initial population.
-    pub generations: usize,
+    #[must_use]
+    pub const fn generations(&self) -> usize {
+        self.generations
+    }
+
     /// Losses computed.
-    pub evaluations: usize,
+    #[must_use]
+    pub const fn evaluations(&self) -> usize {
+        self.evaluations
+    }
+
     /// The best loss after the initial population and after each generation.
-    pub history: Vec<GeneticLoss>,
+    #[must_use]
+    pub fn history(&self) -> &[GeneticLoss] {
+        &self.history
+    }
 }
 
 #[derive(Clone)]

@@ -133,9 +133,9 @@ impl Default for GeneticSpec {
             hard_generation_limit: search.hard_generation_limit,
             fit_func: FitFuncSpec::Pvals,
             loss: LossSpec::Sorted,
-            ks: fit.ks,
-            paired: fit.paired,
-            nboots: fit.bootstrap,
+            ks: fit.ks(),
+            paired: fit.paired(),
+            nboots: fit.bootstrap(),
             tolerance: f64::EPSILON.sqrt(),
             m_order: None,
         }
@@ -570,7 +570,7 @@ pub(super) fn run_genetic<R: MatchingRecord + CovariateRecord>(
     };
     let found = problem.search(&fit, &search)?;
 
-    let rows = &found.matches;
+    let rows = &found.matches();
     let pairs: Vec<MatchedPair> = rows
         .focal
         .iter()
