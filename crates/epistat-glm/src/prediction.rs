@@ -5,7 +5,8 @@
 //! # Method
 //!
 //! For a new row $x$ with offset $o$, the linear predictor is
-//! $\eta = x^\top \hat\beta + o$, formed as [`Glm::linear_predictor`](crate::Glm::linear_predictor)
+//! $\eta = x^\top \hat\beta + o$, formed as
+//! [`GlmFit::linear_predictor_at`](crate::GlmFit::linear_predictor_at)
 //! forms it, so that on the rows of the fit it is the fit's own. With $V$ a
 //! covariance of the coefficients, by default the fit's
 //! $\hat\phi (X^\top W X)^{-1}$, the standard error of $\eta$ is

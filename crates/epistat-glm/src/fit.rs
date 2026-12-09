@@ -307,8 +307,8 @@
 //! [`GlmFit::full_rank`] gives every coefficient of a fit that converged with no
 //! aliased column, and refuses any other fit: the strict fit an estimator
 //! needs when it reuses the coefficients of a nuisance model, such as a
-//! propensity score. [`Glm::linear_predictor`] and [`Glm::predict`] give
-//! $\eta = x^\top \hat\beta + o$ and $\mu = g^{-1}(\eta)$ on new rows, with the arithmetic of the fit,
+//! propensity score. [`GlmFit::linear_predictor_at`] and [`GlmFit::mean_at`]
+//! give $\eta = x^\top \hat\beta + o$ and $\mu = g^{-1}(\eta)$ on new rows, with the arithmetic of the fit,
 //! so that on the rows of the fit they reproduce [`GlmFit::linear_predictor`] and
 //! [`GlmFit::fitted`] to the bit. An aliased coefficient enters them as 0, as it
 //! entered the fit, which is what R's `predict.glm` does for a fit that is not

@@ -2,8 +2,8 @@
 //! selected and how a named coefficient varies when the selection is
 //! repeated on resamples of the rows.
 //!
-//! A model chosen by [`step`](crate::stepwise::step),
-//! [`eliminate`](crate::stepwise::eliminate) or any other rule depends on the
+//! A model chosen by [`Step`](crate::stepwise::Step),
+//! [`Elimination`](crate::stepwise::Elimination) or any other rule depends on the
 //! sample, and the intervals of the chosen fit ignore that. Repeating the
 //! whole procedure on bootstrap samples shows which terms are chosen
 //! reliably and how much the coefficient of interest moves with the choice
@@ -228,7 +228,7 @@ impl Resample {
 /// the draws of the coefficient named `coefficient`; see the
 /// [module](self).
 ///
-/// The terms are the labels of [`GlmDataBuilder::terms`](crate::GlmDataBuilder::terms),
+/// The terms are the labels of [`GlmDataBuilder::terms`](crate::engine::GlmDataBuilder::terms),
 /// or the column names when the data have none, and each resample carries
 /// them, so that `select` can call [`engine::step`](crate::engine::step) or
 /// [`engine::eliminate`](crate::engine::eliminate) on it.

@@ -15,7 +15,7 @@
 //! # Terms
 //!
 //! A term is the set of columns that share a label of
-//! [`GlmDataBuilder::terms`](crate::GlmDataBuilder::terms), or one column
+//! [`GlmDataBuilder::terms`](crate::engine::GlmDataBuilder::terms), or one column
 //! when the data have no labels. A term whose columns are all constant is
 //! the intercept and is in every model. As R's `step`, a term is not dropped
 //! while a larger term that contains it is in the model, and not added before
@@ -668,7 +668,7 @@ impl GlmFit {
     ///
     /// `data` are the data of the fit and `upper` a larger design of the
     /// same rows, response, weights and offset, labelled by
-    /// [`GlmDataBuilder::terms`](crate::GlmDataBuilder::terms) or by its
+    /// [`GlmDataBuilder::terms`](crate::engine::GlmDataBuilder::terms) or by its
     /// names, that holds each term of the fit with the same columns, in the
     /// same order.
     ///

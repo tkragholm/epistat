@@ -88,10 +88,11 @@
 //! [`absorb`] removes any number of fixed-effect factors from columns by
 //! preconditioned conjugate gradients, and [`feols`] fits linear models on
 //! top of it with the covariances of `fixest::feols`. The within-family
-//! (sibling) estimator is [`Feols`] with one factor, and [`between_within`]
-//! splits columns into family means and deviations. [`within`] fits the same
-//! one-factor model from fixed-point sums, which do not depend on the order of
-//! the rows, with the pairs cluster bootstrap of its coefficients in one call.
+//! (sibling) estimator is [`Feols`] with one factor, and
+//! [`between_within`](engine::between_within) splits columns into family
+//! means and deviations. [`within`] fits the same one-factor model from
+//! fixed-point sums, which do not depend on the order of the rows, with the
+//! pairs cluster bootstrap of its coefficients in one call.
 //!
 //! [`wild`] gives the wild cluster bootstrap of a linear restriction on
 //! the coefficients of [`Feols`] or of least squares, for inference with few
@@ -171,7 +172,7 @@
 //! | `glm(..., weights = w)` for prior, frequency or sampling weights, `offset = o`, `start = s` | [`Glm::weights`] with [`Weights`](epistat_core::Weights), [`Glm::offset`], [`Glm::start`] |
 //! | `glm(y ~ 0 + f)` | [`Glm::no_intercept`] |
 //! | `sandwich::vcovCL(fit, cluster = ~ family)` as the table's covariance | [`Glm::cluster`] |
-//! | `sandwich::vcovHC(fit, type = "HC3")` as the table's covariance | [`Glm::robust`]`(`[`SandwichType::Hc3`]`)` |
+//! | `sandwich::vcovHC(fit, type = "HC3")` as the table's covariance | [`Glm::vcov`]`(Vcov::Robust)` with [`Glm::sandwich`]`(`[`SandwichType::Hc3`]`)` |
 //! | `predict(fit, newdata, type = "response")` | [`predict`](epistat_core::Predict::predict)`(&new, `[`Prediction::Response`](epistat_core::Prediction::Response)`)` |
 //! | `summary(fit)$coefficients`, `exp(coef(fit))` | [`Tidy::tidy`](epistat_core::Tidy::tidy) on a [`GlmFit`], then `exp()` on the table |
 //! | `sandwich::vcovHC(fit, type = "HC0")`, `"HC1"`, `"HC3"`, `sandwich::vcovCL(fit, cluster = g)` | [`GlmFit::sandwich`] with [`SandwichType::Unadjusted`], [`SandwichType::Hc1`], [`SandwichType::Hc3`] and clusters |

@@ -22,8 +22,8 @@ impl Glm {
     /// robust covariance, of the specification's
     /// [`sandwich`](Self::sandwich) form, the default of
     /// [`tidy`](Tidy::tidy); without clusters,
-    /// [`robust`](Self::robust) does so with the form it names, HC0, HC1 or
-    /// HC3. The table names the form.
+    /// [`vcov`](Self::vcov) with `Vcov::Robust` does so with the
+    /// [`sandwich`](Self::sandwich) form, HC0, HC1 or HC3. The table names the form.
     ///
     /// ```
     /// use epistat_core::{Table, Tidy};

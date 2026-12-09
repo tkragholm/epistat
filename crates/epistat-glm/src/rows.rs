@@ -7,7 +7,7 @@
 //! and the fit holds several more values for each row. [`Glm::fit_rows`] fits
 //! the model of [`Glm::fit`] to rows that a [`Rows`] forms on request, and
 //! [`RowsFit::robust_covariance`] gives the covariance of
-//! [`robust_covariance`](crate::robust::robust_covariance), so that the memory
+//! [`GlmFit::sandwich`](crate::GlmFit::sandwich), so that the memory
 //! is that of the data the rows come from and of a few blocks of rows.
 //!
 //! # Algorithm
@@ -889,13 +889,13 @@ impl RowsFit {
     }
 
     /// The sandwich covariance of the coefficients, as
-    /// [`robust_covariance`](crate::robust::robust_covariance) gives it for
+    /// [`GlmFit::sandwich`](crate::GlmFit::sandwich) gives it for
     /// the fit, the design and the response the rows make, with the clusters
     /// of [`Block::cluster`] when `clustered`.
     ///
     /// # Errors
     ///
-    /// As `robust_covariance`, and [`Error::Invalid`] for clusters that
+    /// As [`GlmFit::sandwich`](crate::GlmFit::sandwich), and [`Error::Invalid`] for clusters that
     /// are not numbered in the order in which they first appear.
     pub fn robust_covariance(
         &self,

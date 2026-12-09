@@ -38,7 +38,7 @@
 //! # One term at a time
 //!
 //! [`GlmFit::drop1`] refits the model without each term in turn: the columns that
-//! share a label of [`GlmDataBuilder::terms`](crate::GlmDataBuilder::terms),
+//! share a label of [`GlmDataBuilder::terms`](crate::engine::GlmDataBuilder::terms),
 //! or each column alone when the data have none. A term whose columns are all
 //! constant is the intercept and is not dropped, as R's `drop1` does not
 //! drop it. Nor is a term contained in another term of the model, such as

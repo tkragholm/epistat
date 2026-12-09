@@ -14,8 +14,9 @@
 //! With $R_i = 1$ for a complete person, the sample weights $s_i$ and the
 //! design $z_i$, the response model is the logistic regression of $R$ on $z$
 //! fitted with the weights $s$, by [`Glm::fit`] until the coefficients stop
-//! moving (a change below `1e-10`, [`Glm::coefficient_tolerance`]), so that
-//! the stacked equations are at their root, and
+//! moving (a change below `1e-10`, by
+//! [`ConvergenceRule::DevianceAndCoefficients`]),
+//! so that the stacked equations are at their root, and
 //!
 //! $$
 //! p_i = \operatorname{expit}(z_i^\top \alpha)
