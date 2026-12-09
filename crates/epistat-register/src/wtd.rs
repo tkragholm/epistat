@@ -156,8 +156,8 @@ epistat_core::spec! {
     /// let days: Vec<i64> = (0..200)
     ///     .map(|i| start.unix_days() + i64::from(i % 50) * 7)
     ///     .collect();
-    /// let dispensings = Table::builder().unix_days("dispensed", days).build()?;
-    /// let fit = Wtd::new(WtdFamily::LogNormal, "dispensed", start, end).fit(&dispensings)?;
+    /// let dispensings = Table::builder().unix_days("day", days).build()?;
+    /// let fit = Wtd::new(WtdFamily::LogNormal, start, end).fit(&dispensings)?;
     /// let table = fit.tidy()?;
     /// assert_eq!(table.names().collect::<Vec<_>>(), ["logit(prevalent)", "mu", "log(sigma)"]);
     /// assert_eq!(fit.glance().n, 200);
@@ -168,14 +168,14 @@ epistat_core::spec! {
         required {
             /// The family of the inter-arrival distribution.
             family / get_family: WtdFamily, r _;
-            /// The column of the day of each dispensing.
-            day / get_day: String as into, r _;
             /// The first day of the observation window.
             start / get_start: Day, r "start";
             /// The first day after the observation window.
             end / get_end: Day, r "end";
         }
         optional {
+            /// The column of the day of each dispensing.
+            day / get_day: String as into = String::from("day"), r _;
             /// Which waiting time is read: from the start of the window to
             /// the first dispensing, or from the last dispensing to the end.
             direction / get_direction: WaitingTime = WaitingTime::Forward, r _;
