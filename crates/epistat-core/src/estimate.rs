@@ -9,8 +9,11 @@
 //! a causal contrast or a matched comparison.
 //!
 //! The types hold numbers; they compute nothing beyond reading them.
-//! `epistat_stats::wald` forms the Wald estimate `estimate +- z se` with the
-//! p-value `2 Phi(-|estimate / se|)` from a standard error and a level.
+//! `epistat_stats::wald` forms the Wald interval
+//! $\hat\theta \pm z \thinspace \mathrm{se}$ with the p-value
+//! $2 \Phi(-\lvert \hat\theta / \mathrm{se} \rvert)$ from an estimate
+//! $\hat\theta$, its standard error and a level, $z$ the normal quantile of
+//! the level and $\Phi$ the normal distribution function.
 //!
 //! An interval says whether its level holds for it alone or for a whole
 //! family of intervals at once: [`Coverage::Pointwise`] or

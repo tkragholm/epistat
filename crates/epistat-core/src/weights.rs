@@ -6,7 +6,7 @@
 //! | kind | a weight is | what changes |
 //! |---|---|---|
 //! | [`Prior`](WeightKind::Prior) | the precision of a row, R's `weights` | the weighted likelihood; the residual degrees of freedom count the rows with a positive weight |
-//! | [`Frequency`](WeightKind::Frequency) | the number of times a row occurs, a whole number | the rows count `w` times: the degrees of freedom are `sum(w) - p`, as on the expanded data |
+//! | [`Frequency`](WeightKind::Frequency) | the number of times a row occurs, a whole number | the rows count $w_i$ times: the degrees of freedom are $\sum_i w_i - p$, as on the expanded data |
 //! | [`Sampling`](WeightKind::Sampling) | the inverse probability that a row was sampled, as in a survey | only the sandwich variance is valid, so model-based standard errors are refused |
 //!
 //! [`CaseWeights`] holds the column and its kind. Every weight is finite and
@@ -51,7 +51,7 @@ pub enum WeightKind {
     /// The precision of a row, as R's `weights` argument to `glm` and `lm`.
     #[default]
     Prior,
-    /// The number of times a row occurs: a whole number, `sum(w)` rows in
+    /// The number of times a row occurs: a whole number, $\sum_i w_i$ rows in
     /// all.
     Frequency,
     /// The inverse of a row's probability of being sampled.

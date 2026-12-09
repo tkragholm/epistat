@@ -1,16 +1,16 @@
 //! The population an average treatment effect is averaged over.
 //!
-//! With potential outcomes `Y(1)` and `Y(0)`, treatment `A` and propensity
-//! score `e(x) = P(A = 1 | X = x)`, the estimands are weighted averages of
-//! `Y(1) - Y(0)`:
+//! With potential outcomes $Y(1)$ and $Y(0)$, treatment $A$ and propensity
+//! score $e(x) = \Pr(A = 1 \mid X = x)$, the estimands are weighted averages
+//! of $Y(1) - Y(0)$:
 //!
-//! | estimand | population | weight of a unit with score `e` |
+//! | estimand | population | weight of a unit with score $e$ |
 //! |---|---|---|
-//! | ATE | everyone | `1` |
-//! | ATT | the treated | `e` |
-//! | ATC | the untreated | `1 - e` |
-//! | ATO | the overlap population | `e (1 - e)` |
-//! | ATM | the matching population | `min(e, 1 - e)` |
+//! | ATE | everyone | $1$ |
+//! | ATT | the treated | $e$ |
+//! | ATC | the untreated | $1 - e$ |
+//! | ATO | the overlap population | $e (1 - e)$ |
+//! | ATM | the matching population | $\min(e, 1 - e)$ |
 //!
 //! The overlap weights are those of Li, Morgan and Zaslavsky \[1\] and the
 //! matching weights those of Li and Greene \[2\]. A method that does not

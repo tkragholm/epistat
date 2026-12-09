@@ -7,15 +7,9 @@
 //!
 //! # Algorithm
 //!
-//! The distinct labels are sorted, and a row's code is the position of its
-//! label in that sorted list:
-//!
-//! ```text
-//! labels   = sort(distinct(column))
-//! code(i)  = position of column(i) in labels
-//! ```
-//!
-//! found by binary search, `O(n log k)` for `n` rows and `k` distinct labels.
+//! The distinct labels are sorted, and a row's code is the position, from 0,
+//! of its label in that sorted list, found by binary search in
+//! $O(n \log k)$ time for $n$ rows and $k$ distinct labels.
 //! Sorted order makes the codes depend on the set of labels alone, not on the
 //! row order, so a sort by code is a sort by label: for string ids the order
 //! of `str::cmp`, for integer ids the numeric order. An estimator that orders
@@ -56,7 +50,7 @@ impl<L: Ord + Clone> Codes<L> {
     /// # Errors
     ///
     /// [`InputError::TooLarge`] for more distinct labels than `u32` codes can
-    /// number, `2^32`.
+    /// number, $2^{32}$.
     #[expect(
         clippy::cast_possible_truncation,
         reason = "positions are below the count of labels, checked to fit a u32 code"

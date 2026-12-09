@@ -37,7 +37,7 @@ pub enum PropensityRule {
 }
 
 impl PropensityRule {
-    /// Truncation at `[bound, 1 - bound]`.
+    /// Truncation at $[b, 1 - b]$ for the bound $b$.
     #[must_use]
     pub fn truncate_symmetric(bound: OpenProbability) -> Self {
         Self::Truncate {
@@ -46,7 +46,7 @@ impl PropensityRule {
         }
     }
 
-    /// Trimming at `[bound, 1 - bound]`, `PSweight`'s `delta`.
+    /// Trimming at $[b, 1 - b]$ for the bound $b$, `PSweight`'s `delta`.
     #[must_use]
     pub fn trim_symmetric(bound: OpenProbability) -> Self {
         Self::Trim {

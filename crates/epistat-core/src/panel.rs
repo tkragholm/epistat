@@ -8,14 +8,10 @@
 //! outcomes, treatment, weights, clusters.
 //!
 //! The rows are sorted by unit and then by period, with no repeated pair:
-//!
-//! ```text
-//! (unit[i], period[i]) < (unit[i + 1], period[i + 1])   for every i,
-//! ```
-//!
-//! in the lexicographic order. Units are `u32` codes, as
-//! [`Codes`](crate::Codes) gives them, and periods are `i64` (years, months
-//! or days). Periods need not be consecutive. [`Panel::sort_order`] gives the
+//! $(u_i, p_i) < (u_{i+1}, p_{i+1})$ for every row $i$ in the lexicographic
+//! order, with $u_i$ the unit and $p_i$ the period of row $i$. Units are
+//! `u32` codes, as [`Codes`](crate::Codes) gives them, and periods are `i64`
+//! (years, months or days). Periods need not be consecutive. [`Panel::sort_order`] gives the
 //! [`Permutation`] that sorts unsorted input.
 
 use core::ops::Range;

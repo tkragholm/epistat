@@ -1,7 +1,7 @@
 //! A confidence level, kept in the form the caller gave it.
 //!
-//! An interval at confidence `c` has probability `alpha = 1 - c` outside it,
-//! `alpha / 2` in each tail. The two numbers are not interchangeable in
+//! An interval at confidence $c$ has probability $\alpha = 1 - c$ outside it,
+//! $\alpha / 2$ in each tail. The two numbers are not interchangeable in
 //! floating point: `1.0 - 0.95` is `0.050000000000000044`, not `0.05`, so a
 //! function that converted one form into the other would move a type 7
 //! percentile limit or a normal quantile in its last bits. [`Level`] keeps
@@ -11,22 +11,13 @@
 //!
 //! # Formulas
 //!
-//! For a level given as a confidence `c`:
-//!
-//! ```text
-//! confidence = c,    alpha = 1 - c,
-//! lower tail = (1 - c) / 2,    upper probability = 1 - (1 - c) / 2,
-//! ```
-//!
-//! and given as an alpha `a`:
-//!
-//! ```text
-//! confidence = 1 - a,    alpha = a,
-//! lower tail = a / 2,    upper probability = 1 - a / 2,
-//! ```
-//!
-//! each evaluated in that order of operations. The upper probability is the
-//! argument of the quantile in `estimate +- q(upper) se`: the expression
+//! For a level given as a confidence $c$, the confidence is $c$, the alpha
+//! $1 - c$, the lower tail $(1 - c) / 2$ and the upper probability
+//! $1 - (1 - c) / 2$. For a level given as an alpha $a$, the confidence is
+//! $1 - a$, the alpha $a$, the lower tail $a / 2$ and the upper probability
+//! $1 - a / 2$. Each is evaluated in that order of operations. The upper
+//! probability $u$ is the argument of the quantile in
+//! $\hat\theta \pm q(u) \thinspace \mathrm{se}$: the expression
 //! epistat-stats uses for a confidence (`1 - (1 - level) / 2`) and
 //! epistat-inference uses for an alpha (`1 - alpha / 2`).
 //!
@@ -120,7 +111,7 @@ impl Level {
         open_unit("confidence level", c).map(|c| Self(LevelForm::Confidence(c)))
     }
 
-    /// A level given as the alpha `a`, the probability outside the interval,
+    /// A level given as the alpha $a$, the probability outside the interval,
     /// such as 0.05.
     ///
     /// # Errors
@@ -160,7 +151,7 @@ impl Level {
     /// given in.
     ///
     /// Two levels given in the same form are the same when their numbers are
-    /// equal. Across forms, `1 - c` and `a` are compared to within
+    /// equal. Across forms, $1 - c$ and $a$ are compared to within
     /// `f64::EPSILON`, the rounding of the subtraction from 1, so
     /// `Level::alpha(0.05)` has the coverage of `Level::confidence(0.95)`
     /// although the two are not equal (see the module).
@@ -179,7 +170,7 @@ impl Level {
         matches!(self.0, LevelForm::Alpha(_))
     }
 
-    /// The confidence: the number given, or `1 - a` for an alpha.
+    /// The confidence: the number given, or $1 - a$ for an alpha $a$.
     #[must_use]
     pub fn confidence_value(self) -> f64 {
         match self.0 {
@@ -188,7 +179,7 @@ impl Level {
         }
     }
 
-    /// The alpha: the number given, or `1 - c` for a confidence.
+    /// The alpha: the number given, or $1 - c$ for a confidence $c$.
     #[must_use]
     pub fn alpha_value(self) -> f64 {
         match self.0 {
@@ -197,7 +188,8 @@ impl Level {
         }
     }
 
-    /// The probability in the lower tail: `(1 - c) / 2` or `a / 2`.
+    /// The probability in the lower tail: $(1 - c) / 2$ for a confidence $c$
+    /// or $a / 2$ for an alpha $a$.
     #[must_use]
     pub fn lower_probability(self) -> f64 {
         match self.0 {
@@ -206,8 +198,8 @@ impl Level {
         }
     }
 
-    /// The probability below the upper limit: `1 - (1 - c) / 2` or
-    /// `1 - a / 2`.
+    /// The probability below the upper limit: $1 - (1 - c) / 2$ for a
+    /// confidence $c$ or $1 - a / 2$ for an alpha $a$.
     #[must_use]
     pub fn upper_probability(self) -> f64 {
         match self.0 {

@@ -1,6 +1,6 @@
 //! A covariance matrix that knows its dimension.
 //!
-//! [`Covariance`] stores a `dim x dim` matrix row by row, each entry `None`
+//! [`Covariance`] stores a `dim` by `dim` matrix row by row, each entry `None`
 //! where the method leaves the covariance undefined. Reading it needs no
 //! index arithmetic: [`Covariance::get`] takes a row and a column, and
 //! [`Covariance::standard_errors`] and [`Covariance::quadratic`] give the
@@ -8,28 +8,29 @@
 //!
 //! # Formulas
 //!
-//! With `V` the matrix and `w` a vector of `dim` weights,
+//! With $V$ the matrix and $w$ a vector of `dim` weights, the standard error
+//! of coordinate $i$ and the quadratic form are
 //!
-//! ```text
-//! se_i        = sqrt(V_ii)                         for V_ii >= 0
-//! quadratic   = sum_i sum_j w_i V_ij w_j
-//! ```
+//! $$
+//! \mathrm{se}_ i = \sqrt{V_{ii}} \quad \text{for } V_{ii} \ge 0,
+//! \qquad w^\top V w = \sum_i \sum_j w_i V_{ij} w_j.
+//! $$
 //!
-//! The quadratic form is accumulated in one sum, `i` outer and `j` inner, in
-//! that fixed order, each term formed as `(w_i * V_ij) * w_j`, without fused
-//! multiply-add. Terms with `w_i = 0` or `w_j = 0` are skipped, so an
+//! The quadratic form is accumulated in one sum, $i$ outer and $j$ inner, in
+//! that fixed order, each term formed as $(w_i V_{ij}) w_j$, without fused
+//! multiply-add. Terms with $w_i = 0$ or $w_j = 0$ are skipped, so an
 //! undefined entry that a zero weight multiplies does not make the result
 //! undefined. The skipped terms are exact zeros, so skipping them changes no
 //! value other than the sign of a zero result.
 //!
 //! The matrix is symmetric by convention. The constructor does not check
-//! symmetry, because a covariance formed as `A V A'` by a matrix product can
+//! symmetry, because a covariance formed as $A V A^\top$ by a matrix product can
 //! differ from its transpose in the last bits; [`Covariance::is_symmetric`]
 //! checks it exactly when a caller needs it.
 
 use crate::check::InputError;
 
-/// A `dim x dim` covariance matrix, row-major, `None` where undefined.
+/// A `dim` by `dim` covariance matrix, row-major, `None` where undefined.
 #[derive(Clone, Debug, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(
@@ -151,8 +152,8 @@ impl Covariance {
         (0..self.dim).map(|j| self.se(j)).collect()
     }
 
-    /// The quadratic form `w' V w`, the variance of the combination
-    /// `sum_i w_i x_i`, in the fixed order of the module documentation.
+    /// The quadratic form $w^\top V w$, the variance of the combination
+    /// $\sum_i w_i x_i$, in the fixed order of the module documentation.
     ///
     /// `None` when `w` does not have `dim` entries, when a weight is not
     /// finite, or when an entry that a non-zero weight pair multiplies is

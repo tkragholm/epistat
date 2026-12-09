@@ -60,7 +60,7 @@ impl Probability {
         self.0
     }
 
-    /// `1 - p`.
+    /// $1 - p$.
     #[must_use]
     pub fn complement(self) -> Self {
         Self(1.0 - self.0)
@@ -119,7 +119,7 @@ impl OpenProbability {
         self.0
     }
 
-    /// `1 - p`.
+    /// $1 - p$.
     #[must_use]
     pub fn complement(self) -> Self {
         Self(1.0 - self.0)

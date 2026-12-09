@@ -19,18 +19,23 @@
 //! The conversions are the algorithms of Hinnant \[1\], exact over every day
 //! count whose intermediate products fit an `i64`. A Gregorian era is 400
 //! years, or 146 097 days. Dates are counted from 1 March, so that the leap
-//! day is the last day of the year. With `y` the year, shifted back by one for
-//! January and February, the era `e = floor(y / 400)`, the year of the era
-//! `yoe = y - 400 e`, and the day of the shifted year
-//! `doy = (153 m' + 2) / 5 + d - 1`, where `m' = m - 3` for `m > 2` and
-//! `m + 9` otherwise,
+//! day is the last day of the year. With $y$ the year, shifted back by one for
+//! January and February, $m$ the month and $d$ the day of the month, the era
+//! $e = \lfloor y / 400 \rfloor$, the year of the era $y_e = y - 400 e$, and
+//! the day of the shifted year
+//! $d_y = \lfloor (153 m_s + 2) / 5 \rfloor + d - 1$, where $m_s = m - 3$ for
+//! $m > 2$ and $m + 9$ otherwise, the day of the era $d_e$, from 0 to
+//! 146 096, and the day count are
 //!
-//! ```text
-//! doe  = 365 yoe + yoe/4 - yoe/100 + doy        day of the era, 0 to 146 096
-//! days = 146 097 e + doe - 719 468              719 468 days from 0000-03-01 to 1970-01-01
-//! ```
+//! $$
+//! \begin{aligned}
+//! d_e &= 365 y_e + \lfloor y_e / 4 \rfloor - \lfloor y_e / 100 \rfloor + d_y, \cr
+//! \text{days} &= 146\thinspace 097 e + d_e - 719\thinspace 468,
+//! \end{aligned}
+//! $$
 //!
-//! with integer division. [`to_civil`] inverts it.
+//! 719 468 being the days from 0000-03-01 to 1970-01-01. [`to_civil`] inverts
+//! it.
 //!
 //! A year is a leap year when it is divisible by 4 and not by 100, or by
 //! 400. [`add_years`] keeps the month and day; a 29 February with no

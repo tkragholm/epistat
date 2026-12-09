@@ -67,7 +67,7 @@ use crate::table::Table;
 use crate::weights::{CaseWeights, WeightKind};
 
 /// The largest integer every smaller one of which an `f64` holds exactly,
-/// `2^53`.
+/// $2^{53}$.
 const EXACT_F64: u64 = 1 << 53;
 
 /// What a role does with a null row.
@@ -186,7 +186,7 @@ impl<'n> Role<'n> {
     /// column that is not a number; and, inside
     /// [`InputError::InColumn`], [`InputError::NotFinite`] for NaN or an
     /// infinity and [`InputError::Domain`] for a 64-bit integer beyond
-    /// `2^53` in size, which an `f64` does not hold exactly.
+    /// $2^{53}$ in size, which an `f64` does not hold exactly.
     pub fn numeric<'a>(&self, table: &Table<'a>) -> Result<Col<'a, f64>, InputError> {
         const EXPECTED: &str = "numbers: f64 or an integer column";
         match self.column(table)? {
@@ -341,7 +341,7 @@ impl<'n> Role<'n> {
     /// Those of [`column`](Self::column); [`InputError::ColumnKind`] for a
     /// date column; [`InputError::Domain`], inside
     /// [`InputError::InColumn`], for an `F64` that is not a whole number of
-    /// at most `2^53` in size; and [`InputError::TooLarge`] for more labels
+    /// at most $2^{53}$ in size; and [`InputError::TooLarge`] for more labels
     /// than `u32` codes number.
     pub fn code<'a>(&self, table: &Table<'a>, order: CodeOrder) -> Result<Coded<'a>, InputError> {
         const EXPECTED: &str = "integers, whole f64, text, a factor or bool";
@@ -519,7 +519,7 @@ fn with_validity_of<'a, T>(codes: Vec<u32>, col: &Col<'a, T>) -> Col<'a, u32> {
     Col::owned_with(codes, col.validity_parts().clone())
 }
 
-/// `value` as `f64`, exact for values of at most `2^53` in size, as the
+/// `value` as `f64`, exact for values of at most $2^{53}$ in size, as the
 /// value an error reports.
 fn saturating_f64<T: Into<i128>>(value: T) -> f64 {
     value.into() as f64
@@ -540,7 +540,7 @@ fn whole_u32(value: f64) -> Option<u32> {
     }
 }
 
-/// A whole `f64` of at most `2^53` in size as `i64`.
+/// A whole `f64` of at most $2^{53}$ in size as `i64`.
 fn whole_i64(value: f64) -> Option<i64> {
     let limit = EXACT_F64 as f64;
     if value.fract() == 0.0 && (-limit..=limit).contains(&value) {
