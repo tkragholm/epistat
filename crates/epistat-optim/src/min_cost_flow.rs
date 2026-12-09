@@ -130,11 +130,6 @@ const LOWER: i8 = 1;
 const UPPER: i8 = -1;
 const TREE: i8 = 0;
 
-/// The error of [`MinCostFlow::solve`] under its name in 0.1.
-#[doc(hidden)]
-#[deprecated(since = "0.2.0", note = "use `epistat_optim::Error`; removed in 0.3.0")]
-pub type FlowError = Error;
-
 /// An optimal flow.
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]

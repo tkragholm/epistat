@@ -134,11 +134,6 @@ const REFACTOR_EVERY: usize = 40;
 /// which cannot cycle.
 const BLAND_AFTER_DEGENERATE: usize = 25;
 
-/// The error of [`DenseSimplex::solve`] under its name in 0.1.
-#[doc(hidden)]
-#[deprecated(since = "0.2.0", note = "use `epistat_optim::Error`; removed in 0.3.0")]
-pub type LpError = Error;
-
 #[derive(Clone)]
 struct RememberedBasis {
     /// The basis as a sorted set, for the membership test.
