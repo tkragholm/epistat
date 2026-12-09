@@ -195,18 +195,17 @@ impl Ipw {
     ///
     /// # Errors
     ///
+    /// [`FitError::Refused`] with the weighted fit and glm's refusal for a
+    /// propensity model the nuisance policy refuses, a model that did not
+    /// converge or whose fitted probabilities are numerically 0 or 1.
     /// [`FitError::Failed`] with [`Error::Invalid`] for an estimand other
     /// than the ATE, ATT, ATC and ATO and an arm without persons of positive
-    /// weight, [`Error::Fit`] with the errors of
-    /// [`Propensity::fit`](epistat_glm::propensity::Propensity::fit), among
-    /// them a model the nuisance policy refuses and fitted probabilities
-    /// numerically 0 or 1, and [`Error::Aliased`] and
-    /// [`Error::NotConverged`] for a propensity model that has an aliased
-    /// column or does not converge.
+    /// weight, [`Error::Fit`] with the other errors of
+    /// [`Propensity::fit`](epistat_glm::propensity::Propensity::fit), and
+    /// [`Error::Aliased`] for a propensity model that has an aliased column.
     pub fn fit(&self, data: &Table<'_>) -> core::result::Result<IpwFit, FitError<IpwFit, Error>> {
         self.check()?;
-        let weights = self.propensity().fit(data).map_err(propensity_error)?;
-        Ok(self.weigh(weights)?)
+        self.weigh_propensity(self.propensity().fit(data))
     }
 
     /// The weights from a propensity model fitted to `data`, whose response
@@ -224,8 +223,36 @@ impl Ipw {
     ) -> core::result::Result<IpwFit, FitError<IpwFit, Error>> {
         self.check()?;
         check_intercept("design", data.x())?;
-        let weights = self.propensity().fit_data(data).map_err(propensity_error)?;
-        Ok(self.weigh(weights)?)
+        self.weigh_propensity(self.propensity().fit_data(data))
+    }
+
+    /// The weights of a propensity fit. A fit the nuisance policy refused
+    /// is weighed as well and comes back inside [`FitError::Refused`] with
+    /// glm's refusal, so the caller can inspect it; when it cannot be
+    /// weighed, the refusal is the error of the propensity model.
+    fn weigh_propensity(
+        &self,
+        propensity: core::result::Result<
+            GlmPropensityWeights,
+            FitError<GlmPropensityWeights, epistat_glm::Error>,
+        >,
+    ) -> core::result::Result<IpwFit, FitError<IpwFit, Error>> {
+        match propensity {
+            Ok(weights) => Ok(self.weigh(weights)?),
+            Err(FitError::Refused(refused)) => {
+                let (weights, refusal) = refused.into_parts();
+                match self.weigh(weights) {
+                    Ok(fit) => Err(FitError::refused(fit, refusal)),
+                    Err(_) => Err(FitError::Failed(Error::fit(
+                        Model::Propensity,
+                        epistat_glm::Error::from(refusal),
+                    ))),
+                }
+            }
+            Err(FitError::Failed(error)) => {
+                Err(FitError::Failed(Error::fit(Model::Propensity, error)))
+            }
+        }
     }
 
     /// The weights of `fit` with the influences their outcome estimates
@@ -279,10 +306,6 @@ impl Ipw {
     }
 }
 
-/// A refused or failed propensity fit as the error of the propensity model.
-fn propensity_error(error: FitError<GlmPropensityWeights, epistat_glm::Error>) -> Error {
-    Error::fit(Model::Propensity, error.into_error())
-}
 
 impl Estimator for Ipw {
     type Fit = IpwFit;
@@ -299,11 +322,7 @@ impl Estimator for Ipw {
         counts: &[u32],
     ) -> core::result::Result<IpwFit, FitError<IpwFit, Error>> {
         self.check()?;
-        let weights = self
-            .propensity()
-            .fit_resampled(data, counts)
-            .map_err(propensity_error)?;
-        Ok(self.weigh(weights)?)
+        self.weigh_propensity(self.propensity().fit_resampled(data, counts))
     }
 }
 
