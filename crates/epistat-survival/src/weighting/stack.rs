@@ -2,21 +2,27 @@
 //! outcome model.
 //!
 //! The parameters are the coefficients of the propensity model and, for
-//! stabilised weights, the proportion treated. With `w_i` the weight,
-//! `eta_i` the linear predictor and `c_i = d log w_i / d eta_i`,
+//! stabilised weights, the proportion treated $\pi$. With $w_i$ the weight,
+//! $\eta_i$ the linear predictor, $z_i$ the covariates, $a_i$ the treatment, $p_i$ the propensity score and
+//! $c_i = \partial \log w_i / \partial \eta_i$,
 //!
-//! ```text
-//! psi_i(alpha) = z_i (a_i - p_i)         d psi_i / d alpha = - p_i (1 - p_i) z_i z_i'
-//! psi_i(pi)    = a_i - pi                d psi_i / d pi    = -1
-//! d w_i / d alpha = w_i c_i z_i          d w_i / d pi = w_i (a_i / pi - (1 - a_i) / (1 - pi))
-//! ```
+//! $$
+//! \begin{aligned}
+//! \psi_i(\alpha) &= z_i (a_i - p_i), &
+//! \frac{\partial \psi_i}{\partial \alpha} &= -p_i (1 - p_i) z_i z_i^\top, \cr
+//! \psi_i(\pi) &= a_i - \pi, &
+//! \frac{\partial \psi_i}{\partial \pi} &= -1, \cr
+//! \frac{\partial w_i}{\partial \alpha} &= w_i c_i z_i, &
+//! \frac{\partial w_i}{\partial \pi} &= w_i \Bigl( \frac{a_i}{\pi} - \frac{1 - a_i}{1 - \pi} \Bigr),
+//! \end{aligned}
+//! $$
 //!
-//! and `c_i` is [`PropensityWeights::kappa`]: `-(1 - p_i)` for a treated and
-//! `p_i` for a control subject under the average treatment effect, 1 for a
-//! control subject under the effect on the treated, `-1` for a treated subject
-//! under the effect on the controls, `-p_i` for a treated and `1 - p_i` for a
-//! control subject under overlap weights, `-1` for a treated subject with
-//! `p_i > 1/2` and 1 for a control subject with `p_i < 1/2` under matching
+//! and $c_i$ is [`PropensityWeights::kappa`]: $-(1 - p_i)$ for a treated and
+//! $p_i$ for a control subject under the average treatment effect, 1 for a
+//! control subject under the effect on the treated, $-1$ for a treated subject
+//! under the effect on the controls, $-p_i$ for a treated and $1 - p_i$ for a
+//! control subject under overlap weights, $-1$ for a treated subject with
+//! $p_i > 1/2$ and 1 for a control subject with $p_i < 1/2$ under matching
 //! weights, as the average treatment effect inside the optimal subset and 0
 //! outside it, and 0 otherwise.
 //!

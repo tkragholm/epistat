@@ -7,9 +7,10 @@
 //! The response model is a logistic regression of being complete on
 //! variables observed on everyone, fitted by
 //! [`epistat_glm::response::ResponseModel`], which gives each person `i` the
-//! weight `w_i = R_i / p_i` (or `R_i pi / p_i`, stabilised), 0 for an
-//! incomplete person, and a sample weight `s_i`. [`cox_fit`] gives every row
-//! of the data the weight `s_i w_i` of its person and fits the weighted Cox
+//! weight $w_i = R_i / p_i$ (or $R_i \pi / p_i$, stabilised, with $\pi$ the
+//! marginal probability of being complete), 0 for an
+//! incomplete person, and a sample weight $s_i$. [`cox_fit`] gives every row
+//! of the data the weight $s_i w_i$ of its person and fits the weighted Cox
 //! model with [`crate::cox::fit`]. The rows of incomplete persons have
 //! weight 0 and leave the fit, so their covariates may hold any finite
 //! value.
@@ -17,20 +18,21 @@
 //! The variance is that of the stacked estimating equations of the response
 //! model and the Cox model (Shu, Young, Toh and Wang \[1\]), formed as the
 //! [module documentation of `weighting`](super) sets out: the influence of a
-//! unit `u` is
+//! unit $u$ is
 //!
-//! ```text
-//! V ( s_u + sum over rows k of r_k (d log w_k / d theta)' IF_u(theta) )
-//! ```
+//! $$
+//! V \Bigl( s_u + \sum_k r_k \Bigl( \frac{\partial \log w_k}{\partial \theta} \Bigr)^{\top}
+//! \operatorname{IF} _u(\theta) \Bigr),
+//! $$
 //!
-//! with `V` the inverse of the information, `r_k` the score residuals of the
-//! rows (which contain the weight), `s_u` their sum over the rows of the
-//! unit, and `IF_u(theta)` the influence of the parameters of the weights,
-//! summed over the persons of the unit. `r_k / w_k` is the derivative of the
-//! Cox score with respect to the weight of row `k`, so `r_k d log w_k` is
-//! `(d U / d w_k) (d w_k / d theta)` without forming the quotient, which for
-//! an incomplete person is 0 / 0. An incomplete person has no row in the fit
-//! and adds to the variance only through `IF_u(theta)`.
+//! with the sum over rows $k$, $V$ the inverse of the information, $r_k$ the score residuals of the
+//! rows (which contain the weight), $s_u$ their sum over the rows of the
+//! unit, and $\operatorname{IF} _u(\theta)$ the influence of the parameters of the weights,
+//! summed over the persons of the unit. $r_k / w_k$ is the derivative of the
+//! Cox score with respect to the weight of row $k$, so $r_k \thinspace \partial \log w_k$ is
+//! $(\partial U / \partial w_k)(\partial w_k / \partial \theta)$ without forming the quotient, which for
+//! an incomplete person is $0 / 0$. An incomplete person has no row in the fit
+//! and adds to the variance only through $\operatorname{IF} _u(\theta)$.
 //!
 //! The units are the clusters of the data, or else the persons of the
 //! response model. A person without rows, such as an incomplete person left

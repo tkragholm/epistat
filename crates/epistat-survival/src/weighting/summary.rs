@@ -44,14 +44,14 @@ impl WeightSummary {
         self.mean
     }
 
-    /// The standard deviation, with divisor `n - 1`, over the mean. `None`
+    /// The standard deviation, with divisor $n - 1$, over the mean. `None`
     /// for fewer than two weights.
     #[must_use]
     pub const fn coefficient_of_variation(&self) -> Option<f64> {
         self.coefficient_of_variation
     }
 
-    /// Kish's effective sample size `(sum w)^2 / sum w^2`, the size of an
+    /// Kish's effective sample size $(\sum_i w_i)^2 / \sum_i w_i^2$, the size of an
     /// unweighted sample with the same variance of its mean.
     #[must_use]
     pub const fn effective_sample_size(&self) -> f64 {
