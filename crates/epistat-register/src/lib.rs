@@ -206,6 +206,8 @@ pub use comorbidity::Comorbidity;
 pub use events::Cases;
 pub use exposure::ExposurePeriods;
 pub use lexis::Lexis;
+pub use pre2dup::Pre2dup;
+pub use wtd::Wtd;
 pub use cpi::CpiTable;
 #[cfg(feature = "denmark")]
 pub use cpi::DENMARK_ANNUAL_CPI;
@@ -232,16 +234,20 @@ pub use epistat_core::{
 };
 pub use epistat_optim::Error as OptimError;
 
-/// The names a first program uses: the modules, the date type, the age
-/// rules, the interval and cut functions, and the price index table.
+/// The names a program that reads tables uses: core's prelude, the
+/// specifications of the table doors, their outputs and the values their
+/// setters take. The slice forms are in [`engine`](crate::engine).
 ///
 /// ```
 /// use epistat_register::prelude::*;
 ///
-/// let birth = Day::civil(2000, 2, 29)?;
-/// let at: Day = "2019-02-28".parse()?;
+/// let people = Table::builder()
+///     .col("born", [Day::civil(2000, 2, 29)?])
+///     .col("on", [Day::civil(2019, 2, 28)?])
+///     .build()?;
 /// let rule = AgeRule::CivilYears(LeapBirthday::March1);
-/// assert_eq!(age_at(birth, at, rule), Some(18));
+/// let ages = Age::new("born", "on", rule).apply(&people)?;
+/// assert_eq!(ages.ages(), [Some(18)]);
 ///
 /// let stays = Table::builder()
 ///     .col("from", [Day::civil(2019, 7, 1)?])
@@ -252,16 +258,19 @@ pub use epistat_optim::Error as OptimError;
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub mod prelude {
-    pub use crate::asof::{AsOf, AsOfRows, Roll};
-    pub use crate::comorbidity::{Comorbidity, ComorbidityScores};
-    pub use crate::events::{CaseOutcomes, Cases, Definition};
-    pub use crate::exposure::{Episodes, ExposurePeriods};
-    pub use crate::lexis::{Cut, Lexis, Pieces, Split};
-    pub use crate::{
-        Age, AgeRule, Ages, CpiTable, DateCol, Day, Icd10Chapter, InputError, LeapBirthday,
-        MergeSpans, NormalisedDiagnosis, Spans, YearOverlap, YearOverlaps, Years, age, age_at,
-        birthday_on_age, codes, comorbidity, connected_components, costs, cpi, events,
-        exposure, icd10, intervals, lexis, normalise_diagnosis_code, pedigree, perinatal,
-        person_time, pre2dup, relations, residence, snapshots, spans, wtd, Table,
+    pub use epistat_core::prelude::*;
+
+    pub use crate::age::{Age, AgeRule, Ages, LeapBirthday};
+    pub use crate::asof::{AsOf, AsOfRows, AsofTies, Granularity, Roll, Undated};
+    pub use crate::comorbidity::{
+        Comorbidity, ComorbidityScores, IncompleteHistory, Index, IndexDay,
     };
+    pub use crate::cpi::CpiTable;
+    pub use crate::events::{CaseDate, CaseOutcomes, Cases, ConfirmBy, Definition, Lookback, Rule};
+    pub use crate::exposure::{Assumption, DoseRule, Episodes, ExposurePeriods, Stock};
+    pub use crate::lexis::{Cut, Lexis, Pieces};
+    pub use crate::person_time::{EmptyYears, YearOverlap, YearOverlaps, Years};
+    pub use crate::pre2dup::{DrugUsePeriods, GroupParameters, Pre2dup};
+    pub use crate::spans::{MergeSpans, Spans};
+    pub use crate::wtd::{WaitingTime, Wtd, WtdFamily, WtdFit};
 }
