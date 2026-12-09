@@ -329,6 +329,11 @@ impl AteBounds {
 /// `None` when the data contradict the assumptions, as both monotone
 /// assumptions increasing do in a stratum whose treated have the lower risk.
 ///
+/// The bounds need only the counts, so a table of persons is read into
+/// them first: [`Counts2x2::from_table`] for one stratum and
+/// [`tables_from_table`](crate::mantel_haenszel::tables_from_table) for one
+/// table per level of a stratum column.
+///
 /// ```
 /// use epistat_epi::Counts2x2;
 /// use epistat_epi::bounds::{Assumptions, BoundsOptions, Monotone, ate_bounds};

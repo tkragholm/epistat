@@ -4,7 +4,8 @@
 
 Every specification reads a `Table` through named roles, `fit(&data)`, and keeps its slice and bound-data forms under `engine`. Setters take the names of the workspace's one vocabulary. A fit that did not converge is refused with the fit inside, `FitError::Refused`, unless its `policy` accepts it. Errors carry core's `Concept` codes, results keep their fields private behind accessors, and the prelude holds core's prelude and the crate's own types.
 
-- Rates, Mantel-Haenszel, SIRs, bounds, agreement and the balance statistics have table doors.
+- Rates, Mantel-Haenszel, SIRs, agreement and the balance statistics have table doors. The bounds read the counts that `Counts2x2::from_table` and `tables_from_table` give.
+- `SeSp::new`, `Predictive::new` and `PpvSe::new` build the bias parameters from plain numbers and check them.
 - `ExactLogistic` is an estimator. Fisher's and the Kolmogorov-Smirnov test return core's `Test`.
 - The balance statistics return `Result`, with `fit.undefined` for an empty group or no weight. `rosenbaum::amplify` and `Ends::imbens_manski` are errors where they are undefined, not `None`.
 
