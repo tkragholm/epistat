@@ -263,10 +263,14 @@ epistat_core::spec! {
             /// The bound on the largest variance-weighted squared coefficient
             /// change.
             tolerance / get_tolerance: f64 = 1e-7, r "thresh";
-            /// Passes of coordinate descent allowed per IRLS step.
-            max_passes / get_max_passes: usize = DEFAULT_MAX_PASSES, r "maxit";
-            /// IRLS steps allowed for the binomial family.
-            max_iterations / get_max_iterations: usize = 100, r _;
+            /// Passes of coordinate descent allowed in one IRLS step, or in
+            /// the one solve of the Gaussian family. glmnet's `maxit` bounds
+            /// the passes over all values of lambda and all IRLS steps
+            /// together; this bound is per step.
+            max_passes_per_step / get_max_passes_per_step: usize = DEFAULT_MAX_PASSES, r _;
+            /// IRLS steps allowed for the binomial family, glmnet's
+            /// `glmnet.control(mxitnr = )`, whose default is 25.
+            max_iterations / get_max_iterations: usize = 100, r "mxitnr";
             /// The binomial probabilities are kept within $[c, 1 - c]$, and
             /// the working weight is at least $c$.
             probability_clip / get_probability_clip: f64 = 1e-8, r _;
@@ -1127,7 +1131,7 @@ impl Covariance<'_> {
         if !self.binomial {
             let moments = evaluation.moments.take().expect("moments were asked for");
             let (converged, passes, _) =
-                self.solve(&moments, &mut u, model.tolerance, model.max_passes);
+                self.solve(&moments, &mut u, model.tolerance, model.max_passes_per_step);
             let last = self.evaluate(&u, false, &mut eta, &mut fitted);
             return ElasticNetFit {
                 objective: last.loss + self.penalty(&u),
@@ -1160,7 +1164,7 @@ impl Covariance<'_> {
             };
             let before = u.clone();
             let (inner_converged, used, change) =
-                self.solve(&moments, &mut u, model.tolerance, model.max_passes);
+                self.solve(&moments, &mut u, model.tolerance, model.max_passes_per_step);
             passes += used;
             let done = change <= model.tolerance && inner_converged;
 
@@ -1277,7 +1281,7 @@ impl ElasticNet {
             return Err(domain("mixing", self.mixing, "[0, 1]"));
         }
         crate::error::tolerance("tolerance", self.tolerance)?;
-        crate::error::iterations("max_passes", self.max_passes)?;
+        crate::error::iterations("max_passes_per_step", self.max_passes_per_step)?;
         crate::error::iterations("max_iterations", self.max_iterations)?;
         if !(self.probability_clip > 0.0 && self.probability_clip < 0.5) {
             return Err(domain(
@@ -1403,7 +1407,7 @@ impl ElasticNet {
                 &mut r,
                 &mut beta,
                 self.tolerance,
-                self.max_passes,
+                self.max_passes_per_step,
             );
             problem.predict(&beta, self.probability_clip, &mut eta, &mut probability);
             let loss = lanes::sum_map3(&problem.prior, y, &eta, |w, y, eta| {
@@ -1437,8 +1441,13 @@ impl ElasticNet {
                 r[i] = (y[i] - probability[i]) / variance;
             }
             let before = beta.clone();
-            let (inner_converged, used, change) =
-                problem.solve(&w, &mut r, &mut beta, self.tolerance, self.max_passes);
+            let (inner_converged, used, change) = problem.solve(
+                &w,
+                &mut r,
+                &mut beta,
+                self.tolerance,
+                self.max_passes_per_step,
+            );
             passes += used;
 
             // Halve towards the previous coefficients until the penalised
