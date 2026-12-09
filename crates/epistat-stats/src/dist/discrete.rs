@@ -159,11 +159,11 @@ pub(crate) fn ln_dbinom(x: f64, n: f64, p: f64) -> f64 {
 /// a discrete quantile compares the distribution function with it, so that
 /// a $p$ computed as $\Pr(X \le k)$ with a rounding error of a few units in the
 /// last place still gives $k$. R's `qpois` and `qbinom` keep such a $p$ at
-/// $k$ as well, by a margin between 8 and 16 eps measured from outside.
+/// $k$ as well, by a margin between $8 \epsilon$ and $16 \epsilon$ measured from outside.
 pub(crate) const LOWER_FUZZ: f64 = 12.0 * f64::EPSILON;
 
 /// The same for an upper-tail probability, which is raised; R's margin
-/// there measures between 4 and 8 eps.
+/// there measures between $4 \epsilon$ and $8 \epsilon$.
 pub(crate) const UPPER_FUZZ: f64 = 6.0 * f64::EPSILON;
 
 /// The smallest integer $k$ in `[0, top]` with `reached(k)`, for a predicate

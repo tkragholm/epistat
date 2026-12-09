@@ -227,8 +227,8 @@ mod tests {
     use super::*;
 
     /// One degree of freedom is the Cauchy distribution, $1/2 + \arctan(z) / \pi$.
-    /// The error of the evaluation is a few eps in the tail it computes, and
-    /// the check allows 64 eps relative to the smaller of the two tails.
+    /// The error of the evaluation is a few $\epsilon$ in the tail it computes, and
+    /// the check allows $64 \epsilon$ relative to the smaller of the two tails.
     #[test]
     fn one_degree_of_freedom_is_the_cauchy_distribution() {
         for z in [-30.0, -3.0, -0.4, 0.0, 0.7, 2.0, 25.0] {

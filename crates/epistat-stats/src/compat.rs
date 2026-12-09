@@ -47,7 +47,7 @@
 use std::f64::consts::SQRT_2;
 
 /// [`crate::dist::normal::cdf`] by the error-function approximation 7.1.26 of Abramowitz and
-/// Stegun (1964), whose absolute error is below `1.5e-7`.
+/// Stegun (1964), whose absolute error is below $1.5 \times 10^{-7}$.
 #[must_use]
 pub fn cdf_as26(x: f64) -> f64 {
     f64::midpoint(1.0, erf_as26(x / SQRT_2))
@@ -65,7 +65,7 @@ pub fn erf_as26(x: f64) -> f64 {
 }
 
 /// [`crate::dist::normal::quantile`] by Acklam's rational approximation, whose relative error is
-/// below `1.2e-9`. Returns `-inf` at 0, `inf` at 1 and NaN outside `[0, 1]`.
+/// below $1.2 \times 10^{-9}$. Returns `-inf` at 0, `inf` at 1 and NaN outside $[0, 1]$.
 #[must_use]
 pub fn quantile_acklam(p: f64) -> f64 {
     const A: [f64; 6] = [
@@ -126,8 +126,8 @@ pub fn quantile_acklam(p: f64) -> f64 {
 
 /// The order statistic nearest to position $p (n - 1)$, rounding halves away
 /// from zero. Not one of the Hyndman and Fan types. `None` for an empty
-/// sample, a sample with NaN or one that is not sorted ascending, or `p`
-/// outside `[0, 1]`.
+/// sample, a sample with NaN or one that is not sorted ascending, or $p$
+/// outside $[0, 1]$.
 #[must_use]
 #[expect(
     clippy::cast_possible_truncation,

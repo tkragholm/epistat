@@ -143,7 +143,7 @@ fn valid(p: f64, lambda: f64) -> bool {
 }
 
 /// The $p$ quantile, R's `qpois(p, lambda)`: the smallest count $k$ with
-/// $\Pr(X \le k) \ge p$, compared after lowering $p$ by a relative 12 eps, so
+/// $\Pr(X \le k) \ge p$, compared after lowering $p$ by a relative $12 \epsilon$, so
 /// that a $p$ computed as $\Pr(X \le k)$ up to rounding gives $k$, as in R. The
 /// search starts at the Cornish-Fisher approximation and moves by doubling
 /// steps and then bisection, so it takes a few dozen evaluations of the
@@ -168,7 +168,7 @@ pub fn quantile(p: f64, lambda: f64) -> f64 {
 
 /// The upper-tail quantile, R's `qpois(p, lambda, lower.tail = FALSE)`: the
 /// smallest count $k$ with $\Pr(X > k) \le p$, compared after raising $p$ by a
-/// relative 6 eps, from the upper tail computed directly, so a small $p$
+/// relative $6 \epsilon$, from the upper tail computed directly, so a small $p$
 /// keeps its precision. Infinity at $p = 0$ and 0 at $p = 1$; NaN as for
 /// [`quantile`].
 #[must_use]

@@ -66,7 +66,7 @@ pub fn ln_pmf(x: f64, n: f64, p: f64) -> f64 {
 }
 
 /// The $q$ quantile, R's `qbinom(q, n, p)`: the smallest count $k$ with
-/// $\Pr(X \le k) \ge q$, compared after lowering $q$ by a relative 12 eps, so
+/// $\Pr(X \le k) \ge q$, compared after lowering $q$ by a relative $12 \epsilon$, so
 /// that a $q$ computed as $\Pr(X \le k)$ up to rounding gives $k$, as in R. The
 /// search starts at the Cornish-Fisher approximation and moves by doubling
 /// steps and then bisection. 0 at $q = 0$ and $n$ at $q = 1$; NaN for $q$
@@ -90,7 +90,7 @@ pub fn quantile(q: f64, n: f64, p: f64) -> f64 {
 
 /// The upper-tail quantile, R's `qbinom(q, n, p, lower.tail = FALSE)`: the
 /// smallest count $k$ with $\Pr(X > k) \le q$, compared after raising $q$ by a
-/// relative 6 eps, from the upper tail computed directly. $n$ at $q = 0$ and
+/// relative $6 \epsilon$, from the upper tail computed directly. $n$ at $q = 0$ and
 /// 0 at $q = 1$; NaN as for [`quantile`].
 #[must_use]
 pub fn isf(q: f64, n: f64, p: f64) -> f64 {

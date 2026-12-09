@@ -37,7 +37,7 @@ pub fn expit(eta: f64) -> f64 {
 }
 
 /// The log odds $\log(p / (1 - p))$, R's `qlogis(p)`: `-inf` at 0, `inf` at 1
-/// and NaN outside `[0, 1]`.
+/// and NaN outside $[0, 1]$.
 #[must_use]
 pub fn logit(p: f64) -> f64 {
     if !(0.0..=1.0).contains(&p) {
