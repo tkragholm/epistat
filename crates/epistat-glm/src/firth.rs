@@ -100,8 +100,8 @@
 use epistat_core::Missing;
 use epistat_core::{
     Acceptances, CodeOrder, Coefficients, Covariance, Diagnostics, EffectScale, Estimator,
-    FitError, Fitted, Glance, InputError, Interval, Level, Table, Test, Tidy, VarianceKind,
-    WeightKind, Weights,
+    FitError, FitPolicy, Fitted, Glance, InputError, Interval, Level, Table, Test, Tidy,
+    VarianceKind, WeightKind, Weights,
 };
 use epistat_linalg::Mat;
 use epistat_linalg::cholesky::{Pivot, cholesky_lower};
@@ -110,7 +110,7 @@ use epistat_linalg::small::{cholesky_inverse, cholesky_solve, log_det_from_chole
 use epistat_stats::dist::{ChiSquared, Normal};
 use epistat_stats::logistic::{expit, log_expit};
 
-use crate::bind::{self, Roles};
+use crate::bind::{self, Roles, Settle, settle};
 use crate::diagnostics::leverages_of;
 use crate::maximise::{step_taken, sum_rounding, within_rounding};
 use crate::{Error, Family, Glm, GlmData, Link, StepHalving};
@@ -140,6 +140,9 @@ epistat_core::spec! {
             tolerance / get_tolerance: f64 = 1e-10, r "xconv";
             /// The largest change of any coefficient in one step.
             max_step / get_max_step: f64 = 5.0, r "maxstep";
+            /// What the fit accepts of a result it flags: a fit or a null
+            /// fit that did not converge is refused unless accepted here.
+            policy / get_policy: FitPolicy = FitPolicy::strict(), r _;
         }
         maybe {
             /// The column of the outcome, a bool or 0 and 1.
@@ -151,6 +154,8 @@ epistat_core::spec! {
         }
     }
 }
+
+settle!(FirthFit);
 
 impl Default for Firth {
     fn default() -> Self {
@@ -382,10 +387,11 @@ impl Firth {
         let bound = bind::bind(&roles, kept.table(data), kept.counts(counts))?;
         let names = bound.names();
         let view = bind::view(&bound, &names, None)?;
-        let mut fit = self.fit_data(&view)?;
-        fit.coding = Some(bound.design.coding().clone());
-        kept.record(&mut fit.diagnostics);
-        Ok(fit)
+        bind::finish(self.fit_data(&view), |mut fit| {
+            fit.coding = Some(bound.design.coding().clone());
+            kept.record(&mut fit.diagnostics);
+            Ok(fit)
+        })
     }
 
     /// Firth's penalised logistic regression of the proportions `y` of
@@ -398,14 +404,22 @@ impl Firth {
     /// [`Error::Response`] for a response outside $[0, 1]$,
     /// [`Error::Unsupported`] under sampling weights, [`Error::Input`] for
     /// settings out of range or an empty design, [`Error::Singular`] when the
-    /// information matrix is singular, as it is for aliased columns, and
-    /// [`Error::NotConverged`] when the iteration does not converge.
-    pub fn fit_data(&self, data: &GlmData<'_>) -> Result<FirthFit, Error> {
+    /// information matrix is singular, as it is for aliased columns, all
+    /// inside [`FitError::Failed`]; [`FitError::Refused`] with the fit when
+    /// the fit or the null fit did not converge and the policy does not
+    /// accept it.
+    pub fn fit_data(&self, data: &GlmData<'_>) -> Result<FirthFit, FitError<FirthFit, Error>> {
+        self.fit_unchecked(data)?.settle(self.policy)
+    }
+
+    /// The fit of [`fit_data`](Self::fit_data) before the policy is applied.
+    fn fit_unchecked(&self, data: &GlmData<'_>) -> Result<FirthFit, Error> {
         self.check()?;
         let problem = Problem::of(data)?;
         let p = problem.p();
         let start = data.start().map_or_else(|| vec![0.0; p], <[f64]>::to_vec);
-        let (beta, state, iterations) = self.constrained(&problem, &vec![None; p], &start)?;
+        let (beta, state, iterations, converged) =
+            self.iterate(&problem, &vec![None; p], &start)?;
         let null = if problem.has_intercept() {
             let mut held = vec![Some(0.0); p];
             held[0] = None;
@@ -418,7 +432,7 @@ impl Firth {
             .zip(&beta)
             .map(|(h, b)| h.unwrap_or(*b))
             .collect();
-        let (_, null_state, _) = self.constrained(&problem, &null, &null_start)?;
+        let (_, null_state, _, null_converged) = self.iterate(&problem, &null, &null_start)?;
         let lower = cholesky_lower(&state.augmented, p, Pivot::Strict).ok_or(Error::Singular)?;
         Ok(FirthFit {
             covariance: Covariance::from_values(p, &cholesky_inverse(&lower, p)?)?,
@@ -430,7 +444,8 @@ impl Firth {
             settings: self.clone(),
             names: crate::tidy::names_of(data.names(), p),
             coding: None,
-            diagnostics: Diagnostics::new(Acceptances::none()).with_convergence(true, iterations),
+            diagnostics: Diagnostics::new(Acceptances::none())
+                .with_convergence(converged && null_converged, iterations),
         })
     }
 
@@ -459,6 +474,23 @@ impl Firth {
         held: &[Option<f64>],
         start: &[f64],
     ) -> Result<(Vec<f64>, State, usize), Error> {
+        match self.iterate(problem, held, start)? {
+            (beta, state, iterations, true) => Ok((beta, state, iterations)),
+            _ => Err(Error::NotConverged {
+                iterations: self.max_iterations,
+                column: None,
+            }),
+        }
+    }
+
+    /// [`constrained`](Self::constrained) with the estimates at the last
+    /// iteration and whether the iteration converged.
+    fn iterate(
+        &self,
+        problem: &Problem,
+        held: &[Option<f64>],
+        start: &[f64],
+    ) -> Result<(Vec<f64>, State, usize, bool), Error> {
         let p = problem.p();
         let free: Vec<usize> = (0..p).filter(|&j| held[j].is_none()).collect();
         let k = free.len();
@@ -466,7 +498,7 @@ impl Firth {
         let mut state = problem.state(&beta)?;
         for iteration in 1..=self.max_iterations {
             if k == 0 {
-                return Ok((beta, state, 0));
+                return Ok((beta, state, 0, true));
             }
             let mut sub = vec![0.0; k * k];
             for (a, &ja) in free.iter().enumerate() {
@@ -525,13 +557,10 @@ impl Firth {
                 .iter()
                 .fold(0.0_f64, |m, &j| m.max(state.score[j].abs()));
             if moved <= self.tolerance && still && score <= self.tolerance {
-                return Ok((beta, state, iteration));
+                return Ok((beta, state, iteration, true));
             }
         }
-        Err(Error::NotConverged {
-            iterations: self.max_iterations,
-            column: None,
-        })
+        Ok((beta, state, self.max_iterations, false))
     }
 }
 
