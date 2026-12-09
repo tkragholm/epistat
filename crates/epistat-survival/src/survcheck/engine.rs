@@ -17,7 +17,7 @@ use super::*;
 ///
 /// Only when a [`SurvData`] invariant is broken: a row or id count above
 /// `u32::MAX`, or a time that is not finite.
-pub fn check(data: &SurvData<'_>) -> Result<SurvCheck> {
+pub fn check(data: &SurvData<'_>) -> Result<SurvcheckReport> {
     let ids = data.id().ok_or_else(|| {
         Error::missing("survcheck needs an id column to know which rows belong together".to_owned())
     })?;
@@ -117,7 +117,7 @@ pub fn check(data: &SurvData<'_>) -> Result<SurvCheck> {
         }
     }
     let [overlap, gap, jump, teleport] = flags;
-    Ok(SurvCheck {
+    Ok(SurvcheckReport {
         overlap,
         gap,
         jump,

@@ -3,7 +3,7 @@
 //! each row starts in. The checks of R's `survival::survcheck`.
 //!
 //! [`check`](fn@check) reads a [`SurvData`] with an id column and reports. It does
-//! not refuse anything, and [`SurvCheck::enforce`] turns a report into an
+//! not refuse anything, and [`SurvcheckReport::enforce`] turns a report into an
 //! error under a [`Policy`], so each estimator can decide what it tolerates.
 //!
 //! # What the flags mean
@@ -41,7 +41,7 @@
 //!
 //! # The transitions
 //!
-//! [`SurvCheck::transitions`] counts, for each pair of the state a row starts
+//! [`SurvcheckReport::transitions`] counts, for each pair of the state a row starts
 //! in and the status it ends with, the rows with an event and the last row of
 //! each subject. A subject's last row counts as a transition to 0 when it
 //! ends censored, so the table includes censoring, as in R. The state a row
@@ -91,16 +91,99 @@
 //! table (version 3.8-12). The code here is written from those definitions
 //! and checked against the package on the cases in the test suite.
 
+use core::fmt;
 use std::cmp::Ordering;
 use std::collections::HashMap;
 
+use epistat_core::{CodeOrder, Missing, Table as DataTable};
 use rayon::prelude::*;
 
+use crate::bind::{self, Kept, Roles};
 use crate::error::{Error, Result};
-use crate::surv::SurvData;
+use crate::surv::{Surv, SurvData};
 
 pub(crate) mod engine;
 pub(crate) use engine::*;
+
+epistat_core::spec! {
+    /// The structural checks of follow-up with several rows per subject, R's
+    /// `survcheck(Surv(tstart, tstop, state) ~ 1, data, id, istate)`: the
+    /// outcome, the subject and the starting state by column name.
+    ///
+    /// [`apply`](Self::apply) gives a [`SurvcheckReport`] and refuses
+    /// nothing; [`SurvcheckReport::enforce`] turns it into an error under a
+    /// [`Policy`]. Its rows are rows of the table, and its ids the codes of
+    /// the id column in the specification's code order.
+    ///
+    /// ```
+    /// use epistat_core::Table;
+    /// use epistat_survival::Surv;
+    /// use epistat_survival::survcheck::Survcheck;
+    ///
+    /// let data = Table::builder()
+    ///     .col("id", [1, 1, 2])
+    ///     .col("start", [0.0, 1.0, 0.0])
+    ///     .col("stop", [2.0, 3.0, 4.0])
+    ///     .col("state", [0, 1, 1])
+    ///     .build()?;
+    /// let surv = Surv::right("stop", "state").entry("start");
+    /// let report = Survcheck::new(surv, "id").apply(&data)?;
+    /// assert_eq!(report.overlap.rows, [1]);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct Survcheck {
+        required {
+            /// The outcome: the exit time, the entry time and the state
+            /// reached, 0 for censored.
+            surv / get_surv: Surv, r "formula";
+            /// The column of the subject.
+            id / get_id: String as into, r "id";
+        }
+        optional {
+            /// What a null in a column a role reads does. A row left out
+            /// is not checked.
+            missing / get_missing: Missing = Missing::Error, r "na.action";
+            /// The order in which the subjects are numbered.
+            code_order / get_code_order: CodeOrder = CodeOrder::Natural, r _;
+        }
+        maybe {
+            /// The column of the state each subject starts in, 0 for none.
+            istate / get_istate: String as into, r "istate";
+        }
+    }
+}
+
+impl Survcheck {
+    /// The checks of the follow-up in `data`.
+    ///
+    /// # Errors
+    ///
+    /// An input error for a column that is missing, of the wrong kind or
+    /// null, and the errors of building the follow-up: an entry not below
+    /// its exit, a status above the codes.
+    pub fn apply(&self, data: &DataTable<'_>) -> Result<SurvcheckReport> {
+        let roles = Roles {
+            surv: Some(self.get_surv()),
+            id: Some(self.get_id()),
+            istate: self.get_istate().map(String::as_str),
+            order: *self.get_code_order(),
+            ..Roles::default()
+        };
+        let kept = Kept::rows(data, &roles.columns(), *self.get_missing(), None)?;
+        let bound = bind::bind(&roles, kept.table(data), None)?;
+        let mut report = check(&bound.data()?)?;
+        for flag in [
+            &mut report.overlap,
+            &mut report.gap,
+            &mut report.jump,
+            &mut report.teleport,
+        ] {
+            kept.to_source(&mut flag.rows);
+        }
+        Ok(report)
+    }
+}
 
 /// The rows and subjects that one flag marks.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -139,7 +222,7 @@ pub struct Transition {
 /// What [`check`](fn@check) found.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
-pub struct SurvCheck {
+pub struct SurvcheckReport {
     /// Rows that start before the row before them stopped.
     pub overlap: Flagged,
     /// Rows that start after the row before them stopped, in the expected
@@ -159,7 +242,7 @@ pub struct SurvCheck {
     pub n_ids: usize,
 }
 
-impl SurvCheck {
+impl SurvcheckReport {
     /// The number of transitions to an event, which leaves out censoring.
     #[must_use]
     pub fn n_transitions(&self) -> usize {
@@ -207,6 +290,43 @@ impl SurvCheck {
              (id code {id}); multi-state data allows gaps only",
             count = flag.count(),
         )))
+    }
+}
+
+impl fmt::Display for SurvcheckReport {
+    /// The number of subjects, the rows of each flag and the transitions.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "{} subjects; overlap {}, gap {}, jump {}, teleport {}",
+            self.n_ids,
+            self.overlap.count(),
+            self.gap.count(),
+            self.jump.count(),
+            self.teleport.count()
+        )?;
+        for t in &self.transitions {
+            write!(f, "\n{} -> {}: {}", t.from, t.to, t.count)?;
+        }
+        Ok(())
+    }
+}
+
+impl SurvcheckReport {
+    /// The transitions, one row each: `from`, `to` and `count`.
+    ///
+    /// # Panics
+    ///
+    /// Never: the columns have one length and distinct names.
+    #[must_use]
+    pub fn to_table(&self) -> DataTable<'static> {
+        let count: Vec<u64> = self.transitions.iter().map(|t| t.count as u64).collect();
+        DataTable::builder()
+            .col("from", self.transitions.iter().map(|t| t.from).collect::<Vec<u32>>())
+            .col("to", self.transitions.iter().map(|t| t.to).collect::<Vec<u32>>())
+            .col("count", count)
+            .build()
+            .expect("the columns have one length and distinct names")
     }
 }
 
