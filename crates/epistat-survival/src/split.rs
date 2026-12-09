@@ -61,15 +61,103 @@
 //! Model. Springer, 2000, section 6.2 on time-dependent covariates by
 //! splitting follow-up. The `survSplit` help page of the `survival` package.
 
-use epistat_core::InputError;
+use core::fmt;
 
+use epistat_core::{InputError, Missing, Table};
+
+use crate::bind::{self, Kept, Roles};
 use crate::check::refuse_non_finite;
 use crate::error::{Error, Result};
-use crate::surv::{FollowupSurv, SurvData};
+use crate::surv::{FollowupSurv, Surv, SurvData};
 use crate::timefix::{TimeFix, fix_times};
 
 pub(crate) mod engine;
 pub(crate) use engine::*;
+
+epistat_core::spec! {
+    /// Follow-up cut at fixed times, R's `survSplit(Surv(time, status) ~ .,
+    /// data, cut)`: the outcome by column name and the cut points.
+    ///
+    /// [`apply`](Self::apply) gives the pieces as a [`Split`], with the row
+    /// of the table each piece came from, so any other column is carried
+    /// along with [`Table::select`] on [`Split::row`]. See the
+    /// [module documentation](self) for the pieces, the episodes and ties.
+    ///
+    /// ```
+    /// use epistat_core::Table;
+    /// use epistat_survival::Surv;
+    /// use epistat_survival::split::SplitTimes;
+    ///
+    /// let data = Table::builder()
+    ///     .col("time", [3.0, 7.0])
+    ///     .col("status", [1, 0])
+    ///     .build()?;
+    /// let split = SplitTimes::new(Surv::right("time", "status"), [5.0]).apply(&data)?;
+    /// assert_eq!(split.row, [0, 1, 1]);
+    /// assert_eq!(split.stop, [3.0, 5.0, 7.0]);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct SplitTimes {
+        required {
+            /// The outcome: the exit time, the entry time when the rows
+            /// start later than [`zero`](Self::zero), and the status.
+            surv / get_surv: Surv, r "formula";
+            /// The cut points, in any order; repeats are dropped.
+            cut / get_cut: Vec<f64> as list, r "cut";
+        }
+        optional {
+            /// The start of every row when the outcome has no entry column.
+            zero / get_zero: f64 = 0.0, r "zero";
+            /// The rule that makes times and cut points equal when they
+            /// differ by rounding error; `survival::aeqSurv`'s by default.
+            timefix / get_timefix: TimeFix = TimeFix::default(), r _;
+            /// What a null in a column a role reads does. A row left out
+            /// has no piece.
+            missing / get_missing: Missing = Missing::Error, r "na.action";
+        }
+    }
+}
+
+impl SplitTimes {
+    /// The pieces of every row of `data`, whose [`row`](Split::row) is a
+    /// row of `data`.
+    ///
+    /// # Errors
+    ///
+    /// An input error for a column that is missing, of the wrong kind or
+    /// null, and the errors of [`fit_data`](Self::fit_data).
+    pub fn apply(&self, data: &Table<'_>) -> Result<Split> {
+        let roles = Roles {
+            surv: Some(self.get_surv()),
+            ..Roles::default()
+        };
+        let kept = Kept::rows(data, &roles.columns(), *self.get_missing(), None)?;
+        let bound = bind::bind(&roles, kept.table(data), None)?;
+        let mut split = self.fit_data(&bound.data()?)?;
+        kept.to_source(&mut split.row);
+        Ok(split)
+    }
+
+    /// The pieces on bound data, the engine of [`apply`](Self::apply). The
+    /// specification's outcome is not read.
+    ///
+    /// # Errors
+    ///
+    /// An input error when a cut point is not finite, when the tie rule
+    /// fails (see [`crate::timefix`]), when `zero` is not finite, or when
+    /// the data has no start column and a stop is not above `zero`.
+    pub fn fit_data(&self, data: &SurvData<'_>) -> Result<Split> {
+        expand(
+            data,
+            self.get_cut(),
+            &SplitOptions {
+                zero: *self.get_zero(),
+                timefix: *self.get_timefix(),
+            },
+        )
+    }
+}
 
 
 impl Default for SplitOptions {
@@ -126,7 +214,39 @@ impl Split {
     }
 }
 
+impl fmt::Display for Split {
+    /// The number of pieces, of rows and of cut points.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let rows = self.row.last().map_or(0, |&last| last as usize + 1);
+        write!(
+            f,
+            "{} pieces of {rows} rows, cut at {} points",
+            self.len(),
+            self.cuts.len()
+        )
+    }
+}
+
 impl Split {
+    /// One row per piece: `row`, the row of the input, `start`, `stop`,
+    /// `status`, `episode` and `ends_at_cut`.
+    ///
+    /// # Panics
+    ///
+    /// Never: the columns have one length and distinct names.
+    #[must_use]
+    pub fn to_table(&self) -> Table<'static> {
+        Table::builder()
+            .col("row", self.row.clone())
+            .col("start", self.start.clone())
+            .col("stop", self.stop.clone())
+            .col("status", self.status.clone())
+            .col("episode", self.episode.clone())
+            .col("ends_at_cut", self.ends_at_cut.clone())
+            .build()
+            .expect("the columns have one length and distinct names")
+    }
+
     /// The number of pieces.
     #[must_use]
     pub fn len(&self) -> usize {

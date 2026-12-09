@@ -180,6 +180,7 @@ impl<'t> Bound<'t> {
 pub(crate) struct Kept<'t> {
     missing: Missing,
     selected: Option<Table<'t>>,
+    rows: Option<Vec<usize>>,
     counts: Option<Vec<u32>>,
     dropped: usize,
 }
@@ -196,6 +197,7 @@ impl<'t> Kept<'t> {
         let mut kept = Self {
             missing,
             selected: None,
+            rows: None,
             counts: None,
             dropped: 0,
         };
@@ -213,8 +215,28 @@ impl<'t> Kept<'t> {
         if kept.dropped > 0 {
             kept.selected = Some(data.select(&rows)?);
             kept.counts = counts.map(|counts| rows.iter().map(|&row| counts[row]).collect());
+            kept.rows = Some(rows);
         }
         Ok(kept)
+    }
+
+    /// The row of the whole table that row `i` of the kept table is.
+    pub(crate) fn source_row(&self, i: usize) -> usize {
+        self.rows.as_ref().map_or(i, |rows| rows[i])
+    }
+
+    /// `rows`, positions in the kept table, as rows of the whole table.
+    pub(crate) fn to_source(&self, rows: &mut [u32]) {
+        if let Some(kept) = &self.rows {
+            for row in rows {
+                *row = u32::try_from(kept[*row as usize]).unwrap_or(u32::MAX);
+            }
+        }
+    }
+
+    /// The number of rows left out.
+    pub(crate) const fn dropped(&self) -> usize {
+        self.dropped
     }
 
     /// The table to bind: `data`, or its kept rows when a row was left out.
