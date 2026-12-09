@@ -1,55 +1,55 @@
 //! The hypergeometric distribution, and Fisher's noncentral hypergeometric
 //! distribution.
 //!
-//! `X` is the number of successes among `k` items drawn without replacement
-//! from an urn of `m` successes and `n` failures, R's `dhyper(x, m, n, k)`.
-//! Its support is `max(0, k - n) <= x <= min(k, m)`.
+//! $X$ is the number of successes among $k$ items drawn without replacement
+//! from an urn of $m$ successes and $n$ failures, R's `dhyper(x, m, n, k)`.
+//! Its support is $\max(0, k - n) \le x \le \min(k, m)$.
 //!
 //! # Algorithm
 //!
 //! The point probability is Loader's \[1\] product of three binomial point
-//! probabilities at the common `p = k / (m + n)`,
+//! probabilities at the common $p = k / (m + n)$,
 //!
-//! ```text
-//! P(X = x) = b(x; m, p) b(k - x; n, p) / b(k; m + n, p),
-//! ```
+//! $$
+//! \Pr(X = x) = \frac{b(x; m, p) \thinspace b(k - x; n, p)}{b(k; m + n, p)},
+//! $$
 //!
 //! each from the saddle-point form of `binomial::pmf`, which keeps its
 //! relative accuracy where the binomial coefficients overflow. The terms of
 //! the support satisfy
 //!
-//! ```text
-//! P(X = j - 1) / P(X = j) = j (n - k + j) / ((m - j + 1) (k - j + 1)),
-//! ```
+//! $$
+//! r_j = \frac{\Pr(X = j - 1)}{\Pr(X = j)} = \frac{j (n - k + j)}{(m - j + 1)(k - j + 1)},
+//! $$
 //!
-//! so the lower tail is `P(X <= x) = P(X = x) (1 + r_x + r_x r_{x-1} + ...)`,
+//! so the lower tail is $\Pr(X \le x) = \Pr(X = x) (1 + r_x + r_x r_{x-1} + \dots)$,
 //! summed down the support until a term falls below machine epsilon times
-//! the sum. When `x` is above the mean `k m / (m + n)` the series would be
+//! the sum. When $x$ is above the mean $k m / (m + n)$ the series would be
 //! long and its tail is the complement, so the upper tail is formed instead
-//! as the lower tail of the failures drawn: `P(X > x) = P(Y <= k - x - 1)`
-//! for `Y = k - X`, hypergeometric with `m` and `n` exchanged. Each tail is
+//! as the lower tail of the failures drawn: $\Pr(X > x) = \Pr(Y \le k - x - 1)$
+//! for $Y = k - X$, hypergeometric with $m$ and $n$ exchanged. Each tail is
 //! then accurate to a few units in the last place of the point probability,
 //! and the other is its complement. This is the method of R's `phyper`.
 //!
-//! The quantile is the smallest `x` of the support with
-//! `P(X <= x) >= q (1 - 1000 eps)`, R's rule for `qhyper`, found by doubling
+//! The quantile is the smallest $x$ of the support with
+//! $\Pr(X \le x) \ge q (1 - 1000 \epsilon)$, R's rule for `qhyper`, found by doubling
 //! steps and bisection over the support; [`isf`] compares the upper tail
-//! with `q (1 + 1000 eps)` in the same way.
+//! with $q (1 + 1000 \epsilon)$ in the same way.
 //!
-//! Fisher's noncentral hypergeometric distribution with odds ratio `ψ`
-//! weights each point of the support by `ψ^x`:
+//! Fisher's noncentral hypergeometric distribution with odds ratio $\psi$
+//! weights each point of the support by $\psi^x$:
 //!
-//! ```text
-//! P(X = x; ψ) = P(X = x) ψ^x / Σ_j P(X = j) ψ^j.
-//! ```
+//! $$
+//! \Pr(X = x; \psi) = \frac{\Pr(X = x) \thinspace \psi^x}{\sum_j \Pr(X = j) \thinspace \psi^j}.
+//! $$
 //!
 //! [`Noncentral`] is the [`Tilted`] distribution with the logarithms of the
-//! central probabilities as its base weights and `ln ψ` as its slope, which
-//! forms these weights as `exp(ln P(X = x) + x ln ψ - c)`, with `c` the
-//! largest exponent, so that neither a large support nor an extreme `ψ`
+//! central probabilities as its base weights and $\log \psi$ as its slope, which
+//! forms these weights as $\exp(\log \Pr(X = x) + x \log \psi - c)$, with $c$ the
+//! largest exponent, so that neither a large support nor an extreme $\psi$
 //! overflows, and adds them in the order of the support. It is the
 //! distribution of the exposed cases of a 2 x 2 table given its margins
-//! when the odds ratio is `ψ`, which Fisher's exact test and the conditional
+//! when the odds ratio is $\psi$, which Fisher's exact test and the conditional
 //! maximum likelihood estimate of the odds ratio rest on \[2\].
 //!
 //! # References
@@ -71,14 +71,14 @@ use super::discrete::{dbinom, floor_count, ln_dbinom, smallest_count, support_po
 use super::tilted::Tilted;
 use crate::Error;
 
-/// The relative amount by which `q` is lowered (raised for an upper tail)
-/// before a quantile compares a tail with it, R's `1 - 1000 eps` in
-/// `qhyper`, so that a `q` computed as `P(X <= x)` by any order of summation
-/// still gives `x`.
+/// The relative amount by which $q$ is lowered (raised for an upper tail)
+/// before a quantile compares a tail with it, R's $1 - 1000 \epsilon$ in
+/// `qhyper`, so that a $q$ computed as $\Pr(X \le x)$ by any order of summation
+/// still gives $x$.
 const QUANTILE_FUZZ: f64 = 1000.0 * f64::EPSILON;
 
-/// Whether `m`, `n` and `k` are a hypergeometric distribution: three
-/// non-negative integers with `k <= m + n`.
+/// Whether $m$, $n$ and $k$ are a hypergeometric distribution: three
+/// non-negative integers with $k \le m + n$.
 fn valid(m: f64, n: f64, k: f64) -> bool {
     [m, n, k]
         .iter()
@@ -86,12 +86,12 @@ fn valid(m: f64, n: f64, k: f64) -> bool {
         && k <= m + n
 }
 
-/// The support `(max(0, k - n), min(k, m))`.
+/// The support $(\max(0, k - n), \min(k, m))$.
 fn support(m: f64, n: f64, k: f64) -> (f64, f64) {
     ((k - n).max(0.0), k.min(m))
 }
 
-/// `P(X = x)` for `x` in the support, by Loader's product.
+/// $\Pr(X = x)$ for $x$ in the support, by Loader's product.
 fn point(x: f64, m: f64, n: f64, k: f64) -> f64 {
     let total = m + n;
     if total == 0.0 {
@@ -101,7 +101,7 @@ fn point(x: f64, m: f64, n: f64, k: f64) -> f64 {
     dbinom(x, m, p) * dbinom(k - x, n, p) / dbinom(k, total, p)
 }
 
-/// `ln P(X = x)` for `x` in the support.
+/// $\log \Pr(X = x)$ for $x$ in the support.
 fn ln_point(x: f64, m: f64, n: f64, k: f64) -> f64 {
     let total = m + n;
     if total == 0.0 {
@@ -111,7 +111,7 @@ fn ln_point(x: f64, m: f64, n: f64, k: f64) -> f64 {
     ln_dbinom(x, m, p) + ln_dbinom(k - x, n, p) - ln_dbinom(k, total, p)
 }
 
-/// `P(X <= x) / P(X = x)` for an integer `x` in the support: the series of
+/// $\Pr(X \le x) / \Pr(X = x)$ for an integer $x$ in the support: the series of
 /// the module documentation, summed down until a term is below machine
 /// epsilon times the sum.
 fn lower_ratio(x: f64, m: f64, n: f64, k: f64) -> f64 {
@@ -125,7 +125,7 @@ fn lower_ratio(x: f64, m: f64, n: f64, k: f64) -> f64 {
     sum
 }
 
-/// `(P(X <= x), P(X > x))` for an integer `x`, each tail formed directly on
+/// $(\Pr(X \le x), \Pr(X > x))$ for an integer $x$, each tail formed directly on
 /// the side of the mean where the series is short.
 fn tails(x: f64, m: f64, n: f64, k: f64) -> (f64, f64) {
     let (lo, hi) = support(m, n, k);
@@ -146,12 +146,12 @@ fn tails(x: f64, m: f64, n: f64, k: f64) -> (f64, f64) {
     }
 }
 
-/// `P(X = x)` for `X` hypergeometric with `m` successes, `n` failures and
-/// `k` draws, R's `dhyper(x, m, n, k)`.
+/// $\Pr(X = x)$ for $X$ hypergeometric with $m$ successes, $n$ failures and
+/// $k$ draws, R's `dhyper(x, m, n, k)`.
 ///
-/// 0 for an `x` outside the support or not an integer. NaN when an argument
-/// is NaN or `m`, `n` and `k` are not non-negative integers with
-/// `k <= m + n`.
+/// 0 for an $x$ outside the support or not an integer. NaN when an argument
+/// is NaN or $m$, $n$ and $k$ are not non-negative integers with
+/// $k \le m + n$.
 #[must_use]
 pub fn pmf(x: f64, m: f64, n: f64, k: f64) -> f64 {
     if x.is_nan() || !valid(m, n, k) {
@@ -164,7 +164,7 @@ pub fn pmf(x: f64, m: f64, n: f64, k: f64) -> f64 {
     }
 }
 
-/// `ln P(X = x)`, R's `dhyper(x, m, n, k, log = TRUE)`, finite where
+/// $\log \Pr(X = x)$, R's `dhyper(x, m, n, k, log = TRUE)`, finite where
 /// [`pmf`] underflows. `-inf` where [`pmf`] is 0; NaN as for [`pmf`].
 #[must_use]
 pub fn ln_pmf(x: f64, m: f64, n: f64, k: f64) -> f64 {
@@ -178,8 +178,8 @@ pub fn ln_pmf(x: f64, m: f64, n: f64, k: f64) -> f64 {
     }
 }
 
-/// `P(X <= x)`, R's `phyper(x, m, n, k)`, with `x` taken down to an integer
-/// as R takes it, `floor(x + 1e-7)`. NaN as for [`pmf`].
+/// $\Pr(X \le x)$, R's `phyper(x, m, n, k)`, with $x$ taken down to an integer
+/// as R takes it, $\lfloor x + 10^{-7} \rfloor$. NaN as for [`pmf`].
 #[must_use]
 pub fn cdf(x: f64, m: f64, n: f64, k: f64) -> f64 {
     if x.is_nan() || !valid(m, n, k) {
@@ -188,7 +188,7 @@ pub fn cdf(x: f64, m: f64, n: f64, k: f64) -> f64 {
     tails(floor_count(x), m, n, k).0
 }
 
-/// `P(X > x)`, R's `phyper(x, m, n, k, lower.tail = FALSE)`, computed
+/// $\Pr(X > x)$, R's `phyper(x, m, n, k, lower.tail = FALSE)`, computed
 /// directly when it is the smaller tail. NaN as for [`pmf`].
 #[must_use]
 pub fn sf(x: f64, m: f64, n: f64, k: f64) -> f64 {
@@ -198,10 +198,10 @@ pub fn sf(x: f64, m: f64, n: f64, k: f64) -> f64 {
     tails(floor_count(x), m, n, k).1
 }
 
-/// The `q` quantile, R's `qhyper(q, m, n, k)`: the smallest `x` of the
-/// support with `P(X <= x) >= q (1 - 1000 eps)`, the bottom of the support
-/// at `q = 0` and the top at `q = 1`. NaN for `q` outside
-/// `[0, 1]` or `m`, `n` and `k` as for [`pmf`].
+/// The $q$ quantile, R's `qhyper(q, m, n, k)`: the smallest $x$ of the
+/// support with $\Pr(X \le x) \ge q (1 - 1000 \epsilon)$, the bottom of the support
+/// at $q = 0$ and the top at $q = 1$. NaN for $q$ outside
+/// $[0, 1]$ or $m$, $n$ and $k$ as for [`pmf`].
 #[must_use]
 pub fn quantile(q: f64, m: f64, n: f64, k: f64) -> f64 {
     if !(valid(m, n, k) && (0.0..=1.0).contains(&q)) {
@@ -221,10 +221,10 @@ pub fn quantile(q: f64, m: f64, n: f64, k: f64) -> f64 {
 }
 
 /// The upper-tail quantile, R's `qhyper(q, m, n, k, lower.tail = FALSE)`:
-/// the smallest `x` of the support with `P(X > x) <= q (1 + 1000 eps)`,
+/// the smallest $x$ of the support with $\Pr(X > x) \le q (1 + 1000 \epsilon)$,
 /// from the upper tail formed directly, so that an upper tail below
-/// `1e-13`, which R's `1 - q` loses, still has its quantile; the top of the support at `q = 0`
-/// and the bottom at `q = 1`. NaN as for [`quantile`].
+/// $10^{-13}$, which R's $1 - q$ loses, still has its quantile; the top of the support at $q = 0$
+/// and the bottom at $q = 1$. NaN as for [`quantile`].
 #[must_use]
 pub fn isf(q: f64, m: f64, n: f64, k: f64) -> f64 {
     if !(valid(m, n, k) && (0.0..=1.0).contains(&q)) {
@@ -243,7 +243,7 @@ pub fn isf(q: f64, m: f64, n: f64, k: f64) -> f64 {
     })
 }
 
-/// The start of a quantile search: the mean plus `q - 1/2` standard
+/// The start of a quantile search: the mean plus $2 (q - 1/2)$ standard
 /// deviations, a cheap guess the search corrects by doubling steps.
 fn start(q: f64, m: f64, n: f64, k: f64) -> f64 {
     let total = m + n;
@@ -255,8 +255,8 @@ fn start(q: f64, m: f64, n: f64, k: f64) -> f64 {
     mean + (q - 0.5) * 2.0 * variance.sqrt()
 }
 
-/// The hypergeometric distribution of the successes among `k` items drawn
-/// without replacement from `m` successes and `n` failures.
+/// The hypergeometric distribution of the successes among $k$ items drawn
+/// without replacement from $m$ successes and $n$ failures.
 ///
 /// ```
 /// use epistat_stats::dist::Hypergeometric;
@@ -275,7 +275,7 @@ pub struct Hypergeometric {
     k: f64,
 }
 
-/// The largest count, `2^53`, below which every count is an exact `f64`.
+/// The largest count, $2^{53}$, below which every count is an exact `f64`.
 const MAX_COUNT: u64 = 1 << 53;
 
 /// `value` is at most [`MAX_COUNT`], as an `f64`.
@@ -297,12 +297,12 @@ fn count(what: &'static str, value: u64) -> Result<f64, Error> {
 
 impl Hypergeometric {
     /// The distribution of the successes among `draws` items drawn from
-    /// `successes` successes and `failures` failures, R's `m`, `n` and `k`.
+    /// `successes` successes and `failures` failures, R's $m$, $n$ and $k$.
     ///
     /// # Errors
     ///
     /// [`Error::Input`] when `draws` exceeds `successes + failures` or a
-    /// count is above `2^53`.
+    /// count is above $2^{53}$.
     pub fn new(successes: u64, failures: u64, draws: u64) -> Result<Self, Error> {
         let m = count("successes", successes)?;
         let n = count("failures", failures)?;
@@ -319,32 +319,32 @@ impl Hypergeometric {
         Ok(Self { m, n, k })
     }
 
-    /// The successes in the urn, R's `m`.
+    /// The successes in the urn, R's $m$.
     #[must_use]
     pub const fn successes(&self) -> f64 {
         self.m
     }
 
-    /// The failures in the urn, R's `n`.
+    /// The failures in the urn, R's $n$.
     #[must_use]
     pub const fn failures(&self) -> f64 {
         self.n
     }
 
-    /// The items drawn, R's `k`.
+    /// The items drawn, R's $k$.
     #[must_use]
     pub const fn draws(&self) -> f64 {
         self.k
     }
 
     /// The smallest and the largest value of the support,
-    /// `max(0, k - n)` and `min(k, m)`.
+    /// $\max(0, k - n)$ and $\min(k, m)$.
     #[must_use]
     pub fn support(&self) -> (f64, f64) {
         support(self.m, self.n, self.k)
     }
 
-    /// The mean, `k m / (m + n)`, 0 for an empty urn.
+    /// The mean, $k m / (m + n)$, 0 for an empty urn.
     #[must_use]
     pub fn mean(&self) -> f64 {
         let total = self.m + self.n;
@@ -355,49 +355,49 @@ impl Hypergeometric {
         }
     }
 
-    /// `P(X = x)`, R's `dhyper(x, m, n, k)`.
+    /// $\Pr(X = x)$, R's `dhyper(x, m, n, k)`.
     #[must_use]
     pub fn pmf(&self, x: f64) -> f64 {
         pmf(x, self.m, self.n, self.k)
     }
 
-    /// `ln P(X = x)`, finite where [`Hypergeometric::pmf`] underflows.
+    /// $\log \Pr(X = x)$, finite where [`Hypergeometric::pmf`] underflows.
     #[must_use]
     pub fn ln_pmf(&self, x: f64) -> f64 {
         ln_pmf(x, self.m, self.n, self.k)
     }
 
-    /// `P(X <= x)`.
+    /// $\Pr(X \le x)$.
     #[must_use]
     pub fn cdf(&self, x: f64) -> f64 {
         cdf(x, self.m, self.n, self.k)
     }
 
-    /// `P(X > x)`, computed directly when it is the smaller tail.
+    /// $\Pr(X > x)$, computed directly when it is the smaller tail.
     #[must_use]
     pub fn sf(&self, x: f64) -> f64 {
         sf(x, self.m, self.n, self.k)
     }
 
-    /// `ln P(X <= x)`, the log of [`Hypergeometric::cdf`].
+    /// $\log \Pr(X \le x)$, the log of [`Hypergeometric::cdf`].
     #[must_use]
     pub fn ln_cdf(&self, x: f64) -> f64 {
         self.cdf(x).ln()
     }
 
-    /// `ln P(X > x)`, the log of [`Hypergeometric::sf`].
+    /// $\log \Pr(X > x)$, the log of [`Hypergeometric::sf`].
     #[must_use]
     pub fn ln_sf(&self, x: f64) -> f64 {
         self.sf(x).ln()
     }
 
-    /// The smallest `x` with `P(X <= x) >= q`, R's `qhyper(q, m, n, k)`.
+    /// The smallest $x$ with $\Pr(X \le x) \ge q$, R's `qhyper(q, m, n, k)`.
     #[must_use]
     pub fn quantile(&self, q: f64) -> f64 {
         quantile(q, self.m, self.n, self.k)
     }
 
-    /// The smallest `x` with `P(X > x) <= q`, R's
+    /// The smallest $x$ with $\Pr(X > x) \le q$, R's
     /// `qhyper(q, m, n, k, lower.tail = FALSE)`.
     #[must_use]
     pub fn isf(&self, q: f64) -> f64 {
@@ -429,12 +429,12 @@ impl Hypergeometric {
 }
 
 /// Fisher's noncentral hypergeometric distribution: the hypergeometric
-/// distribution with each point `x` of the support weighted by `ψ^x`, for an
-/// odds ratio `ψ`. At `ψ = 0` all its mass is on the smallest point of the
-/// support and at `ψ = inf` on the largest.
+/// distribution with each point $x$ of the support weighted by $\psi^x$, for an
+/// odds ratio $\psi$. At $\psi = 0$ all its mass is on the smallest point of the
+/// support and at $\psi = \infty$ on the largest.
 ///
 /// The probabilities of the whole support are formed when it is built, in
-/// `O(k)` operations, and the methods read them.
+/// $O(k)$ operations, and the methods read them.
 ///
 /// ```
 /// use epistat_stats::dist::Hypergeometric;
@@ -512,7 +512,7 @@ impl Noncentral {
         &self.tilted
     }
 
-    /// The odds ratio `ψ`.
+    /// The odds ratio $\psi$.
     #[must_use]
     pub const fn odds_ratio(&self) -> f64 {
         self.odds_ratio
@@ -530,29 +530,29 @@ impl Noncentral {
         self.tilted.probabilities()
     }
 
-    /// `P(X = x; ψ)`, 0 outside the support or for an `x` that is not an
-    /// integer, NaN for a NaN `x`.
+    /// $\Pr(X = x; \psi)$, 0 outside the support or for an $x$ that is not an
+    /// integer, NaN for a NaN $x$.
     #[must_use]
     pub fn pmf(&self, x: f64) -> f64 {
         self.tilted.pmf(x)
     }
 
-    /// `P(X <= x; ψ)`, the point probabilities summed upward from the
-    /// bottom of the support, with `x` taken down to an integer as
-    /// `floor(x + 1e-7)`.
+    /// $\Pr(X \le x; \psi)$, the point probabilities summed upward from the
+    /// bottom of the support, with $x$ taken down to an integer as
+    /// $\lfloor x + 10^{-7} \rfloor$.
     #[must_use]
     pub fn cdf(&self, x: f64) -> f64 {
         self.tilted.cdf(x)
     }
 
-    /// `P(X > x; ψ)`, the point probabilities above `x` summed upward,
+    /// $\Pr(X > x; \psi)$, the point probabilities above $x$ summed upward,
     /// formed directly rather than as `1 - cdf`.
     #[must_use]
     pub fn sf(&self, x: f64) -> f64 {
         self.tilted.sf(x)
     }
 
-    /// The mean, `Σ x P(X = x; ψ)`.
+    /// The mean, $\sum_x x \Pr(X = x; \psi)$.
     #[must_use]
     pub fn mean(&self) -> f64 {
         self.tilted.mean()
