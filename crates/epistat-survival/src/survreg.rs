@@ -6,43 +6,46 @@
 //!
 //! # The model
 //!
-//! For a time `T`, possibly transformed to `Y = ln T`, row `i` has
+//! The estimand is the vector $\beta$ of the location, and the scale $\sigma$ of
+//! each stratum. For a time $T$, possibly transformed to $Y = \log T$, row $i$
+//! has
 //!
-//! ```text
-//! Y_i = x_i' beta + sigma_s(i) W_i,
-//! ```
+//! $$
+//! Y_i = x_i^\top \beta + \sigma_{s(i)} W_i,
+//! $$
 //!
-//! where `W` has a standard distribution, `x_i` is the row of the design
+//! where $W$ has a standard distribution, $x_i$ is the row of the design
 //! matrix the caller passes (an intercept column is the caller's to include)
-//! and `sigma_s` is the scale of the stratum of the row. The distributions are
+//! and $\sigma_{s(i)}$ is the scale of the stratum $s(i)$ of the row. The distributions are
 //!
-//! | [`Distribution`] | `W` | transformed |
+//! | [`Distribution`] | $W$ | transformed |
 //! |---|---|---|
-//! | `Weibull` | minimum extreme value | `ln T` |
-//! | `Exponential` | minimum extreme value, `sigma = 1` | `ln T` |
-//! | `Rayleigh` | minimum extreme value, `sigma = 1/2` | `ln T` |
+//! | `Weibull` | minimum extreme value | $\log T$ |
+//! | `Exponential` | minimum extreme value, $\sigma = 1$ | $\log T$ |
+//! | `Rayleigh` | minimum extreme value, $\sigma = 1/2$ | $\log T$ |
 //! | `ExtremeValue` | minimum extreme value | no |
-//! | `LogNormal` | normal | `ln T` |
+//! | `LogNormal` | normal | $\log T$ |
 //! | `Gaussian` | normal | no |
-//! | `LogLogistic` | logistic | `ln T` |
+//! | `LogLogistic` | logistic | $\log T$ |
 //! | `StudentT` | Student t with `df` degrees of freedom | no |
 //! | `Logistic` | logistic | no |
 //!
-//! With density `f`, distribution function `F` and `S = 1 - F` of `W`,
-//! `z = (y - x'beta) / sigma`, a row contributes
+//! With density $f$, distribution function $F$ and $S = 1 - F$ of $W$, and
+//! $z = (y - x^\top\beta) / \sigma$, a row contributes
 //!
-//! ```text
-//! exact           ln f(z) - ln sigma
-//! right-censored  ln S(z)
-//! left-censored   ln F(z)
-//! interval (a, b] ln [ S(z_a) - S(z_b) ]
-//! ```
+//! | Observation | Contribution |
+//! |---|---|
+//! | exact | $\log f(z) - \log\sigma$ |
+//! | right-censored | $\log S(z)$ |
+//! | left-censored | $\log F(z)$ |
+//! | interval $(a, b]$ | $\log\bigl[S(z_a) - S(z_b)\bigr]$ |
 //!
-//! multiplied by its case weight. For a transformed distribution the density
-//! is that of `T`, so the log likelihood of an exact time carries the Jacobian
-//! `-ln t`, as `survreg`'s does and as a likelihood for `T` must, which makes
+//! multiplied by its case weight, with $z_a$ and $z_b$ the values of $z$ at $a$
+//! and $b$. For a transformed distribution the density
+//! is that of $T$, so the log likelihood of an exact time carries the Jacobian
+//! $-\log t$, as `survreg`'s does and as a likelihood for `T` must, which makes
 //! log likelihoods comparable between a Weibull and a Gaussian fit to the
-//! same times. The derivatives of a row in `eta = x'beta` and `ln sigma` are
+//! same times. The derivatives of a row in $\eta = x^\top\beta$ and $\log\sigma$ are
 //! in the `dist` module's documentation for the code and in Lawless \[1\] for the
 //! formulas.
 //!
@@ -51,9 +54,9 @@
 //! [`fit`] reads a [`SurvData`] holding either follow-up data with a binary
 //! status and no entry time (right-censored times, status 1 an event) or an
 //! [`IntervalSurv`](crate::IntervalSurv) outcome. Left-censored data are
-//! interval data with a `-inf` lower bound. Rows of weight 0 are left out, and
+//! interval data with a $-\infty$ lower bound. Rows of weight 0 are left out, and
 //! `n_rows` of the result counts every row of the data. The strata of the data
-//! are the strata of the scale, one `ln sigma` each, labelled by their dense
+//! are the strata of the scale, one $\log\sigma$ each, labelled by their dense
 //! code; [`SurvData::stratum_levels`] gives the caller's codes. Delayed entry
 //! (start times) and several event codes are refused.
 //!
@@ -73,7 +76,7 @@
 //!
 //! # Maximum likelihood
 //!
-//! The parameters are `beta` and, unless the scale is fixed, `ln sigma_s` for
+//! The parameters are $\beta$ and, unless the scale is fixed, $\log\sigma_s$ for
 //! each stratum. The iteration is `survreg`'s own, so that the iterations and
 //! not only the limit can be compared with R's:
 //!
@@ -85,16 +88,19 @@
 //!    midpoint of an interval): a location and a scale by moments,
 //!    refined for the intercept alone by Newton iteration with at most 20
 //!    trial points, and for `beta` by one weighted least-squares step on the
-//!    working response `eta - g_eta / g_ee` at the times.
-//! 3. Newton-Raphson on the log likelihood `l`, with the observed information
-//!    `I = -d^2 l` and the score `u`. A trial point is the last accepted point
-//!    plus `I^-1 u`. The fit has converged when, at a trial point that was not
-//!    a halving, `|1 - l_last / l| <= 1e-9` or `|l_last - l| <= 1e-9`
-//!    (`rel.tolerance`). When `l` falls, or a value is not finite, the trial
+//!    working response $\eta - g_\eta / g_{\eta\eta}$ at the times.
+//! 3. Newton-Raphson on the log likelihood $l$, with the score
+//!    $u = \partial l / \partial\theta$ and the observed information
+//!    $I = -\partial^2 l / \partial\theta\partial\theta^\top$ over the parameters
+//!    $\theta$. A trial point is the last accepted point
+//!    plus $I^{-1} u$. The fit has converged when, at a trial point that was not
+//!    a halving, $\lvert 1 - l_\text{last} / l \rvert \le 10^{-9}$ or
+//!    $\lvert l_\text{last} - l \rvert \le 10^{-9}$
+//!    (`rel.tolerance`). When $l$ falls, or a value is not finite, the trial
 //!    moves a third of the way back, and the first time any log scale that has
 //!    fallen by more than 1.1 is put back to 1.1 below the accepted value.
 //!    After 30 trial points (`maxiter`) the fit stops unconverged.
-//! 4. `I` is factorised as `L D L'`. A pivot below `1e-10` (`toler.chol`) of the
+//! 4. $I$ is factorised as $LDL^\top$. A pivot below `1e-10` (`toler.chol`) of the
 //!    largest diagonal element is zero, and its column is aliased: its
 //!    coefficient and its row and column of the variance are `None`. When
 //!    a pivot is clearly negative the step is taken from the outer product of
@@ -112,14 +118,14 @@
 //! accepted point and the variance of that point inside the error, unless
 //! the [`policy`](Survreg::policy) accepts it.
 //!
-//! The variance is the inverse of the observed information at the estimate,
-//! over the coefficients and then the log scales. It is `None` entirely when
+//! The variance is the inverse $I^{-1}$ of the observed information at the
+//! estimate, over the coefficients and then the log scales. It is `None` entirely when
 //! the information is not positive semi-definite there.
 //!
 //! # Offsets
 //!
 //! The offset of the data gives each row a term added to its linear
-//! predictor, `eta = x'beta + o`, on the scale of the model, as `offset()` in
+//! predictor, $\eta = x^\top\beta + o$, on the scale of the model, as `offset()` in
 //! a `survreg` formula does. The null model, the starting values, the
 //! iteration, the linear predictors of the fit and with them every residual
 //! use it. A prediction for new rows takes its offsets from
@@ -130,19 +136,24 @@
 //! [`Distribution::StudentT`] is a Student t error on `T` itself, with the
 //! degrees of freedom of [`Survreg::df`], which must exceed 2 so that
 //! the variance of the error exists (the starting scale divides the variance
-//! of the times by `nu / (nu - 2)`). `survreg` has the default 4; here there is
+//! of the times by $\nu / (\nu - 2)$). `survreg` has the default 4; here there is
 //! none. The distribution function is a regularised incomplete beta function by
 //! its continued fraction, and the quantile its root.
 //!
 //! # The robust variance
 //!
-//! [`SurvregFit::robust_covariance`] is `sum over clusters of s_g s_g'`, where
-//! `s_g` is the sum over the rows of the cluster of `w_i u_i' V`, `u_i` the
-//! score of row `i` for the coefficients and log scales and `V` the
-//! model-based variance. Without clusters each row is its own. These are the
+//! [`SurvregFit::robust_covariance`] is
+//!
+//! $$
+//! \hat V_R = \sum_g s_g s_g^\top, \qquad s_g = \sum_{i \in g} w_i V u_i,
+//! $$
+//!
+//! where $g$ runs over the clusters, $u_i$ is the
+//! score of row $i$ for the coefficients and log scales, $w_i$ its case weight
+//! and $V$ the model-based variance. Without clusters each row is its own. These are the
 //! weighted dfbeta residuals summed by cluster, `crossprod(dfbeta)` of
 //! `survreg`, with no small-sample factor. `epistat-inference`'s clustered
-//! covariance multiplies by `G / (G - 1)` and divides by `n^2`, and its
+//! covariance multiplies by $G / (G - 1)$ and divides by $n^2$, and its
 //! sandwich solves with the information, which `survreg` does not, so neither
 //! is used. It is the default variance of [`Tidy::tidy`](epistat_core::Tidy::tidy) with a cluster role,
 //! as `survreg` with `cluster()` reports it, and is asked for without one by
@@ -172,13 +183,13 @@
 //!   fitted data it is part of all three. Here an offset given is used in all
 //!   of them.
 //! - The standard error of a term from `predict.survreg` is
-//!   `(x * beta) V (x * beta)'`, with the coefficients inside, which depends on
-//!   the units of the covariate. The delta method gives `x V x'`, which is
-//!   used here.
+//!   $(x \odot \beta) V (x \odot \beta)^\top$, with the coefficients inside, which
+//!   depends on the units of the covariate. The delta method gives
+//!   $x V x^\top$, which is used here.
 //! - The deviance function of the t distribution is wrong for an
 //!   interval-censored row: the log of a negative number as the saturated log
 //!   likelihood, and a centre that averages the status column in. The
-//!   saturated log likelihood is `log(2 F(width / 2) - 1)` and the centre the
+//!   saturated log likelihood is $\log\bigl(2 F(\text{width} / 2) - 1\bigr)$ and the centre the
 //!   midpoint here.
 //! - The aliased columns of the dfbeta residuals are 0 in `survreg` and `None`
 //!   here.
@@ -256,24 +267,24 @@ use crate::surv::{Followup, IntervalCensored, IntervalKind, Outcome, OutcomeKind
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 #[non_exhaustive]
 pub enum Distribution {
-    /// Weibull: minimum extreme value on `ln T`. The default.
+    /// Weibull: minimum extreme value on $\log T$. The default.
     #[default]
     Weibull,
     /// Exponential: the Weibull with the scale fixed at 1.
     Exponential,
-    /// Rayleigh: the Weibull with the scale fixed at 1/2.
+    /// Rayleigh: the Weibull with the scale fixed at $1/2$.
     Rayleigh,
-    /// Minimum extreme value on `T` itself.
+    /// Minimum extreme value on $T$ itself.
     ExtremeValue,
-    /// Normal on `T` itself.
+    /// Normal on $T$ itself.
     Gaussian,
-    /// Logistic on `T` itself.
+    /// Logistic on $T$ itself.
     Logistic,
-    /// Normal on `ln T`.
+    /// Normal on $\log T$.
     LogNormal,
-    /// Logistic on `ln T`.
+    /// Logistic on $\log T$.
     LogLogistic,
-    /// Student t on `T` itself, with the degrees of freedom of
+    /// Student t on $T$ itself, with the degrees of freedom of
     /// [`Survreg::df`], which must exceed 2.
     StudentT,
 }
@@ -290,7 +301,7 @@ impl Distribution {
         }
     }
 
-    /// Whether the model is for `ln T`.
+    /// Whether the model is for $\log T$.
     #[must_use]
     pub fn is_log(self) -> bool {
         !matches!(
@@ -657,7 +668,7 @@ impl SurvregFit {
     }
 
     /// The variance matrix over the coefficients and, when the scale is
-    /// estimated, the log scales, `q` by `q` with `q` the number of
+    /// estimated, the log scales, $q \times q$ with $q$ the number of
     /// coefficients plus the number of estimated log scales. `None` in the row
     /// and column of an aliased coefficient, and in every entry when the
     /// information matrix at the estimate is not positive semi-definite.
@@ -710,7 +721,7 @@ impl SurvregFit {
         self.rank
     }
 
-    /// The linear predictor `x'beta` plus the offset of every row of the
+    /// The linear predictor $x^\top\hat\beta$ plus the offset of every row of the
     /// data, rows of weight 0 included. Aliased columns are left out.
     #[must_use]
     pub fn linear_predictors(&self) -> &[f64] {
@@ -757,7 +768,7 @@ impl SurvregFit {
 }
 
 impl SurvregFit {
-    /// The scale of each stratum, `exp(log_scale)`.
+    /// The scale of each stratum, $\exp(\log\sigma)$ of its log scale.
     #[must_use]
     pub fn scale(&self) -> Vec<f64> {
         self.log_scale.iter().map(|ls| ls.exp()).collect()
