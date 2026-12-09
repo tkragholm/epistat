@@ -696,6 +696,11 @@ epistat_core::spec! {
             /// weights by default, or the weights taken as known.
             variance / get_variance: WeightVariance = WeightVariance::Estimated, r _;
             /// The order in which the cluster role numbers its labels.
+            /// What a null in a column a role or term reads does: refused by
+            /// default. [`Missing::DropRows`] is refused as well, because
+            /// the weights are fitted to fixed rows: the rows to leave out
+            /// are chosen when the weights are fitted.
+            missing / get_missing: Missing = Missing::Error, r _;
             cluster_order / get_cluster_order: CodeOrder = CodeOrder::Natural, r _;
         }
         maybe {
@@ -725,6 +730,12 @@ impl GpsOutcome {
         weights: &GpsWeights,
         data: &Table<'_>,
     ) -> core::result::Result<WeightedRegression, FitError<WeightedRegression, Error>> {
+        if self.missing == Missing::DropRows {
+            return Err(Error::Unsupported {
+                what: "leaving rows out in the outcome model: the weights are fitted to fixed rows",
+            }
+            .into());
+        }
         let selected;
         let table = match weights.rows() {
             Some(rows) => {

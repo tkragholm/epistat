@@ -7,7 +7,9 @@
 //! data. A restriction or a rule that needs a function of the history is a
 //! closure and goes through [`engine::gformula`](crate::engine::gformula).
 
-use epistat_core::{Bootstrap, FitError, Level, Seed, Table};
+use epistat_core::{
+    Bootstrap, Estimator, FitError, FitPolicy, Level, Missing, Seed, Table,
+};
 
 use super::closures::{
     Action, Censoring, Competing, Covariate, GFormulaOptions, Intervention, Outcome, Restriction,
@@ -17,6 +19,7 @@ use super::table::GFormulaData;
 use super::{
     Comparison, CovariateKind, GFormulaFit, History, IntervalMethod, Otherwise, Term, WeightCutoff,
 };
+use crate::bind::Kept;
 use crate::error::{Error, Result};
 
 /// One term of a model's linear predictor, naming the columns it reads, as
@@ -580,6 +583,16 @@ epistat_core::spec! {
             /// returned: one row per simulated person and period for each
             /// strategy.
             keep_simulated / get_keep_simulated: bool = false, r "sim_data";
+            /// What the covariate, competing-event, censoring and outcome
+            /// models accept of a fit they flag: non-convergence and
+            /// separation are refused unless accepted here.
+            nuisance_policy / get_nuisance_policy: FitPolicy = FitPolicy::strict(), r _;
+            /// What a null in the person, period, baseline or covariate
+            /// columns does: refused by default, or with
+            /// [`Missing::DropRows`] its row left out and counted in the
+            /// diagnostics. A null in an outcome column is a missing
+            /// outcome either way.
+            missing / get_missing: Missing = Missing::Error, r _;
         }
         maybe {
             /// The number of persons simulated, drawn with replacement from
@@ -591,6 +604,25 @@ epistat_core::spec! {
             /// The bootstrap replicates and their root seed; none when unset.
             bootstrap / get_bootstrap: Bootstrap, r "nsamples";
         }
+    }
+}
+
+impl Estimator for GFormula {
+    type Fit = GFormulaFit;
+    type Error = Error;
+
+    fn fit(&self, data: &Table<'_>) -> core::result::Result<GFormulaFit, FitError<GFormulaFit, Error>> {
+        Self::fit(self, data)
+    }
+
+    fn fit_resampled(
+        &self,
+        _data: &Table<'_>,
+        _counts: &[u32],
+    ) -> core::result::Result<GFormulaFit, FitError<GFormulaFit, Error>> {
+        Err(FitError::Failed(Error::Unsupported {
+            what: "refitting the g-formula on a resample: the bootstrap setter resamples persons",
+        }))
     }
 }
 
@@ -614,9 +646,14 @@ impl GFormula {
         Ok(self.run(data)?)
     }
 
-    fn run(&self, table: &Table<'_>) -> Result<GFormulaFit> {
+    fn run(&self, input: &Table<'_>) -> Result<GFormulaFit> {
         let baseline: Vec<&str> = self.baseline.iter().map(String::as_str).collect();
         let names: Vec<&str> = self.covariate_models.iter().map(|c| c.name.as_str()).collect();
+        let mut read: Vec<&str> = vec![self.id.as_str(), self.period.as_str()];
+        read.extend(&baseline);
+        read.extend(&names);
+        let kept = Kept::of(input, &read, self.missing, None)?;
+        let table = kept.table(input);
         let data = GFormulaData::read(table, &self.id, &self.period, &baseline, &names)?;
         let covariates = self
             .covariate_models
@@ -640,6 +677,7 @@ impl GFormula {
             baseline_lags: self.baseline_lags,
             truncate: self.truncate,
             keep_simulated: self.keep_simulated,
+            nuisance_policy: self.nuisance_policy,
         };
         // The columns the outcome reads, held for the length of the call.
         let (event, competing, censored, values) = self.outcome_columns(&data)?;
@@ -680,6 +718,7 @@ impl GFormula {
         let mut fit = data.with_periods(|periods| {
             gformula(periods, &covariates, &outcome, &interventions, &options)
         })?;
+        fit.diagnostics = kept.record(fit.diagnostics);
         fit.spec = Some(self.clone());
         Ok(fit)
     }

@@ -1,7 +1,9 @@
 //! The closure form of the g-formula: person-period slices, models with
 //! closures for restrictions and dynamic rules, and the simulation.
 
-use epistat_core::{Acceptances, Bootstrap, Diagnostics, Interval, Level, Panel, Seed};
+use epistat_core::{
+    Acceptances, Bootstrap, Diagnostics, FitPolicy, Interval, Level, Panel, Seed,
+};
 use epistat_inference::interval::{self, Percentile};
 use epistat_rng::replicate_seed;
 use rayon::prelude::*;
@@ -266,6 +268,10 @@ pub struct GFormulaOptions {
     /// person and period for each strategy. The default is false: the memory
     /// is `strategies * simulated * periods * (variables + 6)` values.
     pub keep_simulated: bool,
+    /// What the covariate, competing-event, censoring and outcome models
+    /// accept of a fit they flag: non-convergence and separation are
+    /// refused by default.
+    pub nuisance_policy: FitPolicy,
 }
 
 impl GFormulaOptions {
@@ -284,6 +290,7 @@ impl GFormulaOptions {
             baseline_lags: false,
             truncate: true,
             keep_simulated: false,
+            nuisance_policy: FitPolicy::strict(),
         }
     }
 }
@@ -318,7 +325,7 @@ pub fn gformula(
     let prepared = prepare::prepare(data, covariates, outcome, interventions, options)?;
     let n = prepared.persons();
     let ones = vec![1.0; n];
-    let fitted = fit::fit_all(&prepared, covariates, outcome, &ones)?;
+    let fitted = fit::fit_all(&prepared, covariates, outcome, &ones, options.nuisance_policy)?;
     let point_seed = replicate_seed(options.seed, 0);
     let sources = simulate::sources(&ones, options.simulated, point_seed);
     let mut point = simulate::run(
@@ -353,7 +360,7 @@ pub fn gformula(
         ..
     } = outcome
     {
-        let model = fit::fit_censoring(&prepared, censoring, &ones)?;
+        let model = fit::fit_censoring(&prepared, censoring, &ones, options.nuisance_policy)?;
         observed = prepare::weighted_observed_risk(
             &prepared,
             event,
@@ -376,7 +383,7 @@ pub fn gformula(
         replicates: bootstrap.replicates,
         failed_replicates: failed,
         courses: point.courses.take(),
-        diagnostics: Diagnostics::new(Acceptances::none()),
+        diagnostics: Diagnostics::new(Acceptances::none().with_policy(options.nuisance_policy)),
         spec: None,
     })
 }
@@ -404,7 +411,7 @@ where
                 .into_iter()
                 .map(f64::from)
                 .collect();
-            let Ok(fitted) = fit::fit_all(prepared, covariates, outcome, &counts) else {
+            let Ok(fitted) = fit::fit_all(prepared, covariates, outcome, &counts, options.nuisance_policy) else {
                 return Ok(None);
             };
             let sources = simulate::sources(&counts, options.simulated, seed);

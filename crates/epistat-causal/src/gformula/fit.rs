@@ -1,7 +1,7 @@
 //! The covariate, competing-event and outcome models, fitted to the observed
 //! rows with each person's prior weight.
 
-use epistat_core::CaseWeights;
+use epistat_core::{CaseWeights, FitPolicy};
 use epistat_glm::engine::MultinomData;
 use epistat_glm::{Family, Glm, Link, Multinom};
 use epistat_linalg::Mat;
@@ -10,7 +10,7 @@ use super::history::{History, Term};
 use super::prepare::Prepared;
 use super::{Censoring, Covariate, CovariateKind, FittedModel, Models, Outcome, Restriction};
 use crate::error::{Error, Model, Result};
-use crate::shared::{fit_glm, glm_data, step_policy};
+use crate::shared::{fit_glm, glm_data};
 
 /// A fitted linear predictor and how it maps to a mean; for a multinomial
 /// model, `classes - 1` linear predictors one after the other in `beta`.
@@ -97,6 +97,7 @@ pub(super) fn fit_all(
     covariates: &[Covariate],
     outcome: &Outcome<'_>,
     weights: &[f64],
+    policy: FitPolicy,
 ) -> Result<Fitted> {
     let w = prepared.width;
     let fitted_covariates = covariates
@@ -116,6 +117,7 @@ pub(super) fn fit_all(
                         levels,
                         weights,
                         Model::Variable(j),
+                        policy,
                         |p, r, k| {
                             if k == 0 {
                                 return None;
@@ -135,6 +137,7 @@ pub(super) fn fit_all(
                 link,
                 weights,
                 Model::Variable(j),
+                policy,
                 |p, r, k| {
                     if k == 0 {
                         return None;
@@ -161,6 +164,7 @@ pub(super) fn fit_all(
                 Link::Logit,
                 weights,
                 Model::Outcome,
+                policy,
                 |_, r, _| {
                     let d = competing.as_ref().is_some_and(|c| c.event[r]);
                     (!d && !censored(r)).then(|| (f64::from(u8::from(event[r])), w))
@@ -176,6 +180,7 @@ pub(super) fn fit_all(
                         Link::Logit,
                         weights,
                         Model::Competing,
+                        policy,
                         |_, r, _| (!censored(r)).then(|| (f64::from(u8::from(c.event[r])), w)),
                     )
                 })
@@ -196,6 +201,7 @@ pub(super) fn fit_all(
                 link,
                 weights,
                 Model::Outcome,
+                policy,
                 |_, r, k| (k == last && !value[r].is_nan()).then(|| (value[r], w)),
             )?;
             (fitted_outcome, None)
@@ -214,6 +220,7 @@ pub(super) fn fit_censoring(
     prepared: &Prepared<'_>,
     censoring: &Censoring<'_>,
     weights: &[f64],
+    policy: FitPolicy,
 ) -> Result<Linear> {
     fit_model(
         prepared,
@@ -222,6 +229,7 @@ pub(super) fn fit_censoring(
         Link::Logit,
         weights,
         Model::Censoring,
+        policy,
         |_, r, _| Some((f64::from(u8::from(censoring.censored[r])), prepared.width)),
     )
 }
@@ -236,6 +244,7 @@ fn fit_model(
     link: Link,
     weights: &[f64],
     what: Model,
+    policy: FitPolicy,
     row: impl Fn(usize, usize, usize) -> Option<(f64, usize)>,
 ) -> Result<Linear> {
     let q = terms.len();
@@ -261,7 +270,7 @@ fn fit_model(
         return Err(Error::NoRows { model: what });
     }
     let x = Mat::from_fn(n, q, |i, j| design[i * q + j]);
-    let glm = Glm::new(family, link);
+    let glm = Glm::new(family, link).policy(policy);
     let (fit, beta) = fit_glm(&glm, &glm_data(x.as_ref(), &y, Some(&w), None, what)?, what)?;
     let rmse = (family == Family::Gaussian).then(|| {
         let (mut ss, mut total) = (0.0, 0.0);
@@ -297,6 +306,7 @@ fn fit_multinomial(
     levels: usize,
     weights: &[f64],
     what: Model,
+    policy: FitPolicy,
     row: impl Fn(usize, usize, usize) -> Option<(f64, usize)>,
 ) -> Result<Linear> {
     let q = terms.len();
@@ -328,15 +338,9 @@ fn fit_multinomial(
         .build()
         .map_err(|e| Error::fit(what, e))?;
     let fit = Multinom::new()
-        .policy(step_policy())
+        .policy(policy)
         .fit_data(&data)
         .map_err(|e| Error::fit(what, e.into_error()))?;
-    if !fit.converged() {
-        return Err(Error::SearchFailed {
-            model: what,
-            iterations: Some(fit.iterations()),
-        });
-    }
     Ok(Linear {
         beta: fit.estimates().to_vec(),
         link: Link::Logit,

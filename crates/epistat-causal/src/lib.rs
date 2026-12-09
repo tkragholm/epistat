@@ -107,6 +107,7 @@
 //! means, their difference and their ratio:
 //!
 //! ```
+//! use epistat_causal::Family;
 //! use epistat_causal::prelude::*;
 //!
 //! let n = 200;
@@ -281,11 +282,12 @@ pub use epistat_inference::Error as InferenceError;
 pub use epistat_linalg::Error as LinalgError;
 pub use epistat_linalg::design::{Factor, Knots, Spline, Terms};
 
-/// The names a first program needs: the entry modules with their inputs,
-/// options and results, and the `epistat_core` and `epistat_glm` types their
-/// signatures use.
+/// The names a first program needs: `epistat_core`'s prelude and the entry
+/// modules of this crate with their inputs, options and results.
 ///
 /// ```
+/// use epistat_causal::Family;
+/// use epistat_causal::engine::{AipwInput, ArmPredictions};
 /// use epistat_causal::prelude::*;
 ///
 /// let outcome = [1.0, 0.0, 1.0, 0.0, 1.0, 1.0];
@@ -307,32 +309,25 @@ pub mod prelude {
     pub use crate::balancing::{
         self, Cbps, CbpsFit, EntropyBalance, EntropyBalanceFit, Identification,
     };
-    pub use crate::counterfactual::{Intervention, standardise};
+    pub use crate::counterfactual::{self, standardise};
     pub use crate::gcomputation::{self, Gcomputation, GcomputationFit, RegressionForm};
     pub use crate::gformula::{self, GFormula};
-    pub use crate::ipw::{self, Ipw, IpwFit};
-    pub use crate::missing_data::{self, ResponseWeighting};
-    pub use crate::positivity::{self, EmptyCells, PropensityOverlap};
     pub use crate::gps::{self, Gps, GpsEstimand, GpsOutcome, GpsWeights};
+    pub use crate::ipw::{self, Ipw, IpwFit};
     pub use crate::iv::{self, Tsri, TwoSls, WaldIv};
     pub use crate::mediation::{
         self, ExposureLevels, MediateInterventional, MediateRegression, MediateWeighting,
         MediationModels,
     };
+    pub use crate::missing_data::{self, ResponseWeighting};
     pub use crate::msm::{self, MsmOutcome, MsmWeights};
+    pub use crate::positivity::{self, EmptyCells, PropensityOverlap};
     pub use crate::snm::{self, GEstimation, StageTerms};
     pub use crate::tmle::survival::{SurvivalTmleGlm, TmleSurvival};
-    pub use crate::weak_iv::{self, AndersonRubin, Clr};
     pub use crate::tmle::{self, Tmle, TmleFit};
-    pub use crate::{
-        Bootstrap, CaseWeights, ClusterRule, Clusters, Contrast, Estimand, Estimate, Influence,
-        Level, Seed,
-    };
-    pub use crate::engine::{self, AipwInput, ArmPredictions, GcomputationInput, GlmInput};
-    pub use crate::{PredictionRange, PropensityRule, Support, Terms};
-    pub use epistat_core::{Estimator, Fitted, Table, Tidy};
-    pub use epistat_glm::Family;
-    pub use epistat_linalg::{Mat, MatRef};
+    pub use crate::weak_iv::{self, AndersonRubin, Clr};
+    pub use crate::{PredictionRange, Support};
+    pub use epistat_core::prelude::*;
 }
 
 #[cfg(doctest)]

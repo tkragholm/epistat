@@ -93,7 +93,9 @@ use crate::superlearner::check_given;
 /// for it:
 ///
 /// ```
+/// use epistat_causal::Family;
 /// use epistat_causal::prelude::*;
+/// use epistat_linalg::Mat;
 /// use epistat_causal::crossfit::{CrossFitInput, CrossFitOptions, cross_fit};
 /// use epistat_causal::superlearner::{FoldAssignment, GlmLearner};
 ///

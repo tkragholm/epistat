@@ -167,7 +167,9 @@ impl CrossFitted {
 /// documentation describes.
 ///
 /// ```
+/// use epistat_causal::Family;
 /// use epistat_causal::prelude::*;
+/// use epistat_linalg::Mat;
 /// use epistat_causal::crossfit::{CrossFitInput, CrossFitOptions, cross_fit};
 /// use epistat_causal::superlearner::{FoldAssignment, GlmLearner, MeanLearner, SuperLearner};
 ///
