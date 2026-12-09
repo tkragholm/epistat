@@ -122,9 +122,9 @@
 
 use crate::Error;
 use crate::types::Estimand;
+use epistat_core::{FitError, Solver};
 use epistat_linalg::cholesky::{Pivot, cholesky_lower};
 use epistat_optim::Error as OptimError;
-use epistat_core::{FitError, Solver};
 use epistat_optim::branch_and_bound::{BranchAndBound, MixedBinaryProgram, Status as SolverStatus};
 use epistat_optim::min_cost_flow::MinCostFlow;
 use epistat_stats::sum::compensated;
@@ -551,9 +551,7 @@ fn solve_stratum(
     let solution = search.solve(&program).map_err(|e| match e {
         FitError::Refused(refused) => Error::Refused(refused.into_parts().1),
         FitError::Failed(OptimError::Infeasible) => Error::InfeasibleBalance { stratum: key },
-        FitError::Failed(OptimError::NoSolution { .. }) => {
-            Error::NoSolutionInTime { stratum: key }
-        }
+        FitError::Failed(OptimError::NoSolution { .. }) => Error::NoSolutionInTime { stratum: key },
         FitError::Failed(other) => Error::Solver(other.to_string()),
     })?;
 

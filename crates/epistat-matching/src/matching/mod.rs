@@ -43,9 +43,8 @@ pub use estimation::{
     EuclideanPreparationConfig, EuclideanScale, LambdaRule, LogisticRegressionConfig,
     MahalanobisCovarianceStrategy, MahalanobisDistancePreparation, MahalanobisPreparationConfig,
     MahalanobisTransform, MissingValuePolicy, PropensityDistancePreparation, PropensityEstimator,
-    PropensityLink, PropensityScoreConfig, PropensityScoreEstimate,
-    PropensityScoreOutputScale, cross_validation_folds, encode_covariates,
-    prepare_euclidean_distance_config,
+    PropensityLink, PropensityScoreConfig, PropensityScoreEstimate, PropensityScoreOutputScale,
+    cross_validation_folds, encode_covariates, prepare_euclidean_distance_config,
     prepare_mahalanobis_distance_config, prepare_propensity_distance_config,
 };
 pub use exact::{SubclassedUnits, exact_match_subclasses};

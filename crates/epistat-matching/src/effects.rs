@@ -597,7 +597,11 @@ fn fit_model(sample: &MatchedSample, spec: &EffectSpec) -> Result<Fitted, Error>
     let glm = Glm::new(family, link)
         .tolerance(1e-12)
         .max_iterations(100_usize)
-        .policy(FitPolicy::strict().accept_non_convergence().accept_separation());
+        .policy(
+            FitPolicy::strict()
+                .accept_non_convergence()
+                .accept_separation(),
+        );
     let data = GlmData::builder(x.as_ref(), &sample.outcome)
         .case_weights(CaseWeights::new(&sample.weight)?)
         .build()?;

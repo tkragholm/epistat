@@ -212,7 +212,11 @@ fn ranked_ids<S: AsRef<str>>(ids: &[S], ranks: &[u32]) -> (String, Vec<usize>, V
     let mut by_text: Vec<u32> = (0..ids.len())
         .map(|code| u32::try_from(code).expect("at most u32::MAX ids"))
         .collect();
-    by_text.sort_unstable_by(|&a, &b| ids[row_of[a as usize]].as_ref().cmp(ids[row_of[b as usize]].as_ref()));
+    by_text.sort_unstable_by(|&a, &b| {
+        ids[row_of[a as usize]]
+            .as_ref()
+            .cmp(ids[row_of[b as usize]].as_ref())
+    });
     (text, ends, by_text)
 }
 

@@ -285,10 +285,7 @@ impl GeneticProblem {
         };
         let mut stream = Stream::seeded(search.seed);
         let seed_of = |generation: usize, index: usize| {
-            replicate_seed(
-                replicate_seed(search.seed, generation as u64),
-                index as u64,
-            )
+            replicate_seed(replicate_seed(search.seed, generation as u64), index as u64)
         };
         let evaluate = |weights: Vec<f64>, generation: usize, index: usize| Individual {
             loss: self.loss_unchecked(&weights, fit, seed_of(generation, index)),

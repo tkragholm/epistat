@@ -12,7 +12,9 @@ use epistat_linalg::design::Terms;
 use super::{AgeLimit, ControlReuse, Options, Pass, PassSeeds, Ratio, one_pass};
 use crate::door::{Door, Labels, Uses, labels};
 use crate::named_constraints::Rule;
-use crate::views::{ColumnKind, DateCol, IdOrder, Label, Residence, RiskSetCohortBuilder, SpellEnd};
+use crate::views::{
+    ColumnKind, DateCol, IdOrder, Label, Residence, RiskSetCohortBuilder, SpellEnd,
+};
 use crate::{CommonSupport, Constraint, Error, Matched, RiskSetCohort};
 
 epistat_core::spec! {
@@ -44,8 +46,16 @@ epistat_core::spec! {
 impl SpellColumns {
     /// The residence of the spells in `spells`.
     fn residence(&self, spells: &Table<'_>) -> Result<Residence, Error> {
-        let start = DateCol::unix_days(Role::new("spell start", &self.start).keep_nulls().date(spells)?);
-        let end = DateCol::unix_days(Role::new("spell end", &self.end).keep_nulls().date(spells)?);
+        let start = DateCol::unix_days(
+            Role::new("spell start", &self.start)
+                .keep_nulls()
+                .date(spells)?,
+        );
+        let end = DateCol::unix_days(
+            Role::new("spell end", &self.end)
+                .keep_nulls()
+                .date(spells)?,
+        );
         let residence = match Ids::read("spell id", &self.id, spells)? {
             Ids::Text(ids) => Residence::spells(&ids, start, end, self.kind),
             Ids::I32(ids) => Residence::spells(ids, start, end, self.kind),

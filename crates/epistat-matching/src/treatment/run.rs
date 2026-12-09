@@ -19,8 +19,8 @@ use crate::matching::{
 };
 use crate::named_constraints::Rule;
 use crate::spec::{
-    CardinalityMatch, CemVariableSpec, DistanceSpec, SpecOutput, build_distance,
-    propensity_config, run_spec,
+    CardinalityMatch, CemVariableSpec, DistanceSpec, SpecOutput, build_distance, propensity_config,
+    run_spec,
 };
 use crate::types::{ConstraintReason, Estimand, MatchOutcome, TrimmedUnits};
 use crate::views::{ColumnKind, ExactMissing};

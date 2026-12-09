@@ -40,9 +40,8 @@ use crate::Error;
 use crate::matching::{ColumnReader, CovariateRecord, NameScan};
 use crate::types::{
     BalanceReport, BalanceReportOptions, BalanceSummary, CategoricalBalance,
-    CategoricalLevelBalance, CovariateRef, CovariateValue, Estimand, GroupSampleSizes,
-    MatchedPair, NumericBalance, NumericBalanceTransform, PairDistance,
-    SampleSizeTable,
+    CategoricalLevelBalance, CovariateRef, CovariateValue, Estimand, GroupSampleSizes, MatchedPair,
+    NumericBalance, NumericBalanceTransform, PairDistance, SampleSizeTable,
 };
 use epistat_core::CaseWeights;
 use epistat_epi::balance::{

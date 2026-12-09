@@ -42,18 +42,18 @@ use crate::matching::{
     MatchOrder, MatchingRecord, MissingValuePolicy, NearestBirthDateSelection, NearestSelection,
     OptimalRequest, PairDistanceMatrix, PropensityEstimator, PropensityLink, PropensityScoreConfig,
     PropensityScoreEstimate, PropensityScoreOutputScale, QuickMatchOptions, RandomSelection,
-    Retain, Rounds, ScoreTable, SeedMethod, SelectionStrategy,
-    SubclassReferenceGroup, SubclassedUnits, SubclassificationConfig, SubclassificationOutcome,
-    VariableRatio, apply_transposed, cem_k2k_pairs, cem_strata, cem_subclasses,
-    estimate_propensity_and_match, exact_match_subclasses, match_fine_balance, match_full,
-    match_optimal, prepare_euclidean_distance_config, prepare_mahalanobis_distance_config,
+    Retain, Rounds, ScoreTable, SeedMethod, SelectionStrategy, SubclassReferenceGroup,
+    SubclassedUnits, SubclassificationConfig, SubclassificationOutcome, VariableRatio,
+    apply_transposed, cem_k2k_pairs, cem_strata, cem_subclasses, estimate_propensity_and_match,
+    exact_match_subclasses, match_fine_balance, match_full, match_optimal,
+    prepare_euclidean_distance_config, prepare_mahalanobis_distance_config,
     prepare_propensity_distance_config, quick_match_subclasses,
     subclassify_by_propensity_score_map,
 };
 use crate::types::reject_invalid;
 use crate::types::{
-    BirthDateWindowDays, CommonSupport, DistanceCaliper, Estimand, MatchOutcome,
-    MatchRatio, MatchingCriteria,
+    BirthDateWindowDays, CommonSupport, DistanceCaliper, Estimand, MatchOutcome, MatchRatio,
+    MatchingCriteria,
 };
 use epistat_core::Seed;
 use epistat_linalg::cholesky::{Pivot, cholesky_lower};
@@ -1942,7 +1942,11 @@ where
 ///
 /// An [`Error`] when the spec is invalid, when a distance cannot be built
 /// from the covariates, or when exact matching cannot run.
-pub(crate) fn run_spec<R>(spec: &MatchSpec, cases: &[R], controls: &[R]) -> Result<SpecOutput, Error>
+pub(crate) fn run_spec<R>(
+    spec: &MatchSpec,
+    cases: &[R],
+    controls: &[R],
+) -> Result<SpecOutput, Error>
 where
     R: MatchingRecord + CovariateRecord,
 {
@@ -1950,7 +1954,11 @@ where
     if spec.match_sex {
         // A sex key that no case or no control has would refuse every pair,
         // as when sex is stored under another name.
-        crate::matching::job::require_keys([spec.sex_key.as_str()], &cases.iter(), &controls.iter())?;
+        crate::matching::job::require_keys(
+            [spec.sex_key.as_str()],
+            &cases.iter(),
+            &controls.iter(),
+        )?;
     }
     run_standard(spec, cases, controls)
 }

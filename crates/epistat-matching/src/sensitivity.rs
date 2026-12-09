@@ -73,7 +73,6 @@ pub use epistat_epi::rosenbaum::{
     sensitivity_value,
 };
 
-
 /// A matched set: the outcome of the treated unit and of its controls.
 #[derive(Debug, Clone, PartialEq)]
 pub struct MatchedSet {

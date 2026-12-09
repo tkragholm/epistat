@@ -441,6 +441,10 @@ pub mod test_utils;
 #[cfg(any(test, feature = "test-utils"))]
 pub use test_utils::{code, date, label, numbered, record, test_outcome};
 
+pub use balance::{
+    Balance, BalanceInput, BalanceOptions, BalanceRow, BinaryDifference, MaxImbalance, Statistic,
+    Stats, TermKind, ThresholdCheck, Thresholds, TidyBalance,
+};
 pub use constraints::CaliperMissing;
 pub use epistat_core::Day;
 pub use matched::{
@@ -449,10 +453,6 @@ pub use matched::{
     UnmatchedUnit,
 };
 pub use named_constraints::{Caliper, Constraint, OnMissing, Rule};
-pub use balance::{
-    Balance, BalanceInput, BalanceOptions, BalanceRow, BinaryDifference, MaxImbalance, Statistic,
-    Stats, TermKind, ThresholdCheck, Thresholds, TidyBalance,
-};
 pub use views::IdOrder;
 
 /// The engine under the table doors: the views a match reads, the records
@@ -460,36 +460,34 @@ pub use views::IdOrder;
 /// builds its columns itself or runs one matcher alone.
 pub mod engine {
     pub use crate::cohort::{Cohort, CohortBuilder, CohortRow};
-    pub use crate::views::{
-        Col, ColumnKind, DateCol, ExactMissing, IdOrder, Label, LabelColumn, Residence, RiskSetCohort,
-        RiskSetCohortBuilder, SpellEnd, TreatmentData, TreatmentDataBuilder, UnixDays,
-    };
     pub use crate::matching::exact_match_subclasses;
     pub use crate::matching::{
         Assignment, CbpsConfig, CbpsFit, CbpsMethod, CovariateEncodingConfig, CovariateMatrix,
         CovariateRecord, CrossValidation, DateDistance, DeterministicSelection, DiscardedUnits,
-        DistanceChannel, DistanceConfig, DistanceMetric, ElasticNetCvConfig, ElasticNetLogisticConfig,
-        EuclideanDistancePreparation, EuclideanPreparationConfig, EuclideanScale,
-        IdMapEuclideanDistance, IdMapMahalanobisDistance, IdMapPropensityScoreDistance, LambdaRule,
-        LogisticRegressionConfig, MahalanobisCovarianceStrategy, MahalanobisDistance,
-        MahalanobisDistancePreparation, MahalanobisPreparationConfig, MahalanobisTransform, MatchJob,
-        MatchOrder, MatchWeightMethod, MatchingRecord, MatrixDistance, MissingValuePolicy,
+        DistanceChannel, DistanceConfig, DistanceMetric, ElasticNetCvConfig,
+        ElasticNetLogisticConfig, EuclideanDistancePreparation, EuclideanPreparationConfig,
+        EuclideanScale, IdMapEuclideanDistance, IdMapMahalanobisDistance,
+        IdMapPropensityScoreDistance, LambdaRule, LogisticRegressionConfig,
+        MahalanobisCovarianceStrategy, MahalanobisDistance, MahalanobisDistancePreparation,
+        MahalanobisPreparationConfig, MahalanobisTransform, MatchJob, MatchOrder,
+        MatchWeightMethod, MatchingRecord, MatrixDistance, MissingValuePolicy,
         NearestBirthDateSelection, NearestSelection, PairDistanceMatrix, PairWeight, PairWeightRow,
         PairWeightSet, PairWeightTable, PropensityDistancePreparation, PropensityEstimator,
-        PropensityLink, PropensityScoreConfig, PropensityScoreDistance,
-        PropensityScoreEstimate, PropensityScoreOutputScale, RandomSelection, ReconstructedEpisode,
+        PropensityLink, PropensityScoreConfig, PropensityScoreDistance, PropensityScoreEstimate,
+        PropensityScoreOutputScale, RandomSelection, ReconstructedEpisode,
         ReconstructedMatchedPair, ReconstructedMatchingOptions, ReconstructedMatchingOutput,
-        ReconstructedMatchingTier, RoleIndexedRecord, Rounds, ScoreTable,
-        SelectionStrategy, SubclassReferenceGroup, SubclassSummary, SubclassedUnits,
-        SubclassificationConfig, SubclassificationOutcome, UnitRole, UnitWeightRow, UnitWeightSet,
-        UnitWeightTable, VariableRatio, VectorTable, cross_validation_folds,
-        match_weights_from_pairs, pair_weights_from_pairs,
-        prepare_euclidean_distance_config, prepare_mahalanobis_distance_config,
-        prepare_propensity_distance_config, reconstruct_case_control_pairs,
-        subclassify_by_propensity_score_map, subclassify_with_set_aside_scores,
+        ReconstructedMatchingTier, RoleIndexedRecord, Rounds, ScoreTable, SelectionStrategy,
+        SubclassReferenceGroup, SubclassSummary, SubclassedUnits, SubclassificationConfig,
+        SubclassificationOutcome, UnitRole, UnitWeightRow, UnitWeightSet, UnitWeightTable,
+        VariableRatio, VectorTable, cross_validation_folds, match_weights_from_pairs,
+        pair_weights_from_pairs, prepare_euclidean_distance_config,
+        prepare_mahalanobis_distance_config, prepare_propensity_distance_config,
+        reconstruct_case_control_pairs, subclassify_by_propensity_score_map,
+        subclassify_with_set_aside_scores,
     };
     pub use crate::matching::{
-        BalanceCategory, BalanceLevel, BalanceMode, FineBalance, FineBalanceOutcome, match_fine_balance,
+        BalanceCategory, BalanceLevel, BalanceMode, FineBalance, FineBalanceOutcome,
+        match_fine_balance,
     };
     pub use crate::matching::{
         BalanceMeasure, CardinalityLimits, CardinalityOutcome, CardinalityRequest, GeneticFit,
@@ -497,32 +495,39 @@ pub mod engine {
         GeneticSearch, LossRule, StratumReport, match_cardinality, pair_units,
     };
     pub use crate::matching::{
-        CemBinning, CemKind, CemRule, CemStrata, CemVariable, cem_k2k_pairs, cem_strata, cem_subclasses,
+        CemBinning, CemKind, CemRule, CemStrata, CemVariable, cem_k2k_pairs, cem_strata,
+        cem_subclasses,
     };
     pub use crate::matching::{
         FullMatchConfig, OptimalRequest, QuickMatchOptions, Retain, SeedMethod, match_full,
         match_optimal, quick_clusters, quick_match_subclasses,
     };
-    pub use crate::role_transition::{AtRiskSpan, DefaultAtRiskRule, DefaultRiskSetPolicy, RiskSetPolicy};
+    pub use crate::role_transition::{
+        AtRiskSpan, DefaultAtRiskRule, DefaultRiskSetPolicy, RiskSetPolicy,
+    };
     pub use crate::trials::{
         ControlReuse, PeriodDates, PeriodStrata, TrialColumns, TrialMatching, TrialMember,
-        TrialOptions, TrialOutcome, TrialPanel, TrialPanelBuilder, TrialPool, TrialRecord, TrialResult,
-        TrialView, expand_trial_columns, match_trials, matched_trial_columns, trial_seed,
+        TrialOptions, TrialOutcome, TrialPanel, TrialPanelBuilder, TrialPool, TrialRecord,
+        TrialResult, TrialView, expand_trial_columns, match_trials, matched_trial_columns,
+        trial_seed,
     };
     pub use crate::types::{
         AgeLimitYears, BalanceDiagnostics, BalanceRecord, BalanceRecordBuilder, BalanceReport,
-        BalanceReportOptions, BaseRecord,
-        BirthDateWindowDays, CategoricalBalance, CategoricalLevelBalance, CommonSupport,
-        CommonSupportFailureReason, ConstraintReason, ControlIdx, CovariateRef, CovariateValue,
-        DistanceCaliper, DistanceCaliperReason, EstimandDriftReason, ExclusionReason,
-        InvalidCriteriaReason, MatchDiagnostics, MatchOutcome, MatchRatio, MatchedPair,
-        MatchingCriteria, NumericBalance, NumericBalanceTransform,
-        RoleTransitionOptions, RoleTransitionRecord, SupplementalBalanceCovariates, TrimmedUnits,
-        UniqueValueId, ValidatedMatchingCriteria,
+        BalanceReportOptions, BaseRecord, BirthDateWindowDays, CategoricalBalance,
+        CategoricalLevelBalance, CommonSupport, CommonSupportFailureReason, ConstraintReason,
+        ControlIdx, CovariateRef, CovariateValue, DistanceCaliper, DistanceCaliperReason,
+        EstimandDriftReason, ExclusionReason, InvalidCriteriaReason, MatchDiagnostics,
+        MatchOutcome, MatchRatio, MatchedPair, MatchingCriteria, NumericBalance,
+        NumericBalanceTransform, RoleTransitionOptions, RoleTransitionRecord,
+        SupplementalBalanceCovariates, TrimmedUnits, UniqueValueId, ValidatedMatchingCriteria,
     };
     pub use crate::types::{
-        BalanceSummary, GroupSampleSizes, NumericImprovement,
-        PairDistance, SampleSizeTable,
+        BalanceSummary, GroupSampleSizes, NumericImprovement, PairDistance, SampleSizeTable,
+    };
+    pub use crate::views::{
+        Col, ColumnKind, DateCol, ExactMissing, IdOrder, Label, LabelColumn, Residence,
+        RiskSetCohort, RiskSetCohortBuilder, SpellEnd, TreatmentData, TreatmentDataBuilder,
+        UnixDays,
     };
 }
 pub(crate) use engine::*;
@@ -583,8 +588,8 @@ pub fn benchmark_eqq_distance_stats(
 pub mod prelude {
     pub use crate::{
         Balance, BalanceOptions, BinaryDifference, Caliper, CaliperMissing, Constraint, Day,
-        IdOrder, MatchGroups, Matched, Outcome, RiskSet, Role, Seed, Thresholds,
-        Unmatched, risk_set, treatment,
+        IdOrder, MatchGroups, Matched, Outcome, RiskSet, Role, Seed, Thresholds, Unmatched,
+        risk_set, treatment,
     };
     pub use epistat_core::Estimand;
 }

@@ -18,11 +18,11 @@ use crate::effects::{
     estimate_effects,
 };
 use crate::error::ORIGIN;
+use crate::matched::DataKey;
 use crate::named_constraints::Rule;
+use crate::risk_set::RiskSet;
 use crate::treatment::{Covariates, Discard, Distance, Method, Options};
 use crate::views::{ColumnKind, DateCol, IdOrder};
-use crate::matched::DataKey;
-use crate::risk_set::RiskSet;
 use crate::{Balance, BalanceOptions, Constraint, Error, Matched, RiskSetCohort, TreatmentData};
 
 epistat_core::spec! {

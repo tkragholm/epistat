@@ -1060,8 +1060,9 @@ impl Classify for Error {
             | Self::NoCommonSupport
             | Self::EmptySupport { .. }
             | Self::NoMatches => Concept::Undefined,
-            Self::CbpsNeedsIntercept
-            | Self::UnsupportedEstimand { .. } => Concept::UnsupportedOption,
+            Self::CbpsNeedsIntercept | Self::UnsupportedEstimand { .. } => {
+                Concept::UnsupportedOption
+            }
             Self::DuplicateId { .. }
             | Self::DuplicateColumn { .. }
             | Self::DuplicateIdRows { .. }
@@ -1072,8 +1073,7 @@ impl Classify for Error {
             | Self::VectorLength
             | Self::Coordinates
             | Self::Shape(_) => Concept::Length,
-            Self::MissingColumn { .. }
-            | Self::UnknownColumn { .. } => Concept::NoColumn,
+            Self::MissingColumn { .. } | Self::UnknownColumn { .. } => Concept::NoColumn,
             Self::NonFiniteValue { .. }
             | Self::NonFiniteCovariate { .. }
             | Self::NonFiniteCoordinate { .. }
@@ -1126,8 +1126,7 @@ impl Classify for Error {
             | Self::SingularRegression
             | Self::LinearSystem
             | Self::Aliased => Concept::Singular,
-            Self::Infeasible { .. }
-            | Self::InfeasibleBalance { .. } => Concept::Infeasible,
+            Self::Infeasible { .. } | Self::InfeasibleBalance { .. } => Concept::Infeasible,
             Self::NoSolutionInTime { .. } => Concept::LimitReached,
             Self::Separated => Concept::Separation,
             Self::NotConverged => Concept::NotConverged,

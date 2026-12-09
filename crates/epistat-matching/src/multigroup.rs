@@ -74,13 +74,13 @@ use epistat_linalg::Mat;
 use epistat_stats::cluster::{KMeansAlgorithm, kmeans};
 use rayon::prelude::*;
 
+use crate::balance::{BalanceWeights, balance_summary};
 use crate::matching::{
     CovariateEncodingConfig, CovariateRecord, MatchingRecord, encode_covariates,
 };
 use crate::types::{
     BalanceRecord, DistanceCaliper, MatchDiagnostics, MatchOutcome, MatchRatio, MatchedPair,
 };
-use crate::balance::{BalanceWeights, balance_summary};
 use crate::{BalanceReport, BalanceReportOptions, DistanceConfig, MatchJob};
 use epistat_core::Estimand;
 use epistat_glm::engine::MultinomData;
