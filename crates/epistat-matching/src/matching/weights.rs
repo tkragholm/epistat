@@ -32,7 +32,7 @@
 //!    forward. Statistical Science 2010;25:1-21.
 
 use crate::Error;
-use crate::types::{Estimand, PassOutcome, MatchedPair, matched_estimand};
+use crate::types::{Estimand, MatchedPair, PassOutcome, matched_estimand};
 use itertools::Itertools;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};

@@ -58,7 +58,7 @@
 //! `mhLS`, the binomial tail and `uniroot` searches for the sensitivity
 //! values in `tests/effects/r_rosenbaum_methods.rs`.
 
-use crate::{Error, MatchKind, Matched, MatchRole};
+use crate::{Error, MatchKind, MatchRole, Matched};
 #[cfg(test)]
 use std::collections::BTreeMap;
 

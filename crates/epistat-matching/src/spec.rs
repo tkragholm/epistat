@@ -52,8 +52,8 @@ use crate::matching::{
 };
 use crate::types::reject_invalid;
 use crate::types::{
-    BirthDateWindowDays, CommonSupport, DistanceCaliper, Estimand, PassOutcome, MatchRatio,
-    MatchingCriteria,
+    BirthDateWindowDays, CommonSupport, DistanceCaliper, Estimand, MatchRatio, MatchingCriteria,
+    PassOutcome,
 };
 use epistat_core::Seed;
 use epistat_linalg::cholesky::{Pivot, cholesky_lower};

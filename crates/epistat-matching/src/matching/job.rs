@@ -11,7 +11,7 @@ use crate::role_transition::{
 };
 use crate::types::reject_invalid;
 use crate::types::{
-    AgeLimitYears, BirthDateWindowDays, Estimand, PassOutcome, MatchRatio, MatchingCriteria,
+    AgeLimitYears, BirthDateWindowDays, Estimand, MatchRatio, MatchingCriteria, PassOutcome,
     RoleTransitionOptions, matched_estimand,
 };
 use epistat_core::{Day, Seed};

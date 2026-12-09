@@ -1034,7 +1034,7 @@ mod tests {
     use crate::matching::{DeterministicSelection, MatchJob, RandomSelection, Rounds};
     use crate::role_transition::{AtRiskSpan, RiskSetPolicy};
     use crate::types::{
-        AgeLimitYears, BaseRecord, BirthDateWindowDays, PassOutcome, MatchRatio,
+        AgeLimitYears, BaseRecord, BirthDateWindowDays, MatchRatio, PassOutcome,
         RoleTransitionRecord,
     };
     use epistat_core::Seed;

@@ -92,7 +92,7 @@ use super::subclassification::build_subclass_summaries;
 use crate::Error;
 use crate::constraints::{ConstraintContext, ConstraintGroup, UsedControlsVec};
 use crate::types::{
-    ControlIdx, Estimand, MatchDiagnostics, PassOutcome, MatchedPair, MatchingCriteria,
+    ControlIdx, Estimand, MatchDiagnostics, MatchedPair, MatchingCriteria, PassOutcome,
 };
 use epistat_optim::Error as OptimError;
 use epistat_optim::min_cost_flow::MinCostFlow;

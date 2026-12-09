@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 use std::fmt;
 
-use super::{GroupSizes, MatchKind, Matched, MatchRole, UnmatchedUnit};
+use super::{GroupSizes, MatchKind, MatchRole, Matched, UnmatchedUnit};
 
 impl Matched {
     /// The unmatched units that `keep` takes, counted by reason, most first,

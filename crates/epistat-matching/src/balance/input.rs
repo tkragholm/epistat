@@ -2,7 +2,7 @@ use crate::Error;
 #[cfg(test)]
 use crate::matching::MatchingRecord;
 use crate::matching::UnitWeightSet;
-use crate::types::{Estimand, PassOutcome, MatchedPair};
+use crate::types::{Estimand, MatchedPair, PassOutcome};
 use std::collections::{HashMap, HashSet};
 
 /// The weights a balance summary is computed on.

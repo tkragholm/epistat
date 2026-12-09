@@ -55,7 +55,7 @@ use super::exact::{SubclassedUnits, subclasses_of_strata, unit_at};
 use super::nearest::MatchOrder;
 use super::records::MatchingRecord;
 use crate::Error;
-use crate::types::{Estimand, MatchDiagnostics, PassOutcome, MatchedPair};
+use crate::types::{Estimand, MatchDiagnostics, MatchedPair, PassOutcome};
 use epistat_core::Seed;
 use epistat_rng::Stream;
 use ordered_float::OrderedFloat;

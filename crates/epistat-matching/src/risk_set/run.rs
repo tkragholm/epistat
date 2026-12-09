@@ -16,7 +16,7 @@ use super::{ControlReuse, Options, PassSeeds};
 use crate::cohort::CohortRow;
 use crate::constraints::{MustBeAlive, MustBeResidentInSpells, ResidenceSpell, caliper_on_field};
 use crate::matched::{
-    DataKey, MatchKind, Matched, MatchedParts, PassSummary, MatchRole, Unmatched, UnmatchedUnit,
+    DataKey, MatchKind, MatchRole, Matched, MatchedParts, PassSummary, Unmatched, UnmatchedUnit,
 };
 use crate::named_constraints::Rule;
 use crate::role_transition::RecordedOutcome;

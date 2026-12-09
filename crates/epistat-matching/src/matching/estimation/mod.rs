@@ -72,7 +72,7 @@ use crate::Error;
 use crate::constraints::ConstraintGroup;
 use crate::overlap::{Overlap, finite_bounds};
 use crate::types::{
-    CommonSupport, DistanceCaliper, Estimand, PassOutcome, MatchRatio, MatchingCriteria,
+    CommonSupport, DistanceCaliper, Estimand, MatchRatio, MatchingCriteria, PassOutcome,
 };
 use cbps::fit_cbps;
 use covariance::{covariance_matrix, rank_transform_columns, rescale_rank_covariance};

@@ -49,7 +49,7 @@ use crate::role_transition::IdRanks;
 use crate::types::{
     CommonSupport, CommonSupportFailureReason, ConstraintReason, ControlIdx, DistanceCaliper,
     DistanceCaliperReason, Estimand, EstimandDriftReason, ExclusionReason, InvalidCriteriaReason,
-    MatchDiagnostics, PassOutcome, MatchRatio, MatchedPair, MatchingCriteria, UniqueValueId,
+    MatchDiagnostics, MatchRatio, MatchedPair, MatchingCriteria, PassOutcome, UniqueValueId,
 };
 use rapidhash::RapidHashMap;
 use std::borrow::Cow;

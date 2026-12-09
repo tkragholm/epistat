@@ -12,9 +12,7 @@ use epistat_linalg::design::Terms;
 use super::{AgeLimit, ControlReuse, Options, Pass, PassSeeds, Ratio, one_pass};
 use crate::door::{Door, Labels, Uses, kept_rows, labels, record_dropped};
 use crate::named_constraints::Rule;
-use crate::views::{
-    ColumnKind, DateCol, Label, Residence, RiskSetCohortBuilder, SpellEnd,
-};
+use crate::views::{ColumnKind, DateCol, Label, Residence, RiskSetCohortBuilder, SpellEnd};
 use crate::{CommonSupport, Constraint, Error, Matched, RiskSetCohort};
 
 epistat_core::spec! {
@@ -218,12 +216,19 @@ impl RiskSet {
     pub fn fit_spells(&self, persons: &Table<'_>, spells: &Table<'_>) -> Result<Matched, Error> {
         let cohort = self.data(persons, Some(spells))?;
         let dropped = self.kept(persons)?.1;
-        Ok(record_dropped(self.fit_data(&cohort)?, self.missing, dropped))
+        Ok(record_dropped(
+            self.fit_data(&cohort)?,
+            self.missing,
+            dropped,
+        ))
     }
 
     /// The table of the persons the cohort reads, when
     /// [`Missing::DropRows`] left one out, and the number left out.
-    pub(crate) fn kept<'t>(&self, persons: &Table<'t>) -> Result<(Option<Table<'t>>, usize), Error> {
+    pub(crate) fn kept<'t>(
+        &self,
+        persons: &Table<'t>,
+    ) -> Result<(Option<Table<'t>>, usize), Error> {
         let columns: Vec<&str> = [self.id.as_deref(), self.birth_date.as_deref()]
             .into_iter()
             .flatten()
@@ -465,7 +470,11 @@ impl Estimator for RiskSet {
     fn fit(&self, data: &Table<'_>) -> Result<Matched, FitError<Matched, Error>> {
         let cohort = self.data(data, None)?;
         let dropped = self.kept(data)?.1;
-        Ok(record_dropped(self.fit_data(&cohort)?, self.missing, dropped))
+        Ok(record_dropped(
+            self.fit_data(&cohort)?,
+            self.missing,
+            dropped,
+        ))
     }
 
     /// Refused: a person drawn twice would be two persons with one id, at

@@ -1135,7 +1135,6 @@ impl Classify for Error {
             | Self::Aliased => Concept::Singular,
             Self::Infeasible { .. } | Self::InfeasibleBalance { .. } => Concept::Infeasible,
             Self::NoSolutionInTime { .. } => Concept::LimitReached,
-
         }
     }
 

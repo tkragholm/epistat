@@ -457,8 +457,8 @@ pub use balance::{
 pub use constraints::CaliperMissing;
 pub use epistat_core::Day;
 pub use matched::{
-    EstimandReport, GroupSizes, LongTable, MatchKind, MatchMatrix, Matched, MatchedSet,
-    MethodReport, PairTable, PassSummary, MatchRole, SampleSizes, Subclass, UnitTable, Unmatched,
+    EstimandReport, GroupSizes, LongTable, MatchKind, MatchMatrix, MatchRole, Matched, MatchedSet,
+    MethodReport, PairTable, PassSummary, SampleSizes, Subclass, UnitTable, Unmatched,
     UnmatchedUnit,
 };
 pub use named_constraints::{Caliper, Constraint, OnMissing, Rule};
@@ -514,28 +514,26 @@ pub mod engine {
         AtRiskSpan, DefaultAtRiskRule, DefaultRiskSetPolicy, RiskSetPolicy,
     };
     pub use crate::trials::{
-        PeriodDates, PeriodStrata, TrialColumns, TrialMatching, TrialMember,
-        TrialOptions, TrialOutcome, TrialPanel, TrialPanelBuilder, TrialPool, TrialRecord,
-        TrialResult, TrialView, expand_trial_columns, match_trials, matched_trial_columns,
-        trial_seed,
+        PeriodDates, PeriodStrata, TrialColumns, TrialMatching, TrialMember, TrialOptions,
+        TrialOutcome, TrialPanel, TrialPanelBuilder, TrialPool, TrialRecord, TrialResult,
+        TrialView, expand_trial_columns, match_trials, matched_trial_columns, trial_seed,
     };
     pub use crate::types::{
         AgeLimitYears, BalanceDiagnostics, BalanceRecord, BalanceRecordBuilder, BalanceReport,
         BalanceReportOptions, BaseRecord, BirthDateWindowDays, CategoricalBalance,
         CategoricalLevelBalance, CommonSupport, CommonSupportFailureReason, ConstraintReason,
         ControlIdx, CovariateRef, CovariateValue, DistanceCaliper, DistanceCaliperReason,
-        EstimandDriftReason, ExclusionReason, InvalidCriteriaReason, MatchDiagnostics,
-        PassOutcome, MatchRatio, MatchedPair, MatchingCriteria, NumericBalance,
-        NumericBalanceTransform, RoleTransitionOptions, RoleTransitionRecord,
-        SupplementalBalanceCovariates, TrimmedUnits, UniqueValueId, ValidatedMatchingCriteria,
+        EstimandDriftReason, ExclusionReason, InvalidCriteriaReason, MatchDiagnostics, MatchRatio,
+        MatchedPair, MatchingCriteria, NumericBalance, NumericBalanceTransform, PassOutcome,
+        RoleTransitionOptions, RoleTransitionRecord, SupplementalBalanceCovariates, TrimmedUnits,
+        UniqueValueId, ValidatedMatchingCriteria,
     };
     pub use crate::types::{
         BalanceSummary, GroupSampleSizes, NumericImprovement, PairDistance, SampleSizeTable,
     };
     pub use crate::views::{
-        Col, ColumnKind, DateCol, ExactMissing, Label, LabelColumn, Residence,
-        RiskSetCohort, RiskSetCohortBuilder, SpellEnd, TreatmentData, TreatmentDataBuilder,
-        UnixDays,
+        Col, ColumnKind, DateCol, ExactMissing, Label, LabelColumn, Residence, RiskSetCohort,
+        RiskSetCohortBuilder, SpellEnd, TreatmentData, TreatmentDataBuilder, UnixDays,
     };
 }
 pub(crate) use engine::*;

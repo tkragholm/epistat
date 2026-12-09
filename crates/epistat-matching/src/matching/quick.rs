@@ -1291,7 +1291,8 @@ mod tests {
                 SeedMethod::Lexical,
             ] {
                 let (points, anchor) = sample(400, dim, 7 + dim as u64);
-                for (min_treated, min_controls, size) in [(1, 1, None), (1, 2, None), (2, 3, Some(7))]
+                for (min_treated, min_controls, size) in
+                    [(1, 1, None), (1, 2, None), (2, 3, Some(7))]
                 {
                     let options = QuickMatchOptions {
                         min_treated,

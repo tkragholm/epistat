@@ -30,7 +30,7 @@ use serde::{Deserialize, Serialize};
 
 use super::report::{RecordWeights, balance_summary_by_position};
 use crate::cohort::{Cohort, CohortRow};
-use crate::matched::{DataKey, MatchKind, Matched, MatchRole, Unmatched, csv_field, write_lines};
+use crate::matched::{DataKey, MatchKind, MatchRole, Matched, Unmatched, csv_field, write_lines};
 use crate::matching::{CovariateRecord, MatchingRecord};
 use crate::treatment::Covariates;
 use crate::types::{

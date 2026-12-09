@@ -125,11 +125,11 @@
 //!    Softw. 2020;95(1):1-36.
 
 use crate::error::ORIGIN;
-use crate::{Error, Matched, MatchRole};
+use crate::{Error, MatchRole, Matched};
 use core::fmt;
 use epistat_core::{
-    Acceptances, Coefficients, Contrast, Covariance, Diagnostics, EffectScale, Estimand, Estimate, Glance,
-    Refusal, Table, Tidy, VarianceKind,
+    Acceptances, Coefficients, Contrast, Covariance, Diagnostics, EffectScale, Estimand, Estimate,
+    Glance, Refusal, Table, Tidy, VarianceKind,
 };
 use epistat_stats::sum::compensated;
 use epistat_stats::sum::lanes;

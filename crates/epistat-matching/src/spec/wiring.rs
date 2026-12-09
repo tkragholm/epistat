@@ -13,7 +13,7 @@ use crate::matching::{
     GeneticFit, GeneticMatchOptions, GeneticProblem, GeneticSearch, LossRule, MatchingRecord,
     encode_covariates_pooled, match_cardinality,
 };
-use crate::types::{Estimand, MatchDiagnostics, PassOutcome, MatchedPair, MatchingCriteria};
+use crate::types::{Estimand, MatchDiagnostics, MatchedPair, MatchingCriteria, PassOutcome};
 use epistat_core::{Seed, Solver};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashSet};

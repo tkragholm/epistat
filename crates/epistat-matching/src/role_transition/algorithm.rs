@@ -51,8 +51,8 @@ use crate::matching::{
 use crate::overlap::{Overlap, finite_bounds};
 use crate::types::{
     CommonSupport, CommonSupportFailureReason, ConstraintReason, ControlIdx, ExclusionReason,
-    InvalidCriteriaReason, MatchDiagnostics, PassOutcome, MatchRatio, MatchedPair,
-    MatchingCriteria, RoleTransitionOptions, UniqueValueId,
+    InvalidCriteriaReason, MatchDiagnostics, MatchRatio, MatchedPair, MatchingCriteria,
+    PassOutcome, RoleTransitionOptions, UniqueValueId,
 };
 use epistat_core::Day;
 use epistat_register::{AgeRule, LeapBirthday, age_at};

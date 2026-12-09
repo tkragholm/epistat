@@ -9,10 +9,12 @@ use std::sync::OnceLock;
 
 use epistat_core::Estimand;
 
-use super::{EstimandReport, Matched, MatchedParts, PassSummary, MatchRole, Unmatched, UnmatchedUnit};
+use super::{
+    EstimandReport, MatchRole, Matched, MatchedParts, PassSummary, Unmatched, UnmatchedUnit,
+};
 use crate::Error;
 use crate::matching::{PairWeightRow, PairWeightTable, UnitRole, UnitWeightRow, UnitWeightTable};
-use crate::types::{PassOutcome, MatchedPair};
+use crate::types::{MatchedPair, PassOutcome};
 
 /// The codes of `labels`, each the position of its text among the texts in
 /// text order, as the code of each row and the row of each code.

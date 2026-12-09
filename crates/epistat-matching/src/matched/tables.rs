@@ -5,7 +5,7 @@
 use std::fmt::Display;
 use std::io::{self, Write};
 
-use super::{MatchKind, Matched, MatchRole, normalized};
+use super::{MatchKind, MatchRole, Matched, normalized};
 use crate::Error;
 
 /// One row per matched unit and role, as `match_data()`: columns of equal

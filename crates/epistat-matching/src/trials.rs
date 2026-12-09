@@ -80,9 +80,9 @@
 //! analysis and are not computed here.
 
 use crate::Error;
-use crate::risk_set::ControlReuse;
 use crate::matching::job::TransitionMode;
 use crate::matching::{CovariateRecord, MatchJob, MatchingRecord, RandomSelection};
+use crate::risk_set::ControlReuse;
 use crate::role_transition::IdRanks;
 use crate::types::{CovariateRef, CovariateValue};
 use crate::types::{PassOutcome, RoleTransitionRecord};

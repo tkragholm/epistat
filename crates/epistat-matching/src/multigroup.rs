@@ -79,7 +79,7 @@ use crate::matching::{
     CovariateEncodingConfig, CovariateRecord, MatchingRecord, encode_covariates,
 };
 use crate::types::{
-    BalanceRecord, DistanceCaliper, MatchDiagnostics, PassOutcome, MatchRatio, MatchedPair,
+    BalanceRecord, DistanceCaliper, MatchDiagnostics, MatchRatio, MatchedPair, PassOutcome,
 };
 use crate::{BalanceReport, BalanceReportOptions, DistanceConfig, MatchJob};
 use epistat_core::Estimand;

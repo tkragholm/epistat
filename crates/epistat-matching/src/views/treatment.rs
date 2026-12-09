@@ -6,7 +6,7 @@ use std::borrow::Cow;
 use epistat_core::{CaseWeights, Day, WeightKind};
 
 use super::{
-    Col, ColumnKind, Columns, DateCol, ExactMissing, CodeOrder, Label, LabelColumn, Pending, length,
+    CodeOrder, Col, ColumnKind, Columns, DateCol, ExactMissing, Label, LabelColumn, Pending, length,
 };
 use crate::Error;
 use crate::cohort::Cohort;

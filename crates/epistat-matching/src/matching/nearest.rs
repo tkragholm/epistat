@@ -103,7 +103,7 @@ use crate::constraints::{
 use crate::kdtree::{Euclidean, KdTree, worth_a_tree};
 use crate::types::{
     ConstraintReason, ControlIdx, Estimand, ExclusionReason, InvalidCriteriaReason,
-    MatchDiagnostics, PassOutcome, MatchedPair, MatchingCriteria, UniqueValueId,
+    MatchDiagnostics, MatchedPair, MatchingCriteria, PassOutcome, UniqueValueId,
 };
 use epistat_core::Seed;
 use epistat_rng::Stream;

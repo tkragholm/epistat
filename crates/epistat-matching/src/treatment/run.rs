@@ -10,8 +10,8 @@ use super::{
 };
 use crate::cohort::CohortRow;
 use crate::matched::{
-    DataKey, EstimandReport, MatchKind, Matched, MatchedParts, MethodReport, PassSummary, MatchRole,
-    Strata, Unmatched, UnmatchedUnit,
+    DataKey, EstimandReport, MatchKind, MatchRole, Matched, MatchedParts, MethodReport,
+    PassSummary, Strata, Unmatched, UnmatchedUnit,
 };
 use crate::matching::{
     CemVariable, DistanceConfig, DistanceMetric, MatchingRecord, PropensityScoreEstimate,
@@ -1345,7 +1345,9 @@ fn describe_distance(distance: &Distance) -> String {
                     format!("elastic net, mixing {mixing}, lambda {lambda}")
                 }
                 super::PsModel::ElasticNetCv { mixing, folds, .. } => {
-                    format!("elastic net, mixing {mixing}, penalty by {folds}-fold cross-validation")
+                    format!(
+                        "elastic net, mixing {mixing}, penalty by {folds}-fold cross-validation"
+                    )
                 }
                 super::PsModel::Cbps { over: true } => {
                     "covariate balancing, over-identified".to_string()

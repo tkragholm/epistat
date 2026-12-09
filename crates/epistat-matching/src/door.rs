@@ -9,8 +9,8 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use epistat_core::{
-    Acceptances, Bootstrap, CodeOrder, Column, Diagnostics, Estimand, Estimator, FitError, FitPolicy, Level, Missing,
-    Refusal, Role, Seed, Table, WeightKind, Weights,
+    Acceptances, Bootstrap, CodeOrder, Column, Diagnostics, Estimand, Estimator, FitError,
+    FitPolicy, Level, Missing, Refusal, Role, Seed, Table, WeightKind, Weights,
 };
 use epistat_inference::bootstrap::{Replicates, Resample, bootstrap_with};
 use epistat_linalg::design::{Design, Intercept, Terms, Variable};
@@ -118,7 +118,9 @@ impl MatchGroups {
         let (kept, dropped) = self.kept(table)?;
         let data = self.data(kept.as_ref().unwrap_or(table))?;
         let note = |matched: Matched| record_dropped(matched, self.missing, dropped);
-        self.fit_data(&data).map(note).map_err(|error| error.map_fit(note))
+        self.fit_data(&data)
+            .map(note)
+            .map_err(|error| error.map_fit(note))
     }
 
     /// The columns whose nulls [`missing`](Self::missing) decides on.
@@ -389,7 +391,11 @@ pub(crate) fn record_dropped(matched: Matched, missing: Missing, dropped: usize)
     }
     let diagnostics = epistat_core::Fitted::diagnostics(&matched).clone();
     let accepted = diagnostics.accepted().with_missing(Missing::DropRows);
-    matched.with_diagnostics(diagnostics.with_rows_dropped(dropped).with_accepted(accepted))
+    matched.with_diagnostics(
+        diagnostics
+            .with_rows_dropped(dropped)
+            .with_accepted(accepted),
+    )
 }
 
 /// The columns a specification reads, each with the kind its uses ask for;
@@ -733,7 +739,11 @@ impl MatchOutcome {
 
     /// The matched sample of `matched` in `table`, the table matched, and
     /// the number of its rows left out under [`Missing::DropRows`].
-    fn sample(&self, matched: &Matched, table: &Table<'_>) -> Result<(MatchedSample, usize), Error> {
+    fn sample(
+        &self,
+        matched: &Matched,
+        table: &Table<'_>,
+    ) -> Result<(MatchedSample, usize), Error> {
         let door = matched.door().ok_or_else(|| Error::DataMismatch {
             reason: "the match was run on a view; estimate its effect with \
                      effects::estimate_effects"
@@ -818,7 +828,9 @@ impl MatchOutcome {
         let diagnostics = estimates.diagnostics;
         let accepted = diagnostics.accepted().with_missing(Missing::DropRows);
         EffectEstimates {
-            diagnostics: diagnostics.with_rows_dropped(dropped).with_accepted(accepted),
+            diagnostics: diagnostics
+                .with_rows_dropped(dropped)
+                .with_accepted(accepted),
             ..estimates
         }
     }
@@ -893,7 +905,8 @@ impl EffectFit<'_> {
         let note = |estimates| self.outcome.record_dropped(estimates, dropped);
         let spec = self.outcome.effect_spec(self.matched.estimand().requested);
         let members = sample.set_members().map_err(FitError::Failed)?;
-        let n_sets = u32::try_from(members.len()).map_err(|_| FitError::Failed(Error::TooManyUnits))?;
+        let n_sets =
+            u32::try_from(members.len()).map_err(|_| FitError::Failed(Error::TooManyUnits))?;
         let set: Vec<u32> = (0..n_sets).collect();
         let sets = Table::builder()
             .col("set", &set[..])
@@ -981,8 +994,14 @@ impl MatchedEffect {
     /// including its refusal of the propensity model, and those of
     /// [`EffectFit::fit`]; [`FitError::Refused`] with the estimates for an
     /// outcome model the outcome's policy does not accept.
-    pub fn fit(&self, table: &Table<'_>) -> Result<EffectEstimates, FitError<EffectEstimates, Error>> {
-        let matched = self.groups.fit(table).map_err(|e| FitError::Failed(e.into_error()))?;
+    pub fn fit(
+        &self,
+        table: &Table<'_>,
+    ) -> Result<EffectEstimates, FitError<EffectEstimates, Error>> {
+        let matched = self
+            .groups
+            .fit(table)
+            .map_err(|e| FitError::Failed(e.into_error()))?;
         self.outcome.fit_matched(&matched, table)
     }
 }
@@ -1043,7 +1062,11 @@ impl Matched {
     /// other than the one matched; those of reading the table as
     /// [`MatchGroups::data`] or [`RiskSet::data`] does; and those of
     /// [`balance_data`](Self::balance_data).
-    pub fn balance_with(&self, table: &Table<'_>, options: &BalanceOptions) -> Result<Balance, Error> {
+    pub fn balance_with(
+        &self,
+        table: &Table<'_>,
+        options: &BalanceOptions,
+    ) -> Result<Balance, Error> {
         let door = self.door().ok_or_else(|| Error::DataMismatch {
             reason: "the match was run on a view; balance it with balance_data".to_string(),
         })?;

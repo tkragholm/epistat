@@ -851,7 +851,9 @@ impl Default for SolverLimits {
     fn default() -> Self {
         let spec = crate::spec::CardinalitySpec::default();
         Self {
-            time_limit: spec.time.and_then(|time| Duration::try_from_secs_f64(time).ok()),
+            time_limit: spec
+                .time
+                .and_then(|time| Duration::try_from_secs_f64(time).ok()),
             node_limit: spec.nodes,
         }
     }
@@ -2419,9 +2421,15 @@ mod forms {
                     lambda,
                     standardise,
                 },
-                PsModelForm::ElasticNetCv { mixing, folds, rule } => {
-                    Self::ElasticNetCv { mixing, folds, rule }
-                }
+                PsModelForm::ElasticNetCv {
+                    mixing,
+                    folds,
+                    rule,
+                } => Self::ElasticNetCv {
+                    mixing,
+                    folds,
+                    rule,
+                },
                 PsModelForm::Cbps { over } => Self::Cbps { over },
             }
         }

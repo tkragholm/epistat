@@ -8,7 +8,7 @@ use epistat_core::Day;
 use serde::{Deserialize, Serialize};
 
 use super::{
-    Col, ColumnKind, Columns, DateCol, ExactMissing, CodeOrder, Label, LabelColumn, Pending,
+    CodeOrder, Col, ColumnKind, Columns, DateCol, ExactMissing, Label, LabelColumn, Pending,
     engine_day, engine_days, length,
 };
 use crate::Error;
