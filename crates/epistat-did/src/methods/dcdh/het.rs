@@ -37,15 +37,16 @@ pub struct DcdhHeterogeneity {
     pub p_joint: Option<f64>,
 }
 
-/// The regressions of `predict_het`: for effect `l`, the switchers'
-/// `S_g (Y_{g,F_g-1+l} - Y_{g,F_g-1})` (`S_g` 1 for switchers in and -1 for
-/// switchers out, the outcome in levels) on the covariates and fixed effects
-/// of the cells of `F_g`, the baseline treatment, `S_g` and the stratum,
-/// among the switchers with `F_g - 1 + l <= T_g`, weighted by the weight of
-/// each group's first period, with HC2 standard errors and the F test that
-/// the covariates' coefficients are zero. With `trends_lin` the change is
-/// less `l (Y_{g,F_g-1} - Y_{g,F_g-2})`. The placebos use
-/// `Y_{g,F_g-1-l} - Y_{g,F_g-1}` in the same sample. A dimension of the
+/// The regressions of `predict_het`: for effect $l$, the switchers'
+/// $(2 S_g - 1)(Y_{g,F_g-1+l} - Y_{g,F_g-1})$ ($2 S_g - 1$ is 1 for
+/// switchers in and $-1$ for switchers out, the outcome in levels) on the
+/// covariates and fixed effects of the cells of $F_g$, the baseline
+/// treatment, $S_g$ and the stratum, among the switchers with
+/// $F_g - 1 + l \le T_g$, weighted by the weight of each group's first
+/// period, with HC2 standard errors and the F test that the covariates'
+/// coefficients are zero. With `trends_lin` the change is less
+/// $l (Y_{g,F_g-1} - Y_{g,F_g-2})$. The placebos use
+/// $Y_{g,F_g-1-l} - Y_{g,F_g-1}$ in the same sample. A dimension of the
 /// cells enters only when it takes two values among those switchers.
 ///
 /// The covariates are the panel's
@@ -253,10 +254,17 @@ struct Fit {
 }
 
 /// The weighted regression of `y` on `x` with cell fixed effects, by
-/// demeaning within cells, and its HC2 covariance. The hat value of a row is
-/// `w / W_cell + w x~' A^-1 x~` with `x~` the demeaned covariates and
-/// `A = sum w x~ x~'`; a row alone in its cell has `x~ = 0`, leverage 1 and
-/// no part in the covariance.
+/// demeaning within cells, and its HC2 covariance
+///
+/// $$
+/// V = A^{-1} \Bigl( \sum_i \frac{(w_i e_i)^2}{1 - h_i} \tilde x_i \tilde x_i^\top \Bigr) A^{-1},
+/// \qquad A = \sum_i w_i \tilde x_i \tilde x_i^\top,
+/// $$
+///
+/// with $\tilde x_i$ the demeaned covariates, $e_i$ the residual and the hat
+/// value $h_i = w_i / W_{c(i)} + w_i \tilde x_i^\top A^{-1} \tilde x_i$, where
+/// $W_{c(i)}$ is the weight of the row's cell. A row alone in its cell has
+/// $\tilde x_i = 0$, leverage 1 and no part in the covariance.
 fn within_hc2(
     rows: &[(usize, f64, f64)],
     cell: &[usize],
@@ -345,7 +353,7 @@ fn within_hc2(
     Some(Fit { beta, v })
 }
 
-/// `P(F_{k, df} > b' V^-1 b / k)`.
+/// $\Pr(F_{k,\text{df}} > \hat\beta^\top V^{-1} \hat\beta / k)$.
 fn joint_f(beta: &[f64], v: &[f64], k: usize, df: usize) -> f64 {
     let vm = Mat::from_fn(k, k, |i, j| v[i * k + j]);
     let Ok(inv) = inverse(vm.as_ref(), &[Attempt::plain(Method::FullPivLu)]) else {
