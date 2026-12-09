@@ -209,7 +209,7 @@ epistat_core::spec! {
         optional {
             /// The risk windows, age bands and other covariates of each
             /// piece, built into the design without an intercept.
-            terms / get_terms: Terms = Terms::new(), r "formula";
+            terms / get_terms: Terms as into = Terms::new(), r "formula";
             /// The most Newton steps.
             max_iterations / get_max_iterations: usize = 25, r _;
             /// The relative change of the log likelihood at convergence.
@@ -229,11 +229,11 @@ epistat_core::spec! {
         }
         maybe {
             /// The column of the person of each piece. Required.
-            person / get_person: String, r "indiv";
+            person / get_person: String as into, r "indiv";
             /// The column of the length of each piece, positive. Required.
-            length / get_length: String, r _;
+            length / get_length: String as into, r _;
             /// The column of the number of events in each piece. Required.
-            events / get_events: String, r "event";
+            events / get_events: String as into, r "event";
         }
     }
 }

@@ -700,7 +700,7 @@ epistat_core::spec! {
         }
         optional {
             /// The covariates, built into the design without an intercept.
-            terms / get_terms: Terms = Terms::new(), r "formula";
+            terms / get_terms: Terms as into = Terms::new(), r "formula";
             /// How tied events enter the partial likelihood.
             ties / get_ties: CoxTies = CoxTies::Efron, r "ties";
             /// The rule that makes times equal when they differ by rounding
@@ -741,18 +741,18 @@ epistat_core::spec! {
             /// The coefficients the iteration starts from, one per column of
             /// the design on the scale of the columns. A value for a column
             /// without variation is ignored. Unset, they are zero.
-            start / get_start: Vec<f64>, r "init";
+            start / get_start: Vec<f64> as into, r "init";
             /// The column of the strata, each with its own baseline hazard,
             /// R's `strata()` term.
-            strata / get_strata: String, r "strata";
+            strata / get_strata: String as into, r "strata";
             /// The column of the clusters of the robust variance, which it
             /// makes the default of [`Tidy::tidy`], R's `cluster`.
-            cluster / get_cluster: String, r "cluster";
+            cluster / get_cluster: String as into, r "cluster";
             /// The column of the case weights and what they mean. Sampling
             /// weights have no model-based variance and need a cluster role.
-            weights / get_weights: Weights, r "weights";
+            weights / get_weights: Weights as into, r "weights";
             /// The column of the offset, added to the linear predictor.
-            offset / get_offset: String, r "offset";
+            offset / get_offset: String as into, r "offset";
         }
     }
 }

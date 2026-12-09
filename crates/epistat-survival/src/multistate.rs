@@ -716,7 +716,7 @@ epistat_core::spec! {
             /// state it ends in, 0 for censoring.
             surv / get_surv: Surv, r "formula";
             /// The column of the subject ids.
-            id / get_id: String, r "id";
+            id / get_id: String as into, r "id";
         }
         optional {
             /// Whether the curve has standard errors and intervals, by the
@@ -738,16 +738,16 @@ epistat_core::spec! {
         maybe {
             /// The column of the state each row starts in, a code from 1;
             /// unset, it is resolved from the subject's earlier rows.
-            istate / get_istate: String, r "istate";
+            istate / get_istate: String as into, r "istate";
             /// The column of the case weights and what they mean.
-            weights / get_weights: Weights, r "weights";
+            weights / get_weights: Weights as into, r "weights";
             /// The column of the clusters of the variance; the ids without
             /// it.
-            cluster / get_cluster: String, r "cluster";
+            cluster / get_cluster: String as into, r "cluster";
             /// The distribution over the states before the first time, one
             /// entry per state; unset, it is formed from the opening rows of
             /// the subjects, weighted, as `survfit` without `p0`.
-            initial / get_initial: Vec<f64>, r "p0";
+            initial / get_initial: Vec<f64> as into, r "p0";
         }
     }
 }

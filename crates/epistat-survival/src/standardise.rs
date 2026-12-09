@@ -426,10 +426,10 @@ epistat_core::spec! {
             /// The Cox model of the outcome, by column name.
             model / get_model: Cox, r "object";
             /// The exposure levels compared, one intervention each.
-            interventions / get_interventions: Vec<Intervention>, r "treatment";
+            interventions / get_interventions: Vec<Intervention> as list, r "treatment";
             /// The horizons of the risks, ascending, in the data's unit or
             /// in a unit of their own when the outcome has one.
-            horizons / get_horizons: Vec<Horizon>, r "times";
+            horizons / get_horizons: Vec<Horizon> as list, r "times";
         }
         optional {
             /// Whether to give standard errors and limits.

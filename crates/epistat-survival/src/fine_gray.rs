@@ -709,7 +709,7 @@ epistat_core::spec! {
         }
         optional {
             /// The covariates, built into the design without an intercept.
-            terms / get_terms: Terms = Terms::new(), r "cov1";
+            terms / get_terms: Terms as into = Terms::new(), r "cov1";
             /// How tied events enter the partial likelihood.
             /// [`CoxTies::Exact`] needs every row weight to be 1.
             ties / get_ties: CoxTies = CoxTies::Efron, r "ties";
@@ -742,12 +742,12 @@ epistat_core::spec! {
             /// The column of the censoring strata, each with its own
             /// censoring distribution, R's `cengroup`. The model keeps one
             /// baseline subdistribution hazard.
-            censoring_strata / get_censoring_strata: String, r "cengroup";
+            censoring_strata / get_censoring_strata: String as into, r "cengroup";
             /// The column of the clusters of the robust variance; each
             /// individual is its own cluster without it.
-            cluster / get_cluster: String, r "cluster";
+            cluster / get_cluster: String as into, r "cluster";
             /// The column of the case weights and what they mean.
-            weights / get_weights: Weights, r "weights";
+            weights / get_weights: Weights as into, r "weights";
         }
     }
 }

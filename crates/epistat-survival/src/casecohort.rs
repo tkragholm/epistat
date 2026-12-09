@@ -219,11 +219,11 @@ epistat_core::spec! {
             /// The size of the cohort: one value for the unstratified
             /// methods, and for Borgan's one per sampling stratum in the
             /// order of the stratum codes.
-            cohort_size / get_cohort_size: Vec<f64>, r "cohort.size";
+            cohort_size / get_cohort_size: Vec<f64> as into, r "cohort.size";
         }
         optional {
             /// The covariates, built into the design without an intercept.
-            terms / get_terms: Terms = Terms::new(), r "formula";
+            terms / get_terms: Terms as into = Terms::new(), r "formula";
             /// The variance of the first phase.
             phase_one / get_phase_one: PhaseOneVariance = PhaseOneVariance::ModelBased, r "robust";
             /// Efron or Breslow; exact ties are refused.
@@ -244,14 +244,14 @@ epistat_core::spec! {
         maybe {
             /// The column that marks the members of the subcohort, bool or
             /// 0 and 1. Required.
-            subcohort / get_subcohort: String, r "subcoh";
+            subcohort / get_subcohort: String as into, r "subcoh";
             /// The column of the sampling strata of the subcohort, required
             /// by Borgan's methods and refused by the others.
-            stratum / get_stratum: String, r "stratum";
+            stratum / get_stratum: String as into, r "stratum";
             /// The event code to model when the event column has several.
             cause / get_cause: u32, r _;
             /// The column of the person of each row, which must not repeat.
-            id / get_id: String, r "id";
+            id / get_id: String as into, r "id";
         }
     }
 }

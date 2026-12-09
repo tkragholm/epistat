@@ -413,11 +413,11 @@ epistat_core::spec! {
             surv / get_surv: Surv, r "formula";
             /// The column of the groups that share a frailty, `x` of
             /// `frailty(x)`.
-            frailty / get_frailty: String, r "frailty";
+            frailty / get_frailty: String as into, r "frailty";
         }
         optional {
             /// The covariates, built into the design without an intercept.
-            terms / get_terms: Terms = Terms::new(), r "formula";
+            terms / get_terms: Terms as into = Terms::new(), r "formula";
             /// Breslow or Efron; exact ties are refused.
             ties / get_ties: CoxTies = CoxTies::Efron, r "ties";
             /// The rule that makes nearly equal times equal.
@@ -453,12 +453,12 @@ epistat_core::spec! {
             /// several codes, as for [`Cox`](crate::cox::Cox).
             cause / get_cause: u32, r _;
             /// The column of the strata, each with its own baseline hazard.
-            strata / get_strata: String, r "strata";
+            strata / get_strata: String as into, r "strata";
             /// The column of the case weights and what they mean. Sampling
             /// weights are refused: the fit has no variance for them.
-            weights / get_weights: Weights, r "weights";
+            weights / get_weights: Weights as into, r "weights";
             /// The column of the offset, added to the linear predictor.
-            offset / get_offset: String, r "offset";
+            offset / get_offset: String as into, r "offset";
         }
     }
 }

@@ -158,12 +158,12 @@ epistat_core::spec! {
             link / get_link: Link, r "link";
             /// The times of the pseudo-values, ascending, in the data's unit
             /// or in a unit of their own when the outcome has one.
-            times / get_times: Vec<Horizon>, r "time";
+            times / get_times: Vec<Horizon> as list, r "time";
         }
         optional {
             /// The covariates, built into the design after the intercept and
             /// the time effects.
-            terms / get_terms: Terms = Terms::new(), r "formula";
+            terms / get_terms: Terms as into = Terms::new(), r "formula";
             /// How the times enter the design.
             time_effects / get_time_effects: TimeEffects = TimeEffects::Factor, r _;
             /// How the pseudo-values are made.
@@ -191,7 +191,7 @@ epistat_core::spec! {
         maybe {
             /// The coefficients the iteration starts from, one per column of
             /// the design, in place of the start from the mean.
-            start / get_start: Vec<f64>, r "start";
+            start / get_start: Vec<f64> as into, r "start";
         }
     }
 }

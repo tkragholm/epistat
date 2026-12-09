@@ -495,15 +495,15 @@ epistat_core::spec! {
         }
         maybe {
             /// The column of the groups, one set of curves each.
-            groups / get_groups: String, r "formula";
+            groups / get_groups: String as into, r "formula";
             /// The column of the case weights and what they mean.
-            weights / get_weights: Weights, r "weights";
+            weights / get_weights: Weights as into, r "weights";
             /// The column of the clusters of the variance; each row is its
             /// own cluster without it or an id column.
-            cluster / get_cluster: String, r "cluster";
+            cluster / get_cluster: String as into, r "cluster";
             /// The column of the subject ids, the clusters of the variance
             /// without a cluster column.
-            id / get_id: String, r "id";
+            id / get_id: String as into, r "id";
         }
     }
 }
