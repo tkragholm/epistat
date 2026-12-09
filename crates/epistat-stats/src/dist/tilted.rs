@@ -1,45 +1,48 @@
 //! A discrete exponential family on consecutive integers: a distribution
-//! with given weights, tilted by `exp(θ x)`.
+//! with given weights, tilted by $\exp(\theta x)$.
 //!
-//! With base weights `w(x)` on the integers `lo, lo + 1, ..., hi`, some of
-//! which may be 0, the tilted distribution with slope `θ` is
+//! With base weights $w(x)$ on the integers $l, l + 1, \dots, h$, some of
+//! which may be 0, the tilted distribution with slope $\theta$ is
 //!
-//! ```text
-//! P(X = x; θ) = w(x) exp(θ x) / Σ_j w(j) exp(θ j).
-//! ```
+//! $$
+//! \Pr(X = x; \theta) = \frac{w(x) \exp(\theta x)}{\sum_j w(j) \exp(\theta j)}.
+//! $$
 //!
 //! Every conditional distribution of an exact test on a sufficient statistic
-//! has this form, with `θ` the parameter the statistic is sufficient for:
-//! Fisher's noncentral hypergeometric distribution, with `w` the central
-//! hypergeometric probabilities and `θ` the log odds ratio
+//! has this form, with $\theta$ the parameter the statistic is sufficient for:
+//! Fisher's noncentral hypergeometric distribution, with $w$ the central
+//! hypergeometric probabilities and $\theta$ the log odds ratio
 //! ([`super::hypergeometric::Noncentral`]), and the distribution of a
-//! sufficient statistic of exact conditional logistic regression, with `w`
+//! sufficient statistic of exact conditional logistic regression, with $w$
 //! the number of response vectors that give each value \[1\].
 //!
 //! # Algorithm
 //!
-//! [`Tilted`] holds `ln w(x)`, `-inf` where a weight is 0, and forms the
+//! [`Tilted`] holds $\log w(x)$, $-\infty$ where a weight is 0, and forms the
 //! probabilities as
 //!
-//! ```text
-//! P(X = x; θ) = exp(ln w(x) + θ x - c) / Σ_j exp(ln w(j) + θ j - c),
-//! ```
+//! $$
+//! \Pr(X = x; \theta) = \frac{\exp(\log w(x) + \theta x - c)}{\sum_j \exp(\log w(j) + \theta j - c)},
+//! $$
 //!
-//! with `c` the largest exponent, so that neither large weights nor an
-//! extreme `θ` overflow, and adds them in the order of the support. At
-//! `θ = -inf` all the mass is on the smallest point of the support and at
-//! `θ = inf` on the largest. The tails are sums of the point probabilities,
+//! with $c$ the largest exponent, so that neither large weights nor an
+//! extreme $\theta$ overflow, and adds them in the order of the support. At
+//! $\theta = -\infty$ all the mass is on the smallest point of the support and at
+//! $\theta = \infty$ on the largest. The tails are sums of the point probabilities,
 //! the upper one formed directly rather than as a complement.
 //! [`Tilted::at_slope`] forms the probabilities at another slope in a buffer
 //! the caller keeps, with the same bits, for a search that reads only a few
-//! sums at each slope. The derivatives of the mean and the tails in `θ`, by
-//! which such a search can take Newton steps, are covariances with `X`:
+//! sums at each slope. The derivatives of the mean and the tails in $\theta$, by
+//! which such a search can take Newton steps, are covariances with $X$: with
+//! $\mu = \mathbb{E}(X; \theta)$,
 //!
-//! ```text
-//! d/dθ E(X; θ)       = Var(X; θ)
-//! d/dθ P(X > x; θ)   = Σ_{u > x}  (u - μ) P(X = u; θ)
-//! d/dθ P(X <= x; θ)  = Σ_{u <= x} (u - μ) P(X = u; θ)
-//! ```
+//! $$
+//! \begin{aligned}
+//! \frac{\partial}{\partial \theta} \mathbb{E}(X; \theta) &= \operatorname{Var}(X; \theta), \cr
+//! \frac{\partial}{\partial \theta} \Pr(X > x; \theta) &= \sum_{u > x} (u - \mu) \Pr(X = u; \theta), \cr
+//! \frac{\partial}{\partial \theta} \Pr(X \le x; \theta) &= \sum_{u \le x} (u - \mu) \Pr(X = u; \theta).
+//! \end{aligned}
+//! $$
 //!
 //! # References
 //!
@@ -51,14 +54,15 @@ use epistat_core::InputError;
 use super::discrete::{floor_count, integer_point};
 use crate::Error;
 
-/// The largest magnitude, `2^53`, at which every integer is an exact `f64`.
+/// The largest magnitude, $2^{53}$, at which every integer is an exact `f64`.
 const MAX_POINT: f64 = 9_007_199_254_740_992.0;
 
 /// A discrete exponential family on consecutive integers: base weights
-/// tilted by `exp(θ x)`.
+/// tilted by $\exp(\theta x)$.
 ///
 /// The probabilities of the whole support are formed when it is built, in
-/// `O(hi - lo)` operations, and the methods read them.
+/// $O(h - l)$ operations for a support from $l$ to $h$, and the methods read
+/// them.
 ///
 /// ```
 /// use epistat_stats::dist::tilted::Tilted;
@@ -81,16 +85,16 @@ pub struct Tilted {
 }
 
 impl Tilted {
-    /// The distribution with base weights `exp(ln_weights[i])` on the
-    /// integers `lowest + i`, at slope 0. Weights of `-inf` are points of
+    /// The distribution with base weights $\exp(\ell_i)$ on the integers
+    /// $l + i$, with $\ell_i$ = `ln_weights[i]` and $l$ = `lowest`, at slope 0. Weights of `-inf` are points of
     /// zero weight, and those at either end are dropped, so that the
     /// support starts and ends at a point of positive weight.
     ///
     /// # Errors
     ///
     /// [`Error::Input`] when `lowest` is not an integer of magnitude at most
-    /// `2^53`, a weight is NaN or `inf`, no weight is positive, or the
-    /// support reaches past `2^53`.
+    /// $2^{53}$, a weight is NaN or `inf`, no weight is positive, or the
+    /// support reaches past $2^{53}$.
     pub fn new(lowest: f64, ln_weights: &[f64]) -> Result<Self, Error> {
         if !(lowest.fract() == 0.0 && lowest.abs() <= MAX_POINT) {
             return Err(InputError::Domain {
@@ -212,7 +216,7 @@ impl Tilted {
         }
     }
 
-    /// The slope `θ`.
+    /// The slope $\theta$.
     #[must_use]
     pub const fn slope(&self) -> f64 {
         self.slope
@@ -243,7 +247,7 @@ impl Tilted {
         &self.probabilities
     }
 
-    /// The index of the integer `x` in the support, if it is in it.
+    /// The index of the integer $x$ in the support, if it is in it.
     fn index(&self, x: f64) -> Option<usize> {
         let (lo, hi) = self.support();
         let x = integer_point(x)?;
@@ -255,8 +259,8 @@ impl Tilted {
         (x >= lo && x <= hi).then_some((x - lo) as usize)
     }
 
-    /// `P(X = x; θ)`, 0 outside the support or for an `x` that is not an
-    /// integer, NaN for a NaN `x`.
+    /// $\Pr(X = x; \theta)$, 0 outside the support or for an $x$ that is not an
+    /// integer, NaN for a NaN $x$.
     #[must_use]
     pub fn pmf(&self, x: f64) -> f64 {
         if x.is_nan() {
@@ -265,28 +269,28 @@ impl Tilted {
         self.index(x).map_or(0.0, |i| self.probabilities[i])
     }
 
-    /// `P(X <= x; θ)`, the point probabilities summed upward from the
-    /// bottom of the support, with `x` taken down to an integer as
-    /// `floor(x + 1e-7)`.
+    /// $\Pr(X \le x; \theta)$, the point probabilities summed upward from the
+    /// bottom of the support, with $x$ taken down to an integer as
+    /// $\lfloor x + 10^{-7} \rfloor$.
     #[must_use]
     pub fn cdf(&self, x: f64) -> f64 {
         self.view().cdf(x)
     }
 
-    /// `P(X > x; θ)`, the point probabilities above `x` summed upward,
+    /// $\Pr(X > x; \theta)$, the point probabilities above $x$ summed upward,
     /// formed directly rather than as `1 - cdf`.
     #[must_use]
     pub fn sf(&self, x: f64) -> f64 {
         self.view().sf(x)
     }
 
-    /// The mean, `Σ x P(X = x; θ)`.
+    /// The mean, $\sum_x x \Pr(X = x; \theta)$.
     #[must_use]
     pub fn mean(&self) -> f64 {
         self.view().mean()
     }
 
-    /// The variance, `Σ (x - μ)^2 P(X = x; θ)` about the [mean](Self::mean).
+    /// The variance, $\sum_x (x - \mu)^2 \Pr(X = x; \theta)$ about the [mean](Self::mean).
     #[must_use]
     pub fn variance(&self) -> f64 {
         self.view().variance()
@@ -308,9 +312,9 @@ impl Probabilities<'_> {
         self.probabilities
     }
 
-    /// `P(X <= x; θ)`, the point probabilities summed upward from the
-    /// bottom of the support, with `x` taken down to an integer as
-    /// `floor(x + 1e-7)`.
+    /// $\Pr(X \le x; \theta)$, the point probabilities summed upward from the
+    /// bottom of the support, with $x$ taken down to an integer as
+    /// $\lfloor x + 10^{-7} \rfloor$.
     #[must_use]
     pub fn cdf(&self, x: f64) -> f64 {
         if x.is_nan() {
@@ -329,7 +333,7 @@ impl Probabilities<'_> {
         total
     }
 
-    /// `P(X > x; θ)`, the point probabilities above `x` summed upward,
+    /// $\Pr(X > x; \theta)$, the point probabilities above $x$ summed upward,
     /// formed directly rather than as `1 - cdf`.
     #[must_use]
     pub fn sf(&self, x: f64) -> f64 {
@@ -348,7 +352,7 @@ impl Probabilities<'_> {
         total
     }
 
-    /// The mean, `Σ x P(X = x; θ)`.
+    /// The mean, $\sum_x x \Pr(X = x; \theta)$.
     #[must_use]
     pub fn mean(&self) -> f64 {
         let mut at = self.lo;
@@ -360,7 +364,7 @@ impl Probabilities<'_> {
         total
     }
 
-    /// The variance, `Σ (x - μ)^2 P(X = x; θ)` about the [mean](Self::mean).
+    /// The variance, $\sum_x (x - \mu)^2 \Pr(X = x; \theta)$ about the [mean](Self::mean).
     #[must_use]
     pub fn variance(&self) -> f64 {
         let mean = self.mean();
@@ -374,8 +378,8 @@ impl Probabilities<'_> {
         total
     }
 
-    /// `P(X <= x; θ)` as [`cdf`](Self::cdf) gives it, and its derivative in
-    /// `θ`, `Σ_{u <= x} (u - μ) P(X = u; θ)`, which is never positive.
+    /// $\Pr(X \le x; \theta)$ as [`cdf`](Self::cdf) gives it, and its derivative in
+    /// $\theta$, $\sum_{u \le x} (u - \mu) \Pr(X = u; \theta)$, which is never positive.
     #[must_use]
     pub fn cdf_with_derivative(&self, x: f64) -> (f64, f64) {
         if x.is_nan() {
@@ -395,8 +399,8 @@ impl Probabilities<'_> {
         (total, slope)
     }
 
-    /// `P(X > x; θ)` as [`sf`](Self::sf) gives it, and its derivative in
-    /// `θ`, `Σ_{u > x} (u - μ) P(X = u; θ)`, which is never negative.
+    /// $\Pr(X > x; \theta)$ as [`sf`](Self::sf) gives it, and its derivative in
+    /// $\theta$, $\sum_{u > x} (u - \mu) \Pr(X = u; \theta)$, which is never negative.
     #[must_use]
     pub fn sf_with_derivative(&self, x: f64) -> (f64, f64) {
         if x.is_nan() {
@@ -415,7 +419,7 @@ impl Probabilities<'_> {
         (total, slope)
     }
 
-    /// The [mean](Self::mean) and its derivative in `θ`, the
+    /// The [mean](Self::mean) and its derivative in $\theta$, the
     /// [variance](Self::variance).
     #[must_use]
     pub fn mean_with_derivative(&self) -> (f64, f64) {
