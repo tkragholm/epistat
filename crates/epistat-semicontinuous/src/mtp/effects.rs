@@ -24,62 +24,68 @@ pub struct CounterfactualScenario<'a> {
     pub mean_design_unexposed: MatRef<'a, f64>,
 }
 
-/// Per-period effect estimates.
+/// Per-period effect estimates at the posterior means of the coefficients,
+/// for a subject and a family whose random effects are zero: conditional
+/// effects, not averages over the distribution of the random effects.
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy)]
 pub struct PeriodEffect {
     /// The period, in the order of the input's times.
     pub period_index: usize,
-    /// The mean outcome with every row exposed.
-    pub mean_exposed: f64,
-    /// The mean outcome with every row unexposed.
-    pub mean_unexposed: f64,
+    /// The mean outcome with every row exposed and random effects of zero.
+    pub conditional_mean_exposed: f64,
+    /// The mean outcome with every row unexposed and random effects of zero.
+    pub conditional_mean_unexposed: f64,
     /// The difference of the exposed and unexposed means.
-    pub additive_effect: f64,
+    pub conditional_additive_effect: f64,
     /// The ratio of the exposed to the unexposed mean, `None` when the
     /// unexposed mean is 0.
-    pub multiplicative_effect: Option<f64>,
-    /// The odds ratio of a positive outcome, exposed against unexposed,
-    /// `None` when an odds is undefined or the unexposed odds is 0.
-    pub odds_ratio_positive: Option<f64>,
+    pub conditional_multiplicative_effect: Option<f64>,
+    /// The odds ratio of a positive outcome, exposed against unexposed, at
+    /// random effects of zero, `None` when an odds is undefined or the
+    /// unexposed odds is 0.
+    pub conditional_odds_ratio_positive: Option<f64>,
 }
 
-/// Counterfactual effects across all periods in a scenario.
+/// Counterfactual effects across all periods in a scenario, conditional on
+/// random effects of zero.
 #[non_exhaustive]
 #[derive(Debug, Clone, Default)]
 pub struct CounterfactualEffects {
     /// The effects in each period.
     pub per_period: Vec<PeriodEffect>,
     /// The sum of the additive effects over the periods.
-    pub cumulative_additive_effect: f64,
+    pub cumulative_conditional_additive_effect: f64,
 }
 
-/// Posterior summaries for period-specific effects.
+/// Posterior summaries for period-specific effects, conditional on random
+/// effects of zero.
 #[non_exhaustive]
 #[derive(Debug, Clone)]
 pub struct PeriodEffectSummary {
     /// The period, in the order of the input's times.
     pub period_index: usize,
     /// The posterior of the exposed mean.
-    pub mean_exposed: EffectIntervalSummary,
+    pub conditional_mean_exposed: EffectIntervalSummary,
     /// The posterior of the unexposed mean.
-    pub mean_unexposed: EffectIntervalSummary,
+    pub conditional_mean_unexposed: EffectIntervalSummary,
     /// The posterior of the additive effect.
-    pub additive_effect: EffectIntervalSummary,
+    pub conditional_additive_effect: EffectIntervalSummary,
     /// The posterior of the multiplicative effect.
-    pub multiplicative_effect: EffectIntervalSummary,
+    pub conditional_multiplicative_effect: EffectIntervalSummary,
     /// The posterior of the odds ratio of a positive outcome.
-    pub odds_ratio_positive: EffectIntervalSummary,
+    pub conditional_odds_ratio_positive: EffectIntervalSummary,
 }
 
-/// Posterior summaries for all counterfactual effects.
+/// Posterior summaries for all counterfactual effects, conditional on random
+/// effects of zero.
 #[non_exhaustive]
 #[derive(Debug, Clone, Default)]
 pub struct CounterfactualEffectsSummary {
     /// The posterior summaries in each period.
     pub per_period: Vec<PeriodEffectSummary>,
     /// The posterior of the cumulative additive effect.
-    pub cumulative_additive_effect: EffectIntervalSummary,
+    pub cumulative_conditional_additive_effect: EffectIntervalSummary,
 }
 
 /// # Errors
@@ -113,7 +119,8 @@ pub fn counterfactual_effects(
         let p_exposed = logistic_stable(dot_row(scenario.binary_design_exposed, row, &alpha));
         let p_unexposed = logistic_stable(dot_row(scenario.binary_design_unexposed, row, &alpha));
 
-        // MTP beta parameterizes the marginal mean directly on log-scale.
+        // MTP's beta gives the mean over both parts on the log scale, here at
+        // random effects of zero.
         let mean_exposed = dot_row(scenario.mean_design_exposed, row, &beta).exp();
         let mean_unexposed = dot_row(scenario.mean_design_unexposed, row, &beta).exp();
 
@@ -124,17 +131,17 @@ pub fn counterfactual_effects(
         cumulative_additive += additive_effect;
         per_period.push(PeriodEffect {
             period_index: row,
-            mean_exposed,
-            mean_unexposed,
-            additive_effect,
-            multiplicative_effect,
-            odds_ratio_positive,
+            conditional_mean_exposed: mean_exposed,
+            conditional_mean_unexposed: mean_unexposed,
+            conditional_additive_effect: additive_effect,
+            conditional_multiplicative_effect: multiplicative_effect,
+            conditional_odds_ratio_positive: odds_ratio_positive,
         });
     }
 
     Ok(CounterfactualEffects {
         per_period,
-        cumulative_additive_effect: cumulative_additive,
+        cumulative_conditional_additive_effect: cumulative_additive,
     })
 }
 
@@ -204,17 +211,21 @@ pub fn counterfactual_effects_summary(
     let per_period = (0..periods)
         .map(|row| PeriodEffectSummary {
             period_index: row,
-            mean_exposed: summarize_draws_in_place(&mut mean_exposed_draws[row]),
-            mean_unexposed: summarize_draws_in_place(&mut mean_unexposed_draws[row]),
-            additive_effect: summarize_draws_in_place(&mut additive_draws[row]),
-            multiplicative_effect: summarize_draws_in_place(&mut multiplicative_draws[row]),
-            odds_ratio_positive: summarize_draws_in_place(&mut odds_ratio_draws[row]),
+            conditional_mean_exposed: summarize_draws_in_place(&mut mean_exposed_draws[row]),
+            conditional_mean_unexposed: summarize_draws_in_place(&mut mean_unexposed_draws[row]),
+            conditional_additive_effect: summarize_draws_in_place(&mut additive_draws[row]),
+            conditional_multiplicative_effect: summarize_draws_in_place(
+                &mut multiplicative_draws[row],
+            ),
+            conditional_odds_ratio_positive: summarize_draws_in_place(&mut odds_ratio_draws[row]),
         })
         .collect();
 
     Ok(CounterfactualEffectsSummary {
         per_period,
-        cumulative_additive_effect: summarize_draws_in_place(&mut cumulative_additive_draws),
+        cumulative_conditional_additive_effect: summarize_draws_in_place(
+            &mut cumulative_additive_draws,
+        ),
     })
 }
 
