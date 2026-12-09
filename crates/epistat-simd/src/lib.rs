@@ -24,7 +24,7 @@
 //! folded in the same order at every level. No multiply is fused with an
 //! addition unless the kernel's documentation says so, and then only through
 //! an operation that rounds once at every level (`mul_add_precise`). Each
-//! kernel's tests run it at every level the CPU has, through [`levels`], and
+//! kernel's tests run it at every level the CPU has, through `levels` (feature `test-levels`), and
 //! compare the bits.
 //!
 //! # How a level is chosen
