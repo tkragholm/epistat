@@ -4,7 +4,8 @@ use super::posterior::MtpPosteriorSummary;
 use super::priors::MtpPriors;
 use crate::Error;
 use crate::fit::FitMetadata;
-use epistat_core::Seed;
+use epistat_core::{Diagnostics, Missing, Seed};
+use epistat_linalg::design::{Intercept, Terms};
 
 /// At least `min` chains.
 pub(crate) fn validate_chain_count(found: usize, min: usize) -> Result<(), Error> {
@@ -198,6 +199,15 @@ epistat_core::spec! {
     /// for a positive outcome and the mean of the outcome over both parts on
     /// the log scale, with subject random effects.
     ///
+    /// The panel is read from a table: one row per subject and period, the
+    /// outcome, the subject's id, the period's time and, for family
+    /// intercepts, the family, each a column named by its setter. The
+    /// covariates of both parts are [`terms`](Self::terms), unless
+    /// [`binary_terms`](Self::binary_terms) gives the logit others; each
+    /// design has an intercept unless [`intercept`](Self::intercept) says
+    /// otherwise. Subjects and families are taken in the natural order of
+    /// their labels.
+    ///
     /// The seed has no default. The other choices default to 4,000
     /// iterations with a burn-in of 1,000 and every fourth draw kept, random
     /// intercepts only, a log-skew-normal positive part, no family effects
@@ -235,6 +245,27 @@ epistat_core::spec! {
             chains / get_chains: usize = 4, r "chains";
             /// Whether the fit keeps every chain's draws.
             keep_draws / get_keep_draws: bool = false, r _;
+            /// The covariates of the marginal mean, and of the logit unless
+            /// [`binary_terms`](Self::binary_terms) is set.
+            terms / get_terms: Terms = Terms::new(), r "formula";
+            /// Whether each design has a column of ones.
+            intercept / get_intercept: Intercept = Intercept::Included, r "formula";
+            /// What a null in a column the model reads does.
+            missing / get_missing: Missing = Missing::Error, r "na.action";
+        }
+        maybe {
+            /// The column of the outcome, non-negative.
+            outcome / get_outcome: String, r "formula";
+            /// The column of the subject of each row.
+            id / get_id: String, r "id";
+            /// The column of the time of each row, the period of the panel.
+            period / get_period: String, r "time";
+            /// The column of the family of each row, read for family
+            /// intercepts.
+            family / get_family: String, r "family";
+            /// The covariates of the logit for a positive outcome, when they
+            /// differ from [`terms`](Self::terms).
+            binary_terms / get_binary_terms: Terms, r "hu";
         }
     }
 }
@@ -327,6 +358,9 @@ pub struct MtpFit {
     pub convergence: Option<MtpConvergenceSummary>,
     /// Every chain's draws, when the options keep them.
     pub draws: Option<Vec<super::posterior::MtpPosteriorSamples>>,
+    /// The rows left out under [`Missing::DropRows`] and the acceptance
+    /// that left them out.
+    pub diagnostics: Diagnostics,
 }
 
 /// Component-wise acceptance rates from the MCMC sampler, over all iterations.

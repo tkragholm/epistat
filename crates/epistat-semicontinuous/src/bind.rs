@@ -59,27 +59,7 @@ impl Roles<'_> {
         data: &Table<'t>,
         counts: Option<&[u32]>,
     ) -> Result<Kept<'t>, Error> {
-        if let Some(counts) = counts {
-            check::same_length("resample counts", data.n_rows(), counts.len())?;
-        }
-        let none = Kept {
-            table: None,
-            counts: None,
-            dropped: 0,
-        };
-        if self.missing == Missing::Error {
-            return Ok(none);
-        }
-        let rows = data.complete_rows(&self.columns())?;
-        let dropped = data.n_rows() - rows.len();
-        if dropped == 0 {
-            return Ok(none);
-        }
-        Ok(Kept {
-            table: Some(data.select(&rows)?),
-            counts: counts.map(|counts| rows.iter().map(|&row| counts[row]).collect()),
-            dropped,
-        })
+        Kept::of(data, &self.columns(), self.missing, counts)
     }
 
     /// The roles read from `table` and the design built from the terms, with
@@ -129,6 +109,39 @@ impl Roles<'_> {
 }
 
 impl<'t> Kept<'t> {
+    /// The rows of `data` a fit reads from the `columns` its roles name:
+    /// every row under [`Missing::Error`], where a null is refused when the
+    /// column is read, and otherwise the rows without a null in those
+    /// columns, with their resample `counts`.
+    pub(crate) fn of(
+        data: &Table<'t>,
+        columns: &[&str],
+        missing: Missing,
+        counts: Option<&[u32]>,
+    ) -> Result<Self, Error> {
+        if let Some(counts) = counts {
+            check::same_length("resample counts", data.n_rows(), counts.len())?;
+        }
+        let none = Self {
+            table: None,
+            counts: None,
+            dropped: 0,
+        };
+        if missing == Missing::Error {
+            return Ok(none);
+        }
+        let rows = data.complete_rows(columns)?;
+        let dropped = data.n_rows() - rows.len();
+        if dropped == 0 {
+            return Ok(none);
+        }
+        Ok(Self {
+            table: Some(data.select(&rows)?),
+            counts: counts.map(|counts| rows.iter().map(|&row| counts[row]).collect()),
+            dropped,
+        })
+    }
+
     /// The table the fit reads: the complete rows, or `data` itself.
     pub(crate) fn table<'k>(&'k self, data: &'k Table<'t>) -> &'k Table<'t> {
         self.table.as_ref().unwrap_or(data)

@@ -54,10 +54,71 @@ pub use types::{
 #[cfg(feature = "bench-internals")]
 pub use sampler::{benchmark_weighted_xtx, benchmark_weighted_xtz};
 
+use epistat_core::role::Role;
+use epistat_core::{Acceptances, CodeOrder, Diagnostics, InputError, Table};
+use epistat_linalg::design::Design;
+
 use crate::Error;
+use crate::bind::Kept;
 use crate::data::LongitudinalData;
 
 impl Mtp {
+    /// Fit the model to the panel in the columns of `data` the setters
+    /// name, as [`fit_data`](Self::fit_data) fits it.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Input`] when the outcome, id or period is not set, a column
+    /// is missing or of the wrong kind, or a null is met under
+    /// [`Missing::Error`](epistat_core::Missing::Error); the errors of the
+    /// designs and of [`fit_data`](Self::fit_data), which include
+    /// [`Error::MissingFamilies`] for family effects without a family
+    /// column.
+    pub fn fit(&self, data: &Table<'_>) -> Result<MtpFit, Error> {
+        let outcome = self
+            .get_outcome()
+            .ok_or(InputError::RoleNotSet { role: "outcome" })?;
+        let id = self.get_id().ok_or(InputError::RoleNotSet { role: "id" })?;
+        let period = self
+            .get_period()
+            .ok_or(InputError::RoleNotSet { role: "period" })?;
+        let mut columns: Vec<&str> = vec![outcome.as_str(), id.as_str(), period.as_str()];
+        columns.extend(self.get_family().map(String::as_str));
+        columns.extend(self.get_terms().columns());
+        if let Some(terms) = self.get_binary_terms() {
+            columns.extend(terms.columns());
+        }
+        let kept = Kept::of(data, &columns, *self.get_missing(), None)?;
+        let table = kept.table(data);
+        let y = Role::new("outcome", outcome).numeric(table)?;
+        let subjects = Role::new("id", id).code(table, CodeOrder::Natural)?;
+        let time = Role::new("period", period).numeric(table)?;
+        let families = self
+            .get_family()
+            .map(|name| Role::new("family", name).code(table, CodeOrder::Natural))
+            .transpose()?;
+        let mean = Design::build(self.get_terms(), table, *self.get_intercept())?;
+        let binary = self
+            .get_binary_terms()
+            .map(|terms| Design::build(terms, table, *self.get_intercept()))
+            .transpose()?;
+        let x_mean = mean.x();
+        let x_binary = binary.as_ref().map_or(x_mean, Design::x);
+        let mut builder = LongitudinalData::builder(
+            y.values(),
+            x_binary,
+            x_mean,
+            subjects.codes().values(),
+            time.values(),
+        );
+        if let Some(families) = &families {
+            builder = builder.families(families.codes().values());
+        }
+        let mut fit = self.fit_data(&builder.build()?)?;
+        fit.diagnostics = kept.record(fit.diagnostics);
+        Ok(fit)
+    }
+
     /// Fit the marginalised two-part model by MCMC to the panel `data`.
     ///
     /// One chain draws from the seed; several draw from
@@ -104,6 +165,7 @@ impl Mtp {
             posterior_summary,
             convergence,
             draws: self.get_keep_draws().then_some(draws),
+            diagnostics: Diagnostics::new(Acceptances::none()),
         })
     }
 }
