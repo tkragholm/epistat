@@ -1,52 +1,65 @@
-//! The efficient `ATT(g,t)` of Chen, Sant'Anna and Xie, which combines every
-//! pre-treatment baseline, under parallel trends in all periods (`PT-All`) with
-//! never-treated controls: [`CellEstimator::Efficient`](super::CellEstimator).
+//! The efficient $\mathrm{ATT}(g,t)$ of Chen, Sant'Anna and Xie, which
+//! combines every pre-treatment baseline, under parallel trends in all
+//! periods (`PT-All`) with never-treated controls:
+//! [`CellEstimator::Efficient`](super::CellEstimator).
 //!
 //! # Algorithm
 //!
 //! On a panel ([`Design::Panel`](super::Design)) the estimator works without
-//! covariates. Its units
-//! are numbered `i = 1, ..., N` in ascending order of identifier, and unit `i`
-//! carries one sampling weight `w_i`, the same on all of its rows. For the
-//! cohort `g`, a period `t >= g` and the cohort's pre-treatment periods
-//! `B = {b < g}`, the cell uses the units of `g` (the set `T`) and the never
-//! treated units (`C`) that are observed at `t` and at every `b` in `B`. For
-//! each baseline `b`, with `D_ib = Y_it - Y_ib`,
+//! covariates. Its units are numbered $i = 1, \dots, N$ in ascending order of
+//! identifier, and unit $i$ carries one sampling weight $w_i$, the same on
+//! all of its rows. For the cohort $g$, a period $t \ge g$ and the cohort's
+//! pre-treatment periods $B = \lbrace b \lt g \rbrace$, the cell uses the
+//! units of $g$ (the set $T$) and the never treated units ($C$) that are
+//! observed at $t$ and at every $b$ in $B$. For each baseline $b$, with
+//! $D_{ib} = Y_{it} - Y_{ib}$,
 //!
-//! ```text
-//! theta_b = mu_Tb - mu_Cb,      mu_Sb = sum_{i in S} w_i D_ib / W_S,
-//!                               W_S   = sum_{i in S} w_i,
-//! psi_ib  =  N w_i (D_ib - mu_Tb) / W_T     for i in T,
-//!         = -N w_i (D_ib - mu_Cb) / W_C     for i in C,
-//!         =  0                              for every other unit.
-//! ```
+//! $$
+//! \begin{aligned}
+//! \theta_b &= \mu_{Tb} - \mu_{Cb}, \qquad
+//! \mu_{Sb} = \frac{1}{W_S} \sum_{i \in S} w_i D_{ib}, \qquad
+//! W_S = \sum_{i \in S} w_i, \cr
+//! \psi_{ib} &= \begin{cases}
+//! N w_i (D_{ib} - \mu_{Tb}) / W_T & i \in T, \cr
+//! {-N} w_i (D_{ib} - \mu_{Cb}) / W_C & i \in C, \cr
+//! 0 & \text{every other unit.}
+//! \end{cases}
+//! \end{aligned}
+//! $$
 //!
-//! `psi_ib` is `N` times the derivative of `theta_b` in `log w_i`, and it is
-//! the influence function that `did::att_gt` returns for the same comparison
-//! (the panel `DRDID` estimator with an intercept only, scaled by `n / n_cell`).
-//! With every weight 1 it is `(D_ib - mu_Tb) / (n_T / N)` and
-//! `-(D_ib - mu_Cb) / (n_C / N)`. The baselines are then combined by
-//! generalised least squares,
+//! $\psi_{ib}$ is $N$ times the derivative of $\theta_b$ in $\log w_i$, and
+//! it is the influence function that `did::att_gt` returns for the same
+//! comparison (the panel `DRDID` estimator with an intercept only, scaled by
+//! $n / n_{\text{cell}}$). With every weight 1 it is
+//! $(D_{ib} - \mu_{Tb}) / (n_T / N)$ and $-(D_{ib} - \mu_{Cb}) / (n_C / N)$.
+//! The baselines are then combined by generalised least squares,
 //!
-//! ```text
-//! Omega_bc  = sum_i psi_ib psi_ic / N,       v = Omega^{-1} 1,   a_b = v_b / sum_c v_c,
-//! ATT(g,t)  = sum_b a_b theta_b,             psi_i(g,t) = sum_b a_b psi_ib,
-//! se(g,t)   = sqrt(sum_i psi_i(g,t)^2 / N) / sqrt(N).
-//! ```
+//! $$
+//! \begin{aligned}
+//! \Omega_{bc} &= \frac{1}{N} \sum_{i=1}^{N} \psi_{ib} \psi_{ic}, \qquad
+//! v = \Omega^{-1} \mathbf{1}, \qquad
+//! a_b = \frac{v_b}{\sum_c v_c}, \cr
+//! \mathrm{ATT}(g,t) &= \sum_b a_b \theta_b, \qquad
+//! \psi_i(g,t) = \sum_b a_b \psi_{ib}, \cr
+//! \mathrm{se}(g,t) &= \sqrt{\frac{1}{N} \sum_{i=1}^{N} \psi_i(g,t)^2} \Big/ \sqrt{N}.
+//! \end{aligned}
+//! $$
 //!
-//! The weights `a_b` are estimated but add nothing to the influence function
-//! to first order: since `sum_b a_b = 1`, `ATT - theta = sum_b a_b (theta_b -
-//! theta)`, and the error in `a` multiplies `theta_b - theta`, which is of
-//! order `N^{-1/2}` under `PT-All`, so the product is of order `1 / N`. Every
-//! `psi_i(g,t)` is indexed by unit over the whole panel, so the influence
-//! vectors of all cells of one call line up unit by unit. A singular `Omega`
-//! is solved with a ridge, and an `Omega` of zero gives equal weights.
+//! The weights $a_b$ are estimated but add nothing to the influence function
+//! to first order: since $\sum_b a_b = 1$,
+//! $\mathrm{ATT} - \theta = \sum_b a_b (\theta_b - \theta)$, and the error in
+//! $a$ multiplies $\theta_b - \theta$, which is of order $N^{-1/2}$ under
+//! `PT-All`, so the product is of order $1 / N$. Every $\psi_i(g,t)$ is
+//! indexed by unit over the whole panel, so the influence vectors of all
+//! cells of one call line up unit by unit. A singular $\Omega$ is solved with
+//! a ridge, and an $\Omega$ of zero gives equal weights.
 //!
-//! On a repeated cross-section ([`Design::RepeatedCrossSection`](super::Design))
-//! it replaces `theta_b` by the traditional doubly robust repeated
-//! cross-section estimator of each baseline pair, `DRDID::drdid_rc1`. Its `psi` is
-//! indexed by row of the input, `N` is the number of rows, and `Omega`, `a` and
-//! the standard error are formed in the same way.
+//! On a repeated cross-section
+//! ([`Design::RepeatedCrossSection`](super::Design)) it replaces $\theta_b$
+//! by the traditional doubly robust repeated cross-section estimator of each
+//! baseline pair, `DRDID::drdid_rc1`. Its $\psi$ is indexed by row of the
+//! input, $N$ is the number of rows, and $\Omega$, $a$ and the standard
+//! error are formed in the same way.
 //!
 //! Neither design applies `did`'s pre-processing: every unit, or every row,
 //! is a position of the influence vectors, and the cells are aggregated by
@@ -120,7 +133,7 @@ struct Combined {
     weights: EfficientWeights,
 }
 
-/// The efficient `ATT(g,t)` on a panel without covariates.
+/// The efficient $\mathrm{ATT}(g,t)$ on a panel without covariates.
 ///
 /// Each unit's sampling weight weights its outcome changes and its influence
 /// value; the caller checks that it is the same on all of the unit's rows.
@@ -192,11 +205,11 @@ pub(super) fn estimate_panel(rows: &Rows<'_>, level: f64) -> Result<Output, Erro
     super::finish(attempts, influence, sample)
 }
 
-/// The covariate-adjusted efficient `ATT(g,t)` on a repeated cross-section,
+/// The covariate-adjusted efficient $\mathrm{ATT}(g,t)$ on a repeated cross-section,
 /// combining the traditional doubly robust estimates of every baseline pair
 /// by generalised least squares. The influence vector of every cell has one
-/// entry per row, unscaled, so that `sqrt(sum psi_i^2) / n` is its standard
-/// error.
+/// entry per row, unscaled, so that $\sqrt{\sum_i \psi_i^2} / n$ is its
+/// standard error.
 ///
 /// # Errors
 /// [`Error::NoNeverTreated`] under the never-treated comparison group without
@@ -588,8 +601,8 @@ fn estimate_group_time(
     })
 }
 
-/// `sqrt(sum psi_i^2 / n) / sqrt(n)`, the standard error of an estimate whose
-/// influence function `psi` has mean zero by construction.
+/// $\sqrt{\sum_i \psi_i^2 / n} / \sqrt{n}$, the standard error of an
+/// estimate whose influence function $\psi$ has mean zero by construction.
 fn standard_error_uncentred(influence: &[f64]) -> f64 {
     let n = usize_to_f64(influence.len());
     let variance = lanes::sum_squares(influence) / n;
@@ -615,7 +628,7 @@ fn filter_complete_ids(
         .collect()
 }
 
-/// The weighted mean of `Y_t - Y_b` over `positions` and the sum of their weights.
+/// The weighted mean of $Y_t - Y_b$ over `positions` and the sum of their weights.
 fn weighted_change(
     panel: &Panel,
     positions: &[usize],
@@ -633,7 +646,7 @@ fn weighted_change(
     (weighted_sum / weight_sum, weight_sum)
 }
 
-/// Writes `sign N w_i (D_ib - mean) / W` at the position of each unit in
+/// Writes $\pm N w_i (D_{ib} - \mu) / W$, with the given sign, at the position of each unit in
 /// `positions`; `influence_out` holds one entry per unit of the panel.
 fn write_group_influence(
     panel: &Panel,

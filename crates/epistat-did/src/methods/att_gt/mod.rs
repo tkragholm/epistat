@@ -1,5 +1,6 @@
-//! Group-time average treatment effects for staggered adoption, ATT(g,t), as
-//! R's `did::att_gt` estimates them, and their aggregations, as `did::aggte`.
+//! Group-time average treatment effects for staggered adoption,
+//! $\mathrm{ATT}(g,t)$, as R's `did::att_gt` estimates them, and their
+//! aggregations, as `did::aggte`.
 //!
 //! The specification [`AttGt`] fits a table, or a [`StaggeredPanel`], and
 //! returns an [`AttGtFit`]: one [`AttGtCell`] per cell attempted, with its estimate or the
@@ -11,24 +12,26 @@
 //!
 //! # Algorithm
 //!
-//! For the cohort `g`, a comparison group `C` (never treated, not yet treated
+//! For the cohort $g$, a comparison group $C$ (never treated, not yet treated
 //! by the later of the cell's two periods, or the never-treated units matched
-//! to `g`) and the base period `b` (the last period before `g - anticipation`
-//! under a universal base; under a varying base the same for a
+//! to $g$) and the base period $b$ (the last period before $g$ minus the
+//! anticipation under a universal base; under a varying base the same for a
 //! post-treatment cell and the previous period for a pre-treatment one), the
-//! doubly robust ATT(g,t) is
+//! doubly robust $\mathrm{ATT}(g,t)$ is
 //!
-//! ```text
-//! ATT(g,t) = E[ (w_g - w_C(X)) (Y_t - Y_b - m_C(X)) ],
-//! w_g      = G_g / E[G_g],
-//! w_C(X)   = (p(X) C / (1 - p(X))) / E[p(X) C / (1 - p(X))],
-//! ```
+//! $$
+//! \begin{aligned}
+//! \mathrm{ATT}(g,t) &= \mathbb{E}\bigl[ (w_g - w_C(X)) (Y_t - Y_b - m_C(X)) \bigr], \cr
+//! w_g &= \frac{G_g}{\mathbb{E}[G_g]}, \cr
+//! w_C(X) &= \frac{p(X) C / (1 - p(X))}{\mathbb{E}\bigl[ p(X) C / (1 - p(X)) \bigr]},
+//! \end{aligned}
+//! $$
 //!
-//! with `p(X)` the logistic propensity of belonging to `g` among the units of
-//! `g` and `C`, fitted by maximum likelihood as R's `glm`, and `m_C(X)` the
-//! weighted least-squares regression of `Y_t - Y_b` on `X` among the units of
-//! `C` \[2\]. Outcome regression drops the weights `w_C` and inverse
-//! probability weighting drops `m_C`. On a repeated cross-section the outcome
+//! with $p(X)$ the logistic propensity of belonging to $g$ among the units of
+//! $g$ and $C$, fitted by maximum likelihood as R's `glm`, and $m_C(X)$ the
+//! weighted least-squares regression of $Y_t - Y_b$ on $X$ among the units of
+//! $C$ \[2\]. Outcome regression drops the weights $w_C$ and inverse
+//! probability weighting drops $m_C$. On a repeated cross-section the outcome
 //! is not differenced within a unit and the regressions are fitted by group
 //! and period. The covariates are read at the earlier of the cell's two
 //! periods, and the intercept is added by the estimator. Before any cell is
@@ -39,22 +42,22 @@
 //!
 //! # Inference
 //!
-//! Every cell has an influence function `psi_i` over the positions of the
+//! Every cell has an influence function $\psi_i$ over the positions of the
 //! sample, units on a panel and rows on a repeated cross-section, on the
-//! per-unit scale of [`Influence`]: a cell fitted on `n_cell` of the `n`
-//! positions has its values scaled by `n / n_cell`, as `did` does, so that
-//! the cells line up for the aggregations. The standard error of a cell is
-//! the two-period estimator's. With clusters in the panel it is
-//! `sqrt(sum_c s_c^2)`, with `s_c` the sum of the centred `psi_i` in cluster
-//! `c` divided by `n` and no factor `G / (G - 1)`, as `did` reports it with
-//! `clustervars`, and its interval is the normal one. Sums run in a fixed
-//! order, so the results do not depend on the number of threads.
+//! per-unit scale of [`Influence`]: a cell fitted on $n_{\text{cell}}$ of the
+//! $n$ positions has its values scaled by $n / n_{\text{cell}}$, as `did`
+//! does, so that the cells line up for the aggregations. The standard error
+//! of a cell is the two-period estimator's. With clusters in the panel it is
+//! $\sqrt{\sum_c s_c^2}$, with $s_c$ the sum of the centred $\psi_i$ in
+//! cluster $c$ divided by $n$ and no factor $G / (G - 1)$, as `did` reports
+//! it with `clustervars`, and its interval is the normal one. Sums run in a
+//! fixed order, so the results do not depend on the number of threads.
 //!
-//! An aggregation is a weighted mean of the cells. By event time `e`,
+//! An aggregation is a weighted mean of the cells. By event time $e$,
 //!
-//! ```text
-//! theta(e) = sum over g of P(G = g | G + e <= T) ATT(g, g + e),
-//! ```
+//! $$
+//! \theta(e) = \sum_g \Pr(G = g \mid G + e \le T) \thinspace \mathrm{ATT}(g, g + e),
+//! $$
 //!
 //! and the cohort, calendar and overall summaries are formed as in `aggte`
 //! \[1\]. The cohort shares are estimated, so their influence function enters
@@ -140,9 +143,9 @@ pub enum Comparison {
 /// How the base period of a cell is chosen, `did`'s `base_period`.
 ///
 /// "Previous" means the previous period in the sorted list of the sample's
-/// periods, and the cohort's base is the last period before
-/// `g - anticipation`; with consecutive integer periods that is
-/// `g - 1 - anticipation`.
+/// periods, and the cohort's base is the last period before $g$ minus the
+/// anticipation; with consecutive integer periods that is $g - 1$ minus the
+/// anticipation.
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
@@ -267,7 +270,7 @@ pub enum CellEstimator {
     InverseProbabilityWeighting,
     /// `"reg"`: `DRDID::reg_did_panel` or `reg_did_rc`.
     OutcomeRegression,
-    /// The efficient ATT(g,t) of Chen, Sant'Anna and Xie under parallel trends
+    /// The efficient $\mathrm{ATT}(g,t)$ of Chen, Sant'Anna and Xie under parallel trends
     /// in all periods, with never-treated comparators: every post-treatment
     /// cell combines all of its cohort's pre-treatment baselines by
     /// generalised least squares. On a panel it takes no covariates, no
@@ -299,7 +302,7 @@ pub enum Design {
 }
 
 epistat_core::spec! {
-    /// ATT(g,t) of Callaway and Sant'Anna, `did::att_gt`, with `did`'s
+    /// $\mathrm{ATT}(g,t)$ of Callaway and Sant'Anna, `did::att_gt`, with `did`'s
     /// defaults except that the cells' intervals are analytic and pointwise
     /// and that a cell that cannot be estimated is refused.
     ///
@@ -408,7 +411,7 @@ epistat_core::spec! {
 }
 
 impl AttGt {
-    /// The efficient ATT(g,t) of Chen, Sant'Anna and Xie:
+    /// The efficient $\mathrm{ATT}(g,t)$ of Chen, Sant'Anna and Xie:
     /// [`CellEstimator::Efficient`] against the never treated without
     /// anticipation, which is what it takes on a panel. The panel must have
     /// no covariates; repeated cross-sections may.
@@ -586,27 +589,28 @@ impl EfficientWeights {
         &self.baselines
     }
 
-    /// The covariance `Omega` of the baselines' influence functions,
-    /// `sum_i psi_ib psi_ic / n`.
+    /// The covariance $\Omega$ of the baselines' influence functions,
+    /// $\Omega_{bc} = \sum_i \psi_{ib} \psi_{ic} / n$.
     #[must_use]
     pub const fn covariance(&self) -> &Covariance {
         &self.covariance
     }
 
-    /// The solution `v` of `Omega v = 1` before it is normalised to sum to 1.
+    /// The solution $v$ of $\Omega v = \mathbf{1}$ before it is normalised to
+    /// sum to 1.
     #[must_use]
     pub fn precision_solution(&self) -> &[f64] {
         &self.precision_solution
     }
 
-    /// The ridge added to `Omega` to solve it, `None` when none was needed.
+    /// The ridge added to $\Omega$ to solve it, `None` when none was needed.
     #[must_use]
     pub const fn ridge(&self) -> Option<f64> {
         self.ridge
     }
 }
 
-/// One cell `(g, t)` that [`AttGt`] attempted.
+/// One cell $(g, t)$ that [`AttGt`] attempted.
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 pub struct AttGtCell {
@@ -646,7 +650,7 @@ pub struct AttGtCell {
 ///
 /// A cohort first treated after the last period plus the anticipation
 /// periods is recoded as never treated. Without never-treated units, the
-/// periods from `c - anticipation` on are dropped, `c` the last cohort, which
+/// periods from $c$ minus the anticipation on are dropped, $c$ the last cohort, which
 /// then serves as comparison group: as not-yet-treated units under
 /// [`Comparison::NotYetTreated`], recoded as never treated under
 /// [`Comparison::NeverTreated`]. Units treated in the first period, or
@@ -691,7 +695,7 @@ pub struct AttGtSample {
     pub unbalanced_as_repeated_cross_section: bool,
 }
 
-/// ATT(g,t): the cells, their influence function and the sample.
+/// $\mathrm{ATT}(g,t)$: the cells, their influence function and the sample.
 ///
 /// The fields are private so that the cells, the influence function and the
 /// sample stay consistent for the methods that read them together.
@@ -719,7 +723,7 @@ impl AttGtFit {
     }
 
     /// The influence function of the estimated cells: column `j` is the
-    /// `j`-th cell whose [`AttGtCell::estimate`] is `Some`, and its units are
+    /// $j$-th cell whose [`AttGtCell::estimate`] is `Some`, and its units are
     /// [`AttGtSample::units`]. Its rule is `did`'s,
     /// [`ClusterRule::NoSmallSample`]. `None` when
     /// [`AttGt::keep_influence`] was off.
@@ -933,7 +937,7 @@ impl AttGt {
         }
     }
 
-    /// ATT(g,t) of the panel, `did::att_gt`; the roles are not read.
+    /// $\mathrm{ATT}(g,t)$ of the panel, `did::att_gt`; the roles are not read.
     ///
     /// The panel's weights are sampling weights, `weightsname`, and must be
     /// positive; on a panel they must be the same on every row of a unit. Its
