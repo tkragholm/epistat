@@ -10,15 +10,15 @@
 //!
 //! # What is counted
 //!
-//! A row at risk during `(start, stop]` with the weight `w` adds, to each cell
-//! it spends time in, the time spent there times `w`. Without a start column
+//! A row at risk during $(\text{start}, \text{stop}]$ with the weight $w$ adds, to each cell
+//! it spends time in, the time spent there times $w$. Without a start column
 //! the row is at risk from 0. For a time-dependent dimension the caller gives
 //! each row the value the variable has at time 0 of the follow-up scale, such
-//! as age at the origin of the time axis, and the value at time `s` is that
-//! value plus `s`, as `tcut` does in R. A cell of a time dimension with cut
-//! points `c_0 <= c_1 <= ... <= c_m` is `[c_j, c_{j+1})`, so a value on a cut
-//! belongs to the cell above it. Time spent with any dimension below `c_0` or
-//! at or above `c_m` is off the table and is added to
+//! as age at the origin of the time axis, and the value at time $s$ is that
+//! value plus $s$, as `tcut` does in R. A cell of a time dimension with cut
+//! points $c_0 \le c_1 \le \dots \le c_m$ is $[c_j, c_{j+1})$, so a value on a cut
+//! belongs to the cell above it. Time spent with any dimension below $c_0$ or
+//! at or above $c_m$ is off the table and is added to
 //! [`PyearsTable::offtable`]. A cell of zero width is never entered.
 //!
 //! For each cell the result holds
@@ -41,25 +41,25 @@
 //! One pass over the rows of positive weight, in row order, with the sums
 //! taken in that order, so the result is the same on any machine and does not
 //! depend on threads. A row is cut into pieces of follow-up that stay in one
-//! cell. At elapsed time `t` each time dimension `j` is in the cell above the
-//! last cut not exceeding `x_j + t`, where `x_j` is its value at the start of
+//! cell. At elapsed time $t$ each time dimension $j$ is in the cell above the
+//! last cut not exceeding $x_j + t$, where $x_j$ is its value at the start of
 //! the row. The next piece ends at the earliest of the end of follow-up and the
-//! time `c - x_j` at which some dimension reaches its next cut `c`, except
+//! time $c - x_j$ at which some dimension reaches its next cut $c$, except
 //! that while a dimension is below its first cut the row is off the table until
 //! every such dimension has entered, and once a dimension is at or beyond its
-//! last cut the rest of the row is off the table. The offsets `c - x_j` are
+//! last cut the rest of the row is off the table. The offsets $c - x_j$ are
 //! computed from the start of the row, so rounding error does not build up
 //! over the pieces.
 //!
 //! A cut that the follow-up reaches at its very end, up to rounding in
-//! `x_j + (stop - start)`, belongs to the end and does not start a piece in
+//! $x_j + (\text{stop} - \text{start})$, belongs to the end and does not start a piece in
 //! the next cell, so an event on a boundary stays in the cell below it, as in
 //! R. Two dimensions that reach their cuts at the same time up to rounding
 //! change cell together, and no piece of rounding size is made between them.
 //! Two offsets are the same, and a cut is reached at the end, when they are
 //! within four times the machine epsilon of the sum of the magnitudes of the
 //! numbers that formed the offset, which bounds their rounding error. R instead drops any final
-//! stretch shorter than 1e-8 times the shortest follow-up in the data. The two
+//! stretch shorter than $10^{-8}$ times the shortest follow-up in the data. The two
 //! agree unless a real follow-up ends within that distance of a cut without
 //! reaching it.
 //!
@@ -286,7 +286,7 @@ impl Pyears {
 #[derive(Debug, Clone, Copy)]
 #[non_exhaustive]
 pub enum Dimension<'a> {
-    /// A factor with the level of every row as a code in `0..levels`. Every
+    /// A factor with the level of every row as a code in $0, \dots, \text{levels} - 1$. Every
     /// level is a cell, whether any row has it or not.
     Factor {
         /// The level of each row.
@@ -300,7 +300,7 @@ pub enum Dimension<'a> {
         /// scale, finite for every row used.
         origin: &'a [f64],
         /// The cut points, finite, not decreasing and at least two. There are
-        /// `cuts.len() - 1` cells, the cell `j` being `[cuts[j], cuts[j + 1])`.
+        /// `cuts.len() - 1` cells, the cell `j` being $[\text{cuts}_j, \text{cuts}_{j+1})$.
         cuts: &'a [f64],
     },
 }
