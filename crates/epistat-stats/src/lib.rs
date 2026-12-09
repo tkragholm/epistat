@@ -62,7 +62,7 @@
 //! | `mean(x, trim = 0.2)`, `WRS2::trimse(x, 0.2)` | `trimmed::trimmed_mean(&x, 0.2)?`, its `estimate` and `se` |
 //! | `t.test(y ~ g, data)`, `var.equal = TRUE` | `TTest::new().outcome("y").treatment("g").test(&data)?`, `.variance(TTestVariance::Pooled)` |
 //! | `t.test(x, y, paired = TRUE)`, `t.test(x, mu = 5)` | `TTest::new().outcome("x").paired("y").test(&data)?`, `TTest::new().outcome("x").mu(5.0).test(&data)?` |
-//! | `t.test(x, y)` on vectors | `TTest::new().two_sample_data(&x, &y)?` |
+//! | `t.test(x, y)` on vectors | `engine::ttest::two_sample(&TTest::new(), &x, &y)?` |
 //!
 //! The distribution functions return NaN for a parameter outside the domain,
 //! as R's do; every other function reports an undefined result as `None` and
@@ -78,6 +78,7 @@ pub mod compat;
 pub mod cut;
 pub mod density;
 pub mod dist;
+pub mod engine;
 mod error;
 pub mod likelihood;
 pub mod logistic;

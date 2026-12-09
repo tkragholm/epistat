@@ -217,9 +217,9 @@ impl TTest {
     /// [`Error::Conflicting`] with both `paired` and `treatment`; the
     /// errors of the role readers for a missing column, a column of another
     /// kind or a null under [`Missing::Error`]; and those of
-    /// [`one_sample_data`](Self::one_sample_data),
-    /// [`paired_data`](Self::paired_data) and
-    /// [`two_sample_data`](Self::two_sample_data).
+    /// [`engine::ttest::one_sample`](crate::engine::ttest::one_sample),
+    /// [`paired`](crate::engine::ttest::paired) and
+    /// [`two_sample`](crate::engine::ttest::two_sample).
     pub fn test(&self, data: &Table<'_>) -> Result<TTestResult, Error> {
         let outcome = self
             .outcome
@@ -266,48 +266,15 @@ impl TTest {
         }
     }
 
-    /// The one-sample t-test of the mean of `x`, as `t.test(x, mu = mu)`;
-    /// see the [module](self).
-    ///
-    /// ```
-    /// use epistat_stats::ttest::TTest;
-    ///
-    /// let x = [5.1, 4.9, 5.6, 5.8, 6.0, 5.3, 4.7, 5.5];
-    /// let result = TTest::new().mu(5.0).one_sample_data(&x)?;
-    /// assert_eq!(result.test().df, Some(7.0));
-    /// assert!(result.estimate().interval.unwrap().contains(5.3625) == Some(true));
-    /// # Ok::<(), epistat_stats::Error>(())
-    /// ```
-    ///
-    /// # Errors
-    ///
-    /// [`Error::Input`] for fewer than two values, a value that is NaN or
-    /// infinite, or a null value that is not finite; [`Error::Constant`] for
-    /// essentially constant values.
-    pub fn one_sample_data(&self, x: &[f64]) -> Result<TTestResult, Error> {
+    /// The one-sample test of `x`; see [`engine::ttest::one_sample`](crate::engine::ttest::one_sample).
+    pub(crate) fn one_sample_data(&self, x: &[f64]) -> Result<TTestResult, Error> {
         check_null(self.mu)?;
         let (m, v) = sample("x", x, 2)?;
         one_sample_of(m, v, x.len(), self)
     }
 
-    /// The paired t-test of the differences `x_i - y_i`, as
-    /// `t.test(x, y, paired = TRUE, mu = mu)`; see the [module](self).
-    ///
-    /// ```
-    /// use epistat_stats::ttest::TTest;
-    ///
-    /// let before = [140.0, 152.0, 138.0, 147.0, 160.0, 155.0];
-    /// let after = [135.0, 150.0, 136.0, 141.0, 152.0, 151.0];
-    /// let result = TTest::new().paired_data(&before, &after)?;
-    /// assert!((result.estimate().estimate - 4.5).abs() < 1e-12);
-    /// # Ok::<(), epistat_stats::Error>(())
-    /// ```
-    ///
-    /// # Errors
-    ///
-    /// [`Error::Input`] when `x` and `y` differ in length, and those of
-    /// [`TTest::one_sample_data`] for the differences.
-    pub fn paired_data(&self, x: &[f64], y: &[f64]) -> Result<TTestResult, Error> {
+    /// The paired test of `x - y`; see [`engine::ttest::paired`](crate::engine::ttest::paired).
+    pub(crate) fn paired_data(&self, x: &[f64], y: &[f64]) -> Result<TTestResult, Error> {
         if x.len() != y.len() {
             return Err(InputError::Length {
                 what: "y",
@@ -344,17 +311,9 @@ impl TTest {
         one_sample_of(m, v, x.len(), self)
     }
 
-    /// The two-sample t-test of the difference of the means of `x` and `y`,
-    /// as `t.test(x, y, var.equal = ..., mu = mu)`, with the variance of
-    /// [`TTest::variance`]; see the [module](self).
-    ///
-    /// # Errors
-    ///
-    /// [`Error::Input`] for a value that is NaN or infinite, a null value
-    /// that is not finite, and too few values: two in each group for Welch's
-    /// test, and one in each and three in all for the pooled test;
-    /// [`Error::Constant`] for essentially constant values.
-    pub fn two_sample_data(&self, x: &[f64], y: &[f64]) -> Result<TTestResult, Error> {
+    /// The two-sample test of `x` against `y`; see
+    /// [`engine::ttest::two_sample`](crate::engine::ttest::two_sample).
+    pub(crate) fn two_sample_data(&self, x: &[f64], y: &[f64]) -> Result<TTestResult, Error> {
         check_null(self.mu)?;
         let least = match self.variance {
             TTestVariance::Welch => 2,
