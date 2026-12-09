@@ -828,7 +828,6 @@ mod tests {
     /// the analytic gradient to the truncation error $O(h^2)$ times the third
     /// derivative plus the rounding $\epsilon / h$ times the value, below
     /// $10^{-7}$ for these values of order one.
-
     #[test]
     fn the_gradient_is_the_derivative_of_the_objective() {
         let times: Vec<f64> = (0..60).map(|i| 0.5 + f64::from(i) * 5.9).collect();

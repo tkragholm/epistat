@@ -914,7 +914,6 @@ pub struct PointTable<'a> {
 /// Whether each point lies in a period of its person and group, with the point
 /// moved back by `lag_days` days. A period covers a day $t$ when
 /// $\text{start} \le t \lt \text{end}$.
-
 ///
 /// # Errors
 ///

@@ -1025,7 +1025,6 @@ mod tests {
     /// Table 2 of Tanskanen et al.: five purchases of 10 DDD, 10, 5, 15 and 10
     /// days apart. The paper prints the averages and the refill lengths
     /// $\mathrm{DDD} / \mathrm{DDDAVG}$ to two decimals.
-
     #[test]
     fn the_averages_of_table_2() {
         let ddd = [Some(10.0); 5];
