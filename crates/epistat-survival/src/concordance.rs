@@ -162,8 +162,11 @@
     reason = "times and scores tie when they are equal, which is the definition of a tie"
 )]
 
-use epistat_core::StandardErrors;
+use core::fmt;
 use std::cmp::Ordering;
+
+use epistat_core::role::{Role, Weights};
+use epistat_core::{CodeOrder, Missing, StandardErrors, Table};
 
 use epistat_core::InputError;
 use epistat_inference::{ClusterRule, Clusters, Influence, InfluenceScale, Keys};
@@ -171,7 +174,8 @@ use rayon::prelude::*;
 
 use crate::check::{check_lengths, refuse_non_finite};
 use crate::error::{Error, Result};
-use crate::surv::SurvData;
+use crate::bind::{self, Kept, Roles};
+use crate::surv::{Surv, SurvData};
 use crate::timefix::TimeFix;
 
 pub(crate) mod engine;
@@ -193,8 +197,157 @@ pub enum RowInfluence {
 }
 
 
+epistat_core::spec! {
+    /// The concordance of a numeric score with a survival outcome, R's
+    /// `concordance(Surv(time, status) ~ score, data)`: the outcome, the
+    /// score, strata, weights and clusters by column name.
+    ///
+    /// [`fit`](Self::fit) gives a [`ConcordanceFit`];
+    /// [`fit_data`](Self::fit_data) is the engine path on bound data. See
+    /// the [module documentation](self) for the pairs, the weights and the
+    /// variance.
+    ///
+    /// ```
+    /// use epistat_core::Table;
+    /// use epistat_survival::Surv;
+    /// use epistat_survival::concordance::Concordance;
+    ///
+    /// let data = Table::builder()
+    ///     .col("time", [2.0, 3.0, 4.0, 5.0, 6.0])
+    ///     .col("status", [1, 1, 0, 1, 1])
+    ///     .col("score", [0.9, 0.7, 0.4, 0.5, 0.1])
+    ///     .build()?;
+    /// let c = Concordance::new(Surv::right("time", "status"), "score")
+    ///     .reverse(true)
+    ///     .fit(&data)?;
+    /// assert!(c.concordance.is_some());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct Concordance {
+        required {
+            /// The outcome: the exit time, the entry time for delayed
+            /// entry, and the event status.
+            surv / get_surv: Surv, r "formula";
+            /// The column of the score.
+            score / get_score: String as into, r "formula";
+        }
+        optional {
+            /// The weight of each event time.
+            time_weight / get_time_weight: TimeWeight = TimeWeight::N, r "timewt";
+            /// Whether a larger score predicts a shorter survival, as a Cox
+            /// linear predictor does.
+            reverse / get_reverse: bool = false, r "reverse";
+            /// Whether to compute the variances and the standard error.
+            se / get_se: StandardErrors = StandardErrors::Compute, r "std.err";
+            /// Whether to keep the influence of each row, `dfbeta` of
+            /// `concordance`.
+            influence / get_influence: RowInfluence = RowInfluence::None, r "influence";
+            /// The rule that makes times equal when they differ by rounding
+            /// error; `survival::aeqSurv`'s by default.
+            timefix / get_timefix: TimeFix = TimeFix::default(), r "timefix";
+            /// What a null in a column a role reads does.
+            missing / get_missing: Missing = Missing::Error, r "na.action";
+            /// The order in which the strata and clusters are numbered.
+            code_order / get_code_order: CodeOrder = CodeOrder::Natural, r _;
+        }
+        maybe {
+            /// Every stop time below this is raised to it.
+            ymin / get_ymin: f64, r "ymin";
+            /// The event times above this have weight 0.
+            ymax / get_ymax: f64, r "ymax";
+            /// The event code that is the event when the status has
+            /// several.
+            cause / get_cause: u32, r _;
+            /// The column of the strata; pairs are formed within a stratum.
+            strata / get_strata: String as into, r "strata";
+            /// The column of the case weights and what they mean.
+            weights / get_weights: Weights as into, r "weights";
+            /// The column of the clusters of the variance.
+            cluster / get_cluster: String as into, r "cluster";
+        }
+    }
+}
+
+impl Concordance {
+    fn options(&self) -> ConcordanceOptions {
+        ConcordanceOptions {
+            timefix: *self.get_timefix(),
+            time_weight: *self.get_time_weight(),
+            reverse: *self.get_reverse(),
+            ymin: self.get_ymin().copied(),
+            ymax: self.get_ymax().copied(),
+            se: *self.get_se(),
+            influence: *self.get_influence(),
+        }
+    }
+
+    /// The concordance of the score with the outcome of `data`.
+    ///
+    /// # Errors
+    ///
+    /// An input error for a column that is missing, of the wrong kind or
+    /// null, a score that is not finite, a status with several codes and
+    /// no cause, and the errors of [`fit_data`](Self::fit_data).
+    pub fn fit(&self, data: &Table<'_>) -> Result<ConcordanceFit> {
+        let roles = Roles {
+            surv: Some(self.get_surv()),
+            cause: self.get_cause().copied(),
+            weights: self.get_weights(),
+            strata: self.get_strata().map(String::as_str),
+            cluster: self.get_cluster().map(String::as_str),
+            order: *self.get_code_order(),
+            ..Roles::default()
+        };
+        let mut columns = roles.columns();
+        columns.push(self.get_score());
+        let kept = Kept::rows(data, &columns, *self.get_missing(), None)?;
+        let table = kept.table(data);
+        let bound = bind::bind(&roles, table, None)?;
+        let score = Role::new("score", self.get_score()).numeric(table)?;
+        self.fit_data(&bound.data()?, score.values())
+    }
+
+    /// The concordance of `score`, one value per row of `data`, on bound
+    /// data whose stratum and cluster columns are the strata and clusters.
+    /// Rows of weight 0 are left out. The specification's column names
+    /// are not read.
+    ///
+    /// # Errors
+    ///
+    /// An input error when `score` has another length than the data or
+    /// holds a value that is not finite, when the status has more than one
+    /// event code, when `ymin` or `ymax` is not finite, when the influence
+    /// is asked for without the standard errors, when `S/G` or `N/G2` is
+    /// asked for with an entry column, when a time weight is not finite,
+    /// and as [`SurvData::with_timefix`] for the tie rule.
+    pub fn fit_data(&self, data: &SurvData<'_>, score: &[f64]) -> Result<ConcordanceFit> {
+        estimate(data, score, &self.options())
+    }
+}
+
+impl fmt::Display for ConcordanceFit {
+    /// The concordance with its standard error, and the pair counts.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.concordance {
+            Some(c) => write!(f, "Concordance = {c:.4}")?,
+            None => write!(f, "Concordance undefined: no comparable pair")?,
+        }
+        if let Some(variance) = self.variance {
+            write!(f, " (se = {:.4})", variance.sqrt())?;
+        }
+        let k = &self.counts;
+        write!(
+            f,
+            "\nconcordant {}, discordant {}, tied x {}, tied y {}, tied xy {}",
+            k.concordant, k.discordant, k.tied_x, k.tied_y, k.tied_xy
+        )
+    }
+}
+
 /// How the event times are weighted. See the module documentation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[non_exhaustive]
 pub enum TimeWeight {
     /// Every event time counts the same: Harrell's C.
@@ -252,10 +405,11 @@ pub struct StratumCounts {
     pub counts: PairCounts,
 }
 
-/// The result of [`estimate`].
+/// The concordance of a score with the outcome, as `concordance` reports
+/// it.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
-pub struct Concordance {
+pub struct ConcordanceFit {
     /// The counts over all strata.
     pub counts: PairCounts,
     /// The concordance, `None` when no pair is comparable.

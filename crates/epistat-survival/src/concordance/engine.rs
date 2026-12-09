@@ -46,7 +46,7 @@ pub fn estimate(
     data: &SurvData<'_>,
     score: &[f64],
     opts: &ConcordanceOptions,
-) -> Result<Concordance> {
+) -> Result<ConcordanceFit> {
     check_lengths(&[("data", data.n_rows()), ("score", score.len())])?;
     refuse_non_finite(score, "score")?;
     for (name, value) in [("ymin", opts.ymin), ("ymax", opts.ymax)] {
@@ -168,7 +168,7 @@ pub fn estimate(
         }
     }
 
-    Ok(Concordance {
+    Ok(ConcordanceFit {
         counts: counts_of(&total, opts.reverse),
         concordance,
         variance,
