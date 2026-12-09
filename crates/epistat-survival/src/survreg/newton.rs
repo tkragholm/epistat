@@ -28,7 +28,8 @@ pub(super) struct Problem<'a> {
 
 /// The log likelihood at a point, its score $u$, the information matrix
 /// (minus the Hessian) and the outer product of the row scores, all over the
-/// $q$ parameters, the $p$ coefficients and the log scales that are estimated, matrices row-major and symmetric.
+/// $q$ parameters, the $p$ coefficients and the log scales that are estimated,
+/// matrices row-major and symmetric.
 pub(super) struct Eval {
     pub loglik: f64,
     pub u: Vec<f64>,
