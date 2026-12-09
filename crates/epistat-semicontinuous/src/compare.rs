@@ -934,8 +934,8 @@ pub fn select(data: &CostData<'_>, powers: &[f64]) -> Result<Selection, Error> {
 
 /// Park's (1966) test of the variance function: a gamma fit of the positive outcomes
 /// on `x` with a log link, then the least-squares regression of `ln (y - mu)^2` on
-/// `ln mu`. The regression is `epistat_glm::classic_park_test`. It is biased where
-/// Manning and Mullahy's (2001) modified test, `epistat_glm::modified_park_test`, is
+/// `ln mu`. The regression is `epistat_glm::engine::classic_park_test`. It is biased where
+/// Manning and Mullahy's (2001) modified test, `epistat_glm::engine::modified_park_test`, is
 /// not, and is kept for comparison.
 fn classic_park_test(x: MatRef<'_, f64>, y: MatRef<'_, f64>) -> Option<ParkTest> {
     let positive_indices: Vec<usize> = (0..y.nrows()).filter(|&idx| y[(idx, 0)] > 0.0).collect();
@@ -958,11 +958,12 @@ fn classic_park_test(x: MatRef<'_, f64>, y: MatRef<'_, f64>) -> Option<ParkTest>
         .ok()?;
     let fitted = gamma.predict(x_pos.as_ref()).ok()?.mean;
     let outcome: Vec<f64> = (0..y_pos.nrows()).map(|i| y_pos[(i, 0)]).collect();
-    let test = epistat_glm::park::classic_park_test(&fitted, &outcome).ok()??;
+    let spec = epistat_glm::park::ClassicPark::new();
+    let test = epistat_glm::engine::classic_park_test(&spec, &fitted, &outcome).ok()??;
 
     Some(ParkTest {
-        intercept: test.intercept,
-        slope: test.power,
+        intercept: test.intercept(),
+        slope: test.power(),
     })
 }
 

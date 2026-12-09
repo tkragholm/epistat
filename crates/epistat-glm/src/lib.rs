@@ -268,6 +268,7 @@ pub use negbin::{NegBin, NegBinFit, ThetaRule};
 pub use nested::{Anova, Comparison, Deletion, Drop1, NestedTest};
 pub use ordinal::{BrantTest, Ordinal, OrdinalFit, OrdinalLink, brant};
 pub use overdispersion::{Alternative, DispersionTest, Overdispersion, Trafo};
+pub use park::{ClassicPark, ClassicParkTest, Park, ParkStart, ParkTest};
 pub use prediction::Predictions;
 pub use propensity::{Propensity, PropensityWeights};
 pub use quantreg::{Bandwidth, QrVariance, QuantReg, QuantRegFit};

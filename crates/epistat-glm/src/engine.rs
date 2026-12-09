@@ -37,6 +37,7 @@ pub use crate::feols::{FeolsData, FeolsDataBuilder};
 
 use crate::nested::{Anova, Comparison};
 use crate::overdispersion::{DispersionTest, Overdispersion};
+use crate::park::{ClassicPark, ClassicParkTest, Park, ParkTest};
 use crate::{Error, GlmFit};
 
 /// The test of [`Overdispersion`] of the Poisson fit `fit` on `data`, the
@@ -93,4 +94,41 @@ pub fn compare(
     larger_data: &GlmData<'_>,
 ) -> Result<Comparison, Error> {
     spec.compare_data(smaller, smaller_data, larger, larger_data)
+}
+
+/// The modified Park test of [`Park`] of the fitted means `fitted` against
+/// `outcome`, with the prior weights `weights` of the model tested; see the
+/// [module](crate::park). The specification's columns are not read.
+///
+/// `Ok(None)` when fewer than three rows qualify or `ln μ` does not vary
+/// among them, which leave the slope undefined.
+///
+/// # Errors
+///
+/// [`Error::Input`] when the inputs differ in length or a weight is negative
+/// or not finite, and the errors of the gamma fit.
+pub fn modified_park_test(
+    spec: &Park,
+    fitted: &[f64],
+    outcome: &[f64],
+    weights: Option<&[f64]>,
+) -> Result<Option<ParkTest>, Error> {
+    spec.test_values(fitted, outcome, weights)
+}
+
+/// The classic Park test of [`ClassicPark`] of the fitted means `fitted`
+/// against `outcome`; see the [module](crate::park). The specification's
+/// columns are not read.
+///
+/// `Ok(None)` when fewer than three rows qualify or `ln μ` does not vary.
+///
+/// # Errors
+///
+/// [`Error::Input`] when the inputs differ in length.
+pub fn classic_park_test(
+    spec: &ClassicPark,
+    fitted: &[f64],
+    outcome: &[f64],
+) -> Result<Option<ClassicParkTest>, Error> {
+    spec.test_values(fitted, outcome)
 }
