@@ -19,30 +19,56 @@
 //!   to equal size ratios when `ratio` is given. The estimand is kept.
 //!
 //! The programs are those that `MatchIt` documents for
-//! `matchit(method = "cardinality")`. Let `x_i ∈ {0, 1}` select unit `i`, `X_ic`
-//! be its covariate `c`, standardised when asked, and `s_i` its sampling weight.
+//! `matchit(method = "cardinality")`. Let $x_i \in \lbrace 0, 1 \rbrace$
+//! select unit $i$, $X_{ic}$ be its covariate $c$, standardised when asked,
+//! $s_i$ its sampling weight, scaled within the stratum so that each group's
+//! weights sum to its size, $r$ the `ratio` and $\delta_c$ the tolerance of
+//! covariate $c$. Cardinality matching solves
 //!
-//! ```text
-//! cardinality:   max Σ x_i
-//!                Σ_{focal} x_i = k,    Σ_{other} x_i = ratio · k
-//!                |Σ_{focal} x_i X_ic - (1/ratio) Σ_{other} x_i X_ic| ≤ tol_c · k
-//! profile, ATT:  max Σ_{other} x_i
-//!                Σ_{other} s_i x_i = t,    |Σ_{other} s_i x_i X_ic - t μ_c| ≤ tol_c · t
-//! profile, ATE:  max Σ x_i
-//!                Σ_{g} s_i x_i = t_g,    |Σ_{g} s_i x_i X_ic - t_g μ_c| ≤ tol_c/2 · t_g
-//!                (with ratio:  Σ_{focal} x_i = k,  Σ_{other} x_i = ratio · k)
-//! ```
+//! $$
+//! \begin{aligned}
+//! \max \thickspace & \sum_i x_i \cr
+//! \text{subject to} \thickspace & \sum_{i \in \text{focal}} x_i = k, \qquad \sum_{i \in \text{other}} x_i = r k, \cr
+//! & \Bigl\lvert \sum_{i \in \text{focal}} x_i X_{ic} - \frac{1}{r} \sum_{i \in \text{other}} x_i X_{ic} \Bigr\rvert \le \delta_c k \quad \text{for each } c.
+//! \end{aligned}
+//! $$
 //!
-//! where `μ_c` is the (sampling weighted) mean of `X_c` in the focal group for the
-//! ATT and in the whole sample for the ATE, and `t`, `t_g` and `k` are continuous
-//! variables that carry the sizes. In cardinality matching the size rows make
-//! `Σ x_i = (1 + ratio) k`, and the program is passed with the objective
-//! `(1 + ratio) k`, so that the solver sees that every value is a multiple of
-//! `1 + ratio`. A tolerance is a difference of means in
+//! Profile matching for the ATT solves
+//!
+//! $$
+//! \begin{aligned}
+//! \max \thickspace & \sum_{i \in \text{other}} x_i \cr
+//! \text{subject to} \thickspace & \sum_{i \in \text{other}} s_i x_i = t, \qquad
+//! \Bigl\lvert \sum_{i \in \text{other}} s_i x_i X_{ic} - t \mu_c \Bigr\rvert \le \delta_c t \quad \text{for each } c,
+//! \end{aligned}
+//! $$
+//!
+//! and for the ATE, with $g$ each of the two groups,
+//!
+//! $$
+//! \begin{aligned}
+//! \max \thickspace & \sum_i x_i \cr
+//! \text{subject to} \thickspace & \sum_{i \in g} s_i x_i = t_g, \qquad
+//! \Bigl\lvert \sum_{i \in g} s_i x_i X_{ic} - t_g \mu_c \Bigr\rvert \le \frac{\delta_c}{2} t_g \quad \text{for each } g \text{ and } c,
+//! \end{aligned}
+//! $$
+//!
+//! with, when `ratio` is given, also
+//! $\sum_{i \in \text{focal}} x_i = k$ and $\sum_{i \in \text{other}} x_i = r k$.
+//!
+//! Here $\mu_c$ is the sampling weighted mean of $X_c$ in the stratum's focal
+//! group for the ATT and in the whole stratum for the ATE. The variables $k$,
+//! $t$ and $t_g$ carry the sizes: $k$ is a whole number, and $t$ and $t_g$
+//! are continuous, whole numbers when every sampling weight is 1, with
+//! $t_g \ge 1$. In cardinality matching the size rows make
+//! $\sum_i x_i = (1 + r) k$, and the program is passed with the objective
+//! $(1 + r) k$, so that the solver sees that every value is a multiple of
+//! $1 + r$. A tolerance is a difference of means in
 //! standard deviations when `std_tols` is true, the default. The standard
-//! deviation is the sampling weighted one of the focal group for the ATT and the
-//! ATC, and the root of the mean of the two group variances for the ATE, a binary
-//! covariate using `p (1 - p)` in place of the sample variance.
+//! deviation is taken over all units: the sampling weighted one of the focal
+//! group for the ATT and the ATC, and the root of the mean of the two group
+//! variances for the ATE, a binary covariate using $p (1 - p)$ in place of
+//! the sample variance.
 //!
 //! # Solver
 //!
@@ -51,7 +77,7 @@
 //! with Gomory cuts, a repair search that rounds the relaxation and exchanges
 //! units near its margin, and branch and bound by objective level, not a
 //! general solver. On the large cohorts where balance binds, the relaxation's
-//! bound rounded down to a multiple of `1 + ratio` is usually reached by the
+//! bound rounded down to a multiple of $1 + r$ is usually reached by the
 //! repair search at the root, which proves the optimum after one relaxation.
 //! Its limits are the node and time limits of [`CardinalityRequest`]. A
 //! stratum whose search stops at a limit is refused with
@@ -63,7 +89,7 @@
 //! default time limit is 120 seconds, and this is the default here; `MatchIt`
 //! returns the best subset found with a warning.
 //!
-//! The columns of one binary program are dense: for 10^6 units and 30 rows the
+//! The columns of one binary program are dense: for $10^6$ units and 30 rows the
 //! matrix takes 240 MB.
 //!
 //! # Exact strata and pairing
@@ -326,8 +352,9 @@ enum Kind {
     ProfileAte,
 }
 
-/// Weighted variance as `MatchIt` defines it: with weights summing to 1, a
-/// binary column gives `m (1 - m)` and any other `Σ w (x - m)² / (1 - Σ w²)`.
+/// Weighted variance as `MatchIt` defines it: with weights $w_i$ summing to
+/// 1 and $m = \sum_i w_i x_i$, a binary column gives $m (1 - m)$ and any
+/// other $\sum_i w_i (x_i - m)^2 / (1 - \sum_i w_i^2)$.
 fn weighted_variance(values: &[f64], weights: Option<&[f64]>, binary: bool) -> f64 {
     let n = values.len();
     let total: f64 = weights.map_or(n as f64, |w| w.iter().sum());
