@@ -96,9 +96,11 @@
 //! \end{aligned}
 //! $$
 //!
-//! `DRDID::drdid_rc1` adds the period-0 term with the other sign,
-//! $+ r_{0,i} (N_{a_0} - N_{b_0})$, as the derivative of
-//! $-\hat\mu_{a_0} + \hat\mu_{b_0}$ gives it.
+//! This is the sign of `DRDID` 1.3.0 and earlier. `DRDID` 1.4.0 adds the
+//! period-0 term with the other sign, $+ r_{0,i} (N_{a_0} - N_{b_0})$, after
+//! Appendix B of Sant'Anna and Zhao \[1\], as the derivative of
+//! $-\hat\mu_{a_0} + \hat\mu_{b_0}$ gives it. The point estimate is the
+//! same; the standard error is not.
 //!
 //! The standard error is
 //! $\widehat{\mathrm{se}} = n^{-1} \sqrt{\sum_i (\psi_i - \bar\psi)^2}$,
@@ -779,7 +781,7 @@ fn dr_repeated(sample: &Sample, config: DrDidConfig) -> Result<DrDidEstimate, Dr
 /// more trimmed, and an influence function that includes the estimation of
 /// all three models. The intercept is prepended to the covariates. See the
 /// module documentation for the formulas, and for the sign of the period-0
-/// regression term, which differs from `drdid_rc1`'s.
+/// regression term, which is that of `DRDID` 1.3.0 and differs from 1.4.0's.
 pub(crate) fn estimate_dr_did_repeated_traditional(
     observations: &[DrDidRepeatedObservation],
     config: DrDidConfig,
