@@ -180,8 +180,8 @@ use crate::error::{Error, Result};
 use crate::order::{dense_index, dense_of_present, pick_used};
 use crate::surv::{Surv, SurvData};
 use crate::survcheck::Policy;
-use crate::survfit::ConfType;
 use crate::survfit::confint::{Scale, limits};
+use crate::survfit::{ConfType, RestrictedMean};
 use crate::timefix::TimeFix;
 
 mod stays;
@@ -762,6 +762,10 @@ epistat_core::spec! {
             /// entry per state; unset, it is formed from the opening rows of
             /// the subjects, weighted, as `survfit` without `p0`.
             initial / get_initial: Vec<f64> as into, r "p0";
+            /// The horizon of the restricted time in each state, the area
+            /// under each state's curve from the origin, as
+            /// `summary(fit, rmean = )`; unset, none is computed.
+            rmean / get_rmean: Horizon as into, r "rmean";
         }
     }
 }
@@ -769,8 +773,11 @@ epistat_core::spec! {
 impl Multistate {
     /// The probability of every state over time, as one curve. Each series
     /// starts at the origin of follow-up, the smaller of 0 and every time,
-    /// with the initial distribution, and has a row at each event time to
-    /// the last. Each series is labelled by its state code.
+    /// with the initial distribution, has a row at each event time, and ends
+    /// at the last follow-up time, as `survfit`'s curves do, with a row there
+    /// when it is after the last event. Each series is labelled by its state
+    /// code. With [`rmean`](Self::rmean) set, the fit holds the restricted
+    /// time in each state with its standard error.
     ///
     /// # Errors
     ///
@@ -826,22 +833,65 @@ impl Multistate {
         times.sort_by(f64::total_cmp);
         times.dedup();
         let origin = crate::survfit::used_origin(&fixed, surv);
+        // The curve ends at the last follow-up time, as survfit's does; a
+        // time without an event leaves the probabilities as they are.
+        let last = fixed
+            .used_rows()
+            .map(|row| surv.stop()[row as usize])
+            .fold(origin, f64::max);
+        if last > times.last().copied().unwrap_or(origin) {
+            times.push(last);
+        }
         let options = MultistateOptions {
             timefix: TimeFix::Exact,
             rate_tolerance: None,
             initial: self.get_initial().cloned(),
         };
         let estimate = estimate(&fixed, &times, &options)?;
+        let tau = self
+            .get_rmean()
+            .map(|&h| crate::check::horizon_time(h, unit))
+            .transpose()?;
+        if let Some(tau) = tau
+            && tau < origin
+        {
+            return Err(Error::value(format!(
+                "rmean: the horizon {tau} is before the origin of the curves, {origin}"
+            )));
+        }
         let se = if self.get_se().computed() {
-            Some(variance(
-                &fixed,
-                &times,
-                &options,
-                &OccupationVarianceOptions::new(origin),
-            )?)
+            let mut variance_options = OccupationVarianceOptions::new(origin);
+            variance_options.horizons = tau.map(Horizon::new).into_iter().collect();
+            Some(variance(&fixed, &times, &options, &variance_options)?)
         } else {
             None
         };
+        let restricted_means = tau
+            .map(|tau| {
+                let means = crate::engine::lowlevel::integrate(
+                    &estimate.probabilities,
+                    &times,
+                    &estimate.initial,
+                    estimate.n_states,
+                    tau,
+                    origin,
+                )?;
+                Ok::<_, Error>(
+                    means
+                        .into_iter()
+                        .enumerate()
+                        .map(|(s, mean)| RestrictedMean {
+                            tau,
+                            mean,
+                            se: se
+                                .as_ref()
+                                .map(|v| v.se_rmean[s])
+                                .filter(|value| value.is_finite()),
+                        })
+                        .collect::<Vec<_>>(),
+                )
+            })
+            .transpose()?;
         let z = epistat_stats::dist::normal::quantile(self.get_level().upper_probability());
         let conf_type = *self.get_conf_type();
         let row = |time: f64, p: f64, se: Option<f64>| {
@@ -882,6 +932,7 @@ impl Multistate {
         }
         Ok(MultistateFit {
             curve: curve.build()?,
+            restricted_means,
             n_rows: fixed.n_rows(),
             n_used: fixed.n_used(),
             n_events: fixed
@@ -918,6 +969,7 @@ impl Estimator for Multistate {
 #[derive(Clone, Debug, PartialEq)]
 pub struct MultistateFit {
     curve: Curve,
+    restricted_means: Option<Vec<RestrictedMean>>,
     n_rows: usize,
     n_used: usize,
     n_events: usize,
@@ -941,6 +993,26 @@ impl MultistateFit {
     #[must_use]
     pub fn states(&self) -> &[String] {
         self.curve.states()
+    }
+
+    /// The restricted time in each state up to the horizon of
+    /// [`Multistate::rmean`], one per state in the order of
+    /// [`states`](Self::states), `None` when no horizon was set.
+    ///
+    /// The time in state $j$ is $\int_o^\tau \hat p_j(u)\,du$ from the origin
+    /// $o$ of the curves to the horizon $\tau$, the `rmean` column of
+    /// `summary(fit, rmean = tau)$table` for a multi-state `survfit`, and the
+    /// times sum to $\tau - o$. A horizon past the last follow-up holds the
+    /// last probabilities. The standard error is the infinitesimal jackknife
+    /// over the clusters, the ids without a cluster column, of the integral
+    /// itself, which `survfit` reports as `se(rmean)` for a fit made with
+    /// `influence = TRUE`; it is exact between event times, where `survfit`
+    /// without `influence` interpolates. `mstate::ELOS` gives the same times
+    /// and no standard error. It is `None` with
+    /// [`StandardErrors::None`].
+    #[must_use]
+    pub fn rmean(&self) -> Option<&[RestrictedMean]> {
+        self.restricted_means.as_deref()
     }
 }
 
