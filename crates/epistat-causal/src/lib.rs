@@ -260,6 +260,7 @@ pub use epistat_stats::weighted::ProbabilityBounds;
 pub use error::{Error, Model, Result};
 pub use aipw::{Aipw, AipwFit};
 pub use balancing::{Cbps, CbpsFit, EntropyBalance, EntropyBalanceFit};
+pub use crossfit::{CrossFit, CrossFitFit};
 pub use gcomputation::{Gcomputation, GcomputationFit};
 pub use gps::{Gps, GpsOutcome};
 pub use ipw::{Ipw, IpwFit};
@@ -312,6 +313,7 @@ pub mod prelude {
         self, Cbps, CbpsFit, EntropyBalance, EntropyBalanceFit, Identification,
     };
     pub use crate::counterfactual::{self, standardise};
+    pub use crate::crossfit::{CrossFit, CrossFitFit};
     pub use crate::gcomputation::{self, Gcomputation, GcomputationFit, RegressionForm};
     pub use crate::gformula::{self, GFormula};
     pub use crate::gps::{self, Gps, GpsEstimand, GpsOutcome, GpsWeights};

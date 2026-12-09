@@ -8,6 +8,8 @@ use crate::shared::check_len;
 /// How the rows are divided into folds.
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum FoldAssignment {
     /// `count` folds drawn from `seed` by [`draw_folds`], stratified as the
     /// method that draws them says.
