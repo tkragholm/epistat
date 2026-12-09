@@ -108,22 +108,32 @@
 //! 4. Wilson P. The misuse of the Vuong test for non-nested models to test for
 //!    zero-inflation. Econ Lett. 2015;127:51-3.
 
-use epistat_core::{Coefficients, Covariance, EffectScale, Glance, Level, Tidy, VarianceKind};
+use epistat_core::role::Role;
+use epistat_core::{
+    CodeOrder, Coefficients, Covariance, EffectScale, Estimator, FitError, FitPolicy, Glance,
+    Level, Missing, Table, Tidy, VarianceKind, WeightKind, Weights,
+};
 use std::ops::Range;
 
+use epistat_linalg::design::{Design, Intercept, Terms};
 use epistat_linalg::{MatRef, ROW_BLOCK};
 use epistat_stats::dist::gamma::ln_gamma;
 use epistat_stats::logistic::{expit, log1p_exp};
 use rayon::prelude::*;
 
+use crate::bind::{self, Roles, Settle, settle};
 use crate::columns::{column_slices, contiguous_copy};
 use crate::maximise::{Derivatives, newton, sum_rounding};
 use crate::negbin::{ln_gamma_difference, psi_difference, trigamma_difference};
 use crate::{Error, Family, Glm, GlmData, GlmFit, Link};
 
+settle!(ZeroCountFit);
+
 /// The distribution of the counts.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum CountDist {
     /// Poisson.
     Poisson,
@@ -141,57 +151,169 @@ pub enum ZeroModel {
     ZeroInflated,
 }
 
-/// The controls of a hurdle model, `pscl::hurdle(y ~ x | z, dist,
-/// zero.dist = "binomial")`.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Hurdle {
-    /// The distribution of the counts.
-    pub dist: CountDist,
-    /// The Newton decrement below which the count part has converged.
-    pub tolerance: f64,
-    /// The most Newton steps.
-    pub max_iterations: usize,
-}
-
-/// The controls of a zero-inflated model, `pscl::zeroinfl(y ~ x | z, dist)`.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct ZeroInfl {
-    /// The distribution of the counts.
-    pub dist: CountDist,
-    /// The Newton decrement below which the fit has converged.
-    pub tolerance: f64,
-    /// The most Newton steps.
-    pub max_iterations: usize,
-}
-
-impl Hurdle {
-    /// A hurdle model of `dist` counts, tolerance `1e-10` and 100 steps.
-    #[must_use]
-    pub const fn new(dist: CountDist) -> Self {
-        Self {
-            dist,
-            tolerance: 1e-10,
-            max_iterations: 100,
+epistat_core::spec! {
+    /// A hurdle model, `pscl::hurdle(y ~ x | z, dist, zero.dist =
+    /// "binomial")`: the counts, weights and the offsets of the two parts by
+    /// name, the terms of the count and the zero part, and the controls of
+    /// the fit.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct Hurdle {
+        required {
+            /// The distribution of the counts.
+            dist / get_dist: CountDist, r "dist";
+        }
+        optional {
+            /// The covariates of the count part, built into its design with
+            /// a column of ones.
+            terms / get_terms: Terms = Terms::new(), r "formula";
+            /// The Newton decrement below which the fit has converged.
+            tolerance / get_tolerance: f64 = 1e-10, r _;
+            /// The most Newton steps.
+            max_iterations / get_max_iterations: usize = 100, r "maxit";
+            /// What the fit accepts of a result it flags: non-convergence and
+            /// separation of the zero part are refused unless accepted here.
+            policy / get_policy: FitPolicy = FitPolicy::strict(), r _;
+            /// The level of every interval the fit reports.
+            level / get_level: Level = Level::P95, r _;
+            /// What a null in a column a role or term reads does: refused by
+            /// default, or with [`Missing::DropRows`] its row left out and
+            /// counted in the fit's diagnostics.
+            missing / get_missing: Missing = Missing::Error, r "na.action";
+        }
+        maybe {
+            /// The column of the counts.
+            outcome / get_outcome: String, r "formula";
+            /// The covariates of the zero part, built into its design with a
+            /// column of ones; those of the count part when not set, as
+            /// `y ~ x` without `| z`.
+            zero_terms / get_zero_terms: Terms, r "formula";
+            /// The column of the prior weights, shared by the two parts.
+            weights / get_weights: Weights, r "weights";
+            /// The column added to the linear predictor of the count part.
+            offset / get_offset: String, r "offset";
+            /// The column added to the linear predictor of the zero part.
+            zero_offset / get_zero_offset: String, r "offset";
         }
     }
 }
 
-impl ZeroInfl {
-    /// A zero-inflated model of `dist` counts, tolerance `1e-10` and 100 steps.
-    #[must_use]
-    pub const fn new(dist: CountDist) -> Self {
-        Self {
-            dist,
-            tolerance: 1e-10,
-            max_iterations: 100,
+epistat_core::spec! {
+    /// A zero-inflated model, `pscl::zeroinfl(y ~ x | z, dist)`: the counts,
+    /// weights and the offsets of the two parts by name, the terms of the
+    /// count and the zero part, and the controls of the fit.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct ZeroInfl {
+        required {
+            /// The distribution of the counts.
+            dist / get_dist: CountDist, r "dist";
+        }
+        optional {
+            /// The covariates of the count part, built into its design with
+            /// a column of ones.
+            terms / get_terms: Terms = Terms::new(), r "formula";
+            /// The Newton decrement below which the fit has converged.
+            tolerance / get_tolerance: f64 = 1e-10, r _;
+            /// The most Newton steps.
+            max_iterations / get_max_iterations: usize = 100, r "maxit";
+            /// What the fit accepts of a result it flags: non-convergence and
+            /// separation of the zero part are refused unless accepted here.
+            policy / get_policy: FitPolicy = FitPolicy::strict(), r _;
+            /// The level of every interval the fit reports.
+            level / get_level: Level = Level::P95, r _;
+            /// What a null in a column a role or term reads does: refused by
+            /// default, or with [`Missing::DropRows`] its row left out and
+            /// counted in the fit's diagnostics.
+            missing / get_missing: Missing = Missing::Error, r "na.action";
+        }
+        maybe {
+            /// The column of the counts.
+            outcome / get_outcome: String, r "formula";
+            /// The covariates of the zero part, built into its design with a
+            /// column of ones; those of the count part when not set, as
+            /// `y ~ x` without `| z`.
+            zero_terms / get_zero_terms: Terms, r "formula";
+            /// The column of the prior weights, shared by the two parts.
+            weights / get_weights: Weights, r "weights";
+            /// The column added to the linear predictor of the count part.
+            offset / get_offset: String, r "offset";
+            /// The column added to the linear predictor of the zero part.
+            zero_offset / get_zero_offset: String, r "offset";
         }
     }
+}
+
+/// The parts of a [`Hurdle`] or [`ZeroInfl`] specification a table door
+/// reads.
+struct Parts<'s> {
+    outcome: Option<&'s str>,
+    terms: &'s Terms,
+    zero_terms: Option<&'s Terms>,
+    weights: Option<&'s Weights>,
+    offset: Option<&'s str>,
+    zero_offset: Option<&'s str>,
+    missing: Missing,
+}
+
+/// Fits a zero-count model to `data` through `fit_data`, its count and zero
+/// views bound from the roles of `parts`, with `counts` as resample counts.
+fn fit_table(
+    parts: &Parts<'_>,
+    data: &Table<'_>,
+    counts: Option<&[u32]>,
+    fit_data: impl FnOnce(
+        &GlmData<'_>,
+        &GlmData<'_>,
+    ) -> Result<ZeroCountFit, FitError<ZeroCountFit, Error>>,
+) -> Result<ZeroCountFit, FitError<ZeroCountFit, Error>> {
+    let roles = Roles {
+        outcome: parts.outcome,
+        weights: parts.weights,
+        offset: parts.offset,
+        cluster: None,
+        cluster_order: CodeOrder::Natural,
+        terms: parts.terms,
+        intercept: Intercept::Included,
+    };
+    let zero_terms = parts.zero_terms.unwrap_or(parts.terms);
+    let mut columns = roles.columns();
+    columns.extend(zero_terms.columns());
+    columns.extend(parts.zero_offset);
+    let kept = bind::Kept::rows(data, &columns, parts.missing, counts)?;
+    let (data, counts) = (kept.table(data), kept.counts(counts));
+    let mut bound = bind::bind(&roles, data, counts)?;
+    // Resample counts multiply prior weights and give the same likelihood,
+    // so they enter as prior weights.
+    if counts.is_some() && parts.weights.is_none() {
+        bound.weight_kind = WeightKind::Prior;
+    }
+    let zero_design =
+        Design::build(zero_terms, data, Intercept::Included).map_err(Error::Design)?;
+    let zero_offset = parts
+        .zero_offset
+        .map(|name| Role::new("zero offset", name).numeric(data))
+        .transpose()
+        .map_err(Error::from)?;
+    let names = bound.names();
+    let count_view = bind::view(&bound, &names, None)?;
+    let zero_names: Vec<&str> = zero_design.names().iter().map(String::as_str).collect();
+    let mut zero_view = GlmData::builder(zero_design.x(), count_view.y()).names(&zero_names);
+    if let Some(weights) = bound.weights() {
+        zero_view = zero_view.case_weights(
+            epistat_core::CaseWeights::of_kind(weights, bound.weight_kind).map_err(Error::from)?,
+        );
+    }
+    if let Some(offset) = &zero_offset {
+        zero_view = zero_view.offset(offset.values());
+    }
+    bind::finish(fit_data(&count_view, &zero_view.build()?), |mut fit| {
+        kept.record(&mut fit.diagnostics);
+        Ok(fit)
+    })
 }
 
 /// A fitted hurdle or zero-inflated model.
 #[non_exhaustive]
 #[derive(Clone, Debug)]
-#[must_use = "a fit can stop without converging: check `converged` or call `require_converged()`"]
 pub struct ZeroCountFit {
     /// The model.
     pub model: ZeroModel,
@@ -220,6 +342,7 @@ pub struct ZeroCountFit {
     zero_names: Vec<String>,
     /// How the fit was reached and what it accepts.
     pub(crate) diagnostics: epistat_core::Diagnostics,
+    level: Level,
 }
 
 /// Predictions of a [`ZeroCountFit`] on new rows.
@@ -239,22 +362,6 @@ pub struct ZeroCountPrediction {
 }
 
 impl ZeroCountFit {
-    /// The fit, if it converged.
-    ///
-    /// # Errors
-    ///
-    /// [`Error::NotConverged`] with the steps taken.
-    pub fn require_converged(self) -> Result<Self, Error> {
-        if self.converged {
-            Ok(self)
-        } else {
-            Err(Error::NotConverged {
-                iterations: self.iterations,
-                column: None,
-            })
-        }
-    }
-
     /// The number of parameters, `θ` included.
     #[must_use]
     pub fn n_parameters(&self) -> usize {
@@ -738,15 +845,40 @@ fn check_views<'a>(count: &GlmData<'a>, zero: &GlmData<'a>) -> Result<Checked<'a
 /// [`Error::Separation`] when the zero part's design separates the zero
 /// from the positive counts, so that a coefficient of the zero part is
 /// infinite in either model.
-fn refuse_separation(zero: &GlmData<'_>) -> Result<(), Error> {
-    let found = crate::separation::check(zero)?;
-    if found.separated() {
-        Err(Error::Separation {
-            columns: found.infinite(),
-        })
-    } else {
-        Ok(())
+/// The columns of the zero part's design that separate its outcome, by
+/// position, unless `policy` accepts separation, when they are not looked
+/// for.
+fn separated_columns(policy: FitPolicy, zero: &GlmData<'_>) -> Result<Option<Vec<usize>>, Error> {
+    if policy.get_separation().accepts() {
+        return Ok(None);
     }
+    let found = crate::separation::check(zero)?;
+    Ok(found.separated().then(|| found.infinite()))
+}
+
+/// `result`, refused under `policy` when it did not converge or the zero
+/// part is separated at `separated`, which names the columns in the
+/// diagnostics. A failure with separation found is [`Error::Separation`].
+fn settled(
+    result: Result<ZeroCountFit, Error>,
+    separated: Option<Vec<usize>>,
+    policy: FitPolicy,
+    level: Level,
+) -> Result<ZeroCountFit, FitError<ZeroCountFit, Error>> {
+    let mut fit = match (result, separated.clone()) {
+        (Ok(fit), _) => fit,
+        (Err(_), Some(columns)) => return Err(Error::Separation { columns }.into()),
+        (Err(error), None) => return Err(error.into()),
+    };
+    fit.level = level;
+    if let Some(columns) = separated {
+        let named = columns
+            .iter()
+            .filter_map(|&j| fit.zero_names.get(j).cloned())
+            .collect();
+        fit.diagnostics = core::mem::take(&mut fit.diagnostics).with_separation(named);
+    }
+    fit.settle(policy)
 }
 
 /// Every coefficient of `fit`, or [`Error::Aliased`] at the first aliased one.
@@ -766,30 +898,87 @@ fn names(data: &GlmData<'_>, prefix: &str) -> Vec<String> {
 }
 
 impl Hurdle {
-    /// Fits the hurdle model: the count part on `count` (design, response,
-    /// weights and offset), the zero part on the design and offset of `zero`,
-    /// which has the same response and weights.
+    fn parts(&self) -> Parts<'_> {
+        Parts {
+            outcome: self.outcome.as_deref(),
+            terms: &self.terms,
+            zero_terms: self.zero_terms.as_ref(),
+            weights: self.weights.as_ref(),
+            offset: self.offset.as_deref(),
+            zero_offset: self.zero_offset.as_deref(),
+            missing: self.missing,
+        }
+    }
+
+    /// Fits the hurdle model to `data`: the counts, prior weights and
+    /// offsets read from the columns the specification names, the count
+    /// part's design built from the terms and the zero part's from the zero
+    /// terms, each with a column of ones. Coefficients are named
+    /// `count_<name>` and `zero_<name>`, as `pscl` names them.
     ///
     /// # Errors
     ///
-    /// [`Error::Input`] for a tolerance or iteration limit out of range,
-    /// [`Error::Response`] for a count that is not a whole number at least 0,
-    /// [`Error::Invalid`] when the two views differ in response or weights,
-    /// [`Error::Unsupported`] for weights that are not prior weights,
-    /// [`Error::Undefined`] without both zero and positive counts,
-    /// [`Error::Separation`] when the zero part's design separates the zero
-    /// from the positive counts ([`separation`](crate::separation)),
-    /// [`Error::Aliased`] for an aliased column of either design, and the
-    /// errors of [`Glm::fit`] and of the Newton steps ([`Error::Singular`]).
-    pub fn fit(&self, count: &GlmData<'_>, zero: &GlmData<'_>) -> Result<ZeroCountFit, Error> {
-        crate::error::tolerance("tolerance", self.tolerance)?;
-        crate::error::iterations("max_iterations", self.max_iterations)?;
+    /// [`FitError::Refused`] with the fit when it did not converge or the
+    /// zero part is separated and the policy does not accept it;
+    /// [`FitError::Failed`] with the errors of reading the roles and
+    /// building the designs, as in [`Glm::fit`], and of
+    /// [`fit_data`](Self::fit_data).
+    pub fn fit(&self, data: &Table<'_>) -> Result<ZeroCountFit, FitError<ZeroCountFit, Error>> {
+        fit_table(&self.parts(), data, None, |count, zero| {
+            self.fit_data(count, zero)
+        })
+    }
+
+    /// Fits the hurdle model, the engine of [`fit`](Self::fit): the count
+    /// part on `count` (design, response, weights and offset), the zero part
+    /// on the design and offset of `zero`, which has the same response and
+    /// weights. The specification's roles and terms are not read. Unless the
+    /// policy accepts separation, the zero part is checked for it first
+    /// ([`separation`](crate::separation)).
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Refused`] with the fit when it did not converge or the
+    /// zero part is separated and the policy does not accept it.
+    /// [`FitError::Failed`] with [`Error::Input`] for a tolerance or
+    /// iteration limit out of range, [`Error::Response`] for a count that is
+    /// not a whole number at least 0, [`Error::Invalid`] when the two views
+    /// differ in response or weights, [`Error::Unsupported`] for weights
+    /// that are not prior weights, [`Error::Undefined`] without both zero
+    /// and positive counts, [`Error::Separation`] when separation makes the
+    /// fit fail, [`Error::Aliased`] for an aliased column of either design,
+    /// and the errors of [`Glm::fit`] and of the Newton steps
+    /// ([`Error::Singular`]).
+    pub fn fit_data(
+        &self,
+        count: &GlmData<'_>,
+        zero: &GlmData<'_>,
+    ) -> Result<ZeroCountFit, FitError<ZeroCountFit, Error>> {
+        crate::error::tolerance("tolerance", self.tolerance).map_err(Error::from)?;
+        crate::error::iterations("max_iterations", self.max_iterations).map_err(Error::from)?;
         let checked = check_views(count, zero)?;
+        let positive: Vec<f64> = checked
+            .y
+            .iter()
+            .map(|&v| f64::from(u8::from(v > 0.0)))
+            .collect();
+        let zero_data =
+            GlmData::from_parts(zero.x(), &positive, checked.weights, zero.offset(), None)?;
+        let separated = separated_columns(self.policy, &zero_data)?;
+        let result = self.fit_unchecked(count, zero, &checked, &zero_data);
+        settled(result, separated, self.policy, self.level)
+    }
+
+    /// The fit of [`fit_data`](Self::fit_data) before the policy is applied.
+    fn fit_unchecked(
+        &self,
+        count: &GlmData<'_>,
+        zero: &GlmData<'_>,
+        checked: &Checked<'_>,
+        zero_data: &GlmData<'_>,
+    ) -> Result<ZeroCountFit, Error> {
         let (y, weights) = (checked.y, checked.weights);
         let n = y.len();
-        let positive: Vec<f64> = y.iter().map(|&v| f64::from(u8::from(v > 0.0))).collect();
-        let zero_data = GlmData::from_parts(zero.x(), &positive, weights, zero.offset(), None)?;
-        refuse_separation(&zero_data)?;
         // The covariance of glm's fit is formed at the working weights of the
         // iterate before the last. At R's tolerance of 1e-8 that iterate can
         // be 1e-3 standard errors from the maximum, which moves the standard
@@ -799,7 +988,7 @@ impl Hurdle {
         let logit = Glm::new(Family::Binomial, Link::Logit)
             .tolerance(1e-12)
             .max_iterations(100_usize)
-            .fit_inner(&zero_data)?;
+            .fit_inner(zero_data)?;
         let gamma = full(&logit)?;
         let positive_weights: Vec<f64> = (0..n)
             .map(|i| {
@@ -884,6 +1073,7 @@ impl Hurdle {
             count_names: names(count, "count"),
             zero_names: names(zero, "zero"),
             diagnostics: crate::fitted::iterative(max.converged && logit.converged, max.iterations),
+            level: Level::P95,
         };
         fit.fitted = fit
             .predict(count.x(), zero.x(), count.offset(), zero.offset())?
@@ -893,22 +1083,70 @@ impl Hurdle {
 }
 
 impl ZeroInfl {
-    /// Fits the zero-inflated model: the count part on `count` (design,
-    /// response, weights and offset), the zero part on the design and offset
-    /// of `zero`, which has the same response and weights.
+    fn parts(&self) -> Parts<'_> {
+        Parts {
+            outcome: self.outcome.as_deref(),
+            terms: &self.terms,
+            zero_terms: self.zero_terms.as_ref(),
+            weights: self.weights.as_ref(),
+            offset: self.offset.as_deref(),
+            zero_offset: self.zero_offset.as_deref(),
+            missing: self.missing,
+        }
+    }
+
+    /// Fits the zero-inflated model to `data`, the roles and designs read as
+    /// [`Hurdle::fit`] reads them.
     ///
     /// # Errors
     ///
     /// As [`Hurdle::fit`].
-    pub fn fit(&self, count: &GlmData<'_>, zero: &GlmData<'_>) -> Result<ZeroCountFit, Error> {
-        crate::error::tolerance("tolerance", self.tolerance)?;
-        crate::error::iterations("max_iterations", self.max_iterations)?;
+    pub fn fit(&self, data: &Table<'_>) -> Result<ZeroCountFit, FitError<ZeroCountFit, Error>> {
+        fit_table(&self.parts(), data, None, |count, zero| {
+            self.fit_data(count, zero)
+        })
+    }
+
+    /// Fits the zero-inflated model, the engine of [`fit`](Self::fit): the
+    /// count part on `count` (design, response, weights and offset), the
+    /// zero part on the design and offset of `zero`, which has the same
+    /// response and weights. The specification's roles and terms are not
+    /// read. Unless the policy accepts separation, the zero part is checked
+    /// for it first.
+    ///
+    /// # Errors
+    ///
+    /// As [`Hurdle::fit_data`].
+    pub fn fit_data(
+        &self,
+        count: &GlmData<'_>,
+        zero: &GlmData<'_>,
+    ) -> Result<ZeroCountFit, FitError<ZeroCountFit, Error>> {
+        crate::error::tolerance("tolerance", self.tolerance).map_err(Error::from)?;
+        crate::error::iterations("max_iterations", self.max_iterations).map_err(Error::from)?;
         let checked = check_views(count, zero)?;
+        let is_zero: Vec<f64> = checked
+            .y
+            .iter()
+            .map(|&v| f64::from(u8::from(v == 0.0)))
+            .collect();
+        let zero_data =
+            GlmData::from_parts(zero.x(), &is_zero, checked.weights, zero.offset(), None)?;
+        let separated = separated_columns(self.policy, &zero_data)?;
+        let result = self.fit_unchecked(count, zero, &checked, &zero_data);
+        settled(result, separated, self.policy, self.level)
+    }
+
+    /// The fit of [`fit_data`](Self::fit_data) before the policy is applied.
+    fn fit_unchecked(
+        &self,
+        count: &GlmData<'_>,
+        zero: &GlmData<'_>,
+        checked: &Checked<'_>,
+        zero_data: &GlmData<'_>,
+    ) -> Result<ZeroCountFit, Error> {
         let (y, weights) = (checked.y, checked.weights);
-        let is_zero: Vec<f64> = y.iter().map(|&v| f64::from(u8::from(v == 0.0))).collect();
-        let zero_data = GlmData::from_parts(zero.x(), &is_zero, weights, zero.offset(), None)?;
-        refuse_separation(&zero_data)?;
-        let logit = Glm::new(Family::Binomial, Link::Logit).fit_inner(&zero_data)?;
+        let logit = Glm::new(Family::Binomial, Link::Logit).fit_inner(zero_data)?;
         let poisson = Glm::new(Family::Poisson, Link::Log).fit_inner(&GlmData::from_parts(
             count.x(),
             y,
@@ -975,6 +1213,7 @@ impl ZeroInfl {
             count_names: names(count, "count"),
             zero_names: names(zero, "zero"),
             diagnostics: crate::fitted::iterative(max.converged, max.iterations),
+            level: Level::P95,
         };
         fit.fitted = fit
             .predict(count.x(), zero.x(), count.offset(), zero.offset())?
@@ -1018,9 +1257,39 @@ impl Tidy for ZeroCountFit {
     }
 
     fn level(&self) -> Level {
-        Level::P95
+        self.level
     }
 }
+
+macro_rules! zero_count_estimator {
+    ($($spec:ty),*) => {
+        $(
+            impl Estimator for $spec {
+                type Fit = ZeroCountFit;
+                type Error = Error;
+
+                fn fit(
+                    &self,
+                    data: &Table<'_>,
+                ) -> Result<ZeroCountFit, FitError<ZeroCountFit, Error>> {
+                    Self::fit(self, data)
+                }
+
+                fn fit_resampled(
+                    &self,
+                    data: &Table<'_>,
+                    counts: &[u32],
+                ) -> Result<ZeroCountFit, FitError<ZeroCountFit, Error>> {
+                    fit_table(&self.parts(), data, Some(counts), |count, zero| {
+                        self.fit_data(count, zero)
+                    })
+                }
+            }
+        )*
+    };
+}
+
+zero_count_estimator!(Hurdle, ZeroInfl);
 
 impl epistat_core::Fitted for ZeroCountFit {
     type Error = Error;
