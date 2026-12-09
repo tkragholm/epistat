@@ -587,7 +587,7 @@ pub(super) fn maximise(
         let minimum = Bfgs::new()
             .max_iterations(200_usize)
             .policy(epistat_core::FitPolicy::strict().accept_non_convergence())
-            .minimize(&best.theta, f, None);
+            .minimise(&best.theta, f, None);
         if let Ok(m) = minimum
             && m.value.is_finite()
             && m.value < 1e299

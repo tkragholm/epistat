@@ -1361,7 +1361,7 @@ fn profile(search: &mut Search<'_, '_>, tolerance: f64) -> Result<(usize, ThetaS
     let options = brent::Brent::new()
         .tolerance(tolerance)
         .policy(FitPolicy::strict().accept_non_convergence());
-    let found = options.minimize(|t| f(search, t), bracket.0, bracket.1)?;
+    let found = options.minimise(|t| f(search, t), bracket.0, bracket.1)?;
     let best = search
         .fits
         .iter()
