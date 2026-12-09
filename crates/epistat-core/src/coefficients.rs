@@ -980,11 +980,18 @@ impl Coefficients {
     }
 
     /// The long tables of several coefficient tables stacked, with a first
-    /// column `part` naming the table each row comes from, as the two parts
-    /// of a hurdle or two-part model. The `df` column is there when any
-    /// table has a t reference, null in the rows of the others.
+    /// column named `by` holding the label of the table each row comes
+    /// from: `part` for the two parts of a hurdle or two-part model, `level`
+    /// for the outcome levels of a multinomial model. The `df` column is
+    /// there when any table has a t reference, null in the rows of the
+    /// others.
+    ///
+    /// # Panics
+    ///
+    /// When `by` is the name of one of the table's own columns, such as
+    /// `term` or `estimate`.
     #[must_use]
-    pub fn stacked_table(parts: &[(&str, &Self)]) -> Table<'static> {
+    pub fn stacked_table(by: &str, parts: &[(&str, &Self)]) -> Table<'static> {
         let mut labels = Vec::new();
         let mut rows = Vec::new();
         for (label, table) in parts {
@@ -995,20 +1002,24 @@ impl Coefficients {
         let with_df = parts
             .iter()
             .any(|(_, table)| table.distribution == NullDistribution::StudentT);
-        rows_table(Some(labels), &rows, with_df)
+        rows_table(Some((by, labels)), &rows, with_df)
     }
 }
 
-/// The long table of `rows`, with a first column `part` holding `parts`
-/// when given, and a `df` column when `with_df`.
-fn rows_table(parts: Option<Vec<String>>, rows: &[TidyRow], with_df: bool) -> Table<'static> {
+/// The long table of `rows`, with a first column holding the labels of
+/// `parts` under its name when given, and a `df` column when `with_df`.
+fn rows_table(
+    parts: Option<(&str, Vec<String>)>,
+    rows: &[TidyRow],
+    with_df: bool,
+) -> Table<'static> {
     let column = |f: fn(&TidyRow) -> Option<f64>| -> Col<'static, f64> {
         let values: Vec<Option<f64>> = rows.iter().map(f).collect();
         Col::from_options(&values)
     };
     let mut builder = Table::builder();
-    if let Some(parts) = parts {
-        builder = builder.col("part", parts);
+    if let Some((by, labels)) = parts {
+        builder = builder.col(by, labels);
     }
     let mut builder = builder
         .col(

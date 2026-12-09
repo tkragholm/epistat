@@ -588,22 +588,34 @@ impl core::fmt::Display for OrdinalFit {
     }
 }
 
-/// The coefficients of each class after the baseline, named
-/// `{class}:{column}` by the class's label for a fit from a table and its
-/// number otherwise, log odds ratios against the baseline class as
-/// `nnet::multinom` gives them; AIC is the deviance plus twice their number.
+impl MultinomFit {
+    /// The name of outcome class `class`: its label for a fit from a table,
+    /// its number otherwise.
+    fn class_name(&self, class: usize) -> String {
+        match &self.labels {
+            Some(labels) => labels[class].clone(),
+            None => class.to_string(),
+        }
+    }
+}
+
+/// The coefficients of each class after the baseline, log odds ratios
+/// against the baseline class as `nnet::multinom` gives them; AIC is the
+/// deviance plus twice their number. In the coefficient table a term is
+/// named `{class}:{column}`, as `vcov(multinom)` names it, so that every
+/// name is unique; the long table of [`Fitted::to_table`] gives the class
+/// in a `level` column and the column's own name as the term, as broom's
+/// `y.level` does.
+///
+/// [`Fitted::to_table`]: epistat_core::Fitted::to_table
 impl Tidy for MultinomFit {
     fn coefficients(&self, level: Level, variance: VarianceKind) -> Result<Coefficients, Error> {
         if variance != VarianceKind::ModelBased {
             return Err(NO_ROBUST);
         }
-        let class_name = |class: usize| match &self.labels {
-            Some(labels) => labels[class].clone(),
-            None => class.to_string(),
-        };
         let names = (1..self.classes())
             .flat_map(|class| {
-                let label = class_name(class);
+                let label = self.class_name(class);
                 self.names.iter().map(move |n| format!("{label}:{n}"))
             })
             .collect();
@@ -651,8 +663,39 @@ impl epistat_core::Fitted for MultinomFit {
             .with_iterations(Some(self.iterations()))
     }
 
+    /// One row per class after the baseline and column, with the class in
+    /// a first column `level` and the column's name in `term`.
     fn to_table(&self) -> epistat_core::Table<'static> {
-        epistat_core::Tidy::tidy_table(self)
+        let Ok(table) = self.tidy() else {
+            return Coefficients::empty_table();
+        };
+        let p = self.names.len();
+        let mut parts = Vec::with_capacity(self.classes().saturating_sub(1));
+        for class in 1..self.classes() {
+            let positions: Vec<usize> = ((class - 1) * p..class * p).collect();
+            let estimates: Vec<Option<f64>> = positions
+                .iter()
+                .map(|&i| table.term(i).and_then(|t| t.estimate).map(|e| e.estimate))
+                .collect();
+            let block = table.sub_covariance(&positions).and_then(|covariance| {
+                table_of(
+                    self.names.clone(),
+                    &estimates,
+                    covariance,
+                    table.level(),
+                    table.variance(),
+                    table.effect(),
+                )
+                .ok()
+            });
+            let Some(block) = block else {
+                return Coefficients::empty_table();
+            };
+            parts.push((self.class_name(class), block));
+        }
+        let parts: Vec<(&str, &Coefficients)> =
+            parts.iter().map(|(label, block)| (label.as_str(), block)).collect();
+        Coefficients::stacked_table("level", &parts)
     }
 }
 

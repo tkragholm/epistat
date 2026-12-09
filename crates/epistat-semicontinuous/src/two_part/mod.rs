@@ -455,7 +455,7 @@ impl Fitted for TwoPartFit {
             .into_iter()
             .filter_map(|(label, table)| table.as_ref().ok().map(|table| (label, table)))
             .collect();
-        Coefficients::stacked_table(&parts)
+        Coefficients::stacked_table("part", &parts)
     }
 }
 
