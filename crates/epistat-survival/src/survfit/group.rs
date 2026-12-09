@@ -143,8 +143,8 @@ fn count(rows: &GroupRows, by_start: &[u32], by_stop: &[u32], last: &[bool]) -> 
 }
 
 /// The weight and the unweighted number of events of the correction for tied
-/// events: `b_j = 1 / (Y - j a)` for `j` below the number of events `d`, with
-/// `a = weight of events / d`.
+/// events: $b_j = 1 / (Y - j a)$ for $j$ below the number of events $d$, with
+/// $a = \text{weight of events} / d$.
 fn fleming_terms(y: f64, d1: f64, d0: u32) -> (f64, f64, f64) {
     let (mut plain_sum, mut plain_sq, mut weighted_sq) = (0.0, 0.0, 0.0);
     let a = d1 / f64::from(d0);

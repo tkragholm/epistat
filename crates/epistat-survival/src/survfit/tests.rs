@@ -10,7 +10,7 @@ use epistat_rng::Stream;
 
 use crate::order::by_key as order;
 
-/// The sum over clusters of `phi_k(J)^2` by its definition, one cluster and one
+/// The sum over clusters of $\phi_k(J)^2$ by its definition, one cluster and one
 /// event time at a time.
 fn naive(rows: &Rows<'_>, times: &[f64], p: &[f64], q: &[f64]) -> Vec<f64> {
     let n = rows.stop.len();

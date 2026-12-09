@@ -1,6 +1,6 @@
 //! Survival curves for single-event data: the Kaplan-Meier product limit, the
 //! Nelson-Aalen and Fleming-Harrington cumulative hazards and the survival
-//! curve `exp(-H)`, with standard errors, confidence limits, quantiles and
+//! curve $\exp(-H)$, with standard errors, confidence limits, quantiles and
 //! restricted means, as `survival::survfit` computes them.
 //!
 //! # Algorithm
@@ -9,26 +9,27 @@
 //! when there are no groups. The groups are an argument and not the stratum
 //! column of the data, which holds the baseline strata of a regression, so
 //! data built for a stratified Cox model cannot silently give curves by its
-//! strata. Row `i` is at risk on `(start_i, stop_i]`, with `start_i` absent
-//! meaning from the beginning of follow-up, and has weight `w_i` and status 0
-//! or 1. At each time `t` in the group's reporting times, with `Y(t)` the weight
-//! at risk, `d(t)` the weight of events and `m(t)` their number, the estimates
+//! strata. Row $i$ is at risk on $(\text{start} _i, \text{stop} _i]$, with $\text{start} _i$ absent
+//! meaning from the beginning of follow-up, and has weight $w_i$ and status 0
+//! or 1. At each time $t$ in the group's reporting times, with $Y(t)$ the weight
+//! at risk, $d(t)$ the weight of events and $m(t)$ their number, the estimates
 //! are
 //!
-//! ```text
-//! Kaplan-Meier (stype 1)        S(t) = prod over s <= t of (1 - d(s) / Y(s))
-//! Nelson-Aalen (ctype 1)        H(t) = sum over s <= t of d(s) / Y(s)
-//! Fleming-Harrington (ctype 2)  H(t) = sum over s <= t, j = 0..m(s)-1 of
-//!                                         (d(s) / m(s)) / (Y(s) - j d(s) / m(s))
-//! exp(-H) (stype 2)             S(t) = exp(-H(t))
-//! ```
+//! $$
+//! \begin{aligned}
+//! \text{Kaplan-Meier (stype 1):} \quad & S(t) = \prod_{s \le t} \Bigl(1 - \frac{d(s)}{Y(s)}\Bigr), \cr
+//! \text{Nelson-Aalen (ctype 1):} \quad & H(t) = \sum_{s \le t} \frac{d(s)}{Y(s)}, \cr
+//! \text{Fleming-Harrington (ctype 2):} \quad & H(t) = \sum_{s \le t} \sum_{j=0}^{m(s)-1} \frac{d(s) / m(s)}{Y(s) - j d(s) / m(s)}, \cr
+//! \exp(-H) \text{ (stype 2):} \quad & S(t) = \exp(-H(t)).
+//! \end{aligned}
+//! $$
 //!
 //! The reporting times are the times at which an event happens or a chain of
 //! intervals of one subject ends, so that a subject with several rows, given
 //! through the id column, is censored once and not at each row's end. Only rows
 //! of positive weight are used. The tie rule of [`TimeFix`] is applied first.
 //!
-//! `survfit` calls the combinations by the number `2 stype + ctype - 2`. The
+//! `survfit` calls the combinations by the number $2 \cdot \text{stype} + \text{ctype} - 2$. The
 //! default, stype 1 with ctype 1, is the Kaplan-Meier curve with the
 //! Nelson-Aalen hazard. Stype 2 with ctype 1 is what `survfit` calls
 //! `fleming-harrington` and stype 2 with ctype 2 `fh2`. Stype 1 with ctype 2 is
@@ -41,36 +42,38 @@
 //! column, or a case weight that is not a whole number, or a subject with more
 //! than one event row, and the model-based variance otherwise.
 //!
-//! - Greenwood \[1\] for the product limit: `Var log S(t) = sum d / (Y (Y - d))`.
-//!   For the hazard `Var H(t) = sum d / Y^2`, and for ctype 2 the sum of
-//!   `(d/m) / (Y - j d/m)^2` over the events. With stype 2 the variance of
-//!   `log S` is that of `H`. With case weights the weights are used as they are,
+//! - Greenwood \[1\] for the product limit,
+//!   $\operatorname{Var} \log S(t) = \sum_{s \le t} d / (Y (Y - d))$.
+//!   For the hazard $\operatorname{Var} H(t) = \sum_{s \le t} d / Y^2$, and for ctype 2 the sum of
+//!   $(d/m) / (Y - j d/m)^2$ over the events. With stype 2 the variance of
+//!   $\log S$ is that of $H$. With case weights the weights are used as they are,
 //!   so whole-number weights act as counts of identical subjects.
 //! - The infinitesimal jackknife, in `jackknife`'s notation: the sum over
 //!   clusters of the squared derivative of the curve with respect to the weight
 //!   of the cluster. The clusters are the cluster column, else the id column,
 //!   else each row. It is computed in a sort and one pass.
 //!
-//! The standard error reported is that of `S`, which is what
-//! `summary.survfit` prints. `survfit` stores that of `log S` for the
-//! Greenwood variance, and for the jackknife that of `S`.
+//! The standard error reported is that of $S$, which is what
+//! `summary.survfit` prints. `survfit` stores that of $\log S$ for the
+//! Greenwood variance, and for the jackknife that of $S$.
 //!
 //! The confidence limits follow `survfit`'s rules at the edges: an undefined
 //! limit is `None`, and a zero standard error gives the point estimate itself.
-//! The limits of type `Log` are `S exp(-+ z se)`, of type `LogLog`
-//! `exp(-exp(log(-log S) -+ z se / log S))`, `Plain` `S -+ z se S`, `Logit` and
+//! With $z$ the normal quantile and $\mathrm{se}$ the standard error of $\log S$,
+//! the limits of type `Log` are $S \exp(\mp z \mathrm{se})$, of type `LogLog`
+//! $\exp(-\exp(\log(-\log S) \mp z \mathrm{se} / \log S))$, `Plain` $S \mp z \mathrm{se} S$, `Logit` and
 //! `Arcsin` the usual transformations \[2\]\[3\]. The lower limit of the Peto and
 //! modified variants uses another standard error \[4\]\[5\].
 //!
 //! # Quantiles and restricted means
 //!
 //! [`GroupCurve::quantiles`] gives the smallest time at which the curve is at
-//! or below `1 - p`, the midpoint of a flat part of the curve that lies exactly
+//! or below $1 - p$, the midpoint of a flat part of the curve that lies exactly
 //! at the level, `None` when the curve does not reach it, and the same for the
 //! limits \[6\]. [`GroupCurve::rmean`] integrates the curve from its origin to
-//! a horizon `tau`, holding the last value beyond the last time, with the
-//! variance `sum_i A_i^2 d_i / (Y_i (Y_i - d_i))`, where `A_i` is the area under
-//! the curve from the `i`-th time to `tau` \[7\]. That variance is Greenwood's
+//! a horizon $\tau$, holding the last value beyond the last time, with the
+//! variance $\sum_i A_i^2 d_i / (Y_i (Y_i - d_i))$, where $A_i$ is the area under
+//! the curve from the $i$-th time to $\tau$ \[7\]. That variance is Greenwood's
 //! whatever variance the curve itself uses, as in `survfit`.
 //!
 //! # Differences from survfit
@@ -102,10 +105,10 @@
 //! ## Rules
 //!
 //! These are the rules of `summary.survfit(times = )` and `survfit0`. A step
-//! curve has the times `t_1 < ... < t_m`, and its value at `t_j` is the value
-//! just after the step at `t_j`.
+//! curve has the times $t_1 < \dots < t_m$, and its value at $t_j$ is the value
+//! just after the step at $t_j$.
 //!
-//! - The value at a chosen time `t` is the value at the last curve time `<= t`.
+//! - The value at a chosen time $t$ is the value at the last curve time $\le t$.
 //!   Before the first time of the curve it is the value of the first row, which
 //!   is the starting point when the curve has one.
 //! - The number at risk at `t` is the number at risk at the first curve time
