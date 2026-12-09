@@ -25,47 +25,52 @@
 //! # Method
 //!
 //! The outcome model is linear (identity link, Gaussian) or logistic. Its
-//! design has an intercept, the treatment `A`, the covariates `X` and, with
-//! interactions, the products `A X`. The model is fitted by weighted least
+//! design has an intercept, the treatment $A$, the covariates $X$ and, with
+//! interactions, the products $A X$. The model is fitted by weighted least
 //! squares or iteratively reweighted least squares with the matching weights
-//! `w_i` as prior weights.
+//! $w_i$ as prior weights, giving the coefficients $\hat\beta$.
 //!
-//! The estimand is an average over the rows of a target population, the
+//! The estimand is an average over the rows of a target population $T$, the
 //! treated rows for [`Estimand::Att`], the controls for [`Estimand::Atc`] and all
-//! rows for [`Estimand::Ate`]. With `x_i(a)` the design row of unit `i` with the
-//! treatment set to `a`, `g` the inverse link, and weights `w_i` over the
+//! rows for [`Estimand::Ate`]. With $x_i(a)$ the design row of unit $i$ with the
+//! treatment set to $a$, $g$ the inverse link, and weights $w_i$ over the
 //! target rows,
 //!
-//! ```text
-//! m_a = sum_i w_i g(x_i(a)' b) / sum_i w_i
-//! ```
+//! $$
+//! m_a = \frac{\sum_{i \in T} w_i \thinspace g\bigl(x_i(a)^\top \hat\beta\bigr)}{\sum_{i \in T} w_i}
+//! $$
 //!
-//! is the average prediction with everyone treated (`a = 1`) or untreated
-//! (`a = 0`). The average effect is the difference `m_1 - m_0`. For a logistic
-//! model the module also gives the ratio `m_1 / m_0` and the odds ratio
-//! `m_1 (1 - m_0) / (m_0 (1 - m_1))`, both of the averaged predictions, each
-//! with its logarithm. This is g-computation, and it is what
+//! is the average prediction with everyone treated ($a = 1$) or untreated
+//! ($a = 0$). The average effect is the difference $m_1 - m_0$. For a logistic
+//! model the module also gives the ratio $m_1 / m_0$ and the odds ratio
+//! $m_1 (1 - m_0) / \bigl(m_0 (1 - m_1)\bigr)$, both of the averaged
+//! predictions, each with its logarithm. This is g-computation, and it is what
 //! `avg_comparisons()` reports for `comparison` equal to `"difference"`,
 //! `"ratio"`, `"lnratio"` and `"lnor"`.
 //!
 //! The covariance of the coefficients is the cluster-robust sandwich
 //!
-//! ```text
-//! V = c A^-1 (sum_g s_g s_g') A^-1,   s_g = sum_{i in g} w_i (y_i - mu_i) x_i
-//! ```
+//! $$
+//! \hat V = c \thinspace B^{-1} \Bigl(\sum_g s_g s_g^\top\Bigr) B^{-1},
+//! \qquad
+//! s_g = \sum_{i \in g} w_i (y_i - \hat\mu_i) x_i,
+//! \qquad
+//! B = \sum_i v_i x_i x_i^\top,
+//! $$
 //!
-//! with `A = sum_i v_i x_i x_i'`, where `v_i` is `w_i` for the linear model and
-//! `w_i mu_i (1 - mu_i)` for the logistic one. The factor is
-//! `c = G / (G - 1)` for `G` clusters, and for the linear model also
-//! `(n - 1) / (n - p)` for `n` rows and `p` coefficients. These are the
+//! where $v_i = w_i$ for the linear model and $v_i = w_i \hat\mu_i (1 - \hat\mu_i)$
+//! for the logistic one. The factor is $c = G / (G - 1)$ for $G$ clusters,
+//! and for the linear model also $(n - 1) / (n - p)$ for $n$ rows and $p$
+//! coefficients. These are the
 //! defaults of `sandwich::vcovCL()`, which `marginaleffects` calls: type HC1
 //! for a linear model and HC0 for any other, each with the cluster adjustment.
-//! With two clustering variables the covariance is `V_a + V_b - V_ab`, each
-//! term formed as above with its own number of clusters, where `V_ab`
-//! clusters by the combination of the two \[3\]. The variance of an effect
-//! `f(b)` is `d' V d`, with `d` its gradient in the coefficients, by the delta
-//! method. A variance that is not positive, which the two-way form can give,
-//! has no standard error.
+//! With two clustering variables the covariance is
+//! $\hat V_a + \hat V_b - \hat V_{ab}$, each term formed as above with its
+//! own number of clusters, where $\hat V_{ab}$ clusters by the combination of
+//! the two \[3\]. The variance of an effect $f(\hat\beta)$ is
+//! $d^\top \hat V d$, with $d = \partial f / \partial \beta$ its gradient in
+//! the coefficients, by the delta method. A variance that is not positive,
+//! which the two-way form can give, has no standard error.
 //!
 //! # Clustering
 //!
@@ -80,7 +85,7 @@
 //! [`bootstrap`] resamples the pairs or subclasses with replacement, the
 //! cluster bootstrap that Austin and Small \[1\] recommend, keeps every row of a
 //! drawn pair with its weight and refits the model. A pair drawn twice enters
-//! twice. Replicate `r` counts how often each pair is drawn with
+//! twice. Replicate $r$ counts how often each pair is drawn with
 //! `epistat_rng::resample_counts` from the stream seeded with
 //! `replicate_seed(seed, r)`, so the replicates do not depend on the number of
 //! threads or on their order, and its rows are those of the pairs in pair
@@ -109,7 +114,7 @@
 //! [`EffectEstimates::difference`], [`EffectEstimates::risk_ratio`] and
 //! [`EffectEstimates::odds_ratio`], with Wald intervals at the level of the
 //! spec; the two ratios are formed on the log scale, as
-//! $\exp(\log r \pm z_{1-\alpha/2}\,\mathrm{se}(\log r))$.
+//! $\exp\bigl(\log r \pm z_{1-\alpha/2} \thinspace \mathrm{se}(\log r)\bigr)$.
 //!
 //! # References
 //!
