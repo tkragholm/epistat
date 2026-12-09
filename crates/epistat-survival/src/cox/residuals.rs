@@ -1,9 +1,9 @@
 //! Residuals of a Cox fit, as `residuals.coxph` of `survival`: martingale,
 //! deviance, score, Schoenfeld, scaled Schoenfeld, `dfbeta` and `dfbetas`.
 //!
-//! [`residuals`] takes the data, the design matrix and the options the model
-//! was fitted with, the [`CoxModelFit`] and a [`ResidualOptions`] that names the
-//! kind. One function with a kind, and not one function per kind, because the
+//! [`residuals`] takes the data and the design matrix the model was fitted
+//! on, the [`CoxModelFit`], whose record gives the options it was fitted with,
+//! and a [`ResidualOptions`] that names the kind. One function with a kind, and not one function per kind, because the
 //! kinds share the preparation of the data (the tie rule, the rows of positive
 //! weight, the strata, the risk scores), the arguments, the `weighted` and
 //! `collapse` options, and the result, and a caller that wants two kinds writes
@@ -179,22 +179,17 @@ pub struct ResidualOptions {
     pub weighted: Option<bool>,
     /// The groups to sum the residuals over. The default is none.
     pub collapse: Collapse,
-    /// The options of the fit, which must be those the fit was made with: the
-    /// tie rule, the rule for the times and the event code. The offset is that
-    /// of the data.
-    pub cox: Cox,
 }
 
 impl ResidualOptions {
-    /// The residuals of `kind` for a fit made with `cox`, with the defaults of
-    /// `residuals.coxph` for `weighted` and `collapse`.
+    /// The residuals of `kind`, with the defaults of `residuals.coxph` for
+    /// `weighted` and `collapse`.
     #[must_use]
-    pub fn new(kind: CoxResidualKind, cox: Cox) -> Self {
+    pub const fn new(kind: CoxResidualKind) -> Self {
         Self {
             kind,
             weighted: None,
             collapse: Collapse::None,
-            cox,
         }
     }
 }
@@ -555,16 +550,17 @@ pub(crate) fn prepare(
 
 /// The residuals of a Cox fit.
 ///
-/// `data`, `x` and `opts.cox` are those the fit was made with, and `fit` is its
-/// result, which is checked: the fit records the data, the design and the
-/// options it was made with. The residuals are those of the coefficients in
+/// `data` and `x` are those the fit was made with, and `fit` is its result,
+/// which is checked: the fit records the data, the design and the options it
+/// was made with, and the residuals use those options: the tie rule, the rule
+/// for the times and the event code. The offset is that of the data. The residuals are those of the coefficients in
 /// `fit`. See the module documentation for the kinds, `weighted` and
 /// `collapse`.
 ///
 /// # Errors
 ///
-/// An input error when `data`, `x` or the ties, tie rule or cause of
-/// `opts.cox` are not those of the fit, for a Fine-Gray fit, for the invalid
+/// An input error when `data` or `x` are not those of the fit, for a fit
+/// that keeps no record of its options, for a Fine-Gray fit, for the invalid
 /// input of [`fit`](super::fit), for a fit
 /// whose coefficients or covariance matrix do not have the shape of `x`, for a
 /// fit without a coefficient, for ties other than Breslow and Efron, for
@@ -578,8 +574,9 @@ pub fn residuals(
     fit: &CoxModelFit,
     opts: &ResidualOptions,
 ) -> Result<CoxResiduals> {
-    fit.check_input(data, x, Some(&opts.cox))?;
-    residuals_trusted(data, x, fit, opts)
+    let cox = fit.recorded_options()?;
+    fit.check_input(data, x, Some(&cox))?;
+    residuals_trusted(data, x, fit, &cox, opts)
 }
 
 /// [`residuals`] for a fit a step of the crate made on these data.
@@ -587,6 +584,7 @@ pub(crate) fn residuals_trusted(
     data: &SurvData<'_>,
     x: MatRef<'_, f64>,
     fit: &CoxModelFit,
+    cox: &Cox,
     opts: &ResidualOptions,
 ) -> Result<CoxResiduals> {
     let p = x.ncols();
@@ -623,7 +621,7 @@ pub(crate) fn residuals_trusted(
         kind,
         CoxResidualKind::Dfbeta | CoxResidualKind::Dfbetas
     ));
-    let prep = prepare(data, x, &opts.cox, &fit.coefficients)?;
+    let prep = prepare(data, x, cox, &fit.coefficients)?;
     let rows = data.n_rows();
     let weight = data
         .weight()
@@ -637,7 +635,7 @@ pub(crate) fn residuals_trusted(
             if kind == CoxResidualKind::Deviance {
                 // The status of every row, which `collapse` sums with the
                 // residuals.
-                let event = opts.cox.get_cause().copied().unwrap_or(1);
+                let event = cox.get_cause().copied().unwrap_or(1);
                 let status: Vec<f64> = data
                     .cause(event)?
                     .iter()
@@ -652,7 +650,7 @@ pub(crate) fn residuals_trusted(
             vec![Some(m)]
         }
         CoxResidualKind::Score | CoxResidualKind::Dfbeta | CoxResidualKind::Dfbetas => {
-            let mut columns = score_residuals(data, x, &fit.coefficients, &opts.cox)?;
+            let mut columns = score_residuals(data, x, &fit.coefficients, cox)?;
             // The function returns the weighted residual, and zero for rows
             // not used.
             if kind == CoxResidualKind::Score {

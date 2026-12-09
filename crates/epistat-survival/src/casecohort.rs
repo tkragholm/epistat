@@ -516,13 +516,14 @@ impl Stack {
         model: &CoxModelFit,
         kind: CoxResidualKind,
     ) -> Result<Vec<Option<Vec<f64>>>> {
-        let mut options = ResidualOptions::new(kind, Self::options(control, None, ITER_DEFAULT));
+        let mut options = ResidualOptions::new(kind);
         options.weighted = Some(false);
         options.collapse = Collapse::None;
         Ok(crate::cox::residuals::residuals_trusted(
             &self.data()?,
             self.x.as_ref(),
             model,
+            &Self::options(control, None, ITER_DEFAULT),
             &options,
         )?
         .columns)

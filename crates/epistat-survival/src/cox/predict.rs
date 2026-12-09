@@ -1897,7 +1897,8 @@ pub fn predict_expected_martingale(model: &FittedModel<'_>) -> Result<Vec<f64>> 
         model.data,
         model.x,
         model.fit,
-        &ResidualOptions::new(CoxResidualKind::Martingale, model.options.clone()),
+        &model.options,
+        &ResidualOptions::new(CoxResidualKind::Martingale),
     )?;
     let data = model
         .data
