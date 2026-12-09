@@ -4,89 +4,100 @@
 //!
 //! Solves
 //!
-//! ```text
-//! min  f(x) = ( |A x - b|^2 + eta |x|^2 ) / m    subject to    x >= 0,  sum(x) = 1
-//! ```
+//! $$
+//! \min_x \thinspace f(x) = \frac{1}{m} \bigl( \lVert A x - b \rVert^2 +
+//!   \eta \lVert x \rVert^2 \bigr)
+//! \quad \text{subject to} \quad x \ge 0, \quad \textstyle\sum_j x_j = 1,
+//! $$
 //!
-//! with `A` a dense `m × n` matrix stored by column, `b` of length `m` and
-//! `eta >= 0`. With `eta > 0` the objective is strongly convex and the
-//! minimiser is unique.
+//! with $A$ a dense $m \times n$ matrix stored by column, $b$ of length $m$ and
+//! $\eta \ge 0$ (`eta`). With $\eta > 0$ the objective is strongly convex and
+//! the minimiser is unique.
 //!
 //! # Algorithm
 //!
-//! One step from `x`, as `fw.step` of the R package `synthdid` \[3\]:
+//! One step from $x$, as `fw.step` of the R package `synthdid` \[3\]:
 //!
-//! 1. The half gradient `g = A'(A x - b) + eta x`.
-//! 2. The vertex `i` of the simplex with the smallest `g_i`, the first such
-//!    index on ties. It minimises the linearisation `g'(e_i - x)` over the
+//! 1. The half gradient $g = A^\top (A x - b) + \eta x$, which is
+//!    $\tfrac{m}{2} \nabla f(x)$.
+//! 2. The vertex $e_i$ of the simplex with the smallest $g_i$, the first such
+//!    index on ties. It minimises the linearisation $g^\top (e_i - x)$ over the
 //!    simplex \[1\] \[2\].
-//! 3. The direction `d = e_i - x`. When `d` is zero, `x` is the vertex `e_i`
+//! 3. The direction $d = e_i - x$. When $d$ is zero, $x$ is the vertex $e_i$
 //!    and the step leaves it unchanged.
-//! 4. The exact line search along `d`. With `r = A e_i - A x = A d`, the
-//!    objective along the segment is a parabola in the step `s` with minimum at
+//! 4. The exact line search along $d$. With $r = A e_i - A x = A d$, the
+//!    objective along the segment is a parabola in the step $s$ with minimum at
 //!
-//!    ```text
-//!    s* = - g'd / ( |r|^2 + eta |d|^2 ),
-//!    ```
+//!    $$
+//!    s^{\ast} = -\frac{g^\top d}{\lVert r \rVert^2 + \eta \lVert d \rVert^2},
+//!    $$
 //!
-//!    which is clamped to `[0, 1]` so that `x + s d` stays on the simplex. A
-//!    zero denominator makes the objective linear along `d`, and the step is
-//!    then `1` when `g'd < 0` and `0` otherwise.
-//! 5. `x <- x + s d`, and `A x <- A x + s r`.
+//!    which is clamped to $[0, 1]$ so that $x + s d$ stays on the simplex. A
+//!    zero denominator makes the objective linear along $d$, and the step is
+//!    then 1 when $g^\top d < 0$ and 0 otherwise.
+//! 5. $x \leftarrow x + s d$, and $A x \leftarrow A x + s r$.
 //!
 //! Every sum over rows or columns (the dot products of the gradient, the
 //! norms, the objective) runs over eight fixed lanes in a fixed order, the
 //! sums of `epistat_simd::lanes`, so that it vectorises and has the same bits
 //! on every target and thread count. The dot products of the gradient,
-//! `A' r`, are formed four columns per pass over `r` with the instruction set
-//! of the CPU chosen at run time.
+//! $A^\top r$, are formed four columns per pass over $r$ with the instruction
+//! set of the CPU chosen at run time.
 //!
-//! The product `A x` is carried from step to step by the update in 5 rather
-//! than formed again. The update is a convex combination of `A x` and a column
-//! of `A`, so its rounding error grows at most linearly in the number of
-//! steps, by about one unit in the last place of `max |A|` per step.
+//! The product $A x$ is carried from step to step by the update in 5 rather
+//! than formed again. The update is a convex combination of $A x$ and a column
+//! of $A$, so its rounding error grows at most linearly in the number of
+//! steps, by about one unit in the last place of $\max_{kj} \lvert A_{kj} \rvert$
+//! per step.
 //!
-//! The half gradient's product `h = A'(A x - b)` is carried in the same way.
-//! With `c_i = A'(a_i - b)` for the vertex `i` of the step, `A x - b` moves to
-//! `(1 - s)(A x - b) + s (a_i - b)`, so
+//! The half gradient's product $h = A^\top (A x - b)$ is carried in the same
+//! way. With $c_i = A^\top (a_i - b)$ for the vertex $i$ of the step and $a_i$
+//! the column $i$ of $A$, $A x - b$ moves to $(1 - s)(A x - b) + s (a_i - b)$,
+//! so
 //!
-//! ```text
-//! h <- h + s (c_i - h),    g = h + eta x.
-//! ```
+//! $$
+//! h \leftarrow h + s (c_i - h), \qquad g = h + \eta x.
+//! $$
 //!
-//! `c_i` is formed once per vertex the search meets and kept, so a step to a
-//! vertex met before costs `O(m + n)` and reads none of `A`. The first step
-//! forms `h` from `A x`, as does every 256th update after it, which bounds the
-//! rounding the updates carry, and so does a step to a vertex whose `c_i` is
-//! not kept. The products kept take at most as much memory as `A` itself, or
-//! 1 MiB when `A` is smaller, room for 128 vertices of 1,024 columns; the
+//! $c_i$ is formed once per vertex the search meets and kept, so a step to a
+//! vertex met before costs $O(m + n)$ and reads none of $A$. The first step
+//! forms $h$ from $A x$, as does every 256th update after it, which bounds the
+//! rounding the updates carry, and so does a step to a vertex whose $c_i$ is
+//! not kept. The products kept take at most as much memory as $A$ itself, or
+//! 1 MiB when $A$ is smaller, room for 128 vertices of 1,024 columns; the
 //! vertices met after that are not kept. Callers solve many problems at once
 //! on all threads, so the cap is kept small.
 //!
-//! [`SimplexLeastSquares::solve`] repeats the step and records `f` after each
-//! one. It stops after step `t >= 2` when `f(t-1) - f(t) <= tolerance`, or
-//! after `max_iterations` steps, which is the loop of `synthdid`'s `sc.weight.fw`:
-//! that package passes `tolerance = min.decrease^2`. A step that does not lower
-//! `f` (to rounding) therefore ends the search too. A search that ends at
-//! `max_iterations` is refused unless its [`FitPolicy`] accepts
-//! non-convergence (see [`crate::termination`]); `synthdid` returns such a
-//! result without a warning.
+//! [`SimplexLeastSquares::solve`] repeats the step and records $f$ after each
+//! one. With $f_t$ the objective after step $t$, it stops after step
+//! $t \ge 2$ when $f_{t-1} - f_t \le$ `tolerance`, or after `max_iterations`
+//! steps, which is the loop of `synthdid`'s `sc.weight.fw`: that package passes
+//! `tolerance = min.decrease^2`. A step that does not lower $f$ (to rounding)
+//! therefore ends the search too. A search that ends at `max_iterations` is
+//! refused unless its [`FitPolicy`] accepts non-convergence (see
+//! [`crate::termination`]); `synthdid` returns such a result without a warning.
 //!
 //! # Convergence
 //!
-//! With the exact line search the gap `f(x_t) - f*` falls as `O(C / t)`, with
-//! `C` the curvature constant, at most `2 (λ_max(A'A) + eta) diam^2 / m` with
-//! `diam^2 = 2` on the simplex \[1\] \[2\]. The iterates are sparse: after `t`
-//! steps from a vertex at most `t + 1` coordinates are positive.
+//! With the exact line search the gap $f(x_t) - f^{\ast}$ falls as $O(C / t)$,
+//! with $C$ the curvature constant \[1\] \[2\],
+//!
+//! $$
+//! C \le \frac{2 \bigl(\lambda_{\max}(A^\top A) + \eta\bigr)}{m}
+//!   \operatorname{diam}^2, \qquad \operatorname{diam}^2 = 2
+//! $$
+//!
+//! on the simplex. The iterates are sparse: after $t$ steps from a vertex at
+//! most $t + 1$ coordinates are positive.
 //!
 //! # Cost
 //!
-//! `O(m n)` for the first step, for a step to a vertex not met before and for
-//! a refresh of `h`, `O(m + n)` for the rest. Nothing is allocated inside the
+//! $O(m n)$ for the first step, for a step to a vertex not met before and for
+//! a refresh of $h$, $O(m + n)$ for the rest. Nothing is allocated inside the
 //! loop but the products of a new vertex, and every sum has a fixed order, so
-//! the result does not depend on the number of threads. A step of a problem of `10^6`
-//! entries takes tens of microseconds, too little to share between threads;
-//! callers run independent problems in parallel instead.
+//! the result does not depend on the number of threads. A step of a problem of
+//! $10^6$ entries takes tens of microseconds, too little to share between
+//! threads; callers run independent problems in parallel instead.
 //!
 //! # References
 //!
@@ -159,7 +170,7 @@ impl FrankWolfeSolution {
     }
 }
 
-/// An iterate with the products `A x` and `A'(A x - b)` that the steps
+/// An iterate with the products $A x$ and $A^\top (A x - b)$ that the steps
 /// update.
 ///
 /// [`SimplexLeastSquares::step`] takes `x` and `A x` as [`start`] or the last
@@ -172,43 +183,43 @@ impl FrankWolfeSolution {
 pub struct FrankWolfeState {
     /// The iterate.
     pub x: Vec<f64>,
-    /// `A x`.
+    /// $A x$.
     pub ax: Vec<f64>,
     gradient: Vec<f64>,
     residual: Vec<f64>,
     carried: Carried,
 }
 
-/// Updates of `h` between two refreshes from `A x`.
+/// Updates of $h$ between two refreshes from $A x$.
 const REFRESH_EVERY: usize = 256;
 
-/// The memory the kept vertex products may take when `A` takes less.
+/// The memory the kept vertex products may take when $A$ takes less.
 const KEPT_FLOOR_BYTES: usize = 1 << 20;
 
-/// `h = A'(A x - b)`, carried from step to step, and the products
-/// `c_i = A'(a_i - b)` of the vertices met.
+/// $h = A^\top (A x - b)$, carried from step to step, and the products
+/// $c_i = A^\top (a_i - b)$ of the vertices met.
 #[derive(Debug, Clone, PartialEq)]
 struct Carried {
-    /// `h`, when `current`.
+    /// $h$, when `current`.
     product: Vec<f64>,
-    /// Whether `product` is `h` at `x`, the last step's update aside.
+    /// Whether `product` is $h$ at $x$, the last step's update aside.
     current: bool,
-    /// Updates of `product` since it was formed from `A x`.
+    /// Updates of `product` since it was formed from $A x$.
     updates: usize,
     /// The vertex and step size of the last step, not yet applied to
     /// `product`, so that a caller that takes one step does not pay for the
     /// vertex's products.
     pending: Option<(usize, f64)>,
-    /// Where each column's `c_i` starts in `kept`, or `usize::MAX`.
+    /// Where each column's $c_i$ starts in `kept`, or `usize::MAX`.
     at: Vec<usize>,
-    /// The `c_i` kept, `n` values each, in the order they were met.
+    /// The $c_i$ kept, $n$ values each, in the order they were met.
     kept: Vec<f64>,
-    /// The most vertices whose `c_i` is kept.
+    /// The most vertices whose $c_i$ is kept.
     cap: usize,
 }
 
-/// The program `min (|A x - b|^2 + eta |x|^2) / m` over the simplex. See the
-/// module documentation.
+/// The program $\min_x (\lVert A x - b \rVert^2 + \eta \lVert x \rVert^2) / m$
+/// over the simplex. See the module documentation.
 #[derive(Debug, Clone, Copy)]
 pub struct SimplexLeastSquares<'a> {
     a: &'a [f64],
@@ -219,12 +230,12 @@ pub struct SimplexLeastSquares<'a> {
 }
 
 impl<'a> SimplexLeastSquares<'a> {
-    /// The program with `A` of `rows × cols` stored by column (column `j` is
-    /// `a[j * rows..(j + 1) * rows]`), target `b` and penalty `eta`.
+    /// The program with $A$ of `rows` by `cols` stored by column (column $j$
+    /// is `a[j * rows..(j + 1) * rows]`), target `b` and penalty `eta`.
     ///
     /// # Errors
     ///
-    /// [`Error::Input`] when `A` has no rows or columns, `a` or `b` has the
+    /// [`Error::Input`] when $A$ has no rows or columns, `a` or `b` has the
     /// wrong length, an entry is not finite, or `eta` is negative or not
     /// finite.
     pub fn new(
@@ -252,13 +263,13 @@ impl<'a> SimplexLeastSquares<'a> {
         })
     }
 
-    /// Number of rows of `A`.
+    /// Number of rows of $A$.
     #[must_use]
     pub fn rows(&self) -> usize {
         self.rows
     }
 
-    /// Number of columns of `A`, the length of `x`.
+    /// Number of columns of $A$, the length of $x$.
     #[must_use]
     pub fn cols(&self) -> usize {
         self.cols
@@ -268,7 +279,7 @@ impl<'a> SimplexLeastSquares<'a> {
         &self.a[j * self.rows..(j + 1) * self.rows]
     }
 
-    /// The state at `x`, with `A x` formed column by column.
+    /// The state at $x$, with $A x$ formed column by column.
     ///
     /// # Errors
     ///
@@ -312,7 +323,8 @@ impl<'a> SimplexLeastSquares<'a> {
         })
     }
 
-    /// The objective `(|A x - b|^2 + eta |x|^2) / m` at the state.
+    /// The objective $(\lVert A x - b \rVert^2 + \eta \lVert x \rVert^2) / m$ at
+    /// the state.
     #[must_use]
     pub fn value(&self, state: &FrankWolfeState) -> f64 {
         let fit = lanes::sum_map2(&state.ax, self.b, |ax, b| (ax - b) * (ax - b));
@@ -320,9 +332,9 @@ impl<'a> SimplexLeastSquares<'a> {
         (self.eta * penalty + fit) / self.rows as f64
     }
 
-    /// Brings `h` to the state's `x`: the last step's update when the
-    /// vertex's `c_i` is kept or can be, otherwise `h` formed again from
-    /// `A x`, each `A_j' r` the lane dot of `epistat_simd::lanes`.
+    /// Brings $h$ to the state's $x$: the last step's update when the
+    /// vertex's $c_i$ is kept or can be, otherwise $h$ formed again from
+    /// $A x$, each $a_j^\top r$ the lane dot of `epistat_simd::lanes`.
     fn carry(&self, state: &mut FrankWolfeState) {
         let FrankWolfeState {
             ax,
@@ -355,7 +367,7 @@ impl<'a> SimplexLeastSquares<'a> {
         }
     }
 
-    /// Where `c_i = A'(a_i - b)` of `vertex` starts in the kept products,
+    /// Where $c_i = A^\top (a_i - b)$ of `vertex` starts in the kept products,
     /// formed now if it is new and there is room, or `None`.
     fn vertex_products(
         &self,
@@ -518,8 +530,8 @@ mod tests {
         assert!(solution.converged);
     }
 
-    /// A step with the gradient formed from `A x`, as every step did before
-    /// `h` was carried.
+    /// A step with the gradient formed from $A x$, as every step did before
+    /// $h$ was carried.
     fn formed_step(problem: &SimplexLeastSquares<'_>, state: &mut FrankWolfeState) {
         for ((r, &axv), &b) in state.residual.iter_mut().zip(&state.ax).zip(problem.b) {
             *r = axv - b;
@@ -555,9 +567,9 @@ mod tests {
     }
 
     /// The carried `h` takes the same vertices as the formed gradient and
-    /// stays within the rounding the parity tests allow against R, `k (m + n) u`
-    /// after `k` steps, with every vertex's products kept, with room for two,
-    /// and with none.
+    /// stays within the rounding the parity tests allow against R,
+    /// $k (m + n) u$ after $k$ steps with $u$ the unit roundoff, with every
+    /// vertex's products kept, with room for two, and with none.
     #[test]
     fn the_carried_gradient_follows_the_formed_one() {
         for (rows, cols) in [(16, 90), (40, 30), (90, 16), (8, 300)] {
