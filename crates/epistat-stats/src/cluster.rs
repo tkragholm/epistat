@@ -1,6 +1,6 @@
 //! k-means clustering from given starting centres.
 //!
-//! [`kmeans`] partitions `n` points in `d` dimensions into `k` clusters that
+//! [`kmeans`] partitions $n$ points in $d$ dimensions into $k$ clusters that
 //! make the within-cluster sum of squared distances to the cluster means
 //! small. It starts from centres the caller gives, so the result is a
 //! function of the data and the starts alone and needs no random numbers. Two
@@ -18,16 +18,16 @@
 //! The default of R, Algorithm AS 136 of Hartigan and Wong \[3\]. Every point
 //! is given its nearest and second nearest centre, the centres become the
 //! means of their points, and then two stages alternate. In the optimal
-//! transfer stage a point `i` in a cluster of `n1 > 1` points with mean `c1`
-//! moves to the cluster `l` of `n_l` points with mean `c_l` that minimises
-//! `n_l / (n_l + 1) * |x_i - c_l|^2`, if that is below
-//! `n1 / (n1 - 1) * |x_i - c1|^2`. Both sides are the change in the
+//! transfer stage a point $i$ in a cluster of $n_1 > 1$ points with mean $c_1$
+//! moves to the cluster $l$ of $n_l$ points with mean $c_l$ that minimises
+//! $n_l \lVert x_i - c_l \rVert^2 / (n_l + 1)$, if that is below
+//! $n_1 \lVert x_i - c_1 \rVert^2 / (n_1 - 1)$. Both sides are the change in the
 //! within-cluster sum of squares that the move would cause, so a move lowers
 //! it. A point is tested only against the clusters that changed since it was
 //! last tested. The quick transfer stage then moves points between their own
 //! two nearest clusters until none moves. The algorithm ends when a whole pass
 //! of the optimal transfer stage moves no point, or after one pass of both
-//! stages when `k = 2`. The means are updated after every move. The paper
+//! stages when $k = 2$. The means are updated after every move. The paper
 //! fixes the order in which points are visited and clusters tried, and this
 //! implementation follows it, so from the same start it reaches the same
 //! local minimum as AS 136.
@@ -64,7 +64,7 @@ pub enum KMeansAlgorithm {
 pub struct KMeans {
     /// The cluster of each point, in `0..k`.
     pub cluster: Vec<usize>,
-    /// The cluster means, `k * d` values, cluster by cluster.
+    /// The cluster means, $k d$ values, cluster by cluster.
     pub centres: Vec<f64>,
     /// The sum of squared distances to the mean within each cluster.
     pub within_ss: Vec<f64>,
@@ -92,8 +92,8 @@ fn at_least_one(what: &'static str, value: usize) -> Error {
     .into()
 }
 
-/// Clusters the rows of `points` (`n * d` values, row by row) from the rows of
-/// `start` (`k * d` values), with at most `max_iterations` passes.
+/// Clusters the rows of `points` ($n d$ values, row by row) from the rows of
+/// `start` ($k d$ values), with at most `max_iterations` passes.
 ///
 /// # Errors
 ///
@@ -266,7 +266,7 @@ fn signed(n: usize) -> i64 {
     i64::try_from(n).unwrap_or(i64::MAX)
 }
 
-/// The factor `n / (n - 1)` stands for when a cluster is left with one point.
+/// The factor $n / (n - 1)$ stands for when a cluster is left with one point.
 const BIG: f64 = 1e30;
 
 /// The state of AS 136. Steps and positions are counted from 1 as in the
@@ -298,7 +298,7 @@ impl Transfers<'_> {
     }
 
     /// Moves point `i` from cluster `l1` to `l2` and updates the centres and
-    /// the factors `n / (n - 1)` and `n / (n + 1)`.
+    /// the factors $n / (n - 1)$ and $n / (n + 1)$.
     fn move_point(&mut self, i: usize, l1: usize, l2: usize) {
         let d = self.d;
         let al1 = self.size[l1] as f64;

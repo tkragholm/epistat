@@ -4,24 +4,26 @@
 //!
 //! # Groups
 //!
-//! [`Cut::at_quantiles`] with `q` groups takes the type 7 quantiles
-//! ([`crate::quantile::type7_ratio`]) of the values at `0, 1/q, ..., 1`, as
+//! [`Cut::at_quantiles`] with $q$ groups takes the type 7 quantiles
+//! ([`crate::quantile::type7_ratio`]) of the values at $0, 1/q, \dots, 1$, as
 //! `quantile(x, seq(0, 1, 1/q))`; [`Cut::at_points`] takes the cut points
 //! from the caller. Repeated cut points are dropped, as `unique()` drops
-//! them before `cut`. With cut points `b_0 < b_1 < ... < b_m` a value `v`
-//! is in the group `(b_{k-1}, b_k]`, the first group also holding `b_0`:
+//! them before `cut`. With cut points $b_0 < b_1 < \dots < b_m$ a value $v$
+//! is in the group $(b_{k-1}, b_k]$, the first group also holding $b_0$.
+//! Counting the groups from 0,
 //!
-//! ```text
-//! group(v) = max(0, #{k : b_k < v} - 1)
-//! ```
+//! $$
+//! \operatorname{group}(v) = \max\bigl(0, \thinspace \lvert \lbrace k : b_k \lt v \rbrace \rvert - 1\bigr).
+//! $$
 //!
 //! When the values take no more distinct values than there are cut points,
 //! each distinct value is a group of its own instead: the quantiles of so
 //! few values would put several of them on one cut point, and the groups
 //! of `cut` would then depend on the rounding of the interpolation.
 //!
-//! A value outside the cut points goes to the first or the last group by
-//! the formula; [`Cut::covers`] tells whether every value lies within them.
+//! By the formula a value below $b_0$ goes to the first group, and a value
+//! above $b_m$ to group $m$, one past the last; [`Cut::covers`] tells whether
+//! every value lies within the cut points.
 //!
 //! # References
 //!

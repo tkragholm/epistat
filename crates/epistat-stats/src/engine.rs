@@ -2,7 +2,7 @@
 //! values already. A table goes through the specification's own door, as
 //! [`TTest::test`](crate::ttest::TTest::test).
 
-/// The t-tests on slices, with the settings of a [`TTest`].
+/// The t-tests on slices, with the settings of a [`TTest`](crate::ttest::TTest).
 pub mod ttest {
     use crate::Error;
     use crate::ttest::{TTest, TTestResult};
@@ -30,7 +30,7 @@ pub mod ttest {
         spec.one_sample_data(x)
     }
 
-    /// The paired t-test of the differences `x_i - y_i`, as
+    /// The paired t-test of the differences $x_i - y_i$, as
     /// `t.test(x, y, paired = TRUE, mu = mu)`; see the
     /// [module](crate::ttest).
     ///

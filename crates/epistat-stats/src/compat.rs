@@ -10,24 +10,25 @@
 //! # Algorithm
 //!
 //! [`erf_as26`] is formula 7.1.26 of Abramowitz and Stegun \[1\]. With
-//! `t = 1 / (1 + 0.3275911 x)` for `x >= 0`,
+//! $t = 1 / (1 + 0.3275911 x)$ for $x \ge 0$,
 //!
-//! ```text
-//! erf(x) = 1 - (a_1 t + a_2 t² + a_3 t³ + a_4 t⁴ + a_5 t⁵) exp(-x²),
-//! ```
+//! $$
+//! \operatorname{erf}(x) = 1 - (a_1 t + a_2 t^2 + a_3 t^3 + a_4 t^4 + a_5 t^5) \exp(-x^2),
+//! $$
 //!
-//! and `erf(-x) = -erf(x)`. The absolute error is below `1.5e-7`. [`cdf_as26`] is
-//! `(1 + erf(x / sqrt(2))) / 2`, with the same bound. [`quantile_acklam`] is the
-//! rational approximation of Acklam \[2\], a ratio of degree 5 and 5 polynomials in
-//! `q²` times `q` for `0.02425 <= p <= 0.97575`, and a ratio in
-//! `sqrt(-2 ln p)` for the tails, mirrored in the upper tail. Its relative error is
-//! below `1.2e-9`. The tests check both bounds against the accurate normal
+//! and $\operatorname{erf}(-x) = -\operatorname{erf}(x)$. The absolute error is below $1.5 \times 10^{-7}$. [`cdf_as26`] is
+//! $(1 + \operatorname{erf}(x / \sqrt{2})) / 2$, with the same bound. [`quantile_acklam`] is the
+//! rational approximation of Acklam \[2\]: with $q = p - 1/2$, $q$ times a ratio of
+//! two polynomials of degree 5 in $q^2$ for $0.02425 \le p \le 0.97575$, and a
+//! ratio of polynomials of degree 5 and 4 in $\sqrt{-2 \log p}$ for the lower
+//! tail, mirrored in the upper tail. Its relative error is
+//! below $1.2 \times 10^{-9}$. The tests check both bounds against the accurate normal
 //! distribution function and quantile.
 //!
 //! [`rounded_rank`] returns the order statistic at the zero-based position
-//! `round(p (n - 1))`, rounding halves away from zero. It is not one of the
+//! $\operatorname{round}(p (n - 1))$, rounding halves away from zero. It is not one of the
 //! sample quantiles of Hyndman and Fan; R's type 7 interpolates between the
-//! two order statistics around `1 + (n - 1) p` instead.
+//! two order statistics around $1 + (n - 1) p$ instead.
 //!
 //! # References
 //!
@@ -123,7 +124,7 @@ pub fn quantile_acklam(p: f64) -> f64 {
     }
 }
 
-/// The order statistic nearest to position `p (n - 1)`, rounding halves away
+/// The order statistic nearest to position $p (n - 1)$, rounding halves away
 /// from zero. Not one of the Hyndman and Fan types. `None` for an empty
 /// sample, a sample with NaN or one that is not sorted ascending, or `p`
 /// outside `[0, 1]`.
