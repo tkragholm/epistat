@@ -1035,7 +1035,8 @@ epistat_core::spec! {
     /// let data = Table::builder()
     ///     .col("t", &time).col("d", &event).col("a", &a).col("x", &x)
     ///     .build()?;
-    /// let fit = TmleSurvival::new(3, IntervalForm::Linear)
+    /// let fit = TmleSurvival::new(3)
+    ///     .interval(IntervalForm::Linear)
     ///     .time("t")
     ///     .event("d")
     ///     .treatment("a")
@@ -1050,9 +1051,6 @@ epistat_core::spec! {
             /// The interval by whose end the risk is estimated, at least 1
             /// and at most the last interval observed.
             horizon_index / get_horizon_index: usize, r "t0";
-            /// How the hazard models depend on the interval: an indicator
-            /// per interval, or the interval number as one column.
-            interval / get_interval: IntervalForm, r "glm.ftime";
         }
         optional {
             /// The baseline covariates of the three models.
@@ -1076,6 +1074,12 @@ epistat_core::spec! {
             cluster_order / get_cluster_order: CodeOrder = CodeOrder::Natural, r _;
         }
         maybe {
+            /// How the hazard models of [`fit`](Self::fit) depend on the
+            /// interval: an indicator per interval, or the interval number
+            /// as one column. It has no default, so the table door refuses
+            /// a specification without it; the engine forms take their
+            /// designs whole and do not read it.
+            interval / get_interval: IntervalForm, r "glm.ftime";
             /// The column of the last interval in which each person was
             /// observed: an integer column, or whole numbers, at least 1.
             time / get_time: String as into, r "ftime";
@@ -1115,7 +1119,8 @@ impl TmleSurvival {
     /// [`Missing::DropRows`] is set and a time that is not a whole number of
     /// at least 1; [`Error::Linalg`] for a design that cannot be built;
     /// [`Error::Unsupported`] for frequency weights; [`Error::Invalid`] for
-    /// a horizon after the last interval observed; and the errors of
+    /// an interval form not set and a horizon after the last interval
+    /// observed; and the errors of
     /// [`fit_data`](Self::fit_data).
     pub fn fit(
         &self,
@@ -1133,6 +1138,12 @@ impl TmleSurvival {
         let time = required("time", self.time.as_deref())?;
         let event = required("event", self.event.as_deref())?;
         let treatment = required("treatment", self.treatment.as_deref())?;
+        let form = self.interval.ok_or_else(|| {
+            Error::invalid(
+                "interval",
+                "not set, choose IntervalForm::Factor (survtmle's factor(t)) or IntervalForm::Linear",
+            )
+        })?;
         let read = columns(
             &[Some(time), Some(event), Some(treatment), self.cluster.as_deref()],
             self.weights.as_ref(),
@@ -1171,12 +1182,12 @@ impl TmleSurvival {
         let event = event.values();
         let censored = (0..time.len()).any(|i| time[i] < last && !event[i]);
         let hazard = HazardColumns {
-            form: self.interval,
+            form,
             last,
             covariates: covariates.x(),
         };
         let censoring = HazardColumns {
-            form: self.interval,
+            form,
             last: last.saturating_sub(1),
             covariates: covariates.x(),
         };

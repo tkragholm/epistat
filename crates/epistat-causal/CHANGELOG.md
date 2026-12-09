@@ -8,6 +8,7 @@ Every specification reads a `Table` through named roles, `fit(&data)`, and keeps
 - Nuisance models take `nuisance_policy`; `ResponseWeighting` takes `policy` and `nuisance_policy` and is refused with its weights inside.
 - `balance` and `missing` are `balancing` and `missing_data`. `EfficientOptions::new` takes the outcome family, Gaussian or binomial.
 - Re-exports the design module of epistat-linalg in place of its `Factor`.
+- `TmleSurvival::new(horizon_index)`: the interval form is the setter `interval`, read by the table door, which refuses a specification without it.
 
 ## [0.1.0] - unreleased
 
