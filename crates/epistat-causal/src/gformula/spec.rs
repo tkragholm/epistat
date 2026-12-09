@@ -552,9 +552,9 @@ epistat_core::spec! {
             period / get_period: String as into, r "time_name";
             /// The models of the time-varying covariates, treatments among
             /// them, in the order they are simulated within a period.
-            covariates / get_covariates: Vec<CovariateModel> as list, r "covtypes";
+            covariate_models / get_covariate_models: Vec<CovariateModel> as list, r "covtypes";
             /// The outcome and its model.
-            outcome / get_outcome: GFormulaOutcome, r "outcome_type";
+            outcome_type / get_outcome_type: GFormulaOutcome, r "outcome_type";
             /// The root seed of the simulation.
             seed / get_seed: Seed, r "seed";
         }
@@ -616,10 +616,10 @@ impl GFormula {
 
     fn run(&self, table: &Table<'_>) -> Result<GFormulaFit> {
         let baseline: Vec<&str> = self.baseline.iter().map(String::as_str).collect();
-        let names: Vec<&str> = self.covariates.iter().map(|c| c.name.as_str()).collect();
+        let names: Vec<&str> = self.covariate_models.iter().map(|c| c.name.as_str()).collect();
         let data = GFormulaData::read(table, &self.id, &self.period, &baseline, &names)?;
         let covariates = self
-            .covariates
+            .covariate_models
             .iter()
             .enumerate()
             .map(|(i, c)| c.resolve(i, &data))
@@ -643,7 +643,7 @@ impl GFormula {
         };
         // The columns the outcome reads, held for the length of the call.
         let (event, competing, censored, values) = self.outcome_columns(&data)?;
-        let outcome = match &self.outcome {
+        let outcome = match &self.outcome_type {
             GFormulaOutcome::Survival {
                 terms,
                 competing: competing_model,
@@ -696,7 +696,7 @@ impl GFormula {
         Option<Vec<bool>>,
         Option<Vec<f64>>,
     )> {
-        Ok(match &self.outcome {
+        Ok(match &self.outcome_type {
             GFormulaOutcome::Survival {
                 event,
                 competing,
