@@ -662,7 +662,7 @@ impl ScoreBrier {
 
     /// The influence function at each time, one column per time, keyed by
     /// the rows of positive weight in the order of the data, on the scale
-    /// `sum IF / N` of `Score`. Its rule has the `N - 1` divisor of `se`, which
+    /// $\sum_i \mathrm{IF}_i / N$ of `Score`. Its rule has the $N - 1$ divisor of `se`, which
     /// the variance of a column reproduces. `None` unless asked for.
     #[must_use]
     pub const fn influence(&self) -> Option<&Influence> {
