@@ -93,7 +93,7 @@ pub fn fit_logit(
         );
     let builder = GlmData::builder(design, treated);
     let builder = match weights {
-        Some(weights) => builder.case_weights(CaseWeights::new(weights)?),
+        Some(weights) => builder.weights(CaseWeights::new(weights)?),
         None => builder,
     };
     let fit = model.fit_data(&builder.build()?)?;
@@ -227,7 +227,7 @@ pub fn fit_logit_collapsed(
     for iteration in 1..=max_iterations {
         if iteration > 1 {
             let data = GlmData::builder(grouped.as_ref(), &shares)
-                .case_weights(CaseWeights::new(&counts)?)
+                .weights(CaseWeights::new(&counts)?)
                 .start(&beta)
                 .build()?;
             let step = model.fit_data(&data)?;

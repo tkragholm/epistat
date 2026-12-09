@@ -82,6 +82,7 @@
 use epistat_core::{Acceptances, Diagnostics, FitError, Level, Table};
 use std::collections::{BTreeMap, BTreeSet};
 
+use epistat_glm::engine::FeolsData;
 use epistat_glm::{Absorb, Error as AbsorbError, Feols, FixedEffects, Singletons};
 use epistat_linalg::{Mat, MatRef};
 
@@ -184,7 +185,8 @@ fn first_coefficient(
     y: &[f64],
     x: MatRef<'_, f64>,
 ) -> Result<Option<f64>, AbsorbError> {
-    let fit = Feols::new().absorb(ABSORB).fit_data(x, y, fe)?;
+    let data = FeolsData::builder(x, y, fe).build()?;
+    let fit = Feols::new().absorb(ABSORB).fit_data(&data)?;
     Ok(fit.coefficients[0])
 }
 
@@ -471,7 +473,8 @@ fn controlled(
     let all: Vec<usize> = (0..n).collect();
     let fe_all = window(&all).fixed_effects()?;
     // The treatment on the covariates and both effects.
-    let fit = Feols::new().absorb(ABSORB).fit_data(controls, d, &fe_all)?;
+    let data = FeolsData::builder(controls, d, &fe_all).build()?;
+    let fit = Feols::new().absorb(ABSORB).fit_data(&data)?;
     let resid = fit.residuals.clone();
     let p: Vec<f64> = d.iter().zip(&resid).map(|(a, b)| a - b).collect();
     let key_g = |i: usize| cohort[i].unwrap_or(i64::MAX);
@@ -519,10 +522,8 @@ fn controlled(
             let constant = vec![0u32; m];
             let fe_one = FixedEffects::new(&[&constant], None, Singletons::Keep)?;
             let gx_tilde = Mat::from_fn(m, q, |r, j| tilde[2 + j][r]);
-            let fit_p =
-                Feols::new()
-                    .absorb(ABSORB)
-                    .fit_data(gx_tilde.as_ref(), d_tilde, &fe_one)?;
+            let data = FeolsData::builder(gx_tilde.as_ref(), d_tilde, &fe_one).build()?;
+            let fit_p = Feols::new().absorb(ABSORB).fit_data(&data)?;
             let pgj: Vec<f64> = d_tilde
                 .iter()
                 .zip(&fit_p.residuals)

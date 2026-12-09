@@ -449,7 +449,7 @@ pub(super) fn fold_assignment(
 ) -> Result<(Vec<usize>, Vec<bool>), Error> {
     let mut split = Folds::new(folds, Seed(seed));
     if let Some(clusters) = clusters {
-        split = split.clusters(clusters.of());
+        split = split.cluster(clusters.of());
     }
     let assigned = split.assign(n)?;
     let half = assigned.round.iter().map(|&round| round % 2 == 1).collect();

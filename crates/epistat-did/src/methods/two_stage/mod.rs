@@ -69,6 +69,7 @@ use epistat_core::{Acceptances, Diagnostics, FitError, Table, WeightKind};
 use std::collections::BTreeSet;
 
 use epistat_core::{Covariance, Estimate, Level};
+use epistat_glm::engine::FeolsData;
 use epistat_glm::{Absorb, Feols};
 use epistat_inference::{ClusterRule, Influence};
 
@@ -248,7 +249,7 @@ fn estimate(panel: &StaggeredPanel<'_>, options: &TwoStage) -> Result<TwoStageFi
     let fe = first_stage_fixed_effects(panel, &prepared)?;
     let feols = Feols::new().absorb(options.absorb);
     let x = prepared.covariates.as_ref();
-    let fit = feols.fit_data(x, panel.outcome(), &fe)?;
+    let fit = feols.fit_data(&FeolsData::builder(x, panel.outcome(), &fe).build()?)?;
     let stage = FirstStage::new(
         panel.panel_unit()?,
         &prepared.time,

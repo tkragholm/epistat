@@ -89,7 +89,7 @@ use epistat_core::{Acceptances, Diagnostics, FitError, Table, WeightKind};
 use std::collections::{BTreeMap, BTreeSet};
 
 use epistat_core::{Covariance, Estimate, EventStudy, Level};
-use epistat_glm::{Absorb, Feols, FixedEffects, Singletons, Ssc, Vcov as FeolsVcov};
+use epistat_glm::{Absorb, Feols, FeolsVcov, FixedEffects, Singletons, Ssc};
 use epistat_inference::Influence;
 use epistat_linalg::Mat;
 

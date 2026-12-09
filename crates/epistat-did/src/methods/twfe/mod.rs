@@ -76,7 +76,8 @@ use std::collections::BTreeSet;
 use epistat_core::{Acceptances, Diagnostics, FitError, Table, WeightKind};
 
 use epistat_core::{Covariance, Estimate, EventStudy, Level};
-use epistat_glm::{Absorb, Feols, FixedEffects, Singletons, Ssc, Vcov as FeolsVcov};
+use epistat_glm::engine::FeolsData;
+use epistat_glm::{Absorb, Feols, FeolsVcov, FixedEffects, Singletons, Ssc};
 use epistat_inference::Influence;
 use epistat_linalg::Mat;
 
@@ -340,9 +341,8 @@ fn estimate(panel: &StaggeredPanel<'_>, options: &Twfe) -> Result<TwfeFit, Error
         panel.weights(),
         Singletons::Remove,
     )?;
-    let fit = Feols::new()
-        .absorb(options.absorb)
-        .fit_data(x.as_ref(), panel.outcome(), &fe)?;
+    let data = FeolsData::builder(x.as_ref(), panel.outcome(), &fe).build()?;
+    let fit = Feols::new().absorb(options.absorb).fit_data(&data)?;
     let clusters = panel.clusters().unwrap_or(panel.panel_unit()?);
     let ways = [clusters];
     let cov = fit.vcov(&fe, FeolsVcov::Cluster(&ways), options.ssc)?;

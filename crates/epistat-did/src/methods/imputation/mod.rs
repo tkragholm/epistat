@@ -115,7 +115,8 @@ use epistat_core::{Acceptances, Diagnostics, FitError, Table, WeightKind};
 use std::collections::{BTreeSet, HashMap};
 
 use epistat_core::{Covariance, Estimate, Level, check};
-use epistat_glm::{Absorb, Feols, FixedEffects, Singletons, Ssc, Vcov as FeolsVcov};
+use epistat_glm::engine::FeolsData;
+use epistat_glm::{Absorb, Feols, FeolsVcov, FixedEffects, Singletons, Ssc};
 use epistat_inference::{ClusterRule, Clusters, Influence};
 use epistat_linalg::Mat;
 
@@ -497,7 +498,10 @@ impl Imputation {
     /// pre-trend period that is not negative, [`Error::TargetOnUntreated`]
     /// for target weights on untreated rows, [`Error::Periods`] for periods
     /// out of range, and [`Error::Glm`] for the errors of the first stage.
-    pub fn fit_data(&self, panel: &StaggeredPanel<'_>) -> Result<ImputationFit, FitError<ImputationFit, Error>> {
+    pub fn fit_data(
+        &self,
+        panel: &StaggeredPanel<'_>,
+    ) -> Result<ImputationFit, FitError<ImputationFit, Error>> {
         if matches!(self.target()?, ImputationTarget::Weights(_)) {
             return Err(Error::Unsupported {
                 what: "target weights by column name on a panel view",
@@ -555,7 +559,7 @@ fn estimate(
     let fe = first_stage_fixed_effects(panel, &prepared)?;
     let feols = Feols::new().absorb(options.absorb);
     let x = prepared.covariates.as_ref();
-    let fit = feols.fit_data(x, panel.outcome(), &fe)?;
+    let fit = feols.fit_data(&FeolsData::builder(x, panel.outcome(), &fe).build()?)?;
     let stage = FirstStage::new(
         panel.panel_unit()?,
         &prepared.time,
@@ -822,7 +826,8 @@ fn pretrend_regression(
             x[(i, k_terms + j)] = prepared.covariates[(i, j)];
         }
     }
-    let fit = feols.fit_data(x.as_ref(), panel.outcome(), fe)?;
+    let data = FeolsData::builder(x.as_ref(), panel.outcome(), fe).build()?;
+    let fit = feols.fit_data(&data)?;
     let codes = panel.clusters().unwrap_or(panel.panel_unit()?);
     let ways = [codes];
     let cov = fit.vcov(fe, FeolsVcov::Cluster(&ways), Ssc::new())?;

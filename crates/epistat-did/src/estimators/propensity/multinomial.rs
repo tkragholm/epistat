@@ -118,7 +118,7 @@ impl MultinomialPropensityEstimator for MultinomialSoftmaxPS {
             .max_iterations(usize::try_from(self.cfg.max_iter.max(25)).unwrap_or(usize::MAX))
             .policy(FitPolicy::strict().accept_non_convergence());
         let best = solver
-            .minimize(&initial, |params| problem.evaluate(params), None)
+            .minimise(&initial, |params| problem.evaluate(params), None)
             .map_err(|err| InternalDidError::Estimation(err.to_string()))?
             .x;
 
