@@ -15,52 +15,69 @@
 //! # Weights
 //!
 //! The data has one row for each person and period, ordered by period within the
-//! person, with the treatment `a_t` of the period, the treatment `a_{t-1}` of the
+//! person, with the treatment $a_t$ of the period, the treatment $a_{t-1}$ of the
 //! one before it (0 in the first row) and the covariates of the period. For each
-//! value `g` of the previous treatment a logistic model of the treatment is
-//! fitted among the rows with `a_{t-1} = g`, once on the covariates of a
-//! denominator model and once on those of a numerator model, `p_d(g, x_t)` and
-//! `p_n(g, x_t)` of the treatment being 1. The weight of the row is
+//! value $g$ of the previous treatment a logistic model of the treatment is
+//! fitted among the rows with $a_{t-1} = g$, once on the covariates $x_t$ of a
+//! denominator model and once on those of a numerator model, giving $p_d(g, x_t)$ and
+//! $p_n(g, x_t)$ of the treatment being 1. The weight of the row is
 //!
-//! ```text
-//! w_t = p_n / p_d             if a_t = 1
-//! w_t = (1 - p_n) / (1 - p_d) if a_t = 0
-//! ```
+//! $$
+//! w_t = \begin{cases}
+//! p_n / p_d & \text{if } a_t = 1, \cr
+//! (1 - p_n) / (1 - p_d) & \text{if } a_t = 0,
+//! \end{cases}
+//! $$
 //!
 //! [`switch_weights`]. The weights of censoring have the same form with the
-//! probability of remaining uncensored, `w_t = p_n / p_d` whatever the status of
+//! probability of remaining uncensored, $w_t = p_n / p_d$ whatever the status of
 //! the row, from models fitted either by the previous treatment or on all rows
 //! ([`censoring_weights`]). The weight of a row in a trial is the product of the
 //! weights of the periods after the start of the trial up to the row,
 //!
-//! ```text
-//! W_(s, t) = (prod over k <= t of w_k) / (prod over k <= s of w_k),
-//! ```
+//! $$
+//! W_{s,t} = \frac{\prod_{k \le t} w_k}{\prod_{k \le s} w_k},
+//! $$
 //!
-//! for the trial that started in period `s` ([`trial_weights`]), formed as a
+//! for the trial that started in period $s$ ([`trial_weights`]), formed as a
 //! ratio of the two cumulative products as `TrialEmulation` does.
 //!
 //! # The outcome model
 //!
-//! The outcome model is a logistic regression of the event on the design of the
+//! The estimand is the marginal cumulative incidence of the outcome up to
+//! follow-up time $t$ had everyone followed the protocol of the assigned treatment (the
+//! per-protocol effect), and the contrast between the two arms.
+//! The outcome model is a logistic regression of the event on the design $x$ of the
 //! rows of the trials (the assigned treatment, the follow-up time, the trial
-//! period and the covariates at the start), weighted by `W` ([`fit_msm`]). Its
+//! period and the covariates at the start), weighted by $W$ ([`fit_msm`]). Its
 //! covariance is the sandwich covariance clustered by person, multiplied by
-//! `G / (G - 1)` for `G` persons, which is `sandwich::vcovCL(type = NULL)` as
+//! $G / (G - 1)$ for $G$ persons, which is `sandwich::vcovCL(type = NULL)` as
 //! `TrialEmulation` calls it. The cumulative
 //! incidence of a treatment is the mean over the persons of a population of
-//! `1 - prod over s <= t of (1 - p_s)` with `p_s` the fitted probability at
-//! follow-up time `s` ([`cumulative_incidence`]). Its standard error is the
-//! delta-method one: with `S_t = prod (1 - p_s)`, `d log S_t / d b = - sum over s
-//! <= t of p_s x_s`, so the derivative of the mean is `- mean(S_t d log S_t / d
-//! b)`, and the variance is that of the robust covariance of the coefficients.
+//!
+//! $$
+//! 1 - S_t, \qquad S_t = \prod_{s \le t} (1 - p_s),
+//! $$
+//!
+//! with $p_s$ the fitted probability at follow-up time $s$ ([`cumulative_incidence`]).
+//! Its standard error is the delta-method one. With
+//! $\partial \log S_t / \partial b = - \sum_{s \le t} p_s x_s$, the derivative of the mean
+//! risk is
+//!
+//! $$
+//! \frac{\partial}{\partial b} \Bigl( 1 - \operatorname{mean}(S_t) \Bigr)
+//! = \operatorname{mean} \Bigl( S_t \sum_{s \le t} p_s x_s \Bigr),
+//! $$
+//!
+//! and the variance is $g^\top \widehat{V} g$ for that derivative $g$ and the robust
+//! covariance $\widehat{V}$ of the coefficients.
 //! `TrialEmulation` gives limits by drawing coefficients from the same
 //! covariance.
 //!
 //! # Memory
 //!
-//! The stacked trials have about `T (T + 1) / 2` rows for each person followed
-//! for `T` periods, so a design built for them is several times the data.
+//! The stacked trials have about $T (T + 1) / 2$ rows for each person followed
+//! for $T$ periods, so a design built for them is several times the data.
 //! [`fit_msm`] on a [`TrialDesign`] takes the trials as spans of the rows of
 //! the data and forms their rows block by block while it fits, with the bits
 //! of the built rows, so that the memory is that of the
@@ -278,7 +295,7 @@ impl WeightRows<'_> {
     }
 }
 
-/// The weights `p_n / p_d` of the value observed (`observed = true`) or of the
+/// The weights $p_n / p_d$ of the value observed (`observed = true`) or of the
 /// value 1 of the response.
 fn ratio_weights(
     previous: &[bool],
@@ -375,7 +392,7 @@ impl Msm {
         &self.coefficients
     }
 
-    /// The covariance of the coefficients clustered by person, `p` by `p`.
+    /// The covariance of the coefficients clustered by person, $p$ by $p$.
     #[must_use]
     pub const fn covariance(&self) -> &Covariance {
         &self.covariance
@@ -802,7 +819,7 @@ pub struct CumulativeIncidence {
 }
 
 impl CumulativeIncidence {
-    /// `1 - mean(prod over s <= t of (1 - p_s))` at each time.
+    /// $1 - \operatorname{mean}\bigl(\prod_{s \le t} (1 - p_s)\bigr)$ at each time.
     #[must_use]
     pub fn risk(&self) -> &[f64] {
         &self.risk

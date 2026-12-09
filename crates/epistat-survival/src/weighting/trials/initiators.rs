@@ -54,7 +54,7 @@ pub enum TimeTrend {
     None,
     /// As a linear term, R's `~t`.
     Linear,
-    /// As a linear and a squared term, R's `~t + I(t^2)`.
+    /// As a linear and a squared term, $t$ and $t^2$.
     Quadratic,
 }
 

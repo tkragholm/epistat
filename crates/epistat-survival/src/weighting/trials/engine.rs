@@ -45,8 +45,8 @@ pub struct WeightRows<'a> {
 }
 
 /// The weights of the treatment switches of each row: the logistic models of the
-/// treatment among the rows of each previous treatment, `p_n / p_d` for a
-/// treated row and `(1 - p_n) / (1 - p_d)` for an untreated one.
+/// treatment among the rows of each previous treatment, $p_n / p_d$ for a
+/// treated row and $(1 - p_n) / (1 - p_d)$ for an untreated one.
 ///
 /// The models are fitted on the rows of `rows` with its case weights;
 /// [`WeightRows::default`] fits them on every row with weight 1. The designs
@@ -77,7 +77,7 @@ pub fn switch_weights(
     )
 }
 
-/// The weights of censoring of each row, `p_n / p_d` with the probability of
+/// The weights of censoring of each row, $p_n / p_d$ with the probability of
 /// remaining uncensored from the models of the numerator and the denominator,
 /// fitted by the previous treatment or on all rows.
 ///
@@ -236,8 +236,8 @@ pub enum MsmRows<'a> {
 /// ([`MsmRows::Trials`]) and the clones ([`MsmRows::Clones`]) have theirs
 /// formed from the person-period data or the clones as the fit needs them,
 /// with the bits of building the same rows and fitting them as a design, and
-/// the memory of the data. The fit reads its rows about `2 i + p^2` times for
-/// `i` iterations and `p` columns. See [`epistat_glm::rows`].
+/// the memory of the data. The fit reads its rows about $2 i + p^2$ times for
+/// $i$ iterations and $p$ columns. See [`epistat_glm::rows`].
 ///
 /// # Errors
 ///
@@ -284,8 +284,13 @@ pub enum Population<'a> {
 /// The cumulative incidence under one treatment from the model, for a
 /// population of rows.
 ///
-/// The risk at time `t` is `1 - mean over rows of S_r(t)`, `S_r(t) = prod over
-/// s <= t of (1 - p_r(s))`, with the delta-method standard error of the module
+/// The risk at time $t$ is
+///
+/// $$
+/// 1 - \operatorname{mean} _r S_r(t), \qquad S_r(t) = \prod_{s \le t} (1 - p_r(s)),
+/// $$
+///
+/// over the rows $r$, with the delta-method standard error of the module
 /// documentation. The sum over rows is taken in the order of the rows, so the
 /// result does not depend on the number of threads, and the two forms of
 /// [`Population`] give the same bits on the same designs.
@@ -294,7 +299,7 @@ pub enum Population<'a> {
 ///
 /// An input error for no time, no row, designs with another number of columns
 /// than the model or of different numbers of rows, a design value that is not
-/// finite, and a covariance that is not `p` by `p` or has an undefined entry.
+/// finite, and a covariance that is not $p$ by $p$ or has an undefined entry.
 pub fn cumulative_incidence(msm: &Msm, population: &Population<'_>) -> Result<CumulativeIncidence> {
     let (rows, times, design) = population.rows(msm.coefficients.len())?;
     let p = msm.coefficients.len();

@@ -118,7 +118,7 @@ pub fn fit_msm_competing(input: &MsmInput<'_>, competing: &[bool]) -> Result<Msm
 ///
 /// An input error for no time, no row, models of different numbers of
 /// coefficients, designs with another number of columns than the models or of
-/// different numbers of rows, a covariance that is not `2p` by `2p` or has an undefined
+/// different numbers of rows, a covariance that is not $2p \times 2p$ or has an undefined
 /// entry, and a design value that is not finite.
 pub fn cumulative_incidence_competing(
     fit: &MsmCompeting,

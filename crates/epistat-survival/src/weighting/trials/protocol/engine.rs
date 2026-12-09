@@ -25,8 +25,8 @@ pub struct ProtocolPanel<'a> {
 /// # The rule
 ///
 /// For each person the rows before the first eligible row and after the first
-/// outcome are not used. On the rows that remain, with `a_t` the treatment of a
-/// row, `a_{t-1}` that of the row before (0 in the first) and a switch where the
+/// outcome are not used. On the rows that remain, with $a_t$ the treatment of a
+/// row, $a_{t-1}$ that of the row before (0 in the first) and a switch where the
 /// two differ, a row is in the fits while the person follows a regime that
 /// started at an eligible row and has not stopped:
 ///
