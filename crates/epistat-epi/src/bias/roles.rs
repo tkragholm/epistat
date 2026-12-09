@@ -56,6 +56,21 @@ pub struct SeSp {
 }
 
 impl SeSp {
+    /// The pair from two plain numbers, checked as
+    /// [`checked`](Self::checked) checks it.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Input`] for a number outside $[0, 1]$, and [`Error::Invalid`]
+    /// for a sum of at most 1.
+    pub fn new(sensitivity: f64, specificity: f64) -> Result<Self, Error> {
+        Self {
+            sensitivity: Probability::new(sensitivity)?,
+            specificity: Probability::new(specificity)?,
+        }
+        .checked()
+    }
+
     /// The pair, if it is better than chance.
     ///
     /// # Errors
@@ -79,6 +94,20 @@ pub struct Predictive {
     pub npv: Probability,
 }
 
+impl Predictive {
+    /// The pair from two plain numbers.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Input`] for a number outside $[0, 1]$.
+    pub fn new(ppv: f64, npv: f64) -> Result<Self, Error> {
+        Ok(Self {
+            ppv: Probability::new(ppv)?,
+            npv: Probability::new(npv)?,
+        })
+    }
+}
+
 /// The positive predictive value of a classification and its sensitivity in
 /// one stratum, as a validation study of recorded cases reports them. An
 /// analysis needs a sensitivity above 0, which [`checked`](Self::checked)
@@ -92,6 +121,21 @@ pub struct PpvSe {
 }
 
 impl PpvSe {
+    /// The pair from two plain numbers, checked as
+    /// [`checked`](Self::checked) checks it.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Input`] for a number outside $[0, 1]$, and [`Error::Invalid`]
+    /// for a sensitivity of 0.
+    pub fn new(ppv: f64, sensitivity: f64) -> Result<Self, Error> {
+        Self {
+            ppv: Probability::new(ppv)?,
+            sensitivity: Probability::new(sensitivity)?,
+        }
+        .checked()
+    }
+
     /// The pair, if the sensitivity is above 0.
     ///
     /// # Errors
