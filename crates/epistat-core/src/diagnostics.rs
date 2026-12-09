@@ -286,11 +286,24 @@ impl Diagnostics {
             .filter(|&concern| self.flags(concern))
     }
 
-    /// The first concern present and not accepted, in the order of
-    /// [`Concern::ALL`]: the reason the result is refused, if it is.
+    /// The first concern present and not accepted: the reason the result is
+    /// refused, if it is. Separation comes before non-convergence, since a
+    /// separated fit usually stops without converging because of it; the
+    /// other concerns follow in the order of [`Concern::ALL`].
     #[must_use]
     pub fn unaccepted(&self) -> Option<Concern> {
-        self.flagged().find(|&concern| !self.is_accepted(concern))
+        self.unaccepted_all().into_iter().next()
+    }
+
+    /// Every concern present and not accepted, in the order of
+    /// [`unaccepted`](Self::unaccepted): what a caller must accept, all at
+    /// once, for the result to stand.
+    #[must_use]
+    pub fn unaccepted_all(&self) -> Vec<Concern> {
+        REFUSAL_ORDER
+            .into_iter()
+            .filter(|&concern| self.flags(concern) && !self.is_accepted(concern))
+            .collect()
     }
 
     /// Whether every case of `concern` present in the result is accepted.
@@ -324,7 +337,7 @@ impl Diagnostics {
     /// The option value that accepts what is present of `concern`: for
     /// [`Concern::Solver`], the value for the case not yet accepted, or the
     /// value in force once every case is.
-    pub(crate) fn acceptance(&self, concern: Concern) -> String {
+    fn acceptance_one(&self, concern: Concern) -> String {
         if concern != Concern::Solver {
             return concern.acceptance().to_owned();
         }
@@ -344,9 +357,42 @@ impl Diagnostics {
         self.flagged().next().is_none()
     }
 
+    /// The option values that accept `concern`, and with them, when
+    /// `concern` is not accepted, those of every other concern not accepted,
+    /// so that a refusal names all a caller must accept: such as
+    /// `Separation::Accept with NonConvergence::Accept`.
+    pub(crate) fn acceptance(&self, concern: Concern) -> String {
+        let mut values = vec![self.acceptance_one(concern)];
+        if !self.is_accepted(concern) {
+            values.extend(
+                self.unaccepted_all()
+                    .into_iter()
+                    .filter(|&other| other != concern)
+                    .map(|other| self.acceptance_one(other)),
+            );
+        }
+        values.join(" with ")
+    }
+
+    /// The line for `concern` without its acceptance, and, when `concern`
+    /// is present and not accepted, the lines of every other concern not
+    /// accepted after it; `None` where the concern is not present.
+    pub(crate) fn describe(&self, concern: Concern) -> Option<String> {
+        let mut lines = vec![self.describe_one(concern)?];
+        if !self.is_accepted(concern) {
+            lines.extend(
+                self.unaccepted_all()
+                    .into_iter()
+                    .filter(|&other| other != concern)
+                    .filter_map(|other| self.describe_one(other)),
+            );
+        }
+        Some(lines.join(", and "))
+    }
+
     /// The line for `concern` without its acceptance, or `None` where the
     /// concern is not present.
-    pub(crate) fn describe(&self, concern: Concern) -> Option<String> {
+    fn describe_one(&self, concern: Concern) -> Option<String> {
         if !self.flags(concern) {
             return None;
         }
@@ -393,6 +439,17 @@ impl Diagnostics {
     }
 }
 
+/// The order in which unaccepted concerns are named: separation before
+/// non-convergence, the rest as in [`Concern::ALL`].
+const REFUSAL_ORDER: [Concern; 6] = [
+    Concern::Separation,
+    Concern::NonConvergence,
+    Concern::CellFailure,
+    Concern::Solver,
+    Concern::Missing,
+    Concern::OffTable,
+];
+
 /// `1 cell`, `3 cells`.
 fn count(n: usize, noun: &str) -> String {
     if n == 1 {
@@ -432,9 +489,9 @@ impl fmt::Display for Diagnostics {
             )?;
         }
         for concern in self.flagged() {
-            let text = self.describe(concern).unwrap_or_default();
+            let text = self.describe_one(concern).unwrap_or_default();
             let status = if self.is_accepted(concern) {
-                format!(" (accepted: {})", self.acceptance(concern))
+                format!(" (accepted: {})", self.acceptance_one(concern))
             } else {
                 " (not accepted)".to_owned()
             };
