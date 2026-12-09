@@ -196,7 +196,7 @@
 //! | `Surv(time, status)`, `Surv(start, stop, status)` | [`Surv::right`]`("time", "status")`, with [`entry`](Surv::entry) for delayed entry |
 //! | `coxph(Surv(t, d) ~ x + strata(s) + cluster(id), weights = w)` | [`Cox`](cox::Cox)`::new(surv).terms(..).strata("s").cluster("id").weights(..).fit(&data)` |
 //! | `summary(fit)$conf.int`, `exp(coef(fit))` | [`Tidy::tidy`], or `fit.ratio("x")` for one coefficient |
-//! | `cox.zph(fit)`, `residuals(fit, type = "dfbeta")`, `predict(fit, newdata)`, `survfit(fit, newdata)` | [`CoxModelFit::zph`], [`CoxModelFit::residuals`] and [`CoxModelFit::survfit`] given the fitted table, [`Predict`](epistat_core::Predict) given the new rows; on bound data [`cox::zph`](fn@cox::zph), [`cox::residuals`](fn@cox::residuals), [`cox::predict`](fn@cox::predict), [`cox::survfit`] |
+//! | `cox.zph(fit)`, `residuals(fit, type = "dfbeta")`, `predict(fit, newdata)`, `survfit(fit, newdata)` | [`CoxModelFit::zph`], [`CoxModelFit::residuals`] and [`CoxModelFit::survfit`] given the fitted table, [`Predict`](epistat_core::Predict) given the new rows; on bound data [`engine::cox::zph`](fn@engine::cox::zph), [`engine::cox::residuals`](fn@engine::cox::residuals), [`engine::cox::predict`](fn@engine::cox::predict), [`engine::cox::survfit`](fn@engine::cox::survfit) |
 //! | `survfit(Surv(t, d) ~ arm)`, `survfit(Surv(t, d == 1) ~ arm)` | [`Survfit`]`::new(surv).strata("arm").fit(&data)`, with `.cause(1)` |
 //! | `print(km)`, `quantile(km, 0.5)`, `summary(km, times = 5)` | `println!("{km}")`, [`SurvfitFit::median`], [`SurvfitFit::at`]`(5.0)` |
 //! | `survdiff(Surv(t, d) ~ arm)` | [`Survdiff`]`::new(surv).groups("arm").test(&data)` |
@@ -207,15 +207,18 @@
 //! | `survreg(Surv(t, d) ~ x, dist = "weibull")` | [`Survreg`](survreg::Survreg)`::new(surv).terms(..).distribution(..).fit(&data)` |
 //! | `clogit(case ~ x + strata(set))` | [`Clogit`](clogit::Clogit)`::new().outcome("case").strata("set").terms(..).fit(&data)` |
 //! | `survRM2::rmst2(time, status, arm, tau)` | [`Rmst`]`::new(surv).treatment("arm").horizon(tau).fit(&data)` |
-//! | `pyears(Surv(t, d) ~ age + year)` | [`pyears::estimate`] |
-//! | `survSplit`, `survcondense`, `survcheck` | [`split::expand`], [`condense::apply`], [`survcheck::check`] |
-//! | `pseudo(survfit(...), times)`, `eventglm` | [`pseudo::estimate`], [`pseudo::regression`] |
-//! | `riskRegression::ate(...)` | [`aipw`], [`standardise::Standardise`], [`standardise::cox`] |
-//! | `adjustedCurves::adjusted_rmst(adjustedsurv(...), to)` | [`standardise::cox_rmst`], [`aipw::AipwSurv::rmst`] |
-//! | `Epi::apc.fit(data, parm = "ACP")` | [`apc::apc_fit`] |
+| `concordance(Surv(t, d) ~ score)` | [`Concordance`]`::new(surv, "score").fit(&data)` |
+| `royston(fit)` | [`Royston`](metrics::royston::Royston)`::new(surv, "lp").fit(&data)` |
+| `multipleNCC::wpl(...)` | [`Ncc`]`::new(cox, "sampled", m).fit(&data)` |
+//! | `pyears(Surv(t, d) ~ age + year)` | [`engine::pyears::estimate`] |
+//! | `survSplit`, `survcondense`, `survcheck` | [`engine::split::expand`], [`engine::condense::apply`], [`engine::survcheck::check`] |
+//! | `pseudo(survfit(...), times)`, `eventglm` | [`engine::pseudo::estimate`], [`PseudoGlm`] |
+//! | `riskRegression::ate(...)` | [`aipw`], [`Standardise`], [`engine::standardise::cox`] |
+//! | `adjustedCurves::adjusted_rmst(adjustedsurv(...), to)` | [`engine::standardise::cox_rmst`], [`aipw::AipwSurv::rmst`] |
+//! | `Epi::apc.fit(data, parm = "ACP")` | [`engine::apc::apc_fit`] |
 //! | `coxph(... + frailty(id))` | [`Frailty`](frailty::Frailty)`::new(surv, "id").terms(..).fit(&data)` |
 //! | `rstpm2::stpm2`, `flexsurvspline` | [`Flexpar`](flexpar::Flexpar)`::new(surv).terms(..).df(3).fit(&data)` |
-//! | `relsurv::rs.surv` | [`relsurv::net_survival`] |
+//! | `relsurv::rs.surv` | [`engine::relsurv::net_survival`] |
 //! | `coxme::coxme(Surv(t, d) ~ x + (1 \| id))` | [`LogNormalFrailty`](frailty::lognormal::LogNormalFrailty)`::new(surv, "id").terms(..).fit(&data)` |
 //!
 //! # Ties in time
