@@ -7,68 +7,82 @@
 //! On a balanced panel where each unit's treatment switches on once and stays
 //! on, the static TWFE coefficient is a weighted mean of the 2x2
 //! difference-in-differences estimates between timing groups \[1\]. For an
-//! ordered pair of groups (a "treated" group `k`, a comparison group `l`), the
+//! ordered pair of groups (a "treated" group $k$, a comparison group $l$), the
 //! comparison is fitted on the rows of the two groups in a window:
 //!
-//! ```text
-//! l never treated            all periods          treated vs untreated
-//! k < l                      periods before l     earlier vs later treated
-//! k > l                      periods from l on    later vs earlier treated
-//! l treated from the start   all periods          later vs always treated
-//! ```
+//! | comparison group | window | kind |
+//! | --- | --- | --- |
+//! | $l$ never treated | all periods | treated vs untreated |
+//! | $k < l$ | periods before $l$ | earlier vs later treated |
+//! | $k > l$ | periods from $l$ on | later vs earlier treated |
+//! | $l$ treated from the start | all periods | later vs always treated |
 //!
-//! The estimate is the TWFE coefficient of the treatment on that window,
-//! fitted by [`epistat_glm::feols`]. With `n_k`, `n_l` the rows of the two
-//! groups in the window, `n_kl = n_k / (n_k + n_l)` and `D_k`, `D_l` their
-//! shares of treated rows there, the weights of `bacondecomp` are
+//! The estimate $\hat\beta_{kl}$ is the TWFE coefficient of the treatment on
+//! that window, fitted by [`epistat_glm::feols`]. With $n_k$, $n_l$ the rows
+//! of the two groups in the window, $n_{kl} = n_k / (n_k + n_l)$ and $D_k$,
+//! $D_l$ their shares of treated rows there, the weights of `bacondecomp` are
 //!
-//! ```text
-//! treated vs untreated   (n_k + n_l)^2 n_kl (1 - n_kl) D_k (1 - D_k)
-//! k < l                  ((n_k + n_l)(1 - D_l))^2 n_kl (1 - n_kl) (D_k - D_l)/(1 - D_l) (1 - D_k)/(1 - D_l)
-//! k > l                  ((n_k + n_l) D_k)^2 n_kl (1 - n_kl) (D_l / D_k) (D_k - D_l)/D_k
-//! ```
+//! $$
+//! \begin{aligned}
+//! \text{treated vs untreated:} \quad & (n_k + n_l)^2 \thinspace n_{kl} (1 - n_{kl}) \thinspace D_k (1 - D_k) \cr
+//! k < l: \quad & \bigl((n_k + n_l)(1 - D_l)\bigr)^2 \thinspace n_{kl} (1 - n_{kl}) \thinspace \frac{D_k - D_l}{1 - D_l} \cdot \frac{1 - D_k}{1 - D_l} \cr
+//! k > l: \quad & \bigl((n_k + n_l) D_k\bigr)^2 \thinspace n_{kl} (1 - n_{kl}) \thinspace \frac{D_l}{D_k} \cdot \frac{D_k - D_l}{D_k}
+//! \end{aligned}
+//! $$
 //!
-//! where for `k > l` the roles are those of `bacondecomp`: `n_k`, `D_k` belong
-//! to the earlier group `l` and `n_l`, `D_l` to the later group `k`. The
-//! weights are scaled to sum to one, and the weighted mean of the estimates is
-//! then the static TWFE coefficient \[1, theorem 1\]. A group treated in the
-//! first period is never the treated group of a comparison.
+//! where for $k > l$ the roles are those of `bacondecomp`: $n_k$, $D_k$
+//! belong to the earlier group $l$ and $n_l$, $D_l$ to the later group $k$.
+//! The weights are scaled to sum to one, giving $s_{kl}$, and the weighted
+//! mean of the estimates is then the static TWFE coefficient \[1, theorem 1\]:
+//!
+//! $$
+//! \hat\beta^{\text{TWFE}} = \sum_{k \ne l} s_{kl} \hat\beta_{kl}.
+//! $$
+//!
+//! A group treated in the first period is never the treated group of a
+//! comparison. The decomposition is descriptive and has no standard errors.
 //!
 //! # With covariates
 //!
-//! With time-varying covariates `X`, `bacondecomp` follows \[1, section 5\]:
-//! the treatment is regressed on `X` and the unit and period effects, with
-//! fitted values `p` and residuals `d`. With `d_i`, `d_t`, `d_kt`, `d_k` and
-//! `d_bar` the means of `d` by unit, period, group and period, group, and
-//! overall,
+//! With time-varying covariates $X$, `bacondecomp` follows \[1, section 5\]:
+//! the treatment is regressed on $X$ and the unit and period effects, with
+//! fitted values $p$ and residuals $d$. With $d_i$, $d_t$, $d_{kt}$, $d_k$
+//! and $\bar d$ the means of $d$ by unit, period, group and period, group,
+//! and overall,
 //!
-//! ```text
-//! d~_it  = d - d_i - d_t + d_bar
-//! d~_ikt = d - d_i - (d_kt - d_k)
-//! Omega  = var(d~_ikt) / var(d~_it),       beta_w = cov(y, d~_ikt) / var(d~_ikt)
-//! ```
+//! $$
+//! \begin{aligned}
+//! \tilde d_{it} &= d - d_i - d_t + \bar d \cr
+//! \tilde d_{ikt} &= d - d_i - (d_{kt} - d_k) \cr
+//! \Omega &= \frac{\operatorname{Var}(\tilde d_{ikt})}{\operatorname{Var}(\tilde d_{it})}, \qquad
+//! \beta_w = \frac{\operatorname{Cov}(y, \tilde d_{ikt})}{\operatorname{Var}(\tilde d_{ikt})}
+//! \end{aligned}
+//! $$
 //!
 //! give the within-group component and its weight (population variances).
-//! The between-group comparisons are the unordered pairs of groups `k < l`
-//! (the never treated last), each on all periods of the two groups. With `D~`
-//! the treatment and `p~` the group-by-period mean of `p` after the unit and
-//! period effects are removed in the pair, `g~` the same for the group-by-period
-//! means of each covariate, `R^2` and `p^` the fit of `D~` on the `g~` with an
-//! intercept, `dp = p^ - p~`, `B_D` the TWFE coefficient of the treatment in
-//! `y` on the treatment and the group means of the covariates, and `B_b` that
-//! of `dp` in `y` on `dp`,
+//! The between-group comparisons are the unordered pairs of groups $k < l$
+//! (the never treated last), each on all periods of the two groups. With
+//! $\tilde D$ the treatment and $\tilde p$ the group-by-period mean of $p$
+//! after the unit and period effects are removed in the pair, $\tilde g$ the
+//! same for the group-by-period means of each covariate, $R^2$ and $\hat p$
+//! the fit of $\tilde D$ on the $\tilde g$ with an intercept,
+//! $\mathit{dp} = \hat p - \tilde p$, $B_D$ the TWFE coefficient of the
+//! treatment in $y$ on the treatment and the group means of the covariates,
+//! and $B_b$ that of $\mathit{dp}$ in $y$ on $\mathit{dp}$,
 //!
-//! ```text
-//! s_kl     = N^2 ((1 - R^2) var(D~) + var(dp))
-//! beta_kl  = ((1 - R^2) var(D~) B_D + var(dp) B_b) / ((1 - R^2) var(D~) + var(dp))
-//! ```
+//! $$
+//! \begin{aligned}
+//! s_{kl} &= N^2 \bigl((1 - R^2) \operatorname{Var}(\tilde D) + \operatorname{Var}(\mathit{dp})\bigr) \cr
+//! \beta_{kl} &= \frac{(1 - R^2) \operatorname{Var}(\tilde D) B_D + \operatorname{Var}(\mathit{dp}) B_b}{(1 - R^2) \operatorname{Var}(\tilde D) + \operatorname{Var}(\mathit{dp})}
+//! \end{aligned}
+//! $$
 //!
-//! with `N` the rows of the pair, and the `s_kl` are scaled to sum to one. In
-//! a pair where the treatment is absorbed by the effects (a group treated
-//! from the first period against the never treated), `var(D~)` is zero and
-//! the estimate is `B_b`.
+//! with $N$ the rows of the pair, and the $s_{kl}$ are scaled to sum to one.
+//! In a pair where the treatment is absorbed by the effects (a group treated
+//! from the first period against the never treated), $\operatorname{Var}(\tilde D)$
+//! is zero and the estimate is $B_b$.
 //! These are the formulas of `bacondecomp` 0.1.1, which does not check that
-//! `Omega beta_w + (1 - Omega) sum s_kl beta_kl` reproduces the TWFE
+//! $\Omega \beta_w + (1 - \Omega) \sum s_{kl} \beta_{kl}$ reproduces the TWFE
 //! coefficient; this module does not claim it either.
 //!
 //! # References
@@ -138,9 +152,9 @@ pub struct BaconComparison {
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BaconWithin {
-    /// The weight `Omega` of the within-group estimate.
+    /// The weight $\Omega$ of the within-group estimate.
     pub omega: f64,
-    /// The within-group estimate `beta_w`.
+    /// The within-group estimate $\beta_w$.
     pub estimate: f64,
 }
 
@@ -210,7 +224,7 @@ fn mean(v: &[f64]) -> f64 {
     lanes::sum(v) / v.len() as f64
 }
 
-/// The population variance, as `var(x) (N - 1) / N`.
+/// The population variance, R's `var(x)` times $(N - 1) / N$.
 fn variance(v: &[f64]) -> f64 {
     let m = mean(v);
     lanes::centred_squares(v, m) / v.len() as f64
@@ -287,7 +301,7 @@ impl Bacon {
     ///
     /// [`FitError::Failed`] with [`Error::Unsupported`] for weights,
     /// [`Error::Unbalanced`] for a panel that is not balanced,
-    /// [`Error::Periods`] for periods that span more than 2^32 values,
+    /// [`Error::Periods`] for periods that span more than $2^{32}$ values,
     /// [`Error::Groups`] for fewer than two timing groups, and
     /// [`Error::Glm`] for the errors of the regressions.
     pub fn fit_data(
