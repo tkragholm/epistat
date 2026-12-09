@@ -62,7 +62,7 @@
 //! ```
 //!
 //! with `H = W' Omega W` and `f` the small-sample factor of
-//! [`SandwichAdjustment`] on `n` rows, rank `k_0 + l` and the clusters. With
+//! [`SandwichType`] on `n` rows, rank `k_0 + l` and the clusters. With
 //! one instrument its set, `(pi_y - beta pi_a)^2 <= chi_c V(beta)`, is again a
 //! quadratic inequality. With more, its boundary is a root of a polynomial of
 //! degree `2 l`, and the set is not computed.
@@ -138,11 +138,11 @@
 
 use epistat_core::{
     Acceptances, CodeOrder, Diagnostics, Estimator, FitError, Fitted, Glance, Level, Missing,
-    Reference, Table, Test, VarianceKind, Weights,
+    InputError, NullDistribution, Table, Test, Vcov, VarianceKind, Weights,
 };
 use epistat_linalg::design::Terms;
 use epistat_inference::Clusters;
-use epistat_inference::sandwich::{SandwichAdjustment, meat_from};
+use epistat_inference::sandwich::{SandwichType, meat_from};
 use epistat_linalg::{Mat, MatRef};
 use epistat_optim::root::Itp;
 use epistat_stats::dist::{chi_square, f};
@@ -250,7 +250,7 @@ pub(crate) struct AndersonRubinOptions {
     /// input has clusters ([`VarianceKind::Robust`]).
     pub variance: VarianceKind,
     /// The small-sample factor of the sandwich, by default none (`HC0`).
-    pub adjustment: SandwichAdjustment,
+    pub sandwich: SandwichType,
 }
 
 /// The result of [`AndersonRubin`].
@@ -290,7 +290,7 @@ pub(crate) struct ClrOptions {
 pub struct ClrFit {
     /// The test of the null value: the likelihood ratio statistic, with the
     /// p-value of its distribution given [`ClrFit::qt`]
-    /// ([`Reference::Exact`]); with one instrument the F test on 1 and `n -
+    /// ([`NullDistribution::Exact`]); with one instrument the F test on 1 and `n -
     /// k_0 - 1` degrees of freedom.
     pub test: Test,
     /// The statistic `QT` at the null value that the test conditions on, a
@@ -392,7 +392,7 @@ pub(crate) fn anderson_rubin(input: &IvInput<'_>, opts: &AndersonRubinOptions) -
             let (num, den) = (form(r.psi, b), form(r.resid, b));
             let statistic = (r.df > 0 && den > 0.0).then(|| (num / l) / (den / df));
             let p_value = statistic.map(|s| f::sf(s, l, df));
-            let test = Test::new(statistic, Some(l), p_value, Reference::F { df2: df });
+            let test = Test::new(statistic, Some(l), p_value, NullDistribution::F { df2: df });
             let set = (r.df > 0).then(|| {
                 let c = f::isf(alpha, l, df) * l / df;
                 let q = [
@@ -441,7 +441,7 @@ fn robust(
     let meat = meat_from(scores.as_ref(), None, clusters.as_ref())?;
     let bread = symmetric_inverse(&r.fit.factor, p, model)?;
     let groups = input.cluster.map(|c| used_clusters(c, &r.omega));
-    let factor = opts.adjustment.factor(r.n_used, p, groups);
+    let factor = opts.sandwich.factor(r.n_used, p, groups);
     // The Z_1 block of H^-1 M_jk H^-1 for jk = yy, ya, aa.
     let block = |j: usize, k: usize| -> Mat<f64> {
         let m = Mat::from_fn(p, p, |a, b| meat[(j * p + a, k * p + b)]);
@@ -507,7 +507,7 @@ pub(crate) fn conditional_lr(input: &IvInput<'_>, opts: &ClrOptions) -> Result<C
     let r = reduced_form(input)?;
     let n = (input.outcome.len(), r.n_used);
     let undefined = || ClrFit {
-        test: Test::new(None, None, None, Reference::Exact),
+        test: Test::new(None, None, None, NullDistribution::Exact),
         qt: None,
         set: None,
         level: opts.level,
@@ -550,9 +550,9 @@ pub(crate) fn conditional_lr(input: &IvInput<'_>, opts: &ClrOptions) -> Result<C
     let lr = (lambda - qt).max(0.0);
     let p_value = conditional_p(lr, qt, r.l, df);
     let test = if r.l == 1 {
-        Test::new(Some(lr), Some(1.0), Some(p_value), Reference::F { df2: df })
+        Test::new(Some(lr), Some(1.0), Some(p_value), NullDistribution::F { df2: df })
     } else {
-        Test::new(Some(lr), None, Some(p_value), Reference::Exact)
+        Test::new(Some(lr), None, Some(p_value), NullDistribution::Exact)
     };
     let alpha = opts.level.alpha_value();
     let at = |c: f64| conditional_p(lambda - c, c, r.l, df) - alpha;
@@ -563,7 +563,7 @@ pub(crate) fn conditional_lr(input: &IvInput<'_>, opts: &ClrOptions) -> Result<C
             .tolerance(f64::EPSILON * lambda)
             .solve(at, 0.0, lambda)
             // The ends differ in sign: at lambda the p-value is 1 and alpha < 1.
-            .map_err(|_| Error::NotConverged {
+            .map_err(|_| Error::SearchFailed {
                 model: Model::FirstStage,
                 iterations: None,
             })?
@@ -780,13 +780,9 @@ epistat_core::spec! {
             null / get_null: f64 = 0.0, r "beta0";
             /// The level of the set.
             level / get_level: Level = Level::P95, r "alpha";
-            /// The homoskedastic F test ([`VarianceKind::ModelBased`], the
-            /// default, `ivmodel`'s) or the Wald test with the sandwich,
-            /// clustered with clusters ([`VarianceKind::Robust`]).
-            variance / get_variance: VarianceKind = VarianceKind::ModelBased, r "heteroSE";
             /// The small-sample factor of the sandwich, none (`HC0`) by
-            /// default.
-            adjustment / get_adjustment: SandwichAdjustment = SandwichAdjustment::None, r _;
+            /// default. HC3 is refused.
+            sandwich / get_sandwich: SandwichType = SandwichType::Unadjusted, r _;
             /// What a null in a column a role or term reads does: refused by
             /// default, or with [`Missing::DropRows`] its row left out and
             /// counted in the diagnostics.
@@ -795,6 +791,12 @@ epistat_core::spec! {
             cluster_order / get_cluster_order: CodeOrder = CodeOrder::Natural, r _;
         }
         maybe {
+            /// The homoskedastic F test ([`Vcov::ModelBased`], `ivmodel`'s
+            /// and the default without clusters), or the Wald test with the
+            /// sandwich: [`Vcov::Robust`] with each person its own cluster
+            /// and [`Vcov::Cluster`] over the cluster role, the default with
+            /// one.
+            vcov / get_vcov: Vcov, r "heteroSE";
             /// The column of the outcome: a number, or a bool or 0 and 1.
             outcome / get_outcome: String as into, r "Y";
             /// The column of the case weights and what they mean; frequency
@@ -852,11 +854,27 @@ impl AndersonRubin {
         &self,
         input: &IvInput<'_>,
     ) -> core::result::Result<AndersonRubinFit, FitError<AndersonRubinFit, Error>> {
+        let vcov = self.vcov.unwrap_or(if input.cluster.is_some() {
+            Vcov::Cluster
+        } else {
+            Vcov::ModelBased
+        });
+        let mut input = *input;
+        match vcov {
+            Vcov::Cluster if input.cluster.is_none() => {
+                return Err(FitError::Failed(
+                    InputError::RoleNotSet { role: "cluster" }.into(),
+                ));
+            }
+            Vcov::Robust => input.cluster = None,
+            _ => {}
+        }
+        let input = &input;
         let opts = AndersonRubinOptions {
             null: self.null,
             level: self.level,
-            variance: self.variance,
-            adjustment: self.adjustment,
+            variance: vcov.variance_kind(),
+            sandwich: crate::choices::sandwich_form(self.sandwich)?,
         };
         let mut fit = anderson_rubin(input, &opts)?;
         fit.spec = Some(self.clone());

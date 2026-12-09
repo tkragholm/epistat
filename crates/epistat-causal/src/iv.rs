@@ -71,7 +71,7 @@
 //! ```
 //!
 //! as `AER::ivreg`'s `vcov` and `sandwich::vcovHC` and `vcovCL` give them, with
-//! the small-sample factor `c` of [`SandwichAdjustment`] on `n` rows, rank `k`
+//! the small-sample factor `c` of [`SandwichType`] on `n` rows, rank `k`
 //! and `G` clusters with a person of positive weight. The intervals and
 //! p-values of [`TwoSlsFit`]'s table use Student's t on `n - k` degrees of freedom
 //! for either covariance, as `AER`'s `summary` does.
@@ -193,11 +193,11 @@
 use epistat_core::{
     Acceptances, CaseWeights, CodeOrder, Coded, Coefficients, Col, Covariance, Diagnostics,
     EffectScale, Estimate, Estimator, FitError, Fitted, Glance, InputError, Level, Missing,
-    Reference, Table, Test, Tidy, VarianceKind, Weights,
+    NullDistribution, Table, Test, Tidy, VarianceKind, Weights,
 };
 use epistat_linalg::design::{Design, Intercept, Terms};
 use epistat_glm::{Family, Glm};
-use epistat_inference::sandwich::{SandwichAdjustment, meat, sandwich_with_inverse};
+use epistat_inference::sandwich::{SandwichType, meat, sandwich_with_inverse};
 use epistat_inference::{Clusters, Influence, InfluenceScale, Keys};
 use epistat_linalg::{
     Attempt, BlockSum, Factor, Mat, MatRef, Method, ROW_BLOCK, block_scaled_gram, weighted_gram,
@@ -240,9 +240,9 @@ pub(crate) struct IvOptions {
     /// The level of the confidence limits, by default 95%.
     pub level: Level,
     /// The small-sample factor of the robust covariance, by default
-    /// [`SandwichAdjustment::Hc1`], the default of `sandwich::vcovCL` and
+    /// [`SandwichType::Hc1`], the default of `sandwich::vcovCL` and
     /// Stata's `vce(robust)` and `vce(cluster)`.
-    pub adjustment: SandwichAdjustment,
+    pub sandwich: SandwichType,
 }
 
 /// The first-stage regression of one endogenous regressor.
@@ -272,7 +272,7 @@ pub struct TwoSlsFit {
     /// `None` without residual degrees of freedom.
     pub model_covariance: Covariance,
     /// The sandwich, clustered when clusters were given, with the factor of
-    /// [`TwoSls::adjustment`]; every entry `None` where the factor does
+    /// [`TwoSls::sandwich`]; every entry `None` where the factor does
     /// not exist.
     pub robust_covariance: Covariance,
     /// The residual standard deviation, `None` without residual degrees of
@@ -296,7 +296,7 @@ pub struct TwoSlsFit {
     /// about `eps / rcond` relative.
     pub rcond: f64,
     /// The factor of the robust covariance.
-    pub adjustment: SandwichAdjustment,
+    pub sandwich: SandwichType,
     names: Vec<String>,
     clustered: bool,
     n: (usize, usize),
@@ -490,7 +490,7 @@ fn f_test(restricted: f64, full: f64, df1: usize, df2: usize) -> Test {
     let (d1, d2) = (df1 as f64, df2 as f64);
     let statistic = (df2 > 0 && full > 0.0).then(|| ((restricted - full) / d1) / (full / d2));
     let p_value = statistic.map(|f| epistat_stats::dist::f::sf(f, d1, d2));
-    Test::new(statistic, Some(d1), p_value, Reference::F { df2: d2 })
+    Test::new(statistic, Some(d1), p_value, NullDistribution::F { df2: d2 })
 }
 
 /// The inverse of a factorised symmetric matrix, made exactly symmetric.
@@ -665,7 +665,7 @@ pub(crate) fn two_sls(input: &IvInput<'_>, opts: &IvOptions) -> Result<TwoSlsFit
     let core = sandwich_with_inverse(bread.as_ref(), m.as_ref());
     let groups = input.cluster.map(|cl| used_clusters(cl, omega));
     let robust_covariance =
-        scaled_covariance(core.as_ref(), opts.adjustment.factor(n_used, k, groups))?;
+        scaled_covariance(core.as_ref(), opts.sandwich.factor(n_used, k, groups))?;
 
     let first_stage = (0..k1)
         .map(|j| {
@@ -708,7 +708,7 @@ pub(crate) fn two_sls(input: &IvInput<'_>, opts: &IvOptions) -> Result<TwoSlsFit
         wu_hausman,
         sargan,
         rcond,
-        adjustment: opts.adjustment,
+        sandwich: opts.sandwich,
         names,
         clustered,
         n: (n, n_used),
@@ -920,8 +920,8 @@ fn second_pass(input: &IvInput<'_>, omega: &[f64], m: &Models<'_>, meat: bool) -
 pub struct WaldInput<'a> {
     /// The outcome.
     pub outcome: &'a [f64],
-    /// The exposure, binary or not.
-    pub exposure: &'a [f64],
+    /// The endogenous exposure, binary or not.
+    pub endogenous: &'a [f64],
     /// The binary instrument.
     pub instrument: &'a [bool],
     /// Case weights, 1 for each person when `None`; a person of weight 0
@@ -979,9 +979,9 @@ pub(crate) fn wald_iv(input: &WaldInput<'_>, opts: &WaldOptions) -> Result<WaldI
         return Err(empty("instrument"));
     }
     check_len("outcome", input.outcome.len(), n)?;
-    check_len("exposure", input.exposure.len(), n)?;
+    check_len("exposure", input.endogenous.len(), n)?;
     check_finite("outcome", input.outcome)?;
-    check_finite("exposure", input.exposure)?;
+    check_finite("exposure", input.endogenous)?;
     if let Some(c) = input.cluster {
         check_len("cluster", c.len(), n)?;
     }
@@ -1016,8 +1016,8 @@ pub(crate) fn wald_iv(input: &WaldInput<'_>, opts: &WaldOptions) -> Result<WaldI
         mean(input.outcome, false, s0),
     );
     let (a1, a0) = (
-        mean(input.exposure, true, s1),
-        mean(input.exposure, false, s0),
+        mean(input.endogenous, true, s1),
+        mean(input.endogenous, false, s0),
     );
     let dfbeta = |v: &[f64], m1: f64, m0: f64| -> Vec<f64> {
         (0..n)
@@ -1033,7 +1033,7 @@ pub(crate) fn wald_iv(input: &WaldInput<'_>, opts: &WaldOptions) -> Result<WaldI
     let influence = crate::shared::influence(
         [
             &dfbeta(input.outcome, y1, y0),
-            &dfbeta(input.exposure, a1, a0),
+            &dfbeta(input.endogenous, a1, a0),
         ],
         row_keys(0..n)?,
         rule(input.cluster.is_some()),
@@ -1192,7 +1192,7 @@ crate::fitted::fitted!(TsriFit, "Two-stage residual inclusion", |s| diagnostics 
 /// The errors of [`TwoSls`]'s input; [`Error::Invalid`] for a family other
 /// than Gaussian, binomial and Poisson; [`Error::Singular`] for instruments of
 /// deficient rank or a second stage whose information is singular;
-/// [`Error::Aliased`], [`Error::NotConverged`] and [`Error::Fit`] for a
+/// [`Error::Aliased`], [`Error::SearchFailed`] and [`Error::Fit`] for a
 /// second-stage fit that has an aliased column, does not converge or has an
 /// outcome outside the family's support.
 pub(crate) fn tsri(input: &IvInput<'_>, opts: &TsriOptions) -> Result<TsriFit> {
@@ -1476,9 +1476,9 @@ epistat_core::spec! {
             /// endogenous regressors.
             instruments / get_instruments: Terms as into = Terms::new(), r "formula";
             /// The small-sample factor of the robust covariance:
-            /// [`SandwichAdjustment::Hc1`] by default, as `sandwich::vcovCL`
-            /// and Stata's `vce(robust)` and `vce(cluster)`.
-            adjustment / get_adjustment: SandwichAdjustment = SandwichAdjustment::Hc1, r "type";
+            /// [`SandwichType::Hc1`] by default, as `sandwich::vcovCL` and
+            /// Stata's `vce(robust)` and `vce(cluster)`. HC3 is refused.
+            sandwich / get_sandwich: SandwichType = SandwichType::Hc1, r "type";
             /// The level of the intervals.
             level / get_level: Level = Level::P95, r "level";
             /// What a null in a column a role or term reads does: refused by
@@ -1548,7 +1548,7 @@ impl TwoSls {
     ) -> core::result::Result<TwoSlsFit, FitError<TwoSlsFit, Error>> {
         let opts = IvOptions {
             level: self.level,
-            adjustment: self.adjustment,
+            sandwich: crate::choices::sandwich_form(self.sandwich)?,
         };
         let mut fit = two_sls(input, &opts)?;
         fit.spec = Some(self.clone());
@@ -1606,7 +1606,7 @@ epistat_core::spec! {
     /// let a: Vec<f64> = (0..n).map(|i| f64::from(u8::from(z[i] || i % 5 == 0))).collect();
     /// let y: Vec<f64> = (0..n).map(|i| 2.0 * a[i] + ((i * 7) % 3) as f64).collect();
     /// let data = Table::builder().col("y", &y).col("a", &a).col("z", &z).build()?;
-    /// let fit = WaldIv::new().outcome("y").exposure("a").instrument("z").fit(&data)?;
+    /// let fit = WaldIv::new().outcome("y").endogenous("a").instrument("z").fit(&data)?;
     /// assert!(fit.effect.is_some());
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
@@ -1626,8 +1626,9 @@ epistat_core::spec! {
         maybe {
             /// The column of the outcome: a number, or a bool or 0 and 1.
             outcome / get_outcome: String as into, r "formula";
-            /// The column of the exposure: a number, or a bool or 0 and 1.
-            exposure / get_exposure: String as into, r "formula";
+            /// The column of the endogenous exposure: a number, or a bool or
+            /// 0 and 1.
+            endogenous / get_endogenous: String as into, r "formula";
             /// The column of the binary instrument: a bool, or 0 and 1.
             instrument / get_instrument: String as into, r "formula";
             /// The column of the case weights and what they mean; frequency
@@ -1659,23 +1660,23 @@ impl WaldIv {
         counts: Option<&[u32]>,
     ) -> core::result::Result<WaldIvFit, FitError<WaldIvFit, Error>> {
         let outcome = required("outcome", self.outcome.as_deref())?;
-        let exposure = required("exposure", self.exposure.as_deref())?;
+        let endogenous = required("endogenous", self.endogenous.as_deref())?;
         let instrument = required("instrument", self.instrument.as_deref())?;
         let read = columns(
-            &[Some(outcome), Some(exposure), Some(instrument), self.cluster.as_deref()],
+            &[Some(outcome), Some(endogenous), Some(instrument), self.cluster.as_deref()],
             self.weights.as_ref(),
             &[],
         );
         let kept = Kept::of(data, &read, self.missing, counts)?;
         let table = kept.table(data);
         let y = outcome_column(table, outcome)?;
-        let a = outcome_column(table, exposure)?;
+        let a = outcome_column(table, endogenous)?;
         let z = binary(table, "instrument", instrument)?;
         let weights = WeightRole::read(table, self.weights.as_ref(), kept.counts(counts))?;
         let clusters = crate::bind::clusters(table, self.cluster.as_deref(), self.cluster_order)?;
         let input = WaldInput {
             outcome: y.values(),
-            exposure: a.values(),
+            endogenous: a.values(),
             instrument: z.values(),
             weight: weights.case_weights()?,
             cluster: clusters.as_ref().map(|c| c.codes().values()),
@@ -1887,7 +1888,7 @@ impl Tsri {
     /// [`Error::Invalid`] for a family other than Gaussian, binomial and
     /// Poisson; [`Error::Singular`] for instruments of deficient rank or a
     /// second stage whose information is singular; [`Error::Aliased`],
-    /// [`Error::NotConverged`] and [`Error::Fit`] for a second-stage fit that
+    /// [`Error::SearchFailed`] and [`Error::Fit`] for a second-stage fit that
     /// has an aliased column, does not converge or has an outcome outside the
     /// family's support.
     pub fn fit_data(&self, input: &IvInput<'_>) -> core::result::Result<TsriFit, FitError<TsriFit, Error>> {

@@ -4,6 +4,7 @@
 
 pub use epistat_core::PropensityRule;
 use epistat_core::OpenProbability;
+use epistat_inference::sandwich::SandwichType;
 use epistat_stats::weighted::ProbabilityBounds;
 
 use crate::error::{Error, Result};
@@ -21,6 +22,18 @@ pub(crate) fn trimming(rule: PropensityRule) -> Result<Option<ProbabilityBounds>
     match rule {
         PropensityRule::Trim { lower, upper } => bounds("trim", lower, upper).map(Some),
         _ => Ok(None),
+    }
+}
+
+/// The small-sample form `sandwich` names, for the covariances of the
+/// instrumental variable estimators. HC3 needs the leverage of each row and
+/// is refused.
+pub(crate) fn sandwich_form(sandwich: SandwichType) -> Result<SandwichType> {
+    match sandwich {
+        SandwichType::Hc3 => Err(Error::Unsupported {
+            what: "the HC3 form of the sandwich in an instrumental variable estimator",
+        }),
+        other => Ok(other),
     }
 }
 
@@ -52,7 +65,7 @@ pub enum PredictionRange {
     /// Refused: such a prediction is usually a log odds or a percent, not a
     /// probability.
     #[default]
-    Refuse,
+    Error,
     /// Moved to the nearer bound and counted.
     Clamp,
 }
