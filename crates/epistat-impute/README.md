@@ -2,6 +2,7 @@
 
 ```rust
 use epistat_glm::{Glm, Link};
+use epistat_impute::Dfcom;
 use epistat_impute::prelude::*;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {

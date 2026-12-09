@@ -24,8 +24,9 @@
 //! `mice::pool(with(imp, glm(admitted ~ bmi + age, family = binomial)))`:
 //!
 //! ```
-//! use epistat_impute::prelude::*;
 //! use epistat_glm::{Glm, Link};
+//! use epistat_impute::Dfcom;
+//! use epistat_impute::prelude::*;
 //!
 //! let n = 120;
 //! let age: Vec<f64> = (0..n).map(|i| 40.0 + f64::from(i % 30)).collect();
@@ -226,7 +227,8 @@ pub use epistat_inference::Error as InferenceError;
 pub use epistat_rng::Error as RngError;
 
 /// The names a first program needs: the specification and its choices, the
-/// result, the pooling and the pooled results.
+/// result and the pooling, with core's prelude. The pooled results and
+/// [`Dfcom`] are inference's, at the crate's root.
 ///
 /// ```
 /// use epistat_impute::prelude::*;
@@ -239,8 +241,8 @@ pub use epistat_rng::Error as RngError;
 /// ```
 pub mod prelude {
     pub use crate::{
-        Analysis, Dfcom, Impute, ImputeMethod, Imputed, MatchType, NelsonAalenTies, PassiveFn,
-        Pooled, PooledFit, PooledVector, VariableKind, VectorAnalysis, nelson_aalen,
+        Analysis, Impute, ImputeMethod, Imputed, MatchType, NelsonAalenTies, PassiveFn, PooledFit,
+        VariableKind, VectorAnalysis, nelson_aalen,
     };
     pub use epistat_core::prelude::*;
 }
