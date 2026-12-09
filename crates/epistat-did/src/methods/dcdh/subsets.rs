@@ -11,7 +11,7 @@ use crate::error::Error;
 
 use super::design::ranked_paths;
 use super::panel::prepare;
-use super::{DcdhFit, Dcdh, SwitchingPanel, counts, domain, estimate, validate};
+use super::{Dcdh, DcdhFit, SwitchingPanel, counts, domain, estimate, validate};
 
 /// The estimates for one level of [`dcdh_by`](crate::engine::dcdh_by).
 #[non_exhaustive]

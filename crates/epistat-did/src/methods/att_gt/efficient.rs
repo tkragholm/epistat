@@ -73,8 +73,8 @@ use super::pair_estimators::{build_pair_rows, missing_pair_cell};
 use super::preprocess::row_code;
 use super::rows::Rows;
 use super::{
-    AttGtSample, Attempt, BasePeriod, CellFit, Comparison, Config, EfficientBaseline,
-    DroppedBaseline, EfficientWeights, Output, SkipReason,
+    AttGtSample, Attempt, BasePeriod, CellFit, Comparison, Config, DroppedBaseline,
+    EfficientBaseline, EfficientWeights, Output, SkipReason,
 };
 use epistat_stats::sum::{compensated, lanes};
 

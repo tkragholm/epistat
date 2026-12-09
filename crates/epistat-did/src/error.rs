@@ -12,7 +12,9 @@
 
 use std::fmt;
 
-use epistat_core::{Classify, CoefficientError, Concept, FitError, InputError, Refusal, WeightKind};
+use epistat_core::{
+    Classify, CoefficientError, Concept, FitError, InputError, Refusal, WeightKind,
+};
 
 use crate::methods::att_gt::SkipReason;
 

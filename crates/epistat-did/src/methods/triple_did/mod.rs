@@ -34,14 +34,14 @@
 use epistat_core::{
     Acceptances, CodeOrder, Diagnostics, FitError, FitPolicy, Missing, Table, WeightKind, Weights,
 };
-use epistat_linalg::design::Terms;
 use epistat_core::{Bootstrap, CaseWeights, Estimate, Level};
 use epistat_inference::{Clusters, Influence};
+use epistat_linalg::design::Terms;
 
 use crate::error::Error;
-use crate::methods::bind::{Arms, BoundTwoPeriods, TwoPeriodRoles, required};
 use crate::inference::did_clusters::standard_error;
 use crate::inference::{estimate_from, normal_interval, standard_error_from_influence};
+use crate::methods::bind::{Arms, BoundTwoPeriods, TwoPeriodRoles, required};
 use crate::methods::drdid::panel::estimate_drdid_panel;
 use crate::methods::two_period::{NuisanceOptions, domain, row_influence};
 use crate::types::DrDidObservation;
@@ -49,7 +49,6 @@ use crate::types::DrDidObservation;
 pub(crate) mod data;
 
 pub(crate) use data::TripleDidData;
-
 
 epistat_core::spec! {
     /// The doubly robust triple difference of `triplediff::ddd` with two
@@ -218,9 +217,10 @@ fn estimate(data: &TripleDidData<'_>, options: &TripleDid) -> Result<TripleDidFi
             });
         }
     }
-    let config = options
-        .nuisance
-        .config(options.level, options.bootstrap, options.nuisance_policy)?;
+    let config =
+        options
+            .nuisance
+            .config(options.level, options.bootstrap, options.nuisance_policy)?;
     let n = data.len();
     let full_sample_n = crate::util::usize_to_f64(n);
 

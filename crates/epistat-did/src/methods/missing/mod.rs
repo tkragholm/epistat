@@ -181,8 +181,8 @@
 //!    Robins J. Double/debiased machine learning for treatment and structural
 //!    parameters. Econom J 2018;21(1):C1-68. doi:10.1111/ectj.12097
 
-mod fit;
 pub(crate) mod data;
+mod fit;
 
 pub(crate) use data::{MissingData, MissingPredictions};
 
@@ -190,13 +190,13 @@ use epistat_core::{
     Acceptances, CodeOrder, Diagnostics, Estimate, FitError, FitPolicy, InputError, Level, Missing,
     PropensityRule, Table, check,
 };
-use epistat_linalg::design::Terms;
 use epistat_inference::{ClusterRule, Influence, InfluenceScale, Keys};
+use epistat_linalg::design::Terms;
 
 use crate::error::Error;
-use crate::methods::bind::{Arms, BoundTwoPeriods, TwoPeriodRoles, required};
 use crate::inference::did_clusters::standard_error as clustered_standard_error;
 use crate::inference::{estimate_from, normal_interval, standard_error_from_influence};
+use crate::methods::bind::{Arms, BoundTwoPeriods, TwoPeriodRoles, required};
 
 /// The missing-at-random assumption for the pre-treatment outcome.
 #[non_exhaustive]
@@ -212,7 +212,6 @@ pub enum MissingAssumption {
     /// the post-treatment outcome.
     MarXY1,
 }
-
 
 /// The covariates of each nuisance model, as column indices into the
 /// covariates of [`MissingData`], which on a table are the columns of the
@@ -468,7 +467,6 @@ impl MissingDid {
     }
 }
 
-
 /// The nuisance predictions an estimate used, one per unit, out of fold when
 /// cross-fitted. The fields are those of [`MissingPredictions`].
 #[non_exhaustive]
@@ -528,7 +526,6 @@ pub struct MissingDidFit {
     /// How the fit was reached.
     pub(crate) diagnostics: Diagnostics,
 }
-
 
 /// The ATT of `data` with nuisance models fitted here.
 fn estimate(data: &MissingData<'_>, options: &MissingDid) -> Result<MissingDidFit, Error> {

@@ -389,7 +389,10 @@ impl Sunab {
     /// [`Error::NoTreatment`] for no indicator, [`Error::Periods`] for
     /// periods out of range, [`Error::Unsupported`] for repeated
     /// cross-sections and [`Error::Glm`] for the errors of the fit.
-    pub fn fit_data(&self, panel: &StaggeredPanel<'_>) -> Result<SunabFit, FitError<SunabFit, Error>> {
+    pub fn fit_data(
+        &self,
+        panel: &StaggeredPanel<'_>,
+    ) -> Result<SunabFit, FitError<SunabFit, Error>> {
         Ok(estimate(panel, self)?)
     }
 }

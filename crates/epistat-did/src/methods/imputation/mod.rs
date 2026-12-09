@@ -899,6 +899,8 @@ impl epistat_core::Estimator for Imputation {
             required(roles.id, "id").map_err(Error::from)?;
             BoundPanel::read_resampled(&roles, data, &names, counts)?
         };
-        bound.dropped.record(Ok(estimate(&bound.view()?, self, &bound.extra)?))
+        bound
+            .dropped
+            .record(Ok(estimate(&bound.view()?, self, &bound.extra)?))
     }
 }

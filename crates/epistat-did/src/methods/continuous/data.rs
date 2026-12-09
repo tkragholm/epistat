@@ -4,7 +4,6 @@ use epistat_core::{CaseWeights, InputError, check};
 
 use crate::error::Error;
 
-
 /// A validated sample of a continuous treatment, one unit per row.
 ///
 /// A unit with dose 0 is a control, a unit with a positive dose is treated,

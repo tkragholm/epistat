@@ -2,8 +2,8 @@
 //! and their average effects. See the [module](crate::etwfe) for the model, the
 //! effects and the covariances.
 
-use epistat_core::{Covariance, Vcov};
 use epistat_core::{Acceptances, Diagnostics, FitPolicy};
+use epistat_core::{Covariance, Vcov};
 use epistat_glm::rows::{Block, Rows};
 use epistat_glm::{Error as GlmError, Family, Glm, Link};
 use epistat_inference::sandwich;
@@ -11,8 +11,8 @@ use epistat_linalg::{MatRef, ROW_BLOCK};
 use rayon::prelude::*;
 
 use super::{
-    Etwfe, EtwfeCoefficient, EtwfeEffect, EtwfeFamily, EtwfeFit, EtwfeTerm,
-    Layout, effect_influence, unit_codes,
+    Etwfe, EtwfeCoefficient, EtwfeEffect, EtwfeFamily, EtwfeFit, EtwfeTerm, Layout,
+    effect_influence, unit_codes,
 };
 use crate::error::Error;
 use crate::methods::fe_output::TableSpec;
@@ -255,13 +255,15 @@ pub(super) fn fit(
         .tolerance(options.tolerance)
         .max_iterations(options.max_iterations)
         .policy(FitPolicy::strict().accept_non_convergence());
-    let fit = model.fit_rows(&design).map_err(|e| match GlmError::from(e) {
-        GlmError::Response { row, value } => glm_error(GlmError::Response {
-            row: design.rows.get(row).copied().unwrap_or(row),
-            value,
-        }),
-        other => glm_error(other),
-    })?;
+    let fit = model
+        .fit_rows(&design)
+        .map_err(|e| match GlmError::from(e) {
+            GlmError::Response { row, value } => glm_error(GlmError::Response {
+                row: design.rows.get(row).copied().unwrap_or(row),
+                value,
+            }),
+            other => glm_error(other),
+        })?;
     let kept: Vec<usize> = (0..k_all)
         .filter(|&j| fit.coefficients[j].is_some())
         .collect();

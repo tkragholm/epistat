@@ -268,30 +268,29 @@ pub use methods::continuous;
 pub use methods::continuous::ContDid;
 pub use methods::dcdh;
 pub use methods::dcdh::{
-    Dcdh, DcdhAverageTimePeriods, DcdhBootstrap, DcdhBootstrapTerm, DcdhDesign, DcdhEffectsEqual, DcdhFit,
-    DcdhHeterogeneity, DcdhPath, DcdhPathResult, DcdhSubgroup, DcdhSwitchDate,
+    Dcdh, DcdhAverageTimePeriods, DcdhBootstrap, DcdhBootstrapTerm, DcdhDesign, DcdhEffectsEqual,
+    DcdhFit, DcdhHeterogeneity, DcdhPath, DcdhPathResult, DcdhSubgroup, DcdhSwitchDate,
     DcdhSwitchDates, DcdhSwitchers, DcdhTerm,
 };
 pub use methods::did_cc;
 pub use methods::did_cc::DidCc;
 pub use methods::etwfe;
 pub use methods::etwfe::{
-    EtwfeCoefficient, EtwfeComparison, EtwfeEffect, EtwfeEffects, EtwfeFamily, Etwfe, EtwfeFit,
+    Etwfe, EtwfeCoefficient, EtwfeComparison, EtwfeEffect, EtwfeEffects, EtwfeFamily, EtwfeFit,
     EtwfeTerm, EtwfeType,
 };
 pub use methods::imputation;
 pub use methods::imputation::{
-    Imputation, ImputationEffect, ImputationFit, ImputationPretrends,
-    ImputationTerm, PretrendTerm, Pretrends,
+    Imputation, ImputationEffect, ImputationFit, ImputationPretrends, ImputationTerm, PretrendTerm,
+    Pretrends,
 };
 pub use methods::missing;
 pub use methods::missing::{
-    MissingAssumption, MissingDid, MissingDidFit, MissingNuisance, NestedOutcome,
-    NuisanceModels,
+    MissingAssumption, MissingDid, MissingDidFit, MissingNuisance, NestedOutcome, NuisanceModels,
 };
 pub use methods::sunab;
 pub use methods::sunab::{
-    SunabAggregate, SunabBins, SunabCell, SunabComparison, Sunab, SunabFit, SunabReference,
+    Sunab, SunabAggregate, SunabBins, SunabCell, SunabComparison, SunabFit, SunabReference,
     SunabTerm,
 };
 pub use methods::synthdid;
@@ -315,7 +314,9 @@ pub use methods::two_stage::{TwoStage, TwoStageFit, TwoStageForm, TwoStageTerm};
 /// The views and functions follow the crate's version but are not part of
 /// its front page.
 pub mod engine {
-    pub use crate::inference::did_clusters::{did_cluster_sums, did_covariance, did_standard_error};
+    pub use crate::inference::did_clusters::{
+        did_cluster_sums, did_covariance, did_standard_error,
+    };
     pub use crate::methods::cohort::from_r as cohort_from_r;
     pub use crate::methods::continuous::data::{ContinuousData, ContinuousDataBuilder};
     pub use crate::methods::dcdh::data::{SwitchingPanel, SwitchingPanelBuilder};
@@ -325,7 +326,9 @@ pub mod engine {
     pub use crate::methods::missing::data::{
         CrossFitFolds, MissingData, MissingDataBuilder, MissingPredictions, cross_fit_folds,
     };
-    pub use crate::methods::staggered::{StaggeredPanel, StaggeredPanelBuilder, StaggeredPanelData};
+    pub use crate::methods::staggered::{
+        StaggeredPanel, StaggeredPanelBuilder, StaggeredPanelData,
+    };
     pub use crate::methods::triple_did::data::{TripleDidData, TripleDidDataBuilder};
     pub use crate::methods::two_period::data::{
         Design as TwoPeriodDesign, TwoPeriodData, TwoPeriodDataBuilder, two_by_two,
@@ -359,6 +362,7 @@ pub use epistat_stats::Error as StatsError;
 /// assert!(spec.get_id().is_some());
 /// ```
 pub mod prelude {
+    pub use crate::Folds;
     pub use crate::att_gt::{
         self, Aggregation, AggteType, AttGt, Band, BasePeriod, CellEstimator, CellWeights,
         Comparison, PoorOverlap, SmallNeverTreated,
@@ -371,10 +375,9 @@ pub mod prelude {
     };
     pub use crate::{
         Bacon, Dcdh, Etwfe, Imputation, MissingDid, Sunab, SynthDid, Twfe, TwfeForm, TwoStage,
-        TwoStageForm, bacon, continuous, dcdh, did_cc, etwfe, imputation, missing, sunab,
-        synthdid, triple_did, twfe, two_period, two_stage,
+        TwoStageForm, bacon, continuous, dcdh, did_cc, etwfe, imputation, missing, sunab, synthdid,
+        triple_did, twfe, two_period, two_stage,
     };
-    pub use crate::Folds;
     pub use epistat_core::prelude::*;
 }
 

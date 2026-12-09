@@ -135,7 +135,11 @@ pub(super) fn estimate_staggered(
         .iter()
         .map(|c| {
             let trace = &c.fit.trace;
-            trace.lambda.len().max(trace.omega.len()).max(trace.joint.len())
+            trace
+                .lambda
+                .len()
+                .max(trace.omega.len())
+                .max(trace.joint.len())
         })
         .max()
         .unwrap_or(0);

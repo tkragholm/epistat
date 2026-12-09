@@ -8,7 +8,6 @@ use epistat_linalg::MatRef;
 use super::fit;
 use crate::error::Error;
 
-
 /// A validated sample of units, one entry per unit: the treatment, both
 /// outcomes, and optionally covariates and clusters.
 ///

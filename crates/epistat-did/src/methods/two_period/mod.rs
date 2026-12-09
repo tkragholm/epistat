@@ -90,12 +90,14 @@ pub(crate) mod nuisance;
 
 pub(crate) use data::{Design, TwoPeriodData};
 
-use epistat_core::{Acceptances, CaseWeights, CodeOrder, Diagnostics, FitError, Missing, Table, WeightKind, Weights};
-use epistat_linalg::design::Terms;
+use epistat_core::{
+    Acceptances, CaseWeights, CodeOrder, Diagnostics, FitError, Missing, Table, WeightKind, Weights,
+};
 use epistat_core::{
     Bootstrap, Estimate, FitPolicy, InputError, Level, OpenProbability, PropensityRule, check,
 };
 use epistat_inference::{ClusterRule, Clusters, Influence, InfluenceScale, Keys};
+use epistat_linalg::design::Terms;
 
 use crate::error::Error;
 use crate::inference::did_clusters::standard_error;
@@ -144,7 +146,11 @@ fn clip(rule: PropensityRule) -> Result<f64, Error> {
         PropensityRule::Truncate { lower, upper } => {
             let (lower, upper) = (lower.value(), upper.value());
             if !(lower < 0.5 && upper > 0.5) {
-                return Err(domain("propensity truncation", lower, "lower < 0.5 < upper"));
+                return Err(domain(
+                    "propensity truncation",
+                    lower,
+                    "lower < 0.5 < upper",
+                ));
             }
             if upper.to_bits() != (1.0 - lower).to_bits() {
                 return Err(Error::Unsupported {
@@ -540,7 +546,9 @@ fn panel(
         TwoPeriodEstimator::InverseProbabilityWeighting => {
             drdid::ipw_or::estimate_ipw_did_panel_flat(input, config)
         }
-        TwoPeriodEstimator::OutcomeRegression => drdid::ipw_or::estimate_or_did_panel_flat(input, config),
+        TwoPeriodEstimator::OutcomeRegression => {
+            drdid::ipw_or::estimate_or_did_panel_flat(input, config)
+        }
         TwoPeriodEstimator::Improved => {
             let rows: Vec<DrDidObservation> = (0..data.len())
                 .map(|i| DrDidObservation {

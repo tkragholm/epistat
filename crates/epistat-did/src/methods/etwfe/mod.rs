@@ -164,7 +164,9 @@
 
 mod glm;
 
-use epistat_core::{Acceptances, Diagnostics, FitError, FitPolicy, InputError, Table, Vcov, WeightKind};
+use epistat_core::{
+    Acceptances, Diagnostics, FitError, FitPolicy, InputError, Table, Vcov, WeightKind,
+};
 use std::collections::BTreeSet;
 
 use epistat_core::{Covariance, Estimate, Level};
@@ -452,7 +454,10 @@ impl Etwfe {
     /// and for repeated cross-sections, and [`Error::Glm`] for the errors of
     /// the fit, among them [`epistat_glm::Error::Response`] for a response
     /// outside the family's support (its row that of the input row).
-    pub fn fit_data(&self, panel: &StaggeredPanel<'_>) -> Result<EtwfeFit, FitError<EtwfeFit, Error>> {
+    pub fn fit_data(
+        &self,
+        panel: &StaggeredPanel<'_>,
+    ) -> Result<EtwfeFit, FitError<EtwfeFit, Error>> {
         let fit = estimate(panel, self)?;
         FitError::check(fit, ORIGIN)
     }

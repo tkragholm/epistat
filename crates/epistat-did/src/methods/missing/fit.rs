@@ -3,8 +3,8 @@
 //! squares by the normal equations, fitted on a subset of the units and
 //! predicting for another.
 
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use epistat_linalg::cholesky::{Pivot, cholesky_lower};
 use epistat_linalg::small::cholesky_solve;
@@ -16,8 +16,7 @@ use rayon::prelude::*;
 use epistat_core::{InputError, NonConvergence};
 
 use super::{
-    MissingAssumption, MissingData, MissingNuisance, MissingDid, NestedOutcome,
-    compensated_sum,
+    MissingAssumption, MissingData, MissingDid, MissingNuisance, NestedOutcome, compensated_sum,
 };
 use crate::error::Error;
 

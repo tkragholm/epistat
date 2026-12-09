@@ -308,7 +308,10 @@ impl AsRef<Test> for DidCcTest {
 
 impl fmt::Display for DidCcTest {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        writeln!(f, "Hausman test of stationarity under compositional changes")?;
+        writeln!(
+            f,
+            "Hausman test of stationarity under compositional changes"
+        )?;
         writeln!(
             f,
             "Stationary minus composition-robust ATT: {} (se {})",
@@ -490,9 +493,11 @@ fn prepare(
         .into());
     }
     let config = DidCcConfig {
-        drdid: options
-            .nuisance
-            .config(options.level, options.bootstrap, options.nuisance_policy)?,
+        drdid: options.nuisance.config(
+            options.level,
+            options.bootstrap,
+            options.nuisance_policy,
+        )?,
         bootstrap_confidence_intervals: options.bootstrap.is_some(),
         cross_fit_folds: options.folds.map_or(1, |cross| cross.count),
         cross_fit_seed: options.folds.map_or(0, |cross| cross.seed.value()),

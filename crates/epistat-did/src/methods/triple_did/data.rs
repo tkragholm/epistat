@@ -6,7 +6,6 @@ use epistat_linalg::MatRef;
 use crate::error::Error;
 use crate::methods::two_period::domain;
 
-
 /// A validated triple-difference sample, one unit per row.
 ///
 /// [`TripleDidData::builder`] takes the treated group, the partition and the outcome

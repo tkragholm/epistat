@@ -7,7 +7,7 @@ use rayon::prelude::*;
 use epistat_core::{Bootstrap, Estimate};
 use epistat_rng::{replicate_seed, resample_counts};
 
-use super::{DcdhFit, Dcdh, SwitchingPanel, analytic, normal_estimate, z_of};
+use super::{Dcdh, DcdhFit, SwitchingPanel, analytic, normal_estimate, z_of};
 use epistat_stats::sum::lanes;
 
 /// One estimate with its bootstrap standard error.

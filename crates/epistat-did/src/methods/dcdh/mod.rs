@@ -235,7 +235,9 @@ pub use self::design::{DcdhDesign, DcdhPath, DcdhSwitchDate, DcdhSwitchDates};
 pub use self::het::DcdhHeterogeneity;
 pub use self::subsets::{DcdhPathResult, DcdhSubgroup};
 
-use epistat_core::{Acceptances, CodeOrder, Diagnostics, Estimator, FitError, Missing, Table, Weights};
+use epistat_core::{
+    Acceptances, CodeOrder, Diagnostics, Estimator, FitError, Missing, Table, Weights,
+};
 use epistat_core::{Bootstrap, Covariance, Estimate, InputError, Interval, Level};
 use epistat_inference::{ClusterRule, Influence, InfluenceScale, Keys};
 use epistat_linalg::Mat;
@@ -714,12 +716,7 @@ fn estimable(switchers: DcdhSwitchers, n1: f64, n0: f64) -> bool {
     }
 }
 
-fn combine(
-    panel: &Panel,
-    plus: Option<&Terms>,
-    minus: Option<&Terms>,
-    options: &Dcdh,
-) -> Combined {
+fn combine(panel: &Panel, plus: Option<&Terms>, minus: Option<&Terms>, options: &Dcdh) -> Combined {
     let gn = panel.n_grid_groups();
     let cells = gn * panel.nt;
     let (n1, n0) = (n_of(plus), n_of(minus));

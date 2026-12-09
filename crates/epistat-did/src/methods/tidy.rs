@@ -55,14 +55,14 @@ use crate::error::Error;
 use crate::inference::did_variance;
 use crate::methods::att_gt::{Aggte, AggteType, AttGtFit};
 use crate::methods::bacon::BaconDecomposition;
-use crate::methods::dcdh::DcdhFit;
 use crate::methods::continuous::ContDidFit;
+use crate::methods::dcdh::DcdhFit;
 use crate::methods::did_cc::DidCcFit;
-use crate::methods::missing::MissingDidFit;
 use crate::methods::etwfe::{EtwfeFit, EtwfeTerm};
 use crate::methods::fe_output::relative_period_name;
 use crate::methods::fitted::display;
 use crate::methods::imputation::{ImputationFit, ImputationTerm};
+use crate::methods::missing::MissingDidFit;
 use crate::methods::sunab::SunabFit;
 use crate::methods::synthdid::{StaggeredSynthDidFit, SynthDidFit};
 use crate::methods::triple_did::TripleDidFit;
@@ -695,7 +695,8 @@ impl Fitted for StaggeredSynthDidFit {
     }
 
     fn glance(&self) -> Glance {
-        let units = self.controls.len() + self.cohorts.iter().map(|c| c.treated.len()).sum::<usize>();
+        let units =
+            self.controls.len() + self.cohorts.iter().map(|c| c.treated.len()).sum::<usize>();
         Glance::new(units, units)
     }
 
@@ -825,12 +826,18 @@ macro_rules! att_fit {
     };
 }
 
-att_fit!(TwoPeriodFit, "att", "Two-period difference-in-differences", |fit| fit
-    .n_treated
-    + fit.n_control);
-att_fit!(TripleDidFit, "att", "Triple difference-in-differences", |fit| fit
-    .influence
-    .n_units());
+att_fit!(
+    TwoPeriodFit,
+    "att",
+    "Two-period difference-in-differences",
+    |fit| fit.n_treated + fit.n_control
+);
+att_fit!(
+    TripleDidFit,
+    "att",
+    "Triple difference-in-differences",
+    |fit| fit.influence.n_units()
+);
 att_fit!(
     DidCcFit,
     "att",
@@ -843,9 +850,12 @@ att_fit!(
     "Difference-in-differences with the pre-treatment outcome missing at random",
     |fit| fit.n_treated + fit.n_control
 );
-att_fit!(ContDidFit, "acrt", "Average causal response on the treated", |fit| fit
-    .n_treated
-    + fit.n_control);
+att_fit!(
+    ContDidFit,
+    "acrt",
+    "Average causal response on the treated",
+    |fit| fit.n_treated + fit.n_control
+);
 
 #[cfg(test)]
 mod tests {

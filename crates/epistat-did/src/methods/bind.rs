@@ -488,7 +488,13 @@ impl BoundPanel {
         extra: &[&str],
         counts: &[u32],
     ) -> Result<Self, Error> {
-        let kept = Kept::rows(table, &roles.null_free(extra), roles.missing, Some(counts), None)?;
+        let kept = Kept::rows(
+            table,
+            &roles.null_free(extra),
+            roles.missing,
+            Some(counts),
+            None,
+        )?;
         let mut bound = Self::read_rows(roles, kept.table(table), extra)?;
         bound.dropped = kept.dropped();
         bound.resampled(kept.counts(counts))?.sorted()

@@ -50,8 +50,8 @@
 //!    with a continuous treatment. NBER Working Paper 32117, 2024; R package
 //!    `contdid`.
 
-mod sieve;
 pub(crate) mod data;
+mod sieve;
 
 pub(crate) use data::ContinuousData;
 
@@ -63,8 +63,8 @@ use epistat_inference::Influence;
 use epistat_linalg::basis::{BSpline, Basis, Polynomial};
 
 use crate::error::Error;
-use crate::methods::bind::{Arms, BoundTwoPeriods, TwoPeriodRoles, required};
 use crate::inference::{estimate_from, normal_interval};
+use crate::methods::bind::{Arms, BoundTwoPeriods, TwoPeriodRoles, required};
 use crate::methods::two_period::row_influence;
 
 /// The basis of the sieve in the dose.
@@ -169,7 +169,6 @@ impl BasisSpec {
     }
 }
 
-
 epistat_core::spec! {
     /// The average causal response on the treated of a continuous
     /// treatment, as `contdid` estimates it with two periods.
@@ -247,7 +246,10 @@ impl ContDid {
     }
 
     /// The ACRT of a bound sample.
-    fn fit_bound(&self, bound: &BoundTwoPeriods) -> Result<ContDidFit, FitError<ContDidFit, Error>> {
+    fn fit_bound(
+        &self,
+        bound: &BoundTwoPeriods,
+    ) -> Result<ContDidFit, FitError<ContDidFit, Error>> {
         let change = bound.changes();
         let mut builder = ContinuousData::builder(&bound.first, &change);
         if let Some(weights) = &bound.weights {

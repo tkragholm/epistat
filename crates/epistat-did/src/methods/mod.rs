@@ -192,8 +192,11 @@ macro_rules! two_period_estimator {
                 data: &epistat_core::Table<'_>,
                 counts: &[u32],
             ) -> Result<$fit, epistat_core::FitError<$fit, $crate::error::Error>> {
-                let bound =
-                    $crate::methods::bind::BoundTwoPeriods::read_resampled(&self.roles()?, data, counts)?;
+                let bound = $crate::methods::bind::BoundTwoPeriods::read_resampled(
+                    &self.roles()?,
+                    data,
+                    counts,
+                )?;
                 bound.dropped.record(self.fit_bound(&bound))
             }
         }
@@ -201,8 +204,8 @@ macro_rules! two_period_estimator {
 }
 
 pub mod att_gt;
-pub(crate) mod bind;
 pub mod bacon;
+pub(crate) mod bind;
 pub mod cohort;
 pub mod continuous;
 pub mod dcdh;

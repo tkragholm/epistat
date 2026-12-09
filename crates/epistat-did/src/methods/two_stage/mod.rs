@@ -214,7 +214,10 @@ impl TwoStage {
     /// period that is not negative, [`Error::Periods`] for periods out of
     /// range, [`Error::Unsupported`] for repeated cross-sections, and
     /// [`Error::Glm`] for the errors of the first stage.
-    pub fn fit_data(&self, panel: &StaggeredPanel<'_>) -> Result<TwoStageFit, FitError<TwoStageFit, Error>> {
+    pub fn fit_data(
+        &self,
+        panel: &StaggeredPanel<'_>,
+    ) -> Result<TwoStageFit, FitError<TwoStageFit, Error>> {
         Ok(estimate(panel, self)?)
     }
 }

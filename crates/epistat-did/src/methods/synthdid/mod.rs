@@ -389,7 +389,9 @@ impl SynthDid {
         table: &Table<'_>,
     ) -> Result<StaggeredSynthDidFit, FitError<StaggeredSynthDidFit, Error>> {
         let bound = self.bind(table)?;
-        bound.dropped.record(self.fit_staggered_data(&bound.view()?))
+        bound
+            .dropped
+            .record(self.fit_staggered_data(&bound.view()?))
     }
 
     /// The cohort-by-cohort estimate described in the module documentation,
@@ -728,15 +730,15 @@ fn estimate(panel: &StaggeredPanel<'_>, options: &SynthDid) -> Result<SynthDidFi
     Ok(SynthDidFit {
         level,
         diagnostics: Diagnostics::new(Acceptances::none().with_policy(options.policy))
-        .with_convergence(
-            fitted.converged,
-            fitted
-                .trace
-                .lambda
-                .len()
-                .max(fitted.trace.omega.len())
-                .max(fitted.trace.joint.len()),
-        ),
+            .with_convergence(
+                fitted.converged,
+                fitted
+                    .trace
+                    .lambda
+                    .len()
+                    .max(fitted.trace.omega.len())
+                    .max(fitted.trace.joint.len()),
+            ),
         estimate: with_se(fitted.estimate, se, level),
         effect_curve: fitted
             .curve

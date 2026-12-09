@@ -10,7 +10,7 @@
 
 use super::core::DirectionTerms;
 use super::panel::Panel;
-use super::{DcdhAverageTimePeriods, Dcdh, DcdhSwitchers, DcdhTerm};
+use super::{Dcdh, DcdhAverageTimePeriods, DcdhSwitchers, DcdhTerm};
 
 /// `normalized_weights`: the weight of lag `k` in normalised effect `l` is
 ///

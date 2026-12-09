@@ -166,7 +166,10 @@ impl Twfe {
     /// [`Error::Periods`] for periods that span more than 2^32 values,
     /// [`Error::Unsupported`] for repeated cross-sections and
     /// [`Error::Glm`] for the errors of the fit.
-    pub fn fit_data(&self, panel: &StaggeredPanel<'_>) -> Result<TwfeFit, FitError<TwfeFit, Error>> {
+    pub fn fit_data(
+        &self,
+        panel: &StaggeredPanel<'_>,
+    ) -> Result<TwfeFit, FitError<TwfeFit, Error>> {
         Ok(estimate(panel, self)?)
     }
 }

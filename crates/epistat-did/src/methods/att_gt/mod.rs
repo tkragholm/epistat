@@ -106,9 +106,7 @@ mod rows;
 mod tests;
 
 pub use crate::methods::two_period::{NuisanceOptions, RepeatedCrossSection};
-pub use aggte::{
-    Aggregation, Aggte, AggteOverall, AggtePoint, AggteType, Band, CellWeights,
-};
+pub use aggte::{Aggregation, Aggte, AggteOverall, AggtePoint, AggteType, Band, CellWeights};
 pub use bands::{AttGtBand, AttGtBands};
 pub use pretest::PretrendWald;
 
@@ -418,7 +416,6 @@ impl AttGt {
     pub fn efficient() -> Self {
         Self::new(Comparison::NeverTreated).estimator(CellEstimator::Efficient)
     }
-
 }
 
 /// Why the two-period fit of a cell failed.
@@ -1024,7 +1021,9 @@ impl AttGt {
                     CellEstimator::InverseProbabilityWeighting => {
                         pair_estimators::Estimator::InverseProbabilityWeighting
                     }
-                    CellEstimator::OutcomeRegression => pair_estimators::Estimator::OutcomeRegression,
+                    CellEstimator::OutcomeRegression => {
+                        pair_estimators::Estimator::OutcomeRegression
+                    }
                     _ => pair_estimators::Estimator::DoublyRobust,
                 };
                 pair_estimators::estimate(&rows, config, estimator)?
