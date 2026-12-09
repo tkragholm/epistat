@@ -3,14 +3,15 @@
 //!
 //! # Algorithm
 //!
-//! Let `X` have `n` rows and `p` columns. The rows are cut into blocks of
+//! Let $X$ have $n$ rows and $p$ columns. The rows are cut into blocks of
 //! [`ROW_BLOCK`] = 4096, the last one shorter. Each product is a sum over
-//! rows, so it splits into one partial per block:
+//! rows, so it splits into one partial per block $b$:
 //!
-//! ```text
-//! X' W X = sum over blocks b of  X_b' W_b X_b
-//! X' v   = sum over blocks b of  X_b' v_b
-//! ```
+//! $$
+//! X^\top W X = \sum_b X_b^\top W_b X_b,
+//! \qquad
+//! X^\top v = \sum_b X_b^\top v_b.
+//! $$
 //!
 //! The partials are computed in parallel, one task per block, each with
 //! sequential faer kernels. They are then added to a zero matrix in block
@@ -33,20 +34,20 @@
 //!
 //! [`row_scaled_gram`] computes
 //!
-//! ```text
-//! G = sum_i s_i^2 x_i x_i'
-//! ```
+//! $$
+//! G = \sum_{i=1}^{n} s_i^2 x_i x_i^\top,
+//! $$
 //!
-//! where `x_i` is row `i` of `X` as a column and `s_i` is the scale of the
-//! row. Each block scales its rows by `s_i` to give `S_b` and adds `S_b' S_b`
-//! through a rank-k update of the lower triangle only. After the blocks are
+//! where $x_i$ is row $i$ of $X$ as a column and $s_i$ is the scale of the
+//! row. Each block scales its rows by $s_i$ to give $S_b$ and adds $S_b^\top S_b$
+//! through a rank-$k$ update of the lower triangle only. After the blocks are
 //! added, the lower triangle is copied to the upper. The result is therefore
 //! exactly symmetric, entry for entry, as the Cholesky and Bunch-Kaufman
 //! factorisations of [`crate::Factor`] assume \[1\].
 //!
 //! # Weights
 //!
-//! [`weighted_gram`] uses `s_i = sqrt(w_i)`. [`weighted_xtz`] forms `w_i z_i`
+//! [`weighted_gram`] uses $s_i = \sqrt{w_i}$. [`weighted_xtz`] forms $w_i z_i$
 //! and calls [`xtv`]. Both, and [`independent_columns`], refuse a weight that is
 //! negative, infinite or NaN with [`Error::Input`], so the Gram matrix
 //! and the right-hand side of the normal equations always describe the same
@@ -72,25 +73,30 @@ use rayon::prelude::*;
 /// the last bits of every product below.
 pub const ROW_BLOCK: usize = 4096;
 
-/// `X'X`, exactly symmetric: [`row_scaled_gram`] with every scale 1, the same
+/// $X^\top X$, exactly symmetric: [`row_scaled_gram`] with every scale 1, the same
 /// blocks and the same bits.
 #[must_use]
 pub fn gram(x: MatRef<'_, f64>) -> Mat<f64> {
     row_scaled_gram(x, |_| 1.0)
 }
 
-/// `A Σ A'` for `a` of `m x p` and a symmetric `sigma` of `p x p`, exactly
-/// symmetric: the congruence of a covariance, the covariance of `A θ` when
-/// `Σ` is that of `θ`.
+/// $A \Sigma A^\top$ for $A$ = `a` of $m \times p$ and a symmetric
+/// $\Sigma$ = `sigma` of $p \times p$, exactly symmetric: the congruence of a
+/// covariance, the covariance of $A \theta$ when $\Sigma$ is that of $\theta$.
 ///
-/// `T = A Σ` is formed entry by entry with the sum over `k` in increasing
-/// order, then `(A Σ A')_ij = sum_k T_ik a_jk` for `j <= i` in the same
-/// order, and the upper triangle is copied from the lower. No fused
+/// $T = A \Sigma$ is formed entry by entry with the sum over $k$ in increasing
+/// order, then
+///
+/// $$
+/// (A \Sigma A^\top)_ {ij} = \sum_{k} t_{ik} a_{jk}, \qquad j \le i,
+/// $$
+///
+/// in the same order, and the upper triangle is copied from the lower. No fused
 /// multiply-add and no blocking, so the bits do not depend on faer's kernels.
 ///
 /// # Errors
 ///
-/// [`Error::Input`] when `sigma` is not `p x p`.
+/// [`Error::Input`] when `sigma` is not $p \times p$.
 pub fn congruence(a: MatRef<'_, f64>, sigma: MatRef<'_, f64>) -> Result<Mat<f64>, Error> {
     let (m, p) = (a.nrows(), a.ncols());
     check_length("rows of sigma", sigma.nrows(), p)?;
@@ -119,11 +125,11 @@ pub fn congruence(a: MatRef<'_, f64>, sigma: MatRef<'_, f64>) -> Result<Mat<f64>
     Ok(out)
 }
 
-/// `sum_i s_i^2 x_i x_i'` over the rows `x_i` of `x` with `s_i = scale(i)`,
-/// exactly symmetric.
+/// $\sum_i s_i^2 x_i x_i^\top$ over the rows $x_i$ of `x` with $s_i$ =
+/// `scale(i)`, exactly symmetric.
 ///
-/// Each block forms its rows scaled by `s_i` and adds their cross-product
-/// through a rank-k update of the lower triangle, which is then mirrored.
+/// Each block forms its rows scaled by $s_i$ and adds their cross-product
+/// through a rank-$k$ update of the lower triangle, which is then mirrored.
 #[must_use]
 pub fn row_scaled_gram(x: MatRef<'_, f64>, scale: impl Fn(usize) -> f64 + Sync) -> Mat<f64> {
     let p = x.ncols();
@@ -135,8 +141,8 @@ pub fn row_scaled_gram(x: MatRef<'_, f64>, scale: impl Fn(usize) -> f64 + Sync) 
     gram
 }
 
-/// Writes the lower triangle of `sum_i s_i^2 x_i x_i'` over the rows of `x`
-/// into `out`, with `s_i = factors[i]`: the term of one block of
+/// Writes the lower triangle of $\sum_i s_i^2 x_i x_i^\top$ over the rows of `x`
+/// into `out`, with $s_i$ = `factors[i]`: the term of one block of
 /// [`row_scaled_gram`].
 fn scaled_gram_into(x: MatRef<'_, f64>, factors: &[f64], out: MatMut<'_, f64>) {
     let p = x.ncols();
@@ -169,8 +175,8 @@ fn mirror_lower(gram: &mut Mat<f64>) {
 }
 
 /// The term of one block of rows of [`row_scaled_gram`]: the lower triangle
-/// of `sum_i s_i^2 x_i x_i'` over the rows of `x`, which are the rows of the
-/// block, with `s_i = factors[i]`, and zeros above it. Added in block order
+/// of $\sum_i s_i^2 x_i x_i^\top$ over the rows of `x`, which are the rows of the
+/// block, with $s_i$ = `factors[i]`, and zeros above it. Added in block order
 /// by [`BlockSum`] and mirrored by [`BlockSum::finish_symmetric`], the terms of
 /// the blocks of [`ROW_BLOCK`] rows of a design give [`row_scaled_gram`] of it
 /// bit for bit, for rows formed block by block instead of held in full.
@@ -186,7 +192,7 @@ pub fn block_scaled_gram(x: MatRef<'_, f64>, factors: &[f64]) -> Mat<f64> {
     out
 }
 
-/// The term of one block of rows of [`xtv`]: `X_b' v_b` for the rows `x` of
+/// The term of one block of rows of [`xtv`]: $X_b^\top v_b$ for the rows `x` of
 /// the block and their values `v`. Added in block order by [`BlockSum`], the
 /// terms of the blocks of [`ROW_BLOCK`] rows give [`xtv`] bit for bit.
 ///
@@ -223,7 +229,7 @@ pub struct BlockSum {
 }
 
 impl BlockSum {
-    /// The sum of the `rows x cols` terms of the blocks of `n` rows.
+    /// The sum of the terms of `rows` by `cols` of the blocks of `n` rows.
     #[must_use]
     pub fn new(n: usize, rows: usize, cols: usize) -> Self {
         Self {
@@ -270,7 +276,7 @@ impl BlockSum {
     }
 }
 
-/// `X' W X` for the diagonal `W` of `weights`.
+/// $X^\top W X$ for the diagonal $W$ of `weights`.
 ///
 /// # Errors
 ///
@@ -282,7 +288,7 @@ pub fn weighted_gram(x: MatRef<'_, f64>, weights: &[f64]) -> Result<Mat<f64>, Er
     Ok(row_scaled_gram(x, |i| weights[i].sqrt()))
 }
 
-/// `X' v` as a `p x 1` column.
+/// $X^\top v$ as a $p \times 1$ column.
 ///
 /// # Panics
 ///
@@ -295,7 +301,7 @@ pub fn xtv(x: MatRef<'_, f64>, v: &[f64]) -> Mat<f64> {
     })
 }
 
-/// `X' W z` for the diagonal `W` of `weights`.
+/// $X^\top W z$ for the diagonal $W$ of `weights`.
 ///
 /// # Errors
 ///
@@ -310,7 +316,7 @@ pub fn weighted_xtz(x: MatRef<'_, f64>, weights: &[f64], z: &[f64]) -> Result<Ma
     Ok(xtv(x, &weighted))
 }
 
-/// `out <- X beta` for a `p x 1` column `beta`, block by block.
+/// Writes $X \beta$ to `out` for a $p \times 1$ column $\beta$ = `beta`, block by block.
 ///
 /// # Panics
 ///
@@ -340,7 +346,7 @@ pub fn matvec_into(out: &mut [f64], x: MatRef<'_, f64>, beta: MatRef<'_, f64>) {
     out.chunks_mut(ROW_BLOCK).enumerate().for_each(product);
 }
 
-/// The sum over blocks of `n` rows of the `rows x cols` partials that
+/// The sum over blocks of `n` rows of the partials of `rows` by `cols` that
 /// `block_term` writes, added in block order. Blocks run in parallel with the `parallel` feature.
 fn sum_over_row_blocks<F>(n: usize, rows: usize, cols: usize, block_term: F) -> Mat<f64>
 where
