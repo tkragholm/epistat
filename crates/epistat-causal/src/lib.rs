@@ -283,7 +283,16 @@ pub mod prelude {
     pub use crate::gformula::{self, GFormula, GFormulaOptions, PersonPeriods};
     pub use crate::ipw::{self, Ipw, IpwFit};
     pub use crate::positivity::{self, CellInput, OverlapInput, OverlapOptions};
-    pub use crate::tmle::survival::{SurvivalGlmInput, SurvivalInput, SurvivalOptions};
+    pub use crate::gps::{self, Gps, GpsEstimand, GpsWeights};
+    pub use crate::iv::{self, Tsri, TwoSls, WaldIv};
+    pub use crate::mediation::{
+        self, ExposureLevels, MediateInterventional, MediateRegression, MediateWeighting,
+        MediationModels,
+    };
+    pub use crate::msm::{self, MsmOutcome, MsmWeights};
+    pub use crate::snm::{self, GEstimation, StageTerms};
+    pub use crate::tmle::survival::{SurvivalTmleGlm, TmleSurvival};
+    pub use crate::weak_iv::{self, AndersonRubin, Clr};
     pub use crate::tmle::{self, Tmle, TmleFit};
     pub use crate::{
         Bootstrap, CaseWeights, ClusterRule, Clusters, Contrast, Estimand, Estimate, Influence,

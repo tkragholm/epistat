@@ -23,6 +23,8 @@
 //! | [`GestInput`], [`GestStage`] | [`GEstimation::fit_data`](crate::snm::GEstimation::fit_data) |
 //! | [`PeriodInput`] | [`MsmWeights::fit_data`](crate::msm::MsmWeights::fit_data) |
 //! | [`MsmInput`] | [`MsmOutcome::fit_data`](crate::msm::MsmOutcome::fit_data) |
+//! | [`SurvivalGlmInput`], [`IntervalDesign`] | [`TmleSurvival::fit_data`](crate::tmle::survival::TmleSurvival::fit_data) |
+//! | [`SurvivalInput`] | [`TmleSurvival::fit_predictions`](crate::tmle::survival::TmleSurvival::fit_predictions) |
 //!
 //! Each view is checked when it is fitted. The engine has no promise beyond
 //! that of the crate's version.
@@ -35,3 +37,4 @@ pub use crate::iv::{IvInput, WaldInput};
 pub use crate::mediation::{InterventionalInput, MediationInput};
 pub use crate::snm::{GestInput, GestStage};
 pub use crate::msm::{MsmInput, PeriodInput};
+pub use crate::tmle::survival::{IntervalDesign, IntervalFill, SurvivalGlmInput, SurvivalInput};

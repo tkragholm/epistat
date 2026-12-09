@@ -17,7 +17,7 @@
 //! H_k(a, x)   = -S(t | a, x) / ( S(k | a, x) max(g_a(x) G(k - 1 | a, x), b) )
 //! ```
 //!
-//! for `k <= t`, with `b` the bound of [`SurvivalOptions::propensity_bound`]. The
+//! for `k <= t`, with `b` the bound of [`TmleSurvival::propensity_bound`]. The
 //! efficient influence function of the survival `S_a(t) = E[S(t | a, X)]` is
 //!
 //! ```text
@@ -79,16 +79,16 @@
 //! follow-up of 0 intervals, an arm without persons of positive weight, a
 //! round whose score equation has no finite root, a targeted hazard that is 1
 //! in floating point, and targeting that has not met its rule after
-//! [`SurvivalOptions::max_iterations`] rounds are errors. A targeted hazard of
+//! [`TmleSurvival::max_iterations`] rounds are errors. A targeted hazard of
 //! 1 has a survival of 0 after it, where the clever covariate is 0 / 0; it
 //! comes from clever covariates in the thousands, under poor overlap without a
-//! [`SurvivalOptions::propensity_bound`]. The ratio is `None` when the risk of
+//! [`TmleSurvival::propensity_bound`]. The ratio is `None` when the risk of
 //! the controls is 0.
 //!
 //! # Fitting the models
 //!
-//! [`tmle_survival_glm`] fits the three models and passes their predictions to
-//! [`tmle_survival`]. With `T_i` the last interval of person `i` and `K` the
+//! [`TmleSurvival::fit_data`] fits the three models and passes their predictions to
+//! [`TmleSurvival::fit_predictions`]. With `T_i` the last interval of person `i` and `K` the
 //! largest `T_i`:
 //!
 //! ```text
@@ -103,7 +103,7 @@
 //! interval `K` is the end of follow-up and is not modelled. The predictions
 //! are `lambda_k(a, x)` and `c_k(a, x)` from the designs with the treatment set
 //! to `a`, for `k` up to the horizon. The variance treats the fitted models as
-//! the predictions of [`tmle_survival`] do, through the efficient influence
+//! the predictions of [`TmleSurvival::fit_predictions`] do, through the efficient influence
 //! function, which is valid when the models are fitted on the same data and
 //! the hazard model is correct or the propensity and censoring models are.
 //!
@@ -119,7 +119,11 @@
 //! 3. Benkeser D, Carone M, Gilbert PB. Improved estimation of the cumulative
 //!    incidence of rare outcomes. Stat Med. 2018;37(2):280-93.
 
-use epistat_core::{CaseWeights, Contrast, Level, Matrix};
+use epistat_core::{
+    Acceptances, CaseWeights, CodeOrder, Contrast, Diagnostics, Estimator, FitError, Fitted,
+    Glance, Level, Matrix, Missing, Role, Table, Weights,
+};
+use epistat_linalg::design::{Intercept, Terms};
 use epistat_glm::{Family, Glm, Link};
 use epistat_inference::{ClusterRule, Clusters, Influence, InfluenceScale, Keys};
 use epistat_linalg::{Mat, MatRef};
@@ -134,7 +138,7 @@ use crate::shared::{
     contrast, fit_glm, glm_data, influence, row_keys, rule, step_policy,
 };
 
-/// The data and the predictions of [`tmle_survival`]. Column `k - 1` of a
+/// The data and the predictions of [`TmleSurvival::fit_predictions`]. Column `k - 1` of a
 /// matrix of predictions is interval `k`; columns after those used are ignored.
 #[derive(Debug, Clone, Copy)]
 pub struct SurvivalInput<'a> {
@@ -164,9 +168,10 @@ pub struct SurvivalInput<'a> {
     pub cluster: Option<&'a [u32]>,
 }
 
-/// What [`tmle_survival`] does besides the data.
+/// What the survival estimator does besides the data, as the specification
+/// gives it.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct SurvivalOptions {
+pub(crate) struct SurvivalOptions {
     /// The interval `t` by whose end the risk is estimated, at least 1.
     pub horizon: usize,
     /// The level of the confidence limits, by default 95%.
@@ -177,21 +182,7 @@ pub struct SurvivalOptions {
     pub max_iterations: usize,
 }
 
-impl SurvivalOptions {
-    /// The options for the risk by the end of interval `horizon`, with the
-    /// defaults otherwise.
-    #[must_use]
-    pub fn new(horizon: usize) -> Self {
-        Self {
-            horizon,
-            level: Level::default(),
-            propensity_bound: PropensityBound::None,
-            max_iterations: 50,
-        }
-    }
-}
-
-/// The result of [`tmle_survival`].
+/// The result of [`TmleSurvival::fit_predictions`].
 #[non_exhaustive]
 #[derive(Debug, Clone)]
 pub struct SurvivalTmle {
@@ -452,7 +443,7 @@ fn check_matrix(
 }
 
 /// The targeted estimator of the risk by the end of interval
-/// [`SurvivalOptions::horizon`] in each arm, on given predictions of the event
+/// `horizon` in each arm, on given predictions of the event
 /// and censoring hazards and of the propensity, with the variance of the
 /// efficient influence function.
 ///
@@ -466,7 +457,7 @@ fn check_matrix(
 /// [`Error::Infeasible`] for a round whose score equation has no finite root
 /// and a targeted hazard of 1; [`Error::NotConverged`] for targeting that does
 /// not meet its rule.
-pub fn tmle_survival(input: &SurvivalInput<'_>, opts: &SurvivalOptions) -> Result<SurvivalTmle> {
+pub(crate) fn tmle_survival(input: &SurvivalInput<'_>, opts: &SurvivalOptions) -> Result<SurvivalTmle> {
     let n = input.treatment.len();
     if n == 0 {
         return Err(empty("treatment"));
@@ -592,7 +583,7 @@ impl std::fmt::Debug for IntervalDesign<'_> {
     }
 }
 
-/// The data and the models of [`tmle_survival_glm`].
+/// The data and the models of [`TmleSurvival::fit_data`].
 #[derive(Debug, Clone, Copy)]
 pub struct SurvivalGlmInput<'a> {
     /// The last interval in which each person was observed, at least 1.
@@ -618,8 +609,8 @@ pub struct SurvivalGlmInput<'a> {
     pub cluster: Option<&'a [u32]>,
 }
 
-/// The result of [`tmle_survival_glm`]: the estimator and the fitted models
-/// with their predictions.
+/// The result of [`TmleSurvival`]: the estimator and the fitted models with
+/// their predictions.
 ///
 /// It has no [`Tidy`](epistat_core::Tidy) table: the hazard and propensity
 /// models are nuisance fits whose covariances the estimator does not keep,
@@ -647,6 +638,9 @@ pub struct SurvivalTmleGlm {
     pub censoring0: Matrix,
     /// The fitted propensity of each person.
     pub propensity: Vec<f64>,
+    diagnostics: Diagnostics,
+    rows: Option<Vec<usize>>,
+    spec: Option<TmleSurvival>,
 }
 
 fn fit_logistic(x: MatRef<'_, f64>, y: &[f64], w: &[f64], model: Model) -> Result<Vec<f64>> {
@@ -710,18 +704,18 @@ fn predictions(
     Mat::from_fn(n, columns, |i, k| p[k * n + i])
 }
 
-/// [`tmle_survival`] with the event and censoring hazards and the propensity
+/// [`TmleSurvival::fit_predictions`] with the event and censoring hazards and the propensity
 /// from logistic models fitted to the data (see the module documentation), as
 /// [`crate::tmle::Tmle::fit`] does for a binary outcome.
 ///
 /// # Errors
 ///
-/// The errors of [`tmle_survival`]; [`Error::Input`] for inputs of different
+/// The errors of [`TmleSurvival::fit_predictions`]; [`Error::Input`] for inputs of different
 /// lengths and a design without columns or with a value that is not finite;
 /// [`Error::Invalid`] for a person censored before the last interval without
 /// a censoring model; [`Error::Aliased`] for a model that has an aliased
 /// column and [`Error::NotConverged`] for a model that does not converge.
-pub fn tmle_survival_glm(
+pub(crate) fn tmle_survival_glm(
     input: &SurvivalGlmInput<'_>,
     opts: &SurvivalOptions,
 ) -> Result<SurvivalTmleGlm> {
@@ -832,10 +826,390 @@ pub fn tmle_survival_glm(
         censoring1: result_matrix(&censoring1)?,
         censoring0: result_matrix(&censoring0)?,
         propensity,
+        diagnostics: Diagnostics::new(Acceptances::none()),
+        rows: None,
+        spec: None,
     })
 }
 
 /// A matrix of fitted hazards as a result, its entries finite.
 fn result_matrix(m: &Mat<f64>) -> Result<Matrix> {
     epistat_linalg::convert::to_matrix(m.as_ref()).map_err(|e| Error::linalg(Model::Hazard, e))
+}
+
+/// How the hazard and censoring models of [`TmleSurvival`] depend on the
+/// interval.
+#[non_exhaustive]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+pub enum IntervalForm {
+    /// An indicator for each interval after the first, `factor(t)`: a
+    /// baseline hazard of its own in each interval.
+    #[default]
+    Factor,
+    /// The interval number `k` as one column, `t`: a baseline log odds
+    /// linear in the interval, for intervals with few events.
+    Linear,
+}
+
+/// The design of a hazard model for a person and an interval: the
+/// intercept, the interval columns for the intervals `1..=last`, the
+/// treatment and the covariates.
+struct HazardColumns<'a> {
+    form: IntervalForm,
+    last: usize,
+    covariates: MatRef<'a, f64>,
+}
+
+impl HazardColumns<'_> {
+    fn interval_columns(&self) -> usize {
+        match self.form {
+            IntervalForm::Factor => self.last.saturating_sub(1),
+            IntervalForm::Linear => 1,
+        }
+    }
+
+    fn columns(&self) -> usize {
+        2 + self.interval_columns() + self.covariates.ncols()
+    }
+
+    fn fill(&self, i: usize, k: usize, treated: bool, out: &mut [f64]) {
+        out.fill(0.0);
+        out[0] = 1.0;
+        let m = self.interval_columns();
+        match self.form {
+            IntervalForm::Factor => {
+                if (2..=self.last).contains(&k) {
+                    out[k - 1] = 1.0;
+                }
+            }
+            IntervalForm::Linear => {
+                #[expect(clippy::cast_precision_loss, reason = "an interval number")]
+                let k = k as f64;
+                out[1] = k;
+            }
+        }
+        out[1 + m] = f64::from(u8::from(treated));
+        for j in 0..self.covariates.ncols() {
+            out[2 + m + j] = self.covariates[(i, j)];
+        }
+    }
+}
+
+epistat_core::spec! {
+    /// The targeted estimator of the risk by the end of interval `horizon`
+    /// in each arm, in discrete time with censoring, as
+    /// `survtmle::survtmle(method = "hazard")` with `glm` models: the time,
+    /// event, treatment, case weights and clusters by name and the baseline
+    /// covariates of the three models, as the module documentation
+    /// describes.
+    ///
+    /// The event and censoring hazard models are logistic regressions on
+    /// the person-intervals with an intercept, the interval in the form of
+    /// [`IntervalForm`], the treatment and the covariates; the propensity
+    /// model, a logistic regression of the treatment on the covariates with
+    /// an intercept. The censoring model is fitted when a person is
+    /// censored before the last interval.
+    ///
+    /// ```
+    /// use epistat_causal::tmle::survival::{IntervalForm, TmleSurvival};
+    /// use epistat_core::Table;
+    /// use epistat_linalg::design::Terms;
+    ///
+    /// let n = 400;
+    /// let x: Vec<f64> = (0..n).map(|i| ((i * 7) % 10) as f64 / 10.0).collect();
+    /// let a: Vec<bool> = (0..n).map(|i| (i * 13) % 10 < 4 + (i % 3)).collect();
+    /// let time: Vec<i64> = (0..n).map(|i| 1 + ((i * 17) % 4) as i64).collect();
+    /// let event: Vec<bool> = (0..n).map(|i| (i * 11) % 5 < 2 + usize::from(!a[i])).collect();
+    /// let data = Table::builder()
+    ///     .i64("t", &time).bool("d", &event).bool("a", &a).f64("x", &x)
+    ///     .build()?;
+    /// let fit = TmleSurvival::new(3)
+    ///     .time("t")
+    ///     .event("d")
+    ///     .treatment("a")
+    ///     .covariates(Terms::new().numeric("x"))
+    ///     .interval(IntervalForm::Linear)
+    ///     .fit(&data)?;
+    /// assert!(fit.tmle.contrast.difference.se.is_some());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct TmleSurvival {
+        required {
+            /// The interval by whose end the risk is estimated, at least 1
+            /// and at most the last interval observed.
+            horizon / get_horizon: usize, r "t0";
+        }
+        optional {
+            /// The baseline covariates of the three models.
+            covariates / get_covariates: Terms = Terms::new(), r "adjustVars";
+            /// How the hazard models depend on the interval: an indicator
+            /// per interval by default.
+            interval / get_interval: IntervalForm = IntervalForm::Factor, r "glm.ftime";
+            /// The lower bound `b` of `g_a G(k - 1)`; none by default.
+            propensity_bound / get_propensity_bound: PropensityBound = PropensityBound::None, r "gtol";
+            /// The largest number of targeting rounds of each arm.
+            max_iterations / get_max_iterations: usize = 50, r "maxIter";
+            /// The level of the intervals.
+            level / get_level: Level = Level::P95, r _;
+            /// What a null in a column a role or term reads does: refused by
+            /// default, or with [`Missing::DropRows`] its row left out and
+            /// counted in the diagnostics.
+            missing / get_missing: Missing = Missing::Error, r _;
+            /// The order in which the cluster role numbers its labels.
+            cluster_order / get_cluster_order: CodeOrder = CodeOrder::Natural, r _;
+        }
+        maybe {
+            /// The column of the last interval in which each person was
+            /// observed: an integer column, or whole numbers, at least 1.
+            time / get_time: String, r "ftime";
+            /// The column of whether the person had the event in that
+            /// interval: a bool, or 0 and 1.
+            event / get_event: String, r "ftype";
+            /// The column of the treatment: a bool, or 0 and 1.
+            treatment / get_treatment: String, r "trt";
+            /// The column of the case weights and what they mean; frequency
+            /// weights are refused.
+            weights / get_weights: Weights, r _;
+            /// The column of the clusters.
+            cluster / get_cluster: String, r _;
+        }
+    }
+}
+
+impl TmleSurvival {
+    fn options(&self) -> SurvivalOptions {
+        SurvivalOptions {
+            horizon: self.horizon,
+            level: self.level,
+            propensity_bound: self.propensity_bound,
+            max_iterations: self.max_iterations,
+        }
+    }
+
+    /// The estimate from `data`, the roles read from the columns the
+    /// specification names and the covariates' design built from its terms
+    /// without an intercept.
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Failed`] with [`Error::Input`] for a role not set, a
+    /// column missing or of a kind its role cannot read, a null unless
+    /// [`Missing::DropRows`] is set and a time that is not a whole number of
+    /// at least 1; [`Error::Linalg`] for a design that cannot be built;
+    /// [`Error::Unsupported`] for frequency weights; [`Error::Invalid`] for
+    /// a horizon after the last interval observed; and the errors of
+    /// [`fit_data`](Self::fit_data).
+    pub fn fit(
+        &self,
+        data: &Table<'_>,
+    ) -> core::result::Result<SurvivalTmleGlm, FitError<SurvivalTmleGlm, Error>> {
+        self.fit_counted(data, None)
+    }
+
+    fn fit_counted(
+        &self,
+        data: &Table<'_>,
+        counts: Option<&[u32]>,
+    ) -> core::result::Result<SurvivalTmleGlm, FitError<SurvivalTmleGlm, Error>> {
+        use crate::bind::{Kept, WeightRole, binary, columns, design, required};
+        let time = required("time", self.time.as_deref())?;
+        let event = required("event", self.event.as_deref())?;
+        let treatment = required("treatment", self.treatment.as_deref())?;
+        let read = columns(
+            &[Some(time), Some(event), Some(treatment), self.cluster.as_deref()],
+            self.weights.as_ref(),
+            &[&self.covariates],
+        );
+        let kept = Kept::of(data, &read, self.missing, counts)?;
+        let table = kept.table(data);
+        let time = Role::new("time", time)
+            .numeric(table)
+            .map_err(Error::from)?
+            .values()
+            .iter()
+            .enumerate()
+            .map(|(row, &v)| {
+                if v.fract() == 0.0 && (1.0..=4_294_967_295.0).contains(&v) {
+                    #[expect(
+                        clippy::cast_possible_truncation,
+                        clippy::cast_sign_loss,
+                        reason = "a whole number from 1 to 2^32 - 1"
+                    )]
+                    Ok(v as usize)
+                } else {
+                    Err(domain_at("time", v, "whole numbers of at least 1", row))
+                }
+            })
+            .collect::<Result<Vec<usize>>>()?;
+        let event = binary(table, "event", event)?;
+        let treatment = binary(table, "treatment", treatment)?;
+        let covariates = design(table, &self.covariates, Intercept::Excluded, Model::Outcome)?;
+        let weights = WeightRole::read(table, self.weights.as_ref(), kept.counts(counts))?;
+        let clusters = crate::bind::clusters(table, self.cluster.as_deref(), self.cluster_order)?;
+        let last = time.iter().copied().max().unwrap_or(0);
+        if self.horizon > last {
+            return Err(Error::invalid("horizon", "at most the last interval observed").into());
+        }
+        let event = event.values();
+        let censored = (0..time.len()).any(|i| time[i] < last && !event[i]);
+        let hazard = HazardColumns {
+            form: self.interval,
+            last,
+            covariates: covariates.x(),
+        };
+        let censoring = HazardColumns {
+            form: self.interval,
+            last: last.saturating_sub(1),
+            covariates: covariates.x(),
+        };
+        let hazard_fill = |i: usize, k: usize, a: bool, out: &mut [f64]| hazard.fill(i, k, a, out);
+        let censoring_fill =
+            |i: usize, k: usize, a: bool, out: &mut [f64]| censoring.fill(i, k, a, out);
+        let z = Mat::from_fn(time.len(), 1 + covariates.x().ncols(), |i, j| {
+            if j == 0 { 1.0 } else { covariates.x()[(i, j - 1)] }
+        });
+        let input = SurvivalGlmInput {
+            time: &time,
+            event,
+            treatment: treatment.values(),
+            hazard: IntervalDesign {
+                columns: hazard.columns(),
+                fill: &hazard_fill,
+            },
+            censoring: censored.then_some(IntervalDesign {
+                columns: censoring.columns(),
+                fill: &censoring_fill,
+            }),
+            propensity: z.as_ref(),
+            weight: weights.case_weights()?,
+            cluster: clusters.as_ref().map(|c| c.codes().values()),
+        };
+        let mut fit = self.fit_data(&input)?;
+        fit.diagnostics = kept.record(fit.diagnostics);
+        fit.rows = kept.rows().map(<[usize]>::to_vec);
+        Ok(fit)
+    }
+
+    /// The estimate with the three models fitted on the designs of `input`,
+    /// the engine of [`fit`](Self::fit). The specification's roles, terms
+    /// and interval form are not read.
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Failed`] with the errors of
+    /// [`fit_predictions`](Self::fit_predictions); [`Error::Input`] for
+    /// inputs of different lengths and a design without columns or with a
+    /// value that is not finite; [`Error::Invalid`] for a person censored
+    /// before the last interval without a censoring model;
+    /// [`Error::Aliased`] for a model that has an aliased column and
+    /// [`Error::NotConverged`] for a model that does not converge.
+    pub fn fit_data(
+        &self,
+        input: &SurvivalGlmInput<'_>,
+    ) -> core::result::Result<SurvivalTmleGlm, FitError<SurvivalTmleGlm, Error>> {
+        let mut fit = tmle_survival_glm(input, &self.options())?;
+        fit.spec = Some(self.clone());
+        Ok(fit)
+    }
+
+    /// The targeted estimator on the given predictions of the event and
+    /// censoring hazards and of the propensity of `input`, as the module
+    /// documentation describes. The specification's roles and terms are not
+    /// read.
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Failed`] with [`Error::Input`] for inputs of different
+    /// lengths, no persons, a horizon of 0, a follow-up of 0 intervals,
+    /// predictions outside their ranges, a negative or non-finite weight and
+    /// options outside their ranges; [`Error::Invalid`] for an arm without
+    /// persons of positive weight and predictions with fewer columns than
+    /// the horizon; [`Error::Infeasible`] for a round whose score equation
+    /// has no finite root and a targeted hazard of 1;
+    /// [`Error::NotConverged`] for targeting that does not meet its rule.
+    pub fn fit_predictions(
+        &self,
+        input: &SurvivalInput<'_>,
+    ) -> core::result::Result<SurvivalTmle, FitError<SurvivalTmle, Error>> {
+        Ok(tmle_survival(input, &self.options())?)
+    }
+}
+
+impl Estimator for TmleSurvival {
+    type Fit = SurvivalTmleGlm;
+    type Error = Error;
+
+    fn fit(
+        &self,
+        data: &Table<'_>,
+    ) -> core::result::Result<SurvivalTmleGlm, FitError<SurvivalTmleGlm, Error>> {
+        Self::fit(self, data)
+    }
+
+    /// The fit with the resample counts multiplying the case weights.
+    fn fit_resampled(
+        &self,
+        data: &Table<'_>,
+        counts: &[u32],
+    ) -> core::result::Result<SurvivalTmleGlm, FitError<SurvivalTmleGlm, Error>> {
+        self.fit_counted(data, Some(counts))
+    }
+}
+
+impl SurvivalTmleGlm {
+    /// The specification of the fit, `None` for a fit through the engine
+    /// alone.
+    #[must_use]
+    pub fn spec(&self) -> Option<&TmleSurvival> {
+        self.spec.as_ref()
+    }
+
+    /// The rows of the table the fit used, when rows with a null were left
+    /// out; `None` when every row was used.
+    #[must_use]
+    pub fn rows(&self) -> Option<&[usize]> {
+        self.rows.as_deref()
+    }
+
+    fn named(&self) -> [(&'static str, Option<&epistat_core::Estimate>); 4] {
+        let c = &self.tmle.contrast;
+        [
+            ("risk1", Some(&c.mean1)),
+            ("risk0", Some(&c.mean0)),
+            ("difference", Some(&c.difference)),
+            ("ratio", c.ratio.as_ref()),
+        ]
+    }
+}
+
+impl Fitted for SurvivalTmleGlm {
+    type Error = Error;
+
+    fn diagnostics(&self) -> &Diagnostics {
+        &self.diagnostics
+    }
+
+    fn glance(&self) -> Glance {
+        let n = self.propensity.len();
+        Glance::new(n, n)
+    }
+
+    /// One row per estimate: `risk1`, `risk0`, `difference` and `ratio`.
+    fn to_table(&self) -> Table<'static> {
+        crate::fitted::estimates_table(&self.named())
+    }
+}
+
+impl core::fmt::Display for SurvivalTmleGlm {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        crate::fitted::display_estimates(
+            f,
+            "Targeted estimate of the risk in discrete time",
+            &self.named(),
+            &self.diagnostics,
+        )
+    }
 }
