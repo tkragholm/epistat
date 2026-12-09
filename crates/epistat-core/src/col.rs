@@ -300,6 +300,34 @@ impl<'a, T> Col<'a, T> {
         &self.validity
     }
 
+    /// A column that owns `values`, with the nulls of Arrow's validity
+    /// bitmap: row `i` has a value where bit `offset + i` of `validity` is
+    /// set. For values converted from another type whose nulls are kept as
+    /// they are; the vector is moved in, and the bitmap borrowed.
+    ///
+    /// ```
+    /// use epistat_core::Col;
+    ///
+    /// let widened: Vec<i32> = [3_i8, 0, 5].iter().map(|&v| i32::from(v)).collect();
+    /// let col = Col::from_vec_with_validity(widened, Some(&[0b101_u8][..]), 0)?;
+    /// assert_eq!(col.iter().collect::<Vec<_>>(), [Some(3), None, Some(5)]);
+    /// # Ok::<(), epistat_core::InputError>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// [`InputError::Length`] when the bitmap holds fewer than `offset` and
+    /// the values' length bits, and [`InputError::TooLarge`] when their sum
+    /// overflows.
+    pub fn from_vec_with_validity(
+        values: Vec<T>,
+        validity: Option<&'a [u8]>,
+        offset: usize,
+    ) -> Result<Self, InputError> {
+        let validity = Validity::from_arrow(validity, offset, values.len())?;
+        Ok(Self::owned_with(values, validity))
+    }
+
     /// A column that owns `values`, with `validity`.
     pub(crate) fn owned_with(values: Vec<T>, validity: Validity<'a>) -> Self {
         Self {
