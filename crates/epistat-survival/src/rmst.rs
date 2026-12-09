@@ -61,13 +61,13 @@
 //! - `rmst2` calls the origin 0 whatever the data. The origin here is that of
 //!   the curves, the smaller of 0 and every time, which is the same for times
 //!   that are not negative.
-//! - `rmst2` with `covariates` is [`rmst2_regression`], see below. It takes the
+//! - `rmst2` with `covariates` is [`Rmst::fit_adjusted`], see below. It takes the
 //!   arm as an argument and the covariates as a matrix, and refuses
 //!   case weights and delayed entry, which `rmst2` does not take.
 //!
 //! # Covariates
 //!
-//! [`rmst2_regression`] fits the regression of the restricted mean on the arm
+//! [`Rmst::fit_adjusted`] fits the regression of the restricted mean on the arm
 //! and covariates by inverse probability of censoring weighting \[4\]. With
 //! `Y = min(T, tau)`, `D = 1` for an event or when `Y = tau` and `0` otherwise,
 //! and `G` the Kaplan-Meier estimate of the censoring distribution of the
@@ -110,7 +110,14 @@
 //!    time with the subject's baseline covariates in survival analysis,
 //!    Biostatistics 15: 222-233.
 
-use epistat_core::{Covariance, Horizon, InputError, Level};
+use core::fmt;
+
+use epistat_core::role::Role;
+use epistat_core::{
+    CodeOrder, Contrast, Covariance, Estimate, Horizon, InputError, Interval, Level, Missing, Scale,
+    Table,
+};
+use epistat_linalg::design::{Design, Intercept, Terms};
 use epistat_glm::{Family, Glm, Link};
 use epistat_inference::sandwich::sandwich;
 use epistat_linalg::{Attempt, Mat, MatRef, weighted_gram};
@@ -119,7 +126,8 @@ use crate::check::refuse_non_finite_matrix;
 use crate::covariance;
 use crate::error::{Error, Result};
 use crate::metrics::censoring::CensoringKm;
-use crate::surv::SurvData;
+use crate::bind::{self, Kept, Roles};
+use crate::surv::{Surv, SurvData};
 use crate::survfit::{ConfType, GroupCurve, Survfit, by_strata};
 use crate::timefix::TimeFix;
 
@@ -128,6 +136,8 @@ pub(crate) use engine::*;
 
 /// The horizon of the restricted means, `tau` of `rmst2`.
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 #[non_exhaustive]
 pub enum RmstHorizon {
     /// A horizon chosen by the caller, in the data's unit.
@@ -152,26 +162,180 @@ impl From<f64> for RmstHorizon {
 }
 
 
-impl RmstOptions {
-    /// Options with the horizon given, a time, a [`Horizon`] or
-    /// [`RmstHorizon::Largest`], the tie rule of `survfit` and 95 per cent
-    /// limits.
-    #[must_use]
-    pub fn new(horizon: impl Into<RmstHorizon>) -> Self {
-        Self {
-            horizon: horizon.into(),
-            timefix: TimeFix::default(),
-            level: Level::default(),
+epistat_core::spec! {
+    /// Restricted mean survival time in two arms, R's
+    /// `survRM2::rmst2(time, status, arm, tau, covariates)`: the outcome and
+    /// the arm by column name, the horizon and the level.
+    ///
+    /// [`fit`](Self::fit) gives an [`Rmst2`]: the restricted mean and time
+    /// lost of each arm and their [`Contrast`].
+    /// [`fit_adjusted`](Self::fit_adjusted) gives the three regressions on
+    /// the arm and [`terms`](Self::terms). The `_data` forms take bound
+    /// data.
+    ///
+    /// ```
+    /// use epistat_core::Table;
+    /// use epistat_survival::{Rmst, Surv};
+    ///
+    /// let data = Table::builder()
+    ///     .col("time", [2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0])
+    ///     .col("status", [1, 0, 1, 1, 0, 1, 1, 1])
+    ///     .col("arm", ["a", "b", "a", "b", "a", "b", "a", "b"])
+    ///     .build()?;
+    /// let rmst = Rmst::new(Surv::right("time", "status"))
+    ///     .treatment("arm")
+    ///     .horizon(6.0)
+    ///     .fit(&data)?;
+    /// assert_eq!(rmst.tau(), 6.0);
+    /// let _difference = rmst.contrast().difference;
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct Rmst {
+        required {
+            /// The outcome: the exit time and the event status, right
+            /// censored.
+            surv / get_surv: Surv, r "time, status";
+        }
+        optional {
+            /// The horizon: a time, or the largest the data determine, see
+            /// [`RmstHorizon::Largest`].
+            horizon / get_horizon: RmstHorizon as into = RmstHorizon::Largest, r "tau";
+            /// The rule that makes times equal when they differ by rounding
+            /// error; `survival::aeqSurv`'s by default.
+            timefix / get_timefix: TimeFix = TimeFix::default(), r _;
+            /// The level of the limits, `1 - alpha`.
+            level / get_level: Level = Level::P95, r "alpha";
+            /// What a null in a column a role reads does.
+            missing / get_missing: Missing = Missing::Error, r _;
+            /// The order in which the arms are numbered: the first is arm 0,
+            /// the reference.
+            code_order / get_code_order: CodeOrder = CodeOrder::Natural, r _;
+        }
+        maybe {
+            /// The column of the arm, two levels. Required.
+            treatment / get_treatment: String as into, r "arm";
+            /// The event code to model, the rows with another code censored.
+            /// Required when the event column has several codes.
+            cause / get_cause: u32, r _;
+            /// The covariates of [`fit_adjusted`](Self::fit_adjusted), built
+            /// without an intercept.
+            terms / get_terms: Terms as into, r "covariates";
         }
     }
 }
 
+impl Rmst {
+    fn roles(&self) -> Roles<'_> {
+        Roles {
+            surv: Some(self.get_surv()),
+            cause: self.get_cause().copied(),
+            order: *self.get_code_order(),
+            ..Roles::default()
+        }
+    }
+
+    /// The restricted mean survival time and time lost of the two arms of
+    /// `data`, and their difference and ratios, as `survRM2::rmst2` without
+    /// covariates. See the [module documentation](self) for the formulas,
+    /// the arms and the horizon.
+    ///
+    /// # Errors
+    ///
+    /// An input error for a role that is not set, a column that is
+    /// missing, of the wrong kind or null, an arm of other than two levels,
+    /// an arm with no row used, a status with several codes and no cause, a
+    /// tie rule that fails, or a horizon that is not finite, is before the
+    /// origin of the curves or is above the largest the data determine.
+    pub fn fit(&self, data: &Table<'_>) -> Result<Rmst2> {
+        let treatment = self
+            .get_treatment()
+            .ok_or(InputError::RoleNotSet { role: "treatment" })?;
+        let roles = self.roles();
+        let mut columns = roles.columns();
+        columns.push(treatment);
+        let kept = Kept::rows(data, &columns, *self.get_missing(), None)?;
+        let table = kept.table(data);
+        let bound = bind::bind(&roles, table, None)?;
+        let arm = Role::new("treatment", treatment).code(table, *self.get_code_order())?;
+        let label = |code: u32| arm.label(code).map_or_else(|| code.to_string(), |l| l.to_string());
+        estimate(&bound.data()?, arm.codes().values(), self, &label)
+    }
+
+    /// The restricted means on bound data, the engine of [`fit`](Self::fit):
+    /// `arm` holds one code per row of `data`, two levels, the smaller code
+    /// being arm 0. The specification's column names are not read.
+    ///
+    /// # Errors
+    ///
+    /// As [`fit`](Self::fit), and when `data` has a stratum column or `arm`
+    /// another length than `data`.
+    pub fn fit_data(&self, data: &SurvData<'_>, arm: &[u32]) -> Result<Rmst2> {
+        estimate(data, arm, self, &|code: u32| code.to_string())
+    }
+
+    /// The three regressions of `rmst2` with covariates: the difference, the
+    /// ratio of restricted means and the ratio of times lost, on the arm and
+    /// the [`terms`](Self::terms), by inverse probability of censoring
+    /// weighting. See [`fit_adjusted_data`](Self::fit_adjusted_data).
+    ///
+    /// # Errors
+    ///
+    /// As [`fit`](Self::fit), and as
+    /// [`fit_adjusted_data`](Self::fit_adjusted_data).
+    pub fn fit_adjusted(&self, data: &Table<'_>) -> Result<AdjustedRmst> {
+        let treatment = self
+            .get_treatment()
+            .ok_or(InputError::RoleNotSet { role: "treatment" })?;
+        let roles = self.roles();
+        let mut columns = roles.columns();
+        columns.push(treatment);
+        if let Some(terms) = self.get_terms() {
+            columns.extend(terms.columns());
+        }
+        let kept = Kept::rows(data, &columns, *self.get_missing(), None)?;
+        let table = kept.table(data);
+        let bound = bind::bind(&roles, table, None)?;
+        let arm = Role::new("treatment", treatment).code(table, *self.get_code_order())?;
+        let design = self
+            .get_terms()
+            .map(|terms| Design::build(terms, table, Intercept::Absorbed))
+            .transpose()?;
+        rmst2_adjusted(
+            &bound.data()?,
+            arm.codes().values(),
+            design.as_ref().map(Design::x),
+            self,
+        )
+    }
+
+    /// The three regressions on bound data, the engine of
+    /// [`fit_adjusted`](Self::fit_adjusted): `covariates` has one row per
+    /// row of `data` and no intercept. The weighted fit uses
+    /// `glm.control`'s defaults, 1e-8 and 25 iterations, as `rmst2` does.
+    ///
+    /// # Errors
+    ///
+    /// As [`fit_data`](Self::fit_data), and when the data have case weights
+    /// or delayed entry, `covariates` has the wrong number of rows or a value
+    /// that is not finite, the design is rank deficient, or the fit does not
+    /// converge.
+    pub fn fit_adjusted_data(
+        &self,
+        data: &SurvData<'_>,
+        arm: &[u32],
+        covariates: Option<MatRef<'_, f64>>,
+    ) -> Result<AdjustedRmst> {
+        rmst2_adjusted(data, arm, covariates, self)
+    }
+}
+
 /// The restricted mean survival time and time lost of one group.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct GroupRmst {
-    /// The caller's arm code of the group.
-    pub group: u32,
+    /// The label of the arm.
+    pub group: String,
     /// The number of rows used in the group.
     pub n: usize,
     /// The restricted mean survival time.
@@ -196,48 +360,99 @@ pub struct GroupRmst {
     pub ends_in_event: bool,
 }
 
-/// A contrast between the groups with its limits and p-value.
-#[derive(Debug, Clone, Copy, PartialEq)]
-#[non_exhaustive]
-pub struct RmstContrast {
-    /// The difference or ratio, group 1 against group 0.
-    pub estimate: Option<f64>,
-    /// The standard error of the difference, or of the logarithm of a ratio.
-    pub se: Option<f64>,
-    /// The lower confidence limit.
-    pub lower: Option<f64>,
-    /// The upper confidence limit.
-    pub upper: Option<f64>,
-    /// The two-sided p-value of no difference, or of a ratio of 1.
-    pub p_value: Option<f64>,
-}
-
-/// The restricted means of two groups and their contrasts.
+/// The restricted means of two arms and their contrast, as `rmst2` reports
+/// them.
 #[derive(Debug, Clone, PartialEq)]
-#[non_exhaustive]
 pub struct Rmst2 {
-    /// The horizon used.
-    pub tau: f64,
-    /// The largest horizon the data determine, see [`RmstHorizon::Largest`].
-    pub tau_largest: f64,
-    /// The reference group, the arm with the smaller code.
-    pub group0: GroupRmst,
-    /// The other group.
-    pub group1: GroupRmst,
-    /// `RMST1 - RMST0`.
-    pub difference: RmstContrast,
-    /// `RMST1 / RMST0`.
-    pub ratio: RmstContrast,
-    /// `RMTL1 / RMTL0`.
-    pub loss_ratio: RmstContrast,
-    /// The confidence level of the limits.
-    pub level: Level,
-    /// The number of rows given.
-    pub n_rows: usize,
-    /// The number of rows of positive weight, which are the rows used.
-    pub n_used: usize,
+    tau: f64,
+    tau_largest: f64,
+    group0: GroupRmst,
+    group1: GroupRmst,
+    contrast: Contrast,
+    loss_ratio: Option<Estimate>,
+    level: Level,
+    n_rows: usize,
+    n_used: usize,
 }
 
+impl Rmst2 {
+    /// The horizon used.
+    #[must_use]
+    pub const fn tau(&self) -> f64 {
+        self.tau
+    }
+
+    /// The largest horizon the data determine, see
+    /// [`RmstHorizon::Largest`].
+    #[must_use]
+    pub const fn tau_largest(&self) -> f64 {
+        self.tau_largest
+    }
+
+    /// The reference arm, the one numbered first.
+    #[must_use]
+    pub const fn group0(&self) -> &GroupRmst {
+        &self.group0
+    }
+
+    /// The other arm.
+    #[must_use]
+    pub const fn group1(&self) -> &GroupRmst {
+        &self.group1
+    }
+
+    /// The restricted means of arm 1 (`mean1`) and arm 0 (`mean0`), their
+    /// difference `RMST1 - RMST0` and their ratio `RMST1 / RMST0` on the
+    /// log scale, `None` where a mean is not positive.
+    #[must_use]
+    pub const fn contrast(&self) -> &Contrast {
+        &self.contrast
+    }
+
+    /// The ratio of restricted mean times lost, `RMTL1 / RMTL0`, on the log
+    /// scale, `None` where a time lost is not positive.
+    #[must_use]
+    pub const fn loss_ratio(&self) -> Option<&Estimate> {
+        self.loss_ratio.as_ref()
+    }
+
+    /// The level of the limits.
+    #[must_use]
+    pub const fn level(&self) -> Level {
+        self.level
+    }
+
+    /// The number of rows given.
+    #[must_use]
+    pub const fn n_rows(&self) -> usize {
+        self.n_rows
+    }
+
+    /// The number of rows of positive weight, which are the rows used.
+    #[must_use]
+    pub const fn n_used(&self) -> usize {
+        self.n_used
+    }
+}
+
+impl fmt::Display for Rmst2 {
+    /// The horizon, then the contrast and the ratio of times lost.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        writeln!(
+            f,
+            "Restricted mean survival time up to {}, {} against {}",
+            self.tau, self.group1.group, self.group0.group
+        )?;
+        match f.precision() {
+            Some(d) => write!(f, "{:.d$}", self.contrast)?,
+            None => write!(f, "{}", self.contrast)?,
+        }
+        match &self.loss_ratio {
+            Some(ratio) => write!(f, "\nloss ratio: {ratio}"),
+            None => write!(f, "\nloss ratio: undefined"),
+        }
+    }
+}
 
 /// The data with `arm` as its groups, checked to have two levels.
 fn with_arm<'a>(data: &SurvData<'a>, arm: &'a [u32]) -> Result<SurvData<'a>> {
@@ -253,11 +468,11 @@ fn with_arm<'a>(data: &SurvData<'a>, arm: &'a [u32]) -> Result<SurvData<'a>> {
 
 /// The two curves and the horizon: the one asked for, checked against the
 /// largest the data determine, and that largest.
-fn horizon(data: &SurvData<'_>, opts: &RmstOptions) -> Result<(GroupCurve, GroupCurve, f64, f64)> {
+fn horizon(data: &SurvData<'_>, opts: &Rmst) -> Result<(GroupCurve, GroupCurve, f64, f64)> {
     let fit = by_strata(
         data,
         &Survfit::engine()
-            .timefix(opts.timefix)
+            .timefix(*opts.get_timefix())
             .conf_type(ConfType::None),
     )?;
     let [curve0, curve1] = fit.groups.as_slice() else {
@@ -268,7 +483,7 @@ fn horizon(data: &SurvData<'_>, opts: &RmstOptions) -> Result<(GroupCurve, Group
     let (limit0, limit1) = (determined_to(curve0), determined_to(curve1));
     let last = curve0.time[curve0.time.len() - 1].max(curve1.time[curve1.time.len() - 1]);
     let tau_largest = limit0.min(limit1).min(last);
-    let tau = match opts.horizon {
+    let tau = match *opts.get_horizon() {
         RmstHorizon::Largest => tau_largest,
         RmstHorizon::At(horizon) => {
             let tau = crate::check::horizon_time(horizon, None)?;
@@ -299,12 +514,17 @@ fn ends_in_event(curve: &GroupCurve) -> bool {
     curve.count_censor[last] == 0 && curve.count_event[last] > 0
 }
 
-fn group_rmst(curve: &GroupCurve, tau: f64, z: f64) -> Result<GroupRmst> {
+fn group_rmst(
+    curve: &GroupCurve,
+    tau: f64,
+    z: f64,
+    label: &dyn Fn(u32) -> String,
+) -> Result<GroupRmst> {
     let r = crate::survfit::restricted_mean(curve, tau)?;
     let half = r.se.map(|se| z * se);
     let rmtl = tau - r.mean;
     Ok(GroupRmst {
-        group: curve.group,
+        group: label(curve.group),
         n: curve.n,
         rmst: r.mean,
         se: r.se,
@@ -318,25 +538,100 @@ fn group_rmst(curve: &GroupCurve, tau: f64, z: f64) -> Result<GroupRmst> {
     })
 }
 
-/// A contrast of `centre`, on the scale the limits are formed on, with
-/// standard error `se`. What is reported is `exp(centre)` when `exponentiate`
-/// is set.
-pub(crate) fn contrast(centre: f64, se: f64, z: f64, exponentiate: bool) -> RmstContrast {
+/// The estimate of `centre`, on the scale the limits are formed on, with
+/// standard error `se`: `exp(centre)` on the log scale when `exponentiate`
+/// is set, with the standard error of the logarithm. `None` when the centre
+/// is undefined; an undefined standard error leaves the limits and p-value
+/// undefined.
+pub(crate) fn contrast(
+    centre: f64,
+    se: f64,
+    z: f64,
+    exponentiate: bool,
+    level: Level,
+) -> Option<Estimate> {
     let map = |v: f64| if exponentiate { v.exp() } else { v };
+    let defined = |v: f64| Some(v).filter(|v| !v.is_nan());
+    let estimate = defined(map(centre))?;
     let statistic = centre / se;
     let p_value = if statistic.is_nan() {
         None
     } else {
         Some(epistat_stats::dist::normal::two_sided_p(statistic))
     };
-    let defined = |v: f64| Some(v).filter(|v| !v.is_nan());
-    RmstContrast {
-        estimate: defined(map(centre)),
-        se: defined(se),
-        lower: defined(map(centre - z * se)),
-        upper: defined(map(centre + z * se)),
-        p_value,
-    }
+    let interval = Interval::new(
+        defined(map(centre - z * se)),
+        defined(map(centre + z * se)),
+        level,
+    );
+    Some(
+        Estimate::point(estimate)
+            .with_se(defined(se))
+            .with_interval(Some(interval))
+            .with_p_value(p_value)
+            .with_scale(if exponentiate { Scale::Log } else { Scale::Identity }),
+    )
+}
+
+/// The restricted mean of an arm as an estimate with its limits.
+fn mean_estimate(group: &GroupRmst, level: Level) -> Estimate {
+    Estimate::point(group.rmst)
+        .with_se(group.se)
+        .with_interval(Some(Interval::new(group.rmst_lower, group.rmst_upper, level)))
+}
+
+/// The restricted mean survival time and time lost of two arms, and their
+/// contrast, the engine of [`Rmst::fit`].
+fn estimate(
+    data: &SurvData<'_>,
+    arm: &[u32],
+    opts: &Rmst,
+    label: &dyn Fn(u32) -> String,
+) -> Result<Rmst2> {
+    let data = &with_arm(data, arm)?;
+    let (curve0, curve1, tau, tau_largest) = horizon(data, opts)?;
+    let (curve0, curve1) = (&curve0, &curve1);
+    let level = *opts.get_level();
+    let z = epistat_stats::dist::normal::quantile(level.upper_probability());
+    let group0 = group_rmst(curve0, tau, z, label)?;
+    let group1 = group_rmst(curve1, tau, z, label)?;
+    // An undefined standard error enters as NaN, which leaves every part of
+    // a contrast that depends on it undefined.
+    let square = |se: Option<f64>| se.map_or(f64::NAN, |se| se * se);
+    let (v0, v1) = (square(group0.se), square(group1.se));
+
+    let difference = {
+        let estimate = group1.rmst - group0.rmst;
+        let se = (v1 + v0).sqrt();
+        contrast(estimate, se, z, false, level)
+            .unwrap_or_else(|| Estimate::point(estimate))
+    };
+    let log_ratio = |a: f64, b: f64| {
+        if a > 0.0 && b > 0.0 {
+            let se = (v1 / (a * a) + v0 / (b * b)).sqrt();
+            contrast((a / b).ln(), se, z, true, level)
+        } else {
+            None
+        }
+    };
+    let ratio = log_ratio(group1.rmst, group0.rmst);
+    let loss_ratio = log_ratio(group1.rmtl, group0.rmtl);
+    Ok(Rmst2 {
+        tau,
+        tau_largest,
+        contrast: Contrast::new(
+            mean_estimate(&group1, level),
+            mean_estimate(&group0, level),
+            difference,
+            ratio,
+        ),
+        group0,
+        group1,
+        loss_ratio,
+        level,
+        n_rows: data.n_rows(),
+        n_used: data.n_used(),
+    })
 }
 
 /// The effect of an arm or covariate on the restricted mean.

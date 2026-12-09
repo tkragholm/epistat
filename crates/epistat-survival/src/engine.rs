@@ -211,11 +211,6 @@ pub mod survcheck {
     pub use crate::survcheck::engine::*;
 }
 
-/// The engine forms of [`crate::survdiff`].
-pub mod survdiff {
-    pub use crate::survdiff::engine::*;
-}
-
 /// The engine forms of [`crate::survfit`].
 pub mod survfit {
     pub use crate::survfit::times::engine::*;

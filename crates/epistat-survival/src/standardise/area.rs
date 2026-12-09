@@ -18,11 +18,11 @@
 //! the log ratio's, as [`rmst2`](crate::rmst::rmst2) forms them. The p-values
 //! are of the Wald tests of a difference of 0 and of a ratio of 1.
 
-use epistat_core::{Covariance, Level as ConfidenceLevel};
+use epistat_core::{Contrast, Covariance, Estimate, Level};
 use epistat_stats::dist::normal;
 
 use crate::error::{Error, Result};
-use crate::rmst::{RmstContrast, contrast};
+use crate::rmst::contrast;
 
 /// The restricted mean survival time of each level up to `tau`.
 #[derive(Debug, Clone, PartialEq)]
@@ -36,18 +36,7 @@ pub struct StandardisedRmst {
     /// errors.
     pub covariance: Option<Covariance>,
     /// The confidence level of the limits.
-    pub level: ConfidenceLevel,
-}
-
-/// The difference and the ratio of the restricted means of two levels.
-#[derive(Debug, Clone, Copy, PartialEq)]
-#[non_exhaustive]
-pub struct RmstContrasts {
-    /// The first level's restricted mean minus the second's.
-    pub difference: RmstContrast,
-    /// The first level's over the second's, with the standard error of its
-    /// logarithm.
-    pub ratio: RmstContrast,
+    pub level: Level,
 }
 
 impl StandardisedRmst {
@@ -63,12 +52,14 @@ impl StandardisedRmst {
         )
     }
 
-    /// The difference and the ratio of level `first` against level `second`.
+    /// The restricted means of level `first` (`mean1`) and level `second`
+    /// (`mean0`), their difference and their ratio on the log scale. Without
+    /// standard errors the contrast holds the point values alone.
     ///
     /// # Errors
     ///
     /// An input error for a level that does not exist.
-    pub fn contrast(&self, first: usize, second: usize) -> Result<RmstContrasts> {
+    pub fn contrast(&self, first: usize, second: usize) -> Result<Contrast> {
         let l = self.rmst.len();
         if first >= l || second >= l {
             return Err(Error::out_of_range(format!(
@@ -88,17 +79,25 @@ impl StandardisedRmst {
         let r_se = (va / (a * a) - 2.0 * vab / (a * b) + vb / (b * b))
             .max(0.0)
             .sqrt();
-        let mut difference = contrast(a - b, d_se, z, false);
-        let mut ratio = contrast((a / b).ln(), r_se, z, true);
+        let level = self.level;
+        let mean = |value: f64, variance: f64| {
+            let se = variance.max(0.0).sqrt();
+            contrast(value, se, z, false, level)
+                .map_or_else(|| Estimate::point(value), |e| e.with_p_value(None))
+        };
+        let mut mean1 = mean(a, va);
+        let mut mean0 = mean(b, vb);
+        let mut difference =
+            contrast(a - b, d_se, z, false, level).unwrap_or_else(|| Estimate::point(a - b));
+        let mut ratio = contrast((a / b).ln(), r_se, z, true, level);
         if self.covariance.is_none() {
-            for c in [&mut difference, &mut ratio] {
-                c.se = None;
-                c.lower = None;
-                c.upper = None;
-                c.p_value = None;
-            }
+            let bare = |e: &Estimate| Estimate::point(e.estimate).with_scale(e.scale);
+            mean1 = bare(&mean1);
+            mean0 = bare(&mean0);
+            difference = bare(&difference);
+            ratio = ratio.as_ref().map(bare);
         }
-        Ok(RmstContrasts { difference, ratio })
+        Ok(Contrast::new(mean1, mean0, difference, ratio))
     }
 }
 

@@ -138,7 +138,7 @@ pub mod yates;
 
 pub use crate::absrisk::InfluenceForm;
 use crate::absrisk::influence::{Baselines, Influence, ModelInput};
-pub use area::{RmstContrasts, StandardisedRmst};
+pub use area::StandardisedRmst;
 
 pub(crate) mod engine;
 pub(crate) use engine::*;

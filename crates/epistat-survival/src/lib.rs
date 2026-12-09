@@ -199,14 +199,14 @@
 //! | `cox.zph(fit)`, `residuals(fit, type = "dfbeta")`, `predict(fit, newdata)`, `survfit(fit, newdata)` | [`CoxModelFit::zph`], [`CoxModelFit::residuals`] and [`CoxModelFit::survfit`] given the fitted table, [`Predict`](epistat_core::Predict) given the new rows; on bound data [`cox::zph`](fn@cox::zph), [`cox::residuals`](fn@cox::residuals), [`cox::predict`](fn@cox::predict), [`cox::survfit`] |
 //! | `survfit(Surv(t, d) ~ arm)`, `survfit(Surv(t, d == 1) ~ arm)` | [`Survfit`]`::new(surv).groups("arm").fit(&data)`, with `.cause(1)` |
 //! | `print(km)`, `quantile(km, 0.5)`, `summary(km, times = 5)` | `println!("{km}")`, [`SurvfitFit::median`], [`SurvfitFit::at`]`(5.0)` |
-//! | `survdiff(Surv(t, d) ~ arm)` | [`survdiff::test`] |
+//! | `survdiff(Surv(t, d) ~ arm)` | [`Survdiff`]`::new(surv).groups("arm").test(&data)` |
 //! | `survfit(Surv(t, factor(status)) ~ 1)`, `cmprsk::cuminc` | [`AalenJohansen`](aalen_johansen::AalenJohansen)`::new(surv).fit(&data)` |
 //! | `survfit(Surv(t1, t2, state) ~ 1, id = id, istate = s0)` | [`Multistate`](multistate::Multistate)`::new(surv, "id").istate("s0").fit(&data)` |
 //! | `cmprsk::crr`, `coxph(Surv(fgstart, fgstop, fgstatus) ~ x, data = finegray(...))` | [`FineGray`](fine_gray::FineGray)`::new(surv, cause).terms(..).fit(&data)` |
 //! | `survexp`, `pyears(expect = "event")` with a `ratetable` | [`RateTable::from_long`](ratetable::RateTable::from_long), then [`Expected`](ratetable::Expected) |
 //! | `survreg(Surv(t, d) ~ x, dist = "weibull")` | [`Survreg`](survreg::Survreg)`::new(surv).terms(..).distribution(..).fit(&data)` |
-//! | `clogit(case ~ x + strata(set))` | [`clogit::fit`] |
-//! | `survRM2::rmst2(time, status, arm, tau)` | [`rmst::estimate`] |
+//! | `clogit(case ~ x + strata(set))` | [`Clogit`](clogit::Clogit)`::new().outcome("case").strata("set").terms(..).fit(&data)` |
+//! | `survRM2::rmst2(time, status, arm, tau)` | [`Rmst`]`::new(surv).treatment("arm").horizon(tau).fit(&data)` |
 //! | `pyears(Surv(t, d) ~ age + year)` | [`pyears::estimate`] |
 //! | `survSplit`, `survcondense`, `survcheck` | [`split::expand`], [`condense::apply`], [`survcheck::check`] |
 //! | `pseudo(survfit(...), times)`, `eventglm` | [`pseudo::estimate`], [`pseudo::regression`] |
@@ -317,6 +317,7 @@ pub use error::{Error, Result};
 // every crate.
 pub use aalen_johansen::{AalenJohansen, AalenJohansenFit};
 pub use casecohort::{CaseCohort, CaseCohortFit};
+pub use clogit::Clogit;
 pub use cox::{Baseline, Cox, CoxModelFit, CoxTies};
 pub use fine_gray::FineGray;
 pub use flexpar::{FlexParFit, Flexpar};
@@ -327,6 +328,8 @@ pub use pseudo::{PseudoGlm, PseudoRegression};
 pub use ratetable::{Expected, RateTable};
 pub use sccs::{Sccs, SccsFit};
 pub use standardise::Standardise;
+pub use rmst::{Rmst, Rmst2};
+pub use survdiff::{OneSample, Survdiff, SurvdiffTest};
 pub use survfit::{Survfit, SurvfitFit};
 pub use survreg::{Survreg, SurvregFit};
 pub use surv::{Followup, IntervalCensored, OutcomeKind, Surv};
