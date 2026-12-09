@@ -142,7 +142,7 @@ impl fmt::Display for Refusal {
         write!(
             f,
             "{subject}{what}; {} accepts it",
-            self.concern.acceptance()
+            self.diagnostics.acceptance(self.concern)
         )
     }
 }

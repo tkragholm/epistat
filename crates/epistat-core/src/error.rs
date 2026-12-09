@@ -31,7 +31,7 @@
 //! | `fit.not_converged` | refused | the fit did not converge |
 //! | `fit.separation` | refused | separation, or a monotone likelihood |
 //! | `fit.cells_failed` | refused | cells of an estimate failed or were refused |
-//! | `fit.almost_solved` | refused | a program ended almost, not fully, solved |
+//! | `fit.almost_solved` | refused | a program ended almost, not fully, solved, or a search stopped at a limit before proving its solution optimal |
 //! | `fit.off_table` | refused | follow-up time lies off a rate table |
 //! | `fit.undefined` | undefined | the whole estimand is undefined, as with no events |
 //! | `fit.singular` | numerical | a singular or aliased system |
@@ -164,7 +164,9 @@ pub enum Concept {
     /// `fit.cells_failed`: cells of an estimate failed or were refused.
     #[cfg_attr(feature = "serde", serde(rename = "fit.cells_failed"))]
     CellsFailed,
-    /// `fit.almost_solved`: a program ended almost, not fully, solved.
+    /// `fit.almost_solved`: a program ended almost, not fully, solved, or a
+    /// search stopped at a node or time limit before proving its solution
+    /// optimal.
     #[cfg_attr(feature = "serde", serde(rename = "fit.almost_solved"))]
     AlmostSolved,
     /// `fit.off_table`: follow-up time lies off a rate table.

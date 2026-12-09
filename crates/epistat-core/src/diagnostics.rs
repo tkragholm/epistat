@@ -29,7 +29,7 @@
 use core::fmt;
 
 use crate::error::Concept;
-use crate::policy::{Acceptances, Concern};
+use crate::policy::{Acceptances, Concern, Solver};
 
 /// Whether an iterative fit converged, and after how many iterations.
 #[non_exhaustive]
@@ -101,6 +101,7 @@ pub struct Diagnostics {
     skipped: Vec<SkippedCell>,
     rows_dropped: usize,
     almost_solved: usize,
+    limit_reached: usize,
     off_table: f64,
     accepted: Acceptances,
 }
@@ -115,6 +116,7 @@ impl Diagnostics {
             skipped: Vec::new(),
             rows_dropped: 0,
             almost_solved: 0,
+            limit_reached: 0,
             off_table: 0.0,
             accepted,
         }
@@ -155,6 +157,14 @@ impl Diagnostics {
     #[must_use]
     pub const fn with_almost_solved(mut self, programs: usize) -> Self {
         self.almost_solved = programs;
+        self
+    }
+
+    /// The same diagnostics with `searches` searches that stopped at a node
+    /// or time limit before their solution was proved optimal.
+    #[must_use]
+    pub const fn with_limit_reached(mut self, searches: usize) -> Self {
+        self.limit_reached = searches;
         self
     }
 
@@ -216,6 +226,13 @@ impl Diagnostics {
         self.almost_solved
     }
 
+    /// The searches that stopped at a limit before their solution was
+    /// proved optimal.
+    #[must_use]
+    pub const fn limit_reached(&self) -> usize {
+        self.limit_reached
+    }
+
     /// The follow-up time off a rate table, in the unit of the data's time.
     #[must_use]
     pub const fn off_table(&self) -> f64 {
@@ -235,7 +252,7 @@ impl Diagnostics {
             Concern::NonConvergence => self.converged() == Some(false),
             Concern::Separation => self.separation.is_some(),
             Concern::CellFailure => !self.skipped.is_empty(),
-            Concern::Solver => self.almost_solved > 0,
+            Concern::Solver => self.almost_solved > 0 || self.limit_reached > 0,
             Concern::Missing => self.rows_dropped > 0,
             Concern::OffTable => self.off_table > 0.0,
         }
@@ -252,8 +269,38 @@ impl Diagnostics {
     /// [`Concern::ALL`]: the reason the result is refused, if it is.
     #[must_use]
     pub fn unaccepted(&self) -> Option<Concern> {
-        self.flagged()
-            .find(|&concern| !self.accepted.accepts(concern))
+        self.flagged().find(|&concern| !self.is_accepted(concern))
+    }
+
+    /// Whether every case of `concern` present in the result is accepted.
+    /// For [`Concern::Solver`] the almost solved programs and the searches
+    /// stopped at a limit are accepted by separate values.
+    fn is_accepted(&self, concern: Concern) -> bool {
+        match concern {
+            Concern::Solver => {
+                let solver = self.accepted.solver();
+                (self.almost_solved == 0 || solver.accepts_almost_solved())
+                    && (self.limit_reached == 0 || solver.accepts_limit_reached())
+            }
+            _ => self.accepted.accepts(concern),
+        }
+    }
+
+    /// The option value that accepts what is present of `concern`: for
+    /// [`Concern::Solver`], the value for the case not yet accepted, or the
+    /// value in force once every case is.
+    pub(crate) fn acceptance(&self, concern: Concern) -> String {
+        if concern != Concern::Solver {
+            return concern.acceptance().to_owned();
+        }
+        let solver = self.accepted.solver();
+        if self.limit_reached > 0 && !solver.accepts_limit_reached() {
+            Solver::AcceptLimitReached.to_string()
+        } else if self.almost_solved > 0 && !solver.accepts_almost_solved() {
+            Solver::AcceptAlmostSolved.to_string()
+        } else {
+            solver.to_string()
+        }
     }
 
     /// Whether no concern is present.
@@ -285,10 +332,23 @@ impl Diagnostics {
                     cells.join("; ")
                 )
             }
-            Concern::Solver => format!(
-                "{} ended almost solved",
-                count(self.almost_solved, "program")
-            ),
+            Concern::Solver => {
+                let mut cases = Vec::new();
+                if self.almost_solved > 0 {
+                    cases.push(format!(
+                        "{} ended almost solved",
+                        count(self.almost_solved, "program")
+                    ));
+                }
+                match self.limit_reached {
+                    0 => {}
+                    1 => cases.push("1 search stopped at a limit before proving optimality".to_owned()),
+                    n => cases.push(format!(
+                        "{n} searches stopped at a limit before proving optimality"
+                    )),
+                }
+                cases.join(", ")
+            }
             Concern::Missing => format!(
                 "{} left out for a null",
                 count(self.rows_dropped, "row")
@@ -328,8 +388,8 @@ impl fmt::Display for Diagnostics {
         }
         for concern in self.flagged() {
             let text = self.describe(concern).unwrap_or_default();
-            let status = if self.accepted.accepts(concern) {
-                format!(" (accepted: {})", concern.acceptance())
+            let status = if self.is_accepted(concern) {
+                format!(" (accepted: {})", self.acceptance(concern))
             } else {
                 " (not accepted)".to_owned()
             };

@@ -126,13 +126,16 @@
 //!
 //! The search ends when no node is left, or when the node limit or the time
 //! limit is reached. Every relaxation solved counts as a node, those of the
-//! cuts and of the heuristics included. Then [`Solution::status`] says which
-//! limit, and [`Solution::bound`] is the best upper bound proved, never below
-//! the incumbent's value. The gap `(bound - objective) / max(1, |objective|)`
-//! is [`Solution::gap`]. It is zero for a proven optimum, and a solution that
-//! stops at a limit says so and is not presented as optimal. The time limit
-//! makes the result depend on the machine and the load, and the node limit
-//! does not.
+//! cuts and of the heuristics included. A search that stops at a limit with
+//! an integer solution is refused by default: [`BranchAndBound::solve`]
+//! returns [`FitError::Refused`] with the solution inside, and
+//! `.solver(Solver::AcceptLimitReached)` accepts it. Then
+//! [`Solution::status`] says which limit, and [`Solution::bound`] is the best
+//! upper bound proved, never below the incumbent's value. The gap
+//! `(bound - objective) / max(1, |objective|)` is [`Solution::gap`]. It is
+//! zero for a proven optimum, and a solution that stops at a limit says so
+//! and is not presented as optimal. The time limit makes the result depend on
+//! the machine and the load, and the node limit does not.
 //!
 //! # Determinism
 //!
@@ -199,7 +202,7 @@
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use epistat_core::{InputError, check};
+use epistat_core::{Acceptances, Diagnostics, FitError, InputError, Solver, check};
 
 use crate::Error;
 use crate::bounded_simplex::{BoundedSimplex, DualBound, Snapshot};
@@ -248,6 +251,10 @@ epistat_core::spec! {
             /// the incumbent, so they change how fast the search ends and not
             /// the optimum it proves. On by default.
             neighbourhood_search / get_neighbourhood_search: bool = true, r _;
+            /// What to do with a search that stops at its node or time limit
+            /// with an integer solution not proved optimal. By default it is
+            /// refused; [`Solver::AcceptLimitReached`] returns it.
+            solver / get_solver: Solver = Solver::Error, r _;
         }
         maybe {
             /// The most relaxations to solve, the root included. Unset, no
@@ -299,9 +306,16 @@ pub struct Solution {
     /// The largest amount by which a row's activity is outside its bounds at
     /// `x`, zero when every row holds.
     pub max_row_violation: f64,
+    diagnostics: Diagnostics,
 }
 
 impl Solution {
+    /// Whether the search stopped at a limit, and whether that was accepted.
+    #[must_use]
+    pub const fn diagnostics(&self) -> &Diagnostics {
+        &self.diagnostics
+    }
+
     /// `(bound - objective) / max(1, |objective|)`, zero for a proved optimum.
     #[must_use]
     pub fn gap(&self) -> f64 {
@@ -313,9 +327,18 @@ impl BranchAndBound {
     /// Solves the program by branch and bound.
     ///
     /// # Errors
-    /// See [`Error`].
-    pub fn solve(&self, program: &MixedBinaryProgram<'_>) -> Result<Solution, Error> {
-        solve(program, self)
+    ///
+    /// [`FitError::Refused`], with the solution inside, when the search
+    /// stopped at its node or time limit and [`solver`](Self::solver) does
+    /// not accept that. [`FitError::Failed`] with an [`Error`] otherwise, as
+    /// [`Error::NoSolution`] when a limit came before any integer solution.
+    pub fn solve(
+        &self,
+        program: &MixedBinaryProgram<'_>,
+    ) -> Result<Solution, FitError<Solution, Error>> {
+        let solution = solve(program, self)?;
+        let diagnostics = solution.diagnostics.clone();
+        FitError::check_with(solution, crate::error::ORIGIN, &diagnostics)
     }
 }
 
@@ -355,6 +378,9 @@ fn solve(program: &MixedBinaryProgram<'_>, options: &BranchAndBound) -> Result<S
                 outcome.bound.max(objective)
             };
             let max_row_violation = row_violation(program, &x);
+            let limit_reached = usize::from(outcome.status != Status::Optimal);
+            let diagnostics = Diagnostics::new(Acceptances::none().with_solver(options.solver))
+                .with_limit_reached(limit_reached);
             Ok(Solution {
                 x,
                 objective,
@@ -363,6 +389,7 @@ fn solve(program: &MixedBinaryProgram<'_>, options: &BranchAndBound) -> Result<S
                 nodes: budget.nodes,
                 pivots: budget.pivots,
                 max_row_violation,
+                diagnostics,
             })
         }
     }

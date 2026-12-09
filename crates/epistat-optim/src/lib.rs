@@ -61,8 +61,10 @@
 //! [`FitError::Refused`] with the result, its [`Termination`] and its
 //! diagnostics inside, unless their [`FitPolicy`] accepts non-convergence
 //! ([`termination`] says more). `?` turns the refusal into
-//! [`Error::Refused`]. The simplex solvers return [`Error::IterationLimit`]
-//! when their pivot budget runs out.
+//! [`Error::Refused`]. Branch and bound refuses in the same way a search that
+//! stopped at its node or time limit, unless `Solver::AcceptLimitReached`
+//! accepts it. The simplex solvers return [`Error::IterationLimit`] when
+//! their pivot budget runs out.
 #![warn(missing_docs)]
 
 mod error;
@@ -84,7 +86,9 @@ pub use termination::Termination;
 
 // Types of other crates that the public signatures name, so that a caller
 // needs no second dependency, and no second version of one, to use them.
-pub use epistat_core::{Classify, Concept, Diagnostics, ErrorKind, FitError, FitPolicy, InputError};
+pub use epistat_core::{
+    Classify, Concept, Diagnostics, ErrorKind, FitError, FitPolicy, InputError, Solver,
+};
 
 /// The names a first program uses, for `use epistat_optim::prelude::*;`.
 ///

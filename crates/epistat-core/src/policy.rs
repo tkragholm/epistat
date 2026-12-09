@@ -12,6 +12,7 @@
 //! | separation, a monotone likelihood | [`Separation::Error`] | [`Separation::Accept`] | [`FitPolicy`], on every model that can separate |
 //! | a cell of an estimate that failed or was refused | [`CellFailure::Error`] | [`CellFailure::Skip`] | the methods that estimate by cells |
 //! | an optimisation program that ended almost solved | [`Solver::Error`] | [`Solver::AcceptAlmostSolved`] | the methods that solve programs |
+//! | a search stopped at a node or time limit, its solution not proved optimal | [`Solver::Error`] | [`Solver::AcceptLimitReached`] | the methods that search with limits |
 //! | a null in a column a role reads | [`Missing::Error`] | [`Missing::DropRows`] | every method that reads a table |
 //! | follow-up time off a rate table | [`OffTable::Error`] | [`OffTable::Accept`] | the methods that read rate tables |
 //!
@@ -51,7 +52,9 @@ pub enum Concern {
     Separation,
     /// Cells of an estimate failed or were refused and were left out.
     CellFailure,
-    /// An optimisation program ended almost, not fully, solved.
+    /// An optimisation program ended almost, not fully, solved, or a search
+    /// stopped at a node or time limit before its solution was proved
+    /// optimal.
     Solver,
     /// Rows with a null in a column a role reads were left out.
     Missing,
@@ -85,14 +88,15 @@ impl Concern {
     }
 
     /// The option value that accepts this concern, as a caller writes it,
-    /// such as `"Separation::Accept"`.
+    /// such as `"Separation::Accept"`. For [`Solver`](Self::Solver), which
+    /// has one value for each of its two cases, both values.
     #[must_use]
     pub const fn acceptance(self) -> &'static str {
         match self {
             Self::NonConvergence => "NonConvergence::Accept",
             Self::Separation => "Separation::Accept",
             Self::CellFailure => "CellFailure::Skip",
-            Self::Solver => "Solver::AcceptAlmostSolved",
+            Self::Solver => "Solver::AcceptAlmostSolved or Solver::AcceptLimitReached",
             Self::Missing => "Missing::DropRows",
             Self::OffTable => "OffTable::Accept",
         }
@@ -105,7 +109,7 @@ impl Concern {
             Self::NonConvergence => "non-convergence",
             Self::Separation => "separation",
             Self::CellFailure => "failed cells",
-            Self::Solver => "almost solved programs",
+            Self::Solver => "unfinished programs",
             Self::Missing => "rows with nulls",
             Self::OffTable => "time off the rate table",
         }
@@ -195,14 +199,62 @@ acceptance! {
     Skip,
 }
 
-acceptance! {
-    /// What a method does when an optimisation program ends almost, not
-    /// fully, solved.
-    Solver, Solver,
+/// What a method does when an optimisation program ends unfinished: almost
+/// solved, or stopped at a limit.
+///
+/// Each acceptance names one case and accepts that case alone, so a caller
+/// that accepts programs solved at reduced tolerances does not also accept
+/// a search that stopped far from its optimum.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+pub enum Solver {
     /// Refuse: the result comes back inside the error.
+    #[default]
     Error,
-    /// Use the almost solved programs, counted and marked in the result.
+    /// Use the programs that ended almost solved, counted and marked in the
+    /// result.
     AcceptAlmostSolved,
+    /// Use the best solution of a search that stopped at its node or time
+    /// limit, with its proved bound and gap, counted in the result.
+    AcceptLimitReached,
+}
+
+impl Solver {
+    /// Whether this value accepts either case.
+    #[must_use]
+    pub const fn accepts(self) -> bool {
+        !matches!(self, Self::Error)
+    }
+
+    /// Whether this value accepts programs that ended almost solved.
+    #[must_use]
+    pub const fn accepts_almost_solved(self) -> bool {
+        matches!(self, Self::AcceptAlmostSolved)
+    }
+
+    /// Whether this value accepts a search stopped at a limit.
+    #[must_use]
+    pub const fn accepts_limit_reached(self) -> bool {
+        matches!(self, Self::AcceptLimitReached)
+    }
+
+    /// The concern this option decides.
+    #[must_use]
+    pub const fn concern(self) -> Concern {
+        Concern::Solver
+    }
+}
+
+impl fmt::Display for Solver {
+    /// `Error` or the accepting value, as a caller writes it.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Error => "Solver::Error",
+            Self::AcceptAlmostSolved => "Solver::AcceptAlmostSolved",
+            Self::AcceptLimitReached => "Solver::AcceptLimitReached",
+        })
+    }
 }
 
 acceptance! {
@@ -378,7 +430,14 @@ impl Acceptances {
         self
     }
 
-    /// Whether `concern` is accepted.
+    /// What is decided for programs that end unfinished.
+    #[must_use]
+    pub const fn solver(self) -> Solver {
+        self.solver
+    }
+
+    /// Whether `concern` is accepted. For [`Concern::Solver`], whether
+    /// either of its cases is.
     #[must_use]
     pub const fn accepts(self, concern: Concern) -> bool {
         match concern {
@@ -417,7 +476,11 @@ impl fmt::Display for Acceptances {
             if i > 0 {
                 f.write_str(", ")?;
             }
-            f.write_str(concern.acceptance())?;
+            if concern == Concern::Solver {
+                write!(f, "{}", self.solver)?;
+            } else {
+                f.write_str(concern.acceptance())?;
+            }
         }
         Ok(())
     }
