@@ -240,8 +240,8 @@ pub(crate) mod engine;
 pub(crate) use engine::*;
 
 impl<'a> FittedModel<'a> {
-    /// The fit `fit` of [`Cox::fit`](crate::cox::Cox::fit) with the data and the design it
-    /// was made on.
+    /// The fit of [`Cox::fit_data`](crate::cox::Cox::fit_data) with the data and the design
+    /// it was made on.
     ///
     /// # Errors
     ///

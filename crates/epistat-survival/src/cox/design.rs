@@ -10,7 +10,7 @@
 //!
 //! # The data and the entry points
 //!
-//! [`Cox::fit`](crate::cox::Cox::fit) and [`score_residuals`] take a [`SurvData`], which holds the exit
+//! [`Cox::fit_data`](crate::cox::Cox::fit_data) and [`score_residuals`] take a [`SurvData`], which holds the exit
 //! time, the optional entry time, the status, the case weight, the strata and
 //! the clusters, a design matrix with one row per row of the data, and a
 //! [`Cox`]. The data type checks its columns once when it is built. The
@@ -342,7 +342,7 @@
 //!
 //! # Agreement with R
 //!
-//! The tests run [`Cox::fit`](crate::cox::Cox::fit) and [`score_residuals`] with the default tie rule, as
+//! The tests run [`Cox::fit_data`](crate::cox::Cox::fit_data) and [`score_residuals`] with the default tie rule, as
 //! `coxph` has it, and compare coefficients, both standard errors, both covariance
 //! matrices, the score residuals with and without the case weight, the log
 //! partial likelihood and the iteration count with `survival::coxph` for

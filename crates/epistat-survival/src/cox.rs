@@ -1,9 +1,11 @@
 //! Cox regression: the partial likelihood fit, its tests, residuals and
 //! predictions, as `survival::coxph` and its methods.
 //!
-//! [`Cox::fit`](crate::cox::Cox::fit) fits a design matrix on a [`SurvData`](crate::engine::SurvData) with
-//! Breslow, Efron or exact ties, delayed entry, strata, case weights, offsets
-//! and a cluster-robust variance, following `coxph` in its iteration; it is
+//! [`Cox::fit`](crate::cox::Cox::fit) reads a table, and
+//! [`Cox::fit_data`](crate::cox::Cox::fit_data) fits a design matrix on a
+//! [`SurvData`](crate::engine::SurvData). Both fit with Breslow, Efron or
+//! exact ties, delayed entry, strata, case weights, offsets and a
+//! cluster-robust variance, following `coxph` in its iteration. The fit is
 //! documented in the [`design`] module. [`residuals`](mod@residuals) and
 //! [`zph`](mod@zph) give `residuals.coxph` and `cox.zph`, [`predict`](mod@predict)
 //! gives `basehaz`, `predict.coxph` and `survfit.coxph`, and [`tt`] fits
