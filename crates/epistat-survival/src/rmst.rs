@@ -6,10 +6,10 @@
 //!
 //! Each group has a Kaplan-Meier curve $\hat S$. The estimand is its restricted
 //! mean survival time up to the horizon $\tau$, the area under the curve, and
-//! the restricted mean time lost is $\tau$ less that area,
+//! the restricted mean time lost is the area above it,
 //!
 //! $$
-//! \mathrm{RMST} = \int_{t_0}^{\tau} \hat S(t) \thinspace dt, \qquad \mathrm{RMTL} = \tau - \mathrm{RMST},
+//! \mathrm{RMST} = \int_{t_0}^{\tau} \hat S(t) \thinspace dt, \qquad \mathrm{RMTL} = \int_{t_0}^{\tau} \bigl(1 - \hat S(t)\bigr) \thinspace dt = \tau - t_0 - \mathrm{RMST},
 //! $$
 //!
 //! with $t_0$ the origin of the curve, which is 0 for times that are not
@@ -23,8 +23,8 @@
 //!
 //! where $A_i$ is the area under the curve from the $i$-th event time to $\tau$,
 //! $d_i$ the events and $Y_i$ the number at risk at that time. It is
-//! the same for the time lost, whose confidence limits are those of the mean
-//! turned around $\tau$. The two groups are independent, so for group 1 against
+//! the same for the time lost, whose confidence limits are $\tau - t_0$ less
+//! those of the mean. The two groups are independent, so for group 1 against
 //! group 0, with the variances $v_1$ and $v_0$,
 //!
 //! $$
@@ -70,7 +70,8 @@
 //!
 //! - `rmst2` calls the origin 0 whatever the data. The origin here is that of
 //!   the curves, the smaller of 0 and every time, which is the same for times
-//!   that are not negative.
+//!   that are not negative. With negative times the restricted means differ
+//!   from those of `rmst2` and the times lost are the same.
 //! - `rmst2` with `covariates` is [`Rmst::fit_adjusted`], see below. It takes the
 //!   arm as an argument and the covariates as a matrix, and refuses
 //!   case weights and delayed entry, which `rmst2` does not take.
@@ -399,7 +400,8 @@ impl GroupRmst {
         self.rmst_upper
     }
 
-    /// The restricted mean time lost, `tau - rmst`.
+    /// The restricted mean time lost, the area above the curve from its
+    /// origin to the horizon: `tau - rmst` when no time is negative.
     #[must_use]
     pub const fn rmtl(&self) -> f64 {
         self.rmtl
@@ -593,7 +595,9 @@ fn group_rmst(
 ) -> Result<GroupRmst> {
     let r = crate::survfit::restricted_mean(curve, tau)?;
     let half = r.se.map(|se| z * se);
-    let rmtl = tau - r.mean;
+    // The time lost is counted from the origin of the curve, as the mean is.
+    let span = tau - curve.origin;
+    let rmtl = span - r.mean;
     Ok(GroupRmst {
         group: label(curve.group),
         n: curve.n,
@@ -602,8 +606,8 @@ fn group_rmst(
         rmst_lower: half.map(|half| r.mean - half),
         rmst_upper: half.map(|half| r.mean + half),
         rmtl,
-        rmtl_lower: half.map(|half| tau - (r.mean + half)),
-        rmtl_upper: half.map(|half| tau - (r.mean - half)),
+        rmtl_lower: half.map(|half| span - (r.mean + half)),
+        rmtl_upper: half.map(|half| span - (r.mean - half)),
         last_time: curve.time[curve.time.len() - 1],
         ends_in_event: ends_in_event(curve),
     })

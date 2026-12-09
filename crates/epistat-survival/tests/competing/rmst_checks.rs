@@ -152,3 +152,54 @@ fn a_curve_ending_in_censoring_limits_the_horizon() {
         epistat_survival::rmst::estimate(&data, &arm, &RmstOptions::new(Tau::Fixed(4.5))).is_err()
     );
 }
+
+/// With negative times the curves start at the smallest time, and the time
+/// lost is the area above the curve from there, as `rmst2` gives it:
+///
+/// ```r
+/// time <- c(-3, -1, 2, 3, 4, 5, 6, 7, 8, 9, -2, 1, 2.5, 3.5, 5, 6.5, 7.5, 8.5, 9.5, 10)
+/// status <- c(1, 0, 1, 0, 1, 1, 0, 1, 1, 0, 1, 0, 1, 1, 0, 1, 1, 0, 1, 1)
+/// arm <- rep(0:1, each = 10)
+/// survRM2::rmst2(time, status, arm, tau = 7)  # survRM2 1.0.5
+/// ```
+#[test]
+fn the_time_lost_is_counted_from_the_origin_of_negative_times() {
+    use epistat_core::Table;
+    use epistat_survival::{Rmst, Surv};
+
+    let time = [
+        -3.0, -1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, -2.0, 1.0, 2.5, 3.5, 5.0, 6.5, 7.5,
+        8.5, 9.5, 10.0,
+    ];
+    let status = [1, 0, 1, 0, 1, 1, 0, 1, 1, 0, 1, 0, 1, 1, 0, 1, 1, 0, 1, 1];
+    let arm: Vec<&str> = (0..20).map(|i| if i < 10 { "0" } else { "1" }).collect();
+    let data = Table::builder()
+        .col("time", time)
+        .col("status", status)
+        .col("arm", arm)
+        .build()
+        .unwrap();
+    let fit = Rmst::new(Surv::right("time", "status"))
+        .treatment("arm")
+        .horizon(7.0)
+        .fit(&data)
+        .unwrap();
+    let close = |a: f64, b: f64| assert!((a - b).abs() < 1e-6, "{a} against {b}");
+    // RMST.arm0$rmtl and RMST.arm1$rmtl of rmst2.
+    close(fit.group0().rmtl(), 2.218_75);
+    close(fit.group0().rmtl_lower().unwrap(), 0.242_019_1);
+    close(fit.group0().rmtl_upper().unwrap(), 4.195_480_9);
+    close(fit.group1().rmtl(), 1.867_5);
+    close(fit.group1().rmtl_lower().unwrap(), 0.045_707_32);
+    close(fit.group1().rmtl_upper().unwrap(), 3.689_292_68);
+    // RMTL (arm=1)/(arm=0) of unadjusted.result.
+    let ratio = fit.loss_ratio().unwrap();
+    close(ratio.estimate, 0.841_690_1);
+    let interval = ratio.interval.unwrap();
+    close(interval.lower.unwrap(), 0.224_590_8);
+    close(interval.upper.unwrap(), 3.154_368_6);
+    // The restricted means are areas from the origin, -3, which rmst2 does
+    // not use, as survfit's rmean does for the two arms.
+    close(fit.group0().rmst(), 7.781_25);
+    close(fit.group1().rmst(), 8.132_5);
+}
