@@ -681,19 +681,18 @@ epistat_core::spec! {
     ///
     /// ```
     /// use epistat_core::{Table, Tidy};
-    /// use epistat_linalg::design::Terms;
-    /// use epistat_survival::{Surv, fine_gray::FineGray};
+    /// use epistat_survival::{FineGray, Surv};
     ///
     /// let time = [2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0];
     /// let status = [1, 2, 1, 0, 1, 2, 1, 0, 2, 1];
     /// let age = [50.0, 61.0, 45.0, 70.0, 58.0, 66.0, 49.0, 72.0, 63.0, 55.0];
     /// let data = Table::builder()
-    ///     .f64("time", &time)
-    ///     .i32("status", &status)
-    ///     .f64("age", &age)
+    ///     .col("time", &time)
+    ///     .col("status", &status)
+    ///     .col("age", &age)
     ///     .build()?;
     /// let fit = FineGray::new(Surv::right("time", "status"), 1)
-    ///     .terms(Terms::new().numeric("age"))
+    ///     .terms("age")
     ///     .fit(&data)?;
     /// assert!(fit.ratio("age")?.estimate > 0.0);
     /// # Ok::<(), Box<dyn std::error::Error>>(())

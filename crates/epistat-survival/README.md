@@ -4,26 +4,29 @@
 use epistat_survival::prelude::*;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let time = [2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0, 12.0, 13.0];
-    let status = [1, 0, 1, 1, 1, 1, 0, 1, 1, 0, 1, 0];
-    let arm = ["a", "b", "a", "b", "a", "b", "a", "b", "a", "b", "b", "a"];
+    // Status 1 for the event of interest, 2 for a competing event, 0 censored.
     let data = Table::builder()
-        .f64("time", &time)
-        .i32("status", &status)
-        .text("arm", &arm)
+        .col("time", [2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0, 12.0, 13.0])
+        .col("status", [1, 0, 1, 2, 1, 1, 0, 2, 1, 0, 1, 0])
+        .col("arm", ["a", "b", "a", "b", "a", "b", "a", "b", "a", "b", "b", "a"])
         .build()?;
     let surv = Surv::right("time", "status");
 
-    // coxph(Surv(time, status) ~ arm) and its hazard ratio.
-    let fit = Cox::new(surv.clone()).terms(Terms::new().factor("arm")).fit(&data)?;
+    // coxph(Surv(time, status == 1) ~ arm) and its hazard ratio.
+    let fit = Cox::new(surv.clone()).cause(1).terms("arm").fit(&data)?;
     println!("{fit}");
-    println!("{:?}", fit.ratio("arm[b]")?);
+    println!("{}", fit.ratio("arm[b]")?);
 
-    // survfit(Surv(time, status) ~ arm), read at time 6.
-    let km = Survfit::new(surv).groups("arm").fit(&data)?;
-    for point in km.at(Horizon::new(6.0)?)? {
-        println!("arm {}: {:?}", point.group, point.estimate);
+    // survfit(Surv(time, status == 1) ~ arm): medians, and the curves at time 6.
+    let km = Survfit::new(surv.clone()).cause(1).groups("arm").fit(&data)?;
+    println!("{km}");
+    for point in km.at(6.0)? {
+        println!("arm {}: {}", point.group, point.estimate);
     }
+
+    // The cumulative incidence of both causes, as cmprsk::cuminc.
+    let incidence = AalenJohansen::new(surv).groups("arm").fit(&data)?;
+    println!("{incidence}");
     Ok(())
 }
 ```

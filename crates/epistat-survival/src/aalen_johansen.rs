@@ -558,8 +558,8 @@ epistat_core::spec! {
     /// let time = [2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0];
     /// let status = [1, 2, 0, 1, 2, 1, 0, 1];
     /// let data = Table::builder()
-    ///     .f64("time", &time)
-    ///     .i32("status", &status)
+    ///     .col("time", &time)
+    ///     .col("status", &status)
     ///     .build()?;
     /// let incidence = AalenJohansen::new(Surv::right("time", "status")).fit(&data)?;
     /// let at_five = incidence.at(5.0)?;

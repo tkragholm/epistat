@@ -393,10 +393,10 @@ epistat_core::spec! {
     /// let age = [50.0, 61.0, 45.0, 70.0, 58.0, 49.0, 66.0, 53.0, 62.0, 57.0, 48.0, 64.0];
     /// let family = [1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6];
     /// let data = Table::builder()
-    ///     .f64("time", &time)
-    ///     .i32("status", &status)
-    ///     .f64("age", &age)
-    ///     .i32("family", &family)
+    ///     .col("time", &time)
+    ///     .col("status", &status)
+    ///     .col("age", &age)
+    ///     .col("family", &family)
     ///     .build()?;
     /// let fit = Frailty::new(Surv::right("time", "status"), "family")
     ///     .terms(Terms::new().numeric("age"))

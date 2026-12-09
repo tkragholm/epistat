@@ -355,9 +355,9 @@ epistat_core::spec! {
     /// let status = [1, 0, 1, 1, 1, 0, 1, 0, 1, 1];
     /// let arm = ["a", "b", "a", "b", "a", "b", "a", "b", "b", "a"];
     /// let data = Table::builder()
-    ///     .f64("time", &time)
-    ///     .i32("status", &status)
-    ///     .text("arm", &arm)
+    ///     .col("time", &time)
+    ///     .col("status", &status)
+    ///     .col("arm", &arm)
     ///     .build()?;
     /// let fit = Survreg::new(Surv::right("time", "status"))
     ///     .terms(Terms::new().factor("arm"))

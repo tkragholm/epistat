@@ -836,9 +836,9 @@ struct Named {
 /// let sex = ["F", "F", "F", "M", "M", "M"];
 /// let rate = [4.0, 5.0, 6.0, 7.0, 8.0, 9.0];
 /// let rates = Table::builder()
-///     .f64("age", &age)
-///     .text("sex", &sex)
-///     .f64("rate", &rate)
+///     .col("age", &age)
+///     .col("sex", &sex)
+///     .col("rate", &rate)
 ///     .build()?;
 /// let table = RateTable::from_long(&rates, "rate", Per::thousand_person_years())
 ///     .age("age")
@@ -846,10 +846,10 @@ struct Named {
 ///     .build()?;
 ///
 /// let cohort = Table::builder()
-///     .f64("years", &[1.5, 2.0])
-///     .i32("dead", &[1, 0])
-///     .f64("age_entry", &[50.0, 50.5])
-///     .text("sex", &["F", "M"])
+///     .col("years", &[1.5, 2.0])
+///     .col("dead", &[1, 0])
+///     .col("age_entry", &[50.0, 50.5])
+///     .col("sex", &["F", "M"])
 ///     .build()?;
 /// let expected = Expected::new(&table)
 ///     .follow_up(Surv::right("years", "dead").unit(TimeUnit::Years))

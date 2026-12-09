@@ -673,19 +673,18 @@ epistat_core::spec! {
     ///
     /// ```
     /// use epistat_core::{Table, Tidy};
-    /// use epistat_linalg::design::Terms;
-    /// use epistat_survival::{Surv, cox::Cox};
+    /// use epistat_survival::{Cox, Surv};
     ///
     /// let time = [2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0];
     /// let status = [1, 0, 1, 1, 1, 0, 1, 0, 1, 1];
     /// let arm = ["a", "b", "a", "b", "a", "b", "a", "b", "b", "a"];
     /// let data = Table::builder()
-    ///     .f64("time", &time)
-    ///     .i32("status", &status)
-    ///     .text("arm", &arm)
+    ///     .col("time", &time)
+    ///     .col("status", &status)
+    ///     .col("arm", &arm)
     ///     .build()?;
     /// let fit = Cox::new(Surv::right("time", "status"))
-    ///     .terms(Terms::new().factor("arm"))
+    ///     .terms("arm")
     ///     .fit(&data)?;
     /// let hazard_ratio = fit.ratio("arm[b]")?;
     /// assert!(hazard_ratio.estimate > 0.0);

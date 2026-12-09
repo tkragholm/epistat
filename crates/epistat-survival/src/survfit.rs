@@ -283,9 +283,9 @@ epistat_core::spec! {
     /// let status = [1, 0, 1, 2, 0, 1, 0, 1];
     /// let arm = ["a", "b", "a", "b", "a", "b", "a", "b"];
     /// let data = Table::builder()
-    ///     .f64("time", &time)
-    ///     .i32("status", &status)
-    ///     .text("arm", &arm)
+    ///     .col("time", &time)
+    ///     .col("status", &status)
+    ///     .col("arm", &arm)
     ///     .build()?;
     /// // survfit(Surv(time, status == 1) ~ arm): code 2 censored.
     /// let km = Survfit::new(Surv::right("time", "status"))
