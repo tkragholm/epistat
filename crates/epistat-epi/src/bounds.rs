@@ -5,54 +5,62 @@
 //!
 //! # The bounds
 //!
-//! With `A` the treatment, `Y` the outcome and `Y(1)`, `Y(0)` the potential
-//! outcomes, the average effect is `E[Y(1)] - E[Y(0)]`. In a table with
-//! treated share `p` and observed risks `r1 = E[Y | A = 1]` and
-//! `r0 = E[Y | A = 0]`,
+//! With $A$ the treatment, $Y$ the outcome and $Y(1)$, $Y(0)$ the potential
+//! outcomes, the average effect is $\mathbb{E}[Y(1)] - \mathbb{E}[Y(0)]$. In
+//! a table with treated share $p$ and observed risks
+//! $r_1 = \mathbb{E}[Y \mid A = 1]$ and $r_0 = \mathbb{E}[Y \mid A = 0]$,
 //!
-//! ```text
-//! E[Y(1)] = p r1 + (1 - p) m1,     m1 = E[Y(1) | A = 0],
-//! E[Y(0)] = (1 - p) r0 + p m0,     m0 = E[Y(0) | A = 1],
-//! ```
+//! $$
+//! \begin{aligned}
+//! \mathbb{E}[Y(1)] &= p r_1 + (1 - p) m_1, & m_1 &= \mathbb{E}[Y(1) \mid A = 0], \cr
+//! \mathbb{E}[Y(0)] &= (1 - p) r_0 + p m_0, & m_0 &= \mathbb{E}[Y(0) \mid A = 1],
+//! \end{aligned}
+//! $$
 //!
-//! and the data say nothing of the two unobserved means `m1` and `m0`. Each
+//! and the data say nothing of the two unobserved means $m_1$ and $m_0$. Each
 //! assumption confines them to an interval:
 //!
-//! ```text
-//! none                                0 <= m1 <= 1,   0 <= m0 <= 1
-//! response increasing, Y(1) >= Y(0)   m1 >= r0,       m0 <= r1
-//! response decreasing, Y(1) <= Y(0)   m1 <= r0,       m0 >= r1
-//! selection increasing                m1 <= r1,       m0 >= r0
-//! selection decreasing                m1 >= r1,       m0 <= r0
-//! ```
+//! $$
+//! \begin{array}{lll}
+//! \text{none} & 0 \le m_1 \le 1, & 0 \le m_0 \le 1 \cr
+//! \text{response increasing, } Y(1) \ge Y(0) & m_1 \ge r_0, & m_0 \le r_1 \cr
+//! \text{response decreasing, } Y(1) \le Y(0) & m_1 \le r_0, & m_0 \ge r_1 \cr
+//! \text{selection increasing} & m_1 \le r_1, & m_0 \ge r_0 \cr
+//! \text{selection decreasing} & m_1 \ge r_1, & m_0 \le r_0
+//! \end{array}
+//! $$
 //!
 //! Monotone treatment response (MTR) holds for every person; with a binary
 //! outcome it constrains the unobserved mean of an arm only through its
 //! observed mean, so the line above is all it implies. Monotone treatment
 //! selection (MTS) with increasing direction says that the treated have the
-//! higher mean of each potential outcome, `E[Y(t) | A = 1] >= E[Y(t) | A =
-//! 0]` for `t = 0, 1`. Under several assumptions each unobserved mean lies in
+//! higher mean of each potential outcome,
+//! $\mathbb{E}[Y(t) \mid A = 1] \ge \mathbb{E}[Y(t) \mid A = 0]$ for
+//! $t = 0, 1$. Under several assumptions each unobserved mean lies in
 //! the intersection of its intervals. The two means vary independently, each
 //! in its own arm, so the set of effects consistent with the data and the
 //! assumptions is the interval between
 //!
-//! ```text
-//! lower = p r1 + (1 - p) min m1 - (1 - p) r0 - p max m0,
-//! upper = p r1 + (1 - p) max m1 - (1 - p) r0 - p min m0,
-//! ```
+//! $$
+//! \begin{aligned}
+//! \text{lower} &= p r_1 + (1 - p) \min m_1 - (1 - p) r_0 - p \max m_0, \cr
+//! \text{upper} &= p r_1 + (1 - p) \max m_1 - (1 - p) r_0 - p \min m_0,
+//! \end{aligned}
+//! $$
 //!
 //! and these ends are sharp. Without assumptions they are Manski's (1990),
 //! an interval of width 1 that always holds 0. Increasing response alone
-//! gives `[0, upper]`. Increasing selection alone moves the upper end to the
-//! crude difference `r1 - r0`. Both increasing give `[0, r1 - r0]` (Manski
-//! and Pepper 2000), and when `r1 < r0` the data contradict the two together:
-//! the intersection for `m1` is empty, and the result is `None`. A decreasing
-//! response with an increasing selection gives an upper end of
-//! `min(0, r1 - r0)`. The bounds of each risk, `E[Y(1)]` and `E[Y(0)]`, are
-//! reported with those of the effect.
+//! gives $[0, \text{upper}]$. Increasing selection alone moves the upper end
+//! to the crude difference $r_1 - r_0$. Both increasing give
+//! $[0, r_1 - r_0]$ (Manski and Pepper 2000), and when $r_1 \lt r_0$ the data
+//! contradict the two together: the intersection for $m_1$ is empty, and the
+//! result is `None`. A decreasing response with an increasing selection gives
+//! an upper end of $\min(0, r_1 - r_0)$. The bounds of each risk,
+//! $\mathbb{E}[Y(1)]$ and $\mathbb{E}[Y(0)]$, are reported with those of the
+//! effect.
 //!
 //! Each case equals the smallest and largest effect of a linear programme
-//! over the shares of persons of each arm and causal type `(Y(0), Y(1))`
+//! over the shares of persons of each arm and causal type $(Y(0), Y(1))$
 //! that reproduce the observed table, with the types that break MTR removed
 //! and the MTS inequalities as constraints, as `causaloptim` derives such
 //! bounds. The tests solve that programme with
@@ -72,22 +80,28 @@
 //!
 //! Each end is a function of the shares of the cells of the tables, and away
 //! from the points where two of the candidates for a minimum or maximum tie,
-//! a smooth one. Its standard error is the delta method's. With `x` the
-//! counts of a stratum, `q = x / n_s` its cell shares and `g` the derivative
-//! of the stratum's end `f_s` by those shares, which is homogeneous of
-//! degree 1 so that `sum_c q_c g_c = f_s`,
+//! a smooth one. Its standard error is the delta method's. With $x$ the
+//! counts of stratum $s$, $q_s = x / n_s$ its cell shares and $g_s$ the
+//! derivative of the stratum's end $f_s$ by those shares, which is
+//! homogeneous of degree 1 so that $\sum_c q_{sc} g_{sc} = f_s$, the variance
+//! of the end $\sum_s w_s f_s$ is, with given weights $w_s$,
 //!
-//! ```text
-//! given weights w_s:   Var = sum over s of w_s^2 (sum_c q_sc g_sc^2 - f_s^2) / n_s,
-//! stratum shares:      Var = (sum over s of (n_s / n) sum_c q_sc g_sc^2 - end^2) / n,
-//! ```
+//! $$
+//! \operatorname{Var} = \sum_s w_s^2 \Bigl(\sum_c q_{sc} g_{sc}^2 - f_s^2\Bigr) / n_s,
+//! $$
+//!
+//! and with the stratum shares $w_s = n_s / n$ as weights,
+//!
+//! $$
+//! \operatorname{Var} = \Bigl(\sum_s \frac{n_s}{n} \sum_c q_{sc} g_{sc}^2 - \Bigl(\sum_s \frac{n_s}{n} f_s\Bigr)^2\Bigr) \Big/ n,
+//! $$
 //!
 //! the first with the strata sampled separately, the second with one
-//! multinomial sample of `n` persons, whose stratum shares vary as well. The
+//! multinomial sample of $n$ persons, whose stratum shares vary as well. The
 //! counts must be counts of persons: with a weighted table the standard
 //! errors are not those of the design. At a tie between two candidates with
 //! different derivatives the end is not differentiable and its standard error
-//! is `None`; with counts this happens when `r1 = r0` exactly where both
+//! is `None`; with counts this happens when $r_1 = r_0$ exactly where both
 //! enter one end, and over many small strata such ties are common. Near
 //! such a tie the delta method is poor, as for every end that is a minimum
 //! or maximum.
@@ -126,11 +140,11 @@ mod stratum;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Monotone {
     /// Treatment response: the treatment never lowers a person's outcome,
-    /// `Y(1) >= Y(0)`. Treatment selection: the treated have the higher mean
-    /// of each potential outcome, `E[Y(t) | A = 1] >= E[Y(t) | A = 0]`.
+    /// $Y(1) \ge Y(0)$. Treatment selection: the treated have the higher mean
+    /// of each potential outcome, $\mathbb{E}[Y(t) \mid A = 1] \ge \mathbb{E}[Y(t) \mid A = 0]$.
     Increasing,
     /// Treatment response: the treatment never raises a person's outcome,
-    /// `Y(1) <= Y(0)`. Treatment selection: the treated have the lower mean
+    /// $Y(1) \le Y(0)$. Treatment selection: the treated have the lower mean
     /// of each potential outcome.
     Decreasing,
 }
@@ -270,7 +284,7 @@ impl Bounds {
         &self.risk0
     }
 
-    /// The sharp bounds on the risk ratio `E[Y(1)] / E[Y(0)]`, `None` when
+    /// The sharp bounds on the risk ratio $\mathbb{E}[Y(1)] / \mathbb{E}[Y(0)]$, `None` when
     /// the risk without the treatment is 0 throughout; see [`ratio`].
     #[must_use]
     pub fn risk_ratio(&self) -> Option<&ratio::RiskRatio> {
