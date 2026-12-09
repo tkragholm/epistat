@@ -2,85 +2,107 @@
 //! factor, as `lme4::glmer` fits them with `nAGQ = 1` (the Laplace
 //! approximation) and `nAGQ > 1` (adaptive Gauss-Hermite quadrature).
 //!
-//! The model for row `j` of cluster `i` is
+//! The model for row $j$ of cluster $i$ is
 //!
-//! ```text
-//! g(E[y_ij | u_i]) = η_ij = x_ij'β + o_ij + θ u_i,     u_i ~ N(0, 1)
-//! ```
+//! $$
+//! g\bigl(\mathbb{E} \lbrack y_{ij} \mid u_i \rbrack\bigr) = \eta_{ij}
+//! = x_{ij}^\top \beta + o_{ij} + \theta u_i, \qquad u_i \sim N(0, 1)
+//! $$
 //!
-//! for the binomial family with the logit link (`y` a proportion and the
+//! for the binomial family with the logit link ($y$ a proportion and the
 //! prior weight its number of trials) and the Poisson family with the log
-//! link. `θ` is the standard deviation of the random intercept `b_i = θ u_i`.
+//! link. $\theta$ is the standard deviation of the random intercept
+//! $b_i = \theta u_i$. The estimands are the fixed effects $\beta$, log odds
+//! ratios or log rate ratios conditional on the cluster, and $\theta$.
 //!
 //! # Likelihood
 //!
-//! Cluster `i` contributes `L_i = ∫ Π_j f(y_ij | η_ij) φ(u) du`. With
-//! `h_i(u) = Σ_j w_ij (y_ij η_ij - b(η_ij)) - u²/2`, `b` the cumulant function
-//! (`ln(1 + e^η)` or `e^η`), the conditional mode `û_i` maximises `h_i`, and
-//! `a_i = -h_i''(û_i) = 1 + θ² Σ_j w_ij b''(η_ij)` is its curvature. Adaptive
-//! Gauss-Hermite quadrature with the nodes `z_k` and weights `w_k` of
-//! [`gauss_hermite`] for the standard normal density (Liu and Pierce \[4\])
-//! places the nodes at `u_ik = û_i + s_i z_k`, `s_i = a_i^{-1/2}`:
+//! Cluster $i$ contributes
+//! $L_i = \int \prod_j f(y_{ij} \mid \eta_{ij}) \thinspace \phi(u) \thinspace du$. With
+//! $h_i(u) = \sum_j w_{ij} \bigl(y_{ij} \eta_{ij} - b(\eta_{ij})\bigr) - u^2/2$,
+//! $b$ the cumulant function ($\log(1 + e^\eta)$ or $e^\eta$), the
+//! conditional mode $\hat u_i$ maximises $h_i$, and
+//! $a_i = -h_i^{\prime\prime}(\hat u_i) = 1 + \theta^2 \sum_j w_{ij} b^{\prime\prime}(\eta_{ij})$
+//! is its curvature. Adaptive Gauss-Hermite quadrature with the nodes $z_k$
+//! and weights $w_k$ of [`gauss_hermite`] for the standard normal density
+//! (Liu and Pierce \[4\]) places the nodes at $u_{ik} = \hat u_i + s_i z_k$,
+//! $s_i = a_i^{-1/2}$:
 //!
-//! ```text
-//! ln L_i ≈ c_i + ln s_i + ln Σ_k w_k exp(z_k²/2 + h_i(u_ik))
-//! ```
+//! $$
+//! \log L_i \approx c_i + \log s_i + \log \sum_k w_k \exp\bigl(z_k^2/2 + h_i(u_{ik})\bigr)
+//! $$
 //!
-//! with the constant `c_i` the log binomial coefficients or `-Σ w ln y!`. One
-//! node, `z = 0`, is the Laplace approximation `c_i + h_i(û_i) - ln(a_i)/2`.
-//! These are `lme4`'s formulas: its Laplace deviance is `-2 Σ ln L_i`, and its
-//! deviance for `nAGQ > 1` leaves out `Σ c_i`, as does the `logLik` it
-//! reports then. [`GlmmFit::log_likelihood`] always includes it, so values
-//! for different numbers of nodes can be compared.
+//! with the constant $c_i$ the log binomial coefficients or
+//! $-\sum_j w_{ij} \log y_{ij}!$. One node, $z = 0$, is the Laplace
+//! approximation $c_i + h_i(\hat u_i) - \log(a_i)/2$. These are `lme4`'s
+//! formulas: its Laplace deviance is $-2 \sum_i \log L_i$, and its deviance
+//! for `nAGQ > 1` leaves out $\sum_i c_i$, as does the `logLik` it reports
+//! then. [`GlmmFit::log_likelihood`] always includes it, so values for
+//! different numbers of nodes can be compared.
 //!
 //! # Algorithm
 //!
-//! The mode of each cluster comes from Newton's method on `u`, from the mode at
-//! the last evaluation, with the step halved until `h_i` does not decrease.
-//! `h_i` is strictly concave, because `b'' > 0` and the prior adds `-u²/2`, so
-//! the mode exists and is unique even when all outcomes of a cluster are
-//! equal. Newton stops after a step below `1e-11 (1 + |u|)`, which leaves the
-//! mode exact to rounding since the convergence is quadratic.
+//! The mode of each cluster comes from Newton's method on $u$, from the mode
+//! at the last evaluation, with the step halved until $h_i$ does not
+//! decrease. $h_i$ is strictly concave, because $b^{\prime\prime} > 0$ and
+//! the prior adds $-u^2/2$, so the mode exists and is unique even when all
+//! outcomes of a cluster are equal. Newton stops after a step below
+//! $10^{-11} (1 + \lvert u \rvert)$, which leaves the mode exact to rounding
+//! since the convergence is quadratic.
 //!
-//! The gradient of `ln L_i` with respect to `ψ = (θ, β)` is closed form. The
-//! nodes move with `ψ` through `û_i` and `s_i`, so with `π_k` the normalised
-//! terms of the sum,
+//! The gradient of $\log L_i$ with respect to $\psi = (\theta, \beta)$ is
+//! closed form. The nodes move with $\psi$ through $\hat u_i$ and $s_i$, so
+//! with $\pi_k$ the normalised terms of the sum,
 //!
-//! ```text
-//! d ln L_i/dψ = s_i^{-1} ds_i/dψ + Σ_k π_k [∂h_i/∂ψ (u_ik) + h_i'(u_ik) (dû_i/dψ + z_k ds_i/dψ)]
-//! dû_i/dψ     = (∂h_i'/∂ψ)(û_i) / a_i                       (implicit function)
-//! ds_i/dψ     = -(s_i / (2 a_i)) da_i/dψ
-//! da_i/dβ     = θ² Σ_j w_ij b'''(η_ij) (x_ij + θ dû_i/dβ)
-//! da_i/dθ     = 2θ Σ_j w_ij b''(η_ij) + θ² Σ_j w_ij b'''(η_ij) (û_i + θ dû_i/dθ)
-//! ```
+//! $$
+//! \begin{aligned}
+//! \frac{d \log L_i}{d \psi} &= s_i^{-1} \frac{d s_i}{d \psi} +
+//! \sum_k \pi_k \Bigl\lbrack \frac{\partial h_i}{\partial \psi}(u_{ik}) +
+//! h_i^{\prime}(u_{ik}) \Bigl(\frac{d \hat u_i}{d \psi} + z_k \frac{d s_i}{d \psi}\Bigr) \Bigr\rbrack, \cr
+//! \frac{d \hat u_i}{d \psi} &= \frac{\partial h_i^{\prime}}{\partial \psi}(\hat u_i) \Big/ a_i
+//! \qquad \text{(implicit function)}, \cr
+//! \frac{d s_i}{d \psi} &= -\frac{s_i}{2 a_i} \frac{d a_i}{d \psi}, \cr
+//! \frac{d a_i}{d \beta} &= \theta^2 \sum_j w_{ij} b^{\prime\prime\prime}(\eta_{ij})
+//! \Bigl(x_{ij} + \theta \frac{d \hat u_i}{d \beta}\Bigr), \cr
+//! \frac{d a_i}{d \theta} &= 2 \theta \sum_j w_{ij} b^{\prime\prime}(\eta_{ij}) +
+//! \theta^2 \sum_j w_{ij} b^{\prime\prime\prime}(\eta_{ij})
+//! \Bigl(\hat u_i + \theta \frac{d \hat u_i}{d \theta}\Bigr),
+//! \end{aligned}
+//! $$
 //!
-//! at `η` of the mode, with `b''' = b''(1 - 2μ)` for the logit and `μ` for the
-//! log link. The `β` part is `X'c` for a coefficient `c_ij` per row, one pass
-//! over the design. The criterion `-2 Σ ln L_i / N` is minimised over `(θ, β)`
-//! by BFGS (`epistat-optim`), from the fit without random effects
-//! (`epistat-glm`) and `θ = 1`, `lme4`'s start, with the inverse Hessian
-//! started at `N/2` times the covariance of that fit for `β` and at 1 for
-//! `θ`. A search that stops without meeting its gradient tolerance is
+//! at $\eta$ of the mode, with $b^{\prime\prime\prime} = b^{\prime\prime}(1 - 2\mu)$
+//! for the logit and $\mu$ for the log link. The $\beta$ part is
+//! $X^\top c$ for a coefficient $c_{ij}$ per row, one pass over the design.
+//! The criterion $-2 \sum_i \log L_i / n$, for $n$ rows and without the
+//! constants $c_i$, is minimised over $(\theta, \beta)$ by BFGS
+//! (`epistat-optim`), from the fit without random effects (`epistat-glm`)
+//! and $\theta = 1$, `lme4`'s start, with the inverse Hessian started at
+//! $n/2$ times the covariance of that fit for $\beta$ and at 1 for
+//! $\theta$. A search that stops without meeting its gradient tolerance is
 //! restarted from where it stopped, at most three times. The likelihood is
-//! even in `θ`, so the optimisation runs over all real `θ` and the estimate is
-//! `|θ|`; an estimate below `1e-4`, `lme4`'s tolerance for a singular fit, is
-//! replaced by the fit at `θ = 0` (the model without random effects) when
-//! that is not worse by more than `1e-10` of the criterion. Newton steps with
-//! the Hessian below follow, until the step is below [`Glmm::tolerance`] times
-//! `max(1, |(θ, β)|)`; that last step is not taken, and the fit has converged.
-//! A Newton step is taken only when it lowers the norm of the gradient.
+//! even in $\theta$, so the optimisation runs over all real $\theta$ and the
+//! estimate is $\lvert \theta \rvert$; an estimate below $10^{-4}$, `lme4`'s
+//! tolerance for a singular fit, is replaced by the fit at $\theta = 0$ (the
+//! model without random effects) when its $D = -2 \sum_i \log L_i$, without
+//! the constants, is not above that of the first fit by more than
+//! $10^{-10} \max(1, \lvert D \rvert)$. Newton steps with the Hessian below
+//! follow, until the step is below [`Glmm::tolerance`] times
+//! $\max(1, \lVert (\theta, \beta) \rVert)$; that last step is not taken,
+//! and the fit has converged. A Newton step is taken only when it lowers the
+//! norm of the gradient.
 //!
-//! The covariance of `(θ, β)` is `2 H^{-1}` with `H` the Hessian of
-//! `-2 Σ ln L_i`, taken by central differences of the closed-form gradient
-//! with steps `1e-5 max(1, |ψ_j|)`, which balance the truncation error, of
-//! the order of the step squared, against the rounding of the gradient
-//! divided by the step. `lme4`'s `vcov` uses the same Hessian, from
-//! differences of the deviance itself. At `θ = 0` the Hessian is over `β`
-//! alone and `θ` has no standard error.
+//! The covariance of $(\hat\theta, \hat\beta)$ is $2 H^{-1}$ with $H$ the
+//! Hessian of $-2 \sum_i \log L_i$, taken by central differences of the
+//! closed-form gradient with steps $10^{-5} \max(1, \lvert \psi_j \rvert)$,
+//! which balance the truncation error, of the order of the step squared,
+//! against the rounding of the gradient divided by the step, and made
+//! symmetric by averaging. `lme4`'s `vcov` uses the same Hessian, from
+//! differences of the deviance itself. At $\theta = 0$ the Hessian is over
+//! $\beta$ alone and $\theta$ has no standard error.
 //!
-//! The conditional modes are `b_i = θ û_i` and their conditional variances
-//! `θ² / a_i` (`ranef(condVar = TRUE)`). For the logit link the latent-scale
-//! intraclass correlation is `θ² / (θ² + π²/3)`.
+//! The conditional modes are $b_i = \theta \hat u_i$ and their conditional
+//! variances $\theta^2 / a_i$ (`ranef(condVar = TRUE)`). For the logit link
+//! the latent-scale intraclass correlation is $\theta^2 / (\theta^2 + \pi^2/3)$.
 //!
 //! The fit is checked against `lme4` 2.0.6 at fixed parameters (deviance,
 //! modes, conditional variances and the Hessian), at the optimum, and, for
@@ -104,9 +126,9 @@
 //!
 //! # Cost
 //!
-//! `O(N (k + c))` exponentials per evaluation, with `k` nodes and `c` Newton
-//! steps per cluster, and `O(N p)` for `Xβ` and `X'c`. Memory `O(N + G)`
-//! besides the design.
+//! $O\bigl(n (k + c)\bigr)$ exponentials per evaluation, with $k$ nodes and $c$
+//! Newton steps per cluster, and $O(n p)$ for $X \beta$ and $X^\top c$. Memory
+//! $O(n + G)$ besides the design.
 //!
 //! # Determinism
 //!
@@ -149,7 +171,7 @@ use crate::quadrature::gauss_hermite;
 use crate::Error;
 use crate::data::MixedData;
 
-/// `lme4`'s tolerance below which `θ` counts as zero.
+/// `lme4`'s tolerance below which $\theta$ counts as zero.
 const SINGULAR: f64 = 1e-4;
 
 epistat_core::spec! {
@@ -185,9 +207,10 @@ epistat_core::spec! {
             /// What a null in a column the model reads does.
             missing / get_missing: Missing = Missing::Error, r "na.action";
             /// The fit has converged when the Newton step from the returned
-            /// `(θ, β)` is below this times `max(1, |(θ, β)|)`, Euclidean
-            /// norms. BFGS also stops when the norm of the gradient of
-            /// `-2 ln L / N` is below it.
+            /// $(\theta, \beta)$ is below this times
+            /// $\max(1, \lVert (\theta, \beta) \rVert)$, Euclidean norms. BFGS also
+            /// stops when the norm of the gradient of $-2 \log L / n$, for $n$
+            /// rows, is below it.
             tolerance / get_tolerance: f64 = 1e-8, r _;
             /// The most BFGS iterations of one search.
             max_iterations / get_max_iterations: usize = 200, r _;
@@ -257,21 +280,21 @@ impl GlmmFit {
         &self.coefficients
     }
 
-    /// Their covariance, `p x p`, from the Hessian of the likelihood in
-    /// `(θ, β)`; every entry `None` when that Hessian is not positive
+    /// Their covariance, $p \times p$, from the Hessian of the likelihood in
+    /// $(\theta, \beta)$; every entry `None` when that Hessian is not positive
     /// definite, and an entry that is not finite is `None`.
     #[must_use]
     pub const fn covariance(&self) -> &Covariance {
         &self.covariance
     }
 
-    /// The standard deviation `θ` of the random intercept.
+    /// The standard deviation $\theta$ of the random intercept.
     #[must_use]
     pub const fn theta(&self) -> f64 {
         self.theta
     }
 
-    /// The standard error of `θ`; `None` at `θ = 0` or when the Hessian is
+    /// The standard error of $\theta$; `None` at $\theta = 0$ or when the Hessian is
     /// not positive definite.
     #[must_use]
     pub const fn theta_se(&self) -> Option<f64> {
@@ -285,8 +308,8 @@ impl GlmmFit {
         self.log_likelihood
     }
 
-    /// The gradient of `-2` times the log likelihood with respect to
-    /// `(θ, β)`.
+    /// The gradient of $-2$ times the log likelihood with respect to
+    /// $(\theta, \beta)$.
     #[must_use]
     pub fn gradient(&self) -> &[f64] {
         &self.gradient
@@ -304,26 +327,26 @@ impl GlmmFit {
         self.groups.len()
     }
 
-    /// The conditional modes `b_i = θ û_i`.
+    /// The conditional modes $b_i = \theta \hat u_i$.
     #[must_use]
     pub fn modes(&self) -> &[f64] {
         &self.modes
     }
 
-    /// Their conditional variances `θ² / a_i`.
+    /// Their conditional variances $\theta^2 / a_i$.
     #[must_use]
     pub fn mode_variances(&self) -> &[f64] {
         &self.mode_variances
     }
 
-    /// The latent-scale intraclass correlation `θ² / (θ² + π²/3)` of the
+    /// The latent-scale intraclass correlation $\theta^2 / (\theta^2 + \pi^2/3)$ of the
     /// logit link; `None` for the Poisson family.
     #[must_use]
     pub const fn icc_latent(&self) -> Option<f64> {
         self.icc_latent
     }
 
-    /// Whether `θ` is 0.
+    /// Whether $\theta$ is 0.
     #[must_use]
     pub const fn singular(&self) -> bool {
         self.singular
@@ -363,7 +386,7 @@ impl GlmmFit {
         self.coding.as_ref()
     }
 
-    /// The conditional mode `b_i` of the group labelled `label`, `None` for
+    /// The conditional mode $b_i$ of the group labelled `label`, `None` for
     /// a label without rows.
     #[must_use]
     pub fn mode(&self, label: Label<'_>) -> Option<f64> {
@@ -407,8 +430,8 @@ enum Kind {
 
 impl Kind {
     /// The exponentials the terms of a run of linear predictors need, over
-    /// the run at once: for the binomial `a = exp(-|η|)` and `b = ln(1 + a)`,
-    /// for the Poisson `a = exp(η)`.
+    /// the run at once: for the binomial $a = \exp(-\lvert \eta \rvert)$ and
+    /// $b = \log(1 + a)$, for the Poisson $a = \exp(\eta)$.
     fn exponentials(self, eta: &[f64], a: &mut Vec<f64>, b: &mut Vec<f64>) {
         a.clear();
         match self {
@@ -426,8 +449,8 @@ impl Kind {
         }
     }
 
-    /// `(y η - b(η), μ, b''(η), b'''(η))`, from the exponentials `a` and `b`
-    /// of [`Kind::exponentials`] at `η`.
+    /// $\bigl(y \eta - b(\eta), \mu, b^{\prime\prime}(\eta), b^{\prime\prime\prime}(\eta)\bigr)$,
+    /// from the exponentials $a$ and $b$ of [`Kind::exponentials`] at $\eta$.
     #[inline]
     fn terms(self, eta: f64, y: f64, a: f64, b: f64) -> (f64, f64, f64, f64) {
         match self {
@@ -444,7 +467,7 @@ impl Kind {
         }
     }
 
-    /// `y η - b(η)` and `μ`, from the exponentials as [`Kind::terms`].
+    /// $y \eta - b(\eta)$ and $\mu$, from the exponentials as [`Kind::terms`].
     #[inline]
     fn kernel(self, eta: f64, y: f64, a: f64, b: f64) -> (f64, f64) {
         match self {
@@ -460,12 +483,12 @@ impl Kind {
     }
 }
 
-/// The value and gradient of `-2 Σ ln L_i`, without the constants, at one
+/// The value and gradient of $-2 \sum_i \log L_i$, without the constants, at one
 /// point.
 struct Evaluation {
     value: f64,
     gradient: Vec<f64>,
-    /// `a_i` at the modes.
+    /// $a_i$ at the modes.
     curvature: Vec<f64>,
 }
 
@@ -480,14 +503,14 @@ struct Problem<'a> {
     y: Vec<f64>,
     w: Vec<f64>,
     nodes: Vec<f64>,
-    /// `ln w_k + z_k² / 2`.
+    /// $\log w_k + z_k^2 / 2$.
     log_weights: Vec<f64>,
-    /// `Σ c_i`.
+    /// $\sum_i c_i$.
     constant: f64,
 }
 
 /// Buffers reused from cluster to cluster: the node terms, the node sums
-/// of `w (y - μ)`, and the means at the nodes with `b''` and `b'''` at the
+/// of $w (y - \mu)$, and the means at the nodes with $b^{\prime\prime}$ and $b^{\prime\prime\prime}$ at the
 /// mode.
 #[derive(Default)]
 struct Scratch {
@@ -523,7 +546,7 @@ impl Runs {
 enum Stage {
     /// The terms at the starting point are wanted.
     Start,
-    /// The terms at `u + t step` are wanted, a step of the line search.
+    /// The terms at $u + t \cdot \text{step}$ are wanted, a step of the line search.
     Line {
         t: f64,
         step: f64,
@@ -560,8 +583,8 @@ impl Search {
         }
     }
 
-    /// One step of Newton's method from `u`, with `h`, its derivative and
-    /// curvature there: the last when the step is below `1e-11 (1 + |u|)`,
+    /// One step of Newton's method from $u$, with $h$, its derivative and
+    /// curvature there: the last when the step is below $10^{-11} (1 + \lvert u \rvert)$,
     /// otherwise a line search from the full step. At most 200 steps.
     /// Whether another point is wanted.
     fn decide(&mut self) -> bool {
@@ -584,7 +607,7 @@ impl Search {
         true
     }
 
-    /// Takes `(h, h', a)` at `point`; whether another point is wanted.
+    /// Takes $(h, h^{\prime}, a)$ at `point`; whether another point is wanted.
     fn advance(&mut self, (h, score, a): (f64, f64, f64)) -> bool {
         match self.stage {
             Stage::Start => {
@@ -691,8 +714,8 @@ impl<'a> Problem<'a> {
         })
     }
 
-    /// `(h(u), h'(u), a(u))` for one cluster, from its linear predictors at
-    /// `u` and their exponentials.
+    /// $\bigl(h(u), h^{\prime}(u), a(u)\bigr)$ for one cluster, from its linear predictors at
+    /// $u$ and their exponentials.
     fn mode_terms(
         &self,
         theta: f64,
@@ -716,7 +739,7 @@ impl<'a> Problem<'a> {
         )
     }
 
-    /// The conditional modes, with `h` and `a` there, of the clusters from
+    /// The conditional modes, with $h$ and $a$ there, of the clusters from
     /// `first` on, one per starting point of `start`, or the first cluster,
     /// counted from `first`, whose mode is not found. Each cluster takes
     /// Newton's method with a line search from its start on its own; they go
@@ -767,7 +790,7 @@ impl<'a> Problem<'a> {
     }
 
     /// One cluster's log likelihood and gradient at its mode, writing the row
-    /// coefficients of the `β` gradient to `coef` when given, from its
+    /// coefficients of the $\beta$ gradient to `coef` when given, from its
     /// linear predictors at every node, then at the mode when the gradient is
     /// wanted, and their exponentials, laid out node after node.
     #[expect(clippy::too_many_arguments, reason = "the parts of one cluster")]
@@ -877,7 +900,7 @@ impl<'a> Problem<'a> {
         gradient || self.nodes.iter().any(|&z| z != 0.0)
     }
 
-    /// `-2 Σ ln L_i` without the constants, its gradient when asked, from the
+    /// $-2 \sum_i \log L_i$ without the constants, its gradient when asked, from the
     /// modes in `modes`, which are replaced by the new ones.
     fn evaluate(
         &self,
@@ -996,7 +1019,7 @@ impl<'a> Problem<'a> {
         })
     }
 
-    /// The Hessian of `-2 Σ ln L_i` over the free parameters, by central
+    /// The Hessian of $-2 \sum_i \log L_i$ over the free parameters, by central
     /// differences of the gradient, with the modes started from `modes` at
     /// every point; `None` when an evaluation fails.
     fn hessian(&self, params: &[f64], modes: &[f64], free: &[usize]) -> Option<Vec<f64>> {
@@ -1375,9 +1398,9 @@ impl Glmm {
         Ok(fit)
     }
 
-    /// The fit at given `θ` and `β`: the log likelihood, its gradient, the
+    /// The fit at given $\theta$ and $\beta$: the log likelihood, its gradient, the
     /// modes and their variances, and the covariance from the Hessian there.
-    /// The sign of `θ` is ignored, since the likelihood is even in it. The
+    /// The sign of $\theta$ is ignored, since the likelihood is even in it. The
     /// fit has no convergence in its diagnostics, since nothing was
     /// optimised.
     ///
