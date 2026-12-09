@@ -7,20 +7,22 @@
 //! The model is a logistic regression fitted to the sample, with the exposure
 //! in some columns of the design `x`. `x_unexposed` is the same design with the
 //! exposure set to its unexposed value in every row, so that an interaction
-//! with a confounder moves with it. With `eta_i` the linear predictor,
-//! `delta_i = (x_i - x0_i)' beta` is the part of it due to the exposure and
-//! `p0_i = expit(eta_i - delta_i)` the risk of the person unexposed. Rows have
-//! the weight `w_i`, 1 when none is given.
+//! with a confounder moves with it; its row $i$ is $x_{0i}$. With $\eta_i$ the
+//! linear predictor, $\delta_i = (x_i - x_{0i})^\top \beta$ is the part of it
+//! due to the exposure and $p_{0i} = \operatorname{expit}(\eta_i - \delta_i)$
+//! the risk of the person unexposed. Rows have the weight $w_i$, 1 when none
+//! is given.
 //!
 //! - [`Design::CrossSectional`], for a cohort or a cross-sectional sample, the
 //!   g-formula
-//!   `AF = 1 - P0 / P`, with `P = sum w_i y_i / sum w_i` the observed risk and
-//!   `P0 = sum w_i p0_i / sum w_i` the risk had nobody been exposed \[1, 2\].
-//!   With an intercept in the model `P` equals the mean fitted risk.
+//!   $\mathrm{AF} = 1 - P_0 / P$, with $P = \sum_i w_i y_i / \sum_i w_i$ the
+//!   observed risk and $P_0 = \sum_i w_i p_{0i} / \sum_i w_i$ the risk had
+//!   nobody been exposed \[1, 2\]. With an intercept in the model $P$ equals
+//!   the mean fitted risk.
 //! - [`Design::CaseControl`], for a sample in which the cases are over-sampled
 //!   and the odds ratios are valid but the intercept is not, the estimator of
 //!   Bruzzi and of Greenland and Drescher \[3, 4\], over the cases only:
-//!   `AF = 1 - sum w_i y_i exp(-delta_i) / sum w_i y_i`.
+//!   $\mathrm{AF} = 1 - \sum_i w_i y_i \exp(-\delta_i) / \sum_i w_i y_i$.
 //!
 //! The attributable fraction is the proportion of the cases that would not
 //! have occurred without the exposure, under the model, which assumes that the
@@ -31,44 +33,62 @@
 //! # Variance
 //!
 //! The estimates are solutions of estimating equations stacked with the score of
-//! the logistic model, `s_i = w_i x_i (y_i - p_i)`. For the cross-sectional
-//! design the parameters are `(P, P0, beta)` and the equations
-//! `w_i (y_i - P)`, `w_i (p0_i - P0)` and `s_i`; for the case-control design
-//! `(AF, beta)` with `w_i y_i (exp(-delta_i) - AF)` and `s_i`. The influence
-//! of row `i` on `AF` is, writing `u_i = n V s_i` with `V` the covariance of the
-//! fit, `n` the number of rows and `wbar` the mean weight,
+//! the logistic model, $s_i = w_i x_i (y_i - p_i)$. For the cross-sectional
+//! design the parameters are $(P, P_0, \beta)$ and the equations
+//! $w_i (y_i - P)$, $w_i (p_{0i} - P_0)$ and $s_i$; for the case-control
+//! design $(\mathrm{AF}, \beta)$ with
+//! $w_i y_i (\exp(-\delta_i) - \mathrm{AF})$ and $s_i$. The influence of row
+//! $i$ on $\mathrm{AF}$ is, writing $u_i = n V s_i$ with $V$ the covariance of
+//! the fit, $n$ the number of rows and $\bar w$ the mean weight, for the
+//! cross-sectional design
 //!
-//! ```text
-//! cross-sectional:  Z_i = [ P0 w_i (y_i - P) / P^2 - (w_i (p0_i - P0) + g' u_i) / P ] / wbar
-//!                   g = (1/n) sum w_i p0_i (1 - p0_i) x0_i
-//! case-control:     Z_i = [ w_i y_i (exp(-delta_i) - AF) + h' u_i ] / ybar
-//!                   h = (1/n) sum w_i y_i exp(-delta_i) (x0_i - x_i),  ybar = (1/n) sum w_i y_i
-//! ```
+//! $$
+//! Z_i = \frac{1}{\bar w} \Big(\frac{P_0 w_i (y_i - P)}{P^2} - \frac{w_i (p_{0i} - P_0) + g^\top u_i}{P}\Big),
+//! \qquad
+//! g = \frac{1}{n} \sum_i w_i p_{0i} (1 - p_{0i}) x_{0i},
+//! $$
 //!
-//! and the variance is `sum (Z_i - Zbar)^2 / (n - 1) / n`. With clusters the `Z_i`
-//! are summed within each of `C` clusters and the variance is `C / n^2` times
-//! the sample variance of the sums, with divisor `C - 1`, as `AFglm` with
-//! `clusterid`. The terms `g' u_i` and `h' u_i` carry the uncertainty of the
-//! coefficients, which is why a delta method with the covariance of `beta` alone
-//! is too small: the means over the sample vary as well. The coefficients are
-//! taken from the fit and `V` is its covariance with the dispersion divided
-//! out, which is the inverse of the information. The sums are plain loops in
+//! and for the case-control design
+//!
+//! $$
+//! Z_i = \frac{w_i y_i (\exp(-\delta_i) - \mathrm{AF}) + h^\top u_i}{\bar y},
+//! \qquad
+//! h = \frac{1}{n} \sum_i w_i y_i \exp(-\delta_i) (x_{0i} - x_i),
+//! \qquad
+//! \bar y = \frac{1}{n} \sum_i w_i y_i,
+//! $$
+//!
+//! and the variance is
+//!
+//! $$
+//! \widehat{\operatorname{Var}}(\widehat{\mathrm{AF}}) = \frac{1}{n} \cdot \frac{1}{n - 1} \sum_i (Z_i - \bar Z)^2.
+//! $$
+//!
+//! With clusters the $Z_i$ are summed within each of $C$ clusters and the
+//! variance is $C / n^2$ times the sample variance of the sums, with divisor
+//! $C - 1$, as `AFglm` with `clusterid`. The terms $g^\top u_i$ and
+//! $h^\top u_i$ carry the uncertainty of the coefficients, which is why a
+//! delta method with the covariance of $\hat\beta$ alone is too small: the
+//! means over the sample vary as well. The coefficients are taken from the
+//! fit and $V$ is its covariance with the dispersion divided out, which is
+//! the inverse of the information. The sums are plain loops in
 //! row order and do not depend on the number of threads.
 //!
-//! The limits are `AF +- z se` on the identity scale, and on the scale of
-//! `log(1 - AF)`, which keeps them below 1,
-//! `1 - (1 - AF) exp(+- z se / (1 - AF))`, the log transformation of
-//! Dahlqwist et al. for the complement. `z` is the normal quantile at the
-//! upper probability of the level, `1 - (1 - c) / 2` for a confidence `c`.
-//! The standard error is that of `AF` on its own scale in both cases, so the
+//! The limits are $\mathrm{AF} \pm z \thinspace \mathrm{se}$ on the identity
+//! scale, and on the scale of $\log(1 - \mathrm{AF})$, which keeps them below
+//! 1, $1 - (1 - \mathrm{AF}) \exp(\pm z \thinspace \mathrm{se} / (1 - \mathrm{AF}))$,
+//! the log transformation of Dahlqwist et al. for the complement. $z$ is the
+//! normal quantile at the upper probability of the level, $1 - (1 - c) / 2$
+//! for a confidence $c$. The standard error is that of $\mathrm{AF}$ on its
+//! own scale in both cases, so the
 //! [`Estimate`] has [`Scale::Identity`].
 //!
 //! # Results that are not numbers
 //!
-//! `AF` is `None` when no row has an event (and a positive weight) and, for the
+//! $\mathrm{AF}$ is `None` when no row has an event with a positive weight and, for the
 //! cross-sectional design, when the observed risk is 0. The standard error is
 //! `None` for fewer than two rows or clusters, and the limits on the log scale
-//! are `None` when `AF` is 1 or more or `se` is `None`. An aliased column is
+//! are `None` when $\mathrm{AF}$ is 1 or more or the standard error is `None`. An aliased column is
 //! left out of the sums, as the fit leaves it out of the model.
 //!
 //! # Agreement with R
@@ -121,9 +141,9 @@ pub enum Design {
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum IntervalScale {
-    /// `AF +- z se`.
+    /// $\mathrm{AF} \pm z \thinspace \mathrm{se}$.
     Identity,
-    /// The limits of `log(1 - AF)`, back-transformed, so they stay below 1.
+    /// The limits of $\log(1 - \mathrm{AF})$, back-transformed, so they stay below 1.
     LogComplement,
 }
 
@@ -140,7 +160,7 @@ pub struct AfOptions {
 
 impl Default for AfOptions {
     /// The cross-sectional design, a confidence of 0.95 and limits on the
-    /// scale of `log(1 - AF)`.
+    /// scale of $\log(1 - \mathrm{AF})$.
     fn default() -> Self {
         Self {
             design: Design::CrossSectional,
