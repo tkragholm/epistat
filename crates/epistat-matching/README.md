@@ -16,65 +16,68 @@ unit left unmatched is listed with the reason.
 
 ## Two doors
 
-`treatment::match_groups` takes a `TreatmentData`, one row per unit with a
-treatment fixed at baseline, and does what `matchit()` does with its
-defaults. `risk_set::match_cases` takes a `RiskSetCohort`, one row per
-person with the date the person becomes a case, and draws each case's
-controls among the people at risk on that date. Both return a `Matched`,
-which prints like `print(m)`, gives `match.data()` and `get_matches()` as
-columns, and computes balance on the data it was matched on.
+`MatchGroups` reads a core `Table` with one row per unit and a treatment
+fixed at baseline, takes the estimand, which has no default, and does what
+`matchit()` does. `RiskSet` reads a person table, one row per person with
+the date the person becomes a case, and a table of residence spells, and
+draws each case's controls among the people at risk on that date; the seed
+and the ratio have no default. Both return a `Matched`, which prints like
+`print(m)`, gives `match.data()` and `get_matches()` as columns, and keeps
+its specification, so its balance and effects read the same table by name.
 
-Columns are borrowed from slices or Arrow arrays. Dates enter as a
-`DateCol` whose epoch is named at the call: `DateCol::unix_days` for days
-since 1970-01-01 as Arrow's `Date32` and polars hold them,
-`DateCol::sas_days` for days since 1960-01-01, or `DateCol::dates` for
-`chrono` dates.
+Dates are `Date` columns of the table, made by `unix_days` for days since
+1970-01-01 as Arrow's `Date32` and polars hold them, or `sas_days` for days
+since 1960-01-01.
 
 Treatment-group matching, as `matchit()`:
 
 ```rust
+use epistat_core::Table;
+use epistat_linalg::design::Terms;
+use epistat_matching::Outcome;
 use epistat_matching::prelude::*;
 use epistat_matching::treatment::{Method, Nearest};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Twelve units, four of them treated.
-    let ids: Vec<String> = (1..=12).map(|i| format!("u{i:02}")).collect();
     let treat: Vec<bool> = (0..12).map(|i| i < 4).collect();
     let age = [30.0, 42.0, 25.0, 51.0, 28.0, 33.0, 45.0, 22.0, 39.0, 60.0, 31.0, 48.0];
     let sex = ["f", "m", "f", "m", "f", "m", "m", "f", "f", "m", "f", "m"];
-    let data = TreatmentData::builder(&ids, &treat)
-        .numeric("age", &age[..])
-        .categorical("sex", &sex[..])
+    let y = [3.0, 4.5, 2.0, 5.0, 2.5, 3.5, 4.0, 1.5, 3.0, 6.0, 2.5, 4.5];
+    let table = Table::builder()
+        .bool("treat", &treat[..])
+        .f64("age", &age[..])
+        .text("sex", &sex[..])
+        .f64("y", &y[..])
         .build()?;
 
     // matchit(treat ~ age + sex, data): 1:1 nearest neighbour on a logistic
     // propensity score, for the ATT, without replacement.
-    let m = treatment::match_groups(&data, &treatment::Options::default())?;
+    let spec = MatchGroups::new(Estimand::Att)
+        .treatment("treat")
+        .covariates(Terms::new().numeric("age").factor("sex"));
+    let m = spec.apply(&table)?;
     println!("{m}");
 
     // summary(m)
-    let balance = m.balance(&data, &BalanceOptions::default())?;
+    let balance = m.balance(&table, &BalanceOptions::default())?;
     println!("{balance}");
 
-    // matchit(..., ratio = 2, replace = TRUE, caliper = 0.5, exact = ~sex)
-    let m2 = treatment::match_groups(
-        &data,
-        &treatment::Options {
-            method: Method::Nearest(Nearest {
-                ratio: 2,
-                replace: true,
-                caliper: Some(Caliper::Sd(0.5)),
-                ..Nearest::default()
-            }),
-            constraints: vec![Constraint::exact("sex")],
-            ..treatment::Options::default()
-        },
-    )?;
+    // avg_comparisons(lm(y ~ treat, match.data(m), weights), vcov = ~subclass)
+    let effect = m.effect(Outcome::linear("y")).fit(&table)?;
+    println!("{effect}");
 
-    // match_data(m2) and get_matches(m2), written with the caller's ids.
-    let mut csv = Vec::new();
-    m2.unit_table().write_csv(&mut csv, &ids)?;
-    m2.long_table().write_csv(&mut csv, &ids)?;
+    // matchit(..., ratio = 2, replace = TRUE, caliper = 0.5, exact = ~sex)
+    let m2 = spec
+        .method(Method::Nearest(Nearest {
+            ratio: 2,
+            replace: true,
+            caliper: Some(Caliper::Sd(0.5)),
+            ..Nearest::default()
+        }))
+        .constraints(vec![Constraint::exact("sex")])
+        .apply(&table)?;
+    println!("{m2}");
     Ok(())
 }
 ```
@@ -83,8 +86,9 @@ Risk-set matching, as `ccwc()`, with a second pass for the cases the first
 leaves unmatched:
 
 ```rust
+use epistat_core::Table;
 use epistat_matching::prelude::*;
-use epistat_matching::risk_set::{Pass, Ratio};
+use epistat_matching::risk_set::{Pass, Ratio, SpellColumns, SpellEnd};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Two cases, c1 and c2, and twelve others; days since 1970-01-01.
@@ -93,38 +97,45 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .collect();
     let birth: Vec<i64> = (0..14).map(|i| 14_610 + i % 5).collect();
     let diagnosis: Vec<Option<i64>> = (0..14).map(|i| (i < 2).then_some(15_500)).collect();
-    let emigration: Vec<Option<i64>> = vec![None; 14];
     let sex = vec!["F"; 14];
     // c2's municipality has no one else, so c2 is matched in its region.
     let municipality: Vec<&str> = (0..14)
         .map(|i| match i { 0 | 2..=4 => "101", 1 => "102", _ => "103" })
         .collect();
     let region = vec!["R1"; 14];
-
-    let cohort = RiskSetCohort::builder(&ids, DateCol::unix_days(&birth))
-        .index_date(DateCol::unix_days(&diagnosis))
-        .residence(Residence::until_emigration(DateCol::unix_days(&emigration)))
-        .categorical("sex", &sex)
-        .categorical("municipality", &municipality)
-        .categorical("region", &region)
+    let persons = Table::builder()
+        .text("id", &ids)
+        .unix_days("birth", &birth[..])
+        .unix_days("diagnosis", &diagnosis[..])
+        .text("sex", &sex)
+        .text("municipality", &municipality)
+        .text("region", &region)
+        .build()?;
+    // p13 lived in the country from day 14_700, the first day of the spell.
+    let spells = Table::builder()
+        .text("id", &["p13"])
+        .unix_days("from", &[Some(14_700_i64)][..])
+        .unix_days("to", &[None::<i64>][..])
         .build()?;
 
     // Up to 4 controls of the same sex born within 30 days, in the case's
     // municipality and then in its region; no control drawn twice.
-    let options = risk_set::Options {
-        passes: vec![
+    let spec = RiskSet::new(Seed(20_261_128), Ratio::up_to(4)?)
+        .id("id")
+        .birth("birth")
+        .index_date("diagnosis")
+        .spells(SpellColumns::new("id", "from", "to", SpellEnd::Exclusive))
+        .passes(vec![
             Pass::new("municipality", ["sex", "municipality"]),
             Pass::new("region", ["sex", "region"]),
-        ],
-        constraints: vec![Constraint::birth_window(30)],
-        ..risk_set::Options::new(Seed(20_261_128), Ratio::up_to(4)?)
-    };
-    let matched = risk_set::match_cases(&cohort, &options)?;
+        ])
+        .constraints(vec![Constraint::birth_window(30)]);
+    let matched = spec.apply(&persons, &spells)?;
     println!("{matched}");
     let sizes: Vec<usize> = matched.sets().map(|set| set.controls.len()).collect();
     assert_eq!(sizes, [3, 4]);
 
-    let balance = matched.balance(&cohort, &BalanceOptions::default())?;
+    let balance = matched.balance(&persons, &BalanceOptions::default())?;
     println!("{balance}");
     Ok(())
 }
@@ -134,8 +145,9 @@ The examples are those of the crate page; both run as doctests.
 The `prevalent_new_user` program in `examples/` builds the prevalent
 new-user design of Suissa and colleagues with risk-set matching on the time
 since the start of a prior drug and a time-conditional propensity score.
-The options of both doors are plain structs with serde, so a binding to R
-or Python reads them from a configuration and an unknown key is an error.
+Under the `serde` feature the specifications of both doors have serde, so
+a binding to R or Python reads them from a configuration and an unknown
+key is an error.
 The crate page has the defaults of each door and a table from MatchIt's
 and `ccwc()`'s arguments to the options.
 
@@ -144,13 +156,12 @@ and `ccwc()`'s arguments to the options.
 `MatchJob`, the record traits and the functions of each method remain for
 record types of the caller's own and for custom constraints. A `Cohort`
 holds the units as columns, about 120 bytes per unit with five strata and
-five numeric covariates, so ten million units fit in memory. `MatchSpec`
-and `run_spec`, the balance functions on records and the output functions
-that the door's tables replace are deprecated in 0.3.0 and are removed at
-the next release that breaks the API.
+five numeric covariates, so ten million units fit in memory. The engine's
+items are in the `engine` module; `risk_set::match_cases` runs a
+`RiskSetCohort` built column by column with the options of
+`RiskSet::options`.
 
-The `arrow` feature lets columns borrow Arrow arrays and builds the
-engine's records or a `Cohort` from them. The `test-utils` feature adds
+The `test-utils` feature adds
 small fixtures for tests and benchmarks. The `bench-internals` feature
 exposes the balance statistics that the benchmarks time.
 
