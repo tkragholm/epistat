@@ -476,7 +476,9 @@ impl MediationRoles<'_> {
     }
 
     /// The roles read from `table`, each variable a number or a bool read as
-    /// 0 and 1, and the covariates' design without an intercept.
+    /// 0 and 1, and the covariates' design with each factor and bool coded
+    /// against its reference level and no column of ones, since the models
+    /// add their own intercept.
     pub(crate) fn bind<'t>(
         &self,
         table: &Table<'t>,
@@ -493,7 +495,7 @@ impl MediationRoles<'_> {
                 .confounder
                 .map(|name| outcome_column(table, name))
                 .transpose()?,
-            covariates: design(table, self.covariates, Intercept::Excluded, Model::Outcome)?,
+            covariates: design(table, self.covariates, Intercept::Absorbed, Model::Outcome)?,
             weights: WeightRole::read(table, self.weights, counts)?,
             clusters: crate::bind::clusters(table, self.cluster, self.cluster_order)?,
         })
@@ -634,7 +636,8 @@ epistat_core::spec! {
 impl MediateRegression {
     /// The effects from `data`, the roles read from the columns the
     /// specification names and the covariates' design built from its terms
-    /// without an intercept.
+    /// with each factor and bool coded against its reference level and no
+    /// column of ones, since the models add their own intercept.
     ///
     /// # Errors
     ///

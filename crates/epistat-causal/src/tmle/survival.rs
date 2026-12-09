@@ -1110,7 +1110,8 @@ impl TmleSurvival {
 
     /// The estimate from `data`, the roles read from the columns the
     /// specification names and the covariates' design built from its terms
-    /// without an intercept.
+    /// with each factor and bool coded against its reference level and no
+    /// column of ones, since the models add their own intercept.
     ///
     /// # Errors
     ///
@@ -1172,7 +1173,7 @@ impl TmleSurvival {
             .collect::<Result<Vec<usize>>>()?;
         let event = binary(table, "event", event)?;
         let treatment = binary(table, "treatment", treatment)?;
-        let covariates = design(table, &self.terms, Intercept::Excluded, Model::Outcome)?;
+        let covariates = design(table, &self.terms, Intercept::Absorbed, Model::Outcome)?;
         let weights = WeightRole::read(table, self.weights.as_ref(), kept.counts(counts))?;
         let clusters = crate::bind::clusters(table, self.cluster.as_deref(), self.cluster_order)?;
         let last = time.iter().copied().max().unwrap_or(0);

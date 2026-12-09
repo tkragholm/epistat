@@ -1523,8 +1523,9 @@ impl IvRoles<'_> {
     }
 
     /// The roles read from `table`: the outcome, a number or a bool read as
-    /// 0 and 1; the endogenous regressors and the instruments without an
-    /// intercept; the covariates with one.
+    /// 0 and 1; the covariates with an intercept; the endogenous regressors
+    /// and the instruments with each factor and bool coded against its
+    /// reference level and no column of ones, since the covariates hold it.
     pub(crate) fn bind<'t>(&self, table: &Table<'t>, counts: Option<&[u32]>) -> Result<BoundIv<'t>> {
         let outcome = outcome_column(table, required("outcome", self.outcome)?)?;
         if self.endogenous.is_empty() {
@@ -1535,9 +1536,9 @@ impl IvRoles<'_> {
         }
         Ok(BoundIv {
             outcome,
-            endogenous: design(table, self.endogenous, Intercept::Excluded, Model::Outcome)?,
+            endogenous: design(table, self.endogenous, Intercept::Absorbed, Model::Outcome)?,
             covariates: design(table, self.covariates, Intercept::Included, Model::Outcome)?,
-            instruments: design(table, self.instruments, Intercept::Excluded, Model::FirstStage)?,
+            instruments: design(table, self.instruments, Intercept::Absorbed, Model::FirstStage)?,
             weights: WeightRole::read(table, self.weights, counts)?,
             clusters: crate::bind::clusters(table, self.cluster, self.cluster_order)?,
         })

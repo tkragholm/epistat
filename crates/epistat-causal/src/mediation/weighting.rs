@@ -637,7 +637,8 @@ epistat_core::spec! {
 impl MediateWeighting {
     /// The effects from `data`, the roles read from the columns the
     /// specification names and the covariates' design built from its terms
-    /// without an intercept.
+    /// with each factor and bool coded against its reference level and no
+    /// column of ones, since the models add their own intercept.
     ///
     /// # Errors
     ///
