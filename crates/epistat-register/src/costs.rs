@@ -21,6 +21,8 @@
 //! summed its price fields with polars gets the same doubles; adding left to
 //! right can differ in the last bit for three or more columns.
 
+use epistat_core::Col;
+
 use crate::error::{Error, length, row_count};
 
 #[cfg(feature = "denmark")]
@@ -65,8 +67,9 @@ impl RuleMode {
 pub struct PriceRule<'a> {
     /// How the columns combine.
     pub mode: RuleMode,
-    /// The rule's columns, each with one value per record.
-    pub columns: Vec<&'a [Option<f64>]>,
+    /// The rule's columns, each with one value per record, null where the
+    /// record has none.
+    pub columns: Vec<Col<'a, f64>>,
 }
 
 /// The price of every record: the cost, and which rule gave it.
@@ -80,14 +83,18 @@ pub struct Priced {
     pub rule: Vec<Option<u32>>,
 }
 
-/// Row `row` of `columns` summed with a missing value as zero, split in
-/// halves at `len / 2`. One column is returned as it is, negative zero
-/// included, as polars does.
+/// Row `row` of `columns` summed with a null as zero, split in halves at
+/// `len / 2`. One column is returned as it is, negative zero included, as
+/// polars does.
+///
+/// # Panics
+///
+/// When `row` is not below the length of a column.
 #[must_use]
-pub fn sum_in_halves(columns: &[&[Option<f64>]], row: usize) -> f64 {
+pub fn sum_in_halves(columns: &[Col<'_, f64>], row: usize) -> f64 {
     match columns {
         [] => 0.0,
-        [only] => only[row].unwrap_or(0.0),
+        [only] => only.get(row).unwrap_or(0.0),
         _ => {
             let (left, right) = columns.split_at(columns.len() / 2);
             sum_in_halves(left, row) + sum_in_halves(right, row)
@@ -99,11 +106,11 @@ pub fn sum_in_halves(columns: &[&[Option<f64>]], row: usize) -> f64 {
 fn rule_value(rule: &PriceRule<'_>, row: usize) -> Option<f64> {
     let first = rule.columns.first()?;
     match rule.mode {
-        RuleMode::First => first[row],
+        RuleMode::First => first.get(row),
         RuleMode::Sum => rule
             .columns
             .iter()
-            .any(|column| column[row].is_some())
+            .any(|column| column.is_valid(row))
             .then(|| sum_in_halves(&rule.columns, row)),
     }
 }

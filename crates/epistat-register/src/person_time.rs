@@ -64,7 +64,7 @@
 //!
 
 use epistat_core::day::is_leap_year;
-use epistat_core::Day;
+use epistat_core::{Col, Day};
 
 use crate::Error;
 use crate::error::length;
@@ -247,18 +247,22 @@ pub fn dominant_year(years: &[i64], overlap_days: &[i64]) -> Result<Option<i64>,
 /// life with one year's income recorded has that year's value. `None` when no
 /// year with a value has overlap.
 ///
+/// `values` is null in a year with no value: a [`Col`] borrowed from a
+/// nullable column, or `&[Option<f64>]`, copied.
+///
 /// # Errors
 ///
 /// [`Error::Input`] when the columns differ in length.
 #[expect(clippy::cast_precision_loss, reason = "day counts are far below 2^53")]
-pub fn overlap_weighted_mean(
+pub fn overlap_weighted_mean<'a>(
     overlap_days: &[i64],
-    values: &[Option<f64>],
+    values: impl Into<Col<'a, f64>>,
 ) -> Result<Option<f64>, Error> {
+    let values = values.into();
     length("values", overlap_days.len(), values.len())?;
     let (mut weighted, mut days) = (0.0, 0_i64);
-    for (&d, value) in overlap_days.iter().zip(values) {
-        if let Some(value) = value {
+    for (row, &d) in overlap_days.iter().enumerate() {
+        if let Some(value) = values.get(row) {
             weighted += value * d as f64;
             days += d;
         }

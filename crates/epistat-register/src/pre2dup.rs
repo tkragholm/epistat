@@ -102,7 +102,7 @@
 //!    second generation method (PRE2DUP). BMC Med Inform Decis Mak.
 //!    2015;15:21.
 
-use epistat_core::{DateCol, Day, InputError, check};
+use epistat_core::{Col, DateCol, Day, InputError, check};
 
 use crate::Error;
 use crate::dates;
@@ -120,15 +120,15 @@ pub struct Purchases<'a> {
     pub group: &'a [Option<u32>],
     /// The day of each row, with no null.
     pub day: DateCol<'a>,
-    /// The amount purchased in DDD, positive and finite, or [`None`] when the
+    /// The amount purchased in DDD, positive and finite, or null when the
     /// register has none.
-    pub ddd: &'a [Option<f64>],
+    pub ddd: Col<'a, f64>,
     /// The number of packages, positive and finite.
     pub packages: &'a [f64],
     /// The typical refill length of one package of the row, in days, when the
     /// caller has one: the expert-defined value or the most common refill
-    /// length of the package in an earlier run.
-    pub typical_refill_days: &'a [Option<f64>],
+    /// length of the package in an earlier run; null otherwise.
+    pub typical_refill_days: Col<'a, f64>,
 }
 
 /// [`Purchases`] with the days read as Unix days.
@@ -136,9 +136,9 @@ struct PurchaseDays<'a> {
     person_offsets: &'a [usize],
     group: &'a [Option<u32>],
     day: &'a [i64],
-    ddd: &'a [Option<f64>],
+    ddd: Col<'a, f64>,
     packages: &'a [f64],
-    typical_refill_days: &'a [Option<f64>],
+    typical_refill_days: Col<'a, f64>,
 }
 
 /// The parameters of a drug group, the paper's ATC class parameters.
@@ -482,9 +482,9 @@ fn validate(
     row_count("day", n)?;
     for row in 0..n {
         for (what, value) in [
-            ("ddd", p.ddd[row]),
+            ("ddd", p.ddd.get(row)),
             ("packages", Some(p.packages[row])),
-            ("typical_refill_days", p.typical_refill_days[row]),
+            ("typical_refill_days", p.typical_refill_days.get(row)),
         ] {
             if let Some(value) = value
                 && !positive(value)
@@ -573,9 +573,9 @@ pub fn drug_use_periods(
         person_offsets: purchases.person_offsets,
         group: purchases.group,
         day: day.values(),
-        ddd: purchases.ddd,
+        ddd: purchases.ddd.clone(),
         packages: purchases.packages,
-        typical_refill_days: purchases.typical_refill_days,
+        typical_refill_days: purchases.typical_refill_days.clone(),
     };
     let stays = stays
         .zip(stay_days.as_ref())
@@ -614,20 +614,20 @@ pub fn drug_use_periods(
             let mut single_parts: Vec<(Option<f64>, Option<f64>, f64)> = Vec::new();
             while i < rows.len() && rows[i].0 == group {
                 let (_, day, row) = rows[i];
-                let refill = p.typical_refill_days[row].map(|t| t * p.packages[row]);
+                let refill = p.typical_refill_days.get(row).map(|t| t * p.packages[row]);
                 match series.last_mut().zip(single_parts.last_mut()) {
                     Some((last, part)) if last.day == day => {
-                        last.ddd = last.ddd.zip(p.ddd[row]).map(|(a, b)| a + b);
+                        last.ddd = last.ddd.zip(p.ddd.get(row)).map(|(a, b)| a + b);
                         part.0 = part.0.zip(refill).map(|(a, b)| a + b);
                         part.1 = last.ddd;
                     }
                     _ => {
                         series.push(Purchase {
                             day,
-                            ddd: p.ddd[row],
+                            ddd: p.ddd.get(row),
                             single: 0.0,
                         });
-                        single_parts.push((refill, p.ddd[row], 0.0));
+                        single_parts.push((refill, p.ddd.get(row), 0.0));
                     }
                 }
                 i += 1;
