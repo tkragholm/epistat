@@ -20,27 +20,33 @@
 //!
 //! # Algorithm
 //!
-//! With `D` the treatment indicator, `X` the design row with its intercept,
-//! `p(X)` the logistic propensity score fitted by maximum likelihood with the
-//! prior weights, and `m(X)` the weighted least-squares regression of the
-//! outcome change on `X` among the comparators, the panel doubly robust ATT of
-//! Sant'Anna and Zhao \[1\] is
+//! The estimand is the average effect on the treated in the post period,
+//! $\text{ATT} = \mathbb{E}[Y_1(1) - Y_1(0) \mid D = 1]$, identified under
+//! parallel trends conditional on the covariates \[1\]. With $D$ the
+//! treatment indicator, $X$ the design row with its intercept, $v$ the prior
+//! weights scaled to mean one, $\hat p(X)$ the logistic propensity score
+//! fitted by maximum likelihood with the prior weights, and $\hat m(X)$ the
+//! weighted least-squares regression of the outcome change $\Delta Y$ on $X$
+//! among the comparators, the panel doubly robust ATT of Sant'Anna and
+//! Zhao \[1\] is
 //!
-//! ```text
-//! ATT    = E[ (w_1 - w_0(X)) (dY - m(X)) ],
-//! w_1    = D / E[D],
-//! w_0(X) = (p(X) (1 - D) / (1 - p(X))) / E[p(X) (1 - D) / (1 - p(X))],
-//! ```
+//! $$
+//! \widehat{\text{ATT}} = \frac{\sum_i w_{1,i} \lbrace \Delta Y_i - \hat m(X_i) \rbrace}{\sum_i w_{1,i}} -
+//!   \frac{\sum_i w_{0,i} \lbrace \Delta Y_i - \hat m(X_i) \rbrace}{\sum_i w_{0,i}},
+//! $$
 //!
-//! weights normalised to mean one and comparators with `p >= 0.995` trimmed,
-//! as `DRDID`'s default `trim.level`. The improved estimators replace the
-//! maximum-likelihood score by the calibrated score of Sant'Anna and Zhao and
-//! weight the outcome regression by the odds of the score; on a repeated
-//! cross-section the outcome is regressed by arm and period. Inverse
-//! probability weighting drops `m`, and outcome regression drops the weights
-//! `w_0`. The design is pruned to the columns each fit can identify: a
-//! column constant within an arm, or a combination of the columns before it,
-//! is dropped and counted in [`TwoPeriodFit::columns_dropped`].
+//! with $w_{1,i} = v_i D_i$ and
+//! $w_{0,i} = t_i v_i \hat p(X_i) (1 - D_i) / \lbrace 1 - \hat p(X_i) \rbrace$,
+//! where the trim indicator $t_i$ is zero for comparators with
+//! $\hat p \ge 0.995$, as `DRDID`'s default `trim.level`. The improved
+//! estimators replace the maximum-likelihood score by the calibrated score of
+//! Sant'Anna and Zhao and weight the outcome regression by the odds of the
+//! score; on a repeated cross-section the outcome is regressed by arm and
+//! period. Inverse probability weighting drops $\hat m$, and outcome
+//! regression drops the weights $w_0$. The design is pruned to the columns
+//! each fit can identify: a column constant within an arm, or a combination
+//! of the columns before it, is dropped and counted in
+//! [`TwoPeriodFit::columns_dropped`].
 //!
 //! # Propensity scores that do not converge
 //!
@@ -62,20 +68,27 @@
 //!
 //! # Inference
 //!
-//! The influence function `psi_i` is on the per-unit scale of [`Influence`],
-//! one value per row, and includes the estimation of the nuisance models. The
-//! standard error is `sqrt(mean((psi - mean(psi))^2) / n)`, `DRDID`'s
-//! `sd(psi) sqrt(n - 1) / n`, and the interval is `att +- z se` at
-//! [`TwoPeriod::level`]; with [`TwoPeriod::bootstrap`] it is the
-//! percentile interval of Rademacher multiplier draws of `psi`, `DRDID`'s
+//! The influence function $\psi_i$ is on the per-unit scale of
+//! [`Influence`], one value per row, and includes the estimation of the
+//! nuisance models. The standard error is
+//!
+//! $$
+//! \widehat{\mathrm{se}} = \frac{1}{n} \sqrt{\sum_{i=1}^{n} (\psi_i - \bar\psi)^2},
+//! $$
+//!
+//! `DRDID`'s `sd(psi) * sqrt(n - 1) / n`, and the interval is
+//! $\widehat{\text{ATT}} \pm z \thinspace \widehat{\mathrm{se}}$ at
+//! [`TwoPeriod::level`]; with [`TwoPeriod::bootstrap`] it is the percentile
+//! interval of Rademacher multiplier draws of $\psi$, `DRDID`'s
 //! `boot = TRUE` with `boot.type = "multiplier"`. The improved estimators
-//! always give the normal interval, where `DRDID` forms `att +- 1.96 se` at
-//! 95% only. With
-//! clusters in the data the standard error is `sqrt(sum_c s_c^2)`, `s_c` the
-//! sum of the centred `psi_i` of cluster `c` divided by `n`, without the
-//! factor `G / (G - 1)`, as `did` reports it with `clustervars`, and the
-//! interval is the normal one. Sums run in a fixed order, so the results do
-//! not depend on the number of threads.
+//! always give the normal interval, where `DRDID` forms
+//! $\widehat{\text{ATT}} \pm 1.96 \thinspace \widehat{\mathrm{se}}$ at 95%
+//! only. With clusters in the data the standard error is
+//! $\sqrt{\sum_c s_c^2}$, with $s_c = n^{-1} \sum_{i \in c} (\psi_i - \bar\psi)$
+//! the centred sum of cluster $c$, without the factor $G / (G - 1)$, as
+//! `did` reports it with `clustervars`, and the interval is the normal one.
+//! Sums run in a fixed order, so the results do not depend on the number of
+//! threads.
 //!
 //! # References
 //!
