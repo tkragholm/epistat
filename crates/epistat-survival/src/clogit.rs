@@ -33,7 +33,7 @@
 //! The variance is the inverse of the observed information of the log
 //! likelihood at the estimate, or with a method other than `Exact` and
 //! clusters given, the sandwich estimator over clusters of
-//! [`Cox`](crate::cox::Cox).
+//! [`crate::cox::Cox`].
 //!
 //! The other methods replace the exact likelihood by an approximation for tied
 //! events. `Breslow`, which `clogit` also calls `approximate`, gives every case
