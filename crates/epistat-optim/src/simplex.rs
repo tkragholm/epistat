@@ -2,93 +2,102 @@
 //!
 //! Solves
 //!
-//! ```text
-//! max  c'λ    subject to    A λ = g,    λ ≥ 0
-//! ```
+//! $$
+//! \max_\lambda \thinspace c^\top \lambda \quad \text{subject to} \quad
+//! A \lambda = g, \quad \lambda \ge 0
+//! $$
 //!
-//! with `A` an `m × n` dense matrix, `m` small (a handful of rows) and `n` up
-//! to a few dozen columns. The dual of this program is
-//! `min g'y  s.t.  A'y ≥ c`, with `y` free, and the optimal `y` is available
-//! from [`DenseSimplex::duals`].
+//! with $A$ an $m \times n$ dense matrix, $m$ small (a handful of rows) and $n$
+//! up to a few dozen columns. The dual of this program is
 //!
-//! The constraint matrix and `g` are fixed when the solver is built and only
-//! `c` changes between solves. A basis stays primal feasible when `c` changes,
+//! $$
+//! \min_y \thinspace g^\top y \quad \text{subject to} \quad A^\top y \ge c,
+//! $$
+//!
+//! with $y$ free, and the optimal $y$ is available from
+//! [`DenseSimplex::duals`].
+//!
+//! The constraint matrix and $g$ are fixed when the solver is built and only
+//! $c$ changes between solves. A basis stays primal feasible when $c$ changes,
 //! so each solve starts from the basis the previous one ended with (the warm
 //! start). The first solve goes through a phase one on artificial columns.
 //!
 //! # Algorithm
 //!
-//! The method is the revised primal simplex method of Dantzig \[1\] \[3\]. A basis
-//! `B` is a set of `m` columns. It is kept as the explicit inverse `B^{-1}`,
-//! with `x_B = B^{-1} g` the basic values and `y = B^{-T} c_B` the duals. The
-//! reduced cost of a column `j` that is not basic is
+//! The method is the revised primal simplex method of Dantzig \[1\] \[3\]. A
+//! basis $B$ is a set of $m$ columns. It is kept as the explicit inverse
+//! $B^{-1}$, with $x_B = B^{-1} g$ the basic values and $y = B^{-\top} c_B$ the
+//! duals. The reduced cost of a column $j$ that is not basic is
 //!
-//! ```text
-//! d_j = c_j - a_j'y
-//! ```
+//! $$
+//! d_j = c_j - a_j^\top y
+//! $$
 //!
-//! and the basis is optimal when no `d_j` exceeds `1e-9` times the largest `|c_j|`
-//! (`1e-9` in phase one, whose costs are 0 and -1).
+//! and the basis is optimal when no $d_j$ exceeds $10^{-9} \max_j \lvert c_j \rvert$
+//! ($10^{-9}$ in phase one, whose costs are 0 and $-1$).
 //!
-//! Phase one. Row `i` gets an artificial column `±e_i`, with the sign of `g_i`,
-//! so the all-artificial basis has `x_B = |g|`. Phase one maximises minus the sum
-//! of the artificials, with cost 0 on the original columns and -1 on the
-//! artificial ones. If the optimum leaves artificials with a total above `1e-8`
-//! times the largest `|g_i|`,
-//! the problem is [`Error::Infeasible`]. Otherwise the basis is feasible for
-//! every `c`. [`DenseSimplex::prepare`] runs phase one alone, so a solver can be
-//! cloned after it and each clone solve for its own `c`.
+//! Phase one. Row $i$ gets an artificial column $\pm e_i$, with the sign of
+//! $g_i$, so the all-artificial basis has $x_B = \lvert g \rvert$, elementwise.
+//! Phase one maximises minus the sum of the artificials, with cost 0 on the
+//! original columns and $-1$ on the artificial ones. If the optimum leaves
+//! artificials with a total above $10^{-8} \max_i \lvert g_i \rvert$, the
+//! problem is [`Error::Infeasible`]. Otherwise the basis is feasible for every
+//! $c$. [`DenseSimplex::prepare`] runs phase one alone, so a solver can be
+//! cloned after it and each clone solve for its own $c$.
 //!
 //! Each pivot, in either phase, does the following.
 //!
 //! 1. Pricing. Only original columns may enter. Dantzig's rule \[1\] takes the
-//!    column with the largest `d_j` above its tolerance. If none has one, the basis is
-//!    optimal and the solve ends.
-//! 2. Ratio test. With `α = B^{-1} a_q` for the entering column `q`, the leaving
-//!    row is the one with `α_i > 1e-10` that minimises `x_{B,i} / α_i`. Ratios
-//!    within a step tolerance of `1e-12` times the largest `|g_i|` over the largest
-//!    `|A_ij|` of each other are ties, and the row whose basic column has the
-//!    lowest index wins. If no row has `α_i > 1e-10`, the problem is
+//!    column with the largest $d_j$ above its tolerance. If none has one, the
+//!    basis is optimal and the solve ends.
+//! 2. Ratio test. With $\alpha = B^{-1} a_q$ for the entering column $q$, the
+//!    leaving row is the one with $\alpha_i > 10^{-10}$ that minimises
+//!    $x_{B,i} / \alpha_i$. Ratios within a step tolerance of
+//!    $10^{-12} \max_i \lvert g_i \rvert / \max_{ij} \lvert A_{ij} \rvert$ of
+//!    each other are ties, and the row whose basic column has the lowest index
+//!    wins. If no row has $\alpha_i > 10^{-10}$, the problem is
 //!    [`Error::Unbounded`]. A basic artificial in phase two sits at zero, and it
-//!    leaves at step 0 as soon as the entering column has `|α_i| > 1e-10` in its
-//!    row, whichever way the pivot would move it, so it cannot become positive.
-//! 3. Update. The basic values and `B^{-1}` are updated by the elementary row
-//!    operations of the pivot, and `y` by the entering column's reduced cost times
-//!    the scaled pivot row, which costs `m` operations instead of the `m²` of
-//!    forming `B^{-T} c_B` again. Basic values that round below zero are set
-//!    to 0.
+//!    leaves at step 0 as soon as the entering column has
+//!    $\lvert \alpha_i \rvert > 10^{-10}$ in its row, whichever way the pivot
+//!    would move it, so it cannot become positive.
+//! 3. Update. The basic values and $B^{-1}$ are updated by the elementary row
+//!    operations of the pivot, and $y$ by the entering column's reduced cost
+//!    times the scaled pivot row, which costs $m$ operations instead of the
+//!    $m^2$ of forming $B^{-\top} c_B$ again. Basic values that round below
+//!    zero are set to 0.
 //!
-//! `B^{-1}` is rebuilt from the basis by Gauss-Jordan elimination with partial
-//! pivoting after every 40 pivots, and `x_B` and `y` with it. A pivot below
-//! `1e-13` in that elimination means the basis is singular. Between rebuilds
-//! the ratio test reads `α` from the updated `B^{-1}`, whose rounding can make
-//! the entry of a column that depends on the basis pass the pivot tolerance.
-//! When a rebuild finds the basis singular, the phase goes back to the basis
-//! of the last rebuild that succeeded and from there rebuilds `B^{-1}` after
-//! every pivot, so that each `α` comes from a fresh inverse. A solve that
-//! never meets a singular basis is unchanged by this. A basis still singular
-//! with a fresh inverse is [`Error::Singular`].
+//! $B^{-1}$ is rebuilt from the basis by Gauss-Jordan elimination with partial
+//! pivoting after every 40 pivots, and $x_B$ and $y$ with it. A pivot below
+//! $10^{-13}$ in that elimination means the basis is singular. Between rebuilds
+//! the ratio test reads $\alpha$ from the updated $B^{-1}$, whose rounding can
+//! make the entry of a column that depends on the basis pass the pivot
+//! tolerance. When a rebuild finds the basis singular, the phase goes back to
+//! the basis of the last rebuild that succeeded and from there rebuilds
+//! $B^{-1}$ after every pivot, so that each $\alpha$ comes from a fresh
+//! inverse. A solve that never meets a singular basis is unchanged by this. A
+//! basis still singular with a fresh inverse is [`Error::Singular`].
 //!
 //! # Degeneracy
 //!
-//! A pivot with step length at most the step tolerance is degenerate. Dantzig's rule can
-//! cycle through degenerate bases \[3\]. After 25 degenerate pivots in a row,
-//! pricing switches to Bland's rule \[2\] for the rest of that phase: the entering
-//! column is the one of lowest index with `d_j` above its tolerance. Together with the
-//! tie-break of the ratio test, this cannot cycle. A pivot with a longer step
-//! resets the count, but not the switch.
+//! A pivot with step length at most the step tolerance is degenerate.
+//! Dantzig's rule can cycle through degenerate bases \[3\]. After 25 degenerate
+//! pivots in a row, pricing switches to Bland's rule \[2\] for the rest of that
+//! phase: the entering column is the one of lowest index with $d_j$ above its
+//! tolerance. Together with the tie-break of the ratio test, this cannot
+//! cycle. A pivot with a longer step resets the count, but not the switch.
 //!
-//! Each phase is limited to `100 (m + n) + 1000` pivots, after which the solve
+//! Each phase is limited to $100 (m + n) + 1000$ pivots, after which the solve
 //! fails with [`Error::IterationLimit`].
 //!
 //! # Warm starts
 //!
-//! Feasibility does not depend on `c`, so after the first solve, phase one is not
-//! repeated. [`DenseSimplex::solve`] starts phase two from the basis the last
-//! solve ended with. When it fails with anything but `Singular`, that basis is
-//! still primal feasible. [`DenseSimplex::set_memory`] keeps further optimal bases
-//! for starting points. [`DenseSimplex::optimality_interval`] gives the range of a
-//! cost parameter over which the current basis stays optimal.
+//! Feasibility does not depend on $c$, so after the first solve, phase one is
+//! not repeated. [`DenseSimplex::solve`] starts phase two from the basis the
+//! last solve ended with. When it fails with anything but `Singular`, that
+//! basis is still primal feasible. [`DenseSimplex::set_memory`] keeps further
+//! optimal bases for starting points. [`DenseSimplex::optimality_interval`]
+//! gives the range of a cost parameter over which the current basis stays
+//! optimal.
 //!
 //! # Example
 //!
@@ -152,7 +161,8 @@ enum Phase {
     Two,
 }
 
-/// A dense primal simplex solver for `max c'λ  s.t.  A λ = g, λ ≥ 0`.
+/// A dense primal simplex solver for $\max c^\top \lambda$ subject to
+/// $A \lambda = g$, $\lambda \ge 0$.
 ///
 /// Build it once from the columns of `A` and `g`, set a cost vector with
 /// [`set_cost`](Self::set_cost) and call [`solve`](Self::solve). Further calls
@@ -161,18 +171,18 @@ enum Phase {
 pub struct DenseSimplex {
     m: usize,
     n: usize,
-    /// Column-major, `m * n`: column `j` occupies `a[j * m..(j + 1) * m]`.
+    /// Column-major, $m \times n$: column $j$ occupies `a[j * m..(j + 1) * m]`.
     a: Vec<f64>,
     cost: Vec<f64>,
     g: Vec<f64>,
-    /// Artificial column `i` is `art_sign[i] * e_i`, so the all-artificial
-    /// basis carries `|g|`.
+    /// Artificial column $i$ is `art_sign[i]` times $e_i$, so the
+    /// all-artificial basis carries $\lvert g \rvert$.
     art_sign: Vec<f64>,
-    /// Column index per basis position: `< n` is an original column, `n + i`
-    /// the artificial for row `i`.
+    /// Column index per basis position: an index below $n$ is an original
+    /// column, $n + i$ the artificial for row $i$.
     basis: Vec<usize>,
     is_basic: Vec<bool>,
-    /// Row-major `m * m`.
+    /// Row-major $m \times m$.
     binv: Vec<f64>,
     xb: Vec<f64>,
     y: Vec<f64>,
@@ -191,10 +201,12 @@ pub struct DenseSimplex {
     memory_next: usize,
     key_scratch: Vec<usize>,
     duals_current: bool,
-    /// The largest `|g|`, and the largest `|A|`, each 1 when all are zero.
+    /// The largest $\lvert g_i \rvert$, and the largest $\lvert A_{ij} \rvert$,
+    /// each 1 when all are zero.
     g_scale: f64,
     a_scale: f64,
-    /// The largest `|c|` of the cost vector set last, 1 when all are zero.
+    /// The largest $\lvert c_j \rvert$ of the cost vector set last, 1 when all
+    /// are zero.
     cost_scale: f64,
 }
 
@@ -298,7 +310,7 @@ impl DenseSimplex {
         }
     }
 
-    /// The tolerance on a step length, in the units of `λ`.
+    /// The tolerance on a step length, in the units of $\lambda$.
     fn tol_degenerate(&self) -> f64 {
         TOL_DEGENERATE * self.g_scale / self.a_scale
     }
@@ -317,7 +329,7 @@ impl DenseSimplex {
         self.memory_next = 0;
     }
 
-    /// Sets the cost vector `c`, of length `n`, used by the next solve.
+    /// Sets the cost vector $c$, of length $n$, used by the next solve.
     ///
     /// # Panics
     ///
@@ -329,20 +341,20 @@ impl DenseSimplex {
         self.cost_scale = scale_of(cost);
     }
 
-    /// `c'λ` at the last optimum.
+    /// $c^\top \lambda$ at the last optimum.
     #[must_use]
     pub const fn objective(&self) -> f64 {
         self.objective
     }
 
-    /// The optimal `λ`, length `n`.
+    /// The optimal $\lambda$, length $n$.
     #[must_use]
     pub fn lambda(&self) -> &[f64] {
         &self.lambda
     }
 
-    /// The optimal duals `y`, length `m`: the solution of the program this is
-    /// the dual of, `min g'y  s.t.  A'y ≥ c`. Computed from the final basis on
+    /// The optimal duals $y$, length $m$: the solution of the program this is
+    /// the dual of, $\min g^\top y$ subject to $A^\top y \ge c$. Computed from the final basis on
     /// demand. Only meaningful after a successful [`solve`](Self::solve).
     pub fn duals(&mut self) -> &[f64] {
         if !self.duals_current {
@@ -352,9 +364,9 @@ impl DenseSimplex {
         &self.y
     }
 
-    /// The first dual alone, `Σ_r c_Br (B^{-1})_{r0}`, in the same order of
-    /// summation as [`Self::duals`] so the two agree to the bit. It is the
-    /// optimal value of the dual program when `g = e_0`.
+    /// The first dual alone, $y_0 = \sum_r c_{B,r} (B^{-1})_ {r0}$, in the same
+    /// order of summation as [`Self::duals`] so the two agree to the bit. It
+    /// is the optimal value of the dual program when $g = e_0$.
     #[must_use]
     pub fn dual_0(&self) -> f64 {
         if self.duals_current {
@@ -402,8 +414,8 @@ impl DenseSimplex {
         Ok(())
     }
 
-    /// The current basis, one column index per position; `>= n` is an
-    /// artificial column.
+    /// The current basis, one column index per position; an index of $n$ or
+    /// more is an artificial column.
     #[must_use]
     pub fn basis(&self) -> &[usize] {
         &self.basis
@@ -415,19 +427,21 @@ impl DenseSimplex {
         &self.xb
     }
 
-    /// The number of columns `n` of `A`.
+    /// The number of columns $n$ of $A$.
     #[must_use]
     pub const fn num_columns(&self) -> usize {
         self.n
     }
 
-    /// The interval of `t` on which the current basis stays optimal for the
-    /// costs `c0 + t c1`.
+    /// The interval of $t$ on which the current basis stays optimal for the
+    /// costs $c_0 + t c_1$ (`c0`, `c1`).
     ///
     /// A basis is optimal when every nonbasic reduced cost is at most the
     /// pricing tolerance, and for affine costs each reduced cost is affine in
-    /// `t`, so the interval is read off two reduced-cost vectors. Meant to be
-    /// called right after a solve at some `t` in the interval; `y0` and `y1`
+    /// $t$, $d_j(t) = d_{0j} + t \thinspace d_{1j}$, so the interval is the set
+    /// of $t$ with $d_{0j} + t \thinspace d_{1j} \le 10^{-9} \max_j \lvert c_{0j} \rvert$
+    /// for every nonbasic $j$. Meant to be called right after a solve at some
+    /// $t$ in the interval; `y0` and `y1`
     /// are scratch vectors that are resized to `m`. Returns the lower and upper
     /// end, which are infinite when no column bounds that side.
     #[must_use]
@@ -478,8 +492,8 @@ impl DenseSimplex {
         (lo, hi)
     }
 
-    /// The objective of a basis under the current costs: `Σ c_j x_Bj` over its
-    /// original columns.
+    /// The objective of a basis under the current costs,
+    /// $\sum_j c_j \thinspace x_{B,j}$ over its original columns.
     fn basis_objective(&self, basis: &[usize], xb: &[f64]) -> f64 {
         basis
             .iter()
@@ -551,7 +565,7 @@ impl DenseSimplex {
     /// Feasibility does not depend on the costs, so this is never wasted.
     ///
     /// # Errors
-    /// `Infeasible` when no `λ ≥ 0` satisfies `A λ = g`.
+    /// `Infeasible` when no $\lambda \ge 0$ satisfies $A \lambda = g$.
     pub fn prepare(&mut self) -> Result<(), Error> {
         if self.has_feasible_basis {
             return Ok(());
@@ -605,7 +619,7 @@ impl DenseSimplex {
         }
     }
 
-    /// `y = B^{-T} c_B`.
+    /// $y = B^{-\top} c_B$.
     fn compute_duals(&mut self, phase: Phase) {
         let m = self.m;
         self.y.fill(0.0);
@@ -774,7 +788,7 @@ impl DenseSimplex {
     }
 
     /// Make `basis` the basis again, one that factorised before, and rebuild
-    /// `B^{-1}` and `x_B` for it.
+    /// $B^{-1}$ and $x_B$ for it.
     fn restore_basis(&mut self, basis: &[usize]) -> Result<(), Error> {
         for &j in &self.basis {
             self.is_basic[j] = false;
@@ -786,8 +800,8 @@ impl DenseSimplex {
         self.refactor()
     }
 
-    /// Rebuild `B^{-1}` from the basis by Gauss-Jordan elimination with partial
-    /// pivoting, and `x_B = B^{-1} g` with it.
+    /// Rebuild $B^{-1}$ from the basis by Gauss-Jordan elimination with partial
+    /// pivoting, and $x_B = B^{-1} g$ with it.
     fn refactor(&mut self) -> Result<(), Error> {
         let m = self.m;
         let mut b = vec![0.0; m * m];
@@ -894,8 +908,8 @@ mod tests {
         rng.unit() < p
     }
 
-    /// Costs that keep `max c'λ` bounded on these columns: each `c_j` sits
-    /// below `a_j'y` for one `y`, so `y` is dual feasible.
+    /// Costs that keep $\max c^\top \lambda$ bounded on these columns: each
+    /// $c_j$ sits below $a_j^\top y$ for one $y$, so $y$ is dual feasible.
     fn bounded_cost(rng: &mut Rng, columns: &[Vec<f64>], m: usize) -> Vec<f64> {
         let y: Vec<f64> = (0..m).map(|_| rng.uniform(-1.0, 1.0)).collect();
         columns
@@ -952,8 +966,8 @@ mod tests {
         );
     }
 
-    /// Solves the `m x m` system `B x = g` by Gaussian elimination, or `None`
-    /// when `B` is singular.
+    /// Solves the $m \times m$ system $B x = g$ by Gaussian elimination, or
+    /// `None` when $B$ is singular.
     fn solve_square(b: &[Vec<f64>], g: &[f64]) -> Option<Vec<f64>> {
         let m = g.len();
         let mut aug: Vec<Vec<f64>> = (0..m)
