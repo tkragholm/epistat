@@ -7,59 +7,60 @@
 //!
 //! An outcome model is fitted to the population: one Cox model
 //! ([`cox`](fn@cox)) or cause-specific Cox models
-//! ([`cause_specific`]). For each level `a` of the exposure the
-//! caller gives the covariates of every person with the exposure set to `a`
-//! ([`ExposureLevel`]). The model gives each person a risk of the event by time `t`,
-//! `F(t | x_i(a))`, and the standardised risk is the mean over the persons,
+//! ([`cause_specific`]). For each level $a$ of the exposure the
+//! caller gives the covariates of every person with the exposure set to $a$
+//! ([`ExposureLevel`]). The model gives each person a risk of the event by time $t$,
+//! $F(t \mid x_i(a))$, and the standardised risk is the mean over the persons,
 //!
-//! ```text
-//! F_a(t) = sum over i of w_i F(t | x_i(a)) / sum over i of w_i,
-//! ```
+//! $$
+//! F_a(t) = \frac{\sum_{i=1}^{n} w_i F(t \mid x_i(a))}{\sum_{i=1}^{n} w_i},
+//! $$
 //!
-//! with `w_i` the case weight, so that it is the risk the whole population would
-//! have had if everybody had the exposure `a` \[1, 2\]. For a Cox model
-//! `F = 1 - exp(-theta L(t))`, with `theta = exp(x' beta)` and `L` the
+//! with $w_i$ the case weight, so that it is the risk the whole population would
+//! have had if everybody had the exposure $a$ \[1, 2\]. For a Cox model
+//! $F = 1 - \exp(-\theta \Lambda_0(t))$, with $\theta = \exp(x^\top \hat\beta)$ and $\Lambda_0$ the
 //! baseline cumulative hazard of the stratum of the person, as `predictCox`
-//! of riskRegression. For cause-specific models `F` is the absolute risk of
+//! of riskRegression. For cause-specific models $F$ is the absolute risk of
 //! [`absrisk`](crate::absrisk) of the cause asked. A risk is `None` after the
 //! last follow-up time of any stratum of the population, and where the risk of
 //! a person is `None`.
 //!
-//! The contrasts between two levels are the risk difference `F_a - F_b` and the
-//! risk ratio `F_a / F_b` ([`Standardised::contrast`]).
+//! The contrasts between two levels are the risk difference $F_a - F_b$ and the
+//! risk ratio $F_a / F_b$ ([`Standardised::contrast`]).
 //!
 //! # The standard error
 //!
 //! The estimate depends on the data twice: through the outcome model and
 //! through the empirical distribution of the covariates over which the risks
-//! are averaged. With the same persons as the population and `W` the sum of
-//! the case weights, the influence function of `F_a(t)` for person `i` is
+//! are averaged. With the same persons as the population and $W = \sum_i w_i$ the sum of
+//! the case weights, the influence function of $F_a(t)$ for person $i$ is
 //!
-//! ```text
-//! IF_i = (1/W) sum over l of w_l IF_i( F(t | x_l(a)) )  +  w_i (F(t | x_i(a)) - F_a(t)) / W,
-//! ```
+//! $$
+//! \operatorname{IF}_ {a,i} = \frac{1}{W} \sum_{l=1}^{n} w_l \operatorname{IF}_ i\bigl(F(t \mid x_l(a))\bigr) +
+//! \frac{w_i}{W} \bigl(F(t \mid x_i(a)) - F_a(t)\bigr),
+//! $$
 //!
 //! where the first term is the influence function of the risk of one covariate
 //! row, as [`absrisk`](crate::absrisk) forms it, averaged over the rows, and the
 //! second is the influence function of the mean \[2, 3\]. The standard error is
-//! the square root of `sum_i IF_i^2`, and the covariance of the standardised
-//! risks of two levels is `sum_i IF_{a,i} IF_{b,i}`, so that the standard error
-//! of the difference is that of `IF_a - IF_b`. The ratio has the influence
-//! function `IF_a / F_b - F_a IF_b / F_b^2`, the delta method, and
-//! the limits are normal, `estimate +- z se`, as in `ate`. A p-value is that
+//! $\sqrt{\sum_i \operatorname{IF}_ {a,i}^2}$, and the covariance of the standardised
+//! risks of two levels is $\sum_i \operatorname{IF}_ {a,i} \operatorname{IF}_ {b,i}$, so that the standard error
+//! of the difference is that of $\operatorname{IF}_ a - \operatorname{IF}_ b$. The ratio has the influence
+//! function $\operatorname{IF}_ a / F_b - F_a \operatorname{IF}_ b / F_b^2$, the delta method, and
+//! the limits are normal, $\text{estimate} \pm z \thinspace \mathrm{se}$, as in `ate`. A p-value is that
 //! of the Wald test of a difference of 0 and of a ratio of 1.
 //!
 //! The influence function of a risk is linear in running sums over the grid
 //! of event times whose coefficients depend on the row only through its
 //! risk path and covariates. The average over the rows is taken on those sums,
-//! once per level, so that the influence function of the `n` persons is formed
-//! from them in a second pass without an `n` by `n` product. For
-//! cause-specific models the cost is `O(n J p)` for the risk paths of the
-//! persons, done twice, and `O(n T J_m)` for the weights of the baseline
-//! increments, with `T` the number of distinct times and `J_m` the number of
-//! event times of a model, plus `O(n p)` per distinct time and level for the
-//! influence; the memory is `O(J p + T J_m)` per level and stratum, not
-//! `O(n J)`. Sums over persons are formed in blocks of a fixed size and added in
+//! once per level, so that the influence function of the $n$ persons is formed
+//! from them in a second pass without an $n$ by $n$ product. For
+//! cause-specific models the cost is $O(n J p)$ for the risk paths of the
+//! persons, done twice, and $O(n T J_m)$ for the weights of the baseline
+//! increments, with $T$ the number of distinct times and $J_m$ the number of
+//! event times of a model, plus $O(n p)$ per distinct time and level for the
+//! influence; the memory is $O(J p + T J_m)$ per level and stratum, not
+//! $O(n J)$. Sums over persons are formed in blocks of a fixed size and added in
 //! order, so that the bits do not depend on the number of threads.
 //!
 //! The influence functions of the outcome models are those of

@@ -1,20 +1,20 @@
 //! The restricted mean survival time of standardised or doubly robust curves:
-//! the area under each level's survival curve `S_a = 1 - F_a` from 0 to
-//! `tau`, as `adjusted_rmst` of adjustedCurves takes it.
+//! the area under each level's survival curve $S_a = 1 - F_a$ from 0 to
+//! $\tau$, as `adjusted_rmst` of adjustedCurves takes it.
 //!
 //! The curves are step functions, so the area is exact: with the times
-//! `t_1 < ... < t_m <= tau` at which a curve may change,
+//! $t_1 < \dots < t_m \le \tau$ at which a curve may change,
 //!
-//! ```text
-//! RMST_a(tau) = t_1 + sum_{s < m} (t_{s+1} - t_s) S_a(t_s) + (tau - t_m) S_a(t_m).
-//! ```
+//! $$
+//! \mathrm{RMST}_ a(\tau) = t_1 + \sum_{s=1}^{m-1} (t_{s+1} - t_s) S_a(t_s) + (\tau - t_m) S_a(t_m).
+//! $$
 //!
-//! The area is linear in the curve, so its influence function is `-sum_s
-//! w_s IF(F_a(t_s))` with the same widths `w_s`, and the covariance of the
+//! The area is linear in the curve, so its influence function is
+//! $-\sum_s w_s \operatorname{IF}(F_a(t_s))$ with the same widths $w_s$, and the covariance of the
 //! levels' areas is that of these influences, by the rule of the curves'
 //! own standard errors. The difference of two levels has the influence
-//! `IF_a - IF_b`. The ratio is formed on the log scale, with the influence
-//! `IF_a / RMST_a - IF_b / RMST_b`, and its limits are the exponentials of
+//! $\operatorname{IF}_ a - \operatorname{IF}_ b$. The ratio is formed on the log scale, with the influence
+//! $\operatorname{IF}_ a / \mathrm{RMST}_ a - \operatorname{IF}_ b / \mathrm{RMST}_ b$, and its limits are the exponentials of
 //! the log ratio's, as [`rmst2`](crate::rmst::rmst2) forms them. The p-values
 //! are of the Wald tests of a difference of 0 and of a ratio of 1.
 
@@ -124,7 +124,7 @@ impl StandardisedRmst {
 }
 
 /// The widths of the steps of a curve known at `times`, ascending, up to
-/// `tau`: the area is `lead + sum_s widths[s] S(times[s])` over the first
+/// `tau`: the area is $\text{lead} + \sum_s \text{widths}_ s S(\text{times}_ s)$ over the first
 /// `widths.len()` times.
 pub(crate) fn widths(times: &[f64], tau: f64) -> Result<(f64, Vec<f64>)> {
     if !(tau.is_finite() && tau > 0.0) {

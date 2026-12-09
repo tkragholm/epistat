@@ -6,17 +6,17 @@
 //! A model gives a prediction for every covariate row. The population
 //! marginal mean (PMM) of a level of a term is the mean of the predictions over
 //! a population of rows in which the term is set to that level \[1, 2\]. With
-//! `eta_i = (x_i - c)' beta` the linear predictor of row `i`, centred at `c`
-//! (for a Cox model `c` is the mean of the covariates of the fit, since the
-//! linear predictor of a Cox model is defined up to a constant), `g` the
-//! inverse link and `w_i` the weights of the population,
+//! $\eta_i = (x_i - c)^\top \hat\beta$ the linear predictor of row $i$, centred at $c$
+//! (for a Cox model $c$ is the mean of the covariates of the fit, since the
+//! linear predictor of a Cox model is defined up to a constant), $g$ the
+//! inverse link and $w_i$ the weights of the population of level $l$,
 //!
-//! ```text
-//! m_l = sum over i of w_i g(eta_i) / sum over i of w_i.
-//! ```
+//! $$
+//! m_l = \frac{\sum_i w_i g(\eta_i)}{\sum_i w_i}.
+//! $$
 //!
-//! With `g` the identity this is the mean linear predictor, which is the column
-//! means of the design times `beta`. With `g = exp` and a Cox model it is the
+//! With $g$ the identity this is the mean linear predictor, which is the column
+//! means of the design times $\hat\beta$. With $g = \exp$ and a Cox model it is the
 //! mean relative risk, `predict = "risk"` of `yates`; with the inverse link of a
 //! generalised linear model it is the mean response. The caller builds the
 //! population: the fitted rows with the term set to the level (`"data"`), all
@@ -27,31 +27,32 @@
 //!
 //! # The variance and the tests
 //!
-//! The covariance of the PMMs is the delta method, `G V G'`, with `V` the
-//! covariance of the coefficients and row `l` of `G` the gradient of `m_l`,
+//! The covariance of the PMMs is the delta method, $G V G^\top$, with $V$ the
+//! covariance of the coefficients and row $l$ of $G$ the gradient of $m_l$,
 //!
-//! ```text
-//! sum over i of w_i g'(eta_i) (x_i - c)' / sum over i of w_i.
-//! ```
+//! $$
+//! \frac{\sum_i w_i g^{\prime}(\eta_i) (x_i - c)^\top}{\sum_i w_i}.
+//! $$
 //!
 //! For the identity link this is the variance of `survival::yates`, exactly. There
-//! the centre `c` is a constant offset of the estimate and not part of the
-//! gradient, which is that of the uncentred rows, `x_i` in place of `x_i - c`:
+//! the centre $c$ is a constant offset of the estimate and not part of the
+//! gradient, which is that of the uncentred rows, $x_i$ in place of $x_i - c$:
 //! only the contrasts of the means of a Cox model are identified, and they do
 //! not depend on the centre. For the other links `yates` simulates coefficient
-//! vectors from `N(beta, V)`, moves the centre with each vector, and takes the
+//! vectors from $N(\hat\beta, V)$, moves the centre with each vector, and takes the
 //! empirical covariance of the `nsim` PMMs, so that its values carry a Monte
-//! Carlo error of about `1 / sqrt(2 nsim)` relative, and the gradient above
-//! has `x_i - c`. The delta method has no Monte Carlo error. It is the first
+//! Carlo error of about $1 / \sqrt{2 \thinspace \text{nsim}}$ relative, and the gradient above
+//! has $x_i - c$. The delta method has no Monte Carlo error. It is the first
 //! order of the covariance of the simulated PMMs, which differs from it by terms
 //! in the curvature of `g` that grow with the uncertainty of the coefficients:
 //! for a logistic model with a sparse level the two standard errors differ by
 //! 15 per cent in the test data.
 //!
-//! A test is the Wald test of `C m = 0` with the contrast matrix `C`:
-//! `chi^2 = (C m)' (C S C')^+ (C m)` with `S` the covariance of the PMMs and
-//! `^+` the generalised inverse that drops the eigenvalues not above
-//! `sqrt(eps)` times the largest, and `df` the number kept, as `qform` of
+//! A test is the Wald test of $C m = 0$ with the contrast matrix $C$:
+//! $\chi^2 = (C m)^\top (C S C^\top)^{+} (C m)$ with $S$ the covariance of the PMMs and
+//! ${}^{+}$ the generalised inverse that drops the eigenvalues not above
+//! $\sqrt{\epsilon}$ times the largest, $\epsilon$ the machine epsilon, and the degrees
+//! of freedom the number kept, as `qform` of
 //! `yates`. [`YatesTest::Global`] is the test that all PMMs are equal,
 //! [`YatesTest::Pairwise`] one test for every pair of levels, and
 //! [`YatesTest::VersusMean`] one test of each level against the mean of the levels.
@@ -106,19 +107,19 @@ pub enum InverseLink {
     /// The linear predictor itself, `predict = "linear"` or `"link"`.
     #[default]
     Identity,
-    /// `exp(eta)`: the risk of a Cox model, the mean of a log link.
+    /// $\exp(\eta)$: the risk of a Cox model, the mean of a log link.
     Exp,
-    /// `1 / (1 + exp(-eta))`, the logit link.
+    /// $1 / (1 + \exp(-\eta))$, the logit link.
     Logistic,
     /// The standard normal distribution function, the probit link.
     Probit,
-    /// `1 - exp(-exp(eta))`, the complementary log-log link.
+    /// $1 - \exp(-\exp(\eta))$, the complementary log-log link.
     Cloglog,
-    /// `1 / eta`, the inverse link.
+    /// $1 / \eta$, the inverse link.
     Inverse,
-    /// `eta^2`, the square-root link.
+    /// $\eta^2$, the square-root link.
     Square,
-    /// `1 / sqrt(eta)`, the `1/mu^2` link.
+    /// $1 / \sqrt{\eta}$, the $1/\mu^2$ link.
     InverseSquareRoot,
 }
 
@@ -399,7 +400,7 @@ fn one_level(
     Ok((mean, grad))
 }
 
-/// `chi^2 = (C m)' (C S C')^+ (C m)`.
+/// $\chi^2 = (C m)^\top (C S C^\top)^{+} (C m)$.
 fn wald(label: String, c: &[Vec<f64>], estimate: &[f64], cov: &[f64]) -> WaldTest {
     let n = estimate.len();
     let k = c.len();
@@ -430,8 +431,8 @@ fn wald(label: String, c: &[Vec<f64>], estimate: &[f64], cov: &[f64]) -> WaldTes
     }
 }
 
-/// `b' M^+ b` for a symmetric `M` of order `b.len()`, row-major, with the
-/// eigenvalues not above `sqrt(eps)` times the largest dropped, and the
+/// $b^\top M^{+} b$ for a symmetric $M$ of order `b.len()`, row-major, with the
+/// eigenvalues not above $\sqrt{\epsilon}$ times the largest dropped, and the
 /// number kept. A zero matrix gives 0 and 0.
 fn quadratic_form(m: &[f64], b: &[f64]) -> (f64, usize) {
     pinv_quadratic_form(m, b, |top| top * f64::EPSILON.sqrt()).unwrap_or((0.0, 0))

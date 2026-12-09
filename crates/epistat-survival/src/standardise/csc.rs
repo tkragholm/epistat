@@ -57,11 +57,11 @@ struct RowBuf {
 /// count and, with the influence function, the Gram matrix of the levels at
 /// every needed count.
 pub(super) struct Evaluated {
-    /// `levels * needed`, `None` where the risk is not defined.
+    /// `levels` times `needed`, `None` where the risk is not defined.
     pub(super) risk: Vec<Option<f64>>,
-    /// Whether the influence function is defined, `levels * needed`.
+    /// Whether the influence function is defined, `levels` times `needed`.
     pub(super) std_ok: Vec<bool>,
-    /// `needed * levels * levels`, zero where a risk is not defined.
+    /// `needed` times `levels` times `levels`, zero where a risk is not defined.
     pub(super) gram: Option<Vec<f64>>,
 }
 

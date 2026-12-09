@@ -4,7 +4,7 @@
 #[allow(unused_imports)]
 use super::*;
 
-/// `AF(t) = 1 - F_0(t) / F(t)` from the standardised risks of the level
+/// $\mathrm{AF}(t) = 1 - F_0(t) / F(t)$ from the standardised risks of the level
 /// `unexposed` and the level `observed` at each of `times`, the times of the
 /// call that made `s`.
 ///

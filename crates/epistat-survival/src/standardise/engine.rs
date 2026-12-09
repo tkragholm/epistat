@@ -22,7 +22,7 @@ pub struct StandardiseOptions {
     pub influence: InfluenceForm,
 }
 
-/// The standardised risk of the event of one Cox model, `1 - S(t)` averaged
+/// The standardised risk of the event of one Cox model, $1 - S(t)$ averaged
 /// over the persons, with `ate` of riskRegression as the reference.
 ///
 /// `data`, `design`, `fit` and `options` are those of
@@ -57,7 +57,7 @@ pub fn cox<'a>(
 }
 
 /// The restricted mean survival time of each level up to `tau` from one Cox
-/// model, the exact area under the standardised survival curve `1 - F_a`,
+/// model, the exact area under the standardised survival curve $1 - F_a$,
 /// as `adjusted_rmst` of adjustedCurves with `method = "direct"`.
 ///
 /// The arguments are those of [`cox`](fn@cox) with `horizon` for the times. The

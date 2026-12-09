@@ -1,11 +1,11 @@
 //! The attributable fraction function of a time-to-event outcome from the
-//! standardised risks of a model: `AF(t) = 1 - F_0(t) / F(t)`.
+//! standardised risks of a model: $\mathrm{AF}(t) = 1 - F_0(t) / F(t)$.
 //!
 //! # The estimate
 //!
-//! `F(t)` is the risk of the event by `t` in the population as it is, and
-//! `F_0(t)` the risk had the exposure been removed, so `AF(t)` is the
-//! proportion of the events by `t` that the exposure causes under the model
+//! $F(t)$ is the risk of the event by $t$ in the population as it is, and
+//! $F_0(t)$ the risk had the exposure been removed, so $\mathrm{AF}(t)$ is the
+//! proportion of the events by $t$ that the exposure causes under the model
 //! \[1, 2\]. Both are standardised risks of
 //! [`cox`](super::cox()) or
 //! [`cause_specific`](super::cause_specific()): the level
@@ -27,17 +27,18 @@
 //!
 //! # The variance
 //!
-//! `AF = 1 - r` with `r = F_0 / F`, and [`Standardised::contrast`] gives the
-//! standard error of `r` from the influence functions of the two standardised
+//! $\mathrm{AF} = 1 - r$ with $r = F_0 / F$, and [`Standardised::contrast`] gives the
+//! standard error of $r$ from the influence functions of the two standardised
 //! risks, including the covariance between them, which is large because the
-//! same persons and the same model give both. The standard error of `AF` is that
-//! of `r`. The influence function is that of the standardised risk, so it
+//! same persons and the same model give both. The standard error of $\mathrm{AF}$ is that
+//! of $r$. The influence function is that of the standardised risk, so it
 //! accounts for the estimated coefficients and baseline hazard and for the
 //! sample over which the risks are averaged, as the sandwich of `AFcoxph` of the
 //! R package AF does \[3\].
 //!
-//! The limits are `AF +- z se`, or on the scale of `log(1 - AF) = log r`, which
-//! keeps them below 1: `1 - r exp(+- z se / r)`.
+//! The limits are $\mathrm{AF} \pm z \thinspace \mathrm{se}$, or on the scale of
+//! $\log(1 - \mathrm{AF}) = \log r$, which keeps them below 1:
+//! $1 - r \exp(\pm z \thinspace \mathrm{se} / r)$.
 //!
 //! # Results that are not numbers
 //!
@@ -122,7 +123,7 @@ impl AfCurve {
         &self.upper
     }
 
-    /// The ratio `F_0(t) / F(t)` of the risks, the complement of `AF(t)`.
+    /// The ratio $F_0(t) / F(t)$ of the risks, the complement of $\mathrm{AF}(t)$.
     #[must_use]
     pub fn ratio(&self) -> &[Option<f64>] {
         &self.ratio

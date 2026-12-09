@@ -1,4 +1,4 @@
-//! The standardised risk of one Cox model, `1 - exp(-theta L(t))` averaged
+//! The standardised risk of one Cox model, $1 - \exp(-\theta \Lambda_0(t))$ averaged
 //! over the population, and its influence function. See the module
 //! documentation of [`standardise`](super) for the formulas.
 
@@ -18,9 +18,10 @@ pub(super) struct CoxEval<'a> {
 /// The averages of one level at one count.
 struct Acc {
     fbar: f64,
-    /// `sum S theta` per stratum.
+    /// $\sum_i w_i S_i \theta_i$ per stratum, $w_i$ the case weight over the
+    /// total weight.
     a: Vec<f64>,
-    /// `sum S theta (L x - int E dL)`, `p` values.
+    /// $\sum_i w_i S_i \theta_i \bigl(\Lambda_0 x_i - \int \bar E \thinspace d\Lambda_0\bigr)$, $p$ values.
     g: Vec<f64>,
 }
 
