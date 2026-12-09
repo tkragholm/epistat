@@ -1,10 +1,10 @@
-//! The `L D L'` factorisation of an information matrix as `coxph` and
+//! The $LDL^\top$ factorisation of an information matrix as `coxph` and
 //! `survreg` take it, shared by [`crate::cox`] and [`crate::survreg`].
 //!
 //! Matrices are row-major slices of side `p`, factorised in place: the strict
-//! lower triangle holds `L` and the diagonal holds `D`. A pivot below the
+//! lower triangle holds $L$ and the diagonal holds $D$. A pivot below the
 //! tolerance times the largest diagonal element is set to zero together with
-//! the column of `L` under it, and that column is left out of every solve and
+//! the column of $L$ under it, and that column is left out of every solve and
 //! of the inverse. This is how a linearly dependent column is aliased.
 //! Columns are taken in the order given, so of two dependent columns the
 //! later is aliased, as in R's model functions.
@@ -28,32 +28,34 @@ pub(crate) struct Pivots {
     pub clean: bool,
 }
 
-/// The `L D L'` factorisation of a symmetric matrix, in place.
+/// The $LDL^\top$ factorisation of a symmetric matrix, in place.
 ///
 /// Left-looking, column by column in the order given, without pivoting
 /// (Golub and Van Loan 2013, Section 4.1). Only the diagonal and the strict
 /// lower triangle of `a` are read; the strict upper triangle is left as it
-/// is. With `w_k = L[j][k] D[k]`, column `j` is
+/// is. With $w_k = L_{jk} D_k$, column $j$ is
 ///
-/// ```text
-/// d       = a[j][j] - sum_k w_k L[j][k]
-/// L[i][j] = (a[i][j] - sum_k L[i][k] w_k) / d          for i > j
-/// ```
+/// $$
+/// \begin{aligned}
+/// d &= a_{jj} - \sum_k w_k L_{jk} \cr
+/// L_{ij} &= \Bigl(a_{ij} - \sum_k L_{ik} w_k\Bigr) / d \quad \text{for } i > j
+/// \end{aligned}
+/// $$
 ///
-/// with the sums over the kept columns `k < j` in ascending order, each term
+/// with the sums over the kept columns $k < j$ in ascending order, each term
 /// one product subtracted from the running value, no fused multiply-add.
 /// This order decides the last bits of every fit that uses the factors.
 ///
 /// The floor is `tolerance` times the largest diagonal element of the input,
-/// or `tolerance` itself when no diagonal element is positive. A pivot `d`
+/// or `tolerance` itself when no diagonal element is positive. A pivot $d$
 /// that is not above zero and at least the floor, NaN included, is aliased:
-/// its `D` and the column of `L` under it are set to zero. The floor is
+/// its $D$ and the column of $L$ under it are set to zero. The floor is
 /// relative to the largest diagonal and not to the column's own, so it is not
 /// invariant to rescaling one column; this is the rule of `coxph`'s
 /// aliasing. The factors are not clean when a pivot is not finite or is below
-/// minus 8 floors: the rounding error in `d` is of the order of
-/// `p eps` times the largest diagonal, far below a floor of `eps^(3/4)` unless
-/// `p` is in the thousands, so a pivot that negative is evidence that the
+/// minus 8 floors: the rounding error in $d$ is of the order of
+/// $p\varepsilon$ times the largest diagonal, far below a floor of
+/// $\varepsilon^{3/4}$ unless $p$ is in the thousands, so a pivot that negative is evidence that the
 /// matrix is not positive semi-definite, not rounding.
 pub(crate) fn factorise(a: &mut [f64], p: usize, tolerance: f64) -> Pivots {
     debug_assert_eq!(a.len(), p * p);
@@ -111,7 +113,7 @@ pub(crate) fn factorise(a: &mut [f64], p: usize, tolerance: f64) -> Pivots {
     Pivots { rank, clean }
 }
 
-/// Solve `L D L' z = y` in place, with zero where `D` is zero.
+/// Solve $LDL^\top z = y$ in place, with zero where $D$ is zero.
 pub(crate) fn solve(a: &[f64], p: usize, y: &mut [f64]) {
     for i in 0..p {
         let mut t = y[i];
@@ -160,7 +162,7 @@ pub(crate) fn inverse(a: &[f64], p: usize) -> Vec<f64> {
 mod tests {
     use super::*;
 
-    /// `toler.chol` of `coxph.control`, `eps^(3/4)`.
+    /// `toler.chol` of `coxph.control`, $\varepsilon^{3/4}$.
     const TOLER_CHOL: f64 = 1.818_989_403_545_856_5e-12;
 
     /// An exact fraction, enough for the factors of a small integer matrix.
@@ -191,7 +193,7 @@ mod tests {
         }
     }
 
-    /// `X'X` for an integer `X` of six rows whose column 3 is column 0 plus
+    /// $X^\top X$ for an integer $X$ of six rows whose column 3 is column 0 plus
     /// column 1, so column 3 is exactly dependent on the columns before it.
     const GRAM: [[i128; 5]; 5] = [
         [6, 3, 3, 9, 4],
@@ -206,8 +208,8 @@ mod tests {
         GRAM.iter().flatten().map(|&v| v as f64).collect()
     }
 
-    /// The exact `L D L'` with the dependent column's pivot zero and its
-    /// column of `L` zero.
+    /// The exact $LDL^\top$ with the dependent column's pivot zero and its
+    /// column of $L$ zero.
     fn exact_factors() -> (Vec<Q>, Vec<Q>) {
         let p = 5;
         let mut l = vec![Q(0, 1); p * p];
@@ -362,7 +364,7 @@ mod tests {
         assert_eq!(z[3], 0.0);
     }
 
-    /// `[[1, r], [r, 1]]` with `1 - r^2 = s`: the second pivot is `s` up to a
+    /// $\begin{pmatrix}1 & r \cr r & 1\end{pmatrix}$ with $1 - r^2 = s$: the second pivot is $s$ up to a
     /// rounding of about `eps`, far below the floors tried.
     fn pair(s: f64) -> Vec<f64> {
         let r = (1.0 - s).sqrt();
