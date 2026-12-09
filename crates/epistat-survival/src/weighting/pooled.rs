@@ -9,17 +9,19 @@
 //! A row is a censoring event when its status is 0 and it is the last row of
 //! its subject, the rule of [`ipcw`](super::ipcw), or where the caller says so.
 //!
-//! The probability of censoring `d_i = P(C_i = 1 | z_i)` is the fit of a logistic
-//! regression of the censoring indicator on the design `z`, with `glm(family =
+//! The probability of censoring $d_i = \Pr(C_i = 1 \mid z_i)$ is the fit of a logistic
+//! regression of the censoring indicator on the design $z$, with `glm(family =
 //! binomial)`, on the rows from the subject's first up to and including its
-//! first censoring event. The probability of remaining uncensored in row `i` is
-//! `1 - d_i`. The weight of row `i` is the product, over the rows of its subject
-//! up to and including `i`, of the probability of remaining uncensored under the
+//! first censoring event. The probability of remaining uncensored in row $i$ is
+//! $1 - d_i$. The weight of row $i$ is the product, over the rows of its subject
+//! up to and including $i$, of the probability of remaining uncensored under the
 //! numerator model over that under the denominator model:
 //!
-//! ```text
-//! w_i = prod over j <= i of (1 - n_j) / (1 - d_j)
-//! ```
+//! $$
+//! w_i = \prod_{j \le i} \frac{1 - n_j}{1 - d_j},
+//! $$
+//!
+//! with $n_j$ the probability of censoring under the numerator model.
 //!
 //! The numerator model is a second logistic regression, on its own design, which
 //! stabilises the weights (Robins, Hernan and Brumback 2000); without it the
@@ -37,15 +39,18 @@
 //! # Treatment weights
 //!
 //! For a treatment that changes over time (Robins, Hernan and Brumback 2000) the
-//! binary variable of each row is the treatment `a_j` of the interval. The factor
-//! of a row is the probability of the value that was observed, `p_j` if `a_j = 1`
-//! and `1 - p_j` otherwise, under the denominator model, which holds the
+//! binary variable of each row is the treatment $a_j$ of the interval. The factor
+//! of a row is the probability of the value that was observed, $p_j$ if $a_j = 1$
+//! and $1 - p_j$ otherwise, under the denominator model, which holds the
 //! covariates that change over time, and under the numerator model of
 //! stabilised weights:
 //!
-//! ```text
-//! w_i = prod over j <= i of f_n(a_j) / f_d(a_j)
-//! ```
+//! $$
+//! w_i = \prod_{j \le i} \frac{f_n(a_j)}{f_d(a_j)},
+//! $$
+//!
+//! with $f_n$ and $f_d$ the probabilities of the observed treatment under the
+//! numerator and denominator models.
 //!
 //! The probability of censoring above is the case where the observed value is
 //! always "not censored". [`TreatmentHistory::First`] is `ipw::ipwtm(type =
@@ -63,11 +68,13 @@
 //!
 //! A truncated weight is its limit, and a limit moves with the parameters of
 //! the models through the two order statistics it interpolates: with the type 7
-//! position `1 + (N - 1) p = j + h` over the `N` sorted weights,
+//! position $1 + (N - 1) p = j + h$ over the $N$ sorted weights,
 //!
-//! ```text
-//! q = (1 - h) w_(j) + h w_(j+1),     dq / dtheta = (1 - h) dw_(j) / dtheta + h dw_(j+1) / dtheta,
-//! ```
+//! $$
+//! q = (1 - h) w_{(j)} + h w_{(j+1)}, \qquad
+//! \frac{\partial q}{\partial \theta} = (1 - h) \frac{\partial w_{(j)}}{\partial \theta} +{}
+//! h \frac{\partial w_{(j+1)}}{\partial \theta},
+//! $$
 //!
 //! and the variance that accounts for the estimated models takes this
 //! derivative for every truncated row. The ranks themselves are held fixed, as
@@ -434,7 +441,7 @@ impl PooledIpcw {
     /// The derivative of the log of the weight through `row`, before truncation,
     /// with respect to the parameters of the models: the sum over the active rows
     /// of its subject up to it of `(p - o) z` for the denominator and `(o - p) z`
-    /// for the numerator, with `o` the value observed.
+    /// for the numerator, with $o$ the value observed.
     pub(super) fn log_weight_gradient_into(&self, row: usize, out: &mut [f64]) {
         out.fill(0.0);
         let qd = self.design.ncols();
