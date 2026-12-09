@@ -32,9 +32,9 @@
 //!   a competing event) or the mean at the end of follow-up, with Monte Carlo
 //!   errors and a bootstrap over persons. It also gives natural direct and
 //!   indirect effects, the mediator simulated under one strategy while the
-//!   outcome sees another ([`engine::gformula_mediation`]). [`GFormula`]
-//!   reads the person-period table from a [`Table`](epistat_core::Table) by
-//!   column names; [`engine::gformula`] takes it as slices,
+//!   outcome sees another ([`engine::gformula_mediation`]).
+//!   [`GFormula`](gformula::GFormula) reads the person-period table from a
+//!   [`Table`] by column names; [`engine::gformula`] takes it as slices,
 //!   [`engine::PersonPeriods`], with closures for restrictions and rules.
 //! - [`gps`]: weights from the generalised propensity score of a treatment with
 //!   several levels (a multinomial logistic model) or of a continuous treatment
