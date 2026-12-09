@@ -332,7 +332,7 @@ pub(super) fn run(cohort: &RiskSetCohort, options: &Options) -> Result<Matched, 
         for (row, reason) in reasons {
             reason_of[row] = Some(reason);
         }
-        for id in &outcome.diagnostics().common_support_trimmed_ids.cases {
+        for id in outcome.diagnostics().common_support_trimmed_ids.cases() {
             discarded[row_of[*id as usize] as usize] = true;
         }
         for pair in outcome.pairs() {

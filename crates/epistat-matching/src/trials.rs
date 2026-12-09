@@ -317,24 +317,61 @@ impl Default for TrialOptions {
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct TrialMember {
+    id: u32,
+    assigned: bool,
+    follow_up_start_period: i64,
+    follow_up_start: Day,
+    deviation_period: Option<i64>,
+    deviation_date: Option<Day>,
+    last_period: i64,
+}
+
+impl TrialMember {
     /// The person's code.
-    pub id: u32,
+    #[must_use]
+    pub const fn id(&self) -> u32 {
+        self.id
+    }
+
     /// Whether the person initiates treatment in the trial.
-    pub assigned: bool,
+    #[must_use]
+    pub const fn assigned(&self) -> bool {
+        self.assigned
+    }
+
     /// The period at which the follow-up starts, which is the start of the
     /// trial.
-    pub follow_up_start_period: i64,
+    #[must_use]
+    pub const fn follow_up_start_period(&self) -> i64 {
+        self.follow_up_start_period
+    }
+
     /// The first day of that period, in the person's own dates.
-    pub follow_up_start: Day,
+    #[must_use]
+    pub const fn follow_up_start(&self) -> Day {
+        self.follow_up_start
+    }
+
     /// The period at which the person first differs from the treatment of the
     /// period before, after the start. `None` when the person never deviates.
     /// The analysis censors the person at this period.
-    pub deviation_period: Option<i64>,
+    #[must_use]
+    pub const fn deviation_period(&self) -> Option<i64> {
+        self.deviation_period
+    }
+
     /// The first day of the period of the deviation.
-    pub deviation_date: Option<Day>,
+    #[must_use]
+    pub const fn deviation_date(&self) -> Option<Day> {
+        self.deviation_date
+    }
+
     /// The last period of the follow-up. With censoring at the deviation it is
     /// the period before the deviation.
-    pub last_period: i64,
+    #[must_use]
+    pub const fn last_period(&self) -> i64 {
+        self.last_period
+    }
 }
 
 /// The sets of one trial.

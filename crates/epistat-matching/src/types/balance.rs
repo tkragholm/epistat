@@ -8,16 +8,43 @@ use std::collections::HashMap;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct BalanceDiagnostics {
+    match_rate: Option<f64>,
+    matched_cases: usize,
+    unmatched_cases: usize,
+    avg_controls_per_case: Option<f64>,
+    strata_counts: HashMap<String, (usize, usize)>,
+}
+
+impl BalanceDiagnostics {
     /// Proportion of cases matched, `None` when there are no cases.
-    pub match_rate: Option<f64>,
+    #[must_use]
+    pub const fn match_rate(&self) -> Option<f64> {
+        self.match_rate
+    }
+
     /// Number of matched cases.
-    pub matched_cases: usize,
+    #[must_use]
+    pub const fn matched_cases(&self) -> usize {
+        self.matched_cases
+    }
+
     /// Number of unmatched cases.
-    pub unmatched_cases: usize,
+    #[must_use]
+    pub const fn unmatched_cases(&self) -> usize {
+        self.unmatched_cases
+    }
+
     /// Average controls per matched case, `None` when no case is matched.
-    pub avg_controls_per_case: Option<f64>,
+    #[must_use]
+    pub const fn avg_controls_per_case(&self) -> Option<f64> {
+        self.avg_controls_per_case
+    }
+
     /// Counts by strata key (`case_count`, `control_count`).
-    pub strata_counts: HashMap<String, (usize, usize)>,
+    #[must_use]
+    pub const fn strata_counts(&self) -> &HashMap<String, (usize, usize)> {
+        &self.strata_counts
+    }
 }
 
 /// Numeric covariate balance summary.
@@ -37,84 +64,230 @@ pub struct BalanceDiagnostics {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct NumericBalance {
+    pub(crate) name: String,
+    pub(crate) mean_case_pre: Option<f64>,
+    pub(crate) mean_control_pre: Option<f64>,
+    pub(crate) smd_pre: Option<f64>,
+    #[serde(default)]
+    pub(crate) var_ratio_pre: Option<f64>,
+    #[serde(default)]
+    pub(crate) ecdf_mean_diff_pre: Option<f64>,
+    #[serde(default)]
+    pub(crate) ecdf_max_diff_pre: Option<f64>,
+    #[serde(default)]
+    pub(crate) eqq_mean_diff_pre: Option<f64>,
+    #[serde(default)]
+    pub(crate) eqq_max_diff_pre: Option<f64>,
+    pub(crate) mean_case_post: Option<f64>,
+    pub(crate) mean_control_post: Option<f64>,
+    pub(crate) smd_post: Option<f64>,
+    #[serde(default)]
+    pub(crate) var_ratio_post: Option<f64>,
+    #[serde(default)]
+    pub(crate) ecdf_mean_diff_post: Option<f64>,
+    #[serde(default)]
+    pub(crate) ecdf_max_diff_post: Option<f64>,
+    #[serde(default)]
+    pub(crate) eqq_mean_diff_post: Option<f64>,
+    #[serde(default)]
+    pub(crate) eqq_max_diff_post: Option<f64>,
+}
+
+impl NumericBalance {
     /// Covariate name.
-    pub name: String,
+    #[must_use]
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
     /// Pre-match case mean.
-    pub mean_case_pre: Option<f64>,
+    #[must_use]
+    pub const fn mean_case_pre(&self) -> Option<f64> {
+        self.mean_case_pre
+    }
+
     /// Pre-match control mean.
-    pub mean_control_pre: Option<f64>,
+    #[must_use]
+    pub const fn mean_control_pre(&self) -> Option<f64> {
+        self.mean_control_pre
+    }
+
     /// Pre-match standardized mean difference.
-    pub smd_pre: Option<f64>,
+    #[must_use]
+    pub const fn smd_pre(&self) -> Option<f64> {
+        self.smd_pre
+    }
+
     /// Pre-match variance ratio (`anchor / candidate`).
-    #[serde(default)]
-    pub var_ratio_pre: Option<f64>,
+    #[must_use]
+    pub const fn var_ratio_pre(&self) -> Option<f64> {
+        self.var_ratio_pre
+    }
+
     /// Pre-match mean absolute eCDF distance.
-    #[serde(default)]
-    pub ecdf_mean_diff_pre: Option<f64>,
+    #[must_use]
+    pub const fn ecdf_mean_diff_pre(&self) -> Option<f64> {
+        self.ecdf_mean_diff_pre
+    }
+
     /// Pre-match max absolute eCDF distance.
-    #[serde(default)]
-    pub ecdf_max_diff_pre: Option<f64>,
+    #[must_use]
+    pub const fn ecdf_max_diff_pre(&self) -> Option<f64> {
+        self.ecdf_max_diff_pre
+    }
+
     /// Pre-match mean absolute eQQ distance.
-    #[serde(default)]
-    pub eqq_mean_diff_pre: Option<f64>,
+    #[must_use]
+    pub const fn eqq_mean_diff_pre(&self) -> Option<f64> {
+        self.eqq_mean_diff_pre
+    }
+
     /// Pre-match max absolute eQQ distance.
-    #[serde(default)]
-    pub eqq_max_diff_pre: Option<f64>,
+    #[must_use]
+    pub const fn eqq_max_diff_pre(&self) -> Option<f64> {
+        self.eqq_max_diff_pre
+    }
+
     /// Post-match case mean.
-    pub mean_case_post: Option<f64>,
+    #[must_use]
+    pub const fn mean_case_post(&self) -> Option<f64> {
+        self.mean_case_post
+    }
+
     /// Post-match control mean.
-    pub mean_control_post: Option<f64>,
+    #[must_use]
+    pub const fn mean_control_post(&self) -> Option<f64> {
+        self.mean_control_post
+    }
+
     /// Post-match standardized mean difference.
-    pub smd_post: Option<f64>,
+    #[must_use]
+    pub const fn smd_post(&self) -> Option<f64> {
+        self.smd_post
+    }
+
     /// Post-match variance ratio (`anchor / candidate`).
-    #[serde(default)]
-    pub var_ratio_post: Option<f64>,
+    #[must_use]
+    pub const fn var_ratio_post(&self) -> Option<f64> {
+        self.var_ratio_post
+    }
+
     /// Post-match mean absolute eCDF distance.
-    #[serde(default)]
-    pub ecdf_mean_diff_post: Option<f64>,
+    #[must_use]
+    pub const fn ecdf_mean_diff_post(&self) -> Option<f64> {
+        self.ecdf_mean_diff_post
+    }
+
     /// Post-match max absolute eCDF distance.
-    #[serde(default)]
-    pub ecdf_max_diff_post: Option<f64>,
+    #[must_use]
+    pub const fn ecdf_max_diff_post(&self) -> Option<f64> {
+        self.ecdf_max_diff_post
+    }
+
     /// Post-match mean absolute eQQ distance.
-    #[serde(default)]
-    pub eqq_mean_diff_post: Option<f64>,
+    #[must_use]
+    pub const fn eqq_mean_diff_post(&self) -> Option<f64> {
+        self.eqq_mean_diff_post
+    }
+
     /// Post-match max absolute eQQ distance.
-    #[serde(default)]
-    pub eqq_max_diff_post: Option<f64>,
+    #[must_use]
+    pub const fn eqq_max_diff_post(&self) -> Option<f64> {
+        self.eqq_max_diff_post
+    }
 }
 
 /// Categorical level balance summary.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct CategoricalLevelBalance {
-    /// Level name.
-    pub level: String,
+    pub(crate) level: String,
+    pub(crate) p_case_pre: Option<f64>,
+    pub(crate) p_control_pre: Option<f64>,
+    pub(crate) smd_pre: Option<f64>,
+    pub(crate) p_case_post: Option<f64>,
+    pub(crate) p_control_post: Option<f64>,
+    pub(crate) smd_post: Option<f64>,
+}
+
+impl CategoricalLevelBalance {
+    /// The level of the factor.
+    #[must_use]
+    pub fn level(&self) -> &str {
+        &self.level
+    }
+
     /// Pre-match case proportion.
-    pub p_case_pre: Option<f64>,
+    #[must_use]
+    pub const fn p_case_pre(&self) -> Option<f64> {
+        self.p_case_pre
+    }
+
     /// Pre-match control proportion.
-    pub p_control_pre: Option<f64>,
+    #[must_use]
+    pub const fn p_control_pre(&self) -> Option<f64> {
+        self.p_control_pre
+    }
+
     /// Pre-match standardized mean difference.
-    pub smd_pre: Option<f64>,
+    #[must_use]
+    pub const fn smd_pre(&self) -> Option<f64> {
+        self.smd_pre
+    }
+
     /// Post-match case proportion.
-    pub p_case_post: Option<f64>,
+    #[must_use]
+    pub const fn p_case_post(&self) -> Option<f64> {
+        self.p_case_post
+    }
+
     /// Post-match control proportion.
-    pub p_control_post: Option<f64>,
+    #[must_use]
+    pub const fn p_control_post(&self) -> Option<f64> {
+        self.p_control_post
+    }
+
     /// Post-match standardized mean difference.
-    pub smd_post: Option<f64>,
+    #[must_use]
+    pub const fn smd_post(&self) -> Option<f64> {
+        self.smd_post
+    }
 }
 
 /// Categorical covariate balance summary.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct CategoricalBalance {
+    pub(crate) name: String,
+    pub(crate) levels: Vec<CategoricalLevelBalance>,
+    pub(crate) cramers_v_pre: Option<f64>,
+    pub(crate) cramers_v_post: Option<f64>,
+}
+
+impl CategoricalBalance {
     /// Covariate name.
-    pub name: String,
+    #[must_use]
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
     /// Per-level balance statistics.
-    pub levels: Vec<CategoricalLevelBalance>,
+    #[must_use]
+    pub fn levels(&self) -> &[CategoricalLevelBalance] {
+        &self.levels
+    }
+
     /// Pre-match Cramer's V.
-    pub cramers_v_pre: Option<f64>,
+    #[must_use]
+    pub const fn cramers_v_pre(&self) -> Option<f64> {
+        self.cramers_v_pre
+    }
+
     /// Post-match Cramer's V.
-    pub cramers_v_post: Option<f64>,
+    #[must_use]
+    pub const fn cramers_v_post(&self) -> Option<f64> {
+        self.cramers_v_post
+    }
 }
 
 /// Full balance report across numeric and categorical covariates.
@@ -148,19 +321,51 @@ impl BalanceReport {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct GroupSampleSizes {
+    pub(crate) all: usize,
+    pub(crate) all_ess: Option<f64>,
+    pub(crate) matched: usize,
+    pub(crate) matched_ess: Option<f64>,
+    pub(crate) unmatched: usize,
+    pub(crate) discarded: usize,
+}
+
+impl GroupSampleSizes {
     /// Units in the group before matching.
-    pub all: usize,
+    #[must_use]
+    pub const fn all(&self) -> usize {
+        self.all
+    }
+
     /// Effective sample size of the group before matching. It differs from
     /// `all` only with sampling weights.
-    pub all_ess: Option<f64>,
+    #[must_use]
+    pub const fn all_ess(&self) -> Option<f64> {
+        self.all_ess
+    }
+
     /// Units with a positive weight.
-    pub matched: usize,
+    #[must_use]
+    pub const fn matched(&self) -> usize {
+        self.matched
+    }
+
     /// Effective sample size of the weights after matching.
-    pub matched_ess: Option<f64>,
+    #[must_use]
+    pub const fn matched_ess(&self) -> Option<f64> {
+        self.matched_ess
+    }
+
     /// Units that were not discarded and have no weight.
-    pub unmatched: usize,
+    #[must_use]
+    pub const fn unmatched(&self) -> usize {
+        self.unmatched
+    }
+
     /// Units discarded before matching, for example by common support.
-    pub discarded: usize,
+    #[must_use]
+    pub const fn discarded(&self) -> usize {
+        self.discarded
+    }
 }
 
 /// The sample size table of a balance summary: one column per group.
@@ -194,15 +399,32 @@ impl SampleSizeTable {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct PairDistance {
+    pub(crate) name: String,
+    pub(crate) raw: Option<f64>,
+    pub(crate) standardised: Option<f64>,
+}
+
+impl PairDistance {
     /// Covariate name; a level of a categorical covariate is the covariate
     /// name followed by the level.
-    pub name: String,
+    #[must_use]
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
     /// Mean absolute difference on the scale of the covariate. `None` without
     /// a pair that has the covariate on both sides.
-    pub raw: Option<f64>,
+    #[must_use]
+    pub const fn raw(&self) -> Option<f64> {
+        self.raw
+    }
+
     /// The mean absolute difference divided by the standard deviation that
     /// standardises the mean difference. `None` when either is undefined.
-    pub standardised: Option<f64>,
+    #[must_use]
+    pub const fn standardised(&self) -> Option<f64> {
+        self.standardised
+    }
 }
 
 /// A balance report with the sample size table and pair distances.
@@ -244,20 +466,57 @@ impl BalanceSummary {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct NumericImprovement {
+    pub(crate) name: String,
+    pub(crate) smd: Option<f64>,
+    pub(crate) var_ratio: Option<f64>,
+    pub(crate) ecdf_mean: Option<f64>,
+    pub(crate) ecdf_max: Option<f64>,
+    pub(crate) eqq_mean: Option<f64>,
+    pub(crate) eqq_max: Option<f64>,
+}
+
+impl NumericImprovement {
     /// Covariate name.
-    pub name: String,
+    #[must_use]
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
     /// Improvement in the standardised mean difference.
-    pub smd: Option<f64>,
+    #[must_use]
+    pub const fn smd(&self) -> Option<f64> {
+        self.smd
+    }
+
     /// Improvement in the variance ratio.
-    pub var_ratio: Option<f64>,
+    #[must_use]
+    pub const fn var_ratio(&self) -> Option<f64> {
+        self.var_ratio
+    }
+
     /// Improvement in the mean eCDF distance.
-    pub ecdf_mean: Option<f64>,
+    #[must_use]
+    pub const fn ecdf_mean(&self) -> Option<f64> {
+        self.ecdf_mean
+    }
+
     /// Improvement in the maximum eCDF distance.
-    pub ecdf_max: Option<f64>,
+    #[must_use]
+    pub const fn ecdf_max(&self) -> Option<f64> {
+        self.ecdf_max
+    }
+
     /// Improvement in the mean eQQ distance.
-    pub eqq_mean: Option<f64>,
+    #[must_use]
+    pub const fn eqq_mean(&self) -> Option<f64> {
+        self.eqq_mean
+    }
+
     /// Improvement in the maximum eQQ distance.
-    pub eqq_max: Option<f64>,
+    #[must_use]
+    pub const fn eqq_max(&self) -> Option<f64> {
+        self.eqq_max
+    }
 }
 
 /// Optional transformed numeric covariates included in balance summaries.

@@ -572,13 +572,13 @@ pub(super) fn run_genetic<R: MatchingRecord + CovariateRecord>(
 
     let rows = &found.matches();
     let pairs: Vec<MatchedPair> = rows
-        .focal
+        .focal()
         .iter()
-        .zip(&rows.control)
+        .zip(rows.control())
         .map(|(f, c)| MatchedPair::new(ids[*f], ids[*c]))
         .collect();
-    let matched: HashSet<usize> = rows.focal.iter().copied().collect();
-    let used: HashSet<usize> = rows.control.iter().copied().collect();
+    let matched: HashSet<usize> = rows.focal().iter().copied().collect();
+    let used: HashSet<usize> = rows.control().iter().copied().collect();
     let unmatched = anchors.len() - matched.len();
     let outcome = PassOutcome {
         unmatched_cases: unmatched,

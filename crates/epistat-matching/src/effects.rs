@@ -1181,10 +1181,22 @@ impl BootstrapSummary {
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct BootstrapStatistic {
+    replicates: Vec<f64>,
+    summary: BootstrapSummary,
+}
+
+impl BootstrapStatistic {
     /// The replicates in the order of their draws.
-    pub replicates: Vec<f64>,
+    #[must_use]
+    pub fn replicates(&self) -> &[f64] {
+        &self.replicates
+    }
+
     /// The summary.
-    pub summary: BootstrapSummary,
+    #[must_use]
+    pub const fn summary(&self) -> &BootstrapSummary {
+        &self.summary
+    }
 }
 
 /// The bootstrap of the matched sets.

@@ -317,10 +317,22 @@ impl Display for ExclusionReason {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct TrimmedUnits {
+    pub(crate) cases: Vec<u32>,
+    pub(crate) controls: Vec<u32>,
+}
+
+impl TrimmedUnits {
     /// Codes of the trimmed cases.
-    pub cases: Vec<u32>,
+    #[must_use]
+    pub fn cases(&self) -> &[u32] {
+        &self.cases
+    }
+
     /// Codes of the trimmed controls.
-    pub controls: Vec<u32>,
+    #[must_use]
+    pub fn controls(&self) -> &[u32] {
+        &self.controls
+    }
 }
 
 impl TrimmedUnits {

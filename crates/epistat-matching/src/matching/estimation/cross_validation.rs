@@ -100,24 +100,66 @@ const DEVIANCE_CLIP: f64 = 1e-5;
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub struct CrossValidation {
+    fold_ids: Vec<usize>,
+    lambda: Vec<f64>,
+    deviance: Vec<f64>,
+    deviance_se: Vec<f64>,
+    index_min: usize,
+    index_one_se: usize,
+    index_chosen: usize,
+    unconverged_fits: usize,
+}
+
+impl CrossValidation {
     /// The fold of each row, from 0, in the order of the design matrix: the
     /// cases, then the controls.
-    pub fold_ids: Vec<usize>,
+    #[must_use]
+    pub fn fold_ids(&self) -> &[usize] {
+        &self.fold_ids
+    }
+
     /// The penalties of the path, largest first.
-    pub lambda: Vec<f64>,
+    #[must_use]
+    pub fn lambda(&self) -> &[f64] {
+        &self.lambda
+    }
+
     /// The mean cross-validated deviance at each penalty (`cvm`).
-    pub deviance: Vec<f64>,
+    #[must_use]
+    pub fn deviance(&self) -> &[f64] {
+        &self.deviance
+    }
+
     /// Its standard error over the folds (`cvsd`).
-    pub deviance_se: Vec<f64>,
+    #[must_use]
+    pub fn deviance_se(&self) -> &[f64] {
+        &self.deviance_se
+    }
+
     /// Position in `lambda` of `lambda.min`.
-    pub index_min: usize,
+    #[must_use]
+    pub const fn index_min(&self) -> usize {
+        self.index_min
+    }
+
     /// Position in `lambda` of `lambda.1se`.
-    pub index_one_se: usize,
+    #[must_use]
+    pub const fn index_one_se(&self) -> usize {
+        self.index_one_se
+    }
+
     /// The position that was used.
-    pub index_chosen: usize,
+    #[must_use]
+    pub const fn index_chosen(&self) -> usize {
+        self.index_chosen
+    }
+
     /// The number of fits, over the folds and the full data, that did not meet
     /// their stopping rule.
-    pub unconverged_fits: usize,
+    #[must_use]
+    pub const fn unconverged_fits(&self) -> usize {
+        self.unconverged_fits
+    }
 }
 
 impl CrossValidation {

@@ -90,18 +90,37 @@ impl MatchWeightMethod {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct PairWeight {
+    pair: MatchedPair,
+    weight: f64,
+}
+
+impl PairWeight {
     /// Matched pair identifier tuple.
-    pub pair: MatchedPair,
+    #[must_use]
+    pub const fn pair(&self) -> &MatchedPair {
+        &self.pair
+    }
+
     /// Pair-level weight.
-    pub weight: f64,
+    #[must_use]
+    pub const fn weight(&self) -> f64 {
+        self.weight
+    }
 }
 
 /// Pair-level weight output.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct PairWeightSet {
+    pairs: Vec<PairWeight>,
+}
+
+impl PairWeightSet {
     /// Pair-level entries in the same order as source pairs.
-    pub pairs: Vec<PairWeight>,
+    #[must_use]
+    pub fn pairs(&self) -> &[PairWeight] {
+        &self.pairs
+    }
 }
 
 impl PairWeightSet {
@@ -132,12 +151,29 @@ impl PairWeightSet {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct PairWeightRow {
+    pub(crate) case_id: u32,
+    pub(crate) control_id: u32,
+    pub(crate) pair_weight: f64,
+}
+
+impl PairWeightRow {
     /// Case-side unit identifier.
-    pub case_id: u32,
+    #[must_use]
+    pub const fn case_id(&self) -> u32 {
+        self.case_id
+    }
+
     /// Control-side unit identifier.
-    pub control_id: u32,
+    #[must_use]
+    pub const fn control_id(&self) -> u32 {
+        self.control_id
+    }
+
     /// Pair-level weight.
-    pub pair_weight: f64,
+    #[must_use]
+    pub const fn pair_weight(&self) -> f64 {
+        self.pair_weight
+    }
 }
 
 /// Pair-weight rows for dataframe/table ingestion.
@@ -177,16 +213,43 @@ pub enum UnitRole {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct UnitWeightRow {
+    pub(crate) unit_id: u32,
+    pub(crate) role: UnitRole,
+    pub(crate) match_weight: f64,
+    pub(crate) sampling_weight: Option<f64>,
+    pub(crate) analysis_weight: f64,
+}
+
+impl UnitWeightRow {
     /// Unit identifier.
-    pub unit_id: u32,
+    #[must_use]
+    pub const fn unit_id(&self) -> u32 {
+        self.unit_id
+    }
+
     /// Case/control role.
-    pub role: UnitRole,
+    #[must_use]
+    pub const fn role(&self) -> &UnitRole {
+        &self.role
+    }
+
     /// Pure matching-derived unit weight.
-    pub match_weight: f64,
+    #[must_use]
+    pub const fn match_weight(&self) -> f64 {
+        self.match_weight
+    }
+
     /// Optional sampling weight used during composition.
-    pub sampling_weight: Option<f64>,
+    #[must_use]
+    pub const fn sampling_weight(&self) -> Option<f64> {
+        self.sampling_weight
+    }
+
     /// Product weight (`match_weight * sampling_weight` if supplied).
-    pub analysis_weight: f64,
+    #[must_use]
+    pub const fn analysis_weight(&self) -> f64 {
+        self.analysis_weight
+    }
 }
 
 /// Unit-weight rows for dataframe/table ingestion.

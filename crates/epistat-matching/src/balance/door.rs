@@ -192,24 +192,66 @@ impl TermKind {
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Stats {
+    mean_case: Option<f64>,
+    mean_control: Option<f64>,
+    smd: Option<f64>,
+    var_ratio: Option<f64>,
+    ecdf_mean: Option<f64>,
+    ecdf_max: Option<f64>,
+    eqq_mean: Option<f64>,
+    eqq_max: Option<f64>,
+}
+
+impl Stats {
     /// The cases' weighted mean, or proportion.
-    pub mean_case: Option<f64>,
+    #[must_use]
+    pub const fn mean_case(&self) -> Option<f64> {
+        self.mean_case
+    }
+
     /// The controls' weighted mean, or proportion.
-    pub mean_control: Option<f64>,
+    #[must_use]
+    pub const fn mean_control(&self) -> Option<f64> {
+        self.mean_control
+    }
+
     /// The standardised mean difference, `Std. Mean Diff.`.
-    pub smd: Option<f64>,
+    #[must_use]
+    pub const fn smd(&self) -> Option<f64> {
+        self.smd
+    }
+
     /// The cases' variance over the controls', `Var. Ratio`; `None` for a
     /// binary term.
-    pub var_ratio: Option<f64>,
+    #[must_use]
+    pub const fn var_ratio(&self) -> Option<f64> {
+        self.var_ratio
+    }
+
     /// The mean distance between the two eCDFs, `eCDF Mean`.
-    pub ecdf_mean: Option<f64>,
+    #[must_use]
+    pub const fn ecdf_mean(&self) -> Option<f64> {
+        self.ecdf_mean
+    }
+
     /// The largest distance between the two eCDFs, `eCDF Max`, the
     /// Kolmogorov-Smirnov statistic.
-    pub ecdf_max: Option<f64>,
+    #[must_use]
+    pub const fn ecdf_max(&self) -> Option<f64> {
+        self.ecdf_max
+    }
+
     /// The mean distance between the two quantile functions, `eQQ Mean`.
-    pub eqq_mean: Option<f64>,
+    #[must_use]
+    pub const fn eqq_mean(&self) -> Option<f64> {
+        self.eqq_mean
+    }
+
     /// The largest distance between the two quantile functions, `eQQ Max`.
-    pub eqq_max: Option<f64>,
+    #[must_use]
+    pub const fn eqq_max(&self) -> Option<f64> {
+        self.eqq_max
+    }
 }
 
 impl Stats {
@@ -226,28 +268,70 @@ impl Stats {
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct BalanceRow {
+    term: String,
+    covariate: Option<String>,
+    level: Option<String>,
+    kind: TermKind,
+    before: Stats,
+    after: Stats,
+    pair_distance: Option<f64>,
+    raw_pair_distance: Option<f64>,
+}
+
+impl BalanceRow {
     /// The term as `summary.matchit()` names it: the column, the column
     /// followed by the level (`raceblack`), `distance`, `age^2` or
     /// `age * educ`.
-    pub term: String,
+    #[must_use]
+    pub fn term(&self) -> &str {
+        &self.term
+    }
+
+    /// The level of a factor the row is for, `None` for a numeric term.
+    #[must_use]
+    pub fn level(&self) -> Option<&str> {
+        self.level.as_deref()
+    }
+
     /// The column the term reads; `None` for the distance and a product.
-    pub covariate: Option<String>,
-    /// The level of a categorical column.
-    pub level: Option<String>,
+    #[must_use]
+    pub fn covariate(&self) -> Option<&str> {
+        self.covariate.as_deref()
+    }
+
     /// What the term is.
-    pub kind: TermKind,
+    #[must_use]
+    pub const fn kind(&self) -> TermKind {
+        self.kind
+    }
+
     /// The statistics on every unit, with the sampling weights.
-    pub before: Stats,
+    #[must_use]
+    pub const fn before(&self) -> &Stats {
+        &self.before
+    }
+
     /// The statistics on the matched units, with the matching weights
     /// multiplied by the sampling weights.
-    pub after: Stats,
+    #[must_use]
+    pub const fn after(&self) -> &Stats {
+        &self.after
+    }
+
     /// The mean absolute difference within pairs divided by the standard
     /// deviation of the mean difference, `Std. Pair Dist.`; `None` when not
     /// computed.
-    pub pair_distance: Option<f64>,
+    #[must_use]
+    pub const fn pair_distance(&self) -> Option<f64> {
+        self.pair_distance
+    }
+
     /// The mean absolute difference within pairs on the scale of the term,
     /// `Pair Dist.` of `summary(standardize = FALSE)`.
-    pub raw_pair_distance: Option<f64>,
+    #[must_use]
+    pub const fn raw_pair_distance(&self) -> Option<f64> {
+        self.raw_pair_distance
+    }
 }
 
 impl BalanceRow {
@@ -609,8 +693,8 @@ impl Matched {
         for row in self
             .unmatched()
             .iter()
-            .filter(|unit| unit.reason == Unmatched::Discarded)
-            .map(|unit| unit.row)
+            .filter(|unit| unit.reason() == &Unmatched::Discarded)
+            .map(|unit| unit.row())
             .chain(self.other_discarded_rows().iter().copied())
         {
             if discarded.is_empty() {
@@ -733,7 +817,7 @@ impl Matched {
         match self.kind() {
             MatchKind::Pairs => self
                 .sets()
-                .flat_map(|set| set.controls.iter().map(move |&c| (set.focal, c)))
+                .flat_map(|set| set.controls().iter().map(move |&c| (set.focal(), c)))
                 .map(|(focal, other)| pair(focal, other))
                 .collect(),
             MatchKind::Selection => Vec::new(),
@@ -741,8 +825,8 @@ impl Matched {
                 .subclasses()
                 .iter()
                 .flat_map(|subclass| {
-                    subclass.focal.iter().flat_map(move |&focal| {
-                        subclass.others.iter().map(move |&other| (focal, other))
+                    subclass.focal().iter().flat_map(move |&focal| {
+                        subclass.others().iter().map(move |&other| (focal, other))
                     })
                 })
                 .map(|(focal, other)| pair(focal, other))
@@ -847,35 +931,35 @@ fn assemble(
             .pair_distances()
             .get(at)
             .map_or((None, None), |distance| {
-                (distance.standardised, distance.raw)
+                (distance.standardised(), distance.raw())
             })
     };
     let numeric_row = |at: usize, kind: TermKind, covariate: Option<String>| {
         let row = &report.numeric()[at];
         BalanceRow {
-            term: row.name.clone(),
+            term: row.name().to_owned(),
             covariate,
             level: None,
             kind,
             before: Stats {
-                mean_case: row.mean_case_pre,
-                mean_control: row.mean_control_pre,
-                smd: row.smd_pre,
-                var_ratio: row.var_ratio_pre,
-                ecdf_mean: row.ecdf_mean_diff_pre,
-                ecdf_max: row.ecdf_max_diff_pre,
-                eqq_mean: row.eqq_mean_diff_pre,
-                eqq_max: row.eqq_max_diff_pre,
+                mean_case: row.mean_case_pre(),
+                mean_control: row.mean_control_pre(),
+                smd: row.smd_pre(),
+                var_ratio: row.var_ratio_pre(),
+                ecdf_mean: row.ecdf_mean_diff_pre(),
+                ecdf_max: row.ecdf_max_diff_pre(),
+                eqq_mean: row.eqq_mean_diff_pre(),
+                eqq_max: row.eqq_max_diff_pre(),
             },
             after: Stats {
-                mean_case: row.mean_case_post,
-                mean_control: row.mean_control_post,
-                smd: row.smd_post,
-                var_ratio: row.var_ratio_post,
-                ecdf_mean: row.ecdf_mean_diff_post,
-                ecdf_max: row.ecdf_max_diff_post,
-                eqq_mean: row.eqq_mean_diff_post,
-                eqq_max: row.eqq_max_diff_post,
+                mean_case: row.mean_case_post(),
+                mean_control: row.mean_control_post(),
+                smd: row.smd_post(),
+                var_ratio: row.var_ratio_post(),
+                ecdf_mean: row.ecdf_mean_diff_post(),
+                ecdf_max: row.ecdf_max_diff_post(),
+                eqq_mean: row.eqq_mean_diff_post(),
+                eqq_max: row.eqq_max_diff_post(),
             },
             pair_distance: pair(at).0,
             raw_pair_distance: pair(at).1,
@@ -902,9 +986,9 @@ fn assemble(
     let mut next = n_numeric;
     for covariate in report.categorical() {
         level_start.push(next);
-        next += covariate.levels.len();
+        next += covariate.levels().len();
     }
-    let numeric_at = |name: &str| report.numeric().iter().position(|row| row.name == name);
+    let numeric_at = |name: &str| report.numeric().iter().position(|row| row.name() == name);
     let mut rows = Vec::with_capacity(next);
     let mut used = vec![false; n_numeric];
     if with_distance && let Some(at) = numeric_at(DISTANCE) {
@@ -915,18 +999,18 @@ fn assemble(
     for (name, kind) in covariates {
         if *kind == ColumnKind::Categorical {
             binary_columns.insert(name.clone());
-            let Some(at) = report.categorical().iter().position(|c| &c.name == name) else {
+            let Some(at) = report.categorical().iter().position(|c| &c.name() == name) else {
                 continue;
             };
             let covariate = &report.categorical()[at];
-            for (k, level) in covariate.levels.iter().enumerate() {
+            for (k, level) in covariate.levels().iter().enumerate() {
                 rows.push(BalanceRow {
-                    term: format!("{name}{}", level.level),
+                    term: format!("{name}{}", level.level()),
                     covariate: Some(name.clone()),
-                    level: Some(level.level.clone()),
+                    level: Some(level.level().to_owned()),
                     kind: TermKind::Binary,
-                    before: level_stats(level.p_case_pre, level.p_control_pre, level.smd_pre),
-                    after: level_stats(level.p_case_post, level.p_control_post, level.smd_post),
+                    before: level_stats(level.p_case_pre(), level.p_control_pre(), level.smd_pre()),
+                    after: level_stats(level.p_case_post(), level.p_control_post(), level.smd_post()),
                     pair_distance: pair(level_start[at] + k).0,
                     raw_pair_distance: pair(level_start[at] + k).1,
                 });
@@ -946,7 +1030,7 @@ fn assemble(
         }
     }
     for at in (0..n_numeric).filter(|&at| !used[at]) {
-        let name = &report.numeric()[at].name;
+        let name = &report.numeric()[at].name();
         let binary = factors(name).iter().all(|factor| {
             binary_columns
                 .iter()
@@ -1016,12 +1100,12 @@ impl Balance {
                 let (b, a) = (&row.before, &row.after);
                 let mut improvement = NumericImprovement::default();
                 improvement.name.clone_from(&row.term);
-                improvement.smd = percent(b.smd, a.smd);
-                improvement.var_ratio = percent(log(b.var_ratio), log(a.var_ratio));
-                improvement.ecdf_mean = percent(b.ecdf_mean, a.ecdf_mean);
-                improvement.ecdf_max = percent(b.ecdf_max, a.ecdf_max);
-                improvement.eqq_mean = percent(b.eqq_mean, a.eqq_mean);
-                improvement.eqq_max = percent(b.eqq_max, a.eqq_max);
+                improvement.smd = percent(b.smd(), a.smd());
+                improvement.var_ratio = percent(log(b.var_ratio()), log(a.var_ratio()));
+                improvement.ecdf_mean = percent(b.ecdf_mean(), a.ecdf_mean());
+                improvement.ecdf_max = percent(b.ecdf_max(), a.ecdf_max());
+                improvement.eqq_mean = percent(b.eqq_mean(), a.eqq_mean());
+                improvement.eqq_max = percent(b.eqq_max(), a.eqq_max());
                 improvement
             })
             .collect()
@@ -1149,15 +1233,37 @@ impl Balance {
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ThresholdCheck {
+    term: String,
+    mean_diff: Option<bool>,
+    variance_ratio: Option<bool>,
+    ks: Option<bool>,
+}
+
+impl ThresholdCheck {
     /// The term.
-    pub term: String,
+    #[must_use]
+    pub fn term(&self) -> &str {
+        &self.term
+    }
+
     /// The absolute difference below [`Thresholds::mean_diff`].
-    pub mean_diff: Option<bool>,
+    #[must_use]
+    pub const fn mean_diff(&self) -> Option<bool> {
+        self.mean_diff
+    }
+
     /// The variance ratio and its reciprocal below
     /// [`Thresholds::variance_ratio`].
-    pub variance_ratio: Option<bool>,
+    #[must_use]
+    pub const fn variance_ratio(&self) -> Option<bool> {
+        self.variance_ratio
+    }
+
     /// The KS statistic below [`Thresholds::ks`].
-    pub ks: Option<bool>,
+    #[must_use]
+    pub const fn ks(&self) -> Option<bool> {
+        self.ks
+    }
 }
 
 /// The term of greatest imbalance after matching on each measure, `None`
@@ -1165,12 +1271,29 @@ pub struct ThresholdCheck {
 #[non_exhaustive]
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct MaxImbalance {
+    mean_diff: Option<String>,
+    variance_ratio: Option<String>,
+    ks: Option<String>,
+}
+
+impl MaxImbalance {
     /// The largest absolute mean difference.
-    pub mean_diff: Option<String>,
+    #[must_use]
+    pub fn mean_diff(&self) -> Option<&str> {
+        self.mean_diff.as_deref()
+    }
+
     /// The largest variance ratio or reciprocal.
-    pub variance_ratio: Option<String>,
+    #[must_use]
+    pub fn variance_ratio(&self) -> Option<&str> {
+        self.variance_ratio.as_deref()
+    }
+
     /// The largest KS statistic.
-    pub ks: Option<String>,
+    #[must_use]
+    pub fn ks(&self) -> Option<&str> {
+        self.ks.as_deref()
+    }
 }
 
 /// A statistic of [`TidyBalance`].
@@ -1221,16 +1344,43 @@ impl Statistic {
 #[non_exhaustive]
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct TidyBalance {
+    term: Vec<String>,
+    kind: Vec<TermKind>,
+    after: Vec<bool>,
+    statistic: Vec<Statistic>,
+    value: Vec<f64>,
+}
+
+impl TidyBalance {
     /// The term.
-    pub term: Vec<String>,
+    #[must_use]
+    pub fn term(&self) -> &[String] {
+        &self.term
+    }
+
     /// What the term is.
-    pub kind: Vec<TermKind>,
+    #[must_use]
+    pub fn kind(&self) -> &[TermKind] {
+        &self.kind
+    }
+
     /// Whether the value is after matching.
-    pub after: Vec<bool>,
+    #[must_use]
+    pub fn after(&self) -> &[bool] {
+        &self.after
+    }
+
     /// The statistic.
-    pub statistic: Vec<Statistic>,
+    #[must_use]
+    pub fn statistic(&self) -> &[Statistic] {
+        &self.statistic
+    }
+
     /// The value.
-    pub value: Vec<f64>,
+    #[must_use]
+    pub fn value(&self) -> &[f64] {
+        &self.value
+    }
 }
 
 impl TidyBalance {
@@ -1368,7 +1518,7 @@ impl Balance {
         let whole = |value: Option<f64>| value.is_none_or(|v| (v - v.round()).abs() < 1e-9);
         let decimals: Vec<bool> = groups
             .iter()
-            .map(|group| !whole(group.all_ess) || !whole(group.matched_ess))
+            .map(|group| !whole(group.all_ess()) || !whole(group.matched_ess()))
             .collect();
         let ess = |value: Option<f64>, decimals: bool| {
             value.map_or_else(
@@ -1384,8 +1534,8 @@ impl Balance {
         };
         let uniform = groups.iter().all(|group| {
             group
-                .matched_ess
-                .is_none_or(|ess| (ess - crate::matching::to_f64(group.matched)).abs() < 1e-9)
+                .matched_ess()
+                .is_none_or(|ess| (ess - crate::matching::to_f64(group.matched())).abs() < 1e-9)
         });
         let mut lines: Vec<Vec<String>> = Vec::new();
         let row = |label: &str, value: &dyn Fn(&GroupSampleSizes, bool) -> String| {
@@ -1399,15 +1549,15 @@ impl Balance {
             line
         };
         if self.sampled {
-            lines.push(row("All (ESS)", &|group, d| ess(group.all_ess, d)));
+            lines.push(row("All (ESS)", &|group, d| ess(group.all_ess(), d)));
         }
-        lines.push(row("All", &|group, _| group.all.to_string()));
+        lines.push(row("All", &|group, _| group.all().to_string()));
         if self.sampled || !uniform {
-            lines.push(row("Matched (ESS)", &|group, d| ess(group.matched_ess, d)));
+            lines.push(row("Matched (ESS)", &|group, d| ess(group.matched_ess(), d)));
         }
-        lines.push(row("Matched", &|group, _| group.matched.to_string()));
-        lines.push(row("Unmatched", &|group, _| group.unmatched.to_string()));
-        lines.push(row("Discarded", &|group, _| group.discarded.to_string()));
+        lines.push(row("Matched", &|group, _| group.matched().to_string()));
+        lines.push(row("Unmatched", &|group, _| group.unmatched().to_string()));
+        lines.push(row("Discarded", &|group, _| group.discarded().to_string()));
         write_table(f, &["", control, case], &lines)
     }
 
@@ -1526,11 +1676,11 @@ impl fmt::Display for Balance {
                     let pct =
                         |v: Option<f64>| v.map_or_else(|| ".".to_string(), |v| format!("{v:.1}"));
                     vec![
-                        row.name.clone(),
-                        pct(row.smd),
-                        pct(row.var_ratio),
-                        pct(row.ecdf_mean),
-                        pct(row.ecdf_max),
+                        row.name().to_owned(),
+                        pct(row.smd()),
+                        pct(row.var_ratio()),
+                        pct(row.ecdf_mean()),
+                        pct(row.ecdf_max()),
                     ]
                 })
                 .collect();

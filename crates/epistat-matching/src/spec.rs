@@ -2335,7 +2335,7 @@ fn run_trimmed<R: MatchingRecord + CovariateRecord>(
     let first_fit = first.propensity.map(Box::new);
     let refit_estimate = first_fit.clone();
     let with_discarded = |refit: Box<PropensityScoreEstimate>| match refit_estimate {
-        Some(first) => Box::new(first.with_refit(*refit, &trimmed.cases, &trimmed.controls)),
+        Some(first) => Box::new(first.with_refit(*refit, &trimmed.cases(), &trimmed.controls())),
         None => refit,
     };
     let mut output = match output {

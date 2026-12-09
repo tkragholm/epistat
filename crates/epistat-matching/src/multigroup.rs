@@ -113,21 +113,58 @@ impl Default for GpsConfig {
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct GeneralisedPropensityScore {
+    groups: usize,
+    ids: Vec<u32>,
+    probabilities: Vec<f64>,
+    coefficients: Vec<f64>,
+    column_names: Vec<String>,
+    converged: bool,
+    fitted_at_boundary: bool,
+}
+
+impl GeneralisedPropensityScore {
     /// The number of groups.
-    pub groups: usize,
+    #[must_use]
+    pub const fn groups(&self) -> usize {
+        self.groups
+    }
+
     /// The ids of the units, in the order of the probabilities.
-    pub ids: Vec<u32>,
+    #[must_use]
+    pub fn ids(&self) -> &[u32] {
+        &self.ids
+    }
+
     /// The probability of each group for each unit, row by row, `ids.len() *
     /// groups` values.
-    pub probabilities: Vec<f64>,
+    #[must_use]
+    pub fn probabilities(&self) -> &[f64] {
+        &self.probabilities
+    }
+
     /// The coefficients of the groups after the first, group by group.
-    pub coefficients: Vec<f64>,
+    #[must_use]
+    pub fn estimates(&self) -> &[f64] {
+        &self.coefficients
+    }
+
     /// The names of the design columns.
-    pub column_names: Vec<String>,
+    #[must_use]
+    pub fn column_names(&self) -> &[String] {
+        &self.column_names
+    }
+
     /// Whether the fit converged.
-    pub converged: bool,
+    #[must_use]
+    pub const fn converged(&self) -> bool {
+        self.converged
+    }
+
     /// Whether a fitted probability is within ten machine epsilons of 0 or 1.
-    pub fitted_at_boundary: bool,
+    #[must_use]
+    pub const fn fitted_at_boundary(&self) -> bool {
+        self.fitted_at_boundary
+    }
 }
 
 impl GeneralisedPropensityScore {
@@ -333,14 +370,31 @@ impl VectorMatchSpec {
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub struct GroupMatch {
+    group: usize,
+    cluster: Vec<usize>,
+    outcome: PassOutcome,
+}
+
+impl GroupMatch {
     /// The group matched to the focal group.
-    pub group: usize,
+    #[must_use]
+    pub const fn group(&self) -> usize {
+        self.group
+    }
+
     /// The cluster of each unit of [`VectorMatchOutcome::kept`], in that
     /// order.
-    pub cluster: Vec<usize>,
+    #[must_use]
+    pub fn cluster(&self) -> &[usize] {
+        &self.cluster
+    }
+
     /// The pairs of the final cohort, focal unit first. The match is with
     /// replacement, so a control can be in several pairs.
-    pub outcome: PassOutcome,
+    #[must_use]
+    pub const fn outcome(&self) -> &PassOutcome {
+        &self.outcome
+    }
 }
 
 /// The result of a vector match.

@@ -987,10 +987,22 @@ impl<'a, R: MatchingRecord + Sync, S: SelectionStrategy<R> + Clone + Send + Sync
 /// ignored.
 #[derive(Debug, Clone, Default)]
 pub struct DiscardedUnits {
+    pub(crate) cases: HashSet<u32>,
+    pub(crate) controls: HashSet<u32>,
+}
+
+impl DiscardedUnits {
     /// Codes of the cases to leave out.
-    pub cases: HashSet<u32>,
+    #[must_use]
+    pub const fn cases(&self) -> &HashSet<u32> {
+        &self.cases
+    }
+
     /// Codes of the controls to leave out.
-    pub controls: HashSet<u32>,
+    #[must_use]
+    pub const fn controls(&self) -> &HashSet<u32> {
+        &self.controls
+    }
 }
 
 /// Run case/control matching with an explicit control selection strategy.

@@ -160,14 +160,36 @@ impl fmt::Display for Unmatched {
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct UnmatchedUnit {
+    pub(crate) row: u32,
+    pub(crate) role: MatchRole,
+    pub(crate) reason: Unmatched,
+    pub(crate) pass: Option<u16>,
+}
+
+impl UnmatchedUnit {
     /// The row.
-    pub row: u32,
+    #[must_use]
+    pub const fn row(&self) -> u32 {
+        self.row
+    }
+
     /// Its role.
-    pub role: MatchRole,
+    #[must_use]
+    pub const fn role(&self) -> MatchRole {
+        self.role
+    }
+
     /// Why it is unmatched.
-    pub reason: Unmatched,
+    #[must_use]
+    pub const fn reason(&self) -> &Unmatched {
+        &self.reason
+    }
+
     /// The last pass that tried it, from 0; `None` when no pass did.
-    pub pass: Option<u16>,
+    #[must_use]
+    pub const fn pass(&self) -> Option<u16> {
+        self.pass
+    }
 }
 
 /// What one pass of a match did.
@@ -337,10 +359,22 @@ impl EstimandReport {
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MatchMatrix {
+    focal: Vec<u32>,
+    matched: Vec<Vec<u32>>,
+}
+
+impl MatchMatrix {
     /// The focal units' rows.
-    pub focal: Vec<u32>,
+    #[must_use]
+    pub fn focal(&self) -> &[u32] {
+        &self.focal
+    }
+
     /// The rows matched to each focal unit, in order of assignment.
-    pub matched: Vec<Vec<u32>>,
+    #[must_use]
+    pub fn matched(&self) -> &[Vec<u32>] {
+        &self.matched
+    }
 }
 
 /// One subclass or stratum of a [`MatchKind::Subclasses`] or
@@ -348,12 +382,29 @@ pub struct MatchMatrix {
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Subclass {
+    set: u32,
+    focal: Vec<u32>,
+    others: Vec<u32>,
+}
+
+impl Subclass {
     /// The subclass's number, from 0.
-    pub set: u32,
+    #[must_use]
+    pub const fn set(&self) -> u32 {
+        self.set
+    }
+
     /// The rows of its focal units.
-    pub focal: Vec<u32>,
+    #[must_use]
+    pub fn focal(&self) -> &[u32] {
+        &self.focal
+    }
+
     /// The rows of its units of the other group.
-    pub others: Vec<u32>,
+    #[must_use]
+    pub fn others(&self) -> &[u32] {
+        &self.others
+    }
 }
 
 /// Marks a row in no subclass.
@@ -384,49 +435,120 @@ struct StrataColumns {
 /// One matched set: a focal unit and its controls, in the order drawn.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MatchedSet<'a> {
+    set: u32,
+    focal: u32,
+    controls: &'a [u32],
+    pass: u16,
+}
+
+impl<'a> MatchedSet<'a> {
     /// The set's number, from 0, in the order the sets were made.
-    pub set: u32,
+    #[must_use]
+    pub const fn set(&self) -> u32 {
+        self.set
+    }
+
     /// The focal unit's row.
-    pub focal: u32,
+    #[must_use]
+    pub const fn focal(&self) -> u32 {
+        self.focal
+    }
+
     /// The controls' rows.
-    pub controls: &'a [u32],
+    #[must_use]
+    pub const fn controls(&self) -> &'a [u32] {
+        self.controls
+    }
+
     /// The pass that made the set, from 0.
-    pub pass: u16,
+    #[must_use]
+    pub const fn pass(&self) -> u16 {
+        self.pass
+    }
 }
 
 /// The units of one role in each state, as `summary.matchit()` counts them.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct GroupSizes {
+    all: usize,
+    matched_ess: Option<f64>,
+    matched: usize,
+    unmatched: usize,
+    discarded: usize,
+}
+
+impl GroupSizes {
     /// Every unit of the role.
-    pub all: usize,
+    #[must_use]
+    pub const fn all(&self) -> usize {
+        self.all
+    }
+
     /// Kish's effective sample size of the matched units' weights; `None`
     /// when none is matched.
-    pub matched_ess: Option<f64>,
+    #[must_use]
+    pub const fn matched_ess(&self) -> Option<f64> {
+        self.matched_ess
+    }
+
     /// The units in a set.
-    pub matched: usize,
+    #[must_use]
+    pub const fn matched(&self) -> usize {
+        self.matched
+    }
+
     /// The units in no set and not discarded.
-    pub unmatched: usize,
+    #[must_use]
+    pub const fn unmatched(&self) -> usize {
+        self.unmatched
+    }
+
     /// The units outside common support.
-    pub discarded: usize,
+    #[must_use]
+    pub const fn discarded(&self) -> usize {
+        self.discarded
+    }
 }
 
 /// The sample sizes of a match, by role.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SampleSizes {
+    focal_role: MatchRole,
+    focal: GroupSizes,
+    other_role: MatchRole,
+    other: GroupSizes,
+}
+
+impl SampleSizes {
     /// The focal role: [`MatchRole::Case`], [`MatchRole::Treated`], or
     /// [`MatchRole::Control`] under the ATC.
-    pub focal_role: MatchRole,
+    #[must_use]
+    pub const fn focal_role(&self) -> &MatchRole {
+        &self.focal_role
+    }
+
     /// The focal units.
-    pub focal: GroupSizes,
+    #[must_use]
+    pub const fn focal(&self) -> &GroupSizes {
+        &self.focal
+    }
+
     /// The role of the other group: [`MatchRole::Control`], or [`MatchRole::Treated`]
     /// under the ATC.
-    pub other_role: MatchRole,
+    #[must_use]
+    pub const fn other_role(&self) -> &MatchRole {
+        &self.other_role
+    }
+
     /// The units of the other group. In risk-set matching every row is a
     /// comparator until its own index date, so `all` counts every row and
     /// `unmatched` those never drawn.
-    pub other: GroupSizes,
+    #[must_use]
+    pub const fn other(&self) -> &GroupSizes {
+        &self.other
+    }
 }
 
 /// The sets each row is in, for one role, as compressed rows.

@@ -7,22 +7,64 @@ use std::collections::{HashMap, HashSet};
 /// /// An exposed episode is a case and an unexposed one a control.
 #[derive(Debug, Clone)]
 pub struct ReconstructedEpisode {
+    person_id: String,
+    index_date: Day,
+    exposed: bool,
+    sex: Option<i32>,
+    municipality: Option<String>,
+    region: Option<String>,
+    family_id: Option<String>,
+    birth_date: Option<Day>,
+}
+
+impl ReconstructedEpisode {
     /// The person.
-    pub person_id: String,
+    #[must_use]
+    pub fn person_id(&self) -> &str {
+        &self.person_id
+    }
+
     /// The index date of the episode.
-    pub index_date: Day,
+    #[must_use]
+    pub const fn index_date(&self) -> Day {
+        self.index_date
+    }
+
     /// Whether the person is exposed on the index date.
-    pub exposed: bool,
+    #[must_use]
+    pub const fn exposed(&self) -> bool {
+        self.exposed
+    }
+
     /// The sex code, if known.
-    pub sex: Option<i32>,
+    #[must_use]
+    pub const fn sex(&self) -> Option<i32> {
+        self.sex
+    }
+
     /// The municipality, if known.
-    pub municipality: Option<String>,
+    #[must_use]
+    pub fn municipality(&self) -> Option<&str> {
+        self.municipality.as_deref()
+    }
+
     /// The region, if known.
-    pub region: Option<String>,
+    #[must_use]
+    pub fn region(&self) -> Option<&str> {
+        self.region.as_deref()
+    }
+
     /// The family, if known. A case and a control of one family are not matched.
-    pub family_id: Option<String>,
+    #[must_use]
+    pub fn family_id(&self) -> Option<&str> {
+        self.family_id.as_deref()
+    }
+
     /// The birth date, if known.
-    pub birth_date: Option<Day>,
+    #[must_use]
+    pub const fn birth_date(&self) -> Option<Day> {
+        self.birth_date
+    }
 }
 
 /// The geographical level at which a pair was matched.
@@ -39,16 +81,43 @@ pub enum ReconstructedMatchingTier {
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub struct ReconstructedMatchedPair {
+    case_id: String,
+    control_id: String,
+    index_date: Day,
+    tier: ReconstructedMatchingTier,
+    birth_date_distance_days: Option<i64>,
+}
+
+impl ReconstructedMatchedPair {
     /// The case.
-    pub case_id: String,
+    #[must_use]
+    pub fn case_id(&self) -> &str {
+        &self.case_id
+    }
+
     /// The control.
-    pub control_id: String,
+    #[must_use]
+    pub fn control_id(&self) -> &str {
+        &self.control_id
+    }
+
     /// The index date shared by the two.
-    pub index_date: Day,
+    #[must_use]
+    pub const fn index_date(&self) -> Day {
+        self.index_date
+    }
+
     /// The level at which the pair was matched.
-    pub tier: ReconstructedMatchingTier,
+    #[must_use]
+    pub const fn tier(&self) -> &ReconstructedMatchingTier {
+        &self.tier
+    }
+
     /// The difference in birth dates in days, when both are known.
-    pub birth_date_distance_days: Option<i64>,
+    #[must_use]
+    pub const fn birth_date_distance_days(&self) -> Option<i64> {
+        self.birth_date_distance_days
+    }
 }
 
 /// Options of [`reconstruct_case_control_pairs`].

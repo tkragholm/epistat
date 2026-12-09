@@ -271,7 +271,7 @@ pub(super) fn run(data: &TreatmentData, options: &Options) -> Result<Matched, Er
     // The units common support left out, focal ones listed as discarded.
     let row_of = groups.rows_by_id();
     let mut discarded = vec![false; n];
-    for id in trimmed.cases.iter().chain(&trimmed.controls) {
+    for id in trimmed.cases().iter().chain(trimmed.controls()) {
         if let Some(&row) = row_of.get(*id as usize) {
             discarded[row as usize] = true;
         }

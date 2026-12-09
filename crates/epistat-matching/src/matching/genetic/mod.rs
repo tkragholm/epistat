@@ -134,13 +134,30 @@ impl Default for GeneticMatchOptions {
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct GeneticMatches {
+    focal: Vec<usize>,
+    control: Vec<usize>,
+    weight: Vec<f64>,
+}
+
+impl GeneticMatches {
     /// The focal unit of each row, by position in the input.
-    pub focal: Vec<usize>,
+    #[must_use]
+    pub fn focal(&self) -> &[usize] {
+        &self.focal
+    }
+
     /// The control of each row, by position in the input.
-    pub control: Vec<usize>,
+    #[must_use]
+    pub fn control(&self) -> &[usize] {
+        &self.control
+    }
+
     /// The weight of each row, the reciprocal of the number of controls of
     /// its focal unit.
-    pub weight: Vec<f64>,
+    #[must_use]
+    pub fn weight(&self) -> &[f64] {
+        &self.weight
+    }
 }
 
 impl GeneticMatches {

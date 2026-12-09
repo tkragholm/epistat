@@ -128,12 +128,12 @@ pub fn matched_sets_from(matched: &Matched, outcome: &[f64]) -> Result<Vec<Match
     let groups: Vec<(usize, Vec<u32>, Vec<u32>)> = match matched.kind() {
         MatchKind::Pairs => matched
             .sets()
-            .map(|set| (set.set as usize, vec![set.focal], set.controls.to_vec()))
+            .map(|set| (set.set() as usize, vec![set.focal()], set.controls().to_vec()))
             .collect(),
         _ => matched
             .subclasses()
             .into_iter()
-            .map(|subclass| (subclass.set as usize, subclass.focal, subclass.others))
+            .map(|subclass| (subclass.set() as usize, subclass.focal().to_vec(), subclass.others().to_vec()))
             .collect(),
     };
     let mut used = vec![false; outcome.len()];

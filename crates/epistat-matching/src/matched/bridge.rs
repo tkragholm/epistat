@@ -263,7 +263,7 @@ impl Matched {
                 matched[case as usize] = true;
                 in_sets[control as usize] += 1;
             }
-            for id in &outcome.diagnostics().common_support_trimmed_ids.cases {
+            for id in outcome.diagnostics().common_support_trimmed_ids.cases() {
                 let row = *row_of
                     .get(*id as usize)
                     .ok_or(Error::UnknownCase { id: *id })?;
@@ -393,7 +393,7 @@ impl Matched {
                 })
             })
             .collect::<Result<Vec<_>, Error>>()?;
-        rows.sort_unstable_by_key(|row| (row.unit_id, row.role));
+        rows.sort_unstable_by(|a, b| (a.unit_id(), a.role()).cmp(&(b.unit_id(), b.role())));
         Ok(UnitWeightTable { rows })
     }
 
