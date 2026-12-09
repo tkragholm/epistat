@@ -141,7 +141,9 @@
 use core::fmt;
 
 use epistat_core::role::Role;
-use epistat_core::{CodeOrder, Coded, InputError, Table};
+use epistat_core::{CodeOrder, InputError, Table};
+
+use crate::bind::Subjects;
 
 use crate::check::check_lengths;
 use crate::error::{Error, Result};
@@ -249,47 +251,6 @@ impl Tmerge {
         )?;
         rows.subjects = Some(subjects);
         Ok(rows)
-    }
-}
-
-/// The subjects of the base table by label, to find the subject of a row of
-/// another table.
-#[derive(Debug, Clone, PartialEq)]
-struct Subjects {
-    column: String,
-    by_label: Vec<(String, u32)>,
-}
-
-impl Subjects {
-    fn of(column: &str, coded: &Coded<'_>) -> Self {
-        let mut by_label: Vec<(String, u32)> = (0..coded.n_codes())
-            .map(|k| {
-                let code = u32::try_from(k).unwrap_or(u32::MAX);
-                let label = coded.label(code).map_or_else(String::new, |l| l.to_string());
-                (label, code)
-            })
-            .collect();
-        by_label.sort();
-        Self {
-            column: column.to_owned(),
-            by_label,
-        }
-    }
-
-    /// The base code of the subject of each row of `coded`, `u32::MAX` for
-    /// a subject the base table does not have.
-    fn codes_in(&self, coded: &Coded<'_>) -> Vec<u32> {
-        let own: Vec<u32> = (0..coded.n_codes())
-            .map(|k| {
-                let label = coded
-                    .label(u32::try_from(k).unwrap_or(u32::MAX))
-                    .map_or_else(String::new, |l| l.to_string());
-                self.by_label
-                    .binary_search_by(|(l, _)| l.as_str().cmp(label.as_str()))
-                    .map_or(u32::MAX, |at| self.by_label[at].1)
-            })
-            .collect();
-        coded.codes().values().iter().map(|&c| own[c as usize]).collect()
     }
 }
 

@@ -108,18 +108,171 @@ pub use controls::{CaseTimeControlWindows, ControlRule, Controls};
 #[allow(unused_imports)]
 pub(crate) use controls::{Candidates, CaseEvents, case_time_control_windows, sample_controls};
 
-use epistat_core::{Day, InputError, day};
+use core::fmt;
+
+use epistat_core::role::Role;
+use epistat_core::{CodeOrder, Day, InputError, Table, day};
 use epistat_linalg::Mat;
 use rayon::prelude::*;
 
+use crate::bind::{self, Subjects};
 use crate::check::{check_lengths, refuse_non_finite};
 use crate::error::{Error, Result};
 
 pub(crate) mod engine;
 pub(crate) use engine::*;
 
+epistat_core::spec! {
+    /// The hazard and referent windows of a case-crossover design, one set
+    /// per event: the person, the event date and the observation period by
+    /// column name, the window length, the lag and the referents.
+    ///
+    /// [`apply`](Self::apply) gives the [`Windows`], whose sets are the
+    /// rows of the events table; [`exposure`](Self::exposure) measures each
+    /// window against a table of exposure intervals; the analysis of the
+    /// windows is [`Clogit`](crate::Clogit). The sampling of control
+    /// persons of the case-time-control design is on the engine path,
+    /// [`engine::crossover::sample_controls`](crate::engine::crossover::sample_controls).
+    /// See the [module documentation](self).
+    ///
+    /// ```
+    /// use epistat_core::Table;
+    /// use epistat_survival::crossover::{Crossover, Measure, Referent, StratumUnit};
+    ///
+    /// let events = Table::builder()
+    ///     .col("id", [1, 2])
+    ///     .unix_days("onset", [19_000_i64, 19_100])
+    ///     .build()?;
+    /// let design = Crossover::new("id", "onset", 1, Referent::TimeStratified { unit: StratumUnit::Month });
+    /// let windows = design.apply(&events)?;
+    /// let dispensed = Table::builder()
+    ///     .col("id", [1])
+    ///     .unix_days("from", [18_990_i64])
+    ///     .unix_days("to", [19_010_i64])
+    ///     .build()?;
+    /// let exposed = design.exposure(&windows, &events, &dispensed, "from", "to", Measure::Indicator)?;
+    /// assert_eq!(exposed.len(), windows.len());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct Crossover {
+        required {
+            /// The column of the person, in the events table and in every
+            /// table of exposure intervals.
+            id / get_id: String as into, r _;
+            /// The date column of the event.
+            event_date / get_event_date: String as into, r _;
+            /// The length of the hazard window in days, at least 1.
+            hazard_days / get_hazard_days: i64, r _;
+            /// How the referent windows are chosen.
+            referent / get_referent: Referent, r _;
+        }
+        optional {
+            /// The days between the end of the hazard window and the event.
+            lag_days / get_lag_days: i64 = 0, r _;
+        }
+        maybe {
+            /// The date column of the first day each person is observed.
+            entry / get_entry: String as into, r _;
+            /// The date column of the last day each person is observed.
+            exit / get_exit: String as into, r _;
+        }
+    }
+}
+
+impl Crossover {
+    /// The windows of the events in `events`, one set per row.
+    ///
+    /// # Errors
+    ///
+    /// An input error for a column that is missing, of the wrong kind or
+    /// null, only one of [`entry`](Self::entry) and [`exit`](Self::exit),
+    /// and the errors of
+    /// [`engine::crossover::build_windows`](crate::engine::crossover::build_windows).
+    pub fn apply(&self, events: &Table<'_>) -> Result<Windows> {
+        let person = Role::new("id", self.get_id()).code(events, CodeOrder::FirstSeen)?;
+        let day = bind::days(events, "event_date", self.get_event_date())?;
+        let observed = match (self.get_entry(), self.get_exit()) {
+            (Some(entry), Some(exit)) => Some((
+                bind::days(events, "entry", entry)?,
+                bind::days(events, "exit", exit)?,
+            )),
+            (None, None) => None,
+            _ => {
+                return Err(Error::options(
+                    "entry and exit: give both ends of the observation period, or neither",
+                ));
+            }
+        };
+        build_windows(
+            &day,
+            person.codes().values(),
+            *self.get_hazard_days(),
+            *self.get_lag_days(),
+            *self.get_referent(),
+            observed.as_ref().map(|(start, end)| Observation { start, end }),
+        )
+    }
+
+    /// The exposure in each window of `windows`, made by
+    /// [`apply`](Self::apply) from `events`, from the intervals of
+    /// `intervals`: the person in the column [`id`](Self::id), and the
+    /// first and last day of each interval in the date columns `start` and
+    /// `end`. A person of `intervals` without an event is not read.
+    ///
+    /// # Errors
+    ///
+    /// An input error for a column that is missing, of the wrong kind or
+    /// null, an interval that ends before it starts, and `windows` not made
+    /// from `events`.
+    pub fn exposure(
+        &self,
+        windows: &Windows,
+        events: &Table<'_>,
+        intervals: &Table<'_>,
+        start: &str,
+        end: &str,
+        measure: Measure,
+    ) -> Result<Vec<f64>> {
+        let person = Role::new("id", self.get_id()).code(events, CodeOrder::FirstSeen)?;
+        let subjects = Subjects::of(self.get_id(), &person);
+        let coded = Role::new("id", self.get_id()).code(intervals, CodeOrder::FirstSeen)?;
+        let id = subjects.codes_in(&coded);
+        let start = bind::days(intervals, "start", start)?;
+        let end = bind::days(intervals, "end", end)?;
+        exposure_in_windows(
+            windows,
+            &ExposureIntervals {
+                id: &id,
+                start: &start,
+                end: &end,
+            },
+            measure,
+        )
+    }
+}
+
+impl fmt::Display for Windows {
+    /// The sets and windows, and what was dropped.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let sets = self.is_case.iter().filter(|&&case| case).count();
+        write!(
+            f,
+            "{sets} sets, {} windows; dropped: {} sets without a referent, {} with the hazard \
+             window outside observation, {} referents outside observation, {} on the event day",
+            self.len(),
+            self.sets_without_referent.len(),
+            self.sets_case_outside_observation.len(),
+            self.n_referents_outside_observation,
+            self.n_referents_on_event_day
+        )
+    }
+}
+
 /// The calendar stratum within which time-stratified referents are chosen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 #[non_exhaustive]
 pub enum StratumUnit {
     /// The same calendar month and year.
@@ -141,6 +294,8 @@ pub enum StratumUnit {
 
 /// How the referent windows of an event are chosen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 #[non_exhaustive]
 pub enum Referent {
     /// `n` windows before the hazard window, `step` days apart.
@@ -203,6 +358,24 @@ pub struct Windows {
 }
 
 impl Windows {
+    /// One row per window: `set`, the row of its event, `start` and `end`
+    /// as dates, and `is_case`.
+    ///
+    /// # Panics
+    ///
+    /// Never: the columns have one length and distinct names.
+    #[must_use]
+    pub fn to_table(&self) -> Table<'static> {
+        let days = |d: &[Day]| d.iter().map(|d| d.unix_days()).collect::<Vec<i64>>();
+        Table::builder()
+            .col("set", self.set.clone())
+            .unix_days("start", days(&self.start))
+            .unix_days("end", days(&self.end))
+            .col("is_case", self.is_case.clone())
+            .build()
+            .expect("the columns have one length and distinct names")
+    }
+
     /// The number of windows.
     #[must_use]
     pub fn len(&self) -> usize {
@@ -230,6 +403,8 @@ impl Windows {
 
 /// How an exposure interval series is turned into a number per window.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 #[non_exhaustive]
 pub enum Measure {
     /// The days of the window covered by the series.
