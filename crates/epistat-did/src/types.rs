@@ -98,9 +98,8 @@ pub(crate) struct CellSummary {
     pub mean_outcome: f64,
     /// Weighted variance of the outcome with divisor $\sum_i w_i$, not
     /// $\sum_i w_i - 1$, computed as
-    /// $\sum_i w_i y_i^2 / \sum_i w_i - \bar y \max(\bar y, 0)$ with $\bar y$
-    /// the weighted mean. For a negative mean the second term is zero, so the
-    /// value is the weighted second moment rather than the variance.
+    /// $\max(\sum_i w_i y_i^2 / \sum_i w_i - \bar y^2, 0)$ with $\bar y$ the
+    /// weighted mean; the floor at zero absorbs rounding.
     pub variance: f64,
 }
 

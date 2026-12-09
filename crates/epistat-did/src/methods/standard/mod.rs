@@ -53,7 +53,7 @@ impl CellStats {
 
     fn variance(self) -> f64 {
         let mean = self.mean();
-        self.outcome_sq_w / self.weight - mean * mean.max(0.0)
+        (self.outcome_sq_w / self.weight - mean * mean).max(0.0)
     }
 }
 
