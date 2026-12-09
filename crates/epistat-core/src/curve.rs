@@ -470,6 +470,14 @@ impl Curve {
     }
 }
 
+/// A result that is, or holds, a curve gives it through `AsRef<Curve>`, so a
+/// caller and a binding read every curve the same way.
+impl AsRef<Self> for Curve {
+    fn as_ref(&self) -> &Self {
+        self
+    }
+}
+
 impl fmt::Display for Curve {
     /// A line for the curve, then one per series with its follow-up and
     /// last estimate.
