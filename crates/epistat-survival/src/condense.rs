@@ -96,8 +96,8 @@ epistat_core::spec! {
     ///     .build()?;
     /// let surv = Surv::right("stop", "status").entry("start");
     /// let rows = Condense::new(surv, "id", EventMerge::Keep).terms("x").apply(&data)?;
-    /// assert_eq!(rows.row, [1, 2]);
-    /// assert_eq!(rows.start, [0.0, 0.0]);
+    /// assert_eq!(rows.row(), [1, 2]);
+    /// assert_eq!(rows.start(), [0.0, 0.0]);
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[derive(Clone, Debug, PartialEq)]

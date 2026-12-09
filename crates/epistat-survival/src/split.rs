@@ -93,8 +93,8 @@ epistat_core::spec! {
     ///     .col("status", [1, 0])
     ///     .build()?;
     /// let split = SplitTimes::new(Surv::right("time", "status"), [5.0]).apply(&data)?;
-    /// assert_eq!(split.row, [0, 1, 1]);
-    /// assert_eq!(split.stop, [3.0, 5.0, 7.0]);
+    /// assert_eq!(split.row(), [0, 1, 1]);
+    /// assert_eq!(split.stop(), [3.0, 5.0, 7.0]);
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[derive(Clone, Debug, PartialEq)]

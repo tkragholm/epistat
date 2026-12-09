@@ -145,7 +145,7 @@ epistat_core::spec! {
     ///         PyearsCut::Time { origin: "age".into(), cuts: vec![40.0, 50.0, 70.0] },
     ///     ])
     ///     .apply(&data)?;
-    /// assert_eq!(table.dims, [2, 2]);
+    /// assert_eq!(table.dims(), [2, 2]);
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[derive(Clone, Debug, PartialEq)]

@@ -128,7 +128,7 @@ epistat_core::spec! {
     ///     .build()?;
     /// let surv = Surv::right("stop", "state").entry("start");
     /// let report = Survcheck::new(surv, "id").apply(&data)?;
-    /// assert_eq!(report.overlap.rows, [1]);
+    /// assert_eq!(report.overlap().rows(), [1]);
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[derive(Clone, Debug, PartialEq)]

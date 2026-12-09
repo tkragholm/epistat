@@ -108,7 +108,7 @@ epistat_core::spec! {
     ///     .build()?;
     /// let groups = Calibration::new(Surv::right("time", "status"), "risk", 4.0, Groups::Quantiles(2))
     ///     .fit(&data)?;
-    /// assert_eq!(groups.groups.len(), 2);
+    /// assert_eq!(groups.groups().len(), 2);
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[derive(Clone, Debug, PartialEq)]

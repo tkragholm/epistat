@@ -68,7 +68,7 @@ epistat_core::spec! {
     ///     .col("exposed", [1.0, 0.0, 1.0, 1.0])
     ///     .build()?;
     /// let sets = Informative::new("set", "exposed").outcome("case").apply(&data)?;
-    /// assert_eq!(sets.n_informative_sets, 1);
+    /// assert_eq!(sets.n_informative_sets(), 1);
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[derive(Clone, Debug, PartialEq)]

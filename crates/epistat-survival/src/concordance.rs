@@ -237,7 +237,7 @@ epistat_core::spec! {
     /// let c = Concordance::new(Surv::right("time", "status"), "score")
     ///     .reverse(ScoreDirection::ShorterSurvival)
     ///     .fit(&data)?;
-    /// assert!(c.concordance.is_some());
+    /// assert!(c.concordance().is_some());
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[derive(Clone, Debug, PartialEq)]

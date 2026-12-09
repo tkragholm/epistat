@@ -279,7 +279,7 @@ epistat_core::spec! {
     ///     .col("risk", [0.6, 0.5, 0.4, 0.3, 0.2, 0.1])
     ///     .build()?;
     /// let score = Score::new(Surv::right("time", "status"), [3.5], ["risk"]).fit(&data)?;
-    /// assert_eq!(score.brier().brier.len(), 1);
+    /// assert_eq!(score.brier().brier().len(), 1);
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[derive(Clone, Debug, PartialEq)]

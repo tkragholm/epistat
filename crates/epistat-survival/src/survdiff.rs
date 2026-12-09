@@ -124,7 +124,7 @@ epistat_core::spec! {
     ///     .groups("arm")
     ///     .test(&data)?;
     /// assert_eq!(logrank.groups(), ["a", "b"]);
-    /// assert_eq!(logrank.test().df, Some(1.0));
+    /// assert_eq!(logrank.test().df(), Some(1.0));
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[derive(Clone, Debug, PartialEq)]
