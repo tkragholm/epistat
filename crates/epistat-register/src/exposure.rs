@@ -138,6 +138,7 @@ pub use crate::door::{Episodes, ExposurePeriods};
 
 /// How one group of drugs is taken, declared by the caller.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Assumption {
     /// The daily dose, in the unit of the quantity, used under
     /// [`DoseRule::Default`] and for the last supply under
@@ -155,6 +156,8 @@ pub struct Assumption {
 
 /// How the duration of a supply is set.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum DoseRule {
     /// The quantity over `dose_default`.
     Default,
@@ -170,6 +173,8 @@ pub enum DoseRule {
 
 /// What becomes of supply that overlaps the next dispensing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum Stock {
     /// It is carried over, up to `max_stock_days`.
     CarryForward,
