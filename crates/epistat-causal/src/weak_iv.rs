@@ -4,9 +4,9 @@
 //! [`ConfidenceSet`] they and the Fieller set of
 //! [`WaldIv`](crate::iv::WaldIv) return.
 //!
-//! The Wald interval of two-stage least squares, `beta -/+ z se`, covers the
-//! coefficient far less often than its level says when the instruments are
-//! weak, and the first-stage F says
+//! The Wald interval of two-stage least squares, $\hat\beta \mp z \thinspace \mathrm{se}$,
+//! covers the coefficient far less often than its level says when the
+//! instruments are weak, and the first-stage F says
 //! only that they may be. The tests below invert a test whose size does not
 //! depend on the strength of the instruments; the set of the values they do
 //! not reject is then an interval, the union of two rays, the whole line,
@@ -16,97 +16,109 @@
 //!
 //! # Model
 //!
-//! The outcome `y` has the model `y = beta a + X_0 gamma + u` with one
-//! endogenous regressor `a`, the exogenous regressors `X_0` (`k_0` columns,
-//! the intercept among them) and the excluded instruments `Z_1` (`l`
-//! columns), `W = [X_0, Z_1]`, as [`IvInput`] holds them with one endogenous
-//! column. With `Y = [y, a]`, the case weights `Omega`, `E_W` the residuals of
-//! the weighted least squares fit of `Y` on `W` and `E_0` those of the fit on
-//! `X_0`,
+//! The outcome $y$ has the model $y = \beta a + X_0 \gamma + u$ with one
+//! endogenous regressor $a$, the exogenous regressors $X_0$ ($k_0$ columns,
+//! the intercept among them) and the excluded instruments $Z_1$ ($l$
+//! columns), $W = [X_0, Z_1]$, as [`IvInput`] holds them with one endogenous
+//! column. With $Y = [y, a]$, the case weights $\Omega$, $E_W$ the residuals of
+//! the weighted least squares fit of $Y$ on $W$ and $E_0$ those of the fit on
+//! $X_0$,
 //!
-//! ```text
-//! Psi = (E_0 - E_W)' Omega (E_0 - E_W)     the part of Y that Z_1 explains given X_0
-//! R   = E_W' Omega E_W                     the residual cross products
-//! df  = n - k_0 - l                        n the persons of positive weight
-//! ```
+//! $$
+//! \begin{aligned}
+//! \Psi &= (E_0 - E_W)^\top \Omega (E_0 - E_W) && \text{the part of } Y \text{ that } Z_1 \text{ explains given } X_0 \cr
+//! R &= E_W^\top \Omega E_W && \text{the residual cross products} \cr
+//! \mathrm{df} &= n - k_0 - l && n \text{ the persons of positive weight}
+//! \end{aligned}
+//! $$
 //!
-//! both `2 x 2`, each entry summed directly from the residuals.
+//! both $2 \times 2$, each entry summed directly from the residuals.
 //!
 //! # Anderson-Rubin
 //!
-//! Under `beta = beta_0`, `y - beta_0 a = X_0 gamma + u` does not depend on
-//! `Z_1`. With `b = (1, -beta_0)'`, the test of Anderson and Rubin (1949) is
-//! the F test of the instruments in the regression of `y - beta_0 a` on `W`:
+//! Under $\beta = \beta_0$, $y - \beta_0 a = X_0 \gamma + u$ does not depend on
+//! $Z_1$. With $b = (1, -\beta_0)^\top$, the test of Anderson and Rubin (1949)
+//! is the F test of the instruments in the regression of $y - \beta_0 a$ on
+//! $W$, F on $l$ and $\mathrm{df}$ degrees of freedom:
 //!
-//! ```text
-//! AR(beta_0) = (b' Psi b / l) / (b' R b / df)        F on l and df degrees of freedom
-//! ```
+//! $$
+//! \mathrm{AR}(\beta_0) = \frac{b^\top \Psi b / l}{b^\top R b / \mathrm{df}},
+//! $$
 //!
-//! as `ivmodel::AR.test` gives it. Its set, the `beta` with `AR(beta) <= F_c`
-//! for the upper `alpha` quantile `F_c`, is a quadratic inequality,
+//! as `ivmodel::AR.test` gives it. Its set, the $\beta$ with
+//! $\mathrm{AR}(\beta) \le F_c$ for the upper $\alpha$ quantile $F_c$, is a
+//! quadratic inequality,
 //!
-//! ```text
-//! b' (Psi - c R) b <= 0,    c = F_c l / df,    b = (1, -beta)'
-//! ```
+//! $$
+//! b^\top (\Psi - c R) b \le 0, \qquad c = F_c l / \mathrm{df}, \qquad b = (1, -\beta)^\top.
+//! $$
 //!
 //! With the robust variance ([`VarianceKind::Robust`]) the statistic is the
-//! Wald test that the coefficients `pi_y - beta_0 pi_a` of `Z_1` are 0, with
-//! `pi_y` and `pi_a` those of the fits of `y` and `a` on `W` (Chernozhukov and
-//! Hansen 2008). The residuals of `y - beta a` are `u_y - beta u_a`, so its
-//! sandwich is quadratic in `beta`:
+//! Wald test that the coefficients $\pi_y - \beta_0 \pi_a$ of $Z_1$ are 0, with
+//! $\pi_y$ and $\pi_a$ those of the fits of $y$ and $a$ on $W$ (Chernozhukov and
+//! Hansen 2008). The residuals of $y - \beta a$ are $u_y - \beta u_a$, so its
+//! sandwich is quadratic in $\beta$:
 //!
-//! ```text
-//! V(beta) = f H^-1 (M_yy - 2 beta M_ya + beta^2 M_aa) H^-1,  restricted to Z_1
-//! M_jk    = sum_i (w_i u_ji W_i) (w_i u_ki W_i)'           or the sums over clusters
-//! AR_r    = (pi_y - beta_0 pi_a)' V(beta_0)^-1 (pi_y - beta_0 pi_a)   chi-square on l
-//! ```
+//! $$
+//! \begin{aligned}
+//! V(\beta) &= f H^{-1} (M_{yy} - 2 \beta M_{ya} + \beta^2 M_{aa}) H^{-1}, && \text{restricted to } Z_1 \cr
+//! M_{jk} &= \textstyle\sum_i (w_i u_{ji} W_i) (w_i u_{ki} W_i)^\top && \text{or the sums over clusters} \cr
+//! \mathrm{AR}_ r &= (\pi_y - \beta_0 \pi_a)^\top V(\beta_0)^{-1} (\pi_y - \beta_0 \pi_a) && \text{chi-square on } l
+//! \end{aligned}
+//! $$
 //!
-//! with `H = W' Omega W` and `f` the small-sample factor of
-//! [`SandwichType`] on `n` rows, rank `k_0 + l` and the clusters. With
-//! one instrument its set, `(pi_y - beta pi_a)^2 <= chi_c V(beta)`, is again a
-//! quadratic inequality. With more, its boundary is a root of a polynomial of
-//! degree `2 l`, and the set is not computed.
+//! with $H = W^\top \Omega W$ and $f$ the small-sample factor of
+//! [`SandwichType`] on $n$ rows, rank $k_0 + l$ and the clusters. With
+//! one instrument its set, $(\pi_y - \beta \pi_a)^2 \le \chi_c V(\beta)$, is
+//! again a quadratic inequality. With more, its boundary is a root of a
+//! polynomial of degree $2 l$, and the set is not computed.
 //!
 //! # Conditional likelihood ratio
 //!
-//! The test of Moreira (2003), homoskedastic, with `Omega_hat = R / df`, `b =
-//! (1, -beta_0)'` and `a = (beta_0, 1)'`:
+//! The test of Moreira (2003), homoskedastic, with $\hat\Omega = R / \mathrm{df}$,
+//! $b = (1, -\beta_0)^\top$ and $a = (\beta_0, 1)^\top$:
 //!
-//! ```text
-//! QT = a' Omega_hat^-1 Psi Omega_hat^-1 a / a' Omega_hat^-1 a
-//! LR = lambda_max - QT
-//! ```
+//! $$
+//! Q_T = \frac{a^\top \hat\Omega^{-1} \Psi \hat\Omega^{-1} a}{a^\top \hat\Omega^{-1} a},
+//! \qquad
+//! \mathrm{LR} = \lambda_{\max} - Q_T,
+//! $$
 //!
-//! with `lambda_max` the largest eigenvalue of `Omega_hat^-1 Psi`, which does
-//! not depend on `beta_0`; this is `(QS - QT + sqrt((QS + QT)^2 - 4 (QS QT -
-//! QST^2))) / 2` of the paper. Under the null, given `QT = q`, `LR` has the
+//! with $\lambda_{\max}$ the largest eigenvalue of $\hat\Omega^{-1} \Psi$,
+//! which does not depend on $\beta_0$; this is
+//! $\bigl(Q_S - Q_T + \sqrt{(Q_S + Q_T)^2 - 4 (Q_S Q_T - Q_{ST}^2)}\bigr) / 2$
+//! of the paper. Under the null, given $Q_T = q$, $\mathrm{LR}$ has the
 //! distribution of Andrews, Moreira and Stock (2007), whose survival function
-//! for `l >= 2` is
+//! for $l \ge 2$ is
 //!
-//! ```text
-//! P(LR > m | q) = 2 K int_0^(pi/2) S_l((q + m) / (1 + q sin^2(x) / m)) cos^(l-2)(x) dx
-//! K = Gamma(l / 2) / (sqrt(pi) Gamma((l - 1) / 2))
-//! ```
+//! $$
+//! \begin{aligned}
+//! \Pr(\mathrm{LR} > m \mid q) &= 2 K \int_0^{\pi/2} S_l\Bigl(\frac{q + m}{1 + q \sin^2(x) / m}\Bigr) \cos^{l-2}(x) \thinspace dx \cr
+//! K &= \frac{\Gamma(l / 2)}{\sqrt{\pi} \thinspace \Gamma((l - 1) / 2)}
+//! \end{aligned}
+//! $$
 //!
-//! with `S_l` the chi-square survival function on `l` degrees of freedom; the
-//! integral is that of `ivmodel`'s `CLR` after `s = sin(x)`, which removes the
-//! singularity of `(1 - s^2)^((l - 3) / 2)` at `s = 1`, and of the survival
-//! function rather than of `1 -` the distribution function, which keeps small
-//! p-values. It is evaluated by adaptive Gauss-Kronrod quadrature (7 and 15
-//! points) to a relative error estimate of `1e-13`, or to the rounding of the
-//! rules where that is larger. With one instrument `LR`
+//! with $S_l$ the chi-square survival function on $l$ degrees of freedom; the
+//! integral is that of `ivmodel`'s `CLR` after $s = \sin(x)$, which removes the
+//! singularity of $(1 - s^2)^{(l - 3) / 2}$ at $s = 1$, and of the survival
+//! function rather than of one minus the distribution function, which keeps
+//! small p-values. It is evaluated by adaptive Gauss-Kronrod quadrature (7 and
+//! 15 points) to a relative error estimate of $10^{-13}$, or to the rounding of
+//! the rules where that is larger. With one instrument $\mathrm{LR}$
 //! is the Anderson-Rubin statistic and its p-value is the F one, as `ivmodel`
 //! has it.
 //!
-//! The test accepts `beta` when `lambda_max - QT(beta) <= c(QT(beta))`, the
-//! conditional critical value. Mikusheva (2010) shows that `q + c(q)` rises
-//! with `q`, so the set is `{beta : QT(beta) >= C}`, with `C` the root in `(0,
-//! lambda_max)` of `P(LR > lambda_max - C | C) = alpha`, found by the ITP
-//! method to the machine epsilon times `lambda_max`; it is the whole line
-//! when `P(LR > lambda_max | 0) >= alpha`. `QT(beta) >= C` is the quadratic
-//! inequality `a' (Omega_hat^-1 Psi Omega_hat^-1 - C Omega_hat^-1) a >= 0`.
-//! `ivmodel` finds `C` with `uniroot` at its default tolerance, `1.2e-4`, so
-//! its set moves within that tolerance of `C`.
+//! The test accepts $\beta$ when $\lambda_{\max} - Q_T(\beta) \le c(Q_T(\beta))$,
+//! the conditional critical value. Mikusheva (2010) shows that $q + c(q)$
+//! rises with $q$, so the set is $\lbrace \beta : Q_T(\beta) \ge C \rbrace$,
+//! with $C$ the root in $(0, \lambda_{\max})$ of
+//! $\Pr(\mathrm{LR} > \lambda_{\max} - C \mid C) = \alpha$, found by the ITP
+//! method to the machine epsilon times $\lambda_{\max}$; it is the whole line
+//! when $\Pr(\mathrm{LR} > \lambda_{\max} \mid 0) \ge \alpha$.
+//! $Q_T(\beta) \ge C$ is the quadratic inequality
+//! $a^\top (\hat\Omega^{-1} \Psi \hat\Omega^{-1} - C \hat\Omega^{-1}) a \ge 0$.
+//! `ivmodel` finds $C$ with `uniroot` at its default tolerance, `1.2e-4`, so
+//! its set moves within that tolerance of $C$.
 //!
 //! # Edge cases
 //!
@@ -203,7 +215,7 @@ impl ConfidenceSet {
         matches!(self, Self::Interval { .. } | Self::Empty)
     }
 
-    /// The set `{x : a x^2 + b x + c <= 0}`.
+    /// The set $\lbrace x : a x^2 + b x + c \le 0 \rbrace$.
     pub(crate) fn quadratic(a: f64, b: f64, c: f64) -> Self {
         if a == 0.0 {
             return if b > 0.0 {
@@ -268,8 +280,8 @@ pub struct AndersonRubinFit {
 }
 
 impl AndersonRubinFit {
-    /// The test of the null value: F on `l` and `n - k_0 - l` degrees of
-    /// freedom, or chi-square on `l` with the robust variance.
+    /// The test of the null value: F on $l$ and $n - k_0 - l$ degrees of
+    /// freedom, or chi-square on $l$ with the robust variance.
     #[must_use]
     pub const fn test(&self) -> &Test {
         &self.test
@@ -317,14 +329,14 @@ pub struct ClrFit {
 impl ClrFit {
     /// The test of the null value: the likelihood ratio statistic, with the
     /// p-value of its distribution given [`ClrFit::qt`]
-    /// ([`NullDistribution::Exact`]); with one instrument the F test on 1 and `n -
-    /// k_0 - 1` degrees of freedom.
+    /// ([`NullDistribution::Exact`]); with one instrument the F test on 1 and
+    /// $n - k_0 - 1$ degrees of freedom.
     #[must_use]
     pub const fn test(&self) -> &Test {
         &self.test
     }
 
-    /// The statistic `QT` at the null value that the test conditions on, a
+    /// The statistic $Q_T$ at the null value that the test conditions on, a
     /// measure of the strength of the instruments.
     #[must_use]
     pub const fn qt(&self) -> Option<f64> {
@@ -343,15 +355,15 @@ impl ClrFit {
 struct ReducedForm {
     psi: [f64; 3],
     resid: [f64; 3],
-    /// `n - k_0 - l`.
+    /// $n - k_0 - l$.
     df: usize,
     l: usize,
     k0: usize,
     n_used: usize,
     omega: Vec<f64>,
-    /// `[X_0, Z_1]`.
+    /// $[X_0, Z_1]$.
     w: Mat<f64>,
-    /// The fit of `[y, a]` on `W`.
+    /// The fit of $[y, a]$ on $W$.
     fit: crate::iv::LeastSquares,
 }
 
@@ -400,7 +412,8 @@ fn reduced_form(input: &IvInput<'_>) -> Result<ReducedForm> {
     })
 }
 
-/// `b' S b` for the symmetric `S = [s0 s1; s1 s2]` and `b = (b0, b1)`.
+/// $b^\top S b$ for the symmetric $S = \begin{bmatrix} s_0 & s_1 \cr s_1 & s_2 \end{bmatrix}$
+/// and $b = (b_0, b_1)$.
 fn form(s: [f64; 3], b: [f64; 2]) -> f64 {
     b[0] * b[0] * s[0] + 2.0 * b[0] * b[1] * s[1] + b[1] * b[1] * s[2]
 }
@@ -621,7 +634,7 @@ pub(crate) fn conditional_lr(input: &IvInput<'_>, opts: &ClrOptions) -> Result<C
     })
 }
 
-/// `P(LR > m | QT = qt)` with `l` instruments and `df` residual degrees of
+/// $\Pr(\mathrm{LR} > m \mid Q_T = \mathtt{qt})$ with $l$ instruments and `df` residual degrees of
 /// freedom, as the module documentation gives it.
 pub(crate) fn conditional_p(m: f64, qt: f64, l: usize, df: f64) -> f64 {
     if m <= 0.0 {
