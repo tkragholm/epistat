@@ -1,9 +1,9 @@
-//! ICD-10 diagnosis codes: normalization of a register code and its chapter.
+//! ICD-10 diagnosis codes: normalisation of a register code and its chapter.
 //!
-//! # Normalization
+//! # Normalisation
 //!
 //! The Danish National Patient Register writes an ICD-10 code with a leading
-//! `D`, so that the diagnosis `J45` is stored as `DJ45`. [`normalize_diagnosis_code`]
+//! `D`, so that the diagnosis `J45` is stored as `DJ45`. [`normalise_diagnosis_code`]
 //! removes that prefix, upper-cases the code and drops punctuation, so that
 //! `"DJ45.0"` and `"j450"` both give `"J450"`. The prefix is recognised by its
 //! second character: a letter means the `D` is the register prefix, a digit
@@ -13,7 +13,7 @@
 //! # Chapters
 //!
 //! [`Icd10Chapter`] is one of the 22 chapters of ICD-10 \[1\]. The chapter is
-//! read from the first letter of the normalized code. Two letters split
+//! read from the first letter of the normalised code. Two letters split
 //! between chapters and need the number after them: `D00` to `D49` are
 //! neoplasms and `D50` to `D89` are diseases of the blood, and `H00` to `H59`
 //! are diseases of the eye and `H60` to `H95` diseases of the ear. A `D` or `H`
@@ -37,19 +37,19 @@ use std::str::FromStr;
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
 
-/// A diagnosis code that has been canonicalized by [`normalize_diagnosis_code`].
+/// A diagnosis code that has been canonicalized by [`normalise_diagnosis_code`].
 ///
-/// Holding a `NormalizedDiagnosis` is a small type-level guarantee that the
-/// contained code has already been normalized.
+/// Holding a `NormalisedDiagnosis` is a small type-level guarantee that the
+/// contained code has already been normalised.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
-pub struct NormalizedDiagnosis {
+pub struct NormalisedDiagnosis {
     /// The canonicalized, uppercase, alphanumeric code (e.g. `"C500"`), with any
     /// Danish register `D` prefix removed and the ICD chapter letter first.
     pub full_code: String,
 }
 
-impl NormalizedDiagnosis {
+impl NormalisedDiagnosis {
     /// The 3-character ICD category (chapter letter + two digits), e.g. `"C50"`.
     ///
     /// This is the 3-character ICD-10 category code. Returns a shorter slice if
@@ -74,7 +74,7 @@ impl NormalizedDiagnosis {
 /// Canonicalize a raw register diagnosis code.
 ///
 /// The Danish National Patient Register prefixes ICD-10 codes with a leading
-/// `D` (e.g. `"DJ45"`). Normalization:
+/// `D` (e.g. `"DJ45"`). Normalisation:
 ///
 /// 1. trims and upper-cases the code, removing all whitespace;
 /// 2. strips a single leading `D` when it is a register prefix, that is when the
@@ -85,7 +85,7 @@ impl NormalizedDiagnosis {
 ///
 /// Returns [`None`] for codes that are empty or contain no letter.
 #[must_use]
-pub fn normalize_diagnosis_code(code: &str) -> Option<NormalizedDiagnosis> {
+pub fn normalise_diagnosis_code(code: &str) -> Option<NormalisedDiagnosis> {
     let mut text = code.trim().to_uppercase();
     if text.is_empty() {
         return None;
@@ -123,7 +123,7 @@ pub fn normalize_diagnosis_code(code: &str) -> Option<NormalizedDiagnosis> {
     if cleaned.is_empty() {
         return None;
     }
-    Some(NormalizedDiagnosis { full_code: cleaned })
+    Some(NormalisedDiagnosis { full_code: cleaned })
 }
 
 /// Removes the register's `D` prefix from a diagnosis code and nothing else
@@ -135,7 +135,7 @@ pub fn normalize_diagnosis_code(code: &str) -> Option<NormalizedDiagnosis> {
 /// gives `"D57"`, and `"D57"` and `"E10"` stay as they are. Every other
 /// character is kept, and an empty code gives an empty string.
 ///
-/// This is a different method from [`normalize_diagnosis_code`], which also
+/// This is a different method from [`normalise_diagnosis_code`], which also
 /// drops other punctuation and any characters before the first letter, and
 /// gives [`None`] for a code with no letter. The two agree on well-formed
 /// codes and differ on malformed ones: `"DJ45-"` gives `"J45-"` here and
@@ -245,18 +245,18 @@ impl Icd10Chapter {
 
     /// Classify a raw register diagnosis code into its ICD-10 chapter.
     ///
-    /// The code is normalized via [`normalize_diagnosis_code`] first. Returns
-    /// [`None`] when the code cannot be normalized or its leading letter is not
+    /// The code is normalised via [`normalise_diagnosis_code`] first. Returns
+    /// [`None`] when the code cannot be normalised or its leading letter is not
     /// a valid ICD-10 chapter letter.
     #[must_use]
     pub fn from_diagnosis_code(code: &str) -> Option<Self> {
-        let normalized = normalize_diagnosis_code(code)?;
-        Self::from_normalized(&normalized.full_code)
+        let normalised = normalise_diagnosis_code(code)?;
+        Self::from_normalised(&normalised.full_code)
     }
 
-    /// Classify an already-normalized code (uppercase, letter-first).
+    /// Classify an already-normalised code (uppercase, letter-first).
     #[must_use]
-    pub fn from_normalized(code: &str) -> Option<Self> {
+    pub fn from_normalised(code: &str) -> Option<Self> {
         let trimmed = code.trim();
         let letter = trimmed.chars().next()?.to_ascii_uppercase();
         let number = parse_chapter_number(trimmed);
@@ -421,10 +421,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn normalizes_register_prefixed_codes() {
-        assert_eq!(normalize_diagnosis_code("DJ45").unwrap().full_code, "J45");
+    fn normalises_register_prefixed_codes() {
+        assert_eq!(normalise_diagnosis_code("DJ45").unwrap().full_code, "J45");
         assert_eq!(
-            normalize_diagnosis_code("dj45.0 ").unwrap().full_code,
+            normalise_diagnosis_code("dj45.0 ").unwrap().full_code,
             "J450"
         );
     }
@@ -433,9 +433,9 @@ mod tests {
     fn preserves_genuine_d_codes() {
         // `D55` is a real ICD blood code; the second char is a digit, so the
         // leading `D` must NOT be treated as a register prefix.
-        assert_eq!(normalize_diagnosis_code("D55").unwrap().full_code, "D55");
+        assert_eq!(normalise_diagnosis_code("D55").unwrap().full_code, "D55");
         // Register form of the same code is `DD55`.
-        assert_eq!(normalize_diagnosis_code("DD55").unwrap().full_code, "D55");
+        assert_eq!(normalise_diagnosis_code("DD55").unwrap().full_code, "D55");
     }
 
     #[test]
@@ -459,7 +459,7 @@ mod tests {
 
     #[test]
     fn derives_category_and_subcategory_slices() {
-        let n = normalize_diagnosis_code("DC509").unwrap();
+        let n = normalise_diagnosis_code("DC509").unwrap();
         assert_eq!(n.full_code, "C509");
         assert_eq!(n.category3(), "C50");
         assert_eq!(n.subcategory4(), "C509");
@@ -467,9 +467,9 @@ mod tests {
 
     #[test]
     fn rejects_empty_and_letterless_codes() {
-        assert!(normalize_diagnosis_code("").is_none());
-        assert!(normalize_diagnosis_code("   ").is_none());
-        assert!(normalize_diagnosis_code("123").is_none());
+        assert!(normalise_diagnosis_code("").is_none());
+        assert!(normalise_diagnosis_code("   ").is_none());
+        assert!(normalise_diagnosis_code("123").is_none());
     }
 
     #[test]

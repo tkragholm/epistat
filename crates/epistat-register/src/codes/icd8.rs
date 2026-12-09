@@ -15,8 +15,8 @@
 //! validator and holds no data. Every mapping carries its [`MapKind`], so that
 //! an approximate mapping is not used as an exact one.
 //!
-//! [`normalize_any`] normalises a code of either revision. It leaves
-//! [`normalize_diagnosis_code`](crate::normalize_diagnosis_code), which drops
+//! [`normalise_any`] normalises a code of either revision. It leaves
+//! [`normalise_diagnosis_code`](crate::normalise_diagnosis_code), which drops
 //! a code with no letter, as it is.
 //!
 //! # References
@@ -29,7 +29,7 @@ use std::collections::BTreeSet;
 
 use super::CodeSet;
 use crate::error::CrosswalkProblem;
-use crate::{Error, normalize_diagnosis_code};
+use crate::{Error, normalise_diagnosis_code};
 
 /// The revision of the International Classification of Diseases a code is in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -43,8 +43,8 @@ pub enum Revision {
 /// The revision of a normalised code by its first character, or [`None`] for
 /// an empty code or one that begins with another character.
 #[must_use]
-pub fn revision_of(normalized: &str) -> Option<Revision> {
-    match normalized.as_bytes().first()? {
+pub fn revision_of(normalised: &str) -> Option<Revision> {
+    match normalised.as_bytes().first()? {
         b'0'..=b'9' => Some(Revision::Icd8),
         b'A'..=b'Z' => Some(Revision::Icd10),
         _ => None,
@@ -55,13 +55,13 @@ pub fn revision_of(normalized: &str) -> Option<Revision> {
 ///
 /// A code that begins, after whitespace and punctuation are dropped, with a
 /// letter is ICD-10 and is normalised as
-/// [`normalize_diagnosis_code`](crate::normalize_diagnosis_code) does, with the
+/// [`normalise_diagnosis_code`](crate::normalise_diagnosis_code) does, with the
 /// same result. A code that begins with a digit is ICD-8 and is kept as its
 /// digits, so that `"250.09"` and `"25009"` both give `"25009"`. A code that
 /// begins with a digit and holds a letter, an empty code and a code with no
 /// letter or digit give [`None`]: nothing is repaired.
 #[must_use]
-pub fn normalize_any(code: &str) -> Option<(Revision, String)> {
+pub fn normalise_any(code: &str) -> Option<(Revision, String)> {
     let clean: String = code
         .chars()
         .filter(char::is_ascii_alphanumeric)
@@ -72,7 +72,7 @@ pub fn normalize_any(code: &str) -> Option<(Revision, String)> {
             .bytes()
             .all(|b| b.is_ascii_digit())
             .then_some((Revision::Icd8, clean)),
-        _ => normalize_diagnosis_code(code).map(|n| (Revision::Icd10, n.full_code)),
+        _ => normalise_diagnosis_code(code).map(|n| (Revision::Icd10, n.full_code)),
     }
 }
 
@@ -89,10 +89,10 @@ impl EraCodeSet {
     /// Whether a normalised code is in the set of its own revision. A code of
     /// neither revision is in neither.
     #[must_use]
-    pub fn contains(&self, normalized: &str) -> bool {
-        match revision_of(normalized) {
-            Some(Revision::Icd8) => self.icd8.contains(normalized),
-            Some(Revision::Icd10) => self.icd10.contains(normalized),
+    pub fn contains(&self, normalised: &str) -> bool {
+        match revision_of(normalised) {
+            Some(Revision::Icd8) => self.icd8.contains(normalised),
+            Some(Revision::Icd10) => self.icd10.contains(normalised),
             None => false,
         }
     }
@@ -153,7 +153,7 @@ pub struct Coverage {
 impl Crosswalk {
     /// Build a crosswalk from `(icd8, icd10, kind)` triples.
     ///
-    /// The codes are normalised as [`normalize_any`] does, and the sources
+    /// The codes are normalised as [`normalise_any`] does, and the sources
     /// must be ICD-8 and the targets ICD-10. The declared kinds are checked
     /// against the table: [`MapKind::OneToOne`] needs a source with one target
     /// that has one source, [`MapKind::OneToMany`] a source with several
@@ -172,10 +172,10 @@ impl Crosswalk {
                 to: to.to_owned(),
                 problem,
             };
-            let Some((Revision::Icd8, from_code)) = normalize_any(from) else {
+            let Some((Revision::Icd8, from_code)) = normalise_any(from) else {
                 return Err(pair_error(CrosswalkProblem::SourceNotIcd8));
             };
-            let Some((Revision::Icd10, to_code)) = normalize_any(to) else {
+            let Some((Revision::Icd10, to_code)) = normalise_any(to) else {
                 return Err(pair_error(CrosswalkProblem::TargetNotIcd10));
             };
             entries.push(CrosswalkEntry {
@@ -268,20 +268,20 @@ mod tests {
     }
 
     #[test]
-    fn normalize_any_keeps_icd8_and_agrees_with_icd10() {
+    fn normalise_any_keeps_icd8_and_agrees_with_icd10() {
         assert_eq!(
-            normalize_any("250.09"),
+            normalise_any("250.09"),
             Some((Revision::Icd8, "25009".into()))
         );
-        assert_eq!(normalize_any(" 410 "), Some((Revision::Icd8, "410".into())));
-        assert_eq!(normalize_any("12J"), None);
-        assert_eq!(normalize_any(""), None);
-        assert_eq!(normalize_any("..."), None);
+        assert_eq!(normalise_any(" 410 "), Some((Revision::Icd8, "410".into())));
+        assert_eq!(normalise_any("12J"), None);
+        assert_eq!(normalise_any(""), None);
+        assert_eq!(normalise_any("..."), None);
         for raw in ["DJ45.0", "dj45", "D55", "DD55", "E10.2", "I428A", "c509"] {
-            let icd10 = normalize_diagnosis_code(raw).unwrap().full_code;
-            assert_eq!(normalize_any(raw), Some((Revision::Icd10, icd10)), "{raw}");
+            let icd10 = normalise_diagnosis_code(raw).unwrap().full_code;
+            assert_eq!(normalise_any(raw), Some((Revision::Icd10, icd10)), "{raw}");
         }
-        assert!(normalize_diagnosis_code("24900").is_none());
+        assert!(normalise_diagnosis_code("24900").is_none());
     }
 
     #[test]

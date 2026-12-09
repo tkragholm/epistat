@@ -55,24 +55,24 @@
 use epistat_core::{Col, DateCol, Day, InputError, check};
 
 use crate::Error;
-use crate::asof::{AsOf, AsofTies, Granularity, Policy, Undated, choose_sorted};
+use crate::asof::{AsOfRule, AsofTies, Granularity, Roll, Undated, choose_sorted};
 use crate::dates;
 use crate::error::{csr, length};
 use crate::intervals::SpanSet;
 
 /// The spell that started last by a day, an unknown start first.
-fn latest_started() -> AsOf {
-    AsOf::new()
-        .policy(Policy::OnOrBefore)
+fn latest_started() -> AsOfRule {
+    AsOfRule::new()
+        .roll(Roll::OnOrBefore)
         .ties(AsofTies::Last)
         .undated(Undated::Earliest)
         .granularity(Granularity::Day)
 }
 
 /// The first departure on or after a day.
-fn first_on_or_after() -> AsOf {
-    AsOf::new()
-        .policy(Policy::OnOrAfter)
+fn first_on_or_after() -> AsOfRule {
+    AsOfRule::new()
+        .roll(Roll::OnOrAfter)
         .ties(AsofTies::First)
         .undated(Undated::Skip)
         .granularity(Granularity::Day)

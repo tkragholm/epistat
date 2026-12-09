@@ -41,13 +41,13 @@ fn random_prefix(draw: &mut impl FnMut(u32) -> u32) -> String {
 
 /// The rule written out: the first declared category with a prefix the code
 /// starts with.
-fn naive_category(categories: &[Category], normalized: &str) -> Option<u32> {
+fn naive_category(categories: &[Category], normalised: &str) -> Option<u32> {
     categories
         .iter()
         .position(|c| {
             c.prefixes
                 .iter()
-                .any(|p| normalized.starts_with(p.as_str()))
+                .any(|p| normalised.starts_with(p.as_str()))
         })
         .map(|k| k as u32)
 }
@@ -126,8 +126,8 @@ fn prefixes_that_are_not_normalised_codes_are_refused() {
         Err(Error::CodeItem { problem, .. }) => Some(problem),
         _ => None,
     };
-    assert_eq!(problem("E10.2"), Some(CodeItemProblem::NotNormalized));
-    assert_eq!(problem(" E10"), Some(CodeItemProblem::NotNormalized));
+    assert_eq!(problem("E10.2"), Some(CodeItemProblem::NotNormalised));
+    assert_eq!(problem(" E10"), Some(CodeItemProblem::NotNormalised));
     assert_eq!(problem("E10+"), Some(CodeItemProblem::Character('+')));
     assert!(CodeList::new(vec![Category::new("c", ["D57", "Z03", "E1234567"], None)]).is_ok());
 }

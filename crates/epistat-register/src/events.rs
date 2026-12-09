@@ -18,13 +18,13 @@
 //! look-back `L`:
 //!
 //! ```text
-//! window start         w = e + 1 if entry_inclusive else e
+//! window start         w = e + 1 if entry_day is Included else e
 //! prior window         [max(s, h), w)        s = e - L (see below)
 //! follow-up window     [max(w, h), x]
 //! ```
 //!
-//! An event on the entry day is therefore before entry when `entry_inclusive`
-//! is set and in the follow-up window otherwise, never both. The look-back
+//! An event on the entry day is therefore before entry when `entry_day` is
+//! [`IndexDay::Included`] and in the follow-up window otherwise, never both. The look-back
 //! start `s` is by [`Lookback`]:
 //!
 //! - [`Lookback::None`]: there is no prior window and the status is
@@ -55,8 +55,8 @@
 //!
 //! With `require = 2` the case day is read from the events of the follow-up
 //! window sorted by day. Let `i` be the first event for which a later event
-//! `j` exists within `confirm_within` days of it, `day[j] - day[i] <=
-//! confirm_within` (no bound when it is [`None`]). With [`ConfirmBy::Dates`],
+//! `j` exists within `confirm_within_days` days of it, `day[j] - day[i] <=
+//! confirm_within_days` (no bound when it is [`None`]). With [`ConfirmBy::Dates`],
 //! `j` must be on a later day than `i`. With [`ConfirmBy::Contacts`], `j` must
 //! belong to a different contact, and may be on the same day. The case day is
 //! the day of `i` for [`CaseDate::FirstEvent`] and of the earliest such `j` for
@@ -82,14 +82,16 @@
 //!    study design in pharmacoepidemiology: historical foundations and
 //!    contemporary application. Curr Epidemiol Rep. 2015;2(4):221-8.
 
+use crate::comorbidity::IndexDay;
 use crate::dates;
 use crate::error::{csr, length};
 use crate::person_time::add_years;
 use crate::{Error, LeapBirthday};
 use epistat_core::{DateCol, Day, InputError, check};
+pub use crate::door::{CaseOutcomes, Cases, Definition};
 
 /// How far back from the entry day the prior window reaches.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum Lookback {
@@ -170,13 +172,14 @@ epistat_core::spec! {
             /// Which of the two events dates the case. Used when `require` is
             /// 2.
             date_of_case / get_date_of_case: CaseDate = CaseDate::FirstEvent, r _;
-            /// Whether an event on the entry day is before entry.
-            entry_inclusive / get_entry_inclusive: bool = false, r _;
+            /// Whether an event on the entry day is before entry
+            /// ([`IndexDay::Included`]) or in the follow-up window.
+            entry_day / get_entry_day: IndexDay = IndexDay::Excluded, r _;
         }
         maybe {
             /// The longest time in days between the two events; no limit when
             /// unset. Used when `require` is 2.
-            confirm_within / get_confirm_within: u32, r _;
+            confirm_within_days / get_confirm_within_days: u32, r _;
         }
     }
 }
@@ -426,7 +429,7 @@ pub fn evaluate(
             let start = rule.lookback.start(entry, history);
             let outcome = &mut out.cells[k * persons + p];
             let first_real = days.partition_point(|&d| d < history);
-            let boundary = entry + i64::from(rule.entry_inclusive);
+            let boundary = entry + i64::from(rule.entry_day == IndexDay::Included);
             let prior_lo = start.map(|s| s.max(history));
             let prior_hits = |lo: i64| -> bool {
                 let from = days.partition_point(|&d| d < lo);
@@ -517,7 +520,7 @@ fn confirmed_case(
             continue;
         }
         let gap = days[events[j]] - days[events[i]];
-        if rule.confirm_within.is_none_or(|w| gap <= i64::from(w)) {
+        if rule.confirm_within_days.is_none_or(|w| gap <= i64::from(w)) {
             return Some(match rule.date_of_case {
                 CaseDate::FirstEvent => days[events[i]],
                 CaseDate::ConfirmingEvent => days[events[j]],

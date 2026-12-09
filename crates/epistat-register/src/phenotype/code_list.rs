@@ -181,8 +181,8 @@ impl CodeList {
     /// The category of a normalised code, as its position in the declared
     /// order, or [`None`] when no prefix matches.
     #[must_use]
-    pub fn category_of(&self, normalized: &str) -> Option<u32> {
-        let run = leading_run(normalized);
+    pub fn category_of(&self, normalised: &str) -> Option<u32> {
+        let run = leading_run(normalised);
         self.map
             .first_match(run)
             .map(|k| u32::try_from(k).unwrap_or(u32::MAX))
@@ -190,8 +190,8 @@ impl CodeList {
 
     /// The category of each normalised code, in the order given.
     #[must_use]
-    pub fn classify(&self, normalized: &[&str]) -> Vec<Option<u32>> {
-        normalized
+    pub fn classify(&self, normalised: &[&str]) -> Vec<Option<u32>> {
+        normalised
             .iter()
             .map(|code| self.category_of(code))
             .collect()
@@ -212,7 +212,7 @@ fn check_prefix(prefix: &str) -> Result<(), Error> {
     let problem = if prefix.is_empty() {
         Some(CodeItemProblem::Empty)
     } else if strip_register_prefix(prefix) != prefix {
-        Some(CodeItemProblem::NotNormalized)
+        Some(CodeItemProblem::NotNormalised)
     } else if let Some(ch) = prefix.chars().find(|c| !c.is_ascii_alphanumeric()) {
         Some(CodeItemProblem::Character(ch))
     } else if prefix.len() > 8 {

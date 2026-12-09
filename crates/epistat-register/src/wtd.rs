@@ -107,14 +107,14 @@ use epistat_core::{
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
-pub enum Family {
+pub enum WtdFamily {
     /// Log-normal with log-mean `mu` and log-standard deviation `sigma`.
     LogNormal,
     /// Weibull with shape `alpha` and rate `beta`.
     Weibull,
 }
 
-impl Family {
+impl WtdFamily {
     const fn name(self) -> &'static str {
         match self {
             Self::LogNormal => "log-normal",
@@ -142,10 +142,10 @@ epistat_core::spec! {
     ///
     /// ```
     /// use epistat_core::{Fitted, Tidy};
-    /// use epistat_register::wtd::{Family, Wtd};
+    /// use epistat_register::wtd::{WtdFamily, Wtd};
     ///
     /// let times: Vec<f64> = (0..200).map(|i| f64::from(i % 50) * 7.0 + 1.0).collect();
-    /// let fit = Wtd::new(Family::LogNormal, 365.0).fit(&times)?;
+    /// let fit = Wtd::new(WtdFamily::LogNormal, 365.0).fit(&times)?;
     /// let table = fit.tidy()?;
     /// assert_eq!(table.names().collect::<Vec<_>>(), ["logit(prevalent)", "mu", "log(sigma)"]);
     /// assert_eq!(fit.glance().n, 200);
@@ -155,7 +155,7 @@ epistat_core::spec! {
     pub struct Wtd {
         required {
             /// The family of the inter-arrival distribution.
-            family / get_family: Family, r _;
+            family / get_family: WtdFamily, r _;
             /// The width `delta` of the observation window, in days.
             window_days / get_window_days: f64, r _;
         }
@@ -192,7 +192,7 @@ impl WtdFit {
 
     /// The family of the inter-arrival distribution.
     #[must_use]
-    pub const fn family(&self) -> Family {
+    pub const fn family(&self) -> WtdFamily {
         self.spec.family
     }
 
@@ -257,8 +257,8 @@ impl WtdFit {
         }
         let (a, b) = self.parameters;
         Some(match self.spec.family {
-            Family::LogNormal => (a + b * normal::quantile(k)).exp(),
-            Family::Weibull => (-(1.0 - k).ln()).powf(1.0 / a) / b,
+            WtdFamily::LogNormal => (a + b * normal::quantile(k)).exp(),
+            WtdFamily::Weibull => (-(1.0 - k).ln()).powf(1.0 / a) / b,
         })
     }
 
@@ -271,8 +271,8 @@ impl WtdFit {
 
     const fn names(&self) -> [&'static str; 3] {
         match self.spec.family {
-            Family::LogNormal => ["logit(prevalent)", "mu", "log(sigma)"],
-            Family::Weibull => ["logit(prevalent)", "log(alpha)", "log(beta)"],
+            WtdFamily::LogNormal => ["logit(prevalent)", "mu", "log(sigma)"],
+            WtdFamily::Weibull => ["logit(prevalent)", "log(alpha)", "log(beta)"],
         }
     }
 }
@@ -363,9 +363,9 @@ impl Tidy for WtdFit {
 /// `g(t)` and the two derivatives of `log`-scale terms the gradient needs:
 /// for the log-normal `(g, d g / d mu, d g / d log sigma)`, for the Weibull
 /// `(g, d g / d log alpha, d g / d log beta)`.
-fn density(family: Family, a: f64, b: f64, t: f64) -> (f64, f64, f64) {
+fn density(family: WtdFamily, a: f64, b: f64, t: f64) -> (f64, f64, f64) {
     match family {
-        Family::LogNormal => {
+        WtdFamily::LogNormal => {
             let (mu, sigma) = (a, b);
             let c = (-mu - 0.5 * sigma * sigma).exp();
             let z = (t.ln() - mu) / sigma;
@@ -373,7 +373,7 @@ fn density(family: Family, a: f64, b: f64, t: f64) -> (f64, f64, f64) {
             let pz = normal::pdf(z);
             (g, c * pz / sigma - g, c * pz * z - sigma * sigma * g)
         }
-        Family::Weibull => {
+        WtdFamily::Weibull => {
             let (alpha, beta) = (a, b);
             let bt = beta * t;
             let power = bt.powf(alpha);
@@ -386,17 +386,17 @@ fn density(family: Family, a: f64, b: f64, t: f64) -> (f64, f64, f64) {
 }
 
 /// The natural parameters from the scale of estimation.
-fn natural(family: Family, x: &[f64]) -> (f64, f64, f64) {
+fn natural(family: WtdFamily, x: &[f64]) -> (f64, f64, f64) {
     let prevalent = epistat_stats::logistic::expit(x[0]);
     match family {
-        Family::LogNormal => (prevalent, x[1], x[2].exp()),
-        Family::Weibull => (prevalent, x[1].exp(), x[2].exp()),
+        WtdFamily::LogNormal => (prevalent, x[1], x[2].exp()),
+        WtdFamily::Weibull => (prevalent, x[1].exp(), x[2].exp()),
     }
 }
 
 /// The mean negative log-likelihood and its gradient on the scale of
 /// estimation, summed in the order of the times.
-fn objective(family: Family, times: &[f64], delta: f64, x: &[f64]) -> (f64, Vec<f64>) {
+fn objective(family: WtdFamily, times: &[f64], delta: f64, x: &[f64]) -> (f64, Vec<f64>) {
     let (prevalent, a, b) = natural(family, x);
     let uniform = 1.0 / delta;
     let mut value = 0.0;
@@ -464,13 +464,13 @@ impl Wtd {
         #[expect(clippy::cast_precision_loss, reason = "a count of persons")]
         let n = times.len() as f64;
         let start = match family {
-            Family::LogNormal => {
+            WtdFamily::LogNormal => {
                 let logs: Vec<f64> = times.iter().map(|t| t.ln()).collect();
                 let mean = logs.iter().sum::<f64>() / n;
                 let var = logs.iter().map(|l| (l - mean) * (l - mean)).sum::<f64>() / n;
                 [0.0, mean, 0.5 * var.max(1e-4).ln()]
             }
-            Family::Weibull => {
+            WtdFamily::Weibull => {
                 let mean = times.iter().sum::<f64>() / n;
                 [0.0, 0.0, -mean.ln()]
             }
@@ -486,14 +486,14 @@ impl Wtd {
             .cost_tolerance(f64::MIN_POSITIVE)
             .policy(FitPolicy::strict().accept_non_convergence());
         let minimum = bfgs
-            .minimize(&start, |x| objective(family, times, window_days, x), None)
+            .minimise(&start, |x| objective(family, times, window_days, x), None)
             .map_err(|e| FitError::Failed(Error::from(e)))?;
         let (x, gradient) = polish(family, times, window_days, &minimum.x, &minimum.gradient);
         let converged = minimum.converged() || norm(&gradient) < gradient_tolerance;
         let (prevalent, a, b) = natural(family, &x);
         let mean_interarrival = match family {
-            Family::LogNormal => (a + 0.5 * b * b).exp(),
-            Family::Weibull => gamma::ln_gamma(1.0 + 1.0 / a).exp() / b,
+            WtdFamily::LogNormal => (a + 0.5 * b * b).exp(),
+            WtdFamily::Weibull => gamma::ln_gamma(1.0 + 1.0 / a).exp() / b,
         };
         let diagnostics = Diagnostics::new(Acceptances::none().with_policy(self.policy))
             .with_convergence(converged, minimum.iterations);
@@ -522,7 +522,7 @@ fn norm(v: &[f64]) -> f64 {
 /// differences of the analytic gradient, each kept only when it lowers the
 /// gradient norm.
 fn polish(
-    family: Family,
+    family: WtdFamily,
     times: &[f64],
     delta: f64,
     x0: &[f64],
@@ -642,10 +642,10 @@ mod tests {
     #[test]
     fn the_gradient_is_the_derivative_of_the_objective() {
         let times: Vec<f64> = (0..60).map(|i| 0.5 + f64::from(i) * 5.9).collect();
-        for family in [Family::LogNormal, Family::Weibull] {
+        for family in [WtdFamily::LogNormal, WtdFamily::Weibull] {
             let x = match family {
-                Family::LogNormal => [0.3, 3.5, -0.4],
-                Family::Weibull => [-0.2, 0.4, -4.0],
+                WtdFamily::LogNormal => [0.3, 3.5, -0.4],
+                WtdFamily::Weibull => [-0.2, 0.4, -4.0],
             };
             let (_, grad) = objective(family, &times, 365.0, &x);
             for j in 0..3 {
@@ -672,7 +672,7 @@ mod tests {
         let sigma2 = (1.0_f64 + 30.0 * 30.0 / (90.0 * 90.0)).ln();
         let mu = 90.0_f64.ln() - 0.5 * sigma2;
         let fit = WtdFit {
-            family: Family::LogNormal,
+            family: WtdFamily::LogNormal,
             prevalent: 0.5,
             parameters: (mu, sigma2.sqrt()),
             mean_interarrival: 90.0,
@@ -692,7 +692,7 @@ mod tests {
         // A Weibull of shape 1 is the exponential, whose percentile is
         // -log(1 - k) / beta.
         let exp = WtdFit {
-            family: Family::Weibull,
+            family: WtdFamily::Weibull,
             parameters: (1.0, 1.0 / 90.0),
             ..fit
         };
@@ -712,9 +712,9 @@ mod tests {
 
     #[test]
     fn refusals() {
-        assert!(fit_wtd(&[1.0, 2.0], 10.0, Family::LogNormal).is_err());
-        assert!(fit_wtd(&[1.0, 2.0, 11.0], 10.0, Family::LogNormal).is_err());
-        assert!(fit_wtd(&[0.0, 2.0, 3.0], 10.0, Family::Weibull).is_err());
-        assert!(fit_wtd(&[1.0, 2.0, 3.0], f64::NAN, Family::Weibull).is_err());
+        assert!(fit_wtd(&[1.0, 2.0], 10.0, WtdFamily::LogNormal).is_err());
+        assert!(fit_wtd(&[1.0, 2.0, 11.0], 10.0, WtdFamily::LogNormal).is_err());
+        assert!(fit_wtd(&[0.0, 2.0, 3.0], 10.0, WtdFamily::Weibull).is_err());
+        assert!(fit_wtd(&[1.0, 2.0, 3.0], f64::NAN, WtdFamily::Weibull).is_err());
     }
 }

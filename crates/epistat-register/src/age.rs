@@ -63,6 +63,7 @@ use crate::dates;
 use crate::error::length;
 
 pub use epistat_core::day::LeapBirthday;
+pub use crate::door::{Age, Ages};
 
 /// The rule for counting whole years of age.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

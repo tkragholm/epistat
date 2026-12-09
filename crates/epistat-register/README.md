@@ -1,23 +1,25 @@
 # epistat-register
 
-Small methods for register data on plain slices.
+Small methods for register data.
 
 ```rust
 use epistat_register::prelude::*;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    // Rows sorted by person and start: person 1 has three stays, person 2 one.
-    let new_person = [true, false, false, true];
-    let start = [1, 4, 20, 1];
-    let end = [5, 9, 22, 3];
-    let spans = merge_sorted_spans(&new_person, &start, &end, 0)?;
-    let (starts, ends) = spans.bounds(&start, &end)?;
-    println!("{starts:?} {ends:?}");
+    // Person 1 has three stays, person 2 one.
+    let stays = Table::builder()
+        .col("person", [1_u32, 1, 1, 2])
+        .unix_days("from", [1_i64, 4, 20, 1])
+        .unix_days("to", [5_i64, 9, 22, 3])
+        .build()?;
+    let spans = MergeSpans::new("from", "to").person("person").apply(&stays)?;
+    println!("{spans}");
     Ok(())
 }
 ```
 
-Small methods for register data on plain slices.
+Small methods for register data. Each takes a table and column names;
+the slice forms are in `engine`.
 
 - `person_time`: day counts to and from civil dates, and the split of an
   interval of days across the calendar years it spans, with a floor and a cap
@@ -35,7 +37,7 @@ Small methods for register data on plain slices.
 - `cpi`: constant-price deflation with an annual price index the caller
   supplies. The Statistics Denmark index, 1900 to 2025, is available with the
   cargo feature `denmark`.
-- `icd10`: normalization of ICD-10 diagnosis codes, including the Danish
+- `icd10`: normalisation of ICD-10 diagnosis codes, including the Danish
   register prefix, and their 22 chapters. Serde support with the cargo feature
   `serde`.
 - `age`: age in whole years at a date, by civil years or by days over 365.25.

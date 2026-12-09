@@ -5,24 +5,26 @@
 //! indices, drug exposure episodes, interval sets, Lexis splitting, pedigrees and
 //! residence spells.
 //!
-//! Each module is one small, self-contained method on plain slices and integers,
-//! with no dependence on a data-frame library. The [`prelude`] holds the names
-//! a first program uses.
+//! Each data operation is a specification that reads a table's columns by name
+//! and returns an output that becomes a table. The slice and options forms
+//! they call are public in [`engine`]. The [`prelude`] holds the names a first
+//! program uses.
 //!
-//! Merging overlapping intervals of two people, with the rows sorted by
-//! person and start:
+//! Merging overlapping intervals of two people:
 //!
 //! ```
 //! use epistat_register::prelude::*;
 //!
 //! # fn main() -> Result<(), Box<dyn std::error::Error>> {
-//! let new_person = [true, false, false, true];
-//! let start = DateCol::unix(&[1, 4, 20, 1])?;
-//! let end = DateCol::unix(&[5, 9, 22, 3])?;
-//! let spans = merge_sorted_spans(&new_person, &start, &end, 0)?;
-//! let (first, last) = spans.bounds(&start, &end)?;
-//! let unix = |days: Vec<Day>| days.iter().map(|d| d.unix_days()).collect::<Vec<_>>();
-//! assert_eq!((unix(first), unix(last)), (vec![1, 20, 1], vec![9, 22, 3]));
+//! let stays = Table::builder()
+//!     .col("person", [1_u32, 1, 1, 2])
+//!     .unix_days("from", [1_i64, 4, 20, 1])
+//!     .unix_days("to", [5_i64, 9, 22, 3])
+//!     .build()?;
+//! let spans = MergeSpans::new("from", "to").person("person").apply(&stays)?;
+//! let unix = |days: &[Day]| days.iter().map(|d| d.unix_days()).collect::<Vec<_>>();
+//! assert_eq!(unix(spans.start()), [1, 20, 1]);
+//! assert_eq!(unix(spans.end()), [9, 22, 3]);
 //! # Ok(())
 //! # }
 //! ```
@@ -37,7 +39,7 @@
 //! - [`relations`] finds the connected components of rows that share a code in
 //!   any of several key columns, for example siblings through either parent,
 //!   and labels sibling groups as the clusters of a cluster bootstrap.
-//! - [`icd10`] normalizes ICD-10 diagnosis codes, including the Danish register
+//! - [`icd10`] normalises ICD-10 diagnosis codes, including the Danish register
 //!   prefix, and classifies them into the 22 chapters.
 //! - [`age`] computes age in whole years from a birth date under a named rule.
 //! - [`codes`] holds sets of codes written as prefixes and ranges, with
@@ -129,11 +131,11 @@
 //! |---|---|
 //! | [`Error`], [`CodeItemProblem`], [`CrosswalkProblem`], [`PedigreeProblem`] | `error` (private module, named at the root only) |
 //! | [`CpiTable`], `DENMARK_ANNUAL_CPI` | [`cpi`] |
-//! | [`AgeRule`], [`LeapBirthday`], [`age_at`], [`ages_at`], [`birthday_on_age`] | [`age`] |
-//! | [`Icd10Chapter`], [`NormalizedDiagnosis`], [`UnknownChapter`], [`icd10_chapter_label`], [`normalize_diagnosis_code`] | [`icd10`] |
-//! | [`EmptyYears`], [`SAS_EPOCH_OFFSET_DAYS`], [`SAS_EPOCH_OFFSET_SECONDS`], [`YearOverlap`], [`YearOverlapOptions`], [`add_months`], [`add_years`], [`calendar_year_overlaps`], [`calendar_year_overlaps_with`], [`civil_from_days`], [`day_from_sas_seconds`], [`days_from_civil`], [`dominant_year`], [`overlap_weighted_mean`], [`sas_seconds_to_unix`], [`unix_seconds_to_sas`], [`year_from_days`] | [`person_time`] |
+//! | [`AgeRule`], [`LeapBirthday`], [`Age`], [`Ages`], [`age_at`], [`birthday_on_age`] | [`age`] |
+//! | [`Icd10Chapter`], [`NormalisedDiagnosis`], [`UnknownChapter`], [`icd10_chapter_label`], [`normalise_diagnosis_code`] | [`icd10`] |
+//! | [`EmptyYears`], [`SAS_EPOCH_OFFSET_DAYS`], [`SAS_EPOCH_OFFSET_SECONDS`], [`YearOverlap`], [`YearOverlaps`], [`Years`], [`add_months`], [`add_years`], [`civil_from_days`], [`day_from_sas_seconds`], [`days_from_civil`], [`sas_seconds_to_unix`], [`unix_seconds_to_sas`], [`year_from_days`] | [`person_time`] |
 //! | [`connected_components`] | [`relations`] |
-//! | [`MergedSpans`], [`merge_sorted_spans`] | [`spans`] |
+//! | [`MergeSpans`], [`Spans`] | [`spans`] |
 //!
 //! The date arithmetic in [`person_time`] is defined in [`epistat_core::day`],
 //! which names the conversions `from_civil`, `to_civil` and `year_of`.
@@ -142,10 +144,10 @@
 //!
 //! | R | epistat |
 //! |---|---|
-//! | `Epi::splitLexis`, `popEpi::splitMulti` | [`lexis::split_at`] with [`lexis::Cuts`] |
+//! | `Epi::splitLexis`, `popEpi::splitMulti` | [`lexis::Lexis`] with [`lexis::Cut`] |
 //! | `Epi::timeBand(x, scale, "left")` after the split | [`lexis::labels`] |
 //! | `2 * kinship2::kinship(ped)` | [`pedigree::Pedigree::relatedness`] |
-//! | `AdhereR::compute.treatment.episodes` | [`exposure::exposure_periods`] |
+//! | `AdhereR::compute.treatment.episodes` | [`exposure::ExposurePeriods`] |
 //! | `comorbidity::comorbidity(map = "charlson_icd10_quan")` | [`comorbidity::ComorbidityMap::charlson_quan_icd10`] |
 //! | `comorbidity::comorbidity(map = "elixhauser_icd10_quan")` | [`comorbidity::ComorbidityMap::elixhauser_quan_icd10`] |
 //! | `heaven::charlsonIndex` | [`comorbidity::ComorbidityMap::charlson_denmark`] |
@@ -164,6 +166,8 @@ pub mod cpi;
 #[cfg(feature = "denmark")]
 pub mod education;
 mod dates;
+mod door;
+pub mod engine;
 mod error;
 pub mod events;
 pub mod exposure;
@@ -196,7 +200,7 @@ pub mod stays;
 pub mod wtd;
 pub mod years_of_life;
 
-pub use age::{AgeRule, LeapBirthday, age_at, ages_at, birthday_on_age};
+pub use age::{Age, AgeRule, Ages, LeapBirthday, age_at, birthday_on_age};
 pub use cpi::CpiTable;
 #[cfg(feature = "denmark")]
 pub use cpi::DENMARK_ANNUAL_CPI;
@@ -204,23 +208,22 @@ pub use error::{CodeItemProblem, CrosswalkProblem, Error, PedigreeProblem};
 
 pub use epistat_core::Day;
 pub use icd10::{
-    Icd10Chapter, NormalizedDiagnosis, UnknownChapter, icd10_chapter_label,
-    normalize_diagnosis_code, strip_register_prefix,
+    Icd10Chapter, NormalisedDiagnosis, UnknownChapter, icd10_chapter_label,
+    normalise_diagnosis_code, strip_register_prefix,
 };
 pub use person_time::{
-    EmptyYears, SAS_EPOCH_OFFSET_DAYS, SAS_EPOCH_OFFSET_SECONDS, YearOverlap, YearOverlapOptions,
-    add_months, add_years, calendar_year_overlaps, calendar_year_overlaps_with, civil_from_days,
-    day_from_sas_seconds, days_from_civil, dominant_year, overlap_weighted_mean, sas_seconds_to_unix,
-    unix_seconds_to_sas, year_from_days,
+    EmptyYears, SAS_EPOCH_OFFSET_DAYS, SAS_EPOCH_OFFSET_SECONDS, YearOverlap, YearOverlaps, Years,
+    add_months, add_years, civil_from_days, day_from_sas_seconds, days_from_civil,
+    sas_seconds_to_unix, unix_seconds_to_sas, year_from_days,
 };
 pub use relations::connected_components;
-pub use spans::{MergedSpans, merge_sorted_spans};
+pub use spans::{MergeSpans, Spans};
 
 // Types of other crates that the public signatures name, so that a caller
 // needs no second dependency, and no second version of one, to use them.
 pub use epistat_core::{
     Classify, Coefficients, Concept, DateCol, Epoch, ErrorKind, FitError, FitPolicy, Glance,
-    InputError, Level, VarianceKind,
+    InputError, Level, Table, VarianceKind,
 };
 pub use epistat_optim::Error as OptimError;
 
@@ -235,18 +238,25 @@ pub use epistat_optim::Error as OptimError;
 /// let rule = AgeRule::CivilYears(LeapBirthday::March1);
 /// assert_eq!(age_at(birth, at, rule), Some(18));
 ///
-/// let mut years = Vec::new();
-/// calendar_year_overlaps(Day::civil(2019, 7, 1)?, Day::civil(2021, 3, 31)?, &mut years);
+/// let stays = Table::builder()
+///     .col("from", [Day::civil(2019, 7, 1)?])
+///     .col("to", [Day::civil(2021, 3, 31)?])
+///     .build()?;
+/// let years = YearOverlaps::new("from", "to").apply(&stays)?;
 /// assert_eq!(years.len(), 3);
-/// # Ok::<(), InputError>(())
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub mod prelude {
-    pub use crate::lexis::{Cuts, Split};
+    pub use crate::asof::{AsOf, AsOfRows, Roll};
+    pub use crate::comorbidity::{Comorbidity, ComorbidityScores};
+    pub use crate::events::{CaseOutcomes, Cases, Definition};
+    pub use crate::exposure::{Episodes, ExposurePeriods};
+    pub use crate::lexis::{Cut, Lexis, Pieces, Split};
     pub use crate::{
-        AgeRule, CpiTable, DateCol, Day, Icd10Chapter, InputError, LeapBirthday, MergedSpans, NormalizedDiagnosis,
-        YearOverlap, age, age_at, ages_at, birthday_on_age, calendar_year_overlaps, codes,
-        comorbidity, connected_components, costs, cpi, events, exposure, icd10, intervals, lexis,
-        merge_sorted_spans, normalize_diagnosis_code, pedigree, perinatal, person_time, pre2dup,
-        relations, residence, snapshots, spans, wtd,
+        Age, AgeRule, Ages, CpiTable, DateCol, Day, Icd10Chapter, InputError, LeapBirthday,
+        MergeSpans, NormalisedDiagnosis, Spans, YearOverlap, YearOverlaps, Years, age, age_at,
+        birthday_on_age, codes, comorbidity, connected_components, costs, cpi, engine, events,
+        exposure, icd10, intervals, lexis, normalise_diagnosis_code, pedigree, perinatal,
+        person_time, pre2dup, relations, residence, snapshots, spans, wtd, Table,
     };
 }

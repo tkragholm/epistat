@@ -18,20 +18,20 @@
 
 /// A level of the ATC classification.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum Level {
-    /// Level 1, the anatomical main group, one letter.
+pub enum AtcLevel {
+    /// AtcLevel 1, the anatomical main group, one letter.
     Anatomical,
-    /// Level 2, the therapeutic subgroup, a letter and two digits.
+    /// AtcLevel 2, the therapeutic subgroup, a letter and two digits.
     Therapeutic,
-    /// Level 3, the pharmacological subgroup, four characters.
+    /// AtcLevel 3, the pharmacological subgroup, four characters.
     Pharmacological,
-    /// Level 4, the chemical subgroup, five characters.
+    /// AtcLevel 4, the chemical subgroup, five characters.
     Chemical,
-    /// Level 5, the chemical substance, seven characters.
+    /// AtcLevel 5, the chemical substance, seven characters.
     Substance,
 }
 
-impl Level {
+impl AtcLevel {
     /// The number of characters of a code at this level.
     #[must_use]
     pub const fn code_len(self) -> usize {
@@ -48,16 +48,16 @@ impl Level {
 /// The level of an upper-case ATC code, or [`None`] when the code does not
 /// follow the pattern of any level.
 #[must_use]
-pub fn level_of(code: &str) -> Option<Level> {
+pub fn level_of(code: &str) -> Option<AtcLevel> {
     let b = code.as_bytes();
     let letter = |i: usize| b.get(i).is_some_and(u8::is_ascii_uppercase);
     let digit = |i: usize| b.get(i).is_some_and(u8::is_ascii_digit);
     let level = match b.len() {
-        1 => Level::Anatomical,
-        3 => Level::Therapeutic,
-        4 => Level::Pharmacological,
-        5 => Level::Chemical,
-        7 => Level::Substance,
+        1 => AtcLevel::Anatomical,
+        3 => AtcLevel::Therapeutic,
+        4 => AtcLevel::Pharmacological,
+        5 => AtcLevel::Chemical,
+        7 => AtcLevel::Substance,
         _ => return None,
     };
     let ok = letter(0)
@@ -78,7 +78,7 @@ pub fn is_valid(code: &str) -> bool {
 /// [`None`] when the code is not well formed or is of a higher level than
 /// `level`.
 #[must_use]
-pub fn ancestor(code: &str, level: Level) -> Option<&str> {
+pub fn ancestor(code: &str, level: AtcLevel) -> Option<&str> {
     let own = level_of(code)?;
     (own >= level).then(|| &code[..level.code_len()])
 }
@@ -89,11 +89,11 @@ mod tests {
 
     #[test]
     fn levels_follow_the_length_and_pattern() {
-        assert_eq!(level_of("N"), Some(Level::Anatomical));
-        assert_eq!(level_of("N02"), Some(Level::Therapeutic));
-        assert_eq!(level_of("N02B"), Some(Level::Pharmacological));
-        assert_eq!(level_of("N02BE"), Some(Level::Chemical));
-        assert_eq!(level_of("N02BE01"), Some(Level::Substance));
+        assert_eq!(level_of("N"), Some(AtcLevel::Anatomical));
+        assert_eq!(level_of("N02"), Some(AtcLevel::Therapeutic));
+        assert_eq!(level_of("N02B"), Some(AtcLevel::Pharmacological));
+        assert_eq!(level_of("N02BE"), Some(AtcLevel::Chemical));
+        assert_eq!(level_of("N02BE01"), Some(AtcLevel::Substance));
         for bad in [
             "", "N0", "N02BE0", "N02BE011", "2N2", "N0AB", "n02", "N02B1", "N02BEAB",
         ] {
@@ -104,13 +104,13 @@ mod tests {
 
     #[test]
     fn ancestors_are_prefixes_up_to_the_own_level() {
-        assert_eq!(ancestor("N02BE01", Level::Anatomical), Some("N"));
-        assert_eq!(ancestor("N02BE01", Level::Therapeutic), Some("N02"));
-        assert_eq!(ancestor("N02BE01", Level::Pharmacological), Some("N02B"));
-        assert_eq!(ancestor("N02BE01", Level::Chemical), Some("N02BE"));
-        assert_eq!(ancestor("N02BE01", Level::Substance), Some("N02BE01"));
-        assert_eq!(ancestor("N02B", Level::Chemical), None);
-        assert_eq!(ancestor("N02B", Level::Pharmacological), Some("N02B"));
-        assert_eq!(ancestor("junk", Level::Anatomical), None);
+        assert_eq!(ancestor("N02BE01", AtcLevel::Anatomical), Some("N"));
+        assert_eq!(ancestor("N02BE01", AtcLevel::Therapeutic), Some("N02"));
+        assert_eq!(ancestor("N02BE01", AtcLevel::Pharmacological), Some("N02B"));
+        assert_eq!(ancestor("N02BE01", AtcLevel::Chemical), Some("N02BE"));
+        assert_eq!(ancestor("N02BE01", AtcLevel::Substance), Some("N02BE01"));
+        assert_eq!(ancestor("N02B", AtcLevel::Chemical), None);
+        assert_eq!(ancestor("N02B", AtcLevel::Pharmacological), Some("N02B"));
+        assert_eq!(ancestor("junk", AtcLevel::Anatomical), None);
     }
 }

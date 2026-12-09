@@ -72,6 +72,7 @@ use crate::error::length;
 pub use epistat_core::day::year_of as year_from_days;
 pub use epistat_core::day::{add_months, add_years};
 pub use epistat_core::day::{from_civil as days_from_civil, to_civil as civil_from_days};
+pub use crate::door::{YearOverlaps, Years};
 
 /// Days from 1960-01-01, the SAS date epoch, to 1970-01-01: 3 653.
 pub const SAS_EPOCH_OFFSET_DAYS: i64 = 3_653;

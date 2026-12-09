@@ -7,7 +7,7 @@
 //! nearest to it. [`as_of`] answers this for many queries at once, with the
 //! policy, a maximum gap, the rule for several records on one day, the
 //! reading of an undated record and the granularity of the comparison named
-//! by the caller in [`AsOf`]. It returns the row of the chosen record, so the
+//! by the caller in [`AsOfRule`]. It returns the row of the chosen record, so the
 //! caller reads any of its columns.
 //!
 //! # Policies
@@ -25,7 +25,8 @@
 //! OnOrBeforeElseAfter    the OnOrBefore choice, else the After choice
 //! ```
 //!
-//! A maximum gap `m` removes the candidates with `|q - d| > m` before the
+//! A maximum gap `m`, in days under day granularity and in years under year
+//! granularity, removes the candidates with `|q - d| > m` before the
 //! choice, so with a gap a policy can return no record where it would
 //! otherwise return a distant one, and `OnOrBeforeElseAfter` falls back to the
 //! later record when the earlier one is too far away.
@@ -54,11 +55,11 @@
 //! |---|---|
 //! | `data.table` `x[i, roll = Inf]` | `OnOrBefore`, `AsofTies::Last` on rows unique by key and day |
 //! | `data.table` `x[i, roll = -Inf]` | `OnOrAfter`, `AsofTies::First` on rows unique by key and day |
-//! | `data.table` `x[i, roll = g]`, `roll = -g` | the same with `.max_gap(g)` |
+//! | `data.table` `x[i, roll = g]`, `roll = -g` | the same with `.max_gap_days(g)` |
 //! | `data.table` `x[i, roll = "nearest"]` | `Nearest` |
 //! | polars `join_asof(strategy = "backward")` | `OnOrBefore` (`Before` without exact matches) |
 //! | polars `join_asof(strategy = "forward")` | `OnOrAfter` (`After` without exact matches) |
-//! | polars `join_asof(tolerance = g)` | `.max_gap(g)` |
+//! | polars `join_asof(tolerance = g)` | `.max_gap_days(g)` |
 //! | [`crate::snapshots::at_index`] | `OnOrBeforeElseAfter`, `AsofTies::Last`, `Undated::Skip`, day |
 //! | [`crate::snapshots::in_force`] | `OnOrBefore`, `AsofTies::Last`, `Undated::Earliest`, year |
 //!
@@ -101,6 +102,7 @@ use crate::Error;
 use crate::dates;
 use crate::error::{csr, length, row_count};
 use crate::person_time::year_from_days;
+pub use crate::door::{AsOf, AsOfRows};
 
 /// Dated records of keys, in CSR layout.
 #[derive(Clone, Debug)]
@@ -117,7 +119,7 @@ pub struct Records<'a> {
 #[non_exhaustive]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
-pub enum Policy {
+pub enum Roll {
     /// The latest record dated strictly before the query.
     Before,
     /// The latest record dated on or before the query.
@@ -177,10 +179,10 @@ epistat_core::spec! {
     /// before the query, with no limit on the gap, the last of a day,
     /// undated records skipped and days compared.
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-    pub struct AsOf {
+    pub struct AsOfRule {
         optional {
             /// Which records are candidates and which is chosen.
-            policy / get_policy: Policy = Policy::OnOrBefore, r "roll";
+            roll / get_roll: Roll = Roll::OnOrBefore, r "roll";
             /// Which of several records of one date is taken.
             ties / get_ties: AsofTies = AsofTies::Last, r "mult";
             /// How an undated record is read.
@@ -189,21 +191,24 @@ epistat_core::spec! {
             granularity / get_granularity: Granularity = Granularity::Day, r _;
         }
         maybe {
-            /// The largest distance of a candidate from the query, in the
-            /// unit of the granularity; no limit when unset.
-            max_gap / get_max_gap: u32, r "roll";
+            /// The largest distance of a candidate from the query in days,
+            /// for [`Granularity::Day`]; no limit when unset.
+            max_gap_days / get_max_gap_days: u32, r "roll";
+            /// The largest distance of a candidate from the query in calendar
+            /// years, for [`Granularity::Year`]; no limit when unset.
+            max_gap_years / get_max_gap_years: u32, r "roll";
         }
     }
 }
 
-impl Default for AsOf {
+impl Default for AsOfRule {
     fn default() -> Self {
         Self::new()
     }
 }
 
 /// For each query, the row of the latest record of its key on or before
-/// its day, under the defaults of [`AsOf`]; [`as_of_with`] takes a rule.
+/// its day, under the defaults of [`AsOfRule`]; [`as_of_with`] takes a rule.
 ///
 /// # Errors
 ///
@@ -213,7 +218,7 @@ pub fn as_of(
     query_key: &[u32],
     query_day: &DateCol<'_>,
 ) -> Result<Vec<Option<u32>>, Error> {
-    as_of_with(records, query_key, query_day, &AsOf::new())
+    as_of_with(records, query_key, query_day, &AsOfRule::new())
 }
 
 /// The row of the record in force for each query, by the rule.
@@ -234,8 +239,21 @@ pub fn as_of_with(
     records: &Records<'_>,
     query_key: &[u32],
     query_day: &DateCol<'_>,
-    rule: &AsOf,
+    rule: &AsOfRule,
 ) -> Result<Vec<Option<u32>>, Error> {
+    let (stray, stray_name) = match rule.granularity {
+        Granularity::Day => (rule.max_gap_years, "max_gap_years"),
+        Granularity::Year => (rule.max_gap_days, "max_gap_days"),
+    };
+    if let Some(value) = stray {
+        return Err(InputError::Domain {
+            what: stray_name,
+            value: f64::from(value),
+            domain: "unset under this granularity",
+            row: None,
+        }
+        .into());
+    }
     let day = dates::nullable(&records.day);
     let query_day = dates::nullable(query_day);
     let n = day.len();
@@ -344,7 +362,7 @@ type Candidate = (usize, Option<i128>);
 pub(crate) fn choose_sorted<D: DayColumn + ?Sized>(
     day: &D,
     query_unit: i64,
-    rule: &AsOf,
+    rule: &AsOfRule,
 ) -> Option<usize> {
     let lookup = Lookup {
         day,
@@ -362,7 +380,7 @@ pub(crate) fn choose_sorted<D: DayColumn + ?Sized>(
 pub(crate) fn choose_unsorted<D: DayColumn + ?Sized>(
     day: &D,
     query_unit: i64,
-    rule: &AsOf,
+    rule: &AsOfRule,
 ) -> Option<usize> {
     pick(&Scan { day, rule }, rule, query_unit)
 }
@@ -378,19 +396,23 @@ trait Sides {
     fn after(&self, uq: i64, strict: bool) -> Option<Candidate>;
 }
 
-fn unit(rule: &AsOf, day: i64) -> i64 {
+fn unit(rule: &AsOfRule, day: i64) -> i64 {
     match rule.granularity {
         Granularity::Day => day,
         Granularity::Year => year_from_days(day),
     }
 }
 
-fn distance(rule: &AsOf, uq: i64, day: i64) -> i128 {
+fn distance(rule: &AsOfRule, uq: i64, day: i64) -> i128 {
     (i128::from(uq) - i128::from(unit(rule, day))).abs()
 }
 
-fn within(rule: &AsOf, candidate: Option<Candidate>) -> Option<Candidate> {
-    candidate.filter(|&(_, distance)| match (rule.max_gap, distance) {
+fn within(rule: &AsOfRule, candidate: Option<Candidate>) -> Option<Candidate> {
+    let gap = match rule.granularity {
+        Granularity::Day => rule.max_gap_days,
+        Granularity::Year => rule.max_gap_years,
+    };
+    candidate.filter(|&(_, distance)| match (gap, distance) {
         (None, _) => true,
         (Some(gap), Some(d)) => d <= i128::from(gap),
         (Some(_), None) => false,
@@ -398,13 +420,13 @@ fn within(rule: &AsOf, candidate: Option<Candidate>) -> Option<Candidate> {
 }
 
 /// The chosen row for the query unit `q`.
-fn pick(sides: &impl Sides, rule: &AsOf, q: i64) -> Option<usize> {
-    let chosen = match rule.policy {
-        Policy::Before => within(rule, sides.before(q, true)),
-        Policy::OnOrBefore => within(rule, sides.before(q, false)),
-        Policy::After => within(rule, sides.after(q, true)),
-        Policy::OnOrAfter => within(rule, sides.after(q, false)),
-        Policy::Nearest => {
+fn pick(sides: &impl Sides, rule: &AsOfRule, q: i64) -> Option<usize> {
+    let chosen = match rule.roll {
+        Roll::Before => within(rule, sides.before(q, true)),
+        Roll::OnOrBefore => within(rule, sides.before(q, false)),
+        Roll::After => within(rule, sides.after(q, true)),
+        Roll::OnOrAfter => within(rule, sides.after(q, false)),
+        Roll::Nearest => {
             match (
                 within(rule, sides.before(q, false)),
                 within(rule, sides.after(q, true)),
@@ -420,7 +442,7 @@ fn pick(sides: &impl Sides, rule: &AsOf, q: i64) -> Option<usize> {
                 (b, a) => b.or(a),
             }
         }
-        Policy::OnOrBeforeElseAfter => {
+        Roll::OnOrBeforeElseAfter => {
             within(rule, sides.before(q, false)).or_else(|| within(rule, sides.after(q, true)))
         }
     };
@@ -432,7 +454,7 @@ fn pick(sides: &impl Sides, rule: &AsOf, q: i64) -> Option<usize> {
 /// order are those a stable sort keeps first and last.
 struct Scan<'a, D: ?Sized> {
     day: &'a D,
-    rule: &'a AsOf,
+    rule: &'a AsOfRule,
 }
 
 impl<D: DayColumn + ?Sized> Scan<'_, D> {
@@ -492,7 +514,7 @@ struct Lookup<'a, D: ?Sized> {
     day: &'a D,
     lo: usize,
     hi: usize,
-    rule: &'a AsOf,
+    rule: &'a AsOfRule,
 }
 
 impl<D: DayColumn + ?Sized> Lookup<'_, D> {
@@ -583,12 +605,12 @@ mod tests {
             ((state >> 33) % m).cast_signed()
         };
         let policies = [
-            Policy::Before,
-            Policy::OnOrBefore,
-            Policy::After,
-            Policy::OnOrAfter,
-            Policy::Nearest,
-            Policy::OnOrBeforeElseAfter,
+            Roll::Before,
+            Roll::OnOrBefore,
+            Roll::After,
+            Roll::OnOrAfter,
+            Roll::Nearest,
+            Roll::OnOrBeforeElseAfter,
         ];
         for _ in 0..5_000 {
             let n = below(9);
@@ -606,13 +628,13 @@ mod tests {
                         for granularity in [Granularity::Day, Granularity::Year] {
                             let max_gap = [None, Some(0), Some(1), Some(300)]
                                 [below(4).unsigned_abs() as usize];
-                            let rule = AsOf {
+                            let rule = AsOfRule {
                                 policy,
                                 max_gap,
                                 ties,
                                 undated,
                                 granularity,
-                                ..AsOf::default()
+                                ..AsOfRule::default()
                             };
                             let q = 13_900 + below(1_900);
                             let q = unit(&rule, q);
@@ -628,7 +650,7 @@ mod tests {
         }
     }
 
-    fn one_key(day: &[Option<i64>], q: Option<i64>, rule: &AsOf) -> Option<u32> {
+    fn one_key(day: &[Option<i64>], q: Option<i64>, rule: &AsOfRule) -> Option<u32> {
         let offsets = [0, day.len()];
         let records = Records {
             key_offsets: &offsets,
@@ -637,10 +659,10 @@ mod tests {
         as_of(&records, &[0], &[q], rule).unwrap()[0]
     }
 
-    fn rule(policy: Policy) -> AsOf {
-        AsOf {
+    fn rule(policy: Roll) -> AsOfRule {
+        AsOfRule {
             policy,
-            ..AsOf::default()
+            ..AsOfRule::default()
         }
     }
 
@@ -649,92 +671,92 @@ mod tests {
         // Rows: 0 undated, 1 day 10, 2 and 3 day 20, 4 day 30.
         let day = [None, Some(10), Some(20), Some(20), Some(30)];
         let at = |policy, q| one_key(&day, Some(q), &rule(policy));
-        assert_eq!(at(Policy::OnOrBefore, 20), Some(3));
-        assert_eq!(at(Policy::Before, 20), Some(1));
-        assert_eq!(at(Policy::OnOrAfter, 20), Some(3));
-        assert_eq!(at(Policy::After, 20), Some(4));
-        assert_eq!(at(Policy::OnOrBefore, 5), None);
-        assert_eq!(at(Policy::After, 30), None);
-        assert_eq!(at(Policy::OnOrBeforeElseAfter, 5), Some(1));
-        assert_eq!(at(Policy::OnOrBeforeElseAfter, 99), Some(4));
+        assert_eq!(at(Roll::OnOrBefore, 20), Some(3));
+        assert_eq!(at(Roll::Before, 20), Some(1));
+        assert_eq!(at(Roll::OnOrAfter, 20), Some(3));
+        assert_eq!(at(Roll::After, 20), Some(4));
+        assert_eq!(at(Roll::OnOrBefore, 5), None);
+        assert_eq!(at(Roll::After, 30), None);
+        assert_eq!(at(Roll::OnOrBeforeElseAfter, 5), Some(1));
+        assert_eq!(at(Roll::OnOrBeforeElseAfter, 99), Some(4));
         // Nearest: 15 is as near to 10 as to 20, and the earlier wins.
-        assert_eq!(at(Policy::Nearest, 15), Some(1));
-        assert_eq!(at(Policy::Nearest, 16), Some(3));
-        assert_eq!(at(Policy::Nearest, 26), Some(4));
-        assert_eq!(at(Policy::Nearest, -50), Some(1));
-        let first = AsOf {
+        assert_eq!(at(Roll::Nearest, 15), Some(1));
+        assert_eq!(at(Roll::Nearest, 16), Some(3));
+        assert_eq!(at(Roll::Nearest, 26), Some(4));
+        assert_eq!(at(Roll::Nearest, -50), Some(1));
+        let first = AsOfRule {
             ties: Ties::First,
-            ..rule(Policy::OnOrAfter)
+            ..rule(Roll::OnOrAfter)
         };
         assert_eq!(one_key(&day, Some(11), &first), Some(2));
-        let first = AsOf {
+        let first = AsOfRule {
             ties: Ties::First,
-            ..rule(Policy::OnOrBefore)
+            ..rule(Roll::OnOrBefore)
         };
         assert_eq!(one_key(&day, Some(25), &first), Some(2));
-        assert_eq!(one_key(&day, None, &rule(Policy::OnOrBefore)), None);
+        assert_eq!(one_key(&day, None, &rule(Roll::OnOrBefore)), None);
     }
 
     #[test]
     fn a_gap_removes_distant_candidates_before_the_choice() {
         let day = [Some(10), Some(40)];
-        let gap = |policy, g| AsOf {
+        let gap = |policy, g| AsOfRule {
             max_gap: Some(g),
             ..rule(policy)
         };
         assert_eq!(
-            one_key(&day, Some(20), &gap(Policy::OnOrBefore, 10)),
+            one_key(&day, Some(20), &gap(Roll::OnOrBefore, 10)),
             Some(0)
         );
-        assert_eq!(one_key(&day, Some(21), &gap(Policy::OnOrBefore, 10)), None);
+        assert_eq!(one_key(&day, Some(21), &gap(Roll::OnOrBefore, 10)), None);
         assert_eq!(
-            one_key(&day, Some(31), &gap(Policy::OnOrBeforeElseAfter, 10)),
+            one_key(&day, Some(31), &gap(Roll::OnOrBeforeElseAfter, 10)),
             Some(1)
         );
         assert_eq!(
-            one_key(&day, Some(21), &gap(Policy::OnOrBeforeElseAfter, 10)),
+            one_key(&day, Some(21), &gap(Roll::OnOrBeforeElseAfter, 10)),
             None
         );
-        assert_eq!(one_key(&day, Some(25), &gap(Policy::Nearest, 14)), None);
-        assert_eq!(one_key(&day, Some(25), &gap(Policy::Nearest, 15)), Some(0));
-        assert_eq!(one_key(&day, Some(40), &gap(Policy::After, 1000)), None);
+        assert_eq!(one_key(&day, Some(25), &gap(Roll::Nearest, 14)), None);
+        assert_eq!(one_key(&day, Some(25), &gap(Roll::Nearest, 15)), Some(0));
+        assert_eq!(one_key(&day, Some(40), &gap(Roll::After, 1000)), None);
     }
 
     #[test]
     fn undated_records_rank_below_every_dated_one() {
         let day = [None, None, Some(10)];
-        let earliest = |policy| AsOf {
+        let earliest = |policy| AsOfRule {
             undated: Undated::Earliest,
             ..rule(policy)
         };
         assert_eq!(
-            one_key(&day, Some(5), &earliest(Policy::OnOrBefore)),
+            one_key(&day, Some(5), &earliest(Roll::OnOrBefore)),
             Some(1)
         );
         assert_eq!(
-            one_key(&day, Some(10), &earliest(Policy::OnOrBefore)),
+            one_key(&day, Some(10), &earliest(Roll::OnOrBefore)),
             Some(2)
         );
-        assert_eq!(one_key(&day, Some(10), &earliest(Policy::Before)), Some(1));
-        assert_eq!(one_key(&day, Some(5), &earliest(Policy::After)), Some(2));
+        assert_eq!(one_key(&day, Some(10), &earliest(Roll::Before)), Some(1));
+        assert_eq!(one_key(&day, Some(5), &earliest(Roll::After)), Some(2));
         // The dated record after the query is nearer than an undated one.
-        assert_eq!(one_key(&day, Some(5), &earliest(Policy::Nearest)), Some(2));
+        assert_eq!(one_key(&day, Some(5), &earliest(Roll::Nearest)), Some(2));
         assert_eq!(
-            one_key(&day[..2], Some(5), &earliest(Policy::Nearest)),
+            one_key(&day[..2], Some(5), &earliest(Roll::Nearest)),
             Some(1)
         );
-        let first = AsOf {
+        let first = AsOfRule {
             ties: Ties::First,
-            ..earliest(Policy::OnOrBefore)
+            ..earliest(Roll::OnOrBefore)
         };
         assert_eq!(one_key(&day, Some(5), &first), Some(0));
         // No gap admits an unknown distance.
-        let gap = AsOf {
+        let gap = AsOfRule {
             max_gap: Some(1_000),
-            ..earliest(Policy::OnOrBefore)
+            ..earliest(Roll::OnOrBefore)
         };
         assert_eq!(one_key(&day, Some(5), &gap), None);
-        assert_eq!(one_key(&day, Some(5), &rule(Policy::OnOrBefore)), None);
+        assert_eq!(one_key(&day, Some(5), &rule(Roll::OnOrBefore)), None);
     }
 
     #[test]
@@ -746,32 +768,32 @@ mod tests {
             d(2015, 12, 31),
             d(2020, 1, 1),
         ];
-        let year = |policy| AsOf {
+        let year = |policy| AsOfRule {
             granularity: Granularity::Year,
             ..rule(policy)
         };
         let q = d(2015, 1, 1);
-        assert_eq!(one_key(&day, q, &year(Policy::OnOrBefore)), Some(2));
-        assert_eq!(one_key(&day, q, &year(Policy::Before)), Some(0));
-        assert_eq!(one_key(&day, q, &year(Policy::OnOrAfter)), Some(1));
-        assert_eq!(one_key(&day, q, &year(Policy::After)), Some(3));
-        let gap = AsOf {
+        assert_eq!(one_key(&day, q, &year(Roll::OnOrBefore)), Some(2));
+        assert_eq!(one_key(&day, q, &year(Roll::Before)), Some(0));
+        assert_eq!(one_key(&day, q, &year(Roll::OnOrAfter)), Some(1));
+        assert_eq!(one_key(&day, q, &year(Roll::After)), Some(3));
+        let gap = AsOfRule {
             max_gap: Some(4),
-            ..year(Policy::Before)
+            ..year(Roll::Before)
         };
         assert_eq!(one_key(&day, q, &gap), None);
-        let gap = AsOf {
+        let gap = AsOfRule {
             max_gap: Some(5),
             ..gap
         };
         assert_eq!(one_key(&day, q, &gap), Some(0));
         // 2017 is two years from 2015 and three from 2020.
         assert_eq!(
-            one_key(&day, d(2017, 12, 31), &year(Policy::Nearest)),
+            one_key(&day, d(2017, 12, 31), &year(Roll::Nearest)),
             Some(2)
         );
         assert_eq!(
-            one_key(&day, d(2018, 1, 1), &year(Policy::Nearest)),
+            one_key(&day, d(2018, 1, 1), &year(Roll::Nearest)),
             Some(3)
         );
     }
@@ -788,7 +810,7 @@ mod tests {
             &records,
             &[2, 0, 1, 0],
             &[Some(9), Some(4), Some(9), Some(0)],
-            &AsOf::default(),
+            &AsOfRule::default(),
         )
         .unwrap();
         assert_eq!(got, [Some(2), Some(0), None, None]);
@@ -797,7 +819,7 @@ mod tests {
     #[test]
     fn refusals() {
         let offsets = [0, 2];
-        let call = |day: &[Option<i64>], key: &[u32], q: &[Option<i64>], rule: &AsOf| {
+        let call = |day: &[Option<i64>], key: &[u32], q: &[Option<i64>], rule: &AsOfRule| {
             as_of(
                 &Records {
                     key_offsets: &offsets,
@@ -808,7 +830,7 @@ mod tests {
                 rule,
             )
         };
-        let ok = AsOf::default();
+        let ok = AsOfRule::default();
         let unsorted = call(&[Some(5), Some(4)], &[0], &[Some(1)], &ok).unwrap_err();
         assert_eq!(
             unsorted,
@@ -822,7 +844,7 @@ mod tests {
         assert_eq!(undated_late.code(), "input.unsorted");
         let key = call(&[Some(1), Some(4)], &[1], &[Some(1)], &ok).unwrap_err();
         assert_eq!(key.code(), "register.out_of_range");
-        let gap = AsOf {
+        let gap = AsOfRule {
             max_gap: Some(-1),
             ..ok
         };

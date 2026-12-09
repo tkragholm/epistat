@@ -53,6 +53,7 @@ use crate::Error;
 use crate::dates;
 use crate::error::{length, row_count};
 use crate::stays::{Recorder, sweep_rows};
+pub use crate::door::{MergeSpans, Spans};
 
 /// The merged spans of a sorted set of intervals.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

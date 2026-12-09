@@ -62,6 +62,7 @@ use crate::age::{AgeRule, birthday_days};
 use crate::dates;
 use crate::error::{csr, length, row_count};
 use crate::person_time::{days_from_civil, year_from_days};
+pub use crate::door::{Cut, Lexis, Pieces};
 
 /// A source of cut instants for [`split_at`].
 #[derive(Clone, Copy, Debug)]

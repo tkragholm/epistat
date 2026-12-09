@@ -17,7 +17,7 @@
 
 use epistat_core::Day;
 
-use crate::asof::{AsOf, AsofTies, Granularity, Policy, Undated, choose_unsorted};
+use crate::asof::{AsOfRule, AsofTies, Granularity, Roll, Undated, choose_unsorted};
 
 /// The position of the snapshot that describes a person on `index`: the
 /// latest snapshot dated on or before it, or, when there is none, the
@@ -26,8 +26,8 @@ use crate::asof::{AsOf, AsofTies, Granularity, Policy, Undated, choose_unsorted}
 /// index day there is no snapshot.
 #[must_use]
 pub fn at_index(days: &[Option<Day>], index: Option<Day>) -> Option<usize> {
-    let rule = AsOf::new()
-        .policy(Policy::OnOrBeforeElseAfter)
+    let rule = AsOfRule::new()
+        .roll(Roll::OnOrBeforeElseAfter)
         .ties(AsofTies::Last)
         .undated(Undated::Skip)
         .granularity(Granularity::Day);
@@ -52,8 +52,8 @@ pub fn at_index(days: &[Option<Day>], index: Option<Day>) -> Option<usize> {
 /// attains before its recency is a different rule.
 #[must_use]
 pub fn in_force(valid_from: &[Option<Day>], reference_year: i64) -> Option<usize> {
-    let rule = AsOf::new()
-        .policy(Policy::OnOrBefore)
+    let rule = AsOfRule::new()
+        .roll(Roll::OnOrBefore)
         .ties(AsofTies::Last)
         .undated(Undated::Earliest)
         .granularity(Granularity::Year);
@@ -64,7 +64,7 @@ pub fn in_force(valid_from: &[Option<Day>], reference_year: i64) -> Option<usize
 /// `rule` for the query in the unit of its granularity, as if the rows were
 /// sorted stably with the undated first, so that a tie between rows keeps
 /// their input order. One scan, with nothing allocated.
-fn chosen(days: &[Option<Day>], query_unit: i64, rule: &AsOf) -> Option<usize> {
+fn chosen(days: &[Option<Day>], query_unit: i64, rule: &AsOfRule) -> Option<usize> {
     choose_unsorted(days, query_unit, rule)
 }
 

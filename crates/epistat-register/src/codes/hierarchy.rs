@@ -25,12 +25,12 @@ pub mod icd10_levels {
     /// The prefix of a normalised code at `level`, or [`None`] when the code is
     /// shorter than the level.
     #[must_use]
-    pub fn ancestor(normalized: &str, level: Icd10Level) -> Option<&str> {
+    pub fn ancestor(normalised: &str, level: Icd10Level) -> Option<&str> {
         let len = match level {
             Icd10Level::Category => 3,
             Icd10Level::Subcategory => 4,
         };
-        normalized.get(..len)
+        normalised.get(..len)
     }
 }
 
@@ -82,10 +82,10 @@ impl CodeHierarchy {
 
     /// The label of the entry that holds a normalised code, if any.
     #[must_use]
-    pub fn label_of(&self, normalized: &str) -> Option<&str> {
+    pub fn label_of(&self, normalised: &str) -> Option<&str> {
         self.sets
             .iter()
-            .position(|s| s.contains(normalized))
+            .position(|s| s.contains(normalised))
             .map(|k| self.labels[k].as_str())
     }
 

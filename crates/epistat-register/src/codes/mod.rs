@@ -16,7 +16,7 @@
 //! An item of length `L` is a range of `L`-character strings, `lo` to `hi`
 //! inclusive in byte order, and a prefix is the range with `lo == hi`. A code
 //! `c` matches the item when `len(c) >= L` and `lo <= c[..L] <= hi`. Codes are
-//! upper-case ASCII letters and digits, as [`normalize_diagnosis_code`]
+//! upper-case ASCII letters and digits, as [`normalise_diagnosis_code`]
 //! leaves an ICD-10 code, so byte order puts `C09` before `C10`. A dot in a
 //! specification is ignored, so `E10.2` is `E102`. The Danish register prefix
 //! `D` is not part of a specification: the caller normalises the codes first.
@@ -27,7 +27,7 @@
 //! prefix `I43` and `C37.x–C41.x` the range of categories `C37` to `C41`, and
 //! the en dash joins the ends of a range as the hyphen does.
 //!
-//! [`normalize_diagnosis_code`]: crate::normalize_diagnosis_code
+//! [`normalise_diagnosis_code`]: crate::normalise_diagnosis_code
 //!
 //! # Representation and algorithm
 //!
@@ -78,7 +78,7 @@ use crate::error::CodeItemProblem;
 
 pub use hierarchy::{CodeHierarchy, Icd10Level, icd10_levels};
 pub use icd8::{
-    Coverage, Crosswalk, CrosswalkEntry, EraCodeSet, MapKind, Revision, normalize_any, revision_of,
+    Coverage, Crosswalk, CrosswalkEntry, EraCodeSet, MapKind, Revision, normalise_any, revision_of,
 };
 
 /// The longest code a set tells apart. Longer codes are compared on their first
@@ -374,12 +374,12 @@ impl CodeSet {
         Ok(Self::from_items(items))
     }
 
-    /// Whether `normalized` belongs to the set. The code must be upper case and
+    /// Whether `normalised` belongs to the set. The code must be upper case and
     /// without dots, as the normalisation functions leave it. An empty code
     /// belongs to no set.
     #[must_use]
-    pub fn contains(&self, normalized: &str) -> bool {
-        let bytes = normalized.as_bytes();
+    pub fn contains(&self, normalised: &str) -> bool {
+        let bytes = normalised.as_bytes();
         if bytes.is_empty() {
             return false;
         }
@@ -486,12 +486,12 @@ impl CodeSet {
         }
     }
 
-    /// The length of the longest original item that `normalized` matches, or
+    /// The length of the longest original item that `normalised` matches, or
     /// [`None`] when none matches or the set has no original items (it came
     /// from an intersection or a difference).
-    fn longest_prefix(&self, normalized: &str) -> Option<usize> {
+    fn longest_prefix(&self, normalised: &str) -> Option<usize> {
         let by_len = self.by_len.as_ref()?;
-        let bytes = normalized.as_bytes();
+        let bytes = normalised.as_bytes();
         (1..=bytes.len().min(MAX_LEN)).rev().find(|&len| {
             let mut key = [0_u8; MAX_LEN];
             key[..len].copy_from_slice(&bytes[..len]);
@@ -567,11 +567,11 @@ impl CodeMap {
 
     /// The mask of one code, bit `k` set when the code is in set `k`.
     #[must_use]
-    pub fn mask(&self, normalized: &str) -> u64 {
+    pub fn mask(&self, normalised: &str) -> u64 {
         self.sets
             .iter()
             .enumerate()
-            .filter(|(_, (_, set))| set.contains(normalized))
+            .filter(|(_, (_, set))| set.contains(normalised))
             .fold(0, |mask, (k, _)| mask | (1_u64 << k))
     }
 
@@ -596,10 +596,10 @@ impl CodeMap {
     /// [`None`] when no set does. With the sets in a declared order this is
     /// the rule that the first declared set wins a code two sets share.
     #[must_use]
-    pub fn first_match(&self, normalized: &str) -> Option<usize> {
+    pub fn first_match(&self, normalised: &str) -> Option<usize> {
         self.sets
             .iter()
-            .position(|(_, set)| set.contains(normalized))
+            .position(|(_, set)| set.contains(normalised))
     }
 
     /// For each code, the index of the set whose original item matched the

@@ -3,7 +3,7 @@
 //! that turns a person's diagnoses into one case.
 //!
 //! A diagnosis code is upper-cased, the leading Danish register `D` is removed
-//! (see [`normalize_diagnosis_code`]), and its 3-character category and
+//! (see [`normalise_diagnosis_code`]), and its 3-character category and
 //! 4-character subcategory are tested against the list. Every code on the
 //! list falls in one [`DiseaseCategory`], aligned to the ICD-10 chapters.
 //!
@@ -56,7 +56,7 @@ use std::collections::{BTreeMap, HashMap};
 
 use epistat_core::{DateCol, Day, InputError};
 
-use crate::icd10::{Icd10Chapter, NormalizedDiagnosis, normalize_diagnosis_code};
+use crate::icd10::{Icd10Chapter, NormalisedDiagnosis, normalise_diagnosis_code};
 
 /// The clinical disease categories of the SCD definition, following the
 /// groupings of the published code list.
@@ -136,7 +136,7 @@ impl DiseaseCategory {
 /// The category of `code` on the list, or `None` when it is not on it.
 #[must_use]
 pub fn category_of(code: &str) -> Option<DiseaseCategory> {
-    normalize_diagnosis_code(code).and_then(|normalized| category_of_normalized(&normalized))
+    normalise_diagnosis_code(code).and_then(|normalised| category_of_normalised(&normalised))
 }
 
 /// Whether `code` is on the list.
@@ -301,11 +301,11 @@ pub fn codes_not_on_list<C: AsRef<str>>(codes: &[C]) -> Vec<(String, usize)> {
 /// at most one [`DiseaseCategory`] group, each implemented by a small helper
 /// below that returns `Some` when the code meets that group's criteria. `d3` is
 /// the 3-character ICD-10 category code and `d4` the 4-character subcategory (see
-/// [`NormalizedDiagnosis`]); every group is annotated with the clinical
+/// [`NormalisedDiagnosis`]); every group is annotated with the clinical
 /// conditions and ICD-10 ranges it captures.
-fn category_of_normalized(normalized: &NormalizedDiagnosis) -> Option<DiseaseCategory> {
-    let d3 = normalized.category3();
-    let d4 = normalized.subcategory4();
+fn category_of_normalised(normalised: &NormalisedDiagnosis) -> Option<DiseaseCategory> {
+    let d3 = normalised.category3();
+    let d4 = normalised.subcategory4();
 
     // Dispatch on the ICD-10 chapter letter. `D` covers both the blood and the
     // immune-disorder criteria, which share that chapter.

@@ -206,7 +206,7 @@ pub enum CodeItemProblem {
     /// It is not a normalised code, which an ordered code list requires: it
     /// has a lower-case letter, a dot or whitespace, or keeps the register
     /// `D` before a letter.
-    NotNormalized,
+    NotNormalised,
 }
 
 impl fmt::Display for CodeItemProblem {
@@ -221,7 +221,7 @@ impl fmt::Display for CodeItemProblem {
             Self::RangeMarks => f.write_str("has more than one hyphen or en dash"),
             Self::EndLengths => f.write_str("has ends of different lengths"),
             Self::Reversed => f.write_str("ends before it starts"),
-            Self::NotNormalized => f.write_str(
+            Self::NotNormalised => f.write_str(
                 "is not a normalised code: upper case, no dots or whitespace, \
                  and no register D before a letter",
             ),

@@ -138,6 +138,7 @@ use crate::codes::{CodeSet, EraCodeSet, Revision, revision_of};
 use crate::dates;
 use crate::error::{csr, length};
 use crate::events::{EventRows, Lookback};
+pub use crate::door::{Comorbidity, ComorbidityScores, Index};
 
 /// One condition of a comorbidity map.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -155,15 +156,15 @@ pub struct Condition {
 
 /// A weight for each condition of a map, in the map's order.
 #[derive(Clone, Debug, PartialEq)]
-pub struct Weights {
+pub struct ScoreWeights {
     /// The name of the weighting.
     pub name: String,
     /// One weight per condition.
     pub value: Vec<f64>,
 }
 
-impl Weights {
-    /// Weights with a name.
+impl ScoreWeights {
+    /// ScoreWeights with a name.
     #[must_use]
     pub fn new(name: impl Into<String>, value: Vec<f64>) -> Self {
         Self {
@@ -176,15 +177,15 @@ impl Weights {
 /// The weights of Charlson et al. 1987 for the 17 conditions of the Quan coding
 /// ([`ComorbidityMap::charlson_quan_icd10`]).
 #[must_use]
-pub fn charlson_original() -> Weights {
-    Weights::new("Charlson 1987", quan::CHARLSON_1987.to_vec())
+pub fn charlson_original() -> ScoreWeights {
+    ScoreWeights::new("Charlson 1987", quan::CHARLSON_1987.to_vec())
 }
 
 /// The updated weights of Quan et al. 2011 for the 17 conditions of the Quan
 /// coding ([`ComorbidityMap::charlson_quan_icd10`]).
 #[must_use]
-pub fn charlson_quan2011() -> Weights {
-    Weights::new("Quan 2011", quan::CHARLSON_QUAN_2011.to_vec())
+pub fn charlson_quan2011() -> ScoreWeights {
+    ScoreWeights::new("Quan 2011", quan::CHARLSON_QUAN_2011.to_vec())
 }
 
 /// The Charlson 1987 weights of the 19 conditions of
@@ -194,15 +195,15 @@ pub fn charlson_quan2011() -> Weights {
 /// lymphoma, 3 for moderate to severe liver disease and 6 for metastatic solid
 /// tumour and AIDS.
 #[must_use]
-pub fn charlson_denmark_weights() -> Weights {
-    Weights::new("Charlson 1987, Danish coding", denmark::weights())
+pub fn charlson_denmark_weights() -> ScoreWeights {
+    ScoreWeights::new("Charlson 1987, Danish coding", denmark::weights())
 }
 
 /// The point weights of van Walraven et al. 2009 for the 31 conditions of
 /// [`ComorbidityMap::elixhauser_quan_icd10`], some of them negative.
 #[must_use]
-pub fn elixhauser_van_walraven() -> Weights {
-    Weights::new(
+pub fn elixhauser_van_walraven() -> ScoreWeights {
+    ScoreWeights::new(
         "van Walraven 2009",
         quan::ELIXHAUSER_VAN_WALRAVEN_2009.to_vec(),
     )
@@ -273,7 +274,7 @@ impl ComorbidityMap {
     /// et al. 2011 (Table A). Moderate or severe liver disease cancels mild
     /// liver disease, diabetes with end organ damage cancels diabetes, and a
     /// metastatic solid tumour cancels any tumour; leukaemia and lymphoma are
-    /// conditions of their own. Weights: [`charlson_denmark_weights`].
+    /// conditions of their own. ScoreWeights: [`charlson_denmark_weights`].
     #[must_use]
     pub fn charlson_denmark() -> Self {
         Self::built_in(denmark::conditions())
@@ -333,11 +334,11 @@ impl ComorbidityMap {
 
     /// The mask of one normalised code.
     #[must_use]
-    pub fn mask(&self, normalized: &str) -> u64 {
+    pub fn mask(&self, normalised: &str) -> u64 {
         self.conditions
             .iter()
             .enumerate()
-            .filter(|(_, c)| c.codes.contains(normalized))
+            .filter(|(_, c)| c.codes.contains(normalised))
             .fold(0, |mask, (k, _)| mask | (1 << k))
     }
 
@@ -398,7 +399,7 @@ impl ComorbidityMap {
     /// [`Error::Input`] when the weights are not one per condition or one is
     /// NaN or infinite, and [`Error::OutOfRange`] when a flag is set beyond
     /// the conditions.
-    pub fn score(&self, flags: u64, weights: &Weights) -> Result<f64, Error> {
+    pub fn score(&self, flags: u64, weights: &ScoreWeights) -> Result<f64, Error> {
         length("weights", self.conditions.len(), weights.value.len())?;
         epistat_core::check::finite("weights", &weights.value)?;
         if self.conditions.len() < 64 && flags >> self.conditions.len() != 0 {
@@ -495,7 +496,7 @@ impl IndexFlags {
     pub fn score(
         &self,
         map: &ComorbidityMap,
-        weights: &Weights,
+        weights: &ScoreWeights,
         incomplete: IncompleteHistory,
     ) -> Result<Option<f64>, Error> {
         let value = map.score(map.apply_hierarchy(self.flags), weights)?;
