@@ -49,7 +49,7 @@ pub struct DcdhHeterogeneity {
 /// cells enters only when it takes two values among those switchers.
 ///
 /// The covariates are the panel's
-/// [`het_covariates`](super::SwitchingPanelBuilder::het_covariates),
+/// [`het_covariates`](crate::engine::SwitchingPanelBuilder::het_covariates),
 /// constant within a unit. `effects` selects the effects (and placebos)
 /// from 1; `None` takes all that are estimated.
 ///

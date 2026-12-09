@@ -461,11 +461,11 @@ impl Dcdh {
 
     /// The estimator on the units of each subgroup of the column
     /// [`by`](Self::by) names, in the columns of `table` that the roles
-    /// name, as [`by`](fn@by) gives it for the panel.
+    /// name, as [`by`](crate::engine::dcdh_by) gives it for the panel.
     ///
     /// # Errors
     ///
-    /// As [`design`](Self::design), and otherwise as [`by`](fn@by).
+    /// As [`design`](Self::design), and otherwise as [`by`](crate::engine::dcdh_by).
     pub fn fit_by(&self, table: &Table<'_>) -> Result<Vec<DcdhSubgroup>, Error> {
         subsets::by(&self.bind(table)?.view()?, self)
     }

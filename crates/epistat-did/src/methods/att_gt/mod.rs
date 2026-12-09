@@ -584,7 +584,7 @@ pub struct EfficientWeights {
     pub ridge: Option<f64>,
 }
 
-/// One cell `(g, t)` that [`estimate`] attempted.
+/// One cell `(g, t)` that [`AttGt`] attempted.
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 pub struct AttGtCell {
@@ -830,7 +830,7 @@ impl AttGt {
     /// The fit to the columns of `table` that the roles name.
     ///
     /// The unit, the cluster and the matched cohort are coded as
-    /// [`Role::code`] codes them, the unit in natural order and the cluster
+    /// [`Role::code`](epistat_core::Role::code) codes them, the unit in natural order and the cluster
     /// in [`cluster_order`](Self::cluster_order), and the rows are sorted by
     /// unit and period. The checks are those of [`StaggeredPanel`], and the
     /// estimate is that of [`fit_data`](Self::fit_data).

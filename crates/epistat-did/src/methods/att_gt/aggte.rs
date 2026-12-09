@@ -1,7 +1,7 @@
 //! Aggregation of ATT(g,t) into the four summaries `did::aggte` produces.
 //!
 //! [`AttGtFit::aggregate`] forms the summary [`Aggregation::kind`] names,
-//! with the weights [`Aggregation::weights`] names.
+//! with the weights [`Aggregation::cell_weights`] names.
 //!
 //! # The weights are estimated, and that shows up in the standard error
 //!

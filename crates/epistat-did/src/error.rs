@@ -265,7 +265,7 @@ pub enum Error {
         unit: usize,
         /// The probability.
         value: f64,
-        /// [`crate::MissingOptions::gamma_floor`].
+        /// [`crate::MissingDid::gamma_floor`].
         floor: f64,
     },
     /// `fit.numerical`: a nuisance model of MissingDiD, or the local-linear
@@ -304,7 +304,7 @@ pub enum Error {
     /// `fit.numerical`: a propensity logit could not be fitted on the
     /// covariates, or its iterations did not reach the maximum of the
     /// likelihood. `did_cc` can fall back instead, as
-    /// [`crate::did_cc::DidCcOptions::propensity_fallback`] allows.
+    /// [`crate::DidCc::propensity_fallback`] allows.
     #[error("the propensity logit could not be fitted on the covariates{}", fold_suffix(*fold))]
     PropensityFit {
         /// The cross-fitting fold whose model failed, `None` for the model

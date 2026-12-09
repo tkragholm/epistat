@@ -55,7 +55,7 @@
 //! With staggered adoption and effects that change over time or differ
 //! between cohorts, the static coefficient is a weighted mean of all 2x2
 //! comparisons, some with already treated units as controls and weights that
-//! can be negative \[1\]; [`bacon::decompose`](crate::bacon::decompose)
+//! can be negative \[1\]; [`Bacon`](crate::Bacon)
 //! shows those comparisons. The event-study coefficients are contaminated by
 //! the effects at other relative periods in the same way \[2\]. They are
 //! reported as the comparison readers expect next to the heterogeneity-robust

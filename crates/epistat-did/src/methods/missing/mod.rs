@@ -65,7 +65,7 @@
 //! treated, as in the paper's equations 12 and 13; they are not normalised
 //! to sum to one as in `DRDID::drdid_panel`, so with complete data the
 //! estimate differs from the panel doubly robust
-//! [`two_period::estimate`](crate::two_period::estimate)'s
+//! [`TwoPeriod`](crate::TwoPeriod)'s
 //! by the factor `sum (1 - A) pi / (1 - pi) / sum A` on the control term,
 //! which tends to 1 when the propensity model is right.
 //!
@@ -114,7 +114,7 @@
 //! also deals every unit to one of two halves, `mu0(., Y1, 0)` and
 //! `gamma(., Y1, 0)` of the pseudo-outcome are fitted on the first, and
 //! `eta0` on the controls of the second. The models that enter `phi` are
-//! fitted on all the training units. [`cross_fit_folds`] gives the
+//! fitted on all the training units. [`cross_fit_folds`](crate::engine::cross_fit_folds) gives the
 //! folds and halves. Without cross-fitting every model, `eta0` included, is
 //! fitted on all units, as in the authors' simulations.
 //!
@@ -215,7 +215,7 @@ pub enum MissingAssumption {
 
 /// The covariates of each nuisance model, as column indices into the
 /// covariates of [`MissingData`], which on a table are the columns of the
-/// design of [`MissingDid::covariates`] in order. Every model also has an intercept, and
+/// design of [`MissingDid::terms`] in order. Every model also has an intercept, and
 /// under [`MissingAssumption::MarXY1`] the missingness model and the
 /// regression of `Y0` also have `Y1`. `None`, the default for every model,
 /// is every covariate; `Some(vec![])` is the intercept alone.
@@ -419,7 +419,7 @@ impl MissingDid {
     /// enters where.
     ///
     /// For the standard error to hold, the predictions of a unit must come
-    /// from models that did not see it. With folds from [`cross_fit_folds`]
+    /// from models that did not see it. With folds from [`cross_fit_folds`](crate::engine::cross_fit_folds)
     /// (or any other split into `K` folds), for each fold `k`:
     ///
     /// ```text

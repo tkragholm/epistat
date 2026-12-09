@@ -16,7 +16,7 @@
 //!
 //! The covariates are given without an intercept and every estimator adds it
 //! as the first column of its design. The nuisance models of the panel
-//! doubly robust estimator are public in [`nuisance`].
+//! doubly robust estimator are public in [`engine::nuisance`](crate::engine::nuisance).
 //!
 //! # Algorithm
 //!

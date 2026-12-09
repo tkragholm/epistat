@@ -41,7 +41,7 @@ pub enum Pruning {
     Pooled,
 }
 
-/// The panel's two nuisance models, fitted as [`super::estimate`] fits them
+/// The panel's two nuisance models, fitted as [`TwoPeriod`](crate::TwoPeriod) fits them
 /// for the doubly robust ATT: the same pruning of the design, the weighted
 /// logistic propensity score by maximum likelihood, and the weighted least
 /// squares outcome regression among the comparators with `options.ridge` on

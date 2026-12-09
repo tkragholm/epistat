@@ -205,7 +205,7 @@ impl<'a> MissingDataBuilder<'a> {
     }
 }
 /// Nuisance predictions for every unit, as
-/// [`MissingDid::fit_predictions`] takes them. Every value must be finite;
+/// [`MissingDid::fit_predictions`](crate::MissingDid::fit_predictions) takes them. Every value must be finite;
 /// the ranges are checked only where a value enters the estimator.
 #[derive(Debug, Clone, Copy)]
 pub struct MissingPredictions<'a> {
@@ -241,12 +241,12 @@ pub struct CrossFitFolds {
     pub nested_half: Vec<bool>,
 }
 
-/// The folds that [`MissingDid::fit_data`] uses with
+/// The folds that [`MissingDid::fit_data`](crate::MissingDid::fit_data) uses with
 /// [`MissingDid::folds`](super::MissingDid::folds): the
 /// units, or the clusters, are put in a random order from `seed` and dealt
 /// to the folds in turn, and within each fold alternately to the two halves
 /// of the nested regression. For cross-fitting other learners on the same
-/// folds before [`MissingDid::fit_predictions`].
+/// folds before [`MissingDid::fit_predictions`](crate::MissingDid::fit_predictions).
 ///
 /// # Errors
 ///

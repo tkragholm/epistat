@@ -20,7 +20,7 @@
 //!   [`two_period::TwoPeriod`] by the improved, doubly robust, traditional
 //!   doubly robust, inverse probability weighting or outcome regression
 //!   estimator, with the nuisance models of the panel doubly robust
-//!   estimator in [`two_period::nuisance`].
+//!   estimator in [`engine::nuisance`].
 //! - Compositional changes in repeated cross-sections \[4\]:
 //!   [`did_cc::DidCc`] under either assumption and the Hausman test of
 //!   stationarity [`did_cc::DidCc::test`].
@@ -182,7 +182,7 @@
 //! ask for a `Bootstrap`. With clusters, the
 //! units are replaced by the sums of the centred `psi_i` within each cluster,
 //! divided by `n`, without the factor `G / (G - 1)`, as in `did`;
-//! [`did_standard_error`] and [`did_covariance`] are that variance. The
+//! [`engine::did_standard_error`] and [`engine::did_covariance`] are that variance. The
 //! multiplier bootstrap draws a Rademacher weight per unit or cluster and
 //! replicate, each replicate seeded from the caller's seed and its index.
 //! Sums run in a fixed order, so the results do not depend on the number of

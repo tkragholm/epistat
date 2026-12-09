@@ -68,7 +68,7 @@ pub fn by(data: &SwitchingPanel<'_>, options: &Dcdh) -> Result<Vec<DcdhSubgroup>
 
 /// The estimator separately for the most common treatment paths of the
 /// switchers (`by_path`): `paths` of them, all with `None`, in the order of
-/// [`design`](super::design). Each path is estimated from its switchers
+/// [`design`](crate::engine::dcdh_design). Each path is estimated from its switchers
 /// and, as controls, the other units with the same baseline treatment
 /// before their first switch, with `same_switchers`.
 ///
