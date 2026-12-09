@@ -287,7 +287,7 @@ pub enum Population<'a> {
 /// The risk at time $t$ is
 ///
 /// $$
-/// 1 - \operatorname{mean} _r S_r(t), \qquad S_r(t) = \prod_{s \le t} (1 - p_r(s)),
+/// 1 - \underset{r}{\operatorname{mean}} S_r(t), \qquad S_r(t) = \prod_{s \le t} (1 - p_r(s)),
 /// $$
 ///
 /// over the rows $r$, with the delta-method standard error of the module

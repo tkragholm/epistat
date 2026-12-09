@@ -77,7 +77,7 @@
 //! # The outcome
 //!
 //! The estimand is the cumulative incidence of the outcome under each strategy,
-//! $1 - \operatorname{mean} _r \prod_{s \le t} (1 - p_r(s))$ over the persons, with $p_r(s)$ the fitted
+//! $1 - \underset{r}{\operatorname{mean}} \prod_{s \le t} (1 - p_r(s))$ over the persons, with $p_r(s)$ the fitted
 //! probability of the outcome in period $s$ for person $r$ under the strategy, and the
 //! contrast between strategies. The outcome model is the weighted pooled logistic model of
 //! [`trials::fit_msm`](super::trials::fit_msm) on the rows of the clones that are
