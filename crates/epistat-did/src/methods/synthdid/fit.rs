@@ -9,7 +9,7 @@ use crate::error::Error;
 use super::SynthTrace;
 use epistat_stats::sum::{compensated, lanes};
 
-/// The panel in the layout the fits read: outcomes by unit (`units × periods`,
+/// The panel in the layout the fits read: outcomes by unit (units by periods,
 /// unit-major) and the covariates as `count` such blocks.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Data<'a> {
@@ -70,7 +70,7 @@ pub(crate) struct Fit {
     pub converged: bool,
 }
 
-/// R's `mean`: the sum divided by `n`, corrected by the mean of the
+/// R's `mean`: the sum divided by $n$, corrected by the mean of the
 /// deviations from it. Doubles throughout, as R's long double is a double on
 /// aarch64.
 pub(crate) fn r_mean(values: impl Iterator<Item = f64> + Clone) -> f64 {
@@ -86,7 +86,7 @@ pub(crate) fn r_mean(values: impl Iterator<Item = f64> + Clone) -> f64 {
 }
 
 /// `sd(apply(Y[1:N0, 1:T0], 1, diff))`: the standard deviation, with divisor
-/// `n - 1`, of the first differences of the control outcomes over the
+/// $n - 1$, of the first differences of the control outcomes over the
 /// pre-treatment periods. `None` with fewer than two differences.
 pub(crate) fn noise_level(data: &Data<'_>, controls: &[usize], pre: usize) -> Option<f64> {
     let diffs = || {
@@ -105,8 +105,9 @@ pub(crate) fn noise_level(data: &Data<'_>, controls: &[usize], pre: usize) -> Op
 }
 
 /// `collapsed.form`: the controls' pre-period values with the mean of their
-/// post periods, and a last row of the treated units' means. `(n0 + 1) ×
-/// (pre + 1)`, row-major. `row` gives a unit's values over all periods.
+/// post periods, and a last row of the treated units' means: `n0 + 1` rows
+/// by `pre + 1` columns, row-major. `row` gives a unit's values over all
+/// periods.
 fn collapse<'r>(
     row: impl Fn(usize) -> &'r [f64],
     controls: &[usize],
@@ -382,10 +383,12 @@ pub(crate) fn fit(
     })
 }
 
-/// `tau.sc = c(-omega, 1/N1)' (Y - X beta)` over all periods, then the
-/// estimate `tau.sc c(-lambda, 1/T1)` and the effect curve
-/// `tau.sc[T0 + s] - tau.sc[1:T0] lambda`, as `synthdid_estimate` and
-/// `synthdid_effect_curve` form them.
+/// `tau.sc`, the difference $\hat\tau_t = \bar{\tilde Y}_ {\text{tr},t} -
+/// \sum_j \omega_j \tilde Y_{jt}$ in every period, with $\tilde Y = Y - \sum_k
+/// \beta_k X_k$; then the estimate $\frac{1}{T_1} \sum_{t > T_0} \hat\tau_t -
+/// \sum_{t \le T_0} \lambda_t \hat\tau_t$ and the effect curve
+/// $\hat\tau_{T_0+s} - \sum_{t \le T_0} \lambda_t \hat\tau_t$, as
+/// `synthdid_estimate` and `synthdid_effect_curve` form them.
 pub(crate) fn estimate_and_curve(
     data: &Data<'_>,
     controls: &[usize],
@@ -443,8 +446,8 @@ struct CovariateFit {
 
 /// `sc.weight.fw.covariates` on the collapsed outcome and covariates: one
 /// Frank-Wolfe step for each set of weights per iteration, alternated with a
-/// gradient step of size `1 / t` on `beta`, stopping when the objective
-/// changes by no more than `min_decrease^2` either way.
+/// gradient step of size $1/t$ on $\beta$, stopping when the objective
+/// changes by no more than $\text{min.decrease}^2$ either way.
 fn fit_covariates(
     yc: &[f64],
     xc: &[Vec<f64>],

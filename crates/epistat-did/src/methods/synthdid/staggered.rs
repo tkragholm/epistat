@@ -52,8 +52,8 @@ impl StaggeredSynthDidFit {
         &self.estimate
     }
 
-    /// The effect at each event time `0, 1, ...` (periods since adoption),
-    /// the cohorts' effect curves averaged with weights `N_a`, with a
+    /// The effect at each event time $e = 0, 1, \dots$ (periods since
+    /// adoption), the cohorts' effect curves averaged with weights $N_a$, with a
     /// standard error from the same replicates. A bootstrap replicate that
     /// lacks a cohort has no value at the event times only that cohort
     /// reaches; those event times take their standard error over the

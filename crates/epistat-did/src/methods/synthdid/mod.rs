@@ -5,76 +5,93 @@
 //!
 //! # Setting
 //!
-//! A balanced panel of `N` units over `T` periods, a [`StaggeredPanel`] in
-//! which every unit is observed in every period. `N0` units are controls,
-//! never treated. The other `N1 = N - N0` units are treated from period
-//! `T0 + 1` on, so `T1 = T - T0` periods are post-treatment. `synthdid`
+//! A balanced panel of $N$ units over $T$ periods, a [`StaggeredPanel`] in
+//! which every unit is observed in every period. $N_0$ units are controls,
+//! never treated. The other $N_1 = N - N_0$ units are treated from period
+//! $T_0 + 1$ on, so $T_1 = T - T_0$ periods are post-treatment. `synthdid`
 //! handles this single adoption date only, which is [`SynthDid::fit`];
 //! [`SynthDid::fit_staggered`] handles several, one cohort at a time
 //! (below). The
 //! units are taken in increasing code and the periods in increasing order.
 //! The standard error is chosen by [`SynthDid::variance`].
 //!
+//! # Estimand
+//!
+//! The average effect on the treated units over the post-treatment periods,
+//! under the weighted parallel trends of \[1\]: the estimate is
+//! $\hat\tau$ below, and its effect curve the effect in each post period.
+//!
 //! # Algorithm
 //!
-//! The collapsed panel `Yc` is `(N0 + 1) × (T0 + 1)`: the controls'
+//! The collapsed panel $Y^c$ is $(N_0 + 1) \times (T_0 + 1)$: the controls'
 //! pre-period outcomes with the mean of their post periods as a last column,
 //! and a last row of the treated units' means (`collapsed.form`).
 //!
-//! The noise level is the standard deviation (divisor `n - 1`) of the
-//! `N0 (T0 - 1)` first differences `Y_it - Y_i,t-1` of the controls over the
-//! pre-periods, and the defaults are
+//! The noise level $\sigma$ is the standard deviation (divisor $n - 1$) of
+//! the $N_0 (T_0 - 1)$ first differences $Y_{it} - Y_{i,t-1}$ of the controls
+//! over the pre-periods, and the defaults are
 //!
-//! ```text
-//! zeta_omega  = (N1 T1)^(1/4) sigma,   zeta_lambda = 1e-6 sigma,
-//! min.decrease = 1e-5 sigma.
-//! ```
+//! $$
+//! \zeta_\omega = (N_1 T_1)^{1/4} \sigma, \qquad
+//! \zeta_\lambda = 10^{-6} \sigma, \qquad
+//! \text{min.decrease} = 10^{-5} \sigma.
+//! $$
 //!
-//! The unit weights `omega` solve, over the simplex,
+//! The unit weights $\omega$ solve, over the simplex,
 //!
-//! ```text
-//! min  zeta_omega^2 |omega|^2 + (1/T0) sum_{t <= T0} (omega_0 + sum_j omega_j Y_jt - mean_tr Y_t)^2
-//! ```
+//! $$
+//! \min_{\omega_0, \omega} \thinspace \zeta_\omega^2 \lVert \omega \rVert^2 +{}
+//!   \frac{1}{T_0} \sum_{t \le T_0} \Bigl( \omega_0 + \sum_{j \le N_0} \omega_j Y_{jt} -{}
+//!   \bar Y_{\text{tr},t} \Bigr)^2
+//! $$
 //!
-//! and the time weights `lambda`, over the simplex,
+//! and the time weights $\lambda$, over the simplex,
 //!
-//! ```text
-//! min  zeta_lambda^2 |lambda|^2 + (1/N0) sum_{j <= N0} (lambda_0 + sum_t lambda_t Y_jt - mean_post Y_j)^2,
-//! ```
+//! $$
+//! \min_{\lambda_0, \lambda} \thinspace \zeta_\lambda^2 \lVert \lambda \rVert^2 +{}
+//!   \frac{1}{N_0} \sum_{j \le N_0} \Bigl( \lambda_0 + \sum_{t \le T_0} \lambda_t Y_{jt} -{}
+//!   \bar Y_{j,\text{post}} \Bigr)^2,
+//! $$
 //!
-//! with the intercepts `omega_0` and `lambda_0` removed by centring the
-//! columns of the problem before solving (the `intercept` arguments). Each is
-//! solved by [`epistat_optim::frank_wolfe`] with penalty `eta = m zeta^2`,
-//! `m` the number of rows, as `sc.weight.fw` does: at most
-//! `max.iter.pre.sparsify = 100` steps from uniform weights, then weights no
-//! larger than a quarter of the largest are set to zero and the rest
-//! rescaled (`sparsify_function`), then at most `max.iter = 10000` more
-//! steps from there. A run stops after step `t >= 2` when the objective fell
-//! by no more than `min.decrease^2`. The estimate is
+//! with $\bar Y_{\text{tr},t}$ the treated units' mean in period $t$,
+//! $\bar Y_{j,\text{post}}$ control $j$'s mean over the post periods, and the
+//! intercepts $\omega_0$ and $\lambda_0$ removed by centring the columns of
+//! the problem before solving (the `intercept` arguments). Each is solved by
+//! [`epistat_optim::frank_wolfe`] with penalty $\eta = m \zeta^2$, $m$ the
+//! number of rows ($T_0$ for $\omega$, $N_0$ for $\lambda$), as
+//! `sc.weight.fw` does: at most `max.iter.pre.sparsify = 100` steps from
+//! uniform weights, then weights no larger than a quarter of the largest are
+//! set to zero and the rest rescaled (`sparsify_function`), then at most
+//! `max.iter = 10000` more steps from there. A run stops after step $t \ge 2$
+//! when the objective fell by no more than $\text{min.decrease}^2$. The
+//! estimate is
 //!
-//! ```text
-//! tau_t = mean_tr Y_t - sum_j omega_j Y_jt                 (t = 1..T)
-//! tau   = sum_{t > T0} tau_t / T1 - sum_{t <= T0} lambda_t tau_t,
-//! ```
+//! $$
+//! \begin{aligned}
+//! \hat\tau_t &= \bar Y_{\text{tr},t} - \sum_{j \le N_0} \omega_j Y_{jt}, \qquad t = 1, \dots, T, \cr
+//! \hat\tau &= \frac{1}{T_1} \sum_{t > T_0} \hat\tau_t - \sum_{t \le T_0} \lambda_t \hat\tau_t,
+//! \end{aligned}
+//! $$
 //!
-//! and the effect curve is `tau_{T0+s} - sum_{t <= T0} lambda_t tau_t` for
-//! `s = 1..T1` (`synthdid_effect_curve`); `tau` is its mean.
+//! and the effect curve is $\hat\tau_{T_0+s} - \sum_{t \le T_0} \lambda_t
+//! \hat\tau_t$ for $s = 1, \dots, T_1$ (`synthdid_effect_curve`); $\hat\tau$
+//! is its mean.
 //!
-//! Synthetic control (`sc_estimate`) is the same with `lambda = 0` held
-//! fixed, no intercept in the unit-weight problem and `eta_omega = 1e-6`, so
-//! that `zeta_omega = 1e-6 sigma`. Difference-in-differences (`did_estimate`)
-//! holds `omega = 1/N0` and `lambda = 1/T0`.
+//! Synthetic control (`sc_estimate`) is the same with $\lambda = 0$ held
+//! fixed, no intercept in the unit-weight problem and $\eta_\omega =
+//! 10^{-6}$, so that $\zeta_\omega = 10^{-6} \sigma$. Difference-in-differences
+//! (`did_estimate`) holds $\omega_j = 1/N_0$ and $\lambda_t = 1/T_0$.
 //!
 //! # Covariates
 //!
-//! With `K` time-varying covariates `X_k`, the outcome is replaced by
-//! `Y - sum_k beta_k X_k` (`sc.weight.fw.covariates`). From `beta = 0`, each
-//! iteration takes one Frank-Wolfe step for `lambda` and one for `omega` on
-//! the adjusted collapsed panel, then a gradient step of size `1/t` on `beta`
-//! of the sum of the two objectives, until the sum changes by no more than
-//! `min.decrease^2` either way or `max.iter` iterations. There is no
-//! sparsification in this case. The noise level is that of the unadjusted
-//! outcome.
+//! With $K$ time-varying covariates $X_k$, the outcome is replaced by
+//! $Y - \sum_k \beta_k X_k$ (`sc.weight.fw.covariates`). From $\beta = 0$,
+//! each iteration takes one Frank-Wolfe step for $\lambda$ and one for
+//! $\omega$ on the adjusted collapsed panel, then a gradient step of size
+//! $1/t$ on $\beta$ of the sum of the two objectives, until the sum changes
+//! by no more than $\text{min.decrease}^2$ either way or `max.iter`
+//! iterations. There is no sparsification in this case. The noise level is
+//! that of the unadjusted outcome.
 //!
 //! # Standard errors
 //!
@@ -84,37 +101,41 @@
 //! the unit weights restricted to the units kept and rescaled to sum to one
 //! (`sum_normalize`), as `synthdid`'s `vcov` does \[1\].
 //!
-//! - Placebo (Algorithm 4 of \[1\]): permute the controls, call the last `N1`
-//!   of them treated and refit on the controls alone. Needs `N0 > N1`.
-//! - Bootstrap (Algorithm 2): draw `N` units with replacement, sorted, and
+//! - Placebo (Algorithm 4 of \[1\]): permute the controls, call the last
+//!   $N_1$ of them treated and refit on the controls alone. Needs
+//!   $N_0 > N_1$.
+//! - Bootstrap (Algorithm 2): draw $N$ units with replacement, sorted, and
 //!   refit; a draw with no control or no treated unit is drawn again.
 //!   Undefined with one treated unit.
 //! - Jackknife (Algorithm 3): leave out each unit in turn with the weights
 //!   held fixed, the unit weights rescaled. Undefined with one treated unit
 //!   or a single control with positive weight.
 //!
-//! With replicate estimates `u_1..u_B`, the placebo and bootstrap variance is
-//! `((B - 1)/B) var(u)` and the jackknife variance `((n - 1)/n) sum (u_i -
-//! mean u)^2`. The same formulas over the effect curves give a standard error
-//! for each post period. Without covariates the jackknife is computed in
-//! closed form: with `h_j = sum_t c_t Y_jt` for the contrast `c = (-lambda,
-//! 1/T1)`, `tau = mean_tr h - sum_j omega_j h_j`, so leaving out a control
-//! `i` gives `mean_tr h - (sum_j omega_j h_j - omega_i h_i) / (1 - omega_i)`
-//! and leaving out a treated unit drops it from the mean, `O(N T)` in all.
-//! With covariates each leave-one-out refits `beta` with the weights fixed,
-//! as `synthdid` does.
+//! With replicate estimates $u_1, \dots, u_B$, the placebo and bootstrap
+//! variance is $\frac{B - 1}{B} \operatorname{Var}(u)$, with
+//! $\operatorname{Var}$ the sample variance (divisor $B - 1$) over the finite
+//! replicates, and the jackknife variance over the $n$ leave-one-out
+//! estimates is $\frac{n - 1}{n} \sum_{i=1}^{n} (u_i - \bar u)^2$. The same
+//! formulas over the effect curves give a standard error for each post
+//! period. Without covariates the jackknife is computed in closed form: with
+//! $h_j = \sum_t c_t Y_{jt}$ for the contrast $c = (-\lambda, 1/T_1)$,
+//! $\hat\tau = \bar h_{\text{tr}} - \sum_j \omega_j h_j$, so leaving out a
+//! control $i$ gives $\bar h_{\text{tr}} - (\sum_j \omega_j h_j - \omega_i
+//! h_i) / (1 - \omega_i)$ and leaving out a treated unit drops it from the
+//! mean, $O(N T)$ in all. With covariates each leave-one-out refits $\beta$
+//! with the weights fixed, as `synthdid` does.
 //!
 //! The jackknife also gives an influence value for each unit,
-//! `psi_i = sqrt(n (n - 1)) (mean u - u_i)`, under
+//! $\psi_i = \sqrt{n (n - 1)} \thinspace (\bar u - u_i)$, under
 //! [`ClusterRule::NoSmallSample`](epistat_inference::ClusterRule), so that
 //! [`Influence::variance`] without clusters is the jackknife variance. With
 //! clusters it is the linearised cluster jackknife; on a panel with
 //! clusters, [`SynthVariance::Jackknife`] leaves out whole clusters instead,
-//! with `n` the number of clusters, and gives no influence values.
+//! with $n$ the number of clusters, and gives no influence values.
 //!
 //! Random draws come from [`epistat_rng::Stream`], replicate `r` seeded with
 //! [`epistat_rng::replicate_seed`]`(seed, r)`: a placebo draw is a
-//! Fisher-Yates shuffle of the controls and a bootstrap draw `N` calls of
+//! Fisher-Yates shuffle of the controls and a bootstrap draw $N$ calls of
 //! `below(N)`, repeated within the same stream until it holds a control and a
 //! treated unit. Replicates run in parallel and their results are combined in
 //! replicate order, so they do not depend on the number of threads. The draws
@@ -126,18 +147,18 @@
 //!
 //! `synthdid` takes one adoption date. For several, the estimate is formed
 //! cohort by cohort, as in the appendix of \[1\] and in Stata's `sdid` \[4\]:
-//! for each adoption period `a`, the units first treated at `a` against the
-//! never-treated units over all periods, with `T0 = a` pre-periods, each with
-//! its own noise level and penalties. The aggregate weights cohort `a` by its
-//! number of treated cells, `N_a (T - a)`:
+//! for each adoption period $a$, the units first treated at $a$ against the
+//! never-treated units over all periods, with $T_0 = a$ pre-periods, each with
+//! its own noise level and penalties. The aggregate weights cohort $a$ by its
+//! number of treated cells, $N_a (T - a)$:
 //!
-//! ```text
-//! tau = sum_a N_a (T - a) tau_a / sum_a N_a (T - a),
-//! ```
+//! $$
+//! \hat\tau = \frac{\sum_a N_a (T - a) \thinspace \hat\tau_a}{\sum_a N_a (T - a)},
+//! $$
 //!
-//! and the effect at event time `e` (periods since adoption) is the mean of
-//! the cohorts' effect curves at `e`, weighted by `N_a`, over the cohorts
-//! observed `e` periods after adoption. The standard errors replay the whole
+//! and the effect at event time $e$ (periods since adoption) is the mean of
+//! the cohorts' effect curves at $e$, weighted by $N_a$, over the cohorts
+//! observed $e$ periods after adoption. The standard errors replay the whole
 //! procedure: the jackknife leaves a unit out of every cohort it belongs to
 //! (undefined when a cohort has a single treated unit), the bootstrap draws
 //! units from the whole panel and drops cohorts that the draw leaves without
@@ -210,7 +231,7 @@ pub enum SynthWeights {
     Start(Vec<f64>),
     /// Held at these weights.
     Fixed(Vec<f64>),
-    /// Held at uniform weights, `1/N0` or `1/T0`.
+    /// Held at uniform weights, $1/N_0$ or $1/T_0$.
     FixedUniform,
     /// Held at zero, as the time weights of synthetic control.
     FixedZero,
@@ -245,8 +266,8 @@ pub enum SynthDraws {
     /// `synthdid` uses 200 replicates.
     Seeded(Bootstrap),
     /// The draws themselves, 0-based: for the placebo a permutation of the
-    /// controls' positions `0..N0` among the never-treated units, for the
-    /// bootstrap `N` positions among all units, with repeats, in the order
+    /// controls' positions $0, \dots, N_0 - 1$ among the never-treated units, for the
+    /// bootstrap $N$ positions among all units, with repeats, in the order
     /// drawn. Positions count units in increasing code.
     Given(Vec<Vec<usize>>),
 }
@@ -304,15 +325,16 @@ panel_spec! {
             /// `noise.level`; unset, the standard deviation of the controls'
             /// first differences before adoption.
             noise_level / get_noise_level: f64, r "noise.level";
-            /// `eta.omega`; unset, `(N1 T1)^(1/4)`.
+            /// `eta.omega`; unset, $(N_1 T_1)^{1/4}$.
             eta_omega / get_eta_omega: f64, r "eta.omega";
-            /// `zeta.omega`; unset, `eta_omega * noise_level`.
+            /// `zeta.omega`; unset, $\eta_\omega \sigma$, with $\sigma$ the
+            /// noise level.
             zeta_omega / get_zeta_omega: f64, r "zeta.omega";
-            /// `zeta.lambda`; unset, `eta_lambda * noise_level`.
+            /// `zeta.lambda`; unset, $\eta_\lambda \sigma$.
             zeta_lambda / get_zeta_lambda: f64, r "zeta.lambda";
             /// The tolerance of the Frank-Wolfe runs, `min.decrease`: a run
             /// stops when the objective falls by less than its square.
-            /// Unset, `1e-5 * noise_level`.
+            /// Unset, $10^{-5} \sigma$.
             tolerance / get_tolerance: f64, r "min.decrease";
         }
         weights: none;
@@ -321,7 +343,7 @@ panel_spec! {
 
 impl SynthDid {
     /// `sc_estimate`: time weights fixed at zero, no intercept in the unit
-    /// weights, `eta_omega = 1e-6`.
+    /// weights, $\eta_\omega = 10^{-6}$.
     #[must_use]
     pub fn synthetic_control() -> Self {
         Self::new()
@@ -452,7 +474,7 @@ pub struct SynthFit {
     /// The objective after each step of the last runs.
     pub trace: SynthTrace,
     /// `false` when a last run stopped at `max_iterations` with the
-    /// objective still falling by more than `min_decrease^2`. `synthdid`
+    /// objective still falling by more than $\text{min.decrease}^2$. `synthdid`
     /// reports nothing in that case.
     pub converged: bool,
 }

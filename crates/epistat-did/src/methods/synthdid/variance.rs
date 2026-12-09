@@ -36,8 +36,8 @@ pub(crate) struct CohortValue {
     pub curve: Vec<f64>,
 }
 
-/// The aggregate over cohorts: weights `N_a T1_a` for the estimate, and `N_a`
-/// over the cohorts observed at each event time for the curve, each
+/// The aggregate over cohorts: weights $N_a T_{1,a}$ for the estimate, and
+/// $N_a$ over the cohorts observed at each event time for the curve, each
 /// normalised before it multiplies, so that one cohort is returned unchanged.
 /// The curve is as long as the longest cohort's; event times no cohort
 /// reaches are NaN.
@@ -189,8 +189,9 @@ impl Plan<'_> {
     }
 }
 
-/// `sqrt((B - 1)/B) sd(u)`, the standard error of the placebo and the
-/// bootstrap, over the finite values.
+/// $\sqrt{(B - 1)/B} \thinspace \operatorname{sd}(u)$, the standard error of
+/// the placebo and the bootstrap, over the $B$ finite values, with
+/// $\operatorname{sd}$ the sample standard deviation (divisor $B - 1$).
 fn replicate_se(values: impl Iterator<Item = f64> + Clone) -> Option<f64> {
     let finite = values.filter(|v| v.is_finite());
     let b = finite.clone().count();
@@ -203,7 +204,8 @@ fn replicate_se(values: impl Iterator<Item = f64> + Clone) -> Option<f64> {
     Some(((b - 1) as f64 / b as f64).sqrt() * var.sqrt())
 }
 
-/// `sqrt(((n - 1)/n) (n - 1) var(u))`, the jackknife standard error.
+/// $\sqrt{\frac{n - 1}{n} \sum_{i=1}^{n} (u_i - \bar u)^2}$, the jackknife
+/// standard error.
 fn jackknife_se(values: &[f64]) -> Option<f64> {
     let n = values.len();
     if n < 2 {
@@ -359,8 +361,8 @@ fn bootstrap(plan: &Plan<'_>, draws: Draws<'_>) -> Result<Variance, Error> {
     ))
 }
 
-/// Per cohort, `h_j = sum_t c_t Y_jt` and the curve terms `Y_j,T0+s -
-/// sum_t lambda_t Y_jt` of every unit of the panel, for the closed-form
+/// Per cohort, $h_j = \sum_t c_t Y_{jt}$ and the curve terms
+/// $Y_{j,T_0+s} - \sum_{t \le T_0} \lambda_t Y_{jt}$ of every unit of the panel, for the closed-form
 /// jackknife.
 struct Contrasts {
     h: Vec<f64>,
