@@ -528,7 +528,7 @@ impl AgeLimit {
 /// across the trials.
 ///
 /// The two designs have different defaults. Risk-set matching of a cohort
-/// to its comparators, [`RiskSet`](crate::RiskSet), draws each control
+/// to its comparators, [`RiskSet`], draws each control
 /// [`Once`](Self::Once), so the matched comparison cohort has no person
 /// twice and its persons are independent. Sequential trials draw with
 /// [`Replace`](Self::Replace), as the design of Danaei et al. does: a
