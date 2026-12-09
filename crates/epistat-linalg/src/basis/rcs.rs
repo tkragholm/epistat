@@ -2,49 +2,58 @@
 //!
 //! # Algorithm
 //!
-//! For knots `t_1 < ... < t_k` (`k >= 3`) the nonlinear function `j = 1, ...,
-//! k - 2` is, with `(a)_+ = max(a, 0)` \[1, 2\],
+//! For knots $t_1 \lt \dots \lt t_k$, $k \ge 3$, the nonlinear function
+//! $j = 1, \dots, k - 2$ is, with $(a)_ + = \max(a, 0)$ \[1, 2\],
 //!
-//! ```text
-//! C_j(x) = [ (x - t_j)_+^3
-//!            - (x - t_{k-1})_+^3 (t_k - t_j) / (t_k - t_{k-1})
-//!            + (x - t_k)_+^3     (t_{k-1} - t_j) / (t_k - t_{k-1}) ] / D
-//! C_j'(x) = 3 [ (x - t_j)_+^2 - (x - t_{k-1})_+^2 a_j + (x - t_k)_+^2 b_j ] / D
-//! ```
+//! $$
+//! \begin{aligned}
+//! C_j(x) &= \frac{1}{D} \Bigl[ (x - t_j)_ +^3 - a_j (x - t_{k-1})_ +^3 + b_j (x - t_k)_ +^3 \Bigr], \cr
+//! C_j^{\prime}(x) &= \frac{3}{D} \Bigl[ (x - t_j)_ +^2 - a_j (x - t_{k-1})_ +^2 + b_j (x - t_k)_ +^2 \Bigr],
+//! \end{aligned}
+//! $$
 //!
-//! with `a_j = (t_k - t_j) / (t_k - t_{k-1})` and
-//! `b_j = (t_{k-1} - t_j) / (t_k - t_{k-1})`. The function is 0 for
-//! `x <= t_1`, a cubic with continuous first and second derivatives at every
-//! knot, and linear for `x >= t_k`, because the cubic and quadratic terms
-//! cancel there. The scale `D` is `(t_k - t_1)^2` ([`RcsScale::Range`], the
-//! default of `rms::rcs` and `Hmisc::rcspline.eval(norm = 2)`), `(t_k -
-//! t_{k-1})^3` ([`RcsScale::LastGap`], `norm = 1`) or 1 ([`RcsScale::Raw`],
-//! `norm = 0`). The optional linear function is `x` itself, unscaled, and comes
-//! first, as `inclx = TRUE` puts it.
+//! with
+//!
+//! $$
+//! a_j = \frac{t_k - t_j}{t_k - t_{k-1}}, \qquad b_j = \frac{t_{k-1} - t_j}{t_k - t_{k-1}}.
+//! $$
+//!
+//! The function is 0 for $x \le t_1$, a cubic with continuous first and
+//! second derivatives at every knot, and linear for $x \ge t_k$, because the
+//! cubic and quadratic terms cancel there. The scale $D$ is $(t_k - t_1)^2$
+//! ([`RcsScale::Range`], the default of `rms::rcs` and
+//! `Hmisc::rcspline.eval(norm = 2)`), $(t_k - t_{k-1})^3$
+//! ([`RcsScale::LastGap`], `norm = 1`) or 1 ([`RcsScale::Raw`], `norm = 0`).
+//! The optional linear function is $x$ itself, unscaled, and comes first, as
+//! `inclx = TRUE` puts it.
 //!
 //! # Conditioning
 //!
-//! Beyond the last knot the three cubes are each of order `(x - t_1)^3` while
+//! Beyond the last knot the three cubes are each of order $(x - t_1)^3$ while
 //! their sum is linear, so the direct form loses about two digits for every
-//! factor 10 of `(x - t_1) / (t_k - t_{k-1})`. With `u = x - t_k`, `d = t_k -
-//! t_{k-1}` and `e_j = t_k - t_j` the sum expands to
+//! factor 10 of $(x - t_1) / (t_k - t_{k-1})$. With $u = x - t_k$,
+//! $d = t_k - t_{k-1}$ and $e_j = t_k - t_j$ the sum expands, for
+//! $x \ge t_k$, to
 //!
-//! ```text
-//! D C_j(x) = e_j (e_j - d) (3 u + e_j + d),         x >= t_k
-//! D C_j'(x) = 3 e_j (e_j - d),                      x >= t_k
-//! ```
+//! $$
+//! \begin{aligned}
+//! D \thinspace C_j(x) &= e_j (e_j - d) (3 u + e_j + d), \cr
+//! D \thinspace C_j^{\prime}(x) &= 3 e_j (e_j - d),
+//! \end{aligned}
+//! $$
 //!
-//! in which the `u^3` and `u^2` terms have cancelled exactly, and this form is
-//! used for `x >= t_k`. Inside the knots the direct form has terms no larger
-//! than `(t_k - t_1)^3`, so its absolute error is a few times
-//! `eps (t_k - t_1)` after scaling by [`RcsScale::Range`]. R evaluates the direct form
+//! in which the $u^3$ and $u^2$ terms have cancelled exactly, and this form is
+//! used for $x \ge t_k$. Inside the knots the direct form has terms no larger
+//! than $(t_k - t_1)^3$, so its absolute error is a few times
+//! $\epsilon \thinspace (t_k - t_1)$, $\epsilon$ the machine epsilon, after
+//! scaling by [`RcsScale::Range`]. R evaluates the direct form
 //! everywhere, so beyond the last knot R's values carry the larger error and
 //! agree with these to that error only.
 //!
 //! # Prediction
 //!
 //! The basis stores its knots and evaluates a new value with them, never with
-//! quantiles of the new data. A value outside `[t_1, t_k]` is extrapolated
+//! quantiles of the new data. A value outside $[t_1, t_k]$ is extrapolated
 //! linearly, which is a modelling assumption. [`RestrictedCubic::count_outside`]
 //! counts such values.
 //!
@@ -66,15 +75,15 @@ use crate::Error;
 pub enum RcsScale {
     /// Not scaled (`norm = 0`).
     Raw,
-    /// Divided by `(t_k - t_{k-1})^3` (`norm = 1`).
+    /// Divided by $(t_k - t_{k-1})^3$ (`norm = 1`).
     LastGap,
-    /// Divided by `(t_k - t_1)^2` (`norm = 2`), which keeps the functions of
+    /// Divided by $(t_k - t_1)^2$ (`norm = 2`), which keeps the functions of
     /// the order of the covariate.
     Range,
 }
 
-/// Harrell's restricted cubic spline basis: the `k - 2` nonlinear functions
-/// of `k` knots, preceded by the linear function when asked.
+/// Harrell's restricted cubic spline basis: the $k - 2$ nonlinear functions
+/// of $k$ knots, preceded by the linear function when asked.
 #[derive(Clone, Debug, PartialEq)]
 pub struct RestrictedCubic {
     knots: Vec<f64>,
