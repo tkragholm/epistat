@@ -817,7 +817,7 @@ fn fit_model(sample: &MatchedSample, spec: &EffectSpec) -> Result<ModelFit, Erro
                 .accept_separation(),
         );
     let data = GlmData::builder(x.as_ref(), &sample.outcome)
-        .case_weights(CaseWeights::new(&sample.weight)?)
+        .weights(CaseWeights::new(&sample.weight)?)
         .build()?;
     let fit = glm.fit_data(&data).map_err(FitError::into_error)?;
     let separated = epistat_core::Fitted::diagnostics(&fit)

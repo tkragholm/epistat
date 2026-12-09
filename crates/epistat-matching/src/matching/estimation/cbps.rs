@@ -113,7 +113,6 @@ pub(super) fn fit_cbps(
     };
     let fit = Cbps::new(estimand)
         .identification(identification)
-        .two_step(true)
         .start(TwoStepStart::Package)
         .tolerance(config.gradient_tolerance)
         .max_iterations(config.max_iter)
@@ -152,7 +151,7 @@ pub(super) fn fit_cbps(
         linear_predictor,
         probabilities: fit.propensity.clone(),
         converged: true,
-        iterations: fit.weights.iterations(),
+        iterations: fit.iterations(),
         aliased_columns,
         separated: Vec::new(),
         lambda: None,

@@ -26,7 +26,7 @@ fn view<'a>(
 ) -> Result<GlmData<'a>, Error> {
     let mut builder = GlmData::builder(design, y);
     if let Some(weights) = weights {
-        builder = builder.case_weights(CaseWeights::new(weights)?);
+        builder = builder.weights(CaseWeights::new(weights)?);
     }
     if let Some(start) = start {
         builder = builder.start(start);
