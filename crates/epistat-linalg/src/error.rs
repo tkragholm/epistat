@@ -1,32 +1,36 @@
 //! The one error of the crate.
 
-use epistat_core::{Classify, ErrorKind, InputError};
+use epistat_core::{Classify, Concept, InputError};
 
 /// Why a solve, a product over a design, or a basis refused its input or
 /// failed.
+///
+/// Each variant's documentation starts with its [`Concept`], the code
+/// [`Classify::code`] returns.
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
 pub enum Error {
-    /// The input cannot be used: a matrix that is not square, a right-hand
-    /// side, weight or group column of the wrong length, a weight that is
-    /// negative or not finite, a knot that is not finite or out of order.
+    /// The code of the wrapped error: the input cannot be used, such as a
+    /// matrix that is not square, a right-hand side, weight or group column
+    /// of the wrong length, a weight that is negative or not finite, a knot
+    /// that is not finite or out of order.
     #[error(transparent)]
     Input(#[from] InputError),
-    /// `linalg.singular`: no attempted factorisation gave a finite solution:
-    /// the matrix is singular to working precision or is not positive definite
-    /// for a Cholesky-only sequence. A ridge, a sequence with a pivoting method
-    /// or dropping a collinear column may help.
+    /// `fit.singular`: no attempted factorisation gave a finite solution:
+    /// the matrix is singular to working precision or is not positive
+    /// definite for a Cholesky-only sequence. A ridge, a sequence with a
+    /// pivoting method or dropping a collinear column may help.
     #[error(
         "no factorisation gave a finite solution: the matrix is singular to working precision; \
          drop a collinear column, add a ridge, or try a pivoting method"
     )]
     Singular,
-    /// `linalg.no_attempts`: a solve was given no attempts to try.
+    /// `input.empty`: a solve was given no attempts to try.
     #[error("no factorisation to attempt: the list of attempts is empty")]
     NoAttempts,
-    /// `linalg.ill_conditioned`: the solution was found, but the reciprocal
-    /// condition number of the matrix is below the limit asked for, so it has
-    /// lost the digits the limit demands.
+    /// `fit.singular`: the solution was found, but the reciprocal condition
+    /// number of the matrix is below the limit asked for, so it has lost the
+    /// digits the limit demands.
     #[error(
         "the matrix is ill conditioned: reciprocal condition number {rcond:e} is below {limit:e}"
     )]
@@ -36,54 +40,41 @@ pub enum Error {
         /// The smallest reciprocal condition number accepted.
         limit: f64,
     },
-    /// `linalg.boundary`: the boundary knots are not finite, or the lower is
+    /// `input.domain`: the boundary knots are not finite, or the lower is
     /// not below the upper.
     #[error("the boundary knots must be finite with lower below upper")]
     Boundary,
-    /// `linalg.outside_boundary`: an internal knot is not strictly inside the
-    /// boundary.
+    /// `input.domain`: an internal knot is not strictly inside the boundary.
     #[error("the internal knots must lie strictly inside the boundary")]
     OutsideBoundary,
-    /// `linalg.too_few_knots`: fewer than three knots were given for a
-    /// restricted cubic spline, or fewer were asked for.
+    /// `input.domain`: fewer than three knots were given for a restricted
+    /// cubic spline, or fewer were asked for.
     #[error("a restricted cubic spline needs at least three knots")]
     TooFewKnots,
-    /// `linalg.too_few_observations`: the sample has too few values to place
-    /// knots.
+    /// `input.domain`: the sample has too few values to place knots.
     #[error("too few observations to place the knots")]
     TooFewObservations,
-    /// `linalg.too_few_distinct`: fewer than three distinct knots can be
-    /// placed.
+    /// `input.domain`: fewer than three distinct knots can be placed.
     #[error("fewer than three distinct knots can be placed")]
     TooFewDistinct,
 }
 
 impl Classify for Error {
-    fn kind(&self) -> ErrorKind {
+    fn code(&self) -> Concept {
         match self {
-            Self::Input(error) => error.kind(),
-            Self::Singular | Self::IllConditioned { .. } => ErrorKind::Numerical,
-            Self::NoAttempts
-            | Self::Boundary
+            Self::Input(error) => error.code(),
+            Self::Singular | Self::IllConditioned { .. } => Concept::Singular,
+            Self::NoAttempts => Concept::Empty,
+            Self::Boundary
             | Self::OutsideBoundary
             | Self::TooFewKnots
             | Self::TooFewObservations
-            | Self::TooFewDistinct => ErrorKind::Input,
+            | Self::TooFewDistinct => Concept::Domain,
         }
     }
 
-    fn code(&self) -> &'static str {
-        match self {
-            Self::Input(error) => error.code(),
-            Self::Singular => "linalg.singular",
-            Self::NoAttempts => "linalg.no_attempts",
-            Self::IllConditioned { .. } => "linalg.ill_conditioned",
-            Self::Boundary => "linalg.boundary",
-            Self::OutsideBoundary => "linalg.outside_boundary",
-            Self::TooFewKnots => "linalg.too_few_knots",
-            Self::TooFewObservations => "linalg.too_few_observations",
-            Self::TooFewDistinct => "linalg.too_few_distinct",
-        }
+    fn origin(&self) -> &'static str {
+        "epistat-linalg"
     }
 }
 

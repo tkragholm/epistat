@@ -103,7 +103,7 @@ use faer::linalg::solvers::{FullPivLu, Lblt, PartialPivLu};
 use faer::prelude::*;
 use faer::{Conj, Par, Side, Spec};
 
-use epistat_core::{Extensible, InputError};
+use epistat_core::InputError;
 
 use crate::error::check_length;
 use crate::{Error, is_finite};
@@ -209,15 +209,25 @@ pub struct Solution {
     pub rcond: f64,
 }
 
-/// Limits on a solution that [`solve_with`] checks.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct SolveOptions {
-    /// The largest condition number accepted, `1 / rcond`. `None`, the
-    /// default, accepts any finite solution. `Some(1.0 / f64::EPSILON)` is
-    /// the rule of R's `solve`.
-    pub max_condition: Option<f64>,
-    #[doc(hidden)]
-    pub _extensible: Extensible,
+epistat_core::spec! {
+    /// Limits on a solution that [`solve_with`] checks.
+    ///
+    /// ```
+    /// use epistat_linalg::SolveOptions;
+    ///
+    /// // The rule of R's `solve`.
+    /// let options = SolveOptions::new().max_condition(1.0 / f64::EPSILON);
+    /// assert_eq!(options.get_max_condition(), Some(&(1.0 / f64::EPSILON)));
+    /// ```
+    #[derive(Clone, Copy, Debug, Default, PartialEq)]
+    pub struct SolveOptions {
+        maybe {
+            /// The largest condition number accepted, `1 / rcond`. Unset, it
+            /// accepts any finite solution. `1.0 / f64::EPSILON` is the rule
+            /// of R's `solve`.
+            max_condition / get_max_condition: f64, r _;
+        }
+    }
 }
 
 /// Solves `a x = b`, trying each attempt in turn until one factorises `a`

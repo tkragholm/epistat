@@ -34,7 +34,7 @@
 //!
 //! R's `solve` refuses a matrix whose reciprocal condition number is below
 //! machine epsilon. [`solve_with`] does the same with
-//! `SolveOptions { max_condition: Some(1.0 / f64::EPSILON) }`.
+//! `SolveOptions::new().max_condition(1.0 / f64::EPSILON)`.
 //!
 //! [`Mat`], [`MatRef`] and [`Col`] are faer's matrix and column types,
 //! re-exported so that a crate that takes or returns them need not depend on
@@ -57,8 +57,8 @@
 //!   in blocks of [`ROW_BLOCK`] rows and added in block order.
 //! - [`cholesky`] holds the lower Cholesky factor with a caller-chosen pivot
 //!   rule, entry by entry or in place by tiles, with the same bits.
-//! - [`design`] builds a design from columns, finds linearly independent
-//!   columns and selects rows and columns.
+//! - [`design`] finds linearly independent columns and selects rows and
+//!   columns.
 //! - [`small`] holds the triangular solves, inverse, log determinant and
 //!   quadratic form of a small positive definite matrix on a row-major slice,
 //!   in a fixed order of operations.
@@ -116,7 +116,8 @@
 //! # Errors
 //!
 //! Every fallible function returns [`Error`], whose `Input` variant carries
-//! epistat-core's `InputError`.
+//! epistat-core's `InputError`. Its [`Classify::code`] is one of core's
+//! [`Concept`]s, and its origin is `"epistat-linalg"`.
 #![warn(missing_docs)]
 
 pub mod basis;
@@ -144,23 +145,7 @@ pub use faer::{Accum, Col, Mat, MatMut, MatRef, Par, Side, get_global_parallelis
 
 // Types of other crates that the public signatures name, so that a caller
 // needs no second dependency, and no second version of one, to use them.
-pub use epistat_core::{Classify, ErrorKind, InputError};
-
-/// The error of the products over a design under its name in 0.3.
-#[doc(hidden)]
-#[deprecated(
-    since = "0.4.0",
-    note = "use `epistat_linalg::Error`; removed in 0.5.0"
-)]
-pub type DesignError = Error;
-
-/// The error of the solves under its name in 0.3.
-#[doc(hidden)]
-#[deprecated(
-    since = "0.4.0",
-    note = "use `epistat_linalg::Error`; removed in 0.5.0"
-)]
-pub type SolveError = Error;
+pub use epistat_core::{Classify, Concept, ErrorKind, InputError};
 
 /// Whether every entry of `matrix` is finite.
 #[must_use]
