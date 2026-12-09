@@ -50,8 +50,9 @@ pub(crate) fn column_slices<'a>(x: MatRef<'a, f64>, copy: &'a [f64]) -> Vec<&'a 
     copy.chunks_exact(n).collect()
 }
 
-/// `η_i = Σ_j x_ij β_j + o_i` with each row's terms added in column order from
-/// negative zero, so every `η_i` has the bits of a sum taken row by row. The
+/// $\eta_i = \sum_j x_{ij} \beta_j + o_i$ with each row's terms added in column
+/// order from negative zero, so every $\eta_i$ has the bits of a sum taken row
+/// by row. The
 /// design is read a column at a time, a tile of rows after another.
 pub(crate) fn linear_predictor(columns: &[&[f64]], beta: &[f64], offset: &[f64]) -> Vec<f64> {
     let mut eta = vec![0.0; offset.len()];

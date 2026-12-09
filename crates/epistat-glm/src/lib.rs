@@ -65,7 +65,7 @@
 //! [`multinom`] fits the multinomial logit, the model of the generalised
 //! propensity score, as `nnet::multinom()` does.
 //!
-//! [`negbin`] fits the negative binomial model with `θ` estimated by maximum
+//! [`negbin`] fits the negative binomial model with $\theta$ estimated by maximum
 //! likelihood as `MASS::glm.nb` does. [`robust`] gives sandwich covariances of a
 //! fit, its score contributions, bread and influence functions, and risk ratios
 //! and differences by modified Poisson regression. [`response`] gives inverse

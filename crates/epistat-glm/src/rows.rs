@@ -18,14 +18,18 @@
 //! for every row is formed again from the coefficients each time it is
 //! needed, by the same operations in the same order:
 //!
-//! ```text
-//! eta = x'b            each row's terms added in column order from -0, then + 0
-//! z   = eta - 0 + (y - mu) / mu'(eta)
-//! W   = w mu'(eta)^2 / V(mu)
-//! ```
+//! $$
+//! \begin{aligned}
+//! \eta &= x^\top \beta \cr
+//! z &= \eta - 0 + (y - \mu) / \mu^{\prime}(\eta) \cr
+//! W &= w \mu^{\prime}(\eta)^2 / V(\mu)
+//! \end{aligned}
+//! $$
 //!
-//! with `eta` at the start the link of the family's starting mean. The sums
-//! over rows are taken in the order of `Glm::fit`: `X'WX` and `X'Wz` as terms
+//! with the terms of $\eta$ added in column order from $-0$ and then $+0$
+//! added, and with $\eta$ at the start the link of the family's starting mean.
+//! The sums over rows are taken in the order of `Glm::fit`: $X^\top W X$ and
+//! $X^\top W z$ as terms
 //! of blocks of [`ROW_BLOCK`] rows added in block order with [`BlockSum`],
 //! which is how `epistat_linalg` forms them over a whole design, and the
 //! deviance, the Pearson sum, the inner products and norms of the test for
@@ -41,13 +45,13 @@
 //! forms the rows once, at the new coefficients, for the deviance and the
 //! products of the next iteration together, and again when a step is halved.
 //! The test for aliased columns at the first iteration reads the Gram matrix
-//! `X'WX` at the starting means, which that iteration forms anyway, and
+//! $X^\top W X$ at the starting means, which that iteration forms anyway, and
 //! settles every column whose decision its error bound makes clear, as
 //! [`Glm::fit`] does (see the [`fit`](crate::fit) module). Up to a column it
 //! does not settle, which is every aliased column, the decisions come from
 //! modified Gram-Schmidt with a second pass, whose inner products depend on
-//! each other in turn, so it forms the rows about `m^2` times for the first
-//! `m` columns, the norm left in one column together with the first inner
+//! each other in turn, so it forms the rows about $m^2$ times for the first
+//! $m$ columns, the norm left in one column together with the first inner
 //! product of the next. When a column is aliased the first iteration forms
 //! the products again over the columns kept, as `Glm::fit` forms its normal
 //! equations on the reduced design.
@@ -240,7 +244,8 @@ impl RowsFit {
         self.dispersion
     }
 
-    /// `dispersion * (X'WX + ridge)^-1`, `p x p`, as
+    /// $\phi (X^\top W X + R)^{-1}$, $p \times p$, with $\phi$ the dispersion
+    /// and $R$ the ridge, as
     /// [`GlmFit::covariance`](crate::GlmFit::covariance).
     #[must_use]
     pub const fn covariance(&self) -> &Covariance {
@@ -344,7 +349,7 @@ impl Glm {
         }
     }
 
-    /// The terms of `X'WX` and `X'Wz` of a block over the `columns` of the
+    /// The terms of $X^\top W X$ and $X^\top W z$ of a block over the `columns` of the
     /// design, from the working weights and products `at` of its rows, and
     /// the first row whose working weight is negative or not finite.
     fn products(b: &Filled, at: &BlockAt, columns: &[usize]) -> Products {
@@ -617,7 +622,7 @@ impl Glm {
         })
     }
 
-    /// `X'WX` and `X'Wz` at `source` over `columns`.
+    /// $X^\top W X$ and $X^\top W z$ at `source` over `columns`.
     fn summed(&self, rows: &dyn Rows, source: &Source, columns: &[usize]) -> Summed {
         let (n, q) = (rows.n_rows(), columns.len());
         let mut gram = BlockSum::new(n, q, q);
@@ -707,7 +712,7 @@ struct AtSource {
     products: Option<Summed>,
 }
 
-/// The first `limit` of the columns of `sqrt(W) X` at the starting means that
+/// The first `limit` of the columns of $\sqrt{W} X$ at the starting means that
 /// `Glm::fit` keeps, by its modified Gram-Schmidt with a second pass, in
 /// column order.
 ///

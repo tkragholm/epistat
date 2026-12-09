@@ -461,8 +461,8 @@ impl core::fmt::Display for GeeFit {
     }
 }
 
-/// The coefficients of the negative binomial fit's `β`, those of its final
-/// [`GlmFit`] with `θ` held, as `summary(glm.nb)`; AIC counts `θ` as
+/// The coefficients of the negative binomial fit's $\beta$, those of its final
+/// [`GlmFit`] with $\theta$ held, as `summary(glm.nb)`; AIC counts $\theta$ as
 /// `glm.nb` does.
 impl Tidy for NegBinFit {
     fn coefficients(&self, level: Level, variance: VarianceKind) -> Result<Coefficients, Error> {

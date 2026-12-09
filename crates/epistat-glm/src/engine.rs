@@ -103,7 +103,7 @@ pub fn compare(
 /// `outcome`, with the prior weights `weights` of the model tested; see the
 /// [module](crate::park). The specification's columns are not read.
 ///
-/// `Ok(None)` when fewer than three rows qualify or `ln μ` does not vary
+/// `Ok(None)` when fewer than three rows qualify or $\log \mu$ does not vary
 /// among them, which leave the slope undefined.
 ///
 /// # Errors
@@ -123,7 +123,7 @@ pub fn modified_park_test(
 /// against `outcome`; see the [module](crate::park). The specification's
 /// columns are not read.
 ///
-/// `Ok(None)` when fewer than three rows qualify or `ln μ` does not vary.
+/// `Ok(None)` when fewer than three rows qualify or $\log \mu$ does not vary.
 ///
 /// # Errors
 ///

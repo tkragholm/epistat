@@ -1,8 +1,9 @@
 //! The values of IRLS at a block of rows' linear predictors, in one pass.
 //!
 //! At each set of coefficients a fit needs, for every row, the mean and the
-//! slope `μ'(η)`, the deviance term, whether the mean is valid, and the
-//! working weight `W` and product `W z` that the next normal equations use.
+//! slope $\mu^{\prime}(\eta)$, the deviance term, whether the mean is valid,
+//! and the working weight $W$ and product $W z$ that the next normal equations
+//! use.
 //! [`rows_at`] forms all of them in one pass over a block of rows, with the
 //! family and the link matched once per block rather than once per row, so
 //! [`Glm::fit`](crate::Glm::fit) and [`Glm::fit_rows`](crate::Glm::fit_rows)
@@ -59,10 +60,11 @@ impl Summary {
     }
 }
 
-/// The mean, the deviance term, the working weight `W = w μ'(η)² / V(μ)` and
-/// the product `W z` with the working response `z = η - o + (y - μ) / μ'(η)`
-/// of every row of a block, with `W = W z = 0` for a row whose prior weight is
-/// not positive or whose slope is 0.
+/// The mean, the deviance term, the working weight
+/// $W = w \mu^{\prime}(\eta)^2 / V(\mu)$ and the product $W z$ with the working
+/// response $z = \eta - o + (y - \mu) / \mu^{\prime}(\eta)$ of every row of a
+/// block, with $W = W z = 0$ for a row whose prior weight is not positive or
+/// whose slope is 0.
 pub(crate) fn rows_at(family: Family, link: Link, inputs: Inputs<'_>, out: Outputs<'_>) -> Summary {
     // The common pairs get a loop of their own, in which the family's and the
     // link's operations are fixed.
