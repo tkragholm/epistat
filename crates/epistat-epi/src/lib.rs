@@ -18,7 +18,8 @@
 //! | [`exact_logistic`] | exact conditional logistic regression: conditional and median unbiased estimates, exact intervals, sufficient statistic, probability and score tests | Stata `exlogistic`, `survival::clogit(method = "exact")` |
 //! | [`tables`] | the 2 x 2 table and the person-time table every measure starts from | |
 //! | [`crude`] | the crude risks, risk difference and risk ratio of two groups from one record per person | `stats::prop.test`, `epiR::epi.2by2` |
-//! | [`balance`] | standardised mean differences, variance ratios, eCDF and eQQ distances, Cramér's V | `cobalt`, `MatchIt` |
+//! | [`balance`] | covariate balance tables: standardised mean differences, variance ratios, eCDF and eQQ distances, Cramér's V, and the Kolmogorov-Smirnov test | `cobalt`, `MatchIt`, `stats::ks.test` |
+//! | [`engine`] | the same methods on slices and views, for other crates' code | |
 //!
 //! The [`prelude`] holds the names a first program uses. A rate per 1000
 //! person-years, a rate ratio and a Mantel-Haenszel odds ratio from one row
@@ -116,6 +117,7 @@ pub mod bounds;
 mod conditional;
 pub mod crude;
 pub mod decomposition;
+pub mod engine;
 mod error;
 pub mod evalue;
 mod exact;

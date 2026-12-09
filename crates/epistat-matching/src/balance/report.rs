@@ -44,7 +44,7 @@ use crate::types::{
     NumericBalance, NumericBalanceTransform, PairDistance, SampleSizeTable,
 };
 use epistat_core::CaseWeights;
-use epistat_epi::balance::{
+use epistat_epi::engine::balance::{
     cramers_v_weighted, ecdf_distance_weighted_ordered, eqq_distance_weighted_sorted,
     variance_ratio,
 };
@@ -1449,7 +1449,7 @@ mod tests {
         SupplementalBalanceCovariates,
     };
     use crate::{date, test_outcome};
-    use epistat_epi::balance::{ecdf_distance_weighted, eqq_distance_weighted};
+    use epistat_epi::engine::balance::{ecdf_distance_weighted, eqq_distance_weighted};
     use std::collections::HashMap;
 
     fn participant(id: &str) -> BalanceRecord {

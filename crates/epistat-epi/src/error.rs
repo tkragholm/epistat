@@ -77,6 +77,13 @@ pub enum Error {
     /// to tabulate.
     #[error("the exact distribution is too large to tabulate")]
     TooLarge,
+    /// `unsupported.option`: the method does not support this option or
+    /// form of input.
+    #[error("not supported: {what}")]
+    Unsupported {
+        /// What is not supported.
+        what: &'static str,
+    },
 }
 
 impl Classify for Error {
@@ -85,7 +92,7 @@ impl Classify for Error {
             Self::Input(e) => e.code(),
             Self::Refused(refusal) => refusal.code(),
             Self::Invalid { .. } => Concept::Domain,
-            Self::TooLarge => Concept::UnsupportedOption,
+            Self::TooLarge | Self::Unsupported { .. } => Concept::UnsupportedOption,
             Self::Undefined { .. }
             | Self::NegativeCell
             | Self::NoValidDraws { .. }

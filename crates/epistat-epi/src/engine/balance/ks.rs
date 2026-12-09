@@ -28,49 +28,7 @@
 use epistat_core::Test;
 
 use super::ecdf_gaps_sorted;
-
-/// A two-sample Kolmogorov-Smirnov test.
-#[non_exhaustive]
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct KsTest {
-    test: Test,
-    exact: bool,
-}
-
-impl KsTest {
-    /// The test: the largest absolute difference between the two empirical
-    /// distribution functions as the statistic, and the two-sided p-value.
-    #[must_use]
-    pub const fn test(&self) -> &Test {
-        &self.test
-    }
-
-    /// The largest absolute difference between the two empirical
-    /// distribution functions.
-    #[must_use]
-    pub fn statistic(&self) -> f64 {
-        self.test.statistic().unwrap_or(f64::NAN)
-    }
-
-    /// The two-sided p-value.
-    #[must_use]
-    pub fn p_value(&self) -> f64 {
-        self.test.p_value().unwrap_or(f64::NAN)
-    }
-
-    /// Whether the p-value is the exact one; otherwise it is the limiting
-    /// distribution of Kolmogorov.
-    #[must_use]
-    pub const fn is_exact(&self) -> bool {
-        self.exact
-    }
-}
-
-impl AsRef<Test> for KsTest {
-    fn as_ref(&self) -> &Test {
-        &self.test
-    }
-}
+use crate::balance::KsTest;
 
 /// The statistic of two unsorted samples, or `None` when either is empty.
 #[must_use]
@@ -109,15 +67,15 @@ pub fn ks_test(x: &[f64], y: &[f64]) -> Option<KsTest> {
             .chain(pooled.windows(2).map(|pair| pair[0] != pair[1]))
             .chain(std::iter::once(true))
             .collect();
-        Some(KsTest {
-            test: Test::kolmogorov(Some(d), Some(exact_upper(d, m, n, &boundary))),
-            exact: true,
-        })
+        Some(KsTest::new(
+            Test::kolmogorov(Some(d), Some(exact_upper(d, m, n, &boundary))),
+            true,
+        ))
     } else {
-        Some(KsTest {
-            test: Test::kolmogorov(Some(d), Some(asymptotic_upper(d, m, n))),
-            exact: false,
-        })
+        Some(KsTest::new(
+            Test::kolmogorov(Some(d), Some(asymptotic_upper(d, m, n))),
+            false,
+        ))
     }
 }
 
