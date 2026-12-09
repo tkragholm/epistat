@@ -48,7 +48,7 @@
 //! indicator columns, as R's treatment contrasts:
 //!
 //! $$
-//! x_{ik} = \begin{cases} 1 & \text{if row } i \text{ has level } l_k, \\ 0 & \text{otherwise,} \end{cases}
+//! x_{ik} = \begin{cases} 1 & \text{if row } i \text{ has level } l_k, \cr 0 & \text{otherwise,} \end{cases}
 //! $$
 //!
 //! for every level but the reference level, the first unless named. A
@@ -91,39 +91,40 @@
 //! # Independent columns
 //!
 //! [`independent_columns`] grows a Cholesky factorisation \[2\] one column
-//! at a time. Let `G_g = X_g' W_g X_g` be the weighted Gram matrix of the rows
-//! in group `g`, with the rows added in order. For a candidate column `c`
-//! and the kept columns `k(1), ..., k(m)`, each group has a lower triangular
-//! factor `L` of the Gram matrix of the kept columns. The projection `q` of
+//! at a time. Let $G = X_g^\top W_g X_g$ be the weighted Gram matrix of the
+//! rows in group $g$, with the rows added in order. For a candidate column $c$
+//! and the kept columns $k_1, \dots, k_m$, each group has a lower triangular
+//! factor $L$ of the Gram matrix of the kept columns. The projection $q$ of
 //! the candidate on them solves
 //!
-//! ```text
-//! L q = ( G[c, k(1)], ..., G[c, k(m)] )'
-//! ```
+//! $$
+//! L q = (G_{c k_1}, \dots, G_{c k_m})^\top
+//! $$
 //!
-//! by forward substitution, and the residual is
+//! by forward substitution, and the residual
 //!
-//! ```text
-//! residual = G[c, c] - q'q
-//! ```
+//! $$
+//! \rho = G_{cc} - q^\top q
+//! $$
 //!
-//! which is the squared weighted norm of the part of the column that is not
-//! in the span of the kept columns. The column is dropped when, in any group,
+//! is the squared weighted norm of the part of the column that is not in the
+//! span of the kept columns. The column is dropped when, in any group,
 //!
-//! ```text
-//! residual <= tolerance * G[c, c].
-//! ```
+//! $$
+//! \rho \le \tau \thinspace G_{cc},
+//! $$
 //!
-//! Otherwise `sqrt(max(residual, 0))` is appended to `q` as the new row of `L`
-//! in every group, and the column is kept. Column 0 is always kept. A
-//! `tolerance` of 1e-8 on the Gram matrix drops a column whose relative norm
-//! after projection is below 1e-4.
+//! with $\tau$ = `tolerance`. Otherwise $\sqrt{\max(\rho, 0)}$ is appended to
+//! $q$ as the new row of $L$ in every group where $G_{cc} \gt 0$, and the
+//! column is kept. Column 0 is always kept. A $\tau$ of $10^{-8}$ on the Gram
+//! matrix drops a column whose relative norm after projection is at most
+//! $10^{-4}$.
 //!
 //! ## Groups
 //!
 //! With `groups` set to `None` all rows are one group. Otherwise `groups[i]`
 //! numbers the group of row `i` from 0, and a column must be independent in
-//! every group to be kept. A column whose diagonal entry `G[c, c]` is not
+//! every group to be kept. A column whose diagonal entry $G_{cc}$ is not
 //! positive in a group is dropped when that group has rows, meaning that its
 //! first diagonal entry is positive. In a group without rows the column says
 //! nothing and is not tested. Of a dependent set the first column is kept,
@@ -155,7 +156,7 @@ use crate::error::{Error, check_length, check_weights};
 
 /// The columns of a design that are linearly independent of the first
 /// column and of the columns kept before them, in the weighted Gram matrix
-/// `X'WX` of each group of rows.
+/// $X^\top W X$ of each group of rows.
 ///
 /// Column 0, normally the intercept, is always kept. Each later column is
 /// tested in order: it is dropped when its own diagonal entry is not positive
@@ -165,8 +166,8 @@ use crate::error::{Error, check_length, check_weights};
 /// one group; otherwise `groups[i]` numbers the group of row `i` from 0.
 ///
 /// The test is a Cholesky factorisation grown one column at a time. A
-/// `tolerance` of `1e-8` on the Gram matrix drops columns whose relative norm
-/// left after projection is below `1e-4`.
+/// `tolerance` of $10^{-8}$ on the Gram matrix drops columns whose relative norm
+/// left after projection is at most $10^{-4}$.
 ///
 /// Returns one flag per column, true where the column is kept.
 ///
