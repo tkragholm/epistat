@@ -93,7 +93,12 @@ pub fn estimate(
     let n_groups = cut.len();
     let mut members: Vec<Vec<usize>> = vec![Vec::new(); n_groups];
     for (pos, &value) in p.iter().enumerate() {
-        members[cut.group(value)].push(pos);
+        // The cut points cover every risk: those of the quantiles by
+        // construction, the breaks by the check above.
+        let g = cut.group(value).ok_or_else(|| {
+            Error::value(format!("risk: row {pos} is {value}, outside the groups"))
+        })?;
+        members[g].push(pos);
     }
     let mut groups = Vec::new();
     for (g, rows) in members.iter().enumerate() {

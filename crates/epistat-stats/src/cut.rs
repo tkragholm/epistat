@@ -10,7 +10,7 @@
 //! from the caller. Repeated cut points are dropped, as `unique()` drops
 //! them before `cut`. With cut points $b_0 < b_1 < \dots < b_m$ a value $v$
 //! is in the group $(b_{k-1}, b_k]$, the first group also holding $b_0$.
-//! Counting the groups from 0,
+//! Counting the groups from 0, for $b_0 \le v \le b_m$,
 //!
 //! $$
 //! \operatorname{group}(v) = \max\bigl(0, \thinspace \lvert \lbrace k : b_k \lt v \rbrace \rvert - 1\bigr).
@@ -21,9 +21,9 @@
 //! few values would put several of them on one cut point, and the groups
 //! of `cut` would then depend on the rounding of the interpolation.
 //!
-//! By the formula a value below $b_0$ goes to the first group, and a value
-//! above $b_m$ to group $m$, one past the last; [`Cut::covers`] tells whether
-//! every value lies within the cut points.
+//! A value below $b_0$ or above $b_m$, and NaN, is in no group, as `cut`
+//! gives `NA` for it; [`Cut::covers`] tells whether every value lies within
+//! the cut points.
 //!
 //! # References
 //!
@@ -42,8 +42,9 @@ use crate::quantile::type7_ratio;
 /// let risk = [0.125, 0.5, 0.25, 0.875, 0.375, 0.75];
 /// let cut = Cut::at_quantiles(&risk, 2).expect("values to cut");
 /// assert_eq!(cut.len(), 2);
-/// assert_eq!(cut.group(0.125), 0);
-/// assert_eq!(cut.group(0.75), 1);
+/// assert_eq!(cut.group(0.125), Some(0));
+/// assert_eq!(cut.group(0.75), Some(1));
+/// assert_eq!(cut.group(0.9), None);
 /// assert_eq!(cut.bounds(1), (0.4375, 0.875));
 /// ```
 #[derive(Clone, Debug, PartialEq)]
@@ -132,17 +133,23 @@ impl Cut {
         }
     }
 
-    /// The group of `value`, from 0.
+    /// The group of `value`, from 0, or `None` when it is in no group, where
+    /// `cut` gives `NA`: a value below the first cut point or above the last,
+    /// NaN, or, when each distinct value is a group, a value that is not one
+    /// of them.
     #[must_use]
-    pub fn group(&self, value: f64) -> usize {
+    pub fn group(&self, value: f64) -> Option<usize> {
         if self.by_value {
-            self.distinct.partition_point(|&d| d < value)
+            let g = self.distinct.partition_point(|&d| d < value);
+            (self.distinct.get(g) == Some(&value)).then_some(g)
         } else {
+            let (&low, &high) = (self.points.first()?, self.points.last()?);
+            if !(low <= value && value <= high) || self.points.len() < 2 {
+                return None;
+            }
             // The first group holds its lower cut point; the others are open
             // below and closed above.
-            self.points
-                .partition_point(|&b| b < value)
-                .saturating_sub(1)
+            Some(self.points.partition_point(|&b| b < value).saturating_sub(1))
         }
     }
 
@@ -178,8 +185,8 @@ mod tests {
         // cut(1:9, that, include.lowest = TRUE) gives 1 1 1 2 2 2 3 3 3.
         let values: Vec<f64> = (1..=9).map(f64::from).collect();
         let cut = Cut::at_quantiles(&values, 3).unwrap();
-        let groups: Vec<usize> = values.iter().map(|&v| cut.group(v)).collect();
-        assert_eq!(groups, [0, 0, 0, 1, 1, 1, 2, 2, 2]);
+        let groups: Vec<Option<usize>> = values.iter().map(|&v| cut.group(v)).collect();
+        assert_eq!(groups, [0, 0, 0, 1, 1, 1, 2, 2, 2].map(Some));
         assert!(cut.covers());
     }
 
@@ -189,8 +196,23 @@ mod tests {
         let cut = Cut::at_quantiles(&values, 4).unwrap();
         assert!(cut.by_value());
         assert_eq!(cut.len(), 2);
-        assert_eq!((cut.group(0.2), cut.group(0.5)), (0, 1));
+        assert_eq!((cut.group(0.2), cut.group(0.5)), (Some(0), Some(1)));
+        assert_eq!(cut.group(0.3), None);
         assert_eq!(cut.bounds(1), (0.5, 0.5));
+    }
+
+    #[test]
+    fn a_value_outside_the_cut_points_is_in_no_group() {
+        // cut(c(1, 2, 3, 8, 9, NaN), c(2, 5, 8), include.lowest = TRUE)
+        // gives NA 1 1 2 NA NA.
+        let values: Vec<f64> = (1..=9).map(f64::from).collect();
+        let cut = Cut::at_points(&values, &[2.0, 5.0, 8.0]);
+        let groups: Vec<Option<usize>> = [1.0, 2.0, 3.0, 8.0, 9.0, f64::NAN]
+            .iter()
+            .map(|&v| cut.group(v))
+            .collect();
+        assert_eq!(groups, [None, Some(0), Some(0), Some(1), None, None]);
+        assert!(!cut.covers());
     }
 
     #[test]

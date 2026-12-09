@@ -212,7 +212,18 @@ fn assign(risk: &[f64], grouping: Grouping) -> Result<Assignment, Error> {
         .into()),
         Grouping::Quantiles(g) => {
             let cut = Cut::at_quantiles(risk, g).ok_or(InputError::Empty { what: "risk" })?;
-            let group = risk.iter().map(|&p| cut.group(p)).collect();
+            let group = risk
+                .iter()
+                .enumerate()
+                .map(|(row, &p)| {
+                    cut.group(p).ok_or(InputError::Domain {
+                        what: "risk",
+                        value: p,
+                        domain: "within the quantiles of the risks",
+                        row: Some(row),
+                    })
+                })
+                .collect::<Result<_, _>>()?;
             let bounds = (0..cut.len()).map(|k| cut.bounds(k)).collect();
             Ok((group, bounds))
         }
