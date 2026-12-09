@@ -24,10 +24,10 @@ pub enum ScoreCensoring<'a> {
 /// Censoring probabilities from a model of the caller's.
 #[derive(Debug, Clone, Copy)]
 pub struct SuppliedCensoring<'a> {
-    /// `G_i(T_i-)`: the probability of being uncensored just before the row's
+    /// $G_i(T_i-)$: the probability of being uncensored just before the row's
     /// own time, one value per row of the data, in the data's order.
     pub before_own_time: &'a [f64],
-    /// `G_i(t_j)`: the probability of being uncensored at each evaluation
+    /// $G_i(t_j)$: the probability of being uncensored at each evaluation
     /// time, one row per row of the data and one column per time.
     pub at_times: MatRef<'a, f64>,
 }
@@ -80,9 +80,9 @@ pub struct ScoreOptions {
 /// a weight other than 0 and 1, or has no row of positive weight; when `cause`
 /// is outside the event codes; when `times` is empty, not strictly increasing,
 /// not finite or after the last observed time; when `predicted` has another
-/// shape than rows by times or a value outside `[0, 1]`; when
+/// shape than rows by times or a value outside $[0, 1]$; when
 /// [`Predicted::EventFreeProbability`] is used with several event codes; or
-/// when supplied censoring probabilities are not in `(0, 1]`.
+/// when supplied censoring probabilities are not in $(0, 1]$.
 pub fn brier(
     data: &SurvData<'_>,
     predictions: Predictions<'_>,
@@ -155,7 +155,7 @@ pub fn null_brier(
     collect_score(&core, opts, times, &columns)
 }
 
-/// The index of prediction accuracy, `1 - B / B_0`, of a model against the
+/// The index of prediction accuracy, $1 - B / B_0$, of a model against the
 /// null model, with the standard error of `Score` when both kept their
 /// influence functions
 /// ([`RowInfluence::Keep`](crate::concordance::RowInfluence::Keep)).

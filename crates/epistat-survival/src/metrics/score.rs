@@ -3,132 +3,145 @@
 //! predicted risks of a survival or a competing-risks event, as
 //! `riskRegression::Score` and `timeROC::timeROC`.
 //!
-//! The predictions are supplied, one column per evaluation time `t`: the
-//! predicted absolute risk of the event by `t` for every row, or for the AUC
+//! The predictions are supplied, one column per evaluation time $t$: the
+//! predicted absolute risk of the event by $t$ for every row, or for the AUC
 //! any marker where a larger value means a higher risk. Nothing here fits a
 //! model.
 //!
 //! # Weights
 //!
-//! Let `T_i` be the time of row `i` and `G` the censoring distribution. A row
-//! with the event of interest by `t` has weight `1 / G(T_i-)`, a row with
-//! another event by `t` has weight `1 / G(T_i-)`, a row censored by `t` has
-//! weight 0, and a row still at risk after `t` has weight `1 / G(t)`. The
-//! default `G` is the Kaplan-Meier estimate of the censoring times, in which a
+//! Let $T_i$ be the time of row $i$ and $G$ the censoring distribution. A row
+//! with the event of interest by $t$ has weight $1 / G(T_i-)$, a row with
+//! another event by $t$ has weight $1 / G(T_i-)$, a row censored by $t$ has
+//! weight 0, and a row still at risk after $t$ has weight $1 / G(t)$. The
+//! default $G$ is the Kaplan-Meier estimate of the censoring times, in which a
 //! death at a tied time leaves the risk set before the censoring does, as in
 //! `prodlim` with `reverse = TRUE`, which `Score` calls. It is
 //! [`ScoreCensoring::KaplanMeier`]. A Cox model for the censoring times, fitted here
 //! by [`cox::fit`](crate::cox::fit), is [`ScoreCensoring::Cox`], `cens.model =
-//! "cox"`: `G_i(s) = exp(-exp(x_i' b) L0(s))` with the Breslow baseline `L0`.
+//! "cox"`: $G_i(s) = \exp\bigl(-\exp(x_i^\top b) \Lambda_0(s)\bigr)$ with the Breslow baseline $\Lambda_0$.
 //! Weights from any other model can be supplied with [`ScoreCensoring::Supplied`],
 //! and then the standard errors are the conservative ones: they treat the
 //! weights as known.
 //!
 //! # Brier score
 //!
-//! With `N` the number of rows and `R_i(t)` the predicted risk,
+//! With $N$ the number of rows and $R_i(t)$ the predicted risk, the estimand is
+//! the expected squared difference between the event indicator by $t$ and the
+//! predicted risk, and the estimate is
 //!
-//! ```text
-//! B(t) = (1/N) sum_i r_i
-//! r_i = (1 - R_i)^2 / G(T_i-)   event of interest by t
-//!     = R_i^2 / G(T_i-)         competing event by t
-//!     = 0                       censored by t
-//!     = R_i^2 / G(t)            T_i > t
-//! ```
+//! $$
+//! B(t) = \frac{1}{N} \sum_{i=1}^{N} r_i, \qquad
+//! r_i = \begin{cases}
+//! (1 - R_i)^2 / G(T_i-) & \text{event of interest by } t \cr
+//! R_i^2 / G(T_i-) & \text{competing event by } t \cr
+//! 0 & \text{censored by } t \cr
+//! R_i^2 / G(t) & T_i > t
+//! \end{cases}
+//! $$
 //!
 //! The null model predicts to everybody the marginal risk of the cause: one
 //! minus the Kaplan-Meier estimate, or the Aalen-Johansen cumulative incidence
 //! when there is a competing event ([`null_brier`]). The index of prediction
-//! accuracy is `IPA(t) = 1 - B(t) / B_0(t)` ([`ipa`]), Kattan and Gerds'
+//! accuracy is $\mathrm{IPA}(t) = 1 - B(t) / B_0(t)$ ([`ipa`]), Kattan and Gerds'
 //! R-squared.
 //!
 //! # Area under the curve
 //!
-//! The cases at `t` are the rows with the event of interest at or before `t`,
-//! with weights `a_i = 1 / (N G(T_i-))`, and the controls the rows still at
-//! risk after `t`, with `b_j = 1 / (N G(t))`. For competing risks,
-//! [`ControlSet`] chooses whether rows with a competing event by `t` are also
-//! controls, with `b_j = 1 / (N G(T_j-))`. The area is
+//! The cases at $t$ are the rows with the event of interest at or before $t$,
+//! with weights $a_i = 1 / (N G(T_i-))$, and the controls the rows still at
+//! risk after $t$, with $b_j = 1 / (N G(t))$. For competing risks,
+//! [`ControlSet`] chooses whether rows with a competing event by $t$ are also
+//! controls, with $b_j = 1 / (N G(T_j-))$. The estimand is the probability
+//! that a case has a higher marker than a control, and the estimate is
 //!
-//! ```text
-//! AUC(t) = sum_i sum_j a_i b_j h(R_i, R_j) / (sum_i a_i sum_j b_j),
-//! h = 1 if R_i > R_j, 1/2 if R_i = R_j, 0 otherwise,
-//! ```
+//! $$
+//! \mathrm{AUC}(t) = \frac{\sum_i \sum_j a_i b_j h(R_i, R_j)}{\sum_i a_i \sum_j b_j}, \qquad
+//! h(R_i, R_j) = \begin{cases}
+//! 1 & R_i > R_j \cr
+//! 1/2 & R_i = R_j \cr
+//! 0 & \text{otherwise,}
+//! \end{cases}
+//! $$
 //!
-//! which is the area under the empirical ROC curve by the trapezoid rule.
+//! with $i$ over the cases and $j$ over the controls, which is the area under the empirical ROC curve by the trapezoid rule.
 //! [`ControlSet::EventFreeAndCompeting`] is the area `Score` reports and
-//! `AUC_2` of `timeROC`, which `timeROC`'s paper writes with controls that
-//! have not had the event of interest by `t`. [`ControlSet::EventFree`] is
-//! `AUC_1` of `timeROC`: the controls are the rows that are still event-free.
+//! $\mathrm{AUC}_ 2$ of `timeROC`, which `timeROC`'s paper writes with controls that
+//! have not had the event of interest by $t$. [`ControlSet::EventFree`] is
+//! $\mathrm{AUC}_ 1$ of `timeROC`: the controls are the rows that are still event-free.
 //! For data without a competing event the two are the same. `timeROC` leaves
-//! rows with `T_i = t` out of the cases and the controls, where `Score` counts
+//! rows with $T_i = t$ out of the cases and the controls, where `Score` counts
 //! the event as a case. [`HorizonRule`] chooses.
 //!
 //! # Standard errors
 //!
-//! The standard error of each metric is `sd(IF) / sqrt(N)`, `sd` taking the
-//! divisor `N - 1`, for an influence function `IF` with `sum IF / N` the
+//! The standard error of each metric is $\mathrm{sd}(\mathrm{IF}) / \sqrt{N}$, $\mathrm{sd}$ taking the
+//! divisor $N - 1$, for an influence function $\mathrm{IF}$ with $\sum_i \mathrm{IF}_ i / N$ the
 //! estimate's first-order error. It is the form `Score` reports as `se`. The
 //! influence function has two parts. The first holds the weights fixed. For
-//! the Brier score it is `r_i - mean(r)`. For the area it is the
+//! the Brier score it is $r_i - \bar r$. For the area it is the
 //! first-order term of a ratio of two weighted sums and a weighted U-statistic,
 //!
-//! ```text
-//! IF_k = (N (a_k L_k + b_k U_k) - 2 Num) / (Dc Dn)
-//!        - AUC ((N a_k - Dc) / Dc + (N b_k - Dn) / Dn),
-//! ```
+//! $$
+//! \mathrm{IF}_ k = \frac{N (a_k L_k + b_k U_k) - 2 \thinspace \mathrm{Num}}{D_c D_n} -
+//! \mathrm{AUC} \left( \frac{N a_k - D_c}{D_c} + \frac{N b_k - D_n}{D_n} \right),
+//! $$
 //!
-//! with `L_k = sum_j b_j h(R_k, R_j)`, `U_k = sum_i a_i h(R_i, R_k)`, `Num`
-//! the numerator and `Dc`, `Dn` the two sums of weights. The second part is
-//! the effect of having estimated `G`. If a metric is a function of weights
-//! `1 / G(s_i)` with derivative `g_i` with respect to the relative size of
-//! each weight, the Kaplan-Meier estimate of `G` adds
+//! with $L_k = \sum_j b_j h(R_k, R_j)$, $U_k = \sum_i a_i h(R_i, R_k)$, $\mathrm{Num}$
+//! the numerator and $D_c$, $D_n$ the two sums of weights. The second part is
+//! the effect of having estimated $G$. If a metric is a function of weights
+//! $1 / G(s_i)$ with derivative $g_i$ with respect to the relative size of
+//! each weight, the Kaplan-Meier estimate of $G$ adds
 //!
-//! ```text
-//! IF_k += d_k A(T_k) / Y(T_k) - sum_{u <= T_k} dC(u) A(u) / Y(u)^2,
-//! A(u) = sum_i g_i 1(u <= s_i),
-//! ```
+//! $$
+//! \begin{aligned}
+//! \mathrm{IF}_ k &\mathrel{+}= d_k \frac{A(T_k)}{Y(T_k)} - \sum_{u \le T_k} \frac{\mathrm{d}C(u) \thinspace A(u)}{Y(u)^2}, \cr
+//! A(u) &= \sum_i g_i \mathbf{1}(u \le s_i),
+//! \end{aligned}
+//! $$
 //!
-//! where `d_k` is 1 for a censored row, `dC(u)` the number censored at `u`,
-//! `Y(u)` the number of rows with a time at or after `u`, and `s_i` is `T_i-`
-//! for rows with an event by `t` (so the sum runs over `u < T_i`) and `t` for the
+//! where $d_k$ is 1 for a censored row, $\mathrm{d}C(u)$ the number censored at $u$,
+//! $Y(u)$ the number of rows with a time at or after $u$, and $s_i$ is $T_i-$
+//! for rows with an event by $t$ (so the sum runs over $u < T_i$) and $t$ for the
 //! others. This is the influence function of the Kaplan-Meier estimate
-//! substituted into the weights. `Y` counts a death at a tied time as at risk of
+//! substituted into the weights. $Y$ counts a death at a tied time as at risk of
 //! censoring, which is how `Score` forms the function, while the weights
 //! themselves have the death leave first. At a tie the function is therefore
 //! that of the plain Kaplan-Meier estimate of the censoring times, applied to
 //! weights from the other convention. This is reproduced so that the standard
 //! errors equal `Score`'s; the difference from the consistent function is of the
 //! order of the share of tied times. [`ScoreOptions::conservative`] leaves the
-//! term out. As `Score` does, the area's censoring term is left out at `t` at or
+//! term out. As `Score` does, the area's censoring term is left out at $t$ at or
 //! beyond the last time.
 //!
-//! With a Cox model for the censoring times `G_i(s) = exp(-q_i L0(s))`, with
-//! `q_i = exp(x_i' b)` and `L0` the Breslow estimate whose jumps are `d_l /
-//! S0(u_l)` at the distinct censoring times `u_l`, `S0(u)` the sum of `q_j` over
-//! the rows with a time at or after `u` (a death at a censoring time stays in the
-//! risk set), the term is `IF_k += sum_i g_i f_ik(s_i)`, with `f_ik(s)` the
-//! influence of row `k` on the cumulative hazard `q_i L0(s)` of row `i`:
+//! With a Cox model for the censoring times $G_i(s) = \exp(-q_i \Lambda_0(s))$, with
+//! $q_i = \exp(x_i^\top b)$ and $\Lambda_0$ the Breslow estimate whose jumps are $d_l /
+//! S_0(u_l)$ at the distinct censoring times $u_l$, $S_0(u)$ the sum of $q_j$ over
+//! the rows with a time at or after $u$ (a death at a censoring time stays in the
+//! risk set), the term is $\mathrm{IF}_ k \mathrel{+}= \sum_i g_i f_{ik}(s_i)$, with $f_{ik}(s)$ the
+//! influence of row $k$ on the cumulative hazard $q_i \Lambda_0(s)$ of row $i$:
 //!
-//! ```text
-//! f_ik(s) = q_i { c_k(s) + (L0(s) x_i - H(s))' f_k },
-//! c_k(s) = d_k 1(T_k <= s) / S0(T_k) - q_k C(min(T_k, s)),
-//! C(v) = sum over u_l <= v of d_l / S0(u_l)^2,
-//! H(s) = sum over u_l <= s of d_l E(u_l) / S0(u_l),
-//! ```
+//! $$
+//! \begin{aligned}
+//! f_{ik}(s) &= q_i \bigl( c_k(s) + (\Lambda_0(s) x_i - H(s))^\top f_k \bigr), \cr
+//! c_k(s) &= d_k \mathbf{1}(T_k \le s) / S_0(T_k) - q_k C(\min(T_k, s)), \cr
+//! C(v) &= \sum_{l : u_l \le v} d_l / S_0(u_l)^2, \cr
+//! H(s) &= \sum_{l : u_l \le s} d_l E(u_l) / S_0(u_l),
+//! \end{aligned}
+//! $$
 //!
-//! where `d_k` is 1 for a row that was censored, `E` the `q`-weighted mean of
-//! `x` in the risk set and `f_k = V u_k` the influence of row `k` on the
-//! coefficients, with the model covariance `V` and the Breslow score residual
-//! `u_k`. The sum over `i` is formed with cumulative sums over the censoring
-//! times, `O(n + m p)` for each time. `Score` takes the same function from
+//! where $d_k$ is 1 for a row that was censored, $E$ the $q$-weighted mean of
+//! $x$ in the risk set and $f_k = V u_k$ the influence of row $k$ on the
+//! coefficients, with the model covariance $V$ and the Breslow score residual
+//! $u_k$. The sum over $i$ is formed with cumulative sums over the censoring
+//! times, $O(n + m p)$ for each time. `Score` takes the same function from
 //! `iidCox`. With tied censoring times `iidCox` counts a tied time once, and the
 //! function here is the exact derivative of the score with respect to the case
 //! weights, which the tests check by numerical differences; without ties the
 //! two are equal to rounding error.
 //!
 //! The standard error of the IPA uses the influence functions of the model and
-//! the null model, `IF_IPA = -IF_B / B_0 + B IF_B0 / B_0^2`, as `Score` does,
+//! the null model, $\mathrm{IF}_ {\mathrm{IPA}} = -\mathrm{IF}_ B / B_0 + B \thinspace \mathrm{IF}_ {B_0} / B_0^2$, as `Score` does,
 //! and takes the null model's predictions as fixed.
 //!
 //! # Differences from `riskRegression` and `timeROC`
@@ -140,28 +153,28 @@
 //!   follow-up.
 //! - An undefined area, because no case or no control exists, is `None`, as is
 //!   a standard error that needs more than one row.
-//! - Predicted risks outside `[0, 1]` are an error for the Brier score, where
+//! - Predicted risks outside $[0, 1]$ are an error for the Brier score, where
 //!   `Score` warns.
 //! - The tie rule of `aeqSurv` is not applied by default, since neither
 //!   function applies it.
 //! - The Cox model for the censoring times is fitted by [`cox::fit`](crate::cox::fit)
 //!   with the options given, `Efron` ties by default as `coxph`; `Score` fits it
-//!   with `rms::cph`, which stops at a relative change of `1e-6` of the log
+//!   with `rms::cph`, which stops at a relative change of $10^{-6}$ of the log
 //!   partial likelihood, so `eps = 1e-6` reproduces its coefficients. The
-//!   baseline is Breslow's and the survival is `exp(-L)`, as `Score` has it, and
-//!   the influence of the coefficients is `V u` with the model covariance and
+//!   baseline is Breslow's and the survival is $\exp(-\Lambda)$, as `Score` has it, and
+//!   the influence of the coefficients is $V u$ with the model covariance and
 //!   the Breslow score residual. A model with strata, an offset or the exact
 //!   ties method is not supported.
 //!
 //! # Errors of the computed numbers
 //!
-//! Every metric is a sum of `n` terms bounded by the largest weight
-//! `w_max = 1 / min G`, normalised by `N` or by the sums of weights. A sum of
-//! `n` non-negative terms has a relative error of at most `n eps`, so `B` has
-//! an absolute error of at most `n eps w_max max(r)`, doubled for a second
-//! implementation. The area is a ratio of such sums, bounded by `3 n eps`
+//! Every metric is a sum of $n$ terms bounded by the largest weight
+//! $w_{\max} = 1 / \min G$, normalised by $N$ or by the sums of weights. A sum of
+//! $n$ non-negative terms has a relative error of at most $n\varepsilon$, so $B$ has
+//! an absolute error of at most $n \varepsilon \thinspace w_{\max} \max r$, doubled for a second
+//! implementation. The area is a ratio of such sums, bounded by $3 n\varepsilon$
 //! relative to each, and an influence function is a sum of the same kind, so
-//! a standard error has a relative error of the order `n eps w_max`. The
+//! a standard error has a relative error of the order $n \varepsilon \thinspace w_{\max}$. The
 //! tolerances of the tests are derived from this.
 //!
 //! # References
@@ -685,7 +698,7 @@ impl Ipa {
         &self.times
     }
 
-    /// `1 - B / B_0`, `None` where the null model has score 0.
+    /// $1 - B / B_0$, `None` where the null model has score 0.
     #[must_use]
     pub fn ipa(&self) -> &[Option<f64>] {
         &self.ipa
@@ -775,7 +788,7 @@ impl Auc {
 struct Core<'a> {
     sorted: Sorted,
     km: CensoringKm,
-    /// `G(T_i-)` at each sorted position.
+    /// $G(T_i-)$ at each sorted position.
     g_own: Vec<f64>,
     supplied: Option<SuppliedCensoring<'a>>,
     cox: Option<CoxCens>,
@@ -870,7 +883,7 @@ impl<'a> Core<'a> {
         })
     }
 
-    /// `G(t)` for the row at sorted position `pos`, evaluation time `t` in
+    /// $G(t)$ for the row at sorted position `pos`, evaluation time $t$ in
     /// column `j`.
     fn g_at(&self, pos: usize, j: usize, t: f64) -> f64 {
         if let Some(cox) = &self.cox {
@@ -882,7 +895,7 @@ impl<'a> Core<'a> {
         }
     }
 
-    /// Whether the estimation of `G` enters the standard error at time `t`.
+    /// Whether the estimation of $G$ enters the standard error at time $t$.
     fn uses_censoring_term(&self, opts: &ScoreOptions, t: f64) -> bool {
         self.supplied.is_none()
             && opts.conservative == CensoringUncertainty::Included
@@ -890,7 +903,7 @@ impl<'a> Core<'a> {
             && t < self.sorted.max_time
     }
 
-    /// The influence of the Kaplan-Meier estimate of `G` on a metric, for the
+    /// The influence of the Kaplan-Meier estimate of $G$ on a metric, for the
     /// derivative `g` with respect to each row's relative weight. See the
     /// module documentation.
     fn censoring_term(&self, t: f64, g: &[f64]) -> Vec<f64> {
@@ -966,7 +979,7 @@ impl<'a> Core<'a> {
     }
 }
 
-/// The standard error `sd(IF) / sqrt(N)`, `sd` with divisor `N - 1`, of the
+/// The standard error $\mathrm{sd}(\mathrm{IF}) / \sqrt{N}$, $\mathrm{sd}$ with divisor $N - 1$, of the
 /// influence function `influence` of the rows `units`: the square root of the
 /// variance of [`Influence`] under [`ClusterRule::SmallSample`]. `None` for
 /// fewer than two rows.
@@ -994,7 +1007,7 @@ struct BrierColumn {
     influence: Option<Vec<f64>>,
 }
 
-/// The score at time `t`, column `j`, for the risk at each sorted position.
+/// The score at time $t$, column `j`, for the risk at each sorted position.
 fn brier_column(
     core: &Core<'_>,
     opts: &ScoreOptions,
