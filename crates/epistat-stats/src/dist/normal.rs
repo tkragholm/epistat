@@ -14,59 +14,61 @@
 //!
 //! # Algorithm
 //!
-//! [`cdf`] is the rational Chebyshev approximation of Cody \[1\]. With `y = |x|`
-//! it has three regions. In the first, `y <= 0.67448975`, the function is odd
+//! [`cdf`] is the rational Chebyshev approximation of Cody \[1\]. With $y = \lvert x \rvert$
+//! it has three regions. In the first, $y \le 0.67448975$, the function is odd
 //! about 1/2:
 //!
-//! ```text
-//! Φ(x) = 1/2 + x * (a_4 x² + ... ) / (x² + ... )
-//! ```
+//! $$
+//! \Phi(x) = \frac{1}{2} + x \thinspace \frac{A(x^2)}{B(x^2)},
+//! $$
 //!
-//! that is, a ratio of two polynomials in `x²`, with a numerator of degree 4 and a
-//! monic denominator of degree 4. For `y` below half the machine epsilon the
+//! a ratio of two polynomials in $x^2$, with a numerator $A$ of degree 4 and a
+//! monic denominator $B$ of degree 4. For $y$ below half the machine epsilon the
 //! polynomials are skipped and the result is exactly 1/2. In the second region,
-//! `0.67448975 < y <= sqrt(32)`, the lower tail `Φ(-y)` is
+//! $0.67448975 \lt y \le \sqrt{32}$, the lower tail $\Phi(-y)$ is
 //!
-//! ```text
-//! Φ(-y) = exp(-y²/2) * (c_8 y^8 + ... + c_0) / (y^8 + d_7 y^7 + ... + d_0)
-//! ```
+//! $$
+//! \Phi(-y) = \exp(-y^2/2) \thinspace \frac{C(y)}{D(y)},
+//! $$
 //!
-//! In the third region, `y > sqrt(32)`, with `s = 1 / y²`:
+//! with $C$ of degree 8 and $D$ monic of degree 8. In the third region,
+//! $y > \sqrt{32}$, with $s = 1 / y^2$ and $R(s)$ a ratio of a polynomial of
+//! degree 5 and a monic one of degree 5:
 //!
-//! ```text
-//! Φ(-y) = exp(-y²/2) / y * (1/sqrt(2π) - s R(s)),    R(s) = (p_5 s^5 + ... ) / (s^5 + ... )
-//! ```
+//! $$
+//! \Phi(-y) = \frac{\exp(-y^2/2)}{y} \Bigl(\frac{1}{\sqrt{2\pi}} - s R(s)\Bigr).
+//! $$
 //!
-//! The region is chosen on `|x|`, and the result is `Φ(-y)` for `x < 0` and
-//! `1 - Φ(-y)` for `x > 0`. In the third region the cutoffs are `x > -38.4674` and
-//! `x < 8.2924`. Outside them the lower tail is set to 0, so the result is 0 for
-//! `x <= -38.4674` and 1 for `x >= 8.2924`. A NaN input is returned unchanged.
+//! The region is chosen on $\lvert x \rvert$, and the result is $\Phi(-y)$ for $x \lt 0$ and
+//! $1 - \Phi(-y)$ for $x > 0$. In the third region the cutoffs are $x > -38.4674$ and
+//! $x \lt 8.2924$. Outside them the lower tail is set to 0, so the result is 0 for
+//! $x \le -38.4674$ and 1 for $x \ge 8.2924$. A NaN input is returned unchanged.
 //!
-//! `exp(-y²/2)` is formed in `gaussian_tail` as a product of two exponentials. With
-//! `h = trunc(16 y) / 16`, which has few significant bits, the code uses
+//! $\exp(-y^2/2)$ is formed in `gaussian_tail` as a product of two exponentials. With
+//! $h = \operatorname{trunc}(16 y) / 16$, which has few significant bits, the code uses
 //!
-//! ```text
-//! y² = h² + (y - h)(y + h),    exp(-y²/2) = exp(-h²/2) * exp(-(y - h)(y + h)/2).
-//! ```
+//! $$
+//! y^2 = h^2 + (y - h)(y + h), \qquad \exp(-y^2/2) = \exp(-h^2/2) \exp\bigl(-(y - h)(y + h)/2\bigr).
+//! $$
 //!
-//! Here `h²` is exact in a `f64`, so the rounding error of `y²` does not get
-//! multiplied by a large exponent. Without the split, a relative error of `2^-53`
-//! in `y²` becomes a relative error of about `y² 2^-54` in the result, which
-//! grows with `y²` across the tail.
+//! Here $h^2$ is exact in a `f64`, so the rounding error of $y^2$ does not get
+//! multiplied by a large exponent. Without the split, a relative error of $2^{-53}$
+//! in $y^2$ becomes a relative error of about $y^2 \thinspace 2^{-54}$ in the result, which
+//! grows with $y^2$ across the tail.
 //!
-//! [`quantile`] is Wichura's AS 241, algorithm PPND16 \[2\]. With `q = p - 1/2`
-//! and `r = 0.180625 - q²`, the central region `|q| <= 0.425` is
+//! [`quantile`] is Wichura's AS 241, algorithm PPND16 \[2\]. With $q = p - 1/2$
+//! and $r = 0.180625 - q^2$, the central region $\lvert q \rvert \le 0.425$ is
 //!
-//! ```text
-//! z = q * (a_7 r^7 + ... + a_0) / (b_7 r^7 + ... + 1).
-//! ```
+//! $$
+//! z = q \thinspace \frac{a_7 r^7 + \dots + a_0}{b_7 r^7 + \dots + 1}.
+//! $$
 //!
-//! Otherwise `t = min(p, 1 - p)` and `r = sqrt(-ln t)`. For `r <= 5` the code
-//! evaluates a ratio of degree 7 polynomials in `r - 1.6`, and for `r > 5` a
-//! second ratio in `r - 5`. The result takes the sign of `q`. The value is
-//! `-inf` at 0, `inf` at 1 and NaN outside `[0, 1]`, and `1 - p` is rounded
+//! Otherwise $t = \min(p, 1 - p)$ and $r = \sqrt{-\log t}$. For $r \le 5$ the code
+//! evaluates a ratio of degree 7 polynomials in $r - 1.6$, and for $r > 5$ a
+//! second ratio in $r - 5$. The result takes the sign of $q$. The value is
+//! $-\infty$ at 0, $\infty$ at 1 and NaN outside $[0, 1]$, and $1 - p$ is rounded
 //! before the log in the upper tail. AS 241 states a relative accuracy of about
-//! `10^-16`.
+//! $10^{-16}$.
 //!
 //! # Agreement with R
 //!
@@ -84,69 +86,79 @@
 //! is returned, so `sf` keeps the relative precision of the upper tail as R's
 //! `lower.tail = FALSE` does.
 //!
-//! [`log_cdf`] is `ln Φ(x)`. For `x < -sqrt(32)`, Cody's third region is taken
-//! on the log scale,
+//! [`log_cdf`] is $\log \Phi(x)$. For $x \lt -\sqrt{32}$, Cody's third region is taken
+//! on the log scale, with $y = -x$,
 //!
-//! ```text
-//! ln Φ(-y) = -h²/2 - (y - h)(y + h)/2 + ln((1/sqrt(2π) - s R(s)) / y),
-//! ```
+//! $$
+//! \log \Phi(-y) = -\frac{h^2}{2} - \frac{(y - h)(y + h)}{2} + \log\Bigl(\frac{1/\sqrt{2\pi} - s R(s)}{y}\Bigr),
+//! $$
 //!
-//! with `h = trunc(16 y) / 16` as above, so it does not underflow where `Φ(x)`
-//! does, below `x = -38.4674`; this is R's `pnorm(x, log.p = TRUE)` in that
-//! region. For `-sqrt(32) <= x <= 0` it is `ln Φ(x)`, which keeps the relative
-//! precision of the lower tail, and for `x > 0` it is `ln(1 - Φ(-x))` by
+//! with $h = \operatorname{trunc}(16 y) / 16$ as above, so it does not underflow where $\Phi(x)$
+//! does, below $x = -38.4674$; this is R's `pnorm(x, log.p = TRUE)` in that
+//! region. For $-\sqrt{32} \le x \le 0$ it is $\log \Phi(x)$, which keeps the relative
+//! precision of the lower tail, and for $x > 0$ it is $\log(1 - \Phi(-x))$ by
 //! `ln_1p`, which keeps that of a value near 0.
 //!
 //! # Truncated and folded quantiles
 //!
-//! [`truncated_quantile`] inverts the distribution function of `Z` given
-//! `lower <= Z <= upper`:
+//! [`truncated_quantile`] inverts the distribution function of $Z$ given
+//! $l \le Z \le u$, with $l$ = `lower` and $u$ = `upper`:
 //!
-//! ```text
-//! z = Φ^-1( Φ(lower) + p (Φ(upper) - Φ(lower)) ),
-//! ```
+//! $$
+//! z = \Phi^{-1}\bigl(\Phi(l) + p (\Phi(u) - \Phi(l))\bigr),
+//! $$
 //!
-//! clamped to `[lower, upper]`. An interval with `lower > 0` is mirrored to
-//! `(-upper, -lower)` with `1 - p`, and the answer is negated. The lower tail of
+//! clamped to $[l, u]$. An interval with $l > 0$ is mirrored to
+//! $(-u, -l)$ with $1 - p$, and the answer is negated. The lower tail of
 //! the normal is where [`cdf`] keeps its relative precision, so mirroring keeps
 //! intervals far out in either tail resolvable.
 //!
-//! Where `Φ(upper) <= Φ(lower)` in floating point, the interval lies so far in
-//! a tail that its probability underflows, dozens of standard deviations from
-//! zero. There the quantile is computed without `Φ`. An interval below zero is
-//! mirrored to `[a, b] = [-upper, -lower]` with the quantile `1 - p`, so that
-//! `0 <= a < b`. With `Q(x) = 1 - Φ(x)` the upper tail and `r(x) = Q(x) / Q(a)`,
-//! the quantile `x` solves
+//! Where $\Phi(u) - \Phi(l)$ is below the smallest normal double in floating
+//! point, the interval lies so far in a tail that its probability underflows,
+//! dozens of standard deviations from zero. There the quantile is computed
+//! without $\Phi$. An interval below zero is
+//! mirrored to $[a, b] = [-u, -l]$ with the quantile $1 - p$, so that
+//! $0 \le a \lt b$. With $Q(x) = 1 - \Phi(x)$ the upper tail and $r(x) = Q(x) / Q(a)$,
+//! the quantile $x$ solves
 //!
-//! ```text
-//! r(x) = 1 - p (1 - r(b)),
-//! ln r(x) = (a - x)(a + x) / 2 + ln M(x) - ln M(a),
-//! ```
+//! $$
+//! \begin{aligned}
+//! r(x) &= 1 - p \bigl(1 - r(b)\bigr), \cr
+//! \log r(x) &= \frac{(a - x)(a + x)}{2} + \log M(x) - \log M(a),
+//! \end{aligned}
+//! $$
 //!
-//! where `M(x) = Q(x) / φ(x)` is Mills' ratio, evaluated by Laplace's continued
-//! fraction `M(x) = 1 / (x + 1 / (x + 2 / (x + 3 / (x + ...))))` with 200 terms
-//! from the inside out \[3\]. Every quantity stays a ratio or a logarithm, so
-//! nothing underflows. Since `d ln r(x) / dx = -1 / M(x)`, Newton's step is
-//! `x + (ln r(x) - target) M(x)`, started from `sqrt(a² - 2 target)`, the root
-//! when `M` is taken as constant, and kept inside `[a, b]`. `M` decreases, so
-//! the start lies above the root, and `ln r` is concave and decreasing, so from
+//! where $M(x) = Q(x) / \phi(x)$ is Mills' ratio, evaluated by Laplace's continued
+//! fraction
+//!
+//! $$
+//! M(x) = \cfrac{1}{x + \cfrac{1}{x + \cfrac{2}{x + \cfrac{3}{x + \dotsb}}}}
+//! $$
+//!
+//! with 200 terms from the inside out \[3\]. Every quantity stays a ratio or a
+//! logarithm, so nothing underflows. With $\tau$ the logarithm of the right side
+//! of the first equation, and since $\mathrm{d} \log r(x) / \mathrm{d}x = -1 / M(x)$,
+//! Newton's step is $x + (\log r(x) - \tau) M(x)$, started from
+//! $\sqrt{a^2 - 2 \tau}$, the root when $M$ is taken as constant, and kept
+//! inside $[a, b]$. $M$ decreases, so
+//! the start lies above the root, and $\log r$ is concave and decreasing, so from
 //! there every step stays above the root and moves down to it. The iteration
-//! stops when a step no longer moves `x`. This is the logarithmic Newton
+//! stops when a step no longer moves $x$. This is the logarithmic Newton
 //! iteration of `TruncatedNormal::norminvp` in R \[4\].
 //!
-//! The quantile is NaN for `p` outside `[0, 1]`, a NaN bound, `lower >= upper`,
+//! The quantile is NaN for $p$ outside $[0, 1]$, a NaN bound, $l \ge u$,
 //! and an interval that contains zero yet has no probability in floating point.
 //!
-//! [`folded_quantile`] is the quantile of `|Z + mu|`. Its distribution function is
+//! [`folded_quantile`] is the quantile of $\lvert Z + \mu \rvert$. Its distribution function is
 //!
-//! ```text
-//! F(q) = Φ(q - |mu|) + Φ(q + |mu|) - 1,    q >= 0.
-//! ```
+//! $$
+//! F(q) = \Phi(q - \lvert \mu \rvert) + \Phi(q + \lvert \mu \rvert) - 1, \qquad q \ge 0.
+//! $$
 //!
-//! The code brackets the root in `[0, |mu| + 8]`, doubling the upper end until
-//! `F` reaches `p`, and bisects until the midpoint equals an endpoint, which is the
-//! precision of an `f64`. The sign of `mu` does not matter. It is NaN for `p`
-//! outside `[0, 1)` and for a NaN `mu`.
+//! The code brackets the root in $[0, \lvert \mu \rvert + 8]$, doubling the upper end until
+//! $F$ reaches $p$, and bisects until the midpoint equals an endpoint, which is the
+//! precision of an `f64`. The sign of $\mu$ does not matter. It is NaN for $p$
+//! outside $[0, 1)$ and for a NaN $\mu$.
 //!
 //! # References
 //!
@@ -173,25 +185,25 @@
 use epistat_core::Level;
 use epistat_simd::math;
 
-/// `1 / sqrt(2 pi)`.
+/// $1 / \sqrt{2 \pi}$.
 const FRAC_1_SQRT_2PI: f64 = 0.398_942_280_401_432_677_939_946_059_934;
 
-/// The standard normal density `exp(-x^2 / 2) / sqrt(2 pi)`.
+/// The standard normal density $\exp(-x^2 / 2) / \sqrt{2 \pi}$.
 ///
-/// Returns NaN for NaN and 0 for infinite `x`.
+/// Returns NaN for NaN and 0 for infinite $x$.
 #[must_use]
 pub fn pdf(x: f64) -> f64 {
     FRAC_1_SQRT_2PI * math::exp(-0.5 * x * x)
 }
 
-/// `ln f(x)` of the standard normal density, `-x^2 / 2 - ln(2 pi) / 2`, R's
+/// $\log \phi(x)$ of the standard normal density, $-x^2 / 2 - \log(2 \pi) / 2$, R's
 /// `dnorm(x, log = TRUE)`. Finite where [`pdf`] underflows; NaN for NaN.
 #[must_use]
 pub fn ln_pdf(x: f64) -> f64 {
     -0.5 * x * x - super::stirling::LN_SQRT_2PI
 }
 
-/// `P(Z <= x)` for a standard normal `Z`.
+/// $\Pr(Z \le x)$ for a standard normal $Z$.
 #[must_use]
 pub fn cdf(x: f64) -> f64 {
     const A: [f64; 5] = [
@@ -261,7 +273,7 @@ pub fn cdf(x: f64) -> f64 {
     if x > 0.0 { 1.0 - lower } else { lower }
 }
 
-/// Cody's coefficients of the third region, `|x| > sqrt(32)`.
+/// Cody's coefficients of the third region, $\lvert x \rvert > \sqrt{32}$.
 const P: [f64; 6] = [
     0.215_898_534_057_956_99,
     0.127_401_161_160_247_363_9,
@@ -278,8 +290,8 @@ const Q: [f64; 5] = [
     7.297_515_550_839_662_05e-5,
 ];
 
-/// `(1/sqrt(2 pi) - s R(s)) / y` with `s = 1 / x^2`, the factor of
-/// `exp(-x^2 / 2)` in the lower tail of the third region.
+/// $(1/\sqrt{2 \pi} - s R(s)) / y$ with $s = 1 / x^2$, the factor of
+/// $\exp(-x^2 / 2)$ in the lower tail of the third region.
 fn far_factor(x: f64, y: f64) -> f64 {
     let xsq = 1.0 / (x * x);
     let mut num = P[5] * xsq;
@@ -292,7 +304,7 @@ fn far_factor(x: f64, y: f64) -> f64 {
     (FRAC_1_SQRT_2PI - ratio) / y
 }
 
-/// `exp(-x^2 / 2) * factor`, with `x^2` split so that the exponential loses
+/// $\exp(-x^2 / 2)$ times `factor`, with $x^2$ split so that the exponential loses
 /// no precision in the tail.
 fn gaussian_tail(x: f64, factor: f64) -> f64 {
     let head = (x * 16.0).trunc() / 16.0;
@@ -300,27 +312,27 @@ fn gaussian_tail(x: f64, factor: f64) -> f64 {
     math::exp(-head * head * 0.5) * math::exp(-rest * 0.5) * factor
 }
 
-/// `P(Z > x)` for a standard normal `Z`, computed directly so that the upper
+/// $\Pr(Z > x)$ for a standard normal $Z$, computed directly so that the upper
 /// tail keeps its relative precision; R's `pnorm(x, lower.tail = FALSE)`.
 #[must_use]
 pub fn sf(x: f64) -> f64 {
     cdf(-x)
 }
 
-/// `ln P(Z > x)`, R's `pnorm(x, lower.tail = FALSE, log.p = TRUE)`: [`log_cdf`]
-/// at `-x`, finite far above the point where [`sf`] underflows.
+/// $\log \Pr(Z > x)$, R's `pnorm(x, lower.tail = FALSE, log.p = TRUE)`: [`log_cdf`]
+/// at $-x$, finite far above the point where [`sf`] underflows.
 #[must_use]
 pub fn ln_sf(x: f64) -> f64 {
     log_cdf(-x)
 }
 
-/// `2 P(Z > |z|)`, the two-sided p-value of a normal statistic. NaN for NaN.
+/// $2 \Pr(Z > \lvert z \rvert)$, the two-sided p-value of a normal statistic. NaN for NaN.
 #[must_use]
 pub fn two_sided_p(z: f64) -> f64 {
     2.0 * cdf(-z.abs())
 }
 
-/// `ln P(Z <= x)` for a standard normal `Z`, R's `pnorm(x, log.p = TRUE)`.
+/// $\log \Pr(Z \le x)$ for a standard normal $Z$, R's `pnorm(x, log.p = TRUE)`.
 ///
 /// Finite far below the point where [`cdf`] underflows to 0; `-inf` at
 /// `-inf`, 0 at `inf`, NaN for NaN.
@@ -344,9 +356,9 @@ pub fn log_cdf(x: f64) -> f64 {
     -head * head * 0.5 - rest * 0.5 + math::ln(far_factor(x, y))
 }
 
-/// The `p` quantile of the standard normal: the `z` with `cdf(z) = p`.
+/// The $p$ quantile of the standard normal: the $z$ with $\Phi(z) = p$.
 ///
-/// Returns `-inf` at 0, `inf` at 1 and NaN outside `[0, 1]`.
+/// Returns `-inf` at 0, `inf` at 1 and NaN outside $[0, 1]$.
 #[must_use]
 pub fn quantile(p: f64) -> f64 {
     // Wichura's coefficients, highest power first.
@@ -437,31 +449,32 @@ pub fn quantile(p: f64) -> f64 {
     if q < 0.0 { -value } else { value }
 }
 
-/// The polynomial with `coefficients`, highest power first, at `x`.
+/// The polynomial with `coefficients`, highest power first, at $x$.
 fn horner(x: f64, coefficients: &[f64]) -> f64 {
     coefficients[1..]
         .iter()
         .fold(coefficients[0], |sum, &c| sum * x + c)
 }
 
-/// The upper-tail quantile, the `z` with `sf(z) = p`, R's
+/// The upper-tail quantile, the $z$ with $1 - \Phi(z) = p$, R's
 /// `qnorm(p, lower.tail = FALSE)`: `-quantile(p)`, by the symmetry of the
-/// distribution. It keeps the precision of a small `p`, which
-/// `quantile(1.0 - p)` loses when it rounds `1 - p`: `isf(1e-17)` is 8.49
+/// distribution. It keeps the precision of a small $p$, which
+/// `quantile(1.0 - p)` loses when it rounds $1 - p$: `isf(1e-17)` is 8.49
 /// where `quantile(1.0 - 1e-17)` is infinite. `inf` at 0, `-inf` at 1 and NaN
-/// outside `[0, 1]`.
+/// outside $[0, 1]$.
 #[must_use]
 pub fn isf(p: f64) -> f64 {
     -quantile(p)
 }
 
-/// The `p` quantile of a standard normal truncated to `[lower, upper]`.
+/// The $p$ quantile of a standard normal truncated to $[l, u]$, with $l$ = `lower`
+/// and $u$ = `upper`.
 ///
 /// Computed in the lower tail, mirroring an interval that lies above zero, so
 /// that intervals far out in either tail keep their precision, and without the
 /// distribution function where the interval's probability underflows (see the
-/// module documentation). NaN when `p` is outside `[0, 1]`, a bound is NaN,
-/// `lower >= upper`, or an interval that contains zero has no probability.
+/// module documentation). NaN when $p$ is outside $[0, 1]$, a bound is NaN,
+/// $l \ge u$, or an interval that contains zero has no probability.
 #[must_use]
 pub fn truncated_quantile(p: f64, lower: f64, upper: f64) -> f64 {
     truncated_quantile_central(p, lower, upper)
@@ -492,18 +505,18 @@ pub(crate) fn truncated_quantile_central(p: f64, lower: f64, upper: f64) -> Opti
 
 /// Terms of the continued fraction in [`mills_ratio`]. The far-tail quantile
 /// meets it above about 37 standard deviations, where a few terms reach full
-/// precision; with 200 the relative error stays below `1e-15` down to `x = 2`.
+/// precision; with 200 the relative error stays below $10^{-15}$ down to $x = 2$.
 const MILLS_TERMS: u32 = 200;
 
 /// Newton steps allowed in [`far_tail_truncated_quantile`]; it converges in
 /// under ten.
 const MAX_NEWTON_STEPS: usize = 100;
 
-/// The `p` quantile of a standard normal truncated to `[l, u]`, for an
+/// The $p$ quantile of a standard normal truncated to $[l, u]$, for an
 /// interval on one side of zero, computed without the normal distribution
 /// function so that it holds where that function underflows. `None` for an
-/// interval that contains zero, whose probability cannot underflow, for `a`
-/// infinite, or for an empty interval.
+/// interval that contains zero, whose probability cannot underflow, for $a$,
+/// the end nearer zero, infinite, or for an empty interval.
 fn far_tail_truncated_quantile(p: f64, l: f64, u: f64) -> Option<f64> {
     let (a, b, q, sign) = if l >= 0.0 {
         (l, u, p, 1.0)
@@ -542,7 +555,7 @@ fn far_tail_truncated_quantile(p: f64, l: f64, u: f64) -> Option<f64> {
     Some(sign * x)
 }
 
-/// Mills' ratio `Q(x) / phi(x)` of the standard normal for `x > 0`, by
+/// Mills' ratio $Q(x) / \phi(x)$ of the standard normal for $x > 0$, by
 /// Laplace's continued fraction evaluated from the inside out.
 fn mills_ratio(x: f64) -> f64 {
     let mut denominator = x;
@@ -560,9 +573,10 @@ pub fn two_sided_z(level: Level) -> f64 {
     quantile(level.upper_probability())
 }
 
-/// The `p` quantile of `|Z + mu|` for a standard normal `Z`, by bisection on
-/// its distribution function `cdf(q - |mu|) + cdf(q + |mu|) - 1` to the
-/// precision of an `f64`. NaN when `p` is outside `[0, 1)` or `mu` is NaN.
+/// The $p$ quantile of $\lvert Z + \mu \rvert$ for a standard normal $Z$ and
+/// $\mu$ = `mu`, by bisection on its distribution function
+/// $\Phi(q - \lvert \mu \rvert) + \Phi(q + \lvert \mu \rvert) - 1$ to the
+/// precision of an `f64`. NaN when $p$ is outside $[0, 1)$ or $\mu$ is NaN.
 #[must_use]
 pub fn folded_quantile(p: f64, mu: f64) -> f64 {
     if !(0.0..1.0).contains(&p) || mu.is_nan() {
@@ -651,7 +665,7 @@ mod tests {
     }
 
     /// `pnorm(x, log.p = TRUE)` in R 4.5. The tolerance is the error of the
-    /// distribution function, about `1e-15` relative in the lower tail, carried
+    /// distribution function, about $10^{-15}$ relative in the lower tail, carried
     /// into the log as an absolute error, plus four units in the last place of
     /// the log itself; above zero `ln_1p` keeps the relative error of the upper
     /// tail.
@@ -719,9 +733,9 @@ mod tests {
     }
 
     /// An interval whose probability is subnormal, where `Phi` keeps a few
-    /// bits or none, is inverted in the far tail: beyond `a` the normal is
-    /// close to `a` plus an exponential of rate `a`, so the 0.95 quantile is
-    /// near `a + ln(20) / a`, and far below the upper bound.
+    /// bits or none, is inverted in the far tail: beyond $a$ the normal is
+    /// close to $a$ plus an exponential of rate $a$, so the 0.95 quantile is
+    /// near $a + \log(20) / a$, and far below the upper bound.
     #[test]
     fn an_interval_of_subnormal_probability_is_inverted_in_the_far_tail() {
         for &(lower, upper) in &[
@@ -743,7 +757,7 @@ mod tests {
 
     /// Where the distribution function does not underflow, the far-tail
     /// route agrees with the direct one, which inverts `Phi` and so loses
-    /// relative precision in proportion to the tail's depth: `1e-12`
+    /// relative precision in proportion to the tail's depth: $10^{-12}$
     /// relative holds to 30 standard deviations.
     #[test]
     fn far_tail_route_agrees_with_the_direct_inversion() {
@@ -765,8 +779,8 @@ mod tests {
 
     /// Beyond 38.5 standard deviations `Phi` underflows and only the far tail
     /// gives a quantile. The interval's quantile then lies within it, and the
-    /// share of the tail beyond it is `1 - p` of the interval's, which the
-    /// Mills ratio states exactly: `Q(x) / Q(a) = exp((a² - x²)/2) M(x) / M(a)`.
+    /// share of the tail beyond it is $1 - p$ of the interval's, which the
+    /// Mills ratio states exactly: $Q(x) / Q(a) = \exp((a^2 - x^2)/2) M(x) / M(a)$.
     #[test]
     fn intervals_where_the_distribution_function_underflows_have_a_quantile() {
         for &(p, l, u) in &[
