@@ -1,70 +1,76 @@
 //! Interventional direct and indirect effects with a confounder of the
 //! mediator and the outcome that the exposure affects, by g-computation.
 //!
-//! When the exposure `A` affects a confounder `L` of the mediator `M` and
-//! the outcome `Y`, the natural effects are not identified. Their
+//! When the exposure $A$ affects a confounder $L$ of the mediator $M$ and
+//! the outcome $Y$, the natural effects are not identified. Their
 //! interventional (randomised) analogues are (VanderWeele, Vansteelandt and
-//! Robins 2014): the mean of `Y` with the exposure set to `a` and the mediator
-//! set to a random draw `G(a')` from its distribution under `a'` given the
-//! covariates `C`, marginal over `L`,
+//! Robins 2014): the mean of $Y$ with the exposure set to $a$ and the mediator
+//! set to a random draw $G(a^{\prime})$ from its distribution under
+//! $a^{\prime}$ given the covariates $C$, marginal over $L$,
 //!
-//! ```text
-//! y(a, a') = E[Y(a, G(a'))] = E_C sum_m Q(a, m, C) P(M(a') = m | C)
-//! Q(a, m, C)          = E_{l ~ L | a, C} E[Y | a, m, l, C]
-//! P(M(a') = m | C)    = E_{l ~ L | a', C} P(M = m | a', l, C)
-//! ```
+//! $$
+//! \begin{aligned}
+//! y(a, a^{\prime}) &= \mathbb{E}[Y(a, G(a^{\prime}))] = \mathbb{E}_ C \textstyle\sum_m Q(a, m, C) \Pr(M(a^{\prime}) = m \mid C) \cr
+//! Q(a, m, C) &= \mathbb{E}_ {l \sim L \mid a, C} \thinspace \mathbb{E}[Y \mid a, m, l, C] \cr
+//! \Pr(M(a^{\prime}) = m \mid C) &= \mathbb{E}_ {l \sim L \mid a^{\prime}, C} \Pr(M = m \mid a^{\prime}, l, C)
+//! \end{aligned}
+//! $$
 //!
 //! with sums over a binary variable and integrals over a continuous one.
 //! The direct and indirect effects are the differences of these means as for
-//! the natural effects, with `y(1, 1) - y(0, 0)` the overall effect, which
+//! the natural effects, with $y(1, 1) - y(0, 0)$ the overall effect, which
 //! is the total effect only without the confounder. The controlled direct
-//! effect is `E_C [Q(a, m*, C) - Q(a*, m*, C)]`.
+//! effect is $\mathbb{E}_ C [Q(a, m^\ast, C) - Q(a^\ast, m^\ast, C)]$.
 //!
 //! # Models
 //!
-//! ```text
-//! confounder  L on (1, A, C)
-//! mediator    M on (1, A, L, C)
-//! outcome     Y on (1, A, M, A M, L, C)       A M when the interaction is asked for
-//! ```
+//! | Model | Response | Columns |
+//! | --- | --- | --- |
+//! | confounder | $L$ | $(1, A, C)$ |
+//! | mediator | $M$ | $(1, A, L, C)$ |
+//! | outcome | $Y$ | $(1, A, M, A M, L, C)$, with $A M$ when the interaction is asked for |
 //!
 //! each a logistic model of a variable of 0 and 1 or a normal linear model
-//! with variance `s^2 = sum w r^2 / sum w`, fitted with the case weights.
+//! with variance $s^2 = \sum w r^2 / \sum w$, fitted with the case weights.
 //! The means average over the persons with their weights.
 //!
 //! # Algorithm
 //!
 //! A binary variable is summed over its two values. A normal variable enters
 //! through its mean where the function of it is linear, as the outcome's
-//! mean is in `l` and `m` for a linear outcome. Otherwise its integral is a
-//! Gauss-Hermite rule of `K` nodes `z_k` with weights `w_k`
+//! mean is in $l$ and $m$ for a linear outcome. Otherwise its integral is a
+//! Gauss-Hermite rule of $K$ nodes $z_k$ with weights $w_k$
 //! (`epistat_mixed::quadrature`):
 //!
-//! ```text
-//! int f(x) N(x; mu, s^2) dx = sum_k w_k f(mu + s z_k)
-//! ```
+//! $$
+//! \int f(x) \thinspace N(x; \mu, s^2) \thinspace dx = \sum_k w_k f(\mu + s z_k)
+//! $$
 //!
-//! A linear mediator with a linear confounder is normal marginal over `L`,
-//! with mean `b0 + b_A a' + b_L E[L | a', C] + b_C' C` and variance `s_M^2 +
-//! b_L^2 s_L^2`. The rule is exact for polynomials of degree `2K - 1`; for
-//! the logistic function of a normal variable of standard deviation 2 its
-//! error is about `1e-9` with the default 32 nodes. Every quantity is
+//! A linear mediator with a linear confounder is normal marginal over $L$,
+//! with mean
+//! $b_0 + b_A a^{\prime} + b_L \mathbb{E}[L \mid a^{\prime}, C] + b_C^\top C$
+//! and variance $s_M^2 + b_L^2 s_L^2$. The rule is exact for polynomials of
+//! degree $2K - 1$; for the logistic function of a normal variable of
+//! standard deviation 2 its error is about $10^{-9}$ with the default 32
+//! nodes. Every quantity is
 //! computed with its exact gradient in the models' parameters by
 //! forward-mode differentiation.
 //!
 //! # Variance
 //!
-//! The means are solutions of `sum_i w_i (y_i(phi) - y) = 0` stacked with the
-//! score equations of the three models and of their residual variances, with
-//! `phi` the models' parameters. On the dfbeta scale the influence of person
-//! `i` on `y(a, a')` is
+//! The means are solutions of $\sum_i w_i (y_i(\phi) - y) = 0$ stacked with
+//! the score equations of the three models and of their residual variances,
+//! with $\phi$ the models' parameters. On the dfbeta scale the influence of
+//! person $i$ on $y(a, a^{\prime})$ is
 //!
-//! ```text
-//! IF_i = w_i (y_i - y) / S + G' phi_i,   G = sum_j w_j d y_j / d phi / S,   S = sum w
-//! ```
+//! $$
+//! \mathrm{IF}_ i = w_i (y_i - y) / S + G^\top \phi_i, \qquad
+//! G = \sum_j w_j \thinspace \partial y_j / \partial \phi \thinspace / S, \qquad
+//! S = \sum_j w_j
+//! $$
 //!
-//! with `phi_i` the influences of the models' coefficients (`sandwich`'s
-//! estfun times bread) and `w_i (r_i^2 - s^2) / sum w` of a residual
+//! with $\phi_i$ the influences of the models' coefficients (`sandwich`'s
+//! estfun times bread) and $w_i (r_i^2 - s^2) / \sum w$ of a residual
 //! variance. The stacked variance is chosen over a bootstrap of persons:
 //! the means are smooth functions of the parameters and of the covariates'
 //! distribution, so the influence function is exact, costs one pass, gives
@@ -145,7 +151,7 @@ pub(crate) struct InterventionalOptions {
     pub interaction: bool,
     /// The exposed level `a`, by default 1.
     pub exposed: f64,
-    /// The reference level `a*`, by default 0.
+    /// The reference level $a^\ast$, by default 0.
     pub reference: f64,
     /// The mediator level of the controlled direct effect, by default 0.
     pub mediator_level: f64,
@@ -158,7 +164,7 @@ pub(crate) struct InterventionalOptions {
     pub policy: FitPolicy,
 }
 
-/// Where each model's parameters sit in `phi`: the coefficients from
+/// Where each model's parameters sit in $\phi$: the coefficients from
 /// `start`, `p` of them, and the residual variance after them for a linear
 /// model.
 #[derive(Debug, Clone, Copy)]
@@ -194,7 +200,7 @@ impl Parameters<'_> {
         Dual::constant(v, self.k)
     }
 
-    /// `x' b` over the coefficients of `block` from its column `from`, with
+    /// $x^\top b$ over the coefficients of `block` from its column `from`, with
     /// the constant values `x`.
     fn linear(&self, block: Block, from: usize, x: &[f64]) -> Dual {
         let mut gradient = vec![0.0; self.k];
@@ -261,7 +267,7 @@ impl Parameters<'_> {
         total
     }
 
-    /// `Q(a, m) = E_{l ~ L | a} E[Y | a, m, l]`.
+    /// $Q(a, m) = \mathbb{E}_ {l \sim L \mid a} \thinspace \mathbb{E}[Y \mid a, m, l]$.
     fn q(&self, a: f64, m: &Dual, c: &[f64]) -> Dual {
         let linear = self.outcome.linear;
         self.over_confounder(a, c, linear, &|l: &Dual| {
@@ -270,8 +276,8 @@ impl Parameters<'_> {
         })
     }
 
-    /// `y_i(a, a')`: `Q(a, m)` averaged over the mediator's distribution
-    /// under `a'`, marginal over the confounder.
+    /// $y_i(a, a^{\prime})$: $Q(a, m)$ averaged over the mediator's distribution
+    /// under $a^{\prime}$, marginal over the confounder.
     fn nested(&self, a: f64, a2: f64, c: &[f64]) -> Dual {
         if !self.mediator.linear {
             let p = self.over_confounder(a2, c, false, &|l: &Dual| {
