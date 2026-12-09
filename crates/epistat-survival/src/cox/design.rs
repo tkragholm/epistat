@@ -38,6 +38,12 @@
 //!
 //! # Algorithm
 //!
+//! The estimand is the log hazard ratio $\beta$ of the proportional hazards
+//! model $h(t \mid x) = h_0(t) \exp(\beta^\top x + o)$, with the baseline hazard
+//! $h_0$ of each stratum left unspecified \[3\]. The estimate maximises the
+//! partial likelihood below, and its variance is the inverse information
+//! $I(\hat\beta)^{-1}$, or the cluster-robust sandwich given further down.
+//!
 //! Row $i$ has a covariate vector $x_i$ of length $p$, a case weight $w_i > 0$,
 //! an entry time $a_i$, an exit time $t_i$ and an event indicator $\delta_i$.
 //! Rows are in strata, and a stratum has its own baseline hazard. At an event
