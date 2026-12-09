@@ -106,7 +106,7 @@ pub trait MatchingRecord: Send + Sync {
     /// Risk-set matching ([`MatchJob::new_transition`](crate::MatchJob::new_transition))
     /// takes a record into the risk set of a case only when its entry date is
     /// on or before the case's index date, so a record that enters on the
-    /// index day is in the set, as in `Epi::ccwc` (`entry <= t`). Leaving is
+    /// index day is in the set, as in `Epi::ccwc` (`entry` $\le t$). Leaving is
     /// the opposite: a record that dies, emigrates or has its event on the
     /// index day is already out. With no entry date the record has been at risk
     /// from the start. Standard matching does not read this field.

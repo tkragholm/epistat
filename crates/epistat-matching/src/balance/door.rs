@@ -1083,8 +1083,9 @@ impl Balance {
     }
 
     /// The percent improvement of each statistic of each term, as
-    /// `summary(improvement = TRUE)`: `100 (|before| - |after|) / |before|`,
-    /// for the variance ratio on its logarithm. `None` where the statistic
+    /// `summary(improvement = TRUE)`: $100 \thinspace (\lvert b \rvert - \lvert a \rvert) / \lvert b \rvert$,
+    /// with $b$ the statistic before matching and $a$ after, for the variance
+    /// ratio on its logarithm. `None` where the statistic
     /// before is 0 or either is undefined.
     #[must_use]
     pub fn improvement(&self) -> Vec<NumericImprovement> {

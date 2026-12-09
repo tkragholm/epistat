@@ -15,7 +15,7 @@
 //! # The distance
 //!
 //! Every matching variable is centred and divided by its standard deviation
-//! over all units, with divisor `n - 1`. The distance between two units is the
+//! over all units, with divisor $n - 1$. The distance between two units is the
 //! square root of the sum over variables of the weight times the squared
 //! difference of the standardised values. With all weights equal this is the
 //! Euclidean distance between standardised variables. The variables are not
@@ -210,7 +210,7 @@ pub struct GeneticProblem {
     tree: Option<KdTree>,
 }
 
-/// The standard deviation `GenMatch` standardises by: divisor `n - 1`, and
+/// The standard deviation `GenMatch` standardises by: divisor $n - 1$, and
 /// never below `tolerance`.
 fn standard_deviation(values: &[f64], tolerance: f64) -> (f64, f64) {
     let n = values.len() as f64;

@@ -16,25 +16,26 @@
 //! # Vector matching
 //!
 //! [`vector_match`] is the algorithm of Lopez and Gutman \[2\] for the effect
-//! in a focal group, the reference treatment `t`, on `Z` groups:
+//! in a focal group, the reference treatment $t$, on $Z$ groups:
 //!
-//! 1. Fit the generalised propensity score `r(l, x)` of every group `l`.
+//! 1. Fit the generalised propensity score $r(l, x)$ of every group $l$.
 //! 2. With `common_support` set, drop the units outside the rectangular common
-//!    support. For each group `l`, `low(l)` is the largest over the groups of
-//!    the smallest `r(l, x)` among the units of that group, and `high(l)` the
-//!    smallest of the largest. A unit is dropped when some `r(l, x)` is not
-//!    strictly between `low(l)` and `high(l)`. With `refit` set, the model is
+//!    support. For each group $l$,
+//!    $\text{low}(l) = \max_g \min_{i \in g} r(l, x_i)$ and
+//!    $\text{high}(l) = \min_g \max_{i \in g} r(l, x_i)$ over the groups $g$.
+//!    A unit is dropped when some $r(l, x)$ is not strictly between
+//!    $\text{low}(l)$ and $\text{high}(l)$. With `refit` set, the model is
 //!    fitted again once on the units that remain.
-//! 3. For each group `t'` other than `t`: cluster all remaining units by
-//!    k-means on `logit r(l, x)` for the `Z - 2` groups `l` other than `t` and
-//!    `t'` ([`epistat_stats::cluster`]; with two groups there is nothing to
-//!    cluster on and one cluster holds everyone). Within each cluster, match
-//!    each unit of `t` to the unit of `t'` nearest in `logit r(t, x)`, with
-//!    replacement, and refuse a match further apart than `caliper` standard
-//!    deviations of that score (0.25 in the paper), the deviation, with divisor
-//!    `n`, taken over the units of `t` and `t'` in the cluster. This is
-//!    [`match_within_clusters`].
-//! 4. The final cohort is the units of `t` matched in every comparison, with
+//! 3. For each group $t^{\prime}$ other than $t$: cluster all remaining units by
+//!    k-means on $\operatorname{logit} r(l, x)$ for the $Z - 2$ groups $l$ other
+//!    than $t$ and $t^{\prime}$ ([`epistat_stats::cluster`]; with two groups there
+//!    is nothing to cluster on and one cluster holds everyone). Within each
+//!    cluster, match each unit of $t$ to the unit of $t^{\prime}$ nearest in
+//!    $\operatorname{logit} r(t, x)$, with replacement, and refuse a match
+//!    further apart than `caliper` standard deviations of that score (0.25 in
+//!    the paper), the deviation, with divisor $n$, taken over the units of $t$
+//!    and $t^{\prime}$ in the cluster. This is [`match_within_clusters`].
+//! 4. The final cohort is the units of $t$ matched in every comparison, with
 //!    their matches.
 //!
 //! The number of clusters is the caller's: the paper gives no rule.
@@ -242,9 +243,9 @@ fn dummy_date() -> Day {
 /// unit is matched to the control of its cluster with the nearest `score`,
 /// the lowest position on a tie, unless that control is further than
 /// `caliper` standard deviations away. The standard deviation, with divisor
-/// `n`, is that of the scores of all units in the cluster, as
+/// $n$, is that of the scores of all units in the cluster, as
 /// `Matching::Match()` takes it over the units it is given. (`matchit()`
-/// divides by `n - 1`.) A focal unit with
+/// divides by $n - 1$.) A focal unit with
 /// no control in its cluster or within the caliper is not matched. Pairs are
 /// listed by cluster, in order of the cluster label, then in the order the
 /// matching assigns them.

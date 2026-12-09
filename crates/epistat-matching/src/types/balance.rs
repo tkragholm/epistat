@@ -461,8 +461,9 @@ impl BalanceSummary {
 
 /// Percent balance improvement of one numeric covariate.
 ///
-/// Each value is `100 (|before| - |after|) / |before|`, and for the variance
-/// ratio the same on the absolute logarithm of the ratio. It is `None` when
+/// Each value is $100 \thinspace (\lvert b \rvert - \lvert a \rvert) / \lvert b \rvert$, with $b$ the statistic before
+/// matching and $a$ after, and for the variance ratio the same on the
+/// logarithm of the ratio. It is `None` when
 /// the statistic before matching is 0 or either value is undefined.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]

@@ -844,10 +844,10 @@ fn trimmed_units(output: &SpecOutput) -> TrimmedUnits {
 }
 
 /// The weights of subclasses and strata with the shares of treated units
-/// weighted by the sampling weights, as `matchit()` computes them: with `p`
+/// weighted by the sampling weights, as `matchit()` computes them: with $p$
 /// the weighted share of treated units in the subclass, the treated weigh
-/// 1, `(1 - p) / p` and `1 / p` and the untreated `p / (1 - p)`, 1 and
-/// `1 / (1 - p)` for the ATT, the ATC and the ATE.
+/// 1, $(1 - p) / p$ and $1 / p$ and the untreated $p / (1 - p)$, 1 and
+/// $1 / (1 - p)$ for the ATT, the ATC and the ATE.
 fn sampling_weighted(
     strata: &mut Strata,
     groups: &Groups<'_>,

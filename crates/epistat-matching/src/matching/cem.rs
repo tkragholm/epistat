@@ -45,7 +45,7 @@
 //!
 //! Binning sorts each numeric variable once. The k:k pairing computes the
 //! distance of every case to every control of its stratum, so a stratum
-//! of `a` cases and `c` controls costs `a * c` distances.
+//! of $a$ cases and $c$ controls costs $a c$ distances.
 
 use super::codes::{combine_codes, first_appearance_codes, first_missing};
 use super::distance::DistanceConfig;

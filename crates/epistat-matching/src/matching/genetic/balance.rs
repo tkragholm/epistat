@@ -166,7 +166,8 @@ pub(super) struct MatchedRows<'a> {
 }
 
 /// The p-value of a paired t-test of the weighted differences. `None` when
-/// the degrees of freedom `sum(weight) - 1` are not positive.
+/// the degrees of freedom $\sum_i w_i - 1$, with $w_i$ the weights, are not
+/// positive.
 fn paired_t_pvalue(rows: &MatchedRows<'_>) -> Option<f64> {
     let total: f64 = rows.weight.iter().sum();
     let df = total - 1.0;

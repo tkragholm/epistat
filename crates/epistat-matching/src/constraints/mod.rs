@@ -89,7 +89,7 @@ impl<R: MatchingRecord> Constraint<R> for AntiExact {
 ///
 /// This is the scale `matchit()` uses for a caliper in standard deviation
 /// units (`std.caliper = TRUE`): the standard deviation of the variable over
-/// all units in the data, before matching, with `n - 1` in the denominator.
+/// all units in the data, before matching, with $n - 1$ in the denominator.
 /// Units without a finite value are left out. `None` when fewer than two units
 /// have a value.
 ///
@@ -441,8 +441,8 @@ impl ResidenceSpell {
     /// [`MustBeResidentInSpells`].
     ///
     /// The register's days count from 1970-01-01 and its last day of a spell
-    /// is a day of residence, so a spell from day `a` to day `b` is the period
-    /// from `a` up to but not including `b + 1`. A person with no spell is
+    /// is a day of residence, so a spell from day $a$ to day $b$ is the period
+    /// from $a$ up to but not including $b + 1$. A person with no spell is
     /// resident on every date in the register, so their entry is `None`, not
     /// an empty list, which would refuse them on every date.
     ///

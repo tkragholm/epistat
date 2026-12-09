@@ -380,7 +380,7 @@ pub enum MahalanobisTransform {
     Rank,
     /// Rank-transform each column (average ranks for ties) and rescale the
     /// covariance of the ranks so that every diagonal entry is the variance of
-    /// the untied ranks `1, ..., n`, `n (n + 1) / 12` (Rosenbaum 2010, Design of
+    /// the untied ranks $1, \dots, n$, $n (n + 1) / 12$ (Rosenbaum 2010, Design of
     /// Observational Studies, section 8.3). Ties shrink the variance of a
     /// column's ranks, and the rescaling stops a tied column from counting more
     /// in the distance than an untied one. With the full-sample covariance this

@@ -1008,11 +1008,11 @@ impl<R: MatchingRecord> DistanceMetric<R> for IdMapPropensityScoreDistance<'_> {
     }
 }
 
-/// The quadratic form `d' M d` of a symmetric matrix `M`, evaluated without a
+/// The quadratic form $d^\top M d$ of a symmetric matrix $M$, evaluated without a
 /// matrix product per pair.
 ///
-/// When `M` is positive definite its lower Cholesky factor `L` gives
-/// `d' M d = |L' d|^2`, so a vector can be transformed once and distances are
+/// When $M$ is positive definite its lower Cholesky factor $L$ gives
+/// $d^\top M d = \lVert L^\top d \rVert^2$, so a vector can be transformed once and distances are
 /// squared Euclidean distances of the transformed vectors. A matrix that is
 /// not positive definite keeps the plain form, summed in a fixed order, and a
 /// pair whose form is negative beyond rounding has no distance. The public
@@ -1132,8 +1132,9 @@ impl QuadraticForm {
     }
 }
 
-/// Whether the symmetric part of `matrix`, of order `dimension`, has no
-/// eigenvalue below minus `dimension * eps` times the largest in absolute value,
+/// Whether the symmetric part of `matrix`, of order $p$ = `dimension`, has no
+/// eigenvalue below $-p \thinspace \epsilon$ times the largest in absolute
+/// value, with $\epsilon$ the machine epsilon,
 /// the size of the error of the eigenvalue computation, and every value is
 /// finite.
 fn check_positive_semi_definite(matrix: &[f64], dimension: usize) -> Result<(), Error> {
@@ -1601,7 +1602,7 @@ mod tests {
         }
     }
 
-    /// A positive definite matrix, row-major: `A' A + I` for a random `A`.
+    /// A positive definite matrix, row-major: $A^\top A + I$ for a random $A$.
     fn random_positive_definite(rng: &mut Xorshift, n: usize) -> Vec<f64> {
         let a: Vec<f64> = (0..n * n).map(|_| rng.unit() - 0.5).collect();
         let mut out = vec![0.0; n * n];

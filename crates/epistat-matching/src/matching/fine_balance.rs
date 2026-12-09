@@ -56,8 +56,8 @@
 //! of its own and the blocks are coupled through those nodes.
 //!
 //! 1. The pairs are listed one stratum at a time and never held together. In
-//!    the first pass, the pairs of each case with its `3 * ratio` nearest
-//!    controls in each category of the finest level become the first arcs,
+//!    the first pass, the pairs of each case with its $3 r$ nearest controls
+//!    in each category of the finest level, $r$ the `ratio`, become the first arcs,
 //!    found by selection, and for each case and category with pairs left
 //!    out the cost of the last pair kept is recorded. No pair left out costs
 //!    less.
