@@ -167,7 +167,7 @@ impl CrossFitted {
 /// };
 /// let learner = SuperLearner::new(library(), Seed(1));
 /// let fitted = cross_fit(&data, &learner, &learner, &CrossFitOptions::new(Folds::drawn(5, Seed(2))))?;
-/// let fit = Aipw::new(DrEstimand::Ate).fit_predictions(&fitted.input(&data))?;
+/// let fit = Aipw::new(DrEstimand::Ate, epistat_causal::Family::Binomial).fit_predictions(&fitted.input(&data))?;
 /// assert!(fit.difference().se.is_some());
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```

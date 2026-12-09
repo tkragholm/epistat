@@ -117,7 +117,7 @@
 //!     .bool("mace", &mace)
 //!     .build()?;
 //! let x = Terms::new().numeric("age");
-//! let fit = Aipw::new(DrEstimand::Ate)
+//! let fit = Aipw::new(DrEstimand::Ate, Family::Binomial)
 //!     .outcome("mace")
 //!     .treatment("statin")
 //!     .outcome_terms(x.clone())
@@ -269,7 +269,7 @@ pub use epistat_linalg::design::{Factor, Knots, Spline, Terms};
 ///     weight: None,
 ///     cluster: None,
 /// };
-/// let fit = Aipw::new(DrEstimand::Ate).fit_predictions(&input)?;
+/// let fit = Aipw::new(DrEstimand::Ate, Family::Binomial).fit_predictions(&input)?;
 /// assert!(fit.contrast().mean1.estimate > fit.contrast().mean0.estimate);
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```

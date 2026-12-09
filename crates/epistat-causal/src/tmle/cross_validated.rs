@@ -118,7 +118,8 @@ use crate::superlearner::check_given;
 /// };
 /// let glm = GlmLearner::default();
 /// let fitted = cross_fit(&data, &glm, &glm, &CrossFitOptions::new(Folds::drawn(5, Seed(2))))?;
-/// let fit = Tmle::new(DrEstimand::Ate).fit_cross_validated(&fitted.input(&data), &fitted.fold)?;
+/// let fit = Tmle::new(DrEstimand::Ate, epistat_causal::Family::Binomial)
+///     .fit_cross_validated(&fitted.input(&data), &fitted.fold)?;
 /// assert!(fit.contrast.difference.se.is_some());
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```

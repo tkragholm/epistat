@@ -181,7 +181,7 @@ epistat_core::spec! {
     ///
     /// ```
     /// use epistat_causal::gcomputation::Gcomputation;
-    /// use epistat_causal::DrEstimand;
+    /// use epistat_causal::{DrEstimand, Family};
     /// use epistat_core::Table;
     /// use epistat_linalg::design::Terms;
     ///
@@ -196,7 +196,7 @@ epistat_core::spec! {
     ///     .bool("statin", &treated)
     ///     .bool("mace", &event)
     ///     .build()?;
-    /// let fit = Gcomputation::new(DrEstimand::Ate)
+    /// let fit = Gcomputation::new(DrEstimand::Ate, Family::Binomial)
     ///     .outcome("mace")
     ///     .treatment("statin")
     ///     .terms(Terms::new().add("statin").numeric("age"))
@@ -210,6 +210,9 @@ epistat_core::spec! {
             /// The population the means are standardised to: everyone, the
             /// treated or the controls.
             estimand / get_estimand: DrEstimand, r "subsetnew";
+            /// The family of the outcome model, with its canonical link:
+            /// Gaussian, binomial or Poisson.
+            family / get_family: Family, r "family";
         }
         optional {
             /// The terms of the outcome model, which read the treatment.
@@ -235,10 +238,6 @@ epistat_core::spec! {
             outcome / get_outcome: String, r "event";
             /// The column of the treatment: a bool, or 0 and 1.
             treatment / get_treatment: String, r "X";
-            /// The family of the outcome model, with its canonical link:
-            /// Gaussian, binomial or Poisson. Unset, it is binomial for an
-            /// outcome of only 0 and 1 and Gaussian otherwise.
-            family / get_family: Family, r "family";
             /// The doubly robust form, which adds the logistic propensity
             /// model of [`propensity_terms`](Self::propensity_terms); unset,
             /// g-computation with the outcome model alone.
@@ -376,9 +375,7 @@ impl Gcomputation {
     ///     weight: None,
     ///     cluster: None,
     /// };
-    /// let fit = Gcomputation::new(DrEstimand::Ate)
-    ///     .family(Family::Binomial)
-    ///     .fit_data(&input)?;
+    /// let fit = Gcomputation::new(DrEstimand::Ate, Family::Binomial).fit_data(&input)?;
     /// assert!(fit.contrast.difference.se.is_some());
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
@@ -398,10 +395,7 @@ impl Gcomputation {
         &self,
         input: &GcomputationInput<'_>,
     ) -> core::result::Result<GcomputationFit, FitError<GcomputationFit, Error>> {
-        let family = self
-            .family
-            .unwrap_or_else(|| crate::aipw::default_family(input.outcome));
-        let fit = gcomputation_glm(input, family, &self.settings())?;
+        let fit = gcomputation_glm(input, self.family, &self.settings())?;
         Ok(self.finished(fit))
     }
 
@@ -426,11 +420,8 @@ impl Gcomputation {
         input: &GcomputationInput<'_>,
         propensity_design: MatRef<'_, f64>,
     ) -> core::result::Result<GcomputationFit, FitError<GcomputationFit, Error>> {
-        let family = self
-            .family
-            .unwrap_or_else(|| crate::aipw::default_family(input.outcome));
         let form = self.doubly_robust.unwrap_or(RegressionForm::Weighted);
-        let fit = regression_dr_glm(input, propensity_design, family, form, &self.settings())?;
+        let fit = regression_dr_glm(input, propensity_design, self.family, form, &self.settings())?;
         Ok(self.finished(fit))
     }
 }
@@ -719,7 +710,8 @@ fn finish(
         n: (n, p.omega.iter().filter(|&&w| w > 0.0).count()),
         covariance,
         diagnostics: Diagnostics::new(Acceptances::none()),
-        spec: Gcomputation::new(DrEstimand::try_from(opts.estimand)?),
+        // Replaced by the specification that fits it.
+        spec: Gcomputation::new(DrEstimand::try_from(opts.estimand)?, Family::Gaussian),
         rows: None,
     })
 }

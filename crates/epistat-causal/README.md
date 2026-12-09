@@ -17,7 +17,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .bool("mace", &mace)
         .build()?;
     let x = Terms::new().numeric("age");
-    let fit = Aipw::new(DrEstimand::Ate)
+    let fit = Aipw::new(DrEstimand::Ate, Family::Binomial)
         .outcome("mace")
         .treatment("statin")
         .outcome_terms(x.clone())

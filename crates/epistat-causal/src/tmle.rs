@@ -339,7 +339,7 @@ epistat_core::spec! {
     ///
     /// ```
     /// use epistat_causal::tmle::Tmle;
-    /// use epistat_causal::DrEstimand;
+    /// use epistat_causal::{DrEstimand, Family};
     /// use epistat_core::Table;
     /// use epistat_linalg::design::Terms;
     ///
@@ -355,7 +355,7 @@ epistat_core::spec! {
     ///     .bool("mace", &event)
     ///     .build()?;
     /// let x = Terms::new().numeric("age");
-    /// let fit = Tmle::new(DrEstimand::Ate)
+    /// let fit = Tmle::new(DrEstimand::Ate, Family::Binomial)
     ///     .outcome("mace")
     ///     .treatment("statin")
     ///     .outcome_terms(x.clone())
@@ -370,6 +370,9 @@ epistat_core::spec! {
             /// The population the effect refers to: everyone, the treated or
             /// the controls, `tmle`'s `ATE`, `ATT` and `ATC`.
             estimand / get_estimand: DrEstimand, r _;
+            /// The family of the outcome model: binomial, or Gaussian for a
+            /// bounded continuous outcome.
+            family / get_family: Family, r "family";
         }
         optional {
             /// The covariates of the outcome model.
@@ -423,10 +426,6 @@ epistat_core::spec! {
             outcome / get_outcome: String, r "Y";
             /// The column of the treatment: a bool, or 0 and 1.
             treatment / get_treatment: String, r "A";
-            /// The family of the outcome model: binomial or Gaussian. Unset,
-            /// it is binomial for an outcome of only 0 and 1 and Gaussian
-            /// otherwise.
-            family / get_family: Family, r "family";
             /// The column of the case weights and what they mean; frequency
             /// weights are refused.
             weights / get_weights: Weights, r "obsWeights";
@@ -543,12 +542,9 @@ impl Tmle {
         &self,
         input: &GlmInput<'_>,
     ) -> core::result::Result<TmleFit, FitError<TmleFit, Error>> {
-        let family = self
-            .family
-            .unwrap_or_else(|| crate::aipw::default_family(input.outcome));
         let fit = tmle_glm(
             input,
-            family,
+            self.family,
             self.outcome_model,
             self.variance,
             &self.settings(),
@@ -1704,7 +1700,8 @@ fn finish(
         n_clamped: 0,
         covariance,
         diagnostics: Diagnostics::new(Acceptances::none()),
-        spec: Tmle::new(DrEstimand::try_from(opts.estimand)?),
+        // Replaced by the specification that fits it.
+        spec: Tmle::new(DrEstimand::try_from(opts.estimand)?, Family::Gaussian),
         rows: None,
     })
 }

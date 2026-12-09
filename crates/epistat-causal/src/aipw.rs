@@ -130,7 +130,7 @@ use crate::error::{Error, Model, Result, domain_at, empty};
 use crate::shared::{
     binary_predictions, case_weights, check_arms, check_design, check_estimand, check_finite,
     check_intercept, check_len, check_separation, clusters, compensated, contrast_and_covariance,
-    fit_glm, glm_data, influence, is_binary, means_table, row_keys, rule,
+    fit_glm, glm_data, influence, means_table, row_keys, rule,
 };
 use crate::stack::{Correction, corrected_influence, fit_influence};
 
@@ -166,7 +166,7 @@ epistat_core::spec! {
     ///
     /// ```
     /// use epistat_causal::aipw::Aipw;
-    /// use epistat_causal::DrEstimand;
+    /// use epistat_causal::{DrEstimand, Family};
     /// use epistat_core::Table;
     /// use epistat_linalg::design::Terms;
     ///
@@ -182,7 +182,7 @@ epistat_core::spec! {
     ///     .bool("mace", &event)
     ///     .build()?;
     /// let x = Terms::new().numeric("age");
-    /// let fit = Aipw::new(DrEstimand::Ate)
+    /// let fit = Aipw::new(DrEstimand::Ate, Family::Binomial)
     ///     .outcome("mace")
     ///     .treatment("statin")
     ///     .outcome_terms(x.clone())
@@ -198,6 +198,9 @@ epistat_core::spec! {
             /// The population the effect refers to: everyone, the treated or
             /// the controls.
             estimand / get_estimand: DrEstimand, r "estimand";
+            /// The family of the outcome model, with its canonical link:
+            /// Gaussian, binomial or Poisson.
+            family / get_family: Family, r "family";
         }
         optional {
             /// The covariates of the outcome model, fitted in each arm.
@@ -228,10 +231,6 @@ epistat_core::spec! {
             outcome / get_outcome: String, r "event";
             /// The column of the treatment: a bool, or 0 and 1.
             treatment / get_treatment: String, r "treatment";
-            /// The family of the outcome model, with its canonical link:
-            /// Gaussian, binomial or Poisson. Unset, it is binomial for an
-            /// outcome of only 0 and 1 and Gaussian otherwise.
-            family / get_family: Family, r "family";
             /// The column of the case weights and what they mean; frequency
             /// weights are refused.
             weights / get_weights: Weights, r "weights";
@@ -377,8 +376,7 @@ impl Aipw {
         &self,
         input: &GlmInput<'_>,
     ) -> core::result::Result<AipwFit, FitError<AipwFit, Error>> {
-        let family = self.family.unwrap_or_else(|| default_family(input.outcome));
-        let mut fit = aipw_glm(input, family, &self.settings()?)?;
+        let mut fit = aipw_glm(input, self.family, &self.settings()?)?;
         fit.diagnostics = self.diagnostics();
         fit.spec = self.clone();
         Ok(fit)
@@ -410,15 +408,6 @@ impl Aipw {
         fit.diagnostics = Diagnostics::new(Acceptances::none());
         fit.spec = self.clone();
         Ok(fit)
-    }
-}
-
-/// Binomial for an outcome of only 0 and 1, Gaussian otherwise.
-pub(crate) fn default_family(outcome: &[f64]) -> Family {
-    if is_binary(outcome) {
-        Family::Binomial
-    } else {
-        Family::Gaussian
     }
 }
 
@@ -833,7 +822,8 @@ fn finish(
         n: (n, c.omega.iter().filter(|&&w| w > 0.0).count()),
         covariance,
         diagnostics: Diagnostics::new(Acceptances::none()),
-        spec: Aipw::new(DrEstimand::try_from(opts.estimand)?),
+        // Replaced by the specification that fits it.
+        spec: Aipw::new(DrEstimand::try_from(opts.estimand)?, Family::Gaussian),
         rows: None,
     })
 }
