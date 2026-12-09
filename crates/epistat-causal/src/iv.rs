@@ -2,8 +2,8 @@
 //! instrument, two-stage least squares with its diagnostics, and two-stage
 //! residual inclusion for a binary or count outcome.
 //!
-//! An instrument `Z` moves the exposure `A`, has no effect on the outcome `Y`
-//! except through `A`, and shares no cause with `Y`. Under these conditions,
+//! An instrument $Z$ moves the exposure $A$, has no effect on the outcome $Y$
+//! except through $A$, and shares no cause with $Y$. Under these conditions,
 //! and monotonicity for the Wald estimator, the estimators below give the
 //! effect of the exposure in the persons whose exposure the instrument moves
 //! (Angrist, Imbens and Rubin 1996). Whether the conditions hold is a matter of
@@ -12,33 +12,36 @@
 //!
 //! # Wald estimator
 //!
-//! [`WaldIv`], for a binary instrument, with case weights `w`:
+//! [`WaldIv`], for a binary instrument, with case weights $w$:
 //!
-//! ```text
-//! effect = (ybar_1 - ybar_0) / (abar_1 - abar_0)
-//! ```
+//! $$
+//! \hat\beta = \frac{\bar y_1 - \bar y_0}{\bar a_1 - \bar a_0}
+//! $$
 //!
-//! with `ybar_z` and `abar_z` the weighted means of the outcome and the exposure
-//! where `Z = z`. The influence of each difference on the dfbeta scale is
-//! `w_i (y_i - ybar_1) / S_1` for `Z = 1` and `- w_i (y_i - ybar_0) / S_0` for
-//! `Z = 0`, with `S_z` the sum of the weights where `Z = z`, and the effect has
-//! the delta-method influence `(IF_y - effect IF_a) / (abar_1 - abar_0)`. The
-//! estimate equals the two-stage least squares slope of `Y` on `A` with `Z` as
-//! instrument, and its variance equals that estimator's sandwich without a
-//! small-sample factor (`sandwich::vcovHC(type = "HC0")`), or with clusters
-//! `G / (G - 1)` times the clustered one (`sandwich::vcovCL(type = "HC0")`).
+//! with $\bar y_z$ and $\bar a_z$ the weighted means of the outcome and the
+//! exposure where $Z = z$. The influence of each difference on the dfbeta
+//! scale is $w_i (y_i - \bar y_1) / S_1$ for $Z = 1$ and
+//! $-w_i (y_i - \bar y_0) / S_0$ for $Z = 0$, with $S_z$ the sum of the weights
+//! where $Z = z$, and the effect has the delta-method influence
+//! $(\mathrm{IF}_ y - \hat\beta \thinspace \mathrm{IF}_ a) / (\bar a_1 - \bar a_0)$.
+//! The estimate equals the two-stage least squares slope of $Y$ on $A$ with
+//! $Z$ as instrument, and its variance equals that estimator's sandwich
+//! without a small-sample factor (`sandwich::vcovHC(type = "HC0")`), or with
+//! clusters $G / (G - 1)$ times the clustered one
+//! (`sandwich::vcovCL(type = "HC0")`).
 //!
-//! The Fieller set (Fieller 1954) of the effect is the set of the `beta` that
-//! the Wald test of `ybar_1 - ybar_0 - beta (abar_1 - abar_0) = 0` does not
-//! reject. With `V` the covariance of the two differences `dy` and `da` and
-//! `z` the normal quantile of the level, it is the quadratic inequality
+//! The Fieller set (Fieller 1954) of the effect is the set of the $\beta$ that
+//! the Wald test of $\bar y_1 - \bar y_0 - \beta (\bar a_1 - \bar a_0) = 0$
+//! does not reject. With $V$ the covariance of the two differences
+//! $\Delta_y$ and $\Delta_a$ and $z$ the normal quantile of the level, it is
+//! the quadratic inequality
 //!
-//! ```text
-//! (dy - beta da)^2 <= z^2 (V_yy - 2 beta V_ya + beta^2 V_aa)
-//! ```
+//! $$
+//! (\Delta_y - \beta \Delta_a)^2 \le z^2 (V_{yy} - 2 \beta V_{ya} + \beta^2 V_{aa}),
+//! $$
 //!
-//! an interval when `da^2 > z^2 V_aa`, the exposure difference significant,
-//! and otherwise the union of two rays or the whole line, as
+//! an interval when $\Delta_a^2 > z^2 V_{aa}$, the exposure difference
+//! significant, and otherwise the union of two rays or the whole line, as
 //! [`ConfidenceSet`] has them. Unlike the delta-method interval its level
 //! does not depend on the strength of the instrument; it is the robust
 //! Anderson-Rubin set of [`crate::weak_iv`] with a binary instrument and no
@@ -46,111 +49,136 @@
 //!
 //! # Two-stage least squares
 //!
-//! [`TwoSls`] takes the endogenous regressors `X_1` (`k_1` columns), the
-//! exogenous regressors `X_0` (`k_0` columns, the intercept among them) and the
-//! excluded instruments `Z_1` (`l_1 >= k_1` columns). With the regressors `X =
-//! [X_1, X_0]` (`k` columns), the instruments `W = [X_0, Z_1]` (`l` columns), the
-//! diagonal `Omega` of the case weights and `P = W (W' Omega W)^-1 W' Omega`:
+//! [`TwoSls`] takes the endogenous regressors $X_1$ ($k_1$ columns), the
+//! exogenous regressors $X_0$ ($k_0$ columns, the intercept among them) and the
+//! excluded instruments $Z_1$ ($l_1 \ge k_1$ columns). With the regressors
+//! $X = [X_1, X_0]$ ($k$ columns), the instruments $W = [X_0, Z_1]$ ($l$
+//! columns), the diagonal $\Omega$ of the case weights and
+//! $P = W (W^\top \Omega W)^{-1} W^\top \Omega$:
 //!
-//! ```text
-//! X_hat = P X = [P X_1, X_0]
-//! beta  = (X_hat' Omega X_hat)^-1 X_hat' Omega y
-//! u     = y - X beta
-//! ```
+//! $$
+//! \begin{aligned}
+//! \hat X &= P X = [P X_1, X_0] \cr
+//! \hat\beta &= (\hat X^\top \Omega \hat X)^{-1} \hat X^\top \Omega y \cr
+//! u &= y - X \hat\beta
+//! \end{aligned}
+//! $$
 //!
-//! The residuals `u` use the observed `X`, not `X_hat`: the residuals of the
-//! second-stage regression of `y` on `X_hat` are not those of the model, and
-//! the standard errors of that regression are wrong. With `n` the persons of
-//! positive weight, `B = (X_hat' Omega X_hat)^-1` and the residual degrees of
-//! freedom `n - k`:
+//! The residuals $u$ use the observed $X$, not $\hat X$: the residuals of the
+//! second-stage regression of $y$ on $\hat X$ are not those of the model, and
+//! the standard errors of that regression are wrong. With $n$ the persons of
+//! positive weight, $B = (\hat X^\top \Omega \hat X)^{-1}$ and the residual
+//! degrees of freedom $n - k$:
 //!
-//! ```text
-//! model-based   V = sigma^2 B,              sigma^2 = sum w_i u_i^2 / (n - k)
-//! robust        V = c B M B,                M = sum_i (w_i u_i)^2 x_hat_i x_hat_i'
-//! clustered     V = c B M B,                M = sum_g s_g s_g',  s_g = sum_{i in g} w_i u_i x_hat_i
-//! ```
+//! $$
+//! \begin{aligned}
+//! &\text{model-based:} && V = \hat\sigma^2 B, && \hat\sigma^2 = \textstyle\sum_i w_i u_i^2 / (n - k) \cr
+//! &\text{robust:} && V = c B M B, && M = \textstyle\sum_i (w_i u_i)^2 \hat x_i \hat x_i^\top \cr
+//! &\text{clustered:} && V = c B M B, && M = \textstyle\sum_g s_g s_g^\top, \quad s_g = \textstyle\sum_{i \in g} w_i u_i \hat x_i
+//! \end{aligned}
+//! $$
 //!
 //! as `AER::ivreg`'s `vcov` and `sandwich::vcovHC` and `vcovCL` give them, with
-//! the small-sample factor `c` of [`SandwichType`] on `n` rows, rank `k`
-//! and `G` clusters with a person of positive weight. The intervals and
-//! p-values of [`TwoSlsFit`]'s table use Student's t on `n - k` degrees of freedom
+//! the small-sample factor $c$ of [`SandwichType`] on $n$ rows, rank $k$
+//! and $G$ clusters with a person of positive weight. The intervals and
+//! p-values of [`TwoSlsFit`]'s table use Student's t on $n - k$ degrees of freedom
 //! for either covariance, as `AER`'s `summary` does.
 //!
 //! The diagnostics are those of `summary(fit, diagnostics = TRUE)` in `AER`,
-//! each from weighted least squares fits:
+//! each from weighted least squares fits. The weak-instrument test of
+//! endogenous regressor $j$, on $l_1$ and $n - l$ degrees of freedom, with
+//! $\mathrm{RSS}_ {1j}$ and $\mathrm{RSS}_ {0j}$ the residual sums of squares of
+//! $X_{1j}$ on $W$ and on $X_0$ alone:
 //!
-//! ```text
-//! weak instruments   F_j = ((RSS_0j - RSS_1j) / l_1) / (RSS_1j / (n - l))       on l_1 and n - l df
-//!                    RSS_1j, RSS_0j: X_1j on W, and on X_0 alone
-//!                    partial R^2_j = (RSS_0j - RSS_1j) / RSS_0j
-//! Wu-Hausman         F = ((RSS_X - RSS_XV) / k_1) / (RSS_XV / (n - k - k_1))   on k_1 and n - k - k_1 df
-//!                    RSS_X: y on X; RSS_XV: y on [X, V], V = X_1 - P X_1
-//! Sargan             S = n (1 - RSS_u / TSS_u)                                 chi-square on l_1 - k_1 df
-//!                    RSS_u: u on W; TSS_u = sum w_i u_i^2
-//! ```
+//! $$
+//! F_j = \frac{(\mathrm{RSS}_ {0j} - \mathrm{RSS}_ {1j}) / l_1}{\mathrm{RSS}_ {1j} / (n - l)},
+//! \qquad
+//! \text{partial } R^2_j = \frac{\mathrm{RSS}_ {0j} - \mathrm{RSS}_ {1j}}{\mathrm{RSS}_ {0j}}.
+//! $$
+//!
+//! The Wu-Hausman test, on $k_1$ and $n - k - k_1$ degrees of freedom, with
+//! $\mathrm{RSS}_ X$ that of $y$ on $X$ and $\mathrm{RSS}_ {XV}$ that of $y$ on
+//! $[X, V]$, $V = X_1 - P X_1$:
+//!
+//! $$
+//! F = \frac{(\mathrm{RSS}_ X - \mathrm{RSS}_ {XV}) / k_1}{\mathrm{RSS}_ {XV} / (n - k - k_1)}.
+//! $$
+//!
+//! The Sargan test, chi-square on $l_1 - k_1$ degrees of freedom, with
+//! $\mathrm{RSS}_ u$ that of $u$ on $W$ and $\mathrm{TSS}_ u = \sum_i w_i u_i^2$:
+//!
+//! $$
+//! S = n (1 - \mathrm{RSS}_ u / \mathrm{TSS}_ u).
+//! $$
 //!
 //! The first-stage F is the one for each endogenous regressor alone, as `AER`
 //! gives it, not the conditional F of Sanderson and Windmeijer for several.
 //! An F below 10 is the usual sign of a weak instrument (Staiger and Stock
 //! 1997); the critical values of Stock and Yogo (2005) are a table the user
 //! reads, and a weak instrument is reported, not refused. Wu-Hausman adds the
-//! first-stage residuals `V` where `AER` adds the first-stage fitted values;
-//! the two span the same columns with `X`, so the residual sums are the same.
-//! The Sargan test is `None` for an exactly identified model. Its `R^2` is
-//! uncentered, `u' Omega P u / u' Omega u`. `AER` centres it; the two agree
-//! when the instruments include an intercept, since the residuals then have
-//! weighted mean 0, and without an intercept `AER`'s can be negative.
+//! first-stage residuals $V$ where `AER` adds the first-stage fitted values;
+//! the two span the same columns with $X$, so the residual sums are the same.
+//! The Sargan test is `None` for an exactly identified model. Its $R^2$ is
+//! uncentered, $u^\top \Omega P u / u^\top \Omega u$. `AER` centres it; the two
+//! agree when the instruments include an intercept, since the residuals then
+//! have weighted mean 0, and without an intercept `AER`'s can be negative.
 //!
 //! Every coefficient comes from one cross-product matrix, as in `ivreg2`
-//! (Baum, Schaffer and Stillman 2003). With `Z = [W, X_1, y]`, `S = Z' Omega
-//! Z` is summed in fixed blocks of rows, and
+//! (Baum, Schaffer and Stillman 2003). With $Z = [W, X_1, y]$,
+//! $S = Z^\top \Omega Z$ is summed in fixed blocks of rows, and
 //!
-//! ```text
-//! Pi    = S_WW^-1 S_WX1,          Pi_full = [Pi, E_0],  X_hat = W Pi_full
-//! beta  = (Pi_full' S_WW Pi_full)^-1 Pi_full' S_Wy
-//! ```
+//! $$
+//! \begin{aligned}
+//! \Pi &= S_{WW}^{-1} S_{WX_1}, \qquad \Pi_{\text{full}} = [\Pi, E_0], \qquad \hat X = W \Pi_{\text{full}} \cr
+//! \hat\beta &= (\Pi_{\text{full}}^\top S_{WW} \Pi_{\text{full}})^{-1} \Pi_{\text{full}}^\top S_{Wy}
+//! \end{aligned}
+//! $$
 //!
-//! with `E_0` the columns of `W` that are `X_0`. The regressions of the
-//! diagnostics take their coefficients from blocks of `S` too, the one on
-//! `[X, V]` in the basis `[X, X_hat_1]`, which spans the same columns. A
-//! second pass over the rows forms `u`, the meat and every residual sum of
+//! with $E_0$ the columns of $W$ that are $X_0$. The regressions of the
+//! diagnostics take their coefficients from blocks of $S$ too, the one on
+//! $[X, V]$ in the basis $[X, \hat X_1]$, which spans the same columns. A
+//! second pass over the rows forms $u$, the meat and every residual sum of
 //! squares directly, not as a difference of cross products, so none loses
-//! digits when an `R^2` is near 1.
+//! digits when an $R^2$ is near 1.
 //!
 //! # Two-stage residual inclusion
 //!
 //! [`Tsri`] (Terza, Basu and Rathouz 2008) regresses each endogenous regressor
-//! on `W` by weighted least squares, and fits a generalised linear model with
-//! the canonical link of the outcome on `D = [X_1, X_0, V]`, with `V` the
-//! first-stage residuals. The coefficients of `V` test endogeneity. The
-//! second-stage model treats `V` as known, so its covariance is too small. The
+//! on $W$ by weighted least squares, and fits a generalised linear model with
+//! the canonical link of the outcome on $D = [X_1, X_0, V]$, with $V$ the
+//! first-stage residuals. The coefficients of $V$ test endogeneity. The
+//! second-stage model treats $V$ as known, so its covariance is too small. The
 //! covariance of [`TsriFit`] is the sandwich of the stacked estimating equations
-//! of the two stages, with the first-stage coefficients `Pi_j` and the
-//! second-stage `theta`:
+//! of the two stages, with the first-stage coefficients $\Pi_j$ and the
+//! second-stage $\theta$:
 //!
-//! ```text
-//! psi_1ij = w_i W_i v_ij,                 v_ij = x_1ij - W_i' Pi_j
-//! psi_2i  = w_i D_i (y_i - mu_i),         mu_i = g^-1(D_i' theta)
-//! IF_i    = A^-1 ( psi_2i + sum_j M_j (W' Omega W)^-1 psi_1ij )
-//! A       = sum_i w_i V(mu_i) D_i D_i'
-//! M_j     = sum_i w_i [ V(mu_i) theta_(k + j) D_i W_i' - (y_i - mu_i) e_(k + j) W_i' ]
-//! ```
+//! $$
+//! \begin{aligned}
+//! \psi_{1ij} &= w_i W_i v_{ij}, & v_{ij} &= x_{1ij} - W_i^\top \Pi_j \cr
+//! \psi_{2i} &= w_i D_i (y_i - \mu_i), & \mu_i &= g^{-1}(D_i^\top \theta) \cr
+//! \mathrm{IF}_ i &= A^{-1} \Bigl( \psi_{2i} + \textstyle\sum_j M_j (W^\top \Omega W)^{-1} \psi_{1ij} \Bigr) \cr
+//! A &= \textstyle\sum_i w_i V(\mu_i) D_i D_i^\top \cr
+//! M_j &= \textstyle\sum_i w_i \bigl[ V(\mu_i) \theta_{k + j} D_i W_i^\top - (y_i - \mu_i) e_{k + j} W_i^\top \bigr]
+//! \end{aligned}
+//! $$
 //!
-//! where `V(mu)` is the variance function and `e_(k + j)` the unit vector of
-//! the coefficient of `v_j`; `M_j` is the derivative of the second-stage
-//! equations with respect to `Pi_j`. With `A^-1` and `C_j = A^-1 M_j (W'
-//! Omega W)^-1` formed once, `IF_i = A^-1 psi_2i + sum_j w_i v_ij C_j W_i` is
-//! formed row by row. The influences `IF_i` are on the dfbeta
-//! scale, `theta_hat - theta ~ sum_i IF_i`, so the covariance is `sum_i IF_i
-//! IF_i'` without clusters and `G / (G - 1) sum_g S_g S_g'` of the cluster sums
+//! where $V(\mu)$ is the variance function and $e_{k + j}$ the unit vector of
+//! the coefficient of $v_j$; $M_j$ is the derivative of the second-stage
+//! equations with respect to $\Pi_j$. With $A^{-1}$ and
+//! $C_j = A^{-1} M_j (W^\top \Omega W)^{-1}$ formed once,
+//! $\mathrm{IF}_ i = A^{-1} \psi_{2i} + \sum_j w_i v_{ij} C_j W_i$ is formed
+//! row by row. The influences $\mathrm{IF}_ i$ are on the dfbeta scale,
+//! $\hat\theta - \theta \approx \sum_i \mathrm{IF}_ i$, so the covariance is
+//! $\sum_i \mathrm{IF}_ i \mathrm{IF}_ i^\top$ without clusters and
+//! $G / (G - 1) \sum_g S_g S_g^\top$ of the cluster sums
 //! with them, the rule of [`ClusterRule`](epistat_inference::ClusterRule) that
 //! the crate's other estimators follow. It is the infinitesimal jackknife of the
 //! whole two-stage procedure, which a bootstrap approximates. With a Gaussian
-//! outcome the coefficients of `X` are those of two-stage least squares, and
+//! outcome the coefficients of $X$ are those of two-stage least squares, and
 //! with as many instruments as endogenous regressors so is the covariance:
 //! the robust one of [`TwoSls`] without a small-sample factor.
 //!
-//! The coefficient of `X_1` in a logistic second stage is an odds ratio
+//! The coefficient of $X_1$ in a logistic second stage is an odds ratio
 //! conditional on the first-stage residual, not the marginal or the complier
 //! odds ratio, and it is consistent only under the conditions of Terza et al.
 //!
@@ -158,7 +186,7 @@
 //!
 //! Fewer excluded instruments than endogenous regressors is an error: the model
 //! is not identified. A system whose Gram matrix has a reciprocal condition
-//! number below the machine epsilon (`W` or `X_hat` of rank below its columns,
+//! number below the machine epsilon ($W$ or $\hat X$ of rank below its columns,
 //! about the point where R's `lm.fit` would drop a column) is
 //! [`Error::Singular`]. A diagnostic whose own regression is singular is
 //! `None`. `sigma` and the model-based covariance are `None` without residual
@@ -255,7 +283,7 @@ pub struct FirstStage {
 }
 
 impl FirstStage {
-    /// The F test of the excluded instruments, on `l_1` and `n - l` degrees of
+    /// The F test of the excluded instruments, on $l_1$ and $n - l$ degrees of
     /// freedom; its statistic is `None` without residual degrees of freedom.
     #[must_use]
     pub const fn f(&self) -> &Test {
@@ -310,7 +338,7 @@ impl TwoSlsFit {
         &self.coefficients
     }
 
-    /// `sigma^2 (X_hat' Omega X_hat)^-1`, `AER::ivreg`'s `vcov`; every entry
+    /// $\hat\sigma^2 (\hat X^\top \Omega \hat X)^{-1}$, `AER::ivreg`'s `vcov`; every entry
     /// `None` without residual degrees of freedom.
     #[must_use]
     pub const fn model_covariance(&self) -> &Covariance {
@@ -365,7 +393,7 @@ impl TwoSlsFit {
         self.sargan
     }
 
-    /// The estimated reciprocal condition number of `X_hat' Omega X_hat`,
+    /// The estimated reciprocal condition number of $\hat X^\top \Omega \hat X$,
     /// which a weak instrument makes small; the error of the coefficients is
     /// about `eps / rcond` relative.
     #[must_use]
@@ -490,7 +518,7 @@ pub(crate) fn gram_factor(g: MatRef<'_, f64>, model: Model) -> Result<(Factor, f
     }
 }
 
-/// `sum_i omega_i y_ij d_i` for each column `j` of `y`, as a `p x m` matrix.
+/// $\sum_i \omega_i y_{ij} d_i$ for each column $j$ of $y$, as a $p \times m$ matrix.
 fn weighted_cross(d: MatRef<'_, f64>, omega: &[f64], y: MatRef<'_, f64>) -> Mat<f64> {
     let (n, p, m) = (d.nrows(), d.ncols(), y.ncols());
     let mut out = Mat::<f64>::zeros(p, m);
@@ -791,7 +819,7 @@ pub(crate) fn two_sls(input: &IvInput<'_>, opts: &IvOptions) -> Result<TwoSlsFit
     })
 }
 
-/// Entry `(i, r)` of `W = [X_0, Z_1]`.
+/// Entry $(i, r)$ of $W = [X_0, Z_1]$.
 fn w_entry(input: &IvInput<'_>, i: usize, r: usize) -> f64 {
     let k0 = input.exogenous.ncols();
     if r < k0 {
@@ -801,7 +829,7 @@ fn w_entry(input: &IvInput<'_>, i: usize, r: usize) -> f64 {
     }
 }
 
-/// `S = Z' Omega Z` for `Z = [X_0, Z_1, X_1, y]`, from blocks of
+/// $S = Z^\top \Omega Z$ for $Z = [X_0, Z_1, X_1, y]$, from blocks of
 /// [`ROW_BLOCK`] rows formed one at a time, in parallel, and added in block
 /// order, so the result does not depend on the number of threads.
 fn cross_products(input: &IvInput<'_>, omega: &[f64]) -> Mat<f64> {
@@ -860,15 +888,15 @@ fn solve_gram(g: &Mat<f64>, rhs: &Mat<f64>) -> Option<Mat<f64>> {
 
 /// The coefficients of the regressions the second pass forms residuals of.
 struct Models<'a> {
-    /// The first stage, `l x k_1`.
+    /// The first stage, $l \times k_1$.
     pi: &'a Mat<f64>,
     /// The second stage.
     beta: &'a [f64],
-    /// `X_1` on `X_0`, `k_0 x k_1`.
+    /// $X_1$ on $X_0$, $k_0 \times k_1$.
     restricted: &'a Mat<f64>,
     /// `y` on `X`.
     on_x: Option<&'a Mat<f64>>,
-    /// `y` on `[X, X_hat_1]`.
+    /// $y$ on $[X, \hat X_1]$.
     on_xv: Option<&'a Mat<f64>>,
     /// `u` on `W`.
     sargan: Option<&'a Mat<f64>>,
@@ -877,11 +905,11 @@ struct Models<'a> {
 /// What [`second_pass`] sums.
 struct Pass {
     residuals: Vec<f64>,
-    /// `sum w u^2`.
+    /// $\sum_i w_i u_i^2$.
     uu: f64,
     meat: Mat<f64>,
-    /// The residual sums of squares of the first stage, of `X_1` on `X_0`
-    /// alone, of `y` on `X` and on `[X, X_hat_1]`, and of `u` on `W`.
+    /// The residual sums of squares of the first stage, of $X_1$ on $X_0$
+    /// alone, of $y$ on $X$ and on $[X, \hat X_1]$, and of $u$ on $W$.
     first: Vec<f64>,
     restricted: Vec<f64>,
     on_x: Option<f64>,
@@ -890,9 +918,10 @@ struct Pass {
 }
 
 /// One pass over the rows in blocks of [`ROW_BLOCK`], in parallel: the
-/// residuals `u_i = y_i - x_i' beta`, the meat `sum (w_i u_i)^2 x_hat_i
-/// x_hat_i'` when `meat` is set, and each residual sum of squares as a
-/// compensated sum within a block, the blocks added in order.
+/// residuals $u_i = y_i - x_i^\top \hat\beta$, the meat
+/// $\sum_i (w_i u_i)^2 \hat x_i \hat x_i^\top$ when `meat` is set, and each
+/// residual sum of squares as a compensated sum within a block, the blocks
+/// added in order.
 fn second_pass(input: &IvInput<'_>, omega: &[f64], m: &Models<'_>, meat: bool) -> Pass {
     let n = omega.len();
     let (k0, l1, k1) = (
@@ -1246,7 +1275,7 @@ impl TsriFit {
     }
 
     /// The Wald test, with [`TsriFit::covariance`], that the coefficients of the
-    /// residuals are 0, a test of endogeneity; chi-square on `k_1` degrees of
+    /// residuals are 0, a test of endogeneity; chi-square on $k_1$ degrees of
     /// freedom.
     #[must_use]
     pub const fn endogeneity(&self) -> &Test {
