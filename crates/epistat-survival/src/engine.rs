@@ -9,8 +9,8 @@
 //! the view, the design matrix as a [`MatRef`] and an options struct.
 //!
 //! The modules mirror those of the crate: the engine form of
-//! `aalen_johansen` is in [`aalen_johansen`](self::aalen_johansen), of
-//! `metrics::brier` in [`metrics::brier`](self::metrics::brier). Each view
+//! `aalen_johansen` is in [`aalen_johansen`], of
+//! `metrics::brier` in [`metrics::brier`]. Each view
 //! is checked once when built. The engine has no promise beyond that of the
 //! crate's version.
 

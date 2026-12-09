@@ -28,7 +28,7 @@ pub struct ApcOptions {
 /// person-time.
 ///
 /// The method, its identification and the parametrisations are in the
-/// [module documentation](self).
+/// [module documentation](crate::apc).
 ///
 /// # Errors
 ///

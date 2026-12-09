@@ -108,7 +108,7 @@ pub fn fit_msm_competing(input: &MsmInput<'_>, competing: &[bool]) -> Result<Msm
 
 /// The cumulative incidence under one treatment from the two models of
 /// [`fit_msm_competing`] for a population, given as for
-/// [`cumulative_incidence`](super::cumulative_incidence). Both models read the
+/// [`cumulative_incidence`](crate::engine::weighting::trials::cumulative_incidence). Both models read the
 /// same design.
 ///
 /// The sums over rows are taken in the order of the rows, so the result does

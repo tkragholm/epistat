@@ -55,7 +55,7 @@ pub struct StratumWeightOptions {
 /// `epistat_stats::sum::decimal::FixedPoint`, so they do not depend on the
 /// order of the rows.
 ///
-/// The curves are those of [`estimate`](super::estimate) with one group per
+/// The curves are those of [`AalenJohansen::fit_data`](crate::AalenJohansen::fit_data) with one group per
 /// arm, in the same operations in the same order: the tie rule is applied to
 /// the times of every row first, rows of one time are added in input order,
 /// the weight of an event of any cause is the sum of each cause's weight in

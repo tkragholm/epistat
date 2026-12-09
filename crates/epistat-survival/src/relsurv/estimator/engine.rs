@@ -33,7 +33,7 @@ pub struct NetOptions {
 /// before time 0, follow-up beyond what `expected` covers, a potential
 /// follow-up missing for Hakulinen or given for another method, delayed entry
 /// or a walk off the table for Ederer I and Hakulinen (see
-/// [`super::expected_survival`]), and, for
+/// [`expected_survival`](crate::engine::relsurv::expected_survival)), and, for
 /// [`Grid::EventTimes`], data whose
 /// exact evaluation would visit more than $3 \times 10^8$ pairs of a person at risk and a
 /// time point.

@@ -19,7 +19,7 @@ pub struct StateOptions {
     /// How near-equal times are treated, `survival`'s rule by default.
     pub timefix: TimeFix,
     /// The most values of influence held at once for the time in state, see
-    /// [`PseudoOptions::max_influence_values`](super::PseudoOptions). `None`
+    /// [`PseudoOptions::max_influence_values`](crate::engine::pseudo::PseudoOptions). `None`
     /// sets no bound.
     pub max_influence_values: Option<usize>,
 }

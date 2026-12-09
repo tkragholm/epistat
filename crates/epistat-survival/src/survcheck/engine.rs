@@ -6,7 +6,7 @@ use super::*;
 
 /// Check the follow-up structure of each subject.
 ///
-/// See the [module documentation](self) for the flags, the transitions and
+/// See the [module documentation](crate::survcheck) for the flags, the transitions and
 /// the algorithm.
 ///
 /// # Errors

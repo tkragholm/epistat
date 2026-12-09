@@ -4,7 +4,7 @@
 #[allow(unused_imports)]
 use super::*;
 
-/// What [`pyears`] does besides the data and the table.
+/// What [`estimate`] does besides the data and the table.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PyearsOptions {
     /// Person-time and the time off the table are divided by this, for

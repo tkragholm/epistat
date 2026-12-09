@@ -60,7 +60,7 @@ pub struct CaseMixOptions {
 ///
 /// **Arms.** $F_{E,k}(t)$ and $F_{C,k}(t)$ are the weighted Aalen-Johansen
 /// cumulative incidences of the cause by $t$ in the two arms
-/// ([`estimate`](super::estimate)), each read as the last step at or before
+/// ([`AalenJohansen::fit_data`](crate::AalenJohansen::fit_data)), each read as the last step at or before
 /// $t$. The difference and the ratio are
 ///
 /// $$
@@ -122,7 +122,7 @@ pub struct CaseMixOptions {
 ///
 /// **Rows.** A level has a row at an age within its horizon, the smaller of
 /// its two arms' horizons as in
-/// [`cell_risk_differences`](super::cell_risk_differences), where both arms
+/// [`cell_risk_differences`](crate::engine::aalen_johansen::cell_risk_differences), where both arms
 /// have an estimate. A comparison with the reference also needs the age
 /// within the reference's horizon and both reference arms estimated.
 ///
@@ -160,7 +160,7 @@ pub struct CaseMixOptions {
 ///
 /// An input error when the columns differ in length, a time is not finite,
 /// a status is negative, or `cause` is 0; and the errors of
-/// [`estimate`](super::estimate) and [`bootstrap`](super::bootstrap).
+/// [`AalenJohansen::fit_data`](crate::AalenJohansen::fit_data) and [`bootstrap`](super::bootstrap).
 #[expect(
     clippy::too_many_lines,
     reason = "the steps share the stacked rows and read best in sequence"

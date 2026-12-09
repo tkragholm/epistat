@@ -10,7 +10,7 @@ use super::*;
 ///
 /// # Errors
 ///
-/// An input error for the input [`super::build_pieces`] refuses, and when
+/// An input error for the input [`build`](crate::engine::sccs::build) refuses, and when
 /// `spec` has age cuts or a calendar.
 #[expect(
     clippy::cast_possible_truncation,

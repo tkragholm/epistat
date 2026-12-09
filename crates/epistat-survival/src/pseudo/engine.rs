@@ -25,7 +25,7 @@ pub struct PseudoOptions {
 
 /// The pseudo-observations of the subjects of every group at `times`.
 ///
-/// See the [module documentation](self) for the targets, the methods and what
+/// See the [module documentation](crate::pseudo) for the targets, the methods and what
 /// the options mean.
 ///
 /// # Errors

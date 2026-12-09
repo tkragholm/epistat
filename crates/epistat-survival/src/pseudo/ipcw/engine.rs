@@ -25,8 +25,8 @@ pub struct PseudoIpcwOptions {
 /// Every row is a subject, so the data have no delayed entry, case weights,
 /// strata, clusters or ids. `censoring` has one row per row of `data` and may
 /// have no column, which models the censoring without covariates. The result is
-/// in the form of [`pseudo`](super::estimate()) with one group, and
-/// [`Pseudo::subject`] the row numbers. See [inverse probability of censoring
+/// in the form of [`estimate`](crate::engine::pseudo::estimate) with one group, and
+/// [`PseudoValues::subject`] the row numbers. See [inverse probability of censoring
 /// weighting](crate::pseudo#inverse-probability-of-censoring-weighting).
 ///
 /// # Errors

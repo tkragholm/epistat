@@ -25,7 +25,7 @@ pub struct ProbTransOptions {
 ///
 /// The probabilities are those of `probtrans(msfit, predt)` of `mstate`, for
 /// every state at `predt` for the forward direction and at the earlier times
-/// for the fixed horizon. See the [module documentation](super) for the
+/// for the fixed horizon. See [`Probtrans`](crate::Probtrans) for the
 /// formulas.
 ///
 /// # Errors

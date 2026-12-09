@@ -162,7 +162,7 @@ pub fn fit(
     opts.fit_data(&weighted, x)
 }
 
-/// The baseline hazard of the weighted fit of [`fit_weighted`], at the
+/// The baseline hazard of the weighted fit of [`fit`], at the
 /// covariates 0 and the offset 0.
 ///
 /// `fit`, `data`, `x`, `weights` and `opts` are those of the fit.

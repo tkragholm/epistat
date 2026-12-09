@@ -4,7 +4,7 @@
 #[allow(unused_imports)]
 use super::*;
 
-/// Settings of [`condense`].
+/// Settings of [`apply`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CondenseOptions {
     /// Merge a row that ended in an event into the next row, as R does. When

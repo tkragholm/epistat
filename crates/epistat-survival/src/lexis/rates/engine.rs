@@ -27,7 +27,7 @@ pub struct RateOptions {
 /// An input error when a column or `events` has the wrong length, a value is
 /// not finite, a length or event count is negative, a piece with length 0 has
 /// events, there is no column, no piece has exposure, no piece has an event,
-/// or the fit fails, see [`epistat_glm::GlmError`].
+/// or the fit fails, see [`GlmError`](crate::GlmError).
 pub fn fit_rates(
     length: &[f64],
     events: &[f64],

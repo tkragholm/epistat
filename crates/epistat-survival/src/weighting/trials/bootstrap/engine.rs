@@ -12,8 +12,8 @@ use super::*;
 /// case weights of its rows ([`PersonCounts::case_weights`], or
 /// [`Cloned::case_weights`](crate::weighting::clone::Cloned::case_weights)
 /// for the clones of a clone-censor-weight analysis): of the rows of the
-/// weight models through [`WeightRows::case_weight`](super::WeightRows), of the
-/// rows of the trials by multiplying their weights in [`fit_msm`](super::fit_msm),
+/// weight models through [`WeightRows::case_weight`](crate::engine::weighting::trials::WeightRows), of the
+/// rows of the trials by multiplying their weights in [`fit_msm`](crate::engine::weighting::trials::fit_msm),
 /// and of the population of the cumulative incidence by repeating or
 /// weighting its rows. A logistic model fitted with the counts as case weights
 /// has the coefficients of the model fitted to the resampled rows, so this is

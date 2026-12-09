@@ -32,7 +32,7 @@ pub struct Timeline<'a> {
 
 /// Turn timeline data into counting-process intervals.
 ///
-/// See the [module documentation](self) for the rules.
+/// See the [module documentation](crate::surv2) for the rules.
 ///
 /// # Errors
 ///

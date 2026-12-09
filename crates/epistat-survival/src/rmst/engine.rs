@@ -31,7 +31,7 @@ pub fn rmst2_adjusted(
 /// given without an intercept. The horizon, the tie rule and the confidence
 /// level are those of [`Rmst`]. The weighted fit uses `glm.control`'s
 /// defaults, $10^{-8}$ and 25 iterations, as `rmst2` does. See the [module
-/// documentation](self) for the equations and the covariance.
+/// documentation](crate::rmst) for the equations and the covariance.
 ///
 /// # Errors
 ///
