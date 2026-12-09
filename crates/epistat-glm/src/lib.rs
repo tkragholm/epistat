@@ -118,13 +118,17 @@
 //!
 //! # Conventions
 //!
-//! Each model takes its data as one borrowed view built by a builder that
-//! checks it once: [`GlmData`] for [`Glm`], [`NegBin`] and [`ElasticNet`],
-//! [`GeeData`], [`OrdinalData`] and [`MultinomData`]. Every covariance is an
-//! [`epistat_core::Covariance`], which knows its dimension. Every fallible
-//! function returns the one [`Error`], whose kind and stable code
-//! [`epistat_core::Classify`] gives. Results are owned and
-//! `#[non_exhaustive]`, and [`expit`] is that of `epistat_stats::logistic`.
+//! Each model is a specification whose `fit` takes a
+//! [`Table`](epistat_core::Table) and reads its roles by column name, and
+//! whose `fit_data` takes one borrowed view of a built design from
+//! [`engine`], checked once by its builder. A fit that did not converge is
+//! refused through [`FitError`](epistat_core::FitError), with the fit inside,
+//! unless the specification's [`FitPolicy`](epistat_core::FitPolicy) accepts
+//! it. Every covariance is an [`epistat_core::Covariance`], which knows its
+//! dimension. Every fallible function returns the one [`Error`], whose
+//! concept and origin [`epistat_core::Classify`] gives. Results have private
+//! fields or are `#[non_exhaustive]`, and [`expit`] is that of
+//! `epistat_stats::logistic`.
 //!
 //! The default feature `parallel` turns on faer's threads through
 //! `epistat-linalg`. Without it faer runs on one thread, the results have the
