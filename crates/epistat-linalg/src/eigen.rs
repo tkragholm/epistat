@@ -4,14 +4,27 @@
 //! The decomposition is by cyclic Jacobi rotations \[1\], on a row-major slice,
 //! in a fixed order of operations with no fused multiply-add, so the result
 //! does not depend on the number of threads or the platform's kernels. Each
-//! sweep rotates every pair `(p, q)` with `p < q` and a non-zero off-diagonal
-//! entry `a_pq` by the angle that zeroes it: with `theta = (a_qq - a_pp) /
-//! (2 a_pq)`, `t = sign(theta) / (|theta| + sqrt(theta^2 + 1))` (1 for
-//! `theta = 0`), `c = 1 / sqrt(t^2 + 1)` and `s = t c`. The rotation is
-//! applied to the columns and then the rows of the matrix and to the columns
-//! of the accumulated eigenvectors. Sweeps stop when the squared off-diagonal
-//! mass is at most `1e-4 eps^2` of the total, or after 64 sweeps. It is meant
-//! for matrices of order a few tens, where its cost `O(k^3)` per sweep is
+//! sweep rotates every pair $(p, q)$ with $p \lt q$ and a non-zero off-diagonal
+//! entry $a_{pq}$ by the angle that zeroes it, with
+//!
+//! $$
+//! \theta = \frac{a_{qq} - a_{pp}}{2 a_{pq}}, \qquad
+//! t = \frac{\operatorname{sign}(\theta)}{\lvert \theta \rvert + \sqrt{\theta^2 + 1}}, \qquad
+//! c = \frac{1}{\sqrt{t^2 + 1}}, \qquad
+//! s = t c,
+//! $$
+//!
+//! and $t = 1$ for $\theta = 0$. The rotation takes columns $p$ and $q$ of the
+//! matrix to $c a_p - s a_q$ and $s a_p + c a_q$, then rows $p$ and $q$ the
+//! same way, and is applied to the columns of the accumulated eigenvectors.
+//! A sweep starts only while
+//!
+//! $$
+//! \sum_{i \ne j} a_{ij}^2 \gt 10^{-4} \thinspace \epsilon^2 \sum_{i, j} a_{ij}^2,
+//! $$
+//!
+//! with $\epsilon$ the machine epsilon, and at most 64 sweeps run. It is meant
+//! for matrices of order a few tens, where its cost $O(k^3)$ per sweep is
 //! small and its accuracy, high relative accuracy in the small eigenvalues of
 //! a positive semi-definite matrix, is good.
 //!
@@ -20,7 +33,7 @@
 //! 1. Golub GH, Van Loan CF. Matrix Computations, 4th edition. Johns Hopkins
 //!    University Press 2013, section 8.5.
 
-/// Eigenvalues and eigenvectors of the symmetric matrix `a` of order `k`,
+/// Eigenvalues and eigenvectors of the symmetric matrix `a` of order $k$,
 /// given as `k * k` values in row-major order. The eigenvalues are in the
 /// order of the diagonal after the rotations, not sorted. Eigenvector `i` is
 /// column `i` of the returned row-major matrix, that is `vectors[g * k + i]`
@@ -91,9 +104,14 @@ pub fn symmetric_eigen_jacobi(a: &[f64], k: usize) -> (Vec<f64>, Vec<f64>) {
     ((0..k).map(|i| a[i * k + i]).collect(), u)
 }
 
-/// `b' M^- b` for a symmetric non-negative `M` of order `k = b.len()` given
-/// row-major, with `M^-` the generalised inverse that drops every eigenvalue
-/// not above `tolerance(largest)`, and the number of eigenvalues kept.
+/// $b^\top M^{-} b$ for a symmetric non-negative $M$ of order $k$ = `b.len()`
+/// given row-major, with $M^{-}$ the generalised inverse that drops every
+/// eigenvalue not above `tolerance(largest)`, and the number of eigenvalues
+/// kept. With eigenpairs $(\lambda_i, v_i)$ of $M$ and $\tau$ the threshold,
+///
+/// $$
+/// b^\top M^{-} b = \sum_{i : \lambda_i \gt \tau} \frac{(v_i^\top b)^2}{\lambda_i}.
+/// $$
 ///
 /// `tolerance` takes the largest eigenvalue and returns the threshold, so a
 /// caller states its own rank rule. `None` when no eigenvalue is positive, so
@@ -131,9 +149,15 @@ pub fn pinv_quadratic_form(
 }
 
 /// The generalised inverse of a symmetric non-negative matrix `m` of order
-/// `k`, row-major, dropping every eigenvalue not above
+/// $k$, row-major, dropping every eigenvalue not above
 /// `relative_tolerance` times the largest, and the number of eigenvalues
-/// kept. `None` when no eigenvalue is positive.
+/// kept. `None` when no eigenvalue is positive. With eigenpairs
+/// $(\lambda_i, v_i)$, $\lambda_{\max}$ the largest eigenvalue and $r$ =
+/// `relative_tolerance`,
+///
+/// $$
+/// M^{-} = \sum_{i : \lambda_i \gt r \lambda_{\max}} \frac{v_i v_i^\top}{\lambda_i}.
+/// $$
 ///
 /// # Panics
 ///
@@ -181,8 +205,8 @@ mod tests {
         assert_eq!(pinv(&[0.0; 4], 2, 1e-12), None);
     }
 
-    /// `[[2, 1], [1, 2]]` has eigenvalues 1 and 3 with eigenvectors
-    /// `(1, -1)` and `(1, 1)` over `sqrt 2`. One rotation by 45 degrees
+    /// $\begin{pmatrix} 2 & 1 \cr 1 & 2 \end{pmatrix}$ has eigenvalues 1 and 3
+    /// with eigenvectors $(1, -1) / \sqrt{2}$ and $(1, 1) / \sqrt{2}$. One rotation by 45 degrees
     /// diagonalises it, so the error is a few eps.
     #[test]
     fn a_two_by_two_matrix_has_its_closed_form_eigenpairs() {
@@ -200,8 +224,8 @@ mod tests {
         }
     }
 
-    /// For a matrix of rank one, `[[1, 1], [1, 1]]`, `b' M^- b` with `b` in
-    /// its range is `(b_1 + b_2)^2 / 4`: here `b = (1, 1)` gives 1, and one
+    /// For a matrix of rank one, $M = \begin{pmatrix} 1 & 1 \cr 1 & 1 \end{pmatrix}$,
+    /// $b^\top M^{-} b$ is $(b_1 + b_2)^2 / 4$: here $b = (1, 1)$ gives 1, and one
     /// eigenvalue is kept.
     #[test]
     fn a_singular_matrix_drops_the_null_direction() {
@@ -216,7 +240,7 @@ mod tests {
         assert_eq!(pinv_quadratic_form(&[0.0; 4], &[1.0, 2.0], |top| top), None);
     }
 
-    /// The reconstruction `V diag(values) V'` equals the input to a few eps
+    /// The reconstruction $V \operatorname{diag}(\lambda) V^\top$ equals the input to a few eps
     /// times the norm, for a matrix of order 5.
     #[test]
     fn the_eigenpairs_reconstruct_the_matrix() {
