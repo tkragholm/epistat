@@ -709,20 +709,18 @@ fn fit_deviation_rows(
     at_risk: &AtRisk<'_>,
     design: DeviationDesign<'_>,
     what: &str,
+    policy: FitPolicy,
 ) -> Result<Vec<f64>> {
     if at_risk.deviations == 0 || at_risk.deviations == at_risk.rows {
         return Err(Error::no_information(format!(
             "{what}: the rows at risk need both deviations and rows that are not"
         )));
     }
-    // A fit that did not converge is refused by `full_rank` as the failure
-    // of the model named.
     let fit = Glm::new(Family::Binomial, Link::Logit)
-        .policy(FitPolicy::strict().accept_non_convergence())
+        .policy(policy)
         .fit_rows(&AtRiskRows { at_risk, design })
         .map_err(Error::model(what))?;
-    let coef = crate::logistic::full_rank(&fit, what)?;
-    Ok(coef)
+    crate::logistic::estimates(&fit, what)
 }
 
 /// The clone rows that are not a deviation as the rows of
@@ -759,10 +757,10 @@ impl std::fmt::Debug for CloneDesign<'_> {
 }
 
 /// [`fit_msm`](super::trials::fit_msm) on the clone rows of `spec`.
-pub(super) fn fit_clones(spec: &CloneDesign<'_>) -> Result<super::trials::Msm> {
+pub(super) fn fit_clones(spec: &CloneDesign<'_>, policy: FitPolicy) -> super::trials::MsmResult {
     let (cloned, weight, columns, design) = (spec.cloned, spec.weight, spec.columns, spec.design);
     let n = cloned.len();
-    check::same_length("weight", n, weight.len())?;
+    check::same_length("weight", n, weight.len()).map_err(Error::from)?;
     check_lengths(&[
         ("row", n),
         ("arm", cloned.arm.len()),
@@ -783,7 +781,8 @@ pub(super) fn fit_clones(spec: &CloneDesign<'_>) -> Result<super::trials::Msm> {
         {
             return Err(Error::order(format!(
                 "person: clone row {r} is before the rows of an earlier person"
-            )));
+            ))
+            .into());
         }
         if last != Some(person) {
             clusters += 1;
@@ -803,7 +802,7 @@ pub(super) fn fit_clones(spec: &CloneDesign<'_>) -> Result<super::trials::Msm> {
         rows: kept,
         clusters,
     };
-    super::trials::fit_msm_rows(&rows, columns)
+    super::trials::fit_msm_rows(&rows, columns, policy)
 }
 
 /// The clone rows that are not a deviation, formed from the clones.

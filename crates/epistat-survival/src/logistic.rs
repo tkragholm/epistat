@@ -43,10 +43,14 @@ pub(crate) fn data<'a>(
     Ok(builder.build()?)
 }
 
-/// Every coefficient of a fit over rows, as `RowsFit::full_rank` gives them,
-/// as the failure of `model`: a refusal coded `fit.not_converged` for a fit
-/// that did not converge and [`epistat_glm::Error::Aliased`] at the first
-/// aliased column.
-pub(crate) fn full_rank(fit: &RowsFit, model: impl Into<String>) -> Result<Vec<f64>> {
-    fit.full_rank().map_err(Error::model(model))
+/// Every coefficient of a fit over rows that its policy returned, as the
+/// failure of `model`: [`epistat_glm::Error::Aliased`] at the first aliased
+/// column. Whether the fit converged was decided by the policy.
+pub(crate) fn estimates(fit: &RowsFit, model: impl Into<String>) -> Result<Vec<f64>> {
+    fit.estimates()
+        .iter()
+        .enumerate()
+        .map(|(column, c)| c.ok_or(epistat_glm::Error::Aliased { column }))
+        .collect::<core::result::Result<Vec<f64>, _>>()
+        .map_err(Error::model(model))
 }

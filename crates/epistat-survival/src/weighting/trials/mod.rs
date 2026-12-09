@@ -88,7 +88,7 @@
 //!    object-oriented implementation of clustered covariances in R. J Stat Softw
 //!    2020;95(1):1-36.
 
-use epistat_core::{Covariance, FitPolicy, InputError, Panel, check};
+use epistat_core::{Covariance, Diagnostics, FitError, FitPolicy, InputError, Panel, check};
 use epistat_glm::robust::SandwichType;
 use epistat_glm::rows::{Block, Rows};
 use epistat_glm::{Family, Glm, Link};
@@ -197,13 +197,15 @@ fn check_design(name: &'static str, x: MatRef<'_, f64>, n: usize) -> Result<()> 
 
 /// Fit a logistic model of `y` on `x` over `rows`, with the case weights
 /// `case` when given, and give the coefficients and the fitted probability of
-/// each of the rows.
+/// each of the rows. A fit that did not converge is refused as the failure of
+/// the model named unless `policy` accepts it.
 fn fit_logistic(
     x: MatRef<'_, f64>,
     y: &[bool],
     rows: &[usize],
     case: Option<&[f64]>,
     what: &str,
+    policy: FitPolicy,
 ) -> Result<(Vec<f64>, Vec<f64>)> {
     // A row of case weight 0 is not in the fit, as it is not in a resample.
     let counted = |r: usize| case.is_none_or(|c| c[r] > 0.0);
@@ -215,13 +217,11 @@ fn fit_logistic(
         )));
     }
     let subset = Subset { x, y, rows, case };
-    // A fit that did not converge is refused by `full_rank` as the failure
-    // of the model named.
     let fit = Glm::new(Family::Binomial, Link::Logit)
-        .policy(FitPolicy::strict().accept_non_convergence())
+        .policy(policy)
         .fit_rows(&subset)
         .map_err(Error::model(what))?;
-    let coefficients = crate::logistic::full_rank(&fit, what)?;
+    let coefficients = crate::logistic::estimates(&fit, what)?;
     Ok((coefficients, fit.fitted(&subset)))
 }
 
@@ -317,6 +317,7 @@ fn ratio_weights(
             group,
             rows.case_weight,
             &format!("{what} numerator {g}"),
+            rows.policy,
         )?;
         let (cd, pd) = fit_logistic(
             model.denominator,
@@ -324,6 +325,7 @@ fn ratio_weights(
             group,
             rows.case_weight,
             &format!("{what} denominator {g}"),
+            rows.policy,
         )?;
         for (k, &r) in group.iter().enumerate() {
             p_n[r] = pn[k];
@@ -360,6 +362,7 @@ pub struct Msm {
     pub(crate) covariance: Covariance,
     pub(crate) n_rows: usize,
     pub(crate) n_persons: usize,
+    pub(crate) diagnostics: Diagnostics,
 }
 
 impl Msm {
@@ -385,6 +388,12 @@ impl Msm {
     #[must_use]
     pub const fn n_persons(&self) -> usize {
         self.n_persons
+    }
+
+    /// How the fit was reached and what its policy accepted.
+    #[must_use]
+    pub const fn diagnostics(&self) -> &Diagnostics {
+        &self.diagnostics
     }
 }
 
@@ -420,7 +429,7 @@ impl<'a> From<CloneDesign<'a>> for MsmRows<'a> {
 }
 
 /// [`fit_msm`] on a design built in full.
-fn fit_design(input: &MsmInput<'_>) -> Result<Msm> {
+fn fit_design(input: &MsmInput<'_>, policy: FitPolicy) -> MsmResult {
     let n = input.outcome.len();
     check_design("design", input.design, n)?;
     check_lengths(&[
@@ -428,13 +437,13 @@ fn fit_design(input: &MsmInput<'_>) -> Result<Msm> {
         ("weight", input.weight.len()),
         ("unit", input.unit.len()),
     ])?;
-    let clusters = Clusters::from_labels_first_seen(input.unit)?;
+    let clusters = Clusters::from_labels_first_seen(input.unit).map_err(Error::from)?;
     let rows = DesignRows {
         input,
         cluster: clusters.of(),
         n_clusters: clusters.count(),
     };
-    fit_msm_rows(&rows, input.design.ncols())
+    fit_msm_rows(&rows, input.design.ncols(), policy)
 }
 
 /// The rows of a design built in full, each clustered by its person in the
@@ -531,7 +540,7 @@ impl std::fmt::Debug for TrialDesign<'_> {
 }
 
 /// [`fit_msm`] on the trials of `t`.
-fn fit_trials(t: &TrialDesign<'_>) -> Result<Msm> {
+fn fit_trials(t: &TrialDesign<'_>, policy: FitPolicy) -> MsmResult {
     let (data, row_weight, trials, outcome, columns, design) = (
         &t.data,
         t.row_weight,
@@ -546,31 +555,36 @@ fn fit_trials(t: &TrialDesign<'_>) -> Result<Msm> {
             what: "row_weight",
             expected: n,
             found: row_weight.len(),
-        }));
+        })
+        .into());
     }
     if outcome.len() != n {
         return Err(Error::from(InputError::Length {
             what: "outcome",
             expected: n,
             found: outcome.len(),
-        }));
+        })
+        .into());
     }
     check_lengths(&[("start", trials.start.len()), ("end", trials.end.len())])?;
     for (k, (&a, &b)) in trials.start.iter().zip(trials.end).enumerate() {
         if !(a < b && b <= n) {
             return Err(Error::out_of_range(format!(
                 "trial {k}: the rows {a} to {b} are not a span of the {n} rows"
-            )));
+            ))
+            .into());
         }
         if data.panel.unit()[a] != data.panel.unit()[b - 1] {
             return Err(Error::order(format!(
                 "trial {k}: the rows {a} to {b} have more than one person"
-            )));
+            ))
+            .into());
         }
         if k > 0 && a < trials.start[k - 1] {
             return Err(Error::order(format!(
                 "trial {k}: the trials must be ordered by their first row"
-            )));
+            ))
+            .into());
         }
     }
     let mut cumulative = vec![0.0; n];
@@ -595,7 +609,7 @@ fn fit_trials(t: &TrialDesign<'_>) -> Result<Msm> {
         design,
         stack,
     };
-    fit_msm_rows(&rows, columns)
+    fit_msm_rows(&rows, columns, policy)
 }
 
 /// Where each block of rows of a stack of spans starts: the span, the row in
@@ -694,11 +708,18 @@ impl Rows for TrialStack<'_> {
     }
 }
 
+/// The outcome model, or the model refused with the fit inside.
+pub(crate) type MsmResult = core::result::Result<Msm, FitError<Msm, Error>>;
+
 /// [`fit_msm`] on rows formed by `rows`, each clustered by the person its
 /// cluster numbers, with the number of persons `rows` has.
-pub(crate) fn fit_msm_rows(rows: &(impl Rows + Clustered), columns: usize) -> Result<Msm> {
+pub(crate) fn fit_msm_rows(
+    rows: &(impl Rows + Clustered),
+    columns: usize,
+    policy: FitPolicy,
+) -> MsmResult {
     if columns == 0 {
-        return Err(Error::no_information("design has no columns"));
+        return Err(Error::no_information("design has no columns").into());
     }
     let n = rows.n_rows();
     let finite = (0..n.div_ceil(ROW_BLOCK)).into_par_iter().all(|b| {
@@ -718,37 +739,43 @@ pub(crate) fn fit_msm_rows(rows: &(impl Rows + Clustered), columns: usize) -> Re
         epistat_linalg::is_finite(x.as_ref())
     });
     if !finite {
-        return Err(Error::value("design: a value is not finite"));
+        return Err(Error::value("design: a value is not finite").into());
     }
-    // A fit that did not converge is refused by `full_rank` as the failure
-    // of the outcome model.
-    let model = Glm::new(Family::Binomial, Link::Logit)
-        .policy(FitPolicy::strict().accept_non_convergence());
-    let fit = model
-        .fit_rows(rows)
-        .map_err(Error::model("outcome model"))?;
-    let coefficients = crate::logistic::full_rank(&fit, "outcome model")?;
+    let model = Glm::new(Family::Binomial, Link::Logit).policy(policy);
+    let (fit, refusal) = match model.fit_rows(rows) {
+        Ok(fit) => (fit, None),
+        Err(FitError::Refused(refused)) => {
+            let (fit, refusal) = refused.into_parts();
+            (fit, Some(refusal))
+        }
+        Err(FitError::Failed(error)) => {
+            return Err(Error::model("outcome model")(error).into());
+        }
+    };
+    let coefficients = crate::logistic::estimates(&fit, "outcome model")?;
     let cov = fit
         .robust_covariance(rows, true, SandwichType::ClusterCount)
         .map_err(Error::model("outcome model"))?;
     let g = rows.n_clusters();
     if g < 2 {
-        return Err(Error::no_information(
-            "outcome model: at least two persons are needed",
-        ));
+        return Err(Error::no_information("outcome model: at least two persons are needed").into());
     }
     if cov.as_slice().iter().any(Option::is_none) {
-        return Err(Error::undefined(
-            "covariance",
-            "outcome model: the covariance is not defined",
-        ));
+        return Err(
+            Error::undefined("covariance", "outcome model: the covariance is not defined").into(),
+        );
     }
-    Ok(Msm {
+    let msm = Msm {
         coefficients,
         covariance: cov,
         n_rows: n,
         n_persons: g,
-    })
+        diagnostics: fit.diagnostics().clone(),
+    };
+    match refusal {
+        None => Ok(msm),
+        Some(refusal) => Err(FitError::refused(msm, refusal)),
+    }
 }
 
 /// Rows whose clusters are counted in advance.

@@ -76,7 +76,7 @@
 //!    object-oriented implementation of clustered covariances in R. J Stat Softw
 //!    2020;95(1):1-36.
 
-use epistat_core::{Covariance, InputError};
+use epistat_core::{Covariance, FitPolicy, InputError};
 use epistat_inference::Clusters;
 use epistat_inference::sandwich::SandwichType;
 use epistat_linalg::{Attempt, Mat, inverse};

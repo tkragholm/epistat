@@ -171,12 +171,14 @@ pub fn clone_censor(input: &CloneInput<'_>, strategies: &[Strategy]) -> Result<C
 /// An input error for models or designs that do not match the clones, a
 /// design with no column or a value that is not finite in any clone row, a
 /// strategy without rows at risk or whose rows at risk are all deviations or
-/// none, a model that has an aliased column or does not converge, and a case
-/// weight of the wrong length, negative or not finite.
+/// none, a model that has an aliased column, a model that does not converge
+/// when `policy` does not accept it, and a case weight of the wrong length,
+/// negative or not finite.
 pub fn deviation_weights(
     cloned: &Cloned,
     models: &[DeviationModel<'_>],
     case_weight: Option<&[f64]>,
+    policy: FitPolicy,
 ) -> Result<DeviationWeights> {
     check_columns(cloned)?;
     let n = cloned.len();
@@ -208,12 +210,14 @@ pub fn deviation_weights(
             &at_risk,
             model.denominator,
             &format!("strategy {k} denominator"),
+            policy,
         )?;
         fill_probabilities(cloned, k, model.denominator, &coef, &mut p_d);
         coefficients.push(coef);
         let numerator = match model.numerator {
             Some(num) => {
-                let c = fit_deviation_rows(&at_risk, num, &format!("strategy {k} numerator"))?;
+                let c =
+                    fit_deviation_rows(&at_risk, num, &format!("strategy {k} numerator"), policy)?;
                 Some((num, c))
             }
             None => None,

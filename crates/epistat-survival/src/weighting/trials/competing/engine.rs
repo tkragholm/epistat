@@ -33,18 +33,24 @@ pub fn fit_msm_competing(input: &MsmInput<'_>, competing: &[bool]) -> Result<Msm
     let outcome: Vec<bool> = rows.iter().map(|&r| input.outcome[r]).collect();
     let weight: Vec<f64> = rows.iter().map(|&r| input.weight[r]).collect();
     let unit: Vec<u32> = rows.iter().map(|&r| input.unit[r]).collect();
-    let event = fit_msm(MsmInput {
-        design: design.as_ref(),
-        outcome: &outcome,
-        weight: &weight,
-        unit: &unit,
-    })?;
-    let competing_fit = fit_msm(MsmInput {
-        design: input.design,
-        outcome: competing,
-        weight: input.weight,
-        unit: input.unit,
-    })?;
+    let event = fit_msm(
+        MsmInput {
+            design: design.as_ref(),
+            outcome: &outcome,
+            weight: &weight,
+            unit: &unit,
+        },
+        FitPolicy::strict(),
+    )?;
+    let competing_fit = fit_msm(
+        MsmInput {
+            design: input.design,
+            outcome: competing,
+            weight: input.weight,
+            unit: input.unit,
+        },
+        FitPolicy::strict(),
+    )?;
 
     let clusters = Clusters::from_labels_first_seen(input.unit)?;
     let g = clusters.count();

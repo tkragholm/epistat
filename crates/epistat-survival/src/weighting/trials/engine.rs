@@ -39,6 +39,9 @@ pub struct WeightRows<'a> {
     /// fit needs. The counts of a resample of persons (see [`bootstrap_trials`])
     /// give the fits of the resample.
     pub case_weight: Option<&'a [f64]>,
+    /// What the models accept of a fit that did not converge: refused, as
+    /// the failure of the model, by the default [`FitPolicy::strict`].
+    pub policy: FitPolicy,
 }
 
 /// The weights of the treatment switches of each row: the logistic models of the
@@ -54,8 +57,9 @@ pub struct WeightRows<'a> {
 /// An input error for slices or designs of another length than the panel, a design with no column or
 /// a value that is not finite, a group of the previous treatment without rows or
 /// without both treated and untreated rows, `rows` of another length than the
-/// data or a case weight that is negative or not finite, and a model that has
-/// an aliased column or does not converge.
+/// data or a case weight that is negative or not finite, a model that has an
+/// aliased column, and a model that does not converge when
+/// [`WeightRows::policy`] does not accept it.
 pub fn switch_weights(
     data: &PersonPeriod<'_>,
     model: &WeightModel<'_>,
@@ -237,16 +241,20 @@ pub enum MsmRows<'a> {
 ///
 /// # Errors
 ///
-/// An input error for inputs of different lengths, a weight that is negative
-/// or not finite, a design value that is not finite, a design with no columns,
-/// a model that has an aliased column or does not converge, and fewer than two
-/// persons; for [`MsmRows::Trials`] also the errors of [`TrialDesign`], and for
-/// [`MsmRows::Clones`] those of [`CloneDesign`].
-pub fn fit_msm<'a>(rows: impl Into<MsmRows<'a>>) -> Result<Msm> {
+/// [`FitError::Refused`], with the model, when it did not converge and
+/// `policy` does not accept it. [`FitError::Failed`] for inputs of different
+/// lengths, a weight that is negative or not finite, a design value that is
+/// not finite, a design with no columns, a model that has an aliased column,
+/// and fewer than two persons; for [`MsmRows::Trials`] also the errors of
+/// [`TrialDesign`], and for [`MsmRows::Clones`] those of [`CloneDesign`].
+pub fn fit_msm<'a>(
+    rows: impl Into<MsmRows<'a>>,
+    policy: FitPolicy,
+) -> core::result::Result<Msm, FitError<Msm, Error>> {
     match rows.into() {
-        MsmRows::Design(input) => fit_design(&input),
-        MsmRows::Trials(trials) => fit_trials(&trials),
-        MsmRows::Clones(clones) => super::super::clone::fit_clones(&clones),
+        MsmRows::Design(input) => fit_design(&input, policy),
+        MsmRows::Trials(trials) => fit_trials(&trials, policy),
+        MsmRows::Clones(clones) => super::super::clone::fit_clones(&clones, policy),
     }
 }
 
