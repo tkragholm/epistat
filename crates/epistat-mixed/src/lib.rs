@@ -66,7 +66,7 @@
 //! | `lmer(..., weights = w, offset = o)` | [`Lmm::weights`]`(Weights::prior("w"))` and [`Lmm::offset`]`("o")` |
 //! | `lme4::glmer(y ~ x + (1 \| g), family = binomial)` | [`Glmm::binomial`]`().outcome("y").group("g").terms(t).fit(&data)` |
 //! | `glmer(..., family = poisson)` | [`Glmm::poisson`] |
-//! | `glmer(..., nAGQ = 10)` | [`Glmm::nodes`]`(`[`Nodes::Adaptive`]`(10))` |
+//! | `glmer(..., nAGQ = 10)` | [`Glmm::quadrature`]`(`[`Quadrature::Adaptive`]`(10))` |
 //! | `fixef(fit)`, `vcov(fit)`, `sigma(fit)` | [`LmmFit::estimates`], [`LmmFit::covariance`], [`LmmFit::sigma`] |
 //! | `VarCorr(fit)`, `ranef(fit)`, `logLik(fit)` | [`LmmFit::random_covariance`], [`LmmFit::mode`], [`LmmFit::log_likelihood`] |
 //! | `confint(fit, method = "Wald")` | [`Tidy::tidy`](epistat_core::Tidy::tidy) on the fit |
@@ -83,7 +83,7 @@ pub mod quadrature;
 pub mod tidy;
 
 pub use error::Error;
-pub use glmm::{Glmm, GlmmFit, Nodes};
+pub use glmm::{Glmm, GlmmFit, Quadrature};
 pub use lmm::{Criterion, Lmm, LmmFit};
 
 /// The view the models' engines fit, for a caller that has built its own
@@ -109,12 +109,12 @@ pub use epistat_stats::Error as StatsError;
 /// let y = [0.0, 1.0, 0.0, 0.0, 1.0, 1.0, 1.0, 0.0];
 /// let g = [1_i32, 1, 2, 2, 3, 3, 4, 4];
 /// let data = Table::builder().col("y", &y).col("g", &g).build()?;
-/// let fit = Glmm::binomial().nodes(Nodes::Adaptive(5)).outcome("y").group("g").fit(&data)?;
+/// let fit = Glmm::binomial().quadrature(Quadrature::Adaptive(5)).outcome("y").group("g").fit(&data)?;
 /// assert_eq!(fit.n_groups(), 4);
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub mod prelude {
-    pub use crate::{Criterion, Glmm, GlmmFit, Lmm, LmmFit, Nodes};
+    pub use crate::{Criterion, Glmm, GlmmFit, Lmm, LmmFit, Quadrature};
     pub use epistat_core::prelude::*;
     pub use epistat_glm::{Family, Link};
     pub use epistat_linalg::design::{Factor, Intercept, Terms};

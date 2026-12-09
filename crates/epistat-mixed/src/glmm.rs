@@ -173,7 +173,7 @@ epistat_core::spec! {
         }
         optional {
             /// The quadrature of the likelihood.
-            nodes / get_nodes: Nodes = Nodes::Laplace, r "nAGQ";
+            quadrature / get_quadrature: Quadrature = Quadrature::Laplace, r "nAGQ";
             /// The fixed effects.
             terms / get_terms: Terms as into = Terms::new(), r "formula";
             /// Whether the design of the fixed effects has a column of ones.
@@ -378,7 +378,7 @@ impl GlmmFit {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
-pub enum Nodes {
+pub enum Quadrature {
     /// The Laplace approximation, one node, `nAGQ = 1`.
     #[default]
     Laplace,
@@ -388,7 +388,7 @@ pub enum Nodes {
     Adaptive(usize),
 }
 
-impl Nodes {
+impl Quadrature {
     /// The number of nodes.
     #[must_use]
     pub const fn count(self) -> usize {
@@ -653,7 +653,7 @@ impl<'a> Problem<'a> {
         }
         tolerance(*model.get_tolerance())?;
         iterations(*model.get_max_iterations())?;
-        let (nodes, node_weights) = gauss_hermite(model.get_nodes().count())?;
+        let (nodes, node_weights) = gauss_hermite(model.get_quadrature().count())?;
         let log_weights = nodes
             .iter()
             .zip(&node_weights)
@@ -1249,14 +1249,14 @@ impl Glmm {
     /// ```
     /// use epistat_core::{Table, Tidy};
     /// use epistat_linalg::design::Terms;
-    /// use epistat_mixed::{Glmm, Nodes};
+    /// use epistat_mixed::{Glmm, Quadrature};
     ///
     /// let x = [0.0, 1.0, 0.0, 1.0, 0.0, 1.0, 0.0, 1.0, 0.0, 1.0, 0.0, 1.0];
     /// let y = [0.0, 1.0, 0.0, 0.0, 1.0, 1.0, 1.0, 0.0, 0.0, 1.0, 1.0, 1.0];
     /// let g = ["a", "a", "a", "b", "b", "b", "c", "c", "c", "d", "d", "d"];
     /// let data = Table::builder().col("x", &x).col("y", &y).col("g", &g).build()?;
     /// let fit = Glmm::binomial()
-    ///     .nodes(Nodes::Adaptive(5))
+    ///     .quadrature(Quadrature::Adaptive(5))
     ///     .outcome("y")
     ///     .group("g")
     ///     .terms(Terms::new().numeric("x"))
