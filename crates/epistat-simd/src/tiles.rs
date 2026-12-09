@@ -5,29 +5,43 @@
 //!
 //! The factorisation itself, the diagonal tiles and the choice of rows per
 //! task, is the caller's; `epistat-linalg`'s `cholesky_lower_in_place` is
-//! one. The matrix has side `n` and row stride `n`. The tile covers columns
-//! `k0..k0 + kb` with `kb` at most [`TILE`], and the rows below it start at
-//! row `r0 = k0 + kb`.
+//! one. The matrix has side $n$ and row stride $n$. The tile covers columns
+//! $k_0$ to $k_0 + k_b - 1$, given as `k0` and `kb`, with $k_b$ at most
+//! [`TILE`], and the rows below it start at row $r_0 = k_0 + k_b$, given as
+//! `r0`.
 //!
 //! # The packed panel
 //!
 //! [`solve_panel`] writes the panel's entries twice: into the rows, as the
 //! factor, and into a packed copy that [`update_trailing`] reads. The packed
 //! copy holds the rows below the tile in blocks of [`BLOCK`] rows, column by
-//! column within a block: the entry of row `r0 + r` in column `k0 + k` is at
-//! `(r / BLOCK) * BLOCK * kb + k * BLOCK + r % BLOCK`. Its length is a
-//! multiple of `BLOCK * kb`, and the slots of rows past the last are zero.
+//! column within a block: with $B$ the value of [`BLOCK`], the entry of row
+//! $r_0 + r$ in column $k_0 + k$ is at position
+//!
+//! $$
+//! \lfloor r/B \rfloor B k_b + k B + (r \bmod B).
+//! $$
+//!
+//! Its length is a multiple of $B k_b$, and the slots of rows past the last
+//! are zero.
 //!
 //! # Order of operations
 //!
-//! Entry `(i, j)` of the panel is `(a_ij - sum_{k<j} l_ik l_jk) / l_jj`, the
-//! products subtracted one at a time in increasing `k`, so the panel is what
-//! an entry-by-entry factorisation computes. [`solve_panel`] computes four
+//! Entry $(i, j)$ of the panel, for a column $k_0 \le j \lt k_0 + k_b$ of the
+//! tile, is
+//!
+//! $$
+//! l_{ij} = \Bigl(a_{ij} - \sum_{k=k_0}^{j-1} l_{ik} l_{jk}\Bigr) \Big/ l_{jj},
+//! $$
+//!
+//! with $a_{ij}$ the entry as the updates of earlier tiles left it, each
+//! product rounded and subtracted one at a time in increasing $k$, then one
+//! division, so the panel is what an entry-by-entry factorisation computes. [`solve_panel`] computes four
 //! rows at once, one per lane of a vector, each lane in that order.
 //!
-//! [`update_trailing`] subtracts from every entry `(i, j)` of the trailing
-//! lower triangle the products `l_ik l_jk` over the tile's columns, one at a
-//! time in increasing `k`. It works on register blocks of 4 rows by 8 columns
+//! [`update_trailing`] subtracts from every entry $(i, j)$ of the trailing
+//! lower triangle the products $l_{ik} l_{jk}$ over the tile's columns
+//! $k_0 \le k \lt k_0 + k_b$, one at a time in increasing $k$. It works on register blocks of 4 rows by 8 columns
 //! at the AVX2, AVX-512 and NEON levels, which hold 8 vector accumulators,
 //! and 4 by 4 at the levels with 128-bit registers, where 4 by 8 does not fit
 //! in the registers. The block changes which entries are computed together,
@@ -286,7 +300,7 @@ fn block_4x4(rows: &mut [f64], at: Block, a: &[f64], b: &[f64]) {
     }
 }
 
-/// The block of 4 rows by `4 W` columns in `f64x4` accumulators, `W` of
+/// The block of 4 rows by $4W$ columns in `f64x4` accumulators, `W` of
 /// them per row.
 #[inline(always)]
 fn block_4xw<S: Simd, const W: usize>(
@@ -331,7 +345,7 @@ mod tests {
     use super::*;
     use crate::levels;
 
-    /// A symmetric positive definite matrix of side `n` with entries that are
+    /// A symmetric positive definite matrix of side $n$ with entries that are
     /// not exact in binary.
     fn matrix(n: usize) -> Vec<f64> {
         let rank = 30;
@@ -359,7 +373,7 @@ mod tests {
         a
     }
 
-    /// The entry-by-entry factor, its products in increasing `k`.
+    /// The entry-by-entry factor, its products in increasing $k$.
     fn entry_by_entry(a: &[f64], n: usize) -> Vec<f64> {
         let mut l = vec![0.0; n * n];
         for i in 0..n {
