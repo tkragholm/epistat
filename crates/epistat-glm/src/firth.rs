@@ -410,7 +410,7 @@ impl Firth {
     ///     .outcome("event")
     ///     .terms(Terms::new().numeric("exposed"))
     ///     .fit(&data)?;
-    /// assert!(fit.coefficients[1].is_finite() && fit.coefficients[1] > 0.0);
+    /// assert!(fit.estimates()[1].is_finite() && fit.estimates()[1] > 0.0);
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     ///
@@ -655,7 +655,7 @@ impl FirthFit {
     /// [`Error::OtherData`] when `data` are not the data of the fit,
     /// [`Error::Input`] for a column out of range or no column, and the
     /// errors of the constrained fit.
-    pub fn likelihood_ratio_test(
+    pub fn likelihood_ratio_test_data(
         &self,
         data: &GlmData<'_>,
         columns: &[usize],
@@ -692,7 +692,7 @@ impl FirthFit {
     /// [`Error::OtherData`] when `data` are not the data of the fit,
     /// [`Error::Input`] for a column out of range, and the errors of the
     /// constrained fits and of the search.
-    pub fn profile_interval(
+    pub fn profile_interval_data(
         &self,
         data: &GlmData<'_>,
         column: usize,
@@ -713,8 +713,8 @@ impl FirthFit {
     ///
     /// # Errors
     ///
-    /// As [`FirthFit::profile_interval`].
-    pub fn profile_intervals(
+    /// As [`FirthFit::profile_interval_data`].
+    pub fn profile_intervals_data(
         &self,
         data: &GlmData<'_>,
         level: Level,
@@ -788,7 +788,7 @@ impl FirthFit {
     /// [`Error::OtherData`] when `data` are not the data of the fit,
     /// [`Error::Unsupported`] when column 0 is not an intercept, and the
     /// errors of the refit.
-    pub fn flic(&self, data: &GlmData<'_>) -> Result<Vec<f64>, Error> {
+    pub fn flic_data(&self, data: &GlmData<'_>) -> Result<Vec<f64>, Error> {
         let problem = self.problem(data)?;
         if !problem.has_intercept() {
             return Err(Error::Unsupported {
@@ -828,7 +828,7 @@ impl FirthFit {
     /// [`Error::OtherData`] when `data` are not the data of the fit, and the
     /// errors of the refit, which fails under separation that the
     /// augmentation leaves in place.
-    pub fn flac(&self, data: &GlmData<'_>) -> Result<Vec<f64>, Error> {
+    pub fn flac_data(&self, data: &GlmData<'_>) -> Result<Vec<f64>, Error> {
         let problem = self.problem(data)?;
         let (n, p) = (problem.x.nrows(), problem.p());
         let rows = 3 * n;
@@ -869,6 +869,125 @@ impl FirthFit {
         )?;
         out.truncate(p);
         Ok(out)
+    }
+
+    /// `call` on the engine view of `data` bound as the fit bound its
+    /// table, under the specification's roles, terms and
+    /// [`Missing`](epistat_core::Missing), with the name of each column.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Unsupported`] for a fit not made from a table,
+    /// [`Error::Input`] when `data` cannot be bound, and the errors of
+    /// `call`.
+    pub fn on_table<T>(
+        &self,
+        data: &Table<'_>,
+        call: impl FnOnce(&GlmData<'_>) -> Result<T, Error>,
+    ) -> Result<T, Error> {
+        if self.coding.is_none() {
+            return Err(Error::Unsupported {
+                what: "a call with a table, for a fit not made from a table",
+            });
+        }
+        let roles = self.settings.roles();
+        let kept = bind::Kept::rows(data, &roles.columns(), self.settings.missing, None)?;
+        let bound = bind::bind(&roles, kept.table(data), None)?;
+        let names = bound.names();
+        let view = bind::view(&bound, &names, None)?;
+        call(&view)
+    }
+
+    /// The column of the coefficient named `name`.
+    fn column(&self, name: &str) -> Result<usize, Error> {
+        self.names.iter().position(|n| n == name).ok_or_else(|| {
+            epistat_core::CoefficientError::NoTerm {
+                name: name.to_owned(),
+                names: self.names.clone(),
+            }
+            .into()
+        })
+    }
+
+    /// The penalised likelihood ratio test that the coefficients named
+    /// `names` are all 0, as `logistftest`, from `data`, the table of the
+    /// fit; see [`likelihood_ratio_test_data`](Self::likelihood_ratio_test_data).
+    ///
+    /// # Errors
+    ///
+    /// A [`CoefficientError`](epistat_core::CoefficientError) for a name
+    /// the fit does not have, as [`on_table`](Self::on_table), and the
+    /// errors of [`likelihood_ratio_test_data`](Self::likelihood_ratio_test_data).
+    pub fn likelihood_ratio_test(&self, data: &Table<'_>, names: &[&str]) -> Result<Test, Error> {
+        let columns: Vec<usize> = names
+            .iter()
+            .map(|name| self.column(name))
+            .collect::<Result<_, _>>()?;
+        self.on_table(data, |view| self.likelihood_ratio_test_data(view, &columns))
+    }
+
+    /// The profile penalised likelihood interval of the coefficient named
+    /// `name` at `level`, as `logistf`'s default interval, from `data`, the
+    /// table of the fit.
+    ///
+    /// ```
+    /// use epistat_core::{Level, Table};
+    /// use epistat_glm::firth::Firth;
+    ///
+    /// let exposed = [0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0];
+    /// let event = [false, false, false, false, true, false, true, false];
+    /// let data = Table::builder().col("exposed", &exposed).col("event", &event).build()?;
+    /// let fit = Firth::new().outcome("event").terms("exposed").fit(&data)?;
+    /// let interval = fit.profile_interval(&data, "exposed", Level::P95)?;
+    /// assert!(interval.lower.is_some_and(|l| l < fit.estimates()[1]));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// As [`likelihood_ratio_test`](Self::likelihood_ratio_test), with those
+    /// of [`profile_interval_data`](Self::profile_interval_data).
+    pub fn profile_interval(
+        &self,
+        data: &Table<'_>,
+        name: &str,
+        level: Level,
+    ) -> Result<Interval, Error> {
+        let column = self.column(name)?;
+        self.on_table(data, |view| self.profile_interval_data(view, column, level))
+    }
+
+    /// The profile penalised likelihood intervals of every coefficient at
+    /// `level`, from `data`, the table of the fit.
+    ///
+    /// # Errors
+    ///
+    /// As [`on_table`](Self::on_table), with those of
+    /// [`profile_intervals_data`](Self::profile_intervals_data).
+    pub fn profile_intervals(&self, data: &Table<'_>, level: Level) -> Result<Vec<Interval>, Error> {
+        self.on_table(data, |view| self.profile_intervals_data(view, level))
+    }
+
+    /// The FLIC estimates, from `data`, the table of the fit; see
+    /// [`flic_data`](Self::flic_data).
+    ///
+    /// # Errors
+    ///
+    /// As [`on_table`](Self::on_table), with those of
+    /// [`flic_data`](Self::flic_data).
+    pub fn flic(&self, data: &Table<'_>) -> Result<Vec<f64>, Error> {
+        self.on_table(data, |view| self.flic_data(view))
+    }
+
+    /// The FLAC estimates, from `data`, the table of the fit; see
+    /// [`flac_data`](Self::flac_data).
+    ///
+    /// # Errors
+    ///
+    /// As [`on_table`](Self::on_table), with those of
+    /// [`flac_data`](Self::flac_data).
+    pub fn flac(&self, data: &Table<'_>) -> Result<Vec<f64>, Error> {
+        self.on_table(data, |view| self.flac_data(view))
     }
 
     /// The data of the fit, checked to be those it was made from: the same
