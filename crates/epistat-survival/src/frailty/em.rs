@@ -27,7 +27,7 @@ pub(super) struct EmInput<'a> {
     pub(super) tolerance: f64,
 }
 
-/// The EM solution at one theta.
+/// The EM solution at one $\theta$.
 pub(super) struct EmFit {
     pub(super) state: State,
     /// The marginal log likelihood at the solution.
@@ -38,7 +38,7 @@ pub(super) struct EmFit {
 
 impl Layout {
     /// The Breslow cumulative hazard of each cluster without its frailty,
-    /// `Lambda_i`, and the part `sum over events of (x'beta + o + ln dH_0)` of
+    /// $\Lambda_i$, and the part $\sum_{\text{events}} (x^\top\beta + o + \log dH_0)$ of
     /// the marginal log likelihood, at `state`, for case weights of 1.
     pub(super) fn cluster_hazards(&self, state: &State) -> Option<(Vec<f64>, f64)> {
         self.breslow_cluster_hazards(state)
@@ -46,7 +46,11 @@ impl Layout {
 }
 
 /// The gamma part of the marginal log likelihood,
-/// `sum_i [ln Gamma(nu + D_i) - ln Gamma(nu) + D_i ln theta - (nu + D_i) ln(1 + theta Lambda_i)]`.
+///
+/// $$
+/// \sum_i \Bigl[\log\Gamma(\nu + D_i) - \log\Gamma(\nu) +
+/// D_i \log\theta - (\nu + D_i) \log(1 + \theta \Lambda_i)\Bigr].
+/// $$
 fn gamma_part(events: &[u32], lambda: &[f64], theta: f64) -> f64 {
     let nu = 1.0 / theta;
     let lg_nu = ln_gamma(nu);
@@ -58,7 +62,7 @@ fn gamma_part(events: &[u32], lambda: &[f64], theta: f64) -> f64 {
     total
 }
 
-/// Fit the gamma frailty model at `theta` by EM from `start`.
+/// Fit the gamma frailty model at $\theta$ by EM from `start`.
 pub(super) fn fit_em(
     layout: &Layout,
     input: &EmInput<'_>,
