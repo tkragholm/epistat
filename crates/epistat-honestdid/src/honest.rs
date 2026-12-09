@@ -18,11 +18,10 @@
 //!   ([`RmBound::LinearTrend`]).
 //!
 //! Either can be combined with a sign restriction on the post-treatment bias
-//! ([`HonestOptions::bias`]) or a monotone `delta`
-//! ([`HonestOptions::monotonicity`]), the `PB`, `NB`, `I` and `D` variants of
-//! `HonestDiD`.
+//! or a monotone `delta`, a [`Shape`]: the `PB`, `NB`, `I` and `D` variants
+//! of `HonestDiD`.
 //!
-//! [`summarize`] gives, for each value of `M` or `Mbar`, the identified set
+//! [`Sensitivity`] gives, for each value of `M` or `Mbar`, the identified set
 //! of `theta` (the values consistent with `beta` and `Delta`, by linear
 //! programs) or a robust confidence interval: the fixed-length interval
 //! (`FLCI`) of Armstrong and Kolesár, the conditional test of Andrews, Roth and
@@ -30,12 +29,12 @@
 //! (`C-F`) or least-favourable (`C-LF`) first stage, as
 //! `createSensitivityResults` and `createSensitivityResults_relativeMagnitudes`
 //! do. [`SensitivitySummary::breakdown`] is the largest value at which the
-//! interval still excludes zero. [`summarize_many`] gives one summary per
-//! target for several targets at once, sharing the least-favourable draws
-//! under the relative-magnitude restriction. [`original`] is the interval
-//! under exact parallel trends, `createOriginalCSHonestDiD`.
+//! interval still excludes zero. [`Sensitivity::fit_many`] gives one summary
+//! per target for several targets at once, sharing the least-favourable
+//! draws under the relative-magnitude restriction. [`original`] is the
+//! interval under exact parallel trends, `createOriginalCSHonestDiD`.
 //!
-//! [`joint_path`] gives confidence regions for several targets at once,
+//! [`JointPath`] gives confidence regions for several targets at once,
 //! one robust interval per post-treatment period or per direction, at a
 //! pointwise level chosen so that they cover jointly at the requested level:
 //! by Bonferroni, or by a max-`|t|` critical value simulated from the
@@ -56,7 +55,10 @@
 //! post-treatment change on both sides, which is the case without a sign or
 //! monotonicity restriction, and by epistat-optim's dense simplex otherwise. A
 //! program that ends `AlmostSolved`, or needed a retry with tighter settings,
-//! is counted in [`SensitivitySummary::solver`]. The least-favourable critical
+//! is counted in [`SensitivitySummary::solver`] and in the
+//! [`SensitivityRow::solver`] of each row that depends on it. A result with a
+//! program that ended `AlmostSolved` is refused unless its specification sets
+//! [`Solver::AcceptAlmostSolved`]. The least-favourable critical
 //! values and the joint calibration are simulated from the caller's seeds, and
 //! the results do not depend on the number of threads.
 //!
@@ -70,11 +72,16 @@
 //! 3. Armstrong TB, Kolesár M. Optimal inference in a class of regression
 //!    models. Econometrica 2018;86(2):655-83. doi:10.3982/ECTA14434
 
-use epistat_core::{Bootstrap, Estimate, EventStudy, InputError, Interval, Level, Seed};
+use core::fmt;
+
+use epistat_core::{
+    Acceptances, Bootstrap, Col, Diagnostics, Estimate, EventStudy, FitError, FitPolicy, Fitted,
+    Glance, InputError, Interval, Level, NonConvergence, Seed, Solver, Table,
+};
 use epistat_linalg::cholesky::{self, Pivot};
 use rayon::prelude::*;
 
-use crate::error::Error;
+use crate::error::{Error, ORIGIN};
 pub use crate::sensitivity::SolverCounts;
 use crate::sensitivity::{
     self as engine, HonestAssessment, HonestBiasDirection, HonestEventStudyInput,
@@ -90,6 +97,8 @@ use crate::util::{InferenceConfig, usize_to_f64};
 /// coefficients that the analysis is about.
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum Target {
     /// `l`, one weight per post-treatment coefficient in the order of
     /// [`EventStudy::post_periods`], at least one of them non-zero. R's
@@ -177,6 +186,8 @@ fn not_a_post_period(period: i64) -> Error {
 /// multiplies.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum RmBound {
     /// The largest change of the deviation from parallel trends between
     /// adjacent pre-treatment periods, `Delta^RM` (`HonestDiD`'s default).
@@ -191,6 +202,8 @@ pub enum RmBound {
 /// `Mbarvec`.
 #[non_exhaustive]
 #[derive(Clone, Debug, Default, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum Grid {
     /// `HonestDiD`'s default grid: for `M`, ten values from 0 to
     /// [`smoothness_bound_from_pretrends`] at a one-sided level of 0.05 (or
@@ -212,6 +225,8 @@ pub enum Grid {
 /// has no unit, a multiple of the largest pre-treatment violation.
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum Restriction {
     /// `Delta^SD(M)`: the slope of the deviation changes by at most `M`
     /// between adjacent periods. R's `Mvec`.
@@ -246,6 +261,8 @@ impl Restriction {
 /// A sign restriction on the post-treatment bias.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum BiasDirection {
     /// The bias is non-negative (`PB`, R's `biasDirection = "positive"`).
     Positive,
@@ -256,6 +273,8 @@ pub enum BiasDirection {
 /// A monotone deviation from parallel trends.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum Monotonicity {
     /// Non-decreasing in event time (`I`, R's `monotonicityDirection =
     /// "increasing"`).
@@ -264,14 +283,58 @@ pub enum Monotonicity {
     Decreasing,
 }
 
-/// How a row of the summary is computed.
+/// A restriction on the shape of the deviation from parallel trends, added
+/// to the [`Restriction`]: the `PB`, `NB`, `I` and `D` variants of
+/// `HonestDiD`. R's `biasDirection` and `monotonicityDirection`, of which R
+/// takes at most one.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+pub enum Shape {
+    /// No restriction beyond the [`Restriction`].
+    #[default]
+    None,
+    /// The post-treatment bias has this sign.
+    Sign(BiasDirection),
+    /// The deviation is monotone in event time.
+    Monotone(Monotonicity),
+}
+
+impl Shape {
+    const fn bias(self) -> Option<BiasDirection> {
+        match self {
+            Self::Sign(direction) => Some(direction),
+            Self::None | Self::Monotone(_) => None,
+        }
+    }
+
+    const fn monotonicity(self) -> Option<Monotonicity> {
+        match self {
+            Self::Monotone(direction) => Some(direction),
+            Self::None | Self::Sign(_) => None,
+        }
+    }
+
+    const fn is_none(self) -> bool {
+        matches!(self, Self::None)
+    }
+}
+
+/// How the rows of a [`Sensitivity`] analysis are computed. R's `method`.
+///
+/// Only [`ConditionalLeastFavourable`](Self::ConditionalLeastFavourable)
+/// draws, and it holds its draws and their seed. `HonestDiD`'s R default is
+/// 1,000 draws from seed 0: `Bootstrap::new(1_000, Seed(0))`.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Method {
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+pub enum SensitivityMethod {
     /// The identified set, without sampling error.
     IdentifiedSet,
     /// The fixed-length confidence interval (`FLCI`); under the smoothness
-    /// restriction without a sign or monotonicity restriction only.
+    /// restriction without a [`Shape`] only.
     Flci,
     /// The conditional test inverted over a grid, without a first stage
     /// (R's `"Conditional"`, `hybrid_flag = "ARP"`).
@@ -279,11 +342,12 @@ pub enum Method {
     /// The conditional test with an FLCI first stage (`C-F`); under the
     /// smoothness restriction only.
     ConditionalFlci,
-    /// The conditional test with a least-favourable first stage (`C-LF`).
-    ConditionalLeastFavorable,
+    /// The conditional test with a least-favourable first stage (`C-LF`),
+    /// whose critical value is simulated from these draws.
+    ConditionalLeastFavourable(Bootstrap),
 }
 
-impl Method {
+impl SensitivityMethod {
     /// The label `HonestDiD` prints: `"FLCI"`, `"Conditional"`, `"C-F"`,
     /// `"C-LF"`, or `"identified set"`.
     #[must_use]
@@ -293,7 +357,7 @@ impl Method {
             Self::Flci => "FLCI",
             Self::Conditional => "Conditional",
             Self::ConditionalFlci => "C-F",
-            Self::ConditionalLeastFavorable => "C-LF",
+            Self::ConditionalLeastFavourable(_) => "C-LF",
         }
     }
 
@@ -303,51 +367,51 @@ impl Method {
             Self::Flci => Some(SensitivitySummaryMethod::Flci),
             Self::Conditional => Some(SensitivitySummaryMethod::Conditional),
             Self::ConditionalFlci => Some(SensitivitySummaryMethod::ConditionalFlci),
-            Self::ConditionalLeastFavorable => {
+            Self::ConditionalLeastFavourable(_) => {
                 Some(SensitivitySummaryMethod::ConditionalLeastFavorable)
             }
         }
     }
 
-    const fn from_engine(method: SensitivitySummaryMethod) -> Self {
-        match method {
-            SensitivitySummaryMethod::Flci => Self::Flci,
-            SensitivitySummaryMethod::Conditional => Self::Conditional,
-            SensitivitySummaryMethod::ConditionalFlci => Self::ConditionalFlci,
-            SensitivitySummaryMethod::ConditionalLeastFavorable => Self::ConditionalLeastFavorable,
+    /// The draws, for the one method that draws.
+    const fn draws(self) -> Option<Bootstrap> {
+        match self {
+            Self::ConditionalLeastFavourable(draws) => Some(draws),
+            _ => None,
+        }
+    }
+
+    /// `HonestDiD`'s method for `restriction` and `shape` when none is
+    /// given: the FLCI under the smoothness restriction, `C-F` with a shape
+    /// added, and `C-LF` under the relative-magnitude restriction, which
+    /// draws and so must be named with its draws.
+    fn default_for(restriction: &Restriction, shape: Shape) -> Result<Self, Error> {
+        match restriction {
+            Restriction::Smoothness { .. } if shape.is_none() => Ok(Self::Flci),
+            Restriction::Smoothness { .. } => Ok(Self::ConditionalFlci),
+            Restriction::RelativeMagnitude { .. } => Err(Error::Unsupported {
+                what: "HonestDiD's default method under the relative-magnitude restriction, \
+                       C-LF, without its draws; set \
+                       `.method(SensitivityMethod::ConditionalLeastFavourable(\
+                       Bootstrap::new(1_000, Seed(0))))` for HonestDiD's draws, or a method \
+                       that does not draw",
+            }),
         }
     }
 }
 
-/// The options of [`summarize`].
-///
-/// The default is `HonestDiD`'s method, the 95% level, no bias or
-/// monotonicity restriction and no least-favourable draws, which only the
-/// `C-LF` hybrid needs.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct HonestOptions {
-    /// How the rows are computed. `None` takes `HonestDiD`'s default: the
-    /// FLCI under the smoothness restriction, `C-F` with a sign or
-    /// monotonicity restriction added, and `C-LF` under the
-    /// relative-magnitude restriction. R's `method`.
-    pub method: Option<Method>,
-    /// The confidence level of the intervals. R's `alpha`, as its
-    /// complement; the default is 0.95.
-    pub level: Level,
-    /// A sign restriction on the post-treatment bias. R's `biasDirection`.
-    pub bias: Option<BiasDirection>,
-    /// A monotone deviation from parallel trends. R's
-    /// `monotonicityDirection`. At most one of `bias` and `monotonicity`.
-    pub monotonicity: Option<Monotonicity>,
-    /// The draws of the least-favourable critical value and their seed, read
-    /// only by the `C-LF` hybrid, the default under the relative-magnitude
-    /// restriction; [`summarize`] refuses that method without them. No other
-    /// method draws. `HonestDiD`'s R default is 1,000 draws from seed 0, so a
-    /// caller who wants R's numbers passes
-    /// `Some(Bootstrap::new(1_000, Seed(0)))`.
-    pub least_favorable: Option<Bootstrap>,
-    #[doc(hidden)]
-    pub _extensible: epistat_core::Extensible,
+impl fmt::Display for SensitivityMethod {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::ConditionalLeastFavourable(draws) => write!(
+                f,
+                "C-LF, {} draws from seed {}",
+                draws.replicates,
+                draws.seed.value()
+            ),
+            other => f.write_str(other.label()),
+        }
+    }
 }
 
 /// The class of restrictions of a summary, by `HonestDiD`'s name for it.
@@ -409,11 +473,7 @@ impl Delta {
         }
     }
 
-    fn of(
-        restriction: &Restriction,
-        bias: Option<BiasDirection>,
-        monotonicity: Option<Monotonicity>,
-    ) -> Self {
+    const fn of(restriction: &Restriction, shape: Shape) -> Self {
         use BiasDirection::{Negative, Positive};
         use Monotonicity::{Decreasing, Increasing};
         let family = match restriction {
@@ -427,12 +487,12 @@ impl Delta {
                 ..
             } => 2,
         };
-        let variant = match (bias, monotonicity) {
-            (Some(Positive), _) => 1,
-            (Some(Negative), _) => 2,
-            (None, Some(Increasing)) => 3,
-            (None, Some(Decreasing)) => 4,
-            (None, None) => 0,
+        let variant = match shape {
+            Shape::None => 0,
+            Shape::Sign(Positive) => 1,
+            Shape::Sign(Negative) => 2,
+            Shape::Monotone(Increasing) => 3,
+            Shape::Monotone(Decreasing) => 4,
         };
         [
             [
@@ -482,36 +542,78 @@ impl IdentifiedSet {
     }
 }
 
+/// How the programs behind a row of a summary ended.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RowStatus {
+    /// Every program the row depends on was solved to the solver's full
+    /// tolerances, or to the tighter ones of a retry.
+    Solved,
+    /// At least one program the row depends on stopped at the solver's
+    /// reduced tolerances (`AlmostSolved`), and its solution was used as it
+    /// is. A summary with such a row is refused unless
+    /// [`Solver::AcceptAlmostSolved`] is set.
+    AlmostSolved,
+}
+
+impl RowStatus {
+    const fn of(counts: SolverCounts) -> Self {
+        if counts.almost_solved > 0 {
+            Self::AlmostSolved
+        } else {
+            Self::Solved
+        }
+    }
+
+    /// The status as a word: `"solved"` or `"almost solved"`.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Solved => "solved",
+            Self::AlmostSolved => "almost solved",
+        }
+    }
+}
+
 /// One row of a summary: the interval at one value of `M` or `Mbar`.
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct SensitivityRow {
     /// The value of `M` or `Mbar`.
     pub value: f64,
-    /// The robust confidence interval at [`HonestOptions::level`]; `None`
-    /// under [`Method::IdentifiedSet`], whose set has no confidence level and
-    /// is in [`identified`](Self::identified). An end is `None` where it is
-    /// undefined and infinite where the set is unbounded.
+    /// The robust confidence interval at the analysis' level; `None` under
+    /// [`SensitivityMethod::IdentifiedSet`], whose set has no confidence
+    /// level and is in [`identified`](Self::identified). An end is `None`
+    /// where it is undefined and infinite where the set is unbounded.
     pub interval: Option<Interval>,
-    /// The identified set: under [`Method::IdentifiedSet`], and under the
-    /// relative-magnitude restriction, where the interval is built around
-    /// it. Both ends are `None` when the set is empty.
+    /// The identified set: under [`SensitivityMethod::IdentifiedSet`], and
+    /// under the relative-magnitude restriction, where the interval is built
+    /// around it. Both ends are `None` when the set is empty.
     pub identified: Option<IdentifiedSet>,
     /// How the row was computed.
-    pub method: Method,
+    pub method: SensitivityMethod,
     /// The class of restrictions.
     pub delta: Delta,
+    /// How the programs behind this row ended.
+    pub status: RowStatus,
+    /// The programs behind this row that needed a retry or ended
+    /// `AlmostSolved`, programs shared with other rows included.
+    pub solver: SolverCounts,
 }
 
-/// The result of [`summarize`]: one row per value of the restriction's
-/// parameter, in the order given.
+/// The result of [`Sensitivity::fit`]: one row per value of the
+/// restriction's parameter, in the order given.
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct SensitivitySummary {
     /// The rows.
     pub rows: Vec<SensitivityRow>,
-    /// The programs that needed a retry or ended `AlmostSolved`.
+    /// The programs of the whole call that needed a retry or ended
+    /// `AlmostSolved`. For [`Sensitivity::fit_many`] the call covers every
+    /// target.
     pub solver: SolverCounts,
+    level: Level,
+    diagnostics: Diagnostics,
 }
 
 /// The breakdown value of a summary, [`SensitivitySummary::breakdown`].
@@ -530,8 +632,8 @@ pub struct Breakdown {
 impl SensitivitySummary {
     /// The breakdown value: the largest `M` or `Mbar` of the rows, which are
     /// in increasing order, up to which every interval (or identified set,
-    /// under [`Method::IdentifiedSet`]) excludes zero. `None` when the first
-    /// row includes zero or has an undefined end.
+    /// under [`SensitivityMethod::IdentifiedSet`]) excludes zero. `None`
+    /// when the first row includes zero or has an undefined end.
     #[must_use]
     pub fn breakdown(&self) -> Option<Breakdown> {
         let mut breakdown: Option<Breakdown> = None;
@@ -557,6 +659,98 @@ impl SensitivitySummary {
             }
         }
         breakdown
+    }
+
+    /// The confidence level of the intervals.
+    #[must_use]
+    pub const fn level(&self) -> Level {
+        self.level
+    }
+}
+
+impl Fitted for SensitivitySummary {
+    type Error = Error;
+
+    fn diagnostics(&self) -> &Diagnostics {
+        &self.diagnostics
+    }
+
+    fn glance(&self) -> Glance {
+        Glance::new(self.rows.len(), self.rows.len())
+    }
+
+    /// One row per value, with the columns `value`, `lower`, `upper`,
+    /// `identified_lower`, `identified_upper`, `method`, `delta` and
+    /// `status`. An undefined end is a null.
+    fn to_table(&self) -> Table<'static> {
+        let ends = |f: fn(&SensitivityRow) -> Option<f64>| -> Col<'static, f64> {
+            let values: Vec<Option<f64>> = self.rows.iter().map(f).collect();
+            Col::from_options(&values)
+        };
+        let text = |f: fn(&SensitivityRow) -> &'static str| -> Vec<String> {
+            self.rows.iter().map(|row| f(row).to_owned()).collect()
+        };
+        Table::builder()
+            .f64(
+                "value",
+                Col::from_vec(self.rows.iter().map(|row| row.value).collect()),
+            )
+            .f64("lower", ends(|row| row.interval.and_then(|i| i.lower)))
+            .f64("upper", ends(|row| row.interval.and_then(|i| i.upper)))
+            .f64(
+                "identified_lower",
+                ends(|row| row.identified.and_then(|s| s.lower)),
+            )
+            .f64(
+                "identified_upper",
+                ends(|row| row.identified.and_then(|s| s.upper)),
+            )
+            .text("method", text(|row| row.method.label()))
+            .text("delta", text(|row| row.delta.label()))
+            .text("status", text(|row| row.status.as_str()))
+            .build()
+            .expect("the columns of a sensitivity summary have one length and distinct names")
+    }
+}
+
+impl fmt::Display for SensitivitySummary {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let Some(first) = self.rows.first() else {
+            return f.write_str("HonestDiD sensitivity analysis with no rows");
+        };
+        writeln!(
+            f,
+            "HonestDiD sensitivity analysis, {}, {}, {} intervals",
+            first.delta.label(),
+            first.method,
+            self.level
+        )?;
+        writeln!(
+            f,
+            "{:>10} {:>12} {:>12}  status",
+            "value", "lower", "upper"
+        )?;
+        let end = |value: Option<f64>| value.map_or_else(|| "NA".to_owned(), |v| format!("{v:.6}"));
+        for row in &self.rows {
+            let (lower, upper) = match (row.interval, row.identified) {
+                (Some(interval), _) => (interval.lower, interval.upper),
+                (None, Some(set)) => (set.lower, set.upper),
+                (None, None) => (None, None),
+            };
+            writeln!(
+                f,
+                "{:>10.4} {:>12} {:>12}  {}",
+                row.value,
+                end(lower),
+                end(upper),
+                row.status.as_str()
+            )?;
+        }
+        let lines = self.diagnostics.to_string();
+        if !lines.is_empty() {
+            write!(f, "{lines}")?;
+        }
+        Ok(())
     }
 }
 
@@ -703,21 +897,12 @@ fn check_values(restriction: &Restriction) -> Result<(), Error> {
     Ok(())
 }
 
-/// The draws of the least-favourable critical value when `drawn` says the
-/// method uses them, and otherwise a placeholder the engine validates but
-/// never reads.
-fn least_favorable(
-    bootstrap: Option<Bootstrap>,
-    drawn: bool,
-) -> Result<LeastFavorableSimulation, Error> {
-    match (bootstrap, drawn) {
-        (Some(bootstrap), _) => simulation(bootstrap, "least-favourable draws"),
-        (None, false) => Ok(LeastFavorableSimulation::new(1, 0)),
-        (None, true) => Err(Error::Unsupported {
-            what: "the C-LF hybrid without least-favourable draws; set \
-                   `least_favorable: Some(Bootstrap::new(1_000, Seed(0)))` for HonestDiD's \
-                   default, or choose a method that does not draw",
-        }),
+/// The draws of the least-favourable critical value when there are any,
+/// and otherwise a placeholder the engine validates but never reads.
+fn least_favourable(draws: Option<Bootstrap>) -> Result<LeastFavorableSimulation, Error> {
+    match draws {
+        Some(bootstrap) => simulation(bootstrap, "least-favourable draws"),
+        None => Ok(LeastFavorableSimulation::new(1, 0)),
     }
 }
 
@@ -757,164 +942,317 @@ pub fn original(study: &EventStudy, target: &Target, level: Level) -> Result<Est
         .with_interval(Some(interval(set.ci.0, set.ci.1, level))))
 }
 
-/// The sensitivity of a target to violations of parallel trends: for each
-/// value of the restriction's parameter, the identified set or a robust
-/// confidence interval.
-///
-/// This is [`summarize_many`] with one target.
-///
-/// # Errors
-///
-/// [`Error::Input`] for a target that does not fit the event study, a
-/// sensitivity value that is negative or not finite, an undefined covariance
-/// entry, no draws, or too few pre-treatment coefficients for the default
-/// grid; [`Error::Unsupported`] for a sign and a monotonicity restriction
-/// together, or a method the restriction does not have (the FLCI and `C-F`
-/// under the relative-magnitude restriction, the FLCI with a sign or
-/// monotonicity restriction); [`Error::Solver`] when a program does not
-/// solve, and the other numerical variants of [`Error`] when a critical
-/// value cannot be found, a target is degenerate or the conditional test
-/// accepts no value of its grid.
-pub fn summarize(
-    study: &EventStudy,
-    target: &Target,
-    restriction: &Restriction,
-    options: &HonestOptions,
-) -> Result<SensitivitySummary, Error> {
-    let mut summaries = summarize_many(study, std::slice::from_ref(target), restriction, options)?;
-    Ok(summaries.remove(0))
+epistat_core::spec! {
+    /// The sensitivity analysis of Rambachan and Roth: for each value of the
+    /// restriction's parameter, the identified set or a robust confidence
+    /// interval of a target. R's `createSensitivityResults` and
+    /// `createSensitivityResults_relativeMagnitudes`.
+    ///
+    /// ```
+    /// use epistat_honestdid::prelude::*;
+    ///
+    /// let study = EventStudy::new(
+    ///     vec![0.01, -0.02, 0.3],
+    ///     Covariance::from_values(3, &[0.01, 0.0, 0.0, 0.0, 0.01, 0.0, 0.0, 0.0, 0.02])?,
+    ///     vec![-3, -2, 0],
+    ///     -1,
+    /// )?;
+    /// let summary = Sensitivity::new(Restriction::Smoothness {
+    ///     m: Grid::Values(vec![0.0, 0.05]),
+    /// })
+    /// .fit(&study, &Target::Period(0))?;
+    /// assert_eq!(summary.rows.len(), 2);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct Sensitivity {
+        required {
+            /// The deviations from parallel trends allowed, with the values
+            /// of their parameter.
+            restriction / get_restriction: Restriction, r "Mvec";
+        }
+        optional {
+            /// The confidence level of the intervals.
+            level / get_level: Level = Level::P95, r "alpha";
+            /// A sign or monotonicity restriction added to the restriction.
+            shape / get_shape: Shape = Shape::None, r "biasDirection";
+            /// What the analysis accepts of a program that ended almost
+            /// solved.
+            solver / get_solver: Solver = Solver::Error, r _;
+        }
+        maybe {
+            /// How the rows are computed. Unset, `HonestDiD`'s default: the
+            /// FLCI under the smoothness restriction, `C-F` with a shape
+            /// added; under the relative-magnitude restriction `HonestDiD`'s
+            /// default, `C-LF`, draws, so the method must be set with its
+            /// draws.
+            method / get_method: SensitivityMethod, r "method";
+        }
+    }
 }
 
-/// [`summarize`] for several targets of one event study, one summary per
-/// target in the order given.
-///
-/// Each summary has the bits of [`summarize`] for its target alone. Under the
-/// relative-magnitude restriction the targets share the least-favourable
-/// draws, the part of the simulated statistic that does not depend on the
-/// target and the constraint systems, which are computed once, so the call
-/// costs less than one [`summarize`] per target. The targets and the values of
-/// `Mbar` or `M` run in parallel. The [`solver`](SensitivitySummary::solver)
-/// counts of every summary cover the whole call.
-///
-/// # Errors
-///
-/// As [`summarize`], for any of the targets, and [`Error::Input`] for no
-/// target.
-pub fn summarize_many(
-    study: &EventStudy,
-    targets: &[Target],
-    restriction: &Restriction,
-    options: &HonestOptions,
-) -> Result<Vec<SensitivitySummary>, Error> {
-    let input = engine_input(study)?;
-    if targets.is_empty() {
-        return Err(InputError::Empty { what: "targets" }.into());
+impl Sensitivity {
+    /// The sensitivity of `target` to violations of parallel trends in
+    /// `study`.
+    ///
+    /// This is [`fit_many`](Self::fit_many) with one target.
+    ///
+    /// # Errors
+    ///
+    /// As [`fit_many`](Self::fit_many).
+    pub fn fit(
+        &self,
+        study: &EventStudy,
+        target: &Target,
+    ) -> Result<SensitivitySummary, FitError<SensitivitySummary, Error>> {
+        self.fit_many(study, std::slice::from_ref(target))
+            .map(|mut summaries| summaries.remove(0))
+            .map_err(|error| error.map_fit(|mut summaries| summaries.remove(0)))
     }
-    let weights = targets
-        .iter()
-        .map(|target| target.weights(study))
-        .collect::<Result<Vec<_>, Error>>()?;
-    check_values(restriction)?;
-    if options.bias.is_some() && options.monotonicity.is_some() {
-        return Err(Error::Unsupported {
-            what: "a sign and a monotonicity restriction together",
-        });
+
+    /// One summary per target of one event study, in the order given.
+    ///
+    /// Each summary has the bits of [`fit`](Self::fit) for its target alone.
+    /// Under the relative-magnitude restriction the targets share the
+    /// least-favourable draws, the part of the simulated statistic that does
+    /// not depend on the target and the constraint systems, which are
+    /// computed once, so the call costs less than one fit per target. The
+    /// targets and the values of `Mbar` or `M` run in parallel. The
+    /// [`solver`](SensitivitySummary::solver) counts of every summary cover
+    /// the whole call.
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Refused`], holding the summaries, when a program ended
+    /// `AlmostSolved` and [`solver`](Self::solver) does not accept it.
+    /// Otherwise [`FitError::Failed`] with: [`Error::Input`] for no target,
+    /// a target that does not fit the event study, a sensitivity value that
+    /// is negative or not finite, an undefined covariance entry, no draws,
+    /// or too few pre-treatment coefficients for the default grid;
+    /// [`Error::Unsupported`] for a method the restriction does not have
+    /// (the FLCI and `C-F` under the relative-magnitude restriction, the
+    /// FLCI with a shape) and for no method under the relative-magnitude
+    /// restriction; [`Error::Solver`] when a program does not solve, and the
+    /// other numerical variants of [`Error`] when a critical value cannot be
+    /// found, a target is degenerate or the conditional test accepts no
+    /// value of its grid.
+    pub fn fit_many(
+        &self,
+        study: &EventStudy,
+        targets: &[Target],
+    ) -> Result<Vec<SensitivitySummary>, FitError<Vec<SensitivitySummary>, Error>> {
+        let summaries = self.summaries(study, targets)?;
+        let solver = summaries
+            .first()
+            .map_or_else(SolverCounts::default, |summary| summary.solver);
+        let diagnostics = Diagnostics::new(Acceptances::none().with_solver(self.solver))
+            .with_almost_solved(solver.almost_solved);
+        FitError::check_with(summaries, ORIGIN, &diagnostics)
     }
-    let inference = inference(options.level);
-    let bias = engine_bias(options.bias);
-    let monotonicity = engine_monotonicity(options.monotonicity);
-    let delta = Delta::of(restriction, options.bias, options.monotonicity);
-    let values = restriction.values();
-    let draws = match (options.method, restriction) {
-        (Some(method), _) => method == Method::ConditionalLeastFavorable,
-        (None, Restriction::Smoothness { .. }) => false,
-        (None, Restriction::RelativeMagnitude { .. }) => true,
-    };
-    let simulation = least_favorable(options.least_favorable, draws)?;
-    if options.method == Some(Method::IdentifiedSet) {
-        return identified_sets(&input, &weights, restriction, options, delta);
-    }
-    let method = options.method.and_then(Method::engine);
-    let counter = engine::SolverCounter::new();
-    let summaries = match restriction {
-        Restriction::Smoothness { .. } => {
-            if method == Some(SensitivitySummaryMethod::Flci)
-                && (bias.is_some() || monotonicity.is_some())
-            {
-                return Err(Error::Unsupported {
-                    what: "the FLCI with a sign or monotonicity restriction",
-                });
+
+    fn summaries(
+        &self,
+        study: &EventStudy,
+        targets: &[Target],
+    ) -> Result<Vec<SensitivitySummary>, Error> {
+        let input = engine_input(study)?;
+        if targets.is_empty() {
+            return Err(InputError::Empty { what: "targets" }.into());
+        }
+        let weights = targets
+            .iter()
+            .map(|target| target.weights(study))
+            .collect::<Result<Vec<_>, Error>>()?;
+        let restriction = &self.restriction;
+        check_values(restriction)?;
+        let method = match self.method {
+            Some(method) => method,
+            None => SensitivityMethod::default_for(restriction, self.shape)?,
+        };
+        let inference = inference(self.level);
+        let bias = engine_bias(self.shape.bias());
+        let monotonicity = engine_monotonicity(self.shape.monotonicity());
+        let delta = Delta::of(restriction, self.shape);
+        let values = restriction.values();
+        let simulation = least_favourable(method.draws())?;
+        let counter = engine::SolverCounter::new();
+        let engine_method = method.engine();
+        let summaries = match (engine_method, restriction) {
+            (None, _) => {
+                return self.identified_sets(&input, &weights, method, delta);
             }
-            if values.is_none() && input.num_pre_periods() == 0 {
-                return Err(InputError::Empty {
-                    what: "pre-treatment coefficients",
+            (Some(engine_method), Restriction::Smoothness { .. }) => {
+                if engine_method == SensitivitySummaryMethod::Flci && !self.shape.is_none() {
+                    return Err(Error::Unsupported {
+                        what: "the FLCI with a sign or monotonicity restriction",
+                    });
                 }
-                .into());
+                if values.is_none() && input.num_pre_periods() == 0 {
+                    return Err(InputError::Empty {
+                        what: "pre-treatment coefficients",
+                    }
+                    .into());
+                }
+                simulation.validate().map_err(Error::from)?;
+                weights
+                    .par_iter()
+                    .map(|weights| {
+                        engine::summarize_smoothness_sensitivity_counted(
+                            &input,
+                            inference,
+                            weights,
+                            Some(engine_method),
+                            values,
+                            bias,
+                            monotonicity,
+                            simulation,
+                            &counter,
+                        )
+                    })
+                    .collect::<Result<Vec<_>, _>>()
             }
-            simulation.validate().map_err(Error::from)?;
-            weights
-                .par_iter()
-                .map(|weights| {
-                    engine::summarize_smoothness_sensitivity_counted(
-                        &input,
-                        inference,
-                        weights,
+            (Some(engine_method), Restriction::RelativeMagnitude { bound, .. }) => {
+                if matches!(
+                    engine_method,
+                    SensitivitySummaryMethod::Flci | SensitivitySummaryMethod::ConditionalFlci
+                ) {
+                    return Err(Error::Unsupported {
+                        what: "the FLCI and C-F under the relative-magnitude restriction",
+                    });
+                }
+                simulation.validate().map_err(Error::from)?;
+                let functionals: Vec<&[f64]> = weights.iter().map(Vec::as_slice).collect();
+                engine::summarize_relative_magnitude_sensitivity_many_counted(
+                    &input,
+                    inference,
+                    &functionals,
+                    Some(engine_method),
+                    values,
+                    Some(engine_bound(*bound)),
+                    bias,
+                    monotonicity,
+                    simulation,
+                    &counter,
+                )
+            }
+        }
+        .map_err(Error::from)?;
+        let solver = counter.counts();
+        let level = self.level;
+        let accepted = Acceptances::none().with_solver(self.solver);
+        Ok(summaries
+            .into_iter()
+            .map(|summary| {
+                let rows: Vec<SensitivityRow> = summary
+                    .rows
+                    .into_iter()
+                    .map(|row| SensitivityRow {
+                        value: row.sensitivity_value,
+                        interval: Some(interval(row.lb, row.ub, level)),
+                        identified: row
+                            .identified
+                            .map(|set| IdentifiedSet::from_pair(set.lb, set.ub)),
                         method,
-                        values,
-                        bias,
-                        monotonicity,
-                        simulation,
-                        &counter,
-                    )
-                })
-                .collect::<Result<Vec<_>, _>>()
-        }
-        Restriction::RelativeMagnitude { bound, .. } => {
-            if matches!(
-                method,
-                Some(SensitivitySummaryMethod::Flci | SensitivitySummaryMethod::ConditionalFlci)
-            ) {
-                return Err(Error::Unsupported {
-                    what: "the FLCI and C-F under the relative-magnitude restriction",
-                });
-            }
-            simulation.validate().map_err(Error::from)?;
-            let functionals: Vec<&[f64]> = weights.iter().map(Vec::as_slice).collect();
-            engine::summarize_relative_magnitude_sensitivity_many_counted(
-                &input,
-                inference,
-                &functionals,
-                method,
-                values,
-                Some(engine_bound(*bound)),
-                bias,
-                monotonicity,
-                simulation,
-                &counter,
-            )
-        }
+                        delta,
+                        status: RowStatus::of(row.solver),
+                        solver: row.solver,
+                    })
+                    .collect();
+                summary_of(rows, solver, level, accepted)
+            })
+            .collect())
     }
-    .map_err(Error::from)?;
-    let solver = counter.counts();
-    Ok(summaries
-        .into_iter()
-        .map(|summary| SensitivitySummary {
-            rows: summary
-                .rows
-                .into_iter()
-                .map(|row| SensitivityRow {
-                    value: row.sensitivity_value,
-                    interval: Some(interval(row.lb, row.ub, options.level)),
-                    identified: row
-                        .identified
-                        .map(|set| IdentifiedSet::from_pair(set.lb, set.ub)),
-                    method: Method::from_engine(row.method),
-                    delta,
-                })
-                .collect(),
-            solver,
-        })
-        .collect())
+
+    /// The rows of [`SensitivityMethod::IdentifiedSet`], one summary per
+    /// target.
+    fn identified_sets(
+        &self,
+        input: &HonestEventStudyInput,
+        weights: &[Vec<f64>],
+        method: SensitivityMethod,
+        delta: Delta,
+    ) -> Result<Vec<SensitivitySummary>, Error> {
+        let restriction = &self.restriction;
+        let values = match restriction.values() {
+            Some(values) => values.to_vec(),
+            None => match restriction {
+                Restriction::Smoothness { .. } => {
+                    engine::default_smoothness_m_values(input).map_err(Error::from)?
+                }
+                Restriction::RelativeMagnitude { .. } => {
+                    engine::default_relative_magnitude_mbar_values()
+                }
+            },
+        };
+        let counter = engine::SolverCounter::new();
+        let bias = engine_bias(self.shape.bias());
+        let monotonicity = engine_monotonicity(self.shape.monotonicity());
+        let rows = weights
+            .iter()
+            .map(|weights| {
+                values
+                    .iter()
+                    .map(|&value| {
+                        let counter = counter.child();
+                        let set = match restriction {
+                            Restriction::Smoothness { .. } => engine::smoothness_identified_set(
+                                input,
+                                weights,
+                                value,
+                                bias,
+                                monotonicity,
+                                &counter,
+                            ),
+                            Restriction::RelativeMagnitude { bound, .. } => {
+                                engine::relative_magnitude_identified_set(
+                                    input,
+                                    weights,
+                                    value,
+                                    engine_bound(*bound),
+                                    bias,
+                                    monotonicity,
+                                    &counter,
+                                )
+                            }
+                        }
+                        .map_err(Error::from)?;
+                        let solver = counter.counts();
+                        Ok(SensitivityRow {
+                            value,
+                            interval: None,
+                            identified: Some(IdentifiedSet::from_pair(set.lb, set.ub)),
+                            method,
+                            delta,
+                            status: RowStatus::of(solver),
+                            solver,
+                        })
+                    })
+                    .collect::<Result<Vec<_>, Error>>()
+            })
+            .collect::<Result<Vec<_>, Error>>()?;
+        let solver = counter.counts();
+        let accepted = Acceptances::none().with_solver(self.solver);
+        Ok(rows
+            .into_iter()
+            .map(|rows| summary_of(rows, solver, self.level, accepted))
+            .collect())
+    }
+}
+
+/// A summary with its diagnostics: the programs of the call that ended
+/// almost solved, and the acceptance in force.
+fn summary_of(
+    rows: Vec<SensitivityRow>,
+    solver: SolverCounts,
+    level: Level,
+    accepted: Acceptances,
+) -> SensitivitySummary {
+    SensitivitySummary {
+        rows,
+        solver,
+        level,
+        diagnostics: Diagnostics::new(accepted).with_almost_solved(solver.almost_solved),
+    }
 }
 
 const fn engine_bound(bound: RmBound) -> HonestRelativeMagnitudeBound {
@@ -922,74 +1260,6 @@ const fn engine_bound(bound: RmBound) -> HonestRelativeMagnitudeBound {
         RmBound::ParallelTrends => HonestRelativeMagnitudeBound::ParallelTrendsDeviation,
         RmBound::LinearTrend => HonestRelativeMagnitudeBound::LinearTrendDeviation,
     }
-}
-
-/// The rows of [`Method::IdentifiedSet`], one summary per target.
-fn identified_sets(
-    input: &HonestEventStudyInput,
-    weights: &[Vec<f64>],
-    restriction: &Restriction,
-    options: &HonestOptions,
-    delta: Delta,
-) -> Result<Vec<SensitivitySummary>, Error> {
-    let values = match restriction.values() {
-        Some(values) => values.to_vec(),
-        None => match restriction {
-            Restriction::Smoothness { .. } => {
-                engine::default_smoothness_m_values(input).map_err(Error::from)?
-            }
-            Restriction::RelativeMagnitude { .. } => {
-                engine::default_relative_magnitude_mbar_values()
-            }
-        },
-    };
-    let counter = engine::SolverCounter::new();
-    let bias = engine_bias(options.bias);
-    let monotonicity = engine_monotonicity(options.monotonicity);
-    let rows = weights
-        .iter()
-        .map(|weights| {
-            values
-                .iter()
-                .map(|&value| {
-                    let set = match restriction {
-                        Restriction::Smoothness { .. } => engine::smoothness_identified_set(
-                            input,
-                            weights,
-                            value,
-                            bias,
-                            monotonicity,
-                            &counter,
-                        ),
-                        Restriction::RelativeMagnitude { bound, .. } => {
-                            engine::relative_magnitude_identified_set(
-                                input,
-                                weights,
-                                value,
-                                engine_bound(*bound),
-                                bias,
-                                monotonicity,
-                                &counter,
-                            )
-                        }
-                    }
-                    .map_err(Error::from)?;
-                    Ok(SensitivityRow {
-                        value,
-                        interval: None,
-                        identified: Some(IdentifiedSet::from_pair(set.lb, set.ub)),
-                        method: Method::IdentifiedSet,
-                        delta,
-                    })
-                })
-                .collect::<Result<Vec<_>, Error>>()
-        })
-        .collect::<Result<Vec<_>, Error>>()?;
-    let solver = counter.counts();
-    Ok(rows
-        .into_iter()
-        .map(|rows| SensitivitySummary { rows, solver })
-        .collect())
 }
 
 /// A one-sided confidence level: an upper bound at `OneSided(level)` uses the
@@ -1028,9 +1298,12 @@ pub fn smoothness_bound_from_pretrends(
 
 /// How the pointwise level of a joint region is chosen.
 #[non_exhaustive]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum Calibration {
     /// Each of the `k` intervals at level `1 - alpha / k`.
+    #[default]
     Bonferroni,
     /// The pointwise level of a max-`|t|` critical value simulated from a
     /// normal distribution with the covariance of the `k` targets, with the
@@ -1040,9 +1313,12 @@ pub enum Calibration {
 
 /// The targets of a joint region.
 #[non_exhaustive]
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum Directions {
     /// The coefficient of each post-treatment period: the path.
+    #[default]
     Periods,
     /// The given weights over the post-treatment coefficients, one target
     /// each.
@@ -1059,6 +1335,7 @@ pub enum Directions {
 /// The directions of the optimisation surface.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Surface {
     /// Include the unit direction of each post-treatment period.
     pub basis: bool,
@@ -1084,6 +1361,7 @@ impl Surface {
 /// The growth of the adaptive optimisation surface.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Adaptive {
     /// Random directions added per iteration, positive.
     pub batch: usize,
@@ -1111,11 +1389,12 @@ impl Default for Adaptive {
 /// How each target's interval in a joint region is computed.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum JointMethod {
-    /// The conditional interval of each target: `C-LF` under the
-    /// relative-magnitude restriction (or `Conditional` with
-    /// [`JointPathOptions::hybrid`] off), `C-F` with the options'
-    /// least-favourable draws under the smoothness restriction.
+    /// The conditional interval of each target: with the region's
+    /// [`FirstStage`] under the relative-magnitude restriction, `C-F` under
+    /// the smoothness restriction.
     #[default]
     Conditional,
     /// The fixed-length interval of each target, for [`Directions::Periods`]
@@ -1123,46 +1402,63 @@ pub enum JointMethod {
     Flci,
 }
 
-/// The options of [`joint_path`].
-#[derive(Clone, Debug, PartialEq)]
-pub struct JointPathOptions {
-    /// The joint confidence level of the region; the default is 0.95.
-    pub level: Level,
-    /// The value each target is tested against.
-    pub null: f64,
-    /// The targets.
-    pub directions: Directions,
-    /// How each interval is computed.
-    pub method: JointMethod,
-    /// How the pointwise level is chosen; the default is Bonferroni.
-    pub calibration: Calibration,
-    /// The draws of the least-favourable critical value and their seed, read
-    /// only under the relative-magnitude restriction with
-    /// [`hybrid`](Self::hybrid) on; [`joint_path`] refuses that case without
-    /// them. `HonestDiD`'s R default is 1,000 draws from seed 0, so a caller
-    /// who wants R's numbers passes `Some(Bootstrap::new(1_000, Seed(0)))`.
-    pub least_favorable: Option<Bootstrap>,
-    /// The least-favourable first stage under the relative-magnitude
-    /// restriction (`C-LF`); without it the conditional test alone. The
-    /// default is on.
-    pub hybrid: bool,
-    #[doc(hidden)]
-    pub _extensible: epistat_core::Extensible,
+/// The first stage of the conditional test under the relative-magnitude
+/// restriction. R's `hybrid_flag`.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+pub enum FirstStage {
+    /// The conditional test alone (`"ARP"`).
+    None,
+    /// The least-favourable first stage (`C-LF`, `"LF"`), whose critical
+    /// value is simulated from these draws. `HonestDiD`'s R default is 1,000
+    /// draws from seed 0.
+    LeastFavourable(Bootstrap),
 }
 
-impl Default for JointPathOptions {
-    /// The 95% level, null 0, per-period targets, conditional intervals,
-    /// Bonferroni calibration, the hybrid on and no least-favourable draws.
-    fn default() -> Self {
-        Self {
-            _extensible: epistat_core::Extensible::NEW,
-            level: Level::default(),
-            null: 0.0,
-            directions: Directions::Periods,
-            method: JointMethod::Conditional,
-            calibration: Calibration::Bonferroni,
-            least_favorable: None,
-            hybrid: true,
+epistat_core::spec! {
+    /// A joint confidence region for several targets under a restriction
+    /// at one value of its parameter: one robust interval per target at a
+    /// pointwise level that makes them cover jointly at the requested
+    /// level, by Bonferroni or by a simulated max-`|t|` critical value.
+    /// These regions are epistat's; `HonestDiD` has no joint regions, and
+    /// the optimisation surface approximates, without reproducing, the full
+    /// set of directions.
+    ///
+    /// The restriction is the smoothness or the plain relative-magnitude one
+    /// ([`RmBound::ParallelTrends`]) with exactly one value.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct JointPath {
+        required {
+            /// The deviations from parallel trends allowed, with exactly one
+            /// value of their parameter.
+            restriction / get_restriction: Restriction, r _;
+        }
+        optional {
+            /// The joint confidence level of the region.
+            level / get_level: Level = Level::P95, r _;
+            /// The value each target is tested against.
+            null / get_null: f64 = 0.0, r _;
+            /// The targets.
+            directions / get_directions: Directions = Directions::Periods, r _;
+            /// How each interval is computed.
+            method / get_method: JointMethod = JointMethod::Conditional, r _;
+            /// How the pointwise level is chosen.
+            calibration / get_calibration: Calibration = Calibration::Bonferroni, r _;
+            /// What the region accepts of an adaptive surface that did not
+            /// settle within its iterations.
+            non_convergence / get_non_convergence: NonConvergence = NonConvergence::Error, r _;
+            /// What the region accepts of a program that ended almost
+            /// solved.
+            solver / get_solver: Solver = Solver::Error, r _;
+        }
+        maybe {
+            /// The first stage of the conditional test under the
+            /// relative-magnitude restriction, required there; refused under
+            /// the smoothness restriction, whose conditional intervals are
+            /// `C-F`.
+            first_stage / get_first_stage: FirstStage, r "hybrid_flag";
         }
     }
 }
@@ -1182,11 +1478,11 @@ pub struct JointPathPoint {
     pub robust: Interval,
     /// The identified set.
     pub identified: IdentifiedSet,
-    /// Whether [`JointPathOptions::null`] lies outside the robust interval.
+    /// Whether [`JointPath::null`] lies outside the robust interval.
     pub robustly_significant: bool,
 }
 
-/// What the adaptive surface did.
+/// What the optimisation surface did.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SurfaceDiagnostics {
@@ -1198,11 +1494,9 @@ pub struct SurfaceDiagnostics {
     pub iterations: usize,
     /// Whether the pointwise level settled within the tolerance.
     pub converged: bool,
-    /// The programs that needed a retry or ended `AlmostSolved`.
-    pub solver: SolverCounts,
 }
 
-/// The result of [`joint_path`].
+/// The result of [`JointPath::fit`].
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct JointPathRegion {
@@ -1220,259 +1514,394 @@ pub struct JointPathRegion {
     pub value: f64,
     /// One point per target.
     pub points: Vec<JointPathPoint>,
-    /// For the directions other than the periods.
-    pub diagnostics: Option<SurfaceDiagnostics>,
+    /// For the optimisation surfaces.
+    pub surface: Option<SurfaceDiagnostics>,
+    /// The programs of the call that needed a retry or ended
+    /// `AlmostSolved`.
+    pub solver: SolverCounts,
+    diagnostics: Diagnostics,
 }
 
-/// A joint confidence region for several targets under a restriction at one
-/// value of its parameter: one robust interval per target at a pointwise
-/// level that makes them cover jointly at [`JointPathOptions::level`].
-///
-/// The restriction is the smoothness or the plain relative-magnitude one
-/// ([`RmBound::ParallelTrends`]) with exactly one value.
-///
-/// # Errors
-///
-/// [`Error::Input`] for a restriction without exactly one value, a value that
-/// is negative or not finite, directions of the wrong length or all zero, no
-/// draws, or an undefined covariance entry; [`Error::Unsupported`] for the
-/// linear-trend bound, or the FLCI on the optimisation surface;
-/// [`Error::Solver`] when a program does not solve, and the other numerical
-/// variants of [`Error`] when a critical value cannot be found or a direction
-/// is degenerate.
-pub fn joint_path(
-    study: &EventStudy,
-    restriction: &Restriction,
-    options: &JointPathOptions,
-) -> Result<JointPathRegion, Error> {
-    let input = engine_input(study)?;
-    check_values(restriction)?;
-    let Some(&[value]) = restriction.values() else {
-        return Err(InputError::Length {
-            what: "values of the restriction",
-            expected: 1,
-            found: restriction.values().map_or(0, <[f64]>::len),
-        }
-        .into());
-    };
-    let sensitivity = match restriction {
-        Restriction::Smoothness { .. } => HonestSensitivity::Smoothness(value),
-        Restriction::RelativeMagnitude {
-            bound: RmBound::ParallelTrends,
-            ..
-        } => HonestSensitivity::RelativeMagnitude(value),
-        Restriction::RelativeMagnitude {
-            bound: RmBound::LinearTrend,
-            ..
-        } => {
-            return Err(Error::Unsupported {
-                what: "a joint region under the linear-trend bound",
-            });
-        }
-    };
-    let inference = inference(options.level);
-    let draws = options.hybrid && matches!(sensitivity, HonestSensitivity::RelativeMagnitude(_));
-    let least_favorable = least_favorable(options.least_favorable, draws)?;
-    let rm_config = RelativeMagnitudeConfidenceSetConfig {
-        hybrid: if options.hybrid {
-            RelativeMagnitudeHybrid::LeastFavorable
-        } else {
-            RelativeMagnitudeHybrid::ArpOnly
-        },
-        ..RelativeMagnitudeConfidenceSetConfig::from_inference(inference, least_favorable)
-    };
-    let joint_config = match options.calibration {
-        Calibration::Bonferroni => HonestJointPathConfig::bonferroni(),
-        Calibration::Gaussian(bootstrap) => {
-            HonestJointPathConfig::gaussian(simulation(bootstrap, "calibration draws")?)
-        }
-    };
-    let n_post = input.num_post_periods();
-    let level = options.level;
-    let directions = match &options.directions {
-        Directions::Weights(weights) => {
-            for direction in weights {
-                Target::Weights(direction.clone()).weights(study)?;
-            }
-            if weights.is_empty() {
-                return Err(InputError::Empty { what: "directions" }.into());
-            }
-            Some(weights.clone())
-        }
-        Directions::Periods | Directions::Surface(_) | Directions::AdaptiveSurface(..) => None,
-    };
-    if options.method == JointMethod::Flci {
-        let sets = directions.unwrap_or_else(|| unit_directions(n_post));
-        let periods = matches!(options.directions, Directions::Periods);
-        if !matches!(
-            options.directions,
-            Directions::Periods | Directions::Weights(_)
-        ) {
-            return Err(Error::Unsupported {
-                what: "the FLCI on the optimisation surface",
-            });
-        }
-        let result = match sensitivity {
-            HonestSensitivity::RelativeMagnitude(mbar) => {
-                let problem = engine::build_relative_magnitude_multi_flci_problem(
-                    &input, &sets, mbar, inference,
-                )
-                .map_err(Error::from)?;
-                engine::compute_relative_magnitude_multi_flci_with_config(
-                    &problem,
-                    rm_config,
-                    joint_config,
-                )
-            }
-            HonestSensitivity::Smoothness(m) => {
-                let problem =
-                    engine::build_smoothness_multi_flci_problem(&input, &sets, m, inference)
-                        .map_err(Error::from)?;
-                engine::compute_smoothness_multi_flci_with_config(
-                    &problem,
-                    SmoothnessFlciConfig::default_for_production(),
-                    joint_config,
-                )
-            }
-        }
-        .map_err(Error::from)?;
-        let pointwise = pointwise_level(result.pointwise_confidence_level)?;
-        let points = result
-            .points
-            .into_iter()
-            .enumerate()
-            .map(|(i, point)| {
-                let original =
-                    engine::compute_original_confidence_set(&input, &point.post_weights, inference)
-                        .map_err(Error::from)?;
-                Ok(JointPathPoint {
-                    period: periods.then(|| study.post_periods()[i]),
-                    original: Estimate::point(original.estimate)
-                        .with_se(defined(original.se))
-                        .with_interval(Some(interval(
-                            point.original_ci.0,
-                            point.original_ci.1,
-                            pointwise,
-                        ))),
-                    robust: interval(point.flci.0, point.flci.1, pointwise),
-                    identified: IdentifiedSet::from_pair(
-                        point.identified_set.0,
-                        point.identified_set.1,
-                    ),
-                    robustly_significant: point.robustly_significant,
-                    weights: point.post_weights,
-                })
-            })
-            .collect::<Result<_, Error>>()?;
-        return Ok(JointPathRegion {
-            level,
-            pointwise_level: pointwise,
-            critical_value: result.calibrated_max_t_critical_value,
-            value,
-            points,
-            diagnostics: None,
-        });
+impl Fitted for JointPathRegion {
+    type Error = Error;
+
+    fn diagnostics(&self) -> &Diagnostics {
+        &self.diagnostics
     }
-    let region = match &options.directions {
-        Directions::Periods => {
-            let region = engine::assess_honest_event_study_joint_path_region_with_config(
-                &input,
-                sensitivity,
-                inference,
-                options.null,
-                rm_config,
-                joint_config,
+
+    fn glance(&self) -> Glance {
+        Glance::new(self.points.len(), self.points.len())
+    }
+
+    /// One row per target, with the columns `period`, `estimate`, `se`,
+    /// `robust_lower`, `robust_upper`, `identified_lower`,
+    /// `identified_upper` and `robustly_significant`. An undefined number is
+    /// a null.
+    fn to_table(&self) -> Table<'static> {
+        let numbers = |f: &dyn Fn(&JointPathPoint) -> Option<f64>| -> Col<'static, f64> {
+            let values: Vec<Option<f64>> = self.points.iter().map(f).collect();
+            Col::from_options(&values)
+        };
+        let periods: Vec<Option<i64>> = self.points.iter().map(|point| point.period).collect();
+        Table::builder()
+            .i64("period", Col::from_options(&periods))
+            .f64("estimate", numbers(&|point| Some(point.original.estimate)))
+            .f64("se", numbers(&|point| point.original.se))
+            .f64("robust_lower", numbers(&|point| point.robust.lower))
+            .f64("robust_upper", numbers(&|point| point.robust.upper))
+            .f64("identified_lower", numbers(&|point| point.identified.lower))
+            .f64("identified_upper", numbers(&|point| point.identified.upper))
+            .bool(
+                "robustly_significant",
+                self.points
+                    .iter()
+                    .map(|point| point.robustly_significant)
+                    .collect::<Vec<bool>>(),
             )
+            .build()
+            .expect("the columns of a joint region have one length and distinct names")
+    }
+}
+
+impl fmt::Display for JointPathRegion {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        writeln!(
+            f,
+            "Joint region at {} (pointwise {}), value {}",
+            self.level, self.pointwise_level, self.value
+        )?;
+        let end = |value: Option<f64>| value.map_or_else(|| "NA".to_owned(), |v| format!("{v:.6}"));
+        for (i, point) in self.points.iter().enumerate() {
+            let label = point
+                .period
+                .map_or_else(|| format!("direction {}", i + 1), |period| format!("period {period}"));
+            writeln!(
+                f,
+                "{label:>14} {:>12} {:>12}{}",
+                end(point.robust.lower),
+                end(point.robust.upper),
+                if point.robustly_significant { "  *" } else { "" }
+            )?;
+        }
+        let lines = self.diagnostics.to_string();
+        if !lines.is_empty() {
+            write!(f, "{lines}")?;
+        }
+        Ok(())
+    }
+}
+
+impl JointPath {
+    /// The joint region of `study`'s targets.
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Refused`], holding the region, when a program ended
+    /// `AlmostSolved` and [`solver`](Self::solver) does not accept it, or an
+    /// adaptive surface did not settle and
+    /// [`non_convergence`](Self::non_convergence) does not accept it.
+    /// Otherwise [`FitError::Failed`] with: [`Error::Input`] for a
+    /// restriction without exactly one value, a value that is negative or
+    /// not finite, directions of the wrong length or all zero, no draws, or
+    /// an undefined covariance entry; [`Error::Unsupported`] for the
+    /// linear-trend bound, the FLCI on the optimisation surface, no first
+    /// stage under the relative-magnitude restriction or one under the
+    /// smoothness restriction; [`Error::Solver`] when a program does not
+    /// solve, and the other numerical variants of [`Error`] when a critical
+    /// value cannot be found or a direction is degenerate.
+    pub fn fit(
+        &self,
+        study: &EventStudy,
+    ) -> Result<JointPathRegion, FitError<JointPathRegion, Error>> {
+        let region = self.region(study)?;
+        let diagnostics = region.diagnostics.clone();
+        FitError::check_with(region, ORIGIN, &diagnostics)
+    }
+
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one dispatch over the directions and the method, each arm short"
+    )]
+    fn region(&self, study: &EventStudy) -> Result<JointPathRegion, Error> {
+        let input = engine_input(study)?;
+        let restriction = &self.restriction;
+        check_values(restriction)?;
+        let Some(&[value]) = restriction.values() else {
+            return Err(InputError::Length {
+                what: "values of the restriction",
+                expected: 1,
+                found: restriction.values().map_or(0, <[f64]>::len),
+            }
+            .into());
+        };
+        let sensitivity = match restriction {
+            Restriction::Smoothness { .. } => HonestSensitivity::Smoothness(value),
+            Restriction::RelativeMagnitude {
+                bound: RmBound::ParallelTrends,
+                ..
+            } => HonestSensitivity::RelativeMagnitude(value),
+            Restriction::RelativeMagnitude {
+                bound: RmBound::LinearTrend,
+                ..
+            } => {
+                return Err(Error::Unsupported {
+                    what: "a joint region under the linear-trend bound",
+                });
+            }
+        };
+        let (hybrid, draws) = match (sensitivity, self.first_stage) {
+            (HonestSensitivity::Smoothness(_), None) => (RelativeMagnitudeHybrid::ArpOnly, None),
+            (HonestSensitivity::Smoothness(_), Some(_)) => {
+                return Err(Error::Unsupported {
+                    what: "a first stage under the smoothness restriction, whose conditional \
+                           intervals in a joint region are C-F",
+                });
+            }
+            (HonestSensitivity::RelativeMagnitude(_), Some(FirstStage::None)) => {
+                (RelativeMagnitudeHybrid::ArpOnly, None)
+            }
+            (HonestSensitivity::RelativeMagnitude(_), Some(FirstStage::LeastFavourable(b))) => {
+                (RelativeMagnitudeHybrid::LeastFavorable, Some(b))
+            }
+            (HonestSensitivity::RelativeMagnitude(_), None) => {
+                return Err(Error::Unsupported {
+                    what: "a joint region under the relative-magnitude restriction without a \
+                           first stage; set `.first_stage(FirstStage::LeastFavourable(\
+                           Bootstrap::new(1_000, Seed(0))))` for HonestDiD's C-LF draws, or \
+                           `FirstStage::None` for the conditional test alone",
+                });
+            }
+        };
+        let inference = inference(self.level);
+        let rm_config = RelativeMagnitudeConfidenceSetConfig {
+            hybrid,
+            ..RelativeMagnitudeConfidenceSetConfig::from_inference(
+                inference,
+                least_favourable(draws)?,
+            )
+        };
+        let joint_config = match self.calibration {
+            Calibration::Bonferroni => HonestJointPathConfig::bonferroni(),
+            Calibration::Gaussian(bootstrap) => {
+                HonestJointPathConfig::gaussian(simulation(bootstrap, "calibration draws")?)
+            }
+        };
+        let counter = engine::SolverCounter::new();
+        let n_post = input.num_post_periods();
+        let level = self.level;
+        let accepted = Acceptances::none()
+            .with_policy(FitPolicy::strict().non_convergence(self.non_convergence))
+            .with_solver(self.solver);
+        let finish = |points: Vec<JointPathPoint>,
+                      pointwise_level: Level,
+                      critical_value: f64,
+                      surface: Option<SurfaceDiagnostics>| {
+            let solver = counter.counts();
+            let mut diagnostics =
+                Diagnostics::new(accepted).with_almost_solved(solver.almost_solved);
+            if let Some(surface) = surface {
+                diagnostics = diagnostics.with_convergence(surface.converged, surface.iterations);
+            }
+            JointPathRegion {
+                level,
+                pointwise_level,
+                critical_value,
+                value,
+                points,
+                surface,
+                solver,
+                diagnostics,
+            }
+        };
+        let directions = match &self.directions {
+            Directions::Weights(weights) => {
+                for direction in weights {
+                    Target::Weights(direction.clone()).weights(study)?;
+                }
+                if weights.is_empty() {
+                    return Err(InputError::Empty { what: "directions" }.into());
+                }
+                Some(weights.clone())
+            }
+            Directions::Periods | Directions::Surface(_) | Directions::AdaptiveSurface(..) => None,
+        };
+        if self.method == JointMethod::Flci {
+            let sets = directions.unwrap_or_else(|| unit_directions(n_post));
+            let periods = matches!(self.directions, Directions::Periods);
+            if !matches!(self.directions, Directions::Periods | Directions::Weights(_)) {
+                return Err(Error::Unsupported {
+                    what: "the FLCI on the optimisation surface",
+                });
+            }
+            let result = match sensitivity {
+                HonestSensitivity::RelativeMagnitude(mbar) => {
+                    let problem = engine::build_relative_magnitude_multi_flci_problem(
+                        &input, &sets, mbar, inference, &counter,
+                    )
+                    .map_err(Error::from)?;
+                    engine::compute_relative_magnitude_multi_flci_with_config(
+                        &problem,
+                        rm_config,
+                        joint_config,
+                        &counter,
+                    )
+                }
+                HonestSensitivity::Smoothness(m) => {
+                    let problem = engine::build_smoothness_multi_flci_problem(
+                        &input, &sets, m, inference, &counter,
+                    )
+                    .map_err(Error::from)?;
+                    engine::compute_smoothness_multi_flci_with_config(
+                        &problem,
+                        SmoothnessFlciConfig::default_for_production(),
+                        joint_config,
+                        &counter,
+                    )
+                }
+            }
             .map_err(Error::from)?;
-            let pointwise = pointwise_level(region.pointwise_confidence_level)?;
-            let points = region
+            let pointwise = pointwise_level(result.pointwise_confidence_level)?;
+            let points = result
                 .points
                 .into_iter()
                 .enumerate()
                 .map(|(i, point)| {
-                    let mut weights = vec![0.0; n_post];
-                    weights[i] = 1.0;
-                    joint_point(
-                        Some(i64::from(point.post_period)),
-                        weights,
-                        &point.assessment,
-                        pointwise,
+                    let original = engine::compute_original_confidence_set(
+                        &input,
+                        &point.post_weights,
+                        inference,
                     )
+                    .map_err(Error::from)?;
+                    Ok(JointPathPoint {
+                        period: periods.then(|| study.post_periods()[i]),
+                        original: Estimate::point(original.estimate)
+                            .with_se(defined(original.se))
+                            .with_interval(Some(interval(
+                                point.original_ci.0,
+                                point.original_ci.1,
+                                pointwise,
+                            ))),
+                        robust: interval(point.flci.0, point.flci.1, pointwise),
+                        identified: IdentifiedSet::from_pair(
+                            point.identified_set.0,
+                            point.identified_set.1,
+                        ),
+                        robustly_significant: point.robustly_significant,
+                        weights: point.post_weights,
+                    })
                 })
-                .collect();
-            return Ok(JointPathRegion {
-                level,
-                pointwise_level: pointwise,
-                critical_value: region.calibrated_max_t_critical_value,
-                value,
+                .collect::<Result<_, Error>>()?;
+            return Ok(finish(
                 points,
-                diagnostics: None,
-            });
+                pointwise,
+                result.calibrated_max_t_critical_value,
+                None,
+            ));
         }
-        Directions::Weights(_) => engine::assess_honest_event_study_directional_region_with_config(
-            &input,
-            directions.as_deref().unwrap_or_default(),
-            sensitivity,
-            inference,
-            options.null,
-            rm_config,
-            joint_config,
-        ),
-        Directions::Surface(surface) => {
-            engine::assess_honest_event_study_optimization_surface_region_with_config(
-                &input,
-                sensitivity,
-                inference,
-                options.null,
-                rm_config,
-                joint_config,
-                engine_surface(*surface),
-            )
-        }
-        Directions::AdaptiveSurface(surface, adaptive) => {
-            engine::assess_honest_event_study_optimization_surface_region_adaptive_with_config(
-                &input,
-                sensitivity,
-                inference,
-                options.null,
-                HonestOptimizationSurfaceAdaptiveRunConfig {
-                    relative_magnitude: rm_config,
-                    joint: joint_config,
-                    surface: engine_surface(*surface),
-                    adaptive: HonestOptimizationSurfaceAdaptiveConfig {
-                        random_batch_size: adaptive.batch,
-                        min_random_for_convergence: adaptive.min_random,
-                        pointwise_tolerance: adaptive.tolerance,
-                        max_iterations: adaptive.max_iterations,
+        let region = match &self.directions {
+            Directions::Periods => {
+                let region = engine::assess_honest_event_study_joint_path_region_with_config(
+                    &input,
+                    sensitivity,
+                    inference,
+                    self.null,
+                    rm_config,
+                    joint_config,
+                    &counter,
+                )
+                .map_err(Error::from)?;
+                let pointwise = pointwise_level(region.pointwise_confidence_level)?;
+                let points = region
+                    .points
+                    .into_iter()
+                    .enumerate()
+                    .map(|(i, point)| {
+                        let mut weights = vec![0.0; n_post];
+                        weights[i] = 1.0;
+                        joint_point(
+                            Some(i64::from(point.post_period)),
+                            weights,
+                            &point.assessment,
+                            pointwise,
+                        )
+                    })
+                    .collect();
+                return Ok(finish(
+                    points,
+                    pointwise,
+                    region.calibrated_max_t_critical_value,
+                    None,
+                ));
+            }
+            Directions::Weights(_) => {
+                engine::assess_honest_event_study_directional_region_with_config(
+                    &input,
+                    directions.as_deref().unwrap_or_default(),
+                    sensitivity,
+                    inference,
+                    self.null,
+                    rm_config,
+                    joint_config,
+                    &counter,
+                )
+            }
+            Directions::Surface(surface) => {
+                engine::assess_honest_event_study_optimization_surface_region_with_config(
+                    &input,
+                    sensitivity,
+                    inference,
+                    self.null,
+                    rm_config,
+                    joint_config,
+                    engine_surface(*surface),
+                    &counter,
+                )
+            }
+            Directions::AdaptiveSurface(surface, adaptive) => {
+                engine::assess_honest_event_study_optimization_surface_region_adaptive_with_config(
+                    &input,
+                    sensitivity,
+                    inference,
+                    self.null,
+                    HonestOptimizationSurfaceAdaptiveRunConfig {
+                        relative_magnitude: rm_config,
+                        joint: joint_config,
+                        surface: engine_surface(*surface),
+                        adaptive: HonestOptimizationSurfaceAdaptiveConfig {
+                            random_batch_size: adaptive.batch,
+                            min_random_for_convergence: adaptive.min_random,
+                            pointwise_tolerance: adaptive.tolerance,
+                            max_iterations: adaptive.max_iterations,
+                        },
                     },
-                },
-            )
+                    &counter,
+                )
+            }
         }
-    }
-    .map_err(Error::from)?;
-    let pointwise = pointwise_level(region.pointwise_confidence_level)?;
-    let diagnostics = region.diagnostics;
-    Ok(JointPathRegion {
-        level,
-        pointwise_level: pointwise,
-        critical_value: region.calibrated_max_t_critical_value,
-        value,
-        points: region
+        .map_err(Error::from)?;
+        let pointwise = pointwise_level(region.pointwise_confidence_level)?;
+        let diagnostics = region.diagnostics;
+        let surface = match &self.directions {
+            Directions::Surface(_) | Directions::AdaptiveSurface(..) => Some(SurfaceDiagnostics {
+                directions: diagnostics.direction_count,
+                random: diagnostics.random_direction_count,
+                iterations: diagnostics.iterations_run,
+                converged: diagnostics.converged,
+            }),
+            Directions::Periods | Directions::Weights(_) => None,
+        };
+        let points = region
             .points
             .into_iter()
             .map(|point| joint_point(None, point.post_weights, &point.assessment, pointwise))
-            .collect(),
-        diagnostics: Some(SurfaceDiagnostics {
-            directions: diagnostics.direction_count,
-            random: diagnostics.random_direction_count,
-            iterations: diagnostics.iterations_run,
-            converged: diagnostics.converged,
-            solver: SolverCounts {
-                retried: diagnostics.solver_retries,
-                almost_solved: diagnostics.solver_almost_solved,
-            },
-        }),
-    })
+            .collect();
+        Ok(finish(
+            points,
+            pointwise,
+            region.calibrated_max_t_critical_value,
+            surface,
+        ))
+    }
 }
 
 fn unit_directions(n: usize) -> Vec<Vec<f64>> {

@@ -799,13 +799,14 @@ pub fn build_smoothness_multi_flci_problem(
     post_weight_sets: &[Vec<f64>],
     m: f64,
     inference: InferenceConfig,
+    counter: &crate::sensitivity::SolverCounter,
 ) -> Result<SmoothnessMultiFlciProblem, EngineError> {
     build_smoothness_multi_flci_problem_counted(
         input,
         post_weight_sets,
         m,
         inference,
-        &crate::sensitivity::SolverCounter::new(),
+        counter,
     )
 }
 
@@ -939,12 +940,13 @@ pub(crate) fn compute_smoothness_multi_flci_with_config(
     problem: &SmoothnessMultiFlciProblem,
     config: SmoothnessFlciConfig,
     joint_config: HonestJointPathConfig,
+    counter: &crate::sensitivity::SolverCounter,
 ) -> Result<SmoothnessMultiFlciResult, EngineError> {
     compute_smoothness_multi_flci_with_config_counted(
         problem,
         config,
         joint_config,
-        &crate::sensitivity::SolverCounter::new(),
+        counter,
     )
 }
 

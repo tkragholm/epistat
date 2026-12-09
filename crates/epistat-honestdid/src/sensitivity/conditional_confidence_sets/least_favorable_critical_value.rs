@@ -18,6 +18,7 @@
 
 use crate::sensitivity::EngineError;
 use epistat_linalg::Mat;
+use epistat_core::Seed;
 use epistat_rng::{Stream, replicate_seed};
 use rayon::prelude::*;
 
@@ -75,14 +76,14 @@ impl NormalDraws {
                     |z, (index, block)| {
                         let start = index * LANES;
                         for draw in start..sims.min(start + LANES) {
-                            Stream::seeded(replicate_seed(seed, draw as u64)).fill_normals(z);
+                            Stream::seeded(replicate_seed(Seed(seed), draw as u64)).fill_normals(z);
                             fill(block, draw - start, z);
                         }
                     },
                 );
         } else if dim > 0 {
             let mut z = vec![0.0; dim];
-            let mut rng = Stream::seeded(seed);
+            let mut rng = Stream::seeded(Seed(seed));
             for draw in 0..sims {
                 rng.fill_normals(&mut z);
                 let start = draw / LANES * dim;
@@ -362,7 +363,7 @@ mod tests {
         let dim = sigma.len();
         let mut draws = vec![0.0; sims * dim];
         let mut z = vec![0.0; dim];
-        let mut rng = Stream::seeded(seed);
+        let mut rng = Stream::seeded(Seed(seed));
         for y in draws.chunks_exact_mut(dim) {
             rng.fill_normals(&mut z);
             for (row, y_value) in y.iter_mut().enumerate() {

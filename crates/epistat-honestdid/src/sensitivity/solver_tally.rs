@@ -39,29 +39,65 @@ pub struct SolverCounts {
 }
 
 /// The tally of one computation. Clones share the same counts.
-#[derive(Debug, Clone, Default)]
-pub(crate) struct SolverCounter(Arc<Tally>);
+///
+/// A [`child`](Self::child) counts the programs of one part of the
+/// computation, such as one row of a summary, and adds each of them to its
+/// ancestors' counts as well.
+#[derive(Debug, Clone)]
+pub(crate) struct SolverCounter(Vec<Arc<Tally>>);
+
+impl Default for SolverCounter {
+    fn default() -> Self {
+        Self::new()
+    }
+}
 
 impl SolverCounter {
     pub(crate) fn new() -> Self {
-        Self::default()
+        Self(vec![Arc::new(Tally::default())])
+    }
+
+    /// A counter of its own whose programs this counter also counts.
+    pub(crate) fn child(&self) -> Self {
+        let mut tallies = Vec::with_capacity(self.0.len() + 1);
+        tallies.push(Arc::new(Tally::default()));
+        tallies.extend(self.0.iter().cloned());
+        Self(tallies)
     }
 
     pub(crate) fn note_retry(&self) {
-        self.0.retried.fetch_add(1, Ordering::Relaxed);
+        for tally in &self.0 {
+            tally.retried.fetch_add(1, Ordering::Relaxed);
+        }
     }
 
     pub(crate) fn note_status(&self, status: SolverStatus) {
         if matches!(status, SolverStatus::AlmostSolved) {
-            self.0.almost_solved.fetch_add(1, Ordering::Relaxed);
+            for tally in &self.0 {
+                tally.almost_solved.fetch_add(1, Ordering::Relaxed);
+            }
         }
     }
 
     pub(crate) fn counts(&self) -> SolverCounts {
+        let Some(own) = self.0.first() else {
+            return SolverCounts::default();
+        };
         SolverCounts {
-            retried: usize::try_from(self.0.retried.load(Ordering::Relaxed)).unwrap_or(usize::MAX),
-            almost_solved: usize::try_from(self.0.almost_solved.load(Ordering::Relaxed))
+            retried: usize::try_from(own.retried.load(Ordering::Relaxed)).unwrap_or(usize::MAX),
+            almost_solved: usize::try_from(own.almost_solved.load(Ordering::Relaxed))
                 .unwrap_or(usize::MAX),
+        }
+    }
+}
+
+impl SolverCounts {
+    /// The counts of `self` and `other` together.
+    #[must_use]
+    pub const fn plus(self, other: Self) -> Self {
+        Self {
+            retried: self.retried.saturating_add(other.retried),
+            almost_solved: self.almost_solved.saturating_add(other.almost_solved),
         }
     }
 }

@@ -28,20 +28,15 @@
 //! )?;
 //! let target = Target::Average { first: 0, last: 1 };
 //! let original = honest::original(&study, &target, Level::default())?;
-//! let summary = honest::summarize(
-//!     &study,
-//!     &target,
-//!     &Restriction::RelativeMagnitude {
-//!         mbar: Grid::Values(vec![0.0, 0.5, 1.0]),
-//!         bound: RmBound::ParallelTrends,
-//!     },
-//!     // The C-LF hybrid, the default here, draws its critical value; these
-//!     // are HonestDiD's 1,000 draws from seed 0.
-//!     &HonestOptions {
-//!         least_favorable: Some(Bootstrap::new(1_000, Seed(0))),
-//!         ..HonestOptions::default()
-//!     },
-//! )?;
+//! // The C-LF hybrid, HonestDiD's method under the relative-magnitude
+//! // restriction, draws its critical value; these are HonestDiD's 1,000
+//! // draws from seed 0.
+//! let summary = Sensitivity::new(Restriction::RelativeMagnitude {
+//!     mbar: Grid::Values(vec![0.0, 0.5, 1.0]),
+//!     bound: RmBound::ParallelTrends,
+//! })
+//! .method(SensitivityMethod::ConditionalLeastFavourable(Bootstrap::new(1_000, Seed(0))))
+//! .fit(&study, &target)?;
 //! assert!(original.lower().is_some());
 //! assert_eq!(summary.rows.len(), 3);
 //! // The largest Mbar of the grid up to which every interval excludes zero.
@@ -54,12 +49,17 @@
 //! | R | epistat |
 //! |---|---|
 //! | `HonestDiD::constructOriginalCS(betahat, sigma, numPrePeriods, numPostPeriods, l_vec)` | [`honest::original`]`(&study, &target, level)` on an [`EventStudy`] |
-//! | `createSensitivityResults(..., Mvec = M)` | [`honest::summarize`] with [`Restriction::Smoothness`](honest::Restriction::Smoothness)` { m: `[`Grid::Values`](honest::Grid::Values)`(M) }` |
-//! | `createSensitivityResults_relativeMagnitudes(..., Mbarvec = Mbar)` | [`honest::summarize`] with [`Restriction::RelativeMagnitude`](honest::Restriction::RelativeMagnitude) and `least_favorable: Some(Bootstrap::new(1_000, Seed(0)))` for R's draws |
+//! | `createSensitivityResults(..., Mvec = M)` | [`Sensitivity`](honest::Sensitivity)`::new(`[`Restriction::Smoothness`](honest::Restriction::Smoothness)` { m: `[`Grid::Values`](honest::Grid::Values)`(M) }).fit(&study, &target)` |
+//! | `createSensitivityResults_relativeMagnitudes(..., Mbarvec = Mbar)` | [`Sensitivity`](honest::Sensitivity) with [`Restriction::RelativeMagnitude`](honest::Restriction::RelativeMagnitude) and `.method(SensitivityMethod::ConditionalLeastFavourable(Bootstrap::new(1_000, Seed(0))))` for R's draws |
 //! | `l_vec`, the target of the post-treatment coefficients | [`Target::Weights`](honest::Target::Weights), [`Target::Period`](honest::Target::Period) or [`Target::Average`](honest::Target::Average) |
-//! | `biasDirection`, `monotonicityDirection`, `method` | [`HonestOptions`](honest::HonestOptions)`::bias`, `monotonicity` and `method` |
-//! | `pretrends::pretrends(betahat, sigma, tVec, referencePeriod, deltatrue)` | [`pretrends::power`] with [`Violation::Delta`](pretrends::Violation::Delta) |
-//! | `pretrends::slope_for_power(sigma, targetPower, tVec, referencePeriod)` | [`pretrends::power`] with [`Violation::Power`](pretrends::Violation::Power) |
+//! | `biasDirection`, `monotonicityDirection` | [`Shape::Sign`](honest::Shape::Sign), [`Shape::Monotone`](honest::Shape::Monotone) |
+//! | `method` | [`SensitivityMethod`](honest::SensitivityMethod) |
+//! | `pretrends::pretrends(betahat, sigma, tVec, referencePeriod, deltatrue)` | [`Pretrends`](pretrends::Pretrends) with [`Violation::Delta`](pretrends::Violation::Delta) |
+//! | `pretrends::slope_for_power(sigma, targetPower, tVec, referencePeriod)` | [`Pretrends`](pretrends::Pretrends) with [`Violation::Power`](pretrends::Violation::Power) |
+//!
+//! A summary whose programs ended almost solved is refused unless
+//! `.solver(Solver::AcceptAlmostSolved)` is set, and each row says how its
+//! programs ended ([`RowStatus`](honest::RowStatus)).
 //!
 //! # References
 //!
@@ -84,7 +84,7 @@ pub use error::{Error, SolverStatus};
 
 // Types of other crates that the public signatures name, so that a caller
 // needs no second dependency, and no second version of one, to use them.
-pub use epistat_core::{Classify, ErrorKind, InputError};
+pub use epistat_core::{Classify, Concept, ErrorKind, FitError, InputError, Solver};
 pub use epistat_inference::Error as InferenceError;
 pub use epistat_optim::Error as OptimError;
 
@@ -107,11 +107,14 @@ pub use epistat_optim::Error as OptimError;
 /// ```
 pub mod prelude {
     pub use crate::honest::{
-        self, BiasDirection, Breakdown, Grid, HonestOptions, Method, Monotonicity, OneSided,
-        Restriction, RmBound, SensitivityRow, SensitivitySummary, Target,
+        self, BiasDirection, Breakdown, Calibration, Directions, FirstStage, Grid, JointMethod,
+        JointPath, Monotonicity, OneSided, Restriction, RmBound, RowStatus, Sensitivity,
+        SensitivityMethod, SensitivityRow, SensitivitySummary, Shape, Target,
     };
-    pub use crate::pretrends::{self, Critical, PretrendAnalysis, PretrendOptions, Violation};
-    pub use epistat_core::{Bootstrap, Covariance, Estimate, EventStudy, Interval, Level, Seed};
+    pub use crate::pretrends::{self, Critical, PretrendAnalysis, Pretrends, Violation};
+    pub use epistat_core::{
+        Bootstrap, Covariance, Estimate, EventStudy, Fitted, Interval, Level, Seed, Solver,
+    };
 }
 
 #[cfg(doctest)]

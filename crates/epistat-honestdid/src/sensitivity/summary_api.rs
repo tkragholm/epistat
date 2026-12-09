@@ -63,6 +63,10 @@ pub struct SensitivitySummaryRow {
     /// built around. `Some` on relative-magnitude rows and `None` on
     /// smoothness rows, which do not compute it.
     pub identified: Option<HonestIdentifiedSet>,
+    /// The programs the row's interval depends on that needed the retry or
+    /// ended `AlmostSolved`, shared programs such as the fixed-length
+    /// frontier included.
+    pub solver: SolverCounts,
 }
 
 /// Robust intervals over a range of sensitivity values.
@@ -282,6 +286,7 @@ const fn collect_interval(
     sensitivity_name: &'static str,
     sensitivity_value: f64,
     identified: Option<HonestIdentifiedSet>,
+    solver: SolverCounts,
 ) -> SensitivitySummaryRow {
     SensitivitySummaryRow {
         lb: conditional.lb,
@@ -291,6 +296,7 @@ const fn collect_interval(
         sensitivity_name,
         sensitivity_value,
         identified,
+        solver,
     }
 }
 
@@ -396,19 +402,22 @@ pub(crate) fn summarize_smoothness_sensitivity_counted(
         }
     }
     // The programs of the fixed-length interval do not depend on M.
+    let frontier_counter = counter.child();
     let frontier = match hybrid {
         None | Some(SmoothnessHybrid::Flci) => Some(FlciFrontier::new(
             input,
             post_weights,
             SmoothnessFlciConfig::default_for_production(),
-            counter,
+            &frontier_counter,
         )?),
         Some(SmoothnessHybrid::ArpOnly | SmoothnessHybrid::LeastFavorable) => None,
     };
+    let frontier_counts = frontier_counter.counts();
     let frontier = frontier.as_ref();
     let rows = m_values
         .into_par_iter()
         .map(|m| {
+            let counter = &counter.child();
             let row = match hybrid {
                 None => {
                     let (weights, half_length) = frontier
@@ -423,6 +432,7 @@ pub(crate) fn summarize_smoothness_sensitivity_counted(
                         sensitivity_name: "M",
                         sensitivity_value: m,
                         identified: None,
+                        solver: frontier_counts,
                     }
                 }
                 Some(hybrid) => {
@@ -459,7 +469,12 @@ pub(crate) fn summarize_smoothness_sensitivity_counted(
                             )?
                         }
                     };
-                    collect_interval(&conditional, method, delta, "M", m, None)
+                    let solver = if frontier.is_some() {
+                        counter.counts().plus(frontier_counts)
+                    } else {
+                        counter.counts()
+                    };
+                    collect_interval(&conditional, method, delta, "M", m, None, solver)
                 }
             };
             Ok(row)
@@ -700,6 +715,7 @@ pub(crate) fn summarize_relative_magnitude_sensitivity_many_counted(
         .collect::<Result<Vec<_>, EngineError>>()?;
     let targets = prepare_targets(&systems, functionals, config)?;
     let row = |(index, at): (usize, usize)| {
+        let counter = &counter.child();
         let system = &systems[at];
         let identified = global_identified_set_from_branch_identified_sets(
             &system.branch_identified_sets(input, functionals[index], counter)?,
@@ -731,6 +747,7 @@ pub(crate) fn summarize_relative_magnitude_sensitivity_many_counted(
             "Mbar",
             system.mbar,
             Some(identified),
+            counter.counts(),
         ))
     };
     // One job per functional and Mbar, all on one level.

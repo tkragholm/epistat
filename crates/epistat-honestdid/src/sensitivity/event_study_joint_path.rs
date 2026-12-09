@@ -145,6 +145,7 @@ pub(crate) fn assess_honest_event_study_joint_path_region_with_config(
     null_value: f64,
     relative_magnitude_config: RelativeMagnitudeConfidenceSetConfig,
     joint_config: HonestJointPathConfig,
+    counter: &crate::sensitivity::SolverCounter,
 ) -> Result<HonestJointPathRegion, EngineError> {
     assess_honest_event_study_joint_path_region_with_config_counted(
         input,
@@ -153,7 +154,7 @@ pub(crate) fn assess_honest_event_study_joint_path_region_with_config(
         null_value,
         relative_magnitude_config,
         joint_config,
-        &crate::sensitivity::SolverCounter::new(),
+        counter,
     )
 }
 

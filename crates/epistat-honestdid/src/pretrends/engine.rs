@@ -78,7 +78,7 @@
 //! 4. Tallis GM. The moment generating function of the truncated
 //!    multi-normal distribution. J R Stat Soc B 1961;23(1):223-9.
 
-use epistat_core::{InputError, Level};
+use epistat_core::{InputError, Level, Seed};
 use epistat_linalg::cholesky::{self, Pivot};
 use epistat_linalg::small;
 use epistat_rng::Stream;
@@ -482,7 +482,7 @@ pub(super) fn validate_config(config: &PretrendConfig) -> Result<(), Error> {
 
 /// The error of a factor and a vector whose sides differ, which the callers
 /// rule out.
-const fn side_error(_: epistat_linalg::Error) -> Error {
+fn side_error(_: epistat_linalg::Error) -> Error {
     Error::Internal {
         what: "a Cholesky factor and a vector of different sides",
     }
@@ -765,7 +765,7 @@ fn genz(
     }
     let pr = reorder(corr, a, b)?;
     let dim = n - 1;
-    let mut stream = Stream::seeded(config.seed);
+    let mut stream = Stream::seeded(Seed(config.seed));
     let shifts: Vec<Vec<f64>> = (0..config.shifts)
         .map(|_| (0..dim).map(|_| stream.uniform()).collect())
         .collect();

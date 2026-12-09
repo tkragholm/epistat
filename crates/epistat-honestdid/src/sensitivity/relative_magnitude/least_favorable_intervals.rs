@@ -233,13 +233,14 @@ pub fn build_relative_magnitude_multi_flci_problem(
     post_weight_sets: &[Vec<f64>],
     mbar: f64,
     inference: InferenceConfig,
+    counter: &crate::sensitivity::SolverCounter,
 ) -> Result<RelativeMagnitudeMultiFlciProblem, EngineError> {
     build_relative_magnitude_multi_flci_problem_counted(
         input,
         post_weight_sets,
         mbar,
         inference,
-        &crate::sensitivity::SolverCounter::new(),
+        counter,
     )
 }
 
@@ -429,12 +430,13 @@ pub(crate) fn compute_relative_magnitude_multi_flci_with_config(
     problem: &RelativeMagnitudeMultiFlciProblem,
     config: RelativeMagnitudeConfidenceSetConfig,
     joint_config: HonestJointPathConfig,
+    counter: &crate::sensitivity::SolverCounter,
 ) -> Result<RelativeMagnitudeMultiFlciResult, EngineError> {
     compute_relative_magnitude_multi_flci_with_config_counted(
         problem,
         config,
         joint_config,
-        &crate::sensitivity::SolverCounter::new(),
+        counter,
     )
 }
 

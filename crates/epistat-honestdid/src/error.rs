@@ -4,9 +4,10 @@
 //! used ([`Error::Input`], with the shared [`InputError`] that every epistat
 //! crate reports), which combination of restriction and method the analysis
 //! does not do ([`Error::Unsupported`]), or why the computation failed on
-//! accepted input. [`Classify`] gives a binding the kind and a stable code.
+//! accepted input. [`Classify`] gives a binding the concept and the crate
+//! that raised it.
 
-use epistat_core::{Classify, ErrorKind, InputError};
+use epistat_core::{Classify, Concept, FitError, InputError, Refusal};
 
 /// Why a sensitivity analysis or a pre-trend power calculation failed.
 #[non_exhaustive]
@@ -19,7 +20,7 @@ pub enum Error {
     /// coefficients.
     #[error(transparent)]
     Input(#[from] InputError),
-    /// `honestdid.unsupported`: the restriction, its variant and the method do
+    /// `unsupported.combination`: the restriction, its variant and the method do
     /// not go together, such as the fixed-length interval under a
     /// relative-magnitude restriction.
     #[error("not available: {what}")]
@@ -27,14 +28,14 @@ pub enum Error {
         /// What was asked for.
         what: &'static str,
     },
-    /// `honestdid.not_positive_definite`: a covariance block that must be
+    /// `input.domain`: a covariance block that must be
     /// positive definite is not.
     #[error("the covariance of the {what} is not positive definite")]
     NotPositiveDefinite {
         /// The block.
         what: &'static str,
     },
-    /// `honestdid.no_slope`: no slope in the search interval gives the pre-test
+    /// `fit.numerical`: no slope in the search interval gives the pre-test
     /// the requested power.
     #[error("no slope in [0, {upper}] has power {target}; the power there is {power_at_upper}")]
     NoSlope {
@@ -45,12 +46,13 @@ pub enum Error {
         /// The power at the upper end.
         power_at_upper: f64,
     },
-    /// `honestdid.pass_probability_zero`: the pre-test passes with probability
+    /// `fit.undefined`: the pre-test passes with probability
     /// zero under the hypothesised violation, so the means after passing it are
     /// undefined.
     #[error("the pre-test passes with probability zero")]
     PassProbabilityZero,
-    /// `honestdid.solver`: a linear or conic program of the analysis did not
+    /// `fit.infeasible` for an infeasible program, `fit.numerical`
+    /// otherwise: a linear or conic program of the analysis did not
     /// solve.
     #[error("the {program} program did not solve: {status}")]
     Solver {
@@ -59,25 +61,25 @@ pub enum Error {
         /// How the solver ended.
         status: SolverStatus,
     },
-    /// `honestdid.critical_value`: a critical value or quantile of the analysis
+    /// `fit.numerical`: a critical value or quantile of the analysis
     /// could not be found.
     #[error("the {what} could not be computed")]
     CriticalValue {
         /// The critical value.
         what: &'static str,
     },
-    /// `honestdid.degenerate`: a variance, direction or basis that must be
+    /// `fit.numerical`: a variance, direction or basis that must be
     /// non-degenerate is not, such as a target whose variance is zero.
     #[error("degenerate: {what}")]
     Degenerate {
         /// What is degenerate.
         what: &'static str,
     },
-    /// `honestdid.no_accepted_values`: the conditional test accepted no value
+    /// `fit.numerical`: the conditional test accepted no value
     /// of its grid, so the confidence set is empty at that grid.
     #[error("the conditional test accepted no value of the grid")]
     NoAcceptedValues,
-    /// `honestdid.internal`: internal objects of the analysis disagree; a
+    /// `fit.numerical`: internal objects of the analysis disagree; a
     /// defect of the crate.
     #[error("internal inconsistency: {what}")]
     Internal {
@@ -90,6 +92,11 @@ pub enum Error {
     /// A program or optimisation of epistat-optim failed.
     #[error(transparent)]
     Optim(#[from] epistat_optim::Error),
+    /// A result the analysis refuses to return as trusted, such as rows
+    /// whose programs ended almost solved; the
+    /// [`FitError`](epistat_core::FitError) the call returned holds it.
+    #[error(transparent)]
+    Refused(#[from] Refusal),
 }
 
 /// How a linear or conic program ended without a solution.
@@ -119,40 +126,47 @@ impl std::fmt::Display for SolverStatus {
 }
 
 impl Classify for Error {
-    fn kind(&self) -> ErrorKind {
+    fn code(&self) -> Concept {
         match self {
-            Self::Input(_) => ErrorKind::Input,
-            Self::Unsupported { .. } => ErrorKind::Unsupported,
-            Self::Inference(error) => error.kind(),
-            Self::Optim(error) => error.kind(),
-            Self::NotPositiveDefinite { .. }
-            | Self::NoSlope { .. }
-            | Self::PassProbabilityZero
+            Self::Input(error) => error.code(),
+            Self::Unsupported { .. } => Concept::UnsupportedCombination,
+            Self::NotPositiveDefinite { .. } => Concept::Domain,
+            Self::Solver {
+                status: SolverStatus::Infeasible,
+                ..
+            } => Concept::Infeasible,
+            Self::PassProbabilityZero => Concept::Undefined,
+            Self::NoSlope { .. }
             | Self::Solver { .. }
             | Self::CriticalValue { .. }
             | Self::Degenerate { .. }
             | Self::NoAcceptedValues
-            | Self::Internal { .. } => ErrorKind::Numerical,
+            | Self::Internal { .. } => Concept::Numerical,
+            Self::Inference(error) => error.code(),
+            Self::Optim(error) => error.code(),
+            Self::Refused(refusal) => refusal.code(),
         }
     }
 
-    fn code(&self) -> &'static str {
+    fn origin(&self) -> &'static str {
         match self {
-            Self::Input(error) => error.code(),
-            Self::Unsupported { .. } => "honestdid.unsupported",
-            Self::NotPositiveDefinite { .. } => "honestdid.not_positive_definite",
-            Self::NoSlope { .. } => "honestdid.no_slope",
-            Self::PassProbabilityZero => "honestdid.pass_probability_zero",
-            Self::Solver { .. } => "honestdid.solver",
-            Self::CriticalValue { .. } => "honestdid.critical_value",
-            Self::Degenerate { .. } => "honestdid.degenerate",
-            Self::NoAcceptedValues => "honestdid.no_accepted_values",
-            Self::Internal { .. } => "honestdid.internal",
-            Self::Inference(error) => error.code(),
-            Self::Optim(error) => error.code(),
+            Self::Input(error) => error.origin(),
+            Self::Inference(error) => error.origin(),
+            Self::Optim(error) => error.origin(),
+            Self::Refused(refusal) => refusal.origin(),
+            _ => ORIGIN,
         }
     }
 }
+
+impl<F> From<FitError<F, Self>> for Error {
+    fn from(error: FitError<F, Self>) -> Self {
+        error.into_error()
+    }
+}
+
+/// The crate's name, the origin of its own errors.
+pub(crate) const ORIGIN: &str = "epistat-honestdid";
 
 #[cfg(test)]
 mod tests {

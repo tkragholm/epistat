@@ -7,7 +7,7 @@
 //! individually significant. Roth shows that this test often has little
 //! power against violations that matter, and that the estimates of those who
 //! pass are distorted. Given a hypothesised `delta` over the coefficients
-//! and no treatment effect, [`power`] computes:
+//! and no treatment effect, [`Pretrends::fit`] computes:
 //!
 //! - the probability that the test passes, its power, and the probability
 //!   that it passes under parallel trends;
@@ -46,11 +46,11 @@
 //! `x^3 (10 - 15 x + 6 x^2)` with its weight, which makes the integrand
 //! smooth and periodic. For each prime number of points the generator is
 //! chosen from a fixed candidate list by the weighted `P_2` criterion, and
-//! the shifts come from the caller's seed ([`PretrendOptions::shifts`]), so
+//! the shifts come from the caller's seed ([`Pretrends::shifts`]), so
 //! the result is a deterministic function of the inputs. The error is the
 //! standard error of the mean over the shifts. The number of points grows
 //! through primes up to `2^18` until the error is below
-//! [`PretrendOptions::tolerance`]. One and zero dimensions are exact.
+//! [`Pretrends::tolerance`]. One and zero dimensions are exact.
 //!
 //! The conditional mean of the pre block is Tallis's formula \[4\],
 //!
@@ -92,6 +92,8 @@ use engine::{PretrendConfig, PretrendInput};
 /// The hypothesised violation of parallel trends.
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum Violation {
     /// The violation at every coefficient, in the order of the event
     /// study's coefficients. R's `deltatrue`.
@@ -110,6 +112,8 @@ pub enum Violation {
 /// significant when `|beta_j| > z s_j`.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum Critical {
     /// The two-sided normal quantile of the level, `z = Phi^{-1}(1 - alpha /
     /// 2)`, R's `alpha`.
@@ -125,41 +129,34 @@ impl Default for Critical {
     }
 }
 
-/// The options of [`power`].
-#[derive(Clone, Debug, PartialEq)]
-pub struct PretrendOptions {
-    /// The hypothesised violation.
-    pub violation: Violation,
-    /// The critical value of each pre-period coefficient's test. The default
-    /// is the quantile of a confidence of 0.95.
-    pub critical: Critical,
-    /// The standard error of a rectangle probability the lattice grows to,
-    /// positive. The default is `1e-7`.
-    pub tolerance: f64,
-    /// The random shifts of the quasi-Monte Carlo lattice, at least 2, and
-    /// their seed: draws of the integration, not a bootstrap of the data.
-    pub shifts: Bootstrap,
-    #[doc(hidden)]
-    pub _extensible: epistat_core::Extensible,
-}
-
-impl PretrendOptions {
-    /// The options for `violation` with the lattice shifted by `shifts`, the
-    /// other fields at their defaults. Twelve shifts give the error estimate
-    /// eleven degrees of freedom.
-    #[must_use]
-    pub fn new(violation: Violation, shifts: Bootstrap) -> Self {
-        Self {
-            _extensible: epistat_core::Extensible::NEW,
-            violation,
-            critical: Critical::default(),
-            tolerance: 1e-7,
-            shifts,
+epistat_core::spec! {
+    /// The power of the pre-trends test of an event study against a
+    /// violation, and the distortion of the coefficients after passing it.
+    /// R's `pretrends::pretrends` and `pretrends::slope_for_power`.
+    ///
+    /// The lattice of the integration is shifted by random draws: twelve
+    /// shifts give the error estimate eleven degrees of freedom. They are
+    /// draws of the integration, not a bootstrap of the data.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct Pretrends {
+        required {
+            /// The hypothesised violation.
+            violation / get_violation: Violation, r "deltatrue";
+            /// The random shifts of the quasi-Monte Carlo lattice, at least
+            /// 2, and their seed.
+            shifts / get_shifts: Bootstrap, r _;
+        }
+        optional {
+            /// The critical value of each pre-period coefficient's test.
+            critical / get_critical: Critical = Critical::default(), r "alpha";
+            /// The standard error of a rectangle probability the lattice
+            /// grows to, positive.
+            tolerance / get_tolerance: f64 = 1e-7, r _;
         }
     }
 }
 
-/// The result of [`power`].
+/// The result of [`Pretrends::fit`].
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct PretrendAnalysis {
@@ -188,58 +185,81 @@ pub struct PretrendAnalysis {
     pub post_bias: Vec<Evaluated>,
 }
 
-/// The power of the pre-trends test of `study` against a violation, and the
-/// distortion of the coefficients after passing it.
-///
-/// # Errors
-///
-/// [`Error::Input`] for no pre-treatment coefficient, an undefined or
-/// asymmetric covariance, a violation of the wrong length or not finite, a
-/// power outside `(0, 1)`, a threshold or tolerance that is not positive, or
-/// fewer than two shifts; [`Error::NotPositiveDefinite`] when the
-/// pre-treatment covariance is not positive definite; [`Error::NoSlope`]
-/// when no slope up to eight standard errors has the requested power.
-pub fn power(study: &EventStudy, options: &PretrendOptions) -> Result<PretrendAnalysis, Error> {
-    let input = engine_input(study)?;
-    let config = config(options)?;
-    let reference = study.reference() as f64;
-    let (delta, slope) = match &options.violation {
-        Violation::Delta(delta) => {
-            epistat_core::check::same_length("violation", study.coefficients().len(), delta.len())?;
-            epistat_core::check::finite("violation", delta)?;
-            (delta.clone(), None)
-        }
-        Violation::LinearTrend { slope } => {
-            epistat_core::check::finite("slope", &[*slope])?;
-            (input.linear_trend(*slope, reference), None)
-        }
-        Violation::Power(target) => {
-            if !(*target > 0.0 && *target < 1.0) {
-                return Err(InputError::Domain {
-                    what: "power",
-                    value: *target,
-                    domain: "(0, 1)",
-                    row: None,
-                }
-                .into());
+impl Pretrends {
+    /// The power of the pre-trends test of `study` against the violation,
+    /// and the distortion of the coefficients after passing it.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Input`] for no pre-treatment coefficient, an undefined or
+    /// asymmetric covariance, a violation of the wrong length or not
+    /// finite, a power outside `(0, 1)`, a threshold or tolerance that is
+    /// not positive, or fewer than two shifts;
+    /// [`Error::NotPositiveDefinite`] when the pre-treatment covariance is
+    /// not positive definite; [`Error::NoSlope`] when no slope up to eight
+    /// standard errors has the requested power.
+    pub fn fit(&self, study: &EventStudy) -> Result<PretrendAnalysis, Error> {
+        let input = engine_input(study)?;
+        let config = self.config()?;
+        let reference = study.reference() as f64;
+        let (delta, slope) = match &self.violation {
+            Violation::Delta(delta) => {
+                epistat_core::check::same_length(
+                    "violation",
+                    study.coefficients().len(),
+                    delta.len(),
+                )?;
+                epistat_core::check::finite("violation", delta)?;
+                (delta.clone(), None)
             }
-            let slope = engine::slope_for_power(&input, reference, *target, &config)?;
-            (input.linear_trend(slope.value, reference), Some(slope))
-        }
-    };
-    let analysis = engine::analyse_pretest(&input, &delta, &config)?;
-    Ok(PretrendAnalysis {
-        delta,
-        slope,
-        pass_probability: analysis.pass_probability,
-        pass_probability_null: analysis.pass_probability_null,
-        power: analysis.power,
-        bayes_factor: analysis.bayes_factor,
-        likelihood_ratio: analysis.likelihood_ratio,
-        mean_pre_after_pretest: analysis.mean_pre_after_pretest,
-        mean_post_after_pretest: analysis.mean_post_after_pretest,
-        post_bias: analysis.post_bias,
-    })
+            Violation::LinearTrend { slope } => {
+                epistat_core::check::finite("slope", &[*slope])?;
+                (input.linear_trend(*slope, reference), None)
+            }
+            Violation::Power(target) => {
+                if !(*target > 0.0 && *target < 1.0) {
+                    return Err(InputError::Domain {
+                        what: "power",
+                        value: *target,
+                        domain: "(0, 1)",
+                        row: None,
+                    }
+                    .into());
+                }
+                let slope = engine::slope_for_power(&input, reference, *target, &config)?;
+                (input.linear_trend(slope.value, reference), Some(slope))
+            }
+        };
+        let analysis = engine::analyse_pretest(&input, &delta, &config)?;
+        Ok(PretrendAnalysis {
+            delta,
+            slope,
+            pass_probability: analysis.pass_probability,
+            pass_probability_null: analysis.pass_probability_null,
+            power: analysis.power,
+            bayes_factor: analysis.bayes_factor,
+            likelihood_ratio: analysis.likelihood_ratio,
+            mean_pre_after_pretest: analysis.mean_pre_after_pretest,
+            mean_post_after_pretest: analysis.mean_post_after_pretest,
+            post_bias: analysis.post_bias,
+        })
+    }
+
+    fn config(&self) -> Result<PretrendConfig, Error> {
+        let (level, threshold) = match self.critical {
+            Critical::Level(level) => (level, None),
+            Critical::Value(value) => (Level::default(), Some(value)),
+        };
+        let config = PretrendConfig {
+            level,
+            threshold,
+            abs_tol: self.tolerance,
+            shifts: self.shifts.replicates,
+            seed: self.shifts.seed.value(),
+        };
+        engine::validate_config(&config)?;
+        Ok(config)
+    }
 }
 
 fn engine_input(study: &EventStudy) -> Result<PretrendInput, Error> {
@@ -273,20 +293,4 @@ fn engine_input(study: &EventStudy) -> Result<PretrendInput, Error> {
     // only find the covariance asymmetric.
     input.validate()?;
     Ok(input)
-}
-
-fn config(options: &PretrendOptions) -> Result<PretrendConfig, Error> {
-    let (level, threshold) = match options.critical {
-        Critical::Level(level) => (level, None),
-        Critical::Value(value) => (Level::default(), Some(value)),
-    };
-    let config = PretrendConfig {
-        level,
-        threshold,
-        abs_tol: options.tolerance,
-        shifts: options.shifts.replicates,
-        seed: options.shifts.seed.value(),
-    };
-    engine::validate_config(&config)?;
-    Ok(config)
 }

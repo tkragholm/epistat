@@ -229,7 +229,7 @@ pub(super) fn post_covariance_block(
 }
 
 /// The shape error of a solve whose shapes the caller has checked.
-const fn shape_error(_: epistat_linalg::Error) -> EngineError {
+fn shape_error(_: epistat_linalg::Error) -> EngineError {
     EngineError::Internal("a linear system whose shapes do not match")
 }
 

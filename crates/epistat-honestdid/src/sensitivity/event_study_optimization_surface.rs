@@ -1,5 +1,6 @@
 use crate::sensitivity::EngineError;
 use epistat_optim::nelder_mead::NelderMead;
+use epistat_core::{FitPolicy, Seed};
 use epistat_rng::Stream;
 use epistat_stats::sum::lanes;
 use rayon::prelude::*;
@@ -86,15 +87,16 @@ fn refine_direction_with_argmin(
         return Ok(Some(seed));
     }
     let simplex = build_nelder_mead_simplex(&seed);
-    let solver = NelderMead {
-        sd_tolerance: 1e-5,
-        max_iterations: 35,
-        ..NelderMead::default()
-    };
+    // A start direction for the surface, not a reported value: a search
+    // that stops at its 35 iterations gives a usable direction.
+    let solver = NelderMead::new()
+        .sd_tolerance(1e-5)
+        .max_iterations(35_usize)
+        .policy(FitPolicy::strict().accept_non_convergence());
     let problem = DirectionVarianceObjective { sigma_post };
     let minimum = solver
         .minimize(simplex, |param| problem.cost(param))
-        .map_err(EngineError::Optim)?;
+        .map_err(|error| EngineError::Optim(error.into_error()))?;
     Ok(canonicalize_unit_direction(&minimum.x))
 }
 
@@ -211,7 +213,7 @@ fn generate_optimization_surface_directions(
     }
 
     if config.random_unit_directions > 0 {
-        let mut rng = Stream::seeded(config.random_seed);
+        let mut rng = Stream::seeded(Seed(config.random_seed));
         for _ in 0..config.random_unit_directions {
             let mut raw = vec![0.0; num_post];
             rng.fill_normals(&mut raw);
@@ -285,6 +287,7 @@ pub(crate) fn assess_honest_event_study_optimization_surface_region_with_config(
     relative_magnitude_config: RelativeMagnitudeConfidenceSetConfig,
     joint_config: HonestJointPathConfig,
     surface_config: HonestOptimizationSurfaceConfig,
+    counter: &crate::sensitivity::SolverCounter,
 ) -> Result<HonestDirectionalRegion, EngineError> {
     assess_honest_event_study_optimization_surface_region_with_config_counted(
         input,
@@ -294,7 +297,7 @@ pub(crate) fn assess_honest_event_study_optimization_surface_region_with_config(
         relative_magnitude_config,
         joint_config,
         surface_config,
-        &crate::sensitivity::SolverCounter::new(),
+        counter,
     )
 }
 
@@ -346,6 +349,7 @@ pub(crate) fn assess_honest_event_study_optimization_surface_region_adaptive_wit
     inference: InferenceConfig,
     null_value: f64,
     config: HonestOptimizationSurfaceAdaptiveRunConfig,
+    counter: &crate::sensitivity::SolverCounter,
 ) -> Result<HonestDirectionalRegion, EngineError> {
     assess_honest_event_study_optimization_surface_region_adaptive_with_config_counted(
         input,
@@ -353,7 +357,7 @@ pub(crate) fn assess_honest_event_study_optimization_surface_region_adaptive_wit
         inference,
         null_value,
         config,
-        &crate::sensitivity::SolverCounter::new(),
+        counter,
     )
 }
 
