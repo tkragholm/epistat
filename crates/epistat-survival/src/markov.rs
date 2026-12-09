@@ -5,42 +5,57 @@
 //!
 //! Let the origin of the transition be qualifying state 0, and let the other
 //! qualifying states be the states a person may have occupied at a landmark. The
-//! stays in the origin are the episodes at risk. Episode `i` has an entry `a_i`,
-//! an exit `b_i` and an indicator `d_i` that it ends in the target state. A
-//! stay covers a landmark `s` when `start < s <= stop`.
+//! stays in the origin are the episodes at risk. Episode $i$ has an entry $a_i$,
+//! an exit $b_i$ and an indicator $d_i$ that it ends in the target state. A
+//! stay covers a landmark $s$ when $\text{start} < s \le \text{stop}$. The
+//! hypothesis is that the intensity of the transition does not depend on the
+//! state occupied at $s$. The statistic and its null distribution follow
+//! Titman and Putter \[1\] and `mstate::MarkovTest` \[3\].
 //!
-//! The risk-set sums are over `a_i < t <= b_i`. Let `Y_i` be the number of
-//! episodes at risk at `b_i`. The Nelson-Aalen estimate of the cumulative
-//! intensity of the transition is the right-continuous step function `L` with
-//! increments `d_i / Y_i` summed at each distinct exit time. For a landmark
-//! `s` and a qualifying state `j`, let `I_ij(s)` be 1 when the person of episode
-//! `i` occupied `j` at `s` and let `A_i(s) = 1(b_i > s)`. The martingale
+//! The risk-set sums are over $a_i < t \le b_i$. Let $Y_i$ be the number of
+//! episodes at risk at $b_i$. The Nelson-Aalen estimate of the cumulative
+//! intensity of the transition is the right-continuous step function $L$ with
+//! increments $d_i / Y_i$ summed at each distinct exit time. For a landmark
+//! $s$ and a qualifying state $j$, let $I_{ij}(s)$ be 1 when the person of episode
+//! $i$ occupied $j$ at $s$ and let $A_i(s) = \mathbf{1}(b_i > s)$. The martingale
 //! residual and the trace are
 //!
-//! ```text
-//! M_i(s) = d_i A_i(s) - [ L(max(s, b_i)) - L(max(s, a_i)) ]
-//! Z_j(s) = sum over i of M_i(s) I_ij(s) A_i(s).
-//! ```
+//! $$
+//! \begin{aligned}
+//! M_i(s) &= d_i A_i(s) - \bigl[ L(\max(s, b_i)) - L(\max(s, a_i)) \bigr] \cr
+//! Z_j(s) &= \sum_i M_i(s)\thinspace I_{ij}(s)\thinspace A_i(s) .
+//! \end{aligned}
+//! $$
 //!
 //! The variance estimate is
 //!
-//! ```text
-//! V_j(s) = sum over i of (d_i / Y_i^2) A_i(s) [ B2_i - 2 m_i B_i + m_i^2 Y_i ]
-//! ```
+//! $$
+//! V_j(s) = \sum_i \frac{d_i}{Y_i} A_i(s)
+//! \bigl[ B2_i - 2 m_i B_i + m_i^2 Y_i \bigr]
+//! $$
 //!
-//! with `B_i` the sum of `I_ij(s)` over the risk set at `b_i`, `B2_i` the sum of
-//! its squares, which is `B_i` since an indicator equals its square, and
-//! `m_i = B_i / Y_i`. The normalised trace is `z_j(s) = Z_j(s) / sqrt(V_j(s))`,
-//! undefined when `V_j(s)` is not positive. The statistic of state `j` is the
-//! mean over the `K` landmarks of `|z_j(s)|`, an undefined one counted as 0.
+//! with $B_i$ the sum of $I_{kj}(s)$ over the risk set at $b_i$, $B2_i$ the sum of
+//! its squares, which is $B_i$ since an indicator equals its square, and
+//! $m_i = B_i / Y_i$. The normalised trace is
+//! $z_j(s) = Z_j(s) / \sqrt{V_j(s)}$,
+//! undefined when $V_j(s)$ is not positive. The statistic of state $j$ is the
+//! mean over the $K$ landmarks of $\lvert z_j(s) \rvert$, an undefined one counted as 0.
 //!
 //! The p-value comes from a wild bootstrap \[1\]. Each replicate draws one
-//! standard normal multiplier `G_i` per episode, shared by every landmark and
+//! standard normal multiplier $G_i$ per episode, shared by every landmark and
 //! state, because the trace at two landmarks is two readings of one sample. The
-//! replicate score is `sum over i of d_i (I_ij - m_i) A_i G_i`, divided by
-//! `sqrt(V_j)`, and its statistic is the mean of the absolute values over the
-//! landmarks. With `B` replicates, the p-value is `(1 + #{replicates at or above
-//! the observed statistic}) / (B + 1)`.
+//! replicate score is
+//!
+//! $$
+//! \frac{\sum_i d_i (I_{ij} - m_i)\thinspace A_i\thinspace G_i}{\sqrt{V_j}} ,
+//! $$
+//!
+//! and its statistic is the mean of the absolute values over the
+//! landmarks. With $B$ replicates, the p-value is
+//!
+//! $$
+//! \frac{1 + \text{number of replicates at or above the observed statistic}}{B + 1} .
+//! $$
 //!
 //! # Input
 //!
@@ -74,8 +89,8 @@
 //! units in the last place.
 //!
 //! The multipliers are standard normals by the Box-Muller transform \[2\] over
-//! `epistat_rng::Stream` (`Stream::normal`: `sqrt(-2 ln u1) cos(2 pi u2)` for
-//! two successive uniforms). The stream is exact, but `ln` and `cos` come from the platform's
+//! `epistat_rng::Stream` (`Stream::normal`: $\sqrt{-2 \log u_1}\cos(2 \pi u_2)$ for
+//! two successive uniforms). The stream is exact, but $\log$ and $\cos$ come from the platform's
 //! maths library and may differ in the last place between platforms. The
 //! p-value is a Monte Carlo quantity, so a difference of that size is
 //! immaterial. Replicates and slots run in parallel, each depending on its seed
@@ -91,8 +106,8 @@
 //! the covariates of the intensity model (`formula`), the chi-squared trace
 //! over the other qualifying states (`fn2`), other summary functions, the
 //! optimal weights or the centred Poisson multipliers. R's p-value is the
-//! share of replicates that exceed the observed statistic, `c / B`, and this
-//! test's is `(c + 1) / (B + 1)` with ties counted. R's normalised trace of a
+//! share of replicates that exceed the observed statistic, $c / B$, and this
+//! test's is $(c + 1) / (B + 1)$ with ties counted. R's normalised trace of a
 //! slot of zero variance is the trace itself, a rounding residue, and here it
 //! is 0. Where several stays of one person cover a landmark R takes the first
 //! and this test the last, which makes no difference for stays that do not
@@ -306,11 +321,11 @@ fn occupancy(stays: &Rows<'_>, at_risk: &[usize], grid: &[f64], qualifying: usiz
 /// `landmark * qualifying + state`.
 #[derive(Debug, Clone, PartialEq)]
 struct Computed {
-    /// The trace `Z_j(s)`, `grid * qualifying` values.
+    /// The trace $Z_j(s)$, `grid * qualifying` values.
     trace: Vec<f64>,
-    /// The variance estimate `V_j(s)`, `grid * qualifying` values.
+    /// The variance estimate $V_j(s)$, `grid * qualifying` values.
     variance: Vec<f64>,
-    /// The normalised trace `z_j(s)`, 0 where the variance is not positive.
+    /// The normalised trace $z_j(s)$, 0 where the variance is not positive.
     normalised: Vec<f64>,
     /// Stays at risk whose individual occupied the state at the landmark,
     /// `grid * qualifying` values.
@@ -478,7 +493,7 @@ fn titman_putter(stays: &Rows<'_>, grid: &[f64], qualifying: usize, seeds: &[See
 
 /// What one (landmark, state) slot gives: its trace, its variance, the stays
 /// at risk that occupied the state, and the centred event indicators
-/// `d_i (indicator_i - mean_i) after_i` that are not zero, with the position of
+/// $d_i (I_{ij} - m_i) A_i$ that are not zero, with the position of
 /// their stay.
 struct Slot {
     trace: f64,
@@ -488,7 +503,8 @@ struct Slot {
 }
 
 /// The absolute normalised score of every slot in one replicate:
-/// `|sum_i centred_i m_i| / sqrt(variance)`, the sum compensated in stay order,
+/// $\lvert \sum_i c_i G_i \rvert / \sqrt{V}$ with $c_i$ the centred values and $G_i$ the multipliers,
+/// the sum compensated in stay order,
 /// and 0 for a slot whose variance is not positive.
 ///
 /// Only the nonzero centred values are listed, as most stays have no event
@@ -717,19 +733,19 @@ pub struct MarkovTest {
 }
 
 impl MarkovTest {
-    /// The trace `Z_j(s)`, `grid * qualifying` values.
+    /// The trace $Z_j(s)$, `grid * qualifying` values.
     #[must_use]
     pub fn trace(&self) -> &[f64] {
         &self.trace
     }
 
-    /// The variance estimate `V_j(s)`, `grid * qualifying` values.
+    /// The variance estimate $V_j(s)$, `grid * qualifying` values.
     #[must_use]
     pub fn variance(&self) -> &[f64] {
         &self.variance
     }
 
-    /// The normalised trace `Z_j(s) / sqrt(V_j(s))`, `grid * qualifying`
+    /// The normalised trace $Z_j(s) / \sqrt{V_j(s)}$, `grid * qualifying`
     /// values; `None` where the variance is not positive, a slot the
     /// statistic counts as 0.
     #[must_use]
