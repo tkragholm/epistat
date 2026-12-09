@@ -60,7 +60,7 @@ epistat_core::spec! {
         }
         optional {
             /// The method, with the options only it reads.
-            method / get_method: Method = Method::default(), r "method";
+            method / get_method: Method as into = Method::default(), r "method";
             /// The distance between units.
             distance / get_distance: Distance = Distance::default(), r "distance";
             /// Rules every matched pair must satisfy: exact keys and
@@ -442,11 +442,12 @@ fn option_columns(spec: &MatchGroups) -> Vec<(String, Option<ColumnKind>)> {
                 columns.push(numeric(column));
             }
         }
-        Method::Nearest(crate::treatment::Nearest {
-            mahvars: Some(names),
-            ..
-        })
-        | Method::Cardinality(crate::treatment::Cardinality {
+        Method::Nearest(nearest) => {
+            if let Some(names) = nearest.get_mahvars() {
+                columns.extend(names.iter().map(|name| (name.clone(), None)));
+            }
+        }
+        Method::Cardinality(crate::treatment::Cardinality {
             mahvars: Some(names),
             ..
         }) => columns.extend(names.iter().map(|name| (name.clone(), None))),

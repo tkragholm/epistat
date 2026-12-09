@@ -108,12 +108,7 @@ use crate::{OnMissing, views::ExactMissing};
 /// let atc = treatment::match_groups(
 ///     &data,
 ///     &treatment::Options {
-///         method: Method::Nearest(Nearest {
-///             ratio: 2,
-///             replace: true,
-///             caliper: Some(Caliper::Sd(0.5)),
-///             ..Nearest::default()
-///         }),
+///         method: Nearest::new().ratio(2).replace(true).caliper(Caliper::Sd(0.5)).into(),
 ///         estimand: Estimand::Atc,
 ///         ..treatment::Options::new(Estimand::Att)
 ///     },
@@ -389,32 +384,28 @@ impl Method {
 
 /// `matchit(method = "nearest")`: each focal unit, in the order of
 /// `m_order`, takes the nearest units of the other group.
+///
+/// A specification: [`Nearest::new`] has `matchit()`'s defaults, and a
+/// setter named after each argument changes one.
+///
+/// ```
+/// use epistat_matching::Caliper;
+/// use epistat_matching::treatment::Nearest;
+///
+/// // matchit(method = "nearest", ratio = 2, replace = TRUE, caliper = 0.2)
+/// let nearest = Nearest::new().ratio(2).replace(true).caliper(Caliper::Sd(0.2));
+/// assert_eq!(nearest.get_ratio(), 2);
+/// ```
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Nearest {
-    /// Units of the other group per focal unit, `ratio`. Default 1.
-    pub ratio: usize,
-    /// Let a unit of the other group serve several focal units, `replace`.
-    /// Default false.
-    pub replace: bool,
-    /// The widest distance of a pair, `caliper` with its unit. Default none.
-    pub caliper: Option<Caliper>,
-    /// The order the focal units take their matches in, `m.order`. Default:
-    /// the largest score first (the smallest under the ATC) for a score
-    /// distance, the data order for a covariate distance.
-    pub m_order: Option<Order>,
-    /// A number of matches that varies between focal units around a mean,
-    /// `ratio` with `min.controls` and `max.controls`. Needs a score
-    /// distance and `ratio` left at 1. Default none.
-    pub variable_ratio: Option<VariableRatio>,
-    /// Rank the other group by the Mahalanobis distance of these columns,
-    /// with the score distance used only for the caliper and the order,
-    /// `mahvars`. Default none.
-    pub mahvars: Option<Vec<String>>,
-    /// How the focal units share the other group when each takes several.
-    /// Default: rounds, each focal unit taking its first match before any
-    /// takes a second, as `matchit()`.
-    pub assignment: Option<Assignment>,
+    ratio: usize,
+    replace: bool,
+    caliper: Option<Caliper>,
+    m_order: Option<Order>,
+    variable_ratio: Option<VariableRatio>,
+    mahvars: Option<Vec<String>>,
+    assignment: Option<Assignment>,
 }
 
 impl Default for Nearest {
@@ -428,6 +419,124 @@ impl Default for Nearest {
             mahvars: None,
             assignment: None,
         }
+    }
+}
+
+impl Nearest {
+    /// Nearest neighbour matching with `matchit()`'s defaults: one unit of
+    /// the other group per focal unit, without replacement or caliper.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Units of the other group per focal unit. Default 1. Follows R's
+    /// `ratio`.
+    #[must_use]
+    pub const fn ratio(mut self, ratio: usize) -> Self {
+        self.ratio = ratio;
+        self
+    }
+
+    /// Whether a unit of the other group may serve several focal units.
+    /// Default false. Follows R's `replace`.
+    #[must_use]
+    pub const fn replace(mut self, replace: bool) -> Self {
+        self.replace = replace;
+        self
+    }
+
+    /// The widest distance of a pair, with its unit. Unset by default.
+    /// Follows R's `caliper` and `std.caliper`.
+    #[must_use]
+    pub fn caliper(mut self, caliper: Caliper) -> Self {
+        self.caliper = Some(caliper);
+        self
+    }
+
+    /// The order the focal units take their matches in. Unset, the largest
+    /// score first (the smallest under the ATC) for a score distance, the
+    /// data order for a covariate distance. Follows R's `m.order`.
+    #[must_use]
+    pub const fn m_order(mut self, order: Order) -> Self {
+        self.m_order = Some(order);
+        self
+    }
+
+    /// A number of matches that varies between focal units around a mean.
+    /// Needs a score distance and the ratio left at 1. Unset by default.
+    /// Follows R's `ratio` with `min.controls` and `max.controls`.
+    #[must_use]
+    pub const fn variable_ratio(mut self, variable_ratio: VariableRatio) -> Self {
+        self.variable_ratio = Some(variable_ratio);
+        self
+    }
+
+    /// Rank the other group by the Mahalanobis distance of these columns,
+    /// with the score distance used only for the caliper and the order.
+    /// Unset by default. Follows R's `mahvars`.
+    #[must_use]
+    pub fn mahvars(mut self, columns: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        self.mahvars = Some(columns.into_iter().map(Into::into).collect());
+        self
+    }
+
+    /// How the focal units share the other group when each takes several.
+    /// Unset, rounds: each focal unit takes its first match before any
+    /// takes a second, as `matchit()`. No R argument: an epistat option.
+    #[must_use]
+    pub const fn assignment(mut self, assignment: Assignment) -> Self {
+        self.assignment = Some(assignment);
+        self
+    }
+
+    /// The value of [`ratio`](Self::ratio).
+    #[must_use]
+    pub const fn get_ratio(&self) -> usize {
+        self.ratio
+    }
+
+    /// The value of [`replace`](Self::replace).
+    #[must_use]
+    pub const fn get_replace(&self) -> bool {
+        self.replace
+    }
+
+    /// The value of [`caliper`](Self::caliper), `None` when unset.
+    #[must_use]
+    pub const fn get_caliper(&self) -> Option<&Caliper> {
+        self.caliper.as_ref()
+    }
+
+    /// The value of [`m_order`](Self::m_order), `None` when unset.
+    #[must_use]
+    pub const fn get_m_order(&self) -> Option<Order> {
+        self.m_order
+    }
+
+    /// The value of [`variable_ratio`](Self::variable_ratio), `None` when
+    /// unset.
+    #[must_use]
+    pub const fn get_variable_ratio(&self) -> Option<&VariableRatio> {
+        self.variable_ratio.as_ref()
+    }
+
+    /// The value of [`mahvars`](Self::mahvars), `None` when unset.
+    #[must_use]
+    pub fn get_mahvars(&self) -> Option<&[String]> {
+        self.mahvars.as_deref()
+    }
+
+    /// The value of [`assignment`](Self::assignment), `None` when unset.
+    #[must_use]
+    pub const fn get_assignment(&self) -> Option<Assignment> {
+        self.assignment
+    }
+}
+
+impl From<Nearest> for Method {
+    fn from(nearest: Nearest) -> Self {
+        Self::Nearest(nearest)
     }
 }
 
@@ -1115,7 +1224,7 @@ impl Options {
     /// assert!(seeded.check().is_err());
     /// // A random order needs the seed.
     /// let random = Options {
-    ///     method: Method::Nearest(Nearest { m_order: Some(Order::Random), ..Nearest::default() }),
+    ///     method: Nearest::new().m_order(Order::Random).into(),
     ///     ..Options::new(Estimand::Att)
     /// };
     /// assert!(random.check().is_err());
