@@ -25,7 +25,7 @@
 //! Three details in `DRDID::drdid_rc` are easy to miss and each moves the answer:
 //!
 //! * Sampling weights are normalised to mean one BEFORE anything else, so every
-//!   `mean(...)` below is over the full sample rather than over a subgroup.
+//!   mean $\bar c$ below is over the full sample rather than over a subgroup.
 //! * Trimming is asymmetric. Treated rows are kept whatever their propensity
 //!   score; control rows are dropped above `trim_level`. A symmetric rule
 //!   discards treated observations the reference keeps.
@@ -51,16 +51,16 @@ const CONTROL_TRIM_LEVEL: f64 = 0.995;
 struct WeightedRegression {
     /// Fitted values for EVERY row, not only the subset that was fitted on.
     predictions: Vec<f64>,
-    /// The asymptotic linear representation, `n x k` row-major:
-    /// `w * (y - fitted) * X * inv(X' diag(w) X / n)`.
+    /// The asymptotic linear representation, $n \times k$ row-major:
+    /// $w_i (y_i - \hat y_i) x_i^\top (X^\top \operatorname{diag}(w) X / n)^{-1}$.
     asymptotic_linear: Vec<f64>,
 }
 
-/// Fit `y ~ X` by weighted least squares, where `weights` is already zero outside
+/// Fit $y$ on $X$ by weighted least squares, where `weights` is already zero outside
 /// the subgroup being fitted.
 ///
 /// Carrying the subgroup in the weights rather than by slicing is what lets the
-/// `n` in `X' diag(w) X / n` be the FULL sample size, which is what the reference
+/// $n$ in $X^\top \operatorname{diag}(w) X / n$ be the FULL sample size, which is what the reference
 /// divides by and what makes the representations of different subgroups
 /// commensurable when they are added together later.
 fn weighted_regression(
@@ -140,7 +140,7 @@ fn weighted_regression(
     })
 }
 
-/// `(v' X) / n`, the row vector each influence term is projected onto.
+/// $v^\top X / n$, the row vector each influence term is projected onto.
 fn moment(design: &Mat<f64>, values: &[f64]) -> Vec<f64> {
     let k = design.ncols();
     let n_f = usize_to_f64(design.nrows());
@@ -156,7 +156,7 @@ fn moment(design: &Mat<f64>, values: &[f64]) -> Vec<f64> {
         .collect()
 }
 
-/// `A m`, an `n x k` representation applied to a `k` vector.
+/// $A m$, an $n \times k$ representation applied to a vector of length $k$.
 fn project(representation: &[f64], m: &[f64], n: usize) -> Vec<f64> {
     let k = m.len();
     (0..n)
@@ -169,6 +169,59 @@ fn mean(values: &[f64]) -> f64 {
 }
 
 /// Estimate the ATT by the locally efficient repeated-cross-section `DR-DiD`.
+///
+/// The estimand is the ATT in the post period,
+/// $\mathbb{E}[Y(1) - Y(0) \mid D = 1, T = 1]$. With $w$ the sampling
+/// weights scaled to mean one, $\hat p$ the weighted logistic propensity
+/// score, $t_i$ zero for a comparator with $\hat p_i \ge 0.995$ and one
+/// otherwise, $\hat m_{d,s}$ the weighted least-squares regression of $Y$ on
+/// $X$ in arm $d$ and period $s$, $R_i = Y_i - \hat m_{0,T_i}(X_i)$ and
+/// $\hat\delta_s = \hat m_{1,s} - \hat m_{0,s}$, the weights are
+///
+/// $$
+/// a_i = t_i w_i D_i, \quad a_{s,i} = a_i \mathbf{1}(T_i = s), \quad
+/// b_{s,i} = t_i w_i \frac{\hat p_i (1 - D_i)}{1 - \hat p_i} \mathbf{1}(T_i = s).
+/// $$
+///
+/// For a weight $c$ and a value $v$, $\hat\mu(c, v) = \overline{c v} / \bar c$
+/// and $\phi_i(c, v) = c_i \lbrace v_i - \hat\mu(c, v) \rbrace / \bar c$. The
+/// estimate is
+///
+/// $$
+/// \begin{aligned}
+/// \widehat{\text{ATT}} = {} & \lbrace \hat\mu(a_1, R) - \hat\mu(a_0, R) \rbrace - \lbrace \hat\mu(b_1, R) - \hat\mu(b_0, R) \rbrace \cr
+///   & + \lbrace \hat\mu(a, \hat\delta_1) - \hat\mu(a_1, \hat\delta_1) \rbrace - \lbrace \hat\mu(a, \hat\delta_0) - \hat\mu(a_0, \hat\delta_0) \rbrace.
+/// \end{aligned}
+/// $$
+///
+/// Let $r_{s,i}^{d} = w_i \mathbf{1}(D_i = d, T_i = s) \lbrace Y_i - \hat m_{d,s}(X_i) \rbrace X_i^\top G_{ds}^{-1}$,
+/// $G_{ds} = n^{-1} \sum_i w_i \mathbf{1}(D_i = d, T_i = s) X_i X_i^\top$, be
+/// the regressions' representations, $l_i = n w_i (D_i - \hat p_i) X_i^\top H^{-1}$,
+/// $H = \sum_i w_i \hat p_i (1 - \hat p_i) X_i X_i^\top$, the propensity
+/// score's, $N_c = (n \bar c)^{-1} \sum_i c_i X_i$,
+/// $M_s = (n \bar b_s)^{-1} \sum_i b_{s,i} \lbrace R_i - \hat\mu(b_s, R) \rbrace X_i$
+/// and $Q_s = n^{-1} \sum_i (a_i / \bar a - a_{s,i} / \bar a_s) X_i$. The
+/// influence function is
+///
+/// $$
+/// \begin{aligned}
+/// \psi_i = {} & \phi_i(a_1, R) - \phi_i(a_0, R) - r_{1,i}^{0} N_{a_1} - r_{0,i}^{0} N_{a_0} \cr
+///   & - \lbrace \phi_i(b_1, R) - \phi_i(b_0, R) + l_i (M_1 - M_0) - r_{1,i}^{0} N_{b_1} - r_{0,i}^{0} N_{b_0} \rbrace \cr
+///   & + \phi_i(a, \hat\delta_1) - \phi_i(a_1, \hat\delta_1) - \phi_i(a, \hat\delta_0) + \phi_i(a_0, \hat\delta_0) \cr
+///   & + (r_{1,i}^{1} - r_{1,i}^{0}) Q_1 - (r_{0,i}^{1} - r_{0,i}^{0}) Q_0,
+/// \end{aligned}
+/// $$
+///
+/// and the standard error $n^{-1} \sqrt{\sum_i (\psi_i - \bar\psi)^2}$. The
+/// period-0 terms $r_{0,i}^{0} N_{a_0}$ and $r_{0,i}^{0} N_{b_0}$ carry the
+/// sign of `DRDID::drdid_rc` 1.3.0 and earlier; `DRDID` 1.4.0 reverses it,
+/// after Appendix B of Sant'Anna and Zhao \[1\]. The point estimate is the same.
+///
+/// # References
+///
+/// 1. Sant'Anna PHC, Zhao J. Doubly robust difference-in-differences
+///    estimators. J Econom 2020;219(1):101-22.
+///    doi:10.1016/j.jeconom.2020.06.003
 ///
 /// # Errors
 /// Returns [`DrDidError`] when the configuration or inputs are invalid, a cell is
