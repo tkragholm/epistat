@@ -231,6 +231,87 @@ impl core::fmt::Display for Covariance {
     }
 }
 
+/// Which covariance a method's standard errors come from, the `vcov`
+/// setter of a specification.
+///
+/// A specification with a `cluster` role takes [`Cluster`](Self::Cluster)
+/// when `vcov` is unset, so clustered rows are never read as independent
+/// unless the caller says so. The small-sample factor of a sandwich is a
+/// separate choice, the `sandwich` setter.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+pub enum Vcov {
+    /// The inverse information of the model, R's `vcov(fit)` for `glm` and
+    /// the naive variance of `coxph`.
+    ModelBased,
+    /// The sandwich with each row its own cluster, `sandwich::vcovHC` and
+    /// `fixest`'s `vcov = "hetero"`.
+    Robust,
+    /// The sandwich over the clusters of the specification's `cluster`
+    /// role, `sandwich::vcovCL` and the robust variance of `coxph` with
+    /// `cluster`. A fit refuses it with [`InputError::RoleNotSet`] when no
+    /// cluster is set.
+    Cluster,
+}
+
+impl Vcov {
+    /// The kind of variance a coefficient table built on this choice
+    /// reports: [`ModelBased`](crate::VarianceKind::ModelBased) or
+    /// [`Robust`](crate::VarianceKind::Robust).
+    #[must_use]
+    pub const fn variance_kind(self) -> crate::VarianceKind {
+        match self {
+            Self::ModelBased => crate::VarianceKind::ModelBased,
+            Self::Robust | Self::Cluster => crate::VarianceKind::Robust,
+        }
+    }
+
+    /// `"model-based"`, `"robust"` or `"cluster"`.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::ModelBased => "model-based",
+            Self::Robust => "robust",
+            Self::Cluster => "cluster",
+        }
+    }
+}
+
+impl core::fmt::Display for Vcov {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+/// Whether a method computes standard errors, the `se` setter of a
+/// specification.
+///
+/// Some standard errors cost more than the estimate itself, as the
+/// variance of an Aalen-Johansen curve or of a transition probability.
+/// [`None`](Self::None) leaves them out; the results then hold `None`
+/// where a standard error or an interval would be.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+pub enum StandardErrors {
+    /// Standard errors and intervals are computed.
+    #[default]
+    Compute,
+    /// Only the estimates are computed.
+    None,
+}
+
+impl StandardErrors {
+    /// Whether standard errors are computed.
+    #[must_use]
+    pub const fn computed(self) -> bool {
+        matches!(self, Self::Compute)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

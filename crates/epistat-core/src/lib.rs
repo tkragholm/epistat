@@ -17,13 +17,14 @@
 //! | [`CodeOrder`], [`Coded`] | the order a code role numbers labels in, and a coded column |
 //! | [`Col`] | a column with null rows, as Arrow holds it: values and a validity bitmap |
 //! | [`Covariance`] | a covariance matrix that knows its dimension |
+//! | [`Vcov`], [`StandardErrors`] | which covariance standard errors come from, and whether they are computed |
 //! | [`Matrix`] | a rectangular matrix of results, row-major |
 //! | [`Test`], [`NullDistribution`] | a test statistic, its degrees of freedom and p-value |
 //! | [`EventStudy`] | event-study coefficients, their covariance and the reference period |
 //! | [`Bootstrap`], [`Seed`] | the replicates and root seed of a randomised call |
 //! | [`Estimand`] | the population an average treatment effect is averaged over |
 //! | [`Intervention`], [`Setting`] | one column of a table set to one value, for a counterfactual |
-//! | [`PropensityRule`] | what an estimator does with propensities near 0 or 1 |
+//! | [`PropensityRule`], [`Stabilisation`] | what an estimator does with propensities near 0 or 1, and whether its weights are stabilised |
 //! | [`Codes`] | labels as dense `u32` codes in sorted order, and back |
 //! | [`Panel`] | the validated unit-and-period key of person-period data |
 //! | [`Permutation`] | a reordering of rows, applied to each column alike |
@@ -124,7 +125,7 @@ pub use coefficients::{
     CoefficientError, Coefficients, EffectScale, Glance, Term, TermGroup, TidyRow, VarianceKind,
 };
 pub use col::Col;
-pub use covariance::Covariance;
+pub use covariance::{Covariance, StandardErrors, Vcov};
 pub use curve::{Curve, CurveBuilder, CurveError, CurveRow, Measure, Point};
 pub use day::Day;
 pub use diagnostics::{Convergence, Diagnostics, SkippedCell};
@@ -144,7 +145,7 @@ pub use policy::{
     Solver,
 };
 pub use probability::{OpenProbability, Probability};
-pub use propensity::PropensityRule;
+pub use propensity::{PropensityRule, Stabilisation};
 pub use refusal::{FitError, Refusal, Refused};
 pub use time::{Horizon, Per, TimeUnit};
 pub use weights::{CaseWeights, WeightKind};

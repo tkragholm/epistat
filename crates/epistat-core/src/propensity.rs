@@ -1,4 +1,5 @@
-//! What an estimator does with propensities near 0 or 1.
+//! What an estimator does with propensities near 0 or 1, and whether its
+//! weights are stabilised.
 
 use crate::OpenProbability;
 
@@ -53,4 +54,23 @@ impl PropensityRule {
             upper: bound.complement(),
         }
     }
+}
+
+/// Whether inverse probability weights are multiplied by the marginal
+/// probability of the arm or state, `stabilize` of `WeightIt::weightit` and
+/// of `ipw::ipwpoint`, the `stabilisation` setter of a specification.
+///
+/// Stabilised weights have mean near 1 and a smaller spread; for the ATE
+/// they estimate the same quantity as the weights left as they are.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+pub enum Stabilisation {
+    /// The weights as the method defines them.
+    #[default]
+    None,
+    /// The weights times the marginal probability, or density, of the arm
+    /// or state each row is in.
+    Marginal,
 }
