@@ -191,8 +191,6 @@
 //!   variance that accounts for the estimated weights of treatment, of censoring
 //!   or of both, and the weights and outcome models of target trial emulation
 //!   (sequential trials by protocol, clone-censor-weight).
-//! - `arrow` (feature `arrow`): [`SurvData`] built from Apache Arrow arrays and record batches
-//!   without copying the columns.
 //! - [`standardise`]: standardised risks and average treatment effects of Cox and
 //!   cause-specific Cox models by the g-formula, with influence-function standard
 //!   errors, as `riskRegression::ate`, and population-averaged predictions and
@@ -269,8 +267,6 @@ pub mod aalen_johansen;
 pub mod absrisk;
 pub mod aipw;
 pub mod apc;
-#[cfg(feature = "arrow")]
-pub mod arrow;
 mod bind;
 pub mod casecohort;
 mod check;

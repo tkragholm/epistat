@@ -134,5 +134,4 @@ Survival analysis for follow-up data in R's vocabulary, checked against `surviva
 Most estimators read a `SurvData`, the checked columns of a follow-up table.
 A bootstrap takes a root seed from the caller, replicate `r` drawing from
 `epistat_rng::replicate_seed(seed, r)`, and results do not depend on the number
-of threads. With the `arrow` feature a
-`SurvData` is built from Apache Arrow arrays without copying the columns.
+of threads.

@@ -1,6 +1,6 @@
 [package]
 name = "epistat-survival"
-description = "Survival analysis for follow-up data: Cox regression, Fine-Gray, Aalen-Johansen, multi-state models, Kaplan-Meier, metrics and pseudo-observations, with results that do not depend on the number of threads, and optional Apache Arrow input"
+description = "Survival analysis for follow-up data: Cox regression, Fine-Gray, Aalen-Johansen, multi-state models, Kaplan-Meier, metrics and pseudo-observations, with results that do not depend on the number of threads"
 keywords = ["statistics", "survival", "cox", "competing-risks", "multi-state"]
 categories = ["mathematics", "science"]
 readme = "README.md"
@@ -25,14 +25,13 @@ default = ["parallel"]
 # On by default. Turns on faer's threads in the crates this one builds on.
 # Without it faer runs on one thread and the crate builds for WebAssembly.
 parallel = ["epistat-linalg/parallel", "epistat-inference/parallel", "epistat-glm/parallel"]
-# Build `SurvData` from Apache Arrow arrays without copying, see `epistat_survival::arrow`.
-arrow = ["dep:arrow-array"]
+# Empty. Kept until the umbrella crate's `arrow` feature stops naming it.
+arrow = []
 # Serialise and deserialise the specifications, as the bindings do.
 serde = ["dep:serde", "epistat-core/serde", "epistat-linalg/serde", "epistat-glm/serde"]
 
 [dependencies]
 epistat-core = { path = "../epistat-core", version = "0.1.0" }
-arrow-array = { version = "60", optional = true, default-features = false }
 epistat-glm = { path = "../epistat-glm", version = "0.3.0", default-features = false }
 epistat-inference = { path = "../epistat-inference", version = "0.4.0", default-features = false }
 epistat-linalg = { path = "../epistat-linalg", version = "0.4.0", default-features = false }
