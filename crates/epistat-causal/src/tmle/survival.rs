@@ -3,71 +3,80 @@
 //!
 //! # Algorithm
 //!
-//! Follow-up is in intervals `1, 2, ...`. A person is observed through interval
-//! `T` and has the event in it or is censored after it. With treatment `a`,
-//! covariates `x`, the event hazard `lambda_k(a, x)` (the probability of the
-//! event in interval `k` given no event before it and no censoring before it),
-//! the censoring hazard `c_k(a, x)` (the probability of censoring after interval
-//! `k` given no event up to and in it), the propensity `g(x)` with `g_1 = g`
-//! and `g_0 = 1 - g`, and the horizon `t`:
+//! Follow-up is in intervals $1, 2, \dots$. A person is observed through
+//! interval $T$ and has the event in it or is censored after it. With
+//! treatment $a$, covariates $x$, the event hazard $\lambda_k(a, x)$ (the
+//! probability of the event in interval $k$ given no event before it and no
+//! censoring before it), the censoring hazard $c_k(a, x)$ (the probability of
+//! censoring after interval $k$ given no event up to and in it), the
+//! propensity $g(x)$ with $g_1 = g$ and $g_0 = 1 - g$, and the horizon $t$:
 //!
-//! ```text
-//! S(k | a, x) = prod_{j <= k} (1 - lambda_j(a, x))
-//! G(k | a, x) = prod_{j <= k} (1 - c_j(a, x)),        G(0) = 1
-//! H_k(a, x)   = -S(t | a, x) / ( S(k | a, x) max(g_a(x) G(k - 1 | a, x), b) )
-//! ```
+//! $$
+//! \begin{aligned}
+//! S(k \mid a, x) &= \textstyle\prod_{j \le k} (1 - \lambda_j(a, x)) \cr
+//! G(k \mid a, x) &= \textstyle\prod_{j \le k} (1 - c_j(a, x)), \qquad G(0) = 1 \cr
+//! H_k(a, x) &= -\frac{S(t \mid a, x)}{S(k \mid a, x) \max\bigl(g_a(x) G(k - 1 \mid a, x), b\bigr)}
+//! \end{aligned}
+//! $$
 //!
-//! for `k <= t`, with `b` the bound of [`TmleSurvival::propensity_rule`]. The
-//! efficient influence function of the survival `S_a(t) = E[S(t | a, X)]` is
+//! for $k \le t$, with $b$ the bound of [`TmleSurvival::propensity_rule`]. The
+//! efficient influence function of the survival
+//! $S_a(t) = \mathbb{E}[S(t \mid a, X)]$ is
 //!
-//! ```text
-//! D_a = 1(A = a) sum_{k <= min(T, t)} H_k(a, X) (dN_k - lambda_k(a, X)) + S(t | a, X) - S_a(t)
-//! ```
+//! $$
+//! D_a = \mathbf{1}(A = a) \sum_{k \le \min(T, t)} H_k(a, X) \bigl(dN_k - \lambda_k(a, X)\bigr) + S(t \mid a, X) - S_a(t)
+//! $$
 //!
-//! with `dN_k` the event indicator of interval `k` (Moore and van der Laan
-//! 2009). For each arm, the hazards up to `t` are moved by
+//! with $dN_k$ the event indicator of interval $k$ (Moore and van der Laan
+//! 2009). For each arm, the hazards up to $t$ are moved by
 //!
-//! ```text
-//! logit lambda*_k(a, x) = logit lambda_k(a, x) + e H_k(a, x)
-//! ```
+//! $$
+//! \operatorname{logit} \lambda^\ast_k(a, x) = \operatorname{logit} \lambda_k(a, x) + \epsilon H_k(a, x)
+//! $$
 //!
-//! with `e` the coefficient of a logistic regression of `dN_k` on `H_k` with
-//! offset `logit lambda_k`, without intercept and with the case weights, over the
-//! person-intervals at risk (`A = a`, `k <= min(T, t)`). Since `H` depends on the
-//! hazards after `k`, this is repeated, each time with `H` from the moved
-//! hazards, until the mean of the first term of `D_a` is at most `se_a / (sqrt(n)
-//! ln n)`, with `se_a` its standard error below. The risk is the plug-in `F_a(t)
-//! = 1 - sum w S*(t | a, x) / sum w`, which lies in `[0, 1]`, with the influence
-//! `-n w D_a / sum w` per person on the per-unit scale.
+//! with $\epsilon$ the coefficient of a logistic regression of $dN_k$ on $H_k$
+//! with offset $\operatorname{logit} \lambda_k$, without intercept and with the
+//! case weights, over the person-intervals at risk ($A = a$,
+//! $k \le \min(T, t)$). Since $H$ depends on the hazards after $k$, this is
+//! repeated, each time with $H$ from the moved hazards, until the mean of the
+//! first term of $D_a$ is at most $\mathrm{se}_ a / (\sqrt{n} \log n)$, with
+//! $\mathrm{se}_ a$ its standard error below. The risk is the plug-in
+//! $F_a(t) = 1 - \sum w S^\ast(t \mid a, x) / \sum w$, which lies in
+//! $[0, 1]$, with the influence $-n w D_a / \sum w$ per person on the per-unit
+//! scale.
 //!
 //! Each round's logistic fit is checked to solve its score equation: the
-//! mean score `sum w H_k (dN_k - lambda*_k) / sum w` over the person-intervals
-//! at risk is at most the stopping rule's `se_a / (sqrt(n) ln n)`, or the
-//! rounding bound `m eps sum |w H_k (dN_k - lambda*_k)| / sum w` of its sum of
-//! `m` terms where that is larger. Where the fit does not converge or its
-//! score is above that, the round's coefficient is the bracketed root of the
-//! equation, as for the effect in the population in [`crate::tmle`], counted
-//! in [`SurvivalTmle::fluctuation_roots`].
+//! mean score $\sum w H_k (dN_k - \lambda^\ast_k) / \sum w$ over the
+//! person-intervals at risk is at most the stopping rule's
+//! $\mathrm{se}_ a / (\sqrt{n} \log n)$, or the rounding bound
+//! $m \epsilon_{\text{mach}} \sum \lvert w H_k (dN_k - \lambda^\ast_k) \rvert / \sum w$
+//! of its sum of $m$ terms where that is larger. Where the fit does not
+//! converge or its score is above that, the round's coefficient is the
+//! bracketed root of the equation, as for the effect in the population in
+//! [`crate::tmle`], counted in [`SurvivalTmle::fluctuation_roots`].
 //!
-//! The arms are targeted separately, each with its own `e`. Without censoring and
-//! with `t = 1` the estimator is the targeted estimator of the effect in the
-//! population of [`crate::tmle`] on a binary outcome, when no prediction is at
-//! its outcome bound.
+//! The arms are targeted separately, each with its own $\epsilon$. Without
+//! censoring and with $t = 1$ the estimator is the targeted estimator of the
+//! effect in the population of [`crate::tmle`] on a binary outcome, when no
+//! prediction is at its outcome bound.
 //!
 //! # Variance
 //!
 //! From [`SurvivalTmle::influence`]: the influences of a cluster summed first
 //! and centred, every person its own cluster when there are none. The rule is
 //! `survtmle`'s without clusters, `ClusterRule::NoSmallSample`, whose variance
-//! is `t(IC) IC / n^2` with the `n` divisor (survtmle 1.1.1, the last version
-//! on CRAN, has no clusters), and `ClusterRule::SmallSample`, the factor `G /
-//! (G - 1)` for `G` clusters, with them, as in [`crate::aipw`]. The difference
-//! and the ratio of the risks have the influences `IF_1 - IF_0` and `(IF_1 -
-//! ratio IF_0) / F_0(t)`. The `se_a` of the stopping rule is the same standard
-//! error of the arm's risk at the current hazards. With fewer than two
-//! clusters, where the clustered standard errors are undefined and reported
-//! as `None`, as in the other estimators of the crate, the stopping rule
-//! takes each person as a cluster, as survtmle does.
+//! is $\mathrm{IC}^\top \mathrm{IC} / n^2$ with the $n$ divisor (survtmle 1.1.1,
+//! the last version on CRAN, has no clusters), and `ClusterRule::SmallSample`,
+//! the factor $G / (G - 1)$ for $G$ clusters, with them, as in
+//! [`crate::aipw`]. The difference and the ratio
+//! $r = F_1(t) / F_0(t)$ of the risks have the influences
+//! $\mathrm{IF}_ 1 - \mathrm{IF}_ 0$ and
+//! $(\mathrm{IF}_ 1 - r \thinspace \mathrm{IF}_ 0) / F_0(t)$. The
+//! $\mathrm{se}_ a$ of the stopping rule is the same standard error of the
+//! arm's risk at the current hazards. With fewer than two clusters, where the
+//! clustered standard errors are undefined and reported as `None`, as in the
+//! other estimators of the crate, the stopping rule takes each person as a
+//! cluster, as survtmle does.
 //!
 //! [`SurvivalTmle::initial`] is the plug-in risk of each arm from the given
 //! hazards, before targeting.
@@ -88,21 +97,27 @@
 //! # Fitting the models
 //!
 //! [`TmleSurvival::fit_data`] fits the three models and passes their predictions to
-//! [`TmleSurvival::fit_predictions`]. With `T_i` the last interval of person `i` and `K` the
-//! largest `T_i`:
+//! [`TmleSurvival::fit_predictions`]. With $T_i$ the last interval of person
+//! $i$ and $K$ the largest $T_i$, the event model
 //!
-//! ```text
-//! event:      logit lambda_k = x_e(i, k, A_i)' b    on the intervals k <= T_i,
-//!             with the response 1 in k = T_i when the person has the event;
-//! censoring:  logit c_k = x_c(i, k, A_i)' d         on the intervals k <= T_i
-//!             without the event and k < K, with the response 1 in k = T_i;
-//! treatment:  logit g = z_i' a                       on the persons,
-//! ```
+//! $$
+//! \operatorname{logit} \lambda_k = x_e(i, k, A_i)^\top b
+//! $$
 //!
-//! all with the case weights rescaled to mean 1, as `glm` fits them. Censoring after the last
-//! interval `K` is the end of follow-up and is not modelled. The predictions
-//! are `lambda_k(a, x)` and `c_k(a, x)` from the designs with the treatment set
-//! to `a`, for `k` up to the horizon. The variance treats the fitted models as
+//! is fitted on the intervals $k \le T_i$, with the response 1 in $k = T_i$
+//! when the person has the event; the censoring model
+//!
+//! $$
+//! \operatorname{logit} c_k = x_c(i, k, A_i)^\top d
+//! $$
+//!
+//! on the intervals $k \le T_i$ without the event and $k \lt K$, with the
+//! response 1 in $k = T_i$; and the treatment model
+//! $\operatorname{logit} g = z_i^\top a$ on the persons,
+//! all with the case weights rescaled to mean 1, as `glm` fits them. Censoring
+//! after the last interval $K$ is the end of follow-up and is not modelled.
+//! The predictions are $\lambda_k(a, x)$ and $c_k(a, x)$ from the designs with
+//! the treatment set to $a$, for $k$ up to the horizon. The variance treats the fitted models as
 //! the predictions of [`TmleSurvival::fit_predictions`] do, through the efficient influence
 //! function, which is valid when the models are fitted on the same data and
 //! the hazard model is correct or the propensity and censoring models are.
@@ -139,8 +154,8 @@ use crate::shared::{
     contrast, fit_glm, glm_data, influence, row_keys, rule, step_policy,
 };
 
-/// The data and the predictions of [`TmleSurvival::fit_predictions`]. Column `k - 1` of a
-/// matrix of predictions is interval `k`; columns after those used are ignored.
+/// The data and the predictions of [`TmleSurvival::fit_predictions`]. Column $k - 1$ of a
+/// matrix of predictions is interval $k$; columns after those used are ignored.
 #[derive(Debug, Clone, Copy)]
 pub struct SurvivalInput<'a> {
     /// The last interval in which each person was observed, at least 1.
@@ -177,7 +192,7 @@ pub(crate) struct SurvivalOptions {
     pub horizon_index: usize,
     /// The level of the confidence limits, by default 95%.
     pub level: Level,
-    /// The lower bound `b` of `g_a G(k - 1)`. The default is none.
+    /// The lower bound $b$ of $g_a G(k - 1)$. The default is none.
     pub propensity_rule: PropensityRule,
     /// The largest number of targeting rounds of each arm. The default is 50.
     pub max_iterations: usize,
@@ -238,7 +253,7 @@ impl SurvivalTmle {
     }
 
     /// The mean of the first term of the influence function of each risk at the
-    /// end, which targeting brings below `se / (sqrt(n) ln n)`.
+    /// end, which targeting brings below $\mathrm{se} / (\sqrt{n} \log n)$.
     #[must_use]
     pub const fn score(&self) -> &[f64; 2] {
         &self.score
@@ -250,7 +265,7 @@ impl SurvivalTmle {
         self.propensity_bound
     }
 
-    /// The number of persons whose `g_a G(k - 1)` was below the bound for an arm
+    /// The number of persons whose $g_a G(k - 1)$ was below the bound for an arm
     /// and an interval up to the horizon.
     #[must_use]
     pub const fn n_trimmed(&self) -> usize {
@@ -1042,7 +1057,7 @@ epistat_core::spec! {
         optional {
             /// The baseline covariates of the three models.
             terms / get_terms: Terms as into = Terms::new(), r "adjustVars";
-            /// The lower bound `b` of `g_a G(k - 1)`, a truncation
+            /// The lower bound $b$ of $g_a G(k - 1)$, a truncation
             /// symmetric about 1/2; none by default. Trimming is refused.
             propensity_rule / get_propensity_rule: PropensityRule = PropensityRule::None, r "gtol";
             /// The largest number of targeting rounds of each arm.
