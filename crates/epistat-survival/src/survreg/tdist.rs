@@ -3,9 +3,15 @@
 
 use epistat_stats::dist::t;
 
-/// `ln f(z)`, `(ln f)'` and `(ln f)''` of the density with `nu` degrees of
-/// freedom: `(ln f)' = -(nu + 1) z / (nu + z^2)` and
-/// `(ln f)'' = -(nu + 1) (nu - z^2) / (nu + z^2)^2`.
+/// $\log f(z)$, $(\log f)^{\prime}$ and $(\log f)^{\prime\prime}$ of the density with $\nu$
+/// degrees of freedom:
+///
+/// $$
+/// \begin{aligned}
+/// (\log f)^{\prime} &= -\frac{(\nu + 1) z}{\nu + z^2} \cr
+/// (\log f)^{\prime\prime} &= -\frac{(\nu + 1)(\nu - z^2)}{(\nu + z^2)^2}
+/// \end{aligned}
+/// $$
 pub(super) fn log_density(z: f64, nu: f64) -> (f64, f64, f64) {
     let q = nu + z * z;
     (
@@ -31,9 +37,9 @@ mod tests {
     use std::f64::consts::PI;
 
     /// One and two degrees of freedom have closed forms, the Cauchy
-    /// `1/2 + atan(z) / pi` and `1/2 + z / (2 sqrt(2 + z^2))`. The error of
-    /// the evaluation is a few eps in the tail it computes, and the check
-    /// allows 64 eps relative to the smaller of the two tails.
+    /// $1/2 + \arctan(z) / \pi$ and $1/2 + z / (2\sqrt{2 + z^2})$. The error of
+    /// the evaluation is a few $\varepsilon$ in the tail it computes, and the check
+    /// allows $64\varepsilon$ relative to the smaller of the two tails.
     #[test]
     fn closed_forms_at_one_and_two_degrees_of_freedom() {
         for z in [-30.0, -3.0, -0.4, 0.0, 0.7, 2.0, 25.0] {
@@ -53,9 +59,9 @@ mod tests {
     }
 
     /// The density is the derivative of the distribution function, by
-    /// central differences with step `h`: truncation about `h^2 f''/6` and
-    /// rounding about `eps / h`, both well below the `1e-8` allowed at
-    /// `h = 1e-5`.
+    /// central differences with step $h$: truncation about $h^2 f^{\prime\prime}/6$ and
+    /// rounding about $\varepsilon / h$, both well below the `1e-8` allowed at
+    /// $h = 10^{-5}$.
     #[test]
     fn the_density_is_the_derivative_of_the_distribution_function() {
         let h = 1e-5;

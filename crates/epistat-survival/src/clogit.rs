@@ -19,7 +19,7 @@
 //!
 //! $$
 //! L(\beta) = \prod_s \frac{\exp\bigl(\sum_{j \in D_s} \beta^\top x_j + o_j\bigr)}
-//! {\sum_{R \subset s,\, \lvert R \rvert = d_s} \exp\bigl(\sum_{j \in R} \beta^\top x_j + o_j\bigr)}
+//! {\sum_{R \subset s \text{ with } \lvert R \rvert = d_s} \exp\bigl(\sum_{j \in R} \beta^\top x_j + o_j\bigr)}
 //! $$
 //!
 //! where $D_s$ is the set of cases of $s$. That is the exact partial
