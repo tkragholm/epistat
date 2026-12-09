@@ -92,7 +92,7 @@ use super::subclassification::build_subclass_summaries;
 use crate::Error;
 use crate::constraints::{ConstraintContext, ConstraintGroup, UsedControlsVec};
 use crate::types::{
-    ControlIdx, Estimand, MatchDiagnostics, MatchOutcome, MatchedPair, MatchingCriteria,
+    ControlIdx, Estimand, MatchDiagnostics, PassOutcome, MatchedPair, MatchingCriteria,
 };
 use epistat_optim::Error as OptimError;
 use epistat_optim::min_cost_flow::MinCostFlow;
@@ -940,7 +940,7 @@ pub fn match_optimal<R, G>(
     anchors: &[R],
     candidates: &[R],
     request: &OptimalRequest<'_, G>,
-) -> Result<MatchOutcome, Error>
+) -> Result<PassOutcome, Error>
 where
     R: MatchingRecord,
     G: ConstraintGroup<R> + ?Sized,
@@ -966,7 +966,7 @@ pub(super) fn pair_outcome<R: MatchingRecord>(
     ratio: usize,
     estimand: Estimand,
     sets: Solved,
-) -> MatchOutcome {
+) -> PassOutcome {
     let mut positions: Vec<(usize, usize)> = sets.into_iter().flatten().collect();
     positions.sort_unstable();
     let mut matched_cases = 0_usize;

@@ -66,7 +66,7 @@ fn balance_refuses_other_data() {
         }
     );
 
-    let outcome = crate::MatchOutcome::from_pairs(
+    let outcome = crate::PassOutcome::from_pairs(
         // The codes of the ids a to f are their positions.
         vec![MatchedPair::new(0, 2), MatchedPair::new(1, 4)],
         Estimand::Att,

@@ -49,7 +49,7 @@ use crate::role_transition::IdRanks;
 use crate::types::{
     CommonSupport, CommonSupportFailureReason, ConstraintReason, ControlIdx, DistanceCaliper,
     DistanceCaliperReason, Estimand, EstimandDriftReason, ExclusionReason, InvalidCriteriaReason,
-    MatchDiagnostics, MatchOutcome, MatchRatio, MatchedPair, MatchingCriteria, UniqueValueId,
+    MatchDiagnostics, PassOutcome, MatchRatio, MatchedPair, MatchingCriteria, UniqueValueId,
 };
 use rapidhash::RapidHashMap;
 use std::borrow::Cow;
@@ -599,7 +599,7 @@ impl<'a, R: MatchingRecord + Sync, S: SelectionStrategy<R> + Clone + Send + Sync
         ratio_policy: &RatioPolicy,
         trimmed_indices: TrimmedIndexConfig<'_>,
         mut diagnostics: MatchDiagnostics,
-    ) -> MatchOutcome {
+    ) -> PassOutcome {
         struct GroupResult {
             pairs: Vec<MatchedPair>,
             matched_cases: usize,
@@ -866,7 +866,7 @@ impl<'a, R: MatchingRecord + Sync, S: SelectionStrategy<R> + Clone + Send + Sync
         ratio_policy: &RatioPolicy,
         trimmed_indices: TrimmedIndexConfig<'_>,
         mut diagnostics: MatchDiagnostics,
-    ) -> MatchOutcome
+    ) -> PassOutcome
     where
         S: Clone + Send + Sync,
         R: Sync,
@@ -1003,7 +1003,7 @@ pub(crate) fn match_standard<
     anchors: &[R],
     candidates: &[R],
     request: StandardMatchRequest<'_, S, G>,
-) -> MatchOutcome {
+) -> PassOutcome {
     match_standard_with_discard(anchors, candidates, request, None)
 }
 
@@ -1022,7 +1022,7 @@ pub(crate) fn match_standard_with_discard<
     candidates: &[R],
     request: StandardMatchRequest<'_, S, G>,
     discarded: Option<&DiscardedUnits>,
-) -> MatchOutcome {
+) -> PassOutcome {
     let validated = match request.criteria.validate() {
         Ok(validated) => validated,
         Err(err) => {
@@ -1422,11 +1422,11 @@ pub fn build_outcome(
     case_count: usize,
     used_controls: usize,
     diagnostics: MatchDiagnostics,
-) -> MatchOutcome {
+) -> PassOutcome {
     let avg_controls_per_case =
         (matched_cases != 0).then(|| usize_to_f64(pairs.len()) / usize_to_f64(matched_cases));
 
-    MatchOutcome {
+    PassOutcome {
         pairs,
         unmatched_cases: case_count.saturating_sub(matched_cases),
         used_controls,
@@ -1447,7 +1447,7 @@ fn usize_to_f64(n: usize) -> f64 {
 
 /// The outcome of a job refused for `reason`, with no pairs and every case
 /// unmatched.
-pub fn refused_outcome(case_count: usize, reason: impl Into<ExclusionReason>) -> MatchOutcome {
+pub fn refused_outcome(case_count: usize, reason: impl Into<ExclusionReason>) -> PassOutcome {
     let reason = reason.into();
     debug_assert!(reason.refuses_job());
     let mut diagnostics = MatchDiagnostics {
@@ -1456,7 +1456,7 @@ pub fn refused_outcome(case_count: usize, reason: impl Into<ExclusionReason>) ->
     };
     diagnostics.add_exclusion(reason, 1);
 
-    MatchOutcome {
+    PassOutcome {
         pairs: Vec::new(),
         unmatched_cases: case_count,
         used_controls: 0,

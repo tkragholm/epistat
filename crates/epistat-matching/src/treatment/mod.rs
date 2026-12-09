@@ -85,7 +85,7 @@ use crate::{OnMissing, views::ExactMissing};
 /// ```
 /// use epistat_core::Estimand;
 /// use epistat_matching::treatment::{self, Caliper, Method, Nearest};
-/// use epistat_matching::{Role, TreatmentData};
+/// use epistat_matching::{MatchRole, TreatmentData};
 ///
 /// let ids: Vec<String> = (1..=12).map(|i| format!("u{i}")).collect();
 /// let treat = [true, true, true, true, false, false, false, false, false, false, false, false];
@@ -99,7 +99,7 @@ use crate::{OnMissing, views::ExactMissing};
 /// // matchit(treat ~ age + income, data): 1:1 nearest neighbour on a
 /// // logistic propensity score, for the ATT, without replacement.
 /// let m = treatment::match_groups(&data, &treatment::Options::new(Estimand::Att))?;
-/// assert_eq!((m.n_sets(), m.focal_role()), (4, Role::Treated));
+/// assert_eq!((m.n_sets(), m.focal_role()), (4, MatchRole::Treated));
 /// assert_eq!(m.distance().map(<[f64]>::len), Some(12));
 /// println!("{m}");
 ///
@@ -118,7 +118,7 @@ use crate::{OnMissing, views::ExactMissing};
 ///         ..treatment::Options::new(Estimand::Att)
 ///     },
 /// )?;
-/// assert_eq!(atc.focal_role(), Role::Control);
+/// assert_eq!(atc.focal_role(), MatchRole::Control);
 /// assert_eq!(atc.n_sets() + atc.unmatched().len(), 8);
 /// # Ok::<(), epistat_matching::Error>(())
 /// ```

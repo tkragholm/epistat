@@ -16,7 +16,7 @@ use super::{ControlReuse, Options, PassSeeds};
 use crate::cohort::CohortRow;
 use crate::constraints::{MustBeAlive, MustBeResidentInSpells, ResidenceSpell, caliper_on_field};
 use crate::matched::{
-    DataKey, MatchKind, Matched, MatchedParts, PassSummary, Role, Unmatched, UnmatchedUnit,
+    DataKey, MatchKind, Matched, MatchedParts, PassSummary, MatchRole, Unmatched, UnmatchedUnit,
 };
 use crate::named_constraints::Rule;
 use crate::role_transition::RecordedOutcome;
@@ -386,7 +386,7 @@ pub(super) fn run(cohort: &RiskSetCohort, options: &Options) -> Result<Matched, 
         };
         unmatched.push(UnmatchedUnit {
             row: u32::try_from(row).expect("rows fit u32"),
-            role: Role::Case,
+            role: MatchRole::Case,
             reason,
             pass: last_pass[row],
         });
@@ -417,8 +417,8 @@ pub(super) fn run(cohort: &RiskSetCohort, options: &Options) -> Result<Matched, 
     Ok(Matched::from_parts(MatchedParts {
         n_rows: n,
         kind: MatchKind::Pairs,
-        focal_role: Role::Case,
-        other_role: Role::Control,
+        focal_role: MatchRole::Case,
+        other_role: MatchRole::Control,
         n_focal: n_cases,
         n_other: n,
         estimand: None,

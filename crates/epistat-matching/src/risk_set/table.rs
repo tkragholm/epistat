@@ -30,12 +30,12 @@ epistat_core::spec! {
     pub struct SpellColumns {
         required {
             /// The column of the person of each spell.
-            id / get_id: String, r _;
+            id / get_id: String as into, r _;
             /// The column of the first day of each spell, a date.
-            start / get_start: String, r _;
+            start / get_start: String as into, r _;
             /// The column of the end of each spell, a date read as `kind`
             /// says.
-            end / get_end: String, r _;
+            end / get_end: String as into, r _;
             /// Whether the end day is a day of residence. Registers differ,
             /// so there is no default.
             kind / get_kind: SpellEnd, r _;
@@ -99,16 +99,16 @@ epistat_core::spec! {
     ///     .collect();
     /// let region: Vec<&str> = vec!["R1"; 14];
     /// let persons = Table::builder()
-    ///     .text("id", &ids)
+    ///     .col("id", &ids)
     ///     .unix_days("birth", &birth[..])
     ///     .unix_days("diagnosis", &diagnosis[..])
-    ///     .text("sex", &sex)
-    ///     .text("municipality", &municipality)
-    ///     .text("region", &region)
+    ///     .col("sex", &sex)
+    ///     .col("municipality", &municipality)
+    ///     .col("region", &region)
     ///     .build()?;
     /// // p05 lived abroad before day 14_615 and from day 15_200.
     /// let spells = Table::builder()
-    ///     .text("id", &["p05"])
+    ///     .col("id", &["p05"])
     ///     .unix_days("from", &[14_615_i64][..])
     ///     .unix_days("to", &[15_200_i64][..])
     ///     .build()?;
@@ -124,7 +124,7 @@ epistat_core::spec! {
     ///     .constraints(vec![Constraint::birth_window(30)])
     ///     .age_limit(AgeLimit::civil_years(6))
     ///     .spells(SpellColumns::new("id", "from", "to", SpellEnd::Exclusive))
-    ///     .apply(&persons, &spells)?;
+    ///     .fit(&persons, &spells)?;
     /// let sizes: Vec<usize> = matched.sets().map(|set| set.controls.len()).collect();
     /// assert_eq!(sizes, [3, 4]);
     /// # Ok::<(), Box<dyn std::error::Error>>(())
@@ -141,10 +141,10 @@ epistat_core::spec! {
         optional {
             /// The passes of the cascade, in order, each with its exact
             /// keys.
-            passes / get_passes: Vec<Pass> = one_pass(), r "match";
+            passes / get_passes: Vec<Pass> as list = one_pass(), r "match";
             /// Rules every pair of every pass must satisfy: a birth window,
             /// exact keys and calipers on columns.
-            constraints / get_constraints: Vec<Constraint> = Vec::new(), r _;
+            constraints / get_constraints: Vec<Constraint> as list = Vec::new(), r _;
             /// Controls must be alive on the index date. Without a death
             /// column everyone is alive.
             alive / get_alive: bool = true, r _;
@@ -166,37 +166,37 @@ epistat_core::spec! {
             /// the score. Needs `score`.
             common_support / get_common_support: CommonSupport, r _;
             /// The numeric column of a score, read by `common_support`.
-            score / get_score: String, r _;
+            score / get_score: String as into, r _;
             /// The column of the person ids: text, a factor or integers.
-            id / get_id: String, r _;
+            id / get_id: String as into, r _;
             /// The column of the birth dates, without nulls.
-            birth / get_birth: String, r _;
+            birth / get_birth: String as into, r _;
             /// The column of the date a person becomes a case. A null: never
             /// a case, at risk as a comparator throughout.
-            index_date / get_index_date: String, r _;
+            index_date / get_index_date: String as into, r _;
             /// The column of whether an index date makes the person a case:
             /// `Bool`, or numbers that are 0 and 1. Where it is false the
             /// index date only ends the person's time as a comparator.
             /// Unset, every index date makes a case.
-            can_be_case / get_can_be_case: String, r "fail";
+            can_be_case / get_can_be_case: String as into, r "fail";
             /// The column of the first day a person is no longer a
             /// comparator. A null: no such day.
-            comparator_until / get_comparator_until: String, r _;
+            comparator_until / get_comparator_until: String as into, r _;
             /// The column of the day a person enters the cohort. A null: at
             /// risk from birth.
-            entry / get_entry: String, r "entry";
+            entry / get_entry: String as into, r "entry";
             /// The column of the date of death. A null: alive throughout.
-            death / get_death: String, r _;
+            death / get_death: String as into, r _;
             /// The column of the emigration date, the first day abroad, for
             /// residence without a spells table. A null: not emigrated.
-            emigration / get_emigration: String, r _;
-            /// The columns of the spells table that [`apply`](Self::apply)
+            emigration / get_emigration: String as into, r _;
+            /// The columns of the spells table that [`fit`](Self::fit)
             /// takes.
             spells / get_spells: SpellColumns, r _;
             /// Columns read for the balance only, main effects. The columns
             /// the passes, the constraints and the score name are read
             /// whether or not they are named here.
-            covariates / get_covariates: Terms, r _;
+            covariates / get_covariates: Terms as into, r _;
         }
     }
 }
@@ -207,9 +207,9 @@ impl RiskSet {
     /// # Errors
     ///
     /// Those of [`data`](Self::data) and of [`match_cases`](super::match_cases).
-    pub fn apply(&self, persons: &Table<'_>, spells: &Table<'_>) -> Result<Matched, Error> {
+    pub fn fit(&self, persons: &Table<'_>, spells: &Table<'_>) -> Result<Matched, Error> {
         let cohort = self.data(persons, Some(spells))?;
-        self.apply_data(&cohort)
+        self.fit_data(&cohort)
     }
 
     /// Matches the cases of `persons`, with residence from the emigration
@@ -217,10 +217,10 @@ impl RiskSet {
     ///
     /// # Errors
     ///
-    /// As [`apply`](Self::apply).
-    pub fn apply_persons(&self, persons: &Table<'_>) -> Result<Matched, Error> {
+    /// As [`fit`](Self::fit).
+    pub fn fit_persons(&self, persons: &Table<'_>) -> Result<Matched, Error> {
         let cohort = self.data(persons, None)?;
-        self.apply_data(&cohort)
+        self.fit_data(&cohort)
     }
 
     /// Matches the cases of a cohort read before, by [`data`](Self::data)
@@ -229,7 +229,7 @@ impl RiskSet {
     /// # Errors
     ///
     /// Those of [`match_cases`](super::match_cases).
-    pub fn apply_data(&self, cohort: &RiskSetCohort) -> Result<Matched, Error> {
+    pub fn fit_data(&self, cohort: &RiskSetCohort) -> Result<Matched, Error> {
         let matched = super::match_cases(cohort, &self.options())?;
         Ok(matched.with_door(Arc::new(Door::RiskSet(self.clone()))))
     }
@@ -289,7 +289,7 @@ impl RiskSet {
             (None, Some(_), _) => {
                 return Err(Error::option(
                     "spells",
-                    "the spell columns are named but no spells table is given; use apply",
+                    "the spell columns are named but no spells table is given; use fit",
                 ));
             }
             (None, None, Some(name)) => Some(Residence::until_emigration(DateCol::unix_days(

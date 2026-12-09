@@ -67,7 +67,7 @@ impl ExclusionReason {
 /// # Errors
 ///
 /// The error of the first reason in the diagnostics that refuses the job.
-pub(crate) fn reject_invalid(outcome: MatchOutcome) -> Result<MatchOutcome, crate::Error> {
+pub(crate) fn reject_invalid(outcome: PassOutcome) -> Result<PassOutcome, crate::Error> {
     match outcome
         .diagnostics
         .exclusion_counts
@@ -356,7 +356,7 @@ impl MatchedPair {
 /// Matching summary statistics.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[non_exhaustive]
-pub struct MatchOutcome {
+pub struct PassOutcome {
     /// Selected case/control pairs.
     pub pairs: Vec<MatchedPair>,
     /// Number of unmatched eligible cases.
@@ -373,7 +373,7 @@ pub struct MatchOutcome {
     pub diagnostics: MatchDiagnostics,
 }
 
-impl MatchOutcome {
+impl PassOutcome {
     /// The outcome of pairs matched elsewhere, such as by R's `matchit()`, for
     /// the weights and balance statistics of this crate. `estimand` is the
     /// requested and the realised estimand. The counts are those of the
@@ -592,14 +592,14 @@ mod tests {
             MatchedPair::new(code("a"), code("y")),
             MatchedPair::new(code("b"), code("x")),
         ];
-        let outcome = MatchOutcome::from_pairs(pairs, Estimand::Atc);
+        let outcome = PassOutcome::from_pairs(pairs, Estimand::Atc);
         assert_eq!(outcome.matched_cases, 2);
         assert_eq!(outcome.used_controls, 2);
         assert_eq!(outcome.unmatched_cases, 0);
         assert_eq!(outcome.avg_controls_per_case, Some(1.5));
         assert_eq!(outcome.diagnostics.realized_estimand, Estimand::Atc);
         assert_eq!(outcome.diagnostics.pairs_selected, 3);
-        let empty = MatchOutcome::from_pairs(Vec::new(), Estimand::Att);
+        let empty = PassOutcome::from_pairs(Vec::new(), Estimand::Att);
         assert_eq!(empty.avg_controls_per_case, None);
     }
 
@@ -609,7 +609,7 @@ mod tests {
         assert_eq!(pair.case_id, code("a"));
         assert_eq!(pair.control_id, code("c"));
 
-        let outcome = MatchOutcome {
+        let outcome = PassOutcome {
             pairs: vec![pair],
             unmatched_cases: 1,
             used_controls: 1,

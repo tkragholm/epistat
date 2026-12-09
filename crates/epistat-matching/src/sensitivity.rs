@@ -58,7 +58,7 @@
 //! `mhLS`, the binomial tail and `uniroot` searches for the sensitivity
 //! values in `tests/effects/r_rosenbaum_methods.rs`.
 
-use crate::{Error, MatchKind, Matched, Role};
+use crate::{Error, MatchKind, Matched, MatchRole};
 #[cfg(test)]
 use std::collections::BTreeMap;
 
@@ -124,7 +124,7 @@ pub fn matched_sets_from(matched: &Matched, outcome: &[f64]) -> Result<Vec<Match
     if outcome.len() != matched.n_rows() {
         return Err(Error::length("outcome", matched.n_rows(), outcome.len()));
     }
-    let focal_treated = matches!(matched.focal_role(), Role::Treated | Role::Case);
+    let focal_treated = matches!(matched.focal_role(), MatchRole::Treated | MatchRole::Case);
     let groups: Vec<(usize, Vec<u32>, Vec<u32>)> = match matched.kind() {
         MatchKind::Pairs => matched
             .sets()

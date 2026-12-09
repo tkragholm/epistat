@@ -125,10 +125,10 @@
 //!    Softw. 2020;95(1):1-36.
 
 use crate::error::ORIGIN;
-use crate::{Error, Matched, Role};
+use crate::{Error, Matched, MatchRole};
 use core::fmt;
 use epistat_core::{
-    Acceptances, Coefficients, Covariance, Diagnostics, EffectScale, Estimand, Estimate, Glance,
+    Acceptances, Coefficients, Contrast, Covariance, Diagnostics, EffectScale, Estimand, Estimate, Glance,
     Refusal, Table, Tidy, VarianceKind,
 };
 use epistat_stats::sum::compensated;
@@ -436,7 +436,7 @@ impl MatchedSample {
             let table = matched.unit_table();
             (table.row, table.role, table.set, table.weight_normalized)
         };
-        let risk_set = matched.focal_role() == Role::Case;
+        let risk_set = matched.focal_role() == MatchRole::Case;
         let mut kept = Vec::with_capacity(rows.len());
         let mut treated = Vec::with_capacity(rows.len());
         let mut pair = Vec::with_capacity(rows.len());
@@ -446,7 +446,7 @@ impl MatchedSample {
                 continue;
             }
             let row = row as usize;
-            let is_treated = matches!(role, Role::Treated | Role::Case);
+            let is_treated = matches!(role, MatchRole::Treated | MatchRole::Case);
             if !risk_set && units.treated_flags()[row] != is_treated {
                 return Err(Error::DataMismatch {
                     reason: format!(
@@ -515,10 +515,9 @@ impl MatchedSample {
     }
 }
 
-/// An effect and its standard error.
+/// An effect and its standard error, the form Rubin's rules pool.
 #[derive(Debug, Clone, Copy, PartialEq)]
-#[non_exhaustive]
-pub struct Effect {
+pub(crate) struct Effect {
     /// The estimate.
     pub estimate: f64,
     /// The standard error by the delta method, `None` when the covariance is
@@ -535,6 +534,8 @@ pub struct EffectEstimates {
     pub(crate) level: Level,
     pub(crate) mean_treated: f64,
     pub(crate) mean_control: f64,
+    /// The two means with the difference and the risk ratio as estimates.
+    pub(crate) contrast: Contrast,
     pub(crate) difference: Effect,
     /// For a logistic model with a positive control mean.
     pub(crate) ratio: Option<Effect>,
@@ -557,20 +558,29 @@ pub struct EffectEstimates {
 }
 
 impl EffectEstimates {
+    /// The average prediction of the target with everyone treated
+    /// (`mean1`) and with everyone untreated (`mean0`), as points; their
+    /// difference with its Wald interval; and, for a logistic model with
+    /// both means positive, their ratio with the interval formed on the log
+    /// scale.
+    #[must_use]
+    pub const fn contrast(&self) -> &Contrast {
+        &self.contrast
+    }
+
     /// The difference of the average predictions with everyone treated and
     /// everyone untreated, $m_1 - m_0$, with its Wald interval.
     #[must_use]
-    pub fn difference(&self) -> Estimate {
-        wald(self.difference.estimate, self.difference.se, self.level)
+    pub const fn difference(&self) -> &Estimate {
+        &self.contrast.difference
     }
 
     /// The ratio of the average predictions, $m_1 / m_0$, for a logistic
     /// model with both means positive, with the interval formed on the log
     /// scale.
     #[must_use]
-    pub fn risk_ratio(&self) -> Option<Estimate> {
-        self.log_ratio
-            .map(|effect| wald_from_log(effect.estimate, effect.se, self.level))
+    pub const fn risk_ratio(&self) -> Option<&Estimate> {
+        self.contrast.ratio.as_ref()
     }
 
     /// The odds ratio of the average predictions,
@@ -888,15 +898,15 @@ fn means(sample: &MatchedSample, spec: &EffectSpec, beta: &[f64]) -> Result<Mean
 }
 
 /// A point estimate and its gradient in the coefficients.
-type Contrast = (f64, Vec<f64>);
+type Delta = (f64, Vec<f64>);
 
 /// The point estimates of the effect and their gradients in the coefficients.
 struct Contrasts {
-    difference: Contrast,
-    ratio: Option<Contrast>,
-    log_ratio: Option<Contrast>,
-    odds_ratio: Option<Contrast>,
-    log_odds_ratio: Option<Contrast>,
+    difference: Delta,
+    ratio: Option<Delta>,
+    log_ratio: Option<Delta>,
+    odds_ratio: Option<Delta>,
+    log_odds_ratio: Option<Delta>,
 }
 
 fn combine(a: &[f64], ka: f64, b: &[f64], kb: f64) -> Vec<f64> {
@@ -1058,15 +1068,24 @@ fn estimates(sample: &MatchedSample, spec: &EffectSpec) -> Result<EffectEstimate
                 .map(|name| format!("treated:{name}")),
         );
     }
+    let difference = effect(&c.difference);
+    let log_ratio = c.log_ratio.as_ref().map(effect);
+    let contrast = Contrast::new(
+        Estimate::point(m.m1),
+        Estimate::point(m.m0),
+        wald(difference.estimate, difference.se, spec.level),
+        log_ratio.map(|e| wald_from_log(e.estimate, e.se, spec.level)),
+    );
     Ok(EffectEstimates {
         model: spec.model,
         target: spec.target,
         level: spec.level,
         mean_treated: m.m1,
         mean_control: m.m0,
-        difference: effect(&c.difference),
+        contrast,
+        difference,
         ratio: c.ratio.as_ref().map(effect),
-        log_ratio: c.log_ratio.as_ref().map(effect),
+        log_ratio,
         odds_ratio: c.odds_ratio.as_ref().map(effect),
         log_odds_ratio: c.log_odds_ratio.as_ref().map(effect),
         names,
@@ -1218,7 +1237,7 @@ pub fn bootstrap(
         })
     };
     let optional =
-        |pick: fn(&Contrasts) -> Option<&Contrast>| -> Result<Option<BootstrapStatistic>, Error> {
+        |pick: fn(&Contrasts) -> Option<&Delta>| -> Result<Option<BootstrapStatistic>, Error> {
             let Some(estimate) = pick(&observed) else {
                 return Ok(None);
             };

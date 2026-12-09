@@ -9,10 +9,10 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use epistat_core::{
-    Acceptances, Column, Diagnostics, Estimand, FitError, FitPolicy, Level, Refusal, Role, Seed,
-    Table, Weights,
+    Acceptances, Column, Diagnostics, Estimand, Estimator, FitError, FitPolicy, Level, Refusal,
+    Role, Seed, Table, Weights,
 };
-use epistat_linalg::design::{Terms, Variable};
+use epistat_linalg::design::{Design, Intercept, Terms, Variable};
 
 use crate::effects::{
     Clustering, EffectEstimates, EffectSpec, MatchedSample, OutcomeModel, UnitData,
@@ -42,11 +42,11 @@ epistat_core::spec! {
     ///
     /// let treat = [true, true, true, false, false, false, false, false];
     /// let age = [30.0, 42.0, 25.0, 28.0, 33.0, 45.0, 22.0, 39.0];
-    /// let table = Table::builder().bool("treat", &treat[..]).f64("age", &age[..]).build()?;
+    /// let table = Table::builder().col("treat", &treat[..]).col("age", &age[..]).build()?;
     /// let matched = MatchGroups::new(Estimand::Att)
     ///     .treatment("treat")
-    ///     .covariates(Terms::new().numeric("age"))
-    ///     .apply(&table)?;
+    ///     .terms(Terms::new().numeric("age"))
+    ///     .fit(&table)?;
     /// assert_eq!(matched.n_sets(), 3);
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
@@ -65,7 +65,7 @@ epistat_core::spec! {
             distance / get_distance: Distance = Distance::default(), r "distance";
             /// Rules every matched pair must satisfy: exact keys and
             /// calipers on columns.
-            constraints / get_constraints: Vec<Constraint> = Vec::new(), r _;
+            constraints / get_constraints: Vec<Constraint> as list = Vec::new(), r _;
             /// The order of the ids, which sets the order cases are taken in
             /// where the method reads it.
             id_order / get_id_order: IdOrder = IdOrder::Natural, r _;
@@ -75,21 +75,22 @@ epistat_core::spec! {
         maybe {
             /// The column of the ids. Unset, the ids are the row numbers
             /// from 1.
-            id / get_id: String, r _;
+            id / get_id: String as into, r _;
             /// The column of the treatment: `Bool`, or numbers that are 0
             /// and 1.
-            treatment / get_treatment: String, r "formula";
-            /// The covariates, main effects only. Unset, every column but
-            /// the id, the treatment and the sampling weights; an integer
-            /// column must then be named with [`Terms::numeric`] or
-            /// [`Terms::factor`].
-            covariates / get_covariates: Terms, r "formula";
+            treatment / get_treatment: String as into, r "formula";
+            /// The covariates of the distance, main effects only, which the
+            /// propensity model fits under the default distance. Unset,
+            /// every column but the id, the treatment and the sampling
+            /// weights; an integer column must then be named with
+            /// [`Terms::numeric`] or [`Terms::factor`].
+            terms / get_terms: Terms as into, r "formula";
             /// Leave out the units outside the common support of the score.
             discard / get_discard: Discard, r "discard";
             /// The seed of the draws, required exactly when something draws.
             seed / get_seed: Seed, r _;
             /// The column of the sampling weights.
-            sampling_weights / get_sampling_weights: String, r "s.weights";
+            sampling_weights / get_sampling_weights: String as into, r "s.weights";
         }
     }
 }
@@ -99,14 +100,14 @@ impl MatchGroups {
     ///
     /// # Errors
     ///
-    /// Those of [`data`](Self::data) and of
-    /// [`treatment::match_groups`](crate::treatment::match_groups), and
-    /// [`Error::Refused`] for a propensity model whose non-convergence or
-    /// separation [`propensity_policy`](Self::propensity_policy) does not
-    /// accept.
-    pub fn apply(&self, table: &Table<'_>) -> Result<Matched, Error> {
+    /// [`FitError::Refused`] with the match inside for a propensity model
+    /// whose non-convergence or separation
+    /// [`propensity_policy`](Self::propensity_policy) does not accept;
+    /// [`FitError::Failed`] with the errors of [`data`](Self::data) and of
+    /// [`treatment::match_groups`](crate::treatment::match_groups).
+    pub fn fit(&self, table: &Table<'_>) -> Result<Matched, FitError<Matched, Error>> {
         let data = self.data(table)?;
-        self.apply_data(&data)
+        self.fit_data(&data)
     }
 
     /// Matches the groups of a view read before, by [`data`](Self::data)
@@ -114,21 +115,55 @@ impl MatchGroups {
     ///
     /// # Errors
     ///
-    /// As [`apply`](Self::apply), without the errors of reading the table.
-    pub fn apply_data(&self, data: &TreatmentData) -> Result<Matched, Error> {
+    /// As [`fit`](Self::fit), without the errors of reading the table.
+    pub fn fit_data(&self, data: &TreatmentData) -> Result<Matched, FitError<Matched, Error>> {
         let matched = crate::treatment::match_groups(data, &self.options(table_covariates(self)?))?;
+        let mut diagnostics =
+            Diagnostics::new(Acceptances::none().with_policy(self.propensity_policy));
         if let Some(propensity) = matched.propensity() {
-            let mut diagnostics =
-                Diagnostics::new(Acceptances::none().with_policy(self.propensity_policy))
-                    .with_convergence(propensity.converged, propensity.iterations);
+            diagnostics = diagnostics.with_convergence(propensity.converged, propensity.iterations);
             if !propensity.separated.is_empty() {
                 diagnostics = diagnostics.with_separation(propensity.separated.clone());
             }
-            if let Some(refusal) = Refusal::of(ORIGIN, &diagnostics) {
-                return Err(Error::Refused(refusal));
-            }
         }
-        Ok(matched.with_door(Arc::new(Door::Groups(self.clone()))))
+        let refusal = Refusal::of(ORIGIN, &diagnostics);
+        let matched = matched
+            .with_diagnostics(diagnostics)
+            .with_door(Arc::new(Door::Groups(self.clone())));
+        match refusal {
+            Some(refusal) => Err(FitError::refused(matched, refusal)),
+            None => Ok(matched),
+        }
+    }
+
+    /// The effect of the treatment on `outcome` after this match, as one
+    /// specification: it matches a table and fits the outcome model to the
+    /// table matched. As an [`Estimator`] it can be bootstrapped, the units
+    /// resampled and matched again, and pooled over imputed tables.
+    #[must_use]
+    pub fn effect(&self, outcome: MatchOutcome) -> MatchedEffect {
+        MatchedEffect {
+            groups: self.clone(),
+            outcome,
+        }
+    }
+
+    /// The table of a resample: each row repeated as often as `counts`
+    /// draws it, the id column left out, since a unit drawn twice would
+    /// repeat its id, and the units numbered by their row in the resample.
+    fn resample<'t>(&self, table: &Table<'t>, counts: &[u32]) -> Result<(Self, Table<'t>), Error> {
+        epistat_core::check::same_length("resample counts", table.n_rows(), counts.len())?;
+        let rows: Vec<usize> = counts
+            .iter()
+            .enumerate()
+            .flat_map(|(row, &count)| core::iter::repeat_n(row, count as usize))
+            .collect();
+        let mut resampled = table.select(&rows)?;
+        let mut spec = self.clone();
+        if let Some(id) = spec.id.take() {
+            resampled = resampled.without(&id);
+        }
+        Ok((spec, resampled))
     }
 
     /// The engine's options of the specification.
@@ -242,13 +277,13 @@ impl MatchGroups {
         roles: &[&str],
     ) -> Result<Vec<(String, ColumnKind)>, Error> {
         let mut uses = Uses::default();
-        if let Some(terms) = &self.covariates {
+        if let Some(terms) = &self.terms {
             uses.terms(terms)?;
         }
         for (name, kind) in option_columns(self) {
             uses.declare(&name, kind)?;
         }
-        if self.covariates.is_some() {
+        if self.terms.is_some() {
             uses.read(table)
         } else {
             uses.check(table)?;
@@ -265,6 +300,27 @@ impl MatchGroups {
     }
 }
 
+impl Estimator for MatchGroups {
+    type Fit = Matched;
+    type Error = Error;
+
+    fn fit(&self, data: &Table<'_>) -> Result<Matched, FitError<Matched, Error>> {
+        Self::fit(self, data)
+    }
+
+    /// The match of a resample: each row repeated as often as `counts`
+    /// draws it and matched again, the units numbered by their row in the
+    /// resample, since a unit drawn twice would repeat its id.
+    fn fit_resampled(
+        &self,
+        data: &Table<'_>,
+        counts: &[u32],
+    ) -> Result<Matched, FitError<Matched, Error>> {
+        let (spec, resampled) = self.resample(data, counts)?;
+        spec.fit(&resampled)
+    }
+}
+
 /// The columns a specification reads, each with the kind its uses ask for;
 /// `None` for uses that read either numbers or labels.
 #[derive(Default)]
@@ -275,7 +331,7 @@ impl Uses {
     pub(crate) fn declare(&mut self, name: &str, kind: Option<ColumnKind>) -> Result<(), Error> {
         match self.0.get(name) {
             Some(Some(before)) if kind.is_some_and(|kind| kind != *before) => Err(Error::option(
-                "covariates",
+                "terms",
                 format!("{name} is read both as {before:?} and as {kind:?}; use it one way"),
             )),
             Some(Some(_)) => Ok(()),
@@ -340,7 +396,7 @@ impl Uses {
 
 /// The engine's covariates of the specification.
 fn table_covariates(spec: &MatchGroups) -> Result<Covariates, Error> {
-    let Some(terms) = &spec.covariates else {
+    let Some(terms) = &spec.terms else {
         return Ok(Covariates::All);
     };
     let mut names = Vec::with_capacity(terms.len());
@@ -356,7 +412,7 @@ fn table_covariates(spec: &MatchGroups) -> Result<Covariates, Error> {
 
 pub(crate) fn unsupported_term() -> Error {
     Error::option(
-        "covariates",
+        "terms",
         "matching reads main effects only; name the columns without interactions or splines",
     )
 }
@@ -537,19 +593,20 @@ impl DoorData {
 
 epistat_core::spec! {
     /// The outcome of an effect estimate after matching: its column and
-    /// model, the covariates of the model, and the variance.
+    /// model, the terms the model adjusts for, and the variance.
     #[derive(Clone, Debug, PartialEq)]
-    pub struct Outcome {
+    pub struct MatchOutcome {
         required {
             /// The outcome model: linear, or logistic for an outcome in
             /// `[0, 1]`.
             model / get_model: OutcomeModel, r _;
             /// The column of the outcome.
-            column / get_column: String, r _;
+            column / get_column: String as into, r _;
         }
         optional {
-            /// The numeric columns the model adjusts for.
-            covariates / get_covariates: Vec<String> = Vec::new(), r "variables";
+            /// The covariates the model adjusts for, main effects coded as
+            /// in any model (factors against their reference level).
+            terms / get_terms: Terms as into = Terms::new(), r "variables";
             /// Whether the model has the products of the treatment and the
             /// covariates.
             interactions / get_interactions: bool = false, r _;
@@ -563,18 +620,68 @@ epistat_core::spec! {
     }
 }
 
-impl Outcome {
+impl MatchOutcome {
     /// A linear model of the outcome in `column`.
     #[must_use]
     pub fn linear(column: impl Into<String>) -> Self {
-        Self::new(OutcomeModel::Linear, column.into())
+        Self::new(OutcomeModel::Linear, column)
     }
 
     /// A logistic model of the outcome in `column`, whose values lie in
     /// `[0, 1]`.
     #[must_use]
     pub fn logistic(column: impl Into<String>) -> Self {
-        Self::new(OutcomeModel::Logistic, column.into())
+        Self::new(OutcomeModel::Logistic, column)
+    }
+
+    /// The effect specification of the engine.
+    fn effect_spec(&self, target: Estimand) -> EffectSpec {
+        let mut spec = EffectSpec::new(self.model, target);
+        spec.interactions = self.interactions;
+        spec.clustering = self.clustering;
+        spec.policy = self.policy;
+        spec.level = self.level;
+        spec
+    }
+
+    /// The matched sample of `matched` in `table`, the table matched.
+    fn sample(&self, matched: &Matched, table: &Table<'_>) -> Result<MatchedSample, Error> {
+        let door = matched.door().ok_or_else(|| Error::DataMismatch {
+            reason: "the match was run on a view; estimate its effect with \
+                     effects::estimate_effects"
+                .to_string(),
+        })?;
+        let data = door.data(table)?;
+        if matched.data_key() != Some(data.key()) {
+            return Err(Error::DataMismatch {
+                reason: "the table is not the one matched".to_string(),
+            });
+        }
+        let n = u32::try_from(data.len()).map_err(|_| Error::TooManyUnits)?;
+        let outcome = Role::new("outcome", &self.column)
+            .numeric(table)?
+            .into_values();
+        let mut units = UnitData::new((0..n).collect(), data.treated(), outcome)?;
+        if !self.terms.is_empty() {
+            let design = Design::build(&self.terms, table, Intercept::Absorbed)
+                .map_err(|e| Error::option("terms", e.to_string()))?;
+            let x = design.x();
+            for (j, name) in design.coding().names().iter().enumerate() {
+                let values: Vec<f64> = (0..x.nrows()).map(|i| x[(i, j)]).collect();
+                units = units.with_covariate(name.clone(), values)?;
+            }
+        }
+        MatchedSample::from_matched(matched, &units)
+    }
+
+    /// The effect in `table` of the match `matched` run on it.
+    fn fit_matched(
+        &self,
+        matched: &Matched,
+        table: &Table<'_>,
+    ) -> Result<EffectEstimates, FitError<EffectEstimates, Error>> {
+        let sample = self.sample(matched, table).map_err(FitError::Failed)?;
+        estimate_effects(&sample, &self.effect_spec(matched.estimand().requested))
     }
 }
 
@@ -583,7 +690,7 @@ impl Outcome {
 #[derive(Clone, Debug)]
 pub struct EffectFit<'m> {
     matched: &'m Matched,
-    outcome: Outcome,
+    outcome: MatchOutcome,
 }
 
 impl EffectFit<'_> {
@@ -594,55 +701,99 @@ impl EffectFit<'_> {
     ///
     /// [`FitError::Refused`] with the estimates inside for an outcome model
     /// that did not converge or whose outcome the covariates separate,
-    /// unless the outcome's [`policy`](Outcome::policy) accepts it.
+    /// unless the outcome's [`policy`](MatchOutcome::policy) accepts it.
     /// [`FitError::Failed`] with [`Error::DataMismatch`] for a match not run
     /// on a table, or a table other than the one matched; [`Error::Input`]
     /// for an outcome or covariate column the table does not have, of
-    /// another kind or with a null; and the other errors of
-    /// [`estimate_effects`].
+    /// another kind or with a null; [`Error::Option`] for terms whose
+    /// design cannot be built; and the other errors of [`estimate_effects`].
     pub fn fit(
         &self,
         table: &Table<'_>,
     ) -> Result<EffectEstimates, FitError<EffectEstimates, Error>> {
-        let sample = self.sample(table).map_err(FitError::Failed)?;
-        let mut spec = EffectSpec::new(self.outcome.model, self.matched.estimand().requested);
-        spec.interactions = self.outcome.interactions;
-        spec.clustering = self.outcome.clustering;
-        spec.policy = self.outcome.policy;
-        spec.level = self.outcome.level;
-        estimate_effects(&sample, &spec)
+        self.outcome.fit_matched(self.matched, table)
+    }
+}
+
+/// Matching followed by the effect on an outcome, as one specification:
+/// [`MatchGroups::effect`] makes it. Its [`fit`](Self::fit) matches the
+/// table and fits the outcome model to the table matched, so the effect
+/// can be bootstrapped with the units resampled and matched again, and
+/// pooled over imputed tables.
+#[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(deny_unknown_fields))]
+pub struct MatchedEffect {
+    groups: MatchGroups,
+    outcome: MatchOutcome,
+}
+
+impl MatchedEffect {
+    /// The matching specification.
+    #[must_use]
+    pub const fn groups(&self) -> &MatchGroups {
+        &self.groups
     }
 
-    /// The matched sample of `table`.
-    fn sample(&self, table: &Table<'_>) -> Result<MatchedSample, Error> {
-        let door = self.matched.door().ok_or_else(|| Error::DataMismatch {
-            reason: "the match was run on a view; estimate its effect with \
-                     effects::estimate_effects"
-                .to_string(),
-        })?;
-        let data = door.data(table)?;
-        if self.matched.data_key() != Some(data.key()) {
-            return Err(Error::DataMismatch {
-                reason: "the table is not the one matched".to_string(),
-            });
-        }
-        let n = u32::try_from(data.len()).map_err(|_| Error::TooManyUnits)?;
-        let outcome = Role::new("outcome", &self.outcome.column)
-            .numeric(table)?
-            .into_values();
-        let mut units = UnitData::new((0..n).collect(), data.treated(), outcome)?;
-        for name in &self.outcome.covariates {
-            let values = Role::new("covariate", name).numeric(table)?.into_values();
-            units = units.with_covariate(name.clone(), values)?;
-        }
-        MatchedSample::from_matched(self.matched, &units)
+    /// The outcome specification.
+    #[must_use]
+    pub const fn outcome(&self) -> &MatchOutcome {
+        &self.outcome
+    }
+
+    /// Matches `table` and fits the outcome model to it.
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Failed`] with the errors of [`MatchGroups::fit`],
+    /// including its refusal of the propensity model, and those of
+    /// [`EffectFit::fit`]; [`FitError::Refused`] with the estimates for an
+    /// outcome model the outcome's policy does not accept.
+    pub fn fit(&self, table: &Table<'_>) -> Result<EffectEstimates, FitError<EffectEstimates, Error>> {
+        let matched = self.groups.fit(table).map_err(|e| FitError::Failed(e.into_error()))?;
+        self.outcome.fit_matched(&matched, table)
+    }
+}
+
+impl Estimator for MatchedEffect {
+    type Fit = EffectEstimates;
+    type Error = Error;
+
+    fn fit(&self, data: &Table<'_>) -> Result<EffectEstimates, FitError<EffectEstimates, Error>> {
+        Self::fit(self, data)
+    }
+
+    /// The effect in a resample: each row repeated as often as `counts`
+    /// draws it, matched again with the units numbered by their row in the
+    /// resample, and the outcome model fitted to it.
+    fn fit_resampled(
+        &self,
+        data: &Table<'_>,
+        counts: &[u32],
+    ) -> Result<EffectEstimates, FitError<EffectEstimates, Error>> {
+        let (groups, resampled) = self.groups.resample(data, counts)?;
+        let matched = groups
+            .fit(&resampled)
+            .map_err(|e| FitError::Failed(e.into_error()))?;
+        self.outcome.fit_matched(&matched, &resampled)
     }
 }
 
 impl Matched {
     /// The balance of the covariates in `table`, the table this match was
-    /// run on by [`MatchGroups::apply`] or the person table of
-    /// [`RiskSet::apply`], before and after matching.
+    /// run on by [`MatchGroups::fit`] or the person table of
+    /// [`RiskSet::fit`], before and after matching, with the default
+    /// options of `summary.matchit()`;
+    /// [`balance_with`](Self::balance_with) takes others.
+    ///
+    /// # Errors
+    ///
+    /// As [`balance_with`](Self::balance_with).
+    pub fn balance(&self, table: &Table<'_>) -> Result<Balance, Error> {
+        self.balance_with(table, &BalanceOptions::default())
+    }
+
+    /// The balance of the covariates in `table` with `options`.
     ///
     /// # Errors
     ///
@@ -650,7 +801,7 @@ impl Matched {
     /// other than the one matched; those of reading the table as
     /// [`MatchGroups::data`] or [`RiskSet::data`] does; and those of
     /// [`balance_data`](Self::balance_data).
-    pub fn balance(&self, table: &Table<'_>, options: &BalanceOptions) -> Result<Balance, Error> {
+    pub fn balance_with(&self, table: &Table<'_>, options: &BalanceOptions) -> Result<Balance, Error> {
         let door = self.door().ok_or_else(|| Error::DataMismatch {
             reason: "the match was run on a view; balance it with balance_data".to_string(),
         })?;
@@ -663,7 +814,7 @@ impl Matched {
     /// The effect of the treatment on `outcome`, fitted to the table matched
     /// by [`EffectFit::fit`].
     #[must_use]
-    pub const fn effect(&self, outcome: Outcome) -> EffectFit<'_> {
+    pub const fn effect(&self, outcome: MatchOutcome) -> EffectFit<'_> {
         EffectFit {
             matched: self,
             outcome,

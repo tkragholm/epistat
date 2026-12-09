@@ -2,7 +2,7 @@ use crate::Error;
 #[cfg(test)]
 use crate::matching::MatchingRecord;
 use crate::matching::UnitWeightSet;
-use crate::types::{Estimand, MatchOutcome, MatchedPair};
+use crate::types::{Estimand, PassOutcome, MatchedPair};
 use std::collections::{HashMap, HashSet};
 
 /// The weights a balance summary is computed on.
@@ -130,7 +130,7 @@ impl BalanceWeights {
     ///
     /// [`Error::UnsupportedEstimand`] when the realised estimand is not one a
     /// matcher targets.
-    pub fn from_outcome(outcome: &MatchOutcome) -> Result<Self, Error> {
+    pub fn from_outcome(outcome: &PassOutcome) -> Result<Self, Error> {
         let estimand = outcome.diagnostics.realized_estimand;
         let method = crate::MatchWeightMethod::for_estimand(estimand)?;
         let standardiser = match estimand {

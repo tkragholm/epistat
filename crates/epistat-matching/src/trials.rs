@@ -84,7 +84,7 @@ use crate::matching::job::TransitionMode;
 use crate::matching::{CovariateRecord, MatchJob, MatchingRecord, RandomSelection};
 use crate::role_transition::IdRanks;
 use crate::types::{CovariateRef, CovariateValue};
-use crate::types::{MatchOutcome, RoleTransitionRecord};
+use crate::types::{PassOutcome, RoleTransitionRecord};
 use epistat_core::Day;
 use epistat_core::Seed;
 use epistat_core::{InputError, Panel, check};
@@ -365,7 +365,7 @@ pub struct TrialResult {
     /// How many of them initiate treatment.
     pub n_initiators: usize,
     /// The pairs and diagnostics of the risk-set matching.
-    pub outcome: MatchOutcome,
+    pub outcome: PassOutcome,
     /// The people with a set, each once, in the order of the pairs.
     pub members: Vec<TrialMember>,
 }
@@ -970,7 +970,7 @@ pub fn match_trials<'a, R, F>(
 ) -> Result<TrialOutcome, Error>
 where
     R: MatchingRecord + Sync,
-    F: Fn(&TrialPool<'_, &'a R>) -> Result<MatchOutcome, Error> + Sync,
+    F: Fn(&TrialPool<'_, &'a R>) -> Result<PassOutcome, Error> + Sync,
 {
     if !panel.dated {
         return Err(Error::option(
@@ -1022,7 +1022,7 @@ fn in_order<R, F>(
 ) -> Result<Vec<TrialResult>, Error>
 where
     R: MatchingRecord,
-    F: Fn(&TrialPool<'_, R>) -> Result<MatchOutcome, Error>,
+    F: Fn(&TrialPool<'_, R>) -> Result<PassOutcome, Error>,
 {
     let context = TrialContext::new(panel, plan, options, matching, panel_order);
     let once = options.control_reuse == ControlReuse::OncePerRun;
@@ -1108,7 +1108,7 @@ impl<'a, R: MatchingRecord> TrialContext<'a, R> {
         run: &F,
     ) -> Option<Result<RunTrial, Error>>
     where
-        F: Fn(&TrialPool<'_, R>) -> Result<MatchOutcome, Error>,
+        F: Fn(&TrialPool<'_, R>) -> Result<PassOutcome, Error>,
     {
         let (panel, options) = (self.panel, self.options);
         let pool: Vec<&Enrolment> = enrolments
@@ -1475,7 +1475,7 @@ mod tests {
         pool: &TrialPool<'_, R>,
         ordered: bool,
         ratio: usize,
-    ) -> MatchOutcome {
+    ) -> PassOutcome {
         let seed = trial_seed(Seed(3), pool.period());
         let job = if ordered {
             pool.job(seed)

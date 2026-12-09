@@ -1034,7 +1034,7 @@ mod tests {
     use crate::matching::{DeterministicSelection, MatchJob, RandomSelection, Rounds};
     use crate::role_transition::{AtRiskSpan, RiskSetPolicy};
     use crate::types::{
-        AgeLimitYears, BaseRecord, BirthDateWindowDays, MatchOutcome, MatchRatio,
+        AgeLimitYears, BaseRecord, BirthDateWindowDays, PassOutcome, MatchRatio,
         RoleTransitionRecord,
     };
     use epistat_core::Seed;
@@ -1152,7 +1152,7 @@ mod tests {
         setup: Setup,
         seed: u64,
         policy: P,
-    ) -> MatchOutcome {
+    ) -> PassOutcome {
         let keys = ["sex", "region"];
         let job = MatchJob::new_transition(cohort, Seed(seed))
             .with_ratio(MatchRatio::new(setup.ratio).expect("ratio"))
@@ -1354,7 +1354,7 @@ mod tests {
         window: i32,
         order: usize,
         replace: bool,
-    ) -> MatchOutcome {
+    ) -> PassOutcome {
         use crate::constraints::{CaliperMissing, caliper_on_field};
         let missing = if order == 1 {
             CaliperMissing::MatchMissing

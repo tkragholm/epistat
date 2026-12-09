@@ -45,10 +45,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let sex = ["f", "m", "f", "m", "f", "m", "m", "f", "f", "m", "f", "m"];
     let y = [3.0, 4.5, 2.0, 5.0, 2.5, 3.5, 4.0, 1.5, 3.0, 6.0, 2.5, 4.5];
     let table = Table::builder()
-        .bool("treat", &treat[..])
-        .f64("age", &age[..])
-        .text("sex", &sex[..])
-        .f64("y", &y[..])
+        .col("treat", &treat[..])
+        .col("age", &age[..])
+        .col("sex", &sex[..])
+        .col("y", &y[..])
         .build()?;
 
     // matchit(treat ~ age + sex, data): 1:1 nearest neighbour on a logistic
@@ -104,16 +104,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .collect();
     let region = vec!["R1"; 14];
     let persons = Table::builder()
-        .text("id", &ids)
+        .col("id", &ids)
         .unix_days("birth", &birth[..])
         .unix_days("diagnosis", &diagnosis[..])
-        .text("sex", &sex)
-        .text("municipality", &municipality)
-        .text("region", &region)
+        .col("sex", &sex)
+        .col("municipality", &municipality)
+        .col("region", &region)
         .build()?;
     // p13 lived in the country from day 14_700, the first day of the spell.
     let spells = Table::builder()
-        .text("id", &["p13"])
+        .col("id", &["p13"])
         .unix_days("from", &[Some(14_700_i64)][..])
         .unix_days("to", &[None::<i64>][..])
         .build()?;

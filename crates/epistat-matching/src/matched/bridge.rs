@@ -1,4 +1,4 @@
-//! Bridges between [`Matched`] and the engine's [`MatchOutcome`] and weight
+//! Bridges between [`Matched`] and the engine's [`PassOutcome`] and weight
 //! tables, so that code built on `MatchJob` can move to the door one call at
 //! a time.
 
@@ -9,10 +9,10 @@ use std::sync::OnceLock;
 
 use epistat_core::Estimand;
 
-use super::{EstimandReport, Matched, MatchedParts, PassSummary, Role, Unmatched, UnmatchedUnit};
+use super::{EstimandReport, Matched, MatchedParts, PassSummary, MatchRole, Unmatched, UnmatchedUnit};
 use crate::Error;
 use crate::matching::{PairWeightRow, PairWeightTable, UnitRole, UnitWeightRow, UnitWeightTable};
-use crate::types::{MatchOutcome, MatchedPair};
+use crate::types::{PassOutcome, MatchedPair};
 
 /// The codes of `labels`, each the position of its text among the texts in
 /// text order, as the code of each row and the row of each code.
@@ -68,7 +68,7 @@ impl Matched {
     /// ```
     /// use epistat_matching::Day;
     /// use epistat_matching::{
-    ///     BaseRecord, MatchJob, MatchRatio, Matched, Role, RoleTransitionRecord, Seed,
+    ///     BaseRecord, MatchJob, MatchRatio, Matched, MatchRole, RoleTransitionRecord, Seed,
     /// };
     ///
     /// let day = |d| Day::from_civil(2010, 1, d).unwrap();
@@ -86,7 +86,7 @@ impl Matched {
     /// let matched = Matched::from_outcome(&outcome, &ids)?;
     /// assert_eq!(matched.n_sets(), 1);
     /// assert_eq!(matched.unit_table().weight, [1.0, 0.5, 0.5]);
-    /// assert_eq!(matched.effective_sample_size(Role::Control), Some(2.0));
+    /// assert_eq!(matched.effective_sample_size(MatchRole::Control), Some(2.0));
     /// # Ok::<(), epistat_matching::Error>(())
     /// ```
     ///
@@ -94,7 +94,7 @@ impl Matched {
     ///
     /// As [`Self::from_outcomes`].
     pub fn from_outcome<L: Ord + Display>(
-        outcome: &MatchOutcome,
+        outcome: &PassOutcome,
         labels: &[L],
     ) -> Result<Self, Error> {
         Self::from_outcomes(&[("all", outcome)], labels)
@@ -138,7 +138,7 @@ impl Matched {
     /// controls of the other, or a case of a pair may not be a case of the
     /// risk-set cohort.
     pub fn from_outcome_on(
-        outcome: &MatchOutcome,
+        outcome: &PassOutcome,
         data: &impl crate::BalanceInput,
     ) -> Result<Self, Error> {
         let parts = crate::balance::view_parts(data);
@@ -176,9 +176,9 @@ impl Matched {
                 }
             }
             let (focal, other) = if focal_treated {
-                (Role::Treated, Role::Control)
+                (MatchRole::Treated, MatchRole::Control)
             } else {
-                (Role::Control, Role::Treated)
+                (MatchRole::Control, MatchRole::Treated)
             };
             matched.focal_role = focal;
             matched.other_role = other;
@@ -221,7 +221,7 @@ impl Matched {
     /// [`Error::UnknownCase`] or [`Error::UnknownControl`] for an id of a
     /// pair, or of a trimmed case, that is not a label.
     pub fn from_outcomes<L: Ord + Display>(
-        passes: &[(&str, &MatchOutcome)],
+        passes: &[(&str, &PassOutcome)],
         labels: &[L],
     ) -> Result<Self, Error> {
         let n_rows = labels.len();
@@ -286,7 +286,7 @@ impl Matched {
             .filter_map(|row| {
                 discarded[row as usize].map(|pass| UnmatchedUnit {
                     row,
-                    role: Role::Case,
+                    role: MatchRole::Case,
                     reason: Unmatched::Discarded,
                     pass: Some(pass),
                 })
@@ -305,8 +305,8 @@ impl Matched {
         Ok(Self::from_parts(MatchedParts {
             n_rows,
             kind: super::MatchKind::Pairs,
-            focal_role: Role::Case,
-            other_role: Role::Control,
+            focal_role: MatchRole::Case,
+            other_role: MatchRole::Control,
             n_focal,
             n_other: n_rows,
             estimand: None,
@@ -343,7 +343,7 @@ impl Matched {
         &self,
         pass: usize,
         labels: &[L],
-    ) -> Result<Option<MatchOutcome>, Error> {
+    ) -> Result<Option<PassOutcome>, Error> {
         let Some(Some(outcome)) = self.engine.get(pass) else {
             return Ok(None);
         };

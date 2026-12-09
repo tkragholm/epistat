@@ -130,7 +130,7 @@ use super::optimal::{
 use super::records::MatchingRecord;
 use crate::Error;
 use crate::constraints::ConstraintGroup;
-use crate::types::MatchOutcome;
+use crate::types::PassOutcome;
 use epistat_optim::Error as OptimError;
 use epistat_optim::min_cost_flow::{Basis, FlowSolution, MinCostFlow};
 use rayon::prelude::*;
@@ -229,7 +229,7 @@ impl BalanceLevel {
 #[non_exhaustive]
 pub struct FineBalanceOutcome {
     /// The pairs and their diagnostics.
-    pub outcome: MatchOutcome,
+    pub outcome: PassOutcome,
     /// The balance of each level, in the order of the levels.
     pub levels: Vec<BalanceLevel>,
 }

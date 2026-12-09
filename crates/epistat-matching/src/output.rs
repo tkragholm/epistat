@@ -86,7 +86,7 @@ mod tests {
         .expect("valid units")
     }
 
-    fn outcome() -> MatchOutcome {
+    fn outcome() -> PassOutcome {
         // a1 got c3 then c1, a2 got c2, a3 got nobody.
         test_outcome(
             vec![
@@ -367,7 +367,7 @@ mod tests {
         use super::*;
 
         pub fn get_matches_by_maps(
-            outcome: &MatchOutcome,
+            outcome: &PassOutcome,
             units: &Units,
             include_unmatched: bool,
         ) -> Result<LongMatches, Error> {
@@ -454,7 +454,7 @@ mod tests {
         }
 
         pub fn match_data_by_maps(
-            outcome: &MatchOutcome,
+            outcome: &PassOutcome,
             units: &Units,
             options: MatchDataOptions,
         ) -> Result<MatchData, Error> {

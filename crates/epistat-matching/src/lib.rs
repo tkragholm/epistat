@@ -38,10 +38,10 @@
 //! let sex = ["f", "m", "f", "m", "f", "m", "m", "f", "f", "m", "f", "m"];
 //! let y = [3.0, 4.5, 2.0, 5.0, 2.5, 3.5, 4.0, 1.5, 3.0, 6.0, 2.5, 4.5];
 //! let table = Table::builder()
-//!     .bool("treat", &treat[..])
-//!     .f64("age", &age[..])
-//!     .text("sex", &sex[..])
-//!     .f64("y", &y[..])
+//!     .col("treat", &treat[..])
+//!     .col("age", &age[..])
+//!     .col("sex", &sex[..])
+//!     .col("y", &y[..])
 //!     .build()?;
 //!
 //! // matchit(treat ~ age + sex, data): 1:1 nearest neighbour on a logistic
@@ -97,13 +97,13 @@
 //!     .collect();
 //! let region = vec!["R1"; 14];
 //! let persons = Table::builder()
-//!     .text("id", &ids)
+//!     .col("id", &ids)
 //!     .unix_days("birth", &birth[..])
 //!     .unix_days("diagnosis", &diagnosis[..])
 //!     .unix_days("emigration", &emigration[..])
-//!     .text("sex", &sex)
-//!     .text("municipality", &municipality)
-//!     .text("region", &region)
+//!     .col("sex", &sex)
+//!     .col("municipality", &municipality)
+//!     .col("region", &region)
 //!     .build()?;
 //!
 //! // Up to 4 controls of the same sex born within 30 days, in the case's
@@ -283,7 +283,7 @@ macro_rules! impl_with_distance_config {
 ///     delegate_matching_record!(base);
 /// }
 ///
-/// let birth = Day::from_civil(2010, 1, 1).unwrap();
+/// let birth = Day::civil(2010, 1, 1).unwrap();
 /// let mut base = BaseRecord::new(0, birth);
 /// base.strata.insert("sex".into(), "F".into());
 /// let person = Person { base, exposed: true };
@@ -422,7 +422,7 @@ mod balance;
 mod cohort;
 pub mod constraints;
 mod door;
-pub use door::{EffectFit, MatchGroups, Outcome};
+pub use door::{EffectFit, MatchGroups, MatchOutcome, MatchedEffect};
 pub use risk_set::RiskSet;
 pub mod effects;
 mod error;
@@ -458,7 +458,7 @@ pub use constraints::CaliperMissing;
 pub use epistat_core::Day;
 pub use matched::{
     EstimandReport, GroupSizes, LongTable, MatchKind, MatchMatrix, Matched, MatchedSet,
-    MethodReport, PairTable, PassSummary, Role, SampleSizes, Subclass, UnitTable, Unmatched,
+    MethodReport, PairTable, PassSummary, MatchRole, SampleSizes, Subclass, UnitTable, Unmatched,
     UnmatchedUnit,
 };
 pub use named_constraints::{Caliper, Constraint, OnMissing, Rule};
@@ -526,7 +526,7 @@ pub mod engine {
         CategoricalLevelBalance, CommonSupport, CommonSupportFailureReason, ConstraintReason,
         ControlIdx, CovariateRef, CovariateValue, DistanceCaliper, DistanceCaliperReason,
         EstimandDriftReason, ExclusionReason, InvalidCriteriaReason, MatchDiagnostics,
-        MatchOutcome, MatchRatio, MatchedPair, MatchingCriteria, NumericBalance,
+        PassOutcome, MatchRatio, MatchedPair, MatchingCriteria, NumericBalance,
         NumericBalanceTransform, RoleTransitionOptions, RoleTransitionRecord,
         SupplementalBalanceCovariates, TrimmedUnits, UniqueValueId, ValidatedMatchingCriteria,
     };
@@ -581,9 +581,8 @@ pub fn benchmark_eqq_distance_stats(
 }
 
 /// The names a first match needs: the table doors, the risk-set and
-/// treatment modules, the constraints, the seed, the result, balance and the
-/// estimand. [`Outcome`] and the unit [`Role`] are imported from the crate
-/// root, since other epistat preludes have names of their own for them.
+/// treatment modules, the constraints, the seed, the result, its unit roles,
+/// balance, the outcome of an effect and the estimand.
 ///
 /// ```
 /// use epistat_matching::prelude::*;
@@ -598,7 +597,8 @@ pub fn benchmark_eqq_distance_stats(
 pub mod prelude {
     pub use crate::{
         Balance, BalanceOptions, BinaryDifference, Caliper, CaliperMissing, Constraint, Day,
-        IdOrder, MatchGroups, Matched, RiskSet, Seed, Thresholds, Unmatched, risk_set, treatment,
+        IdOrder, MatchGroups, MatchOutcome, MatchRole, Matched, MatchedEffect, RiskSet, Seed,
+        Thresholds, Unmatched, risk_set, treatment,
     };
     pub use epistat_core::Estimand;
 }

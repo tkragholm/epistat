@@ -79,7 +79,7 @@ use crate::matching::{
     CovariateEncodingConfig, CovariateRecord, MatchingRecord, encode_covariates,
 };
 use crate::types::{
-    BalanceRecord, DistanceCaliper, MatchDiagnostics, MatchOutcome, MatchRatio, MatchedPair,
+    BalanceRecord, DistanceCaliper, MatchDiagnostics, PassOutcome, MatchRatio, MatchedPair,
 };
 use crate::{BalanceReport, BalanceReportOptions, DistanceConfig, MatchJob};
 use epistat_core::Estimand;
@@ -192,7 +192,7 @@ pub fn generalised_propensity_score<R: CovariateRecord>(
 }
 
 fn dummy_date() -> Day {
-    Day::from_civil(2000, 1, 1).expect("a valid date")
+    Day::civil(2000, 1, 1).expect("a valid date")
 }
 
 /// Matches each focal unit to the nearest other unit in its cluster by score,
@@ -337,7 +337,7 @@ pub struct GroupMatch {
     pub cluster: Vec<usize>,
     /// The pairs of the final cohort, focal unit first. The match is with
     /// replacement, so a control can be in several pairs.
-    pub outcome: MatchOutcome,
+    pub outcome: PassOutcome,
 }
 
 /// The result of a vector match.
@@ -570,7 +570,7 @@ pub fn vector_match<R: CovariateRecord>(
 }
 
 /// An outcome of with-replacement pairs of `focal_total` cases, 1:1.
-fn outcome_of(pairs: Vec<MatchedPair>, focal_total: usize) -> MatchOutcome {
+fn outcome_of(pairs: Vec<MatchedPair>, focal_total: usize) -> PassOutcome {
     let matched: HashSet<u32> = pairs
         .iter()
         .map(|pair: &MatchedPair| pair.case_id)
@@ -580,7 +580,7 @@ fn outcome_of(pairs: Vec<MatchedPair>, focal_total: usize) -> MatchOutcome {
         realized_estimand: Estimand::Att,
         ..MatchDiagnostics::default()
     };
-    MatchOutcome {
+    PassOutcome {
         unmatched_cases: focal_total.saturating_sub(matched_cases),
         used_controls: 0,
         matched_cases,

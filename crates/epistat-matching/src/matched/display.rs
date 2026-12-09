@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 use std::fmt;
 
-use super::{GroupSizes, MatchKind, Matched, Role, UnmatchedUnit};
+use super::{GroupSizes, MatchKind, Matched, MatchRole, UnmatchedUnit};
 
 impl Matched {
     /// The unmatched units that `keep` takes, counted by reason, most first,
@@ -74,11 +74,11 @@ impl Matched {
 }
 
 /// The role in the plural, as the tables head their columns.
-const fn plural(role: Role) -> &'static str {
+const fn plural(role: MatchRole) -> &'static str {
     match role {
-        Role::Treated => "treated",
-        Role::Control => "controls",
-        Role::Case => "cases",
+        MatchRole::Treated => "treated",
+        MatchRole::Control => "controls",
+        MatchRole::Case => "cases",
     }
 }
 
@@ -135,7 +135,7 @@ impl fmt::Display for Matched {
             writeln!(f, "{line}")?;
         }
         writeln!(f)?;
-        if self.focal_role == Role::Case {
+        if self.focal_role == MatchRole::Case {
             self.write_passes(f, roles)?;
         } else {
             let noun = match self.kind {

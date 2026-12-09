@@ -1,6 +1,6 @@
 //! Constructors for records, dates and outcomes that tests and examples use.
 
-use crate::types::{BaseRecord, MatchDiagnostics, MatchOutcome, MatchedPair};
+use crate::types::{BaseRecord, MatchDiagnostics, PassOutcome, MatchedPair};
 use epistat_core::Day;
 
 /// Helper for creating a `Day` in tests.
@@ -71,7 +71,7 @@ pub fn record(label: &str, birth_date: Day) -> BaseRecord {
     BaseRecord::new(code(label), birth_date)
 }
 
-/// Helper for creating a `MatchOutcome` in tests.
+/// Helper for creating a `PassOutcome` in tests.
 ///
 /// # Panics
 /// Panics if `pairs.len()` or `matched_cases` cannot be represented as `u32`.
@@ -80,8 +80,8 @@ pub fn test_outcome(
     pairs: Vec<MatchedPair>,
     matched_cases: usize,
     unmatched_cases: usize,
-) -> MatchOutcome {
-    MatchOutcome {
+) -> PassOutcome {
+    PassOutcome {
         avg_controls_per_case: (matched_cases != 0).then(|| {
             f64::from(u32::try_from(pairs.len()).expect("small test vector length"))
                 / f64::from(u32::try_from(matched_cases).expect("small matched case count"))

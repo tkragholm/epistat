@@ -13,7 +13,7 @@ use crate::matching::{
     GeneticFit, GeneticMatchOptions, GeneticProblem, GeneticSearch, LossRule, MatchingRecord,
     encode_covariates_pooled, match_cardinality,
 };
-use crate::types::{Estimand, MatchDiagnostics, MatchOutcome, MatchedPair, MatchingCriteria};
+use crate::types::{Estimand, MatchDiagnostics, PassOutcome, MatchedPair, MatchingCriteria};
 use epistat_core::{Seed, Solver};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
@@ -580,7 +580,7 @@ pub(super) fn run_genetic<R: MatchingRecord + CovariateRecord>(
     let matched: HashSet<usize> = rows.focal.iter().copied().collect();
     let used: HashSet<usize> = rows.control.iter().copied().collect();
     let unmatched = anchors.len() - matched.len();
-    let outcome = MatchOutcome {
+    let outcome = PassOutcome {
         unmatched_cases: unmatched,
         used_controls: if spec.replace { 0 } else { used.len() },
         matched_cases: matched.len(),

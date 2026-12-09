@@ -14,19 +14,19 @@ pub(crate) use tables::{field as csv_field, write_lines};
 use std::fmt;
 use std::sync::{Arc, OnceLock};
 
-use epistat_core::Seed;
+use epistat_core::{Acceptances, Diagnostics, Fitted, Glance, Seed, Table};
 use serde::{Deserialize, Serialize};
 
 use crate::matching::{GeneticOutcome, PropensityScoreEstimate, StratumReport, to_f64};
 use crate::types::{
-    ConstraintReason, Estimand, EstimandDriftReason, MatchDiagnostics, MatchOutcome,
+    ConstraintReason, Estimand, EstimandDriftReason, MatchDiagnostics, PassOutcome,
 };
 
 /// The role of a unit in a matched set.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum Role {
+pub enum MatchRole {
     /// A treated unit, in treatment-group matching.
     Treated,
     /// A control: an untreated unit, or a person at risk drawn for a case.
@@ -35,7 +35,7 @@ pub enum Role {
     Case,
 }
 
-impl Role {
+impl MatchRole {
     /// Whether the role is the focal side of a set under the ATT: the case
     /// or the treated. Under the ATC the untreated are focal;
     /// [`Matched::focal_role`] says which role is focal in a result.
@@ -55,7 +55,7 @@ impl Role {
     }
 }
 
-impl fmt::Display for Role {
+impl fmt::Display for MatchRole {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(self.as_str())
     }
@@ -163,7 +163,7 @@ pub struct UnmatchedUnit {
     /// The row.
     pub row: u32,
     /// Its role.
-    pub role: Role,
+    pub role: MatchRole,
     /// Why it is unmatched.
     pub reason: Unmatched,
     /// The last pass that tried it, from 0; `None` when no pass did.
@@ -356,14 +356,14 @@ pub struct GroupSizes {
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SampleSizes {
-    /// The focal role: [`Role::Case`], [`Role::Treated`], or
-    /// [`Role::Control`] under the ATC.
-    pub focal_role: Role,
+    /// The focal role: [`MatchRole::Case`], [`MatchRole::Treated`], or
+    /// [`MatchRole::Control`] under the ATC.
+    pub focal_role: MatchRole,
     /// The focal units.
     pub focal: GroupSizes,
-    /// The role of the other group: [`Role::Control`], or [`Role::Treated`]
+    /// The role of the other group: [`MatchRole::Control`], or [`MatchRole::Treated`]
     /// under the ATC.
-    pub other_role: Role,
+    pub other_role: MatchRole,
     /// The units of the other group. In risk-set matching every row is a
     /// comparator until its own index date, so `all` counts every row and
     /// `unmatched` those never drawn.
@@ -420,7 +420,7 @@ impl Membership {
 ///
 /// ```
 /// use epistat_matching::risk_set::{self, Options, Ratio};
-/// use epistat_matching::{DateCol, RiskSetCohort, Role, Seed};
+/// use epistat_matching::{DateCol, RiskSetCohort, MatchRole, Seed};
 ///
 /// let ids = ["a", "p1", "p2", "p3"];
 /// let birth = [0_i64, 1, 2, 3];
@@ -439,7 +439,7 @@ impl Membership {
 /// let units = matched.unit_table();
 /// assert_eq!(units.weight, [1.0, 0.5, 0.5]);
 /// assert_eq!(units.weight_normalized, [1.0, 1.0, 1.0]);
-/// assert_eq!(matched.effective_sample_size(Role::Control), Some(2.0));
+/// assert_eq!(matched.effective_sample_size(MatchRole::Control), Some(2.0));
 ///
 /// // One row per pair, with the case's index date.
 /// let pairs = matched.pair_table().expect("risk sets are pairs");
@@ -452,8 +452,8 @@ impl Membership {
 pub struct Matched {
     n_rows: usize,
     kind: MatchKind,
-    focal_role: Role,
-    other_role: Role,
+    focal_role: MatchRole,
+    other_role: MatchRole,
     n_focal: usize,
     n_other: usize,
     estimand: EstimandReport,
@@ -475,7 +475,7 @@ pub struct Matched {
     passes: Vec<PassSummary>,
     /// The engine's outcome of each pass without its pairs; `None` for a
     /// pass that did not run.
-    engine: Vec<Option<MatchOutcome>>,
+    engine: Vec<Option<PassOutcome>>,
     /// The score of each row, `matchit()`'s `distance`.
     distance: Option<Vec<f64>>,
     propensity: Option<Box<PropensityScoreEstimate>>,
@@ -493,6 +493,8 @@ pub struct Matched {
     /// The specification of a match run on a table, which reads the table
     /// again for balance and effects; `None` for a match run on a view.
     door: Option<Arc<crate::door::Door>>,
+    /// The concerns of the propensity model and the acceptances in force.
+    fit_diagnostics: Diagnostics,
     membership: OnceLock<[Membership; 2]>,
 }
 
@@ -509,8 +511,8 @@ pub(crate) struct DataKey {
 pub(crate) struct MatchedParts {
     pub n_rows: usize,
     pub kind: MatchKind,
-    pub focal_role: Role,
-    pub other_role: Role,
+    pub focal_role: MatchRole,
+    pub other_role: MatchRole,
     pub n_focal: usize,
     /// The units of the other group; every row in risk-set matching.
     pub n_other: usize,
@@ -527,7 +529,7 @@ pub(crate) struct MatchedParts {
     pub unmatched: Vec<UnmatchedUnit>,
     pub unlisted: usize,
     pub passes: Vec<PassSummary>,
-    pub engine: Vec<Option<MatchOutcome>>,
+    pub engine: Vec<Option<PassOutcome>>,
     pub distance: Option<Vec<f64>>,
     pub propensity: Option<Box<PropensityScoreEstimate>>,
     /// The subclasses, for [`MatchKind::Subclasses`],
@@ -549,7 +551,7 @@ pub(crate) struct MatchedParts {
 /// One unit of the unit table: its row, role, set, raw weight.
 pub(crate) struct UnitRow {
     pub row: u32,
-    pub role: Role,
+    pub role: MatchRole,
     pub set: Option<u32>,
     pub weight: f64,
 }
@@ -645,8 +647,15 @@ impl Matched {
             data_key: parts.data_key,
             score_subclasses: parts.score_subclasses,
             door: None,
+            fit_diagnostics: Diagnostics::new(Acceptances::none()),
             membership: OnceLock::new(),
         }
+    }
+
+    /// The result with `diagnostics` as its fit diagnostics.
+    pub(crate) fn with_diagnostics(mut self, diagnostics: Diagnostics) -> Self {
+        self.fit_diagnostics = diagnostics;
+        self
     }
 
     /// What the match made: pairs, subclasses or strata.
@@ -668,17 +677,17 @@ impl Matched {
         self.replacement
     }
 
-    /// The role of the focal units: [`Role::Case`], [`Role::Treated`], or
-    /// [`Role::Control`] when the untreated are focal, under the ATC.
+    /// The role of the focal units: [`MatchRole::Case`], [`MatchRole::Treated`], or
+    /// [`MatchRole::Control`] when the untreated are focal, under the ATC.
     #[must_use]
-    pub const fn focal_role(&self) -> Role {
+    pub const fn focal_role(&self) -> MatchRole {
         self.focal_role
     }
 
-    /// The role of the units matched to the focal ones: [`Role::Control`],
-    /// or [`Role::Treated`] under the ATC.
+    /// The role of the units matched to the focal ones: [`MatchRole::Control`],
+    /// or [`MatchRole::Treated`] under the ATC.
     #[must_use]
-    pub const fn other_role(&self) -> Role {
+    pub const fn other_role(&self) -> MatchRole {
         self.other_role
     }
 
@@ -886,7 +895,7 @@ impl Matched {
     /// one. In a result of subclasses or strata, the unit's subclass when
     /// `role` is its role.
     #[must_use]
-    pub fn sets_of(&self, row: u32, role: Role) -> &[u32] {
+    pub fn sets_of(&self, row: u32, role: MatchRole) -> &[u32] {
         if self.kind == MatchKind::Selection {
             return &[];
         }
@@ -960,7 +969,7 @@ impl Matched {
     /// estimand realised. `None` for a pass that did not run and for a
     /// method whose result is not an engine outcome of pairs.
     #[must_use]
-    pub fn diagnostics(&self, pass: usize) -> Option<&MatchDiagnostics> {
+    pub fn pass_diagnostics(&self, pass: usize) -> Option<&MatchDiagnostics> {
         self.engine
             .get(pass)
             .and_then(Option::as_ref)
@@ -1074,7 +1083,7 @@ impl Matched {
     /// as [`UnitTable`] lists them. `None` when no unit of the role is
     /// matched.
     #[must_use]
-    pub fn effective_sample_size(&self, role: Role) -> Option<f64> {
+    pub fn effective_sample_size(&self, role: MatchRole) -> Option<f64> {
         kish(
             self.unit_rows()
                 .into_iter()
@@ -1094,7 +1103,7 @@ impl Matched {
     #[must_use]
     pub fn sample_sizes(&self) -> SampleSizes {
         let units = self.unit_rows();
-        let ess = |role: Role| {
+        let ess = |role: MatchRole| {
             kish(
                 units
                     .iter()
@@ -1102,7 +1111,7 @@ impl Matched {
                     .map(|unit| unit.weight),
             )
         };
-        let matched = |role: Role| units.iter().filter(|unit| unit.role == role).count();
+        let matched = |role: MatchRole| units.iter().filter(|unit| unit.role == role).count();
         let discarded = self
             .unmatched
             .iter()
@@ -1201,7 +1210,7 @@ fn kish(weights: impl IntoIterator<Item = f64>) -> Option<f64> {
 /// weights of each role apart, with the mean over the positive weights
 /// summed in the order given. A role with no positive weight, or whose sum
 /// is not finite, is left as it is.
-pub(super) fn normalized(units: &[UnitRow], focal_role: Role) -> Vec<f64> {
+pub(super) fn normalized(units: &[UnitRow], focal_role: MatchRole) -> Vec<f64> {
     let mut weights: Vec<f64> = units.iter().map(|unit| unit.weight).collect();
     for focal in [true, false] {
         let positive: Vec<usize> = (0..units.len())
@@ -1217,4 +1226,27 @@ pub(super) fn normalized(units: &[UnitRow], focal_role: Role) -> Vec<f64> {
         }
     }
     weights
+}
+
+/// A match as a fit: the diagnostics of its propensity model, the units
+/// and those in a set, and the unit table.
+impl Fitted for Matched {
+    type Error = crate::Error;
+
+    /// The propensity model's convergence and separation with the
+    /// acceptances in force; nothing for a match without a fitted score.
+    fn diagnostics(&self) -> &Diagnostics {
+        &self.fit_diagnostics
+    }
+
+    /// The rows matched and those of them in a set, as `n` and `n_used`.
+    fn glance(&self) -> Glance {
+        let used = self.unit_rows().len();
+        Glance::new(self.n_rows, used)
+    }
+
+    /// The unit table, one row per unit in a set, as `match.data()`.
+    fn to_table(&self) -> Table<'static> {
+        self.unit_table().to_table()
+    }
 }

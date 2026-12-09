@@ -11,7 +11,7 @@ use crate::role_transition::{
 };
 use crate::types::reject_invalid;
 use crate::types::{
-    AgeLimitYears, BirthDateWindowDays, Estimand, MatchOutcome, MatchRatio, MatchingCriteria,
+    AgeLimitYears, BirthDateWindowDays, Estimand, PassOutcome, MatchRatio, MatchingCriteria,
     RoleTransitionOptions, matched_estimand,
 };
 use epistat_core::{Day, Seed};
@@ -95,7 +95,7 @@ type WithResidentConstraint<Mode, R, S, G, P> = MatchJob<
 /// let codes = Codes::from_labels(&ids)?;
 /// let person = |id: &str, sex: &str, day: i64| {
 ///     let code = codes.code_of(&id).expect("one of the ids");
-///     let mut record = BaseRecord::new(code, Day::from_civil(2010, 1, day).unwrap());
+///     let mut record = BaseRecord::new(code, Day::civil(2010, 1, day).unwrap());
 ///     record.strata.insert("sex".to_string(), sex.to_string());
 ///     record
 /// };
@@ -593,7 +593,7 @@ where
     /// negative or not finite, and the errors of invalid criteria or of
     /// common support that could not be set. A case that finds no control is
     /// not an error: it is counted in the outcome.
-    pub fn run(self) -> Result<MatchOutcome, Error>
+    pub fn run(self) -> Result<PassOutcome, Error>
     where
         S: SelectionStrategy<R> + Clone + Send + Sync,
         P: RiskSetPolicy<R> + Send + Sync,
@@ -677,7 +677,7 @@ where
     /// finite, and the errors of invalid criteria or of common support that
     /// could not be set. A case that finds no control is not an error: it is
     /// counted in the outcome.
-    pub fn run(self) -> Result<MatchOutcome, Error>
+    pub fn run(self) -> Result<PassOutcome, Error>
     where
         S: SelectionStrategy<R> + Clone + Send + Sync,
     {

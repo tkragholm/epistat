@@ -55,7 +55,7 @@ use super::exact::{SubclassedUnits, subclasses_of_strata, unit_at};
 use super::nearest::MatchOrder;
 use super::records::MatchingRecord;
 use crate::Error;
-use crate::types::{Estimand, MatchDiagnostics, MatchOutcome, MatchedPair};
+use crate::types::{Estimand, MatchDiagnostics, PassOutcome, MatchedPair};
 use epistat_core::Seed;
 use epistat_rng::Stream;
 use ordered_float::OrderedFloat;
@@ -528,7 +528,7 @@ pub fn cem_k2k_pairs<R: MatchingRecord>(
     order: MatchOrder,
     seed: Seed,
     estimand: Estimand,
-) -> Result<MatchOutcome, Error> {
+) -> Result<PassOutcome, Error> {
     if matches!(order, MatchOrder::Largest | MatchOrder::Smallest) {
         return Err(Error::CemOrder);
     }

@@ -905,9 +905,6 @@ pub enum Error {
     /// the others.
     #[error("a coefficient of the model is aliased with the others")]
     Aliased,
-    /// `fit.not_converged`: an outcome model did not converge.
-    #[error("the model did not converge")]
-    NotConverged,
     /// `fit.numerical`: a bootstrap replicate could not be fitted.
     #[error("replicate {index} could not be fitted: {reason}")]
     Replicate {
@@ -1129,7 +1126,6 @@ impl Classify for Error {
             Self::Infeasible { .. } | Self::InfeasibleBalance { .. } => Concept::Infeasible,
             Self::NoSolutionInTime { .. } => Concept::LimitReached,
             Self::Separated => Concept::Separation,
-            Self::NotConverged => Concept::NotConverged,
         }
     }
 

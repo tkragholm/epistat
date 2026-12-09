@@ -103,7 +103,7 @@ use crate::constraints::{
 use crate::kdtree::{Euclidean, KdTree, worth_a_tree};
 use crate::types::{
     ConstraintReason, ControlIdx, Estimand, ExclusionReason, InvalidCriteriaReason,
-    MatchDiagnostics, MatchOutcome, MatchedPair, MatchingCriteria, UniqueValueId,
+    MatchDiagnostics, PassOutcome, MatchedPair, MatchingCriteria, UniqueValueId,
 };
 use epistat_core::Seed;
 use epistat_rng::Stream;
@@ -418,7 +418,7 @@ struct Plan<'a> {
     max_ratio: usize,
 }
 
-fn invalid(anchors: usize) -> MatchOutcome {
+fn invalid(anchors: usize) -> PassOutcome {
     refused_outcome(anchors, InvalidCriteriaReason::NearestOptions)
 }
 
@@ -1864,7 +1864,7 @@ pub(crate) fn match_nearest<R: MatchingRecord, G: ConstraintGroup<R> + ?Sized>(
     request: &NearestRequest<'_, R, G>,
     nearest: &NearestSelection,
     mut diagnostics: MatchDiagnostics,
-) -> MatchOutcome {
+) -> PassOutcome {
     let criteria = request.criteria;
     let date_default = DistanceConfig::date(criteria.typed_birth_date_caliper());
     let order_config = request.distance_config.unwrap_or(&date_default);

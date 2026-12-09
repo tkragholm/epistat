@@ -32,7 +32,7 @@
 //!    forward. Statistical Science 2010;25:1-21.
 
 use crate::Error;
-use crate::types::{Estimand, MatchOutcome, MatchedPair, matched_estimand};
+use crate::types::{Estimand, PassOutcome, MatchedPair, matched_estimand};
 use itertools::Itertools;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
@@ -331,7 +331,7 @@ impl UnitWeightSet {
     }
 }
 
-impl MatchOutcome {
+impl PassOutcome {
     /// The unit weights of the pairs by `method`.
     #[must_use]
     pub fn match_weights(&self, method: MatchWeightMethod) -> UnitWeightSet {
@@ -558,8 +558,8 @@ mod tests {
     use super::*;
     use crate::types::MatchDiagnostics;
 
-    fn outcome_with_pairs(pairs: Vec<MatchedPair>, realized_estimand: Estimand) -> MatchOutcome {
-        MatchOutcome {
+    fn outcome_with_pairs(pairs: Vec<MatchedPair>, realized_estimand: Estimand) -> PassOutcome {
+        PassOutcome {
             unmatched_cases: 0,
             used_controls: 0,
             matched_cases: 0,

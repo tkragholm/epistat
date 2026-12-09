@@ -10,7 +10,7 @@ use super::{
 };
 use crate::cohort::CohortRow;
 use crate::matched::{
-    DataKey, EstimandReport, MatchKind, Matched, MatchedParts, MethodReport, PassSummary, Role,
+    DataKey, EstimandReport, MatchKind, Matched, MatchedParts, MethodReport, PassSummary, MatchRole,
     Strata, Unmatched, UnmatchedUnit,
 };
 use crate::matching::{
@@ -22,7 +22,7 @@ use crate::spec::{
     CardinalityMatch, CemVariableSpec, DistanceSpec, SpecOutput, build_distance, propensity_config,
     run_spec,
 };
-use crate::types::{ConstraintReason, Estimand, MatchOutcome, TrimmedUnits};
+use crate::types::{ConstraintReason, Estimand, PassOutcome, TrimmedUnits};
 use crate::views::{ColumnKind, ExactMissing};
 use crate::{Error, SubclassedUnits, SubclassificationOutcome, TreatmentData};
 
@@ -313,9 +313,9 @@ pub(super) fn run(data: &TreatmentData, options: &Options) -> Result<Matched, Er
         EstimandReport::of(options.estimand, dropped)
     });
     let (focal_role, other_role) = if focal_treated {
-        (Role::Treated, Role::Control)
+        (MatchRole::Treated, MatchRole::Control)
     } else {
-        (Role::Control, Role::Treated)
+        (MatchRole::Control, MatchRole::Treated)
     };
     let header = header(options, &estimand, data.sampling_weights().is_some());
     let pass = PassSummary {
@@ -891,7 +891,7 @@ struct Built {
     /// The other group's units left out, which move the ATE.
     other_dropped: usize,
     estimand: Option<EstimandReport>,
-    engine: Option<MatchOutcome>,
+    engine: Option<PassOutcome>,
 }
 
 /// Pairs by id. A focal unit without a match gets the reason the
@@ -899,7 +899,7 @@ struct Built {
 /// fallback, `NotSelected` until the caller sets the reason.
 fn from_pairs(
     groups: &Groups<'_>,
-    outcome: &MatchOutcome,
+    outcome: &PassOutcome,
     classifier: &Classifier<'_>,
     fallback: Option<&Unmatched>,
 ) -> Result<Built, Error> {

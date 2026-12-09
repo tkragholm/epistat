@@ -30,7 +30,7 @@ use serde::{Deserialize, Serialize};
 
 use super::report::{RecordWeights, balance_summary_by_position};
 use crate::cohort::{Cohort, CohortRow};
-use crate::matched::{DataKey, MatchKind, Matched, Role, Unmatched, csv_field, write_lines};
+use crate::matched::{DataKey, MatchKind, Matched, MatchRole, Unmatched, csv_field, write_lines};
 use crate::matching::{CovariateRecord, MatchingRecord};
 use crate::treatment::Covariates;
 use crate::types::{
@@ -581,9 +581,9 @@ impl Matched {
             .collect();
 
         let first_role = if view.everyone_second {
-            Role::Case
+            MatchRole::Case
         } else {
-            Role::Treated
+            MatchRole::Treated
         };
         // The weights are summed by row, in the order of the units, and read
         // by position, so no identifier is looked up.
@@ -721,7 +721,7 @@ impl Matched {
     /// group's unit and the second's: every set's focal unit with each of
     /// its controls, and in a subclass or stratum every unit of the first
     /// group with every unit of the second.
-    fn balance_pairs(&self, first_role: Role) -> Vec<(u32, u32)> {
+    fn balance_pairs(&self, first_role: MatchRole) -> Vec<(u32, u32)> {
         let focal_first = self.focal_role() == first_role;
         let pair = |focal: u32, other: u32| {
             if focal_first {

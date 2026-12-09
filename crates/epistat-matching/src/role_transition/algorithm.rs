@@ -51,7 +51,7 @@ use crate::matching::{
 use crate::overlap::{Overlap, finite_bounds};
 use crate::types::{
     CommonSupport, CommonSupportFailureReason, ConstraintReason, ControlIdx, ExclusionReason,
-    InvalidCriteriaReason, MatchDiagnostics, MatchOutcome, MatchRatio, MatchedPair,
+    InvalidCriteriaReason, MatchDiagnostics, PassOutcome, MatchRatio, MatchedPair,
     MatchingCriteria, RoleTransitionOptions, UniqueValueId,
 };
 use epistat_core::Day;
@@ -213,7 +213,7 @@ pub(crate) fn match_transition_ordered<
     cohort: &[R],
     request: TransitionMatchRequest<'_, S, G, P>,
     id_order: Option<&IdRanks>,
-) -> MatchOutcome {
+) -> PassOutcome {
     match_transition_recorded(cohort, request, id_order).outcome
 }
 
@@ -221,12 +221,12 @@ pub(crate) fn match_transition_ordered<
 /// without controls got none, by the case's position in the cohort, in the
 /// order tried. A refused job, and a case outside common support, has none.
 pub(crate) struct RecordedOutcome {
-    pub(crate) outcome: MatchOutcome,
+    pub(crate) outcome: PassOutcome,
     pub(crate) unmatched: Vec<(usize, Unmatched)>,
 }
 
-impl From<MatchOutcome> for RecordedOutcome {
-    fn from(outcome: MatchOutcome) -> Self {
+impl From<PassOutcome> for RecordedOutcome {
+    fn from(outcome: PassOutcome) -> Self {
         Self {
             outcome,
             unmatched: Vec::new(),
@@ -1483,7 +1483,7 @@ mod tests {
         constraints: &G,
         distance_config: Option<&DistanceConfig>,
         risk_set_policy: &P,
-    ) -> MatchOutcome
+    ) -> PassOutcome
     where
         R: RoleIndexedRecord,
         S: SelectionStrategy<R> + Clone + Send + Sync,

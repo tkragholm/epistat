@@ -5,7 +5,7 @@
 use std::fmt::Display;
 use std::io::{self, Write};
 
-use super::{MatchKind, Matched, Role, normalized};
+use super::{MatchKind, Matched, MatchRole, normalized};
 use crate::Error;
 
 /// One row per matched unit and role, as `match_data()`: columns of equal
@@ -18,7 +18,7 @@ pub struct UnitTable {
     /// The unit's row in the caller's columns.
     pub row: Vec<u32>,
     /// Its role.
-    pub role: Vec<Role>,
+    pub role: Vec<MatchRole>,
     /// The set, subclass or stratum it is in; `None` with replacement,
     /// where a unit can be in several, as `match_data()` drops `subclass`
     /// then.
@@ -47,7 +47,7 @@ pub struct LongTable {
     /// The set, from 0, in the order made.
     pub set: Vec<u32>,
     /// The unit's role in the set.
-    pub role: Vec<Role>,
+    pub role: Vec<MatchRole>,
     /// The unit's weight in the set.
     pub weight: Vec<f64>,
     /// The pass that made the set, from 0.
@@ -97,6 +97,37 @@ macro_rules! table_len {
 }
 
 table_len!(UnitTable, row);
+
+impl UnitTable {
+    /// The table as one owned core table, with the columns `row`, `role`
+    /// (`treated`, `control` or `case`), `set` (null with replacement),
+    /// `weight`, `weight_normalized` and, when the match had one score per
+    /// unit, `distance`.
+    #[must_use]
+    pub fn to_table(&self) -> epistat_core::Table<'static> {
+        let role: Vec<&'static str> = self
+            .role
+            .iter()
+            .map(|role| match role {
+                MatchRole::Treated => "treated",
+                MatchRole::Control => "control",
+                MatchRole::Case => "case",
+            })
+            .collect();
+        let mut table = epistat_core::Table::builder()
+            .col("row", self.row.clone())
+            .col("role", role)
+            .col("set", self.set.clone())
+            .col("weight", self.weight.clone())
+            .col("weight_normalized", self.weight_normalized.clone());
+        if let Some(distance) = &self.distance {
+            table = table.col("distance", distance.clone());
+        }
+        table
+            .build()
+            .expect("the columns of a unit table have one length and distinct names")
+    }
+}
 table_len!(LongTable, row);
 table_len!(PairTable, focal);
 

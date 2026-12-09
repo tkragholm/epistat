@@ -72,7 +72,7 @@ use crate::Error;
 use crate::constraints::ConstraintGroup;
 use crate::overlap::{Overlap, finite_bounds};
 use crate::types::{
-    CommonSupport, DistanceCaliper, Estimand, MatchOutcome, MatchRatio, MatchingCriteria,
+    CommonSupport, DistanceCaliper, Estimand, PassOutcome, MatchRatio, MatchingCriteria,
 };
 use cbps::fit_cbps;
 use covariance::{covariance_matrix, rank_transform_columns, rescale_rank_covariance};
@@ -285,7 +285,7 @@ pub struct EuclideanDistancePreparation {
 #[derive(Debug, Clone)]
 pub(crate) struct PropensityMatchedOutcome {
     /// Matching outcome.
-    pub outcome: MatchOutcome,
+    pub outcome: PassOutcome,
     /// Propensity estimation output used to build matching distance.
     pub propensity: PropensityScoreEstimate,
 }
@@ -1340,7 +1340,7 @@ mod tests {
     #[test]
     fn helper_type_is_constructible_for_external_use() {
         let _unused = PropensityMatchedOutcome {
-            outcome: MatchOutcome {
+            outcome: PassOutcome {
                 pairs: vec![MatchedPair::new(code("a"), code("c"))],
                 unmatched_cases: 0,
                 used_controls: 1,

@@ -52,7 +52,7 @@ use crate::matching::{
 };
 use crate::types::reject_invalid;
 use crate::types::{
-    BirthDateWindowDays, CommonSupport, DistanceCaliper, Estimand, MatchOutcome, MatchRatio,
+    BirthDateWindowDays, CommonSupport, DistanceCaliper, Estimand, PassOutcome, MatchRatio,
     MatchingCriteria,
 };
 use epistat_core::Seed;
@@ -882,7 +882,7 @@ pub(crate) enum SpecOutput {
     /// Pairs of cases and controls.
     Pairs {
         /// The pairs and their diagnostics.
-        outcome: Box<MatchOutcome>,
+        outcome: Box<PassOutcome>,
         /// The propensity model, when the distance was a fitted score.
         propensity: Option<Box<PropensityScoreEstimate>>,
     },
@@ -895,10 +895,10 @@ pub(crate) enum SpecOutput {
     Full(Box<SubclassedUnits>),
     /// The pairs of genetic matching and the search that found their weights.
     /// The pairs are those of [`SpecOutput::Pairs`], so the outputs and
-    /// balance functions that take a [`MatchOutcome`] take them.
+    /// balance functions that take a [`PassOutcome`] take them.
     Genetic {
         /// The pairs and their diagnostics.
-        outcome: Box<MatchOutcome>,
+        outcome: Box<PassOutcome>,
         /// The best weights of the search, their loss and the history.
         search: Box<GeneticOutcome>,
     },
@@ -1845,7 +1845,7 @@ fn typed_fallback(spec: &MatchSpec) -> Vec<MatchRatio> {
 fn run_standard_with<R, S>(
     plan: StandardPlan<'_, R>,
     strategy: S,
-) -> Result<(MatchOutcome, Option<PropensityScoreEstimate>), Error>
+) -> Result<(PassOutcome, Option<PropensityScoreEstimate>), Error>
 where
     R: MatchingRecord + CovariateRecord,
     S: SelectionStrategy<R> + Clone + Send + Sync,
