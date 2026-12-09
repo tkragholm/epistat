@@ -3,9 +3,9 @@
 //! When the design of a rate model depends on categorical cells only, such as
 //! age band, period band and sex, the Poisson likelihood of the pieces is
 //! the likelihood of the cells: the log-likelihood of a piece with exposure
-//! `y` and `e` events is `e ln(mu) - mu` up to a constant, with
-//! `mu = y exp(x beta)`, and pieces with the same `x` add up to a cell with
-//! exposure `sum y` and `sum e`. The estimates and the covariance are those
+//! $y$ and $e$ events is $e \log \mu - \mu$ up to a constant, with
+//! $\mu = y \exp(x \beta)$, and pieces with the same $x$ add up to a cell with
+//! exposure $\sum y$ and $\sum e$. The estimates and the covariance are those
 //! of the pieces, and the work is one pass over the pieces and a fit over the
 //! cells, which at register scale are thousands where the pieces are tens of
 //! millions. The equality is shown in the tests, and the deviance differs only

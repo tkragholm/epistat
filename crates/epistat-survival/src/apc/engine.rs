@@ -35,7 +35,7 @@ pub struct ApcOptions {
 /// An input error when the columns differ in length or are empty, an age or
 /// period is not finite, an event count is not a whole number, a knot count
 /// is below 2, the events give fewer than two distinct knots on a scale, the
-/// weights are `y^2 / d` and a cell has no events, the periods or cohorts do
+/// weights are $y^2 / d$ and a cell has no events, the periods or cohorts do
 /// not vary under the weights, or [`fit_rates`] refuses the cells.
 pub fn apc_fit(
     age: &[f64],

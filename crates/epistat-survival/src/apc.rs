@@ -3,16 +3,16 @@
 //!
 //! # The model
 //!
-//! Cells of a Lexis diagram, each with an age `a`, a period `p`, events `d`
-//! and person-time `y`, have the birth cohort `c = p - a`. The rate model is
+//! Cells of a Lexis diagram, each with an age $a$, a period $p$, events $d$
+//! and person-time $y$, have the birth cohort $c = p - a$. The rate model is
 //! the Poisson regression
 //!
-//! ```text
-//! ln E(d) = ln y + f(a) + g(p) + h(c)
-//! ```
+//! $$
+//! \log \mathbb{E}(d) = \log y + f(a) + g(p) + h(c)
+//! $$
 //!
-//! with `f`, `g` and `h` natural cubic splines. Since `c = p - a`, any linear
-//! function `t a` can be moved into `g` as `t p` and out of `h` as `-t c`
+//! with $f$, $g$ and $h$ natural cubic splines. Since $c = p - a$, any linear
+//! function $t a$ can be moved into $g$ as $t p$ and out of $h$ as $-t c$
 //! without changing the fitted rates: the model has one direction that the
 //! data cannot identify \[2, 3\]. What the data do identify is the curvature
 //! of each effect, what is left after removing a linear trend, and the drift,
@@ -24,47 +24,53 @@
 //! The effects are reported under a stated parametrisation \[1\]. The period
 //! and cohort curvatures are the spline functions of period and cohort made
 //! orthogonal to a constant and a linear trend, under the inner product with
-//! weights `w` over the cells ([`DriftWeights`]):
+//! weights $w$ over the cells ([`DriftWeights`]):
 //!
-//! ```text
-//! g~ = g - X (X' W X)^-1 X' W g,     X = (1, p),  W = diag(w)
-//! ```
+//! $$
+//! \tilde g = g - X (X^\top W X)^{-1} X^\top W g, \qquad X = (1, p), \quad W = \operatorname{diag}(w)
+//! $$
 //!
-//! and the same for cohort with `X = (1, c)`. Each curvature therefore has
-//! zero weighted mean and zero weighted slope. With a reference period `p0`
-//! given, `g~(p0)` is subtracted, so the curvature is 0 at `p0`; without one
-//! it is not, and the period default `p0`, the median period of the events,
-//! is used only for the drift term. The same holds for the cohort and `c0`.
-//! The linear trend is the drift term `delta (p - p0)` or `delta (c - c0)`,
+//! and the same for cohort with $X = (1, c)$. Each curvature therefore has
+//! zero weighted mean and zero weighted slope. With a reference period $p_0$
+//! given, $\tilde g(p_0)$ is subtracted, so the curvature is 0 at $p_0$; without one
+//! it is not, and the period default $p_0$, the median period of the events,
+//! is used only for the drift term. The same holds for the cohort and $c_0$.
+//! The linear trend is the drift term $\delta (p - p_0)$ or $\delta (c - c_0)$,
 //! and the parametrisation says where it is reported:
 //!
 //! - [`Parametrisation::Acp`]: the age effect is the rate in the reference
-//!   cohort `c0`, the cohort effect is the rate ratio
-//!   `exp(delta (c - c0) + h~(c))` and carries the drift, and the period
-//!   effect is the rate ratio `exp(g~(p))`, with no trend.
+//!   cohort $c_0$, the cohort effect is the rate ratio
+//!   $\exp(\delta (c - c_0) + \tilde h(c))$ and carries the drift, and the period
+//!   effect is the rate ratio $\exp(\tilde g(p))$, with no trend.
 //! - [`Parametrisation::Apc`]: as `Acp` with period and cohort exchanged:
-//!   the age effect is the rate in period `p0`, and the period effect carries
+//!   the age effect is the rate in period $p_0$, and the period effect carries
 //!   the drift.
-//! - [`Parametrisation::AdCp`]: the drift `delta (c - c0)` is part of the age
-//!   effect, which is the longitudinal rate of the cohort `c0`, and both
+//! - [`Parametrisation::AdCp`]: the drift $\delta (c - c_0)$ is part of the age
+//!   effect, which is the longitudinal rate of the cohort $c_0$, and both
 //!   rate ratios are curvatures.
-//! - [`Parametrisation::AdPc`]: the drift `delta (p - p0)` is part of the age
-//!   effect, which is the cross-sectional rate in period `p0`.
+//! - [`Parametrisation::AdPc`]: the drift $\delta (p - p_0)$ is part of the age
+//!   effect, which is the cross-sectional rate in period $p_0$.
 //!
 //! The four share one fitted model and differ only in how its predictions
 //! are reported. The age effect is a rate per unit of person-time.
 //!
 //! # Fitting
 //!
-//! The knots of each spline are at the quantiles `(1:k - 0.5) / k` of the
-//! variable over the events, the variable repeated `d` times per cell
+//! The $k$ knots of each spline are at the quantiles $(j - 0.5) / k$,
+//! $j = 1, \dots, k$, of the
+//! variable over the events, the variable repeated $d$ times per cell
 //! (R's `quantile` of type 7), the outer two as boundary knots. The spline
-//! bases are those of `splines::ns` without intercept, so
-//! `1 + k_A - 1` columns for age. After the projection, one column of each of
+//! bases are those of `splines::ns` without intercept, so the age block has
+//! $1 + (k_A - 1)$ columns, the intercept and $k_A - 1$ spline columns for
+//! $k_A$ age knots. After the projection, one column of each of
 //! the period and cohort bases is a combination of the others (the linear
 //! function the projection removes) and is dropped, so the design is of full
-//! rank. The fit is [`crate::lexis::rates::fit_rates`], and the intervals are
-//! Wald intervals on the log scale, as `Epi::ci.exp`.
+//! rank. The fit is [`crate::lexis::rates::fit_rates`]. The covariance of the
+//! coefficients $\hat\beta$ is the model-based inverse of the Poisson
+//! information, $\hat V = (X^\top \operatorname{diag}(\hat\mu) X)^{-1}$, and an
+//! effect with contrast row $l$ is $\exp(l \hat\beta)$ with the Wald interval
+//! $\exp(l \hat\beta \pm z \sqrt{l \hat V l^\top})$ on the log scale, as
+//! `Epi::ci.exp`.
 //!
 //! The sub-models of the table of deviances are fitted with the same columns:
 //! age alone, age and drift, age-cohort, age-period and the full model, and
@@ -287,7 +293,7 @@ pub enum DriftWeights {
     PersonTime,
     /// Events, `"D"`.
     Events,
-    /// `y^2 / d`, the inverse variance of the rate, `"R"`. Every cell needs an
+    /// $y^2 / d$, the inverse variance of the rate, `"R"`. Every cell needs an
     /// event.
     InverseVariance,
     /// The same weight for every cell.
@@ -713,8 +719,8 @@ fn event_median(x: &[f64], events: &[f64], order: &[usize]) -> Result<f64> {
     Err(Error::internal("the shares of the events end at 1"))
 }
 
-/// The sorted distinct quantiles `(1:k - 0.5) / k` of `x` repeated `events`
-/// times, of type 7; `order` is [`ascending`] of `x`.
+/// The sorted distinct quantiles $(j - 0.5) / k$, $j = 1, \dots, k$, of `x`
+/// repeated `events` times, of type 7; `order` is [`ascending`] of `x`.
 fn event_knots(x: &[f64], events: &[f64], order: &[usize], k: usize) -> Result<Vec<f64>> {
     let order: Vec<usize> = order.iter().copied().filter(|&i| events[i] > 0.0).collect();
     let sorted: Vec<f64> = order.iter().map(|&i| x[i]).collect();

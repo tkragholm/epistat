@@ -13,17 +13,17 @@
 //!
 //! # What a split does
 //!
-//! Row `i` is a stretch of follow-up of duration `d = stop - start`, with
-//! `start` taken as 0 when the data has no start column. Scale `j` has the
-//! value `x_j` at the start of the row and advances at unit speed, so it has
-//! the value `x_j + t` after elapsed time `t`. A break `b` of scale `j` is met
-//! at elapsed time `b - x_j`. The row is cut at every elapsed time in
-//! `(0, d)` at which some scale meets a break, so a row cut at `m` distinct
-//! instants gives `m + 1` pieces, in time order.
+//! Row $i$ is a stretch of follow-up of duration $d = \text{stop} - \text{start}$, with
+//! start taken as 0 when the data has no start column. Scale $j$ has the
+//! value $x_j$ at the start of the row and advances at unit speed, so it has
+//! the value $x_j + t$ after elapsed time $t$. A break $b$ of scale $j$ is met
+//! at elapsed time $b - x_j$. The row is cut at every elapsed time in
+//! $(0, d)$ at which some scale meets a break, so a row cut at $m$ distinct
+//! instants gives $m + 1$ pieces, in time order.
 //!
 //! A piece carries, for every scale, the value at its start. When the piece
 //! starts at a break of the scale this value is the break itself, exactly.
-//! Otherwise it is `x_j + t`. The length of a piece is the difference of the
+//! Otherwise it is $x_j + t$. The length of a piece is the difference of the
 //! elapsed times at its two ends, and every elapsed time is computed from the
 //! start of the row, so rounding error does not build up over the pieces. The
 //! status of the row is on its last piece and every earlier piece has status
@@ -97,7 +97,7 @@
 //!
 //! # Memory and time
 //!
-//! The pieces take `12 S + 16` bytes each for `S` scales: `S` values and `S`
+//! The pieces take $12 S + 16$ bytes each for $S$ scales: $S$ values and $S$
 //! intervals, the length, the status and the row. Ten million rows of
 //! follow-up of up to 25 years from ages up to 80, with breaks every 5 years of
 //! age, every calendar year over 30 years and at 0, 1, 5, 10 and 20 years since
@@ -109,7 +109,7 @@
 //!
 //! [`split_cells`] does both in one pass and keeps no pieces: 0.6 s for the
 //! same data, with a peak resident set of 0.37 GB, which is the input of five
-//! columns of 80 MB. Its memory is `24 * 33 * K` bytes for `K` possible cells,
+//! columns of 80 MB. Its memory is $24 \times 33 \times K$ bytes for $K$ possible cells,
 //! whatever the number of rows. The fit on the cells is a fraction of a
 //! millisecond. This is the route at register scale when the design depends on
 //! cells only. The measurement is the test `scale_of_ten_million_rows` in

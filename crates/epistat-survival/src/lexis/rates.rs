@@ -1,15 +1,15 @@
 //! Poisson models for rates on split follow-up.
 //!
 //! The pieces of a Lexis split, or the cells they are summed into, have an
-//! exposure `y` (person-time) and a count of events `d`. The rate model is
+//! exposure $y$ (person-time) and a count of events $d$. The rate model is
 //! the Poisson regression
 //!
-//! ```text
-//! d ~ Poisson(mu),   ln mu = ln y + x beta,
-//! ```
+//! $$
+//! d \sim \operatorname{Poisson}(\mu), \qquad \log \mu = \log y + x \beta,
+//! $$
 //!
 //! with the log of the person-time as offset, which is
-//! `glm(d ~ x, family = poisson, offset = log(y))` in R. The design `x` is
+//! `glm(d ~ x, family = poisson, offset = log(y))` in R. The design $x$ is
 //! built by the caller, one row per piece or cell and one column per
 //! parameter, intercept included if wanted: R builds the formula, and this
 //! takes its columns. The fit is [`epistat_glm::Glm`] with the Poisson family
@@ -17,11 +17,13 @@
 //!
 //! # Rates and limits
 //!
-//! The rate of a log-linear prediction with contrast row `l` is
-//! `exp(l beta)`. [`Rates::ci_lin`] returns `l beta`, its standard error
-//! `sqrt(l V l')` with `V` the covariance of the fit, the limits
-//! `l beta -+ z se` with `z` the normal quantile of the upper probability of the level, and the
-//! two-sided Wald p-value of `l beta = 0`, as `Epi::ci.lin`. [`Rates::ci_exp`]
+//! The rate of a log-linear prediction with contrast row $l$ is
+//! $\exp(l \hat\beta)$. [`Rates::ci_lin`] returns $l \hat\beta$, its standard error
+//! $\sqrt{l \hat V l^\top}$ with $\hat V$ the covariance of the fit, the model-based
+//! inverse of the Poisson information $(X^\top \operatorname{diag}(\hat\mu) X)^{-1}$,
+//! the limits $l \hat\beta \mp z \thinspace \mathrm{se}$ with $z$ the normal quantile of
+//! the upper probability of the level, and the
+//! two-sided Wald p-value of $l \beta = 0$, as `Epi::ci.lin`. [`Rates::ci_exp`]
 //! returns the exponentials of the estimate and the limits, as `Epi::ci.exp`:
 //! rates, or rate ratios for contrasts of differences, with the limits of
 //! the Wald interval on the log scale. The unit of a rate is that of the
@@ -31,7 +33,7 @@
 //! # Pieces with no exposure
 //!
 //! A piece of length 0, which the split makes of a row of duration 0, has
-//! `ln y = -inf` and contributes nothing to the likelihood when it has no
+//! $\log y = -\infty$ and contributes nothing to the likelihood when it has no
 //! event. Such pieces are left out and counted in [`Rates::n_zero_length`].
 //! R would fail on them. A piece of length 0 with an event is an error: the
 //! rate is not defined.
@@ -68,10 +70,10 @@
 //! # Cells and pieces
 //!
 //! The pieces with the same design row have the likelihood of one cell with
-//! the sums of their `y` and `d`, see [`crate::lexis::cells`], so the
+//! the sums of their $y$ and $d$, see [`crate::lexis::cells`], so the
 //! estimates and the covariance are those of the pieces. The deviance of the
 //! fit differs between the two by the saturated terms, which are not the same
-//! sum, and the iterations may differ, since the starting means `d + 0.1`
+//! sum, and the iterations may differ, since the starting means $d + 0.1$
 //! are not sums.
 //!
 //! # References
@@ -205,7 +207,7 @@ pub struct LinCi {
 }
 
 impl LinCi {
-    /// `l beta`, `None` when the contrast is not estimable.
+    /// $l \hat\beta$, `None` when the contrast is not estimable.
     #[must_use]
     pub const fn estimate(&self) -> Option<f64> {
         self.estimate
@@ -229,7 +231,7 @@ impl LinCi {
         self.upper
     }
 
-    /// The two-sided Wald p-value of `l beta = 0`.
+    /// The two-sided Wald p-value of $l \beta = 0$.
     #[must_use]
     pub const fn p_value(&self) -> Option<f64> {
         self.p_value
@@ -253,7 +255,7 @@ pub struct ExpCi {
 }
 
 impl ExpCi {
-    /// `exp(l beta)`, `None` when the contrast is not estimable.
+    /// $\exp(l \hat\beta)$, `None` when the contrast is not estimable.
     #[must_use]
     pub const fn estimate(&self) -> Option<f64> {
         self.estimate
@@ -355,7 +357,7 @@ impl Rates {
         }
     }
 
-    /// The linear predictions `l beta` of the contrast rows, with standard
+    /// The linear predictions $l \hat\beta$ of the contrast rows, with standard
     /// errors, limits at `level` and p-values, as `Epi::ci.lin`.
     ///
     /// Each contrast has one weight per coefficient. `level` mirrors the `alpha` of `ci.lin`.

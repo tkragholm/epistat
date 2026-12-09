@@ -169,8 +169,8 @@ pub fn expand(
 ///
 /// The table of a block takes 24 bytes per possible cell, `K`, the product of
 /// the numbers of levels. Thirty-two tables are held at once, so the memory is
-/// about `24 * 33 * K` bytes, whatever the number of rows or pieces. For
-/// `K` above a few hundred thousand, sum the pieces of [`expand`]
+/// about $24 \times 33 \times K$ bytes, whatever the number of rows or pieces. For
+/// $K$ above a few hundred thousand, sum the pieces of [`expand`]
 /// instead.
 ///
 /// # Errors
