@@ -255,6 +255,16 @@ pub trait Tidy: Fitted {
         self.coefficients(self.level(), self.default_variance())
     }
 
+    /// The long form of [`tidy`](Self::tidy), as
+    /// [`Coefficients::to_table`] gives it, and the same columns without
+    /// rows when the fit has no coefficient table. A fit's
+    /// [`Fitted::to_table`] returns it when the coefficients are the whole
+    /// result.
+    fn tidy_table(&self) -> Table<'static> {
+        self.tidy()
+            .map_or_else(|_| Coefficients::empty_table(), |table| table.to_table())
+    }
+
     /// The coefficient named `name` on the scale it was fitted on, from
     /// [`tidy`](Self::tidy), as [`Coefficients::estimate`] gives it.
     ///

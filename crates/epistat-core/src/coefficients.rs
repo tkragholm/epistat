@@ -75,6 +75,7 @@ use crate::estimate::{Estimate, Interval, Scale};
 use crate::format;
 use crate::hypothesis::Reference;
 use crate::level::Level;
+use crate::{Col, Table};
 
 /// Which covariance a table's standard errors come from.
 #[non_exhaustive]
@@ -176,6 +177,15 @@ pub struct Term {
     /// The Wald statistic `b / se` on the coefficient scale, a z or t value
     /// as the table's [`Reference`] says, `None` where undefined.
     pub statistic: Option<f64>,
+    /// The degrees of freedom of this term's own t reference, as the
+    /// Barnard-Rubin degrees of freedom of a pooled coefficient or the
+    /// Satterthwaite ones of a mixed model; `None` for a term referred to the
+    /// table's reference. Set through [`Coefficients::with_term_df`].
+    #[cfg_attr(
+        feature = "serde",
+        serde(default, skip_serializing_if = "Option::is_none")
+    )]
+    pub df: Option<f64>,
 }
 
 impl Term {
@@ -190,6 +200,7 @@ impl Term {
             name: name.into(),
             estimate,
             statistic,
+            df: None,
         }
     }
 }
@@ -390,7 +401,8 @@ impl TryFrom<CoefficientsParts> for Coefficients {
             Scale::Identity
         };
         validate(&parts.terms, &parts.covariance, parts.level, scale)?;
-        Self {
+        let term_df: Vec<Option<f64>> = parts.terms.iter().map(|term| term.df).collect();
+        let table = Self {
             terms: parts.terms,
             covariance: parts.covariance,
             level: parts.level,
@@ -401,9 +413,21 @@ impl TryFrom<CoefficientsParts> for Coefficients {
             exponentiated: parts.exponentiated,
             groups: Vec::new(),
             form: parts.form,
-        }
-        .with_reference(parts.reference, parts.df)?
-        .with_groups(parts.groups)
+        };
+        let table = if term_df.iter().any(Option::is_some) {
+            if parts.reference != Reference::StudentT || parts.df.is_some() {
+                return Err(InputError::Domain {
+                    what: "df",
+                    value: parts.df.unwrap_or(0.0),
+                    domain: "a t reference without a table-wide df beside per-term df",
+                    row: None,
+                });
+            }
+            table.with_term_df(term_df)?
+        } else {
+            table.with_reference(parts.reference, parts.df)?
+        };
+        table.with_groups(parts.groups)
     }
 }
 
@@ -423,6 +447,9 @@ fn validate(
                 row,
                 first,
             });
+        }
+        if let Some(df) = term.df {
+            check_term_df(df, row)?;
         }
         let Some(estimate) = term.estimate else {
             continue;
@@ -462,6 +489,20 @@ fn validate(
     Ok(())
 }
 
+/// Refuses per-term degrees of freedom that are not finite and above 0.
+fn check_term_df(df: f64, row: usize) -> Result<(), InputError> {
+    if df.is_finite() && df > 0.0 {
+        Ok(())
+    } else {
+        Err(InputError::Domain {
+            what: "df",
+            value: df,
+            domain: "(0, inf); a term on infinite degrees of freedom has None",
+            row: Some(row),
+        })
+    }
+}
+
 impl From<Coefficients> for CoefficientsParts {
     fn from(table: Coefficients) -> Self {
         Self {
@@ -492,8 +533,9 @@ impl Coefficients {
     /// earlier term has, with both terms' positions, and
     /// [`InputError::Domain`] for a term whose estimate is not finite, is on
     /// the log scale (the table holds coefficients, `exp` gives the ratios),
-    /// has an interval at another level than `level`, or has a p-value beside
-    /// a simultaneous interval.
+    /// has an interval at another level than `level`, has a p-value beside
+    /// a simultaneous interval, or carries degrees of freedom of its own,
+    /// which [`with_term_df`](Self::with_term_df) sets.
     pub fn new(
         terms: Vec<Term>,
         covariance: Covariance,
@@ -502,6 +544,18 @@ impl Coefficients {
         effect: EffectScale,
     ) -> Result<Self, InputError> {
         validate(&terms, &covariance, level, Scale::Identity)?;
+        if let Some((row, df)) = terms
+            .iter()
+            .enumerate()
+            .find_map(|(row, term)| term.df.map(|df| (row, df)))
+        {
+            return Err(InputError::Domain {
+                what: "df",
+                value: df,
+                domain: "terms without degrees of freedom of their own; with_term_df sets them",
+                row: Some(row),
+            });
+        }
         Ok(Self {
             terms,
             covariance,
@@ -518,7 +572,8 @@ impl Coefficients {
 
     /// The same table with its statistics referred to `reference` on `df`
     /// degrees of freedom, as a t reference on the residual degrees of
-    /// freedom for a Gaussian or quasi model.
+    /// freedom for a Gaussian or quasi model. Degrees of freedom the terms
+    /// carried of their own are dropped.
     ///
     /// # Errors
     ///
@@ -553,7 +608,53 @@ impl Coefficients {
         }
         self.reference = reference;
         self.df = df;
+        for term in &mut self.terms {
+            term.df = None;
+        }
         Ok(self)
+    }
+
+    /// The same table with each term referred to Student's t on degrees of
+    /// freedom of its own, `df` in the order of the terms: the Barnard-Rubin
+    /// degrees of freedom of coefficients pooled over imputed data sets, or
+    /// the Satterthwaite ones of a mixed model. A term whose entry is `None`
+    /// is referred to the standard normal, as on infinite degrees of freedom.
+    /// With every entry `None` the table is referred to the normal.
+    ///
+    /// The terms' intervals and p-values are those the fit's crate formed on
+    /// these degrees of freedom; the table records them, prints a `df`
+    /// column, and gives them in [`rows`](Self::rows) and
+    /// [`to_table`](Self::to_table).
+    ///
+    /// # Errors
+    ///
+    /// [`InputError::Length`] unless `df` has one entry per term, and
+    /// [`InputError::Domain`] for an entry that is not finite and above 0.
+    pub fn with_term_df(mut self, df: Vec<Option<f64>>) -> Result<Self, InputError> {
+        check::same_length("df", self.terms.len(), df.len())?;
+        for (row, value) in df.iter().enumerate() {
+            if let Some(value) = *value {
+                check_term_df(value, row)?;
+            }
+        }
+        let any = df.iter().any(Option::is_some);
+        for (term, value) in self.terms.iter_mut().zip(df) {
+            term.df = value;
+        }
+        self.reference = if any {
+            Reference::StudentT
+        } else {
+            Reference::Normal
+        };
+        self.df = None;
+        Ok(self)
+    }
+
+    /// Whether the terms carry degrees of freedom of their own, set by
+    /// [`with_term_df`](Self::with_term_df).
+    #[must_use]
+    pub fn has_term_df(&self) -> bool {
+        self.terms.iter().any(|term| term.df.is_some())
     }
 
     /// The names `x0`, `x1`, ... of `k` terms, for a fit whose data view was
@@ -580,6 +681,7 @@ impl Coefficients {
                 name: term.name.clone(),
                 estimate: term.estimate.map(exponentiate),
                 statistic: term.statistic,
+                df: term.df,
             })
             .collect();
         Some(Self {
@@ -807,7 +909,9 @@ impl Coefficients {
         self.reference
     }
 
-    /// The degrees of freedom of a t reference.
+    /// The degrees of freedom of a t reference shared by every term; `None`
+    /// for a normal reference and for terms with degrees of freedom of
+    /// their own, which [`Term::df`] holds.
     #[must_use]
     pub const fn df(&self) -> Option<f64> {
         self.df
@@ -832,6 +936,7 @@ impl Coefficients {
                     estimate: e.map(|e| e.estimate),
                     std_error: e.and_then(|e| e.se),
                     statistic: term.statistic,
+                    df: term.df.or(self.df),
                     p_value: e.and_then(|e| e.p_value),
                     conf_low: e.and_then(|e| e.lower()),
                     conf_high: e.and_then(|e| e.upper()),
@@ -839,6 +944,89 @@ impl Coefficients {
             })
             .collect()
     }
+
+    /// The table as one long, owned table, the form the bindings export: one
+    /// row per term, with the columns `term`, `estimate`, `se`, `statistic`,
+    /// `p_value`, `lower` and `upper`, and `df` after `statistic` when the
+    /// table has a t reference. An undefined number is a null.
+    ///
+    /// ```
+    /// use epistat_core::{Coefficients, Covariance, EffectScale, Level, Term, VarianceKind};
+    ///
+    /// let table = Coefficients::new(
+    ///     vec![Term::new("aliased", None, None)],
+    ///     Covariance::new(1, vec![None])?,
+    ///     Level::P95,
+    ///     VarianceKind::ModelBased,
+    ///     EffectScale::Identity,
+    /// )?;
+    /// let long = table.to_table();
+    /// assert_eq!(
+    ///     long.names().collect::<Vec<_>>(),
+    ///     ["term", "estimate", "se", "statistic", "p_value", "lower", "upper"]
+    /// );
+    /// # Ok::<(), epistat_core::InputError>(())
+    /// ```
+    #[must_use]
+    pub fn to_table(&self) -> Table<'static> {
+        rows_table(None, &self.rows(), self.reference == Reference::StudentT)
+    }
+
+    /// The long table of [`to_table`](Self::to_table) with no rows, for a
+    /// fit that has no coefficient table.
+    #[must_use]
+    pub fn empty_table() -> Table<'static> {
+        rows_table(None, &[], false)
+    }
+
+    /// The long tables of several coefficient tables stacked, with a first
+    /// column `part` naming the table each row comes from, as the two parts
+    /// of a hurdle or two-part model. The `df` column is there when any
+    /// table has a t reference, null in the rows of the others.
+    #[must_use]
+    pub fn stacked_table(parts: &[(&str, &Self)]) -> Table<'static> {
+        let mut labels = Vec::new();
+        let mut rows = Vec::new();
+        for (label, table) in parts {
+            let part = table.rows();
+            labels.extend(std::iter::repeat_n((*label).to_owned(), part.len()));
+            rows.extend(part);
+        }
+        let with_df = parts
+            .iter()
+            .any(|(_, table)| table.reference == Reference::StudentT);
+        rows_table(Some(labels), &rows, with_df)
+    }
+}
+
+/// The long table of `rows`, with a first column `part` holding `parts`
+/// when given, and a `df` column when `with_df`.
+fn rows_table(parts: Option<Vec<String>>, rows: &[TidyRow], with_df: bool) -> Table<'static> {
+    let column = |f: fn(&TidyRow) -> Option<f64>| -> Col<'static, f64> {
+        let values: Vec<Option<f64>> = rows.iter().map(f).collect();
+        Col::from_options(&values)
+    };
+    let mut builder = Table::builder();
+    if let Some(parts) = parts {
+        builder = builder.text("part", parts);
+    }
+    let mut builder = builder
+        .text(
+            "term",
+            rows.iter().map(|r| r.term.clone()).collect::<Vec<String>>(),
+        )
+        .f64("estimate", column(|r| r.estimate))
+        .f64("se", column(|r| r.std_error))
+        .f64("statistic", column(|r| r.statistic));
+    if with_df {
+        builder = builder.f64("df", column(|r| r.df));
+    }
+    builder
+        .f64("p_value", column(|r| r.p_value))
+        .f64("lower", column(|r| r.conf_low))
+        .f64("upper", column(|r| r.conf_high))
+        .build()
+        .expect("the columns of a coefficient table have one length and distinct names")
 }
 
 /// One row of [`Coefficients::rows`], broom's columns.
@@ -854,6 +1042,9 @@ pub struct TidyRow {
     pub std_error: Option<f64>,
     /// The z or t value.
     pub statistic: Option<f64>,
+    /// The degrees of freedom of the term's t reference, its own or the
+    /// table's; `None` for a normal reference.
+    pub df: Option<f64>,
     /// The p-value.
     pub p_value: Option<f64>,
     /// The lower limit of the interval.
@@ -874,7 +1065,8 @@ impl fmt::Display for Coefficients {
     /// ```
     ///
     /// An exponentiated table heads its first column with the ratio, such as
-    /// `HR`, and its second `SE (log)`.
+    /// `HR`, and its second `SE (log)`. A table whose terms have degrees of
+    /// freedom of their own prints them in a `df` column after the statistic.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let decimals = f.precision();
         let (stat, p) = match self.reference {
@@ -899,20 +1091,30 @@ impl fmt::Display for Coefficients {
             "{} %",
             format::Trimmed(self.level.upper_probability() * 100.0, 12)
         );
-        let header = [first, second, stat, p, lower.as_str(), upper.as_str()];
+        let per_term = self.has_term_df();
+        let mut header = vec![first, second, stat];
+        if per_term {
+            header.push("df");
+        }
+        header.extend([p, lower.as_str(), upper.as_str()]);
         let rows: Vec<(String, Vec<String>)> = self
             .rows()
             .into_iter()
             .map(|row| {
                 let cell = |value| format::optional(value, 4, decimals);
-                let cells = vec![
-                    cell(row.estimate),
-                    cell(row.std_error),
-                    cell(row.statistic),
+                let mut cells = vec![cell(row.estimate), cell(row.std_error), cell(row.statistic)];
+                if per_term {
+                    cells.push(match (row.df, row.statistic) {
+                        (Some(df), _) => format::Trimmed(df, 4).to_string(),
+                        (None, Some(_)) => "Inf".to_owned(),
+                        (None, None) => "NA".to_owned(),
+                    });
+                }
+                cells.extend([
                     format::p_value(row.p_value),
                     cell(row.conf_low),
                     cell(row.conf_high),
-                ];
+                ]);
                 (row.term, cells)
             })
             .collect();
@@ -934,6 +1136,8 @@ impl fmt::Display for Coefficients {
         write!(f, "; {} {coverage} intervals", self.level)?;
         if let (Reference::StudentT, Some(df)) = (self.reference, self.df) {
             write!(f, "; t on {} df", format::Trimmed(df, 6))?;
+        } else if per_term {
+            f.write_str("; t on each term's df")?;
         }
         f.write_str(".")
     }
