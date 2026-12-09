@@ -1,49 +1,49 @@
 //! Two quantities behind the gamma and Poisson probabilities, each formed
 //! without the cancellation of its defining expression: the gap
-//! `z - ln(1 + z)` and the Stirling correction `ln Γ*(a)`.
+//! $z - \log(1 + z)$ and the Stirling correction $\log \Gamma^{\ast}(a)$.
 //!
 //! # Algorithm
 //!
-//! [`log1pmx`] is `z - ln(1 + z)`, which is `η² / 2` of the uniform
-//! asymptotics of the incomplete gamma function at `λ = 1 + z` (DLMF 8.12.1)
-//! and the deviance term of Loader \[3\]. For `|z| < 0.3` it is the series
+//! [`log1pmx`] is $z - \log(1 + z)$, which is $\eta^2 / 2$ of the uniform
+//! asymptotics of the incomplete gamma function at $\lambda = 1 + z$ (DLMF 8.12.1)
+//! and the deviance term of Loader \[3\]. For $\lvert z \rvert \lt 0.3$ it is the series
 //!
-//! ```text
-//! z - ln(1 + z) = z²/2 - z³/3 + z⁴/4 - ...,
-//! ```
+//! $$
+//! z - \log(1 + z) = \frac{z^2}{2} - \frac{z^3}{3} + \frac{z^4}{4} - \dotsb,
+//! $$
 //!
 //! an alternating series whose terms decrease, so its truncation error is
-//! below the first omitted term. The sum is at least `0.4 z²` there, and the
-//! term in `z^31` is below `eps / 2` of it at `|z| = 0.3`, so the terms up to
-//! `z^30` are kept. Elsewhere it is formed directly, where the cancellation
-//! costs a factor of at most `|z| / (z - ln(1 + z))`, about 8 at the border.
+//! below the first omitted term. The sum is at least $0.4 z^2$ there, and the
+//! term in $z^{31}$ is below $\epsilon / 2$ of it at $\lvert z \rvert = 0.3$, so the terms up to
+//! $z^{30}$ are kept. Elsewhere it is formed directly, where the cancellation
+//! costs a factor of at most $\lvert z \rvert / (z - \log(1 + z))$, about 8 at the border.
 //!
-//! [`ratio_gap`] is `λ - 1 - ln λ` for `λ = x / a`. For `λ < 0.7` it is
-//! `(λ - 1) - ln λ`, because `ln(1 + z)` of `z` near `-1` multiplies the
-//! rounding error of `z` by `1 / λ`; otherwise it is [`log1pmx`] of
-//! `z = (x - a) / a`, where `x - a` is exact for `x` within a factor 2 of
-//! `a`. [`bd0`] is Loader's `bd0(x, m) = x ln(x / m) + m - x`, which is
-//! `x (λ - 1 - ln λ)` at `λ = m / x`.
+//! [`ratio_gap`] is $\lambda - 1 - \log \lambda$ for $\lambda = x / a$. For $\lambda \lt 0.7$ it is
+//! $(\lambda - 1) - \log \lambda$, because $\log(1 + z)$ of $z$ near $-1$ multiplies the
+//! rounding error of $z$ by $1 / \lambda$; otherwise it is [`log1pmx`] of
+//! $z = (x - a) / a$, where $x - a$ is exact for $x$ within a factor 2 of
+//! $a$. [`bd0`] is Loader's $\operatorname{bd0}(x, m) = x \log(x / m) + m - x$, which is
+//! $x (\lambda - 1 - \log \lambda)$ at $\lambda = m / x$.
 //!
-//! [`ln_gamma_star`] is
+//! [`ln_gamma_star()`] is
 //!
-//! ```text
-//! ln Γ*(a) = ln Γ(a) - [(a - 1/2) ln a - a + ln(2π) / 2],
-//! ```
+//! $$
+//! \log \Gamma^{\ast}(a) = \log \Gamma(a) - \Bigl[\bigl(a - \tfrac{1}{2}\bigr) \log a - a + \tfrac{1}{2} \log(2\pi)\Bigr],
+//! $$
 //!
-//! which is Loader's `stirlerr(a)`, `ln a! - ln(sqrt(2πa) (a/e)^a)`. From
-//! `a = 10` it is the Stirling series (DLMF 5.11.1)
+//! which is Loader's $\operatorname{stirlerr}(a)$, $\log a! - \log\bigl(\sqrt{2 \pi a} \thinspace (a/e)^a\bigr)$. From
+//! $a = 10$ it is the Stirling series (DLMF 5.11.1)
 //!
-//! ```text
-//! ln Γ*(a) = Σ_{k=1}^{8} B_2k / (2k (2k - 1) a^(2k - 1)),
-//! ```
+//! $$
+//! \log \Gamma^{\ast}(a) = \sum_{k=1}^{8} \frac{B_{2k}}{2k (2k - 1) \thinspace a^{2k - 1}},
+//! $$
 //!
-//! whose first omitted term, `B_18 / (306 a^17)`, is below `2e-18` there.
-//! Below `a = 10` it is the difference above with `ln Γ(1 + a)` from
-//! [`gamma_one_plus`], `Γ(1 + a) = (f + 1) ... (f + n) / Γ(1 + f)` for
-//! `a = n + f`, with `1 / Γ(1 + f)` from its Taylor series (DLMF 5.7.1). Its
-//! absolute error is a few eps times the magnitudes of its terms, below
-//! `5e-15`.
+//! whose first omitted term, $B_{18} / (306 \thinspace a^{17})$, is below $2 \times 10^{-18}$ there.
+//! Below $a = 10$ it is the difference above with $\log \Gamma(1 + a)$ from
+//! [`gamma_one_plus`], $\Gamma(1 + a) = (f + 1) \dotsm (f + n) / \Gamma(1 + f)$ for
+//! $a = n + f$, with $1 / \Gamma(1 + f)$ from its Taylor series (DLMF 5.7.1). Its
+//! absolute error is a few $\epsilon$ times the magnitudes of its terms, below
+//! $5 \times 10^{-15}$.
 //!
 //! # References
 //!
@@ -56,17 +56,17 @@
 //! 3. Loader C. Fast and accurate computation of binomial probabilities.
 //!    2000. <https://www.r-project.org/doc/reports/CLoader-dbinom-2002.pdf>
 
-/// `ln(2π) / 2`.
+/// $\log(2\pi) / 2$.
 pub(crate) const LN_SQRT_2PI: f64 = 0.918_938_533_204_672_8;
 
-/// The shape from which [`ln_gamma_star`] is the Stirling series.
+/// The shape from which [`ln_gamma_star()`] is the Stirling series.
 pub(crate) const STIRLING_FROM: f64 = 10.0;
 
-/// `|z|` below which [`log1pmx`] is summed as a series.
+/// $\lvert z \rvert$ below which [`log1pmx`] is summed as a series.
 const SERIES_WITHIN: f64 = 0.3;
 
-/// `1 / k` for `k = 2 ... 30`, the coefficients of the series of
-/// [`log1pmx`] in `-z`.
+/// $1 / k$ for $k = 2, \dots, 30$, the coefficients of the series of
+/// [`log1pmx`] in $-z$.
 const INVERSES: [f64; 29] = {
     let mut c = [0.0; 29];
     let mut i = 0;
@@ -77,8 +77,8 @@ const INVERSES: [f64; 29] = {
     c
 };
 
-/// `B_2k / (2k (2k - 1))` for `k = 1 ... 8`, the Stirling series of
-/// [`ln_gamma_star`] in `1 / a²`.
+/// $B_{2k} / (2k (2k - 1))$ for $k = 1, \dots, 8$, the Stirling series of
+/// [`ln_gamma_star()`] in $1 / a^2$.
 const STIRLING: [f64; 8] = [
     1.0 / 12.0,
     -1.0 / 360.0,
@@ -90,7 +90,7 @@ const STIRLING: [f64; 8] = [
     -3617.0 / 122_400.0,
 ];
 
-/// `z - ln(1 + z)` for `z > -1`, without cancellation for small `z`.
+/// $z - \log(1 + z)$ for $z > -1$, without cancellation for small $z$.
 pub(crate) fn log1pmx(z: f64) -> f64 {
     if z.abs() < SERIES_WITHIN {
         let w = -z;
@@ -104,7 +104,7 @@ pub(crate) fn log1pmx(z: f64) -> f64 {
     }
 }
 
-/// `λ - 1 - ln λ` for `λ = x / a`, with `x >= 0` and `a > 0`.
+/// $\lambda - 1 - \log \lambda$ for $\lambda = x / a$, with $x \ge 0$ and $a > 0$.
 pub(crate) fn ratio_gap(x: f64, a: f64) -> f64 {
     let lambda = x / a;
     if lambda < 1.0 - SERIES_WITHIN {
@@ -114,15 +114,15 @@ pub(crate) fn ratio_gap(x: f64, a: f64) -> f64 {
     }
 }
 
-/// Loader's deviance term `bd0(x, m) = x ln(x / m) + m - x`, for `x > 0`
-/// and `m > 0`.
+/// Loader's deviance term $\operatorname{bd0}(x, m) = x \log(x / m) + m - x$, for $x > 0$
+/// and $m > 0$.
 pub(crate) fn bd0(x: f64, m: f64) -> f64 {
     x * ratio_gap(m, x)
 }
 
-/// The Stirling correction `ln Γ*(a) = ln Γ(a) - (a - 1/2) ln a + a - ln(2π)/2`
-/// for `a > 0`, Loader's `stirlerr(a)`. Below [`STIRLING_FROM`] it is formed
-/// as `ln Γ(1 + a) - (a + 1/2) ln a + a - ln(2π)/2` with [`gamma_one_plus`].
+/// The Stirling correction $\log \Gamma^{\ast}(a) = \log \Gamma(a) - (a - 1/2) \log a + a - \log(2\pi)/2$
+/// for $a > 0$, Loader's $\operatorname{stirlerr}(a)$. Below [`STIRLING_FROM`] it is formed
+/// as $\log \Gamma(1 + a) - (a + 1/2) \log a + a - \log(2\pi)/2$ with [`gamma_one_plus`].
 pub(crate) fn ln_gamma_star(a: f64) -> f64 {
     if a >= STIRLING_FROM {
         let r = 1.0 / (a * a);
@@ -136,10 +136,10 @@ pub(crate) fn ln_gamma_star(a: f64) -> f64 {
     }
 }
 
-/// The coefficients `g_k`, `k = 1 ... 32`, of `1 / Γ(1 + a) - 1 = Σ g_k a^k`
+/// The coefficients $g_k$, $k = 1, \dots, 32$, of $1 / \Gamma(1 + a) - 1 = \sum_k g_k a^k$
 /// (DLMF 5.7.1), from mpmath at 40 digits by
-/// `tests/data/gamma_coefficients.py`. For `a <= 1.5` the first omitted
-/// term is below `2e-17` of the sum.
+/// `tests/data/gamma_coefficients.py`. For $a \le 1.5$ the first omitted
+/// term is below $2 \times 10^{-17}$ of the sum.
 #[expect(
     clippy::unreadable_literal,
     clippy::approx_constant,
@@ -180,7 +180,7 @@ const RECIPROCAL_GAMMA: [f64; 32] = [
     2.736030048608e-23,
 ];
 
-/// `1 / Γ(1 + a) - 1` for `0 <= a <= 1.5`, from its Taylor series.
+/// $1 / \Gamma(1 + a) - 1$ for $0 \le a \le 1.5$, from its Taylor series.
 pub(crate) fn reciprocal_gamma_minus_one(a: f64) -> f64 {
     let mut g = 0.0;
     for &c in RECIPROCAL_GAMMA.iter().rev() {
@@ -189,10 +189,10 @@ pub(crate) fn reciprocal_gamma_minus_one(a: f64) -> f64 {
     g * a
 }
 
-/// `Γ(1 + a)` for `0 <= a < STIRLING_FROM`, as
-/// `(f + 1) (f + 2) ... (f + n) / (1 + (1/Γ(1 + f) - 1))` with `a = n + f`,
-/// `0 <= f < 1`: at most ten roundings in the product and a few in the
-/// series. `f + k` is exact.
+/// $\Gamma(1 + a)$ for $0 \le a$ below [`STIRLING_FROM`], as
+/// $(f + 1) (f + 2) \dotsm (f + n) / \bigl(1 + (1/\Gamma(1 + f) - 1)\bigr)$ with $a = n + f$,
+/// $0 \le f \lt 1$: at most ten roundings in the product and a few in the
+/// series. $f + k$ is exact.
 pub(crate) fn gamma_one_plus(a: f64) -> f64 {
     let n = a.floor();
     let f = a - n;
