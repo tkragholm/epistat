@@ -3,75 +3,81 @@
 //!
 //! Solves
 //!
-//! ```text
-//! max  c'x    subject to    r_lo ≤ A x ≤ r_hi,    l ≤ x ≤ u
-//! ```
+//! $$
+//! \max_x \thinspace c^\top x \quad \text{subject to} \quad
+//! r^{\text{lo}} \le A x \le r^{\text{hi}}, \quad l \le x \le u
+//! $$
 //!
-//! with `A` an `m × n` dense matrix, `m` a few dozen at most and `n` up to
+//! with $A$ an $m \times n$ dense matrix, $m$ a few dozen at most and $n$ up to
 //! about a million. Every bound may be infinite, a row may be an equality
-//! (`r_lo = r_hi`), and a column may be fixed (`l = u`). This is the shape of the
-//! relaxation of cardinality matching: one column in `[0, 1]` per unit and a
-//! row per balance constraint.
+//! ($r^{\text{lo}}_ i = r^{\text{hi}}_ i$), and a column may be fixed
+//! ($l_j = u_j$). This is the shape of the relaxation of cardinality matching:
+//! one column in $[0, 1]$ per unit and a row per balance constraint.
 //!
 //! [`DenseSimplex`](crate::simplex::DenseSimplex) is the primal method for
-//! equality programs with `x ≥ 0` and a few dozen columns. This module is
+//! equality programs with $x \ge 0$ and a few dozen columns. This module is
 //! its counterpart for programs whose columns have upper bounds, whose rows are
 //! inequalities, and whose bounds change between solves, which is what branch
 //! and bound does ([`crate::branch_and_bound`]).
 //!
 //! # Algorithm
 //!
-//! Each row `i` gets a slack `s_i = a_i'x` with the bounds `[r_lo_i, r_hi_i]`, so
-//! the program is `A x - s = 0` with bounds on all `n + m` variables. A basis
-//! `B` is a set of `m` variables, kept as the explicit inverse `B^{-1}`. A
-//! non-basic variable sits at its lower or upper bound (or at 0 when it is
-//! free). With the costs written for minimisation, `q = -c`, the duals are
-//! `y = B^{-T} q_B`, the reduced cost of a non-basic structural column is
-//! `d_j = q_j - a_j'y`, and that of a slack is `d_{n+i} = q_{n+i} + y_i`. A basis
-//! is dual feasible when `d_j ≥ 0` for variables at their lower bound and
-//! `d_j ≤ 0` at their upper bound, and it is optimal when it is also primal
-//! feasible, which means every basic variable is within its bounds.
+//! Each row $i$ gets a slack $s_i = a_i^\top x$, with $a_i^\top$ the row $i$
+//! of $A$ and the bounds $[r^{\text{lo}}_ i, r^{\text{hi}}_ i]$, so the program
+//! is $A x - s = 0$ with bounds on all $n + m$ variables. A basis $B$ is a set
+//! of $m$ variables, kept as the explicit inverse $B^{-1}$. A non-basic
+//! variable sits at its lower or upper bound (or at 0 when it is free). With
+//! the costs written for minimisation, $q = -c$ on the structural columns and
+//! 0 on the slacks, the duals are $y = B^{-\top} q_B$. With $a_j$ the column
+//! $j$ of $A$, the reduced cost of a non-basic structural column is
+//! $d_j = q_j - a_j^\top y$, and that of a slack, whose column is $-e_i$, is
+//! $d_{n+i} = q_{n+i} + y_i$. A basis is dual feasible when $d_j \ge 0$ for
+//! variables at their lower bound and $d_j \le 0$ at their upper bound, and it
+//! is optimal when it is also primal feasible, which means every basic
+//! variable is within its bounds.
 //!
-//! The method is the dual simplex method \[1\] \[2\] with the bound flipping ratio
-//! test of Koberstein \[3\]. It starts from the all-slack basis with every
-//! structural column at the bound its cost prefers, which is dual feasible by
-//! construction, and repairs primal infeasibility one basic variable at a time.
+//! The method is the dual simplex method \[1\] \[2\] with the bound flipping
+//! ratio test of Koberstein \[3\]. It starts from the all-slack basis with
+//! every structural column at the bound its cost prefers, which is dual
+//! feasible by construction, and repairs primal infeasibility one basic
+//! variable at a time.
 //!
 //! 1. Leaving variable. The basic variable with the largest bound violation, as
 //!    a multiple of its own tolerance, leaves. Ties go to the lowest variable
 //!    index.
-//! 2. Pivot row. With `ρ` the row of `B^{-1}` of the leaving position, every
-//!    non-basic variable has `α_j = ρ'a_j`. Moving `x_j` away from its bound
-//!    changes the leaving variable by `-α_j` per unit. Let `t_j` be `α_j` signed
-//!    so that `t_j > 0` means moving `x_j` away from its bound reduces the
-//!    violation. Only such columns are candidates. The dual step at which `d_j`
-//!    reaches zero is `|d_j| / |t_j|`.
+//! 2. Pivot row. With $\rho^\top$ the row of $B^{-1}$ of the leaving position,
+//!    every non-basic variable has $\alpha_j = \rho^\top a_j$. Moving $x_j$
+//!    away from its bound changes the leaving variable by $-\alpha_j$ per unit.
+//!    Let $t_j$ be $\alpha_j$ signed so that $t_j > 0$ means moving $x_j$ away
+//!    from its bound reduces the violation. Only such columns are candidates.
+//!    The dual step at which $d_j$ reaches zero is
+//!    $\lvert d_j \rvert / \lvert t_j \rvert$.
 //! 3. Ratio test with bound flips. Candidates are taken in order of increasing
-//!    ratio. Passing candidate `j` changes the rate of improvement of the
-//!    leaving variable by `|t_j| (u_j - l_j)`. While the violation would still
-//!    shrink after passing `j` by more than the leaving variable's tolerance,
-//!    `j` is flipped to its other bound instead of
-//!    entering, which is what keeps the iteration count near `m` when `n` is a
-//!    million. The first candidate that would take the rate below zero enters.
-//!    The candidates are found by a selection that splits the list at its
-//!    median, which costs `O(n)` instead of `O(n log n)`. Harris's rule \[5\] then
-//!    lets any candidate whose ratio is within the step that
-//!    keeps every other reduced cost within the dual tolerance of its sign enter,
-//!    and the one with the largest `|t_j|` does, for the sake of the pivot.
-//! 4. Update. The flipped columns change the basic values by `-B^{-1} Σ a_j Δ_j`.
-//!    The entering column then moves until the leaving variable reaches its
-//!    violated bound, the basic values and `B^{-1}` are updated, and the
+//!    ratio. Passing candidate $j$ changes the rate of improvement of the
+//!    leaving variable by $\lvert t_j \rvert (u_j - l_j)$. While the violation
+//!    would still shrink after passing $j$ by more than the leaving variable's
+//!    tolerance, $j$ is flipped to its other bound instead of entering, which
+//!    is what keeps the iteration count near $m$ when $n$ is a million. The
+//!    first candidate that would take the rate below zero enters. The
+//!    candidates are found by a selection that splits the list at its median,
+//!    which costs $O(n)$ instead of $O(n \log n)$. Harris's rule \[5\] then
+//!    lets any candidate whose ratio is within the step that keeps every other
+//!    reduced cost within the dual tolerance of its sign enter, and the one
+//!    with the largest $\lvert t_j \rvert$ does, for the sake of the pivot.
+//! 4. Update. The flipped columns change the basic values by
+//!    $-B^{-1} \sum_j a_j \Delta_j$, with $\Delta_j$ the change of $x_j$. The
+//!    entering column then moves until the leaving variable reaches its
+//!    violated bound, the basic values and $B^{-1}$ are updated, and the
 //!    leaving variable becomes non-basic at that bound.
 //!
-//! `B^{-1}` is rebuilt from the basis by Gauss-Jordan elimination with partial
+//! $B^{-1}$ is rebuilt from the basis by Gauss-Jordan elimination with partial
 //! pivoting after every 40 pivots, counted over solves, and after a basis is
 //! restored, together with the basic values. The duals and reduced costs are
-//! recomputed from `B^{-1}` at every iteration, not updated, so they do not
-//! drift. When a pivot in the elimination is below `1e-12`, the basic column at
-//! that position is replaced by a slack, the first that makes the basis
-//! factorise, and only when none does is the solve
-//! [`Error::Singular`]. At the start of a solve and after each
-//! refactorisation, a non-basic column whose
+//! recomputed from $B^{-1}$ at every iteration, not updated, so they do not
+//! drift. When a pivot in the elimination is below $10^{-12}$, the basic column
+//! at that position is replaced by a slack, the first that makes the basis
+//! factorise, and only when none does is the solve [`Error::Singular`]. At the
+//! start of a solve and after each refactorisation, a non-basic column whose
 //! reduced cost has the wrong sign beyond the tolerance below is flipped to its
 //! other bound, which restores dual feasibility when both bounds are finite. A
 //! slack with one infinite bound cannot flip. Its cost is shifted to make the
@@ -85,10 +91,10 @@
 //! Cost perturbation (`BoundedSimplex::perturb_costs`) keeps ties rare.
 //! A step of length at most the dual tolerance is degenerate. After 20000 in a
 //! row, the leaving variable becomes the infeasible basic variable of lowest
-//! index and the entering column the candidate of lowest index among the minimum
-//! ratios, with no flips, for the rest of that solve, which cannot cycle \[4\].
-//! A solve is limited to `100 (m + n) + 1000` pivots, after which it fails with
-//! [`Error::IterationLimit`].
+//! index and the entering column the candidate of lowest index among the
+//! minimum ratios, with no flips, for the rest of that solve, which cannot
+//! cycle \[4\]. A solve is limited to $100 (m + n) + 1000$ pivots, after which
+//! it fails with [`Error::IterationLimit`].
 //!
 //! # Warm starts
 //!
@@ -102,21 +108,25 @@
 //!
 //! All are derived from the scale of the data, not tuned.
 //!
-//! - A basic slack of row `i` is within its bounds when it is within
-//!   `1e-9 · max(1, ‖a_i ∘ w‖₂)`, where `w_j` is the width `u_j - l_j` of column `j`
-//!   (1 when the width is infinite). The norm is the size of the rounding error
-//!   of a sum of such terms, in units of `1e-9`.
-//! - A basic structural column `j` is within its bounds when it is within
-//!   `1e-9 · (1 + |b|)` of the bound `b`.
-//! - The dual tolerance is `1e-11 · max(1, max|q|)`. A pivot keeps every reduced
-//!   cost within it of the right sign (Harris's rule), and a reduced cost is
-//!   taken to have the wrong sign only beyond ten times it, a margin over the
-//!   at most one tolerance that Harris's rule leaves.
-//! - A candidate with `|t_j|` below `1e-7` times the largest `|t|` of the row is
-//!   not a pivot. Dividing by a pivot of relative size `ρ` multiplies the
-//!   rounding error of a row by `1/ρ`, so with a unit roundoff of about
-//!   `1.1e-16` a pivot of at least `1e-7` keeps the error of a row near `1e-9`,
-//!   the relative tolerance above.
+//! - A basic slack of row $i$ is within its bounds when it is within
+//!   $10^{-9} \max\bigl(1, \lVert a_i \circ w \rVert_2\bigr)$ of them, where
+//!   $w_j$ is the width $u_j - l_j$ of column $j$ (1 when the width is
+//!   infinite) and $\circ$ the elementwise product. The norm is the size of the
+//!   rounding error of a sum of such terms, in units of $10^{-9}$.
+//! - A basic structural column $j$ is within its bounds when it is within
+//!   $10^{-9} \bigl(1 + \max(\lvert l_j \rvert, \lvert u_j \rvert)\bigr)$ of
+//!   them, an infinite bound counting as 0 in the maximum.
+//! - The dual tolerance is $10^{-11} \max\bigl(1, \max_j \lvert q_j \rvert\bigr)$.
+//!   A pivot keeps every reduced cost within it of the right sign (Harris's
+//!   rule), and a reduced cost is taken to have the wrong sign only beyond ten
+//!   times it, a margin over the at most one tolerance that Harris's rule
+//!   leaves.
+//! - A candidate with $\lvert t_j \rvert$ below $10^{-7}$ times the largest
+//!   $\lvert t_k \rvert$ of the row, or below $10^{-11}$, is not a pivot.
+//!   Dividing by a pivot of relative size $p$ multiplies the rounding error of
+//!   a row by $1/p$, so with a unit roundoff of about $1.1 \times 10^{-16}$ a
+//!   pivot of at least $10^{-7}$ keeps the error of a row near $10^{-9}$, the
+//!   relative tolerance above.
 //!
 //! # Determinism
 //!
@@ -185,7 +195,7 @@ const REL_TOL: f64 = 1e-9;
 /// [`BoundedSimplex::perturb_costs`].
 const PERTURBATION: f64 = 1e-5;
 /// A candidate must be at least this fraction of the largest in its row. The
-/// unit roundoff `1.1e-16` divided by it is about `REL_TOL`.
+/// unit roundoff $1.1 \times 10^{-16}$ divided by it is about `REL_TOL`.
 const REL_PIVOT: f64 = 1e-7;
 /// A pivot smaller than this in the elimination makes the basis singular.
 const TOL_SINGULAR: f64 = 1e-12;
@@ -205,14 +215,20 @@ enum Status {
 /// [`BoundedSimplex::dual_bound`].
 #[derive(Debug, Clone)]
 pub(crate) struct DualBound {
-    /// An upper bound on `c'x`, with the costs as given, over every point
+    /// An upper bound on $c^\top x$, with the costs as given, over every point
     /// within the current bounds, rounding error included.
     pub value: f64,
-    /// `r_j = c_j + a_j'y` for each structural column. For every point `x`
-    /// within the bounds, `c'x ≤ value - Σ_j |r_j| |x_j - b_j|`, where `b_j` is
-    /// the upper bound of column `j` when `r_j > 0` and the lower bound when
-    /// `r_j < 0`. A column whose `|r_j|` exceeds `value - z` therefore takes the
-    /// value `b_j` at every point with `c'x ≥ z` that moves it by its width.
+    /// $r_j = c_j + a_j^\top y$ for each structural column. For every point $x$
+    /// within the bounds,
+    ///
+    /// $$
+    /// c^\top x \le v - \sum_j \lvert r_j \rvert \thinspace \lvert x_j - b_j \rvert,
+    /// $$
+    ///
+    /// with $v$ the `value`, where $b_j$ is the upper bound of column $j$ when
+    /// $r_j > 0$ and the lower bound when $r_j < 0$. A column whose
+    /// $\lvert r_j \rvert$ exceeds $v - z$ therefore takes the value $b_j$ at
+    /// every point with $c^\top x \ge z$ that moves it by its width.
     pub reduced_costs: Vec<f64>,
     /// A bound on the rounding error of each entry of `reduced_costs`.
     pub reduced_cost_error: f64,
@@ -221,15 +237,15 @@ pub(crate) struct DualBound {
 /// A row of the simplex tableau, see [`BoundedSimplex::tableau_row`].
 #[derive(Debug, Clone)]
 pub(crate) struct TableauRow {
-    /// The basic variable of the row: a structural column below `n`, the slack
-    /// of row `i` as `n + i`.
+    /// The basic variable of the row: a structural column below $n$, the slack
+    /// of row $i$ as $n + i$.
     pub variable: usize,
     /// Its value.
     pub value: f64,
-    /// `α_j` of each structural column, 0 for a basic one. The basic variable is
-    /// `-Σ α_j x_j` over the non-basic columns and slacks.
+    /// $\alpha_j$ of each structural column, 0 for a basic one. The basic
+    /// variable is $-\sum_j \alpha_j x_j$ over the non-basic columns and slacks.
     pub columns: Vec<f64>,
-    /// `α` of the slack of each row, 0 for a basic one.
+    /// $\alpha$ of the slack of each row, 0 for a basic one.
     pub slacks: Vec<f64>,
 }
 
@@ -263,21 +279,24 @@ fn candidate_order(a: &Candidate, b: &Candidate) -> std::cmp::Ordering {
 pub struct BoundedSimplex {
     m: usize,
     n: usize,
-    /// Column-major `m * n`.
+    /// Column-major $m \times n$.
     a: Vec<f64>,
-    /// The first `n - n % 4` columns of `a` in blocks of four columns, each
-    /// block stored by row: entry `i` of the four columns is contiguous. The
+    /// The first $4 \lfloor n / 4 \rfloor$ columns of `a` in blocks of four
+    /// columns, each block stored by row: entry $i$ of the four columns is
+    /// contiguous. The
     /// pivot-row scan reads it to keep four sums in four lanes.
     a_blocks: Vec<f64>,
-    /// The costs `c` of the structural columns, as given.
+    /// The costs $c$ of the structural columns, as given.
     cost: Vec<f64>,
-    /// Minimisation costs of the `n + m` variables, `-c` plus the perturbation.
+    /// Minimisation costs $q$ of the $n + m$ variables, $-c$ plus the
+    /// perturbation.
     q: Vec<f64>,
     /// The perturbation of the cost of each structural column, see
     /// [`BoundedSimplex::perturb_costs`].
     eps: Vec<f64>,
-    /// How far the activity of each row can be from 0 at most: `Σ_j |a_ij|
-    /// max(|l_j|, |u_j|)`, infinite when a column with a nonzero entry has an
+    /// How far the activity of each row can be from 0 at most,
+    /// $\sum_j \lvert a_{ij} \rvert \max(\lvert l_j \rvert, \lvert u_j \rvert)$
+    /// over the columns with $a_{ij} \ne 0$, infinite when one of them has an
     /// infinite bound.
     row_extent: Vec<f64>,
     /// Added to `relaxation_bound` for the costs of slacks
@@ -285,20 +304,20 @@ pub struct BoundedSimplex {
     bound_margin: f64,
     lo: Vec<f64>,
     hi: Vec<f64>,
-    /// Tolerance on the bounds of each of the `n + m` variables.
+    /// Tolerance on the bounds of each of the $n + m$ variables.
     tol: Vec<f64>,
     dual_tol: f64,
     status: Vec<Status>,
     basis: Vec<usize>,
-    /// Row-major `m * m`.
+    /// Row-major $m \times m$.
     binv: Vec<f64>,
     xb: Vec<f64>,
     since_refactor: usize,
     iterations: u64,
 }
 
-/// The first `n - n % 4` columns of the column-major `m * n` matrix `a` in
-/// blocks of four columns, each stored by row.
+/// The first $4 \lfloor n / 4 \rfloor$ columns of the column-major $m \times n$
+/// matrix `a` in blocks of four columns, each stored by row.
 fn interleave(a: &[f64], m: usize, n: usize) -> Vec<f64> {
     let mut out = Vec::with_capacity(n / 4 * 4 * m);
     for block in a[..n / 4 * 4 * m].chunks_exact(4 * m) {
@@ -309,9 +328,9 @@ fn interleave(a: &[f64], m: usize, n: usize) -> Vec<f64> {
     out
 }
 
-/// `sum_i x[i] column[i]` and `sum_i y[i] column[i]` of four columns at once,
-/// from one pass over their block; each sum is in the order of `i`, which is
-/// the sum of one column on its own.
+/// $\sum_i x_i a_{ij}$ and $\sum_i y_i a_{ij}$ of the four columns $j$ of a
+/// block at once, from one pass over the block; each sum is in the order of
+/// $i$, which is the sum of one column on its own.
 #[expect(
     clippy::inline_always,
     reason = "compiled for the level of its caller only when inlined into it"
@@ -359,7 +378,7 @@ where
 }
 
 /// A lower bound `lo` and upper bound `hi`: neither NaN, `lo <= hi`, `lo`
-/// below infinity and `hi` above minus infinity.
+/// below $\infty$ and `hi` above $-\infty$.
 fn check_bounds(what: &'static str, lo: f64, hi: f64) -> Result<(), Error> {
     if lo.is_nan() || hi.is_nan() || lo > hi || lo == f64::INFINITY || hi == f64::NEG_INFINITY {
         let value = if lo.is_nan() || lo == f64::INFINITY || !hi.is_nan() {
@@ -377,10 +396,11 @@ fn check_bounds(what: &'static str, lo: f64, hi: f64) -> Result<(), Error> {
 }
 
 impl BoundedSimplex {
-    /// Builds a solver for `max c'x  s.t.  r_lo ≤ A x ≤ r_hi,  l ≤ x ≤ u`.
+    /// Builds a solver for $\max c^\top x$ subject to
+    /// $r^{\text{lo}} \le A x \le r^{\text{hi}}$, $l \le x \le u$.
     ///
-    /// `columns` holds `A` column by column, `n * m` values, so column `j` is
-    /// `columns[j * m..(j + 1) * m]`. `n` is `cost.len()`.
+    /// `columns` holds $A$ column by column, $n m$ values, so column $j$ is
+    /// `columns[j * m..(j + 1) * m]`. $n$ is `cost.len()`.
     ///
     /// # Errors
     /// [`Error::Input`] for a length that does not match, a NaN
@@ -519,8 +539,8 @@ impl BoundedSimplex {
         self.iterations
     }
 
-    /// The tolerance on the bounds of variable `j` (`j >= n` is the slack of
-    /// row `j - n`).
+    /// The tolerance on the bounds of variable `j` (a `j` of $n$ or more is
+    /// the slack of row $j - n$).
     #[must_use]
     pub fn tolerance(&self, j: usize) -> f64 {
         self.tol[j]
@@ -627,7 +647,7 @@ impl BoundedSimplex {
     }
 
     /// The structural columns that are basic, with their values, in basis
-    /// order. At most `m`.
+    /// order. At most $m$.
     pub(crate) fn basic_columns(&self) -> impl Iterator<Item = (usize, f64)> + '_ {
         self.basis
             .iter()
@@ -636,8 +656,8 @@ impl BoundedSimplex {
             .map(|(b, v)| (*b, *v))
     }
 
-    /// `c'x` at the current point, with the costs as given. Meaningful after a
-    /// successful solve.
+    /// $c^\top x$ at the current point, with the costs as given. Meaningful
+    /// after a successful solve.
     #[must_use]
     pub fn objective(&self) -> f64 {
         let x = self.values();
@@ -645,7 +665,7 @@ impl BoundedSimplex {
         x.iter().zip(&self.cost).map(|(v, c)| v * c).sum::<f64>()
     }
 
-    /// The optimal value of the program that was solved: `c'x` plus the
+    /// The optimal value of the program that was solved: $c^\top x$ plus the
     /// perturbation of the costs, see [`Self::perturb_costs`]. It is at least
     /// the optimum of the program with the costs as given and exceeds it by at
     /// most [`Self::perturbation_total`], so it is an upper bound on that
@@ -657,7 +677,9 @@ impl BoundedSimplex {
     }
 
     /// The largest amount the perturbation can add to the objective,
-    /// `Σ ε_j max(|l_j|, |u_j|)` over the perturbed columns.
+    /// $\sum_j \varepsilon_j \max(\lvert l_j \rvert, \lvert u_j \rvert)$ over
+    /// the perturbed columns, with $\varepsilon_j$ the signed perturbation of
+    /// column $j$ and an infinite bound counting as 0.
     #[must_use]
     pub(crate) fn perturbation_total(&self) -> f64 {
         (0..self.n)
@@ -673,13 +695,14 @@ impl BoundedSimplex {
     /// A program whose columns share costs, as the units of a matching problem
     /// do, has many reduced costs equal to zero at once, and the dual simplex
     /// method then makes long runs of pivots of length zero. Distinct costs
-    /// make such ties rare. The amount for column `j` is `ε (1/2 + h_j/2)` with
-    /// `h_j` in `[0, 1)` from a hash of `j` and `ε = 10^-5` times the largest
-    /// cost, `10^6` times the dual tolerance, so that the differences between
-    /// the amounts of most pairs of columns are well above that tolerance. The
-    /// amount is positive for a column with `l ≥ 0` and negative for one with
-    /// `u ≤ 0`, so that it never lowers `c'x` on a maximisation, and a column
-    /// whose bounds have both signs is left alone.
+    /// make such ties rare. The amount for column $j$ is
+    /// $\varepsilon (1 + h_j) / 2$, with $h_j$ in $[0, 1)$ from a hash of $j$
+    /// and $\varepsilon = 10^{-5} \max_j \lvert c_j \rvert$, $10^6$ times the
+    /// dual tolerance, so that the differences between the amounts of most
+    /// pairs of columns are well above that tolerance. The amount is positive
+    /// for a column with $l_j \ge 0$ and $u_j$ finite and negative for one with
+    /// $u_j \le 0$ and $l_j$ finite, so that it never lowers $c^\top x$ on a
+    /// maximisation, and a column whose bounds have both signs is left alone.
     ///
     /// The solved value is then an upper bound on the optimum for the costs as
     /// given, see [`Self::relaxation_bound`], and the point returned is optimal
@@ -723,7 +746,7 @@ impl BoundedSimplex {
         }
     }
 
-    /// The bound of non-basic structural column `j`: its value when it sits at
+    /// The bound of non-basic structural column $j$: its value when it sits at
     /// a finite bound, `None` when it is basic or free.
     #[must_use]
     pub fn at_bound(&self, j: usize) -> Option<f64> {
@@ -736,11 +759,11 @@ impl BoundedSimplex {
 
     /// Row `position` of the simplex tableau, for cutting planes.
     ///
-    /// With `B` the basis, `A x - s = 0` gives `x_B = -B^{-1} N x_N`, so the
-    /// basic variable at `position` is `-Σ_{j non-basic} α_j x_j` with `α_j` the
-    /// entry at `position` of `B^{-1}` times the column of `j`: `a_j` for a
-    /// structural column and `-e_i` for the slack of row `i`. See
-    /// [`TableauRow`].
+    /// With $B$ the basis and $N$ the non-basic columns, $A x - s = 0$ gives
+    /// $x_B = -B^{-1} N x_N$, so the basic variable at `position` is
+    /// $-\sum_{j \notin B} \alpha_j x_j$ with $\alpha_j$ the entry at
+    /// `position` of $B^{-1}$ times the column of $j$: $a_j$ for a structural
+    /// column and $-e_i$ for the slack of row $i$. See [`TableauRow`].
     #[must_use]
     pub(crate) fn tableau_row(&self, position: usize) -> TableauRow {
         let (m, n) = (self.m, self.n);
@@ -777,8 +800,8 @@ impl BoundedSimplex {
         }
     }
 
-    /// The bounds of the slack of row `i`, the activity `a_i'x`, and the bound
-    /// it sits at when it is non-basic.
+    /// The bounds of the slack of row $i$, the activity $a_i^\top x$, and the
+    /// bound it sits at when it is non-basic.
     #[must_use]
     pub fn slack(&self, i: usize) -> (f64, f64, Option<f64>) {
         let j = self.n + i;
@@ -790,29 +813,46 @@ impl BoundedSimplex {
         (self.lo[j], self.hi[j], at)
     }
 
-    /// An upper bound on `c'x`, with the costs as given, over every point within
-    /// the current bounds of the rows and columns, from the duals of the current
-    /// basis by weak duality. See [`DualBound`].
+    /// An upper bound on $c^\top x$, with the costs as given, over every point
+    /// within the current bounds of the rows and columns, from the duals of the
+    /// current basis by weak duality. See [`DualBound`].
     ///
-    /// For any multipliers `y` of the rows,
+    /// For any multipliers $y$ of the rows,
     ///
-    /// ```text
-    /// c'x = Σ_j r_j x_j - y'(A x),    r_j = c_j + a_j'y,
-    /// ```
+    /// $$
+    /// c^\top x = \sum_j r_j x_j - y^\top (A x), \qquad r_j = c_j + a_j^\top y,
+    /// $$
     ///
-    /// so `c'x ≤ Σ_j max(r_j l_j, r_j u_j) + Σ_i max(-y_i r_lo_i, -y_i r_hi_i)`.
-    /// The multipliers are the duals `y = B^{-T} q_B` of the current basis, with
-    /// the perturbed costs, and a multiplier that points at an infinite row bound
-    /// is set to 0, which is again a valid choice. The bound holds whether or not
-    /// the basis is optimal, for any perturbation and any tolerance, and is
-    /// within the perturbation's effect of the optimum when the basis is
-    /// optimal. It is infinite when a column with a nonzero `r_j` has an infinite
-    /// bound on the side `r_j` points to.
+    /// so
     ///
-    /// The sum of `n` terms is rounded, so [`DualBound::value`] adds the bound on
-    /// that rounding error, `k ε Σ_j |terms|` with `ε` the machine epsilon and
-    /// `k` the length of the longest chain of additions (the `m + 2` terms of
-    /// one reduced cost, a chunk of 4096 columns, and the chunk sums).
+    /// $$
+    /// c^\top x \le \sum_j \max(r_j l_j, \thinspace r_j u_j) +
+    ///   \sum_i \max\bigl(-y_i r^{\text{lo}}_ i, \thinspace -y_i r^{\text{hi}}_ i\bigr).
+    /// $$
+    ///
+    /// The multipliers are the duals $y = B^{-\top} q_B$ of the current basis,
+    /// with the perturbed costs, and a multiplier that points at an infinite row
+    /// bound is set to 0, which is again a valid choice. The bound holds whether
+    /// or not the basis is optimal, for any perturbation and any tolerance, and
+    /// is within the perturbation's effect of the optimum when the basis is
+    /// optimal. It is infinite when a column with a nonzero $r_j$ has an
+    /// infinite bound on the side $r_j$ points to.
+    ///
+    /// The sum is rounded, so [`DualBound::value`] adds the bound on that
+    /// rounding error, $k \varepsilon S$, with $\varepsilon$ the machine
+    /// epsilon,
+    ///
+    /// $$
+    /// S = \sum_j \Bigl(\lvert c_j \rvert + \sum_i \lvert a_{ij} y_i \rvert\Bigr)
+    ///   \max(\lvert l_j \rvert, \lvert u_j \rvert) +
+    ///   \sum_i \lvert y_i \rvert \max\bigl(\lvert r^{\text{lo}}_ i \rvert, \lvert r^{\text{hi}}_ i \rvert\bigr)
+    /// $$
+    ///
+    /// with an infinite bound counting as 0, and $k$ the length of the longest
+    /// chain of additions: the $m + 2$ terms of one reduced cost, a chunk of
+    /// 4096 columns, the chunk sums and the $m$ row terms. Each reduced cost
+    /// carries the error bound
+    /// $(m + 2) \thinspace \varepsilon \max_j \bigl(\lvert c_j \rvert + \sum_i \lvert a_{ij} y_i \rvert\bigr)$.
     #[must_use]
     pub(crate) fn dual_bound(&self) -> DualBound {
         let (m, n) = (self.m, self.n);
@@ -892,13 +932,13 @@ impl BoundedSimplex {
         }
     }
 
-    /// Column `j` of the matrix, `m` entries.
+    /// Column $j$ of the matrix, $m$ entries.
     #[must_use]
     pub fn column(&self, j: usize) -> &[f64] {
         &self.a[j * self.m..(j + 1) * self.m]
     }
 
-    /// The scale `1e-9`-tolerance of row `i` is built on, see the
+    /// The scale the $10^{-9}$ tolerance of row $i$ is built on, see the
     /// [module](self) documentation.
     #[must_use]
     pub(crate) fn row_tolerance(&self, i: usize) -> f64 {
@@ -907,8 +947,8 @@ impl BoundedSimplex {
 
     // ----- linear algebra -----
 
-    /// Column of variable `j` into `out`: a stored column, or `-e_i` for the
-    /// slack of row `i`.
+    /// Column of variable $j$ into `out`: a stored column, or $-e_i$ for the
+    /// slack of row $i$.
     fn load_column(&self, j: usize, out: &mut [f64]) {
         if j < self.n {
             out.copy_from_slice(&self.a[j * self.m..(j + 1) * self.m]);
@@ -918,14 +958,14 @@ impl BoundedSimplex {
         }
     }
 
-    /// Rebuilds `B^{-1}` from the basis by Gauss-Jordan elimination with
+    /// Rebuilds $B^{-1}$ from the basis by Gauss-Jordan elimination with
     /// partial pivoting, then the basic values.
     ///
     /// A basis whose column at some position depends on the others, to the
     /// pivot tolerance, is repaired: the slack of the first row not in the basis
     /// that makes it factorise takes that position, and the column leaves at the
     /// bound nearer its value. This happens when rounding over many updates of
-    /// `B^{-1}` let a nearly dependent column in.
+    /// $B^{-1}$ let a nearly dependent column in.
     fn refactor(&mut self) -> Result<(), Error> {
         let (m, n) = (self.m, self.n);
         let mut repairs = 0;
@@ -968,7 +1008,7 @@ impl BoundedSimplex {
         Ok(())
     }
 
-    /// Gauss-Jordan elimination of the basis into `B^{-1}`, or the position of a
+    /// Gauss-Jordan elimination of the basis into $B^{-1}$, or the position of a
     /// basic column with no pivot above [`TOL_SINGULAR`].
     fn factorise(&mut self) -> Result<(), usize> {
         let m = self.m;
@@ -1026,7 +1066,7 @@ impl BoundedSimplex {
         Ok(())
     }
 
-    /// `x_B = -B^{-1} (N x_N)`, with `N x_N` summed per chunk and the chunk
+    /// $x_B = -B^{-1} (N x_N)$, with $N x_N$ summed per chunk and the chunk
     /// sums added in order.
     fn recompute_basic_values(&mut self) {
         let m = self.m;
@@ -1083,7 +1123,7 @@ impl BoundedSimplex {
         }
     }
 
-    /// `y = B^{-T} q_B`.
+    /// $y = B^{-\top} q_B$.
     fn duals(&self) -> Vec<f64> {
         let m = self.m;
         let mut y = vec![0.0; m];
@@ -1739,8 +1779,9 @@ mod tests {
     }
 
     /// Compare with the primal simplex of this crate on random equality
-    /// programs: `max c'x  s.t.  A x = g, x >= 0` has the form of this
-    /// module's programs with equality rows, lower bound 0 and no upper bound.
+    /// programs: $\max c^\top x$ subject to $A x = g$, $x \ge 0$ has the form
+    /// of this module's programs with equality rows, lower bound 0 and no upper
+    /// bound.
     #[test]
     fn agrees_with_the_primal_simplex() {
         use crate::simplex::DenseSimplex;
