@@ -2,32 +2,42 @@
 //!
 //! # Algorithm
 //!
-//! Let `B(x)` be the `n_b = m + 4` cubic B-splines on the boundary knots
-//! `[lower, upper]`, repeated four times each, and `m` interior knots. A natural
-//! spline is a cubic spline whose second derivative is zero at both boundary
-//! knots, which is two linear constraints on the coefficients of `B`. Let `C` be
-//! the `n_b x 2` matrix of `B''(lower)` and `B''(upper)` as columns. With
-//! `intercept = false`, `ns` first drops the first B-spline from `B` and from
-//! `C`. The Householder QR decomposition `C = Q R` gives an orthogonal `Q`,
-//! and the natural basis is the columns of `B Q` after the first two:
+//! Let $B(x)$ be the $n_b = m + 4$ cubic B-splines on the boundary knots
+//! $a$ = `lower` and $b$ = `upper`, repeated four times each, and $m$ interior
+//! knots. A natural spline is a cubic spline whose second derivative is zero
+//! at both boundary knots, which is two linear constraints on the
+//! coefficients of $B$. Let $C$ be the $n_b \times 2$ matrix of
+//! $B^{\prime\prime}(a)$ and $B^{\prime\prime}(b)$ as columns. With
+//! `intercept = false`, `ns` first drops the first B-spline from $B$ and from
+//! $C$, which leaves $n = n_b - 1$ rows; with `intercept = true`, $n = n_b$.
+//! The Householder QR decomposition $C = Q R$ gives an orthogonal $Q$ of
+//! order $n$, and the natural basis is the columns of $B Q$ after the first
+//! two:
 //!
-//! ```text
-//! N(x) = B(x) Q_2,    Q_2 = Q[:, 3..n_b]
-//! ```
+//! $$
+//! N(x) = B(x) \thinspace Q_2, \qquad Q_2 = (q_3, \dots, q_n),
+//! $$
 //!
-//! The functions span the constrained space, and are the same numbers as
-//! R's when the reflections carry the signs LINPACK's `dqrdc2` gives them:
-//! `H = I - u u' / u_1` with `u = x / s`, `u_1 <- u_1 + 1`, where `s` is the
-//! norm of the column from its pivot row, with the sign of the pivot entry.
-//! The matrix `Q_2` is formed once, so a row costs four multiplications by
-//! rows of `Q_2` per function, from the four non-zero B-splines found by
+//! with $q_j$ column $j$ of $Q$, so there are $n - 2$ functions. They span the
+//! constrained space, and are the same numbers as R's when the reflections
+//! carry the signs LINPACK's `dqrdc2` gives them: the reflection of a column
+//! $x$, taken from its pivot row on, is
+//!
+//! $$
+//! H = I - \frac{u u^\top}{u_1}, \qquad u = \frac{x}{s} + e_1,
+//! $$
+//!
+//! where $s$ is the norm of $x$ with the sign of its first entry and $e_1$ the
+//! first unit vector, and $Q = H_1 H_2$.
+//! The matrix $Q_2$ is formed once, so a row costs four multiplications by
+//! rows of $Q_2$ per function, from the four non-zero B-splines found by
 //! the triangular scheme of de Boor \[1\].
 //!
 //! The second derivatives at the boundary come from the same scheme, extended
 //! to derivatives \[1, 2\]. They are exact, not numerical differences.
 //!
 //! Outside the boundary, `ns` extrapolates linearly from the value and the
-//! slope at the boundary knot, `B(k) + (x - k) B'(k)`, before the projection.
+//! slope at the boundary knot $c$, $B(c) + (x - c) \thinspace B^{\prime}(c)$, before the projection.
 //! Here the projection is applied first, which is the same linear map.
 //!
 //! # Conditioning
@@ -35,12 +45,12 @@
 //! B-splines have local support and sum to one, so the basis is well
 //! conditioned: for 2000 uniform values with three interior knots the design
 //! has condition number 8.9, against 543 for the restricted cubic form scaled
-//! by `(t_k - t_1)^2` and 1.3e6 unscaled. The QR of the constraint matrix has
+//! by $(t_k - t_1)^2$ and $1.3 \times 10^6$ unscaled. The QR of the constraint matrix has
 //! condition number of order one for knots that are not very unevenly spaced.
 //!
 //! # Prediction
 //!
-//! The basis stores its knots, boundary and `Q_2`, and evaluates new values
+//! The basis stores its knots, boundary and $Q_2$, and evaluates new values
 //! with them. [`NaturalSpline::count_outside`] counts values outside the
 //! boundary, where the function is a straight line.
 //!
@@ -62,7 +72,7 @@ pub struct NaturalSpline {
     bspline: BSpline,
     boundary: (f64, f64),
     intercept: bool,
-    /// `Q_2`, row-major, one row per B-spline kept.
+    /// $Q_2$, row-major, one row per B-spline kept.
     projection: Vec<f64>,
     columns: usize,
     /// The basis and its slope at the lower and the upper boundary.
@@ -91,7 +101,7 @@ fn reflector(column: &[f64]) -> Option<Vec<f64>> {
 }
 
 impl NaturalSpline {
-    /// The basis with the given interior knots on `[lower, upper]`. With
+    /// The basis with the given interior knots on $[\text{lower}, \text{upper}]$. With
     /// `intercept = false` the constant function is excluded from the span, as
     /// in `splines::ns`.
     ///
@@ -159,7 +169,9 @@ impl NaturalSpline {
         Ok((value, slope))
     }
 
-    /// `out = sum_r b[r] Q_2[first + r - skip, :]` over the kept B-splines.
+    /// Writes to `out` the sum over the kept B-splines of $b_r$ = `b[r]` times
+    /// row $f + r - s$ of $Q_2$, rows counted from 0, with $f$ = `first` and
+    /// $s$ = 1 when the first B-spline is dropped, 0 otherwise.
     fn project(&self, first: usize, b: &[f64], out: &mut [f64]) {
         let skip = usize::from(!self.intercept);
         out[..self.columns].fill(0.0);
