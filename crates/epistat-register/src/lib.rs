@@ -201,6 +201,11 @@ pub mod wtd;
 pub mod years_of_life;
 
 pub use age::{Age, AgeRule, Ages, LeapBirthday, age_at, birthday_on_age};
+pub use asof::AsOf;
+pub use comorbidity::Comorbidity;
+pub use events::Cases;
+pub use exposure::ExposurePeriods;
+pub use lexis::Lexis;
 pub use cpi::CpiTable;
 #[cfg(feature = "denmark")]
 pub use cpi::DENMARK_ANNUAL_CPI;
