@@ -1,8 +1,9 @@
 //! Weighted least squares with the elastic-net penalty, fitted by
 //! [`epistat_glm::ElasticNet`] with the Gaussian family.
 
-use epistat_core::CaseWeights;
-use epistat_glm::{ElasticNet, Family, GlmData, PenaltyFactors, ResponseScaling};
+use epistat_core::{CaseWeights, FitPolicy};
+use epistat_glm::engine::GlmData;
+use epistat_glm::{ElasticNet, Family, PenaltyFactors, ResponseScaling};
 use epistat_linalg::{Mat, MatRef};
 
 use super::Regularization;
@@ -42,22 +43,19 @@ pub(super) fn elastic_net_wls(
     }
     let penalty_factor = super::irls::penalty_factors(p);
 
-    let model = ElasticNet {
-        family: Family::Gaussian,
-        lambda: lambda / total_weight,
-        alpha,
-        tolerance: TOLERANCE,
-        scaling: ResponseScaling::None,
-        penalty_factor: Some(penalty_factor),
-        penalty_scaling: PenaltyFactors::AsGiven,
-        ..ElasticNet::default()
-    };
+    // A fit that reaches the pass limit is used as it stands.
+    let model = ElasticNet::new(Family::Gaussian, lambda / total_weight, alpha)
+        .tolerance(TOLERANCE)
+        .scaling(ResponseScaling::None)
+        .penalty_factor(penalty_factor)
+        .penalty_scaling(PenaltyFactors::AsGiven)
+        .policy(FitPolicy::strict().accept_non_convergence());
     let weights = CaseWeights::new(&w).map_err(|_| Error::Singular)?;
     let data = GlmData::builder(x, &target)
         .case_weights(weights)
         .build()
         .map_err(|_| Error::Singular)?;
-    let fit = model.fit(&data).map_err(|_| Error::Singular)?;
+    let fit = model.fit_data(&data).map_err(|_| Error::Singular)?;
     Ok(Mat::from_fn(p, 1, |j, _| fit.coefficients[j]))
 }
 

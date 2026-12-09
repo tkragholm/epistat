@@ -99,7 +99,8 @@ use crate::utils::{column_mat, exp_clamped_in_place, inverse_logit_in_place, lin
 use crate::variance::{Inference, Variance, standard_errors};
 use crate::{Error, check_columns};
 use epistat_core::{
-    CaseWeights, Coefficients, Covariance, EffectScale, Glance, Level, Tidy, VarianceKind, check,
+    Acceptances, CaseWeights, Coefficients, Covariance, Diagnostics, EffectScale, FitPolicy,
+    Fitted, Glance, Level, Table, Tidy, VarianceKind, check,
 };
 use epistat_glm::diagnostics::{pearson_statistic, residual_df};
 #[cfg(any(test, feature = "bench-internals"))]
@@ -235,14 +236,11 @@ pub struct TwoPartOptions {
     pub intercept_only_when_sparse: bool,
     /// What a fit that fails does.
     pub strategy: FitStrategy,
-    #[doc(hidden)]
-    pub _extensible: epistat_core::Extensible,
 }
 
 impl Default for TwoPartOptions {
     fn default() -> Self {
         Self {
-            _extensible: epistat_core::Extensible::NEW,
             max_iterations: 50,
             tolerance: 1e-8,
             min_prevalence: 1e-6,
@@ -356,11 +354,11 @@ pub struct PartFit {
     variance: Option<VarianceKind>,
     /// The names of the data's columns, when it had them.
     names: Option<Vec<String>>,
+    diagnostics: Diagnostics,
+    level: Level,
 }
 
 impl Tidy for PartFit {
-    type Error = Error;
-
     fn coefficients(&self, level: Level, variance: VarianceKind) -> Result<Coefficients, Error> {
         let (effect, t_df) = match self.part {
             Part::Logit => (EffectScale::LogOddsRatio, None),
@@ -392,10 +390,36 @@ impl Tidy for PartFit {
         self.variance.unwrap_or(VarianceKind::ModelBased)
     }
 
+    fn level(&self) -> Level {
+        self.level
+    }
+}
+
+impl Fitted for PartFit {
+    type Error = Error;
+
+    fn diagnostics(&self) -> &Diagnostics {
+        &self.diagnostics
+    }
+
     fn glance(&self) -> Glance {
-        Glance::new(self.n, self.n_used, self.meta.converged)
+        Glance::new(self.n, self.n_used)
             .with_iterations(Some(self.meta.iterations))
             .with_deviance(None, self.df_residual)
+    }
+
+    fn to_table(&self) -> Table<'static> {
+        crate::tidy::long_table(self)
+    }
+}
+
+impl core::fmt::Display for PartFit {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        let title = match self.part {
+            Part::Logit => "Logit part: the probability of a positive outcome",
+            Part::Gamma => "Gamma part with log link: the mean of a positive outcome",
+        };
+        crate::tidy::display(self, title, f)
     }
 }
 
@@ -409,6 +433,42 @@ pub struct TwoPartModel {
     pub gamma: PartFit,
     /// Fit diagnostics.
     pub report: TwoPartReport,
+    diagnostics: Diagnostics,
+}
+
+impl Fitted for TwoPartModel {
+    type Error = Error;
+
+    /// The convergence of both parts together, and separation where the
+    /// covariates separate the classes of the logit part and the
+    /// intercept-only model replaced it.
+    fn diagnostics(&self) -> &Diagnostics {
+        &self.diagnostics
+    }
+
+    /// The rows of the data and those with a positive weight.
+    fn glance(&self) -> Glance {
+        Glance::new(self.logit.n, self.logit.n_used)
+            .with_iterations(Some(self.report.meta.iterations))
+    }
+
+    /// The coefficient tables of both parts, the logit part first, with a
+    /// first column `part` that is `logit` or `gamma`.
+    fn to_table(&self) -> Table<'static> {
+        let rows = |part: &PartFit| part.tidy().map_or_else(|_| Vec::new(), |t| t.rows());
+        crate::tidy::rows_table(&[
+            (Some("logit"), rows(&self.logit)),
+            (Some("gamma"), rows(&self.gamma)),
+        ])
+    }
+}
+
+impl core::fmt::Display for TwoPartModel {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        writeln!(f, "Two-part model")?;
+        writeln!(f, "{}", self.logit)?;
+        write!(f, "{}", self.gamma)
+    }
 }
 
 /// Two-part model predictions, one entry per row of the design.
@@ -727,6 +787,18 @@ pub(crate) fn fit_two_part_weighted(
         solver: SolverKind::Irls,
         ..FitMetadata::default()
     };
+    // The intercept-only replacement of a separated logit is the choice of
+    // `Separation::InterceptOnly`, recorded as accepted separation.
+    let separated = matches!(logit_intercept_only, Some(InterceptOnly::Separable { .. }));
+    let accepted = if options.separation == Separation::InterceptOnly {
+        Acceptances::none().with_policy(FitPolicy::strict().accept_separation())
+    } else {
+        Acceptances::none()
+    };
+    let part_diagnostics = |part, iterations| {
+        let diagnostics = crate::tidy::diagnostics(&meta(iterations), accepted);
+        with_separation(diagnostics, separated && part == Part::Logit)
+    };
     let part = |part, estimate: &PartEstimate, covariance: Option<Covariance>, rows| {
         let (n_used, df, dispersion) = match part {
             Part::Logit => (n_used_logit, df_logit, Some(1.0)),
@@ -744,6 +816,8 @@ pub(crate) fn fit_two_part_weighted(
             part,
             variance: inference.variance,
             names: None,
+            diagnostics: part_diagnostics(part, estimate.iterations()),
+            level: Level::P95,
         }
     };
     let cluster_count = clusters.map(|labels| {
@@ -757,11 +831,25 @@ pub(crate) fn fit_two_part_weighted(
         attempts: Vec::new(),
     };
 
+    let diagnostics = with_separation(
+        crate::tidy::diagnostics(&report.meta, accepted),
+        separated,
+    );
     Ok(TwoPartModel {
         logit: part(Part::Logit, &logit, cov_logit, y.len()),
         gamma: part(Part::Gamma, &gamma, cov_gamma, positive_indices.len()),
         report,
+        diagnostics,
     })
+}
+
+/// `diagnostics` with separation in unnamed columns when `separated`.
+fn with_separation(diagnostics: Diagnostics, separated: bool) -> Diagnostics {
+    if separated {
+        diagnostics.with_separation(Vec::new())
+    } else {
+        diagnostics
+    }
 }
 
 /// The two-part log-likelihood of `y` at the predicted probabilities and

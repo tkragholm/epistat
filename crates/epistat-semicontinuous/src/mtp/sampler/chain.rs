@@ -202,7 +202,7 @@ pub(super) fn simulate_posterior_draws(
     } = *request;
 
     let options = config.fit_options;
-    let mut rng = Stream::seeded(options.seed);
+    let mut rng = Stream::seeded(epistat_core::Seed(options.seed));
     let context = SamplerContext {
         input,
         subjects,

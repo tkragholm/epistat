@@ -170,7 +170,7 @@ pub use variance::Variance;
 // Types of other crates that the public signatures name, so that a caller
 // needs no second dependency, and no second version of one, to use them.
 pub use epistat_core::{
-    Bootstrap, Classify, ErrorKind, Glance, InputError, Interval, Matrix, VarianceKind,
+    Bootstrap, Classify, Concept, Glance, InputError, Interval, Matrix, VarianceKind,
 };
 pub use epistat_glm::Error as GlmError;
 pub use epistat_linalg::Error as LinalgError;

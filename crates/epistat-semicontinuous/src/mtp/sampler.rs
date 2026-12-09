@@ -60,7 +60,8 @@ pub fn benchmark_weighted_xtz(
 }
 
 fn chain_seed(seed: u64, chain_index: usize) -> u64 {
-    epistat_rng::replicate_seed(seed, u64::try_from(chain_index).unwrap_or(u64::MAX))
+    epistat_rng::replicate_seed(epistat_core::Seed(seed), u64::try_from(chain_index).unwrap_or(u64::MAX))
+        .value()
 }
 
 #[derive(Debug, Clone)]

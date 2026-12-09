@@ -129,7 +129,10 @@ use crate::utils::{add_ridge_to_diagonal, col_slice, linear_predictor, weighted_
 use crate::utils::{column_mat, column_values, exp_clamped_in_place, solve_linear_system};
 use crate::variance::{Inference, Variance, standard_errors, to_covariance};
 use crate::{Error, check_columns};
-use epistat_core::{Coefficients, Covariance, EffectScale, Glance, Level, Tidy, VarianceKind};
+use epistat_core::{
+    Acceptances, Coefficients, Covariance, Diagnostics, EffectScale, Fitted, Glance, Level, Table,
+    Tidy, VarianceKind,
+};
 use epistat_linalg::{Attempt, Method, Ridge};
 use epistat_simd::math;
 
@@ -160,14 +163,11 @@ pub struct TweedieOptions {
     pub variance: Variance,
     /// What a fit that fails does.
     pub strategy: FitStrategy,
-    #[doc(hidden)]
-    pub _extensible: epistat_core::Extensible,
 }
 
 impl Default for TweedieOptions {
     fn default() -> Self {
         Self {
-            _extensible: epistat_core::Extensible::NEW,
             max_iterations: 50,
             tolerance: 1e-8,
             l2_penalty: 0.0,
@@ -212,6 +212,8 @@ pub struct TweedieModel {
     pub report: TweedieReport,
     /// The names of the data's columns, when it had them.
     names: Option<Vec<String>>,
+    diagnostics: Diagnostics,
+    level: Level,
 }
 
 /// The diagnostics of a Tweedie fit.
@@ -238,8 +240,6 @@ pub struct TweediePrediction {
 }
 
 impl Tidy for TweedieModel {
-    type Error = Error;
-
     fn coefficients(&self, level: Level, variance: VarianceKind) -> Result<Coefficients, Error> {
         table(
             &TableParts {
@@ -262,10 +262,33 @@ impl Tidy for TweedieModel {
         self.report.variance.unwrap_or(VarianceKind::ModelBased)
     }
 
+    fn level(&self) -> Level {
+        self.level
+    }
+}
+
+impl Fitted for TweedieModel {
+    type Error = Error;
+
+    fn diagnostics(&self) -> &Diagnostics {
+        &self.diagnostics
+    }
+
     fn glance(&self) -> Glance {
-        Glance::new(self.n, self.n_used, self.report.meta.converged)
+        Glance::new(self.n, self.n_used)
             .with_iterations(Some(self.report.meta.iterations))
             .with_deviance(None, self.df_residual)
+    }
+
+    fn to_table(&self) -> Table<'static> {
+        crate::tidy::long_table(self)
+    }
+}
+
+impl core::fmt::Display for TweedieModel {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        let title = format!("Tweedie model with power {} and log link", self.power);
+        crate::tidy::display(self, &title, f)
     }
 }
 
@@ -560,8 +583,10 @@ fn finalize_fit(
         df_residual,
         n: x.nrows(),
         n_used,
+        diagnostics: crate::tidy::diagnostics(&report.meta, Acceptances::none()),
         report,
         names: None,
+        level: Level::P95,
     })
 }
 

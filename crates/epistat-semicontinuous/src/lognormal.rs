@@ -41,8 +41,8 @@
 //!    Softw. 2006;16(9):1-16.
 
 use epistat_core::{
-    CaseWeights, Coefficients, Covariance, EffectScale, Glance, Level, Tidy, VarianceKind,
-    WeightKind,
+    Acceptances, CaseWeights, Coefficients, Covariance, Diagnostics, EffectScale, Fitted, Glance,
+    Level, Table, Tidy, VarianceKind, WeightKind,
 };
 use epistat_glm::{Family, Link};
 use epistat_linalg::MatRef;
@@ -73,14 +73,11 @@ pub struct LogNormalOptions {
     pub variance: Variance,
     /// What a fit that fails does.
     pub strategy: FitStrategy,
-    #[doc(hidden)]
-    pub _extensible: epistat_core::Extensible,
 }
 
 impl Default for LogNormalOptions {
     fn default() -> Self {
         Self {
-            _extensible: epistat_core::Extensible::NEW,
             l2_penalty: 0.0,
             variance: Variance::Auto,
             strategy: FitStrategy::Strict,
@@ -139,6 +136,8 @@ pub struct LogNormalModel {
     pub report: LogNormalReport,
     /// The names of the data's columns, when it had them.
     names: Option<Vec<String>>,
+    diagnostics: Diagnostics,
+    level: Level,
 }
 
 /// The diagnostics of a log-normal fit.
@@ -167,8 +166,6 @@ pub struct LogNormalPrediction {
 }
 
 impl Tidy for LogNormalModel {
-    type Error = Error;
-
     fn coefficients(&self, level: Level, variance: VarianceKind) -> Result<Coefficients, Error> {
         table(
             &TableParts {
@@ -189,10 +186,32 @@ impl Tidy for LogNormalModel {
         self.report.variance.unwrap_or(VarianceKind::ModelBased)
     }
 
+    fn level(&self) -> Level {
+        self.level
+    }
+}
+
+impl Fitted for LogNormalModel {
+    type Error = Error;
+
+    fn diagnostics(&self) -> &Diagnostics {
+        &self.diagnostics
+    }
+
     fn glance(&self) -> Glance {
-        Glance::new(self.n, self.n_used, self.report.meta.converged)
+        Glance::new(self.n, self.n_used)
             .with_iterations(Some(self.report.meta.iterations))
             .with_deviance(None, self.df_residual)
+    }
+
+    fn to_table(&self) -> Table<'static> {
+        crate::tidy::long_table(self)
+    }
+}
+
+impl core::fmt::Display for LogNormalModel {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        crate::tidy::display(self, "Log-normal model of the positive outcomes", f)
     }
 }
 
@@ -456,8 +475,10 @@ fn fit_lognormal_with_lambda(
         df_residual,
         n: (0..y.nrows()).filter(|&i| y[(i, 0)] > 0.0).count(),
         n_used,
+        diagnostics: crate::tidy::diagnostics(&report.meta, Acceptances::none()),
         report,
         names: None,
+        level: Level::P95,
     })
 }
 

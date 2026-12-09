@@ -7,16 +7,18 @@
 //!
 //! - the gamma and Tweedie fits stop only when glm's coefficient rule holds as
 //!   well as its deviance rule, both at the deviance tolerance
-//!   ([`coefficient_tolerance`]). One that has not settled in the iterations
+//!   ([`coefficient_tolerance`], glm's
+//!   [`ConvergenceRule::DevianceAndCoefficients`]). One that has not settled in the iterations
 //!   allowed is finished by Newton's method ([`crate::newton`]), and where
 //!   that fails too it has converged if the deviance rule held in its last
 //!   iteration;
 //! - a step of the logit that raises the deviance, ridge penalty included, is
-//!   halved ([`Glm::halve_rising_deviance`]): with a rare covariate level a
+//!   halved ([`StepHalving::Rising`]): with a rare covariate level a
 //!   full step can overshoot and the iteration then cycles between linear
 //!   predictors of opposite signs;
 //! - a gamma or Tweedie step that gives less than [`SUFFICIENT_DECREASE`] of
-//!   the decrease its slope promises is halved ([`Glm::sufficient_decrease`]),
+//!   the decrease its slope promises is halved
+//!   ([`StepHalving::SufficientDecrease`]),
 //!   since an outcome many times its fitted mean asks for a far too long step;
 //! - the non-intercept columns of the design are centred on their weighted
 //!   means before the fit, when column 0 is a constant intercept, and the
@@ -36,8 +38,9 @@
 //! covariance on the design as given is `T V~ T'` with `T` the identity
 //! except for its first row, `(1, -m_1, ..., -m_k)`.
 
-use epistat_core::{CaseWeights, Covariance, VarianceKind};
-use epistat_glm::{Family, Fit, Glm, GlmData, Link, SandwichType};
+use epistat_core::{CaseWeights, Covariance, FitPolicy, VarianceKind};
+use epistat_glm::engine::GlmData;
+use epistat_glm::{ConvergenceRule, Family, Glm, GlmFit, Link, SandwichType, StepHalving};
 use epistat_inference::Clusters;
 use epistat_linalg::{Mat, MatRef};
 use epistat_stats::sum::lanes;
@@ -74,7 +77,8 @@ pub(crate) const fn coefficient_tolerance(family: Family, tolerance: f64) -> Opt
     }
 }
 
-/// [`Glm::sufficient_decrease`] of the gamma and Tweedie fits.
+/// The share of [`StepHalving::SufficientDecrease`] of the gamma and Tweedie
+/// fits.
 pub(crate) const SUFFICIENT_DECREASE: f64 = 0.1;
 
 /// The model and controls of one fit.
@@ -101,7 +105,7 @@ pub(crate) struct Fitted {
     pub iterations: usize,
     /// The Pearson dispersion, 1 for the binomial family.
     pub dispersion: Option<f64>,
-    fit: Fit,
+    fit: GlmFit,
     /// The centred design and the means it was centred on, when centred.
     centred: Option<(Mat<f64>, Vec<f64>)>,
 }
@@ -160,37 +164,51 @@ pub(crate) fn fit(
         Some((_, means)) => centre(s, means),
         None => s.to_vec(),
     });
-    let model = Glm {
-        tolerance: control.tolerance,
-        max_iterations: control.max_iterations,
-        ridge: control.ridge,
-        coefficient_tolerance: coefficient_tolerance(control.family, control.tolerance),
-        halve_rising_deviance: matches!(control.family, Family::Binomial),
-        sufficient_decrease: matches!(control.family, Family::Gamma | Family::Tweedie { .. })
-            .then_some(SUFFICIENT_DECREASE),
-        ..Glm::new(control.family, control.link)
+    let convergence = match coefficient_tolerance(control.family, control.tolerance) {
+        Some(tolerance) => ConvergenceRule::DevianceAndCoefficients(tolerance),
+        None => ConvergenceRule::Deviance,
     };
+    let step_halving = match control.family {
+        Family::Binomial => StepHalving::Rising,
+        Family::Gamma | Family::Tweedie { .. } => {
+            StepHalving::SufficientDecrease(SUFFICIENT_DECREASE)
+        }
+        _ => StepHalving::Invalid,
+    };
+    // The crate decides convergence below, after Newton's finish, and the
+    // two-part model handles separation by its own option.
+    let model = Glm::new(control.family, control.link)
+        .tolerance(control.tolerance)
+        .max_iterations(control.max_iterations)
+        .ridge(control.ridge)
+        .convergence(convergence)
+        .step_halving(step_halving)
+        .policy(
+            FitPolicy::strict()
+                .accept_non_convergence()
+                .accept_separation(),
+        );
     let mut fit = model
-        .fit(&data(design, rows, start.as_deref())?)
-        .map_err(glm_error)?;
-    if fit.iterations == control.max_iterations
-        && let Some(settled) = finish_by_newton(&model, design, rows, &fit)
+        .fit_data(&data(design, rows, start.as_deref())?)
+        .map_err(|e| glm_error(e.into()))?;
+    let mut iterations = fit.iterations();
+    if fit.iterations() == control.max_iterations
+        && let Some((settled, steps)) = finish_by_newton(&model, design, rows, &fit)
     {
+        iterations = settled.iterations() + fit.iterations() + steps;
         fit = settled;
     }
-    if !fit.converged {
-        return Err(Error::NotConverged {
-            iterations: fit.iterations,
-        });
+    if !fit.converged() {
+        return Err(Error::NotConverged { iterations });
     }
     // An aliased column, R's `NA`, enters the predictions as 0, as in R's
     // `predict.glm`; its fit has no covariance.
-    let coefficients: Vec<f64> = fit.coefficients.iter().map(|b| b.unwrap_or(0.0)).collect();
+    let coefficients: Vec<f64> = fit.estimates().iter().map(|b| b.unwrap_or(0.0)).collect();
     if coefficients.iter().any(|b| !b.is_finite()) {
         return Err(Error::NotFinite);
     }
     let max_eta = fit
-        .linear_predictor
+        .linear_predictor()
         .iter()
         .fold(0.0_f64, |acc, eta| acc.max(eta.abs()));
     if max_eta >= control.eta_bound {
@@ -202,8 +220,8 @@ pub(crate) fn fit(
     };
     Ok(Fitted {
         coefficients,
-        iterations: fit.iterations,
-        dispersion: fit.dispersion,
+        iterations,
+        dispersion: fit.dispersion(),
         fit,
         centred,
     })
@@ -211,20 +229,26 @@ pub(crate) fn fit(
 
 /// The fit of a gamma or Tweedie `model` from where Newton's method takes the
 /// coefficients of `fit`, or `None` for another family or when that does not settle.
-/// The last iteration is [`Glm::fit`]'s, so every other value is its own.
-fn finish_by_newton(model: &Glm, x: MatRef<'_, f64>, rows: Rows<'_>, fit: &Fit) -> Option<Fit> {
-    let power = match model.family {
+/// The last iteration is [`Glm::fit_data`]'s, so every other value is its
+/// own. Returns the settled fit with the Newton steps taken.
+fn finish_by_newton(
+    model: &Glm,
+    x: MatRef<'_, f64>,
+    rows: Rows<'_>,
+    fit: &GlmFit,
+) -> Option<(GlmFit, usize)> {
+    let power = match *model.get_family() {
         Family::Gamma => 2.0,
         Family::Tweedie { power } if (1.0..=2.0).contains(&power) => power,
         _ => return None,
     };
-    if model.link != Link::Log {
+    if *model.get_link() != Link::Log {
         return None;
     }
     let kept: Vec<usize> = (0..x.ncols())
-        .filter(|&j| fit.coefficients[j].is_some())
+        .filter(|&j| fit.estimates()[j].is_some())
         .collect();
-    let start: Vec<f64> = fit.coefficients.iter().flatten().copied().collect();
+    let start: Vec<f64> = fit.estimates().iter().flatten().copied().collect();
     let reduced;
     let design = if kept.len() == x.ncols() {
         x
@@ -238,17 +262,22 @@ fn finish_by_newton(model: &Glm, x: MatRef<'_, f64>, rows: Rows<'_>, fit: &Fit) 
         y: rows.y,
         weights,
         power,
-        ridge: model.ridge,
+        ridge: *model.get_ridge(),
         scales: &epistat_glm::fit::column_scales(design, Some(weights)),
     };
-    let (solution, steps) = problem.solve(&start, model.tolerance, model.max_iterations)?;
+    let (solution, steps) = problem.solve(
+        &start,
+        *model.get_tolerance(),
+        *model.get_max_iterations(),
+    )?;
     let mut coefficients = vec![0.0; x.ncols()];
     for (&j, b) in kept.iter().zip(solution) {
         coefficients[j] = b;
     }
-    let mut settled = model.fit(&data(x, rows, Some(&coefficients)).ok()?).ok()?;
-    settled.iterations += fit.iterations + steps;
-    settled.converged.then_some(settled)
+    let settled = model
+        .fit_data(&data(x, rows, Some(&coefficients)).ok()?)
+        .ok()?;
+    settled.converged().then_some((settled, steps))
 }
 
 impl Fitted {
@@ -281,7 +310,7 @@ impl Fitted {
             };
             (sandwich, clusters.map(|c| c.count()))
         } else {
-            (Some(self.fit.covariance.clone()), None)
+            (Some(self.fit.covariance().clone()), None)
         };
         let covariance = covariance.and_then(|v| self.on_design(&v));
         Ok((covariance, cluster_count))

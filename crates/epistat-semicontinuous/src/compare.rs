@@ -51,7 +51,7 @@
 //!
 //! The rows, or, when the data carry clusters and the options keep
 //! [`FoldRule::Clusters`], the clusters, are dealt to the folds in a random
-//! order by [`epistat_rng::assign_folds`], so that the rows of one cluster are
+//! order by [`epistat_rng::Folds`], so that the rows of one cluster are
 //! never both fitted and scored in one fold; splitting a cluster would make
 //! the cross-validated metrics optimistic. The folds' sizes, in rows or
 //! clusters, differ by at most one, and none is empty.
@@ -62,7 +62,7 @@
 
 use epistat_core::{CaseWeights, WeightKind, check};
 use epistat_linalg::{Mat, MatRef};
-use epistat_rng::{FoldOptions, assign_folds};
+use epistat_rng::Folds;
 use epistat_stats::likelihood;
 use rayon::prelude::*;
 
@@ -291,8 +291,6 @@ pub struct CompareOptions {
     pub include_tweedie: bool,
     /// Whether to fit the log-normal model.
     pub include_lognormal: bool,
-    #[doc(hidden)]
-    pub _extensible: epistat_core::Extensible,
 }
 
 impl CompareOptions {
@@ -301,7 +299,6 @@ impl CompareOptions {
     #[must_use]
     pub fn new(seed: Seed) -> Self {
         Self {
-            _extensible: epistat_core::Extensible::NEW,
             tweedie_powers: vec![1.2, 1.5, 1.8],
             two_part: TwoPartOptions::default(),
             two_part_elastic_net: None,
@@ -382,8 +379,6 @@ pub struct CrossValidationOptions {
     pub include_two_part: bool,
     /// Whether to cross-validate the log-normal model.
     pub include_lognormal: bool,
-    #[doc(hidden)]
-    pub _extensible: epistat_core::Extensible,
 }
 
 impl CrossValidationOptions {
@@ -392,7 +387,6 @@ impl CrossValidationOptions {
     #[must_use]
     pub fn new(seed: Seed) -> Self {
         Self {
-            _extensible: epistat_core::Extensible::NEW,
             folds: 5,
             fold_rule: FoldRule::Clusters,
             seed,
@@ -559,7 +553,6 @@ pub fn compare(data: &CostData<'_>, options: &CompareOptions) -> Result<ModelCom
         data,
         &options.tweedie_powers,
         &CrossValidationOptions {
-            _extensible: epistat_core::Extensible::NEW,
             folds: options.folds,
             fold_rule: options.fold_rule,
             seed: options.seed,
@@ -577,7 +570,6 @@ pub fn compare(data: &CostData<'_>, options: &CompareOptions) -> Result<ModelCom
                 data,
                 &[],
                 &CrossValidationOptions {
-                    _extensible: epistat_core::Extensible::NEW,
                     folds: options.folds,
                     fold_rule: options.fold_rule,
                     seed: options.seed,
@@ -627,7 +619,7 @@ pub fn compare(data: &CostData<'_>, options: &CompareOptions) -> Result<ModelCom
 /// of `powers` and the log-normal model.
 ///
 /// The rows are dealt to `folds` folds in a random order from
-/// `options.seed` by [`epistat_rng::assign_folds`], so the fold sizes differ
+/// `options.seed` by [`epistat_rng::Folds`], so the fold sizes differ
 /// by at most one. Under [`FoldRule::Clusters`], for data with clusters, the
 /// clusters are dealt the same way, and a fold holds every row of its
 /// clusters.
@@ -912,7 +904,7 @@ fn positive_metrics(y: &[f64], mu: &[f64]) -> Result<Option<ModelFitMetrics>, Er
 }
 
 /// The test rows of each fold, in increasing order, from
-/// [`epistat_rng::assign_folds`] over the rows, or over the clusters under
+/// [`epistat_rng::Folds`] over the rows, or over the clusters under
 /// [`FoldRule::Clusters`] for data with clusters. Returns the rule applied
 /// with the folds.
 fn fold_rows(
@@ -927,12 +919,12 @@ fn fold_rows(
     } else {
         FoldRule::Rows
     };
-    let options = FoldOptions {
-        clusters,
-        ..FoldOptions::default()
-    };
+    let mut assignment = Folds::new(folds, seed);
+    if let Some(clusters) = clusters {
+        assignment = assignment.clusters(clusters);
+    }
     // The data hold one cluster per row, so the count is the one refusal.
-    let assigned = assign_folds(data.n_rows(), folds, seed, &options).map_err(|_| {
+    let assigned = assignment.assign(data.n_rows()).map_err(|_| {
         crate::error::domain(
             "folds",
             folds as f64,

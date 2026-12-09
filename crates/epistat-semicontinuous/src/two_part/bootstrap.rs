@@ -80,7 +80,7 @@ pub fn bootstrap(
             (w.as_slice(), w.kind())
         });
 
-    let mut rng = Stream::seeded(draws.seed.value());
+    let mut rng = Stream::seeded(draws.seed);
     let mut logit = Vec::with_capacity(draws.replicates * p);
     let mut gamma = Vec::with_capacity(draws.replicates * p);
     let mut failures = 0;

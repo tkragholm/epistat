@@ -1,7 +1,8 @@
 //! The fits of the logit and gamma log-link parts.
 
-use epistat_core::CaseWeights;
-use epistat_glm::{ElasticNet, Family, GlmData, Link, PenaltyFactors, ResponseScaling};
+use epistat_core::{CaseWeights, FitPolicy};
+use epistat_glm::engine::GlmData;
+use epistat_glm::{ElasticNet, Family, Link, PenaltyFactors, ResponseScaling};
 use epistat_linalg::{Mat, MatRef};
 
 use super::elastic_net::elastic_net_wls;
@@ -227,22 +228,26 @@ fn elastic_net_logit(
     if !(total.is_finite() && total > 0.0) {
         return Err(Error::Singular);
     }
-    let model = ElasticNet {
-        family: Family::Binomial,
-        lambda: lambda / total,
-        alpha,
-        tolerance: ELASTIC_NET_TOLERANCE,
-        max_iterations: options.max_iterations,
-        scaling: ResponseScaling::None,
-        penalty_factor: Some(penalty_factors(x.ncols())),
-        penalty_scaling: PenaltyFactors::AsGiven,
-        ..ElasticNet::default()
-    };
-    let data = epistat_glm::GlmData::builder(x, y)
+    // The convergence is checked below; the penalty keeps a separated
+    // outcome finite.
+    let model = ElasticNet::new(Family::Binomial, lambda / total, alpha)
+        .tolerance(ELASTIC_NET_TOLERANCE)
+        .max_iterations(options.max_iterations)
+        .scaling(ResponseScaling::None)
+        .penalty_factor(penalty_factors(x.ncols()))
+        .penalty_scaling(PenaltyFactors::AsGiven)
+        .policy(
+            FitPolicy::strict()
+                .accept_non_convergence()
+                .accept_separation(),
+        );
+    let data = GlmData::builder(x, y)
         .case_weights(CaseWeights::new(weights)?)
         .build()
         .map_err(glm_part::glm_error)?;
-    let fit = model.fit(&data).map_err(glm_part::glm_error)?;
+    let fit = model
+        .fit_data(&data)
+        .map_err(|e| glm_part::glm_error(e.into()))?;
     if !fit.converged {
         return Err(Error::NotConverged {
             iterations: fit.iterations,

@@ -5,15 +5,15 @@
 //! enters: [`CostData`](crate::CostData) and
 //! [`LongitudinalData`](crate::LongitudinalData) check the columns, and each
 //! entry point checks its options. The other variants are failures of the
-//! computation on accepted input. [`Classify`] gives a binding the kind and a
-//! stable code.
+//! computation on accepted input. [`Classify`] gives a binding the concept
+//! and the crate that raised it.
 //!
 //! Under [`FitStrategy::Relaxed`](crate::FitStrategy::Relaxed) a fit that ends
 //! in [`Error::NotConverged`], [`Error::Saturated`], [`Error::Singular`] or
 //! [`Error::NotFinite`] is
 //! retried with a stronger ridge; every other error ends the fit at once.
 
-use epistat_core::{Classify, ErrorKind, InputError, VarianceKind};
+use epistat_core::{Classify, CoefficientError, Concept, FitError, InputError, Refusal, VarianceKind};
 
 /// Why a model could not be fitted or a summary could not be formed.
 #[non_exhaustive]
@@ -24,22 +24,22 @@ pub enum Error {
     /// range.
     #[error(transparent)]
     Input(#[from] InputError),
-    /// `semicontinuous.invalid`: an option, or a combination of options, is not
+    /// `input.domain`: an option, or a combination of options, is not
     /// valid as a whole, such as a prior with a variance of zero.
     #[error("invalid {what}")]
     Invalid {
         /// What is invalid.
         what: &'static str,
     },
-    /// `semicontinuous.no_positive_outcome`: no outcome is positive, so the
+    /// `input.empty`: no outcome is positive, so the
     /// positive part has nothing to fit.
     #[error("no outcome is positive")]
     NoPositiveOutcome,
-    /// `semicontinuous.missing_families`: the family random effects were asked
+    /// `input.role`: the family random effects were asked
     /// for and the data have no family codes.
     #[error("the family random effects need the family of each row")]
     MissingFamilies,
-    /// `semicontinuous.unsupported`: the options ask for something the model
+    /// `unsupported.option`: the options ask for something the model
     /// does not do, such as weights in the log-normal model or an elastic net
     /// on a compact design.
     #[error("not available: {what}")]
@@ -47,32 +47,32 @@ pub enum Error {
         /// What was asked for.
         what: &'static str,
     },
-    /// `semicontinuous.not_converged`: the iteration did not meet its
+    /// `fit.not_converged`: the iteration did not meet its
     /// convergence rule.
     #[error("no convergence in {iterations} iterations")]
     NotConverged {
         /// The iterations run.
         iterations: usize,
     },
-    /// `semicontinuous.saturated`: the converged linear predictor reached the
+    /// `fit.numerical`: the converged linear predictor reached the
     /// bound of the log link, so the predictions are no longer multiplicative
     /// in the covariates.
     #[error("the linear predictor reached the bound of the log link")]
     Saturated,
-    /// `semicontinuous.singular`: a linear system of the fit could not be
+    /// `fit.singular`: a linear system of the fit could not be
     /// solved.
     #[error("a linear system could not be solved")]
     Singular,
-    /// `semicontinuous.ill_conditioned`: the information matrix of a compact
+    /// `fit.singular`: the information matrix of a compact
     /// fit is too close to singular for the compact products to be trusted; the
     /// dense fit can still be run.
     #[error("the information matrix is too close to singular for a compact fit")]
     IllConditioned,
-    /// `semicontinuous.not_finite`: a solve or an iterate gave values that are
+    /// `fit.numerical`: a solve or an iterate gave values that are
     /// not finite.
     #[error("the fit gave values that are not finite")]
     NotFinite,
-    /// `semicontinuous.too_many_failures`: more replicates of a bootstrap
+    /// `fit.cells_failed`: more replicates of a bootstrap
     /// failed than were allowed.
     #[error("{failures} bootstrap replicates failed, more than the {allowed} allowed")]
     TooManyFailures {
@@ -81,7 +81,7 @@ pub enum Error {
         /// The failures allowed.
         allowed: usize,
     },
-    /// `semicontinuous.too_few_draws`: a chain kept fewer draws than a
+    /// `fit.numerical`: a chain kept fewer draws than a
     /// convergence summary needs.
     #[error("a chain kept {found} draws, fewer than the {minimum} needed")]
     TooFewDraws {
@@ -90,7 +90,7 @@ pub enum Error {
         /// The fewest draws any chain kept.
         found: usize,
     },
-    /// `semicontinuous.separation`: the logit part of a two-part model has no
+    /// `fit.separation`: the logit part of a two-part model has no
     /// finite maximum-likelihood estimate, for the reason given, and the
     /// options do not ask for the intercept-only fallback
     /// ([`Separation::InterceptOnly`](crate::two_part::Separation::InterceptOnly)).
@@ -99,7 +99,7 @@ pub enum Error {
         /// Why the logit cannot be fitted.
         reason: crate::two_part::InterceptOnly,
     },
-    /// `semicontinuous.no_covariance`: a coefficient table asked for a
+    /// `unsupported.option`: a coefficient table asked for a
     /// covariance the fit did not compute, such as the sandwich from a fit with
     /// a model-based covariance, any covariance from a fit with
     /// [`Variance::None`](crate::Variance::None), or a covariance that is
@@ -119,6 +119,14 @@ pub enum Error {
     /// a response outside its family's support.
     #[error(transparent)]
     Glm(#[from] epistat_glm::Error),
+    /// A coefficient that a [`Tidy`](epistat_core::Tidy) method asked for by
+    /// name is not in the fit.
+    #[error(transparent)]
+    Coefficient(#[from] CoefficientError),
+    /// A fit that its [`FitPolicy`](epistat_core::FitPolicy) refused, with
+    /// the concerns that refused it.
+    #[error(transparent)]
+    Refused(#[from] Refusal),
 }
 
 impl Error {
@@ -133,49 +141,48 @@ impl Error {
 }
 
 impl Classify for Error {
-    fn kind(&self) -> ErrorKind {
-        match self {
-            Self::Input(error) => error.kind(),
-            Self::Linalg(error) => error.kind(),
-            Self::Stats(error) => error.kind(),
-            Self::Glm(error) => error.kind(),
-            Self::Invalid { .. } | Self::NoPositiveOutcome | Self::MissingFamilies => {
-                ErrorKind::Input
-            }
-            Self::Unsupported { .. } | Self::NoCovariance { .. } => ErrorKind::Unsupported,
-            Self::Separation { .. }
-            | Self::NotConverged { .. }
-            | Self::Saturated
-            | Self::Singular
-            | Self::IllConditioned
-            | Self::NotFinite
-            | Self::TooManyFailures { .. }
-            | Self::TooFewDraws { .. } => ErrorKind::Numerical,
-        }
-    }
-
-    fn code(&self) -> &'static str {
+    fn code(&self) -> Concept {
         match self {
             Self::Input(error) => error.code(),
             Self::Linalg(error) => error.code(),
             Self::Stats(error) => error.code(),
             Self::Glm(error) => error.code(),
-            Self::Invalid { .. } => "semicontinuous.invalid",
-            Self::NoPositiveOutcome => "semicontinuous.no_positive_outcome",
-            Self::MissingFamilies => "semicontinuous.missing_families",
-            Self::Unsupported { .. } => "semicontinuous.unsupported",
-            Self::NotConverged { .. } => "semicontinuous.not_converged",
-            Self::Saturated => "semicontinuous.saturated",
-            Self::Singular => "semicontinuous.singular",
-            Self::IllConditioned => "semicontinuous.ill_conditioned",
-            Self::NotFinite => "semicontinuous.not_finite",
-            Self::TooManyFailures { .. } => "semicontinuous.too_many_failures",
-            Self::TooFewDraws { .. } => "semicontinuous.too_few_draws",
-            Self::Separation { .. } => "semicontinuous.separation",
-            Self::NoCovariance { .. } => "semicontinuous.no_covariance",
+            Self::Coefficient(error) => error.code(),
+            Self::Refused(refusal) => refusal.code(),
+            Self::Invalid { .. } => Concept::Domain,
+            Self::NoPositiveOutcome => Concept::Empty,
+            Self::MissingFamilies => Concept::Role,
+            Self::Unsupported { .. } | Self::NoCovariance { .. } => Concept::UnsupportedOption,
+            Self::NotConverged { .. } => Concept::NotConverged,
+            Self::Separation { .. } => Concept::Separation,
+            Self::Singular | Self::IllConditioned => Concept::Singular,
+            Self::TooManyFailures { .. } => Concept::CellsFailed,
+            Self::Saturated | Self::NotFinite | Self::TooFewDraws { .. } => Concept::Numerical,
+        }
+    }
+
+    /// `"epistat-semicontinuous"`, or for a wrapped error of another crate,
+    /// or a refusal, the crate that raised it.
+    fn origin(&self) -> &'static str {
+        match self {
+            Self::Linalg(error) => error.origin(),
+            Self::Stats(error) => error.origin(),
+            Self::Glm(error) => error.origin(),
+            Self::Coefficient(error) => error.origin(),
+            Self::Refused(refusal) => refusal.origin(),
+            _ => ORIGIN,
         }
     }
 }
+
+impl<F> From<FitError<F, Self>> for Error {
+    fn from(error: FitError<F, Self>) -> Self {
+        error.into_error()
+    }
+}
+
+/// The crate name every error raised here reports as its origin.
+pub(crate) const ORIGIN: &str = "epistat-semicontinuous";
 
 /// A value outside `domain`, as [`InputError::Domain`].
 pub(crate) fn domain(what: &'static str, value: f64, domain: &'static str) -> Error {
