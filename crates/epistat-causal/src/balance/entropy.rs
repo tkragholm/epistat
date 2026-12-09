@@ -88,8 +88,8 @@ use epistat_linalg::{
 
 use super::{BalanceWeights, Nuisance, compensated, resolve_weights, summarise};
 use epistat_core::{
-    Acceptances, CaseWeights, Diagnostics, Estimand, Estimator, FitError, Fitted, Glance, Level,
-    Missing, Table, Weights,
+    Acceptances, CaseWeights, Diagnostics, Estimand, Estimator, FitError, FitPolicy, Fitted,
+    Glance, Level, Missing, Table, Weights,
 };
 use epistat_linalg::design::{Intercept, Terms};
 use epistat_simd::math;
@@ -98,7 +98,7 @@ use epistat_core::check;
 
 use crate::bind::{Kept, WeightRole, binary, columns, design, required};
 use crate::choices::DrEstimand;
-use crate::error::{Error, Model, Result, domain, empty};
+use crate::error::{Error, Model, ORIGIN, Result, domain, empty};
 use crate::shared::{check_design, check_estimand, finite_design};
 
 /// The data of [`EntropyBalance::fit_data`].
@@ -126,6 +126,9 @@ pub(crate) struct EntropyOptions {
     pub tolerance: f64,
     /// The most Newton iterations in one group. The default is 100.
     pub max_iterations: usize,
+    /// What a fit whose iterations stopped before the tolerance does:
+    /// refused unless accepted.
+    pub policy: FitPolicy,
 }
 
 epistat_core::spec! {
@@ -178,6 +181,9 @@ epistat_core::spec! {
             tolerance / get_tolerance: f64 = 1e-10, r "tol";
             /// The most Newton iterations in one group.
             max_iterations / get_max_iterations: usize = 100, r "maxit";
+            /// What a fit whose iterations stopped before the tolerance
+            /// does: refused by default, the fit inside the error.
+            policy / get_policy: FitPolicy = FitPolicy::strict(), r _;
             /// The level of the intervals of the outcome estimates that use
             /// the weights.
             level / get_level: Level = Level::P95, r _;
@@ -209,7 +215,16 @@ impl EntropyBalance {
             },
             tolerance: self.tolerance,
             max_iterations: self.max_iterations,
+            policy: self.policy,
         }
+    }
+
+    /// The weights before the policy is applied.
+    fn compute(&self, input: &EntropyInput<'_>) -> Result<EntropyBalanceFit> {
+        let mut fit = entropy_balance(input, &self.options())?;
+        fit.weights = fit.weights.with_level(self.level);
+        fit.spec = Some(self.clone());
+        Ok(fit)
     }
 
     /// Fits the weights to `data`, the treatment, sample weights and base
@@ -262,10 +277,10 @@ impl EntropyBalance {
             sample_weight: weights.case_weights()?,
             base_weight: base.as_ref().map(|b| b.values()),
         };
-        let mut fit = self.fit_data(&input)?;
+        let mut fit = self.compute(&input)?;
         fit.diagnostics = kept.record(fit.diagnostics);
         fit.rows = kept.rows().map(<[usize]>::to_vec);
-        Ok(fit)
+        FitError::check(fit, ORIGIN)
     }
 
     /// The weights for the treatment and columns of `input`, the engine of
@@ -281,16 +296,14 @@ impl EntropyBalance {
     /// does not vary in the target; [`Error::Aliased`] for a column collinear
     /// among the persons to weight; [`Error::Infeasible`] when the target
     /// moments cannot be matched, as when a target mean is outside the range
-    /// of the group; [`Error::NotConverged`] after the iteration limit or
-    /// when the line search fails.
+    /// of the group. [`FitError::Refused`] with the fit at the multipliers
+    /// the iterations reached when they stop at the iteration limit or when
+    /// the line search fails, unless the policy accepts it.
     pub fn fit_data(
         &self,
         input: &EntropyInput<'_>,
     ) -> core::result::Result<EntropyBalanceFit, FitError<EntropyBalanceFit, Error>> {
-        let mut fit = entropy_balance(input, &self.options())?;
-        fit.weights = fit.weights.with_level(self.level);
-        fit.spec = Some(self.clone());
-        Ok(fit)
+        FitError::check(self.compute(input)?, ORIGIN)
     }
 }
 
@@ -450,6 +463,9 @@ pub fn balance_columns(
 struct Armsolve {
     lambda: Vec<f64>,
     iterations: usize,
+    /// Whether the moments met the tolerance; the multipliers are where the
+    /// iterations stopped otherwise.
+    converged: bool,
 }
 
 /// `F` and the weights `a_i exp(eta_i - max)` at `lambda`.
@@ -490,6 +506,7 @@ fn solve_arm(u: MatRef<'_, f64>, a: &[f64], opts: &EntropyOptions) -> Result<Arm
             return Ok(Armsolve {
                 lambda,
                 iterations: iteration,
+                converged: true,
             });
         }
         if iteration == opts.max_iterations {
@@ -536,9 +553,10 @@ fn solve_arm(u: MatRef<'_, f64>, a: &[f64], opts: &EntropyOptions) -> Result<Arm
             t *= 0.5;
         }
         if !accepted {
-            return Err(Error::NotConverged {
-                model,
-                iterations: Some(iteration + 1),
+            return Ok(Armsolve {
+                lambda,
+                iterations: iteration,
+                converged: false,
             });
         }
         if lambda.iter().any(|x| x.abs() > MULTIPLIER_LIMIT) {
@@ -548,9 +566,10 @@ fn solve_arm(u: MatRef<'_, f64>, a: &[f64], opts: &EntropyOptions) -> Result<Arm
             });
         }
     }
-    Err(Error::NotConverged {
-        model,
-        iterations: Some(opts.max_iterations),
+    Ok(Armsolve {
+        lambda,
+        iterations: opts.max_iterations,
+        converged: false,
     })
 }
 
@@ -564,8 +583,9 @@ fn solve_arm(u: MatRef<'_, f64>, a: &[f64], opts: &EntropyOptions) -> Result<Arm
 /// positive weight and a column that does not vary in the target;
 /// [`Error::Aliased`] for a column collinear among the persons to weight.
 /// [`Error::Infeasible`] when the target moments cannot be matched, as when
-/// a target mean is outside the range of the group. [`Error::NotConverged`]
-/// after the iteration limit or when the line search fails.
+/// a target mean is outside the range of the group. A group whose iterations
+/// stop at the limit or where the line search fails gives the weights at the
+/// multipliers reached, marked as not converged in the diagnostics.
 pub(crate) fn entropy_balance(
     input: &EntropyInput<'_>,
     opts: &EntropyOptions,
@@ -628,6 +648,7 @@ pub(crate) fn entropy_balance(
     };
     let mut weights = vec![1.0; n];
     let mut iterations = 0;
+    let mut converged = true;
     let mut multipliers = Vec::new();
     let width = p + 1;
     let mut influence = Mat::<f64>::zeros(n, width * groups.len());
@@ -682,6 +703,7 @@ pub(crate) fn entropy_balance(
         }
         let sol = solve_arm(ug.as_ref(), &a, opts)?;
         iterations += sol.iterations;
+        converged &= sol.converged;
         // The weights of everyone in the group, from the multipliers.
         let eta: Vec<f64> = (0..n)
             .map(|i| (0..p).map(|j| sol.lambda[j] * u[(i, j)]).sum())
@@ -755,7 +777,8 @@ pub(crate) fn entropy_balance(
         ),
         max_imbalance,
         multipliers,
-        diagnostics: Diagnostics::new(Acceptances::none()).with_convergence(true, iterations),
+        diagnostics: Diagnostics::new(Acceptances::from(opts.policy))
+            .with_convergence(converged, iterations),
         rows: None,
         spec: None,
     })
