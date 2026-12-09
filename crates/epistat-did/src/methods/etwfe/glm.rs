@@ -265,10 +265,10 @@ pub(super) fn fit(
             other => glm_error(other),
         })?;
     let kept: Vec<usize> = (0..k_all)
-        .filter(|&j| fit.coefficients[j].is_some())
+        .filter(|&j| fit.estimates()[j].is_some())
         .collect();
     let q = kept.len();
-    let beta: Vec<f64> = fit.coefficients.iter().map(|b| b.unwrap_or(0.0)).collect();
+    let beta: Vec<f64> = fit.estimates().iter().map(|b| b.unwrap_or(0.0)).collect();
     let position: Vec<Option<usize>> = {
         let mut out = vec![None; k_all];
         for (a, &j) in kept.iter().enumerate() {
@@ -280,7 +280,7 @@ pub(super) fn fit(
     // entry the fit leaves undefined is NaN here and `None` in the result.
     let bread: Vec<f64> = (0..q * q)
         .map(|ac| {
-            fit.covariance.as_slice()[kept[ac / q] * k_all + kept[ac % q]].unwrap_or(f64::NAN)
+            fit.covariance().as_slice()[kept[ac / q] * k_all + kept[ac % q]].unwrap_or(f64::NAN)
         })
         .collect();
 
@@ -395,7 +395,7 @@ pub(super) fn fit(
         .enumerate()
         .map(|(j, &term)| EtwfeCoefficient {
             term,
-            estimate: fit.coefficients[j].map(|b| {
+            estimate: fit.estimates()[j].map(|b| {
                 let se = covariance[j * k_all + j].map(|v| v.max(0.0).sqrt());
                 fe_output::estimate(b, se, options.level, Reference::Normal)
             }),
@@ -524,7 +524,7 @@ pub(super) fn fit(
     Ok(EtwfeFit {
         level: options.level,
         diagnostics: Diagnostics::new(Acceptances::none().with_policy(options.policy))
-            .with_convergence(fit.converged, fit.iterations),
+            .with_convergence(fit.converged(), fit.iterations()),
         table: TableSpec {
             reference: Reference::Normal,
             variance: vcov.variance_kind(),
@@ -544,8 +544,8 @@ pub(super) fn fit(
         n_rows: n_fit,
         removed_singletons: 0,
         excluded_rows,
-        deviance: Some(fit.deviance),
-        iterations: Some(fit.iterations),
-        converged: fit.converged,
+        deviance: Some(fit.deviance()),
+        iterations: Some(fit.iterations()),
+        converged: fit.converged(),
     })
 }

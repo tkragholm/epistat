@@ -174,31 +174,101 @@ enum Source {
 #[non_exhaustive]
 #[derive(Clone, Debug)]
 pub struct RowsFit {
-    /// The coefficients, `None` for an aliased column.
-    pub coefficients: Vec<Option<f64>>,
-    /// The number of coefficients that are not aliased.
-    pub rank: usize,
-    /// The number of rows with positive prior weight less the rank.
-    pub residual_df: usize,
-    /// The residual deviance.
-    pub deviance: f64,
-    /// The number of IRLS iterations.
-    pub iterations: usize,
-    /// Whether the deviance converged within the iteration limit; a fit
-    /// that did not is returned only when the model's policy accepts it.
-    pub converged: bool,
-    /// Whether a step was halved in the last iteration.
-    pub boundary: bool,
-    /// The Pearson dispersion, or 1 for the binomial and Poisson families.
-    pub dispersion: Option<f64>,
-    /// `dispersion * (X'WX + ridge)^-1`, `p x p`, as
-    /// [`GlmFit::covariance`](crate::GlmFit::covariance).
-    pub covariance: Covariance,
+    coefficients: Vec<Option<f64>>,
+    rank: usize,
+    residual_df: usize,
+    deviance: f64,
+    iterations: usize,
+    converged: bool,
+    boundary: bool,
+    dispersion: Option<f64>,
+    covariance: Covariance,
     diagnostics: Diagnostics,
     model: Glm,
     columns: Vec<usize>,
     beta: Vec<f64>,
     weights_from: Source,
+}
+
+impl RowsFit {
+    /// The coefficients, `None` for an aliased column.
+    #[must_use]
+    pub fn estimates(&self) -> &[Option<f64>] {
+        &self.coefficients
+    }
+
+    /// The number of coefficients that are not aliased.
+    #[must_use]
+    pub const fn rank(&self) -> usize {
+        self.rank
+    }
+
+    /// The number of rows with positive prior weight less the rank.
+    #[must_use]
+    pub const fn residual_df(&self) -> usize {
+        self.residual_df
+    }
+
+    /// The residual deviance.
+    #[must_use]
+    pub const fn deviance(&self) -> f64 {
+        self.deviance
+    }
+
+    /// The number of IRLS iterations.
+    #[must_use]
+    pub const fn iterations(&self) -> usize {
+        self.iterations
+    }
+
+    /// Whether the deviance converged within the iteration limit; a fit
+    /// that did not is returned only when the model's policy accepts it.
+    #[must_use]
+    pub const fn converged(&self) -> bool {
+        self.converged
+    }
+
+    /// Whether a step was halved in the last iteration.
+    #[must_use]
+    pub const fn boundary(&self) -> bool {
+        self.boundary
+    }
+
+    /// The Pearson dispersion, or 1 for the binomial and Poisson families.
+    #[must_use]
+    pub const fn dispersion(&self) -> Option<f64> {
+        self.dispersion
+    }
+
+    /// `dispersion * (X'WX + ridge)^-1`, `p x p`, as
+    /// [`GlmFit::covariance`](crate::GlmFit::covariance).
+    #[must_use]
+    pub const fn covariance(&self) -> &Covariance {
+        &self.covariance
+    }
+
+    /// Every coefficient, for a fit with no aliased column, as
+    /// [`GlmFit::full_rank`](crate::GlmFit::full_rank) gives them.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Refused`], coded `fit.not_converged` and with the fit's
+    /// diagnostics, for a fit that did not converge, even one its policy
+    /// accepted, and [`Error::Aliased`] with the first aliased column.
+    pub fn full_rank(&self) -> Result<Vec<f64>, Error> {
+        if !self.converged {
+            return Err(Error::Refused(epistat_core::Refusal::new(
+                epistat_core::Concern::NonConvergence,
+                crate::error::ORIGIN,
+                self.diagnostics.clone(),
+            )));
+        }
+        self.coefficients
+            .iter()
+            .enumerate()
+            .map(|(column, c)| c.ok_or(Error::Aliased { column }))
+            .collect()
+    }
 }
 
 /// What a row gives at a set of coefficients.
