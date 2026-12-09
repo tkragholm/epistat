@@ -591,12 +591,16 @@ impl SurvfitFit {
 }
 
 impl fmt::Display for SurvfitFit {
-    /// The estimator and level, then per group the rows, the events, and
+    /// The variance and level, then per group the rows, the events, and
     /// the median with its interval, `NA` where the curve does not reach
     /// one half.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}", self.curve.measure())?;
-        write!(f, " ({}), {} intervals", self.curves.variance_name(), self.curves.level)?;
+        write!(
+            f,
+            "Survival curves, {}, {} intervals",
+            self.curves.variance_name(),
+            self.curves.level
+        )?;
         if let Some(unit) = self.curve.unit() {
             write!(f, ", time in {unit}")?;
         }
