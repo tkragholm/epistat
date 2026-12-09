@@ -688,7 +688,7 @@ pub enum Error {
     /// non-negative.
     #[error("the distance tolerance must be finite and non-negative")]
     InvalidTolerance,
-    /// `input.empty`: the units are all treated or all untreated.
+    /// `fit.undefined`: the units are all treated or all untreated.
     #[error("the units are all treated or all untreated")]
     OneGroup,
     /// `input.domain`: more matches were asked for than a group
@@ -894,7 +894,7 @@ pub enum Error {
         "a linear system in the fit could not be solved; check the covariates for perfect collinearity"
     )]
     LinearSystem,
-    /// `fit.separation`: a generalised propensity score is 0 or 1 to
+    /// `fit.numerical`: a generalised propensity score is 0 or 1 to
     /// machine precision.
     #[error(
         "a generalised propensity score is 0 or 1 to machine precision; \
@@ -905,6 +905,14 @@ pub enum Error {
     /// the others.
     #[error("a coefficient of the model is aliased with the others")]
     Aliased,
+    /// `unsupported.combination`: units resampled and matched again by
+    /// nearest-neighbour matching with replacement.
+    #[error(
+        "the bootstrap that resamples units and matches them again is not valid for \
+         nearest-neighbour matching with replacement (Abadie and Imbens 2008); resample \
+         the matched sets without matching again with EffectFit::bootstrap_sets"
+    )]
+    RematchedWithReplacement,
     /// `fit.numerical`: a bootstrap replicate could not be fitted.
     #[error("replicate {index} could not be fitted: {reason}")]
     Replicate {
@@ -1056,7 +1064,8 @@ impl Classify for Error {
             Self::CommonSupport(_)
             | Self::NoCommonSupport
             | Self::EmptySupport { .. }
-            | Self::NoMatches => Concept::Undefined,
+            | Self::NoMatches
+            | Self::OneGroup => Concept::Undefined,
             Self::CbpsNeedsIntercept | Self::UnsupportedEstimand { .. } => {
                 Concept::UnsupportedOption
             }
@@ -1093,7 +1102,8 @@ impl Classify for Error {
             | Self::DistanceBuild
             | Self::DistanceNotANumber { .. }
             | Self::Solver(_)
-            | Self::Replicate { .. } => Concept::Numerical,
+            | Self::Replicate { .. }
+            | Self::Separated => Concept::Numerical,
             Self::InconsistentDate { .. } => Concept::NotConstant,
             Self::NoVariables
             | Self::NoSharedStratum
@@ -1103,7 +1113,6 @@ impl Classify for Error {
             | Self::TooFewUnits { .. }
             | Self::NoSubclass
             | Self::NoSubclasses
-            | Self::OneGroup
             | Self::EmptyTarget
             | Self::TooFewRows
             | Self::TooFewSets { .. }
@@ -1112,7 +1121,8 @@ impl Classify for Error {
             | Self::ReestimateWithoutDiscard
             | Self::SamplingWeightsNeedProfile
             | Self::PairingNeedsWholeRatio
-            | Self::ReestimateAcross => Concept::UnsupportedCombination,
+            | Self::ReestimateAcross
+            | Self::RematchedWithReplacement => Concept::UnsupportedCombination,
             Self::ConstantCovariate(_)
             | Self::ZeroWithinGroupVariance { .. }
             | Self::NotFullRank
@@ -1125,7 +1135,7 @@ impl Classify for Error {
             | Self::Aliased => Concept::Singular,
             Self::Infeasible { .. } | Self::InfeasibleBalance { .. } => Concept::Infeasible,
             Self::NoSolutionInTime { .. } => Concept::LimitReached,
-            Self::Separated => Concept::Separation,
+
         }
     }
 

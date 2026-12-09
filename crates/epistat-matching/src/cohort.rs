@@ -269,7 +269,7 @@ enum Covariate {
 /// per field instead:
 ///
 /// - the distinct ids end to end in one string, in text order or the order
-///   of the view's [`IdOrder`](crate::IdOrder), and a four-byte code per
+///   of the view's [`CodeOrder`](epistat_core::CodeOrder), and a four-byte code per
 ///   row, the position of the row's id in that order;
 /// - dates as days since 1970-01-01, four bytes each;
 /// - strata, the unique key and categorical covariates as a dictionary per
@@ -379,7 +379,7 @@ impl Cohort {
 
     /// Start a cohort whose ids, distinct, are numbered by `ranks`, a
     /// permutation of `0..n` that gives each row's code; the views number
-    /// them in the order their [`IdOrder`](crate::IdOrder) names.
+    /// them in the order their [`CodeOrder`](epistat_core::CodeOrder) names.
     pub(crate) fn builder_ranked<S: AsRef<str>>(
         ids: &[S],
         ranks: &[u32],
@@ -447,7 +447,7 @@ impl Cohort {
     ///
     /// A row's code, [`MatchingRecord::id`], is the position of its id among
     /// the distinct ids in the cohort's order, the text order unless a view
-    /// numbered them by another [`IdOrder`](crate::IdOrder), so the pairs and
+    /// numbered them by another [`CodeOrder`](epistat_core::CodeOrder), so the pairs and
     /// weights of an outcome on the rows are read back by id through this.
     #[must_use]
     pub fn label(&self, code: u32) -> Option<&str> {

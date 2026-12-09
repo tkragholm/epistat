@@ -3,10 +3,14 @@
 //!
 //! A view takes the caller's columns ([`Col`]) by name, each once, and checks
 //! them when it is built. Ids and categories are any [`Label`]; the ids are
-//! coded once, in the order the view's [`IdOrder`] names: by default numbers
-//! by value and text by its bytes, so that integer ids 9 and 10 are in that
-//! order, or with [`IdOrder::Text`] by the text of each id, `"10"` before
-//! `"9"`. Dates name their epoch
+//! coded once, in the [`CodeOrder`] the view is given. Cases are taken,
+//! pools are scanned and ties between equally good controls are broken in
+//! that order, so it can change which controls a case gets, never whether
+//! the match depends on the order of the rows. By default numbers are
+//! ordered by value and text by its bytes, so that integer ids 9 and 10 are
+//! in that order; [`CodeOrder::Text`] orders by the text of each id, `"10"`
+//! before `"9"`, the order of epistat-matching before 0.4; and
+//! [`CodeOrder::FirstSeen`] by row. Dates name their epoch
 //! ([`DateCol::unix_days`], [`DateCol::sas_days`], [`DateCol::dates`]). Inside, a view holds the engine's
 //! columnar [`Cohort`] and the order of its ids, which the matchers read.
 //!
@@ -30,7 +34,7 @@ pub use treatment::{TreatmentData, TreatmentDataBuilder};
 use std::collections::HashSet;
 use std::fmt;
 
-use epistat_core::{Codes, Day};
+use epistat_core::{CodeOrder, Codes, Day};
 use serde::{Deserialize, Serialize};
 
 use crate::Error;
@@ -68,22 +72,6 @@ impl fmt::Display for ColumnKind {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(self.as_str())
     }
-}
-
-/// The order in which a view numbers its ids. Cases are taken, pools are
-/// scanned and ties between equally good controls are broken in this order,
-/// so it can change which controls a case gets, never whether the match
-/// depends on the order of the rows.
-#[non_exhaustive]
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum IdOrder {
-    /// Integer ids by value and text ids by their bytes.
-    #[default]
-    Natural,
-    /// The bytes of each id's text, integers written in decimal, so that the
-    /// id 10 comes before 9. The order of epistat-matching before 0.4.
-    Text,
 }
 
 /// How an exact key treats a row without a value.
@@ -161,7 +149,7 @@ struct Pending {
     /// The code of each id in the order of the labels' `Ord`, numbers by
     /// value and text by its bytes.
     natural: Vec<u32>,
-    order: IdOrder,
+    order: CodeOrder,
     columns: Vec<Column>,
     numeric: Vec<(String, Vec<Option<f64>>)>,
     categorical: Vec<(String, Vec<Option<String>>)>,
@@ -175,7 +163,7 @@ impl Pending {
         let mut pending = Self {
             ids: Vec::new(),
             natural: Vec::new(),
-            order: IdOrder::Natural,
+            order: CodeOrder::Natural,
             columns: Vec::new(),
             numeric: Vec::new(),
             categorical: Vec::new(),
@@ -303,8 +291,12 @@ impl Pending {
             return Err(error);
         }
         let ranks = match self.order {
-            IdOrder::Natural => self.natural,
-            IdOrder::Text => Codes::from_labels(&self.ids)?.into_parts().0,
+            CodeOrder::Natural => self.natural,
+            CodeOrder::Text => Codes::from_labels(&self.ids)?.into_parts().0,
+            CodeOrder::FirstSeen => {
+                let n = u32::try_from(self.ids.len()).map_err(|_| Error::TooManyUnits)?;
+                (0..n).collect()
+            }
         };
         let mut builder = Cohort::builder_ranked(&self.ids, &ranks, birth);
         for (name, values) in &self.numeric {

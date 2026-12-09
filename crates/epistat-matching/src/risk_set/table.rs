@@ -6,14 +6,14 @@
 
 use std::sync::Arc;
 
-use epistat_core::{Column, Missing, Role, Seed, Table};
+use epistat_core::{CodeOrder, Column, Missing, Role, Seed, Table};
 use epistat_linalg::design::Terms;
 
 use super::{AgeLimit, ControlReuse, Options, Pass, PassSeeds, Ratio, one_pass};
 use crate::door::{Door, Labels, Uses, kept_rows, labels, record_dropped};
 use crate::named_constraints::Rule;
 use crate::views::{
-    ColumnKind, DateCol, IdOrder, Label, Residence, RiskSetCohortBuilder, SpellEnd,
+    ColumnKind, DateCol, Label, Residence, RiskSetCohortBuilder, SpellEnd,
 };
 use crate::{CommonSupport, Constraint, Error, Matched, RiskSetCohort};
 
@@ -157,7 +157,7 @@ epistat_core::spec! {
             pass_seeds / get_pass_seeds: PassSeeds = PassSeeds::Replicate, r _;
             /// The order of the ids, which sets the order cases are taken in
             /// and each pool is scanned in.
-            id_order / get_id_order: IdOrder = IdOrder::Natural, r _;
+            code_order / get_code_order: CodeOrder = CodeOrder::Natural, r _;
             /// What a null id or birth date does: [`Missing::Error`], the
             /// default, refuses it, and [`Missing::DropRows`] leaves the
             /// person out of the cohort, of its balance and of its
@@ -202,7 +202,7 @@ epistat_core::spec! {
             /// Columns read for the balance only, main effects. The columns
             /// the passes, the constraints and the score name are read
             /// whether or not they are named here.
-            covariates / get_covariates: Terms as into, r _;
+            terms / get_terms: Terms as into, r _;
         }
     }
 }
@@ -352,7 +352,7 @@ impl RiskSet {
             Ids::U32(ids) => builder_of(ids, birth),
             Ids::U64(ids) => builder_of(ids, birth),
         };
-        let mut builder = builder.id_order(self.id_order);
+        let mut builder = builder.code_order(self.code_order);
         let date = |role: &'static str, name: &str| -> Result<DateCol<'_>, Error> {
             Ok(DateCol::unix_days(
                 Role::new(role, name).keep_nulls().date(persons)?,
@@ -405,7 +405,7 @@ impl RiskSet {
     /// read as, in the order of the table.
     fn columns(&self, persons: &Table<'_>) -> Result<Vec<(String, ColumnKind)>, Error> {
         let mut uses = Uses::default();
-        if let Some(terms) = &self.covariates {
+        if let Some(terms) = &self.terms {
             uses.terms(terms)?;
         }
         for pass in &self.passes {

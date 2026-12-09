@@ -17,8 +17,8 @@
 //! | people start treatment in periods, one trial per period | sequential trials | [`engine::match_trials`] |
 //!
 //! Ids are numbered in their natural order, integers by value and text by
-//! its bytes; [`IdOrder::Text`] numbers integers as text, the order of
-//! earlier releases. The [`engine`] module holds the views a match reads,
+//! its bytes; [`CodeOrder::Text`](epistat_core::CodeOrder::Text) numbers
+//! integers as text, the order of earlier releases. The [`engine`] module holds the views a match reads,
 //! the records and matchers it runs and the options of each method, for a
 //! caller that builds its columns itself. The [`prelude`] holds the names
 //! of the doors.
@@ -422,7 +422,7 @@ mod cohort;
 pub mod constraints;
 mod door;
 pub use door::{EffectFit, MatchGroups, MatchOutcome, MatchedEffect};
-pub use risk_set::RiskSet;
+pub use risk_set::{ControlReuse, RiskSet};
 pub use treatment::Nearest;
 pub mod effects;
 mod error;
@@ -462,7 +462,6 @@ pub use matched::{
     UnmatchedUnit,
 };
 pub use named_constraints::{Caliper, Constraint, OnMissing, Rule};
-pub use views::IdOrder;
 
 /// The engine under the table doors: the views a match reads, the records
 /// and matchers it runs, and the options of each method, for a caller that
@@ -534,7 +533,7 @@ pub mod engine {
         BalanceSummary, GroupSampleSizes, NumericImprovement, PairDistance, SampleSizeTable,
     };
     pub use crate::views::{
-        Col, ColumnKind, DateCol, ExactMissing, IdOrder, Label, LabelColumn, Residence,
+        Col, ColumnKind, DateCol, ExactMissing, Label, LabelColumn, Residence,
         RiskSetCohort, RiskSetCohortBuilder, SpellEnd, TreatmentData, TreatmentDataBuilder,
         UnixDays,
     };
@@ -597,7 +596,7 @@ pub fn benchmark_eqq_distance_stats(
 pub mod prelude {
     pub use crate::{
         Balance, BalanceOptions, BinaryDifference, Caliper, CaliperMissing, Constraint, Day,
-        IdOrder, MatchGroups, MatchOutcome, MatchRole, Matched, MatchedEffect, RiskSet, Seed,
+        MatchGroups, MatchOutcome, MatchRole, Matched, MatchedEffect, RiskSet, Seed,
         Thresholds, Unmatched, risk_set, treatment,
     };
     pub use epistat_core::Estimand;

@@ -490,7 +490,7 @@ impl MatchedSample {
     }
 
     /// The rows at `rows`, in that order, which may repeat.
-    fn select(&self, rows: &[usize]) -> Self {
+    pub(crate) fn select(&self, rows: &[usize]) -> Self {
         Self {
             treated: rows.iter().map(|&i| self.treated[i]).collect(),
             weight: rows.iter().map(|&i| self.weight[i]).collect(),
@@ -504,6 +504,18 @@ impl MatchedSample {
             pair: rows.iter().map(|&i| self.pair[i]).collect(),
             unit: rows.iter().map(|&i| self.unit[i]).collect(),
         }
+    }
+
+    /// The rows of each matched set, pair or subclass, in the order of the
+    /// sets' labels. Every row must have a set.
+    pub(crate) fn set_members(&self) -> Result<Vec<Vec<usize>>, Error> {
+        let labels = self.pair_labels()?;
+        let clusters = Clusters::from_sorted_labels(&labels)?;
+        let mut members: Vec<Vec<usize>> = vec![Vec::new(); clusters.count()];
+        for (row, &c) in clusters.of().iter().enumerate() {
+            members[c as usize].push(row);
+        }
+        Ok(members)
     }
 
     fn pair_labels(&self) -> Result<Vec<usize>, Error> {

@@ -6,7 +6,7 @@ use std::borrow::Cow;
 use epistat_core::{CaseWeights, Day, WeightKind};
 
 use super::{
-    Col, ColumnKind, Columns, DateCol, ExactMissing, IdOrder, Label, LabelColumn, Pending, length,
+    Col, ColumnKind, Columns, DateCol, ExactMissing, CodeOrder, Label, LabelColumn, Pending, length,
 };
 use crate::Error;
 use crate::cohort::Cohort;
@@ -17,7 +17,7 @@ use crate::role_transition::IdRanks;
 ///
 /// The ids are any [`Label`] and are coded once, in the order of
 /// [`TreatmentDataBuilder::id_order`]: integer ids by value and text by its
-/// bytes unless [`IdOrder::Text`] is set. A column is entered once, by name;
+/// bytes unless [`CodeOrder::Text`] is set. A column is entered once, by name;
 /// what it is used for comes from the options of a match.
 ///
 /// ```
@@ -169,8 +169,8 @@ impl std::fmt::Debug for TreatmentDataBuilder<'_> {
 
 impl<'a> TreatmentDataBuilder<'a> {
     /// The order the ids are numbered in, which sets the order cases are
-    /// taken in and ties broken in. Default [`IdOrder::Natural`].
-    pub fn id_order(mut self, order: IdOrder) -> Self {
+    /// taken in and ties broken in. Default [`CodeOrder::Natural`].
+    pub fn code_order(mut self, order: CodeOrder) -> Self {
         self.pending.order = order;
         self
     }

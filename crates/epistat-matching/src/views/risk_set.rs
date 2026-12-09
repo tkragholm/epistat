@@ -8,7 +8,7 @@ use epistat_core::Day;
 use serde::{Deserialize, Serialize};
 
 use super::{
-    Col, ColumnKind, Columns, DateCol, ExactMissing, IdOrder, Label, LabelColumn, Pending,
+    Col, ColumnKind, Columns, DateCol, ExactMissing, CodeOrder, Label, LabelColumn, Pending,
     engine_day, engine_days, length,
 };
 use crate::Error;
@@ -318,7 +318,7 @@ impl RiskSetCohort {
     /// The id of the code `code`, `None` for a code no one has.
     ///
     /// A person's code is the position of their id among the distinct ids
-    /// in the cohort's [`IdOrder`], the code an engine outcome carries
+    /// in the cohort's [`CodeOrder`], the code an engine outcome carries
     /// ([`Matched::to_outcome`](crate::Matched::to_outcome) with the
     /// cohort's ids, or `MatchJob::run` on records coded the same way), so
     /// its pairs and weight tables are read back by id through this.
@@ -422,10 +422,10 @@ impl<'a> RiskSetCohortBuilder<'a> {
     }
 
     /// The order the ids are numbered in, which sets the order cases are
-    /// taken in and each pool is scanned in. Default [`IdOrder::Natural`];
-    /// [`IdOrder::Text`] gives the matched sets of epistat-matching before
+    /// taken in and each pool is scanned in. Default [`CodeOrder::Natural`];
+    /// [`CodeOrder::Text`] gives the matched sets of epistat-matching before
     /// 0.4.
-    pub fn id_order(mut self, order: IdOrder) -> Self {
+    pub fn code_order(mut self, order: CodeOrder) -> Self {
         self.pending.order = order;
         self
     }

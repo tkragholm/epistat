@@ -9,9 +9,10 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use epistat_core::{
-    Acceptances, Column, Diagnostics, Estimand, Estimator, FitError, FitPolicy, Level, Missing,
+    Acceptances, Bootstrap, CodeOrder, Column, Diagnostics, Estimand, Estimator, FitError, FitPolicy, Level, Missing,
     Refusal, Role, Seed, Table, WeightKind, Weights,
 };
+use epistat_inference::bootstrap::{Replicates, Resample, bootstrap_with};
 use epistat_linalg::design::{Design, Intercept, Terms, Variable};
 
 use crate::effects::{
@@ -23,7 +24,7 @@ use crate::matched::DataKey;
 use crate::named_constraints::Rule;
 use crate::risk_set::RiskSet;
 use crate::treatment::{Covariates, Discard, Distance, Method, Options};
-use crate::views::{ColumnKind, DateCol, IdOrder};
+use crate::views::{ColumnKind, DateCol};
 use crate::{Balance, BalanceOptions, Constraint, Error, Matched, RiskSetCohort, TreatmentData};
 
 epistat_core::spec! {
@@ -33,7 +34,7 @@ epistat_core::spec! {
     /// The estimand has no default: it sets the focal group and the weights.
     /// Every other choice takes `matchit()`'s default, and the propensity
     /// model's non-convergence and separation refuse the match unless
-    /// [`propensity_policy`](Self::propensity_policy) accepts them.
+    /// [`nuisance_policy`](Self::nuisance_policy) accepts them.
     ///
     /// ```
     /// use epistat_core::{Estimand, Table};
@@ -68,9 +69,9 @@ epistat_core::spec! {
             constraints / get_constraints: Vec<Constraint> as list = Vec::new(), r _;
             /// The order of the ids, which sets the order cases are taken in
             /// where the method reads it.
-            id_order / get_id_order: IdOrder = IdOrder::Natural, r _;
+            code_order / get_code_order: CodeOrder = CodeOrder::Natural, r _;
             /// The concerns of the propensity model the match accepts.
-            propensity_policy / get_propensity_policy: FitPolicy = FitPolicy::strict(), r _;
+            nuisance_policy / get_nuisance_policy: FitPolicy = FitPolicy::strict(), r _;
             /// What a null id, treatment or weight does:
             /// [`Missing::Error`], the default, refuses it, and
             /// [`Missing::DropRows`] leaves the row out of the match, of
@@ -110,7 +111,7 @@ impl MatchGroups {
     ///
     /// [`FitError::Refused`] with the match inside for a propensity model
     /// whose non-convergence or separation
-    /// [`propensity_policy`](Self::propensity_policy) does not accept;
+    /// [`nuisance_policy`](Self::nuisance_policy) does not accept;
     /// [`FitError::Failed`] with the errors of [`data`](Self::data) and of
     /// [`treatment::match_groups`](crate::treatment::match_groups).
     pub fn fit(&self, table: &Table<'_>) -> Result<Matched, FitError<Matched, Error>> {
@@ -143,7 +144,7 @@ impl MatchGroups {
     pub fn fit_data(&self, data: &TreatmentData) -> Result<Matched, FitError<Matched, Error>> {
         let matched = crate::treatment::match_groups(data, &self.options(table_covariates(self)?))?;
         let mut diagnostics =
-            Diagnostics::new(Acceptances::none().with_policy(self.propensity_policy));
+            Diagnostics::new(Acceptances::none().with_policy(self.nuisance_policy));
         if let Some(propensity) = matched.propensity() {
             diagnostics = diagnostics.with_convergence(propensity.converged, propensity.iterations);
             if !propensity.separated.is_empty() {
@@ -188,6 +189,16 @@ impl MatchGroups {
             resampled = resampled.without(&id);
         }
         Ok((spec, resampled))
+    }
+
+    /// Whether the method is nearest-neighbour matching with replacement,
+    /// for which resampling the units and matching again is not valid.
+    fn matches_with_replacement(&self) -> bool {
+        match &self.method {
+            Method::Nearest(nearest) => nearest.get_replace(),
+            Method::Genetic(genetic) => genetic.replace,
+            _ => false,
+        }
     }
 
     /// The engine's options of the specification.
@@ -258,7 +269,7 @@ impl MatchGroups {
                 }
             },
         };
-        let mut builder = builder.id_order(self.id_order);
+        let mut builder = builder.code_order(self.code_order);
         for (name, kind) in &columns {
             let column = table.column("covariate", name)?;
             builder = match kind {
@@ -671,7 +682,7 @@ epistat_core::spec! {
             /// `[0, 1]`.
             model / get_model: OutcomeModel, r _;
             /// The column of the outcome.
-            column / get_column: String as into, r _;
+            outcome / get_outcome: String as into, r _;
         }
         optional {
             /// The covariates the model adjusts for, main effects coded as
@@ -691,17 +702,17 @@ epistat_core::spec! {
 }
 
 impl MatchOutcome {
-    /// A linear model of the outcome in `column`.
+    /// A linear model of the outcome in `outcome`.
     #[must_use]
-    pub fn linear(column: impl Into<String>) -> Self {
-        Self::new(OutcomeModel::Linear, column)
+    pub fn linear(outcome: impl Into<String>) -> Self {
+        Self::new(OutcomeModel::Linear, outcome)
     }
 
-    /// A logistic model of the outcome in `column`, whose values lie in
+    /// A logistic model of the outcome in `outcome`, whose values lie in
     /// `[0, 1]`.
     #[must_use]
-    pub fn logistic(column: impl Into<String>) -> Self {
-        Self::new(OutcomeModel::Logistic, column)
+    pub fn logistic(outcome: impl Into<String>) -> Self {
+        Self::new(OutcomeModel::Logistic, outcome)
     }
 
     /// The effect specification of the engine.
@@ -730,7 +741,7 @@ impl MatchOutcome {
             });
         }
         let n = u32::try_from(data.len()).map_err(|_| Error::TooManyUnits)?;
-        let outcome = Role::new("outcome", &self.column)
+        let outcome = Role::new("outcome", &self.outcome)
             .numeric(table)?
             .into_values();
         let mut units = UnitData::new((0..n).collect(), data.treated(), outcome)?;
@@ -785,13 +796,90 @@ impl EffectFit<'_> {
     ) -> Result<EffectEstimates, FitError<EffectEstimates, Error>> {
         self.outcome.fit_matched(self.matched, table)
     }
+
+    /// The bootstrap of the effect over the matched sets, without matching
+    /// again, as Abadie and Spiess: each replicate of `bootstrap` draws the
+    /// sets of the match with replacement and fits the outcome model to the
+    /// rows of the sets drawn. It is valid with and without replacement,
+    /// and the one to use for nearest-neighbour matching with replacement;
+    /// see [`MatchedEffect`]. The point is [`fit`](Self::fit); the seeds,
+    /// the order of the replicates and a failed replicate are as in
+    /// [`bootstrap_with`].
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Failed`] with the errors of [`fit`](Self::fit), and
+    /// [`Error::MissingPair`] for a row of the sample without a set.
+    /// [`FitError::Refused`], with the replicates, for a replicate whose
+    /// fit fails or is refused.
+    pub fn bootstrap_sets(
+        &self,
+        table: &Table<'_>,
+        bootstrap: Bootstrap,
+    ) -> Result<Replicates<EffectEstimates>, FitError<Replicates<EffectEstimates>, Error>> {
+        let sample = self
+            .outcome
+            .sample(self.matched, table)
+            .map_err(FitError::Failed)?;
+        let spec = self.outcome.effect_spec(self.matched.estimand().requested);
+        let members = sample.set_members().map_err(FitError::Failed)?;
+        let n_sets = u32::try_from(members.len()).map_err(|_| FitError::Failed(Error::TooManyUnits))?;
+        let set: Vec<u32> = (0..n_sets).collect();
+        let sets = Table::builder()
+            .col("set", &set[..])
+            .build()
+            .map_err(|error| FitError::Failed(error.into()))?;
+        bootstrap_with(&sets, Resample::rows(), bootstrap, |_, counts| {
+            if counts.iter().all(|&count| count == 1) {
+                return estimate_effects(&sample, &spec).map_err(FitError::into_error);
+            }
+            let rows: Vec<usize> = counts
+                .iter()
+                .zip(&members)
+                .flat_map(|(&count, rows)| core::iter::repeat_n(rows, count as usize).flatten())
+                .copied()
+                .collect();
+            estimate_effects(&sample.select(&rows), &spec).map_err(FitError::into_error)
+        })
+    }
 }
 
 /// Matching followed by the effect on an outcome, as one specification:
 /// [`MatchGroups::effect`] makes it. Its [`fit`](Self::fit) matches the
 /// table and fits the outcome model to the table matched, so the effect
-/// can be bootstrapped with the units resampled and matched again, and
-/// pooled over imputed tables.
+/// can be pooled over imputed tables and bootstrapped with the units
+/// resampled and matched again.
+///
+/// # The bootstrap
+///
+/// As an [`Estimator`], each replicate draws the units with replacement,
+/// matches the draw again and fits the outcome model to it. Abadie and
+/// Imbens \[1\] show that this bootstrap is not valid for
+/// nearest-neighbour matching with replacement: a control can serve many
+/// treated units, so the matching estimator is not smooth in the data and
+/// the bootstrap variance does not converge to the estimator's variance.
+/// [`fit_resampled`](Estimator::fit_resampled) refuses it for
+/// [`Method::Nearest`] and [`Method::Genetic`] with replacement, with
+/// [`Error::RematchedWithReplacement`].
+///
+/// The valid alternative keeps the match and resamples its matched sets,
+/// as Abadie and Spiess \[2\]: [`EffectFit::bootstrap_sets`] draws the
+/// sets (pairs, sets of one treated unit and its controls, or subclasses)
+/// with replacement and fits the outcome model to the rows of the sets
+/// drawn. Replicate $b$ estimates
+///
+/// $$\hat\tau^{*}_b = \hat\tau\Bigl(\bigcup_{s=1}^{S} c_{bs} \times
+/// \mathcal{M}_s\Bigr),$$
+///
+/// with $\mathcal{M}_s$ the rows of set $s$, $c_{bs}$ the number of times
+/// replicate $b$ draws it from the $S$ sets, and $\hat\tau$ the outcome
+/// model's effect on those rows. A control in several sets enters with
+/// each of them.
+///
+/// 1. Abadie A, Imbens GW. On the failure of the bootstrap for matching
+///    estimators. Econometrica 2008;76(6):1537-57.
+/// 2. Abadie A, Spiess J. Robust post-matching inference. J Am Stat Assoc
+///    2022;117(538):983-95.
 #[derive(Clone, Debug, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(deny_unknown_fields))]
@@ -838,11 +926,21 @@ impl Estimator for MatchedEffect {
     /// The effect in a resample: each row repeated as often as `counts`
     /// draws it, matched again with the units numbered by their row in the
     /// resample, and the outcome model fitted to it.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::RematchedWithReplacement`] for nearest-neighbour or genetic
+    /// matching with replacement, for which this bootstrap is not valid;
+    /// [`EffectFit::bootstrap_sets`] resamples the matched sets instead.
+    /// Otherwise as [`fit`](Self::fit).
     fn fit_resampled(
         &self,
         data: &Table<'_>,
         counts: &[u32],
     ) -> Result<EffectEstimates, FitError<EffectEstimates, Error>> {
+        if self.groups.matches_with_replacement() {
+            return Err(FitError::Failed(Error::RematchedWithReplacement));
+        }
         let (groups, resampled) = self.groups.resample(data, counts)?;
         let matched = groups
             .fit(&resampled)
