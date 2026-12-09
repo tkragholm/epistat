@@ -4,29 +4,30 @@
 //! # Harrell's rules
 //!
 //! [`harrell_knots`] reproduces the default knots of `rcspline.eval` \[1\] for
-//! `nk` knots. With `outer = 0.1` for `nk = 3`, `0.05` for `nk = 4, 5, 6` and
-//! `0.025` for `nk >= 7`, the knots are the type 7 sample quantiles at
+//! $K$ = `nk` knots. With $o = 0.1$ for $K = 3$, $0.05$ for $K = 4, 5, 6$ and
+//! $0.025$ for $K \ge 7$, the knots are the type 7 sample quantiles at
 //!
-//! ```text
-//! p_i = outer + i (1 - 2 outer) / (nk - 1),    i = 0, ..., nk - 1
-//! ```
+//! $$
+//! p_i = o + \frac{i \thinspace (1 - 2 o)}{K - 1}, \qquad i = 0, \dots, K - 1,
+//! $$
 //!
-//! (the last one is `1 - outer` exactly, as in R's `seq`). Four rules change
+//! the last one $1 - o$ exactly, as in R's `seq`. Four rules change
 //! this, applied in R's order:
 //!
-//! 1. With at most `nk + 2` distinct values the knots are the distinct values
+//! 1. With at most $K + 2$ distinct values the knots are the distinct values
 //!    without the smallest and the largest.
 //! 2. When no interior distinct value holds `fractied` (default 0.05) or more
 //!    of the sample and the smallest value does, that value's successor
 //!    becomes the first knot and the smallest value is removed from the
 //!    sample the other knots are computed on. The same for the largest value
-//!    and the last knot. Each such knot takes one of the `nk` places. With one
+//!    and the last knot. Each such knot takes one of the $K$ places. With one
 //!    place left the knot is the median, with two the quantiles start at 0.5.
 //! 3. When fewer than 100 values remain in the sample, the first knot is the
 //!    fifth smallest value and the last the fifth largest, unless rule 2 set
 //!    them.
-//! 4. When the quantile knots coincide, so that fewer than `min(nk, 3)` are
-//!    distinct, the quantiles are taken again at `2 nk` points, and if
+//! 4. When the quantile knots coincide, so that fewer than $\min(K^{\prime}, 3)$
+//!    are distinct, with $K^{\prime}$ the places left after rule 2, the
+//!    quantiles are taken again at $2 K^{\prime}$ points from $o$ to $1 - o$, and if
 //!    that fails and a tied first knot exists, the first knot, the middle value
 //!    and the last knot are used. Fewer than three distinct knots is an error.
 //!
@@ -38,8 +39,9 @@
 //! # Natural spline knots
 //!
 //! [`natural_spline_knots`] gives the interior knots of `splines::ns(x, df)`
-//! \[2\]: `df - 1 - intercept` knots at the type 7 quantiles of the values
-//! inside the boundary knots, at the probabilities
+//! \[2\]: $k = \text{df} - 1 - \text{intercept}$ knots, the intercept counted
+//! as 0 or 1, at the type 7 quantiles of the values inside the boundary knots,
+//! at the probabilities $j / (k + 1)$, $j = 1, \dots, k$, which are
 //! `seq(0, 1, length.out = k + 2)` without its ends. An interior knot equal to
 //! a boundary knot is moved inward by an eighth of the gap to the nearest
 //! different knot, as R does.
@@ -114,7 +116,7 @@ fn median(sorted: &[f64]) -> Result<f64, Error> {
 /// [`Error::Input`] for a value that is not finite,
 /// [`Error::TooFewObservations`] for fewer than six values or too few left
 /// after the tied end values are set aside, [`Error::TooFewKnots`] for
-/// `nk < 3`, and [`Error::TooFewDistinct`] where R stops because fewer
+/// `nk` below 3, and [`Error::TooFewDistinct`] where R stops because fewer
 /// than three distinct knots result.
 pub fn harrell_knots(x: &[f64], nk: usize, fractied: f64) -> Result<Vec<f64>, Error> {
     check::finite("x", x)?;
