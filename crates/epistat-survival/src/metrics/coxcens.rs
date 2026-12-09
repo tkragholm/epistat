@@ -1,37 +1,44 @@
 //! A Cox model for the censoring times: the weights it gives and the influence
 //! of its estimation on a metric.
 //!
-//! The censoring distribution of row `i` is `G_i(s) = exp(-q_i L0(s))`, with
-//! `q_i = exp(x_i' b)` and `L0` the Breslow estimate of the baseline hazard of
-//! the censoring times, whose jumps are `d_l / S0(u_l)` at the distinct
-//! censoring times `u_l`. A row that had the event of interest or a competing
+//! The censoring distribution of row $i$ is $G_i(s) = \exp(-q_i \Lambda_0(s))$, with
+//! $q_i = \exp(x_i^\top b)$ and $\Lambda_0$ the Breslow estimate of the baseline hazard of
+//! the censoring times, whose jumps are $d_l / S_0(u_l)$ at the distinct
+//! censoring times $u_l$. A row that had the event of interest or a competing
 //! event is at risk of being censored until its own time, so a death at a
-//! censoring time stays in the risk set `S0(u) = sum of q_j over T_j >= u`.
+//! censoring time stays in the risk set $S_0(u) = \sum_{j : T_j \ge u} q_j$.
 //!
 //! # Influence
 //!
-//! A metric that depends on the weights `1 / G_i(s_i)` has, to first order, the
-//! change `(1 / N) sum_i g_i dL_i(s_i)` when the cumulative hazards `L_i = q_i
-//! L0` move by `dL_i`, where `g_i` is the derivative of `N` times the metric with
-//! respect to the relative size of the weight of row `i`. If one row `k` is
-//! given a little more weight, the cumulative hazard of row `i` moves by
+//! A metric that depends on the weights $1 / G_i(s_i)$ has, to first order, the
+//! change $(1 / N) \sum_i g_i \thinspace d\Lambda_i(s_i)$ when the cumulative hazards
+//! $\Lambda_i = q_i \Lambda_0$ move by $d\Lambda_i$, where $g_i$ is the derivative of $N$ times the metric with
+//! respect to the relative size of the weight of row $i$. If one row $k$ is
+//! given a little more weight, the cumulative hazard of row $i$ moves by
 //!
-//! ```text
-//! q_i { c_k(s) + (L0(s) x_i - H(s))' f_k },
-//! c_k(s) = d_k 1(T_k <= s) / S0(T_k) - q_k C(min(T_k, s)),
-//! C(v) = sum over u_l <= v of d_l / S0(u_l)^2,
-//! H(s) = sum over u_l <= s of d_l E(u_l) / S0(u_l),
-//! ```
+//! $$
+//! q_i \bigl( c_k(s) + (\Lambda_0(s) x_i - H(s))^\top f_k \bigr),
+//! $$
 //!
-//! with `d_k` 1 for a row that was censored, `E` the mean of `x` in the risk set
-//! weighted by `q`, and `f_k` the influence of row `k` on the coefficients,
-//! `V u_k` for the covariance `V` and the score residual `u_k`. The first part
-//! of `c_k` is row `k`'s own jump and the second its presence in the risk sets,
-//! and the `H` term is the effect of estimating `b` on the baseline. The sum
-//! over `i` is done by cumulative sums over the distinct censoring times, so it
-//! costs `O(n + m p)` per evaluation time.
+//! where
 //!
-//! The score residuals and `V` are those of the Breslow likelihood at the
+//! $$
+//! \begin{aligned}
+//! c_k(s) &= d_k \mathbf{1}(T_k \le s) / S_0(T_k) - q_k C(\min(T_k, s)) \cr
+//! C(v) &= \sum_{l : u_l \le v} d_l / S_0(u_l)^2 \cr
+//! H(s) &= \sum_{l : u_l \le s} d_l E(u_l) / S_0(u_l)
+//! \end{aligned}
+//! $$
+//!
+//! with $d_k$ 1 for a row that was censored, $E$ the mean of $x$ in the risk set
+//! weighted by $q$, and $f_k$ the influence of row $k$ on the coefficients,
+//! $V u_k$ for the covariance $V$ and the score residual $u_k$. The first part
+//! of $c_k$ is row $k$'s own jump and the second its presence in the risk sets,
+//! and the $H$ term is the effect of estimating $b$ on the baseline. The sum
+//! over $i$ is done by cumulative sums over the distinct censoring times, so it
+//! costs $O(n + m p)$ per evaluation time.
+//!
+//! The score residuals and $V$ are those of the Breslow likelihood at the
 //! fitted coefficients, so with tied censoring times and the Efron fit the
 //! covariance and the residuals are not exactly each other's inverse and
 //! derivative. This is the form of `riskRegression::iidCox`.
@@ -52,7 +59,7 @@ pub struct CoxCensoring<'a> {
     pub x: MatRef<'a, f64>,
     /// How the model is fitted. `Score` fits the censoring model with
     /// `rms::cph`, which has `Efron` ties and stops at a relative change of
-    /// the log partial likelihood below `1e-6`: that is `eps` here to reproduce
+    /// the log partial likelihood below $10^{-6}$: that is `eps` here to reproduce
     /// its coefficients. The default is that of [`Cox`]. The rule for
     /// near-ties, `cause` and `start` are not used: the times are those
     /// of the metric, already ordered by its own rule, and the status is
@@ -64,21 +71,21 @@ pub struct CoxCensoring<'a> {
 #[derive(Debug, Clone)]
 pub(super) struct CoxCens {
     p: usize,
-    /// `exp(x_i' b)`.
+    /// $\exp(x_i^\top b)$.
     q: Vec<f64>,
-    /// The covariates, `p` per sorted position.
+    /// The covariates, $p$ per sorted position.
     x: Vec<f64>,
     /// The distinct censoring times.
     grid: Vec<f64>,
-    /// `L0` after the first `m` jumps, `m = 0..=grid.len()`.
+    /// $\Lambda_0$ after the first $m$ jumps, $m = 0, \dots, \text{grid.len()}$.
     lam: Vec<f64>,
-    /// `C` after the first `m` jumps.
+    /// $C$ after the first $m$ jumps.
     c_cum: Vec<f64>,
-    /// `S0` at each jump.
+    /// $S_0$ at each jump.
     s0: Vec<f64>,
-    /// `H` after the first `m` jumps, `p` per `m`.
+    /// $H$ after the first $m$ jumps, $p$ per $m$.
     h_cum: Vec<f64>,
-    /// `f_k`, `p` per sorted position.
+    /// $f_k$, $p$ per sorted position.
     dfbeta: Vec<f64>,
 }
 
@@ -205,24 +212,24 @@ impl CoxCens {
         })
     }
 
-    /// `L0(s-)`: the baseline hazard of the jumps before `time`.
+    /// $\Lambda_0(s-)$: the baseline hazard of the jumps before `time`.
     pub(super) fn lambda_before(&self, time: f64) -> f64 {
         self.lam[self.grid.partition_point(|&u| u < time)]
     }
 
-    /// `L0(s)`: the baseline hazard of the jumps at or before `time`.
+    /// $\Lambda_0(s)$: the baseline hazard of the jumps at or before `time`.
     pub(super) fn lambda_through(&self, time: f64) -> f64 {
         self.lam[self.grid.partition_point(|&u| u <= time)]
     }
 
-    /// `G_i(s) = exp(-q_i L0)` for the baseline hazard `lambda` at sorted
+    /// $G_i(s) = \exp(-q_i \Lambda_0)$ for the baseline hazard `lambda` at sorted
     /// position `pos`.
     pub(super) fn survival(&self, pos: usize, lambda: f64) -> f64 {
         (-self.q[pos] * lambda).exp()
     }
 
     /// The influence of estimating the censoring model on a metric with the
-    /// derivatives `g` (see the module documentation) at evaluation time `t`,
+    /// derivatives `g` (see the module documentation) at evaluation time $t$,
     /// for each sorted position.
     pub(super) fn term(&self, sorted: &Sorted, t: f64, g: &[f64]) -> Vec<f64> {
         let n = sorted.n();
@@ -282,7 +289,7 @@ impl CoxCens {
     }
 }
 
-/// `V u_k` for every row: the model covariance times the score residual of the
+/// $V u_k$ for every row: the model covariance times the score residual of the
 /// Breslow likelihood at the fitted coefficients.
 fn influence_of_coefficients(
     data: &SurvData<'_>,
