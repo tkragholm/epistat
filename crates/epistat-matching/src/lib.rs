@@ -112,7 +112,7 @@
 //!         Pass::new("region", ["sex", "region"]),
 //!     ])
 //!     .constraints([Constraint::birth_window(30)]);
-//! let matched = spec.fit_persons(&persons)?;
+//! let matched = spec.fit(&persons)?;
 //! println!("{matched}");
 //! let sizes: Vec<usize> = matched.sets().map(|set| set.controls.len()).collect();
 //! assert_eq!(sizes, [3, 4]);
@@ -123,7 +123,7 @@
 //! ```
 //!
 //! With residence spells in a table of their own, name its columns with
-//! [`risk_set::SpellColumns`] and call [`RiskSet::fit`] with both tables.
+//! [`risk_set::SpellColumns`] and call [`RiskSet::fit_spells`] with both tables.
 //! The engine form is [`risk_set::match_cases`] on an
 //! [`engine::RiskSetCohort`], with the options of [`RiskSet::options`].
 //!
@@ -212,7 +212,7 @@
 //! | `treatment::match_groups(&data, &Options::default())` | [`MatchGroups`] on a table; the engine's [`treatment::Options::new`] takes the estimand |
 //! | `risk_set::match_cases(&cohort, &options)` | [`RiskSet`] on a person table and a spells table; the engine form stays |
 //! | `Matched::balance` on a view | [`Matched::balance_data`]; [`Matched::balance`] reads the table |
-//! | `MatchGroups::apply`, `RiskSet::apply`, `apply_persons`, `apply_data` | [`MatchGroups::fit`], [`RiskSet::fit`], [`RiskSet::fit_persons`], [`RiskSet::fit_data`] |
+//! | `MatchGroups::apply`, `RiskSet::apply`, `apply_persons`, `apply_data` | [`MatchGroups::fit`], [`RiskSet::fit_spells`], [`Estimator::fit`](epistat_core::Estimator::fit), [`RiskSet::fit_data`] |
 //! | `MatchGroups::covariates`, `Outcome::covariates` | [`MatchGroups::terms`], [`MatchOutcome::terms`] |
 //! | `Outcome`, `Role` | [`MatchOutcome`], [`MatchRole`] |
 //! | `Nearest { ratio, .. }` | [`treatment::Nearest::new`] and its setters |

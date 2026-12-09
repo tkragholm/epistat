@@ -6,7 +6,7 @@
 
 use std::sync::Arc;
 
-use epistat_core::{CodeOrder, Column, Missing, Role, Seed, Table};
+use epistat_core::{CodeOrder, Column, Estimator, FitError, Missing, Role, Seed, Table};
 use epistat_linalg::design::Terms;
 
 use super::{AgeLimit, ControlReuse, Options, Pass, PassSeeds, Ratio, one_pass};
@@ -124,7 +124,7 @@ epistat_core::spec! {
     ///     .constraints(vec![Constraint::birth_window(30)])
     ///     .age_limit(AgeLimit::civil_years(6))
     ///     .spells(SpellColumns::new("id", "from", "to", SpellEnd::Exclusive))
-    ///     .fit(&persons, &spells)?;
+    ///     .fit_spells(&persons, &spells)?;
     /// let sizes: Vec<usize> = matched.sets().map(|set| set.controls.len()).collect();
     /// assert_eq!(sizes, [3, 4]);
     /// # Ok::<(), Box<dyn std::error::Error>>(())
@@ -208,25 +208,15 @@ epistat_core::spec! {
 }
 
 impl RiskSet {
-    /// Matches the cases of `persons`, with residence from `spells`.
+    /// Matches the cases of `persons`, with residence from `spells`. A
+    /// person table alone, with residence from the emigration column or
+    /// none, is matched by [`Estimator::fit`].
     ///
     /// # Errors
     ///
     /// Those of [`data`](Self::data) and of [`match_cases`](super::match_cases).
-    pub fn fit(&self, persons: &Table<'_>, spells: &Table<'_>) -> Result<Matched, Error> {
+    pub fn fit_spells(&self, persons: &Table<'_>, spells: &Table<'_>) -> Result<Matched, Error> {
         let cohort = self.data(persons, Some(spells))?;
-        let dropped = self.kept(persons)?.1;
-        Ok(record_dropped(self.fit_data(&cohort)?, self.missing, dropped))
-    }
-
-    /// Matches the cases of `persons`, with residence from the emigration
-    /// column, or none.
-    ///
-    /// # Errors
-    ///
-    /// As [`fit`](Self::fit).
-    pub fn fit_persons(&self, persons: &Table<'_>) -> Result<Matched, Error> {
-        let cohort = self.data(persons, None)?;
         let dropped = self.kept(persons)?.1;
         Ok(record_dropped(self.fit_data(&cohort)?, self.missing, dropped))
     }
@@ -309,7 +299,7 @@ impl RiskSet {
             (None, Some(_), _) => {
                 return Err(Error::option(
                     "spells",
-                    "the spell columns are named but no spells table is given; use fit",
+                    "the spell columns are named but no spells table is given; use fit_spells",
                 ));
             }
             (None, None, Some(name)) => Some(Residence::until_emigration(DateCol::unix_days(
@@ -462,5 +452,34 @@ impl<'t> Ids<'t> {
                 ));
             }
         })
+    }
+}
+
+impl Estimator for RiskSet {
+    type Fit = Matched;
+    type Error = Error;
+
+    /// Matches the cases of `data`, a person table, with residence from
+    /// the emigration column, or none. A specification with
+    /// [`spells`](Self::spells) is matched by [`fit_spells`](Self::fit_spells).
+    fn fit(&self, data: &Table<'_>) -> Result<Matched, FitError<Matched, Error>> {
+        let cohort = self.data(data, None)?;
+        let dropped = self.kept(data)?.1;
+        Ok(record_dropped(self.fit_data(&cohort)?, self.missing, dropped))
+    }
+
+    /// Refused: a person drawn twice would be two persons with one id, at
+    /// risk at the same time, and a risk set is not resampled by person.
+    /// Resample the matched sets of the match instead.
+    fn fit_resampled(
+        &self,
+        _data: &Table<'_>,
+        _counts: &[u32],
+    ) -> Result<Matched, FitError<Matched, Error>> {
+        Err(FitError::Failed(Error::option(
+            "resample",
+            "a risk set is not resampled by person, since a person drawn twice repeats an id; \
+             resample the matched sets instead",
+        )))
     }
 }

@@ -952,7 +952,7 @@ impl Estimator for MatchedEffect {
 impl Matched {
     /// The balance of the covariates in `table`, the table this match was
     /// run on by [`MatchGroups::fit`] or the person table of
-    /// [`RiskSet::fit`], before and after matching, with the default
+    /// [`RiskSet::fit_spells`], before and after matching, with the default
     /// options of `summary.matchit()`;
     /// [`balance_with`](Self::balance_with) takes others.
     ///
