@@ -5,7 +5,7 @@
 //!
 //! # The weights are estimated, and that shows up in the standard error
 //!
-//! Under [`AggteWeights::Estimated`], `did::aggte`'s, three of the four
+//! Under [`CellWeights::Estimated`], `did::aggte`'s, three of the four
 //! summaries weight cells by cohort share `pg = P(G = g)`,
 //!
 //! ```text
@@ -30,8 +30,8 @@
 //! the mean of the non-negative event times, and the calendar overall the
 //! mean of the periods.
 //!
-//! The fixed weights, [`AggteWeights::Equal`], [`AggteWeights::TreatedCount`]
-//! and [`AggteWeights::TotalWeight`], normalise the cells' weights within a
+//! The fixed weights, [`CellWeights::Equal`], [`CellWeights::TreatedCount`]
+//! and [`CellWeights::TotalWeight`], normalise the cells' weights within a
 //! key and take them as known. The event-study summary then aggregates every
 //! cell of an event time, adding each weighted cell in index order; the
 //! cohort, calendar and simple summaries aggregate the post-treatment cells.
@@ -125,7 +125,7 @@ pub enum AggteType {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
-pub enum AggteWeights {
+pub enum CellWeights {
     /// By cohort share, estimated from the sample's weights, with the
     /// influence of that estimate in the standard error: `did::aggte`.
     #[default]
@@ -187,8 +187,8 @@ epistat_core::spec! {
             kind / get_kind: AggteType, r "type";
         }
         optional {
-            /// How the cells are weighted.
-            weights / get_weights: AggteWeights = AggteWeights::Estimated, r _;
+            /// How the cells are weighted within the summary.
+            cell_weights / get_cell_weights: CellWeights = CellWeights::Estimated, r _;
             /// Analytic or bootstrap standard errors, and pointwise intervals
             /// or a uniform band.
             inference / get_inference: Inference = Inference::Analytic, r "bstrap";
@@ -265,7 +265,7 @@ impl Aggregation {
         }
         Ok(Resolved {
             aggregation: self.kind,
-            weights: self.weights,
+            cell_weights: self.cell_weights,
             balance_e: self.balance_e,
             min_e: self.min_e,
             max_e: self.max_e,
@@ -279,7 +279,7 @@ impl Aggregation {
 #[derive(Debug, Clone, Copy)]
 struct Resolved {
     aggregation: AggteType,
-    weights: AggteWeights,
+    cell_weights: CellWeights,
     balance_e: Option<i64>,
     min_e: Option<i64>,
     max_e: Option<i64>,
@@ -322,8 +322,8 @@ pub struct AggteOverall {
 pub struct Aggte {
     /// The summary.
     pub aggregation: AggteType,
-    /// Its weights.
-    pub weights: AggteWeights,
+    /// How its cells were weighted.
+    pub cell_weights: CellWeights,
     /// The path by event time, cohort or period; empty for
     /// [`AggteType::Simple`].
     pub points: Vec<AggtePoint>,
@@ -934,7 +934,7 @@ fn by_fixed_weights(
             buckets,
             cells,
             influence,
-            options.weights,
+            options.cell_weights,
             clusters,
             confidence_level,
         )
@@ -952,7 +952,7 @@ fn by_fixed_weights(
             let points = aggregation::by_event_time(
                 &kept,
                 &columns,
-                options.weights,
+                options.cell_weights,
                 has_clusters.then_some(clusters),
                 confidence_level,
             );
@@ -1080,8 +1080,8 @@ pub(super) fn aggregate(fit: &AttGtFit, options: &Aggregation) -> Result<Aggte, 
         None => Clusters::singletons(units.groups.len())?,
     };
 
-    let summary = match options.weights {
-        AggteWeights::Estimated => by_share(&cells, &columns, &units, &clusters, options)?,
+    let summary = match options.cell_weights {
+        CellWeights::Estimated => by_share(&cells, &columns, &units, &clusters, options)?,
         _ => by_fixed_weights(&cells, &columns, &clusters, codes.is_some(), options)?,
     };
     let confidence_level = options.level.confidence_value();
@@ -1159,7 +1159,7 @@ fn into_aggte(
     Ok(Aggte {
         diagnostics: Diagnostics::new(Acceptances::none()),
         aggregation: options.aggregation,
-        weights: options.weights,
+        cell_weights: options.cell_weights,
         points,
         overall,
         critical_value: summary.critical_value,

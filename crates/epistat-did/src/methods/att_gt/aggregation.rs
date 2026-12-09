@@ -1,14 +1,14 @@
-//! The fixed-weight aggregations of ATT(g,t): [`AggteWeights::Equal`],
-//! [`AggteWeights::TreatedCount`] and [`AggteWeights::TotalWeight`].
+//! The fixed-weight aggregations of ATT(g,t): [`CellWeights::Equal`],
+//! [`CellWeights::TreatedCount`] and [`CellWeights::TotalWeight`].
 //!
 //! The weights within a key are normalised to sum to 1 and taken as known,
 //! so the influence function of an aggregate is the weighted sum of its
 //! cells' and nothing more. It counts the covariance between cells that
 //! share units, which `sum(w^2 se^2)` would not.
 //!
-//! [`AggteWeights::Equal`]: super::AggteWeights::Equal
-//! [`AggteWeights::TreatedCount`]: super::AggteWeights::TreatedCount
-//! [`AggteWeights::TotalWeight`]: super::AggteWeights::TotalWeight
+//! [`CellWeights::Equal`]: super::CellWeights::Equal
+//! [`CellWeights::TreatedCount`]: super::CellWeights::TreatedCount
+//! [`CellWeights::TotalWeight`]: super::CellWeights::TotalWeight
 
 use std::collections::BTreeMap;
 
@@ -18,15 +18,15 @@ use crate::inference::did_clusters::standard_error;
 use crate::inference::standard_error_from_influence;
 use crate::util::usize_to_f64;
 
-use super::AggteWeights;
+use super::CellWeights;
 use super::aggte::{Cell, Point, combine_fixed};
 use epistat_stats::sum::{compensated, lanes};
 
 /// The weight of a cell before normalisation within its key.
-pub(super) fn raw_weight(cell: &Cell, weights: AggteWeights) -> f64 {
+pub(super) fn raw_weight(cell: &Cell, weights: CellWeights) -> f64 {
     match weights {
-        AggteWeights::TreatedCount => usize_to_f64(cell.treated_n),
-        AggteWeights::TotalWeight => cell.total_weight,
+        CellWeights::TreatedCount => usize_to_f64(cell.treated_n),
+        CellWeights::TotalWeight => cell.total_weight,
         _ => 1.0,
     }
 }
@@ -41,7 +41,7 @@ pub(super) fn raw_weight(cell: &Cell, weights: AggteWeights) -> f64 {
 pub(super) fn by_event_time(
     cells: &[Cell],
     influence: &[&[f64]],
-    weights: AggteWeights,
+    weights: CellWeights,
     clusters: Option<&Clusters>,
     confidence_level: f64,
 ) -> Vec<Point> {
@@ -88,7 +88,7 @@ pub(super) fn by_key(
     buckets: BTreeMap<i64, Vec<usize>>,
     cells: &[Cell],
     influence: &[&[f64]],
-    weights: AggteWeights,
+    weights: CellWeights,
     clusters: &Clusters,
     confidence_level: f64,
 ) -> Vec<Point> {

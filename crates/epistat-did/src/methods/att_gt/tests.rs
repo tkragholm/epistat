@@ -192,7 +192,7 @@ fn the_four_summaries_weight_the_cells_as_aggte() {
     let overall = |result: &Aggte| result.overall.unwrap().estimate.estimate;
 
     // Equal cohort shares: event times 0 and 1 average both cohorts.
-    let dynamic = run(AggteType::Dynamic, AggteWeights::Estimated);
+    let dynamic = run(AggteType::Dynamic, CellWeights::Estimated);
     let want = [(-2, 0.0), (0, 1.5), (1, 1.5), (2, 2.0)];
     for ((key, value), (want_key, want_value)) in keyed(&dynamic).into_iter().zip(want) {
         assert_eq!(key, want_key);
@@ -201,12 +201,12 @@ fn the_four_summaries_weight_the_cells_as_aggte() {
     assert!(close(overall(&dynamic), 5.0 / 3.0));
     assert_eq!(dynamic.influence().n_columns(), 5);
 
-    let group = run(AggteType::Group, AggteWeights::Estimated);
+    let group = run(AggteType::Group, CellWeights::Estimated);
     assert!(close(keyed(&group)[0].1, 2.0) && close(keyed(&group)[1].1, 1.0));
     assert!(close(overall(&group), 1.5));
-    let calendar = run(AggteType::Calendar, AggteWeights::Estimated);
+    let calendar = run(AggteType::Calendar, CellWeights::Estimated);
     assert!(close(overall(&calendar), 5.0 / 3.0));
-    let simple = run(AggteType::Simple, AggteWeights::Estimated);
+    let simple = run(AggteType::Simple, CellWeights::Estimated);
     assert_eq!(simple.points, []);
     assert!(close(overall(&simple), 1.6));
     assert_eq!(simple.overall.unwrap().n_cells, 5);
@@ -215,9 +215,9 @@ fn the_four_summaries_weight_the_cells_as_aggte() {
     // only the simple summary has an overall effect.
     let cell_weight = fit.cells()[0].total_weight;
     for weights in [
-        AggteWeights::Equal,
-        AggteWeights::TreatedCount,
-        AggteWeights::TotalWeight,
+        CellWeights::Equal,
+        CellWeights::TreatedCount,
+        CellWeights::TotalWeight,
     ] {
         let group = run(AggteType::Group, weights);
         assert!(group.overall.is_none());

@@ -107,7 +107,7 @@ mod tests;
 
 pub use crate::methods::two_period::NuisanceOptions;
 pub use aggte::{
-    Aggregation, Aggte, AggteOverall, AggtePoint, AggteType, AggteWeights, Inference,
+    Aggregation, Aggte, AggteOverall, AggtePoint, AggteType, CellWeights, Inference,
 };
 pub use bands::{AttGtBand, AttGtBands};
 pub use pretest::PretrendWald;
