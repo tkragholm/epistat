@@ -762,7 +762,6 @@ dependencies = [
 name = "epistat-matching"
 version = "0.3.0"
 dependencies = [
- "arrow-array",
  "chrono",
  "criterion",
  "epistat-causal",
