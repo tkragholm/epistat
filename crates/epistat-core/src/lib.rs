@@ -139,6 +139,7 @@ pub mod matrix;
 pub mod panel;
 pub mod permutation;
 pub mod policy;
+pub mod probability;
 pub mod refusal;
 pub mod weights;
 
@@ -165,6 +166,7 @@ pub use policy::{
     Acceptances, CellFailure, Concern, FitPolicy, Missing, NonConvergence, OffTable, Separation,
     Solver,
 };
+pub use probability::{OpenProbability, Probability};
 pub use refusal::{FitError, Refusal, Refused};
 pub use weights::{CaseWeights, WeightKind};
 
