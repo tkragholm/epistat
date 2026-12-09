@@ -1,16 +1,19 @@
 //! Minimum-cost flow by the primal network simplex method.
 //!
-//! Solves
+//! Solves, on a network of $n$ nodes and $m$ arcs,
 //!
-//! ```text
-//! min  sum_a c_a x_a
-//! s.t. sum_{a leaves v} x_a - sum_{a enters v} x_a = b_v   for every node v
-//!      0 <= x_a <= u_a                                    for every arc a
-//! ```
+//! $$
+//! \begin{aligned}
+//! \min_x \thinspace & \sum_a c_a x_a \cr
+//! \text{subject to} \thinspace & \sum_{a \text{ leaves } v} x_a -
+//!   \sum_{a \text{ enters } v} x_a = b_v && \text{for every node } v, \cr
+//! & 0 \le x_a \le u_a && \text{for every arc } a,
+//! \end{aligned}
+//! $$
 //!
-//! with integer costs `c_a`, integer capacities `u_a` and integer supplies
-//! `b_v` (a node with `b_v > 0` supplies flow, one with `b_v < 0` demands it),
-//! `sum_v b_v = 0`. Because the data are integers, the solution is integer and
+//! with integer costs $c_a$, integer capacities $u_a$ and integer supplies
+//! $b_v$ (a node with $b_v > 0$ supplies flow, one with $b_v < 0$ demands it),
+//! $\sum_v b_v = 0$. Because the data are integers, the solution is integer and
 //! the optimum is exact. A problem with no feasible flow is
 //! [`Error::Infeasible`].
 //!
@@ -18,29 +21,35 @@
 //!
 //! The method is the network simplex method of Ahuja, Magnanti and Orlin \[1,
 //! ch. 11\], in the form of a spanning tree of the network plus one artificial
-//! root. A basis is a spanning tree `T`. Every arc outside the tree is at its
-//! lower bound 0 or its upper bound `u_a`, and the flow on the tree arcs is
-//! then determined by the supplies. The node potentials `pi` are the ones for
-//! which every tree arc has reduced cost
+//! root. A basis is a spanning tree $T$. Every arc outside the tree is at its
+//! lower bound 0 or its upper bound $u_a$, and the flow on the tree arcs is
+//! then determined by the supplies. The node potentials $\pi$ are the ones for
+//! which every tree arc $a$, from node $i$ to node $j$, has reduced cost
 //!
-//! ```text
-//! c^pi_a = c_a + pi_tail - pi_head = 0.
-//! ```
+//! $$
+//! c^{\pi}_ a = c_a + \pi_i - \pi_j = 0.
+//! $$
 //!
-//! Start. Every node `v` is joined to the root by an artificial arc of cost
-//! `M`, from `v` when `b_v > 0` and to `v` otherwise, carrying `|b_v|`. All
-//! other arcs are at 0. `M` exceeds the cost of any path in the network
-//! (`M = (n + 1)(max |c_a| + 1)`), so a feasible problem ends with no flow on
-//! the artificial arcs, and any flow left on them means the problem has no
-//! feasible flow.
+//! Start. Every node $v$ is joined to the root by an artificial arc of cost
+//! $M$, from $v$ when $b_v > 0$ and to $v$ otherwise, carrying
+//! $\lvert b_v \rvert$. All other arcs are at 0. $M$ exceeds the cost of any
+//! path in the network,
+//!
+//! $$
+//! M = (n + 1) \bigl(\max_a \lvert c_a \rvert + 1\bigr),
+//! $$
+//!
+//! so a feasible problem ends with no flow on the artificial arcs, and any flow
+//! left on them means the problem has no feasible flow.
 //!
 //! Pricing. An arc outside the tree violates optimality when it is at its
-//! lower bound with `c^pi < 0`, or at its upper bound with `c^pi > 0`. The
-//! entering arc is chosen by block search \[2\]: the arcs are scanned in
-//! blocks of `max(sqrt(m), 10)`, starting where the last scan stopped and
-//! wrapping round, and the arc of the most violated reduced cost in the first
-//! block that has a violation enters. When a full sweep finds none, the flow
-//! is optimal.
+//! lower bound with $c^{\pi}_ a < 0$, or at its upper bound with
+//! $c^{\pi}_ a > 0$. The entering arc is chosen by block search \[2\]: the
+//! arcs, the $n$ artificial ones included, are scanned in blocks of
+//! $\max\bigl(\lfloor \sqrt{m + n} \rfloor, 10\bigr)$, starting where the
+//! last scan stopped and wrapping round, and the arc of the most violated
+//! reduced cost in the first block that has a violation enters. When a full
+//! sweep finds none, the flow is optimal.
 //!
 //! Pivot. The entering arc closes a cycle with the tree. The flow around the
 //! cycle changes by the smallest residual capacity of its arcs, and an arc
@@ -85,11 +94,12 @@
 //!
 //! # Cost
 //!
-//! A pivot costs `O(cycle length + size of the re-hung subtree)`, at most
-//! `O(n)`, and a pricing sweep `O(m)`. No polynomial bound on the number of
-//! pivots holds for this pivot rule, but on assignment and transportation
-//! networks of a few thousand nodes it needs a small multiple of `n` pivots in
-//! practice. Memory is about 33 bytes per arc plus a few arrays of length `n`.
+//! A pivot costs $O(\text{cycle length} + \text{size of the re-hung subtree})$,
+//! at most $O(n)$, and a pricing sweep $O(m)$. No polynomial bound on the
+//! number of pivots holds for this pivot rule, but on assignment and
+//! transportation networks of a few thousand nodes it needs a small multiple of
+//! $n$ pivots in practice. Memory is about 33 bytes per arc plus a few arrays
+//! of length $n$.
 //!
 //! # Ties
 //!
@@ -102,9 +112,11 @@
 //! # Limits
 //!
 //! Costs and potentials are `i64`. The solver refuses input for which
-//! `4 (n + 2)(max |c_a| + 1)` or the sum of the supplies could overflow, with
-//! [`Error::Overflow`]. A capacity may be any non-negative `i64`, including
-//! `i64::MAX`, and a capacity of 0 gives an arc that carries no flow. There are at most `u32::MAX - 1` nodes and `u32::MAX` arcs.
+//! $4 (n + 2) \bigl(\max_a \lvert c_a \rvert + 1\bigr)$ or the sum of the
+//! positive supplies exceeds a quarter of `i64::MAX`, with [`Error::Overflow`].
+//! A capacity may be any non-negative `i64`, including `i64::MAX`, and a
+//! capacity of 0 gives an arc that carries no flow. The nodes and arcs
+//! together number fewer than `u32::MAX`.
 //!
 //! # References
 //!
@@ -136,10 +148,11 @@ const TREE: i8 = 0;
 pub struct FlowSolution {
     /// Flow on each arc, in the order the arcs were added.
     pub flow: Vec<i64>,
-    /// The total cost, `sum c_a x_a`.
+    /// The total cost, $\sum_a c_a x_a$.
     pub cost: i128,
-    /// Node potentials with `c_a + pi_tail - pi_head >= 0` for every arc at
-    /// its lower bound, `<= 0` at its upper bound and `= 0` strictly between.
+    /// Node potentials $\pi$ with reduced cost $c_a + \pi_i - \pi_j \ge 0$ for
+    /// every arc $a$ from $i$ to $j$ at its lower bound, $\le 0$ at its upper
+    /// bound and $= 0$ strictly between.
     pub potentials: Vec<i64>,
     /// Number of pivots.
     pub pivots: u64,
@@ -300,8 +313,8 @@ fn find(component: &mut [u32], mut v: u32) -> u32 {
     v
 }
 
-/// The working state of one solve. Arc `m + v` is the artificial arc of node
-/// `v`, and node `n` is the root.
+/// The working state of one solve. Arc $m + v$ is the artificial arc of node
+/// $v$, and node $n$ is the root.
 struct Solver {
     n: usize,
     m: usize,
