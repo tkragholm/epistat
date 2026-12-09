@@ -1,123 +1,153 @@
 //! Rubin's rules for pooling an estimate over multiply imputed data sets.
 //!
-//! [`rubin`] pools the `m` estimates `Q_i` of one quantity and their
-//! variances `U_i`, one pair per imputed data set, as Rubin \[1\] describes.
-//! With
+//! [`rubin`] pools the $m$ estimates $Q_i$ of one quantity and their
+//! variances $U_i$, one pair per imputed data set, as Rubin \[1\] describes.
+//! The pooled estimate, the within-imputation, between-imputation and total
+//! variances are
 //!
-//! ```text
-//! Qbar = mean(Q_i)                      the pooled estimate
-//! Ubar = mean(U_i)                      the within-imputation variance
-//! B    = sum (Q_i - Qbar)^2 / (m - 1)   the between-imputation variance
-//! T    = Ubar + (1 + 1/m) B             the total variance
-//! ```
+//! $$
+//! \begin{aligned}
+//! \bar Q &= \frac{1}{m} \sum_{i=1}^{m} Q_i, \qquad
+//! \bar U = \frac{1}{m} \sum_{i=1}^{m} U_i, \cr
+//! B &= \frac{1}{m - 1} \sum_{i=1}^{m} (Q_i - \bar Q)^2, \qquad
+//! T = \bar U + (1 + 1/m) B,
+//! \end{aligned}
+//! $$
 //!
-//! the standard error of the pooled estimate is `sqrt(T)`. The statistics
-//! reported with it are
+//! and the standard error of the pooled estimate is $\sqrt{T}$. The statistics
+//! reported with it are the relative increase in variance, the proportion of
+//! the variance due to the missing data and the fraction of missing
+//! information,
 //!
-//! ```text
-//! riv    = (1 + 1/m) B / Ubar           the relative increase in variance
-//! lambda = (1 + 1/m) B / T              the proportion of variance due to
-//!                                       the missing data
-//! fmi    = (riv + 2/(df + 3)) / (riv + 1)  the fraction of missing information
-//! ```
+//! $$
+//! \mathrm{riv} = \frac{(1 + 1/m) B}{\bar U}, \qquad
+//! \lambda = \frac{(1 + 1/m) B}{T}, \qquad
+//! \mathrm{fmi} = \frac{\mathrm{riv} + 2 / (\mathrm{df} + 3)}{\mathrm{riv} + 1}.
+//! $$
 //!
 //! # Degrees of freedom
 //!
-//! The reference distribution of `(Qbar - Q) / sqrt(T)` is a t distribution
-//! with `df` degrees of freedom. Rubin's own value is `(m - 1) / lambda^2`.
+//! The reference distribution of $(\bar Q - Q) / \sqrt{T}$ is a t distribution
+//! with $\mathrm{df}$ degrees of freedom. Rubin's own value is $(m - 1) / \lambda^2$.
 //! Barnard and Rubin \[2\] correct it for a complete-data analysis on a small
-//! sample, whose degrees of freedom `dfcom` the caller gives:
+//! sample, whose degrees of freedom $\mathrm{df}_ {\mathrm{com}}$ (`dfcom`) the caller gives:
 //!
-//! ```text
-//! df_old = (m - 1) / lambda^2
-//! df_obs = (dfcom + 1) / (dfcom + 3) * dfcom * (1 - lambda)
-//! df     = df_old * df_obs / (df_old + df_obs)
-//! ```
+//! $$
+//! \begin{aligned}
+//! \mathrm{df}_ {\mathrm{old}} &= \frac{m - 1}{\lambda^2}, \qquad
+//! \mathrm{df}_ {\mathrm{obs}} = \frac{\mathrm{df}_ {\mathrm{com}} + 1}{\mathrm{df}_ {\mathrm{com}} + 3} \thinspace \mathrm{df}_ {\mathrm{com}} (1 - \lambda), \cr
+//! \mathrm{df} &= \frac{\mathrm{df}_ {\mathrm{old}} \thinspace \mathrm{df}_ {\mathrm{obs}}}{\mathrm{df}_ {\mathrm{old}} + \mathrm{df}_ {\mathrm{obs}}}.
+//! \end{aligned}
+//! $$
 //!
 //! With [`Dfcom::INFINITE`], the complete-data degrees of freedom are infinite
-//! and `df = df_old`. With `B = 0` and so `lambda = 0`, `df_old` is infinite
-//! and `df = df_obs`, or infinite when `dfcom` is. `mice::pool()` raises a
-//! `lambda` below `1e-4` to `1e-4`, which turns an infinite `df_old` into a
-//! very large one, so its `df` differs from this one by less than a part in
+//! and $\mathrm{df} = \mathrm{df}_ {\mathrm{old}}$. With $B = 0$ and so $\lambda = 0$,
+//! $\mathrm{df}_ {\mathrm{old}}$ is infinite and $\mathrm{df} = \mathrm{df}_ {\mathrm{obs}}$,
+//! or infinite when $\mathrm{df}_ {\mathrm{com}}$ is. `mice::pool()` raises a
+//! $\lambda$ below $10^{-4}$ to $10^{-4}$, which turns an infinite $\mathrm{df}_ {\mathrm{old}}$ into a
+//! very large one, so its $\mathrm{df}$ differs from this one by less than a part in
 //! a million in that case and is finite where this one is infinite.
 //!
-//! An undefined statistic is `None`: `riv` when `Ubar` is zero, and `lambda`,
-//! `fmi` and `df` when `T` is zero. An infinite `df` is `f64::INFINITY`.
+//! An undefined statistic is `None`: $\mathrm{riv}$ when $\bar U$ is zero, and $\lambda$,
+//! $\mathrm{fmi}$ and $\mathrm{df}$ when $T$ is zero. When $\bar U$ is zero and $T$ is not,
+//! $\mathrm{riv}$ is infinite and $\mathrm{fmi}$ is 1. An infinite $\mathrm{df}$ is `f64::INFINITY`.
 //!
 //! The pooling is checked against `mice::pool()` and `mice::pool.scalar()`
 //! 3.19.0.
 //!
 //! [`rubin`] takes one [`Estimate`] per data set. Estimates on the log scale,
-//! such as hazard ratios, are pooled as `log estimate` with their standard
+//! such as hazard ratios, are pooled as the log of the estimate with their standard
 //! error, which is that of the log, and [`Pooled::to_estimate`] gives the
 //! pooled ratio back with its interval. [`rubin_values`] takes the estimates
 //! and variances as numbers.
 //!
 //! # Vectors and tests of several parameters
 //!
-//! [`rubin_vector`] pools `k` estimates with their covariance matrices,
-//! given as an `m x k` matrix of estimates, one row per data set, and `m`
+//! [`rubin_vector`] pools $k$ estimates with their covariance matrices,
+//! given as an $m \times k$ matrix of estimates, one row per data set, and $m$
 //! covariance matrices:
-//! `Qbar` is the mean of the estimates, `Ubar` the mean of the covariances,
-//! `B = sum (Q_i - Qbar)(Q_i - Qbar)' / (m - 1)` and `T = Ubar + (1 + 1/m) B`.
+//! $\bar Q$ is the mean of the estimates, $\bar U$ the mean of the covariances,
+//!
+//! $$
+//! B = \frac{1}{m - 1} \sum_{i=1}^{m} (Q_i - \bar Q)(Q_i - \bar Q)^\top, \qquad T = \bar U + (1 + 1/m) B.
+//! $$
+//!
 //! The average relative increase in variance is
-//! `r = (1 + 1/m) tr(B Ubar^-1) / k`, with `tr(B Ubar^-1)` from the solution of
-//! `Ubar X = B` and not from an inverse.
+//! $r = (1 + 1/m) \operatorname{tr}(B \bar U^{-1}) / k$, with $\operatorname{tr}(B \bar U^{-1})$ from the solution of
+//! $\bar U X = B$ and not from an inverse.
 //!
-//! [`d1`] tests that `k` estimates equal a null value, by the statistic of Li,
-//! Raghunathan and Rubin \[3\],
+//! [`d1`] tests that $k$ estimates equal a null value $Q_0$, by the statistic of Li,
+//! Raghunathan and Rubin \[3\], referred to an $F(k, \nu)$ distribution,
 //!
-//! ```text
-//! D1 = (Qbar - Q0)' [(1 + r) Ubar]^-1 (Qbar - Q0) / k  ~  F(k, nu)
-//! t  = k (m - 1)
-//! nu = 4 + (t - 4) [1 + (1 - 2/t) / r]^2           t > 4
-//! nu = t (1 + 1/k) (1 + 1/r)^2 / 2                  otherwise
-//! ```
+//! $$
+//! D_1 = \frac{(\bar Q - Q_0)^\top \bar U^{-1} (\bar Q - Q_0)}{k (1 + r)}, \qquad t = k (m - 1),
+//! $$
 //!
-//! With a finite complete-data degrees of freedom `dfcom`, `nu` is Reiter's \[5\]
+//! $$
+//! \nu = \begin{cases}
+//! 4 + (t - 4) \bigl(1 + (1 - 2/t) / r\bigr)^2, & t > 4, \cr
+//! t (1 + 1/k) (1 + 1/r)^2 / 2, & \text{otherwise}.
+//! \end{cases}
+//! $$
+//!
+//! With a finite complete-data degrees of freedom $\mathrm{df}_ {\mathrm{com}}$, $\nu$ is Reiter's \[5\]
 //! small-sample value, in the arithmetic of `mitml`,
 //!
-//! ```text
-//! a = r t / (t - 2),     v* = (dfcom + 1) dfcom / (dfcom + 3)
-//! c0 = 1 / (t - 4),  c1 = v* - 2 (1 + a),  c2 = v* - 4 (1 + a)
-//! 1/z = 1/c2 + c0 a^2 c1 / ((1 + a)^2 c2) + c0 (8 a^2 c1 / ((1 + a) c2^2) + 4 a^2 / ((1 + a) c2))
-//!       + c0 (4 a^2 / (c2 c1) + 16 a^2 c1 / c2^3) + c0 (8 a^2 / c2^2),     nu = 4 + 1/z
-//! ```
+//! $$
+//! \begin{aligned}
+//! a &= \frac{r t}{t - 2}, \qquad
+//! v^{\ast} = \frac{(\mathrm{df}_ {\mathrm{com}} + 1) \thinspace \mathrm{df}_ {\mathrm{com}}}{\mathrm{df}_ {\mathrm{com}} + 3}, \cr
+//! c_0 &= \frac{1}{t - 4}, \qquad c_1 = v^{\ast} - 2 (1 + a), \qquad c_2 = v^{\ast} - 4 (1 + a), \cr
+//! z &= \frac{1}{c_2} + c_0 \frac{a^2 c_1}{(1 + a)^2 c_2} +
+//! c_0 \Bigl(\frac{8 a^2 c_1}{(1 + a) c_2^2} + \frac{4 a^2}{(1 + a) c_2}\Bigr) \cr
+//! &\quad + c_0 \Bigl(\frac{4 a^2}{c_2 c_1} + \frac{16 a^2 c_1}{c_2^3}\Bigr) + c_0 \frac{8 a^2}{c_2^2}, \qquad
+//! \nu = 4 + \frac{1}{z},
+//! \end{aligned}
+//! $$
 //!
-//! which needs `t > 4` and is refused otherwise: `mitml` returns a value there
-//! that does not mean anything. With `r = 0` the sets agree and `nu` is
-//! infinite, or `v*` with `dfcom`.
+//! which needs $t > 4$ and is refused otherwise: `mitml` returns a value there
+//! that does not mean anything. With $r = 0$ the sets agree and $\nu$ is
+//! infinite, or $v^{\ast}$ with $\mathrm{df}_ {\mathrm{com}}$.
 //!
-//! [`d2`] combines the Wald statistics `d_i` of the `m` data sets \[3\]:
+//! [`d2`] combines the Wald statistics $d_i$ of the $m$ data sets \[3\], with
+//! $\bar d$ their mean and $r_2$ the inflated sample variance, divisor $m - 1$,
+//! of their square roots:
 //!
-//! ```text
-//! dbar = mean(d_i),   r2 = (1 + 1/m) var(sqrt(d_i))        (divisor m - 1)
-//! D2 = (dbar / k - (m + 1)/(m - 1) r2) / (1 + r2)  ~  F(k, nu2),   nu2 = k^(-3/m) (m - 1) (1 + 1/r2)^2
-//! ```
+//! $$
+//! \begin{aligned}
+//! r_2 &= \frac{1 + 1/m}{m - 1} \sum_{i=1}^{m} \Bigl(\sqrt{d_i} - \frac{1}{m} \sum_{j=1}^{m} \sqrt{d_j}\Bigr)^2, \cr
+//! D_2 &= \frac{\bar d / k - r_2 (m + 1) / (m - 1)}{1 + r_2} \sim F(k, \nu_2), \qquad
+//! \nu_2 = k^{-3/m} (m - 1) (1 + 1/r_2)^2.
+//! \end{aligned}
+//! $$
 //!
-//! A negative `D2` is reported as 0, with `truncated` set, and has the p-value 1
-//! as with `mitml`. [`d3`] combines likelihood ratio statistics, `dbar` at the
-//! estimates of each data set and `dtilde` at the pooled estimates \[4\]:
+//! A negative $D_2$ is reported as 0, with `truncated` set, and has the p-value 1
+//! as with `mitml`. With $r_2 = 0$, $\nu_2$ is infinite. [`d3`] combines likelihood
+//! ratio statistics, $\bar d$ their mean at the estimates of each data set and
+//! $\tilde d$ their mean at the pooled estimates \[4\]:
 //!
-//! ```text
-//! ariv = (m + 1) / (k (m - 1)) (dbar - dtilde),   D3 = dtilde / (k (1 + ariv))  ~  F(k, nu),   r = ariv in nu
-//! ```
+//! $$
+//! \mathrm{ariv} = \frac{m + 1}{k (m - 1)} (\bar d - \tilde d), \qquad
+//! D_3 = \frac{\tilde d}{k (1 + \mathrm{ariv})} \sim F(k, \nu),
+//! $$
 //!
-//! An `ariv` below 0 is noise in a quantity that is a variance. With
+//! with $\nu$ that of $D_1$ at $r = \mathrm{ariv}$.
+//!
+//! An $\mathrm{ariv}$ below 0 is noise in a quantity that is a variance. With
 //! [`NegativeRiv::Keep`] it enters as it is, as `mice::D3` has it, which can
 //! give a negative statistic. With [`NegativeRiv::Truncate`] it is set to 0,
-//! so that `nu` is infinite, and the result says so in `truncated`.
+//! so that $\nu$ is infinite, and the result says so in `truncated`.
 //!
 //! The p-values are the upper tail of the F distribution, which is the
-//! regularised incomplete beta function and for infinite `nu` the chi-square
-//! distribution of `k D`.
+//! regularised incomplete beta function and for infinite $\nu$ the chi-square
+//! distribution of $k D$.
 //!
 //! # Pooling on another scale
 //!
 //! [`rubin_transformed`] pools estimates that are not normal on their own
-//! scale after a transformation `g`, with the variance `se^2 g'(q)^2` of the
+//! scale after a transformation $g$, with the variance $\mathrm{se}^2 g^{\prime}(q)^2$ of the
 //! delta method, and gives the estimate and limits on the original scale by
-//! `g^-1` \[6\]. Log suits ratios, logit proportions and the c-statistic,
+//! $g^{-1}$ \[6\]. Log suits ratios, logit proportions and the c-statistic,
 //! Fisher's z correlations, the complementary log-log cumulative incidences and
 //! the square root a Brier score that is nearly normal on that scale. The
 //! standard error on the original scale is not given, since it would need
@@ -393,9 +423,9 @@ impl Pooled {
         Ok(p.is_finite().then_some(p))
     }
 
-    /// The confidence interval `estimate -/+ t * se` at `level`, with `t` the
+    /// The confidence interval $\bar Q \mp t \thinspace \mathrm{se}$ at `level`, with $t$ the
     /// quantile of the t distribution at the level's upper probability,
-    /// `1 - alpha / 2`, on `df` degrees of freedom. The limits are `None` when
+    /// $1 - \alpha / 2$, on $\mathrm{df}$ degrees of freedom. The limits are `None` when
     /// the total variance is zero or the quantile does not converge.
     #[must_use]
     pub fn interval(&self, level: Level) -> Interval {
@@ -619,14 +649,15 @@ pub struct PooledVector {
     pub between: Covariance,
     /// The total covariance, `k x k`.
     pub total: Covariance,
-    /// The average relative increase in variance, `(1 + 1/m) tr(B Ubar^-1) / k`.
+    /// The average relative increase in variance, $(1 + 1/m) \operatorname{tr}(B \bar U^{-1}) / k$.
     pub riv: f64,
 }
 
 /// How far a covariance matrix may be from symmetric, relative to the
 /// geometric mean of its two diagonal entries. A covariance that comes from
-/// inverting an information matrix is symmetric to about `kappa eps`, with
-/// `kappa` the condition number, so `1e-8` allows `kappa` up to about `1e7`.
+/// inverting an information matrix is symmetric to about $\kappa \epsilon$, with
+/// $\kappa$ the condition number and $\epsilon$ the machine epsilon, so $10^{-8}$
+/// allows $\kappa$ up to about $10^7$.
 const SYMMETRY: f64 = 1e-8;
 
 /// The estimates of each data set and its row-major covariance.
@@ -718,7 +749,7 @@ fn vector_parts(
     (qbar, ubar, between)
 }
 
-/// `tr(B U^-1)`, from the solution of `U X = B`.
+/// $\operatorname{tr}(B U^{-1})$, from the solution of $U X = B$.
 fn trace_solve(ubar: &[f64], between: &[f64], k: usize) -> Result<f64, Error> {
     let u = Mat::from_fn(k, k, |i, j| ubar[i * k + j]);
     let b = Mat::from_fn(k, k, |i, j| between[i * k + j]);
@@ -740,7 +771,7 @@ fn trace_solve(ubar: &[f64], between: &[f64], k: usize) -> Result<f64, Error> {
 /// the wrong size or fewer than two sets, [`InputError::NotFinite`] for a
 /// value that is not finite, [`InputError::Domain`] for a negative variance,
 /// [`Error::NotSymmetric`] for a covariance that is not symmetric within
-/// `1e-8` of its scale, and [`Error::Solve`] when the pooled within
+/// $10^{-8}$ of its scale, and [`Error::Solve`] when the pooled within
 /// covariance is singular, which means an aliased parameter in the models.
 pub fn rubin_vector(
     estimates: MatRef<'_, f64>,
@@ -889,7 +920,7 @@ fn multi_test(
 }
 
 /// The degrees of freedom of the F distribution of D1 and D3 from the relative
-/// increase in variance `r`, for `t = k (m - 1)`.
+/// increase in variance $r$, for $t = k (m - 1)$.
 fn li_df(t: f64, k: f64, r: f64) -> f64 {
     if r == 0.0 {
         return f64::INFINITY;
@@ -904,7 +935,7 @@ fn li_df(t: f64, k: f64, r: f64) -> f64 {
 }
 
 /// Reiter's degrees of freedom for a finite complete-data `dfcom`, with
-/// `t = k (m - 1) > 4`.
+/// $t = k (m - 1) > 4$.
 fn reiter_df(t: f64, r: f64, dfcom: f64) -> f64 {
     let vstar = (dfcom + 1.0) / (dfcom + 3.0) * dfcom;
     if r == 0.0 {
@@ -931,7 +962,7 @@ fn reiter_df(t: f64, r: f64, dfcom: f64) -> f64 {
 ///
 /// As [`rubin_vector`], [`InputError::Length`] for a `null` that is not `k`
 /// long, [`InputError::NotFinite`] for a `null` that is not finite, and
-/// [`Error::Imputations`] when `dfcom` is finite and `k (m - 1)` is not above
+/// [`Error::Imputations`] when `dfcom` is finite and $k (m - 1)$ is not above
 /// 4.
 pub fn d1(
     estimates: MatRef<'_, f64>,
@@ -1079,15 +1110,15 @@ pub fn d3(
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum Transform {
-    /// `ln q`, for ratios of risks, odds or hazards, with `q > 0`.
+    /// $\log q$, for ratios of risks, odds or hazards, with $q > 0$.
     Log,
-    /// `ln(q / (1 - q))`, for proportions and the c-statistic, with `0 < q < 1`.
+    /// $\log\bigl(q / (1 - q)\bigr)$, for proportions and the c-statistic, with $0 \lt q \lt 1$.
     Logit,
-    /// `atanh q`, for correlations, with `-1 < q < 1`.
+    /// $\operatorname{artanh} q$, for correlations, with $-1 \lt q \lt 1$.
     FisherZ,
-    /// `ln(-ln(1 - q))`, for cumulative incidences, with `0 < q < 1`.
+    /// $\log\bigl(-\log(1 - q)\bigr)$, for cumulative incidences, with $0 \lt q \lt 1$.
     Cloglog,
-    /// `sqrt q`, for scores that are nearly normal on that scale, with `q > 0`.
+    /// $\sqrt{q}$, for scores that are nearly normal on that scale, with $q > 0$.
     Sqrt,
 }
 
@@ -1110,7 +1141,7 @@ impl Transform {
         }
     }
 
-    /// `g(q)` and `g'(q)`, or the input error for a `q` outside the domain.
+    /// $g(q)$ and $g^{\prime}(q)$, or the input error for a `q` outside the domain.
     fn checked(self, q: f64) -> Result<(f64, f64), Error> {
         self.forward(q).ok_or_else(|| {
             InputError::Domain {
@@ -1123,7 +1154,7 @@ impl Transform {
         })
     }
 
-    /// `g(q)` and `g'(q)`, `None` outside the domain.
+    /// $g(q)$ and $g^{\prime}(q)$, `None` outside the domain.
     fn forward(self, q: f64) -> Option<(f64, f64)> {
         match self {
             Self::Log => (q > 0.0).then(|| (q.ln(), 1.0 / q)),
@@ -1174,7 +1205,7 @@ impl PooledOnScale {
         Interval::new(back(on_scale.lower), back(on_scale.upper), level)
     }
 
-    /// The two-sided p-value of the null `q = null` on the original scale, tested
+    /// The two-sided p-value of the null $q = q_0$, $q_0$ the `null`, on the original scale, tested
     /// on the transformed scale.
     ///
     /// # Errors
@@ -1189,7 +1220,7 @@ impl PooledOnScale {
 
 /// Pools `estimates` with the standard errors `ses`, one pair per imputed data
 /// set, after the transformation `transform`. The variance on the transformed
-/// scale is `se^2 g'(q)^2`. `dfcom` is as in [`rubin_values`].
+/// scale is $\mathrm{se}^2 g^{\prime}(q)^2$. `dfcom` is as in [`rubin_values`].
 ///
 /// # Errors
 ///
