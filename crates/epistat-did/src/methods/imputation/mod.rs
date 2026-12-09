@@ -834,3 +834,32 @@ fn pretrend_regression(
         influence: fe_output::influence(influence, index.units.clone(), ClusterRule::SmallSample)?,
     })
 }
+
+impl epistat_core::Estimator for Imputation {
+    type Fit = ImputationFit;
+    type Error = Error;
+
+    fn fit(&self, data: &Table<'_>) -> Result<ImputationFit, FitError<ImputationFit, Error>> {
+        Self::fit(self, data)
+    }
+
+    /// The fit with row `i` of `data` counted `counts[i]` times, target
+    /// weights by name included. The counts must be the same on every row
+    /// of a unit, and each copy of a unit is a unit of its own in the same
+    /// cluster. The per-row results are in the order of the resampled panel,
+    /// by unit and period.
+    fn fit_resampled(
+        &self,
+        data: &Table<'_>,
+        counts: &[u32],
+    ) -> Result<ImputationFit, FitError<ImputationFit, Error>> {
+        let names: Vec<&str> = match &self.target {
+            ImputationTarget::Weights(names) => names.iter().map(String::as_str).collect(),
+            _ => Vec::new(),
+        };
+        let roles = self.panel_roles();
+        required(roles.unit, "unit").map_err(Error::from)?;
+        let bound = BoundPanel::read_resampled(&roles, data, &names, counts)?;
+        Ok(estimate(&bound.view()?, self, &bound.extra)?)
+    }
+}

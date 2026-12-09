@@ -1084,3 +1084,5 @@ fn effect_influence(
         })
         .collect()
 }
+
+panel_estimator!(Etwfe, EtwfeFit);

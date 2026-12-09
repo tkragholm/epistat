@@ -107,6 +107,52 @@ macro_rules! panel_spec {
                 $crate::methods::bind::required(roles.unit, "unit")?;
                 $crate::methods::bind::BoundPanel::read(&roles, table, &[])
             }
+
+            /// The panel of [`bind`](Self::bind) with row `i` counted
+            /// `counts[i]` times, each copy of a unit a unit of its own.
+            fn bind_resampled(
+                &self,
+                table: &epistat_core::Table<'_>,
+                counts: &[u32],
+            ) -> Result<$crate::methods::bind::BoundPanel, $crate::error::Error> {
+                let roles = self.panel_roles();
+                $crate::methods::bind::required(roles.unit, "unit")?;
+                $crate::methods::bind::BoundPanel::read_resampled(&roles, table, &[], counts)
+            }
+        }
+    };
+}
+
+/// Implements [`Estimator`](epistat_core::Estimator) for a specification
+/// of [`panel_spec!`] whose `fit` reads the panel and calls `fit_panel`:
+/// `fit_resampled` reads the panel with row `i` counted `counts[i]` times.
+/// The counts must be the same on every row of a unit, as a resample of
+/// units or of clusters of units gives them, and each copy of a unit is a
+/// unit of its own in the same cluster.
+macro_rules! panel_estimator {
+    ($spec:ty, $fit:ty) => {
+        impl epistat_core::Estimator for $spec {
+            type Fit = $fit;
+            type Error = $crate::error::Error;
+
+            fn fit(
+                &self,
+                data: &epistat_core::Table<'_>,
+            ) -> Result<$fit, epistat_core::FitError<$fit, $crate::error::Error>> {
+                Self::fit(self, data)
+            }
+
+            /// The fit with row `i` of `data` counted `counts[i]` times. The
+            /// counts must be the same on every row of a unit, and each copy
+            /// of a unit is a unit of its own in the same cluster.
+            fn fit_resampled(
+                &self,
+                data: &epistat_core::Table<'_>,
+                counts: &[u32],
+            ) -> Result<$fit, epistat_core::FitError<$fit, $crate::error::Error>> {
+                let bound = self.bind_resampled(data, counts)?;
+                self.fit_panel(&bound.view()?)
+            }
         }
     };
 }

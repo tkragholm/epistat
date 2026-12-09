@@ -403,3 +403,5 @@ fn estimate(panel: &StaggeredPanel<'_>, options: &Twfe) -> Result<TwfeFit, Error
         removed_singletons: fe.removed_singletons(),
     })
 }
+
+panel_estimator!(Twfe, TwfeFit);

@@ -402,3 +402,25 @@ fn estimate(panel: &StaggeredPanel<'_>, options: &TwoStage) -> Result<TwoStageFi
         projections: kept_projections,
     })
 }
+
+impl epistat_core::Estimator for TwoStage {
+    type Fit = TwoStageFit;
+    type Error = Error;
+
+    fn fit(&self, data: &Table<'_>) -> Result<TwoStageFit, FitError<TwoStageFit, Error>> {
+        Self::fit(self, data)
+    }
+
+    /// The fit with row `i` of `data` counted `counts[i]` times. The counts
+    /// must be the same on every row of a unit, and each copy of a unit is a
+    /// unit of its own in the same cluster. The per-row results are in the
+    /// order of the resampled panel, by unit and period.
+    fn fit_resampled(
+        &self,
+        data: &Table<'_>,
+        counts: &[u32],
+    ) -> Result<TwoStageFit, FitError<TwoStageFit, Error>> {
+        let bound = self.bind_resampled(data, counts)?;
+        self.fit_panel(&bound.view()?)
+    }
+}

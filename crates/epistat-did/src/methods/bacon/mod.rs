@@ -577,3 +577,5 @@ fn controlled(
         within: Some(within),
     })
 }
+
+panel_estimator!(Bacon, BaconDecomposition);

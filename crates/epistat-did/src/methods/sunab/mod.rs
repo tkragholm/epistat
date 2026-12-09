@@ -710,3 +710,5 @@ fn estimate(panel: &StaggeredPanel<'_>, options: &Sunab) -> Result<SunabFit, Err
         excluded_rows,
     })
 }
+
+panel_estimator!(Sunab, SunabFit);

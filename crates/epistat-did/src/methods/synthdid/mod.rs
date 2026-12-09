@@ -758,3 +758,5 @@ fn estimate(panel: &StaggeredPanel<'_>, options: &SynthDid) -> Result<SynthDidFi
         variance: variance.map(|v| v.replicates(&grid.units)).transpose()?,
     })
 }
+
+panel_estimator!(SynthDid, SynthDidFit);
