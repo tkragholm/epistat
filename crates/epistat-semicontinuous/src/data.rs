@@ -108,7 +108,7 @@ pub(crate) fn check_columns(
     Ok(())
 }
 
-/// A column as an `n x 1` matrix view, without a copy.
+/// A column as an $n \times 1$ matrix view, without a copy.
 pub(crate) fn column(values: &[f64]) -> MatRef<'_, f64> {
     MatRef::from_column_major_slice(values, values.len(), 1)
 }
@@ -266,12 +266,12 @@ impl<'a> CostData<'a> {
         }
     }
 
-    /// The outcome as an `n x 1` view.
+    /// The outcome as an $n \times 1$ view.
     pub(crate) fn y_column(&self) -> MatRef<'a, f64> {
         column(self.y)
     }
 
-    /// The weights as an `n x 1` view.
+    /// The weights as an $n \times 1$ view.
     pub(crate) fn weights_column(&self) -> Option<MatRef<'a, f64>> {
         self.weight_values().map(column)
     }
@@ -375,7 +375,7 @@ impl<'a> LongitudinalData<'a> {
         self.y
     }
 
-    /// The design of the binary part, `Pr(y > 0)`.
+    /// The design of the binary part, $\Pr(y > 0)$.
     #[must_use]
     pub const fn x_binary(&self) -> MatRef<'a, f64> {
         self.x_binary

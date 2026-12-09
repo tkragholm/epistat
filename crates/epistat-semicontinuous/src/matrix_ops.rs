@@ -63,7 +63,7 @@ pub(crate) fn column_is_constant(x: MatRef<'_, f64>, column: usize) -> bool {
 ///
 /// `means[0]` is `0.0` (the intercept is never centered); any other CONSTANT column also
 /// gets `0.0` so centering leaves it intact (centering a constant column would zero it and
-/// make `XᵀWX` singular). Every remaining column gets its weighted mean.
+/// make $X^\top W X$ singular). Every remaining column gets its weighted mean.
 #[must_use]
 pub(crate) fn weighted_column_means(
     x: MatRef<'_, f64>,

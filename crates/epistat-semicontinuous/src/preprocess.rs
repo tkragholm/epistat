@@ -68,7 +68,7 @@ pub fn outcome_diagnostics(outcome: &[f64]) -> OutcomeDiagnostics {
     }
 }
 
-/// Whether the range of `column` exceeds `|tolerance|`. False for a column out of range or fewer than two rows.
+/// Whether the range of `column` exceeds the absolute value of `tolerance`. False for a column out of range or fewer than two rows.
 #[must_use]
 pub fn column_has_variation(x: MatRef<'_, f64>, column: usize, tolerance: f64) -> bool {
     if column >= x.ncols() || x.nrows() < 2 {

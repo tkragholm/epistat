@@ -6,11 +6,11 @@ use crate::error::Error;
 use epistat_inference::sandwich as epistat_sandwich;
 use epistat_linalg::{Mat, MatRef};
 
-/// The sandwich meat built from per-row score residuals `r_i = residual(i)`.
+/// The sandwich meat built from per-row score residuals $r_i$, `residual(i)`.
 ///
-/// Without clusters this is `Σ_i r_i² x_i x_iᵀ`. With cluster labels it is
-/// `Σ_g s_g s_gᵀ` with `s_g = Σ_{i∈g} r_i x_i`, and the number of clusters is
-/// returned alongside. Clusters are numbered in order of first appearance and score
+/// Without clusters this is $\sum_i r_i^2 x_i x_i^\top$. With cluster labels
+/// it is $\sum_g s_g s_g^\top$ with $s_g = \sum_{i \in g} r_i x_i$, and the
+/// number of clusters is returned alongside. Clusters are numbered in order of first appearance and score
 /// sums are accumulated in row order, so the meat does not depend on hashing.
 ///
 /// # Errors

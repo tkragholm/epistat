@@ -1,31 +1,35 @@
-//! Newton's method for the Tweedie model with log link, `1 <= p <= 2`, the gamma
-//! model at `p = 2` among them.
+//! Newton's method for the Tweedie model with log link, $1 \le p \le 2$, the
+//! gamma model at $p = 2$ among them.
 //!
 //! # Algorithm
 //!
 //! Fisher scoring solves with the expected information. Where the observed
-//! curvature of the deviance along some direction is `k` times the expected one,
-//! a step multiplies the distance from the maximum in that direction by `1 - k`.
-//! With few rows and dispersed outcomes `k` can be near 2 or above it, and the
-//! iteration swings around the maximum without settling. Newton's method solves
-//! with the observed information
+//! curvature of the deviance along some direction is $k$ times the expected
+//! one, a step multiplies the distance from the maximum in that direction by
+//! $1 - k$. With few rows and dispersed outcomes $k$ can be near 2 or above it,
+//! and the iteration swings around the maximum without settling. Newton's
+//! method solves with the observed information
 //!
-//! ```text
-//! H = X' diag(h) X + R,   h_i = w_i [ (p - 1) y_i mu_i^(1 - p) + (2 - p) mu_i^(2 - p) ],
-//! d = H^-1 [ X' u - R b ],   u_i = w_i (y_i - mu_i) mu_i^(1 - p),
-//! ```
+//! $$
+//! \begin{aligned}
+//! H &= X^\top \operatorname{diag}(h) X + R, & h_i &= w_i \left[ (p - 1) y_i \mu_i^{1 - p} + (2 - p) \mu_i^{2 - p} \right], \cr
+//! d &= H^{-1} (X^\top u - R b), & u_i &= w_i (y_i - \mu_i) \mu_i^{1 - p},
+//! \end{aligned}
+//! $$
 //!
-//! and converges quadratically. Every `h_i` is at least 0, so the deviance is
-//! convex in the coefficients and `d` lowers it. A step is halved until the
-//! deviance, ridge penalty included, falls by at least [`SUFFICIENT_DECREASE`] of
-//! what its slope promises, up to rounding. The deviance is computed up to a
-//! constant that does not depend on the coefficients, as
+//! with $R$ the ridge $\lambda$ on the diagonal but the intercept's, and
+//! converges quadratically. Every $h_i$ is at least 0, so the deviance is
+//! convex in the coefficients and $d$ lowers it. A step is halved until the
+//! deviance, ridge penalty $\lambda \sum_{j \ge 1} b_j^2$ included, falls by at
+//! least [`SUFFICIENT_DECREASE`] of what its slope promises, up to rounding.
+//! The deviance is computed up to a constant that does not depend on the
+//! coefficients, as
 //!
-//! ```text
-//! 2 sum_i w_i [ g(2 - p, eta_i) - y_i g(1 - p, eta_i) ],   g(a, e) = (exp(a e) - 1) / a,
-//! ```
+//! $$
+//! 2 \sum_i w_i \left[ g(2 - p, \eta_i) - y_i \thinspace g(1 - p, \eta_i) \right], \qquad g(a, e) = \frac{\exp(a e) - 1}{a},
+//! $$
 //!
-//! with `g(0, e) = e`, which holds for every `p` from 1 to 2.
+//! with $g(0, e) = e$, which holds for every $p$ from 1 to 2.
 //!
 //! Both methods have the same maximum. Fisher scoring comes first because its
 //! information does not change between iterations for the gamma model, and it
@@ -49,7 +53,7 @@ const ROUNDING: f64 = 1e-12;
 /// The most halvings of one step.
 const MAX_HALVINGS: usize = 60;
 
-/// `(exp(a e) - 1) / a`, and its limit `e` at `a = 0`.
+/// $(\exp(a e) - 1) / a$, and its limit $e$ at $a = 0$.
 fn power_term(a: f64, e: f64) -> f64 {
     if a == 0.0 { e } else { (a * e).exp_m1() / a }
 }

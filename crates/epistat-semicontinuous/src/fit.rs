@@ -129,10 +129,11 @@ pub(crate) struct RetriedFit<T> {
 /// Run `fit` once under [`Retry::None`], or up to `1 + max_retries` times under
 /// [`Retry::Ridge`].
 ///
-/// Attempt `k > 0` fits with `relax(base, fallback_lambda, 10^(k-1))`. A fit
-/// that has not `converged`, or a retryable failure ([`Error::is_retryable`]),
-/// is recorded as `Diverged` with `lambda_used(options)` and the next attempt
-/// runs. Any other error is returned at once. If every attempt fails, the
+/// Attempt $k > 0$ fits with the options `relax` makes from `base`, the ridge
+/// of the first retry and the scale $10^{k-1}$. A fit that has not
+/// `converged`, or a retryable failure ([`Error::is_retryable`]), is recorded
+/// as `Diverged` with the ridge `lambda_used` reads from its options, and the
+/// next attempt runs. Any other error is returned at once. If every attempt fails, the
 /// last one's outcome is returned: its error, or its fit that has not
 /// converged, without its own entry among the failed attempts.
 pub(crate) fn run_with_retries<O: Copy, T>(

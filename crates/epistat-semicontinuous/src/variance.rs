@@ -83,7 +83,7 @@ impl CostVariance {
 pub(crate) struct Inference {
     /// The covariance, `None` for none.
     pub variance: Option<VarianceKind>,
-    /// Whether the weights are frequency weights, which count `sum(w)` rows.
+    /// Whether the weights are frequency weights, which count $\sum_i w_i$ rows.
     pub frequency: bool,
 }
 

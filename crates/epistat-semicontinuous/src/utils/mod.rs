@@ -166,7 +166,7 @@ pub fn quadratic_form_vec(vector: &[f64], matrix: &Mat<f64>) -> f64 {
     quadratic
 }
 
-/// `X'WX`, exactly symmetric.
+/// $X^\top W X$, exactly symmetric.
 ///
 /// # Errors
 ///
@@ -188,21 +188,24 @@ pub fn weighted_xtx_ref(
     epistat_linalg::weighted_gram(x, col_slice(weights, 0))
 }
 
-/// `dst <- x * beta`, reusing `dst`'s storage so an IRLS loop does not allocate a fresh
-/// linear-predictor column every iteration.
+/// The linear predictor $X \beta$ of `x` and `beta` written into `dst`, reusing
+/// its storage so an IRLS loop does not allocate a fresh linear-predictor
+/// column every iteration.
 pub(crate) fn matvec_into(dst: &mut Mat<f64>, x: MatRef<'_, f64>, beta: &Mat<f64>) {
     epistat_linalg::matvec_into(dst.col_as_slice_mut(0), x, beta.as_ref());
 }
 
 /// The mean over the rows of `x` of a value of the row's linear predictors
-/// `eta_1, .., eta_K` under `betas`, without forming a column of length `n`.
+/// $\eta_1, \dots, \eta_K$ under `betas`, without forming a column of length $n$.
 ///
 /// The linear predictors are formed block by block with the products and the block
 /// partition of [`matvec_into`], so each is bit-identical to the one [`linear_predictor`]
 /// gives. `row_means` turns a block's predictors into the rows' values in place, the
 /// values in the first buffer. The row values are then added in row order, which is the order of
-/// [`Iterator::sum`] over the rows. With `weights` the mean is `Σ w_i m_i / Σ w_i` over
-/// the rows with `w_i != 0`, accumulated in row order, and without it `Σ m_i / n`.
+/// [`Iterator::sum`] over the rows. With `weights` the mean is
+/// $\sum_i w_i m_i / \sum_i w_i$, with $m_i$ the value of row $i$, over the
+/// rows with $w_i \ne 0$, accumulated in row order, and without it
+/// $\sum_i m_i / n$.
 ///
 /// # Panics
 ///
@@ -256,9 +259,9 @@ pub(crate) fn mean_of_row_values<const K: usize>(
     }
 }
 
-/// The linear predictor `x * beta`, computed as in [`matvec_into`].
+/// The linear predictor $X \beta$ of `x` and `beta`, computed as in [`matvec_into`].
 #[must_use]
-/// `values` as an `n x 1` matrix.
+/// `values` as an $n \times 1$ matrix.
 pub(crate) fn column_mat(values: &[f64]) -> Mat<f64> {
     Mat::from_fn(values.len(), 1, |i, _| values[i])
 }
@@ -268,7 +271,7 @@ pub(crate) fn column_values(m: &Mat<f64>) -> Vec<f64> {
     m.col_as_slice(0).to_vec()
 }
 
-/// `exp(eta)` of every value in place, with `eta` first kept in
+/// $\exp(\eta)$ of every value $\eta$ in place, with $\eta$ first kept in
 /// `[-bound, bound]`: the mean of a log link.
 pub(crate) fn exp_clamped_in_place(values: &mut [f64], bound: f64) {
     for v in values.iter_mut() {
@@ -277,7 +280,7 @@ pub(crate) fn exp_clamped_in_place(values: &mut [f64], bound: f64) {
     math::exp_in_place(values);
 }
 
-/// `1 / (1 + exp(-eta))` of every value in place.
+/// $1 / (1 + \exp(-\eta))$ of every value $\eta$ in place.
 pub(crate) fn inverse_logit_in_place(values: &mut [f64]) {
     for v in values.iter_mut() {
         *v = -*v;
@@ -294,7 +297,7 @@ pub(crate) fn linear_predictor(x: MatRef<'_, f64>, beta: &Mat<f64>) -> Mat<f64> 
     eta
 }
 
-/// `X'Wz` for the diagonal `W` of `weights`.
+/// $X^\top W z$ for the diagonal $W$ of `weights`.
 ///
 /// # Errors
 ///
@@ -329,7 +332,7 @@ pub fn weighted_xtz_with_buffer(
     )
 }
 
-/// [`weighted_xtz_with_buffer`] on borrowed matrices. The products `w_i z_i` are formed
+/// [`weighted_xtz_with_buffer`] on borrowed matrices. The products $w_i z_i$ are formed
 /// in `weighted_buffer`, which an IRLS loop reuses across iterations.
 #[must_use]
 pub fn weighted_xtz_ref_with_buffer(
