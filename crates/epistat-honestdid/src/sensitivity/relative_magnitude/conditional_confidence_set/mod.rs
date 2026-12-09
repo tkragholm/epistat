@@ -449,9 +449,10 @@ pub(in crate::sensitivity) fn global_identified_set_from_branch_identified_sets(
 ///
 /// `identified` is this branch's own identified set, and it is `None` when the
 /// branch's identified-set LP was infeasible. **That is not a reason to skip
-/// the branch.** The identified-set LP fixes `delta_pre = betahat_pre`, and
+/// the branch.** The identified-set LP fixes
+/// $\delta_{\text{pre}} = \hat\beta_{\text{pre}}$, and
 /// under `DeltaRM` the branch index names which pre-period attains the largest
-/// violation, so at any one realised `betahat_pre` exactly one branch can be
+/// violation, so at any one realised $\hat\beta_{\text{pre}}$ exactly one branch can be
 /// feasible: on a register event study's shape, one of eight. The CONFIDENCE
 /// set is not conditioned on the realised pre-trend. The pre-period
 /// coefficients are random, every branch's moment inequalities are tested
@@ -525,7 +526,7 @@ fn better_anchor_idx(
 
 /// Whether a branch is infeasible on its pre-period rows alone.
 ///
-/// The identified-set LP pins delta_pre to betahat_pre, so a constraint row
+/// The identified-set LP pins $\delta_{\text{pre}}$ to $\hat\beta_{\text{pre}}$, so a constraint row
 /// with no post-period coefficient is a constant. When one is positive the
 /// branch asks a pre-period step to be the largest while another is larger,
 /// and the LP is infeasible. Deciding that here keeps a nearly tied pair of

@@ -1,8 +1,8 @@
 //! Relative-magnitude (`DeltaRM`) sensitivity analysis for event-study `ATT(g,t)`.
 //!
-//! This module implements the `\Delta^{RM}(\bar M)` restrictions from
-//! Rambachan & Roth (2023), where changes of the violation of parallel trends
-//! between adjacent post-periods are bounded by `Mbar` times the largest such
+//! This module implements the $\Delta^{RM}(\bar M)$ restrictions of
+//! Rambachan and Roth \[1\], where changes of the violation of parallel trends
+//! between adjacent post-periods are bounded by $\bar M$ times the largest such
 //! change between adjacent pre-periods. The linear-trend variants bound second
 //! differences instead.
 //!
@@ -11,9 +11,11 @@
 //! - branch geometry / constraint preparation in [`geometry`]
 //! - Clarabel-backed confidence-set solver machinery in [`conditional_confidence_set`]
 //!
-//! References:
-//! - Rambachan, A. and Roth, J. (2023), "A More Credible Approach to Parallel Trends"
-//! - `HonestDiD` R package, `DeltaRM` path
+//! # References
+//!
+//! 1. Rambachan A, Roth J. A more credible approach to parallel trends. Rev
+//!    Econ Stud 2023;90(5):2555-91. doi:10.1093/restud/rdad018
+//! 2. The `HonestDiD` R package, its `DeltaRM` functions.
 
 pub(in crate::sensitivity) mod conditional_confidence_set;
 pub(in crate::sensitivity) mod geometry;
@@ -356,7 +358,7 @@ fn build_monotone_linear_trend_constraint_matrix(
     Ok(a_matrix)
 }
 
-/// Two-sided Wald confidence set of `post_weights' τ_post` under exact parallel
+/// Two-sided Wald confidence set of $l^\top \tau_{\text{post}}$ (weights `post_weights`) under exact parallel
 /// trends, at `inference.confidence_level`.
 ///
 /// This matches `HonestDiD::constructOriginalCS`. The standard error comes from
@@ -405,7 +407,7 @@ pub(in crate::sensitivity) fn compute_relative_magnitude_family_identified_set(
     ))
 }
 
-/// Identified set of the functional `post_weights' τ_post` under `ΔRM(Mbar)`.
+/// Identified set of the functional $l^\top \tau_{\text{post}}$ (weights `post_weights`) under $\Delta^{RM}(\bar M)$.
 ///
 /// `post_weights` has one weight per post period, finite and not all zero.
 /// `mbar` is finite and non-negative. The set is the union over the
@@ -445,8 +447,8 @@ pub(in crate::sensitivity) fn compute_relative_magnitude_identified_set_counted(
     )
 }
 
-/// Conditional confidence set of the functional `post_weights' τ_post` under
-/// `ΔRM(Mbar)`, with the settings of
+/// Conditional confidence set of the functional $l^\top \tau_{\text{post}}$ (weights `post_weights`) under
+/// $\Delta^{RM}(\bar M)$, with the settings of
 /// [`RelativeMagnitudeConfidenceSetConfig::from_inference`].
 ///
 /// The set is the range of accepted values on a grid of 1,000 equally spaced
@@ -542,7 +544,7 @@ pub(in crate::sensitivity) fn compute_relative_magnitude_confidence_set_with_con
 }
 
 /// The identified set and the conditional confidence set of one functional
-/// under `ΔRM(Mbar)`, around its confidence set `original` under exact
+/// under $\Delta^{RM}(\bar M)$, around its confidence set `original` under exact
 /// parallel trends.
 pub(in crate::sensitivity) fn compute_relative_magnitude_sets(
     input: &HonestEventStudyInput,
@@ -574,7 +576,7 @@ pub(in crate::sensitivity) fn compute_relative_magnitude_sets(
     Ok((identified, conditional))
 }
 
-/// Identified set of the functional `post_weights' τ_post` under `ΔRM(Mbar)`
+/// Identified set of the functional $l^\top \tau_{\text{post}}$ (weights `post_weights`) under $\Delta^{RM}(\bar M)$
 /// with a monotonicity restriction given by `monotonicity_direction`.
 ///
 /// `post_weights` has one weight per post period, finite and not all zero.
@@ -619,7 +621,7 @@ pub(in crate::sensitivity) fn compute_monotone_relative_magnitude_identified_set
     )
 }
 
-/// Identified set of the functional `post_weights' τ_post` under `ΔSDRM(Mbar)`,
+/// Identified set of the functional $l^\top \tau_{\text{post}}$ (weights `post_weights`) under $\Delta^{SDRM}(\bar M)$,
 /// where the bound is on deviations from a linear trend.
 ///
 /// `post_weights` has one weight per post period, finite and not all zero.
@@ -661,7 +663,7 @@ pub(in crate::sensitivity) fn compute_linear_trend_relative_magnitude_identified
     )
 }
 
-/// Identified set of the functional `post_weights' τ_post` under `ΔSDRM(Mbar)`
+/// Identified set of the functional $l^\top \tau_{\text{post}}$ (weights `post_weights`) under $\Delta^{SDRM}(\bar M)$
 /// with a sign restriction on the bias given by `bias_direction`.
 ///
 /// `post_weights` has one weight per post period, finite and not all zero.
@@ -706,7 +708,7 @@ pub(in crate::sensitivity) fn compute_signed_linear_trend_relative_magnitude_ide
     )
 }
 
-/// Identified set of the functional `post_weights' τ_post` under `ΔSDRM(Mbar)`
+/// Identified set of the functional $l^\top \tau_{\text{post}}$ (weights `post_weights`) under $\Delta^{SDRM}(\bar M)$
 /// with a monotonicity restriction given by `monotonicity_direction`.
 ///
 /// `post_weights` has one weight per post period, finite and not all zero.

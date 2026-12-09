@@ -135,8 +135,8 @@ pub(in crate::sensitivity) fn compute_honest_event_study_scalar_for_input_counte
 /// sensitivity restriction.
 ///
 /// `post_weights` has one weight per post period, finite and not all zero. For
-/// one period it is the unit vector `e_t`. For an average over five periods it
-/// is `1/5` on those periods and 0 elsewhere.
+/// one period it is the unit vector $e_t$. For an average over five periods it
+/// is $1/5$ on those periods and 0 elsewhere.
 ///
 /// Under `RelativeMagnitude(Mbar)` the identified set and the conditional
 /// confidence set are exact for any `post_weights`, with the settings of
@@ -500,7 +500,7 @@ pub(in crate::sensitivity) fn assess_honest_event_study_post_functional_with_con
     )
 }
 
-/// `ΔRM(Mbar)` for one event study, with the functionals to assess under it.
+/// $\Delta^{RM}(\bar M)$ for one event study, with the functionals to assess under it.
 struct PreparedRelativeMagnitude<'a> {
     system: RelativeMagnitudeSystem,
     weight_sets: &'a [Vec<f64>],
@@ -566,7 +566,7 @@ impl<'a> PreparedRelativeMagnitude<'a> {
 }
 
 /// Least-favorable interval of a post-treatment functional under
-/// `ΔRM(Mbar)`, returned as an [`HonestAssessment`] whose `robust_ci` is that
+/// $\Delta^{RM}(\bar M)$, returned as an [`HonestAssessment`] whose `robust_ci` is that
 /// interval.
 ///
 /// The hybrid settings are those of

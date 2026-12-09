@@ -1,20 +1,21 @@
 //! Least-favorable intervals under `DeltaRM` for post-treatment linear
 //! functionals, as typed problems and results.
 //!
-//! A problem bundles the event-study input with, for each functional `l' τ_post`:
+//! A problem bundles the event-study input with, for each functional $l^\top \tau_{\text{post}}$:
 //!
 //! - the original parallel-trends confidence set
-//! - the exact `DeltaRM(Mbar)` identified set
+//! - the exact $\Delta^{RM}(\bar M)$ identified set
 //!
 //! and the interval is the `DeltaRM` conditional confidence set of the same
 //! functional with a least-favorable (or ARP-only) first stage. It is computed
 //! functional by functional, and does not use the optimization over the
 //! multi-period surface that the R `HonestDiD` package uses for its FLCI.
 //!
-//! References:
-//! - Rambachan, A. and Roth, J. (2023), "A More Credible Approach to Parallel
-//!   Trends", especially the least-favorable / FLCI discussion
-//! - `HonestDiD` R package `flci.R`
+//! # References
+//!
+//! 1. Rambachan A, Roth J. A more credible approach to parallel trends. Rev
+//!    Econ Stud 2023;90(5):2555-91. doi:10.1093/restud/rdad018
+//! 2. The `HonestDiD` R package, its file `flci.R`.
 
 use crate::sensitivity::EngineError;
 use crate::util::InferenceConfig;
@@ -40,11 +41,11 @@ use crate::util::validate_confidence_level;
 ///
 /// The target is the scalar functional
 ///
-/// ```text
-/// θ = l' τ_post
-/// ```
+/// $$
+/// \theta = l^\top \tau_{\text{post}}
+/// $$
 ///
-/// under the relative-magnitude restriction `ΔRM(Mbar)`.
+/// under the relative-magnitude restriction $\Delta^{RM}(\bar M)$.
 #[derive(Debug, Clone, PartialEq)]
 #[cfg(test)]
 pub struct RelativeMagnitudeFlciProblem {
@@ -53,13 +54,13 @@ pub struct RelativeMagnitudeFlciProblem {
     /// Weights of the functional on the post-treatment coefficients, one per
     /// post period.
     pub post_weights: Vec<f64>,
-    /// Relative-magnitude bound `Mbar`, finite and non-negative.
+    /// Relative-magnitude bound $\bar M$, finite and non-negative.
     pub mbar: f64,
     /// Confidence level of the original confidence set and of the interval.
     pub inference: InferenceConfig,
-    /// Original parallel-trends confidence set for `l' τ_post`.
+    /// Original parallel-trends confidence set for $l^\top \tau_{\text{post}}$.
     pub original: HonestOriginalConfidenceSet,
-    /// Exact `DeltaRM(Mbar)` identified set for `l' τ_post`.
+    /// Exact $\Delta^{RM}(\bar M)$ identified set for $l^\top \tau_{\text{post}}$.
     pub identified_set: HonestIdentifiedSet,
 }
 
@@ -67,15 +68,15 @@ pub struct RelativeMagnitudeFlciProblem {
 /// functional.
 ///
 /// The `flci` field is the `DeltaRM` conditional confidence interval for
-/// `l' τ_post`, given with the original interval and the identified set.
+/// $l^\top \tau_{\text{post}}$, given with the original interval and the identified set.
 #[derive(Debug, Clone, PartialEq)]
 #[cfg(test)]
 pub struct RelativeMagnitudeFlciResult {
-    /// Conditional confidence interval `(lower, upper)` under `DeltaRM(Mbar)`.
+    /// Conditional confidence interval `(lower, upper)` under $\Delta^{RM}(\bar M)$.
     pub flci: (f64, f64),
     /// Original parallel-trends confidence interval `(lower, upper)`.
     pub original_ci: (f64, f64),
-    /// Exact `DeltaRM(Mbar)` identified set `(lower, upper)`.
+    /// Exact $\Delta^{RM}(\bar M)$ identified set `(lower, upper)`.
     pub identified_set: (f64, f64),
 }
 
@@ -87,7 +88,7 @@ pub struct RelativeMagnitudeMultiFlciProblem {
     pub input: HonestEventStudyInput,
     /// One weight vector per functional, each with one weight per post period.
     pub post_weight_sets: Vec<Vec<f64>>,
-    /// Relative-magnitude bound `Mbar`, finite and non-negative.
+    /// Relative-magnitude bound $\bar M$, finite and non-negative.
     pub mbar: f64,
     /// Requested joint confidence level of the intervals.
     pub inference: InferenceConfig,
