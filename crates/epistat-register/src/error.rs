@@ -11,7 +11,7 @@
 
 use std::fmt;
 
-use epistat_core::{Classify, Concept, FitError, InputError, Refusal, check};
+use epistat_core::{Classify, CoefficientError, Concept, FitError, InputError, Refusal, check};
 
 use crate::codes::MapKind;
 
@@ -173,6 +173,9 @@ pub enum Error {
     /// non-convergence: `fit.not_converged`.
     #[error(transparent)]
     Refused(Refusal),
+    /// A coefficient asked for by name cannot be given, with its own code.
+    #[error(transparent)]
+    Coefficient(#[from] CoefficientError),
     /// `input.domain`: the reference year has no price
     /// index.
     #[error("Reference price year {0} is missing from the CPI table.")]
@@ -295,6 +298,7 @@ impl Classify for Error {
             Self::Input(error) => error.code(),
             Self::Optim(error) => error.code(),
             Self::Refused(refusal) => refusal.code(),
+            Self::Coefficient(error) => error.code(),
             Self::EndBeforeStart { .. }
             | Self::OutOfRange { .. }
             | Self::FirstRowBeginsNoKey { .. }
@@ -324,6 +328,7 @@ impl Classify for Error {
         match self {
             Self::Optim(error) => error.origin(),
             Self::Refused(refusal) => refusal.origin(),
+            Self::Coefficient(error) => error.origin(),
             _ => ORIGIN,
         }
     }

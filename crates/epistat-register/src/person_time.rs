@@ -37,8 +37,8 @@
 //! offsets. A SAS date read as a Unix day is ten years off and nothing in the
 //! number shows it, so SAS dates enter through `epistat_core::Day`, which
 //! names the epoch: [`Day::from_sas_days`] for one date,
-//! [`Day::from_sas_column`] for a column, and [`day_from_sas_seconds`] for a
-//! datetime. The `i64` forms of release 0.1 are deprecated.
+//! [`DateCol::sas`](epistat_core::DateCol::sas) for a column, and
+//! [`day_from_sas_seconds`] for a datetime.
 //!
 //! ```
 //! use epistat_core::Day;

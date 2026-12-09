@@ -88,18 +88,6 @@ impl CpiTable {
         Ok(Self { index_by_year })
     }
 
-    /// Build a table from `(year, index)` rows without checking them. Later
-    /// rows win on duplicate years, and a zero or NaN index is kept;
-    /// [`CpiTable::try_new`] refuses both.
-    #[doc(hidden)]
-    #[deprecated(
-        since = "0.2.0",
-        note = "use CpiTable::try_new, which refuses a year given twice and an index that is not finite and positive; removed in 0.3.0"
-    )]
-    pub fn new(rows: impl IntoIterator<Item = (i32, f64)>) -> Self {
-        Self::unchecked(rows)
-    }
-
     /// The table of `rows` as given, the later row winning a repeated year.
     fn unchecked(rows: impl IntoIterator<Item = (i32, f64)>) -> Self {
         let mut index_by_year = BTreeMap::new();
