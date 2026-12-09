@@ -126,15 +126,18 @@
 
 use std::collections::HashMap;
 
-use epistat_core::{Bootstrap, Seed};
+use core::fmt;
+
+use epistat_core::{Bootstrap, CodeOrder, Missing, NullDistribution, Seed, Table, Test};
 use epistat_rng::{Stream, replicate_seed};
 use epistat_stats::sum::{Compensated, compensated};
 use rayon::prelude::*;
 
+use crate::bind::{self, Kept, Roles};
 use crate::check::refuse_non_finite;
 use crate::error::{Error, Result};
 use crate::step::Steps;
-use crate::surv::SurvData;
+use crate::surv::{Surv, SurvData};
 use crate::survcheck::Policy;
 use crate::timefix::TimeFix;
 
@@ -521,6 +524,175 @@ fn run(stays: &Rows<'_>, grid: &[f64], qualifying: usize, seeds: &[Seed]) -> Res
     Ok(titman_putter(stays, grid, qualifying, seeds))
 }
 
+
+epistat_core::spec! {
+    /// The Titman-Putter landmark test of the Markov property for one
+    /// transition of a multi-state process: the outcome, the subject and
+    /// the starting state by column name, the qualifying states, the state
+    /// the transition ends in, the landmarks and the wild bootstrap.
+    ///
+    /// The outcome's status is the state reached at the end of each row, 0
+    /// for none, and [`istate`](Self::istate) the state each subject starts
+    /// in, as codes from 1. [`test`](Self::test) gives a [`MarkovTest`]. See
+    /// the [module documentation](self) for the statistic and the input.
+    ///
+    /// ```
+    /// use epistat_core::{Bootstrap, Seed, Table};
+    /// use epistat_survival::Surv;
+    /// use epistat_survival::markov::Markov;
+    ///
+    /// let data = Table::builder()
+    ///     .col("id", [1, 1, 2, 3, 3, 4])
+    ///     .col("start", [0.0, 2.0, 0.0, 0.0, 1.0, 0.0])
+    ///     .col("stop", [2.0, 5.0, 4.0, 1.0, 6.0, 3.0])
+    ///     .col("state", [2, 3, 3, 2, 0, 0])
+    ///     .col("from", [1, 2, 1, 1, 2, 1])
+    ///     .build()?;
+    /// let surv = Surv::right("stop", "state").entry("start");
+    /// let test = Markov::new(surv, "id", [1, 2], 3, [1.5, 2.5])
+    ///     .istate("from")
+    ///     .bootstrap(Bootstrap::new(99, Seed::from(1)))
+    ///     .test(&data)?;
+    /// assert_eq!(test.statistic.len(), 2);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct Markov {
+        required {
+            /// The outcome: the exit time, the entry time and the state
+            /// reached, 0 for none.
+            surv / get_surv: Surv, r _;
+            /// The column of the subject.
+            id / get_id: String as into, r _;
+            /// The states a subject may occupy at a landmark, as codes, the
+            /// origin of the transition first.
+            qualifying / get_qualifying: Vec<u32> as list, r _;
+            /// The state the transition under test ends in.
+            destination / get_destination: u32, r _;
+            /// The landmark times.
+            landmarks / get_landmarks: Vec<f64> as list, r _;
+        }
+        optional {
+            /// The rule that makes times equal when they differ by rounding
+            /// error; `survival::aeqSurv`'s by default.
+            timefix / get_timefix: TimeFix = TimeFix::default(), r _;
+            /// What a null in a column a role reads does.
+            missing / get_missing: Missing = Missing::Error, r _;
+            /// The order in which the subjects are numbered.
+            code_order / get_code_order: CodeOrder = CodeOrder::Natural, r _;
+        }
+        maybe {
+            /// The column of the state each subject starts in.
+            istate / get_istate: String as into, r "istate";
+            /// The wild-bootstrap replicates of the p-values and their root
+            /// seed; without it the test has no p-value.
+            bootstrap / get_bootstrap: Bootstrap, r _;
+        }
+    }
+}
+
+impl Markov {
+    /// The test on the follow-up in `data`.
+    ///
+    /// # Errors
+    ///
+    /// An input error for a column that is missing, of the wrong kind or
+    /// null, an outcome without an entry column, and the errors of
+    /// [`fit_data`](Self::fit_data).
+    pub fn test(&self, data: &Table<'_>) -> Result<MarkovTest> {
+        let roles = Roles {
+            surv: Some(self.get_surv()),
+            id: Some(self.get_id()),
+            istate: self.get_istate().map(String::as_str),
+            order: *self.get_code_order(),
+            ..Roles::default()
+        };
+        let kept = Kept::rows(data, &roles.columns(), *self.get_missing(), None)?;
+        let bound = bind::bind(&roles, kept.table(data), None)?;
+        self.fit_data(&bound.data()?)
+    }
+
+    /// The test on bound data with an id and a start column, the engine of
+    /// [`test`](Self::test). The specification's columns are not read.
+    ///
+    /// # Errors
+    ///
+    /// As [`engine::markov::test`](fn@crate::engine::markov::test): the
+    /// follow-up inconsistent for multi-state data, a row without a
+    /// starting state, a weight other than 0 or 1, the states or landmarks
+    /// empty, repeated or out of range.
+    pub fn fit_data(&self, data: &SurvData<'_>) -> Result<MarkovTest> {
+        test(
+            data,
+            self.get_qualifying(),
+            *self.get_destination(),
+            self.get_landmarks(),
+            self.get_bootstrap()
+                .copied()
+                .unwrap_or_else(|| Bootstrap::new(0, Seed::from(0))),
+            &MarkovOptions {
+                timefix: *self.get_timefix(),
+            },
+        )
+    }
+}
+
+impl MarkovTest {
+    /// The test of each qualifying state: the statistic, the mean absolute
+    /// normalised trace, and its wild-bootstrap p-value, read from the
+    /// resampled null distribution of the statistic.
+    #[must_use]
+    pub fn tests(&self) -> Vec<Test> {
+        self.statistic
+            .iter()
+            .zip(&self.p_value)
+            .map(|(&statistic, &p)| Test::new(statistic, None, p, NullDistribution::Exact))
+            .collect()
+    }
+
+    /// One row per landmark and qualifying state: `landmark`, its position,
+    /// `state`, the code, `trace`, `variance`, `normalised_trace` and
+    /// `n_occupied`.
+    ///
+    /// # Panics
+    ///
+    /// Never: the columns have one length and distinct names.
+    #[must_use]
+    pub fn to_table(&self) -> Table<'static> {
+        let width = self.qualifying.len().max(1);
+        let n = self.trace.len();
+        Table::builder()
+            .col("landmark", (0..n).map(|k| (k / width) as u64).collect::<Vec<u64>>())
+            .col(
+                "state",
+                (0..n).map(|k| self.qualifying[k % width]).collect::<Vec<u32>>(),
+            )
+            .col("trace", self.trace.clone())
+            .col("variance", self.variance.clone())
+            .col(
+                "normalised_trace",
+                epistat_core::Col::from_options(&self.normalised_trace),
+            )
+            .col("n_occupied", self.n_occupied.clone())
+            .build()
+            .expect("the columns have one length and distinct names")
+    }
+}
+
+impl fmt::Display for MarkovTest {
+    /// The test of each qualifying state.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "Titman-Putter test of the Markov property, n = {} ({} used)",
+            self.n_rows, self.n_used
+        )?;
+        for (state, test) in self.qualifying.iter().zip(self.tests()) {
+            write!(f, "\nstate {state}: {test}")?;
+        }
+        Ok(())
+    }
+}
 
 /// The result of [`fn@test`]. Per-landmark-and-state values are flattened
 /// `landmark * qualifying + state`, where state `j` is the status code
