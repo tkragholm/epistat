@@ -66,7 +66,7 @@ use crate::matching::{
     prepare_propensity_distance_config, quick_match_subclasses,
     subclassify_by_propensity_score_map,
 };
-use crate::role_transition::IdOrder;
+use crate::role_transition::IdRanks;
 use crate::role_transition::{ExposureDensityOutcome, exposure_density_sets};
 use crate::trials::{TrialOptions, TrialOutcome, TrialPanel, match_trials, trial_seed};
 use crate::types::reject_invalid;
@@ -2792,7 +2792,7 @@ fn run_trials<R: MatchingRecord + CovariateRecord>(
 fn run_risk_set<R: MatchingRecord + CovariateRecord>(
     spec: &MatchSpec,
     cohort: &[RoleTransitionRecord<R>],
-    id_order: Option<&IdOrder>,
+    id_order: Option<&IdRanks>,
 ) -> Result<MatchOutcome, Error> {
     check_scores_cover(&spec.distance, cohort.iter().map(MatchingRecord::id))?;
     let distance = match &spec.distance {

@@ -6,7 +6,7 @@ use crate::matching::{
     RoleIndexedRecord, Rounds, SelectionStrategy,
 };
 use crate::role_transition::{
-    DefaultRiskSetPolicy, IdOrder, RecordedOutcome, RiskSetPolicy, TransitionMatchRequest,
+    DefaultRiskSetPolicy, IdRanks, RecordedOutcome, RiskSetPolicy, TransitionMatchRequest,
     match_transition_recorded,
 };
 use crate::types::reject_invalid;
@@ -32,7 +32,7 @@ pub struct TransitionMode<'a, R: RoleIndexedRecord> {
     options: RoleTransitionOptions,
     distance_config: Option<DistanceConfig>,
     birth_window_set: bool,
-    id_order: Option<&'a IdOrder>,
+    id_order: Option<&'a IdRanks>,
 }
 
 /// A job mode that remembers whether the birth window was set by the caller.
@@ -629,7 +629,7 @@ where
     /// Give the job `order`, the order of the cohort's ids, so that it does
     /// not sort the ids itself.
     #[must_use]
-    pub(crate) const fn with_id_order(mut self, order: Option<&'a IdOrder>) -> Self {
+    pub(crate) const fn with_id_order(mut self, order: Option<&'a IdRanks>) -> Self {
         self.mode.id_order = order;
         self
     }

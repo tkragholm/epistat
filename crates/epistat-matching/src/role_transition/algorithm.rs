@@ -35,7 +35,7 @@
 //!    case-control analyses. Occupational and Environmental Medicine
 //!    2004;61:e59.
 
-use super::IdOrder;
+use super::IdRanks;
 use super::sweep::RiskSetSweep;
 use super::unmatched::{PoolCounts, Stages};
 use crate::constraints::{
@@ -212,7 +212,7 @@ pub(crate) fn match_transition_ordered<
 >(
     cohort: &[R],
     request: TransitionMatchRequest<'_, S, G, P>,
-    id_order: Option<&IdOrder>,
+    id_order: Option<&IdRanks>,
 ) -> MatchOutcome {
     match_transition_recorded(cohort, request, id_order).outcome
 }
@@ -270,7 +270,7 @@ pub(crate) fn match_transition_recorded<
 >(
     cohort: &[R],
     request: TransitionMatchRequest<'_, S, G, P>,
-    id_order: Option<&IdOrder>,
+    id_order: Option<&IdRanks>,
 ) -> RecordedOutcome {
     let id_order = id_order.filter(|order| order.len() == cohort.len());
     // Without a configuration the date metric runs off the birth-date index and
@@ -319,7 +319,7 @@ fn match_with_distance_channel<
     distance_channel: DistanceChannel<'_, R, D>,
     use_birth_date_index: bool,
     common_support_scores: Option<&ScoreTable>,
-    id_order: Option<&IdOrder>,
+    id_order: Option<&IdRanks>,
 ) -> RecordedOutcome {
     match_with_role_indexing_with_channel_internal(
         cohort,
@@ -358,7 +358,7 @@ struct RoleIndexingConfig<
     common_support_scores: Option<&'a ScoreTable>,
     risk_set_policy: &'a P,
     /// The order of the cohort's ids, when the caller has it.
-    id_order: Option<&'a IdOrder>,
+    id_order: Option<&'a IdRanks>,
 }
 
 #[derive(Default)]
@@ -653,7 +653,7 @@ fn match_with_role_indexing_with_channel_internal<
     let id_order = if let Some(order) = config.id_order {
         Some(order)
     } else {
-        computed_order = IdOrder::of(cohort);
+        computed_order = IdRanks::of(cohort);
         computed_order.as_ref()
     };
 
@@ -784,7 +784,7 @@ struct TransitionLoopConfig<
     validated: &'a MatchingCriteria,
     ratio_policy: &'a RatioPolicy,
     common_support_filters: &'a TransitionCommonSupportFilters,
-    id_order: Option<&'a IdOrder>,
+    id_order: Option<&'a IdRanks>,
 }
 
 fn run_transition_case_loop<
@@ -1256,7 +1256,7 @@ fn others_in_stratum<
 /// is both is reported for its id.
 fn invalid_record<R: RoleIndexedRecord>(
     cohort: &[R],
-    id_order: Option<&IdOrder>,
+    id_order: Option<&IdRanks>,
 ) -> Option<ExclusionReason> {
     let Some(order) = id_order else {
         return invalid_record_by_hashing(cohort);
@@ -1277,7 +1277,7 @@ fn invalid_record<R: RoleIndexedRecord>(
 }
 
 /// [`invalid_record`] by a set of the ids seen so far, for a cohort too large
-/// for an [`IdOrder`].
+/// for an [`IdRanks`].
 fn invalid_record_by_hashing<R: RoleIndexedRecord>(cohort: &[R]) -> Option<ExclusionReason> {
     let mut seen: HashSet<u32> = HashSet::with_capacity(cohort.len());
     for row in cohort {
@@ -1300,7 +1300,7 @@ fn eligible_case_indices<R: RoleIndexedRecord, P: RiskSetPolicy<R> + ?Sized>(
     cohort: &[R],
     age_limit_years: Option<u8>,
     risk_set_policy: &P,
-    id_order: Option<&IdOrder>,
+    id_order: Option<&IdRanks>,
 ) -> Vec<usize> {
     let cases = cohort.iter().enumerate().filter_map(|(idx, row)| {
         if risk_set_policy.is_case_eligible(row, age_limit_years) {
@@ -1323,7 +1323,7 @@ fn eligible_case_indices<R: RoleIndexedRecord, P: RiskSetPolicy<R> + ?Sized>(
 
 /// The indices of `(event date, rank, index)` triples, ordered by event date
 /// (none first) and then by rank, which no two triples share. The indices are
-/// those of an [`IdOrder`] and so fit `u32`.
+/// those of an [`IdRanks`] and so fit `u32`.
 fn cases_by_event_and_rank(triples: Vec<(Option<Day>, u32, usize)>) -> Vec<usize> {
     let mut keyed: Vec<(u64, u32)> = triples
         .into_iter()
@@ -1352,7 +1352,7 @@ fn cases_by_event_and_rank_compared(mut triples: Vec<(Option<Day>, u32, usize)>)
 }
 
 /// [`eligible_case_indices`] by comparing ids, for a cohort too large for an
-/// [`IdOrder`].
+/// [`IdRanks`].
 fn cases_by_comparing_ids<R: RoleIndexedRecord>(
     cohort: &[R],
     cases: impl Iterator<Item = usize>,
@@ -1966,7 +1966,7 @@ mod tests {
                     }
                 }
             }
-            let order = IdOrder::of(&cohort).expect("fits");
+            let order = IdRanks::of(&cohort).expect("fits");
             let by_order = invalid_record(&cohort, Some(&order));
             assert_eq!(by_order, invalid_record_by_hashing(&cohort), "seed {seed}");
             reported += usize::from(by_order.is_some());

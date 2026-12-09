@@ -45,7 +45,7 @@ use crate::constraints::{
     build_strata_values, unique_value,
 };
 use crate::overlap::{Overlap, finite_bounds};
-use crate::role_transition::IdOrder;
+use crate::role_transition::IdRanks;
 use crate::types::{
     CommonSupport, CommonSupportFailureReason, ConstraintReason, ControlIdx, DistanceCaliper,
     DistanceCaliperReason, Estimand, EstimandDriftReason, ExclusionReason, InvalidCriteriaReason,
@@ -131,7 +131,7 @@ pub struct MatchEngine<'a, R: MatchingRecord, S: SelectionStrategy<R>> {
     pub(crate) precomputed: MatchingPrecomputed<'a>,
     pub(crate) candidate_index: CandidateIndex<'a>,
     pub(crate) selector: S,
-    id_order: OnceLock<Option<Cow<'a, IdOrder>>>,
+    id_order: OnceLock<Option<Cow<'a, IdRanks>>>,
 }
 
 /// Unified request for standard case-to-control matching.
@@ -559,21 +559,21 @@ impl<'a, R: MatchingRecord + Sync, S: SelectionStrategy<R> + Clone + Send + Sync
 
     /// Take the order of the controls' ids from `order`. Does nothing once
     /// the order is known.
-    pub(crate) fn use_id_order(&self, order: &'a IdOrder) {
+    pub(crate) fn use_id_order(&self, order: &'a IdRanks) {
         debug_assert_eq!(order.len(), self.controls.len());
         let _ = self.id_order.set(Some(Cow::Borrowed(order)));
     }
 
     /// The order of the controls' ids, or `None` when there are more than
     /// `u32::MAX` controls.
-    fn id_order(&self) -> Option<&IdOrder> {
+    fn id_order(&self) -> Option<&IdRanks> {
         self.id_order
-            .get_or_init(|| IdOrder::of(self.controls).map(Cow::Owned))
+            .get_or_init(|| IdRanks::of(self.controls).map(Cow::Owned))
             .as_deref()
     }
 
     /// The order of the controls' ids when every id occurs once.
-    fn distinct_id_order(&self) -> Option<&IdOrder> {
+    fn distinct_id_order(&self) -> Option<&IdRanks> {
         self.id_order().filter(|order| order.distinct())
     }
 
@@ -1386,7 +1386,7 @@ impl ScanTally {
 
     /// The tallies of consecutive runs as one. When the order is given, every
     /// run's eligible controls are in id order and so are the merged ones.
-    fn join_all(tallies: Vec<Self>, order: Option<&IdOrder>) -> Self {
+    fn join_all(tallies: Vec<Self>, order: Option<&IdRanks>) -> Self {
         let mut joined = Self::default();
         let mut runs: Vec<Vec<usize>> = Vec::with_capacity(tallies.len());
         for tally in tallies {
@@ -1406,7 +1406,7 @@ impl ScanTally {
 
 /// Sort control indices by the code of the control, and by index among equal
 /// codes, so the order is a function of the controls alone.
-/// [`IdOrder::sort`] gives the same order from precomputed ranks.
+/// [`IdRanks::sort`] gives the same order from precomputed ranks.
 fn sort_by_id<R: MatchingRecord>(controls: &[R], indices: &mut [usize]) {
     indices.sort_unstable_by_key(|&idx| (controls[idx].id(), idx));
 }

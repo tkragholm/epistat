@@ -4,7 +4,7 @@ mod order_statistics;
 mod sweep;
 mod unmatched;
 
-pub(crate) use id_order::IdOrder;
+pub(crate) use id_order::IdRanks;
 
 pub(crate) use algorithm::TransitionMatchRequest;
 pub(crate) use algorithm::is_case_before_age_limit;

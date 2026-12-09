@@ -82,7 +82,7 @@
 use crate::Error;
 use crate::matching::job::TransitionMode;
 use crate::matching::{CovariateRecord, MatchJob, MatchingRecord, RandomSelection};
-use crate::role_transition::IdOrder;
+use crate::role_transition::IdRanks;
 use crate::types::{CovariateRef, CovariateValue};
 use crate::types::{MatchOutcome, RoleTransitionRecord};
 use epistat_core::Day;
@@ -905,7 +905,7 @@ pub struct TrialPool<'p, R> {
     period: i64,
     records: Vec<TrialRecord<'p, R>>,
     /// The order of the pool's ids, read off the order of the panel's.
-    id_order: Option<IdOrder>,
+    id_order: Option<IdRanks>,
 }
 
 impl<'p, R: MatchingRecord> TrialPool<'p, R> {
@@ -933,7 +933,7 @@ impl<'p, R: MatchingRecord> TrialPool<'p, R> {
     }
 
     /// The order of the pool's ids, when the panel fits one.
-    pub(crate) const fn id_order(&self) -> Option<&IdOrder> {
+    pub(crate) const fn id_order(&self) -> Option<&IdRanks> {
         self.id_order.as_ref()
     }
 }
@@ -989,7 +989,7 @@ where
         strata.check(panel)?;
     }
     let plan = plan(panel, options);
-    let panel_order = IdOrder::of_ids(panel.len(), |person| panel[person].record.id());
+    let panel_order = IdRanks::of_ids(panel.len(), |person| panel[person].record.id());
     let trials = match options.control_reuse {
         ControlReuse::AcrossTrials => {
             let starts: Vec<(&i64, &(Day, Vec<Enrolment>))> = plan.trials.iter().collect();
@@ -1022,7 +1022,7 @@ fn in_order<R, F>(
     plan: &Plan,
     options: &TrialOptions,
     matching: &TrialMatching<'_>,
-    panel_order: Option<&IdOrder>,
+    panel_order: Option<&IdRanks>,
     run: &F,
 ) -> Result<Vec<TrialResult>, Error>
 where
@@ -1063,7 +1063,7 @@ struct TrialContext<'a, R> {
     matching: TrialMatching<'a>,
     /// The first row of each person in the panel, for the strata.
     offsets: Vec<usize>,
-    panel_order: Option<&'a IdOrder>,
+    panel_order: Option<&'a IdRanks>,
     /// The panel position of each id, built when a trial first has pairs.
     person_of: OnceLock<RapidHashMap<u32, usize>>,
 }
@@ -1074,7 +1074,7 @@ impl<'a, R: MatchingRecord> TrialContext<'a, R> {
         plan: &'a Plan,
         options: &'a TrialOptions,
         matching: &TrialMatching<'a>,
-        panel_order: Option<&'a IdOrder>,
+        panel_order: Option<&'a IdRanks>,
     ) -> Self {
         Self {
             panel,
@@ -1508,7 +1508,7 @@ mod tests {
                 ..TrialOptions::default()
             };
             let plan = plan(&people, &options);
-            let order = IdOrder::of_ids(people.len(), |p| people[p].record.id());
+            let order = IdRanks::of_ids(people.len(), |p| people[p].record.id());
             for ratio in [1, 3] {
                 let reference = in_order(
                     &people,

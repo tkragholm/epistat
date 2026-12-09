@@ -93,7 +93,7 @@
 //!   15-32.
 
 use super::order_statistics::{CountTree, Fenwick, Tally, WaveletMatrix};
-use super::{AtRiskSpan, IdOrder};
+use super::{AtRiskSpan, IdRanks};
 use crate::constraints::{ResidenceSpell, StatusRule, StatusRuleKind, caliper_allows};
 use crate::matching::{CandidateIndex, RoleIndexedRecord};
 use epistat_core::Day;
@@ -410,7 +410,7 @@ impl RiskSetSweep {
         cohort: &[R],
         index: &CandidateIndex<'_>,
         rules: &[StatusRule<'_, R>],
-        id_order: &IdOrder,
+        id_order: &IdRanks,
         spans: Vec<AtRiskSpan>,
     ) -> Option<Self> {
         let n = cohort.len();

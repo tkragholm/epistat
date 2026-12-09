@@ -5,18 +5,20 @@ use std::borrow::Cow;
 
 use epistat_core::{CaseWeights, Day, WeightKind};
 
-use super::{Col, ColumnKind, Columns, DateCol, ExactMissing, Label, LabelColumn, Pending, length};
+use super::{
+    Col, ColumnKind, Columns, DateCol, ExactMissing, IdOrder, Label, LabelColumn, Pending, length,
+};
 use crate::Error;
 use crate::cohort::Cohort;
-use crate::role_transition::IdOrder;
+use crate::role_transition::IdRanks;
 
 /// One row per unit: an id, whether the unit is treated, and named columns,
 /// as `matchit()` reads a data frame.
 ///
-/// The ids are any [`Label`] and are coded once, in the text order of the
-/// labels, so the rows are ordered by id as `str::cmp` orders the ids' text,
-/// for integer ids too: `10` comes before `9`. A column is entered once, by
-/// name; what it is used for comes from the options of a match.
+/// The ids are any [`Label`] and are coded once, in the order of
+/// [`TreatmentDataBuilder::id_order`]: integer ids by value and text by its
+/// bytes unless [`IdOrder::Text`] is set. A column is entered once, by name;
+/// what it is used for comes from the options of a match.
 ///
 /// ```
 /// use epistat_matching::{ColumnKind, ExactMissing, TreatmentData};
@@ -139,7 +141,7 @@ impl TreatmentData {
     }
 
     /// The order of the units' ids.
-    pub(crate) const fn id_order(&self) -> &IdOrder {
+    pub(crate) const fn id_order(&self) -> &IdRanks {
         &self.columns.order
     }
 }
@@ -166,6 +168,13 @@ impl std::fmt::Debug for TreatmentDataBuilder<'_> {
 }
 
 impl<'a> TreatmentDataBuilder<'a> {
+    /// The order the ids are numbered in, which sets the order cases are
+    /// taken in and ties broken in. Default [`IdOrder::Natural`].
+    pub fn id_order(mut self, order: IdOrder) -> Self {
+        self.pending.order = order;
+        self
+    }
+
     /// A numeric column: a covariate, a caliper field, a score or a sampling
     /// weight. A null is a missing value; NaN and infinities are refused.
     pub fn numeric(mut self, name: &str, values: impl Into<Col<'a, f64>>) -> Self {

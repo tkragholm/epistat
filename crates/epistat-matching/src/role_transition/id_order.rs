@@ -24,7 +24,7 @@ use crate::matching::MatchingRecord;
 
 /// The records of a cohort in the order of `(code, index)`.
 #[derive(Debug, Clone)]
-pub(crate) struct IdOrder {
+pub(crate) struct IdRanks {
     /// Record indices in the order of `(code, index)`.
     by_id: Vec<u32>,
     /// `rank[idx]`: the position of record `idx` in `by_id`.
@@ -33,7 +33,7 @@ pub(crate) struct IdOrder {
     distinct: bool,
 }
 
-impl IdOrder {
+impl IdRanks {
     /// The order of `records`, or `None` when there are more than `u32::MAX`
     /// of them.
     pub(crate) fn of<R: MatchingRecord + Sync>(records: &[R]) -> Option<Self> {
@@ -222,7 +222,7 @@ mod tests {
         for (seed, n) in [(1, 0), (2, 1), (3, 40), (4, 500), (5, 70_000)] {
             let ids = codes(seed, n);
             let people = records(&ids);
-            let order = IdOrder::of(&people).expect("fits");
+            let order = IdRanks::of(&people).expect("fits");
             let mut stable: Vec<usize> = (0..n).collect();
             stable.sort_by_key(|&a| ids[a]);
             let got: Vec<usize> = order.by_id().iter().map(|&idx| idx as usize).collect();
@@ -241,13 +241,13 @@ mod tests {
     fn a_subset_is_ordered_as_its_own_cohort() {
         let ids: Vec<u32> = (0..300).map(|i| (i * 7919) % 1000).collect();
         let people = records(&ids);
-        let order = IdOrder::of(&people).expect("fits");
+        let order = IdRanks::of(&people).expect("fits");
         let members: Vec<u32> = (0..300).filter(|i| i % 3 != 1).collect();
         let sub: Vec<BaseRecord> = members
             .iter()
             .map(|&i| people[i as usize].clone())
             .collect();
-        let direct = IdOrder::of(&sub).expect("fits");
+        let direct = IdRanks::of(&sub).expect("fits");
         let derived = order.subset(&members);
         assert_eq!(derived.by_id(), direct.by_id());
         for idx in 0..sub.len() {
@@ -263,7 +263,7 @@ mod tests {
     fn sort_merge_and_lookup_follow_code_then_index() {
         let ids = codes(7, 400);
         let people = records(&ids);
-        let order = IdOrder::of(&people).expect("fits");
+        let order = IdRanks::of(&people).expect("fits");
         let mut picked: Vec<usize> = (0..400).filter(|i| i % 3 != 0).rev().collect();
         let mut expected = picked.clone();
         expected.sort_by_key(|&a| (ids[a], a));

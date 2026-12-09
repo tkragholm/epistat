@@ -3,9 +3,10 @@
 //!
 //! A view takes the caller's columns ([`Col`]) by name, each once, and checks
 //! them when it is built. Ids and categories are any [`Label`]; the ids are
-//! coded once, in the text order of the labels, so the rows are ordered by
-//! id as a sort of the ids' text orders them: `"10"` before `"9"`, for
-//! integer ids as for strings. Dates name their epoch
+//! coded once, in the order the view's [`IdOrder`] names: by default numbers
+//! by value and text by its bytes, so that integer ids 9 and 10 are in that
+//! order, or with [`IdOrder::Text`] by the text of each id, `"10"` before
+//! `"9"`. Dates name their epoch
 //! ([`DateCol::unix_days`], [`DateCol::sas_days`], [`DateCol::dates`]). Inside, a view holds the engine's
 //! columnar [`Cohort`] and the order of its ids, which the matchers read.
 //!
@@ -35,7 +36,7 @@ use serde::{Deserialize, Serialize};
 use crate::Error;
 use crate::cohort::{Cohort, CohortBuilder};
 use crate::matching::MatchingRecord;
-use crate::role_transition::IdOrder;
+use crate::role_transition::IdRanks;
 use col::{Labels, OutOfRange};
 
 /// What a column of a view holds.
@@ -69,6 +70,22 @@ impl fmt::Display for ColumnKind {
     }
 }
 
+/// The order in which a view numbers its ids. Cases are taken, pools are
+/// scanned and ties between equally good controls are broken in this order,
+/// so it can change which controls a case gets, never whether the match
+/// depends on the order of the rows.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum IdOrder {
+    /// Integer ids by value and text ids by their bytes.
+    #[default]
+    Natural,
+    /// The bytes of each id's text, integers written in decimal, so that the
+    /// id 10 comes before 9. The order of epistat-matching before 0.4.
+    Text,
+}
+
 /// How an exact key treats a row without a value.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -95,7 +112,7 @@ struct Column {
 struct Columns {
     named: Vec<Column>,
     cohort: Cohort,
-    order: IdOrder,
+    order: IdRanks,
 }
 
 impl Columns {
@@ -141,7 +158,10 @@ impl Columns {
 /// The first error is kept and returned by `build`.
 struct Pending {
     ids: Vec<String>,
-    ranks: Vec<u32>,
+    /// The code of each id in the order of the labels' `Ord`, numbers by
+    /// value and text by its bytes.
+    natural: Vec<u32>,
+    order: IdOrder,
     columns: Vec<Column>,
     numeric: Vec<(String, Vec<Option<f64>>)>,
     categorical: Vec<(String, Vec<Option<String>>)>,
@@ -150,11 +170,12 @@ struct Pending {
 }
 
 impl Pending {
-    /// The ids, coded once in the text order of the labels.
+    /// The ids, checked and coded once.
     fn new<L: Label>(ids: &[L]) -> Self {
         let mut pending = Self {
             ids: Vec::new(),
-            ranks: Vec::new(),
+            natural: Vec::new(),
+            order: IdOrder::Natural,
             columns: Vec::new(),
             numeric: Vec::new(),
             categorical: Vec::new(),
@@ -162,9 +183,9 @@ impl Pending {
             error: None,
         };
         match code_ids(ids) {
-            Ok((text, ranks)) => {
+            Ok((text, natural)) => {
                 pending.ids = text;
-                pending.ranks = ranks;
+                pending.natural = natural;
             }
             Err(error) => pending.error = Some(error),
         }
@@ -281,7 +302,11 @@ impl Pending {
         if let Some(error) = self.error {
             return Err(error);
         }
-        let mut builder = Cohort::builder(&self.ids, birth);
+        let ranks = match self.order {
+            IdOrder::Natural => self.natural,
+            IdOrder::Text => Codes::from_labels(&self.ids)?.into_parts().0,
+        };
+        let mut builder = Cohort::builder_ranked(&self.ids, &ranks, birth);
         for (name, values) in &self.numeric {
             builder = builder.numeric_field_and_covariate(name.clone(), values.iter().copied());
         }
@@ -301,7 +326,7 @@ impl Pending {
             builder = builder.numeric(name.clone(), days);
         }
         let cohort = finish(builder).build()?;
-        let order = IdOrder::from_ranks(&self.ranks);
+        let order = IdRanks::from_ranks(&ranks);
         Ok(Columns {
             named: self.columns,
             cohort,
@@ -310,8 +335,8 @@ impl Pending {
     }
 }
 
-/// The text of each id and its code, its position in the text order of the
-/// labels.
+/// The text of each id and its code, its position among the labels in the
+/// order of their `Ord`: numbers by value, text by its bytes.
 ///
 /// # Errors
 ///
@@ -340,8 +365,7 @@ fn code_ids<L: Label>(ids: &[L]) -> Result<(Vec<String>, Vec<u32>), Error> {
     }
     distinct_text("ids", codes.labels())?;
     let text: Vec<String> = ids.iter().map(ToString::to_string).collect();
-    let by_text = Codes::from_labels(&text)?;
-    Ok((text, by_text.into_parts().0))
+    Ok((text, codes.into_parts().0))
 }
 
 /// Refuses two distinct labels that print alike, which the engine, reading

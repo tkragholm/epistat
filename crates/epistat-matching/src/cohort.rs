@@ -195,6 +195,27 @@ impl Numbers {
 
 /// The distinct ids in text order end to end, the end of each, the code of
 /// each row, and the error for more distinct ids than `u32` codes number.
+/// The distinct ids end to end in the order of `ranks`, a permutation of the
+/// rows that numbers each row's id, the end of each, and the codes sorted by
+/// the text of their ids, which [`Cohort::code_of`] searches.
+fn ranked_ids<S: AsRef<str>>(ids: &[S], ranks: &[u32]) -> (String, Vec<usize>, Vec<u32>) {
+    let mut row_of = vec![0_usize; ids.len()];
+    for (row, &rank) in ranks.iter().enumerate() {
+        row_of[rank as usize] = row;
+    }
+    let mut text = String::new();
+    let mut ends = Vec::with_capacity(ids.len());
+    for &row in &row_of {
+        text.push_str(ids[row].as_ref());
+        ends.push(text.len());
+    }
+    let mut by_text: Vec<u32> = (0..ids.len())
+        .map(|code| u32::try_from(code).expect("at most u32::MAX ids"))
+        .collect();
+    by_text.sort_unstable_by(|&a, &b| ids[row_of[a as usize]].as_ref().cmp(ids[row_of[b as usize]].as_ref()));
+    (text, ends, by_text)
+}
+
 fn code_ids<S: AsRef<str>>(ids: &[S]) -> (String, Vec<usize>, Vec<u32>, Option<Error>) {
     let mut order: Vec<usize> = (0..ids.len()).collect();
     order.sort_unstable_by(|&a, &b| ids[a].as_ref().cmp(ids[b].as_ref()).then(a.cmp(&b)));
@@ -243,8 +264,9 @@ enum Covariate {
 /// unit with five strata and five covariates. A [`Cohort`] keeps one column
 /// per field instead:
 ///
-/// - the distinct ids end to end in one string, in text order, and a
-///   four-byte code per row, the position of the row's id in that order;
+/// - the distinct ids end to end in one string, in text order or the order
+///   of the view's [`IdOrder`](crate::IdOrder), and a four-byte code per
+///   row, the position of the row's id in that order;
 /// - dates as days since 1970-01-01, four bytes each;
 /// - strata, the unique key and categorical covariates as a dictionary per
 ///   column, the distinct values once and a four-byte code per row;
@@ -299,10 +321,13 @@ enum Covariate {
 /// ```
 pub struct Cohort {
     len: usize,
-    /// The distinct ids in text order, end to end.
+    /// The distinct ids in the order of their codes, end to end.
     label_text: String,
     /// The end of each distinct id in `label_text`.
     label_ends: Vec<usize>,
+    /// The codes in the text order of their ids, when the codes are numbered
+    /// in another order.
+    text_order: Option<Vec<u32>>,
     /// The code of each row's id.
     codes: Vec<u32>,
     birth: Days,
@@ -345,6 +370,41 @@ impl Cohort {
     {
         let ids: Vec<S> = ids.into_iter().collect();
         let (label_text, label_ends, codes, error) = code_ids(&ids);
+        Self::coded(label_text, label_ends, None, codes, error, birth_dates)
+    }
+
+    /// Start a cohort whose ids, distinct, are numbered by `ranks`, a
+    /// permutation of `0..n` that gives each row's code; the views number
+    /// them in the order their [`IdOrder`](crate::IdOrder) names.
+    pub(crate) fn builder_ranked<S: AsRef<str>>(
+        ids: &[S],
+        ranks: &[u32],
+        birth_dates: Vec<Day>,
+    ) -> CohortBuilder {
+        let (label_text, label_ends, by_text) = ranked_ids(ids, ranks);
+        let in_text_order = by_text
+            .iter()
+            .enumerate()
+            .all(|(position, &code)| code as usize == position);
+        let text_order = (!in_text_order).then_some(by_text);
+        Self::coded(
+            label_text,
+            label_ends,
+            text_order,
+            ranks.to_vec(),
+            None,
+            birth_dates,
+        )
+    }
+
+    fn coded(
+        label_text: String,
+        label_ends: Vec<usize>,
+        text_order: Option<Vec<u32>>,
+        codes: Vec<u32>,
+        error: Option<Error>,
+        birth_dates: Vec<Day>,
+    ) -> CohortBuilder {
         let (birth, error) = match (
             error,
             Days::new("birth_date", birth_dates.into_iter().map(Some)),
@@ -357,6 +417,7 @@ impl Cohort {
                 len: codes.len(),
                 label_text,
                 label_ends,
+                text_order,
                 codes,
                 birth,
                 death: None,
@@ -381,8 +442,9 @@ impl Cohort {
     /// The id of the code `code`, `None` for a code no row has.
     ///
     /// A row's code, [`MatchingRecord::id`], is the position of its id among
-    /// the distinct ids in text order, so the pairs and weights of an outcome
-    /// on the rows are read back by id through this.
+    /// the distinct ids in the cohort's order, the text order unless a view
+    /// numbered them by another [`IdOrder`](crate::IdOrder), so the pairs and
+    /// weights of an outcome on the rows are read back by id through this.
     #[must_use]
     pub fn label(&self, code: u32) -> Option<&str> {
         let code = usize::try_from(code).ok()?;
@@ -398,14 +460,19 @@ impl Cohort {
     /// The code of the id `label`, `None` when no row has it.
     #[must_use]
     pub fn code_of(&self, label: &str) -> Option<u32> {
+        let code_at = |position: usize| match &self.text_order {
+            Some(by_text) => by_text.get(position).copied(),
+            None => u32::try_from(position).ok(),
+        };
         let (mut low, mut high) = (0_usize, self.label_ends.len());
         while low < high {
             let mid = low + (high - low) / 2;
-            let text = self.label(u32::try_from(mid).ok()?)?;
+            let code = code_at(mid)?;
+            let text = self.label(code)?;
             match text.cmp(label) {
                 std::cmp::Ordering::Less => low = mid + 1,
                 std::cmp::Ordering::Greater => high = mid,
-                std::cmp::Ordering::Equal => return u32::try_from(mid).ok(),
+                std::cmp::Ordering::Equal => return Some(code),
             }
         }
         None

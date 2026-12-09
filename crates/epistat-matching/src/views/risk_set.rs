@@ -1,18 +1,19 @@
 //! [`RiskSetCohort`]: one row per person of a register cohort, with the
 //! dates risk sets are made of, the input of risk-set matching.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 
 use epistat_core::Day;
 
 use super::{
-    Col, ColumnKind, Columns, DateCol, ExactMissing, Label, LabelColumn, Pending, engine_day,
-    engine_days, length,
+    Col, ColumnKind, Columns, DateCol, ExactMissing, IdOrder, Label, LabelColumn, Pending,
+    engine_day, engine_days, length,
 };
 use crate::Error;
 use crate::cohort::Cohort;
 use crate::constraints::ResidenceSpell;
-use crate::role_transition::IdOrder;
+use crate::role_transition::IdRanks;
 
 /// Whether the `to` day of a residence spell is a day of residence.
 ///
@@ -315,7 +316,7 @@ impl RiskSetCohort {
     /// The id of the code `code`, `None` for a code no one has.
     ///
     /// A person's code is the position of their id among the distinct ids
-    /// in text order, the code an engine outcome carries
+    /// in the cohort's [`IdOrder`], the code an engine outcome carries
     /// ([`Matched::to_outcome`](crate::Matched::to_outcome) with the
     /// cohort's ids, or `MatchJob::run` on records coded the same way), so
     /// its pairs and weight tables are read back by id through this.
@@ -326,7 +327,7 @@ impl RiskSetCohort {
     /// let ids = ["p9", "p10", "a"];
     /// let birth = [0_i64, 1, 2];
     /// let cohort = RiskSetCohort::builder(&ids, DateCol::unix_days(&birth[..])).build()?;
-    /// // Text order: "a", "p10", "p9".
+    /// // Text ids in the order of their bytes: "a", "p10", "p9".
     /// assert_eq!(cohort.label(0), Some("a"));
     /// assert_eq!(cohort.label(2), Some("p9"));
     /// assert_eq!(cohort.label(3), None);
@@ -351,7 +352,7 @@ impl RiskSetCohort {
     }
 
     /// The order of the people's ids.
-    pub(crate) const fn id_order(&self) -> &IdOrder {
+    pub(crate) const fn id_order(&self) -> &IdRanks {
         &self.columns.order
     }
 
@@ -382,7 +383,7 @@ pub struct RiskSetCohortBuilder<'a> {
     pending: Pending,
     birth: Vec<Option<Day>>,
     index: Option<Vec<Option<Day>>>,
-    can_be_case: Option<&'a [bool]>,
+    can_be_case: Option<Cow<'a, [bool]>>,
     comparator_until: Option<Vec<Option<Day>>>,
     entry: Option<Vec<Option<Day>>>,
     death: Option<Vec<Option<Day>>>,
@@ -413,8 +414,23 @@ impl<'a> RiskSetCohortBuilder<'a> {
     /// Whether an index date makes the person a case. Where it is false the
     /// index date only ends the person's time at risk as a comparator.
     /// Without it every index date makes a case.
-    pub const fn can_be_case(mut self, flags: &'a [bool]) -> Self {
-        self.can_be_case = Some(flags);
+    pub fn can_be_case(mut self, flags: &'a [bool]) -> Self {
+        self.can_be_case = Some(Cow::Borrowed(flags));
+        self
+    }
+
+    /// [`can_be_case`](Self::can_be_case) from flags of the view's own.
+    pub(crate) fn can_be_case_owned(mut self, flags: Vec<bool>) -> Self {
+        self.can_be_case = Some(Cow::Owned(flags));
+        self
+    }
+
+    /// The order the ids are numbered in, which sets the order cases are
+    /// taken in and each pool is scanned in. Default [`IdOrder::Natural`];
+    /// [`IdOrder::Text`] gives the matched sets of epistat-matching before
+    /// 0.4.
+    pub fn id_order(mut self, order: IdOrder) -> Self {
+        self.pending.order = order;
         self
     }
 
@@ -495,7 +511,7 @@ impl<'a> RiskSetCohortBuilder<'a> {
     /// that starts after it ends ([`Error::SpellOrder`]).
     pub fn build(mut self) -> Result<RiskSetCohort, Error> {
         let n = self.pending.len();
-        if let Some(flags) = self.can_be_case
+        if let Some(flags) = &self.can_be_case
             && flags.len() != n
         {
             self.pending.fail(length("can be case", flags.len(), n));
@@ -541,7 +557,7 @@ impl<'a> RiskSetCohortBuilder<'a> {
             .transpose()?;
         let can_be_case = self
             .can_be_case
-            .map_or_else(|| vec![true; n], <[bool]>::to_vec);
+            .map_or_else(|| vec![true; n], Cow::into_owned);
         let columns = self.pending.build(birth, |mut builder| {
             if let Some(index) = index {
                 builder = builder.event_date(index);

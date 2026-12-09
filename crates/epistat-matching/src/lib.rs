@@ -441,7 +441,7 @@ pub use matched::{
 };
 pub use named_constraints::{Caliper, Constraint, OnMissing, Rule};
 pub use views::{
-    Col, ColumnKind, DateCol, ExactMissing, Label, LabelColumn, Residence, RiskSetCohort,
+    Col, ColumnKind, DateCol, ExactMissing, IdOrder, Label, LabelColumn, Residence, RiskSetCohort,
     RiskSetCohortBuilder, SpellEnd, TreatmentData, TreatmentDataBuilder, UnixDays,
 };
 
