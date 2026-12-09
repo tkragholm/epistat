@@ -3,8 +3,8 @@
 //!
 //! Every function takes the confidence level as a [`Level`] and returns an
 //! [`Interval`] that carries it. A level given as an alpha keeps the
-//! arithmetic of `1 - alpha / 2`, and one given as a confidence that of
-//! `1 - (1 - c) / 2`, so an alpha of `1.0 - 0.95` and a confidence of `0.95`
+//! arithmetic of $1 - \alpha / 2$, and one given as a confidence that of
+//! $1 - (1 - c) / 2$, so an alpha of `1.0 - 0.95` and a confidence of `0.95`
 //! can differ in the last bits; the caller's number is used as given. The
 //! replicate functions sort their input in place, except
 //! [`percentile_sorted`], which reads replicates already sorted. A NaN
@@ -13,8 +13,8 @@
 //!
 //! # Normal interval
 //!
-//! [`try_normal`] returns `estimate -/+ z * se`, where `z` is the standard
-//! normal quantile at the upper probability of the level, `1 - alpha / 2`. It
+//! [`try_normal`] returns $\text{estimate} \mp z \thinspace \mathrm{se}$, where $z$ is the standard
+//! normal quantile at the upper probability of the level, $1 - \alpha / 2$. It
 //! refuses a standard error that is negative or NaN, which would give reversed
 //! or undefined limits, and an estimate that is NaN; an infinite standard
 //! error gives infinite limits. A caller whose standard error can be NaN,
@@ -24,54 +24,58 @@
 //! # Percentile intervals
 //!
 //! [`percentile`] reads the bounds of the percentile interval \[1\]\[2\] from
-//! the `n` sorted replicates `x(0) <= ... <= x(n-1)`. [`Percentile`] chooses
+//! the $n$ sorted replicates $x_{(0)} \le \dots \le x_{(n-1)}$. [`Percentile`] chooses
 //! the rule. Type 7 is the rule for new work: it is R's default, it is the
 //! quantile of \[3\] that most software computes, and it does not depend on a
 //! convention about which side to round to. The other two reproduce existing
 //! software that reads the bounds as order statistics, so that its intervals
 //! can be reproduced exactly. Both round the position away from the centre;
 //! `OutwardRank` counts positions on `n - 1`, as type 7 does, and
-//! `OutwardCount` on `n`. With `last = n - 1`:
+//! `OutwardCount` on $n$. `Type7` takes the type 7 quantiles of \[3\] at
+//! $\alpha/2$ and $1 - \alpha/2$. With $m = n - 1$ the outward rules take
 //!
-//! ```text
-//! Type7:         quantiles at alpha/2 and 1 - alpha/2, type 7 of [3]
-//! OutwardRank:   x(floor(alpha/2 * last)),  x(min(ceil((1 - alpha/2) * last), last))
-//! OutwardCount:  x(floor(alpha/2 * n)),     x(ceil((1 - alpha/2) * n) - 1)
-//! ```
+//! $$
+//! \begin{aligned}
+//! \text{OutwardRank:} &\quad x_{(\lfloor m \alpha/2 \rfloor)}, \quad x_{(\min(\lceil m (1 - \alpha/2) \rceil, \thinspace m))}, \cr
+//! \text{OutwardCount:} &\quad x_{(\lfloor n \alpha/2 \rfloor)}, \quad x_{(\lceil n (1 - \alpha/2) \rceil - 1)}.
+//! \end{aligned}
+//! $$
 //!
 //! Type 7 interpolates linearly between order statistics, so it can return a
 //! value that is not a replicate. The two outward rules always return
-//! replicates. For `OutwardCount` the lower position is capped at `last` and
+//! replicates. For `OutwardCount` the lower position is capped at $m$ and
 //! the upper position is raised to at least the lower, so the bounds are in
 //! order.
 //!
-//! [`trimmed_percentile`] first drops `floor(trim * n)` replicates from each
+//! [`trimmed_percentile`] first drops $\lfloor n \cdot \text{trim} \rfloor$ replicates from each
 //! end of the sorted sample and then applies [`percentile`] to what is left;
 //! a trim that drops nothing gives the untrimmed interval. It refuses a trim
-//! outside `[0, 0.5)` and one that leaves fewer than two replicates.
+//! outside $[0, 0.5)$ and one that leaves fewer than two replicates.
 //!
 //! # Bias-corrected interval
 //!
 //! [`bias_corrected`] is the bias-corrected percentile interval of Efron
-//! \[4\] without the acceleration constant, so `a = 0`. The bias constant is
+//! \[4\] without the acceleration constant, so $a = 0$. With $\hat\theta$
+//! the estimate, the bias constant is
 //!
-//! ```text
-//! z0 = Phi^-1( clamp(#{x < estimate} / n, 0.5/n, 1 - 0.5/n) )
-//! ```
+//! $$
+//! z_0 = \Phi^{-1}\Bigl(\min\bigl(\max\bigl(\textstyle\sum_r \mathbf{1}(x_r \lt \hat\theta) / n, \thinspace 0.5/n\bigr), \thinspace 1 - 0.5/n\bigr)\Bigr).
+//! $$
 //!
-//! The clamp keeps `z0` finite when the estimate lies outside the replicates.
-//! With `z = Phi^-1(alpha/2)` and `Phi^-1(1 - alpha/2)` the lower and upper
+//! The clamp keeps $z_0$ finite when the estimate lies outside the replicates.
+//! With $z_{\text{lower}} = \Phi^{-1}(\alpha/2)$ and
+//! $z_{\text{upper}} = \Phi^{-1}(1 - \alpha/2)$ the lower and upper
 //! probabilities are
 //!
-//! ```text
-//! p_lower = Phi(2 z0 + z_lower),    p_upper = Phi(2 z0 + z_upper)
-//! ```
+//! $$
+//! p_{\text{lower}} = \Phi(2 z_0 + z_{\text{lower}}), \qquad p_{\text{upper}} = \Phi(2 z_0 + z_{\text{upper}}),
+//! $$
 //!
-//! and each bound is the replicate at the nearest rank of `p * (n - 1)`,
+//! and each bound is the replicate at the nearest rank of $p (n - 1)$,
 //! rounding halves away from zero. There is no interpolation. The function
-//! uses the Abramowitz-Stegun 7.1.26 approximation of `Phi` \[5\], with
-//! absolute error below `1.5e-7`, and Acklam's rational approximation of
-//! `Phi^-1`, with relative error below `1.2e-9`. Both are fixed
+//! uses the Abramowitz-Stegun 7.1.26 approximation of $\Phi$ \[5\], with
+//! absolute error below $1.5 \cdot 10^{-7}$, and Acklam's rational approximation of
+//! $\Phi^{-1}$, with relative error below $1.2 \cdot 10^{-9}$. Both are fixed
 //! approximations rather than the library's full-precision functions, so the
 //! interval matches implementations that use them.
 //!
@@ -81,7 +85,7 @@
 //!   [`InputError::NotFinite`] at its position, and replicates that
 //!   [`percentile_sorted`] finds out of order are [`InputError::Unsorted`].
 //! - One replicate gives that replicate as both bounds.
-//! - A trim outside `[0, 0.5)`, or one that leaves fewer than two
+//! - A trim outside $[0, 0.5)$, or one that leaves fewer than two
 //!   replicates, is [`InputError::Domain`].
 //!
 //! # References
@@ -113,19 +117,19 @@ use crate::{Error, empty};
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum Percentile {
-    /// R's type 7 quantiles at `alpha / 2` and `1 - alpha / 2`.
+    /// R's type 7 quantiles at $\alpha / 2$ and $1 - \alpha / 2$.
     Type7,
-    /// The replicates at positions `floor(alpha / 2 * (n - 1))` and
-    /// `ceil((1 - alpha / 2) * (n - 1))`, counting from 0: the ranks of type
+    /// The replicates at positions $\lfloor (n - 1) \alpha / 2 \rfloor$ and
+    /// $\lceil (n - 1)(1 - \alpha / 2) \rceil$, counting from 0: the ranks of type
     /// 7, rounded outward instead of interpolated.
     OutwardRank,
-    /// The replicates at positions `floor(alpha / 2 * n)` and
-    /// `ceil((1 - alpha / 2) * n) - 1`, counting from 0: positions counted on
+    /// The replicates at positions $\lfloor n \alpha / 2 \rfloor$ and
+    /// $\lceil n (1 - \alpha / 2) \rceil - 1$, counting from 0: positions counted on
     /// the number of replicates, rounded outward.
     OutwardCount,
 }
 
-/// `estimate -/+ z se`, a NaN limit as `None`.
+/// $\text{estimate} \mp z \thinspace \mathrm{se}$, a NaN limit as `None`.
 pub(crate) fn normal_limits(estimate: f64, se: f64, level: Level) -> Interval {
     let margin = normal::quantile(level.upper_probability()) * se;
     let defined = |v: f64| (!v.is_nan()).then_some(v);
@@ -136,8 +140,8 @@ pub(crate) fn normal_limits(estimate: f64, se: f64, level: Level) -> Interval {
     )
 }
 
-/// The normal interval `estimate -/+ z se`, with `z` the normal quantile at
-/// the level's upper probability, `1 - alpha / 2`, for a standard error that
+/// The normal interval $\text{estimate} \mp z \thinspace \mathrm{se}$, with $z$ the normal quantile at
+/// the level's upper probability, $1 - \alpha / 2$, for a standard error that
 /// is not negative.
 ///
 /// ```
@@ -240,13 +244,13 @@ fn sorted_bounds(sorted: &[f64], level: Level, rule: Percentile) -> Result<Inter
     Ok(Interval::new(Some(lower), Some(upper), level))
 }
 
-/// [`percentile`] after dropping `floor(trim * n)` replicates from each tail.
+/// [`percentile`] after dropping $\lfloor n \cdot \text{trim} \rfloor$ replicates from each tail.
 /// A trim that drops nothing gives the untrimmed interval.
 ///
 /// # Errors
 ///
 /// As [`percentile`], and [`InputError::Domain`] for a trim outside
-/// `[0, 0.5)` or one that leaves fewer than two replicates.
+/// $[0, 0.5)$ or one that leaves fewer than two replicates.
 #[expect(
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
@@ -288,9 +292,10 @@ pub fn trimmed_percentile(
 
 /// Efron's bias-corrected percentile interval, without acceleration.
 ///
-/// `z0` is the normal quantile of the share of replicates below `estimate`,
-/// kept within `[0.5 / n, 1 - 0.5 / n]`, and the bounds are the replicates at
-/// probabilities `Phi(2 z0 -/+ z)`, read at the nearest rank of `p (n - 1)`.
+/// $z_0$ is the normal quantile of the share of replicates below `estimate`,
+/// kept within $[0.5 / n, 1 - 0.5 / n]$, and the bounds are the replicates at
+/// probabilities $\Phi(2 z_0 \mp z)$, $z = \Phi^{-1}(1 - \alpha/2)$, read at
+/// the nearest rank of $p (n - 1)$.
 /// It uses the Abramowitz-Stegun normal CDF and Acklam's quantile, as the
 /// software whose intervals it reproduces does.
 ///

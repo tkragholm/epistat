@@ -2,46 +2,49 @@
 //!
 //! # Method
 //!
-//! A model with a spline term has `g(E y) = ... + B(x)' b`, with `B` a
-//! [`Basis`] and `b` the coefficients of its functions, and a covariance `V`
-//! of `b` from the fit (model-based or robust, as the caller prefers). The
-//! contrast of `x` against the reference value `x0` is
+//! A model with a spline term has $g(\mathbb{E} y) = \dots + B(x)^\top b$, with $B$ a
+//! [`Basis`] and $b$ the coefficients of its functions, and a covariance $V$
+//! of $b$ from the fit (model-based or robust, as the caller prefers). The
+//! contrast of $x$ against the reference value $x_0$ is
 //!
-//! ```text
-//! l(x)  = d(x)' b,      d(x) = B(x) - B(x0)
-//! se(x) = sqrt(d(x)' V d(x))
-//! ```
+//! $$
+//! \begin{aligned}
+//! l(x) &= d(x)^\top b, \qquad d(x) = B(x) - B(x_0), \cr
+//! \mathrm{se}(x) &= \sqrt{d(x)^\top V d(x)}.
+//! \end{aligned}
+//! $$
 //!
 //! The intercept and every other term of the model cancel, so the curve is 0
-//! with a standard error of 0 at `x0`. This is `rms::Predict` with
+//! with a standard error of 0 at $x_0$. This is `rms::Predict` with
 //! `ref.zero = TRUE`, and `Epi::ci.lin` with a contrast matrix of the rows
-//! `d(x)`. On a log or logit link, the exponential of the curve and its limits
+//! $d(x)$. On a log or logit link, the exponential of the curve and its limits
 //! is a ratio.
 //!
-//! The confidence level is a [`Level`] of confidence `1 - alpha`.
-//! [`Band::Pointwise`] gives the limits `l(x) -+ z se(x)` with
-//! `z = Phi^-1(1 - alpha / 2)`, the level's upper probability, each covering its own `l(x)` with probability
-//! `1 - alpha`. [`Band::SupT`] gives limits with the sup-t critical value `c`
-//! of [`crate::simultaneous::sup_t_from_covariance`], the `1 - alpha` quantile
+//! The confidence level is a [`Level`] of confidence $1 - \alpha$.
+//! [`Band::Pointwise`] gives the limits $l(x) \mp z \thinspace \mathrm{se}(x)$ with
+//! $z = \Phi^{-1}(1 - \alpha / 2)$, the level's upper probability, each
+//! covering its own $l(x)$ with probability $1 - \alpha$. [`Band::SupT`]
+//! gives limits with the sup-t critical value $c$
+//! of [`crate::simultaneous::sup_t_from_covariance`], the $1 - \alpha$ quantile
 //! of the largest absolute standardised deviation over the grid, so that the
-//! band covers the whole curve over the grid with probability `1 - alpha`. The
-//! covariance of the curve over the grid is `D V D'`, with `D` the stacked rows
-//! `d(x)`. The reference point has no variance and no deviation, so it does not
-//! enter the maximum, and a curve with no other point has `c = z`. The
-//! covariance over a grid has at most the rank of `V`, so the replicates are
-//! drawn for the coefficients, `b = diag(s) L z` with `L L'` the correlation
-//! of `V` and `s` its standard deviations, and mapped to the curve, which gives
-//! the same distribution as the `G x G` covariance without factoring it. The
+//! band covers the whole curve over the grid with probability $1 - \alpha$. The
+//! covariance of the curve over the grid is $D V D^\top$, with $D$ the stacked rows
+//! $d(x)$. The reference point has no variance and no deviation, so it does not
+//! enter the maximum, and a curve with no other point has $c = z$. The
+//! covariance over a grid has at most the rank of $V$, so the replicates are
+//! drawn for the coefficients, $b = \operatorname{diag}(s) L z$ with $L L^\top$ the correlation
+//! of $V$ and $s$ its standard deviations, and mapped to the curve, which gives
+//! the same distribution as the $G \times G$ covariance without factoring it. The
 //! coefficients must have positive variances for the band.
 //!
 //! # Accuracy
 //!
 //! The values are sums of a few products, so they agree with R to the rounding
-//! of the basis and of the covariance that R prints, about `1e-13` relative.
+//! of the basis and of the covariance that R prints, about $10^{-13}$ relative.
 //! The curve takes the basis as it is, outside the knots too: a restricted
 //! cubic or natural spline is linear there, which is a modelling assumption
 //! and not a result. The uncertainty from choosing the knots by the data is
-//! not part of `V`, as in R.
+//! not part of $V$, as in R.
 //!
 //! # References
 //!
@@ -73,7 +76,7 @@ const SYMMETRY: f64 = 1e-8;
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum Band {
-    /// Each point has its own interval of coverage `1 - alpha`.
+    /// Each point has its own interval of coverage $1 - \alpha$.
     Pointwise,
     /// The band covers the curve over the whole grid at once, with a sup-t
     /// critical value from the simulated replicates of the [`Bootstrap`].
@@ -87,7 +90,8 @@ pub struct CurvePoint {
     /// The grid value.
     pub x: f64,
     /// The contrast of `x` against the reference, with its standard error
-    /// and the limits `estimate -+ critical se` at the curve's level. Under
+    /// and the limits $\text{estimate} \mp c \thinspace \mathrm{se}$, $c$ the
+    /// critical value, at the curve's level. Under
     /// [`Band::SupT`] the interval's coverage is
     /// [`Coverage::Simultaneous`] with
     /// the sup-t value. There is no p-value.
@@ -249,12 +253,12 @@ pub fn contrast_curve<B: Basis + ?Sized>(
     })
 }
 
-/// The matrix `A = diag(1 / se) D diag(s) L` of the points `free`, row-major
-/// with `p` columns, where `D` holds the contrast rows, `s` the standard
-/// deviations of the coefficients (covariance `v`, `p x p`) and `L L'` their
-/// correlation. With `z` standard normal in `p` dimensions the standardised
-/// deviations of the curve are `A z`, since the coefficients are
-/// `diag(s) L z`. The curve has at most rank `p`, which a factor of its own
+/// The matrix $A = \operatorname{diag}(1 / \mathrm{se}) D \operatorname{diag}(s) L$ of the points `free`, row-major
+/// with $p$ columns, where $D$ holds the contrast rows, $s$ the standard
+/// deviations of the coefficients (covariance `v`, $p \times p$) and $L L^\top$ their
+/// correlation. With $z$ standard normal in $p$ dimensions the standardised
+/// deviations of the curve are $A z$, since the coefficients are
+/// $\operatorname{diag}(s) L z$. The curve has at most rank $p$, which a factor of its own
 /// covariance over the grid could not express.
 fn scaled_rows(
     rows: &[f64],
@@ -280,9 +284,9 @@ fn scaled_rows(
     Ok(a)
 }
 
-/// The quantile at the confidence of `level` of the largest `|A z|` over the
-/// replicates of `draws`, standard normal vectors `z` of length `p`, replicate
-/// `r` drawn from `replicate_seed(seed, r)`.
+/// The quantile at the confidence of `level` of the largest $\lvert A z \rvert$ over the
+/// replicates of `draws`, standard normal vectors $z$ of length $p$, replicate
+/// $r$ drawn from `replicate_seed(seed, r)`.
 fn sup_t(a: &[f64], p: usize, level: Level, draws: Bootstrap) -> Result<f64, Error> {
     let Bootstrap {
         replicates: draws,
@@ -313,8 +317,8 @@ mod tests {
     use epistat_linalg::basis::Polynomial;
     use epistat_linalg::mat;
 
-    /// A straight line `b1 x` through a basis `1, x`: the contrast is
-    /// `b1 (x - x0)` with the standard error `|x - x0| sqrt(v11)`, where the
+    /// A straight line $b_1 x$ through a basis $1, x$: the contrast is
+    /// $b_1 (x - x_0)$ with the standard error $\lvert x - x_0 \rvert \sqrt{v_{11}}$, where the
     /// intercept and its covariances cancel.
     #[test]
     fn a_line_has_the_contrast_of_its_slope() {
