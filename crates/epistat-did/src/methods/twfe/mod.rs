@@ -5,50 +5,59 @@
 //!
 //! # Method
 //!
-//! For unit `i` in period `t`, first treated in period `g_i` (never, for the
+//! For unit $i$ in period $t$, first treated in period $g_i$ (never, for the
 //! never treated), the static regression is
 //!
-//! ```text
-//! y_it = alpha_i + lambda_t + beta D_it + x_it' gamma + e_it,      D_it = 1[t >= g_i]
-//! ```
+//! $$
+//! y_{it} = \alpha_i + \lambda_t + \beta D_{it} + x_{it}^\top \gamma + e_{it}, \qquad D_{it} = \mathbf{1}(t \ge g_i)
+//! $$
 //!
-//! and the event study replaces `beta D_it` by one indicator per relative
-//! period `r = t - g_i` of the treated units,
+//! and the event study replaces $\beta D_{it}$ by one indicator per relative
+//! period $r = t - g_i$ of the treated units,
 //!
-//! ```text
-//! y_it = alpha_i + lambda_t + sum_{r != r_0} beta_r 1[t - g_i = r] + x_it' gamma + e_it
-//! ```
+//! $$
+//! y_{it} = \alpha_i + \lambda_t + \sum_{r \ne r_0} \beta_r \mathbf{1}(t - g_i = r) + x_{it}^\top \gamma + e_{it}
+//! $$
 //!
-//! with the reference period `r_0` left out (by default -1, the period before
-//! treatment) and with the never treated in no indicator. With binned end
-//! points `(lo, hi)` every relative period below `lo` counts as `lo` and every
-//! one above `hi` as `hi`, so the end coefficients pool the periods beyond
-//! them. An indicator that is collinear with the fixed effects and the others,
-//! as one more period is when no unit is never treated, is dropped and its
-//! coefficient is `None`, as `fixest` drops it.
+//! with the reference period $r_0$ left out (by default $-1$, the period
+//! before treatment) and with the never treated in no indicator. With binned
+//! end points `(lo, hi)` every relative period below `lo` counts as `lo` and
+//! every one above `hi` as `hi`, so the end coefficients pool the periods
+//! beyond them. An indicator that is collinear with the fixed effects and the
+//! others, as one more period is when no unit is never treated, is dropped
+//! and its coefficient is `None`, as `fixest` drops it.
 //!
 //! The unit and period effects are absorbed by [`epistat_glm::absorb`] and the
 //! regression is fitted by [`epistat_glm::feols`], so the cost is linear in the
 //! rows and no unit dummies are formed. The covariance is clustered by the
 //! panel's clusters, or by unit when it has none, with the small-sample
-//! correction of `fixest` (`G/(G - 1) (n - 1)/(n - K)`, with the unit effects
-//! nested in unit clusters not counted in `K`). The intervals and p-values use
-//! the t distribution with `G - 1` degrees of freedom, as `fixest` does.
+//! correction of `fixest`, $\frac{G}{G - 1} \cdot \frac{n - 1}{n - K}$, with
+//! the unit effects nested in unit clusters not counted in $K$. The intervals
+//! and p-values use the t distribution with $G - 1$ degrees of freedom, as
+//! `fixest` does.
 //!
 //! # Influence
 //!
-//! The influence function of a coefficient for unit `u` is
+//! The influence function of coefficient $k$ for unit $u$ is
 //!
-//! ```text
-//! psi_u = N_u e_k' B sum_{rows of u} w_it e_it x~_it,      B = (X~' W X~)^-1
-//! ```
+//! $$
+//! \psi_u = N_u \thinspace e_k^\top B \sum_t w_{ut} e_{ut} \tilde x_{ut}, \qquad B = (\tilde X^\top W \tilde X)^{-1}
+//! $$
 //!
-//! with `N_u` the number of units in the fit and `x~` the demeaned
-//! regressors. The `psi_u` sum to zero. [`Influence::variance`] over the
-//! panel's clusters gives `G/(G - 1) B (sum_g s_g s_g') B`, the reported
-//! covariance without its factor `(n - 1)/(n - K)`, under the
-//! [`ClusterRule`](epistat_inference::ClusterRule) of the factor `G/(G - 1)`
-//! of [`Twfe::ssc`].
+//! with $N_u$ the number of units in the fit, $e_{ut}$ the residuals, $e_k$
+//! the $k$-th unit vector and $\tilde x$ the demeaned regressors. The
+//! $\psi_u$ sum to zero. [`Influence::variance`] over the panel's clusters
+//! gives
+//!
+//! $$
+//! \frac{G}{G - 1} B \Bigl(\sum_g s_g s_g^\top\Bigr) B,
+//! $$
+//!
+//! with $s_g$ the sum of $w_{it} e_{it} \tilde x_{it}$ over the rows of
+//! cluster $g$: the reported covariance without its factor
+//! $(n - 1)/(n - K)$, under the
+//! [`ClusterRule`](epistat_inference::ClusterRule) of the factor
+//! $G/(G - 1)$ of [`Twfe::ssc`].
 //!
 //! # Interpretation
 //!
@@ -107,7 +116,7 @@ pub enum TwfeForm {
 }
 
 impl Default for TwfeForm {
-    /// The event study with reference period -1 and no bins.
+    /// The event study with reference period $-1$ and no bins.
     fn default() -> Self {
         Self::EventStudy {
             reference: -1,
@@ -130,7 +139,7 @@ panel_spec! {
         required {}
         optional {
             /// The treatment terms; by default the event study with
-            /// reference period -1 and no bins.
+            /// reference period $-1$ and no bins.
             form / get_form: TwfeForm = TwfeForm::default(), r _;
             /// The demeaning, `fixef.tol` and `fixef.iter` of `feols`.
             absorb / get_absorb: Absorb = Absorb::new(), r "fixef.tol";
@@ -163,7 +172,7 @@ impl Twfe {
     ///
     /// [`FitError::Failed`] with [`Error::NoTreatment`] for no treated row,
     /// [`Error::Bins`] for bins that do not contain the reference,
-    /// [`Error::Periods`] for periods that span more than 2^32 values,
+    /// [`Error::Periods`] for periods that span more than $2^{32}$ values,
     /// [`Error::Unsupported`] for repeated cross-sections and
     /// [`Error::Glm`] for the errors of the fit.
     pub fn fit_data(
@@ -232,7 +241,7 @@ impl TwfeFit {
         &self.covariance
     }
 
-    /// The `K` of the small-sample correction.
+    /// The $K$ of the small-sample correction.
     #[must_use]
     pub const fn df_k(&self) -> usize {
         self.df_k
