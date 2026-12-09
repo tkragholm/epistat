@@ -7,8 +7,10 @@
 //! corrects a plug-in estimate by the mean of its influence function.
 //! [`sandwich`] gives the M-estimator sandwich covariance and its
 //! small-sample factors. [`bootstrap()`] refits any estimator on resampled
-//! rows or clusters, and the [`bootstrap`](mod@bootstrap) module also draws
-//! multiplier and cluster bootstrap replicates of particular statistics.
+//! rows or clusters, [`bootstrap_with`] does the same for a statistic the
+//! caller computes from the table and the resample counts, and the
+//! [`bootstrap`](mod@bootstrap) module also draws multiplier and cluster
+//! bootstrap replicates of particular statistics.
 //! [`delta`] gives the standard error of a function of estimates by the delta
 //! method, with a numerical gradient. [`interval`] turns an estimate and
 //! a standard error, or a set of replicates, into a confidence interval.
@@ -95,6 +97,7 @@
 //! | `stats::p.adjust(p, "holm")` | [`multiplicity::adjust`]`(&p, Adjustment::Holm, None)` |
 //! | `mice::pool(fit)` for one coefficient | [`pooling::rubin`] with a [`Dfcom`] |
 //! | `boot::boot(data, statistic, R)` refitting a model | [`bootstrap()`] with [`Resample::rows`] |
+//! | `boot::boot(data, statistic, R)` with a statistic of one's own | [`bootstrap_with`] |
 //! | `car::deltaMethod(fit, "b1 / b2")`, `msm::deltamethod` | [`delta_method`] |
 //! | `numDeriv::grad(f, x)` | [`delta::gradient`] |
 //! | `stdReg::stdGlm(fit, data, X = "a")` for one value of `a` | [`standardise`] with an [`Intervention`] |

@@ -28,79 +28,54 @@
 //! failed replicates are left out of [`Replicates::se`] and
 //! [`Replicates::percentile`], and the result keeps the list.
 //!
-//! ```
-//! use core::fmt;
+//! A model is bootstrapped by its specification, any [`Estimator`]:
 //!
-//! use epistat_core::{
-//!     Acceptances, Bootstrap, Col, Diagnostics, Estimator, FitError, Fitted, Glance,
-//!     InputError, Level, Seed, Table,
-//! };
-//! use epistat_inference::bootstrap::{Resample, bootstrap};
+//! ```text
+//! let reps = bootstrap(&model, &data, Resample::clusters("family"),
+//!                      Bootstrap::new(999, Seed(7)), |fit| Ok(fit.estimate("treated")?.estimate))?;
+//! ```
+//!
+//! A statistic of one's own is a closure of the table and the resample
+//! counts, here the proportion admitted among the treated with families
+//! drawn whole, as `boot::boot(data, statistic, R)` with a cluster
+//! resampling:
+//!
+//! ```
+//! use epistat_core::{Bootstrap, CellFailure, InputError, Level, Seed, Table};
+//! use epistat_inference::bootstrap::{Resample, bootstrap_with};
 //! use epistat_inference::interval::Percentile;
 //!
-//! /// The mean of the column `y`, weighted by the resample counts.
-//! struct Mean;
-//!
-//! struct MeanFit {
-//!     mean: f64,
-//!     diagnostics: Diagnostics,
-//! }
-//!
-//! impl fmt::Display for MeanFit {
-//!     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-//!         write!(f, "mean {}", self.mean)
-//!     }
-//! }
-//!
-//! impl Fitted for MeanFit {
-//!     type Error = InputError;
-//!     fn diagnostics(&self) -> &Diagnostics {
-//!         &self.diagnostics
-//!     }
-//!     fn glance(&self) -> Glance {
-//!         Glance::new(0, 0, true)
-//!     }
-//!     fn to_table(&self) -> Table<'static> {
-//!         Table::builder().f64("mean", Col::from_vec(vec![self.mean])).build().expect("one column")
-//!     }
-//! }
-//!
-//! impl Estimator for Mean {
-//!     type Fit = MeanFit;
-//!     type Error = InputError;
-//!     fn fit(&self, data: &Table<'_>) -> Result<MeanFit, FitError<MeanFit, InputError>> {
-//!         self.fit_resampled(data, &vec![1; data.n_rows()])
-//!     }
-//!     fn fit_resampled(
-//!         &self,
-//!         data: &Table<'_>,
-//!         counts: &[u32],
-//!     ) -> Result<MeanFit, FitError<MeanFit, InputError>> {
-//!         let y = epistat_core::role::Role::new("outcome", "y").numeric(data)?;
-//!         let (mut sum, mut n) = (0.0, 0.0);
-//!         for (&v, &k) in y.values().iter().zip(counts) {
-//!             sum += f64::from(k) * v;
-//!             n += f64::from(k);
-//!         }
-//!         let diagnostics = Diagnostics::new(Acceptances::none());
-//!         Ok(MeanFit { mean: sum / n, diagnostics })
-//!     }
-//! }
-//!
-//! let y = [2.0, 4.0, 3.0, 7.0, 5.0, 3.0];
-//! let family = [1_i64, 1, 2, 2, 3, 3];
-//! let data = Table::builder().f64("y", &y).i64("family", &family).build()?;
-//! let replicates = bootstrap(
-//!     &Mean,
+//! let data = Table::builder()
+//!     .col("treated", [true, true, false, true, false, true, false, false])
+//!     .col("admitted", [1.0, 0.0, 0.0, 1.0, 1.0, 1.0, 0.0, 0.0])
+//!     .col("family", [1, 1, 2, 2, 3, 3, 4, 4])
+//!     .build()?;
+//! // A replicate that draws no treated person has no proportion: it fails,
+//! // and is left out under CellFailure::Skip.
+//! let replicates = bootstrap_with(
 //!     &data,
-//!     Resample::clusters("family"),
+//!     Resample::clusters("family").failed(CellFailure::Skip),
 //!     Bootstrap::new(199, Seed(20_381)),
-//!     |fit| Ok(fit.mean),
+//!     |table, counts| -> Result<f64, InputError> {
+//!         let treated = table.bool("treated")?;
+//!         let admitted = table.f64("admitted")?.values();
+//!         let (mut cases, mut n) = (0.0, 0.0);
+//!         for row in 0..table.n_rows() {
+//!             if treated.get(row) == Some(true) {
+//!                 cases += f64::from(counts[row]) * admitted[row];
+//!                 n += f64::from(counts[row]);
+//!             }
+//!         }
+//!         if n == 0.0 {
+//!             return Err(InputError::Empty { what: "treated rows" });
+//!         }
+//!         Ok(cases / n)
+//!     },
 //! )?;
-//! assert_eq!(*replicates.point(), 4.0);
+//! assert_eq!(*replicates.point(), 0.75);
 //! let se = replicates.se()?;
 //! let interval = replicates.percentile(Level::P95, Percentile::Type7)?;
-//! assert!(se > 0.0 && interval.lower < Some(4.0));
+//! assert!(se > 0.0 && interval.lower <= Some(0.75));
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 

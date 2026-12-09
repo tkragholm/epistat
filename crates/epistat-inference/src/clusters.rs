@@ -182,7 +182,7 @@ impl Clusters {
     /// use epistat_inference::Clusters;
     ///
     /// let family = [10_i64, 9, 10, 2];
-    /// let table = Table::builder().i64("family", &family).build()?;
+    /// let table = Table::builder().col("family", &family).build()?;
     /// let clusters = Clusters::of_column(&table, "family", CodeOrder::Natural)?;
     /// assert_eq!(clusters.of(), [2, 1, 2, 0]);
     /// # Ok::<(), epistat_inference::Error>(())
