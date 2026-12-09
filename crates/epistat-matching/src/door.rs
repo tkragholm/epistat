@@ -933,7 +933,8 @@ impl EffectFit<'_> {
 /// [`MatchGroups::effect`] makes it. Its [`fit`](Self::fit) matches the
 /// table and fits the outcome model to the table matched, so the effect
 /// can be pooled over imputed tables and bootstrapped with the units
-/// resampled and matched again.
+/// resampled and matched again. The estimand, the estimate and its
+/// cluster-robust variance are those of [`estimate_effects`].
 ///
 /// # The bootstrap
 ///
@@ -953,10 +954,12 @@ impl EffectFit<'_> {
 /// with replacement and fits the outcome model to the rows of the sets
 /// drawn. Replicate $b$ estimates
 ///
-/// $$\hat\tau^{*}_b = \hat\tau\Bigl(\bigcup_{s=1}^{S} c_{bs} \times
-/// \mathcal{M}_s\Bigr),$$
+/// $$
+/// \hat\tau^{\ast}_b = \hat\tau\Bigl(\bigcup_{s=1}^{S} c_{bs} \times
+/// \mathcal{M}_ s\Bigr),
+/// $$
 ///
-/// with $\mathcal{M}_s$ the rows of set $s$, $c_{bs}$ the number of times
+/// with $\mathcal{M}_ s$ the rows of set $s$, $c_{bs}$ the number of times
 /// replicate $b$ draws it from the $S$ sets, and $\hat\tau$ the outcome
 /// model's effect on those rows. A control in several sets enters with
 /// each of them.
