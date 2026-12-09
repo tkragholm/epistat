@@ -4,28 +4,29 @@
 //! # Algorithm
 //!
 //! The age effect is a step function with one level at each distinct time at
-//! which any case has an event, `u_1 < u_2 < .. < u_m`. A case observed on
-//! `[start_i, end_i)` contributes the event times that fall in it, and the
-//! probability that its event lies at `u_k` is
+//! which any case has an event, $u_1 < u_2 < \dots < u_m$. A case observed on
+//! $[\text{start}_ i, \text{end}_ i)$ contributes the event times that fall in it, and the
+//! probability that its event lies at $u_k$ is
 //!
-//! ```text
-//! exp(alpha_k + x_i(u_k)' beta) / sum_(l: u_l in [start_i, end_i)) exp(alpha_l + x_i(u_l)' beta)
-//! ```
+//! $$
+//! \frac{\exp\bigl(\alpha_k + x_i(u_k)^\top \beta\bigr)}
+//! {\sum_{l \thinspace : \thinspace u_l \in [\text{start}_ i, \text{end}_ i)} \exp\bigl(\alpha_l + x_i(u_l)^\top \beta\bigr)}
+//! $$
 //!
-//! with `x_i(u)` the risk-window indicators of the case at `u` and `alpha_1 =
-//! 0`. This is the conditional likelihood of [`super::fit`] on pieces of unit
+//! with $x_i(u)$ the risk-window indicators of the case at $u$ and
+//! $\alpha_1 = 0$. This is the conditional likelihood of [`super::fit`] on pieces of unit
 //! length, one per case and event time in its observation, with a column for
 //! each event time after the first. [`semiparametric_pieces`] builds those
 //! pieces and their design, so the fit, its covariance, robust variance and
 //! intervals are those of the parametric case series. The relative incidence
 //! is free of any assumption on the shape of the age effect, at the cost of
-//! `m - 1` nuisance columns.
+//! $m - 1$ nuisance columns.
 //!
 //! # Scale
 //!
 //! The design has one row per case and event time in its observation and
-//! `m - 1` age columns, and a Newton step of the fit costs `O(P p^2)` for `P`
-//! rows and `p` columns. With a few hundred distinct event times and a few
+//! $m - 1$ age columns, and a Newton step of the fit costs $O(P p^2)$ for $P$
+//! rows and $p$ columns. With a few hundred distinct event times and a few
 //! thousand cases that is seconds; with event times in days over many years it
 //! is not, and age bands or a smooth age effect are the practical choice.
 //!

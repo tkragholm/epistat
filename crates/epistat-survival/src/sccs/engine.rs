@@ -5,7 +5,7 @@
 use super::*;
 
 /// A risk window: the times from `from` to `to` after an exposure date, as
-/// `[date + from, date + to)`.
+/// $[\text{date} + \text{from}, \text{date} + \text{to})$.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct WindowSpec {
     /// The start relative to the exposure date, negative for a pre-exposure
@@ -51,8 +51,8 @@ pub struct SeasonStart {
 pub struct Calendar<'a> {
     /// The day at time 0 of each person.
     pub origin: &'a [Day],
-    /// Strictly increasing calendar dates. Calendar period `c` is
-    /// `[cut_(c-1), cut_c)`, with period 0 before the first cut.
+    /// Strictly increasing calendar dates. Calendar period $c$ is
+    /// $[\text{cut}_ {c-1}, \text{cut}_ c)$, with period 0 before the first cut.
     pub cuts: &'a [Day],
     /// The first days of the seasons, in calendar order from 1 January and at
     /// least two when given. Season `s` runs from `season_starts[s]` to the day

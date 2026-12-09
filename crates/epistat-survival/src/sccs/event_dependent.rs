@@ -21,34 +21,38 @@
 //!
 //! - level 0 holds the whole observation of a case whose observation starts
 //!   outside every dose period, with no piece exposed;
-//! - level `k` holds the observation from the start of dose `k` to the end,
-//!   with only the risk windows of dose `k` exposed.
+//! - level $k$ holds the observation from the start of dose $k$ to the end,
+//!   with only the risk windows of dose $k$ exposed.
 //!
 //! Each level of a case is a stratum of the conditional Poisson likelihood of
 //! [`super::fit`]. An event that falls in a risk window of a dose later than
 //! the level, which that level counts as unexposed, enters with the weight
-//! `exp(-beta_j)` of its window `j` instead of 1. The weights depend on
-//! `beta`, so the fit is repeated with the weights of the last estimate until
-//! `|beta_new - beta_old|` is at most `tolerance` times the number of exposure
+//! $\exp(-\beta_j)$ of its window $j$ instead of 1. The weights depend on
+//! $\beta$, so the fit is repeated with the weights of the last estimate until
+//! the Euclidean norm $\lVert \beta_{\text{new}} - \beta_{\text{old}} \rVert$ of the change
+//! of the exposure coefficients is at most `tolerance` times the number of exposure
 //! columns.
 //!
 //! The variance is the sandwich of the estimating equations \[1\]: with
-//! `r_l` the residual of piece `l`, its weighted event minus `n_s p_l` in its
-//! stratum `s`, and `x_l` its design row,
+//! $r_l$ the residual of piece $l$, its weighted event minus $n_s p_l$ in its
+//! stratum $s$, and $x_l$ its design row,
 //!
-//! ```text
-//! U_i     = sum_(l in case i) r_l x_l                         (all levels)
-//! A[j, m] = - sum_(l: x_lj = 1, event of the stratum in window m of a later dose) r_l
-//! B       = A - I,   I the information of the fit
-//! V       = B^-1 (sum_i U_i U_i') B^-T
-//! ```
+//! $$
+//! \begin{aligned}
+//! U_i &= \sum_{l \in \text{case } i} r_l x_l \quad \text{(all levels)}, \cr
+//! A_{jm} &= -\sum \bigl\lbrace r_l : x_{lj} \ne 0, \text{ the event of the stratum of } l
+//! \text{ in window } m \text{ of a later dose} \bigr\rbrace, \cr
+//! B &= A - I, \quad I \text{ the information of the fit}, \cr
+//! V &= B^{-1} \Bigl(\sum_i U_i U_i^\top\Bigr) B^{-\top},
+//! \end{aligned}
+//! $$
 //!
-//! where `A` is the derivative of the estimating equations through the
+//! where $A$ is the derivative of the estimating equations through the
 //! weights, zero in the columns of the age effects.
 //!
 //! The windows of every dose share their coefficients when
-//! `same_dose_parameters` is set; otherwise dose `k` has its own, and column
-//! `(k - 1) w + j` is window `j` of dose `k` for `w` windows. The age bands
+//! `same_dose_parameters` is set; otherwise dose $k$ has its own, and column
+//! $(k - 1) w + j$ is window $j$ of dose $k$ for $w$ windows. The age bands
 //! after the first follow.
 //!
 //! # Agreement with R
@@ -174,7 +178,7 @@ struct Row {
     age: u32,
     /// The exposure column, from 1, 0 unexposed.
     expo: u32,
-    /// The exposure column whose `exp(-beta)` weights this row's event, 0
+    /// The exposure column whose $\exp(-\beta)$ weights this row's event, 0
     /// when it is not weighted.
     weight: u32,
     /// The weight column of the event of the row's stratum, 0 when none.

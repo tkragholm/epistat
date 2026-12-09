@@ -7,20 +7,23 @@
 //!
 //! Each person contributes the events of their own observation period, which is
 //! cut into pieces with a constant age band and a constant exposure state.
-//! Person `i` has pieces `k` of length `e_ik`, covariates `x_ik` (indicators
-//! of the risk windows and of the age bands) and `y_ik` events. Events arise
-//! as a Poisson process whose rate is `phi_i exp(x_ik' beta)` in piece `k`,
-//! with a person-specific level `phi_i` that is left free. Conditional on the
-//! total `n_i = sum_k y_ik` the events of the person are multinomial over the
-//! pieces, and `phi_i` drops out \[1, 2\]:
+//! Person $i$ has pieces $k$ of length $e_{ik}$, covariates $x_{ik}$ (indicators
+//! of the risk windows and of the age bands) and $y_{ik}$ events. Events arise
+//! as a Poisson process whose rate is $\phi_i \exp(x_{ik}^\top \beta)$ in piece $k$,
+//! with a person-specific level $\phi_i$ that is left free. Conditional on the
+//! total $n_i = \sum_k y_{ik}$ the events of the person are multinomial over the
+//! pieces, and $\phi_i$ drops out \[1, 2\]:
 //!
-//! ```text
-//! eta_ik = x_ik' beta + ln e_ik
-//! p_ik   = exp(eta_ik) / sum_l exp(eta_il)
-//! ln L   = sum_i [ sum_k y_ik eta_ik - n_i ln sum_l exp(eta_il) ]
-//! score  = sum_i [ sum_k y_ik x_ik - n_i sum_k p_ik x_ik ]
-//! info   = sum_i n_i [ sum_k p_ik (x_ik - xbar_i)(x_ik - xbar_i)' ],   xbar_i = sum_k p_ik x_ik
-//! ```
+//! $$
+//! \begin{aligned}
+//! \eta_{ik} &= x_{ik}^\top \beta + \log e_{ik}, \qquad
+//! p_{ik} = \frac{\exp(\eta_{ik})}{\sum_l \exp(\eta_{il})}, \cr
+//! \log L &= \sum_i \Bigl[ \sum_k y_{ik} \eta_{ik} - n_i \log \sum_l \exp(\eta_{il}) \Bigr], \cr
+//! U &= \sum_i \Bigl[ \sum_k y_{ik} x_{ik} - n_i \sum_k p_{ik} x_{ik} \Bigr], \cr
+//! I &= \sum_i n_i \sum_k p_{ik} (x_{ik} - \bar x_i)(x_{ik} - \bar x_i)^\top, \qquad
+//! \bar x_i = \sum_k p_{ik} x_{ik}.
+//! \end{aligned}
+//! $$
 //!
 //! This is the profile likelihood of the Poisson regression with a free
 //! intercept for each person, so the slopes equal those of `glm(y ~
@@ -29,43 +32,45 @@
 //! holds the event as the case and `offset(log(e))`. With several events per
 //! person it is the product of the multinomial probabilities of the events,
 //! which is the likelihood of the stacked format of the `SCCS` package: one
-//! stratum per event, each over the whole observation period. `info` is
-//! the exact negative Hessian.
+//! stratum per event, each over the whole observation period. The information
+//! $I$ is the exact negative Hessian.
 //!
 //! # Estimation
 //!
-//! Newton-Raphson from `beta = 0` with the information as the Hessian and step
+//! Newton-Raphson from $\beta = 0$ with the information as the Hessian and step
 //! halving when the log likelihood falls. The sums over persons are formed in
 //! blocks of 512 persons, each person's terms in piece order and the blocks
 //! added in order, so the bits do not depend on the number of threads. The
-//! log-sum-exp subtracts the largest `eta_il`. The information is factorised
-//! as `coxph` does it ([`crate::cox`]): a column whose pivot at `beta = 0` is
+//! log-sum-exp subtracts the largest $\eta_{il}$. The information is factorised
+//! as `coxph` does it ([`crate::cox`]): a column whose pivot at $\beta = 0$ is
 //! below `alias_tolerance` times the largest diagonal element is aliased, as a
 //! column that is constant within every person is, and its coefficient is
 //! `None`.
 //!
 //! The iteration stops when the log likelihood changes by at most `tolerance`
-//! relative to `max(|ln L|, 1)`. A last step that is not small means the
+//! relative to $\max(\lvert \log L \rvert, 1)$. A last step that is not small means the
 //! maximum does not exist (a risk window with no events, all the events of a
-//! person set in one window): the Newton step on the scaled column, `|(I^-1
-//! U)_j| s_j` with `s_j` the within-person standard deviation of the column,
-//! then exceeds `max(sqrt(tolerance), 1e-9)`, as `coxph` warns of a coefficient
+//! person set in one window): the Newton step on the scaled column,
+//! $\lvert (I^{-1} U)_ j \rvert s_j$, with $s_j = \sqrt{I_{jj}(0) / N}$ the within-person
+//! standard deviation of the column, $I(0)$ the information at $\beta = 0$ and $N$ the
+//! number of events, then exceeds $\max(\sqrt{\text{tolerance}}, 10^{-9})$, as `coxph` warns of a coefficient
 //! that may be infinite. The column is listed in `monotone_columns` and every
 //! estimate is `None`; [`Sccs::fit`] refuses the fit as separation unless its
 //! policy accepts it. The coefficients are not repaired.
 //!
-//! The covariance is `I^-1`. The robust covariance, from the person-level
-//! scores `s_i`, is the sandwich `I^-1 (sum_i s_i s_i') I^-1`, valid when the events of a
+//! The covariance is $I^{-1}$ at $\hat\beta$. The robust covariance, from the person-level
+//! scores $U_i$, is the sandwich $I^{-1} \bigl(\sum_i U_i U_i^\top\bigr) I^{-1}$, valid when
+//! the events of a
 //! person are not independent given the person's rate. The standard errors
 //! are the square roots of the diagonals, and
-//! [`SccsFit::relative_incidence`] gives `exp(b)` with the Wald interval
-//! `exp(b -+ z se)`, `z` the normal quantile of the level, and the two-sided
-//! Wald p-value. `standardsccs` prints its interval with `z = 1.96`, which
+//! [`SccsFit::relative_incidence`] gives $\exp(\hat\beta_j)$ with the Wald interval
+//! $\exp(\hat\beta_j \mp z \thinspace \mathrm{se}_ j)$, $z$ the normal quantile of the level, and the two-sided
+//! Wald p-value. `standardsccs` prints its interval with $z = 1.96$, which
 //! differs from the quantile `1.959964` in the fourth decimal of the limits.
 //!
 //! # The pieces
 //!
-//! [`build`] cuts the observation period `[start_i, end_i)` of each
+//! [`build`] cuts the observation period $[\text{start}_ i, \text{end}_ i)$ of each
 //! person at the age cut points, at the boundaries of every risk window of
 //! every exposure date of every exposure series, and at the calendar cuts and
 //! season starts, and counts the events in each piece. Time is continuous and
@@ -73,7 +78,7 @@
 //! starts there, and for dates in days `end` is the last observed day plus
 //! one. All times, the observation period, the exposure dates, the events and
 //! the age cut points, are on one scale, usually age in days. A
-//! [`WindowSpec`] covers `[date + from, date + to)` for each exposure date of
+//! [`WindowSpec`] covers $[\text{date} + \text{from}, \text{date} + \text{to})$ for each exposure date of
 //! the person, and `to` may be infinite. Windows of one series may not
 //! overlap. Where windows of different dates of one series overlap, the piece
 //! takes the window of the latest date, so that a pre-exposure window of a
@@ -82,10 +87,10 @@
 //! drugs may overlap and the design then has both indicators set, the
 //! multiplicative model of `standardsccs` with several drugs.
 //!
-//! A [`Calendar`] places each person's time on the calendar: time `t` is `t`
-//! days after the day `origin_i`, so with time as age in days `origin_i` is
+//! A [`Calendar`] places each person's time on the calendar: time $t$ is $t$
+//! days after the day $\text{origin}_ i$, so with time as age in days $\text{origin}_ i$ is
 //! the date of birth. Calendar cuts are dates, and each falls at the time
-//! `cut - origin_i` of the person. A season starts on the same day of the
+//! $\text{cut} - \text{origin}_ i$ of the person. A season starts on the same day of the
 //! calendar every year, and the days before the first start of the year belong
 //! to the last season, as in `standardsccs` with `seasongrp` and `dob`.
 //! Neighbouring pieces with the same labels are merged, which does not change
@@ -117,8 +122,8 @@
 //!
 //! # Scale
 //!
-//! One pass is `O(P p^2)` for `P` pieces and `p` columns, plus the design,
-//! which is held in memory: `P p` doubles, 12 GB for `10^8` pieces and 15
+//! One pass is $O(P p^2)$ for $P$ pieces and $p$ columns, plus the design,
+//! which is held in memory: $P p$ doubles, 12 GB for $10^8$ pieces and 15
 //! columns. A study of that size cuts the cases into parts of persons and sums
 //! the person terms of the parts with its own code.
 //!
@@ -220,7 +225,7 @@ epistat_core::spec! {
             max_iterations / get_max_iterations: usize = 25, r _;
             /// The relative change of the log likelihood at convergence.
             tolerance / get_tolerance: f64 = 1e-10, r _;
-            /// A column is aliased when its pivot at `beta = 0` is below this
+            /// A column is aliased when its pivot at $\beta = 0$ is below this
             /// times the largest diagonal element of the information, as
             /// `toler.chol` of `coxph.control`.
             alias_tolerance / get_alias_tolerance: f64 = f64::EPSILON.powf(0.75), r _;
@@ -455,7 +460,7 @@ impl SccsFit {
         self.log_likelihood
     }
 
-    /// The log likelihood at `beta = 0`, `None` when no person has an event in
+    /// The log likelihood at $\beta = 0$, `None` when no person has an event in
     /// a person with more than one piece.
     #[must_use]
     pub const fn null_log_likelihood(&self) -> Option<f64> {
@@ -934,7 +939,7 @@ pub(crate) fn fit(data: &SccsData<'_>, x: MatRef<'_, f64>, opts: &Settings) -> R
     Ok(result)
 }
 
-/// The square roots of the diagonal of a `p * p` covariance.
+/// The square roots of the diagonal of a $p \times p$ covariance.
 fn diagonal_roots(covariance: &[Option<f64>], p: usize) -> Vec<Option<f64>> {
     (0..p)
         .map(|j| covariance[j * p + j].map(f64::sqrt))
@@ -1002,25 +1007,25 @@ impl RelativeIncidence {
         self.se
     }
 
-    /// `exp(coefficient)`.
+    /// $\exp(\hat\beta)$.
     #[must_use]
     pub const fn relative_incidence(&self) -> f64 {
         self.relative_incidence
     }
 
-    /// The lower limit, `exp(coefficient - z se)`.
+    /// The lower limit, $\exp(\hat\beta - z \thinspace \mathrm{se})$.
     #[must_use]
     pub const fn lower(&self) -> f64 {
         self.lower
     }
 
-    /// The upper limit, `exp(coefficient + z se)`.
+    /// The upper limit, $\exp(\hat\beta + z \thinspace \mathrm{se})$.
     #[must_use]
     pub const fn upper(&self) -> f64 {
         self.upper
     }
 
-    /// The Wald statistic, `coefficient / se`.
+    /// The Wald statistic, $\hat\beta / \mathrm{se}$.
     #[must_use]
     pub const fn z(&self) -> f64 {
         self.z
@@ -1035,7 +1040,7 @@ impl RelativeIncidence {
 
 impl SccsFit {
     /// The relative incidence of each column with its Wald interval at
-    /// `level`, `exp(b +- z se)` with `z` the `(1 + level) / 2` normal
+    /// `level`, $\exp(\hat\beta \pm z \thinspace \mathrm{se})$ with $z$ the $(1 + \text{level}) / 2$ normal
     /// quantile, and the two-sided Wald test of no effect, with the standard
     /// errors of `variance`. A column whose coefficient is `None` gives
     /// `None`.
@@ -1292,7 +1297,7 @@ impl Pieces {
         crate::expanded::gather(&self.person, per_person, "per_person")
     }
 
-    /// The length of each piece, `end - start`.
+    /// The length of each piece, $\text{end} - \text{start}$.
     #[must_use]
     pub fn length(&self) -> Vec<f64> {
         self.start
