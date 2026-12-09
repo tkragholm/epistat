@@ -19,7 +19,7 @@
 //! p(m | a, w)   = the density of M given A = a, W = w, marginal over Z
 //! ```
 //!
-//! the same mean `y(a', a*)` that [`super::mediate_interventional`] gives by
+//! the same mean `y(a', a*)` that [`super::MediateInterventional`] gives by
 //! parametric g-computation, and the effects are its differences as in
 //! [`MarginalMediation`]. Without the confounder `Z` drops out and
 //! `theta(a', a*)` is the mean `E[Y(a', M(a*))]` of the natural effects
@@ -134,7 +134,7 @@
 //!
 //! # How it relates to g-computation
 //!
-//! [`super::mediate_interventional`] estimates the same means by
+//! [`super::MediateInterventional`] estimates the same means by
 //! substitution into parametric models of the confounder, the mediator and
 //! the outcome. When those models are right it is consistent and efficient
 //! within them; when any is wrong it is not. The estimators here are
@@ -142,7 +142,7 @@
 //! right (`v` or `g` together with `(q, h, r)`, `(b, q)` or `(b, u)`), and
 //! efficient in the nonparametric model when all converge fast enough.
 //! With generalised linear models as learners and no cross-fitting, both are
-//! consistent where the models of [`super::mediate_interventional`] are right
+//! consistent where the models of [`super::MediateInterventional`] are right
 //! and those here contain the truth, and the two then differ by
 //! `O(n^-1/2)`, as two regular estimators of one mean.
 //!

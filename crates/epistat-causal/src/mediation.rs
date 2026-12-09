@@ -13,9 +13,9 @@
 //!
 //! The effects here are conditional on the covariates at given values. The
 //! marginal effects, means over the persons, come from
-//! [`mediate_weighting`], which weights the outcomes by the ratio of mediator
+//! [`MediateWeighting`], which weights the outcomes by the ratio of mediator
 //! probabilities or by models of the exposure, and from
-//! [`mediate_interventional`], the interventional effects by g-computation
+//! [`MediateInterventional`], the interventional effects by g-computation
 //! when a confounder of the mediator and the outcome is affected by the
 //! exposure, and from [`mediate_efficient`], the efficient one-step and
 //! targeted estimators of the interventional or natural effects from
@@ -240,7 +240,7 @@ pub(crate) struct MediationOptions {
     pub level: Level,
 }
 
-/// The effects of [`mediate_regression`].
+/// The effects of [`MediateRegression`].
 #[non_exhaustive]
 #[derive(Debug, Clone)]
 pub struct Mediation {

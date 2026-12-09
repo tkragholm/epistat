@@ -253,7 +253,7 @@ pub(crate) struct AndersonRubinOptions {
     pub adjustment: SandwichAdjustment,
 }
 
-/// The result of [`anderson_rubin`].
+/// The result of [`AndersonRubin`].
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 pub struct AndersonRubinFit {
@@ -284,7 +284,7 @@ pub(crate) struct ClrOptions {
     pub level: Level,
 }
 
-/// The result of [`conditional_lr`].
+/// The result of [`Clr`].
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 pub struct ClrFit {

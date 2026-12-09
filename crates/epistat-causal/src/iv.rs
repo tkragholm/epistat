@@ -12,7 +12,7 @@
 //!
 //! # Wald estimator
 //!
-//! [`wald_iv`], for a binary instrument, with case weights `w`:
+//! [`WaldIv`], for a binary instrument, with case weights `w`:
 //!
 //! ```text
 //! effect = (ybar_1 - ybar_0) / (abar_1 - abar_0)
@@ -46,7 +46,7 @@
 //!
 //! # Two-stage least squares
 //!
-//! [`two_sls`] takes the endogenous regressors `X_1` (`k_1` columns), the
+//! [`TwoSls`] takes the endogenous regressors `X_1` (`k_1` columns), the
 //! exogenous regressors `X_0` (`k_0` columns, the intercept among them) and the
 //! excluded instruments `Z_1` (`l_1 >= k_1` columns). With the regressors `X =
 //! [X_1, X_0]` (`k` columns), the instruments `W = [X_0, Z_1]` (`l` columns), the
@@ -119,7 +119,7 @@
 //!
 //! # Two-stage residual inclusion
 //!
-//! [`tsri`] (Terza, Basu and Rathouz 2008) regresses each endogenous regressor
+//! [`Tsri`] (Terza, Basu and Rathouz 2008) regresses each endogenous regressor
 //! on `W` by weighted least squares, and fits a generalised linear model with
 //! the canonical link of the outcome on `D = [X_1, X_0, V]`, with `V` the
 //! first-stage residuals. The coefficients of `V` test endogeneity. The
@@ -148,7 +148,7 @@
 //! whole two-stage procedure, which a bootstrap approximates. With a Gaussian
 //! outcome the coefficients of `X` are those of two-stage least squares, and
 //! with as many instruments as endogenous regressors so is the covariance:
-//! the robust one of [`two_sls`] without a small-sample factor.
+//! the robust one of [`TwoSls`] without a small-sample factor.
 //!
 //! The coefficient of `X_1` in a logistic second stage is an odds ratio
 //! conditional on the first-stage residual, not the marginal or the complier
@@ -214,7 +214,7 @@ use crate::shared::{
 };
 use crate::weak_iv::ConfidenceSet;
 
-/// The data of [`two_sls`] and [`tsri`].
+/// The data of [`TwoSls`] and [`Tsri`].
 #[derive(Debug, Clone, Copy)]
 pub struct IvInput<'a> {
     /// The outcome.
@@ -261,7 +261,7 @@ pub struct FirstStage {
     pub coefficients: Vec<f64>,
 }
 
-/// The result of [`two_sls`].
+/// The result of [`TwoSls`].
 #[non_exhaustive]
 #[derive(Debug, Clone)]
 pub struct TwoSlsFit {
@@ -272,7 +272,7 @@ pub struct TwoSlsFit {
     /// `None` without residual degrees of freedom.
     pub model_covariance: Covariance,
     /// The sandwich, clustered when clusters were given, with the factor of
-    /// [`IvOptions::adjustment`]; every entry `None` where the factor does
+    /// [`TwoSls::adjustment`]; every entry `None` where the factor does
     /// not exist.
     pub robust_covariance: Covariance,
     /// The residual standard deviation, `None` without residual degrees of
@@ -915,7 +915,7 @@ fn second_pass(input: &IvInput<'_>, omega: &[f64], m: &Models<'_>, meat: bool) -
     }
 }
 
-/// The data of [`wald_iv`].
+/// The data of [`WaldIv`].
 #[derive(Debug, Clone, Copy)]
 pub struct WaldInput<'a> {
     /// The outcome.
@@ -939,7 +939,7 @@ pub(crate) struct WaldOptions {
     pub level: Level,
 }
 
-/// The result of [`wald_iv`].
+/// The result of [`WaldIv`].
 #[non_exhaustive]
 #[derive(Debug, Clone)]
 pub struct WaldIvFit {
@@ -1105,7 +1105,7 @@ pub(crate) struct TsriOptions {
     pub level: Level,
 }
 
-/// The result of [`tsri`].
+/// The result of [`Tsri`].
 #[non_exhaustive]
 #[derive(Debug, Clone)]
 pub struct TsriFit {
@@ -1189,7 +1189,7 @@ crate::fitted::fitted!(TsriFit, "Two-stage residual inclusion", |s| diagnostics 
 ///
 /// # Errors
 ///
-/// The errors of [`two_sls`]'s input; [`Error::Invalid`] for a family other
+/// The errors of [`TwoSls`]'s input; [`Error::Invalid`] for a family other
 /// than Gaussian, binomial and Poisson; [`Error::Singular`] for instruments of
 /// deficient rank or a second stage whose information is singular;
 /// [`Error::Aliased`], [`Error::NotConverged`] and [`Error::Fit`] for a

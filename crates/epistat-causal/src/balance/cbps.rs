@@ -58,8 +58,8 @@
 //!                     [ (n/n_t) e xx'       (n/n_t)^2 e/(1-e) xx'        ]
 //! ```
 //!
-//! as in the `CBPS` package. With [`CbpsOptions::two_step`], `W` is fixed at a
-//! start that [`CbpsOptions::start`] chooses. [`TwoStepStart::Package`], the
+//! as in the `CBPS` package. With [`Cbps::two_step`], `W` is fixed at a
+//! start that [`Cbps::start`] chooses. [`TwoStepStart::Package`], the
 //! default, is the start of `CBPS::CBPS`: the logistic fit of `epistat_glm`,
 //! `beta_0`, scaled by the factor `a` in `[0.8, 1.1]` that minimises the
 //! continuously updated `J(a beta_0)`, found by Brent's method with tolerance
@@ -101,7 +101,7 @@
 //!
 //! The weights are `1/e` and `1/(1-e)` (ATE), `n/n_t` and `(n/n_t) e/(1-e)`
 //! (ATT), each divided by their sum `sum s wt` over its group when
-//! [`CbpsOptions::standardise`] is set, which is the default of the package.
+//! [`Cbps::standardise`] is set, which is the default of the package.
 //! Standardised weights sum to 1 in each group and the person counts as `s w`.
 //!
 //! # Variance
