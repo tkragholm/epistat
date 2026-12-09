@@ -49,13 +49,13 @@
 //! | R | epistat |
 //! |---|---|
 //! | `HonestDiD::constructOriginalCS(betahat, sigma, numPrePeriods, numPostPeriods, l_vec)` | [`honest::original`]`(&study, &target, level)` on an [`EventStudy`] |
-//! | `createSensitivityResults(..., Mvec = M)` | [`Sensitivity`](honest::Sensitivity)`::new(`[`Restriction::Smoothness`](honest::Restriction::Smoothness)` { m: `[`Grid::Values`](honest::Grid::Values)`(M) }).fit(&study, &target)` |
-//! | `createSensitivityResults_relativeMagnitudes(..., Mbarvec = Mbar)` | [`Sensitivity`](honest::Sensitivity) with [`Restriction::RelativeMagnitude`](honest::Restriction::RelativeMagnitude) and `.method(SensitivityMethod::ConditionalLeastFavourable(Bootstrap::new(1_000, Seed(0))))` for R's draws |
+//! | `createSensitivityResults(..., Mvec = M)` | [`Sensitivity`]`::new(`[`Restriction::Smoothness`](honest::Restriction::Smoothness)` { m: `[`Grid::Values`](honest::Grid::Values)`(M) }).fit(&study, &target)` |
+//! | `createSensitivityResults_relativeMagnitudes(..., Mbarvec = Mbar)` | [`Sensitivity`] with [`Restriction::RelativeMagnitude`](honest::Restriction::RelativeMagnitude) and `.method(SensitivityMethod::ConditionalLeastFavourable(Bootstrap::new(1_000, Seed(0))))` for R's draws |
 //! | `l_vec`, the target of the post-treatment coefficients | [`Target::Weights`](honest::Target::Weights), [`Target::Period`](honest::Target::Period) or [`Target::Average`](honest::Target::Average) |
 //! | `biasDirection`, `monotonicityDirection` | [`Shape::Sign`](honest::Shape::Sign), [`Shape::Monotone`](honest::Shape::Monotone) |
 //! | `method` | [`SensitivityMethod`](honest::SensitivityMethod) |
-//! | `pretrends::pretrends(betahat, sigma, tVec, referencePeriod, deltatrue)` | [`Pretrends`](pretrends::Pretrends) with [`Violation::Delta`](pretrends::Violation::Delta) |
-//! | `pretrends::slope_for_power(sigma, targetPower, tVec, referencePeriod)` | [`Pretrends`](pretrends::Pretrends) with [`Violation::Power`](pretrends::Violation::Power) |
+//! | `pretrends::pretrends(betahat, sigma, tVec, referencePeriod, deltatrue)` | [`Pretrends`] with [`Violation::Delta`](pretrends::Violation::Delta) |
+//! | `pretrends::slope_for_power(sigma, targetPower, tVec, referencePeriod)` | [`Pretrends`] with [`Violation::Power`](pretrends::Violation::Power) |
 //!
 //! A summary whose programs ended almost solved is refused unless
 //! `.solver(Solver::AcceptAlmostSolved)` is set, and each row says how its
