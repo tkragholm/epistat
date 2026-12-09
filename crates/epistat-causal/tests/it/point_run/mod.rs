@@ -5,7 +5,7 @@ use crate::sim;
 
 use epistat_causal::ProbabilityBounds;
 use epistat_causal::aipw::{AipwOptions, GlmInput, aipw_glm};
-use epistat_causal::balance::{OutcomeOptions, WeightVariance};
+use epistat_causal::balancing::{OutcomeOptions, WeightVariance};
 use epistat_causal::gcomputation::{
     GcomputationInput, GcomputationOptions, RegressionForm, gcomputation_glm, regression_dr_glm,
 };

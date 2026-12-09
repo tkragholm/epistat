@@ -226,7 +226,7 @@ pub enum CbpsMethod {
 ///
 /// The fit is the two-step generalised method of moments estimator, which is
 /// the default of CBPS (`twostep = TRUE`), from the package's start:
-/// `epistat_causal::balance::cbps` with `TwoStepStart::Package`. The design
+/// `epistat_causal::balancing::cbps` with `TwoStepStart::Package`. The design
 /// must have an `intercept` column.
 ///
 /// The solvers stop when the largest entry of the gradient of the minimised

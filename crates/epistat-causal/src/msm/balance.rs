@@ -4,7 +4,7 @@ use epistat_core::CaseWeights;
 use epistat_linalg::MatRef;
 
 use super::PeriodWeights;
-use crate::balance::{GroupSummary, summarise};
+use crate::balancing::{GroupSummary, summarise};
 use crate::error::Result;
 use crate::gps::CovariateBalance;
 use crate::shared::{check_len, compensated, finite_design, is_binary};

@@ -20,8 +20,8 @@ mod common;
 
 use common::{Lines, Rng, Table, Writer};
 use epistat_causal::Estimand;
-use epistat_causal::balance::OutcomeOptions;
-use epistat_causal::balance::{
+use epistat_causal::balancing::OutcomeOptions;
+use epistat_causal::balancing::{
     BalanceWeights, CbpsInput, CbpsOptions, EntropyInput, EntropyOptions, Identification,
     WeightVariance, balance_columns, cbps, entropy_balance,
 };

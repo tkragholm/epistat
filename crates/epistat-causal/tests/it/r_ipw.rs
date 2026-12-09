@@ -31,7 +31,7 @@ use crate::point_data;
 use crate::r_gcomputation::{Summary, compare, target};
 
 use epistat_causal::CaseWeights;
-use epistat_causal::balance::{OutcomeOptions, WeightVariance};
+use epistat_causal::balancing::{OutcomeOptions, WeightVariance};
 use epistat_causal::ipw::{PropensityInput, PropensityOptions, propensity_weights};
 use epistat_linalg::Mat;
 use epistat_testkit::load_json;

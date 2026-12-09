@@ -7,7 +7,7 @@
 //!   `fit_predictions` takes the predictions of models fitted elsewhere, with
 //!   the variance of the efficient influence function. Either can truncate or
 //!   trim by the propensity ([`PropensityRule`]).
-//! - [`balance`]: entropy balancing and the covariate balancing propensity score,
+//! - [`balancing`]: entropy balancing and the covariate balancing propensity score,
 //!   weights that balance the covariates directly, with outcome estimates whose
 //!   variance accounts for the estimation of the weights.
 //! - [`crossfit`]: cross-fitted predictions of the outcome and propensity
@@ -64,10 +64,10 @@
 //!   efficient one-step and targeted estimators of the interventional effects
 //!   with a binary such confounder, or of the natural effects without one,
 //!   from cross-fitted learners ([`mediation::mediate_efficient`]).
-//! - [`missing`]: inverse probability weighting for missing covariates, the
+//! - [`missing_data`]: inverse probability weighting for missing covariates, the
 //!   complete cases weighted by the inverse of their fitted probability of
 //!   being complete, with outcome models whose variance accounts for the
-//!   estimation of that probability ([`missing::response_weights`]).
+//!   estimation of that probability ([`missing_data::response_weights`]).
 //! - [`msm`]: marginal structural models for a treatment over periods:
 //!   plain and stabilised weights from a person-period table with a pooled
 //!   treatment model or one per period ([`MsmWeights`](msm::MsmWeights)), outcome
@@ -162,9 +162,9 @@
 //! | `cobalt::bal.tab(weightitMSM(...))` | [`PeriodWeights::balance`](msm::PeriodWeights::balance) |
 //! | `quantile(e[a == 1])`, `sum(e < l)`, `matchit(a ~ x, distance = e, discard = "both")` | [`positivity::propensity_overlap`] |
 //! | `table(interaction(x), a)` | [`positivity::empty_cells`] |
-//! | `survey::svyglm(y ~ a, design)` with the weights as known | [`WeightVariance::Fixed`](balance::WeightVariance::Fixed) in the [`OutcomeOptions`](balance::OutcomeOptions) |
-//! | `WeightIt::weightit(a ~ x, method = "ebal")`, `ebal::ebalance` | [`EntropyBalance`](balance::EntropyBalance) |
-//! | `CBPS::CBPS(a ~ x, method = "exact")` or `"over"` | [`Cbps`](balance::Cbps) with [`Identification`](balance::Identification) |
+//! | `survey::svyglm(y ~ a, design)` with the weights as known | [`WeightVariance::Fixed`](balancing::WeightVariance::Fixed) in the [`OutcomeOptions`](balancing::OutcomeOptions) |
+//! | `WeightIt::weightit(a ~ x, method = "ebal")`, `ebal::ebalance` | [`EntropyBalance`](balancing::EntropyBalance) |
+//! | `CBPS::CBPS(a ~ x, method = "exact")` or `"over"` | [`Cbps`](balancing::Cbps) with [`Identification`](balancing::Identification) |
 //! | `gfoRmula::gformula(obs_data, outcome_type = "survival", ...)` | [`gformula::gformula`] on [`PersonPeriods`](gformula::PersonPeriods) |
 //! | `WeightIt::weightit(a ~ x, method = "glm")` with a factor or numeric `a`, then `glm_weightit(y ~ a)` | [`Gps`](gps::Gps), then [`GpsOutcome`](gps::GpsOutcome); [`GpsWeights::weighted_regression`](gps::GpsWeights::weighted_regression) or [`weighted_glm`](gps::GpsWeights::weighted_glm) on a design given as a matrix |
 //! | `AER::ivreg(y ~ a + x \| z + x)`, `summary(fit, diagnostics = TRUE)`, `sandwich::vcovCL` | [`TwoSls`](iv::TwoSls) |
@@ -175,8 +175,8 @@
 //! | `CMAverse::cmest(model = "wb")`, the weighting estimator of the nested means | [`MediateWeighting`](mediation::MediateWeighting) with [`WeightingForm`](mediation::WeightingForm) |
 //! | `CMAverse::cmest(model = "gformula", postc = "l")` with a confounder affected by the exposure | [`MediateInterventional`](mediation::MediateInterventional) for exact g-computation, [`gformula::gformula_mediation`] by simulation |
 //! | `medoutcon::medoutcon(W, A, Z, M, Y, estimator = "tmle")`, `Z = NULL` for the natural effects | [`mediation::mediate_efficient`] with [`EfficientLearners`](mediation::EfficientLearners) and [`EfficientOptions`](mediation::EfficientOptions) |
-//! | `glm(r ~ z, binomial)`, then `glm(y ~ x, weights = 1 / p, subset = r == 1)` with a stacked sandwich | [`missing::response_weights`], then [`weighted_glm`](missing::ResponseWeights::weighted_glm) |
-//! | `DTRreg::DTRreg(y, blip.mod, treat.mod, tf.mod, method = "gest", dtr = FALSE, var.estim = "sandwich")` | [`GEstimation`](snm::GEstimation), with [`WeightVariance::Fixed`](balance::WeightVariance::Fixed) for `DTRreg`'s variance |
+//! | `glm(r ~ z, binomial)`, then `glm(y ~ x, weights = 1 / p, subset = r == 1)` with a stacked sandwich | [`missing_data::response_weights`], then [`weighted_glm`](missing_data::ResponseWeights::weighted_glm) |
+//! | `DTRreg::DTRreg(y, blip.mod, treat.mod, tf.mod, method = "gest", dtr = FALSE, var.estim = "sandwich")` | [`GEstimation`](snm::GEstimation), with [`WeightVariance::Fixed`](balancing::WeightVariance::Fixed) for `DTRreg`'s variance |
 //! | `gesttools::gestSingle(type = 3 or 4)` for a binary outcome | [`GEstimation`](snm::GEstimation) with [`BlipScale::Log`](snm::BlipScale::Log) and the fitted probabilities times the blip design among the treatment-free columns |
 //! | `estimand = "ATT"` in `WeightIt`, `ate`'s `estimand` | [`Estimand::Att`] in the options |
 //!
@@ -192,15 +192,15 @@
 //! which the standard errors were computed, so that a caller can form the
 //! variance of any other combination of the two means. The [`ClusterRule`]
 //! of each estimator is its R reference's and is stored on the influence
-//! function: [`aipw`] (`riskRegression::ate`), [`gcomputation`], [`balance`]
+//! function: [`aipw`] (`riskRegression::ate`), [`gcomputation`], [`balancing`]
 //! and [`ipw`] (`WeightIt`) and [`tmle::survival`] (`survtmle`) have the `n` divisor without clusters,
 //! `NoSmallSample`, and the factor `G / (G - 1)` with them, `SmallSample`;
 //! [`tmle`] has `tmle`'s `n - 1` divisor, `SmallSample`, with and without
 //! clusters.
 //!
 //! [`aipw::AipwFit`], [`tmle::TmleFit`], [`gcomputation::GcomputationFit`],
-//! [`balance::MeanDifference`] and
-//! [`balance::WeightedRegression`] implement [`Tidy`](epistat_core::Tidy): a
+//! [`balancing::MeanDifference`] and
+//! [`balancing::WeightedRegression`] implement [`Tidy`](epistat_core::Tidy): a
 //! table of the two means (`mean1`, `mean0`) or of the regression's
 //! coefficients with the influence-function covariance, which is a sandwich
 //! and is reported as [`VarianceKind::Robust`](epistat_core::VarianceKind).
@@ -226,7 +226,7 @@
 #![warn(missing_docs)]
 
 pub mod aipw;
-pub mod balance;
+pub mod balancing;
 mod bind;
 mod choices;
 pub mod counterfactual;
@@ -241,7 +241,7 @@ pub mod gps;
 pub mod ipw;
 pub mod iv;
 pub mod mediation;
-pub mod missing;
+pub mod missing_data;
 pub mod msm;
 pub mod positivity;
 mod shared;
@@ -257,7 +257,7 @@ pub use epistat_inference::{ClusterRule, Clusters, Influence, KeyedBy};
 pub use epistat_stats::weighted::ProbabilityBounds;
 pub use error::{Error, Model, Result};
 pub use aipw::{Aipw, AipwFit};
-pub use balance::{Cbps, CbpsFit, EntropyBalance, EntropyBalanceFit};
+pub use balancing::{Cbps, CbpsFit, EntropyBalance, EntropyBalanceFit};
 pub use gcomputation::{Gcomputation, GcomputationFit};
 pub use gps::{Gps, GpsOutcome};
 pub use ipw::{Ipw, IpwFit};
@@ -304,14 +304,14 @@ pub use epistat_linalg::design::{Factor, Knots, Spline, Terms};
 /// ```
 pub mod prelude {
     pub use crate::aipw::{self, Aipw, AipwFit, Trimmed};
-    pub use crate::balance::{
+    pub use crate::balancing::{
         self, Cbps, CbpsFit, EntropyBalance, EntropyBalanceFit, Identification,
     };
     pub use crate::counterfactual::{Intervention, standardise};
     pub use crate::gcomputation::{self, Gcomputation, GcomputationFit, RegressionForm};
     pub use crate::gformula::{self, GFormula};
     pub use crate::ipw::{self, Ipw, IpwFit};
-    pub use crate::missing::{self, ResponseWeighting};
+    pub use crate::missing_data::{self, ResponseWeighting};
     pub use crate::positivity::{self, EmptyCells, PropensityOverlap};
     pub use crate::gps::{self, Gps, GpsEstimand, GpsOutcome, GpsWeights};
     pub use crate::iv::{self, Tsri, TwoSls, WaldIv};

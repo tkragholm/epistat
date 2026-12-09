@@ -28,7 +28,7 @@
 //! below 2 here, plus the rounding of the sums, `16 n eps`.
 
 use epistat_causal::CaseWeights;
-use epistat_causal::balance::WeightVariance;
+use epistat_causal::balancing::WeightVariance;
 use epistat_causal::msm::{
     ModelForm, MsmInput, PeriodInput, PeriodOptions, PeriodWeights, TreatmentHistory, WeightsAt,
     period_weights,

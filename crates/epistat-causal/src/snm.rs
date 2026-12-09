@@ -205,7 +205,7 @@ use epistat_linalg::{Attempt, Mat, MatRef, Method, inverse};
 use epistat_simd::math::{exp, expit, ln};
 use epistat_stats::sum::Compensated;
 
-use crate::balance::WeightVariance;
+use crate::balancing::WeightVariance;
 use crate::bind::{Kept, WeightRole, columns, design, outcome_column, required};
 use crate::error::{Error, Model, Result, empty};
 use crate::shared::{

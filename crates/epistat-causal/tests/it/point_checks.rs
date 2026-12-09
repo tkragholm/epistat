@@ -3,7 +3,7 @@
 use crate::point_data;
 
 use epistat_causal::aipw::{AipwInput, AipwOptions, GlmInput, aipw, aipw_glm};
-use epistat_causal::balance::{OutcomeOptions, WeightVariance};
+use epistat_causal::balancing::{OutcomeOptions, WeightVariance};
 use epistat_causal::gcomputation::{
     GcomputationInput, GcomputationOptions, RegressionForm, gcomputation_glm, regression_dr_glm,
 };

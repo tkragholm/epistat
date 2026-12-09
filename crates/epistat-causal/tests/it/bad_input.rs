@@ -9,8 +9,8 @@
 
 use epistat_causal::Error;
 use epistat_causal::aipw::{AipwInput, AipwOptions, aipw};
-use epistat_causal::balance::cbps::{CbpsInput, CbpsOptions, cbps};
-use epistat_causal::balance::entropy::{
+use epistat_causal::balancing::cbps::{CbpsInput, CbpsOptions, cbps};
+use epistat_causal::balancing::entropy::{
     EntropyInput, EntropyOptions, balance_columns, entropy_balance,
 };
 use epistat_causal::tmle::survival::{SurvivalInput, SurvivalOptions, tmle_survival};

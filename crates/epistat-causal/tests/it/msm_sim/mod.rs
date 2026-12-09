@@ -5,7 +5,7 @@
 //! treatment that switches and one that stays on once started.
 
 use epistat_causal::CaseWeights;
-use epistat_causal::balance::WeightVariance;
+use epistat_causal::balancing::WeightVariance;
 use epistat_causal::msm::{
     ModelForm, MsmInput, PeriodInput, PeriodOptions, PeriodWeights, TreatmentHistory, WeightsAt,
     period_weights,

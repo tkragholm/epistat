@@ -19,7 +19,7 @@
 mod common;
 
 use common::{Lines, Rng, Table, Writer};
-use epistat_causal::balance::WeightVariance;
+use epistat_causal::balancing::WeightVariance;
 use epistat_causal::msm::{ModelForm, MsmInput, PeriodInput, PeriodOptions, period_weights};
 use epistat_core::Panel;
 use epistat_glm::Family;

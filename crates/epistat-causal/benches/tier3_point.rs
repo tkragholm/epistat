@@ -21,7 +21,7 @@
 mod common;
 
 use common::{Lines, Rng, Table, Writer};
-use epistat_causal::balance::OutcomeOptions;
+use epistat_causal::balancing::OutcomeOptions;
 use epistat_causal::gcomputation::{
     GcomputationInput, GcomputationOptions, RegressionForm, gcomputation_glm, regression_dr_glm,
 };

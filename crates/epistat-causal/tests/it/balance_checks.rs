@@ -7,8 +7,8 @@ use crate::balance_sim;
 use epistat_causal::CaseWeights;
 use epistat_causal::Error;
 use epistat_causal::Estimand;
-use epistat_causal::balance::OutcomeOptions;
-use epistat_causal::balance::{
+use epistat_causal::balancing::OutcomeOptions;
+use epistat_causal::balancing::{
     CbpsInput, CbpsOptions, EntropyInput, EntropyOptions, Identification, WeightVariance,
     balance_columns, cbps, entropy_balance,
 };

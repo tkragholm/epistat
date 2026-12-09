@@ -31,7 +31,7 @@
 //! models with the weights `s w`, the means a regression on the indicators of
 //! the two arms, and their variance is that of the stacked estimating
 //! equations of the propensity model and the outcome model, as in
-//! [`crate::balance`]: `IF_i = H^-1 (U_i + B phi_i)` with `B = sum_j U_j
+//! [`crate::balancing`]: `IF_i = H^-1 (U_i + B phi_i)` with `B = sum_j U_j
 //! dlog_j'`, `phi_i` the influence of `gamma` from
 //! `epistat_glm::Fit::influence_functions` and
 //!
@@ -88,7 +88,7 @@ use epistat_inference::Influence;
 use epistat_linalg::design::{Intercept, Terms};
 use epistat_linalg::Mat;
 
-use crate::balance::{
+use crate::balancing::{
     BalanceWeights, GroupSummary, MeanDifference, OutcomeOptions, WeightVariance,
     WeightedRegression, summarise,
 };

@@ -7,7 +7,7 @@ use epistat_linalg::{Mat, MatRef};
 
 use super::PeriodWeights;
 use crate::aipw::canonical;
-use crate::balance::{WeightVariance, WeightedRegression};
+use crate::balancing::{WeightVariance, WeightedRegression};
 use crate::error::{Error, Model, Result};
 use crate::shared::{check_finite, check_len, clusters, finite_design, fit_glm, glm_data};
 use crate::stack::{

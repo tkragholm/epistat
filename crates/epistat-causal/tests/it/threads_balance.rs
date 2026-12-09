@@ -5,7 +5,7 @@ use crate::balance_sim;
 
 use epistat_causal::CaseWeights;
 use epistat_causal::Estimand;
-use epistat_causal::balance::{
+use epistat_causal::balancing::{
     CbpsInput, CbpsOptions, EntropyInput, EntropyOptions, Identification, balance_columns, cbps,
     entropy_balance,
 };

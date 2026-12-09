@@ -8,9 +8,9 @@
 //! when the outcome is scaled, and that the logit blip with the treatment-free
 //! and blip terms as its association model is that model's coefficients.
 
-use epistat_causal::balance::WeightVariance;
+use epistat_causal::balancing::WeightVariance;
 use epistat_causal::gps::{GpsInput, GpsOptions, GpsTreatment, gps_weights};
-use epistat_causal::missing::{ResponseInput, ResponseOptions, response_weights};
+use epistat_causal::missing_data::{ResponseInput, ResponseOptions, response_weights};
 use epistat_causal::snm::{BlipScale, GestInput, GestOptions, GestStage, g_estimation};
 use epistat_causal::{Error, Estimand};
 use epistat_core::Classify;

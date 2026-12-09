@@ -25,7 +25,7 @@
 //! `1e-4` and `1e-3`.
 
 use epistat_causal::CaseWeights;
-use epistat_causal::balance::WeightVariance;
+use epistat_causal::balancing::WeightVariance;
 use epistat_causal::snm::{BlipScale, Gest, GestInput, GestOptions, GestStage, g_estimation};
 use epistat_linalg::Mat;
 use epistat_testkit::load_json;

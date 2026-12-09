@@ -3,9 +3,9 @@
 //! simulated data of the balance tests.
 
 use epistat_causal::CaseWeights;
-use epistat_causal::balance::{WeightVariance, WeightedRegression};
+use epistat_causal::balancing::{WeightVariance, WeightedRegression};
 use epistat_causal::gps::{GpsInput, GpsOptions, GpsTreatment, gps_weights};
-use epistat_causal::missing::{ResponseInput, ResponseOptions, response_weights};
+use epistat_causal::missing_data::{ResponseInput, ResponseOptions, response_weights};
 use epistat_causal::snm::{BlipScale, GestInput, GestOptions, GestStage, g_estimation};
 use epistat_glm::Family;
 use epistat_linalg::Mat;

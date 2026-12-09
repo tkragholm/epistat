@@ -15,8 +15,8 @@
 mod common;
 
 use common::{Lines, Rng, Table, Writer};
-use epistat_causal::balance::WeightVariance;
-use epistat_causal::missing::{ResponseInput, ResponseOptions, response_weights};
+use epistat_causal::balancing::WeightVariance;
+use epistat_causal::missing_data::{ResponseInput, ResponseOptions, response_weights};
 use epistat_glm::Family;
 use epistat_linalg::Mat;
 

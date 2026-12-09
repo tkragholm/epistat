@@ -26,7 +26,7 @@ use epistat_linalg::{Attempt, Mat, MatMut, MatRef, inverse, weighted_gram, weigh
 use epistat_core::{Level, check};
 
 use crate::aipw::canonical;
-use crate::balance::{WeightVariance, WeightedRegression};
+use crate::balancing::{WeightVariance, WeightedRegression};
 use crate::error::{Error, Model, Result};
 use crate::shared::{
     check_finite, check_len, clusters, compensated, finite_design, fit_glm, glm_data, row_keys,

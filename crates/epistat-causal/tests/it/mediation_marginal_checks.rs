@@ -5,7 +5,7 @@
 
 use crate::mediation_sim::{Confounded, simulate_confounded};
 
-use epistat_causal::balance::OutcomeOptions;
+use epistat_causal::balancing::OutcomeOptions;
 use epistat_causal::ipw::{PropensityInput, PropensityOptions, propensity_weights};
 use epistat_causal::mediation::{
     InterventionalInput, InterventionalOptions, MarginalMediation, MediationInput, Regression,

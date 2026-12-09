@@ -149,7 +149,7 @@ pub(crate) fn display_weights(
     f: &mut fmt::Formatter<'_>,
     title: &str,
     estimand: &dyn fmt::Display,
-    groups: &[(&str, crate::balance::GroupSummary)],
+    groups: &[(&str, crate::balancing::GroupSummary)],
     diagnostics: &Diagnostics,
 ) -> fmt::Result {
     writeln!(f, "{title} for the {estimand}")?;

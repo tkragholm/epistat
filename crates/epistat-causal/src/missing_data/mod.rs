@@ -29,7 +29,7 @@
 //! fitted with the weights `s w`, so an incomplete person, whose weight is 0,
 //! does not enter it and its covariates may hold any finite value. The variance
 //! stacks the estimating equations of `alpha` (and `pi`) and the outcome model,
-//! as in [`crate::balance`]: `IF_i = H^-1 (U_i + B phi_i)` with `B = sum_j U_j
+//! as in [`crate::balancing`]: `IF_i = H^-1 (U_i + B phi_i)` with `B = sum_j U_j
 //! dlog_j'`, where for a complete person
 //!
 //! ```text
@@ -71,7 +71,7 @@ use epistat_glm::response::ResponseModel;
 use epistat_linalg::MatRef;
 use epistat_linalg::design::{Intercept, Terms};
 
-use crate::balance::{GroupSummary, WeightVariance, WeightedRegression};
+use crate::balancing::{GroupSummary, WeightVariance, WeightedRegression};
 use crate::bind::{Kept, WeightRole, binary, columns, design, outcome_column, required};
 use crate::error::{Error, Model, Result};
 use crate::stack::{NuisanceRef, weighted_glm, weighted_regression};
@@ -200,7 +200,7 @@ epistat_core::spec! {
     /// the clusters.
     ///
     /// ```
-    /// use epistat_causal::missing::ResponseWeighting;
+    /// use epistat_causal::missing_data::ResponseWeighting;
     /// use epistat_causal::{Family, Terms};
     /// use epistat_core::Table;
     ///

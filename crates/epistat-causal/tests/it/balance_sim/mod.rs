@@ -1,6 +1,6 @@
 //! The simulated data of the thread and golden tests of the balance module.
 
-use epistat_causal::balance::BalanceWeights;
+use epistat_causal::balancing::BalanceWeights;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
 
@@ -52,7 +52,7 @@ pub fn simulate(n: usize) -> Simulated {
 /// Everything a thread or golden test compares for a set of weights and the
 /// estimates made with them.
 pub fn flatten(w: &BalanceWeights, s: &Simulated) -> Vec<f64> {
-    use epistat_causal::balance::{OutcomeOptions, WeightVariance};
+    use epistat_causal::balancing::{OutcomeOptions, WeightVariance};
     let mut out = w.weights().to_vec();
     for g in [w.controls(), w.treated()] {
         out.extend([g.sum, g.min, g.max, g.effective_sample_size.unwrap_or(0.0)]);

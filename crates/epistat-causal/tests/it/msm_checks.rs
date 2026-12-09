@@ -4,7 +4,7 @@
 
 use crate::msm_sim::{self, PERIODS};
 
-use epistat_causal::balance::WeightVariance;
+use epistat_causal::balancing::WeightVariance;
 use epistat_causal::ipw::{PropensityInput, PropensityOptions, propensity_weights};
 use epistat_causal::msm::{
     ModelForm, MsmInput, PeriodInput, PeriodOptions, TreatmentHistory, WeightsAt, period_weights,

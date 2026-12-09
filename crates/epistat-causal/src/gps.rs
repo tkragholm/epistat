@@ -37,7 +37,7 @@
 //! The outcome estimates, a weighted least squares or generalised linear model
 //! with the weights `s w`, have the influence functions of the stacked
 //! estimating equations of the weight model and the outcome model, as in
-//! [`crate::balance`]: `IF_i = H^-1 (U_i + B phi_i)` with `B = sum_j U_j
+//! [`crate::balancing`]: `IF_i = H^-1 (U_i + B phi_i)` with `B = sum_j U_j
 //! dlog_j'`. The parameters `phi` of the weights and the derivatives of the log
 //! weights are
 //!
@@ -57,7 +57,7 @@
 //! probabilities, `phi_i = G t_i` with `t_i` the person's scores and level
 //! terms and `G = diag(Cov b, I)`, so that `B phi_i = (B G) t_i` and no
 //! matrix with a row per person is kept. The variance and its rule
-//! are those of [`crate::balance`]: `WeightIt`'s `glm_weightit` with `vcov =
+//! are those of [`crate::balancing`]: `WeightIt`'s `glm_weightit` with `vcov =
 //! "asympt"`, clustered with the factor `G / (G - 1)`.
 //!
 //! # Balance
@@ -105,7 +105,7 @@ use epistat_linalg::{Mat, MatRef};
 use epistat_simd::math;
 use epistat_stats::sum::Compensated;
 
-use crate::balance::{
+use crate::balancing::{
     GroupSummary, WeightVariance, WeightedRegression, summarise, summarise_levels,
 };
 use crate::bind::{Kept, WeightRole, columns, design, numeric, outcome_column, required};

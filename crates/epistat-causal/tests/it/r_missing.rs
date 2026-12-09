@@ -21,8 +21,8 @@
 //! the numerical Jacobians of R at steps `1e-4` and `1e-3`.
 
 use epistat_causal::CaseWeights;
-use epistat_causal::balance::WeightVariance;
-use epistat_causal::missing::{ResponseInput, ResponseOptions, response_weights};
+use epistat_causal::balancing::WeightVariance;
+use epistat_causal::missing_data::{ResponseInput, ResponseOptions, response_weights};
 use epistat_glm::Family;
 use epistat_linalg::Mat;
 use epistat_testkit::load_json;

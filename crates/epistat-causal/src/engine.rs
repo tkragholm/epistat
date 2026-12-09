@@ -13,8 +13,8 @@
 //! | [`GlmInput`] | [`Aipw::fit_data`](crate::aipw::Aipw::fit_data), [`Tmle::fit_data`](crate::tmle::Tmle::fit_data) |
 //! | [`AipwInput`] | [`Aipw::fit_predictions`](crate::aipw::Aipw::fit_predictions), [`Tmle::fit_predictions`](crate::tmle::Tmle::fit_predictions), [`Tmle::fit_cross_validated`](crate::tmle::Tmle::fit_cross_validated) |
 //! | [`GcomputationInput`] | [`Gcomputation::fit_data`](crate::gcomputation::Gcomputation::fit_data), [`Gcomputation::fit_doubly_robust_data`](crate::gcomputation::Gcomputation::fit_doubly_robust_data) |
-//! | [`CbpsInput`] | [`Cbps::fit_data`](crate::balance::Cbps::fit_data) |
-//! | [`EntropyInput`] | [`EntropyBalance::fit_data`](crate::balance::EntropyBalance::fit_data) |
+//! | [`CbpsInput`] | [`Cbps::fit_data`](crate::balancing::Cbps::fit_data) |
+//! | [`EntropyInput`] | [`EntropyBalance::fit_data`](crate::balancing::EntropyBalance::fit_data) |
 //! | [`GpsInput`] | [`Gps::fit_data`](crate::gps::Gps::fit_data) |
 //! | [`IpwInput`] | [`Ipw::fit_data`](crate::ipw::Ipw::fit_data) |
 //! | [`IvInput`] | [`TwoSls::fit_data`](crate::iv::TwoSls::fit_data), [`Tsri::fit_data`](crate::iv::Tsri::fit_data) |
@@ -31,7 +31,7 @@
 //! that of the crate's version.
 
 pub use crate::aipw::{AipwInput, ArmPredictions, GlmInput};
-pub use crate::balance::{CbpsInput, EntropyInput};
+pub use crate::balancing::{CbpsInput, EntropyInput};
 pub use crate::gcomputation::GcomputationInput;
 pub use crate::gps::{GpsInput, GpsOutcomeInput, GpsTreatment};
 pub use crate::ipw::IpwInput;
@@ -48,7 +48,7 @@ pub use crate::gformula::closures::{
 pub use crate::mediation::efficient::{
     EfficientEstimator, EfficientInput, EfficientLearners, EfficientOptions, mediate_efficient,
 };
-pub use crate::missing::forms::{ResponseInput, ResponseOptions, response_weights};
+pub use crate::missing_data::forms::{ResponseInput, ResponseOptions, response_weights};
 pub use crate::positivity::forms::{
     CellInput, OverlapInput, OverlapOptions, empty_cells, propensity_overlap,
 };

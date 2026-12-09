@@ -13,7 +13,7 @@ use super::{
     ModelForm, MsmInput, PeriodInput, PeriodOptions, PeriodWeights, TreatmentHistory,
     WeightQuantiles, period_weights,
 };
-use crate::balance::{WeightVariance, WeightedRegression};
+use crate::balancing::{WeightVariance, WeightedRegression};
 use crate::bind::{Kept, WeightRole, binary, columns, design, outcome_column, required};
 use crate::error::{Error, Model, Result};
 

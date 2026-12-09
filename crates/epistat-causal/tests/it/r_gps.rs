@@ -21,7 +21,7 @@
 //! The balance statistics are sums of the weights times the covariates
 //! divided by a scale, so they move as the weights.
 
-use epistat_causal::balance::WeightVariance;
+use epistat_causal::balancing::WeightVariance;
 use epistat_causal::gps::{GpsInput, GpsOptions, GpsTreatment, GpsWeights, gps_weights};
 use epistat_causal::{CaseWeights, Estimand};
 use epistat_glm::Family;

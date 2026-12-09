@@ -5,7 +5,7 @@ use epistat_glm::response::{POSITIVITY, ResponseModel};
 use epistat_linalg::MatRef;
 
 use super::ResponseWeights;
-use crate::balance::summarise;
+use crate::balancing::summarise;
 use crate::error::{Error, Model, Result, empty};
 use crate::shared::{check_design, check_intercept, check_len};
 
@@ -36,7 +36,7 @@ pub struct ResponseOptions {
 /// complete, as the module documentation describes.
 ///
 /// ```
-/// use epistat_causal::balance::WeightVariance;
+/// use epistat_causal::balancing::WeightVariance;
 /// use epistat_causal::engine::{ResponseInput, ResponseOptions, response_weights};
 /// use epistat_linalg::Mat;
 ///

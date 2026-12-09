@@ -304,7 +304,7 @@ epistat_core::spec! {
     /// elsewhere.
     ///
     /// ```
-    /// use epistat_causal::balance::Cbps;
+    /// use epistat_causal::balancing::Cbps;
     /// use epistat_causal::Estimand;
     /// use epistat_core::Table;
     /// use epistat_linalg::design::Terms;

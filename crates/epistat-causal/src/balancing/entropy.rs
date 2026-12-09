@@ -144,7 +144,7 @@ epistat_core::spec! {
     /// the base weights whose means match the target's.
     ///
     /// ```
-    /// use epistat_causal::balance::EntropyBalance;
+    /// use epistat_causal::balancing::EntropyBalance;
     /// use epistat_causal::Estimand;
     /// use epistat_core::Table;
     /// use epistat_linalg::design::Terms;

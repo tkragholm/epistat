@@ -14,7 +14,7 @@
 mod common;
 
 use common::{Lines, Rng, Table, Writer};
-use epistat_causal::balance::WeightVariance;
+use epistat_causal::balancing::WeightVariance;
 use epistat_causal::gps::{GpsInput, GpsOptions, GpsTreatment, gps_weights};
 use epistat_linalg::Mat;
 

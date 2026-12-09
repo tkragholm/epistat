@@ -61,7 +61,7 @@
 //!
 //! the stacked estimating equations of every treatment model and the outcome
 //! model, `WeightIt::glm_weightit` on a `weightitMSM` object (`vcov =
-//! "asympt"`). [`WeightVariance::Fixed`](crate::balance::WeightVariance::Fixed) leaves out `B G psi_u` and takes the
+//! "asympt"`). [`WeightVariance::Fixed`](crate::balancing::WeightVariance::Fixed) leaves out `B G psi_u` and takes the
 //! weights as known (`vcov = "HC0"`, or `sandwich::vcovCL(type = "HC0",
 //! cadjust = FALSE)` clustered by unit). A truncated weight is its limit, and
 //! the limit moves with the models through the two order statistics it
@@ -89,7 +89,7 @@
 //! fitted probability numerically 0 or 1 are errors. A period whose rows are
 //! all out of the fits, as under an absorbing treatment that every unit has
 //! started, has no model. Sample weights are per unit and probability
-//! weights, as in [`crate::balance`].
+//! weights, as in [`crate::balancing`].
 //!
 //! # References
 //!
