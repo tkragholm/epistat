@@ -5,29 +5,32 @@
 //!
 //! # Algorithm
 //!
-//! For unit `i` in period `t`, first treated in period `g_i`, with
-//! covariates `x_it` and their deviations `x.._it = x_it - xbar_{g_i}` from the
-//! mean of the unit's cohort (over every row of the input, unweighted, as
-//! `etwfe` demeans), the regression is
+//! For unit $i$ in period $t$, first treated in period $g_i$, with
+//! covariates $x_{it}$ and their deviations $\ddot x_{it} = x_{it} - \bar x_{g_i}$
+//! from the mean of the unit's cohort (over every row of the input,
+//! unweighted, as `etwfe` demeans), the regression is
 //!
-//! ```text
-//! y_it = a_{g_i or i} + l_t + x_it' b + sum_{g != r} 1[g_i = g] x_it' b_g + sum_{s != t_1} 1[t = s] x_it' c_s
-//!        + sum_{(g, s) in C} D_it 1[g_i = g, t = s] (tau_gs + x.._it' d_gs) + e_it
-//! ```
+//! $$
+//! \begin{aligned}
+//! y_{it} = {} & a_{g_i} + l_t + x_{it}^\top b + \sum_{g \ne r} \mathbf{1}(g_i = g) \thinspace x_{it}^\top b_g + \sum_{s \ne t_1} \mathbf{1}(t = s) \thinspace x_{it}^\top c_s \cr
+//! & + \sum_{(g, s) \in C} D_{it} \mathbf{1}(g_i = g, t = s) \bigl(\tau_{gs} + \ddot x_{it}^\top d_{gs}\bigr) + e_{it}
+//! \end{aligned}
+//! $$
 //!
-//! with cohort effects (`etwfe`'s default) or unit effects
-//! ([`EtwfeEffects::Unit`], `ivar`), `r` the reference cohort and `t_1` the
-//! first period. The cells `C` and the indicator `D_it` depend on the
+//! with cohort effects $a_{g_i}$ (`etwfe`'s default) or unit effects $a_i$
+//! ([`EtwfeEffects::Unit`], `ivar`), $r$ the reference cohort and $t_1$ the
+//! first period. The cells $C$ and the indicator $D_{it}$ depend on the
 //! controls:
 //!
-//! - [`EtwfeComparison::NotYetTreated`] (`cgroup = "notyet"`): `D_it = 1[t >=
-//!   g_i]`, so the cells are the treated ones and the untreated rows of every
-//!   cohort are controls. Without never-treated units the last cohort is the
-//!   reference and the rows from its first treated period on are removed.
-//! - [`EtwfeComparison::NeverTreated`] (`cgroup = "never"`): `D_it = 1[t != g_i -
-//!   1]`, every cell of a treated cohort but the one before treatment, so
-//!   only the never treated are controls and the cells before treatment are
-//!   placebo effects.
+//! - [`EtwfeComparison::NotYetTreated`] (`cgroup = "notyet"`):
+//!   $D_{it} = \mathbf{1}(t \ge g_i)$, so the cells are the treated ones and
+//!   the untreated rows of every cohort are controls. Without never-treated
+//!   units the last cohort is the reference and the rows from its first
+//!   treated period on are removed.
+//! - [`EtwfeComparison::NeverTreated`] (`cgroup = "never"`):
+//!   $D_{it} = \mathbf{1}(t \ne g_i - 1)$, every cell of a treated cohort but
+//!   the one before treatment, so only the never treated are controls and the
+//!   cells before treatment are placebo effects.
 //!
 //! The reference cohort is the never treated; without them, the cohorts first
 //! treated after the last period, which are never treated in the panel.
@@ -41,93 +44,110 @@
 //! [`Etwfe::vcov`] names, clustered by the panel's clusters or by unit
 //! when it has none; `fixest`'s default, which `etwfe` keeps, is iid. The
 //! intervals and p-values of the coefficients use the t distribution, with
-//! `G - 1` degrees of freedom for a clustered covariance and `n - K`
+//! $G - 1$ degrees of freedom for a clustered covariance and $n - K$
 //! otherwise, as `fixest` does; those of the average effects use the normal,
 //! as `marginaleffects` does.
 //!
 //! # Average effects
 //!
-//! `emfx` averages, over a set of rows, the contrast of the prediction with
-//! `D = 1` and with `D = 0`,
+//! `emfx` averages, over a set $S$ of rows, the contrast of the prediction
+//! with $D = 1$ and with $D = 0$,
 //!
-//! ```text
-//! c_it = tau_{g_i t} + x.._it' d_{g_i t},       theta = mean_{rows in S} c_it = J beta
-//! ```
+//! $$
+//! c_{it} = \tau_{g_i t} + \ddot x_{it}^\top d_{g_i t}, \qquad
+//! \hat\theta = \frac{1}{\lvert S \rvert} \sum_{(i,t) \in S} c_{it} = J \hat\beta,
+//! $$
 //!
 //! with zero for a cell without a coefficient. The rows are the treated
 //! cells' (with never-treated controls, the rows of treated cohorts from
 //! their first treated period on), and for [`EtwfeType::Event`] with
 //! never-treated controls every row of a treated cohort; the averages are
-//! overall, by cohort, by period and by event time `t - g`, and unweighted, as
-//! `emfx` weights every row by one. `J` is the mean over the rows of the
-//! derivative of `c_it` in the coefficients, and the delta-method variance is
-//! `J V J'` with `V` the covariance of the coefficients; `marginaleffects`
-//! finds `J` by forward differences, which for this linear map is exact but
-//! for rounding. The variance takes the rows and the cohort means of the
-//! covariates as fixed. A zero `J` (the cell before treatment, whose
-//! coefficient the normalisation sets to zero) has no standard error.
+//! overall, by cohort, by period and by event time $t - g$, and unweighted,
+//! as `emfx` weights every row by one. $J$ is the mean over the rows of the
+//! derivative of $c_{it}$ in the coefficients, and the delta-method variance
+//! is $J V J^\top$ with $V$ the covariance of the coefficients;
+//! `marginaleffects` finds $J$ by forward differences, which for this linear
+//! map is exact but for rounding. The variance takes the rows and the cohort
+//! means of the covariates as fixed. A zero $J$ (the cell before treatment,
+//! whose coefficient the normalisation sets to zero) has no standard error.
 //!
 //! # Influence
 //!
-//! The influence function of a coefficient for unit `u` is
-//! `psi_u = N_u e_k' B sum_{rows of u} w_it e_it x~_it` (`N_u` the units of the
-//! fit, `x~` the demeaned regressors, `B = (X~' W X~)^-1`), and that of an
-//! average effect is `J psi_u`. [`Influence::variance`] over unit clusters
-//! gives the unit-clustered covariance without the factor `(n - 1)/(n - K)`,
-//! under the [`ClusterRule`](epistat_inference::ClusterRule) of the factor
-//! `G/(G - 1)` of [`Etwfe::ssc`].
+//! The influence function of coefficient $k$ for unit $u$ is
+//!
+//! $$
+//! \psi_u = N_u \thinspace e_k^\top B \sum_t w_{ut} e_{ut} \tilde x_{ut}, \qquad B = (\tilde X^\top W \tilde X)^{-1},
+//! $$
+//!
+//! with $N_u$ the units of the fit, $e_{ut}$ the residuals, $e_k$ the $k$-th
+//! unit vector and $\tilde x$ the demeaned regressors, and that of an average
+//! effect is $J \psi_u$. [`Influence::variance`] over unit clusters gives the
+//! unit-clustered covariance without the factor $(n - 1)/(n - K)$, under the
+//! [`ClusterRule`](epistat_inference::ClusterRule) of the factor $G/(G - 1)$
+//! of [`Etwfe::ssc`].
 //!
 //! # Nonlinear models
 //!
 //! [`EtwfeFamily::Poisson`] and [`EtwfeFamily::Logit`] fit the Poisson (log
 //! link) and logit models of `etwfe(family = "poisson" / "logit")`. `etwfe` then calls `fixest::feglm`
 //! with `fe = "none"` and cohort effects: the absorbed effects become an
-//! intercept and the dummies of the cohorts other than the reference and of
-//! the periods after the first,
+//! intercept $a_0$ and the dummies of the cohorts other than the reference
+//! and of the periods after the first,
 //!
-//! ```text
-//! g(E y_it) = a + c_{g_i} + l_t + x_it' b + sum_{g != r} 1[g_i = g] x_it' b_g + sum_{s != t_1} 1[t = s] x_it' c_s
-//!             + sum_{(g, s) in C} D_it 1[g_i = g, t = s] (tau_gs + x.._it' d_gs)
-//! ```
+//! $$
+//! \begin{aligned}
+//! g\bigl(\mathbb{E}(y_{it})\bigr) = {} & a_0 + a_{g_i} + l_t + x_{it}^\top b + \sum_{g \ne r} \mathbf{1}(g_i = g) \thinspace x_{it}^\top b_g + \sum_{s \ne t_1} \mathbf{1}(t = s) \thinspace x_{it}^\top c_s \cr
+//! & + \sum_{(g, s) \in C} D_{it} \mathbf{1}(g_i = g, t = s) \bigl(\tau_{gs} + \ddot x_{it}^\top d_{gs}\bigr)
+//! \end{aligned}
+//! $$
 //!
 //! with the cells, the indicator and the covariates of the linear model and
-//! `c_r = l_{t_1} = 0`. The columns are, in `etwfe`'s order, the intercept,
+//! $a_r = l_{t_1} = 0$. The columns are, in `etwfe`'s order, the intercept,
 //! the covariates and their cohort and period slopes, the cohort and period
 //! dummies, the cells and the cells' slopes ([`EtwfeTerm`]). The rows of
 //! weight zero are removed, as `fixest` removes them. The model is fitted by
 //! [`Glm::fit_rows`](epistat_glm::Glm::fit_rows), the iteration of R's
 //! `glm.fit` \[3\] on rows formed block by block, so the memory is that of the
 //! panel and the cost linear in the rows; `feglm` iterates the same way, and
-//! both stop when the deviance changes by less than `tol (|D| + 0.1)`.
+//! both stop when the deviance $D$ changes by less than
+//! $\mathrm{tol} \cdot (\lvert D \rvert + 0.1)$.
 //!
-//! With `B = (X'WX)^-1` at the working weights of the last iteration, the
-//! scores `s_i = w_i (y_i - mu_i) x_i`, `n` rows and `K` coefficients, the
-//! covariances are those of `fixest` for a model without fixed effects:
+//! With $B = (X^\top W X)^{-1}$ at the working weights of the last
+//! iteration, the scores $s_i = w_i (y_i - \mu_i) x_i$ with $w_i$ the prior
+//! weights, $n$ rows and $K$ coefficients, the covariances are those of
+//! `fixest` for a model without fixed effects:
 //!
-//! ```text
-//! iid        (n - 1) / (n - K) B
-//! hetero     n / (n - K) B (sum_i s_i s_i') B
-//! cluster    G / (G - 1) (n - 1) / (n - K) B (sum_g s_g s_g') B
-//! ```
+//! $$
+//! \begin{aligned}
+//! \text{iid:} \quad & \frac{n - 1}{n - K} B \cr
+//! \text{hetero:} \quad & \frac{n}{n - K} B \Bigl(\sum_i s_i s_i^\top\Bigr) B \cr
+//! \text{cluster:} \quad & \frac{G}{G - 1} \cdot \frac{n - 1}{n - K} B \Bigl(\sum_g s_g s_g^\top\Bigr) B
+//! \end{aligned}
+//! $$
 //!
-//! with the factors in `n` and `K` dropped without [`Ssc::k_adj`] and the
-//! one in `G` without [`Ssc::g_adj`]. `fixest`'s default is iid.
+//! with $s_g$ the sum of the scores of cluster $g$, the factors in $n$ and
+//! $K$ dropped without [`Ssc::k_adj`] and the one in $G$ without
+//! [`Ssc::g_adj`]. `fixest`'s default is iid.
 //!
 //! `emfx` averages over the rows of the linear case the contrast of the
-//! predicted mean with `D = 1` and with `D = 0`, `mu = g^-1`:
+//! predicted mean with $D = 1$ and with $D = 0$, $\mu = g^{-1}$:
 //!
-//! ```text
-//! theta = mean_S [mu(eta1_it) - mu(eta0_it)],     eta1_it = eta0_it + tau_{g_i t} + x.._it' d_{g_i t}
-//! J     = mean_S [mu'(eta1_it) x1_it - mu'(eta0_it) x0_it]
-//! ```
+//! $$
+//! \begin{aligned}
+//! \hat\theta &= \frac{1}{\lvert S \rvert} \sum_{(i,t) \in S} \bigl(\mu(\eta^1_{it}) - \mu(\eta^0_{it})\bigr), \qquad \eta^1_{it} = \eta^0_{it} + \tau_{g_i t} + \ddot x_{it}^\top d_{g_i t} \cr
+//! J &= \frac{1}{\lvert S \rvert} \sum_{(i,t) \in S} \bigl(\mu^{\prime}(\eta^1_{it}) \thinspace x^1_{it} - \mu^{\prime}(\eta^0_{it}) \thinspace x^0_{it}\bigr)
+//! \end{aligned}
+//! $$
 //!
-//! with `x0` the row's design without its cell and `x1` with it, and
-//! `Var(theta) = J V J'`. `marginaleffects` finds `J` by forward differences
-//! with steps `max(|beta_j| sqrt(eps), 1e-10)`, which err by about half the
-//! step times the second derivative; here `J` is exact. The influence
-//! function of a coefficient for unit `u` is `N_u B sum_{rows of u} s_i`, and
-//! that of an average `J psi_u`; [`Influence::variance`] over unit clusters
-//! gives the unit-clustered covariance without the factor `(n - 1)/(n - K)`.
+//! with $x^0$ the row's design without its cell and $x^1$ with it, and
+//! $\operatorname{Var}(\hat\theta) = J V J^\top$. `marginaleffects` finds $J$
+//! by forward differences with steps
+//! $\max(\lvert \beta_j \rvert \sqrt{\epsilon}, 10^{-10})$, which err by
+//! about half the step times the second derivative; here $J$ is exact. The
+//! influence function of a coefficient for unit $u$ is
+//! $N_u B \sum_{i \in u} s_i$, and that of an average $J \psi_u$;
+//! [`Influence::variance`] over unit clusters gives the unit-clustered
+//! covariance without the factor $(n - 1)/(n - K)$.
 //! The intervals and p-values of the coefficients and of the averages use the
 //! normal distribution, as `fixest` does for these families and
 //! `marginaleffects` for every model.
@@ -246,7 +266,7 @@ panel_spec! {
             /// logit models take cohort effects only.
             effects / get_effects: EtwfeEffects = EtwfeEffects::Cohort, r "ivar";
             /// The small-sample correction of the covariance; for the
-            /// Poisson and logit models only `k_adj` and `g_adj` apply, as
+            /// Poisson and logit models only [`Ssc::k_adj`] and [`Ssc::g_adj`] apply, as
             /// they have no fixed effects.
             ssc / get_ssc: Ssc = Ssc::new(), r "ssc";
             /// The demeaning of the linear model, `fixef.tol` and
@@ -306,8 +326,8 @@ pub enum EtwfeTerm {
         /// The covariate.
         covariate: usize,
     },
-    /// The cell indicator `D 1[g, t]`, the effect `tau_gt` at the cohort's
-    /// mean covariates.
+    /// The cell indicator $D_{it} \mathbf{1}(g_i = g, t = s)$, the effect
+    /// $\tau_{gs}$ at the cohort's mean covariates.
     Cell {
         /// The cohort.
         cohort: i64,
@@ -366,8 +386,8 @@ impl EtwfeEffect {
         self.term
     }
 
-    /// The mean contrast, with the standard error `sqrt(J V J')` (`None` when
-    /// `J` is zero or the covariance undefined), its interval and p-value.
+    /// The mean contrast, with the standard error $\sqrt{J V J^\top}$ (`None`
+    /// when $J$ is zero or the covariance undefined), its interval and p-value.
     #[must_use]
     pub const fn estimate(&self) -> &Estimate {
         &self.estimate
@@ -429,7 +449,7 @@ impl EtwfeFit {
         &self.effects
     }
 
-    /// `J V J'` over the average effects.
+    /// $J V J^\top$ over the average effects.
     #[must_use]
     pub const fn effect_covariance(&self) -> &Covariance {
         &self.effect_covariance
@@ -451,7 +471,7 @@ impl EtwfeFit {
         self.influence.as_ref()
     }
 
-    /// The `K` of the small-sample correction.
+    /// The $K$ of the small-sample correction.
     #[must_use]
     pub const fn df_k(&self) -> usize {
         self.df_k
@@ -797,8 +817,8 @@ impl<'p> Layout<'p> {
         g.is_some_and(|g| self.treated.binary_search(&g).is_ok())
     }
 
-    /// Whether the cell indicator `D_it 1[g_i = g, t = s]` of row `i` is one
-    /// for its own cohort and period.
+    /// Whether the cell indicator $D_{it} \mathbf{1}(g_i = g, t = s)$ of row
+    /// $i$ is one for its own cohort and period.
     fn indicator(&self, i: usize) -> bool {
         let g = self.panel.first_treated()[i];
         if self.excluded[i] || !self.is_treated(g) {
@@ -1157,7 +1177,7 @@ fn fit_linear(panel: &StaggeredPanel<'_>, options: &Etwfe) -> Result<EtwfeFit, E
     })
 }
 
-/// The influence function `J psi_u` of each average effect, the rows of
+/// The influence function $J \psi_u$ of each average effect, the rows of
 /// `jacobian`, from those of the coefficients.
 fn effect_influence(
     jacobian: &[Vec<f64>],

@@ -84,9 +84,9 @@ struct Design<'l> {
 }
 
 impl Design<'_> {
-    /// Calls `f(j, x_j, false)` for the nonzero columns of row `i` other than
-    /// its cell, in column order, then `f(j, x_j, true)` for those of `cell`:
-    /// the indicator and the demeaned covariates.
+    /// Calls `f` with the column, its value and `false` for the nonzero
+    /// columns of row `i` other than its cell, in column order, then with
+    /// `true` for those of `cell`: the indicator and the demeaned covariates.
     fn entries(&self, i: usize, cell: Option<usize>, mut f: impl FnMut(usize, f64, bool)) {
         let mut base = |j: usize, v: f64| f(j, v, false);
         let layout = self.layout;
@@ -153,7 +153,7 @@ impl Rows for Design<'_> {
     }
 }
 
-/// `x' b` over the entries `(j, x_j)` added in order from `-0`.
+/// $x^\top b$ over the entries $(j, x_j)$ added in order from `-0`.
 fn dot(entries: &[(usize, f64)], b: &[f64]) -> f64 {
     let mut total = -0.0_f64;
     for &(j, v) in entries {
@@ -188,7 +188,7 @@ const fn glm_error(e: GlmError) -> Error {
     Error::Glm(e)
 }
 
-/// `sum_g S_g S_g'` for the sums `sums`, one row of `q` values per group,
+/// $\sum_g S_g S_g^\top$ for the sums `sums`, one row of `q` values per group,
 /// row-major: the meat of epistat-inference over the rows of sums.
 fn outer_sums(sums: &[f64], q: usize) -> Vec<f64> {
     let groups = sums.len().checked_div(q).unwrap_or(0);
@@ -197,8 +197,8 @@ fn outer_sums(sums: &[f64], q: usize) -> Vec<f64> {
     row_major(meat.as_ref())
 }
 
-/// `B M B` for the inverse information `b` and the meat `meat`, both
-/// row-major `q x q`, by epistat-inference's sandwich from an inverse.
+/// $B M B$ for the inverse information `b` and the meat `meat`, both
+/// row-major $q \times q$, by epistat-inference's sandwich from an inverse.
 fn sandwich(b: &[f64], meat: &[f64], q: usize) -> Vec<f64> {
     let b = MatRef::from_row_major_slice(b, q, q);
     let meat = MatRef::from_row_major_slice(meat, q, q);
@@ -212,7 +212,7 @@ fn row_major(m: MatRef<'_, f64>) -> Vec<f64> {
         .collect()
 }
 
-/// A count of rows summed as a float, which is exact below `2^53`.
+/// A count of rows summed as a float, which is exact below $2^{53}$.
 #[expect(
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
