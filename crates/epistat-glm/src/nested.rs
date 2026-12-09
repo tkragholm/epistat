@@ -4,7 +4,7 @@
 //!
 //! # Two fits
 //!
-//! [`compare`] takes a smaller and a larger fit with their data. It refuses
+//! [`Anova`] takes a smaller and a larger fit with their data. It refuses
 //! fits that are not of the same rows (the same response, weights and offset
 //! to the bit), not of the same family and link, or of which the first does
 //! not have fewer parameters. It also refuses a smaller design whose column
@@ -57,7 +57,7 @@
 //! with `ℓ`, `D` and `p` those of the full fit and `n_r` its residual degrees
 //! of freedom. The Gaussian chi-square is thus the likelihood ratio with the
 //! variance estimated in each fit, and the F denominator is the deviance
-//! mean square, not the Pearson dispersion of [`compare`]; the two agree for
+//! mean square, not the Pearson dispersion of [`Anova`]; the two agree for
 //! the Gaussian family. R counts every row in `n`, those of weight 0
 //! included; here only those of positive weight count. The AIC is that of
 //! [`GlmFit::glance_with`] and `None` where it is. Negative statistics are
@@ -72,7 +72,9 @@
 
 use std::sync::{Mutex, PoisonError};
 
-use epistat_core::{NullDistribution, Test, WeightKind};
+use core::fmt;
+
+use epistat_core::{NullDistribution, Table, Test, WeightKind};
 use epistat_linalg::MatRef;
 use epistat_linalg::design::select_columns;
 use epistat_stats::dist::{chi_square, f};
@@ -82,25 +84,65 @@ use crate::{Error, Glm, GlmData, GlmFit};
 
 /// The reference of a test of nested fits.
 #[non_exhaustive]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum NestedTest {
     /// The chi-square on the difference of the ranks, R's `test = "Chisq"`.
+    #[default]
     ChiSquare,
     /// The F on the difference of the ranks and the residual degrees of
     /// freedom, R's `test = "F"`, for a family whose dispersion is estimated.
     F,
 }
 
-/// The comparison of two nested fits of [`compare`].
+/// The comparison of two nested fits of [`Anova::compare`].
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Comparison {
-    /// The difference of the ranks, the parameters the smaller fit leaves out.
-    pub df: f64,
+    df: f64,
+    deviance_change: f64,
+    test: Test,
+}
+
+impl Comparison {
+    /// The difference of the ranks, the parameters the smaller fit leaves
+    /// out.
+    #[must_use]
+    pub const fn df(&self) -> f64 {
+        self.df
+    }
+
     /// The deviance of the smaller fit less that of the larger.
-    pub deviance_change: f64,
+    #[must_use]
+    pub const fn deviance_change(&self) -> f64 {
+        self.deviance_change
+    }
+
     /// The test, with the statistic of the module's table.
-    pub test: Test,
+    #[must_use]
+    pub const fn test(&self) -> &Test {
+        &self.test
+    }
+}
+
+impl AsRef<Test> for Comparison {
+    fn as_ref(&self) -> &Test {
+        &self.test
+    }
+}
+
+impl fmt::Display for Comparison {
+    /// `chi-square = 3.21 on 1 df, p = 0.073` and the change in deviance on
+    /// the next line, as R's `anova` table gives them.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        writeln!(f, "{}", self.test)?;
+        write!(
+            f,
+            "deviance change: {:.4} on {} df",
+            self.deviance_change, self.df
+        )
+    }
 }
 
 /// The fit without one term, a row of [`Drop1`].
@@ -214,92 +256,129 @@ fn nested(
         })
 }
 
-/// The test of the smaller fit `smaller`, on `smaller_data`, against the
-/// larger fit `larger`, on `larger_data`, as R's `anova(m0, m1, test = ...)`;
-/// see the [module](self).
-///
-/// ```
-/// use epistat_glm::nested::{NestedTest, compare};
-/// use epistat_glm::{Family, Glm, GlmData, Link, from_columns};
-///
-/// let (age, sex) = ([30.0, 41.0, 52.0, 38.0, 60.0, 45.0, 33.0, 58.0], [0.0, 1.0, 1.0, 0.0, 1.0, 0.0, 1.0, 0.0]);
-/// let y = [1.0, 3.0, 4.0, 1.0, 6.0, 2.0, 2.0, 5.0];
-/// let (x0, x1) = (from_columns(&[&age], true)?, from_columns(&[&age, &sex], true)?);
-/// let (d0, d1) = (GlmData::builder(x0.as_ref(), &y).build()?, GlmData::builder(x1.as_ref(), &y).build()?);
-/// let model = Glm::new(Family::Poisson, Link::Log);
-/// let (m0, m1) = (model.fit(&d0)?, model.fit(&d1)?);
-/// let lr = compare(&m0, &d0, &m1, &d1, NestedTest::ChiSquare)?;
-/// assert_eq!(lr.df, 1.0);
-/// assert_eq!(lr.test.statistic, Some(m0.deviance - m1.deviance));
-/// # Ok::<(), Box<dyn std::error::Error>>(())
-/// ```
-///
-/// # Errors
-///
-/// [`Error::Input`] and [`Error::OtherData`] when the data of either fit are
-/// not its own or the two data are not of the same rows, response, weights
-/// and offset; [`Error::Invalid`] when the families or links differ, the
-/// smaller fit does not have fewer parameters, or its columns are not in the
-/// span of the larger's; [`Error::Unsupported`] for the F test of a family
-/// whose dispersion is fixed; and [`Error::Undefined`] when the larger fit
-/// has no dispersion.
-pub fn compare(
-    smaller: &GlmFit,
-    smaller_data: &GlmData<'_>,
-    larger: &GlmFit,
-    larger_data: &GlmData<'_>,
-    test: NestedTest,
-) -> Result<Comparison, Error> {
-    smaller.check_data(smaller_data)?;
-    larger.check_data(larger_data)?;
-    let n = larger_data.n_rows();
-    same_rows(smaller_data, larger_data)?;
-    if smaller.family() != larger.family() || smaller.link() != larger.link() {
-        return Err(Error::Invalid("the two fits differ in family or link"));
-    }
-    if smaller.rank >= larger.rank {
-        return Err(Error::Invalid(
-            "the smaller fit must have fewer parameters than the larger",
-        ));
-    }
-    let rows: Vec<usize> = (0..n)
-        .filter(|&i| larger_data.weights().is_none_or(|w| w[i] > 0.0))
-        .collect();
-    if !nested(smaller_data.x(), smaller, larger_data.x(), larger, &rows) {
-        return Err(Error::Invalid(
-            "the columns of the smaller fit are not in the span of the larger's",
-        ));
-    }
-    let fixed = larger.family().fixed_dispersion();
-    if test == NestedTest::F && fixed {
-        return Err(Error::Unsupported {
-            what: "an F test for a family whose dispersion is fixed",
-        });
-    }
-    let dispersion = larger
-        .dispersion
-        .filter(|&d| d > 0.0)
-        .ok_or(Error::Undefined("a positive dispersion of the larger fit"))?;
-    let df = (larger.rank - smaller.rank) as f64;
-    let change = smaller.deviance - larger.deviance;
-    let test = match test {
-        NestedTest::ChiSquare => {
-            let statistic = change / dispersion;
-            let p = (statistic >= 0.0).then(|| chi_square::sf(statistic, df));
-            Test::chi_square(Some(statistic), df, p)
+epistat_core::spec! {
+    /// The test of a smaller fit against a larger one that nests it, as R's
+    /// `anova(m0, m1, test = ...)`; see the [module](self).
+    ///
+    /// ```
+    /// use epistat_core::Table;
+    /// use epistat_glm::nested::Anova;
+    /// use epistat_glm::{Family, Glm, Link};
+    /// use epistat_linalg::design::Terms;
+    ///
+    /// let data = Table::builder()
+    ///     .col("age", &[30.0, 41.0, 52.0, 38.0, 60.0, 45.0, 33.0, 58.0])
+    ///     .col("sex", &[0.0, 1.0, 1.0, 0.0, 1.0, 0.0, 1.0, 0.0])
+    ///     .col("y", &[1.0, 3.0, 4.0, 1.0, 6.0, 2.0, 2.0, 5.0])
+    ///     .build()?;
+    /// let model = Glm::new(Family::Poisson, Link::Log).outcome("y");
+    /// let m0 = model.clone().terms(Terms::new().numeric("age")).fit(&data)?;
+    /// let m1 = model.terms(Terms::new().numeric("age").numeric("sex")).fit(&data)?;
+    /// let lr = Anova::new().compare(&m0, &m1, &data)?;
+    /// assert_eq!(lr.df(), 1.0);
+    /// assert_eq!(lr.test().statistic(), Some(m0.deviance() - m1.deviance()));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct Anova {
+        optional {
+            /// The reference of the test: the chi-square, or the F for a
+            /// family whose dispersion is estimated.
+            test / get_test: NestedTest = NestedTest::ChiSquare, r "test";
         }
-        NestedTest::F => {
-            let df2 = larger.residual_df as f64;
-            let statistic = change / df / dispersion;
-            let p = (statistic >= 0.0 && df2 > 0.0).then(|| f::sf(statistic, df, df2));
-            Test::new(Some(statistic), Some(df), p, NullDistribution::F { df2 })
+    }
+}
+
+impl Default for Anova {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Anova {
+    /// The test of the fit `smaller` against the fit `larger`, both made
+    /// from the table `data` by [`Glm::fit`].
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Unsupported`] for a fit not made from a table, and
+    /// [`Error::Input`] and [`Error::OtherData`] when `data` is not the
+    /// table of both fits; and the errors of
+    /// [`engine::compare`](crate::engine::compare).
+    pub fn compare(
+        &self,
+        smaller: &GlmFit,
+        larger: &GlmFit,
+        data: &Table<'_>,
+    ) -> Result<Comparison, Error> {
+        smaller.on_table(data, |small| {
+            larger.on_table(data, |large| {
+                self.compare_data(smaller, small, larger, large)
+            })
+        })
+    }
+
+    /// The test of `smaller` on `smaller_data` against `larger` on
+    /// `larger_data`; see [`engine::compare`](crate::engine::compare).
+    pub(crate) fn compare_data(
+        &self,
+        smaller: &GlmFit,
+        smaller_data: &GlmData<'_>,
+        larger: &GlmFit,
+        larger_data: &GlmData<'_>,
+    ) -> Result<Comparison, Error> {
+        let test = self.test;
+        smaller.check_data(smaller_data)?;
+        larger.check_data(larger_data)?;
+        let n = larger_data.n_rows();
+        same_rows(smaller_data, larger_data)?;
+        if smaller.family() != larger.family() || smaller.link() != larger.link() {
+            return Err(Error::Invalid("the two fits differ in family or link"));
         }
-    };
-    Ok(Comparison {
-        df,
-        deviance_change: change,
-        test,
-    })
+        if smaller.rank >= larger.rank {
+            return Err(Error::Invalid(
+                "the smaller fit must have fewer parameters than the larger",
+            ));
+        }
+        let rows: Vec<usize> = (0..n)
+            .filter(|&i| larger_data.weights().is_none_or(|w| w[i] > 0.0))
+            .collect();
+        if !nested(smaller_data.x(), smaller, larger_data.x(), larger, &rows) {
+            return Err(Error::Invalid(
+                "the columns of the smaller fit are not in the span of the larger's",
+            ));
+        }
+        let fixed = larger.family().fixed_dispersion();
+        if test == NestedTest::F && fixed {
+            return Err(Error::Unsupported {
+                what: "an F test for a family whose dispersion is fixed",
+            });
+        }
+        let dispersion = larger
+            .dispersion
+            .filter(|&d| d > 0.0)
+            .ok_or(Error::Undefined("a positive dispersion of the larger fit"))?;
+        let df = (larger.rank - smaller.rank) as f64;
+        let change = smaller.deviance - larger.deviance;
+        let test = match test {
+            NestedTest::ChiSquare => {
+                let statistic = change / dispersion;
+                let p = (statistic >= 0.0).then(|| chi_square::sf(statistic, df));
+                Test::chi_square(Some(statistic), df, p)
+            }
+            NestedTest::F => {
+                let df2 = larger.residual_df as f64;
+                let statistic = change / df / dispersion;
+                let p = (statistic >= 0.0 && df2 > 0.0).then(|| f::sf(statistic, df, df2));
+                Test::new(Some(statistic), Some(df), p, NullDistribution::F { df2 })
+            }
+        };
+        Ok(Comparison {
+            df,
+            deviance_change: change,
+            test,
+        })
+    }
 }
 
 impl GlmFit {

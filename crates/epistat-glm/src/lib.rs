@@ -189,7 +189,7 @@
 //! | `nnet::multinom(y ~ x)` | [`Multinom::new`]`().outcome("y").terms(t).fit(&data)` |
 //! | `residuals(fit, type = "pearson")`, `hatvalues(fit)`, `rstudent(fit)`, `cooks.distance(fit)` | [`GlmFit::residuals`], [`GlmFit::leverages`], [`GlmFit::influence`] |
 //! | `predict(fit, newdata, se.fit = TRUE)` | [`GlmFit::predictions`] |
-//! | `anova(m0, m1, test = "Chisq")`, `drop1(fit, test = "F")` | [`compare`], [`GlmFit::drop1`]`(&data, test)` on the fit's table |
+//! | `anova(m0, m1, test = "Chisq")`, `drop1(fit, test = "F")` | [`Anova::new`]`().compare(&m0, &m1, &data)`, [`GlmFit::drop1`]`(&data, test)` on the fit's table |
 //! | `AER::dispersiontest(fit, trafo = 2)` | [`Overdispersion::new`]`().trafo(`[`Trafo::Quadratic`]`).test(&fit, &data)` |
 //! | `car::linearHypothesis(fit, c("b", "c"), vcov. = vcovHC(fit, "HC3"))` | [`GlmFit::wald_test`] with [`WaldVcov::Robust`] |
 //! | `multcomp::glht(fit, linfct = L)` | [`GlmFit::linear_combinations`] |
@@ -265,7 +265,7 @@ pub use hypotheses::{RobustReference, WaldReference, WaldVcov};
 pub use logbinomial::{LogBinomial, LogBinomialFit};
 pub use multinom::{Multinom, MultinomFit};
 pub use negbin::{NegBin, NegBinFit, ThetaRule};
-pub use nested::{Comparison, Deletion, Drop1, NestedTest, compare};
+pub use nested::{Anova, Comparison, Deletion, Drop1, NestedTest};
 pub use ordinal::{BrantTest, Ordinal, OrdinalFit, OrdinalLink, brant};
 pub use overdispersion::{Alternative, DispersionTest, Overdispersion, Trafo};
 pub use prediction::Predictions;

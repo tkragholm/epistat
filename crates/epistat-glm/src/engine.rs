@@ -35,6 +35,7 @@ pub use crate::conditional_poisson::ConditionalPoissonData;
 pub use crate::within::{WithinData, WithinDataBuilder};
 pub use crate::feols::{FeolsData, FeolsDataBuilder};
 
+use crate::nested::{Anova, Comparison};
 use crate::overdispersion::{DispersionTest, Overdispersion};
 use crate::{Error, GlmFit};
 
@@ -69,4 +70,27 @@ pub fn dispersion_test(
     data: &GlmData<'_>,
 ) -> Result<DispersionTest, Error> {
     spec.test_data(fit, data)
+}
+
+/// The test of [`Anova`] of the fit `smaller`, on `smaller_data`, against
+/// the fit `larger`, on `larger_data`, as R's `anova(m0, m1, test = ...)`;
+/// see the [module](crate::nested).
+///
+/// # Errors
+///
+/// [`Error::Input`] and [`Error::OtherData`] when the data of either fit are
+/// not its own or the two data are not of the same rows, response, weights
+/// and offset; [`Error::Invalid`] when the families or links differ, the
+/// smaller fit does not have fewer parameters, or its columns are not in the
+/// span of the larger's; [`Error::Unsupported`] for the F test of a family
+/// whose dispersion is fixed; and [`Error::Undefined`] when the larger fit
+/// has no dispersion.
+pub fn compare(
+    spec: &Anova,
+    smaller: &GlmFit,
+    smaller_data: &GlmData<'_>,
+    larger: &GlmFit,
+    larger_data: &GlmData<'_>,
+) -> Result<Comparison, Error> {
+    spec.compare_data(smaller, smaller_data, larger, larger_data)
 }
