@@ -20,7 +20,8 @@ impl Tolerance {
         }
     }
 
-    /// `|got - expected| <= bound`.
+    /// $\lvert g - e \rvert \le b$ for the value $g$ got, the value $e$
+    /// expected and the bound $b$.
     #[must_use]
     pub const fn abs(self, bound: f64) -> Self {
         Self {
@@ -29,7 +30,8 @@ impl Tolerance {
         }
     }
 
-    /// `|got - expected| <= bound * |expected|`.
+    /// $\lvert g - e \rvert \le b \lvert e \rvert$ for the value $g$ got, the
+    /// value $e$ expected and the bound $b$.
     #[must_use]
     pub const fn rel(self, bound: f64) -> Self {
         Self {

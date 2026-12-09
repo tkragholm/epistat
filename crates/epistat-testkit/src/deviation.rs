@@ -9,10 +9,11 @@ pub enum NanRule {
     Coincide,
 }
 
-/// The largest ratio of `|got - expected|` to `bound * max(|expected|, floor)`
-/// over the positions, so a result of at most 1 means every position is within
-/// the tolerance `bound` relative to its expected value, or absolute where the
-/// expected value is below `floor`.
+/// The largest ratio of $\lvert g - e \rvert$ to $b \max(\lvert e \rvert, f)$
+/// over the positions, for the value $g$ of `got`, $e$ of `expected`, the
+/// bound $b$ and the floor $f$, so a result of at most 1 means every position
+/// is within the tolerance `bound` relative to its expected value, or absolute
+/// where the expected value is below `floor`.
 ///
 /// The ratio is computed as `(g - e).abs() / (bound * e.abs().max(floor))`.
 /// An empty input gives 0.
