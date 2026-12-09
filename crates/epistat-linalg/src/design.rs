@@ -160,8 +160,10 @@ use crate::error::{Error, check_length, check_weights};
 ///
 /// Column 0, normally the intercept, is always kept. Each later column is
 /// tested in order: it is dropped when its own diagonal entry is not positive
-/// in a group that has rows, or when the share of it left after projecting
-/// out the kept columns is at most `tolerance` in any group. Of a dependent
+/// in a group that has rows of positive weight, or when the share of it left
+/// after projecting out the kept columns is at most `tolerance` in any group.
+/// A kept column that is zero within a group, column 0 included, takes
+/// nothing out of the later columns there. Of a dependent
 /// set, the first column is therefore kept. With `groups` `None` all rows form
 /// one group; otherwise `groups[i]` numbers the group of row `i` from 0.
 ///
@@ -224,6 +226,15 @@ pub fn independent_columns(
         gram[a * p + b]
     };
 
+    // A group has rows when its weights do not sum to zero.
+    let mut group_weight = vec![0.0; group_count];
+    for row in 0..rows {
+        group_weight[group_of(row)] += weights[row];
+    }
+
+    // Each group's factor has one row per kept column. A kept column that is
+    // zero in a group has a row of zeros there, its pivot included, and
+    // projects nothing out of the later columns.
     let mut kept: Vec<usize> = Vec::with_capacity(p);
     let mut factors: Vec<Vec<Vec<f64>>> = vec![Vec::new(); group_count];
     for candidate in 0..p {
@@ -234,19 +245,22 @@ pub fn independent_columns(
             let own = entry(gram, candidate, candidate);
             if own <= 0.0 {
                 // A group without rows says nothing about the column.
-                if gram[0] > 0.0 {
+                if candidate > 0 && group_weight[group] > 0.0 {
                     independent = false;
                 }
-                projections.push(Vec::new());
+                projections.push(vec![0.0; kept.len() + 1]);
                 continue;
             }
             let mut projection = vec![0.0; kept.len()];
             for (r, &k) in kept.iter().enumerate() {
-                let mut total = entry(gram, candidate, k);
-                for c in 0..r {
-                    total -= factor[r][c] * projection[c];
+                let pivot = factor[r][r];
+                if pivot > 0.0 {
+                    let mut total = entry(gram, candidate, k);
+                    for c in 0..r {
+                        total -= factor[r][c] * projection[c];
+                    }
+                    projection[r] = total / pivot;
                 }
-                projection[r] = total / factor[r][r];
             }
             let residual = own - projection.iter().map(|v| v * v).sum::<f64>();
             if candidate > 0 && residual <= tolerance * own {
@@ -257,9 +271,7 @@ pub fn independent_columns(
         }
         if independent {
             for (factor, projection) in factors.iter_mut().zip(projections) {
-                if !projection.is_empty() {
-                    factor.push(projection);
-                }
+                factor.push(projection);
             }
             kept.push(candidate);
         }
@@ -335,6 +347,27 @@ mod tests {
             independent_columns(x.as_ref(), &[1.0; 4], Some(&[0, 0, 1, 1]), 1e-8).unwrap();
         assert_eq!(pooled, [true, true]);
         assert_eq!(grouped, [true, false]);
+    }
+
+    #[test]
+    fn a_first_column_that_is_zero_in_a_group_projects_nothing_there() {
+        // Column 0 is an indicator, zero in group 1, where column 2 is twice
+        // column 1. Column 2 is dependent in group 1 and is dropped; with a
+        // different last value it is kept. Neither panics.
+        let groups = [0, 0, 0, 1, 1, 1];
+        let rows = |last: f64| {
+            design(&[
+                &[1.0, 1.0, 1.0],
+                &[1.0, 2.0, 0.0],
+                &[1.0, 3.0, 2.0],
+                &[0.0, 1.0, 2.0],
+                &[0.0, 2.0, 4.0],
+                &[0.0, 3.0, last],
+            ])
+        };
+        let flags = |x: &Mat<f64>| independent_columns(x.as_ref(), &[1.0; 6], Some(&groups), 1e-8);
+        assert_eq!(flags(&rows(6.0)).unwrap(), [true, true, false]);
+        assert_eq!(flags(&rows(7.0)).unwrap(), [true, true, true]);
     }
 
     #[test]
