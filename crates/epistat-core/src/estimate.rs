@@ -469,6 +469,37 @@ impl Contrast {
     }
 }
 
+impl fmt::Display for Contrast {
+    /// Four lines, each as an [`Estimate`] prints, with a precision such as
+    /// `{:.3}` passed on:
+    ///
+    /// ```text
+    /// mean1: 0.312 (95% CI 0.270 to 0.354)
+    /// mean0: 0.201 (95% CI 0.168 to 0.234)
+    /// difference: 0.111 (95% CI 0.058 to 0.164), p = 4.1e-05
+    /// ratio: 1.55 (95% CI 1.26 to 1.92), p = 3.6e-05
+    /// ```
+    ///
+    /// The last line reads `ratio: undefined` where the ratio is `None`.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let line = |f: &mut fmt::Formatter<'_>, name: &str, estimate: &Estimate| match f.precision()
+        {
+            Some(d) => write!(f, "{name}: {estimate:.d$}"),
+            None => write!(f, "{name}: {estimate}"),
+        };
+        line(f, "mean1", &self.mean1)?;
+        writeln!(f)?;
+        line(f, "mean0", &self.mean0)?;
+        writeln!(f)?;
+        line(f, "difference", &self.difference)?;
+        writeln!(f)?;
+        match &self.ratio {
+            Some(ratio) => line(f, "ratio", ratio),
+            None => write!(f, "ratio: undefined"),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
