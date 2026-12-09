@@ -219,31 +219,90 @@ settle!(LogBinomialFit);
 #[derive(Clone, Debug)]
 pub struct LogBinomialFit {
     /// The coefficients, log risk ratios.
-    pub coefficients: Vec<f64>,
+    pub(crate) coefficients: Vec<f64>,
     /// The log likelihood at the estimate.
-    pub log_likelihood: f64,
+    pub(crate) log_likelihood: f64,
     /// The inverse expected information at an interior maximum; every entry
     /// undefined on the boundary.
-    pub covariance: Covariance,
+    pub(crate) covariance: Covariance,
     /// The fitted probabilities.
-    pub fitted: Vec<f64>,
+    pub(crate) fitted: Vec<f64>,
     /// The largest fitted probability.
-    pub max_fitted: f64,
+    pub(crate) max_fitted: f64,
     /// The rows whose fitted probability is within `1e-6` of 1.
-    pub n_active_constraints: usize,
+    pub(crate) n_active_constraints: usize,
     /// Whether the maximum is on the boundary of the parameter space.
-    pub on_boundary: bool,
+    pub(crate) on_boundary: bool,
     /// The iterations of `glm`'s fit when it is interior from the start,
     /// else the Newton steps of the barrier stages.
-    pub iterations: usize,
+    pub(crate) iterations: usize,
     /// Whether `glm`'s fit from the start, or else every barrier stage,
     /// converged.
-    pub converged: bool,
+    pub(crate) converged: bool,
     names: Vec<String>,
     n_used: usize,
     /// How the fit was reached and what it accepts.
     pub(crate) diagnostics: epistat_core::Diagnostics,
     pub(crate) level: Level,
+}
+
+impl LogBinomialFit {
+    /// The log likelihood at the estimate.
+    #[must_use]
+    pub const fn log_likelihood(&self) -> f64 {
+        self.log_likelihood
+    }
+
+    /// The coefficients, log risk ratios.
+    #[must_use]
+    pub fn estimates(&self) -> &[f64] {
+        &self.coefficients
+    }
+
+    /// The inverse expected information at an interior maximum; every entry
+    /// undefined on the boundary.
+    #[must_use]
+    pub const fn covariance(&self) -> &Covariance {
+        &self.covariance
+    }
+
+    /// The fitted probabilities.
+    #[must_use]
+    pub fn fitted(&self) -> &[f64] {
+        &self.fitted
+    }
+
+    /// The largest fitted probability.
+    #[must_use]
+    pub const fn max_fitted(&self) -> f64 {
+        self.max_fitted
+    }
+
+    /// The rows whose fitted probability is within `1e-6` of 1.
+    #[must_use]
+    pub const fn n_active_constraints(&self) -> usize {
+        self.n_active_constraints
+    }
+
+    /// Whether the maximum is on the boundary of the parameter space.
+    #[must_use]
+    pub const fn on_boundary(&self) -> bool {
+        self.on_boundary
+    }
+
+    /// The iterations of `glm`'s fit when it is interior from the start,
+    /// else the Newton steps of the barrier stages.
+    #[must_use]
+    pub const fn iterations(&self) -> usize {
+        self.iterations
+    }
+
+    /// Whether `glm`'s fit from the start, or else every barrier stage,
+    /// converged.
+    #[must_use]
+    pub const fn converged(&self) -> bool {
+        self.converged
+    }
 }
 
 /// The estimate, covariance, fitted probabilities and iterations of `glm`'s

@@ -171,23 +171,63 @@ const MAX_HALVINGS: usize = 60;
 #[derive(Clone, Debug)]
 pub struct FirthFit {
     /// The penalised estimates.
-    pub coefficients: Vec<f64>,
+    pub(crate) coefficients: Vec<f64>,
     /// `A(β̂)^-1`, the covariance of the estimates.
-    pub covariance: Covariance,
+    pub(crate) covariance: Covariance,
     /// The penalised log-likelihood `l*(β̂)`, `logistf`'s `loglik["full"]`.
-    pub loglik: f64,
+    pub(crate) loglik: f64,
     /// The penalised log-likelihood with every coefficient but the
     /// intercept held at 0, or every coefficient when column 0 is not
     /// constant, `logistf`'s `loglik["null"]`.
-    pub null_loglik: f64,
+    pub(crate) null_loglik: f64,
     /// The diagonal `h_i` of the hat matrix at the estimate.
-    pub hat: Vec<f64>,
+    pub(crate) hat: Vec<f64>,
     /// The Newton iterations of the fit.
-    pub iterations: usize,
+    pub(crate) iterations: usize,
     settings: Firth,
     names: Vec<String>,
     coding: Option<Coding>,
     diagnostics: Diagnostics,
+}
+
+impl FirthFit {
+    /// The penalised estimates.
+    #[must_use]
+    pub fn estimates(&self) -> &[f64] {
+        &self.coefficients
+    }
+
+    /// `A(β̂)^-1`, the covariance of the estimates.
+    #[must_use]
+    pub const fn covariance(&self) -> &Covariance {
+        &self.covariance
+    }
+
+    /// The penalised log-likelihood `l*(β̂)`, `logistf`'s `loglik["full"]`.
+    #[must_use]
+    pub const fn loglik(&self) -> f64 {
+        self.loglik
+    }
+
+    /// The penalised log-likelihood with every coefficient but the
+    /// intercept held at 0, or every coefficient when column 0 is not
+    /// constant, `logistf`'s `loglik["null"]`.
+    #[must_use]
+    pub const fn null_loglik(&self) -> f64 {
+        self.null_loglik
+    }
+
+    /// The diagonal `h_i` of the hat matrix at the estimate.
+    #[must_use]
+    pub fn hat(&self) -> &[f64] {
+        &self.hat
+    }
+
+    /// The Newton iterations of the fit.
+    #[must_use]
+    pub const fn iterations(&self) -> usize {
+        self.iterations
+    }
 }
 
 /// The data of a fit, copied once.

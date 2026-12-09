@@ -182,30 +182,89 @@ impl Default for ConditionalPoisson {
 pub struct ConditionalPoissonFit {
     /// The coefficients, log rate ratios within a group; `None` for an
     /// aliased column.
-    pub coefficients: Vec<Option<f64>>,
+    pub(crate) coefficients: Vec<Option<f64>>,
     /// The inverse information.
-    pub covariance: Covariance,
+    pub(crate) covariance: Covariance,
     /// The covariance clustered by group, with `fixest`'s nested correction;
     /// every entry undefined with fewer than two groups or `N <= K + 1`.
-    pub robust_covariance: Covariance,
+    pub(crate) robust_covariance: Covariance,
     /// The conditional log likelihood at the estimate, without the constant
     /// of the multinomial coefficients.
-    pub log_likelihood: f64,
+    pub(crate) log_likelihood: f64,
     /// The groups.
-    pub n_groups: usize,
+    pub(crate) n_groups: usize,
     /// The groups used: a positive total and two rows or more.
-    pub n_informative_groups: usize,
+    pub(crate) n_informative_groups: usize,
     /// The rows of the groups used.
-    pub n_used: usize,
+    pub(crate) n_used: usize,
     /// The Newton steps.
-    pub iterations: usize,
+    pub(crate) iterations: usize,
     /// Whether the Newton decrement fell below the tolerance.
-    pub converged: bool,
+    pub(crate) converged: bool,
     n_rows: usize,
     names: Vec<String>,
     /// How the fit was reached and what it accepts.
     pub(crate) diagnostics: epistat_core::Diagnostics,
     level: Level,
+}
+
+impl ConditionalPoissonFit {
+    /// The coefficients, log rate ratios within a group; `None` for an
+    /// aliased column.
+    #[must_use]
+    pub fn estimates(&self) -> &[Option<f64>] {
+        &self.coefficients
+    }
+
+    /// The inverse information.
+    #[must_use]
+    pub const fn covariance(&self) -> &Covariance {
+        &self.covariance
+    }
+
+    /// The covariance clustered by group, with `fixest`'s nested correction;
+    /// every entry undefined with fewer than two groups or `N <= K + 1`.
+    #[must_use]
+    pub const fn robust_covariance(&self) -> &Covariance {
+        &self.robust_covariance
+    }
+
+    /// The conditional log likelihood at the estimate, without the constant
+    /// of the multinomial coefficients.
+    #[must_use]
+    pub const fn log_likelihood(&self) -> f64 {
+        self.log_likelihood
+    }
+
+    /// The groups.
+    #[must_use]
+    pub const fn n_groups(&self) -> usize {
+        self.n_groups
+    }
+
+    /// The groups used: a positive total and two rows or more.
+    #[must_use]
+    pub const fn n_informative_groups(&self) -> usize {
+        self.n_informative_groups
+    }
+
+    /// The rows of the groups used.
+    #[must_use]
+    pub const fn n_used(&self) -> usize {
+        self.n_used
+    }
+
+    /// The Newton steps.
+    #[must_use]
+    pub const fn iterations(&self) -> usize {
+        self.iterations
+    }
+
+    /// Whether the Newton decrement fell below the tolerance.
+    #[must_use]
+    pub const fn converged(&self) -> bool {
+        self.converged
+    }
 }
 
 /// The rows of the used groups, grouped, with the kept columns.

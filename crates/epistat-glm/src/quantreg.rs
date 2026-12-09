@@ -209,32 +209,91 @@ impl Default for QuantReg {
 #[derive(Clone, Debug)]
 pub struct QuantRegFit {
     /// The quantile.
-    pub tau: f64,
+    pub(crate) tau: f64,
     /// The coefficients.
-    pub coefficients: Vec<f64>,
+    pub(crate) coefficients: Vec<f64>,
     /// `Σ w ρ_τ(y - x'β)` at the coefficients.
-    pub objective: f64,
+    pub(crate) objective: f64,
     /// Whether the coefficients are a vertex at which the subgradient
     /// condition holds strictly, so that no other solution exists.
-    pub unique: bool,
+    pub(crate) unique: bool,
     /// Whether the coefficients are a vertex, as `rq(method = "br")`
     /// returns, rather than the interior point solution.
-    pub vertex: bool,
+    pub(crate) vertex: bool,
     /// The covariance the options asked for; every entry undefined for
     /// [`QrVariance::None`] or where a density estimate leaves it singular.
-    pub covariance: Covariance,
+    pub(crate) covariance: Covariance,
     /// The fitted quantiles `x'β` of the rows.
-    pub fitted: Vec<f64>,
+    pub(crate) fitted: Vec<f64>,
     /// The interior point iterations, summed over the subsample and reduced
     /// problems when the preprocessing solved the fit.
-    pub iterations: usize,
+    pub(crate) iterations: usize,
     /// Whether the duality gap fell below the tolerance.
-    pub converged: bool,
+    pub(crate) converged: bool,
     names: Vec<String>,
     n_used: usize,
     /// How the fit was reached and what it accepts.
     pub(crate) diagnostics: epistat_core::Diagnostics,
     pub(crate) level: Level,
+}
+
+impl QuantRegFit {
+    /// The covariance of the coefficients.
+    #[must_use]
+    pub const fn covariance(&self) -> &Covariance {
+        &self.covariance
+    }
+
+    /// The quantile.
+    #[must_use]
+    pub const fn tau(&self) -> f64 {
+        self.tau
+    }
+
+    /// The coefficients.
+    #[must_use]
+    pub fn estimates(&self) -> &[f64] {
+        &self.coefficients
+    }
+
+    /// `Σ w ρ_τ(y - x'β)` at the coefficients.
+    #[must_use]
+    pub const fn objective(&self) -> f64 {
+        self.objective
+    }
+
+    /// Whether the coefficients are a vertex at which the subgradient
+    /// condition holds strictly, so that no other solution exists.
+    #[must_use]
+    pub const fn unique(&self) -> bool {
+        self.unique
+    }
+
+    /// Whether the coefficients are a vertex, as `rq(method = "br")`
+    /// returns, rather than the interior point solution.
+    #[must_use]
+    pub const fn vertex(&self) -> bool {
+        self.vertex
+    }
+
+    /// The fitted quantiles `x'β` of the rows.
+    #[must_use]
+    pub fn fitted(&self) -> &[f64] {
+        &self.fitted
+    }
+
+    /// The interior point iterations, summed over the subsample and reduced
+    /// problems when the preprocessing solved the fit.
+    #[must_use]
+    pub const fn iterations(&self) -> usize {
+        self.iterations
+    }
+
+    /// Whether the duality gap fell below the tolerance.
+    #[must_use]
+    pub const fn converged(&self) -> bool {
+        self.converged
+    }
 }
 
 /// The weighted rows of the problem: `X` and `y` scaled by `w`, rows of

@@ -287,28 +287,83 @@ impl Estimator for NegBin {
 pub struct NegBinFit {
     /// The fit of the coefficients, with the dispersion fixed at 1 and the
     /// covariance given `θ`. When there is no `θ` it is the Poisson fit.
-    pub glm: GlmFit,
+    pub(crate) glm: GlmFit,
     /// The shape `θ`, `None` when the likelihood is largest at infinity.
-    pub theta: Option<f64>,
+    pub(crate) theta: Option<f64>,
     /// The standard error of `θ` from the information at the estimate.
-    pub theta_se: Option<f64>,
+    pub(crate) theta_se: Option<f64>,
     /// The log likelihood at the estimate, the Poisson one when there is no `θ`.
-    pub log_likelihood: f64,
+    pub(crate) log_likelihood: f64,
     /// The number of alternations between `β` and `θ`.
-    pub alternations: usize,
+    pub(crate) alternations: usize,
     /// Whether the alternation, the fits of `β` and the location of `θ` all
     /// converged.
-    pub converged: bool,
+    pub(crate) converged: bool,
     /// Whether the data show no overdispersion, so that the Poisson model is
     /// the maximum.
-    pub poisson_limit: bool,
+    pub(crate) poisson_limit: bool,
     /// The likelihood ratio statistic against the Poisson and its p-value,
     /// half the chi-square tail. `None` without a Poisson fit to compare with
     /// or when there is no `θ`.
-    pub lr_vs_poisson: Option<(f64, f64)>,
+    pub(crate) lr_vs_poisson: Option<(f64, f64)>,
     /// How the fit was reached and what it accepts.
     pub(crate) diagnostics: epistat_core::Diagnostics,
     pub(crate) level: Level,
+}
+
+impl NegBinFit {
+    /// The fit of the coefficients, with the dispersion fixed at 1 and the
+    /// covariance given `θ`. When there is no `θ` it is the Poisson fit.
+    #[must_use]
+    pub const fn glm(&self) -> &GlmFit {
+        &self.glm
+    }
+
+    /// The shape `θ`, `None` when the likelihood is largest at infinity.
+    #[must_use]
+    pub const fn theta(&self) -> Option<f64> {
+        self.theta
+    }
+
+    /// The standard error of `θ` from the information at the estimate.
+    #[must_use]
+    pub const fn theta_se(&self) -> Option<f64> {
+        self.theta_se
+    }
+
+    /// The log likelihood at the estimate, the Poisson one when there is no `θ`.
+    #[must_use]
+    pub const fn log_likelihood(&self) -> f64 {
+        self.log_likelihood
+    }
+
+    /// The number of alternations between `β` and `θ`.
+    #[must_use]
+    pub const fn alternations(&self) -> usize {
+        self.alternations
+    }
+
+    /// Whether the alternation, the fits of `β` and the location of `θ` all
+    /// converged.
+    #[must_use]
+    pub const fn converged(&self) -> bool {
+        self.converged
+    }
+
+    /// Whether the data show no overdispersion, so that the Poisson model is
+    /// the maximum.
+    #[must_use]
+    pub const fn poisson_limit(&self) -> bool {
+        self.poisson_limit
+    }
+
+    /// The likelihood ratio statistic against the Poisson and its p-value,
+    /// half the chi-square tail. `None` without a Poisson fit to compare with
+    /// or when there is no `θ`.
+    #[must_use]
+    pub const fn lr_vs_poisson(&self) -> Option<(f64, f64)> {
+        self.lr_vs_poisson
+    }
 }
 
 const THETA_MAX: f64 = 1e7;

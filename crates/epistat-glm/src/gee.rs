@@ -351,30 +351,30 @@ settle!(GeeFit);
 #[derive(Clone, Debug, PartialEq)]
 pub struct GeeFit {
     /// The coefficients, `None` for an aliased column.
-    pub coefficients: Vec<Option<f64>>,
+    pub(crate) coefficients: Vec<Option<f64>>,
     /// The model-based covariance `φ B^{-1}`, `p` square, the naive
     /// covariance of `geepack` and `gee`.
-    pub covariance: Covariance,
+    pub(crate) covariance: Covariance,
     /// The robust covariance of the coefficients, `p` square, `None` for an
     /// aliased column, the one `geeglm` reports. All `None` when the Mancl
     /// and DeRouen correction has a singular cluster.
-    pub robust_covariance: Covariance,
+    pub(crate) robust_covariance: Covariance,
     /// The association parameters: none for independence, one for exchangeable
     /// and AR(1), and for unstructured the correlations of the pairs of wave
     /// ranks `(0, 1), (0, 2), ..., (1, 2), ...`.
-    pub alpha: Vec<f64>,
+    pub(crate) alpha: Vec<f64>,
     /// The scale `φ`.
-    pub scale: f64,
+    pub(crate) scale: f64,
     /// The fitted means, in the order of the input rows.
-    pub fitted: Vec<f64>,
+    pub(crate) fitted: Vec<f64>,
     /// Whether the change fell below the tolerance.
-    pub converged: bool,
+    pub(crate) converged: bool,
     /// The number of iterations.
-    pub iterations: usize,
+    pub(crate) iterations: usize,
     /// The number of clusters.
-    pub n_clusters: usize,
+    pub(crate) n_clusters: usize,
     /// The number of identifiable coefficients.
-    pub rank: usize,
+    pub(crate) rank: usize,
     /// The names of the coefficients.
     pub(crate) names: Vec<String>,
     /// The scale of the coefficients, from the family and link.
@@ -382,6 +382,73 @@ pub struct GeeFit {
     /// How the fit was reached and what it accepts.
     pub(crate) diagnostics: epistat_core::Diagnostics,
     pub(crate) level: Level,
+}
+
+impl GeeFit {
+    /// The coefficients, `None` for an aliased column.
+    #[must_use]
+    pub fn estimates(&self) -> &[Option<f64>] {
+        &self.coefficients
+    }
+
+    /// The model-based covariance `φ B^{-1}`, `p` square, the naive
+    /// covariance of `geepack` and `gee`.
+    #[must_use]
+    pub const fn covariance(&self) -> &Covariance {
+        &self.covariance
+    }
+
+    /// The robust covariance of the coefficients, `p` square, `None` for an
+    /// aliased column, the one `geeglm` reports. All `None` when the Mancl
+    /// and DeRouen correction has a singular cluster.
+    #[must_use]
+    pub const fn robust_covariance(&self) -> &Covariance {
+        &self.robust_covariance
+    }
+
+    /// The association parameters: none for independence, one for exchangeable
+    /// and AR(1), and for unstructured the correlations of the pairs of wave
+    /// ranks `(0, 1), (0, 2), ..., (1, 2), ...`.
+    #[must_use]
+    pub fn alpha(&self) -> &[f64] {
+        &self.alpha
+    }
+
+    /// The scale `φ`.
+    #[must_use]
+    pub const fn scale(&self) -> f64 {
+        self.scale
+    }
+
+    /// The fitted means, in the order of the input rows.
+    #[must_use]
+    pub fn fitted(&self) -> &[f64] {
+        &self.fitted
+    }
+
+    /// Whether the change fell below the tolerance.
+    #[must_use]
+    pub const fn converged(&self) -> bool {
+        self.converged
+    }
+
+    /// The number of iterations.
+    #[must_use]
+    pub const fn iterations(&self) -> usize {
+        self.iterations
+    }
+
+    /// The number of clusters.
+    #[must_use]
+    pub const fn n_clusters(&self) -> usize {
+        self.n_clusters
+    }
+
+    /// The number of identifiable coefficients.
+    #[must_use]
+    pub const fn rank(&self) -> usize {
+        self.rank
+    }
 }
 
 impl GeeFit {
