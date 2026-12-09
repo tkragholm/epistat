@@ -5,47 +5,52 @@
 //! Firth's estimate maximises the log-likelihood of a logistic model with
 //! the penalty of Jeffreys's prior \[1\] \[2\],
 //!
-//! ```text
-//! l*(β) = Σ_i w_i (y_i ln π_i + (1 - y_i) ln(1 - π_i)) + ½ ln det I(β),
-//! I(β)  = X' W X,   W = diag(w_i π_i (1 - π_i)),   π_i = expit(x_i'β + o_i),
-//! ```
+//! $$
+//! \begin{aligned}
+//! \ell^\ast(\beta) &= \sum_i w_i \big(y_i \log \pi_i + (1 - y_i) \log(1 - \pi_i)\big) + \tfrac{1}{2} \log \det I(\beta), \cr
+//! I(\beta) &= X^\top W X, \quad W = \operatorname{diag}\big(w_i \pi_i (1 - \pi_i)\big), \quad \pi_i = \operatorname{expit}(x_i^\top \beta + o_i),
+//! \end{aligned}
+//! $$
 //!
-//! with prior weights `w_i` and offset `o_i`. The penalty removes the
+//! with prior weights $w_i$ and offset $o_i$. The penalty removes the
 //! first-order bias of the maximum likelihood estimate and keeps the estimate
 //! finite under separation. Its score is the modified score
 //!
-//! ```text
-//! U*(β) = Σ_i (w_i (y_i - π_i) + h_i (½ - π_i)) x_i,
-//! ```
+//! $$
+//! U^\ast(\beta) = \sum_i \big(w_i (y_i - \pi_i) + h_i (\tfrac{1}{2} - \pi_i)\big) x_i,
+//! $$
 //!
-//! with `h_i` the diagonal of the hat matrix `W^(1/2) X I^-1 X' W^(1/2)`.
+//! with $h_i$ the diagonal of the hat matrix $W^{1/2} X I^{-1} X^\top W^{1/2}$.
 //! Firth's estimate is the maximum likelihood estimate on data augmented by
-//! two copies of each row, one with `y = 1` and one with `y = 0`, each of
-//! weight `h_i / 2` \[2\], whose information is
+//! two copies of each row, one with $y = 1$ and one with $y = 0$, each of
+//! weight $h_i / 2$ \[2\], whose information is
 //!
-//! ```text
-//! A(β) = X' diag((w_i + h_i) π_i (1 - π_i)) X.
-//! ```
+//! $$
+//! A(\beta) = X^\top \operatorname{diag}\big((w_i + h_i) \pi_i (1 - \pi_i)\big) X.
+//! $$
 //!
-//! The estimate is found by the scoring steps `β_F <- β_F + (A_FF)^-1 U*_F`
-//! on the free coefficients `F`, with the step scaled down to at most
+//! The estimate is found by the scoring steps
+//! $\beta_F \leftarrow \beta_F + A_{FF}^{-1} U^\ast_F$
+//! on the free coefficients $F$, with the step scaled down to at most
 //! [`Firth::step_max`] in every coefficient and halved while it lowers
-//! `l*` by more than `64 ε |l*|`, until the largest step, the change of `l*`
+//! $\ell^\ast$ by more than $64 \varepsilon \lvert \ell^\ast \rvert$, until the largest step, the change of $\ell^\ast$
 //! and the largest modified score are below [`Firth::tolerance`].
 //!
-//! `l*` is a sum over the rows, and its computed value is within
-//! `ρ = (n + 1) ε (|l| + |½ ln det I|)` of the exact one, the bound on a
-//! sum of `n + 1` terms of Higham (Accuracy and Stability of Numerical
+//! $\ell^\ast$ is a sum over the rows, and its computed value is within
+//! $\rho = (n + 1) \varepsilon \big(\lvert \ell \rvert + \lvert \tfrac{1}{2} \log \det I \rvert\big)$
+//! of the exact one, with $n$ the rows of positive weight and $\ell$ the
+//! log-likelihood without the penalty: the bound on a
+//! sum of $n + 1$ terms of Higham (Accuracy and Stability of Numerical
 //! Algorithms, 2nd ed., 2002, section 4.2) with room for each term's own
-//! error. At `10^5` rows `ρ` is about `5e-7`, and computed values of `l*` a
-//! step of `1e-6` apart were seen to differ from the quadratic model by
-//! `5e-8`. Two values that differ by no more than `2 ρ` cannot be told apart,
-//! so a change of `l*` within `2 ρ` counts as below the tolerance, and a step
+//! error. At $10^5$ rows $\rho$ is about $5 \times 10^{-7}$, and computed values of $\ell^\ast$ a
+//! step of $10^{-6}$ apart were seen to differ from the quadratic model by
+//! $5 \times 10^{-8}$. Two values that differ by no more than $2 \rho$ cannot be told apart,
+//! so a change of $\ell^\ast$ within $2 \rho$ counts as below the tolerance, and a step
 //! is also taken, rather than halved, when both the rise that the quadratic
-//! model with curvature `A_FF` predicts for it and its fall are within
-//! `2 ρ`. The step and the score rules keep the precision: the score, formed
+//! model with curvature $A_{FF}$ predicts for it and its fall are within
+//! $2 \rho$. The step and the score rules keep the precision: the score, formed
 //! from the gradient, has a rounding far below the tolerance. The
-//! covariance is `A(β̂)^-1`, as `logistf` reports it; `I(β̂)^-1` omits the
+//! covariance is $A(\hat\beta)^{-1}$, as `logistf` reports it; $I(\hat\beta)^{-1}$ omits the
 //! pseudo-observations and is larger by about the share of the hat values.
 //!
 //! # Constrained fits
@@ -53,15 +58,15 @@
 //! A test or a profile holds some coefficients at given values and fits the
 //! others. The penalty stays that of the full information matrix, its
 //! determinant over every column, as `logistf` computes it \[3\]: Newton's
-//! method above with the held coefficients outside `F`. The penalised
-//! likelihood ratio test of `β_S = 0` for a set `S` refers
-//! `2 (l*(β̂) - l*(β̃))`, with `β̃` the fit under `β_S = 0`, to the
-//! chi-square on `|S|` degrees of freedom. The profile penalised likelihood
-//! interval of `β_j` is the set of `b` at which that statistic for
-//! `β_j = b` is at most the chi-square quantile. Its limits are found as
+//! method above with the held coefficients outside $F$. The penalised
+//! likelihood ratio test of $\beta_S = 0$ for a set $S$ refers
+//! $2 \big(\ell^\ast(\hat\beta) - \ell^\ast(\tilde\beta)\big)$, with $\tilde\beta$ the fit under $\beta_S = 0$, to the
+//! chi-square on $\lvert S \rvert$ degrees of freedom. The profile penalised likelihood
+//! interval of $\beta_j$ is the set of $b$ at which that statistic for
+//! $\beta_j = b$ is at most the chi-square quantile. Its limits are found as
 //! `logistf` finds them, by the method of Venzon and Moolgavkar \[5\] that
 //! the [`profile`](crate::profile) intervals of a GLM use, with the
-//! augmented information `A` in place of the negative Hessian of `l*`.
+//! augmented information $A$ in place of the negative Hessian of $\ell^\ast$.
 //! Where that does not converge, the limit is found by the search of those
 //! intervals, each constrained fit starting from the last one inside the
 //! interval. Under separation the penalised likelihood falls without bound
@@ -69,13 +74,13 @@
 //!
 //! # FLIC and FLAC
 //!
-//! Firth's estimate shrinks the predicted probabilities toward ½, so their
+//! Firth's estimate shrinks the predicted probabilities toward $1/2$, so their
 //! mean differs from the observed proportion. Puhr et al. \[4\] correct this
 //! in two ways. FLIC keeps the slopes and refits the intercept by maximum
 //! likelihood with the linear predictor of the slopes as an offset. FLAC
 //! fits the model by maximum likelihood on the data augmented by two copies
-//! of each row, one with `y = 1` and one with `y = 0`, each of weight
-//! `h_i / 2`, with an indicator of the copies as a further covariate, whose
+//! of each row, one with $y = 1$ and one with $y = 0$, each of weight
+//! $h_i / 2$, with an indicator of the copies as a further covariate, whose
 //! coefficient is not reported.
 //!
 //! The sums of the fit run on one thread, in row order; the hat values are
@@ -172,15 +177,15 @@ const MAX_HALVINGS: usize = 60;
 pub struct FirthFit {
     /// The penalised estimates.
     pub(crate) coefficients: Vec<f64>,
-    /// `A(β̂)^-1`, the covariance of the estimates.
+    /// $A(\hat\beta)^{-1}$, the covariance of the estimates.
     pub(crate) covariance: Covariance,
-    /// The penalised log-likelihood `l*(β̂)`, `logistf`'s `loglik["full"]`.
+    /// The penalised log-likelihood $\ell^\ast(\hat\beta)$, `logistf`'s `loglik["full"]`.
     pub(crate) loglik: f64,
     /// The penalised log-likelihood with every coefficient but the
     /// intercept held at 0, or every coefficient when column 0 is not
     /// constant, `logistf`'s `loglik["null"]`.
     pub(crate) null_loglik: f64,
-    /// The diagonal `h_i` of the hat matrix at the estimate.
+    /// The diagonal $h_i$ of the hat matrix at the estimate.
     pub(crate) hat: Vec<f64>,
     /// The Newton iterations of the fit.
     pub(crate) iterations: usize,
@@ -197,13 +202,13 @@ impl FirthFit {
         &self.coefficients
     }
 
-    /// `A(β̂)^-1`, the covariance of the estimates.
+    /// $A(\hat\beta)^{-1}$, the covariance of the estimates.
     #[must_use]
     pub const fn covariance(&self) -> &Covariance {
         &self.covariance
     }
 
-    /// The penalised log-likelihood `l*(β̂)`, `logistf`'s `loglik["full"]`.
+    /// The penalised log-likelihood $\ell^\ast(\hat\beta)$, `logistf`'s `loglik["full"]`.
     #[must_use]
     pub const fn loglik(&self) -> f64 {
         self.loglik
@@ -217,7 +222,7 @@ impl FirthFit {
         self.null_loglik
     }
 
-    /// The diagonal `h_i` of the hat matrix at the estimate.
+    /// The diagonal $h_i$ of the hat matrix at the estimate.
     #[must_use]
     pub fn hat(&self) -> &[f64] {
         &self.hat
@@ -240,13 +245,13 @@ struct Problem {
     offset: Vec<f64>,
 }
 
-/// The penalised likelihood and its derivatives at one `β`.
+/// The penalised likelihood and its derivatives at one $\beta$.
 struct State {
     loglik: f64,
     /// A bound on the rounding error of `loglik`.
     rounding: f64,
     /// The information of the augmented data,
-    /// `X' diag((w_i + h_i) π_i (1 - π_i)) X`, row-major.
+    /// $X^\top \operatorname{diag}\big((w_i + h_i) \pi_i (1 - \pi_i)\big) X$, row-major.
     augmented: Vec<f64>,
     hat: Vec<f64>,
     score: Vec<f64>,
@@ -616,7 +621,7 @@ impl FirthFit {
             .collect()
     }
 
-    /// The Wald intervals `β̂_j ± z_{1-α/2} se_j`.
+    /// The Wald intervals $\hat\beta_j \pm z_{1 - \alpha/2} \mathrm{se}_ j$.
     #[must_use]
     pub fn wald_intervals(&self, level: Level) -> Vec<Interval> {
         let z = Normal::STANDARD.quantile(level.upper_probability());
@@ -627,7 +632,7 @@ impl FirthFit {
             .collect()
     }
 
-    /// The Wald tests of each `β_j = 0`, `(β̂_j / se_j)^2` on the chi-square
+    /// The Wald tests of each $\beta_j = 0$, $(\hat\beta_j / \mathrm{se}_ j)^2$ on the chi-square
     /// with 1 degree of freedom, as `logistf` with `pl = FALSE`.
     #[must_use]
     pub fn wald_tests(&self) -> Vec<Test> {
@@ -642,7 +647,7 @@ impl FirthFit {
             .collect()
     }
 
-    /// The penalised likelihood ratio test of `β_j = 0` for every `j` in
+    /// The penalised likelihood ratio test of $\beta_j = 0$ for every $j$ in
     /// `columns`, as `logistftest`. `data` are the data of the fit.
     ///
     /// # Errors
@@ -815,7 +820,7 @@ impl FirthFit {
     }
 
     /// The FLAC estimates: maximum likelihood on the data augmented by a
-    /// copy of each row with `y = 1` and one with `y = 0`, each weighted by
+    /// copy of each row with $y = 1$ and one with $y = 0$, each weighted by
     /// half its hat value, with an indicator of the copies as a covariate.
     ///
     /// # Errors
