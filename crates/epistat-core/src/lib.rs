@@ -18,7 +18,7 @@
 //! | [`Col`] | a column with null rows, as Arrow holds it: values and a validity bitmap |
 //! | [`Covariance`] | a covariance matrix that knows its dimension |
 //! | [`Matrix`] | a rectangular matrix of results, row-major |
-//! | [`Test`], [`Reference`] | a test statistic, its degrees of freedom and p-value |
+//! | [`Test`], [`NullDistribution`] | a test statistic, its degrees of freedom and p-value |
 //! | [`EventStudy`] | event-study coefficients, their covariance and the reference period |
 //! | [`Bootstrap`], [`Seed`] | the replicates and root seed of a randomised call |
 //! | [`Estimand`] | the population an average treatment effect is averaged over |
@@ -133,7 +133,7 @@ pub use estimand::Estimand;
 pub use estimate::{Contrast, Coverage, Estimate, Interval, Scale};
 pub use estimator::{Estimator, Fitted, Predict, Prediction, Tidy};
 pub use event_study::EventStudy;
-pub use hypothesis::{Reference, Test};
+pub use hypothesis::{NullDistribution, Test};
 pub use intervention::{Intervention, Setting};
 pub use level::Level;
 pub use matrix::Matrix;
@@ -164,7 +164,7 @@ pub mod prelude {
     pub use crate::{
         Bootstrap, CaseWeights, Classify, Codes, Coefficients, Col, Contrast, Covariance, Coverage,
         Day, EffectScale, ErrorKind, Estimand, Estimate, EventStudy, Glance, InputError, Interval,
-        Level, Matrix, Panel, Permutation, Reference, Scale, Seed, Term, Test, Tidy, TidyRow,
+        Level, Matrix, Panel, Permutation, NullDistribution, Scale, Seed, Term, Test, Tidy, TidyRow,
         VarianceKind, WeightKind, check, day,
     };
     pub use crate::{CodeOrder, Column, Epoch, Role, Table, Weights};

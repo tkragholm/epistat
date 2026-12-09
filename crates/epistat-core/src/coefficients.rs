@@ -73,7 +73,7 @@ use crate::check::{self, InputError};
 use crate::covariance::Covariance;
 use crate::estimate::{Estimate, Interval, Scale};
 use crate::format;
-use crate::hypothesis::Reference;
+use crate::hypothesis::NullDistribution;
 use crate::level::Level;
 use crate::{Col, Table};
 
@@ -175,7 +175,7 @@ pub struct Term {
     /// for a term the fit could not estimate, such as an aliased column.
     pub estimate: Option<Estimate>,
     /// The Wald statistic `b / se` on the coefficient scale, a z or t value
-    /// as the table's [`Reference`] says, `None` where undefined.
+    /// as the table's [`NullDistribution`] says, `None` where undefined.
     pub statistic: Option<f64>,
     /// The degrees of freedom of this term's own t reference, as the
     /// Barnard-Rubin degrees of freedom of a pooled coefficient or the
@@ -356,7 +356,7 @@ pub struct Coefficients {
     level: Level,
     variance: VarianceKind,
     effect: EffectScale,
-    reference: Reference,
+    distribution: NullDistribution,
     df: Option<f64>,
     exponentiated: bool,
     groups: Vec<TermGroup>,
@@ -371,7 +371,7 @@ struct CoefficientsParts {
     level: Level,
     variance: VarianceKind,
     effect: EffectScale,
-    reference: Reference,
+    distribution: NullDistribution,
     df: Option<f64>,
     exponentiated: bool,
     #[cfg_attr(feature = "serde", serde(default))]
@@ -408,14 +408,14 @@ impl TryFrom<CoefficientsParts> for Coefficients {
             level: parts.level,
             variance: parts.variance,
             effect: parts.effect,
-            reference: Reference::Normal,
+            distribution: NullDistribution::Normal,
             df: None,
             exponentiated: parts.exponentiated,
             groups: Vec::new(),
             form: parts.form,
         };
         let table = if term_df.iter().any(Option::is_some) {
-            if parts.reference != Reference::StudentT || parts.df.is_some() {
+            if parts.distribution != NullDistribution::StudentT || parts.df.is_some() {
                 return Err(InputError::Domain {
                     what: "df",
                     value: parts.df.unwrap_or(0.0),
@@ -425,7 +425,7 @@ impl TryFrom<CoefficientsParts> for Coefficients {
             }
             table.with_term_df(term_df)?
         } else {
-            table.with_reference(parts.reference, parts.df)?
+            table.with_distribution(parts.distribution, parts.df)?
         };
         table.with_groups(parts.groups)
     }
@@ -511,7 +511,7 @@ impl From<Coefficients> for CoefficientsParts {
             level: table.level,
             variance: table.variance,
             effect: table.effect,
-            reference: table.reference,
+            distribution: table.distribution,
             df: table.df,
             exponentiated: table.exponentiated,
             groups: table.groups,
@@ -524,7 +524,7 @@ impl Coefficients {
     /// The table of `terms` on the coefficient scale, their `covariance`,
     /// intervals at `level`, standard errors from the `variance` asked for,
     /// on the scale `effect`. The statistics are referred to the standard
-    /// normal; [`with_reference`](Self::with_reference) sets a t reference.
+    /// normal; [`with_distribution`](Self::with_distribution) sets a t reference.
     ///
     /// # Errors
     ///
@@ -562,7 +562,7 @@ impl Coefficients {
             level,
             variance,
             effect,
-            reference: Reference::Normal,
+            distribution: NullDistribution::Normal,
             df: None,
             exponentiated: false,
             groups: Vec::new(),
@@ -570,7 +570,7 @@ impl Coefficients {
         })
     }
 
-    /// The same table with its statistics referred to `reference` on `df`
+    /// The same table with its statistics referred to `distribution` on `df`
     /// degrees of freedom, as a t reference on the residual degrees of
     /// freedom for a Gaussian or quasi model. Degrees of freedom the terms
     /// carried of their own are dropped.
@@ -578,18 +578,18 @@ impl Coefficients {
     /// # Errors
     ///
     /// [`InputError::Domain`] for a reference other than
-    /// [`Reference::Normal`] and [`Reference::StudentT`], for degrees of
+    /// [`NullDistribution::Normal`] and [`NullDistribution::StudentT`], for degrees of
     /// freedom with a normal reference, and for a t reference without
     /// degrees of freedom that are finite and above 0.
-    pub fn with_reference(
+    pub fn with_distribution(
         mut self,
-        reference: Reference,
+        distribution: NullDistribution,
         df: Option<f64>,
     ) -> Result<Self, InputError> {
-        match (reference, df) {
-            (Reference::Normal, None) => {}
-            (Reference::StudentT, Some(df)) => check::positive("df", df)?,
-            (Reference::Normal, Some(df)) => {
+        match (distribution, df) {
+            (NullDistribution::Normal, None) => {}
+            (NullDistribution::StudentT, Some(df)) => check::positive("df", df)?,
+            (NullDistribution::Normal, Some(df)) => {
                 return Err(InputError::Domain {
                     what: "df",
                     value: df,
@@ -599,14 +599,14 @@ impl Coefficients {
             }
             _ => {
                 return Err(InputError::Domain {
-                    what: "reference",
+                    what: "distribution",
                     value: df.unwrap_or(0.0),
                     domain: "the normal or a t distribution",
                     row: None,
                 });
             }
         }
-        self.reference = reference;
+        self.distribution = distribution;
         self.df = df;
         for term in &mut self.terms {
             term.df = None;
@@ -641,10 +641,10 @@ impl Coefficients {
         for (term, value) in self.terms.iter_mut().zip(df) {
             term.df = value;
         }
-        self.reference = if any {
-            Reference::StudentT
+        self.distribution = if any {
+            NullDistribution::StudentT
         } else {
-            Reference::Normal
+            NullDistribution::Normal
         };
         self.df = None;
         Ok(self)
@@ -905,8 +905,8 @@ impl Coefficients {
 
     /// The distribution the statistics are referred to.
     #[must_use]
-    pub const fn reference(&self) -> Reference {
-        self.reference
+    pub const fn distribution(&self) -> NullDistribution {
+        self.distribution
     }
 
     /// The degrees of freedom of a t reference shared by every term; `None`
@@ -969,7 +969,7 @@ impl Coefficients {
     /// ```
     #[must_use]
     pub fn to_table(&self) -> Table<'static> {
-        rows_table(None, &self.rows(), self.reference == Reference::StudentT)
+        rows_table(None, &self.rows(), self.distribution == NullDistribution::StudentT)
     }
 
     /// The long table of [`to_table`](Self::to_table) with no rows, for a
@@ -994,7 +994,7 @@ impl Coefficients {
         }
         let with_df = parts
             .iter()
-            .any(|(_, table)| table.reference == Reference::StudentT);
+            .any(|(_, table)| table.distribution == NullDistribution::StudentT);
         rows_table(Some(labels), &rows, with_df)
     }
 }
@@ -1069,8 +1069,8 @@ impl fmt::Display for Coefficients {
     /// freedom of their own prints them in a `df` column after the statistic.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let decimals = f.precision();
-        let (stat, p) = match self.reference {
-            Reference::StudentT => ("t value", "Pr(>|t|)"),
+        let (stat, p) = match self.distribution {
+            NullDistribution::StudentT => ("t value", "Pr(>|t|)"),
             _ => ("z value", "Pr(>|z|)"),
         };
         let first = if self.exponentiated {
@@ -1134,7 +1134,7 @@ impl fmt::Display for Coefficients {
             write!(f, " ({form})")?;
         }
         write!(f, "; {} {coverage} intervals", self.level)?;
-        if let (Reference::StudentT, Some(df)) = (self.reference, self.df) {
+        if let (NullDistribution::StudentT, Some(df)) = (self.distribution, self.df) {
             write!(f, "; t on {} df", format::Trimmed(df, 6))?;
         } else if per_term {
             f.write_str("; t on each term's df")?;
@@ -1339,7 +1339,7 @@ mod tests {
         assert_eq!(t.get("missing"), None);
         assert_eq!(t.variance(), VarianceKind::Robust);
         assert_eq!(t.effect(), EffectScale::LogHazardRatio);
-        assert_eq!(t.reference(), Reference::Normal);
+        assert_eq!(t.distribution(), NullDistribution::Normal);
         assert_eq!(t.level(), Level::P95);
         assert_eq!(t.df(), None);
         assert!(!t.is_exponentiated());
@@ -1461,18 +1461,18 @@ mod tests {
         let t = table();
         let with_t = t
             .clone()
-            .with_reference(Reference::StudentT, Some(30.0))
+            .with_distribution(NullDistribution::StudentT, Some(30.0))
             .unwrap();
         assert_eq!(with_t.df(), Some(30.0));
         assert!(with_t.to_string().contains("t value"));
         assert!(with_t.to_string().ends_with("; t on 30 df."));
-        assert!(t.clone().with_reference(Reference::StudentT, None).is_err());
+        assert!(t.clone().with_distribution(NullDistribution::StudentT, None).is_err());
         assert!(
             t.clone()
-                .with_reference(Reference::Normal, Some(3.0))
+                .with_distribution(NullDistribution::Normal, Some(3.0))
                 .is_err()
         );
-        assert!(t.with_reference(Reference::ChiSquare, Some(3.0)).is_err());
+        assert!(t.with_distribution(NullDistribution::ChiSquare, Some(3.0)).is_err());
     }
 
     #[test]
@@ -1499,7 +1499,7 @@ mod tests {
     #[test]
     fn a_table_round_trips_and_is_validated() {
         let t = table()
-            .with_reference(Reference::StudentT, Some(12.0))
+            .with_distribution(NullDistribution::StudentT, Some(12.0))
             .unwrap();
         let text = serde_json::to_string(&t).unwrap();
         assert_eq!(serde_json::from_str::<Coefficients>(&text).unwrap(), t);

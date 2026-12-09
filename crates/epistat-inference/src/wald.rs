@@ -22,12 +22,12 @@
 //! as an influence function's variance gives ([`CovarianceInput`]):
 //!
 //! ```
-//! use epistat_core::{Covariance, Reference};
+//! use epistat_core::{Covariance, NullDistribution};
 //! use epistat_inference::wald;
 //!
 //! let v = Covariance::from_values(2, &[4.0, 0.0, 0.0, 0.25])?;
 //! let test = wald::test(&[2.0, 1.0], &v)?;
-//! assert_eq!(test.distribution, Reference::ChiSquare);
+//! assert_eq!(test.distribution, NullDistribution::ChiSquare);
 //! assert_eq!(test.df, Some(2.0));
 //! assert_eq!(test.to_string(), "chi-square = 5.00 on 2 df, p = 0.082");
 //! # Ok::<(), Box<dyn std::error::Error>>(())

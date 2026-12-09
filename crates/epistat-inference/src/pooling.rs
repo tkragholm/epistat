@@ -141,7 +141,7 @@
 //!    interest in prognostic modelling studies after multiple imputation:
 //!    current practice and guidelines. BMC Med Res Methodol. 2009;9:57.
 
-use epistat_core::{Covariance, Estimate, InputError, Interval, Level, Reference, Scale, Test, check};
+use epistat_core::{Covariance, Estimate, InputError, Interval, Level, NullDistribution, Scale, Test, check};
 use epistat_linalg::{Attempt, Mat, MatRef, Method, solve};
 use epistat_stats::dist::f::sf as f_sf;
 use epistat_stats::dist::t::quantile as t_quantile;
@@ -750,7 +750,7 @@ pub struct MultiTest {
     pub method: MultiMethod,
     /// The F test: its statistic, `None` when it is not finite; `df`, the
     /// numerator degrees of freedom, the number of parameters; the
-    /// denominator degrees of freedom in [`Reference::F`], infinite when the
+    /// denominator degrees of freedom in [`NullDistribution::F`], infinite when the
     /// data sets agree; and the upper tail probability, `None` when the F
     /// distribution function does not converge.
     pub test: Test,
@@ -766,7 +766,7 @@ impl MultiTest {
     #[must_use]
     pub const fn df2(&self) -> f64 {
         match self.test.distribution {
-            Reference::F { df2 } => df2,
+            NullDistribution::F { df2 } => df2,
             _ => f64::INFINITY,
         }
     }
@@ -788,7 +788,7 @@ fn multi_test(
     });
     MultiTest {
         method,
-        test: Test::new(finite, Some(df1), p_value, Reference::F { df2 }),
+        test: Test::new(finite, Some(df1), p_value, NullDistribution::F { df2 }),
         riv,
         truncated,
     }

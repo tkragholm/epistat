@@ -31,7 +31,7 @@
 //! error is positive.
 
 use epistat_core::{
-    Coefficients, Covariance, EffectScale, Estimate, Interval, Level, Reference, Scale, Term,
+    Coefficients, Covariance, EffectScale, Estimate, Interval, Level, NullDistribution, Scale, Term,
     VarianceKind, check,
 };
 
@@ -185,7 +185,7 @@ pub fn coefficients(
     let table = Coefficients::new(terms, covariance, level, variance, effect)?;
     Ok(match df {
         None => table,
-        Some(df) => table.with_reference(Reference::StudentT, Some(df))?,
+        Some(df) => table.with_distribution(NullDistribution::StudentT, Some(df))?,
     })
 }
 
@@ -298,7 +298,7 @@ mod tests {
         let q = t::quantile(0.975, 10.0);
         assert_eq!(a.lower(), Some(1.0 - q * 0.5));
         assert_eq!(a.p_value, Some(t::two_sided_p(2.0, 10.0)));
-        assert_eq!(with_t.reference(), Reference::StudentT);
+        assert_eq!(with_t.distribution(), NullDistribution::StudentT);
     }
 
     #[test]

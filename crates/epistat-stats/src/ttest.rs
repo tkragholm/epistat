@@ -62,7 +62,7 @@
 //! 2. Satterthwaite FE. An approximate distribution of estimates of variance
 //!    components. Biometrics Bulletin. 1946;2(6):110-4.
 
-use epistat_core::{Estimate, InputError, Interval, Level, Reference, Scale, Test};
+use epistat_core::{Estimate, InputError, Interval, Level, NullDistribution, Scale, Test};
 
 use crate::Error;
 use crate::dist::t;
@@ -403,7 +403,7 @@ fn finish(d: f64, se: f64, df: f64, means: Option<(f64, f64)>, options: &TTest) 
             Some(p),
             Scale::Identity,
         ),
-        test: Test::new(Some(statistic), Some(df), Some(p), Reference::StudentT),
+        test: Test::new(Some(statistic), Some(df), Some(p), NullDistribution::StudentT),
         means,
     }
 }
