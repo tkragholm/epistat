@@ -123,19 +123,32 @@ impl Covariance {
         }
     }
 
+    /// The variance of coordinate `j`, the diagonal entry `(j, j)`, `None`
+    /// when it is undefined or `j` is outside the matrix.
+    #[must_use]
+    pub fn variance(&self, j: usize) -> Option<f64> {
+        self.get(j, j)
+    }
+
+    /// The standard error of coordinate `j`, the square root of its
+    /// variance, `None` when the variance is undefined or negative or `j` is
+    /// outside the matrix.
+    #[must_use]
+    pub fn se(&self, j: usize) -> Option<f64> {
+        self.variance(j).filter(|v| *v >= 0.0).map(f64::sqrt)
+    }
+
     /// The variance of each coordinate, the diagonal.
     #[must_use]
     pub fn variances(&self) -> Vec<Option<f64>> {
-        (0..self.dim).map(|i| self.get(i, i)).collect()
+        (0..self.dim).map(|j| self.variance(j)).collect()
     }
 
     /// The standard error of each coordinate: the square root of its
     /// variance, `None` where the variance is undefined or negative.
     #[must_use]
     pub fn standard_errors(&self) -> Vec<Option<f64>> {
-        (0..self.dim)
-            .map(|i| self.get(i, i).filter(|v| *v >= 0.0).map(f64::sqrt))
-            .collect()
+        (0..self.dim).map(|j| self.se(j)).collect()
     }
 
     /// The quadratic form `w' V w`, the variance of the combination
