@@ -217,6 +217,24 @@ pub enum InputError {
         /// The role.
         role: &'static str,
     },
+    /// `input.domain`: a label at `row` that is not one of the levels.
+    NotALevel {
+        /// The argument.
+        what: &'static str,
+        /// The label given.
+        label: String,
+        /// The first such row.
+        row: usize,
+        /// The levels, in their order.
+        levels: Vec<String>,
+    },
+    /// `input.domain`: text or a year, month and day that name no date.
+    NotADate {
+        /// The argument.
+        what: &'static str,
+        /// What was given, as text.
+        given: String,
+    },
 }
 
 impl fmt::Display for InputError {
@@ -318,6 +336,19 @@ impl fmt::Display for InputError {
             ),
             Self::InColumn { name, error } => write!(f, "column \"{name}\": {error}"),
             Self::RoleNotSet { role } => write!(f, "{role} is not set"),
+            Self::NotALevel {
+                what,
+                label,
+                row,
+                levels,
+            } => write!(
+                f,
+                "{what}: \"{label}\" at row {row} is not one of the levels {}",
+                levels.join(", ")
+            ),
+            Self::NotADate { what, given } => {
+                write!(f, "{what}: {given} is not a date")
+            }
         }
     }
 }
@@ -335,7 +366,9 @@ impl Classify for InputError {
             | Self::TooLarge { .. }
             | Self::AllZero { .. }
             | Self::Percentage { .. }
-            | Self::NotUtf8 { .. } => Concept::Domain,
+            | Self::NotUtf8 { .. }
+            | Self::NotALevel { .. }
+            | Self::NotADate { .. } => Concept::Domain,
             Self::NoColumn { .. } => Concept::NoColumn,
             Self::ColumnKind { .. } => Concept::ColumnKind,
             Self::Missing { .. } => Concept::Missing,

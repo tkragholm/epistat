@@ -23,7 +23,7 @@
 //! let t = [0.0, 1.0, 2.0, 0.0, 1.0, 2.0, 0.0, 1.0, 2.0];
 //! let y = [1.0, 1.6, 2.1, 2.2, 2.9, 3.1, 0.4, 0.9, 1.7];
 //! let g = [1_i32, 1, 1, 2, 2, 2, 3, 3, 3];
-//! let data = Table::builder().f64("t", &t).f64("y", &y).i32("g", &g).build()?;
+//! let data = Table::builder().col("t", &t).col("y", &y).col("g", &g).build()?;
 //! let fit = Lmm::new().outcome("y").group("g").terms(Terms::new().numeric("t")).fit(&data)?;
 //! let t = fit.estimate("t")?;
 //! assert_eq!(t.estimate, fit.estimates()[1]);

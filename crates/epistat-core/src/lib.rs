@@ -112,7 +112,7 @@ pub mod column;
 pub mod role;
 pub mod table;
 pub use codes::{CodeOrder, Coded, Label, Labels};
-pub use column::{BoolCol, Column, ColumnKind, DateCol, FactorCol, TextCol};
+pub use column::{BoolCol, Column, ColumnKind, ColumnValue, DateCol, FactorCol, IntoColumn, TextCol};
 pub use day::Epoch;
 pub use role::{Events, Nulls, Role, WeightColumn, Weights};
 pub use table::{Table, TableBuilder};

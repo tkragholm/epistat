@@ -8,7 +8,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let cost: Vec<f64> = (0..40)
         .map(|i| if i % 4 == 0 { 0.0 } else { 1.0 + 0.1 * f64::from(i) })
         .collect();
-    let data = Table::builder().f64("age", &age).f64("cost", &cost).build()?;
+    let data = Table::builder().col("age", &age).col("cost", &cost).build()?;
 
     let fit = TwoPart::new()
         .outcome("cost")

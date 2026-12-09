@@ -1248,7 +1248,7 @@ impl Glmm {
     /// let x = [0.0, 1.0, 0.0, 1.0, 0.0, 1.0, 0.0, 1.0, 0.0, 1.0, 0.0, 1.0];
     /// let y = [0.0, 1.0, 0.0, 0.0, 1.0, 1.0, 1.0, 0.0, 0.0, 1.0, 1.0, 1.0];
     /// let g = ["a", "a", "a", "b", "b", "b", "c", "c", "c", "d", "d", "d"];
-    /// let data = Table::builder().f64("x", &x).f64("y", &y).text("g", &g).build()?;
+    /// let data = Table::builder().col("x", &x).col("y", &y).col("g", &g).build()?;
     /// let fit = Glmm::binomial()
     ///     .nodes(Nodes::Adaptive(5))
     ///     .outcome("y")

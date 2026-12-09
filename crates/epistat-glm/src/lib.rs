@@ -24,7 +24,7 @@
 //!
 //! let age = [30.0, 41.0, 52.0, 38.0, 60.0, 45.0, 33.0, 58.0];
 //! let admitted = [0_i32, 1, 1, 0, 1, 0, 0, 1];
-//! let data = Table::builder().f64("age", &age).i32("admitted", &admitted).build()?;
+//! let data = Table::builder().col("age", &age).col("admitted", &admitted).build()?;
 //! let fit = Glm::binomial(Link::Logit)
 //!     .outcome("admitted")
 //!     .terms(Terms::new().numeric("age"))

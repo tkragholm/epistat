@@ -7,24 +7,25 @@
 //! and messages in every crate.
 //!
 //! ```
-//! use epistat_core::Table;
+//! use epistat_core::{Day, Table};
 //!
-//! let time = [5.0, 8.0, 2.5];
-//! let status = [1_i32, 0, 1];
-//! let sex = ["F", "M", "F"];
+//! let time = vec![5.0, 8.0, 2.5];
+//! let status = [1, 0, 1];
 //! let entry = [19_000_i64, 19_100, 19_200];
 //! let data = Table::builder()
-//!     .f64("time", &time)
-//!     .i32("status", &status)
-//!     .text("sex", &sex)
+//!     .col("time", &time)
+//!     .col("status", &status)
+//!     .col("sex", &["F", "M", "F"])
+//!     .col("index", ["2022-01-12".parse::<Day>()?; 3])
 //!     .unix_days("entry", &entry)
 //!     .build()?;
 //! assert_eq!(data.n_rows(), 3);
-//! assert_eq!(data.names().collect::<Vec<_>>(), ["time", "status", "sex", "entry"]);
+//! assert_eq!(data.names().collect::<Vec<_>>(), ["time", "status", "sex", "index", "entry"]);
+//! assert_eq!(data.f64("time")?.values(), [5.0, 8.0, 2.5]);
 //!
 //! // A counterfactual: everyone treated, the other columns still borrowed.
 //! let treated = data.with_column("treated", vec![true; 3])?;
-//! assert_eq!(treated.n_columns(), 5);
+//! assert_eq!(treated.n_columns(), 6);
 //! # Ok::<(), epistat_core::InputError>(())
 //! ```
 
@@ -33,7 +34,23 @@ use std::sync::Arc;
 
 use crate::check::InputError;
 use crate::col::Col;
-use crate::column::{BoolCol, Column, DateCol, FactorCol, TextCol};
+use crate::column::{BoolCol, Column, DateCol, FactorCol, IntoColumn, TextCol};
+
+/// The column `$name` of `$table` as the variant `$pattern`, or an error
+/// naming the reader `$role`.
+macro_rules! read {
+    ($table:expr, $name:expr, $role:literal, $expected:literal, $pattern:pat => $col:ident) => {
+        match $table.column($role, $name)? {
+            $pattern => Ok($col),
+            other => Err(InputError::ColumnKind {
+                role: $role,
+                name: $name.to_owned(),
+                found: other.kind(),
+                expected: $expected,
+            }),
+        }
+    };
+}
 
 /// Named columns of one length.
 ///
@@ -150,10 +167,10 @@ impl<'a> Table<'a> {
     pub fn with_column(
         &self,
         name: impl Into<Arc<str>>,
-        column: impl Into<Column<'a>>,
+        column: impl IntoColumn<'a>,
     ) -> Result<Self, InputError> {
         let name = name.into();
-        let column = column.into();
+        let column = column.into_column();
         if self.contains(&name) {
             return Err(InputError::DuplicateColumn {
                 name: name.to_string(),
@@ -180,9 +197,9 @@ impl<'a> Table<'a> {
     pub fn with_replaced(
         &self,
         name: &str,
-        column: impl Into<Column<'a>>,
+        column: impl IntoColumn<'a>,
     ) -> Result<Self, InputError> {
-        let column = column.into();
+        let column = column.into_column();
         let at = self
             .columns
             .iter()
@@ -227,9 +244,9 @@ impl<'a> Table<'a> {
     /// let age = [Some(40.0), None, Some(61.0)];
     /// let sex = [Some("F"), Some("M"), None];
     /// let data = Table::builder()
-    ///     .f64("age", &age)
-    ///     .text("sex", &sex)
-    ///     .i32("id", &[1, 2, 3])
+    ///     .col("age", &age)
+    ///     .col("sex", &sex)
+    ///     .col("id", &[1, 2, 3])
     ///     .build()?;
     /// let complete = data.complete_rows(&["age"])?;
     /// assert_eq!(complete, [0, 2]);
@@ -279,6 +296,101 @@ impl<'a> Table<'a> {
             .collect())
     }
 
+    /// The `f64` column `name`.
+    ///
+    /// ```
+    /// use epistat_core::Table;
+    ///
+    /// let data = Table::builder().col("age", &[40.0, 61.0]).col("id", &[1, 2]).build()?;
+    /// assert_eq!(data.f64("age")?.values(), [40.0, 61.0]);
+    /// assert_eq!(
+    ///     data.f64("id").unwrap_err().to_string(),
+    ///     "table.f64: column \"id\" is i32, and table.f64 reads an f64 column"
+    /// );
+    /// # Ok::<(), epistat_core::InputError>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// [`InputError::NoColumn`] when the table has no such column, and
+    /// [`InputError::ColumnKind`] for a column of another kind. A reader
+    /// converts nothing; an estimator's role does.
+    pub fn f64(&self, name: &str) -> Result<&Col<'a, f64>, InputError> {
+        read!(self, name, "table.f64", "an f64 column", Column::F64(col) => col)
+    }
+
+    /// The `i32` column `name`.
+    ///
+    /// # Errors
+    ///
+    /// As [`f64`](Self::f64).
+    pub fn i32(&self, name: &str) -> Result<&Col<'a, i32>, InputError> {
+        read!(self, name, "table.i32", "an i32 column", Column::I32(col) => col)
+    }
+
+    /// The `i64` column `name`.
+    ///
+    /// # Errors
+    ///
+    /// As [`f64`](Self::f64).
+    pub fn i64(&self, name: &str) -> Result<&Col<'a, i64>, InputError> {
+        read!(self, name, "table.i64", "an i64 column", Column::I64(col) => col)
+    }
+
+    /// The `u32` column `name`.
+    ///
+    /// # Errors
+    ///
+    /// As [`f64`](Self::f64).
+    pub fn u32(&self, name: &str) -> Result<&Col<'a, u32>, InputError> {
+        read!(self, name, "table.u32", "a u32 column", Column::U32(col) => col)
+    }
+
+    /// The `u64` column `name`.
+    ///
+    /// # Errors
+    ///
+    /// As [`f64`](Self::f64).
+    pub fn u64(&self, name: &str) -> Result<&Col<'a, u64>, InputError> {
+        read!(self, name, "table.u64", "a u64 column", Column::U64(col) => col)
+    }
+
+    /// The bool column `name`.
+    ///
+    /// # Errors
+    ///
+    /// As [`f64`](Self::f64).
+    pub fn bool(&self, name: &str) -> Result<&BoolCol<'a>, InputError> {
+        read!(self, name, "table.bool", "a bool column", Column::Bool(col) => col)
+    }
+
+    /// The text column `name`.
+    ///
+    /// # Errors
+    ///
+    /// As [`f64`](Self::f64).
+    pub fn text(&self, name: &str) -> Result<&TextCol<'a>, InputError> {
+        read!(self, name, "table.text", "a text column", Column::Text(col) => col)
+    }
+
+    /// The factor `name`.
+    ///
+    /// # Errors
+    ///
+    /// As [`f64`](Self::f64).
+    pub fn factor(&self, name: &str) -> Result<&FactorCol<'a>, InputError> {
+        read!(self, name, "table.factor", "a factor", Column::Factor(col) => col)
+    }
+
+    /// The date column `name`.
+    ///
+    /// # Errors
+    ///
+    /// As [`f64`](Self::f64).
+    pub fn date(&self, name: &str) -> Result<&DateCol<'a>, InputError> {
+        read!(self, name, "table.date", "a date column", Column::Date(col) => col)
+    }
+
     /// The columns with their names, in order, consuming the table.
     pub fn into_columns(self) -> impl ExactSizeIterator<Item = (Arc<str>, Column<'a>)> {
         self.columns.into_iter()
@@ -307,11 +419,139 @@ impl fmt::Debug for Table<'_> {
     }
 }
 
+/// The shape, the column names and kinds, and the rows, as polars prints a
+/// data frame: every row of a table of up to ten, else the first five and
+/// the last five. A precision, as in `{:.3}`, applies to `f64` values.
+///
+/// ```
+/// use epistat_core::Table;
+///
+/// let data = Table::builder()
+///     .col("time", &[5.0, 8.25])
+///     .col("sex", &[Some("F"), None])
+///     .build()?;
+/// assert_eq!(
+///     data.to_string(),
+///     "shape: (2, 2)\n\
+///      ┌──────┬──────┐\n\
+///      │ time ┆ sex  │\n\
+///      │ ---  ┆ ---  │\n\
+///      │ f64  ┆ text │\n\
+///      ╞══════╪══════╡\n\
+///      │ 5.0  ┆ F    │\n\
+///      │ 8.25 ┆ null │\n\
+///      └──────┴──────┘"
+/// );
+/// # Ok::<(), epistat_core::InputError>(())
+/// ```
+impl fmt::Display for Table<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        const ALL: usize = 10;
+        const EDGE: usize = 5;
+        writeln!(f, "shape: ({}, {})", self.n_rows, self.columns.len())?;
+        let rows: Vec<Option<usize>> = if self.n_rows <= ALL {
+            (0..self.n_rows).map(Some).collect()
+        } else {
+            (0..EDGE)
+                .map(Some)
+                .chain(core::iter::once(None))
+                .chain((self.n_rows - EDGE..self.n_rows).map(Some))
+                .collect()
+        };
+        let precision = f.precision();
+        let cells: Vec<Vec<String>> = self
+            .columns
+            .iter()
+            .map(|(name, column)| {
+                let mut cells = vec![name.to_string(), String::from("---"), column.kind().to_string()];
+                cells.extend(rows.iter().map(|row| {
+                    row.map_or_else(|| String::from("…"), |row| cell(column, row, precision))
+                }));
+                cells
+            })
+            .collect();
+        let widths: Vec<usize> = cells
+            .iter()
+            .map(|column| column.iter().map(|cell| cell.chars().count()).max().unwrap_or(0))
+            .collect();
+        let rule = |f: &mut fmt::Formatter<'_>, left: &str, fill: &str, middle: &str, right: &str| {
+            f.write_str(left)?;
+            for (i, width) in widths.iter().enumerate() {
+                if i > 0 {
+                    f.write_str(middle)?;
+                }
+                f.write_str(&fill.repeat(width + 2))?;
+            }
+            f.write_str(right)
+        };
+        let line = |f: &mut fmt::Formatter<'_>, at: usize| {
+            f.write_str("│")?;
+            for (i, (column, width)) in cells.iter().zip(&widths).enumerate() {
+                if i > 0 {
+                    f.write_str("┆")?;
+                }
+                let text = &column[at];
+                let pad = width - text.chars().count();
+                write!(f, " {text}{} ", " ".repeat(pad))?;
+            }
+            f.write_str("│")
+        };
+        if self.columns.is_empty() {
+            return f.write_str("(no columns)");
+        }
+        rule(f, "┌", "─", "┬", "┐\n")?;
+        for at in 0..3 {
+            line(f, at)?;
+            f.write_str("\n")?;
+        }
+        rule(f, "╞", "═", "╪", "╡\n")?;
+        for at in 3..3 + rows.len() {
+            line(f, at)?;
+            f.write_str("\n")?;
+        }
+        rule(f, "└", "─", "┴", "┘")
+    }
+}
+
+/// The value of row `row` of `column` as text, `null` for a null; text
+/// longer than 32 characters is cut.
+fn cell(column: &Column<'_>, row: usize, precision: Option<usize>) -> String {
+    const LONGEST: usize = 32;
+    if !column.is_valid(row) {
+        return String::from("null");
+    }
+    let text = match column {
+        Column::F64(col) => {
+            let value = col.values()[row];
+            match precision {
+                Some(digits) => format!("{value:.digits$}"),
+                None => format!("{value:?}"),
+            }
+        }
+        Column::I32(col) => col.values()[row].to_string(),
+        Column::I64(col) => col.values()[row].to_string(),
+        Column::U32(col) => col.values()[row].to_string(),
+        Column::U64(col) => col.values()[row].to_string(),
+        Column::Bool(col) => col.get(row).map_or_else(String::new, |b| b.to_string()),
+        Column::Text(col) => col.get(row).unwrap_or_default().to_owned(),
+        Column::Factor(col) => col.label(row).unwrap_or_default().to_owned(),
+        Column::Date(col) => col.day(row).map_or_else(String::new, |day| day.to_string()),
+    };
+    if text.chars().count() > LONGEST {
+        let mut cut: String = text.chars().take(LONGEST - 1).collect();
+        cut.push('…');
+        cut
+    } else {
+        text
+    }
+}
+
 /// Builds a [`Table`] column by column; see [`Table::builder`].
 ///
-/// Each method takes the column's name and its values, which it borrows.
-/// The first column that cannot be made is the error of
-/// [`build`](Self::build).
+/// [`col`](Self::col) takes a column's name and its values; raw day
+/// counts name their epoch with [`unix_days`](Self::unix_days) or
+/// [`sas_days`](Self::sas_days). The first column that cannot be made is
+/// the error of [`build`](Self::build).
 #[must_use = "a builder does nothing until it is built"]
 pub struct TableBuilder<'a> {
     columns: Vec<(Arc<str>, Column<'a>)>,
@@ -334,44 +574,12 @@ impl<'a> TableBuilder<'a> {
         self
     }
 
-    /// A column of `f64`.
-    pub fn f64(self, name: impl Into<Arc<str>>, values: impl Into<Col<'a, f64>>) -> Self {
-        self.push(name, Ok(Column::F64(values.into())))
-    }
-
-    /// A column of `i32`.
-    pub fn i32(self, name: impl Into<Arc<str>>, values: impl Into<Col<'a, i32>>) -> Self {
-        self.push(name, Ok(Column::I32(values.into())))
-    }
-
-    /// A column of `i64`.
-    pub fn i64(self, name: impl Into<Arc<str>>, values: impl Into<Col<'a, i64>>) -> Self {
-        self.push(name, Ok(Column::I64(values.into())))
-    }
-
-    /// A column of `u32`.
-    pub fn u32(self, name: impl Into<Arc<str>>, values: impl Into<Col<'a, u32>>) -> Self {
-        self.push(name, Ok(Column::U32(values.into())))
-    }
-
-    /// A column of `u64`.
-    pub fn u64(self, name: impl Into<Arc<str>>, values: impl Into<Col<'a, u64>>) -> Self {
-        self.push(name, Ok(Column::U64(values.into())))
-    }
-
-    /// A column of booleans.
-    pub fn bool(self, name: impl Into<Arc<str>>, values: impl Into<BoolCol<'a>>) -> Self {
-        self.push(name, Ok(Column::Bool(values.into())))
-    }
-
-    /// A column of text.
-    pub fn text(self, name: impl Into<Arc<str>>, values: impl Into<TextCol<'a>>) -> Self {
-        self.push(name, Ok(Column::Text(values.into())))
-    }
-
-    /// A factor: codes into a list of levels, made by [`FactorCol::new`].
-    pub fn factor(self, name: impl Into<Arc<str>>, factor: FactorCol<'a>) -> Self {
-        self.push(name, Ok(Column::Factor(factor)))
+    /// A column of `values`: numbers, bools, text, [`Day`](crate::Day)s,
+    /// any of these as `Option`s with `None` for a null, or a column already
+    /// made, such as a [`FactorCol`]; see [`IntoColumn`]. Slices and
+    /// borrowed vectors are borrowed, owned vectors moved in.
+    pub fn col(self, name: impl Into<Arc<str>>, values: impl IntoColumn<'a>) -> Self {
+        self.push(name, Ok(values.into_column()))
     }
 
     /// A date column of days since 1970-01-01.
@@ -382,16 +590,6 @@ impl<'a> TableBuilder<'a> {
     /// A date column of SAS dates, days since 1960-01-01.
     pub fn sas_days(self, name: impl Into<Arc<str>>, days: impl Into<Col<'a, i64>>) -> Self {
         self.push(name, DateCol::sas(days).map(Column::Date))
-    }
-
-    /// A date column of [`Day`](crate::Day)s, borrowed as they are.
-    pub fn days(self, name: impl Into<Arc<str>>, days: impl Into<Col<'a, crate::Day>>) -> Self {
-        self.push(name, Ok(Column::Date(DateCol::of_days(days))))
-    }
-
-    /// A column of any kind.
-    pub fn column(self, name: impl Into<Arc<str>>, column: impl Into<Column<'a>>) -> Self {
-        self.push(name, Ok(column.into()))
     }
 
     /// The table.

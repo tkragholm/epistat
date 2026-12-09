@@ -36,10 +36,10 @@
 //! let family = ["b", "a", "b"];
 //! let ipw = [1.0, 2.5, 1.5];
 //! let data = Table::builder()
-//!     .f64("time", &time)
-//!     .i32("status", &status)
-//!     .text("family", &family)
-//!     .f64("ipw", &ipw)
+//!     .col("time", &time)
+//!     .col("status", &status)
+//!     .col("family", &family)
+//!     .col("ipw", &ipw)
 //!     .build()?;
 //!
 //! let t = Role::new("time", "time").numeric(&data)?;
@@ -588,7 +588,7 @@ impl<'a> Events<'a> {
 /// use epistat_core::{Table, WeightKind};
 ///
 /// let n = [2_i32, 1, 3];
-/// let data = Table::builder().i32("n", &n).build()?;
+/// let data = Table::builder().col("n", &n).build()?;
 /// let weights = Weights::frequency("n").read(&data)?;
 /// assert_eq!(weights.kind(), WeightKind::Frequency);
 /// assert_eq!(weights.case_weights().total(), 6.0);

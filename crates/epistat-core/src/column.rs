@@ -976,6 +976,74 @@ impl<'a> FactorCol<'a> {
         })
     }
 
+    /// A factor of the text `values` with the levels `levels`, in that
+    /// order: R's `factor(values, levels = levels)`. The first level is the
+    /// reference of a design. A null value is a null row; the codes are
+    /// computed once and owned, the levels borrowed.
+    ///
+    /// ```
+    /// use epistat_core::column::FactorCol;
+    ///
+    /// let arm = ["high", "placebo", "low", "high"];
+    /// let factor = FactorCol::from_labels(&arm, ["placebo", "low", "high"])?;
+    /// assert_eq!(factor.codes().values(), [2, 0, 1, 2]);
+    /// assert_eq!(factor.label(0), Some("high"));
+    ///
+    /// let error = FactorCol::from_labels(&["hgh"], ["placebo", "low", "high"]).unwrap_err();
+    /// assert_eq!(
+    ///     error.to_string(),
+    ///     "factor: \"hgh\" at row 0 is not one of the levels placebo, low, high"
+    /// );
+    /// # Ok::<(), epistat_core::InputError>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// [`InputError::NotALevel`] at the first value that is not a level,
+    /// and those of [`new`](Self::new) for the levels.
+    pub fn from_labels<'v>(
+        values: impl Into<TextCol<'v>>,
+        levels: impl Into<TextCol<'a>>,
+    ) -> Result<Self, InputError> {
+        let values = values.into();
+        let levels = levels.into();
+        check_levels(&levels)?;
+        let mut sorted: Vec<(&[u8], u32)> = (0..levels.len())
+            .map(|level| (levels.raw_bytes(level), u32::try_from(level).unwrap_or(u32::MAX)))
+            .collect();
+        sorted.sort_unstable();
+        let mut codes: Vec<Option<u32>> = Vec::with_capacity(values.len());
+        for row in 0..values.len() {
+            if !values.is_valid(row) {
+                codes.push(None);
+                continue;
+            }
+            let label = values.raw_bytes(row);
+            match sorted.binary_search_by(|(level, _)| (*level).cmp(label)) {
+                Ok(at) => codes.push(Some(sorted[at].1)),
+                Err(_) => {
+                    return Err(InputError::NotALevel {
+                        what: "factor",
+                        label: String::from_utf8_lossy(label).into_owned(),
+                        row,
+                        levels: levels
+                            .iter()
+                            .map(|level| level.unwrap_or_default().to_owned())
+                            .collect(),
+                    });
+                }
+            }
+        }
+        Ok(Self {
+            codes: Codes::U32(if values.null_count() == 0 {
+                Col::from_vec(codes.into_iter().flatten().collect())
+            } else {
+                Col::from_options(&codes)
+            }),
+            levels,
+        })
+    }
+
     /// A factor of `i32` codes, counted from 0, into `levels`, as an Arrow
     /// dictionary with `Int32` keys holds it. Nothing is copied.
     ///
@@ -1158,7 +1226,7 @@ fn check_levels(levels: &TextCol<'_>) -> Result<(), InputError> {
 /// assert_eq!(entry.day(1).map(|d| d.to_string()), Some("1970-01-01".into()));
 /// assert_eq!(entry.unix_days().values(), [19_782, 0]);
 ///
-/// let days = [Day::from_civil(2024, 2, 29).expect("a leap day")];
+/// let days = [Day::civil(2024, 2, 29)?];
 /// let exit = DateCol::of_days(&days);
 /// assert_eq!(exit.day(0), Some(days[0]));
 /// # Ok::<(), epistat_core::InputError>(())
@@ -1362,4 +1430,303 @@ impl<'a> DateCol<'a> {
             Days::Day(days) => days.map_valid(Day::unix_days),
         }
     }
+}
+
+// ---------------------------------------------------------------------------
+// Conversions
+
+/// Copies the labels, so an array literal such as `["low", "high"]` gives
+/// the levels of a factor.
+impl<const N: usize> From<[&str; N]> for TextCol<'_> {
+    fn from(values: [&str; N]) -> Self {
+        Self::from_vec(values.iter().map(|&value| value.to_owned()).collect())
+    }
+}
+
+mod sealed {
+    pub trait Sealed {}
+}
+
+/// A type of value a column holds, for [`IntoColumn`]: a number, a bool, a
+/// [`Day`], text, or any of these as an `Option` with `None` for a null.
+///
+/// | value | column |
+/// |---|---|
+/// | `f64`, `i32`, `i64`, `u32`, `u64` | that kind |
+/// | `bool` | [`BoolCol`] |
+/// | `&str`, `String` | [`TextCol`] |
+/// | [`Day`] | [`DateCol`] |
+///
+/// An `i64` is a number, not a date: a column of raw day counts names its
+/// epoch with [`TableBuilder::unix_days`](crate::TableBuilder::unix_days)
+/// or [`sas_days`](crate::TableBuilder::sas_days).
+pub trait ColumnValue: Sized + sealed::Sealed {
+    /// A column of `values`, borrowed where the kind holds them as they are
+    /// and copied otherwise.
+    fn borrowed<'a>(values: &'a [Self]) -> Column<'a>
+    where
+        Self: 'a;
+
+    /// A column that owns `values`, moved in where the kind holds them as
+    /// they are and copied otherwise.
+    fn owned<'a>(values: Vec<Self>) -> Column<'a>;
+}
+
+macro_rules! numeric_value {
+    ($($ty:ty => $variant:ident),* $(,)?) => {
+        $(
+            impl sealed::Sealed for $ty {}
+
+            impl ColumnValue for $ty {
+                fn borrowed<'a>(values: &'a [Self]) -> Column<'a>
+    where
+        Self: 'a,
+    {
+                    Column::$variant(Col::new(values))
+                }
+
+                fn owned<'a>(values: Vec<Self>) -> Column<'a> {
+                    Column::$variant(Col::from_vec(values))
+                }
+            }
+
+            impl sealed::Sealed for Option<$ty> {}
+
+            impl ColumnValue for Option<$ty> {
+                fn borrowed<'a>(values: &'a [Self]) -> Column<'a>
+    where
+        Self: 'a,
+    {
+                    Column::$variant(Col::from_options(values))
+                }
+
+                fn owned<'a>(values: Vec<Self>) -> Column<'a> {
+                    Column::$variant(Col::from_options(&values))
+                }
+            }
+        )*
+    };
+}
+
+numeric_value! {
+    f64 => F64,
+    i32 => I32,
+    i64 => I64,
+    u32 => U32,
+    u64 => U64,
+}
+
+impl sealed::Sealed for bool {}
+
+impl ColumnValue for bool {
+    fn borrowed<'a>(values: &'a [Self]) -> Column<'a>
+    where
+        Self: 'a,
+    {
+        Column::Bool(BoolCol::new(values))
+    }
+
+    fn owned<'a>(values: Vec<Self>) -> Column<'a> {
+        Column::Bool(BoolCol::from(values))
+    }
+}
+
+impl sealed::Sealed for Option<bool> {}
+
+impl ColumnValue for Option<bool> {
+    fn borrowed<'a>(values: &'a [Self]) -> Column<'a>
+    where
+        Self: 'a,
+    {
+        Column::Bool(BoolCol::from_options(values))
+    }
+
+    fn owned<'a>(values: Vec<Self>) -> Column<'a> {
+        Column::Bool(BoolCol::from_options(&values))
+    }
+}
+
+impl sealed::Sealed for Day {}
+
+impl ColumnValue for Day {
+    fn borrowed<'a>(values: &'a [Self]) -> Column<'a>
+    where
+        Self: 'a,
+    {
+        Column::Date(DateCol::of_days(values))
+    }
+
+    fn owned<'a>(values: Vec<Self>) -> Column<'a> {
+        Column::Date(DateCol::of_days(Col::from_vec(values)))
+    }
+}
+
+impl sealed::Sealed for Option<Day> {}
+
+impl ColumnValue for Option<Day> {
+    fn borrowed<'a>(values: &'a [Self]) -> Column<'a>
+    where
+        Self: 'a,
+    {
+        Column::Date(DateCol::of_optional_days(values))
+    }
+
+    fn owned<'a>(values: Vec<Self>) -> Column<'a> {
+        Column::Date(DateCol::of_optional_days(&values))
+    }
+}
+
+impl sealed::Sealed for String {}
+
+impl ColumnValue for String {
+    fn borrowed<'a>(values: &'a [Self]) -> Column<'a>
+    where
+        Self: 'a,
+    {
+        Column::Text(TextCol::strings(values))
+    }
+
+    fn owned<'a>(values: Vec<Self>) -> Column<'a> {
+        Column::Text(TextCol::from_vec(values))
+    }
+}
+
+impl sealed::Sealed for &str {}
+
+impl ColumnValue for &str {
+    fn borrowed<'a>(values: &'a [Self]) -> Column<'a>
+    where
+        Self: 'a,
+    {
+        Column::Text(TextCol::strs(values))
+    }
+
+    fn owned<'a>(values: Vec<Self>) -> Column<'a> {
+        Column::Text(TextCol::from_vec(
+            values.into_iter().map(str::to_owned).collect(),
+        ))
+    }
+}
+
+impl sealed::Sealed for Option<String> {}
+
+impl ColumnValue for Option<String> {
+    fn borrowed<'a>(values: &'a [Self]) -> Column<'a>
+    where
+        Self: 'a,
+    {
+        Column::Text(TextCol::from_options(values))
+    }
+
+    fn owned<'a>(values: Vec<Self>) -> Column<'a> {
+        Column::Text(TextCol::from_options(&values))
+    }
+}
+
+impl sealed::Sealed for Option<&str> {}
+
+impl ColumnValue for Option<&str> {
+    fn borrowed<'a>(values: &'a [Self]) -> Column<'a>
+    where
+        Self: 'a,
+    {
+        Column::Text(TextCol::from_options(values))
+    }
+
+    fn owned<'a>(values: Vec<Self>) -> Column<'a> {
+        Column::Text(TextCol::from_options(&values))
+    }
+}
+
+/// Values that make a column of a [`Table`](crate::Table), for
+/// [`TableBuilder::col`](crate::TableBuilder::col) and
+/// [`Table::with_column`](crate::Table::with_column).
+///
+/// A slice, a borrowed vector or a borrowed array of a [`ColumnValue`] is
+/// borrowed; an owned vector or array is moved in; a column already made
+/// ([`Col`], [`BoolCol`], [`TextCol`], [`FactorCol`], [`DateCol`],
+/// [`Column`]) is taken as it is.
+///
+/// ```
+/// use epistat_core::Table;
+/// use epistat_core::column::FactorCol;
+///
+/// let age = vec![61.0, 54.0, 70.0];
+/// let arm = ["high", "placebo", "low"];
+/// let data = Table::builder()
+///     .col("age", &age)
+///     .col("status", &[1, 0, 2])
+///     .col("sex", &["F", "M", "F"])
+///     .col("bmi", &[Some(24.1), None, Some(31.0)])
+///     .col("arm", FactorCol::from_labels(&arm, ["placebo", "low", "high"])?)
+///     .build()?;
+/// assert_eq!(data.i32("status")?.values(), [1, 0, 2]);
+/// let doubled: Vec<f64> = age.iter().map(|a| 2.0 * a).collect();
+/// let more = data.with_column("age2", doubled)?;
+/// assert_eq!(more.f64("age2")?.values(), [122.0, 108.0, 140.0]);
+/// # Ok::<(), epistat_core::InputError>(())
+/// ```
+pub trait IntoColumn<'a> {
+    /// The column.
+    fn into_column(self) -> Column<'a>;
+}
+
+impl<'a, T: ColumnValue> IntoColumn<'a> for &'a [T] {
+    fn into_column(self) -> Column<'a> {
+        T::borrowed(self)
+    }
+}
+
+impl<'a, T: ColumnValue> IntoColumn<'a> for &'a Vec<T> {
+    fn into_column(self) -> Column<'a> {
+        T::borrowed(self)
+    }
+}
+
+impl<'a, T: ColumnValue, const N: usize> IntoColumn<'a> for &'a [T; N] {
+    fn into_column(self) -> Column<'a> {
+        T::borrowed(self)
+    }
+}
+
+impl<'a, T: ColumnValue> IntoColumn<'a> for Vec<T> {
+    fn into_column(self) -> Column<'a> {
+        T::owned(self)
+    }
+}
+
+impl<'a, T: ColumnValue, const N: usize> IntoColumn<'a> for [T; N] {
+    fn into_column(self) -> Column<'a> {
+        T::owned(Vec::from(self))
+    }
+}
+
+impl<'a> IntoColumn<'a> for Column<'a> {
+    fn into_column(self) -> Column<'a> {
+        self
+    }
+}
+
+macro_rules! column_into {
+    ($($from:ty),* $(,)?) => {
+        $(
+            impl<'a> IntoColumn<'a> for $from {
+                fn into_column(self) -> Column<'a> {
+                    Column::from(self)
+                }
+            }
+        )*
+    };
+}
+
+column_into! {
+    Col<'a, f64>,
+    Col<'a, i32>,
+    Col<'a, i64>,
+    Col<'a, u32>,
+    Col<'a, u64>,
+    BoolCol<'a>,
+    TextCol<'a>,
+    FactorCol<'a>,
+    DateCol<'a>,
 }

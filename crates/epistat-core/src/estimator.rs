@@ -53,7 +53,7 @@
 //!
 //!     fn to_table(&self) -> Table<'static> {
 //!         Table::builder()
-//!             .f64("estimate", Col::from_vec(vec![self.mean]))
+//!             .col("estimate", Col::from_vec(vec![self.mean]))
 //!             .build()
 //!             .expect("one column")
 //!     }

@@ -237,7 +237,7 @@ epistat_core::spec! {
     ///
     /// let x = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0];
     /// let y = [0.0, 1.0, 0.0, 1.0, 1.0, 1.0];
-    /// let data = Table::builder().f64("x", &x).f64("y", &y).build()?;
+    /// let data = Table::builder().col("x", &x).col("y", &y).build()?;
     /// let fit = ElasticNet::new(Family::Binomial, 0.05, 0.5)
     ///     .outcome("y")
     ///     .terms(Terms::new().numeric("x"))

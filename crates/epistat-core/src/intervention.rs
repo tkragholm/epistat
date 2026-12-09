@@ -49,7 +49,7 @@ impl From<String> for Setting {
 /// use epistat_core::{Intervention, Table};
 ///
 /// let statin = [true, false, false];
-/// let cohort = Table::builder().bool("statin", &statin).build()?;
+/// let cohort = Table::builder().col("statin", &statin).build()?;
 /// let everyone = Intervention::set("statin", true).apply(&cohort)?;
 /// assert_eq!(everyone.n_rows(), 3);
 /// # Ok::<(), epistat_core::InputError>(())

@@ -31,7 +31,7 @@
 //! let cost: Vec<f64> = (0..40)
 //!     .map(|i| if i % 4 == 0 { 0.0 } else { 1.0 + 0.1 * f64::from(i) })
 //!     .collect();
-//! let data = Table::builder().f64("age", &age).f64("cost", &cost).build()?;
+//! let data = Table::builder().col("age", &age).col("cost", &cost).build()?;
 //! let fit = TwoPart::new()
 //!     .outcome("cost")
 //!     .terms(Terms::new().numeric("age"))
@@ -197,7 +197,7 @@ pub use epistat_stats::Error as StatsError;
 ///
 /// let x: Vec<f64> = (0..12).map(|i| f64::from(i % 4)).collect();
 /// let y = [0.0, 2.0, 3.5, 4.0, 0.0, 1.5, 3.0, 5.0, 0.0, 2.5, 0.0, 4.5];
-/// let data = Table::builder().f64("x", &x).f64("y", &y).build()?;
+/// let data = Table::builder().col("x", &x).col("y", &y).build()?;
 /// let fit = LogNormal::new().outcome("y").terms(Terms::new().numeric("x")).fit(&data)?;
 /// assert_eq!(fit.coefficients.len(), 2);
 /// # Ok::<(), Box<dyn std::error::Error>>(())

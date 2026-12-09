@@ -321,8 +321,8 @@ impl Fitted for WtdFit {
     fn to_table(&self) -> Table<'static> {
         let terms: Vec<String> = self.names().iter().map(|&n| n.to_owned()).collect();
         Table::builder()
-            .text("term", terms)
-            .f64("estimate", Col::from_vec(self.estimation_scale.to_vec()))
+            .col("term", terms)
+            .col("estimate", Col::from_vec(self.estimation_scale.to_vec()))
             .build()
             .expect("two columns of three rows with distinct names")
     }

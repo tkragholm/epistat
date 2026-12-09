@@ -22,9 +22,9 @@
 //! let sex = ["F", "M", "M", "F", "F", "M"];
 //! let parity = [1_i32, 2, 1, 3, 2, 1];
 //! let data = Table::builder()
-//!     .f64("age", &age)
-//!     .text("sex", &sex)
-//!     .i32("parity", &parity)
+//!     .col("age", &age)
+//!     .col("sex", &sex)
+//!     .col("parity", &parity)
 //!     .build()?;
 //! let terms = Terms::new()
 //!     .numeric("age")

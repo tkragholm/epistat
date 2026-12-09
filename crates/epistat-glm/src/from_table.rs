@@ -31,9 +31,9 @@ impl Glm {
     /// let sex = ["F", "M", "M", "F", "F", "M", "M", "F"];
     /// let admitted = [false, true, true, false, true, false, false, true];
     /// let data = Table::builder()
-    ///     .f64("age", &age)
-    ///     .text("sex", &sex)
-    ///     .bool("admitted", &admitted)
+    ///     .col("age", &age)
+    ///     .col("sex", &sex)
+    ///     .col("admitted", &admitted)
     ///     .build()?;
     /// let fit = Glm::binomial(Link::Logit)
     ///     .outcome("admitted")
@@ -239,10 +239,10 @@ impl Predict for GlmFit {
             )
         };
         Ok(Table::builder()
-            .f64("estimate", Col::from_options(&estimate))
-            .f64("se", Col::from_options(&se))
-            .f64("lower", Col::from_options(&lower))
-            .f64("upper", Col::from_options(&upper))
+            .col("estimate", Col::from_options(&estimate))
+            .col("se", Col::from_options(&se))
+            .col("lower", Col::from_options(&lower))
+            .col("upper", Col::from_options(&upper))
             .build()
             .expect("four columns of one length with distinct names"))
     }

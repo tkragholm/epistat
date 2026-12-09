@@ -605,6 +605,13 @@ impl<'a, T, const N: usize> From<&'a [T; N]> for Col<'a, T> {
     }
 }
 
+/// Moves the vector in, as [`Col::from_vec`].
+impl<T> From<Vec<T>> for Col<'_, T> {
+    fn from(values: Vec<T>) -> Self {
+        Self::from_vec(values)
+    }
+}
+
 impl<T: Copy + Default> Col<'_, T> {
     /// A column of `rows`, copied: the values into a vector, in which a null
     /// row holds `T::default()`, and the nulls into a bitmap. A caller with

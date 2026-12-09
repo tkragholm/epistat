@@ -1008,23 +1008,23 @@ fn rows_table(parts: Option<Vec<String>>, rows: &[TidyRow], with_df: bool) -> Ta
     };
     let mut builder = Table::builder();
     if let Some(parts) = parts {
-        builder = builder.text("part", parts);
+        builder = builder.col("part", parts);
     }
     let mut builder = builder
-        .text(
+        .col(
             "term",
             rows.iter().map(|r| r.term.clone()).collect::<Vec<String>>(),
         )
-        .f64("estimate", column(|r| r.estimate))
-        .f64("se", column(|r| r.std_error))
-        .f64("statistic", column(|r| r.statistic));
+        .col("estimate", column(|r| r.estimate))
+        .col("se", column(|r| r.std_error))
+        .col("statistic", column(|r| r.statistic));
     if with_df {
-        builder = builder.f64("df", column(|r| r.df));
+        builder = builder.col("df", column(|r| r.df));
     }
     builder
-        .f64("p_value", column(|r| r.p_value))
-        .f64("lower", column(|r| r.conf_low))
-        .f64("upper", column(|r| r.conf_high))
+        .col("p_value", column(|r| r.p_value))
+        .col("lower", column(|r| r.conf_low))
+        .col("upper", column(|r| r.conf_high))
         .build()
         .expect("the columns of a coefficient table have one length and distinct names")
 }

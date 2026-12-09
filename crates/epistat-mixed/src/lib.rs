@@ -20,7 +20,7 @@
 //! let t = [0.0, 1.0, 2.0, 0.0, 1.0, 2.0, 0.0, 1.0, 2.0];
 //! let y = [1.0, 1.6, 2.1, 2.2, 2.9, 3.1, 0.4, 0.9, 1.7];
 //! let g = [1_i32, 1, 1, 2, 2, 2, 3, 3, 3];
-//! let data = Table::builder().f64("t", &t).f64("y", &y).i32("g", &g).build()?;
+//! let data = Table::builder().col("t", &t).col("y", &y).col("g", &g).build()?;
 //! let fit = Lmm::new()
 //!     .outcome("y")
 //!     .group("g")
@@ -108,7 +108,7 @@ pub use epistat_stats::Error as StatsError;
 ///
 /// let y = [0.0, 1.0, 0.0, 0.0, 1.0, 1.0, 1.0, 0.0];
 /// let g = [1_i32, 1, 2, 2, 3, 3, 4, 4];
-/// let data = Table::builder().f64("y", &y).i32("g", &g).build()?;
+/// let data = Table::builder().col("y", &y).col("g", &g).build()?;
 /// let fit = Glmm::binomial().nodes(Nodes::Adaptive(5)).outcome("y").group("g").fit(&data)?;
 /// assert_eq!(fit.n_groups(), 4);
 /// # Ok::<(), Box<dyn std::error::Error>>(())

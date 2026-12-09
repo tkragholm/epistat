@@ -354,7 +354,7 @@ impl Firth {
     /// // infinite, Firth's is not.
     /// let exposed = [0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0];
     /// let event = [false, false, false, false, true, false, true, false];
-    /// let data = Table::builder().f64("exposed", &exposed).bool("event", &event).build()?;
+    /// let data = Table::builder().col("exposed", &exposed).col("event", &event).build()?;
     /// let fit = Firth::new()
     ///     .outcome("event")
     ///     .terms(Terms::new().numeric("exposed"))
