@@ -212,7 +212,7 @@
 //! | `survfit(Surv(t1, t2, state) ~ 1, id = id, istate = s0)` | [`Multistate`](multistate::Multistate)`::new(surv, "id").istate("s0").fit(&data)` |
 //! | `cmprsk::crr`, `coxph(Surv(fgstart, fgstop, fgstatus) ~ x, data = finegray(...))` | [`FineGray`](fine_gray::FineGray)`::new(surv, cause).terms(..).fit(&data)` |
 //! | `survexp`, `pyears(expect = "event")` with a `ratetable` | [`RateTable::from_long`](ratetable::RateTable::from_long), then [`Expected`](ratetable::Expected) |
-//! | `survreg(Surv(t, d) ~ x, dist = "weibull")` | [`survreg::fit`] |
+//! | `survreg(Surv(t, d) ~ x, dist = "weibull")` | [`Survreg`](survreg::Survreg)`::new(surv).terms(..).distribution(..).fit(&data)` |
 //! | `clogit(case ~ x + strata(set))` | [`clogit::fit`] |
 //! | `survRM2::rmst2(time, status, arm, tau)` | [`rmst::estimate`] |
 //! | `pyears(Surv(t, d) ~ age + year)` | [`pyears::estimate`] |

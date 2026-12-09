@@ -27,7 +27,7 @@ use epistat_glm::Link;
 use crate::casecohort::CaseCohortFit;
 use crate::cox::CoxTtFit;
 use crate::error::{Error, Result};
-use crate::fitted::fitted_without_diagnostics;
+use crate::fitted::{Naming, fitted_with_diagnostics, fitted_without_diagnostics};
 use crate::flexpar::{FlexParFit, FlexparScale};
 use crate::frailty::FrailtyFit;
 use crate::frailty::lognormal::LogNormalFit;
@@ -61,8 +61,20 @@ fn table(
     variance: VarianceKind,
     effect: EffectScale,
 ) -> Result<Coefficients> {
-    Ok(epistat_stats::coefficients(
-        Coefficients::positional_names(estimates.len()),
+    named(&Naming::default(), estimates, covariance, level, variance, effect)
+}
+
+/// The coefficient table with the names and term groups of `naming`.
+fn named(
+    naming: &Naming,
+    estimates: &[Option<f64>],
+    covariance: Covariance,
+    level: Level,
+    variance: VarianceKind,
+    effect: EffectScale,
+) -> Result<Coefficients> {
+    naming.group(epistat_stats::coefficients(
+        naming.names(estimates.len()),
         estimates,
         covariance,
         level,
@@ -83,16 +95,20 @@ fn no_robust(what: &str) -> Error {
 impl Tidy for SurvregFit {
     /// The regression coefficients on the log time scale, as
     /// `summary(survreg(..))` without its `Log(scale)` rows.
+    ///
+    /// # Errors
+    ///
+    /// For the model-based variance of a fit on sampling weights, which
+    /// has none.
     fn coefficients(&self, level: Level, variance: VarianceKind) -> Result<Coefficients> {
         let positions: Vec<usize> = (0..self.coefficients.len()).collect();
         let covariance = match variance {
-            VarianceKind::Robust => self
-                .robust_covariance
-                .as_ref()
-                .ok_or_else(|| no_robust("survreg"))?,
+            VarianceKind::Robust => &self.robust_covariance,
+            _ if self.sampling => return Err(no_model_based()),
             _ => &self.covariance,
         };
-        table(
+        named(
+            &self.naming,
             &self.coefficients,
             block(covariance, &positions)?,
             level,
@@ -101,8 +117,10 @@ impl Tidy for SurvregFit {
         )
     }
 
+    /// The robust variance with a cluster column or sampling weights, as
+    /// `survreg` with `cluster()`, and the model-based one otherwise.
     fn default_variance(&self) -> VarianceKind {
-        if self.robust_covariance.is_some() {
+        if self.clustered || self.sampling {
             VarianceKind::Robust
         } else {
             VarianceKind::ModelBased
@@ -110,7 +128,7 @@ impl Tidy for SurvregFit {
     }
 
     fn level(&self) -> Level {
-        Level::P95
+        self.level
     }
 }
 
@@ -119,8 +137,14 @@ impl SurvregFit {
     pub(crate) fn summary(&self) -> Glance {
         Glance::new(self.n_rows, self.n_used)
             .with_log_likelihood(Some(self.log_likelihood), Some(self.null_log_likelihood))
-            .with_iterations(Some(self.iterations))
+            .with_iterations(self.diagnostics.convergence().map(|c| c.iterations))
     }
+}
+
+fn no_model_based() -> Error {
+    Error::not_applicable(
+        "the fit has sampling weights, which have no model-based variance; use the robust one",
+    )
 }
 
 impl Tidy for CoxTtFit {
@@ -539,8 +563,11 @@ impl RmstRegression {
     }
 }
 
-fitted_without_diagnostics! {
+fitted_with_diagnostics! {
     SurvregFit => "Accelerated failure time model",
+}
+
+fitted_without_diagnostics! {
     FrailtyFit => "Cox model with a shared gamma frailty",
     LogNormalFit => "Cox model with a shared log-normal frailty",
     CaseCohortFit => "Cox model of a case-cohort study",

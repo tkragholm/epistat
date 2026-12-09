@@ -17,10 +17,9 @@ use epistat_core::{
 use epistat_linalg::design::{Design, Intercept, Terms};
 
 use crate::error::{Error, ORIGIN, Result};
-use crate::surv::{Followup, Surv, SurvData};
+use crate::surv::{Followup, IntervalCensored, Surv, SurvData};
 
 /// The roles a specification reads, by the names it gives.
-#[derive(Default)]
 pub(crate) struct Roles<'s> {
     /// The outcome; required.
     pub surv: Option<&'s Surv<Followup>>,
@@ -38,8 +37,28 @@ pub(crate) struct Roles<'s> {
     pub istate: Option<&'s str>,
     /// The order code roles number their labels in.
     pub order: CodeOrder,
-    /// The covariates, built into a design without an intercept.
+    /// The covariates, built into a design.
     pub terms: Option<&'s Terms>,
+    /// How the design holds the intercept: absorbed by a baseline hazard,
+    /// unless the model has one of its own.
+    pub intercept: Intercept,
+}
+
+impl Default for Roles<'_> {
+    fn default() -> Self {
+        Self {
+            surv: None,
+            weights: None,
+            offset: None,
+            strata: None,
+            cluster: None,
+            id: None,
+            istate: None,
+            order: CodeOrder::default(),
+            terms: None,
+            intercept: Intercept::Absorbed,
+        }
+    }
 }
 
 impl<'s> Roles<'s> {
@@ -67,6 +86,12 @@ pub(crate) struct Bound<'t> {
     start: Option<Col<'t, f64>>,
     status: Col<'t, i32>,
     n_codes: u32,
+    common: Common<'t>,
+    unit: Option<TimeUnit>,
+}
+
+/// The roles other than the outcome, bound.
+struct Common<'t> {
     weights: Option<Col<'t, f64>>,
     weight_kind: WeightKind,
     offset: Option<Col<'t, f64>>,
@@ -75,7 +100,6 @@ pub(crate) struct Bound<'t> {
     id: Option<Coded<'t>>,
     istate: Option<Col<'t, u32>>,
     design: Option<Design>,
-    unit: Option<TimeUnit>,
 }
 
 impl<'t> Bound<'t> {
@@ -91,23 +115,24 @@ impl<'t> Bound<'t> {
         if let Some(start) = &self.start {
             builder = builder.start(start.values());
         }
-        if let Some(weights) = &self.weights {
+        let common = &self.common;
+        if let Some(weights) = &common.weights {
             builder =
-                builder.case_weights(CaseWeights::of_kind(weights.values(), self.weight_kind)?);
+                builder.case_weights(CaseWeights::of_kind(weights.values(), common.weight_kind)?);
         }
-        if let Some(offset) = &self.offset {
+        if let Some(offset) = &common.offset {
             builder = builder.offset(offset.values());
         }
-        if let Some(strata) = &self.strata {
+        if let Some(strata) = &common.strata {
             builder = builder.stratum(strata.codes().values());
         }
-        if let Some(cluster) = &self.cluster {
+        if let Some(cluster) = &common.cluster {
             builder = builder.cluster(cluster.codes().values());
         }
-        if let Some(id) = &self.id {
+        if let Some(id) = &common.id {
             builder = builder.id(id.codes().values());
         }
-        if let Some(istate) = &self.istate {
+        if let Some(istate) = &common.istate {
             builder = builder.istate(istate.values());
         }
         builder.build()
@@ -115,12 +140,23 @@ impl<'t> Bound<'t> {
 
     /// The design of the terms, when the roles have terms.
     pub(crate) fn design(&self) -> Option<&Design> {
-        self.design.as_ref()
+        self.common.design.as_ref()
     }
 
     /// The codes of the strata role, and their labels.
     pub(crate) fn strata(&self) -> Option<&Coded<'t>> {
-        self.strata.as_ref()
+        self.common.strata.as_ref()
+    }
+
+    /// The codes of the cluster role, and their labels.
+    pub(crate) fn cluster(&self) -> Option<&Coded<'t>> {
+        self.common.cluster.as_ref()
+    }
+
+    /// The kind of the case weights: that of the weights role, frequency
+    /// for resample counts alone, and prior without either.
+    pub(crate) const fn weight_kind(&self) -> WeightKind {
+        self.common.weight_kind
     }
 
     /// The unit of the outcome's times, when the outcome states one.
@@ -276,6 +312,18 @@ pub(crate) fn bind<'t>(
         .map(|name| Role::new("entry", name).numeric(table))
         .transpose()?;
     let (status, n_codes) = status(table, surv)?;
+    Ok(Bound {
+        stop,
+        start,
+        status,
+        n_codes,
+        common: common(roles, table, counts)?,
+        unit: surv.get_unit(),
+    })
+}
+
+/// The roles of `roles` other than the outcome read from `table`.
+fn common<'t>(roles: &Roles<'_>, table: &Table<'t>, counts: Option<&[u32]>) -> Result<Common<'t>> {
     if let Some(counts) = counts {
         crate::check::check_lengths(&[
             ("table", table.n_rows()),
@@ -316,13 +364,9 @@ pub(crate) fn bind<'t>(
         .transpose()?;
     let design = roles
         .terms
-        .map(|terms| Design::build(terms, table, Intercept::Absorbed))
+        .map(|terms| Design::build(terms, table, roles.intercept))
         .transpose()?;
-    Ok(Bound {
-        stop,
-        start,
-        status,
-        n_codes,
+    Ok(Common {
         weights,
         weight_kind,
         offset,
@@ -331,7 +375,83 @@ pub(crate) fn bind<'t>(
         id: code(table, "id", roles.id, roles.order)?,
         istate,
         design,
-        unit: surv.get_unit(),
+    })
+}
+
+/// A table bound to the roles of a specification with an interval-censored
+/// outcome.
+pub(crate) struct IntervalBound<'t> {
+    lower: Vec<f64>,
+    upper: Vec<f64>,
+    common: Common<'t>,
+}
+
+impl IntervalBound<'_> {
+    /// The bound columns as the engine's view.
+    ///
+    /// # Errors
+    ///
+    /// The checks of [`SurvData::interval_builder`]: an end that is NaN, a
+    /// lower end above the upper, both ends infinite.
+    pub(crate) fn data(&self) -> Result<SurvData<'_, IntervalCensored>> {
+        let common = &self.common;
+        let mut builder = SurvData::interval_builder(&self.lower, &self.upper);
+        if let Some(weights) = &common.weights {
+            builder = builder.weight(weights.values());
+        }
+        if let Some(offset) = &common.offset {
+            builder = builder.offset(offset.values());
+        }
+        if let Some(strata) = &common.strata {
+            builder = builder.stratum(strata.codes().values());
+        }
+        if let Some(cluster) = &common.cluster {
+            builder = builder.cluster(cluster.codes().values());
+        }
+        if let Some(id) = &common.id {
+            builder = builder.id(id.codes().values());
+        }
+        builder.build()
+    }
+
+    /// The design of the terms, when the roles have terms.
+    pub(crate) fn design(&self) -> Option<&Design> {
+        self.common.design.as_ref()
+    }
+
+    /// The codes of the cluster role, and their labels.
+    pub(crate) fn cluster(&self) -> Option<&Coded<'_>> {
+        self.common.cluster.as_ref()
+    }
+
+    /// The kind of the case weights.
+    pub(crate) const fn weight_kind(&self) -> WeightKind {
+        self.common.weight_kind
+    }
+}
+
+/// The interval-censored outcome `surv` and the other roles of `roles` read
+/// from `table`. A null lower end is minus infinity, a time left-censored at
+/// the upper end, and a null upper end is infinity, a time right-censored at
+/// the lower end, as `NA` in R's `Surv(type = "interval2")`; the two ends
+/// are copied, 16 bytes a row.
+pub(crate) fn bind_interval<'t>(
+    surv: &Surv<IntervalCensored>,
+    roles: &Roles<'_>,
+    table: &Table<'t>,
+    counts: Option<&[u32]>,
+) -> Result<IntervalBound<'t>> {
+    let end = |role: &'static str, name: Option<&str>, null: f64| -> Result<Vec<f64>> {
+        let name = name.ok_or(InputError::RoleNotSet { role })?;
+        let col = Role::new(role, name).keep_nulls().numeric(table)?;
+        Ok((0..col.len())
+            .map(|i| if col.is_valid(i) { col.values()[i] } else { null })
+            .collect())
+    };
+    Ok(IntervalBound {
+        lower: end("lower", surv.get_lower(), f64::NEG_INFINITY)?,
+        upper: end("upper", surv.get_upper(), f64::INFINITY)?,
+        common: common(roles, table, counts)?,
     })
 }
 

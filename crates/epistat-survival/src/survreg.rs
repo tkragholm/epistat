@@ -108,8 +108,9 @@
 //! times does not change which columns are aliased.
 //!
 //! The estimates are `None`-free except for aliased coefficients. A fit that
-//! does not converge in the iteration limit is returned with `converged` false
-//! and the last accepted point, with the variance of that point.
+//! does not converge in the iteration limit is refused with the last
+//! accepted point and the variance of that point inside the error, unless
+//! the [`policy`](Survreg::policy) accepts it.
 //!
 //! The variance is the inverse of the observed information at the estimate,
 //! over the coefficients and then the log scales. It is `None` entirely when
@@ -127,7 +128,7 @@
 //! # The t distribution
 //!
 //! [`Distribution::StudentT`] is a Student t error on `T` itself, with the
-//! degrees of freedom of [`SurvregOptions::df`], which must exceed 2 so that
+//! degrees of freedom of [`Survreg::df`], which must exceed 2 so that
 //! the variance of the error exists (the starting scale divides the variance
 //! of the times by `nu / (nu - 2)`). `survreg` has the default 4; here there is
 //! none. The distribution function is a regularised incomplete beta function by
@@ -135,7 +136,6 @@
 //!
 //! # The robust variance
 //!
-//! With [`SurvregOptions::robust`], or with clusters in the data,
 //! [`SurvregFit::robust_covariance`] is `sum over clusters of s_g s_g'`, where
 //! `s_g` is the sum over the rows of the cluster of `w_i u_i' V`, `u_i` the
 //! score of row `i` for the coefficients and log scales and `V` the
@@ -144,7 +144,9 @@
 //! `survreg`, with no small-sample factor. `epistat-inference`'s clustered
 //! covariance multiplies by `G / (G - 1)` and divides by `n^2`, and its
 //! sandwich solves with the information, which `survreg` does not, so neither
-//! is used.
+//! is used. It is the default variance of [`Tidy::tidy`](epistat_core::Tidy::tidy) with a cluster role,
+//! as `survreg` with `cluster()` reports it, and is asked for without one by
+//! [`VarianceKind::Robust`](epistat_core::VarianceKind::Robust), as `robust = TRUE`.
 //! [`SurvregFit::covariance`] stays the model-based variance, which the
 //! residuals use, as they use `naive.var` in `survreg`.
 //!
@@ -225,8 +227,13 @@ mod robust;
 mod tdist;
 
 use dist::Base;
-use epistat_core::{Covariance, InputError, check};
+use epistat_core::role::Weights;
+use epistat_core::{
+    CodeOrder, Covariance, Diagnostics, Estimator, FitError, FitPolicy, InputError, Level, Missing,
+    Table, WeightKind, check,
+};
 use epistat_linalg::MatRef;
+use epistat_linalg::design::{Intercept, Terms};
 use newton::{Control, Problem, factorise, newton};
 
 pub use predict::{
@@ -234,14 +241,18 @@ pub use predict::{
     SurvregResidualKind, TermsReference,
 };
 
+use crate::bind::{self, Kept, Roles};
 use crate::covariance;
 use crate::error::{Error, Result};
+use crate::fitted::Naming;
 use crate::ldl;
-use crate::surv::{IntervalKind, Outcome, OutcomeKind, SurvData};
+use crate::surv::{Followup, IntervalCensored, IntervalKind, Outcome, OutcomeKind, Surv, SurvData};
 
 /// The distribution of the error term, and with it the transformation of the
 /// times. See the [module documentation](self) for the list.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 #[non_exhaustive]
 pub enum Distribution {
     /// Weibull: minimum extreme value on `ln T`. The default.
@@ -262,7 +273,7 @@ pub enum Distribution {
     /// Logistic on `ln T`.
     LogLogistic,
     /// Student t on `T` itself, with the degrees of freedom of
-    /// [`SurvregOptions::df`], which must exceed 2.
+    /// [`Survreg::df`], which must exceed 2.
     StudentT,
 }
 
@@ -298,46 +309,253 @@ impl Distribution {
     }
 }
 
-/// The settings of [`fit`].
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct SurvregOptions {
-    /// The distribution. Weibull.
-    pub distribution: Distribution,
-    /// The degrees of freedom of the t distribution, `parms` of `survreg`.
-    /// Required, and greater than 2, for [`Distribution::StudentT`], and not
-    /// allowed with another distribution. `survreg` defaults to 4, which has
-    /// no more reason than any other value, so there is no default here.
-    pub df: Option<f64>,
-    /// Whether to compute the robust variance, `robust = TRUE` of `survreg`.
-    /// It is computed too when the data have clusters, as `survreg` does for
-    /// a `cluster()` term, and then sums by cluster. See
-    /// [`SurvregFit::robust_covariance`].
-    pub robust: bool,
-    /// A fixed scale, as `scale` of `survreg`. `None` estimates one scale for
-    /// each stratum. Not allowed with the exponential and Rayleigh
-    /// distributions, which fix their own, nor with more than one stratum.
-    pub scale: Option<f64>,
-    /// Largest number of trial points, `maxiter` of `survreg.control`. 30.
-    pub max_iterations: usize,
-    /// Convergence threshold on the change of the log likelihood,
-    /// `rel.tolerance` of `survreg.control`. 1e-9.
-    pub tolerance: f64,
-    /// Relative size below which a pivot of the information matrix is zero,
-    /// `toler.chol` of `survreg.control`. 1e-10.
-    pub toler_chol: f64,
+/// The outcome of [`Survreg`]: right-censored times, or left- and
+/// interval-censored ones.
+#[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+#[non_exhaustive]
+pub enum SurvregOutcome {
+    /// Right-censored times, [`Surv::right`]. Delayed entry is refused.
+    Right(Surv<Followup>),
+    /// Left- and interval-censored times, [`Surv::interval`].
+    Interval(Surv<IntervalCensored>),
 }
 
-impl Default for SurvregOptions {
-    fn default() -> Self {
-        Self {
-            distribution: Distribution::Weibull,
-            df: None,
-            robust: false,
-            scale: None,
-            max_iterations: 30,
-            tolerance: 1e-9,
-            toler_chol: 1e-10,
+impl From<Surv<Followup>> for SurvregOutcome {
+    fn from(surv: Surv<Followup>) -> Self {
+        Self::Right(surv)
+    }
+}
+
+impl From<Surv<IntervalCensored>> for SurvregOutcome {
+    fn from(surv: Surv<IntervalCensored>) -> Self {
+        Self::Interval(surv)
+    }
+}
+
+epistat_core::spec! {
+    /// An accelerated failure time model, R's `survreg`: the outcome, the
+    /// terms, the strata of the scale, clusters, weights and offset by
+    /// column name, the distribution and the controls of the fit.
+    ///
+    /// [`fit`](Self::fit) reads the roles from a [`Table`] and builds the
+    /// design from [`terms`](Self::terms) with an intercept. A fit that did
+    /// not converge is refused with the fit inside the error unless
+    /// [`policy`](Self::policy) accepts it. [`fit_data`](Self::fit_data)
+    /// fits a design built by the caller, the engine path.
+    ///
+    /// ```
+    /// use epistat_core::{Table, Tidy};
+    /// use epistat_linalg::design::Terms;
+    /// use epistat_survival::Surv;
+    /// use epistat_survival::survreg::{Distribution, Survreg};
+    ///
+    /// let time = [2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0];
+    /// let status = [1, 0, 1, 1, 1, 0, 1, 0, 1, 1];
+    /// let arm = ["a", "b", "a", "b", "a", "b", "a", "b", "b", "a"];
+    /// let data = Table::builder()
+    ///     .f64("time", &time)
+    ///     .i32("status", &status)
+    ///     .text("arm", &arm)
+    ///     .build()?;
+    /// let fit = Survreg::new(Surv::right().time("time").event("status"))
+    ///     .terms(Terms::new().factor("arm"))
+    ///     .distribution(Distribution::Weibull)
+    ///     .fit(&data)?;
+    /// let time_ratio = fit.ratio("arm[b]")?;
+    /// assert!(time_ratio.estimate > 0.0);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct Survreg {
+        required {
+            /// The outcome: right-censored or interval-censored times.
+            surv / get_surv: SurvregOutcome, r "formula";
         }
+        optional {
+            /// The covariates, built into the design after an intercept.
+            terms / get_terms: Terms = Terms::new(), r "formula";
+            /// The distribution of the error term.
+            distribution / get_distribution: Distribution = Distribution::Weibull, r "dist";
+            /// The largest number of trial points.
+            max_iterations / get_max_iterations: usize = 30, r "maxiter";
+            /// The change of the log likelihood at which the iteration
+            /// stops; positive and finite.
+            tolerance / get_tolerance: f64 = 1e-9, r "rel.tolerance";
+            /// The size relative to the largest diagonal element below which
+            /// a pivot of the information matrix is zero; positive and
+            /// finite.
+            toler_chol / get_toler_chol: f64 = 1e-10, r "toler.chol";
+            /// What the fit accepts of a result it flags: non-convergence is
+            /// refused unless accepted here.
+            policy / get_policy: FitPolicy = FitPolicy::strict(), r _;
+            /// The level of every interval the fit reports.
+            level / get_level: Level = Level::P95, r _;
+            /// What a null in a column a role or term reads does. A null end
+            /// of an interval-censored outcome is an open end, not missing.
+            missing / get_missing: Missing = Missing::Error, r "na.action";
+            /// The order in which the strata and cluster roles number their
+            /// labels.
+            code_order / get_code_order: CodeOrder = CodeOrder::Natural, r _;
+        }
+        maybe {
+            /// The degrees of freedom of the t distribution, greater than 2.
+            /// Required for [`Distribution::StudentT`] and refused with
+            /// another distribution; `survreg`'s default of 4 has no more
+            /// reason than another value, so there is none.
+            df / get_df: f64, r "parms";
+            /// A fixed scale. Unset, one scale is estimated for each
+            /// stratum. Refused with the exponential and Rayleigh
+            /// distributions, which fix their own, and with strata.
+            scale / get_scale: f64, r "scale";
+            /// The column of the strata, each with its own scale, R's
+            /// `strata()` term.
+            strata / get_strata: String, r "strata";
+            /// The column of the clusters of the robust variance, which it
+            /// makes the default of [`Tidy::tidy`](epistat_core::Tidy::tidy), R's `cluster`.
+            cluster / get_cluster: String, r "cluster";
+            /// The column of the case weights and what they mean. Sampling
+            /// weights have no model-based variance and need a cluster role.
+            weights / get_weights: Weights, r "weights";
+            /// The column of the offset, added to the linear predictor.
+            offset / get_offset: String, r "offset";
+        }
+    }
+}
+
+impl Survreg {
+    /// The roles of the specification other than the outcome.
+    fn roles(&self) -> Roles<'_> {
+        Roles {
+            surv: match self.get_surv() {
+                SurvregOutcome::Right(surv) => Some(surv),
+                SurvregOutcome::Interval(_) => None,
+            },
+            weights: self.get_weights(),
+            offset: self.get_offset().map(String::as_str),
+            strata: self.get_strata().map(String::as_str),
+            cluster: self.get_cluster().map(String::as_str),
+            order: *self.get_code_order(),
+            terms: Some(self.get_terms()),
+            intercept: Intercept::Included,
+            ..Roles::default()
+        }
+    }
+
+    /// Fits the model to `data`: the outcome, strata, clusters, weights and
+    /// offset read from the columns the specification names, and the design
+    /// built from its terms after an intercept.
+    ///
+    /// The coefficients are named by the design (`(Intercept)`, `age`,
+    /// `sex[M]`). See the [module documentation](self) for the method.
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Refused`] with the fit when it did not converge, unless
+    /// the [`policy`](Self::policy) accepts it. [`FitError::Failed`] with
+    /// [`Error::Input`] for a role that is not set, a column that is
+    /// missing, of the wrong kind or null; [`Error::Linalg`] when the
+    /// design cannot be built; and the errors of
+    /// [`fit_data`](Self::fit_data).
+    pub fn fit(&self, data: &Table<'_>) -> core::result::Result<SurvregFit, FitError<SurvregFit, Error>> {
+        self.fit_counted(data, None)
+    }
+
+    fn fit_counted(
+        &self,
+        data: &Table<'_>,
+        counts: Option<&[u32]>,
+    ) -> core::result::Result<SurvregFit, FitError<SurvregFit, Error>> {
+        let roles = self.roles();
+        // The ends of an interval-censored outcome are not among the
+        // columns: a null end is an open one, not a missing value.
+        let kept = Kept::rows(data, &roles.columns(), *self.get_missing(), counts)?;
+        let table = kept.table(data);
+        let counts = kept.counts(counts);
+        let result = match self.get_surv() {
+            SurvregOutcome::Right(_) => {
+                let bound = bind::bind(&roles, table, counts)?;
+                let design = bound
+                    .design()
+                    .ok_or_else(|| Error::internal("a survreg specification has terms"))?;
+                let naming = Naming::of(design);
+                let surv = bound.data()?;
+                self.fit_named(&surv, design.x(), naming, bound.weight_kind())
+            }
+            SurvregOutcome::Interval(surv) => {
+                let bound = bind::bind_interval(surv, &roles, table, counts)?;
+                let design = bound
+                    .design()
+                    .ok_or_else(|| Error::internal("a survreg specification has terms"))?;
+                let naming = Naming::of(design);
+                let surv = bound.data()?;
+                self.fit_named(&surv, design.x(), naming, bound.weight_kind())
+            }
+        };
+        bind::finish(result, |mut fit| {
+            kept.record(&mut fit.diagnostics);
+            Ok(fit)
+        })
+    }
+
+    /// Fits the model to the design `x` on `data`, the engine of
+    /// [`fit`](Self::fit) for a caller that has bound the data and built the
+    /// design itself, with an intercept column first if the model has one.
+    /// The specification's roles and terms are not read. The coefficients
+    /// are named `x0, x1, ..` by position.
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Refused`] as for [`fit`](Self::fit). [`FitError::Failed`]
+    /// with an input error as listed in the
+    /// [module documentation](self).
+    pub fn fit_data<K: OutcomeKind>(
+        &self,
+        data: &SurvData<'_, K>,
+        x: MatRef<'_, f64>,
+    ) -> core::result::Result<SurvregFit, FitError<SurvregFit, Error>> {
+        self.fit_named(data, x, Naming::default(), data.weight_kind())
+    }
+
+    fn fit_named<K: OutcomeKind>(
+        &self,
+        data: &SurvData<'_, K>,
+        x: MatRef<'_, f64>,
+        naming: Naming,
+        weight_kind: WeightKind,
+    ) -> core::result::Result<SurvregFit, FitError<SurvregFit, Error>> {
+        if weight_kind == WeightKind::Sampling && data.cluster().is_none() {
+            return Err(Error::missing(
+                "cluster: sampling weights have no model-based variance, so the robust one needs \
+                 a cluster column, one code per person for one row per person",
+            )
+            .into());
+        }
+        let mut fit = fit(data, x, self)?;
+        fit.naming = naming;
+        fit.level = *self.get_level();
+        fit.sampling = weight_kind == WeightKind::Sampling;
+        bind::settle(fit, |fit| &mut fit.diagnostics, *self.get_policy())
+    }
+}
+
+impl Estimator for Survreg {
+    type Fit = SurvregFit;
+    type Error = Error;
+
+    fn fit(&self, data: &Table<'_>) -> core::result::Result<SurvregFit, FitError<SurvregFit, Error>> {
+        Self::fit(self, data)
+    }
+
+    /// The fit with the resample counts as frequency weights, multiplying
+    /// the case weights when the specification has them.
+    fn fit_resampled(
+        &self,
+        data: &Table<'_>,
+        counts: &[u32],
+    ) -> core::result::Result<SurvregFit, FitError<SurvregFit, Error>> {
+        self.fit_counted(data, Some(counts))
     }
 }
 
@@ -361,24 +579,20 @@ pub struct SurvregFit {
     pub covariance: Covariance,
     /// The robust (sandwich) variance, laid out as `covariance`: the sum over
     /// the clusters of the products of the cluster totals of the weighted
-    /// dfbeta residuals, which is `var` of `survreg(robust = TRUE)`. `None`
-    /// unless [`SurvregOptions::robust`] was set or the data had clusters.
-    /// `covariance` stays the model-based one, `naive.var` of `survreg`, and is
-    /// the one the residuals use. All entries are `None` when the model-based
-    /// variance is not defined.
-    pub robust_covariance: Option<Covariance>,
+    /// dfbeta residuals, which is `var` of `survreg(robust = TRUE)`, each row
+    /// its own cluster without a cluster column. `covariance` stays the
+    /// model-based one, `naive.var` of `survreg`, and is the one the
+    /// residuals use. All entries are `None` when the model-based variance is
+    /// not defined.
+    pub robust_covariance: Covariance,
     /// The number of clusters of the robust variance: those of the data, or
-    /// the rows used when there are none. `None` without a robust variance.
-    pub n_clusters: Option<usize>,
+    /// the rows used when there are none.
+    pub n_clusters: usize,
     /// The log likelihood at the estimate, in the density of the times.
     pub log_likelihood: f64,
     /// The log likelihood of the model with an intercept only and the same
     /// distribution and scale structure.
     pub null_log_likelihood: f64,
-    /// The trial points computed.
-    pub iterations: usize,
-    /// Whether the log likelihood stopped changing within the iteration limit.
-    pub converged: bool,
     /// The Newton steps taken from the outer product of the row scores.
     pub outer_product_steps: u32,
     /// The columns that are not aliased.
@@ -400,6 +614,15 @@ pub struct SurvregFit {
     pub distribution: Distribution,
     /// The number of strata of the scale, 1 when the data have none.
     pub n_strata: usize,
+    /// Whether the data had a cluster column, which makes the robust
+    /// variance the default.
+    pub(crate) clustered: bool,
+    /// Whether the case weights were sampling weights, which have no
+    /// model-based variance.
+    pub(crate) sampling: bool,
+    pub(crate) naming: Naming,
+    pub(crate) level: Level,
+    pub(crate) diagnostics: Diagnostics,
 }
 
 impl SurvregFit {
@@ -581,7 +804,8 @@ fn design_of(x: MatRef<'_, f64>, used: &[usize]) -> Design {
     }
 }
 
-/// Fit an accelerated failure time model by maximum likelihood.
+/// Fit an accelerated failure time model by maximum likelihood, with no
+/// refusal: the engine of [`Survreg::fit_data`].
 ///
 /// `x` has one row per row of `data` and one column per coefficient, with an
 /// intercept column if the model has one. See the [module documentation](self)
@@ -598,13 +822,13 @@ fn design_of(x: MatRef<'_, f64>, used: &[usize]) -> Design {
     clippy::too_many_lines,
     reason = "the steps of the fit read in order, each its own paragraph"
 )]
-pub fn fit<K: OutcomeKind>(
+pub(crate) fn fit<K: OutcomeKind>(
     data: &SurvData<'_, K>,
     x: MatRef<'_, f64>,
-    options: &SurvregOptions,
+    options: &Survreg,
 ) -> Result<SurvregFit> {
-    let dist = options.distribution;
-    match (dist, options.df) {
+    let dist = *options.get_distribution();
+    match (dist, options.get_df().copied()) {
         (Distribution::StudentT, None) => {
             return Err(Error::options(
                 "the t distribution needs its degrees of freedom (df)".to_owned(),
@@ -623,7 +847,7 @@ pub fn fit<K: OutcomeKind>(
         }
         _ => {}
     }
-    let base = dist.base(options.df);
+    let base = dist.base(options.get_df().copied());
     let n_all = data.n_rows();
     let p = x.ncols();
     check::same_length("x", n_all, x.nrows())?;
@@ -642,12 +866,12 @@ pub fn fit<K: OutcomeKind>(
             .into());
         }
     }
-    if options.max_iterations == 0 {
+    if *options.get_max_iterations() == 0 {
         return Err(Error::options("max_iterations is 0".to_owned()));
     }
     for (name, value) in [
-        ("tolerance", options.tolerance),
-        ("toler_chol", options.toler_chol),
+        ("tolerance", *options.get_tolerance()),
+        ("toler_chol", *options.get_toler_chol()),
     ] {
         if !(value.is_finite() && value > 0.0) {
             return Err(Error::options(format!(
@@ -656,7 +880,7 @@ pub fn fit<K: OutcomeKind>(
         }
     }
     let n_strata = data.n_strata().max(1);
-    let fixed_scale = match (dist.fixed_scale(), options.scale) {
+    let fixed_scale = match (dist.fixed_scale(), options.get_scale().copied()) {
         (Some(_), Some(_)) => {
             return Err(Error::options(
                 "this distribution has a fixed scale; the scale option does not apply".to_owned(),
@@ -730,9 +954,9 @@ pub fn fit<K: OutcomeKind>(
 
     let design = design_of(x, &used);
     let control = Control {
-        max_iterations: options.max_iterations,
-        tolerance: options.tolerance,
-        toler_chol: options.toler_chol,
+        max_iterations: *options.get_max_iterations(),
+        tolerance: *options.get_tolerance(),
+        toler_chol: *options.get_toler_chol(),
     };
     let ones = vec![1.0_f64; n];
     let meanonly = design.x.iter().all(|&v| v == 1.0) && p == 1;
@@ -812,7 +1036,7 @@ pub fn fit<K: OutcomeKind>(
         }
         // The matrix is not necessarily positive definite away from the
         // maximum, so a column with no usable pivot is left at zero.
-        factorise(&mut a, pp, options.toler_chol);
+        factorise(&mut a, pp, *options.get_toler_chol());
         ldl::solve(&a, pp, &mut b);
         Ok(b)
     };
@@ -860,7 +1084,7 @@ pub fn fit<K: OutcomeKind>(
 
     // The information on the scale of the iteration and its inverse.
     let mut factor = fitted.imat.clone();
-    let nonneg = factorise(&mut factor, q, options.toler_chol);
+    let nonneg = factorise(&mut factor, q, *options.get_toler_chol());
     let aliased: Vec<bool> = (0..p).map(|j| factor[j * q + j] == 0.0).collect();
     let scaled_variance = nonneg.then(|| ldl::inverse(&factor, q));
 
@@ -949,7 +1173,7 @@ pub fn fit<K: OutcomeKind>(
     let clusters: Option<Vec<usize>> = data
         .cluster()
         .map(|codes| used.iter().map(|&row| codes[row] as usize).collect());
-    let robust_variance = (options.robust || clusters.is_some()).then(|| {
+    let robust_variance = {
         let sums_of = scaled_variance.as_ref().and_then(|_| {
             let v: Vec<f64> = variance_out.iter().map(|e| e.unwrap_or(0.0)).collect();
             let groups = clusters.as_ref().map_or(0, |_| data.n_clusters());
@@ -1023,10 +1247,8 @@ pub fn fit<K: OutcomeKind>(
                     .map(|m| m[k])
             })
             .collect::<Vec<Option<f64>>>()
-    });
-    let n_clusters = robust_variance
-        .as_ref()
-        .map(|_| clusters.as_ref().map_or(n, |_| data.n_clusters()));
+    };
+    let n_clusters = clusters.as_ref().map_or(n, |_| data.n_clusters());
     let column_means: Vec<f64> = (0..p)
         .map(|j| {
             let mut sum = 0.0;
@@ -1045,22 +1267,23 @@ pub fn fit<K: OutcomeKind>(
         log_scale,
         scale_estimated: n_scale > 0,
         covariance: covariance::from_options(q, variance_out)?,
-        robust_covariance: robust_variance
-            .map(|v| covariance::from_options(q, v))
-            .transpose()?,
+        robust_covariance: covariance::from_options(q, robust_variance)?,
         n_clusters,
         log_likelihood: fitted.loglik + log_correction,
         null_log_likelihood: null_loglik,
-        iterations: fitted.iterations,
-        converged: fitted.converged,
         outer_product_steps: fitted.outer_product_steps,
         rank,
         linear_predictors,
         column_means,
-        t_df: options.df,
+        t_df: options.get_df().copied(),
         n_rows: n_all,
         n_used: n,
         distribution: dist,
         n_strata,
+        clustered: clusters.is_some(),
+        sampling: false,
+        naming: Naming::default(),
+        level: Level::P95,
+        diagnostics: Diagnostics::default().with_convergence(fitted.converged, fitted.iterations),
     })
 }

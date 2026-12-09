@@ -274,12 +274,7 @@ impl SurvregFit {
         };
         let variance = if options.se_fit {
             Some(if options.robust {
-                match &self.robust_covariance {
-                    Some(v) => self.dense_of(v.as_slice())?,
-                    None => {
-                        return Err(Error::fit("the fit has no robust variance".to_owned()));
-                    }
-                }
+                self.dense_of(self.robust_covariance.as_slice())?
             } else {
                 self.dense_variance()?
             })
