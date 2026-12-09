@@ -75,8 +75,10 @@
 //!
 //! Each crate has one error type, `epistat::survival::Error`,
 //! `epistat::glm::Error` and so on, with a stable code read through
-//! [`core::Classify`]. The prelude holds none of them, so a program names
-//! the one it means or returns `Box<dyn std::error::Error>`.
+//! [`core::Classify`]. Every one of them, and a refused fit of any crate,
+//! converts into [`Error`], so a program that calls several crates returns
+//! `Result<_, epistat::Error>` and keeps the code and the crate of each
+//! failure. The prelude holds no error type.
 //!
 //! # Determinism
 //!
@@ -85,6 +87,10 @@
 //! only. The last bits can differ between platforms, because the system's
 //! mathematical library and the vector instructions faer selects differ.
 #![warn(missing_docs)]
+
+mod error;
+
+pub use error::Error;
 
 #[cfg(doctest)]
 #[doc = include_str!("../README.md")]
@@ -187,20 +193,25 @@ pub use epistat_survival as survival;
 /// |---|---|---|
 /// | `Attempt` | `linalg::Attempt`, `sequences::Attempt` | `linalg`, `sequences` |
 /// | `balance` | `epi::balance`, `causal::balance` | `epi`, `causal` |
-/// | `Method` | `honestdid::honest::Method`, `impute::Method`, `linalg::Method` | `honestdid`, `impute`, `linalg` |
-/// | `Ties` | `survival::cox::Ties`, `impute::Ties` | `survival`, `impute` |
+/// | `Variance` | `semicontinuous::Variance`, `stats::ttest::Variance` | `semicontinuous`, `stats` |
 ///
-/// With the default features, `cox::Ties` names survival's ties through the
-/// prelude's `cox`. No crate's `Error` is in the prelude.
+/// `Factor` is the factor of a design, `linalg::design::Factor`, and
+/// `Terms` the terms it belongs to. No crate's `Error` is in the prelude.
 ///
 /// ```
 /// use epistat::prelude::*;
 ///
-/// let options = CoxOptions {
-///     ties: cox::Ties::Breslow,
-///     ..CoxOptions::default()
-/// };
-/// assert_eq!(options.ties, cox::Ties::Breslow);
+/// let data = Table::builder()
+///     .col("age", &[30.0, 41.0, 52.0, 38.0, 60.0, 45.0, 33.0, 58.0])
+///     .col("sex", &["F", "M", "F", "M", "M", "F", "F", "M"])
+///     .col("visits", &[1.0, 3.0, 2.0, 2.0, 5.0, 1.0, 0.0, 4.0])
+///     .build()?;
+/// let fit = Glm::poisson(Link::Log)
+///     .outcome("visits")
+///     .terms(Terms::new().numeric("age").factor(Factor::new("sex").reference("M")))
+///     .fit(&data)?;
+/// assert!(fit.ratio("sex[F]").is_ok());
+/// # Ok::<(), epistat::Error>(())
 /// ```
 pub mod prelude {
     pub use epistat_core::prelude::*;
@@ -248,12 +259,9 @@ pub mod prelude {
     #[cfg(any(feature = "epi", feature = "causal"))]
     #[expect(hidden_glob_reexports, unused_imports, reason = "withheld")]
     use self::Withheld as balance;
-    #[cfg(any(feature = "honestdid", feature = "impute", feature = "linalg"))]
+    #[cfg(any(feature = "semicontinuous", feature = "stats"))]
     #[expect(hidden_glob_reexports, unused_imports, reason = "withheld")]
-    use self::Withheld as Method;
-    #[cfg(any(feature = "survival", feature = "impute"))]
-    #[expect(hidden_glob_reexports, unused_imports, reason = "withheld")]
-    use self::Withheld as Ties;
+    use self::Withheld as Variance;
 
     /// Stands in for the names left out of the prelude.
     #[expect(dead_code, reason = "it only shadows names")]
