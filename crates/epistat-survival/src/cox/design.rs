@@ -403,7 +403,7 @@ use rayon::prelude::*;
 
 use super::fitted::{CoxModel, HorizonBasis, Record, RecordedOptions};
 use super::sweep::{BLOCK_ROWS, Block, Moments, RiskSets, Sums, terms};
-use super::{CoxTies, moments};
+use super::{Baseline, CoxTies, moments};
 use crate::check::{check_lengths, refuse_non_finite, refuse_non_finite_matrix};
 use crate::covariance;
 use crate::error::{Error, Result};
@@ -494,8 +494,12 @@ pub struct CoxModelFit {
     /// The column of the offset, for a fit made from a table with one.
     pub(crate) offset_column: Option<String>,
     /// The baseline hazard and how new rows find their stratum, for a
-    /// prediction at a horizon. Kept by a fit made from a table.
+    /// prediction at a horizon. Kept by a fit made from a table whose
+    /// specification asks for it.
     pub(crate) horizon: Option<Box<HorizonBasis>>,
+    /// Whether the specification of a fit made from a table asked for the
+    /// baseline hazard, `Omitted` for a fit made otherwise.
+    pub(crate) baseline: Baseline,
 }
 
 /// A chi-square test: the statistic, its degrees of freedom and the upper tail
@@ -585,6 +589,7 @@ impl CoxModelFit {
             coding: None,
             offset_column: None,
             horizon: None,
+            baseline: Baseline::Omitted,
         })
     }
 }
@@ -722,6 +727,10 @@ epistat_core::spec! {
             /// The order in which the strata and cluster roles number their
             /// labels.
             code_order / get_code_order: CodeOrder = CodeOrder::Natural, r _;
+            /// Whether the fit keeps its baseline hazard for a prediction of
+            /// the risk or survival at a horizon; see [`Baseline`] for the
+            /// cost.
+            baseline / get_baseline: Baseline = Baseline::Kept, r _;
         }
         maybe {
             /// The event code to model. With several codes in the event
@@ -993,7 +1002,8 @@ impl Cox {
             fit.groups = Some(design.coding().groups());
             fit.coding = Some(design.coding().clone());
             fit.offset_column = self.get_offset().cloned();
-            if counts.is_none() && self.get_cause().is_none() {
+            fit.baseline = *self.get_baseline();
+            if counts.is_none() && self.get_cause().is_none() && fit.baseline == Baseline::Kept {
                 fit.horizon = HorizonBasis::of(&fit, &surv, design.x(), &bound, self)
                     .map(Box::new);
             }
@@ -2236,6 +2246,7 @@ pub(crate) fn newton(model: &impl PartialLikelihood, settings: &Newton<'_>) -> R
             coding: None,
             offset_column: None,
             horizon: None,
+            baseline: Baseline::Omitted,
         });
     }
     let initial_loglik = start.loglik;
@@ -2470,6 +2481,7 @@ pub(crate) fn newton(model: &impl PartialLikelihood, settings: &Newton<'_>) -> R
         coding: None,
         offset_column: None,
         horizon: None,
+        baseline: Baseline::Omitted,
     })
 }
 

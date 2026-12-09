@@ -361,7 +361,7 @@ pub use epistat_stats::weighted::ProbabilityBounds;
 /// ```
 pub mod prelude {
     pub use crate::aalen_johansen::{self, AalenJohansen};
-    pub use crate::cox::{self, Cox, CoxModelFit, CoxTies};
+    pub use crate::cox::{self, Baseline, Cox, CoxModelFit, CoxTies};
     pub use crate::fine_gray::{self, FineGray};
     pub use crate::multistate::{self, Multistate};
     pub use crate::ratetable::{self, Expected, RateTable};

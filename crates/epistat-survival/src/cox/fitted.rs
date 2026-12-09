@@ -12,7 +12,7 @@ use epistat_linalg::MatRef;
 use epistat_stats::likelihood;
 use rayon::prelude::*;
 
-use super::CoxTies;
+use super::{Baseline, CoxTies};
 use super::design::{Cox, CoxModelFit, CoxTests};
 use super::predict::{BaselineHazard, BaselineOptions, FittedModel, basehaz};
 use crate::bind::Bound;
@@ -775,9 +775,9 @@ impl Predict for CoxModelFit {
     /// and the standard error the delta method's, $S\,\mathrm{se}(\hat H)$.
     /// A row in a stratum without an event time is null.
     ///
-    /// A Fine-Gray fit gives the risk of its cause by the horizon, the
-    /// cumulative incidence $1 - e^{-\hat H_k(t \mid x)}$ from its baseline
-    /// subdistribution hazard, as `survfit` of `coxph` on the rows of
+    /// A Fine-Gray fit made with [`Baseline::Kept`] gives the risk of its
+    /// cause by the horizon, the cumulative incidence
+    /// $1 - e^{-\hat H_k(t \mid x)}$ from its baseline subdistribution hazard, as `survfit` of `coxph` on the rows of
     /// `survival::finegray` gives it, with the interval and standard error
     /// formed as for the survival above. It gives no survival: one less the
     /// incidence of one cause is not the probability of being event-free.
@@ -789,7 +789,9 @@ impl Predict for CoxModelFit {
     ///
     /// [`Error::Unsupported`] for a fit not made from a table, which has no
     /// coding, and for a risk or survival prediction from a fit without a
-    /// baseline hazard: one made by resampling, one of a cause-specific
+    /// baseline hazard: one whose specification omitted it, as
+    /// [`FineGray`](crate::fine_gray::FineGray) does by default (see
+    /// [`Baseline`]), one made by resampling, one of a cause-specific
     /// hazard, and one whose baseline is undefined; and for a survival
     /// prediction from a Fine-Gray fit. [`Error::Linalg`] for a
     /// column that is missing or of another kind, or a level the fit did not
@@ -812,13 +814,19 @@ impl Predict for CoxModelFit {
                 ));
             }
             Prediction::Risk(h) | Prediction::Survival(h) => {
-                let basis = self.horizon.as_deref().ok_or_else(|| {
-                    Error::unsupported(
+                let basis = self.horizon.as_deref().ok_or_else(|| match self.baseline {
+                    Baseline::Omitted => Error::unsupported(
+                        "predict",
+                        "predict: a risk or survival prediction needs the baseline hazard, and \
+                         this fit omitted it: fit with .baseline(Baseline::Kept) on the \
+                         specification",
+                    ),
+                    Baseline::Kept => Error::unsupported(
                         "predict",
                         "predict: a risk or survival prediction needs the baseline hazard a fit \
                          from a table keeps; this fit has none, being resampled, of a \
                          cause-specific hazard, or without an estimate",
-                    )
+                    ),
                 })?;
                 Some((basis, crate::check::horizon_time(h, basis.unit)?))
             }

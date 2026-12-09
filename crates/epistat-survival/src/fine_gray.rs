@@ -262,6 +262,7 @@ use crate::bind::{self, Kept, Roles};
 use crate::check::{check_lengths, check_row_count, refuse_non_finite_matrix};
 use crate::cox::design::{DenseClusters, Newton, Stepping, newton};
 use crate::cox::fitted::{CoxModel, HorizonBasis, Record, RecordedOptions};
+pub use crate::cox::Baseline;
 use crate::cox::{Cox, CoxModelFit, CoxTies};
 use crate::error::{Error, Result};
 use crate::metrics::censoring::CensoringKm;
@@ -731,6 +732,11 @@ epistat_core::spec! {
             /// The order in which the censoring strata and cluster roles
             /// number their labels.
             code_order / get_code_order: CodeOrder = CodeOrder::Natural, r _;
+            /// Whether the fit keeps its baseline subdistribution hazard, so
+            /// that it predicts the risk of its cause by a horizon. Omitted
+            /// by default, since on large data it costs more than the fit;
+            /// see [`Baseline`].
+            baseline / get_baseline: Baseline = Baseline::Omitted, r _;
         }
         maybe {
             /// The column of the censoring strata, each with its own
@@ -797,7 +803,8 @@ impl FineGray {
             fit.names = Some(design.names().to_vec());
             fit.groups = Some(design.coding().groups());
             fit.coding = Some(design.coding().clone());
-            if counts.is_none() {
+            fit.baseline = *self.get_baseline();
+            if counts.is_none() && fit.baseline == Baseline::Kept {
                 let options = RowsOptions {
                     timefix: *self.get_timefix(),
                     censoring_strata: if surv.stratum().is_some() {

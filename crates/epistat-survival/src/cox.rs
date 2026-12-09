@@ -63,3 +63,33 @@ pub enum CoxTies {
     /// proportional to `d * n` times the square of the number of covariates.
     Exact,
 }
+
+/// Whether a fit made from a table keeps the baseline hazard that a
+/// prediction of the risk or survival at a horizon needs, the curve
+/// `survfit` computes from a `coxph` fit.
+///
+/// [`Cox`] keeps it by default: it costs one pass over the fitted rows.
+/// [`FineGray`](crate::fine_gray::FineGray) omits it by default: its
+/// baseline subdistribution hazard is a second Cox pass over the rows of
+/// `survival::finegray`, with the rows of the competing events summed per
+/// covariate value. With a continuous covariate that is up to one row per
+/// competing event and later censoring time, which grows with the square of
+/// the data and outweighs the fit itself on large data.
+///
+/// A fit without its baseline still gives the coefficients, the linear
+/// predictor and the relative hazard; only
+/// [`Prediction::Risk`](epistat_core::Prediction::Risk) and
+/// [`Prediction::Survival`](epistat_core::Prediction::Survival) are refused.
+/// The fits of a resampling and a cause-specific Cox fit keep no baseline
+/// whichever is chosen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+#[non_exhaustive]
+pub enum Baseline {
+    /// The fit keeps its baseline hazard, so it predicts at a horizon.
+    Kept,
+    /// The fit keeps no baseline hazard and refuses a prediction at a
+    /// horizon.
+    Omitted,
+}
