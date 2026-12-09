@@ -129,12 +129,22 @@ use crate::methods::staggered::StaggeredPanel;
 use epistat_core::{EffectScale, VarianceKind};
 use epistat_stats::sum::lanes;
 
-/// What the imputed effects are averaged into.
+/// The horizons `t - g >= 0` whose effects [`Imputation::horizons`]
+/// estimates, one mean per horizon.
 #[non_exhaustive]
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
-pub enum ImputationTarget {
+pub enum ImputationHorizons {
+    /// Every horizon of the panel, `horizon = TRUE`.
+    All,
+    /// These horizons, each at least 0.
+    Given(Vec<i64>),
+}
+
+/// What the imputed effects are averaged into.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) enum ImputationTarget {
     /// One mean over every treated row, the package's default.
     #[default]
     Static,
@@ -174,10 +184,6 @@ panel_spec! {
     pub struct Imputation {
         required {}
         optional {
-            /// The estimands; by default the static effect.
-            target / get_target: ImputationTarget = ImputationTarget::Static, r "horizon";
-            /// The pre-trend coefficients, or none, the default.
-            pretrends / get_pretrends: Option<Pretrends> = None, r "pretrends";
             /// The demeaning of the first stage and of the variance's
             /// projections.
             absorb / get_absorb: Absorb = Absorb::new(), r _;
@@ -185,6 +191,19 @@ panel_spec! {
             keep_weights / get_keep_weights: bool = false, r _;
             /// The level of the intervals.
             level / get_level: Level = Level::P95, r _;
+        }
+        maybe {
+            /// One effect per horizon; unset, and without
+            /// [`target_weights`](Self::target_weights), the static effect
+            /// over every treated row, the package's default.
+            horizons / get_horizons: ImputationHorizons, r "horizon";
+            /// One effect per column of the caller's weights, read from the
+            /// table by [`Imputation::fit`]: one value per row, read on the
+            /// treated rows and zero on the untreated ones. Not with
+            /// [`horizons`](Self::horizons).
+            target_weights / get_target_weights: Vec<String> as list, r "wtr";
+            /// The pre-trend coefficients; unset, none.
+            pretrends / get_pretrends: Pretrends, r "pretrends";
         }
         weights: WeightKind::Prior, "The prior weights, `Weights::prior(column)`; weights of another kind are refused. The column holds the prior weights, `wname`.";
     }
@@ -449,10 +468,13 @@ impl Imputation {
     /// not be, and the checks of [`StaggeredPanel`]; otherwise as
     /// [`fit_data`](Self::fit_data).
     pub fn fit(&self, table: &Table<'_>) -> Result<ImputationFit, FitError<ImputationFit, Error>> {
-        let names: Vec<&str> = match &self.target {
-            ImputationTarget::Weights(names) => names.iter().map(String::as_str).collect(),
-            _ => Vec::new(),
-        };
+        self.target()?;
+        let names: Vec<&str> = self
+            .target_weights
+            .iter()
+            .flatten()
+            .map(String::as_str)
+            .collect();
         let bound = if names.is_empty() {
             self.bind(table)?
         } else {
@@ -476,13 +498,30 @@ impl Imputation {
     /// for target weights on untreated rows, [`Error::Periods`] for periods
     /// out of range, and [`Error::Glm`] for the errors of the first stage.
     pub fn fit_data(&self, panel: &StaggeredPanel<'_>) -> Result<ImputationFit, FitError<ImputationFit, Error>> {
-        if matches!(self.target, ImputationTarget::Weights(_)) {
+        if matches!(self.target()?, ImputationTarget::Weights(_)) {
             return Err(Error::Unsupported {
                 what: "target weights by column name on a panel view",
             }
             .into());
         }
         Ok(estimate(panel, self, &[])?)
+    }
+}
+
+impl Imputation {
+    /// The estimands the horizons and target weights set.
+    pub(crate) fn target(&self) -> Result<ImputationTarget, Error> {
+        match (&self.horizons, &self.target_weights) {
+            (Some(_), Some(_)) => Err(Error::Unsupported {
+                what: "horizons and target weights together",
+            }),
+            (Some(ImputationHorizons::All), None) => Ok(ImputationTarget::Horizons(None)),
+            (Some(ImputationHorizons::Given(h)), None) => {
+                Ok(ImputationTarget::Horizons(Some(h.clone())))
+            }
+            (None, Some(names)) => Ok(ImputationTarget::Weights(names.clone())),
+            (None, None) => Ok(ImputationTarget::Static),
+        }
     }
 }
 
@@ -534,7 +573,8 @@ fn estimate(
     let n_units = index.units.len();
 
     // The estimands.
-    let (terms, columns): (Vec<ImputationTerm>, Vec<Column<'_>>) = match &options.target {
+    let target = options.target()?;
+    let (terms, columns): (Vec<ImputationTerm>, Vec<Column<'_>>) = match &target {
         ImputationTarget::Static => (vec![ImputationTerm::Treated], vec![Column::Treated]),
         ImputationTarget::Horizons(given) => {
             let horizons: BTreeSet<i64> = if let Some(h) = given {
@@ -853,10 +893,13 @@ impl epistat_core::Estimator for Imputation {
         data: &Table<'_>,
         counts: &[u32],
     ) -> Result<ImputationFit, FitError<ImputationFit, Error>> {
-        let names: Vec<&str> = match &self.target {
-            ImputationTarget::Weights(names) => names.iter().map(String::as_str).collect(),
-            _ => Vec::new(),
-        };
+        self.target()?;
+        let names: Vec<&str> = self
+            .target_weights
+            .iter()
+            .flatten()
+            .map(String::as_str)
+            .collect();
         let bound = if names.is_empty() {
             self.bind_resampled(data, counts)?
         } else {

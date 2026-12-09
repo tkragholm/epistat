@@ -277,7 +277,7 @@ pub use methods::etwfe::{
 };
 pub use methods::imputation;
 pub use methods::imputation::{
-    Imputation, ImputationEffect, ImputationFit, ImputationPretrends, ImputationTarget,
+    Imputation, ImputationEffect, ImputationFit, ImputationHorizons, ImputationPretrends,
     ImputationTerm, PretrendTerm, Pretrends,
 };
 pub use methods::missing;
