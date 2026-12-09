@@ -356,6 +356,7 @@ impl Survfit {
             surv: Some(self.get_surv()),
             weights: self.get_weights(),
             strata: self.get_groups().map(String::as_str),
+            strata_role: "groups",
             cluster: self.get_cluster().map(String::as_str),
             id: self.get_id().map(String::as_str),
             order: *self.get_code_order(),

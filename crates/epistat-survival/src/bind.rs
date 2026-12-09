@@ -27,8 +27,12 @@ pub(crate) struct Roles<'s> {
     pub weights: Option<&'s Weights>,
     /// The offset.
     pub offset: Option<&'s str>,
-    /// The baseline strata.
+    /// The baseline strata, or the groups of a curve.
     pub strata: Option<&'s str>,
+    /// The name of the setter that sets [`strata`](Self::strata), which an
+    /// error about the column names: `strata`, `groups` or
+    /// `censoring_strata`.
+    pub strata_role: &'static str,
     /// The clusters of a robust variance or a cluster bootstrap.
     pub cluster: Option<&'s str>,
     /// The person of each row.
@@ -51,6 +55,7 @@ impl Default for Roles<'_> {
             weights: None,
             offset: None,
             strata: None,
+            strata_role: "strata",
             cluster: None,
             id: None,
             istate: None,
@@ -365,7 +370,7 @@ fn common<'t>(roles: &Roles<'_>, table: &Table<'t>, counts: Option<&[u32]>) -> R
         weights,
         weight_kind,
         offset,
-        strata: code(table, "strata", roles.strata, roles.order)?,
+        strata: code(table, roles.strata_role, roles.strata, roles.order)?,
         cluster: code(table, "cluster", roles.cluster, roles.order)?,
         id: code(table, "id", roles.id, roles.order)?,
         istate,

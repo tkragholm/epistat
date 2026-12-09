@@ -787,6 +787,7 @@ impl FineGray {
             surv: Some(self.get_surv()),
             weights: self.get_weights(),
             strata: self.get_censoring_strata().map(String::as_str),
+            strata_role: "censoring_strata",
             cluster: self.get_cluster().map(String::as_str),
             order: *self.get_code_order(),
             terms: Some(self.get_terms()),
