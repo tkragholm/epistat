@@ -65,7 +65,7 @@
 //!    In: Handbook of Econometrics, vol. 4. 1994. p. 2111-245.
 
 use epistat_core::propensity::Stabilisation;
-use epistat_core::{CaseWeights, InputError};
+use epistat_core::{CaseWeights, FitError, FitPolicy, InputError};
 use epistat_linalg::{Mat, MatRef};
 
 use crate::fit::GlmFit;
@@ -81,6 +81,9 @@ pub struct ResponseOptions {
     /// Whether the weights are multiplied by the weighted proportion of
     /// complete persons, [`Stabilisation::Marginal`].
     pub stabilisation: Stabilisation,
+    /// What the logistic model of being complete accepts: non-convergence
+    /// and separation are refused by default.
+    pub policy: FitPolicy,
 }
 
 /// A fitted logistic model of being complete, the weights of the complete
@@ -125,15 +128,17 @@ impl ResponseModel {
     /// `complete`, a value that is not finite and a negative weight, and,
     /// with `what` [`POSITIVITY`], for a complete person whose fitted
     /// probability is below `10 * f64::EPSILON`; [`Error::Invalid`] for no
-    /// complete or no incomplete person of positive weight; and
-    /// [`Error::Refused`] coded `fit.not_converged` for a model that does
-    /// not converge, and [`Error::Aliased`] for one with an aliased column.
+    /// complete or no incomplete person of positive weight;
+    /// [`Error::Aliased`] for a model with an aliased column; and the errors
+    /// of [`Glm::fit_data`]. A model that did not converge or is separated
+    /// and that [`ResponseOptions::policy`] does not accept is
+    /// [`FitError::Refused`] with the weights inside.
     pub fn fit(
         complete: &[bool],
         design: MatRef<'_, f64>,
         sample_weight: Option<CaseWeights<'_>>,
         options: &ResponseOptions,
-    ) -> Result<Self, Error> {
+    ) -> Result<Self, FitError<Self, Error>> {
         let n = complete.len();
         crate::error::length("rows of the design", n, design.nrows())?;
         let s = match sample_weight {
@@ -149,15 +154,44 @@ impl ResponseModel {
         if !(pi > 0.0 && pi < 1.0) {
             return Err(Error::Invalid(
                 "the response model needs complete and incomplete persons of positive weight",
-            ));
+            )
+            .into());
         }
         let data = GlmData::builder(design, &r)
-            .weights(CaseWeights::new(&s)?)
+            .weights(CaseWeights::new(&s).map_err(Error::from)?)
             .build()?;
-        let glm = Glm::new(Family::Binomial, Link::Logit)
-            .convergence(ConvergenceRule::DevianceAndCoefficients(1e-10));
-        let fit = glm.fit_inner(&data)?;
-        let coefficients = fit.full_rank()?;
+        let fit = Glm::new(Family::Binomial, Link::Logit)
+            .convergence(ConvergenceRule::DevianceAndCoefficients(1e-10))
+            .policy(options.policy)
+            .fit_data(&data);
+        crate::bind::finish(fit, |fit| {
+            Self::weigh(fit, complete, design, &data, &s, pi, total, options)
+        })
+    }
+
+    /// The weights from the fitted response model `fit` of `data`.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the fit, its data and what the weights are built from"
+    )]
+    fn weigh(
+        fit: GlmFit,
+        complete: &[bool],
+        design: MatRef<'_, f64>,
+        data: &GlmData<'_>,
+        s: &[f64],
+        pi: f64,
+        total: f64,
+        options: &ResponseOptions,
+    ) -> Result<Self, Error> {
+        let n = complete.len();
+        let r: Vec<f64> = complete.iter().map(|&c| f64::from(u8::from(c))).collect();
+        let coefficients = fit
+            .estimates()
+            .iter()
+            .enumerate()
+            .map(|(column, c)| c.ok_or(Error::Aliased { column }))
+            .collect::<Result<Vec<f64>, Error>>()?;
         let p = fit.fitted.clone();
         let eps10 = 10.0 * f64::EPSILON;
         if let Some(row) = (0..n).find(|&i| complete[i] && p[i] < eps10) {
@@ -176,7 +210,7 @@ impl ResponseModel {
         let q = design.ncols();
         let d = q + usize::from(options.stabilisation == Stabilisation::Marginal);
         let mut influence = Mat::<f64>::zeros(n, d);
-        fit.checked(&data)?
+        fit.checked(data)?
             .influence_into(influence.as_mut().subcols_mut(0, q))?;
         let mut log_weight_gradient = Mat::<f64>::zeros(n, d);
         for j in 0..q {
@@ -197,7 +231,7 @@ impl ResponseModel {
             coefficients,
             probability: p,
             weights,
-            sample_weight: s,
+            sample_weight: s.to_vec(),
             complete: complete.to_vec(),
             marginal: (options.stabilisation == Stabilisation::Marginal).then_some(pi),
             influence,

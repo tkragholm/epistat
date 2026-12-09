@@ -63,8 +63,8 @@
 pub(crate) mod forms;
 
 use epistat_core::{
-    Acceptances, CodeOrder, Diagnostics, Estimator, FitError, Fitted, Glance, Level, Missing,
-    Stabilisation, Table, Weights,
+    Acceptances, CodeOrder, Diagnostics, Estimator, FitError, FitPolicy, Fitted, Glance, Level,
+    Missing, Stabilisation, Table, Weights,
 };
 use epistat_glm::Family;
 use epistat_glm::response::ResponseModel;
@@ -85,6 +85,7 @@ pub struct ResponseWeights {
     model: ResponseModel,
     complete: GroupSummary,
     level: Level,
+    policy: FitPolicy,
     diagnostics: Diagnostics,
     rows: Option<Vec<usize>>,
     spec: Option<ResponseWeighting>,
@@ -163,12 +164,14 @@ impl ResponseWeights {
     /// A generalised linear model of `outcome` on `design` over the complete
     /// persons, `family` Gaussian, binomial or Poisson with its canonical
     /// link, fitted with the weights `s w`, and the covariance of its
-    /// influence functions.
+    /// influence functions. The fit accepts what the weights' `policy`
+    /// accepts.
     ///
     /// # Errors
     ///
     /// Those of [`ResponseWeights::weighted_regression_data`]; [`Error::Invalid`]
-    /// for another family, and the errors of the fit.
+    /// for another family, and the errors of the fit, among them a fit the
+    /// policy refuses.
     pub fn weighted_glm_data(
         &self,
         outcome: &[f64],
@@ -187,6 +190,7 @@ impl ResponseWeights {
             cluster,
             variance,
             self.level,
+            self.policy,
         )
     }
 }
@@ -233,6 +237,13 @@ epistat_core::spec! {
             variance / get_variance: WeightVariance = WeightVariance::Estimated, r _;
             /// The level of the intervals of the outcome model.
             level / get_level: Level = Level::P95, r _;
+            /// What the outcome model fitted with the weights accepts:
+            /// non-convergence and separation are refused by default.
+            policy / get_policy: FitPolicy = FitPolicy::strict(), r _;
+            /// What the logistic model of being complete accepts:
+            /// non-convergence and separation are refused unless
+            /// accepted, with the weights inside the refusal.
+            nuisance_policy / get_nuisance_policy: FitPolicy = FitPolicy::strict(), r _;
             /// What a null in a column a role or term reads does: refused by
             /// default, or with [`Missing::DropRows`] its row left out and
             /// counted in the diagnostics.
@@ -268,7 +279,8 @@ impl ResponseWeighting {
     /// [`Error::Invalid`] for no complete or no incomplete person of
     /// positive weight; [`Error::Separation`] for a complete person whose
     /// fitted probability is numerically 0; and the errors of the response
-    /// model's fit.
+    /// model's fit. [`FitError::Refused`] with the weights for a response
+    /// model the nuisance policy refuses.
     pub fn fit(
         &self,
         data: &Table<'_>,
@@ -288,12 +300,25 @@ impl ResponseWeighting {
         let opts = ResponseOptions {
             stabilisation: self.stabilisation,
             level: self.level,
+            nuisance_policy: self.nuisance_policy,
+            policy: self.policy,
         };
-        let mut fit = response_weights(&input, &opts)?;
-        fit.diagnostics = kept.record(Diagnostics::new(Acceptances::none()));
-        fit.rows = kept.rows().map(<[usize]>::to_vec);
-        fit.spec = Some(self.clone());
-        Ok(fit)
+        let finish = |mut fit: ResponseWeights| {
+            fit.diagnostics = kept.record(Diagnostics::new(
+                Acceptances::none().with_policy(self.nuisance_policy),
+            ));
+            fit.rows = kept.rows().map(<[usize]>::to_vec);
+            fit.spec = Some(self.clone());
+            fit
+        };
+        match response_weights(&input, &opts) {
+            Ok(fit) => Ok(finish(fit)),
+            Err(FitError::Refused(refused)) => {
+                let (fit, refusal) = refused.into_parts();
+                Err(FitError::refused(finish(fit), refusal))
+            }
+            Err(failed) => Err(failed),
+        }
     }
 }
 

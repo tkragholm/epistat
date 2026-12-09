@@ -23,7 +23,7 @@ use epistat_inference::{Influence, InfluenceScale, Keys};
 use epistat_linalg::design::independent_columns;
 use epistat_linalg::{Attempt, Mat, MatMut, MatRef, inverse, weighted_gram, weighted_xtz};
 
-use epistat_core::{Level, check};
+use epistat_core::{FitPolicy, Level, check};
 
 use crate::aipw::canonical;
 use crate::balancing::{WeightVariance, WeightedRegression};
@@ -383,6 +383,7 @@ pub(crate) fn weighted_glm(
     cluster: Option<&[u32]>,
     variance: WeightVariance,
     level: Level,
+    policy: FitPolicy,
 ) -> Result<WeightedRegression> {
     let n = weights.len();
     check_len("outcome", outcome.len(), n)?;
@@ -396,7 +397,7 @@ pub(crate) fn weighted_glm(
     let total: Vec<f64> = (0..n).map(|i| sample_weight[i] * weights[i]).collect();
     let model = Model::Regression;
     let data = glm_data(design, outcome, Some(&total), None, model)?;
-    let (fit, theta) = fit_glm(&root_glm(family, link), &data, model)?;
+    let (fit, theta) = fit_glm(&root_glm(family, link).policy(policy), &data, model)?;
     let (scores, bread) = scores_and_bread(&fit, &data, model)?;
     let estimated = (variance == WeightVariance::Estimated).then_some(nuisance);
     let scores = MatRef::from_row_major_slice(scores.as_slice(), n, bread.nrows());

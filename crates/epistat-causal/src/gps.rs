@@ -604,6 +604,7 @@ impl GpsWeights {
                 cluster,
                 variance,
                 self.level,
+                FitPolicy::strict(),
             )
         })
     }

@@ -584,6 +584,7 @@ impl IpwFit {
             self.cluster.as_deref(),
             self.spec.variance,
             self.spec.level,
+            FitPolicy::strict(),
         )?;
         Ok(fit.with_coding(x.coding().clone()))
     }

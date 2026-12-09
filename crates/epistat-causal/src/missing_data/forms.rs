@@ -1,12 +1,14 @@
 //! The engine form of the response weights: slices in, weights out.
 
-use epistat_core::{Acceptances, CaseWeights, Diagnostics, InputError, Level, Stabilisation};
+use epistat_core::{
+    Acceptances, CaseWeights, Diagnostics, FitError, FitPolicy, InputError, Level, Stabilisation,
+};
 use epistat_glm::response::{POSITIVITY, ResponseModel};
 use epistat_linalg::MatRef;
 
 use super::ResponseWeights;
 use crate::balancing::summarise;
-use crate::error::{Error, Model, Result, empty};
+use crate::error::{Error, Model, empty};
 use crate::shared::{check_design, check_intercept, check_len};
 
 /// The data of [`response_weights`].
@@ -30,6 +32,12 @@ pub struct ResponseOptions {
     /// The level of the intervals of the outcome models fitted with the
     /// weights, by default 95%.
     pub level: Level,
+    /// What the logistic model of being complete accepts: non-convergence
+    /// and separation are refused by default.
+    pub nuisance_policy: FitPolicy,
+    /// What the outcome models fitted with the weights accept:
+    /// non-convergence and separation are refused by default.
+    pub policy: FitPolicy,
 }
 
 /// Inverse probability of response weights from a logistic model of being
@@ -59,16 +67,17 @@ pub struct ResponseOptions {
 /// that is not finite; [`Error::Invalid`] for no complete or no incomplete
 /// person of positive weight and a design without an intercept;
 /// [`Error::Separation`] for a complete person whose fitted probability is
-/// numerically 0; [`Error::Aliased`], [`Error::SearchFailed`] and
-/// [`Error::Fit`] for a response model that has an aliased column, does not
-/// converge or does not fit.
+/// numerically 0; [`Error::Fit`] for a response model that has an aliased
+/// column or does not fit. A response model that did not converge or is
+/// separated and that [`ResponseOptions::nuisance_policy`] does not accept
+/// is [`FitError::Refused`] with the weights inside.
 pub fn response_weights(
     input: &ResponseInput<'_>,
     opts: &ResponseOptions,
-) -> Result<ResponseWeights> {
+) -> core::result::Result<ResponseWeights, FitError<ResponseWeights, Error>> {
     let n = input.complete.len();
     if n == 0 {
-        return Err(empty("complete"));
+        return Err(empty("complete").into());
     }
     check_design("design", input.design, n)?;
     check_intercept("design", input.design)?;
@@ -78,36 +87,43 @@ pub fn response_weights(
     let model = Model::Response;
     let options = epistat_glm::response::ResponseOptions {
         stabilisation: opts.stabilisation,
-        ..Default::default()
+        policy: opts.nuisance_policy,
     };
-    let fitted =
-        ResponseModel::fit(input.complete, input.design, input.weight, &options).map_err(|e| {
-            match e {
-                epistat_glm::Error::Input(InputError::Domain {
-                    what: POSITIVITY,
-                    row: Some(row),
-                    ..
-                }) => Error::Separation { model, row },
-                epistat_glm::Error::Invalid(_) => Error::invalid(
-                    "complete",
-                    "needs complete and incomplete persons of positive weight",
-                ),
-                e => Error::fit(model, e),
-            }
-        })?;
-    let complete = summarise(
-        true,
-        true,
-        input.complete,
-        fitted.sample_weight(),
-        fitted.weights(),
-    );
-    Ok(ResponseWeights {
-        model: fitted,
-        complete,
-        level: opts.level,
-        diagnostics: Diagnostics::new(Acceptances::none()),
-        rows: None,
-        spec: None,
-    })
+    let weights = |fitted: ResponseModel| {
+        let complete = summarise(
+            true,
+            true,
+            input.complete,
+            fitted.sample_weight(),
+            fitted.weights(),
+        );
+        ResponseWeights {
+            model: fitted,
+            complete,
+            level: opts.level,
+            policy: opts.policy,
+            diagnostics: Diagnostics::new(Acceptances::none().with_policy(opts.nuisance_policy)),
+            rows: None,
+            spec: None,
+        }
+    };
+    match ResponseModel::fit(input.complete, input.design, input.weight, &options) {
+        Ok(fitted) => Ok(weights(fitted)),
+        Err(FitError::Refused(refused)) => {
+            let (fitted, refusal) = refused.into_parts();
+            Err(FitError::refused(weights(fitted), refusal))
+        }
+        Err(FitError::Failed(e)) => Err(FitError::Failed(match e {
+            epistat_glm::Error::Input(InputError::Domain {
+                what: POSITIVITY,
+                row: Some(row),
+                ..
+            }) => Error::Separation { model, row },
+            epistat_glm::Error::Invalid(_) => Error::invalid(
+                "complete",
+                "needs complete and incomplete persons of positive weight",
+            ),
+            e => Error::fit(model, e),
+        })),
+    }
 }
