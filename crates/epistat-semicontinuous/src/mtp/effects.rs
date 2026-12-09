@@ -88,6 +88,20 @@ pub struct CounterfactualEffectsSummary {
     pub cumulative_conditional_additive_effect: EffectIntervalSummary,
 }
 
+/// The period effects of `scenario` at the posterior means $\bar\alpha$ and $\bar\beta$
+/// of the coefficients, at random effects of zero. In period $t$, with $x_t^{(e)}$ and
+/// $v_t^{(e)}$ the rows of the binary and mean designs under exposure $e$,
+///
+/// $$
+/// \begin{aligned}
+/// \nu_t(e) &= \exp(v_t^{(e) \top} \bar\beta), & p_t(e) &= \operatorname{expit}(x_t^{(e) \top} \bar\alpha), \cr
+/// \text{additive} &= \nu_t(1) - \nu_t(0), & \text{multiplicative} &= \nu_t(1) / \nu_t(0),
+/// \end{aligned}
+/// $$
+///
+/// the odds ratio is that of $p_t(1)$ against $p_t(0)$, and the cumulative effect is the
+/// sum of the additive effects over the periods.
+///
 /// # Errors
 ///
 /// Returns `Error` if draws are missing or design dimensions are inconsistent.
@@ -145,7 +159,9 @@ pub fn counterfactual_effects(
     })
 }
 
-/// Compute posterior effect summaries across all retained draws.
+/// Compute posterior effect summaries across all retained draws: the effects of
+/// [`counterfactual_effects`] at the coefficients of each draw, summarised by their
+/// posterior mean and the 2.5%, 50% and 97.5% quantiles by R's type 7 rule.
 ///
 /// # Errors
 ///
@@ -236,13 +252,14 @@ fn dot_row(matrix: MatRef<'_, f64>, row: usize, coefficients: &[f64]) -> f64 {
         .sum()
 }
 
-/// `a / b`, `None` when `b` is 0 or the ratio is not finite.
+/// $a / b$, `None` when $b$ is 0 or the ratio is not finite.
 fn ratio(a: f64, b: f64) -> Option<f64> {
     let r = a / b;
     (b != 0.0 && r.is_finite()).then_some(r)
 }
 
-/// The odds ratio of the probabilities `p1` and `p0`, `None` when an odds or
+/// The odds ratio $\frac{p_1 / (1 - p_1)}{p_0 / (1 - p_0)}$ of the probabilities `p1` and
+/// `p0`, `None` when an odds or
 /// the ratio is undefined.
 fn odds_ratio(p1: f64, p0: f64) -> Option<f64> {
     ratio(ratio(p1, 1.0 - p1)?, ratio(p0, 1.0 - p0)?)

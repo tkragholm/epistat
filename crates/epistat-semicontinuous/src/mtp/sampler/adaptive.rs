@@ -1,27 +1,34 @@
 //! Adaptive random-walk proposal for the fixed-effect block.
 //!
-//! The block holds `alpha`, `beta` and `log(omega_sq)`. In the marginalized model the
-//! log-scale location of the positive part is `xi = x'beta - log(p) - omega_sq / 2`
-//! (plus a `kappa` term under the log-skew-normal part), with `p` the logistic
-//! probability from `x'alpha`. The positive outcomes pin `xi` down closely, so the
-//! posterior correlates the binary and mean coefficients with each other and with
-//! `omega_sq`, and the block is updated jointly.
+//! The block holds $\alpha$, $\beta$ and $\log \omega^2$. In the marginalized model the
+//! log-scale location of the positive part is $\xi = v^\top \beta - \log p - \omega^2 / 2$
+//! (less a $\kappa$ term under the log-skew-normal part), with $p$ the logistic
+//! probability from $x^\top \alpha$. The positive outcomes pin $\xi$ down closely, so
+//! the posterior correlates the binary and mean coefficients with each other and with
+//! $\omega^2$, and the block is updated jointly.
 //!
 //! # Algorithm
 //!
-//! The proposal is `theta' = theta + lambda * L * z` with `z ~ N(0, I)` and `L` the
-//! lower Cholesky factor of a covariance `C`. `C` starts as a block-diagonal
+//! The proposal is $\theta^{\prime} = \theta + \lambda L z$ with $z \sim \mathrm{N}(0, I)$
+//! and $L$ the lower Cholesky factor of a covariance $C$. $C$ starts as a block-diagonal
 //! approximation of the posterior covariance and is replaced during burn-in by the
 //! empirical covariance of the chain in two windows, as in the adaptive Metropolis
 //! algorithm of Haario, Saksman and Tamminen (2001) with the windowed estimation of
-//! Stan. After each replacement `lambda` restarts at `2.38 / sqrt(d)` and is then
+//! Stan. After each replacement $\lambda$ restarts at $2.38 / \sqrt{d}$, with $d$ the
+//! dimension of the block, and is then
 //! tuned towards the acceptance band. Adaptation stops at the end of burn-in, so the
 //! retained draws come from a fixed Metropolis kernel.
 //!
-//! The estimate in a window of `n` draws is shrunk towards a small multiple of the
-//! diagonal of the starting covariance,
-//! `C = n / (n + 5) * S + 5 / (n + 5) * 1e-3 * diag(C0)`, which keeps `C` positive
-//! definite when the chain has visited few distinct points.
+//! The estimate in a window of $n$ draws is shrunk towards a small multiple of the
+//! diagonal of the starting covariance $C_0$,
+//!
+//! $$
+//! C = \frac{n}{n + 5} S + \frac{5}{n + 5} \cdot 10^{-3} \operatorname{diag}(C_0),
+//! $$
+//!
+//! with $S$ the window's sample covariance, divisor $n - 1$, and each diagonal entry
+//! kept at least the square of `min_draw_scale`. This keeps $C$ positive definite when
+//! the chain has visited few distinct points.
 //!
 //! # References
 //!
@@ -40,8 +47,8 @@ use super::math::{
 };
 use crate::mtp::types::MtpProposalTuning;
 
-/// Random-walk scale numerator of Roberts, Gelman and Gilks (1997): `2.38 / sqrt(d)`
-/// is optimal for a `d`-dimensional Gaussian target whose covariance the proposal
+/// Random-walk scale numerator of Roberts, Gelman and Gilks (1997): $2.38 / \sqrt{d}$
+/// is optimal for a $d$-dimensional Gaussian target whose covariance the proposal
 /// matches.
 pub(super) const RANDOM_WALK_SCALE: f64 = 2.38;
 
@@ -62,7 +69,7 @@ pub(super) struct BlockProposal {
 
 impl BlockProposal {
     /// Proposal with starting covariance `initial`, whose diagonal is floored at
-    /// `min_draw_scale^2`.
+    /// the square of `min_draw_scale`.
     pub(super) fn new(mut initial: Mat<f64>, min_draw_scale: f64) -> Self {
         let dim = initial.ncols();
         let min_variance = min_draw_scale * min_draw_scale;
@@ -102,14 +109,14 @@ impl BlockProposal {
         self.scale = adapt_scalar_scale(self.scale, acceptance, self.adaptations, tuning);
     }
 
-    /// The proposal's lower Cholesky factor and `lambda`, for checks that it is fixed.
+    /// The proposal's lower Cholesky factor and $\lambda$, for checks that it is fixed.
     #[cfg(test)]
     pub(super) fn snapshot_into(&self, out: &mut Vec<f64>) {
         out.extend(self.factor.col_iter().flat_map(|col| col.iter().copied()));
         out.push(self.scale);
     }
 
-    /// Fill `step` with `lambda * L * z`.
+    /// Fill `step` with $\lambda L z$.
     pub(super) fn draw_step_into(&self, step: &mut Vec<f64>, rng: &mut Stream) {
         let dim = self.dim();
         step.clear();

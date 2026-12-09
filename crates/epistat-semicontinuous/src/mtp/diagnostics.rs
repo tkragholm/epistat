@@ -14,7 +14,7 @@ use super::likelihood::logistic_stable;
 use super::posterior::MtpPosteriorSamples;
 use super::types::{MtpConvergenceSummary, validate_chain_count, validate_draw_dimensions};
 
-/// Lag-`k` autocorrelation for a scalar chain, `None` when the lag is not shorter than
+/// Lag-$k$ autocorrelation for a scalar chain, `None` when the lag is not shorter than
 /// the chain or the chain is constant.
 #[must_use]
 pub fn autocorrelation(series: &[f64], lag: usize) -> Option<f64> {
@@ -45,7 +45,7 @@ pub fn effective_sample_size(series: &[f64]) -> Option<f64> {
 /// This implementation:
 /// - requires at least two chains,
 /// - truncates all chains to the same minimum even draw count,
-/// - computes split-R-hat for all scalar parameters in `alpha`, `beta`, `kappa`, and `omega_sq`.
+/// - computes split-R-hat for all scalar parameters in $\alpha$, $\beta$, $\kappa$ and $\omega^2$.
 ///
 /// # Errors
 ///
@@ -54,8 +54,8 @@ pub fn convergence(chains: &[MtpPosteriorSamples]) -> Result<MtpConvergenceSumma
     summarize_multi_chain_convergence_tracking(chains, true)
 }
 
-/// [`convergence`] with a choice of whether `kappa` is a sampled
-/// parameter. A fixed `kappa` (the log-normal positive part) is left out of the maximum
+/// [`convergence`] with a choice of whether $\kappa$ is a sampled
+/// parameter. A fixed $\kappa$ (the log-normal positive part) is left out of the maximum
 /// and reported as `None`, since it is not a draw that could fail to converge.
 ///
 /// # Errors

@@ -38,8 +38,9 @@ pub(super) fn build_family_rows(
     family_rows
 }
 
-/// Fill `output` with `values + lower * (scales * z)`, where `z` is a vector of standard
-/// normal draws and `lower` is a lower-triangular factor. The proposal is symmetric in
+/// Fill `output` with $\theta + L (s \odot z)$, where $\theta$ is `values`, $L$ the
+/// lower-triangular factor `lower`, $s$ the `scales`, each kept at least
+/// `min_draw_scale`, and $z$ a vector of standard normal draws. The proposal is symmetric in
 /// `values` for a fixed `lower`.
 pub(super) fn correlated_random_walk_into(
     output: &mut Vec<f64>,
@@ -82,9 +83,10 @@ pub(super) fn should_accept(log_acceptance: f64, rng: &mut Stream) -> bool {
     log_acceptance >= 0.0 || rng.uniform().ln() < log_acceptance
 }
 
-/// Multiplier `exp(gain / sqrt(step) * (acceptance - target))` of a Robbins-Monro step
-/// on the log step size, with `target` the midpoint of the acceptance band and `step`
-/// the 1-based count of adaptations of that scale.
+/// Multiplier $\exp\left( c / \sqrt{k} \cdot (r - r^{\ast}) \right)$ of a Robbins-Monro
+/// step on the log step size, with $c$ the gain, $r$ the `acceptance`, $r^{\ast}$ the
+/// midpoint of the acceptance band and $k$ the 1-based count of adaptations of that
+/// scale.
 pub(super) fn robbins_monro_factor(acceptance: f64, step: usize, tuning: MtpProposalTuning) -> f64 {
     let target = f64::midpoint(tuning.acceptance_target_low, tuning.acceptance_target_high);
     let gain = tuning.adaptation_gain / usize_to_f64(step.max(1)).sqrt();
@@ -172,9 +174,10 @@ pub(super) fn weighted_least_squares(
     solve_linear_system(&information, &weighted_response).map_err(|_| Error::Singular)
 }
 
-/// Inverse of the Fisher information plus the prior precision `1 / prior_variance` of
+/// Inverse of the Fisher information plus the prior precision $1 / \sigma_\alpha^2$ of
 /// the binary coefficients at the baseline estimate, the starting proposal covariance of
-/// `alpha`. The prior term bounds the covariance when the information is close to
+/// $\alpha$: $(X^\top \operatorname{diag}(p_i (1 - p_i)) X + (1 / \sigma_\alpha^2 + 10^{-8}) I)^{-1}$,
+/// with the weights kept at least $10^{-8}$. The prior term bounds the covariance when the information is close to
 /// singular, as under separation.
 pub(super) fn approximate_alpha_covariance(
     input: &LongitudinalInput,
@@ -205,8 +208,10 @@ pub(super) fn approximate_alpha_covariance(
 }
 
 /// Inverse of the Fisher information from the positive outcomes at the baseline
-/// `omega_sq` plus the prior precision `1 / prior_variance` of the mean coefficients, the
-/// starting proposal covariance of `beta`.
+/// $\omega^2$ plus the prior precision $1 / \sigma_\beta^2$ of the mean coefficients, the
+/// starting proposal covariance of $\beta$:
+/// $(V_+^\top V_+ / \omega^2 + (1 / \sigma_\beta^2 + 10^{-8}) I)^{-1}$, with $V_+$ the rows
+/// of the mean design with a positive outcome and $\omega^2$ kept at least $10^{-8}$.
 pub(super) fn approximate_beta_covariance(
     input: &LongitudinalInput,
     baseline: &BaselineEstimate,

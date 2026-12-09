@@ -7,6 +7,56 @@
 //! effects of a counterfactual exposure, posterior predictive checks and split R-hat
 //! over several chains \[1, 2\].
 //!
+//! # The model
+//!
+//! For subject $i$ of family $g$ in period $t$, with $x_{it}$ the row of the logit's
+//! design and $v_{it}$ the row of the mean's, the probability of a positive outcome
+//! $p_{it}$ and the marginal mean $\nu_{it} = \mathbb{E}[y_{it}]$ are
+//!
+//! $$
+//! \begin{aligned}
+//! \operatorname{logit} p_{it} &= x_{it}^\top \alpha + b_{i1} + f_{g1}, \cr
+//! \log \nu_{it} &= v_{it}^\top \beta + b_{i2} + f_{g2},
+//! \end{aligned}
+//! $$
+//!
+//! with random intercepts $b_i = (b_{i1}, b_{i2})$. With time slopes the subject
+//! effects are $b_i = (b_{i1}, b_{i2}, b_{i3}, b_{i4})$, entering the logit as
+//! $b_{i1} + b_{i2} t$ and the log mean as $b_{i3} + b_{i4} t$. The subject effects
+//! are $b_i \sim \mathrm{N}(0, \Sigma)$, correlated across the two parts, and the
+//! optional family intercepts $f_{g1} \sim \mathrm{N}(0, \sigma_{f1}^2)$ and
+//! $f_{g2} \sim \mathrm{N}(0, \sigma_{f2}^2)$. Given $y_{it} > 0$, $\log y_{it}$ is
+//! skew-normal with location $\xi_{it}$, scale $\omega$ and shape $\kappa$ \[3\],
+//!
+//! $$
+//! f(y \mid y > 0) = \frac{2}{y \omega} \thinspace \phi(z) \thinspace \Phi(\kappa z), \qquad z = \frac{\log y - \xi_{it}}{\omega},
+//! $$
+//!
+//! and $\xi_{it}$ is the location at which the mean of the positive part is
+//! $\nu_{it} / p_{it}$, so that the mean over both parts is $\nu_{it}$:
+//!
+//! $$
+//! \xi_{it} = \log \nu_{it} - \log p_{it} - \frac{\omega^2}{2} - \log 2 - \log \Phi(\omega \delta), \qquad \delta = \frac{\kappa}{\sqrt{1 + \kappa^2}}.
+//! $$
+//!
+//! The log-normal positive part is $\kappa = 0$, where the last two terms cancel. The
+//! priors ([`MtpPriors`]) are $\alpha_j \sim \mathrm{N}(0, \sigma_\alpha^2)$,
+//! $\beta_j \sim \mathrm{N}(0, \sigma_\beta^2)$, $\kappa$ uniform on an interval,
+//! $\omega^2$ inverse gamma and $\Sigma$ inverse Wishart with a diagonal scale
+//! matrix.
+//!
+//! # Estimates
+//!
+//! The estimands are the posterior distributions of $\alpha$, log odds ratios of a
+//! positive outcome, of $\beta$, log ratios of the marginal mean $\nu_{it}$, both
+//! for a subject and family with given random effects, and of $\kappa$ and
+//! $\omega^2$. Each is summarised over the retained draws of every chain by its
+//! posterior mean, its posterior standard deviation with the number of draws as
+//! divisor, and the 2.5%, 50% and 97.5% quantiles by R's type 7 rule
+//! ([`ParameterSummary`]); the interval between the outer two is the 95% credible
+//! interval. [`counterfactual_effects_summary`] summarises the period effects
+//! of an exposure by their posterior means and the same quantiles.
+//!
 //! # Algorithm
 //!
 //! Metropolis-Hastings in blocks: the fixed effects and the scale of the positive part
@@ -21,6 +71,8 @@
 //!    for semicontinuous data. Stat Med. 2014;33:4891-903.
 //! 2. Smith VA, Neelon B, Preisser JS, Maciejewski ML. A marginalized two-part model
 //!    for longitudinal semicontinuous data. Stat Methods Med Res. 2017;26:1949-68.
+//! 3. Azzalini A. A class of distributions which includes the normal ones. Scand J
+//!    Stat. 1985;12(2):171-8.
 
 mod diagnostics;
 mod effects;
@@ -245,8 +297,8 @@ impl Fitted for MtpFit {
         Glance::new(self.n, self.n)
     }
 
-    /// The posterior summary: `parameter` (`alpha[j]`, `beta[j]`, `kappa`,
-    /// `omega_sq`), `mean`, `std_dev`, `q025`, `q50` and `q975`.
+    /// The posterior summary: `parameter` (`"alpha[j]"`, `"beta[j]"`, `"kappa"`,
+    /// `"omega_sq"`), `mean`, `std_dev`, `q025`, `q50` and `q975`.
     fn to_table(&self) -> Table<'static> {
         let rows = self.parameters();
         let column = |value: fn(&ParameterSummary) -> Option<f64>| -> Vec<Option<f64>> {

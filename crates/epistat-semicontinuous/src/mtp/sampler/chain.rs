@@ -248,11 +248,10 @@ pub(super) fn combine_posteriors(chains: &[MtpPosteriorSamples]) -> MtpPosterior
 }
 
 /// Starting proposals. The fixed-effect block starts from a block-diagonal covariance:
-/// the inverse of information plus prior precision of `alpha` and of `beta` at the
-/// baseline estimate, and the
-/// squared initial scale of `log(omega_sq)` from `tuning`. A subject's
-/// random-effect step is `2.38 / sqrt(d)` times the Cholesky factor of the current
-/// random-effects covariance, the scale that suits a conditional posterior close to
+/// the inverse of information plus prior precision of $\alpha$ and of $\beta$ at the
+/// baseline estimate, and the squared initial scale of $\log \omega^2$ from `tuning`.
+/// A subject's random-effect step is $2.38 / \sqrt{d}$ times the Cholesky factor of the
+/// current random-effects covariance, with $d$ the random effects of a subject, the scale that suits a conditional posterior close to
 /// the random-effects prior.
 pub(super) fn build_initial_proposal_scales(
     input: &LongitudinalInput,
@@ -296,7 +295,8 @@ pub(super) fn build_initial_proposal_scales(
 }
 
 /// Burn-in iterations at which the two covariance windows of the fixed-effect block
-/// start and end: `[burn_in / 4, burn_in / 2)` and `[burn_in / 2, 7 * burn_in / 8)`.
+/// start and end: $[\lfloor B/4 \rfloor, \lfloor B/2 \rfloor)$ and
+/// $[\lfloor B/2 \rfloor, B - \lfloor B/8 \rfloor)$, with $B$ the `burn_in`.
 /// The first quarter lets the chain leave its starting point, and the last eighth
 /// tunes the step size for the final covariance.
 const fn covariance_windows(burn_in: usize) -> [usize; 3] {

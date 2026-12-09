@@ -12,15 +12,15 @@ use super::{
     SamplerContext, SubjectProposalEvaluation,
 };
 
-/// `log(1 - 2 delta^2 / pi)` with `delta = kappa / sqrt(1 + kappa^2)`: the log ratio of
-/// the variance of a skew-normal with shape `kappa` to its squared scale `omega_sq`.
-/// It is 0 at `kappa = 0` and lies above `log(1 - 2 / pi)`.
+/// $\log(1 - 2 \delta^2 / \pi)$ with $\delta = \kappa / \sqrt{1 + \kappa^2}$: the log ratio
+/// of the variance of a skew-normal with shape $\kappa$ to its squared scale $\omega^2$.
+/// It is 0 at $\kappa = 0$ and lies above $\log(1 - 2 / \pi)$.
 pub(super) fn log_skew_variance_factor(kappa: f64) -> f64 {
     let delta_sq = kappa * kappa / (kappa * kappa + 1.0);
     (-2.0 * delta_sq / std::f64::consts::PI).ln_1p()
 }
 
-/// Write the fixed-effect block `(alpha, beta, log(omega_sq))` of `state` into `theta`.
+/// Write the fixed-effect block $(\alpha, \beta, \log \omega^2)$ of `state` into `theta`.
 pub(super) fn fixed_effect_block_into(theta: &mut Vec<f64>, state: &ChainState) {
     theta.clear();
     theta.extend_from_slice(&state.alpha);
@@ -28,9 +28,9 @@ pub(super) fn fixed_effect_block_into(theta: &mut Vec<f64>, state: &ChainState) 
     theta.push(state.omega_sq.ln());
 }
 
-/// Joint random-walk Metropolis update of `alpha`, `beta` and `log(omega_sq)`. The walk
-/// on `log(omega_sq)` adds the Jacobian `log(omega_sq') - log(omega_sq)` to the
-/// acceptance ratio.
+/// Joint random-walk Metropolis update of $\alpha$, $\beta$ and $\log \omega^2$. The walk
+/// on $\log \omega^2$ adds the Jacobian $\log \omega^{2\prime} - \log \omega^2$ to the
+/// log acceptance ratio.
 pub(super) fn update_fixed_effects_block(
     context: &SamplerContext<'_>,
     rng: &mut Stream,
@@ -115,17 +115,18 @@ pub(super) fn update_fixed_effects_block(
     accepted
 }
 
-/// Random-walk Metropolis update of `kappa` that holds the variance of `log(y)` given
-/// `y > 0`, `omega_sq * (1 - 2 delta^2 / pi)`, fixed and moves `omega_sq` with it.
+/// Random-walk Metropolis update of $\kappa$ that holds the variance of $\log y$ given
+/// $y > 0$, $\omega^2 (1 - 2 \delta^2 / \pi)$, fixed and moves $\omega^2$ with it.
 ///
-/// The data identify that variance well, while `kappa` is weakly identified near 0,
+/// The data identify that variance well, while $\kappa$ is weakly identified near 0,
 /// where the information matrix of the skew-normal is singular (Azzalini 1985). At a
-/// fixed variance `omega_sq` grows with `|kappa|`, so a walk in `kappa` alone at fixed
-/// `omega_sq` is held to small steps, and this walk is not. The step is a walk in the
-/// `kappa` coordinate of `(log variance, kappa)`, the variance coordinate of Azzalini's
-/// centred parameterisation, in which the target density carries the Jacobian
-/// `omega_sq`, so `log(omega_sq') - log(omega_sq)` enters the acceptance ratio. A
-/// `kappa` outside its uniform prior has zero prior density and is rejected.
+/// fixed variance $\omega^2$ grows with $\lvert \kappa \rvert$, so a walk in $\kappa$ alone
+/// at fixed $\omega^2$ is held to small steps, and this walk is not. The step is a walk
+/// in the $\kappa$ coordinate of $(\log \text{variance}, \kappa)$, the variance
+/// coordinate of Azzalini's centred parameterisation, in which the target density
+/// carries the Jacobian $\omega^2$, so $\log \omega^{2\prime} - \log \omega^2$ enters the
+/// log acceptance ratio. A $\kappa$ outside its uniform prior has zero prior density and
+/// is rejected.
 pub(super) fn update_kappa_block(
     context: &SamplerContext<'_>,
     rng: &mut Stream,

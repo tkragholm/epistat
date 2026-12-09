@@ -38,16 +38,16 @@ impl RandomEffectsStructure {
     }
 }
 
-/// Positive-part distribution for outcomes where `y > 0`.
+/// Positive-part distribution for outcomes where $y > 0$.
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum PositivePartDistribution {
-    /// Log-skew-normal positive part with skewness parameter `kappa`.
+    /// Log-skew-normal positive part with skewness parameter $\kappa$.
     #[default]
     LogSkewNormal,
-    /// Log-normal positive part (equivalent to skew-normal with fixed `kappa = 0`).
+    /// Log-normal positive part (equivalent to skew-normal with fixed $\kappa = 0$).
     LogNormal,
 }
 
@@ -125,18 +125,24 @@ pub(super) fn validate_draw_dimensions(
 
 /// Proposal-scale and adaptation controls for MTP MCMC.
 ///
-/// `alpha`, `beta` and `log(omega_sq)` are updated as one block whose proposal
-/// covariance is estimated from the chain during burn-in. `kappa` has its own random
+/// $\alpha$, $\beta$ and $\log \omega^2$ are updated as one block whose proposal
+/// covariance is estimated from the chain during burn-in. $\kappa$ has its own random
 /// walk, which holds the variance of the log positive part fixed. A subject's
 /// random-effect step is a multiple of the Cholesky factor of the current random-effects
 /// covariance.
 ///
-/// Every `adaptation_interval` burn-in iterations each step size `s` takes a
+/// Every `adaptation_interval` burn-in iterations each step size $s$ takes a
 /// Robbins-Monro step on the log scale towards the middle of the acceptance band,
-/// `log(s) += adaptation_gain / sqrt(k) * (rate - target)`, where `rate` is its
-/// acceptance rate over the interval and `k` counts its adaptations (Andrieu and Thoms
-/// 2008). The step is not capped, so the gains sum without bound and any starting scale
-/// can be corrected given enough intervals. All adaptation stops at the end of burn-in.
+///
+/// $$
+/// \log s \leftarrow \log s + \frac{c}{\sqrt{k}} (r - r^{\ast}),
+/// $$
+///
+/// where $c$ is `adaptation_gain`, $r$ the acceptance rate over the interval,
+/// $r^{\ast}$ the midpoint of the band and $k$ the count of the scale's adaptations
+/// (Andrieu and Thoms 2008); $s$ is then kept at least `min_draw_scale`. The step is
+/// not capped, so the gains sum without bound and any starting scale can be corrected
+/// given enough intervals. All adaptation stops at the end of burn-in.
 ///
 /// Andrieu, C. and Thoms, J. (2008). A tutorial on adaptive MCMC. Statistics and
 /// Computing 18(4), 343-373.
@@ -146,9 +152,9 @@ pub(super) fn validate_draw_dimensions(
 pub struct MtpProposalTuning {
     /// Minimum allowed proposal scale.
     pub min_draw_scale: f64,
-    /// Initial random-walk scale for `kappa`.
+    /// Initial random-walk scale for $\kappa$.
     pub kappa_draw_scale: f64,
-    /// Initial proposal standard deviation of `log(omega_sq)` in the fixed-effect block,
+    /// Initial proposal standard deviation of $\log \omega^2$ in the fixed-effect block,
     /// used until the block covariance is estimated from the chain.
     pub log_omega_draw_scale: f64,
     /// Adapt every `adaptation_interval` iterations during burn-in.
@@ -157,7 +163,7 @@ pub struct MtpProposalTuning {
     pub acceptance_target_low: f64,
     /// Upper end of the acceptance band; adaptation targets the band's midpoint.
     pub acceptance_target_high: f64,
-    /// Gain `c` of the Robbins-Monro step `c / sqrt(k)` on the log step size.
+    /// Gain $c$ of the Robbins-Monro step $c / \sqrt{k}$ on the log step size.
     pub adaptation_gain: f64,
     /// Initial random-walk scale for family-level random effects.
     pub family_effect_draw_scale: f64,
@@ -369,7 +375,7 @@ pub struct MtpFit {
 
 /// Component-wise acceptance rates from the MCMC sampler, over all iterations.
 ///
-/// `alpha`, `beta` and `omega_sq` are proposed together, so the three rates are equal.
+/// $\alpha$, $\beta$ and $\omega^2$ are proposed together, so the three rates are equal.
 /// A rate is `None` when its component had no proposals.
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, Default)]
@@ -382,9 +388,9 @@ pub struct MtpAcceptanceRates {
     pub random_effects: Option<f64>,
     /// Acceptance rate of the family effects.
     pub family_effects: Option<f64>,
-    /// Acceptance rate of kappa.
+    /// Acceptance rate of $\kappa$.
     pub kappa: Option<f64>,
-    /// Acceptance rate of omega squared.
+    /// Acceptance rate of $\omega^2$.
     pub omega_sq: Option<f64>,
 }
 
@@ -420,13 +426,13 @@ pub struct MtpConvergenceSummary {
     pub chain_count: usize,
     /// Draws per chain used after truncation to equal even length.
     pub draws_per_chain_used: usize,
-    /// Split-R-hat for each alpha coefficient, `None` where a half-chain is constant.
+    /// Split-R-hat for each $\alpha$ coefficient, `None` where a half-chain is constant.
     pub alpha_split_rhat: Vec<Option<f64>>,
-    /// Split-R-hat for each beta coefficient, `None` where a half-chain is constant.
+    /// Split-R-hat for each $\beta$ coefficient, `None` where a half-chain is constant.
     pub beta_split_rhat: Vec<Option<f64>>,
-    /// Split-R-hat for kappa.
+    /// Split-R-hat for $\kappa$.
     pub kappa_split_rhat: Option<f64>,
-    /// Split-R-hat for omega squared.
+    /// Split-R-hat for $\omega^2$.
     pub omega_sq_split_rhat: Option<f64>,
     /// Maximum split-R-hat across all tracked scalar parameters, `None` when any of
     /// them is undefined.

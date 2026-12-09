@@ -11,9 +11,9 @@ pub struct MtpPosteriorDraw {
     pub alpha: Vec<f64>,
     /// Coefficients of the marginal mean.
     pub beta: Vec<f64>,
-    /// The skewness of the log-skew-normal positive part, 0 for log-normal.
+    /// The skewness $\kappa$ of the log-skew-normal positive part, 0 for log-normal.
     pub kappa: f64,
-    /// The scale of the positive part on the log scale.
+    /// The squared scale $\omega^2$ of the positive part on the log scale.
     pub omega_sq: f64,
 }
 
@@ -48,13 +48,13 @@ impl MtpPosteriorSamples {
 pub struct ParameterSummary {
     /// The posterior mean.
     pub mean: Option<f64>,
-    /// The posterior standard deviation.
+    /// The posterior standard deviation, with the number of draws as divisor.
     pub std_dev: Option<f64>,
-    /// The 2.5% posterior quantile.
+    /// The 2.5% posterior quantile, by R's type 7 rule.
     pub q025: Option<f64>,
     /// The posterior median.
     pub q50: Option<f64>,
-    /// The 97.5% posterior quantile.
+    /// The 97.5% posterior quantile, by R's type 7 rule.
     pub q975: Option<f64>,
 }
 
@@ -66,9 +66,9 @@ pub struct MtpPosteriorSummary {
     pub alpha: Vec<ParameterSummary>,
     /// Summaries of the mean coefficients.
     pub beta: Vec<ParameterSummary>,
-    /// The summary of kappa, `None` when it is fixed.
+    /// The summary of $\kappa$, `None` when it is fixed.
     pub kappa: Option<ParameterSummary>,
-    /// The summary of omega squared.
+    /// The summary of $\omega^2$.
     pub omega_sq: Option<ParameterSummary>,
     /// The number of draws summarised.
     pub draw_count: usize,

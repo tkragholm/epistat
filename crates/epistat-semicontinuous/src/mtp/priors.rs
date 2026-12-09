@@ -7,25 +7,31 @@ use epistat_stats::dist::gamma::ln_gamma;
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(deny_unknown_fields))]
 pub struct MtpPriors {
-    /// CostVariance for Normal(0, variance) prior on binary coefficients.
+    /// The variance $\sigma_\alpha^2$ of the $\mathrm{N}(0, \sigma_\alpha^2)$ prior on each
+    /// binary-part coefficient.
     pub alpha_variance: f64,
-    /// CostVariance for Normal(0, variance) prior on mean coefficients.
+    /// The variance $\sigma_\beta^2$ of the $\mathrm{N}(0, \sigma_\beta^2)$ prior on each
+    /// mean coefficient.
     pub beta_variance: f64,
-    /// Lower bound for uniform prior on skewness parameter kappa.
+    /// Lower bound of the uniform prior on the skewness parameter $\kappa$.
     pub kappa_lower: f64,
-    /// Upper bound for uniform prior on skewness parameter kappa.
+    /// Upper bound of the uniform prior on the skewness parameter $\kappa$.
     pub kappa_upper: f64,
-    /// Shape parameter for inverse-gamma prior on omega squared.
+    /// Shape of the inverse-gamma prior on $\omega^2$.
     pub omega_sq_shape: f64,
-    /// Scale parameter for inverse-gamma prior on omega squared.
+    /// Scale of the inverse-gamma prior on $\omega^2$.
     pub omega_sq_scale: f64,
-    /// Degrees of freedom for inverse-Wishart random-effects covariance prior.
+    /// Degrees of freedom of the inverse-Wishart prior on the random-effects
+    /// covariance $\Sigma$, raised to $d + 1$ for $d$ random effects when smaller.
     pub random_effects_df: f64,
-    /// Diagonal scale entry for inverse-Wishart covariance prior scale matrix.
+    /// The diagonal entry of the inverse-Wishart prior's scale matrix, whose other
+    /// entries are 0.
     pub random_effects_scale_diag: f64,
-    /// CostVariance for Normal(0, variance) prior on family-level binary intercept effects.
+    /// The variance $\sigma_{f1}^2$ of the $\mathrm{N}(0, \sigma_{f1}^2)$ prior on the
+    /// family intercepts of the binary part.
     pub family_binary_variance: f64,
-    /// CostVariance for Normal(0, variance) prior on family-level mean intercept effects.
+    /// The variance $\sigma_{f2}^2$ of the $\mathrm{N}(0, \sigma_{f2}^2)$ prior on the
+    /// family intercepts of the mean.
     pub family_mean_variance: f64,
 }
 
@@ -62,7 +68,7 @@ impl MtpPriors {
     }
 }
 
-/// Log-density for `Uniform(low, high)`.
+/// The log-density of the uniform distribution on $[\text{low}, \text{high}]$.
 #[must_use]
 pub(crate) fn log_uniform_density(value: f64, low: f64, high: f64) -> f64 {
     if low.partial_cmp(&high) != Some(std::cmp::Ordering::Less) {
@@ -75,7 +81,8 @@ pub(crate) fn log_uniform_density(value: f64, low: f64, high: f64) -> f64 {
     }
 }
 
-/// Log-density for an inverse-gamma distribution.
+/// The log-density of the inverse-gamma distribution with shape $a$ and scale $b$,
+/// $a \log b - \log \Gamma(a) - (a + 1) \log x - b / x$.
 #[must_use]
 pub(crate) fn log_inverse_gamma_density(value: f64, shape: f64, scale: f64) -> f64 {
     if !(value > 0.0 && shape > 0.0 && scale > 0.0) {
@@ -85,7 +92,7 @@ pub(crate) fn log_inverse_gamma_density(value: f64, shape: f64, scale: f64) -> f
     (shape * scale.ln() + (-ln_gamma(shape))) - ((shape + 1.0) * value.ln() + (scale / value))
 }
 
-/// Log-density for `Normal(0, variance)`.
+/// The log-density of $\mathrm{N}(0, \sigma^2)$, with $\sigma^2$ the `variance`.
 #[must_use]
 pub(crate) fn log_zero_mean_normal_density(value: f64, variance: f64) -> f64 {
     if variance <= 0.0 {

@@ -111,14 +111,14 @@ struct ChainState {
 
 #[derive(Debug, Clone)]
 struct ProposalScales {
-    /// Joint proposal for `alpha`, `beta` and `log(omega_sq)`.
+    /// Joint proposal for $\alpha$, $\beta$ and $\log \omega^2$.
     fixed_effects: adaptive::BlockProposal,
     /// Per-dimension multipliers of the Cholesky factor of the current random-effects
     /// covariance.
     random_effects: Vec<f64>,
     family_effects: [f64; 2],
     kappa: f64,
-    /// Adaptations of the random-effect, family-effect and `kappa` scales so far.
+    /// Adaptations of the random-effect, family-effect and $\kappa$ scales so far.
     adaptations: usize,
 }
 
@@ -362,7 +362,7 @@ struct AcceptanceCounts {
 }
 
 impl AcceptanceCounts {
-    /// Record one joint update of `alpha`, `beta` and `omega_sq`.
+    /// Record one joint update of $\alpha$, $\beta$ and $\omega^2$.
     fn record_fixed_effects(&mut self, accepted: bool) {
         let accepted = usize::from(accepted);
         self.proposed_alpha += 1;

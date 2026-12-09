@@ -22,7 +22,7 @@ pub(crate) fn clamp_probability(probability: f64) -> f64 {
     probability.clamp(EPS_PROBABILITY, 1.0 - EPS_PROBABILITY)
 }
 
-/// Stable `log(1 - p)` with clipping.
+/// Stable $\log(1 - p)$ with $p$ kept in $[10^{-12}, 1 - 10^{-12}]$.
 #[must_use]
 pub(crate) fn log_one_minus_probability(probability: f64) -> f64 {
     let p = clamp_probability(probability);
@@ -35,20 +35,24 @@ pub(crate) fn log_standard_normal_pdf(value: f64) -> f64 {
     -0.5 * (value * value + std::f64::consts::TAU.ln())
 }
 
-/// `ln P(Z <= value)` for a standard normal `Z`, finite far below the point
-/// where the distribution function underflows.
+/// $\log \Pr(Z \le z)$ at $z$, the `value`, for a standard normal $Z$, finite far below
+/// the point where the distribution function underflows.
 #[must_use]
 pub(crate) fn log_standard_normal_cdf(value: f64) -> f64 {
     normal::log_cdf(value)
 }
 
-/// Zero branch log-likelihood for `y == 0`.
+/// Zero branch log-likelihood for $y = 0$, $\log(1 - p)$.
 #[must_use]
 pub(crate) fn zero_branch_log_likelihood(prob_positive: f64) -> f64 {
     log_one_minus_probability(prob_positive)
 }
 
-/// Positive branch log-likelihood for `y > 0`.
+/// Positive branch log-likelihood for $y > 0$ under a log-skew-normal positive part,
+///
+/// $$
+/// \log p + \log 2 - \log y - \log \omega + \log \phi(z) + \log \Phi(\kappa z), \qquad z = (\log y - \xi) / \omega.
+/// $$
 #[must_use]
 pub(crate) fn positive_branch_log_likelihood(
     outcome: f64,
@@ -69,7 +73,8 @@ pub(crate) fn positive_branch_log_likelihood(
         + log_standard_normal_cdf(kappa * z)
 }
 
-/// Positive-branch log-likelihood for `y > 0` under a log-normal positive part.
+/// Positive-branch log-likelihood for $y > 0$ under a log-normal positive part,
+/// $\log p - \log y - \log \omega + \log \phi(z)$ with $z = (\log y - \xi) / \omega$.
 #[must_use]
 pub(crate) fn positive_branch_log_likelihood_lognormal(
     outcome: f64,
