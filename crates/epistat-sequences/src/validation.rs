@@ -16,37 +16,60 @@
 //!
 //! # Algorithm
 //!
-//! Partition agreement. With a contingency table of weights `n_ab` between the
-//! labels `a` of the first partition and `b` of the second, row totals `n_a.`,
-//! column totals `n_.b` and total `n`, and `P(x) = x (x - 1) / 2` extended to
-//! real `x`, the weighted adjusted Rand index \[1\] is
+//! Partition agreement. With a contingency table of weights $n_{ab}$ between
+//! the labels $a$ of the first partition and $b$ of the second, row totals
+//! $n_{a+}$, column totals $n_{+b}$ and total $n$, and $P(x) = x (x - 1) / 2$
+//! extended to real $x$, the weighted adjusted Rand index \[1\] is
 //!
-//! ```text
-//! index    = sum_ab P(n_ab)
-//! expected = sum_a P(n_a.) * sum_b P(n_.b) / P(n)
-//! ceiling  = (sum_a P(n_a.) + sum_b P(n_.b)) / 2
-//! ARI      = (index - expected) / (ceiling - expected)
-//! ```
+//! $$
+//! \text{ARI} = \frac{I - E}{M - E}, \qquad
+//! I = \sum_{a,b} P(n_{ab}), \qquad
+//! E = \frac{\sum_a P(n_{a+}) \sum_b P(n_{+b})}{P(n)}, \qquad
+//! M = \frac{1}{2} \Bigl( \sum_a P(n_{a+}) + \sum_b P(n_{+b}) \Bigr),
+//! $$
+//!
+//! with $E = 0$ when $P(n) = 0$.
 //!
 //! The share agreeing matches types greedily: the cells of the table are taken
 //! heaviest first, ties by the pair of labels, and a cell is kept when neither
 //! of its labels is matched yet. The share is the weight of the kept cells over
-//! `n`.
+//! $n$.
 //!
-//! Transition costs for dynamic Hamming distance \[2\]. With `p_s(a, b)` the
-//! weighted rate of moving from `a` to `b` between positions `s` and `s + 1`,
-//! zero where `a` is never left, the cost of the pair `a != b` at position `t`
-//! is `2` minus the mean, over the steps into and out of the position, of
-//! `p_s(a, b) + p_s(b, a)`. Position 0 has only the step out of it, and the
-//! last position only the step into it. The pooled substitution costs for
-//! optimal matching are `2 - (p(a, b) + p(b, a))` with rates pooled over every
-//! step, as in the `TRATE` option of TraMineR \[3\]. The indel cost is half the
-//! largest off-diagonal substitution cost, or 1 when there is none.
+//! Transition costs for dynamic Hamming distance \[2\]. Let $n_s(a, b)$ be the
+//! weight of the sequences in state $a$ at position $s$ and in state $b$ at
+//! position $s + 1$, and
+//!
+//! $$
+//! p_s(a, b) = \frac{n_s(a, b)}{\sum_{b^{\prime}} n_s(a, b^{\prime})}
+//! $$
+//!
+//! the weighted rate of moving from $a$ to $b$, staying in $a$ included, and
+//! zero where no weight is in $a$ at position $s$. For sequences of length $T$
+//! the cost of a pair $a \ne b$ at position $t$ is
+//!
+//! $$
+//! c_t(a, b) = 2 - \frac{1}{\lvert S_t \rvert} \sum_{s \in S_t} \bigl( p_s(a, b) + p_s(b, a) \bigr),
+//! \qquad S_t = \lbrace t - 1, t \rbrace \cap \lbrace 0, \dots, T - 2 \rbrace,
+//! $$
+//!
+//! the mean over the steps into and out of the position, and $c_t(a, a) = 0$.
+//! Position 0 has only the step out of it, the last position only the step
+//! into it, and with $T = 1$, where $S_t$ is empty, every $c_t(a, b)$ is 2.
+//! The pooled substitution costs for optimal matching are
+//!
+//! $$
+//! s(a, b) = 2 - p(a, b) - p(b, a), \qquad a \ne b,
+//! $$
+//!
+//! with the rates $p$ pooled over every step of every sequence, as in the
+//! `TRATE` option of TraMineR \[3\]. The indel cost is
+//! $g = \max_{a \ne b} s(a, b) / 2$, or 1 when the alphabet has a single
+//! state.
 //!
 //! Each replicate is independent, and the position-wise replicates run in
 //! parallel. Optimal-matching replicates run one at a time, because each holds
 //! a quadratic triangle and its construction and the fit over it are already
-//! parallel. Replicate `r` draws and seeds its fit with
+//! parallel. Replicate $r$ draws and seeds its fit with
 //! [`replicate_seed`]`(seed, r)` of its root seed, so the result does not
 //! depend on the thread count.
 //!
@@ -60,11 +83,11 @@
 //!
 //! # Edge cases
 //!
-//! - Empty input, or a total weight that is not positive, gives NaN for both
-//!   agreement measures. The ARI is also NaN when the ceiling equals the
-//!   expected value, as when both partitions are a single cluster.
-//! - A null with fewer than `k` distinct sequences, or a refit with fewer than
-//!   `k` sequences of positive weight, gives `None` for that replicate. So does
+//! - Empty input, or a total weight that is not positive, gives `None` for
+//!   both agreement measures. The ARI is also `None` when $M = E$, as when
+//!   both partitions are a single cluster.
+//! - A null with fewer than $k$ distinct sequences, or a refit with fewer than
+//!   $k$ sequences of positive weight, gives `None` for that replicate. So does
 //!   a null whose fit has no silhouette, with fewer than two types.
 //! - Negative and NaN weights are refused, as are weights, symbols and cost
 //!   tables that do not match the panel.
@@ -202,7 +225,7 @@ epistat_core::spec! {
     /// The functions of this module fit once per null replicate or per refit,
     /// and each fit draws its restart seeds with
     /// [`Restarts::from_seed`]`(seed, restarts)` from its own seed:
-    /// [`replicate_seed`]`(bootstrap.seed, r)` for null replicate `r` of
+    /// [`replicate_seed`]`(bootstrap.seed, r)` for null replicate $r$ of
     /// [`null_silhouettes`], which is also the seed of that replicate's null
     /// draw, and `seed` itself for every refit of [`refit_agreements`] and for
     /// [`fit_typology`]. A caller that needs other restart seeds calls
@@ -298,7 +321,7 @@ impl<K: std::hash::Hash + Eq + Copy> Ordered<K> {
     }
 }
 
-/// `x (x - 1) / 2`, the pair count of `x` items extended to real `x`.
+/// $x (x - 1) / 2$, the pair count of $x$ items extended to real $x$.
 fn pairs(value: f64) -> f64 {
     value * (value - 1.0) / 2.0
 }
@@ -941,21 +964,21 @@ fn restricted(distance: &Distance, length: usize, alphabet: usize, kept: &[u8]) 
 
 /// The silhouettes of k-medoids fits to `bootstrap.replicates` null datasets.
 ///
-/// Replicate `r` draws null sequences from `panel` and `weights` under `model`
+/// Replicate $r$ draws null sequences from `panel` and `weights` under `model`
 /// (see [`nulls::null_sequences`]) with seed
 /// [`replicate_seed`]`(bootstrap.seed, r)`, collapses them to
 /// distinct sequences with summed weights, derives the distance's costs from
 /// them or keeps the given costs of the states the null holds, and fits
 /// `settings.k` types with the same seed. Returns one entry per
 /// replicate, in order: its silhouette, or `None` when the null had fewer than
-/// k distinct sequences.
+/// $k$ distinct sequences.
 ///
 /// # Errors
 ///
 /// [`Error::Input`] when the weights do not match the panel, a weight is
 /// negative or NaN, there is no positive weight, or given costs do not fit the
 /// set; [`Error::CostsOnSet`] when the set carries a cost table;
-/// [`Error::Types`] when `k` is zero and [`Error::NoRestarts`] when
+/// [`Error::Types`] when $k$ is zero and [`Error::NoRestarts`] when
 /// `settings.restarts` is.
 pub fn null_silhouettes(
     panel: &SequenceSet<'_>,
@@ -1003,13 +1026,13 @@ pub struct NullSummary {
     pub replicates: usize,
     /// Their mean, [`None`] without a replicate.
     pub mean: Option<f64>,
-    /// Their standard deviation with divisor `n - 1`, [`None`] with fewer
+    /// Their standard deviation with divisor $n - 1$, [`None`] with fewer
     /// than two replicates.
     pub sd: Option<f64>,
     /// The largest, [`None`] without a replicate.
     pub max: Option<f64>,
-    /// `(1 + c) / (1 + n)`, with `c` the replicates at or above the observed
-    /// silhouette and `n` the replicates; [`None`] without a replicate or an
+    /// $(1 + c) / (1 + n)$, with $c$ the replicates at or above the observed
+    /// silhouette and $n$ the replicates; [`None`] without a replicate or an
     /// observed silhouette.
     pub p_value: Option<f64>,
     /// Whether the observed silhouette is above every replicate; [`None`]
@@ -1022,13 +1045,14 @@ pub struct NullSummary {
 ///
 /// # Algorithm
 ///
-/// With the `n` silhouettes `s_r` that are defined,
+/// With the $n$ silhouettes $s_r$ that are defined and the observed
+/// silhouette $s_{\text{obs}}$,
 ///
-/// ```text
-/// mean = sum_r s_r / n
-/// sd   = sqrt( sum_r (s_r - mean)^2 / (n - 1) )
-/// p    = (1 + #{r : s_r >= observed}) / (1 + n)
-/// ```
+/// $$
+/// \bar s = \frac{1}{n} \sum_r s_r, \qquad
+/// \mathrm{sd} = \sqrt{\frac{1}{n - 1} \sum_r (s_r - \bar s)^2}, \qquad
+/// p = \frac{1 + \sum_r \mathbf{1}(s_r \ge s_{\text{obs}})}{1 + n}.
+/// $$
 ///
 /// The p-value counts the observed fit as one more draw from the null, so it
 /// is never 0, as for a Monte Carlo test \[1\]. Both sums are
@@ -1087,7 +1111,7 @@ pub struct RefitWeights<'a> {
 /// Agreement of refits under replicate weights with a reference partition.
 ///
 /// `weights.replicates` holds one weight per sequence of `panel` for each
-/// replicate, replicate by replicate. Each replicate with at least `k`
+/// replicate, replicate by replicate. Each replicate with at least $k$
 /// sequences of positive weight derives its costs from its weights, or takes
 /// the given costs, refits
 /// with `seed` in the order heaviest first, ties by the sequence, and is
@@ -1102,7 +1126,7 @@ pub struct RefitWeights<'a> {
 /// not match the panel, or a weight or replicate weight is negative or not
 /// finite, or given costs do not fit the set; [`Error::CostsOnSet`] when the
 /// set carries a cost table; [`Error::Ragged`] when the replicate weights do
-/// not divide into replicates of one weight per sequence; [`Error::Types`] when `k` is zero or
+/// not divide into replicates of one weight per sequence; [`Error::Types`] when $k$ is zero or
 /// more than the sequences and [`Error::NoRestarts`] without a restart.
 pub fn refit_agreements(
     panel: &SequenceSet<'_>,
