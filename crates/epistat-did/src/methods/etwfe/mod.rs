@@ -194,11 +194,10 @@ pub enum EtwfeFamily {
 
 /// The controls of the regression.
 #[non_exhaustive]
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EtwfeControl {
     /// The untreated rows of every cohort (`cgroup = "notyet"`), `etwfe`'s
     /// default.
-    #[default]
     NotYetTreated,
     /// The never treated only (`cgroup = "never"`).
     NeverTreated,
@@ -258,11 +257,14 @@ pub struct EtwfeOptions {
     pub level: Level,
 }
 
-impl Default for EtwfeOptions {
-    fn default() -> Self {
+impl EtwfeOptions {
+    /// The options with the comparison group `control`, which defines the
+    /// estimate and so has no default, and `etwfe`'s defaults otherwise.
+    #[must_use]
+    pub fn new(control: EtwfeControl) -> Self {
         Self {
             family: EtwfeFamily::Gaussian,
-            control: EtwfeControl::NotYetTreated,
+            control,
             effects: EtwfeEffects::Cohort,
             vcov: EtwfeVcov::Iid,
             ssc: Ssc::new(),

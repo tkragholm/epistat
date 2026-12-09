@@ -323,8 +323,8 @@ epistat_core::spec! {
             /// The covariates of that logistic regression.
             overlap_design / get_overlap_design: OverlapDesign = OverlapDesign::Full, r _;
             /// The nuisance models of the two-period estimators, with what
-            /// their propensity fits accept; see
-            /// [`nuisance_policy`](Self::nuisance_policy).
+            /// their propensity fits accept. Setting them sets that policy
+            /// too, so [`nuisance_policy`](Self::nuisance_policy) comes after.
             nuisance / get_nuisance: NuisanceOptions = NuisanceOptions::default(), r _;
             /// The confidence level of the cells' intervals, `1 - alp`.
             level / get_level: Level = Level::P95, r "alp";

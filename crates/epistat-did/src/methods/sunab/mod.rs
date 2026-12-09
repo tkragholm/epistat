@@ -102,11 +102,10 @@ use epistat_stats::sum::compensated;
 
 /// The cohorts that serve as controls besides the never treated.
 #[non_exhaustive]
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SunabControl {
     /// The never treated and the cohorts without a row from their first
     /// treated period on, as `sunab` by default.
-    #[default]
     NeverTreated,
     /// These cohorts as well, with all their rows (`ref.c`).
     Cohorts(Vec<i64>),
@@ -173,10 +172,14 @@ pub struct SunabOptions {
     pub level: Level,
 }
 
-impl Default for SunabOptions {
-    fn default() -> Self {
+impl SunabOptions {
+    /// The options with the comparison group `control`, which defines the
+    /// estimate and so has no default, and `fixest::sunab`'s defaults
+    /// otherwise.
+    #[must_use]
+    pub fn new(control: SunabControl) -> Self {
         Self {
-            control: SunabControl::NeverTreated,
+            control,
             references: vec![SunabReference::Period(-1)],
             bins: SunabBins::None,
             absorb: Absorb::new(),
