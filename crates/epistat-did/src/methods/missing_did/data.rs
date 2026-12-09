@@ -46,7 +46,7 @@ use crate::error::Error;
 ///         ..NuisanceModels::default()
 ///     })
 ///     .fit_data(&data)?;
-/// assert!(fit.estimate.estimate > 1.0);
+/// assert!(fit.effect().estimate > 1.0);
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[derive(Debug, Clone)]

@@ -296,7 +296,7 @@ impl ContDid {
     /// let fit = ContDid::new()
     ///     .basis(BasisSpec::Polynomial { degree: 1, constant: true })
     ///     .fit_data(&data)?;
-    /// assert!((fit.estimate.estimate - 5.0).abs() < 1e-9);
+    /// assert!((fit.effect().estimate - 5.0).abs() < 1e-9);
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     ///

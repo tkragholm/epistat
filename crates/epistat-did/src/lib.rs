@@ -309,7 +309,7 @@ pub use methods::triple_did::TripleDid;
 pub use methods::twfe;
 pub use methods::twfe::{Twfe, TwfeFit, TwfeForm, TwfeTerm};
 pub use methods::two_period;
-pub use methods::two_period::TwoPeriod;
+pub use methods::two_period::{TwoByTwo, TwoPeriod};
 pub use methods::two_stage;
 pub use methods::two_stage::{TwoStage, TwoStageFit, TwoStageForm, TwoStageTerm};
 
@@ -370,14 +370,14 @@ pub use epistat_stats::Error as StatsError;
 pub mod prelude {
     pub use crate::CrossFitting;
     pub use crate::att_gt::{
-        self, Aggregation, AggteBand, AggteType, AttGt, BasePeriod, CellEstimator, CellWeights,
-        Comparison, PoorOverlap, SmallNeverTreated,
+        self, Aggregation, AggteBand, AggteType, AttGt, AttGtFit, BasePeriod, CellEstimator,
+        CellWeights, Comparison, PoorOverlap, PretrendWald, SmallNeverTreated, UnbalancedPanel,
     };
     pub use crate::continuous::ContDid;
     pub use crate::did_cc::{DidCc, DidCcTest};
     pub use crate::triple_did::TripleDid;
     pub use crate::two_period::{
-        NuisanceOptions, RepeatedCrossSection, TwoPeriod, TwoPeriodEstimator,
+        NuisanceOptions, RepeatedCrossSection, TwoByTwo, TwoPeriod, TwoPeriodEstimator,
     };
     pub use crate::{
         Bacon, Dcdh, Etwfe, Imputation, MissingDid, Sunab, SynthDid, Twfe, TwfeForm, TwoStage,

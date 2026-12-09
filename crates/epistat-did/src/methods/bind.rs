@@ -126,6 +126,7 @@ recorded!(
     crate::methods::triple_did::TripleDidFit,
     crate::methods::twfe::TwfeFit,
     crate::methods::two_period::TwoPeriodFit,
+    crate::methods::two_period::TwoByTwoFit,
     crate::methods::two_stage::TwoStageFit,
 );
 

@@ -6,6 +6,8 @@ Every specification reads a `Table` through named roles, `fit(&data)`, and keeps
 
 - `AttGt`, `TwoPeriod`, `Sunab`, `Etwfe`, `Imputation`, `TwoStage`, `Dcdh`, `TripleDid`, `SynthDid`, `ContDid`, `DidCc`, `MissingDid`, `Twfe` and `Bacon` read panels by `id` and `period` roles.
 - A failed group-time cell is an error unless the specification accepts it.
+- `TwoByTwo` reads the canonical 2x2 difference in means from a table, and `TwoPeriod::nuisance_fit` the panel's nuisance models, propensity scores among them.
+- `AttGtFit::pretest` returns a `PretrendWald` that holds a core `Test`; `AttGtFit`, `PretrendWald` and `UnbalancedPanel` are in the prelude.
 - `Folds` is `CrossFitting` and the imputation estimator's `Pretrends` is `PretrendPeriods`, so neither shares a name with another crate's type.
 
 ## [0.1.0] - unreleased

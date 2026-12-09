@@ -67,7 +67,7 @@ use crate::methods::sunab::SunabFit;
 use crate::methods::synthdid::{StaggeredSynthDidFit, SynthDidFit};
 use crate::methods::triple_did::TripleDidFit;
 use crate::methods::twfe::TwfeFit;
-use crate::methods::two_period::TwoPeriodFit;
+use crate::methods::two_period::{TwoByTwoFit, TwoPeriodFit};
 use crate::methods::two_stage::TwoStageFit;
 
 fn value(estimate: Option<&epistat_core::Estimate>) -> Option<f64> {
@@ -831,6 +831,12 @@ att_fit!(
     "att",
     "Two-period difference-in-differences",
     |fit| fit.n_treated() + fit.n_control()
+);
+att_fit!(
+    TwoByTwoFit,
+    "att",
+    "Two-by-two difference in means",
+    |fit| fit.n()
 );
 att_fit!(
     TripleDidFit,

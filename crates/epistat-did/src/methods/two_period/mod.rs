@@ -100,6 +100,9 @@
 
 pub(crate) mod data;
 pub(crate) mod nuisance;
+mod two_by_two;
+
+pub use two_by_two::{TwoByTwo, TwoByTwoFit};
 
 pub(crate) use data::{Design, TwoPeriodData};
 
@@ -144,6 +147,36 @@ pub enum TwoPeriodEstimator {
     InverseProbabilityWeighting,
     /// Outcome regression, `reg_did_panel` and `reg_did_rc`.
     OutcomeRegression,
+}
+
+/// Calls `f` with the [`TwoPeriodData`] of a bound sample.
+fn with_data<R>(
+    bound: &BoundTwoPeriods,
+    f: impl FnOnce(&TwoPeriodData<'_>) -> R,
+) -> Result<R, Error> {
+    let treated = bound.treated();
+    let changes;
+    let outcome: Vec<f64>;
+    let mut builder = match &bound.post {
+        None => {
+            changes = bound.changes();
+            TwoPeriodData::panel(&treated, &changes)
+        }
+        Some(post) => {
+            outcome = bound.pre.iter().map(|y| y.unwrap_or(f64::NAN)).collect();
+            TwoPeriodData::repeated_cross_section(&treated, post, &outcome)
+        }
+    };
+    if let Some(weights) = &bound.weights {
+        builder = builder.weights(CaseWeights::new(weights).map_err(Error::from)?);
+    }
+    if let Some(x) = &bound.covariates {
+        builder = builder.covariates(x.as_ref());
+    }
+    if let Some(clusters) = &bound.clusters {
+        builder = builder.cluster(clusters);
+    }
+    Ok(f(&builder.build()?))
 }
 
 /// The default treatment of extreme propensity scores: truncation at
@@ -476,7 +509,7 @@ impl TwoPeriod {
     ///     .outcome("y")
     ///     .fit(&table)?;
     /// // The default ridge of 1e-8 moves it by about 5e-9.
-    /// assert!((fit.estimate.estimate - 1.85).abs() < 1e-6);
+    /// assert!((fit.effect().estimate - 1.85).abs() < 1e-6);
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     ///
@@ -498,29 +531,27 @@ impl TwoPeriod {
         &self,
         bound: &BoundTwoPeriods,
     ) -> Result<TwoPeriodFit, FitError<TwoPeriodFit, Error>> {
-        let treated = bound.treated();
-        let changes;
-        let outcome: Vec<f64>;
-        let mut builder = match &bound.post {
-            None => {
-                changes = bound.changes();
-                TwoPeriodData::panel(&treated, &changes)
-            }
-            Some(post) => {
-                outcome = bound.pre.iter().map(|y| y.unwrap_or(f64::NAN)).collect();
-                TwoPeriodData::repeated_cross_section(&treated, post, &outcome)
-            }
-        };
-        if let Some(weights) = &bound.weights {
-            builder = builder.weights(CaseWeights::new(weights).map_err(Error::from)?);
-        }
-        if let Some(x) = &bound.covariates {
-            builder = builder.covariates(x.as_ref());
-        }
-        if let Some(clusters) = &bound.clusters {
-            builder = builder.cluster(clusters);
-        }
-        self.fit_data(&builder.build()?)
+        with_data(bound, |data| self.fit_data(data))?
+    }
+
+    /// The panel's two nuisance models of the columns of `table` that the
+    /// roles name, fitted as the doubly robust estimators fit them: the
+    /// propensity score of every unit and the outcome regression among the
+    /// comparators, with the [`nuisance`](Self::nuisance) options and the
+    /// [`nuisance_policy`](Self::nuisance_policy). The table is read as
+    /// [`fit`](Self::fit) reads it; [`engine::nuisance`](crate::engine::nuisance)
+    /// has the same fit on a [`TwoPeriodData`].
+    ///
+    /// # Errors
+    ///
+    /// As [`fit`](Self::fit) for the roles and columns, [`Error::Unsupported`]
+    /// for a repeated cross-section, and otherwise as
+    /// [`engine::nuisance::fit`](crate::engine::nuisance::fit).
+    pub fn nuisance_fit(&self, table: &Table<'_>) -> Result<nuisance::NuisanceFit, Error> {
+        let bound = BoundTwoPeriods::read(&self.roles()?, table)?;
+        with_data(&bound, |data| {
+            nuisance::fit(data, &self.nuisance, self.nuisance_policy)
+        })?
     }
 
     /// The two-period ATT of `data`; the roles are not read.

@@ -57,7 +57,7 @@ pub enum Design<'a> {
 ///     .covariates(MatRef::from_column_major_slice(&age, 7, 1))
 ///     .build()?;
 /// let fit = TwoPeriod::new().fit_data(&data)?;
-/// assert!(fit.estimate.estimate > 1.5);
+/// assert!(fit.effect().estimate > 1.5);
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[derive(Clone, Copy, Debug)]
