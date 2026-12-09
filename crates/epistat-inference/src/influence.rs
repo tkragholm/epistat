@@ -1,9 +1,9 @@
 //! Variances of an estimator from its influence function.
 //!
-//! An estimator `theta_hat` is asymptotically linear when
-//! `theta_hat - theta = sum(psi_i) / n` plus a negligible remainder, where
-//! `psi_i` is the influence function of unit `i` \[1\]. Its variance is then
-//! estimated from the sample values of `psi_i`. [`Influence`] holds those
+//! An estimator $\hat\theta$ is asymptotically linear when
+//! $\hat\theta - \theta = \sum_i \psi_i / n$ plus a negligible remainder, where
+//! $\psi_i$ is the influence function of unit $i$ \[1\]. Its variance is then
+//! estimated from the sample values of $\psi_i$. [`Influence`] holds those
 //! values, for one estimate or several, with the unit code of each row and
 //! the cluster rule its estimator reports standard errors under. For the
 //! common case of one estimate, [`se`] and [`se_clustered`] give its standard
@@ -14,15 +14,16 @@
 //! Every epistat estimator gives its influence function on this one scale,
 //! per unit, with
 //!
-//! ```text
-//! theta_hat - theta ~ sum_i psi_i / n,       var(theta_hat) ~ sum_i psi_i^2 / n^2
-//! ```
+//! $$
+//! \hat\theta - \theta \approx \frac{1}{n} \sum_{i=1}^{n} \psi_i, \qquad
+//! \operatorname{Var}(\hat\theta) \approx \frac{1}{n^2} \sum_{i=1}^{n} \psi_i^2.
+//! $$
 //!
-//! Some references report the dfbeta scale instead, `D_i = psi_i / n`, whose
+//! Some references report the dfbeta scale instead, $D_i = \psi_i / n$, whose
 //! squares sum to the variance (R's `survival` and `riskRegression` among
-//! them). Values on the wrong scale give a variance off by a factor of `n^2`,
+//! them). Values on the wrong scale give a variance off by a factor of $n^2$,
 //! so [`Influence::from_values`] takes the scale as a required
-//! [`InfluenceScale`] and multiplies dfbeta values by `n`:
+//! [`InfluenceScale`] and multiplies dfbeta values by $n$:
 //!
 //! ```
 //! use epistat_core::Level;
@@ -51,28 +52,25 @@
 //!
 //! # Method
 //!
-//! [`Influence::variance`] sums the values within each of `G` clusters and
-//! centres the sums. With `S_ga` the sum of column `a` over the `n_g` units
-//! of cluster `g` and `psi_bar_a` the mean of column `a` over all `n` units,
-//! entry `(a, b)` of the covariance is
+//! [`Influence::variance`] sums the values within each of $G$ clusters and
+//! centres the sums. With $S_{ga}$ the sum of column $a$ over the $n_g$ units
+//! of cluster $g$ and $\bar\psi_a$ the mean of column $a$ over all $n$ units,
+//! entry $(a, b)$ of the covariance is
 //!
-//! ```text
-//! d_ga   = S_ga - n_g psi_bar_a
-//! V_ab   = c sum_g d_ga d_gb / n^2
-//! ```
+//! $$
+//! d_{ga} = S_{ga} - n_g \bar\psi_a, \qquad
+//! V_{ab} = \frac{c}{n^2} \sum_{g=1}^{G} d_{ga} d_{gb},
+//! $$
 //!
 //! the cluster-robust variance of \[2\] and \[3\]. Without clusters every unit
 //! is its own cluster, so the clustered and the unclustered variance agree
-//! when the clusters are singletons. The factor `c` is the [`ClusterRule`]:
+//! when the clusters are singletons. The factor $c$ is the [`ClusterRule`]:
+//! $c = G / (G - 1)$ for `SmallSample` and $c = 1$ for `NoSmallSample`.
 //!
-//! ```text
-//! SmallSample     c = G / (G - 1)
-//! NoSmallSample   c = 1
-//! ```
-//!
-//! With singleton clusters, `SmallSample` gives `sd(psi)^2 / n` with the
-//! `n - 1` divisor, as R's `tmle` package reports, and `NoSmallSample` gives
-//! the `n` divisor, as R's `did`, `survival`'s robust variances and
+//! With singleton clusters, `SmallSample` gives $s_\psi^2 / n$, $s_\psi^2$ the
+//! sample variance of the $\psi_i$ with the
+//! $n - 1$ divisor, as R's `tmle` package reports, and `NoSmallSample` gives
+//! the $n$ divisor, as R's `did`, `survival`'s robust variances and
 //! `riskRegression::ate` do. An influence function evaluated at the estimate
 //! has mean zero, so centring changes nothing there but the rounding.
 //!
@@ -81,19 +79,20 @@
 //! Units can be dependent in more than one way, as pupils are within schools
 //! and within neighbourhoods. [`Influence::variance_multiway`] allows any two
 //! units that share a cluster in at least one of the clusterings to be
-//! dependent \[4\]. With `V_c` the covariance above clustered by the
-//! intersection of the clusterings in `c`,
+//! dependent \[4\]. With $V_C$ the covariance above clustered by the
+//! intersection of the clusterings in $C$,
 //!
-//! ```text
-//! V = sum_c (-1)^(|c| + 1) V_c,       c over the non-empty sets of clusterings
-//! ```
+//! $$
+//! V = \sum_{C} (-1)^{\lvert C \rvert + 1} V_C,
+//! $$
 //!
-//! so two clusterings give `V_1 + V_2 - V_12`: a pair of units that shares
+//! with $C$ over the non-empty sets of clusterings,
+//! so two clusterings give $V_1 + V_2 - V_{12}$: a pair of units that shares
 //! both clusters is in the first two terms and is taken out once. Each term
 //! has the factor of its own number of clusters, as in R's
 //! `sandwich::vcovCL` \[5\].
 //!
-//! The terms are subtracted, so `V` need not be positive semidefinite, and a
+//! The terms are subtracted, so $V$ need not be positive semidefinite, and a
 //! variance can be negative when the clusters are few or the dependence within
 //! them is negative. It is reported as computed, and
 //! [`Covariance::standard_errors`] has no standard error for it.
@@ -101,8 +100,8 @@
 //! # Combinations
 //!
 //! [`Influence::combine`] forms the influence function of a linear
-//! combination of the estimates, `psi_i = sum_j w_j psi_ij`, the influence
-//! function of `sum_j w_j theta_j`.
+//! combination of the estimates, $\psi_i = \sum_j w_j \psi_{ij}$, the influence
+//! function of $\sum_j w_j \theta_j$.
 //!
 //! # Keys
 //!
@@ -120,7 +119,7 @@
 //!
 //! Cluster sums are formed in row order and added in cluster order, which is
 //! increasing cluster code for clusters from [`Clusters::from_codes`],
-//! [`Clusters::per_unit`] and [`Clusters::per_row`]. The covariance computes the variance of column `a`
+//! [`Clusters::per_unit`] and [`Clusters::per_row`]. The covariance computes the variance of column $a$
 //! with the same sums and the same products in the same order, so its diagonal
 //! entry equals the variance of that column alone to the bit. Nothing depends
 //! on the number of threads.
@@ -171,28 +170,28 @@ use crate::{Clusters, Error, check_length};
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum ClusterRule {
-    /// `G / (G - 1)` for `G` clusters, R's `sandwich::vcovCL` with
-    /// `cadjust = TRUE` and, without clusters, the `n - 1` divisor of R's
+    /// $G / (G - 1)$ for $G$ clusters, R's `sandwich::vcovCL` with
+    /// `cadjust = TRUE` and, without clusters, the $n - 1$ divisor of R's
     /// `tmle` package.
     #[default]
     SmallSample,
     /// No factor, for ports whose R reference has none: R's `did`, the
     /// robust variances of R's `survival`, and `riskRegression::ate`, whose
-    /// variance without clusters has the `n` divisor.
+    /// variance without clusters has the $n$ divisor.
     NoSmallSample,
 }
 
 /// The scale of influence-function values: per unit, the scale of every
-/// epistat estimator, or dfbeta, `psi_i / n`, whose squares sum to the
+/// epistat estimator, or dfbeta, $\psi_i / n$, whose squares sum to the
 /// variance.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum InfluenceScale {
-    /// `theta_hat - theta ~ sum(psi_i) / n`, the scale of the module.
+    /// $\hat\theta - \theta \approx \sum_i \psi_i / n$, the scale of the module.
     PerUnit,
-    /// `D_i = psi_i / n`, the scale of `residuals(fit, type = "dfbeta")` in
+    /// $D_i = \psi_i / n$, the scale of `residuals(fit, type = "dfbeta")` in
     /// R's `survival`; the values are multiplied by the number of keys.
     Dfbeta,
 }
@@ -236,9 +235,9 @@ impl fmt::Display for KeyedBy {
 }
 
 /// The influence function of one estimate or several, per unit, on the scale
-/// `theta_hat - theta ~ sum(psi_i) / n`.
+/// $\hat\theta - \theta \approx \sum_i \psi_i / n$.
 ///
-/// Column `j` holds the values of estimate `j` over the `n` keys that
+/// Column $j$ holds the values of estimate $j$ over the $n$ keys that
 /// [`Influence::keys`] gives. The keys are the caller's unit codes
 /// ([`Keys::Units`]) or, for an estimator whose data have no unit column,
 /// the rows of its input ([`Keys::Rows`]); [`Influence::keyed_by`] says
@@ -309,7 +308,7 @@ impl Influence {
         })
     }
 
-    /// The values of estimate `j`, one per key.
+    /// The values of estimate $j$, one per key.
     ///
     /// # Panics
     ///
@@ -365,9 +364,9 @@ impl Influence {
         self.rule
     }
 
-    /// The influence function of `sum_j weights[j] theta_j`, one column, with
+    /// The influence function of $\sum_j w_j \theta_j$, $w$ the `weights`, one column, with
     /// the keys and rule of this one. Each value is the sum of
-    /// `weights[j] * psi_ij` in increasing `j`.
+    /// $w_j \psi_{ij}$ in increasing $j$.
     ///
     /// # Errors
     ///
@@ -627,8 +626,8 @@ fn cluster_sizes(clusters: &Clusters) -> Vec<f64> {
 }
 
 /// One column of an influence function centred at its mean: the deviation of
-/// each value, or with clusters `S_g - n_g mean` for each cluster's sum `S_g`
-/// over its `n_g` units.
+/// each value, or with clusters $S_g - n_g \bar\psi$ for each cluster's sum $S_g$
+/// over its $n_g$ units.
 fn centred(column: &[f64], clusters: Option<(&Clusters, &[f64])>) -> Vec<f64> {
     let mean = lanes::sum(column) / column.len() as f64;
     match clusters {
@@ -642,7 +641,7 @@ fn centred(column: &[f64], clusters: Option<(&Clusters, &[f64])>) -> Vec<f64> {
     }
 }
 
-/// The factor `c` of `rule` for `groups` clusters.
+/// The factor $c$ of `rule` for `groups` clusters.
 fn rule_factor(rule: ClusterRule, groups: usize) -> f64 {
     let g = groups as f64;
     match rule {
@@ -765,10 +764,10 @@ fn by_rows(clusters: &Clusters, n: usize) -> Result<Cow<'_, Clusters>, Error> {
 }
 
 /// The most clusterings [`Influence::variance_multiway`] takes. It adds a term
-/// for each of their `2^k - 1` non-empty sets.
+/// for each of their $2^k - 1$ non-empty sets, $k$ the number of clusterings.
 pub const MAX_CLUSTERINGS: usize = 8;
 
-/// Values on the dfbeta scale multiplied by the number of keys `n`.
+/// Values on the dfbeta scale multiplied by the number of keys $n$.
 fn scale_dfbeta(values: Vec<f64>, n: usize) -> Vec<f64> {
     let n = n as f64;
     values.into_iter().map(|d| d * n).collect()
