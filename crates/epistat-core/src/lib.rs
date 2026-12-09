@@ -12,6 +12,9 @@
 //! | [`Interval`], [`Coverage`], [`Estimate`], [`Scale`], [`Contrast`] | how an estimator reports a number |
 //! | [`Coefficients`], [`Term`], [`Glance`] | a fit's coefficient table and summary |
 //! | [`Estimator`], [`Fitted`], [`Tidy`], [`Predict`] | the traits every specification and fit implement |
+//! | [`Table`], [`Column`] | named columns of one length, borrowed from slices or Arrow buffers |
+//! | [`role`], [`Role`], [`Weights`] | a table's column read for a role, with one check and message per kind of role |
+//! | [`CodeOrder`], [`Coded`] | the order a code role numbers labels in, and a coded column |
 //! | [`Col`] | a column with null rows, as Arrow holds it: values and a validity bitmap |
 //! | [`Covariance`] | a covariance matrix that knows its dimension |
 //! | [`Matrix`] | a rectangular matrix of results, row-major |
@@ -156,6 +159,7 @@ pub mod prelude {
         Level, Matrix, Panel, Permutation, Reference, Scale, Seed, Term, Test, Tidy, TidyRow,
         VarianceKind, WeightKind, check, day,
     };
+    pub use crate::{CodeOrder, Column, Epoch, Role, Table, Weights};
 }
 
 #[cfg(doctest)]
