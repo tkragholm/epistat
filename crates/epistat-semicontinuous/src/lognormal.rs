@@ -63,6 +63,7 @@ use epistat_core::{
 };
 use epistat_glm::{Family, Link};
 use epistat_linalg::MatRef;
+use epistat_linalg::design::Coding;
 use epistat_stats::sum::lanes;
 
 use crate::data::CostData;
@@ -140,6 +141,7 @@ pub struct LogNormalFit {
     pub report: LogNormalReport,
     /// The names of the data's columns, when it had them.
     names: Option<Vec<String>>,
+    coding: Option<Coding>,
     diagnostics: Diagnostics,
     level: Level,
 }
@@ -196,9 +198,32 @@ impl Tidy for LogNormalFit {
 }
 
 impl LogNormalFit {
+    /// The coefficient of the design column named `name`, such as
+    /// `"sex[M]"`; `None` when the fit has no column of that name or was
+    /// made from a design without names.
+    #[must_use]
+    pub fn coefficient(&self, name: &str) -> Option<f64> {
+        let j = self.names.as_ref()?.iter().position(|n| n == name)?;
+        self.coefficients.get(j).copied()
+    }
+
     /// The fit with the level of its coefficient table.
     pub(crate) const fn with_level(mut self, level: Level) -> Self {
         self.level = level;
+        self
+    }
+
+    /// The coding of the design, for a fit made from a table: its columns,
+    /// factor levels and bases, with which
+    /// [`predict`](epistat_core::Predict::predict) rebuilds the design of a
+    /// new table. `None` for a fit made from a design matrix.
+    #[must_use]
+    pub const fn coding(&self) -> Option<&Coding> {
+        self.coding.as_ref()
+    }
+
+    pub(crate) fn with_coding(mut self, coding: Coding) -> Self {
+        self.coding = Some(coding);
         self
     }
 
@@ -239,7 +264,7 @@ impl LogNormalFit {
     /// With `weights` this is $\sum_i w_i m_i / \sum_i w_i$, with $m_i$ the
     /// predicted mean of row $i$, over the rows with $w_i \ne 0$; with `None`
     /// it is the plain mean. It is bit-identical to averaging the column that
-    /// [`CostModel::predict`] returns in row order.
+    /// [`CostModel::predict_design`] returns in row order.
     ///
     /// # Errors
     ///
@@ -280,7 +305,7 @@ impl CostModel for LogNormalFit {
     type Prediction = LogNormalPrediction;
     type Report = LogNormalReport;
 
-    fn predict(&self, x: MatRef<'_, f64>) -> Result<Self::Prediction, Error> {
+    fn predict_design(&self, x: MatRef<'_, f64>) -> Result<Self::Prediction, Error> {
         check_columns(x, self.coefficients.len(), None)?;
         let eta = linear_predictor(x, &column_mat(&self.coefficients));
         let mut mean_positive = eta.col_as_slice(0).to_vec();
@@ -500,6 +525,7 @@ fn fit_lognormal_with_lambda(
         ),
         report,
         names: None,
+        coding: None,
         level: Level::P95,
     })
 }

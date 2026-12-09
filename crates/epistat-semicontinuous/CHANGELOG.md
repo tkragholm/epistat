@@ -5,6 +5,7 @@
 Every specification reads a `Table` through named roles, `fit(&data)`, and keeps its slice and bound-data forms under `engine`. Setters take the names of the workspace's one vocabulary. A fit that did not converge is refused with the fit inside, `FitError::Refused`, unless its `policy` accepts it. Errors carry core's `Concept` codes, results keep their fields private behind accessors, and the prelude holds core's prelude and the crate's own types.
 
 - `TwoPart`, `Tweedie`, `LogNormal`, `Park`, `ClassicPark`, `Mtp`, `Compare` and `CrossValidate` are specifications; unconverged cost models are refused with the fit inside.
+- A fit made from a table keeps the coding of its design: `Predict::predict` gives the predicted mean of each row of a new table, and `predict_mean_at` its mean over the rows. `CostModel::predict` on a design is `CostModel::predict_design`. `PartFit`, `TweedieFit` and `LogNormalFit` read a coefficient by its column name with `coefficient`.
 - `Variance` is `CostVariance`, `Regularisation` is spelt in British English, and the trait `Model` is `CostModel`.
 
 ## [0.1.0] - unreleased

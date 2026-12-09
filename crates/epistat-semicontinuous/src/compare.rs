@@ -707,14 +707,14 @@ fn compare(data: &CostData<'_>, options: &Compare) -> Result<ModelComparison, Er
     let predictions = InSamplePredictions {
         two_part: two_part_default
             .as_ref()
-            .map(|m| m.predict(x))
+            .map(|m| m.predict_design(x))
             .transpose()?,
         two_part_elastic_net: two_part_elastic_net
             .as_ref()
-            .map(|m| m.predict(x))
+            .map(|m| m.predict_design(x))
             .transpose()?,
-        tweedie: tweedie_model.as_ref().map(|m| m.predict(x)).transpose()?,
-        lognormal: lognormal_model.as_ref().map(|m| m.predict(x)).transpose()?,
+        tweedie: tweedie_model.as_ref().map(|m| m.predict_design(x)).transpose()?,
+        lognormal: lognormal_model.as_ref().map(|m| m.predict_design(x)).transpose()?,
     };
     let in_sample = build_in_sample(y, &predictions, tweedie_model.as_ref())?;
     let information_criteria = build_information_criteria(
@@ -838,19 +838,19 @@ fn cross_validate(
 
             if options.includes(CandidateModel::TwoPart) {
                 let fitted = converged(two_part::fit(&train_data, &two_part_controls, None)?)?;
-                let prediction = fitted.predict(test.x.as_ref())?;
+                let prediction = fitted.predict_design(test.x.as_ref())?;
                 two_part = compute_model_fit_metrics(test.y(), &prediction.mean, None)?;
             }
 
             for (pos, power) in powers.iter().copied().enumerate() {
                 let model = converged(tweedie::fit(&train_data, power, &tweedie_controls, None)?)?;
-                let prediction = model.predict(test.x.as_ref())?;
+                let prediction = model.predict_design(test.x.as_ref())?;
                 tweedie[pos] = compute_model_fit_metrics(test.y(), &prediction.mean, Some(power))?;
             }
 
             if options.includes(CandidateModel::LogNormal) {
                 let model = converged(lognormal::fit(&train_data, &lognormal_controls)?)?;
-                let prediction = model.predict(test.x.as_ref())?;
+                let prediction = model.predict_design(test.x.as_ref())?;
                 lognormal = positive_metrics(&test.y, &prediction.mean_positive)?;
             }
 
@@ -933,7 +933,7 @@ pub fn select(data: &CostData<'_>, powers: &[f64]) -> Result<Selection, Error> {
 
     let lognormal_candidate = match lognormal::fit(data, &LogNormalOptions::default()).and_then(converged) {
         Ok(model) => {
-            let pred = model.predict(x)?;
+            let pred = model.predict_design(x)?;
             let metrics = positive_metrics(data.y(), &pred.mean_positive)?;
             let ll = lognormal_log_likelihood(x, y, data.weights_column(), &model);
             // The likelihood is that of the positive rows, so they are its n.
@@ -982,7 +982,7 @@ fn classic_park_test(x: MatRef<'_, f64>, y: MatRef<'_, f64>) -> Option<ParkTest>
     let gamma = fit_tweedie(x_pos.as_ref(), y_pos.as_ref(), 2.0, options, none)
         .and_then(converged)
         .ok()?;
-    let fitted = gamma.predict(x_pos.as_ref()).ok()?.mean;
+    let fitted = gamma.predict_design(x_pos.as_ref()).ok()?.mean;
     let outcome: Vec<f64> = (0..y_pos.nrows()).map(|i| y_pos[(i, 0)]).collect();
     let spec = epistat_glm::park::ClassicPark::new();
     let test = epistat_glm::engine::classic_park_test(&spec, &fitted, &outcome).ok()??;
@@ -1006,7 +1006,7 @@ fn tweedie_candidates(data: &CostData<'_>, powers: &[f64]) -> Result<Vec<Tweedie
         else {
             continue;
         };
-        let pred = model.predict(x)?;
+        let pred = model.predict_design(x)?;
         let metrics = compute_model_fit_metrics(y, &pred.mean, Some(power))?;
         let ll =
             tweedie_quasi_log_likelihood(y, &column_mat(&pred.mean), power, data.weights_column());

@@ -283,7 +283,9 @@ impl TwoPart {
         let kept = roles.kept(data, counts)?;
         let bound = roles.bind(kept.table(data), kept.counts(counts))?;
         let names = bound.names();
-        let mut fit = self.fit_unchecked(&bound.view(&names)?)?;
+        let mut fit = self
+            .fit_unchecked(&bound.view(&names)?)?
+            .with_coding(bound.coding().clone());
         fit.record_dropped(&kept);
         FitError::check(fit, ORIGIN)
     }
@@ -360,7 +362,9 @@ impl Tweedie {
         let kept = roles.kept(data, counts)?;
         let bound = roles.bind(kept.table(data), kept.counts(counts))?;
         let names = bound.names();
-        let mut fit = self.fit_unchecked(&bound.view(&names)?)?;
+        let mut fit = self
+            .fit_unchecked(&bound.view(&names)?)?
+            .with_coding(bound.coding().clone());
         fit.record_dropped(&kept);
         FitError::check(fit, ORIGIN)
     }
@@ -444,7 +448,9 @@ impl LogNormal {
         let kept = roles.kept(data, counts)?;
         let bound = roles.bind(kept.table(data), kept.counts(counts))?;
         let names = bound.names();
-        let mut fit = self.fit_unchecked(&bound.view(&names)?)?;
+        let mut fit = self
+            .fit_unchecked(&bound.view(&names)?)?
+            .with_coding(bound.coding().clone());
         fit.record_dropped(&kept);
         FitError::check(fit, ORIGIN)
     }

@@ -145,6 +145,7 @@ mod glm_part;
 pub mod lognormal;
 pub mod mtp;
 mod newton;
+mod predict;
 mod prepared;
 pub mod preprocess;
 mod tidy;

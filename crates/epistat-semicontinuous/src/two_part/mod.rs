@@ -121,6 +121,7 @@ use epistat_core::{
 use epistat_glm::diagnostics::{pearson_statistic, residual_df};
 #[cfg(any(test, feature = "bench-internals"))]
 use epistat_linalg::Mat;
+use epistat_linalg::design::Coding;
 use epistat_linalg::MatRef;
 use epistat_simd::math;
 use epistat_stats::dist::gamma::ln_gamma;
@@ -348,6 +349,17 @@ pub struct PartFit {
     level: Level,
 }
 
+impl PartFit {
+    /// The coefficient of the design column named `name`, such as
+    /// `"sex[M]"`; `None` when the fit has no column of that name or was
+    /// made from a design without names.
+    #[must_use]
+    pub fn coefficient(&self, name: &str) -> Option<f64> {
+        let j = self.names.as_ref()?.iter().position(|n| n == name)?;
+        self.coefficients.get(j).copied()
+    }
+}
+
 impl Tidy for PartFit {
     fn coefficients(&self, level: Level, variance: VarianceKind) -> Result<Coefficients, Error> {
         let (effect, t_df) = match self.part {
@@ -423,6 +435,7 @@ pub struct TwoPartFit {
     pub gamma: PartFit,
     /// Fit diagnostics.
     pub report: TwoPartReport,
+    coding: Option<Coding>,
     diagnostics: Diagnostics,
 }
 
@@ -431,6 +444,20 @@ impl TwoPartFit {
     pub(crate) const fn with_level(mut self, level: Level) -> Self {
         self.logit.level = level;
         self.gamma.level = level;
+        self
+    }
+
+    /// The coding of the design, for a fit made from a table: its columns,
+    /// factor levels and bases, with which
+    /// [`predict`](epistat_core::Predict::predict) rebuilds the design of a
+    /// new table. `None` for a fit made from a design matrix.
+    #[must_use]
+    pub const fn coding(&self) -> Option<&Coding> {
+        self.coding.as_ref()
+    }
+
+    pub(crate) fn with_coding(mut self, coding: Coding) -> Self {
+        self.coding = Some(coding);
         self
     }
 
@@ -522,7 +549,7 @@ impl TwoPartFit {
     /// With `weights` this is $\sum_i w_i m_i / \sum_i w_i$, with $m_i$ the
     /// predicted mean of row $i$, over the rows with $w_i \ne 0$; with `None`
     /// it is the plain mean. It is bit-identical to averaging the column that
-    /// [`CostModel::predict`] returns in row order. Only blocks of the linear predictors
+    /// [`CostModel::predict_design`] returns in row order. Only blocks of the linear predictors
     /// are held in memory.
     ///
     /// # Errors
@@ -561,7 +588,7 @@ impl TwoPartFit {
     /// [`Error::Input`] when the design of `data` does not have one column
     /// per coefficient.
     pub fn log_likelihood(&self, data: &CostData<'_>) -> Result<f64, Error> {
-        let prediction = self.predict(data.x())?;
+        let prediction = self.predict_design(data.x())?;
         Ok(log_likelihood(
             data.y(),
             &prediction.prob_positive,
@@ -575,7 +602,7 @@ impl CostModel for TwoPartFit {
     type Prediction = TwoPartPrediction;
     type Report = TwoPartReport;
 
-    fn predict(&self, x: MatRef<'_, f64>) -> Result<Self::Prediction, Error> {
+    fn predict_design(&self, x: MatRef<'_, f64>) -> Result<Self::Prediction, Error> {
         check_columns(x, self.logit.coefficients.len(), None)?;
         let eta_logit = linear_predictor(x, &column_mat(&self.logit.coefficients));
         let eta_gamma = linear_predictor(x, &column_mat(&self.gamma.coefficients));
@@ -853,6 +880,7 @@ pub(crate) fn fit_two_part_weighted(
         logit: part(Part::Logit, &logit, cov_logit, y.len()),
         gamma: part(Part::Gamma, &gamma, cov_gamma, positive_indices.len()),
         report,
+        coding: None,
         diagnostics,
     })
 }

@@ -135,6 +135,7 @@
 use epistat_core::{CaseWeights, FitPolicy};
 use epistat_glm::diagnostics::{pearson_statistic, residual_df};
 use epistat_glm::{Family, Link};
+use epistat_linalg::design::Coding;
 use epistat_linalg::{Mat, MatRef};
 
 use crate::covariance::score_meat;
@@ -234,6 +235,7 @@ pub struct TweedieFit {
     pub report: TweedieReport,
     /// The names of the data's columns, when it had them.
     names: Option<Vec<String>>,
+    coding: Option<Coding>,
     diagnostics: Diagnostics,
     level: Level,
 }
@@ -290,9 +292,32 @@ impl Tidy for TweedieFit {
 }
 
 impl TweedieFit {
+    /// The coefficient of the design column named `name`, such as
+    /// `"sex[M]"`; `None` when the fit has no column of that name or was
+    /// made from a design without names.
+    #[must_use]
+    pub fn coefficient(&self, name: &str) -> Option<f64> {
+        let j = self.names.as_ref()?.iter().position(|n| n == name)?;
+        self.coefficients.get(j).copied()
+    }
+
     /// The fit with the level of its coefficient table.
     pub(crate) const fn with_level(mut self, level: Level) -> Self {
         self.level = level;
+        self
+    }
+
+    /// The coding of the design, for a fit made from a table: its columns,
+    /// factor levels and bases, with which
+    /// [`predict`](epistat_core::Predict::predict) rebuilds the design of a
+    /// new table. `None` for a fit made from a design matrix.
+    #[must_use]
+    pub const fn coding(&self) -> Option<&Coding> {
+        self.coding.as_ref()
+    }
+
+    pub(crate) fn with_coding(mut self, coding: Coding) -> Self {
+        self.coding = Some(coding);
         self
     }
 
@@ -334,7 +359,7 @@ impl TweedieFit {
     /// With `weights` this is $\sum_i w_i m_i / \sum_i w_i$, with $m_i$ the
     /// predicted mean of row $i$, over the rows with $w_i \ne 0$; with `None`
     /// it is the plain mean. It is bit-identical to averaging the column that
-    /// [`CostModel::predict`] returns in row order. Only blocks of the linear predictors
+    /// [`CostModel::predict_design`] returns in row order. Only blocks of the linear predictors
     /// are held in memory.
     ///
     /// # Errors
@@ -360,7 +385,7 @@ impl TweedieFit {
     /// [`Error::Input`] when the design of `data` does not have one column
     /// per coefficient.
     pub fn deviance(&self, data: &CostData<'_>) -> Result<f64, Error> {
-        let mu = column_mat(&self.predict(data.x())?.mean);
+        let mu = column_mat(&self.predict_design(data.x())?.mean);
         Ok(weighted_deviance(
             data.y_column(),
             &mu,
@@ -377,7 +402,7 @@ impl TweedieFit {
     ///
     /// As [`deviance`](Self::deviance).
     pub fn quasi_log_likelihood(&self, data: &CostData<'_>) -> Result<f64, Error> {
-        let mu = column_mat(&self.predict(data.x())?.mean);
+        let mu = column_mat(&self.predict_design(data.x())?.mean);
         Ok(quasi_log_likelihood(
             data.y_column(),
             &mu,
@@ -391,7 +416,7 @@ impl CostModel for TweedieFit {
     type Prediction = TweediePrediction;
     type Report = TweedieReport;
 
-    fn predict(&self, x: MatRef<'_, f64>) -> Result<Self::Prediction, Error> {
+    fn predict_design(&self, x: MatRef<'_, f64>) -> Result<Self::Prediction, Error> {
         check_columns(x, self.coefficients.len(), None)?;
         let eta = linear_predictor(x, &column_mat(&self.coefficients));
         let mut mean = eta.col_as_slice(0).to_vec();
@@ -636,6 +661,7 @@ fn finalize_fit(
         ),
         report,
         names: None,
+        coding: None,
         level: Level::P95,
     })
 }

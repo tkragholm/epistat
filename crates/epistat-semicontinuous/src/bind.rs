@@ -189,6 +189,11 @@ impl Bound<'_> {
     }
 
     /// The coefficient names of the design, borrowed.
+    /// The coding of the design, for predictions from a new table.
+    pub(crate) fn coding(&self) -> &epistat_linalg::design::Coding {
+        self.design.coding()
+    }
+
     pub(crate) fn names(&self) -> Vec<&str> {
         self.names.iter().map(String::as_str).collect()
     }

@@ -24,12 +24,14 @@ pub trait CostModel: sealed::Sealed {
     /// The diagnostics, such as [`TwoPartReport`](crate::two_part::TwoPartReport).
     type Report;
 
-    /// The predictions at the rows of the design `x`.
+    /// The predictions at the rows of the design `x`, whose columns are
+    /// those of the coefficients in their order. A fit made from a table
+    /// predicts for a new table through [`Predict`](epistat_core::Predict).
     ///
     /// # Errors
     ///
     /// [`Error::Input`] when `x` does not have one column per coefficient.
-    fn predict(&self, x: MatRef<'_, f64>) -> Result<Self::Prediction, Error>;
+    fn predict_design(&self, x: MatRef<'_, f64>) -> Result<Self::Prediction, Error>;
 
     /// The diagnostics of the fit.
     fn report(&self) -> &Self::Report;
