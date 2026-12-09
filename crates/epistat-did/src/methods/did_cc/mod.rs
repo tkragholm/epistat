@@ -23,12 +23,61 @@
 //! [`DidCc::folds`] each row's nuisance values come from the
 //! models fitted on the other folds, the folds drawn within each cell.
 //!
-//! The influence function is the centred score, the standard error
-//! `sqrt(mean(psi^2) / n)`, and the interval normal or, with
-//! [`DidCc::bootstrap`], the multiplier bootstrap percentile interval.
-//! The Hausman statistic is `(theta_s - theta_r)^2 / se^2`, with `se` from
-//! the difference of the two influence functions, against a chi-square
-//! distribution with one degree of freedom.
+//! # Estimand and estimators
+//!
+//! With $D$ the arm, $T$ the period (1 after) and $Y(0)$, $Y(1)$ the
+//! potential outcomes, the estimand is the average effect on the treated in
+//! the period after,
+//!
+//! $$
+//! \tau = \mathbb{E}[Y(1) - Y(0) \mid D = 1, T = 1].
+//! $$
+//!
+//! Let $v_i$ be the sampling weights scaled to mean one, $\hat m_{dt}(x)$ the
+//! outcome regression of cell $(d, t)$, and $\hat\pi_{dt}(x)$ the generalised
+//! propensity score of the cell. Both estimators are the mean of a score,
+//! $\hat\tau = n^{-1} \sum_{i=1}^{n} s_i$, with cell weights each scaled to
+//! mean one over all $n$ rows. The composition-robust score is
+//!
+//! $$
+//! \begin{aligned}
+//! s_i = {} & w_{11,i} \lbrace Y_i - \hat m_{10}(X_i) - \hat m_{01}(X_i) + \hat m_{00}(X_i) \rbrace -
+//!   w_{10,i} \lbrace Y_i - \hat m_{10}(X_i) \rbrace \cr
+//!   & - w_{01,i} \lbrace Y_i - \hat m_{01}(X_i) \rbrace + w_{00,i} \lbrace Y_i - \hat m_{00}(X_i) \rbrace,
+//! \end{aligned}
+//! $$
+//!
+//! with $w_{dt,i} \propto v_i \mathbf{1}(D_i = d, T_i = t) \hat\pi_{11}(X_i) / \hat\pi_{dt}(X_i)$.
+//! The score under stationarity is
+//!
+//! $$
+//! \begin{aligned}
+//! s_i = {} & w_{1,i} \hat\tau(X_i) + w_{11,i} \lbrace Y_i - \hat m_{11}(X_i) \rbrace -
+//!   w_{10,i} \lbrace Y_i - \hat m_{10}(X_i) \rbrace \cr
+//!   & - w_{01,i} \lbrace Y_i - \hat m_{01}(X_i) \rbrace + w_{00,i} \lbrace Y_i - \hat m_{00}(X_i) \rbrace,
+//! \end{aligned}
+//! $$
+//!
+//! with $\hat\tau(x) = \hat m_{11}(x) - \hat m_{10}(x) - \hat m_{01}(x) + \hat m_{00}(x)$,
+//! $w_{1,i} \propto v_i D_i$, $w_{1t,i} \propto v_i D_i \mathbf{1}(T_i = t)$ and
+//! $w_{0t,i} \propto v_i (1 - D_i) \mathbf{1}(T_i = t) \hat p(X_i) / \lbrace 1 - \hat p(X_i) \rbrace$,
+//! $\hat p$ the pooled propensity score of the arm.
+//!
+//! # Variance
+//!
+//! The influence function is the centred score, $\psi_i = s_i - \hat\tau$,
+//! the standard error
+//!
+//! $$
+//! \widehat{\mathrm{se}}(\hat\tau) = \frac{1}{n} \sqrt{\sum_{i=1}^{n} (\psi_i - \bar\psi)^2},
+//! $$
+//!
+//! and the interval normal or, with [`DidCc::bootstrap`], the multiplier
+//! bootstrap percentile interval. The Hausman statistic is
+//! $(\hat\tau_s - \hat\tau_r)^2 / \widehat{\mathrm{se}}^2$, with
+//! $\widehat{\mathrm{se}}$ the formula above applied to
+//! $\psi_{s,i} - \psi_{r,i}$, the difference of the two influence functions,
+//! against a chi-square distribution with one degree of freedom.
 //!
 //! # References
 //!
@@ -109,7 +158,7 @@ pub enum Fallback {
     /// [`Assumption::Robust`], each cell's share of the weight, clipped below
     /// at the propensity clip and renormalised; for the pooled score of
     /// [`Assumption::Stationary`], the unweighted share of treated rows,
-    /// clipped to `[clip, 1 - clip]`. As the option, the intercept-only
+    /// clipped to $\lbrack c, 1 - c \rbrack$, $c$ the clip. As the option, the intercept-only
     /// logit and then the shares.
     Shares,
 }
@@ -302,7 +351,7 @@ impl DidCcTest {
         self.se
     }
 
-    /// The test: `(difference / se)^2` against a chi-square on 1 degree of
+    /// The test: $(\text{difference} / \mathrm{se})^2$ against a chi-square on 1 degree of
     /// freedom, a small p-value rejecting stationarity; an undefined
     /// statistic or p-value is `None`.
     #[must_use]
