@@ -275,6 +275,7 @@ impl BalanceRow {
 /// greatest imbalance.
 ///
 /// ```
+/// use epistat_core::Estimand;
 /// use epistat_matching::treatment::{self, Distance, Mahalanobis, Options};
 /// use epistat_matching::{BalanceOptions, Thresholds, TreatmentData};
 ///
@@ -282,7 +283,7 @@ impl BalanceRow {
 /// let treated = [true, true, false, false, false, false];
 /// let age = [30.0, 40.0, 31.0, 52.0, 39.0, 60.0];
 /// let data = TreatmentData::builder(&ids, &treated).numeric("age", &age[..]).build()?;
-/// let options = Options { distance: Distance::Mahalanobis(Mahalanobis::default()), ..Options::default() };
+/// let options = Options { distance: Distance::Mahalanobis(Mahalanobis::default()), ..Options::new(Estimand::Att) };
 /// let matched = treatment::match_groups(&data, &options)?;
 /// let balance = matched.balance_data(&data, &BalanceOptions {
 ///     thresholds: Thresholds { mean_diff: Some(0.1), ..Thresholds::default() },
@@ -500,6 +501,7 @@ impl Matched {
     /// person who is a case and earlier a control counts in both.
     ///
     /// ```
+    /// use epistat_core::Estimand;
     /// use epistat_matching::treatment::{self, Distance, Mahalanobis, Options};
     /// use epistat_matching::{BalanceOptions, TreatmentData};
     ///
@@ -511,7 +513,7 @@ impl Matched {
     ///     .build()?;
     /// let options = Options {
     ///     distance: Distance::Mahalanobis(Mahalanobis::default()),
-    ///     ..Options::default()
+    ///     ..Options::new(Estimand::Att)
     /// };
     /// let matched = treatment::match_groups(&data, &options)?;
     /// let balance = matched.balance_data(&data, &BalanceOptions::default())?;
@@ -1090,6 +1092,7 @@ impl Balance {
     /// statistic, with the statistics that have no value left out.
     ///
     /// ```
+    /// use epistat_core::Estimand;
     /// use epistat_matching::treatment::{self, Distance, Mahalanobis, Options};
     /// use epistat_matching::{BalanceOptions, Statistic, TreatmentData};
     ///
@@ -1097,7 +1100,7 @@ impl Balance {
     /// let treated = [true, true, false, false];
     /// let age = [30.0, 40.0, 31.0, 52.0];
     /// let data = TreatmentData::builder(&ids, &treated).numeric("age", &age[..]).build()?;
-    /// let options = Options { distance: Distance::Mahalanobis(Mahalanobis::default()), ..Options::default() };
+    /// let options = Options { distance: Distance::Mahalanobis(Mahalanobis::default()), ..Options::new(Estimand::Att) };
     /// let matched = treatment::match_groups(&data, &options)?;
     /// let tidy = matched.balance_data(&data, &BalanceOptions::default())?.tidy();
     /// let at = (0..tidy.len())

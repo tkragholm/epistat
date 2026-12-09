@@ -1,7 +1,8 @@
 //! Treatment-group matching: units treated at baseline matched to untreated
 //! ones, as `matchit()` does it.
 //!
-//! [`match_groups`] takes a [`TreatmentData`] and [`Options`]. The method's
+//! [`match_groups`] takes a [`TreatmentData`] and [`Options`], which
+//! [`MatchGroups`](crate::MatchGroups) fills from the columns of a table. The method's
 //! options sit in its own variant of [`Method`], so an option of one method
 //! cannot be given to another. The focal group follows the estimand: the
 //! treated for the ATT, the untreated for the ATC, and every unit for the
@@ -18,7 +19,7 @@
 //! | `m_order` | largest score first, smallest under the ATC; data order for a covariate distance | `m.order = NULL` |
 //! | distance | [`Distance::Propensity`], logistic, probability scale | `distance = "glm"`, `link = "logit"` |
 //! | covariates | every numeric and categorical column | `treat ~ .` |
-//! | estimand | ATT | `estimand = "ATT"` |
+//! | estimand | none: [`Options::new`] takes it | `estimand = "ATT"` |
 //! | seed | none; required exactly when something draws | `set.seed()` before the call |
 //! | subclasses | 6 | `subclass = 6` |
 //! | full matching controls | 0 to no limit | `min.controls = 0`, `max.controls = Inf` |
@@ -103,7 +104,7 @@ use crate::{OnMissing, views::ExactMissing};
 ///
 /// // matchit(treat ~ age + income, data): 1:1 nearest neighbour on a
 /// // logistic propensity score, for the ATT, without replacement.
-/// let m = treatment::match_groups(&data, &treatment::Options::default())?;
+/// let m = treatment::match_groups(&data, &treatment::Options::new(Estimand::Att))?;
 /// assert_eq!((m.n_sets(), m.focal_role()), (4, Role::Treated));
 /// assert_eq!(m.distance().map(<[f64]>::len), Some(12));
 /// println!("{m}");
@@ -120,7 +121,7 @@ use crate::{OnMissing, views::ExactMissing};
 ///             ..Nearest::default()
 ///         }),
 ///         estimand: Estimand::Atc,
-///         ..treatment::Options::default()
+///         ..treatment::Options::new(Estimand::Att)
 ///     },
 /// )?;
 /// assert_eq!(atc.focal_role(), Role::Control);
@@ -176,41 +177,51 @@ impl Plan {
     }
 }
 
-/// The options of treatment-group matching. Write the ones that differ from
-/// `matchit()`'s defaults and take the rest from [`Options::default`].
+/// The engine's options of treatment-group matching, which
+/// [`MatchGroups`](crate::MatchGroups) fills from a table. Start from
+/// [`Options::new`] with the estimand and write the ones that differ from
+/// `matchit()`'s defaults.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(default, deny_unknown_fields)]
+#[serde(deny_unknown_fields)]
 pub struct Options {
     /// The method, with the options only it reads. Default: 1:1 nearest
     /// neighbour without replacement.
+    #[serde(default)]
     pub method: Method,
     /// The distance between units. Default: a logistic propensity score on
     /// the probability scale.
+    #[serde(default)]
     pub distance: Distance,
     /// The columns the distance, or the exact and CEM methods, read.
     /// Default: every numeric and categorical column of the data.
+    #[serde(default)]
     pub covariates: Covariates,
     /// The effect the match targets, which sets the focal group and the
-    /// weights. Default: the ATT.
+    /// weights. It has no default.
     pub estimand: Estimand,
     /// Rules every matched pair must satisfy: exact keys and calipers on
     /// columns. Default: none.
+    #[serde(default)]
     pub constraints: Vec<Constraint>,
     /// Leave out the units outside the common support of the score before
     /// matching, `discard` and `reestimate`. Default: none.
+    #[serde(default)]
     pub discard: Option<Discard>,
     /// The seed of the draws: required when something draws at random
     /// ([`Method::draws`]) and refused otherwise.
+    #[serde(default)]
     pub seed: Option<Seed>,
 }
 
-impl Default for Options {
-    fn default() -> Self {
+impl Options {
+    /// The options of `matchit()`'s defaults for `estimand`.
+    #[must_use]
+    pub fn new(estimand: Estimand) -> Self {
         Self {
             method: Method::default(),
             distance: Distance::default(),
             covariates: Covariates::All,
-            estimand: Estimand::Att,
+            estimand,
             constraints: Vec::new(),
             discard: None,
             seed: None,
@@ -1104,19 +1115,19 @@ impl Options {
     /// use epistat_core::{Estimand, Seed};
     /// use epistat_matching::treatment::{Method, Nearest, Options, Order};
     ///
-    /// assert!(Options::default().check().is_ok());
+    /// assert!(Options::new(Estimand::Att).check().is_ok());
     /// // Nearest neighbour matching in the data order draws nothing.
-    /// let seeded = Options { seed: Some(Seed(7)), ..Options::default() };
+    /// let seeded = Options { seed: Some(Seed(7)), ..Options::new(Estimand::Att) };
     /// assert!(seeded.check().is_err());
     /// // A random order needs the seed.
     /// let random = Options {
     ///     method: Method::Nearest(Nearest { m_order: Some(Order::Random), ..Nearest::default() }),
-    ///     ..Options::default()
+    ///     ..Options::new(Estimand::Att)
     /// };
     /// assert!(random.check().is_err());
     /// assert!(Options { seed: Some(Seed(7)), ..random }.check().is_ok());
     /// // Pairs have no weights for the ATE.
-    /// assert!(Options { estimand: Estimand::Ate, ..Options::default() }.check().is_err());
+    /// assert!(Options { estimand: Estimand::Ate, ..Options::new(Estimand::Att) }.check().is_err());
     /// ```
     ///
     /// # Errors

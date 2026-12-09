@@ -112,6 +112,7 @@ impl Matched {
     /// columns and balances its match without moving to the door.
     ///
     /// ```
+    /// use epistat_core::Estimand;
     /// use epistat_matching::treatment::{self, Distance, Mahalanobis, Options};
     /// use epistat_matching::{BalanceOptions, Matched, TreatmentData};
     ///
@@ -119,7 +120,7 @@ impl Matched {
     /// let treated = [true, true, false, false, false, false];
     /// let age = [30.0, 40.0, 31.0, 52.0, 39.0, 60.0];
     /// let data = TreatmentData::builder(&ids, &treated).numeric("age", &age[..]).build()?;
-    /// let options = Options { distance: Distance::Mahalanobis(Mahalanobis::default()), ..Options::default() };
+    /// let options = Options { distance: Distance::Mahalanobis(Mahalanobis::default()), ..Options::new(Estimand::Att) };
     /// let door = treatment::match_groups(&data, &options)?;
     ///
     /// // The same pairs as an engine outcome, as MatchJob::run returns them.

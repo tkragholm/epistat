@@ -374,7 +374,7 @@ impl MatchedSample {
     /// let age = [30.0, 40.0, 50.0, 31.0, 52.0, 39.0, 60.0, 45.0];
     /// let y = [5.0, 6.5, 7.0, 4.0, 6.0, 5.5, 7.5, 5.0];
     /// let data = TreatmentData::builder(&ids, &treated).numeric("age", &age[..]).build()?;
-    /// let options = Options { distance: Distance::Mahalanobis(Mahalanobis::default()), ..Options::default() };
+    /// let options = Options { distance: Distance::Mahalanobis(Mahalanobis::default()), ..Options::new(Estimand::Att) };
     /// let matched = treatment::match_groups(&data, &options)?;
     ///
     /// // The ids u0 to u7 in text order have the codes 0 to 7.

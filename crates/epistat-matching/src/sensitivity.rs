@@ -99,6 +99,7 @@ pub struct MatchedSet {
 /// was matched 1:1.
 ///
 /// ```
+/// use epistat_core::Estimand;
 /// use epistat_matching::sensitivity::{self, WilcoxonDistribution};
 /// use epistat_matching::treatment::{self, Distance, Mahalanobis, Options};
 /// use epistat_matching::TreatmentData;
@@ -108,7 +109,7 @@ pub struct MatchedSet {
 /// let age = [30.0, 40.0, 50.0, 31.0, 52.0, 39.0];
 /// let y = [5.0, 6.5, 7.0, 4.0, 6.0, 5.5];
 /// let data = TreatmentData::builder(&ids, &treated).numeric("age", &age[..]).build()?;
-/// let options = Options { distance: Distance::Mahalanobis(Mahalanobis::default()), ..Options::default() };
+/// let options = Options { distance: Distance::Mahalanobis(Mahalanobis::default()), ..Options::new(Estimand::Att) };
 /// let matched = treatment::match_groups(&data, &options)?;
 ///
 /// let sets = sensitivity::matched_sets_from(&matched, &y)?;
