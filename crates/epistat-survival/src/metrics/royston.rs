@@ -11,54 +11,69 @@
 //!
 //! # Method
 //!
-//! Let `eta_i` be the predictor of the `n` rows used, ranked `1..n` from
-//! smallest to largest. The normal score of rank `k` is
+//! Let $\eta_i$ be the predictor of the $n$ rows used, ranked $1, \dots, n$ from
+//! smallest to largest. The normal score of rank $k$ is
 //!
-//! ```text
-//! z_k = Phi^-1((k - 3/8) / (n + 1/4))
-//! ```
+//! $$
+//! z_k = \Phi^{-1}\left(\frac{k - 3/8}{n + 1/4}\right)
+//! $$
 //!
 //! (Blom's approximation to the expected normal order statistic). A group of
-//! `m` rows with equal `eta` takes the mean of the `m` scores of its ranks
+//! $m$ rows with equal $\eta$ takes the mean of the $m$ scores of its ranks
 //! (`ties`, the default, as in `royston`). Without `ties` each row takes the
-//! score of the mean rank of its group. Call the score of row `i` `q_i`. It
+//! score of the mean rank of its group. Call the score of row $i$ $q_i$. It
 //! has mean 0 and a variance close to 1. A Cox model with the single covariate
-//! `q` (Efron's ties, no weights, strata or clusters, the times and status of
-//! `data`) has coefficient `b` and variance `v`. Then
+//! $q$ (Efron's ties, no weights, strata or clusters, the times and status of
+//! `data`) has coefficient $b$ and variance $v$. Then
 //!
-//! ```text
-//! D     = b sqrt(8 / pi)
-//! se(D) = sqrt(8 v / pi)
-//! R.D   = b^2 / (pi^2 / 6 + b^2)
-//! R.KO  = s^2 / (pi^2 / 6 + s^2),   s^2 = the variance of eta, divisor n - 1
-//! C.GH  = 2 / (n (n - 1)) sum over i < j of 1 / (1 + exp(eta_(i) - eta_(j)))
-//! ```
+//! $$
+//! \begin{aligned}
+//! D &= b \sqrt{8 / \pi} \cr
+//! \mathrm{se}(D) &= \sqrt{8 v / \pi} \cr
+//! R_D^2 &= \frac{b^2}{\pi^2 / 6 + b^2} \cr
+//! R_{KO}^2 &= \frac{s^2}{\pi^2 / 6 + s^2}, \quad s^2 = \text{the variance of } \eta \text{ with divisor } n - 1 \cr
+//! C_{GH} &= \frac{2}{n (n - 1)} \sum_{i < j} \frac{1}{1 + \exp(\eta_{(i)} - \eta_{(j)})}
+//! \end{aligned}
+//! $$
 //!
-//! with `eta_(1) <= ... <= eta_(n)` the sorted predictor. `kappa = sqrt(8/pi)`
-//! is the mean of the absolute value of a standard normal variable times 2,
-//! which makes `D` the log hazard ratio between the two halves of a normal
-//! predictor. `R.D` is the `R^2` of Royston and Sauerbrei with `b` standing for
-//! the standard deviation of the predictor on the log hazard scale.
+//! with $\eta_{(1)} \le \dots \le \eta_{(n)}$ the sorted predictor. The constant $\kappa = \sqrt{8/\pi}$
+//! is twice the mean of the absolute value of a standard normal variable,
+//! which makes $D$ the log hazard ratio between the two halves of a normal
+//! predictor. $R_D^2$ (`R.D`) is the $R^2$ of Royston and Sauerbrei with $b$ standing for
+//! the standard deviation of the predictor on the log hazard scale. `R.KO`
+//! and `C.GH` are $R_{KO}^2$ and $C_{GH}$.
 //!
-//! The Nagelkerke measure is
-//! `(1 - exp(-LR / n)) / (1 - exp(2 l_0 / n))` with `LR` the likelihood-ratio
-//! statistic of the fit, `l_0` its log partial likelihood at the null and `n`
+//! The Nagelkerke measure (`R.N`) is
+//!
+//! $$
+//! \frac{1 - \exp(-\mathrm{LR} / n)}{1 - \exp(2 \ell_0 / n)}
+//! $$
+//!
+//! with $\mathrm{LR}$ the likelihood-ratio
+//! statistic of the fit, $\ell_0$ its log partial likelihood at the null and $n$
 //! the number of rows given.
+//!
+//! The estimand of $D$ is the log hazard ratio between the halves of a
+//! standard normal prognostic index, with variance $\mathrm{se}(D)^2$ from the
+//! model-based variance $v$ of the refit coefficient. No variance is given
+//! for the other measures.
 //!
 //! # Adjustment
 //!
 //! The adjustment of Royston and Sauerbrei for overfitting is off by default,
 //! as in `royston` (`adjust = FALSE`). It is requested with
-//! [`RoystonAdjustment`], the number of events `e` and of coefficients `p` of the
-//! fitted model. With `r = e / (e - p)` and `t = (1 + b^2 - r) / r`,
+//! [`RoystonAdjustment`], the number of events $e$ and of coefficients $p$ of the
+//! fitted model. With $r = e / (e - p)$ and $t = (1 + b^2 - r) / r$,
 //!
-//! ```text
-//! D     = sign(b) sign(t) sqrt(8 |t| / pi)
-//! se(D) = se(D) |b| / (r sqrt(|t|))
-//! R.D   = 1 - r (1 - b^2 / (1 + b^2))
-//! ```
+//! $$
+//! \begin{aligned}
+//! D &= \operatorname{sign}(b) \operatorname{sign}(t) \sqrt{8 \lvert t \rvert / \pi} \cr
+//! \mathrm{se}(D) &= \mathrm{se}_0(D) \lvert b \rvert / (r \sqrt{\lvert t \rvert}) \cr
+//! R_D^2 &= 1 - r \left(1 - \frac{b^2}{1 + b^2}\right)
+//! \end{aligned}
+//! $$
 //!
-//! where the `se(D)` on the right is the unadjusted one. When `t` is 0 the
+//! where $\mathrm{se}_0(D)$ is the unadjusted standard error. When $t$ is 0 the
 //! adjusted standard error is `None`.
 //! [`from_fit`] reads `e` and `p` from the fit: the events of the rows used
 //! and the number of columns of the design, aliased ones included, as `royston`
@@ -75,22 +90,22 @@
 //!
 //! # Cost
 //!
-//! `C.GH` is a sum over all pairs of rows, which is quadratic in the number
-//! of rows used: about 10^9 terms at 45 000 rows. It is computed in parallel
+//! $C_{GH}$ is a sum over all pairs of rows, which is quadratic in the number
+//! of rows used: about $10^9$ terms at 45 000 rows. It is computed in parallel
 //! and is the same on any number of threads. Set
 //! [`RoystonOptions::gonen_heller`] to [`GonenHeller::Skip`] to skip it;
-//! `c_gh` is then `None`.
+//! `RoystonFit::c_gh` is then `None`.
 //!
 //! # Errors of the computed numbers
 //!
-//! The normal scores have the error of the quantile function, a few eps, and
-//! a mean of a group of ties adds at most `m eps`. The Cox coefficient
+//! The normal scores have the error of the quantile function, a few $\varepsilon$, and
+//! a mean of a group of ties adds at most $m \varepsilon$. The Cox coefficient
 //! inherits those through the solve and the sums of the likelihood, so the
 //! tests compare it with a bound derived from the condition number of the
-//! information. `R.KO` is a variance, a sum of `n` squares with relative error
-//! at most `n eps` per pass. `C.GH` sums `n (n - 1) / 2` terms in `(0, 1)`, each
-//! with a relative error below 5 eps, in row sums of at most `n` terms and then
-//! over rows, so its relative error is at most `(n + 5) eps` per program.
+//! information. $R_{KO}^2$ is a variance, a sum of $n$ squares with relative error
+//! at most $n \varepsilon$ per pass. $C_{GH}$ sums $n (n - 1) / 2$ terms in $(0, 1)$, each
+//! with a relative error below $5 \varepsilon$, in row sums of at most $n$ terms and then
+//! over rows, so its relative error is at most $(n + 5) \varepsilon$ per program.
 //!
 //! # References
 //!
@@ -139,7 +154,7 @@ pub enum GonenHeller {
     /// Computed, as `royston` always does.
     #[default]
     Compute,
-    /// Not computed: `c_gh` is `None`.
+    /// Not computed: `RoystonFit::c_gh` is `None`.
     Skip,
 }
 pub(crate) use engine::*;
@@ -451,8 +466,8 @@ fn normal_scores(eta: &[f64], ties: RankTies) -> Vec<f64> {
     q
 }
 
-/// `s^2 / (pi^2 / 6 + s^2)` for the variance `s^2` of the values, divisor
-/// `n - 1`.
+/// $s^2 / (\pi^2 / 6 + s^2)$ for the variance $s^2$ of the values, divisor
+/// $n - 1$.
 fn kent_oquigley(eta: &[f64]) -> f64 {
     let n = eta.len() as f64;
     let mean = compensated(eta.iter().copied()) / n;
