@@ -28,9 +28,8 @@
 //! ```
 //! use epistat_core::Table;
 //! use epistat_linalg::design::Terms;
-//! use epistat_matching::Outcome;
 //! use epistat_matching::prelude::*;
-//! use epistat_matching::treatment::{Method, Nearest};
+//! use epistat_matching::treatment::Nearest;
 //!
 //! // Twelve units, four of them treated.
 //! let treat: Vec<bool> = (0..12).map(|i| i < 4).collect();
@@ -48,28 +47,23 @@
 //! // propensity score, for the ATT, without replacement.
 //! let spec = MatchGroups::new(Estimand::Att)
 //!     .treatment("treat")
-//!     .covariates(Terms::new().numeric("age").factor("sex"));
-//! let m = spec.apply(&table)?;
+//!     .terms(Terms::new().numeric("age").factor("sex"));
+//! let m = spec.fit(&table)?;
 //! println!("{m}");
 //!
 //! // summary(m)
-//! let balance = m.balance(&table, &BalanceOptions::default())?;
+//! let balance = m.balance(&table)?;
 //! println!("{balance}");
 //!
 //! // avg_comparisons(lm(y ~ treat, match.data(m), weights), vcov = ~subclass)
-//! let effect = m.effect(Outcome::linear("y")).fit(&table)?;
+//! let effect = m.effect(MatchOutcome::linear("y")).fit(&table)?;
 //! assert!(effect.difference().estimate.is_finite());
 //!
 //! // matchit(..., ratio = 2, replace = TRUE, caliper = 0.5, exact = ~sex)
 //! let m2 = spec
-//!     .method(Method::Nearest(Nearest {
-//!         ratio: 2,
-//!         replace: true,
-//!         caliper: Some(Caliper::Sd(0.5)),
-//!         ..Nearest::default()
-//!     }))
-//!     .constraints(vec![Constraint::exact("sex")])
-//!     .apply(&table)?;
+//!     .method(Nearest::new().ratio(2).replace(true).caliper(Caliper::Sd(0.5)))
+//!     .constraints([Constraint::exact("sex")])
+//!     .fit(&table)?;
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //! ## Risk-set matching, as `ccwc()`
@@ -113,23 +107,23 @@
 //!     .birth("birth")
 //!     .index_date("diagnosis")
 //!     .emigration("emigration")
-//!     .passes(vec![
+//!     .passes([
 //!         Pass::new("municipality", ["sex", "municipality"]),
 //!         Pass::new("region", ["sex", "region"]),
 //!     ])
-//!     .constraints(vec![Constraint::birth_window(30)]);
-//! let matched = spec.apply_persons(&persons)?;
+//!     .constraints([Constraint::birth_window(30)]);
+//! let matched = spec.fit_persons(&persons)?;
 //! println!("{matched}");
 //! let sizes: Vec<usize> = matched.sets().map(|set| set.controls.len()).collect();
 //! assert_eq!(sizes, [3, 4]);
 //!
-//! let balance = matched.balance(&persons, &BalanceOptions::default())?;
+//! let balance = matched.balance(&persons)?;
 //! println!("{balance}");
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
 //! With residence spells in a table of their own, name its columns with
-//! [`risk_set::SpellColumns`] and call [`RiskSet::apply`] with both tables.
+//! [`risk_set::SpellColumns`] and call [`RiskSet::fit`] with both tables.
 //! The engine form is [`risk_set::match_cases`] on an
 //! [`engine::RiskSetCohort`], with the options of [`RiskSet::options`].
 //!
@@ -137,8 +131,8 @@
 //!
 //! | R | here |
 //! |---|---|
-//! | `matchit(treat ~ x1 + x2, data)` | [`MatchGroups`]`::new(estimand).treatment("treat").covariates(Terms::new().numeric("x1").numeric("x2")).apply(&table)` |
-//! | `matchit(method = "nearest", ratio, replace, caliper, m.order)` | [`treatment::Method::Nearest`] with [`treatment::Nearest`] |
+//! | `matchit(treat ~ x1 + x2, data)` | [`MatchGroups`]`::new(estimand).treatment("treat").terms(["x1", "x2"]).fit(&table)` |
+//! | `matchit(method = "nearest", ratio, replace, caliper, m.order)` | `.method(`[`treatment::Nearest`]`::new().ratio(2).replace(true))` |
 //! | `method = "optimal"`, `"full"`, `"quick"`, `"genetic"`, `"subclass"`, `"exact"`, `"cem"`, `"cardinality"` | the variant of [`treatment::Method`] of that name; the [`treatment`] module has a table of their estimands |
 //! | `distance = "glm"`, `"mahalanobis"`, `"robust_mahalanobis"`, `"euclidean"`, a vector, a matrix | [`treatment::Distance`] |
 //! | `exact = ~x`, `caliper = c(x = 5)`, `std.caliper` | [`Constraint::exact`], [`Constraint::within`], [`Caliper::Sd`] or [`Caliper::Units`] |
@@ -147,11 +141,11 @@
 //! | `match.data(m)` | [`Matched::unit_table`], with `weight` and `weight_normalized` |
 //! | `get_matches(m)` | [`Matched::long_table`] |
 //! | `m$match.matrix` | [`Matched::match_matrix`] |
-//! | `summary(m)` | [`Matched::balance`], printed |
+//! | `summary(m)` | [`Matched::balance`], printed; [`Matched::balance_with`] takes [`BalanceOptions`] |
 //! | `summary(m, interactions = TRUE, addlvariables = ~z)` | [`BalanceOptions`] `terms` and `covariates` |
 //! | `cobalt::bal.tab(m, thresholds = c(m = .1), binary = "raw")` | [`BalanceOptions`] with [`Thresholds`] and [`BinaryDifference::Raw`], then [`Balance::threshold_checks`] |
 //! | `Epi::ccwc(entry, exit, fail, controls, match)` | [`RiskSet`]`::new(seed, ratio)`: `entry` is `entry`, `index_date` and `can_be_case` are `exit` and `fail`, the ratio is `controls`, the exact keys of a [`risk_set::Pass`] are `match` |
-//! | `marginaleffects::avg_comparisons(lm(y ~ treat * x, md, weights), vcov = ~subclass)` after `match.data(m)` | [`Matched::effect`] with [`Outcome`], fitted to the table |
+//! | `marginaleffects::avg_comparisons(lm(y ~ treat * x, md, weights), vcov = ~subclass)` after `match.data(m)` | [`Matched::effect`] with [`MatchOutcome`], fitted to the table; [`MatchGroups::effect`] gives the match and the effect as one [`MatchedEffect`], an estimator that can be bootstrapped or pooled over imputed tables |
 //! | `rbounds::psens(y_treated, y_control, Gamma)` on the matched pairs | [`sensitivity::wilcoxon_bounds`] on [`sensitivity::matched_sets_from`] |
 //! | `MatchThem::matchthem()` and `mice::pool()` of the effects | the door on each completed set and [`imputation::pooled_from_matched`] |
 //!
@@ -206,7 +200,7 @@
 //! | 0.2.0 | now |
 //! |---|---|
 //! | `MatchSpec` and `run_spec` | [`MatchGroups`] and [`RiskSet`], whose serde form a binding reads |
-//! | `balance_report`, `balance_summary`, `BalanceWeights` | [`Matched::balance`] |
+//! | `balance_report`, `balance_summary`, `BalanceWeights` | [`Matched::balance`] and [`Matched::balance_with`] |
 //! | `output::match_data`, `output::get_matches`, `MatchData`, `LongMatches`, `Units` and the `*_from_*` forms | [`Matched::unit_table`], [`Matched::long_table`], [`Matched::match_matrix`] |
 //! | `MatchJob::with_gender_match` | [`Constraint::exact`] on the column that holds sex |
 //! | `exposure_density_sets` | [`RiskSet`], whose [`LongTable`] gives a control's later index date |
@@ -218,6 +212,11 @@
 //! | `treatment::match_groups(&data, &Options::default())` | [`MatchGroups`] on a table; the engine's [`treatment::Options::new`] takes the estimand |
 //! | `risk_set::match_cases(&cohort, &options)` | [`RiskSet`] on a person table and a spells table; the engine form stays |
 //! | `Matched::balance` on a view | [`Matched::balance_data`]; [`Matched::balance`] reads the table |
+//! | `MatchGroups::apply`, `RiskSet::apply`, `apply_persons`, `apply_data` | [`MatchGroups::fit`], [`RiskSet::fit`], [`RiskSet::fit_persons`], [`RiskSet::fit_data`] |
+//! | `MatchGroups::covariates`, `Outcome::covariates` | [`MatchGroups::terms`], [`MatchOutcome::terms`] |
+//! | `Outcome`, `Role` | [`MatchOutcome`], [`MatchRole`] |
+//! | `Nearest { ratio, .. }` | [`treatment::Nearest::new`] and its setters |
+//! | `Effect` and its fields | [`effects::EffectEstimates::contrast`], [`effects::EffectEstimates::difference`] and [`effects::EffectEstimates::risk_ratio`], each an [`Estimate`](epistat_core::Estimate) |
 //! | `EffectSpec::new(model)` | [`effects::EffectSpec::new`] with the target |
 //! | the views, [`engine::MatchJob`], the record traits and the methods' functions at the root | [`engine`] |
 #![warn(missing_docs)]

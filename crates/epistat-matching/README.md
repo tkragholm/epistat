@@ -34,9 +34,8 @@ Treatment-group matching, as `matchit()`:
 ```rust
 use epistat_core::Table;
 use epistat_linalg::design::Terms;
-use epistat_matching::Outcome;
 use epistat_matching::prelude::*;
-use epistat_matching::treatment::{Method, Nearest};
+use epistat_matching::treatment::Nearest;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Twelve units, four of them treated.
@@ -55,28 +54,23 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // propensity score, for the ATT, without replacement.
     let spec = MatchGroups::new(Estimand::Att)
         .treatment("treat")
-        .covariates(Terms::new().numeric("age").factor("sex"));
-    let m = spec.apply(&table)?;
+        .terms(Terms::new().numeric("age").factor("sex"));
+    let m = spec.fit(&table)?;
     println!("{m}");
 
     // summary(m)
-    let balance = m.balance(&table, &BalanceOptions::default())?;
+    let balance = m.balance(&table)?;
     println!("{balance}");
 
     // avg_comparisons(lm(y ~ treat, match.data(m), weights), vcov = ~subclass)
-    let effect = m.effect(Outcome::linear("y")).fit(&table)?;
+    let effect = m.effect(MatchOutcome::linear("y")).fit(&table)?;
     println!("{effect}");
 
     // matchit(..., ratio = 2, replace = TRUE, caliper = 0.5, exact = ~sex)
     let m2 = spec
-        .method(Method::Nearest(Nearest {
-            ratio: 2,
-            replace: true,
-            caliper: Some(Caliper::Sd(0.5)),
-            ..Nearest::default()
-        }))
-        .constraints(vec![Constraint::exact("sex")])
-        .apply(&table)?;
+        .method(Nearest::new().ratio(2).replace(true).caliper(Caliper::Sd(0.5)))
+        .constraints([Constraint::exact("sex")])
+        .fit(&table)?;
     println!("{m2}");
     Ok(())
 }
@@ -125,17 +119,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .birth("birth")
         .index_date("diagnosis")
         .spells(SpellColumns::new("id", "from", "to", SpellEnd::Exclusive))
-        .passes(vec![
+        .passes([
             Pass::new("municipality", ["sex", "municipality"]),
             Pass::new("region", ["sex", "region"]),
         ])
-        .constraints(vec![Constraint::birth_window(30)]);
-    let matched = spec.apply(&persons, &spells)?;
+        .constraints([Constraint::birth_window(30)]);
+    let matched = spec.fit(&persons, &spells)?;
     println!("{matched}");
     let sizes: Vec<usize> = matched.sets().map(|set| set.controls.len()).collect();
     assert_eq!(sizes, [3, 4]);
 
-    let balance = matched.balance(&persons, &BalanceOptions::default())?;
+    let balance = matched.balance(&persons)?;
     println!("{balance}");
     Ok(())
 }
