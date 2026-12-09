@@ -184,14 +184,16 @@ epistat_core::spec! {
     pub struct GlobalParameters {
         optional {
             /// The longest refill time within which temporal averages are
-            /// computed.
-            max_refill_for_average_days / get_max_refill_for_average_days: f64 = 300.0, r _;
-            /// The longest hospital stay added to the end of a period.
-            max_hospital_stay_days / get_max_hospital_stay_days: f64 = 30.0, r _;
-            /// The highest daily dose in DDD.
-            max_ddd_per_day / get_max_ddd_per_day: f64 = 10.0, r _;
-            /// The longest duration of a single purchase.
-            max_single_purchase_days / get_max_single_purchase_days: f64 = 150.0, r _;
+            /// computed, in whole days.
+            max_refill_for_average_days / get_max_refill_for_average_days: u32 = 300, r _;
+            /// The longest hospital stay added to the end of a period, in
+            /// whole days.
+            max_hospital_stay_days / get_max_hospital_stay_days: u32 = 30, r _;
+            /// The upper limit of the daily dose in DDD a day, for every
+            /// group; a group's own limit may be lower.
+            upper_ddd_per_day / get_upper_ddd_per_day: f64 = 10.0, r _;
+            /// The longest duration of a single purchase, in whole days.
+            max_single_purchase_days / get_max_single_purchase_days: u32 = 150, r _;
             /// The weight of the coefficient of variation in the refill
             /// length, `DVAR`.
             dvar / get_dvar: f64 = 0.5, r _;
@@ -443,16 +445,18 @@ fn validate(
     let g = globals;
     for (what, value) in [
         ("max_refill_for_average_days", g.max_refill_for_average_days),
-        ("max_ddd_per_day", g.max_ddd_per_day),
         ("max_single_purchase_days", g.max_single_purchase_days),
     ] {
-        domain(what, value, positive(value), "(0, inf)", None)?;
+        domain(what, f64::from(value), value > 0, "(0, inf)", None)?;
     }
-    for (what, value) in [
-        ("max_hospital_stay_days", g.max_hospital_stay_days),
-        ("dvar", g.dvar),
-        ("adherence", g.adherence),
-    ] {
+    domain(
+        "upper_ddd_per_day",
+        g.upper_ddd_per_day,
+        positive(g.upper_ddd_per_day),
+        "(0, inf)",
+        None,
+    )?;
+    for (what, value) in [("dvar", g.dvar), ("adherence", g.adherence)] {
         domain(what, value, at_least_0(value), "[0, inf)", None)?;
     }
     for (k, q) in groups.iter().enumerate() {
@@ -623,7 +627,7 @@ pub fn drug_use_periods_with(
         while i < rows.len() {
             let group = rows[i].0;
             let q = &groups[group as usize];
-            let upper = q.upper_ddd_per_day.min(globals.max_ddd_per_day);
+            let upper = q.upper_ddd_per_day.min(globals.upper_ddd_per_day);
             // Same-day rows are one purchase.
             let mut series: Vec<Purchase> = Vec::new();
             let mut single_parts: Vec<(Option<f64>, Option<f64>, f64)> = Vec::new();
@@ -653,11 +657,12 @@ pub fn drug_use_periods_with(
                     (None, Some(ddd)) => ddd * (1.0 + globals.adherence) / q.common_ddd_per_day,
                     (None, None) => q.min_period_days,
                 };
-                s.single = raw.min(globals.max_single_purchase_days);
+                s.single = raw.min(f64::from(globals.max_single_purchase_days));
             }
             let t = refill_times(&series, &person_stays);
             let ddd: Vec<Option<f64>> = series.iter().map(|s| s.ddd).collect();
-            let (avg, cv) = temporal_averages(&ddd, &t, globals.max_refill_for_average_days);
+            let (avg, cv) =
+                temporal_averages(&ddd, &t, f64::from(globals.max_refill_for_average_days));
             let erfl = |i: usize, amount: f64| -> Option<f64> {
                 avg[i].map(|a| {
                     (amount * (1.0 + globals.dvar * cv) / a.min(upper)).min(q.max_refill_days)
@@ -723,7 +728,7 @@ pub fn drug_use_periods_with(
                     if a >= end {
                         break;
                     }
-                    if b - a > globals.max_hospital_stay_days {
+                    if b - a > f64::from(globals.max_hospital_stay_days) {
                         break;
                     }
                     end += b - a.max(day);
