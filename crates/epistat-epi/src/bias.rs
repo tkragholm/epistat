@@ -33,7 +33,7 @@
 //! `A = a PPV_exposed + b (1 - NPV_exposed)` from predictive values and
 //! `A = a PPV_exposed / Se_exposed` from the positive predictive value and
 //! the sensitivity. `Se + Sp - 1` must be positive, or the classification is
-//! no better than chance, and [`SeSp::new`] refuses a pair that is not.
+//! no better than chance, and [`SeSp::checked`] refuses a pair that is not.
 //!
 //! When exposure is recorded with sensitivity `Se` and no false positives and
 //! the comparators are everyone not recorded as exposed, [`missed_exposure`]
@@ -151,7 +151,7 @@ pub use roles::{
     RateMisclass, SeSp, Strata,
 };
 
-use epistat_core::{Bootstrap, Estimate, Extensible, InputError, Level, Scale, check};
+use epistat_core::{Bootstrap, Estimate, InputError, Level, Probability, Scale, check};
 use epistat_stats::dist::beta;
 use epistat_stats::dist::normal;
 
@@ -287,10 +287,11 @@ fn outcome_cells(t: &Counts2x2, se: [f64; 2], sp: [f64; 2]) -> Counts2x2 {
 ///
 /// # Errors
 ///
-/// [`crate::Error`] when the table is invalid.
+/// [`crate::Error`] when the table is invalid or a pair of sensitivity and
+/// specificity is no better than chance.
 pub fn correct_exposure(t: &Counts2x2, m: &ExposureMisclass) -> Result<Corrected, Error> {
     t.check()?;
-    let (se, sp) = roles::arrays(m.cases, m.noncases);
+    let (se, sp) = roles::arrays(m.cases, m.noncases)?;
     Ok(Corrected::from_cells(exposure_cells(t, se, sp)))
 }
 
@@ -299,10 +300,11 @@ pub fn correct_exposure(t: &Counts2x2, m: &ExposureMisclass) -> Result<Corrected
 ///
 /// # Errors
 ///
-/// [`crate::Error`] when the table is invalid.
+/// [`crate::Error`] when the table is invalid or a pair of sensitivity and
+/// specificity is no better than chance.
 pub fn correct_outcome(t: &Counts2x2, m: &OutcomeMisclass) -> Result<Corrected, Error> {
     t.check()?;
-    let (se, sp) = roles::arrays(m.exposed, m.unexposed);
+    let (se, sp) = roles::arrays(m.exposed, m.unexposed)?;
     Ok(Corrected::from_cells(outcome_cells(t, se, sp)))
 }
 
@@ -317,8 +319,8 @@ pub fn correct_exposure_predictive(
     p: &ByOutcome<Predictive>,
 ) -> Result<Corrected, Error> {
     t.check()?;
-    let ppv = [p.cases.ppv(), p.noncases.ppv()];
-    let npv = [p.cases.npv(), p.noncases.npv()];
+    let ppv = [p.cases.ppv.value(), p.noncases.ppv.value()];
+    let npv = [p.cases.npv.value(), p.noncases.npv.value()];
     let big_a = t.exposed_cases * ppv[0] + t.unexposed_cases * (1.0 - npv[0]);
     let big_c = t.exposed_noncases * ppv[1] + t.unexposed_noncases * (1.0 - npv[1]);
     Ok(Corrected::from_cells(Counts2x2 {
@@ -343,8 +345,8 @@ pub fn correct_outcome_predictive(
     p: &ByExposure<Predictive>,
 ) -> Result<Corrected, Error> {
     t.check()?;
-    let ppv = [p.exposed.ppv(), p.unexposed.ppv()];
-    let npv = [p.exposed.npv(), p.unexposed.npv()];
+    let ppv = [p.exposed.ppv.value(), p.unexposed.ppv.value()];
+    let npv = [p.exposed.npv.value(), p.unexposed.npv.value()];
     let big_a = t.exposed_cases * ppv[0] + t.exposed_noncases * (1.0 - npv[0]);
     let big_b = t.unexposed_cases * ppv[1] + t.unexposed_noncases * (1.0 - npv[1]);
     Ok(Corrected::from_cells(Counts2x2 {
@@ -368,11 +370,10 @@ pub fn correct_outcome_predictive(
 ///
 /// # Errors
 ///
-/// [`crate::Error`] when the table is invalid.
+/// [`crate::Error`] when the table is invalid or a sensitivity is 0.
 pub fn correct_outcome_ppv(t: &Counts2x2, p: &ByExposure<PpvSe>) -> Result<Corrected, Error> {
     t.check()?;
-    let ppv = [p.exposed.ppv(), p.unexposed.ppv()];
-    let se = [p.exposed.sensitivity(), p.unexposed.sensitivity()];
+    let (ppv, se) = roles::ppv_se_arrays(p.exposed, p.unexposed)?;
     let big_a = t.exposed_cases * ppv[0] / se[0];
     let big_b = t.unexposed_cases * ppv[1] / se[1];
     Ok(Corrected::from_cells(Counts2x2 {
@@ -393,8 +394,7 @@ pub fn correct_outcome_ppv(t: &Counts2x2, p: &ByExposure<PpvSe>) -> Result<Corre
 /// As [`correct_outcome_ppv`].
 pub fn correct_exposure_ppv(t: &Counts2x2, p: &ByOutcome<PpvSe>) -> Result<Corrected, Error> {
     t.check()?;
-    let ppv = [p.cases.ppv(), p.noncases.ppv()];
-    let se = [p.cases.sensitivity(), p.noncases.sensitivity()];
+    let (ppv, se) = roles::ppv_se_arrays(p.cases, p.noncases)?;
     let big_a = t.exposed_cases * ppv[0] / se[0];
     let big_c = t.exposed_noncases * ppv[1] / se[1];
     Ok(Corrected::from_cells(Counts2x2 {
@@ -406,8 +406,8 @@ pub fn correct_exposure_ppv(t: &Counts2x2, p: &ByOutcome<PpvSe>) -> Result<Corre
 }
 
 /// Selection probabilities by cell of the table, the probability that a
-/// person of that cell is in the table.
-pub type Selection = Cells<f64>;
+/// person of that cell is in the table. A correction needs each above 0.
+pub type Selection = Cells<Probability>;
 
 /// The four values of `cells` in the order of the parameters of a draw:
 /// exposed cases, unexposed cases, exposed non-cases, unexposed non-cases.
@@ -420,11 +420,14 @@ const fn selection_order<T: Copy>(cells: &Cells<T>) -> [T; 4] {
     ]
 }
 
-fn check_selection(s: &Selection) -> Result<(), Error> {
-    if selection_order(s).iter().any(|x| !(*x > 0.0 && *x <= 1.0)) {
+/// The four selection probabilities in the order of [`selection_order`],
+/// each checked to be above 0.
+fn check_selection(s: &Selection) -> Result<[f64; 4], Error> {
+    let p = selection_order(s).map(Probability::value);
+    if p.iter().any(|x| *x <= 0.0) {
         return Err(BiasError::Parameter("selection probabilities must be in (0, 1]").into());
     }
-    Ok(())
+    Ok(p)
 }
 
 /// The factor `(s_c s_b) / (s_a s_d)` that the observed odds ratio is
@@ -433,10 +436,11 @@ fn check_selection(s: &Selection) -> Result<(), Error> {
 ///
 /// # Errors
 ///
-/// [`crate::Error`] when a probability is not in `(0, 1]`.
+/// [`crate::Error`] when a probability is 0.
 pub fn selection_bias_factor(s: &Selection) -> Result<f64, Error> {
-    check_selection(s)?;
-    Ok((s.unexposed_cases * s.exposed_noncases) / (s.exposed_cases * s.unexposed_noncases))
+    let [exposed_cases, unexposed_cases, exposed_noncases, unexposed_noncases] =
+        check_selection(s)?;
+    Ok((unexposed_cases * exposed_noncases) / (exposed_cases * unexposed_noncases))
 }
 
 /// Corrects a table for selection: each cell is divided by its selection
@@ -444,7 +448,7 @@ pub fn selection_bias_factor(s: &Selection) -> Result<f64, Error> {
 ///
 /// # Errors
 ///
-/// [`crate::Error`] when the table or a probability is invalid.
+/// [`crate::Error`] when the table is invalid or a probability is 0.
 pub fn correct_selection(t: &Counts2x2, s: &Selection) -> Result<Corrected, Error> {
     t.check()?;
     check_selection(s)?;
@@ -453,26 +457,28 @@ pub fn correct_selection(t: &Counts2x2, s: &Selection) -> Result<Corrected, Erro
 
 fn selection_cells(t: &Counts2x2, s: &Selection) -> Counts2x2 {
     Counts2x2 {
-        exposed_cases: t.exposed_cases / s.exposed_cases,
-        unexposed_cases: t.unexposed_cases / s.unexposed_cases,
-        exposed_noncases: t.exposed_noncases / s.exposed_noncases,
-        unexposed_noncases: t.unexposed_noncases / s.unexposed_noncases,
+        exposed_cases: t.exposed_cases / s.exposed_cases.value(),
+        unexposed_cases: t.unexposed_cases / s.unexposed_cases.value(),
+        exposed_noncases: t.exposed_noncases / s.exposed_noncases.value(),
+        unexposed_noncases: t.unexposed_noncases / s.unexposed_noncases.value(),
     }
 }
 
 /// The bias factor of an unmeasured binary confounder, `(p1 (R - 1) + 1) / (p0
 /// (R - 1) + 1)`: the observed risk ratio divided by it is the adjusted one.
-/// `p1` and `p0` are the prevalences among the exposed and the unexposed, and
-/// `rr_cd` the risk ratio between confounder and outcome among the unexposed.
+/// `p1` and `p0` are the prevalences of `confounder` among the exposed and the
+/// unexposed, and `R` its association with the outcome among the unexposed,
+/// read as a risk ratio.
 ///
 /// # Errors
 ///
-/// [`crate::Error`] when a prevalence is outside `[0, 1]` or `rr_cd`
-/// is not positive.
-pub fn confounding_bias_factor(p1: f64, p0: f64, rr_cd: f64) -> Result<f64, Error> {
-    if !(0.0..=1.0).contains(&p1) || !(0.0..=1.0).contains(&p0) {
-        return Err(BiasError::Parameter("prevalences must be in [0, 1]").into());
-    }
+/// [`crate::Error`] when the association is not positive and finite.
+pub fn confounding_bias_factor(confounder: &Confounder) -> Result<f64, Error> {
+    let (p1, p0, rr_cd) = (
+        confounder.prevalence_exposed.value(),
+        confounder.prevalence_unexposed.value(),
+        confounder.association,
+    );
     if !(rr_cd > 0.0 && rr_cd.is_finite()) {
         return Err(
             BiasError::Parameter("the confounder-outcome risk ratio must be positive").into(),
@@ -503,10 +509,20 @@ impl MissedExposure {
     }
 }
 
-/// The correction of a risk difference for exposure recorded with
-/// sensitivity `sensitivity` and no false positives, where the comparators
-/// are everyone not recorded as exposed and so hold the exposed that were
-/// missed.
+/// An exposure recorded with no false positives: the share of the cohort
+/// recorded as exposed and the sensitivity of the record, the share of the
+/// truly exposed that it records.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ExposureRecord {
+    /// The share recorded as exposed, `p`, below 1.
+    pub prevalence: Probability,
+    /// The sensitivity of the record, `Se`, above 0.
+    pub sensitivity: Probability,
+}
+
+/// The correction of a risk difference for exposure recorded as `record`
+/// says, where the comparators are everyone not recorded as exposed and so
+/// hold the exposed that were missed.
 ///
 /// With `p` the share recorded as exposed and `Se` the sensitivity, the true
 /// share is `p / Se`. The comparators' risk is a mixture pulled toward that
@@ -521,11 +537,28 @@ impl MissedExposure {
 /// [`correct_exposure`] with perfect specificity, read off the risk
 /// difference alone \[1\].
 ///
+/// ```
+/// use epistat_core::Probability;
+/// use epistat_epi::bias::{ExposureRecord, missed_exposure};
+///
+/// let record = ExposureRecord {
+///     prevalence: Probability::new(0.3)?,
+///     sensitivity: Probability::new(0.8)?,
+/// };
+/// let m = missed_exposure(record)?;
+/// assert_eq!(m.correct(-0.10), Some(-0.10 * (0.7 / (1.0 - 0.3 / 0.8))));
+/// # Ok::<(), epistat_epi::Error>(())
+/// ```
+///
 /// # Errors
 ///
-/// [`crate::Error`] when `sensitivity` is outside `(0, 1]` or
-/// `observed_prevalence` outside `[0, 1)`, NaN included.
-pub fn missed_exposure(
+/// [`crate::Error`] when the sensitivity is 0 or the prevalence is 1.
+pub fn missed_exposure(record: ExposureRecord) -> Result<MissedExposure, Error> {
+    missed_exposure_values(record.prevalence.value(), record.sensitivity.value())
+}
+
+/// [`missed_exposure`] of a prevalence and a sensitivity, each checked.
+fn missed_exposure_values(
     observed_prevalence: f64,
     sensitivity: f64,
 ) -> Result<MissedExposure, Error> {
@@ -561,9 +594,9 @@ pub struct Confounder {
     /// The association with the outcome among the unexposed.
     pub association: f64,
     /// The prevalence among the exposed.
-    pub prevalence_exposed: f64,
+    pub prevalence_exposed: Probability,
     /// The prevalence among the unexposed.
-    pub prevalence_unexposed: f64,
+    pub prevalence_unexposed: Probability,
 }
 
 /// A table adjusted for an unmeasured binary confounder.
@@ -596,11 +629,10 @@ pub fn adjust_confounding(
     c: &Confounder,
 ) -> Result<Confounded, Error> {
     t.check()?;
-    if !(0.0..=1.0).contains(&c.prevalence_exposed)
-        || !(0.0..=1.0).contains(&c.prevalence_unexposed)
-    {
-        return Err(BiasError::Parameter("prevalences must be in [0, 1]").into());
-    }
+    let (prevalence_exposed, prevalence_unexposed) = (
+        c.prevalence_exposed.value(),
+        c.prevalence_unexposed.value(),
+    );
     if measure != ConfoundingMeasure::RiskDifference
         && !(c.association > 0.0 && c.association.is_finite())
     {
@@ -620,8 +652,8 @@ pub fn adjust_confounding(
     let r = c.association;
     let (present, absent, crude, smr, mh) = match measure {
         ConfoundingMeasure::RiskRatio => {
-            let m1 = (a + cc) * c.prevalence_exposed;
-            let n1 = (b + d) * c.prevalence_unexposed;
+            let m1 = (a + cc) * prevalence_exposed;
+            let n1 = (b + d) * prevalence_unexposed;
             let a1 = (r * m1 * a) / (r * m1 + (a + cc) - m1);
             let b1 = (r * n1 * b) / (r * n1 + (b + d) - n1);
             let (c1, d1) = (m1 - a1, n1 - b1);
@@ -649,8 +681,8 @@ pub fn adjust_confounding(
             )
         }
         ConfoundingMeasure::OddsRatio => {
-            let c1 = cc * c.prevalence_exposed;
-            let d1 = d * c.prevalence_unexposed;
+            let c1 = cc * prevalence_exposed;
+            let d1 = d * prevalence_unexposed;
             let a1 = (r * c1 * a) / (r * c1 + cc - c1);
             let b1 = (r * d1 * b) / (r * d1 + d - d1);
             let (c0, d0) = (cc - c1, d - d1);
@@ -679,8 +711,8 @@ pub fn adjust_confounding(
             )
         }
         ConfoundingMeasure::RiskDifference => {
-            let m1 = (a + cc) * c.prevalence_exposed;
-            let n1 = (b + d) * c.prevalence_unexposed;
+            let m1 = (a + cc) * prevalence_exposed;
+            let n1 = (b + d) * prevalence_unexposed;
             let (m0, n0) = (a + cc - m1, b + d - n1);
             let a1 = (r * m1 * m0 + m1 * a) / (a + cc);
             let b1 = (r * n1 * n0 + n1 * b) / (b + d);
@@ -964,50 +996,38 @@ impl<S: Strata> Pair<S> {
     }
 }
 
-/// Options of a probabilistic bias analysis.
-///
-/// There is no `Default`, since the seed of the draws is the caller's:
-/// [`ProbOptions::new`] takes the draws and their seed, and a literal names
-/// the other options and ends in `..ProbOptions::new(bootstrap)`.
-///
-/// ```
-/// use epistat_core::{Bootstrap, Level, Seed};
-/// use epistat_epi::bias::ProbOptions;
-///
-/// let opts = ProbOptions {
-///     random_error: true,
-///     level: Level::alpha(0.05)?,
-///     ..ProbOptions::new(Bootstrap::new(10_000, Seed(2026)))
-/// };
-/// assert!(opts.random_error);
-/// # Ok::<(), epistat_core::InputError>(())
-/// ```
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct ProbOptions {
-    /// The number of draws, `bootstrap.replicates`, and their root seed:
-    /// draw `r` uses `Stream::for_replicate(bootstrap.seed, r)`.
-    pub bootstrap: Bootstrap,
-    /// Whether to add the sampling error of the table to the systematic error.
-    pub random_error: bool,
-    /// The level of the limits: they are the percentiles at
-    /// [`Level::lower_probability`] and [`Level::upper_probability`].
-    /// `Level::alpha(0.05)` gives the 2.5 and 97.5 percentiles, as
-    /// `episensr`'s `alpha = 0.05`.
-    pub level: Level,
-    #[doc(hidden)]
-    pub _extensible: Extensible,
-}
-
-impl ProbOptions {
-    /// `bootstrap.replicates` draws from the root seed `bootstrap.seed`,
-    /// without random error, with limits at [`Level::P95`].
-    #[must_use]
-    pub const fn new(bootstrap: Bootstrap) -> Self {
-        Self {
-            bootstrap,
-            random_error: false,
-            level: Level::P95,
-            _extensible: Extensible::NEW,
+epistat_core::spec! {
+    /// Options of a probabilistic bias analysis.
+    ///
+    /// `new` takes the draws and their root seed, since the seed is the
+    /// caller's, and the setters set the rest.
+    ///
+    /// ```
+    /// use epistat_core::{Bootstrap, Level, Seed};
+    /// use epistat_epi::bias::ProbOptions;
+    ///
+    /// let opts = ProbOptions::new(Bootstrap::new(10_000, Seed(2026)))
+    ///     .random_error(true)
+    ///     .level(Level::alpha(0.05)?);
+    /// assert!(*opts.get_random_error());
+    /// # Ok::<(), epistat_core::InputError>(())
+    /// ```
+    #[derive(Debug, Clone, Copy, PartialEq)]
+    pub struct ProbOptions {
+        required {
+            /// The number of draws, `bootstrap.replicates`, and their root
+            /// seed: draw `r` uses `Stream::for_replicate(bootstrap.seed, r)`.
+            bootstrap / get_bootstrap: Bootstrap, r "reps";
+        }
+        optional {
+            /// Whether to add the sampling error of the table to the
+            /// systematic error. Default false.
+            random_error / get_random_error: bool = false, r _;
+            /// The level of the limits: they are the percentiles at
+            /// [`Level::lower_probability`] and [`Level::upper_probability`].
+            /// `Level::alpha(0.05)` gives the 2.5 and 97.5 percentiles, as
+            /// `episensr`'s `alpha = 0.05`. Default 95%.
+            level / get_level: Level = Level::P95, r "alpha";
         }
     }
 }
@@ -1610,11 +1630,13 @@ fn draw_selection(
     if p.iter().any(|x| !(*x > 0.0 && *x <= 1.0)) {
         return None;
     }
+    let [exposed_cases, unexposed_cases, exposed_noncases, unexposed_noncases] =
+        p.map(|x| Probability::new(x).ok());
     Some(Cells {
-        exposed_cases: p[0],
-        unexposed_cases: p[1],
-        exposed_noncases: p[2],
-        unexposed_noncases: p[3],
+        exposed_cases: exposed_cases?,
+        unexposed_cases: unexposed_cases?,
+        exposed_noncases: exposed_noncases?,
+        unexposed_noncases: unexposed_noncases?,
     })
 }
 
@@ -1748,8 +1770,8 @@ fn draw_confounding(
         measure,
         &Confounder {
             association: assoc,
-            prevalence_exposed: p[0],
-            prevalence_unexposed: p[1],
+            prevalence_exposed: Probability::new(p[0]).ok()?,
+            prevalence_unexposed: Probability::new(p[1]).ok()?,
         },
     )
     .ok()
@@ -1786,15 +1808,13 @@ pub struct ProbMissedExposure {
 /// documentation sets out.
 ///
 /// ```
-/// use epistat_core::{Bootstrap, Estimate, Seed};
+/// use epistat_core::{Bootstrap, Estimate, Probability, Seed};
 /// use epistat_epi::bias::{ProbOptions, probabilistic_missed_exposure};
 ///
 /// let observed = Estimate::point(-0.10).with_se(Some(0.02));
-/// let opts = ProbOptions {
-///     random_error: true,
-///     ..ProbOptions::new(Bootstrap::new(2000, Seed(1)))
-/// };
-/// let r = probabilistic_missed_exposure(&observed, 0.3, &[0.7, 0.8, 0.9], &opts)?;
+/// let opts = ProbOptions::new(Bootstrap::new(2000, Seed(1))).random_error(true);
+/// let prevalence = Probability::new(0.3)?;
+/// let r = probabilistic_missed_exposure(&observed, prevalence, &[0.7, 0.8, 0.9], &opts)?;
 /// assert_eq!(r.median_sensitivity, 0.8);
 /// assert_eq!(r.at_median.correct(-0.10), Some(-0.10 * (0.7 / (1.0 - 0.3 / 0.8))));
 /// assert_eq!(r.simulated.n_discarded, 0);
@@ -1806,15 +1826,16 @@ pub struct ProbMissedExposure {
 ///
 /// [`crate::Error`] when `observed` is not finite or is on [`Scale::Log`],
 /// its standard error is missing with random error, negative or not finite,
-/// `observed_prevalence` is outside `[0, 1)`, `sensitivities` is empty or has
+/// `observed_prevalence` is 1, `sensitivities` is empty or has
 /// a value outside `(0, 1]`, or an option is invalid, and
 /// [`crate::Error::NoValidDraws`] when every draw is discarded.
 pub fn probabilistic_missed_exposure(
     observed: &Estimate,
-    observed_prevalence: f64,
+    observed_prevalence: Probability,
     sensitivities: &[f64],
     opts: &ProbOptions,
 ) -> Result<ProbMissedExposure, Error> {
+    let observed_prevalence = observed_prevalence.value();
     let difference = observed.estimate;
     check::finite("observed", &[difference])?;
     if observed.scale != Scale::Identity {
@@ -1852,7 +1873,7 @@ pub fn probabilistic_missed_exposure(
     sorted.sort_unstable_by(f64::total_cmp);
     let median_sensitivity =
         type7(&sorted, 0.5).ok_or(BiasError::Parameter("the sensitivities have no median"))?;
-    let at_median = missed_exposure(observed_prevalence, median_sensitivity)?;
+    let at_median = missed_exposure_values(observed_prevalence, median_sensitivity)?;
 
     let mut draws = Draws::new(
         names(&["sensitivity"]),
@@ -1861,7 +1882,7 @@ pub fn probabilistic_missed_exposure(
     );
     let per_replicate = replicates(opts.bootstrap, |stream| {
         let sensitivity = sensitivities[stream.below(sensitivities.len())];
-        let inflation = missed_exposure(observed_prevalence, sensitivity)
+        let inflation = missed_exposure_values(observed_prevalence, sensitivity)
             .ok()
             .and_then(|m| m.inflation);
         let total = opts.random_error.then(|| {

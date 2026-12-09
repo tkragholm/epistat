@@ -93,7 +93,7 @@
 //!
 //! # Without defiers
 //!
-//! With [`IvOptions::no_defiers`] no person takes the treatment at `Z = 0`
+//! With [`Defiers::Excluded`] no person takes the treatment at `Z = 0`
 //! and not at `Z = 1`: the instrument encourages the treatment (recode it if
 //! it discourages). The types are then twelve, and they reproduce the data if
 //! and only if the monotonicity inequalities hold,
@@ -151,20 +151,23 @@
 //!    for the causal effect in a binary instrumental-variable model. Stata J.
 //!    2011;11(3):345-67.
 
-use epistat_core::Extensible;
-
 use crate::bounds::ratio;
 use crate::bounds::{Bounds, End, Ends};
 use crate::{Counts2x2, Error};
 
-/// The options of [`iv_bounds`].
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct IvOptions {
-    /// Assume that no person takes the treatment at `Z = 0` and not at
-    /// `Z = 1`; false by default.
-    pub no_defiers: bool,
-    #[doc(hidden)]
-    pub _extensible: Extensible,
+/// Whether the sharp bounds of [`iv_bounds`] allow defiers, persons who take
+/// the treatment at `Z = 0` and not at `Z = 1`. R's `bpbounds` names the
+/// choice `monotonicity`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+pub enum Defiers {
+    /// Defiers may exist: the sharp bounds of Balke and Pearl,
+    /// `monotonicity = FALSE`.
+    Allowed,
+    /// No person is a defier: the sharp bounds under monotonicity,
+    /// `monotonicity = TRUE`.
+    Excluded,
 }
 
 /// The result of [`iv_bounds`].
@@ -174,8 +177,8 @@ pub struct IvBounds {
     /// The natural bounds, `None` when the data contradict the mean
     /// independence they rest on.
     pub natural: Option<Bounds>,
-    /// The sharp bounds of Balke and Pearl, without defiers if the options
-    /// say so; `None` when the inequalities of that model fail.
+    /// The sharp bounds of Balke and Pearl, without defiers when they are
+    /// excluded; `None` when the inequalities of that model fail.
     pub sharp: Option<Bounds>,
     /// Whether the instrumental inequalities hold.
     pub instrumental_inequalities: bool,
@@ -451,7 +454,7 @@ impl Shares {
 ///
 /// ```
 /// use epistat_epi::Counts2x2;
-/// use epistat_epi::bounds::instrument::{IvOptions, iv_bounds};
+/// use epistat_epi::bounds::instrument::{Defiers, iv_bounds};
 ///
 /// // A trial whose control arm cannot get the treatment, with deaths as the
 /// // cases: the vitamin A trial that Balke and Pearl analyse.
@@ -469,7 +472,7 @@ impl Shares {
 ///         unexposed_noncases: 2_385.0,
 ///     },
 /// ];
-/// let got = iv_bounds(&tables, &IvOptions::default())?;
+/// let got = iv_bounds(&tables, Defiers::Allowed)?;
 /// assert!(got.instrumental_inequalities);
 /// let sharp = got.sharp.expect("the inequalities hold");
 /// assert!((sharp.effect.lower.value + 0.0054).abs() < 1e-4);
@@ -481,7 +484,7 @@ impl Shares {
 ///
 /// [`Error::Input`] when a count is negative or not finite;
 /// [`Error::Invalid`] when a level of the instrument has no persons.
-pub fn iv_bounds(tables: &[Counts2x2; 2], options: &IvOptions) -> Result<IvBounds, Error> {
+pub fn iv_bounds(tables: &[Counts2x2; 2], defiers: Defiers) -> Result<IvBounds, Error> {
     let s = Shares::new(tables)?;
     let q = s.q;
     let instrumental = (0..2).all(|x| {
@@ -497,7 +500,7 @@ pub fn iv_bounds(tables: &[Counts2x2; 2], options: &IvOptions) -> Result<IvBound
     let natural = (risk1[0].value <= risk1[1].value + TIE
         && risk0[0].value <= risk0[1].value + TIE)
         .then(|| s.bounds(risk1, risk0, None));
-    let sharp = if options.no_defiers {
+    let sharp = if defiers == Defiers::Excluded {
         monotone.then(|| {
             let risk1 = [
                 s.pick(&[share(1, 1, 1)], true),

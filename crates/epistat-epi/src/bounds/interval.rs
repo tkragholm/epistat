@@ -60,8 +60,8 @@
 //!    average performance preserving minmax optimality. ACM Trans Math Softw.
 //!    2020;47(1):5.
 
-use epistat_core::{InputError, Interval, Level, check};
-use epistat_optim::root::{Itp, itp};
+use epistat_core::{FitPolicy, InputError, Interval, Level, check};
+use epistat_optim::root::Itp;
 use epistat_stats::dist::normal;
 
 use crate::Error;
@@ -154,11 +154,12 @@ fn critical(confidence: f64, two_sided: f64, d: f64) -> f64 {
     if f(high) <= 0.0 {
         return high;
     }
-    let options = Itp {
-        tolerance: 4.0 * f64::EPSILON,
-        ..Itp::default()
-    };
-    itp(f, low, high, &options)
+    // The search has no iteration limit, so it ends converged; the policy
+    // only states that the root is used however the search ended.
+    Itp::new()
+        .tolerance(4.0 * f64::EPSILON)
+        .policy(FitPolicy::strict().accept_non_convergence())
+        .solve(f, low, high)
         .expect("the values at the two ends of the bracket differ in sign and are finite")
         .x
 }

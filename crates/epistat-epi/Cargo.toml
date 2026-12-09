@@ -20,6 +20,11 @@ repository.workspace = true
 all-features = true
 rustdoc-args = ["--cfg", "docsrs"]
 
+[features]
+# Serialize and deserialize the option types, for bindings that fill options
+# from a dictionary.
+serde = ["dep:serde", "epistat-core/serde", "epistat-stats/serde"]
+
 [dependencies]
 epistat-core = { path = "../epistat-core", version = "0.1.0" }
 epistat-inference = { path = "../epistat-inference", version = "0.4.0", default-features = false }
@@ -28,6 +33,7 @@ epistat-optim = { path = "../epistat-optim", version = "0.2.0" }
 epistat-rng = { path = "../epistat-rng", version = "0.2.0" }
 epistat-stats = { path = "../epistat-stats", version = "0.3.0" }
 rayon = "1.10"
+serde = { version = "1.0.200", features = ["derive"], optional = true }
 thiserror = "2"
 
 [dev-dependencies]

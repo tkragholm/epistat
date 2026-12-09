@@ -111,7 +111,7 @@
 //!    deriving tight symbolic bounds on causal effects. J Comput Graph Stat.
 //!    2023;32(2):567-76.
 
-use epistat_core::{Extensible, InputError, check};
+use epistat_core::{InputError, check};
 
 use crate::{Counts2x2, Error};
 
@@ -157,15 +157,68 @@ pub enum StratumWeights<'a> {
     Given(&'a [f64]),
 }
 
-/// The options of [`ate_bounds`].
+/// The options of [`ate_bounds`] and
+/// [`ate_intersection`](intersection::ate_intersection): no assumptions and
+/// the strata at their shares by default, set by the setters named after
+/// the fields.
+///
+/// ```
+/// use epistat_epi::bounds::{Assumptions, BoundsOptions, Monotone, StratumWeights};
+///
+/// let weights = [0.25, 0.75];
+/// let options = BoundsOptions::new()
+///     .assumptions(Assumptions {
+///         response: Some(Monotone::Increasing),
+///         selection: None,
+///     })
+///     .weights(StratumWeights::Given(&weights));
+/// assert_eq!(options.get_weights(), StratumWeights::Given(&weights));
+/// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct BoundsOptions<'a> {
-    /// The assumptions; none by default.
-    pub assumptions: Assumptions,
-    /// The weights of the strata; their shares by default.
-    pub weights: StratumWeights<'a>,
-    #[doc(hidden)]
-    pub _extensible: Extensible,
+    assumptions: Assumptions,
+    weights: StratumWeights<'a>,
+}
+
+impl<'a> BoundsOptions<'a> {
+    /// No assumptions, which gives Manski's bounds, and the strata weighted
+    /// by their shares of the persons.
+    #[must_use]
+    pub const fn new() -> Self {
+        Self {
+            assumptions: Assumptions {
+                response: None,
+                selection: None,
+            },
+            weights: StratumWeights::Shares,
+        }
+    }
+
+    /// What is assumed beyond the data. Default: nothing.
+    #[must_use]
+    pub const fn assumptions(mut self, assumptions: Assumptions) -> Self {
+        self.assumptions = assumptions;
+        self
+    }
+
+    /// The weights of the strata. Default: their shares of the persons.
+    #[must_use]
+    pub const fn weights(mut self, weights: StratumWeights<'a>) -> Self {
+        self.weights = weights;
+        self
+    }
+
+    /// The value of [`assumptions`](Self::assumptions).
+    #[must_use]
+    pub const fn get_assumptions(&self) -> Assumptions {
+        self.assumptions
+    }
+
+    /// The value of [`weights`](Self::weights).
+    #[must_use]
+    pub const fn get_weights(&self) -> StratumWeights<'a> {
+        self.weights
+    }
 }
 
 /// One end of a bound with its standard error.
@@ -232,17 +285,14 @@ pub struct AteBounds {
 ///     unexposed_cases: 40.0,
 ///     unexposed_noncases: 260.0,
 /// };
-/// let manski = ate_bounds(&[table], &BoundsOptions::default())?.expect("no assumptions");
+/// let manski = ate_bounds(&[table], &BoundsOptions::new())?.expect("no assumptions");
 /// let (lower, upper) = (manski.bounds.effect.lower.value, manski.bounds.effect.upper.value);
 /// assert!((upper - lower - 1.0).abs() < 1e-12);
 ///
-/// let options = BoundsOptions {
-///     assumptions: Assumptions {
-///         response: Some(Monotone::Increasing),
-///         selection: Some(Monotone::Increasing),
-///     },
-///     ..Default::default()
-/// };
+/// let options = BoundsOptions::new().assumptions(Assumptions {
+///     response: Some(Monotone::Increasing),
+///     selection: Some(Monotone::Increasing),
+/// });
 /// let both = ate_bounds(&[table], &options)?.expect("the treated have the higher risk");
 /// assert_eq!(both.bounds.effect.lower.value, 0.0);
 /// assert!((both.bounds.effect.upper.value - (0.3 - 40.0 / 300.0)).abs() < 1e-12);

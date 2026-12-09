@@ -136,7 +136,7 @@
 //! 2. Chernozhukov V, Kim W, Lee S, Rosen AM. Implementing intersection
 //!    bounds in Stata. Stata J. 2015;15(1):21-44.
 
-use epistat_core::{Extensible, InputError, Interval, Level, Matrix, Seed, check};
+use epistat_core::{InputError, Interval, Level, Matrix, Seed, check};
 use epistat_linalg::eigen::symmetric_eigen_jacobi;
 use epistat_rng::Stream;
 
@@ -165,23 +165,38 @@ pub enum Normals<'a> {
     Given(&'a Matrix),
 }
 
-/// The options of [`intersection_bounds`], [`ate_intersection`] and
-/// [`iv_intersection`].
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct ClrOptions<'a> {
-    /// The level of the one-sided limits and the intervals.
-    pub level: Level,
-    /// The normal draws.
-    pub normals: Normals<'a>,
-    /// Whether the critical values are those of the functions kept by the
-    /// adaptive inequality selection; true by default, as in Stata's
+/// Which bounding functions the critical values are taken over.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+pub enum FunctionSelection {
+    /// The functions kept by the adaptive inequality selection, as Stata's
     /// `clrbound` without `noais`.
-    pub adaptive: bool,
-    #[doc(hidden)]
-    pub _extensible: Extensible,
+    #[default]
+    Adaptive,
+    /// Every function, as `clrbound` with `noais`.
+    All,
 }
 
-impl ClrOptions<'_> {
+/// The options of [`intersection_bounds`], [`ate_intersection`] and
+/// [`iv_intersection`]. `new` takes the seed of the normal draws, and the
+/// setters named after the fields set the rest.
+///
+/// ```
+/// use epistat_core::{Level, Seed};
+/// use epistat_epi::bounds::intersection::{ClrOptions, FunctionSelection, Normals};
+///
+/// let options = ClrOptions::new(Seed(7)).level(Level::P90).selection(FunctionSelection::All);
+/// assert_eq!(options.get_normals(), Normals::Seeded { draws: 10_000, seed: Seed(7) });
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ClrOptions<'a> {
+    level: Level,
+    normals: Normals<'a>,
+    selection: FunctionSelection,
+}
+
+impl<'a> ClrOptions<'a> {
     /// The level 95%, 10,000 vectors of normal draws from `seed`, as Stata's
     /// default `rnd(10000)`, and the adaptive selection.
     #[must_use]
@@ -192,9 +207,49 @@ impl ClrOptions<'_> {
                 draws: 10_000,
                 seed,
             },
-            adaptive: true,
-            _extensible: Extensible::NEW,
+            selection: FunctionSelection::Adaptive,
         }
+    }
+
+    /// The level of the one-sided limits and the intervals. Default 95%.
+    #[must_use]
+    pub const fn level(mut self, level: Level) -> Self {
+        self.level = level;
+        self
+    }
+
+    /// The normal draws. Default: 10,000 vectors from the seed given to
+    /// [`new`](Self::new).
+    #[must_use]
+    pub const fn normals(mut self, normals: Normals<'a>) -> Self {
+        self.normals = normals;
+        self
+    }
+
+    /// The functions the critical values are taken over. Default: the
+    /// adaptive selection.
+    #[must_use]
+    pub const fn selection(mut self, selection: FunctionSelection) -> Self {
+        self.selection = selection;
+        self
+    }
+
+    /// The value of [`level`](Self::level).
+    #[must_use]
+    pub const fn get_level(&self) -> Level {
+        self.level
+    }
+
+    /// The value of [`normals`](Self::normals).
+    #[must_use]
+    pub const fn get_normals(&self) -> Normals<'a> {
+        self.normals
+    }
+
+    /// The value of [`selection`](Self::selection).
+    #[must_use]
+    pub const fn get_selection(&self) -> FunctionSelection {
+        self.selection
     }
 }
 
@@ -720,8 +775,8 @@ impl Problem {
         }
         let mut z = vec![f64::NEG_INFINITY; size];
         let mut stream = Stream::seeded(match options.normals {
-            Normals::Seeded { seed, .. } => seed.value(),
-            Normals::Given(_) => 0,
+            Normals::Seeded { seed, .. } => seed,
+            Normals::Given(_) => Seed(0),
         });
         let mut buffer = vec![0.0; d];
         for (r, row) in z.chunks_exact_mut(k).enumerate() {
@@ -749,10 +804,11 @@ impl Problem {
         let gamma = 1.0 - 0.1 / n.ln();
         let ps = [0.5, confidence, f64::midpoint(1.0, confidence)];
         let flipped: Vec<f64> = self.upper.iter().map(|v| -v).collect();
+        let adaptive = options.selection == FunctionSelection::Adaptive;
         let lower = (!self.lower.is_empty())
-            .then(|| side(&self.lower, &s[..nl], 0, &sim, gamma, &ps, options.adaptive));
+            .then(|| side(&self.lower, &s[..nl], 0, &sim, gamma, &ps, adaptive));
         let upper = (!self.upper.is_empty())
-            .then(|| side(&flipped, &s[nl..], nl, &sim, gamma, &ps, options.adaptive));
+            .then(|| side(&flipped, &s[nl..], nl, &sim, gamma, &ps, adaptive));
         let end = |side: Option<&Side>, sign: f64| {
             side.map(|e| IntersectionEnd {
                 analog: sign * e.analog,
@@ -777,7 +833,7 @@ impl Problem {
             &sim,
             confidence,
             gamma,
-            options.adaptive,
+            adaptive,
         )
         .map(|(l, u)| Interval::new(l, u, options.level));
         Ok(IntersectionBounds {

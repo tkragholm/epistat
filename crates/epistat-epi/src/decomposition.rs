@@ -126,7 +126,7 @@
 //! 3. Efron B, Tibshirani RJ. An Introduction to the Bootstrap. New York:
 //!    Chapman & Hall; 1993.
 
-use epistat_core::{Bootstrap, Estimate, InputError, Level, Scale, check};
+use epistat_core::{Bootstrap, Estimate, InputError, Level, check};
 use epistat_inference::bootstrap::{Replicated, cluster_totals};
 use epistat_stats::sum::exact;
 use epistat_stats::wald;
@@ -520,9 +520,8 @@ pub fn kitagawa_cluster_bootstrap(
             what: "the per-cluster totals",
         }),
     })?;
-    let width = columns.len();
     let replicates = draws
-        .chunks_exact(width)
+        .rows()
         .map(|row| {
             let column =
                 |offset: usize| -> Vec<f64> { (0..strata).map(|i| row[4 * i + offset]).collect() };
@@ -770,7 +769,7 @@ pub fn kitagawa_poisson(
         return Ok(None);
     };
     let part = |estimate: f64, variance: f64| {
-        wald(estimate, Some(variance.sqrt()), level, Scale::Identity)
+        wald(estimate, Some(variance.sqrt()), level)
     };
     Ok(Some(PoissonDecomposition {
         gap: part(d.gap, v.gap),

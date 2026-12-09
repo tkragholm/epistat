@@ -1,6 +1,6 @@
 //! The error of every fallible function in the crate.
 
-use epistat_core::{Classify, ErrorKind, InputError, check};
+use epistat_core::{Classify, Concept, FitError, InputError, Refusal, check};
 
 use crate::bias::BiasError;
 use crate::evalue::EValueError;
@@ -15,15 +15,22 @@ use crate::sir::SirError;
 /// Invalid input is [`Error::Input`] where one argument and its value say
 /// what is wrong, and [`Error::Invalid`] where the rule involves several
 /// arguments or no single value, such as a table without a count in a row.
-/// The other variants are results the method does not define on input it
-/// accepted.
+/// Input that leaves the whole estimand undefined, such as a stratum with
+/// no expected events, has a variant of its own with the code
+/// `fit.undefined`; a single quantity that is undefined inside a valid
+/// result is `None` there instead. The code of each variant, a core
+/// [`Concept`], is given in its documentation.
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, thiserror::Error)]
 pub enum Error {
     /// An argument's value cannot be used.
     #[error(transparent)]
     Input(#[from] InputError),
-    /// `epi.invalid`: the input breaks a rule of the method.
+    /// A search inside the method flagged its result and the method's
+    /// policy did not accept it. The code is the refusal's.
+    #[error(transparent)]
+    Refused(#[from] Refusal),
+    /// `input.domain`: the input breaks a rule of the method.
     #[error("{what}: {rule}")]
     Invalid {
         /// The argument or arguments.
@@ -31,65 +38,67 @@ pub enum Error {
         /// The rule they break.
         rule: &'static str,
     },
-    /// `epi.negative_cell`: a table corrected for bias has a negative cell: the
+    /// `fit.undefined`: a table corrected for bias has a negative cell: the
     /// assumed bias parameters are incompatible with the observed table.
     #[error("the parameters give a negative cell in the corrected table")]
     NegativeCell,
-    /// `epi.no_valid_draws`: every draw of a probabilistic bias analysis was
+    /// `fit.undefined`: every draw of a probabilistic bias analysis was
     /// discarded.
     #[error("all {discarded} draws were discarded: the parameters are incompatible with the table")]
     NoValidDraws {
         /// The number of draws discarded.
         discarded: usize,
     },
-    /// `epi.no_information`: no matched set carries information, such as pairs
+    /// `fit.undefined`: no matched set carries information, such as pairs
     /// without a non-zero difference.
     #[error("no matched set carries information")]
     NoInformation,
-    /// `epi.zero_variance`: the variance of a test statistic is zero.
+    /// `fit.undefined`: the variance of a test statistic is zero.
     #[error("the variance of the statistic is zero")]
     ZeroVariance,
-    /// `epi.zero_scale`: the scale of the scores is zero, so the scores are
+    /// `fit.undefined`: the scale of the scores is zero, so the scores are
     /// undefined.
     #[error("the scale of the scores is zero")]
     ZeroScale,
-    /// `epi.zero_expected`: a stratum has no expected events, so its ratio is
-    /// undefined.
-    #[error("a stratum has no expected events")]
+    /// `fit.undefined`: no expected events, in a stratum or in total, so the
+    /// ratio is undefined.
+    #[error("no expected events")]
     ZeroExpected,
-    /// `epi.too_large`: the exact distribution asked for is too large to
-    /// tabulate.
+    /// `unsupported.option`: the exact distribution asked for is too large
+    /// to tabulate.
     #[error("the exact distribution is too large to tabulate")]
     TooLarge,
 }
 
 impl Classify for Error {
-    fn kind(&self) -> ErrorKind {
+    fn code(&self) -> Concept {
         match self {
-            Self::Input(e) => e.kind(),
-            Self::Invalid { .. } => ErrorKind::Input,
-            Self::TooLarge => ErrorKind::Unsupported,
+            Self::Input(e) => e.code(),
+            Self::Refused(refusal) => refusal.code(),
+            Self::Invalid { .. } => Concept::Domain,
+            Self::TooLarge => Concept::UnsupportedOption,
             Self::NegativeCell
             | Self::NoValidDraws { .. }
             | Self::NoInformation
             | Self::ZeroVariance
             | Self::ZeroScale
-            | Self::ZeroExpected => ErrorKind::Numerical,
+            | Self::ZeroExpected => Concept::Undefined,
         }
     }
 
-    fn code(&self) -> &'static str {
+    /// The crate whose search refused its result for [`Error::Refused`], and
+    /// `"epistat-epi"` for every other variant: the input was checked here.
+    fn origin(&self) -> &'static str {
         match self {
-            Self::Input(e) => e.code(),
-            Self::Invalid { .. } => "epi.invalid",
-            Self::NegativeCell => "epi.negative_cell",
-            Self::NoValidDraws { .. } => "epi.no_valid_draws",
-            Self::NoInformation => "epi.no_information",
-            Self::ZeroVariance => "epi.zero_variance",
-            Self::ZeroScale => "epi.zero_scale",
-            Self::ZeroExpected => "epi.zero_expected",
-            Self::TooLarge => "epi.too_large",
+            Self::Refused(refusal) => refusal.origin(),
+            _ => "epistat-epi",
         }
+    }
+}
+
+impl<F> From<FitError<F, Self>> for Error {
+    fn from(error: FitError<F, Self>) -> Self {
+        error.into_error()
     }
 }
 

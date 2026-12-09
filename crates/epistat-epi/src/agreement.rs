@@ -48,7 +48,7 @@
 //! 2. Feinstein AR, Cicchetti DV. High agreement but low kappa: I. The
 //!    problems of two paradoxes. J Clin Epidemiol 1990;43:543-549.
 
-use epistat_core::{Bootstrap, InputError};
+use epistat_core::{Bootstrap, InputError, Matrix};
 use epistat_inference::bootstrap::cluster_totals;
 
 use crate::Error;
@@ -202,24 +202,26 @@ pub fn cluster_bootstrap(
         }
     }
     let totals = if cells.is_empty() || labels.is_empty() {
-        Vec::new()
+        None
     } else {
         let views: Vec<&[f64]> = cells.iter().map(Vec::as_slice).collect();
-        cluster_totals(&views, bootstrap).map_err(|error| match error {
-            epistat_inference::Error::Input(input) => Error::Input(input),
-            _ => Error::Input(InputError::Empty {
-                what: "the per-cluster cells",
-            }),
-        })?
+        Some(
+            cluster_totals(&views, bootstrap).map_err(|error| match error {
+                epistat_inference::Error::Input(input) => Error::Input(input),
+                _ => Error::Input(InputError::Empty {
+                    what: "the per-cluster cells",
+                }),
+            })?,
+        )
     };
-    let width = 4 * classifications.len();
     Ok((0..classifications.len())
         .map(|k| {
             let sum = |cell: usize| cells[4 * k + cell].iter().sum::<f64>();
             ReplicatedTable {
                 point: Classification::new(sum(0), sum(1), sum(2), sum(3)),
                 replicates: totals
-                    .chunks_exact(width)
+                    .iter()
+                    .flat_map(Matrix::rows)
                     .map(|t| {
                         Classification::new(t[4 * k], t[4 * k + 1], t[4 * k + 2], t[4 * k + 3])
                     })

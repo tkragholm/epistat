@@ -140,7 +140,7 @@ mod network;
 use core::fmt;
 use std::collections::BTreeMap;
 
-use epistat_core::{Estimate, Extensible, InputError, Interval, Level, Reference, Scale, Test};
+use epistat_core::{Estimate, InputError, Interval, Level, Reference, Scale, Test};
 use epistat_linalg::eigen::pinv;
 use epistat_stats::dist::tilted::Tilted;
 
@@ -235,49 +235,46 @@ impl<'a> ExactData<'a> {
     }
 }
 
-/// Exact conditional logistic regression, Stata's `exlogistic`.
-///
-/// ```
-/// use epistat_epi::exact_logistic::{ExactData, ExactLogistic};
-///
-/// // 3 of 44 exposed and 9 of 36 unexposed with the event, as two rows of
-/// // trials.
-/// let events = [3.0, 9.0];
-/// let trials = [44.0, 36.0];
-/// let exposed = [1.0, 0.0];
-/// let data = ExactData::new(&events).trials(&trials).term("exposed", &exposed);
-/// let fit = ExactLogistic::default().fit(&data)?;
-/// let term = &fit.terms[0];
-/// // The conditional estimate of the odds ratio is Fisher's, 0.2237.
-/// let estimate = term.estimate.expect("an interior statistic");
-/// assert!((estimate.estimate.exp() - 0.223_720_366).abs() < 1e-8);
-/// // The probability test is Fisher's exact test.
-/// assert!((term.probability.p_value.unwrap() - 0.030_079_159_175_167).abs() < 1e-12);
-/// # Ok::<(), epistat_epi::Error>(())
-/// ```
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct ExactLogistic {
-    /// The level of the intervals, 0.95 by default.
-    pub level: Level,
-    /// The most states of the enumeration held at once, 2,000,000 by
-    /// default, about 64 MB for each of the three lists it keeps.
-    pub max_states: usize,
-    /// The most state transitions of the enumeration, `2e9` by default,
-    /// about 20 seconds at the 10 ns a transition takes at most on a
-    /// desktop.
-    pub max_work: u64,
-    #[doc(hidden)]
-    pub _extensible: Extensible,
+epistat_core::spec! {
+    /// Exact conditional logistic regression, Stata's `exlogistic`.
+    ///
+    /// ```
+    /// use epistat_epi::exact_logistic::{ExactData, ExactLogistic};
+    ///
+    /// // 3 of 44 exposed and 9 of 36 unexposed with the event, as two rows of
+    /// // trials.
+    /// let events = [3.0, 9.0];
+    /// let trials = [44.0, 36.0];
+    /// let exposed = [1.0, 0.0];
+    /// let data = ExactData::new(&events).trials(&trials).term("exposed", &exposed);
+    /// let fit = ExactLogistic::new().fit(&data)?;
+    /// let term = &fit.terms[0];
+    /// // The conditional estimate of the odds ratio is Fisher's, 0.2237.
+    /// let estimate = term.estimate.expect("an interior statistic");
+    /// assert!((estimate.estimate.exp() - 0.223_720_366).abs() < 1e-8);
+    /// // The probability test is Fisher's exact test.
+    /// assert!((term.probability.p_value.unwrap() - 0.030_079_159_175_167).abs() < 1e-12);
+    /// # Ok::<(), epistat_epi::Error>(())
+    /// ```
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    pub struct ExactLogistic {
+        optional {
+            /// The level of the intervals. Default 95%.
+            level / get_level: Level = Level::P95, r "level";
+            /// The most states of the enumeration held at once. Default
+            /// 2,000,000, about 64 MB for each of the three lists it keeps.
+            max_states / get_max_states: usize = 2_000_000, r _;
+            /// The most state transitions of the enumeration. Default `2e9`,
+            /// about 20 seconds at the 10 ns a transition takes at most on a
+            /// desktop.
+            max_work / get_max_work: u64 = 2_000_000_000, r _;
+        }
+    }
 }
 
 impl Default for ExactLogistic {
     fn default() -> Self {
-        Self {
-            level: Level::P95,
-            max_states: 2_000_000,
-            max_work: 2_000_000_000,
-            _extensible: Extensible::NEW,
-        }
+        Self::new()
     }
 }
 

@@ -65,8 +65,9 @@
 
 use core::fmt;
 
-use epistat_core::{Extensible, InputError, Interval, Level, Reference, Test};
+use epistat_core::{InputError, Interval, Level, Reference, Test};
 use epistat_stats::dist::Hypergeometric;
+pub use epistat_stats::ttest::Alternative;
 
 use crate::conditional::Conditional;
 use crate::{Counts2x2, Error};
@@ -75,43 +76,45 @@ use crate::{Counts2x2, Error};
 /// when the two-sided p-value collects the outcomes no more likely.
 const REL_ERR: f64 = 1.0 + 1e-7;
 
-/// The alternative hypothesis.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Alternative {
-    /// The odds ratio differs from the null value.
-    #[default]
-    TwoSided,
-    /// The odds ratio is below the null value.
-    Less,
-    /// The odds ratio is above the null value.
-    Greater,
-}
-
-/// The options of [`fisher_test`], R's `alternative`, `conf.level` and `or`.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct FisherOptions {
-    /// The alternative hypothesis, two-sided by default.
-    pub alternative: Alternative,
-    /// The level of the interval, 0.95 by default.
-    pub level: Level,
-    /// The odds ratio under the null hypothesis, 1 by default.
-    pub null_odds_ratio: f64,
-    #[doc(hidden)]
-    pub _extensible: Extensible,
-}
-
-impl Default for FisherOptions {
-    fn default() -> Self {
-        Self {
-            alternative: Alternative::TwoSided,
-            level: Level::P95,
-            null_odds_ratio: 1.0,
-            _extensible: Extensible::NEW,
+epistat_core::spec! {
+    /// Fisher's exact test of a 2 x 2 table, as R's `fisher.test`.
+    ///
+    /// ```
+    /// use epistat_epi::Counts2x2;
+    /// use epistat_epi::fisher::Fisher;
+    ///
+    /// let table = Counts2x2 {
+    ///     exposed_cases: 3.0,
+    ///     exposed_noncases: 41.0,
+    ///     unexposed_cases: 9.0,
+    ///     unexposed_noncases: 27.0,
+    /// };
+    /// let result = Fisher::new().test(&table)?;
+    /// assert!((result.p_value - 0.030_079_159_175_167).abs() < 1e-12);
+    /// assert!((result.odds_ratio.unwrap() - 0.223_720_366).abs() < 1e-8);
+    /// # Ok::<(), epistat_epi::Error>(())
+    /// ```
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    pub struct Fisher {
+        optional {
+            /// The alternative hypothesis. Default two-sided.
+            alternative / get_alternative: Alternative = Alternative::TwoSided, r "alternative";
+            /// The level of the interval. Default 95%.
+            level / get_level: Level = Level::P95, r "conf.level";
+            /// The odds ratio under the null hypothesis, in `[0, inf]`.
+            /// Default 1.
+            null_odds_ratio / get_null_odds_ratio: f64 = 1.0, r "or";
         }
     }
 }
 
-/// The result of [`fisher_test`].
+impl Default for Fisher {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// The result of [`Fisher::test`].
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct FisherTest {
@@ -196,32 +199,22 @@ fn from_stats(error: epistat_stats::Error) -> Error {
     }
 }
 
-/// Fisher's exact test of `table`, the conditional maximum likelihood
-/// estimate of its odds ratio and the exact interval, as R's
-/// `fisher.test(matrix(c(a, c, b, d), 2))` with the options given.
-///
-/// ```
-/// use epistat_epi::Counts2x2;
-/// use epistat_epi::fisher::{FisherOptions, fisher_test};
-///
-/// let table = Counts2x2 {
-///     exposed_cases: 3.0,
-///     exposed_noncases: 41.0,
-///     unexposed_cases: 9.0,
-///     unexposed_noncases: 27.0,
-/// };
-/// let result = fisher_test(&table, &FisherOptions::default())?;
-/// assert!((result.p_value - 0.030_079_159_175_167).abs() < 1e-12);
-/// assert!((result.odds_ratio.unwrap() - 0.223_720_366).abs() < 1e-8);
-/// # Ok::<(), epistat_epi::Error>(())
-/// ```
-///
-/// # Errors
-///
-/// [`Error::Input`] for a cell that is negative, not finite or not a whole
-/// number, a null odds ratio that is negative or NaN, or margins above
-/// `2^53`.
-pub fn fisher_test(table: &Counts2x2, options: &FisherOptions) -> Result<FisherTest, Error> {
+impl Fisher {
+    /// Fisher's exact test of `table`, the conditional maximum likelihood
+    /// estimate of its odds ratio and the exact interval, as R's
+    /// `fisher.test(matrix(c(a, c, b, d), 2))` with these options.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Input`] for a cell that is negative, not finite or not a
+    /// whole number, a null odds ratio that is negative or NaN, or margins
+    /// above `2^53`.
+    pub fn test(&self, table: &Counts2x2) -> Result<FisherTest, Error> {
+        fisher_test(table, self)
+    }
+}
+
+fn fisher_test(table: &Counts2x2, options: &Fisher) -> Result<FisherTest, Error> {
     let a = whole("exposed_cases", table.exposed_cases)?;
     let b = whole("exposed_noncases", table.exposed_noncases)?;
     let c = whole("unexposed_cases", table.unexposed_cases)?;

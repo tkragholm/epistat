@@ -139,7 +139,7 @@ fn exposure_rate_cells(t: &PersonTime2, se: [f64; 2], sp: [f64; 2]) -> PersonTim
 /// [`crate::Error`] when the table is invalid.
 pub fn correct_exposure_rates(t: &PersonTime2, m: &RateMisclass) -> Result<CorrectedRates, Error> {
     t.check()?;
-    let (se, sp) = super::roles::arrays(m.events, m.person_time);
+    let (se, sp) = super::roles::arrays(m.events, m.person_time)?;
     Ok(CorrectedRates::from_table(exposure_rate_cells(t, se, sp)))
 }
 
@@ -156,8 +156,7 @@ pub fn correct_outcome_rates_ppv(
     p: &ByExposure<PpvSe>,
 ) -> Result<CorrectedRates, Error> {
     t.check()?;
-    let ppv = [p.exposed.ppv(), p.unexposed.ppv()];
-    let se = [p.exposed.sensitivity(), p.unexposed.sensitivity()];
+    let (ppv, se) = super::roles::ppv_se_arrays(p.exposed, p.unexposed)?;
     Ok(CorrectedRates::from_table(PersonTime2 {
         exposed_events: t.exposed_events * ppv[0] / se[0],
         unexposed_events: t.unexposed_events * ppv[1] / se[1],

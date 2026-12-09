@@ -7,15 +7,25 @@
 //! Each analysis takes its parameters in a type whose fields name those
 //! strata, so parameters built for one cannot be read as the other's.
 //!
+//! The two numbers of a stratum are named fields of type
+//! [`Probability`], so they cannot be given in the wrong order. A rule that
+//! joins them, such as a classification better than chance, is checked by
+//! `checked`, and again by every analysis that reads them.
+//!
 //! ```
+//! use epistat_core::Probability;
 //! use epistat_epi::bias::{ExposureMisclass, OutcomeMisclass, SeSp, correct_exposure};
 //! use epistat_epi::Counts2x2;
 //!
+//! let p = Probability::new;
 //! let exposure = ExposureMisclass {
-//!     cases: SeSp::new(0.9, 0.95)?,
-//!     noncases: SeSp::new(0.8, 0.97)?,
+//!     cases: SeSp { sensitivity: p(0.9)?, specificity: p(0.95)? },
+//!     noncases: SeSp { sensitivity: p(0.8)?, specificity: p(0.97)? },
 //! };
-//! let outcome = OutcomeMisclass::nondifferential(SeSp::new(0.85, 0.99)?);
+//! let outcome = OutcomeMisclass::nondifferential(SeSp {
+//!     sensitivity: p(0.85)?,
+//!     specificity: p(0.99)?,
+//! });
 //! assert_eq!(outcome.exposed, outcome.unexposed);
 //! let t = Counts2x2 {
 //!     exposed_cases: 45.0,
@@ -24,127 +34,74 @@
 //!     unexposed_noncases: 945.0,
 //! };
 //! assert!(correct_exposure(&t, &exposure)?.risk_ratio.is_some());
-//! assert!(SeSp::new(0.5, 0.4).is_err());
+//! let chance = SeSp { sensitivity: p(0.5)?, specificity: p(0.4)? };
+//! assert!(chance.checked().is_err());
 //! # Ok::<(), epistat_epi::Error>(())
 //! ```
+
+use epistat_core::Probability;
 
 use super::{BiasError, Dist};
 use crate::Error;
 
-/// The sensitivity and specificity of a classification in one stratum, each
-/// in `[0, 1]`, with `sensitivity + specificity > 1`, a classification better
-/// than chance.
+/// The sensitivity and specificity of a classification in one stratum. An
+/// analysis needs `sensitivity + specificity > 1`, a classification better
+/// than chance, which [`checked`](Self::checked) tests.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SeSp {
-    sensitivity: f64,
-    specificity: f64,
+    /// The probability that a true positive is classified positive.
+    pub sensitivity: Probability,
+    /// The probability that a true negative is classified negative.
+    pub specificity: Probability,
 }
 
 impl SeSp {
-    /// The pair, checked.
+    /// The pair, if it is better than chance.
     ///
     /// # Errors
     ///
-    /// [`Error::Invalid`] for a value outside `[0, 1]`, NaN included, or a
-    /// sum of at most 1.
-    pub fn new(sensitivity: f64, specificity: f64) -> Result<Self, Error> {
-        if !(0.0..=1.0).contains(&sensitivity) || !(0.0..=1.0).contains(&specificity) {
-            return Err(
-                BiasError::Parameter("sensitivity and specificity must be in [0, 1]").into(),
-            );
-        }
-        if sensitivity - (1.0 - specificity) <= 0.0 {
+    /// [`Error::Invalid`] for a sum of at most 1.
+    pub fn checked(self) -> Result<Self, Error> {
+        if self.sensitivity.value() - (1.0 - self.specificity.value()) <= 0.0 {
             return Err(BiasError::Parameter("sensitivity plus specificity must exceed 1").into());
         }
-        Ok(Self {
-            sensitivity,
-            specificity,
-        })
-    }
-
-    /// The sensitivity.
-    #[must_use]
-    pub const fn sensitivity(self) -> f64 {
-        self.sensitivity
-    }
-
-    /// The specificity.
-    #[must_use]
-    pub const fn specificity(self) -> f64 {
-        self.specificity
+        Ok(self)
     }
 }
 
 /// The positive and negative predictive values of a classification in one
-/// stratum, each in `[0, 1]`.
+/// stratum.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Predictive {
-    ppv: f64,
-    npv: f64,
-}
-
-impl Predictive {
-    /// The pair, checked.
-    ///
-    /// # Errors
-    ///
-    /// [`Error::Invalid`] for a value outside `[0, 1]`, NaN included.
-    pub fn new(ppv: f64, npv: f64) -> Result<Self, Error> {
-        if !(0.0..=1.0).contains(&ppv) || !(0.0..=1.0).contains(&npv) {
-            return Err(BiasError::Parameter("predictive values must be in [0, 1]").into());
-        }
-        Ok(Self { ppv, npv })
-    }
-
-    /// The positive predictive value.
-    #[must_use]
-    pub const fn ppv(self) -> f64 {
-        self.ppv
-    }
-
-    /// The negative predictive value.
-    #[must_use]
-    pub const fn npv(self) -> f64 {
-        self.npv
-    }
+    /// The probability that a positive classification is a true positive.
+    pub ppv: Probability,
+    /// The probability that a negative classification is a true negative.
+    pub npv: Probability,
 }
 
 /// The positive predictive value of a classification and its sensitivity in
-/// one stratum, as a validation study of recorded cases reports them: the
-/// predictive value in `[0, 1]` and the sensitivity in `(0, 1]`.
+/// one stratum, as a validation study of recorded cases reports them. An
+/// analysis needs a sensitivity above 0, which [`checked`](Self::checked)
+/// tests.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PpvSe {
-    ppv: f64,
-    sensitivity: f64,
+    /// The probability that a positive classification is a true positive.
+    pub ppv: Probability,
+    /// The probability that a true positive is classified positive.
+    pub sensitivity: Probability,
 }
 
 impl PpvSe {
-    /// The pair, checked.
+    /// The pair, if the sensitivity is above 0.
     ///
     /// # Errors
     ///
-    /// [`Error::Invalid`] for a predictive value outside `[0, 1]` or a
-    /// sensitivity outside `(0, 1]`, NaN included.
-    pub fn new(ppv: f64, sensitivity: f64) -> Result<Self, Error> {
-        if !(0.0..=1.0).contains(&ppv) {
-            return Err(BiasError::Parameter("predictive values must be in [0, 1]").into());
-        }
-        if !(sensitivity > 0.0 && sensitivity <= 1.0) {
+    /// [`Error::Invalid`] for a sensitivity of 0.
+    pub fn checked(self) -> Result<Self, Error> {
+        if self.sensitivity.value() <= 0.0 {
             return Err(BiasError::Parameter("sensitivities must be in (0, 1]").into());
         }
-        Ok(Self { ppv, sensitivity })
-    }
-
-    /// The positive predictive value.
-    #[must_use]
-    pub const fn ppv(self) -> f64 {
-        self.ppv
-    }
-
-    /// The sensitivity.
-    #[must_use]
-    pub const fn sensitivity(self) -> f64 {
-        self.sensitivity
+        Ok(self)
     }
 }
 
@@ -297,13 +254,24 @@ impl Strata for ByOutcome<Dist> {}
 impl Strata for ByExposure<Dist> {}
 impl Strata for ByRateCell<Dist> {}
 
-/// The two sensitivities and specificities as the arrays the corrections
-/// compute with, stratum 0 first.
-pub(crate) fn arrays(first: SeSp, second: SeSp) -> ([f64; 2], [f64; 2]) {
-    (
-        [first.sensitivity, second.sensitivity],
-        [first.specificity, second.specificity],
-    )
+/// The two sensitivities and specificities, each pair checked, as the arrays
+/// the corrections compute with, stratum 0 first.
+pub(crate) fn arrays(first: SeSp, second: SeSp) -> Result<([f64; 2], [f64; 2]), Error> {
+    let (first, second) = (first.checked()?, second.checked()?);
+    Ok((
+        [first.sensitivity.value(), second.sensitivity.value()],
+        [first.specificity.value(), second.specificity.value()],
+    ))
+}
+
+/// The two predictive values and sensitivities, each pair checked, stratum 0
+/// first.
+pub(crate) fn ppv_se_arrays(first: PpvSe, second: PpvSe) -> Result<([f64; 2], [f64; 2]), Error> {
+    let (first, second) = (first.checked()?, second.checked()?);
+    Ok((
+        [first.ppv.value(), second.ppv.value()],
+        [first.sensitivity.value(), second.sensitivity.value()],
+    ))
 }
 
 /// Sensitivities and specificities as two arrays, stratum 0 first, for the

@@ -156,7 +156,7 @@
 
 use crate::Error;
 use crate::error::finite_set;
-use epistat_core::{Extensible, Level, check};
+use epistat_core::{Level, Seed, check};
 use std::fmt::{Display, Formatter};
 
 mod binary;
@@ -622,7 +622,7 @@ impl<'a> WalshSearch<'a> {
             first: Vec::with_capacity(n),
             end: Vec::with_capacity(n),
             cut: vec![0; n],
-            stream: Stream::seeded(epistat_rng::GAMMA),
+            stream: Stream::seeded(Seed(epistat_rng::GAMMA)),
         }
     }
 
@@ -718,34 +718,30 @@ impl<'a> WalshSearch<'a> {
     }
 }
 
-/// The scores of an m-statistic over matched sets.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct MScore {
-    /// The inner trim `a` in units of the scale.
-    pub inner: f64,
-    /// The outer trim `b`; infinite for no trimming.
-    pub trim: f64,
-    /// The quantile of the differences within sets that sets the scale, in
-    /// the open interval (0, 1).
-    pub lambda: f64,
-    /// Scores for the mean difference between the treated unit and its
-    /// controls instead.
-    pub treated_on_treated: bool,
-    #[doc(hidden)]
-    pub _extensible: Extensible,
+epistat_core::spec! {
+    /// The scores of an m-statistic over matched sets. The defaults are
+    /// Huber's m-statistic as `sensitivitymv::senmv` has it: no inner trim,
+    /// outer trim 2.5, the median scale.
+    #[derive(Debug, Clone, Copy, PartialEq)]
+    pub struct MScore {
+        optional {
+            /// The inner trim `a` in units of the scale. Default 0.
+            inner / get_inner: f64 = 0.0, r "inner";
+            /// The outer trim `b`; infinite for no trimming. Default 2.5.
+            trim / get_trim: f64 = 2.5, r "trim";
+            /// The quantile of the differences within sets that sets the
+            /// scale, in the open interval (0, 1). Default 0.5.
+            lambda / get_lambda: f64 = 0.5, r "lambda";
+            /// Scores for the mean difference between the treated unit and
+            /// its controls instead. Default false.
+            treated_on_treated / get_treated_on_treated: bool = false, r "TonT";
+        }
+    }
 }
 
 impl Default for MScore {
-    /// Huber's m-statistic as `sensitivitymv::senmv` has it: no inner trim,
-    /// outer trim 2.5, the median scale.
     fn default() -> Self {
-        Self {
-            inner: 0.0,
-            trim: 2.5,
-            lambda: 0.5,
-            treated_on_treated: false,
-            _extensible: Extensible::NEW,
-        }
+        Self::new()
     }
 }
 

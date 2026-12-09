@@ -110,7 +110,7 @@ use std::fmt;
 use epistat_core::{Estimate, InputError, Level, Scale, check};
 use epistat_stats::dist::chi_square::sf as chi_square_sf;
 use epistat_stats::sum::compensated;
-use epistat_stats::wald;
+use epistat_stats::{wald, wald_from_log};
 
 use crate::tables::{Counts2x2, PersonTime2};
 
@@ -204,10 +204,18 @@ const fn undefined(n_strata_used: usize) -> Pooled {
     }
 }
 
-/// The Wald estimate of a ratio from the variance of its log.
+/// The Wald estimate of a ratio from the variance of its log: the interval
+/// and p-value of [`wald_from_log`], with the ratio itself as the point.
 fn ratio_result(ratio: f64, variance: f64, level: Level, used: usize) -> Pooled {
+    let log = wald_from_log(ratio.ln(), Some(variance.sqrt()), level);
     Pooled {
-        estimate: Some(wald(ratio, Some(variance.sqrt()), level, Scale::Log)),
+        estimate: Some(
+            Estimate::point(ratio)
+                .with_se(log.se)
+                .with_interval(log.interval)
+                .with_p_value(log.p_value)
+                .with_scale(Scale::Log),
+        ),
         n_strata_used: used,
     }
 }
@@ -215,12 +223,7 @@ fn ratio_result(ratio: f64, variance: f64, level: Level, used: usize) -> Pooled 
 /// The Wald estimate of a difference from its variance.
 fn difference_result(difference: f64, variance: f64, level: Level, used: usize) -> Pooled {
     Pooled {
-        estimate: Some(wald(
-            difference,
-            Some(variance.sqrt()),
-            level,
-            Scale::Identity,
-        )),
+        estimate: Some(wald(difference, Some(variance.sqrt()), level)),
         n_strata_used: used,
     }
 }

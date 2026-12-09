@@ -74,7 +74,7 @@
 //! | `popEpi::sir(...)` for one stratum | [`sir::sir`] with [`sir::SirInterval`] |
 //! | `popEpi::sir(...)` homogeneity and trend tests | [`sir::sir_homogeneity`], [`sir::sir_trend`] |
 //! | `stats::poisson.test(O, E)` p-value | the p-value of [`sir::sir`] |
-//! | `stats::fisher.test(matrix(c(a, c, b, d), 2))` | [`fisher::fisher_test`] |
+//! | `stats::fisher.test(matrix(c(a, c, b, d), 2))` | [`fisher::Fisher::test`] |
 //! | `epitools::ageadjust.direct(count, pop, stdpop = w)` | [`rates::direct_standardised`] |
 //! | `popEpi::rate(...)` standardised rate | [`rates::direct_standardised`] |
 //! | `prop.test(c(a, c), c(a + b, c + d), correct = FALSE)` interval | the difference of [`crude::crude_risks`] |

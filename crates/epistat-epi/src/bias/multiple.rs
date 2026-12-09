@@ -28,6 +28,7 @@
 //!    J R Stat Soc Ser A. 2005;168(2):267-306.
 
 use crate::Error;
+use epistat_core::Probability;
 use epistat_rng::Stream;
 
 use super::{
@@ -184,8 +185,8 @@ pub fn probabilistic_multiple(
                         measure,
                         &Confounder {
                             association: assoc,
-                            prevalence_exposed: p[0],
-                            prevalence_unexposed: p[1],
+                            prevalence_exposed: Probability::new(p[0]).ok()?,
+                            prevalence_unexposed: Probability::new(p[1]).ok()?,
                         },
                     )
                     .ok()?
