@@ -105,8 +105,8 @@ impl Informative {
     /// An input error when neither or both of the outcome and the survival
     /// outcome are set, for a column that is missing, of the wrong kind or
     /// null, and the errors of the engine forms
-    /// [`informative_sets`](crate::engine::informative::informative_sets) and
-    /// [`informative_strata`](crate::engine::informative::informative_strata).
+    /// [`informative_sets`] and
+    /// [`informative_strata`].
     pub fn apply(&self, data: &Table<'_>) -> Result<InformativeSets> {
         let roles = Roles {
             surv: self.get_surv(),

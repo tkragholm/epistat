@@ -50,7 +50,7 @@ impl Msfit {
     /// An input error for a column of the terms that is missing, of the
     /// wrong kind or null in `new`, a level of a factor the fit did not
     /// have, and the errors of
-    /// [`MsModel::msfit`](crate::engine::msreg::MsModel::msfit).
+    /// [`MsModel::msfit`](crate::msreg::MsModel::msfit).
     pub fn apply(
         &self,
         fit: &super::MsregFit,

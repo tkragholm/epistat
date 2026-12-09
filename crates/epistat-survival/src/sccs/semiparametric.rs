@@ -126,7 +126,7 @@ impl SemiparametricPieces {
         &self.event_times
     }
 
-    /// The pieces as the input of [`super::fit`].
+    /// The pieces as the input of [`Sccs::fit_data`](crate::Sccs::fit_data).
     #[must_use]
     pub fn data(&self) -> SccsData<'_> {
         SccsData {

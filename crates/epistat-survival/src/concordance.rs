@@ -99,7 +99,7 @@
 //! $b_k$ and $e_k$ in the same sweep: row $k$ as the death takes them from the
 //! first tree, and as the other row of a pair it takes them from the second
 //! tree, over the deaths between its start and its stop. They cost 24 bytes per
-//! used row. The other variance, [`Concordance::cox_variance`], is the
+//! used row. The other variance, [`ConcordanceFit::cox_variance`], is the
 //! variance of the score statistic of a Cox model with the rank as a
 //! time-dependent covariate: the sum over event times of the time-weighted
 //! variance of the mid-ranks in the risk set, divided by $4 P^2$. It

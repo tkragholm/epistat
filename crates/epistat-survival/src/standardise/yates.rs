@@ -70,7 +70,7 @@
 //!   simulation.
 //! - `predict = "survival"`, a restricted mean of the PMM survival curve, is
 //!   not provided. The standardised survival at chosen times, with its
-//!   covariance across levels, is [`standardise_cox`](super::standardise_cox),
+//!   covariance across levels, is [`cox`](crate::engine::standardise::cox),
 //!   and [`Standardised::tests`](super::Standardised::tests) tests its equality.
 //! - `test = "trend"` is not provided: in `survival` 3.8 it refers to a
 //!   variable that is not defined and fails.

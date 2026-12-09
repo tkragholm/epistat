@@ -18,7 +18,7 @@
 //! death at a tied time leaves the risk set before the censoring does, as in
 //! `prodlim` with `reverse = TRUE`, which `Score` calls. It is
 //! [`ScoreCensoring::KaplanMeier`]. A Cox model for the censoring times, fitted here
-//! by [`cox::fit`](crate::cox::fit), is [`ScoreCensoring::Cox`], `cens.model =
+//! by [`Cox::fit`](crate::cox::Cox::fit), is [`ScoreCensoring::Cox`], `cens.model =
 //! "cox"`: $G_i(s) = \exp\bigl(-\exp(x_i^\top b) \Lambda_0(s)\bigr)$ with the Breslow baseline $\Lambda_0$.
 //! Weights from any other model can be supplied with [`ScoreCensoring::Supplied`],
 //! and then the standard errors are the conservative ones: they treat the
@@ -157,7 +157,7 @@
 //!   `Score` warns.
 //! - The tie rule of `aeqSurv` is not applied by default, since neither
 //!   function applies it.
-//! - The Cox model for the censoring times is fitted by [`cox::fit`](crate::cox::fit)
+//! - The Cox model for the censoring times is fitted by [`Cox::fit`](crate::cox::Cox::fit)
 //!   with the options given, `Efron` ties by default as `coxph`; `Score` fits it
 //!   with `rms::cph`, which stops at a relative change of $10^{-6}$ of the log
 //!   partial likelihood, so `eps = 1e-6` reproduces its coefficients. The
@@ -346,7 +346,7 @@ impl Score {
     /// censoring model without terms, a horizon in a unit the outcome does
     /// not state, and the errors of
     /// [`engine::metrics::score::brier`](crate::engine::metrics::score::brier)
-    /// and [`auc`](crate::engine::metrics::score::auc).
+    /// and [`auc`].
     pub fn fit(&self, data: &Table<'_>) -> Result<ScoreFit> {
         if self.get_predictions().len() != self.get_horizons().len() {
             return Err(InputError::Length {
@@ -401,7 +401,7 @@ impl Score {
     /// # Errors
     ///
     /// As [`engine::metrics::score::brier`](crate::engine::metrics::score::brier)
-    /// and [`auc`](crate::engine::metrics::score::auc).
+    /// and [`auc`].
     pub fn fit_data(
         &self,
         data: &SurvData<'_>,
@@ -764,7 +764,7 @@ impl Auc {
         &self.n_competing
     }
 
-    /// The influence function, as for [`Score::influence`], with zeros at a
+    /// The influence function, as for [`ScoreBrier::influence`], with zeros at a
     /// time without a case or a control.
     #[must_use]
     pub const fn influence(&self) -> Option<&Influence> {

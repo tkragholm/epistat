@@ -76,7 +76,7 @@
 //!
 //! The probabilities and the weight at risk agree with `survival::survfit` on
 //! `Surv(start, stop, state)` with `id` and `istate`, given the initial
-//! distribution `survfit` reports as `p0`. [`integrate`] agrees with the
+//! distribution `survfit` reports as `p0`. [`integrate`](crate::engine::lowlevel::integrate) agrees with the
 //! restricted mean time in state of `summary(fit, rmean = tau)`, which sums the
 //! probability at each event time times the time to the next, from the starting
 //! time to `tau`. A time exactly at `tau` adds nothing, and a `tau` past the last
@@ -112,7 +112,7 @@
 //! $\widehat{\operatorname{Var}}\bigl(\hat p_j(t)\bigr) = \sum_g U_{gj}(t)^2$ with $U_g$ the
 //! summed influence of cluster $g$, as set out in `influence`. `survfit` fixes the
 //! origin of the restricted times from the data in a way that depends on the
-//! initial states, so it is an argument here, as it is for [`integrate`].
+//! initial states, so it is an argument here, as it is for [`integrate`](crate::engine::lowlevel::integrate).
 //! The standard error of the restricted time to a horizon between event times is
 //! exact, the one `summary(fit, rmean =)` gives for a fit made with
 //! `influence = TRUE`, and not the interpolation it makes without. The recursion

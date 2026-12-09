@@ -15,7 +15,7 @@
 //! own standard errors. The difference of two levels has the influence
 //! $\operatorname{IF}_ a - \operatorname{IF}_ b$. The ratio is formed on the log scale, with the influence
 //! $\operatorname{IF}_ a / \mathrm{RMST}_ a - \operatorname{IF}_ b / \mathrm{RMST}_ b$, and its limits are the exponentials of
-//! the log ratio's, as [`rmst2`](crate::rmst::rmst2) forms them. The p-values
+//! the log ratio's, as [`Rmst`](crate::Rmst) forms them. The p-values
 //! are of the Wald tests of a difference of 0 and of a ratio of 1.
 
 use epistat_core::{Contrast, Covariance, Estimate, Level};

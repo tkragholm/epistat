@@ -149,7 +149,7 @@
 //!
 //! # Regression
 //!
-//! [`Pseudo::regress`] fits the regression of the pseudo-values on covariates
+//! [`PseudoValues::regress`] fits the regression of the pseudo-values on covariates
 //! and the time, see [`regression`]. Compute the pseudo-values on the whole
 //! sample, without a stratum column, for a regression on a covariate that
 //! defines groups.

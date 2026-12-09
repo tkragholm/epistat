@@ -32,7 +32,7 @@
 //! with $G(u-)$ the survival just before the stop: the weight of an event or
 //! of an outcome observed at the stop, which requires being uncensored before it.
 //! At the start, $1 / G(s)$: the weight that a row carries over its interval
-//! when the follow-up is split at cut points with [`crate::split::split`], so that
+//! when the follow-up is split at cut points with [`SplitTimes`](crate::SplitTimes), so that
 //! the weight changes at each cut. It is the piecewise-constant form of the
 //! time-varying weight and approaches it as the cut points become dense.
 //!

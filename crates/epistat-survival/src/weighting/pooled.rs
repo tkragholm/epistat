@@ -4,7 +4,7 @@
 //! # Algorithm
 //!
 //! The data has one row per subject and interval, as follow-up split at fixed
-//! cut points with [`crate::split::split`] or written as discrete time. Each row
+//! cut points with [`SplitTimes`](crate::SplitTimes) or written as discrete time. Each row
 //! is an observation of a binary variable, censored in this interval or not.
 //! A row is a censoring event when its status is 0 and it is the last row of
 //! its subject, the rule of [`ipcw`](super::ipcw), or where the caller says so.

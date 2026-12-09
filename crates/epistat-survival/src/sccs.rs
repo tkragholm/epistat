@@ -1307,7 +1307,7 @@ impl Pieces {
             .collect()
     }
 
-    /// The pieces as the input of [`fit`], given the lengths from
+    /// The pieces as the input of [`Sccs::fit_data`], given the lengths from
     /// [`Pieces::length`].
     #[must_use]
     pub fn data<'a>(&'a self, length: &'a [f64]) -> SccsData<'a> {

@@ -14,7 +14,7 @@
 //! error when it did not converge or its likelihood is monotone, unless its
 //! policy accepts that, and curves come back as one
 //! [`Curve`](epistat_core::Curve). Each specification also fits a
-//! [`SurvData`], the checked columns of a follow-up table, through
+//! [`SurvData`](crate::engine::SurvData), the checked columns of a follow-up table, through
 //! `fit_data`, the path the other estimators of the crate still take with
 //! a design matrix.
 //!
@@ -110,7 +110,7 @@
 //!   and the cumulative hazards and transition probabilities of a covariate profile, as
 //!   `msfit` and `probtrans` of `mstate`.
 //! - [`markov`]: the landmark test of the Markov property.
-//! - [`lowlevel`]: steps of the estimators for callers that accumulate the same
+//! - [`engine::lowlevel`]: steps of the estimators for callers that accumulate the same
 //!   sums themselves: one Aalen-Johansen step, the integral of an occupation
 //!   curve, codes of a float column. A supported API, with the same bits as
 //!   the estimators that use them.
@@ -159,7 +159,7 @@
 //!   change over time.
 //! - [`cox::anova`](mod@cox::anova): likelihood-ratio tests between nested Cox models, as
 //!   `anova.coxph`.
-//! - [`SurvData`]: the checked input type that the estimators share, for
+//! - [`SurvData`](crate::engine::SurvData): the checked input type that the estimators share, for
 //!   follow-up data and for interval-censored times.
 //! - [`survreg`]: accelerated failure time models for right, left and interval
 //!   censored times, with offsets, the t distribution, robust variance, their
@@ -194,21 +194,21 @@
 //! | R | epistat |
 //! |---|---|
 //! | `Surv(time, status)`, `Surv(start, stop, status)` | [`Surv::right`]`("time", "status")`, with [`entry`](Surv::entry) for delayed entry |
-//! | `coxph(Surv(t, d) ~ x + strata(s) + cluster(id), weights = w)` | [`Cox`](cox::Cox)`::new(surv).terms(..).strata("s").cluster("id").weights(..).fit(&data)` |
+//! | `coxph(Surv(t, d) ~ x + strata(s) + cluster(id), weights = w)` | [`Cox`]`::new(surv).terms(..).strata("s").cluster("id").weights(..).fit(&data)` |
 //! | `summary(fit)$conf.int`, `exp(coef(fit))` | [`Tidy::tidy`], or `fit.ratio("x")` for one coefficient |
 //! | `cox.zph(fit)`, `residuals(fit, type = "dfbeta")`, `predict(fit, newdata)`, `survfit(fit, newdata)` | [`CoxModelFit::zph`], [`CoxModelFit::residuals`] and [`CoxModelFit::survfit`] given the fitted table, [`Predict`](epistat_core::Predict) given the new rows; on bound data [`engine::cox::zph`](fn@engine::cox::zph), [`engine::cox::residuals`](fn@engine::cox::residuals), [`engine::cox::predict`](fn@engine::cox::predict), [`engine::cox::survfit`](fn@engine::cox::survfit) |
 //! | `survfit(Surv(t, d) ~ arm)`, `survfit(Surv(t, d == 1) ~ arm)` | [`Survfit`]`::new(surv).strata("arm").fit(&data)`, with `.cause(1)` |
 //! | `print(km)`, `quantile(km, 0.5)`, `summary(km, times = 5)` | `println!("{km}")`, [`SurvfitFit::median`], [`SurvfitFit::at`]`(5.0)` |
 //! | `survdiff(Surv(t, d) ~ arm)` | [`Survdiff`]`::new(surv).groups("arm").test(&data)` |
-//! | `survfit(Surv(t, factor(status)) ~ 1)`, `cmprsk::cuminc` | [`AalenJohansen`](aalen_johansen::AalenJohansen)`::new(surv).fit(&data)` |
-//! | `survfit(Surv(t1, t2, state) ~ 1, id = id, istate = s0)` | [`Multistate`](multistate::Multistate)`::new(surv, "id").istate("s0").fit(&data)` |
-//! | `cmprsk::crr`, `coxph(Surv(fgstart, fgstop, fgstatus) ~ x, data = finegray(...))` | [`FineGray`](fine_gray::FineGray)`::new(surv, cause).terms(..).fit(&data)` |
-//! | `survexp`, `pyears(expect = "event")` with a `ratetable` | [`RateTable::from_long`](ratetable::RateTable::from_long), then [`Expected`](ratetable::Expected) |
-//! | `survreg(Surv(t, d) ~ x, dist = "weibull")` | [`Survreg`](survreg::Survreg)`::new(surv).terms(..).distribution(..).fit(&data)` |
-//! | `clogit(case ~ x + strata(set))` | [`Clogit`](clogit::Clogit)`::new().outcome("case").strata("set").terms(..).fit(&data)` |
+//! | `survfit(Surv(t, factor(status)) ~ 1)`, `cmprsk::cuminc` | [`AalenJohansen`]`::new(surv).fit(&data)` |
+//! | `survfit(Surv(t1, t2, state) ~ 1, id = id, istate = s0)` | [`Multistate`]`::new(surv, "id").istate("s0").fit(&data)` |
+//! | `cmprsk::crr`, `coxph(Surv(fgstart, fgstop, fgstatus) ~ x, data = finegray(...))` | [`FineGray`]`::new(surv, cause).terms(..).fit(&data)` |
+//! | `survexp`, `pyears(expect = "event")` with a `ratetable` | [`RateTable::from_long`](ratetable::RateTable::from_long), then [`Expected`] |
+//! | `survreg(Surv(t, d) ~ x, dist = "weibull")` | [`Survreg`]`::new(surv).terms(..).distribution(..).fit(&data)` |
+//! | `clogit(case ~ x + strata(set))` | [`Clogit`]`::new().outcome("case").strata("set").terms(..).fit(&data)` |
 //! | `survRM2::rmst2(time, status, arm, tau)` | [`Rmst`]`::new(surv).treatment("arm").horizon(tau).fit(&data)` |
 //! | `concordance(Surv(t, d) ~ score)` | [`Concordance`]`::new(surv, "score").fit(&data)` |
-//! | `royston(fit)` | [`Royston`](metrics::royston::Royston)`::new(surv, "lp").fit(&data)` |
+//! | `royston(fit)` | [`Royston`]`::new(surv, "lp").fit(&data)` |
 //! | `multipleNCC::wpl(...)` | [`Ncc`]`::new(cox, "sampled", m).fit(&data)` |
 //! | `pyears(Surv(t, d) ~ age + year)` | [`Pyears`]`::new(surv).cuts(..).apply(&data)` |
 //! | `survSplit`, `survcondense`, `survcheck`, `tmerge`, `Surv2data` | [`SplitTimes`]`::new(surv, cut).apply(&data)`, [`Condense`], [`Survcheck`], [`Tmerge`], [`Surv2`] |
@@ -216,8 +216,8 @@
 //! | `riskRegression::ate(...)` | [`aipw`], [`Standardise`], [`engine::standardise::cox`] |
 //! | `adjustedCurves::adjusted_rmst(adjustedsurv(...), to)` | [`engine::standardise::cox_rmst`], [`aipw::AipwSurv::rmst`] |
 //! | `Epi::apc.fit(data, parm = "ACP")` | [`Apc`]`::new("A", "P", "D", "Y").fit(&data)` |
-//! | `coxph(... + frailty(id))` | [`Frailty`](frailty::Frailty)`::new(surv, "id").terms(..).fit(&data)` |
-//! | `rstpm2::stpm2`, `flexsurvspline` | [`Flexpar`](flexpar::Flexpar)`::new(surv).terms(..).df(3).fit(&data)` |
+//! | `coxph(... + frailty(id))` | [`Frailty`]`::new(surv, "id").terms(..).fit(&data)` |
+//! | `rstpm2::stpm2`, `flexsurvspline` | [`Flexpar`]`::new(surv).terms(..).df(3).fit(&data)` |
 //! | `relsurv::rs.surv`, `rs.diff`, `cmp.rel`, `rsadd`, `survexp` | [`RsSurv`]`::new(surv, rmap).fit(&data, &ratetable)`, [`RsDiff`], [`CmpRel`], [`Rsadd`], [`Survexp`] |
 //! | `riskRegression::CSC`, `predict(csc, newdata, times, cause)` | [`Csc`]`::new(surv, terms).fit(&data)`, then [`CscFit::predict`] |
 //! | `riskRegression::Score(list(risk), formula, data, times)` | [`Score`]`::new(surv, times, ["risk"]).fit(&data)`; [`Brier`], [`Calibration`], [`Rttright`] for one measure |
@@ -225,7 +225,7 @@
 //! | `riskRegression::ipcw`, `ipw::ipwtm` | [`Ipcw`]`::new(surv).fit(&data)`, [`Ipwtm`] |
 //! | `WeightIt::coxph_weightit`, `adjustedsurv(method = "iptw_km")` | [`CoxphWeightit`]`::new(surv, terms).fit(&data, &weights)`, [`IptwKm`] |
 //! | the Titman-Putter test of the Markov property, case-crossover windows, the informative sets of a conditional model | [`Markov`], [`Crossover`], [`Informative`] |
-//! | `coxme::coxme(Surv(t, d) ~ x + (1 \| id))` | [`LogNormalFrailty`](frailty::lognormal::LogNormalFrailty)`::new(surv, "id").terms(..).fit(&data)` |
+//! | `coxme::coxme(Surv(t, d) ~ x + (1 \| id))` | [`LogNormalFrailty`]`::new(surv, "id").terms(..).fit(&data)` |
 //!
 //! # Ties in time
 //!
@@ -239,12 +239,12 @@
 //! | `aeqSurv` | `cox`, `fine_gray`, `survfit`, `aalen_johansen`, `multistate`, `survdiff`, `concordance`, `frailty`, `msreg`, `rmst`, `absrisk`, `aipw`, `split`, `markov`, `metrics::brier`, `metrics::rttright`, `metrics::royston`, `weighting` |
 //! | exact | `metrics::score` and its calibration, as `riskRegression::Score` and `timeROC`; `pyears`, as `survival::pyears` |
 //!
-//! [`SurvData::with_timefix`] applies a rule once to the data, for a caller
+//! [`SurvData::with_timefix`](crate::engine::SurvData::with_timefix) applies a rule once to the data, for a caller
 //! who wants one rule across entry points.
 //!
 //! # Grouping columns
 //!
-//! The stratum column of [`SurvData`] holds the strata of R's `strata()`
+//! The stratum column of [`SurvData`](crate::engine::SurvData) holds the strata of R's `strata()`
 //! term: the baseline strata of [`cox`] and the regressions built on it, and
 //! the strata of [`survdiff`] and [`concordance`]. A role other than that is
 //! named in the signature: the curves of [`survfit`] and [`aalen_johansen`]

@@ -159,7 +159,7 @@ pub use spec::Surv;
 /// Follow-up intervals with an event status.
 ///
 /// Built only through [`SurvData`], which checks the columns. See the
-/// [module documentation](self) for what the columns mean.
+/// [`SurvData`](crate::engine::SurvData) for what the columns mean.
 #[derive(Debug, Clone)]
 pub struct FollowupSurv<'a> {
     start: Option<Cow<'a, [f64]>>,
@@ -850,8 +850,8 @@ impl<'a> SurvDataBuilder<'a> {
     ///
     /// # Errors
     ///
-    /// An input error for the first rule that fails, in the order of the
-    /// list in the [module documentation](self).
+    /// An input error for the first rule that fails, in the order that the
+    /// checks run.
     pub fn build(self) -> Result<SurvData<'a>> {
         let c = self.columns;
         let checked = c.check()?;

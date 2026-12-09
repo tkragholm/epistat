@@ -51,9 +51,9 @@
 //!
 //! # Rows and outcomes
 //!
-//! [`fit`] reads a [`SurvData`] holding either follow-up data with a binary
+//! [`Survreg::fit`] reads a [`SurvData`] holding either follow-up data with a binary
 //! status and no entry time (right-censored times, status 1 an event) or an
-//! [`IntervalSurv`](crate::IntervalSurv) outcome. Left-censored data are
+//! [`IntervalSurv`](crate::engine::IntervalSurv) outcome. Left-censored data are
 //! interval data with a $-\infty$ lower bound. Rows of weight 0 are left out, and
 //! `n_rows` of the result counts every row of the data. The strata of the data
 //! are the strata of the scale, one $\log\sigma$ each, labelled by their dense

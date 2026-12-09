@@ -32,7 +32,7 @@
 //!
 //! The partial likelihood is the sum of the partial likelihoods of the
 //! transitions, with the transitions that share a baseline hazard in one
-//! stratum. It is the likelihood of the stacked data, fitted by [`crate::cox::fit`]:
+//! stratum. It is the likelihood of the stacked data, fitted by [`Cox::fit`](crate::cox::Cox::fit):
 //! every row of a subject is repeated once for each transition that leaves the
 //! state the row starts in, with the event indicator 1 when the row ends in the
 //! state that transition enters, and 0 otherwise, so a move to another state is
@@ -71,7 +71,7 @@
 //! that ends in the state it starts in. Rows of weight 0 are not used. A
 //! subject's rows are one cluster, and the covariance has a robust version
 //! with them, the way `coxph` reports a robust variance when it is given an
-//! `id`. [`MsOptions::robust`] is true by default as in `coxph`. A cluster
+//! `id`. [`Msreg::vcov`] is [`Vcov::Cluster`] by default, as `coxph` is with an `id`. A cluster
 //! column in the data is used in place of the id.
 //!
 //! # Predictions

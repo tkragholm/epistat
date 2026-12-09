@@ -5,7 +5,7 @@
 //!
 //! # Algorithm
 //!
-//! A group is a level of the `groups` argument of [`estimate`], or all rows
+//! A group is a level of the column given to [`Survfit::strata`], or all rows
 //! when there are no groups. The groups are an argument and not the stratum
 //! column of the data, which holds the baseline strata of a regression, so
 //! data built for a stratified Cox model cannot silently give curves by its
@@ -96,7 +96,7 @@
 //!
 //! # Reading a curve at chosen times
 //!
-//! [`GroupCurve::at`] and [`Survfit::at`] read the curves at chosen times as
+//! [`GroupCurve::at`] and [`SurvfitFit::at`] read the curves at chosen times as
 //! `summary.survfit(times = )` does, and [`GroupCurve::with_start`] adds the
 //! starting point as `survfit0`. [`CurveIndex`] does the same for any step curve
 //! held in slices, such as those of the Aalen-Johansen and multi-state

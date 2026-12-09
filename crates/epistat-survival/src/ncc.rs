@@ -26,7 +26,7 @@
 //!
 //! for a control, and a case has $p_i = 1$ and $w_i = 1$. The weighted Cox model
 //! of the sampled controls and the cases, with a cluster per person, is
-//! [`fit_weighted`], and its robust variance is that of `multipleNCC`'s
+//! [`Ncc::fit`], and its robust variance is that of `multipleNCC`'s
 //! `variance = "robust"`. It does not account for $p_i$ being known from the
 //! design with sampling that is not independent between cases, and the
 //! variance of Samuelsen's paper with that correction (`"Modelbased"`) is not

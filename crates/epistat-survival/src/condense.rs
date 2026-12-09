@@ -1,6 +1,6 @@
 //! Merging adjacent intervals of one subject: R's `survival::survcondense`.
 //!
-//! [`condense`] undoes the rows that [`crate::split::split`] and
+//! [`Condense`] undoes the rows that [`SplitTimes`](crate::SplitTimes) and
 //! [`crate::tmerge`] add. Two rows of one subject are merged when the second
 //! starts exactly where the first stops and the caller's covariate key is the
 //! same on both. The merged row runs from the start of the first to the stop
