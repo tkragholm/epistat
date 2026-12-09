@@ -263,15 +263,15 @@ impl Stream {
     /// its mean is `df S`.
     ///
     /// ```
-    /// use epistat_rng::{Covariance, Stream};
+    /// use epistat_rng::{Covariance, Seed, Stream};
     ///
     /// let scale = Covariance::from_values(2, &[2.0, 0.5, 0.5, 1.0])?;
-    /// let w = Stream::seeded(7).wishart_from_scale(5.0, &scale)?;
+    /// let w = Stream::seeded(Seed(7)).wishart_from_scale(5.0, &scale)?;
     /// assert_eq!(w.len(), 4);
     /// assert_eq!(w[1], w[2]);
     /// // A factor given where the scale belongs is not symmetric.
     /// let factor = Covariance::from_values(2, &[1.4, 0.0, 0.3, 0.9])?;
-    /// assert!(Stream::seeded(7).wishart_from_scale(5.0, &factor).is_err());
+    /// assert!(Stream::seeded(Seed(7)).wishart_from_scale(5.0, &factor).is_err());
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     ///

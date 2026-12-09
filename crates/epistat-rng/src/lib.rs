@@ -13,7 +13,7 @@
 //!
 //! let bootstrap = Bootstrap::new(3, Seed(20_381));
 //! for (r, seed) in replicate_seeds(bootstrap).into_iter().enumerate() {
-//!     assert_eq!(seed, replicate_seed(20_381, r as u64));
+//!     assert_eq!(seed, replicate_seed(Seed(20_381), r as u64));
 //!     let counts = resample_counts(10, seed);
 //!     assert_eq!(counts.iter().sum::<u32>(), 10);
 //!     let u = Stream::seeded(seed).uniform();
@@ -58,7 +58,7 @@
 //!
 //! # Seeding
 //!
-//! [`Stream::seeded`] takes any 64-bit value as `s(0)`, unmixed. Two streams
+//! [`Stream::seeded`] takes any [`Seed`] as `s(0)`, unmixed. Two streams
 //! whose seeds differ by a multiple of `γ` walk the same counter and reproduce
 //! each other's outputs with a shift; seeds are not checked for such overlap.
 //! Bootstrap code seeds replicate `r` with [`replicate_seed`]`(base, r)`,
@@ -100,7 +100,7 @@
 //! a sign fill, are on [`Stream`] and described in the `draws` module. They
 //! too take their logarithms, sines and cosines from `epistat_simd::math`.
 //!
-//! [`assign_folds`] deals rows, or whole clusters, to the folds of
+//! [`Folds`] deals rows, or whole clusters, to the folds of
 //! cross-validation or cross-fitting, stratum by stratum, from one stream;
 //! the [`folds`] module describes the draw.
 //!
@@ -158,16 +158,11 @@ pub mod folds;
 use epistat_core::Bootstrap;
 use epistat_simd::math;
 pub use error::Error;
-pub use folds::{FoldAssignment, FoldOptions, assign_folds};
+pub use folds::{FoldAssignment, Folds};
 
 // Types of other crates that the public signatures name, so that a caller
 // needs no second dependency, and no second version of one, to use them.
 pub use epistat_core::{Classify, Covariance, ErrorKind, InputError, Seed};
-
-/// The error of the draws that take parameters, under its name in 0.1.
-#[doc(hidden)]
-#[deprecated(since = "0.2.0", note = "use `epistat_rng::Error`; removed in 0.3.0")]
-pub type DrawError = Error;
 
 /// The Weyl increment of `SplitMix64`: the odd integer nearest `2^64` divided by
 /// the golden ratio.
@@ -190,10 +185,11 @@ pub const fn splitmix64(value: u64) -> u64 {
     mix64(value.wrapping_add(GAMMA))
 }
 
-/// The seed of replicate `replicate`: `splitmix64(base ^ replicate * GAMMA)`.
+/// The seed of replicate `replicate`: $\operatorname{splitmix64}(b \oplus r\gamma)$ for
+/// the base seed $b$ and the replicate $r$, with the product taken modulo $2^{64}$.
 #[must_use]
-pub const fn replicate_seed(base: u64, replicate: u64) -> u64 {
-    splitmix64(base ^ replicate.wrapping_mul(GAMMA))
+pub const fn replicate_seed(base: Seed, replicate: u64) -> Seed {
+    Seed(splitmix64(base.value() ^ replicate.wrapping_mul(GAMMA)))
 }
 
 /// The seed at the end of `path`: [`replicate_seed`] folded over the path from
@@ -205,7 +201,7 @@ pub const fn replicate_seed(base: u64, replicate: u64) -> u64 {
 /// replicate `a`. Each level gets its own stream, and the seeds do not depend
 /// on the order in which the levels are visited.
 #[must_use]
-pub const fn derive(base: u64, path: &[u64]) -> u64 {
+pub const fn derive(base: Seed, path: &[u64]) -> Seed {
     let mut seed = base;
     let mut i = 0;
     while i < path.len() {
@@ -219,9 +215,9 @@ pub const fn derive(base: u64, path: &[u64]) -> u64 {
 /// `r` from 0 to `replicates - 1`, the seeds a bootstrap with these settings
 /// draws from.
 #[must_use]
-pub fn replicate_seeds(bootstrap: Bootstrap) -> Vec<u64> {
+pub fn replicate_seeds(bootstrap: Bootstrap) -> Vec<Seed> {
     (0..bootstrap.replicates as u64)
-        .map(|replicate| replicate_seed(bootstrap.seed.value(), replicate))
+        .map(|replicate| replicate_seed(bootstrap.seed, replicate))
         .collect()
 }
 
@@ -230,13 +226,13 @@ pub fn replicate_seeds(bootstrap: Bootstrap) -> Vec<u64> {
 ///
 /// Sorting by it gives a seeded, reproducible order of identifiers.
 #[must_use]
-pub fn seeded_id_hash(bytes: &[u8], seed: u64) -> u64 {
+pub fn seeded_id_hash(bytes: &[u8], seed: Seed) -> u64 {
     let mut hash: u64 = 0xCBF2_9CE4_8422_2325;
     for &byte in bytes {
         hash ^= u64::from(byte);
         hash = hash.wrapping_mul(0x0000_0100_0000_01B3);
     }
-    splitmix64(hash ^ seed)
+    splitmix64(hash ^ seed.value())
 }
 
 /// A `SplitMix64` stream.
@@ -252,23 +248,23 @@ pub struct Stream {
 impl Stream {
     /// A stream that starts from `seed`.
     #[must_use]
-    pub const fn seeded(seed: u64) -> Self {
-        Self { state: seed }
+    pub const fn seeded(seed: Seed) -> Self {
+        Self { state: seed.value() }
     }
 
     /// The stream of replicate `replicate` under the root seed `seed`:
-    /// `Stream::seeded(replicate_seed(seed.value(), replicate))`, the stream a
+    /// `Stream::seeded(replicate_seed(seed, replicate))`, the stream a
     /// bootstrap replicate draws from.
     ///
     /// ```
     /// use epistat_rng::{Seed, Stream, replicate_seed};
     ///
     /// let mut stream = Stream::for_replicate(Seed(20_381), 4);
-    /// assert_eq!(stream.next_u64(), Stream::seeded(replicate_seed(20_381, 4)).next_u64());
+    /// assert_eq!(stream.next_u64(), Stream::seeded(replicate_seed(Seed(20_381), 4)).next_u64());
     /// ```
     #[must_use]
     pub const fn for_replicate(seed: Seed, replicate: u64) -> Self {
-        Self::seeded(replicate_seed(seed.value(), replicate))
+        Self::seeded(replicate_seed(seed, replicate))
     }
 
     /// The next 64-bit output.
@@ -340,7 +336,7 @@ impl Stream {
 /// distributions of `rand` and `rand_distr` can draw from it. `next_u64` is the
 /// stream's own output, `next_u32` its upper 32 bits, and bytes are filled
 /// eight at a time from successive outputs, little-endian.
-/// `SeedableRng::seed_from_u64(s)` is [`Stream::seeded`]`(s)`, so a seed gives
+/// `SeedableRng::seed_from_u64(s)` is [`Stream::seeded`]`(Seed(s))`, so a seed gives
 /// the same stream either way.
 #[cfg(feature = "rand")]
 mod rand_impl {
@@ -348,7 +344,7 @@ mod rand_impl {
 
     use rand_core::{SeedableRng, TryRng};
 
-    use super::Stream;
+    use super::{Seed, Stream};
 
     impl TryRng for Stream {
         type Error = Infallible;
@@ -374,11 +370,11 @@ mod rand_impl {
         type Seed = [u8; 8];
 
         fn from_seed(seed: [u8; 8]) -> Self {
-            Self::seeded(u64::from_le_bytes(seed))
+            Self::seeded(Seed(u64::from_le_bytes(seed)))
         }
 
         fn seed_from_u64(state: u64) -> Self {
-            Self::seeded(state)
+            Self::seeded(Seed(state))
         }
     }
 }
@@ -386,7 +382,7 @@ mod rand_impl {
 /// How often each of `n` units is drawn in one resample of `n` with
 /// replacement, as one count per unit in index order.
 #[must_use]
-pub fn resample_counts(n: usize, seed: u64) -> Vec<u32> {
+pub fn resample_counts(n: usize, seed: Seed) -> Vec<u32> {
     let mut stream = Stream::seeded(seed);
     let mut counts = vec![0u32; n];
     for _ in 0..n {
@@ -400,7 +396,7 @@ pub fn resample_counts(n: usize, seed: u64) -> Vec<u32> {
 ///
 /// The variates are summed in index order into a plain `f64`. `out` is
 /// cleared first, so a replicate loop can reuse one buffer.
-pub fn dirichlet_weights(n: usize, seed: u64, out: &mut Vec<f64>) {
+pub fn dirichlet_weights(n: usize, seed: Seed, out: &mut Vec<f64>) {
     out.clear();
     out.resize(n, 0.0);
     Stream::seeded(seed).fill_exp1(out);
@@ -422,7 +418,7 @@ pub fn dirichlet_weights(n: usize, seed: u64, out: &mut Vec<f64>) {
 /// caller that needs only the scale, or draws the variates itself, does not
 /// store the weights.
 #[must_use]
-pub fn dirichlet_scale(n: usize, seed: u64) -> f64 {
+pub fn dirichlet_scale(n: usize, seed: Seed) -> f64 {
     let mut stream = Stream::seeded(seed);
     let mut run = [0.0; 256];
     let mut sum = 0.0;
@@ -669,7 +665,7 @@ mod tests {
 /// ```
 /// use epistat_rng::prelude::*;
 ///
-/// let mut stream = Stream::seeded(Seed(7).value());
+/// let mut stream = Stream::seeded(Seed(7));
 /// let mut items = [1, 2, 3, 4, 5];
 /// stream.shuffle(&mut items);
 /// items.sort_unstable();

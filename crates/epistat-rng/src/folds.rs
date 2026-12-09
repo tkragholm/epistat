@@ -1,6 +1,6 @@
 //! The folds of cross-validation and cross-fitting.
 //!
-//! [`assign_folds`] divides `n` rows into `count` folds from a seed. The
+//! [`Folds::assign`] divides `n` rows into `count` folds from a seed. The
 //! units that are dealt are the rows, or with clusters the distinct clusters,
 //! so that the rows of a cluster share a fold. With strata, the units of each
 //! stratum are dealt in turn, so that each fold holds its share of each
@@ -34,27 +34,167 @@
 //! clusters, and uses one stream, so it does not depend on the number of
 //! threads.
 
-use epistat_core::{Extensible, InputError, Seed, check};
+use epistat_core::{InputError, Seed, check};
 
-use crate::Stream;
+use crate::{Error, Stream};
 
-/// What [`assign_folds`] deals besides the count and the seed.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct FoldOptions<'a> {
-    /// The stratum of each row, any label. Each stratum is dealt to the
-    /// folds in turn. A cluster's stratum is the largest label among its
-    /// rows. `None` puts every unit in one stratum.
-    pub strata: Option<&'a [u32]>,
-    /// The cluster of each row, any label. The rows of a cluster share a
-    /// fold. `None` deals the rows one by one.
-    pub clusters: Option<&'a [u32]>,
-    #[doc(hidden)]
-    pub _extensible: Extensible,
+/// How rows are dealt to the folds of cross-validation or cross-fitting: the
+/// number of folds, the seed, and the strata and clusters of the rows.
+///
+/// ```
+/// use epistat_rng::{Folds, Seed};
+///
+/// let strata: Vec<u32> = (0..10).map(|i| u32::from(i < 4)).collect();
+/// let folds = Folds::new(2, Seed(5)).strata(&strata).assign(10)?;
+/// for rows in folds.rows() {
+///     assert_eq!(rows.len(), 5);
+///     assert_eq!(rows.iter().filter(|&&i| strata[i] == 1).count(), 2);
+/// }
+/// # Ok::<(), epistat_rng::Error>(())
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Folds<'a> {
+    count: usize,
+    seed: Seed,
+    strata: Option<&'a [u32]>,
+    clusters: Option<&'a [u32]>,
 }
 
-/// The fold of each row, from [`assign_folds`].
+impl<'a> Folds<'a> {
+    /// `count` folds drawn from `seed`, with every row its own unit and one
+    /// stratum.
+    #[must_use]
+    pub const fn new(count: usize, seed: Seed) -> Self {
+        Self {
+            count,
+            seed,
+            strata: None,
+            clusters: None,
+        }
+    }
+
+    /// The number of folds.
+    #[must_use]
+    pub const fn count(mut self, count: usize) -> Self {
+        self.count = count;
+        self
+    }
+
+    /// The seed of the one stream the deal draws from.
+    #[must_use]
+    pub const fn seed(mut self, seed: Seed) -> Self {
+        self.seed = seed;
+        self
+    }
+
+    /// The stratum of each row, any label. Each stratum is dealt to the folds
+    /// in turn. A cluster's stratum is the largest label among its rows.
+    /// Unset, every unit is in one stratum.
+    #[must_use]
+    pub const fn strata(mut self, strata: &'a [u32]) -> Self {
+        self.strata = Some(strata);
+        self
+    }
+
+    /// The cluster of each row, any label. The rows of a cluster share a
+    /// fold. Unset, the rows are dealt one by one.
+    #[must_use]
+    pub const fn clusters(mut self, clusters: &'a [u32]) -> Self {
+        self.clusters = Some(clusters);
+        self
+    }
+
+    /// The value of [`count`](Self::count).
+    #[must_use]
+    pub const fn get_count(&self) -> usize {
+        self.count
+    }
+
+    /// The value of [`seed`](Self::seed).
+    #[must_use]
+    pub const fn get_seed(&self) -> Seed {
+        self.seed
+    }
+
+    /// The value of [`strata`](Self::strata), `None` when unset.
+    #[must_use]
+    pub const fn get_strata(&self) -> Option<&'a [u32]> {
+        self.strata
+    }
+
+    /// The value of [`clusters`](Self::clusters), `None` when unset.
+    #[must_use]
+    pub const fn get_clusters(&self) -> Option<&'a [u32]> {
+        self.clusters
+    }
+
+    /// The fold, from 0 to `count - 1`, of each of `n` rows. The
+    /// [module documentation](crate::folds) gives the draw and what it
+    /// guarantees.
+    ///
+    /// # Errors
+    ///
+    /// [`InputError::Length`] for strata or clusters without one entry per
+    /// row, and [`InputError::Domain`] for fewer than 2 folds or more folds
+    /// than units, the rows or the clusters.
+    pub fn assign(&self, n: usize) -> Result<FoldAssignment, Error> {
+        let count = self.count;
+        if let Some(strata) = self.strata {
+            check::same_length("strata", n, strata.len())?;
+        }
+        let (unit, units) = match self.clusters {
+            Some(clusters) => {
+                check::same_length("clusters", n, clusters.len())?;
+                let mut labels = clusters.to_vec();
+                labels.sort_unstable();
+                labels.dedup();
+                let unit = clusters
+                    .iter()
+                    .map(|label| labels.binary_search(label).unwrap_or_default())
+                    .collect();
+                (unit, labels.len())
+            }
+            None => ((0..n).collect::<Vec<usize>>(), n),
+        };
+        if count < 2 || count > units {
+            #[expect(clippy::cast_precision_loss, reason = "a count of folds")]
+            let value = count as f64;
+            return Err(InputError::Domain {
+                what: "folds",
+                value,
+                domain: "[2, the number of rows or clusters]",
+                row: None,
+            }
+            .into());
+        }
+        let mut stratum = vec![0_u32; units];
+        if let Some(strata) = self.strata {
+            for (&u, &label) in unit.iter().zip(strata) {
+                stratum[u] = stratum[u].max(label);
+            }
+        }
+        let mut order: Vec<usize> = (0..units).collect();
+        order.sort_by_key(|&u| stratum[u]);
+        let mut stream = Stream::seeded(self.seed);
+        for members in order.chunk_by_mut(|&a, &b| stratum[a] == stratum[b]) {
+            stream.shuffle(members);
+        }
+        let mut position = vec![0; units];
+        for (at, &u) in order.iter().enumerate() {
+            position[u] = at;
+        }
+        Ok(FoldAssignment {
+            fold: unit.iter().map(|&u| position[u] % count).collect(),
+            round: unit.iter().map(|&u| position[u] / count).collect(),
+            count,
+        })
+    }
+}
+
+/// The fold of each row, from [`Folds::assign`].
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct FoldAssignment {
     /// The fold of each row, from 0 to `count - 1`.
     pub fold: Vec<usize>,
@@ -74,83 +214,6 @@ impl FoldAssignment {
         }
         rows
     }
-}
-
-/// The fold, from 0 to `count - 1`, of each of `n` rows, drawn from `seed`.
-/// The [module documentation](crate::folds) gives the draw and what it guarantees.
-///
-/// ```
-/// use epistat_rng::{FoldOptions, Seed, assign_folds};
-///
-/// let strata: Vec<u32> = (0..10).map(|i| u32::from(i < 4)).collect();
-/// let options = FoldOptions { strata: Some(&strata), ..FoldOptions::default() };
-/// let folds = assign_folds(10, 2, Seed(5), &options)?;
-/// for rows in folds.rows() {
-///     assert_eq!(rows.len(), 5);
-///     assert_eq!(rows.iter().filter(|&&i| strata[i] == 1).count(), 2);
-/// }
-/// # Ok::<(), epistat_rng::InputError>(())
-/// ```
-///
-/// # Errors
-///
-/// [`InputError::Length`] for strata or clusters without one entry per row,
-/// and [`InputError::Domain`] for fewer than 2 folds or more folds than
-/// units, the rows or the clusters.
-pub fn assign_folds(
-    n: usize,
-    count: usize,
-    seed: Seed,
-    options: &FoldOptions<'_>,
-) -> Result<FoldAssignment, InputError> {
-    if let Some(strata) = options.strata {
-        check::same_length("strata", n, strata.len())?;
-    }
-    let (unit, units) = match options.clusters {
-        Some(clusters) => {
-            check::same_length("clusters", n, clusters.len())?;
-            let mut labels = clusters.to_vec();
-            labels.sort_unstable();
-            labels.dedup();
-            let unit = clusters
-                .iter()
-                .map(|label| labels.binary_search(label).unwrap_or_default())
-                .collect();
-            (unit, labels.len())
-        }
-        None => ((0..n).collect::<Vec<usize>>(), n),
-    };
-    if count < 2 || count > units {
-        #[expect(clippy::cast_precision_loss, reason = "a count of folds")]
-        let value = count as f64;
-        return Err(InputError::Domain {
-            what: "folds",
-            value,
-            domain: "[2, the number of rows or clusters]",
-            row: None,
-        });
-    }
-    let mut stratum = vec![0_u32; units];
-    if let Some(strata) = options.strata {
-        for (&u, &label) in unit.iter().zip(strata) {
-            stratum[u] = stratum[u].max(label);
-        }
-    }
-    let mut order: Vec<usize> = (0..units).collect();
-    order.sort_by_key(|&u| stratum[u]);
-    let mut stream = Stream::seeded(seed.value());
-    for members in order.chunk_by_mut(|&a, &b| stratum[a] == stratum[b]) {
-        stream.shuffle(members);
-    }
-    let mut position = vec![0; units];
-    for (at, &u) in order.iter().enumerate() {
-        position[u] = at;
-    }
-    Ok(FoldAssignment {
-        fold: unit.iter().map(|&u| position[u] % count).collect(),
-        round: unit.iter().map(|&u| position[u] / count).collect(),
-        count,
-    })
 }
 
 #[cfg(test)]
