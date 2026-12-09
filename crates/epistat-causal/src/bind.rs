@@ -291,3 +291,35 @@ pub(crate) fn columns<'s>(
     }
     columns
 }
+
+/// The largest whole number an `f64` holds exactly.
+const EXACT: f64 = 9_007_199_254_740_992.0;
+
+/// The period of each row: an integer column, or whole numbers.
+pub(crate) fn periods(table: &Table<'_>, name: &str) -> Result<Vec<i64>> {
+    let col = Role::new("period", name).numeric(table)?;
+    col.values()
+        .iter()
+        .enumerate()
+        .map(|(row, &v)| {
+            if v.fract() == 0.0 && v.abs() <= EXACT {
+                #[expect(
+                    clippy::cast_possible_truncation,
+                    reason = "a whole number of at most 2^53 in size"
+                )]
+                Ok(v as i64)
+            } else {
+                Err(InputError::InColumn {
+                    name: name.to_owned(),
+                    error: Box::new(InputError::Domain {
+                        what: "period",
+                        value: v,
+                        domain: "whole numbers of at most 2^53 in size",
+                        row: Some(row),
+                    }),
+                }
+                .into())
+            }
+        })
+        .collect()
+}

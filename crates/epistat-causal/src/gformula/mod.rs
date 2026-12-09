@@ -2,6 +2,10 @@
 //! person-period data.
 //!
 //! [`gformula`] simulates each strategy and gives its risks or means.
+//! [`GFormulaData`] reads its person-period table from a
+//! [`Table`](epistat_core::Table) by the names of the columns and gives the
+//! positions of the variables the models' terms and the strategies' rules
+//! take.
 //! [`gformula_mediation`] simulates the mediators under one strategy and the
 //! outcome under another for natural direct and indirect effects; its own
 //! documentation describes them.
@@ -179,6 +183,7 @@ mod history;
 mod mediation;
 mod prepare;
 mod simulate;
+mod table;
 
 use epistat_core::{Bootstrap, Interval, Level, Panel, Seed};
 use epistat_inference::interval::{self, Percentile};
@@ -188,6 +193,7 @@ use rayon::prelude::*;
 use crate::error::Result;
 pub use history::{History, Term};
 pub use mediation::{GFormulaMediation, Mediator, NaturalEffects, gformula_mediation};
+pub use table::GFormulaData;
 
 /// The person-period table, one row per person and period.
 #[derive(Debug, Clone, Copy)]

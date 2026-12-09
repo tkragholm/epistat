@@ -2,7 +2,7 @@
 //! structural model fitted with them.
 
 use epistat_core::{
-    CaseWeights, Col, CodeOrder, Diagnostics, Estimator, FitError, Fitted, Glance, InputError,
+    CaseWeights, Col, CodeOrder, Diagnostics, Estimator, FitError, Fitted, Glance,
     Level, Missing, Panel, Probability, Role, Table, WeightKind, Weights,
 };
 use epistat_glm::Family;
@@ -16,38 +16,6 @@ use super::{
 use crate::balance::{WeightVariance, WeightedRegression};
 use crate::bind::{Kept, WeightRole, binary, columns, design, outcome_column, required};
 use crate::error::{Error, Model, Result};
-
-/// The largest whole number an `f64` holds exactly.
-const EXACT: f64 = 9_007_199_254_740_992.0;
-
-/// The period of each row: an integer column, or whole numbers.
-fn periods(table: &Table<'_>, name: &str) -> Result<Vec<i64>> {
-    let col = Role::new("period", name).numeric(table)?;
-    col.values()
-        .iter()
-        .enumerate()
-        .map(|(row, &v)| {
-            if v.fract() == 0.0 && v.abs() <= EXACT {
-                #[expect(
-                    clippy::cast_possible_truncation,
-                    reason = "a whole number of at most 2^53 in size"
-                )]
-                Ok(v as i64)
-            } else {
-                Err(InputError::InColumn {
-                    name: name.to_owned(),
-                    error: Box::new(InputError::Domain {
-                        what: "period",
-                        value: v,
-                        domain: "whole numbers of at most 2^53 in size",
-                        row: Some(row),
-                    }),
-                }
-                .into())
-            }
-        })
-        .collect()
-}
 
 /// The value of each unit, from its first row, refused when a unit's rows
 /// differ.
@@ -193,7 +161,7 @@ impl MsmWeights {
         let unit = Role::new("unit", unit)
             .code(table, CodeOrder::FirstSeen)
             .map_err(Error::from)?;
-        let period = periods(table, period)?;
+        let period = crate::bind::periods(table, period)?;
         let key = Panel::new(unit.codes().values(), &period).map_err(Error::from)?;
         let treatment = binary(table, "treatment", treatment)?;
         let denominator = design(table, &self.denominator, Intercept::Included, Model::Propensity)?;
