@@ -177,6 +177,7 @@ impl PeriodWeights {
             influence,
             variance,
             level,
+            coding: None,
         })
     }
 

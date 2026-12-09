@@ -360,6 +360,7 @@ pub(crate) fn weighted_regression(
         influence,
         variance,
         level,
+        coding: None,
     })
 }
 
@@ -408,6 +409,7 @@ pub(crate) fn weighted_glm(
         influence,
         variance,
         level,
+        coding: None,
     })
 }
 

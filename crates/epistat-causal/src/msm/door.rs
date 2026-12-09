@@ -382,7 +382,7 @@ epistat_core::spec! {
     ///     .terms(Terms::new().numeric("cum_a"))
     ///     .rows(OutcomeRows::Last)
     ///     .fit(&w, &data)?;
-    /// assert_eq!(fit.coefficients.len(), 2);
+    /// assert_eq!(fit.names(), ["(Intercept)", "cum_a"]);
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[derive(Clone, Debug, PartialEq)]
@@ -487,12 +487,14 @@ impl MsmOutcome {
             design: design.x(),
             cluster: cluster.as_deref(),
         };
-        self.fit_data(weights, &input)
+        let fit = self.fit_data(weights, &input)?;
+        Ok(fit.with_coding(design.coding().clone()))
     }
 
     /// The model fitted with `weights` on the rows and design of `input`,
     /// the engine of [`fit`](Self::fit). The specification's roles and terms
-    /// are not read.
+    /// are not read, and the coefficients are named `x0, x1, ..` by
+    /// position.
     ///
     /// # Errors
     ///

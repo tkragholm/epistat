@@ -82,6 +82,7 @@ use epistat_core::{
     Coefficients, Contrast, Covariance, EffectScale, Estimand, Glance, Level, Tidy, VarianceKind,
 };
 use epistat_inference::Influence;
+use epistat_linalg::design::Coding;
 use epistat_linalg::{Mat, MatRef};
 use epistat_stats::sum::Compensated;
 
@@ -175,9 +176,32 @@ pub struct WeightedRegression {
     pub variance: WeightVariance,
     /// The level of the intervals.
     pub(crate) level: Level,
+    /// The coding of the design when it was built from terms, which names
+    /// the coefficients and groups them by term; `None` for a design given
+    /// as a matrix, whose coefficients are named `x0, x1, ..` by position.
+    pub(crate) coding: Option<Coding>,
 }
 
 impl WeightedRegression {
+    /// The same regression with its coefficients named and grouped by the
+    /// terms of `coding`, the coding of the design it was fitted on.
+    pub(crate) fn with_coding(mut self, coding: Coding) -> Self {
+        self.coding = Some(coding);
+        self
+    }
+
+    /// The name of each coefficient: the design's names when it was built
+    /// from terms, `x0, x1, ..` otherwise.
+    #[must_use]
+    pub fn names(&self) -> Vec<String> {
+        match &self.coding {
+            Some(coding) if coding.names().len() == self.coefficients.len() => {
+                coding.names().to_vec()
+            }
+            _ => Coefficients::positional_names(self.coefficients.len()),
+        }
+    }
+
     /// The standard error of coefficient `j`, `None` for a column that is not
     /// in the design or a variance that is undefined or negative.
     #[must_use]
@@ -191,7 +215,9 @@ impl WeightedRegression {
 
 /// The coefficient table of the regression on the outcome's scale, with the
 /// covariance of the stacked estimating equations, a sandwich
-/// ([`VarianceKind::Robust`]), the only one it has.
+/// ([`VarianceKind::Robust`]), the only one it has. The coefficients carry
+/// the names of [`WeightedRegression::names`] and, for a design built from
+/// terms, their term groups.
 impl Tidy for WeightedRegression {
     fn coefficients(&self, level: Level, variance: VarianceKind) -> Result<Coefficients> {
         if variance != VarianceKind::Robust {
@@ -201,8 +227,8 @@ impl Tidy for WeightedRegression {
             ));
         }
         let estimates: Vec<Option<f64>> = self.coefficients.iter().copied().map(Some).collect();
-        epistat_stats::coefficients(
-            Coefficients::positional_names(estimates.len()),
+        let table = epistat_stats::coefficients(
+            self.names(),
             &estimates,
             self.covariance.clone(),
             level,
@@ -213,7 +239,13 @@ impl Tidy for WeightedRegression {
         .map_err(|e| match e {
             epistat_stats::Error::Input(e) => Error::Input(e),
             _ => Error::invalid("coefficients", "the table could not be formed"),
-        })
+        })?;
+        match &self.coding {
+            Some(coding) if coding.names().len() == self.coefficients.len() => {
+                Ok(table.with_groups(coding.groups())?)
+            }
+            _ => Ok(table),
+        }
     }
 
     fn default_variance(&self) -> VarianceKind {
