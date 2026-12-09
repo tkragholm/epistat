@@ -75,7 +75,7 @@ const EXACT_F64: u64 = 1 << 53;
 pub enum Nulls {
     /// A null is an error naming its row.
     #[default]
-    Refuse,
+    Error,
     /// The column keeps its nulls, and the role's documentation says what
     /// they mean.
     Keep,
@@ -99,7 +99,7 @@ impl<'n> Role<'n> {
         Self {
             role,
             column,
-            nulls: Nulls::Refuse,
+            nulls: Nulls::Error,
         }
     }
 
@@ -140,7 +140,7 @@ impl<'n> Role<'n> {
     /// nulls.
     pub fn column<'t, 'a>(&self, table: &'t Table<'a>) -> Result<&'t Column<'a>, InputError> {
         let column = table.column(self.role, self.column)?;
-        if self.nulls == Nulls::Refuse
+        if self.nulls == Nulls::Error
             && let Some(row) = column.first_null()
         {
             return Err(InputError::Missing {
