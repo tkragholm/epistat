@@ -54,6 +54,10 @@ pub enum NullDistribution {
     /// The exact null distribution of the statistic, as for Fisher's test or
     /// a permutation test.
     Exact,
+    /// The null distribution of the Kolmogorov-Smirnov statistic `D`, exact
+    /// for small samples or Kolmogorov's limit, as R's `ks.test`; no degrees
+    /// of freedom.
+    Kolmogorov,
 }
 
 /// A test statistic, its degrees of freedom and its p-value.
@@ -121,6 +125,12 @@ impl Test {
     pub const fn exact(statistic: Option<f64>, p_value: Option<f64>) -> Self {
         Self::new(statistic, None, p_value, NullDistribution::Exact)
     }
+
+    /// A Kolmogorov-Smirnov test of the statistic `D`.
+    #[must_use]
+    pub const fn kolmogorov(statistic: Option<f64>, p_value: Option<f64>) -> Self {
+        Self::new(statistic, None, p_value, NullDistribution::Kolmogorov)
+    }
 }
 
 impl AsRef<Self> for Test {
@@ -140,6 +150,7 @@ impl fmt::Display for Test {
             NullDistribution::F { .. } => "F",
             NullDistribution::ChiBarSquare => "chi-bar-square",
             NullDistribution::Exact => "statistic",
+            NullDistribution::Kolmogorov => "D",
         };
         write!(
             f,
@@ -152,7 +163,7 @@ impl fmt::Display for Test {
             NullDistribution::StudentT | NullDistribution::ChiSquare | NullDistribution::ChiBarSquare => {
                 write!(f, " on {df} df")?;
             }
-            NullDistribution::Normal | NullDistribution::Exact => {}
+            NullDistribution::Normal | NullDistribution::Exact | NullDistribution::Kolmogorov => {}
         }
         match self.p_value {
             Some(p) => write!(f, ", p {}", format::p_clause(p)),
