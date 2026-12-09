@@ -95,7 +95,7 @@ use crate::fit::{
 use epistat_core::{FitError, FitPolicy};
 use crate::positionwise::SequenceSet;
 use crate::silhouette::{rank_labels, weighted_average};
-use crate::{Attempt, Error, Restarts};
+use crate::{KMedoidsFit, Error, Restarts};
 
 /// Rows of the triangle one worker takes at a time in the cluster sums.
 ///
@@ -385,7 +385,7 @@ impl CondensedMatrix {
         restarts: &Restarts,
         max_iterations: usize,
         policy: FitPolicy,
-    ) -> Result<Attempt, FitError<Attempt, Error>> {
+    ) -> Result<KMedoidsFit, FitError<KMedoidsFit, Error>> {
         refuse(self.kmedoids_unrefused(offsets, weights, k, restarts, max_iterations, policy)?)
     }
 
@@ -399,7 +399,7 @@ impl CondensedMatrix {
         restarts: &Restarts,
         max_iterations: usize,
         policy: FitPolicy,
-    ) -> Result<Attempt, Error> {
+    ) -> Result<KMedoidsFit, Error> {
         let count = offsets.len();
         check_weights(count, weights)?;
         self.check_offsets(offsets)?;

@@ -83,7 +83,7 @@ use crate::fit::{
     FitDistance, check_lengths, check_partition, check_types, check_weights, fit, refuse,
 };
 use crate::silhouette::{rank_labels, weighted_average};
-use crate::{Attempt, Error, Restarts};
+use crate::{KMedoidsFit, Error, Restarts};
 
 /// A set of equal-length rank-encoded sequences and the position-wise costs
 /// over them.
@@ -424,7 +424,7 @@ fn members_by_cluster(labels: &[u32], k: usize) -> Vec<Vec<u32>> {
 /// `max_iterations`. The restarts run in parallel,
 /// each with its own stream.
 ///
-/// The [`Attempt`] holds the final medoids, the labels, the total weighted
+/// The [`KMedoidsFit`] holds the final medoids, the labels, the total weighted
 /// distance to the chosen medoids, which is what the restarts are chosen on,
 /// and in its diagnostics the iterations run and whether it converged. The
 /// best attempt is refused when its loop stopped at `max_iterations` with a
@@ -445,7 +445,7 @@ pub fn kmedoids(
     restarts: &Restarts,
     max_iterations: usize,
     policy: FitPolicy,
-) -> Result<Attempt, FitError<Attempt, Error>> {
+) -> Result<KMedoidsFit, FitError<KMedoidsFit, Error>> {
     refuse(kmedoids_unrefused(panel, weights, k, restarts, max_iterations, policy)?)
 }
 
@@ -457,7 +457,7 @@ pub(crate) fn kmedoids_unrefused(
     restarts: &Restarts,
     max_iterations: usize,
     policy: FitPolicy,
-) -> Result<Attempt, Error> {
+) -> Result<KMedoidsFit, Error> {
     check_weights(panel.count, weights)?;
     check_types(panel.count, k)?;
     fit(panel, panel.count, weights, k, restarts, max_iterations, policy)

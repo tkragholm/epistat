@@ -7,7 +7,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Four people over three years in two states: always 0, always 1.
     let encoded = [0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1];
     let set = SequenceSet::builder(&encoded).length(3).alphabet(2).build()?;
-    let settings = FitOptions::new(Distance::dynamic_hamming(), 2_usize);
+    let settings = KMedoids::new(Distance::dynamic_hamming(), 2_usize);
     let typology = fit_typology(&set, &[1.0; 4], &settings, Seed(1))?;
     println!("types {:?}, silhouette {:?}", typology.attempt.labels, typology.silhouette);
     Ok(())

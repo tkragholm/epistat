@@ -11,7 +11,7 @@ use epistat_rng::Stream;
 use rayon::prelude::*;
 
 use crate::error::{ORIGIN, below, length, weights as weight_values};
-use crate::{Attempt, Error, Restarts, best_attempt};
+use crate::{KMedoidsFit, Error, Restarts, best_attempt};
 
 /// What a fit needs to know about a distance. Positions are the caller's
 /// order of the sequences, the order the seeding walks and a tie between two
@@ -94,10 +94,10 @@ pub(crate) fn fit<D: FitDistance>(
     restarts: &Restarts,
     max_iterations: usize,
     policy: FitPolicy,
-) -> Result<Attempt, Error> {
+) -> Result<KMedoidsFit, Error> {
     // The restarts are independent, and each owns a stream seeded from the
     // caller's, so the set is one deterministic fit.
-    let attempts: Vec<Attempt> = epistat_optim::multistart::run(restarts.len(), |attempt| {
+    let attempts: Vec<KMedoidsFit> = epistat_optim::multistart::run(restarts.len(), |attempt| {
         let mut stream = Stream::seeded(restarts.seeds()[attempt]);
         one_fit(distance, count, weights, k, max_iterations, policy, &mut stream)
     });
@@ -106,7 +106,7 @@ pub(crate) fn fit<D: FitDistance>(
 
 /// `attempt` as it is when it converged or its policy accepts that it did
 /// not, and refused otherwise.
-pub(crate) fn refuse(attempt: Attempt) -> Result<Attempt, FitError<Attempt, Error>> {
+pub(crate) fn refuse(attempt: KMedoidsFit) -> Result<KMedoidsFit, FitError<KMedoidsFit, Error>> {
     let diagnostics = attempt.diagnostics.clone();
     FitError::check_with(attempt, ORIGIN, &diagnostics)
 }
@@ -175,7 +175,7 @@ fn one_fit<D: FitDistance>(
     max_iterations: usize,
     policy: FitPolicy,
     stream: &mut Stream,
-) -> Attempt {
+) -> KMedoidsFit {
     let mut medoids = seed_medoids(distance, count, weights, k, stream);
     let mut iterations = 0usize;
     let mut converged = false;
@@ -214,7 +214,7 @@ fn one_fit<D: FitDistance>(
             total + nearest * weight
         });
     let labels: Vec<u32> = assigned.into_iter().map(|(rank, _)| rank).collect();
-    Attempt {
+    KMedoidsFit {
         medoids,
         labels,
         objective,

@@ -77,7 +77,7 @@ use rayon::prelude::*;
 use crate::Error;
 use crate::error::{length, weights as check_weights};
 use crate::positionwise::SequenceSet;
-use crate::validation::{FitOptions, RefitWeights, Typology, fit_typology, refit_agreements};
+use crate::validation::{KMedoids, RefitWeights, Typology, fit_typology, refit_agreements};
 
 /// The people of a typology: one sequence each, with a weight, a cluster and
 /// an arm.
@@ -138,7 +138,7 @@ epistat_core::spec! {
         optional {
             /// The replicates and root seed of the share bootstrap; no
             /// replicates leave the draws empty.
-            shares / get_shares: Bootstrap = Bootstrap::new(0, Seed(0)), r _;
+            bootstrap / get_bootstrap: Bootstrap = Bootstrap::new(0, Seed(0)), r _;
             /// The seed of each stability replicate's cluster weights.
             stability / get_stability: Vec<Seed> = Vec::new(), r _;
             /// The numbers of types whose stability is checked.
@@ -215,7 +215,7 @@ pub struct TypologyReport {
 /// [`FixedPoint::new`] refuses or a fixed-point total out of range; [`Error::Input`] for no people.
 pub fn typology_report(
     people: &People<'_>,
-    settings: &FitOptions,
+    settings: &KMedoids,
     seed: Seed,
     validation: &ValidationOptions,
 ) -> Result<TypologyReport, Error> {
@@ -240,8 +240,8 @@ pub fn typology_report(
     let types: Vec<u32> = of_person.iter().map(|&s| labels[s as usize]).collect();
 
     let mut shares = point_shares(people, &types, k, sums)?;
-    if validation.shares.replicates > 0 {
-        let draws = share_draws(people, &types, k, validation.shares)?;
+    if validation.bootstrap.replicates > 0 {
+        let draws = share_draws(people, &types, k, validation.bootstrap)?;
         for (t, share) in shares.iter_mut().enumerate() {
             share.draws = draws.iter().map(|replicate| replicate[t]).collect();
         }
@@ -413,7 +413,7 @@ fn stability(
     of_person: &[u32],
     fitted: &SequenceSet<'_>,
     weights: &[f64],
-    settings: &FitOptions,
+    settings: &KMedoids,
     seed: Seed,
     validation: &ValidationOptions,
     sums: FixedPoint,
@@ -518,7 +518,7 @@ mod tests {
         let set = SequenceSet::new(&encoded, 4, 2, None).unwrap();
         let people = People::new(&set, &weight, &cluster, &exposed).unwrap();
         let validation = Validation {
-            shares: Bootstrap::new(20, Seed(4)),
+            bootstrap: Bootstrap::new(20, Seed(4)),
             stability: (0..5).map(Seed).collect(),
             stability_types: vec![2, 3, 9],
             ..Validation::new(FixedPoint::new(15).unwrap())
@@ -546,7 +546,7 @@ mod tests {
         let set = SequenceSet::new(&encoded, 4, 2, None).unwrap();
         let people = People::new(&set, &weight, &cluster, &exposed).unwrap();
         let validation = Validation {
-            shares: Bootstrap::new(30, Seed(9)),
+            bootstrap: Bootstrap::new(30, Seed(9)),
             stability: (10..20).map(Seed).collect(),
             stability_types: vec![2],
             ..Validation::new(FixedPoint::new(15).unwrap())

@@ -102,7 +102,7 @@ use crate::error::{ORIGIN, check_symbols, length, weights as check_weight_values
 use crate::nulls::{self, NullModel};
 use crate::optimal_matching::CondensedMatrix;
 use crate::positionwise::{self, SequenceSet};
-use crate::{Attempt, Error, Restarts};
+use crate::{KMedoidsFit, Error, Restarts};
 
 /// The distances a typology can be fitted with, each with its costs.
 ///
@@ -210,13 +210,13 @@ epistat_core::spec! {
     /// [`Restarts::from_seeds`].
     ///
     /// ```
-    /// use epistat_sequences::validation::{Distance, FitOptions};
+    /// use epistat_sequences::validation::{Distance, KMedoids};
     ///
-    /// let options = FitOptions::new(Distance::Hamming, 3_usize).restarts(4_usize);
+    /// let options = KMedoids::new(Distance::Hamming, 3_usize).restarts(4_usize);
     /// assert_eq!((*options.get_k(), *options.get_max_iterations()), (3, 100));
     /// ```
     #[derive(Clone, Debug, PartialEq)]
-    pub struct FitOptions {
+    pub struct KMedoids {
         required {
             /// The distance the fits use.
             distance / get_distance: Distance, r "method";
@@ -242,7 +242,7 @@ epistat_core::spec! {
 pub struct Typology {
     /// The best attempt: its medoids, the cluster of each sequence, and the
     /// objective.
-    pub attempt: Attempt,
+    pub attempt: KMedoidsFit,
     /// The weighted average silhouette width, or [`None`] when it is undefined:
     /// fewer than two types, or no sequence that can be scored.
     pub silhouette: Option<f64>,
@@ -697,7 +697,7 @@ fn fit(
     weights: &[f64],
     order: &[u32],
     fit_weights: &[f64],
-    settings: &FitOptions,
+    settings: &KMedoids,
     seed: Seed,
     score: bool,
 ) -> Result<Typology, FitError<Typology, Error>> {
@@ -784,12 +784,12 @@ fn fit(
 ///
 /// ```
 /// use epistat_core::Seed;
-/// use epistat_sequences::{Distance, FitOptions, SequenceSet, fit_typology};
+/// use epistat_sequences::{Distance, KMedoids, SequenceSet, fit_typology};
 ///
 /// // Two groups of identical courses: always in state 0, always in state 1.
 /// let encoded = [0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1];
 /// let set = SequenceSet::builder(&encoded).length(3).alphabet(2).build()?;
-/// let settings = FitOptions::new(Distance::dynamic_hamming(), 2_usize)
+/// let settings = KMedoids::new(Distance::dynamic_hamming(), 2_usize)
 ///     .restarts(5_usize)
 ///     .max_iterations(50_usize);
 /// let typology = fit_typology(&set, &[1.0; 4], &settings, Seed(1))?;
@@ -812,7 +812,7 @@ fn fit(
 pub fn fit_typology(
     set: &SequenceSet<'_>,
     weights: &[f64],
-    settings: &FitOptions,
+    settings: &KMedoids,
     seed: Seed,
 ) -> Result<Typology, FitError<Typology, Error>> {
     length("weights", set.count, weights.len())?;
@@ -862,7 +862,7 @@ fn fit_distinct(
     set: &SequenceSet<'_>,
     weights: &[f64],
     costs: &OmCosts,
-    settings: &FitOptions,
+    settings: &KMedoids,
     seed: Seed,
 ) -> Result<Typology, FitError<Typology, Error>> {
     let restarts = Restarts::from_seed(seed, settings.restarts)?;
@@ -880,7 +880,7 @@ fn fit_distinct(
         settings.policy,
     )?;
     let silhouette = matrix.silhouette(&order, &summed, &fitted.labels)?;
-    let attempt = Attempt {
+    let attempt = KMedoidsFit {
         medoids: fitted
             .medoids
             .iter()
@@ -899,7 +899,7 @@ fn fit_distinct(
 }
 
 /// That a fit has at least one restart, before any replicate is drawn.
-fn check_restarts(settings: &FitOptions) -> Result<(), Error> {
+fn check_restarts(settings: &KMedoids) -> Result<(), Error> {
     if settings.restarts == 0 {
         return Err(Error::NoRestarts);
     }
@@ -961,7 +961,7 @@ pub fn null_silhouettes(
     panel: &SequenceSet<'_>,
     weights: &[f64],
     model: NullModel,
-    settings: &FitOptions,
+    settings: &KMedoids,
     bootstrap: Bootstrap,
 ) -> Result<Vec<Option<f64>>, Error> {
     length("weights", panel.count, weights.len())?;
@@ -1108,7 +1108,7 @@ pub fn refit_agreements(
     panel: &SequenceSet<'_>,
     weights: RefitWeights<'_>,
     reference: &[u32],
-    settings: &FitOptions,
+    settings: &KMedoids,
     seed: Seed,
 ) -> Result<Vec<AgreementPair>, Error> {
     let RefitWeights {

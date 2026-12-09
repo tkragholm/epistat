@@ -20,7 +20,7 @@
 //! // Two groups of identical courses: always in state 0, always in state 1.
 //! let encoded = [0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1];
 //! let set = SequenceSet::builder(&encoded).length(3).alphabet(2).build()?;
-//! let settings = FitOptions::new(Distance::dynamic_hamming(), 2_usize);
+//! let settings = KMedoids::new(Distance::dynamic_hamming(), 2_usize);
 //! let typology = fit_typology(&set, &[1.0; 4], &settings, Seed(1))?;
 //! assert_eq!(typology.attempt.labels[0], typology.attempt.labels[1]);
 //! assert_eq!(typology.silhouette, Some(1.0));
@@ -36,7 +36,7 @@
 //! | `seqdist(s, method = "DHD")` | [`Distance::dynamic_hamming`], with the costs of [`validation::transition_costs`] |
 //! | `seqdist(s, method = "OM", sm = "TRATE", indel = i)` | [`Distance::optimal_matching`], or [`OmCosts::trate`] and [`optimal_matching::condensed`] for the matrix |
 //! | `seqdist(s, method = "OM", sm = "CONSTANT", cval = c)` | [`OmCosts::constant`] |
-//! | `WeightedCluster::wcKMedoids(diss, k, weights = w)` | [`fit_typology`]`(&set, &w, &`[`FitOptions`]`::new(distance, k), seed)`, or [`CondensedMatrix::kmedoids`] on a matrix |
+//! | `WeightedCluster::wcKMedoids(diss, k, weights = w)` | [`fit_typology`]`(&set, &w, &`[`KMedoids`]`::new(distance, k), seed)`, or [`CondensedMatrix::kmedoids`] on a matrix |
 //! | `wcAggregateCases(s)` | done inside [`fit_typology`] under optimal matching |
 //! | `wcClusterQuality(diss, cl, weights = w)$stats[["ASWw"]]` | [`Typology::silhouette`], or [`CondensedMatrix::silhouette`] on a matrix |
 //! | `seqdist` with simulated sequences for a null comparison | [`null_sequences`] with a [`NullModel`], [`null_silhouettes`] and [`null_summary`] |
@@ -166,7 +166,7 @@ pub use positionwise::{SequenceSet, SequenceSetBuilder};
 pub use restarts::Restarts;
 pub use typology::{People, TypologyReport, ValidationOptions, typology_report};
 pub use validation::{
-    Agreement, AgreementPair, Distance, FitOptions, NullSummary, RefitWeights, Typology,
+    Agreement, AgreementPair, Distance, KMedoids, NullSummary, RefitWeights, Typology,
     fit_typology, indel_for, null_silhouettes, null_summary, partition_agreement, refit_agreements,
     substitution_costs, transition_costs,
 };
@@ -181,7 +181,7 @@ pub use epistat_core::{Classify, Concept, Diagnostics, ErrorKind, FitError, FitP
 /// restarts is the same comparison whichever distance produced them.
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
-pub struct Attempt {
+pub struct KMedoidsFit {
     /// The medoids, as positions in the order the caller gave the sequences,
     /// one per cluster. The cluster number of a sequence is the index of its
     /// medoid here.
@@ -195,7 +195,7 @@ pub struct Attempt {
     pub diagnostics: Diagnostics,
 }
 
-impl Attempt {
+impl KMedoidsFit {
     /// Whether the alternating loop ended because no medoid moved.
     #[must_use]
     pub fn converged(&self) -> bool {
@@ -209,6 +209,44 @@ impl Attempt {
     }
 }
 
+impl core::fmt::Display for KMedoidsFit {
+    /// `k-medoids: 3 types, objective 12.5`, and the diagnostics below.
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        writeln!(
+            f,
+            "k-medoids: {} types, objective {}",
+            self.medoids.len(),
+            self.objective
+        )?;
+        write!(f, "{}", self.diagnostics)
+    }
+}
+
+impl epistat_core::Fitted for KMedoidsFit {
+    type Error = Error;
+
+    fn diagnostics(&self) -> &Diagnostics {
+        &self.diagnostics
+    }
+
+    fn glance(&self) -> epistat_core::Glance {
+        epistat_core::Glance::new(self.labels.len(), self.labels.len())
+    }
+
+    /// One row per sequence, in the caller's order: `sequence`, its
+    /// position, and `type`, the cluster it is in.
+    fn to_table(&self) -> epistat_core::Table<'static> {
+        let sequence: Vec<u32> = (0..self.labels.len())
+            .map(|i| u32::try_from(i).unwrap_or(u32::MAX))
+            .collect();
+        epistat_core::Table::builder()
+            .col("sequence", sequence)
+            .col("type", self.labels.clone())
+            .build()
+            .expect("two columns of one length")
+    }
+}
+
 /// The attempt with the least objective, the earliest on a tie.
 ///
 /// Strictly less, scanning in attempt order, so the choice does not depend on
@@ -216,7 +254,7 @@ impl Attempt {
 /// it wins only when it comes first and no later attempt is less than it.
 /// `None` when `attempts` is empty.
 #[must_use]
-pub(crate) fn best_attempt(attempts: Vec<Attempt>) -> Option<Attempt> {
+pub(crate) fn best_attempt(attempts: Vec<KMedoidsFit>) -> Option<KMedoidsFit> {
     epistat_optim::multistart::select(attempts.into_iter().map(Some), |candidate, incumbent| {
         candidate.objective < incumbent.objective
     })
@@ -236,18 +274,18 @@ pub(crate) fn best_attempt(attempts: Vec<Attempt>) -> Option<Attempt> {
 ///     encoded.extend(states.encode(&course)?);
 /// }
 /// let set = SequenceSet::builder(&encoded).length(3).alphabet(states.len()).build()?;
-/// let settings = FitOptions::new(Distance::Hamming, 2_usize);
+/// let settings = KMedoids::new(Distance::Hamming, 2_usize);
 /// let typology = fit_typology(&set, &[1.0; 4], &settings, Seed(7))?;
 /// assert_eq!(typology.attempt.medoids.len(), 2);
 /// # Ok::<(), epistat_sequences::Error>(())
 /// ```
 pub mod prelude {
     pub use crate::{
-        Agreement, Alphabet, Attempt, CondensedMatrix, ConstantCosts, Costs, Distance, FitOptions,
+        Agreement, Alphabet, CondensedMatrix, ConstantCosts, Costs, Distance, KMedoids, KMedoidsFit,
         NullModel, OmCosts, RefitWeights, Restarts, SequenceSet, Typology, fit_typology,
         null_sequences, null_silhouettes, partition_agreement, refit_agreements,
     };
-    pub use epistat_core::{Bootstrap, Seed};
+    pub use epistat_core::prelude::*;
 }
 
 #[cfg(doctest)]
@@ -256,10 +294,10 @@ struct ReadmeDoctests;
 
 #[cfg(test)]
 mod tests {
-    use super::{Attempt, best_attempt};
+    use super::{KMedoidsFit, best_attempt};
 
-    fn attempt(objective: f64, iterations: usize) -> Attempt {
-        Attempt {
+    fn attempt(objective: f64, iterations: usize) -> KMedoidsFit {
+        KMedoidsFit {
             medoids: vec![0],
             labels: vec![0],
             iterations,
