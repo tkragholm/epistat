@@ -148,6 +148,8 @@ impl CoxphWeightit {
         );
         bind::finish(result, |mut fit| {
             kept.record(&mut fit.fit.diagnostics);
+            fit.fit.names = Some(design.names().to_vec());
+            fit.fit.groups = Some(design.coding().groups());
             Ok(fit)
         })
     }
@@ -248,6 +250,8 @@ impl CoxphResponse {
         let result = super::response::cox_fit(&surv, design.x(), response, Some(&subject), &cox);
         bind::finish(result, |mut fit| {
             kept.record(&mut fit.fit.diagnostics);
+            fit.fit.names = Some(design.names().to_vec());
+            fit.fit.groups = Some(design.coding().groups());
             Ok(fit)
         })
     }

@@ -314,7 +314,8 @@ impl CaseCohortFit {
 }
 
 impl Tidy for EstimatedCox {
-    /// The log hazard ratios of the weighted fit. The robust covariance is
+    /// The log hazard ratios of the weighted fit, named by the terms of the
+    /// specification for a fit made from a table. The robust covariance is
     /// the one that accounts for the estimation of the weights, the
     /// model-based one the covariance that takes the weights as known.
     fn coefficients(&self, level: Level, variance: VarianceKind) -> Result<Coefficients> {
@@ -322,13 +323,19 @@ impl Tidy for EstimatedCox {
             VarianceKind::Robust => self.covariance.clone(),
             _ => self.known_weights_covariance.clone(),
         };
-        table(
+        let table = epistat_stats::coefficients(
+            self.fit.names(),
             &self.coefficients,
             covariance,
             level,
             variance,
             EffectScale::LogHazardRatio,
-        )
+            None,
+        )?;
+        Ok(match &self.fit.groups {
+            Some(groups) => table.with_groups(groups.clone())?,
+            None => table,
+        })
     }
 
     fn default_variance(&self) -> VarianceKind {
