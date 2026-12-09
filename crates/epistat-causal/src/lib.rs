@@ -188,15 +188,15 @@
 //! difference and ratio, at the confidence [`Level`] of their options. The
 //! population is an [`Estimand`]: the ATE, ATT or ATC, and for [`ipw`] the
 //! overlap population (ATO) as well. They also return the
-//! [`Influence`] function of the two means on the per-unit scale, `theta_hat -
-//! theta ~ sum(psi_i) / n`, each person a unit coded by its row number, with
+//! [`Influence`] function of the two means on the per-unit scale,
+//! $\hat\theta - \theta \approx \sum_i \psi_i / n$, each person a unit coded by its row number, with
 //! which the standard errors were computed, so that a caller can form the
 //! variance of any other combination of the two means. The [`ClusterRule`]
 //! of each estimator is its R reference's and is stored on the influence
 //! function: [`aipw`] (`riskRegression::ate`), [`gcomputation`], [`balancing`]
-//! and [`ipw`] (`WeightIt`) and [`tmle::survival`] (`survtmle`) have the `n` divisor without clusters,
-//! `NoSmallSample`, and the factor `G / (G - 1)` with them, `SmallSample`;
-//! [`tmle`] has `tmle`'s `n - 1` divisor, `SmallSample`, with and without
+//! and [`ipw`] (`WeightIt`) and [`tmle::survival`] (`survtmle`) have the $n$ divisor without clusters,
+//! `NoSmallSample`, and the factor $G / (G - 1)$ with them, `SmallSample`;
+//! [`tmle`] has `tmle`'s $n - 1$ divisor, `SmallSample`, with and without
 //! clusters.
 //!
 //! [`aipw::AipwFit`], [`tmle::TmleFit`], [`gcomputation::GcomputationFit`],

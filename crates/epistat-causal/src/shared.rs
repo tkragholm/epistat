@@ -4,19 +4,20 @@
 //! # Variance
 //!
 //! An estimator forms the influence function of its two means on the dfbeta
-//! scale, `D_i` with `theta_hat - theta ~ sum_i D_i`, and [`influence`] turns
-//! it into an [`Influence`] on the per-unit scale, `psi_i = n D_i`, with each
-//! person (row) a unit coded by its row number. The variances are those of
-//! `Influence::variance` under the [`ClusterRule`] of the estimator's R
-//! reference: with `G` clusters, every person its own when there are none,
+//! scale, $D_i$ with $\hat\theta - \theta \approx \sum_i D_i$, and
+//! [`influence`] turns it into an [`Influence`] on the per-unit scale,
+//! $\psi_i = n D_i$, with each person (row) a unit coded by its row number.
+//! The variances are those of `Influence::variance` under the [`ClusterRule`]
+//! of the estimator's R reference: with $G$ clusters, every person its own
+//! when there are none,
 //!
-//! ```text
-//! V = c sum_g (S_g - n_g psi_bar)^2 / n^2
-//! ```
+//! $$
+//! V = c \sum_g (S_g - n_g \bar\psi)^2 / n^2
+//! $$
 //!
-//! with `S_g` the sum of `psi` over cluster `g` and `c` the rule's factor.
-//! [`rule`] gives the rule of the references that have the `n` divisor
-//! without clusters and `G / (G - 1)` with them (`riskRegression::ate`,
+//! with $S_g$ the sum of $\psi$ over cluster $g$, $n_g$ its size and $c$ the
+//! rule's factor. [`rule`] gives the rule of the references that have the $n$
+//! divisor without clusters and $G / (G - 1)$ with them (`riskRegression::ate`,
 //! `WeightIt`'s M-estimation variance, `survtmle`). Fewer than two clusters
 //! leave the standard errors `None`.
 
@@ -312,8 +313,8 @@ pub(crate) fn clusters(cluster: Option<&[u32]>, n: usize) -> Result<Option<Clust
     Clusters::per_row(cluster).map(Some).map_err(Error::from)
 }
 
-/// The rule of a reference with the `n` divisor without clusters and the
-/// factor `G / (G - 1)` with them: `NoSmallSample` without clusters and
+/// The rule of a reference with the $n$ divisor without clusters and the
+/// factor $G / (G - 1)$ with them: `NoSmallSample` without clusters and
 /// `SmallSample` with them.
 pub(crate) fn rule(clustered: bool) -> ClusterRule {
     if clustered {
@@ -378,8 +379,9 @@ pub(crate) fn ratio_estimate(ratio: f64, variance: Option<f64>, level: Level) ->
 
 /// The contrast of the means `theta[0]` (arm 1) and `theta[1]` (arm 0) whose
 /// influence function is `influence`, with columns in the same order: the
-/// difference with the influence `psi_1 - psi_0` and, unless `theta[1]` is 0,
-/// the ratio with `(psi_1 - ratio psi_0) / theta[1]`.
+/// difference with the influence $\psi_1 - \psi_0$ and, unless `theta[1]` is
+/// 0, the ratio $r$ with $(\psi_1 - r \psi_0) / \theta_0$, $\theta_0$ the value
+/// `theta[1]`.
 pub(crate) fn contrast(
     theta: [f64; 2],
     influence: &Influence,

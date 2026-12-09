@@ -6,7 +6,9 @@
 //! under an intervention and averages the predictions, the plug-in estimate
 //! of g-computation (Robins 1986; Snowden, Rose and Mortimer 2011):
 //!
-//! $$\hat\theta_a = \frac{\sum_i w_i\, \hat\mu(x_i^{(a)})}{\sum_i w_i},$$
+//! $$
+//! \hat\theta_a = \frac{\sum_i w_i \thinspace \hat\mu(x_i^{(a)})}{\sum_i w_i},
+//! $$
 //!
 //! with $x_i^{(a)}$ row $i$ with the intervened column set to $a$ and $w_i$
 //! the case weights, 1 when there are none. The fit rebuilds its design
