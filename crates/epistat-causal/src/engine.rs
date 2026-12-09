@@ -20,6 +20,7 @@
 //! | [`WaldInput`] | [`WaldIv::fit_data`](crate::iv::WaldIv::fit_data) |
 //! | [`MediationInput`] | [`MediateRegression::fit_data`](crate::mediation::MediateRegression::fit_data), [`MediateWeighting::fit_data`](crate::mediation::MediateWeighting::fit_data) |
 //! | [`InterventionalInput`] | [`MediateInterventional::fit_data`](crate::mediation::MediateInterventional::fit_data) |
+//! | [`GestInput`], [`GestStage`] | [`GEstimation::fit_data`](crate::snm::GEstimation::fit_data) |
 //!
 //! Each view is checked when it is fitted. The engine has no promise beyond
 //! that of the crate's version.
@@ -30,3 +31,4 @@ pub use crate::gcomputation::GcomputationInput;
 pub use crate::gps::{GpsInput, GpsTreatment};
 pub use crate::iv::{IvInput, WaldInput};
 pub use crate::mediation::{InterventionalInput, MediationInput};
+pub use crate::snm::{GestInput, GestStage};

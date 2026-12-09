@@ -196,14 +196,17 @@
 //!     2023;79(2):775-87.
 
 use epistat_core::{
-    CaseWeights, Coefficients, Covariance, EffectScale, Glance, Level, Tidy, VarianceKind,
+    Acceptances, CaseWeights, CodeOrder, Coefficients, Covariance, Diagnostics, EffectScale,
+    Estimator, FitError, Glance, Level, Missing, Table, Tidy, VarianceKind, Weights,
 };
+use epistat_linalg::design::{Design, Intercept, Terms};
 use epistat_glm::{Family, Link};
 use epistat_linalg::{Attempt, Mat, MatRef, Method, inverse};
 use epistat_simd::math::{exp, expit, ln};
 use epistat_stats::sum::Compensated;
 
 use crate::balance::WeightVariance;
+use crate::bind::{Kept, WeightRole, columns, design, outcome_column, required};
 use crate::error::{Error, Model, Result, empty};
 use crate::shared::{
     case_weights, check_design, check_finite, check_intercept, check_len, check_separation,
@@ -214,9 +217,11 @@ use crate::stack::{
     Columns, Correction, corrected_influence, fit_influence, root_glm, row_influence,
 };
 
-/// The scale of the blip function of [`g_estimation`].
+/// The scale of the blip function of [`GEstimation`].
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum BlipScale {
     /// The difference of means, `E[Y(a) - Y(0) | L, A = a] = a h' psi`.
     #[default]
@@ -233,7 +238,8 @@ pub enum BlipScale {
     Logit,
 }
 
-/// One stage of [`g_estimation`], each design with one row per person.
+/// One stage of [`GEstimation::fit_data`], each design with one row per
+/// person.
 #[derive(Debug, Clone, Copy)]
 pub struct GestStage<'a> {
     /// The treatment, 0 or 1.
@@ -247,7 +253,7 @@ pub struct GestStage<'a> {
     pub treatment_free: MatRef<'a, f64>,
 }
 
-/// The data of [`g_estimation`].
+/// The data of [`GEstimation::fit_data`].
 #[derive(Debug, Clone, Copy)]
 pub struct GestInput<'a> {
     /// The outcome, after the last stage.
@@ -264,9 +270,9 @@ pub struct GestInput<'a> {
     pub association: Option<MatRef<'a, f64>>,
 }
 
-/// What [`g_estimation`] does besides the data.
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
-pub struct GestOptions {
+/// What g-estimation does besides the data, as the specification gives it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct GestOptions {
     /// What the variance takes into account, by default the estimation of
     /// the treatment models and of the later stages.
     pub variance: WeightVariance,
@@ -291,7 +297,7 @@ pub struct GestStageFit {
     pub association: Vec<f64>,
 }
 
-/// The result of [`g_estimation`].
+/// The result of [`GEstimation`].
 #[non_exhaustive]
 #[derive(Debug, Clone)]
 pub struct Gest {
@@ -308,6 +314,10 @@ pub struct Gest {
     pub scale: BlipScale,
     /// The level of the intervals.
     level: Level,
+    names: Option<Vec<String>>,
+    diagnostics: Diagnostics,
+    rows: Option<Vec<usize>>,
+    spec: Option<GEstimation>,
 }
 
 impl Gest {
@@ -321,8 +331,9 @@ impl Gest {
     }
 }
 
-/// The table of the blip parameters of every stage, named `stage{k}.psi{j}`
-/// from 1, with the sandwich covariance of the estimating equations
+/// The table of the blip parameters of every stage, named `stage{k}.{term}`
+/// by the terms of the blip from a table, and `stage{k}.psi{j}` from 1
+/// through the engine, with the sandwich covariance of the estimating equations
 /// ([`VarianceKind::Robust`]), the only one it has.
 impl Tidy for Gest {
     fn coefficients(&self, level: Level, variance: VarianceKind) -> Result<Coefficients> {
@@ -332,14 +343,15 @@ impl Tidy for Gest {
                 "g-estimation has the sandwich (robust) covariance only",
             ));
         }
-        let names = self
-            .stages
-            .iter()
-            .enumerate()
-            .flat_map(|(k, s)| {
-                (0..s.blip.len()).map(move |j| format!("stage{}.psi{}", k + 1, j + 1))
-            })
-            .collect();
+        let names = self.names.clone().unwrap_or_else(|| {
+            self.stages
+                .iter()
+                .enumerate()
+                .flat_map(|(k, s)| {
+                    (0..s.blip.len()).map(move |j| format!("stage{}.psi{}", k + 1, j + 1))
+                })
+                .collect()
+        });
         coefficient_table(
             names,
             &self.blip(),
@@ -364,26 +376,11 @@ impl Tidy for Gest {
     }
 }
 
-crate::fitted::fitted!(Gest, "G-estimation of a structural nested mean model", |s| diagnostics &crate::fitted::CLEAN, glance { let n = s.influence.n_units(); Glance::new(n, n) });
+crate::fitted::fitted!(Gest, "G-estimation of a structural nested mean model", |s| diagnostics &s.diagnostics, glance { let n = s.influence.n_units(); Glance::new(n, n) });
 
 /// G-estimation of a structural nested mean model for a binary treatment at
 /// one or more stages, with a linear, log or logit blip, as the module
 /// documentation describes.
-///
-/// ```
-/// use epistat_causal::snm::{GestInput, GestOptions, GestStage, g_estimation};
-/// use epistat_linalg::Mat;
-///
-/// let n = 400;
-/// let l: Vec<f64> = (0..n).map(|i| ((i * 37) % 100) as f64 / 50.0 - 1.0).collect();
-/// let a: Vec<f64> = (0..n).map(|i| f64::from(u8::from((i * 7) % 10 < 4 + usize::from(l[i] > 0.0) * 2))).collect();
-/// let y: Vec<f64> = (0..n).map(|i| 1.0 + l[i] + a[i] * (0.5 + 0.3 * l[i]) + ((i * 13) % 7) as f64 / 7.0).collect();
-/// let x = Mat::from_fn(n, 2, |i, j| if j == 0 { 1.0 } else { l[i] });
-/// let stage = GestStage { treatment: &a, propensity: x.as_ref(), blip: x.as_ref(), treatment_free: x.as_ref() };
-/// let fit = g_estimation(&GestInput { outcome: &y, stages: &[stage], weight: None, cluster: None, association: None }, &GestOptions::default())?;
-/// assert!((fit.stages[0].blip[0] - 0.5).abs() < 0.2);
-/// # Ok::<(), epistat_causal::Error>(())
-/// ```
 ///
 /// # Errors
 ///
@@ -399,7 +396,7 @@ crate::fitted::fitted!(Gest, "G-estimation of a structural nested mean model", |
 /// missing with the logit blip or given with another; [`Error::NotConverged`]
 /// for a stage of a log or logit blip whose Newton iteration does not
 /// converge.
-pub fn g_estimation(input: &GestInput<'_>, opts: &GestOptions) -> Result<Gest> {
+pub(crate) fn g_estimation(input: &GestInput<'_>, opts: &GestOptions) -> Result<Gest> {
     let n = input.outcome.len();
     if n == 0 {
         return Err(empty("outcome"));
@@ -620,10 +617,14 @@ pub fn g_estimation(input: &GestInput<'_>, opts: &GestOptions) -> Result<Gest> {
         influence,
         variance: opts.variance,
         scale,
+        names: None,
+        diagnostics: Diagnostics::new(Acceptances::none()),
+        rows: None,
+        spec: None,
     })
 }
 
-/// The data of one stage of [`g_estimation`].
+/// The data of one stage of g-estimation.
 struct Parts<'a> {
     scale: BlipScale,
     /// The sample weights.
@@ -970,4 +971,261 @@ fn invert(big_m: MatRef<'_, f64>) -> Result<Mat<f64>> {
 
 fn sum_of_squares(u: &[f64]) -> f64 {
     compensated(u.iter().map(|v| v * v))
+}
+
+/// The terms of one stage of [`GEstimation`]: the treatment by name and the
+/// three models' terms, each design with an intercept.
+#[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct StageTerms {
+    /// The column of the treatment, a bool or 0 and 1.
+    pub treatment: String,
+    /// The terms of the treatment model, `DTRreg`'s `treat.mod`.
+    pub propensity: Terms,
+    /// The effect modifiers of the blip function, `DTRreg`'s `blip.mod`;
+    /// the intercept is the main effect.
+    pub blip: Terms,
+    /// The terms of the treatment-free model of the outcome, `DTRreg`'s
+    /// `tf.mod`.
+    pub treatment_free: Terms,
+}
+
+impl StageTerms {
+    /// A stage with the treatment in the column `treatment` and the three
+    /// models' terms.
+    #[must_use]
+    pub fn new(
+        treatment: impl Into<String>,
+        propensity: Terms,
+        blip: Terms,
+        treatment_free: Terms,
+    ) -> Self {
+        Self {
+            treatment: treatment.into(),
+            propensity,
+            blip,
+            treatment_free,
+        }
+    }
+}
+
+epistat_core::spec! {
+    /// G-estimation of a structural nested mean model for a binary treatment
+    /// at one or more stages, as `DTRreg::DTRreg(method = "gest", dtr =
+    /// FALSE)`: the outcome, case weights and clusters by name and the terms
+    /// of each stage in time order, with a linear, log or logit blip, as the
+    /// module documentation describes.
+    ///
+    /// ```
+    /// use epistat_causal::snm::{GEstimation, StageTerms};
+    /// use epistat_core::Table;
+    /// use epistat_linalg::design::Terms;
+    ///
+    /// let n = 400;
+    /// let l: Vec<f64> = (0..n).map(|i| ((i * 37) % 100) as f64 / 50.0 - 1.0).collect();
+    /// let a: Vec<f64> = (0..n).map(|i| f64::from(u8::from((i * 7) % 10 < 4 + usize::from(l[i] > 0.0) * 2))).collect();
+    /// let y: Vec<f64> = (0..n).map(|i| 1.0 + l[i] + a[i] * (0.5 + 0.3 * l[i]) + ((i * 13) % 7) as f64 / 7.0).collect();
+    /// let data = Table::builder().f64("y", &y).f64("a", &a).f64("l", &l).build()?;
+    /// let x = Terms::new().numeric("l");
+    /// let stage = StageTerms::new("a", x.clone(), x.clone(), x);
+    /// let fit = GEstimation::new(vec![stage]).outcome("y").fit(&data)?;
+    /// assert!((fit.stages[0].blip[0] - 0.5).abs() < 0.2);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct GEstimation {
+        required {
+            /// The stages in time order.
+            stages / get_stages: Vec<StageTerms>, r "blip.mod";
+        }
+        optional {
+            /// The scale of the blip function, linear by default.
+            scale / get_scale: BlipScale = BlipScale::Linear, r _;
+            /// What the variance takes into account: the estimation of the
+            /// treatment models and of the later stages by default, or the
+            /// treatment models taken as known, as `DTRreg`.
+            variance / get_variance: WeightVariance = WeightVariance::Estimated, r "var.estim";
+            /// The level of the intervals.
+            level / get_level: Level = Level::P95, r _;
+            /// What a null in a column a role or term reads does: refused by
+            /// default, or with [`Missing::DropRows`] its row left out and
+            /// counted in the diagnostics.
+            missing / get_missing: Missing = Missing::Error, r "missing";
+            /// The order in which the cluster role numbers its labels.
+            cluster_order / get_cluster_order: CodeOrder = CodeOrder::Natural, r _;
+        }
+        maybe {
+            /// The column of the outcome after the last stage: a number, or
+            /// a bool or 0 and 1.
+            outcome / get_outcome: String, r "outcome";
+            /// The terms of the association model of [`BlipScale::Logit`],
+            /// a logistic regression of the outcome on the treatment and the
+            /// history with an intercept; refused with another scale.
+            association / get_association: Terms, r _;
+            /// The column of the case weights and what they mean; frequency
+            /// weights are refused.
+            weights / get_weights: Weights, r "weights";
+            /// The column of the clusters.
+            cluster / get_cluster: String, r _;
+        }
+    }
+}
+
+/// The designs of one stage read from a table.
+struct BoundStage<'t> {
+    treatment: epistat_core::Col<'t, f64>,
+    propensity: Design,
+    blip: Design,
+    treatment_free: Design,
+}
+
+impl GEstimation {
+    /// The estimate from `data`, the roles read from the columns the
+    /// specification names and the designs built from its terms.
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Failed`] with [`Error::Input`] for a role not set, a
+    /// column missing or of a kind its role cannot read and a null unless
+    /// [`Missing::DropRows`] is set; [`Error::Linalg`] for a design that
+    /// cannot be built; [`Error::Unsupported`] for frequency weights; and
+    /// the errors of [`fit_data`](Self::fit_data).
+    pub fn fit(&self, data: &Table<'_>) -> core::result::Result<Gest, FitError<Gest, Error>> {
+        self.fit_counted(data, None)
+    }
+
+    fn fit_counted(
+        &self,
+        data: &Table<'_>,
+        counts: Option<&[u32]>,
+    ) -> core::result::Result<Gest, FitError<Gest, Error>> {
+        let outcome = required("outcome", self.outcome.as_deref())?;
+        let mut roles = vec![Some(outcome), self.cluster.as_deref()];
+        roles.extend(self.stages.iter().map(|s| Some(s.treatment.as_str())));
+        let mut terms: Vec<&Terms> = self
+            .stages
+            .iter()
+            .flat_map(|s| [&s.propensity, &s.blip, &s.treatment_free])
+            .collect();
+        terms.extend(self.association.as_ref());
+        let read = columns(&roles, self.weights.as_ref(), &terms);
+        let kept = Kept::of(data, &read, self.missing, counts)?;
+        let table = kept.table(data);
+        let y = outcome_column(table, outcome)?;
+        let bound = self
+            .stages
+            .iter()
+            .map(|s| -> Result<BoundStage<'_>> {
+                Ok(BoundStage {
+                    treatment: outcome_column(table, &s.treatment)?,
+                    propensity: design(table, &s.propensity, Intercept::Included, Model::Propensity)?,
+                    blip: design(table, &s.blip, Intercept::Included, Model::Outcome)?,
+                    treatment_free: design(
+                        table,
+                        &s.treatment_free,
+                        Intercept::Included,
+                        Model::Outcome,
+                    )?,
+                })
+            })
+            .collect::<Result<Vec<_>>>()?;
+        let association = self
+            .association
+            .as_ref()
+            .map(|t| design(table, t, Intercept::Included, Model::Outcome))
+            .transpose()?;
+        let weights = WeightRole::read(table, self.weights.as_ref(), kept.counts(counts))?;
+        let clusters = crate::bind::clusters(table, self.cluster.as_deref(), self.cluster_order)?;
+        let stages: Vec<GestStage<'_>> = bound
+            .iter()
+            .map(|s| GestStage {
+                treatment: s.treatment.values(),
+                propensity: s.propensity.x(),
+                blip: s.blip.x(),
+                treatment_free: s.treatment_free.x(),
+            })
+            .collect();
+        let input = GestInput {
+            outcome: y.values(),
+            stages: &stages,
+            weight: weights.case_weights()?,
+            cluster: clusters.as_ref().map(|c| c.codes().values()),
+            association: association.as_ref().map(Design::x),
+        };
+        let mut fit = self.fit_data(&input)?;
+        fit.names = Some(
+            bound
+                .iter()
+                .enumerate()
+                .flat_map(|(k, s)| s.blip.names().iter().map(move |n| format!("stage{}.{n}", k + 1)))
+                .collect(),
+        );
+        fit.diagnostics = kept.record(fit.diagnostics);
+        fit.rows = kept.rows().map(<[usize]>::to_vec);
+        Ok(fit)
+    }
+
+    /// The estimate on the designs of `input`, the engine of
+    /// [`fit`](Self::fit). The specification's roles and terms are not
+    /// read.
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Failed`] with [`Error::Input`] for inputs of different
+    /// lengths, no persons or stages and a value that is not finite;
+    /// [`Error::Invalid`] for a treatment that is not 0 and 1 and a
+    /// treatment model without an intercept; [`Error::Separation`] for a
+    /// fitted probability numerically 0 or 1; [`Error::Singular`] for a
+    /// stage whose estimating equations are singular; [`Error::Aliased`],
+    /// [`Error::NotConverged`] and [`Error::Fit`] for a treatment model that
+    /// has an aliased column, does not converge or does not fit, and the
+    /// same for the association model of the logit blip; [`Error::Invalid`]
+    /// for an outcome or a number of stages the scale does not take and an
+    /// association model missing with the logit blip or given with another;
+    /// [`Error::NotConverged`] for a stage of a log or logit blip whose
+    /// Newton iteration does not converge.
+    pub fn fit_data(&self, input: &GestInput<'_>) -> core::result::Result<Gest, FitError<Gest, Error>> {
+        let opts = GestOptions {
+            variance: self.variance,
+            scale: self.scale,
+            level: self.level,
+        };
+        let mut fit = g_estimation(input, &opts)?;
+        fit.spec = Some(self.clone());
+        Ok(fit)
+    }
+}
+
+impl Estimator for GEstimation {
+    type Fit = Gest;
+    type Error = Error;
+
+    fn fit(&self, data: &Table<'_>) -> core::result::Result<Gest, FitError<Gest, Error>> {
+        Self::fit(self, data)
+    }
+
+    /// The fit with the resample counts multiplying the case weights.
+    fn fit_resampled(
+        &self,
+        data: &Table<'_>,
+        counts: &[u32],
+    ) -> core::result::Result<Gest, FitError<Gest, Error>> {
+        self.fit_counted(data, Some(counts))
+    }
+}
+
+impl Gest {
+    /// The specification of the fit, `None` for a fit through the engine
+    /// alone.
+    #[must_use]
+    pub fn spec(&self) -> Option<&GEstimation> {
+        self.spec.as_ref()
+    }
+
+    /// The rows of the table the fit used, when rows with a null were left
+    /// out; `None` when every row was used.
+    #[must_use]
+    pub fn rows(&self) -> Option<&[usize]> {
+        self.rows.as_deref()
+    }
 }
