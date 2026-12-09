@@ -1,4 +1,5 @@
-//! Aggregation of ATT(g,t) into the four summaries `did::aggte` produces.
+//! Aggregation of $\mathrm{ATT}(g,t)$ into the four summaries `did::aggte`
+//! produces.
 //!
 //! [`AttGtFit::aggregate`] forms the summary [`Aggregation::kind`] names,
 //! with the weights [`Aggregation::cell_weights`] names.
@@ -6,23 +7,26 @@
 //! # The weights are estimated, and that shows up in the standard error
 //!
 //! Under [`CellWeights::Estimated`], `did::aggte`'s, three of the four
-//! summaries weight cells by cohort share `pg = P(G = g)`,
+//! summaries weight cells by cohort share $p_g = \Pr(G = g)$,
 //!
-//! ```text
-//! pg = sum_i w_i 1(G_i = g) / n,
-//! ```
+//! $$
+//! p_g = \frac{1}{n} \sum_{i=1}^{n} w_i \mathbf{1}(G_i = g),
+//! $$
 //!
 //! which is estimated from the same sample. Treating it as fixed understates
 //! the variance: measured against `did` 2.5.1 on `mpdta` at event time 0, the
 //! fixed-weight standard error is 0.0114607 and the correct one is 0.0114942.
 //! The correction, ported from `did:::wif`, adds to the influence function of
-//! a combination `sum_k a_k ATT_k` with `a_k = pg_k / sum_l pg_l`
+//! a combination $\sum_k a_k \mathrm{ATT}_ k$ with
+//! $a_k = p_{g_k} / \sum_l p_{g_l}$
 //!
-//! ```text
-//! wif_ik = (w_i 1(G_i = g_k) - pg_k) / sum_l pg_l
-//!          - pg_k sum_l (w_i 1(G_i = g_l) - pg_l) / (sum_l pg_l)^2,
-//! psi_i  = sum_k a_k psi_ik + sum_k wif_ik ATT_k.
-//! ```
+//! $$
+//! \begin{aligned}
+//! \mathrm{wif}_ {ik} &= \frac{w_i \mathbf{1}(G_i = g_k) - p_{g_k}}{\sum_l p_{g_l}} -
+//! p_{g_k} \frac{\sum_l \bigl( w_i \mathbf{1}(G_i = g_l) - p_{g_l} \bigr)}{\bigl( \sum_l p_{g_l} \bigr)^2}, \cr
+//! \psi_i &= \sum_k a_k \psi_{ik} + \sum_k \mathrm{wif}_ {ik} \mathrm{ATT}_ k.
+//! \end{aligned}
+//! $$
 //!
 //! The group summary averages a cohort's cells with equal weights, which are
 //! not estimated, so no correction applies within a cohort; the overall
@@ -39,26 +43,32 @@
 //!
 //! # Standard errors and the bootstrap
 //!
-//! Every aggregate has an influence function `psi_i`. Its analytic standard
-//! error is `sqrt(sum_g s_g^2)` with `s_g` the sum of the centred `psi_i` in
-//! cluster `g`, divided by `n`, as `did` forms it, with each unit its own
-//! cluster when the panel has no clusters
+//! Every aggregate has an influence function $\psi_i$. Its analytic
+//! standard error is $\sqrt{\sum_g s_g^2}$ with $s_g$ the sum of the centred
+//! $\psi_i$ in cluster $g$, divided by $n$, as `did` forms it, with each unit
+//! its own cluster when the panel has no clusters
 //! ([`crate::engine::did_cluster_sums`]). The one exception is the
-//! fixed-weight event-study summary without clusters, whose standard error is
-//! `sqrt(mean((psi_i - mean(psi))^2) / n)`, the same quantity up to the order
-//! of the sums.
+//! fixed-weight event-study summary without clusters, whose standard error
+//! is $\sqrt{n^{-1} \sum_i (\psi_i - \bar\psi)^2 / n}$, the same quantity up
+//! to the order of the sums.
 //!
 //! With [`Aggregation::bootstrap`] the standard errors come from the
-//! multiplier bootstrap of `did::mboot`. Replicate `b` draws a Rademacher
-//! weight `w_gb` per cluster (per unit without clusters) and forms
-//! `T_b = sqrt(G) * mean_g(w_gb * S_g)` with `S_g` the uncentred cluster sum
-//! of the influence function. For each point of a path, `sigma` is the
-//! interquartile range of its `T_b` divided by `qnorm(.75) - qnorm(.25)`, and
-//! its standard error is `sigma * sqrt(G) / n`. With [`AggteBand::Uniform`] the
-//! critical value is the type 1 quantile at `1 - alpha` of
-//! `max_j |T_bj| / sigma_j` over the points of the path, so the band
-//! `att_j +- crit * se_j` covers the whole path with probability about
-//! `1 - alpha`. Those intervals are
+//! multiplier bootstrap of `did::mboot`. Replicate $b$ draws a Rademacher
+//! weight $v_{gb}$ per cluster (per unit without clusters) and forms
+//!
+//! $$
+//! T_b = \sqrt{G} \thinspace \frac{1}{G} \sum_{g=1}^{G} v_{gb} S_g,
+//! $$
+//!
+//! with $S_g$ the uncentred cluster sum of the influence function and $G$
+//! the number of clusters. For each point $j$ of a path, $\sigma_j$ is the
+//! interquartile range of its $T_{bj}$ divided by
+//! $\Phi^{-1}(0.75) - \Phi^{-1}(0.25)$, and its standard error is
+//! $\sigma_j \sqrt{G} / n$. With [`AggteBand::Uniform`] the critical value
+//! $c$ is the type 1 quantile at $1 - \alpha$ of
+//! $\max_j \lvert T_{bj} \rvert / \sigma_j$ over the points of the path, so
+//! the band $\mathrm{ATT}_ j \pm c \thinspace \mathrm{se}_ j$ covers the whole
+//! path with probability about $1 - \alpha$. Those intervals are
 //! [simultaneous](epistat_core::Coverage::Simultaneous), with the critical
 //! value, and their points have no p-value, since a pointwise p-value would
 //! contradict a band that holds for the whole path. The overall effect has
@@ -344,7 +354,8 @@ pub struct AggteOverall {
     pub total_weight: f64,
 }
 
-/// A summary of ATT(g,t): its path, its overall effect and their influence
+/// A summary of $\mathrm{ATT}(g,t)$: its path, its overall effect and their
+/// influence
 /// function.
 #[non_exhaustive]
 #[derive(Debug, Clone)]
@@ -417,7 +428,7 @@ impl Aggte {
 
     /// The influence function of the points, in order, followed by that of
     /// the overall effect when there is one, over the units of the
-    /// ATT(g,t)'s influence function.
+    /// $\mathrm{ATT}(g,t)$'s influence function.
     #[must_use]
     pub const fn influence(&self) -> &Influence {
         &self.influence
@@ -429,7 +440,7 @@ impl Aggte {
         self.points.iter().find(|point| point.key == key)
     }
 
-    /// The linear combination `sum w_k theta_k` of points of the path, each
+    /// The linear combination $\sum_k w_k \theta_k$ of points of the path, each
     /// given by its key and weight, with its standard error from the combined
     /// influence function, clustered as the summary's, and a normal interval
     /// at the summary's level. A window average of event times 2 and 3 is
@@ -475,7 +486,7 @@ impl Aggte {
 
     /// The event study of a dynamic summary under a universal base period:
     /// the points' estimates by event time, their covariance clustered as
-    /// `did` clusters it, and the reference period `-1 - anticipation`.
+    /// `did` clusters it, and the reference period $-1$ minus the anticipation.
     ///
     /// # Errors
     ///
@@ -575,7 +586,8 @@ impl Point {
         }
     }
 
-    /// Replaces the standard error, and the interval by `att -/+ critical se`.
+    /// Replaces the standard error, and the interval by
+    /// $\mathrm{ATT} \mp c \thinspace \mathrm{se}$ for the critical value $c$.
     fn rescale(&mut self, se: Option<f64>, critical: f64) {
         self.se = se.and_then(finite);
         let margin = self.se.map(|se| critical * se);
@@ -624,11 +636,12 @@ impl<'a> Units<'a> {
     }
 }
 
-/// Cohort share `pg = sum_i w_i * 1(G_i = g) / n`, as `did` computes it.
+/// Cohort share $p_g = \sum_i w_i \mathbf{1}(G_i = g) / n$, as `did`
+/// computes it.
 ///
 /// The denominator is the full unit count, never-treated included. It cancels
 /// out of the normalised weights, but not out of [`weight_influence`], so it
-/// has to be the same `n` in both.
+/// has to be the same $n$ in both.
 fn cohort_share(units: &Units<'_>, group: i64) -> f64 {
     let n = usize_to_f64(units.groups.len());
     let total = lanes::sum_map2(units.groups, units.weights, |unit_group, weight| {
@@ -699,7 +712,7 @@ fn combine_by_share(
     (att, combined)
 }
 
-/// Combine selected cells with equal weights. No correction: `1/k` is not
+/// Combine selected cells with equal weights. No correction: $1/k$ is not
 /// estimated from the sample.
 fn combine_equally(
     selected: &[usize],
@@ -790,8 +803,8 @@ fn post_cells_within(cells: &[Cell], max_e: Option<i64>) -> Vec<usize> {
 /// The cells of the event study that `balance_e`, `min_e` and `max_e` leave,
 /// by event time.
 ///
-/// `balance_e` keeps only cohorts with at least `b` post-treatment periods
-/// observed, and then shows event times up to `b`. Both halves are needed:
+/// `balance_e` keeps only cohorts with at least $b$ post-treatment periods
+/// observed, and then shows event times up to $b$. Both halves are needed:
 /// without the first the composition still moves, without the second the
 /// path runs past where every kept cohort is present. The last period is taken
 /// over all cells, since it is the end of the data.
