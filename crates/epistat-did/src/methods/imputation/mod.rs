@@ -857,9 +857,13 @@ impl epistat_core::Estimator for Imputation {
             ImputationTarget::Weights(names) => names.iter().map(String::as_str).collect(),
             _ => Vec::new(),
         };
-        let roles = self.panel_roles();
-        required(roles.unit, "unit").map_err(Error::from)?;
-        let bound = BoundPanel::read_resampled(&roles, data, &names, counts)?;
+        let bound = if names.is_empty() {
+            self.bind_resampled(data, counts)?
+        } else {
+            let roles = self.panel_roles();
+            required(roles.unit, "unit").map_err(Error::from)?;
+            BoundPanel::read_resampled(&roles, data, &names, counts)?
+        };
         Ok(estimate(&bound.view()?, self, &bound.extra)?)
     }
 }
