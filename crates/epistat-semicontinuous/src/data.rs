@@ -302,7 +302,10 @@ impl<'a> CostDataBuilder<'a> {
     ///
     /// # Errors
     ///
-    /// [`Error::Input`] as the [module](self) lists.
+    /// [`Error::Input`] for no rows or a design without columns, a column
+    /// whose length is not the number of rows, a value of the design or the
+    /// outcome that is not finite, a negative outcome, weights of another
+    /// length, and names that are not one per column of the design.
     pub fn build(self) -> Result<CostData<'a>, Error> {
         let data = self.data;
         let n = data.x.nrows();
@@ -437,7 +440,9 @@ impl<'a> LongitudinalDataBuilder<'a> {
     ///
     /// # Errors
     ///
-    /// [`Error::Input`] as the [module](self) lists.
+    /// [`Error::Input`] for no rows or a design without columns, a column
+    /// whose length is not the number of rows, a value of a design, the
+    /// outcome or the time that is not finite, and a negative outcome.
     pub fn build(self) -> Result<LongitudinalData<'a>, Error> {
         let data = self.data;
         let n = data.y.len();

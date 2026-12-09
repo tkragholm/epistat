@@ -571,9 +571,10 @@ pub struct PreparedGammaDesign {
 }
 
 impl PreparedGammaDesign {
-    /// Read `x` and `y`, or `None` when the compact fit does not apply: see the
-    /// [module documentation](self#when-to-fall-back-to-the-dense-fits). The design is
-    /// also refused when its columns are not contiguous in memory.
+    /// Read `x` and `y`, or `None` when the compact fit does not apply: column
+    /// 0 is not a constant 1, there are more than [`MAX_COLUMNS`] columns, an
+    /// outcome is not positive, or the columns are not contiguous in memory.
+    /// The caller then uses the dense fit.
     #[must_use]
     pub fn new(x: MatRef<'_, f64>, y: &[f64]) -> Option<Self> {
         if y.len() != x.nrows() || y.iter().any(|&value| value.is_nan() || value <= 0.0) {
@@ -736,10 +737,11 @@ pub struct PreparedTwoPartDesign {
 }
 
 impl PreparedTwoPartDesign {
-    /// Read `x` and `y`, or `None` when the compact fit does not apply: see the
-    /// [module documentation](self#when-to-fall-back-to-the-dense-fits). No row with a
-    /// positive outcome, and a column that is constant among those rows, also refuse the
-    /// design.
+    /// Read `x` and `y`, or `None` when the compact fit does not apply: column
+    /// 0 is not a constant 1, there are more than [`MAX_COLUMNS`] columns, the
+    /// columns are not contiguous in memory, no row has a positive outcome, or
+    /// a column is constant among those rows. The caller then uses the dense
+    /// fit.
     #[must_use]
     pub fn new(x: MatRef<'_, f64>, y: &[f64]) -> Option<Self> {
         Self::build(x, y, true)

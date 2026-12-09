@@ -242,7 +242,7 @@ pub enum Likelihood {
     LogNormalPositive,
 }
 
-/// How [`cross_validate`] cuts its folds.
+/// How [`CrossValidate`] cuts its folds.
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
@@ -322,7 +322,7 @@ pub struct TweedieCvCandidate {
     pub metrics: ModelFitMetrics,
 }
 
-/// The models [`compare`] fitted to the full sample.
+/// The models [`Compare`] fitted to the full sample.
 #[non_exhaustive]
 #[derive(Debug, Clone, Default)]
 pub struct ComparisonModels {
@@ -404,7 +404,7 @@ pub struct PositiveScore {
     pub cross_validated: Option<ModelFitMetrics>,
 }
 
-/// The result of [`compare`].
+/// The result of [`Compare`].
 #[non_exhaustive]
 #[derive(Debug, Clone)]
 pub struct ModelComparison {

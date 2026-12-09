@@ -18,7 +18,7 @@
 //! The fit is [`epistat_glm::Glm::fit`] with `Family::Tweedie { power }` and the
 //! log link: the iteration of R's `glm.fit`, with a step also halved when it
 //! gives less than a tenth of the decrease in deviance that its slope promises
-//! ([`epistat_glm::Glm::sufficient_decrease`]), and its convergence rule on the
+//! ([`epistat_glm::StepHalving::SufficientDecrease`]), and its convergence rule on the
 //! deviance
 //!
 //! $$
@@ -46,7 +46,7 @@
 //! The fit stops when two rules hold in the same iteration: R's rule on the
 //! deviance, $\lvert D - D_{\text{old}} \rvert / (\lvert D \rvert + 0.1) < \text{tolerance}$,
 //! and glm's rule on the coefficients
-//! ([`epistat_glm::Glm::coefficient_tolerance`]),
+//! ([`epistat_glm::ConvergenceRule::DevianceAndCoefficients`]),
 //!
 //! $$
 //! \max_j \frac{s_j \lvert b_j - b_{j,\text{old}} \rvert}{s_j \lvert b_j \rvert + 1} < \text{tolerance},

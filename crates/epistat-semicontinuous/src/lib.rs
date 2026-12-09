@@ -90,7 +90,7 @@
 //! logit whose smaller class had no more rows than the design has columns by
 //! the intercept-only model without an error, and cut the cross-validation
 //! folds from rows. The defaults here are [`CostVariance::Auto`], a
-//! separated logit refused by [`FitPolicy::strict`] and
+//! separated logit refused by [`FitPolicy::strict`](epistat_core::FitPolicy::strict) and
 //! [`FoldRule::Clusters`](compare::FoldRule::Clusters). Each earlier choice
 //! is an explicit setting:
 //!
