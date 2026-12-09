@@ -129,14 +129,11 @@
 //!    analysis with interaction and effect modification terms. R package,
 //!    version 1.0.2.
 
-mod efficient;
+pub(crate) mod efficient;
 mod interventional;
 mod marginal;
 mod weighting;
 
-pub use efficient::{
-    EfficientEstimator, EfficientInput, EfficientLearners, EfficientOptions, mediate_efficient,
-};
 pub use interventional::{InterventionalInput, MediateInterventional};
 pub(crate) use marginal::proportion_defined;
 pub use marginal::{FittedModel, MarginalMediation};
@@ -144,7 +141,7 @@ pub use weighting::{MediateWeighting, WeightingForm};
 
 use epistat_core::{
     Acceptances, Bootstrap, CaseWeights, CodeOrder, Coded, Coefficients, Col, Covariance,
-    Diagnostics, EffectScale, Estimate, Estimator, FitError, Glance, Level, Missing, Scale, Table,
+    Diagnostics, EffectScale, Estimate, Estimator, FitError, FitPolicy, Glance, Level, Missing, Scale, Table,
     Tidy, VarianceKind, Weights,
 };
 use epistat_linalg::design::{Design, Intercept, Terms};
@@ -238,6 +235,8 @@ pub(crate) struct MediationOptions {
     pub variance: MediationVariance,
     /// The level of the confidence limits, by default 95%.
     pub level: Level,
+    /// What the mediator and outcome models accept of a fit they flag.
+    pub policy: FitPolicy,
 }
 
 /// The effects of [`MediateRegression`].
@@ -510,6 +509,10 @@ epistat_core::spec! {
             variance / get_variance: MediationVariance = MediationVariance::ModelBased, r _;
             /// The level of the intervals.
             level / get_level: Level = Level::P95, r _;
+            /// What the mediator and outcome models accept of a fit they
+            /// flag: non-convergence and separation are refused unless
+            /// accepted here.
+            nuisance_policy / get_nuisance_policy: FitPolicy = FitPolicy::strict(), r _;
             /// What a null in a column a role or term reads does: refused by
             /// default, or with [`Missing::DropRows`] its row left out and
             /// counted in the diagnostics.
@@ -580,9 +583,9 @@ impl MediateRegression {
     /// logistic model of a variable that is not 0 and 1, the reference and
     /// exposed levels equal, clusters with the model-based variance and too
     /// few clusters for the robust one, and no bootstrap replicate whose
-    /// models fit; [`Error::Aliased`], [`Error::NotConverged`] and
-    /// [`Error::Fit`] for a model that has an aliased column, does not
-    /// converge or does not fit.
+    /// models fit; [`Error::Aliased`] and [`Error::Fit`] for a model that has an
+    /// aliased column or does not fit, and a refusal of the nuisance policy
+    /// for one that does not converge.
     pub fn fit_data(
         &self,
         input: &MediationInput<'_>,
@@ -596,12 +599,14 @@ impl MediateRegression {
             mediator_level: self.mediator_level,
             variance: self.variance,
             level: self.level,
+            policy: self.nuisance_policy,
         };
         let mut input = *input;
         if input.covariates_at.is_none() {
             input.covariates_at = self.covariates_at.as_deref();
         }
         let mut fit = mediate_regression(&input, &opts)?;
+        fit.diagnostics = Diagnostics::new(Acceptances::none().with_policy(self.nuisance_policy));
         fit.spec = Some(self.clone());
         Ok(fit)
     }
@@ -684,11 +689,12 @@ fn designs(input: &MediationInput<'_>, interaction: bool) -> Designs {
     Designs { mediator, outcome }
 }
 
-fn glm_of(model: Regression) -> Glm {
+fn glm_of(model: Regression, policy: FitPolicy) -> Glm {
     match model {
         Regression::Linear => Glm::new(Family::Gaussian, Link::Identity),
         Regression::Logistic => Glm::new(Family::Binomial, Link::Logit),
     }
+    .policy(policy)
 }
 
 /// The checked data of the two models with the weights `omega`.
@@ -726,11 +732,15 @@ fn fit_models(
     opts: &MediationOptions,
 ) -> Result<Fitted> {
     let (mediator, beta) = fit_glm(
-        &glm_of(opts.mediator_model),
+        &glm_of(opts.mediator_model, opts.policy),
         &data.mediator,
         Model::Mediator,
     )?;
-    let (outcome, theta) = fit_glm(&glm_of(opts.outcome_model), &data.outcome, Model::Outcome)?;
+    let (outcome, theta) = fit_glm(
+        &glm_of(opts.outcome_model, opts.policy),
+        &data.outcome,
+        Model::Outcome,
+    )?;
     // s^2 = sum w r^2 / (n - p), with n the persons of positive weight, each
     // counted as often as a bootstrap replicate draws it.
     let sigma2 = match opts.mediator_model {
@@ -1013,9 +1023,9 @@ fn bootstrap_estimate(value: f64, draws: &[f64], level: Level, log: bool) -> Res
 /// covariates; [`Error::Invalid`] for a logistic model of a variable that is
 /// not 0 and 1, the reference and exposed levels equal, clusters with the
 /// model-based variance and too few clusters for the robust one, and no
-/// bootstrap replicate whose models fit; [`Error::Aliased`],
-/// [`Error::NotConverged`] and [`Error::Fit`] for a model that has an aliased
-/// column, does not converge or does not fit.
+/// bootstrap replicate whose models fit; [`Error::Aliased`] and
+/// [`Error::Fit`] for a model that has an aliased column or does not fit, and
+/// a refusal of the nuisance policy for one that does not converge.
 pub(crate) fn mediate_regression(
     input: &MediationInput<'_>,
     opts: &MediationOptions,
@@ -1216,12 +1226,12 @@ fn replicates(
         let weights = CaseWeights::new(&w).ok()?;
         let data = ModelData {
             mediator: GlmData::builder(xm.as_ref(), &ym)
-                .case_weights(weights)
+                .weights(weights)
                 .start(&full.beta)
                 .build()
                 .ok()?,
             outcome: GlmData::builder(xo.as_ref(), &yo)
-                .case_weights(weights)
+                .weights(weights)
                 .start(&full.theta)
                 .build()
                 .ok()?,

@@ -749,7 +749,7 @@ fn finish(
 /// without persons of positive weight and a target population of weight 0;
 /// [`Error::Aliased`] for an outcome model with an aliased column,
 /// [`Error::Fit`] for a response outside the support of the family and
-/// [`Error::NotConverged`] for a model that does not converge.
+/// [`Error::SearchFailed`] for a model that does not converge.
 fn gcomputation_glm(
     input: &GcomputationInput<'_>,
     family: Family,

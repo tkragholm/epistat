@@ -84,7 +84,10 @@
 //! 5. Stefanski LA, Boos DD. The calculus of M-estimation. Am Stat.
 //!    2002;56(1):29-38.
 
-use epistat_core::{CodeOrder, Estimator, FitError, Level, Missing, Table, Weights};
+use epistat_core::{
+    Acceptances, CodeOrder, Diagnostics, Estimator, FitError, FitPolicy, Level, Missing, Table,
+    Weights,
+};
 use epistat_glm::{Family, Link};
 use epistat_linalg::design::Terms;
 use epistat_linalg::{Mat, MatRef};
@@ -135,6 +138,8 @@ pub(crate) struct WeightingOptions {
     pub mediator_level: f64,
     /// The level of the confidence limits, by default 95%.
     pub level: Level,
+    /// What the models accept of a fit they flag.
+    pub policy: FitPolicy,
 }
 
 /// The weight of each person in the mean of one exposure level, 0 outside
@@ -196,9 +201,10 @@ fn probability(v: f64, p: f64) -> f64 {
 /// than the two levels or a level without persons of positive weight, equal
 /// levels, a logistic model of a mediator that is not 0 and 1, covariate
 /// values given, and a mediator level of the controlled direct effect other
-/// than 0 and 1 or that no one at an exposure level has; [`Error::Aliased`],
-/// [`Error::NotConverged`] and [`Error::Fit`] for a model that has an aliased
-/// column, does not converge or does not fit; [`Error::Separation`] for a
+/// than 0 and 1 or that no one at an exposure level has; [`Error::Aliased`] and
+/// [`Error::Fit`] for a model that has an aliased column or does not fit, and
+/// a refusal of the nuisance policy for one that does not converge;
+/// [`Error::Separation`] for a
 /// fitted probability of the exposure numerically 0 or 1.
 pub(crate) fn mediate_weighting(
     input: &MediationInput<'_>,
@@ -271,7 +277,7 @@ pub(crate) fn mediate_weighting(
     let c = input.covariates;
     let q = c.ncols();
     let t: Vec<f64> = exposed.iter().map(|&e| f64::from(u8::from(e))).collect();
-    let logistic = root_glm(Family::Binomial, Link::Logit);
+    let logistic = root_glm(Family::Binomial, Link::Logit).policy(opts.policy);
 
     // The propensity model of being at the exposed level.
     let z = Mat::from_fn(n, 1 + q, |i, j| if j == 0 { 1.0 } else { c[(i, j - 1)] });
@@ -306,7 +312,7 @@ pub(crate) fn mediate_weighting(
         let model = Model::Mediator;
         let data = glm_data(observed.as_ref(), input.mediator, Some(&omega), None, model)?;
         let glm = match opts.mediator_model {
-            Regression::Linear => root_glm(Family::Gaussian, Link::Identity),
+            Regression::Linear => root_glm(Family::Gaussian, Link::Identity).policy(opts.policy),
             Regression::Logistic => logistic,
         };
         let (fit, beta) = fit_glm(&glm, &data, model)?;
@@ -595,6 +601,10 @@ epistat_core::spec! {
             mediator_level / get_mediator_level: f64 = 0.0, r "mval";
             /// The level of the intervals.
             level / get_level: Level = Level::P95, r _;
+            /// What the propensity, mediator and exposure models accept of a
+            /// fit they flag: non-convergence and separation are refused
+            /// unless accepted here.
+            nuisance_policy / get_nuisance_policy: FitPolicy = FitPolicy::strict(), r _;
             /// What a null in a column a role or term reads does: refused by
             /// default, or with [`Missing::DropRows`] its row left out and
             /// counted in the diagnostics.
@@ -670,8 +680,9 @@ impl MediateWeighting {
     /// logistic model of a mediator that is not 0 and 1, covariate values
     /// given, and a mediator level of the controlled direct effect other
     /// than 0 and 1 or that no one at an exposure level has;
-    /// [`Error::Aliased`], [`Error::NotConverged`] and [`Error::Fit`] for a
-    /// model that has an aliased column, does not converge or does not fit;
+    /// [`Error::Aliased`] and [`Error::Fit`] for a model that has an
+    /// aliased column or does not fit, and a refusal of the nuisance policy
+    /// for one that does not converge;
     /// [`Error::Separation`] for a fitted probability of the exposure
     /// numerically 0 or 1.
     pub fn fit_data(
@@ -685,8 +696,11 @@ impl MediateWeighting {
             reference: self.levels.reference,
             mediator_level: self.mediator_level,
             level: self.level,
+            policy: self.nuisance_policy,
         };
-        Ok(mediate_weighting(input, &opts)?)
+        let mut fit = mediate_weighting(input, &opts)?;
+        fit.diagnostics = Diagnostics::new(Acceptances::none().with_policy(self.nuisance_policy));
+        Ok(fit)
     }
 }
 

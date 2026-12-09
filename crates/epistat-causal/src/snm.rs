@@ -197,7 +197,7 @@
 
 use epistat_core::{
     Acceptances, CaseWeights, CodeOrder, Coefficients, Covariance, Diagnostics, EffectScale,
-    Estimator, FitError, Glance, Level, Missing, Table, Tidy, VarianceKind, Weights,
+    Estimator, FitError, FitPolicy, Glance, Level, Missing, Table, Tidy, VarianceKind, Weights,
 };
 use epistat_linalg::design::{Design, Intercept, Terms};
 use epistat_glm::{Family, Link};
@@ -280,6 +280,8 @@ pub(crate) struct GestOptions {
     pub scale: BlipScale,
     /// The level of the intervals of the table, by default 95%.
     pub level: Level,
+    /// What the treatment and association models accept of a fit they flag.
+    pub policy: FitPolicy,
 }
 
 /// The estimates of one stage.
@@ -389,11 +391,11 @@ crate::fitted::fitted!(Gest, "G-estimation of a structural nested mean model", |
 /// 0 and 1 and a treatment model without an intercept; [`Error::Separation`]
 /// for a fitted probability numerically 0 or 1; [`Error::Singular`] for a
 /// stage whose estimating equations are singular; [`Error::Aliased`],
-/// [`Error::NotConverged`] and [`Error::Fit`] for a treatment model that has
+/// [`Error::SearchFailed`] and [`Error::Fit`] for a treatment model that has
 /// an aliased column, does not converge or does not fit, and the same for
 /// the association model of the logit blip; [`Error::Invalid`] for an outcome
 /// or a number of stages the scale does not take and an association model
-/// missing with the logit blip or given with another; [`Error::NotConverged`]
+/// missing with the logit blip or given with another; [`Error::SearchFailed`]
 /// for a stage of a log or logit blip whose Newton iteration does not
 /// converge.
 pub(crate) fn g_estimation(input: &GestInput<'_>, opts: &GestOptions) -> Result<Gest> {
@@ -471,7 +473,11 @@ pub(crate) fn g_estimation(input: &GestInput<'_>, opts: &GestOptions) -> Result<
         Some(design) => {
             let model = Model::Outcome;
             let data = glm_data(design, input.outcome, Some(&s), None, model)?;
-            let (fit, gamma) = fit_glm(&root_glm(Family::Binomial, Link::Logit), &data, model)?;
+            let (fit, gamma) = fit_glm(
+                &root_glm(Family::Binomial, Link::Logit).policy(opts.policy),
+                &data,
+                model,
+            )?;
             check_separation_in(model, &fit.fitted())?;
             Some((design, data, fit, gamma))
         }
@@ -522,7 +528,7 @@ pub(crate) fn g_estimation(input: &GestInput<'_>, opts: &GestOptions) -> Result<
         let model = Model::Propensity;
         let propensity_data = glm_data(z, stage.treatment, Some(&s), None, model)?;
         let (pfit, alpha) = fit_glm(
-            &root_glm(Family::Binomial, Link::Logit),
+            &root_glm(Family::Binomial, Link::Logit).policy(opts.policy),
             &propensity_data,
             model,
         )?;
@@ -885,7 +891,7 @@ impl Parts<'_> {
                 }
                 fraction *= 0.5;
                 if fraction < SHORTEST_STEP {
-                    return Err(Error::NotConverged {
+                    return Err(Error::SearchFailed {
                         model,
                         iterations: Some(iteration + 1),
                     });
@@ -893,7 +899,7 @@ impl Parts<'_> {
             }
         }
         if !converged {
-            return Err(Error::NotConverged {
+            return Err(Error::SearchFailed {
                 model,
                 iterations: Some(NEWTON_ITERATIONS),
             });
@@ -1047,6 +1053,10 @@ epistat_core::spec! {
             variance / get_variance: WeightVariance = WeightVariance::Estimated, r "var.estim";
             /// The level of the intervals.
             level / get_level: Level = Level::P95, r _;
+            /// What the treatment and association models accept of a fit
+            /// they flag: non-convergence and separation are refused unless
+            /// accepted here.
+            nuisance_policy / get_nuisance_policy: FitPolicy = FitPolicy::strict(), r _;
             /// What a null in a column a role or term reads does: refused by
             /// default, or with [`Missing::DropRows`] its row left out and
             /// counted in the diagnostics.
@@ -1177,20 +1187,22 @@ impl GEstimation {
     /// treatment model without an intercept; [`Error::Separation`] for a
     /// fitted probability numerically 0 or 1; [`Error::Singular`] for a
     /// stage whose estimating equations are singular; [`Error::Aliased`],
-    /// [`Error::NotConverged`] and [`Error::Fit`] for a treatment model that
+    /// [`Error::SearchFailed`] and [`Error::Fit`] for a treatment model that
     /// has an aliased column, does not converge or does not fit, and the
     /// same for the association model of the logit blip; [`Error::Invalid`]
     /// for an outcome or a number of stages the scale does not take and an
     /// association model missing with the logit blip or given with another;
-    /// [`Error::NotConverged`] for a stage of a log or logit blip whose
+    /// [`Error::SearchFailed`] for a stage of a log or logit blip whose
     /// Newton iteration does not converge.
     pub fn fit_data(&self, input: &GestInput<'_>) -> core::result::Result<Gest, FitError<Gest, Error>> {
         let opts = GestOptions {
             variance: self.variance,
             scale: self.scale,
             level: self.level,
+            policy: self.nuisance_policy,
         };
         let mut fit = g_estimation(input, &opts)?;
+        fit.diagnostics = Diagnostics::new(Acceptances::none().with_policy(self.nuisance_policy));
         fit.spec = Some(self.clone());
         Ok(fit)
     }

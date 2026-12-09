@@ -510,12 +510,6 @@ impl IpwFit {
         self.propensity.propensity()
     }
 
-    /// The coefficients of the propensity model, one per design column.
-    #[must_use]
-    pub fn coefficients(&self) -> Vec<f64> {
-        self.propensity.coefficients()
-    }
-
     /// The propensity model and its weights.
     #[must_use]
     pub const fn propensity_model(&self) -> &GlmPropensityWeights {

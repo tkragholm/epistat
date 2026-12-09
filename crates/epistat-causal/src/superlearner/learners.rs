@@ -46,7 +46,7 @@ fn glm_coefficients(design: MatRef<'_, f64>, data: &LearnerData<'_>) -> Result<V
         .fit_data(&glm_data(design, data.y, weight, None, model)?)
         .map_err(|e| Error::fit(model, e.into_error()))?;
     if !fit.converged() {
-        return Err(Error::NotConverged {
+        return Err(Error::SearchFailed {
             model,
             iterations: Some(fit.iterations()),
         });

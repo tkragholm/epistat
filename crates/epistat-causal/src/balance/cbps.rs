@@ -397,7 +397,7 @@ impl Cbps {
     /// The weights before the policy is applied.
     fn compute(&self, input: &CbpsInput<'_>) -> Result<CbpsFit> {
         let mut fit = cbps(input, &self.options())?;
-        fit.weights = fit.weights.with_level(self.level);
+        fit.balance = fit.balance.with_level(self.level);
         fit.spec = Some(self.clone());
         Ok(fit)
     }
@@ -437,7 +437,7 @@ impl Cbps {
     /// [`Error::Singular`] for a design with an aliased column;
     /// [`Error::Separation`] for a fitted probability numerically 0 or 1;
     /// [`Error::Infeasible`] when the balance conditions have no solution;
-    /// and [`Error::NotConverged`] when the logistic fit that starts the
+    /// and [`Error::SearchFailed`] when the logistic fit that starts the
     /// search does not converge. [`FitError::Refused`] with the fit at the
     /// point the iterations reached when they stop before the tolerance and
     /// the policy does not accept it.
@@ -468,6 +468,25 @@ impl Estimator for Cbps {
 }
 
 impl CbpsFit {
+    /// The weight of each person, to be multiplied with the sample weight.
+    #[must_use]
+    pub fn weights(&self) -> &[f64] {
+        self.balance.weights()
+    }
+
+    /// The weights with the sample weights, the groups' summaries and the
+    /// outcome estimates that use them.
+    #[must_use]
+    pub const fn balance(&self) -> &BalanceWeights {
+        &self.balance
+    }
+
+    /// The iterations the solver ran.
+    #[must_use]
+    pub fn iterations(&self) -> usize {
+        self.balance.iterations()
+    }
+
     /// The specification the weights were fitted under.
     #[must_use]
     pub fn spec(&self) -> Option<&Cbps> {
@@ -490,17 +509,17 @@ impl Fitted for CbpsFit {
     }
 
     fn glance(&self) -> Glance {
-        let s = self.weights.sample_weight();
+        let s = self.balance.sample_weight();
         let mut glance = Glance::new(s.len(), s.iter().filter(|&&w| w > 0.0).count());
-        glance.iterations = Some(self.weights.iterations());
+        glance.iterations = Some(self.balance.iterations());
         glance
     }
 
     /// One row per person: `weight`, `sample_weight` and `propensity`.
     fn to_table(&self) -> Table<'static> {
         crate::fitted::weights_table(
-            self.weights.weights(),
-            self.weights.sample_weight(),
+            self.balance.weights(),
+            self.balance.sample_weight(),
             Some(&self.propensity),
         )
     }
@@ -511,8 +530,8 @@ impl core::fmt::Display for CbpsFit {
         crate::fitted::display_weights(
             f,
             "Covariate balancing propensity score weights",
-            &self.weights.estimand(),
-            &[("treated", self.weights.treated()), ("controls", self.weights.controls())],
+            &self.balance.estimand(),
+            &[("treated", self.balance.treated()), ("controls", self.balance.controls())],
             &self.diagnostics,
         )
     }
@@ -523,7 +542,7 @@ impl core::fmt::Display for CbpsFit {
 #[derive(Debug, Clone)]
 pub struct CbpsFit {
     /// The weights and what the outcome estimates need.
-    pub weights: BalanceWeights,
+    balance: BalanceWeights,
     /// The coefficients of the propensity model for the design as given.
     pub coefficients: Vec<f64>,
     /// The fitted probability of treatment of each person.
@@ -1176,7 +1195,7 @@ impl Problem {
             Ok(quad(&w, &self.moments(&e)).0)
         };
         let scale = options
-            .minimize::<epistat_optim::Error>(
+            .minimise::<epistat_optim::Error>(
                 |a| match objective(a) {
                     Ok(value) => Ok(value),
                     Err(error) => {
@@ -1188,7 +1207,7 @@ impl Problem {
                 PACKAGE_SCALE.1,
             )
             // The bracket is finite and ordered, so the search itself cannot fail.
-            .map_err(|_| Error::NotConverged {
+            .map_err(|_| Error::SearchFailed {
                 model: Model::Balance,
                 iterations: None,
             })?
@@ -1379,7 +1398,7 @@ impl Problem {
 /// [`Error::Aliased`] or [`Error::Singular`] for a design with an aliased
 /// column; [`Error::Separation`] for a fitted probability numerically 0 or 1;
 /// [`Error::Infeasible`] when the balance conditions have no solution; and
-/// [`Error::NotConverged`] when the logistic fit does not converge. A search
+/// [`Error::SearchFailed`] when the logistic fit does not converge. A search
 /// that stops before its tolerance gives the fit at the point it reached,
 /// marked as not converged in its diagnostics.
 #[expect(
@@ -1514,8 +1533,8 @@ pub(crate) fn cbps(input: &CbpsInput<'_>, opts: &CbpsOptions) -> Result<CbpsFit>
                         .gradient_tolerance(opts.tolerance)
                         .cost_tolerance(1e-300)
                         .policy(FitPolicy::strict().accept_non_convergence());
-                    bfgs.minimize(&s0, |b| prob.cu(b), None)
-                        .map_err(|_| Error::NotConverged {
+                    bfgs.minimise(&s0, |b| prob.cu(b), None)
+                        .map_err(|_| Error::SearchFailed {
                             model: Model::Balance,
                             iterations: None,
                         })
@@ -1552,7 +1571,7 @@ pub(crate) fn cbps(input: &CbpsInput<'_>, opts: &CbpsOptions) -> Result<CbpsFit>
                     (stopped, false)
                 }
                 (None, None) => {
-                    return Err(last_err.unwrap_or(Error::NotConverged {
+                    return Err(last_err.unwrap_or(Error::SearchFailed {
                         model: Model::Balance,
                         iterations: None,
                     }));
@@ -1811,7 +1830,7 @@ pub(crate) fn cbps(input: &CbpsInput<'_>, opts: &CbpsOptions) -> Result<CbpsFit>
         &weights,
     );
     Ok(CbpsFit {
-        weights: BalanceWeights::new(
+        balance: BalanceWeights::new(
             opts.estimand,
             weights,
             s,

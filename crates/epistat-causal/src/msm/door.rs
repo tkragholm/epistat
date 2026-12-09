@@ -2,8 +2,8 @@
 //! structural model fitted with them.
 
 use epistat_core::{
-    CaseWeights, Col, CodeOrder, Diagnostics, Estimator, FitError, Fitted, Glance,
-    Level, Missing, Panel, Probability, Role, Table, WeightKind, Weights,
+    Acceptances, CaseWeights, Col, CodeOrder, Diagnostics, Estimator, FitError, Fitted, Glance,
+    FitPolicy, Level, Missing, Panel, Probability, Role, Table, WeightKind, Weights,
 };
 use epistat_glm::Family;
 use epistat_linalg::design::{Intercept, Terms};
@@ -34,7 +34,7 @@ fn per_unit(what: &'static str, values: &[f64], key: &Panel<'_>) -> Result<Vec<f
 epistat_core::spec! {
     /// Inverse probability of treatment weights over periods from a
     /// person-period table, as `ipw::ipwtm` and `WeightIt::weightitMSM`: the
-    /// unit, period, treatment and case weights by name, and the terms of
+    /// id, period, treatment and case weights by name, and the terms of
     /// the denominator model and of the numerator model of stabilised
     /// weights, each with an intercept, as the module documentation
     /// describes.
@@ -63,7 +63,7 @@ epistat_core::spec! {
     ///     .col("l", &l).col("earlier", &earlier)
     ///     .build()?;
     /// let w = MsmWeights::new()
-    ///     .unit("id")
+    ///     .id("id")
     ///     .period("t")
     ///     .treatment("a")
     ///     .denominator(Terms::new().numeric("l").numeric("earlier"))
@@ -91,14 +91,18 @@ epistat_core::spec! {
             /// The level of the intervals of an outcome model fitted with the
             /// weights.
             level / get_level: Level = Level::P95, r _;
+            /// What the treatment models accept of a fit they flag:
+            /// non-convergence and separation are refused unless accepted
+            /// here.
+            nuisance_policy / get_nuisance_policy: FitPolicy = FitPolicy::strict(), r _;
             /// What a null in a column a role or term reads does: refused by
             /// default, or with [`Missing::DropRows`] its row left out and
             /// counted in the diagnostics.
             missing / get_missing: Missing = Missing::Error, r _;
         }
         maybe {
-            /// The column of the unit.
-            unit / get_unit: String as into, r "id";
+            /// The column of the unit, an id.
+            id / get_id: String as into, r "id";
             /// The column of the period: an integer column, or whole numbers.
             period / get_period: String as into, r "timevar";
             /// The column of the treatment of the period: a bool, or 0 and 1.
@@ -146,19 +150,19 @@ impl MsmWeights {
         data: &Table<'_>,
         counts: Option<&[u32]>,
     ) -> core::result::Result<PeriodWeights, FitError<PeriodWeights, Error>> {
-        let unit = required("unit", self.unit.as_deref())?;
+        let id = required("id", self.id.as_deref())?;
         let period = required("period", self.period.as_deref())?;
         let treatment = required("treatment", self.treatment.as_deref())?;
         let mut terms = vec![&self.denominator];
         terms.extend(self.numerator.as_ref());
         let read = columns(
-            &[Some(unit), Some(period), Some(treatment)],
+            &[Some(id), Some(period), Some(treatment)],
             self.weights.as_ref(),
             &terms,
         );
         let kept = Kept::of(data, &read, self.missing, counts)?;
         let table = kept.table(data);
-        let unit = Role::new("unit", unit)
+        let unit = Role::new("id", id)
             .code(table, CodeOrder::FirstSeen)
             .map_err(Error::from)?;
         let period = crate::bind::periods(table, period)?;
@@ -211,7 +215,7 @@ impl MsmWeights {
     /// period) and, for an absorbing treatment, an untreated row after a
     /// treated one; [`Error::Separation`] for a fitted probability
     /// numerically 0 or 1 in a row of a fit; [`Error::Aliased`] and
-    /// [`Error::NotConverged`] for a model with an aliased column or that
+    /// [`Error::SearchFailed`] for a model with an aliased column or that
     /// does not converge.
     pub fn fit_data(
         &self,
@@ -229,8 +233,10 @@ impl MsmWeights {
             models: self.models,
             history: self.history,
             truncation,
+            policy: self.nuisance_policy,
         };
         let mut fit = period_weights(input, &opts)?;
+        fit.diagnostics = Diagnostics::new(Acceptances::none().with_policy(self.nuisance_policy));
         fit.level = self.level;
         fit.spec = Some(self.clone());
         Ok(fit)
@@ -372,7 +378,7 @@ epistat_core::spec! {
     ///     .col("l", &l).col("cum_a", &cumulative).col("y", &y)
     ///     .build()?;
     /// let w = MsmWeights::new()
-    ///     .unit("id")
+    ///     .id("id")
     ///     .period("t")
     ///     .treatment("a")
     ///     .denominator(Terms::new().numeric("l"))

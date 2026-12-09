@@ -21,13 +21,14 @@
 //! A binary outcome has `l = 0` and `u = 1`. Estimates and influences are mapped
 //! back by `u - l`.
 //!
-//! Propensity bound. With the bounds `[b_l, b_u]` of
-//! [`Tmle::propensity_bound`], `g1 = max(g, b_l)` and
+//! Propensity bound. With the truncation bounds `[b_l, b_u]` of
+//! [`Tmle::propensity_rule`], `g1 = max(g, b_l)` and
 //! `g0 = max(1 - g, 1 - b_u)`, as `tmle`'s `gbound`, with `b = b_l` for both
 //! when the bounds are symmetric about 1/2 (`b_u = 1 - b_l`). `tmle`'s
-//! default is `b = 5 / (sqrt(n) ln n)`, here [`PropensityBound::Tmle`]; the
+//! default is `b = 5 / (sqrt(n) ln n)`, here [`default_propensity_bound`]; the
 //! default here is no bound, so a comparison with `tmle` at its defaults
-//! sets [`PropensityBound::Tmle`].
+//! sets `PropensityRule::truncate_symmetric(default_propensity_bound(n)?)`.
+//! Trimming is refused.
 //!
 //! Predictions. For a binary outcome, every outcome 0 or 1, the predictions
 //! given to [`Tmle::fit_predictions`] are probabilities, and one outside `[0, 1]`, such as a log
@@ -233,7 +234,7 @@ use epistat_stats::weighted::ProbabilityBounds;
 
 use crate::aipw::{AipwInput, GlmInput, Variance, fit_and_predict_data, fitted_mean};
 use crate::bind::Roles;
-use crate::choices::{PredictionRange, Support};
+use crate::choices::{PredictionRange, PropensityRule, Support};
 use crate::error::{Error, Model, Result, domain, domain_at, empty};
 use crate::shared::{
     binary_predictions, case_weights, check_arms, check_design, check_estimand, check_finite,
@@ -264,51 +265,37 @@ pub enum OutcomeRange {
     },
 }
 
-/// The bounds of `g` in the clever covariates, `tmle`'s `gbound`.
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
-pub enum PropensityBound {
-    /// No bound, the default here; `tmle`'s default is [`Self::Tmle`].
-    #[default]
-    None,
-    /// `[b, 1 - b]` with `b = 5 / (sqrt(n) ln n)` for `n` persons, the default
-    /// of `tmle`.
-    Tmle,
-    /// The bounds `[b_l, b_u]`: `g` is bounded below by `b_l` and `1 - g` by
-    /// `1 - b_u`. The effect on the treated or on the controls, and
-    /// [`survival`], take bounds symmetric about 1/2 only.
-    At {
-        /// The lower bound $b_l$.
-        lower: OpenProbability,
-        /// The upper bound $b_u$, above $b_l$.
-        upper: OpenProbability,
-    },
-}
-
-impl PropensityBound {
-    /// The bounds `[b, 1 - b]`.
-    #[must_use]
-    pub fn symmetric(bound: OpenProbability) -> Self {
-        Self::At {
-            lower: bound,
-            upper: bound.complement(),
-        }
+/// The bound `b = 5 / (sqrt(n) ln n)` of `g` that `tmle` uses by default for
+/// `n` persons, for [`PropensityRule::truncate_symmetric`].
+///
+/// # Errors
+///
+/// [`Error::Invalid`] when `b` is not in `(0, 0.5)`, as for fewer than 7
+/// persons.
+pub fn default_propensity_bound(n: usize) -> Result<OpenProbability> {
+    let m = n as f64;
+    let b = 5.0 / m.sqrt() / m.ln();
+    if !(b > 0.0 && b < 0.5) {
+        return Err(Error::invalid(
+            "propensity_rule",
+            "tmle's bound 5 / (sqrt(n) ln n) is not in (0, 0.5) for this number of persons",
+        ));
     }
+    OpenProbability::new(b).map_err(|_| domain("propensity_rule", b, "(0, 0.5)"))
 }
 
-/// The bounds of [`PropensityBound::At`], with `lower < upper`.
+/// The bounds `[lower, upper]` of a truncation, with `lower < upper`.
 pub(crate) fn at_bounds(
     lower: OpenProbability,
     upper: OpenProbability,
 ) -> Result<ProbabilityBounds> {
     let (l, u) = (lower.value(), upper.value());
     if l >= u {
-        return Err(domain("propensity_bound", u, "0 < lower < upper < 1"));
+        return Err(domain("propensity_rule", u, "0 < lower < upper < 1"));
     }
     let probability = |p: f64| Probability::new(p).expect("an open probability is a probability");
     ProbabilityBounds::new(probability(l), probability(u))
-        .map_err(|_| domain("propensity_bound", u, "0 < lower < upper < 1"))
+        .map_err(|_| domain("propensity_rule", u, "0 < lower < upper < 1"))
 }
 
 /// The outcome model of [`Tmle::fit`].
@@ -392,9 +379,10 @@ epistat_core::spec! {
             /// The range that maps the outcome to `[0, 1]`: the observed one,
             /// as `tmle`, or one known in advance.
             range / get_range: OutcomeRange = OutcomeRange::Observed, r _;
-            /// The bounds of the propensity in the clever covariates: none by
-            /// default, where `tmle`'s is [`PropensityBound::Tmle`].
-            propensity_bound / get_propensity_bound: PropensityBound = PropensityBound::None, r "gbound";
+            /// The bounds of the propensity in the clever covariates, a
+            /// truncation: none by default, where `tmle`'s is
+            /// [`default_propensity_bound`]. Trimming is refused.
+            propensity_rule / get_propensity_rule: PropensityRule = PropensityRule::None, r "gbound";
             /// The bound $\delta$ of the scaled outcome predictions, kept in
             /// $[\delta, 1 - \delta]$ with $0 < \delta < 0.5$; 0.0005, as
             /// `tmle`.
@@ -407,7 +395,7 @@ epistat_core::spec! {
             support / get_support: Support = Support::Restrict, r _;
             /// What is done with a given prediction of a binary outcome
             /// outside `[0, 1]`: refused by default.
-            predictions / get_predictions: PredictionRange = PredictionRange::Refuse, r _;
+            predictions / get_predictions: PredictionRange = PredictionRange::Error, r _;
             /// The fluctuation of the effect in the population: with the
             /// clever covariates, as `tmle`, or weighted, as `ltmle`.
             fluctuation / get_fluctuation: Fluctuation = Fluctuation::Covariate, r _;
@@ -452,7 +440,7 @@ impl Tmle {
             estimand: self.estimand,
             level: self.level,
             range: self.range,
-            propensity_bound: self.propensity_bound,
+            propensity_rule: self.propensity_rule,
             outcome_bound: self.outcome_bound,
             step: self.step,
             restrict_support: self.support == Support::Restrict,
@@ -579,7 +567,7 @@ impl Tmle {
     /// outside their ranges; [`Error::Invalid`] for an outcome with one
     /// value and a group without persons of positive weight;
     /// [`Error::Infeasible`] for a fluctuation whose score equation has no
-    /// finite root; [`Error::NotConverged`] for a recalibration or a
+    /// finite root; [`Error::SearchFailed`] for a recalibration or a
     /// one-step path that does not converge.
     pub fn fit_predictions(
         &self,
@@ -634,7 +622,7 @@ pub(crate) struct Settings {
     pub estimand: Estimand,
     pub level: Level,
     pub range: OutcomeRange,
-    pub propensity_bound: PropensityBound,
+    pub propensity_rule: PropensityRule,
     pub outcome_bound: f64,
     pub step: f64,
     pub restrict_support: bool,
@@ -931,20 +919,9 @@ fn prepare<'a>(
     };
     let width = upper - lower;
     let ystar = outcome.iter().map(|&y| (y - lower) / width).collect();
-    let (bound, bound0, limits) = match opts.propensity_bound {
-        PropensityBound::None => (0.0, 0.0, None),
-        PropensityBound::Tmle => {
-            let m = n as f64;
-            let b = 5.0 / m.sqrt() / m.ln();
-            if !(b > 0.0 && b < 0.5) {
-                return Err(Error::invalid(
-                    "propensity_bound",
-                    "tmle's bound 5 / (sqrt(n) ln n) is not in (0, 0.5) for this number of persons",
-                ));
-            }
-            (b, b, Some(symmetric(b)?))
-        }
-        PropensityBound::At { lower, upper } => {
+    let (bound, bound0, limits) = match opts.propensity_rule {
+        PropensityRule::None => (0.0, 0.0, None),
+        PropensityRule::Truncate { lower, upper } => {
             let bounds = at_bounds(lower, upper)?;
             let (lower, upper) = (bounds.lower(), bounds.upper());
             // Bounds symmetric about 1/2 bound g and 1 - g by the same value.
@@ -955,11 +932,16 @@ fn prepare<'a>(
             };
             if opts.estimand != Estimand::Ate && lower0.to_bits() != lower.to_bits() {
                 return Err(Error::invalid(
-                    "propensity_bound",
+                    "propensity_rule",
                     "the effect on the treated or on the controls takes bounds symmetric about 1/2",
                 ));
             }
             (lower, lower0, Some(bounds))
+        }
+        _ => {
+            return Err(Error::Unsupported {
+                what: "trimming the propensity; truncate it instead",
+            });
         }
     };
     Ok(Prepared {
@@ -975,13 +957,6 @@ fn prepare<'a>(
         bounds: limits,
         delta: opts.outcome_bound,
     })
-}
-
-/// The bounds `[b, 1 - b]`.
-pub(crate) fn symmetric(b: f64) -> Result<ProbabilityBounds> {
-    let bound = Probability::new(b).map_err(|_| domain("propensity_bound", b, "(0, 0.5)"))?;
-    ProbabilityBounds::new(bound, bound.complement())
-        .map_err(|_| domain("propensity_bound", b, "(0, 0.5)"))
 }
 
 fn check_propensity(g: &[f64]) -> Result<()> {
@@ -1004,7 +979,7 @@ pub(crate) fn fluctuation_coefficient(
     model: Model,
 ) -> Result<f64> {
     if !fit.converged() {
-        return Err(Error::NotConverged {
+        return Err(Error::SearchFailed {
             model,
             iterations: Some(fit.iterations()),
         });
@@ -1103,7 +1078,7 @@ fn fluctuate(
                 let e = arm.root()?;
                 let q = arm.targeted(e);
                 if !arm.solves(&q) {
-                    return Err(Error::NotConverged {
+                    return Err(Error::SearchFailed {
                         model: Model::Fluctuation,
                         iterations: None,
                     });
@@ -1561,7 +1536,7 @@ fn one_step(
         k += 1;
     }
     if loss_previous > loss_current {
-        return Err(Error::NotConverged {
+        return Err(Error::SearchFailed {
             model: Model::OneStep,
             iterations: Some(k),
         });
@@ -1754,7 +1729,7 @@ fn finish(
 /// [`Error::Invalid`] for an outcome with one value, an estimand other than
 /// the ATE, ATT and ATC and a group without persons of positive weight;
 /// [`Error::Infeasible`] for a fluctuation whose score equation has no
-/// finite root; [`Error::NotConverged`] for a recalibration or a one-step path
+/// finite root; [`Error::SearchFailed`] for a recalibration or a one-step path
 /// that does not converge.
 fn tmle(input: &TmleInput<'_>, opts: &Settings) -> Result<TmleFit> {
     let p = prepare(
@@ -1813,7 +1788,7 @@ fn tmle(input: &TmleInput<'_>, opts: &Settings) -> Result<TmleFit> {
 /// than the effect in the population;
 /// [`Error::Aliased`] for a model that has an aliased column;
 /// [`Error::Separation`] for a propensity model whose fitted probabilities are
-/// numerically 0 or 1; [`Error::NotConverged`] for a model that does not
+/// numerically 0 or 1; [`Error::SearchFailed`] for a model that does not
 /// converge.
 fn tmle_glm(
     input: &GlmInput<'_>,

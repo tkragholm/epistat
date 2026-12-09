@@ -219,7 +219,7 @@ impl EntropyBalance {
     /// The weights before the policy is applied.
     fn compute(&self, input: &EntropyInput<'_>) -> Result<EntropyBalanceFit> {
         let mut fit = entropy_balance(input, &self.options())?;
-        fit.weights = fit.weights.with_level(self.level);
+        fit.balance = fit.balance.with_level(self.level);
         fit.spec = Some(self.clone());
         Ok(fit)
     }
@@ -326,6 +326,25 @@ impl Estimator for EntropyBalance {
 }
 
 impl EntropyBalanceFit {
+    /// The weight of each person, to be multiplied with the sample weight.
+    #[must_use]
+    pub fn weights(&self) -> &[f64] {
+        self.balance.weights()
+    }
+
+    /// The weights with the sample weights, the groups' summaries and the
+    /// outcome estimates that use them.
+    #[must_use]
+    pub const fn balance(&self) -> &BalanceWeights {
+        &self.balance
+    }
+
+    /// The iterations the solver ran.
+    #[must_use]
+    pub fn iterations(&self) -> usize {
+        self.balance.iterations()
+    }
+
     /// The specification the weights were fitted under, `None` for weights
     /// fitted through the engine alone.
     #[must_use]
@@ -349,15 +368,15 @@ impl Fitted for EntropyBalanceFit {
     }
 
     fn glance(&self) -> Glance {
-        let s = self.weights.sample_weight();
+        let s = self.balance.sample_weight();
         let mut glance = Glance::new(s.len(), s.iter().filter(|&&w| w > 0.0).count());
-        glance.iterations = Some(self.weights.iterations());
+        glance.iterations = Some(self.balance.iterations());
         glance
     }
 
     /// One row per person: `weight` and `sample_weight`.
     fn to_table(&self) -> Table<'static> {
-        crate::fitted::weights_table(self.weights.weights(), self.weights.sample_weight(), None)
+        crate::fitted::weights_table(self.balance.weights(), self.balance.sample_weight(), None)
     }
 }
 
@@ -366,8 +385,8 @@ impl core::fmt::Display for EntropyBalanceFit {
         crate::fitted::display_weights(
             f,
             "Entropy balancing weights",
-            &self.weights.estimand(),
-            &[("treated", self.weights.treated()), ("controls", self.weights.controls())],
+            &self.balance.estimand(),
+            &[("treated", self.balance.treated()), ("controls", self.balance.controls())],
             &self.diagnostics,
         )
     }
@@ -378,7 +397,7 @@ impl core::fmt::Display for EntropyBalanceFit {
 #[derive(Debug, Clone)]
 pub struct EntropyBalanceFit {
     /// The weights and what the outcome estimates need.
-    pub weights: BalanceWeights,
+    balance: BalanceWeights,
     /// The largest absolute difference, in standard deviations of the target,
     /// between a weighted mean of a column and its target, found from the
     /// returned weights.
@@ -762,7 +781,7 @@ pub(crate) fn entropy_balance(
     let controls = summarise(weighted(false), false, t, &s, &weights);
     let treated = summarise(weighted(true), true, t, &s, &weights);
     Ok(EntropyBalanceFit {
-        weights: BalanceWeights::new(
+        balance: BalanceWeights::new(
             opts.estimand,
             weights,
             s,

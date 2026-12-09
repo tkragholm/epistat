@@ -108,7 +108,7 @@ mod balance;
 mod door;
 mod outcome;
 
-use epistat_core::{CaseWeights, Level, Panel};
+use epistat_core::{CaseWeights, FitPolicy, Level, Panel};
 use epistat_glm::{Family, Link};
 use epistat_linalg::{Mat, MatRef};
 use epistat_stats::weighted::{
@@ -184,6 +184,8 @@ pub(crate) struct PeriodOptions {
     /// these probabilities over every row; `ipwtm(trunc = t)` is
     /// `ProbabilityBounds::new(t, 1 - t)`. `None`, the default, keeps them.
     pub truncation: Option<ProbabilityBounds>,
+    /// What the treatment models accept of a fit they flag.
+    pub policy: FitPolicy,
 }
 
 /// A fitted treatment model.
@@ -514,12 +516,13 @@ struct Fitting<'a> {
     periods: &'a [i64],
     period_of_row: &'a [usize],
     form: ModelForm,
+    policy: FitPolicy,
 }
 
 /// Fit the logistic models of `design` on each group of rows.
 fn fit_models(data: &Fitting<'_>, design: MatRef<'_, f64>, model: Model) -> Result<Models> {
     let n = design.nrows();
-    let glm = root_glm(Family::Binomial, Link::Logit);
+    let glm = root_glm(Family::Binomial, Link::Logit).policy(data.policy);
     let mut out = Models {
         design: design.to_owned(),
         fitted: Vec::new(),
@@ -617,8 +620,8 @@ fn observed(a: bool, p: f64) -> f64 {
 /// weight (with the period's position among the periods for a model per
 /// period) and, for an absorbing treatment, an untreated row after a treated
 /// one; [`Error::Separation`] for a fitted probability numerically 0 or 1 in
-/// a row of a fit; [`Error::Aliased`] and [`Error::NotConverged`] for a model
-/// with an aliased column or that does not converge.
+/// a row of a fit; [`Error::Aliased`] for a model with an aliased column, and
+/// a refusal of the nuisance policy for one that does not converge.
 pub(crate) fn period_weights(input: &PeriodInput<'_>, opts: &PeriodOptions) -> Result<PeriodWeights> {
     let key = input.key;
     let n = key.len();
@@ -669,6 +672,7 @@ pub(crate) fn period_weights(input: &PeriodInput<'_>, opts: &PeriodOptions) -> R
         periods: &periods,
         period_of_row: &period_of_row,
         form: opts.models,
+        policy: opts.policy,
     };
     let denominator = fit_models(&data, input.design, Model::Propensity)?;
     let numerator = input

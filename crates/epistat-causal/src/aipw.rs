@@ -213,7 +213,7 @@ epistat_core::spec! {
             propensity_rule / get_propensity_rule: PropensityRule = PropensityRule::None, r _;
             /// What is done with a given prediction of a binary outcome
             /// outside `[0, 1]`: refused by default.
-            predictions / get_predictions: PredictionRange = PredictionRange::Refuse, r _;
+            predictions / get_predictions: PredictionRange = PredictionRange::Error, r _;
             /// What the outcome and propensity models accept of a fit they
             /// flag: non-convergence and separation are refused unless
             /// accepted here.
@@ -1112,7 +1112,7 @@ impl Arm {
 /// [`Error::Aliased`] for a model that has an aliased column, [`Error::Fit`]
 /// for a response outside the support of the family, [`Error::Separation`]
 /// for a propensity model whose fitted probabilities are numerically 0 or 1
-/// and [`Error::NotConverged`] for a model that does not converge. With
+/// and [`Error::SearchFailed`] for a model that does not converge. With
 /// trimming, the row of a separation error is that of the whole input.
 fn aipw_glm(input: &GlmInput<'_>, family: Family, opts: &Settings) -> Result<AipwFit> {
     let Some((bounds, inner)) = trimming(opts)? else {

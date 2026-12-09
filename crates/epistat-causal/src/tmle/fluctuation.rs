@@ -137,7 +137,7 @@ pub(crate) fn root(data: &Logistic<'_>, model: Model) -> Result<(f64, usize)> {
         .solve(|e| data.score(e, &mut buffer).0, lower, upper)
         // The bracket is finite and ordered and its ends differ in sign, and the
         // score is finite, so the search cannot fail.
-        .map_err(|_| Error::NotConverged {
+        .map_err(|_| Error::SearchFailed {
             model,
             iterations: None,
         })?;

@@ -83,13 +83,13 @@
 //! person. The folds are fitted in parallel and the predictions gathered by
 //! person, so they do not depend on the number of threads.
 //!
-//! [`EfficientOptions::propensity_bound`] keeps `g(a | W)` and `h(a | M, W)`
+//! [`EfficientOptions::propensity_rule`] keeps `g(a | W)` and `h(a | M, W)`
 //! for each `a` within its bounds; `medoutcon`'s are `[0.005, 0.995]`.
 //!
 //! # The one-step estimator
 //!
 //! `theta_os = sum_i w_i D_i / sum_i w_i`, with each `D_i` from the models
-//! of its fold. Stabilised ([`EfficientOptions::stabilise`], the default, as
+//! of its fold. Stabilised ([`EfficientOptions::stabilisation`], the default, as
 //! `medoutcon`), `D_Y`, `D_Z` and `D_M` are divided by the weighted means in
 //! the person's fold of `1{A = a'} c / g(a')`, `1{A = a'} / g(a')` and
 //! `1{A = a*} / g(a*)`, which keeps the limit distribution (Díaz et al.,
@@ -173,7 +173,7 @@
 //!    Robins J. Double/debiased machine learning for treatment and structural
 //!    parameters. Econom J. 2018;21(1):C1-68.
 
-use epistat_core::{CaseWeights, Level};
+use epistat_core::{CaseWeights, Level, PropensityRule, Stabilisation};
 use epistat_glm::Family;
 use epistat_linalg::{Mat, MatRef};
 use epistat_simd::math;
@@ -271,10 +271,10 @@ pub struct EfficientOptions {
     pub folds: Option<FoldAssignment>,
     /// The bounds of `g(a | W)` and `h(a | M, W)` for each level `a`, by
     /// default none; `medoutcon`'s are `[0.005, 0.995]`.
-    pub propensity_bound: Option<ProbabilityBounds>,
+    pub propensity_rule: PropensityRule,
     /// Whether the terms of the influence function are divided by the means
     /// of their weights in each fold, by default true, as `medoutcon`.
-    pub stabilise: bool,
+    pub stabilisation: Stabilisation,
     /// The bound `delta` of the scaled predictions of the targeted estimator,
     /// kept in `[delta, 1 - delta]` before their logits are taken, with
     /// `0 < delta < 0.5`. The default is `1e-5`, as `medoutcon`.
@@ -293,8 +293,8 @@ impl EfficientOptions {
         Self {
             estimator: EfficientEstimator::Tmle,
             folds,
-            propensity_bound: None,
-            stabilise: true,
+            propensity_rule: PropensityRule::None,
+            stabilisation: Stabilisation::Marginal,
             outcome_bound: 1e-5,
             max_iterations: 10,
             level: Level::default(),
@@ -829,7 +829,7 @@ fn targeted(
             break;
         }
         if rounds >= opts.max_iterations {
-            return Err(Error::NotConverged {
+            return Err(Error::SearchFailed {
                 model: Model::Fluctuation,
                 iterations: Some(rounds),
             });
@@ -852,6 +852,16 @@ fn targeted(
     buffer.extend(offset.iter().map(|&o| o + e_m));
     math::expit_in_place(&mut buffer);
     Ok(compensated((0..n).map(|i| w[i] * buffer[i])) / total)
+}
+
+/// The truncation bounds of `rule`; trimming is refused.
+fn efficient_bounds(rule: PropensityRule) -> Result<Option<ProbabilityBounds>> {
+    if crate::choices::trimming(rule)?.is_some() {
+        return Err(Error::Unsupported {
+            what: "trimming the propensity; truncate it instead",
+        });
+    }
+    crate::choices::truncation(rule)
 }
 
 /// Efficient one-step or targeted estimates of the interventional direct and
@@ -913,7 +923,7 @@ fn targeted(
 /// level when the weights are stabilised, and too few clusters;
 /// [`Error::Learner`] for a learner that fails, with its fold;
 /// [`Error::Infeasible`] for a fluctuation without a finite root and
-/// [`Error::NotConverged`] for a targeted estimator whose scores are not
+/// [`Error::SearchFailed`] for a targeted estimator whose scores are not
 /// solved within the rounds.
 pub fn mediate_efficient(
     input: &EfficientInput<'_>,
@@ -992,7 +1002,7 @@ pub fn mediate_efficient(
         family,
         a: &a,
         designs: &designs,
-        bound: opts.propensity_bound,
+        bound: efficient_bounds(opts.propensity_rule)?,
     };
     let (fold_of, count) = match &opts.folds {
         Some(folds) => folds.assign(n, Some(input.exposure), input.cluster)?,
@@ -1028,7 +1038,7 @@ pub fn mediate_efficient(
             &fold_of,
             count,
             contrast,
-            opts.stabilise,
+            matches!(opts.stabilisation, Stabilisation::Marginal),
         )?;
         let one_step = compensated((0..n).map(|i| w[i] * d[i])) / total;
         let column: Vec<f64> = (0..n).map(|i| w[i] * (d[i] - one_step) / total).collect();

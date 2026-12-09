@@ -258,7 +258,7 @@ pub(crate) fn glm_data<'a>(
     let mut builder = GlmData::builder(x, y);
     if let Some(w) = weights {
         let w = CaseWeights::new(w).map_err(|e| Error::fit(model, e.into()))?;
-        builder = builder.case_weights(w);
+        builder = builder.weights(w);
     }
     if let Some(o) = offset {
         builder = builder.offset(o);

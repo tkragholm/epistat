@@ -94,7 +94,7 @@
 //!    studies. R package, version 2.1.0.
 
 use epistat_core::{
-    Acceptances, CaseWeights, CodeOrder, Diagnostics, Estimand, Estimator, FitError, FitPolicy,
+    Acceptances, CaseWeights, CodeOrder, Diagnostics, Estimand, Estimator, FitError, FitPolicy, Stabilisation,
     Fitted, Glance, Level, Missing, Table, Weights,
 };
 use epistat_core::role::Role;
@@ -231,9 +231,10 @@ epistat_core::spec! {
             /// continuous.
             kind / get_kind: GpsTreatmentKind = GpsTreatmentKind::Levels, r _;
             /// Whether the weights of a treatment with levels are multiplied
-            /// by the proportion of the person's level. The weights of a
-            /// continuous treatment are always stabilised.
-            stabilise / get_stabilise: bool = false, r "stabilize";
+            /// by the proportion of the person's level
+            /// ([`Stabilisation::Marginal`]). The weights of a continuous
+            /// treatment are always stabilised.
+            stabilisation / get_stabilisation: Stabilisation = Stabilisation::None, r "stabilize";
             /// What the multinomial treatment model accepts of a fit it
             /// flags: non-convergence and separation are refused unless
             /// accepted here.
@@ -264,7 +265,7 @@ impl Gps {
                 GpsEstimand::Att(_) => Estimand::Att,
             },
             focal,
-            stabilise: self.stabilise,
+            stabilise: self.stabilisation == Stabilisation::Marginal,
             multinom: Multinom::new().policy(self.nuisance_policy),
         }
     }
@@ -351,7 +352,7 @@ impl Gps {
     /// [`Error::Invalid`] for fewer than two levels, a level without persons
     /// of positive weight, a design without an intercept, a focal level that
     /// is not a level's number, and a continuous treatment with the ATT;
-    /// [`Error::NotConverged`] and [`Error::Separation`] for a multinomial fit
+    /// [`Error::SearchFailed`] and [`Error::Separation`] for a multinomial fit
     /// that does not converge or has a probability numerically 0 or 1;
     /// [`Error::Aliased`] and [`Error::Fit`] for a treatment model that has
     /// an aliased column or does not fit.
@@ -509,7 +510,7 @@ impl GpsWeights {
     /// The coefficients of the treatment model: those of the levels after the
     /// first, level by level, or those of the normal linear model.
     #[must_use]
-    pub fn coefficients(&self) -> &[f64] {
+    pub fn treatment_coefficients(&self) -> &[f64] {
         &self.coefficients
     }
 
@@ -779,7 +780,7 @@ fn correlation(a: &[f64], x: &[f64], w: &[f64]) -> Option<f64> {
 /// that is not finite; [`Error::Invalid`] for fewer than two levels, a level
 /// without persons of positive weight, a design without an intercept, an
 /// estimand other than the ATE and the ATT with a focal level of the
-/// treatment, and a continuous treatment with the ATT; [`Error::NotConverged`]
+/// treatment, and a continuous treatment with the ATT; [`Error::SearchFailed`]
 /// and [`Error::Separation`] for a multinomial fit that does not converge or
 /// has a probability numerically 0 or 1; [`Error::Aliased`] and
 /// [`Error::Fit`] for a treatment model that has an aliased column or does not
@@ -840,7 +841,7 @@ fn levels(a: &[usize], x: MatRef<'_, f64>, s: Vec<f64>, opts: &GpsOptions) -> Re
     let model = Model::Propensity;
     let weights = CaseWeights::new(&s).map_err(|e| Error::fit(model, e.into()))?;
     let data = MultinomData::builder(x, a, k)
-        .case_weights(weights)
+        .weights(weights)
         .build()
         .map_err(|e| Error::fit(model, e))?;
     let fit = opts

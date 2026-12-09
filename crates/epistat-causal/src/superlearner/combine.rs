@@ -62,7 +62,7 @@ pub struct Combined {
 /// [`Combination::LogLikelihood`] an outcome or prediction outside `[0, 1]`;
 /// [`Error::Infeasible`] when every coefficient is 0: for the least squares
 /// when the outcome falls as every prediction rises, for the log-likelihood
-/// when no learner's logits improve on a probability of 1/2 for everyone; [`Error::NotConverged`] for
+/// when no learner's logits improve on a probability of 1/2 for everyone; [`Error::SearchFailed`] for
 /// a log-likelihood whose Newton steps do not settle.
 pub fn combine(
     predictions: MatRef<'_, f64>,
@@ -207,14 +207,14 @@ pub(crate) fn nnls(a: MatRef<'_, f64>, b: &[f64]) -> Result<(Vec<f64>, usize)> {
             }
             changes += 1;
             if changes > limit {
-                return Err(Error::NotConverged {
+                return Err(Error::SearchFailed {
                     model: Model::Outcome,
                     iterations: Some(changes),
                 });
             }
         }
         if changes > limit {
-            return Err(Error::NotConverged {
+            return Err(Error::SearchFailed {
                 model: Model::Outcome,
                 iterations: Some(changes),
             });
@@ -311,7 +311,7 @@ fn log_likelihood_weights(l: MatRef<'_, f64>, y: &[f64], w: &[f64]) -> Result<(V
             return if size <= 1e-8 * scale {
                 Ok((beta, step))
             } else {
-                Err(Error::NotConverged {
+                Err(Error::SearchFailed {
                     model: Model::Outcome,
                     iterations: Some(step),
                 })
@@ -325,7 +325,7 @@ fn log_likelihood_weights(l: MatRef<'_, f64>, y: &[f64], w: &[f64]) -> Result<(V
             return Ok((beta, step));
         }
     }
-    Err(Error::NotConverged {
+    Err(Error::SearchFailed {
         model: Model::Outcome,
         iterations: Some(MAX_STEPS),
     })

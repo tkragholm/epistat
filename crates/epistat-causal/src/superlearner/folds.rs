@@ -106,7 +106,7 @@ pub fn draw_folds(
         folds = folds.strata(labels);
     }
     if let Some(cluster) = cluster {
-        folds = folds.clusters(cluster);
+        folds = folds.cluster(cluster);
     }
     if count < 2 {
         return Err(Error::invalid("folds", "needs at least two folds"));

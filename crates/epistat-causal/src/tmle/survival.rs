@@ -17,7 +17,7 @@
 //! H_k(a, x)   = -S(t | a, x) / ( S(k | a, x) max(g_a(x) G(k - 1 | a, x), b) )
 //! ```
 //!
-//! for `k <= t`, with `b` the bound of [`TmleSurvival::propensity_bound`]. The
+//! for `k <= t`, with `b` the bound of [`TmleSurvival::propensity_rule`]. The
 //! efficient influence function of the survival `S_a(t) = E[S(t | a, X)]` is
 //!
 //! ```text
@@ -82,7 +82,7 @@
 //! [`TmleSurvival::max_iterations`] rounds are errors. A targeted hazard of
 //! 1 has a survival of 0 after it, where the clever covariate is 0 / 0; it
 //! comes from clever covariates in the thousands, under poor overlap without a
-//! [`TmleSurvival::propensity_bound`]. The ratio is `None` when the risk of
+//! [`TmleSurvival::propensity_rule`]. The ratio is `None` when the risk of
 //! the controls is 0.
 //!
 //! # Fitting the models
@@ -129,7 +129,8 @@ use epistat_inference::{ClusterRule, Clusters, Influence, InfluenceScale, Keys};
 use epistat_linalg::{Mat, MatRef};
 
 use super::fluctuation::{self, Logistic};
-use super::{PlugIn, PropensityBound, expits, fluctuation_coefficient, logits};
+use super::{PlugIn, expits, fluctuation_coefficient, logits};
+use epistat_core::PropensityRule;
 use epistat_core::{InputError, check};
 
 use crate::error::{Error, Model, Result, domain, domain_at, empty};
@@ -177,7 +178,7 @@ pub(crate) struct SurvivalOptions {
     /// The level of the confidence limits, by default 95%.
     pub level: Level,
     /// The lower bound `b` of `g_a G(k - 1)`. The default is none.
-    pub propensity_bound: PropensityBound,
+    pub propensity_rule: PropensityRule,
     /// The largest number of targeting rounds of each arm. The default is 50.
     pub max_iterations: usize,
 }
@@ -335,7 +336,7 @@ fn target_arm(c: &Common<'_>, treated: bool) -> Result<Arm> {
             });
         }
         if epsilon.len() == c.max_iterations {
-            return Err(Error::NotConverged {
+            return Err(Error::SearchFailed {
                 model: Model::Fluctuation,
                 iterations: Some(c.max_iterations),
             });
@@ -384,7 +385,7 @@ fn target_arm(c: &Common<'_>, treated: bool) -> Result<Arm> {
             _ => {
                 let (e, _) = fluctuation::root(&round, what)?;
                 if !solves(e) {
-                    return Err(Error::NotConverged {
+                    return Err(Error::SearchFailed {
                         model: what,
                         iterations: None,
                     });
@@ -455,7 +456,7 @@ fn check_matrix(
 /// ranges; [`Error::Invalid`] for an arm without persons of positive weight
 /// and predictions with fewer columns than the horizon;
 /// [`Error::Infeasible`] for a round whose score equation has no finite root
-/// and a targeted hazard of 1; [`Error::NotConverged`] for targeting that does
+/// and a targeted hazard of 1; [`Error::SearchFailed`] for targeting that does
 /// not meet its rule.
 pub(crate) fn tmle_survival(input: &SurvivalInput<'_>, opts: &SurvivalOptions) -> Result<SurvivalTmle> {
     let n = input.treatment.len();
@@ -487,26 +488,27 @@ pub(crate) fn tmle_survival(input: &SurvivalInput<'_>, opts: &SurvivalOptions) -
         return Err(domain_at("propensity", input.propensity[i], "(0, 1)", i));
     }
     check_arms(&raw, input.treatment)?;
-    let bound = match opts.propensity_bound {
-        PropensityBound::None => 0.0,
-        PropensityBound::Tmle => {
-            let m = n as f64;
-            5.0 / m.sqrt() / m.ln()
-        }
-        PropensityBound::At { lower, upper } => {
+    let bound = match opts.propensity_rule {
+        PropensityRule::None => 0.0,
+        PropensityRule::Truncate { lower, upper } => {
             let bounds = crate::tmle::at_bounds(lower, upper)?;
             let (lower, upper) = (bounds.lower(), bounds.upper());
             if (1.0 - lower).to_bits() != upper.to_bits() {
                 return Err(Error::invalid(
-                    "propensity_bound",
+                    "propensity_rule",
                     "the survival estimator bounds g G and (1 - g) G by one value; give bounds symmetric about 1/2",
                 ));
             }
             lower
         }
+        _ => {
+            return Err(Error::Unsupported {
+                what: "trimming the propensity; truncate it instead",
+            });
+        }
     };
     if !(0.0..0.5).contains(&bound) {
-        return Err(domain("propensity_bound", bound, "[0, 0.5)"));
+        return Err(domain("propensity_rule", bound, "[0, 0.5)"));
     }
     let sum = compensated(raw.iter().copied());
     let w: Vec<f64> = raw.iter().map(|&x| x / sum * n as f64).collect();
@@ -714,7 +716,7 @@ fn predictions(
 /// lengths and a design without columns or with a value that is not finite;
 /// [`Error::Invalid`] for a person censored before the last interval without
 /// a censoring model; [`Error::Aliased`] for a model that has an aliased
-/// column and [`Error::NotConverged`] for a model that does not converge.
+/// column and [`Error::SearchFailed`] for a model that does not converge.
 pub(crate) fn tmle_survival_glm(
     input: &SurvivalGlmInput<'_>,
     opts: &SurvivalOptions,
@@ -947,8 +949,9 @@ epistat_core::spec! {
         optional {
             /// The baseline covariates of the three models.
             terms / get_terms: Terms as into = Terms::new(), r "adjustVars";
-            /// The lower bound `b` of `g_a G(k - 1)`; none by default.
-            propensity_bound / get_propensity_bound: PropensityBound = PropensityBound::None, r "gtol";
+            /// The lower bound `b` of `g_a G(k - 1)`, a truncation
+            /// symmetric about 1/2; none by default. Trimming is refused.
+            propensity_rule / get_propensity_rule: PropensityRule = PropensityRule::None, r "gtol";
             /// The largest number of targeting rounds of each arm.
             max_iterations / get_max_iterations: usize = 50, r "maxIter";
             /// The level of the intervals.
@@ -983,7 +986,7 @@ impl TmleSurvival {
         SurvivalOptions {
             horizon: self.horizon,
             level: self.level,
-            propensity_bound: self.propensity_bound,
+            propensity_rule: self.propensity_rule,
             max_iterations: self.max_iterations,
         }
     }
@@ -1104,7 +1107,7 @@ impl TmleSurvival {
     /// value that is not finite; [`Error::Invalid`] for a person censored
     /// before the last interval without a censoring model;
     /// [`Error::Aliased`] for a model that has an aliased column and
-    /// [`Error::NotConverged`] for a model that does not converge.
+    /// [`Error::SearchFailed`] for a model that does not converge.
     pub fn fit_data(
         &self,
         input: &SurvivalGlmInput<'_>,
@@ -1128,7 +1131,7 @@ impl TmleSurvival {
     /// persons of positive weight and predictions with fewer columns than
     /// the horizon; [`Error::Infeasible`] for a round whose score equation
     /// has no finite root and a targeted hazard of 1;
-    /// [`Error::NotConverged`] for targeting that does not meet its rule.
+    /// [`Error::SearchFailed`] for targeting that does not meet its rule.
     pub fn fit_predictions(
         &self,
         input: &SurvivalInput<'_>,

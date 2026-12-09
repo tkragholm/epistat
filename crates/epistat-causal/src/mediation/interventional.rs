@@ -91,7 +91,10 @@
 //! 4. Liu Q, Pierce DA. A note on Gauss-Hermite quadrature. Biometrika.
 //!    1994;81(3):624-9.
 
-use epistat_core::{CaseWeights, CodeOrder, Estimator, FitError, Level, Missing, Table, Weights};
+use epistat_core::{
+    Acceptances, CaseWeights, CodeOrder, Diagnostics, Estimator, FitError, FitPolicy, Level,
+    Missing, Table, Weights,
+};
 use epistat_linalg::design::Terms;
 use epistat_glm::{Family, Link};
 use epistat_linalg::{Mat, MatRef};
@@ -151,6 +154,8 @@ pub(crate) struct InterventionalOptions {
     pub nodes: usize,
     /// The level of the confidence limits, by default 95%.
     pub level: Level,
+    /// What the models accept of a fit they flag.
+    pub policy: FitPolicy,
 }
 
 /// Where each model's parameters sit in `phi`: the coefficients from
@@ -327,9 +332,9 @@ impl Parameters<'_> {
 /// [`Error::Input`] for inputs of different lengths, no persons, a value
 /// that is not finite and a number of nodes outside 1 to 100;
 /// [`Error::Invalid`] for a logistic model of a variable that is not 0 and
-/// 1, equal or not finite levels, and too few clusters; [`Error::Aliased`],
-/// [`Error::NotConverged`] and [`Error::Fit`] for a model that has an
-/// aliased column, does not converge or does not fit.
+/// 1, equal or not finite levels, and too few clusters; [`Error::Aliased`] and
+/// [`Error::Fit`] for a model that has an aliased column or does not fit, and
+/// a refusal of the nuisance policy for one that does not converge.
 pub(crate) fn mediate_interventional(
     input: &InterventionalInput<'_>,
     opts: &InterventionalOptions,
@@ -425,7 +430,8 @@ pub(crate) fn mediate_interventional(
             root_glm(Family::Gaussian, Link::Identity)
         } else {
             root_glm(Family::Binomial, Link::Logit)
-        };
+        }
+        .policy(opts.policy);
         let data = glm_data(design.as_ref(), y, Some(&omega), None, model)?;
         let (fit, beta) = fit_glm(&glm, &data, model)?;
         let influence = fit_influence(&fit, &data, model)?;
@@ -586,6 +592,10 @@ epistat_core::spec! {
             nodes / get_nodes: usize = 32, r _;
             /// The level of the intervals.
             level / get_level: Level = Level::P95, r _;
+            /// What the confounder, mediator and outcome models accept of a
+            /// fit they flag: non-convergence and separation are refused
+            /// unless accepted here.
+            nuisance_policy / get_nuisance_policy: FitPolicy = FitPolicy::strict(), r _;
             /// What a null in a column a role or term reads does: refused by
             /// default, or with [`Missing::DropRows`] its row left out and
             /// counted in the diagnostics.
@@ -668,9 +678,9 @@ impl MediateInterventional {
     /// lengths, no persons, a value that is not finite and a number of nodes
     /// outside 1 to 100; [`Error::Invalid`] for a logistic model of a
     /// variable that is not 0 and 1, equal or not finite levels, and too few
-    /// clusters; [`Error::Aliased`], [`Error::NotConverged`] and
-    /// [`Error::Fit`] for a model that has an aliased column, does not
-    /// converge or does not fit.
+    /// clusters; [`Error::Aliased`] and [`Error::Fit`] for a model that has an
+    /// aliased column or does not fit, and a refusal of the nuisance policy
+    /// for one that does not converge.
     pub fn fit_data(
         &self,
         input: &InterventionalInput<'_>,
@@ -685,8 +695,11 @@ impl MediateInterventional {
             mediator_level: self.mediator_level,
             nodes: self.nodes,
             level: self.level,
+            policy: self.nuisance_policy,
         };
-        Ok(mediate_interventional(input, &opts)?)
+        let mut fit = mediate_interventional(input, &opts)?;
+        fit.diagnostics = Diagnostics::new(Acceptances::none().with_policy(self.nuisance_policy));
+        Ok(fit)
     }
 }
 
