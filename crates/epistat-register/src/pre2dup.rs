@@ -7,7 +7,10 @@
 //! purchases, widens it by the regularity of the person's purchases, and
 //! falls back on package and drug class parameters only where the person's
 //! history says too little. This module implements the core of the method as
-//! the paper describes it, with the parameters supplied by the caller.
+//! the paper describes it, with the parameters supplied by the caller:
+//! [`Pre2dup`] reads the purchases of a table, and
+//! [`engine::drug_use_periods`](crate::engine::drug_use_periods) takes them in
+//! CSR layout.
 //!
 //! # Method
 //!
@@ -84,8 +87,9 @@
 //!   capped by `max_refill_days` as one purchase is.
 //! - The iteration of the paper, which reruns the core with refill lengths
 //!   per package estimated from the population's periods, is left to the
-//!   caller: [`Purchases::typical_refill_days`] is where a package's typical
-//!   refill length goes, from the expert parameters or from an earlier run.
+//!   caller: the column of [`Pre2dup::typical_refill`] is where a package's
+//!   typical refill length goes, from the expert parameters or from an
+//!   earlier run.
 //!   The adoption of the dose of the nearest longer period for an isolated
 //!   purchase is not implemented.
 //!
@@ -102,36 +106,17 @@
 //!    second generation method (PRE2DUP). BMC Med Inform Decis Mak.
 //!    2015;15:21.
 
-use epistat_core::{Col, DateCol, Day, InputError, check};
+use std::fmt;
+
+use epistat_core::{Col, DateCol, Day, InputError, Missing, Table, check};
 
 use crate::Error;
 use crate::dates;
+use crate::door::{order_by_key, pause_rows, runs};
 use crate::error::{csr, length, row_count};
 use crate::exposure::{PauseDays, Pauses, pause_days};
 
-/// Purchases in CSR layout by person.
-#[derive(Clone, Debug)]
-pub struct Purchases<'a> {
-    /// `person_offsets[p]..person_offsets[p + 1]` are the rows of person `p`.
-    /// The rows of a person need not be sorted.
-    pub person_offsets: &'a [usize],
-    /// The group of each row, an index into the parameters, or [`None`] for a
-    /// row that belongs to no group.
-    pub group: &'a [Option<u32>],
-    /// The day of each row, with no null.
-    pub day: DateCol<'a>,
-    /// The amount purchased in DDD, positive and finite, or null when the
-    /// register has none.
-    pub ddd: Col<'a, f64>,
-    /// The number of packages, positive and finite.
-    pub packages: &'a [f64],
-    /// The typical refill length of one package of the row, in days, when the
-    /// caller has one: the expert-defined value or the most common refill
-    /// length of the package in an earlier run; null otherwise.
-    pub typical_refill_days: Col<'a, f64>,
-}
-
-/// [`Purchases`] with the days read as Unix days.
+/// [`engine::Purchases`] with the days read as Unix days.
 struct PurchaseDays<'a> {
     person_offsets: &'a [usize],
     group: &'a [Option<u32>],
@@ -177,12 +162,53 @@ pub struct GroupParameters {
 }
 
 epistat_core::spec! {
-    /// The global parameters of the method. The defaults are the values of
-    /// Tanskanen et al. 2015, section 2.5.1 and 2.8: 300 days, 30 days, 10
-    /// DDD a day, 150 days, `DVAR = 0.5` and 0.2.
-    #[derive(Clone, Copy, Debug, PartialEq)]
-    pub struct GlobalParameters {
+    /// Drug use periods from purchases by the PRE2DUP method of Tanskanen et
+    /// al.: each row of the table is a purchase. The defaults of the global
+    /// settings are the paper's, section 2.5.1 and 2.8: 300 days, 30 days,
+    /// 10 DDD a day, 150 days, `DVAR = 0.5` and 0.2.
+    ///
+    /// ```
+    /// use epistat_core::Table;
+    /// use epistat_register::pre2dup::{GroupParameters, Pre2dup};
+    ///
+    /// let statins = GroupParameters {
+    ///     lower_ddd_per_day: 0.3,
+    ///     common_ddd_per_day: 1.0,
+    ///     upper_ddd_per_day: 10.0,
+    ///     min_period_days: 15.0,
+    ///     max_refill_days: 120.0,
+    /// };
+    /// let purchases = Table::builder()
+    ///     .col("id", [1_u32, 1, 1, 1, 1])
+    ///     .unix_days("day", [0_i64, 10, 15, 30, 40])
+    ///     .col("ddd", [10.0, 10.0, 10.0, 10.0, 10.0])
+    ///     .build()?;
+    /// let periods = Pre2dup::new([statins]).apply(&purchases)?;
+    /// assert_eq!(periods.len(), 1);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct Pre2dup {
+        required {
+            /// The parameters of each drug group, indexed by the group
+            /// column: the paper's ATC class parameters.
+            group_parameters / get_group_parameters: Vec<GroupParameters> as list, r _;
+        }
         optional {
+            /// The column of the person, a `u32` code, in the purchases and
+            /// in the hospital stays.
+            id / get_id: String as into = String::from("id"), r _;
+            /// The column of the day of each purchase.
+            day / get_day: String as into = String::from("day"), r _;
+            /// The column of the amount purchased in DDD, positive and
+            /// finite, or null when the register has none.
+            ddd / get_ddd: String as into = String::from("ddd"), r _;
+            /// The column of the first day of each hospital stay, in the
+            /// stays table.
+            pause_start / get_pause_start: String as into = String::from("pause_start"), r _;
+            /// The column of the first day after each hospital stay, in the
+            /// stays table.
+            pause_end / get_pause_end: String as into = String::from("pause_end"), r _;
             /// The longest refill time within which temporal averages are
             /// computed, in whole days.
             max_refill_for_average_days / get_max_refill_for_average_days: u32 = 300, r _;
@@ -199,13 +225,158 @@ epistat_core::spec! {
             dvar / get_dvar: f64 = 0.5, r _;
             /// The constant for imperfect adherence in a single purchase.
             adherence / get_adherence: f64 = 0.2, r _;
+            /// What is done with a purchase whose id, day or number of
+            /// packages is null.
+            missing / get_missing: Missing = Missing::Error, r _;
+        }
+        maybe {
+            /// The column of the group of each purchase, a `u32` code that
+            /// indexes the group parameters; a null row belongs to no group.
+            /// All rows are group 0 without it.
+            group / get_group: String as into, r _;
+            /// The column of the number of packages, positive and finite.
+            /// Each purchase is one package without it.
+            packages / get_packages: String as into, r _;
+            /// The column of the typical refill length of one package of the
+            /// purchase, in days, when the caller has one: the expert-defined
+            /// value or the most common refill length of the package in an
+            /// earlier run; null otherwise.
+            typical_refill / get_typical_refill: String as into, r _;
         }
     }
 }
 
-impl Default for GlobalParameters {
-    fn default() -> Self {
-        Self::new()
+impl Pre2dup {
+    /// The drug use periods of the purchases of `purchases`, with no
+    /// hospital stays.
+    ///
+    /// # Errors
+    ///
+    /// As [`apply_with_pauses`](Self::apply_with_pauses).
+    pub fn apply(&self, purchases: &Table<'_>) -> Result<DrugUsePeriods, Error> {
+        self.run(purchases, None)
+    }
+
+    /// The drug use periods of the purchases of `purchases`, with the
+    /// hospital stays `[pause_start, pause_end)` of `stays`, disjoint within
+    /// a person. Stays of persons without purchases are not read.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Input`] for a missing column, one of the wrong kind, a null
+    /// id, day or number of packages under [`Missing::Error`], a null in the
+    /// stays, overlapping stays, and the errors of
+    /// [`engine::drug_use_periods`](crate::engine::drug_use_periods).
+    pub fn apply_with_pauses(
+        &self,
+        purchases: &Table<'_>,
+        stays: &Table<'_>,
+    ) -> Result<DrugUsePeriods, Error> {
+        self.run(purchases, Some(stays))
+    }
+
+    fn run(&self, table: &Table<'_>, stays: Option<&Table<'_>>) -> Result<DrugUsePeriods, Error> {
+        let who = table.u32(self.get_id())?;
+        let day = table.date(self.get_day())?;
+        let ddd = table.f64(self.get_ddd())?;
+        let n = who.len();
+        length("day", n, day.len())?;
+        length("ddd", n, ddd.len())?;
+        let group = match self.get_group() {
+            Some(name) => Some(table.u32(name)?),
+            None => None,
+        };
+        let packages = match self.get_packages() {
+            Some(name) => Some(table.f64(name)?),
+            None => None,
+        };
+        let refill = match self.get_typical_refill() {
+            Some(name) => Some(table.f64(name)?),
+            None => None,
+        };
+        length("group", n, group.map_or(n, |c| c.len()))?;
+        length("packages", n, packages.map_or(n, |c| c.len()))?;
+        length("typical_refill", n, refill.map_or(n, |c| c.len()))?;
+        let mut kept = Vec::with_capacity(n);
+        let mut dropped = 0;
+        for row in 0..n {
+            let null = if who.get(row).is_none() {
+                Some(("id", self.get_id()))
+            } else if day.day(row).is_none() {
+                Some(("day", self.get_day()))
+            } else if packages.is_some_and(|c| c.get(row).is_none()) {
+                Some(("packages", self.get_packages().unwrap_or(self.get_day())))
+            } else {
+                None
+            };
+            match null {
+                None => kept.push(row),
+                Some(_) if self.missing.accepts() => dropped += 1,
+                Some((role, name)) => {
+                    return Err(InputError::Missing {
+                        role,
+                        name: name.clone(),
+                        row,
+                    }
+                    .into());
+                }
+            }
+        }
+        let ids = who.values();
+        let kept_ids: Vec<u32> = kept.iter().map(|&row| ids[row]).collect();
+        let order = order_by_key(&kept_ids);
+        let (persons, person_offsets) = runs(&kept_ids, &order);
+        let rows: Vec<usize> = order.iter().map(|&at| kept[at]).collect();
+        let sorted_group: Vec<Option<u32>> = rows
+            .iter()
+            .map(|&row| group.map_or(Some(0), |c| c.get(row)))
+            .collect();
+        let sorted_day = DateCol::of_days(
+            rows.iter()
+                .filter_map(|&row| day.day(row))
+                .collect::<Vec<_>>(),
+        );
+        let sorted_ddd: Vec<Option<f64>> = rows.iter().map(|&row| ddd.get(row)).collect();
+        let sorted_packages: Vec<f64> = rows
+            .iter()
+            .map(|&row| packages.map_or(Some(1.0), |c| c.get(row)).unwrap_or(1.0))
+            .collect();
+        let sorted_refill: Vec<Option<f64>> = rows
+            .iter()
+            .map(|&row| refill.and_then(|c| c.get(row)))
+            .collect();
+        let pauses = match stays {
+            Some(stays) => Some(pause_rows(
+                stays,
+                self.get_id(),
+                self.get_pause_start(),
+                self.get_pause_end(),
+                &persons,
+            )?),
+            None => None,
+        };
+        let pauses = pauses.as_ref().map(|(offsets, start, end)| Pauses {
+            person_offsets: offsets,
+            start: DateCol::of_days(start.as_slice()),
+            end: DateCol::of_days(end.as_slice()),
+        });
+        let mut out = periods(
+            &engine::Purchases {
+                person_offsets: &person_offsets,
+                group: &sorted_group,
+                day: sorted_day,
+                ddd: Col::from_options(&sorted_ddd),
+                packages: &sorted_packages,
+                typical_refill_days: Col::from_options(&sorted_refill),
+            },
+            self,
+            pauses.as_ref(),
+        )?;
+        for person in &mut out.person {
+            *person = persons[*person as usize];
+        }
+        out.rows_dropped = dropped;
+        Ok(out)
     }
 }
 
@@ -213,7 +384,8 @@ impl Default for GlobalParameters {
 #[derive(Clone, Debug, Default, PartialEq)]
 #[non_exhaustive]
 pub struct DrugUsePeriods {
-    /// The person of each period.
+    /// The person of each period: the code of the table door, the position
+    /// in the layout of the engine form.
     pub(crate) person: Vec<u32>,
     /// The group of each period.
     pub(crate) group: Vec<u32>,
@@ -231,10 +403,14 @@ pub struct DrugUsePeriods {
     pub(crate) ddd_per_day: Vec<Option<f64>>,
     /// The number of rows that belong to no group.
     pub(crate) unassigned: u64,
+    /// The number of rows left out for a null.
+    pub(crate) rows_dropped: usize,
 }
 
 impl DrugUsePeriods {
-    /// The person of each period.
+    /// The person of each period: the person's code from
+    /// [`Pre2dup::apply`], the person's position in the layout from
+    /// [`engine::drug_use_periods`](crate::engine::drug_use_periods).
     #[must_use]
     pub fn person(&self) -> &[u32] {
         &self.person
@@ -288,6 +464,12 @@ impl DrugUsePeriods {
         self.unassigned
     }
 
+    /// The number of rows left out for a null under [`Missing::DropRows`].
+    #[must_use]
+    pub fn rows_dropped(&self) -> usize {
+        self.rows_dropped
+    }
+
     /// The number of periods.
     #[must_use]
     pub fn len(&self) -> usize {
@@ -305,6 +487,35 @@ impl DrugUsePeriods {
     #[must_use]
     pub fn end_day(&self, i: usize) -> Option<Day> {
         crate::exposure::ceil_day(*self.end.get(i)?).and_then(Day::from_unix_days)
+    }
+
+    /// One row per period: `person`, `group`, `start`, `end` (the real day
+    /// the period ends), `n_purchases`, `ddd`, `hospital_days` and
+    /// `ddd_per_day`.
+    ///
+    /// # Panics
+    ///
+    /// Never: the columns have one length and distinct names.
+    #[must_use]
+    pub fn to_table(&self) -> Table<'static> {
+        Table::builder()
+            .col("person", self.person.clone())
+            .col("group", self.group.clone())
+            .col("start", self.start.clone())
+            .col("end", self.end.clone())
+            .col("n_purchases", self.n_purchases.clone())
+            .col("ddd", self.ddd.clone())
+            .col("hospital_days", self.hospital_days.clone())
+            .col("ddd_per_day", self.ddd_per_day.clone())
+            .build()
+            .expect("the columns of an output have one length and distinct names")
+    }
+}
+
+impl fmt::Display for DrugUsePeriods {
+    /// The periods as their table.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Display::fmt(&self.to_table(), f)
     }
 }
 
@@ -423,7 +634,7 @@ pub(crate) fn temporal_averages(
 fn validate(
     p: &PurchaseDays<'_>,
     groups: &[GroupParameters],
-    globals: &GlobalParameters,
+    globals: &Pre2dup,
     stays: Option<&PauseDays<'_>>,
 ) -> Result<usize, Error> {
     // None is built in: the caller states the parameters of every group.
@@ -546,46 +757,18 @@ fn validate(
     Ok(persons)
 }
 
-/// The drug use periods of `purchases` under the global parameters of
-/// Tanskanen et al. 2015, the defaults of [`GlobalParameters`];
-/// [`drug_use_periods_with`] takes others.
-///
-/// # Errors
-///
-/// As [`drug_use_periods_with`].
-pub fn drug_use_periods(
-    purchases: &Purchases<'_>,
-    groups: &[GroupParameters],
-    stays: Option<&Pauses<'_>>,
-) -> Result<DrugUsePeriods, Error> {
-    drug_use_periods_with(purchases, groups, &GlobalParameters::new(), stays)
-}
-
-/// The drug use periods of every person and group.
-///
-/// See the [module](self) for the method. `stays` are hospital stays
-/// `[admission, discharge)` per person, sorted and disjoint.
-///
-/// # Errors
-///
-/// [`Error::Input`] when there are no group parameters or a parameter is
-/// outside its domain (with the group's position as the row for a group
-/// parameter), the columns differ in length or the offsets are not a layout, a
-/// value is not positive and finite (with its row), or the stays are not
-/// sorted, disjoint spans over the same persons; [`Error::OutOfRange`] when a
-/// row names a group without parameters, and [`Error::EndBeforeStart`] for a
-/// stay that ends before it starts.
+/// [`engine::drug_use_periods`] on the purchases' layout.
 #[expect(
     clippy::cast_precision_loss,
     clippy::too_many_lines,
     reason = "days of register data; the core is one decision procedure"
 )]
-pub fn drug_use_periods_with(
-    purchases: &Purchases<'_>,
-    groups: &[GroupParameters],
-    globals: &GlobalParameters,
+fn periods(
+    purchases: &engine::Purchases<'_>,
+    globals: &Pre2dup,
     stays: Option<&Pauses<'_>>,
 ) -> Result<DrugUsePeriods, Error> {
+    let groups = globals.get_group_parameters().as_slice();
     let day = dates::required("day", &purchases.day)?;
     let stay_days = stays.map(pause_days).transpose()?;
     let p = &PurchaseDays {
@@ -754,6 +937,61 @@ pub fn drug_use_periods_with(
         }
     }
     Ok(out)
+}
+
+/// The engine forms, public in [`crate::engine`].
+pub(crate) mod engine {
+    use epistat_core::{Col, DateCol};
+
+    use super::{DrugUsePeriods, Pre2dup, periods};
+    use crate::Error;
+    use crate::exposure::Pauses;
+
+    /// Purchases in CSR layout by person, the input of [`drug_use_periods`].
+    #[derive(Clone, Debug)]
+    pub struct Purchases<'a> {
+        /// `person_offsets[p]..person_offsets[p + 1]` are the rows of person `p`.
+        /// The rows of a person need not be sorted.
+        pub person_offsets: &'a [usize],
+        /// The group of each row, an index into the parameters, or [`None`] for a
+        /// row that belongs to no group.
+        pub group: &'a [Option<u32>],
+        /// The day of each row, with no null.
+        pub day: DateCol<'a>,
+        /// The amount purchased in DDD, positive and finite, or null when the
+        /// register has none.
+        pub ddd: Col<'a, f64>,
+        /// The number of packages, positive and finite.
+        pub packages: &'a [f64],
+        /// The typical refill length of one package of the row, in days, when the
+        /// caller has one: the expert-defined value or the most common refill
+        /// length of the package in an earlier run; null otherwise.
+        pub typical_refill_days: Col<'a, f64>,
+    }
+
+    /// The drug use periods of every person and group under the group
+    /// parameters and global settings of `pre2dup`; its columns and `missing`
+    /// are not read.
+    ///
+    /// See the [module](super) for the method. `stays` are hospital stays
+    /// `[admission, discharge)` per person, sorted and disjoint.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Input`] when there are no group parameters or a parameter is
+    /// outside its domain (with the group's position as the row for a group
+    /// parameter), the columns differ in length or the offsets are not a layout, a
+    /// value is not positive and finite (with its row), or the stays are not
+    /// sorted, disjoint spans over the same persons; [`Error::OutOfRange`] when a
+    /// row names a group without parameters, and [`Error::EndBeforeStart`] for a
+    /// stay that ends before it starts.
+    pub fn drug_use_periods(
+        purchases: &Purchases<'_>,
+        pre2dup: &Pre2dup,
+        stays: Option<&Pauses<'_>>,
+    ) -> Result<DrugUsePeriods, Error> {
+        periods(purchases, pre2dup, stays)
+    }
 }
 
 #[cfg(test)]

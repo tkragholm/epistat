@@ -22,6 +22,6 @@ pub use crate::person_time::{
     YearOverlapOptions, calendar_year_overlaps, calendar_year_overlaps_with, dominant_year,
     overlap_weighted_mean,
 };
-pub use crate::pre2dup::{Purchases, drug_use_periods, drug_use_periods_with};
+pub use crate::pre2dup::engine::{Purchases, drug_use_periods};
 pub use crate::spans::{MergedSpans, merge_sorted_spans};
 pub use crate::wtd::engine::{fit_waiting_times, waiting_times};

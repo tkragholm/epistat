@@ -45,7 +45,11 @@ macro_rules! display_as_table {
 const BUILT: &str = "the columns of an output have one length and distinct names";
 
 /// A `u32` column of `table` with no null.
-fn codes<'t>(table: &'t Table<'_>, role: &'static str, name: &str) -> Result<&'t [u32], Error> {
+pub(crate) fn codes<'t>(
+    table: &'t Table<'_>,
+    role: &'static str,
+    name: &str,
+) -> Result<&'t [u32], Error> {
     let col = table.u32(name)?;
     if let Some(row) = col.first_null() {
         return Err(InputError::Missing {
@@ -59,7 +63,11 @@ fn codes<'t>(table: &'t Table<'_>, role: &'static str, name: &str) -> Result<&'t
 }
 
 /// The days of a date column with no null.
-fn days_of(role: &'static str, name: &str, col: &DateCol<'_>) -> Result<Vec<Day>, Error> {
+pub(crate) fn days_of(
+    role: &'static str,
+    name: &str,
+    col: &DateCol<'_>,
+) -> Result<Vec<Day>, Error> {
     (0..col.len())
         .map(|row| {
             col.day(row).ok_or_else(|| {
@@ -75,14 +83,14 @@ fn days_of(role: &'static str, name: &str, col: &DateCol<'_>) -> Result<Vec<Day>
 }
 
 /// The rows sorted by `key`, ties in row order.
-fn order_by_key(key: &[u32]) -> Vec<usize> {
+pub(crate) fn order_by_key(key: &[u32]) -> Vec<usize> {
     let mut order: Vec<usize> = (0..key.len()).collect();
     order.sort_by_key(|&row| key[row]);
     order
 }
 
 /// The distinct keys of rows in `order`, and the offsets of each key's run.
-fn runs(key: &[u32], order: &[usize]) -> (Vec<u32>, Vec<usize>) {
+pub(crate) fn runs(key: &[u32], order: &[usize]) -> (Vec<u32>, Vec<usize>) {
     let mut keys: Vec<u32> = Vec::new();
     let mut offsets = vec![0_usize];
     for (at, &row) in order.iter().enumerate() {
@@ -98,6 +106,44 @@ fn runs(key: &[u32], order: &[usize]) -> (Vec<u32>, Vec<usize>) {
         offsets.truncate(1);
     }
     (keys, offsets)
+}
+
+/// The pauses `[start, end)` of `table` for the persons `persons`, sorted
+/// codes, in CSR layout by person: the offsets, the starts and the ends,
+/// each person's in order of start and end. Rows of other persons are not
+/// read.
+pub(crate) fn pause_rows(
+    table: &Table<'_>,
+    id: &str,
+    start: &str,
+    end: &str,
+    persons: &[u32],
+) -> Result<(Vec<usize>, Vec<Day>, Vec<Day>), Error> {
+    let who = codes(table, "id", id)?;
+    let start_col = table.date(start)?;
+    let end_col = table.date(end)?;
+    length("pause_start", who.len(), start_col.len())?;
+    length("pause_end", who.len(), end_col.len())?;
+    let starts = days_of("pause_start", start, start_col)?;
+    let ends = days_of("pause_end", end, end_col)?;
+    let mut rows: Vec<(usize, Day, Day)> = who
+        .iter()
+        .zip(starts.iter().zip(&ends))
+        .filter_map(|(id, (&s, &e))| persons.binary_search(id).ok().map(|at| (at, s, e)))
+        .collect();
+    rows.sort_unstable();
+    let mut offsets = vec![0_usize; persons.len() + 1];
+    for &(at, _, _) in &rows {
+        offsets[at + 1] += 1;
+    }
+    for at in 0..persons.len() {
+        offsets[at + 1] += offsets[at];
+    }
+    Ok((
+        offsets,
+        rows.iter().map(|&(_, s, _)| s).collect(),
+        rows.iter().map(|&(_, _, e)| e).collect(),
+    ))
 }
 
 // ---------------------------------------------------------------------------
