@@ -318,9 +318,10 @@ fn anscombe_power(y: f64, mu: f64, w: f64, power: f64) -> f64 {
 }
 
 impl GlmFit {
-    /// The residuals of every row of `data`, the data of the fit, of the
-    /// `kind` asked for, as R's `residuals(fit, type = ...)`; see the
-    /// [module](crate::diagnostics#residuals).
+    /// The residuals of every row of `data`, the engine view of the fit's
+    /// data, of the `kind` asked for, as R's `residuals(fit, type = ...)`;
+    /// see the [module](crate::diagnostics#residuals). A fit from a table
+    /// takes the table in [`residuals`](Self::residuals).
     ///
     /// ```
     /// use epistat_glm::diagnostics::Residual;
@@ -340,12 +341,12 @@ impl GlmFit {
     /// [`Error::Input`] and [`Error::OtherData`] when `data` are not the data
     /// of the fit, and [`Error::Unsupported`] for Anscombe residuals of the
     /// negative binomial family.
-    pub fn residuals(&self, data: &GlmData<'_>, kind: Residual) -> Result<Vec<f64>, Error> {
+    pub fn residuals_data(&self, data: &GlmData<'_>, kind: Residual) -> Result<Vec<f64>, Error> {
         self.check_data(data)?;
         self.residuals_of(data, kind)
     }
 
-    /// [`residuals`](Self::residuals) of data already checked.
+    /// [`residuals_data`](Self::residuals_data) of data already checked.
     fn residuals_of(&self, data: &GlmData<'_>, kind: Residual) -> Result<Vec<f64>, Error> {
         let (family, link) = (self.family(), self.link());
         if kind == Residual::Anscombe && matches!(family, Family::NegativeBinomial { .. }) {
@@ -383,21 +384,22 @@ impl GlmFit {
         Ok(out)
     }
 
-    /// The leverage of every row of `data`, the data of the fit, as R's
-    /// `hatvalues`: `None` for a row of prior weight 0. See the
-    /// [module](crate::diagnostics#leverages).
+    /// The leverage of every row of `data`, the engine view of the fit's
+    /// data, as R's `hatvalues`: `None` for a row of prior weight 0. See the
+    /// [module](crate::diagnostics#leverages). A fit from a table takes the
+    /// table in [`leverages`](Self::leverages).
     ///
     /// # Errors
     ///
     /// [`Error::Input`] and [`Error::OtherData`] when `data` are not the data
     /// of the fit, and [`Error::Undefined`] when the fit has no positive
     /// dispersion to divide its covariance by.
-    pub fn leverages(&self, data: &GlmData<'_>) -> Result<Vec<Option<f64>>, Error> {
+    pub fn leverages_data(&self, data: &GlmData<'_>) -> Result<Vec<Option<f64>>, Error> {
         let copy = self.check_data(data)?;
         self.leverages_of(data, &copy)
     }
 
-    /// [`leverages`](Self::leverages) of data already checked, with `copy`
+    /// [`leverages_data`](Self::leverages_data) of data already checked, with `copy`
     /// the design's column-major copy that the check made: the inverse of
     /// `X'WX` and the quadratic forms, formed once.
     fn leverages_of(&self, data: &GlmData<'_>, copy: &[f64]) -> Result<Vec<Option<f64>>, Error> {
@@ -416,8 +418,10 @@ impl GlmFit {
     }
 
     /// The leverages, standardised and studentised residuals and Cook's
-    /// distances of every row of `data`, the data of the fit. See the
+    /// distances of every row of `data`, the engine view of the fit's data.
+    /// See the
     /// [module](crate::diagnostics#standardised-and-studentised-residuals-and-cooks-distance).
+    /// A fit from a table takes the table in [`influence`](Self::influence).
     ///
     /// ```
     /// use epistat_glm::{Family, Glm, GlmData, Link, from_columns};
@@ -434,10 +438,10 @@ impl GlmFit {
     ///
     /// # Errors
     ///
-    /// As [`leverages`](Self::leverages), and [`Error::Unsupported`] for
+    /// As [`leverages_data`](Self::leverages_data), and [`Error::Unsupported`] for
     /// frequency or sampling weights, under which R's measures, which treat
     /// weights as prior weights, are not those of the expanded rows.
-    pub fn influence(&self, data: &GlmData<'_>) -> Result<Influence, Error> {
+    pub fn influence_data(&self, data: &GlmData<'_>) -> Result<Influence, Error> {
         if data.weight_kind() != WeightKind::Prior {
             return Err(Error::Unsupported {
                 what: "influence measures under frequency or sampling weights",

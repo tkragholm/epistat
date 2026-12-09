@@ -9,7 +9,7 @@
 //! own. The other variants are failures of the computation on accepted input.
 //! [`Classify`] gives a binding the kind and a stable code.
 
-use epistat_core::{Classify, Concept, FitError, InputError, Refusal, check};
+use epistat_core::{Classify, CoefficientError, Concept, FitError, InputError, Refusal, check};
 use epistat_linalg::MatRef;
 use rayon::prelude::*;
 
@@ -162,6 +162,10 @@ pub enum Error {
     /// the [`FitError`] the fit returned.
     #[error(transparent)]
     Refused(#[from] Refusal),
+    /// A coefficient asked for by name is not in the fit, or has no
+    /// estimate or ratio.
+    #[error(transparent)]
+    Coefficient(#[from] CoefficientError),
 }
 
 impl Classify for Error {
@@ -173,6 +177,7 @@ impl Classify for Error {
             Self::Table(error) | Self::Sum(error) => error.code(),
             Self::Programme(error) => error.code(),
             Self::Refused(refusal) => refusal.code(),
+            Self::Coefficient(error) => error.code(),
             Self::Response { .. }
             | Self::OtherData
             | Self::Invalid(_)
@@ -200,6 +205,7 @@ impl Classify for Error {
             Self::Table(error) | Self::Sum(error) => error.origin(),
             Self::Programme(error) => error.origin(),
             Self::Refused(refusal) => refusal.origin(),
+            Self::Coefficient(error) => error.origin(),
             _ => ORIGIN,
         }
     }

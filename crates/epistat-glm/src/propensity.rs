@@ -648,7 +648,7 @@ impl PropensityWeights {
         if let Some(s) = &self.case_weights {
             builder = builder.case_weights(CaseWeights::of_kind(s, self.weight_kind)?);
         }
-        self.model.influence_functions(&builder.build()?)
+        self.model.influence_functions_data(&builder.build()?)
     }
 }
 

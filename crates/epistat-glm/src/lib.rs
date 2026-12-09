@@ -161,7 +161,7 @@
 //! | `nnet::multinom(y ~ x)` | [`Multinom::new`]`().outcome("y").terms(t).fit(&data)` |
 //! | `residuals(fit, type = "pearson")`, `hatvalues(fit)`, `rstudent(fit)`, `cooks.distance(fit)` | [`GlmFit::residuals`], [`GlmFit::leverages`], [`GlmFit::influence`] |
 //! | `predict(fit, newdata, se.fit = TRUE)` | [`GlmFit::predictions`] |
-//! | `anova(m0, m1, test = "Chisq")`, `drop1(fit, test = "F")` | [`compare`], [`GlmFit::drop1`] with [`GlmDataBuilder::terms`] |
+//! | `anova(m0, m1, test = "Chisq")`, `drop1(fit, test = "F")` | [`compare`], [`GlmFit::drop1`]`(&data, test)` on the fit's table |
 //! | `AER::dispersiontest(fit, trafo = 2)` | [`dispersion_test`] |
 //! | `car::linearHypothesis(fit, c("b", "c"), vcov. = vcovHC(fit, "HC3"))` | [`GlmFit::wald_test`] with [`Variance::Sandwich`] |
 //! | `multcomp::glht(fit, linfct = L)` | [`GlmFit::linear_combinations`] |

@@ -304,7 +304,10 @@ pub fn compare(
 
 impl GlmFit {
     /// The fit without each of its terms in turn, with the test of each, as
-    /// R's `drop1(fit, test = ...)`; see the [module](crate::nested#one-term-at-a-time).
+    /// R's `drop1(fit, test = ...)`, on the engine view of the fit's data,
+    /// whose terms label its columns; see the
+    /// [module](crate::nested#one-term-at-a-time). A fit from a table takes
+    /// the table in [`drop1`](Self::drop1), with the design's terms.
     ///
     /// ```
     /// use epistat_glm::nested::NestedTest;
@@ -333,7 +336,7 @@ impl GlmFit {
     /// likelihood; [`Error::Undefined`] when the fit has no dispersion or the
     /// F test no residual degrees of freedom; and the errors of
     /// [`Glm::fit`] for a refit.
-    pub fn drop1(&self, data: &GlmData<'_>, test: NestedTest) -> Result<Drop1, Error> {
+    pub fn drop1_data(&self, data: &GlmData<'_>, test: NestedTest) -> Result<Drop1, Error> {
         self.check_data(data)?;
         let x = data.x();
         let names = self.names();

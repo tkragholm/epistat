@@ -417,7 +417,10 @@ impl GlmFit {
     /// The profile likelihood interval of coefficient `column`, as R's
     /// `confint()` on a `glm`, with an infinite limit where the coefficient
     /// can move without bound and the likelihood never falls to the cutoff.
-    /// `data` are the data of the fit. See the [module documentation](self).
+    /// `data` is the engine view of the fit's data; a fit from a table takes
+    /// the table and the coefficient's name in
+    /// [`profile_interval`](Self::profile_interval). See the
+    /// [module documentation](self).
     ///
     /// ```
     /// use epistat_glm::profile::Profile;
@@ -445,7 +448,7 @@ impl GlmFit {
     /// not fall to the cutoff on a side where the coefficient is bounded,
     /// [`Error::NotConverged`] when a constrained fit finds a likelihood
     /// above the fit's, and the errors of the constrained fits.
-    pub fn profile_interval(
+    pub fn profile_interval_data(
         &self,
         data: &GlmData<'_>,
         column: usize,
@@ -459,15 +462,15 @@ impl GlmFit {
     }
 
     /// The profile likelihood intervals of every coefficient, `None` for an
-    /// aliased one, as [`GlmFit::profile_interval`] gives each. The limits of
+    /// aliased one, as [`GlmFit::profile_interval_data`] gives each. The limits of
     /// all columns and sides are found in parallel, one at a time when the
     /// rows alone give every thread work, and the signed rows that decide
     /// whether a limit is infinite are formed once for all of them.
     ///
     /// # Errors
     ///
-    /// As [`GlmFit::profile_interval`].
-    pub fn profile_intervals(
+    /// As [`GlmFit::profile_interval_data`].
+    pub fn profile_intervals_data(
         &self,
         data: &GlmData<'_>,
         options: &Profile,

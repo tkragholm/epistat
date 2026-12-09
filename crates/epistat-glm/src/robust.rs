@@ -384,7 +384,7 @@ impl GlmFit {
     /// [`Error::Input`] and [`Error::OtherData`] when `data` are not the data
     /// of the fit, and [`Error::Undefined`] for a family whose dispersion is
     /// estimated when every score is 0, where `φ_s` is.
-    pub fn scores(&self, data: &GlmData<'_>) -> Result<Matrix, Error> {
+    pub fn scores_data(&self, data: &GlmData<'_>) -> Result<Matrix, Error> {
         self.checked(data)?.scores()
     }
 
@@ -397,7 +397,7 @@ impl GlmFit {
     ///
     /// As [`scores`](Self::scores), and [`Error::Undefined`] when the fit has
     /// no positive dispersion.
-    pub fn bread(&self, data: &GlmData<'_>) -> Result<Matrix, Error> {
+    pub fn bread_data(&self, data: &GlmData<'_>) -> Result<Matrix, Error> {
         self.checked(data)?.bread()
     }
 
@@ -427,7 +427,7 @@ impl GlmFit {
     /// # Errors
     ///
     /// As [`bread`](Self::bread).
-    pub fn influence_functions(&self, data: &GlmData<'_>) -> Result<Matrix, Error> {
+    pub fn influence_functions_data(&self, data: &GlmData<'_>) -> Result<Matrix, Error> {
         self.checked(data)?.influence_functions()
     }
 
@@ -463,7 +463,7 @@ impl GlmFit {
     ///
     /// As [`bread`](Self::bread), [`Error::Input`] for more rows than a `u32`
     /// counts, and [`Error::Inference`] when every coefficient is aliased.
-    pub fn coefficient_influence(&self, data: &GlmData<'_>) -> Result<Influence, Error> {
+    pub fn coefficient_influence_data(&self, data: &GlmData<'_>) -> Result<Influence, Error> {
         self.checked(data)?.coefficient_influence()
     }
 

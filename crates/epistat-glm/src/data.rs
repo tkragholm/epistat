@@ -248,6 +248,12 @@ impl<'a> GlmData<'a> {
         }
     }
 
+    /// The view with the term label of each column `terms`, unchecked.
+    pub(crate) const fn with_terms(mut self, terms: Option<&'a [&'a str]>) -> Self {
+        self.terms = terms;
+        self
+    }
+
     /// The view with the column names `names`, one per column and distinct,
     /// unchecked.
     pub(crate) const fn with_names(mut self, names: Option<&'a [&'a str]>) -> Self {
