@@ -386,12 +386,10 @@ impl LogBinomial {
         let intercept = (0..x.ncols())
             .find(|&j| constant(x, j) && x[(0, j)] != 0.0)
             .ok_or(Error::NoValidStart)?;
-        let poisson = Glm {
-            tolerance: self.tolerance.max(1e-8),
-            max_iterations: self.max_iterations,
-            ..Glm::new(Family::Poisson, Link::Log)
-        }
-        .fit(&data.with_start(None)?)?;
+        let poisson = Glm::new(Family::Poisson, Link::Log)
+            .tolerance(self.tolerance.max(1e-8))
+            .max_iterations(self.max_iterations)
+            .fit_inner(&data.with_start(None)?)?;
         let mut beta: Vec<f64> = poisson
             .coefficients
             .iter()
@@ -410,12 +408,10 @@ impl LogBinomial {
 
     /// `glm`'s fit from `beta`, when it converges to an interior maximum.
     fn glm_interior(&self, data: &GlmData<'_>, beta: &[f64]) -> Result<Option<Interior>, Error> {
-        let glm = Glm {
-            tolerance: self.tolerance,
-            max_iterations: self.max_iterations,
-            ..Glm::new(Family::Binomial, Link::Log)
-        };
-        let Ok(fit) = glm.fit(&data.with_start(Some(beta))?) else {
+        let glm = Glm::new(Family::Binomial, Link::Log)
+            .tolerance(self.tolerance)
+            .max_iterations(self.max_iterations);
+        let Ok(fit) = glm.fit_inner(&data.with_start(Some(beta))?) else {
             return Ok(None);
         };
         let interior = fit.converged

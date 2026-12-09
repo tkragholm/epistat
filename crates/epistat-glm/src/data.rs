@@ -144,7 +144,7 @@ impl<'a> GlmData<'a> {
 
     /// The term of each column of the design, if given: the columns with one
     /// label, such as the indicators of a factor or a spline basis, form one
-    /// term, which [`Fit::drop1`](crate::Fit::drop1) drops as a whole.
+    /// term, which [`GlmFit::drop1`](crate::GlmFit::drop1) drops as a whole.
     #[must_use]
     pub const fn terms(&self) -> Option<&'a [&'a str]> {
         self.terms
@@ -282,7 +282,7 @@ impl<'a> GlmDataBuilder<'a> {
     ///   standard errors and the likelihood are those of the expanded rows;
     /// - sampling weights in the estimating equations only: the fit has no
     ///   model-based covariance, and its standard errors are those of
-    ///   [`Fit::sandwich`](crate::Fit::sandwich), as `survey::svyglm`.
+    ///   [`GlmFit::sandwich`](crate::GlmFit::sandwich), as `survey::svyglm`.
     ///
     /// The other models of the crate take prior weights only and refuse the
     /// other two kinds.
@@ -321,7 +321,7 @@ impl<'a> GlmDataBuilder<'a> {
     }
 
     /// A name for each column of the design, which the fit's coefficient
-    /// table and [`Fit::coefficient`](crate::Fit::coefficient) use; `x0`,
+    /// table and [`GlmFit::coefficient`](crate::GlmFit::coefficient) use; `x0`,
     /// `x1`, ... when not given.
     pub const fn names(mut self, names: &'a [&'a str]) -> Self {
         self.data.common.names = Some(names);
@@ -331,7 +331,7 @@ impl<'a> GlmDataBuilder<'a> {
     /// The term of each column of the design, as R's `assign` attribute of
     /// a model matrix: columns with the same label form one term, such as
     /// the indicators of a factor, which
-    /// [`Fit::drop1`](crate::Fit::drop1) drops together. Without labels each
+    /// [`GlmFit::drop1`](crate::GlmFit::drop1) drops together. Without labels each
     /// column is its own term, named as the column.
     ///
     /// ```
@@ -481,7 +481,7 @@ impl<'a> GeeDataBuilder<'a> {
     }
 
     /// A name for each column of the design, which the fit's coefficient
-    /// table and [`Fit::coefficient`](crate::Fit::coefficient) use; `x0`,
+    /// table and [`GlmFit::coefficient`](crate::GlmFit::coefficient) use; `x0`,
     /// `x1`, ... when not given.
     pub const fn names(mut self, names: &'a [&'a str]) -> Self {
         self.data.common.names = Some(names);
@@ -623,7 +623,7 @@ impl<'a> OrdinalDataBuilder<'a> {
     }
 
     /// A name for each column of the design, which the fit's coefficient
-    /// table and [`Fit::coefficient`](crate::Fit::coefficient) use; `x0`,
+    /// table and [`GlmFit::coefficient`](crate::GlmFit::coefficient) use; `x0`,
     /// `x1`, ... when not given.
     pub const fn names(mut self, names: &'a [&'a str]) -> Self {
         self.data.common.names = Some(names);

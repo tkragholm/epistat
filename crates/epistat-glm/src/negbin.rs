@@ -101,7 +101,7 @@ use epistat_stats::dist::chi_square::sf as chi_square_sf;
 use epistat_stats::dist::gamma::{digamma, ln_gamma, trigamma};
 use rayon::prelude::*;
 
-use crate::{Error, Family, Fit, Glm, GlmData, Link};
+use crate::{Error, Family, Glm, GlmData, GlmFit, Link};
 
 /// How `θ` is located.
 #[non_exhaustive]
@@ -179,7 +179,7 @@ impl Default for NegBin {
 pub struct NegBinFit {
     /// The fit of the coefficients, with the dispersion fixed at 1 and the
     /// covariance given `θ`. When there is no `θ` it is the Poisson fit.
-    pub glm: Fit,
+    pub glm: GlmFit,
     /// The shape `θ`, `None` when the likelihood is largest at infinity.
     pub theta: Option<f64>,
     /// The standard error of `θ` from the information at the estimate.
@@ -469,23 +469,24 @@ impl NegBin {
         let ones = vec![1.0; n];
         let w = weights.unwrap_or(&ones);
         let n_w: f64 = w.iter().sum();
-        let glm = |family: Family| Glm {
-            tolerance: self.tolerance,
-            max_iterations: self.max_iterations,
-            ..Glm::new(family, self.link)
+        let glm = |family: Family| {
+            Glm::new(family, self.link)
+                .tolerance(self.tolerance)
+                .max_iterations(self.max_iterations)
         };
-        let start_of =
-            |fit: &Fit| -> Vec<f64> { fit.coefficients.iter().map(|c| c.unwrap_or(0.0)).collect() };
+        let start_of = |fit: &GlmFit| -> Vec<f64> {
+            fit.coefficients.iter().map(|c| c.unwrap_or(0.0)).collect()
+        };
 
         let first = match self.init_theta {
-            None => glm(Family::Poisson).fit(data)?,
-            Some(theta) => glm(Family::NegativeBinomial { theta }).fit(data)?,
+            None => glm(Family::Poisson).fit_inner(data)?,
+            Some(theta) => glm(Family::NegativeBinomial { theta }).fit_inner(data)?,
         };
         let poisson_ll = self
             .init_theta
             .is_none()
             .then(|| poisson_log_likelihood(y, &first.fitted, w));
-        let poisson_limit = |first: Fit| NegBinFit {
+        let poisson_limit = |first: GlmFit| NegBinFit {
             log_likelihood: poisson_log_likelihood(y, &first.fitted, w),
             glm: first,
             theta: None,
@@ -524,7 +525,7 @@ impl NegBin {
                     }
                     let start = start_of(&fit);
                     fit = glm(Family::NegativeBinomial { theta: th })
-                        .fit(&data.with_start(Some(&start))?)?;
+                        .fit_inner(&data.with_start(Some(&start))?)?;
                     converged &= fit.converged;
                     let previous = th;
                     let update = theta_ml(y, &mu, w, n_w, self.max_iterations, eps);
@@ -562,7 +563,7 @@ impl NegBin {
                     count += 1;
                     let start = start_of(&fit);
                     fit = glm(Family::NegativeBinomial { theta: th })
-                        .fit(&data.with_start(Some(&start))?)?;
+                        .fit_inner(&data.with_start(Some(&start))?)?;
                     converged &= fit.converged;
                     mu.clone_from(&fit.fitted);
                     let (new_th, new_info) = match theta_tight(y, &mu, w, th) {

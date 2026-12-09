@@ -81,7 +81,7 @@
 //! [`FeolsFit::coefficient_influence`] gives the same values on the per-unit
 //! scale of `epistat_inference::influence`, `n B s_i` over the `n` rows that
 //! enter, as an `Influence` keyed by input row, the scale of
-//! `Fit::coefficient_influence` for a generalised linear model. Its rule is
+//! `GlmFit::coefficient_influence` for a generalised linear model. Its rule is
 //! `ClusterRule::SmallSample`, so its variance with one cluster variable is
 //! the cluster covariance with `Ssc { k_adj: false, .. }`, `G/(G - 1) B
 //! (sum_g s_g s_g') B`, and under `ClusterRule::NoSmallSample` without

@@ -5,14 +5,14 @@
 //! # Covariance
 //!
 //! [`Variance`] chooses the covariance `V` of the coefficients: the fit's own
-//! model-based one, or a sandwich of [`Fit::sandwich`] (HC0, HC1, HC3, or
+//! model-based one, or a sandwich of [`GlmFit::sandwich`] (HC0, HC1, HC3, or
 //! clustered), which needs the fit's data again.
 //!
 //! # Linear combinations
 //!
 //! A combination is a list of coefficient names with a weight each, `c`, and
 //! estimates `c'β` with the standard error `sqrt(c' V c)`
-//! ([`Fit::linear_combinations`]), as `multcomp::glht` and
+//! ([`GlmFit::linear_combinations`]), as `multcomp::glht` and
 //! `car::linearHypothesis` do for one row of a hypothesis matrix. The
 //! interval and the p-value of `c'β = 0` refer to Student's t on the residual
 //! degrees of freedom when the covariance is the model-based one of a family
@@ -31,7 +31,7 @@
 //!
 //! referred to the chi-square on `q` degrees of freedom, or `F = W / q` to the
 //! F on `q` and the residual degrees of freedom of the fit
-//! ([`Fit::linear_hypothesis`]). [`Fit::wald_test`] takes the rows of `L` to
+//! ([`GlmFit::linear_hypothesis`]). [`GlmFit::wald_test`] takes the rows of `L` to
 //! be the named coefficients, the test of `lmtest::waldtest(m1, m0, vcov =
 //! V)` for the fit `m0` without them, and of `car::linearHypothesis(m1,
 //! names, vcov. = V)`. `(L V L')^-1 Lβ` is solved by
@@ -40,9 +40,9 @@
 //!
 //! # The robust table
 //!
-//! [`Fit::robust_coefficients`] refers its statistics to the standard
+//! [`GlmFit::robust_coefficients`] refers its statistics to the standard
 //! normal, as `lmtest::coeftest(fit, vcov = V)` does for a `glm`.
-//! [`Fit::robust_coefficients_with`] can refer those of a Gaussian fit to
+//! [`GlmFit::robust_coefficients_with`] can refer those of a Gaussian fit to
 //! Student's t on the residual degrees of freedom instead, as `coeftest`
 //! does for an `lm` ([`RobustReference::ResidualT`]); the two agree in large
 //! samples.
@@ -64,17 +64,17 @@ use epistat_inference::Clusters;
 use epistat_inference::wald;
 use epistat_stats::dist::{f, normal, t};
 
-use crate::{Error, Family, Fit, GlmData, SandwichType};
+use crate::{Error, Family, GlmData, GlmFit, SandwichType};
 
 /// The covariance of the coefficients a test or combination uses.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug)]
 pub enum Variance<'a> {
-    /// The fit's model-based covariance, [`Fit::covariance`].
+    /// The fit's model-based covariance, [`GlmFit::covariance`].
     Model,
-    /// The sandwich of [`Fit::sandwich`] without clusters.
+    /// The sandwich of [`GlmFit::sandwich`] without clusters.
     Sandwich(SandwichType),
-    /// The sandwich of [`Fit::sandwich`] with the scores summed within
+    /// The sandwich of [`GlmFit::sandwich`] with the scores summed within
     /// clusters.
     Clustered(&'a Clusters, SandwichType),
 }
@@ -102,7 +102,7 @@ pub enum RobustReference {
     ResidualT,
 }
 
-impl Fit {
+impl GlmFit {
     /// The covariance `variance` chooses, from the fit and its data.
     fn chosen(&self, data: &GlmData<'_>, variance: Variance<'_>) -> Result<Covariance, Error> {
         match variance {
@@ -119,7 +119,7 @@ impl Fit {
     /// module describes, or `None` for the normal.
     fn combination_df(&self, variance: Variance<'_>) -> Option<f64> {
         (matches!(variance, Variance::Model)
-            && !self.model().family.fixed_dispersion()
+            && !self.family().fixed_dispersion()
             && self.residual_df > 0)
             .then_some(self.residual_df as f64)
     }
@@ -197,7 +197,7 @@ impl Fit {
     /// in one combination, or a weight that is not finite, and when `data`
     /// are not the data of the fit ([`Error::OtherData`] too);
     /// [`Error::Aliased`] for an aliased coefficient with a weight that is
-    /// not 0; and the errors of [`Fit::sandwich`].
+    /// not 0; and the errors of [`GlmFit::sandwich`].
     pub fn linear_combinations(
         &self,
         data: &GlmData<'_>,
@@ -407,9 +407,9 @@ impl Fit {
         level: Level,
         reference: RobustReference,
     ) -> Result<Coefficients, Error> {
-        let model = self.model();
+        let model = self.spec();
         let df = (reference == RobustReference::ResidualT
-            && model.family == Family::Gaussian
+            && *model.get_family() == Family::Gaussian
             && self.residual_df > 0)
             .then_some(self.residual_df as f64);
         if df.is_none() {
@@ -422,7 +422,7 @@ impl Fit {
             covariance,
             level,
             VarianceKind::Robust,
-            crate::tidy::effect_scale(model.family, model.link),
+            crate::tidy::effect_scale(*model.get_family(), *model.get_link()),
             df,
         )
         .map_err(Error::Table)

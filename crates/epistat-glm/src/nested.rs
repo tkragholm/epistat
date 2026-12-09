@@ -35,7 +35,7 @@
 //!
 //! # One term at a time
 //!
-//! [`Fit::drop1`] refits the model without each term in turn: the columns that
+//! [`GlmFit::drop1`] refits the model without each term in turn: the columns that
 //! share a label of [`GlmDataBuilder::terms`](crate::GlmDataBuilder::terms),
 //! or each column alone when the data have none. A term whose columns are all
 //! constant is the intercept and is not dropped, as R's `drop1` does not
@@ -60,7 +60,7 @@
 //! mean square, not the Pearson dispersion of [`compare`]; the two agree for
 //! the Gaussian family. R counts every row in `n`, those of weight 0
 //! included; here only those of positive weight count. The AIC is that of
-//! [`Fit::glance_with`] and `None` where it is. Negative statistics are
+//! [`GlmFit::glance_with`] and `None` where it is. Negative statistics are
 //! taken as 0, as R does.
 //!
 //! # References
@@ -78,7 +78,7 @@ use epistat_linalg::design::select_columns;
 use epistat_stats::dist::{chi_square, f};
 use rayon::prelude::*;
 
-use crate::{Error, Fit, Glm, GlmData};
+use crate::{Error, Glm, GlmData, GlmFit};
 
 /// The reference of a test of nested fits.
 #[non_exhaustive]
@@ -121,7 +121,7 @@ pub struct Deletion {
     pub test: Test,
 }
 
-/// The single-term deletions of [`Fit::drop1`].
+/// The single-term deletions of [`GlmFit::drop1`].
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct Drop1 {
@@ -186,9 +186,9 @@ const NESTED: f64 = 1e-7;
 /// span of the columns of `large` that `large_fit` kept, over `rows`.
 fn nested(
     small: MatRef<'_, f64>,
-    small_fit: &Fit,
+    small_fit: &GlmFit,
     large: MatRef<'_, f64>,
-    large_fit: &Fit,
+    large_fit: &GlmFit,
     rows: &[usize],
 ) -> bool {
     let mut basis: Vec<Vec<f64>> = Vec::new();
@@ -244,9 +244,9 @@ fn nested(
 /// whose dispersion is fixed; and [`Error::Undefined`] when the larger fit
 /// has no dispersion.
 pub fn compare(
-    smaller: &Fit,
+    smaller: &GlmFit,
     smaller_data: &GlmData<'_>,
-    larger: &Fit,
+    larger: &GlmFit,
     larger_data: &GlmData<'_>,
     test: NestedTest,
 ) -> Result<Comparison, Error> {
@@ -254,8 +254,7 @@ pub fn compare(
     larger.check_data(larger_data)?;
     let n = larger_data.n_rows();
     same_rows(smaller_data, larger_data)?;
-    let (m0, m1) = (smaller.model(), larger.model());
-    if m0.family != m1.family || m0.link != m1.link {
+    if smaller.family() != larger.family() || smaller.link() != larger.link() {
         return Err(Error::Invalid("the two fits differ in family or link"));
     }
     if smaller.rank >= larger.rank {
@@ -271,7 +270,7 @@ pub fn compare(
             "the columns of the smaller fit are not in the span of the larger's",
         ));
     }
-    let fixed = m1.family.fixed_dispersion();
+    let fixed = larger.family().fixed_dispersion();
     if test == NestedTest::F && fixed {
         return Err(Error::Unsupported {
             what: "an F test for a family whose dispersion is fixed",
@@ -303,7 +302,7 @@ pub fn compare(
     })
 }
 
-impl Fit {
+impl GlmFit {
     /// The fit without each of its terms in turn, with the test of each, as
     /// R's `drop1(fit, test = ...)`; see the [module](crate::nested#one-term-at-a-time).
     ///
@@ -372,13 +371,13 @@ impl Fit {
         k: f64,
         prefer: impl Fn(usize, &Deletion) -> Option<Preference> + Sync,
     ) -> Result<(Drop1, Kept), Error> {
-        let model: Glm = *self.model();
+        let model: Glm = self.spec().clone();
         if data.weight_kind() == WeightKind::Sampling {
             return Err(Error::Unsupported {
                 what: "drop1 under sampling weights",
             });
         }
-        if test == NestedTest::F && model.family.fixed_dispersion() {
+        if test == NestedTest::F && model.get_family().fixed_dispersion() {
             return Err(Error::Unsupported {
                 what: "an F test for a family whose dispersion is fixed",
             });
@@ -402,7 +401,7 @@ impl Fit {
         }
         let start_all: Vec<f64> = self.coefficients.iter().map(|c| c.unwrap_or(0.0)).collect();
         let names = self.names();
-        let evaluate = |c: usize| -> Result<(Deletion, Fit), Error> {
+        let evaluate = |c: usize| -> Result<(Deletion, GlmFit), Error> {
             let label = candidates[c];
             let keep: Vec<bool> = labels.iter().map(|&l| l != label).collect();
             let reduced = select_columns(x, &keep);
@@ -411,7 +410,7 @@ impl Fit {
                 .filter(|&j| keep[j])
                 .map(|j| names[j].as_str())
                 .collect();
-            let refit = model.fit(
+            let refit = model.fit_inner(
                 &data
                     .with_design(reduced.as_ref(), Some(&start))
                     .with_names(Some(&kept)),
@@ -470,7 +469,7 @@ impl Fit {
     /// Gaussian family with `n` the rows of positive weight, `D / φ`
     /// otherwise.
     pub(crate) fn deviance_scale(&self, dispersion: f64) -> impl Fn(f64) -> f64 {
-        let gaussian = self.model().family == crate::Family::Gaussian;
+        let gaussian = self.family() == crate::Family::Gaussian;
         let used = self.n_used() as f64;
         move |deviance: f64| {
             if gaussian {
@@ -484,7 +483,7 @@ impl Fit {
 
 /// The refit a selection among candidate refits keeps, with its candidate's
 /// position.
-pub(crate) type Kept = Option<(usize, Fit)>;
+pub(crate) type Kept = Option<(usize, GlmFit)>;
 
 /// The rank of a candidate refit in a selection among refits, the smaller
 /// first: by `class`, then `value`, then `position`. `value` is not NaN, and
@@ -542,11 +541,11 @@ pub(crate) fn glm_wave(rows: usize, columns: usize) -> usize {
 pub(crate) fn candidates<R: Send>(
     count: usize,
     wave: usize,
-    evaluate: impl Fn(usize) -> Result<(R, Fit), Error> + Sync,
+    evaluate: impl Fn(usize) -> Result<(R, GlmFit), Error> + Sync,
     prefer: impl Fn(usize, &R) -> Option<Preference> + Sync,
 ) -> Result<(Vec<R>, Kept), Error> {
     let wave = wave.max(1);
-    let kept: Mutex<Option<(Preference, usize, Fit)>> = Mutex::new(None);
+    let kept: Mutex<Option<(Preference, usize, GlmFit)>> = Mutex::new(None);
     let one = |c: usize| -> Result<R, Error> {
         let (row, fit) = evaluate(c)?;
         if let Some(rank) = prefer(c, &row) {
@@ -624,7 +623,7 @@ mod tests {
         });
         let y: Vec<f64> = (0..n).map(|i| ((i * 13) % 5) as f64).collect();
         let glm = Glm::new(Family::Poisson, Link::Log);
-        let evaluate = |c: usize| -> Result<(f64, Fit), Error> {
+        let evaluate = |c: usize| -> Result<(f64, GlmFit), Error> {
             let keep: Vec<bool> = (0..4).map(|j| j != c + 1).collect();
             let reduced = select_columns(x.as_ref(), &keep);
             let fit = glm.fit5(reduced.as_ref(), &y, None, None, None)?;

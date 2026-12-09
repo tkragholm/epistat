@@ -87,7 +87,7 @@ use epistat_stats::dist::chi_square;
 use epistat_stats::logistic::logit;
 use epistat_stats::wald;
 
-use crate::{Error, Family, Fit, Glm, GlmData, Link};
+use crate::{Error, Family, Glm, GlmData, GlmFit, Link};
 
 /// How the rows are divided into groups of risk; see the [module](self).
 #[non_exhaustive]
@@ -328,10 +328,10 @@ pub fn calibration_line(y: &[f64], risk: &[f64], level: Level) -> Result<Calibra
     let scores: Vec<f64> = risk.iter().map(|&p| logit(p)).collect();
     let model = Glm::new(Family::Binomial, Link::Logit);
     let x = Mat::from_fn(n, 2, |i, j| if j == 0 { 1.0 } else { scores[i] });
-    let recalibration = model.fit(&GlmData::builder(x.as_ref(), y).build()?)?;
+    let recalibration = model.fit_inner(&GlmData::builder(x.as_ref(), y).build()?)?;
     let ones = Mat::from_fn(n, 1, |_, _| 1.0);
-    let large = model.fit(&GlmData::builder(ones.as_ref(), y).offset(&scores).build()?)?;
-    let estimate = |fit: &Fit, j: usize| -> Result<Estimate, Error> {
+    let large = model.fit_inner(&GlmData::builder(ones.as_ref(), y).offset(&scores).build()?)?;
+    let estimate = |fit: &GlmFit, j: usize| -> Result<Estimate, Error> {
         let b = fit.coefficients[j].ok_or(Error::Aliased { column: j })?;
         Ok(wald(b, fit.standard_errors()[j], level))
     };
@@ -347,7 +347,7 @@ pub fn calibration_line(y: &[f64], risk: &[f64], level: Level) -> Result<Calibra
     })
 }
 
-impl Fit {
+impl GlmFit {
     /// The Hosmer-Lemeshow test of a logistic fit on its own data, as
     /// `hoslem.test(fit$y, fitted(fit), g)`; see [`hosmer_lemeshow`].
     ///
@@ -362,7 +362,7 @@ impl Fit {
         grouping: Grouping,
     ) -> Result<HosmerLemeshow, Error> {
         self.check_data(data)?;
-        if self.model().family != Family::Binomial {
+        if self.family() != Family::Binomial {
             return Err(Error::Unsupported {
                 what: "the Hosmer-Lemeshow test of a family other than the binomial",
             });

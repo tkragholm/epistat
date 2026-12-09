@@ -4,7 +4,7 @@
 //! statistic counted in the p-value.
 //!
 //! [`FeolsFit::wild_bootstrap`](crate::FeolsFit::wild_bootstrap) takes a fit
-//! with absorbed fixed effects, and [`Fit::wild_bootstrap`](crate::Fit::wild_bootstrap)
+//! with absorbed fixed effects, and [`GlmFit::wild_bootstrap`](crate::GlmFit::wild_bootstrap)
 //! a Gaussian fit with the identity link, which is ordinary or weighted least
 //! squares. Both test `H0: a'β = r` against the two-sided alternative and
 //! give the confidence interval that inverts the test.
@@ -113,7 +113,7 @@ use crate::absorb::{Absorb, FixedEffects};
 use crate::error::length;
 use crate::family::{Family, Link};
 use crate::feols::FeolsFit;
-use crate::fit::Fit;
+use crate::fit::GlmFit;
 use crate::{Error, GlmData};
 
 /// The relative agreement within which a replicate's statistic counts as
@@ -335,7 +335,7 @@ impl FeolsFit {
     }
 }
 
-impl Fit {
+impl GlmFit {
     /// The wild cluster bootstrap of `hypothesis` over the clusters
     /// `clusters`, one code per row of `data`, for a Gaussian fit with the
     /// identity link and prior weights, which is least squares. Rows of
@@ -366,7 +366,7 @@ impl Fit {
     /// # Errors
     ///
     /// [`Error::Unsupported`] for another family or link, a ridge, or weights
-    /// that are not prior weights, the errors of [`Fit::checked`] when `data`
+    /// that are not prior weights, the errors of [`GlmFit::checked`] when `data`
     /// are not the data of the fit, [`Error::Input`] when `clusters` does
     /// not have one code per row, and the errors of
     /// [`FeolsFit::wild_bootstrap`] for the clusters, the hypothesis and the
@@ -378,13 +378,13 @@ impl Fit {
         hypothesis: &Hypothesis,
         options: &WildBootstrap,
     ) -> Result<WildTest, Error> {
-        let model = self.model();
-        if model.family != Family::Gaussian || model.link != Link::Identity {
+        let model = self.spec();
+        if *model.get_family() != Family::Gaussian || *model.get_link() != Link::Identity {
             return Err(Error::Unsupported {
                 what: "the wild cluster bootstrap of a model other than least squares",
             });
         }
-        if model.ridge != 0.0 {
+        if *model.get_ridge() != 0.0 {
             return Err(Error::Unsupported {
                 what: "the wild cluster bootstrap of a fit with a ridge",
             });

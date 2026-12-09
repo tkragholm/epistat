@@ -40,7 +40,7 @@
 use epistat_core::{Test, WeightKind};
 use epistat_stats::dist::normal;
 
-use crate::{Error, Family, Fit, GlmData};
+use crate::{Error, Family, GlmData, GlmFit};
 
 /// The form of the alternative variance of [`dispersion_test`], AER's
 /// `trafo`.
@@ -94,12 +94,12 @@ pub struct DispersionTest {
 /// with fewer than two rows of positive weight or auxiliary values without
 /// spread.
 pub fn dispersion_test(
-    fit: &Fit,
+    fit: &GlmFit,
     data: &GlmData<'_>,
     trafo: Trafo,
     alternative: Alternative,
 ) -> Result<DispersionTest, Error> {
-    if fit.model().family != Family::Poisson {
+    if fit.family() != Family::Poisson {
         return Err(Error::Unsupported {
             what: "a dispersion test of a fit that is not Poisson",
         });

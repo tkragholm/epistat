@@ -103,7 +103,7 @@ use epistat_stats::dist::normal;
 use epistat_stats::sum::lanes;
 
 use crate::error::length;
-use crate::fit::Fit;
+use crate::fit::GlmFit;
 use crate::{Error, GlmData};
 
 /// The sampling that the model was fitted to.
@@ -186,7 +186,7 @@ pub struct Attributable {
 /// function of the linear predictor, and [`Error::Undefined`] for a fit
 /// without a covariance.
 pub fn attributable_logistic(
-    fit: &Fit,
+    fit: &GlmFit,
     data: &GlmData<'_>,
     x_unexposed: MatRef<'_, f64>,
     clusters: Option<&Clusters>,

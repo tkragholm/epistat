@@ -26,7 +26,7 @@
 //! An outcome model fitted with the weights `s w` leaves out the incomplete
 //! persons, whose weight is 0. The parameters of the weights are `theta =
 //! (alpha)`, or `(alpha, pi)` when stabilised. Their influence functions on
-//! their own scale, one row per person, are [`Fit::influence_functions`] for `alpha`,
+//! their own scale, one row per person, are [`GlmFit::influence_functions`] for `alpha`,
 //! `(X'WX)^-1 z_i s_i (R_i - p_i)`, and `s_i (R_i - pi) / sum s` for `pi`.
 //! The derivative of the log weight of a complete person is
 //!
@@ -67,8 +67,8 @@
 use epistat_core::{CaseWeights, InputError};
 use epistat_linalg::{Mat, MatRef};
 
-use crate::fit::Fit;
-use crate::{Error, Family, Glm, GlmData, Link};
+use crate::fit::GlmFit;
+use crate::{ConvergenceRule, Error, Family, Glm, GlmData, Link};
 
 /// The `what` of the input error for a complete person whose fitted
 /// probability of being complete is numerically 0.
@@ -87,7 +87,7 @@ pub struct ResponseOptions {
 /// see the [module](self).
 #[derive(Debug, Clone)]
 pub struct ResponseModel {
-    fit: Fit,
+    fit: GlmFit,
     coefficients: Vec<f64>,
     probability: Vec<f64>,
     weights: Vec<f64>,
@@ -153,11 +153,9 @@ impl ResponseModel {
         let data = GlmData::builder(design, &r)
             .case_weights(CaseWeights::new(&s)?)
             .build()?;
-        let glm = Glm {
-            coefficient_tolerance: Some(1e-10),
-            ..Glm::new(Family::Binomial, Link::Logit)
-        };
-        let fit = glm.fit(&data)?;
+        let glm = Glm::new(Family::Binomial, Link::Logit)
+            .convergence(ConvergenceRule::DevianceAndCoefficients(1e-10));
+        let fit = glm.fit_inner(&data)?;
         let coefficients = fit.full_rank()?;
         let p = fit.fitted.clone();
         let eps10 = 10.0 * f64::EPSILON;
@@ -220,7 +218,7 @@ impl ResponseModel {
 
     /// The fit of the response model.
     #[must_use]
-    pub const fn response_fit(&self) -> &Fit {
+    pub const fn response_fit(&self) -> &GlmFit {
         &self.fit
     }
 

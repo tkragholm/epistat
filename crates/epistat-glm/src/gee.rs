@@ -389,7 +389,7 @@ impl Gee {
         let o_in = offset.unwrap_or(&zeros);
 
         let start = Glm::new(self.family, self.link)
-            .fit(&GlmData::from_parts(x, y, weights, offset, None)?)?;
+            .fit_inner(&GlmData::from_parts(x, y, weights, offset, None)?)?;
         let kept: Vec<usize> = (0..p)
             .filter(|&j| start.coefficients[j].is_some())
             .collect();

@@ -100,9 +100,9 @@ use rayon::prelude::*;
 use crate::columns::{column_slices, contiguous_copy, linear_predictor_into, rows};
 use crate::nested::glm_wave;
 use crate::separation::{self, Rows, Signed};
-use crate::{Error, Family, Fit, Glm, GlmData, Link, OnSeparation, WeightKind};
+use crate::{Error, Family, Glm, GlmData, GlmFit, Link, StepHalving, WeightKind};
 
-/// The settings of [`Fit::profile_interval`].
+/// The settings of [`GlmFit::profile_interval`].
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Profile {
     /// The confidence level; 95 % by default.
@@ -346,7 +346,7 @@ fn glm_local(
     dispersion: f64,
     beta: &[f64],
 ) -> Option<Local> {
-    let (family, link) = (model.family, model.link);
+    let (family, link) = (*model.get_family(), *model.get_link());
     let (x, y) = (data.x(), data.y());
     let (n, p) = (x.nrows(), x.ncols());
     let mut full = vec![0.0; p];
@@ -402,7 +402,7 @@ fn glm_local(
 /// Which signs the rows take when deciding whether a coefficient of
 /// `model` can go to infinity, if it can at all.
 fn unbounded_rows(model: &Glm) -> Option<Rows> {
-    match (model.family, model.link) {
+    match (*model.get_family(), *model.get_link()) {
         (Family::Binomial | Family::QuasiBinomial, Link::Logit | Link::Probit | Link::Cloglog) => {
             Some(Rows::Binomial)
         }
@@ -413,7 +413,7 @@ fn unbounded_rows(model: &Glm) -> Option<Rows> {
     }
 }
 
-impl Fit {
+impl GlmFit {
     /// The profile likelihood interval of coefficient `column`, as R's
     /// `confint()` on a `glm`, with an infinite limit where the coefficient
     /// can move without bound and the likelihood never falls to the cutoff.
@@ -459,14 +459,14 @@ impl Fit {
     }
 
     /// The profile likelihood intervals of every coefficient, `None` for an
-    /// aliased one, as [`Fit::profile_interval`] gives each. The limits of
+    /// aliased one, as [`GlmFit::profile_interval`] gives each. The limits of
     /// all columns and sides are found in parallel, one at a time when the
     /// rows alone give every thread work, and the signed rows that decide
     /// whether a limit is infinite are formed once for all of them.
     ///
     /// # Errors
     ///
-    /// As [`Fit::profile_interval`].
+    /// As [`GlmFit::profile_interval`].
     pub fn profile_intervals(
         &self,
         data: &GlmData<'_>,
@@ -515,7 +515,7 @@ impl Fit {
         };
         let full = first.refit_full(self, data)?;
         // The signed rows of every limit's question whether it is infinite.
-        let signed = unbounded_rows(self.model())
+        let signed = unbounded_rows(self.spec())
             .map(|rows| Signed::of(data, rows).map(|signed| (rows, signed)))
             .transpose()?;
         let recession = signed.as_ref().and_then(|(rows, signed)| {
@@ -555,8 +555,8 @@ impl Fit {
         column: usize,
         options: &Profile,
     ) -> Result<Prepared, Error> {
-        let model = *self.model();
-        if model.ridge != 0.0 {
+        let model = self.spec().clone();
+        if *model.get_ridge() != 0.0 {
             return Err(Error::Unsupported {
                 what: "a profile of a fit with a ridge",
             });
@@ -591,13 +591,11 @@ impl Fit {
             }
             .into());
         }
-        let refit = Glm {
-            tolerance: options.tolerance,
-            max_iterations: model.max_iterations.max(100),
-            separation: OnSeparation::Ignore,
-            halve_rising_deviance: true,
-            ..model
-        };
+        let refit = model
+            .clone()
+            .tolerance(options.tolerance)
+            .max_iterations((*model.get_max_iterations()).max(100))
+            .step_halving(StepHalving::Rising);
         Ok(Prepared {
             column,
             se,
@@ -622,9 +620,9 @@ impl Prepared {
     /// The fit to `data`, the fit's data or its unseparated rows, to the
     /// tolerance of the profile, from the fit's own coefficients. It is the
     /// same for every column.
-    fn refit_full(&self, fit: &Fit, data: &GlmData<'_>) -> Result<Fit, Error> {
+    fn refit_full(&self, fit: &GlmFit, data: &GlmData<'_>) -> Result<GlmFit, Error> {
         let start: Vec<f64> = fit.coefficients.iter().map(|c| c.unwrap_or(0.0)).collect();
-        self.refit.fit(&data.with_start(Some(&start))?)
+        self.refit.fit_inner(&data.with_start(Some(&start))?)
     }
 
     /// The lower or upper limit of `fit`, searched on `base`, the data or
@@ -634,10 +632,10 @@ impl Prepared {
     /// stepping out and ITP.
     fn limit(
         &self,
-        fit: &Fit,
+        fit: &GlmFit,
         signed: Option<&Signed>,
         base: &GlmData<'_>,
-        full: &Fit,
+        full: &GlmFit,
         newton: bool,
         upward: bool,
     ) -> Result<f64, Error> {
@@ -670,7 +668,7 @@ impl Prepared {
         let refit = &self.refit;
         let mut start = warm.clone();
         let z = |b: f64| {
-            let signed = |constrained_fit: &Fit| -> Result<f64, Error> {
+            let signed = |constrained_fit: &GlmFit| -> Result<f64, Error> {
                 let scaled = (constrained_fit.deviance - full.deviance) / dispersion;
                 if scaled < -BETTER_FIT {
                     return Err(Error::NotConverged {
@@ -729,7 +727,7 @@ impl Prepared {
     /// The limit by [`venzon_moolgavkar`] on `base`, from `full`, the fit to
     /// it, over the columns `full` does not alias. `None` where the method
     /// does not converge.
-    fn newton(&self, base: &GlmData<'_>, full: &Fit, scale: f64, upward: bool) -> Option<f64> {
+    fn newton(&self, base: &GlmData<'_>, full: &GlmFit, scale: f64, upward: bool) -> Option<f64> {
         let kept: Vec<usize> = (0..full.coefficients.len())
             .filter(|&j| full.coefficients[j].is_some())
             .collect();
@@ -814,7 +812,7 @@ impl<'a> Constrained<'a> {
 
     /// The fit with the held coefficient at `b`, from `start`, or from the
     /// family's own start without one.
-    fn fit(&self, model: &Glm, b: f64, start: Option<&[f64]>) -> Result<Fit, Error> {
+    fn fit(&self, model: &Glm, b: f64, start: Option<&[f64]>) -> Result<GlmFit, Error> {
         let offset: Vec<f64> = self
             .offset
             .iter()
@@ -828,6 +826,6 @@ impl<'a> Constrained<'a> {
         if let Some(w) = self.data.weights() {
             builder = builder.case_weights(CaseWeights::of_kind(w, self.data.weight_kind())?);
         }
-        model.fit(&builder.build()?)
+        model.fit_inner(&builder.build()?)
     }
 }

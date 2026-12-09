@@ -18,12 +18,12 @@
 //! statistics to Student's t on the residual degrees of freedom, and the
 //! binomial, Poisson and negative binomial families to the standard normal.
 //! The model-based covariance is the fit's own. A robust covariance needs the
-//! data again, so [`Fit::sandwich`] and [`Fit::robust_coefficients`] take them
+//! data again, so [`GlmFit::sandwich`] and [`GlmFit::robust_coefficients`] take them
 //! and check that they are the data of the fit; its table refers to the
 //! normal, as `lmtest::coeftest(fit, vcov = sandwich)` does for a `glm`.
 //!
 //! [`Fitted::glance`](epistat_core::Fitted::glance) has the deviance, residual degrees of freedom and
-//! iterations; [`Fit::glance_with`] adds R's `logLik`, `AIC` and `BIC`, which
+//! iterations; [`GlmFit::glance_with`] adds R's `logLik`, `AIC` and `BIC`, which
 //! need the response again, for the Gaussian, binomial and Poisson families.
 //! The quasi families have no likelihood.
 
@@ -33,7 +33,7 @@ use epistat_stats::dist::{binomial, poisson};
 use epistat_stats::likelihood;
 
 use crate::columns::{column_slices, contiguous_copy, linear_predictor_into, rows};
-use crate::fit::Fit;
+use crate::fit::GlmFit;
 use crate::robust::{SandwichType, sandwich_of_finite};
 use crate::{
     ElasticNetFit, Error, Family, GeeFit, GlmData, Link, MultinomFit, NegBinFit, OrdinalFit,
@@ -56,7 +56,7 @@ pub(crate) const fn effect_scale(family: Family, link: Link) -> EffectScale {
     }
 }
 
-impl Fit {
+impl GlmFit {
     /// The data are those the fit was made from: the same shape, the linear
     /// predictor of the fit's coefficients on the design and the deviance of
     /// its means on the response, each to the bit, which a fit reproduces on
@@ -76,7 +76,7 @@ impl Fit {
         if !rows::same_bits(&terms, &self.linear_predictor) {
             return Err(Error::OtherData);
         }
-        let family = self.model().family;
+        let family = self.family();
         let weights = data.weights();
         rows::each(&mut terms, |i, t| {
             *t = family.deviance(y[i], self.fitted[i], weights.map_or(1.0, |w| w[i]));
@@ -122,7 +122,7 @@ impl Fit {
         kind: SandwichType,
     ) -> Result<epistat_core::Covariance, Error> {
         self.check_data(data)?;
-        sandwich_of_finite(self.model().link, self, data.x(), data.y(), clusters, kind)
+        sandwich_of_finite(self.link(), self, data.x(), data.y(), clusters, kind)
     }
 
     /// The coefficient table with the standard errors of
@@ -167,17 +167,20 @@ impl Fit {
         variance: VarianceKind,
         df: Option<f64>,
     ) -> Result<Coefficients, Error> {
-        let model = self.model();
-        epistat_stats::coefficients(
+        let table = epistat_stats::coefficients(
             self.names(),
             &self.coefficients,
             covariance,
             level,
             variance,
-            effect_scale(model.family, model.link),
+            effect_scale(self.family(), self.link()),
             df,
         )
-        .map_err(Error::Table)
+        .map_err(Error::Table)?;
+        match &self.coding {
+            Some(coding) => Ok(table.with_groups(coding.groups())?),
+            None => Ok(table),
+        }
     }
 
     /// The summary of [`Fitted::glance`](epistat_core::Fitted::glance) with the log likelihood, AIC and BIC
@@ -232,7 +235,7 @@ impl Fit {
             rows::each(&mut terms, |k, t| *t = term(used[k]));
             terms.iter().sum()
         };
-        let (log_likelihood, k) = match self.model().family {
+        let (log_likelihood, k) = match self.family() {
             _ if kind == WeightKind::Sampling => (None, rank),
             Family::Gaussian => {
                 let log_w: f64 = if frequency {
@@ -273,7 +276,7 @@ impl Fit {
 }
 
 /// The coefficient table of a fit, with the model-based covariance of
-/// [`Fit::covariance`]; see the [module](self).
+/// [`GlmFit::covariance`]; see the [module](self).
 ///
 /// ```
 /// use epistat_core::{Level, Tidy, VarianceKind};
@@ -292,33 +295,44 @@ impl Fit {
 /// assert!(fit.glance().converged);
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
-impl Tidy for Fit {
+impl Tidy for GlmFit {
     /// # Errors
     ///
-    /// [`Error::Unsupported`] for [`VarianceKind::Robust`], which needs the
-    /// data ([`Fit::robust_coefficients`]), and for a model-based table under
-    /// sampling weights; [`Error::Table`] when the table cannot be formed.
+    /// [`Error::Unsupported`] for [`VarianceKind::Robust`] on a fit without
+    /// a robust covariance, one fitted by
+    /// [`fit_data`](crate::Glm::fit_data) whose sandwich needs the data
+    /// again ([`GlmFit::robust_coefficients`]), and for a model-based table
+    /// under sampling weights; [`Error::Table`] when the table cannot be
+    /// formed.
     fn coefficients(&self, level: Level, variance: VarianceKind) -> Result<Coefficients, Error> {
         match variance {
             VarianceKind::ModelBased if self.weight_kind() == WeightKind::Sampling => {
                 Err(Error::Unsupported {
-                    what: "model-based standard errors under sampling weights; use Fit::robust_coefficients",
+                    what: "model-based standard errors under sampling weights",
                 })
             }
             VarianceKind::ModelBased => {
-                let df = (!self.model().family.fixed_dispersion() && self.residual_df > 0)
+                let df = (!self.family().fixed_dispersion() && self.residual_df > 0)
                     .then_some(self.residual_df as f64);
                 self.table(self.covariance.clone(), level, variance, df)
             }
+            VarianceKind::Robust => match &self.robust {
+                Some(robust) => self.table(robust.clone(), level, variance, None),
+                None => Err(Error::Unsupported {
+                    what: "a robust table without the data; use GlmFit::robust_coefficients",
+                }),
+            },
             _ => Err(Error::Unsupported {
-                what: "a robust table without the data; use Fit::robust_coefficients",
+                what: "a replicate covariance, which a GLM fit does not have",
             }),
         }
     }
 
-    /// Model-based, as `summary.glm`; robust under sampling weights.
+    /// Robust where the specification has a cluster role or sampling
+    /// weights, clustered where there are clusters; otherwise model-based,
+    /// as `summary.glm`.
     fn default_variance(&self) -> VarianceKind {
-        if self.weight_kind() == WeightKind::Sampling {
+        if self.robust.is_some() || self.weight_kind() == WeightKind::Sampling {
             VarianceKind::Robust
         } else {
             VarianceKind::ModelBased
@@ -326,11 +340,11 @@ impl Tidy for Fit {
     }
 
     fn level(&self) -> Level {
-        Level::P95
+        *self.spec().get_level()
     }
 }
 
-impl epistat_core::Fitted for Fit {
+impl epistat_core::Fitted for GlmFit {
     type Error = Error;
 
     fn diagnostics(&self) -> &epistat_core::Diagnostics {
@@ -348,9 +362,9 @@ impl epistat_core::Fitted for Fit {
     }
 }
 
-impl core::fmt::Display for Fit {
+impl core::fmt::Display for GlmFit {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        crate::fitted::display(self, "Fit", f)
+        crate::fitted::display(self, "Generalised linear model", f)
     }
 }
 
@@ -442,7 +456,7 @@ impl core::fmt::Display for GeeFit {
 }
 
 /// The coefficients of the negative binomial fit's `β`, those of its final
-/// [`Fit`] with `θ` held, as `summary(glm.nb)`; AIC counts `θ` as
+/// [`GlmFit`] with `θ` held, as `summary(glm.nb)`; AIC counts `θ` as
 /// `glm.nb` does.
 impl Tidy for NegBinFit {
     fn coefficients(&self, level: Level, variance: VarianceKind) -> Result<Coefficients, Error> {

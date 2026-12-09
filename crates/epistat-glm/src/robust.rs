@@ -40,7 +40,7 @@
 //!
 //! # Scores and bread
 //!
-//! [`Fit::scores`] and [`Fit::bread`] hand out the two pieces as
+//! [`GlmFit::scores`] and [`GlmFit::bread`] hand out the two pieces as
 //! `sandwich::estfun` and `sandwich::bread` give them for a `glm`, so that a
 //! caller can stack the influence functions of several fits or form its own
 //! meat. With `N` the rank and the residual degrees of freedom together (the
@@ -56,13 +56,13 @@
 //! over the columns that are not aliased. `φ_s` cancels in `B M B / N²` with
 //! `M = Σ ψ_i ψ_i'`, which is the `Unadjusted` sandwich, and `B ψ_i / N =
 //! A^-1 r_i x_i` is the influence function of the coefficients on their own
-//! scale, whose sum of outer products is the same sandwich. [`Fit::influence_functions`]
+//! scale, whose sum of outer products is the same sandwich. [`GlmFit::influence_functions`]
 //! gives it, formed from `ψ_i` and `B` as written, the `sandwich` product
 //! `estfun(fit) %*% bread(fit) / N`.
 //!
 //! # Influence on the per-unit scale
 //!
-//! [`Fit::coefficient_influence`] gives the same values on the scale of
+//! [`GlmFit::coefficient_influence`] gives the same values on the scale of
 //! [`epistat_inference::influence`], `β̂ - β ≈ Σ_i φ_i / n` over the `n` rows
 //! of the data, as an [`Influence`] keyed by row:
 //!
@@ -73,7 +73,7 @@
 //! With no row of weight 0 and no frequency weights `N = n`, and `φ_i` is
 //! R's `estfun(fit) %*% bread(fit)` itself. Its rule is
 //! [`ClusterRule::SmallSample`], so that [`Influence::variance`] with
-//! clusters is the `ClusterCount` sandwich of [`Fit::sandwich`], and
+//! clusters is the `ClusterCount` sandwich of [`GlmFit::sandwich`], and
 //! without them the `N / (N - 1)` form; under
 //! [`ClusterRule::NoSmallSample`] it is the `Unadjusted` sandwich. The
 //! variance centres the values, whose mean is zero at the maximum, so the
@@ -120,7 +120,7 @@ use epistat_linalg::{Mat, MatMut, MatRef};
 use crate::columns::{column_slices, contiguous_copy, rows};
 use crate::diagnostics::leverages_of;
 use crate::fit::covariance;
-use crate::{Error, Family, Glm, GlmData, Link, fit::Fit};
+use crate::{Error, Family, Glm, GlmData, Link, fit::GlmFit};
 
 /// The small-sample form of the sandwich, named by what is computed.
 ///
@@ -192,7 +192,7 @@ pub(crate) fn place(
 
 /// The inverse of `X'WX` over the columns that are not aliased, from the
 /// covariance of a fit and its dispersion.
-pub(crate) fn bread(fit: &Fit, columns: &[usize]) -> Result<Mat<f64>, Error> {
+pub(crate) fn bread(fit: &GlmFit, columns: &[usize]) -> Result<Mat<f64>, Error> {
     let dispersion = fit
         .dispersion
         .filter(|&d| d > 0.0)
@@ -205,7 +205,7 @@ pub(crate) fn bread(fit: &Fit, columns: &[usize]) -> Result<Mat<f64>, Error> {
 }
 
 /// The columns that are not aliased.
-pub(crate) fn kept_columns(fit: &Fit) -> Vec<usize> {
+pub(crate) fn kept_columns(fit: &GlmFit) -> Vec<usize> {
     (0..fit.coefficients.len())
         .filter(|&j| fit.coefficients[j].is_some())
         .collect()
@@ -213,7 +213,7 @@ pub(crate) fn kept_columns(fit: &Fit) -> Vec<usize> {
 
 /// The score factor `r_i = W_i e_i` of every row, 0 where the working weight
 /// is not positive.
-fn row_scores(link: Link, fit: &Fit, y: &[f64]) -> Vec<f64> {
+fn row_scores(link: Link, fit: &GlmFit, y: &[f64]) -> Vec<f64> {
     let mut out = vec![0.0; y.len()];
     rows::each(&mut out, |i, r| {
         let w = fit.working_weights[i];
@@ -243,7 +243,7 @@ fn meat_of(
 /// The sandwich of `fit` under `link`, from the design `x` and response `y`.
 pub(crate) fn sandwich_of(
     link: Link,
-    fit: &Fit,
+    fit: &GlmFit,
     x: MatRef<'_, f64>,
     y: &[f64],
     clusters: Option<&Clusters>,
@@ -267,7 +267,7 @@ pub(crate) fn sandwich_of(
 /// when it is column-major and no column is aliased.
 pub(crate) fn sandwich_of_finite(
     link: Link,
-    fit: &Fit,
+    fit: &GlmFit,
     x: MatRef<'_, f64>,
     y: &[f64],
     clusters: Option<&Clusters>,
@@ -298,7 +298,7 @@ pub(crate) fn sandwich_of_finite(
     place(&v, factor, &columns, p)
 }
 
-impl Fit {
+impl GlmFit {
     /// The fit with its data, checked once to be the data of the fit, for
     /// [`scores`](CheckedFit::scores), [`bread`](CheckedFit::bread) and
     /// [`influence_functions`](CheckedFit::influence_functions) of the same
@@ -324,7 +324,7 @@ impl Fit {
     /// of the fit.
     pub fn checked<'a>(&'a self, data: &GlmData<'a>) -> Result<CheckedFit<'a>, Error> {
         self.check_data(data)?;
-        let r = row_scores(self.model().link, self, data.y());
+        let r = row_scores(self.link(), self, data.y());
         let scale = self.score_scale(&r);
         Ok(CheckedFit {
             fit: self,
@@ -447,7 +447,7 @@ impl Fit {
     /// `φ_s`: 1 for a family whose dispersion is fixed, `Σ r_i² / Σ W_i`
     /// otherwise, `None` where that is not positive and finite.
     fn score_scale(&self, r: &[f64]) -> Option<f64> {
-        if self.model().family.fixed_dispersion() {
+        if self.family().fixed_dispersion() {
             return Some(1.0);
         }
         let squares: f64 = r.iter().map(|v| v * v).sum();
@@ -457,12 +457,12 @@ impl Fit {
     }
 }
 
-/// A fit and its data, checked by [`Fit::checked`] to be the data of the fit,
+/// A fit and its data, checked by [`GlmFit::checked`] to be the data of the fit,
 /// with the row scores `r_i` and `φ_s` of the
 /// [module](crate::robust#scores-and-bread) formed once.
 #[derive(Clone, Debug)]
 pub struct CheckedFit<'a> {
-    fit: &'a Fit,
+    fit: &'a GlmFit,
     x: MatRef<'a, f64>,
     r: Vec<f64>,
     scale: Option<f64>,
@@ -470,7 +470,7 @@ pub struct CheckedFit<'a> {
 }
 
 impl CheckedFit<'_> {
-    /// The scores of [`Fit::scores`].
+    /// The scores of [`GlmFit::scores`].
     ///
     /// # Errors
     ///
@@ -484,7 +484,7 @@ impl CheckedFit<'_> {
         })?)
     }
 
-    /// The bread of [`Fit::bread`].
+    /// The bread of [`GlmFit::bread`].
     ///
     /// # Errors
     ///
@@ -501,7 +501,7 @@ impl CheckedFit<'_> {
         )?)
     }
 
-    /// The influence functions of [`Fit::influence_functions`].
+    /// The influence functions of [`GlmFit::influence_functions`].
     ///
     /// # Errors
     ///
@@ -513,7 +513,7 @@ impl CheckedFit<'_> {
         Ok(Matrix::new(n, k, values)?)
     }
 
-    /// The influence functions of [`Fit::influence_functions`] written into
+    /// The influence functions of [`GlmFit::influence_functions`] written into
     /// `out`, `n x k` and of any layout, such as columns of a larger matrix.
     ///
     /// # Errors
@@ -547,11 +547,11 @@ impl CheckedFit<'_> {
         Ok(())
     }
 
-    /// The influence function of [`Fit::coefficient_influence`].
+    /// The influence function of [`GlmFit::coefficient_influence`].
     ///
     /// # Errors
     ///
-    /// As [`Fit::coefficient_influence`].
+    /// As [`GlmFit::coefficient_influence`].
     pub fn coefficient_influence(&self) -> Result<Influence, Error> {
         let (n, k) = (self.x.nrows(), self.columns.len());
         let rows =
@@ -597,7 +597,7 @@ pub enum RiskScale {
 pub struct RiskFit {
     /// The fit. Its own covariance is the model-based one, which is not valid
     /// for a binary outcome under the Poisson family.
-    pub fit: Fit,
+    pub fit: GlmFit,
     /// The sandwich covariance, `p x p`.
     pub robust_covariance: Covariance,
     /// The number of rows with a fitted value above 1.
@@ -617,7 +617,7 @@ pub struct RiskFit {
 /// # Errors
 ///
 /// [`Error::Response`] for a response outside `[0, 1]`, and the errors of
-/// [`Glm::fit`] and [`Fit::sandwich`](crate::Fit::sandwich).
+/// [`Glm::fit`] and [`GlmFit::sandwich`](crate::GlmFit::sandwich).
 pub fn risk_regression(
     scale: RiskScale,
     data: &GlmData<'_>,
@@ -636,25 +636,25 @@ pub fn risk_regression(
     let (model, fit) = match scale {
         RiskScale::Ratio => {
             let model = Glm::new(Family::Poisson, Link::Log);
-            let fit = model.fit(&data)?;
+            let fit = model.fit_inner(&data)?;
             (model, fit)
         }
         RiskScale::Difference => {
             let model = Glm::new(Family::Binomial, Link::Identity);
-            match model.fit(&data) {
+            match model.fit_inner(&data) {
                 Ok(fit) => (model, fit),
                 Err(Error::NoValidStart | Error::StepHalving) => {
-                    let ols = Glm::new(Family::Gaussian, Link::Identity).fit(&data)?;
+                    let ols = Glm::new(Family::Gaussian, Link::Identity).fit_inner(&data)?;
                     let start: Vec<f64> =
                         ols.coefficients.iter().map(|c| c.unwrap_or(0.0)).collect();
-                    let fit = model.fit(&data.with_start(Some(&start))?)?;
+                    let fit = model.fit_inner(&data.with_start(Some(&start))?)?;
                     (model, fit)
                 }
                 Err(error) => return Err(error),
             }
         }
     };
-    let robust_covariance = sandwich_of(model.link, &fit, x, y, clusters, kind)?;
+    let robust_covariance = sandwich_of(*model.get_link(), &fit, x, y, clusters, kind)?;
     let n_fitted_above_one = fit.fitted.iter().filter(|&&m| m > 1.0).count();
     let max_fitted = fit.fitted.iter().copied().fold(f64::NEG_INFINITY, f64::max);
     Ok(RiskFit {

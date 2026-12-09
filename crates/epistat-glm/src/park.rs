@@ -179,11 +179,7 @@ pub fn modified_park_test_from(
         })
         .collect();
     let prior: Option<Vec<f64>> = weights.map(|w| rows.iter().map(|&i| w[i]).collect());
-    let model = Glm {
-        family: Family::Gamma,
-        link: Link::Log,
-        ..controls
-    };
+    let model = controls.clone().family(Family::Gamma).link(Link::Log);
     let coefficients = match start {
         ParkStart::Response => None,
         ParkStart::Intercept => {
@@ -201,7 +197,7 @@ pub fn modified_park_test_from(
         None,
         coefficients.as_ref().map(<[f64; 2]>::as_slice),
     )?;
-    let fit = model.fit(&data)?;
+    let fit = model.fit_inner(&data)?;
     let (Some(intercept), Some(power), Some(Some(se))) = (
         fit.coefficients[0],
         fit.coefficients[1],

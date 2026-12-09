@@ -106,7 +106,7 @@ use epistat_stats::logistic::{expit, log_expit};
 
 use crate::diagnostics::leverages_of;
 use crate::maximise::{step_taken, sum_rounding, within_rounding};
-use crate::{Error, Family, Glm, GlmData, Link};
+use crate::{Error, Family, Glm, GlmData, Link, StepHalving};
 
 /// The settings of Firth's penalised logistic regression.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -760,13 +760,13 @@ fn maximum_likelihood(
         .offset(offset)
         .start(start)
         .build()?;
-    let model = Glm {
-        tolerance,
-        max_iterations: 100,
-        halve_rising_deviance: true,
-        ..Glm::new(Family::Binomial, Link::Logit)
-    };
-    let fit = model.fit(&data)?.require_converged()?;
+    let model = Glm::new(Family::Binomial, Link::Logit)
+        .tolerance(tolerance)
+        .max_iterations(100_usize)
+        .step_halving(StepHalving::Rising);
+    let fit = model
+        .policy(epistat_core::FitPolicy::strict().accept_separation())
+        .fit_data(&data)?;
     fit.coefficients
         .iter()
         .map(|c| c.ok_or(Error::Singular))

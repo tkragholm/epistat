@@ -47,7 +47,7 @@ use epistat_linalg::MatRef;
 use epistat_stats::dist::{normal, t};
 
 use crate::columns::{column_slices, contiguous_copy, rows};
-use crate::{Error, Fit};
+use crate::{Error, GlmFit};
 
 /// The predictions of a fit on new rows, one value per row; see the
 /// [module](self).
@@ -67,7 +67,7 @@ pub struct Predictions {
     pub interval: Vec<Option<Interval>>,
 }
 
-impl Fit {
+impl GlmFit {
     /// The predictions of the fit on the rows of `x`, with the offset
     /// `offset` (0 when `None`), their standard errors from the fit's
     /// covariance and intervals at `level`; see the [module](crate::prediction).
@@ -99,14 +99,14 @@ impl Fit {
         offset: Option<&[f64]>,
         level: Level,
     ) -> Result<Predictions, Error> {
-        let family = self.model().family;
+        let family = self.family();
         let df =
             (!family.fixed_dispersion() && self.residual_df > 0).then_some(self.residual_df as f64);
         self.predict_with(x, offset, &self.covariance, level, df)
     }
 
     /// [`predictions`](Self::predictions) with the standard errors from
-    /// `covariance`, such as a sandwich of [`Fit::sandwich`], and intervals
+    /// `covariance`, such as a sandwich of [`GlmFit::sandwich`], and intervals
     /// from the standard normal.
     ///
     /// # Errors
@@ -138,9 +138,9 @@ impl Fit {
         level: Level,
         df: Option<f64>,
     ) -> Result<Predictions, Error> {
-        let model = self.model();
-        let link = model.link;
-        let eta = model.linear_predictor(self, x, offset)?;
+        let model = self.spec();
+        let link = *model.get_link();
+        let eta = self.linear_predictor_at(x, offset)?;
         let q = match df {
             Some(df) => t::quantile(level.upper_probability(), df),
             None => normal::quantile(level.upper_probability()),

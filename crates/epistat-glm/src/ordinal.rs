@@ -1011,9 +1011,9 @@ pub fn brant(data: &OrdinalData<'_>) -> Result<BrantTest, Error> {
     }
     let k1 = classes - 1;
     let z = Mat::from_fn(n, p + 1, |i, j| if j == 0 { 1.0 } else { x[(i, j - 1)] });
-    let mut model = Glm::new(Family::Binomial, Link::Logit);
-    model.tolerance = 1e-12;
-    model.max_iterations = 100;
+    let model = Glm::new(Family::Binomial, Link::Logit)
+        .tolerance(1e-12)
+        .max_iterations(100_usize);
     let mut pis = Vec::with_capacity(k1);
     let mut slopes = vec![0.0; k1 * p];
     let mut inverses = Vec::with_capacity(k1);
@@ -1022,7 +1022,7 @@ pub fn brant(data: &OrdinalData<'_>) -> Result<BrantTest, Error> {
             .iter()
             .map(|&c| f64::from(u8::from(c as usize > k)))
             .collect();
-        let fit = model.fit(&GlmData::from_parts(
+        let fit = model.fit_inner(&GlmData::from_parts(
             z.as_ref(),
             &response,
             Some(w),

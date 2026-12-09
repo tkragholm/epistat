@@ -119,7 +119,7 @@ use rayon::prelude::*;
 use crate::columns::{column_slices, contiguous_copy};
 use crate::maximise::{Derivatives, newton, sum_rounding};
 use crate::negbin::{ln_gamma_difference, psi_difference, trigamma_difference};
-use crate::{Error, Family, Fit, Glm, GlmData, Link};
+use crate::{Error, Family, Glm, GlmData, GlmFit, Link};
 
 /// The distribution of the counts.
 #[non_exhaustive]
@@ -750,7 +750,7 @@ fn refuse_separation(zero: &GlmData<'_>) -> Result<(), Error> {
 }
 
 /// Every coefficient of `fit`, or [`Error::Aliased`] at the first aliased one.
-fn full(fit: &Fit) -> Result<Vec<f64>, Error> {
+fn full(fit: &GlmFit) -> Result<Vec<f64>, Error> {
     fit.coefficients
         .iter()
         .enumerate()
@@ -796,12 +796,10 @@ impl Hurdle {
         // errors by about 1e-5; at 1e-12 it is within 1e-5 standard errors,
         // and the logit, fitted by Newton's method, reaches it in a few more
         // steps.
-        let logit = Glm {
-            tolerance: 1e-12,
-            max_iterations: 100,
-            ..Glm::new(Family::Binomial, Link::Logit)
-        }
-        .fit(&zero_data)?;
+        let logit = Glm::new(Family::Binomial, Link::Logit)
+            .tolerance(1e-12)
+            .max_iterations(100_usize)
+            .fit_inner(&zero_data)?;
         let gamma = full(&logit)?;
         let positive_weights: Vec<f64> = (0..n)
             .map(|i| {
@@ -814,7 +812,7 @@ impl Hurdle {
             .collect();
         let start_data =
             GlmData::from_parts(count.x(), y, Some(&positive_weights), count.offset(), None)?;
-        let poisson = Glm::new(Family::Poisson, Link::Log).fit(&start_data)?;
+        let poisson = Glm::new(Family::Poisson, Link::Log).fit_inner(&start_data)?;
         let mut start = full(&poisson)?;
         let negbin = self.dist == CountDist::NegBin;
         if negbin {
@@ -910,8 +908,8 @@ impl ZeroInfl {
         let is_zero: Vec<f64> = y.iter().map(|&v| f64::from(u8::from(v == 0.0))).collect();
         let zero_data = GlmData::from_parts(zero.x(), &is_zero, weights, zero.offset(), None)?;
         refuse_separation(&zero_data)?;
-        let logit = Glm::new(Family::Binomial, Link::Logit).fit(&zero_data)?;
-        let poisson = Glm::new(Family::Poisson, Link::Log).fit(&GlmData::from_parts(
+        let logit = Glm::new(Family::Binomial, Link::Logit).fit_inner(&zero_data)?;
+        let poisson = Glm::new(Family::Poisson, Link::Log).fit_inner(&GlmData::from_parts(
             count.x(),
             y,
             weights,

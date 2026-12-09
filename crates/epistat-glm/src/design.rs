@@ -1,6 +1,6 @@
 //! A design matrix built from named columns, factors and their interactions,
 //! with the column names and term labels of R's `model.matrix`, so that
-//! [`Fit::drop1`](crate::Fit::drop1), [`Fit::add1`](crate::Fit::add1) and
+//! [`GlmFit::drop1`](crate::GlmFit::drop1), [`GlmFit::add1`](crate::GlmFit::add1) and
 //! [`stepwise`](crate::stepwise) treat a factor as one term.
 //!
 //! # Coding

@@ -25,7 +25,7 @@
 //!
 //! # Add1
 //!
-//! [`Fit::add1`] refits the model with each term of a larger design that it
+//! [`GlmFit::add1`] refits the model with each term of a larger design that it
 //! lacks, starting from the fit's coefficients with 0 for the new columns.
 //! With `D_0`, `p_0`, `φ_0` the deviance, rank and dispersion of the fit,
 //! `n_0` its residual degrees of freedom, and `D_j`, `p_j` those with term
@@ -50,10 +50,10 @@
 //! C = AIC + (k - 2) p
 //! ```
 //!
-//! with the AIC of [`Fit::glance_with`], `p` the rank and `k` 2 for the AIC
+//! with the AIC of [`GlmFit::glance_with`], `p` the rank and `k` 2 for the AIC
 //! or `ln n` for the BIC, `n` the rows of positive weight or the sum of
-//! frequency weights. Each step forms the table of [`Fit::drop1`] for the
-//! terms that may be dropped and, going forward, of [`Fit::add1`] for those
+//! frequency weights. Each step forms the table of [`GlmFit::drop1`] for the
+//! terms that may be dropped and, going forward, of [`GlmFit::add1`] for those
 //! that may be added, each row with the criterion of its refit, `AIC_j`
 //! above with penalty `k`. A term that removes no parameter, being aliased,
 //! is dropped first without a comparison. Otherwise the row of the smallest
@@ -75,7 +75,7 @@
 //! # Elimination by p-value
 //!
 //! [`eliminate`] drops, while one exceeds [`Elimination::alpha`], the term
-//! whose deletion has the largest p-value in the table of [`Fit::drop1`],
+//! whose deletion has the largest p-value in the table of [`GlmFit::drop1`],
 //! the first of equal p-values, among the terms that may be dropped. A term
 //! that removes no parameter is dropped first. R has no function for this;
 //! it is the loop of `drop1` calls an analyst writes.
@@ -97,7 +97,7 @@ use epistat_stats::dist::{chi_square, f};
 use crate::nested::{
     Deletion, Kept, NestedTest, Preference, factors_of, glm_wave, intercept_term, term_order,
 };
-use crate::{Error, Fit, Glm, GlmData};
+use crate::{Error, Glm, GlmData, GlmFit};
 
 /// The direction of [`step`].
 #[non_exhaustive]
@@ -216,7 +216,7 @@ pub struct Addition {
     pub test: Test,
 }
 
-/// The single-term additions of [`Fit::add1`].
+/// The single-term additions of [`GlmFit::add1`].
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct Add1 {
@@ -271,7 +271,7 @@ pub struct Selection {
     pub columns: Vec<usize>,
     /// The fit of the selected model, on the columns `columns` with their
     /// names.
-    pub fit: Fit,
+    pub fit: GlmFit,
     /// The models visited, the start first.
     pub path: Vec<StepRecord>,
 }
@@ -299,13 +299,13 @@ struct Space<'d, 'a> {
 /// A model of a [`Space`]: its terms and its fit.
 struct Model {
     included: Vec<bool>,
-    fit: Fit,
+    fit: GlmFit,
 }
 
 impl Model {
     /// The model of `fit`, the refit of this model with term `t` included or
     /// left out.
-    fn with(&self, t: usize, include: bool, fit: Fit) -> Self {
+    fn with(&self, t: usize, include: bool, fit: GlmFit) -> Self {
         let mut included = self.included.clone();
         included[t] = include;
         Self { included, fit }
@@ -392,12 +392,14 @@ impl<'d, 'a> Space<'d, 'a> {
     /// The fit by `glm` of the model of `included` terms, from `start`, one
     /// coefficient per column of the data, when given. The model's design
     /// is a copy of its columns, dropped after the fit.
-    fn fit(&self, glm: &Glm, included: &[bool], start: Option<&[f64]>) -> Result<Fit, Error> {
+    fn fit(&self, glm: &Glm, included: &[bool], start: Option<&[f64]>) -> Result<GlmFit, Error> {
         let keep = self.keep(included);
         let x = select_columns(self.data.x(), &keep);
         let start: Option<Vec<f64>> =
             start.map(|s| (0..keep.len()).filter(|&j| keep[j]).map(|j| s[j]).collect());
-        self.with_view(&keep, x.as_ref(), start.as_deref(), |data| glm.fit(data))
+        self.with_view(&keep, x.as_ref(), start.as_deref(), |data| {
+            glm.fit_inner(data)
+        })
     }
 
     /// `run` on the view of the columns `keep` of the data, as `x`, with
@@ -426,14 +428,14 @@ impl<'d, 'a> Space<'d, 'a> {
     /// The AIC of `fit`, a fit of a model of the space. It reads the
     /// response, the weights and the fitted means, which the view of any
     /// model shares with the data, and not the design.
-    fn aic(&self, fit: &Fit) -> Option<f64> {
+    fn aic(&self, fit: &GlmFit) -> Option<f64> {
         fit.glance_with_unchecked(self.data).aic
     }
 
     /// The coefficients of `fit`, of the model of `included` terms, spread
     /// over the columns of the data, 0 for a column it lacks or that is
     /// aliased.
-    fn spread(&self, included: &[bool], fit: &Fit) -> Vec<f64> {
+    fn spread(&self, included: &[bool], fit: &GlmFit) -> Vec<f64> {
         let keep = self.keep(included);
         let mut out = vec![0.0; keep.len()];
         let mut k = 0;
@@ -463,19 +465,19 @@ impl<'d, 'a> Space<'d, 'a> {
 fn additions(
     space: &Space<'_, '_>,
     included: &[bool],
-    fit: &Fit,
+    fit: &GlmFit,
     candidates: &[usize],
     test: NestedTest,
     k: f64,
     prefer: impl Fn(usize, &Addition) -> Option<Preference> + Sync,
 ) -> Result<(Add1, Kept), Error> {
-    let glm = *fit.model();
+    let glm = fit.spec().clone();
     if space.data.weight_kind() == WeightKind::Sampling {
         return Err(Error::Unsupported {
             what: "add1 under sampling weights",
         });
     }
-    if test == NestedTest::F && glm.family.fixed_dispersion() {
+    if test == NestedTest::F && glm.get_family().fixed_dispersion() {
         return Err(Error::Unsupported {
             what: "an F test for a family whose dispersion is fixed",
         });
@@ -490,7 +492,7 @@ fn additions(
     let residual_df = fit.residual_df as f64;
     let aic = space.aic(fit).map(|a| a + (k - 2.0) * rank);
     let start = space.spread(included, fit);
-    let evaluate = |c: usize| -> Result<(Addition, Fit), Error> {
+    let evaluate = |c: usize| -> Result<(Addition, GlmFit), Error> {
         let t = candidates[c];
         let mut with = included.to_vec();
         with[t] = true;
@@ -578,7 +580,7 @@ fn step_preference(c: usize, df: f64, aic: Option<f64>) -> Option<Preference> {
     })
 }
 
-impl Fit {
+impl GlmFit {
     /// The fit with each term of `upper` that it lacks added in turn, with
     /// the test of each, as R's `add1(fit, scope, test = ...)`; see the
     /// [module](crate::stepwise#add1).
@@ -614,7 +616,7 @@ impl Fit {
     /// [`Error::Input`] and [`Error::OtherData`] when `data` are not the data
     /// of the fit or `upper` not of the same rows; [`Error::Invalid`] when a
     /// term of the fit is not in `upper` with the same columns in the same
-    /// order; and those of [`Fit::drop1`].
+    /// order; and those of [`GlmFit::drop1`].
     pub fn add1(
         &self,
         data: &GlmData<'_>,
@@ -925,7 +927,7 @@ pub fn step(glm: &Glm, data: &GlmData<'_>, options: &Step<'_>) -> Result<Selecti
 /// # Errors
 ///
 /// [`Error::Input`] for an `alpha` outside `(0, 1)`, and those of [`step`]
-/// and [`Fit::drop1`].
+/// and [`GlmFit::drop1`].
 pub fn eliminate(
     glm: &Glm,
     data: &GlmData<'_>,

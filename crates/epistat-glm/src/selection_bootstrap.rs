@@ -52,7 +52,7 @@ use rayon::prelude::*;
 
 use crate::nested::term_order;
 use crate::stepwise::Selection;
-use crate::{Error, Fit, GlmData};
+use crate::{Error, GlmData, GlmFit};
 
 /// What a selection procedure hands back: the terms it selected and the fit
 /// of the selected model.
@@ -63,13 +63,13 @@ pub struct Selected {
     pub terms: Vec<String>,
     /// The fit of the selected model, whose column names name the
     /// coefficients.
-    pub fit: Fit,
+    pub fit: GlmFit,
 }
 
 impl Selected {
     /// The terms `terms` and the fit `fit` of a procedure of the caller's.
     #[must_use]
-    pub const fn new(terms: Vec<String>, fit: Fit) -> Self {
+    pub const fn new(terms: Vec<String>, fit: GlmFit) -> Self {
         Self { terms, fit }
     }
 }

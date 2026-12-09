@@ -4,13 +4,13 @@
 //!
 //! Each takes the fit's own data again, since a fit keeps its means and
 //! linear predictor but not the response or the weights, and checks that
-//! they are the data the fit was made from, as [`Fit::sandwich`] does.
+//! they are the data the fit was made from, as [`GlmFit::sandwich`] does.
 //!
 //! # Residuals
 //!
 //! For row `i` with response `y`, prior weight `w`, mean `μ`, linear
 //! predictor `η`, variance function `V` and unit deviance `d`
-//! ([`Fit::residuals`]):
+//! ([`GlmFit::residuals`]):
 //!
 //! ```text
 //! response    y - μ
@@ -47,7 +47,7 @@
 //! over the columns that are not aliased, with `W` the working weights the
 //! fit reports and `(X'WX)^-1` its covariance divided by its dispersion. The
 //! same function gives the leverages of the HC3 sandwich of
-//! [`Fit::sandwich`], so the two agree to the bit. R forms them from the QR
+//! [`GlmFit::sandwich`], so the two agree to the bit. R forms them from the QR
 //! decomposition of `sqrt(W) X` and agrees to about `κ(X'WX) 1e-16`. As R, a
 //! leverage above `1 - 10 ε` is taken as 1. A row of prior weight 0 has no
 //! leverage, `None`, where R leaves the row out.
@@ -56,7 +56,7 @@
 //!
 //! With `φ` the dispersion of the fit (1 for the binomial, Poisson and
 //! negative binomial families, the Pearson estimate otherwise), `p` the rank
-//! and `r_P`, `r_D` the Pearson and deviance residuals ([`Fit::influence`]):
+//! and `r_P`, `r_D` the Pearson and deviance residuals ([`GlmFit::influence`]):
 //!
 //! ```text
 //! standardised      r / sqrt(φ (1 - h))                    r = r_P or r_D
@@ -83,14 +83,14 @@
 //! # Goodness of fit
 //!
 //! The Pearson statistic is `X² = Σ w (y - μ)² / V(μ) = Σ r_P²` over the
-//! rows of positive weight, at the final means ([`Fit::pearson_chi_square`],
+//! rows of positive weight, at the final means ([`GlmFit::pearson_chi_square`],
 //! and [`pearson_statistic`] for any model with Pearson residuals). The
 //! residual degrees of freedom are the rows of positive weight less the
 //! rank, or the sum of the weights less the rank under frequency weights
 //! ([`residual_df`]). It differs from the
 //! fit's dispersion times its residual degrees of freedom, which uses the
 //! working weights of the last iteration, by the last step of the
-//! iteration. [`Fit::goodness_of_fit`] refers `X²` or the deviance to the
+//! iteration. [`GlmFit::goodness_of_fit`] refers `X²` or the deviance to the
 //! chi-square on the residual degrees of freedom, for a family whose
 //! dispersion is fixed at 1; the approximation needs fitted means that are
 //! not small \[2\].
@@ -114,9 +114,9 @@ use epistat_stats::sum::lanes;
 
 use crate::columns::{column_slices, contiguous_copy, rows};
 use crate::robust::{bread, kept_columns};
-use crate::{Error, Family, Fit, GlmData};
+use crate::{Error, Family, GlmData, GlmFit};
 
-/// A kind of residual of [`Fit::residuals`]; see the
+/// A kind of residual of [`GlmFit::residuals`]; see the
 /// [module](self#residuals) for the formulas.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -135,13 +135,13 @@ pub enum Residual {
     Anscombe,
 }
 
-/// The statistic of [`Fit::goodness_of_fit`].
+/// The statistic of [`GlmFit::goodness_of_fit`].
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GoodnessOfFit {
     /// The residual deviance.
     Deviance,
-    /// The Pearson statistic of [`Fit::pearson_chi_square`].
+    /// The Pearson statistic of [`GlmFit::pearson_chi_square`].
     Pearson,
 }
 
@@ -317,7 +317,7 @@ fn anscombe_power(y: f64, mu: f64, w: f64, power: f64) -> f64 {
     w.sqrt() * (transform(y) - transform(mu)) / mu.powf(power / 6.0)
 }
 
-impl Fit {
+impl GlmFit {
     /// The residuals of every row of `data`, the data of the fit, of the
     /// `kind` asked for, as R's `residuals(fit, type = ...)`; see the
     /// [module](crate::diagnostics#residuals).
@@ -347,7 +347,7 @@ impl Fit {
 
     /// [`residuals`](Self::residuals) of data already checked.
     fn residuals_of(&self, data: &GlmData<'_>, kind: Residual) -> Result<Vec<f64>, Error> {
-        let (family, link) = (self.model().family, self.model().link);
+        let (family, link) = (self.family(), self.link());
         if kind == Residual::Anscombe && matches!(family, Family::NegativeBinomial { .. }) {
             return Err(Error::Unsupported {
                 what: "Anscombe residuals of the negative binomial family",
@@ -452,7 +452,7 @@ impl Fit {
             .filter(|&d| d > 0.0)
             .ok_or(Error::Undefined("a positive dispersion"))?;
         let y = data.y();
-        let link = self.model().link;
+        let link = self.link();
         let n = y.len();
         // The working residuals scaled by the root working weights, whose
         // squares add to the dispersion's numerator.
@@ -469,7 +469,7 @@ impl Fit {
         let used = self.n_used() as f64;
         let rank = self.rank as f64;
         let deleted_df = used - rank - 1.0;
-        let estimated = !self.model().family.fixed_dispersion();
+        let estimated = !self.family().fixed_dispersion();
         let mut out = Influence {
             leverage,
             standardised_pearson: vec![None; n],
@@ -518,7 +518,7 @@ impl Fit {
     /// of the fit.
     pub fn pearson_chi_square(&self, data: &GlmData<'_>) -> Result<f64, Error> {
         self.check_data(data)?;
-        let (y, family) = (data.y(), self.model().family);
+        let (y, family) = (data.y(), self.family());
         Ok(pearson_statistic(y.len(), data.weights(), |i| {
             (y[i] - self.fitted[i]) / family.variance(self.fitted[i]).sqrt()
         }))
@@ -554,7 +554,7 @@ impl Fit {
         data: &GlmData<'_>,
         statistic: GoodnessOfFit,
     ) -> Result<Test, Error> {
-        if !self.model().family.fixed_dispersion() {
+        if !self.family().fixed_dispersion() {
             return Err(Error::Unsupported {
                 what: "a goodness-of-fit test for a family whose dispersion is estimated",
             });

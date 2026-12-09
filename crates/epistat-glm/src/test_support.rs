@@ -2,7 +2,7 @@
 
 use epistat_linalg::MatRef;
 
-use crate::{ElasticNet, ElasticNetFit, Error, Fit, Glm, GlmData};
+use crate::{ElasticNet, ElasticNetFit, Error, Glm, GlmData, GlmFit};
 
 impl Glm {
     /// [`Glm::fit`] on the view of the parts.
@@ -13,7 +13,7 @@ impl Glm {
         weights: Option<&[f64]>,
         offset: Option<&[f64]>,
         start: Option<&[f64]>,
-    ) -> Result<Fit, Error> {
+    ) -> Result<GlmFit, Error> {
         self.fit(&GlmData::from_parts(x, y, weights, offset, start)?)
     }
 }

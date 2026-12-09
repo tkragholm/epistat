@@ -1,6 +1,6 @@
 //! Iteratively reweighted least squares for generalised linear models.
 //!
-//! [`Glm::fit`] follows R's `glm.fit`: the same starting values, working response
+//! [`Glm::fit_data`] follows R's `glm.fit`: the same starting values, working response
 //! and weights, step halving, convergence rule, dispersion and covariance. The
 //! families and links, with their formulas, are described in the documentation
 //! of [`Family`] and [`Link`].
@@ -56,10 +56,10 @@
 //! most `max_iterations` times, after which the fit fails with
 //! [`Error::StepHalving`]. If there are no previous coefficients, because the
 //! first step from the family's starting means is invalid, the fit fails with
-//! [`Error::NoValidStart`]. [`Fit::boundary`] is true when the last iteration
+//! [`Error::NoValidStart`]. [`GlmFit::boundary`] is true when the last iteration
 //! halved. R's `glm.fit` also halves on an invalid `η`, which is not checked here.
 //!
-//! With [`Glm::halve_rising_deviance`], a step is also halved while it raises
+//! With [`StepHalving::Rising`], a step is also halved while it raises
 //! the deviance by a relative `(D - D_old) / (0.1 + |D|)` of at least the
 //! tolerance, with `λ Σ β_j²` over the penalised coefficients added to both
 //! deviances under a ridge `λ`, from the second iteration on or from the first when starting
@@ -72,7 +72,7 @@
 //! times its mean asks for a step of `R - 1` in its linear predictor, where
 //! `ln R` is the best one, and the deviance grows only linearly beyond it. The
 //! iteration then comes back by 1 per step. With
-//! [`Glm::sufficient_decrease`] set to `c`, a step `t d`, with `d` the full
+//! [`StepHalving::SufficientDecrease`] with the share `c`, a step `t d`, with `d` the full
 //! step and `t` a power of 1/2, is halved unless
 //!
 //! ```text
@@ -98,11 +98,11 @@
 //! ```
 //!
 //! with `epsilon = tolerance`, by default `1e-8`. Otherwise `D_old = D` and the
-//! iteration continues, up to `max_iterations`, by default 25. The result then
-//! has `converged = false`, and the coefficients are those of the last
-//! iteration. The rule is that of R's `glm.control` \[1\].
+//! iteration continues, up to `max_iterations`, by default 25. The fit then
+//! did not converge, and the coefficients are those of the last iteration; it
+//! is refused unless the specification's policy accepts non-convergence. The rule is that of R's `glm.control` \[1\].
 //!
-//! With [`Glm::coefficient_tolerance`] set to `τ`, the iteration stops only
+//! With [`ConvergenceRule::DevianceAndCoefficients`] and a tolerance `τ`, the iteration stops only
 //! when, in the same iteration, the coefficients have also stopped moving:
 //!
 //! ```text
@@ -116,7 +116,7 @@
 //! relative change where that part exceeds 1 and an absolute change of the
 //! linear predictor where it is smaller, the same for a column in any units.
 //! Without starting coefficients the first iteration has nothing to compare
-//! with and does not stop. The default, `None`, is R's rule alone.
+//! with and does not stop. The default, [`ConvergenceRule::Deviance`], is R's rule alone.
 //!
 //! The coefficient rule only extends the iteration. When it has not held by
 //! `max_iterations` but the deviance rule holds in the last iteration, the
@@ -156,9 +156,9 @@
 //! relative norm of 1e-11. The first of a dependent set is kept, so the last
 //! dummy of a set that adds up to the intercept is dropped. R reports `NA` for the
 //! coefficient and the standard error of an aliased column and fits the others,
-//! with `n_w - rank` degrees of freedom. [`Glm::fit`] does the same: the
+//! with `n_w - rank` degrees of freedom. [`Glm::fit_data`] does the same: the
 //! coefficient, the standard error and the covariance entries of an aliased
-//! column are `None`, and [`Fit::rank`] counts the others.
+//! column are `None`, and [`GlmFit::rank`] counts the others.
 //!
 //! The decisions are those of modified Gram-Schmidt with a second pass of
 //! orthogonalisation on `U` at the working weights of the first iteration, in
@@ -256,7 +256,7 @@
 //!
 //! with `W` the working weights of the last iteration, which were computed from
 //! the `μ` before the last update, as R's `summary.glm` does. The working weights
-//! are reported as [`Fit::working_weights`]. The deviance, `η` and `μ` are those
+//! are reported as [`GlmFit::working_weights`]. The deviance, `η` and `μ` are those
 //! after the last update.
 //!
 //! # Ridge
@@ -279,13 +279,13 @@
 //!
 //! # Full rank and prediction
 //!
-//! [`Fit::full_rank`] gives every coefficient of a fit that converged with no
+//! [`GlmFit::full_rank`] gives every coefficient of a fit that converged with no
 //! aliased column, and refuses any other fit: the strict fit an estimator
 //! needs when it reuses the coefficients of a nuisance model, such as a
 //! propensity score. [`Glm::linear_predictor`] and [`Glm::predict`] give
 //! `η = x'β + o` and `μ = g⁻¹(η)` on new rows, with the arithmetic of the fit,
-//! so that on the rows of the fit they reproduce [`Fit::linear_predictor`] and
-//! [`Fit::fitted`] to the bit. An aliased coefficient enters them as 0, as it
+//! so that on the rows of the fit they reproduce [`GlmFit::linear_predictor`] and
+//! [`GlmFit::fitted`] to the bit. An aliased coefficient enters them as 0, as it
 //! entered the fit, which is what R's `predict.glm` does for a fit that is not
 //! of full rank.
 //!
@@ -307,88 +307,209 @@
 //!    Philadelphia: SIAM; 2002. Chapters 3, 8 and 10: the error bounds of
 //!    inner products, triangular inversion and the Cholesky factorisation.
 
-use crate::columns::{column_slices, contiguous_copy, linear_predictor_into, rows};
-use epistat_core::{Covariance, WeightKind};
-use epistat_linalg::design::select_columns;
+use epistat_core::{
+    CodeOrder, Covariance, Diagnostics, FitError, FitPolicy, Level, WeightKind, Weights,
+};
+use epistat_linalg::design::{Coding, Intercept, Terms, select_columns};
 use epistat_linalg::{Attempt, Factor, row_scaled_gram, weight_error, xtv};
 use epistat_linalg::{Mat, MatRef};
 use epistat_stats::sum::lanes;
 use rayon::prelude::*;
 
-use crate::error::{finite, finite_matrix, length};
+use crate::columns::{column_slices, contiguous_copy, linear_predictor_into, rows};
+use crate::error::{ORIGIN, finite, finite_matrix, length};
+use crate::robust::SandwichType;
 use crate::working::{Inputs, Summary, every_row_at};
 use crate::{Error, Family, GlmData, Link};
 
-/// A model and its fitting controls.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Glm {
-    /// The distribution of the response.
-    pub family: Family,
-    /// The link between the mean and the linear predictor.
-    pub link: Link,
-    /// R's `epsilon`.
-    pub tolerance: f64,
-    /// R's `maxit`.
-    pub max_iterations: usize,
-    /// Added to the diagonal of `X'WX` for every coefficient but the first,
-    /// which is 0 in R. The first column is then the intercept and must be
-    /// constant.
-    pub ridge: f64,
-    /// When set, the fit converges only when the change of the coefficients
-    /// ([`coefficient_change`]) is also below it, or when the deviance rule
-    /// holds in the last of `max_iterations` iterations, as described in the
-    /// [module documentation](self#convergence). `None`, the default, is R's
-    /// rule on the deviance alone.
-    pub coefficient_tolerance: Option<f64>,
-    /// What a binomial fit does with separated classes, whose maximum
-    /// likelihood estimate does not exist. [`OnSeparation::Ignore`], the
-    /// default, fits them as R's `glm` does; [`OnSeparation::Refuse`] checks
-    /// the data first.
-    pub separation: OnSeparation,
-    /// When set, a step that raises the deviance is halved as well, as
-    /// [module documentation](self#step-halving) describes, which keeps the
-    /// iteration from overshooting from a start far from the estimate. Off,
-    /// the default, halves only invalid steps, as R's `glm.fit` does.
-    pub halve_rising_deviance: bool,
-    /// The share of the decrease promised by the slope of the deviance that a
-    /// step has to give, above 0 and below 1/2, or it is halved, as the
-    /// [module documentation](self#step-halving) describes. `None`, the
-    /// default, has no such rule. Set it, for example to 0.1, for a gamma or
-    /// Tweedie model of very dispersed outcomes.
-    pub sufficient_decrease: Option<f64>,
-}
-
-/// What [`Glm::fit`] does with a binomial outcome whose classes the
-/// covariates separate.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum OnSeparation {
-    /// Fit as R's `glm` does. The iteration then stops when the deviance has
-    /// stopped falling, with the coefficients of the separating columns large
-    /// and their standard errors larger, and no error.
-    #[default]
-    Ignore,
-    /// Run [`separation::check`](crate::separation::check) before the fit,
-    /// for the binomial and quasi-binomial families with the logit, probit
-    /// and complementary log-log links, and return [`Error::Separation`]
-    /// with the columns whose estimates are infinite when it finds
-    /// separation. Other families and links are fitted as with `Ignore`.
-    Refuse,
+epistat_core::spec! {
+    /// A generalised linear model, R's `glm`: the family and link, the
+    /// columns of the outcome, weights, offset and clusters, the terms, and
+    /// the controls of the fit.
+    ///
+    /// [`fit`](Self::fit) reads its roles from a [`Table`](epistat_core::Table)
+    /// by name and builds the design from [`terms`](Self::terms), with an
+    /// intercept unless [`no_intercept`](Self::no_intercept) is set. A fit
+    /// that did not converge, or a binomial outcome the covariates separate,
+    /// is refused through [`FitError::Refused`] with the fit inside, unless
+    /// [`policy`](Self::policy) accepts it.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct Glm {
+        required {
+            /// The distribution of the outcome.
+            family / get_family: Family, r "family";
+            /// The link between the mean and the linear predictor.
+            link / get_link: Link, r "family";
+        }
+        optional {
+            /// The covariates, built into the design with the intercept.
+            terms / get_terms: Terms = Terms::new(), r "formula";
+            /// Whether the design has a column of ones:
+            /// [`Intercept::Included`], or [`Intercept::Excluded`] for R's
+            /// `y ~ 0 + ...`.
+            intercept / get_intercept: Intercept = Intercept::Included, r "formula";
+            /// What the fit accepts of a result it flags: non-convergence and
+            /// separation are refused unless accepted here.
+            policy / get_policy: FitPolicy = FitPolicy::strict(), r _;
+            /// The level of every interval the fit reports.
+            level / get_level: Level = Level::P95, r "level";
+            /// The relative change of the deviance below which the iteration
+            /// stops.
+            tolerance / get_tolerance: f64 = 1e-8, r "epsilon";
+            /// The most iterations.
+            max_iterations / get_max_iterations: usize = 25, r "maxit";
+            /// Added to the diagonal of $X'WX$ for every coefficient but the
+            /// first, which is then the intercept and must be constant.
+            ridge / get_ridge: f64 = 0.0, r _;
+            /// When the iteration stops; see the
+            /// [module documentation](self#convergence).
+            convergence / get_convergence: ConvergenceRule = ConvergenceRule::Deviance, r _;
+            /// Which steps are halved; see the
+            /// [module documentation](self#step-halving).
+            step_halving / get_step_halving: StepHalving = StepHalving::Invalid, r _;
+            /// The small-sample form of the robust covariance that a cluster
+            /// role or sampling weights make the default; `ClusterCount` is
+            /// `sandwich::vcovCL`'s default for a `glm`.
+            sandwich / get_sandwich: SandwichType = SandwichType::ClusterCount, r "type";
+            /// The order in which the cluster role numbers its labels.
+            cluster_order / get_cluster_order: CodeOrder = CodeOrder::Natural, r _;
+        }
+        maybe {
+            /// The column of the outcome: numbers in the family's support, or
+            /// a bool or 0 and 1 column for a binomial outcome.
+            outcome / get_outcome: String, r "formula";
+            /// The column of the case weights and what they mean.
+            weights / get_weights: Weights, r "weights";
+            /// The column added to the linear predictor.
+            offset / get_offset: String, r "offset";
+            /// The column of the clusters, which makes the clustered sandwich
+            /// the default covariance, as `sandwich::vcovCL(fit, cluster = )`.
+            cluster / get_cluster: String, r "cluster";
+            /// Starting coefficients, one per column of the design.
+            start / get_start: Vec<f64>, r "start";
+        }
+    }
 }
 
 impl Glm {
-    /// A model with R's defaults: tolerance `1e-8`, 25 iterations, no ridge.
+    /// The binomial family with `link`, R's `binomial(link)`.
     #[must_use]
-    pub const fn new(family: Family, link: Link) -> Self {
-        Self {
-            family,
-            link,
-            tolerance: 1e-8,
-            max_iterations: 25,
-            ridge: 0.0,
-            coefficient_tolerance: None,
-            separation: OnSeparation::Ignore,
-            halve_rising_deviance: false,
-            sufficient_decrease: None,
+    pub fn binomial(link: Link) -> Self {
+        Self::new(Family::Binomial, link)
+    }
+
+    /// The binomial variance with the dispersion estimated, R's
+    /// `quasibinomial(link)`.
+    #[must_use]
+    pub fn quasibinomial(link: Link) -> Self {
+        Self::new(Family::QuasiBinomial, link)
+    }
+
+    /// The Poisson family with `link`, R's `poisson(link)`.
+    #[must_use]
+    pub fn poisson(link: Link) -> Self {
+        Self::new(Family::Poisson, link)
+    }
+
+    /// The Poisson variance with the dispersion estimated, R's
+    /// `quasipoisson(link)`.
+    #[must_use]
+    pub fn quasipoisson(link: Link) -> Self {
+        Self::new(Family::QuasiPoisson, link)
+    }
+
+    /// The Gaussian family with `link`, R's `gaussian(link)`.
+    #[must_use]
+    pub fn gaussian(link: Link) -> Self {
+        Self::new(Family::Gaussian, link)
+    }
+
+    /// The gamma family with `link`, R's `Gamma(link)`.
+    #[must_use]
+    pub fn gamma(link: Link) -> Self {
+        Self::new(Family::Gamma, link)
+    }
+
+    /// The Tweedie family of variance $\mu^p$ with `power` $p$ and `link`, as
+    /// `statmod::tweedie(var.power = p)`.
+    #[must_use]
+    pub fn tweedie(power: f64, link: Link) -> Self {
+        Self::new(Family::Tweedie { power }, link)
+    }
+
+    /// The design without a column of ones, R's `y ~ 0 + ...`: the first
+    /// factor then has a column for every level.
+    #[must_use]
+    pub fn no_intercept(self) -> Self {
+        self.intercept(Intercept::Excluded)
+    }
+
+    /// The same model accepting every concern, for a refit inside another
+    /// method whose result the caller's own policy settles.
+    pub(crate) fn lenient(&self) -> Self {
+        self.clone().policy(
+            FitPolicy::strict()
+                .accept_non_convergence()
+                .accept_separation(),
+        )
+    }
+}
+
+/// When the iteration of a [`Glm`] stops, as the
+/// [module documentation](self#convergence) describes.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+pub enum ConvergenceRule {
+    /// R's rule on the relative change of the deviance alone.
+    #[default]
+    Deviance,
+    /// The deviance rule and, in the same iteration, a change of the
+    /// coefficients ([`coefficient_change`]) below the tolerance given.
+    DevianceAndCoefficients(f64),
+}
+
+/// Which steps of a [`Glm`] are halved, as the
+/// [module documentation](self#step-halving) describes.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+pub enum StepHalving {
+    /// Steps that leave the family's domain, as R's `glm.fit` halves them.
+    #[default]
+    Invalid,
+    /// Also steps that raise the deviance, as R's `glm2` halves them.
+    Rising,
+    /// Also steps that give less than the share given, above 0 and below
+    /// 1/2, of the decrease the slope of the deviance promises (Armijo's
+    /// rule). A share of 0.1 suits a gamma or Tweedie model of very
+    /// dispersed outcomes.
+    SufficientDecrease(f64),
+}
+
+impl StepHalving {
+    /// Whether a step that raises the deviance is halved.
+    const fn checks_rise(self) -> bool {
+        !matches!(self, Self::Invalid)
+    }
+
+    /// The share of the promised decrease a step must give, if any.
+    const fn share(self) -> Option<f64> {
+        match self {
+            Self::SufficientDecrease(share) => Some(share),
+            Self::Invalid | Self::Rising => None,
+        }
+    }
+}
+
+impl ConvergenceRule {
+    /// The tolerance of the coefficient rule, if any.
+    const fn coefficient_tolerance(self) -> Option<f64> {
+        match self {
+            Self::Deviance => None,
+            Self::DevianceAndCoefficients(tolerance) => Some(tolerance),
         }
     }
 }
@@ -446,12 +567,12 @@ fn scales_of(columns: &[&[f64]], weights: Option<&[f64]>, n: usize) -> Vec<f64> 
 }
 
 /// The change of the coefficients from `previous` to `current` that
-/// [`Glm::coefficient_tolerance`] bounds,
+/// [`ConvergenceRule::DevianceAndCoefficients`] bounds,
 /// `max_j s_j |current_j - previous_j| / (s_j |current_j| + 1)`, with the
 /// column scales `s_j` of [`column_scales`]. A column of scale 0 does not
 /// count. Infinite when a coefficient is not finite.
 ///
-/// Exposed for fitters that take [`Glm::fit`]'s steps on their own, so that
+/// Exposed for fitters that take [`Glm::fit_data`]'s steps on their own, so that
 /// they stop by the same rule.
 ///
 /// # Panics
@@ -480,10 +601,10 @@ pub fn coefficient_change(current: &[f64], previous: &[f64], scales: &[f64]) -> 
 /// Whether an iteration stops converged, by the rule of the
 /// [module documentation](self#convergence): when the deviance rule holds and
 /// either the coefficient rule holds or the iteration is the last one.
-/// `coefficients_settled` is true for a fit without a coefficient tolerance,
-/// which is then R's rule on the deviance alone.
+/// `coefficients_settled` is true under [`ConvergenceRule::Deviance`],
+/// which is R's rule on the deviance alone.
 ///
-/// Exposed for fitters that take [`Glm::fit`]'s steps on their own, so that
+/// Exposed for fitters that take [`Glm::fit_data`]'s steps on their own, so that
 /// they stop by the same rule.
 #[must_use]
 pub const fn converges(
@@ -494,52 +615,30 @@ pub const fn converges(
     deviance_settled && (coefficients_settled || last_iteration)
 }
 
-/// A fitted model.
+/// A fitted generalised linear model.
 ///
-/// A fit that stopped at its iteration limit is returned with `converged`
-/// false, as R's `glm` returns one with a warning;
-/// [`require_converged`](Self::require_converged) turns it into an error.
-/// [`Tidy`](epistat_core::Tidy) gives the coefficient table.
-#[non_exhaustive]
+/// A fit is returned only when its specification accepts what its
+/// [`Diagnostics`] record, non-convergence and separation; a refused fit is
+/// inside the [`FitError`]. [`Tidy`](epistat_core::Tidy) gives the
+/// coefficient table: with the robust covariance where the specification
+/// has a cluster role or sampling weights, as the table says, and the
+/// model-based covariance of R's `summary.glm` otherwise.
 #[derive(Clone, Debug)]
-#[must_use = "a fit can stop without converging: check `converged` or call `require_converged()`"]
-pub struct Fit {
-    /// The coefficients, `None` for an aliased column, as R reports `NA`.
-    pub coefficients: Vec<Option<f64>>,
-    /// The number of coefficients that are not aliased.
-    pub rank: usize,
-    /// The number of rows with positive prior weight less the rank, the
-    /// degrees of freedom of the t distribution of a coefficient when the
-    /// dispersion is estimated; under frequency weights the sum of the
-    /// weights less the rank.
-    pub residual_df: usize,
-    /// The fitted means.
-    pub fitted: Vec<f64>,
-    /// The linear predictor, offset included.
-    pub linear_predictor: Vec<f64>,
-    /// The residual deviance.
-    pub deviance: f64,
-    /// The number of IRLS iterations.
-    pub iterations: usize,
-    /// Whether the convergence rule held within the iteration limit.
-    pub converged: bool,
-    /// Whether a step was halved in the last iteration.
-    pub boundary: bool,
-    /// The IRLS weights `w mu'(eta)^2 / V(mu)` of the last iteration, which
-    /// R reports as the fit's weights.
-    pub working_weights: Vec<f64>,
-    /// The Pearson dispersion, or 1 for the binomial and Poisson families.
-    /// `None` when there are no residual degrees of freedom.
-    pub dispersion: Option<f64>,
-    /// `dispersion * (X'WX + ridge)^-1`, the ridge on every diagonal entry
-    /// but the first, with the last iteration's weights, as R's
-    /// `summary.glm` computes it, `p x p`. The rows and columns of aliased
-    /// coefficients are `None`, and so is every entry when the dispersion is
-    /// or the weights are sampling weights, whose standard errors are those
-    /// of [`Fit::sandwich`].
-    pub covariance: Covariance,
-    /// The model that was fitted.
-    model: Glm,
+pub struct GlmFit {
+    pub(crate) coefficients: Vec<Option<f64>>,
+    pub(crate) rank: usize,
+    pub(crate) residual_df: usize,
+    pub(crate) fitted: Vec<f64>,
+    pub(crate) linear_predictor: Vec<f64>,
+    pub(crate) deviance: f64,
+    pub(crate) iterations: usize,
+    pub(crate) converged: bool,
+    pub(crate) boundary: bool,
+    pub(crate) working_weights: Vec<f64>,
+    pub(crate) dispersion: Option<f64>,
+    pub(crate) covariance: Covariance,
+    /// The specification that was fitted.
+    spec: Glm,
     /// The names of the columns of the design, when the data had them.
     names: Option<Vec<String>>,
     /// The rows with a positive prior weight.
@@ -549,11 +648,101 @@ pub struct Fit {
     /// The inverse information times the dispersion, where `covariance` is
     /// undefined because the weights are sampling weights.
     bread: Option<Covariance>,
+    /// The rows whose fitted mean is within $10\varepsilon$ of a bound of
+    /// the family's range, as R's `glm.fit` warns of them.
+    at_bounds: usize,
+    /// The coding of the design, for a fit from a table.
+    pub(crate) coding: Option<Coding>,
+    /// The robust covariance a cluster role or sampling weights make the
+    /// default, formed when the fit was made.
+    pub(crate) robust: Option<Covariance>,
     /// How the fit was reached and what it accepts.
-    pub(crate) diagnostics: epistat_core::Diagnostics,
+    pub(crate) diagnostics: Diagnostics,
 }
 
-impl Fit {
+impl GlmFit {
+    /// The coefficients, `None` for an aliased column, as R reports `NA`.
+    #[must_use]
+    pub fn estimates(&self) -> &[Option<f64>] {
+        &self.coefficients
+    }
+
+    /// The number of coefficients that are not aliased.
+    #[must_use]
+    pub const fn rank(&self) -> usize {
+        self.rank
+    }
+
+    /// The number of rows with positive prior weight less the rank, the
+    /// degrees of freedom of the t distribution of a coefficient when the
+    /// dispersion is estimated; under frequency weights the sum of the
+    /// weights less the rank.
+    #[must_use]
+    pub const fn residual_df(&self) -> usize {
+        self.residual_df
+    }
+
+    /// The fitted means.
+    #[must_use]
+    pub fn fitted(&self) -> &[f64] {
+        &self.fitted
+    }
+
+    /// The linear predictor, offset included.
+    #[must_use]
+    pub fn linear_predictor(&self) -> &[f64] {
+        &self.linear_predictor
+    }
+
+    /// The residual deviance.
+    #[must_use]
+    pub const fn deviance(&self) -> f64 {
+        self.deviance
+    }
+
+    /// The number of IRLS iterations.
+    #[must_use]
+    pub const fn iterations(&self) -> usize {
+        self.iterations
+    }
+
+    /// Whether the convergence rule held within the iteration limit.
+    #[must_use]
+    pub const fn converged(&self) -> bool {
+        self.converged
+    }
+
+    /// Whether a step was halved in the last iteration.
+    #[must_use]
+    pub const fn boundary(&self) -> bool {
+        self.boundary
+    }
+
+    /// The IRLS weights $w \mu'(\eta)^2 / V(\mu)$ of the last iteration,
+    /// which R reports as the fit's weights.
+    #[must_use]
+    pub fn working_weights(&self) -> &[f64] {
+        &self.working_weights
+    }
+
+    /// The Pearson dispersion, or 1 for the binomial and Poisson families.
+    /// `None` when there are no residual degrees of freedom.
+    #[must_use]
+    pub const fn dispersion(&self) -> Option<f64> {
+        self.dispersion
+    }
+
+    /// The model-based covariance, `dispersion` times the inverse of
+    /// $X'WX$ with the ridge on every diagonal entry but the first, with the
+    /// last iteration's weights, as R's `summary.glm` computes it. The rows
+    /// and columns of aliased coefficients are `None`, and so is every entry
+    /// when the dispersion is or the weights are sampling weights, whose
+    /// standard errors are those of the sandwich.
+    #[must_use]
+    pub const fn covariance(&self) -> &Covariance {
+        &self.covariance
+    }
+
     /// The square roots of the covariance diagonal, `None` for an aliased
     /// coefficient, an undefined dispersion or a negative variance.
     #[must_use]
@@ -561,17 +750,16 @@ impl Fit {
         self.covariance.standard_errors()
     }
 
-    /// Every coefficient, for a fit that converged and has no aliased column.
+    /// Every coefficient, for a fit with no aliased column.
     ///
     /// This is the strict fit of a nuisance model whose coefficients an
-    /// estimator reuses, such as a propensity score: a fit that stopped at
-    /// its iteration limit, or one that dropped a column, is not the model
-    /// the estimator assumes.
+    /// estimator reuses, such as a propensity score: a fit that dropped a
+    /// column is not the model the estimator assumes.
     ///
     /// # Errors
     ///
-    /// [`Error::NotConverged`] when the fit did not converge, and
-    /// [`Error::Aliased`] with the first aliased column otherwise.
+    /// [`Error::NotConverged`] for an accepted fit that did not converge,
+    /// and [`Error::Aliased`] with the first aliased column.
     pub fn full_rank(&self) -> Result<Vec<f64>, Error> {
         if !self.converged {
             return Err(Error::NotConverged {
@@ -586,44 +774,26 @@ impl Fit {
             .collect()
     }
 
-    /// The fit, if it converged, as R's `glm` warns when it does not; a fit
-    /// that stopped at its iteration limit is otherwise returned as `Ok`
-    /// with [`converged`](Self::converged) false.
-    ///
-    /// ```
-    /// use epistat_glm::{Family, Glm, GlmData, Link};
-    /// use epistat_linalg::Mat;
-    ///
-    /// let x = Mat::from_fn(6, 2, |i, j| if j == 0 { 1.0 } else { i as f64 });
-    /// let y = [0.0, 0.0, 1.0, 0.0, 1.0, 1.0];
-    /// let data = GlmData::builder(x.as_ref(), &y).build()?;
-    /// let fit = Glm::new(Family::Binomial, Link::Logit).fit(&data)?.require_converged()?;
-    /// assert!(fit.converged);
-    /// # Ok::<(), epistat_glm::Error>(())
-    /// ```
-    ///
-    /// # Errors
-    ///
-    /// [`Error::NotConverged`] with the iterations run.
-    pub fn require_converged(self) -> Result<Self, Error> {
-        if self.converged {
-            Ok(self)
-        } else {
-            Err(Error::NotConverged {
-                iterations: self.iterations,
-                column: None,
-            })
-        }
-    }
-
-    /// The family and link that were fitted, with the controls of the fit.
+    /// The specification that was fitted.
     #[must_use]
-    pub const fn model(&self) -> &Glm {
-        &self.model
+    pub const fn spec(&self) -> &Glm {
+        &self.spec
     }
 
-    /// The name of each coefficient: the data's column names, or `x0`, `x1`,
-    /// ... when the data had none.
+    /// The family that was fitted.
+    #[must_use]
+    pub const fn family(&self) -> Family {
+        self.spec.family
+    }
+
+    /// The link that was fitted.
+    #[must_use]
+    pub const fn link(&self) -> Link {
+        self.spec.link
+    }
+
+    /// The name of each coefficient: the design's names, or `x0`, `x1`, ...
+    /// for a design without them.
     #[must_use]
     pub fn names(&self) -> Vec<String> {
         self.names.clone().unwrap_or_else(|| {
@@ -646,21 +816,6 @@ impl Fit {
 
     /// The coefficient named `name`, `None` when no column has that name or
     /// the column is aliased.
-    ///
-    /// ```
-    /// use epistat_glm::{Family, Glm, GlmData, Link, from_columns};
-    ///
-    /// let age = [30.0, 41.0, 52.0, 38.0, 60.0, 45.0];
-    /// let x = from_columns(&[&age], true)?;
-    /// let y = [0.0, 0.0, 1.0, 0.0, 1.0, 1.0];
-    /// let data = GlmData::builder(x.as_ref(), &y)
-    ///     .names(&["(Intercept)", "age"])
-    ///     .build()?;
-    /// let fit = Glm::new(Family::Binomial, Link::Logit).fit(&data)?;
-    /// assert_eq!(fit.coefficient("age"), fit.coefficients[1]);
-    /// assert_eq!(fit.coefficient("sex"), None);
-    /// # Ok::<(), Box<dyn std::error::Error>>(())
-    /// ```
     #[must_use]
     pub fn coefficient(&self, name: &str) -> Option<f64> {
         self.position(name).and_then(|j| self.coefficients[j])
@@ -678,10 +833,70 @@ impl Fit {
         self.weight_kind
     }
 
+    /// The rows whose fitted mean lies within $10\varepsilon$ of 0 or 1 for
+    /// a binomial family, or of 0 for a Poisson family: R's warning
+    /// "fitted probabilities numerically 0 or 1 occurred", which separation
+    /// usually causes.
+    #[must_use]
+    pub const fn fitted_at_bounds(&self) -> usize {
+        self.at_bounds
+    }
+
+    /// The coding of the design, for a fit made from a table; `None` for a
+    /// fit of a design built by hand.
+    #[must_use]
+    pub const fn coding(&self) -> Option<&Coding> {
+        self.coding.as_ref()
+    }
+
     /// The model-based covariance the sandwich is formed from: `covariance`,
     /// or under sampling weights the one kept in its place.
     pub(crate) fn information_covariance(&self) -> &Covariance {
         self.bread.as_ref().unwrap_or(&self.covariance)
+    }
+
+    /// The linear predictor $\eta = x'\beta + o$ of the fit on the rows of
+    /// `x`, with the offset $o$ (0 when `None`), formed as the fit formed
+    /// it. An aliased coefficient enters as 0.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Input`] when `x` does not have one column per coefficient of
+    /// the fit, `offset` not one value per row of `x`, or either holds a
+    /// value that is not finite.
+    pub fn linear_predictor_at(
+        &self,
+        x: MatRef<'_, f64>,
+        offset: Option<&[f64]>,
+    ) -> Result<Vec<f64>, Error> {
+        let n = x.nrows();
+        length("x columns", self.coefficients.len(), x.ncols())?;
+        finite_matrix("x", x)?;
+        if let Some(o) = offset {
+            length("offset", n, o.len())?;
+            finite("offset", o)?;
+        }
+        let beta: Vec<f64> = self.coefficients.iter().map(|c| c.unwrap_or(0.0)).collect();
+        let copy = contiguous_copy(x);
+        let columns = column_slices(x, &copy);
+        let mut eta = vec![0.0; n];
+        linear_predictor_into(&columns, &beta, offset, &mut eta);
+        Ok(eta)
+    }
+
+    /// The mean $\mu = g^{-1}(x'\beta + o)$ of the fit on the rows of `x`,
+    /// with the fit's own inverse link, which keeps a mean off the bounds of
+    /// its range as R's does. On the rows of the fit it is
+    /// [`fitted`](Self::fitted).
+    ///
+    /// # Errors
+    ///
+    /// As [`linear_predictor_at`](Self::linear_predictor_at).
+    pub fn mean_at(&self, x: MatRef<'_, f64>, offset: Option<&[f64]>) -> Result<Vec<f64>, Error> {
+        let mut values = self.linear_predictor_at(x, offset)?;
+        let link = self.link();
+        rows::each(&mut values, |_, v| *v = link.inverse(*v));
+        Ok(values)
     }
 }
 
@@ -713,8 +928,38 @@ pub(crate) fn covariance(dim: usize, mut values: Vec<Option<f64>>) -> Result<Cov
     Ok(Covariance::new(dim, values)?)
 }
 
+/// The rows whose mean lies within $10\varepsilon$ of a bound of the range
+/// of a binomial or Poisson family, the rows R's `glm.fit` warns of; 0 for
+/// the other families.
+fn at_bounds(family: Family, mu: &[f64]) -> usize {
+    let eps = 10.0 * f64::EPSILON;
+    match family {
+        Family::Binomial | Family::QuasiBinomial => {
+            mu.iter().filter(|&&m| m < eps || m > 1.0 - eps).count()
+        }
+        Family::Poisson | Family::QuasiPoisson => mu.iter().filter(|&&m| m < eps).count(),
+        _ => 0,
+    }
+}
+
+impl GlmFit {
+    /// The fit with the separated columns `separated` found before it, by
+    /// their positions, recorded in its diagnostics by name.
+    fn with_separation(mut self, separated: Option<Vec<usize>>) -> Self {
+        if let Some(columns) = separated {
+            let names = self.names();
+            let named = columns.iter().map(|&j| names[j].clone()).collect();
+            self.diagnostics = self.diagnostics.with_separation(named);
+        }
+        self
+    }
+}
+
 impl Glm {
-    /// Fits the model to the response of `data` on the columns of its design.
+    /// Fits the model to the outcome of `data` on the columns of its design,
+    /// the engine of [`fit`](Self::fit) for a caller that has built the
+    /// design and read the roles itself. The specification's roles and terms
+    /// are not read; its family, link, controls, policy and level are.
     ///
     /// Prior weights are 1 when the data have none, and rows with weight 0 do
     /// not enter the fit. The offset is added to the linear predictor.
@@ -724,32 +969,73 @@ impl Glm {
     /// before them are aliased: their coefficients and standard errors are
     /// `None`, as R's `NA`, and the others are fitted without them.
     ///
+    /// For the binomial and quasi-binomial families with the logit, probit
+    /// and complementary log-log links, [`separation::check`] runs before
+    /// the fit unless the policy accepts separation, and the columns it
+    /// finds are recorded in the fit's diagnostics.
+    ///
     /// # Errors
     ///
-    /// [`Error::Input`] for a tolerance that is not positive and finite or a
-    /// family parameter outside its range, [`Error::Separation`] for
-    /// separated classes under [`OnSeparation::Refuse`],
-    /// [`Error::Unsupported`] for a link
-    /// the family does not take (see [`Family::supports`]),
-    /// [`Error::NotIntercept`] for a ridge with a first column that is not
-    /// constant, [`Error::Response`] for a response
+    /// [`FitError::Refused`], with the fit, when it did not converge or the
+    /// classes are separated and the policy does not accept it.
+    /// [`FitError::Failed`] with [`Error::Input`] for a control outside its
+    /// range or a family parameter outside its range,
+    /// [`Error::Unsupported`] for a link the family does not take (see
+    /// [`Family::supports`]), [`Error::NotIntercept`] for a ridge with a
+    /// first column that is not constant, [`Error::Response`] for a response
     /// outside the family's support, [`Error::NoValidStart`] and
     /// [`Error::StepHalving`] when the iteration leaves the family's domain,
+    /// [`Error::Separation`] when separated classes make the iteration fail,
     /// and [`Error::Design`] and [`Error::Solve`] when the normal equations
     /// cannot be formed or solved.
-    pub fn fit(&self, data: &GlmData<'_>) -> Result<Fit, Error> {
+    ///
+    /// [`separation::check`]: crate::separation::check
+    pub fn fit_data(&self, data: &GlmData<'_>) -> Result<GlmFit, FitError<GlmFit, Error>> {
+        self.check_controls(data)?;
+        let separated = if self.policy.get_separation().accepts() || !self.binary_logistic() {
+            None
+        } else {
+            let check = crate::separation::check(data)?;
+            check.separated().then(|| check.infinite())
+        };
+        let fit = match self.irls(data) {
+            Ok(fit) => fit,
+            Err(error) => {
+                return Err(FitError::Failed(match separated {
+                    Some(columns) => Error::Separation { columns },
+                    None => error,
+                }));
+            }
+        };
+        let fit = fit.with_separation(separated);
+        FitError::check(fit, ORIGIN)
+    }
+
+    /// [`fit_data`](Self::fit_data) accepting every concern, for a fit
+    /// inside another method whose own result the caller's policy settles.
+    pub(crate) fn fit_inner(&self, data: &GlmData<'_>) -> Result<GlmFit, Error> {
+        self.lenient().fit_data(data).map_err(Error::from)
+    }
+
+    /// Whether the family and link are those whose estimates separation
+    /// sends to infinity.
+    const fn binary_logistic(&self) -> bool {
+        matches!(self.family, Family::Binomial | Family::QuasiBinomial)
+            && matches!(self.link, Link::Logit | Link::Probit | Link::Cloglog)
+    }
+
+    /// The checks of the controls and the data that come before any fit.
+    fn check_controls(&self, data: &GlmData<'_>) -> Result<(), Error> {
         let (x, y) = (data.x(), data.y());
-        let (weights, offset, start) = (data.weights(), data.offset(), data.start());
-        let (n, p) = (x.nrows(), x.ncols());
         crate::error::tolerance("tolerance", self.tolerance)?;
-        if let Some(tolerance) = self.coefficient_tolerance {
-            crate::error::tolerance("coefficient_tolerance", tolerance)?;
+        if let Some(tolerance) = self.convergence.coefficient_tolerance() {
+            crate::error::tolerance("coefficient tolerance", tolerance)?;
         }
-        if let Some(share) = self.sufficient_decrease
+        if let Some(share) = self.step_halving.share()
             && !(share > 0.0 && share < 0.5)
         {
             return Err(epistat_core::InputError::Domain {
-                what: "sufficient_decrease",
+                what: "sufficient decrease",
                 value: share,
                 domain: "(0, 1/2)",
                 row: None,
@@ -758,7 +1044,7 @@ impl Glm {
         }
         self.family.check()?;
         self.family.check_link(self.link)?;
-        if self.ridge != 0.0 && p > 0 && !constant(x, 0) {
+        if self.ridge != 0.0 && x.ncols() > 0 && !constant(x, 0) {
             return Err(Error::NotIntercept { column: 0 });
         }
         if let Some((row, &value)) = y
@@ -768,17 +1054,15 @@ impl Glm {
         {
             return Err(Error::Response { row, value });
         }
-        if self.separation == OnSeparation::Refuse
-            && matches!(self.family, Family::Binomial | Family::QuasiBinomial)
-            && matches!(self.link, Link::Logit | Link::Probit | Link::Cloglog)
-        {
-            let check = crate::separation::check(data)?;
-            if check.separated() {
-                return Err(Error::Separation {
-                    columns: check.infinite(),
-                });
-            }
-        }
+        Ok(())
+    }
+
+    /// The iteration of the module documentation, after
+    /// [`check_controls`](Self::check_controls).
+    fn irls(&self, data: &GlmData<'_>) -> Result<GlmFit, Error> {
+        let (x, y) = (data.x(), data.y());
+        let (weights, offset, start) = (data.weights(), data.offset(), data.start());
+        let (n, p) = (x.nrows(), x.ncols());
         let (family, link) = (self.family, self.link);
         let weight = |i: usize| weights.map_or(1.0, |w| w[i]);
         let copy = contiguous_copy(x);
@@ -820,7 +1104,8 @@ impl Glm {
         }
         let (mut old_deviance, mut summary) = at_eta(&eta, &mut mu, &mut terms, &mut w2, &mut wz);
         let scales = self
-            .coefficient_tolerance
+            .convergence
+            .coefficient_tolerance()
             .map(|_| scales_of(&columns, weights, n));
         let mut previous: Option<Vec<f64>> = start.map(<[f64]>::to_vec);
         let mut beta = previous.clone().unwrap_or_else(|| vec![0.0; p]);
@@ -876,7 +1161,7 @@ impl Glm {
             // What the full step has to give. The starting coefficients of
             // aliased columns are no part of the step, so a first step from
             // them is only held to a deviance that does not rise.
-            let mut required = match (self.sufficient_decrease, previous.as_ref(), &active) {
+            let mut required = match (self.step_halving.share(), previous.as_ref(), &active) {
                 (Some(share), Some(old), None) => {
                     share * promised_decrease(last_gram.as_ref(), &beta, old)
                 }
@@ -886,7 +1171,7 @@ impl Glm {
                 }
                 _ => 0.0,
             };
-            let checked = self.halve_rising_deviance || self.sufficient_decrease.is_some();
+            let checked = self.step_halving.checks_rise();
             let rising = |deviance: f64, beta: &[f64], required: f64| {
                 checked
                     && old_criterion.is_some_and(|old| {
@@ -923,7 +1208,7 @@ impl Glm {
             let deviance_settled = (current_deviance - old_deviance).abs()
                 / (0.1 + current_deviance.abs())
                 < self.tolerance;
-            let coefficients_settled = match (self.coefficient_tolerance, &scales) {
+            let coefficients_settled = match (self.convergence.coefficient_tolerance(), &scales) {
                 (Some(tolerance), Some(scales)) => previous
                     .as_ref()
                     .is_some_and(|old| coefficient_change(&beta, old, scales) < tolerance),
@@ -992,7 +1277,8 @@ impl Glm {
         let coefficients = (0..p)
             .map(|j| columns.contains(&j).then_some(beta[j]))
             .collect();
-        Ok(Fit {
+        let at_bounds = at_bounds(family, &mu);
+        Ok(GlmFit {
             coefficients,
             rank,
             residual_df: rows.df.map_or(0, whole_rows),
@@ -1005,64 +1291,19 @@ impl Glm {
             working_weights: last_weights,
             dispersion,
             covariance,
-            model: *self,
+            spec: self.clone(),
             names: data
                 .names()
                 .map(|names| names.iter().map(|&n| n.to_owned()).collect()),
             n_used: rows.used,
             weight_kind: kind,
             bread,
-            diagnostics: crate::fitted::iterative(converged, iterations),
+            at_bounds,
+            coding: None,
+            robust: None,
+            diagnostics: Diagnostics::new(self.policy.into())
+                .with_convergence(converged, iterations),
         })
-    }
-
-    /// The linear predictor `η = x'β + o` of `fit` on the rows of `x`, with
-    /// the offset `o` (0 when `None`), formed as the fit formed it. An aliased
-    /// coefficient enters as 0.
-    ///
-    /// # Errors
-    ///
-    /// [`Error::Input`] when `x` does not have one column per coefficient of
-    /// the fit, `offset` not one value per row of `x`, or either holds a
-    /// value that is not finite.
-    pub fn linear_predictor(
-        &self,
-        fit: &Fit,
-        x: MatRef<'_, f64>,
-        offset: Option<&[f64]>,
-    ) -> Result<Vec<f64>, Error> {
-        let n = x.nrows();
-        length("x columns", fit.coefficients.len(), x.ncols())?;
-        finite_matrix("x", x)?;
-        if let Some(o) = offset {
-            length("offset", n, o.len())?;
-            finite("offset", o)?;
-        }
-        let beta: Vec<f64> = fit.coefficients.iter().map(|c| c.unwrap_or(0.0)).collect();
-        let copy = contiguous_copy(x);
-        let columns = column_slices(x, &copy);
-        let mut eta = vec![0.0; n];
-        linear_predictor_into(&columns, &beta, offset, &mut eta);
-        Ok(eta)
-    }
-
-    /// The mean `μ = g⁻¹(x'β + o)` of `fit` on the rows of `x`, with the
-    /// inverse link of the model, which keeps a mean off the bounds of its
-    /// range as R's does. On the rows of the fit it is [`Fit::fitted`].
-    ///
-    /// # Errors
-    ///
-    /// As [`Glm::linear_predictor`].
-    pub fn predict(
-        &self,
-        fit: &Fit,
-        x: MatRef<'_, f64>,
-        offset: Option<&[f64]>,
-    ) -> Result<Vec<f64>, Error> {
-        let mut values = self.linear_predictor(fit, x, offset)?;
-        let link = self.link;
-        rows::each(&mut values, |_, v| *v = link.inverse(*v));
-        Ok(values)
     }
 
     /// `λ Σ β_j²` over the coefficients the ridge `λ` penalises, which is 0 without one.
@@ -1094,7 +1335,7 @@ impl Glm {
     }
 }
 
-/// The columns of `x` that [`Glm::fit`] keeps without a ridge, when its first
+/// The columns of `x` that [`Glm::fit_data`] keeps without a ridge, when its first
 /// working weights are `weights` and its tolerance is `epsilon`.
 ///
 /// It is false for a column that is a linear combination of the kept columns

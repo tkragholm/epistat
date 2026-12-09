@@ -168,7 +168,7 @@ enum Source {
     Beta(Vec<f64>),
 }
 
-/// A fit of [`Glm::fit_rows`]: the fields of [`Fit`](crate::Fit) that do not
+/// A fit of [`Glm::fit_rows`]: the fields of [`GlmFit`](crate::GlmFit) that do not
 /// have one value per row.
 #[non_exhaustive]
 #[derive(Clone, Debug)]
@@ -191,7 +191,7 @@ pub struct RowsFit {
     /// The Pearson dispersion, or 1 for the binomial and Poisson families.
     pub dispersion: Option<f64>,
     /// `dispersion * (X'WX + ridge)^-1`, `p x p`, as
-    /// [`Fit::covariance`](crate::Fit::covariance).
+    /// [`GlmFit::covariance`](crate::GlmFit::covariance).
     pub covariance: Covariance,
     model: Glm,
     columns: Vec<usize>,
@@ -211,7 +211,7 @@ impl Glm {
     /// The linear predictor of row `k` of a block at `source`.
     fn eta(&self, source: &Source, x: MatRef<'_, f64>, k: usize, y: f64, w: f64) -> f64 {
         match source {
-            Source::Start => self.link.link(self.family.start(y, w)),
+            Source::Start => self.get_link().link(self.get_family().start(y, w)),
             Source::Beta(beta) => {
                 let mut e = -0.0_f64;
                 for (j, &b) in beta.iter().enumerate() {
@@ -224,7 +224,7 @@ impl Glm {
 
     fn at(&self, source: &Source, x: MatRef<'_, f64>, k: usize, y: f64, w: f64) -> AtRow {
         let eta = self.eta(source, x, k, y, w);
-        let (mu, slope) = self.link.inverse_and_derivative(eta);
+        let (mu, slope) = self.get_link().inverse_and_derivative(eta);
         AtRow { eta, mu, slope }
     }
 
@@ -233,7 +233,7 @@ impl Glm {
         if w > 0.0 && r.slope != 0.0 {
             (
                 r.eta - 0.0 + (y - r.mu) / r.slope,
-                w * r.slope * r.slope / self.family.variance(r.mu),
+                w * r.slope * r.slope / self.get_family().variance(r.mu),
             )
         } else {
             (0.0, 0.0)
@@ -263,7 +263,7 @@ impl Glm {
             w2: &mut w2,
             wz: &mut wz,
         };
-        let summary = rows_at(self.family, self.link, inputs, out);
+        let summary = rows_at(*self.get_family(), *self.get_link(), inputs, out);
         BlockAt {
             terms,
             w2,
@@ -297,7 +297,7 @@ impl Glm {
         epistat_core::check::non_empty("x", rows.n_rows())?;
         // The first invalid weight, design row and response, the rows of
         // positive weight and the deviance at the starting means.
-        let family = self.family;
+        let family = *self.get_family();
         let mut bad_weight: Option<(usize, f64)> = None;
         let mut bad_x: Option<usize> = None;
         let mut bad_y: Option<usize> = None;
@@ -305,7 +305,7 @@ impl Glm {
         let mut used = 0_usize;
         let mut old_deviance = empty_sum();
         let start = Source::Start;
-        let ridge = self.ridge != 0.0;
+        let ridge = *self.get_ridge() != 0.0;
         let mut column_range: Option<(f64, f64)> = None;
         in_order(
             rows,
@@ -376,9 +376,9 @@ impl Glm {
             }
             .into());
         }
-        crate::error::tolerance("tolerance", self.tolerance)?;
+        crate::error::tolerance("tolerance", *self.get_tolerance())?;
         family.check()?;
-        family.check_link(self.link)?;
+        family.check_link(*self.get_link())?;
         if column_range.is_some_and(|(lo, hi)| lo < hi) {
             return Err(Error::NotIntercept { column: 0 });
         }
@@ -397,13 +397,13 @@ impl Glm {
         // they were formed with its deviance.
         let mut ahead: Option<Summed> = None;
 
-        for iteration in 1..=self.max_iterations {
+        for iteration in 1..=*self.get_max_iterations() {
             iterations = iteration;
             let source = match &previous {
                 None if iteration == 1 => Source::Start,
                 _ => Source::Beta(beta.clone()),
             };
-            if iteration == 1 && self.ridge == 0.0 {
+            if iteration == 1 && *self.get_ridge() == 0.0 {
                 // The products at the starting means over every column give
                 // the Gram matrix the screen for aliased columns reads, and
                 // are those of this iteration when no column is aliased.
@@ -411,8 +411,8 @@ impl Glm {
                 if let Some(row) = all.bad {
                     return Err(working_weight(row));
                 }
-                let keep = screened_columns(&all.gram, rows.n_rows(), self.tolerance, |m| {
-                    independent_columns(self, rows, self.tolerance, m)
+                let keep = screened_columns(&all.gram, rows.n_rows(), *self.get_tolerance(), |m| {
+                    independent_columns(self, rows, *self.get_tolerance(), m)
                 });
                 columns = (0..p).filter(|&j| keep[j]).collect();
                 if columns.len() == p {
@@ -428,7 +428,7 @@ impl Glm {
             }
             let mut gram = summed.gram;
             for j in 1..gram.ncols() {
-                gram[(j, j)] += self.ridge;
+                gram[(j, j)] += *self.get_ridge();
             }
             let solution =
                 epistat_linalg::solve(gram.as_ref(), summed.cross.as_ref(), &Attempt::SYMMETRIC)?;
@@ -448,7 +448,7 @@ impl Glm {
                 let mut halvings = 0;
                 while !current_deviance.is_finite() || !at.valid {
                     halvings += 1;
-                    if halvings > self.max_iterations {
+                    if halvings > *self.get_max_iterations() {
                         return Err(Error::StepHalving);
                     }
                     for (b, o) in beta.iter_mut().zip(old) {
@@ -461,7 +461,7 @@ impl Glm {
             }
             ahead = at.products;
             if (current_deviance - old_deviance).abs() / (0.1 + current_deviance.abs())
-                < self.tolerance
+                < *self.get_tolerance()
             {
                 converged = true;
                 break;
@@ -526,7 +526,7 @@ impl Glm {
             boundary,
             dispersion,
             covariance,
-            model: *self,
+            model: self.clone(),
             columns,
             beta,
             weights_from,
@@ -793,7 +793,7 @@ impl RowsFit {
         }
     }
 
-    /// The fitted mean of each row, as [`Fit::fitted`](crate::Fit::fitted).
+    /// The fitted mean of each row, as [`GlmFit::fitted`](crate::GlmFit::fitted).
     #[must_use]
     pub fn fitted(&self, rows: &dyn Rows) -> Vec<f64> {
         let source = Source::Beta(self.beta.clone());
@@ -844,7 +844,7 @@ impl RowsFit {
         });
         let n = rows.n_rows();
         let rank = self.rank;
-        let model = self.model;
+        let model = self.model.clone();
         let fitted = Source::Beta(self.beta.clone());
         // The score of each row of a block, divided by one less its leverage
         // for HC3, and its reduced design.
@@ -858,7 +858,7 @@ impl RowsFit {
                     let (_, w2) = model.working(then, y, w);
                     let now = model.at(&fitted, b.x.as_ref(), k, y, w);
                     let r = if w2 > 0.0 {
-                        w2 * (y - now.mu) / model.link.derivative(now.eta)
+                        w2 * (y - now.mu) / model.get_link().derivative(now.eta)
                     } else {
                         0.0
                     };

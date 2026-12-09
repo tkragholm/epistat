@@ -3,7 +3,7 @@
 //!
 //! [`Glm::fit`] takes a [`GlmData`], a design matrix, a response and optional
 //! prior weights, offset and starting coefficients checked once, and returns a
-//! [`Fit`]. [`Fit::full_rank`] gives every coefficient of a fit that converged
+//! [`GlmFit`]. [`GlmFit::full_rank`] gives every coefficient of a fit that converged
 //! with no aliased column, and [`Glm::linear_predictor`] and [`Glm::predict`]
 //! carry a fit to new rows. The families and
 //! links, with their formulas, are described in the documentation of [`Family`]
@@ -104,7 +104,7 @@
 //!
 //! [`tidy`] describes the coefficient tables every fit gives through
 //! [`epistat_core::Tidy`], by the data's column names, and
-//! [`Fit::sandwich`], the robust covariance from the fit and its data.
+//! [`GlmFit::sandwich`], the robust covariance from the fit and its data.
 //!
 //! # Conventions
 //!
@@ -127,28 +127,28 @@
 //! |---|---|
 //! | `glm(y ~ x, family = binomial)` | [`Glm::new`]`(`[`Family::Binomial`]`, `[`Link::Logit`]`).fit(&data)` on a [`GlmData`] |
 //! | `glm(..., weights = w)` for frequency or sampling weights, `offset = o`, `start = s` | [`GlmDataBuilder::case_weights`] with [`CaseWeights`](epistat_core::CaseWeights), [`GlmDataBuilder::offset`], [`GlmDataBuilder::start`] |
-//! | `summary(fit)$coefficients`, `exp(coef(fit))` | [`Tidy::tidy`](epistat_core::Tidy::tidy) on a [`Fit`], then `exp()` on the table |
-//! | `sandwich::vcovHC(fit, type = "HC0")`, `"HC1"`, `"HC3"`, `sandwich::vcovCL(fit, cluster = g)` | [`Fit::sandwich`] with [`SandwichType::Unadjusted`], [`SandwichType::Hc1`], [`SandwichType::Hc3`] and clusters |
+//! | `summary(fit)$coefficients`, `exp(coef(fit))` | [`Tidy::tidy`](epistat_core::Tidy::tidy) on a [`GlmFit`], then `exp()` on the table |
+//! | `sandwich::vcovHC(fit, type = "HC0")`, `"HC1"`, `"HC3"`, `sandwich::vcovCL(fit, cluster = g)` | [`GlmFit::sandwich`] with [`SandwichType::Unadjusted`], [`SandwichType::Hc1`], [`SandwichType::Hc3`] and clusters |
 //! | `glm(..., method = "detect_separation")` of detectseparation | [`separation::check`]`(&data)` |
-//! | `confint(fit)` on a `glm` | [`Fit::profile_intervals`]`(&data, &Profile::default())` |
+//! | `confint(fit)` on a `glm` | [`GlmFit::profile_intervals`]`(&data, &Profile::default())` |
 //! | `logistf(y ~ x)` of logistf | [`Firth::fit`](firth::Firth::fit)`(&data)` |
-//! | `sandwich::estfun(fit)`, `sandwich::bread(fit)` | [`Fit::scores`], [`Fit::bread`] |
+//! | `sandwich::estfun(fit)`, `sandwich::bread(fit)` | [`GlmFit::scores`], [`GlmFit::bread`] |
 //! | `MASS::glm.nb(y ~ x)` | [`NegBin::new`]`().fit(&data)` |
 //! | `glmnet::glmnet(x, y, alpha = 1, lambda = l)` | [`ElasticNet::lasso`]`(family, l).fit(&data)`; `alpha = 0` is [`ElasticNet::ridge`] |
 //! | `glmnet(..., standardize = FALSE, penalty.factor = f)` | `ElasticNet { penalty_factor: Some(f), ..ElasticNet::lasso(family, l) }`, with an unpenalised constant column for glmnet's intercept; the response scaling and the rescaling of `f` are glmnet's by default |
 //! | the same objective without glmnet's scalings | `scaling: ResponseScaling::None` and `penalty_scaling: PenaltyFactors::AsGiven` |
 //! | `fixest::feols(y ~ x \| fe)` | [`Feols`]`::default().fit(x, &y, &fixed_effects)` with [`FixedEffects`] |
-//! | `fwildclusterboot::boottest(fit, param = "x", clustid = "g", B = 9999)` | [`FeolsFit::wild_bootstrap`] or [`Fit::wild_bootstrap`] with [`wild::Hypothesis::Coefficient`] and [`wild::WildBootstrap::new`] |
+//! | `fwildclusterboot::boottest(fit, param = "x", clustid = "g", B = 9999)` | [`FeolsFit::wild_bootstrap`] or [`GlmFit::wild_bootstrap`] with [`wild::Hypothesis::Coefficient`] and [`wild::WildBootstrap::new`] |
 //! | `MASS::polr(y ~ x, method = "logistic")` | [`Ordinal::new`]`(`[`OrdinalLink::Logit`]`).fit(&data)` on an [`OrdinalData`] |
 //! | `nnet::multinom(y ~ x)` | [`Multinom::default`]`().fit(&data)` on a [`MultinomData`] |
-//! | `residuals(fit, type = "pearson")`, `hatvalues(fit)`, `rstudent(fit)`, `cooks.distance(fit)` | [`Fit::residuals`], [`Fit::leverages`], [`Fit::influence`] |
-//! | `predict(fit, newdata, se.fit = TRUE)` | [`Fit::predictions`] |
-//! | `anova(m0, m1, test = "Chisq")`, `drop1(fit, test = "F")` | [`compare`], [`Fit::drop1`] with [`GlmDataBuilder::terms`] |
+//! | `residuals(fit, type = "pearson")`, `hatvalues(fit)`, `rstudent(fit)`, `cooks.distance(fit)` | [`GlmFit::residuals`], [`GlmFit::leverages`], [`GlmFit::influence`] |
+//! | `predict(fit, newdata, se.fit = TRUE)` | [`GlmFit::predictions`] |
+//! | `anova(m0, m1, test = "Chisq")`, `drop1(fit, test = "F")` | [`compare`], [`GlmFit::drop1`] with [`GlmDataBuilder::terms`] |
 //! | `AER::dispersiontest(fit, trafo = 2)` | [`dispersion_test`] |
-//! | `car::linearHypothesis(fit, c("b", "c"), vcov. = vcovHC(fit, "HC3"))` | [`Fit::wald_test`] with [`Variance::Sandwich`] |
-//! | `multcomp::glht(fit, linfct = L)` | [`Fit::linear_combinations`] |
+//! | `car::linearHypothesis(fit, c("b", "c"), vcov. = vcovHC(fit, "HC3"))` | [`GlmFit::wald_test`] with [`Variance::Sandwich`] |
+//! | `multcomp::glht(fit, linfct = L)` | [`GlmFit::linear_combinations`] |
 //! | `model.matrix(~ age + relevel(f, "b") + age:f)` | [`design::Design::builder`] with `numeric`, `factor` and `interaction` |
-//! | `add1(fit, scope, test = "Chisq")`, `step(fit, direction = "both", k = log(n))` | [`Fit::add1`], [`stepwise::step`] with [`stepwise::Step`] |
+//! | `add1(fit, scope, test = "Chisq")`, `step(fit, direction = "both", k = log(n))` | [`GlmFit::add1`], [`stepwise::step`] with [`stepwise::Step`] |
 //! | `ResourceSelection::hoslem.test(y, p, g = 10)`, `rms::val.prob(p, y)` | [`calibration::hosmer_lemeshow`], [`calibration::calibration_line`] |
 //! | `pscl::hurdle(y ~ x \| z, dist = "negbin")`, `pscl::zeroinfl(y ~ x \| z)` | [`Hurdle::new`]`(`[`CountDist::NegBin`]`).fit(&count, &zero)`, [`ZeroInfl::new`]`(`[`CountDist::Poisson`]`).fit(&count, &zero)` with a [`GlmData`] for each part |
 //! | `glm(y ~ x, family = binomial(link = "log"))`, `logbin::logbin(y ~ x)` | [`LogBinomial::new`]`().fit(&data)` |
@@ -214,7 +214,7 @@ pub use epistat_stats::logistic::expit;
 pub use error::Error;
 pub use family::{Family, Link};
 pub use feols::{Feols, FeolsCovariance, FeolsFit, GDf, KFixef, Ssc, Vcov};
-pub use fit::{Fit, Glm, OnSeparation};
+pub use fit::{ConvergenceRule, Glm, GlmFit, StepHalving};
 pub use gee::{Association, Correlation, Gee, GeeFit, RobustVariance};
 pub use hypotheses::{RobustReference, Variance, WaldReference};
 pub use logbinomial::{LogBinomial, LogBinomialFit};
@@ -254,11 +254,11 @@ pub use epistat_stats::Error as StatsError;
 pub mod prelude {
     pub use crate::{
         Absorb, Association, BrantTest, Correlation, ElasticNet, ElasticNetFit, Family, Feols,
-        FeolsFit, Fit, FixedEffects, Gee, GeeData, GeeDataBuilder, GeeFit, Glm, GlmData,
-        GlmDataBuilder, Link, Mat, MatRef, Multinom, MultinomData, MultinomDataBuilder,
-        MultinomFit, NegBin, NegBinFit, OnSeparation, Ordinal, OrdinalData, OrdinalDataBuilder,
-        OrdinalFit, OrdinalLink, PenaltyFactors, ResponseScaling, RiskFit, RiskScale, SandwichType,
-        ThetaRule, Vcov, between_within, brant, expit, risk_regression,
+        FeolsFit, FixedEffects, Gee, GeeData, GeeDataBuilder, GeeFit, Glm, GlmData, GlmDataBuilder,
+        GlmFit, Link, Mat, MatRef, Multinom, MultinomData, MultinomDataBuilder, MultinomFit,
+        NegBin, NegBinFit, Ordinal, OrdinalData, OrdinalDataBuilder, OrdinalFit, OrdinalLink,
+        PenaltyFactors, ResponseScaling, RiskFit, RiskScale, SandwichType, ThetaRule, Vcov,
+        between_within, brant, expit, risk_regression,
     };
     pub use epistat_core::{CaseWeights, Coefficients, Covariance, Level, Tidy, VarianceKind};
 }
