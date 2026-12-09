@@ -8,6 +8,7 @@ use super::fit_two_part_weighted;
 use crate::Error;
 use crate::TwoPart;
 use crate::data::CostData;
+use crate::fit::converged;
 use crate::matrix_ops::select_rows_ref;
 use crate::utils::usize_to_f64;
 use crate::variance::CostVariance;
@@ -45,10 +46,11 @@ pub struct BootstrapSummary {
 /// [`Stream`](epistat_rng::Stream) seeded with `draws.seed`, the replicates
 /// drawn in turn, and fits them with the controls of `model` and the weights of the drawn
 /// rows, without the strategy's retries and without covariances. A replicate
-/// that does not converge, saturates or gives values that are not finite is
-/// skipped when `max_failures` is given, and the bootstrap fails once more
-/// than `max_failures` were skipped; with `None` the first such replicate
-/// fails it.
+/// that does not converge, unless the policy of `model` accepts that,
+/// saturates or gives values that are not finite is skipped when
+/// `max_failures` is given, and the bootstrap fails once more than
+/// `max_failures` were skipped; with `None` the first such replicate fails
+/// it, with [`Error::Refused`] for one that did not converge.
 ///
 /// # Errors
 ///
@@ -99,12 +101,14 @@ pub fn bootstrap(
             options,
             inference,
             None,
-        ) {
+        )
+        .and_then(converged)
+        {
             Ok(model) => {
                 logit.extend_from_slice(&model.logit.coefficients);
                 gamma.extend_from_slice(&model.gamma.coefficients);
             }
-            Err(Error::NotConverged { .. } | Error::Saturated | Error::NotFinite)
+            Err(Error::Refused(_) | Error::Saturated | Error::NotFinite)
                 if max_failures.is_some() =>
             {
                 failures += 1;

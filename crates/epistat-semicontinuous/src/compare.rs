@@ -75,7 +75,7 @@ use rayon::prelude::*;
 
 use crate::bind::Roles;
 use crate::data::{CostData, column};
-use crate::fit::Model;
+use crate::fit::{Model, converged};
 use crate::lognormal::{
     LogNormalFit, LogNormalOptions, log_likelihood as lognormal_log_likelihood,
 };
@@ -648,13 +648,13 @@ fn compare(data: &CostData<'_>, options: &Compare) -> Result<ModelComparison, Er
     let y = data.y_column();
     let two_part_default = options
         .includes(CandidateModel::TwoPart)
-        .then(|| two_part::fit(data, &options.two_part.controls(), None))
+        .then(|| two_part::fit(data, &options.two_part.controls(), None).and_then(converged))
         .transpose()?;
     let two_part_elastic_net = options
         .includes(CandidateModel::TwoPart)
         .then_some(options.two_part_elastic_net.as_ref())
         .flatten()
-        .map(|elastic_net| two_part::fit(data, &elastic_net.controls(), None))
+        .map(|elastic_net| two_part::fit(data, &elastic_net.controls(), None).and_then(converged))
         .transpose()?;
 
     let tweedie_power = options
@@ -666,11 +666,14 @@ fn compare(data: &CostData<'_>, options: &Compare) -> Result<ModelComparison, Er
         .unwrap_or(1.5);
     let tweedie_model = options
         .includes(CandidateModel::Tweedie)
-        .then(|| tweedie::fit(data, tweedie_power, &options.tweedie.controls(), None))
+        .then(|| {
+            tweedie::fit(data, tweedie_power, &options.tweedie.controls(), None)
+                .and_then(converged)
+        })
         .transpose()?;
     let lognormal_model = options
         .includes(CandidateModel::LogNormal)
-        .then(|| lognormal::fit(data, &options.lognormal.controls()))
+        .then(|| lognormal::fit(data, &options.lognormal.controls()).and_then(converged))
         .transpose()?;
 
     let tweedie_candidates = tweedie_candidates(data, &options.tweedie_powers)?;
@@ -808,19 +811,19 @@ fn cross_validate(
             let constant = is_constant(test.y());
 
             if options.includes(CandidateModel::TwoPart) {
-                let fitted = two_part::fit(&train_data, &two_part_controls, None)?;
+                let fitted = converged(two_part::fit(&train_data, &two_part_controls, None)?)?;
                 let prediction = fitted.predict(test.x.as_ref())?;
                 two_part = compute_model_fit_metrics(test.y(), &prediction.mean, None)?;
             }
 
             for (pos, power) in powers.iter().copied().enumerate() {
-                let model = tweedie::fit(&train_data, power, &tweedie_controls, None)?;
+                let model = converged(tweedie::fit(&train_data, power, &tweedie_controls, None)?)?;
                 let prediction = model.predict(test.x.as_ref())?;
                 tweedie[pos] = compute_model_fit_metrics(test.y(), &prediction.mean, Some(power))?;
             }
 
             if options.includes(CandidateModel::LogNormal) {
-                let model = lognormal::fit(&train_data, &lognormal_controls)?;
+                let model = converged(lognormal::fit(&train_data, &lognormal_controls)?)?;
                 let prediction = model.predict(test.x.as_ref())?;
                 lognormal = positive_metrics(&test.y, &prediction.mean_positive)?;
             }
@@ -902,7 +905,7 @@ pub fn select(data: &CostData<'_>, powers: &[f64]) -> Result<Selection, Error> {
 
     let tweedie_candidates = tweedie_candidates(data, powers)?;
 
-    let lognormal_candidate = match lognormal::fit(data, &LogNormalOptions::default()) {
+    let lognormal_candidate = match lognormal::fit(data, &LogNormalOptions::default()).and_then(converged) {
         Ok(model) => {
             let pred = model.predict(x)?;
             let metrics = positive_metrics(data.y(), &pred.mean_positive)?;
@@ -950,7 +953,9 @@ fn classic_park_test(x: MatRef<'_, f64>, y: MatRef<'_, f64>) -> Option<ParkTest>
         variance: None,
         frequency: false,
     };
-    let gamma = fit_tweedie(x_pos.as_ref(), y_pos.as_ref(), 2.0, options, none).ok()?;
+    let gamma = fit_tweedie(x_pos.as_ref(), y_pos.as_ref(), 2.0, options, none)
+        .and_then(converged)
+        .ok()?;
     let fitted = gamma.predict(x_pos.as_ref()).ok()?.mean;
     let outcome: Vec<f64> = (0..y_pos.nrows()).map(|i| y_pos[(i, 0)]).collect();
     let test = epistat_glm::park::classic_park_test(&fitted, &outcome).ok()??;
@@ -969,7 +974,9 @@ fn tweedie_candidates(data: &CostData<'_>, powers: &[f64]) -> Result<Vec<Tweedie
     let (x, y) = (data.x(), data.y_column());
     let mut candidates = Vec::new();
     for &power in powers {
-        let Ok(model) = tweedie::fit(data, power, &TweedieOptions::default(), None) else {
+        let Ok(model) =
+            tweedie::fit(data, power, &TweedieOptions::default(), None).and_then(converged)
+        else {
             continue;
         };
         let pred = model.predict(x)?;

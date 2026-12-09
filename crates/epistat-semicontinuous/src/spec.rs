@@ -57,9 +57,10 @@ epistat_core::spec! {
             /// finite estimate, separated classes or an outcome positive on
             /// every row, is replaced by the intercept-only prevalence model
             /// and the fit refused with [`FitError::Refused`] unless
-            /// [`FitPolicy::accept_separation`] accepts it. A part that does
-            /// not converge fails with [`Error::NotConverged`] after the
-            /// retries of [`retry`](Self::retry), whatever the policy says.
+            /// [`FitPolicy::accept_separation`] accepts it. A fit whose parts
+            /// have not both converged after the retries of
+            /// [`retry`](Self::retry) is refused in the same way unless
+            /// [`FitPolicy::accept_non_convergence`] accepts it.
             policy / get_policy: FitPolicy = FitPolicy::strict(), r _;
             /// Whether a logit whose smaller class has no more rows than the
             /// design has columns is replaced by the intercept-only
@@ -119,6 +120,11 @@ epistat_core::spec! {
             variance / get_variance: CostVariance = CostVariance::Auto, r "vcov";
             /// Whether a fit that fails is retried with a ridge.
             retry / get_retry: Retry = Retry::None, r _;
+            /// What the fit accepts of a result it flags: a fit that has not
+            /// converged after the retries of [`retry`](Self::retry) is
+            /// refused with [`FitError::Refused`] unless
+            /// [`FitPolicy::accept_non_convergence`] accepts it.
+            policy / get_policy: FitPolicy = FitPolicy::strict(), r _;
         }
         maybe {
             /// The column of the outcome, non-negative.
@@ -158,6 +164,11 @@ epistat_core::spec! {
             variance / get_variance: CostVariance = CostVariance::Auto, r "vcov";
             /// Whether a fit that fails is retried with a ridge.
             retry / get_retry: Retry = Retry::None, r _;
+            /// What the fit accepts of a result it flags: a least-squares
+            /// fit that has not converged, which glm's iteration reaches in
+            /// one step, is refused with [`FitError::Refused`] unless
+            /// [`FitPolicy::accept_non_convergence`] accepts it.
+            policy / get_policy: FitPolicy = FitPolicy::strict(), r _;
         }
         maybe {
             /// The column of the outcome, non-negative.
@@ -249,11 +260,11 @@ impl TwoPart {
     /// [`Error::Input`] for a penalty outside its domain
     /// ([`Regularisation`]); [`Error::Unsupported`] for a model-based
     /// covariance with sampling weights; [`Error::NoPositiveOutcome`] when no
-    /// outcome with a positive weight is positive; [`Error::NotConverged`],
-    /// [`Error::Saturated`], [`Error::NotFinite`] or [`Error::Singular`] when
-    /// a part fails and the retries do not recover it; all inside
-    /// [`FitError::Failed`]. [`FitError::Refused`] with the fit when the logit
-    /// is separated and the policy does not accept it.
+    /// outcome with a positive weight is positive; [`Error::Saturated`],
+    /// [`Error::NotFinite`] or [`Error::Singular`] when a part fails and the
+    /// retries do not recover it; all inside [`FitError::Failed`].
+    /// [`FitError::Refused`] with the fit when the logit is separated or a
+    /// part has not converged, and the policy does not accept it.
     pub fn fit_data(&self, data: &CostData<'_>) -> Result<TwoPartFit, FitError<TwoPartFit, Error>> {
         FitError::check(self.fit_unchecked(data)?, ORIGIN)
     }
@@ -287,6 +298,7 @@ impl Tweedie {
             l2_penalty: self.ridge,
             variance: self.variance,
             strategy: self.retry,
+            policy: self.policy,
         }
     }
 
@@ -326,9 +338,10 @@ impl Tweedie {
     /// [`Error::Input`] for a power outside $[1, 2]$; [`Error::Unsupported`]
     /// for a model-based covariance with sampling weights, and for a ridge on
     /// a design whose first column is not a constant intercept;
-    /// [`Error::NotConverged`], [`Error::Saturated`], [`Error::NotFinite`]
-    /// or [`Error::Singular`] when the fit fails and the retries do not
-    /// recover it.
+    /// [`Error::Saturated`], [`Error::NotFinite`] or [`Error::Singular`]
+    /// when the fit fails and the retries do not recover it; all inside
+    /// [`FitError::Failed`]. [`FitError::Refused`] with the fit when it has
+    /// not converged and the policy does not accept it.
     pub fn fit_data(&self, data: &CostData<'_>) -> Result<TweedieFit, FitError<TweedieFit, Error>> {
         FitError::check(self.fit_unchecked(data)?, ORIGIN)
     }
@@ -366,6 +379,7 @@ impl LogNormal {
             l2_penalty: self.ridge,
             variance: self.variance,
             strategy: self.retry,
+            policy: self.policy,
         }
     }
 
@@ -406,7 +420,9 @@ impl LogNormal {
     /// covariance with them, and for a ridge on a design whose first column
     /// is not a constant intercept; [`Error::NoPositiveOutcome`] without a
     /// positive outcome; [`Error::NotFinite`] or [`Error::Singular`] when the
-    /// fit fails and the retries do not recover it.
+    /// fit fails and the retries do not recover it; all inside
+    /// [`FitError::Failed`]. [`FitError::Refused`] with the fit when it has
+    /// not converged and the policy does not accept it.
     pub fn fit_data(
         &self,
         data: &CostData<'_>,

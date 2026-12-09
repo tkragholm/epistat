@@ -101,11 +101,12 @@ pub use batch::BATCH;
 
 use std::borrow::Cow;
 
-use epistat_core::CaseWeights;
+use epistat_core::{Acceptances, CaseWeights, Concern, Diagnostics, FitPolicy, Refusal};
 use epistat_linalg::{Mat, MatRef};
 use epistat_stats::sum::lanes;
 
 use crate::Error;
+use crate::error::ORIGIN;
 use crate::glm_part::GLM_TOLERANCE;
 use crate::glm_part::SUFFICIENT_DECREASE;
 use crate::matrix_ops::{center_columns, column_is_constant, weighted_column_means};
@@ -518,6 +519,15 @@ pub struct PreparedScratch {
     batch: batch::BatchScratch,
 }
 
+/// The refusal of a compact two-part refit whose logit is separated, as the
+/// dense fit refuses it under `policy`: coded `fit.separation`, with the
+/// policy's acceptances in its diagnostics.
+fn separation_refusal(policy: FitPolicy) -> Error {
+    let diagnostics =
+        Diagnostics::new(Acceptances::none().with_policy(policy)).with_separation(Vec::new());
+    Refusal::new(Concern::Separation, ORIGIN, diagnostics).into()
+}
+
 /// The result of [`PreparedGammaDesign::fit`].
 #[non_exhaustive]
 #[derive(Debug, Clone)]
@@ -838,7 +848,7 @@ impl PreparedTwoPartDesign {
         match logit_intercept_only {
             Some(InterceptOnly::AllZero) => return Err(Error::NoPositiveOutcome),
             Some(reason) if reason.is_refused(options.policy) => {
-                return Err(Error::Separation { reason });
+                return Err(separation_refusal(options.policy));
             }
             _ => {}
         }

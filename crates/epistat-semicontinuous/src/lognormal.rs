@@ -41,8 +41,8 @@
 //!    Softw. 2006;16(9):1-16.
 
 use epistat_core::{
-    Acceptances, CaseWeights, Coefficients, Covariance, Diagnostics, EffectScale, Fitted, Glance,
-    Level, Table, Tidy, VarianceKind, WeightKind,
+    Acceptances, CaseWeights, Coefficients, Covariance, Diagnostics, EffectScale, FitPolicy,
+    Fitted, Glance, Level, Table, Tidy, VarianceKind, WeightKind,
 };
 use epistat_glm::{Family, Link};
 use epistat_linalg::MatRef;
@@ -73,6 +73,8 @@ pub(crate) struct LogNormalOptions {
     pub variance: CostVariance,
     /// What a fit that fails does.
     pub strategy: Retry,
+    /// Whether a fit that has not converged after the retries is accepted.
+    pub policy: FitPolicy,
 }
 
 impl Default for LogNormalOptions {
@@ -81,6 +83,7 @@ impl Default for LogNormalOptions {
             l2_penalty: 0.0,
             variance: CostVariance::Auto,
             strategy: Retry::None,
+            policy: FitPolicy::strict(),
         }
     }
 }
@@ -371,6 +374,7 @@ pub(crate) fn fit_lognormal(
             ..base
         },
         |current| current.l2_penalty,
+        |fit: &LogNormalFit| fit.report.meta.converged,
         |current_options| {
             fit_lognormal_with_lambda(x, y, weights, clusters, current_options, inference)
         },
@@ -453,7 +457,7 @@ fn fit_lognormal_with_lambda(
 
     let meta = FitMetadata {
         iterations: fitted.iterations,
-        converged: true,
+        converged: fitted.converged,
         solver: SolverKind::Irls,
         ..FitMetadata::default()
     };
@@ -472,7 +476,10 @@ fn fit_lognormal_with_lambda(
         df_residual,
         n: (0..y.nrows()).filter(|&i| y[(i, 0)] > 0.0).count(),
         n_used,
-        diagnostics: crate::tidy::diagnostics(&report.meta, Acceptances::none()),
+        diagnostics: crate::tidy::diagnostics(
+            &report.meta,
+            Acceptances::none().with_policy(options.policy),
+        ),
         report,
         names: None,
         level: Level::P95,

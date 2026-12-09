@@ -33,6 +33,7 @@ pub(super) enum PartEstimate {
     Penalised {
         coefficients: Vec<f64>,
         iterations: usize,
+        converged: bool,
     },
     /// The intercept-only prevalence model of the logit part.
     InterceptOnly {
@@ -56,6 +57,16 @@ impl PartEstimate {
             Self::Glm(fitted) => fitted.iterations,
             Self::Penalised { iterations, .. } => *iterations,
             Self::InterceptOnly { .. } => 0,
+        }
+    }
+
+    /// Whether the part met its convergence rule; the intercept-only model
+    /// is in closed form.
+    pub(super) const fn converged(&self) -> bool {
+        match self {
+            Self::Glm(fitted) => fitted.converged,
+            Self::Penalised { converged, .. } => *converged,
+            Self::InterceptOnly { .. } => true,
         }
     }
 }
@@ -248,17 +259,13 @@ fn elastic_net_logit(
     let fit = model
         .fit_data(&data)
         .map_err(|e| glm_part::glm_error(e.into()))?;
-    if !fit.converged() {
-        return Err(Error::NotConverged {
-            iterations: fit.iterations(),
-        });
-    }
     if fit.estimates().iter().any(|b| !b.is_finite()) {
         return Err(Error::NotFinite);
     }
     Ok(PartEstimate::Penalised {
         coefficients: fit.estimates().to_vec(),
         iterations: fit.iterations(),
+        converged: fit.converged(),
     })
 }
 
@@ -269,7 +276,8 @@ fn elastic_net_logit(
 /// The working weights of the gamma family with log link are the prior
 /// weights, and the working response is `eta + (y - mu) / mu`. A step whose
 /// deviance is not finite is halved toward the coefficients before it, and
-/// the fit stops when `|D - D_old| / (|D| + 0.1)` falls below `tolerance`.
+/// the fit stops when `|D - D_old| / (|D| + 0.1)` falls below `tolerance`,
+/// or after `max_iterations` with its last coefficients, marked unconverged.
 /// The start is `warm`, or the intercept `ln` of the weighted mean of `y`.
 fn elastic_net_gamma(
     x: MatRef<'_, f64>,
@@ -332,12 +340,15 @@ fn elastic_net_gamma(
             return Ok(PartEstimate::Penalised {
                 coefficients: beta,
                 iterations: iteration,
+                converged: true,
             });
         }
         deviance = next;
     }
-    Err(Error::NotConverged {
+    Ok(PartEstimate::Penalised {
+        coefficients: beta,
         iterations: options.max_iterations,
+        converged: false,
     })
 }
 

@@ -45,8 +45,10 @@
 //! prior penalty on every coefficient but the intercept is glm's ridge; an
 //! elastic net is glm's binomial elastic net for the logit and glm's
 //! iteration with Gaussian elastic-net steps for the gamma part
-//! ([`Regularisation`]). [`Retry::Ridge`] retries a fit that fails
-//! with a growing ridge.
+//! ([`Regularisation`]). A fit whose parts have not both converged is
+//! refused, with the fit inside, unless the policy accepts non-convergence.
+//! [`Retry::Ridge`] retries a fit that fails or does not converge with a
+//! growing ridge.
 //!
 //! The intercept-only fallback and every retry are reported in the fit's
 //! [`TwoPartReport`].
@@ -207,7 +209,8 @@ pub(crate) struct TwoPartOptions {
     /// What the fit accepts: a separated logit, replaced by the
     /// intercept-only prevalence model, is refused unless separation is
     /// accepted, as R's `glm` warns that fitted probabilities of 0 or 1
-    /// occurred.
+    /// occurred, and a fit that has not converged after the retries unless
+    /// non-convergence is accepted.
     pub policy: FitPolicy,
     /// Whether a logit whose smaller class has no more rows than the design
     /// has columns is replaced by the intercept-only prevalence model
@@ -611,10 +614,11 @@ impl From<&TwoPartFit> for TwoPartWarmStart {
 /// [`Error::Input`] for a penalty outside its domain ([`Regularisation`]);
 /// [`Error::Unsupported`] for a model-based covariance with sampling weights;
 /// [`Error::NoPositiveOutcome`] when no outcome with a positive weight is
-/// positive; [`Error::Separation`] for a logit without a finite estimate
-/// refused by the policy; [`Error::NotConverged`], [`Error::Saturated`],
-/// [`Error::NotFinite`] or [`Error::Singular`] when a part fails and the
-/// strategy does not recover it.
+/// positive; [`Error::Saturated`], [`Error::NotFinite`] or
+/// [`Error::Singular`] when a part fails and the strategy does not recover
+/// it. A fit whose parts have not both converged after the strategy's
+/// retries is returned marked as unconverged, and a separated logit marked
+/// as separated, for the policy to decide.
 pub(crate) fn fit(
     data: &CostData<'_>,
     options: &TwoPartOptions,
@@ -644,6 +648,7 @@ pub(crate) fn fit(
             Regularisation::BayesianRidge { prior_scale } => 1.0 / (prior_scale * prior_scale),
             Regularisation::None => 0.0,
         },
+        |fit: &TwoPartFit| fit.report.meta.converged,
         |current_options| {
             fit_two_part_weighted(
                 data.x(),
@@ -773,9 +778,9 @@ pub(crate) fn fit_two_part_weighted(
         clusters_pos.as_deref(),
     )?;
 
-    let meta = |iterations| FitMetadata {
+    let meta = |iterations, converged| FitMetadata {
         iterations,
-        converged: true,
+        converged,
         solver: SolverKind::Irls,
         ..FitMetadata::default()
     };
@@ -783,8 +788,9 @@ pub(crate) fn fit_two_part_weighted(
     // the policy decides whether the fit stands.
     let separated = logit_intercept_only.is_some_and(InterceptOnly::is_separation);
     let accepted = Acceptances::none().with_policy(options.policy);
-    let part_diagnostics = |part, iterations| {
-        let diagnostics = crate::tidy::diagnostics(&meta(iterations), accepted);
+    let part_diagnostics = |part, estimate: &PartEstimate| {
+        let part_meta = meta(estimate.iterations(), estimate.converged());
+        let diagnostics = crate::tidy::diagnostics(&part_meta, accepted);
         with_separation(diagnostics, separated && part == Part::Logit)
     };
     let part = |part, estimate: &PartEstimate, covariance: Option<Covariance>, rows| {
@@ -800,11 +806,11 @@ pub(crate) fn fit_two_part_weighted(
             df_residual: df,
             n: rows,
             n_used,
-            meta: meta(estimate.iterations()),
+            meta: meta(estimate.iterations(), estimate.converged()),
             part,
             variance: inference.variance,
             names: None,
-            diagnostics: part_diagnostics(part, estimate.iterations()),
+            diagnostics: part_diagnostics(part, estimate),
             level: Level::P95,
         }
     };
@@ -812,7 +818,10 @@ pub(crate) fn fit_two_part_weighted(
         clusters_logit.unwrap_or_else(|| labels.iter().copied().collect::<BTreeSet<_>>().len())
     });
     let report = TwoPartReport {
-        meta: meta(logit.iterations() + gamma.iterations()),
+        meta: meta(
+            logit.iterations() + gamma.iterations(),
+            logit.converged() && gamma.converged(),
+        ),
         logit_intercept_only,
         variance: inference.variance,
         cluster_count,

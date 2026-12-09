@@ -23,9 +23,11 @@
 //! - the non-intercept columns of the design are centred on their weighted
 //!   means before the fit, when column 0 is a constant intercept, and the
 //!   coefficients and covariances are mapped back to the design as given;
-//! - a fit that does not converge, or whose linear predictor reaches the
-//!   bound of a log link, is refused with the crate's retryable errors, which
-//!   [`Retry::Ridge`](crate::Retry) retries;
+//! - a converged fit whose linear predictor reaches the bound of a log link
+//!   is refused with [`Error::Saturated`], and one with coefficients that are
+//!   not finite with [`Error::NotFinite`]; a fit that does not converge is
+//!   returned marked as such, for the caller to refuse with the fit inside.
+//!   [`Retry::Ridge`](crate::Retry) retries all three;
 //! - an aliased column, for which R reports `NA`, has the coefficient 0, as it
 //!   enters R's predictions, and the fit then has no covariance;
 //! - an undefined covariance, such as one without residual degrees of
@@ -98,11 +100,13 @@ pub(crate) struct Control {
     pub eta_bound: f64,
 }
 
-/// A converged fit, with what its covariance needs.
+/// A fit, with what its covariance needs.
 pub(crate) struct Fitted {
     /// The coefficients on the design as given.
     pub coefficients: Vec<f64>,
     pub iterations: usize,
+    /// Whether the fit met its convergence rule.
+    pub converged: bool,
     /// The Pearson dispersion, 1 for the binomial family.
     pub dispersion: Option<f64>,
     fit: GlmFit,
@@ -198,20 +202,20 @@ pub(crate) fn fit(
         iterations = settled.iterations() + fit.iterations() + steps;
         fit = settled;
     }
-    if !fit.converged() {
-        return Err(Error::NotConverged { iterations });
-    }
+    let converged = fit.converged();
     // An aliased column, R's `NA`, enters the predictions as 0, as in R's
     // `predict.glm`; its fit has no covariance.
     let coefficients: Vec<f64> = fit.estimates().iter().map(|b| b.unwrap_or(0.0)).collect();
     if coefficients.iter().any(|b| !b.is_finite()) {
         return Err(Error::NotFinite);
     }
+    // The bound is a property of the estimate, so only a converged fit is
+    // held to it; one that has not converged is refused for that.
     let max_eta = fit
         .linear_predictor()
         .iter()
         .fold(0.0_f64, |acc, eta| acc.max(eta.abs()));
-    if max_eta >= control.eta_bound {
+    if converged && max_eta >= control.eta_bound {
         return Err(Error::Saturated);
     }
     let coefficients = match &centred {
@@ -221,6 +225,7 @@ pub(crate) fn fit(
     Ok(Fitted {
         coefficients,
         iterations,
+        converged,
         dispersion: fit.dispersion(),
         fit,
         centred,

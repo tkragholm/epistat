@@ -8,10 +8,12 @@
 //! computation on accepted input. [`Classify`] gives a binding the concept
 //! and the crate that raised it.
 //!
-//! Under [`Retry::Ridge`](crate::Retry::Ridge) a fit that ends
-//! in [`Error::NotConverged`], [`Error::Saturated`], [`Error::Singular`] or
-//! [`Error::NotFinite`] is
-//! retried with a stronger ridge; every other error ends the fit at once.
+//! A fit that does not converge, or whose logit part is separated, comes
+//! back with the fit inside [`FitError::Refused`], unless its
+//! [`FitPolicy`](epistat_core::FitPolicy) accepts it. Under
+//! [`Retry::Ridge`](crate::Retry::Ridge) a fit that does not converge or
+//! ends in [`Error::Saturated`], [`Error::Singular`] or [`Error::NotFinite`]
+//! is retried with a stronger ridge; every other error ends the fit at once.
 
 use epistat_core::{
     Classify, CoefficientError, Concept, FitError, InputError, Refusal, VarianceKind,
@@ -49,8 +51,11 @@ pub enum Error {
         /// What was asked for.
         what: &'static str,
     },
-    /// `fit.not_converged`: the iteration did not meet its
-    /// convergence rule.
+    /// `fit.not_converged`: an iteration with no result of its own to
+    /// return did not meet its convergence rule: a compact refit of the
+    /// [`engine`](crate::engine), whose caller runs the dense fit instead,
+    /// or the starting fit of the sampler. A dense fit that does not
+    /// converge is refused with the fit inside.
     #[error("no convergence in {iterations} iterations")]
     NotConverged {
         /// The iterations run.
@@ -92,14 +97,6 @@ pub enum Error {
         /// The fewest draws any chain kept.
         found: usize,
     },
-    /// `fit.separation`: the logit part of a compact refit has no finite
-    /// maximum-likelihood estimate, for the reason given, and the policy
-    /// does not accept separation.
-    #[error("the logit part has no finite estimate: {reason:?}")]
-    Separation {
-        /// Why the logit cannot be fitted.
-        reason: crate::two_part::InterceptOnly,
-    },
     /// `unsupported.option`: a coefficient table asked for a
     /// covariance the fit did not compute, such as the sandwich from a fit with
     /// a model-based covariance, any covariance from a fit with
@@ -125,14 +122,17 @@ pub enum Error {
     #[error(transparent)]
     Coefficient(#[from] CoefficientError),
     /// A fit that its [`FitPolicy`](epistat_core::FitPolicy) refused, with
-    /// the concerns that refused it.
+    /// the concerns that refused it: the fit itself, a candidate of a
+    /// comparison, a replicate of a bootstrap, or a compact refit whose
+    /// logit part is separated.
     #[error(transparent)]
     Refused(#[from] Refusal),
 }
 
 impl Error {
     /// Whether a stronger ridge can be expected to help: the failures that
-    /// [`Retry::Ridge`](crate::Retry::Ridge) retries.
+    /// [`Retry::Ridge`](crate::Retry::Ridge) retries, beside a fit that did
+    /// not converge.
     pub(crate) const fn is_retryable(&self) -> bool {
         matches!(
             self,
@@ -155,7 +155,6 @@ impl Classify for Error {
             Self::MissingFamilies => Concept::Role,
             Self::Unsupported { .. } | Self::NoCovariance { .. } => Concept::UnsupportedOption,
             Self::NotConverged { .. } => Concept::NotConverged,
-            Self::Separation { .. } => Concept::Separation,
             Self::Singular | Self::IllConditioned => Concept::Singular,
             Self::TooManyFailures { .. } => Concept::CellsFailed,
             Self::Saturated | Self::NotFinite | Self::TooFewDraws { .. } => Concept::Numerical,

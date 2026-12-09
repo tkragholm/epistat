@@ -86,7 +86,8 @@
 //! `10^7`, and a tolerance below about `1e-13` may not be reached at all.
 //! The fit then stops by the rule above, with `max_iterations` 50 by default.
 //! A fit that neither method settles and whose deviance rule does not hold
-//! reports [`Error::NotConverged`]. Fifty iterations leave room for slow iterations: a
+//! is refused, with the fit inside, unless the policy accepts
+//! non-convergence. Fifty iterations leave room for slow iterations: a
 //! contraction of 0.3 per step goes from a distance of 1 to `1e-8` in 16 steps.
 //!
 //! # Standard errors
@@ -113,7 +114,7 @@
 //! 3. Zeileis A. Object-oriented computation of sandwich estimators. J Stat
 //!    Softw. 2006;16(9):1-16.
 
-use epistat_core::CaseWeights;
+use epistat_core::{CaseWeights, FitPolicy};
 use epistat_glm::diagnostics::{pearson_statistic, residual_df};
 use epistat_glm::{Family, Link};
 use epistat_linalg::{Mat, MatRef};
@@ -163,6 +164,8 @@ pub(crate) struct TweedieOptions {
     pub variance: CostVariance,
     /// What a fit that fails does.
     pub strategy: Retry,
+    /// Whether a fit that has not converged after the retries is accepted.
+    pub policy: FitPolicy,
 }
 
 impl Default for TweedieOptions {
@@ -173,6 +176,7 @@ impl Default for TweedieOptions {
             l2_penalty: 0.0,
             variance: CostVariance::Auto,
             strategy: Retry::None,
+            policy: FitPolicy::strict(),
         }
     }
 }
@@ -418,6 +422,7 @@ fn fit_tweedie_weighted(
             ..base
         },
         |current| current.l2_penalty,
+        |fit: &TweedieFit| fit.report.meta.converged,
         |current_options| {
             fit_tweedie_once(
                 FinalFit {
@@ -428,6 +433,7 @@ fn fit_tweedie_weighted(
                     power,
                     inference,
                     lambda: current_options.l2_penalty,
+                    policy: current_options.policy,
                 },
                 current_options,
                 warm,
@@ -494,10 +500,11 @@ fn fit_tweedie_once(
         request,
         &column_mat(&fitted.coefficients),
         fitted.iterations,
+        fitted.converged,
     )
 }
 
-/// The data and choices a converged fit is finished with.
+/// The data and choices a fit is finished with.
 #[derive(Clone, Copy)]
 struct FinalFit<'a> {
     x: MatRef<'a, f64>,
@@ -507,12 +514,14 @@ struct FinalFit<'a> {
     power: f64,
     inference: Inference,
     lambda: f64,
+    policy: FitPolicy,
 }
 
 fn finalize_fit(
     request: FinalFit<'_>,
     beta_final: &Mat<f64>,
     iterations: usize,
+    converged: bool,
 ) -> Result<TweedieFit, Error> {
     let FinalFit {
         x,
@@ -522,6 +531,7 @@ fn finalize_fit(
         power,
         inference,
         lambda,
+        policy,
     } = request;
     let p = x.ncols();
     let ones = Mat::from_fn(x.nrows(), 1, |_, _| 1.0);
@@ -577,7 +587,7 @@ fn finalize_fit(
     };
     let meta = FitMetadata {
         iterations,
-        converged: true,
+        converged,
         solver: SolverKind::Irls,
         ..FitMetadata::default()
     };
@@ -596,7 +606,10 @@ fn finalize_fit(
         df_residual,
         n: x.nrows(),
         n_used,
-        diagnostics: crate::tidy::diagnostics(&report.meta, Acceptances::none()),
+        diagnostics: crate::tidy::diagnostics(
+            &report.meta,
+            Acceptances::none().with_policy(policy),
+        ),
         report,
         names: None,
         level: Level::P95,
@@ -614,9 +627,11 @@ fn finalize_fit(
 ///
 /// [`Error::Input`] for a power outside `[1, 2]`; [`Error::Unsupported`] for a
 /// model-based covariance with sampling weights, and for a ridge on a design
-/// whose first column is not a constant intercept; [`Error::NotConverged`],
-/// [`Error::Saturated`], [`Error::NotFinite`] or [`Error::Singular`] when the
-/// fit fails and the strategy does not recover it.
+/// whose first column is not a constant intercept; [`Error::Saturated`],
+/// [`Error::NotFinite`] or [`Error::Singular`] when the fit fails and the
+/// strategy does not recover it. A fit that has not converged after the
+/// strategy's retries is returned marked as unconverged, for the policy to
+/// decide.
 pub(crate) fn fit(
     data: &CostData<'_>,
     power: f64,

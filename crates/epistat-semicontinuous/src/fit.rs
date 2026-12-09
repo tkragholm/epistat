@@ -1,9 +1,11 @@
 //! What every fit shares: the [`Model`] trait, the fit metadata, and the
 //! relaxed strategy that retries a failed fit with a growing ridge.
 
+use epistat_core::{Concern, Fitted, Refusal};
 use epistat_linalg::MatRef;
 
 use crate::Error;
+use crate::error::ORIGIN;
 
 mod sealed {
     /// Implemented by the fitted models of this crate only.
@@ -70,8 +72,9 @@ impl Default for FitMetadata {
 
 /// Whether a fit that fails is retried with a ridge.
 ///
-/// The default does not retry: a fit that does not converge, ends at the
-/// bound of the log link or meets a singular system returns the error.
+/// The default does not retry: a fit that does not converge is refused with
+/// the fit inside, and one that ends at the bound of the log link or meets a
+/// singular system returns the error.
 /// [`Ridge`](Self::Ridge) is a repair and must be asked for; every attempt it
 /// makes is reported in the fit's `attempts` and the attempt that succeeded
 /// in [`FitMetadata::fallback_attempts`].
@@ -114,8 +117,9 @@ pub struct AttemptDiagnostics {
     pub outcome: AttemptOutcome,
 }
 
-/// A successful fit from [`run_with_retries`]: the fitted value, the failed attempts
-/// before it, and the index of the attempt that succeeded.
+/// A fit from [`run_with_retries`]: the fitted value, the failed attempts
+/// before it, and the index of its attempt. The fit has converged unless
+/// every attempt failed and the last one returned a fit that did not.
 pub(crate) struct RetriedFit<T> {
     pub fit: T,
     pub attempts: Vec<AttemptDiagnostics>,
@@ -125,15 +129,18 @@ pub(crate) struct RetriedFit<T> {
 /// Run `fit` once under [`Retry::None`], or up to `1 + max_retries` times under
 /// [`Retry::Ridge`].
 ///
-/// Attempt `k > 0` fits with `relax(base, fallback_lambda, 10^(k-1))`. A retryable
-/// failure ([`Error::is_retryable`]) is recorded as `Diverged` with
-/// `lambda_used(options)` and the next attempt runs. Any other error is returned at
-/// once. If every attempt fails, the last retryable error is returned.
+/// Attempt `k > 0` fits with `relax(base, fallback_lambda, 10^(k-1))`. A fit
+/// that has not `converged`, or a retryable failure ([`Error::is_retryable`]),
+/// is recorded as `Diverged` with `lambda_used(options)` and the next attempt
+/// runs. Any other error is returned at once. If every attempt fails, the
+/// last one's outcome is returned: its error, or its fit that has not
+/// converged, without its own entry among the failed attempts.
 pub(crate) fn run_with_retries<O: Copy, T>(
     base: O,
     strategy: Retry,
     relax: impl Fn(O, f64, f64) -> O,
     lambda_used: impl Fn(&O) -> f64,
+    converged: impl Fn(&T) -> bool,
     mut fit: impl FnMut(O) -> Result<T, Error>,
 ) -> Result<RetriedFit<T>, Error> {
     let max_attempts = match strategy {
@@ -142,7 +149,7 @@ pub(crate) fn run_with_retries<O: Copy, T>(
     };
     let mut current = base;
     let mut attempts = Vec::new();
-    let mut last_err = None;
+    let mut last = None;
 
     for attempt_idx in 0..max_attempts {
         if attempt_idx > 0
@@ -156,25 +163,54 @@ pub(crate) fn run_with_retries<O: Copy, T>(
         }
 
         let lambda = lambda_used(&current);
+        let failed = AttemptDiagnostics {
+            attempt: attempt_idx,
+            lambda_used: lambda,
+            outcome: AttemptOutcome::Diverged,
+        };
         match fit(current) {
-            Ok(fit) => {
+            Ok(fit) if converged(&fit) => {
                 return Ok(RetriedFit {
                     fit,
                     attempts,
                     attempt_idx,
                 });
             }
+            Ok(fit) => {
+                attempts.push(failed);
+                last = Some(Ok((fit, attempt_idx)));
+            }
             Err(err) if err.is_retryable() => {
-                attempts.push(AttemptDiagnostics {
-                    attempt: attempt_idx,
-                    lambda_used: lambda,
-                    outcome: AttemptOutcome::Diverged,
-                });
-                last_err = Some(err);
+                attempts.push(failed);
+                last = Some(Err(err));
             }
             Err(err) => return Err(err),
         }
     }
 
-    Err(last_err.unwrap_or(Error::NotConverged { iterations: 0 }))
+    match last.expect("at least one attempt") {
+        Ok((fit, attempt_idx)) => {
+            attempts.pop();
+            Ok(RetriedFit {
+                fit,
+                attempts,
+                attempt_idx,
+            })
+        }
+        Err(err) => Err(err),
+    }
+}
+
+/// `fit`, or [`Error::Refused`] when it has not converged and its policy
+/// does not accept that: for the fits a comparison, a selection or a
+/// bootstrap makes inside, whose failure skips them. A separation the
+/// policy refuses does not refuse such a fit.
+pub(crate) fn converged<T: Fitted>(fit: T) -> Result<T, Error> {
+    let diagnostics = fit.diagnostics();
+    if diagnostics.flags(Concern::NonConvergence)
+        && !diagnostics.accepted().accepts(Concern::NonConvergence)
+    {
+        return Err(Refusal::new(Concern::NonConvergence, ORIGIN, diagnostics.clone()).into());
+    }
+    Ok(fit)
 }
