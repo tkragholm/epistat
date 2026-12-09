@@ -12,13 +12,13 @@ use epistat_stats::sum::lanes;
 
 /// The terms of one effect or placebo in one direction.
 pub(super) struct Terms {
-    /// `N^1_l` or `N^0_l`: the weighted number of switchers.
+    /// $N^1_l$ or $N^0_l$: the weighted number of switchers.
     pub n: f64,
     /// The same, unweighted.
     pub n_dw: f64,
-    /// `U_{G,g,l}` of each grid group, empty when `n` is 0.
+    /// $U_{g,l}$ of each grid group, empty when `n` is 0.
     pub u: Vec<f64>,
-    /// `U^var_{G,g,l}` of each grid group, empty when `n` is 0.
+    /// $U^{\text{var}}_ {g,l}$ of each grid group, empty when `n` is 0.
     pub u_var: Vec<f64>,
     /// The weight of each cell in the count of observations, empty when `n`
     /// is 0.
@@ -34,15 +34,16 @@ pub(super) struct Terms {
 pub(super) struct DirectionTerms {
     pub effects: Vec<Terms>,
     pub placebos: Vec<Terms>,
-    /// `sum_l N_l`.
+    /// $\sum_l N_l$.
     pub sum_n: f64,
     /// The average total effect's numerator and variance terms per grid
     /// group, divided by `ate_den`.
     pub ate_u: Vec<f64>,
     pub ate_u_var: Vec<f64>,
     pub ate_den: f64,
-    /// Per effect and cell: the switcher's change in treatment at `F_g - 1 +
-    /// l` (0 or NaN in other cells), as `delta_D_g_l_XX`.
+    /// Per effect and cell: the switcher's change in treatment at
+    /// $F_g - 1 + l$, $(2 S_g - 1)(D_{g,F_g-1+l} - D_{g,1})$ (0 or NaN in
+    /// other cells).
     pub delta_d_g: Vec<Vec<f64>>,
 }
 
@@ -139,7 +140,7 @@ fn path_sums(panel: &Panel, key: &[usize], n_keys: usize, member: &[bool], diff:
 pub(super) struct Paths {
     /// Which cohort each grid group is demeaned within: 2 for its path to
     /// the effect, 1 for its path to effect 1, 0 for its baseline and
-    /// `F_g`.
+    /// $F_g$.
     level: Vec<u8>,
     /// The cohort of each grid group at each of the three levels, within
     /// the stratum, and the numbers of cohorts.
@@ -152,13 +153,13 @@ pub(super) struct Paths {
 type Level = ((Vec<usize>, usize), Vec<bool>);
 
 /// The switchers' cohorts of `less_conservative_se` for effects
-/// `1..=effects`. A group's path to effect `l` is its baseline, `F_g` and
-/// its treatments at `F_g, ..., F_g - 1 + l`, a treatment outside the panel
-/// or missing taken from the period before. A switcher of effect `l` is
-/// demeaned among the switchers with the same path to `l` when another
+/// `1..=effects`. A group's path to effect $l$ is its baseline, $F_g$ and
+/// its treatments at $F_g, \dots, F_g - 1 + l$, a treatment outside the
+/// panel or missing taken from the period before. A switcher of effect $l$
+/// is demeaned among the switchers with the same path to $l$ when another
 /// group shares that path, else among those with the same path to effect 1
 /// when another group shares that, else among those with its baseline and
-/// `F_g`; always within the stratum.
+/// $F_g$; always within the stratum.
 fn path_cohorts(panel: &Panel, effects: usize) -> Vec<Paths> {
     let nt = panel.nt;
     let gn = panel.n_grid_groups();
@@ -224,7 +225,7 @@ fn path_cohorts(panel: &Panel, effects: usize) -> Vec<Paths> {
     out
 }
 
-/// The long difference `Y_t - Y_{t-q}`, or `Y_t - Y_{t+q}` when `lead`.
+/// The long difference $Y_t - Y_{t-q}$, or $Y_t - Y_{t+q}$ when `lead`.
 fn long_diff(panel: &Panel, q: usize, lead: bool) -> Vec<f64> {
     let nt = panel.nt;
     (0..panel.n_grid_groups() * nt)
@@ -246,7 +247,7 @@ fn long_diff(panel: &Panel, q: usize, lead: bool) -> Vec<f64> {
 }
 
 /// For `same_switchers`: how many of the horizons `1..=horizons` after
-/// (`lead` false) or before (`lead` true) `F_g - 1` each group has a long
+/// (`lead` false) or before (`lead` true) $F_g - 1$ each group has a long
 /// difference and a control at.
 fn horizons_with_control(
     panel: &Panel,
@@ -297,9 +298,12 @@ fn horizons_with_control(
     count
 }
 
-/// `E_hat_gt` and `DOF_gt` of one cell, the demeaning and the small-sample
-/// factor of its variance term, by the rules of `compute_E_hat_gt_polars`
-/// and `compute_DOF_gt_polars` of 2.4.0.
+/// $\hat E_{g,t}$ and $\text{DOF}_ {g,t}$ of one cell, the demeaning and the
+/// small-sample factor of its variance term, by the rules of
+/// `compute_E_hat_gt_polars()` and `compute_DOF_gt_polars()` of 2.4.0: the
+/// weighted mean of the cohort's long differences when it has at least two
+/// members, and $\sqrt{n / (n - 1)}$ for a cohort of $n$ groups or
+/// clusters.
 fn demeaning(
     t: i64,
     f: i64,
@@ -361,7 +365,20 @@ struct Sample<'a> {
     paths: Option<&'a Paths>,
 }
 
-/// `U`, `U^var` and the counts of one effect or placebo.
+/// $U_{g,l}$, $U^{\text{var}}_ {g,l}$ and the counts of one effect or
+/// placebo:
+///
+/// $$
+/// U_{g,l} = \frac{G}{N_l} \sum_{t} N_{g,t} \Bigl( \mathbf{1}_ {g,t} - \frac{N^s_{t,d}}{N^c_{t,d}} \thinspace C_{g,t} \Bigr) \Delta_{g,t},
+/// $$
+///
+/// over the periods $l \lt t \le T_g$ (all of it 0 when $l \ge T_g$), with $\mathbf{1}_ {g,t}$ the
+/// switcher indicator of the effect, $C_{g,t}$ that of a control,
+/// $N^s_{t,d}$ and $N^c_{t,d}$ the weighted numbers of switchers and
+/// controls with the group's baseline $d$ at $t$, and $\Delta_{g,t}$ the long
+/// difference. $U^{\text{var}}_ {g,l}$ is the same with
+/// $\text{DOF}_ {g,t} (\Delta_{g,t} - \hat E_{g,t})$ in place of
+/// $\Delta_{g,t}$, less the term of the controls.
 fn u_terms(panel: &Panel, s: &Sample<'_>) -> (Vec<f64>, Vec<f64>, Vec<f64>) {
     let nt = panel.nt;
     let gn = panel.n_grid_groups();
@@ -490,8 +507,10 @@ fn controls_sum(panel: &Panel, never: &[f64]) -> Vec<f64> {
     n_ctrl
 }
 
-/// The weighted mean change of treatment from `F_g` to `F_g - 1 + l` of the
-/// switchers, for the normalised estimator.
+/// The weighted mean over the switchers of the direction of
+/// $(2 S_g - 1) \sum_{k=0}^{l-1} (D_{g,F_g+k} - D_{g,1})$, their change of
+/// treatment from $F_g$ to $F_g - 1 + l$ in the direction of the switch,
+/// for the normalised estimator.
 fn delta_norm(panel: &Panel, i: usize, inc: f64, dist: &[f64], n: f64) -> f64 {
     let nt = panel.nt;
     let i = i64::try_from(i).expect("effect index");
