@@ -15,6 +15,7 @@
 //! | [`GcomputationInput`] | [`Gcomputation::fit_data`](crate::gcomputation::Gcomputation::fit_data), [`Gcomputation::fit_doubly_robust_data`](crate::gcomputation::Gcomputation::fit_doubly_robust_data) |
 //! | [`CbpsInput`] | [`Cbps::fit_data`](crate::balance::Cbps::fit_data) |
 //! | [`EntropyInput`] | [`EntropyBalance::fit_data`](crate::balance::EntropyBalance::fit_data) |
+//! | [`GpsInput`] | [`Gps::fit_data`](crate::gps::Gps::fit_data) |
 //!
 //! Each view is checked when it is fitted. The engine has no promise beyond
 //! that of the crate's version.
@@ -22,3 +23,4 @@
 pub use crate::aipw::{AipwInput, ArmPredictions, GlmInput};
 pub use crate::balance::{CbpsInput, EntropyInput};
 pub use crate::gcomputation::GcomputationInput;
+pub use crate::gps::{GpsInput, GpsTreatment};

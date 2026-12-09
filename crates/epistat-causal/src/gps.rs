@@ -93,7 +93,12 @@
 //! 5. Greifer N. WeightIt: weighting for covariate balance in observational
 //!    studies. R package, version 2.1.0.
 
-use epistat_core::{CaseWeights, Estimand, Level};
+use epistat_core::{
+    Acceptances, CaseWeights, CodeOrder, Diagnostics, Estimand, Estimator, FitError, FitPolicy,
+    Fitted, Glance, Level, Missing, Table, Weights,
+};
+use epistat_core::role::Role;
+use epistat_linalg::design::{Intercept, Terms};
 use epistat_glm::engine::MultinomData;
 use epistat_glm::{Family, Glm, Link, Multinom};
 use epistat_linalg::{Mat, MatRef};
@@ -103,6 +108,7 @@ use epistat_stats::sum::Compensated;
 use crate::balance::{
     GroupSummary, WeightVariance, WeightedRegression, summarise, summarise_levels,
 };
+use crate::bind::{Kept, WeightRole, columns, design, numeric, required};
 use crate::error::{Error, Model, Result, empty};
 use crate::shared::{
     case_weights, check_design, check_finite, check_intercept, check_len, compensated, fit_glm,
@@ -112,7 +118,7 @@ use crate::stack::{
     Nuisance, NuisanceRef, NuisanceRows, fit_influence_into, weighted_glm, weighted_regression,
 };
 
-/// The treatment of [`gps_weights`].
+/// The treatment of [`Gps::fit_data`].
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy)]
 pub enum GpsTreatment<'a> {
@@ -122,7 +128,7 @@ pub enum GpsTreatment<'a> {
     Continuous(&'a [f64]),
 }
 
-/// The data of [`gps_weights`].
+/// The data of [`Gps::fit_data`].
 #[derive(Debug, Clone, Copy)]
 pub struct GpsInput<'a> {
     /// The treatment.
@@ -134,9 +140,9 @@ pub struct GpsInput<'a> {
     pub weight: Option<CaseWeights<'a>>,
 }
 
-/// What [`gps_weights`] does besides the data.
+/// What the estimator does besides the data, as the specification gives it.
 #[derive(Debug, Clone, PartialEq)]
-pub struct GpsOptions {
+pub(crate) struct GpsOptions {
     /// The population the weights refer to: [`Estimand::Ate`], or
     /// [`Estimand::Att`] with a focal level. A continuous treatment has the
     /// ATE only.
@@ -153,17 +159,300 @@ pub struct GpsOptions {
     pub multinom: Multinom,
 }
 
-impl GpsOptions {
-    /// The options for `estimand`, with the defaults otherwise: no focal
-    /// level, no stabilisation and a strict multinomial fit.
-    #[must_use]
-    pub fn new(estimand: Estimand) -> Self {
-        Self {
-            estimand,
-            focal: None,
-            stabilise: false,
-            multinom: Multinom::new(),
+/// The population of GPS weights: everyone, or the persons at a focal
+/// level of the treatment.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+pub enum GpsEstimand {
+    /// The average effect in the population, the only one of a continuous
+    /// treatment.
+    Ate,
+    /// The average effect among the persons at the focal level, named by
+    /// its label as the treatment column holds it. In
+    /// [`Gps::fit_data`], whose levels are numbers from 0, the label is
+    /// that number.
+    Att(String),
+}
+
+/// Whether the treatment of [`Gps`] has levels or is continuous.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+pub enum GpsTreatmentKind {
+    /// Levels, coded in their natural order: integers, text or a factor,
+    /// modelled by multinomial logistic regression.
+    #[default]
+    Levels,
+    /// A number, modelled by a normal linear model.
+    Continuous,
+}
+
+epistat_core::spec! {
+    /// Weights from the generalised propensity score, as
+    /// `WeightIt::weightit(method = "glm")` with a factor or numeric
+    /// treatment: the treatment and sample weights by name, the terms of the
+    /// treatment model, and the population of the weights.
+    ///
+    /// [`fit`](Self::fit) builds the design from the terms with an
+    /// intercept, fits a multinomial logistic model for a treatment with
+    /// levels or a normal linear model for a continuous one, and weights
+    /// each person by the inverse of the density of the treatment received,
+    /// as the module documentation describes.
+    ///
+    /// ```
+    /// use epistat_causal::gps::{Gps, GpsEstimand};
+    /// use epistat_core::{FitPolicy, Table};
+    /// use epistat_linalg::design::Terms;
+    ///
+    /// let n = 300;
+    /// let x: Vec<f64> = (0..n).map(|i| ((i * 37) % 100) as f64 / 50.0 - 1.0).collect();
+    /// let a: Vec<i32> = (0..n).map(|i| ((i * 7 + usize::from(x[i] > 0.0)) % 3) as i32).collect();
+    /// let cohort = Table::builder().f64("x", &x).i32("drug", &a).build()?;
+    /// let weights = Gps::new(GpsEstimand::Ate)
+    ///     .treatment("drug")
+    ///     .terms(Terms::new().numeric("x"))
+    ///     .nuisance_policy(FitPolicy::strict().accept_non_convergence())
+    ///     .fit(&cohort)?;
+    /// assert_eq!(weights.groups().len(), 3);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct Gps {
+        required {
+            /// The population the weights refer to: the ATE, or the ATT of a
+            /// focal level of a treatment with levels.
+            estimand / get_estimand: GpsEstimand, r "estimand";
         }
+        optional {
+            /// The covariates of the treatment model.
+            terms / get_terms: Terms = Terms::new(), r "formula";
+            /// Whether the treatment has levels, the default, or is
+            /// continuous.
+            kind / get_kind: GpsTreatmentKind = GpsTreatmentKind::Levels, r _;
+            /// Whether the weights of a treatment with levels are multiplied
+            /// by the proportion of the person's level. The weights of a
+            /// continuous treatment are always stabilised.
+            stabilise / get_stabilise: bool = false, r "stabilize";
+            /// What the multinomial treatment model accepts of a fit it
+            /// flags: non-convergence and separation are refused unless
+            /// accepted here.
+            nuisance_policy / get_nuisance_policy: FitPolicy = FitPolicy::strict(), r _;
+            /// The level of the intervals of the outcome estimates that use
+            /// the weights.
+            level / get_level: Level = Level::P95, r _;
+            /// What a null in a column a role or term reads does: refused by
+            /// default, or with [`Missing::DropRows`] its row left out and
+            /// counted in the diagnostics.
+            missing / get_missing: Missing = Missing::Error, r "na.action";
+        }
+        maybe {
+            /// The column of the treatment.
+            treatment / get_treatment: String, r "formula";
+            /// The column of the sample weights and what they mean;
+            /// frequency weights are refused.
+            weights / get_weights: Weights, r "s.weights";
+        }
+    }
+}
+
+impl Gps {
+    fn options(&self, focal: Option<usize>) -> GpsOptions {
+        GpsOptions {
+            estimand: match self.estimand {
+                GpsEstimand::Ate => Estimand::Ate,
+                GpsEstimand::Att(_) => Estimand::Att,
+            },
+            focal,
+            stabilise: self.stabilise,
+            multinom: Multinom::new().policy(self.nuisance_policy),
+        }
+    }
+
+    /// Fits the treatment model to `data`, the treatment and sample weights
+    /// read from the columns the specification names and the design built
+    /// from its terms with an intercept, and weights the persons.
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Failed`] with [`Error::Input`] for a role not set, a
+    /// column missing or of a kind its role cannot read and a null unless
+    /// [`Missing::DropRows`] is set; [`Error::Invalid`] for a focal level the
+    /// treatment does not have; [`Error::Linalg`] for a design that cannot
+    /// be built; [`Error::Unsupported`] for frequency weights; and the
+    /// errors of [`fit_data`](Self::fit_data).
+    pub fn fit(&self, data: &Table<'_>) -> core::result::Result<GpsWeights, FitError<GpsWeights, Error>> {
+        self.fit_counted(data, None)
+    }
+
+    fn fit_counted(
+        &self,
+        data: &Table<'_>,
+        counts: Option<&[u32]>,
+    ) -> core::result::Result<GpsWeights, FitError<GpsWeights, Error>> {
+        let treatment = required("treatment", self.treatment.as_deref())?;
+        let read = columns(&[Some(treatment)], self.weights.as_ref(), &[&self.terms]);
+        let kept = Kept::of(data, &read, self.missing, counts)?;
+        let table = kept.table(data);
+        let x = design(table, &self.terms, Intercept::Included, Model::Propensity)?;
+        let weights = WeightRole::read(table, self.weights.as_ref(), kept.counts(counts))?;
+        let sample_weight = weights.case_weights()?;
+        let mut fit = match self.kind {
+            GpsTreatmentKind::Levels => {
+                let coded = Role::new("treatment", treatment)
+                    .code(table, CodeOrder::Natural)
+                    .map_err(Error::from)?;
+                let levels: Vec<usize> = coded.codes().values().iter().map(|&c| c as usize).collect();
+                let focal = match &self.estimand {
+                    GpsEstimand::Ate => None,
+                    GpsEstimand::Att(label) => Some(
+                        (0..coded.n_codes())
+                            .find(|&k| {
+                                u32::try_from(k)
+                                    .ok()
+                                    .and_then(|k| coded.label(k))
+                                    .is_some_and(|l| l.to_string() == *label)
+                            })
+                            .ok_or_else(|| {
+                                Error::invalid("estimand", "the focal level is not a level of the treatment")
+                            })?,
+                    ),
+                };
+                let input = GpsInput {
+                    treatment: GpsTreatment::Levels(&levels),
+                    design: x.x(),
+                    weight: sample_weight,
+                };
+                self.finished(gps_weights(&input, &self.options(focal))?)
+            }
+            GpsTreatmentKind::Continuous => {
+                let a = numeric(table, "treatment", treatment)?;
+                let input = GpsInput {
+                    treatment: GpsTreatment::Continuous(a.values()),
+                    design: x.x(),
+                    weight: sample_weight,
+                };
+                self.fit_data(&input)?
+            }
+        };
+        fit.diagnostics = kept.record(fit.diagnostics);
+        fit.rows = kept.rows().map(<[usize]>::to_vec);
+        Ok(fit)
+    }
+
+    /// The weights for the treatment and design of `input`, the engine of
+    /// [`fit`](Self::fit). The specification's roles, terms and kind are not
+    /// read; the focal level of [`GpsEstimand::Att`] is the level's number.
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Failed`] with [`Error::Input`] for inputs of different
+    /// lengths, no persons and a value that is not finite;
+    /// [`Error::Invalid`] for fewer than two levels, a level without persons
+    /// of positive weight, a design without an intercept, a focal level that
+    /// is not a level's number, and a continuous treatment with the ATT;
+    /// [`Error::NotConverged`] and [`Error::Separation`] for a multinomial fit
+    /// that does not converge or has a probability numerically 0 or 1;
+    /// [`Error::Aliased`] and [`Error::Fit`] for a treatment model that has
+    /// an aliased column or does not fit.
+    pub fn fit_data(
+        &self,
+        input: &GpsInput<'_>,
+    ) -> core::result::Result<GpsWeights, FitError<GpsWeights, Error>> {
+        let focal = match &self.estimand {
+            GpsEstimand::Ate => None,
+            GpsEstimand::Att(label) => Some(label.parse::<usize>().map_err(|_| {
+                Error::invalid("estimand", "the focal level is not a level's number")
+            })?),
+        };
+        Ok(self.finished(gps_weights(input, &self.options(focal))?))
+    }
+
+    fn finished(&self, mut fit: GpsWeights) -> GpsWeights {
+        fit.level = self.level;
+        fit.diagnostics = Diagnostics::new(Acceptances::none().with_policy(self.nuisance_policy));
+        fit.spec = Some(self.clone());
+        fit
+    }
+}
+
+impl Estimator for Gps {
+    type Fit = GpsWeights;
+    type Error = Error;
+
+    fn fit(&self, data: &Table<'_>) -> core::result::Result<GpsWeights, FitError<GpsWeights, Error>> {
+        Self::fit(self, data)
+    }
+
+    /// The fit with the resample counts multiplying the sample weights.
+    fn fit_resampled(
+        &self,
+        data: &Table<'_>,
+        counts: &[u32],
+    ) -> core::result::Result<GpsWeights, FitError<GpsWeights, Error>> {
+        self.fit_counted(data, Some(counts))
+    }
+}
+
+impl GpsWeights {
+    /// The specification the weights were fitted under.
+    #[must_use]
+    pub fn spec(&self) -> Option<&Gps> {
+        self.spec.as_ref()
+    }
+
+    /// The rows of the table the fit used, when rows with a null were left
+    /// out; `None` when every row was used.
+    #[must_use]
+    pub fn rows(&self) -> Option<&[usize]> {
+        self.rows.as_deref()
+    }
+}
+
+impl Fitted for GpsWeights {
+    type Error = Error;
+
+    fn diagnostics(&self) -> &Diagnostics {
+        &self.diagnostics
+    }
+
+    fn glance(&self) -> Glance {
+        let s = &self.sample_weight;
+        Glance::new(s.len(), s.iter().filter(|&&w| w > 0.0).count())
+    }
+
+    /// One row per person: `weight` and `sample_weight`.
+    fn to_table(&self) -> Table<'static> {
+        crate::fitted::weights_table(&self.weights, &self.sample_weight, None)
+    }
+}
+
+impl core::fmt::Display for GpsWeights {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        let names: Vec<String> = if self.levels.is_some() {
+            (0..self.groups.len()).map(|k| format!("level {k}")).collect()
+        } else {
+            vec!["everyone".to_owned()]
+        };
+        let groups: Vec<(&str, GroupSummary)> = names
+            .iter()
+            .map(String::as_str)
+            .zip(self.groups.iter().copied())
+            .collect();
+        let estimand = self.spec.as_ref().map_or_else(
+            || "estimand".to_owned(),
+            |spec| match spec.get_estimand() {
+                GpsEstimand::Ate => "ATE".to_owned(),
+                GpsEstimand::Att(level) => format!("ATT of level {level}"),
+            },
+        );
+        crate::fitted::display_weights(
+            f,
+            "Generalised propensity score weights",
+            &estimand,
+            &groups,
+            &self.diagnostics,
+        )
     }
 }
 
@@ -178,7 +467,7 @@ pub struct CovariateBalance {
     pub after: Option<f64>,
 }
 
-/// The weights of [`gps_weights`] and what the variance of the estimates that
+/// The weights of [`Gps`] and what the variance of the estimates that
 /// use them needs.
 #[non_exhaustive]
 #[derive(Debug, Clone)]
@@ -192,6 +481,9 @@ pub struct GpsWeights {
     sigma: Option<f64>,
     nuisance: GpsNuisance,
     pub(crate) level: Level,
+    diagnostics: Diagnostics,
+    rows: Option<Vec<usize>>,
+    spec: Option<Gps>,
 }
 
 impl GpsWeights {
@@ -379,28 +671,6 @@ fn correlation(a: &[f64], x: &[f64], w: &[f64]) -> Option<f64> {
 /// Weights from the generalised propensity score of a treatment with levels or
 /// a continuous treatment, as the module documentation describes.
 ///
-/// ```
-/// use epistat_causal::gps::{GpsInput, GpsOptions, GpsTreatment, gps_weights};
-/// use epistat_causal::balance::WeightVariance;
-/// use epistat_linalg::Mat;
-///
-/// let n = 300;
-/// let x: Vec<f64> = (0..n).map(|i| ((i * 37) % 100) as f64 / 50.0 - 1.0).collect();
-/// let a: Vec<usize> = (0..n).map(|i| (i * 7 + usize::from(x[i] > 0.0)) % 3).collect();
-/// let design = Mat::from_fn(n, 2, |i, j| if j == 0 { 1.0 } else { x[i] });
-/// let input = GpsInput {
-///     treatment: GpsTreatment::Levels(&a),
-///     design: design.as_ref(),
-///     weight: None,
-/// };
-/// let weights = gps_weights(&input, &GpsOptions::new(Estimand::Ate))?;
-/// let y: Vec<f64> = (0..n).map(|i| x[i] + a[i] as f64).collect();
-/// let levels = Mat::from_fn(n, 3, |i, j| f64::from(u8::from(a[i] == j)));
-/// let means = weights.weighted_regression(&y, levels.as_ref(), None, WeightVariance::Estimated)?;
-/// assert_eq!(means.coefficients.len(), 3);
-/// # Ok::<(), epistat_causal::Error>(())
-/// ```
-///
 /// # Errors
 ///
 /// [`Error::Input`] for inputs of different lengths, no persons and a value
@@ -412,7 +682,7 @@ fn correlation(a: &[f64], x: &[f64], w: &[f64]) -> Option<f64> {
 /// has a probability numerically 0 or 1; [`Error::Aliased`] and
 /// [`Error::Fit`] for a treatment model that has an aliased column or does not
 /// fit.
-pub fn gps_weights(input: &GpsInput<'_>, opts: &GpsOptions) -> Result<GpsWeights> {
+pub(crate) fn gps_weights(input: &GpsInput<'_>, opts: &GpsOptions) -> Result<GpsWeights> {
     let n = input.design.nrows();
     if n == 0 {
         return Err(empty("design"));
@@ -502,6 +772,9 @@ fn levels(a: &[usize], x: MatRef<'_, f64>, s: Vec<f64>, opts: &GpsOptions) -> Re
         coefficients: fit.coefficients,
         sigma: None,
         level: Level::P95,
+        diagnostics: Diagnostics::new(Acceptances::none()),
+        rows: None,
+        spec: None,
         nuisance: GpsNuisance::Levels(LevelsNuisance {
             x: x.to_owned(),
             probabilities: fit.probabilities,
@@ -702,6 +975,9 @@ fn continuous(a: &[f64], x: MatRef<'_, f64>, s: Vec<f64>) -> Result<GpsWeights> 
         coefficients: beta,
         sigma: Some(sigma2.sqrt()),
         level: Level::P95,
+        diagnostics: Diagnostics::new(Acceptances::none()),
+        rows: None,
+        spec: None,
         nuisance: GpsNuisance::Matrices(Nuisance { influence, dlog }),
     })
 }
