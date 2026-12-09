@@ -239,6 +239,13 @@ fn written(values: Vec<f64>, form: &Form) -> Column<'static> {
                         })
                         .collect(),
                 )),
+                Labels::Bool(_) => Column::Bool(
+                    values
+                        .iter()
+                        .map(|&v| matches!(label(v), Some(Label::Bool(true))))
+                        .collect::<Vec<bool>>()
+                        .into(),
+                ),
                 _ => Column::I64(Col::from_vec(
                     values
                         .iter()
