@@ -28,6 +28,7 @@
 //! ```
 //! use epistat_core::Table;
 //! use epistat_linalg::design::Terms;
+//! use epistat_matching::Outcome;
 //! use epistat_matching::prelude::*;
 //! use epistat_matching::treatment::{Method, Nearest};
 //!
@@ -579,9 +580,10 @@ pub fn benchmark_eqq_distance_stats(
     balance::benchmark_eqq_distance_stats(case_values, control_values)
 }
 
-/// The names a first match needs: the table door and its outcome, the
-/// risk-set and treatment modules, the constraints, the seed, the result,
-/// balance and the estimand.
+/// The names a first match needs: the table doors, the risk-set and
+/// treatment modules, the constraints, the seed, the result, balance and the
+/// estimand. [`Outcome`] and the unit [`Role`] are imported from the crate
+/// root, since other epistat preludes have names of their own for them.
 ///
 /// ```
 /// use epistat_matching::prelude::*;
@@ -596,8 +598,7 @@ pub fn benchmark_eqq_distance_stats(
 pub mod prelude {
     pub use crate::{
         Balance, BalanceOptions, BinaryDifference, Caliper, CaliperMissing, Constraint, Day,
-        IdOrder, MatchGroups, Matched, Outcome, RiskSet, Role, Seed, Thresholds, Unmatched,
-        risk_set, treatment,
+        IdOrder, MatchGroups, Matched, RiskSet, Seed, Thresholds, Unmatched, risk_set, treatment,
     };
     pub use epistat_core::Estimand;
 }
