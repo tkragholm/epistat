@@ -22,7 +22,7 @@
 //! and check that they are the data of the fit; its table refers to the
 //! normal, as `lmtest::coeftest(fit, vcov = sandwich)` does for a `glm`.
 //!
-//! [`Tidy::glance`] has the deviance, residual degrees of freedom and
+//! [`Fitted::glance`](epistat_core::Fitted::glance) has the deviance, residual degrees of freedom and
 //! iterations; [`Fit::glance_with`] adds R's `logLik`, `AIC` and `BIC`, which
 //! need the response again, for the Gaussian, binomial and Poisson families.
 //! The quasi families have no likelihood.
@@ -180,7 +180,7 @@ impl Fit {
         .map_err(Error::Table)
     }
 
-    /// The summary of [`Tidy::glance`] with the log likelihood, AIC and BIC
+    /// The summary of [`Fitted::glance`](epistat_core::Fitted::glance) with the log likelihood, AIC and BIC
     /// of R's `logLik`, `AIC` and `BIC`, which need the response and
     /// weights: for the Gaussian, binomial and Poisson families, `None` for
     /// the others. BIC counts the rows of positive weight, as R's `nobs`.
@@ -263,7 +263,7 @@ impl Fit {
             _ => (None, rank),
         };
         let log_likelihood = log_likelihood.filter(|ll| ll.is_finite());
-        self.glance()
+        epistat_core::Fitted::glance(self)
             .with_log_likelihood(log_likelihood, None)
             .with_information(
                 log_likelihood.map(|ll| likelihood::aic(ll, k)),
@@ -293,8 +293,6 @@ impl Fit {
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 impl Tidy for Fit {
-    type Error = Error;
-
     /// # Errors
     ///
     /// [`Error::Unsupported`] for [`VarianceKind::Robust`], which needs the
@@ -327,10 +325,32 @@ impl Tidy for Fit {
         }
     }
 
+    fn level(&self) -> Level {
+        Level::P95
+    }
+}
+
+impl epistat_core::Fitted for Fit {
+    type Error = Error;
+
+    fn diagnostics(&self) -> &epistat_core::Diagnostics {
+        &self.diagnostics
+    }
+
     fn glance(&self) -> Glance {
         Glance::new(self.fitted.len(), self.n_used(), self.converged)
             .with_deviance(Some(self.deviance), Some(self.residual_df as f64))
             .with_iterations(Some(self.iterations))
+    }
+
+    fn to_table(&self) -> epistat_core::Table<'static> {
+        crate::fitted::tidy_table(self)
+    }
+}
+
+impl core::fmt::Display for Fit {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        crate::fitted::display(self, "Fit", f)
     }
 }
 
@@ -374,8 +394,6 @@ const NO_ROBUST: Error = Error::Unsupported {
 /// The coefficients of a GEE with the naive or the robust covariance; the
 /// robust one by default, as `summary(geeglm)` reports it.
 impl Tidy for GeeFit {
-    type Error = Error;
-
     fn coefficients(&self, level: Level, variance: VarianceKind) -> Result<Coefficients, Error> {
         let covariance = match variance {
             VarianceKind::ModelBased => self.covariance.clone(),
@@ -395,9 +413,31 @@ impl Tidy for GeeFit {
         VarianceKind::Robust
     }
 
+    fn level(&self) -> Level {
+        Level::P95
+    }
+}
+
+impl epistat_core::Fitted for GeeFit {
+    type Error = Error;
+
+    fn diagnostics(&self) -> &epistat_core::Diagnostics {
+        &self.diagnostics
+    }
+
     fn glance(&self) -> Glance {
         Glance::new(self.fitted.len(), self.fitted.len(), self.converged)
             .with_iterations(Some(self.iterations))
+    }
+
+    fn to_table(&self) -> epistat_core::Table<'static> {
+        crate::fitted::tidy_table(self)
+    }
+}
+
+impl core::fmt::Display for GeeFit {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        crate::fitted::display(self, "GeeFit", f)
     }
 }
 
@@ -405,14 +445,24 @@ impl Tidy for GeeFit {
 /// [`Fit`] with `θ` held, as `summary(glm.nb)`; AIC counts `θ` as
 /// `glm.nb` does.
 impl Tidy for NegBinFit {
-    type Error = Error;
-
     fn coefficients(&self, level: Level, variance: VarianceKind) -> Result<Coefficients, Error> {
         self.glm.coefficients(level, variance)
     }
 
     fn default_variance(&self) -> VarianceKind {
         VarianceKind::ModelBased
+    }
+
+    fn level(&self) -> Level {
+        Level::P95
+    }
+}
+
+impl epistat_core::Fitted for NegBinFit {
+    type Error = Error;
+
+    fn diagnostics(&self) -> &epistat_core::Diagnostics {
+        &self.diagnostics
     }
 
     fn glance(&self) -> Glance {
@@ -428,6 +478,16 @@ impl Tidy for NegBinFit {
             )
             .with_iterations(Some(self.alternations))
     }
+
+    fn to_table(&self) -> epistat_core::Table<'static> {
+        crate::fitted::tidy_table(self)
+    }
+}
+
+impl core::fmt::Display for NegBinFit {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        crate::fitted::display(self, "NegBinFit", f)
+    }
 }
 
 /// The thresholds `0|1`, `1|2`, ..., then the coefficients by name, then the
@@ -435,8 +495,6 @@ impl Tidy for NegBinFit {
 /// covariance, as `summary(polr)` lists them; cumulative log odds ratios for
 /// the logit link.
 impl Tidy for OrdinalFit {
-    type Error = Error;
-
     fn coefficients(&self, level: Level, variance: VarianceKind) -> Result<Coefficients, Error> {
         let covariance = match variance {
             VarianceKind::ModelBased => self.covariance.clone(),
@@ -461,6 +519,18 @@ impl Tidy for OrdinalFit {
         VarianceKind::ModelBased
     }
 
+    fn level(&self) -> Level {
+        Level::P95
+    }
+}
+
+impl epistat_core::Fitted for OrdinalFit {
+    type Error = Error;
+
+    fn diagnostics(&self) -> &epistat_core::Diagnostics {
+        &self.diagnostics
+    }
+
     fn glance(&self) -> Glance {
         let ll = self.log_likelihood;
         let k = self.thresholds.len()
@@ -474,14 +544,22 @@ impl Tidy for OrdinalFit {
             )
             .with_iterations(Some(self.iterations))
     }
+
+    fn to_table(&self) -> epistat_core::Table<'static> {
+        crate::fitted::tidy_table(self)
+    }
+}
+
+impl core::fmt::Display for OrdinalFit {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        crate::fitted::display(self, "OrdinalFit", f)
+    }
 }
 
 /// The coefficients of each class after the baseline, named
 /// `{class}:{column}`, log odds ratios against the baseline class as
 /// `nnet::multinom` gives them; AIC is the deviance plus twice their number.
 impl Tidy for MultinomFit {
-    type Error = Error;
-
     fn coefficients(&self, level: Level, variance: VarianceKind) -> Result<Coefficients, Error> {
         if variance != VarianceKind::ModelBased {
             return Err(NO_ROBUST);
@@ -504,6 +582,18 @@ impl Tidy for MultinomFit {
         VarianceKind::ModelBased
     }
 
+    fn level(&self) -> Level {
+        Level::P95
+    }
+}
+
+impl epistat_core::Fitted for MultinomFit {
+    type Error = Error;
+
+    fn diagnostics(&self) -> &epistat_core::Diagnostics {
+        &self.diagnostics
+    }
+
     fn glance(&self) -> Glance {
         let n = self
             .probabilities
@@ -520,13 +610,21 @@ impl Tidy for MultinomFit {
             )
             .with_iterations(Some(self.iterations))
     }
+
+    fn to_table(&self) -> epistat_core::Table<'static> {
+        crate::fitted::tidy_table(self)
+    }
+}
+
+impl core::fmt::Display for MultinomFit {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        crate::fitted::display(self, "MultinomFit", f)
+    }
 }
 
 /// The penalised coefficients without standard errors: a penalised fit has
 /// no sampling covariance of the usual form, as glmnet reports none.
 impl Tidy for ElasticNetFit {
-    type Error = Error;
-
     fn coefficients(&self, level: Level, variance: VarianceKind) -> Result<Coefficients, Error> {
         let p = self.coefficients.len();
         let names = if self.names.is_empty() {
@@ -550,9 +648,31 @@ impl Tidy for ElasticNetFit {
         VarianceKind::ModelBased
     }
 
+    fn level(&self) -> Level {
+        Level::P95
+    }
+}
+
+impl epistat_core::Fitted for ElasticNetFit {
+    type Error = Error;
+
+    fn diagnostics(&self) -> &epistat_core::Diagnostics {
+        &self.diagnostics
+    }
+
     fn glance(&self) -> Glance {
         let n = self.fitted.len();
         Glance::new(n, n, self.converged).with_iterations(Some(self.iterations))
+    }
+
+    fn to_table(&self) -> epistat_core::Table<'static> {
+        crate::fitted::tidy_table(self)
+    }
+}
+
+impl core::fmt::Display for ElasticNetFit {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        crate::fitted::display(self, "ElasticNetFit", f)
     }
 }
 

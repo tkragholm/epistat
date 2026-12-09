@@ -132,7 +132,7 @@
     reason = "waves, cluster sizes and lags are small whole numbers"
 )]
 
-use epistat_core::{Covariance, Extensible};
+use epistat_core::Covariance;
 use epistat_inference::sandwich::sandwich_with_inverse;
 use epistat_linalg::{Attempt, Factor, Mat, MatRef, Method, Regularisation};
 use rayon::prelude::*;
@@ -201,8 +201,6 @@ pub struct Gee {
     /// A scale held fixed instead of estimated, such as 1 for the Poisson
     /// and binomial families.
     pub fix_scale: Option<f64>,
-    #[doc(hidden)]
-    pub _extensible: Extensible,
 }
 
 impl Gee {
@@ -219,7 +217,6 @@ impl Gee {
             tolerance: 1e-8,
             max_iterations: 100,
             fix_scale: None,
-            _extensible: Extensible::NEW,
         }
     }
 }
@@ -258,6 +255,8 @@ pub struct GeeFit {
     pub(crate) names: Vec<String>,
     /// The scale of the coefficients, from the family and link.
     pub(crate) effect: epistat_core::EffectScale,
+    /// How the fit was reached and what it accepts.
+    pub(crate) diagnostics: epistat_core::Diagnostics,
 }
 
 impl GeeFit {
@@ -483,6 +482,7 @@ impl Gee {
             rank: q,
             names: crate::tidy::names_of(data.names(), p),
             effect: crate::tidy::effect_scale(self.family, self.link),
+            diagnostics: crate::fitted::iterative(converged, iterations),
         })
     }
 }

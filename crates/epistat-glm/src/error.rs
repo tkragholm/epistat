@@ -9,7 +9,7 @@
 //! own. The other variants are failures of the computation on accepted input.
 //! [`Classify`] gives a binding the kind and a stable code.
 
-use epistat_core::{Classify, ErrorKind, InputError, check};
+use epistat_core::{Classify, Concept, FitError, InputError, Refusal, check};
 use epistat_linalg::MatRef;
 use rayon::prelude::*;
 
@@ -23,7 +23,7 @@ pub enum Error {
     /// range.
     #[error(transparent)]
     Input(#[from] InputError),
-    /// `glm.response`: a response lies outside the support of the family, or a
+    /// A response lies outside the support of the family, or a
     /// class label outside the classes.
     #[error("response {row} is {value}, outside the model's support")]
     Response {
@@ -32,12 +32,12 @@ pub enum Error {
         /// Its value.
         value: f64,
     },
-    /// `glm.invalid`: codes of a factor, of a cluster variable or of a group
+    /// Codes of a factor, of a cluster variable or of a group
     /// are not usable, an outcome has too few categories, or two fits
     /// compared are not nested.
     #[error("{0}")]
     Invalid(&'static str),
-    /// `glm.duplicate_wave`: a cluster of a GEE has two rows at one wave.
+    /// A cluster of a GEE has two rows at one wave.
     #[error("cluster {cluster} has two rows at wave {wave}")]
     DuplicateWave {
         /// The cluster label.
@@ -45,14 +45,14 @@ pub enum Error {
         /// The wave.
         wave: u32,
     },
-    /// `glm.intercept`: a column of an ordinal model's design is constant and
+    /// A column of an ordinal model's design is constant and
     /// not zero: the thresholds are the intercepts of the model.
     #[error("column {column} is constant, and the thresholds already are the intercepts")]
     Intercept {
         /// The column.
         column: usize,
     },
-    /// `glm.not_intercept`: column `column` of the design is taken as the
+    /// Column `column` of the design is taken as the
     /// intercept, by a ridge that spares it or a penalty that leaves it out,
     /// but is not constant.
     #[error("column {column} is taken as the intercept but is not constant")]
@@ -60,33 +60,33 @@ pub enum Error {
         /// The column.
         column: usize,
     },
-    /// `glm.empty_class`: a class or category of the outcome has no row with
+    /// A class or category of the outcome has no row with
     /// positive weight.
     #[error("class {class} has no row with positive weight")]
     EmptyClass {
         /// The class.
         class: usize,
     },
-    /// `glm.constant_response`: the response does not vary, so glmnet's scaling
+    /// The response does not vary, so glmnet's scaling
     /// is undefined.
     #[error("the response has no weighted variation to scale by")]
     ConstantResponse,
-    /// `glm.unsupported`: the model does not do what the options ask: a link or
+    /// The model does not do what the options ask: a link or
     /// family it is not defined for, a covariance it does not have.
     #[error("not available: {what}")]
     Unsupported {
         /// What was asked for.
         what: &'static str,
     },
-    /// `glm.no_valid_start`: the first iterate left the model's domain, with no
+    /// The first iterate left the model's domain, with no
     /// earlier one to halve toward.
     #[error("no valid coefficients were found; supply starting values")]
     NoValidStart,
-    /// `glm.step_halving`: halving a step did not bring the fit back into the
+    /// Halving a step did not bring the fit back into the
     /// domain.
     #[error("the step could not be corrected by halving")]
     StepHalving,
-    /// `glm.not_converged`: the iteration did not meet its criterion: a fit
+    /// The iteration did not meet its criterion: a fit
     /// asked to be strict that did not converge, or the demeaning of column
     /// `column`.
     #[error("no convergence in {iterations} iterations")]
@@ -96,17 +96,17 @@ pub enum Error {
         /// The demeaned column, for the absorption of fixed effects.
         column: Option<usize>,
     },
-    /// `glm.aliased`: column `column` of the design is a combination of the
+    /// Column `column` of the design is a combination of the
     /// columns before it, where a fit must have every coefficient.
     #[error("design column {column} is aliased")]
     Aliased {
         /// The first aliased column.
         column: usize,
     },
-    /// `glm.singular`: the information matrix is singular.
+    /// The information matrix is singular.
     #[error("the information matrix is singular")]
     Singular,
-    /// `glm.separation`: the covariates separate the classes and the
+    /// The covariates separate the classes and the
     /// likelihood has no maximum. `columns` are the columns whose estimates
     /// go to infinity, as [`separation::check`](crate::separation::check)
     /// finds them before a binomial fit; it is empty where a multinomial or
@@ -120,17 +120,17 @@ pub enum Error {
         /// The columns whose estimates are infinite, in order.
         columns: Vec<usize>,
     },
-    /// `glm.not_positive_definite`: the estimated unstructured correlation
+    /// The estimated unstructured correlation
     /// matrix of a GEE is not positive definite.
     #[error("the estimated unstructured correlation matrix is not positive definite")]
     NotPositiveDefinite,
-    /// `glm.correlation_range`: the estimated correlation of a GEE is outside
+    /// The estimated correlation of a GEE is outside
     /// the range for which the working correlation matrix is positive definite.
     #[error(
         "the estimated correlation {0} gives a working correlation that is not positive definite"
     )]
     CorrelationRange(f64),
-    /// `glm.undefined`: a quantity the computation needs does not exist for
+    /// A quantity the computation needs does not exist for
     /// this input, such as a dispersion without residual degrees of freedom or
     /// a correlation without pairs of rows.
     #[error("undefined: {0}")]
@@ -144,7 +144,7 @@ pub enum Error {
     /// A sandwich variance or cluster sum could not be formed.
     #[error(transparent)]
     Inference(#[from] epistat_inference::Error),
-    /// `glm.other_data`: data passed with a fit are not the data it was
+    /// Data passed with a fit are not the data it was
     /// fitted to, as their linear predictor or deviance shows.
     #[error("the data are not those the fit was made from")]
     OtherData,
@@ -157,65 +157,62 @@ pub enum Error {
     /// A fixed-point sum met a term or reached a total it cannot hold.
     #[error(transparent)]
     Sum(epistat_stats::Error),
+    /// A fit was refused for a concern its specification does not accept,
+    /// such as separation or non-convergence; the refused fit itself is in
+    /// the [`FitError`] the fit returned.
+    #[error(transparent)]
+    Refused(#[from] Refusal),
 }
 
 impl Classify for Error {
-    fn kind(&self) -> ErrorKind {
-        match self {
-            Self::Input(error) => error.kind(),
-            Self::Design(error) | Self::Solve(error) => error.kind(),
-            Self::Inference(error) => error.kind(),
-            Self::Table(error) | Self::Sum(error) => error.kind(),
-            Self::Programme(error) => error.kind(),
-            Self::Response { .. }
-            | Self::OtherData
-            | Self::Invalid(_)
-            | Self::DuplicateWave { .. }
-            | Self::Intercept { .. }
-            | Self::NotIntercept { .. }
-            | Self::EmptyClass { .. }
-            | Self::ConstantResponse => ErrorKind::Input,
-            Self::Unsupported { .. } => ErrorKind::Unsupported,
-            Self::NoValidStart
-            | Self::StepHalving
-            | Self::NotConverged { .. }
-            | Self::Aliased { .. }
-            | Self::Singular
-            | Self::Separation { .. }
-            | Self::NotPositiveDefinite
-            | Self::CorrelationRange(_)
-            | Self::Undefined(_) => ErrorKind::Numerical,
-        }
-    }
-
-    fn code(&self) -> &'static str {
+    fn code(&self) -> Concept {
         match self {
             Self::Input(error) => error.code(),
             Self::Design(error) | Self::Solve(error) => error.code(),
             Self::Inference(error) => error.code(),
             Self::Table(error) | Self::Sum(error) => error.code(),
             Self::Programme(error) => error.code(),
-            Self::OtherData => "glm.other_data",
-            Self::Response { .. } => "glm.response",
-            Self::Invalid(_) => "glm.invalid",
-            Self::DuplicateWave { .. } => "glm.duplicate_wave",
-            Self::Intercept { .. } => "glm.intercept",
-            Self::NotIntercept { .. } => "glm.not_intercept",
-            Self::EmptyClass { .. } => "glm.empty_class",
-            Self::ConstantResponse => "glm.constant_response",
-            Self::Unsupported { .. } => "glm.unsupported",
-            Self::NoValidStart => "glm.no_valid_start",
-            Self::StepHalving => "glm.step_halving",
-            Self::NotConverged { .. } => "glm.not_converged",
-            Self::Aliased { .. } => "glm.aliased",
-            Self::Singular => "glm.singular",
-            Self::Separation { .. } => "glm.separation",
-            Self::NotPositiveDefinite => "glm.not_positive_definite",
-            Self::CorrelationRange(_) => "glm.correlation_range",
-            Self::Undefined(_) => "glm.undefined",
+            Self::Refused(refusal) => refusal.code(),
+            Self::Response { .. }
+            | Self::OtherData
+            | Self::Invalid(_)
+            | Self::NotIntercept { .. } => Concept::Domain,
+            Self::DuplicateWave { .. } => Concept::Duplicate,
+            Self::EmptyClass { .. } => Concept::Empty,
+            Self::Unsupported { .. } => Concept::UnsupportedOption,
+            Self::NoValidStart
+            | Self::StepHalving
+            | Self::NotPositiveDefinite
+            | Self::CorrelationRange(_) => Concept::Numerical,
+            Self::NotConverged { .. } => Concept::NotConverged,
+            Self::Intercept { .. } | Self::Aliased { .. } | Self::Singular => Concept::Singular,
+            Self::Separation { .. } => Concept::Separation,
+            Self::ConstantResponse | Self::Undefined(_) => Concept::Undefined,
+        }
+    }
+
+    /// `"epistat-glm"`, or for a wrapped error of another crate, or a
+    /// refusal, the crate that raised it.
+    fn origin(&self) -> &'static str {
+        match self {
+            Self::Design(error) | Self::Solve(error) => error.origin(),
+            Self::Inference(error) => error.origin(),
+            Self::Table(error) | Self::Sum(error) => error.origin(),
+            Self::Programme(error) => error.origin(),
+            Self::Refused(refusal) => refusal.origin(),
+            _ => ORIGIN,
         }
     }
 }
+
+impl<F> From<FitError<F, Self>> for Error {
+    fn from(error: FitError<F, Self>) -> Self {
+        error.into_error()
+    }
+}
+
+/// The crate name every error raised here reports as its origin.
+pub(crate) const ORIGIN: &str = "epistat-glm";
 
 /// The columns of a separation error for its message, empty when there are
 /// none.

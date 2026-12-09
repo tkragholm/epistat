@@ -272,20 +272,6 @@ impl<'a> GlmData<'a> {
 }
 
 impl<'a> GlmDataBuilder<'a> {
-    /// Prior weights, as R's `weights`: 1 when not given, and a row of weight
-    /// 0 does not enter the fit. Frequency and sampling weights are given
-    /// with [`case_weights`](Self::case_weights).
-    #[doc(hidden)]
-    #[deprecated(
-        since = "0.3.0",
-        note = "use case_weights(CaseWeights::new(w)?), which checks the weights where they are built; removed in 0.4.0"
-    )]
-    pub const fn weights(mut self, weights: &'a [f64]) -> Self {
-        self.data.common.weights = Some(weights);
-        self.data.common.kind = WeightKind::Prior;
-        self
-    }
-
     /// Weights of a kind, checked where they were built. [`Glm::fit`]
     /// treats them as the table of [`epistat_core::weights`] says:
     ///
@@ -479,17 +465,6 @@ impl<'a> GeeDataBuilder<'a> {
         self
     }
 
-    /// Prior weights, which scale the variance of a row by `1 / w`.
-    #[doc(hidden)]
-    #[deprecated(
-        since = "0.3.0",
-        note = "use case_weights(CaseWeights::new(w)?); removed in 0.4.0"
-    )]
-    pub const fn weights(mut self, weights: &'a [f64]) -> Self {
-        self.data.common.weights = Some(weights);
-        self
-    }
-
     /// Prior weights, from [`CaseWeights::new`], which scale the variance of a
     /// row by `1 / w`. A GEE takes no other kind: `build` refuses frequency
     /// and sampling weights.
@@ -625,17 +600,6 @@ impl<'a> OrdinalDataBuilder<'a> {
         self
     }
 
-    /// Case weights.
-    #[doc(hidden)]
-    #[deprecated(
-        since = "0.3.0",
-        note = "use case_weights(CaseWeights::new(w)?); removed in 0.4.0"
-    )]
-    pub const fn weights(mut self, weights: &'a [f64]) -> Self {
-        self.data.common.weights = Some(weights);
-        self
-    }
-
     /// Prior weights, from [`CaseWeights::new`]: a row of weight 0 does not
     /// enter. An ordinal model takes no other kind: `build` refuses frequency
     /// and sampling weights.
@@ -758,32 +722,9 @@ impl<'a> MultinomData<'a> {
     pub const fn weights(&self) -> Option<&'a [f64]> {
         self.common.weights
     }
-
-    /// The view of the given parts, checked as `build` checks them.
-    pub(crate) fn from_parts(
-        x: MatRef<'a, f64>,
-        y: &'a [usize],
-        classes: usize,
-        weights: Option<&'a [f64]>,
-    ) -> Result<Self, Error> {
-        let mut builder = Self::builder(x, y, classes);
-        builder.data.common.weights = weights;
-        builder.build()
-    }
 }
 
 impl<'a> MultinomDataBuilder<'a> {
-    /// Case weights: a row of weight 0 does not enter.
-    #[doc(hidden)]
-    #[deprecated(
-        since = "0.3.0",
-        note = "use case_weights(CaseWeights::new(w)?); removed in 0.4.0"
-    )]
-    pub const fn weights(mut self, weights: &'a [f64]) -> Self {
-        self.data.common.weights = Some(weights);
-        self
-    }
-
     /// Prior weights, from [`CaseWeights::new`]: a row of weight 0 does not
     /// enter. A multinomial logit takes no other kind: `build` refuses
     /// frequency and sampling weights.

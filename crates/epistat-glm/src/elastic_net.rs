@@ -164,16 +164,12 @@
 //!    net. J R Stat Soc Ser B. 2005;67(2):301-20.
 //!    doi:10.1111/j.1467-9868.2005.00503.x
 
-use epistat_core::{Extensible, InputError};
+use epistat_core::InputError;
 use epistat_linalg::MatRef;
 use epistat_stats::sum::lanes;
 
 use crate::{Error, Family, GlmData};
 
-/// The error type of the elastic net in epistat-glm 0.2.
-#[doc(hidden)]
-#[deprecated(since = "0.3.0", note = "use epistat_glm::Error; removed in 0.4.0")]
-pub type ElasticNetError = Error;
 use crate::columns::{column_slices, contiguous_copy};
 
 /// The largest number of columns for which the fit works from the weighted
@@ -266,8 +262,6 @@ pub struct ElasticNet {
     pub penalty_factor: Option<Vec<f64>>,
     /// Whether the penalty factors are rescaled as glmnet rescales them.
     pub penalty_scaling: PenaltyFactors,
-    #[doc(hidden)]
-    pub _extensible: Extensible,
 }
 
 impl Default for ElasticNet {
@@ -295,18 +289,6 @@ impl ElasticNet {
         Self::with_controls(family, lambda, 0.0)
     }
 
-    /// A model with the controls of [`ElasticNet::default`]. The two numbers
-    /// swap without an error.
-    #[doc(hidden)]
-    #[deprecated(
-        since = "0.3.0",
-        note = "name lambda and alpha in a struct literal with ..ElasticNet::default(), or use ElasticNet::lasso or ElasticNet::ridge; removed in 0.4.0"
-    )]
-    #[must_use]
-    pub const fn new(family: Family, lambda: f64, alpha: f64) -> Self {
-        Self::with_controls(family, lambda, alpha)
-    }
-
     const fn with_controls(family: Family, lambda: f64, alpha: f64) -> Self {
         Self {
             family,
@@ -319,7 +301,6 @@ impl ElasticNet {
             scaling: ResponseScaling::Glmnet,
             penalty_factor: None,
             penalty_scaling: PenaltyFactors::Glmnet,
-            _extensible: Extensible::NEW,
         }
     }
 }
@@ -347,6 +328,8 @@ pub struct ElasticNetFit {
     pub converged: bool,
     /// The names of the columns of the design.
     pub(crate) names: Vec<String>,
+    /// How the fit was reached and what it accepts.
+    pub(crate) diagnostics: epistat_core::Diagnostics,
 }
 
 impl ElasticNetFit {
@@ -1055,6 +1038,7 @@ impl Covariance<'_> {
                 passes,
                 converged,
                 names: Vec::new(),
+                diagnostics: crate::fitted::iterative(converged, 1),
             };
         }
 
@@ -1118,6 +1102,7 @@ impl Covariance<'_> {
             passes,
             converged,
             names: Vec::new(),
+            diagnostics: crate::fitted::iterative(converged, iterations),
         }
     }
 }
@@ -1146,35 +1131,6 @@ impl ElasticNet {
         let mut fit = self.fit_with(covariance, data)?;
         fit.names = crate::tidy::names_of(data.names(), data.n_columns());
         Ok(fit)
-    }
-
-    /// Fits the model as [`ElasticNet::fit`] does, to the data given as
-    /// separate arguments, the signature of epistat-glm 0.2, with the penalty
-    /// factors in place of [`ElasticNet::penalty_factor`].
-    ///
-    /// # Errors
-    ///
-    /// Those of [`GlmData`]'s `build` and of [`ElasticNet::fit`].
-    #[doc(hidden)]
-    #[deprecated(
-        since = "0.3.0",
-        note = "build a GlmData, set ElasticNet::penalty_factor and call ElasticNet::fit; removed in 0.4.0"
-    )]
-    pub fn fit_slices(
-        &self,
-        x: MatRef<'_, f64>,
-        y: &[f64],
-        weights: Option<&[f64]>,
-        offset: Option<&[f64]>,
-        penalty_factor: Option<&[f64]>,
-        start: Option<&[f64]>,
-    ) -> Result<ElasticNetFit, Error> {
-        let data = GlmData::from_parts(x, y, weights, offset, start)?;
-        let model = Self {
-            penalty_factor: penalty_factor.map(<[f64]>::to_vec),
-            ..self.clone()
-        };
-        model.fit(&data)
     }
 
     /// [`ElasticNet::fit`] with the solver named: the weighted moments of the
@@ -1351,6 +1307,7 @@ impl ElasticNet {
                 passes,
                 converged,
                 names: Vec::new(),
+                diagnostics: crate::fitted::iterative(converged, 1),
             });
         }
 
@@ -1408,6 +1365,7 @@ impl ElasticNet {
             passes,
             converged,
             names: Vec::new(),
+            diagnostics: crate::fitted::iterative(converged, iterations),
         })
     }
 }

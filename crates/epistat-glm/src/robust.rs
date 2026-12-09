@@ -157,27 +157,6 @@ pub enum SandwichType {
     ClusterCount,
 }
 
-#[expect(
-    non_upper_case_globals,
-    reason = "the 0.3 variant names, kept as constants so that matches on them compile"
-)]
-impl SandwichType {
-    /// The 0.3 name of [`SandwichType::Unadjusted`].
-    #[doc(hidden)]
-    #[deprecated(
-        since = "0.3.0",
-        note = "use SandwichType::Unadjusted; removed in 0.4.0"
-    )]
-    pub const Hc0: Self = Self::Unadjusted;
-    /// The 0.3 name of [`SandwichType::ClusterCount`].
-    #[doc(hidden)]
-    #[deprecated(
-        since = "0.3.0",
-        note = "use SandwichType::ClusterCount; removed in 0.4.0"
-    )]
-    pub const Cr1: Self = Self::ClusterCount;
-}
-
 impl SandwichType {
     /// The factor `c` for `rows` rows, a model of rank `rank` and `clusters`
     /// clusters (`None` without clusters), or `None` where it does not exist.
@@ -259,39 +238,6 @@ fn meat_of(
         Some(leverage) => meat(reduced, |i| scores[i] / (1.0 - leverage[i]), clusters)?,
         None => meat(reduced, |i| scores[i], clusters)?,
     })
-}
-
-/// The sandwich covariance of the coefficients of `fit`, `p x p`, `None` in
-/// the rows and columns of aliased coefficients and everywhere when the
-/// small-sample factor does not exist.
-///
-/// `model` is the [`Glm`] that produced `fit`, `x` and `y` its data, and
-/// `clusters` the cluster of each row, which sums the scores within a cluster
-/// first. See the module for the formulas. Nothing ties `model`, `x` and `y`
-/// to the fit beyond their lengths; [`Fit::sandwich`] takes the fit's own
-/// model and checks that the data are those it was fitted to.
-///
-/// # Errors
-///
-/// [`Error::Input`] for inputs of the wrong length or values that are not
-/// finite, [`Error::Undefined`]
-/// when the fit has no positive dispersion, [`Error::Unsupported`] for `Hc3`
-/// with clusters, and [`Error::Inference`] when a cluster sum or the sandwich
-/// cannot be formed.
-#[doc(hidden)]
-#[deprecated(
-    since = "0.3.0",
-    note = "use Fit::sandwich, which checks that the data are those of the fit; removed in 0.4.0"
-)]
-pub fn robust_covariance(
-    model: &Glm,
-    fit: &Fit,
-    x: MatRef<'_, f64>,
-    y: &[f64],
-    clusters: Option<&Clusters>,
-    kind: SandwichType,
-) -> Result<Covariance, Error> {
-    sandwich_of(model.link, fit, x, y, clusters, kind)
 }
 
 /// The sandwich of `fit` under `link`, from the design `x` and response `y`.

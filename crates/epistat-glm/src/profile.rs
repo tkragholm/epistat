@@ -88,11 +88,12 @@
 //!    New York: Springer; 2002. Section 8.4, the profile of a glm that R's
 //!    `confint()` computes.
 
-use epistat_core::{CaseWeights, Extensible, Interval, Level};
+use epistat_core::{CaseWeights, Interval, Level};
+use epistat_core::{FitError, FitPolicy};
 use epistat_linalg::cholesky::{Pivot, cholesky_lower_in_place};
 use epistat_linalg::small::cholesky_solve;
 use epistat_linalg::{Mat, weighted_gram, xtv};
-use epistat_optim::root::{Itp, itp};
+use epistat_optim::root::Itp;
 use epistat_stats::dist::Normal;
 use rayon::prelude::*;
 
@@ -110,8 +111,6 @@ pub struct Profile {
     /// and the refit of the model the profile starts from, has converged:
     /// R's `epsilon`. The default is `1e-10`.
     pub tolerance: f64,
-    #[doc(hidden)]
-    pub _extensible: Extensible,
 }
 
 impl Default for Profile {
@@ -119,7 +118,6 @@ impl Default for Profile {
         Self {
             level: Level::P95,
             tolerance: 1e-10,
-            _extensible: Extensible::NEW,
         }
     }
 }
@@ -162,17 +160,18 @@ pub(crate) fn limit(
         at_outer = sign * z(outer)? - cutoff;
     }
     let mut failure = None;
-    let options = Itp {
-        tolerance,
-        ..Itp::default()
-    };
+    // The search ends within its bound of steps, so it is accepted as R's
+    // `uniroot` accepts it.
+    let options = Itp::new()
+        .tolerance(tolerance)
+        .policy(FitPolicy::strict().accept_non_convergence());
     let (lower, upper) = if upward {
         (inner, outer)
     } else {
         (outer, inner)
     };
     // The ends are known, and are not fitted again from another start.
-    let root = itp(
+    let root = options.solve(
         |b| {
             if b.to_bits() == inner.to_bits() {
                 return at_inner;
@@ -190,12 +189,15 @@ pub(crate) fn limit(
         },
         lower,
         upper,
-        &options,
     );
     if let Some(error) = failure {
         return Err(error);
     }
-    root.map(|root| root.x).map_err(Error::Programme)
+    match root {
+        Ok(root) => Ok(root.x),
+        Err(FitError::Refused(refused)) => Ok(refused.into_fit().x),
+        Err(FitError::Failed(error)) => Err(Error::Programme(error)),
+    }
 }
 
 /// The lower and upper limits of each of `columns`, with `limit(column,

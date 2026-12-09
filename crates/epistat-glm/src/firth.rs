@@ -97,7 +97,7 @@
 //!    profile-likelihood-based confidence intervals. J R Stat Soc Ser C Appl
 //!    Stat. 1988;37(1):87-94.
 
-use epistat_core::{Covariance, Extensible, InputError, Interval, Level, Test, WeightKind};
+use epistat_core::{Covariance, InputError, Interval, Level, Test, WeightKind};
 use epistat_linalg::Mat;
 use epistat_linalg::cholesky::{Pivot, cholesky_lower};
 use epistat_linalg::small::{cholesky_inverse, cholesky_solve, log_det_from_cholesky};
@@ -121,8 +121,6 @@ pub struct Firth {
     /// The largest change of any coefficient in one step, `logistf`'s
     /// `maxstep`; 5 by default.
     pub max_step: f64,
-    #[doc(hidden)]
-    pub _extensible: Extensible,
 }
 
 impl Default for Firth {
@@ -131,7 +129,6 @@ impl Default for Firth {
             max_iterations: 100,
             tolerance: 1e-10,
             max_step: 5.0,
-            _extensible: Extensible::NEW,
         }
     }
 }

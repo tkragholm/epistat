@@ -104,7 +104,7 @@
 //!    approximate symmetry assumption. Econometrica. 2017;85(3):1013-30.
 //!    doi:10.3982/ECTA13081
 
-use epistat_core::{Bootstrap, Extensible, Interval, Level};
+use epistat_core::{Bootstrap, Interval, Level};
 use epistat_linalg::{Attempt, Factor, Mat, MatRef, row_scaled_gram};
 use epistat_rng::Stream;
 use rayon::prelude::*;
@@ -187,8 +187,6 @@ pub struct WildBootstrap {
     /// The controls of the demeaning, for fixed effects not nested in the
     /// clusters.
     pub absorb: Absorb,
-    #[doc(hidden)]
-    pub _extensible: Extensible,
 }
 
 impl WildBootstrap {
@@ -203,7 +201,6 @@ impl WildBootstrap {
             tails: Tails::Symmetric,
             level: Level::P95,
             absorb: Absorb::new(),
-            _extensible: Extensible::NEW,
         }
     }
 }

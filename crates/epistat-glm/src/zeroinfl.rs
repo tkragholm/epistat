@@ -108,9 +108,7 @@
 //! 4. Wilson P. The misuse of the Vuong test for non-nested models to test for
 //!    zero-inflation. Econ Lett. 2015;127:51-3.
 
-use epistat_core::{
-    Coefficients, Covariance, EffectScale, Extensible, Glance, Level, Tidy, VarianceKind,
-};
+use epistat_core::{Coefficients, Covariance, EffectScale, Glance, Level, Tidy, VarianceKind};
 use std::ops::Range;
 
 use epistat_linalg::{MatRef, ROW_BLOCK};
@@ -153,8 +151,6 @@ pub struct Hurdle {
     pub tolerance: f64,
     /// The most Newton steps.
     pub max_iterations: usize,
-    #[doc(hidden)]
-    pub _extensible: Extensible,
 }
 
 /// The controls of a zero-inflated model, `pscl::zeroinfl(y ~ x | z, dist)`.
@@ -166,8 +162,6 @@ pub struct ZeroInfl {
     pub tolerance: f64,
     /// The most Newton steps.
     pub max_iterations: usize,
-    #[doc(hidden)]
-    pub _extensible: Extensible,
 }
 
 impl Hurdle {
@@ -178,7 +172,6 @@ impl Hurdle {
             dist,
             tolerance: 1e-10,
             max_iterations: 100,
-            _extensible: Extensible::NEW,
         }
     }
 }
@@ -191,7 +184,6 @@ impl ZeroInfl {
             dist,
             tolerance: 1e-10,
             max_iterations: 100,
-            _extensible: Extensible::NEW,
         }
     }
 }
@@ -226,6 +218,8 @@ pub struct ZeroCountFit {
     n_used: usize,
     count_names: Vec<String>,
     zero_names: Vec<String>,
+    /// How the fit was reached and what it accepts.
+    pub(crate) diagnostics: epistat_core::Diagnostics,
 }
 
 /// Predictions of a [`ZeroCountFit`] on new rows.
@@ -891,6 +885,7 @@ impl Hurdle {
             n_used: checked.n_used,
             count_names: names(count, "count"),
             zero_names: names(zero, "zero"),
+            diagnostics: crate::fitted::iterative(max.converged && logit.converged, max.iterations),
         };
         fit.fitted = fit
             .predict(count.x(), zero.x(), count.offset(), zero.offset())?
@@ -981,6 +976,7 @@ impl ZeroInfl {
             n_used: checked.n_used,
             count_names: names(count, "count"),
             zero_names: names(zero, "zero"),
+            diagnostics: crate::fitted::iterative(max.converged, max.iterations),
         };
         fit.fitted = fit
             .predict(count.x(), zero.x(), count.offset(), zero.offset())?
@@ -993,8 +989,6 @@ impl ZeroInfl {
 /// `zero_<name>`, as `pscl` names them, on the identity scale since the two
 /// parts are a log rate and a log odds. The model-based covariance only.
 impl Tidy for ZeroCountFit {
-    type Error = Error;
-
     fn coefficients(&self, level: Level, variance: VarianceKind) -> Result<Coefficients, Error> {
         if variance != VarianceKind::ModelBased {
             return Err(Error::Unsupported {
@@ -1025,6 +1019,18 @@ impl Tidy for ZeroCountFit {
         VarianceKind::ModelBased
     }
 
+    fn level(&self) -> Level {
+        Level::P95
+    }
+}
+
+impl epistat_core::Fitted for ZeroCountFit {
+    type Error = Error;
+
+    fn diagnostics(&self) -> &epistat_core::Diagnostics {
+        &self.diagnostics
+    }
+
     /// The log likelihood with `AIC = -2 l + 2 k` and `BIC = -2 l + k ln n`,
     /// `k` the parameters with `θ` and `n` the rows with positive weight.
     fn glance(&self) -> Glance {
@@ -1037,6 +1043,16 @@ impl Tidy for ZeroCountFit {
                 Some(k * (self.n_used as f64).ln() - 2.0 * ll),
             )
             .with_iterations(Some(self.iterations))
+    }
+
+    fn to_table(&self) -> epistat_core::Table<'static> {
+        crate::fitted::tidy_table(self)
+    }
+}
+
+impl core::fmt::Display for ZeroCountFit {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        crate::fitted::display(self, "ZeroCountFit", f)
     }
 }
 

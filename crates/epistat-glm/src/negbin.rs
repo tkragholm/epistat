@@ -97,7 +97,6 @@
 
 use std::ops::Range;
 
-use epistat_core::Extensible;
 use epistat_stats::dist::chi_square::sf as chi_square_sf;
 use epistat_stats::dist::gamma::{digamma, ln_gamma, trigamma};
 use rayon::prelude::*;
@@ -150,8 +149,6 @@ pub struct NegBin {
     pub init_theta: Option<f64>,
     /// How `θ` is located.
     pub theta_rule: ThetaRule,
-    #[doc(hidden)]
-    pub _extensible: Extensible,
 }
 
 impl NegBin {
@@ -165,7 +162,6 @@ impl NegBin {
             max_iterations: 25,
             init_theta: None,
             theta_rule: ThetaRule::Tight,
-            _extensible: Extensible::NEW,
         }
     }
 }
@@ -202,6 +198,8 @@ pub struct NegBinFit {
     /// half the chi-square tail. `None` without a Poisson fit to compare with
     /// or when there is no `θ`.
     pub lr_vs_poisson: Option<(f64, f64)>,
+    /// How the fit was reached and what it accepts.
+    pub(crate) diagnostics: epistat_core::Diagnostics,
 }
 
 const THETA_MAX: f64 = 1e7;
@@ -496,6 +494,7 @@ impl NegBin {
             converged: true,
             poisson_limit: true,
             lr_vs_poisson: None,
+            diagnostics: crate::fitted::iterative(true, 0),
         };
 
         let mut mu = first.fitted.clone();
@@ -609,6 +608,7 @@ impl NegBin {
             converged,
             poisson_limit: false,
             lr_vs_poisson,
+            diagnostics: crate::fitted::iterative(converged, alternations),
         })
     }
 }

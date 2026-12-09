@@ -92,7 +92,7 @@
 //!    designs: bias from non-shared confounders and measurement error.
 //!    Epidemiology. 2012;23(5):713-20. doi:10.1097/EDE.0b013e31825fa230
 
-use epistat_core::{Bootstrap, Extensible, check};
+use epistat_core::{Bootstrap, check};
 use epistat_inference::Clusters;
 use epistat_inference::bootstrap::{Replicated, cluster_totals};
 use epistat_linalg::small::solve_dropping_aliased;
@@ -129,8 +129,6 @@ pub struct Within {
     pub tolerance: f64,
     /// The leading regressors kept without the test.
     pub always_keep: usize,
-    #[doc(hidden)]
-    pub _extensible: Extensible,
 }
 
 /// The coefficients of a fit by [`Within::fit`], one per regressor in the
@@ -153,7 +151,6 @@ impl Within {
             sums,
             tolerance: ALIAS_TOLERANCE,
             always_keep: 1,
-            _extensible: Extensible::default(),
         }
     }
 
@@ -199,7 +196,8 @@ impl Within {
             Vec::new()
         } else {
             let flat = cluster_totals(&views, bootstrap)?;
-            flat.par_chunks(terms.len())
+            flat.as_slice()
+                .par_chunks(terms.len())
                 .map(|totals| self.solve(&terms, totals))
                 .collect::<Result<_, _>>()?
         };

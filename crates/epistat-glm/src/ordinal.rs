@@ -115,10 +115,10 @@
 
 #![expect(clippy::float_cmp, reason = "a constant column holds one exact value")]
 
-use epistat_core::{Covariance, Extensible, Test};
+use epistat_core::{Covariance, Test};
 use epistat_inference::Clusters;
 use epistat_inference::sandwich::{meat, sandwich_with_inverse};
-use epistat_inference::wald::wald;
+use epistat_inference::wald;
 use epistat_linalg::design::independent_columns;
 use epistat_linalg::{Attempt, Factor, Mat, MatRef, Method, weighted_gram};
 use epistat_stats::dist::normal;
@@ -220,8 +220,6 @@ pub struct Ordinal {
     pub tolerance: f64,
     /// The most Newton iterations.
     pub max_iterations: usize,
-    #[doc(hidden)]
-    pub _extensible: Extensible,
 }
 
 impl Ordinal {
@@ -232,7 +230,6 @@ impl Ordinal {
             link,
             tolerance: 1e-10,
             max_iterations: 100,
-            _extensible: Extensible::NEW,
         }
     }
 }
@@ -278,6 +275,8 @@ pub struct OrdinalFit {
     pub(crate) names: Vec<String>,
     /// The rows of the data.
     pub(crate) n_rows: usize,
+    /// How the fit was reached and what it accepts.
+    pub(crate) diagnostics: epistat_core::Diagnostics,
 }
 
 impl OrdinalFit {
@@ -855,6 +854,7 @@ impl Ordinal {
             ordering_violations: violations,
             names: crate::tidy::names_of(data.names(), p_in),
             n_rows: data.x().nrows(),
+            diagnostics: crate::fitted::iterative(converged, iterations),
         })
     }
 
@@ -1084,7 +1084,7 @@ pub fn brant(data: &OrdinalData<'_>) -> Result<BrantTest, Error> {
                 + stacked[((k1_ + 1) * p + j1, (k2 + 1) * p + j2)]
         };
         let covariance = Mat::from_fn(m, m, at);
-        Ok(wald(&estimates, covariance.as_ref())?)
+        Ok(wald::test(&estimates, covariance.as_ref())?)
     };
     let all: Vec<usize> = (0..p).collect();
     let omnibus = test(&all)?;

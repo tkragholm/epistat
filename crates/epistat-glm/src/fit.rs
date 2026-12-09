@@ -308,7 +308,7 @@
 //!    inner products, triangular inversion and the Cholesky factorisation.
 
 use crate::columns::{column_slices, contiguous_copy, linear_predictor_into, rows};
-use epistat_core::{Covariance, Extensible, WeightKind};
+use epistat_core::{Covariance, WeightKind};
 use epistat_linalg::design::select_columns;
 use epistat_linalg::{Attempt, Factor, row_scaled_gram, weight_error, xtv};
 use epistat_linalg::{Mat, MatRef};
@@ -318,11 +318,6 @@ use rayon::prelude::*;
 use crate::error::{finite, finite_matrix, length};
 use crate::working::{Inputs, Summary, every_row_at};
 use crate::{Error, Family, GlmData, Link};
-
-/// The error type of epistat-glm 0.2.
-#[doc(hidden)]
-#[deprecated(since = "0.3.0", note = "use epistat_glm::Error; removed in 0.4.0")]
-pub type GlmError = Error;
 
 /// A model and its fitting controls.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -361,8 +356,6 @@ pub struct Glm {
     /// default, has no such rule. Set it, for example to 0.1, for a gamma or
     /// Tweedie model of very dispersed outcomes.
     pub sufficient_decrease: Option<f64>,
-    #[doc(hidden)]
-    pub _extensible: Extensible,
 }
 
 /// What [`Glm::fit`] does with a binomial outcome whose classes the
@@ -396,7 +389,6 @@ impl Glm {
             separation: OnSeparation::Ignore,
             halve_rising_deviance: false,
             sufficient_decrease: None,
-            _extensible: Extensible::NEW,
         }
     }
 }
@@ -557,6 +549,8 @@ pub struct Fit {
     /// The inverse information times the dispersion, where `covariance` is
     /// undefined because the weights are sampling weights.
     bread: Option<Covariance>,
+    /// How the fit was reached and what it accepts.
+    pub(crate) diagnostics: epistat_core::Diagnostics,
 }
 
 impl Fit {
@@ -1018,29 +1012,8 @@ impl Glm {
             n_used: rows.used,
             weight_kind: kind,
             bread,
+            diagnostics: crate::fitted::iterative(converged, iterations),
         })
-    }
-
-    /// Fits the model as [`Glm::fit`] does, to the data given as separate
-    /// arguments, the signature of epistat-glm 0.2.
-    ///
-    /// # Errors
-    ///
-    /// Those of [`GlmData`]'s `build` and of [`Glm::fit`].
-    #[doc(hidden)]
-    #[deprecated(
-        since = "0.3.0",
-        note = "build a GlmData and call Glm::fit; removed in 0.4.0"
-    )]
-    pub fn fit_slices(
-        &self,
-        x: MatRef<'_, f64>,
-        y: &[f64],
-        weights: Option<&[f64]>,
-        offset: Option<&[f64]>,
-        start: Option<&[f64]>,
-    ) -> Result<Fit, Error> {
-        self.fit(&GlmData::from_parts(x, y, weights, offset, start)?)
     }
 
     /// The linear predictor `η = x'β + o` of `fit` on the rows of `x`, with

@@ -35,7 +35,7 @@
 //! be the named coefficients, the test of `lmtest::waldtest(m1, m0, vcov =
 //! V)` for the fit `m0` without them, and of `car::linearHypothesis(m1,
 //! names, vcov. = V)`. `(L V L')^-1 Lβ` is solved by
-//! `epistat_inference::wald::wald`, which refuses a covariance whose
+//! `epistat_inference::wald::test`, which refuses a covariance whose
 //! reciprocal condition number is below the machine epsilon, as R's `solve`.
 //!
 //! # The robust table
@@ -61,7 +61,7 @@ use epistat_core::{
     VarianceKind,
 };
 use epistat_inference::Clusters;
-use epistat_inference::wald::wald;
+use epistat_inference::wald;
 use epistat_stats::dist::{f, normal, t};
 
 use crate::{Error, Family, Fit, GlmData, SandwichType};
@@ -301,7 +301,7 @@ impl Fit {
             }
         }
         let inner = Covariance::from_values(q, &values)?;
-        let chi = wald(&estimates, &inner)?;
+        let chi = wald::test(&estimates, &inner)?;
         let statistic = chi.statistic.ok_or(Error::Undefined("a Wald statistic"))?;
         let q = q as f64;
         Ok(match reference {

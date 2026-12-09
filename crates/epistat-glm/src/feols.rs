@@ -97,7 +97,7 @@
 //!    clustering. J Bus Econ Stat. 2011;29(2):238-49.
 //!    doi:10.1198/jbes.2010.07136
 
-use epistat_core::{Covariance, Extensible};
+use epistat_core::Covariance;
 use epistat_inference::sandwich::{meat, sandwich_with_inverse};
 use epistat_inference::{ClusterRule, Clusters, Influence, InfluenceScale, Keys};
 use epistat_linalg::{Attempt, Factor, Mat, MatRef, ROW_BLOCK, matvec_into, row_scaled_gram, xtv};
@@ -118,8 +118,6 @@ const ALIAS_TOLERANCE: f64 = 1e-7;
 pub struct Feols {
     /// The controls of the demeaning.
     pub absorb: Absorb,
-    #[doc(hidden)]
-    pub _extensible: Extensible,
 }
 
 /// A linear fit with absorbed fixed effects.
@@ -162,6 +160,8 @@ pub struct FeolsFit {
     /// The coefficients of the fixed effects of `y - X beta`, before
     /// normalisation.
     alpha: Vec<Vec<f64>>,
+    /// How the fit was reached and what it accepts.
+    pub(crate) diagnostics: epistat_core::Diagnostics,
 }
 
 /// The covariance to compute.
@@ -211,8 +211,6 @@ pub struct Ssc {
     pub g_adj: bool,
     /// Which `G`.
     pub g_df: GDf,
-    #[doc(hidden)]
-    pub _extensible: Extensible,
 }
 
 impl Ssc {
@@ -225,7 +223,6 @@ impl Ssc {
             k_exact: false,
             g_adj: true,
             g_df: GDf::Min,
-            _extensible: Extensible::NEW,
         }
     }
 }
@@ -497,6 +494,7 @@ impl Feols {
         }
         let levels = fe.levels();
         let n_parameters = rank + levels.iter().sum::<usize>() + 1 - fe.n_factors();
+        let demeaned_in = iterations.iter().copied().max().unwrap_or(0);
         let mut fit = FeolsFit {
             coefficients,
             dropped_columns,
@@ -513,6 +511,7 @@ impl Feols {
             design,
             bread,
             alpha,
+            diagnostics: crate::fitted::iterative(true, demeaned_in),
         };
         let k = fit.n_parameters();
         fit.sigma2 = (n > k).then(|| rss / (n - k) as f64);
@@ -526,8 +525,6 @@ impl Feols {
 /// heteroskedastic covariance needs the fixed effects again, through
 /// [`FeolsFit::vcov`].
 impl epistat_core::Tidy for FeolsFit {
-    type Error = Error;
-
     fn coefficients(
         &self,
         level: epistat_core::Level,
@@ -568,12 +565,34 @@ impl epistat_core::Tidy for FeolsFit {
         epistat_core::VarianceKind::ModelBased
     }
 
+    fn level(&self) -> epistat_core::Level {
+        epistat_core::Level::P95
+    }
+}
+
+impl epistat_core::Fitted for FeolsFit {
+    type Error = Error;
+
+    fn diagnostics(&self) -> &epistat_core::Diagnostics {
+        &self.diagnostics
+    }
+
     fn glance(&self) -> epistat_core::Glance {
         let n = self.residuals.len();
         epistat_core::Glance::new(self.shape.0, n, true).with_deviance(
             Some(self.rss),
             n.checked_sub(self.n_parameters).map(|d| d as f64),
         )
+    }
+
+    fn to_table(&self) -> epistat_core::Table<'static> {
+        crate::fitted::tidy_table(self)
+    }
+}
+
+impl core::fmt::Display for FeolsFit {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        crate::fitted::display(self, "FeolsFit", f)
     }
 }
 

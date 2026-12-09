@@ -113,8 +113,7 @@
 //! [`GeeData`], [`OrdinalData`] and [`MultinomData`]. Every covariance is an
 //! [`epistat_core::Covariance`], which knows its dimension. Every fallible
 //! function returns the one [`Error`], whose kind and stable code
-//! [`epistat_core::Classify`] gives; [`GlmError`], [`ElasticNetError`] and
-//! [`MultinomError`] are its deprecated names from 0.2. Results are owned and
+//! [`epistat_core::Classify`] gives. Results are owned and
 //! `#[non_exhaustive]`, and [`expit`] is that of `epistat_stats::logistic`.
 //!
 //! The default feature `parallel` turns on faer's threads through
@@ -173,6 +172,7 @@ mod family;
 pub mod feols;
 pub mod firth;
 pub mod fit;
+mod fitted;
 pub mod gee;
 pub mod hypotheses;
 pub mod logbinomial;
@@ -209,7 +209,6 @@ pub use data::{
 };
 pub use diagnostics::{GoodnessOfFit, Influence, Residual, ResidualDf};
 pub use elastic_net::{ElasticNet, ElasticNetFit, PenaltyFactors, ResponseScaling};
-pub use epistat_linalg::design::from_columns;
 pub use epistat_linalg::{Mat, MatRef};
 pub use epistat_stats::logistic::expit;
 pub use error::Error;
@@ -226,9 +225,6 @@ pub use ordinal::{BrantTest, Ordinal, OrdinalFit, OrdinalLink, brant};
 pub use overdispersion::{Alternative, DispersionTest, Trafo, dispersion_test};
 pub use prediction::Predictions;
 pub use quantreg::{Bandwidth, QrVariance, QuantReg, QuantRegFit};
-#[doc(hidden)]
-#[expect(deprecated, reason = "the 0.2 path stays reachable for one release")]
-pub use robust::robust_covariance;
 pub use robust::{CheckedFit, RiskFit, RiskScale, SandwichType, risk_regression};
 pub use within::{Centre, Within, WithinFit};
 pub use zeroinfl::{CountDist, Hurdle, ZeroCountFit, ZeroCountPrediction, ZeroInfl, ZeroModel};
@@ -239,21 +235,6 @@ pub use epistat_core::{Classify, ErrorKind, Estimate, Glance, InputError, Test, 
 pub use epistat_inference::{Clusters, Error as InferenceError};
 pub use epistat_linalg::{Error as LinalgError, MatMut};
 pub use epistat_stats::Error as StatsError;
-
-/// The error type of epistat-glm 0.2.
-#[doc(hidden)]
-#[deprecated(since = "0.3.0", note = "use epistat_glm::Error; removed in 0.4.0")]
-pub type GlmError = Error;
-
-/// The error type of the elastic net in epistat-glm 0.2.
-#[doc(hidden)]
-#[deprecated(since = "0.3.0", note = "use epistat_glm::Error; removed in 0.4.0")]
-pub type ElasticNetError = Error;
-
-/// The error type of the multinomial logit in epistat-glm 0.2.
-#[doc(hidden)]
-#[deprecated(since = "0.3.0", note = "use epistat_glm::Error; removed in 0.4.0")]
-pub type MultinomError = Error;
 
 /// The names a first program needs: the data views and their builders, the
 /// models and their fits, the families and links, and the
@@ -277,7 +258,7 @@ pub mod prelude {
         GlmDataBuilder, Link, Mat, MatRef, Multinom, MultinomData, MultinomDataBuilder,
         MultinomFit, NegBin, NegBinFit, OnSeparation, Ordinal, OrdinalData, OrdinalDataBuilder,
         OrdinalFit, OrdinalLink, PenaltyFactors, ResponseScaling, RiskFit, RiskScale, SandwichType,
-        ThetaRule, Vcov, between_within, brant, expit, from_columns, risk_regression,
+        ThetaRule, Vcov, between_within, brant, expit, risk_regression,
     };
     pub use epistat_core::{CaseWeights, Coefficients, Covariance, Level, Tidy, VarianceKind};
 }

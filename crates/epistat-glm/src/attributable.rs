@@ -96,7 +96,7 @@
 //! 6. Rowe AK, Powell KE, Flanders WD. Why population attributable fractions can
 //!    sum to more than one. Am J Prev Med 2004;26(3):243-9.
 
-use epistat_core::{Estimate, Extensible, Interval, Level, Scale};
+use epistat_core::{Estimate, Interval, Level, Scale};
 use epistat_inference::Clusters;
 use epistat_linalg::MatRef;
 use epistat_stats::dist::normal;
@@ -136,8 +136,6 @@ pub struct AfOptions {
     pub level: Level,
     /// The scale of the limits.
     pub scale: IntervalScale,
-    #[doc(hidden)]
-    pub _extensible: Extensible,
 }
 
 impl Default for AfOptions {
@@ -148,7 +146,6 @@ impl Default for AfOptions {
             design: Design::CrossSectional,
             level: Level::default(),
             scale: IntervalScale::LogComplement,
-            _extensible: Extensible::NEW,
         }
     }
 }

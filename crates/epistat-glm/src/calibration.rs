@@ -80,7 +80,7 @@
 //!    Calibration: the Achilles heel of predictive analytics. BMC Med.
 //!    2019;17:230.
 
-use epistat_core::{Estimate, InputError, Level, Scale, Test, check};
+use epistat_core::{Estimate, InputError, Level, Test, check};
 use epistat_linalg::Mat;
 use epistat_stats::cut::Cut;
 use epistat_stats::dist::chi_square;
@@ -333,7 +333,7 @@ pub fn calibration_line(y: &[f64], risk: &[f64], level: Level) -> Result<Calibra
     let large = model.fit(&GlmData::builder(ones.as_ref(), y).offset(&scores).build()?)?;
     let estimate = |fit: &Fit, j: usize| -> Result<Estimate, Error> {
         let b = fit.coefficients[j].ok_or(Error::Aliased { column: j })?;
-        Ok(wald(b, fit.standard_errors()[j], level, Scale::Identity))
+        Ok(wald(b, fit.standard_errors()[j], level))
     };
     let at_risk: f64 = (0..n)
         .map(|i| Family::Binomial.deviance(y[i], risk[i], 1.0))

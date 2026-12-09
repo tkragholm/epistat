@@ -80,8 +80,6 @@ pub struct ResponseOptions {
     /// Whether the weights are multiplied by the weighted proportion of
     /// complete persons.
     pub stabilise: bool,
-    #[doc(hidden)]
-    pub _extensible: epistat_core::Extensible,
 }
 
 /// A fitted logistic model of being complete, the weights of the complete

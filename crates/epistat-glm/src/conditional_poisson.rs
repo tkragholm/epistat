@@ -73,9 +73,7 @@
 //!    flexible alternative to conditional logistic case cross-over analysis.
 //!    BMC Med Res Methodol. 2014;14:122.
 
-use epistat_core::{
-    Coefficients, Covariance, EffectScale, Extensible, Glance, Level, Tidy, VarianceKind,
-};
+use epistat_core::{Coefficients, Covariance, EffectScale, Glance, Level, Tidy, VarianceKind};
 use epistat_inference::Clusters;
 use std::ops::Range;
 
@@ -97,8 +95,6 @@ pub struct ConditionalPoisson {
     pub tolerance: f64,
     /// The most Newton steps.
     pub max_iterations: usize,
-    #[doc(hidden)]
-    pub _extensible: Extensible,
 }
 
 impl ConditionalPoisson {
@@ -108,7 +104,6 @@ impl ConditionalPoisson {
         Self {
             tolerance: 1e-10,
             max_iterations: 100,
-            _extensible: Extensible::NEW,
         }
     }
 }
@@ -147,6 +142,8 @@ pub struct ConditionalPoissonFit {
     pub converged: bool,
     n_rows: usize,
     names: Vec<String>,
+    /// How the fit was reached and what it accepts.
+    pub(crate) diagnostics: epistat_core::Diagnostics,
 }
 
 impl ConditionalPoissonFit {
@@ -487,6 +484,7 @@ impl ConditionalPoisson {
             converged: max.converged,
             n_rows: n,
             names: crate::tidy::names_of(data.names(), p),
+            diagnostics: crate::fitted::iterative(max.converged, max.iterations),
         })
     }
 }
@@ -538,8 +536,6 @@ fn kept_columns(problem: &Problem<'_>) -> Result<Vec<usize>, Error> {
 /// Log rate ratios within groups, with the model-based or the clustered
 /// covariance; the model-based by default, as `gnm`'s summary.
 impl Tidy for ConditionalPoissonFit {
-    type Error = Error;
-
     fn coefficients(&self, level: Level, variance: VarianceKind) -> Result<Coefficients, Error> {
         let covariance = match variance {
             VarianceKind::ModelBased => self.covariance.clone(),
@@ -561,9 +557,31 @@ impl Tidy for ConditionalPoissonFit {
         VarianceKind::ModelBased
     }
 
+    fn level(&self) -> Level {
+        Level::P95
+    }
+}
+
+impl epistat_core::Fitted for ConditionalPoissonFit {
+    type Error = Error;
+
+    fn diagnostics(&self) -> &epistat_core::Diagnostics {
+        &self.diagnostics
+    }
+
     fn glance(&self) -> Glance {
         Glance::new(self.n_rows, self.n_used, self.converged)
             .with_log_likelihood(Some(self.log_likelihood), None)
             .with_iterations(Some(self.iterations))
+    }
+
+    fn to_table(&self) -> epistat_core::Table<'static> {
+        crate::fitted::tidy_table(self)
+    }
+}
+
+impl core::fmt::Display for ConditionalPoissonFit {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        crate::fitted::display(self, "ConditionalPoissonFit", f)
     }
 }

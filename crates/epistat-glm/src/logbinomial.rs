@@ -68,9 +68,7 @@
 //! 4. Boyd S, Vandenberghe L. Convex Optimization. Cambridge: Cambridge
 //!    University Press; 2004. Section 11.2, the barrier method.
 
-use epistat_core::{
-    Coefficients, Covariance, EffectScale, Extensible, Glance, Level, Tidy, VarianceKind,
-};
+use epistat_core::{Coefficients, Covariance, EffectScale, Glance, Level, Tidy, VarianceKind};
 use epistat_linalg::{weighted_gram, xtv};
 
 use crate::columns::{column_slices, contiguous_copy, linear_predictor_into};
@@ -91,8 +89,6 @@ pub struct LogBinomial {
     /// The most iterations of each of `glm`'s fits and Newton steps of each
     /// stage.
     pub max_iterations: usize,
-    #[doc(hidden)]
-    pub _extensible: Extensible,
 }
 
 impl LogBinomial {
@@ -102,7 +98,6 @@ impl LogBinomial {
         Self {
             tolerance: 1e-10,
             max_iterations: 100,
-            _extensible: Extensible::NEW,
         }
     }
 }
@@ -141,6 +136,8 @@ pub struct LogBinomialFit {
     pub converged: bool,
     names: Vec<String>,
     n_used: usize,
+    /// How the fit was reached and what it accepts.
+    pub(crate) diagnostics: epistat_core::Diagnostics,
 }
 
 impl LogBinomialFit {
@@ -268,6 +265,7 @@ fn interior_fit(
         converged,
         names,
         n_used,
+        diagnostics: crate::fitted::iterative(converged, iterations),
     })
 }
 
@@ -372,6 +370,7 @@ impl LogBinomial {
             converged,
             names,
             n_used,
+            diagnostics: crate::fitted::iterative(converged, iterations),
         })
     }
 
@@ -436,8 +435,6 @@ impl LogBinomial {
 
 /// Log risk ratios, with the model-based covariance at an interior maximum.
 impl Tidy for LogBinomialFit {
-    type Error = Error;
-
     fn coefficients(&self, level: Level, variance: VarianceKind) -> Result<Coefficients, Error> {
         if variance != VarianceKind::ModelBased {
             return Err(Error::Unsupported {
@@ -461,6 +458,18 @@ impl Tidy for LogBinomialFit {
         VarianceKind::ModelBased
     }
 
+    fn level(&self) -> Level {
+        Level::P95
+    }
+}
+
+impl epistat_core::Fitted for LogBinomialFit {
+    type Error = Error;
+
+    fn diagnostics(&self) -> &epistat_core::Diagnostics {
+        &self.diagnostics
+    }
+
     fn glance(&self) -> Glance {
         let k = self.coefficients.len() as f64;
         let ll = self.log_likelihood;
@@ -471,5 +480,15 @@ impl Tidy for LogBinomialFit {
                 Some(k * (self.n_used as f64).ln() - 2.0 * ll),
             )
             .with_iterations(Some(self.iterations))
+    }
+
+    fn to_table(&self) -> epistat_core::Table<'static> {
+        crate::fitted::tidy_table(self)
+    }
+}
+
+impl core::fmt::Display for LogBinomialFit {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        crate::fitted::display(self, "LogBinomialFit", f)
     }
 }

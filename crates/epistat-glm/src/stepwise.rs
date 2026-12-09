@@ -89,7 +89,7 @@
 //! 3. Harrell FE. Regression Modeling Strategies. 2nd ed. Cham: Springer;
 //!    2015. Section 4.3.
 
-use epistat_core::{Extensible, Reference, Test, WeightKind};
+use epistat_core::{Reference, Test, WeightKind};
 use epistat_linalg::MatRef;
 use epistat_linalg::design::select_columns;
 use epistat_stats::dist::{chi_square, f};
@@ -153,8 +153,6 @@ pub struct Step<'a> {
     pub start: Option<&'a [&'a str]>,
     /// The most steps taken, R's `steps`.
     pub max_steps: usize,
-    #[doc(hidden)]
-    pub _extensible: Extensible,
 }
 
 impl Default for Step<'_> {
@@ -166,7 +164,6 @@ impl Default for Step<'_> {
             lower: &[],
             start: None,
             max_steps: 1000,
-            _extensible: Extensible::NEW,
         }
     }
 }
@@ -186,8 +183,6 @@ pub struct Elimination<'a> {
     pub start: Option<&'a [&'a str]>,
     /// The most terms dropped.
     pub max_steps: usize,
-    #[doc(hidden)]
-    pub _extensible: Extensible,
 }
 
 impl Elimination<'_> {
@@ -201,7 +196,6 @@ impl Elimination<'_> {
             lower: &[],
             start: None,
             max_steps: 1000,
-            _extensible: Extensible::NEW,
         }
     }
 }

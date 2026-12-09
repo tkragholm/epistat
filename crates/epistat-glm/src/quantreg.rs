@@ -106,9 +106,7 @@
 //! 4. Hall P, Sheather SJ. On the distribution of a studentized quantile.
 //!    J R Stat Soc B. 1988;50(3):381-91.
 
-use epistat_core::{
-    Coefficients, Covariance, EffectScale, Extensible, Glance, Level, Tidy, VarianceKind,
-};
+use epistat_core::{Coefficients, Covariance, EffectScale, Glance, Level, Tidy, VarianceKind};
 use epistat_linalg::{Attempt, Factor, Mat, MatRef, weighted_gram, xtv};
 use epistat_stats::dist::normal;
 use epistat_stats::moments::{Divisor, mean_sd};
@@ -158,8 +156,6 @@ pub struct QuantReg {
     pub max_iterations: usize,
     /// The standard errors to compute.
     pub variance: QrVariance,
-    #[doc(hidden)]
-    pub _extensible: Extensible,
 }
 
 impl QuantReg {
@@ -171,7 +167,6 @@ impl QuantReg {
             tolerance: 1e-12,
             max_iterations: 100,
             variance: QrVariance::Nid(Bandwidth::HallSheather),
-            _extensible: Extensible::NEW,
         }
     }
 }
@@ -211,6 +206,8 @@ pub struct QuantRegFit {
     pub converged: bool,
     names: Vec<String>,
     n_used: usize,
+    /// How the fit was reached and what it accepts.
+    pub(crate) diagnostics: epistat_core::Diagnostics,
 }
 
 impl QuantRegFit {
@@ -926,6 +923,7 @@ impl QuantReg {
             converged: solution.converged,
             names: crate::tidy::names_of(data.names(), p),
             n_used: sc.y.len(),
+            diagnostics: crate::fitted::iterative(solution.converged, solution.iterations),
         })
     }
 
@@ -1090,8 +1088,6 @@ fn bandwidth(tau: f64, n: usize, rule: Bandwidth) -> f64 {
 /// The coefficients with the covariance of the options and `t` statistics
 /// on `n - p` degrees of freedom, as `summary.rq`.
 impl Tidy for QuantRegFit {
-    type Error = Error;
-
     fn coefficients(&self, level: Level, variance: VarianceKind) -> Result<Coefficients, Error> {
         if variance != VarianceKind::ModelBased {
             return Err(Error::Unsupported {
@@ -1119,9 +1115,31 @@ impl Tidy for QuantRegFit {
         VarianceKind::ModelBased
     }
 
+    fn level(&self) -> Level {
+        Level::P95
+    }
+}
+
+impl epistat_core::Fitted for QuantRegFit {
+    type Error = Error;
+
+    fn diagnostics(&self) -> &epistat_core::Diagnostics {
+        &self.diagnostics
+    }
+
     fn glance(&self) -> Glance {
         Glance::new(self.fitted.len(), self.n_used, self.converged)
             .with_iterations(Some(self.iterations))
+    }
+
+    fn to_table(&self) -> epistat_core::Table<'static> {
+        crate::fitted::tidy_table(self)
+    }
+}
+
+impl core::fmt::Display for QuantRegFit {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        crate::fitted::display(self, "QuantRegFit", f)
     }
 }
 

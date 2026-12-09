@@ -162,7 +162,7 @@
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, VecDeque};
 
-use epistat_core::{Extensible, InputError};
+use epistat_core::InputError;
 use epistat_linalg::ROW_BLOCK;
 use epistat_stats::sum::lanes;
 use rayon::prelude::*;
@@ -215,8 +215,6 @@ pub struct Absorb {
     pub max_iterations: usize,
     /// The solver.
     pub method: AbsorbMethod,
-    #[doc(hidden)]
-    pub _extensible: Extensible,
 }
 
 impl Absorb {
@@ -228,7 +226,6 @@ impl Absorb {
             tolerance: 1e-10,
             max_iterations: 10_000,
             method: AbsorbMethod::ConjugateGradient,
-            _extensible: Extensible::NEW,
         }
     }
 
