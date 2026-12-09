@@ -312,8 +312,8 @@ pub use epistat_linalg::MatRef;
 pub use epistat_optim::Error as OptimError;
 pub use epistat_stats::Error as StatsError;
 
-/// The names a first program needs: the data views and their builders, the
-/// entry modules with their options, and the `epistat_core` types their
+/// The names a first program needs: the specifications, the data views and
+/// their builders, the entry modules, and the `epistat_core` types their
 /// signatures use.
 ///
 /// ```
@@ -331,16 +331,19 @@ pub mod prelude {
     pub use crate::att_gt::{
         self, Aggregation, AggteType, AttGt, BasePeriod, CellEstimator, Comparison, Inference,
     };
+    pub use crate::continuous::ContDid;
+    pub use crate::did_cc::DidCc;
+    pub use crate::triple_did::TripleDid;
+    pub use crate::two_period::{NuisanceOptions, TwoPeriod, TwoPeriodEstimator};
     pub use crate::{
-        Dcdh, Etwfe, Imputation, MissingData, MissingDid, StaggeredPanel,
-        StaggeredPanelBuilder, Sunab, SwitchingPanel, SynthDid, Twfe, TwfeForm,
-        TwoPeriodData, TwoPeriodDataBuilder, TwoStage, bacon, cohort, continuous,
-        dcdh, did_cc, etwfe, imputation, missing, sunab, synthdid, triple_did, twfe, two_period,
-        two_stage,
+        Bacon, Dcdh, Etwfe, Imputation, MissingData, MissingDid, StaggeredPanel,
+        StaggeredPanelBuilder, Sunab, SwitchingPanel, SynthDid, Twfe, TwfeForm, TwoPeriodData,
+        TwoPeriodDataBuilder, TwoStage, TwoStageForm, bacon, cohort, continuous, dcdh, did_cc,
+        etwfe, imputation, missing, sunab, synthdid, triple_did, twfe, two_period, two_stage,
     };
     pub use epistat_core::{
-        Bootstrap, CaseWeights, CellFailure, Covariance, Estimate, EventStudy, FitPolicy, Fitted,
-        Interval, Level, Seed, Table, Tidy,
+        Bootstrap, CaseWeights, CellFailure, Covariance, Estimate, Estimator, EventStudy,
+        FitPolicy, Fitted, Interval, Level, OpenProbability, PropensityRule, Seed, Table, Tidy,
     };
 }
 

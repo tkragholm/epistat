@@ -92,7 +92,9 @@ pub use data::{Design, TwoPeriodData, TwoPeriodDataBuilder};
 
 use epistat_core::{Acceptances, CaseWeights, CodeOrder, Diagnostics, FitError, Table};
 use epistat_linalg::design::Terms;
-use epistat_core::{Bootstrap, Estimate, FitPolicy, InputError, Level, OpenProbability, check};
+use epistat_core::{
+    Bootstrap, Estimate, FitPolicy, InputError, Level, OpenProbability, PropensityRule, check,
+};
 use epistat_inference::{ClusterRule, Clusters, Influence, InfluenceScale, Keys};
 
 use crate::error::Error;
@@ -129,96 +131,34 @@ pub enum TwoPeriodEstimator {
     OutcomeRegression,
 }
 
-/// What is done with propensity scores near 0 or 1 before they enter an
-/// estimate.
-///
-/// Truncation keeps every unit and moves a score outside the bounds to the
-/// nearer bound, so the estimate is consistent only when the outcome model
-/// is right. Trimming would remove the units whose score is outside the
-/// bounds, and the estimate would refer to the units kept. The bounds are
-/// $0 < \text{lower} < \text{upper} < 1$.
-///
-/// The estimators of this crate truncate, with bounds symmetric about
-/// one half: the doubly robust and weighting estimators cap the comparison
-/// odds $p / (1 - p)$ at $p = \text{upper}$, and the traditional repeated
-/// cross-section and compositional-change estimators clip each score to
-/// $[\text{lower}, \text{upper}]$. They refuse [`None`](Self::None), whose
-/// odds can be infinite, [`Trim`](Self::Trim), and bounds that are not
-/// symmetric, with [`Error::Unsupported`]. The comparators that `DRDID`
-/// trims at a score of 0.995 are trimmed whatever the rule.
-#[non_exhaustive]
-#[derive(Clone, Copy, Debug, PartialEq)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
-pub enum PropensityRule {
-    /// The scores as they are.
-    None,
-    /// Each score moved into `[lower, upper]`.
-    Truncate {
-        /// The lower bound.
-        lower: OpenProbability,
-        /// The upper bound.
-        upper: OpenProbability,
-    },
-    /// The units with a score outside `[lower, upper]` removed.
-    Trim {
-        /// The lower bound.
-        lower: OpenProbability,
-        /// The upper bound.
-        upper: OpenProbability,
-    },
+/// The default treatment of extreme propensity scores: truncation at
+/// $[10^{-6}, 1 - 10^{-6}]$.
+fn default_rule() -> PropensityRule {
+    PropensityRule::truncate_symmetric(OpenProbability::new(1e-6).expect("1e-6 lies in (0, 1)"))
 }
 
-impl PropensityRule {
-    /// Truncation at `[bound, 1 - bound]`.
-    #[must_use]
-    pub fn truncate_symmetric(bound: OpenProbability) -> Self {
-        Self::Truncate {
-            lower: bound,
-            upper: bound.complement(),
-        }
-    }
-
-    /// Trimming at `[bound, 1 - bound]`.
-    #[must_use]
-    pub fn trim_symmetric(bound: OpenProbability) -> Self {
-        Self::Trim {
-            lower: bound,
-            upper: bound.complement(),
-        }
-    }
-
-    /// The default of the estimators: truncation at $[10^{-6}, 1 - 10^{-6}]$.
-    #[must_use]
-    pub fn did_default() -> Self {
-        Self::truncate_symmetric(
-            OpenProbability::new(1e-6).expect("1e-6 lies in (0, 1)"),
-        )
-    }
-
-    /// The lower bound of a symmetric truncation below one half, the clip
-    /// of the estimators.
-    pub(crate) fn clip(self) -> Result<f64, Error> {
-        match self {
-            Self::Truncate { lower, upper } => {
-                let (lower, upper) = (lower.value(), upper.value());
-                if !(lower < 0.5 && upper > 0.5) {
-                    return Err(domain("propensity truncation", lower, "lower < 0.5 < upper"));
-                }
-                if upper.to_bits() != (1.0 - lower).to_bits() {
-                    return Err(Error::Unsupported {
-                        what: "propensity truncation bounds that are not [b, 1 - b]",
-                    });
-                }
-                Ok(lower)
+/// The lower bound of a symmetric truncation below one half, the clip of
+/// the estimators.
+fn clip(rule: PropensityRule) -> Result<f64, Error> {
+    match rule {
+        PropensityRule::Truncate { lower, upper } => {
+            let (lower, upper) = (lower.value(), upper.value());
+            if !(lower < 0.5 && upper > 0.5) {
+                return Err(domain("propensity truncation", lower, "lower < 0.5 < upper"));
             }
-            Self::None => Err(Error::Unsupported {
-                what: "propensity scores without truncation; their odds can be infinite",
-            }),
-            Self::Trim { .. } => Err(Error::Unsupported {
-                what: "propensity trimming in the difference-in-differences estimators",
-            }),
+            if upper.to_bits() != (1.0 - lower).to_bits() {
+                return Err(Error::Unsupported {
+                    what: "propensity truncation bounds that are not [b, 1 - b]",
+                });
+            }
+            Ok(lower)
         }
+        PropensityRule::None => Err(Error::Unsupported {
+            what: "propensity scores without truncation; their odds can be infinite",
+        }),
+        PropensityRule::Trim { .. } => Err(Error::Unsupported {
+            what: "propensity trimming in the difference-in-differences estimators",
+        }),
     }
 }
 
@@ -232,7 +172,18 @@ epistat_core::spec! {
         optional {
             /// What is done with extreme propensity scores; truncation at
             /// $[10^{-6}, 1 - 10^{-6}]$ by default.
-            propensity_rule / get_propensity_rule: PropensityRule = PropensityRule::did_default(), r _;
+            ///
+            /// The estimators of this crate truncate, with bounds symmetric
+            /// about one half: the doubly robust and weighting estimators
+            /// cap the comparison odds $p / (1 - p)$ at $p = \text{upper}$,
+            /// and the traditional repeated cross-section and
+            /// compositional-change estimators clip each score to
+            /// $[\text{lower}, \text{upper}]$. They refuse
+            /// [`PropensityRule::None`], whose odds can be infinite,
+            /// [`PropensityRule::Trim`], and bounds that are not symmetric,
+            /// with [`Error::Unsupported`]. The comparators that `DRDID`
+            /// trims at a score of 0.995 are trimmed whatever the rule.
+            propensity_rule / get_propensity_rule: PropensityRule = default_rule(), r _;
             /// Ridge penalty on the diagonal of the outcome regressions'
             /// normal equations, finite and not negative. The default is
             /// 1e-8.
@@ -268,7 +219,7 @@ impl Default for NuisanceOptions {
 impl NuisanceOptions {
     /// The options as an error when one is outside its domain.
     pub(crate) fn validate(&self) -> Result<(), Error> {
-        self.propensity_rule.clip()?;
+        clip(self.propensity_rule)?;
         if !(self.ridge.is_finite() && self.ridge >= 0.0) {
             return Err(domain("ridge", self.ridge, "[0, inf)"));
         }
@@ -294,7 +245,7 @@ impl NuisanceOptions {
         });
         Ok(DrDidConfig {
             confidence_level: level.confidence_value(),
-            propensity_clip: self.propensity_rule.clip()?,
+            propensity_clip: clip(self.propensity_rule)?,
             ridge: self.ridge,
             max_iter: self.max_iterations,
             tol: self.tolerance,

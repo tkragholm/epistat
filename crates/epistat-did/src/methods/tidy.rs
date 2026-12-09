@@ -10,7 +10,8 @@
 //! logit `etwfe` models. At the fit's level the table's intervals are those
 //! of the fit. Terms are named `rel(e)` for relative period `e`, `treated`
 //! for a static coefficient, `cohort(g):rel(e)` for a Sun and Abraham cell
-//! and `x0`, `x1`, ... for the covariates.
+//! and for the covariates the names of the panel's design, or `x0`, `x1`,
+//! ... on a panel given without names.
 //!
 //! The estimators whose results are estimates with their own intervals
 //! give a table on a normal reference with [`VarianceKind::Robust`], their
@@ -26,11 +27,12 @@
 //!   only its own variance.
 //! - [`SynthDidFit`] and [`StaggeredSynthDidFit`]: `att` and the post
 //!   periods or event times `rel(e)`, from `e = 0`, each
-//!   with the variance of [`SynthDidOptions::variance`](crate::SynthDidOptions::variance)
+//!   with the variance of [`SynthDid::variance`](crate::SynthDid::variance)
 //!   and no covariance between them. Its kind is
 //!   [`VarianceKind::Replicate`], the variance over the jackknife,
 //!   placebo or bootstrap replicates.
-//! - [`TwoPeriodFit`], [`TripleDidFit`] and [`DidCcFit`]: the term `att`, on its
+//! - [`TwoPeriodFit`], [`TripleDidFit`], [`DidCcFit`] and [`MissingDidFit`]:
+//!   the term `att`, and [`ContDidFit`] the term `acrt`, on its
 //!   influence-function variance.
 //! - [`BaconDecomposition`]: each 2x2 estimate, named
 //!   `treated(g):untreated(h)` or `treated(g):never`, and `within`, without
