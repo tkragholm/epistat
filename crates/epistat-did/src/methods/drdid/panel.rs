@@ -11,38 +11,43 @@ use crate::util::usize_to_f64;
 use epistat_core::{FitPolicy, Separation};
 use epistat_stats::sum::lanes;
 
-/// Estimate the improved / locally efficient panel `DR-DiD` ATT from outcome deltas.
+/// Estimate the locally efficient panel `DR-DiD` ATT from outcome changes.
 ///
-/// This is the panel estimator in Sant'Anna and Zhao (2020), corresponding to
-/// the locally efficient / improved specification used by
-/// `DRDID::drdid_panel`. Let `ΔY_i = Y_{i1} - Y_{i0}` and let `D_i` denote
-/// treatment. The estimator combines:
+/// This is the panel estimator of Sant'Anna and Zhao \[1\], as
+/// `DRDID::drdid_panel` computes it. Let $\Delta Y_i = Y_{i1} - Y_{i0}$, $D_i$
+/// the treatment and $v_i$ the sampling weight scaled to mean one. The
+/// estimator combines
 ///
-/// - a propensity score model `π(X_i) = P(D_i = 1 | X_i)`,
-/// - a control-group outcome regression `m_0(X_i) = E[ΔY_i | D_i = 0, X_i]`,
-/// - and the augmented inverse-probability weighted score
+/// - a logistic propensity score $\hat\pi(X_i)$ for $\Pr(D_i = 1 \mid X_i)$,
+///   fitted by weighted maximum likelihood,
+/// - a comparator outcome regression $\hat m_0(X_i)$ for
+///   $\mathbb{E}[\Delta Y_i \mid D_i = 0, X_i]$, fitted by weighted least
+///   squares,
+/// - and the augmented inverse probability weighted estimate
 ///
-/// ```text
-/// ATT = E[w_1(D_i) {ΔY_i - m_0(X_i)}] - E[w_0(D_i, X_i) {ΔY_i - m_0(X_i)}]
-/// ```
+/// $$
+/// \widehat{\text{ATT}} = \frac{\sum_i w_{1,i} \lbrace \Delta Y_i - \hat m_0(X_i) \rbrace}{\sum_i w_{1,i}} -
+///   \frac{\sum_i w_{0,i} \lbrace \Delta Y_i - \hat m_0(X_i) \rbrace}{\sum_i w_{0,i}},
+/// $$
 ///
-/// where the weights follow the improved `DRDID` normalization.
+/// with $w_{1,i} = v_i D_i$ and
+/// $w_{0,i} = t_i v_i \hat\pi(X_i) (1 - D_i) / \lbrace 1 - \hat\pi(X_i) \rbrace$.
 ///
-/// Comparators whose fitted propensity score is 0.995 or higher are trimmed:
-/// their weight in both terms of the ATT, and in its influence function, is
-/// zero. This is `DRDID::drdid_panel` at its default `trim.level = 0.995`.
-/// Treated units are never trimmed, and the nuisance models are fitted on
-/// every row before the trim applies. The score itself is capped at
-/// `1 - propensity_clip`. [`fit_drdid_panel_nuisance`] returns the fitted
-/// scores, so a caller can count the comparators the trim removes.
+/// The trim indicator $t_i$ is zero for a comparator whose fitted propensity
+/// score is 0.995 or higher: its weight in both terms of the ATT, and in its
+/// influence function, is zero. This is `DRDID::drdid_panel` at its default
+/// `trim.level = 0.995`. Treated units are never trimmed, and the nuisance
+/// models are fitted on every row before the trim applies. The score itself
+/// is capped at `1 - propensity_clip`. [`fit_drdid_panel_nuisance`] returns
+/// the fitted scores, so a caller can count the comparators the trim removes.
 ///
-/// References:
-/// - Sant'Anna, P. H. C. and Zhao, J. (2020). "Doubly Robust Difference-in-
-///   Differences Estimators". *Journal of Econometrics*.
-/// - `DRDID::drdid_panel` (R), used as the numerical parity reference.
+/// # References
 ///
-/// The estimator is the locally efficient panel estimator of
-/// `DRDID::drdid_panel`.
+/// 1. Sant'Anna PHC, Zhao J. Doubly robust difference-in-differences
+///    estimators. J Econom 2020;219(1):101-22.
+///    doi:10.1016/j.jeconom.2020.06.003
+///
+/// `DRDID::drdid_panel` (R) is the numerical parity reference.
 ///
 /// # Errors
 ///
@@ -531,7 +536,7 @@ fn fit_panel_nuisance_models(
 }
 
 /// The model-based standard errors of the propensity score: the root of the
-/// diagonal of `(X' diag(w p (1 - p)) X)^-1` over every row.
+/// diagonal of $\lbrace X^\top \operatorname{diag}(w p (1 - p)) X \rbrace^{-1}$ over every row.
 fn propensity_model_standard_errors(
     prepared: &PanelPreparedData,
     fits: &NuisanceFits,
@@ -547,8 +552,9 @@ fn propensity_model_standard_errors(
 }
 
 /// The HC0 standard errors of the outcome regression among comparators:
-/// `B^-1 M B^-1` with `B = X'WX` and `M = X' diag((w r)^2) X` over comparators,
-/// `r` the residual.
+/// $B^{-1} M B^{-1}$ with $B = X^\top W X$ and
+/// $M = X^\top \operatorname{diag}\lbrace (w r)^2 \rbrace X$ over comparators,
+/// $r$ the residual.
 fn outcome_hc0_standard_errors(
     prepared: &PanelPreparedData,
     fits: &NuisanceFits,
@@ -582,7 +588,7 @@ fn outcome_hc0_standard_errors(
         .collect())
 }
 
-/// `X' diag(weight) X` over every row, row-major. The weights are not negative.
+/// $X^\top \operatorname{diag}(\text{weight}) X$ over every row, row-major. The weights are not negative.
 fn weighted_gram(prepared: &PanelPreparedData, weight: impl Fn(usize) -> f64) -> Vec<f64> {
     let feature_count = prepared.feature_count;
     let row_count = prepared.treated_indicator.len();
@@ -717,8 +723,9 @@ fn estimate_panel_att_and_influence(
 }
 
 /// The influence of the outcome regression's coefficients, one column per
-/// row: column `i` is `(X'WX / n)^-1` times row `i`'s weighted residual
-/// times its covariates.
+/// row: column $i$ is $(X^\top W X / n)^{-1} w_i r_i x_i$, with $W$ the
+/// comparators' weights, $w_i$ row $i$'s entry of it, $r_i$ its residual and
+/// $x_i$ its covariates.
 fn weighted_outcome_influence(
     prepared: &PanelPreparedData,
     normalized_weights: &[f64],
@@ -751,7 +758,9 @@ fn weighted_outcome_influence(
 }
 
 /// The influence of the propensity score's coefficients, one column per
-/// row: column `i` is `n` times the inverse Hessian times row `i`'s score.
+/// row: column $i$ is $n H^{-1} v_i (D_i - \hat\pi_i) x_i$, with
+/// $H = \sum_j v_j \hat\pi_j (1 - \hat\pi_j) x_j x_j^\top$ the Hessian and
+/// $v_i (D_i - \hat\pi_i) x_i$ row $i$'s score.
 fn propensity_score_influence(
     prepared: &PanelPreparedData,
     normalized_weights: &[f64],
@@ -993,8 +1002,8 @@ pub(super) fn predict_logistic_scores(x: &[f64], p: usize, beta: &[f64], clip: f
         .collect()
 }
 
-/// The logistic function of `value` clamped to [-35, 35], so a score is never
-/// closer to 0 or 1 than `expit(35)` is.
+/// The logistic function of `value` clamped to $\lbrack -35, 35 \rbrack$, so a
+/// score is never closer to 0 or 1 than $\operatorname{expit}(35)$ is.
 fn sigmoid(value: f64) -> f64 {
     epistat_stats::logistic::expit(value.clamp(-35.0, 35.0))
 }
@@ -1003,8 +1012,8 @@ fn sigmoid(value: f64) -> f64 {
 mod tests {
     use super::*;
 
-    /// Two strata of a binary covariate: two cases of ten at x = 0, six of
-    /// ten at x = 1, so a saturated score is 0.2 and 0.6.
+    /// Two strata of a binary covariate: two cases of ten at $x = 0$, six of
+    /// ten at $x = 1$, so a saturated score is 0.2 and 0.6.
     fn strata() -> (Vec<bool>, Vec<f64>, Vec<f64>) {
         let mut treated = Vec::new();
         let mut delta = Vec::new();
