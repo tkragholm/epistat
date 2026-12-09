@@ -34,3 +34,39 @@ pub use crate::data::{
 pub use crate::conditional_poisson::ConditionalPoissonData;
 pub use crate::within::{WithinData, WithinDataBuilder};
 pub use crate::feols::{FeolsData, FeolsDataBuilder};
+
+use crate::overdispersion::{DispersionTest, Overdispersion};
+use crate::{Error, GlmFit};
+
+/// The test of [`Overdispersion`] of the Poisson fit `fit` on `data`, the
+/// view it was fitted on, as `AER::dispersiontest`.
+///
+/// ```
+/// use epistat_glm::engine::{self, GlmData};
+/// use epistat_glm::overdispersion::{Overdispersion, Trafo};
+/// use epistat_glm::{Family, Glm, Link, Mat};
+///
+/// let x = Mat::from_fn(8, 2, |i, j| if j == 0 { 1.0 } else { (i + 1) as f64 });
+/// let y = [0.0, 4.0, 1.0, 7.0, 2.0, 12.0, 3.0, 15.0];
+/// let data = GlmData::builder(x.as_ref(), &y).build()?;
+/// let fit = Glm::new(Family::Poisson, Link::Log).fit_data(&data)?;
+/// let spec = Overdispersion::new().trafo(Trafo::Quadratic);
+/// let test = engine::dispersion_test(&spec, &fit, &data)?;
+/// assert!(test.estimate() > 0.0);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+///
+/// # Errors
+///
+/// [`Error::Input`] and [`Error::OtherData`] when `data` are not the data of
+/// the fit, [`Error::Unsupported`] for a fit that is not of the Poisson
+/// family or weights that are not prior weights, and [`Error::Undefined`]
+/// with fewer than two rows of positive weight or auxiliary values without
+/// spread.
+pub fn dispersion_test(
+    spec: &Overdispersion,
+    fit: &GlmFit,
+    data: &GlmData<'_>,
+) -> Result<DispersionTest, Error> {
+    spec.test_data(fit, data)
+}

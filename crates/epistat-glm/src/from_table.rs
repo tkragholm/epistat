@@ -275,7 +275,7 @@ impl Predict for GlmFit {
 impl GlmFit {
     /// `call` on the view of `data` bound as the fit bound its table, with
     /// the term label of each column, after the check of the row count.
-    fn on_table<T>(
+    pub(crate) fn on_table<T>(
         &self,
         data: &Table<'_>,
         call: impl FnOnce(&GlmData<'_>) -> Result<T, Error>,
