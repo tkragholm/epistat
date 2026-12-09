@@ -1,45 +1,47 @@
 //! Student's t-tests of one mean, of two means with a pooled variance or
-//! with Welch's variance, and of paired differences, as R's `t.test`.
+//! with Welch's variance, and of paired differences, as R's `t.test` \[3\].
 //!
 //! # Method
 //!
-//! With `n` values of mean `m` and variance `s^2` (divisor `n - 1`), the
-//! one-sample test of the mean `mu0` is
+//! The estimand is the mean of a population, the mean of the paired
+//! differences, or the difference of two population means. With $n$ values
+//! of mean $\bar x$ and variance $s^2$ (divisor $n - 1$), the one-sample test
+//! of the mean $\mu_0$ is
 //!
-//! ```text
-//! se = sqrt(s^2 / n),    df = n - 1,    t = (m - mu0) / se.
-//! ```
+//! $$
+//! \mathrm{se} = \sqrt{s^2 / n}, \qquad \nu = n - 1, \qquad t = (\bar x - \mu_0) / \mathrm{se}.
+//! $$
 //!
-//! The paired test is the one-sample test of the differences `x_i - y_i`.
-//! Two samples of sizes `n_x`, `n_y`, means `m_x`, `m_y` and variances
-//! `s_x^2`, `s_y^2` give the difference `d = m_x - m_y` and, with a pooled
+//! The paired test is the one-sample test of the differences $x_i - y_i$.
+//! Two samples of sizes $n_x$, $n_y$, means $\bar x$, $\bar y$ and variances
+//! $s_x^2$, $s_y^2$ give the difference $d = \bar x - \bar y$ and, with a pooled
 //! variance,
 //!
-//! ```text
-//! s_p^2 = ((n_x - 1) s_x^2 + (n_y - 1) s_y^2) / (n_x + n_y - 2)
-//! se    = sqrt(s_p^2 (1 / n_x + 1 / n_y)),    df = n_x + n_y - 2,
-//! ```
+//! $$
+//! s_p^2 = \frac{(n_x - 1) s_x^2 + (n_y - 1) s_y^2}{n_x + n_y - 2}, \qquad
+//! \mathrm{se} = \sqrt{s_p^2 \thinspace (1 / n_x + 1 / n_y)}, \qquad \nu = n_x + n_y - 2,
+//! $$
 //!
 //! where a group of one value adds nothing to the sum; or, with Welch's
 //! variance \[1\] and the Satterthwaite degrees of freedom \[2\],
 //!
-//! ```text
-//! v_x = s_x^2 / n_x,    v_y = s_y^2 / n_y,    se = sqrt(v_x + v_y),
-//! df  = (v_x + v_y)^2 / (v_x^2 / (n_x - 1) + v_y^2 / (n_y - 1)).
-//! ```
+//! $$
+//! v_x = s_x^2 / n_x, \qquad v_y = s_y^2 / n_y, \qquad \mathrm{se} = \sqrt{v_x + v_y}, \qquad
+//! \nu = \frac{(v_x + v_y)^2}{v_x^2 / (n_x - 1) + v_y^2 / (n_y - 1)}.
+//! $$
 //!
-//! In each case `t = (d - mu0) / se` is referred to Student's t with `df`
-//! degrees of freedom. The p-value and the interval at confidence `c` follow
-//! the alternative:
+//! In each case $t = (d - \mu_0) / \mathrm{se}$, with $d = \bar x$ for one
+//! sample, is referred to Student's t with $\nu$
+//! degrees of freedom. The p-value and the interval at confidence $c$ follow
+//! the alternative, with $q_a$ the $a$ quantile of $T \sim t_\nu$:
 //!
-//! ```text
-//! two-sided   p = 2 P(T > |t|)    d ± q_{(1 + c) / 2} se
-//! greater     p = P(T > t)        [d - q_c se, ∞)
-//! less        p = P(T < t)        (-∞, d + q_c se]
-//! ```
+//! | alternative | p-value | interval |
+//! |---|---|---|
+//! | two-sided | $2 \Pr(T > \lvert t \rvert)$ | $d \pm q_{(1 + c) / 2} \thinspace \mathrm{se}$ |
+//! | greater | $\Pr(T > t)$ | $[d - q_c \thinspace \mathrm{se}, \infty)$ |
+//! | less | $\Pr(T \lt t)$ | $(-\infty, d + q_c \thinspace \mathrm{se}]$ |
 //!
-//! with `q_a` the `a` quantile of `T`. An infinite limit is `None` in the
-//! [`Interval`].
+//! An infinite limit is `None` in the [`Interval`].
 //!
 //! The means and variances are those of [`crate::moments`], summed over
 //! fixed lanes, so the result has the same bits on every target. They take
@@ -50,7 +52,7 @@
 //!
 //! As R, the tests need two values in a sample whose variance they use, and
 //! a pooled test needs three values in all. Data whose standard error is
-//! below `10 ε` times the largest absolute mean are essentially constant and
+//! below $10 \epsilon$ times the largest absolute mean are essentially constant and
 //! give [`Error::Constant`], where R stops with the same message. Values
 //! that are NaN or infinite are refused; R drops missing values first.
 //!
@@ -61,6 +63,8 @@
 //!    1947;34(1-2):28-35.
 //! 2. Satterthwaite FE. An approximate distribution of estimates of variance
 //!    components. Biometrics Bulletin. 1946;2(6):110-4.
+//! 3. R Core Team. Student's t-Test: `t.test`. Help page of the stats
+//!    package of R.
 
 use core::fmt;
 
@@ -357,7 +361,7 @@ impl TTest {
     }
 }
 
-/// The one-sample test of `n` values with mean `m` and variance `v`.
+/// The one-sample test of $n$ values with mean $m$ and variance $v$.
 fn one_sample_of(m: f64, v: f64, n: usize, options: &TTest) -> Result<TTestResult, Error> {
     let n = n as f64;
     let se = (v / n).sqrt();
@@ -383,7 +387,7 @@ fn sample(what: &'static str, values: &[f64], at_least: usize) -> Result<(f64, f
 }
 
 /// The mean of `n` values, at least one, from their lane sum `total`, and
-/// their variance with divisor `n - 1` from `centred(mean)`, the lane sum of
+/// their variance with divisor $n - 1$ from `centred(mean)`, the lane sum of
 /// their squared deviations from the mean; the variance is 0 for one value.
 fn mean_variance(total: f64, n: usize, centred: impl Fn(f64) -> f64) -> (f64, f64) {
     let mean = total / n as f64;
@@ -434,7 +438,7 @@ fn check_null(mu: f64) -> Result<(), Error> {
     }
 }
 
-/// [`Error::Constant`] when the standard error `se` is below `10 ε` of the
+/// [`Error::Constant`] when the standard error `se` is below $10 \epsilon$ of the
 /// largest absolute mean `scale`, or is 0.
 fn constant(se: f64, scale: f64) -> Result<(), Error> {
     if se < 10.0 * f64::EPSILON * scale || se <= 0.0 {
