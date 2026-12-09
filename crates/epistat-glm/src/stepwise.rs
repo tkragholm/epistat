@@ -74,7 +74,7 @@
 //!
 //! # Elimination by p-value
 //!
-//! [`eliminate`] drops, while one exceeds [`Elimination::alpha`], the term
+//! [`eliminate`] drops, while one exceeds [`Elimination::p_threshold`], the term
 //! whose deletion has the largest p-value in the table of [`GlmFit::drop1`],
 //! the first of equal p-values, among the terms that may be dropped. A term
 //! that removes no parameter is dropped first. R has no function for this;
@@ -168,14 +168,15 @@ impl Default for Step<'_> {
     }
 }
 
-/// The options of [`eliminate`]. No default: the level `alpha` at which a
+/// The options of [`eliminate`]. No default: the threshold at which a
 /// term is kept is the caller's.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Elimination<'a> {
     /// The test of each deletion.
     pub test: NestedTest,
-    /// A term is dropped while its p-value exceeds `alpha`.
-    pub alpha: f64,
+    /// A term is dropped while its p-value exceeds this, R's `alpha` of
+    /// backward elimination.
+    pub p_threshold: f64,
     /// The terms that are never dropped.
     pub lower: &'a [&'a str],
     /// The terms of the starting model besides the intercept; `None` for
@@ -186,13 +187,13 @@ pub struct Elimination<'a> {
 }
 
 impl Elimination<'_> {
-    /// Elimination at `alpha` by the chi-square test, from every term,
-    /// nothing forced in.
+    /// Elimination at `p_threshold` by the chi-square test, from every
+    /// term, nothing forced in.
     #[must_use]
-    pub const fn new(alpha: f64) -> Self {
+    pub const fn new(p_threshold: f64) -> Self {
         Self {
             test: NestedTest::ChiSquare,
-            alpha,
+            p_threshold,
             lower: &[],
             start: None,
             max_steps: 1000,
@@ -904,7 +905,7 @@ pub fn step(glm: &Glm, data: &GlmData<'_>, options: &Step<'_>) -> Result<Selecti
 }
 
 /// Drops the terms of a model of `glm` among the terms of `data` one at a
-/// time, the one of largest p-value first, while it exceeds `alpha`; see the
+/// time, the one of largest p-value first, while it exceeds the threshold; see the
 /// [module](crate::stepwise#elimination-by-p-value), and its first section on
 /// what selection is for.
 ///
@@ -926,17 +927,17 @@ pub fn step(glm: &Glm, data: &GlmData<'_>, options: &Step<'_>) -> Result<Selecti
 ///
 /// # Errors
 ///
-/// [`Error::Input`] for an `alpha` outside `(0, 1)`, and those of [`step`]
+/// [`Error::Input`] for a threshold outside $(0, 1)$, and those of [`step`]
 /// and [`GlmFit::drop1`].
 pub fn eliminate(
     glm: &Glm,
     data: &GlmData<'_>,
     options: &Elimination<'_>,
 ) -> Result<Selection, Error> {
-    if !(options.alpha > 0.0 && options.alpha < 1.0) {
+    if !(options.p_threshold > 0.0 && options.p_threshold < 1.0) {
         return Err(epistat_core::InputError::Domain {
-            what: "alpha",
-            value: options.alpha,
+            what: "p_threshold",
+            value: options.p_threshold,
             domain: "(0, 1)",
             row: None,
         }
@@ -986,7 +987,7 @@ pub fn eliminate(
         }
         let (i, p) = match (aliased, worst) {
             (Some(i), _) => (i, None),
-            (None, Some((p, i))) if p > options.alpha => (i, Some(p)),
+            (None, Some((p, i))) if p > options.p_threshold => (i, Some(p)),
             _ => break,
         };
         let term = table.terms[i].term.clone();
