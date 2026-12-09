@@ -31,7 +31,7 @@
 //! do, and every value has a rate. Follow-up without a rate is never given
 //! one: [`RateTable::rate`] returns `None` for it, [`RateTable::expected`] and
 //! [`RateTable::expected_keyed`] leave it out of the expected count and add it
-//! to `offtable`, as [`crate::pyears::Pyears::offtable`] does, so the caller
+//! to `offtable`, as [`crate::pyears::PyearsTable::offtable`] does, so the caller
 //! sees how much is missing, and
 //! [`ExpectedHazard`](crate::relsurv::ExpectedHazard) refuses a row with such
 //! follow-up and returns `None` for a time beyond its follow-up that has no

@@ -37,7 +37,7 @@ pub fn estimate(
     data: &SurvData<'_>,
     dims: &[Dimension<'_>],
     opts: &PyearsOptions,
-) -> Result<Pyears> {
+) -> Result<PyearsTable> {
     let Layout {
         data,
         code,
@@ -79,7 +79,7 @@ pub fn estimate(
     for value in &mut person_time {
         *value /= opts.scale;
     }
-    Ok(Pyears {
+    Ok(PyearsTable {
         dims: sizes,
         person_time,
         n: count,
@@ -87,5 +87,6 @@ pub fn estimate(
         offtable: offtable / opts.scale,
         n_rows,
         n_used: data.n_used(),
+        labels: Vec::new(),
     })
 }

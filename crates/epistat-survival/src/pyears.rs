@@ -19,7 +19,7 @@
 //! points `c_0 <= c_1 <= ... <= c_m` is `[c_j, c_{j+1})`, so a value on a cut
 //! belongs to the cell above it. Time spent with any dimension below `c_0` or
 //! at or above `c_m` is off the table and is added to
-//! [`Pyears::offtable`]. A cell of zero width is never entered.
+//! [`PyearsTable::offtable`]. A cell of zero width is never entered.
 //!
 //! For each cell the result holds
 //!
@@ -76,15 +76,207 @@
 //! 2. Breslow NE, Day NE. Statistical Methods in Cancer Research, volume II.
 //!    IARC 1987, chapter 3.
 
-use epistat_core::InputError;
+use core::fmt;
 
+use epistat_core::role::{Role, Weights};
+use epistat_core::{CodeOrder, InputError, Missing, Table};
+
+use crate::bind::{self, Kept, Roles};
 use crate::check::check_ascending;
 use crate::error::{Error, Result};
-use crate::surv::SurvData;
+use crate::surv::{Surv, SurvData};
 use crate::timefix::TimeFix;
 
 pub(crate) mod engine;
 pub(crate) use engine::*;
+
+/// One dimension of a person-time table, by column name.
+#[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+#[non_exhaustive]
+pub enum PyearsCut {
+    /// A factor: one cell per level present, the level fixed for each row.
+    Factor(String),
+    /// A variable that advances with follow-up, as `tcut` in R: its value
+    /// at time 0 of the follow-up scale in the column `origin`, cut at
+    /// `cuts`, finite, not decreasing and at least two.
+    Time {
+        /// The column of the value at time 0, such as age at the origin.
+        origin: String,
+        /// The cut points.
+        cuts: Vec<f64>,
+    },
+}
+
+impl From<&str> for PyearsCut {
+    /// A factor dimension of the column.
+    fn from(column: &str) -> Self {
+        Self::Factor(column.to_owned())
+    }
+}
+
+epistat_core::spec! {
+    /// Person-time and events in the cells of factors and time cuts, R's
+    /// `pyears(Surv(time, status) ~ sex + tcut(age, cuts), data, scale)`
+    /// without a rate table: the outcome, the dimensions and the weights by
+    /// column name.
+    ///
+    /// [`apply`](Self::apply) gives a [`PyearsTable`], whose
+    /// [`to_table`](PyearsTable::to_table) has one row per cell with its label
+    /// in each dimension. Events expected from a rate table are
+    /// [`Expected`](crate::Expected)'s. See the [module documentation](self)
+    /// for what is counted.
+    ///
+    /// ```
+    /// use epistat_core::Table;
+    /// use epistat_survival::Surv;
+    /// use epistat_survival::pyears::{PyearsCut, Pyears};
+    ///
+    /// let data = Table::builder()
+    ///     .col("time", [2.0, 5.0, 3.0])
+    ///     .col("status", [1, 0, 1])
+    ///     .col("sex", ["F", "M", "F"])
+    ///     .col("age", [48.0, 52.0, 60.0])
+    ///     .build()?;
+    /// let table = Pyears::new(Surv::right("time", "status"))
+    ///     .cuts([
+    ///         PyearsCut::from("sex"),
+    ///         PyearsCut::Time { origin: "age".into(), cuts: vec![40.0, 50.0, 70.0] },
+    ///     ])
+    ///     .apply(&data)?;
+    /// assert_eq!(table.dims, [2, 2]);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct Pyears {
+        required {
+            /// The outcome: the exit time, the entry time for delayed
+            /// entry, and the status.
+            surv / get_surv: Surv, r "formula";
+        }
+        optional {
+            /// The dimensions of the table, in order, the first varying
+            /// fastest; none gives one cell.
+            cuts / get_cuts: Vec<PyearsCut> as list = Vec::new(), r "formula";
+            /// Person-time is divided by this, such as 365.25 for days in
+            /// years. R's default is 365.25; this one's is 1.
+            scale / get_scale: f64 = 1.0, r "scale";
+            /// The rule that makes times equal when they differ by rounding
+            /// error; exact by default, as `pyears`.
+            timefix / get_timefix: TimeFix = TimeFix::Exact, r _;
+            /// What a null in a column a role reads does.
+            missing / get_missing: Missing = Missing::Error, r "na.action";
+            /// The order in which the levels of a factor are numbered.
+            code_order / get_code_order: CodeOrder = CodeOrder::Natural, r _;
+        }
+        maybe {
+            /// The event code counted when the status has several.
+            cause / get_cause: u32, r _;
+            /// The column of the case weights and what they mean.
+            weights / get_weights: Weights as into, r "weights";
+        }
+    }
+}
+
+impl Pyears {
+    fn options(&self) -> PyearsOptions {
+        PyearsOptions {
+            scale: *self.get_scale(),
+            cause: self.get_cause().copied(),
+            timefix: *self.get_timefix(),
+        }
+    }
+
+    /// The person-time table of `data`.
+    ///
+    /// # Errors
+    ///
+    /// An input error for a column that is missing, of the wrong kind or
+    /// null, and the errors of [`fit_data`](Self::fit_data).
+    pub fn apply(&self, data: &Table<'_>) -> Result<PyearsTable> {
+        let roles = Roles {
+            surv: Some(self.get_surv()),
+            weights: self.get_weights(),
+            ..Roles::default()
+        };
+        let mut columns = roles.columns();
+        for cut in self.get_cuts() {
+            columns.push(match cut {
+                PyearsCut::Factor(name) => name,
+                PyearsCut::Time { origin, .. } => origin,
+            });
+        }
+        let kept = Kept::rows(data, &columns, *self.get_missing(), None)?;
+        let table = kept.table(data);
+        let bound = bind::bind(&roles, table, None)?;
+        let mut factors = Vec::new();
+        let mut origins = Vec::new();
+        for cut in self.get_cuts() {
+            match cut {
+                PyearsCut::Factor(name) => {
+                    factors.push(Role::new("cuts", name).code(table, *self.get_code_order())?);
+                }
+                PyearsCut::Time { origin, .. } => {
+                    origins.push(Role::new("cuts", origin).numeric(table)?);
+                }
+            }
+        }
+        let (mut factor, mut origin) = (factors.iter(), origins.iter());
+        let mut dims = Vec::with_capacity(self.get_cuts().len());
+        let mut labels = Vec::with_capacity(self.get_cuts().len());
+        for cut in self.get_cuts() {
+            match cut {
+                PyearsCut::Factor(name) => {
+                    let coded = factor.next().ok_or_else(|| Error::internal("a factor per cut"))?;
+                    let levels: Vec<String> = (0..coded.n_codes())
+                        .map(|k| {
+                            coded
+                                .label(u32::try_from(k).unwrap_or(u32::MAX))
+                                .map_or_else(String::new, |l| l.to_string())
+                        })
+                        .collect();
+                    dims.push(Dimension::Factor {
+                        codes: coded.codes().values(),
+                        levels: coded.n_codes().max(1),
+                    });
+                    labels.push((name.clone(), levels));
+                }
+                PyearsCut::Time { origin: name, cuts } => {
+                    let values = origin.next().ok_or_else(|| Error::internal("an origin per cut"))?;
+                    dims.push(Dimension::Time {
+                        origin: values.values(),
+                        cuts,
+                    });
+                    let levels = cuts
+                        .windows(2)
+                        .map(|pair| format!("[{}, {})", pair[0], pair[1]))
+                        .collect();
+                    labels.push((name.clone(), levels));
+                }
+            }
+        }
+        let mut pyears = self.fit_data(&bound.data()?, &dims)?;
+        pyears.labels = labels;
+        Ok(pyears)
+    }
+
+    /// The person-time table on bound data and dimensions given as codes
+    /// and slices, the engine of [`apply`](Self::apply). The
+    /// specification's columns are not read.
+    ///
+    /// # Errors
+    ///
+    /// An input error when a dimension has the wrong length, a factor code
+    /// is not below its number of levels, the cuts are fewer than two, not
+    /// finite or decreasing, a value used is not finite, the table has too
+    /// many cells to index, the scale is not finite and positive, the cause
+    /// is missing with several event codes or outside them, a row has a
+    /// negative stop with no start column, or the tie rule fails.
+    pub fn fit_data(&self, data: &SurvData<'_>, dims: &[Dimension<'_>]) -> Result<PyearsTable> {
+        estimate(data, dims, &self.options())
+    }
+}
 
 /// One dimension of the table.
 #[derive(Debug, Clone, Copy)]
@@ -123,7 +315,7 @@ impl Default for PyearsOptions {
 /// The cells of a person-time table.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
-pub struct Pyears {
+pub struct PyearsTable {
     /// The number of cells in each dimension, in the order given. Empty when
     /// no dimension was given, and then there is one cell.
     pub dims: Vec<usize>,
@@ -139,9 +331,69 @@ pub struct Pyears {
     pub n_rows: usize,
     /// The number of rows used, those with positive weight.
     pub n_used: usize,
+    /// The name and the label of each cell of every dimension, for a table
+    /// made by [`Pyears`]; empty on the engine path.
+    labels: Vec<(String, Vec<String>)>,
 }
 
-impl Pyears {
+impl fmt::Display for PyearsTable {
+    /// The rows used, the total person-time and events, and the time off
+    /// the table.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let total = epistat_stats::sum::compensated(self.person_time.iter().copied());
+        let events = epistat_stats::sum::compensated(self.events.iter().copied());
+        write!(
+            f,
+            "Person-time in {} cells: n = {} ({} used), person-time {total}, events {events}",
+            self.person_time.len(),
+            self.n_rows,
+            self.n_used
+        )?;
+        if self.offtable > 0.0 {
+            write!(f, ", off the table {}", self.offtable)?;
+        }
+        Ok(())
+    }
+}
+
+impl PyearsTable {
+    /// One row per cell, the first dimension varying fastest: the label of
+    /// the cell in each dimension when the table was made by
+    /// [`Pyears::apply`], else its coordinate, then `person_time`, `n`
+    /// and `events`.
+    ///
+    /// # Panics
+    ///
+    /// Never: the columns have one length and distinct names.
+    #[must_use]
+    pub fn to_table(&self) -> Table<'static> {
+        let cells = self.person_time.len();
+        let mut builder = Table::builder();
+        let mut stride = 1;
+        for (j, &size) in self.dims.iter().enumerate() {
+            let coordinate = |cell: usize| (cell / stride) % size.max(1);
+            builder = match self.labels.get(j) {
+                Some((name, levels)) => builder.col(
+                    name.as_str(),
+                    (0..cells)
+                        .map(|cell| levels.get(coordinate(cell)).cloned().unwrap_or_default())
+                        .collect::<Vec<String>>(),
+                ),
+                None => builder.col(
+                    format!("dim_{}", j + 1),
+                    (0..cells).map(|cell| coordinate(cell) as u64).collect::<Vec<u64>>(),
+                ),
+            };
+            stride *= size.max(1);
+        }
+        builder
+            .col("person_time", self.person_time.clone())
+            .col("n", self.n.clone())
+            .col("events", self.events.clone())
+            .build()
+            .expect("the columns have one length and distinct names")
+    }
+
     /// The position of a cell in the vectors, from its coordinate in each
     /// dimension, or `None` when the coordinates do not fit [`dims`](Self::dims).
     #[must_use]
@@ -679,7 +931,7 @@ mod tests {
 
     #[test]
     fn index_follows_the_first_dimension_fastest() {
-        let table = Pyears {
+        let table = PyearsTable {
             dims: vec![2, 3],
             person_time: vec![],
             n: vec![],
@@ -687,6 +939,7 @@ mod tests {
             offtable: 0.0,
             n_rows: 0,
             n_used: 0,
+            labels: Vec::new(),
         };
         assert_eq!(table.index(&[1, 2]), Some(5));
         assert_eq!(table.index(&[2, 0]), None);
