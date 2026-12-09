@@ -228,6 +228,7 @@ pub(super) fn fit_failure(error: &DrDidError) -> FitFailure {
         E::InvalidOutcome { .. } => FitFailure::InvalidOutcome,
         E::InvalidCovariate { .. } => FitFailure::InvalidCovariate,
         E::PropensityFit => FitFailure::Propensity,
+        E::Separation => FitFailure::Separation,
         E::SingularSystem => FitFailure::Singular,
         _ => FitFailure::Other,
     }

@@ -236,6 +236,7 @@ pub use self::design::{
 pub use self::het::{DcdhHeterogeneity, heterogeneity};
 pub use self::subsets::{DcdhPathResult, DcdhSubgroup, by, by_path};
 
+use epistat_core::{Acceptances, Diagnostics};
 use epistat_core::{Bootstrap, Covariance, Estimate, InputError, Interval, Level};
 use epistat_inference::{ClusterRule, Influence, InfluenceScale, Keys};
 use epistat_linalg::Mat;
@@ -335,14 +336,11 @@ pub struct DcdhOptions {
     /// replicates; `None` for the analytic inference alone, the default.
     /// [`design`], [`first_switch_dates`] and [`heterogeneity`] ignore it.
     pub bootstrap: Option<Bootstrap>,
-    #[doc(hidden)]
-    pub _extensible: epistat_core::Extensible,
 }
 
 impl Default for DcdhOptions {
     fn default() -> Self {
         Self {
-            _extensible: epistat_core::Extensible::NEW,
             effects: 1,
             placebo: 0,
             normalized: false,
@@ -438,6 +436,10 @@ pub struct Dcdh {
     pub influence: Option<Influence>,
     /// With [`DcdhOptions::bootstrap`], the bootstrap standard errors.
     pub bootstrap: Option<DcdhBootstrap>,
+    /// The level of the intervals.
+    pub(crate) level: Level,
+    /// How the fit was reached.
+    pub(crate) diagnostics: Diagnostics,
 }
 
 impl Dcdh {
@@ -611,7 +613,7 @@ fn dot(a: &[f64], b: &[f64]) -> f64 {
 fn wald(estimates: &[f64], cov: &[Vec<f64>]) -> Option<f64> {
     let k = estimates.len();
     let m = Mat::from_fn(k, k, |i, j| cov[i][j]);
-    epistat_inference::wald::wald(estimates, m.as_ref())
+    epistat_inference::wald::test(estimates, m.as_ref())
         .ok()
         .and_then(|w| w.p_value)
 }
@@ -1093,6 +1095,8 @@ fn assemble(
     };
 
     Ok(Dcdh {
+        level: options.level,
+        diagnostics: Diagnostics::new(Acceptances::none()),
         effects,
         placebos,
         average_total_effect,

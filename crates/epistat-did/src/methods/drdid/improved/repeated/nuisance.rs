@@ -44,7 +44,7 @@ pub(super) struct ImprovedRepeatedNuisanceFits {
 
 pub(super) fn fit_improved_repeated_nuisance_models(
     prepared: &RepeatedPreparedData,
-    _config: DrDidConfig,
+    config: DrDidConfig,
 ) -> Result<ImprovedRepeatedNuisanceFits, DrDidError> {
     let normalized_weights = normalize_weights_to_n(&prepared.sampling_weights)?;
     let propensity_scores = calibrated_propensity_scores(
@@ -52,6 +52,7 @@ pub(super) fn fit_improved_repeated_nuisance_models(
         prepared.feature_count,
         &prepared.treated_indicator,
         &normalized_weights,
+        config.nuisance.get_separation(),
     )?
     .scores
     .into_iter()

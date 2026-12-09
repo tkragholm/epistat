@@ -3,11 +3,12 @@ use epistat_linalg::{weighted_gram as linalg_weighted_gram, weighted_xtz};
 
 use super::design::{DEPENDENCE_TOLERANCE, prune_design};
 use crate::estimators::common::linalg::{product, solve_spd_system, solve_spd_system_multi_rhs};
-use crate::estimators::common::logit::fit_logit;
+use crate::estimators::common::logit::{fit_logit, is_separation};
 use crate::inference::{standard_error_from_influence, validate_confidence_level};
 use crate::methods::drdid::moments::normalize_weights_to_n as normalize_weights_to_n_shared;
 use crate::types::{DrDidConfig, DrDidError, DrDidEstimate, DrDidObservation};
 use crate::util::usize_to_f64;
+use epistat_core::{FitPolicy, Separation};
 use epistat_stats::sum::lanes;
 
 /// Estimate the improved / locally efficient panel `DR-DiD` ATT from outcome deltas.
@@ -173,6 +174,7 @@ pub(crate) fn fit_drdid_panel_propensity_coefficients(
         LogisticIrlsSettings {
             max_iter: config.max_iter,
             tol: config.tol,
+            separation: config.nuisance.get_separation(),
         },
     )?;
     Ok(Propensity {
@@ -242,7 +244,7 @@ fn estimate_from_prepared(
     config: DrDidConfig,
 ) -> Result<DrDidEstimate, DrDidError> {
     let nuisance = fit_panel_nuisance_models(prepared, config)?;
-    nuisance.propensity.at_maximum()?;
+    nuisance.propensity.at_maximum(config.nuisance)?;
     let panel_att = estimate_panel_att_and_influence(
         prepared,
         &nuisance.normalized_weights,
@@ -479,6 +481,7 @@ fn fit_panel_nuisance_models(
         LogisticIrlsSettings {
             max_iter: config.max_iter,
             tol: config.tol,
+            separation: config.nuisance.get_separation(),
         },
     )?;
     let propensity_scores = predict_logistic_scores(
@@ -866,8 +869,9 @@ pub(super) struct LogisticIrlsFit {
 impl LogisticIrlsFit {
     /// The coefficients, for an estimate: those of a fit that has not
     /// converged are refused.
-    pub(super) fn at_maximum(&self) -> Result<&[f64], DrDidError> {
-        if self.converged {
+    /// `policy` may accept a fit that has not converged.
+    pub(super) fn at_maximum(&self, policy: FitPolicy) -> Result<&[f64], DrDidError> {
+        if self.converged || policy.get_non_convergence().accepts() {
             Ok(&self.coefficients)
         } else {
             Err(DrDidError::PropensityFit)
@@ -879,6 +883,7 @@ impl LogisticIrlsFit {
 pub(super) struct LogisticIrlsSettings {
     pub(super) max_iter: usize,
     pub(super) tol: f64,
+    pub(super) separation: Separation,
 }
 
 pub(super) fn fit_weighted_linear(
@@ -955,8 +960,15 @@ pub(super) fn fit_logistic_irls(
         Some(inputs.normalized_weights),
         settings.tol,
         settings.max_iter.max(1),
+        settings.separation,
     )
-    .map_err(|_| DrDidError::SingularSystem)?;
+    .map_err(|error| {
+        if is_separation(&error) {
+            DrDidError::Separation
+        } else {
+            DrDidError::SingularSystem
+        }
+    })?;
     Ok(LogisticIrlsFit {
         coefficients: fit.coefficients,
         iterations: fit.iterations,

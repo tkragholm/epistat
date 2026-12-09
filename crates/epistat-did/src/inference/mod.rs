@@ -30,7 +30,7 @@ pub(crate) fn estimate_from_parts(
     level: Level,
 ) -> Estimate {
     let se = se.and_then(finite);
-    let p_value = epistat_stats::wald(att, se, level, Scale::Identity).p_value;
+    let p_value = epistat_stats::wald(att, se, level).p_value;
     Estimate::new(
         att,
         se,

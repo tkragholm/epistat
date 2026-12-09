@@ -2,6 +2,7 @@ use epistat_linalg::{Mat, MatRef};
 
 use crate::error::InternalDidError;
 use crate::estimators::common::logit::fit_logit_collapsed;
+use epistat_core::Separation;
 
 /// Fit logistic regression by maximum likelihood.
 ///
@@ -18,6 +19,7 @@ pub fn irls(
     target: MatRef<'_, f64>,
     max_iter: u64,
     tol: f64,
+    separation: Separation,
 ) -> Result<Mat<f64>, InternalDidError> {
     if max_iter == 0 {
         return Err(InternalDidError::Convergence(
@@ -26,7 +28,7 @@ pub fn irls(
     }
     let treated: Vec<f64> = (0..target.nrows()).map(|row| target[(row, 0)]).collect();
     let max_iterations = usize::try_from(max_iter).unwrap_or(usize::MAX);
-    let fit = fit_logit_collapsed(design, &treated, tol, max_iterations)
+    let fit = fit_logit_collapsed(design, &treated, tol, max_iterations, separation)
         .map_err(|error| InternalDidError::Convergence(format!("logit fit failed: {error}")))?;
     if !fit.converged {
         return Err(InternalDidError::Convergence(

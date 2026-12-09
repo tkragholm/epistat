@@ -111,6 +111,7 @@
 
 pub(crate) mod first_stage;
 
+use epistat_core::{Acceptances, Diagnostics};
 use std::collections::{BTreeSet, HashMap};
 
 use epistat_core::{Covariance, Estimate, Level, check};
@@ -166,8 +167,6 @@ pub struct ImputationOptions {
     pub keep_weights: bool,
     /// The level of the intervals.
     pub level: Level,
-    #[doc(hidden)]
-    pub _extensible: epistat_core::Extensible,
 }
 
 /// What an estimand averages.
@@ -268,6 +267,10 @@ pub struct Imputation {
     /// With [`ImputationOptions::keep_weights`], the weights `v_it` of each
     /// estimand, one per input row, zero on rows outside the estimation.
     pub weights: Option<Vec<Vec<f64>>>,
+    /// The level of the intervals.
+    pub(crate) level: Level,
+    /// How the fit was reached.
+    pub(crate) diagnostics: Diagnostics,
 }
 
 impl Imputation {
@@ -436,12 +439,9 @@ pub fn estimate(
     let n = panel.len();
     let prepared = Prepared::new(panel)?;
     let fe = first_stage_fixed_effects(panel, &prepared)?;
-    let feols = Feols {
-        absorb: options.absorb,
-        ..Feols::default()
-    };
+    let feols = Feols::new().absorb(options.absorb);
     let x = prepared.covariates.as_ref();
-    let fit = feols.fit(x, panel.outcome(), &fe)?;
+    let fit = feols.fit_data(x, panel.outcome(), &fe)?;
     let stage = FirstStage::new(
         panel.panel_unit()?,
         &prepared.time,
@@ -629,6 +629,8 @@ pub fn estimate(
     };
 
     Ok(Imputation {
+        level: options.level,
+        diagnostics: Diagnostics::new(Acceptances::none()),
         table: TableSpec {
             reference: Reference::Normal,
             variance: VarianceKind::Robust,
@@ -703,7 +705,7 @@ fn pretrend_regression(
             x[(i, k_terms + j)] = prepared.covariates[(i, j)];
         }
     }
-    let fit = feols.fit(x.as_ref(), panel.outcome(), fe)?;
+    let fit = feols.fit_data(x.as_ref(), panel.outcome(), fe)?;
     let codes = panel.clusters().unwrap_or(panel.panel_unit()?);
     let ways = [codes];
     let cov = fit.vcov(fe, Vcov::Cluster(&ways), Ssc::new())?;

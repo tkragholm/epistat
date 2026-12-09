@@ -36,7 +36,7 @@
 //!    changes. Working paper, 2023.
 
 use epistat_linalg::{Mat, MatRef};
-use epistat_rng::{FoldOptions, assign_folds};
+use epistat_rng::Folds;
 use epistat_stats::dist::chi_square::sf as chi_square_sf;
 
 use crate::estimators::outcome::nonparametric::{LocalLinearOutcome, LocalLinearScratch};
@@ -137,8 +137,6 @@ pub struct DidCcOptions {
     /// [`DidCc::propensity_fallbacks`]. Off, the default, such a fit is
     /// [`Error::PropensityFit`].
     pub propensity_fallback: bool,
-    #[doc(hidden)]
-    pub _extensible: epistat_core::Extensible,
 }
 
 /// An ATT under compositional changes.
@@ -764,7 +762,7 @@ fn fit_cross_fitted_nuisance(
     })
 }
 
-/// The rows of each cross-fitting fold, from [`epistat_rng::assign_folds`]
+/// The rows of each cross-fitting fold, from [`epistat_rng::Folds`]
 /// with the four cells as strata, so that each fold holds its share of each
 /// cell. A cell needs at least one row per fold, which puts a row of every
 /// cell in every fold.
@@ -792,12 +790,10 @@ fn assign_cross_fit_folds(
         .iter()
         .map(|&class| u32::try_from(class).unwrap_or(u32::MAX))
         .collect();
-    let options = FoldOptions {
-        strata: Some(&strata),
-        ..FoldOptions::default()
-    };
     // Every cell holds at least `folds` rows, so the count is in range.
-    let assigned = assign_folds(strata.len(), folds, Seed(seed), &options)
+    let assigned = Folds::new(folds, Seed(seed))
+        .strata(&strata)
+        .assign(strata.len())
         .map_err(|_| DidCcError::InvalidCrossFitFolds)?;
     Ok(assigned.rows())
 }
@@ -1096,6 +1092,7 @@ fn propensity_cfg(config: crate::types::DrDidConfig) -> PropensityConfig {
         max_iter: u64::try_from(config.max_iter).unwrap_or(u64::MAX),
         tol: config.tol,
         min_weight: config.propensity_clip,
+        separation: config.nuisance.get_separation(),
     }
 }
 

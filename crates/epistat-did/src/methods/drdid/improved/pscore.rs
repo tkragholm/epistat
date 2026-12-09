@@ -20,9 +20,10 @@ use epistat_linalg::MatRef;
 use epistat_linalg::{weighted_gram, weighted_xtz};
 
 use crate::estimators::common::linalg::solve_dense_system;
-use crate::estimators::common::logit::{LogitFit, fit_logit};
+use crate::estimators::common::logit::{LogitFit, fit_logit, is_separation};
 use crate::types::DrDidError;
 use crate::util::usize_to_f64;
+use epistat_core::Separation;
 use epistat_stats::sum::lanes;
 
 const NEWTON_MAX_ITER: usize = 1_000;
@@ -43,8 +44,9 @@ pub(super) fn calibrated_propensity_scores(
     p: usize,
     treated: &[f64],
     weights: &[f64],
+    separation: Separation,
 ) -> Result<CalibratedPscore, DrDidError> {
-    let logit = fit_weighted_logit(design, p, treated, weights)?;
+    let logit = fit_weighted_logit(design, p, treated, weights, separation)?;
     let coefficients =
         if let Some(g) = minimise_calibration(design, p, treated, weights, &logit.coefficients) {
             g
@@ -109,10 +111,24 @@ fn fit_weighted_logit(
     p: usize,
     treated: &[f64],
     weights: &[f64],
+    separation: Separation,
 ) -> Result<LogitFit, DrDidError> {
     let x = MatRef::from_row_major_slice(design, treated.len(), p);
-    fit_logit(x, treated, Some(weights), LOGIT_TOLERANCE, LOGIT_MAX_ITER)
-        .map_err(|_| DrDidError::SingularSystem)
+    fit_logit(
+        x,
+        treated,
+        Some(weights),
+        LOGIT_TOLERANCE,
+        LOGIT_MAX_ITER,
+        separation,
+    )
+    .map_err(|error| {
+        if is_separation(&error) {
+            DrDidError::Separation
+        } else {
+            DrDidError::SingularSystem
+        }
+    })
 }
 
 /// A twice differentiable loss with its value, gradient and Hessian.

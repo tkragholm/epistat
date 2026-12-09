@@ -254,6 +254,7 @@ fn fit_repeated_nuisance_models(
             .map_err(|_| DrDidError::InvalidConfig("max_iter exceeds u64".to_string()))?,
         tol: config.tol,
         min_weight: config.propensity_clip,
+        separation: config.nuisance.get_separation(),
     };
     let propensity = LogisticPS::new(propensity_cfg);
     let propensity_params = propensity

@@ -354,12 +354,13 @@ fn propensity(sample: &Sample, config: DrDidConfig) -> Result<Vec<f64>, DrDidErr
         LogisticIrlsSettings {
             max_iter: config.max_iter,
             tol: config.tol,
+            separation: config.nuisance.get_separation(),
         },
     )?;
     Ok(predict_logistic_scores(
         &sample.design,
         sample.feature_count,
-        fit.at_maximum()?,
+        fit.at_maximum(config.nuisance)?,
         config.propensity_clip,
     ))
 }

@@ -85,6 +85,7 @@
 //!    doi:10.1016/j.jeconom.2020.09.006
 //! 2. Bergé L. The R package `fixest` 0.14.2: `sunab`, `aggregate.fixest`.
 
+use epistat_core::{Acceptances, Diagnostics};
 use std::collections::{BTreeMap, BTreeSet};
 
 use epistat_core::{Covariance, Estimate, EventStudy, Level};
@@ -170,14 +171,11 @@ pub struct SunabOptions {
     pub ssc: Ssc,
     /// The level of the intervals.
     pub level: Level,
-    #[doc(hidden)]
-    pub _extensible: epistat_core::Extensible,
 }
 
 impl Default for SunabOptions {
     fn default() -> Self {
         Self {
-            _extensible: epistat_core::Extensible::NEW,
             control: SunabControl::NeverTreated,
             references: vec![SunabReference::Period(-1)],
             bins: SunabBins::None,
@@ -275,6 +273,10 @@ pub struct SunabFit {
     /// with [`SunabControl::LastTreated`], those from the last cohort's first
     /// treated period on.
     pub excluded_rows: usize,
+    /// The level of the intervals.
+    pub(crate) level: Level,
+    /// How the fit was reached.
+    pub(crate) diagnostics: Diagnostics,
 }
 
 impl SunabFit {
@@ -512,11 +514,9 @@ pub fn fit(panel: &StaggeredPanel<'_>, options: &SunabOptions) -> Result<SunabFi
         fit_weights.as_deref(),
         Singletons::Remove,
     )?;
-    let fit = Feols {
-        absorb: options.absorb,
-        ..Feols::default()
-    }
-    .fit_owned(x, panel.outcome(), &fe)?;
+    let fit = Feols::new()
+        .absorb(options.absorb)
+        .fit_owned(x, panel.outcome(), &fe)?;
     let clusters = panel.clusters().unwrap_or(panel.panel_unit()?);
     let ways = [clusters];
     let cov = fit.vcov(&fe, Vcov::Cluster(&ways), options.ssc)?;
@@ -656,6 +656,8 @@ pub fn fit(panel: &StaggeredPanel<'_>, options: &SunabOptions) -> Result<SunabFi
     let covariate_coefficients = (k_cells..p).map(coefficient).collect();
 
     Ok(SunabFit {
+        level: options.level,
+        diagnostics: Diagnostics::new(Acceptances::none()),
         table,
         cells: cell_results,
         aggregates,

@@ -23,8 +23,7 @@
 //! [`epistat_stats::wald`], which forms the normal case.
 
 use epistat_core::{
-    Coefficients, Covariance, EffectScale, Estimate, EventStudy, Interval, Level, Scale,
-    VarianceKind,
+    Coefficients, Covariance, EffectScale, Estimate, EventStudy, Interval, Level, VarianceKind,
 };
 use epistat_glm::FeolsCovariance;
 use epistat_inference::{ClusterRule, Influence, InfluenceScale, Keys};
@@ -71,7 +70,7 @@ pub(crate) fn estimate(
     reference: Reference,
 ) -> Estimate {
     match reference {
-        Reference::Normal => epistat_stats::wald(value, se, level, Scale::Identity),
+        Reference::Normal => epistat_stats::wald(value, se, level),
         Reference::StudentT(nu) => {
             let point = Estimate::point(value).with_se(se);
             let Some(se) = se.filter(|s| s.is_finite() && *s >= 0.0) else {

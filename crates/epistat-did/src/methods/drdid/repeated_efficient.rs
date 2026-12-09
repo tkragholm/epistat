@@ -204,12 +204,13 @@ pub fn estimate_drdid_repeated_efficient(
         super::panel::LogisticIrlsSettings {
             max_iter: config.max_iter,
             tol: config.tol,
+            separation: config.nuisance.get_separation(),
         },
     )?;
     let propensity = super::panel::predict_logistic_scores(
         &prepared.design_matrix_flat,
         k,
-        fitted_ps.at_maximum()?,
+        fitted_ps.at_maximum(config.nuisance)?,
         config.propensity_clip,
     );
 

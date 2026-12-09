@@ -31,7 +31,7 @@
 //! Callaway B, Sant'Anna PHC. Difference-in-differences with multiple time
 //! periods. J Econom 2021;225(2):200-30. R package `did` 2.5.1, `att_gt`.
 
-use epistat_inference::wald::wald;
+use epistat_inference::wald::test as wald;
 use epistat_linalg::{Attempt, Mat, Method, solve};
 
 use super::AttGt;

@@ -1,7 +1,8 @@
 //! The weights of one adoption cohort and its estimate: `synthdid_estimate`,
 //! `sc.weight.fw` and `sc.weight.fw.covariates` of R's `synthdid` 0.0.9.
 
-use epistat_optim::frank_wolfe::{FrankWolfeOptions, SimplexLeastSquares};
+use epistat_core::{FitError, FitPolicy};
+use epistat_optim::frank_wolfe::{FrankWolfe, SimplexLeastSquares};
 
 use crate::error::Error;
 
@@ -255,26 +256,26 @@ fn solve_weights(
     } else {
         opts.max_iter
     };
-    let first = problem.solve(
-        x0,
-        FrankWolfeOptions {
-            tolerance,
-            max_iterations: first_limit,
-            ..FrankWolfeOptions::default()
-        },
-    )?;
+    // `synthdid` stops at its iteration limit without a warning and reports
+    // the weights reached; the fit records whether each search converged.
+    let search = |max_iterations: usize| {
+        FrankWolfe::new()
+            .tolerance(tolerance)
+            .max_iterations(max_iterations)
+            .policy(FitPolicy::strict().accept_non_convergence())
+    };
+    let first = problem
+        .solve(x0, &search(first_limit))
+        .map_err(FitError::into_error)?;
     if !opts.sparsify {
-        return Ok((first.x, first.values, first.converged));
+        let converged = first.converged();
+        return Ok((first.x, first.values, converged));
     }
-    let second = problem.solve(
-        sparsify(first.x),
-        FrankWolfeOptions {
-            tolerance,
-            max_iterations: opts.max_iter,
-            ..FrankWolfeOptions::default()
-        },
-    )?;
-    Ok((second.x, second.values, second.converged))
+    let second = problem
+        .solve(sparsify(first.x), &search(opts.max_iter))
+        .map_err(FitError::into_error)?;
+    let converged = second.converged();
+    Ok((second.x, second.values, converged))
 }
 
 /// The weights and estimate of the cohort whose treated units are `treated`,

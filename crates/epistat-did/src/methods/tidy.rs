@@ -38,7 +38,12 @@
 //! bootstrap or a uniform band the fit's own intervals are the bootstrap's;
 //! the table's stay normal and pointwise.
 
-use epistat_core::{Coefficients, Covariance, EffectScale, Glance, Level, Tidy, VarianceKind};
+use std::fmt;
+
+use epistat_core::{
+    Coefficients, Covariance, Diagnostics, EffectScale, Fitted, Glance, Level, Table, Tidy,
+    VarianceKind,
+};
 use epistat_inference::{Clusters, Influence};
 
 use crate::error::Error;
@@ -48,6 +53,7 @@ use crate::methods::bacon::BaconDecomposition;
 use crate::methods::dcdh::Dcdh;
 use crate::methods::etwfe::{EtwfeFit, EtwfeTerm};
 use crate::methods::fe_output::{covariate_names, relative_period_name};
+use crate::methods::fitted::{display, tidy_table};
 use crate::methods::imputation::{Imputation, ImputationTerm};
 use crate::methods::sunab::SunabFit;
 use crate::methods::synthdid::SynthDid;
@@ -59,8 +65,6 @@ fn value(estimate: Option<&epistat_core::Estimate>) -> Option<f64> {
 }
 
 impl Tidy for TwfeFit {
-    type Error = Error;
-
     fn coefficients(&self, level: Level, variance: VarianceKind) -> Result<Coefficients, Error> {
         let names = self
             .terms
@@ -86,14 +90,34 @@ impl Tidy for TwfeFit {
         self.table.variance
     }
 
+    fn level(&self) -> Level {
+        self.level
+    }
+}
+
+impl Fitted for TwfeFit {
+    type Error = Error;
+
+    fn diagnostics(&self) -> &Diagnostics {
+        &self.diagnostics
+    }
+
     fn glance(&self) -> Glance {
-        Glance::new(self.n_rows, self.n_rows, true)
+        Glance::new(self.n_rows, self.n_rows)
+    }
+
+    fn to_table(&self) -> Table<'static> {
+        tidy_table(self)
+    }
+}
+
+impl fmt::Display for TwfeFit {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        display(self, "Two-way fixed effects", f)
     }
 }
 
 impl Tidy for SunabFit {
-    type Error = Error;
-
     fn coefficients(&self, level: Level, variance: VarianceKind) -> Result<Coefficients, Error> {
         let names = self
             .cells
@@ -119,8 +143,30 @@ impl Tidy for SunabFit {
         self.table.variance
     }
 
+    fn level(&self) -> Level {
+        self.level
+    }
+}
+
+impl Fitted for SunabFit {
+    type Error = Error;
+
+    fn diagnostics(&self) -> &Diagnostics {
+        &self.diagnostics
+    }
+
     fn glance(&self) -> Glance {
-        Glance::new(self.n_rows + self.excluded_rows, self.n_rows, true)
+        Glance::new(self.n_rows + self.excluded_rows, self.n_rows)
+    }
+
+    fn to_table(&self) -> Table<'static> {
+        tidy_table(self)
+    }
+}
+
+impl fmt::Display for SunabFit {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        display(self, "Sun and Abraham event study", f)
     }
 }
 
@@ -143,8 +189,6 @@ fn etwfe_name(term: EtwfeTerm) -> String {
 }
 
 impl Tidy for EtwfeFit {
-    type Error = Error;
-
     fn coefficients(&self, level: Level, variance: VarianceKind) -> Result<Coefficients, Error> {
         let names = self
             .coefficients
@@ -164,20 +208,36 @@ impl Tidy for EtwfeFit {
         self.table.variance
     }
 
+    fn level(&self) -> Level {
+        self.level
+    }
+}
+
+impl Fitted for EtwfeFit {
+    type Error = Error;
+
+    fn diagnostics(&self) -> &Diagnostics {
+        &self.diagnostics
+    }
+
     fn glance(&self) -> Glance {
-        Glance::new(
-            self.n_rows + self.excluded_rows,
-            self.n_rows,
-            self.converged,
-        )
-        .with_deviance(self.deviance, None)
-        .with_iterations(self.iterations)
+        Glance::new(self.n_rows + self.excluded_rows, self.n_rows)
+            .with_deviance(self.deviance, None)
+            .with_iterations(self.iterations)
+    }
+
+    fn to_table(&self) -> Table<'static> {
+        tidy_table(self)
+    }
+}
+
+impl fmt::Display for EtwfeFit {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        display(self, "Extended two-way fixed effects", f)
     }
 }
 
 impl Tidy for Imputation {
-    type Error = Error;
-
     fn coefficients(&self, level: Level, variance: VarianceKind) -> Result<Coefficients, Error> {
         let names = self
             .effects
@@ -201,14 +261,38 @@ impl Tidy for Imputation {
         self.table.variance
     }
 
+    fn level(&self) -> Level {
+        self.level
+    }
+}
+
+impl Fitted for Imputation {
+    type Error = Error;
+
+    fn diagnostics(&self) -> &Diagnostics {
+        &self.diagnostics
+    }
+
     fn glance(&self) -> Glance {
-        Glance::new(self.n_rows, self.n_rows, true)
+        Glance::new(self.n_rows, self.n_rows)
+    }
+
+    fn to_table(&self) -> Table<'static> {
+        tidy_table(self)
+    }
+}
+
+impl fmt::Display for Imputation {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        display(
+            self,
+            "Imputation estimator of Borusyak, Jaravel and Spiess",
+            f,
+        )
     }
 }
 
 impl Tidy for TwoStage {
-    type Error = Error;
-
     fn coefficients(&self, level: Level, variance: VarianceKind) -> Result<Coefficients, Error> {
         let names = self
             .terms
@@ -228,8 +312,30 @@ impl Tidy for TwoStage {
         self.table.variance
     }
 
+    fn level(&self) -> Level {
+        self.level
+    }
+}
+
+impl Fitted for TwoStage {
+    type Error = Error;
+
+    fn diagnostics(&self) -> &Diagnostics {
+        &self.diagnostics
+    }
+
     fn glance(&self) -> Glance {
-        Glance::new(self.n_rows, self.n_rows, true)
+        Glance::new(self.n_rows, self.n_rows)
+    }
+
+    fn to_table(&self) -> Table<'static> {
+        tidy_table(self)
+    }
+}
+
+impl fmt::Display for TwoStage {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        display(self, "Two-stage difference-in-differences of Gardner", f)
     }
 }
 
@@ -320,8 +426,6 @@ fn columns_of(estimated: impl Iterator<Item = bool>) -> Vec<Option<usize>> {
 }
 
 impl Tidy for AttGt {
-    type Error = Error;
-
     fn coefficients(&self, level: Level, variance: VarianceKind) -> Result<Coefficients, Error> {
         robust_only(variance)?;
         let influence = self.influence().ok_or(Error::NoInfluence)?;
@@ -341,15 +445,39 @@ impl Tidy for AttGt {
         VarianceKind::Robust
     }
 
+    fn level(&self) -> Level {
+        self.level
+    }
+}
+
+impl Fitted for AttGt {
+    type Error = Error;
+
+    fn diagnostics(&self) -> &Diagnostics {
+        &self.diagnostics
+    }
+
     fn glance(&self) -> Glance {
         let units = self.sample().units.len();
-        Glance::new(units, units, true)
+        Glance::new(units, units)
+    }
+
+    fn to_table(&self) -> Table<'static> {
+        tidy_table(self)
+    }
+}
+
+impl fmt::Display for AttGt {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        display(
+            self,
+            "Group-time average treatment effects of Callaway and Sant'Anna",
+            f,
+        )
     }
 }
 
 impl Tidy for Aggte {
-    type Error = Error;
-
     fn coefficients(&self, level: Level, variance: VarianceKind) -> Result<Coefficients, Error> {
         robust_only(variance)?;
         let name = |key: i64| match self.aggregation {
@@ -376,15 +504,35 @@ impl Tidy for Aggte {
         VarianceKind::Robust
     }
 
+    fn level(&self) -> Level {
+        self.level
+    }
+}
+
+impl Fitted for Aggte {
+    type Error = Error;
+
+    fn diagnostics(&self) -> &Diagnostics {
+        &self.diagnostics
+    }
+
     fn glance(&self) -> Glance {
         let units = self.influence().n_units();
-        Glance::new(units, units, true)
+        Glance::new(units, units)
+    }
+
+    fn to_table(&self) -> Table<'static> {
+        tidy_table(self)
+    }
+}
+
+impl fmt::Display for Aggte {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        display(self, "Aggregated group-time average treatment effects", f)
     }
 }
 
 impl Tidy for Dcdh {
-    type Error = Error;
-
     fn coefficients(&self, level: Level, variance: VarianceKind) -> Result<Coefficients, Error> {
         robust_only(variance)?;
         let terms = self
@@ -429,14 +577,34 @@ impl Tidy for Dcdh {
         VarianceKind::Robust
     }
 
+    fn level(&self) -> Level {
+        self.level
+    }
+}
+
+impl Fitted for Dcdh {
+    type Error = Error;
+
+    fn diagnostics(&self) -> &Diagnostics {
+        &self.diagnostics
+    }
+
     fn glance(&self) -> Glance {
-        Glance::new(self.n_units, self.n_units, true)
+        Glance::new(self.n_units, self.n_units)
+    }
+
+    fn to_table(&self) -> Table<'static> {
+        tidy_table(self)
+    }
+}
+
+impl fmt::Display for Dcdh {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        display(self, "de Chaisemartin and D'Haultfoeuille", f)
     }
 }
 
 impl Tidy for SynthDid {
-    type Error = Error;
-
     fn coefficients(&self, level: Level, variance: VarianceKind) -> Result<Coefficients, Error> {
         only(variance, VarianceKind::Replicate)?;
         let all = std::iter::once(&self.estimate).chain(&self.effect_curve);
@@ -456,15 +624,35 @@ impl Tidy for SynthDid {
         VarianceKind::Replicate
     }
 
+    fn level(&self) -> Level {
+        self.level
+    }
+}
+
+impl Fitted for SynthDid {
+    type Error = Error;
+
+    fn diagnostics(&self) -> &Diagnostics {
+        &self.diagnostics
+    }
+
     fn glance(&self) -> Glance {
         let units = self.controls.len() + self.treated.len();
-        Glance::new(units, units, true)
+        Glance::new(units, units)
+    }
+
+    fn to_table(&self) -> Table<'static> {
+        tidy_table(self)
+    }
+}
+
+impl fmt::Display for SynthDid {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        display(self, "Synthetic difference-in-differences", f)
     }
 }
 
 impl Tidy for BaconDecomposition {
-    type Error = Error;
-
     fn coefficients(&self, level: Level, variance: VarianceKind) -> Result<Coefficients, Error> {
         robust_only(variance)?;
         let mut names: Vec<String> = self
@@ -488,9 +676,31 @@ impl Tidy for BaconDecomposition {
         VarianceKind::Robust
     }
 
+    fn level(&self) -> Level {
+        self.level
+    }
+}
+
+impl Fitted for BaconDecomposition {
+    type Error = Error;
+
+    fn diagnostics(&self) -> &Diagnostics {
+        &self.diagnostics
+    }
+
     fn glance(&self) -> Glance {
         let n = self.comparisons.len();
-        Glance::new(n, n, true)
+        Glance::new(n, n)
+    }
+
+    fn to_table(&self) -> Table<'static> {
+        tidy_table(self)
+    }
+}
+
+impl fmt::Display for BaconDecomposition {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        display(self, "Goodman-Bacon decomposition", f)
     }
 }
 

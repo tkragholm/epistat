@@ -65,6 +65,7 @@
 //!    and efficient estimation. Rev Econ Stud. 2024;91(6):3253-85.
 //!    doi:10.1093/restud/rdae007
 
+use epistat_core::{Acceptances, Diagnostics};
 use std::collections::BTreeSet;
 
 use epistat_core::{Covariance, Estimate, Level};
@@ -108,8 +109,6 @@ pub struct TwoStageOptions {
     pub keep_projections: bool,
     /// The level of the intervals.
     pub level: Level,
-    #[doc(hidden)]
-    pub _extensible: epistat_core::Extensible,
 }
 
 /// One second-stage coefficient.
@@ -157,6 +156,10 @@ pub struct TwoStage {
     /// on the untreated rows of the first stage, one value per input row and
     /// zero elsewhere.
     pub projections: Option<Vec<Vec<f64>>>,
+    /// The level of the intervals.
+    pub(crate) level: Level,
+    /// How the fit was reached.
+    pub(crate) diagnostics: Diagnostics,
 }
 
 impl TwoStage {
@@ -191,12 +194,9 @@ pub fn estimate(panel: &StaggeredPanel<'_>, options: &TwoStageOptions) -> Result
     }
     let prepared = Prepared::new(panel)?;
     let fe = first_stage_fixed_effects(panel, &prepared)?;
-    let feols = Feols {
-        absorb: options.absorb,
-        ..Feols::default()
-    };
+    let feols = Feols::new().absorb(options.absorb);
     let x = prepared.covariates.as_ref();
-    let fit = feols.fit(x, panel.outcome(), &fe)?;
+    let fit = feols.fit_data(x, panel.outcome(), &fe)?;
     let stage = FirstStage::new(
         panel.panel_unit()?,
         &prepared.time,
@@ -330,6 +330,8 @@ pub fn estimate(panel: &StaggeredPanel<'_>, options: &TwoStageOptions) -> Result
         })
         .collect();
     Ok(TwoStage {
+        level: options.level,
+        diagnostics: Diagnostics::new(Acceptances::none()),
         table: TableSpec {
             reference,
             variance: VarianceKind::Robust,

@@ -164,6 +164,7 @@
 
 mod glm;
 
+use epistat_core::{Acceptances, Diagnostics};
 use std::collections::BTreeSet;
 
 use epistat_core::{Covariance, Estimate, Level};
@@ -255,14 +256,11 @@ pub struct EtwfeOptions {
     pub max_iterations: usize,
     /// The level of the intervals.
     pub level: Level,
-    #[doc(hidden)]
-    pub _extensible: epistat_core::Extensible,
 }
 
 impl Default for EtwfeOptions {
     fn default() -> Self {
         Self {
-            _extensible: epistat_core::Extensible::NEW,
             family: EtwfeFamily::Gaussian,
             control: EtwfeControl::NotYetTreated,
             effects: EtwfeEffects::Cohort,
@@ -409,6 +407,10 @@ pub struct EtwfeFit {
     /// Whether the deviance converged within the iterations; true for the
     /// linear model.
     pub converged: bool,
+    /// The level of the intervals.
+    pub(crate) level: Level,
+    /// How the fit was reached.
+    pub(crate) diagnostics: Diagnostics,
 }
 
 impl EtwfeFit {
@@ -878,11 +880,9 @@ fn fit_linear(panel: &StaggeredPanel<'_>, options: &EtwfeOptions) -> Result<Etwf
         fit_weights.as_deref(),
         Singletons::Remove,
     )?;
-    let fit = Feols {
-        absorb: options.absorb,
-        ..Feols::default()
-    }
-    .fit_owned(x, panel.outcome(), &fe)?;
+    let fit = Feols::new()
+        .absorb(options.absorb)
+        .fit_owned(x, panel.outcome(), &fe)?;
     let ways = [panel.clusters().unwrap_or(panel.panel_unit()?)];
     let cov = fit.vcov(&fe, vcov(options.vcov, &ways), options.ssc)?;
     let reference = Reference::fixest_linear(&cov, fe.n_rows());
@@ -1007,6 +1007,8 @@ fn fit_linear(panel: &StaggeredPanel<'_>, options: &EtwfeOptions) -> Result<Etwf
     let rule = fe_output::fixest_rule(options.ssc.g_adj);
 
     Ok(EtwfeFit {
+        level: options.level,
+        diagnostics: Diagnostics::new(Acceptances::none()),
         table,
         coefficients,
         covariance: cov.matrix,

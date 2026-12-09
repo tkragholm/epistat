@@ -11,6 +11,7 @@
 use epistat_linalg::MatRef;
 
 use crate::estimators::common::logit::fit_logit;
+use epistat_core::Separation;
 use epistat_stats::sum::lanes;
 
 /// The threshold of the check.
@@ -31,7 +32,9 @@ pub(super) fn max_propensity(design: &[f64], feature_count: usize, treated: &[f6
         }
     }
     let matrix = MatRef::from_row_major_slice(design, n, feature_count);
-    let fit = fit_logit(matrix, treated, None, 1e-8, 100).ok()?;
+    // A separated design is the extreme of poor overlap, so it is fitted and
+    // its scores near 0 or 1 reported, whatever the nuisance policy.
+    let fit = fit_logit(matrix, treated, None, 1e-8, 100, Separation::Accept).ok()?;
     (0..n)
         .map(|row| {
             let x = &design[row * feature_count..(row + 1) * feature_count];

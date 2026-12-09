@@ -3,6 +3,7 @@
 //! effects and the covariances.
 
 use epistat_core::Covariance;
+use epistat_core::{Acceptances, Diagnostics};
 use epistat_glm::rows::{Block, Rows};
 use epistat_glm::{Error as GlmError, Family, Glm, Link};
 use epistat_inference::sandwich;
@@ -247,11 +248,9 @@ pub(super) fn fit(
         columns,
         rows,
     };
-    let model = Glm {
-        tolerance: options.tolerance,
-        max_iterations: options.max_iterations,
-        ..Glm::new(family, link)
-    };
+    let model = Glm::new(family, link)
+        .tolerance(options.tolerance)
+        .max_iterations(options.max_iterations);
     let fit = model.fit_rows(&design).map_err(|e| match e {
         GlmError::Response { row, value } => glm_error(GlmError::Response {
             row: design.rows.get(row).copied().unwrap_or(row),
@@ -517,6 +516,9 @@ pub(super) fn fit(
     let rule = fe_output::fixest_rule(options.ssc.g_adj);
 
     Ok(EtwfeFit {
+        level: options.level,
+        diagnostics: Diagnostics::new(Acceptances::none())
+            .with_convergence(fit.converged, fit.iterations),
         table: TableSpec {
             reference: Reference::Normal,
             variance: match options.vcov {

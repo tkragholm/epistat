@@ -21,6 +21,8 @@ pub struct Config {
     pub max_iter: u64,
     pub tol: f64,
     pub min_weight: f64,
+    /// Whether a separated design is fitted or refused.
+    pub separation: epistat_core::Separation,
 }
 
 impl Default for Config {
@@ -29,6 +31,7 @@ impl Default for Config {
             max_iter: 100,
             tol: 1e-6,
             min_weight: 1e-10,
+            separation: epistat_core::Separation::Error,
         }
     }
 }

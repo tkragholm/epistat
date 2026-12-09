@@ -71,6 +71,7 @@
 //!    doi:10.1016/j.jeconom.2020.09.006
 //! 3. Bergé L. The R package `fixest` 0.14.2: `feols` and `i()`.
 
+use epistat_core::{Acceptances, Diagnostics};
 use std::collections::BTreeSet;
 
 use epistat_core::{Covariance, Estimate, EventStudy, Level};
@@ -123,8 +124,6 @@ pub struct TwfeOptions {
     pub ssc: Ssc,
     /// The level of the intervals.
     pub level: Level,
-    #[doc(hidden)]
-    pub _extensible: epistat_core::Extensible,
 }
 
 /// One treatment coefficient.
@@ -169,6 +168,10 @@ pub struct TwfeFit {
     pub n_rows: usize,
     /// The rows removed as singletons.
     pub removed_singletons: usize,
+    /// The level of the intervals.
+    pub(crate) level: Level,
+    /// How the fit was reached.
+    pub(crate) diagnostics: Diagnostics,
 }
 
 impl TwfeFit {
@@ -299,11 +302,9 @@ pub fn fit(panel: &StaggeredPanel<'_>, options: &TwfeOptions) -> Result<TwfeFit,
         panel.weights(),
         Singletons::Remove,
     )?;
-    let fit = Feols {
-        absorb: options.absorb,
-        ..Feols::default()
-    }
-    .fit(x.as_ref(), panel.outcome(), &fe)?;
+    let fit = Feols::new()
+        .absorb(options.absorb)
+        .fit_data(x.as_ref(), panel.outcome(), &fe)?;
     let clusters = panel.clusters().unwrap_or(panel.panel_unit()?);
     let ways = [clusters];
     let cov = fit.vcov(&fe, Vcov::Cluster(&ways), options.ssc)?;
@@ -348,6 +349,8 @@ pub fn fit(panel: &StaggeredPanel<'_>, options: &TwfeOptions) -> Result<TwfeFit,
         TwfeSpec::EventStudy { reference, .. } => Some(reference),
     };
     Ok(TwfeFit {
+        level: options.level,
+        diagnostics: Diagnostics::new(Acceptances::none()),
         table,
         terms,
         reference,

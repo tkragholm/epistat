@@ -214,6 +214,10 @@ pub(crate) struct DrDidConfig {
     /// models. Off, the default, it is `DRDID::drdid_rc1`. The other
     /// estimators ignore it.
     pub legacy_repeated_cross_section: bool,
+    /// What the propensity fits accept: a separated design, which is
+    /// otherwise refused, and a fit that has not converged, which is
+    /// otherwise refused as [`DrDidError::PropensityFit`].
+    pub nuisance: epistat_core::FitPolicy,
 }
 
 impl Default for DrDidConfig {
@@ -227,6 +231,7 @@ impl Default for DrDidConfig {
             bootstrap_reps: 0,
             bootstrap_seed: 0,
             legacy_repeated_cross_section: false,
+            nuisance: epistat_core::FitPolicy::strict(),
         }
     }
 }
@@ -489,6 +494,10 @@ pub(crate) enum DrDidError {
     /// of the likelihood.
     #[error("the propensity score has no maximum likelihood fit")]
     PropensityFit,
+    /// The covariates separate the treated from the comparison rows, and the
+    /// nuisance policy refuses a separated propensity fit.
+    #[error("the covariates separate the treated from the comparison rows")]
+    Separation,
     /// A linear system could not be solved.
     #[error("could not solve linear system")]
     SingularSystem,

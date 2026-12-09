@@ -77,7 +77,9 @@
 
 use std::fmt;
 
-use epistat_core::{Bootstrap, Covariance, Estimate, EventStudy, InputError, Level, check};
+use epistat_core::{
+    Acceptances, Bootstrap, Covariance, Diagnostics, Estimate, EventStudy, InputError, Level, check,
+};
 use epistat_inference::{ClusterRule, Clusters, Influence, InfluenceScale, Keys};
 
 use crate::error::Error;
@@ -325,8 +327,6 @@ pub struct AttGtOptions {
     /// cells' clustered standard errors are formed before it is dropped. The
     /// default is `true`.
     pub keep_influence: bool,
-    #[doc(hidden)]
-    pub _extensible: epistat_core::Extensible,
 }
 
 impl Default for AttGtOptions {
@@ -336,7 +336,6 @@ impl Default for AttGtOptions {
     )]
     fn default() -> Self {
         Self {
-            _extensible: epistat_core::Extensible::NEW,
             estimator: Estimator::default(),
             design: Design::default(),
             comparison_group: ComparisonGroup::default(),
@@ -401,6 +400,9 @@ pub enum FitFailure {
     /// its likelihood, typically because the covariates separate the cell's
     /// arms. See [`two_period`](crate::two_period#propensity-scores-that-do-not-converge).
     Propensity,
+    /// The covariates separate the cell's arms and the nuisance policy
+    /// refuses a separated propensity fit.
+    Separation,
     /// Another failure of the two-period estimator.
     Other,
 }
@@ -458,6 +460,7 @@ impl SkipReason {
                 FitFailure::InvalidCovariate => "fit.invalid_covariate",
                 FitFailure::Singular => "fit.singular",
                 FitFailure::Propensity => "fit.propensity",
+                FitFailure::Separation => "fit.separation",
                 FitFailure::Other => "fit.other",
             },
             Self::NotFinite => "not_finite",
@@ -612,6 +615,8 @@ pub struct AttGt {
     clusters: Option<Vec<u32>>,
     anticipation: i64,
     base_period: BasePeriod,
+    pub(crate) level: Level,
+    pub(crate) diagnostics: Diagnostics,
 }
 
 impl AttGt {
@@ -1018,6 +1023,8 @@ fn assemble(
         clusters,
         anticipation: options.anticipation,
         base_period: options.base_period,
+        level: options.level,
+        diagnostics: Diagnostics::new(Acceptances::none()),
     })
 }
 

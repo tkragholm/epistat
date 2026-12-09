@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use epistat_linalg::cholesky::{Pivot, cholesky_lower};
 use epistat_linalg::small::cholesky_solve;
 use epistat_linalg::{MatRef, weighted_gram, xtv};
-use epistat_rng::{FoldOptions, Seed, assign_folds};
+use epistat_rng::{Folds, Seed};
 use epistat_stats::logistic::expit;
 use rayon::prelude::*;
 
@@ -438,7 +438,7 @@ impl Designs {
 }
 
 /// The fold of each unit and its half within the training units, from
-/// [`epistat_rng::assign_folds`]: the units, or the clusters when there are
+/// [`epistat_rng::Folds`]: the units, or the clusters when there are
 /// clusters, are dealt to the folds in a random order, and a unit's half is
 /// the parity of the pass of the deal it fell in.
 pub(super) fn fold_assignment(
@@ -447,11 +447,11 @@ pub(super) fn fold_assignment(
     folds: usize,
     seed: u64,
 ) -> Result<(Vec<usize>, Vec<bool>), Error> {
-    let options = FoldOptions {
-        clusters: clusters.map(epistat_inference::Clusters::of),
-        ..FoldOptions::default()
-    };
-    let assigned = assign_folds(n, folds, Seed(seed), &options)?;
+    let mut split = Folds::new(folds, Seed(seed));
+    if let Some(clusters) = clusters {
+        split = split.clusters(clusters.of());
+    }
+    let assigned = split.assign(n)?;
     let half = assigned.round.iter().map(|&round| round % 2 == 1).collect();
     Ok((assigned.fold, half))
 }

@@ -1,3 +1,4 @@
+use epistat_core::FitPolicy;
 use epistat_linalg::{Mat, MatRef};
 use epistat_optim::bfgs::Bfgs;
 use std::collections::HashMap;
@@ -111,10 +112,11 @@ impl MultinomialPropensityEstimator for MultinomialSoftmaxPS {
             self.cfg.min_weight,
         );
         let initial = vec![0.0; problem.x.ncols() * class_count];
-        let solver = Bfgs {
-            max_iterations: usize::try_from(self.cfg.max_iter.max(25)).unwrap_or(usize::MAX),
-            ..Bfgs::default()
-        };
+        // The softmax score uses the iterate the search reached, converged or
+        // not.
+        let solver = Bfgs::new()
+            .max_iterations(usize::try_from(self.cfg.max_iter.max(25)).unwrap_or(usize::MAX))
+            .policy(FitPolicy::strict().accept_non_convergence());
         let best = solver
             .minimize(&initial, |params| problem.evaluate(params), None)
             .map_err(|err| InternalDidError::Estimation(err.to_string()))?

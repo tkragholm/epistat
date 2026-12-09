@@ -89,7 +89,7 @@ pub mod nuisance;
 
 pub use data::{Design, TwoPeriodData, TwoPeriodDataBuilder};
 
-use epistat_core::{Bootstrap, Estimate, InputError, Level, check};
+use epistat_core::{Bootstrap, Estimate, FitPolicy, InputError, Level, check};
 use epistat_inference::{ClusterRule, Clusters, Influence, InfluenceScale, Keys};
 
 use crate::error::Error;
@@ -148,19 +148,21 @@ pub struct NuisanceOptions {
     /// default, the estimator is `DRDID::drdid_rc1`. The other estimators
     /// ignore it.
     pub legacy_repeated_cross_section: bool,
-    #[doc(hidden)]
-    pub _extensible: epistat_core::Extensible,
+    /// What the propensity fits accept. Strict, the default, refuses a
+    /// design that separates the arms and a fit that has not converged, and
+    /// a cell of ATT(g,t) that meets either fails with its reason.
+    pub policy: FitPolicy,
 }
 
 impl Default for NuisanceOptions {
     fn default() -> Self {
         Self {
-            _extensible: epistat_core::Extensible::NEW,
             propensity_clip: 1e-6,
             ridge: 1e-8,
             max_iterations: 200,
             tolerance: 1e-8,
             legacy_repeated_cross_section: false,
+            policy: FitPolicy::strict(),
         }
     }
 }
@@ -198,6 +200,7 @@ impl NuisanceOptions {
             bootstrap_reps: replicates,
             bootstrap_seed: seed,
             legacy_repeated_cross_section: self.legacy_repeated_cross_section,
+            nuisance: self.policy,
         }
     }
 }
@@ -230,8 +233,6 @@ pub struct TwoPeriodOptions {
     /// `replicate_seed(seed, r)`. `None`, the default, gives the normal
     /// interval. Not with clusters, and not used by the improved estimators.
     pub bootstrap: Option<Bootstrap>,
-    #[doc(hidden)]
-    pub _extensible: epistat_core::Extensible,
 }
 
 /// A two-period ATT.
@@ -520,6 +521,7 @@ impl From<DrDidError> for Error {
             .into(),
             DrDidError::InvalidConfig(_) => Self::NotFinite,
             DrDidError::PropensityFit => Self::PropensityFit { fold: None },
+            DrDidError::Separation => Self::Separation,
             DrDidError::SingularSystem => Self::Singular,
         }
     }

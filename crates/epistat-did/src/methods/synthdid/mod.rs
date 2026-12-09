@@ -183,7 +183,8 @@ mod panel;
 mod staggered;
 mod variance;
 
-use epistat_core::{Bootstrap, Estimate, InputError, Level, Scale};
+use epistat_core::{Acceptances, Diagnostics, FitPolicy};
+use epistat_core::{Bootstrap, Estimate, InputError, Level, Seed};
 use epistat_inference::{ClusterRule, Influence, InfluenceScale, Keys};
 
 use crate::error::Error;
@@ -283,15 +284,12 @@ pub struct SynthDidOptions {
     pub variance: SynthVariance,
     /// The level of the normal intervals; by default 95%.
     pub level: Level,
-    #[doc(hidden)]
-    pub _extensible: epistat_core::Extensible,
 }
 
 impl Default for SynthDidOptions {
     /// `synthdid_estimate` with its defaults.
     fn default() -> Self {
         Self {
-            _extensible: epistat_core::Extensible::NEW,
             noise_level: None,
             eta_omega: None,
             eta_lambda: 1e-6,
@@ -429,6 +427,10 @@ pub struct SynthDid {
     pub fit: SynthFit,
     /// The replicates of the standard error, `None` without a variance.
     pub variance: Option<SynthReplicates>,
+    /// The level of the intervals.
+    pub(crate) level: Level,
+    /// How the fit was reached.
+    pub(crate) diagnostics: Diagnostics,
 }
 
 /// The method of a standard error as the variance routines take it.
@@ -442,7 +444,7 @@ pub(crate) enum Method<'a> {
 /// The draws of a placebo or a bootstrap as the variance routines take them.
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum Draws<'a> {
-    Seeded { replications: usize, seed: u64 },
+    Seeded { replications: usize, seed: Seed },
     Given(&'a [Vec<usize>]),
 }
 
@@ -453,7 +455,7 @@ impl SynthVariance {
         let draws = |d: &'a SynthDraws| match d {
             SynthDraws::Seeded(b) => Draws::Seeded {
                 replications: b.replicates,
-                seed: b.seed.value(),
+                seed: b.seed,
             },
             SynthDraws::Given(given) => Draws::Given(given),
         };
@@ -501,7 +503,7 @@ impl Variance {
 
 /// `value` with the standard error `se` and its normal interval at `level`.
 fn with_se(value: f64, se: Option<f64>, level: Level) -> Estimate {
-    epistat_stats::wald(value, se, level, Scale::Identity)
+    epistat_stats::wald(value, se, level)
 }
 
 fn domain(what: &'static str, value: f64, domain: &'static str) -> Error {
@@ -658,6 +660,19 @@ pub fn estimate(panel: &StaggeredPanel<'_>, options: &SynthDidOptions) -> Result
     let se = variance.as_ref().and_then(|v| v.se);
     let curve_se = |s: usize| variance.as_ref().and_then(|v| v.curve_se[s]);
     Ok(SynthDid {
+        level,
+        diagnostics: Diagnostics::new(
+            Acceptances::none().with_policy(FitPolicy::strict().accept_non_convergence()),
+        )
+        .with_convergence(
+            fitted.converged,
+            fitted
+                .trace
+                .lambda
+                .len()
+                .max(fitted.trace.omega.len())
+                .max(fitted.trace.joint.len()),
+        ),
         estimate: with_se(fitted.estimate, se, level),
         effect_curve: fitted
             .curve

@@ -40,8 +40,9 @@
 
 use std::collections::HashMap;
 
-use epistat_core::CaseWeights;
-use epistat_glm::{Error as GlmError, Family, Glm, GlmData, Link};
+use epistat_core::{CaseWeights, Classify, Concept, FitPolicy, Separation};
+use epistat_glm::engine::GlmData;
+use epistat_glm::{Error as GlmError, Glm, Link};
 use epistat_linalg::{Attempt, solve};
 use epistat_linalg::{Mat, MatRef};
 use epistat_stats::sum::{compensated, lanes};
@@ -64,45 +65,60 @@ pub struct LogitFit {
 /// weights, as R's `glm(family = binomial)` does it with its `epsilon` set to
 /// `tolerance` and `maxit` to `max_iterations`.
 ///
+/// `separation` says whether a design that separates the arms is fitted, as
+/// R does, or refused; the check runs before the fit only when it is
+/// refused. Convergence is judged here, by the rule of the
+/// [module documentation](self#convergence), so glm's own flag is read and
+/// not refused.
+///
 /// # Errors
-/// Returns the [`GlmError`] of the weights, of the data or of the fit.
+/// Returns the [`GlmError`] of the weights, of the data or of the fit, and
+/// [`GlmError::Refused`] with [`Concept::Separation`] for a separated design
+/// that `separation` refuses.
 pub fn fit_logit(
     design: MatRef<'_, f64>,
     treated: &[f64],
     weights: Option<&[f64]>,
     tolerance: f64,
     max_iterations: usize,
+    separation: Separation,
 ) -> Result<LogitFit, GlmError> {
-    let model = Glm {
-        tolerance,
-        max_iterations,
-        ..Glm::new(Family::Binomial, Link::Logit)
-    };
+    let model = Glm::binomial(Link::Logit)
+        .tolerance(tolerance)
+        .max_iterations(max_iterations)
+        .policy(
+            FitPolicy::strict()
+                .accept_non_convergence()
+                .separation(separation),
+        );
     let builder = GlmData::builder(design, treated);
     let builder = match weights {
         Some(weights) => builder.case_weights(CaseWeights::new(weights)?),
         None => builder,
     };
-    let fit = model.fit(&builder.build()?)?;
+    let fit = model.fit_data(&builder.build()?)?;
     let weight = |row: usize| weights.map_or(1.0, |weights| weights[row]);
-    let converged = fit.converged
+    let estimates = fit.estimates();
+    let fitted = fit.fitted();
+    let converged = fit.converged()
         && score_allows_maximum(
             design,
             weight,
-            |row| weight(row) * (treated[row] - fit.fitted[row]),
-            |col| fit.coefficients[col].is_some(),
-            fit.deviance,
+            |row| weight(row) * (treated[row] - fitted[row]),
+            |col| estimates[col].is_some(),
+            fit.deviance(),
             tolerance,
         );
     Ok(LogitFit {
-        coefficients: fit
-            .coefficients
-            .iter()
-            .map(|value| value.unwrap_or(0.0))
-            .collect(),
-        iterations: fit.iterations,
+        coefficients: estimates.iter().map(|value| value.unwrap_or(0.0)).collect(),
+        iterations: fit.iterations(),
         converged,
     })
+}
+
+/// Whether an error of [`fit_logit`] is the refusal of a separated design.
+pub fn is_separation(error: &GlmError) -> bool {
+    error.code() == Concept::Separation
 }
 
 /// Whether no column's score shows that the deviance can still fall by more
@@ -155,11 +171,30 @@ pub fn fit_logit_collapsed(
     treated: &[f64],
     tolerance: f64,
     max_iterations: usize,
+    separation: Separation,
 ) -> Result<LogitFit, GlmError> {
+    if !separation.accepts() {
+        let data = GlmData::builder(design, treated).build()?;
+        let check = epistat_glm::separation::check(&data)?;
+        if check.separated() {
+            return Err(GlmError::Separation {
+                columns: Vec::new(),
+            });
+        }
+    }
     let (grouped, counts, successes) = group_rows(design, treated);
     let (groups, p) = (grouped.nrows(), grouped.ncols());
     let shares: Vec<f64> = (0..groups).map(|g| successes[g] / counts[g]).collect();
-    let fallback = || fit_logit(design, treated, None, tolerance, max_iterations);
+    let fallback = || {
+        fit_logit(
+            design,
+            treated,
+            None,
+            tolerance,
+            max_iterations,
+            Separation::Accept,
+        )
+    };
 
     // The first step, from the starting means: W = 3/16 for every row and
     // z = +-(ln 3 + 4/3) by the response.
@@ -182,19 +217,22 @@ pub fn fit_logit_collapsed(
 
     let total: f64 = lanes::sum(&counts);
     let mut previous = total * 2.0 * (4.0_f64 / 3.0).ln();
-    let model = Glm {
-        max_iterations: 1,
-        ..Glm::new(Family::Binomial, Link::Logit)
-    };
+    // One IRLS step at a time; the loop judges convergence and the
+    // separation was checked above, so each step accepts both.
+    let model = Glm::binomial(Link::Logit).max_iterations(1_usize).policy(
+        FitPolicy::strict()
+            .accept_non_convergence()
+            .accept_separation(),
+    );
     for iteration in 1..=max_iterations {
         if iteration > 1 {
             let data = GlmData::builder(grouped.as_ref(), &shares)
                 .case_weights(CaseWeights::new(&counts)?)
                 .start(&beta)
                 .build()?;
-            let step = model.fit(&data)?;
+            let step = model.fit_data(&data)?;
             beta = step
-                .coefficients
+                .estimates()
                 .iter()
                 .map(|value| value.unwrap_or(0.0))
                 .collect();

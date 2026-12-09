@@ -84,6 +84,7 @@
 //! periods. J Econom 2021;225(2):200-30. R package `did` 2.5.1, functions
 //! `aggte`, `mboot`, `getSE` and `wif`.
 
+use epistat_core::{Acceptances, Diagnostics};
 use std::collections::{BTreeMap, BTreeSet};
 
 use epistat_core::{Bootstrap, Covariance, Estimate, EventStudy, InputError, Interval, Level};
@@ -231,8 +232,6 @@ pub struct AggteOptions {
         note = "use `inference: Inference::UniformBand(..)`; removed in 0.2.0"
     )]
     pub band: Band,
-    #[doc(hidden)]
-    pub _extensible: epistat_core::Extensible,
 }
 
 impl Default for AggteOptions {
@@ -242,7 +241,6 @@ impl Default for AggteOptions {
     )]
     fn default() -> Self {
         Self {
-            _extensible: epistat_core::Extensible::NEW,
             aggregation: AggteType::default(),
             weights: AggteWeights::default(),
             balance_e: None,
@@ -314,8 +312,6 @@ pub struct EventStudyOptions {
     pub max_e: Option<i64>,
     /// How the cells are weighted within an event time.
     pub weights: AggteWeights,
-    #[doc(hidden)]
-    pub _extensible: epistat_core::Extensible,
 }
 
 /// One point of a summary's path.
@@ -370,9 +366,11 @@ pub struct Aggte {
     pub uniform_band: bool,
     influence: Influence,
     clusters: Option<Vec<u32>>,
-    level: Level,
+    pub(crate) level: Level,
     anticipation: i64,
     base_period: BasePeriod,
+    /// How the fit was reached.
+    pub(crate) diagnostics: Diagnostics,
 }
 
 impl Aggte {
@@ -1170,6 +1168,7 @@ fn into_aggte(
         .with_values(values, n_columns, ClusterRule::NoSmallSample)
         .map_err(|_| Error::NotFinite)?;
     Ok(Aggte {
+        diagnostics: Diagnostics::new(Acceptances::none()),
         aggregation: options.aggregation,
         weights: options.weights,
         points,

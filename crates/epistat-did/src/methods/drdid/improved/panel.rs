@@ -86,11 +86,17 @@ pub fn estimate_drdid_improved_panel(
 
     let weights = normalize_weights_to_n(&sampling)
         .map_err(|_| DrDidError::InvalidConfig("sum of weights must be > 0".to_string()))?;
-    let scores: Vec<f64> = calibrated_propensity_scores(&design, p, &treated, &weights)?
-        .scores
-        .into_iter()
-        .map(|s| s.min(SCORE_CAP))
-        .collect();
+    let scores: Vec<f64> = calibrated_propensity_scores(
+        &design,
+        p,
+        &treated,
+        &weights,
+        config.nuisance.get_separation(),
+    )?
+    .scores
+    .into_iter()
+    .map(|s| s.min(SCORE_CAP))
+    .collect();
 
     let odds_weights: Vec<f64> = weights
         .iter()
