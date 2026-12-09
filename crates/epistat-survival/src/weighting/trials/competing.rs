@@ -78,7 +78,7 @@
 
 use epistat_core::{Covariance, InputError};
 use epistat_inference::Clusters;
-use epistat_inference::sandwich::SandwichAdjustment;
+use epistat_inference::sandwich::SandwichType;
 use epistat_linalg::{Attempt, Mat, inverse};
 
 use super::{Msm, MsmInput, Population, check_design, dense, fit_msm, quadratic_form};

@@ -36,7 +36,7 @@ pub fn anova(fits: &[&CoxModelFit]) -> Result<AnovaTable> {
             return Err(Error::fit(format!("fit {k} has no log likelihood")));
         }
         if !f.converged {
-            return Err(Error::NotConverged {
+            return Err(Error::IterationFailed {
                 iterations: f.iterations,
             });
         }

@@ -113,7 +113,7 @@ impl CoxCens {
             .with_start(None);
         let model = fit(&data, x.as_ref(), &options)?;
         if !model.converged {
-            return Err(Error::NotConverged {
+            return Err(Error::IterationFailed {
                 iterations: model.iterations,
             });
         }

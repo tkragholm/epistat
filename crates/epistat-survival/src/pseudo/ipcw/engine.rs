@@ -114,7 +114,7 @@ pub fn pseudo_ipcw(
         ));
     }
     if !model.converged {
-        return Err(Error::NotConverged {
+        return Err(Error::IterationFailed {
             iterations: model.iterations as usize,
         });
     }

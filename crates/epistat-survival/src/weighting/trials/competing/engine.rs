@@ -83,7 +83,7 @@ pub fn fit_msm_competing(input: &MsmInput<'_>, competing: &[bool]) -> Result<Msm
     let b_inv = invert(&b)?;
     // The person-clustered factor `G / (G - 1)` of the outcome model's `Cr1`
     // covariance, which the cross-covariance shares.
-    let factor = SandwichAdjustment::ClusterCount
+    let factor = SandwichType::ClusterCount
         .factor(n, p, Some(g))
         .ok_or_else(|| Error::no_information("outcome model: at least two persons are needed"))?;
     let am = product(&a_inv, &meat);

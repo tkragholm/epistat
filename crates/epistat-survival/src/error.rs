@@ -115,10 +115,10 @@ pub enum Error {
         /// What is not available.
         message: String,
     },
-    /// An iteration did not meet its criterion within
-    /// its limit.
-    #[error("no convergence in {iterations} iterations")]
-    NotConverged {
+    /// An inner iteration that the method needs did not meet its
+    /// criterion within its limit, and no fit holds a result to refuse.
+    #[error("an inner iteration did not converge in {iterations} iterations")]
+    IterationFailed {
         /// The iterations run.
         iterations: usize,
     },
@@ -331,9 +331,11 @@ impl Classify for Error {
             Self::Inconsistent(_) => Concept::NotConstant,
             Self::NoInformation(_) | Self::NotIdentified { .. } => Concept::Undefined,
             Self::Unsupported { .. } => Concept::UnsupportedOption,
-            Self::NotConverged { .. } => Concept::NotConverged,
-            Self::Aliased { .. } | Self::Singular => Concept::Singular,
-            Self::Undefined { .. } | Self::NotPositiveDefinite { .. } | Self::Internal(_) => {
+                        Self::Aliased { .. } | Self::Singular => Concept::Singular,
+            Self::Undefined { .. }
+            | Self::NotPositiveDefinite { .. }
+            | Self::IterationFailed { .. }
+            | Self::Internal(_) => {
                 Concept::Numerical
             }
             Self::Model { source, .. } | Self::Glm(source) => source.code(),
@@ -422,7 +424,7 @@ mod tests {
             Error::not_applicable("x"),
             Error::internal("x"),
             Error::unsupported("x", "x"),
-            Error::NotConverged { iterations: 1 },
+            Error::IterationFailed { iterations: 1 },
             Error::Aliased { column: 0 },
             Error::Singular,
             Error::undefined("x", "x"),

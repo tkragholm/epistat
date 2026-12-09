@@ -21,7 +21,7 @@ use super::*;
 /// An input error for the invalid input of [`crate::cox::fit`], for data with
 /// case weights, for `subject` of the wrong length or naming an unknown
 /// person, or `None` when the rows are not the persons, for rows of one
-/// person in several clusters, and for exact ties; [`crate::Error::NotConverged`]
+/// person in several clusters, and for exact ties; [`crate::Error::IterationFailed`]
 /// and [`crate::Error::Aliased`] for a fit that does not converge or has an
 /// aliased column, and the errors of a solve that fails.
 pub fn cox_fit(
