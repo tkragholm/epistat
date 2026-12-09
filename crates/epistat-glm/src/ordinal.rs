@@ -1,63 +1,83 @@
 //! Cumulative link models for an ordered outcome, with the proportional odds
 //! model as the main case, and the Brant test of proportional odds.
 //!
-//! The outcome `y` takes the categories `0, ..., K - 1` in order. With a
-//! distribution function `F` (the link), thresholds `ζ_0 < ... < ζ_{K-2}` and
-//! the linear predictor `η = x'β + offset`,
+//! The outcome $y$ takes the categories $0, \dots, K - 1$ in order. With a
+//! distribution function $F$ (the link), thresholds
+//! $\zeta_0 \lt \dots \lt \zeta_{K-2}$ and the linear predictor
+//! $\eta = x^\top \beta + o$, with $o$ the offset,
 //!
-//! ```text
-//! P(y <= k | x) = F(ζ_k - η),        k = 0, ..., K - 2
-//! P(y = k | x)  = F(ζ_k - η) - F(ζ_{k-1} - η),   ζ_{-1} = -∞, ζ_{K-1} = ∞
-//! ```
+//! $$
+//! \begin{aligned}
+//! \Pr(y \le k \mid x) &= F(\zeta_k - \eta), \qquad k = 0, \dots, K - 2, \cr
+//! \Pr(y = k \mid x) &= F(\zeta_k - \eta) - F(\zeta_{k-1} - \eta), \qquad
+//! \zeta_{-1} = -\infty, \enspace \zeta_{K-1} = \infty.
+//! \end{aligned}
+//! $$
 //!
-//! [`OrdinalLink::Logit`] is the proportional odds model, whose `exp(β)` is
-//! the odds ratio of a higher category and the same at every threshold \[1\].
-//! [`OrdinalLink::Probit`] has the normal, [`OrdinalLink::Cloglog`] the
-//! extreme-value distribution `F(z) = 1 - exp(-exp(z))` and
-//! [`OrdinalLink::LogLog`] `F(z) = exp(-exp(-z))`. The parametrisation is that
-//! of `MASS::polr` and `ordinal::clm`.
+//! [`OrdinalLink::Logit`] is the proportional odds model, whose
+//! $\exp(\beta)$ is the odds ratio of a higher category and the same at every
+//! threshold \[1\]: the estimand is $\beta$, the log of that odds ratio per
+//! unit of a covariate. [`OrdinalLink::Probit`] has the normal,
+//! [`OrdinalLink::Cloglog`] the extreme-value distribution
+//! $F(z) = 1 - \exp(-\exp(z))$ and [`OrdinalLink::LogLog`]
+//! $F(z) = \exp(-\exp(-z))$. The parametrisation is that of `MASS::polr` and
+//! `ordinal::clm`.
 //!
-//! Category-specific columns, a second matrix `W` given to
-//! [`OrdinalData`]'s builder, have a coefficient for each threshold, `η_k = x'β + w'τ_k`, the partial
-//! proportional odds model of Peterson and Harrell \[2\].
+//! Category-specific columns, a second matrix $W$ given to [`OrdinalData`]'s
+//! builder, with row $w$, have a coefficient for each threshold,
+//! $\eta_k = x^\top \beta + w^\top \tau_k + o$ in the place of $\eta$ at
+//! threshold $k$, the partial proportional odds model of Peterson and
+//! Harrell \[2\].
 //!
 //! # Algorithm
 //!
-//! The log-likelihood with case weights `w` is `l = Σ w ln P(y_i | x_i)`. For
-//! the logit, probit and extreme-value links the probability of an interval
-//! under a log-concave density is log-concave in its end points, so `l` is
-//! concave in `(ζ, β)` \[3\]. Writing `u = ζ_y - η_y` and `v = ζ_{y-1} -
-//! η_{y-1}` for the ends of the interval of the observed category and `f = F'`,
+//! The log-likelihood with case weights $w_i$ is
+//! $\ell = \sum_i w_i \log \Pr(y_i \mid x_i)$. For the logit, probit and
+//! extreme-value links the probability of an interval under a log-concave
+//! density is log-concave in its end points, so $\ell$ is concave in
+//! $(\zeta, \beta)$ \[3\]. Writing $u = \zeta_y - \eta_y$ and
+//! $v = \zeta_{y-1} - \eta_{y-1}$ for the ends of the interval of the
+//! observed category, $P = F(u) - F(v)$ and $f = F^{\prime}$, a row
+//! contributes
 //!
-//! ```text
-//! ∂l/∂u = f(u) / P          ∂l/∂v = -f(v) / P
-//! ∂²l/∂u²  = f'(u) / P - (f(u) / P)²
-//! ∂²l/∂v²  = -f'(v) / P - (f(v) / P)²
-//! ∂²l/∂u∂v = f(u) f(v) / P²
-//! ```
+//! $$
+//! \begin{aligned}
+//! \frac{\partial \ell}{\partial u} &= \frac{f(u)}{P}, &
+//! \frac{\partial \ell}{\partial v} &= -\frac{f(v)}{P}, \cr
+//! \frac{\partial^2 \ell}{\partial u^2} &= \frac{f^{\prime}(u)}{P} - \Big(\frac{f(u)}{P}\Big)^2, &
+//! \frac{\partial^2 \ell}{\partial v^2} &= -\frac{f^{\prime}(v)}{P} - \Big(\frac{f(v)}{P}\Big)^2, \cr
+//! \frac{\partial^2 \ell}{\partial u \thinspace \partial v} &= \frac{f(u) f(v)}{P^2}, &&
+//! \end{aligned}
+//! $$
 //!
-//! and `u` and `v` are linear in the parameters, so the score and Hessian are
-//! sums of these terms times outer products of sparse vectors. Newton's method
-//! starts from the thresholds that reproduce the marginal cumulative
-//! proportions, `ζ_k = F^{-1}(cumulative share up to k)`, and `β = 0`. A step
-//! that does not raise `l`, or that gives a non-positive probability to any
-//! observed category, which includes thresholds that are not increasing, is
-//! halved, at most 30 times. The fit has converged when the largest step is
-//! below `tolerance * (1 + largest |parameter|)`, or when no step raises `l`
-//! and the Newton step is below `sqrt(eps) * (1 + largest |parameter|)`. The
-//! partial model starts from the proportional odds fit with `τ = 0`.
+//! times its weight, and $u$ and $v$ are linear in the parameters, so the
+//! score and Hessian are sums of these terms times outer products of sparse
+//! vectors. Newton's method starts from the thresholds that reproduce the
+//! marginal cumulative proportions, $\zeta_k = F^{-1}(c_k)$ with $c_k$ the
+//! weighted share of the rows in categories up to $k$, and $\beta = 0$. A
+//! step that does not raise $\ell$, or that gives a non-positive probability
+//! to any observed category, which includes thresholds that are not
+//! increasing, is halved, at most 30 times. With $\theta$ all the parameters,
+//! the fit has converged when the largest step is at most
+//! $\text{tolerance} \cdot (1 + \max_j \lvert \theta_j \rvert)$, or when no
+//! step raises $\ell$ and the Newton step is at most
+//! $\sqrt{\epsilon} (1 + \max_j \lvert \theta_j \rvert)$, with $\epsilon$ the
+//! machine epsilon. The partial model starts from the proportional odds fit
+//! with $\tau = 0$.
 //!
-//! `P` is the difference of two distribution values, computed where it
-//! cannot cancel: for the symmetric logit and probit as `F(-v) - F(-u)` when
-//! `v >= 0`, and for the extreme-value links as `exp(-e^v) (-expm1(e^v -
-//! e^u))` and its mirror image.
+//! $P$ is the difference of two distribution values, computed where it
+//! cannot cancel: for the symmetric logit and probit as $F(-v) - F(-u)$ when
+//! $v \ge 0$, and for the extreme-value links as
+//! $\exp(-e^v) \thinspace (1 - \exp(e^v - e^u))$, with $1 - e^x$ formed by
+//! `expm1`, and its mirror image.
 //!
-//! The covariance is the inverse information at the maximum, thresholds
-//! first, then the coefficients, then the category-specific coefficients
-//! threshold by threshold. With `cluster` given, the robust covariance
-//! `I^{-1} (Σ_g s_g s_g') I^{-1}` is formed from the score `s_g` summed over
-//! the rows of cluster `g`, without a small-sample factor. The scores of all
-//! rows are held in memory for it, `n (K - 1 + p)` values.
+//! The covariance is the inverse information at the maximum,
+//! $I(\hat\theta)^{-1}$, thresholds first, then the coefficients, then the
+//! category-specific coefficients threshold by threshold. With `cluster`
+//! given, the robust covariance
+//! $I^{-1} \big(\sum_g s_g s_g^\top\big) I^{-1}$ is formed from the score
+//! $s_g$ summed over the rows of cluster $g$, without a small-sample factor.
+//! The scores of all rows are held in memory for it, $n (K - 1 + p)$ values.
 //!
 //! # Edge cases
 //!
@@ -80,25 +100,29 @@
 //!
 //! # Brant test
 //!
-//! [`Brant`] fits the `K - 1` binary logistic models of `y > k` and tests that
-//! each covariate has the same coefficient in all of them \[4\]. The
-//! covariance of the stacked estimates `b_k` uses the model-based moments,
-//! for `j <= k` with `π_k = P(y > k)` from the binary fit of `k`
+//! [`Brant`] fits the $K - 1$ binary logistic models of $y \gt k$ and tests
+//! that each covariate has the same coefficient in all of them \[4\]. The
+//! covariance of the stacked estimates $b_k$ uses the model-based moments,
+//! for $j \le k$ with $\pi_k = \Pr(y \gt k)$ from the binary fit of $k$ and
+//! $X$ the design with a column of ones,
 //!
-//! ```text
-//! Cov(b_j, b_k) = (X'W_j X)^-1 (X' W_jk X) (X'W_k X)^-1
-//! W_j = diag(w π_j (1 - π_j))        W_jk = diag(w π_k (1 - π_j))
-//! ```
+//! $$
+//! \begin{aligned}
+//! \operatorname{Cov}(b_j, b_k) &= (X^\top W_j X)^{-1} (X^\top W_{jk} X) (X^\top W_k X)^{-1}, \cr
+//! W_j &= \operatorname{diag}\big(w \pi_j (1 - \pi_j)\big), \qquad
+//! W_{jk} = \operatorname{diag}\big(w \pi_k (1 - \pi_j)\big),
+//! \end{aligned}
+//! $$
 //!
-//! and the Wald statistic of the `K - 2` differences `b_k - b_{k+1}` of a
-//! covariate has `K - 2` degrees of freedom, that of all covariates together
-//! `p (K - 2)`. It is defined for the logit link only.
+//! and the Wald statistic of the $K - 2$ differences $b_k - b_{k+1}$ of a
+//! covariate has $K - 2$ degrees of freedom, that of all covariates together
+//! $p (K - 2)$. It is defined for the logit link only.
 //!
 //! # Determinism and cost
 //!
 //! Sums run over fixed blocks of rows added in block order, so results do not
 //! depend on the number of threads. A Newton iteration costs
-//! `O(n (K + p)²)` for the proportional odds model.
+//! $O(n (K + p)^2)$ for the proportional odds model.
 //!
 //! The fit is checked against `ordinal::clm` 2026.7.26 (Newton with analytic
 //! derivatives), `MASS::polr` 7.3.66, `rms::orm` 8.2.1 and `VGAM::vglm` 1.1.14,
@@ -140,7 +164,7 @@ settle!(OrdinalFit);
 /// Rows per block of the sums.
 const ROWS: usize = 1024;
 
-/// The distribution function `F` of the cumulative link model.
+/// The distribution function $F$ of the cumulative link model.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
@@ -150,9 +174,9 @@ pub enum OrdinalLink {
     Logit,
     /// The standard normal distribution.
     Probit,
-    /// `F(z) = 1 - exp(-exp(z))`.
+    /// $F(z) = 1 - \exp(-\exp(z))$.
     Cloglog,
-    /// `F(z) = exp(-exp(-z))`.
+    /// $F(z) = \exp(-\exp(-z))$.
     #[cfg_attr(feature = "serde", serde(rename = "loglog"))]
     LogLog,
 }
@@ -167,7 +191,7 @@ impl OrdinalLink {
         }
     }
 
-    /// The density `f = F'`, 0 at infinite arguments.
+    /// The density $f = F^{\prime}$, 0 at infinite arguments.
     fn density(self, z: f64) -> f64 {
         if z.is_infinite() {
             return 0.0;
@@ -183,7 +207,7 @@ impl OrdinalLink {
         }
     }
 
-    /// `f'`, 0 at infinite arguments.
+    /// $f^{\prime}$, 0 at infinite arguments.
     fn density_derivative(self, z: f64) -> f64 {
         if z.is_infinite() {
             return 0.0;
@@ -206,7 +230,7 @@ impl OrdinalLink {
         }
     }
 
-    /// `F(u) - F(v)`, without cancellation in the tails.
+    /// $F(u) - F(v)$, without cancellation in the tails.
     fn interval(self, v: f64, u: f64) -> f64 {
         match self {
             Self::Logit | Self::Probit => {
@@ -304,13 +328,13 @@ impl OrdinalFit {
         self.link
     }
 
-    /// The number of categories `K`.
+    /// The number of categories $K$.
     #[must_use]
     pub const fn classes(&self) -> usize {
         self.classes
     }
 
-    /// The `K - 1` thresholds.
+    /// The $K - 1$ thresholds.
     #[must_use]
     pub fn thresholds(&self) -> &[f64] {
         &self.thresholds
@@ -322,7 +346,7 @@ impl OrdinalFit {
         &self.coefficients
     }
 
-    /// The category-specific coefficients `τ`, row-major `(K - 1)` by the
+    /// The category-specific coefficients $\tau$, row-major $K - 1$ by the
     /// number of columns of `W`, empty for the proportional odds model.
     #[must_use]
     pub fn nominal(&self) -> &[f64] {
@@ -330,7 +354,7 @@ impl OrdinalFit {
     }
 
     /// The covariance of the parameters, with the thresholds first, then the
-    /// coefficients and then `τ`, `None` in the rows and columns of an aliased
+    /// coefficients and then $\tau$, `None` in the rows and columns of an aliased
     /// coefficient.
     #[must_use]
     pub const fn covariance(&self) -> &Covariance {
@@ -490,10 +514,11 @@ struct Row {
     class: usize,
     has_upper: bool,
     has_lower: bool,
-    /// `w ∂l/∂u`, `w ∂l/∂v`.
+    /// $w \thinspace \partial \ell / \partial u$ and $w \thinspace \partial \ell / \partial v$.
     gu: f64,
     gv: f64,
-    /// `w ∂²l/∂u²`, `w ∂²l/∂v²`, `w ∂²l/∂u∂v`.
+    /// $w \thinspace \partial^2 \ell / \partial u^2$, $w \thinspace \partial^2 \ell / \partial v^2$ and
+    /// $w \thinspace \partial^2 \ell / \partial u \thinspace \partial v$.
     a: f64,
     b: f64,
     m: f64,
@@ -1236,7 +1261,7 @@ fn count_violations(spec: &Spec<'_>, theta: &[f64]) -> usize {
 epistat_core::spec! {
     /// The Brant test of the proportional odds assumption of an ordinal
     /// logistic model, as `brant::brant` of a `MASS::polr` fit: one binary
-    /// logistic model of `y > k` for each threshold `k`, and the Wald test
+    /// logistic model of $y \gt k$ for each threshold $k$, and the Wald test
     /// that each covariate has the same slope in all of them.
     #[derive(Clone, Debug, PartialEq)]
     pub struct Brant {
@@ -1306,21 +1331,21 @@ impl BrantTest {
         &self.names
     }
 
-    /// The slopes of the binary logistic models of `y > k`, row-major
-    /// `(K - 1)` by `p`.
+    /// The slopes of the binary logistic models of $y \gt k$, row-major
+    /// $K - 1$ by $p$.
     #[must_use]
     pub fn estimates(&self) -> &[f64] {
         &self.coefficients
     }
 
     /// The Wald test that every covariate has the same slope in all models,
-    /// with `p (K - 2)` degrees of freedom.
+    /// with $p (K - 2)$ degrees of freedom.
     #[must_use]
     pub const fn omnibus(&self) -> &Test {
         &self.omnibus
     }
 
-    /// The Wald test of each covariate, with `K - 2` degrees of freedom.
+    /// The Wald test of each covariate, with $K - 2$ degrees of freedom.
     #[must_use]
     pub fn per_covariate(&self) -> &[Test] {
         &self.per_covariate
