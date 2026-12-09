@@ -1,10 +1,18 @@
 //! The lower Cholesky factor of a symmetric matrix on a row-major slice.
 //!
-//! The factor `L` with `A = L L^T` is built row by row. Entry `(i, j)` for
-//! `j <= i` is `(a_ij - sum_{k<j} l_ik l_jk) / l_jj`, the sum taken in column
-//! order with no fused multiply-add, and the diagonal entry is the square
-//! root of the same difference. What counts as a usable pivot is the caller's
-//! choice, see [`Pivot`].
+//! The factor $L$ with $A = L L^\top$ is built row by row, with rows and
+//! columns counted from 0. Entry $(i, j)$ for $j \lt i$ and the diagonal
+//! entry are
+//!
+//! $$
+//! l_{ij} = \frac{1}{l_{jj}} \Bigl( a_{ij} - \sum_{k=0}^{j-1} l_{ik} l_{jk} \Bigr),
+//! \qquad
+//! l_{jj} = \sqrt{a_{jj} - \sum_{k=0}^{j-1} l_{jk}^2},
+//! $$
+//!
+//! each sum taken in increasing $k$ with no fused multiply-add. The
+//! difference under the square root is the pivot. What counts as a usable
+//! pivot is the caller's choice, see [`Pivot`].
 //!
 //! [`cholesky_lower`] computes each entry in turn into a new matrix.
 //! [`cholesky_lower_in_place`] computes the same entries, with the same bits,
@@ -19,12 +27,12 @@
 //! 1. the diagonal tile is factorised entry by entry as above;
 //! 2. each row below it gets its entries in the tile's columns by forward
 //!    substitution against the diagonal tile;
-//! 3. every entry `(i, j)` of the lower triangle to the right of those
-//!    columns has the products `l_ik l_jk` over the tile's columns
-//!    subtracted from it, one at a time in increasing `k`.
+//! 3. every entry $(i, j)$ of the lower triangle to the right of those
+//!    columns has the products $l_{ik} l_{jk}$ over the tile's columns
+//!    subtracted from it, one at a time in increasing $k$.
 //!
-//! Over all tiles, entry `(i, j)` thus has `l_i0 l_j0`, `l_i1 l_j1`, ...
-//! subtracted from `a_ij` in increasing `k`, the sequence of operations of
+//! Over all tiles, entry $(i, j)$ thus has $l_{i0} l_{j0}$, $l_{i1} l_{j1}$,
+//! and so on subtracted from $a_{ij}$ in increasing $k$, the sequence of operations of
 //! [`cholesky_lower`], so the two factors are equal bit for bit. Steps 2 and
 //! 3 are the kernels of `epistat_simd::tiles`, compiled for each instruction
 //! set and run with the best one the CPU has: step 2 solves four rows at
@@ -271,8 +279,10 @@ mod tests {
         assert!(cholesky_lower_in_place(&mut [1.0, 2.0, 3.0], 2, Pivot::Strict).is_none());
     }
 
-    /// A symmetric matrix `U U' / rank + diag(shift)` of side `n` with
-    /// pseudo-random `U`, so that its entries are not exact in binary.
+    /// A symmetric matrix $U U^\top / r + D$ of side $n$ with pseudo-random
+    /// $U$ of $r$ = `rank` columns and diagonal
+    /// $d_{ii} = s \thinspace (1 + (i \bmod 7) / 7)$, $s$ = `shift`, so that
+    /// its entries are not exact in binary.
     fn low_rank_plus_diagonal(n: usize, rank: usize, shift: f64) -> Vec<f64> {
         let mut state = 0x2545_f491_4f6c_dd1d_u64;
         let u: Vec<f64> = (0..n * rank)
