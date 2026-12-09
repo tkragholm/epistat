@@ -259,7 +259,6 @@ pub(crate) fn mean_of_row_values<const K: usize>(
     }
 }
 
-/// The linear predictor $X \beta$ of `x` and `beta`, computed as in [`matvec_into`].
 #[must_use]
 /// `values` as an $n \times 1$ matrix.
 pub(crate) fn column_mat(values: &[f64]) -> Mat<f64> {
@@ -291,6 +290,7 @@ pub(crate) fn inverse_logit_in_place(values: &mut [f64]) {
     }
 }
 
+/// The linear predictor $X \beta$ of `x` and `beta`, computed as in [`matvec_into`].
 pub(crate) fn linear_predictor(x: MatRef<'_, f64>, beta: &Mat<f64>) -> Mat<f64> {
     let mut eta = Mat::<f64>::zeros(x.nrows(), 1);
     matvec_into(&mut eta, x, beta);
