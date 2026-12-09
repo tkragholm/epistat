@@ -16,10 +16,10 @@
 //!   $18 \times 365.25$ falls on. In R the age scale is fractional years that
 //!   advance at unit speed, and a birthday is $\text{birth} + 18$ years.
 //!
-//! `epistat-survival` has a Lexis splitter on `f64` scales that advance at
-//! unit speed (`split_lexis`), which suits scales that are not dates. The two are used side by side: this module produces
-//! pieces on dates and ages, and the survival one splits scales of any
-//! other kind.
+//! `epistat-survival` splits follow-up on `f64` scales that advance at unit
+//! speed (its `lexis` module and `SplitTimes`), which suits scales that are
+//! not dates. The two are used side by side: this module produces pieces on
+//! dates and ages, and the survival one splits scales of any other kind.
 //!
 //! # Algorithm
 //!
