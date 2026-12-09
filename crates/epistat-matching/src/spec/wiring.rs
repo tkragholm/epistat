@@ -188,8 +188,8 @@ impl Default for CardinalitySpec {
             tols: vec![0.05],
             std_tols: vec![true],
             mahvars: Vec::new(),
-            time: limits.time.map(|time| time.as_secs_f64()),
-            nodes: limits.nodes,
+            time: limits.time_limit.map(|time| time.as_secs_f64()),
+            nodes: limits.node_limit,
             solver: limits.solver,
             sampling_weights: None,
         }
@@ -677,7 +677,7 @@ pub(super) fn run_cardinality<R: MatchingRecord + CovariateRecord>(
     request.sampling_weights = sampling.as_deref();
     request.pair_on = &pair_on;
     request.limits = CardinalityLimits {
-        time: options
+        time_limit: options
             .time
             .map(Duration::try_from_secs_f64)
             .transpose()
@@ -687,7 +687,7 @@ pub(super) fn run_cardinality<R: MatchingRecord + CovariateRecord>(
                     "the time limit is not a number of seconds that a duration can hold",
                 )
             })?,
-        nodes: options.nodes,
+        node_limit: options.nodes,
         solver: options.solver,
     };
     let outcome = match_cardinality(&request)?;

@@ -170,9 +170,9 @@ pub struct CardinalityRequest<'a> {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct CardinalityLimits {
     /// The most time for one stratum. `None` is no limit.
-    pub time: Option<Duration>,
+    pub time_limit: Option<Duration>,
     /// The most relaxations for one stratum. `None` is no limit.
-    pub nodes: Option<u64>,
+    pub node_limit: Option<u64>,
     /// What a search stopped by a limit before it proved its subset optimal
     /// gives: an error with the subset inside by default, the best subset
     /// found with [`Solver::AcceptLimitReached`].
@@ -182,8 +182,8 @@ pub struct CardinalityLimits {
 impl Default for CardinalityLimits {
     fn default() -> Self {
         Self {
-            time: Some(Duration::from_secs(120)),
-            nodes: None,
+            time_limit: Some(Duration::from_secs(120)),
+            node_limit: None,
             solver: Solver::Error,
         }
     }
@@ -542,10 +542,10 @@ fn solve_stratum(
         integer: &integer,
     };
     let mut search = BranchAndBound::new().solver(limits.solver);
-    if let Some(nodes) = limits.nodes {
+    if let Some(nodes) = limits.node_limit {
         search = search.node_limit(nodes);
     }
-    if let Some(time) = limits.time {
+    if let Some(time) = limits.time_limit {
         search = search.time_limit(time);
     }
     let solution = search.solve(&program).map_err(|e| match e {

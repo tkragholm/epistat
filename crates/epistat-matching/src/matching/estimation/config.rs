@@ -62,7 +62,7 @@ pub enum PropensityLink {
 #[derive(Debug, Clone, Copy)]
 pub struct LogisticRegressionConfig {
     /// Maximum IRLS iterations.
-    pub max_iter: usize,
+    pub max_iterations: usize,
     /// Convergence tolerance on the relative change of the deviance, R's
     /// `epsilon`.
     pub tolerance: f64,
@@ -73,7 +73,7 @@ pub struct LogisticRegressionConfig {
 impl Default for LogisticRegressionConfig {
     fn default() -> Self {
         Self {
-            max_iter: 25,
+            max_iterations: 25,
             tolerance: 1e-8,
             link: PropensityLink::Logit,
         }
@@ -85,9 +85,9 @@ impl Default for LogisticRegressionConfig {
 /// The fit minimises the mean log-loss plus
 /// `lambda * (alpha * |b|_1 + (1 - alpha) / 2 * |b|_2^2)`, with the intercept
 /// unpenalised and the covariates used as given, not standardised. This is the
-/// objective of R's `glmnet(family = "binomial", standardize = FALSE)`, and the
+/// objective of R's `glmnet(family = "binomial", standardise = FALSE)`, and the
 /// coefficients agree with it to about 1e-7
-/// (`tests/effects/r_glmnet.rs`). `glmnet`'s default `standardize = TRUE`
+/// (`tests/effects/r_glmnet.rs`). `glmnet`'s default `standardise = TRUE`
 /// penalises the standardised coefficients and gives different estimates.
 ///
 /// The optimiser is IRLS with cyclic coordinate descent on the penalised
@@ -98,39 +98,39 @@ impl Default for LogisticRegressionConfig {
 /// scale. With a column standardised to unit weighted variance, the default
 /// 1e-20 corresponds to a coefficient change of about 1e-10. The defaults
 /// converge on correlated designs and on covariates of large scale. [`PropensityScoreEstimate::converged`](crate::PropensityScoreEstimate::converged)
-/// is `false` when `max_iter` IRLS steps are not enough.
+/// is `false` when `max_iterations` IRLS steps are not enough.
 #[derive(Debug, Clone, Copy)]
 pub struct ElasticNetLogisticConfig {
     /// Maximum IRLS steps.
-    pub max_iter: usize,
+    pub max_iterations: usize,
     /// Convergence tolerance on the largest variance-weighted squared coefficient change.
     pub tolerance: f64,
     /// Elastic-net penalty strength.
     pub lambda: f64,
     /// Elastic-net mixing parameter (0 = ridge, 1 = lasso).
-    pub alpha: f64,
+    pub mixing: f64,
     /// Numeric stability clipping for predicted probabilities.
     pub probability_clip: f64,
     /// Scale each penalised column to unit weighted standard deviation before
-    /// fitting, as `glmnet(standardize = TRUE)` does. The coefficients are
+    /// fitting, as `glmnet(standardise = TRUE)` does. The coefficients are
     /// returned on the scale of the covariates. The default is false, unlike
     /// that of [`ElasticNetCvConfig`] and of `glmnet`, so that the penalty
     /// sits on the scale of the covariates as given. The fit at a fixed
     /// `lambda` is compared with `glmnet` for false only (`tests/effects/r_glmnet.rs`);
     /// true is compared through the cross-validated fit
     /// (`tests/effects/r_cv_glmnet.rs`), which uses the same fitting code.
-    pub standardize: bool,
+    pub standardise: bool,
 }
 
 impl Default for ElasticNetLogisticConfig {
     fn default() -> Self {
         Self {
-            max_iter: 100,
+            max_iterations: 100,
             tolerance: 1e-20,
             lambda: 1e-2,
-            alpha: 0.5,
+            mixing: 0.5,
             probability_clip: 1e-8,
-            standardize: false,
+            standardise: false,
         }
     }
 }
@@ -152,7 +152,7 @@ pub enum LambdaRule {
 /// as MatchIt does for `distance = "lasso"`, `"ridge"` and `"elasticnet"`.
 ///
 /// The folds come from `epistat-rng` seeded with `seed`: the row indices are
-/// dealt to the `nfolds` folds in turn and shuffled, so the fold sizes differ
+/// dealt to the `folds` folds in turn and shuffled, so the fold sizes differ
 /// by at most one. R's `cv.glmnet` draws its folds the same way with R's
 /// generator, so the folds, and the chosen `lambda`, differ from R's unless
 /// R is given the same `foldid`. The `lambda` path is `glmnet`'s: `nlambda`
@@ -165,9 +165,9 @@ pub struct ElasticNetCvConfig {
     /// Seed of the random number stream that assigns the folds.
     pub seed: Seed,
     /// Elastic-net mixing parameter (0 = ridge, 1 = lasso).
-    pub alpha: f64,
+    pub mixing: f64,
     /// Number of folds, at least 3.
-    pub nfolds: usize,
+    pub folds: usize,
     /// Number of `lambda` values on the path.
     pub nlambda: usize,
     /// Smallest `lambda` as a fraction of the largest. `None` is `glmnet`'s
@@ -177,9 +177,9 @@ pub struct ElasticNetCvConfig {
     /// The rule that picks `lambda` from the cross-validation curve.
     pub rule: LambdaRule,
     /// Scale each penalised column to unit weighted standard deviation.
-    pub standardize: bool,
+    pub standardise: bool,
     /// Maximum IRLS steps per fit.
-    pub max_iter: usize,
+    pub max_iterations: usize,
     /// Convergence tolerance of each fit, as in [`ElasticNetLogisticConfig`].
     pub tolerance: f64,
     /// Numeric stability clipping for predicted probabilities.
@@ -196,13 +196,13 @@ impl ElasticNetCvConfig {
     pub const fn new(seed: Seed) -> Self {
         Self {
             seed,
-            alpha: 0.5,
-            nfolds: 10,
+            mixing: 0.5,
+            folds: 10,
             nlambda: 100,
             lambda_min_ratio: None,
             rule: LambdaRule::OneStandardError,
-            standardize: true,
-            max_iter: 100,
+            standardise: true,
+            max_iterations: 100,
             tolerance: 1e-20,
             probability_clip: 1e-8,
         }
@@ -233,7 +233,7 @@ pub enum CbpsMethod {
 /// objective, or of the balance conditions for the exact estimator, is at most
 /// `gradient_tolerance`, in the coordinates in which the columns of the design
 /// have unit mean square under the weights. The default is `eps^(2/3)`, about
-/// 3.7e-11, `eps = f64::EPSILON`. A solver that reaches `max_iter` steps first
+/// 3.7e-11, `eps = f64::EPSILON`. A solver that reaches `max_iterations` steps first
 /// is an error.
 #[derive(Debug, Clone, Copy)]
 pub struct CbpsConfig {
@@ -242,7 +242,7 @@ pub struct CbpsConfig {
     /// Over-identified or exact.
     pub method: CbpsMethod,
     /// Maximum BFGS iterations of each optimisation, CBPS's `iterations`.
-    pub max_iter: usize,
+    pub max_iterations: usize,
     /// Gradient norm at which an optimisation has converged.
     pub gradient_tolerance: f64,
 }
@@ -252,7 +252,7 @@ impl Default for CbpsConfig {
         Self {
             estimand: Estimand::Att,
             method: CbpsMethod::default(),
-            max_iter: 1000,
+            max_iterations: 1000,
             gradient_tolerance: f64::EPSILON.powf(2.0 / 3.0),
         }
     }

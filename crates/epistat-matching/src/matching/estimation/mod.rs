@@ -809,7 +809,7 @@ mod tests {
             &PropensityScoreConfig {
                 estimator: PropensityEstimator::ElasticNetLogit(ElasticNetLogisticConfig {
                     lambda: 0.5,
-                    alpha: 1.0,
+                    mixing: 1.0,
                     ..ElasticNetLogisticConfig::default()
                 }),
                 ..PropensityScoreConfig::default()
@@ -1249,7 +1249,7 @@ mod tests {
         let (anchors, candidates) = collinear_groups();
         let short = PropensityScoreConfig {
             logistic: LogisticRegressionConfig {
-                max_iter: 1,
+                max_iterations: 1,
                 ..LogisticRegressionConfig::default()
             },
             ..PropensityScoreConfig::default()
@@ -1265,7 +1265,7 @@ mod tests {
         let (anchors, candidates) = collinear_groups();
         for logistic in [
             LogisticRegressionConfig {
-                max_iter: 0,
+                max_iterations: 0,
                 ..LogisticRegressionConfig::default()
             },
             LogisticRegressionConfig {

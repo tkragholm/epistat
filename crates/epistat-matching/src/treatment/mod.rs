@@ -60,6 +60,7 @@
 mod run;
 
 use std::collections::BTreeMap;
+use std::time::Duration;
 
 use epistat_core::{Seed, Solver};
 use serde::{Deserialize, Serialize};
@@ -849,19 +850,19 @@ pub enum Tolerance {
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct SolverLimits {
-    /// Seconds per stratum, `time`. `None` for no limit. Default 120, as
-    /// `matchit()`.
-    pub time: Option<f64>,
+    /// The time per stratum, R's `time` in seconds. `None` for no limit.
+    /// Default 120 seconds, as `matchit()`.
+    pub time_limit: Option<Duration>,
     /// Relaxations solved per stratum. `None` for no limit, the default.
-    pub nodes: Option<u64>,
+    pub node_limit: Option<u64>,
 }
 
 impl Default for SolverLimits {
     fn default() -> Self {
         let spec = crate::spec::CardinalitySpec::default();
         Self {
-            time: spec.time,
-            nodes: spec.nodes,
+            time_limit: spec.time.and_then(|time| Duration::try_from_secs_f64(time).ok()),
+            node_limit: spec.nodes,
         }
     }
 }
@@ -1703,14 +1704,13 @@ impl Options {
                         ));
                     }
                 }
-                if cardinality.limits.time.is_some_and(|time| {
-                    !(time > 0.0 && std::time::Duration::try_from_secs_f64(time).is_ok())
-                }) || cardinality.limits.nodes == Some(0)
+                if cardinality.limits.time_limit == Some(Duration::ZERO)
+                    || cardinality.limits.node_limit == Some(0)
                 {
                     return Err(Error::option(
                         "cardinality",
-                        "the time limit must be a positive number of seconds and the node \
-                         limit 1 or more, or None for no limit",
+                        "the time limit must be positive and the node limit 1 or more, or \
+                         None for no limit",
                     ));
                 }
             }
@@ -2026,8 +2026,8 @@ impl Options {
                         .map(|tol| matches!(tol, Tolerance::Sd(_)))
                         .collect(),
                     mahvars: cardinality.mahvars.clone().unwrap_or_default(),
-                    time: cardinality.limits.time,
-                    nodes: cardinality.limits.nodes,
+                    time: cardinality.limits.time_limit.map(|time| time.as_secs_f64()),
+                    nodes: cardinality.limits.node_limit,
                     solver: cardinality.solver,
                     sampling_weights: None,
                 };

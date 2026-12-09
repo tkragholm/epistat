@@ -1474,8 +1474,8 @@ pub(crate) fn propensity_config(
             standardize,
         } => PropensityEstimator::ElasticNetLogit(ElasticNetLogisticConfig {
             lambda,
-            alpha,
-            standardize,
+            mixing: alpha,
+            standardise: standardize,
             ..ElasticNetLogisticConfig::default()
         }),
         EstimatorSpec::Cbps { over } => PropensityEstimator::Cbps(CbpsConfig {
@@ -1505,15 +1505,15 @@ pub(crate) fn propensity_config(
             rule,
             standardize,
         } => PropensityEstimator::ElasticNetCv(ElasticNetCvConfig {
-            alpha,
-            nfolds,
+            mixing: alpha,
+            folds: nfolds,
             nlambda,
             lambda_min_ratio,
             rule: match rule {
                 LambdaSpec::Min => LambdaRule::Min,
                 LambdaSpec::OneStandardError => LambdaRule::OneStandardError,
             },
-            standardize,
+            standardise: standardize,
             ..ElasticNetCvConfig::new(seed)
         }),
     };

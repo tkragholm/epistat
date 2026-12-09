@@ -29,7 +29,7 @@
 //! the defaults of `glmnet.control()`: `devmax`, `fdev` and `mnlam`.
 //!
 //! The folds. The rows are put in a random order from the seed and dealt to
-//! `nfolds` folds in turn, by `epistat_rng::Folds`. For each fold the model is
+//! `folds` folds in turn, by `epistat_rng::Folds`. For each fold the model is
 //! fitted on the other folds along a path of the fold's own, built as above from
 //! the training rows with the columns scaled by them. `cv.glmnet` does the same
 //! when it is not given a `lambda`, which is what MatchIt does. The fold's
@@ -46,7 +46,7 @@
 //!
 //! ```text
 //! cvm    = sum_k W_k d_k / sum_k W_k
-//! cvsd   = sqrt( sum_k W_k (d_k - cvm)^2 / sum_k W_k / (nfolds - 1) )
+//! cvsd   = sqrt( sum_k W_k (d_k - cvm)^2 / sum_k W_k / (folds - 1) )
 //! ```
 //!
 //! `lambda.min` is the largest `lambda` at which `cvm` equals its minimum.
@@ -140,7 +140,7 @@ impl CrossValidation {
     }
 }
 
-/// The fold of each of `n` rows, from 0 to `nfolds - 1`, from
+/// The fold of each of `n` rows, from 0 to `folds - 1`, from
 /// [`epistat_rng::Folds`]: the rows are put in a random order from
 /// `seed` and dealt to the folds in turn, so the fold sizes differ by at most
 /// one. The rows are those of the design matrix, the cases first and then the
@@ -150,8 +150,8 @@ impl CrossValidation {
 ///
 /// Returns [`Error::InvalidCrossValidation`] for fewer than 2 folds or more
 /// folds than rows.
-pub fn cross_validation_folds(n: usize, nfolds: usize, seed: Seed) -> Result<Vec<usize>, Error> {
-    Folds::new(nfolds, seed)
+pub fn cross_validation_folds(n: usize, folds: usize, seed: Seed) -> Result<Vec<usize>, Error> {
+    Folds::new(folds, seed)
         .assign(n)
         .map(|folds| folds.fold)
         .map_err(|_| Error::InvalidCrossValidation)
@@ -212,7 +212,7 @@ fn glmnet_path(
         ) / total;
         lambda_max = lambda_max.max(gradient.abs() / factor);
     }
-    lambda_max /= config.alpha.max(1e-3);
+    lambda_max /= config.mixing.max(1e-3);
     if !(lambda_max.is_finite() && lambda_max > 0.0) {
         return Err(Error::InvalidCrossValidation);
     }
@@ -294,17 +294,17 @@ pub(super) fn fit_elastic_net_cv(
         return Err(Error::LinearSystem);
     }
     let settings = NetSettings {
-        alpha: config.alpha,
+        mixing: config.mixing,
         tolerance: config.tolerance,
-        max_iter: config.max_iter,
+        max_iterations: config.max_iterations,
         probability_clip: config.probability_clip,
-        standardize: config.standardize,
+        standardise: config.standardise,
     };
     settings.validate()?;
     let penalty = penalty_factors(matrix);
-    if !(0.0..=1.0).contains(&config.alpha)
-        || config.nfolds < 3
-        || config.nfolds > n
+    if !(0.0..=1.0).contains(&config.mixing)
+        || config.folds < 3
+        || config.folds > n
         || config.nlambda < 2
         || config
             .lambda_min_ratio
@@ -321,9 +321,9 @@ pub(super) fn fit_elastic_net_cv(
         labels,
         weights,
         &penalty,
-        config.standardize,
+        config.standardise,
     );
-    let fold_ids = cross_validation_folds(n, config.nfolds, config.seed)?;
+    let fold_ids = cross_validation_folds(n, config.folds, config.seed)?;
 
     // The path of all rows and the path of each fold depend on nothing but
     // their own rows, so they are fitted at the same time. Each result is
@@ -347,7 +347,7 @@ pub(super) fn fit_elastic_net_cv(
             labels,
             weights,
             &penalty,
-            config.standardize,
+            config.standardise,
         );
         let path = glmnet_path(&problem, &penalty, &settings, config)?;
         let unscaled = path.scaled.iter().map(|b| problem.unscale(b)).collect();
@@ -362,7 +362,7 @@ pub(super) fn fit_elastic_net_cv(
     let (master, fold_paths) = rayon::join(
         || glmnet_path(&full, &penalty, &settings, config),
         || {
-            (0..config.nfolds)
+            (0..config.folds)
                 .into_par_iter()
                 .map(fit_fold)
                 .collect::<Vec<_>>()
@@ -411,7 +411,7 @@ pub(super) fn fit_elastic_net_cv(
                 .map(|(d, w)| w * (d - mean) * (d - mean)),
         ) / fold_total;
         deviance.push(mean);
-        deviance_se.push((spread / (config.nfolds as f64 - 1.0)).sqrt());
+        deviance_se.push((spread / (config.folds as f64 - 1.0)).sqrt());
     }
     if deviance.iter().any(|d| !d.is_finite()) {
         return Err(Error::InvalidCrossValidation);

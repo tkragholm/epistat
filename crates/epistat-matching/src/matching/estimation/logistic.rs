@@ -74,7 +74,7 @@ pub(super) fn fit_glm(
     if labels.len() != matrix.n_rows || weights.is_some_and(|w| w.len() != matrix.n_rows) {
         return Err(Error::LinearSystem);
     }
-    if config.max_iter == 0 || !(config.tolerance.is_finite() && config.tolerance > 0.0) {
+    if config.max_iterations == 0 || !(config.tolerance.is_finite() && config.tolerance > 0.0) {
         return Err(Error::InvalidModelControl);
     }
     let link = match config.link {
@@ -84,7 +84,7 @@ pub(super) fn fit_glm(
     };
     let model = Glm::new(Family::Binomial, link)
         .tolerance(config.tolerance)
-        .max_iterations(config.max_iter)
+        .max_iterations(config.max_iterations)
         .policy(ENGINE_POLICY);
     let design = MatRef::from_row_major_slice(&matrix.values, matrix.n_rows, matrix.n_cols);
     let fit = model
@@ -130,19 +130,19 @@ pub(super) fn any_fitted_at_boundary(probabilities: &[f64]) -> bool {
 /// The settings of one elastic-net fit that do not depend on `lambda`.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct NetSettings {
-    pub(super) alpha: f64,
+    pub(super) mixing: f64,
     pub(super) tolerance: f64,
-    pub(super) max_iter: usize,
+    pub(super) max_iterations: usize,
     pub(super) probability_clip: f64,
-    pub(super) standardize: bool,
+    pub(super) standardise: bool,
 }
 
 impl NetSettings {
     pub(super) fn validate(&self) -> Result<(), Error> {
-        if !(0.0..=1.0).contains(&self.alpha)
+        if !(0.0..=1.0).contains(&self.mixing)
             || !self.tolerance.is_finite()
             || !self.probability_clip.is_finite()
-            || self.max_iter == 0
+            || self.max_iterations == 0
             || self.tolerance <= 0.0
             || self.probability_clip <= 0.0
             || self.probability_clip >= 0.5
@@ -166,7 +166,7 @@ pub(super) fn penalty_factors(matrix: &CovariateMatrix) -> Vec<f64> {
 /// columns scaled to unit weighted standard deviation when asked.
 ///
 /// The scaling uses the weights normalised to sum to 1 and divisor 1, as
-/// `glmnet(standardize = TRUE)` does. A column with no weighted variation, and
+/// `glmnet(standardise = TRUE)` does. A column with no weighted variation, and
 /// every unpenalised column, keeps scale 1. The design is not centred: the
 /// unpenalised intercept column absorbs the means, so a fit on the scaled
 /// design gives the original coefficients by dividing by the scales.
@@ -188,13 +188,13 @@ impl NetProblem {
         labels: &[f64],
         weights: Option<&[f64]>,
         penalty: &[f64],
-        standardize: bool,
+        standardise: bool,
     ) -> Self {
         let n_cols = matrix.n_cols;
         let weight = |row: usize| weights.map_or(1.0, |w| w[row]);
         let total: f64 = rows.iter().map(|&row| weight(row)).sum();
         let mut scale = vec![1.0; n_cols];
-        if standardize && total > 0.0 {
+        if standardise && total > 0.0 {
             for col in 0..n_cols {
                 if penalty[col] <= 0.0 {
                     continue;
@@ -236,9 +236,9 @@ impl NetProblem {
         start: Option<&[f64]>,
     ) -> Result<epistat_glm::ElasticNetFit, Error> {
         let design = MatRef::from_row_major_slice(&self.values, self.n_rows, self.n_cols);
-        ElasticNet::new(Family::Binomial, lambda, settings.alpha)
+        ElasticNet::new(Family::Binomial, lambda, settings.mixing)
             .tolerance(settings.tolerance)
-            .max_iterations(settings.max_iter)
+            .max_iterations(settings.max_iterations)
             .probability_clip(settings.probability_clip)
             .penalty_factor(penalty.to_vec())
             .policy(ENGINE_POLICY)
@@ -258,8 +258,8 @@ impl NetProblem {
 /// The objective is the mean log-loss plus
 /// `lambda * (alpha * |b|_1 + (1 - alpha) / 2 * |b|_2^2)`, with the intercept
 /// unpenalised. The covariates are used as given, or scaled to unit weighted
-/// standard deviation first with `standardize`. It is the objective of R's
-/// `glmnet(family = "binomial")` with `standardize` set the same way. The
+/// standard deviation first with `standardise`. It is the objective of R's
+/// `glmnet(family = "binomial")` with `standardise` set the same way. The
 /// column named `intercept` has penalty factor 0 and every other column 1.
 /// `alpha` must lie in `[0, 1]` and `lambda` must be finite and not negative.
 /// `weights` are prior weights (1 when `None`).
@@ -267,7 +267,7 @@ impl NetProblem {
 /// The coordinate pass stops when `max_j v_j * (change in b_j)^2` is at most
 /// `tolerance`, the rule of `glmnet`'s `thresh`, and the outer loop stops on the
 /// same quantity measured over a whole IRLS step. `converged` is false when
-/// `max_iter` steps or the pass limit were reached first.
+/// `max_iterations` steps or the pass limit were reached first.
 ///
 /// Reference: Friedman, Hastie and Tibshirani (2010), Regularization paths for
 /// generalized linear models via coordinate descent, Journal of Statistical
@@ -282,11 +282,11 @@ pub(super) fn fit_elastic_net_logistic(
         return Err(Error::LinearSystem);
     }
     let settings = NetSettings {
-        alpha: config.alpha,
+        mixing: config.mixing,
         tolerance: config.tolerance,
-        max_iter: config.max_iter,
+        max_iterations: config.max_iterations,
         probability_clip: config.probability_clip,
-        standardize: config.standardize,
+        standardise: config.standardise,
     };
     settings.validate()?;
     if !config.lambda.is_finite() || config.lambda < 0.0 || matrix.n_rows == 0 {
@@ -300,7 +300,7 @@ pub(super) fn fit_elastic_net_logistic(
         labels,
         weights,
         &penalty,
-        settings.standardize,
+        settings.standardise,
     );
     let fit = problem.fit(&settings, config.lambda, &penalty, None)?;
     Ok(LogisticFit {

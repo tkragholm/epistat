@@ -73,7 +73,7 @@ pub(super) fn fit_cbps(
     let n = matrix.n_rows;
     if labels.len() != n
         || weights.is_some_and(|w| w.len() != n)
-        || config.max_iter == 0
+        || config.max_iterations == 0
         || !(config.gradient_tolerance.is_finite() && config.gradient_tolerance > 0.0)
     {
         return Err(Error::InvalidCbps);
@@ -115,7 +115,7 @@ pub(super) fn fit_cbps(
         .identification(identification)
         .start(TwoStepStart::Package)
         .tolerance(config.gradient_tolerance)
-        .max_iterations(config.max_iter)
+        .max_iterations(config.max_iterations)
         .fit_data(&CbpsInput {
             treatment: &treatment,
             design: design.as_ref(),
