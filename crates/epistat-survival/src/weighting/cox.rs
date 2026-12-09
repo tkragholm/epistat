@@ -3,40 +3,47 @@
 //!
 //! # Algorithm
 //!
+//! The estimand is the log hazard ratio $\beta$ of the marginal structural Cox
+//! model, the coefficients of a Cox model in the population reweighted by the
+//! estimated treatment weights, and the hazard ratio $\exp(\beta)$.
+//!
 //! [`fit`] gives every row the weight of its subject and fits the weighted Cox
-//! model with [`crate::cox::fit`]. The coefficients `beta` solve the weighted
-//! score equation `U(beta; w) = 0`. With `V` the inverse of the information,
-//! `r_k` the score residuals of the rows (they contain the case weight, see
+//! model with [`crate::cox::fit`]. The coefficients $\beta$ solve the weighted
+//! score equation $U(\beta; w) = 0$. With $V$ the inverse of the information,
+//! $r_k$ the score residuals of the rows (they contain the case weight, see
 //! [`crate::cox::score_residuals`]), and a unit being a subject or, with a
 //! cluster column, a cluster:
 //!
 //! - The variance that ignores the estimation of the weights is
-//!   `V (sum_u s_u s_u') V` with `s_u = sum of r_k over the rows of unit u`.
+//!   $V \bigl( \sum_u s_u s_u^\top \bigr) V$ with $s_u = \sum_{k \in u} r_k$, the sum of
+//!   the residuals over the rows of unit $u$.
 //!   With one row per subject this is `vcov(coxph(weights =, robust = TRUE))`.
 //! - The variance that accounts for it stacks the propensity score equations
-//!   under the Cox score. With `theta = (alpha, beta)`, `A` the derivative of
-//!   the stacked equations and `B` the sum over units of the outer products of
-//!   the stacked estimating functions `(psi_u, s_u)`, it is the `beta` block of
-//!   `A^-1 B A^-T`. `A` is block lower triangular, with `A_alpha` from the
-//!   propensity model, `-V^-1` for `beta`, and the block
+//!   under the Cox score. With $\theta = (\alpha, \beta)$, $A$ the derivative of
+//!   the stacked equations and $B$ the sum over units of the outer products of
+//!   the stacked estimating functions $(\psi_u, s_u)$, it is the $\beta$ block of
+//!   $A^{-1} B A^{-\top}$. $A$ is block lower triangular, with $A_\alpha$ from the
+//!   propensity model, $-V^{-1}$ for $\beta$, and the block
 //!
-//!   ```text
-//!   d U / d alpha = sum over rows k of (r_k / w_k) (d w_k / d alpha)
-//!   ```
+//!   $$
+//!   \frac{\partial U}{\partial \alpha} = \sum_k \frac{r_k}{w_k}
+//!   \frac{\partial w_k}{\partial \alpha}
+//!   $$
 //!
-//!   which is where the Cox equation depends on the weights. `r_k / w_k` is
-//!   the derivative of the score with respect to the weight of row `k`: the
+//!   over the rows $k$, which is where the Cox equation depends on the weights.
+//!   $r_k / w_k$ is
+//!   the derivative of the score with respect to the weight of row $k$: the
 //!   score is linear in the case weights through the sums over events, and
 //!   through the risk-set averages and the baseline hazard, whose dependence on
-//!   the weight of row `k` the residual contains.
+//!   the weight of row $k$ the residual contains.
 //!
 //! The ties are Breslow or Efron as in [`crate::cox::fit`]; the derivative of the
 //! score with respect to a weight is that of the likelihood the fit maximises.
 //!
 //! # Where it differs from `coxph_weightit`
 //!
-//! `WeightIt::coxph_weightit` (2.1.0) forms the block `d U / d alpha` as the
-//! Cox score residuals at unit weights times `d w / d alpha`, a shortcut that is
+//! `WeightIt::coxph_weightit` (2.1.0) forms the block $\partial U / \partial \alpha$ as the
+//! Cox score residuals at unit weights times $\partial w / \partial \alpha$, a shortcut that is
 //! exact for a model whose score of one subject depends on that subject's weight
 //! only, such as a generalised linear model. The Cox score of a subject depends
 //! on the weights of everyone in its risk sets, so with weights that vary
@@ -59,10 +66,10 @@
 //!
 //! # References
 //!
-//! Shu D, Young JG, Toh S, Wang R. Variance estimation in inverse probability
-//! weighted Cox models. Biometrics 2021;77(3):1101-12. Lin DY, Wei LJ. The
-//! robust inference for the Cox proportional hazards model. J Am Stat Assoc
-//! 1989;84:1074-8.
+//! 1. Shu D, Young JG, Toh S, Wang R. Variance estimation in inverse probability
+//!    weighted Cox models. Biometrics 2021;77(3):1101-12.
+//! 2. Lin DY, Wei LJ. The robust inference for the Cox proportional hazards
+//!    model. J Am Stat Assoc 1989;84:1074-8.
 
 use epistat_core::{Coefficients, Covariance, FitError};
 use epistat_inference::Clusters;
@@ -239,7 +246,7 @@ impl EstimatedCox {
     }
 
     /// The covariance of the coefficients that accounts for the estimation of
-    /// every model of the weights, `p` by `p`. This is the variance to report.
+    /// every model of the weights, $p \times p$. This is the variance to report.
     #[must_use]
     pub const fn covariance(&self) -> &Covariance {
         &self.covariance
