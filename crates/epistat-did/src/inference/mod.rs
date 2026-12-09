@@ -106,7 +106,7 @@ pub(crate) fn did_influence(
 
 /// The covariance of the estimates of `influence` as R's `did` forms it:
 /// [`Influence::variance_with`] under [`ClusterRule::NoSmallSample`], named
-/// here so the factor `G / (G - 1)` cannot enter from the influence
+/// here so the factor $G / (G - 1)$ cannot enter from the influence
 /// function's own rule. `None` with fewer than two clusters or units, or for
 /// an entry that is not finite.
 pub(crate) fn did_variance(

@@ -22,7 +22,7 @@
 //! $$
 //! \begin{aligned}
 //! \mathrm{ATT}(g,t) &= \mathbb{E}\bigl[ (w_g - w_C(X)) (Y_t - Y_b - m_C(X)) \bigr], \cr
-//! w_g &= \frac{G_g}{\mathbb{E}[G_g]}, \cr
+//! w_g &= \frac{G_g}{\mathbb{E} \lbrack G_g \rbrack}, \cr
 //! w_C(X) &= \frac{p(X) C / (1 - p(X))}{\mathbb{E}\bigl[ p(X) C / (1 - p(X)) \bigr]},
 //! \end{aligned}
 //! $$
