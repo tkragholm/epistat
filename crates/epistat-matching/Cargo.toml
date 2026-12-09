@@ -10,7 +10,7 @@ readme = "README.md"
 # repository, so they stay out as well, as does the timing example that reads
 # the output of one of those scripts.
 exclude = ["benches/", "tests/data/", "examples/cardinality_timing.rs"]
-version = "0.3.0"
+version = "0.5.0"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -39,16 +39,16 @@ bench-internals = []
 test-utils = []
 
 [dependencies]
-epistat-core = { path = "../epistat-core", version = "0.1.0", features = ["serde"] }
-epistat-causal = { path = "../epistat-causal", version = "0.1.0", default-features = false }
-epistat-epi = { path = "../epistat-epi", version = "0.1.0" }
-epistat-glm = { path = "../epistat-glm", version = "0.3.0", default-features = false }
-epistat-inference = { path = "../epistat-inference", version = "0.4.0", default-features = false }
-epistat-linalg = { path = "../epistat-linalg", version = "0.4.0", default-features = false }
-epistat-optim = { path = "../epistat-optim", version = "0.2.0", features = ["rayon"] }
-epistat-register = { path = "../epistat-register", version = "0.2.0" }
-epistat-rng = { path = "../epistat-rng", version = "0.2.0" }
-epistat-stats = { path = "../epistat-stats", version = "0.3.0" }
+epistat-core = { path = "../epistat-core", version = "0.5.0", features = ["serde"] }
+epistat-causal = { path = "../epistat-causal", version = "0.5.0", default-features = false }
+epistat-epi = { path = "../epistat-epi", version = "0.5.0" }
+epistat-glm = { path = "../epistat-glm", version = "0.5.0", default-features = false }
+epistat-inference = { path = "../epistat-inference", version = "0.5.0", default-features = false }
+epistat-linalg = { path = "../epistat-linalg", version = "0.5.0", default-features = false }
+epistat-optim = { path = "../epistat-optim", version = "0.5.0", features = ["rayon"] }
+epistat-register = { path = "../epistat-register", version = "0.5.0" }
+epistat-rng = { path = "../epistat-rng", version = "0.5.0" }
+epistat-stats = { path = "../epistat-stats", version = "0.5.0" }
 chrono = { version = "0.4", features = ["serde"] }
 itertools = "0.14"
 ordered-float = "5"

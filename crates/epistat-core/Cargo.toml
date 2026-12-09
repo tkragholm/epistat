@@ -3,7 +3,7 @@ name = "epistat-core"
 description = "The types every epistat crate shares: confidence levels, intervals, estimates, covariances, codes for labels, the person-period key, civil dates, input checks and error kinds"
 keywords = ["statistics", "epidemiology", "confidence-interval", "covariance"]
 categories = ["science", "data-structures"]
-version = "0.1.0"
+version = "0.5.0"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -21,7 +21,7 @@ rustdoc-args = ["--cfg", "docsrs"]
 serde = ["dep:serde"]
 
 [dependencies]
-epistat-simd = { path = "../epistat-simd", version = "0.1.0" }
+epistat-simd = { path = "../epistat-simd", version = "0.5.0" }
 serde = { version = "1.0.200", features = ["derive"], optional = true }
 
 [dev-dependencies]

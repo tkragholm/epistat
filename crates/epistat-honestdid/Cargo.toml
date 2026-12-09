@@ -7,7 +7,7 @@ readme = "README.md"
 # The R references, and the scripts that write them, are read only by this
 # repository's tests, so they stay out of the package.
 exclude = ["tests/data/"]
-version = "0.1.0"
+version = "0.5.0"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -28,16 +28,16 @@ parallel = ["epistat-linalg/parallel", "epistat-inference/parallel"]
 serde = ["dep:serde", "epistat-core/serde"]
 
 [dependencies]
-epistat-core = { path = "../epistat-core", version = "0.1.0" }
+epistat-core = { path = "../epistat-core", version = "0.5.0" }
 # The conic programs of the fixed-length intervals and the identified sets,
 # until epistat has its own cone solver.
 clarabel = "0.11.1"
-epistat-inference = { path = "../epistat-inference", version = "0.4.0", default-features = false }
-epistat-linalg = { path = "../epistat-linalg", version = "0.4.0", default-features = false }
-epistat-optim = { path = "../epistat-optim", version = "0.2.0" }
-epistat-rng = { path = "../epistat-rng", version = "0.2.0" }
-epistat-simd = { path = "../epistat-simd", version = "0.1.0" }
-epistat-stats = { path = "../epistat-stats", version = "0.3.0" }
+epistat-inference = { path = "../epistat-inference", version = "0.5.0", default-features = false }
+epistat-linalg = { path = "../epistat-linalg", version = "0.5.0", default-features = false }
+epistat-optim = { path = "../epistat-optim", version = "0.5.0" }
+epistat-rng = { path = "../epistat-rng", version = "0.5.0" }
+epistat-simd = { path = "../epistat-simd", version = "0.5.0" }
+epistat-stats = { path = "../epistat-stats", version = "0.5.0" }
 rayon = "1.11.0"
 serde = { version = "1.0.200", features = ["derive"], optional = true }
 thiserror = "2.0.18"

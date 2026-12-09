@@ -3,7 +3,7 @@ name = "epistat-rng"
 description = "SplitMix64 streams and bootstrap draws that reproduce across threads, platforms and languages"
 keywords = ["random", "splitmix64", "bootstrap", "reproducible", "statistics"]
 categories = ["algorithms", "science"]
-version = "0.2.0"
+version = "0.5.0"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -22,8 +22,8 @@ rand = ["dep:rand_core"]
 serde = ["dep:serde", "epistat-core/serde"]
 
 [dependencies]
-epistat-core = { path = "../epistat-core", version = "0.1.0" }
-epistat-simd = { path = "../epistat-simd", version = "0.1.0" }
+epistat-core = { path = "../epistat-core", version = "0.5.0" }
+epistat-simd = { path = "../epistat-simd", version = "0.5.0" }
 rand_core = { version = "0.10", optional = true }
 serde = { version = "1.0.200", features = ["derive"], optional = true }
 

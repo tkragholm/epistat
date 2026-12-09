@@ -4,7 +4,7 @@ description = "Test helpers for numerical code: tolerances, bit fingerprints, th
 keywords = ["testing", "numerical", "reproducible", "statistics"]
 categories = ["development-tools::testing", "science"]
 readme = "README.md"
-version = "0.1.2"
+version = "0.5.0"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -16,7 +16,7 @@ all-features = true
 rustdoc-args = ["--cfg", "docsrs"]
 
 [dependencies]
-epistat-core = { path = "../epistat-core", version = "0.1.0" }
+epistat-core = { path = "../epistat-core", version = "0.5.0" }
 rayon = "1.10"
 serde = { version = "1.0.200", features = ["derive"] }
 # Exact float parsing, so reference values read the same in a package build
