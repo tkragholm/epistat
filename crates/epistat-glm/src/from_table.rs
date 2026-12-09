@@ -50,12 +50,17 @@ impl Glm {
     /// role that is not set, a column that is missing, of the wrong kind or
     /// null; [`Error::Design`] when the design cannot be built; and the
     /// errors of [`fit_data`](Self::fit_data).
+    ///
+    /// Under [`Missing::DropRows`](epistat_core::Missing::DropRows) the rows
+    /// with a null in the outcome, weights, offset, clusters or a column of
+    /// the terms are left out first, and the fit's diagnostics count them;
+    /// the fitted values are then those of the rows kept, in order.
     pub fn fit(&self, data: &Table<'_>) -> Result<GlmFit, FitError<GlmFit, Error>> {
         self.fit_counted(data, None)
     }
 
     /// The roles of the specification.
-    fn roles(&self) -> Roles<'_> {
+    pub(crate) fn roles(&self) -> Roles<'_> {
         Roles {
             outcome: self.get_outcome().map(String::as_str),
             weights: self.get_weights(),
@@ -73,10 +78,17 @@ impl Glm {
         data: &Table<'_>,
         counts: Option<&[u32]>,
     ) -> Result<GlmFit, FitError<GlmFit, Error>> {
-        let bound = bind::bind(&self.roles(), data, counts)?;
+        let roles = self.roles();
+        let kept = bind::Kept::rows(data, &roles.columns(), *self.get_missing(), counts)?;
+        let bound = bind::bind(&roles, kept.table(data), kept.counts(counts))?;
         let names = bound.names();
         let view = bind::view(&bound, &names, self.get_start().map(Vec::as_slice))?;
-        bind::finish(self.fit_data(&view), |fit| self.finish(fit, &view, &bound))
+        bind::finish(self.fit_data(&view), |fit| {
+            let mut fit = self.finish(fit, &view, &bound)?;
+            kept.record(&mut fit.diagnostics);
+            fit.table_rows = counts.is_none().then_some(data.n_rows());
+            Ok(fit)
+        })
     }
 
     /// The fit with the design's coding and, under a cluster role or

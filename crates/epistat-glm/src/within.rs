@@ -92,6 +92,7 @@
 //!    designs: bias from non-shared confounders and measurement error.
 //!    Epidemiology. 2012;23(5):713-20. doi:10.1097/EDE.0b013e31825fa230
 
+use epistat_core::Missing;
 use epistat_core::{
     Acceptances, Bootstrap, CodeOrder, Coefficients, Covariance, Diagnostics, EffectScale,
     Estimator, FitError, Fitted, Glance, InputError, Level, Table, Tidy, VarianceKind, Weights,
@@ -150,6 +151,10 @@ epistat_core::spec! {
             always_keep / get_always_keep: usize = 1, r _;
             /// The level of every interval the fit reports.
             level / get_level: Level = Level::P95, r "level";
+            /// What a null in a column a role or term reads does: refused by
+            /// default, or with [`Missing::DropRows`] its row left out and
+            /// counted in the fit's diagnostics.
+            missing / get_missing: Missing = Missing::Error, r "na.action";
             /// The order in which the cluster role numbers its labels.
             cluster_order / get_cluster_order: CodeOrder = CodeOrder::Natural, r _;
         }
@@ -217,6 +222,8 @@ impl Within {
             terms: &self.terms,
             intercept: Intercept::Absorbed,
         };
+        let kept = bind::Kept::rows(data, &roles.columns(), self.missing, counts)?;
+        let (data, counts) = (kept.table(data), kept.counts(counts));
         let bound = bind::bind(&roles, data, counts)?;
         let x = bound.design.x();
         let columns: Vec<&[f64]> = (0..x.ncols())
@@ -250,6 +257,7 @@ impl Within {
         )?;
         fit.names = Some(bound.design.names().to_vec());
         fit.coding = Some(bound.design.coding().clone());
+        kept.record(&mut fit.diagnostics);
         Ok(fit)
     }
 

@@ -307,6 +307,7 @@
 //!    Philadelphia: SIAM; 2002. Chapters 3, 8 and 10: the error bounds of
 //!    inner products, triangular inversion and the Cholesky factorisation.
 
+use epistat_core::Missing;
 use epistat_core::{
     CodeOrder, Covariance, Diagnostics, FitError, FitPolicy, Level, WeightKind, Weights,
 };
@@ -353,6 +354,10 @@ epistat_core::spec! {
             policy / get_policy: FitPolicy = FitPolicy::strict(), r _;
             /// The level of every interval the fit reports.
             level / get_level: Level = Level::P95, r "level";
+            /// What a null in a column a role or term reads does: refused by
+            /// default, or with [`Missing::DropRows`] its row left out and
+            /// counted in the fit's diagnostics.
+            missing / get_missing: Missing = Missing::Error, r "na.action";
             /// The relative change of the deviance below which the iteration
             /// stops.
             tolerance / get_tolerance: f64 = 1e-8, r "epsilon";
@@ -653,6 +658,10 @@ pub struct GlmFit {
     at_bounds: usize,
     /// The coding of the design, for a fit from a table.
     pub(crate) coding: Option<Coding>,
+    /// The rows of the table the fit was made from, for a fit from a table
+    /// without resample counts: with the linear predictor and the deviance,
+    /// the fingerprint a call on the same table checks.
+    pub(crate) table_rows: Option<usize>,
     /// The robust covariance a cluster role or sampling weights make the
     /// default, formed when the fit was made.
     pub(crate) robust: Option<Covariance>,
@@ -1300,6 +1309,7 @@ impl Glm {
             bread,
             at_bounds,
             coding: None,
+            table_rows: None,
             robust: None,
             diagnostics: Diagnostics::new(self.policy.into())
                 .with_convergence(converged, iterations)

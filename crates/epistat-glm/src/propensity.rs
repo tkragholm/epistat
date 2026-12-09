@@ -91,6 +91,7 @@
 //! 5. Zhou T, Tong G, Li F, Thomas LE, Li F. PSweight: an R package for
 //!    propensity score weighting analysis. R J. 2022;14(1):282-300.
 
+use epistat_core::Missing;
 use epistat_core::{
     CaseWeights, CodeOrder, Coefficients, Diagnostics, Estimand, Estimator, FitError, FitPolicy,
     Fitted, Glance, InputError, Level, Matrix, Table, Tidy, VarianceKind, WeightKind, Weights,
@@ -202,6 +203,10 @@ epistat_core::spec! {
             policy / get_policy: FitPolicy = FitPolicy::strict(), r _;
             /// The level of the propensity model's table.
             level / get_level: Level = Level::P95, r _;
+            /// What a null in a column a role or term reads does: refused by
+            /// default, or with [`Missing::DropRows`] its row left out and
+            /// counted in the fit's diagnostics.
+            missing / get_missing: Missing = Missing::Error, r "na.action";
         }
         maybe {
             /// The column of the treatment, a bool or 0 and 1.
@@ -238,6 +243,9 @@ pub struct PropensityWeights {
     weight_kind: WeightKind,
     design: Mat<f64>,
     model: GlmFit,
+    /// The rows of the table the persons are, when rows with a null were
+    /// left out.
+    rows: Option<Vec<usize>>,
 }
 
 impl Propensity {
@@ -276,11 +284,14 @@ impl Propensity {
             terms: &self.terms,
             intercept: Intercept::Included,
         };
-        let bound = bind::bind(&roles, data, counts)?;
+        let kept = bind::Kept::rows(data, &roles.columns(), self.missing, counts)?;
+        let bound = bind::bind(&roles, kept.table(data), kept.counts(counts))?;
         let names = bound.names();
         let view = bind::view(&bound, &names, None)?;
         bind::finish(self.fit_data(&view), |mut weights| {
             weights.model.coding = Some(bound.design.coding().clone());
+            kept.record(&mut weights.model.diagnostics);
+            weights.rows = kept.positions().map(<[usize]>::to_vec);
             Ok(weights)
         })
     }
@@ -436,6 +447,7 @@ impl Propensity {
             weight_kind: data.weight_kind(),
             design: x.to_owned(),
             model,
+            rows: None,
         })
     }
 }
@@ -521,6 +533,14 @@ impl PropensityWeights {
     #[must_use]
     pub const fn stabilisation(&self) -> Stabilisation {
         self.stabilisation
+    }
+
+    /// The rows of the table the persons are, in order, when the
+    /// specification's [`Missing::DropRows`] left rows with a null out;
+    /// `None` when every row is a person.
+    #[must_use]
+    pub fn rows(&self) -> Option<&[usize]> {
+        self.rows.as_deref()
     }
 
     /// The weight of each person, to be multiplied with the case weight.

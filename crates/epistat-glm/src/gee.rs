@@ -132,6 +132,7 @@
     reason = "waves, cluster sizes and lags are small whole numbers"
 )]
 
+use epistat_core::Missing;
 use epistat_core::role::Role;
 use epistat_core::{
     CaseWeights, CodeOrder, Covariance, Estimator, FitError, FitPolicy, InputError, Level, Table,
@@ -225,6 +226,10 @@ epistat_core::spec! {
             policy / get_policy: FitPolicy = FitPolicy::strict(), r _;
             /// The level of every interval the fit reports.
             level / get_level: Level = Level::P95, r _;
+            /// What a null in a column a role or term reads does: refused by
+            /// default, or with [`Missing::DropRows`] its row left out and
+            /// counted in the fit's diagnostics.
+            missing / get_missing: Missing = Missing::Error, r "na.action";
             /// The order in which the cluster and wave roles number their
             /// labels.
             code_order / get_code_order: CodeOrder = CodeOrder::Natural, r _;
@@ -280,6 +285,11 @@ impl Gee {
             .cluster
             .as_deref()
             .ok_or(Error::from(InputError::RoleNotSet { role: "cluster" }))?;
+        let mut columns = roles.columns();
+        columns.push(cluster);
+        columns.extend(self.wave.as_deref());
+        let kept = bind::Kept::rows(data, &columns, self.missing, counts)?;
+        let (data, counts) = (kept.table(data), kept.counts(counts));
         let bound = bind::bind(&roles, data, counts)?;
         let clusters = Role::new("cluster", cluster)
             .code(data, self.code_order)
@@ -308,7 +318,10 @@ impl Gee {
         if let Some(waves) = &waves {
             builder = builder.waves(waves.codes().values());
         }
-        self.fit_data(&builder.build()?)
+        bind::finish(self.fit_data(&builder.build()?), |mut fit| {
+            kept.record(&mut fit.diagnostics);
+            Ok(fit)
+        })
     }
 }
 

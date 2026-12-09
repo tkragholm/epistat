@@ -97,6 +97,7 @@
 //!    profile-likelihood-based confidence intervals. J R Stat Soc Ser C Appl
 //!    Stat. 1988;37(1):87-94.
 
+use epistat_core::Missing;
 use epistat_core::{
     Acceptances, CodeOrder, Coefficients, Covariance, Diagnostics, EffectScale, Estimator,
     FitError, Fitted, Glance, InputError, Interval, Level, Table, Test, Tidy, VarianceKind,
@@ -126,6 +127,10 @@ epistat_core::spec! {
             intercept / get_intercept: Intercept = Intercept::Included, r "formula";
             /// The level of every interval the fit reports.
             level / get_level: Level = Level::P95, r "alpha";
+            /// What a null in a column a role or term reads does: refused by
+            /// default, or with [`Missing::DropRows`] its row left out and
+            /// counted in the fit's diagnostics.
+            missing / get_missing: Missing = Missing::Error, r "na.action";
             /// The most Newton iterations of each fit.
             max_iterations / get_max_iterations: usize = 100, r "maxit";
             /// The largest step of any coefficient, the change of the
@@ -371,11 +376,14 @@ impl Firth {
         data: &Table<'_>,
         counts: Option<&[u32]>,
     ) -> Result<FirthFit, FitError<FirthFit, Error>> {
-        let bound = bind::bind(&self.roles(), data, counts)?;
+        let roles = self.roles();
+        let kept = bind::Kept::rows(data, &roles.columns(), self.missing, counts)?;
+        let bound = bind::bind(&roles, kept.table(data), kept.counts(counts))?;
         let names = bound.names();
         let view = bind::view(&bound, &names, None)?;
         let mut fit = self.fit_data(&view)?;
         fit.coding = Some(bound.design.coding().clone());
+        kept.record(&mut fit.diagnostics);
         Ok(fit)
     }
 

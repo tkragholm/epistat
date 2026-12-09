@@ -97,6 +97,7 @@
 //!    clustering. J Bus Econ Stat. 2011;29(2):238-49.
 //!    doi:10.1198/jbes.2010.07136
 
+use epistat_core::Missing;
 use epistat_core::role::Role;
 use epistat_core::{
     CodeOrder, Coefficients, Covariance, EffectScale, Estimator, FitError, InputError, Level,
@@ -143,6 +144,10 @@ epistat_core::spec! {
             ssc / get_ssc: Ssc = Ssc::new(), r "ssc";
             /// The level of every interval the fit reports.
             level / get_level: Level = Level::P95, r "level";
+            /// What a null in a column a role or term reads does: refused by
+            /// default, or with [`Missing::DropRows`] its row left out and
+            /// counted in the fit's diagnostics.
+            missing / get_missing: Missing = Missing::Error, r "na.action";
             /// The order in which the factor and cluster roles number their
             /// labels.
             code_order / get_code_order: CodeOrder = CodeOrder::Natural, r _;
@@ -448,6 +453,11 @@ impl Feols {
             }
             .into());
         }
+        let mut columns = roles.columns();
+        columns.extend(self.fixed_effects.iter().map(String::as_str));
+        columns.extend(self.cluster.as_deref());
+        let kept = bind::Kept::rows(data, &columns, self.missing, counts)?;
+        let (data, counts) = (kept.table(data), kept.counts(counts));
         let bound = bind::bind(&roles, data, counts)?;
         if bound.weight_kind == WeightKind::Sampling {
             return Err(Error::Unsupported {
@@ -490,6 +500,7 @@ impl Feols {
         fit.coding = Some(coding);
         fit.fixed = Some(fe);
         fit.level = self.level;
+        kept.record(&mut fit.diagnostics);
         Ok(fit)
     }
 }

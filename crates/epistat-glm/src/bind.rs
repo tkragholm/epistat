@@ -4,7 +4,7 @@
 use epistat_core::role::{Role, WeightColumn, Weights};
 use epistat_core::{
     CaseWeights, CodeOrder, Col, Column, Diagnostics, FitError, FitPolicy, Fitted, InputError,
-    Table, WeightKind,
+    Missing, Table, WeightKind,
 };
 use epistat_inference::Clusters;
 use epistat_linalg::design::{Design, Intercept, Terms};
@@ -42,6 +42,102 @@ pub(crate) struct Bound<'t> {
     pub weight_kind: WeightKind,
     pub offset: Option<Col<'t, f64>>,
     pub clusters: Option<Clusters>,
+}
+
+impl<'s> Roles<'s> {
+    /// The columns the roles read: the outcome, the weights, the offset, the
+    /// clusters and the columns of the terms.
+    pub(crate) fn columns(&self) -> Vec<&'s str> {
+        let mut columns: Vec<&'s str> = [self.outcome, self.offset, self.cluster]
+            .into_iter()
+            .flatten()
+            .collect();
+        if let Some(weights) = self.weights {
+            columns.push(weights.column());
+        }
+        columns.extend(self.terms.columns());
+        columns
+    }
+}
+
+/// The rows of a table that a fit reads under its specification's
+/// [`Missing`]: every row under [`Missing::Error`], where the role that reads
+/// a null refuses it, and under [`Missing::DropRows`] the rows with a value
+/// in every column the roles read.
+pub(crate) struct Kept<'t> {
+    missing: Missing,
+    /// The table of the kept rows, when a row was left out.
+    selected: Option<Table<'t>>,
+    /// The positions of the kept rows in the table, when a row was left out.
+    rows: Option<Vec<usize>>,
+    /// The resample counts of the kept rows, when a row was left out.
+    counts: Option<Vec<u32>>,
+    dropped: usize,
+}
+
+impl<'t> Kept<'t> {
+    /// The rows of `data` complete in `columns` under `missing`, with the
+    /// resample counts `counts` of the rows kept.
+    pub(crate) fn rows(
+        data: &Table<'t>,
+        columns: &[&str],
+        missing: Missing,
+        counts: Option<&[u32]>,
+    ) -> Result<Self, Error> {
+        let mut kept = Self {
+            missing,
+            selected: None,
+            rows: None,
+            counts: None,
+            dropped: 0,
+        };
+        if missing == Missing::Error {
+            return Ok(kept);
+        }
+        if let Some(counts) = counts {
+            crate::error::length("resample counts", data.n_rows(), counts.len())?;
+        }
+        let rows = data.complete_rows(columns)?;
+        kept.dropped = data.n_rows() - rows.len();
+        if kept.dropped > 0 {
+            kept.selected = Some(data.select(&rows)?);
+            kept.counts = counts.map(|counts| rows.iter().map(|&row| counts[row]).collect());
+            kept.rows = Some(rows);
+        }
+        Ok(kept)
+    }
+
+    /// The table to bind: `data`, or its kept rows when a row was left out.
+    pub(crate) fn table<'k>(&'k self, data: &'k Table<'t>) -> &'k Table<'t> {
+        self.selected.as_ref().unwrap_or(data)
+    }
+
+    /// The resample counts of the table to bind.
+    pub(crate) fn counts<'k>(&'k self, counts: Option<&'k [u32]>) -> Option<&'k [u32]> {
+        if self.selected.is_some() {
+            self.counts.as_deref()
+        } else {
+            counts
+        }
+    }
+
+    /// The positions of the kept rows in the table, `None` when every row
+    /// was kept.
+    pub(crate) fn positions(&self) -> Option<&[usize]> {
+        self.rows.as_deref()
+    }
+
+    /// Records in `diagnostics`, under [`Missing::DropRows`], the rows left
+    /// out and the acceptance.
+    pub(crate) fn record(&self, diagnostics: &mut Diagnostics) {
+        if self.missing == Missing::DropRows {
+            let taken = core::mem::take(diagnostics);
+            let accepted = taken.accepted().with_missing(Missing::DropRows);
+            *diagnostics = taken
+                .with_rows_dropped(self.dropped)
+                .with_accepted(accepted);
+        }
+    }
 }
 
 impl Bound<'_> {
@@ -169,7 +265,8 @@ pub(crate) trait Settle: Fitted + Sized {
     /// its diagnostics hold is not accepted.
     fn settle(mut self, policy: FitPolicy) -> Result<Self, FitError<Self, Error>> {
         let diagnostics = core::mem::take(self.diagnostics_mut());
-        *self.diagnostics_mut() = diagnostics.with_accepted(policy.into());
+        let accepted = diagnostics.accepted().with_policy(policy);
+        *self.diagnostics_mut() = diagnostics.with_accepted(accepted);
         FitError::check(self, ORIGIN)
     }
 }

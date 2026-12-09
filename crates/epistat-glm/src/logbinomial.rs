@@ -68,6 +68,7 @@
 //! 4. Boyd S, Vandenberghe L. Convex Optimization. Cambridge: Cambridge
 //!    University Press; 2004. Section 11.2, the barrier method.
 
+use epistat_core::Missing;
 use epistat_core::{
     CodeOrder, Coefficients, Covariance, EffectScale, Estimator, FitError, FitPolicy, Glance,
     Level, Table, Tidy, VarianceKind, Weights,
@@ -107,6 +108,10 @@ epistat_core::spec! {
             policy / get_policy: FitPolicy = FitPolicy::strict(), r _;
             /// The level of every interval the fit reports.
             level / get_level: Level = Level::P95, r "level";
+            /// What a null in a column a role or term reads does: refused by
+            /// default, or with [`Missing::DropRows`] its row left out and
+            /// counted in the fit's diagnostics.
+            missing / get_missing: Missing = Missing::Error, r "na.action";
         }
         maybe {
             /// The column of the outcome, a bool or proportions.
@@ -154,9 +159,13 @@ impl LogBinomial {
             terms: &self.terms,
             intercept: self.intercept,
         };
-        let bound = bind::bind(&roles, data, counts)?;
+        let kept = bind::Kept::rows(data, &roles.columns(), self.missing, counts)?;
+        let bound = bind::bind(&roles, kept.table(data), kept.counts(counts))?;
         let names = bound.names();
-        self.fit_data(&bind::view(&bound, &names, None)?)
+        bind::finish(self.fit_data(&bind::view(&bound, &names, None)?), |mut fit| {
+            kept.record(&mut fit.diagnostics);
+            Ok(fit)
+        })
     }
 
     /// Fits the model to the response of `data` on its design, the engine

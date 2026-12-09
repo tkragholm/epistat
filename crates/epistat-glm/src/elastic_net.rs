@@ -164,6 +164,7 @@
 //!    net. J R Stat Soc Ser B. 2005;67(2):301-20.
 //!    doi:10.1111/j.1467-9868.2005.00503.x
 
+use epistat_core::Missing;
 use epistat_core::{CodeOrder, Estimator, FitError, FitPolicy, InputError, Level, Table, Weights};
 use epistat_linalg::MatRef;
 use epistat_linalg::design::{Intercept, Terms};
@@ -280,6 +281,10 @@ epistat_core::spec! {
             policy / get_policy: FitPolicy = FitPolicy::strict(), r _;
             /// The level of every interval the fit reports.
             level / get_level: Level = Level::P95, r _;
+            /// What a null in a column a role or term reads does: refused by
+            /// default, or with [`Missing::DropRows`] its row left out and
+            /// counted in the fit's diagnostics.
+            missing / get_missing: Missing = Missing::Error, r "na.action";
         }
         maybe {
             /// The factor that multiplies the penalty of each column of the
@@ -339,16 +344,21 @@ impl ElasticNet {
             terms: &self.terms,
             intercept: self.intercept,
         };
-        let bound = bind::bind(&roles, data, counts)?;
+        let kept = bind::Kept::rows(data, &roles.columns(), self.missing, counts)?;
+        let bound = bind::bind(&roles, kept.table(data), kept.counts(counts))?;
         let names = bound.names();
         let view = bind::view(&bound, &names, None)?;
-        if self.penalty_factor.is_none() && self.intercept == Intercept::Included {
+        let fit = if self.penalty_factor.is_none() && self.intercept == Intercept::Included {
             let mut factors = vec![1.0; names.len()];
             factors[0] = 0.0;
             self.clone().penalty_factor(factors).fit_data(&view)
         } else {
             self.fit_data(&view)
-        }
+        };
+        bind::finish(fit, |mut fit| {
+            kept.record(&mut fit.diagnostics);
+            Ok(fit)
+        })
     }
 }
 

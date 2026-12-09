@@ -101,6 +101,7 @@ use epistat_stats::dist::chi_square::sf as chi_square_sf;
 use epistat_stats::dist::gamma::{digamma, ln_gamma, trigamma};
 use rayon::prelude::*;
 
+use epistat_core::Missing;
 use epistat_core::{CodeOrder, Estimator, FitError, FitPolicy, Level, Table, Weights};
 use epistat_linalg::design::{Intercept, Terms};
 
@@ -147,6 +148,10 @@ epistat_core::spec! {
             policy / get_policy: FitPolicy = FitPolicy::strict(), r _;
             /// The level of every interval the fit reports.
             level / get_level: Level = Level::P95, r "level";
+            /// What a null in a column a role or term reads does: refused by
+            /// default, or with [`Missing::DropRows`] its row left out and
+            /// counted in the fit's diagnostics.
+            missing / get_missing: Missing = Missing::Error, r "na.action";
             /// The small-sample form of the sandwich under a cluster role.
             sandwich / get_sandwich: SandwichType = SandwichType::ClusterCount, r "type";
             /// The order in which the cluster role numbers its labels.
@@ -210,10 +215,13 @@ impl NegBin {
         data: &Table<'_>,
         counts: Option<&[u32]>,
     ) -> Result<NegBinFit, FitError<NegBinFit, Error>> {
-        let bound = bind::bind(&self.roles(), data, counts)?;
+        let roles = self.roles();
+        let kept = bind::Kept::rows(data, &roles.columns(), self.missing, counts)?;
+        let bound = bind::bind(&roles, kept.table(data), kept.counts(counts))?;
         let names = bound.names();
         let view = bind::view(&bound, &names, None)?;
         bind::finish(self.fit_data(&view), |mut fit| {
+            kept.record(&mut fit.diagnostics);
             if bound.clusters.is_some() {
                 fit.glm.robust = Some(crate::robust::sandwich_of_finite(
                     self.link,
