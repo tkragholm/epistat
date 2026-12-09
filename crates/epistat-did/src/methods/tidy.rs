@@ -906,7 +906,7 @@ mod tests {
     fn tables_repeat_the_fits_at_their_level() {
         let (unit, period, cohort, y, cluster) = panel_columns();
         let panel = StaggeredPanel::builder(&unit, &period, &cohort, &y)
-            .clusters(&cluster)
+            .cluster(&cluster)
             .build()
             .unwrap();
 
@@ -956,7 +956,7 @@ mod tests {
         for clustered in [false, true] {
             let builder = StaggeredPanel::builder(&unit, &period, &cohort, &y);
             let builder = if clustered {
-                builder.clusters(&cluster)
+                builder.cluster(&cluster)
             } else {
                 builder
             };

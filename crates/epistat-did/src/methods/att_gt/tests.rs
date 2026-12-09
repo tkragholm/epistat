@@ -66,7 +66,7 @@ impl Data {
             ))
         };
         let builder = if clusters {
-            builder.clusters(&self.cluster)
+            builder.cluster(&self.cluster)
         } else {
             builder
         };

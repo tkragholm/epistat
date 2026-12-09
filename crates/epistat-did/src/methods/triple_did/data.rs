@@ -115,7 +115,7 @@ impl<'a> TripleDidDataBuilder<'a> {
     }
 
     /// Cluster codes, one per unit.
-    pub const fn clusters(mut self, clusters: &'a [u32]) -> Self {
+    pub const fn cluster(mut self, clusters: &'a [u32]) -> Self {
         self.data.clusters = Some(clusters);
         self
     }

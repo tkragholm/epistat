@@ -120,7 +120,7 @@
 //!
 //! | estimator | data | treatment | comparison by default | anticipation | covariates | event study for HonestDiD | R function |
 //! |---|---|---|---|---|---|---|---|
-//! | [`att_gt::AttGt`] | a table or a [`StaggeredPanel`], panel or [`cross_sections`](StaggeredPanel::cross_sections) | absorbing, binary | required | yes, [`AttGt::anticipation`](att_gt::AttGt::anticipation) | yes | [`AttGtFit::event_study`](att_gt::AttGtFit::event_study), universal base | `did::att_gt`, `aggte` |
+//! | [`att_gt::AttGt`] | a table or a [`StaggeredPanel`], panel or [`cross_sections`](engine::StaggeredPanel::cross_sections) | absorbing, binary | required | yes, [`AttGt::anticipation`](att_gt::AttGt::anticipation) | yes | [`AttGtFit::event_study`](att_gt::AttGtFit::event_study), universal base | `did::att_gt`, `aggte` |
 //! | [`two_period::TwoPeriod`] | a table or a [`TwoPeriodData`] | binary, two periods | the untreated | no | yes | no | `DRDID` |
 //! | [`Twfe`] | panel | absorbing, binary | every other row, through the fixed effects | no | yes | [`TwfeFit::event_study`] | `fixest::feols` |
 //! | [`Sunab`] | panel | absorbing, binary | never treated and cohorts without a treated row | no | yes | [`SunabFit::event_study`] | `fixest::sunab` |
@@ -138,22 +138,22 @@
 //! others shift the first treated periods by hand. A never-treated unit's
 //! first treated period is `None`; R's `did` codes it 0, which
 //! [`StaggeredPanel`] refuses among positive periods, and
-//! [`cohort::from_r`] converts R's 0, `Inf` and `NA`.
+//! [`engine::cohort_from_r`] converts R's 0, `Inf` and `NA`.
 //!
 //! R's `att_gt` and `aggte` bootstrap and print uniform bands by default.
 //! Here the default is analytic and pointwise, because a bootstrap needs a
-//! seed; [`att_gt::Inference::UniformBand`] in the aggregation options gives
+//! seed; [`att_gt::Band::Uniform`] with a bootstrap in the aggregation gives
 //! R's printed table, whose intervals are simultaneous and have no p-value.
 //!
 //! ## From R
 //!
 //! | R | epistat |
 //! |---|---|
-//! | `did::att_gt(yname, tname, idname, gname, data, control_group = "nevertreated")` | [`AttGt::new`](att_gt::AttGt::new)`(Comparison::NeverTreated).outcome(..).period(..).unit(..).first_treated(..).fit(&table)` |
+//! | `did::att_gt(yname, tname, idname, gname, data, control_group = "nevertreated")` | [`AttGt::new`](att_gt::AttGt::new)`(Comparison::NeverTreated).outcome(..).period(..).id(..).first_treated(..).fit(&table)` |
 //! | `att_gt(..., base_period = "universal", anticipation = 1)` | the setters [`base_period`](att_gt::AttGt::base_period) and [`anticipation`](att_gt::AttGt::anticipation) |
-//! | `att_gt(..., panel = FALSE)` | no [`unit`](att_gt::AttGt::unit) |
+//! | `att_gt(..., panel = FALSE)` | no [`id`](att_gt::AttGt::id) |
 //! | `aggte(fit, type = "dynamic")` | [`AttGtFit::aggregate`](att_gt::AttGtFit::aggregate) with [`Aggregation::dynamic`](att_gt::Aggregation::dynamic)`()` |
-//! | `aggte(..., bstrap = TRUE, cband = TRUE)` | [`Inference::UniformBand`](att_gt::Inference::UniformBand)`(Bootstrap::new(999, Seed(s)))` |
+//! | `aggte(..., bstrap = TRUE, cband = TRUE)` | [`Aggregation::bootstrap`](att_gt::Aggregation::bootstrap)`(Bootstrap::new(999, Seed(s))).band(Band::Uniform)` |
 //! | `HonestDiD::honest_did(es)` | [`AttGtFit::event_study`](att_gt::AttGtFit::event_study), then `epistat_honestdid::honest::Sensitivity` |
 //! | `DRDID::drdid_panel`, `drdid_rc`, `drdid_imp_panel` | [`two_period::TwoPeriod`] |
 //! | `fixest::feols(y ~ i(rel, ref = -1) \| id + t)` | [`Twfe`] |
@@ -242,6 +242,11 @@
 //! 16. Testa L, Kennedy EH, Reimherr M. Efficient difference-in-differences
 //!     estimation when outcomes are missing at random. arXiv:2509.25009
 //!     [stat.ME]; 2025.
+//!
+//! [`StaggeredPanel`]: engine::StaggeredPanel
+//! [`TwoPeriodData`]: engine::TwoPeriodData
+//! [`SwitchingPanel`]: engine::SwitchingPanel
+//! [`MissingData`]: engine::MissingData
 #![warn(missing_docs)]
 
 pub(crate) mod error;
@@ -254,6 +259,7 @@ pub(crate) mod types;
 pub(crate) mod util;
 
 pub use error::Error;
+pub use methods::CrossFitting;
 pub use methods::att_gt;
 pub use methods::att_gt::{Aggregation, Aggte, AttGt, AttGtFit};
 pub use methods::bacon;
@@ -280,7 +286,7 @@ pub use methods::imputation::{
 };
 pub use methods::missing;
 pub use methods::missing::{
-    MissingAssumption, MissingDid, MissingDidFit, MissingFolds, MissingNuisance, NestedOutcome,
+    MissingAssumption, MissingDid, MissingDidFit, MissingNuisance, NestedOutcome,
     NuisanceModels,
 };
 pub use methods::sunab;
@@ -354,12 +360,14 @@ pub use epistat_stats::Error as StatsError;
 /// ```
 pub mod prelude {
     pub use crate::att_gt::{
-        self, Aggregation, AggteType, AttGt, BasePeriod, CellEstimator, Comparison, Inference,
+        self, Aggregation, AggteType, AttGt, BasePeriod, CellEstimator, Comparison, Band,
     };
     pub use crate::continuous::ContDid;
     pub use crate::did_cc::DidCc;
     pub use crate::triple_did::TripleDid;
-    pub use crate::two_period::{NuisanceOptions, TwoPeriod, TwoPeriodEstimator};
+    pub use crate::two_period::{
+        NuisanceOptions, RepeatedCrossSection, TwoPeriod, TwoPeriodEstimator,
+    };
     pub use crate::{
         Bacon, Dcdh, Etwfe, Imputation, MissingDid, Sunab, SynthDid, Twfe, TwfeForm, TwoStage,
         TwoStageForm, bacon, continuous, dcdh, did_cc, etwfe, imputation, missing, sunab,

@@ -20,7 +20,7 @@
 //! [`DidCc::propensity_fallback`] is set: then the logit is fitted on
 //! the intercept alone, and failing that the shares are used, and
 //! [`DidCcFit::propensity_fallbacks`] says which fallback each model took. With
-//! [`DidCc::cross_fitting`] each row's nuisance values come from the
+//! [`DidCc::folds`] each row's nuisance values come from the
 //! models fitted on the other folds, the folds drawn within each cell.
 //!
 //! The influence function is the centred score, the standard error
@@ -86,15 +86,7 @@ pub enum Assumption {
     Stationary,
 }
 
-/// The folds of cross-fitting.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-pub struct CrossFitting {
-    /// The number of folds, at least 2.
-    pub folds: usize,
-    /// The seed of the assignment of rows to folds, drawn within each cell.
-    pub seed: Seed,
-}
+pub use crate::methods::CrossFitting;
 
 /// How far a propensity model falls back when its logit cannot be fitted on
 /// the covariates: as the option [`DidCc::propensity_fallback`], the last
@@ -190,9 +182,9 @@ epistat_core::spec! {
             /// interval of Rademacher draws of the influence function.
             /// Unset, the intervals are normal.
             bootstrap / get_bootstrap: Bootstrap, r _;
-            /// Cross-fitting of the nuisance models; unset, they are fitted
-            /// on every row.
-            cross_fitting / get_cross_fitting: CrossFitting, r _;
+            /// The folds of cross-fitting of the nuisance models, drawn
+            /// within each cell; unset, the models are fitted on every row.
+            folds / get_folds: CrossFitting, r _;
         }
     }
 }
@@ -480,7 +472,7 @@ fn prepare(
     {
         return Err(domain("bootstrap replicates", 0.0, "[1, inf)"));
     }
-    if let Some(cross) = options.cross_fitting
+    if let Some(cross) = options.folds
         && cross.folds < 2
     {
         return Err(InputError::Domain {
@@ -496,8 +488,8 @@ fn prepare(
             .nuisance
             .config(options.level, options.bootstrap, options.nuisance_policy)?,
         bootstrap_confidence_intervals: options.bootstrap.is_some(),
-        cross_fit_folds: options.cross_fitting.map_or(1, |cross| cross.folds),
-        cross_fit_seed: options.cross_fitting.map_or(0, |cross| cross.seed.value()),
+        cross_fit_folds: options.folds.map_or(1, |cross| cross.folds),
+        cross_fit_seed: options.folds.map_or(0, |cross| cross.seed.value()),
         propensity_fallback: options.propensity_fallback,
     };
     Ok((repeated_rows(data, post, outcome), config))

@@ -177,7 +177,7 @@ impl TripleDid {
             builder = builder.covariates(x.as_ref());
         }
         if let Some(clusters) = &bound.clusters {
-            builder = builder.clusters(clusters);
+            builder = builder.cluster(clusters);
         }
         self.fit_data(&builder.build()?)
     }

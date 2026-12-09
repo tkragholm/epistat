@@ -43,19 +43,18 @@
 //! error is `sqrt(sum_g s_g^2)` with `s_g` the sum of the centred `psi_i` in
 //! cluster `g`, divided by `n`, as `did` forms it, with each unit its own
 //! cluster when the panel has no clusters
-//! ([`crate::inference::did_clusters`]). The one exception is the
+//! ([`crate::engine::did_cluster_sums`]). The one exception is the
 //! fixed-weight event-study summary without clusters, whose standard error is
 //! `sqrt(mean((psi_i - mean(psi))^2) / n)`, the same quantity up to the order
 //! of the sums.
 //!
-//! With [`Inference::Bootstrap`] or [`Inference::UniformBand`] in
-//! [`Aggregation::inference`] the standard errors come from the
+//! With [`Aggregation::bootstrap`] the standard errors come from the
 //! multiplier bootstrap of `did::mboot`. Replicate `b` draws a Rademacher
 //! weight `w_gb` per cluster (per unit without clusters) and forms
 //! `T_b = sqrt(G) * mean_g(w_gb * S_g)` with `S_g` the uncentred cluster sum
 //! of the influence function. For each point of a path, `sigma` is the
 //! interquartile range of its `T_b` divided by `qnorm(.75) - qnorm(.25)`, and
-//! its standard error is `sigma * sqrt(G) / n`. With [`Inference::UniformBand`] the
+//! its standard error is `sigma * sqrt(G) / n`. With [`Band::Uniform`] the
 //! critical value is the type 1 quantile at `1 - alpha` of
 //! `max_j |T_bj| / sigma_j` over the points of the path, so the band
 //! `att_j +- crit * se_j` covers the whole path with probability about
@@ -138,13 +137,27 @@ pub enum CellWeights {
     TotalWeight,
 }
 
-/// How the standard errors and intervals of a summary are formed, `aggte`'s
-/// `bstrap` and `cband`.
+/// The intervals of a bootstrapped summary, `aggte`'s `cband`.
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
-pub enum Inference {
+pub enum Band {
+    /// Pointwise intervals, `cband = FALSE`.
+    #[default]
+    Pointwise,
+    /// The uniform band over the path, `cband = TRUE`, R's default and what
+    /// it prints. It needs [`Aggregation::bootstrap`]. The critical value
+    /// is never below the pointwise normal value. When no finite critical
+    /// value exists the intervals stay pointwise and
+    /// [`Aggte::uniform_band`] is `false`.
+    Uniform,
+}
+
+/// How the standard errors and intervals of a summary are formed, from
+/// [`Aggregation::bootstrap`] and [`Aggregation::band`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum Inference {
     /// Analytic standard errors from the influence function and pointwise
     /// normal intervals, `bstrap = FALSE`.
     #[default]
@@ -162,8 +175,7 @@ pub enum Inference {
 
 impl Inference {
     /// The bootstrap of the two bootstrap variants.
-    #[must_use]
-    pub const fn bootstrap(self) -> Option<Bootstrap> {
+    pub(crate) const fn bootstrap(self) -> Option<Bootstrap> {
         match self {
             Self::Analytic => None,
             Self::Bootstrap(bootstrap) | Self::UniformBand(bootstrap) => Some(bootstrap),
@@ -176,7 +188,7 @@ epistat_core::spec! {
     /// defaults except that the inference is analytic and pointwise: R
     /// bootstraps and prints a uniform band, which needs a seed, and none is
     /// chosen for the caller. Set
-    /// `.inference(Inference::UniformBand(Bootstrap::new(1_000, seed)))`
+    /// `.bootstrap(Bootstrap::new(1_000, seed)).band(Band::Uniform)`
     /// for R's printed table. The summary is required:
     /// [`dynamic`](Self::dynamic), [`group`](Self::group),
     /// [`calendar`](Self::calendar) and [`simple`](Self::simple) name it.
@@ -189,11 +201,15 @@ epistat_core::spec! {
         optional {
             /// How the cells are weighted within the summary.
             cell_weights / get_cell_weights: CellWeights = CellWeights::Estimated, r _;
-            /// Analytic or bootstrap standard errors, and pointwise intervals
-            /// or a uniform band.
-            inference / get_inference: Inference = Inference::Analytic, r "bstrap";
+            /// Pointwise intervals or a uniform band; a uniform band needs
+            /// [`bootstrap`](Self::bootstrap).
+            band / get_band: Band = Band::Pointwise, r "cband";
         }
         maybe {
+            /// The multiplier bootstrap of the standard errors, `bstrap =
+            /// TRUE` with `biters` replicates; unset, analytic standard
+            /// errors from the influence function.
+            bootstrap / get_bootstrap: Bootstrap, r "biters";
             /// The confidence level of the intervals; unset, the level of
             /// the fit.
             level / get_level: Level, r "alp";
@@ -252,7 +268,8 @@ impl Aggregation {
     /// The options with the level of `fit` where none is set, after
     /// checking the bootstrap.
     fn resolve(&self, fit: &AttGtFit) -> Result<Resolved, Error> {
-        if let Some(bootstrap) = self.inference.bootstrap()
+        let inference = self.inference()?;
+        if let Some(bootstrap) = inference.bootstrap()
             && bootstrap.replicates == 0
         {
             return Err(InputError::Domain {
@@ -270,8 +287,20 @@ impl Aggregation {
             min_e: self.min_e,
             max_e: self.max_e,
             level: self.level.unwrap_or(fit.level),
-            inference: self.inference,
+            inference,
         })
+    }
+
+    /// The inference that the bootstrap and the band give.
+    pub(crate) fn inference(&self) -> Result<Inference, Error> {
+        match (self.bootstrap, self.band) {
+            (None, Band::Pointwise) => Ok(Inference::Analytic),
+            (None, Band::Uniform) => Err(Error::Unsupported {
+                what: "a uniform band without a bootstrap",
+            }),
+            (Some(bootstrap), Band::Pointwise) => Ok(Inference::Bootstrap(bootstrap)),
+            (Some(bootstrap), Band::Uniform) => Ok(Inference::UniformBand(bootstrap)),
+        }
     }
 }
 

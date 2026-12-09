@@ -105,9 +105,9 @@ mod rows;
 #[cfg(test)]
 mod tests;
 
-pub use crate::methods::two_period::NuisanceOptions;
+pub use crate::methods::two_period::{NuisanceOptions, RepeatedCrossSection};
 pub use aggte::{
-    Aggregation, Aggte, AggteOverall, AggtePoint, AggteType, CellWeights, Inference,
+    Aggregation, Aggte, AggteOverall, AggtePoint, AggteType, Band, CellWeights,
 };
 pub use bands::{AttGtBand, AttGtBands};
 pub use pretest::PretrendWald;
@@ -315,8 +315,8 @@ epistat_core::spec! {
     ///
     /// R's `att_gt` bootstraps (`bstrap = TRUE`) and prints uniform bands
     /// (`cband = TRUE`), which need a seed: [`AttGtFit::bands`] gives the
-    /// bands over the cells, and [`Aggregation::inference`] with
-    /// [`Inference::UniformBand`] those of an aggregation, as R prints them.
+    /// bands over the cells, and [`Aggregation::bootstrap`] with
+    /// [`Band::Uniform`] those of an aggregation, as R prints them.
     /// An event study for HonestDiD needs [`BasePeriod::Universal`].
     #[derive(Debug, Clone, PartialEq)]
     pub struct AttGt {
@@ -820,7 +820,7 @@ impl AttGtFit {
                 what: "an event study of an aggregation other than the dynamic one",
             });
         }
-        if *options.get_inference() != Inference::Analytic {
+        if options.get_bootstrap().is_some() {
             return Err(Error::Unsupported {
                 what: "a bootstrap in an event study, which carries the analytic covariance",
             });

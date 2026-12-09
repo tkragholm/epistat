@@ -623,10 +623,10 @@ impl BoundPanel {
             builder = builder.covariates(covariates.as_ref());
         }
         if let Some(names) = &self.covariate_names {
-            builder = builder.covariate_names(names);
+            builder = builder.names(names);
         }
         if let Some(clusters) = &self.clusters {
-            builder = builder.clusters(clusters);
+            builder = builder.cluster(clusters);
         }
         if let Some(cohort) = &self.comparison_cohort {
             builder = builder.comparison_cohort(cohort.as_slice());
@@ -1170,10 +1170,10 @@ impl BoundSwitching {
             builder = builder.strata(strata);
         }
         if let Some(clusters) = &self.clusters {
-            builder = builder.clusters(clusters);
+            builder = builder.cluster(clusters);
         }
         if let Some(subgroups) = &self.subgroups {
-            builder = builder.subgroups(subgroups);
+            builder = builder.by(subgroups);
         }
         if let Some(x) = &self.het_covariates {
             builder = builder.het_covariates(x.as_ref());

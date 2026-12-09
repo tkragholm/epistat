@@ -66,7 +66,7 @@ use crate::methods::att_gt::Design;
 /// let cluster = order.apply(&state)?;
 ///
 /// let panel = StaggeredPanel::builder(&unit, &period, &cohort, &outcome)
-///     .clusters(&cluster)
+///     .cluster(&cluster)
 ///     .build()?;
 /// assert_eq!(panel.n_units(), 2);
 /// assert_eq!(panel.first_treated()[0], None);
@@ -247,7 +247,7 @@ impl<'a> StaggeredPanel<'a> {
     /// The names of the covariates' columns, `None` when the builder was
     /// given none; the fits then name them `x0`, `x1`, ...
     #[must_use]
-    pub const fn covariate_names(&self) -> Option<&'a [String]> {
+    pub const fn names(&self) -> Option<&'a [String]> {
         self.covariate_names
     }
 
@@ -313,13 +313,13 @@ impl<'a> StaggeredPanelBuilder<'a> {
 
     /// The names of the covariates' columns, one per column, as the fits
     /// name their coefficients.
-    pub const fn covariate_names(mut self, names: &'a [String]) -> Self {
+    pub const fn names(mut self, names: &'a [String]) -> Self {
         self.covariate_names = Some(names);
         self
     }
 
     /// Cluster codes, one per row and, on a panel, constant within a unit.
-    pub const fn clusters(mut self, clusters: &'a [u32]) -> Self {
+    pub const fn cluster(mut self, clusters: &'a [u32]) -> Self {
         self.clusters = Some(clusters);
         self
     }
@@ -556,7 +556,7 @@ impl<L: Ord + Clone> StaggeredPanelData<L> {
     /// # Errors
     ///
     /// [`Error::Input`] for another length than the rows.
-    pub fn clusters(mut self, clusters: &[u32]) -> Result<Self, Error> {
+    pub fn cluster(mut self, clusters: &[u32]) -> Result<Self, Error> {
         self.clusters = Some(self.order.apply(clusters)?);
         Ok(self)
     }
@@ -590,7 +590,7 @@ impl<L: Ord + Clone> StaggeredPanelData<L> {
             builder = builder.covariates(covariates.as_ref());
         }
         if let Some(clusters) = &self.clusters {
-            builder = builder.clusters(clusters);
+            builder = builder.cluster(clusters);
         }
         if let Some(cohort) = &self.comparison_cohort {
             builder = builder.comparison_cohort(cohort.as_slice());
@@ -645,7 +645,7 @@ mod tests {
         let panel = StaggeredPanel::builder(&UNIT, &PERIOD, &COHORT[..], &Y)
             .weights(epistat_core::CaseWeights::new(&w).expect("weights"))
             .covariates(x.as_ref())
-            .clusters(&clusters)
+            .cluster(&clusters)
             .comparison_cohort(&matched[..])
             .build()
             .unwrap();
@@ -699,7 +699,7 @@ mod tests {
         );
         let error = input(
             StaggeredPanel::builder(&UNIT, &PERIOD, &COHORT[..], &Y)
-                .clusters(&[0, 0])
+                .cluster(&[0, 0])
                 .build(),
         );
         assert_eq!(error.code(), "input.length");
@@ -797,7 +797,7 @@ mod tests {
         let clusters = [1, 1, 1, 4, 5, 4];
         let error = input(
             StaggeredPanel::builder(&UNIT, &PERIOD, &COHORT[..], &Y)
-                .clusters(&clusters)
+                .cluster(&clusters)
                 .build(),
         );
         assert_eq!(
@@ -822,7 +822,7 @@ mod tests {
             .unwrap()
             .covariates(x.as_ref())
             .unwrap()
-            .clusters(&[7, 8, 7, 8])
+            .cluster(&[7, 8, 7, 8])
             .unwrap();
         assert_eq!(data.labels(), ["y", "z"]);
         assert_eq!(data.rows(), [3, 1, 2, 0]);

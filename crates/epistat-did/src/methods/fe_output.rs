@@ -245,6 +245,6 @@ pub(crate) fn relative_period_name(period: Option<i64>) -> String {
 pub(crate) fn covariate_names(panel: &crate::methods::staggered::StaggeredPanel<'_>) -> Vec<String> {
     let n = panel.covariates().map_or(0, |x| x.ncols());
     panel
-        .covariate_names()
+        .names()
         .map_or_else(|| (0..n).map(|k| format!("x{k}")).collect(), <[String]>::to_vec)
 }

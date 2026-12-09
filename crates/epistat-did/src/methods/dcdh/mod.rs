@@ -274,7 +274,7 @@ pub enum DcdhSwitchers {
 pub enum DcdhEffectsEqual {
     /// No test.
     #[default]
-    No,
+    None,
     /// All effects.
     All,
     /// Effects `first..=last`, `last` cut to the number estimated.
@@ -326,7 +326,7 @@ epistat_core::spec! {
             drop_if_d_miss_before_first_switch / get_drop_if_d_miss_before_first_switch: bool =
                 false, r "drop_if_d_miss_before_first_switch";
             /// The equality test of the effects.
-            effects_equal / get_effects_equal: DcdhEffectsEqual = DcdhEffectsEqual::No,
+            effects_equal / get_effects_equal: DcdhEffectsEqual = DcdhEffectsEqual::None,
                 r "effects_equal";
             /// The level of the intervals; by default 95%.
             level / get_level: Level = Level::P95, r "ci_level";
@@ -1187,7 +1187,7 @@ fn assemble(
     };
     let p_joint_placebos = joint_test(&est(&placebos), &placebo_sums);
     let p_equal_effects = match options.effects_equal {
-        DcdhEffectsEqual::No => None,
+        DcdhEffectsEqual::None => None,
         DcdhEffectsEqual::All => equality_test(&est(&effects), &effect_sums),
         DcdhEffectsEqual::Range { first, last } => {
             let last = last.min(l);

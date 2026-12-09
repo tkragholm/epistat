@@ -222,3 +222,23 @@ pub mod triple_did;
 pub mod twfe;
 pub mod two_period;
 pub mod two_stage;
+
+/// The folds of cross-fitting of nuisance models: the number of folds and
+/// the seed of the random assignment to them.
+#[non_exhaustive]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct CrossFitting {
+    /// The number of folds, at least 2.
+    pub folds: usize,
+    /// The seed of the assignment to folds.
+    pub seed: epistat_core::Seed,
+}
+
+impl CrossFitting {
+    /// `folds` folds assigned from `seed`.
+    #[must_use]
+    pub const fn new(folds: usize, seed: epistat_core::Seed) -> Self {
+        Self { folds, seed }
+    }
+}

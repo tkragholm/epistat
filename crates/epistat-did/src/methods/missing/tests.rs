@@ -194,7 +194,7 @@ fn the_deprecated_entry_points_give_the_same_bits() {
     };
     let data = MissingData::builder(&treated, &pre, &post)
         .covariates(x.as_ref())
-        .clusters(&codes)
+        .cluster(&codes)
         .build()
         .unwrap();
     let folds = MissingFolds::CrossFit {

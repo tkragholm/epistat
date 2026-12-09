@@ -15,7 +15,7 @@ use rayon::prelude::*;
 use epistat_core::InputError;
 
 use super::{
-    MissingAssumption, MissingData, MissingFolds, MissingNuisance, MissingDid, NestedOutcome,
+    MissingAssumption, MissingData, MissingNuisance, MissingDid, NestedOutcome,
     compensated_sum,
 };
 use crate::error::Error;
@@ -496,12 +496,12 @@ pub(super) fn fit_nuisance(
         nested_control: (assumption == MissingAssumption::MarXY1).then(|| vec![0.0; n]),
     };
     match options.folds {
-        MissingFolds::None => {
+        None => {
             let all = vec![true; n];
             fit_fold(&roles, &designs, &all, None, &all, options, &mut out)?;
             Ok((out, 1))
         }
-        MissingFolds::CrossFit { folds, seed } => {
+        Some(super::CrossFitting { folds, seed }) => {
             let (fold, half) = fold_assignment(n, data.clusters(), folds, seed.value())?;
             for j in 0..folds {
                 let train: Vec<bool> = fold.iter().map(|&f| f != j).collect();

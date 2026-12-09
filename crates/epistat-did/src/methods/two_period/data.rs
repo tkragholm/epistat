@@ -204,7 +204,7 @@ impl<'a> TwoPeriodDataBuilder<'a> {
     }
 
     /// Cluster codes, one per row.
-    pub const fn clusters(mut self, clusters: &'a [u32]) -> Self {
+    pub const fn cluster(mut self, clusters: &'a [u32]) -> Self {
         self.clusters = Some(clusters);
         self
     }

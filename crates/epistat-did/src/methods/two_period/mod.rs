@@ -196,18 +196,34 @@ epistat_core::spec! {
             /// Convergence tolerance of the propensity fit, positive. The
             /// default is 1e-8, `glm`'s.
             tolerance / get_tolerance: f64 = 1e-8, r "epsilon";
-            /// Whether the traditional repeated cross-section doubly robust
+            /// How the traditional repeated cross-section doubly robust
             /// estimator, and the efficient ATT(g,t) estimator on a repeated
-            /// cross-section, which uses it, compute as `epistat-did` 0.1 and
-            /// `did_methods` 0.2 did, for reproducing results made with them:
-            /// the propensity score fitted without the sampling weights and
-            /// clipped, no trimming, and an influence function without the
-            /// estimation of the nuisance models. Off, the default, the
-            /// estimator is `DRDID::drdid_rc1`. The other estimators ignore
-            /// it.
-            legacy_repeated_cross_section / get_legacy_repeated_cross_section: bool = false, r _;
+            /// cross-section, which uses it, compute; by default as
+            /// `DRDID::drdid_rc1`. The other estimators ignore it.
+            repeated_cross_section / get_repeated_cross_section: RepeatedCrossSection =
+                RepeatedCrossSection::DrdidRc1, r _;
         }
     }
+}
+
+/// The computation of the traditional repeated cross-section doubly robust
+/// estimator.
+#[non_exhaustive]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+pub enum RepeatedCrossSection {
+    /// `DRDID::drdid_rc1`: the propensity score fitted with the sampling
+    /// weights, comparators with a score of 0.995 or more trimmed, and an
+    /// influence function with the estimation of the propensity score and
+    /// both outcome regressions.
+    #[default]
+    DrdidRc1,
+    /// As `epistat-did` 0.1 and `did_methods` 0.2, for reproducing results
+    /// made with them: the propensity score fitted without the sampling
+    /// weights and clipped, no trimming, and an influence function of the
+    /// cell means alone.
+    Legacy,
 }
 
 impl Default for NuisanceOptions {
@@ -251,7 +267,8 @@ impl NuisanceOptions {
             tol: self.tolerance,
             bootstrap_reps: replicates,
             bootstrap_seed: seed,
-            legacy_repeated_cross_section: self.legacy_repeated_cross_section,
+            legacy_repeated_cross_section: self.repeated_cross_section
+                == RepeatedCrossSection::Legacy,
             nuisance: policy,
         })
     }
@@ -446,7 +463,7 @@ impl TwoPeriod {
             builder = builder.covariates(x.as_ref());
         }
         if let Some(clusters) = &bound.clusters {
-            builder = builder.clusters(clusters);
+            builder = builder.cluster(clusters);
         }
         self.fit_data(&builder.build()?)
     }

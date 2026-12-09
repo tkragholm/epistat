@@ -147,7 +147,7 @@ impl<'a> MissingDataBuilder<'a> {
     }
 
     /// Cluster codes, one per unit.
-    pub const fn clusters(mut self, clusters: &'a [u32]) -> Self {
+    pub const fn cluster(mut self, clusters: &'a [u32]) -> Self {
         self.clusters = Some(clusters);
         self
     }
@@ -243,7 +243,7 @@ pub struct CrossFitFolds {
 }
 
 /// The folds that [`MissingDid::fit_data`] uses with
-/// [`MissingFolds::CrossFit`]: the
+/// [`MissingDid::folds`](super::MissingDid::folds): the
 /// units, or the clusters, are put in a random order from `seed` and dealt
 /// to the folds in turn, and within each fold alternately to the two halves
 /// of the nested regression. For cross-fitting other learners on the same

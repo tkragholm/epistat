@@ -102,7 +102,7 @@
 //! norm, a column that is collinear with the others among the rows of the
 //! fit.
 //!
-//! With [`MissingFolds::CrossFit`] the units (or the clusters, when the data
+//! With [`MissingDid::folds`] the units (or the clusters, when the data
 //! have them) are put in a random order from the seed and dealt to the folds
 //! in turn. For each fold the models are fitted on the other folds and
 //! predict for the fold, as in the paper's equation 10, and `theta` solves
@@ -164,7 +164,7 @@
 //! model is wrong. It clips the fitted propensity and `gamma` to
 //! `[0.01, 0.99]`, which changes the estimand where it binds; here they are
 //! used as fitted and refused at the caller's limits. Its simulations fit
-//! every model on all units, as [`MissingFolds::None`] does, without the
+//! every model on all units, as an unset [`MissingDid::folds`] does, without the
 //! cross-fitting the paper's theory assumes. On the reference's own
 //! predictions the estimate, influence function and standard error of
 //! [`MissingDid::fit_predictions`] agree with the code's to rounding.
@@ -188,7 +188,7 @@ pub(crate) use data::{MissingData, MissingPredictions};
 
 use epistat_core::{
     Acceptances, CodeOrder, Diagnostics, Estimate, FitError, InputError, Level, Missing,
-    PropensityRule, Seed, Table, check,
+    PropensityRule, Table, check,
 };
 use epistat_linalg::design::Terms;
 use epistat_inference::{ClusterRule, Influence, InfluenceScale, Keys};
@@ -234,25 +234,7 @@ pub struct NuisanceModels {
     pub nested: Option<Vec<usize>>,
 }
 
-/// Whether and how the nuisance models are cross-fitted.
-#[non_exhaustive]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
-pub enum MissingFolds {
-    /// Every model is fitted on all units, the default, as in the authors'
-    /// simulations.
-    #[default]
-    None,
-    /// The models are fitted on all folds but one and predict for that one.
-    CrossFit {
-        /// The number of folds, at least 2 and at most the number of units
-        /// (or clusters).
-        folds: usize,
-        /// The seed of the random order in which units are dealt to folds.
-        seed: Seed,
-    },
-}
+pub use crate::methods::CrossFitting;
 
 /// The response of the nested regression under [`MissingAssumption::MarXY1`].
 #[non_exhaustive]
@@ -293,9 +275,6 @@ epistat_core::spec! {
             /// in every model. Not used by
             /// [`fit_predictions`](Self::fit_predictions).
             models / get_models: NuisanceModels = NuisanceModels::default(), r _;
-            /// Whether the models are cross-fitted, by default not. Not used
-            /// by [`fit_predictions`](Self::fit_predictions).
-            folds / get_folds: MissingFolds = MissingFolds::None, r _;
             /// The level of the confidence interval.
             level / get_level: Level = Level::P95, r _;
             /// A `gamma` at or below this, for a unit whose `Y0` is
@@ -328,6 +307,10 @@ epistat_core::spec! {
             missing / get_missing: Missing = Missing::Error, r _;
         }
         maybe {
+            /// The folds of cross-fitting: the units, or the clusters, are
+            /// dealt to them; unset, every model is fitted on all units.
+            /// Not used by [`fit_predictions`](Self::fit_predictions).
+            folds / get_folds: CrossFitting, r _;
             /// The column of the unit.
             id / get_id: String as into, r _;
             /// The column of the period, with two distinct values.
@@ -392,7 +375,7 @@ impl MissingDid {
             builder = builder.covariates(x.as_ref());
         }
         if let Some(clusters) = &bound.clusters {
-            builder = builder.clusters(clusters);
+            builder = builder.cluster(clusters);
         }
         self.fit_data(&builder.build()?)
     }

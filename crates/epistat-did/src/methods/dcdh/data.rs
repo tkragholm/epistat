@@ -34,7 +34,7 @@ use crate::error::Error;
 /// | `outcome`, `treatment` | finite where given |
 /// | `weights` | finite and not negative |
 /// | `controls`, `het_covariates` | finite |
-/// | `strata`, `clusters`, `subgroups`, `het_covariates` | constant within a unit |
+/// | `strata`, `cluster`, `by`, `het_covariates` | constant within a unit |
 ///
 /// Periods are ranked, so only their order matters. A unit whose outcome or
 /// treatment is never observed takes no part.
@@ -164,7 +164,7 @@ impl<'a> SwitchingPanel<'a> {
 
     /// The subgroup code of each row (`by`), `None` without subgroups.
     #[must_use]
-    pub const fn subgroups(&self) -> Option<&'a [u32]> {
+    pub const fn by(&self) -> Option<&'a [u32]> {
         self.subgroups
     }
 
@@ -255,7 +255,7 @@ impl Columns {
             builder = builder.strata(s);
         }
         if let Some(c) = &self.clusters {
-            builder = builder.clusters(c);
+            builder = builder.cluster(c);
         }
         builder.build()
     }
@@ -289,14 +289,14 @@ impl<'a> SwitchingPanelBuilder<'a> {
     }
 
     /// Cluster codes, one per row and constant within a unit (`cluster`).
-    pub const fn clusters(mut self, clusters: &'a [u32]) -> Self {
+    pub const fn cluster(mut self, clusters: &'a [u32]) -> Self {
         self.clusters = Some(clusters);
         self
     }
 
     /// Subgroup codes, one per row and constant within a unit, for
     /// [`Dcdh::fit_by`](super::Dcdh::fit_by).
-    pub const fn subgroups(mut self, subgroups: &'a [u32]) -> Self {
+    pub const fn by(mut self, subgroups: &'a [u32]) -> Self {
         self.subgroups = Some(subgroups);
         self
     }
@@ -439,7 +439,7 @@ mod tests {
             .weights(epistat_core::CaseWeights::new(&w).expect("weights"))
             .controls(x.as_ref())
             .strata(&codes)
-            .clusters(&codes)
+            .cluster(&codes)
             .subgroups(&codes)
             .het_covariates(h.as_ref())
             .build()

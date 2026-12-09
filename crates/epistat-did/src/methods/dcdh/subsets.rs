@@ -37,7 +37,7 @@ pub struct DcdhPathResult {
 }
 
 /// The estimator on the units of each subgroup of the panel
-/// ([`SwitchingPanelBuilder::subgroups`](super::SwitchingPanelBuilder::subgroups)),
+/// ([`SwitchingPanelBuilder::by`](crate::engine::SwitchingPanelBuilder::by)),
 /// `by` of `did_multiplegt_dyn`, in increasing order of the subgroup codes.
 ///
 /// # Errors
@@ -47,7 +47,7 @@ pub struct DcdhPathResult {
 /// their own.
 pub fn by(data: &SwitchingPanel<'_>, options: &Dcdh) -> Result<Vec<DcdhSubgroup>, Error> {
     validate(options)?;
-    let Some(subgroups) = data.subgroups() else {
+    let Some(subgroups) = data.by() else {
         return Err(Error::Unsupported {
             what: "by on a panel without subgroups",
         });
