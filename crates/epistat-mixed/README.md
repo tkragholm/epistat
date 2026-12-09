@@ -4,14 +4,16 @@
 use epistat_mixed::prelude::*;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let x = Mat::from_fn(9, 2, |i, j| if j == 0 { 1.0 } else { (i % 3) as f64 });
+    let t = [0.0, 1.0, 2.0, 0.0, 1.0, 2.0, 0.0, 1.0, 2.0];
     let y = [1.0, 1.6, 2.1, 2.2, 2.9, 3.1, 0.4, 0.9, 1.7];
-    let groups = [1, 1, 1, 2, 2, 2, 3, 3, 3];
-    let data = MixedData::builder(x.as_ref(), &y, &groups)
-        .names(&["(Intercept)", "t"])
-        .build()?;
-    let fit = Lmm::default().fit(&data)?.require_converged()?;
-    println!("{}", fit.tidy()?);
+    let g = [1_i32, 1, 1, 2, 2, 2, 3, 3, 3];
+    let data = Table::builder().f64("t", &t).f64("y", &y).i32("g", &g).build()?;
+    let fit = Lmm::new()
+        .outcome("y")
+        .group("g")
+        .terms(Terms::new().numeric("t"))
+        .fit(&data)?;
+    println!("{fit}");
     Ok(())
 }
 ```

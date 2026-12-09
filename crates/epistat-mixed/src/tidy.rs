@@ -2,7 +2,8 @@
 //! [`epistat_core::Tidy`].
 //!
 //! The table holds the fixed effects with the covariance of the fit, named
-//! by the data's columns or `x0`, `x1`, ..., and refers each to the standard
+//! by the design (`age`, `sex[M]`) or, on the engine path, by the names
+//! given or `x0`, `x1`, ..., and refers each to the standard
 //! normal: the Wald intervals of `confint(fit, method = "Wald")`. `lme4`
 //! prints t statistics for a linear model without degrees of freedom or
 //! p-values; the p-values here are those of the normal reference, which
@@ -15,27 +16,31 @@
 //! fit, and AIC and BIC with the variance parameters counted, as `lme4`'s.
 //!
 //! ```
-//! use epistat_core::Tidy;
-//! use epistat_linalg::Mat;
-//! use epistat_mixed::{Lmm, MixedData};
+//! use epistat_core::{Fitted, Table, Tidy};
+//! use epistat_linalg::design::Terms;
+//! use epistat_mixed::Lmm;
 //!
-//! let x = Mat::from_fn(9, 2, |i, j| if j == 0 { 1.0 } else { (i % 3) as f64 });
+//! let t = [0.0, 1.0, 2.0, 0.0, 1.0, 2.0, 0.0, 1.0, 2.0];
 //! let y = [1.0, 1.6, 2.1, 2.2, 2.9, 3.1, 0.4, 0.9, 1.7];
-//! let groups = [1, 1, 1, 2, 2, 2, 3, 3, 3];
-//! let data = MixedData::builder(x.as_ref(), &y, &groups)
-//!     .names(&["(Intercept)", "t"])
-//!     .build()?;
-//! let fit = Lmm::default().fit(&data)?.require_converged()?;
-//! let t = fit.tidy()?.get("t").and_then(|t| t.estimate).expect("a slope");
-//! assert_eq!(t.estimate, fit.coefficients[1]);
+//! let g = [1_i32, 1, 1, 2, 2, 2, 3, 3, 3];
+//! let data = Table::builder().f64("t", &t).f64("y", &y).i32("g", &g).build()?;
+//! let fit = Lmm::new().outcome("y").group("g").terms(Terms::new().numeric("t")).fit(&data)?;
+//! let t = fit.estimate("t")?;
+//! assert_eq!(t.estimate, fit.estimates()[1]);
 //! assert_eq!(fit.glance().n, 9);
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
-use epistat_core::{Coefficients, Covariance, EffectScale, Glance, Level, Tidy, VarianceKind};
+use core::fmt;
+
+use epistat_core::{
+    Coefficients, Covariance, Diagnostics, EffectScale, Estimator, FitError, Fitted, Glance, Level,
+    Table, Tidy, VarianceKind,
+};
 use epistat_stats::likelihood;
 
-use crate::{Error, GlmmFit, LmmFit};
+use crate::bind;
+use crate::{Error, Glmm, GlmmFit, Lmm, LmmFit};
 
 /// The table of `coefficients` with `covariance`, or the refusal of a robust
 /// one.
@@ -71,70 +76,151 @@ fn table(
 }
 
 /// The summary with `k` parameters.
-fn summary(
-    n: usize,
-    log_likelihood: f64,
-    k: usize,
-    convergence: Option<crate::Convergence>,
-) -> Glance {
-    Glance::new(n, n, convergence.is_some_and(|c| c.converged))
+fn summary(n: usize, log_likelihood: f64, k: usize, diagnostics: &Diagnostics) -> Glance {
+    Glance::new(n, n)
         .with_log_likelihood(Some(log_likelihood), None)
         .with_information(
             Some(likelihood::aic(log_likelihood, k)),
             Some(likelihood::bic(log_likelihood, k, n)),
         )
-        .with_iterations(convergence.map(|c| c.iterations))
+        .with_iterations(diagnostics.convergence().map(|c| c.iterations))
 }
+
+/// The refusal of a fit to resampled counts: a group drawn twice must enter
+/// as two groups, which counts as weights cannot express.
+const NOT_BY_COUNTS: Error = Error::Unsupported {
+    what: "a fit to resample counts, which cannot duplicate a group; resample the groups and refit",
+};
 
 /// The fixed effects of a linear mixed model; see the [module](self).
 impl Tidy for LmmFit {
-    type Error = Error;
-
     fn coefficients(&self, level: Level, variance: VarianceKind) -> Result<Coefficients, Error> {
-        table(
-            &self.names,
-            &self.coefficients,
-            &self.covariance,
+        let table = table(
+            self.names(),
+            self.estimates(),
+            self.covariance(),
             level,
             variance,
             EffectScale::Identity,
-        )
+        )?;
+        bind::grouped(table, self.coding())
     }
 
     fn default_variance(&self) -> VarianceKind {
         VarianceKind::ModelBased
     }
 
+    fn level(&self) -> Level {
+        *self.spec().get_level()
+    }
+}
+
+impl Fitted for LmmFit {
+    type Error = Error;
+
+    fn diagnostics(&self) -> &Diagnostics {
+        self.diagnostics_ref()
+    }
+
     /// The parameters counted are the fixed effects, `θ` and `σ`.
     fn glance(&self) -> Glance {
-        let k = self.coefficients.len() + self.theta.len() + 1;
-        summary(self.n_rows, self.log_likelihood, k, self.convergence)
+        let k = self.estimates().len() + self.theta().len() + 1;
+        summary(self.n_rows(), self.log_likelihood(), k, self.diagnostics_ref())
+    }
+
+    fn to_table(&self) -> Table<'static> {
+        bind::long_table(self)
+    }
+}
+
+impl fmt::Display for LmmFit {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        bind::display(self, "Linear mixed model", f)
+    }
+}
+
+impl Estimator for Lmm {
+    type Fit = LmmFit;
+    type Error = Error;
+
+    fn fit(&self, data: &Table<'_>) -> Result<LmmFit, FitError<LmmFit, Error>> {
+        Self::fit(self, data)
+    }
+
+    /// Refused with [`Error::Unsupported`]: a group drawn twice by a cluster
+    /// bootstrap must enter as two groups, which counts as weights cannot
+    /// express.
+    fn fit_resampled(
+        &self,
+        _data: &Table<'_>,
+        _counts: &[u32],
+    ) -> Result<LmmFit, FitError<LmmFit, Error>> {
+        Err(FitError::Failed(NOT_BY_COUNTS))
     }
 }
 
 /// The fixed effects of a generalised linear mixed model; see the
 /// [module](self).
 impl Tidy for GlmmFit {
-    type Error = Error;
-
     fn coefficients(&self, level: Level, variance: VarianceKind) -> Result<Coefficients, Error> {
-        table(
-            &self.names,
-            &self.coefficients,
-            &self.covariance,
+        let table = table(
+            self.names(),
+            self.estimates(),
+            self.covariance(),
             level,
             variance,
-            self.effect,
-        )
+            self.effect(),
+        )?;
+        bind::grouped(table, self.coding())
     }
 
     fn default_variance(&self) -> VarianceKind {
         VarianceKind::ModelBased
     }
 
+    fn level(&self) -> Level {
+        *self.spec().get_level()
+    }
+}
+
+impl Fitted for GlmmFit {
+    type Error = Error;
+
+    fn diagnostics(&self) -> &Diagnostics {
+        self.diagnostics_ref()
+    }
+
     /// The parameters counted are the fixed effects and `θ`.
     fn glance(&self) -> Glance {
-        let k = self.coefficients.len() + 1;
-        summary(self.n_rows, self.log_likelihood, k, self.convergence)
+        let k = self.estimates().len() + 1;
+        summary(self.n_rows(), self.log_likelihood(), k, self.diagnostics_ref())
+    }
+
+    fn to_table(&self) -> Table<'static> {
+        bind::long_table(self)
+    }
+}
+
+impl fmt::Display for GlmmFit {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        bind::display(self, "Generalised linear mixed model", f)
+    }
+}
+
+impl Estimator for Glmm {
+    type Fit = GlmmFit;
+    type Error = Error;
+
+    fn fit(&self, data: &Table<'_>) -> Result<GlmmFit, FitError<GlmmFit, Error>> {
+        Self::fit(self, data)
+    }
+
+    /// Refused with [`Error::Unsupported`], as for [`Lmm`].
+    fn fit_resampled(
+        &self,
+        _data: &Table<'_>,
+        _counts: &[u32],
+    ) -> Result<GlmmFit, FitError<GlmmFit, Error>> {
+        Err(FitError::Failed(NOT_BY_COUNTS))
     }
 }

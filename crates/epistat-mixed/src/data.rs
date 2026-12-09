@@ -1,15 +1,18 @@
-//! The data a mixed model takes.
+//! The view a mixed model's engine fits: a built design and its role
+//! columns.
 
 #[cfg(doc)]
 use epistat_core::InputError;
-use epistat_core::check;
+use epistat_core::{CaseWeights, WeightKind, check};
 use epistat_linalg::MatRef;
 
 use crate::Error;
 
-/// The data of a mixed model: a design, a response, the group of each row,
-/// and optionally the variable of a random slope, prior weights and an
-/// offset.
+/// The data of a mixed model's engine: a design, a response, the group of
+/// each row, and optionally the variable of a random slope, prior weights
+/// and an offset. [`Lmm::fit`](crate::Lmm::fit) and
+/// [`Glmm::fit`](crate::Glmm::fit) build it from a table; a caller that has
+/// built its own design fits it with `fit_data`.
 ///
 /// The rows of a group need not be adjacent. Groups are ordered by their
 /// labels, which is the order of R's factor levels for integer labels, and
@@ -28,7 +31,11 @@ use crate::Error;
 ///   0 out, so such a row is refused here rather than at the fit,
 /// - column names, when given, that are not one per column of the design
 ///   ([`InputError::Length`]) or repeat an earlier name
-///   ([`InputError::Duplicate`]).
+///   ([`InputError::DuplicateOf`]),
+///
+/// and with [`Error::Unsupported`] weights of a kind other than prior
+/// weights: both models read a weight as a precision or a number of trials,
+/// as `lme4` does.
 ///
 /// No intercept is added: the design is the model's fixed-effects design as
 /// given, with a column of ones for an intercept. What else the data must
@@ -37,14 +44,15 @@ use crate::Error;
 ///
 /// ```
 /// use epistat_linalg::Mat;
-/// use epistat_mixed::{Lmm, MixedData};
+/// use epistat_mixed::Lmm;
+/// use epistat_mixed::engine::MixedData;
 ///
 /// let x = Mat::from_fn(8, 1, |_, _| 1.0);
 /// let y = [1.0, 1.4, 0.8, 2.1, 2.5, 1.9, 0.2, 0.5];
 /// let groups = [1, 1, 1, 2, 2, 2, 3, 3];
 /// let data = MixedData::builder(x.as_ref(), &y, &groups).build()?;
-/// let fit = Lmm::default().fit(&data)?;
-/// assert_eq!(fit.groups, [1, 2, 3]);
+/// let fit = Lmm::new().fit_data(&data)?;
+/// assert_eq!(fit.n_groups(), 3);
 /// # Ok::<(), epistat_mixed::Error>(())
 /// ```
 #[derive(Clone, Copy, Debug)]
@@ -53,7 +61,7 @@ pub struct MixedData<'a> {
     y: &'a [f64],
     groups: &'a [u32],
     slope: Option<&'a [f64]>,
-    weights: Option<&'a [f64]>,
+    weights: Option<CaseWeights<'a>>,
     offset: Option<&'a [f64]>,
     names: Option<&'a [&'a str]>,
 }
@@ -112,8 +120,8 @@ impl<'a> MixedData<'a> {
 
     /// The prior weights, 1 for every row when `None`.
     #[must_use]
-    pub const fn weights(&self) -> Option<&'a [f64]> {
-        self.weights
+    pub fn weights(&self) -> Option<&'a [f64]> {
+        self.weights.as_ref().map(CaseWeights::as_slice)
     }
 
     /// The offset, 0 for every row when `None`.
@@ -158,8 +166,9 @@ impl<'a> MixedDataBuilder<'a> {
         self
     }
 
-    /// Prior weights, as R's `weights`: 1 when not given.
-    pub const fn weights(mut self, weights: &'a [f64]) -> Self {
+    /// Prior weights, as R's `weights`: 1 when not given. `build` refuses
+    /// weights of another kind.
+    pub const fn case_weights(mut self, weights: CaseWeights<'a>) -> Self {
         self.data.weights = Some(weights);
         self
     }
@@ -190,7 +199,7 @@ impl<'a> MixedDataBuilder<'a> {
         check::same_length("groups", n, data.groups.len())?;
         for (what, column) in [
             ("slope", data.slope),
-            ("weights", data.weights),
+            ("weights", data.weights()),
             ("offset", data.offset),
         ] {
             if let Some(column) = column {
@@ -214,13 +223,25 @@ impl<'a> MixedDataBuilder<'a> {
         if let Some(offset) = data.offset {
             check::finite("offset", offset)?;
         }
-        if let Some(weights) = data.weights {
-            check::positive_weights("weights", weights)?;
+        if let Some(weights) = &data.weights {
+            if weights.kind() != WeightKind::Prior {
+                return Err(Error::Unsupported {
+                    what: "frequency or sampling weights in a mixed model, which reads prior weights",
+                });
+            }
+            check::positive_weights("weights", weights.as_slice())?;
         }
         if let Some(names) = data.names {
             check::same_length("names", data.x.ncols(), names.len())?;
-            if let Some(row) = (1..names.len()).find(|&j| names[..j].contains(&names[j])) {
-                return Err(epistat_core::InputError::Duplicate { what: "names", row }.into());
+            for (row, name) in names.iter().enumerate() {
+                if let Some(first) = names[..row].iter().position(|n| n == name) {
+                    return Err(epistat_core::InputError::DuplicateOf {
+                        what: "names",
+                        row,
+                        first,
+                    }
+                    .into());
+                }
             }
         }
         Ok(data)

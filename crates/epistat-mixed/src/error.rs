@@ -5,9 +5,10 @@
 //! other epistat crate. The input errors whose payload the shared type cannot
 //! carry, such as the row of a response outside the family's support, have
 //! variants of their own. The other variants are failures of the computation
-//! on accepted input. [`Classify`] gives a binding the kind and a stable code.
+//! on accepted input. [`Classify`] gives a binding the concept and the crate
+//! that raised the error.
 
-use epistat_core::{Classify, ErrorKind, InputError};
+use epistat_core::{Classify, CoefficientError, Concept, FitError, InputError, Refusal};
 
 /// Why a mixed model could not be fitted or evaluated.
 #[non_exhaustive]
@@ -15,10 +16,11 @@ use epistat_core::{Classify, ErrorKind, InputError};
 pub enum Error {
     /// The input cannot be used: a column of the wrong length, a value that
     /// is not finite, a weight that is negative (or, for the linear model,
-    /// not positive), a control or a parameter outside its range.
+    /// not positive), a control or a parameter outside its range, a role
+    /// that is not set or names a column the table does not have.
     #[error(transparent)]
     Input(#[from] InputError),
-    /// `mixed.response`: a response lies outside the support of the family.
+    /// `input.domain`: a response lies outside the support of the family.
     #[error("response {row} is {value}, outside the family's support")]
     Response {
         /// The row.
@@ -26,7 +28,7 @@ pub enum Error {
         /// The response.
         value: f64,
     },
-    /// `mixed.too_few_rows`: the design has no more rows than columns, so the
+    /// `fit.singular`: the design has no more rows than columns, so the
     /// fixed effects and the residual variance are not identified.
     #[error("{rows} rows for {coefficients} coefficients, more rows are needed")]
     TooFewRows {
@@ -35,79 +37,91 @@ pub enum Error {
         /// Its columns.
         coefficients: usize,
     },
-    /// `mixed.rank_deficient`: the columns of the design are linearly
-    /// dependent, so the fixed effects are not identified.
+    /// `fit.singular`: the columns of the design are linearly dependent, so
+    /// the fixed effects are not identified.
     #[error("the design matrix does not have full column rank")]
     RankDeficient,
-    /// `mixed.unsupported`: the model does not fit what was asked: a family and
-    /// link other than the binomial with the logit and the Poisson with the
-    /// log, or a random slope in a generalised linear mixed model.
+    /// `unsupported.option`: the model does not fit what was asked: a family
+    /// and link other than the binomial with the logit and the Poisson with
+    /// the log, a random slope in a generalised linear mixed model, weights
+    /// of a kind other than prior weights, or a robust covariance.
     #[error("not available: {what}")]
     Unsupported {
         /// What was asked for.
         what: &'static str,
     },
-    /// `mixed.mode`: the conditional mode of a cluster could not be found.
+    /// `fit.numerical`: the conditional mode of a cluster could not be
+    /// found.
     #[error("the conditional mode of cluster {cluster} did not converge")]
     Mode {
-        /// The cluster, as its position among the increasing labels.
+        /// The cluster, as its position among the groups in code order.
         cluster: usize,
     },
-    /// `mixed.not_converged`: a fit asked to have converged did not, after
-    /// `iterations` iterations, or was made by `evaluate` without
-    /// optimising.
-    #[error("no convergence in {iterations} iterations")]
-    NotConverged {
-        /// The iterations run.
-        iterations: usize,
-    },
-    /// `mixed.not_finite_start`: the criterion is not finite at the start of
-    /// the optimisation.
+    /// `fit.numerical`: the criterion is not finite at the start of the
+    /// optimisation.
     #[error("the criterion is not finite at the starting values")]
     NotFiniteStart,
     /// The starting fit without random effects failed.
     #[error(transparent)]
     Start(#[from] epistat_glm::Error),
+    /// The design could not be built from the terms and the table.
+    #[error(transparent)]
+    Design(epistat_linalg::Error),
     /// A small dense system could not be formed.
     #[error(transparent)]
     Linalg(#[from] epistat_linalg::Error),
     /// A coefficient table could not be formed.
     #[error(transparent)]
     Table(epistat_stats::Error),
+    /// A coefficient asked for by name is not in the fit's table, or has no
+    /// estimate or ratio.
+    #[error(transparent)]
+    Coefficient(#[from] CoefficientError),
+    /// A fit was refused for a concern its specification does not accept,
+    /// such as non-convergence; the refused fit itself is in the
+    /// [`FitError`] the fit returned.
+    #[error(transparent)]
+    Refused(#[from] Refusal),
 }
 
 impl Classify for Error {
-    fn kind(&self) -> ErrorKind {
-        match self {
-            Self::Input(error) => error.kind(),
-            Self::Start(error) => error.kind(),
-            Self::Linalg(error) => error.kind(),
-            Self::Table(error) => error.kind(),
-            Self::Response { .. } | Self::TooFewRows { .. } => ErrorKind::Input,
-            Self::Unsupported { .. } => ErrorKind::Unsupported,
-            Self::RankDeficient
-            | Self::Mode { .. }
-            | Self::NotFiniteStart
-            | Self::NotConverged { .. } => ErrorKind::Numerical,
-        }
-    }
-
-    fn code(&self) -> &'static str {
+    fn code(&self) -> Concept {
         match self {
             Self::Input(error) => error.code(),
             Self::Start(error) => error.code(),
-            Self::Linalg(error) => error.code(),
+            Self::Design(error) | Self::Linalg(error) => error.code(),
             Self::Table(error) => error.code(),
-            Self::Response { .. } => "mixed.response",
-            Self::TooFewRows { .. } => "mixed.too_few_rows",
-            Self::RankDeficient => "mixed.rank_deficient",
-            Self::Unsupported { .. } => "mixed.unsupported",
-            Self::Mode { .. } => "mixed.mode",
-            Self::NotFiniteStart => "mixed.not_finite_start",
-            Self::NotConverged { .. } => "mixed.not_converged",
+            Self::Coefficient(error) => error.code(),
+            Self::Refused(refusal) => refusal.code(),
+            Self::Response { .. } => Concept::Domain,
+            Self::TooFewRows { .. } | Self::RankDeficient => Concept::Singular,
+            Self::Unsupported { .. } => Concept::UnsupportedOption,
+            Self::Mode { .. } | Self::NotFiniteStart => Concept::Numerical,
+        }
+    }
+
+    /// `"epistat-mixed"`, or for a wrapped error of another crate, or a
+    /// refusal, the crate that raised it.
+    fn origin(&self) -> &'static str {
+        match self {
+            Self::Start(error) => error.origin(),
+            Self::Design(error) | Self::Linalg(error) => error.origin(),
+            Self::Table(error) => error.origin(),
+            Self::Coefficient(error) => error.origin(),
+            Self::Refused(refusal) => refusal.origin(),
+            _ => ORIGIN,
         }
     }
 }
+
+impl<F> From<FitError<F, Self>> for Error {
+    fn from(error: FitError<F, Self>) -> Self {
+        error.into_error()
+    }
+}
+
+/// The crate name every error raised here reports as its origin.
+pub(crate) const ORIGIN: &str = "epistat-mixed";
 
 /// A convergence tolerance is positive and finite.
 pub(crate) fn tolerance(value: f64) -> Result<(), Error> {

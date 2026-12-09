@@ -92,8 +92,13 @@
 //! 2. Bates D, Mächler M, Bolker B, Walker S. Fitting linear mixed-effects
 //!    models using lme4. J Stat Softw. 2015;67(1):1-48.
 
-use epistat_core::{Covariance, Extensible, check};
+use epistat_core::role::Weights;
+use epistat_core::{
+    Covariance, Diagnostics, FitError, FitPolicy, Label, Labels, Level, Missing, Table,
+    check,
+};
 use epistat_linalg::cholesky::{Pivot, cholesky_lower, cholesky_lower_in_place};
+use epistat_linalg::design::{Coding, Intercept, Terms};
 use epistat_linalg::small::{
     cholesky_inverse, cholesky_solve, forward_solve, log_det_from_cholesky,
 };
@@ -101,9 +106,11 @@ use epistat_linalg::{MatRef, matvec_into, weighted_gram, weighted_xtz};
 use epistat_optim::bfgs::Bfgs;
 use rayon::prelude::*;
 
-use crate::error::{iterations, tolerance};
+use crate::bind::{self, Roles};
+use crate::error::{ORIGIN, iterations, tolerance};
 use crate::groups::Groups;
-use crate::{Error, MixedData};
+use crate::Error;
+use crate::data::MixedData;
 
 /// Clusters per block of a parallel sum. The sums of a block are taken in
 /// cluster order and the blocks are added in order, so the block size fixes
@@ -115,6 +122,8 @@ const SINGULAR: f64 = 1e-4;
 
 /// The criterion a linear mixed model is fitted by.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum Criterion {
     /// Restricted maximum likelihood, `lmer`'s default.
     Reml,
@@ -122,146 +131,310 @@ pub enum Criterion {
     Ml,
 }
 
-/// A linear mixed model and its fitting controls.
-///
-/// The default is `lmer`'s: REML, with tolerance `1e-8` and 200 iterations.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Lmm {
-    /// The criterion.
-    pub criterion: Criterion,
-    /// The fit has converged when the Newton step from the returned `θ` is
-    /// below this times `max(1, |θ|)`, Euclidean norms. BFGS also stops when
-    /// the norm of the gradient of the criterion divided by `n` (ML) or
-    /// `n - p` (REML) is below it.
-    pub tolerance: f64,
-    /// The most BFGS iterations.
-    pub max_iterations: usize,
-    #[doc(hidden)]
-    pub _extensible: Extensible,
-}
-
-impl Lmm {
-    /// A model fitted by `criterion`, with tolerance `1e-8` and 200
-    /// iterations.
-    #[must_use]
-    pub const fn new(criterion: Criterion) -> Self {
-        Self {
-            criterion,
-            tolerance: 1e-8,
-            max_iterations: 200,
-            _extensible: Extensible::NEW,
+epistat_core::spec! {
+    /// A linear mixed model with a random intercept, and optionally one
+    /// random slope, for one grouping factor: `lmer(y ~ x + (1 | g))` or
+    /// `lmer(y ~ x + (1 + t | g))`.
+    ///
+    /// The outcome, group, slope, weights and offset are columns of the
+    /// table named by their setters, and the fixed effects a list of
+    /// [`Terms`], with an intercept unless [`intercept`](Self::intercept)
+    /// says otherwise. The controls are `lmer`'s: REML, with tolerance
+    /// `1e-8` and 200 iterations.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct Lmm {
+        optional {
+            /// The criterion the model is fitted by.
+            criterion / get_criterion: Criterion = Criterion::Reml, r "REML";
+            /// The fixed effects.
+            terms / get_terms: Terms = Terms::new(), r "formula";
+            /// Whether the design of the fixed effects has a column of ones.
+            intercept / get_intercept: Intercept = Intercept::Included, r "formula";
+            /// What the fit accepts of its own optimisation.
+            policy / get_policy: FitPolicy = FitPolicy::strict(), r _;
+            /// The level of the Wald intervals of the coefficient table.
+            level / get_level: Level = Level::P95, r "level";
+            /// What a null in a column the model reads does.
+            missing / get_missing: Missing = Missing::Error, r "na.action";
+            /// The fit has converged when the Newton step from the returned
+            /// `θ` is below this times `max(1, |θ|)`, Euclidean norms. BFGS
+            /// also stops when the norm of the gradient of the criterion
+            /// divided by `n` (ML) or `n - p` (REML) is below it.
+            tolerance / get_tolerance: f64 = 1e-8, r _;
+            /// The most BFGS iterations.
+            max_iterations / get_max_iterations: usize = 200, r _;
+        }
+        maybe {
+            /// The column of the outcome.
+            outcome / get_outcome: String, r "formula";
+            /// The column of the grouping factor, `g` in `(1 | g)`: integers,
+            /// text or a factor.
+            group / get_group: String, r "formula";
+            /// The column of the variable `t` of a random slope, as
+            /// `(1 + t | g)`.
+            slope / get_slope: String, r "formula";
+            /// Prior weights, the only kind a mixed model reads.
+            weights / get_weights: Weights, r "weights";
+            /// The column of a known part of the mean.
+            offset / get_offset: String, r "offset";
         }
     }
 }
 
 impl Default for Lmm {
     fn default() -> Self {
-        Self::new(Criterion::Reml)
+        Self::new()
     }
-}
-
-/// How the optimisation ended.
-#[non_exhaustive]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Convergence {
-    /// BFGS iterations, summed over the interior and boundary fits.
-    pub iterations: usize,
-    /// Whether BFGS met its tolerance.
-    pub converged: bool,
 }
 
 /// A fitted linear mixed model.
-#[non_exhaustive]
 #[derive(Clone, Debug)]
-#[must_use = "a fit can stop without converging: check `convergence` or call `require_converged()`"]
+#[must_use]
 pub struct LmmFit {
-    /// The fixed effects.
-    pub coefficients: Vec<f64>,
-    /// Their covariance `σ² M^{-1}`, `p x p`; an entry that is not finite is
-    /// `None`.
-    pub covariance: Covariance,
-    /// The residual standard deviation `σ`.
-    pub sigma: f64,
-    /// `lme4`'s `θ`, the lower triangle of `Λ` by columns, with a
-    /// non-negative diagonal.
-    pub theta: Vec<f64>,
-    /// The covariance `σ² ΛΛ'` of the random effects, `q x q`, the intercept
-    /// first; an entry that is not finite is `None`.
-    pub random_covariance: Covariance,
-    /// The criterion: `-2` times the REML log likelihood (`REMLcrit`) or
-    /// `-2` times the log likelihood (`deviance`).
-    pub criterion: f64,
-    /// `-criterion / 2`, which is what `logLik` reports.
-    pub log_likelihood: f64,
-    /// The gradient of the criterion with respect to `θ`.
-    pub gradient: Vec<f64>,
-    /// The group labels, increasing; the order of the modes.
-    pub groups: Vec<u32>,
-    /// The conditional modes `b_i`, row-major `G x q`.
-    pub modes: Vec<f64>,
-    /// Their conditional covariances `σ² Λ A_i^{-1} Λ'`, `G` row-major
-    /// `q x q` blocks.
-    pub mode_covariances: Vec<f64>,
-    /// The intraclass correlation `τ² / (τ² + σ²)` of a random-intercept
-    /// model; `None` with a random slope, where it depends on the slope's
-    /// variable.
-    pub icc: Option<f64>,
-    /// Whether a diagonal entry of `Λ` is 0, so that the random-effect
-    /// covariance is singular.
-    pub singular: bool,
-    /// How the optimisation ended, `None` for [`Lmm::evaluate`].
-    pub convergence: Option<Convergence>,
-    /// The names of the columns of the design.
-    pub(crate) names: Vec<String>,
-    /// The rows of the data.
-    pub(crate) n_rows: usize,
+    coefficients: Vec<f64>,
+    covariance: Covariance,
+    sigma: f64,
+    theta: Vec<f64>,
+    random_covariance: Covariance,
+    criterion: f64,
+    log_likelihood: f64,
+    gradient: Vec<f64>,
+    groups: Labels,
+    modes: Vec<f64>,
+    mode_covariances: Vec<f64>,
+    icc: Option<f64>,
+    singular: bool,
+    names: Vec<String>,
+    n_rows: usize,
+    diagnostics: Diagnostics,
+    spec: Lmm,
+    coding: Option<Coding>,
 }
 
 impl LmmFit {
-    /// The fit, if its optimisation converged; a fit that stopped at its
-    /// iteration limit is otherwise returned with `converged` false in
-    /// [`convergence`](Self::convergence), as `lme4` returns one with a
-    /// warning.
-    ///
-    /// # Errors
-    ///
-    /// [`Error::NotConverged`] with the iterations run, and with none for a
-    /// fit made by `evaluate`, which did not optimise.
-    pub fn require_converged(self) -> Result<Self, Error> {
-        match self.convergence {
-            Some(c) if c.converged => Ok(self),
-            c => Err(Error::NotConverged {
-                iterations: c.map_or(0, |c| c.iterations),
-            }),
-        }
+    /// The fixed effects, in the order of the design's columns.
+    #[must_use]
+    pub fn estimates(&self) -> &[f64] {
+        &self.coefficients
     }
 
-    /// The conditional modes of group `label`: its random intercept, then
-    /// its slope when the model has one. `None` for a label without rows.
+    /// The covariance `σ² M^{-1}` of the fixed effects, `p x p`; an entry
+    /// that is not finite is `None`.
     #[must_use]
-    pub fn mode(&self, label: u32) -> Option<&[f64]> {
+    pub const fn covariance(&self) -> &Covariance {
+        &self.covariance
+    }
+
+    /// The residual standard deviation `σ`.
+    #[must_use]
+    pub const fn sigma(&self) -> f64 {
+        self.sigma
+    }
+
+    /// `lme4`'s `θ`, the lower triangle of `Λ` by columns, with a
+    /// non-negative diagonal.
+    #[must_use]
+    pub fn theta(&self) -> &[f64] {
+        &self.theta
+    }
+
+    /// The covariance `σ² ΛΛ'` of the random effects, `q x q`, the intercept
+    /// first; an entry that is not finite is `None`.
+    #[must_use]
+    pub const fn random_covariance(&self) -> &Covariance {
+        &self.random_covariance
+    }
+
+    /// The criterion: `-2` times the REML log likelihood (`REMLcrit`) or
+    /// `-2` times the log likelihood (`deviance`).
+    #[must_use]
+    pub const fn criterion(&self) -> f64 {
+        self.criterion
+    }
+
+    /// `-criterion / 2`, which is what `logLik` reports.
+    #[must_use]
+    pub const fn log_likelihood(&self) -> f64 {
+        self.log_likelihood
+    }
+
+    /// The gradient of the criterion with respect to `θ`.
+    #[must_use]
+    pub fn gradient(&self) -> &[f64] {
+        &self.gradient
+    }
+
+    /// The labels of the groups, in the order of the modes: the natural
+    /// order of the labels, numbers by value and text by its bytes.
+    #[must_use]
+    pub const fn groups(&self) -> &Labels {
+        &self.groups
+    }
+
+    /// The number of groups.
+    #[must_use]
+    pub fn n_groups(&self) -> usize {
+        self.groups.len()
+    }
+
+    /// The conditional modes `b_i`, row-major `G x q`.
+    #[must_use]
+    pub fn modes(&self) -> &[f64] {
+        &self.modes
+    }
+
+    /// Their conditional covariances `σ² Λ A_i^{-1} Λ'`, `G` row-major
+    /// `q x q` blocks.
+    #[must_use]
+    pub fn mode_covariances(&self) -> &[f64] {
+        &self.mode_covariances
+    }
+
+    /// The intraclass correlation `τ² / (τ² + σ²)` of a random-intercept
+    /// model; `None` with a random slope, where it depends on the slope's
+    /// variable.
+    #[must_use]
+    pub const fn icc(&self) -> Option<f64> {
+        self.icc
+    }
+
+    /// Whether a diagonal entry of `Λ` is 0, so that the random-effect
+    /// covariance is singular.
+    #[must_use]
+    pub const fn singular(&self) -> bool {
+        self.singular
+    }
+
+    /// The names of the fixed effects, from the design.
+    #[must_use]
+    pub fn names(&self) -> &[String] {
+        &self.names
+    }
+
+    /// The rows fitted.
+    #[must_use]
+    pub const fn n_rows(&self) -> usize {
+        self.n_rows
+    }
+
+    /// The diagnostics, for the crate's trait implementations.
+    pub(crate) const fn diagnostics_ref(&self) -> &Diagnostics {
+        &self.diagnostics
+    }
+
+    /// The specification the fit was made by.
+    pub const fn spec(&self) -> &Lmm {
+        &self.spec
+    }
+
+    /// The coding of the design, for a fit made from a table.
+    #[must_use]
+    pub const fn coding(&self) -> Option<&Coding> {
+        self.coding.as_ref()
+    }
+
+    /// The conditional modes of the group labelled `label`: its random
+    /// intercept, then its slope when the model has one. `None` for a label
+    /// without rows.
+    #[must_use]
+    pub fn mode(&self, label: Label<'_>) -> Option<&[f64]> {
         let q = self.random_covariance.dim();
-        let g = self.groups.binary_search(&label).ok()?;
+        let g = position(&self.groups, label)?;
         self.modes.get(g * q..(g + 1) * q)
     }
 }
 
+/// The position of `label` among `labels`.
+pub(crate) fn position(labels: &Labels, label: Label<'_>) -> Option<usize> {
+    (0..labels.len()).find(|&g| u32::try_from(g).ok().and_then(|g| labels.get(g)) == Some(label))
+}
+
 impl Lmm {
-    /// Fits the model to `data`, with a random slope when the data have one.
-    /// The prior weights must be positive and the offset is a known part of
-    /// the mean.
+    /// The roles of the specification.
+    fn roles(&self) -> Roles<'_> {
+        Roles {
+            outcome: self.get_outcome().map(String::as_str),
+            group: self.get_group().map(String::as_str),
+            slope: self.get_slope().map(String::as_str),
+            weights: self.get_weights(),
+            offset: self.get_offset().map(String::as_str),
+            terms: self.get_terms(),
+            intercept: *self.get_intercept(),
+            missing: *self.get_missing(),
+        }
+    }
+
+    /// Fits the model to `data`: the outcome, group, slope, weights and
+    /// offset read from the columns the specification names, and the design
+    /// of the fixed effects built from its terms. The prior weights must be
+    /// positive and the offset is a known part of the mean.
+    ///
+    /// ```
+    /// use epistat_core::{Table, Tidy};
+    /// use epistat_linalg::design::Terms;
+    /// use epistat_mixed::Lmm;
+    ///
+    /// let t = [0.0, 1.0, 2.0, 0.0, 1.0, 2.0, 0.0, 1.0, 2.0];
+    /// let y = [1.0, 1.6, 2.1, 2.2, 2.9, 3.1, 0.4, 0.9, 1.7];
+    /// let g = [1_i32, 1, 1, 2, 2, 2, 3, 3, 3];
+    /// let data = Table::builder().f64("t", &t).f64("y", &y).i32("g", &g).build()?;
+    /// let fit = Lmm::new()
+    ///     .outcome("y")
+    ///     .group("g")
+    ///     .terms(Terms::new().numeric("t"))
+    ///     .fit(&data)?;
+    /// assert!(fit.tidy()?.get("t").is_some());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     ///
     /// # Errors
     ///
-    /// [`Error::Input`] for a tolerance that is not positive and finite, an
-    /// iteration limit of 0, or a weight that is not positive;
-    /// [`Error::TooFewRows`] and [`Error::RankDeficient`] for a design whose
-    /// fixed effects are not identified; [`Error::NotFiniteStart`] when the
-    /// criterion is not finite at the start.
-    pub fn fit(&self, data: &MixedData<'_>) -> Result<LmmFit, Error> {
-        tolerance(self.tolerance)?;
-        iterations(self.max_iterations)?;
-        let problem = Problem::new(data, self.criterion)?;
+    /// [`FitError::Refused`] with the fit when the optimisation did not
+    /// converge and the [`policy`](Self::policy) does not accept it.
+    /// [`FitError::Failed`] with [`Error::Input`] for an outcome or group
+    /// role that is not set, a column that is missing, of the wrong kind or
+    /// null, a tolerance that is not positive and finite, an iteration limit
+    /// of 0, or a weight that is not positive; [`Error::Unsupported`] for
+    /// weights other than prior weights; [`Error::Design`] when the design
+    /// cannot be built; [`Error::TooFewRows`] and [`Error::RankDeficient`]
+    /// for a design whose fixed effects are not identified;
+    /// [`Error::NotFiniteStart`] when the criterion is not finite at the
+    /// start.
+    ///
+    /// Under [`Missing::DropRows`] the rows with a null in a column the model
+    /// reads are left out first, and the fit's diagnostics count them.
+    pub fn fit(&self, data: &Table<'_>) -> Result<LmmFit, FitError<LmmFit, Error>> {
+        let roles = self.roles();
+        let kept = roles.kept(data)?;
+        let table = kept.as_ref().map_or(data, |(table, _)| table);
+        let bound = roles.bind(table)?;
+        let names = bound.names();
+        let mut fit = self.fit_unchecked(&bound.view(&names)?)?;
+        fit.groups = bound.labels();
+        fit.coding = Some(bound.coding());
+        if let Some((_, dropped)) = kept {
+            fit.diagnostics = bind::with_dropped(fit.diagnostics, dropped);
+        }
+        FitError::check(fit, ORIGIN)
+    }
+
+    /// Fits the model to the engine's view `data`, whose design the caller
+    /// built. The controls, policy and level are the specification's; its
+    /// roles and terms are not read.
+    ///
+    /// # Errors
+    ///
+    /// As [`fit`](Self::fit), for the controls and the data.
+    pub fn fit_data(&self, data: &MixedData<'_>) -> Result<LmmFit, FitError<LmmFit, Error>> {
+        FitError::check(self.fit_unchecked(data)?, ORIGIN)
+    }
+
+    /// The fit to `data` with its diagnostics, not yet checked against the
+    /// policy.
+    fn fit_unchecked(&self, data: &MixedData<'_>) -> Result<LmmFit, Error> {
+        tolerance(*self.get_tolerance())?;
+        iterations(*self.get_max_iterations())?;
+        let problem = Problem::new(data, *self.get_criterion())?;
         let q = problem.q;
         let k = q * (q + 1) / 2;
         let diagonal: &[usize] = if q == 1 { &[0] } else { &[0, 2] };
@@ -293,33 +466,37 @@ impl Lmm {
             }
         }
         let mut fit = problem.at(&theta)?;
-        fit.convergence = Some(Convergence {
-            iterations,
-            converged,
-        });
+        fit.diagnostics = bind::diagnostics(*self.get_policy(), Some((converged, iterations)));
+        self.label(fit, data)
+    }
+
+    /// `fit` with the names, rows, groups and specification of `data` and
+    /// `self`.
+    fn label(&self, mut fit: LmmFit, data: &MixedData<'_>) -> Result<LmmFit, Error> {
         fit.names = data.term_names();
         fit.n_rows = data.n_rows();
+        fit.spec = self.clone();
         Ok(fit)
     }
 
     /// The fit at a given `θ`, with `β`, `σ` and everything else at their
     /// profiled values, as `lme4` reports them for a model whose optimiser
-    /// returned `θ`.
+    /// returned `θ`. The fit has no convergence in its diagnostics, since
+    /// nothing was optimised.
     ///
     /// # Errors
     ///
-    /// As [`Lmm::fit`] for the data, and [`Error::Input`] when `theta` does
-    /// not have 1 entry (no slope) or 3 (a slope), or has one that is not
-    /// finite.
-    pub fn evaluate(&self, data: &MixedData<'_>, theta: &[f64]) -> Result<LmmFit, Error> {
-        let problem = Problem::new(data, self.criterion)?;
+    /// As [`Lmm::fit_data`] for the data, and [`Error::Input`] when `theta`
+    /// does not have 1 entry (no slope) or 3 (a slope), or has one that is
+    /// not finite.
+    pub fn evaluate_data(&self, data: &MixedData<'_>, theta: &[f64]) -> Result<LmmFit, Error> {
+        let problem = Problem::new(data, *self.get_criterion())?;
         let k = problem.q * (problem.q + 1) / 2;
         check::same_length("theta", k, theta.len())?;
         check::finite("theta", theta)?;
         let mut fit = problem.at(theta)?;
-        fit.names = data.term_names();
-        fit.n_rows = data.n_rows();
-        Ok(fit)
+        fit.diagnostics = bind::diagnostics(*self.get_policy(), None);
+        self.label(fit, data)
     }
 
     /// Minimises the criterion over the free entries of `theta`, in place,
@@ -344,11 +521,12 @@ impl Lmm {
             }
             t
         };
-        let bfgs = Bfgs {
-            max_iterations: self.max_iterations,
-            gradient_tolerance: self.tolerance,
-            ..Bfgs::default()
-        };
+        // A search that stops short is finished by the Newton steps of
+        // `polish`, which decide whether the fit converged.
+        let bfgs = Bfgs::new()
+            .max_iterations(*self.get_max_iterations())
+            .gradient_tolerance(*self.get_tolerance())
+            .policy(FitPolicy::strict().accept_non_convergence());
         let start: Vec<f64> = index.iter().map(|&j| theta[j]).collect();
         let result = bfgs.minimize(
             &start,
@@ -407,7 +585,7 @@ impl Lmm {
             let mut step = gradient.clone();
             cholesky_solve(&factor, k, &mut step)?;
             let scale = norm(&index.iter().map(|&j| theta[j]).collect::<Vec<_>>()).max(1.0);
-            if norm(&step) <= self.tolerance * scale {
+            if norm(&step) <= *self.get_tolerance() * scale {
                 return Ok(true);
             }
             let mut trial = theta.to_vec();
@@ -1029,14 +1207,16 @@ impl<'a> Problem<'a> {
             criterion,
             log_likelihood: -criterion / 2.0,
             gradient: e.gradient,
-            groups: self.groups.labels.clone(),
+            groups: crate::bind::integer_labels(&self.groups.labels),
             modes,
             mode_covariances: covariances,
             icc,
             singular,
-            convergence: None,
             names: Vec::new(),
             n_rows: 0,
+            diagnostics: Diagnostics::default(),
+            spec: Lmm::new(),
+            coding: None,
         })
     }
 }

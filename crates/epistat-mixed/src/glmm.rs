@@ -91,7 +91,7 @@
 //!
 //! The Laplace approximation is poor for binary outcomes in small clusters,
 //! such as sibling pairs, and the quadrature then needs more nodes. Comparing
-//! [`Glmm::evaluate`] at the estimate for several numbers of nodes shows how
+//! [`Glmm::evaluate_data`] at the estimate for several numbers of nodes shows how
 //! much the approximation moves the likelihood.
 //!
 //! # Scope
@@ -125,8 +125,14 @@
 //! 4. Liu Q, Pierce DA. A note on Gauss-Hermite quadrature. Biometrika.
 //!    1994;81(3):624-9.
 
-use epistat_core::{CaseWeights, Covariance, Extensible, check};
-use epistat_glm::{Family, Glm, GlmData, Link};
+use epistat_core::role::Weights;
+use epistat_core::{
+    CaseWeights, Covariance, Diagnostics, EffectScale, FitError, FitPolicy, Label, Labels, Level,
+    Missing, Table, check,
+};
+use epistat_glm::engine::GlmData;
+use epistat_glm::{Family, Glm, Link};
+use epistat_linalg::design::{Coding, Intercept, Terms};
 use epistat_linalg::cholesky::{Pivot, cholesky_lower_in_place};
 use epistat_linalg::small::{cholesky_inverse, cholesky_solve};
 use epistat_linalg::{Mat, MatRef, matvec_into, xtv};
@@ -135,136 +141,228 @@ use epistat_simd::math;
 use epistat_stats::dist::gamma::ln_gamma;
 use rayon::prelude::*;
 
-use crate::error::{iterations, tolerance};
+use crate::bind::{self, Roles};
+use crate::error::{ORIGIN, iterations, tolerance};
 use crate::groups::Groups;
-use crate::lmm::{BLOCK, check_size, covariance};
+use crate::lmm::{BLOCK, check_size, covariance, position};
 use crate::quadrature::gauss_hermite;
-use crate::{Convergence, Error, MixedData};
+use crate::Error;
+use crate::data::MixedData;
 
 /// `lme4`'s tolerance below which `θ` counts as zero.
 const SINGULAR: f64 = 1e-4;
 
-/// A generalised linear mixed model with a random intercept and its fitting
-/// controls.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Glmm {
-    /// The family: [`Family::Binomial`] or [`Family::Poisson`].
-    pub family: Family,
-    /// The link: [`Link::Logit`] for the binomial, [`Link::Log`] for the
-    /// Poisson family.
-    pub link: Link,
-    /// The quadrature, `nAGQ`.
-    pub nodes: Nodes,
-    /// The fit has converged when the Newton step from the returned
-    /// `(θ, β)` is below this times `max(1, |(θ, β)|)`, Euclidean norms. BFGS
-    /// also stops when the norm of the gradient of `-2 ln L / N` is below it.
-    pub tolerance: f64,
-    /// The most BFGS iterations of one search.
-    pub max_iterations: usize,
-    #[doc(hidden)]
-    pub _extensible: Extensible,
+epistat_core::spec! {
+    /// A generalised linear mixed model with a random intercept for one
+    /// grouping factor, `glmer(y ~ x + (1 | g), family, nAGQ)`.
+    ///
+    /// The outcome, group, weights and offset are columns of the table named
+    /// by their setters, and the fixed effects a list of [`Terms`], with an
+    /// intercept unless [`intercept`](Self::intercept) says otherwise. Only
+    /// the binomial family with the logit link and the Poisson family with
+    /// the log link fit. The controls are tolerance `1e-8` and 200
+    /// iterations of one search.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct Glmm {
+        required {
+            /// The family: [`Family::Binomial`] or [`Family::Poisson`].
+            family / get_family: Family, r "family";
+            /// The link: [`Link::Logit`] for the binomial, [`Link::Log`] for
+            /// the Poisson family.
+            link / get_link: Link, r "family";
+        }
+        optional {
+            /// The quadrature of the likelihood.
+            nodes / get_nodes: Nodes = Nodes::Laplace, r "nAGQ";
+            /// The fixed effects.
+            terms / get_terms: Terms = Terms::new(), r "formula";
+            /// Whether the design of the fixed effects has a column of ones.
+            intercept / get_intercept: Intercept = Intercept::Included, r "formula";
+            /// What the fit accepts of its own optimisation.
+            policy / get_policy: FitPolicy = FitPolicy::strict(), r _;
+            /// The level of the Wald intervals of the coefficient table.
+            level / get_level: Level = Level::P95, r "level";
+            /// What a null in a column the model reads does.
+            missing / get_missing: Missing = Missing::Error, r "na.action";
+            /// The fit has converged when the Newton step from the returned
+            /// `(θ, β)` is below this times `max(1, |(θ, β)|)`, Euclidean
+            /// norms. BFGS also stops when the norm of the gradient of
+            /// `-2 ln L / N` is below it.
+            tolerance / get_tolerance: f64 = 1e-8, r _;
+            /// The most BFGS iterations of one search.
+            max_iterations / get_max_iterations: usize = 200, r _;
+        }
+        maybe {
+            /// The column of the outcome: a proportion for the binomial
+            /// family, with the number of trials as the weight, or a count.
+            outcome / get_outcome: String, r "formula";
+            /// The column of the grouping factor, `g` in `(1 | g)`.
+            group / get_group: String, r "formula";
+            /// Prior weights, the number of trials of a binomial proportion.
+            weights / get_weights: Weights, r "weights";
+            /// The column of a known part of the linear predictor.
+            offset / get_offset: String, r "offset";
+        }
+    }
 }
 
 impl Glmm {
     /// The binomial model with the logit link by the Laplace approximation,
-    /// `glmer(.., family = binomial)`, with the controls of [`Glmm::new`].
+    /// `glmer(.., family = binomial)`.
     #[must_use]
-    pub const fn binomial() -> Self {
-        Self::new(Family::Binomial, Link::Logit, Nodes::Laplace)
+    pub fn binomial() -> Self {
+        Self::new(Family::Binomial, Link::Logit)
     }
 
     /// The Poisson model with the log link by the Laplace approximation,
-    /// `glmer(.., family = poisson)`, with the controls of [`Glmm::new`].
+    /// `glmer(.., family = poisson)`.
     #[must_use]
-    pub const fn poisson() -> Self {
-        Self::new(Family::Poisson, Link::Log, Nodes::Laplace)
-    }
-
-    /// A model with the quadrature `nodes`, tolerance `1e-8` and 200
-    /// iterations. Only the two pairs of [`binomial`](Self::binomial) and
-    /// [`poisson`](Self::poisson) fit; [`Glmm::fit`] refuses the others.
-    #[must_use]
-    pub const fn new(family: Family, link: Link, nodes: Nodes) -> Self {
-        Self {
-            family,
-            link,
-            nodes,
-            tolerance: 1e-8,
-            max_iterations: 200,
-            _extensible: Extensible::NEW,
-        }
+    pub fn poisson() -> Self {
+        Self::new(Family::Poisson, Link::Log)
     }
 }
 
 /// A fitted generalised linear mixed model.
-#[non_exhaustive]
 #[derive(Clone, Debug)]
-#[must_use = "a fit can stop without converging: check `convergence` or call `require_converged()`"]
+#[must_use]
 pub struct GlmmFit {
-    /// The fixed effects.
-    pub coefficients: Vec<f64>,
-    /// Their covariance, `p x p`, from the Hessian of the likelihood in
-    /// `(θ, β)`; every entry `None` when that Hessian is not positive
-    /// definite, and an entry that is not finite is `None`.
-    pub covariance: Covariance,
-    /// The standard deviation `θ` of the random intercept.
-    pub theta: f64,
-    /// The standard error of `θ`; `None` at `θ = 0` or when the Hessian is
-    /// not positive definite.
-    pub theta_se: Option<f64>,
-    /// The approximated marginal log likelihood, with the constants of the
-    /// family included.
-    pub log_likelihood: f64,
-    /// The gradient of `-2` times the log likelihood with respect to
-    /// `(θ, β)`.
-    pub gradient: Vec<f64>,
-    /// The group labels, increasing; the order of the modes.
-    pub groups: Vec<u32>,
-    /// The conditional modes `b_i = θ û_i`.
-    pub modes: Vec<f64>,
-    /// Their conditional variances `θ² / a_i`.
-    pub mode_variances: Vec<f64>,
-    /// The latent-scale intraclass correlation `θ² / (θ² + π²/3)` of the
-    /// logit link; `None` for the Poisson family.
-    pub icc_latent: Option<f64>,
-    /// Whether `θ` is 0.
-    pub singular: bool,
-    /// The quadrature of the likelihood.
-    pub nodes: Nodes,
-    /// How the optimisation ended, `None` for [`Glmm::evaluate`].
-    pub convergence: Option<Convergence>,
-    /// The names of the columns of the design.
-    pub(crate) names: Vec<String>,
-    /// The scale of the coefficients.
-    pub(crate) effect: epistat_core::EffectScale,
-    /// The rows of the data.
-    pub(crate) n_rows: usize,
+    coefficients: Vec<f64>,
+    covariance: Covariance,
+    theta: f64,
+    theta_se: Option<f64>,
+    log_likelihood: f64,
+    gradient: Vec<f64>,
+    groups: Labels,
+    modes: Vec<f64>,
+    mode_variances: Vec<f64>,
+    icc_latent: Option<f64>,
+    singular: bool,
+    names: Vec<String>,
+    effect: EffectScale,
+    n_rows: usize,
+    diagnostics: Diagnostics,
+    spec: Glmm,
+    coding: Option<Coding>,
 }
 
 impl GlmmFit {
-    /// The fit, if its optimisation converged; a fit that stopped at its
-    /// iteration limit is otherwise returned with `converged` false in
-    /// [`convergence`](Self::convergence), as `lme4` returns one with a
-    /// warning.
-    ///
-    /// # Errors
-    ///
-    /// [`Error::NotConverged`] with the iterations run, and with none for a
-    /// fit made by `evaluate`, which did not optimise.
-    pub fn require_converged(self) -> Result<Self, Error> {
-        match self.convergence {
-            Some(c) if c.converged => Ok(self),
-            c => Err(Error::NotConverged {
-                iterations: c.map_or(0, |c| c.iterations),
-            }),
-        }
+    /// The fixed effects, in the order of the design's columns.
+    #[must_use]
+    pub fn estimates(&self) -> &[f64] {
+        &self.coefficients
     }
 
-    /// The conditional mode `b_i` of group `label`, `None` for a label
-    /// without rows.
+    /// Their covariance, `p x p`, from the Hessian of the likelihood in
+    /// `(θ, β)`; every entry `None` when that Hessian is not positive
+    /// definite, and an entry that is not finite is `None`.
     #[must_use]
-    pub fn mode(&self, label: u32) -> Option<f64> {
-        let g = self.groups.binary_search(&label).ok()?;
+    pub const fn covariance(&self) -> &Covariance {
+        &self.covariance
+    }
+
+    /// The standard deviation `θ` of the random intercept.
+    #[must_use]
+    pub const fn theta(&self) -> f64 {
+        self.theta
+    }
+
+    /// The standard error of `θ`; `None` at `θ = 0` or when the Hessian is
+    /// not positive definite.
+    #[must_use]
+    pub const fn theta_se(&self) -> Option<f64> {
+        self.theta_se
+    }
+
+    /// The approximated marginal log likelihood, with the constants of the
+    /// family included.
+    #[must_use]
+    pub const fn log_likelihood(&self) -> f64 {
+        self.log_likelihood
+    }
+
+    /// The gradient of `-2` times the log likelihood with respect to
+    /// `(θ, β)`.
+    #[must_use]
+    pub fn gradient(&self) -> &[f64] {
+        &self.gradient
+    }
+
+    /// The labels of the groups, in the order of the modes.
+    #[must_use]
+    pub const fn groups(&self) -> &Labels {
+        &self.groups
+    }
+
+    /// The number of groups.
+    #[must_use]
+    pub fn n_groups(&self) -> usize {
+        self.groups.len()
+    }
+
+    /// The conditional modes `b_i = θ û_i`.
+    #[must_use]
+    pub fn modes(&self) -> &[f64] {
+        &self.modes
+    }
+
+    /// Their conditional variances `θ² / a_i`.
+    #[must_use]
+    pub fn mode_variances(&self) -> &[f64] {
+        &self.mode_variances
+    }
+
+    /// The latent-scale intraclass correlation `θ² / (θ² + π²/3)` of the
+    /// logit link; `None` for the Poisson family.
+    #[must_use]
+    pub const fn icc_latent(&self) -> Option<f64> {
+        self.icc_latent
+    }
+
+    /// Whether `θ` is 0.
+    #[must_use]
+    pub const fn singular(&self) -> bool {
+        self.singular
+    }
+
+    /// The names of the fixed effects.
+    #[must_use]
+    pub fn names(&self) -> &[String] {
+        &self.names
+    }
+
+    /// The scale of the coefficients: log odds ratios or log rate ratios.
+    #[must_use]
+    pub const fn effect(&self) -> EffectScale {
+        self.effect
+    }
+
+    /// The rows fitted.
+    #[must_use]
+    pub const fn n_rows(&self) -> usize {
+        self.n_rows
+    }
+
+    /// The diagnostics, for the crate's trait implementations.
+    pub(crate) const fn diagnostics_ref(&self) -> &Diagnostics {
+        &self.diagnostics
+    }
+
+    /// The specification the fit was made by.
+    pub const fn spec(&self) -> &Glmm {
+        &self.spec
+    }
+
+    /// The coding of the design, for a fit made from a table.
+    #[must_use]
+    pub const fn coding(&self) -> Option<&Coding> {
+        self.coding.as_ref()
+    }
+
+    /// The conditional mode `b_i` of the group labelled `label`, `None` for
+    /// a label without rows.
+    #[must_use]
+    pub fn mode(&self, label: Label<'_>) -> Option<f64> {
+        let g = position(&self.groups, label)?;
         self.modes.get(g).copied()
     }
 }
@@ -273,6 +371,8 @@ impl GlmmFit {
 /// `nAGQ`.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum Nodes {
     /// The Laplace approximation, one node, `nAGQ = 1`.
     #[default]
@@ -521,7 +621,7 @@ struct Contribution {
 
 impl<'a> Problem<'a> {
     fn new(model: &Glmm, data: &MixedData<'a>) -> Result<Self, Error> {
-        let kind = match (model.family, model.link) {
+        let kind = match (*model.get_family(), *model.get_link()) {
             (Family::Binomial, Link::Logit) => Kind::Binomial,
             (Family::Poisson, Link::Log) => Kind::Poisson,
             _ => {
@@ -546,9 +646,9 @@ impl<'a> Problem<'a> {
         if let Some((row, &value)) = y.iter().enumerate().find(|&(_, &v)| !valid(v)) {
             return Err(Error::Response { row, value });
         }
-        tolerance(model.tolerance)?;
-        iterations(model.max_iterations)?;
-        let (nodes, node_weights) = gauss_hermite(model.nodes.count())?;
+        tolerance(*model.get_tolerance())?;
+        iterations(*model.get_max_iterations())?;
+        let (nodes, node_weights) = gauss_hermite(model.get_nodes().count())?;
         let log_weights = nodes
             .iter()
             .zip(&node_weights)
@@ -977,7 +1077,6 @@ impl<'a> Problem<'a> {
         &self,
         params: &[f64],
         modes: &mut [f64],
-        nodes: Nodes,
         hessian: Option<Vec<f64>>,
     ) -> Result<GlmmFit, Error> {
         let e = self.evaluate(params, modes, true)?;
@@ -1027,19 +1126,20 @@ impl<'a> Problem<'a> {
             theta_se,
             log_likelihood: -e.value / 2.0 + self.constant,
             gradient: e.gradient,
-            groups: self.groups.labels.clone(),
+            groups: crate::bind::integer_labels(&self.groups.labels),
             modes: modes_b,
             mode_variances,
             icc_latent,
             singular,
-            nodes,
-            convergence: None,
             names: Vec::new(),
             effect: match self.kind {
                 Kind::Binomial => epistat_core::EffectScale::LogOddsRatio,
                 Kind::Poisson => epistat_core::EffectScale::LogRateRatio,
             },
             n_rows: self.n,
+            diagnostics: Diagnostics::default(),
+            spec: Glmm::binomial(),
+            coding: None,
         })
     }
 
@@ -1055,11 +1155,12 @@ impl<'a> Problem<'a> {
         inverse_hessian: &[f64],
     ) -> Result<(f64, usize, bool), Error> {
         let scale = self.n as f64;
-        let bfgs = Bfgs {
-            max_iterations: controls.max_iterations,
-            gradient_tolerance: controls.tolerance,
-            ..Bfgs::default()
-        };
+        // A search that stops at its limit is restarted below while it
+        // improves; whether the fit converged is decided by `polish`.
+        let bfgs = Bfgs::new()
+            .max_iterations(*controls.get_max_iterations())
+            .gradient_tolerance(*controls.get_tolerance())
+            .policy(FitPolicy::strict().accept_non_convergence());
         let k = free.len();
         let mut h0 = vec![0.0; k * k];
         for (a, &i) in free.iter().enumerate() {
@@ -1108,7 +1209,7 @@ impl<'a> Problem<'a> {
             // evaluated.
             self.evaluate(params, &mut cache, false)?;
             *modes = cache;
-            converged = minimum.converged;
+            converged = minimum.converged();
             if converged || !improved {
                 break;
             }
@@ -1118,23 +1219,95 @@ impl<'a> Problem<'a> {
 }
 
 impl Glmm {
-    /// Fits the model to `data`: the response is a proportion for the
-    /// binomial family, with the number of trials as the prior weight, the
-    /// weights are not negative and the offset is a known part of the linear
-    /// predictor.
+    /// The roles of the specification.
+    fn roles(&self) -> Roles<'_> {
+        Roles {
+            outcome: self.get_outcome().map(String::as_str),
+            group: self.get_group().map(String::as_str),
+            slope: None,
+            weights: self.get_weights(),
+            offset: self.get_offset().map(String::as_str),
+            terms: self.get_terms(),
+            intercept: *self.get_intercept(),
+            missing: *self.get_missing(),
+        }
+    }
+
+    /// Fits the model to `data`: the outcome, group, weights and offset
+    /// read from the columns the specification names, and the design of
+    /// the fixed effects built from its terms. The response is a proportion
+    /// for the binomial family, with the number of trials as the prior
+    /// weight, or a count; the weights are not negative and the offset is a
+    /// known part of the linear predictor.
+    ///
+    /// ```
+    /// use epistat_core::{Table, Tidy};
+    /// use epistat_linalg::design::Terms;
+    /// use epistat_mixed::{Glmm, Nodes};
+    ///
+    /// let x = [0.0, 1.0, 0.0, 1.0, 0.0, 1.0, 0.0, 1.0, 0.0, 1.0, 0.0, 1.0];
+    /// let y = [0.0, 1.0, 0.0, 0.0, 1.0, 1.0, 1.0, 0.0, 0.0, 1.0, 1.0, 1.0];
+    /// let g = ["a", "a", "a", "b", "b", "b", "c", "c", "c", "d", "d", "d"];
+    /// let data = Table::builder().f64("x", &x).f64("y", &y).text("g", &g).build()?;
+    /// let fit = Glmm::binomial()
+    ///     .nodes(Nodes::Adaptive(5))
+    ///     .outcome("y")
+    ///     .group("g")
+    ///     .terms(Terms::new().numeric("x"))
+    ///     .fit(&data)?;
+    /// assert_eq!(fit.n_groups(), 4);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     ///
     /// # Errors
     ///
-    /// [`Error::Unsupported`] for a family and link other than binomial-logit
-    /// and Poisson-log, or data with a random slope; [`Error::Input`] for a
-    /// tolerance that is not positive and finite, an iteration limit of 0 or
-    /// a number of nodes outside `1..=100`; [`Error::Response`] for a
-    /// response outside the family's support; [`Error::TooFewRows`] and
+    /// [`FitError::Refused`] with the fit when the optimisation did not
+    /// converge and the [`policy`](Self::policy) does not accept it.
+    /// [`FitError::Failed`] with [`Error::Unsupported`] for a family and
+    /// link other than binomial-logit and Poisson-log, or weights other
+    /// than prior weights; [`Error::Input`] for an outcome or group role
+    /// that is not set, a column that is missing, of the wrong kind or null,
+    /// a tolerance that is not positive and finite, an iteration limit of 0
+    /// or a number of nodes outside `1..=100`; [`Error::Design`] when the
+    /// design cannot be built; [`Error::Response`] for a response outside
+    /// the family's support; [`Error::TooFewRows`] and
     /// [`Error::RankDeficient`] for a design whose fixed effects are not
     /// identified; [`Error::Start`] when the fit without random effects
     /// fails; [`Error::Mode`] and [`Error::NotFiniteStart`] when the
     /// likelihood cannot be evaluated.
-    pub fn fit(&self, data: &MixedData<'_>) -> Result<GlmmFit, Error> {
+    ///
+    /// Under [`Missing::DropRows`] the rows with a null in a column the model
+    /// reads are left out first, and the fit's diagnostics count them.
+    pub fn fit(&self, data: &Table<'_>) -> Result<GlmmFit, FitError<GlmmFit, Error>> {
+        let roles = self.roles();
+        let kept = roles.kept(data)?;
+        let table = kept.as_ref().map_or(data, |(table, _)| table);
+        let bound = roles.bind(table)?;
+        let names = bound.names();
+        let mut fit = self.fit_unchecked(&bound.view(&names)?)?;
+        fit.groups = bound.labels();
+        fit.coding = Some(bound.coding());
+        if let Some((_, dropped)) = kept {
+            fit.diagnostics = bind::with_dropped(fit.diagnostics, dropped);
+        }
+        FitError::check(fit, ORIGIN)
+    }
+
+    /// Fits the model to the engine's view `data`, whose design the caller
+    /// built. The family, link, nodes, controls, policy and level are the
+    /// specification's; its roles and terms are not read.
+    ///
+    /// # Errors
+    ///
+    /// As [`fit`](Self::fit), for the model and the data, and
+    /// [`Error::Unsupported`] for data with a random slope.
+    pub fn fit_data(&self, data: &MixedData<'_>) -> Result<GlmmFit, FitError<GlmmFit, Error>> {
+        FitError::check(self.fit_unchecked(data)?, ORIGIN)
+    }
+
+    /// The fit to `data` with its diagnostics, not yet checked against the
+    /// policy.
+    fn fit_unchecked(&self, data: &MixedData<'_>) -> Result<GlmmFit, Error> {
         let problem = Problem::new(self, data)?;
         let p = problem.p;
         let mut start = GlmData::builder(data.x(), data.y());
@@ -1145,10 +1318,15 @@ impl Glmm {
         if let Some(offset) = data.offset() {
             start = start.offset(offset);
         }
-        let start = Glm::new(self.family, self.link).fit(&start.build()?)?;
+        // The fit without random effects only starts the search, so its own
+        // convergence and separation are not the model's.
+        let start = Glm::new(*self.get_family(), *self.get_link())
+            .policy(FitPolicy::strict().accept_non_convergence().accept_separation())
+            .fit_data(&start.build()?)
+            .map_err(epistat_glm::Error::from)?;
         let mut params = Vec::with_capacity(p + 1);
         params.push(1.0);
-        for c in &start.coefficients {
+        for c in start.estimates() {
             params.push(c.ok_or(Error::RankDeficient)?);
         }
         let k = p + 1;
@@ -1157,8 +1335,8 @@ impl Glmm {
         h0[0] = 1.0;
         for i in 0..p {
             for j in 0..p {
-                h0[(1 + i) * k + 1 + j] =
-                    scale * start.covariance.as_slice()[i * p + j].ok_or(Error::RankDeficient)?;
+                h0[(1 + i) * k + 1 + j] = scale
+                    * start.covariance().as_slice()[i * p + j].ok_or(Error::RankDeficient)?;
             }
         }
         let mut modes = vec![0.0; problem.groups.count()];
@@ -1182,27 +1360,27 @@ impl Glmm {
             }
         }
         let (converged, steps, hessian) =
-            problem.polish(self.tolerance, &mut params, &mut modes, &free)?;
+            problem.polish(*self.get_tolerance(), &mut params, &mut modes, &free)?;
         iterations += steps;
-        let mut fit = problem.at(&params, &mut modes, self.nodes, hessian)?;
-        fit.convergence = Some(Convergence {
-            iterations,
-            converged,
-        });
+        let mut fit = problem.at(&params, &mut modes, hessian)?;
+        fit.diagnostics = bind::diagnostics(*self.get_policy(), Some((converged, iterations)));
         fit.names = data.term_names();
+        fit.spec = self.clone();
         Ok(fit)
     }
 
     /// The fit at given `θ` and `β`: the log likelihood, its gradient, the
     /// modes and their variances, and the covariance from the Hessian there.
-    /// The sign of `θ` is ignored, since the likelihood is even in it.
+    /// The sign of `θ` is ignored, since the likelihood is even in it. The
+    /// fit has no convergence in its diagnostics, since nothing was
+    /// optimised.
     ///
     /// # Errors
     ///
-    /// As [`Glmm::fit`] for the model and the data, and [`Error::Input`] when
-    /// `beta` does not have one entry per column of the design or a parameter
-    /// is not finite.
-    pub fn evaluate(
+    /// As [`Glmm::fit_data`] for the model and the data, and
+    /// [`Error::Input`] when `beta` does not have one entry per column of
+    /// the design or a parameter is not finite.
+    pub fn evaluate_data(
         &self,
         data: &MixedData<'_>,
         theta: f64,
@@ -1215,8 +1393,10 @@ impl Glmm {
         let mut params = vec![theta.abs()];
         params.extend_from_slice(beta);
         let mut modes = vec![0.0; problem.groups.count()];
-        let mut fit = problem.at(&params, &mut modes, self.nodes, None)?;
+        let mut fit = problem.at(&params, &mut modes, None)?;
+        fit.diagnostics = bind::diagnostics(*self.get_policy(), None);
         fit.names = data.term_names();
+        fit.spec = self.clone();
         Ok(fit)
     }
 }
