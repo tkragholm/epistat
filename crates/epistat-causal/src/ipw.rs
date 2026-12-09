@@ -4,26 +4,27 @@
 //!
 //! # Weights
 //!
-//! The propensity `e_i = P(A_i = 1 | z_i) = expit(z_i' gamma)` is the fit of a
-//! logistic regression of the treatment on the design `z` with the case
-//! weights `s`. The weight of person `i` for the estimand is
+//! The propensity
+//! $e_i = \Pr(A_i = 1 \mid z_i) = \operatorname{expit}(z_i^\top \gamma)$ is the
+//! fit of a logistic regression of the treatment on the design $z$ with the
+//! case weights $s$. The weight of person $i$ for the estimand is
 //!
-//! ```text
-//!        treated          control           population
-//! ATE    1 / e            1 / (1 - e)       everyone
-//! ATT    1                e / (1 - e)       the treated
-//! ATC    (1 - e) / e      1                 the controls
-//! ATO    1 - e            e                 the overlap population, weight e (1 - e)
-//! ```
+//! | Estimand | Treated | Control | Population |
+//! | --- | --- | --- | --- |
+//! | ATE | $1 / e$ | $1 / (1 - e)$ | everyone |
+//! | ATT | $1$ | $e / (1 - e)$ | the treated |
+//! | ATC | $(1 - e) / e$ | $1$ | the controls |
+//! | ATO | $1 - e$ | $e$ | the overlap population, weight $e (1 - e)$ |
 //!
 //! the weights of `WeightIt::weightit(method = "glm")` and of
 //! `PSweight::PSweight` (`"IPW"`, `"treated"`, `"overlap"`). The overlap
 //! weights of Li, Morgan and Zaslavsky (2018) balance the covariates of the
 //! propensity model exactly and are bounded by 1.
 //!
-//! The mean outcome in each arm under the weights, `theta_a = sum s w A_a y /
-//! sum s w A_a`, is the Hájek estimator, and their difference estimates the
-//! effect in the population of the estimand.
+//! The mean outcome in each arm under the weights,
+//! $\hat\theta_a = \sum s w A_a y / \sum s w A_a$ with $A_a$ the indicator of
+//! arm $a$, is the Hájek estimator, and their difference estimates the effect
+//! in the population of the estimand.
 //!
 //! # Variance
 //!
@@ -31,24 +32,23 @@
 //! models with the weights `s w`, the means a regression on the indicators of
 //! the two arms, and their variance is that of the stacked estimating
 //! equations of the propensity model and the outcome model, as in
-//! [`crate::balancing`]: `IF_i = H^-1 (U_i + B phi_i)` with `B = sum_j U_j
-//! dlog_j'`, `phi_i` the influence of `gamma` from
-//! `epistat_glm::Fit::influence_functions` and
+//! [`crate::balancing`]: $\mathrm{IF}_ i = H^{-1} (U_i + B \phi_i)$ with
+//! $B = \sum_j U_j d_j^\top$, $\phi_i$ the influence of $\gamma$ from
+//! `epistat_glm::Fit::influence_functions` and $d = \partial \log w / \partial \gamma$
 //!
-//! ```text
-//!        treated           control
-//! ATE    -(1 - e) z        e z
-//! ATT    0                 z
-//! ATC    -z                0
-//! ATO    -e z              (1 - e) z
-//! ```
+//! | Estimand | Treated | Control |
+//! | --- | --- | --- |
+//! | ATE | $-(1 - e) z$ | $e z$ |
+//! | ATT | $0$ | $z$ |
+//! | ATC | $-z$ | $0$ |
+//! | ATO | $-e z$ | $(1 - e) z$ |
 //!
-//! the derivative `dlog w / d gamma`. This is the M-estimation variance of
-//! `WeightIt::glm_weightit` (`vcov = "asympt"`) and of `PSweight`, with the
-//! `n` divisor, and with clusters the factor `G / (G - 1)`.
-//! [`WeightVariance::Fixed`] leaves out `B phi_i` and takes the weights as
-//! known, `glm_weightit`'s `vcov = "HC0"`; `survey::svyglm` gives the same
-//! with the factor `n / (n - 1)`. Taking the weights as known overstates the
+//! This is the M-estimation variance of `WeightIt::glm_weightit`
+//! (`vcov = "asympt"`) and of `PSweight`, with the $n$ divisor, and with
+//! clusters the factor $G / (G - 1)$. [`WeightVariance::Fixed`] leaves out
+//! $B \phi_i$ and takes the weights as known, `glm_weightit`'s
+//! `vcov = "HC0"`; `survey::svyglm` gives the same with the factor
+//! $n / (n - 1)$. Taking the weights as known overstates the
 //! variance of the effect in the population and can understate that of the
 //! effect on the treated (Lunceford and Davidian 2004; Reifeis and Hudgens
 //! 2022).
@@ -438,9 +438,10 @@ pub struct IpwFit {
     spec: Ipw,
 }
 
-/// The weight of a person in arm `treated` with propensity `e` for the
-/// estimand, and `kappa` with `dlog w / d gamma = kappa z` for the logistic
-/// model's coefficients `gamma`. The estimand is one of the ATE, ATT, ATC and
+/// The weight of a person in arm `treated` with propensity $e$ for the
+/// estimand, and $\kappa$ with
+/// $\partial \log w / \partial \gamma = \kappa z$ for the logistic model's
+/// coefficients $\gamma$. The estimand is one of the ATE, ATT, ATC and
 /// ATO, which the caller has checked.
 pub(crate) fn treatment_weight(estimand: Estimand, treated: bool, e: f64) -> (f64, f64) {
     match (estimand, treated) {
