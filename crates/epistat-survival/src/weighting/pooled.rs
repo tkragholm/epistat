@@ -93,8 +93,11 @@
 //! 3. van der Wal WM, Geskus RB. ipw: an R package for inverse probability
 //!    weighting. J Stat Softw 2011;43(13):1-23.
 
-use epistat_core::InputError;
+use core::fmt;
+
+use epistat_core::{CodeOrder, InputError, Missing, Probability, Table};
 use epistat_glm::{Family, Glm, Link};
+use epistat_linalg::design::{Design, Intercept, Terms};
 use epistat_linalg::{Mat, MatRef};
 use epistat_stats::weighted::{
     ProbabilityBounds, QuantileLimit, quantile_limits, running_products,
@@ -103,9 +106,200 @@ use epistat_stats::weighted::{
 use super::summary::WeightSummary;
 use crate::check::refuse_non_finite_matrix;
 use crate::error::{Error, Result};
-use crate::surv::SurvData;
+use crate::bind::{self, Kept, Roles};
+use crate::surv::{Surv, SurvData};
 
 pub(crate) mod engine;
+
+/// What the weights of [`Ipwtm`] are for, `type` of `ipwtm`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+#[non_exhaustive]
+pub enum IpwtmType {
+    /// Censoring, `"cens"`: the rows are intervals at risk of censoring.
+    #[default]
+    Cens,
+    /// An absorbing treatment, `"first"`: the rows up to and including the
+    /// first treated one.
+    First,
+    /// A treatment that may switch, `"all"`: every row.
+    All,
+}
+
+epistat_core::spec! {
+    /// Inverse probability weights from a pooled logistic model of
+    /// censoring or of a treatment that changes over time, R's
+    /// `ipw::ipwtm(exposure, family = "binomial", numerator, denominator,
+    /// id, tstart, timevar, type, data, trunc)`: the follow-up, the subject,
+    /// the event and the terms of the models by column name.
+    ///
+    /// [`fit`](Self::fit) gives the [`PooledIpcw`] of every row. The models
+    /// have an intercept. See the [module documentation](self).
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct Ipwtm {
+        required {
+            /// The follow-up of the person-period rows: the exit time, the
+            /// entry time and the status.
+            surv / get_surv: Surv, r "timevar";
+            /// The column of the subject.
+            id / get_id: String as into, r "id";
+            /// The terms of the denominator model.
+            denominator / get_denominator: Terms as into, r "denominator";
+        }
+        optional {
+            /// What the weights are for.
+            kind / get_kind: IpwtmType = IpwtmType::Cens, r "type";
+            /// What a null in a column a role reads does.
+            missing / get_missing: Missing = Missing::Error, r _;
+            /// The order in which the subjects are numbered.
+            code_order / get_code_order: CodeOrder = CodeOrder::Natural, r _;
+        }
+        maybe {
+            /// The binary column of the treatment, for treatment weights.
+            treatment / get_treatment: String as into, r "exposure";
+            /// The binary column of the censoring events, for censoring
+            /// weights; the last row of a subject with status 0 by default.
+            censored / get_censored: String as into, r "exposure";
+            /// The terms of the numerator model of stabilised weights.
+            numerator / get_numerator: Terms as into, r "numerator";
+            /// The probability at whose quantile and its complement's the
+            /// weights are truncated.
+            trunc / get_trunc: f64, r "trunc";
+        }
+    }
+}
+
+impl Ipwtm {
+    /// The weights of the rows of `data`.
+    ///
+    /// # Errors
+    ///
+    /// An input error for a column that is missing, of the wrong kind or
+    /// null, treatment weights without a treatment column, a truncation
+    /// outside `(0, 0.5)`, and the errors of
+    /// [`engine::weighting::pooled::fit`](crate::engine::weighting::pooled::fit).
+    pub fn fit(&self, data: &Table<'_>) -> Result<PooledIpcw> {
+        let roles = Roles {
+            surv: Some(self.get_surv()),
+            id: Some(self.get_id()),
+            order: *self.get_code_order(),
+            ..Roles::default()
+        };
+        let mut columns = roles.columns();
+        columns.extend(self.get_denominator().columns());
+        if let Some(numerator) = self.get_numerator() {
+            columns.extend(numerator.columns());
+        }
+        columns.extend(self.get_treatment().map(String::as_str));
+        columns.extend(self.get_censored().map(String::as_str));
+        let kept = Kept::rows(data, &columns, *self.get_missing(), None)?;
+        let table = kept.table(data);
+        let bound = bind::bind(&roles, table, None)?;
+        let surv = bound.data()?;
+        let design = Design::build(self.get_denominator(), table, Intercept::Included)
+            .map_err(Error::from)?;
+        let numerator = self
+            .get_numerator()
+            .map(|terms| Design::build(terms, table, Intercept::Included))
+            .transpose()
+            .map_err(Error::from)?;
+        let binary = |role: &'static str, column: &str| {
+            epistat_core::role::Role::new(role, column)
+                .binary(table)
+                .map(|col| col.values().to_vec())
+                .map_err(Error::from)
+        };
+        let treated = self
+            .get_treatment()
+            .map(|column| binary("treatment", column))
+            .transpose()?;
+        let censored = self
+            .get_censored()
+            .map(|column| binary("censored", column))
+            .transpose()?;
+        let event = match self.get_kind() {
+            IpwtmType::Cens => PooledEvent::Censoring {
+                censored: censored.as_deref(),
+            },
+            kind => PooledEvent::Treatment {
+                treated: treated
+                    .as_deref()
+                    .ok_or(InputError::RoleNotSet { role: "treatment" })?,
+                history: if *kind == IpwtmType::First {
+                    TreatmentHistory::First
+                } else {
+                    TreatmentHistory::All
+                },
+            },
+        };
+        let truncation = self
+            .get_trunc()
+            .map(|&t| {
+                let p = |v: f64| Probability::new(v).map_err(Error::from);
+                ProbabilityBounds::new(p(t)?, p(1.0 - t)?).map_err(|_| {
+                    Error::options(format!("trunc: {t} is not a probability below 0.5"))
+                })
+            })
+            .transpose()?;
+        let mut fit = fit(
+            &surv,
+            event,
+            design.x(),
+            numerator.as_ref().map(Design::x),
+            &PooledOptions { truncation },
+        )?;
+        if kept.dropped() > 0 {
+            fit.rows = Some((0..table.n_rows()).map(|i| kept.source_row(i)).collect());
+        }
+        Ok(fit)
+    }
+}
+
+impl PooledIpcw {
+    /// One row per row of the data: `row`, the source row, `weight`,
+    /// `weight_before`, `probability`, `censored` and `active`.
+    ///
+    /// # Panics
+    ///
+    /// Never: the columns have one length and distinct names.
+    #[must_use]
+    pub fn to_table(&self) -> Table<'static> {
+        let n = self.weight.len();
+        let row: Vec<u64> = (0..n)
+            .map(|i| self.rows.as_ref().map_or(i, |r| r[i]) as u64)
+            .collect();
+        Table::builder()
+            .col("row", row)
+            .col("weight", self.weight.clone())
+            .col("weight_before", self.weight_before.clone())
+            .col("probability", self.probability.clone())
+            .col("censored", self.censored.clone())
+            .col("active", self.active.clone())
+            .build()
+            .expect("the columns have one length and distinct names")
+    }
+}
+
+impl fmt::Display for PooledIpcw {
+    /// The number of rows and the summary of the weights.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "Pooled logistic weights of {} rows, {} active",
+            self.weight.len(),
+            self.active.iter().filter(|&&a| a).count()
+        )?;
+        if let Some(summary) = &self.summary {
+            write!(
+                f,
+                "\nweights: mean {:.4}, from {:.4} to {:.4}, effective sample size {:.1}",
+                summary.mean, summary.min, summary.max, summary.effective_sample_size
+            )?;
+        }
+        Ok(())
+    }
+}
 #[allow(unused_imports)]
 pub(crate) use engine::*;
 
@@ -151,6 +345,8 @@ pub struct PooledIpcw {
     pub(super) order: Vec<u32>,
     pub(super) design: Mat<f64>,
     pub(super) numerator_design: Option<Mat<f64>>,
+    /// The source row of each row, when rows with a null were left out.
+    pub(super) rows: Option<Vec<usize>>,
 }
 
 impl PooledIpcw {

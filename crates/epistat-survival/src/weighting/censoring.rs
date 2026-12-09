@@ -60,7 +60,7 @@ use epistat_linalg::{Mat, MatRef};
 use epistat_stats::sum::Compensated;
 
 use super::adjust::{Nuisance, WeightAt};
-use super::ipcw::{CensoringModel, Ipcw, IpcwOptions, Parts, fit_parts};
+use super::ipcw::{CensoringModel, IpcwOptions, IpcwWeights, Parts, fit_parts};
 use crate::cox::{Cox, CoxTies, score_residuals};
 use crate::error::{Error, Result};
 use crate::surv::{SurvBuf, SurvData};
@@ -191,7 +191,7 @@ impl<'a> ProcessNuisance<'a> {
             ));
         }
         let (
-            Ipcw {
+            IpcwWeights {
                 weight_at_stop,
                 weight_at_start,
                 diagnostics,

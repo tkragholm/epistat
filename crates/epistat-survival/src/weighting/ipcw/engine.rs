@@ -51,7 +51,7 @@ pub fn fit(
     data: &SurvData<'_>,
     model: CensoringModel<'_>,
     opts: &IpcwOptions,
-) -> core::result::Result<Ipcw, FitError<Ipcw, Error>> {
+) -> core::result::Result<IpcwWeights, FitError<IpcwWeights, Error>> {
     let (weights, _) = fit_parts(data, model, opts)?;
     let diagnostics = weights.diagnostics.clone();
     FitError::check_with(weights, crate::error::ORIGIN, &diagnostics)

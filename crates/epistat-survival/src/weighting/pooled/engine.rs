@@ -251,5 +251,6 @@ pub fn fit(
         order,
         design: design.to_owned(),
         numerator_design: numerator.map(|m| m.to_owned()),
+        rows: None,
     })
 }

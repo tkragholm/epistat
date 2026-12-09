@@ -48,10 +48,17 @@
 //! dependent censoring using surrogate markers. In: AIDS Epidemiology,
 //! Birkhauser 1992:297-331.
 
+use core::fmt;
+
 use epistat_core::{
-    Coefficients, Covariance, Diagnostics, FitError, FitPolicy, InputError, Stabilisation,
+    CodeOrder, Coefficients, Covariance, Diagnostics, FitError, FitPolicy, Fitted, Glance,
+    InputError, Missing, Stabilisation, Table,
 };
 use epistat_linalg::MatRef;
+use epistat_linalg::design::{Design, Intercept, Terms};
+
+use crate::bind::{self, Kept, Roles};
+use crate::surv::Surv;
 
 use crate::cox::{
     BaselineOptions, Centring, Cox, CoxTies, CoxVariance, FittedModel, basehaz, fit as cox_fit,
@@ -65,6 +72,168 @@ use crate::timefix::TimeFix;
 
 pub(crate) mod engine;
 pub(crate) use engine::*;
+
+epistat_core::spec! {
+    /// Inverse probability of censoring weights from a Kaplan-Meier or Cox
+    /// model of the censoring hazard, R's `riskRegression::ipcw(formula,
+    /// data, method = "marginal" | "cox")` with the counting-process rows of
+    /// `ipw::ipwtm(type = "cens")`: the follow-up, the subject, the strata
+    /// and the covariates of the censoring model by column name.
+    ///
+    /// [`fit`](Self::fit) gives the [`IpcwWeights`] of every row, refused
+    /// with the weights inside when the Cox model of censoring did not
+    /// converge and the policy does not accept it. Without
+    /// [`terms`](Self::terms) the model is the Kaplan-Meier curve of
+    /// censoring in each stratum. See the [module documentation](self).
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct Ipcw {
+        required {
+            /// The follow-up: the exit time, the entry time of
+            /// counting-process rows and the status, 0 for censored.
+            surv / get_surv: Surv, r "formula";
+        }
+        optional {
+            /// Whether the weights are multiplied by the Kaplan-Meier
+            /// censoring survival of the stratum.
+            stabilisation / get_stabilisation: Stabilisation = Stabilisation::None, r _;
+            /// The ties of the Cox model of censoring.
+            ties / get_ties: CoxTies = CoxTies::Efron, r _;
+            /// The rule that makes times equal when they differ by rounding
+            /// error.
+            timefix / get_timefix: TimeFix = TimeFix::default(), r _;
+            /// What the Cox model of censoring accepts of its fit.
+            policy / get_policy: FitPolicy = FitPolicy::strict(), r _;
+            /// What a null in a column a role reads does.
+            missing / get_missing: Missing = Missing::Error, r _;
+            /// The order in which the strata are numbered.
+            code_order / get_code_order: CodeOrder = CodeOrder::Natural, r _;
+        }
+        maybe {
+            /// The covariates of a Cox model of censoring, which may change
+            /// between the rows of a subject.
+            terms / get_terms: Terms as into, r "formula";
+            /// The column of the subject of counting-process rows.
+            id / get_id: String as into, r "id";
+            /// The column of the strata.
+            strata / get_strata: String as into, r "formula";
+        }
+    }
+}
+
+impl Ipcw {
+    /// The censoring weights of the rows of `data`.
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Refused`] with the weights when the Cox model of
+    /// censoring did not converge or its likelihood is monotone and the
+    /// policy does not accept it. [`FitError::Failed`] for a column that is
+    /// missing, of the wrong kind or null, and the errors of
+    /// [`engine::weighting::ipcw::fit`](crate::engine::weighting::ipcw::fit).
+    pub fn fit(
+        &self,
+        data: &Table<'_>,
+    ) -> core::result::Result<IpcwWeights, FitError<IpcwWeights, Error>> {
+        let roles = Roles {
+            surv: Some(self.get_surv()),
+            strata: self.get_strata().map(String::as_str),
+            id: self.get_id().map(String::as_str),
+            order: *self.get_code_order(),
+            ..Roles::default()
+        };
+        let mut columns = roles.columns();
+        if let Some(terms) = self.get_terms() {
+            columns.extend(terms.columns());
+        }
+        let kept = Kept::rows(data, &columns, *self.get_missing(), None)?;
+        let table = kept.table(data);
+        let bound = bind::bind(&roles, table, None)?;
+        let surv = bound.data()?;
+        let design = self
+            .get_terms()
+            .map(|terms| Design::build(terms, table, Intercept::Absorbed))
+            .transpose()
+            .map_err(Error::from)?;
+        let model = match &design {
+            Some(design) => CensoringModel::Cox { x: design.x() },
+            None => CensoringModel::KaplanMeier,
+        };
+        let opts = IpcwOptions {
+            stabilisation: *self.get_stabilisation(),
+            ties: *self.get_ties(),
+            timefix: *self.get_timefix(),
+            policy: *self.get_policy(),
+        };
+        let rows = (kept.dropped() > 0)
+            .then(|| (0..table.n_rows()).map(|i| kept.source_row(i)).collect());
+        bind::finish(fit(&surv, model, &opts), |mut weights| {
+            kept.record(&mut weights.diagnostics);
+            weights.rows = rows;
+            Ok(weights)
+        })
+    }
+}
+
+impl IpcwWeights {
+    /// One row per row of the data: `row`, the source row,
+    /// `weight_at_stop`, `weight_at_start` and `censored`.
+    ///
+    /// # Panics
+    ///
+    /// Never: the columns have one length and distinct names.
+    #[must_use]
+    pub fn to_table(&self) -> Table<'static> {
+        let n = self.weight_at_stop.len();
+        let row: Vec<u64> = (0..n)
+            .map(|i| self.rows.as_ref().map_or(i, |r| r[i]) as u64)
+            .collect();
+        Table::builder()
+            .col("row", row)
+            .col("weight_at_stop", self.weight_at_stop.clone())
+            .col("weight_at_start", self.weight_at_start.clone())
+            .col("censored", self.censored.clone())
+            .build()
+            .expect("the columns have one length and distinct names")
+    }
+}
+
+impl Fitted for IpcwWeights {
+    type Error = Error;
+
+    fn diagnostics(&self) -> &Diagnostics {
+        &self.diagnostics
+    }
+
+    fn glance(&self) -> Glance {
+        let n = self.weight_at_stop.len();
+        Glance::new(n, n).with_iterations(self.diagnostics.convergence().map(|c| c.iterations))
+    }
+
+    fn to_table(&self) -> Table<'static> {
+        Self::to_table(self)
+    }
+}
+
+impl fmt::Display for IpcwWeights {
+    /// The number of rows, of censoring events, and the range of the
+    /// weights.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let (lo, hi) = self
+            .weight_at_stop
+            .iter()
+            .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), &w| (lo.min(w), hi.max(w)));
+        write!(
+            f,
+            "Censoring weights of {} rows, {} censored, weights from {lo:.4} to {hi:.4}",
+            self.weight_at_stop.len(),
+            self.censored.iter().filter(|&&c| c).count()
+        )?;
+        if !self.diagnostics.is_clean() {
+            write!(f, "\n{}", self.diagnostics)?;
+        }
+        Ok(())
+    }
+}
 
 
 
@@ -82,7 +251,7 @@ impl Default for IpcwOptions {
 /// The censoring weights of every row.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
-pub struct Ipcw {
+pub struct IpcwWeights {
     /// `1 / G(stop-)` of each row, stabilised when asked.
     pub weight_at_stop: Vec<f64>,
     /// `1 / G(start)` of each row, stabilised when asked.
@@ -95,6 +264,8 @@ pub struct Ipcw {
     /// The convergence of the Cox model of censoring and what the policy
     /// accepted of it; clean for the Kaplan-Meier model.
     pub diagnostics: Diagnostics,
+    /// The source row of each row, when rows with a null were left out.
+    rows: Option<Vec<usize>>,
 }
 
 
@@ -127,7 +298,7 @@ pub(super) fn fit_parts<'a>(
     data: &SurvData<'_>,
     model: CensoringModel<'a>,
     opts: &IpcwOptions,
-) -> Result<(Ipcw, Parts<'a>)> {
+) -> Result<(IpcwWeights, Parts<'a>)> {
     let surv = data.followup();
     let n = data.n_rows();
     let fixed = {
@@ -352,7 +523,7 @@ pub(super) fn fit_parts<'a>(
         order,
     };
     Ok((
-        Ipcw {
+        IpcwWeights {
             weight_at_stop,
             weight_at_start,
             censored,
@@ -361,6 +532,7 @@ pub(super) fn fit_parts<'a>(
                 let accepted = diagnostics.accepted().with_policy(opts.policy);
                 diagnostics.with_accepted(accepted)
             },
+            rows: None,
         },
         parts,
     ))
