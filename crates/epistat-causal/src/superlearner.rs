@@ -5,7 +5,7 @@
 //!
 //! # What it estimates
 //!
-//! The regression `E[Y | X = x]` of a binary or continuous outcome. Each
+//! The regression $\mathbb{E}[Y \mid X = x]$ of a binary or continuous outcome. Each
 //! learner of the library is a way of fitting it, from the mean to a flexible
 //! model. The super learner of van der Laan, Polley and Hubbard (2007) weighs
 //! them by their performance on rows they were not fitted to, and its risk
@@ -18,39 +18,41 @@
 //! # Algorithm
 //!
 //! A learner is anything that fits on rows and predicts on rows, the
-//! [`Learner`] and [`Predictor`] traits. The rows are divided into `V` folds
-//! ([`FoldAssignment`]). For each learner `k` and fold `v` the learner is fitted to the
-//! rows outside `v` and predicts the rows in `v`, which gives the matrix of
-//! cross-validated predictions `Z`, one column per learner. With case weights
-//! `w`,
+//! [`Learner`] and [`Predictor`] traits. The rows are divided into $V$ folds
+//! ([`FoldAssignment`]). For each learner $k$ and fold $v$ the learner is fitted to the
+//! rows outside $v$ and predicts the rows in $v$, which gives the matrix of
+//! cross-validated predictions $Z$, one column per learner. With case weights
+//! $w$, the risk of learner $k$ is
+//! $\mathrm{risk}_ k = \sum_i w_i L(y_i, Z_{ik}) / \sum_i w_i$. For least
+//! squares
 //!
-//! ```text
-//! risk_k = sum_i w_i L(y_i, Z_ik) / sum_i w_i
+//! $$
+//! L(y, z) = (y - z)^2, \qquad
+//! b = \operatorname{argmin}_ {b \ge 0} \sum_i w_i \Bigl(y_i - \sum_k Z_{ik} b_k\Bigr)^2,
+//! $$
 //!
-//! least squares:   L(y, z) = (y - z)^2
-//!                  b = argmin_{b >= 0} sum_i w_i (y_i - sum_k Z_ik b_k)^2
+//! for the log-likelihood
 //!
-//! log-likelihood:  L(y, z) = -(y ln z + (1 - y) ln(1 - z))
-//!                  G_ik = logit(min(max(Z_ik, t), 1 - t))
-//!                  b = argmin_{b >= 0} sum_i w_i L(y_i, expit(sum_k G_ik b_k))
+//! $$
+//! \begin{aligned}
+//! L(y, z) &= -\bigl(y \log z + (1 - y) \log(1 - z)\bigr), \cr
+//! G_{ik} &= \operatorname{logit}\bigl(\min(\max(Z_{ik}, t), 1 - t)\bigr), \cr
+//! b &= \operatorname{argmin}_ {b \ge 0} \textstyle\sum_i w_i L\bigl(y_i, \operatorname{expit}(\sum_k G_{ik} b_k)\bigr),
+//! \end{aligned}
+//! $$
 //!
-//! alpha = b / sum_k b_k
-//! ```
-//!
-//! with `t` the bound [`SuperLearner::trim`], `SuperLearner`'s `trimLogit`.
-//! The learners are then fitted to every row, `f_k`, and the super learner
-//! predicts at `x`
-//!
-//! ```text
-//! least squares:   sum_k alpha_k f_k(x)
-//! log-likelihood:  expit( sum_k alpha_k logit(min(max(f_k(x), t), 1 - t)) )
-//! ```
+//! and in both $\alpha = b / \sum_k b_k$, with $t$ the bound
+//! [`SuperLearner::trim`], `SuperLearner`'s `trimLogit`. The learners are then
+//! fitted to every row, $f_k$, and the super learner predicts at $x$
+//! $\sum_k \alpha_k f_k(x)$ for least squares and
+//! $\operatorname{expit}\bigl(\sum_k \alpha_k \operatorname{logit}(\min(\max(f_k(x), t), 1 - t))\bigr)$
+//! for the log-likelihood.
 //!
 //! These are `SuperLearner`'s `method.NNLS` and `method.NNloglik`. The
-//! scaling of `b` to sum to 1 is theirs too: for least squares it makes the
+//! scaling of $b$ to sum to 1 is theirs too: for least squares it makes the
 //! prediction a convex combination of the learners' predictions; for the
 //! log-likelihood the scaled coefficients no longer minimise the loss unless
-//! `b` already sums to 1, and they are kept for agreement with `SuperLearner`.
+//! $b$ already sums to 1, and they are kept for agreement with `SuperLearner`.
 //! The default is the least squares for a continuous outcome and the
 //! log-likelihood for a binary one ([`Combination`]).
 //!
@@ -58,18 +60,19 @@
 //! Hanson (1974), R's `nnls`, which ends at the exact solution after finitely
 //! many changes of the set of positive coefficients; each solve on that set is
 //! a QR factorisation with column pivoting. The log-likelihood is minimised
-//! from `b = 0`, `SuperLearner`'s start, by Newton's method: each step solves
+//! from $b = 0$, `SuperLearner`'s start, by Newton's method: each step solves
 //! the weighted non-negative least squares of the working response,
 //!
-//! ```text
-//! b' = argmin_{b >= 0} sum_i w_i p_i (1 - p_i) (eta_i + (y_i - p_i) / (p_i (1 - p_i)) - sum_k G_ik b_k)^2,
-//! ```
+//! $$
+//! b^{\prime} = \operatorname{argmin}_ {b \ge 0} \sum_i w_i p_i (1 - p_i) \Bigl(\eta_i + \frac{y_i - p_i}{p_i (1 - p_i)} - \sum_k G_{ik} b_k\Bigr)^2,
+//! $$
 //!
-//! with `eta = G b` and `p = expit(eta)`, and the step to `b'` is halved until
-//! the loss does not rise. It stops when a step moves no coefficient by more
-//! than `1e-12 max(1, max_k |b_k|)`. `SuperLearner` uses `optim`'s L-BFGS-B
-//! with its default tolerance, whose solution is within about `1e-5` of the
-//! minimiser.
+//! with $\eta = G b$ and $p = \operatorname{expit}(\eta)$, and the step to
+//! $b^{\prime}$ is halved until the loss does not rise. It stops when a step
+//! moves no coefficient by more than
+//! $10^{-12} \max(1, \max_k \lvert b_k \rvert)$. `SuperLearner` uses `optim`'s
+//! L-BFGS-B with its default tolerance, whose solution is within about
+//! $10^{-5}$ of the minimiser.
 //!
 //! # Folds
 //!
@@ -389,7 +392,7 @@ impl Ensemble {
         &self.risk
     }
 
-    /// The weight `alpha_k` of each learner, at least 0 and summing to 1.
+    /// The weight $\alpha_k$ of each learner, at least 0 and summing to 1.
     #[must_use]
     pub fn estimates(&self) -> &[f64] {
         &self.coefficients

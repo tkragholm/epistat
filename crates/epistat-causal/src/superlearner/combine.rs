@@ -51,7 +51,7 @@ impl Combined {
     }
 
     /// The cross-validated risk of each learner: the weighted mean of its loss
-    /// over the rows, `sum w L / sum w`.
+    /// over the rows, $\sum w L / \sum w$.
     #[must_use]
     pub fn risk(&self) -> &[f64] {
         &self.risk
@@ -144,7 +144,7 @@ pub fn combine(
     })
 }
 
-/// `-(y ln z + (1 - y) ln(1 - z))`, with a term of weight 0 left out.
+/// $-(y \log z + (1 - y) \log(1 - z))$, with a term of weight 0 left out.
 fn cross_entropy(y: f64, z: f64) -> f64 {
     let mut loss = 0.0;
     if y > 0.0 {
@@ -176,11 +176,11 @@ pub(crate) fn trimmed_logits(predictions: MatRef<'_, f64>, trim: f64) -> Mat<f64
     out
 }
 
-/// The non-negative least-squares solution of `a x = b` by the active-set
+/// The non-negative least-squares solution of $a x = b$ by the active-set
 /// method of Lawson and Hanson, with the number of passive-set changes.
 ///
-/// A column enters the passive set when the gradient `a'(b - a x)` is largest
-/// there and above the tolerance `10 eps max(m, k) |a|_1`; the least-squares
+/// A column enters the passive set when the gradient $a^\top (b - a x)$ is largest
+/// there and above the tolerance $10 \epsilon \max(m, k) \lVert a \rVert_1$; the least-squares
 /// solution on the passive set, by QR with column pivoting, is taken when it
 /// is positive, and otherwise the step towards it stops at the first
 /// coefficient that reaches 0, which leaves the passive set.
@@ -240,7 +240,7 @@ pub(crate) fn nnls(a: MatRef<'_, f64>, b: &[f64]) -> Result<(Vec<f64>, usize)> {
     Ok((x, changes))
 }
 
-/// `a'(b - a x)`.
+/// $a^\top (b - a x)$.
 fn gradient(a: MatRef<'_, f64>, b: &[f64], x: &[f64]) -> Vec<f64> {
     let (m, k) = (a.nrows(), a.ncols());
     let residual: Vec<f64> = (0..m)
@@ -266,8 +266,9 @@ fn passive_solution(a: MatRef<'_, f64>, b: &[f64], passive: &[bool]) -> Result<V
     Ok(s)
 }
 
-/// The non-negative `beta` that minimises `-sum w [y ln p + (1 - y) ln(1 -
-/// p)]`, `p = expit(l beta)`, by Newton's method from 0 whose steps solve the
+/// The non-negative $\beta$ that minimises
+/// $-\sum w [y \log p + (1 - y) \log(1 - p)]$,
+/// $p = \operatorname{expit}(l \beta)$, by Newton's method from 0 whose steps solve the
 /// weighted non-negative least squares of the working response, with the
 /// step halved until the loss falls; and the number of steps.
 fn log_likelihood_weights(l: MatRef<'_, f64>, y: &[f64], w: &[f64]) -> Result<(Vec<f64>, usize)> {

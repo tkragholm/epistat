@@ -19,7 +19,7 @@ fn canonical(family: Family) -> Link {
     }
 }
 
-/// `link^-1(x beta)` on the rows of `design`.
+/// $g^{-1}(x \beta)$, with $g$ the link, on the rows of `design`.
 fn linear_mean(design: MatRef<'_, f64>, beta: &[f64], link: Link) -> Vec<f64> {
     let eta: Vec<f64> = (0..design.nrows())
         .map(|i| {
@@ -96,7 +96,7 @@ pub struct GlmLearner {
     pub interactions: bool,
 }
 
-/// The design `[1, x, x_j x_k for j < k]`, the products when `interactions`.
+/// The design $[1, x, x_j x_k]$ over $j \lt k$, the products when `interactions`.
 fn main_design(x: MatRef<'_, f64>, interactions: bool) -> Mat<f64> {
     let p = x.ncols();
     let pairs: Vec<(usize, usize)> = if interactions {
