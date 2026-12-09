@@ -212,6 +212,8 @@ mod nuisance;
 
 pub(crate) mod engine;
 pub(crate) use engine::*;
+mod spec;
+pub use spec::{AipwSurvival, AipwSurvivalFit, CensoringModel};
 
 /// The rows per block of a sum over the persons.
 const BLOCK: usize = 128;
@@ -220,6 +222,8 @@ const WAVE: usize = 32;
 
 /// Which estimator of the risk.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 #[non_exhaustive]
 pub enum AipwEstimator {
     /// Augmented inverse probability weighting, `estimator = "AIPTW"`.
@@ -233,6 +237,8 @@ pub enum AipwEstimator {
 /// Whether the standard errors take the propensity and censoring models as
 /// known or add the influence of their estimation, `known.nuisance` of `ate`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 #[non_exhaustive]
 pub enum Nuisance {
     /// The models fixed at their estimates, `known.nuisance = TRUE`. For

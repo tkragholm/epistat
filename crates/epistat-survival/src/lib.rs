@@ -332,6 +332,7 @@ pub use clogit::Clogit;
 pub use concordance::{Concordance, ConcordanceFit};
 pub use condense::{Condense, Condensed};
 pub use cox::{Baseline, Cox, CoxModelFit, CoxTies};
+pub use aipw::{AipwSurvival, AipwSurvivalFit};
 pub use crossover::Crossover;
 pub use fine_gray::FineGray;
 pub use flexpar::{FlexParFit, Flexpar};
