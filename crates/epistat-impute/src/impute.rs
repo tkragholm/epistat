@@ -38,6 +38,56 @@ pub struct Imputed {
 }
 
 impl Imputed {
+    /// The same imputation with the imputed values of the continuous column
+    /// `column` shifted by `delta`, the observed values unchanged: the delta
+    /// adjustment of a sensitivity analysis to data missing not at random,
+    /// as a `post` processing `imp[[j]][, i] + delta` in `mice` does after
+    /// the imputation. The other columns' imputations, drawn with the
+    /// unshifted values as predictors, are kept.
+    ///
+    /// ```
+    /// use epistat_core::{Seed, Table};
+    /// use epistat_impute::Impute;
+    ///
+    /// let x: Vec<Option<f64>> =
+    ///     (0..40).map(|i| (i % 6 != 0).then(|| f64::from(i % 7))).collect();
+    /// let y: Vec<f64> = (0..40).map(|i| 1.0 + 0.5 * f64::from(i % 7)).collect();
+    /// let data = Table::builder().col("x", &x).col("y", &y).build()?;
+    /// let imputed = Impute::new(Seed(7)).apply(&data)?;
+    /// let lower = imputed.shifted("x", -0.5)?;
+    /// let (a, b) = (imputed.table(0)?, lower.table(0)?);
+    /// assert_eq!(b.f64("x")?.values()[0], a.f64("x")?.values()[0] - 0.5);
+    /// assert_eq!(b.f64("x")?.values()[1], a.f64("x")?.values()[1]);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// [`Error::UnknownColumn`] for a name no column has,
+    /// [`Error::WrongType`] for a column that is not continuous, and
+    /// [`Error::Input`] for a `delta` that is not finite.
+    pub fn shifted(&self, column: &str, delta: f64) -> Result<Self> {
+        if !delta.is_finite() {
+            return Err(epistat_core::InputError::NotFinite {
+                what: "delta",
+                row: 0,
+                column: None,
+            }
+            .into());
+        }
+        let j = self.data.column(column)?;
+        if !matches!(self.data.columns()[j], Column::Continuous(_)) {
+            return Err(Error::WrongType { column: j });
+        }
+        let mut shifted = self.clone();
+        for set in &mut shifted.values[j] {
+            for value in set {
+                *value += delta;
+            }
+        }
+        Ok(shifted)
+    }
+
     /// The data that were imputed, with their missing cells.
     #[must_use]
     pub const fn data(&self) -> &Incomplete {

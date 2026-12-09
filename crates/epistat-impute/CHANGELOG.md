@@ -6,6 +6,7 @@ Every specification reads a `Table` through named roles, `fit(&data)`, and keeps
 
 - `Impute` is a specification on a table; imputed bool columns come back as bool columns.
 - An imputation regression's refusal is carried in impute's error.
+- `Imputed::shifted` moves the imputed values of a continuous column by a delta, for a sensitivity analysis to data missing not at random.
 
 ## [0.1.0] - unreleased
 
