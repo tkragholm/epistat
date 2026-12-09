@@ -3,9 +3,9 @@
 //!
 //! # Algorithm
 //!
-//! A stratum with `d` events in person-time `y` has the rate `d / y`. Its
+//! A stratum with $d$ events in person-time $y$ has the rate $d / y$. Its
 //! interval is the exact Poisson interval of [`epistat_stats::dist::poisson`], divided by
-//! `y`.
+//! $y$.
 //!
 //! # Rates per person-time
 //!
@@ -36,83 +36,89 @@
 //! # Ok::<(), epistat_epi::Error>(())
 //! ```
 //!
-//! A directly standardised rate over strata `s` with weights `w_s`, scaled to
+//! A directly standardised rate over strata $s$ with weights $w_s$, scaled to
 //! sum to 1, is
 //!
-//! ```text
-//! R = sum_s w_s d_s / y_s
-//! V = sum_s w_s^2 d_s / y_s^2
-//! ```
+//! $$
+//! R = \sum_s w_s d_s / y_s, \qquad V = \sum_s w_s^2 d_s / y_s^2,
+//! $$
 //!
-//! with `V` the variance of `R` when the counts are Poisson. The interval is
+//! with $V$ the variance of $R$ when the counts are Poisson. The interval is
 //! the gamma interval of Fay and Feuer \[1\] in the form of Tiwari, Clegg and
-//! Zou \[2\]. With `w_max = max_s (w_s / y_s)` and `qchisq(p, k)` the `p`
-//! quantile of a chi-square distribution on `k` degrees of freedom, which is
-//! `2 gamma_quantile(p, k / 2)`,
+//! Zou \[2\]. With $w_{\max} = \max_s (w_s / y_s)$ and $\chi^2_k(p)$ the $p$
+//! quantile of a chi-square distribution on $k$ degrees of freedom, which is
+//! $2 Q_\Gamma(p; k / 2)$,
 //!
-//! ```text
-//! lower = V / (2 R) qchisq(a, 2 R^2 / V)
-//! upper = (V + w_max^2) / (2 (R + w_max))
-//!         qchisq(1 - a, 2 (R + w_max)^2 / (V + w_max^2)),       a = (1 - level) / 2
-//! ```
+//! $$
+//! \begin{aligned}
+//! \text{lower} &= \frac{V}{2 R} \thinspace \chi^2_{2 R^2 / V}(a), \cr
+//! \text{upper} &= \frac{V + w_{\max}^2}{2 (R + w_{\max})} \thinspace \chi^2_{2 (R + w_{\max})^2 / (V + w_{\max}^2)}(1 - a),
+//! \end{aligned}
+//! $$
 //!
-//! The same two lines are in `epitools::ageadjust.direct`. A standardised
-//! rate of 0 has the lower limit 0, as the exact interval of a count of 0
-//! does, and the upper limit from the second line with `V = 0`.
+//! with $a = (1 - \text{level}) / 2$. The same two lines are in
+//! `epitools::ageadjust.direct`. A standardised rate of 0 has the lower
+//! limit 0, as the exact interval of a count of 0 does, and the upper limit
+//! from the second line with $V = 0$.
 //!
 //! # Two standardised rates
 //!
-//! Two groups standardised to the same weights have the rates `R1` and `R0`
-//! with variances `V1` and `V0`, and they are independent.
-//! [`standardised_ratio`] gives `R1 / R0` with one of three intervals. Each F
-//! interval treats each rate as a scaled chi-square variable on `2 R^2 / V`
+//! Two groups standardised to the same weights have the rates $R_1$ and $R_0$
+//! with variances $V_1$ and $V_0$, and they are independent.
+//! [`standardised_ratio`] gives $R_1 / R_0$ with one of three intervals. Each F
+//! interval treats each rate as a scaled chi-square variable on $2 R^2 / V$
 //! degrees of freedom, so that their ratio is F, and moves the rate in the
 //! numerator of the upper limit, and the one in the denominator of the lower
-//! limit, up by a weight `s`, with its variance up by `u`, as the upper gamma
-//! limit of one rate does. With `qf(p, m, n)` the F quantile
+//! limit, up by a weight $s$, with its variance up by $u$, as the upper gamma
+//! limit of one rate does. With $F_{m, n}(p)$ the $p$ quantile of the F
+//! distribution on $m$ and $n$ degrees of freedom
 //! ([`epistat_stats::dist::f::quantile`]),
 //!
-//! ```text
-//! lower = R1 / (R0 + s0)  qf(a,     2 R1^2 / V1,                2 (R0 + s0)^2 / (V0 + u0))
-//! upper = (R1 + s1) / R0  qf(1 - a, 2 (R1 + s1)^2 / (V1 + u1),  2 R0^2 / V0)
-//! ```
+//! $$
+//! \begin{aligned}
+//! \text{lower} &= \frac{R_1}{R_0 + s_0} \thinspace F_{2 R_1^2 / V_1,\thickspace 2 (R_0 + s_0)^2 / (V_0 + u_0)}(a), \cr
+//! \text{upper} &= \frac{R_1 + s_1}{R_0} \thinspace F_{2 (R_1 + s_1)^2 / (V_1 + u_1),\thickspace 2 R_0^2 / V_0}(1 - a).
+//! \end{aligned}
+//! $$
 //!
-//! For the F interval of Fay \[4\], `s = w_max` and `u = w_max^2`, from the
+//! For the F interval of Fay \[4\], $s = w_{\max}$ and $u = w_{\max}^2$, from the
 //! largest weight per person-time of the group. For the modified F interval
-//! of Tiwari, Clegg and Zou \[2\], `s` is the mean of `w_s / y_s` over the `J`
-//! strata with a positive weight and `u` the mean of its square: the
-//! variance of `sum w_s (d_s + 1 / J) / y_s` when each `d_s + 1 / J` has its
+//! of Tiwari, Clegg and Zou \[2\], $s$ is the mean of $w_s / y_s$ over the $J$
+//! strata with a positive weight and $u$ the mean of its square: the
+//! variance of $\sum_s w_s (d_s + 1 / J) / y_s$ when each $d_s + 1 / J$ has its
 //! mean as variance, a count of 1 spread over the strata where Fay's interval
 //! puts it in the stratum of the largest weight. A ratio of 0 has the lower
 //! limit 0. The Wald interval on the log scale has the variance
-//! `V1 / R1^2 + V0 / R0^2` of `ln(R1 / R0)`. [`standardised_difference`]
-//! gives `R1 - R0` with the normal interval on the variance `V1 + V0`, the
+//! $V_1 / R_1^2 + V_0 / R_0^2$ of $\log(R_1 / R_0)$. [`standardised_difference`]
+//! gives $R_1 - R_0$ with the normal interval on the variance $V_1 + V_0$, the
 //! interval of Tiwari, Clegg and Zou for two independent rates.
 //!
 //! # Two crude rates
 //!
-//! The rate ratio of two groups has `ln RR = ln((e1 / t1) / (e0 / t0))` with
-//! variance `1 / e1 + 1 / e0`, and the Wald interval and p-value follow on
-//! that scale. The rate difference `e1 / t1 - e0 / t0` has variance
-//! `e1 / t1^2 + e0 / t0^2`, with the normal limits and p-value.
-//! [`rate_ratio_exact_test`] is the conditional test: given `e1 + e0`, `e1` is
-//! binomial with probability `t1 / (t1 + t0)` under equal rates, and the
+//! The rate ratio of two groups, with $e$ the events and $t$ the person-time,
+//! has $\log \mathrm{RR} = \log\bigl((e_1 / t_1) / (e_0 / t_0)\bigr)$ with
+//! variance $1 / e_1 + 1 / e_0$, and the Wald interval and p-value follow on
+//! that scale. The rate difference $e_1 / t_1 - e_0 / t_0$ has variance
+//! $e_1 / t_1^2 + e_0 / t_0^2$, with the normal limits and p-value.
+//! [`rate_ratio_exact_test`] is the conditional test: given $e_1 + e_0$, $e_1$ is
+//! binomial with probability $t_1 / (t_1 + t_0)$ under equal rates, and the
 //! two-sided p-value is the total probability of the outcomes not more likely
 //! than the observed one, within a relative `1e-7`, as `stats::poisson.test`
 //! computes it. Its counts must be integers within `1e-7`.
 //! [`rate_ratio_exact`] adds the exact interval of the rate ratio: with
-//! `p = e1 / (e1 + e0)` bounded by the Clopper-Pearson limits
-//! `qbeta(a, e1, e0 + 1)` and `qbeta(1 - a, e1 + 1, e0)`, `a = (1 - level) / 2`,
-//! the limits of the ratio are `p / (1 - p) t0 / t1`, as `poisson.test` has
-//! them. The lower limit is 0 for `e1 = 0`, and for `e0 = 0` the ratio is
+//! $p = e_1 / (e_1 + e_0)$ bounded by the Clopper-Pearson limits
+//! $B_{e_1, e_0 + 1}(a)$ and $B_{e_1 + 1, e_0}(1 - a)$, the quantiles of beta
+//! distributions, $a = (1 - \text{level}) / 2$, the limits of the ratio are
+//! $\frac{p}{1 - p} \cdot \frac{t_0}{t_1}$, as `poisson.test` has
+//! them. The lower limit is 0 for $e_1 = 0$, and for $e_0 = 0$ the ratio is
 //! infinite and has no upper limit.
 //!
 //! # Results and levels
 //!
 //! Every estimate is an [`epistat_core::Estimate`] with its interval at the
-//! [`Level`] given. In the formulas `a` is [`Level::lower_probability`] and
-//! `1 - a` is [`Level::upper_probability`], so a level given as the
-//! confidence `c` uses `(1 - c) / 2` and `1 - (1 - c) / 2` as written.
+//! [`Level`] given. In the formulas $a$ is [`Level::lower_probability`] and
+//! $1 - a$ is [`Level::upper_probability`], so a level given as the
+//! confidence $c$ uses $(1 - c) / 2$ and $1 - (1 - c) / 2$ as written.
 //!
 //! # Undefined values
 //!
@@ -136,7 +142,7 @@
 //! exponentials of sums of log-gamma terms. The error of the exponent is the
 //! machine epsilon times the size of those terms, so the relative error of a
 //! probability grows with the counts: about `1e-13` at a hundred events,
-//! `1e-12` at a thousand and `1e-10` at `10^5`. The tests state the deviation
+//! `1e-12` at a thousand and `1e-10` at $10^5$. The tests state the deviation
 //! found against R.
 //!
 //! # References
@@ -200,7 +206,8 @@ pub struct Standardised {
     /// [`variance`](Self::variance) and its interval the gamma interval; it
     /// has no p-value.
     pub rate: Estimate,
-    /// The variance of the rate, `sum w_s^2 d_s / y_s^2` times `per^2`.
+    /// The variance of the rate, $\sum_s w_s^2 d_s / y_s^2$ times the square
+    /// of the multiplier of `per`.
     pub variance: f64,
 }
 
@@ -262,15 +269,15 @@ const fn unstandardised(what: &'static str) -> Error {
 /// The sums of one group standardised to a set of weights, over the strata
 /// with a positive weight.
 struct Parts {
-    /// `R = sum w_s d_s / y_s`.
+    /// $R = \sum_s w_s d_s / y_s$.
     rate: f64,
-    /// `V = sum w_s^2 d_s / y_s^2`.
+    /// $V = \sum_s w_s^2 d_s / y_s^2$.
     variance: f64,
-    /// `max w_s / y_s`.
+    /// $\max_s w_s / y_s$.
     w_max: f64,
-    /// The mean of `w_s / y_s`.
+    /// The mean of $w_s / y_s$.
     w_mean: f64,
-    /// The mean of `(w_s / y_s)^2`.
+    /// The mean of $(w_s / y_s)^2$.
     w_square_mean: f64,
 }
 
@@ -439,7 +446,7 @@ pub enum RatioInterval {
     /// each rate by its mean weight per person-time.
     ModifiedF,
     /// The Wald interval on the log scale, with the variance of the log ratio
-    /// `V1 / R1^2 + V0 / R0^2`.
+    /// $V_1 / R_1^2 + V_0 / R_0^2$.
     Log,
 }
 
@@ -534,7 +541,7 @@ pub fn standardised_ratio(
 /// The difference of the rate of `groups.group` and that of
 /// `groups.reference`, both directly standardised to `weights`, their time in
 /// `unit`, expressed `per` person-time, with the normal interval and p-value
-/// at `level` from the variance `V1 + V0`. The interval and p-value are
+/// at `level` from the variance $V_1 + V_0$. The interval and p-value are
 /// `None` when both variances are 0.
 ///
 /// # Errors
@@ -597,8 +604,8 @@ fn wald(estimate: f64, se: f64, level: Level, scale: Scale) -> Estimate {
     )
 }
 
-/// The rate ratio `(e1 / t1) / (e0 / t0)` of the exposed to the unexposed,
-/// `e` the events and `t` the person-time of [`PersonTime2`], with the Wald
+/// The rate ratio $(e_1 / t_1) / (e_0 / t_0)$ of the exposed to the unexposed,
+/// $e$ the events and $t$ the person-time of [`PersonTime2`], with the Wald
 /// interval and p-value on the log scale at `level`, on [`Scale::Log`].
 ///
 /// With no events in the numerator the ratio is 0 and has no standard
@@ -629,7 +636,7 @@ pub fn rate_ratio(table: &PersonTime2, level: Level) -> Result<Estimate, Error> 
     ))
 }
 
-/// The rate difference `e1 / t1 - e0 / t0` of the exposed and the unexposed,
+/// The rate difference $e_1 / t_1 - e_0 / t_0$ of the exposed and the unexposed,
 /// their time in `unit`, expressed `per` person-time, with the normal
 /// interval and p-value at `level`. Without events the difference is 0 and
 /// its interval and p-value are `None`.
@@ -681,12 +688,12 @@ pub fn rate_ratio_exact_test(table: &PersonTime2) -> Result<f64, Error> {
     Ok(binomial_two_sided(x1, x1 + x0, t1 / (t1 + t0)))
 }
 
-/// The rate ratio `(e1 / t1) / (e0 / t0)` of the exposed to the unexposed
+/// The rate ratio $(e_1 / t_1) / (e_0 / t_0)$ of the exposed to the unexposed
 /// with its exact conditional interval at `level` and the exact two-sided
 /// p-value of equal rates, as `stats::poisson.test(c(e1, e0), c(t1, t0))`.
 ///
-/// With `e0 = 0` the estimate is infinite, as `poisson.test` reports it, and
-/// the interval has no upper limit. The lower limit of a ratio with `e1 = 0`
+/// With $e_0 = 0$ the estimate is infinite, as `poisson.test` reports it, and
+/// the interval has no upper limit. The lower limit of a ratio with $e_1 = 0$
 /// is 0. The estimate has no standard error.
 ///
 /// # Errors
