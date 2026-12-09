@@ -157,6 +157,25 @@ pub enum EmptyYears {
     Keep,
 }
 
+/// Append to `out` the calendar years `[start, end]` spans, with its overlap
+/// in each, every day counting and only years with overlap listed: the
+/// defaults of [`YearOverlapOptions`]. [`calendar_year_overlaps_with`] takes
+/// a floor, a cap and the empty years.
+///
+/// ```
+/// use epistat_core::Day;
+/// use epistat_register::person_time::calendar_year_overlaps;
+///
+/// let mut years = Vec::new();
+/// calendar_year_overlaps(Day::civil(2019, 7, 1)?, Day::civil(2021, 3, 31)?, &mut years);
+/// let days: Vec<_> = years.iter().map(|y| (y.calendar_year, y.overlap_days)).collect();
+/// assert_eq!(days, [(2019, 184), (2020, 366), (2021, 90)]);
+/// # Ok::<(), epistat_core::InputError>(())
+/// ```
+pub fn calendar_year_overlaps(start: Day, end: Day, out: &mut Vec<YearOverlap>) {
+    calendar_year_overlaps_with(start, end, &YearOverlapOptions::new(), out);
+}
+
 /// Append to `out` the calendar years `[start, end]` spans, with its overlap in
 /// each, counting only days from the floor to the cap of `options`.
 ///
@@ -171,7 +190,7 @@ pub enum EmptyYears {
 ///
 /// ```
 /// use epistat_core::Day;
-/// use epistat_register::person_time::{YearOverlapOptions, calendar_year_overlaps};
+/// use epistat_register::person_time::{YearOverlapOptions, calendar_year_overlaps_with};
 ///
 /// // The first 365 days after an index date of 1 July 2020, within
 /// // follow-up to the end of 2022.
@@ -181,11 +200,11 @@ pub enum EmptyYears {
 ///     .cap(index.checked_add_days(364).expect("a date"));
 /// let mut out = Vec::new();
 /// let end = Day::civil(2022, 12, 31).expect("a date");
-/// calendar_year_overlaps(index, end, &options, &mut out);
+/// calendar_year_overlaps_with(index, end, &options, &mut out);
 /// let days: Vec<_> = out.iter().map(|y| (y.calendar_year, y.overlap_days)).collect();
 /// assert_eq!(days, [(2020, 184), (2021, 181)]);
 /// ```
-pub fn calendar_year_overlaps(
+pub fn calendar_year_overlaps_with(
     start: Day,
     end: Day,
     options: &YearOverlapOptions,

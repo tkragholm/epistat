@@ -202,6 +202,20 @@ impl Default for AsOf {
     }
 }
 
+/// For each query, the row of the latest record of its key on or before
+/// its day, under the defaults of [`AsOf`]; [`as_of_with`] takes a rule.
+///
+/// # Errors
+///
+/// As [`as_of_with`].
+pub fn as_of(
+    records: &Records<'_>,
+    query_key: &[u32],
+    query_day: &DateCol<'_>,
+) -> Result<Vec<Option<u32>>, Error> {
+    as_of_with(records, query_key, query_day, &AsOf::new())
+}
+
 /// The row of the record in force for each query, by the rule.
 ///
 /// Query `i` asks for key `query_key[i]` at `query_day[i]`. The answer is the
@@ -216,7 +230,7 @@ impl Default for AsOf {
 /// numbers, or the records of a key are out of order
 /// ([`InputError::Unsorted`] at the row); [`Error::OutOfRange`] when a query
 /// key is not below the number of keys.
-pub fn as_of(
+pub fn as_of_with(
     records: &Records<'_>,
     query_key: &[u32],
     query_day: &DateCol<'_>,

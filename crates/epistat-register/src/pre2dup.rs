@@ -542,6 +542,21 @@ fn validate(
     Ok(persons)
 }
 
+/// The drug use periods of `purchases` under the global parameters of
+/// Tanskanen et al. 2015, the defaults of [`GlobalParameters`];
+/// [`drug_use_periods_with`] takes others.
+///
+/// # Errors
+///
+/// As [`drug_use_periods_with`].
+pub fn drug_use_periods(
+    purchases: &Purchases<'_>,
+    groups: &[GroupParameters],
+    stays: Option<&Pauses<'_>>,
+) -> Result<DrugUsePeriods, Error> {
+    drug_use_periods_with(purchases, groups, &GlobalParameters::new(), stays)
+}
+
 /// The drug use periods of every person and group.
 ///
 /// See the [module](self) for the method. `stays` are hospital stays
@@ -561,7 +576,7 @@ fn validate(
     clippy::too_many_lines,
     reason = "days of register data; the core is one decision procedure"
 )]
-pub fn drug_use_periods(
+pub fn drug_use_periods_with(
     purchases: &Purchases<'_>,
     groups: &[GroupParameters],
     globals: &GlobalParameters,

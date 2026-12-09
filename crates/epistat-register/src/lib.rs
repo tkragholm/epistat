@@ -131,7 +131,7 @@
 //! | [`CpiTable`], `DENMARK_ANNUAL_CPI` | [`cpi`] |
 //! | [`AgeRule`], [`LeapBirthday`], [`age_at`], [`ages_at`], [`birthday_on_age`] | [`age`] |
 //! | [`Icd10Chapter`], [`NormalizedDiagnosis`], [`UnknownChapter`], [`icd10_chapter_label`], [`normalize_diagnosis_code`] | [`icd10`] |
-//! | [`EmptyYears`], [`SAS_EPOCH_OFFSET_DAYS`], [`SAS_EPOCH_OFFSET_SECONDS`], [`YearOverlap`], [`YearOverlapOptions`], [`add_months`], [`add_years`], [`calendar_year_overlaps`], [`civil_from_days`], [`day_from_sas_seconds`], [`days_from_civil`], [`dominant_year`], [`overlap_weighted_mean`], [`sas_seconds_to_unix`], [`unix_seconds_to_sas`], [`year_from_days`] | [`person_time`] |
+//! | [`EmptyYears`], [`SAS_EPOCH_OFFSET_DAYS`], [`SAS_EPOCH_OFFSET_SECONDS`], [`YearOverlap`], [`YearOverlapOptions`], [`add_months`], [`add_years`], [`calendar_year_overlaps`], [`calendar_year_overlaps_with`], [`civil_from_days`], [`day_from_sas_seconds`], [`days_from_civil`], [`dominant_year`], [`overlap_weighted_mean`], [`sas_seconds_to_unix`], [`unix_seconds_to_sas`], [`year_from_days`] | [`person_time`] |
 //! | [`connected_components`] | [`relations`] |
 //! | [`MergedSpans`], [`merge_sorted_spans`] | [`spans`] |
 //!
@@ -209,8 +209,8 @@ pub use icd10::{
 };
 pub use person_time::{
     EmptyYears, SAS_EPOCH_OFFSET_DAYS, SAS_EPOCH_OFFSET_SECONDS, YearOverlap, YearOverlapOptions,
-    add_months, add_years, calendar_year_overlaps, civil_from_days, day_from_sas_seconds,
-    days_from_civil, dominant_year, overlap_weighted_mean, sas_seconds_to_unix,
+    add_months, add_years, calendar_year_overlaps, calendar_year_overlaps_with, civil_from_days,
+    day_from_sas_seconds, days_from_civil, dominant_year, overlap_weighted_mean, sas_seconds_to_unix,
     unix_seconds_to_sas, year_from_days,
 };
 pub use relations::connected_components;
@@ -230,15 +230,20 @@ pub use epistat_optim::Error as OptimError;
 /// ```
 /// use epistat_register::prelude::*;
 ///
-/// let birth = Day::civil(2000, 2, 29).expect("a valid date");
-/// let at = Day::civil(2019, 2, 28).expect("a valid date");
+/// let birth = Day::civil(2000, 2, 29)?;
+/// let at: Day = "2019-02-28".parse()?;
 /// let rule = AgeRule::CivilYears(LeapBirthday::March1);
 /// assert_eq!(age_at(birth, at, rule), Some(18));
+///
+/// let mut years = Vec::new();
+/// calendar_year_overlaps(Day::civil(2019, 7, 1)?, Day::civil(2021, 3, 31)?, &mut years);
+/// assert_eq!(years.len(), 3);
+/// # Ok::<(), InputError>(())
 /// ```
 pub mod prelude {
     pub use crate::lexis::{Cuts, Split};
     pub use crate::{
-        AgeRule, CpiTable, DateCol, Day, Icd10Chapter, LeapBirthday, MergedSpans, NormalizedDiagnosis,
+        AgeRule, CpiTable, DateCol, Day, Icd10Chapter, InputError, LeapBirthday, MergedSpans, NormalizedDiagnosis,
         YearOverlap, age, age_at, ages_at, birthday_on_age, calendar_year_overlaps, codes,
         comorbidity, connected_components, costs, cpi, events, exposure, icd10, intervals, lexis,
         merge_sorted_spans, normalize_diagnosis_code, pedigree, perinatal, person_time, pre2dup,
