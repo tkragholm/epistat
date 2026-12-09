@@ -598,6 +598,7 @@ pub mod prelude {
         ControlReuse, MatchGroups, MatchOutcome, MatchRole, Matched, MatchedEffect, RiskSet,
         Thresholds, Unmatched, risk_set, treatment,
     };
+    pub use crate::abadie_imbens::{AbadieImbens, AbadieImbensFit};
     pub use epistat_core::prelude::*;
 }
 

@@ -146,6 +146,10 @@
 
 use crate::Error;
 
+mod door;
+
+pub use door::{AbadieImbens, AbadieImbensFit};
+
 use epistat_linalg::{Attempt, Factor, Mat, Method, solve, weighted_gram, weighted_xtz};
 use rayon::prelude::*;
 
@@ -154,7 +158,8 @@ use crate::kdtree::{Euclidean, KdTree, worth_a_tree};
 use epistat_core::Estimand;
 
 /// The distance the matches are found with.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum DistanceWeight {
     /// Euclidean distance in the standardised covariates, `Weight = 1` in
     /// `Match`.
@@ -317,6 +322,13 @@ pub struct AbadieImbensEstimate {
 }
 
 impl AbadieImbensEstimate {
+    /// The estimate, bias-adjusted when the specification asks for it,
+    /// `Match`'s `est`.
+    #[must_use]
+    pub const fn estimate(&self) -> f64 {
+        self.estimate
+    }
+
     /// The estimate without the bias adjustment.
     #[must_use]
     pub const fn estimate_unadjusted(&self) -> f64 {
