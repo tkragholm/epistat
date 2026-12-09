@@ -150,9 +150,9 @@ pub enum MsVarType {
     /// The Greenwood form for a model without coefficients, in which each
     /// transition has a baseline hazard of its own: the variance of the
     /// cumulative hazard of a transition is the sum over its event times of
-    /// `(n - d) d / n^3`, and two transitions out of one state have the
-    /// covariance minus the sum of `d_a d_b / n^3` over the times at which both
-    /// happen, with `n` the number at risk and `d` the number of events.
+    /// $(n - d)\thinspace d / n^3$, and two transitions out of one state have the
+    /// covariance minus the sum of $d_a d_b / n^3$ over the times at which both
+    /// happen, with $n$ the number at risk and $d$ the number of events.
     /// Transitions out of different states are independent. `vartype =
     /// "greenwood"` of `msfit`.
     Greenwood,
@@ -231,9 +231,9 @@ impl CumulativeHazards {
     }
 }
 
-/// The covariance matrices at each of `n_t` times of the pairs of `k`
+/// The covariance matrices at each of $n_t$ times of the pairs of `k`
 /// transitions `(a, b)`, `a <= b`, taken in the order of `a` and then `b`,
-/// each pair holding its `n_t` covariances.
+/// each pair holding its $n_t$ covariances.
 fn by_time(pairs: &[Vec<f64>], k: usize, n_t: usize) -> Result<Vec<Covariance>> {
     let mut values = vec![0.0; n_t * k * k];
     let mut pair = 0;

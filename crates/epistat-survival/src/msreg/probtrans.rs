@@ -163,11 +163,11 @@ pub enum ProbTransMethod {
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 #[non_exhaustive]
 pub enum ProbTransDirection {
-    /// `P(predt, t)` for the times `t` after `predt`: the probabilities of
+    /// $P(\text{predt}, t)$ for the times `t` after `predt`: the probabilities of
     /// being in each state at `t` for a subject in each state at `predt`.
     #[default]
     Forward,
-    /// `P(t, predt)` for the times `t` up to `predt`: the probabilities of
+    /// $P(t, \text{predt})$ for the times `t` up to `predt`: the probabilities of
     /// being in each state at the fixed horizon `predt` for a subject in each
     /// state at `t`.
     FixedHorizon,
@@ -187,10 +187,10 @@ impl Default for ProbTransOptions {
 /// The transition probabilities of every pair of states at every event time
 /// on one side of `predt`.
 ///
-/// For [`ProbTransDirection::Forward`] they are `P(predt, t)` at the time
+/// For [`ProbTransDirection::Forward`] they are $P(\text{predt}, t)$ at the time
 /// `predt` and the event times after it. For [`ProbTransDirection::FixedHorizon`]
-/// they are `P(t, predt)`, laid out as `mstate` does: row `k` is `P(t_k,
-/// predt)` for `t_k` the time of the row, the time 0 for the first row and the
+/// they are $P(t, \text{predt})$, laid out as `mstate` does: row `k` is
+/// $P(t_k, \text{predt})$ for $t_k$ the time of the row, the time 0 for the first row and the
 /// event time before the one at which the product starts for the others, and
 /// the rows after the last event time up to `predt` are the identity.
 ///
@@ -234,7 +234,7 @@ impl ProbTrans {
     }
 
     /// The probability at each time, row-major by state left and state entered:
-    /// entry `t * n_states^2 + from * n_states + to`. For a forward product the
+    /// entry $t S^2 + \text{from}\cdot S + \text{to}$, with $S$ the number of states. For a forward product the
     /// first time has the identity.
     #[must_use]
     pub fn probability(&self) -> &[f64] {
@@ -250,8 +250,8 @@ impl ProbTrans {
     }
 
     /// The covariance of the entries of `probability` at each time, for
-    /// `covariance` in the options: one matrix of `n_states^2` by
-    /// `n_states^2` for each time, whose entry `(r, c)` is the covariance of
+    /// `covariance` in the options: one matrix of $S^2$ by
+    /// $S^2$ for each time, whose entry `(r, c)` is the covariance of
     /// the entries `r` and `c` of that time's matrix of probabilities, each
     /// numbered in the order of the columns, `from + n_states * to`. The
     /// matrices are aligned to the rows of `time`. `mstate`'s `varMatrix` of a

@@ -11,17 +11,20 @@
 //! # The model
 //!
 //! The process has states `1..=n_codes`. Each row of a subject is an interval
-//! `(start, stop]` spent in one state, the state the row starts in, which
+//! $(\text{start}, \text{stop}]$ spent in one state, the state the row starts in, which
 //! ends with status 0 (censored) or the state entered. The hazard of the
-//! transition `k` from state `a` to state `b` is
+//! transition $k$ from state $a$ to state $b$ is
 //!
-//! ```text
-//! h_k(t | x) = h_0,g(k)(t) exp(x_k' beta),
-//! ```
+//! $$
+//! h_k(t \mid x) = h_{0,g(k)}(t)\exp\bigl(x_k^\top \beta\bigr),
+//! $$
 //!
-//! for a subject in state `a` at `t`, where `g(k)` is the baseline hazard
-//! the transition has and `x_k` is the covariate vector of the transition.
-//! Each coefficient of `beta` belongs to a term. A term is one column of the
+//! for a subject in state $a$ at $t$, where $g(k)$ is the baseline hazard
+//! the transition has and $x_k$ is the covariate vector of the transition.
+//! The estimand of the fit is $\beta$, by partial likelihood, and of
+//! [`MsModel::msfit`] and [`probtrans`] the cumulative hazards and transition
+//! probabilities below, for a covariate profile.
+//! Each coefficient of $\beta$ belongs to a term. A term is one column of the
 //! covariates, or the constant 1, and the set of transitions it applies to,
 //! so a coefficient is specific to one transition or shared by several. The
 //! stacked design has one column per term, which holds the covariate in the
@@ -73,66 +76,80 @@
 //!
 //! # Predictions
 //!
-//! For a covariate profile `z`, [`MsModel::msfit`] gives the cumulative
-//! hazard `H_k(t) = theta_k H_0,g(k)(t)` of every transition at every event
-//! time of the model and at the last follow-up time, where `H_0,g` is the
-//! baseline of [`basehaz`](crate::cox::predict::basehaz) and `theta_k = exp((x_k - c)' beta)`
-//! with `c` the reference of the baseline. This is `msfit` of `mstate`,
+//! For a covariate profile $z$, [`MsModel::msfit`] gives the cumulative
+//! hazard $H_k(t) = \theta_k H_{0,g(k)}(t)$ of every transition at every event
+//! time of the model and at the last follow-up time, where $H_{0,g}$ is the
+//! baseline of [`basehaz`](crate::cox::predict::basehaz) and
+//! $\theta_k = \exp\bigl((x_k - c)^\top \beta\bigr)$
+//! with $c$ the reference of the baseline, and an offset of the options added to
+//! the exponent. This is `msfit` of `mstate`,
 //! whose model has one stratum for each transition. The variance is the delta
 //! method of Tsiatis \[4\] as in [`cox::predict`](mod@crate::cox::predict),
 //!
-//! ```text
-//! cov(H_a, H_b) = theta_a theta_b ( g_a' V g_b + [g(a) = g(b)] sum of v(s) ),
-//! g_k(t) = H_0(t) (x_k - c) - sum over s <= t of xbar_k(s),
-//! ```
+//! $$
+//! \begin{aligned}
+//! \operatorname{Cov}(H_a, H_b) &= \theta_a \theta_b \Bigl( g_a^\top V g_b
+//!   {}+ \mathbf{1}\bigl(g(a) = g(b)\bigr) \sum_{s \le t} v(s) \Bigr), \cr
+//! g_k(t) &= H_0(t)\thinspace (x_k - c) - \sum_{s \le t} \bar x(s)\thinspace \Delta H_0(s),
+//! \end{aligned}
+//! $$
 //!
-//! with `V` the covariance of the coefficients, model-based as `mstate` uses it
-//! and by default here, and `sum of v(s)` the variance of the baseline hazard
-//! with `beta` known. The covariances between transitions come from the
+//! with $V$ the covariance of the coefficients, model-based as `mstate` uses it
+//! and by default here, $\bar x(s)$ the weighted mean of the covariates at the
+//! risk set of the baseline at event time $s$, $\Delta H_0(s)$ the increment of the baseline, and
+//! $\sum_{s \le t} v(s)$ the variance of the baseline hazard
+//! with $\beta$ known. The covariances between transitions come from the
 //! coefficients they share, and from the baseline they share, which `mstate`
 //! cannot have because each of its transitions has its own stratum.
 //!
 //! [`probtrans`] takes those cumulative hazards and forms the transition
 //! matrix by the product integral of Aalen and Johansen \[3\]
 //!
-//! ```text
-//! P(s, t) = prod over event times u in (s, t] of (I + dA(u)),
-//! ```
+//! $$
+//! P(s, t) = \prod_{u \in (s, t]} \bigl(I + dA(u)\bigr),
+//! $$
 //!
-//! where `dA(u)` has the increment of the cumulative hazard of the
-//! transition `a -> b` in its entry `(a, b)` and minus the row sum on the
-//! diagonal. The variance of `P` is the recursion of Andersen et al. \[2\] in
+//! over the event times $u$, where $dA(u)$ has the increment of the cumulative hazard of the
+//! transition $a \to b$ in its entry $(a, b)$ and minus the row sum on the
+//! diagonal. The variance of $P$ is the recursion of Andersen et al. \[2\] in
 //! the form `mstate` uses by default (`method = "aalen"`):
 //!
-//! ```text
-//! P_j      = P_{j-1} (I + dA_j),
-//! var P_j  = (B' x I) var P_{j-1} (B x I)  +  (I x P_j) var dA_j (I x P_j'),
-//! ```
+//! $$
+//! \begin{aligned}
+//! P_j &= P_{j-1}\thinspace (I + dA_j), \cr
+//! \operatorname{Var} P_j &= (B^\top \otimes I)\operatorname{Var} P_{j-1} (B \otimes I)
+//!   {}+ (I \otimes P_j)\operatorname{Var} dA_j (I \otimes P_j^\top),
+//! \end{aligned}
+//! $$
 //!
-//! with `B = I + dA_j`, `x` the Kronecker product, `var` the covariance matrix
-//! of the entries of the matrix in column order, and `var dA_j` the increment of
+//! with $B = I + dA_j$, $\otimes$ the Kronecker product, $\operatorname{Var}$ the covariance matrix
+//! of the entries of the matrix in column order, and $\operatorname{Var} dA_j$ the increment of
 //! the covariance matrix of the cumulative hazards between the event times,
-//! completed on the diagonal because the rows of `dA` sum to 0.
+//! completed on the diagonal because the rows of $dA$ sum to 0.
 //!
 //! [`ProbTransMethod::Greenwood`] is `method = "greenwood"` of `mstate`. It takes
 //! the derivative of the product at the matrix before the step instead of after
-//! it, `(I x P_{j-1}) var dA_j (I x P_{j-1}')` in the second term.
+//! it, $(I \otimes P_{j-1})\operatorname{Var} dA_j (I \otimes P_{j-1}^\top)$ in the second term.
 //!
 //! # Probabilities at a fixed horizon
 //!
 //! With [`ProbTransDirection::FixedHorizon`] the product runs from `predt`
-//! backwards over the event times up to `predt`, `P(t, predt) = prod (I + dA(u))`
-//! over `u` in `(t, predt]` in the order of the times, so that row `k` of the
+//! backwards over the event times up to `predt`,
+//! $P(t, \text{predt}) = \prod (I + dA(u))$
+//! over $u$ in $(t, \text{predt}]$ in the order of the times, so that row $k$ of the
 //! result is the probability of being in each state at `predt` for a subject
-//! in each state at the time `t_k` of the row. The recursion for the variance
+//! in each state at the time $t_k$ of the row. The recursion for the variance
 //! is the one of `mstate`,
 //!
-//! ```text
-//! P_j     = (I + dA_j) P_{j+1},
-//! var P_j = (I x B) var P_{j+1} (I x B')  +  (P_{j+1}' x B) var dA_j (P_{j+1} x B'),
-//! ```
+//! $$
+//! \begin{aligned}
+//! P_j &= (I + dA_j)\thinspace P_{j+1}, \cr
+//! \operatorname{Var} P_j &= (I \otimes B)\operatorname{Var} P_{j+1} (I \otimes B^\top)
+//!   {}+ (P_{j+1}^\top \otimes B)\operatorname{Var} dA_j (P_{j+1} \otimes B^\top),
+//! \end{aligned}
+//! $$
 //!
-//! with `B = I + dA_j`, and `P_{j+1}' x I` in place of `P_{j+1}' x B` for the
+//! with $B = I + dA_j$, and $P_{j+1}^\top \otimes I$ in place of $P_{j+1}^\top \otimes B$ for the
 //! Greenwood form. [`ProbTransOptions::covariance`] gives the whole covariance
 //! matrix of the probabilities at each time. In the fixed horizon `mstate`
 //! returns that array one slice off the rows of its result, the slice `k + 1`
