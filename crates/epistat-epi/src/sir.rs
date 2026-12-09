@@ -49,21 +49,21 @@
 //! Poisson distribution of mean $E$, within a relative `1e-7`. It needs an
 //! integer count and is `None` for a fractional $O$.
 //!
-//! Over strata $g$ with $\mathrm{SIR}_{\text{all}} = \sum_g O_g / \sum_g E_g$,
+//! Over strata $g$ with $\mathrm{SIR}_ {\text{all}} = \sum_g O_g / \sum_g E_g$,
 //! the likelihood ratio test of equal SIRs is
 //!
 //! $$
-//! G = 2 \sum_g \bigl[ O_g \log\bigl(O_g / (E_g \mathrm{SIR}_{\text{all}})\bigr) - (O_g - E_g \mathrm{SIR}_{\text{all}}) \bigr]
+//! G = 2 \sum_g \bigl[ O_g \log\bigl(O_g / (E_g \mathrm{SIR}_ {\text{all}})\bigr) - (O_g - E_g \mathrm{SIR}_ {\text{all}}) \bigr]
 //! $$
 //!
 //! on one degree of freedom less than the strata, with $O \log(O / x) = 0$ at
 //! $O = 0$. The test of trend is the likelihood ratio test of
-//! $\log \mathrm{SIR}_g = a + b s_g$ against $b = 0$, with the scores $s_g$
+//! $\log \mathrm{SIR}_ g = a + b s_g$ against $b = 0$, with the scores $s_g$
 //! and 1 degree of freedom. The model is a Poisson regression with offset
 //! $\log E_g$, fitted by Newton steps with step halving from the null model on
 //! the centred scores, so the log-likelihood increases at every step. With
 //! $\eta_g = a + b s_g$ and $\mu_g = E_g e^{\eta_g}$ at the fit and
-//! $a_0 = \log \mathrm{SIR}_{\text{all}}$, the statistic is accumulated per
+//! $a_0 = \log \mathrm{SIR}_ {\text{all}}$, the statistic is accumulated per
 //! stratum as
 //!
 //! $$

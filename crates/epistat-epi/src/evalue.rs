@@ -71,10 +71,10 @@
 //!   $1.78 = 1.96 \times 0.91$ \[1\].
 //!
 //! The bound behind the E-value is the bounding factor of Ding and VanderWeele
-//! \[2\]: a confounder with risk ratio $\mathrm{RR}_{EU}$ with the exposure and
-//! $\mathrm{RR}_{UD}$ with the outcome, given the measured covariates, can move
+//! \[2\]: a confounder with risk ratio $\mathrm{RR}_ {EU}$ with the exposure and
+//! $\mathrm{RR}_ {UD}$ with the outcome, given the measured covariates, can move
 //! a risk ratio by at most
-//! $\mathrm{RR}_{EU} \mathrm{RR}_{UD} / (\mathrm{RR}_{EU} + \mathrm{RR}_{UD} - 1)$,
+//! $\mathrm{RR}_ {EU} \mathrm{RR}_ {UD} / (\mathrm{RR}_ {EU} + \mathrm{RR}_ {UD} - 1)$,
 //! whatever its prevalence
 //! ([`bounding_factor`]). The E-value is the common value of the two at which
 //! the bound reaches the observed ratio. A measured covariate's two
@@ -605,7 +605,7 @@ pub fn evalues_md(
 
 /// The largest factor by which a confounder can move a risk ratio, given its
 /// risk ratio `rr_eu` with the exposure and `rr_ud` with the outcome, both at
-/// least 1: $\mathrm{RR}_{EU} \mathrm{RR}_{UD} / (\mathrm{RR}_{EU} + \mathrm{RR}_{UD} - 1)$ \[2\]. The observed risk ratio
+/// least 1: $\mathrm{RR}_ {EU} \mathrm{RR}_ {UD} / (\mathrm{RR}_ {EU} + \mathrm{RR}_ {UD} - 1)$ \[2\]. The observed risk ratio
 /// divided by it is the most the confounder could take it towards the null.
 /// An infinite argument gives the other argument.
 ///
@@ -636,27 +636,27 @@ pub fn bounding_factor(rr_eu: f64, rr_ud: f64) -> Result<f64, Error> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SelectionBias {
     /// No assumption, the default of `svalues.RR`. The E-value is the common
-    /// value of $\mathrm{RR}_{UY \mid A=0}$, $\mathrm{RR}_{UY \mid A=1}$,
-    /// $\mathrm{RR}_{SU \mid A=0}$ and $\mathrm{RR}_{SU \mid A=1}$.
+    /// value of $\mathrm{RR}_ {UY \mid A=0}$, $\mathrm{RR}_ {UY \mid A=1}$,
+    /// $\mathrm{RR}_ {SU \mid A=0}$ and $\mathrm{RR}_ {SU \mid A=1}$.
     General,
     /// The inference is about the selected population only (`sel_pop`). The
-    /// E-value is the common value of $\mathrm{RR}_{UY \mid S=1}$ and
-    /// $\mathrm{RR}_{AU \mid S=1}$.
+    /// E-value is the common value of $\mathrm{RR}_ {UY \mid S=1}$ and
+    /// $\mathrm{RR}_ {AU \mid S=1}$.
     SelectedPopulation,
     /// The risk of the outcome is higher in the selected exposed than in the
     /// unselected exposed (`risk_inc`). The E-value is the common value of
-    /// $\mathrm{RR}_{UY \mid A=1}$ and $\mathrm{RR}_{SU \mid A=1}$.
+    /// $\mathrm{RR}_ {UY \mid A=1}$ and $\mathrm{RR}_ {SU \mid A=1}$.
     IncreasedRisk,
     /// The risk of the outcome is lower in the selected unexposed than in the
     /// unselected unexposed (`risk_dec`). The E-value is the common value of
-    /// $\mathrm{RR}_{UY \mid A=0}$ and $\mathrm{RR}_{SU \mid A=0}$.
+    /// $\mathrm{RR}_ {UY \mid A=0}$ and $\mathrm{RR}_ {SU \mid A=0}$.
     DecreasedRisk,
     /// The factor is selection itself, $S = U$ (`S_eq_U`). The E-value is the
-    /// common value of $\mathrm{RR}_{UY \mid A=0}$ and $\mathrm{RR}_{UY \mid A=1}$.
+    /// common value of $\mathrm{RR}_ {UY \mid A=0}$ and $\mathrm{RR}_ {UY \mid A=1}$.
     SelectionIsTheFactor,
-    /// $S = U$ and increased risk. The E-value is $\mathrm{RR}_{UY \mid A=1}$.
+    /// $S = U$ and increased risk. The E-value is $\mathrm{RR}_ {UY \mid A=1}$.
     SelectionIsTheFactorIncreasedRisk,
-    /// $S = U$ and decreased risk. The E-value is $\mathrm{RR}_{UY \mid A=0}$.
+    /// $S = U$ and decreased risk. The E-value is $\mathrm{RR}_ {UY \mid A=0}$.
     SelectionIsTheFactorDecreasedRisk,
 }
 

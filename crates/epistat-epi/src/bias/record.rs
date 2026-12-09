@@ -12,12 +12,12 @@
 //! [`super::probabilistic_misclass`] does and corrects the crude table of the
 //! records. From the corrected table it takes the predictive values of the
 //! classification in each stratum (cases and non-cases for the exposure,
-//! exposed and unexposed for the outcome): $\mathrm{PPV}_k = \mathrm{Se}_k T_k / O_k$
-//! and $\mathrm{NPV}_k = \mathrm{Sp}_k (N_k - T_k) / (N_k - O_k)$, with $T_k$
+//! exposed and unexposed for the outcome): $\mathrm{PPV}_ k = \mathrm{Se}_ k T_k / O_k$
+//! and $\mathrm{NPV}_ k = \mathrm{Sp}_ k (N_k - T_k) / (N_k - O_k)$, with $T_k$
 //! the true positives of the corrected table, $O_k$ the recorded positives
 //! and $N_k$ the stratum size. Each record recorded positive is then positive
-//! with probability $\mathrm{PPV}_k$, and each recorded negative with
-//! probability $1 - \mathrm{NPV}_k$, by one uniform
+//! with probability $\mathrm{PPV}_ k$, and each recorded negative with
+//! probability $1 - \mathrm{NPV}_ k$, by one uniform
 //! draw a record in the order of the records. The model is fitted to the
 //! reclassified variable and returns its estimate on the log scale with its
 //! standard error. The systematic value is the exponential of the estimate,
