@@ -380,7 +380,7 @@ impl Bfgs {
             }
             // A step that leaves the finite region or does not decrease the
             // cost ends the search at the current point, which is the best.
-            if step.value.is_nan()
+            if !step.value.is_finite()
                 || step.value > cost
                 || step.gradient.iter().any(|g| !g.is_finite())
             {
@@ -835,6 +835,29 @@ mod tests {
             "TERMINATION {:?} {}",
             minimum.termination, minimum.converged
         );
+    }
+
+    #[test]
+    fn a_step_to_minus_infinity_is_rejected_not_converged() {
+        // A quadratic with its minimum at 2, and -inf from 2.5 on with a
+        // gradient of 0 there. The first step, to 4, reaches -inf; taking it
+        // would report convergence at a cost of -inf. R's optim(method =
+        // "BFGS") backtracks and returns 2.
+        let f = |x: &[f64]| {
+            if x[0] >= 2.5 {
+                (f64::NEG_INFINITY, vec![0.0])
+            } else {
+                (x[0] * x[0] - 4.0 * x[0], vec![2.0 * x[0] - 4.0])
+            }
+        };
+        let error = Bfgs::new().minimise(&[0.0], f, None).unwrap_err();
+        let FitError::Refused(refused) = error else {
+            panic!("expected a refusal, got {error:?}");
+        };
+        let minimum = refused.fit();
+        assert_eq!(minimum.termination, Termination::StepRejected);
+        assert!(minimum.value.is_finite());
+        assert_eq!(minimum.x, [0.0]);
     }
 
     #[test]
