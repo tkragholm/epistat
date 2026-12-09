@@ -65,7 +65,7 @@
 
 use core::fmt;
 
-use epistat_core::{InputError, Interval, Level, NullDistribution, Test};
+use epistat_core::{InputError, Interval, Level, Table, Test};
 use epistat_stats::dist::Hypergeometric;
 pub use epistat_stats::ttest::Alternative;
 
@@ -90,8 +90,8 @@ epistat_core::spec! {
     ///     unexposed_noncases: 27.0,
     /// };
     /// let result = Fisher::new().test(&table)?;
-    /// assert!((result.p_value - 0.030_079_159_175_167).abs() < 1e-12);
-    /// assert!((result.odds_ratio.unwrap() - 0.223_720_366).abs() < 1e-8);
+    /// assert!((result.p_value() - 0.030_079_159_175_167).abs() < 1e-12);
+    /// assert!((result.odds_ratio().unwrap() - 0.223_720_366).abs() < 1e-8);
     /// # Ok::<(), epistat_epi::Error>(())
     /// ```
     #[derive(Clone, Copy, Debug, PartialEq)]
@@ -114,35 +114,62 @@ impl Default for Fisher {
     }
 }
 
-/// The result of [`Fisher::test`].
+/// The result of [`Fisher::test`]: the test, the conditional maximum
+/// likelihood estimate of the odds ratio and its exact interval.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct FisherTest {
-    /// The p-value of the alternative asked for.
-    pub p_value: f64,
-    /// The conditional maximum likelihood estimate of the odds ratio, `None`
-    /// when it is 0 or infinite.
-    pub odds_ratio: Option<f64>,
-    /// The exact interval of the odds ratio: central for a two-sided
-    /// alternative, from 0 for `Less` and to infinity for `Greater`.
-    pub interval: Interval,
-    /// The alternative tested.
-    pub alternative: Alternative,
-    /// The null odds ratio tested.
-    pub null_odds_ratio: f64,
+    test: Test,
+    odds_ratio: Option<f64>,
+    interval: Interval,
+    alternative: Alternative,
+    null_odds_ratio: f64,
 }
 
 impl FisherTest {
-    /// The p-value as a [`Test`] on the exact reference, with the exposed
-    /// cases as the statistic.
+    /// The test of the alternative asked for, on the exact distribution,
+    /// with the exposed cases as the statistic.
     #[must_use]
-    pub const fn test(&self, exposed_cases: f64) -> Test {
-        Test::new(
-            Some(exposed_cases),
-            None,
-            Some(self.p_value),
-            NullDistribution::Exact,
-        )
+    pub const fn test(&self) -> &Test {
+        &self.test
+    }
+
+    /// The p-value of the alternative asked for.
+    #[must_use]
+    pub fn p_value(&self) -> f64 {
+        self.test.p_value.unwrap_or(f64::NAN)
+    }
+
+    /// The conditional maximum likelihood estimate of the odds ratio, `None`
+    /// when it is 0 or infinite.
+    #[must_use]
+    pub const fn odds_ratio(&self) -> Option<f64> {
+        self.odds_ratio
+    }
+
+    /// The exact interval of the odds ratio: central for a two-sided
+    /// alternative, from 0 for `Less` and to infinity for `Greater`.
+    #[must_use]
+    pub const fn interval(&self) -> &Interval {
+        &self.interval
+    }
+
+    /// The alternative tested.
+    #[must_use]
+    pub const fn alternative(&self) -> Alternative {
+        self.alternative
+    }
+
+    /// The null odds ratio tested.
+    #[must_use]
+    pub const fn null_odds_ratio(&self) -> f64 {
+        self.null_odds_ratio
+    }
+}
+
+impl AsRef<Test> for FisherTest {
+    fn as_ref(&self) -> &Test {
+        &self.test
     }
 }
 
@@ -150,7 +177,7 @@ impl fmt::Display for FisherTest {
     /// The p-value, the estimate and the interval, as R prints them.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         writeln!(f, "Fisher's exact test")?;
-        writeln!(f, "p-value = {:.4}", self.p_value)?;
+        writeln!(f, "p-value = {:.4}", self.p_value())?;
         let limit = |v: Option<f64>| v.map_or_else(|| "NA".into(), |v| format!("{v:.4}"));
         writeln!(
             f,
@@ -211,6 +238,23 @@ impl Fisher {
     /// above `2^53`.
     pub fn test(&self, table: &Counts2x2) -> Result<FisherTest, Error> {
         fisher_test(table, self)
+    }
+
+    /// [`test`](Self::test) of the table of `data`, one row per person: the
+    /// binary column `exposure` and the binary column `case`, each a bool
+    /// column or 0 and 1.
+    ///
+    /// # Errors
+    ///
+    /// As [`test`](Self::test), and [`Error::Input`] for a column that is
+    /// missing, not binary or null.
+    pub fn test_table(
+        &self,
+        data: &Table<'_>,
+        exposure: &str,
+        case: &str,
+    ) -> Result<FisherTest, Error> {
+        self.test(&Counts2x2::from_table(data, exposure, case)?)
     }
 }
 
@@ -279,7 +323,7 @@ fn fisher_test(table: &Counts2x2, options: &Fisher) -> Result<FisherTest, Error>
     };
     let estimate = conditional.estimate().map_err(|_| NO_ROOT)?;
     Ok(FisherTest {
-        p_value,
+        test: Test::exact(Some(x), Some(p_value)),
         odds_ratio: estimate.map(f64::exp),
         interval: Interval::new(
             Some(lower.map_err(|_| NO_ROOT)?),

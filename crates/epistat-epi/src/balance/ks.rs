@@ -25,19 +25,51 @@
 //!    distribuzione. Giornale dell'Istituto Italiano degli Attuari
 //!    1933;4:83-91.
 
+use epistat_core::Test;
+
 use super::ecdf_gaps_sorted;
 
 /// A two-sample Kolmogorov-Smirnov test.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct KsTest {
+    test: Test,
+    exact: bool,
+}
+
+impl KsTest {
+    /// The test: the largest absolute difference between the two empirical
+    /// distribution functions as the statistic, and the two-sided p-value.
+    #[must_use]
+    pub const fn test(&self) -> &Test {
+        &self.test
+    }
+
     /// The largest absolute difference between the two empirical
     /// distribution functions.
-    pub statistic: f64,
+    #[must_use]
+    pub fn statistic(&self) -> f64 {
+        self.test.statistic.unwrap_or(f64::NAN)
+    }
+
     /// The two-sided p-value.
-    pub p_value: f64,
-    /// Whether the p-value is the exact one; otherwise it is asymptotic.
-    pub exact: bool,
+    #[must_use]
+    pub fn p_value(&self) -> f64 {
+        self.test.p_value.unwrap_or(f64::NAN)
+    }
+
+    /// Whether the p-value is the exact one; otherwise it is the limiting
+    /// distribution of Kolmogorov.
+    #[must_use]
+    pub const fn is_exact(&self) -> bool {
+        self.exact
+    }
+}
+
+impl AsRef<Test> for KsTest {
+    fn as_ref(&self) -> &Test {
+        &self.test
+    }
 }
 
 /// The statistic of two unsorted samples, or `None` when either is empty.
@@ -78,14 +110,12 @@ pub fn ks_test(x: &[f64], y: &[f64]) -> Option<KsTest> {
             .chain(std::iter::once(true))
             .collect();
         Some(KsTest {
-            statistic: d,
-            p_value: exact_upper(d, m, n, &boundary),
+            test: Test::exact(Some(d), Some(exact_upper(d, m, n, &boundary))),
             exact: true,
         })
     } else {
         Some(KsTest {
-            statistic: d,
-            p_value: asymptotic_upper(d, m, n),
+            test: Test::exact(Some(d), Some(asymptotic_upper(d, m, n))),
             exact: false,
         })
     }
@@ -196,7 +226,7 @@ mod tests {
     #[test]
     fn identical_samples_give_p_one() {
         let x = [1.0, 2.0, 3.0, 4.0];
-        assert!((ks_test(&x, &x).unwrap().p_value - 1.0).abs() < 1e-15);
+        assert!((ks_test(&x, &x).unwrap().p_value() - 1.0).abs() < 1e-15);
     }
 
     #[test]
