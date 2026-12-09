@@ -4,63 +4,69 @@
 //! # Algorithm
 //!
 //! [`Stream::normal`] is the Box-Muller transform \[1\]. For two successive
-//! uniforms `u1` and `u2` on `[0, 1)`,
+//! uniforms $u_1$ and $u_2$ on $[0, 1)$,
 //!
-//! ```text
-//! z = sqrt(-2 ln(max(u1, MIN_POSITIVE))) cos(2 pi u2),
-//! ```
+//! $$
+//! z = \sqrt{-2 \log \max(u_1, m)} \cos(2 \pi u_2),
+//! $$
 //!
-//! where `MIN_POSITIVE` is the smallest positive normal `f64`, so that a
-//! uniform of exactly 0 does not give an infinite radius. The sine of the same
-//! angle is an independent standard normal, which [`Stream::fill_normals`] uses
-//! for every second value of a slice. The cosine and sine are those of
-//! `epistat_simd::math::sin_cos_turns` at `u2`, the angle in turns, so `2 pi u2`
-//! is not rounded before them, and [`Stream::fill_normals`] forms the
-//! logarithms, sines and cosines of a run of pairs at a time.
+//! where $m$ is `f64::MIN_POSITIVE`, the smallest positive normal `f64`, so
+//! that a uniform of exactly 0 does not give an infinite radius. The sine of
+//! the same angle is an independent standard normal, which
+//! [`Stream::fill_normals`] uses for every second value of a slice. The cosine
+//! and sine are those of `epistat_simd::math::sin_cos_turns` at $u_2$, the
+//! angle in turns, so $2 \pi u_2$ is not rounded before them, and
+//! [`Stream::fill_normals`] forms the logarithms, sines and cosines of a run
+//! of pairs at a time.
 //!
-//! [`Stream::gamma`] is Marsaglia and Tsang \[2\]. For shape `a >= 1` let
-//! `d = a - 1/3` and `c = 1 / sqrt(9 d)`. Draw a standard normal `z` and a
-//! uniform `u`, and with `v = (1 + c z)^3` accept `d v` if `v > 0` and
+//! [`Stream::gamma`] is Marsaglia and Tsang \[2\]. For shape $a \ge 1$ let
+//! $d = a - 1/3$ and $c = 1 / \sqrt{9 d}$. Draw a standard normal $z$ and a
+//! uniform $u$, and with $v = (1 + c z)^3$ accept $d v$ if $v > 0$ and
 //!
-//! ```text
-//! u < 1 - 0.0331 z^4,    or    ln u < z^2 / 2 + d (1 - v + ln v).
-//! ```
+//! $$
+//! u < 1 - 0.0331 z^4 \quad \text{or} \quad \log u < z^2 / 2 + d (1 - v + \log v).
+//! $$
 //!
-//! Otherwise draw again. For `a < 1` the draw is `gamma(a + 1) * w^(1/a)`
-//! for a uniform `w = 1 - u` (floored at `MIN_POSITIVE`) drawn before the
-//! gamma variate \[2\]. The result is multiplied by the scale. A chi-square
-//! variate with `k` degrees of freedom is `gamma(k / 2, 2)`, and a Beta
-//! variate is `x / (x + y)` for `x ~ gamma(a, 1)` and `y ~ gamma(b, 1)`.
+//! Otherwise draw again. For $a < 1$ the draw is $g \thinspace w^{1/a}$ with
+//! $g$ a gamma variate of shape $a + 1$ and $w = 1 - u$ for a uniform $u$
+//! (floored at $m$), drawn before $g$ \[2\]. The result is multiplied by the
+//! scale. A chi-square variate with $k$ degrees of freedom is a gamma variate
+//! of shape $k / 2$ and scale 2, and a Beta variate is $x / (x + y)$ for
+//! independent gamma variates $x$ and $y$ of scale 1 and the two shapes.
 //!
-//! [`Stream::binomial`] splits at a Beta variate \[4\]. The `k`-th smallest
-//! of `n` uniforms is `x ~ Beta(k, n + 1 - k)`. With `k = 1 + n / 2`
-//! (integer division), the number of the `n` uniforms below `p` is
+//! [`Stream::binomial`] splits at a Beta variate \[4\]. The $k$-th smallest
+//! of $n$ uniforms is $x \sim \operatorname{Beta}(k, n + 1 - k)$. With
+//! $k = 1 + \lfloor n / 2 \rfloor$, the number of the $n$ uniforms below $p$
+//! is
 //!
-//! ```text
-//! k + Binomial(n - k, (p - x) / (1 - x))   when x < p,
-//! Binomial(k - 1, p / x)                    otherwise,
-//! ```
+//! $$
+//! \begin{cases}
+//! k + \operatorname{Binomial}\bigl(n - k, (p - x) / (1 - x)\bigr) & \text{when } x < p, \cr
+//! \operatorname{Binomial}(k - 1, p / x) & \text{otherwise,}
+//! \end{cases}
+//! $$
 //!
-//! so each Beta draw halves `n`. Once `n` is at most 10 the remaining trials
+//! so each Beta draw halves $n$. Once $n$ is at most 10 the remaining trials
 //! are counted directly, one uniform each, a success when the uniform is
-//! below `p`. The draw is exact, and takes about `log2 n` Beta variates.
+//! below $p$. The draw is exact, and takes about $\log_2 n$ Beta variates.
 //!
 //! [`Stream::wishart`] is the Bartlett decomposition \[3\]. For a scale matrix
-//! `S = L L'` with `L` lower triangular and `p` rows, let `A` be lower
-//! triangular with `A[i][i] = sqrt(chi-square(df - i))` and `A[i][j]` a
-//! standard normal for `j < i`, drawn row by row, the diagonal first. Then
-//! `W = (L A)(L A)'` has the Wishart distribution with `df` degrees of
-//! freedom and scale `S`, and mean `df S`. [`Stream::inverse_wishart`] draws
-//! the same `A` and returns `(L A^-T)(L A^-T)'`, which is the inverse of a
-//! Wishart matrix with scale `S^-1` and so has mean `S / (df - p - 1)` for
-//! `df > p + 1`. It is not the inverse of the matrix [`Stream::wishart`]
-//! returns from the same stream, and it needs only the triangular inverse of
-//! `A`, not a general matrix inverse.
+//! $S = L L^\top$ with $L$ lower triangular and $p$ rows, let $A$ be lower
+//! triangular with $A_{ii} = \sqrt{c_i}$ for a chi-square variate $c_i$ with
+//! $\nu - i$ degrees of freedom ($i$ from 0), and $A_{ij}$ a standard normal
+//! for $j < i$, drawn row by row, the diagonal first. Then
+//! $W = (L A)(L A)^\top$ has the Wishart distribution with $\nu$ degrees of
+//! freedom and scale $S$, and mean $\nu S$. [`Stream::inverse_wishart`] draws
+//! the same $A$ and returns $(L A^{-\top})(L A^{-\top})^\top$, which is the
+//! inverse of a Wishart matrix with scale $S^{-1}$ and so has mean
+//! $S / (\nu - p - 1)$ for $\nu > p + 1$. It is not the inverse of the matrix
+//! [`Stream::wishart`] returns from the same stream, and it needs only the
+//! triangular inverse of $A$, not a general matrix inverse.
 //!
 //! # Edge cases
 //!
 //! A non-positive or non-finite shape, scale or degrees of freedom, a binomial
-//! probability outside `[0, 1]`, a Wishart with `df <= p - 1`, a scale
+//! probability outside $[0, 1]$, a Wishart with $\nu \le p - 1$, a scale
 //! factor with a non-positive or non-finite diagonal, or a scale
 //! [`Covariance`] with an undefined entry is an [`Error`], whose
 //! [`InputError`] names the parameter. No draw is taken before the check.
@@ -98,7 +104,7 @@ fn positive(value: f64, what: &'static str) -> Result<(), Error> {
 impl Stream {
     /// A standard normal variate by Box-Muller from two uniforms: the first
     /// is floored at `f64::MIN_POSITIVE`, and the result is
-    /// `sqrt(-2 ln u1) cos(2 pi u2)`.
+    /// $\sqrt{-2 \log u_1} \cos(2 \pi u_2)$.
     pub fn normal(&mut self) -> f64 {
         let u1 = self.uniform().max(f64::MIN_POSITIVE);
         let u2 = self.uniform();
@@ -146,7 +152,8 @@ impl Stream {
         }
     }
 
-    /// A gamma variate with the given shape and scale, mean `shape * scale`,
+    /// A gamma variate with the given shape and scale, mean the product of the
+    /// two,
     /// by the method of Marsaglia and Tsang.
     ///
     /// # Errors
@@ -182,7 +189,8 @@ impl Stream {
         }
     }
 
-    /// A chi-square variate with `df` degrees of freedom, `gamma(df / 2, 2)`.
+    /// A chi-square variate with `df` degrees of freedom, a gamma variate of
+    /// shape $\nu / 2$ and scale 2 for $\nu$ = `df`.
     ///
     /// # Errors
     ///
@@ -192,8 +200,8 @@ impl Stream {
         Ok(self.gamma_unchecked(0.5 * df, 2.0))
     }
 
-    /// A Beta(`alpha`, `beta`) variate, `x / (x + y)` for independent
-    /// `x ~ gamma(alpha, 1)` and `y ~ gamma(beta, 1)`.
+    /// A Beta(`alpha`, `beta`) variate, $x / (x + y)$ for independent gamma
+    /// variates $x$ of shape `alpha` and $y$ of shape `beta`, both of scale 1.
     ///
     /// The values are not those of `rand_distr::Beta` driven by the same
     /// stream, which uses another algorithm.
@@ -242,9 +250,10 @@ impl Stream {
         Ok(k)
     }
 
-    /// The Bartlett factor `A` of a Wishart draw: row-major, lower triangular,
-    /// `A[i][i] = sqrt(chi-square(df - i))` and standard normals below it,
-    /// drawn row by row with the diagonal first.
+    /// The Bartlett factor $A$ of a Wishart draw: row-major, lower triangular,
+    /// $A_{ii}$ the square root of a chi-square variate with $\nu - i$ degrees
+    /// of freedom and standard normals below it, drawn row by row with the
+    /// diagonal first.
     fn bartlett(&mut self, df: f64, dim: usize) -> Vec<f64> {
         let mut factor = vec![0.0; dim * dim];
         for row in 0..dim {
@@ -256,11 +265,11 @@ impl Stream {
         factor
     }
 
-    /// A Wishart matrix with `df` degrees of freedom and scale `S`, given as
-    /// a [`Covariance`], by the Bartlett decomposition: the draws of
-    /// [`Stream::wishart`] with `L` the Cholesky factor of `S`, computed
-    /// here, and the dimension that of `scale`. The result is row-major, and
-    /// its mean is `df S`.
+    /// A Wishart matrix with $\nu$ = `df` degrees of freedom and scale $S$,
+    /// given as a [`Covariance`], by the Bartlett decomposition: the draws of
+    /// [`Stream::wishart`] with $L$ the Cholesky factor of $S$, computed here,
+    /// and the dimension that of `scale`. The result is row-major, and its
+    /// mean is $\nu S$.
     ///
     /// ```
     /// use epistat_rng::{Covariance, Seed, Stream};
@@ -286,8 +295,8 @@ impl Stream {
     }
 
     /// [`Stream::inverse_wishart`] with the scale `S` given itself, as
-    /// [`Stream::wishart_from_scale`] takes it. The mean is
-    /// `S / (df - dim - 1)` for `df > dim + 1`.
+    /// [`Stream::wishart_from_scale`] takes it. The mean is $S / (\nu - p - 1)$
+    /// for $\nu$ = `df` above $p + 1$, $p$ = `dim`.
     ///
     /// # Errors
     ///
@@ -301,14 +310,15 @@ impl Stream {
         self.inverse_wishart(df, &factor, dim)
     }
 
-    /// A Wishart matrix with `df` degrees of freedom and scale `L L'`, as a
-    /// row-major `dim` by `dim` matrix, by the Bartlett decomposition.
+    /// A Wishart matrix with $\nu$ = `df` degrees of freedom and scale
+    /// $L L^\top$, as a row-major `dim` by `dim` matrix, by the Bartlett
+    /// decomposition.
     ///
-    /// `scale_cholesky` is `L`, row-major and lower triangular, not the
-    /// scale `S` itself: a scale passed here gives draws of another
+    /// `scale_cholesky` is $L$, row-major and lower triangular, not the
+    /// scale $S$ itself: a scale passed here gives draws of another
     /// distribution without an error, since only the triangle below and on
     /// the diagonal is read and checked. [`Stream::wishart_from_scale`]
-    /// takes `S` and factorises it. The mean of the result is `df L L'`.
+    /// takes $S$ and factorises it. The mean of the result is $\nu L L^\top$.
     ///
     /// # Errors
     ///
@@ -336,16 +346,18 @@ impl Stream {
         Ok(gram_of_lower(&product, dim))
     }
 
-    /// An inverse Wishart matrix with `df` degrees of freedom and scale
-    /// matrix `L L'`, row-major, so that its inverse is Wishart with scale
-    /// `(L L')^-1`. The mean is `L L' / (df - dim - 1)` for `df > dim + 1`.
+    /// An inverse Wishart matrix with $\nu$ = `df` degrees of freedom and
+    /// scale matrix $L L^\top$, row-major, so that its inverse is Wishart with
+    /// scale $(L L^\top)^{-1}$. The mean is $L L^\top / (\nu - p - 1)$ for
+    /// $\nu > p + 1$, $p$ = `dim`.
     ///
-    /// `scale_cholesky` is `L`, row-major and lower triangular, read and
+    /// `scale_cholesky` is $L$, row-major and lower triangular, read and
     /// checked as by [`Stream::wishart`]. The stream draws the same Bartlett
-    /// factor `A` as [`Stream::wishart`] does from the same state, and the
-    /// result is `(L A^-T)(L A^-T)'`. It is therefore not the inverse of the
-    /// matrix [`Stream::wishart`] returns for the same stream and arguments,
-    /// which would be an inverse Wishart with scale `(L L')^-1`.
+    /// factor $A$ as [`Stream::wishart`] does from the same state, and the
+    /// result is $(L A^{-\top})(L A^{-\top})^\top$. It is therefore not the
+    /// inverse of the matrix [`Stream::wishart`] returns for the same stream
+    /// and arguments, which would be an inverse Wishart with scale
+    /// $(L L^\top)^{-1}$.
     ///
     /// # Errors
     ///

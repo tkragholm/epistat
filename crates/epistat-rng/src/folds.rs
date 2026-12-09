@@ -13,14 +13,17 @@
 //! increasing order of stratum and, within a stratum, of unit number. One
 //! stream seeded with `seed` then shuffles each stratum's units in place
 //! ([`Stream::shuffle`]), the strata in increasing order of their labels, and
-//! the units are dealt to the folds in turn in the resulting order:
+//! the units are dealt to the folds in turn in the resulting order. With
+//! $U_s$ the units of stratum $s$, $s_1 < s_2 < \dots$ the stratum labels,
+//! $K$ = `count` and $\pi(u)$ the position of unit $u$, from 0, in the
+//! concatenation
 //!
-//! ```text
-//! order    = shuffle(units of stratum s_1) ++ shuffle(units of stratum s_2) ++ ...
-//! position = the index of a unit in order, from 0
-//! fold     = position mod count
-//! round    = floor(position / count)
-//! ```
+//! $$
+//! \operatorname{shuffle}(U_{s_1}),\ \operatorname{shuffle}(U_{s_2}),\ \dots,
+//! $$
+//!
+//! the fold of $u$ is $\pi(u) \bmod K$ and its round is
+//! $\lfloor \pi(u) / K \rfloor$.
 //!
 //! The dealing carries on from one stratum into the next rather than starting
 //! again at fold 0, so the fold sizes, counted in units, differ by at most one,

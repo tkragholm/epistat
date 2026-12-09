@@ -28,42 +28,47 @@
 //! # Algorithm
 //!
 //! [`Stream`] is `SplitMix64` \[1\], the generator of
-//! `java.util.SplittableRandom`. Let `γ = 0x9E37_79B9_7F4A_7C15` and let `mix`
-//! be the 64-bit mixing function
+//! `java.util.SplittableRandom`. Let $\gamma$ be `0x9E37_79B9_7F4A_7C15` and
+//! let $\operatorname{mix}$ be the 64-bit mixing function
 //!
-//! ```text
-//! z = (z ^ (z >> 30)) * 0xBF58_476D_1CE4_E5B9
-//! z = (z ^ (z >> 27)) * 0x94D0_49BB_1331_11EB
-//! z =  z ^ (z >> 31)
-//! ```
+//! $$
+//! \begin{aligned}
+//! z &\leftarrow \bigl(z \oplus (z \gg 30)\bigr) \cdot \mathtt{0xBF58476D1CE4E5B9} \cr
+//! z &\leftarrow \bigl(z \oplus (z \gg 27)\bigr) \cdot \mathtt{0x94D049BB133111EB} \cr
+//! z &\leftarrow z \oplus (z \gg 31)
+//! \end{aligned}
+//! $$
 //!
-//! with all arithmetic modulo 2^64, the `mix64` of `SplittableRandom`. The
-//! state is a Weyl counter, and each draw advances it by `γ` and returns the
-//! mixed state:
+//! with $\oplus$ the exclusive or, $\gg$ the right shift and all arithmetic
+//! modulo $2^{64}$, the `mix64` of `SplittableRandom`. The state is a Weyl
+//! counter, and each draw advances it by $\gamma$ and returns the mixed state:
 //!
-//! ```text
-//! s(0) = seed,    s(n+1) = s(n) + γ,    output n+1 = mix(s(n+1)).
-//! ```
+//! $$
+//! s_0 = \text{seed}, \qquad s_{n+1} = s_n + \gamma, \qquad u_{n+1} = \operatorname{mix}(s_{n+1}).
+//! $$
 //!
 //! Seeded with 0, the first four outputs are `0xE220_A839_7B1D_CDAF`,
 //! `0x6E78_9E6A_A1B9_65F4`, `0x06C4_5D18_8009_454F` and
 //! `0xF88B_B8A8_724C_81EC`, which the tests check. [`splitmix64`] computes
-//! `mix(x + γ)`, the first output of a stream seeded with `x`.
+//! $\operatorname{mix}(x + \gamma)$, the first output of a stream seeded with
+//! $x$.
 //!
 //! # Period
 //!
-//! `γ` is odd, so the counter visits every 64-bit value before it repeats, and
-//! `mix` is a bijection, so every stream has period 2^64 \[1\]. Steele, Lea and
+//! $\gamma$ is odd, so the counter visits every 64-bit value before it
+//! repeats, and $\operatorname{mix}$ is a bijection, so every stream has period
+//! $2^{64}$ \[1\]. Steele, Lea and
 //! Flood report that the generator passes the BigCrush battery of TestU01 \[1\].
 //!
 //! # Seeding
 //!
 //! [`Stream::seeded`] takes any [`Seed`] as `s(0)`, unmixed. Two streams
-//! whose seeds differ by a multiple of `γ` walk the same counter and reproduce
+//! whose seeds differ by a multiple of $\gamma$ walk the same counter and reproduce
 //! each other's outputs with a shift; seeds are not checked for such overlap.
-//! Bootstrap code seeds replicate `r` with [`replicate_seed`]`(base, r)`,
-//! which is `splitmix64(base ^ (r * γ))`, so the draws of a replicate depend
-//! only on the base seed and `r`, not on which thread runs it or in what
+//! Bootstrap code seeds replicate $r$ with [`replicate_seed`]`(base, r)`,
+//! which is $\operatorname{splitmix64}(b \oplus r\gamma)$ for the base seed
+//! $b$, so the draws of a replicate depend
+//! only on the base seed and $r$, not on which thread runs it or in what
 //! order, and a caller that loops replicates itself gets the same streams.
 //! [`replicate_seeds`] lists the seeds of a [`Bootstrap`], and a seed below the
 //! replicate level is [`derive()`]`(base, &[replicate, index])`, the replicate
@@ -71,27 +76,28 @@
 //!
 //! # Derived draws
 //!
-//! - [`Stream::uniform`] is `(x >> 11) * 2^-53`, a multiple of 2^-53 in
-//!   `[0, 1)`. The shifted value and the scale are both exact in an `f64`, so
-//!   the result is exact.
-//! - [`Stream::below`] maps `x` to `floor(x * b / 2^64)` on `[0, b)`, the
-//!   multiply-and-shift method of \[2\] without its rejection step. The result
-//!   is therefore biased. For a uniform 64-bit `x`, each value in `[0, b)` is
-//!   the image of either `floor(2^64 / b)` or `ceil(2^64 / b)` inputs, so its
-//!   probability differs from `1 / b` by less than 2^-64, and the most likely
-//!   value is at most `1 + 1 / floor(2^64 / b)` times as likely as the least
-//!   likely, about `1 + b / 2^64`. For `b = 10^6` that factor is about
-//!   `1 + 5.4e-14`.
+//! - [`Stream::uniform`] is $(x \gg 11) \cdot 2^{-53}$, a multiple of
+//!   $2^{-53}$ in $[0, 1)$. The shifted value and the scale are both exact in
+//!   an `f64`, so the result is exact.
+//! - [`Stream::below`] maps $x$ to $\lfloor x b / 2^{64} \rfloor$ on
+//!   $[0, b)$, the multiply-and-shift method of \[2\] without its rejection
+//!   step. The result is therefore biased. For a uniform 64-bit $x$, each
+//!   value in $[0, b)$ is the image of either $\lfloor 2^{64} / b \rfloor$ or
+//!   $\lceil 2^{64} / b \rceil$ inputs, so its probability differs from $1 / b$
+//!   by less than $2^{-64}$, and the most likely value is at most
+//!   $1 + 1 / \lfloor 2^{64} / b \rfloor$ times as likely as the least likely,
+//!   about $1 + b / 2^{64}$. For $b = 10^6$ that factor is about
+//!   $1 + 5.4 \cdot 10^{-14}$.
 //! - [`Stream::shuffle`] is the Fisher-Yates shuffle, from the last position
-//!   to the first, with `below(i + 1)` choosing the element for position `i`.
+//!   to the first, with `below(i + 1)` choosing the element for position $i$.
 //!   It carries the bias of `below`.
-//! - [`Stream::exp1`] is `-ln(1 - u)` for the next uniform `u`, and
-//!   [`dirichlet_weights`] scales `n` such variates to sum to `n`. The
+//! - [`Stream::exp1`] is $-\log(1 - u)$ for the next uniform $u$, and
+//!   [`dirichlet_weights`] scales $n$ such variates to sum to $n$. The
 //!   logarithm is `epistat_simd::math::ln`, which gives the same bits on every
 //!   platform; a C library's `log`, such as the one Python's `math.log` calls,
 //!   can differ from it in the last bit.
 //! - [`rademacher_sum`] takes the signs of 64 values from each output, lowest
-//!   bit first, a set bit being `+1`.
+//!   bit first, a set bit being $+1$.
 //!
 //! - [`dirichlet_scale`] is the factor [`dirichlet_weights`] scales by, without
 //!   keeping the weights.
@@ -164,8 +170,8 @@ pub use folds::{FoldAssignment, Folds};
 // needs no second dependency, and no second version of one, to use them.
 pub use epistat_core::{Classify, Covariance, ErrorKind, InputError, Seed};
 
-/// The Weyl increment of `SplitMix64`: the odd integer nearest `2^64` divided by
-/// the golden ratio.
+/// The Weyl increment of `SplitMix64`: the odd integer nearest $2^{64}$
+/// divided by the golden ratio.
 pub const GAMMA: u64 = 0x9E37_79B9_7F4A_7C15;
 
 /// The `SplitMix64` output function: two xor-shift-multiply rounds and a final
@@ -238,7 +244,7 @@ pub fn seeded_id_hash(bytes: &[u8], seed: Seed) -> u64 {
 /// A `SplitMix64` stream.
 ///
 /// The state is a counter that advances by [`GAMMA`] per draw, so every
-/// stream has period `2^64`. Seeds are used as given; two seeds that differ
+/// stream has period $2^{64}$. Seeds are used as given; two seeds that differ
 /// by a multiple of `GAMMA` give shifted copies of one stream.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Stream {
@@ -274,8 +280,8 @@ impl Stream {
         output
     }
 
-    /// Uniform on `[0, 1)`: the top 53 bits of the next output times `2^-53`,
-    /// which is exact.
+    /// Uniform on $[0, 1)$: the top 53 bits of the next output times
+    /// $2^{-53}$, which is exact.
     pub fn uniform(&mut self) -> f64 {
         const SCALE: f64 = 9_007_199_254_740_992.0;
         (self.next_u64() >> 11) as f64 / SCALE
@@ -284,7 +290,8 @@ impl Stream {
     /// An integer on `[0, bound)`, or 0 when `bound` is 0.
     ///
     /// Lemire's multiply-and-shift without the rejection step. Values differ
-    /// in probability by a factor of at most about `1 + bound / 2^64`.
+    /// in probability by a factor of at most about $1 + b / 2^{64}$ for the
+    /// bound $b$.
     #[expect(
         clippy::cast_possible_truncation,
         reason = "the result is below `bound`"
@@ -312,9 +319,9 @@ impl Stream {
         }
     }
 
-    /// An `Exp(1)` variate, `-ln(1 - u)` for the next [`Stream::uniform`]
-    /// `u`. Since `1 - u` is at least `2^-53`, the variate lies in
-    /// `[0, 53 ln 2]` and is always finite.
+    /// An $\operatorname{Exp}(1)$ variate, $-\log(1 - u)$ for the next
+    /// [`Stream::uniform`] $u$. Since $1 - u$ is at least $2^{-53}$, the variate
+    /// lies in $[0, 53 \log 2]$ and is always finite.
     pub fn exp1(&mut self) -> f64 {
         -math::ln(1.0 - self.uniform())
     }
@@ -436,11 +443,11 @@ fn weight_scale(n: usize, sum: f64) -> f64 {
     if sum > 0.0 { n as f64 / sum } else { 1.0 }
 }
 
-/// `sum(s_i * values_i)` with independent signs `s_i = ±1`, the draw of a
-/// Rademacher multiplier bootstrap.
+/// $\sum_i s_i v_i$ over the values $v_i$ with independent signs
+/// $s_i = \pm 1$, the draw of a Rademacher multiplier bootstrap.
 ///
 /// Each output of `stream` gives the signs of 64 values, from the lowest bit
-/// up; a set bit is `+1`.
+/// up; a set bit is $+1$.
 pub fn rademacher_sum(values: &[f64], stream: &mut Stream) -> f64 {
     let [sum] = rademacher_sums(values, std::array::from_mut(stream));
     sum
