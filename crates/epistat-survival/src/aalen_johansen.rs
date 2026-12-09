@@ -1869,7 +1869,7 @@ fn cell_arms(
     let weight = data.weight().map(pick);
     let mut builder = SurvData::builder(&stop, &cell_status).n_codes(data.followup().n_codes());
     if let Some(weight) = &weight {
-        builder = builder.case_weights(CaseWeights::new(weight)?);
+        builder = builder.weights(CaseWeights::new(weight)?);
     }
     let curves = estimate(&builder.build()?, Some(&group), opts)?;
     let column = curves

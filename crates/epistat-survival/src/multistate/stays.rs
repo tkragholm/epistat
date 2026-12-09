@@ -280,11 +280,11 @@ impl Stays<'_> {
 
         let mut builder = SurvBuf::builder(rows.stop, rows.status)
             .n_codes(codes)
-            .start(rows.start)
+            .entry(rows.start)
             .id(rows.id)
             .istate(rows.istate);
         if weight.is_some() || any_bridge {
-            builder = builder.weight(rows.weight);
+            builder = builder.weights(rows.weight);
         }
         if cluster.is_some() {
             builder = builder.cluster(rows.cluster);

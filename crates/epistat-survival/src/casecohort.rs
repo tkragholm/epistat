@@ -475,7 +475,7 @@ struct Control {
 
 impl Stack {
     fn data(&self) -> Result<SurvData<'_>> {
-        let mut builder = SurvData::builder(&self.stop, &self.status).start(&self.start);
+        let mut builder = SurvData::builder(&self.stop, &self.status).entry(&self.start);
         if let Some(weight) = &self.weight {
             builder = builder.prior_weight(weight);
         }

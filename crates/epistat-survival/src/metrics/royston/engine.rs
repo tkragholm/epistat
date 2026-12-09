@@ -106,7 +106,7 @@ pub fn estimate(data: &SurvData<'_>, eta: &[f64], opts: &RoystonOptions) -> Resu
     let status: Vec<i32> = used.iter().map(|&i| i32::from(event[i])).collect();
     let mut builder = SurvBuf::builder(stop, status);
     if let Some(start) = surv.start() {
-        builder = builder.start(used.iter().map(|&i| start[i]).collect());
+        builder = builder.entry(used.iter().map(|&i| start[i]).collect());
     }
     let buf = builder.build()?;
     let x = Mat::from_fn(n, 1, |i, _| q[i]);

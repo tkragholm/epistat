@@ -126,18 +126,18 @@ impl<'t> Bound<'t> {
         let mut builder =
             SurvData::builder(self.stop.values(), self.status.values()).n_codes(self.n_codes);
         if let Some(start) = &self.start {
-            builder = builder.start(start.values());
+            builder = builder.entry(start.values());
         }
         let common = &self.common;
         if let Some(weights) = &common.weights {
             builder =
-                builder.case_weights(CaseWeights::of_kind(weights.values(), common.weight_kind)?);
+                builder.weights(CaseWeights::of_kind(weights.values(), common.weight_kind)?);
         }
         if let Some(offset) = &common.offset {
             builder = builder.offset(offset.values());
         }
         if let Some(strata) = &common.strata {
-            builder = builder.stratum(strata.codes().values());
+            builder = builder.strata(strata.codes().values());
         }
         if let Some(cluster) = &common.cluster {
             builder = builder.cluster(cluster.codes().values());

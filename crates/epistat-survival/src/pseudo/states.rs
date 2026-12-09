@@ -170,10 +170,10 @@ fn subset(data: &SurvData<'_>, rows: &[u32]) -> Result<SurvBuf> {
     )
     .n_codes(surv.n_codes());
     if let Some(start) = surv.start() {
-        builder = builder.start(pick(start));
+        builder = builder.entry(pick(start));
     }
     if let Some(w) = data.weight() {
-        builder = builder.weight(pick(w));
+        builder = builder.weights(pick(w));
     }
     if let Some(c) = codes(data.cluster(), data.cluster_levels()) {
         builder = builder.cluster(c);

@@ -312,12 +312,12 @@ impl Clogit {
         check_lengths(&[("case", case.len()), ("set", set.len()), ("x", x.nrows())])?;
         let time = vec![1.0f64; case.len()];
         let status: Vec<i32> = case.iter().map(|&c| i32::from(c)).collect();
-        let mut builder = SurvData::builder(&time, &status).stratum(set);
+        let mut builder = SurvData::builder(&time, &status).strata(set);
         if let Some(weight) = sets.weight {
             builder = match kind {
                 None => builder.prior_weight(weight),
                 Some(kind) => builder
-                    .case_weights(CaseWeights::of_kind(weight, kind).map_err(Error::from)?),
+                    .weights(CaseWeights::of_kind(weight, kind).map_err(Error::from)?),
             };
         }
         if let Some(cluster) = sets.cluster {

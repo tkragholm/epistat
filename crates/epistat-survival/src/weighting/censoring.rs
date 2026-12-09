@@ -242,9 +242,9 @@ impl<'a> ProcessNuisance<'a> {
                 let codes: Vec<u32> = parts.group.iter().map(|&g| g as u32).collect();
                 let mut builder = SurvBuf::builder(stop.clone(), flipped);
                 if let Some(s) = &parts.start {
-                    builder = builder.start(s.clone());
+                    builder = builder.entry(s.clone());
                 }
-                let buf = builder.stratum(codes).build()?;
+                let buf = builder.strata(codes).build()?;
                 let process = buf.as_data();
                 let cox_opts = Cox::engine().ties(parts.ties).timefix(TimeFix::Exact);
                 let residuals = score_residuals(&process, *x, coefficients, &cox_opts)?;

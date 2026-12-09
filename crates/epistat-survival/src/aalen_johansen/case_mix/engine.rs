@@ -383,7 +383,7 @@ pub fn case_mix(
     let n_codes = codes.unsigned_abs();
     let stacked_data = SurvData::builder(&time, &status_col)
         .n_codes(n_codes)
-        .case_weights(CaseWeights::new(&stacked.weight)?)
+        .weights(CaseWeights::new(&stacked.weight)?)
         .cluster(&cluster)
         .build()?;
     let mut window_rows = Vec::with_capacity(stacked.person.len());
@@ -424,7 +424,7 @@ pub fn case_mix(
                 .collect();
             let cell = SurvData::builder(cell_time, cell_status)
                 .n_codes(cell_codes)
-                .case_weights(CaseWeights::new(&stacked.weight[rows.clone()])?)
+                .weights(CaseWeights::new(&stacked.weight[rows.clone()])?)
                 .build()?;
             let curves = estimate(&cell, Some(&group), &AalenJohansenOptions::default())?;
             let column = curves

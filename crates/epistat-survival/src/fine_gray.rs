@@ -1090,7 +1090,7 @@ fn exact(
     let design = Mat::from_fn(n, x.ncols(), |i, j| x[(source(i), j)]);
     let rows = SurvData::builder(&stop, &status)
         .n_codes(1)
-        .start(&start)
+        .entry(&start)
         .prior_weight(expansion.weight)
         .build()?;
     crate::cox::fit(

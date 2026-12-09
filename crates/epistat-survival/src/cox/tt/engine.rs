@@ -198,9 +198,9 @@ pub fn fit_tt(
         }
     }
 
-    let mut builder = SurvBuf::builder(time, status).stratum(stratum_e);
+    let mut builder = SurvBuf::builder(time, status).strata(stratum_e);
     if let Some(w) = data.weight() {
-        builder = builder.weight(source.iter().map(|&r| w[r as usize]).collect());
+        builder = builder.weights(source.iter().map(|&r| w[r as usize]).collect());
     }
     if let Some(c) = data.cluster() {
         builder = builder.cluster(source.iter().map(|&r| c[r as usize]).collect());

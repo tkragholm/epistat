@@ -134,7 +134,7 @@ pub(super) fn fit_parts<'a>(
         let mut builder =
             SurvBuf::builder(surv.stop().to_vec(), surv.status().to_vec()).n_codes(surv.n_codes());
         if let Some(s) = surv.start() {
-            builder = builder.start(s.to_vec());
+            builder = builder.entry(s.to_vec());
         }
         builder.build()?
     };
@@ -173,13 +173,13 @@ pub(super) fn fit_parts<'a>(
     let flipped: Vec<i32> = censored.iter().map(|&c| i32::from(c)).collect();
     let mut builder = SurvBuf::builder(stop.clone(), flipped);
     if let Some(s) = &start {
-        builder = builder.start(s.clone());
+        builder = builder.entry(s.clone());
     }
     if let Some(w) = data.weight() {
-        builder = builder.weight(w.to_vec());
+        builder = builder.weights(w.to_vec());
     }
     if let Some(s) = data.stratum() {
-        builder = builder.stratum(s.to_vec());
+        builder = builder.strata(s.to_vec());
     }
     let buf = builder.build()?;
     let process = buf.as_data();

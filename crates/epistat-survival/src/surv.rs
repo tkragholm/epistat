@@ -414,7 +414,7 @@ impl<'a, K: OutcomeKind> SurvData<'a, K> {
     }
 
     /// What the case weights mean: [`WeightKind::Prior`], R's `weights`,
-    /// unless they were given with [`SurvDataBuilder::case_weights`] as
+    /// unless they were given with [`SurvDataBuilder::weights`] as
     /// frequency or sampling weights.
     #[must_use]
     pub fn weight_kind(&self) -> WeightKind {
@@ -784,9 +784,10 @@ impl std::fmt::Debug for Columns<'_> {
 }
 
 impl<'a> SurvDataBuilder<'a> {
-    /// The start of each risk interval. Leave it out for no delayed entry.
-    pub fn start(mut self, start: &'a [f64]) -> Self {
-        self.columns.start = Some(start);
+    /// The entry time of each risk interval, the left end of `(entry,
+    /// stop]`. Leave it out for no delayed entry.
+    pub fn entry(mut self, entry: &'a [f64]) -> Self {
+        self.columns.start = Some(entry);
         self
     }
 
@@ -808,7 +809,7 @@ impl<'a> SurvDataBuilder<'a> {
     /// Case weights of a stated kind, checked when they were made. Sampling
     /// weights have no model-based variance: a fit on them needs a cluster
     /// or id column for its robust variance.
-    pub fn case_weights(mut self, weights: CaseWeights<'a>) -> Self {
+    pub fn weights(mut self, weights: CaseWeights<'a>) -> Self {
         self.columns.weight = Some(weights.as_slice());
         self.columns.weight_kind = weights.kind();
         self
@@ -822,8 +823,8 @@ impl<'a> SurvDataBuilder<'a> {
     }
 
     /// Stratum codes, any `u32` values.
-    pub fn stratum(mut self, stratum: &'a [u32]) -> Self {
-        self.columns.stratum = Some(stratum);
+    pub fn strata(mut self, strata: &'a [u32]) -> Self {
+        self.columns.stratum = Some(strata);
         self
     }
 
@@ -974,9 +975,10 @@ pub struct SurvBufBuilder {
 }
 
 impl SurvBufBuilder {
-    /// The start of each risk interval. Leave it out for no delayed entry.
-    pub fn start(mut self, start: Vec<f64>) -> Self {
-        self.start = Some(start);
+    /// The entry time of each risk interval, the left end of `(entry,
+    /// stop]`. Leave it out for no delayed entry.
+    pub fn entry(mut self, entry: Vec<f64>) -> Self {
+        self.start = Some(entry);
         self
     }
 
@@ -987,8 +989,8 @@ impl SurvBufBuilder {
     }
 
     /// Case weights. Leave them out for weight 1 on every row.
-    pub fn weight(mut self, weight: Vec<f64>) -> Self {
-        self.weight = Some(weight);
+    pub fn weights(mut self, weights: Vec<f64>) -> Self {
+        self.weight = Some(weights);
         self
     }
 
@@ -1000,8 +1002,8 @@ impl SurvBufBuilder {
     }
 
     /// Stratum codes, any `u32` values.
-    pub fn stratum(mut self, stratum: Vec<u32>) -> Self {
-        self.stratum = Some(stratum);
+    pub fn strata(mut self, strata: Vec<u32>) -> Self {
+        self.stratum = Some(strata);
         self
     }
 

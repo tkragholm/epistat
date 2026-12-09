@@ -259,10 +259,10 @@ fn weighted_data<'a>(
         .prior_weight(weights)
         .cluster(clusters);
     if let Some(start) = surv.start() {
-        builder = builder.start(start);
+        builder = builder.entry(start);
     }
     if let Some(stratum) = data.stratum() {
-        builder = builder.stratum(stratum);
+        builder = builder.strata(stratum);
     }
     builder.build()
 }

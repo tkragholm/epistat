@@ -219,12 +219,12 @@ pub(super) fn with_weights(data: &SurvData<'_>, weight: Vec<f64>) -> Result<Surv
     let surv = data.followup();
     let mut builder = SurvBuf::builder(surv.stop().to_vec(), surv.status().to_vec())
         .n_codes(surv.n_codes())
-        .weight(weight);
+        .weights(weight);
     if let Some(start) = surv.start() {
-        builder = builder.start(start.to_vec());
+        builder = builder.entry(start.to_vec());
     }
     if let Some(s) = data.stratum() {
-        builder = builder.stratum(s.to_vec());
+        builder = builder.strata(s.to_vec());
     }
     if let Some(s) = data.cluster() {
         builder = builder.cluster(s.to_vec());

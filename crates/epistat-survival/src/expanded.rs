@@ -42,10 +42,10 @@ pub(crate) fn surv_buf(
     let mut builder =
         SurvBuf::builder(stop.to_vec(), status.to_vec()).n_codes(u32::try_from(codes).unwrap_or(1));
     if let Some(start) = start {
-        builder = builder.start(start.to_vec());
+        builder = builder.entry(start.to_vec());
     }
     if let Some(weight) = weight {
-        builder = builder.weight(weight.to_vec());
+        builder = builder.weights(weight.to_vec());
     }
     builder.build()
 }

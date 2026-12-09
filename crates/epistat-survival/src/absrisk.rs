@@ -515,16 +515,16 @@ pub(crate) fn overall_data(data: &SurvData<'_>) -> Result<SurvBuf> {
     let status: Vec<i32> = surv.status().iter().map(|&s| i32::from(s != 0)).collect();
     let mut builder = SurvBuf::builder(surv.stop().to_vec(), status);
     if let Some(start) = surv.start() {
-        builder = builder.start(start.to_vec());
+        builder = builder.entry(start.to_vec());
     }
     if let Some(weight) = data.weight() {
-        builder = builder.weight(weight.to_vec());
+        builder = builder.weights(weight.to_vec());
     }
     if let Some(offset) = data.offset() {
         builder = builder.offset(offset.to_vec());
     }
     if let Some(stratum) = data.stratum() {
-        builder = builder.stratum(stratum.to_vec());
+        builder = builder.strata(stratum.to_vec());
     }
     if let Some(cluster) = data.cluster() {
         builder = builder.cluster(cluster.to_vec());

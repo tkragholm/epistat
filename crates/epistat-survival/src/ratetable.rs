@@ -1032,7 +1032,7 @@ impl<'r> Expected<'r> {
         let status = followup.followup().status().to_vec();
         let mut builder = SurvData::builder(&stop, &status).n_codes(followup.followup().n_codes());
         if let Some(start) = &start {
-            builder = builder.start(start);
+            builder = builder.entry(start);
         }
         if let Some(weight) = followup.weight() {
             builder = builder.prior_weight(weight);

@@ -234,12 +234,12 @@ pub(super) fn fit(data: &SurvData<'_>, x: MatRef<'_, f64>, opts: &MsOptions) -> 
         }
     }
 
-    let mut builder = SurvBuf::builder(stop, event).stratum(stratum);
+    let mut builder = SurvBuf::builder(stop, event).strata(stratum);
     if let Some(start) = start {
-        builder = builder.start(start);
+        builder = builder.entry(start);
     }
     if let Some(weight) = weight {
-        builder = builder.weight(weight);
+        builder = builder.weights(weight);
     }
     if let Some(cluster) = cluster {
         builder = builder.cluster(cluster);
