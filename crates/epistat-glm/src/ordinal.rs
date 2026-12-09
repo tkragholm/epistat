@@ -55,12 +55,12 @@
 //! vectors. Newton's method starts from the thresholds that reproduce the
 //! marginal cumulative proportions, $\zeta_k = F^{-1}(c_k)$ with $c_k$ the
 //! weighted share of the rows in categories up to $k$, and $\beta = 0$. A
-//! step that does not raise $\ell$, or that gives a non-positive probability
+//! step that lowers $\ell$, or that gives a non-positive probability
 //! to any observed category, which includes thresholds that are not
 //! increasing, is halved, at most 30 times. With $\theta$ all the parameters,
 //! the fit has converged when the largest step is at most
 //! $\text{tolerance} \cdot (1 + \max_j \lvert \theta_j \rvert)$, or when no
-//! step raises $\ell$ and the Newton step is at most
+//! halved step keeps $\ell$ from falling and the Newton step is at most
 //! $\sqrt{\epsilon} (1 + \max_j \lvert \theta_j \rvert)$, with $\epsilon$ the
 //! machine epsilon. The partial model starts from the proportional odds fit
 //! with $\tau = 0$.
@@ -487,10 +487,10 @@ impl OrdinalFit {
 struct Spec<'a> {
     link: OrdinalLink,
     classes: usize,
-    /// Column-major `n * p`.
+    /// Column-major, $n$ by $p$.
     x: Vec<f64>,
     p: usize,
-    /// Column-major `n * q`.
+    /// Column-major, $n$ by $q$.
     w_nominal: Vec<f64>,
     q: usize,
     y: &'a [u32],

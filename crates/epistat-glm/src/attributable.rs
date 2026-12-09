@@ -5,7 +5,7 @@
 //! # Estimators
 //!
 //! The model is a logistic regression fitted to the sample, with the exposure
-//! in some columns of the design `x`. `x_unexposed` is the same design with the
+//! in some columns of the design $x$. `x_unexposed` is the same design with the
 //! exposure set to its unexposed value in every row, so that an interaction
 //! with a confounder moves with it; its row $i$ is $x_{0i}$. With $\eta_i$ the
 //! linear predictor, $\delta_i = (x_i - x_{0i})^\top \beta$ is the part of it

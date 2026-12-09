@@ -31,15 +31,17 @@
 //!
 //! # Algorithm
 //!
-//! Newton's method from `b = 0`, which solves the score equations with the
-//! exact Hessian. A step that does not raise the log-likelihood is halved, at
-//! most 30 times. The Hessian is factorised by Cholesky through
-//! `epistat_linalg`, so a design that is collinear, or a class with no rows,
-//! is an error and not a repaired fit. The fit has converged when the largest
-//! step is below `tolerance * (1 + largest |b|)`, or when no step raises the
-//! log-likelihood and the Newton step is below `sqrt(eps) * (1 + largest |b|)`. `nnet::multinom()` instead
-//! runs BFGS to a relative change of `1e-8` in its criterion, which stops with
-//! coefficients about `1e-4` from the maximum, so a comparison with its
+//! Newton's method from $b = 0$, which solves the score equations with the
+//! exact Hessian. A step that lowers the log-likelihood is halved, at most 30
+//! times. The Hessian is factorised by Cholesky through `epistat_linalg`, so
+//! a design that is collinear, or a class with no rows, is an error and not a
+//! repaired fit. The fit has converged when the largest step is at most
+//! $\text{tolerance} \cdot (1 + \max_j \lvert b_j \rvert)$, or when no
+//! halved step keeps the log-likelihood from falling and the Newton step is
+//! at most $\sqrt{\epsilon} (1 + \max_j \lvert b_j \rvert)$, with $\epsilon$
+//! the machine epsilon. `nnet::multinom()` instead runs BFGS to a relative
+//! change of $10^{-8}$ in its criterion, which stops with coefficients about
+//! $10^{-4}$ from the maximum, so a comparison with its
 //! default fit is limited by R's stopping rule and not by ours. The test runs
 //! R with `reltol = 1e-14` to compare at the precision of the arithmetic.
 //!

@@ -427,7 +427,7 @@ impl ZeroCountFit {
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct ZeroCountPrediction {
-    /// `E[Y]`, `pscl`'s `type = "response"`.
+    /// $\mathbb{E}(Y)$, `pscl`'s `type = "response"`.
     pub mean: Vec<f64>,
     /// $\mu$, the mean of the count distribution, `type = "count"`.
     pub count_mean: Vec<f64>,
