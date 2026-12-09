@@ -37,7 +37,7 @@
 //!
 //! [`PeriodWeights::weights`] are the stabilised weights when a numerator
 //! design is given and the plain weights otherwise, as `ipwtm`'s
-//! `ipw.weights`. Truncation ([`PeriodOptions::truncation`], `ipwtm`'s
+//! `ipw.weights`. Truncation ([`MsmWeights::truncation`], `ipwtm`'s
 //! `trunc`) sets those below the `lower` and above the `upper` type 7
 //! quantile over every row to the quantile.
 //!
@@ -105,6 +105,7 @@
 //!    exposures. Epidemiology. 2016;27(6):859-69.
 
 mod balance;
+mod door;
 mod outcome;
 
 use epistat_core::{CaseWeights, Level, Panel};
@@ -119,11 +120,14 @@ use crate::shared::{case_weights, check_design, check_intercept, compensated, fi
 use crate::stack::{root_glm, scores_and_bread};
 
 pub use balance::{CovariateDifference, PeriodBalance, WeightsAt};
+pub use door::{MsmOutcome, MsmWeights, OutcomeRows};
 pub use outcome::MsmInput;
 
 /// How the treatment models are fitted over the periods.
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum ModelForm {
     /// One model over every row of the fit, with terms for the period in its
     /// design, as `ipw::ipwtm`.
@@ -136,6 +140,8 @@ pub enum ModelForm {
 /// The histories of treatment the weights allow.
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum TreatmentHistory {
     /// Any history: treatment may start and stop. Every row is in the fits
     /// and the product.
@@ -147,7 +153,7 @@ pub enum TreatmentHistory {
     Absorbing,
 }
 
-/// The person-period table of [`period_weights`].
+/// The person-period table of [`MsmWeights::fit_data`].
 #[derive(Debug, Clone, Copy)]
 pub struct PeriodInput<'a> {
     /// The unit and period of each row, sorted by unit and period.
@@ -166,9 +172,10 @@ pub struct PeriodInput<'a> {
     pub weight: Option<CaseWeights<'a>>,
 }
 
-/// What [`period_weights`] does besides the data.
+/// What the weights over periods do besides the data, as the specification
+/// gives it.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
-pub struct PeriodOptions {
+pub(crate) struct PeriodOptions {
     /// One pooled model, the default, or a model per period.
     pub models: ModelForm,
     /// The histories of treatment allowed, by default any.
@@ -281,6 +288,9 @@ pub struct PeriodWeights {
     untruncated: Option<Vec<f64>>,
     truncation: Option<Truncation>,
     pub(crate) level: Level,
+    pub(crate) diagnostics: epistat_core::Diagnostics,
+    pub(crate) rows: Option<Vec<usize>>,
+    pub(crate) spec: Option<MsmWeights>,
 }
 
 impl PeriodWeights {
@@ -290,8 +300,8 @@ impl PeriodWeights {
         self.treatment.len()
     }
 
-    /// Whether the table has no rows, which [`period_weights`] refuses, so
-    /// always false.
+    /// Whether the table has no rows, which the fit refuses, so always
+    /// false.
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.treatment.is_empty()
@@ -597,37 +607,6 @@ fn observed(a: bool, p: f64) -> f64 {
 /// Treatment weights over periods from the person-period table `input`, as
 /// the module documentation describes.
 ///
-/// ```
-/// use epistat_causal::msm::{ModelForm, PeriodInput, PeriodOptions, period_weights};
-/// use epistat_core::Panel;
-/// use epistat_linalg::Mat;
-///
-/// // 60 units over two periods: a confounder `l` and the earlier treatment.
-/// let (units, periods) = (60, 2);
-/// let n = units * periods;
-/// let unit: Vec<u32> = (0..n).map(|r| (r / periods) as u32).collect();
-/// let period: Vec<i64> = (0..n).map(|r| (r % periods) as i64).collect();
-/// let l: Vec<f64> = (0..n).map(|r| ((r * 7) % 11) as f64 / 10.0).collect();
-/// let treatment: Vec<bool> = (0..n).map(|r| (r * 13) % 10 < 3 + (r % 7) / 2).collect();
-/// let earlier = |r: usize| if r % periods == 0 { 0.0 } else { f64::from(u8::from(treatment[r - 1])) };
-/// let design = Mat::from_fn(n, 3, |r, j| [1.0, l[r], earlier(r)][j]);
-/// let numerator = Mat::from_fn(n, 2, |r, j| [1.0, earlier(r)][j]);
-/// let input = PeriodInput {
-///     key: Panel::new(&unit, &period)?,
-///     treatment: &treatment,
-///     design: design.as_ref(),
-///     numerator: Some(numerator.as_ref()),
-///     weight: None,
-/// };
-/// let options = PeriodOptions { models: ModelForm::PerPeriod, ..PeriodOptions::default() };
-/// let w = period_weights(&input, &options)?;
-/// assert_eq!(w.models().len(), 2);
-/// // The first period's model leaves out the earlier treatment, zero there.
-/// assert_eq!(w.models()[0].columns, [0, 1]);
-/// assert_eq!(w.weights(), w.stabilised().unwrap());
-/// # Ok::<(), Box<dyn std::error::Error>>(())
-/// ```
-///
 /// # Errors
 ///
 /// [`Error::Input`] for a treatment or a design of another number of rows
@@ -640,7 +619,7 @@ fn observed(a: bool, p: f64) -> f64 {
 /// one; [`Error::Separation`] for a fitted probability numerically 0 or 1 in
 /// a row of a fit; [`Error::Aliased`] and [`Error::NotConverged`] for a model
 /// with an aliased column or that does not converge.
-pub fn period_weights(input: &PeriodInput<'_>, opts: &PeriodOptions) -> Result<PeriodWeights> {
+pub(crate) fn period_weights(input: &PeriodInput<'_>, opts: &PeriodOptions) -> Result<PeriodWeights> {
     let key = input.key;
     let n = key.len();
     crate::shared::check_len("treatment", input.treatment.len(), n)?;
@@ -741,5 +720,8 @@ pub fn period_weights(input: &PeriodInput<'_>, opts: &PeriodOptions) -> Result<P
         untruncated,
         truncation,
         level: Level::P95,
+        diagnostics: epistat_core::Diagnostics::new(epistat_core::Acceptances::none()),
+        rows: None,
+        spec: None,
     })
 }
