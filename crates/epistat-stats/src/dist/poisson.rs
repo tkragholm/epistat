@@ -4,39 +4,41 @@
 //! [`pmf`], [`cdf`] and [`sf`] are R's `dpois` and `ppois`, from
 //! the crate's private `discrete` module: the point probability by Loader's saddle-point form
 //! and the tails from the regularised incomplete gamma function,
-//! `P(X <= x) = Q(x + 1, m)`. [`cipoisson`] is `survival::cipoisson`.
+//! $\Pr(X \le x) = Q(x + 1, m)$. [`cipoisson`] is `survival::cipoisson`.
 //!
 //! # Algorithm
 //!
-//! For an observed count `k` and a level `1 - 2a` the exact interval of
-//! Garwood \[1\] has the limits
+//! For an observed count $k$ and a level $1 - 2a$ the exact interval of
+//! Garwood \[1\] for the Poisson mean has the limits
 //!
-//! ```text
-//! lower = Q_gamma(a, k)       0 when k = 0
-//! upper = Q_gamma(1 - a, k + 1)
-//! ```
+//! $$
+//! \text{lower} = G^{-1}(a; k), \quad 0 \text{ when } k = 0, \qquad
+//! \text{upper} = G^{-1}(1 - a; k + 1),
+//! $$
 //!
-//! where `Q_gamma(p, s)` is the `p` quantile of a gamma distribution with shape
-//! `s` and scale 1. These are the limits at which the probability of a count of
-//! `k` or more (lower) and `k` or fewer (upper) is `a`. Dividing by the
-//! person-time `t` gives an interval for the rate. The interval of Anscombe,
+//! where $G^{-1}(p; s)$ is the $p$ quantile of a gamma distribution with shape
+//! $s$ and scale 1. These are the limits at which the probability of a count of
+//! $k$ or more (lower) and $k$ or fewer (upper) is $a$. Dividing by the
+//! person-time $t$ gives an interval for the rate. The interval of Anscombe,
 //! given by Breslow and Day \[2\], is
 //!
-//! ```text
-//! lower = (sqrt(k - 1/8) + z_a / 2)^2
-//! upper = (sqrt(k + 7/8) - z_a / 2)^2
-//! ```
+//! $$
+//! \text{lower} = \bigl(\sqrt{k - 1/8} + z_a / 2\bigr)^2, \qquad
+//! \text{upper} = \bigl(\sqrt{k + 7/8} - z_a / 2\bigr)^2,
+//! $$
 //!
-//! with `z_a` the `a` quantile of the standard normal distribution, which is
-//! negative for `a < 1/2`. The lower limit is undefined below `k = 1/8`, so
+//! with $z_a$ the $a$ quantile of the standard normal distribution, which is
+//! negative for $a \lt 1/2$. The lower limit is undefined below $k = 1/8$, so
 //! it is `None` there. The interval of Byar, also in \[2\], is
 //!
-//! ```text
-//! lower = k (1 - 1/(9k) - z / (3 sqrt(k)))^3        0 for k = 0
-//! upper = (k+1) (1 - 1/(9(k+1)) + z / (3 sqrt(k+1)))^3
-//! ```
+//! $$
+//! \begin{aligned}
+//! \text{lower} &= k \Bigl(1 - \frac{1}{9k} - \frac{z}{3 \sqrt{k}}\Bigr)^3, \quad 0 \text{ for } k = 0, \cr
+//! \text{upper} &= (k + 1) \Bigl(1 - \frac{1}{9(k + 1)} + \frac{z}{3 \sqrt{k + 1}}\Bigr)^3,
+//! \end{aligned}
+//! $$
 //!
-//! with `z = -z_a` the upper `a` quantile. It is the Wilson-Hilferty
+//! with $z = -z_a$ the upper $a$ quantile. It is the Wilson-Hilferty
 //! approximation of the exact limits. The lower limit is `None` when the base of
 //! the cube is not positive, which happens for very small counts at levels
 //! above 99.9%.
@@ -75,9 +77,9 @@ pub enum Method {
     Byar,
 }
 
-/// `P(X = x)` for `X` Poisson with mean `lambda`, R's `dpois(x, lambda)`.
+/// $\Pr(X = x)$ for $X$ Poisson with mean `lambda`, R's `dpois(x, lambda)`.
 ///
-/// 0 for an `x` that is negative or not an integer, as in R. NaN when `x` or
+/// 0 for an $x$ that is negative or not an integer, as in R. NaN when $x$ or
 /// `lambda` is NaN or `lambda` is negative or infinite.
 #[must_use]
 pub fn pmf(x: f64, lambda: f64) -> f64 {
@@ -90,9 +92,9 @@ pub fn pmf(x: f64, lambda: f64) -> f64 {
     }
 }
 
-/// `P(X <= x)` for `X` Poisson with mean `lambda`, R's `ppois(x, lambda)`.
+/// $\Pr(X \le x)$ for $X$ Poisson with mean `lambda`, R's `ppois(x, lambda)`.
 ///
-/// `x` is taken down to an integer as R takes it, `floor(x + 1e-7)`. NaN as
+/// $x$ is taken down to an integer as R takes it, $\lfloor x + 10^{-7} \rfloor$. NaN as
 /// for [`pmf`].
 #[must_use]
 pub fn cdf(x: f64, lambda: f64) -> f64 {
@@ -106,7 +108,7 @@ pub fn cdf(x: f64, lambda: f64) -> f64 {
     ppois_lower(k, lambda)
 }
 
-/// `P(X > x)` for `X` Poisson with mean `lambda`, R's
+/// $\Pr(X > x)$ for $X$ Poisson with mean `lambda`, R's
 /// `ppois(x, lambda, lower.tail = FALSE)`, computed directly so that a small
 /// tail keeps its relative precision. NaN as for [`pmf`].
 #[must_use]
@@ -121,7 +123,7 @@ pub fn sf(x: f64, lambda: f64) -> f64 {
     ppois_upper(k, lambda)
 }
 
-/// `ln P(X = x)`, R's `dpois(x, lambda, log = TRUE)`, from the terms of
+/// $\log \Pr(X = x)$, R's `dpois(x, lambda, log = TRUE)`, from the terms of
 /// [`pmf`] without the exponential, so it is finite where [`pmf`]
 /// underflows. `-inf` where [`pmf`] is 0; NaN as for [`pmf`].
 #[must_use]
@@ -135,18 +137,18 @@ pub fn ln_pmf(x: f64, lambda: f64) -> f64 {
     }
 }
 
-/// Whether `p` and `lambda` are a probability and a Poisson mean.
+/// Whether $p$ and `lambda` are a probability and a Poisson mean.
 fn valid(p: f64, lambda: f64) -> bool {
     (0.0..=1.0).contains(&p) && lambda >= 0.0 && lambda.is_finite()
 }
 
-/// The `p` quantile, R's `qpois(p, lambda)`: the smallest count `k` with
-/// `P(X <= k) >= p`, compared after lowering `p` by a relative 12 eps, so
-/// that a `p` computed as `P(X <= k)` up to rounding gives `k`, as in R. The
+/// The $p$ quantile, R's `qpois(p, lambda)`: the smallest count $k$ with
+/// $\Pr(X \le k) \ge p$, compared after lowering $p$ by a relative 12 eps, so
+/// that a $p$ computed as $\Pr(X \le k)$ up to rounding gives $k$, as in R. The
 /// search starts at the Cornish-Fisher approximation and moves by doubling
 /// steps and then bisection, so it takes a few dozen evaluations of the
-/// tail at most. 0 at `p = 0` and infinity at `p = 1`; NaN for `p` outside
-/// `[0, 1]` or `lambda` as for [`pmf`].
+/// tail at most. 0 at $p = 0$ and infinity at $p = 1$; NaN for $p$ outside
+/// $[0, 1]$ or `lambda` as for [`pmf`].
 #[must_use]
 pub fn quantile(p: f64, lambda: f64) -> f64 {
     if !valid(p, lambda) {
@@ -165,9 +167,9 @@ pub fn quantile(p: f64, lambda: f64) -> f64 {
 }
 
 /// The upper-tail quantile, R's `qpois(p, lambda, lower.tail = FALSE)`: the
-/// smallest count `k` with `P(X > k) <= p`, compared after raising `p` by a
-/// relative 6 eps, from the upper tail computed directly, so a small `p`
-/// keeps its precision. Infinity at `p = 0` and 0 at `p = 1`; NaN as for
+/// smallest count $k$ with $\Pr(X > k) \le p$, compared after raising $p$ by a
+/// relative 6 eps, from the upper tail computed directly, so a small $p$
+/// keeps its precision. Infinity at $p = 0$ and 0 at $p = 1$; NaN as for
 /// [`quantile`].
 #[must_use]
 pub fn isf(p: f64, lambda: f64) -> f64 {
