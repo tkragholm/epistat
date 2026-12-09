@@ -4,12 +4,12 @@
 //!
 //! # Density
 //!
-//! With `n` values `x_i`, a bandwidth `h` and the standard normal density
-//! `phi`, [`KernelDensity::at`] evaluates
+//! With $n$ values $x_i$, a bandwidth $h$ and the standard normal density
+//! $\phi$, [`KernelDensity::at`] evaluates
 //!
-//! ```text
-//! f(x) = sum_i phi((x - x_i) / h) / (n h)
-//! ```
+//! $$
+//! \hat f(x) = \frac{1}{n h} \sum_{i=1}^{n} \phi\Bigl(\frac{x - x_i}{h}\Bigr)
+//! $$
 //!
 //! exactly, term by term. R's `density()` gives the same estimate on a grid
 //! of 512 points from a binned approximation, so its values agree with these
@@ -20,37 +20,41 @@
 //! # Bandwidth rules
 //!
 //! [`Bandwidth::Nrd0`] is Silverman's rule of thumb \[1\], R's `bw.nrd0`:
-//! with `s` the standard deviation (the `n - 1` divisor) and `IQR` the
+//! with $s$ the standard deviation (the $n - 1$ divisor) and $\mathrm{IQR}$ the
 //! difference of the type 7 quartiles,
 //!
-//! ```text
-//! h = 0.9 min(s, IQR / 1.34) n^(-1/5)
-//! ```
+//! $$
+//! h = 0.9 \min(s, \mathrm{IQR} / 1.34) \thinspace n^{-1/5},
+//! $$
 //!
-//! where a minimum of 0 is replaced by `s`, then by `|x_1|`, then by 1.
+//! where a minimum of 0 is replaced by $s$, then by $\lvert x_1 \rvert$, then by 1.
 //!
 //! [`Bandwidth::SheatherJones`] solves the equation of Sheather and Jones
-//! \[2\], R's `bw.SJ(method = "ste")`. With `S(a)` and `T(b)` the
+//! \[2\], R's `bw.SJ(method = "ste")`. With $S(a)$ and $T(b)$ the
 //! estimates of the integrated squared second and third derivatives of the
-//! density from pilot bandwidths `a` and `b`, `phi4` and `phi6` the fourth
-//! and sixth derivatives of `phi`, and `c = min(s, IQR / 1.349)`,
+//! density from pilot bandwidths $a$ and $b$, $\phi^{(4)}$ and $\phi^{(6)}$ the fourth
+//! and sixth derivatives of $\phi$, and $c = \min(s, \mathrm{IQR} / 1.349)$,
 //!
-//! ```text
-//! S(a)  = sum_{i,j} phi4((x_i - x_j) / a) / (n (n - 1) a^5)
-//! T(b)  = -sum_{i,j} phi6((x_i - x_j) / b) / (n (n - 1) b^7)
-//! a     = 1.24 c n^(-1/7),    b = 1.23 c n^(-1/9)
-//! alpha = 1.357 (S(a) / T(b))^(1/7)
-//! h     = (1 / (2 sqrt(pi) n S(alpha h^(5/7))))^(1/5)
-//! ```
+//! $$
+//! \begin{aligned}
+//! S(a) &= \frac{1}{n (n - 1) a^5} \sum_{i,j} \phi^{(4)}\Bigl(\frac{x_i - x_j}{a}\Bigr), &
+//! T(b) &= \frac{-1}{n (n - 1) b^7} \sum_{i,j} \phi^{(6)}\Bigl(\frac{x_i - x_j}{b}\Bigr), \cr
+//! a &= 1.24 \thinspace c \thinspace n^{-1/7}, &
+//! b &= 1.23 \thinspace c \thinspace n^{-1/9}, \cr
+//! \alpha &= 1.357 \thinspace \bigl(S(a) / T(b)\bigr)^{1/7}, &
+//! h &= \Bigl(\frac{1}{2 \sqrt{\pi} \thinspace n \thinspace S(\alpha h^{5/7})}\Bigr)^{1/5}.
+//! \end{aligned}
+//! $$
 //!
-//! The double sums run over all ordered pairs, the pairs `i = j` included.
-//! As in R, the pairwise differences are binned: with `d = 1.01 (max - min)
-//! / 1000`, each value is placed in bin `trunc(x_i / d)`, and a pair whose
-//! bins are `k` apart enters at the difference `k d`. The equation is
-//! solved by bisection from the bracket `[0.1 h_max, h_max]`, `h_max = 1.144
-//! c n^(-1/5)`, widened by a factor 1.2 at alternate ends until it holds a
+//! The double sums run over all ordered pairs, the pairs $i = j$ included.
+//! As in R, the pairwise differences are binned: with
+//! $d = 1.01 (\max_i x_i - \min_i x_i) / 1000$, each value is placed in bin
+//! $\operatorname{trunc}(x_i / d)$, and a pair whose bins are $k$ apart enters
+//! at the difference $k d$. The equation is solved by bisection from the
+//! bracket $[0.1 h_{\max}, h_{\max}]$, $h_{\max} = 1.144 \thinspace c \thinspace n^{-1/5}$,
+//! widened by a factor 1.2 at alternate ends until it holds a
 //! sign change, to adjacent doubles. R's `uniroot` stops at a tolerance of
-//! `0.1 * lower` by default, so its bandwidth carries about two digits; with
+//! $0.1$ times the lower end by default, so its bandwidth carries about two digits; with
 //! a small `tol` the two agree to the rounding of the sums.
 //!
 //! The terms of a sum are formed with the slice `exp` of
@@ -60,25 +64,26 @@
 //!
 //! # The influence function of a quantile
 //!
-//! For the `p` quantile `q` of a distribution with density `f`, the
-//! influence function is `(p - 1{x <= q}) / f(q)` \[3\]. [`quantile_influence`]
-//! evaluates it at the type 7 quantile of the sample, with `f(q)` the kernel
-//! density at `q`:
+//! For the $p$ quantile $q$ of a distribution with density $f$, the
+//! influence function is $(p - \mathbf{1}(x \le q)) / f(q)$ \[3\]. [`quantile_influence`]
+//! evaluates it at the type 7 quantile $\hat q$ of the sample, with $\hat f(\hat q)$ the kernel
+//! density at $\hat q$:
 //!
-//! ```text
-//! psi_i = (p - 1{x_i <= q}) / f(q),     se = sqrt(p (1 - p) / n) / f(q)
-//! ```
+//! $$
+//! \psi_i = \frac{p - \mathbf{1}(x_i \le \hat q)}{\hat f(\hat q)}, \qquad
+//! \mathrm{se} = \frac{\sqrt{p (1 - p) / n}}{\hat f(\hat q)},
+//! $$
 //!
-//! on the scale `q_hat - q ~ sum psi_i / n` of `epistat_inference::influence`.
+//! on the scale $\hat q - q \approx \frac{1}{n} \sum_i \psi_i$ of `epistat_inference::influence`.
 //! The standard error is that of `summary(quantreg::rq(x ~ 1, tau = p), se =
-//! "ker")` when `f(q)` uses the same bandwidth; the variance of the influence
+//! "ker")` when $\hat f(\hat q)$ uses the same bandwidth; the variance of the influence
 //! values themselves differs from its square by the gap between the share of
-//! values at or below `q` and `p`, at most `1/n`.
+//! values at or below $\hat q$ and $p$, at most $1/n$.
 //!
 //! # Edge cases
 //!
 //! Fewer than two values, a value that is not finite, a probability outside
-//! `(0, 1)` and a fixed bandwidth that is not positive and finite are
+//! $(0, 1)$ and a fixed bandwidth that is not positive and finite are
 //! errors. Values that are all equal have no Sheather-Jones bandwidth
 //! ([`Error::Constant`]), nor do values whose pilot estimates are not
 //! positive ([`Error::NonPositiveDivisor`], R's "sample is too sparse").
@@ -106,14 +111,14 @@ use crate::moments::{Divisor, mean_sd};
 use crate::quantile::type7;
 use crate::sum::lanes;
 
-/// `1 / sqrt(2 pi)`.
+/// $1 / \sqrt{2 \pi}$.
 const FRAC_1_SQRT_2PI: f64 = 0.398_942_280_401_432_677_939_946_059_934;
 
 /// The number of bins of the Sheather-Jones sums, R's default `nb`.
 const BINS: usize = 1000;
 
-/// A pairwise term enters the Sheather-Jones sums while `(k d / h)^2` is
-/// below this, as in R; beyond it the term is below `e^-500`.
+/// A pairwise term enters the Sheather-Jones sums while $(k d / h)^2$ is
+/// below this, as in R; beyond it the term is below $e^{-500}$.
 const DELTA_MAX: f64 = 1000.0;
 
 /// How the bandwidth of a kernel density estimate is chosen; see the
@@ -171,7 +176,7 @@ fn spread(values: &[f64]) -> (Vec<f64>, f64, f64) {
     (sorted, sd, iqr)
 }
 
-/// `n^power` for a count `n`.
+/// $n^{\text{power}}$ for a count $n$.
 fn count_power(n: usize, power: f64) -> f64 {
     (n as f64).powf(power)
 }
@@ -189,8 +194,8 @@ fn nrd0(values: &[f64]) -> f64 {
     0.9 * lo * count_power(values.len(), -0.2)
 }
 
-/// The pair counts of the Sheather-Jones sums: entry `k` counts the pairs
-/// `i < j` whose bins are `k` apart, with the bin width.
+/// The pair counts of the Sheather-Jones sums: entry $k$ counts the pairs
+/// $i \lt j$ whose bins are $k$ apart, with the bin width.
 fn pair_counts(values: &[f64], sorted: &[f64]) -> Result<(Vec<f64>, f64), Error> {
     let width = (sorted[sorted.len() - 1] - sorted[0]) * 1.01 / BINS as f64;
     if width <= 0.0 {
@@ -229,8 +234,9 @@ fn pair_counts(values: &[f64], sorted: &[f64]) -> Result<(Vec<f64>, f64), Error>
     Ok((counts, width))
 }
 
-/// `sum_k counts[k] g((k d / h)^2) exp(-(k d / h)^2 / 2)` over the `k` with
-/// `(k d / h)^2 < 1000`, the terms formed in a buffer.
+/// $\sum_k c_k \thinspace g(\delta_k) \exp(-\delta_k / 2)$ with $c_k$ the entry $k$ of `counts`
+/// and $\delta_k = (k d / h)^2$, over the $k$ with $\delta_k \lt 1000$, the
+/// terms formed in a buffer.
 fn binned_sum(counts: &[f64], width: f64, h: f64, g: impl Fn(f64) -> f64) -> f64 {
     let squares: Vec<f64> = (0..counts.len())
         .map(|k| {
@@ -332,7 +338,7 @@ impl KernelDensity {
         })
     }
 
-    /// The bandwidth `h`.
+    /// The bandwidth $h$.
     #[must_use]
     pub const fn bandwidth(&self) -> f64 {
         self.bandwidth
@@ -379,24 +385,24 @@ impl KernelDensity {
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct QuantileInfluence {
-    /// The probability `p`.
+    /// The probability $p$.
     pub p: f64,
-    /// The type 7 quantile `q`.
+    /// The type 7 quantile $\hat q$.
     pub quantile: f64,
-    /// The kernel density at `q`.
+    /// The kernel density at $\hat q$.
     pub density: f64,
     /// The bandwidth of the density.
     pub bandwidth: f64,
     /// The rule the bandwidth came from.
     pub rule: Bandwidth,
-    /// `sqrt(p (1 - p) / n) / f(q)`.
+    /// $\sqrt{p (1 - p) / n} \thinspace / \hat f(\hat q)$.
     pub se: f64,
-    /// `(p - 1{x_i <= q}) / f(q)`, one value per input value in its order,
+    /// $(p - \mathbf{1}(x_i \le \hat q)) / \hat f(\hat q)$, one value per input value in its order,
     /// on the per-unit scale.
     pub influence: Vec<f64>,
 }
 
-/// The influence function of the type 7 `p` quantile of `values`, with the
+/// The influence function of the type 7 $p$ quantile of `values`, with the
 /// density at the quantile from a normal kernel with the bandwidth of
 /// `rule`; see the [module](self#the-influence-function-of-a-quantile).
 ///
@@ -414,8 +420,8 @@ pub struct QuantileInfluence {
 ///
 /// # Errors
 ///
-/// As [`Bandwidth::select`], [`InputError::Domain`] for `p` outside
-/// `(0, 1)`, and [`Error::NonPositiveDivisor`] when the density at the
+/// As [`Bandwidth::select`], [`InputError::Domain`] for $p$ outside
+/// $(0, 1)$, and [`Error::NonPositiveDivisor`] when the density at the
 /// quantile is 0.
 pub fn quantile_influence(
     values: &[f64],
