@@ -75,7 +75,7 @@
 //! Each method has one specification type, named after it. Its fields are
 //! private: `new` takes the choices that have no default, such as an
 //! estimand, and a consuming setter named after each field sets the rest.
-//! The [`spec!`] macro writes these types; [`spec`] shows one. A
+//! The [`spec!`] macro writes these types; [`spec`](mod@spec) shows one. A
 //! specification takes the acceptances of the methods that flag their own
 //! results, such as a [`FitPolicy`] for an iterative model, so a refused
 //! result comes back as a [`FitError`] unless the caller named what it

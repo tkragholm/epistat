@@ -195,8 +195,8 @@ impl Setter {
     }
 }
 
-/// A list field of a specification, written `as list` in [`spec!`]: the
-/// type of its items.
+/// A list field of a specification, written `as list` in
+/// [`spec!`](crate::spec!): the type of its items.
 pub trait List: FromIterator<<Self as List>::Item> {
     /// The type of one item.
     type Item;
@@ -210,7 +210,7 @@ impl<T> List for Vec<T> {
 /// choices, a consuming setter and a getter for each field, serde, and a
 /// doc line naming each field's R argument.
 ///
-/// The module [`spec`](crate::spec) explains the grammar, with an example.
+/// The module [`spec`](mod@crate::spec) explains the grammar, with an example.
 #[macro_export]
 macro_rules! spec {
     (@r _) => {
