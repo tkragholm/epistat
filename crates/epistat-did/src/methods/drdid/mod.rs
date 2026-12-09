@@ -22,7 +22,8 @@ use crate::types::DrDidConfig;
 
 /// The confidence interval of a two-period estimate.
 ///
-/// With `config.bootstrap_reps` 0 it is the normal interval `att +- z se` at
+/// With `config.bootstrap_reps` 0 it is the normal interval
+/// $\widehat{\text{ATT}} \pm z \thinspace \widehat{\mathrm{se}}$ at
 /// `config.confidence_level`, which is what `DRDID` reports with its default
 /// `boot = FALSE`. A positive count makes it the percentile interval of that
 /// many Rademacher multiplier replicates of `influence`, seeded from

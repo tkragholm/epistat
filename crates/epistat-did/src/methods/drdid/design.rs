@@ -60,7 +60,7 @@ pub(crate) struct PrunedDesign {
 
 /// The relative residual below which a column counts as dependent: the share
 /// of its own weighted sum of squares left after projecting out the columns
-/// kept before it. `1e-8` on the Gram is a relative column norm of `1e-4`,
+/// kept before it. $10^{-8}$ on the Gram is a relative column norm of $10^{-4}$,
 /// which keeps a condition number the Cholesky downstream handles and drops
 /// what floating point cannot tell from exact dependence.
 pub(crate) const DEPENDENCE_TOLERANCE: f64 = 1e-8;
@@ -70,7 +70,7 @@ pub(crate) const DEPENDENCE_TOLERANCE: f64 = 1e-8;
 ///
 /// `design_flat` is row-major with `feature_count` columns per row and the
 /// intercept in column 0, which is always kept. `weights` are the rows'
-/// weights in the Gram matrix `X'WX`. A column is dropped when its own entry
+/// weights in the Gram matrix $X^\top W X$. A column is dropped when its own entry
 /// in that matrix is not positive, or when the share of it left after
 /// projecting out the kept columns is at most `tolerance`; the estimators use
 /// `1e-8`. Columns are tested in order, so of a dependent set the first is
