@@ -140,6 +140,19 @@ pub struct GpsInput<'a> {
     pub weight: Option<CaseWeights<'a>>,
 }
 
+/// The data of [`GpsOutcome::fit_data`].
+#[derive(Debug, Clone, Copy)]
+pub struct GpsOutcomeInput<'a> {
+    /// The outcome, one per person the weights were fitted to.
+    pub outcome: &'a [f64],
+    /// The design of the model, one row per person: the treatment and, for a
+    /// conditional effect, covariates, with an intercept column.
+    pub design: MatRef<'a, f64>,
+    /// The cluster of each person; every person their own cluster when
+    /// `None`.
+    pub cluster: Option<&'a [u32]>,
+}
+
 /// What the estimator does besides the data, as the specification gives it.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct GpsOptions {
@@ -725,14 +738,36 @@ impl GpsOutcome {
         let outcome = outcome_column(table, required("outcome", self.outcome.as_deref())?)?;
         let x = design(table, &self.terms, Intercept::Included, Model::Outcome)?;
         let cluster = crate::bind::clusters(table, self.cluster.as_deref(), self.cluster_order)?;
-        let fit = weights.weighted_glm(
-            outcome.values(),
-            x.x(),
-            self.family,
-            cluster.as_ref().map(|c| c.codes().values()),
-            self.variance,
-        )?;
+        let input = GpsOutcomeInput {
+            outcome: outcome.values(),
+            design: x.x(),
+            cluster: cluster.as_ref().map(|c| c.codes().values()),
+        };
+        let fit = self.fit_data(weights, &input)?;
         Ok(fit.with_coding(x.coding().clone()))
+    }
+
+    /// The model fitted with `weights` on the outcome and design of `input`,
+    /// the engine of [`fit`](Self::fit). The specification's roles and terms
+    /// are not read, and the coefficients are named `x0, x1, ..` by
+    /// position.
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Failed`] with the errors of
+    /// [`GpsWeights::weighted_glm`].
+    pub fn fit_data(
+        &self,
+        weights: &GpsWeights,
+        input: &GpsOutcomeInput<'_>,
+    ) -> core::result::Result<WeightedRegression, FitError<WeightedRegression, Error>> {
+        Ok(weights.weighted_glm(
+            input.outcome,
+            input.design,
+            self.family,
+            input.cluster,
+            self.variance,
+        )?)
     }
 }
 

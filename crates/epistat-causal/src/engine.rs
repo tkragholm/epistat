@@ -33,7 +33,7 @@
 pub use crate::aipw::{AipwInput, ArmPredictions, GlmInput};
 pub use crate::balance::{CbpsInput, EntropyInput};
 pub use crate::gcomputation::GcomputationInput;
-pub use crate::gps::{GpsInput, GpsTreatment};
+pub use crate::gps::{GpsInput, GpsOutcomeInput, GpsTreatment};
 pub use crate::ipw::IpwInput;
 pub use crate::iv::{IvInput, WaldInput};
 pub use crate::mediation::{InterventionalInput, MediationInput};
