@@ -3,57 +3,60 @@
 //!
 //! # Algorithm
 //!
-//! With values `x_i`, weights `w_i > 0` and `W = sum w_i`, [`try_mean`] is
+//! With values $x_i$, weights $w_i > 0$ and $W = \sum_i w_i$, [`try_mean`] is
 //!
-//! ```text
-//! mean = sum(w_i x_i) / W
-//! ```
+//! $$
+//! \bar x = \frac{1}{W} \sum_i w_i x_i,
+//! $$
 //!
 //! and [`try_variance`] divides the weighted sum of squared deviations by a
 //! divisor that follows the [`WeightKind`] of the weights:
 //!
 //! $$
-//! \operatorname{var} = \frac{\sum_i w_i (x_i - \bar x)^2}{D},
+//! s^2 = \frac{\sum_i w_i (x_i - \bar x)^2}{D},
 //! \qquad
 //! D = \begin{cases}
-//! W - \sum_i w_i^2 / W & \text{prior weights, the reliability-weight estimator [1]} \\
-//! W - 1 & \text{frequency weights, the variance of the expanded rows.}
+//! W - \sum_i w_i^2 / W & \text{prior weights,} \cr
+//! W - 1 & \text{frequency weights.}
 //! \end{cases}
 //! $$
 //!
+//! The divisor for prior weights is the reliability-weight estimator \[1\],
+//! that of R's `cov.wt(method = "unbiased")` \[2\]; the one for frequency
+//! weights gives the variance of the expanded rows.
 //! Prior weights give the relative importance of rows, not the number of
 //! observations a row stands for, so multiplying every weight by a constant
-//! does not change `var`. Frequency weights count rows, and the variance is
+//! does not change $s^2$. Frequency weights count rows, and the variance is
 //! that of the data with each row repeated $w_i$ times. With unit weights
-//! both divisors are `n - 1`. Sampling weights are refused, since the
+//! both divisors are $n - 1$. Sampling weights are refused, since the
 //! variance of a weighted sample is a design-based quantity this function
 //! does not estimate. The
 //! deviations are taken from the mean in a second pass, not through
-//! `E[x^2] - mean^2`, which loses precision for a large mean and a small
+//! $\overline{x^2} - \bar x^2$, which loses precision for a large mean and a small
 //! spread. Without weights every weight is 1.
 //!
 //! # Summation order
 //!
-//! [`try_mean`] rounds each term `x_i w_i` and each `w_i` to 15 decimals, to the
+//! [`try_mean`] rounds each term $x_i w_i$ and each $w_i$ to 15 decimals, to the
 //! nearest with ties to even, and adds them as integers, so the result does
 //! not depend on the order of the rows. [`fixed_point_sum`] is that sum for any
 //! number of decimals, and it gives the bits of a polars `Decimal(38, places)`
 //! cast and sum converted to `Float64`. A term, or a total, whose magnitude times
-//! `10^places` reaches `10^38` is refused. The unweighted mean divides by the
+//! $10^{\text{places}}$ reaches $10^{38}$ is refused. The unweighted mean divides by the
 //! number of rows.
 //!
-//! Each term that is not zero loses at most `0.5e-15` to the rounding, so a
-//! sum of `k` such terms is within `k 0.5e-15` of the exact sum of the
+//! Each term that is not zero loses at most $0.5 \times 10^{-15}$ to the rounding, so a
+//! sum of $k$ such terms is within $0.5 \thinspace k \times 10^{-15}$ of the exact sum of the
 //! terms. [`try_mean`] refuses a numerator or denominator whose bound exceeds
-//! [`ROUNDING_LIMIT`], `1e-12`, times the sum of the magnitudes of its terms:
-//! for values `1e-9` with weights `1e-7` every term rounds to zero and the
+//! [`ROUNDING_LIMIT`], $10^{-12}$, times the sum of the magnitudes of its terms:
+//! for values $10^{-9}$ with weights $10^{-7}$ every term rounds to zero and the
 //! mean would be 0. The magnitude, not the sum itself, is the scale, so a mean
 //! near zero from terms of both signs is kept.
 //!
-//! [`try_variance`] adds `w_i`, `w_i^2`, `w_i x_i` and the weighted squared
+//! [`try_variance`] adds $w_i$, $w_i^2$, $w_i x_i$ and the weighted squared
 //! deviations with [`crate::sum::blocked`], the order of the polars float sum
 //! over one chunk. The result depends on the order of the rows, as that sum
-//! does. The unweighted case uses the row count for `W` and `sum(w_i^2)`.
+//! does. The unweighted case uses the row count for $W$ and $\sum_i w_i^2$.
 //!
 //! # Edge cases
 //!
@@ -68,14 +71,14 @@
 //! # Agreement with other software
 //!
 //! The tests compare [`try_variance`] with R's `cov.wt()` on normalised weights,
-//! which uses the same divisor, to `1e-14` relative, and [`try_mean`] and
+//! which uses the same divisor, to $10^{-14}$ relative, and [`try_mean`] and
 //! [`try_variance`] with
 //! the same computation in polars, a `Decimal(38, 15)` sum for the mean and
 //! the float sum of one chunk for the variance, bit for bit, on fixed data.
 //!
 //! # Effective sample size and limits
 //!
-//! [`effective_sample_size`] is Kish's `(sum w_i)^2 / sum w_i^2` \[3\], which
+//! [`effective_sample_size`] is Kish's $(\sum_i w_i)^2 / \sum_i w_i^2$ \[3\], which
 //! does not depend on the scale of the weights. The sums run in the order
 //! given; when the squares would overflow or lose precision, the weights are
 //! divided by the largest first.
@@ -83,9 +86,9 @@
 //! [`WeightLimits`] cuts weights at fixed values or at R's type 1 quantiles of
 //! the weights, as `TrialEmulation`'s `limit_weight` does, and
 //! [`ProbabilityBounds`] keeps a fitted probability, such as a propensity
-//! score, inside `[lower, upper]` before it is inverted into a weight. Both
+//! score, inside $[l, u]$ before it is inverted into a weight. Both
 //! replace a value below the lower limit by the limit and one above the upper
-//! by that, `w.max(lower).min(upper)`. [`quantile_limits`] gives the type 7
+//! by that, $\min(\max(w, l), u)$. [`quantile_limits`] gives the type 7
 //! quantiles at which `ipw::ipwtm` truncates, with the rows of the order
 //! statistics each interpolates.
 //!
@@ -118,7 +121,7 @@ pub use crate::sum::decimal::MAX_PLACES;
 /// result does not depend on their order: [`FixedPoint::sum`].
 ///
 /// `None` when `places` is above 22, a term is NaN or infinite, or a term or
-/// the total has a magnitude of `10^(38 - places)` or more. An empty sum is 0.
+/// the total has a magnitude of $10^{38 - \text{places}}$ or more. An empty sum is 0.
 pub fn fixed_point_sum(values: impl IntoIterator<Item = f64>, places: u32) -> Option<f64> {
     FixedPoint::new(places).ok()?.sum(values).ok()
 }
@@ -178,7 +181,7 @@ pub const ROUNDING_LIMIT: f64 = 1e-12;
 
 /// `sum` of `terms` by [`fixed_point_sum`] with [`WEIGHTED_DECIMAL_PLACES`],
 /// refused when the rounding of the terms could exceed [`ROUNDING_LIMIT`] of
-/// their magnitude, the same sum of `|term|`. Each term that is not zero is
+/// their magnitude, the same sum of the absolute terms. Each term that is not zero is
 /// rounded by at most half a unit in the last decimal kept.
 fn guarded_sum(terms: &[f64]) -> Result<f64, Error> {
     let places = WEIGHTED_DECIMAL_PLACES;
@@ -200,10 +203,10 @@ fn guarded_sum(terms: &[f64]) -> Result<f64, Error> {
 /// The weighted mean $\sum_i w_i x_i / \sum_i w_i$, or the mean when
 /// `weights` is `None`, the same for every kind of weights.
 ///
-/// The terms `x w` and the weights are each rounded to
+/// The terms $x_i w_i$ and the weights are each rounded to
 /// [`WEIGHTED_DECIMAL_PLACES`] decimals and added as integers. A sum whose
 /// rounding could reach [`ROUNDING_LIMIT`] of the magnitude of its terms, as
-/// for values or weights near `1e-12` and below, is refused rather than
+/// for values or weights near $10^{-12}$ and below, is refused rather than
 /// returned with its digits lost. Rows with a weight of 0 leave the mean.
 ///
 /// ```
@@ -335,7 +338,7 @@ fn variance_of(values: &[f64], weights: Option<&[f64]>, kind: WeightKind) -> Res
     Ok(blocked(&deviations) / divisor)
 }
 
-/// Kish's effective sample size, `(sum w)^2 / sum w^2`, of the weights.
+/// Kish's effective sample size, $(\sum_i w_i)^2 / \sum_i w_i^2$, of the weights.
 ///
 /// The value does not depend on the scale of the weights: equal weights of any
 /// size give their number. A zero weight is a unit that is not in the sample
@@ -471,7 +474,7 @@ impl WeightLimits {
     }
 }
 
-/// `lower <= upper`, neither NaN.
+/// $\text{lower} \le \text{upper}$, neither NaN.
 fn ordered(what: &'static str, lower: f64, upper: f64) -> Result<(), InputError> {
     if lower.is_nan() || upper.is_nan() || lower > upper {
         return Err(InputError::Domain {
@@ -484,7 +487,7 @@ fn ordered(what: &'static str, lower: f64, upper: f64) -> Result<(), InputError>
     Ok(())
 }
 
-/// Bounds a fitted probability is kept within, such as `[0.01, 0.99]` for a
+/// Bounds a fitted probability is kept within, such as $[0.01, 0.99]$ for a
 /// propensity score before it is inverted into a weight.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ProbabilityBounds {
@@ -526,7 +529,7 @@ impl ProbabilityBounds {
         self.upper
     }
 
-    /// `p` moved into the bounds, `p.max(lower).min(upper)`.
+    /// $p$ moved into the bounds $[l, u]$, $\min(\max(p, l), u)$.
     #[must_use]
     pub fn apply(self, p: f64) -> f64 {
         p.max(self.lower).min(self.upper)
@@ -547,11 +550,14 @@ pub struct RunningProducts {
 
 /// The running products of `factor` over the rows of each unit, the weights of
 /// a treatment or censoring process over time (Robins, Hernan and Brumback
-/// 2000):
+/// 2000): with $f_j$ the factor of row $j$, `through[r]` is
 ///
-/// ```text
-/// through[r] = prod over the rows j of unit(r) visited up to r of factor(j)
-/// ```
+/// $$
+/// T_r = \prod_{j} f_j,
+/// $$
+///
+/// the product over the rows $j$ of the unit of row $r$ visited up to and
+/// including $r$.
 ///
 /// `rows` visits the rows with each unit's rows together and in time order;
 /// the product starts again at 1 where the unit changes. A row whose factor is
@@ -592,15 +598,16 @@ pub fn running_products(
 }
 
 /// A limit of a truncation at a quantile of R's type 7, with what moves it:
-/// `value = (1 - h) w[rows.0] + h w[rows.1]`, the two order statistics it
-/// interpolates at the position `1 + (n - 1) p = j + h`.
+/// $(1 - h) \thinspace w_{(j)} + h \thinspace w_{(j+1)}$, the two order statistics it
+/// interpolates at the position $1 + (n - 1) p = j + h$, whose rows are
+/// `rows.0` and `rows.1`.
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]
 pub struct QuantileLimit {
     /// The quantile.
     pub value: f64,
-    /// The rows of the order statistics `j` and `j + 1` (the same row when
-    /// `h` is 0 or the position is the last).
+    /// The rows of the order statistics $j$ and $j + 1$ (the same row when
+    /// $h$ is 0 or the position is the last).
     pub rows: (usize, usize),
     /// The share of the upper order statistic.
     pub h: f64,
@@ -796,8 +803,8 @@ mod tests {
 
     /// The values are what `weighted_mean` and `weighted_variance` of the
     /// a downstream Python package return (polars 1.41.2) for
-    /// `x_i = ((7919 i + 13) mod 10007) / 97` and
-    /// `w_i = 0.25 + ((104729 i) mod 1009) / 403`, as the bits of the weighted
+    /// $x_i = ((7919 i + 13) \bmod 10007) / 97$ and
+    /// $w_i = 0.25 + ((104729 i) \bmod 1009) / 403$, as the bits of the weighted
     /// mean, the unweighted mean, the weighted variance and the unweighted
     /// variance. `_weighted_variance` of `balance.py` gives the same bits.
     #[test]
