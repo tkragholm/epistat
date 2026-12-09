@@ -109,7 +109,10 @@
 
 use std::f64::consts::PI;
 
-use epistat_core::InputError;
+use core::fmt;
+
+use epistat_core::role::Role;
+use epistat_core::{InputError, Missing, Table};
 use epistat_linalg::{Mat, MatRef};
 use rayon::prelude::*;
 
@@ -118,7 +121,8 @@ use crate::cox::predict::{CoxPredictOptions, CoxPredictType, FittedModel, predic
 use crate::cox::{Cox, CoxModelFit, CoxTies, fit};
 use crate::error::{Error, Result};
 use crate::order::par_sort_by_key;
-use crate::surv::{SurvBuf, SurvData};
+use crate::bind::{self, Kept, Roles};
+use crate::surv::{Surv, SurvBuf, SurvData};
 use crate::timefix::TimeFix;
 use epistat_stats::dist::normal;
 use epistat_stats::sum::compensated;
@@ -157,9 +161,113 @@ pub enum Overfitting {
 }
 
 
+epistat_core::spec! {
+    /// Royston and Sauerbrei's D and the explained variation beside it for
+    /// a prognostic index, R's `survival::royston` on the linear predictor:
+    /// the outcome and the column of the predictor by name.
+    ///
+    /// [`fit`](Self::fit) gives a [`RoystonFit`];
+    /// [`fit_data`](Self::fit_data) is the engine path on bound data. See
+    /// the [module documentation](self) for the method.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct Royston {
+        required {
+            /// The outcome: the exit time, the entry time and the event
+            /// status.
+            surv / get_surv: Surv, r "fit";
+            /// The column of the linear predictor, finite.
+            predictor / get_predictor: String as into, r "fit";
+        }
+        optional {
+            /// The normal score of a group of equal predictors.
+            ties / get_ties: RankTies = RankTies::MeanScore, r "ties";
+            /// Whether to compute `C.GH`, which costs time quadratic in the
+            /// rows used.
+            gonen_heller / get_gonen_heller: bool = true, r _;
+            /// The rule that makes times equal when they differ by rounding
+            /// error; `survival::aeqSurv`'s by default.
+            timefix / get_timefix: TimeFix = TimeFix::default(), r _;
+            /// What a null in a column a role reads does.
+            missing / get_missing: Missing = Missing::Error, r _;
+        }
+        maybe {
+            /// The status code that is the event when the status has
+            /// several.
+            cause / get_cause: u32, r _;
+            /// The correction for overfitting, by the events and
+            /// coefficients of the model that made the predictor.
+            adjust / get_adjust: RoystonAdjustment, r "adjust";
+        }
+    }
+}
+
+impl Royston {
+    fn options(&self) -> RoystonOptions {
+        RoystonOptions {
+            timefix: *self.get_timefix(),
+            cause: self.get_cause().copied(),
+            ties: *self.get_ties(),
+            adjust: self.get_adjust().copied(),
+            gonen_heller: *self.get_gonen_heller(),
+        }
+    }
+
+    /// D and the measures beside it for the predictor of `data`.
+    ///
+    /// # Errors
+    ///
+    /// An input error for a column that is missing, of the wrong kind or
+    /// null, and the errors of [`fit_data`](Self::fit_data).
+    pub fn fit(&self, data: &Table<'_>) -> Result<RoystonFit> {
+        let roles = Roles {
+            surv: Some(self.get_surv()),
+            ..Roles::default()
+        };
+        let mut columns = roles.columns();
+        columns.push(self.get_predictor());
+        let kept = Kept::rows(data, &columns, *self.get_missing(), None)?;
+        let table = kept.table(data);
+        let bound = bind::bind(&roles, table, None)?;
+        let predictor = Role::new("predictor", self.get_predictor()).numeric(table)?;
+        self.fit_data(&bound.data()?, predictor.values())
+    }
+
+    /// D and the measures beside it for the predictor `eta`, one value per
+    /// row of `data`. The specification's column names are not read.
+    ///
+    /// # Errors
+    ///
+    /// An input error when `eta` has another length than `data` or a value
+    /// that is not finite, when the status has several codes and no cause
+    /// or one outside them, when the rule for the times finds an interval
+    /// of length zero, and when an adjustment has as many events as
+    /// coefficients or more coefficients, or a number of events that is not
+    /// finite.
+    pub fn fit_data(&self, data: &SurvData<'_>, eta: &[f64]) -> Result<RoystonFit> {
+        estimate(data, eta, &self.options())
+    }
+}
+
+impl fmt::Display for RoystonFit {
+    /// D with its standard error and the explained variations.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let show = |v: Option<f64>| v.map_or_else(|| "undefined".to_owned(), |v| format!("{v:.4}"));
+        write!(
+            f,
+            "D = {} (se {}), R.D = {}, R.KO = {}, R.N = {}",
+            show(self.d),
+            show(self.se_d),
+            show(self.r_d),
+            show(self.r_ko),
+            show(self.r_n)
+        )
+    }
+}
+
 /// The correction for overfitting of Royston and Sauerbrei: the number of
 /// events and of coefficients of the model that produced the predictor.
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct RoystonAdjustment {
     /// The number of events the model was fitted on. It must exceed
     /// `n_coef`.
@@ -188,7 +296,7 @@ impl Default for RoystonOptions {
 /// than two rows were used.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
-pub struct Royston {
+pub struct RoystonFit {
     /// `D`, adjusted when an adjustment was asked for.
     pub d: Option<f64>,
     /// The standard error of `D`.

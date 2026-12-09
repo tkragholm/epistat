@@ -50,7 +50,7 @@ pub struct FitOptions {
 /// missing or outside them, when the rule for the times finds an interval of
 /// length zero, and when an adjustment has `n_events <= n_coef` or a number
 /// of events that is not finite.
-pub fn estimate(data: &SurvData<'_>, eta: &[f64], opts: &RoystonOptions) -> Result<Royston> {
+pub fn estimate(data: &SurvData<'_>, eta: &[f64], opts: &RoystonOptions) -> Result<RoystonFit> {
     if eta.is_empty() && data.n_rows() > 0 {
         return Err(Error::from(InputError::Empty { what: "eta" }));
     }
@@ -80,7 +80,7 @@ pub fn estimate(data: &SurvData<'_>, eta: &[f64], opts: &RoystonOptions) -> Resu
     // The rows used, in the order given.
     let used: Vec<usize> = timefixed.used_rows().map(|r| r as usize).collect();
     let n = used.len();
-    let mut out = Royston {
+    let mut out = RoystonFit {
         d: None,
         se_d: None,
         r_d: None,
@@ -160,7 +160,7 @@ pub fn from_fit(
     fitted: &CoxModelFit,
     cox: &Cox,
     opts: &FitOptions,
-) -> Result<Royston> {
+) -> Result<RoystonFit> {
     check_lengths(&[("data", data.n_rows()), ("x", x.nrows())])?;
     fitted.check_input(data, x, Some(cox))?;
     if x.ncols() != fitted.coefficients.len() {
