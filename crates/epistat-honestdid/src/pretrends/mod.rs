@@ -46,7 +46,7 @@
 //! `x^3 (10 - 15 x + 6 x^2)` with its weight, which makes the integrand
 //! smooth and periodic. For each prime number of points the generator is
 //! chosen from a fixed candidate list by the weighted `P_2` criterion, and
-//! the shifts come from the caller's seed ([`Pretrends::shifts`]), so
+//! the shifts come from the caller's seed ([`Pretrends::bootstrap`]), so
 //! the result is a deterministic function of the inputs. The error is the
 //! standard error of the mean over the shifts. The number of points grows
 //! through primes up to `2^18` until the error is below
@@ -142,9 +142,9 @@ epistat_core::spec! {
         required {
             /// The hypothesised violation.
             violation / get_violation: Violation, r "deltatrue";
-            /// The random shifts of the quasi-Monte Carlo lattice, at least
-            /// 2, and their seed.
-            shifts / get_shifts: Bootstrap, r _;
+            /// The random shifts of the quasi-Monte Carlo lattice: their
+            /// number, at least 2, as the replicates, and their seed.
+            bootstrap / get_bootstrap: Bootstrap, r _;
         }
         optional {
             /// The critical value of each pre-period coefficient's test.
@@ -254,8 +254,8 @@ impl Pretrends {
             level,
             threshold,
             abs_tol: self.tolerance,
-            shifts: self.shifts.replicates,
-            seed: self.shifts.seed.value(),
+            shifts: self.bootstrap.replicates,
+            seed: self.bootstrap.seed.value(),
         };
         engine::validate_config(&config)?;
         Ok(config)
