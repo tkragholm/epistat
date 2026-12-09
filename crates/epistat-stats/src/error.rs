@@ -65,12 +65,11 @@ pub enum Error {
         /// The values.
         what: &'static str,
     },
-    /// `fit.numerical`: an iteration inside `what`, such as the continued
-    /// fraction of the incomplete beta function, did not converge. No
-    /// option accepts it, so it is a breakdown of the computation, not a
-    /// refusal.
+    /// `fit.not_converged`: an iteration inside `what`, such as the
+    /// continued fraction of the incomplete beta function, did not converge
+    /// and has no result to return.
     #[error("{what} did not converge")]
-    IterationFailed {
+    NotConverged {
         /// The quantity whose computation did not converge.
         what: &'static str,
     },
@@ -101,7 +100,8 @@ impl Classify for Error {
             Self::FixedPointRounding { .. } | Self::FixedPointOverflow { .. } => Concept::Domain,
             Self::FixedPointNotFinite { .. } => Concept::NotFinite,
             Self::NonPositiveDivisor { .. } | Self::Constant { .. } => Concept::Undefined,
-            Self::EmptyCluster { .. } | Self::IterationFailed { .. } => Concept::Numerical,
+            Self::EmptyCluster { .. } => Concept::Numerical,
+            Self::NotConverged { .. } => Concept::NotConverged,
             Self::UnsupportedWeights { .. } => Concept::UnsupportedOption,
             Self::Conflicting { .. } => Concept::UnsupportedCombination,
         }

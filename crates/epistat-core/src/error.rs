@@ -57,18 +57,22 @@
 //! a crate's error names one concept, or several only where its payload
 //! says which. The rules, in the order to apply them:
 //!
-//! - A refused result is [`Refusal::code`](crate::Refusal::code), and only a
-//!   [`FitError::Refused`](crate::FitError) holding the result carries a
-//!   refused concept. Non-convergence, separation, failed cells, an almost
-//!   solved program, a search stopped at a limit and time off a rate table
-//!   are refusals: a crate's error has no variant of its own for them.
-//!   The refusal of an inner fit, such as a nuisance model, travels as that
-//!   fit's refusal, with its code. The one refused concept without a result
-//!   inside is `fit.limit_reached` for a search that a node, pivot or time
-//!   limit stopped before it found anything to return.
-//! - An inner search that fails where the caller has no acceptance, such
-//!   as a line search that does not descend or a root finder in a fixed
-//!   step of a method, is `fit.numerical`, not `fit.not_converged`.
+//! - A non-convergence, separation, failed cells, an almost solved
+//!   program, a search stopped at a limit or time off a rate table, where
+//!   the method has a result to return, is a refusal:
+//!   [`FitError::Refused`](crate::FitError) with the result inside, coded
+//!   by [`Refusal::code`](crate::Refusal::code). A crate's error carries it
+//!   as its `Refused` variant, not as a variant of its own. The refusal of
+//!   an inner fit, such as a nuisance model, travels as that fit's
+//!   refusal, with its code.
+//! - An inner step that does not converge and has no result to return, as
+//!   a starting fit, a profile step or a series inside a distribution
+//!   function, is a failure, `FitError::Failed`, coded `fit.not_converged`.
+//!   A search that a node, pivot or time limit stopped before it found
+//!   anything is coded `fit.limit_reached` in the same way.
+//! - A numerical breakdown on accepted input, such as a search direction
+//!   that does not descend, an overflow or a NaN mid-computation, is
+//!   `fit.numerical`.
 //! - A NaN or an infinity in the caller's input is `input.not_finite`; one
 //!   that arises in the computation is `fit.numerical`. A non-finite number
 //!   is never `fit.undefined`.
