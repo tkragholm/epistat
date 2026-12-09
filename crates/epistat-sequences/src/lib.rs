@@ -306,16 +306,16 @@ mod tests {
         KMedoidsFit {
             medoids: vec![0],
             labels: vec![0],
-            iterations,
-            converged: true,
             objective,
+            diagnostics: epistat_core::Diagnostics::new(epistat_core::Acceptances::none())
+                .with_convergence(true, iterations),
         }
     }
 
     #[test]
     fn the_least_objective_wins_and_the_earliest_takes_a_tie() {
         let picked = best_attempt(vec![attempt(3.0, 1), attempt(2.0, 2), attempt(2.0, 3)]).unwrap();
-        assert_eq!(picked.iterations, 2);
+        assert_eq!(picked.iterations(), 2);
         assert_eq!(picked.objective.to_bits(), 2.0_f64.to_bits());
     }
 
