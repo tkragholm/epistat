@@ -14,7 +14,7 @@
 //! the odds ratio of a higher category and the same at every threshold \[1\].
 //! [`OrdinalLink::Probit`] has the normal, [`OrdinalLink::Cloglog`] the
 //! extreme-value distribution `F(z) = 1 - exp(-exp(z))` and
-//! [`OrdinalLink::Loglog`] `F(z) = exp(-exp(-z))`. The parametrisation is that
+//! [`OrdinalLink::LogLog`] `F(z) = exp(-exp(-z))`. The parametrisation is that
 //! of `MASS::polr` and `ordinal::clm`.
 //!
 //! Category-specific columns, a second matrix `W` given to
@@ -154,7 +154,8 @@ pub enum OrdinalLink {
     /// `F(z) = 1 - exp(-exp(z))`.
     Cloglog,
     /// `F(z) = exp(-exp(-z))`.
-    Loglog,
+    #[cfg_attr(feature = "serde", serde(rename = "loglog"))]
+    LogLog,
 }
 
 impl OrdinalLink {
@@ -163,7 +164,7 @@ impl OrdinalLink {
             Self::Logit => expit(z),
             Self::Probit => normal::cdf(z),
             Self::Cloglog => -(-z.exp()).exp_m1(),
-            Self::Loglog => (-(-z).exp()).exp(),
+            Self::LogLog => (-(-z).exp()).exp(),
         }
     }
 
@@ -179,7 +180,7 @@ impl OrdinalLink {
             }
             Self::Probit => normal::pdf(z),
             Self::Cloglog => (z - z.exp()).exp(),
-            Self::Loglog => (-z - (-z).exp()).exp(),
+            Self::LogLog => (-z - (-z).exp()).exp(),
         }
     }
 
@@ -193,7 +194,7 @@ impl OrdinalLink {
             Self::Logit => f * (1.0 - 2.0 * expit(z)),
             Self::Probit => -z * f,
             Self::Cloglog => f * (1.0 - z.exp()),
-            Self::Loglog => f * ((-z).exp() - 1.0),
+            Self::LogLog => f * ((-z).exp() - 1.0),
         }
     }
 
@@ -202,7 +203,7 @@ impl OrdinalLink {
             Self::Logit => (p / (1.0 - p)).ln(),
             Self::Probit => normal::quantile(p),
             Self::Cloglog => (-(1.0 - p).ln()).ln(),
-            Self::Loglog => -(-p.ln()).ln(),
+            Self::LogLog => -(-p.ln()).ln(),
         }
     }
 
@@ -217,7 +218,7 @@ impl OrdinalLink {
                 }
             }
             Self::Cloglog => (-v.exp()).exp() * -(v.exp() - u.exp()).exp_m1(),
-            Self::Loglog => (-(-u).exp()).exp() * -((-u).exp() - (-v).exp()).exp_m1(),
+            Self::LogLog => (-(-u).exp()).exp() * -((-u).exp() - (-v).exp()).exp_m1(),
         }
     }
 }
@@ -239,7 +240,7 @@ epistat_core::spec! {
             terms / get_terms: Terms as into = Terms::new(), r "formula";
             /// The category-specific covariates, with a coefficient for
             /// each threshold: the partial proportional odds model.
-            nominal / get_nominal: Terms as into = Terms::new(), r "nominal";
+            nominal_terms / get_nominal_terms: Terms as into = Terms::new(), r "nominal";
             /// The largest Newton step, relative to $1 + \max |\theta|$ over
             /// the parameters, at which the fit has converged.
             tolerance / get_tolerance: f64 = 1e-10, r _;
@@ -720,7 +721,7 @@ impl Ordinal {
             intercept: Intercept::Absorbed,
         };
         let mut columns = roles.columns();
-        columns.extend(self.nominal.columns());
+        columns.extend(self.nominal_terms.columns());
         columns.extend(self.cluster.as_deref());
         let kept = bind::Kept::rows(data, &columns, self.missing, counts)?;
         let (data, counts) = (kept.table(data), kept.counts(counts));
@@ -737,8 +738,8 @@ impl Ordinal {
         }
         let categories = role.code(data, CodeOrder::Natural).map_err(Error::from)?;
         let bound = bind::covariates(&roles, data, counts)?;
-        let nominal = (!self.nominal.is_empty())
-            .then(|| Design::build(&self.nominal, data, Intercept::Absorbed))
+        let nominal = (!self.nominal_terms.is_empty())
+            .then(|| Design::build(&self.nominal_terms, data, Intercept::Absorbed))
             .transpose()
             .map_err(Error::Design)?;
         let clusters = self
