@@ -141,7 +141,7 @@
 //! | `tmle3::tmle3(tmle_ATE(1, 0), ...)` with CV-TMLE | [`crossfit::cross_fit`], then [`Tmle::fit_cross_validated`](tmle::Tmle::fit_cross_validated) |
 //! | `stdReg::stdGlm(glm(y ~ a * x), data, X = "a")`, `riskRegression::ate(estimator = "GFORMULA")` | [`Gcomputation::fit`](gcomputation::Gcomputation::fit), the treatment set by name; [`counterfactual::standardise`] over any fit that predicts |
 //! | `glm(y ~ a * x, weights = 1 / e)` or `glm(y ~ a * x + I(a / e) + I((1 - a) / (1 - e)))`, then the mean of `predict` under each treatment | [`Gcomputation`](gcomputation::Gcomputation) with [`doubly_robust`](gcomputation::Gcomputation::doubly_robust) |
-//! | `WeightIt::weightit(a ~ x, method = "glm")`, then `lm_weightit(y ~ 0 + factor(a))`; `PSweight::PSweight(a ~ x, weight = "IPW")` | [`Ipw::fit`](ipw::Ipw::fit), then [`IpwFit::mean_difference`](ipw::IpwFit::mean_difference) |
+//! | `WeightIt::weightit(a ~ x, method = "glm")`, then `lm_weightit(y ~ 0 + factor(a))`; `PSweight::PSweight(a ~ x, weight = "IPW")` | [`Ipw::fit`](ipw::Ipw::fit), then [`IpwFit::weighted_glm`](ipw::IpwFit::weighted_glm) |
 //! | `ipw::ipwtm(exposure, family = "binomial", numerator, denominator, id, timevar, type)` | [`MsmWeights`](msm::MsmWeights) with [`ModelForm::Pooled`](msm::ModelForm::Pooled) |
 //! | `WeightIt::weightitMSM(list(a1 ~ x1, a2 ~ x2 + a1), method = "glm", stabilize = TRUE)`, then `glm_weightit(y ~ a1 + a2)` | [`MsmWeights`](msm::MsmWeights) with [`ModelForm::PerPeriod`](msm::ModelForm::PerPeriod), then [`MsmOutcome`](msm::MsmOutcome) |
 //! | `cobalt::bal.tab(weightitMSM(...))` | [`PeriodWeights::balance`](msm::PeriodWeights::balance) |
