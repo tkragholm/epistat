@@ -31,7 +31,7 @@ pub fn predict(
     fit: &FlexParFit,
     x_new: MatRef<'_, f64>,
     times: &[f64],
-    what: Predict,
+    what: FlexparPredictType,
     options: &FlexparPredictOptions,
 ) -> Result<Vec<Vec<FlexparPrediction>>> {
     let cov = covariance(fit, options)?;
@@ -46,7 +46,7 @@ pub fn predict(
             let p = point(fit, x_new, row, time);
             let eta_se = variance(fit, cov, &p.z).sqrt();
             curve.push(match what {
-                Predict::Survival => {
+                FlexparPredictType::Survival => {
                     let (s, grad) = survival_gradient(scale, &p);
                     let (h, h1, _) = link::cumulative(scale, p.eta);
                     let factor = (z * h1 / h * eta_se).exp();
@@ -58,7 +58,7 @@ pub fn predict(
                         upper: defined((-h / factor).exp()),
                     }
                 }
-                Predict::CumulativeHazard => {
+                FlexparPredictType::CumulativeHazard => {
                     let (h, h1, _) = link::cumulative(scale, p.eta);
                     let grad: Vec<f64> = p.z.iter().map(|v| h1 * v).collect();
                     let factor = (z * h1 / h * eta_se).exp();
@@ -70,7 +70,7 @@ pub fn predict(
                         upper: defined(h * factor),
                     }
                 }
-                Predict::Hazard => {
+                FlexparPredictType::Hazard => {
                     let (h, grad) = hazard(scale, &p, time);
                     let se = variance(fit, cov, &grad).sqrt();
                     let limits = log_hazard(scale, &p, time).map(|(_, lg)| {

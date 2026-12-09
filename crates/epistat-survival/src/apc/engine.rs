@@ -220,15 +220,15 @@ pub fn apc_fit(
     );
     Ok(ApcFit {
         parametrisation: options.parametrisation,
-        age: Curve {
+        age: ApcCurve {
             at: age_at,
             values: estimates(&full, &age_rows, level)?,
         },
-        period: Curve {
+        period: ApcCurve {
             at: period_at_values,
             values: estimates(&full, &period_rows, level)?,
         },
-        cohort: Curve {
+        cohort: ApcCurve {
             at: cohort_at_values,
             values: estimates(&full, &cohort_rows, level)?,
         },

@@ -159,7 +159,7 @@ impl Default for ApcOptions {
 /// An effect at the distinct values of its variable in the data.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
-pub struct Curve {
+pub struct ApcCurve {
     /// The distinct values, ascending.
     pub at: Vec<f64>,
     /// The rate or rate ratio at each, with its interval; `None` when the
@@ -222,11 +222,11 @@ pub struct ApcFit {
     /// The parametrisation of the effects.
     pub parametrisation: Parametrisation,
     /// The age effect, a rate per unit of person-time.
-    pub age: Curve,
+    pub age: ApcCurve,
     /// The period effect, a rate ratio.
-    pub period: Curve,
+    pub period: ApcCurve,
     /// The cohort effect, a rate ratio.
-    pub cohort: Curve,
+    pub cohort: ApcCurve,
     /// The drift of the full model, the rate ratio per unit of period, with
     /// its interval.
     pub drift: Option<Estimate>,

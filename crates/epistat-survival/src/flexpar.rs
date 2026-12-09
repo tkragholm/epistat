@@ -176,7 +176,7 @@ use crate::fitted::{Naming, TableBasis};
 use crate::ldl;
 use crate::surv::{Surv, SurvData};
 
-pub use self::predict::{FlexparContrast, FlexparPrediction, Predict};
+pub use self::predict::{FlexparContrast, FlexparPrediction, FlexparPredictType};
 #[allow(unused_imports)]
 pub(crate) use self::predict::{FlexparPredictOptions, contrast, predict};
 

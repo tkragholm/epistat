@@ -36,7 +36,7 @@ pub(crate) use design::{score_residuals};
 pub use fitted::CoxModel;
 #[allow(unused_imports)]
 pub(crate) use predict::{predict_expected_martingale};
-pub use predict::{BaselineHazard, Centring, ConfType, CoxHazardType, CoxPredictType, CoxPrediction, CoxVariance, Curve, CurveTimes, CurveType, PathCurve, PathCurves, Reference, StratumBaseline, SurvCurves, TermsPrediction};
+pub use predict::{BaselineHazard, Centring, ConfType, CoxHazardType, CoxPredictType, CoxPrediction, CoxVariance, CurveTimes, CurveType, PathCurve, PathCurves, PredictReference, RowCurve, StratumBaseline, SurvCurves, TermsPrediction};
 #[allow(unused_imports)]
 pub(crate) use predict::{PathData, survfit_paths};
 #[allow(unused_imports)]

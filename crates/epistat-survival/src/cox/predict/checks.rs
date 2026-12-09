@@ -4,7 +4,7 @@
 
 use crate::cox::predict::{
     BaselineOptions, Centring, ConfType, CoxHazardType, CoxPredictOptions, CoxPredictType,
-    CoxSurvfitOptions, CoxVariance, FittedModel, NewData, Reference, basehaz, predict,
+    CoxSurvfitOptions, CoxVariance, FittedModel, NewData, PredictReference, basehaz, predict,
     predict_terms, survfit,
 };
 use crate::cox::{Cox, CoxModelFit, CoxTies, fit};
@@ -310,7 +310,7 @@ fn refusals() {
             CoxPredictType::LinearPredictor,
             Some(&bare),
             &CoxPredictOptions {
-                reference: Some(Reference::Strata),
+                reference: Some(PredictReference::Strata),
                 ..CoxPredictOptions::default()
             },
         )

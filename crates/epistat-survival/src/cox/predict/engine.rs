@@ -53,7 +53,7 @@ pub struct CoxPredictOptions {
     /// The reference. `None` is the default of `predict.coxph`: `Strata` for
     /// the linear predictor and the risk and for terms `Sample`; the expected
     /// number and the survival are always from `Sample`.
-    pub reference: Option<Reference>,
+    pub reference: Option<PredictReference>,
     /// The means.
     pub centring: Centring,
     /// The covariance of the standard errors.
@@ -160,9 +160,9 @@ pub fn predict(
     let p = m.p;
     let expected = matches!(kind, CoxPredictType::Expected | CoxPredictType::Survival);
     let reference = if expected {
-        Reference::Sample
+        PredictReference::Sample
     } else {
-        opts.reference.unwrap_or(Reference::Strata)
+        opts.reference.unwrap_or(PredictReference::Strata)
     };
     let (xm, rows, strata, offset): (MatRef<'_, f64>, usize, Vec<usize>, Option<&[f64]>) =
         match newdata {
@@ -178,15 +178,15 @@ pub fn predict(
             }
         };
     let means = m.means(&opts.centring)?;
-    let stratum_means = if reference == Reference::Strata && m.has_strata() {
+    let stratum_means = if reference == PredictReference::Strata && m.has_strata() {
         Some(m.stratum_means()?)
     } else {
         None
     };
     let reference_of = |i: usize, out: &mut [f64]| match reference {
-        Reference::Zero => out.fill(0.0),
-        Reference::Sample => out.copy_from_slice(&means),
-        Reference::Strata => match &stratum_means {
+        PredictReference::Zero => out.fill(0.0),
+        PredictReference::Sample => out.copy_from_slice(&means),
+        PredictReference::Strata => match &stratum_means {
             Some(all) => out.copy_from_slice(&all[strata[i] * p..(strata[i] + 1) * p]),
             None => out.copy_from_slice(&means),
         },
@@ -320,7 +320,7 @@ pub fn predict_terms(
         return Err(Error::out_of_range("groups: an index is not a column of x"));
     }
     let aliased: Vec<bool> = model.fit.coefficients.iter().map(Option::is_none).collect();
-    let reference = opts.reference.unwrap_or(Reference::Sample);
+    let reference = opts.reference.unwrap_or(PredictReference::Sample);
     let (xm, rows, strata): (MatRef<'_, f64>, usize, Vec<usize>) = match newdata {
         None => (m.x, m.rows, m.stratum.iter().map(|&s| s as usize).collect()),
         Some(new) => {
@@ -329,7 +329,7 @@ pub fn predict_terms(
         }
     };
     let means = m.means(&opts.centring)?;
-    let stratum_means = if reference == Reference::Strata && m.has_strata() {
+    let stratum_means = if reference == PredictReference::Strata && m.has_strata() {
         Some(m.stratum_means()?)
     } else {
         None
@@ -341,9 +341,9 @@ pub fn predict_terms(
     let mut z = vec![0.0; p];
     for i in 0..rows {
         match reference {
-            Reference::Zero => centre.fill(0.0),
-            Reference::Sample => centre.copy_from_slice(&means),
-            Reference::Strata => match &stratum_means {
+            PredictReference::Zero => centre.fill(0.0),
+            PredictReference::Sample => centre.copy_from_slice(&means),
+            PredictReference::Strata => match &stratum_means {
                 Some(all) => centre.copy_from_slice(&all[strata[i] * p..(strata[i] + 1) * p]),
                 None => centre.copy_from_slice(&means),
             },
@@ -442,7 +442,7 @@ pub fn survfit(
                 .collect::<Vec<f64>>()
         });
         let (lower, upper) = bands(opts.conf_type, &survival, std_err.as_deref(), z_value);
-        curves.push(Curve {
+        curves.push(RowCurve {
             stratum: base.code,
             slot: s,
             cumulative_hazard,

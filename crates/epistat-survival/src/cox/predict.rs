@@ -129,8 +129,8 @@
 //! [`predict`] gives for every row, of the fitted data or of new data, the
 //! linear predictor `(x - r)' beta + o - o_bar`, the risk `exp` of it, the
 //! expected number of events, and the survival `exp(-expected)`. `r` is the
-//! reference: [`Reference::Zero`] is 0, [`Reference::Sample`] the means, and
-//! [`Reference::Strata`] the case-weighted mean of the row's own stratum, as in
+//! reference: [`PredictReference::Zero`] is 0, [`PredictReference::Sample`] the means, and
+//! [`PredictReference::Strata`] the case-weighted mean of the row's own stratum, as in
 //! `predict.coxph`, where it is the default for `lp` and `risk`. `o_bar` is the
 //! mean offset over the rows of the fit. The expected number of events is
 //! `(H(stop) - H(start)) theta` of the baseline above, and a right-censored fit
@@ -322,7 +322,7 @@ pub enum CoxVariance {
 /// What a prediction is measured from, as `reference` of `predict.coxph`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
-pub enum Reference {
+pub enum PredictReference {
     /// The case-weighted mean of the covariates in the row's own stratum.
     /// Without strata it is the means.
     Strata,
@@ -556,7 +556,7 @@ pub struct CurveTimes {
 /// The curve of one row of new data.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
-pub struct Curve {
+pub struct RowCurve {
     /// The caller's code of the stratum of the row, `None` without strata.
     /// [`SurvCurves::times_of`] gives the times of the curve.
     pub stratum: Option<u32>,
@@ -582,7 +582,7 @@ pub struct SurvCurves {
     /// The times of every stratum.
     pub strata: Vec<CurveTimes>,
     /// One curve per row of new data, in order.
-    pub curves: Vec<Curve>,
+    pub curves: Vec<RowCurve>,
 }
 
 impl SurvCurves {

@@ -17,7 +17,7 @@ pub(crate) use engine::*;
 /// What [`predict`] returns for a covariate row at a time.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
-pub enum Predict {
+pub enum FlexparPredictType {
     /// The survivor function.
     Survival,
     /// The cumulative hazard `-ln S`.
@@ -194,7 +194,7 @@ impl epistat_core::Predict for FlexParFit {
     /// the event ([`Prediction::Risk`]) by a horizon, of each row of `new`,
     /// with its standard error and interval at the fit's level from the
     /// fit's default covariance, as [`predict`] gives them for
-    /// [`Predict::Survival`]: the interval is normal on the scale of the
+    /// [`FlexparPredictType::Survival`]: the interval is normal on the scale of the
     /// linear predictor, so it stays in $[0, 1]$. The design is rebuilt with
     /// the fit's coding, and the offset is read from `new` when the model has
     /// one. The risk is one less the survival. For an excess hazard model
