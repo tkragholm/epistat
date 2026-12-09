@@ -6,18 +6,24 @@
 //! dimension, whose cell is found from a value that advances with follow-up
 //! (age, calendar date), or a factor (sex). [`RateTable::expected`] walks the
 //! follow-up of each row through the cells of the table, as [`crate::pyears`]
-//! does, and adds `length * rate / scale` for every stretch of follow-up that
+//! does, and adds $\text{length} \cdot \text{rate} / \text{scale}$ for every stretch of follow-up that
 //! stays in one cell. The total over rows is the expected number of events
-//! `E = sum_s y_s lambda_s` of a standardised incidence or mortality ratio,
-//! and the expected count of one row is its cumulative reference hazard, from
-//! which its expected survival `exp(-H)` follows, as in relative survival.
+//!
+//! $$
+//! E = \sum_s y_s \lambda_s
+//! $$
+//!
+//! of a standardised incidence or mortality ratio, with $y_s$ the person-time in cell $s$ and $\lambda_s$ its rate,
+//! and the expected count of one row is its cumulative reference hazard $H$, from
+//! which its expected survival $\exp(-H)$ follows, as in relative survival.
+//! The rates are taken as known: no variance of the expected count is estimated.
 //!
 //! # Cells
 //!
 //! A time dimension is given by its cut points, strictly increasing, with
-//! cell `j` the interval `[c_j, c_{j+1})`, as the cut points of
+//! cell $j$ the interval $[c_j, c_{j+1})$, as the cut points of
 //! [`crate::pyears::Dimension::Time`]. A factor has `levels` cells, coded
-//! `0..levels`. [`RateTable::new`] takes the rates in the order of the cells,
+//! $0, \dots, \text{levels} - 1$. [`RateTable::new`] takes the rates in the order of the cells,
 //! and [`RateTable::from_long`] reads one row per cell from a table, with the value of
 //! each dimension in the row, and puts them in that order.
 //!
@@ -71,14 +77,14 @@
 //! # Lookup
 //!
 //! [`RateTable::rate`] finds the cell of each time dimension by a binary
-//! search of its cuts, `O(log m)`, and the position by the strides of the
+//! search of its cuts, $O(\log m)$, and the position by the strides of the
 //! dimensions, first dimension fastest as in R.
 //!
 //! # Accuracy
 //!
-//! The expected count of a cell is a product of a sum of at most `p` weighted
-//! lengths, so its relative error is about `p` units of machine epsilon, where
-//! `p` is the number of pieces in the cell. The total adds the compensated sum
+//! The expected count of a cell is a product of a sum of at most $p$ weighted
+//! lengths, so its relative error is about $p$ units of machine epsilon, where
+//! $p$ is the number of pieces in the cell. The total adds the compensated sum
 //! of the cells. The tests compare with `survival::pyears(expect = "event")`
 //! on `survexp.us` and state the deviation.
 //!
