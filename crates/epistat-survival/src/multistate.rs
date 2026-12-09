@@ -4,33 +4,36 @@
 //!
 //! # Algorithm
 //!
-//! The process has `S` states. Each row is an interval `(start, stop]` spent in
-//! a state `from` and ending in a state `to`, with a weight. For an event time
-//! `t` the weight at risk in state `i` and the weight moving from `i` to `j` are
+//! The process has $S$ states. Each row is an interval $(\text{start}, \text{stop}]$ spent in
+//! a state `from` and ending in a state `to`, with a weight. The estimand is the
+//! probability $p_j(t)$ of occupying state $j$ at time $t$, for each state. For an event time
+//! $t$ the weight at risk in state $i$ and the weight moving from $i$ to $j$ are
 //!
-//! ```text
-//! Y_i(t)  = sum of weight over intervals with start < t <= stop in state i
-//! n_ij(t) = sum of weight over intervals with stop == t, start < t,
-//!           moving from i to j (j != i)
-//! ```
+//! $$
+//! \begin{aligned}
+//! Y_i(t) &= \sum_{\text{start} < t \le \text{stop},\ \text{state } i} \text{weight} \cr
+//! n_{ij}(t) &= \sum_{\text{stop} = t,\ \text{start} < t,\ i \to j} \text{weight}, \qquad j \ne i
+//! \end{aligned}
+//! $$
 //!
-//! The transition matrix at `t` has off-diagonal entries `A_ij = n_ij / Y_i`
-//! and diagonal `A_ii = max(0, 1 - sum over j != i of A_ij)`. A state with
-//! nobody at risk has an identity row. The occupation probabilities `p(t)` start
-//! at the distribution `p(0)` over the opening states of the individuals and
+//! The transition matrix at $t$ has off-diagonal entries $A_{ij} = n_{ij} / Y_i$
+//! and diagonal $A_{ii} = \max\bigl(0,\ 1 - \sum_{j \ne i} A_{ij}\bigr)$. A state with
+//! nobody at risk has an identity row. The occupation probabilities $p(t)$ start
+//! at the distribution $p(0)$ over the opening states of the individuals and
 //! advance by the Aalen-Johansen product integral \[1\]\[2\]
 //!
-//! ```text
-//! p_j(t) = sum over i of p_i(t-) A_ij(t).
-//! ```
+//! $$
+//! p_j(t) = \sum_i p_i(t^-)\thinspace A_{ij}(t) .
+//! $$
 //!
-//! The `start < t` clause on the transitions matters. An interval with
-//! `start == stop == t` satisfies `stop == t` but not `start < t <= stop`, so
-//! without the clause it would be counted as leaving a state it was never
-//! counted as occupying, the diagonal of `A` would go negative and the running
+//! The condition $\text{start} < t$ on the transitions matters. An interval with
+//! $\text{start} = \text{stop} = t$ satisfies $\text{stop} = t$ but not
+//! $\text{start} < t \le \text{stop}$, so
+//! without the condition it would be counted as leaving a state it was never
+//! counted as occupying, the diagonal of $A$ would go negative and the running
 //! product would oscillate with growing amplitude.
 //!
-//! A state rank at or above `S` means outside the state space. It is used for a
+//! A state rank at or above $S$ means outside the state space. It is used for a
 //! censored interval, or a state deliberately left out, and it is counted
 //! into neither the risk set nor the transitions.
 //!
@@ -64,8 +67,8 @@
 //! whatever its weight, so a subject whose first row has weight 0 adds nothing
 //! to the initial distribution.
 //!
-//! The restricted expected time in each state up to a horizon `h` is the integral
-//! of `p` from an origin `o` to `h`. Since `p` is a step function, the integral
+//! The restricted expected time in each state up to a horizon $h$ is the integral
+//! $\int_o^h p_j(u)\thinspace du$ of $p_j$ from an origin $o$ to $h$. Since `p` is a step function, the integral
 //! is a sum of rectangles, and the segment from the origin to the first event
 //! time after it uses the starting distribution.
 //!
@@ -87,9 +90,9 @@
 //! The accumulations of `Y` and `n` run over the intervals in input order, one
 //! interval at a time, and the vector-matrix product and the total at risk use
 //! compensated sums. A difference array over the sorted times would turn the
-//! `O(T rows)` accumulation into `O(rows log T)`, but it sums partial sums
+//! $O(T \cdot \text{rows})$ accumulation into $O(\text{rows} \cdot \log T)$, but it sums partial sums
 //! instead of the weights in range and differs in the last digits, by about
-//! `rows * eps`. The accumulation here keeps the order of a direct
+//! $\text{rows} \cdot \varepsilon$. The accumulation here keeps the order of a direct
 //! implementation, in parallel over times, and so gives the same bits. When the
 //! times are ascending a precomputed plan finds, by binary search, the range of
 //! times each interval is at risk at and the time it leaves at, and adds
@@ -105,7 +108,9 @@
 //! (`se0`), by the infinitesimal jackknife \[4\]\[5\]. The influence of a row is the
 //! derivative of the estimate with respect to its case weight times the weight,
 //! the rows of a cluster, the cluster column or else the id column, are summed,
-//! and the variance is the sum of squares over clusters. `survfit` fixes the
+//! and the variance is the sum of squares over clusters,
+//! $\widehat{\operatorname{Var}}\bigl(\hat p_j(t)\bigr) = \sum_g U_{gj}(t)^2$ with $U_g$ the
+//! summed influence of cluster $g$, as set out in `influence`. `survfit` fixes the
 //! origin of the restricted times from the data in a way that depends on the
 //! initial states, so it is an argument here, as it is for [`integrate`].
 //! The standard error of the restricted time to a horizon between event times is
@@ -118,7 +123,7 @@
 //! # The bootstrap
 //!
 //! [`bootstrap`] reweights the intervals by random cluster
-//! weights, Dirichlet(1, ..., 1) scaled to mean 1 \[3\], one weight per cluster
+//! weights, $\mathrm{Dirichlet}(1, \dots, 1)$ scaled to mean 1 \[3\], one weight per cluster
 //! drawn from a seed per replicate, and repeats the estimate. The point estimate
 //! and every replicate go through one function, so an interval is
 //! around what was reported. Replicates run in parallel and each depends on its
@@ -386,8 +391,8 @@ fn accumulate(
 ///
 /// The arithmetic follows the textbook order throughout: a state with nobody
 /// at risk gets an identity row rather than a division, the diagonal is
-/// `1 - sum(rates)` clamped at zero, and the running product applies the matrix
-/// on the right, so `p_j = sum_i p_i A_ij`. Reassociating any of those moves the
+/// $1 - \sum \text{rates}$ clamped at zero, and the running product applies the matrix
+/// on the right, so $p_j = \sum_i p_i A_{ij}$. Reassociating any of those moves the
 /// last digits.
 ///
 /// # Errors
@@ -1411,11 +1416,12 @@ impl OccupationVariance {
     /// The influence function of each cluster on the probability of each
     /// state at the influence times, per cluster, with the codes of `clusters`
     /// as units: column `t * n_states + s` is state `s` at influence time `t`.
-    /// It is `n_clusters` times the sum over the cluster's rows of the weight
-    /// times the derivative of the probability with respect to it. Its rule
+    /// It is $G$ times the sum over the cluster's rows of the weight
+    /// times the derivative of the probability with respect to it, with $G$ the
+    /// number of clusters. Its rule
     /// has no small-sample factor, as the standard errors, which its variance
     /// gives up to rounding. Only the times asked for are kept, since all of
-    /// them would hold `clusters * times * states` values. `None` without
+    /// them would hold $\text{clusters} \cdot \text{times} \cdot \text{states}$ values. `None` without
     /// influence times.
     #[must_use]
     pub const fn influence(&self) -> Option<&Influence> {

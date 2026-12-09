@@ -3,46 +3,51 @@
 //!
 //! # Algorithm
 //!
-//! The estimate is a function of the case weights `w_i` of the rows. The
-//! influence of row `i` on the occupation probabilities `p(t)` is the
-//! derivative `U_i(t) = w_i dp(t) / dw_i`, a vector over the states. The
-//! influence of a cluster `g`, which is the sum of `U_i` over its rows, is
-//! `U_g(t)`, and the variance of `p_j(t)` is
+//! The estimate is a function of the case weights $w_i$ of the rows. The
+//! influence of row $i$ on the occupation probabilities $p(t)$ is the
+//! derivative $U_i(t) = w_i\thinspace \partial p(t) / \partial w_i$, a vector over the states. The
+//! influence of a cluster $g$, which is the sum of $U_i$ over its rows, is
+//! $U_g(t)$, and the variance of $p_j(t)$ is
 //!
-//! ```text
-//! var p_j(t) = sum over g of U_gj(t)^2.
-//! ```
+//! $$
+//! \widehat{\operatorname{Var}}\bigl(p_j(t)\bigr) = \sum_g U_{gj}(t)^2 .
+//! $$
 //!
 //! This is the robust variance of the product integral \[1\]\[2\]. Without a cluster
 //! or an id every row is its own cluster.
 //!
-//! With `p(t) = p(t-) (I + H(t))`, where `H` has `H_jk = n_jk / Y_j` for
-//! `j != k` and `H_jj = -sum_k H_jk`, the product rule gives
+//! With $p(t) = p(t^-)\thinspace (I + H(t))$, where $H$ has $H_{jk} = n_{jk} / Y_j$ for
+//! $j \ne k$ and $H_{jj} = -\sum_k H_{jk}$, the product rule gives
 //!
-//! ```text
-//! U_g(t) = U_g(t-) (I + H(t)) + Q_g(t),
-//! ```
+//! $$
+//! U_g(t) = U_g(t^-)\thinspace (I + H(t)) + Q_g(t),
+//! $$
 //!
-//! and `Q_g` has two parts. A row of `g` that moves from `j` to `k` at `t`
-//! adds `+- w p_j(t-) / Y_j` to the entries `k` and `j`. Every row of `g`
-//! at risk in `j` at `t` adds `-+ w_gj p_j(t-) n_jk / Y_j^2` to the same two
-//! entries, where `w_gj` is the weight of `g` at risk in `j`, for each
-//! transition `j -> k` that occurs at `t`. The cumulative hazard
-//! `Lambda_jk = sum n_jk / Y_j` has the influence
+//! and $Q_g$ has two parts. A row of $g$ that moves from $j$ to $k$ at $t$
+//! adds $w\thinspace p_j(t^-) / Y_j$ to entry $k$ and subtracts it from entry $j$.
+//! Every row of $g$
+//! at risk in $j$ at $t$ subtracts $w_{gj}\thinspace p_j(t^-)\thinspace n_{jk} / Y_j^2$ from entry $k$
+//! and adds it to entry $j$, where $w_{gj}$ is the weight of $g$ at risk in $j$, for each
+//! transition $j \to k$ that occurs at $t$. The cumulative hazard
+//! $\Lambda_{jk} = \sum n_{jk} / Y_j$ has the influence
 //!
-//! ```text
-//! C_g,jk(t) = C_g,jk(t-) + sum over rows of g with a j -> k move at t of w / Y_j
-//!                         - w_gj n_jk / Y_j^2 (when the transition occurs at t),
-//! ```
+//! $$
+//! C_{g,jk}(t) = C_{g,jk}(t^-) + \sum_{\text{rows of } g,\ j \to k \text{ at } t} \frac{w}{Y_j}
+//!   {}- \frac{w_{gj}\thinspace n_{jk}}{Y_j^2} \quad \text{(when the transition occurs at } t\text{)},
+//! $$
 //!
-//! and the restricted time in state `j` from the origin `t0`, the integral of
-//! `p_j`, has the influence `A_g(t) = integral of U_g(s) ds`, a step function
+//! and the restricted time in state $j$ from the origin $t_0$, the integral of
+//! $p_j$, has the influence $A_g(t) = \int U_g(s)\thinspace ds$, a step function
 //! integrated exactly. A horizon between two event times uses the influence at
 //! the earlier one. The standard errors are the square roots of the sums of
-//! squares of `U`, `C` and `A` over the clusters. The initial distribution, when
+//! squares of $U$, $C$ and $A$ over the clusters. The initial distribution, when
 //! it is estimated from the data, has the influence
-//! `U_g(t0)_j = sum over its opening rows of w (1[state = j] - p0_j) / W`,
-//! and none when it is given \[3\].
+//!
+//! $$
+//! U_{g,j}(t_0) = \sum_{\text{opening rows of } g} \frac{w\thinspace\bigl(\mathbf{1}(\text{state} = j) - p_{0,j}\bigr)}{W},
+//! $$
+//!
+//! with $W$ the total weight of the opening rows, and none when it is given \[3\].
 //!
 //! # Memory and order
 //!
@@ -50,14 +55,14 @@
 //! it does not fit. The recursion above is the same for every cluster and
 //! involves no other cluster, so the clusters are cut into blocks of
 //! [`BLOCK`] and each block runs the whole recursion on its own, holding only
-//! its `U`, `A` and `C`, which are `O(block * (3 states + transitions))`. A block adds
-//! the squares into a per-time partial of `O(times * (2 states +
-//! transitions))`, and the partials are added in block order. The influence
+//! its $U$, $A$ and $C$, which are $O(\text{block} \cdot (3 \cdot \text{states} + \text{transitions}))$. A block adds
+//! the squares into a per-time partial of $O(\text{times} \cdot (2 \cdot \text{states} +
+//! \text{transitions}))$, and the partials are added in block order. The influence
 //! values of chosen times are written out as they pass, and nothing else of the
 //! influence is kept. Peak memory is the data, the global tables of size
-//! `times * (states + transitions)` and `O(waves * block)` for the blocks in
+//! $\text{times} \cdot (\text{states} + \text{transitions})$ and $O(\text{waves} \cdot \text{block})$ for the blocks in
 //! flight, where a wave is as many blocks as there are threads. The
-//! time cost is `O(clusters * times * states)`, as for `survfit`, since every
+//! time cost is $O(\text{clusters} \cdot \text{times} \cdot \text{states})$, as for `survfit`, since every
 //! cluster's influence moves at every event time.
 //!
 //! The sum of squares within a block runs over its clusters in code order, and
@@ -445,8 +450,8 @@ impl States for AnyStates {
 
 impl Shared<'_> {
     /// The whole recursion for the clusters from `g0` on, one block. Returns
-    /// the sums of squares: per time `[U (states), C (transitions), A
-    /// (states)]`, then per horizon the states, then the initial `U`. The
+    /// the sums of squares: per time $[U\ (\text{states}), C\ (\text{transitions}), A\
+    /// (\text{states})]$, then per horizon the states, then the initial $U$. The
     /// influence values of the snapshots go to `out`, cluster by snapshot by
     /// state.
     fn block(&self, g0: usize, out: &mut [f64]) -> Vec<f64> {
@@ -463,10 +468,10 @@ impl Shared<'_> {
     /// [`Shared::block`] for `states` states and `transitions` transitions.
     ///
     /// Each event time makes two passes over the block's clusters. The first
-    /// adds `U` to its integral `A` and the square of `A` to its sum, then
-    /// forms `U (I + H)`. Between the passes the event rows add their own
-    /// terms to `C` and `U`. The second adds the risk-set terms of each
-    /// transition, in transition order, and the squares of `U` and `C` to
+    /// adds $U$ to its integral $A$ and the square of $A$ to its sum, then
+    /// forms $U (I + H)$. Between the passes the event rows add their own
+    /// terms to $C$ and $U$. The second adds the risk-set terms of each
+    /// transition, in transition order, and the squares of $U$ and $C$ to
     /// their sums. Each cluster's values see the same operations in the same
     /// order as in one pass per step, and each sum runs over the clusters in
     /// code order.

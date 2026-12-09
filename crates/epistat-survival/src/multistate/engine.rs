@@ -13,10 +13,10 @@ pub struct MultistateOptions {
     /// How far the summed leaving rate of a state may exceed 1 before the
     /// data is refused as malformed. It bounds a check, not a result. `None`,
     /// the default, derives it from the rounding of well-formed data: the
-    /// weight at risk and the weight moving are plain sums over at most `m`
-    /// rows, each within `m` units of rounding of its exact value, and the
+    /// weight at risk and the weight moving are plain sums over at most $m$
+    /// rows, each within $m$ units of rounding of its exact value, and the
     /// leaving rate adds one division per state, so it exceeds 1 by at most
-    /// `(2 m + S) ε` for `S` states. `m` is taken as the number of rows used.
+    /// $(2m + S)\varepsilon$ for $S$ states. $m$ is taken as the number of rows used.
     /// A given value must be finite and not negative.
     pub rate_tolerance: Option<f64>,
     /// The distribution over the states before the first time, `n_codes`

@@ -12,9 +12,9 @@
 //!
 //! # Algorithm
 //!
-//! States are ranks into a state space of `S` states, and a rank at or above
-//! `S` is outside the space. The data's states are the codes `1..=S`, so rank
-//! `r` is code `r + 1`, and a move to a state outside the space is censoring
+//! States are ranks into a state space of $S$ states, and a rank at or above
+//! $S$ is outside the space. The data's states are the codes `1..=S`, so rank
+//! $r$ is code $r + 1$, and a move to a state outside the space is censoring
 //! (status 0). A stay that starts outside the space is not at risk and carries
 //! no transition, so it is left out.
 //!
@@ -27,8 +27,8 @@
 //!   positive length that ends at that instant in the state the instant
 //!   starts in: that stay then ends in the state the instant leads to. An
 //!   instant that ends in censoring changes nothing, and one that no stay
-//!   leads into is left out. With stays `(0, 1]` from `a` to `b` and `[1, 1]`
-//!   from `b` to `c`, the data hold `(0, 1]` from `a` to `c`.
+//!   leads into is left out. With stays $(0, 1]$ from `a` to `b` and $[1, 1]$
+//!   from `b` to `c`, the data hold $(0, 1]$ from `a` to `c`.
 //! * **A return in another state after a gap** is a delayed entry in the new
 //!   state, not a transition. To the checked data it is a jump, so a row of
 //!   weight 0 is put in the gap, in the state the person left in and ending
