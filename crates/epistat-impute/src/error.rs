@@ -266,8 +266,9 @@ pub(crate) const ORIGIN: &str = "epistat-impute";
 
 impl Error {
     /// The column of the data the error is about, for the errors that name
-    /// one, so that a caller can report it by name with
-    /// [`Incomplete::name`](crate::Incomplete::name).
+    /// one: its position among the columns that take part, in the order of
+    /// [`Impute::get_columns`](crate::Impute::get_columns) or, when that is
+    /// unset, of the table, so that a caller can report it by name.
     ///
     /// ```
     /// use epistat_impute::Error;

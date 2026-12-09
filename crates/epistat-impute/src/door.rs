@@ -43,11 +43,12 @@ impl Impute {
     ///
     /// # Errors
     ///
-    /// [`Error::Input`] for a column that is missing or of a kind its
-    /// variable cannot be read from, an integer column without a declared
-    /// [`VariableKind`], and a binary column with a value other than 0 and
-    /// 1; [`Error::UnknownColumn`] for a method, predictor or visit that
-    /// names a column that does not take part; and the errors of
+    /// [`Error::Input`](crate::Error::Input) for a column that is missing or
+    /// of a kind its variable cannot be read from, an integer column without
+    /// a declared [`VariableKind`], and a binary column with a value other
+    /// than 0 and 1; [`Error::UnknownColumn`](crate::Error::UnknownColumn) for
+    /// a method, predictor or visit that names a column that does not take
+    /// part; and the errors of
     /// [`apply_data`](Self::apply_data).
     pub fn apply(&self, data: &Table<'_>) -> Result<Imputed> {
         let names: Vec<String> = match self.get_columns() {
@@ -90,8 +91,8 @@ impl Impute {
     ///
     /// # Errors
     ///
-    /// [`Error`]: no data set or iteration, a method list or predictor list
-    /// that does not fit the data, an incomplete column without a method or
+    /// [`Error`](crate::Error): no data set or iteration, a method list or
+    /// predictor list that does not fit the data, an incomplete column without a method or
     /// a complete one with a method, a column with no observed value, a
     /// method that does not apply to the column's type, a column with too
     /// few observed rows for its model, a categorical level that never
@@ -176,7 +177,8 @@ impl Imputed {
     ///
     /// # Errors
     ///
-    /// [`Error::Input`] when `set` is not below the number of data sets.
+    /// [`Error::Input`](crate::Error::Input) when `set` is not below the
+    /// number of data sets.
     pub fn table(&self, set: usize) -> Result<Table<'static>> {
         let columns = self.completed(set)?;
         let data = self.data();
