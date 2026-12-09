@@ -167,10 +167,12 @@ mod quantile;
 mod rmean;
 mod times;
 
+use core::fmt;
+
 use epistat_core::role::Weights;
 use epistat_core::{
-    CodeOrder, Coded, Curve, CurveRow, Horizon, InputError, Level, Measure, Missing, Table,
-    TimeUnit,
+    CodeOrder, Coded, Curve, CurveRow, Diagnostics, Estimator, FitError, Fitted, Glance, Horizon,
+    InputError, Level, Measure, Missing, Point, Table, TimeUnit,
 };
 
 use crate::bind::{self, Kept, Roles};
@@ -263,29 +265,36 @@ epistat_core::spec! {
     /// group)`: the outcome, the groups, weights, clusters and ids by column
     /// name, the estimators and the confidence limits.
     ///
-    /// [`fit`](Self::fit) reads the roles from a [`Table`] and gives one
-    /// [`Curve`] of survival with a series per group. The event column has
-    /// one event code; use [`AalenJohansen`](crate::aalen_johansen::AalenJohansen)
-    /// for competing events. [`fit_data`](Self::fit_data) is the engine path
-    /// on bound data, with every count and the cumulative hazard.
+    /// [`fit`](Self::fit) reads the roles from a [`Table`] and gives a
+    /// [`SurvfitFit`]: one [`Curve`] of survival with a series per group,
+    /// read at a time with [`at`](SurvfitFit::at), and each group's median
+    /// and quantiles. The event column has one event code, or several with
+    /// [`cause`](Self::cause) naming the event; use
+    /// [`AalenJohansen`](crate::aalen_johansen::AalenJohansen) for the
+    /// incidence of competing events. [`fit_data`](Self::fit_data) is the
+    /// engine path on bound data, with every count and the cumulative
+    /// hazard.
     ///
     /// ```
-    /// use epistat_core::{Horizon, Table};
-    /// use epistat_survival::{Surv, survfit::Survfit};
+    /// use epistat_core::Table;
+    /// use epistat_survival::{Surv, Survfit};
     ///
     /// let time = [2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0];
-    /// let status = [1, 0, 1, 1, 0, 1, 0, 1];
+    /// let status = [1, 0, 1, 2, 0, 1, 0, 1];
     /// let arm = ["a", "b", "a", "b", "a", "b", "a", "b"];
     /// let data = Table::builder()
     ///     .f64("time", &time)
     ///     .i32("status", &status)
     ///     .text("arm", &arm)
     ///     .build()?;
-    /// let curve = Survfit::new(Surv::right("time", "status"))
+    /// // survfit(Surv(time, status == 1) ~ arm): code 2 censored.
+    /// let km = Survfit::new(Surv::right("time", "status"))
+    ///     .cause(1)
     ///     .groups("arm")
     ///     .fit(&data)?;
-    /// let at_five = curve.at(Horizon::new(5.0)?)?;
-    /// assert_eq!(at_five.len(), 2);
+    /// assert_eq!(km.at(5.0)?.len(), 2);
+    /// let medians = km.median()?;
+    /// assert_eq!(medians[0].0, "a");
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[derive(Clone, Debug, PartialEq)]
@@ -355,10 +364,20 @@ impl Survfit {
     ///
     /// # Errors
     ///
-    /// [`Error::Input`] for a role that is not set, a column that is
-    /// missing, of the wrong kind or null, and the errors of
-    /// [`fit_data`](Self::fit_data).
-    pub fn fit(&self, data: &Table<'_>) -> Result<Curve> {
+    /// [`FitError::Failed`] with [`Error::Input`] for a role that is not
+    /// set, a column that is missing, of the wrong kind or null, a cause
+    /// that is not a code of the event column, a status with several codes
+    /// and no cause, and the errors of [`fit_data`](Self::fit_data). A
+    /// curve is never refused.
+    pub fn fit(
+        &self,
+        data: &Table<'_>,
+    ) -> core::result::Result<SurvfitFit, FitError<SurvfitFit, Error>> {
+        Ok(self.fit_counted(data, None)?)
+    }
+
+    /// [`fit`](Self::fit) with row `i` counted `counts[i]` times when given.
+    fn fit_counted(&self, data: &Table<'_>, counts: Option<&[u32]>) -> Result<SurvfitFit> {
         let roles = Roles {
             surv: Some(self.get_surv()),
             cause: self.get_cause().copied(),
@@ -370,11 +389,24 @@ impl Survfit {
             order: *self.get_code_order(),
             ..Roles::default()
         };
-        let kept = Kept::rows(data, &roles.columns(), *self.get_missing(), None)?;
-        let bound = bind::bind(&roles, kept.table(data), None)?;
+        let kept = Kept::rows(data, &roles.columns(), *self.get_missing(), counts)?;
+        let bound = bind::bind(&roles, kept.table(data), kept.counts(counts))?;
         let curves = by_strata(&bound.data()?, self)?;
         let strata = bound.strata();
-        curves.curve(|group| group_label(strata, group), bound.unit())
+        let labels = curves
+            .groups
+            .iter()
+            .map(|group| group_label(strata, group.group))
+            .collect();
+        let curve = curves.curve(|group| group_label(strata, group), bound.unit())?;
+        let mut diagnostics = Diagnostics::default();
+        kept.record(&mut diagnostics);
+        Ok(SurvfitFit {
+            curve,
+            curves,
+            labels,
+            diagnostics,
+        })
     }
 
     /// The curves of `data`, one per group, with every count, the
@@ -447,6 +479,197 @@ impl SurvfitCurves {
             }
         }
         Ok(curve.build()?)
+    }
+}
+
+/// The curves of a [`Survfit`] fitted to a table, as R's `survfit` object:
+/// one [`Curve`] of survival with a series per group, and each group's
+/// counts, quantiles and restricted mean.
+///
+/// It prints as `print.survfit` does: per group the rows, the events and
+/// the median with its interval.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SurvfitFit {
+    curve: Curve,
+    curves: SurvfitCurves,
+    labels: Vec<String>,
+    diagnostics: Diagnostics,
+}
+
+impl SurvfitFit {
+    /// The curves as one [`Curve`], a series per group.
+    #[must_use]
+    pub const fn curve(&self) -> &Curve {
+        &self.curve
+    }
+
+    /// The curves as one [`Curve`], taken out of the fit.
+    #[must_use]
+    pub fn into_curve(self) -> Curve {
+        self.curve
+    }
+
+    /// Every group's curve read at `horizon`, the value in force at that
+    /// time, as `summary(fit, times = )`.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Curve`] for a time outside a group's follow-up, or in a
+    /// named unit when the outcome stated none.
+    pub fn at(&self, horizon: impl Into<Horizon>) -> Result<Vec<Point<'_>>> {
+        Ok(self.curve.at(horizon.into())?)
+    }
+
+    /// The group labels and their curves with every count, in the order of
+    /// the curve's series.
+    pub fn groups(&self) -> impl ExactSizeIterator<Item = (&str, &GroupCurve)> + '_ {
+        self.labels
+            .iter()
+            .map(String::as_str)
+            .zip(&self.curves.groups)
+    }
+
+    /// The curve of the group labelled `label`, `"all"` without groups.
+    #[must_use]
+    pub fn group(&self, label: &str) -> Option<&GroupCurve> {
+        self.groups()
+            .find(|&(name, _)| name == label)
+            .map(|(_, curve)| curve)
+    }
+
+    /// Each group's median survival time with the limits of its interval,
+    /// as `print.survfit` and `quantile(fit, 0.5)`, by group label.
+    ///
+    /// # Errors
+    ///
+    /// Never, in practice; the signature follows
+    /// [`GroupCurve::quantiles`].
+    pub fn median(&self) -> Result<Vec<(&str, Quantile)>> {
+        self.groups()
+            .map(|(label, curve)| Ok((label, curve.median()?)))
+            .collect()
+    }
+
+    /// Each group's quantiles at the probabilities `probs`, as
+    /// `quantile(fit, probs)`, by group label.
+    ///
+    /// # Errors
+    ///
+    /// An input error when a probability is outside `[0, 1]` or NaN.
+    pub fn quantiles(&self, probs: &[f64]) -> Result<Vec<(&str, Vec<Quantile>)>> {
+        self.groups()
+            .map(|(label, curve)| Ok((label, curve.quantiles(probs)?)))
+            .collect()
+    }
+
+    /// Each group's restricted mean survival time up to `horizon`, as
+    /// `print(fit, rmean = )`, by group label.
+    ///
+    /// # Errors
+    ///
+    /// An input error when the horizon is not a finite time, lies before a
+    /// curve's origin, or is in a named unit other than the outcome's.
+    pub fn rmean(&self, horizon: impl Into<Horizon>) -> Result<Vec<(&str, RestrictedMean)>> {
+        let time = crate::check::horizon_time(horizon.into(), self.curve.unit())?;
+        self.groups()
+            .map(|(label, curve)| Ok((label, restricted_mean(curve, time)?)))
+            .collect()
+    }
+
+    /// The variance the standard errors come from.
+    #[must_use]
+    pub const fn variance(&self) -> SurvfitVariance {
+        self.curves.variance
+    }
+
+    /// The curves of the engine, with every count and the cumulative hazard
+    /// of each group.
+    #[must_use]
+    pub const fn curves(&self) -> &SurvfitCurves {
+        &self.curves
+    }
+}
+
+impl fmt::Display for SurvfitFit {
+    /// The estimator and level, then per group the rows, the events, and
+    /// the median with its interval, `NA` where the curve does not reach
+    /// one half.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}", self.curve.measure())?;
+        write!(f, " ({}), {} intervals", self.curves.variance_name(), self.curves.level)?;
+        if let Some(unit) = self.curve.unit() {
+            write!(f, ", time in {unit}")?;
+        }
+        let time = |t: Option<f64>| t.map_or_else(|| "NA".to_owned(), |t| t.to_string());
+        for (label, curve) in self.groups() {
+            let events: u64 = curve.count_event.iter().map(|&n| u64::from(n)).sum();
+            write!(f, "\n{label}: n {}, events {events}", curve.n)?;
+            if let Ok(median) = curve.median() {
+                write!(
+                    f,
+                    ", median {} ({} to {})",
+                    time(median.time),
+                    time(median.lower),
+                    time(median.upper)
+                )?;
+            }
+        }
+        if !self.diagnostics.is_clean() {
+            write!(f, "\n{}", self.diagnostics)?;
+        }
+        Ok(())
+    }
+}
+
+impl Fitted for SurvfitFit {
+    type Error = Error;
+
+    fn diagnostics(&self) -> &Diagnostics {
+        &self.diagnostics
+    }
+
+    fn glance(&self) -> Glance {
+        let mut glance = Glance::new(self.curves.n_rows, self.curves.n_used);
+        glance.n_events = Some(
+            self.curves
+                .groups
+                .iter()
+                .flat_map(|group| &group.count_event)
+                .map(|&n| n as usize)
+                .sum(),
+        );
+        glance
+    }
+
+    fn to_table(&self) -> Table<'static> {
+        self.curve.to_table()
+    }
+}
+
+impl Estimator for Survfit {
+    type Fit = SurvfitFit;
+    type Error = Error;
+
+    fn fit(&self, data: &Table<'_>) -> core::result::Result<SurvfitFit, FitError<SurvfitFit, Error>> {
+        Ok(self.fit_counted(data, None)?)
+    }
+
+    fn fit_resampled(
+        &self,
+        data: &Table<'_>,
+        counts: &[u32],
+    ) -> core::result::Result<SurvfitFit, FitError<SurvfitFit, Error>> {
+        Ok(self.fit_counted(data, Some(counts))?)
+    }
+}
+
+impl SurvfitCurves {
+    /// The name of the variance, for the printed form.
+    const fn variance_name(&self) -> &'static str {
+        match self.variance {
+            SurvfitVariance::Greenwood => "Greenwood variance",
+            SurvfitVariance::InfinitesimalJackknife => "infinitesimal jackknife variance",
+        }
     }
 }
 
@@ -612,8 +835,8 @@ impl GroupCurve {
     ///
     /// An input error when the horizon is before the origin of the curve,
     /// or is given in a unit, which a curve of the engine does not record.
-    pub fn rmean(&self, horizon: Horizon) -> Result<RestrictedMean> {
-        rmean::restricted_mean(self, crate::check::horizon_time(horizon, None)?)
+    pub fn rmean(&self, horizon: impl Into<Horizon>) -> Result<RestrictedMean> {
+        rmean::restricted_mean(self, crate::check::horizon_time(horizon.into(), None)?)
     }
 }
 

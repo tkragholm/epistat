@@ -148,8 +148,11 @@ use std::borrow::Cow;
 use std::collections::HashMap;
 
 use epistat_core::role::Weights;
+use core::fmt;
+
 use epistat_core::{
-    Bootstrap, CaseWeights, CodeOrder, Curve, CurveRow, Level, Measure, Missing, Seed, Table,
+    Bootstrap, CaseWeights, CodeOrder, Curve, CurveRow, Diagnostics, Estimator, FitError, Fitted,
+    Glance, Horizon, Level, Measure, Missing, Point, Seed, Table,
 };
 use epistat_inference::Influence;
 use epistat_rng::{dirichlet_weights, replicate_seed};
@@ -438,6 +441,102 @@ fn risk_with_entry(
     (risk, people)
 }
 
+/// The cumulative incidence curves of an [`AalenJohansen`] fitted to a
+/// table: one [`Curve`] with a series per group and cause.
+#[derive(Clone, Debug, PartialEq)]
+pub struct AalenJohansenFit {
+    curve: Curve,
+    n_rows: usize,
+    n_used: usize,
+    n_events: usize,
+    diagnostics: Diagnostics,
+}
+
+impl AalenJohansenFit {
+    /// The curves as one [`Curve`], a series per group and cause.
+    #[must_use]
+    pub const fn curve(&self) -> &Curve {
+        &self.curve
+    }
+
+    /// The curves as one [`Curve`], taken out of the fit.
+    #[must_use]
+    pub fn into_curve(self) -> Curve {
+        self.curve
+    }
+
+    /// Every group's incidence of every cause read at `horizon`, the value
+    /// in force at that time.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Curve`] for a time outside a group's follow-up, or in a
+    /// named unit when the outcome stated none.
+    pub fn at(&self, horizon: impl Into<Horizon>) -> Result<Vec<Point<'_>>> {
+        Ok(self.curve.at(horizon.into())?)
+    }
+
+    /// The labels of the causes, `"1"` to the largest code.
+    #[must_use]
+    pub fn states(&self) -> &[String] {
+        self.curve.states()
+    }
+
+    /// The labels of the groups, `"all"` without groups.
+    #[must_use]
+    pub fn groups(&self) -> &[String] {
+        self.curve.groups()
+    }
+}
+
+impl fmt::Display for AalenJohansenFit {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}", self.curve)?;
+        if !self.diagnostics.is_clean() {
+            write!(f, "\n{}", self.diagnostics)?;
+        }
+        Ok(())
+    }
+}
+
+impl Fitted for AalenJohansenFit {
+    type Error = Error;
+
+    fn diagnostics(&self) -> &Diagnostics {
+        &self.diagnostics
+    }
+
+    fn glance(&self) -> Glance {
+        let mut glance = Glance::new(self.n_rows, self.n_used);
+        glance.n_events = Some(self.n_events);
+        glance
+    }
+
+    fn to_table(&self) -> Table<'static> {
+        self.curve.to_table()
+    }
+}
+
+impl Estimator for AalenJohansen {
+    type Fit = AalenJohansenFit;
+    type Error = Error;
+
+    fn fit(
+        &self,
+        data: &Table<'_>,
+    ) -> core::result::Result<AalenJohansenFit, FitError<AalenJohansenFit, Error>> {
+        Ok(self.fit_counted(data, None)?)
+    }
+
+    fn fit_resampled(
+        &self,
+        data: &Table<'_>,
+        counts: &[u32],
+    ) -> core::result::Result<AalenJohansenFit, FitError<AalenJohansenFit, Error>> {
+        Ok(self.fit_counted(data, Some(counts))?)
+    }
+}
+
 epistat_core::spec! {
     /// Cumulative incidence curves of competing events by Aalen-Johansen,
     /// R's `survfit(Surv(time, cause) ~ group)` with a factor status: the
@@ -447,13 +546,14 @@ epistat_core::spec! {
     /// The event column holds 0 for censoring and a code from 1 for each
     /// cause; every cause from 1 to the largest code has a series, observed
     /// or not, as `survfit` reports every level of a factor status. An entry
-    /// time is delayed entry. [`fit`](Self::fit) gives one [`Curve`] of
-    /// cumulative incidence with a series per group and cause;
-    /// [`fit_data`](Self::fit_data) is the engine path on bound data.
+    /// time is delayed entry. [`fit`](Self::fit) gives an
+    /// [`AalenJohansenFit`], one [`Curve`] of cumulative incidence with a
+    /// series per group and cause; [`fit_data`](Self::fit_data) is the
+    /// engine path on bound data.
     ///
     /// ```
-    /// use epistat_core::{Horizon, Table};
-    /// use epistat_survival::{Surv, aalen_johansen::AalenJohansen};
+    /// use epistat_core::Table;
+    /// use epistat_survival::{AalenJohansen, Surv};
     ///
     /// let time = [2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0];
     /// let status = [1, 2, 0, 1, 2, 1, 0, 1];
@@ -461,9 +561,8 @@ epistat_core::spec! {
     ///     .f64("time", &time)
     ///     .i32("status", &status)
     ///     .build()?;
-    /// let curve = AalenJohansen::new(Surv::right("time", "status"))
-    ///     .fit(&data)?;
-    /// let at_five = curve.at(Horizon::new(5.0)?)?;
+    /// let incidence = AalenJohansen::new(Surv::right("time", "status")).fit(&data)?;
+    /// let at_five = incidence.at(5.0)?;
     /// assert_eq!(at_five.len(), 2);
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
@@ -525,10 +624,19 @@ impl AalenJohansen {
     ///
     /// # Errors
     ///
-    /// [`Error::Input`] for a role that is not set, a column that is
-    /// missing, of the wrong kind or null, and the errors of
-    /// [`fit_data`](Self::fit_data) and of [`variance`].
-    pub fn fit(&self, data: &Table<'_>) -> Result<Curve> {
+    /// [`FitError::Failed`] with [`Error::Input`] for a role that is not
+    /// set, a column that is missing, of the wrong kind or null, and the
+    /// errors of [`fit_data`](Self::fit_data) and of [`variance`]. A curve
+    /// is never refused.
+    pub fn fit(
+        &self,
+        data: &Table<'_>,
+    ) -> core::result::Result<AalenJohansenFit, FitError<AalenJohansenFit, Error>> {
+        Ok(self.fit_counted(data, None)?)
+    }
+
+    /// [`fit`](Self::fit) with row `i` counted `counts[i]` times when given.
+    fn fit_counted(&self, data: &Table<'_>, counts: Option<&[u32]>) -> Result<AalenJohansenFit> {
         let roles = Roles {
             surv: Some(self.get_surv()),
             weights: self.get_weights(),
@@ -539,8 +647,8 @@ impl AalenJohansen {
             order: *self.get_code_order(),
             ..Roles::default()
         };
-        let kept = Kept::rows(data, &roles.columns(), *self.get_missing(), None)?;
-        let bound = bind::bind(&roles, kept.table(data), None)?;
+        let kept = Kept::rows(data, &roles.columns(), *self.get_missing(), counts)?;
+        let bound = bind::bind(&roles, kept.table(data), kept.counts(counts))?;
         let surv = bound.data()?;
         let options = self.options();
         let curves = by_strata(&surv, &options)?;
@@ -606,7 +714,18 @@ impl AalenJohansen {
             }
             first = last + 1;
         }
-        Ok(curve.build()?)
+        let mut diagnostics = Diagnostics::default();
+        kept.record(&mut diagnostics);
+        Ok(AalenJohansenFit {
+            curve: curve.build()?,
+            n_rows: surv.n_rows(),
+            n_used: surv.n_used(),
+            n_events: surv
+                .used_rows()
+                .filter(|&row| surv.followup().status()[row as usize] != 0)
+                .count(),
+            diagnostics,
+        })
     }
 
     /// The weighted Aalen-Johansen estimate of `data` for every group, as
