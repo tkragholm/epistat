@@ -23,7 +23,7 @@ use epistat_inference::{Influence, InfluenceScale, Keys};
 use epistat_linalg::design::independent_columns;
 use epistat_linalg::{Attempt, Mat, MatMut, MatRef, inverse, weighted_gram, weighted_xtz};
 
-use epistat_core::check;
+use epistat_core::{Level, check};
 
 use crate::aipw::canonical;
 use crate::balance::{WeightVariance, WeightedRegression};
@@ -338,7 +338,7 @@ pub(crate) fn row_influence(values: Vec<f64>, n: usize, clustered: bool) -> Resu
 
 /// The weighted least squares regression of `outcome` on `design` with the
 /// weights `s w` and the covariance of its influence functions, clustered
-/// when clusters are given.
+/// when clusters are given, its intervals at `level`.
 pub(crate) fn weighted_regression(
     sample_weight: &[f64],
     weights: &[f64],
@@ -347,6 +347,7 @@ pub(crate) fn weighted_regression(
     design: MatRef<'_, f64>,
     cluster: Option<&[u32]>,
     variance: WeightVariance,
+    level: Level,
 ) -> Result<WeightedRegression> {
     let n = weights.len();
     let clusters = clusters(cluster, n)?;
@@ -358,6 +359,7 @@ pub(crate) fn weighted_regression(
         covariance,
         influence,
         variance,
+        level,
     })
 }
 
@@ -379,6 +381,7 @@ pub(crate) fn weighted_glm(
     family: Family,
     cluster: Option<&[u32]>,
     variance: WeightVariance,
+    level: Level,
 ) -> Result<WeightedRegression> {
     let n = weights.len();
     check_len("outcome", outcome.len(), n)?;
@@ -404,6 +407,7 @@ pub(crate) fn weighted_glm(
         covariance,
         influence,
         variance,
+        level,
     })
 }
 

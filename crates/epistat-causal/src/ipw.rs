@@ -480,6 +480,7 @@ impl IpwFit {
             family,
             cluster,
             variance,
+            Tidy::level(self),
         )
     }
 }

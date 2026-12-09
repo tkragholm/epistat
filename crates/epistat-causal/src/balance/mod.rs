@@ -153,6 +153,7 @@ pub struct BalanceWeights {
     treated: GroupSummary,
     iterations: usize,
     nuisance: Nuisance,
+    level: Level,
 }
 
 /// A weighted linear regression and its variance.
@@ -170,6 +171,8 @@ pub struct WeightedRegression {
     pub influence: Influence,
     /// Which variance it is.
     pub variance: WeightVariance,
+    /// The level of the intervals.
+    pub(crate) level: Level,
 }
 
 impl WeightedRegression {
@@ -216,7 +219,7 @@ impl Tidy for WeightedRegression {
     }
 
     fn level(&self) -> Level {
-        Level::P95
+        self.level
     }
 }
 
@@ -364,7 +367,15 @@ impl BalanceWeights {
             treated,
             iterations,
             nuisance,
+            level: Level::P95,
         }
+    }
+
+    /// The weights with the level of the intervals of the estimates that use
+    /// them.
+    pub(crate) const fn with_level(mut self, level: Level) -> Self {
+        self.level = level;
+        self
     }
 
     /// The population the weights refer to.
@@ -465,6 +476,7 @@ impl BalanceWeights {
             design,
             cluster,
             variance,
+            self.level,
         )
     }
 

@@ -107,7 +107,7 @@
 mod balance;
 mod outcome;
 
-use epistat_core::{CaseWeights, Panel};
+use epistat_core::{CaseWeights, Level, Panel};
 use epistat_glm::{Family, Link};
 use epistat_linalg::{Mat, MatRef};
 use epistat_stats::weighted::{
@@ -280,6 +280,7 @@ pub struct PeriodWeights {
     weights: Vec<f64>,
     untruncated: Option<Vec<f64>>,
     truncation: Option<Truncation>,
+    pub(crate) level: Level,
 }
 
 impl PeriodWeights {
@@ -739,5 +740,6 @@ pub fn period_weights(input: &PeriodInput<'_>, opts: &PeriodOptions) -> Result<P
         weights,
         untruncated,
         truncation,
+        level: Level::P95,
     })
 }

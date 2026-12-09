@@ -93,7 +93,7 @@
 //! 5. Greifer N. WeightIt: weighting for covariate balance in observational
 //!    studies. R package, version 2.1.0.
 
-use epistat_core::{CaseWeights, Estimand};
+use epistat_core::{CaseWeights, Estimand, Level};
 use epistat_glm::engine::MultinomData;
 use epistat_glm::{Family, Glm, Link, Multinom};
 use epistat_linalg::{Mat, MatRef};
@@ -191,6 +191,7 @@ pub struct GpsWeights {
     coefficients: Vec<f64>,
     sigma: Option<f64>,
     nuisance: GpsNuisance,
+    pub(crate) level: Level,
 }
 
 impl GpsWeights {
@@ -253,6 +254,7 @@ impl GpsWeights {
                 design,
                 cluster,
                 variance,
+                self.level,
             )
         })
     }
@@ -283,6 +285,7 @@ impl GpsWeights {
                 family,
                 cluster,
                 variance,
+                self.level,
             )
         })
     }
@@ -498,6 +501,7 @@ fn levels(a: &[usize], x: MatRef<'_, f64>, s: Vec<f64>, opts: &GpsOptions) -> Re
         groups,
         coefficients: fit.coefficients,
         sigma: None,
+        level: Level::P95,
         nuisance: GpsNuisance::Levels(LevelsNuisance {
             x: x.to_owned(),
             probabilities: fit.probabilities,
@@ -697,6 +701,7 @@ fn continuous(a: &[f64], x: MatRef<'_, f64>, s: Vec<f64>) -> Result<GpsWeights> 
         groups,
         coefficients: beta,
         sigma: Some(sigma2.sqrt()),
+        level: Level::P95,
         nuisance: GpsNuisance::Matrices(Nuisance { influence, dlog }),
     })
 }

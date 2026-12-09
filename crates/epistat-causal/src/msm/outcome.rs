@@ -109,6 +109,7 @@ impl PeriodWeights {
         family: Family,
         variance: WeightVariance,
     ) -> Result<WeightedRegression> {
+        let level = self.level;
         let n_rows = self.len();
         let all: Vec<usize>;
         let rows = if let Some(rows) = input.rows {
@@ -175,6 +176,7 @@ impl PeriodWeights {
             covariance,
             influence,
             variance,
+            level,
         })
     }
 

@@ -60,7 +60,7 @@
 //! 4. Newey WK, McFadden D. Large sample estimation and hypothesis testing. In:
 //!    Handbook of Econometrics, vol. 4. 1994. p. 2111-245.
 
-use epistat_core::{CaseWeights, InputError};
+use epistat_core::{CaseWeights, InputError, Level};
 use epistat_glm::Family;
 use epistat_glm::response::{POSITIVITY, ResponseModel};
 use epistat_linalg::MatRef;
@@ -88,6 +88,9 @@ pub struct ResponseOptions {
     /// Whether the weights are multiplied by the weighted proportion of
     /// complete persons.
     pub stabilise: bool,
+    /// The level of the intervals of the outcome models fitted with the
+    /// weights, by default 95%.
+    pub level: Level,
 }
 
 /// The weights of [`response_weights`] and what the variance of the
@@ -97,6 +100,7 @@ pub struct ResponseOptions {
 pub struct ResponseWeights {
     model: ResponseModel,
     complete: GroupSummary,
+    level: Level,
 }
 
 impl ResponseWeights {
@@ -165,6 +169,7 @@ impl ResponseWeights {
             design,
             cluster,
             variance,
+            self.level,
         )
     }
 
@@ -194,6 +199,7 @@ impl ResponseWeights {
             family,
             cluster,
             variance,
+            self.level,
         )
     }
 }
@@ -271,5 +277,6 @@ pub fn response_weights(
     Ok(ResponseWeights {
         model: fitted,
         complete,
+        level: opts.level,
     })
 }
