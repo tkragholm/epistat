@@ -42,7 +42,7 @@ pub enum NetMethod {
     /// consistent for the net survival.
     PoharPerme,
     /// The relative survival of Ederer I: the observed survival
-    /// `exp(-Lambda_O)` divided by the expected survival of Ederer I, the
+    /// $\exp(-\Lambda_O)$ divided by the expected survival of Ederer I, the
     /// mean expected survival of every person followed to the time
     /// ([`super::ExpectedMethod::EdererI`]). The expected part ignores
     /// censoring, so it suits a cohort followed to a common end.
@@ -60,12 +60,12 @@ pub enum NetMethod {
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 #[non_exhaustive]
 pub enum NetTransform {
-    /// Normal limits for `ln Lambda`, where `Lambda` is the cumulative excess
+    /// Normal limits for $\log \Lambda$, where $\Lambda$ is the cumulative excess
     /// hazard.
     LogLog,
     /// Normal limits for the net survival itself.
     Plain,
-    /// Normal limits for `ln R`, the log net survival.
+    /// Normal limits for $\log R$, the log net survival.
     Log,
 }
 
@@ -77,7 +77,7 @@ pub enum NetTransform {
 pub enum Grid {
     /// The continuous estimator, evaluated exactly at every distinct exit and
     /// entry time. Its cost is the number of persons at risk summed over the
-    /// time points, and it is refused above 3e8.
+    /// time points, and it is refused above $3 \times 10^8$.
     EventTimes,
     /// Intervals of this width from time 0, in the units of the follow-up
     /// time. The estimate has person-time denominators and approximates the
@@ -141,7 +141,7 @@ impl NetSurvival {
         &self.variance
     }
 
-    /// The net survival `exp(-Lambda)`.
+    /// The net survival $\exp(-\Lambda)$.
     #[must_use]
     pub fn survival(&self) -> &[f64] {
         &self.survival
@@ -420,9 +420,9 @@ fn exact(
 }
 
 /// The relative survival of Ederer I or Hakulinen: the cumulative observed
-/// hazard `Lambda_O` with its variance `sum d / n^2`, at every distinct exit
+/// hazard $\Lambda_O$ with its variance $\sum d / n^2$, at every distinct exit
 /// time or at the end of every interval, less the cumulative expected hazard
-/// `-ln S_e` of the method at the same times.
+/// $-\log S_e$ of the method at the same times.
 fn relative(
     rows: &[usize],
     start: Option<&[f64]>,

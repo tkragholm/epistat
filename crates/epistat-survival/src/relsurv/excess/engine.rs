@@ -8,7 +8,7 @@ use super::*;
 #[derive(Clone, Debug, PartialEq)]
 pub struct ExcessOptions {
     /// The cut points of the follow-up intervals, finite and strictly
-    /// increasing from 0, at least two. Interval `k` is `(cuts[k], cuts[k + 1]]`
+    /// increasing from 0, at least two. Interval `k` is $(c_k, c_{k+1}]$ for the cut points $c$
     /// and follow-up beyond the last cut is not used.
     pub cuts: Vec<f64>,
     /// Whether the records are summed into cells of the same interval and
@@ -16,10 +16,11 @@ pub struct ExcessOptions {
     /// data. Without it each record, a stretch of follow-up in one interval and
     /// one cell of the rate table, is a cell of its own, as `popEpi::relpois`
     /// fits split data. The two likelihoods differ, since
-    /// `ln(sum d* + sum y e^eta)` is not a sum over the records.
+    /// $\log\bigl(\sum d^{\ast} + \sum y e^{\eta}\bigr)$ is not a sum over the records.
     pub aggregate: bool,
     /// Convergence is declared when the decrement
-    /// `score' I^-1 score` is at most `tolerance (1 + |log likelihood|)`.
+    /// $U^\top J^{-1} U$ is at most `tolerance` times $1 + \lvert \ell \rvert$, with $U$ the score,
+    /// $J$ the information of the step and $\ell$ the log likelihood.
     pub tolerance: f64,
     /// The most iterations.
     pub max_iterations: usize,
@@ -34,13 +35,17 @@ pub struct ExcessOptions {
 /// by Newton's method.
 ///
 /// Each row of `data` is cut at the cut points of `opts` and at the cuts of
-/// the rate table, and a record has person-time `y`, an event indicator `d`
-/// and the expected events `d* = y lambda*` of its reference hazard. The
+/// the rate table, and a record has person-time $y$, an event indicator $d$
+/// and the expected events $d^{\ast} = y \lambda^{\ast}$ of its reference hazard. The
 /// events of a cell are Poisson with mean
-/// `mu = d* + y exp(eta)` with `eta = alpha_k + x'beta`, the log excess hazard
-/// of the interval plus the covariates. `x` is the design, one row for each
+/// $\mu = d^{\ast} + y \exp(\eta)$ with $\eta = \alpha_k + x^\top \beta$, the log excess hazard
+/// of the interval plus the covariates. $x$ is the design, one row for each
 /// row of `data` and one column for each covariate, with no intercept, since
-/// each interval has its own.
+/// each interval has its own. The estimand is the log excess hazard $\alpha_k$ of
+/// each interval and the log ratios $\beta$ of the covariates, with the
+/// inverse of the Fisher information at the estimate as the covariance
+/// (Esteve et al. 1990 and Dickman et al. 2004, references \[6\] and \[2\] of
+/// [`crate::relsurv`]).
 ///
 /// # Errors
 ///

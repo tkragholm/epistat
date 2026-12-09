@@ -79,14 +79,14 @@ impl ExcessFit {
     /// Whether the estimate of the parameter is at the boundary of an excess
     /// hazard of 0, where the log likelihood increases towards its supremum
     /// as the log excess hazard goes to minus infinity. The log likelihood is
-    /// concave in the excess hazard `exp(alpha_k)` of an interval, so its
+    /// concave in the excess hazard $\exp(\alpha_k)$ of an interval, so its
     /// maximum over excess hazards of at least 0 is at 0 exactly when its
-    /// derivative there, `sum y exp(x'beta) (d / d* - 1)` over the records of
+    /// derivative there, $\sum y \exp(x^\top \beta) (d / d^{\ast} - 1)$ over the records of
     /// the interval with the other parameters at their estimates, is not
     /// positive. That holds for an interval without events, and for one whose
     /// deaths are few for its expected deaths. The fit fixes an interval at
     /// the boundary when it converges with that derivative not positive, or
-    /// earlier when its fitted excess events fall below `1e-10` of its
+    /// earlier when its fitted excess events fall below $10^{-10}$ of its
     /// events, and fits the other parameters with these at 0 excess hazard.
     #[must_use]
     pub fn at_bound(&self) -> &[bool] {
@@ -101,7 +101,7 @@ impl ExcessFit {
         self.covariance.as_ref()
     }
 
-    /// The log likelihood `sum d ln(mu) - mu` over the cells, without the
+    /// The log likelihood $\sum (d \log \mu - \mu)$ over the cells, without the
     /// constant of the Poisson mass function.
     #[must_use]
     pub const fn log_likelihood(&self) -> f64 {
@@ -178,8 +178,8 @@ struct Pass {
     /// The fitted excess events of each interval parameter.
     excess: Vec<f64>,
     /// For each interval parameter, the derivative of the log likelihood in
-    /// the excess hazard `exp(alpha_k)` at an excess hazard of 0, the
-    /// covariates at their current values: `sum y exp(x'beta) (d / d* - 1)`
+    /// the excess hazard $\exp(\alpha_k)$ at an excess hazard of 0, the
+    /// covariates at their current values: $\sum y \exp(x^\top \beta) (d / d^{\ast} - 1)$
     /// over the records of the interval, plus infinity for a record with an
     /// event and no expected events. Only a pass with derivatives forms it.
     slope: Vec<f64>,
