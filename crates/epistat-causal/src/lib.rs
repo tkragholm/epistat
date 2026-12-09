@@ -32,9 +32,10 @@
 //!   a competing event) or the mean at the end of follow-up, with Monte Carlo
 //!   errors and a bootstrap over persons. It also gives natural direct and
 //!   indirect effects, the mediator simulated under one strategy while the
-//!   outcome sees another ([`engine::gformula_mediation`]). The
-//!   person-period table is read by column names through
-//!   [`PersonPeriods`](gformula::PersonPeriods)(gformula::GFormulaData).
+//!   outcome sees another ([`engine::gformula_mediation`]). [`GFormula`]
+//!   reads the person-period table from a [`Table`](epistat_core::Table) by
+//!   column names; [`engine::gformula`] takes it as slices,
+//!   [`engine::PersonPeriods`], with closures for restrictions and rules.
 //! - [`gps`]: weights from the generalised propensity score of a treatment with
 //!   several levels (a multinomial logistic model) or of a continuous treatment
 //!   (a normal linear model, stabilised by the marginal density), for the ATE
@@ -166,7 +167,7 @@
 //! | `survey::svyglm(y ~ a, design)` with the weights as known | [`WeightVariance::Fixed`](balancing::WeightVariance::Fixed) in the [`OutcomeOptions`](balancing::OutcomeOptions) |
 //! | `WeightIt::weightit(a ~ x, method = "ebal")`, `ebal::ebalance` | [`EntropyBalance`] |
 //! | `CBPS::CBPS(a ~ x, method = "exact")` or `"over"` | [`Cbps`] with [`Identification`](balancing::Identification) |
-//! | `gfoRmula::gformula(obs_data, outcome_type = "survival", ...)` | [`GFormula`](gformula::GFormula) on [`PersonPeriods`](gformula::PersonPeriods) |
+//! | `gfoRmula::gformula(obs_data, outcome_type = "survival", ...)` | [`GFormula`](gformula::GFormula) on a person-period table |
 //! | `WeightIt::weightit(a ~ x, method = "glm")` with a factor or numeric `a`, then `glm_weightit(y ~ a)` | [`Gps`], then [`GpsOutcome`]; [`GpsWeights::weighted_regression`](gps::GpsWeights::weighted_regression) or [`weighted_glm`](gps::GpsWeights::weighted_glm) on a design given as a matrix |
 //! | `AER::ivreg(y ~ a + x \| z + x)`, `summary(fit, diagnostics = TRUE)`, `sandwich::vcovCL` | [`TwoSls`] |
 //! | `ivreg(y ~ a \| z)` with a binary `z` | [`WaldIv`], with the Fieller set |

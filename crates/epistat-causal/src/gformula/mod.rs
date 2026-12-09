@@ -1,11 +1,11 @@
 //! The parametric g-formula for time-varying treatments and confounders on
 //! person-period data.
 //!
-//! [`GFormula`] simulates each strategy and gives its risks or means.
-//! [`PersonPeriods`] reads its person-period table from a
-//! [`Table`] by the names of the columns and gives the
-//! positions of the variables the models' terms and the strategies' rules
-//! take.
+//! [`GFormula`] reads a person-period table from a [`Table`] by the names
+//! of its columns, simulates each strategy and gives its risks or means.
+//! [`engine::gformula`](crate::engine::gformula) takes the table as slices,
+//! [`engine::PersonPeriods`](crate::engine::PersonPeriods), with the
+//! variables by position and closures for restrictions and rules.
 //! [`engine::gformula_mediation`](crate::engine::gformula_mediation) simulates the mediators under one strategy and the
 //! outcome under another for natural direct and indirect effects; its own
 //! documentation describes them.
