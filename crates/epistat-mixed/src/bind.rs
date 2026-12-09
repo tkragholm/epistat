@@ -7,7 +7,7 @@ use core::fmt;
 use epistat_core::role::{Role, WeightColumn, Weights};
 use epistat_core::{
     Acceptances, CaseWeights, Coded, CodeOrder, Coefficients, Col, Column, Diagnostics, FitPolicy,
-    InputError, Labels, Missing, Table, Tidy, TidyRow,
+    InputError, Labels, Missing, Table, Tidy,
 };
 use epistat_linalg::design::{Coding, Design, Intercept, Terms};
 
@@ -166,31 +166,6 @@ pub(crate) fn with_dropped(diagnostics: Diagnostics, dropped: usize) -> Diagnost
     diagnostics
         .with_rows_dropped(dropped)
         .with_accepted(accepted)
-}
-
-/// The coefficient table as one long, owned table: one row per term, with
-/// the columns `term`, `estimate`, `se`, `statistic`, `p_value`, `lower` and
-/// `upper`. An undefined number is a null; a fit without a table gives a
-/// table without rows.
-pub(crate) fn long_table<T: Tidy>(fit: &T) -> Table<'static> {
-    let rows = fit.tidy().map_or_else(|_| Vec::new(), |table| table.rows());
-    let column = |f: fn(&TidyRow) -> Option<f64>| -> Col<'static, f64> {
-        let values: Vec<Option<f64>> = rows.iter().map(f).collect();
-        Col::from_options(&values)
-    };
-    Table::builder()
-        .text(
-            "term",
-            rows.iter().map(|r| r.term.clone()).collect::<Vec<String>>(),
-        )
-        .f64("estimate", column(|r| r.estimate))
-        .f64("se", column(|r| r.std_error))
-        .f64("statistic", column(|r| r.statistic))
-        .f64("p_value", column(|r| r.p_value))
-        .f64("lower", column(|r| r.conf_low))
-        .f64("upper", column(|r| r.conf_high))
-        .build()
-        .expect("the columns of a coefficient table have one length and distinct names")
 }
 
 /// The printed form of a fit: its title, its default coefficient table, and

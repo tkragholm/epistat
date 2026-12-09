@@ -791,7 +791,7 @@ impl epistat_core::Fitted for FeolsFit {
     }
 
     fn to_table(&self) -> epistat_core::Table<'static> {
-        crate::fitted::tidy_table(self)
+        epistat_core::Tidy::tidy_table(self)
     }
 }
 

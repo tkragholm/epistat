@@ -364,7 +364,7 @@ impl epistat_core::Fitted for GlmFit {
     }
 
     fn to_table(&self) -> epistat_core::Table<'static> {
-        crate::fitted::tidy_table(self)
+        epistat_core::Tidy::tidy_table(self)
     }
 }
 
@@ -451,7 +451,7 @@ impl epistat_core::Fitted for GeeFit {
     }
 
     fn to_table(&self) -> epistat_core::Table<'static> {
-        crate::fitted::tidy_table(self)
+        epistat_core::Tidy::tidy_table(self)
     }
 }
 
@@ -502,7 +502,7 @@ impl epistat_core::Fitted for NegBinFit {
     }
 
     fn to_table(&self) -> epistat_core::Table<'static> {
-        crate::fitted::tidy_table(self)
+        epistat_core::Tidy::tidy_table(self)
     }
 }
 
@@ -578,7 +578,7 @@ impl epistat_core::Fitted for OrdinalFit {
     }
 
     fn to_table(&self) -> epistat_core::Table<'static> {
-        crate::fitted::tidy_table(self)
+        epistat_core::Tidy::tidy_table(self)
     }
 }
 
@@ -652,7 +652,7 @@ impl epistat_core::Fitted for MultinomFit {
     }
 
     fn to_table(&self) -> epistat_core::Table<'static> {
-        crate::fitted::tidy_table(self)
+        epistat_core::Tidy::tidy_table(self)
     }
 }
 
@@ -706,7 +706,7 @@ impl epistat_core::Fitted for ElasticNetFit {
     }
 
     fn to_table(&self) -> epistat_core::Table<'static> {
-        crate::fitted::tidy_table(self)
+        epistat_core::Tidy::tidy_table(self)
     }
 }
 

@@ -129,7 +129,7 @@ impl Fitted for LmmFit {
     }
 
     fn to_table(&self) -> Table<'static> {
-        bind::long_table(self)
+        epistat_core::Tidy::tidy_table(self)
     }
 }
 
@@ -197,7 +197,7 @@ impl Fitted for GlmmFit {
     }
 
     fn to_table(&self) -> Table<'static> {
-        bind::long_table(self)
+        epistat_core::Tidy::tidy_table(self)
     }
 }
 

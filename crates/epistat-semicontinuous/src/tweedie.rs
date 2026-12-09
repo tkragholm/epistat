@@ -294,7 +294,7 @@ impl Fitted for TweedieFit {
     }
 
     fn to_table(&self) -> Table<'static> {
-        crate::tidy::long_table(self)
+        epistat_core::Tidy::tidy_table(self)
     }
 }
 

@@ -1,48 +1,9 @@
-//! What every fit of the crate shares: the long table the bindings export
-//! and the printed form.
+//! What every fit of the crate shares: the printed form and the
+//! diagnostics of an iterative fit.
 
 use core::fmt;
 
-use epistat_core::{Acceptances, Coefficients, Col, Diagnostics, Table, Tidy};
-
-/// The coefficient table as one long, owned table: one row per term, with
-/// the columns `term`, `estimate`, `se`, `statistic`, `p_value`, `lower` and
-/// `upper`. An undefined number is a null.
-pub(crate) fn coefficient_table(table: &Coefficients) -> Table<'static> {
-    let rows = table.rows();
-    let column = |f: fn(&epistat_core::TidyRow) -> Option<f64>| -> Col<'static, f64> {
-        let values: Vec<Option<f64>> = rows.iter().map(f).collect();
-        Col::from_options(&values)
-    };
-    Table::builder()
-        .text(
-            "term",
-            rows.iter().map(|r| r.term.clone()).collect::<Vec<String>>(),
-        )
-        .f64("estimate", column(|r| r.estimate))
-        .f64("se", column(|r| r.std_error))
-        .f64("statistic", column(|r| r.statistic))
-        .f64("p_value", column(|r| r.p_value))
-        .f64("lower", column(|r| r.conf_low))
-        .f64("upper", column(|r| r.conf_high))
-        .build()
-        .expect("the columns of a coefficient table have one length and distinct names")
-}
-
-/// The long table of `fit`'s default coefficient table, with no rows when
-/// the fit has none.
-pub(crate) fn tidy_table<T: Tidy>(fit: &T) -> Table<'static> {
-    fit.tidy().map_or_else(
-        |_| {
-            Table::builder()
-                .text("term", Vec::<String>::new())
-                .f64("estimate", Col::from_vec(Vec::new()))
-                .build()
-                .expect("two empty columns")
-        },
-        |table| coefficient_table(&table),
-    )
-}
+use epistat_core::{Acceptances, Diagnostics, Tidy};
 
 /// The printed form of a fit: its title, its default coefficient table, and
 /// a line for each concern its diagnostics hold.

@@ -397,7 +397,7 @@ impl Fitted for PartFit {
     }
 
     fn to_table(&self) -> Table<'static> {
-        crate::tidy::long_table(self)
+        epistat_core::Tidy::tidy_table(self)
     }
 }
 
@@ -464,11 +464,12 @@ impl Fitted for TwoPartFit {
     /// The coefficient tables of both parts, the logit part first, with a
     /// first column `part` that is `logit` or `gamma`.
     fn to_table(&self) -> Table<'static> {
-        let rows = |part: &PartFit| part.tidy().map_or_else(|_| Vec::new(), |t| t.rows());
-        crate::tidy::rows_table(&[
-            (Some("logit"), rows(&self.logit)),
-            (Some("gamma"), rows(&self.gamma)),
-        ])
+        let (logit, gamma) = (self.logit.tidy(), self.gamma.tidy());
+        let parts: Vec<(&str, &Coefficients)> = [("logit", &logit), ("gamma", &gamma)]
+            .into_iter()
+            .filter_map(|(label, table)| table.as_ref().ok().map(|table| (label, table)))
+            .collect();
+        Coefficients::stacked_table(&parts)
     }
 }
 

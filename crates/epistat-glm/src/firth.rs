@@ -915,7 +915,7 @@ impl Fitted for FirthFit {
     }
 
     fn to_table(&self) -> Table<'static> {
-        crate::fitted::tidy_table(self)
+        epistat_core::Tidy::tidy_table(self)
     }
 }
 

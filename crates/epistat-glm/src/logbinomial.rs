@@ -568,7 +568,7 @@ impl epistat_core::Fitted for LogBinomialFit {
     }
 
     fn to_table(&self) -> epistat_core::Table<'static> {
-        crate::fitted::tidy_table(self)
+        epistat_core::Tidy::tidy_table(self)
     }
 }
 

@@ -61,7 +61,7 @@ use crate::methods::did_cc::DidCcFit;
 use crate::methods::missing::MissingDidFit;
 use crate::methods::etwfe::{EtwfeFit, EtwfeTerm};
 use crate::methods::fe_output::relative_period_name;
-use crate::methods::fitted::{display, tidy_table};
+use crate::methods::fitted::display;
 use crate::methods::imputation::{ImputationFit, ImputationTerm};
 use crate::methods::sunab::SunabFit;
 use crate::methods::synthdid::{StaggeredSynthDidFit, SynthDidFit};
@@ -117,7 +117,7 @@ impl Fitted for TwfeFit {
     }
 
     fn to_table(&self) -> Table<'static> {
-        tidy_table(self)
+        epistat_core::Tidy::tidy_table(self)
     }
 }
 
@@ -170,7 +170,7 @@ impl Fitted for SunabFit {
     }
 
     fn to_table(&self) -> Table<'static> {
-        tidy_table(self)
+        epistat_core::Tidy::tidy_table(self)
     }
 }
 
@@ -237,7 +237,7 @@ impl Fitted for EtwfeFit {
     }
 
     fn to_table(&self) -> Table<'static> {
-        tidy_table(self)
+        epistat_core::Tidy::tidy_table(self)
     }
 }
 
@@ -288,7 +288,7 @@ impl Fitted for ImputationFit {
     }
 
     fn to_table(&self) -> Table<'static> {
-        tidy_table(self)
+        epistat_core::Tidy::tidy_table(self)
     }
 }
 
@@ -339,7 +339,7 @@ impl Fitted for TwoStageFit {
     }
 
     fn to_table(&self) -> Table<'static> {
-        tidy_table(self)
+        epistat_core::Tidy::tidy_table(self)
     }
 }
 
@@ -473,7 +473,7 @@ impl Fitted for AttGtFit {
     }
 
     fn to_table(&self) -> Table<'static> {
-        tidy_table(self)
+        epistat_core::Tidy::tidy_table(self)
     }
 }
 
@@ -532,7 +532,7 @@ impl Fitted for Aggte {
     }
 
     fn to_table(&self) -> Table<'static> {
-        tidy_table(self)
+        epistat_core::Tidy::tidy_table(self)
     }
 }
 
@@ -604,7 +604,7 @@ impl Fitted for DcdhFit {
     }
 
     fn to_table(&self) -> Table<'static> {
-        tidy_table(self)
+        epistat_core::Tidy::tidy_table(self)
     }
 }
 
@@ -652,7 +652,7 @@ impl Fitted for SynthDidFit {
     }
 
     fn to_table(&self) -> Table<'static> {
-        tidy_table(self)
+        epistat_core::Tidy::tidy_table(self)
     }
 }
 
@@ -700,7 +700,7 @@ impl Fitted for StaggeredSynthDidFit {
     }
 
     fn to_table(&self) -> Table<'static> {
-        tidy_table(self)
+        epistat_core::Tidy::tidy_table(self)
     }
 }
 
@@ -752,7 +752,7 @@ impl Fitted for BaconDecomposition {
     }
 
     fn to_table(&self) -> Table<'static> {
-        tidy_table(self)
+        epistat_core::Tidy::tidy_table(self)
     }
 }
 
@@ -813,7 +813,7 @@ macro_rules! att_fit {
             }
 
             fn to_table(&self) -> Table<'static> {
-                tidy_table(self)
+                epistat_core::Tidy::tidy_table(self)
             }
         }
 
