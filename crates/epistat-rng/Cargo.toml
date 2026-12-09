@@ -18,11 +18,14 @@ rustdoc-args = ["--cfg", "docsrs"]
 [features]
 # Lets `rand` and `rand_distr` draw from a `Stream` through rand_core's traits.
 rand = ["dep:rand_core"]
+# Serialize the fold assignment, for bindings that return results as tables.
+serde = ["dep:serde", "epistat-core/serde"]
 
 [dependencies]
 epistat-core = { path = "../epistat-core", version = "0.1.0" }
 epistat-simd = { path = "../epistat-simd", version = "0.1.0" }
 rand_core = { version = "0.10", optional = true }
+serde = { version = "1.0.200", features = ["derive"], optional = true }
 
 [dev-dependencies]
 rand_core = "0.10"
