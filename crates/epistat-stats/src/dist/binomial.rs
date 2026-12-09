@@ -1,15 +1,16 @@
 //! The binomial distribution.
 //!
 //! [`pmf`], [`cdf`] and [`sf`] are R's `dbinom` and `pbinom`, from
-//! the crate's private `discrete` module: the point probability by Loader's saddle-point form,
+//! the crate's private `discrete` module: the point probability by Loader's
+//! saddle-point form, with $q = 1 - p$,
 //!
-//! ```text
-//! P(X = x) = exp(stirlerr(n) - stirlerr(x) - stirlerr(n - x)
-//!                - bd0(x, n p) - bd0(n - x, n q)) sqrt(n / (2 pi x (n - x))),
-//! ```
+//! $$
+//! \Pr(X = x) = \exp\bigl(\operatorname{stirlerr}(n) - \operatorname{stirlerr}(x) - \operatorname{stirlerr}(n - x) -{}
+//! \operatorname{bd0}(x, n p) - \operatorname{bd0}(n - x, n q)\bigr) \sqrt{\frac{n}{2 \pi x (n - x)}},
+//! $$
 //!
 //! and the tails from the regularised incomplete beta function,
-//! `P(X <= x) = I_{1 - p}(n - x, x + 1)`. They agree with R's to about `1e-14`
+//! $\Pr(X \le x) = I_{1 - p}(n - x, x + 1)$. They agree with R's to about $10^{-14}$
 //! relative.
 //!
 //! # References
@@ -28,17 +29,17 @@ use super::discrete::{
 };
 use super::normal;
 
-/// Whether `n` and `p` are a binomial distribution: `n` a non-negative
-/// integer and `p` in `[0, 1]`.
+/// Whether $n$ and $p$ are a binomial distribution: $n$ a non-negative
+/// integer and $p$ in $[0, 1]$.
 fn valid(n: f64, p: f64) -> bool {
     n >= 0.0 && n.is_finite() && n.fract() == 0.0 && (0.0..=1.0).contains(&p)
 }
 
-/// `P(X = x)` for `X` binomial with `n` trials and probability `p`, R's
+/// $\Pr(X = x)$ for $X$ binomial with $n$ trials and probability $p$, R's
 /// `dbinom(x, n, p)`.
 ///
-/// 0 for an `x` outside `0..=n` or not an integer. NaN when an argument is
-/// NaN, `n` is not a non-negative integer or `p` is outside `[0, 1]`.
+/// 0 for an $x$ outside $0, \dots, n$ or not an integer. NaN when an argument is
+/// NaN, $n$ is not a non-negative integer or $p$ is outside $[0, 1]$.
 #[must_use]
 pub fn pmf(x: f64, n: f64, p: f64) -> f64 {
     if x.is_nan() || !valid(n, p) {
@@ -50,7 +51,7 @@ pub fn pmf(x: f64, n: f64, p: f64) -> f64 {
     }
 }
 
-/// `ln P(X = x)`, R's `dbinom(x, n, p, log = TRUE)`, from the terms of
+/// $\log \Pr(X = x)$, R's `dbinom(x, n, p, log = TRUE)`, from the terms of
 /// [`pmf`] without the exponential, so it is finite where [`pmf`]
 /// underflows. `-inf` where [`pmf`] is 0; NaN as for [`pmf`].
 #[must_use]
@@ -64,12 +65,12 @@ pub fn ln_pmf(x: f64, n: f64, p: f64) -> f64 {
     }
 }
 
-/// The `q` quantile, R's `qbinom(q, n, p)`: the smallest count `k` with
-/// `P(X <= k) >= q`, compared after lowering `q` by a relative 12 eps, so
-/// that a `q` computed as `P(X <= k)` up to rounding gives `k`, as in R. The
+/// The $q$ quantile, R's `qbinom(q, n, p)`: the smallest count $k$ with
+/// $\Pr(X \le k) \ge q$, compared after lowering $q$ by a relative 12 eps, so
+/// that a $q$ computed as $\Pr(X \le k)$ up to rounding gives $k$, as in R. The
 /// search starts at the Cornish-Fisher approximation and moves by doubling
-/// steps and then bisection. 0 at `q = 0` and `n` at `q = 1`; NaN for `q`
-/// outside `[0, 1]` or `n` and `p` as for [`pmf`].
+/// steps and then bisection. 0 at $q = 0$ and $n$ at $q = 1$; NaN for $q$
+/// outside $[0, 1]$ or $n$ and $p$ as for [`pmf`].
 #[must_use]
 pub fn quantile(q: f64, n: f64, p: f64) -> f64 {
     if !(valid(n, p) && (0.0..=1.0).contains(&q)) {
@@ -88,9 +89,9 @@ pub fn quantile(q: f64, n: f64, p: f64) -> f64 {
 }
 
 /// The upper-tail quantile, R's `qbinom(q, n, p, lower.tail = FALSE)`: the
-/// smallest count `k` with `P(X > k) <= q`, compared after raising `q` by a
-/// relative 6 eps, from the upper tail computed directly. `n` at `q = 0` and
-/// 0 at `q = 1`; NaN as for [`quantile`].
+/// smallest count $k$ with $\Pr(X > k) \le q$, compared after raising $q$ by a
+/// relative 6 eps, from the upper tail computed directly. $n$ at $q = 0$ and
+/// 0 at $q = 1$; NaN as for [`quantile`].
 #[must_use]
 pub fn isf(q: f64, n: f64, p: f64) -> f64 {
     if !(valid(n, p) && (0.0..=1.0).contains(&q)) {
@@ -108,15 +109,15 @@ pub fn isf(q: f64, n: f64, p: f64) -> f64 {
     })
 }
 
-/// The Cornish-Fisher start of a search at the normal quantile `z`.
+/// The Cornish-Fisher start of a search at the normal quantile $z$.
 fn start(n: f64, p: f64, z: f64) -> f64 {
     let sd = (n * p * (1.0 - p)).sqrt();
     cornish_fisher(n * p, sd, (1.0 - 2.0 * p) / sd, z)
 }
 
-/// `P(X <= x)` for `X` binomial with `n` trials and probability `p`, R's
-/// `pbinom(x, n, p)`, with `x` taken down to an integer as R takes it,
-/// `floor(x + 1e-7)`. NaN as for [`pmf`].
+/// $\Pr(X \le x)$ for $X$ binomial with $n$ trials and probability $p$, R's
+/// `pbinom(x, n, p)`, with $x$ taken down to an integer as R takes it,
+/// $\lfloor x + 10^{-7} \rfloor$. NaN as for [`pmf`].
 #[must_use]
 pub fn cdf(x: f64, n: f64, p: f64) -> f64 {
     if x.is_nan() || !valid(n, p) {
@@ -132,7 +133,7 @@ pub fn cdf(x: f64, n: f64, p: f64) -> f64 {
     pbinom_lower(k, n, p)
 }
 
-/// `P(X > x)`, R's `pbinom(x, n, p, lower.tail = FALSE)`, computed directly so
+/// $\Pr(X > x)$, R's `pbinom(x, n, p, lower.tail = FALSE)`, computed directly so
 /// that a small tail keeps its relative precision. NaN as for [`pmf`].
 #[must_use]
 pub fn sf(x: f64, n: f64, p: f64) -> f64 {

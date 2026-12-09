@@ -23,16 +23,16 @@
 //! `ln_cdf` and `ln_sf` for their logs, `quantile` for the inverse of `cdf`
 //! and `isf` for the inverse of `sf`. `isf(p)` is R's `q*(p, lower.tail =
 //! FALSE)`: it takes the upper-tail probability itself, so a p-value below
-//! `1e-16`, which `1 - p` would round to 1, still has its quantile:
+//! $10^{-16}$, which $1 - p$ would round to 1, still has its quantile:
 //! `Normal::STANDARD.isf(1e-17)` is 8.49 where `quantile(1.0 - 1e-17)` is
-//! infinite. The methods return NaN only for a probability outside `[0, 1]`
+//! infinite. The methods return NaN only for a probability outside $[0, 1]$
 //! or a NaN argument, or where an iteration inside them did not converge.
 //!
 //! An estimator that must not carry NaN forward calls the `try_` forms,
 //! `try_cdf`, `try_sf`, `try_quantile` and `try_isf`. They give the same bits
 //! where the plain method gives a number, and in place of NaN an error that
 //! tells the two causes apart: [`Error::Input`] for a NaN argument or a
-//! probability outside `[0, 1]`, and [`Error::NotConverged`] for an iteration
+//! probability outside $[0, 1]$, and [`Error::NotConverged`] for an iteration
 //! that did not converge.
 
 use epistat_core::InputError;
@@ -111,7 +111,7 @@ impl Normal {
         (x - self.mean) / self.sd
     }
 
-    /// The density at `x`, R's `dnorm(x, mean, sd)`.
+    /// The density at $x$, R's `dnorm(x, mean, sd)`.
     #[must_use]
     pub fn pdf(&self, x: f64) -> f64 {
         normal::pdf(self.z(x)) / self.sd
@@ -123,37 +123,37 @@ impl Normal {
         normal::ln_pdf(self.z(x)) - self.sd.ln()
     }
 
-    /// `P(X <= x)`.
+    /// $\Pr(X \le x)$.
     #[must_use]
     pub fn cdf(&self, x: f64) -> f64 {
         normal::cdf(self.z(x))
     }
 
-    /// `P(X > x)`, computed directly.
+    /// $\Pr(X > x)$, computed directly.
     #[must_use]
     pub fn sf(&self, x: f64) -> f64 {
         normal::sf(self.z(x))
     }
 
-    /// `ln P(X <= x)`, finite far below where [`Normal::cdf`] underflows.
+    /// $\log \Pr(X \le x)$, finite far below where [`Normal::cdf`] underflows.
     #[must_use]
     pub fn ln_cdf(&self, x: f64) -> f64 {
         normal::log_cdf(self.z(x))
     }
 
-    /// `ln P(X > x)`, finite far above where [`Normal::sf`] underflows.
+    /// $\log \Pr(X > x)$, finite far above where [`Normal::sf`] underflows.
     #[must_use]
     pub fn ln_sf(&self, x: f64) -> f64 {
         normal::ln_sf(self.z(x))
     }
 
-    /// The `x` with `P(X <= x) = p`.
+    /// The $x$ with $\Pr(X \le x) = p$.
     #[must_use]
     pub fn quantile(&self, p: f64) -> f64 {
         self.mean + self.sd * normal::quantile(p)
     }
 
-    /// The `x` with `P(X > x) = p`.
+    /// The $x$ with $\Pr(X > x) = p$.
     #[must_use]
     pub fn isf(&self, p: f64) -> f64 {
         self.mean + self.sd * normal::isf(p)
@@ -195,7 +195,7 @@ impl StudentT {
         self.df
     }
 
-    /// The density at `x`, R's `dt(x, df)`, from [`t::pdf`].
+    /// The density at $x$, R's `dt(x, df)`, from [`t::pdf`].
     #[must_use]
     pub fn pdf(&self, x: f64) -> f64 {
         t::pdf(x, self.df)
@@ -207,43 +207,43 @@ impl StudentT {
         t::ln_density(x, self.df)
     }
 
-    /// `P(T <= x)`.
+    /// $\Pr(T \le x)$.
     #[must_use]
     pub fn cdf(&self, x: f64) -> f64 {
         t::cdf(x, self.df)
     }
 
-    /// `P(T > x)`, computed directly above 0.
+    /// $\Pr(T > x)$, computed directly above 0.
     #[must_use]
     pub fn sf(&self, x: f64) -> f64 {
         t::sf(x, self.df)
     }
 
-    /// `ln P(T <= x)`, the log of [`StudentT::cdf`].
+    /// $\log \Pr(T \le x)$, the log of [`StudentT::cdf`].
     #[must_use]
     pub fn ln_cdf(&self, x: f64) -> f64 {
         self.cdf(x).ln()
     }
 
-    /// `ln P(T > x)`, the log of [`StudentT::sf`].
+    /// $\log \Pr(T > x)$, the log of [`StudentT::sf`].
     #[must_use]
     pub fn ln_sf(&self, x: f64) -> f64 {
         self.sf(x).ln()
     }
 
-    /// `P(|T| > |x|)`, the two-sided p-value of a t statistic.
+    /// $\Pr(\lvert T \rvert > \lvert x \rvert)$, the two-sided p-value of a t statistic.
     #[must_use]
     pub fn two_sided_p(&self, x: f64) -> f64 {
         t::two_sided_p(x, self.df)
     }
 
-    /// The `x` with `P(T <= x) = p`.
+    /// The $x$ with $\Pr(T \le x) = p$.
     #[must_use]
     pub fn quantile(&self, p: f64) -> f64 {
         t::quantile(p, self.df)
     }
 
-    /// The `x` with `P(T > x) = p`.
+    /// The $x$ with $\Pr(T > x) = p$.
     #[must_use]
     pub fn isf(&self, p: f64) -> f64 {
         t::isf(p, self.df)
@@ -282,7 +282,7 @@ impl ChiSquared {
         self.df
     }
 
-    /// The density at `x`, R's `dchisq(x, df)`.
+    /// The density at $x$, R's `dchisq(x, df)`.
     #[must_use]
     pub fn pdf(&self, x: f64) -> f64 {
         chi_square::pdf(x, self.df)
@@ -294,37 +294,37 @@ impl ChiSquared {
         chi_square::ln_pdf(x, self.df)
     }
 
-    /// `P(X <= x)`.
+    /// $\Pr(X \le x)$.
     #[must_use]
     pub fn cdf(&self, x: f64) -> f64 {
         chi_square::cdf(x, self.df)
     }
 
-    /// `P(X > x)`, computed directly.
+    /// $\Pr(X > x)$, computed directly.
     #[must_use]
     pub fn sf(&self, x: f64) -> f64 {
         chi_square::sf(x, self.df)
     }
 
-    /// `ln P(X <= x)`, the log of [`ChiSquared::cdf`].
+    /// $\log \Pr(X \le x)$, the log of [`ChiSquared::cdf`].
     #[must_use]
     pub fn ln_cdf(&self, x: f64) -> f64 {
         self.cdf(x).ln()
     }
 
-    /// `ln P(X > x)`, the log of [`ChiSquared::sf`].
+    /// $\log \Pr(X > x)$, the log of [`ChiSquared::sf`].
     #[must_use]
     pub fn ln_sf(&self, x: f64) -> f64 {
         self.sf(x).ln()
     }
 
-    /// The `x` with `P(X <= x) = p`.
+    /// The $x$ with $\Pr(X \le x) = p$.
     #[must_use]
     pub fn quantile(&self, p: f64) -> f64 {
         chi_square::quantile(p, self.df)
     }
 
-    /// The `x` with `P(X > x) = p`.
+    /// The $x$ with $\Pr(X > x) = p$.
     #[must_use]
     pub fn isf(&self, p: f64) -> f64 {
         chi_square::isf(p, self.df)
@@ -371,7 +371,7 @@ impl FisherF {
         self.df2
     }
 
-    /// The density at `x`, R's `df(x, df1, df2)`.
+    /// The density at $x$, R's `df(x, df1, df2)`.
     #[must_use]
     pub fn pdf(&self, x: f64) -> f64 {
         f::pdf(x, self.df1, self.df2)
@@ -383,37 +383,37 @@ impl FisherF {
         f::ln_pdf(x, self.df1, self.df2)
     }
 
-    /// `P(F <= x)`.
+    /// $\Pr(F \le x)$.
     #[must_use]
     pub fn cdf(&self, x: f64) -> f64 {
         f::cdf(x, self.df1, self.df2)
     }
 
-    /// `P(F > x)`, computed directly.
+    /// $\Pr(F > x)$, computed directly.
     #[must_use]
     pub fn sf(&self, x: f64) -> f64 {
         f::sf(x, self.df1, self.df2)
     }
 
-    /// `ln P(F <= x)`, the log of [`FisherF::cdf`].
+    /// $\log \Pr(F \le x)$, the log of [`FisherF::cdf`].
     #[must_use]
     pub fn ln_cdf(&self, x: f64) -> f64 {
         self.cdf(x).ln()
     }
 
-    /// `ln P(F > x)`, the log of [`FisherF::sf`].
+    /// $\log \Pr(F > x)$, the log of [`FisherF::sf`].
     #[must_use]
     pub fn ln_sf(&self, x: f64) -> f64 {
         self.sf(x).ln()
     }
 
-    /// The `x` with `P(F <= x) = p`.
+    /// The $x$ with $\Pr(F \le x) = p$.
     #[must_use]
     pub fn quantile(&self, p: f64) -> f64 {
         f::quantile(p, self.df1, self.df2)
     }
 
-    /// The `x` with `P(F > x) = p`.
+    /// The $x$ with $\Pr(F > x) = p$.
     #[must_use]
     pub fn isf(&self, p: f64) -> f64 {
         f::isf(p, self.df1, self.df2)
@@ -484,7 +484,7 @@ impl Gamma {
         1.0 / self.scale
     }
 
-    /// The density at `x`, R's `dgamma(x, shape, scale = scale)`.
+    /// The density at $x$, R's `dgamma(x, shape, scale = scale)`.
     #[must_use]
     pub fn pdf(&self, x: f64) -> f64 {
         gamma::pdf(x / self.scale, self.shape) / self.scale
@@ -496,37 +496,37 @@ impl Gamma {
         gamma::ln_pdf(x / self.scale, self.shape) - self.scale.ln()
     }
 
-    /// `P(X <= x)`.
+    /// $\Pr(X \le x)$.
     #[must_use]
     pub fn cdf(&self, x: f64) -> f64 {
         gamma::cdf(x / self.scale, self.shape)
     }
 
-    /// `P(X > x)`, computed directly.
+    /// $\Pr(X > x)$, computed directly.
     #[must_use]
     pub fn sf(&self, x: f64) -> f64 {
         gamma::sf(x / self.scale, self.shape)
     }
 
-    /// `ln P(X <= x)`, the log of [`Gamma::cdf`].
+    /// $\log \Pr(X \le x)$, the log of [`Gamma::cdf`].
     #[must_use]
     pub fn ln_cdf(&self, x: f64) -> f64 {
         self.cdf(x).ln()
     }
 
-    /// `ln P(X > x)`, the log of [`Gamma::sf`].
+    /// $\log \Pr(X > x)$, the log of [`Gamma::sf`].
     #[must_use]
     pub fn ln_sf(&self, x: f64) -> f64 {
         self.sf(x).ln()
     }
 
-    /// The `x` with `P(X <= x) = p`.
+    /// The $x$ with $\Pr(X \le x) = p$.
     #[must_use]
     pub fn quantile(&self, p: f64) -> f64 {
         self.scale * gamma::quantile(p, self.shape)
     }
 
-    /// The `x` with `P(X > x) = p`.
+    /// The $x$ with $\Pr(X > x) = p$.
     #[must_use]
     pub fn isf(&self, p: f64) -> f64 {
         self.scale * gamma::isf(p, self.shape)
@@ -552,7 +552,7 @@ pub struct Beta {
 }
 
 impl Beta {
-    /// The beta distribution with shapes `a` and `b`, R's `shape1` and
+    /// The beta distribution with shapes $a$ and $b$, R's `shape1` and
     /// `shape2`.
     ///
     /// # Errors
@@ -576,7 +576,7 @@ impl Beta {
         self.b
     }
 
-    /// The density at `x`, R's `dbeta(x, a, b)`.
+    /// The density at $x$, R's `dbeta(x, a, b)`.
     #[must_use]
     pub fn pdf(&self, x: f64) -> f64 {
         beta::pdf(x, self.a, self.b)
@@ -588,37 +588,37 @@ impl Beta {
         beta::ln_pdf(x, self.a, self.b)
     }
 
-    /// `P(X <= x)`.
+    /// $\Pr(X \le x)$.
     #[must_use]
     pub fn cdf(&self, x: f64) -> f64 {
         beta::cdf(x, self.a, self.b)
     }
 
-    /// `P(X > x)`, computed directly.
+    /// $\Pr(X > x)$, computed directly.
     #[must_use]
     pub fn sf(&self, x: f64) -> f64 {
         beta::sf(x, self.a, self.b)
     }
 
-    /// `ln P(X <= x)`, the log of [`Beta::cdf`].
+    /// $\log \Pr(X \le x)$, the log of [`Beta::cdf`].
     #[must_use]
     pub fn ln_cdf(&self, x: f64) -> f64 {
         self.cdf(x).ln()
     }
 
-    /// `ln P(X > x)`, the log of [`Beta::sf`].
+    /// $\log \Pr(X > x)$, the log of [`Beta::sf`].
     #[must_use]
     pub fn ln_sf(&self, x: f64) -> f64 {
         self.sf(x).ln()
     }
 
-    /// The `x` with `P(X <= x) = p`.
+    /// The $x$ with $\Pr(X \le x) = p$.
     #[must_use]
     pub fn quantile(&self, p: f64) -> f64 {
         beta::quantile(p, self.a, self.b)
     }
 
-    /// The `x` with `P(X > x) = p`.
+    /// The $x$ with $\Pr(X > x) = p$.
     #[must_use]
     pub fn isf(&self, p: f64) -> f64 {
         beta::isf(p, self.a, self.b)
@@ -628,8 +628,8 @@ impl Beta {
 /// The Poisson distribution.
 ///
 /// The variable is a count; `pmf` is 0 at a value that is not a
-/// non-negative integer, and the tails take `x` down to an integer, as R
-/// does. Quantiles are counts, returned as `f64`, infinite at `p = 1`.
+/// non-negative integer, and the tails take $x$ down to an integer, as R
+/// does. Quantiles are counts, returned as `f64`, infinite at $p = 1$.
 ///
 /// ```
 /// use epistat_stats::dist::Poisson;
@@ -671,49 +671,49 @@ impl Poisson {
         self.lambda
     }
 
-    /// `P(X = x)`, R's `dpois(x, lambda)`.
+    /// $\Pr(X = x)$, R's `dpois(x, lambda)`.
     #[must_use]
     pub fn pmf(&self, x: f64) -> f64 {
         poisson::pmf(x, self.lambda)
     }
 
-    /// `ln P(X = x)`, finite where [`Poisson::pmf`] underflows.
+    /// $\log \Pr(X = x)$, finite where [`Poisson::pmf`] underflows.
     #[must_use]
     pub fn ln_pmf(&self, x: f64) -> f64 {
         poisson::ln_pmf(x, self.lambda)
     }
 
-    /// `P(X <= x)`.
+    /// $\Pr(X \le x)$.
     #[must_use]
     pub fn cdf(&self, x: f64) -> f64 {
         poisson::cdf(x, self.lambda)
     }
 
-    /// `P(X > x)`, computed directly.
+    /// $\Pr(X > x)$, computed directly.
     #[must_use]
     pub fn sf(&self, x: f64) -> f64 {
         poisson::sf(x, self.lambda)
     }
 
-    /// `ln P(X <= x)`, the log of [`Poisson::cdf`].
+    /// $\log \Pr(X \le x)$, the log of [`Poisson::cdf`].
     #[must_use]
     pub fn ln_cdf(&self, x: f64) -> f64 {
         self.cdf(x).ln()
     }
 
-    /// `ln P(X > x)`, the log of [`Poisson::sf`].
+    /// $\log \Pr(X > x)$, the log of [`Poisson::sf`].
     #[must_use]
     pub fn ln_sf(&self, x: f64) -> f64 {
         self.sf(x).ln()
     }
 
-    /// The smallest count `k` with `P(X <= k) >= p`, R's `qpois(p, lambda)`.
+    /// The smallest count $k$ with $\Pr(X \le k) \ge p$, R's `qpois(p, lambda)`.
     #[must_use]
     pub fn quantile(&self, p: f64) -> f64 {
         poisson::quantile(p, self.lambda)
     }
 
-    /// The smallest count `k` with `P(X > k) <= p`, R's
+    /// The smallest count $k$ with $\Pr(X > k) \le p$, R's
     /// `qpois(p, lambda, lower.tail = FALSE)`.
     #[must_use]
     pub fn isf(&self, p: f64) -> f64 {
@@ -741,17 +741,17 @@ pub struct Binomial {
     p: f64,
 }
 
-/// The largest number of trials, `2^53`, below which every count is an exact
+/// The largest number of trials, $2^{53}$, below which every count is an exact
 /// `f64`.
 const MAX_TRIALS: u64 = 1 << 53;
 
 impl Binomial {
-    /// The binomial distribution with `trials` trials of probability `p`.
+    /// The binomial distribution with `trials` trials of probability $p$.
     ///
     /// # Errors
     ///
-    /// [`Error::Input`] when `p` is outside `[0, 1]` or `trials` is above
-    /// `2^53`.
+    /// [`Error::Input`] when $p$ is outside $[0, 1]$ or `trials` is above
+    /// $2^{53}$.
     pub fn new(trials: u64, p: f64) -> Result<Self, Error> {
         if trials > MAX_TRIALS {
             return Err(InputError::TooLarge {
@@ -782,50 +782,50 @@ impl Binomial {
         self.p
     }
 
-    /// `P(X = x)`, R's `dbinom(x, trials, p)`.
+    /// $\Pr(X = x)$, R's `dbinom(x, trials, p)`.
     #[must_use]
     pub fn pmf(&self, x: f64) -> f64 {
         binomial::pmf(x, self.trials, self.p)
     }
 
-    /// `ln P(X = x)`, finite where [`Binomial::pmf`] underflows.
+    /// $\log \Pr(X = x)$, finite where [`Binomial::pmf`] underflows.
     #[must_use]
     pub fn ln_pmf(&self, x: f64) -> f64 {
         binomial::ln_pmf(x, self.trials, self.p)
     }
 
-    /// `P(X <= x)`.
+    /// $\Pr(X \le x)$.
     #[must_use]
     pub fn cdf(&self, x: f64) -> f64 {
         binomial::cdf(x, self.trials, self.p)
     }
 
-    /// `P(X > x)`, computed directly.
+    /// $\Pr(X > x)$, computed directly.
     #[must_use]
     pub fn sf(&self, x: f64) -> f64 {
         binomial::sf(x, self.trials, self.p)
     }
 
-    /// `ln P(X <= x)`, the log of [`Binomial::cdf`].
+    /// $\log \Pr(X \le x)$, the log of [`Binomial::cdf`].
     #[must_use]
     pub fn ln_cdf(&self, x: f64) -> f64 {
         self.cdf(x).ln()
     }
 
-    /// `ln P(X > x)`, the log of [`Binomial::sf`].
+    /// $\log \Pr(X > x)$, the log of [`Binomial::sf`].
     #[must_use]
     pub fn ln_sf(&self, x: f64) -> f64 {
         self.sf(x).ln()
     }
 
-    /// The smallest count `k` with `P(X <= k) >= q`, R's
+    /// The smallest count $k$ with $\Pr(X \le k) \ge q$, R's
     /// `qbinom(q, trials, p)`.
     #[must_use]
     pub fn quantile(&self, q: f64) -> f64 {
         binomial::quantile(q, self.trials, self.p)
     }
 
-    /// The smallest count `k` with `P(X > k) <= q`, R's
+    /// The smallest count $k$ with $\Pr(X > k) \le q$, R's
     /// `qbinom(q, trials, p, lower.tail = FALSE)`.
     #[must_use]
     pub fn isf(&self, q: f64) -> f64 {
@@ -833,7 +833,7 @@ impl Binomial {
     }
 }
 
-/// `x` is a number, not NaN.
+/// $x$ is a number, not NaN.
 fn argument(what: &'static str, x: f64) -> Result<(), Error> {
     if x.is_nan() {
         Err(InputError::Domain {
@@ -848,7 +848,7 @@ fn argument(what: &'static str, x: f64) -> Result<(), Error> {
     }
 }
 
-/// `p` is a probability, in `[0, 1]`.
+/// $p$ is a probability, in $[0, 1]$.
 fn probability(what: &'static str, p: f64) -> Result<(), Error> {
     if (0.0..=1.0).contains(&p) {
         Ok(())
@@ -881,7 +881,7 @@ macro_rules! try_forms {
             ///
             /// # Errors
             ///
-            /// [`Error::Input`] for a NaN `x`, and [`Error::NotConverged`]
+            /// [`Error::Input`] for a NaN $x$, and [`Error::NotConverged`]
             /// where the computation did not converge.
             pub fn try_cdf(&self, x: f64) -> Result<f64, Error> {
                 argument("x", x)?;
@@ -902,7 +902,7 @@ macro_rules! try_forms {
             ///
             /// # Errors
             ///
-            /// [`Error::Input`] for `p` outside `[0, 1]`, and
+            /// [`Error::Input`] for $p$ outside $[0, 1]$, and
             /// [`Error::NotConverged`] where the inversion did not converge.
             pub fn try_quantile(&self, p: f64) -> Result<f64, Error> {
                 probability("p", p)?;

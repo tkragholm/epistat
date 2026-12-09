@@ -12,7 +12,7 @@
 //! | [`poisson`] | `pmf`, `ln_pmf`, `cdf`, `sf`, `quantile`, `isf`, `cipoisson` | `dpois`, `ppois`, `qpois`, `survival::cipoisson` |
 //! | [`binomial`] | `pmf`, `ln_pmf`, `cdf`, `sf`, `quantile`, `isf` | `dbinom`, `pbinom`, `qbinom` |
 //! | [`hypergeometric`] | `pmf`, `ln_pmf`, `cdf`, `sf`, `quantile`, `isf`, and Fisher's noncentral distribution | `dhyper`, `phyper`, `qhyper` |
-//! | [`tilted`] | a distribution on consecutive integers tilted by `exp(θ x)`: `pmf`, `cdf`, `sf`, `mean`, `variance` | |
+//! | [`tilted`] | a distribution on consecutive integers tilted by $\exp(\theta x)$: `pmf`, `cdf`, `sf`, `mean`, `variance` | |
 //!
 //! [`Normal`], [`StudentT`], [`ChiSquared`], [`FisherF`], [`Gamma`] (with a
 //! rate or a scale), [`Beta`], [`Poisson`], [`Binomial`] and
@@ -38,10 +38,10 @@
 //!
 //! The names follow one rule: `pdf` or `pmf` for the density or point
 //! probability (`ln_pdf` and `ln_pmf` on the log scale), `cdf` for
-//! `P(X <= x)`, `sf` for `P(X > x)` computed directly so that a small upper
+//! $\Pr(X \le x)$, `sf` for $\Pr(X > x)$ computed directly so that a small upper
 //! tail keeps its relative precision, `quantile` for the inverse of `cdf` and
 //! `isf` for the inverse of `sf`, R's `lower.tail = FALSE`, which takes the
-//! upper-tail probability itself so that one below `1e-16` keeps its
+//! upper-tail probability itself so that one below $10^{-16}$ keeps its
 //! quantile. The variable comes
 //! first and the parameters follow in R's order.
 //!

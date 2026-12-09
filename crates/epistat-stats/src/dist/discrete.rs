@@ -4,29 +4,34 @@
 //! # Algorithm
 //!
 //! The point probabilities follow Loader \[1\], as R's `dpois` and `dbinom`
-//! do. With `stirlerr(n) = ln n! - ln(sqrt(2 pi n) (n / e)^n)` and the
-//! deviance term `bd0(x, np) = x ln(x / np) + np - x`,
+//! do. With the Stirling correction
+//! $\operatorname{stirlerr}(n) = \log n! - \log\bigl(\sqrt{2 \pi n} \thinspace (n / e)^n\bigr)$ and the
+//! deviance term $\operatorname{bd0}(x, m) = x \log(x / m) + m - x$, the Poisson
+//! probability with mean $m$ and the binomial probability with $n$ trials,
+//! $p$ and $q = 1 - p$ are
 //!
-//! ```text
-//! dpois(x, m)       = exp(-stirlerr(x) - bd0(x, m)) / sqrt(2 pi x)
-//! dbinom(x, n, p)   = exp(stirlerr(n) - stirlerr(x) - stirlerr(n - x)
-//!                         - bd0(x, n p) - bd0(n - x, n q)) sqrt(n / (2 pi x (n - x)))
-//! ```
+//! $$
+//! \begin{aligned}
+//! \Pr(X = x) &= \frac{\exp\bigl(-\operatorname{stirlerr}(x) - \operatorname{bd0}(x, m)\bigr)}{\sqrt{2 \pi x}}, \cr
+//! \Pr(X = x) &= \exp\bigl(\operatorname{stirlerr}(n) - \operatorname{stirlerr}(x) - \operatorname{stirlerr}(n - x) -{}
+//! \operatorname{bd0}(x, n p) - \operatorname{bd0}(n - x, n q)\bigr) \sqrt{\frac{n}{2 \pi x (n - x)}},
+//! \end{aligned}
+//! $$
 //!
-//! which avoids the cancellation of `x ln m - m - ln x!` for large `x`.
-//! `stirlerr` is the Stirling correction `ln Γ*(x)` and `bd0(x, m)` is
-//! `x (λ - 1 - ln λ)` at `λ = m / x`, both from `dist/stirling.rs`, which
+//! which avoids the cancellation of $x \log m - m - \log x!$ for large $x$.
+//! $\operatorname{stirlerr}(x)$ is $\log \Gamma^{\ast}(x)$ and $\operatorname{bd0}(x, m)$ is
+//! $x (\lambda - 1 - \log \lambda)$ at $\lambda = m / x$, both from `dist/stirling.rs`, which
 //! the incomplete gamma function shares. The tails are regularised gamma and
-//! beta functions: `P(X <= x) = Q(x + 1, m)` for the Poisson distribution and
-//! `I_{1 - p}(n - x, x + 1)` for the binomial.
+//! beta functions: $\Pr(X \le x) = Q(x + 1, m)$ for the Poisson distribution and
+//! $I_{1 - p}(n - x, x + 1)$ for the binomial.
 //!
 //! # Accuracy
 //!
-//! `stirlerr` from 10 on is the Stirling series to the term in `x^-15`,
-//! whose first omitted term is below `2e-18`, and below 10 the difference
-//! `ln Γ(x) - (x - 1/2) ln x + x - ln(2π)/2`, with an absolute error of about
-//! `1e-14` at most. `bd0` is formed without cancellation near `x = m`. The
-//! point probabilities are then accurate to about `1e-14` relative, the tails
+//! $\operatorname{stirlerr}$ from 10 on is the Stirling series to the term in $x^{-15}$,
+//! whose first omitted term is below $2 \times 10^{-18}$, and below 10 the difference
+//! $\log \Gamma(x) - (x - 1/2) \log x + x - \log(2\pi)/2$, with an absolute error of about
+//! $10^{-14}$ at most. $\operatorname{bd0}$ is formed without cancellation near $x = m$. The
+//! point probabilities are then accurate to about $10^{-14}$ relative, the tails
 //! to the accuracy of the incomplete gamma and beta functions.
 //!
 //! # References
@@ -40,27 +45,27 @@ use super::stirling::{bd0, ln_gamma_star as stirlerr};
 
 const TWO_PI: f64 = std::f64::consts::TAU;
 
-/// The count `x` stands for, R's rule for a point probability: `x` rounded
-/// when it is within `1e-7 max(1, |x|)` of a non-negative integer, `None`
+/// The count $x$ stands for, R's rule for a point probability: $x$ rounded
+/// when it is within $10^{-7} \max(1, \lvert x \rvert)$ of a non-negative integer, `None`
 /// otherwise.
 pub(crate) fn support_point(x: f64) -> Option<f64> {
     integer_point(x).filter(|&k| k >= 0.0)
 }
 
-/// The integer `x` stands for: `x` rounded when it is within
-/// `1e-7 max(1, |x|)` of an integer, `None` otherwise.
+/// The integer $x$ stands for: $x$ rounded when it is within
+/// $10^{-7} \max(1, \lvert x \rvert)$ of an integer, `None` otherwise.
 pub(crate) fn integer_point(x: f64) -> Option<f64> {
     let k = x.round();
     ((x - k).abs() <= 1e-7 * x.abs().max(1.0)).then_some(k)
 }
 
-/// The count up to `x`, R's rule for a distribution function:
-/// `floor(x + 1e-7)`.
+/// The count up to $x$, R's rule for a distribution function:
+/// $\lfloor x + 10^{-7} \rfloor$.
 pub(crate) fn floor_count(x: f64) -> f64 {
     (x + 1e-7).floor()
 }
 
-/// `P(X = x)` for `X` Poisson with mean `m >= 0`.
+/// $\Pr(X = x)$ for $X$ Poisson with mean $m \ge 0$.
 pub(crate) fn dpois(x: f64, m: f64) -> f64 {
     if m == 0.0 {
         return f64::from(x == 0.0);
@@ -71,7 +76,7 @@ pub(crate) fn dpois(x: f64, m: f64) -> f64 {
     (-stirlerr(x) - bd0(x, m)).exp() / (TWO_PI * x).sqrt()
 }
 
-/// `ln P(X = x)` for `X` Poisson with mean `m >= 0`, from the terms of
+/// $\log \Pr(X = x)$ for $X$ Poisson with mean $m \ge 0$, from the terms of
 /// [`dpois`] without the exponential, so it is finite where `dpois`
 /// underflows.
 pub(crate) fn ln_dpois(x: f64, m: f64) -> f64 {
@@ -84,7 +89,7 @@ pub(crate) fn ln_dpois(x: f64, m: f64) -> f64 {
     -stirlerr(x) - bd0(x, m) - 0.5 * (TWO_PI * x).ln()
 }
 
-/// `P(X <= x)` for `X` Poisson with mean `m > 0`, and `x` an integer.
+/// $\Pr(X \le x)$ for $X$ Poisson with mean $m > 0$, and $x$ an integer.
 pub(crate) fn ppois_lower(x: f64, m: f64) -> f64 {
     if x < 0.0 {
         0.0
@@ -93,7 +98,7 @@ pub(crate) fn ppois_lower(x: f64, m: f64) -> f64 {
     }
 }
 
-/// `P(X > x)` for `X` Poisson with mean `m > 0`, and `x` an integer.
+/// $\Pr(X > x)$ for $X$ Poisson with mean $m > 0$, and $x$ an integer.
 pub(crate) fn ppois_upper(x: f64, m: f64) -> f64 {
     if x < 0.0 {
         1.0
@@ -102,7 +107,7 @@ pub(crate) fn ppois_upper(x: f64, m: f64) -> f64 {
     }
 }
 
-/// `P(X = x)` for `X` binomial with `n` trials and probability `p`.
+/// $\Pr(X = x)$ for $X$ binomial with $n$ trials and probability $p$.
 #[expect(
     clippy::float_cmp,
     reason = "the end points of the support are integers"
@@ -125,9 +130,9 @@ pub(crate) fn dbinom(x: f64, n: f64, p: f64) -> f64 {
     (lc).exp() * (n / (TWO_PI * x * (n - x))).sqrt()
 }
 
-/// `ln P(X = x)` for `X` binomial with `n` trials and probability `p`, from
+/// $\log \Pr(X = x)$ for $X$ binomial with $n$ trials and probability $p$, from
 /// the terms of [`dbinom`] without the exponential. The end points use
-/// `ln(1 - p)` from `p` directly.
+/// $\log(1 - p)$ from $p$ directly.
 #[expect(
     clippy::float_cmp,
     reason = "the end points of the support are integers"
@@ -152,16 +157,16 @@ pub(crate) fn ln_dbinom(x: f64, n: f64, p: f64) -> f64 {
 
 /// The relative amount by which a lower-tail probability is lowered before
 /// a discrete quantile compares the distribution function with it, so that
-/// a `p` computed as `P(X <= k)` with a rounding error of a few units in the
-/// last place still gives `k`. R's `qpois` and `qbinom` keep such a `p` at
-/// `k` as well, by a margin between 8 and 16 eps measured from outside.
+/// a $p$ computed as $\Pr(X \le k)$ with a rounding error of a few units in the
+/// last place still gives $k$. R's `qpois` and `qbinom` keep such a $p$ at
+/// $k$ as well, by a margin between 8 and 16 eps measured from outside.
 pub(crate) const LOWER_FUZZ: f64 = 12.0 * f64::EPSILON;
 
 /// The same for an upper-tail probability, which is raised; R's margin
 /// there measures between 4 and 8 eps.
 pub(crate) const UPPER_FUZZ: f64 = 6.0 * f64::EPSILON;
 
-/// The smallest integer `k` in `[0, top]` with `reached(k)`, for a predicate
+/// The smallest integer $k$ in `[0, top]` with `reached(k)`, for a predicate
 /// that is false up to some count and true from it on, searched from
 /// `start`: steps that double in length find a bracket on the side where the
 /// predicate changes, and bisection on the integers closes it. `top` is
@@ -216,13 +221,14 @@ pub(crate) fn smallest_count(start: f64, top: f64, reached: impl Fn(f64) -> bool
 }
 
 /// The start of a discrete quantile search: the Cornish-Fisher expansion
-/// `mean + sd (z + skewness (z^2 - 1) / 6)` at the normal quantile `z`.
+/// $\mu + \sigma \bigl(z + \gamma_1 (z^2 - 1) / 6\bigr)$ with $\mu$ = `mean`,
+/// $\sigma$ = `sd` and $\gamma_1$ = `skewness`, at the normal quantile $z$.
 pub(crate) fn cornish_fisher(mean: f64, sd: f64, skewness: f64, z: f64) -> f64 {
     mean + sd * (z + skewness * (z * z - 1.0) / 6.0)
 }
 
-/// `P(X <= x)` for `X` binomial with `n` trials and probability `p` in
-/// `(0, 1)`, and `x` an integer.
+/// $\Pr(X \le x)$ for $X$ binomial with $n$ trials and probability $p$ in
+/// $(0, 1)$, and $x$ an integer.
 pub(crate) fn pbinom_lower(x: f64, n: f64, p: f64) -> f64 {
     if x < 0.0 {
         0.0
@@ -233,8 +239,8 @@ pub(crate) fn pbinom_lower(x: f64, n: f64, p: f64) -> f64 {
     }
 }
 
-/// `P(X > x)` for `X` binomial with `n` trials and probability `p` in
-/// `(0, 1)`, and `x` an integer.
+/// $\Pr(X > x)$ for $X$ binomial with $n$ trials and probability $p$ in
+/// $(0, 1)$, and $x$ an integer.
 pub(crate) fn pbinom_upper(x: f64, n: f64, p: f64) -> f64 {
     if x < 0.0 {
         1.0
