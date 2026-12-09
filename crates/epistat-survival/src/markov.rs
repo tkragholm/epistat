@@ -540,6 +540,45 @@ fn run(stays: &Rows<'_>, grid: &[f64], qualifying: usize, seeds: &[Seed]) -> Res
     Ok(titman_putter(stays, grid, qualifying, seeds))
 }
 
+/// State codes from 1, as [`Markov::qualifying`] takes them: an array or
+/// a vector of plain integer literals, `[1, 2]`, a slice, or one code.
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(transparent))]
+pub struct StateCodes(Vec<u32>);
+
+impl StateCodes {
+    /// The codes, in the order given.
+    #[must_use]
+    pub fn as_slice(&self) -> &[u32] {
+        &self.0
+    }
+}
+
+impl<const N: usize> From<[u32; N]> for StateCodes {
+    fn from(codes: [u32; N]) -> Self {
+        Self(codes.to_vec())
+    }
+}
+
+impl From<Vec<u32>> for StateCodes {
+    fn from(codes: Vec<u32>) -> Self {
+        Self(codes)
+    }
+}
+
+impl From<&[u32]> for StateCodes {
+    fn from(codes: &[u32]) -> Self {
+        Self(codes.to_vec())
+    }
+}
+
+impl From<u32> for StateCodes {
+    fn from(code: u32) -> Self {
+        Self(vec![code])
+    }
+}
+
 epistat_core::spec! {
     /// The Titman-Putter landmark test of the Markov property for one
     /// transition of a multi-state process: the outcome, the subject and
@@ -568,7 +607,7 @@ epistat_core::spec! {
     ///     .istate("from")
     ///     .bootstrap(Bootstrap::new(99, Seed::from(1)))
     ///     .test(&data)?;
-    /// assert_eq!(test.statistic.len(), 2);
+    /// assert_eq!(test.statistic().len(), 2);
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[derive(Clone, Debug, PartialEq)]
@@ -581,7 +620,7 @@ epistat_core::spec! {
             id / get_id: String as into, r _;
             /// The states a subject may occupy at a landmark, as codes, the
             /// origin of the transition first.
-            qualifying / get_qualifying: Vec<u32> as list, r _;
+            qualifying / get_qualifying: StateCodes as into, r _;
             /// The state the transition under test ends in.
             destination / get_destination: u32, r _;
             /// The landmark times.
@@ -639,7 +678,7 @@ impl Markov {
     pub fn fit_data(&self, data: &SurvData<'_>) -> Result<MarkovTest> {
         test(
             data,
-            self.get_qualifying(),
+            self.get_qualifying().as_slice(),
             *self.get_destination(),
             self.get_landmarks(),
             self.get_bootstrap()

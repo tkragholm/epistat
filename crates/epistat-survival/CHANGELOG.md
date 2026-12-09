@@ -12,6 +12,7 @@ Every specification reads a `Table` through named roles, `fit(&data)`, and keeps
 - `SurvfitFit::at` gives `n.risk` as `summary(fit, times = )` does, the weight at risk at the first curve time at or after the horizon, and refuses a time after a group's last; `SurvfitFit::at_extended` reads there as `extend = TRUE`.
 - The Cox tests (`CoxTests::wald`, `score`, `likelihood_ratio` and their robust forms) and `CoxZph::tests` and `global` are core `Test`s; `cox::ChiSquareTest` is gone. Read `statistic()`, `df()` and `p_value()` as options.
 - `EstimatedCox`, the fit of `CoxphWeightit` and `CoxphResponse`, names its coefficients by the terms in `tidy()`, so `estimate("programme")` reads them.
+- `Markov::new` takes the qualifying states as `StateCodes`, from plain integer literals such as `[1, 2]`, a vector, a slice or one code.
 - `Rsadd` defaults to the tolerance `1e-12` and 100 iterations of `ExcessOptions::new`.
 - The `rmap` setters of `RsSurv`, `Survexp`, `RsDiff`, `CmpRel` and `Rsadd` take pairs of string slices, `[("age", "age"), ("year", "year")]`, as `RmapEntry`.
 - A Cox, Fine-Gray or conditional logistic fit whose likelihood is monotone in a column reports the estimates and standard errors of the other columns, as `coxph` and `clogit` do; the diverging column stays `None`, and predictions, residuals and `zph` of such a fit are refused.
