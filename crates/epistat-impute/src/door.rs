@@ -34,7 +34,7 @@ impl Impute {
     ///     .enumerate()
     ///     .map(|(i, v)| (i % 5 != 0).then(|| 2.0 * v + (v * 0.7).sin()))
     ///     .collect();
-    /// let data = Table::builder().f64("x", &x).f64("y", &y).build()?;
+    /// let data = Table::builder().col("x", &x).col("y", &y).build()?;
     /// let imputed = Impute::new(Seed(2026)).apply(&data)?;
     /// assert_eq!(imputed.m(), 5);
     /// assert_eq!(imputed.table(0)?.n_rows(), 40);
@@ -186,7 +186,7 @@ impl Imputed {
                 .name(j)
                 .map_or_else(|| format!("x{j}").into(), Into::into);
             let form = self.forms.as_deref().map_or(&Form::Number, |forms| &forms[j]);
-            builder = builder.column(name, written(values, form));
+            builder = builder.col(name, written(values, form));
         }
         Ok(builder.build()?)
     }

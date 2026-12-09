@@ -691,23 +691,23 @@ impl Fitted for SensitivitySummary {
             self.rows.iter().map(|row| f(row).to_owned()).collect()
         };
         Table::builder()
-            .f64(
+            .col(
                 "value",
                 Col::from_vec(self.rows.iter().map(|row| row.value).collect()),
             )
-            .f64("lower", ends(|row| row.interval.and_then(|i| i.lower)))
-            .f64("upper", ends(|row| row.interval.and_then(|i| i.upper)))
-            .f64(
+            .col("lower", ends(|row| row.interval.and_then(|i| i.lower)))
+            .col("upper", ends(|row| row.interval.and_then(|i| i.upper)))
+            .col(
                 "identified_lower",
                 ends(|row| row.identified.and_then(|s| s.lower)),
             )
-            .f64(
+            .col(
                 "identified_upper",
                 ends(|row| row.identified.and_then(|s| s.upper)),
             )
-            .text("method", text(|row| row.method.label()))
-            .text("delta", text(|row| row.delta.label()))
-            .text("status", text(|row| row.status.as_str()))
+            .col("method", text(|row| row.method.label()))
+            .col("delta", text(|row| row.delta.label()))
+            .col("status", text(|row| row.status.as_str()))
             .build()
             .expect("the columns of a sensitivity summary have one length and distinct names")
     }
@@ -1544,14 +1544,14 @@ impl Fitted for JointPathRegion {
         };
         let periods: Vec<Option<i64>> = self.points.iter().map(|point| point.period).collect();
         Table::builder()
-            .i64("period", Col::from_options(&periods))
-            .f64("estimate", numbers(&|point| Some(point.original.estimate)))
-            .f64("se", numbers(&|point| point.original.se))
-            .f64("robust_lower", numbers(&|point| point.robust.lower))
-            .f64("robust_upper", numbers(&|point| point.robust.upper))
-            .f64("identified_lower", numbers(&|point| point.identified.lower))
-            .f64("identified_upper", numbers(&|point| point.identified.upper))
-            .bool(
+            .col("period", Col::from_options(&periods))
+            .col("estimate", numbers(&|point| Some(point.original.estimate)))
+            .col("se", numbers(&|point| point.original.se))
+            .col("robust_lower", numbers(&|point| point.robust.lower))
+            .col("robust_upper", numbers(&|point| point.robust.upper))
+            .col("identified_lower", numbers(&|point| point.identified.lower))
+            .col("identified_upper", numbers(&|point| point.identified.upper))
+            .col(
                 "robustly_significant",
                 self.points
                     .iter()

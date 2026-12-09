@@ -33,7 +33,7 @@
 //!     .enumerate()
 //!     .map(|(i, v)| (i % 5 != 0).then(|| 2.0 * v + (v * 0.7).sin()))
 //!     .collect();
-//! let data = Table::builder().f64("x", &x).f64("y", &y).build()?;
+//! let data = Table::builder().col("x", &x).col("y", &y).build()?;
 //! let imputed = Impute::new(Seed(2026)).apply(&data)?;
 //! let model = Glm::gaussian(Link::Identity).outcome("y").terms(Terms::new().numeric("x"));
 //! let pooled = imputed.pool_fits(&model, Dfcom::residual(40, 2))?;
@@ -216,7 +216,7 @@ pub use epistat_rng::Error as RngError;
 /// use epistat_impute::prelude::*;
 ///
 /// let income = [Some(1.0), Some(2.0), None, Some(4.0), Some(5.0), Some(6.0)];
-/// let data = Table::builder().f64("income", &income).build()?;
+/// let data = Table::builder().col("income", &income).build()?;
 /// let imputed = Impute::new(Seed(1)).apply(&data)?;
 /// assert_eq!(imputed.table(0)?.n_rows(), 6);
 /// # Ok::<(), Box<dyn std::error::Error>>(())

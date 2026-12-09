@@ -180,7 +180,7 @@ impl Imputed {
     /// let x: Vec<Option<f64>> =
     ///     (0..40).map(|i| (i % 6 != 0).then(|| f64::from(i % 7))).collect();
     /// let y: Vec<f64> = (0..40).map(|i| 1.0 + 0.5 * f64::from(i % 7)).collect();
-    /// let data = Table::builder().f64("x", &x).f64("y", &y).build()?;
+    /// let data = Table::builder().col("x", &x).col("y", &y).build()?;
     /// let imputed = Impute::new(Seed(7)).apply(&data)?;
     /// // the mean of x and its standard error
     /// let pooled = imputed.pool(Dfcom::residual(40, 1), |table| {
@@ -281,7 +281,7 @@ impl Imputed {
     /// let x: Vec<Option<f64>> =
     ///     (0..60).map(|i| (i % 7 != 0).then(|| f64::from(i % 9))).collect();
     /// let y: Vec<f64> = (0..60).map(|i| 0.5 + 0.3 * f64::from(i % 9) + f64::from(i % 4) / 5.0).collect();
-    /// let data = Table::builder().f64("x", &x).f64("y", &y).build()?;
+    /// let data = Table::builder().col("x", &x).col("y", &y).build()?;
     /// let imputed = Impute::new(Seed(11)).apply(&data)?;
     /// let model = Glm::gaussian(Link::Identity).outcome("y").terms(Terms::new().numeric("x"));
     /// let pooled = imputed.pool_fits(&model, Dfcom::residual(60, 2))?;

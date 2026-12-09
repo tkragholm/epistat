@@ -10,7 +10,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .enumerate()
         .map(|(i, v)| (i % 5 != 0).then(|| 2.0 * v + (v * 0.7).sin()))
         .collect();
-    let data = Table::builder().f64("x", &x).f64("y", &y).build()?;
+    let data = Table::builder().col("x", &x).col("y", &y).build()?;
     let imputed = Impute::new(Seed(2026)).apply(&data)?;
     let completed = imputed.table(0)?;
     println!("{} data sets of {} rows", imputed.m(), completed.n_rows());

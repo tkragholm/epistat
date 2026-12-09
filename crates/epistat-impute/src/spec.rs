@@ -279,21 +279,21 @@ epistat_core::spec! {
             /// The number of iterations of each chain.
             max_iterations / get_max_iterations: usize = 5, r "maxit";
             /// The method of each column named, in place of the default.
-            methods / get_methods: Vec<(String, ImputeMethod)> = Vec::new(), r "method";
+            methods / get_methods: Vec<(String, ImputeMethod)> as list = Vec::new(), r "method";
             /// The predictors of each column named, in place of every other
             /// column.
-            predictors / get_predictors: Vec<(String, Vec<String>)> = Vec::new(), r "predictorMatrix";
+            predictors / get_predictors: Vec<(String, Vec<String>)> as list = Vec::new(), r "predictorMatrix";
             /// The kind of each column named, in place of the kind its type
             /// gives.
-            kinds / get_kinds: Vec<(String, VariableKind)> = Vec::new(), r _;
+            kinds / get_kinds: Vec<(String, VariableKind)> as list = Vec::new(), r _;
         }
         maybe {
             /// The columns of the table that take part, in this order; every
             /// column when unset.
-            columns / get_columns: Vec<String>, r _;
+            columns / get_columns: Vec<String> as list, r _;
             /// The order in which the incomplete columns are visited; left to
             /// right when unset.
-            visit_order / get_visit_order: Vec<String>, r "visitSequence";
+            visit_order / get_visit_order: Vec<String> as list, r "visitSequence";
         }
     }
 }
