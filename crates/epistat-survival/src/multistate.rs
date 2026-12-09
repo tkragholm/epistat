@@ -161,8 +161,8 @@ use epistat_core::role::Weights;
 use core::fmt;
 
 use epistat_core::{
-    CodeOrder, Curve, CurveRow, Diagnostics, Estimator, FitError, Fitted, Glance, Level, Measure,
-    Missing, Seed, StandardErrors, Table, TimeUnit,
+    CodeOrder, Curve, CurveRow, Diagnostics, Estimator, FitError, Fitted, Glance, Horizon, Level,
+    Measure, Missing, Seed, StandardErrors, Table, TimeUnit,
 };
 use epistat_inference::Influence;
 use epistat_rng::{dirichlet_weights, replicate_seed};
@@ -1317,7 +1317,12 @@ pub(crate) fn variance_dfbeta(
     v: &OccupationVarianceOptions,
 ) -> Result<(OccupationVariance, Vec<f64>)> {
     check_ascending(times, "times", true)?;
-    check_ascending(&v.horizons, "horizons", false)?;
+    let horizons = v
+        .horizons
+        .iter()
+        .map(|&h| crate::check::horizon_time(h, None))
+        .collect::<Result<Vec<f64>>>()?;
+    check_ascending(&horizons, "horizons", false)?;
     check_ascending(&v.influence_times, "influence_times", false)?;
     if !v.origin.is_finite() {
         return Err(Error::options("origin must be finite"));
@@ -1416,7 +1421,7 @@ pub(crate) fn variance_dfbeta(
             p0: &initial,
             u0: u0.as_deref(),
             origin: v.origin,
-            horizons: &v.horizons,
+            horizons: &horizons,
             snapshots: &snapshots,
         },
     );
@@ -1428,7 +1433,7 @@ pub(crate) fn variance_dfbeta(
         se_cumhaz: out.std_c,
         se_time: out.std_a,
         se_initial: out.std_initial,
-        horizons: v.horizons.clone(),
+        horizons: horizons.clone(),
         se_rmean: out.std_h,
         n_states: states,
         n_clusters,

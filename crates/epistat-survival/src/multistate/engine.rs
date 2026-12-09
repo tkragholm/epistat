@@ -178,8 +178,8 @@ pub struct OccupationVarianceOptions {
     pub origin: f64,
     /// Horizons at which the standard error of the restricted time in each
     /// state, from `origin`, is wanted. Ascending. A horizon not after `origin`
-    /// has a standard error of 0.
-    pub horizons: Vec<f64>,
+    /// has a standard error of 0. In the data's unit.
+    pub horizons: Vec<Horizon>,
     /// Times at which the influence of every cluster is returned. Ascending. The
     /// influence at a time is that after the last of `times` not after it, and
     /// that of the initial distribution before the first. The influence of all

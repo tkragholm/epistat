@@ -138,7 +138,7 @@ epistat_core::spec! {
     /// with the person as the cluster.
     ///
     /// [`fit`](Self::fit) reads one row per person from a [`Table`], makes
-    /// the pseudo-values at the [`times`](Self::times) by
+    /// the pseudo-values at the [`horizons`](Self::horizons) by
     /// [`estimate`](super::estimate), and fits them on an intercept, an
     /// effect of each time and the design of [`terms`](Self::terms). The
     /// coefficients are named `(Intercept)`, `time[2]` and so on for the
@@ -156,9 +156,9 @@ epistat_core::spec! {
             target / get_target: Target, r "type";
             /// The link: identity, log, logit or complementary log-log.
             link / get_link: Link, r "link";
-            /// The times of the pseudo-values, ascending, in the data's unit
+            /// The horizons of the pseudo-values, ascending, in the data's unit
             /// or in a unit of their own when the outcome has one.
-            times / get_times: Vec<Horizon> as list, r "time";
+            horizons / get_horizons: Vec<Horizon> as list, r "time";
         }
         optional {
             /// The covariates, built into the design after the intercept and
@@ -255,7 +255,7 @@ impl PseudoGlm {
             None,
             |bound, surv, design| {
                 let times = self
-                    .get_times()
+                    .get_horizons()
                     .iter()
                     .map(|&h| crate::check::horizon_time(h, bound.unit()))
                     .collect::<Result<Vec<f64>>>()?;

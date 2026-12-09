@@ -928,7 +928,12 @@ pub(crate) fn variance_dfbeta(
     opts: &AalenJohansenOptions,
     v: &AalenJohansenVarianceOptions,
 ) -> Result<(AalenJohansenVariance, Vec<Vec<f64>>)> {
-    check_ascending(&v.horizons, "horizons", false)?;
+    let horizons = v
+        .horizons
+        .iter()
+        .map(|&h| crate::check::horizon_time(h, None))
+        .collect::<Result<Vec<f64>>>()?;
+    check_ascending(&horizons, "horizons", false)?;
     check_ascending(&v.influence_times, "influence_times", false)?;
     let data = data.clone().with_timefix(opts.timefix)?;
     let surv = data.followup();
@@ -979,7 +984,7 @@ pub(crate) fn variance_dfbeta(
         se_time: vec![Vec::new(); k],
         causes,
         origin,
-        horizons: v.horizons.clone(),
+        horizons: horizons.clone(),
         influence_times: v.influence_times.clone(),
         n_rows: data.n_rows(),
         n_used,
@@ -1050,7 +1055,7 @@ pub(crate) fn variance_dfbeta(
                 p0: &p0,
                 u0: None,
                 origin,
-                horizons: &v.horizons,
+                horizons: &horizons,
                 snapshots: &snapshots,
             },
         );

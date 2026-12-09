@@ -17,9 +17,9 @@ pub struct AalenJohansenOptions {
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct AalenJohansenVarianceOptions {
     /// Horizons at which the standard error of the restricted time in each
-    /// state, from the start of the curves, is wanted. Ascending. Empty, the
-    /// default, asks for none.
-    pub horizons: Vec<f64>,
+    /// state, from the start of the curves, is wanted. Ascending, in the
+    /// data's unit. Empty, the default, asks for none.
+    pub horizons: Vec<Horizon>,
     /// Times at which the influence of every cluster is returned. Ascending.
     /// The influence at a time is that after the last exit time not after it,
     /// and zero before the first. Empty, the default, asks for none: the
