@@ -261,6 +261,11 @@ impl From<Spline> for Variable {
 ///     .spline(Spline::natural("bmi", Knots::df(3)))
 ///     .interaction(["exposed", "sex"]);
 /// assert_eq!(terms.len(), 5);
+///
+/// // One column, or several main effects, convert where `Terms` is taken.
+/// assert_eq!(Terms::from("arm"), Terms::new().add("arm"));
+/// assert_eq!(Terms::from(["age", "arm"]), Terms::new().add("age").add("arm"));
+/// assert_eq!(Terms::from(Factor::new("parity").reference("1")).len(), 1);
 /// ```
 ///
 /// A variable has one coding wherever it appears: an interaction of a
@@ -289,6 +294,65 @@ impl Entry {
             Self::Main(variable) => core::slice::from_ref(variable),
             Self::Interaction(variables) => variables,
         }
+    }
+}
+
+/// One column, coded by its kind as [`Terms::add`] codes it.
+impl From<&str> for Terms {
+    fn from(column: &str) -> Self {
+        Self::new().add(column)
+    }
+}
+
+/// One column, coded by its kind as [`Terms::add`] codes it.
+impl From<String> for Terms {
+    fn from(column: String) -> Self {
+        Self::new().add(column)
+    }
+}
+
+/// Main effects of the columns, in order, each coded by its kind as
+/// [`Terms::add`] codes it: `.terms(["age", "sex"])`.
+impl<const N: usize> From<[&str; N]> for Terms {
+    fn from(columns: [&str; N]) -> Self {
+        columns.into_iter().fold(Self::new(), Self::add)
+    }
+}
+
+/// Main effects of the columns, in order, each coded by its kind as
+/// [`Terms::add`] codes it.
+impl From<Vec<&str>> for Terms {
+    fn from(columns: Vec<&str>) -> Self {
+        columns.into_iter().fold(Self::new(), Self::add)
+    }
+}
+
+/// Main effects of the columns, in order, each coded by its kind as
+/// [`Terms::add`] codes it.
+impl From<Vec<String>> for Terms {
+    fn from(columns: Vec<String>) -> Self {
+        columns.into_iter().fold(Self::new(), Self::add)
+    }
+}
+
+/// One factor.
+impl From<Factor> for Terms {
+    fn from(factor: Factor) -> Self {
+        Self::new().factor(factor)
+    }
+}
+
+/// One spline.
+impl From<Spline> for Terms {
+    fn from(spline: Spline) -> Self {
+        Self::new().spline(spline)
+    }
+}
+
+/// One variable as a main effect.
+impl From<Variable> for Terms {
+    fn from(variable: Variable) -> Self {
+        Self::new().main(variable)
     }
 }
 
