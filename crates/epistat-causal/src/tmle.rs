@@ -220,6 +220,7 @@ pub mod survival;
 
 use epistat_core::{
     Acceptances, CaseWeights, CodeOrder, Coefficients, Contrast, Covariance, Diagnostics, Estimand,
+    Estimate,
     Estimator, FitError, FitPolicy, Fitted, Glance, Level, Missing, OpenProbability, Probability,
     Table, Tidy, VarianceKind, Weights,
 };
@@ -360,7 +361,7 @@ epistat_core::spec! {
     ///     .treatment("statin")
     ///     .terms(x)
     ///     .fit(&cohort)?;
-    /// assert!(fit.contrast.difference.se.is_some());
+    /// assert!(fit.difference().se.is_some());
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[derive(Clone, Debug, PartialEq)]
@@ -715,7 +716,7 @@ pub struct TmleFit {
     /// treated (`mean0`), their difference and their ratio, the ratio with its
     /// interval on its own scale and the p-value of a ratio of 1; `None` when
     /// `mean0` is 0.
-    pub contrast: Contrast,
+    contrast: Contrast,
     /// The plug-in estimate from the predictions before targeting.
     pub initial: PlugIn,
     /// The influence functions of `mean1` (column 0) and `mean0` (column 1) on
@@ -764,6 +765,22 @@ pub struct TmleFit {
 }
 
 impl TmleFit {
+    /// The mean outcome had everyone been treated (`mean1`), had no one been
+    /// treated (`mean0`), their difference and their ratio, the ratio with
+    /// its interval on its own scale and the p-value of a ratio of 1; `None`
+    /// when `mean0` is 0.
+    #[must_use]
+    pub const fn contrast(&self) -> &Contrast {
+        &self.contrast
+    }
+
+    /// The treated mean minus the control mean: a risk difference for a
+    /// binary outcome.
+    #[must_use]
+    pub const fn difference(&self) -> &Estimate {
+        &self.contrast.difference
+    }
+
     /// The specification that was fitted.
     #[must_use]
     pub const fn spec(&self) -> &Tmle {
@@ -815,7 +832,7 @@ impl Fitted for TmleFit {
 impl core::fmt::Display for TmleFit {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         let title = format!("Targeted maximum likelihood estimation, {}", self.estimand);
-        crate::fitted::display(self, &title, f)
+        crate::fitted::display_contrast(f, &title, &self.contrast, &self.diagnostics)
     }
 }
 

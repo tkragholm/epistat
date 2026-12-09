@@ -67,6 +67,26 @@ where
     Ok(())
 }
 
+/// The printed form of a two-arm result: its title, the two means with their
+/// difference and ratio, and a line for each concern its diagnostics hold.
+pub(crate) fn display_contrast(
+    f: &mut fmt::Formatter<'_>,
+    title: &str,
+    contrast: &epistat_core::Contrast,
+    diagnostics: &Diagnostics,
+) -> fmt::Result {
+    writeln!(f, "{title}")?;
+    match f.precision() {
+        Some(d) => write!(f, "{contrast:.d$}")?,
+        None => write!(f, "{contrast}")?,
+    }
+    let lines = diagnostics.to_string();
+    if !lines.is_empty() {
+        write!(f, "\n{lines}")?;
+    }
+    Ok(())
+}
+
 /// Implements [`Fitted`](epistat_core::Fitted) and `Display` for a result
 /// that implements [`Tidy`]: the diagnostics from the expression after
 /// `diagnostics` ([`CLEAN`] for a result that records no concern), the

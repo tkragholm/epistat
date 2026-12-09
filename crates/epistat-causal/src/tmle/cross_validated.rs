@@ -121,7 +121,7 @@ use crate::superlearner::check_given;
 /// let fitted = cross_fit(&data, &glm, &glm, &options)?;
 /// let fit = Tmle::new(Estimand::Ate, Family::Binomial)
 ///     .fit_cross_validated(&fitted.input(&data), &fitted.fold)?;
-/// assert!(fit.contrast.difference.se.is_some());
+/// assert!(fit.difference().se.is_some());
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 ///

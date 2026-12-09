@@ -79,7 +79,8 @@ pub mod cbps;
 pub mod entropy;
 
 use epistat_core::{
-    Coefficients, Contrast, Covariance, EffectScale, Estimand, Glance, Level, Tidy, VarianceKind,
+    Coefficients, Contrast, Covariance, Diagnostics, EffectScale, Estimand, Estimate, Fitted,
+    Glance, Level, Table, Tidy, VarianceKind,
 };
 use epistat_inference::Influence;
 use epistat_linalg::design::Coding;
@@ -268,7 +269,7 @@ pub struct MeanDifference {
     /// for the target, and their ratio with the delta-method standard error,
     /// its interval on its own scale and the p-value of a ratio of 1; `None`
     /// when `mean0` is 0.
-    pub contrast: Contrast,
+    contrast: Contrast,
     /// The influence functions of `mean1` (column 0) and `mean0` (column 1),
     /// per person on the per-unit scale, the units the row numbers, with the
     /// rule of the standard errors: `NoSmallSample` without clusters,
@@ -299,7 +300,51 @@ impl Tidy for MeanDifference {
     }
 }
 
-crate::fitted::fitted!(MeanDifference, "Weighted mean difference", |s| diagnostics &crate::fitted::CLEAN, glance { let n = s.influence.n_units(); Glance::new(n, n) });
+impl MeanDifference {
+    /// The weighted mean outcome of the treated (`mean1`) and of the
+    /// controls (`mean0`), their difference and their ratio, the ratio with
+    /// the delta-method standard error, its interval on its own scale and
+    /// the p-value of a ratio of 1; `None` when `mean0` is 0.
+    #[must_use]
+    pub const fn contrast(&self) -> &Contrast {
+        &self.contrast
+    }
+
+    /// The treated mean minus the control mean, the effect for the target:
+    /// a risk difference for a binary outcome.
+    #[must_use]
+    pub const fn difference(&self) -> &Estimate {
+        &self.contrast.difference
+    }
+}
+
+impl Fitted for MeanDifference {
+    type Error = crate::Error;
+
+    fn diagnostics(&self) -> &Diagnostics {
+        &crate::fitted::CLEAN
+    }
+
+    fn glance(&self) -> Glance {
+        let n = self.influence.n_units();
+        Glance::new(n, n)
+    }
+
+    fn to_table(&self) -> Table<'static> {
+        crate::fitted::tidy_table(self)
+    }
+}
+
+impl core::fmt::Display for MeanDifference {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        crate::fitted::display_contrast(
+            f,
+            "Weighted mean difference",
+            &self.contrast,
+            &crate::fitted::CLEAN,
+        )
+    }
+}
 
 /// The totals of a [`GroupSummary`], added one person at a time.
 #[derive(Clone, Copy)]

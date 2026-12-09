@@ -110,6 +110,7 @@
 
 use epistat_core::{
     Acceptances, CaseWeights, CodeOrder, Coefficients, Contrast, Covariance, Diagnostics, Estimand,
+    Estimate,
     Estimator, FitError, FitPolicy, Fitted, Glance, InputError, Level, Missing, Table, Tidy,
     VarianceKind, Weights,
 };
@@ -200,7 +201,7 @@ epistat_core::spec! {
     ///     .treatment("statin")
     ///     .terms(Terms::new().add("statin").numeric("age"))
     ///     .fit(&cohort)?;
-    /// assert!(fit.contrast.difference.se.is_some());
+    /// assert!(fit.difference().se.is_some());
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[derive(Clone, Debug, PartialEq)]
@@ -376,7 +377,7 @@ impl Gcomputation {
     ///     cluster: None,
     /// };
     /// let fit = Gcomputation::new(Estimand::Ate, Family::Binomial).fit_data(&input)?;
-    /// assert!(fit.contrast.difference.se.is_some());
+    /// assert!(fit.difference().se.is_some());
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     ///
@@ -474,7 +475,7 @@ pub struct GcomputationFit {
     /// ratio, the ratio with the delta-method standard error, its interval on
     /// the scale of the ratio and the p-value of a ratio of 1; `None` when
     /// `mean0` is 0.
-    pub contrast: Contrast,
+    contrast: Contrast,
     /// The influence functions of `mean1` (column 0) and `mean0` (column 1),
     /// per person on the per-unit scale, keyed by row, with the rule of the
     /// standard errors: `NoSmallSample` without clusters, `SmallSample` with
@@ -496,6 +497,23 @@ pub struct GcomputationFit {
 }
 
 impl GcomputationFit {
+    /// The mean outcome had everyone in the population been treated
+    /// (`mean1`), had no one been (`mean0`), their difference and their
+    /// ratio, the ratio with the delta-method standard error, its interval on
+    /// the scale of the ratio and the p-value of a ratio of 1; `None` when
+    /// `mean0` is 0.
+    #[must_use]
+    pub const fn contrast(&self) -> &Contrast {
+        &self.contrast
+    }
+
+    /// The treated mean minus the control mean: a risk difference for a
+    /// binary outcome.
+    #[must_use]
+    pub const fn difference(&self) -> &Estimate {
+        &self.contrast.difference
+    }
+
     /// The specification that was fitted.
     #[must_use]
     pub const fn spec(&self) -> &Gcomputation {
@@ -553,7 +571,8 @@ impl core::fmt::Display for GcomputationFit {
                 "Doubly robust g-computation, clever covariates"
             }
         };
-        crate::fitted::display(self, &format!("{method}, {}", self.estimand), f)
+        let title = format!("{method}, {}", self.estimand);
+        crate::fitted::display_contrast(f, &title, &self.contrast, &self.diagnostics)
     }
 }
 

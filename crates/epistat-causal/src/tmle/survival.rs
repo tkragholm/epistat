@@ -190,7 +190,7 @@ pub struct SurvivalTmle {
     /// been treated (`mean0`), their difference and their ratio, the ratio
     /// with its interval on its own scale and the p-value of a ratio of 1;
     /// `None` when the risk of the controls is 0.
-    pub contrast: Contrast,
+    contrast: Contrast,
     /// The plug-in risks from the given hazards, before targeting.
     pub initial: PlugIn,
     /// The influence functions of the risk of the treated (column 0) and of
@@ -931,7 +931,7 @@ epistat_core::spec! {
     ///     .treatment("a")
     ///     .covariates(Terms::new().numeric("x"))
     ///     .fit(&data)?;
-    /// assert!(fit.tmle.contrast.difference.se.is_some());
+    /// assert!(fit.difference().se.is_some());
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[derive(Clone, Debug, PartialEq)]
@@ -1158,7 +1158,37 @@ impl Estimator for TmleSurvival {
     }
 }
 
+impl SurvivalTmle {
+    /// The risk by the horizon had everyone been treated (`mean1`), had no
+    /// one been treated (`mean0`), their difference and their ratio, the
+    /// ratio with its interval on its own scale and the p-value of a ratio
+    /// of 1; `None` when the risk of the controls is 0.
+    #[must_use]
+    pub const fn contrast(&self) -> &Contrast {
+        &self.contrast
+    }
+
+    /// The risk of the treated minus the risk of the controls.
+    #[must_use]
+    pub const fn difference(&self) -> &epistat_core::Estimate {
+        &self.contrast.difference
+    }
+}
+
 impl SurvivalTmleGlm {
+    /// The contrast of the risks by the horizon, as
+    /// [`SurvivalTmle::contrast`].
+    #[must_use]
+    pub const fn contrast(&self) -> &Contrast {
+        &self.tmle.contrast
+    }
+
+    /// The risk of the treated minus the risk of the controls.
+    #[must_use]
+    pub const fn difference(&self) -> &epistat_core::Estimate {
+        &self.tmle.contrast.difference
+    }
+
     /// The specification of the fit, `None` for a fit through the engine
     /// alone.
     #[must_use]

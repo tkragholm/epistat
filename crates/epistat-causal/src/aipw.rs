@@ -478,8 +478,8 @@ impl AipwFit {
     /// The treated mean minus the control mean: a risk difference for a
     /// binary outcome.
     #[must_use]
-    pub fn difference(&self) -> Estimate {
-        self.contrast.difference.clone()
+    pub const fn difference(&self) -> &Estimate {
+        &self.contrast.difference
     }
 
     /// The influence functions of `mean1` (column 0) and `mean0` (column 1),
@@ -615,7 +615,7 @@ impl core::fmt::Display for AipwFit {
                 t.n_removed
             )),
         );
-        crate::fitted::display(self, &title, f)
+        crate::fitted::display_contrast(f, &title, &self.contrast, &self.diagnostics)
     }
 }
 
