@@ -37,7 +37,7 @@ use core::fmt;
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
 
-use crate::error::{Classify, ErrorKind};
+use crate::error::{Classify, Concept};
 
 /// Input an estimator cannot use.
 #[non_exhaustive]
@@ -80,7 +80,7 @@ pub enum InputError {
         /// The row of the value, for an argument with one value per row.
         row: Option<usize>,
     },
-    /// `input.not_below`: an argument's value is not below the limit the call
+    /// `input.domain`: an argument's value is not below the limit the call
     /// sets for it, such as a lag that must be below the number of periods.
     NotBelow {
         /// The argument.
@@ -113,7 +113,7 @@ pub enum InputError {
         /// The unit, as its code.
         unit: u32,
     },
-    /// `input.too_large`: an argument has more entries than its index type
+    /// `input.domain`: an argument has more entries than its index type
     /// can number.
     TooLarge {
         /// The argument.
@@ -123,13 +123,13 @@ pub enum InputError {
         /// The count given.
         found: u64,
     },
-    /// `input.all_zero`: an argument whose values may be zero is zero in
+    /// `input.domain`: an argument whose values may be zero is zero in
     /// every row, as case weights that leave no row in the fit.
     AllZero {
         /// The argument.
         what: &'static str,
     },
-    /// `input.percentage`: a proportion in `(0, 1)`, such as a confidence
+    /// `input.domain`: a proportion in `(0, 1)`, such as a confidence
     /// level, was given as a percentage between 1 and 100, as `95` for
     /// `0.95`.
     Percentage {
@@ -205,24 +205,24 @@ impl fmt::Display for InputError {
 impl std::error::Error for InputError {}
 
 impl Classify for InputError {
-    fn kind(&self) -> ErrorKind {
-        ErrorKind::Input
+    fn code(&self) -> Concept {
+        match self {
+            Self::Length { .. } => Concept::Length,
+            Self::Empty { .. } => Concept::Empty,
+            Self::NotFinite { .. } => Concept::NotFinite,
+            Self::Domain { .. }
+            | Self::NotBelow { .. }
+            | Self::TooLarge { .. }
+            | Self::AllZero { .. }
+            | Self::Percentage { .. } => Concept::Domain,
+            Self::Unsorted { .. } => Concept::Unsorted,
+            Self::Duplicate { .. } => Concept::Duplicate,
+            Self::NotConstant { .. } => Concept::NotConstant,
+        }
     }
 
-    fn code(&self) -> &'static str {
-        match self {
-            Self::Length { .. } => "input.length",
-            Self::Empty { .. } => "input.empty",
-            Self::NotFinite { .. } => "input.not_finite",
-            Self::Domain { .. } => "input.domain",
-            Self::NotBelow { .. } => "input.not_below",
-            Self::Unsorted { .. } => "input.unsorted",
-            Self::Duplicate { .. } => "input.duplicate",
-            Self::NotConstant { .. } => "input.not_constant",
-            Self::TooLarge { .. } => "input.too_large",
-            Self::AllZero { .. } => "input.all_zero",
-            Self::Percentage { .. } => "input.percentage",
-        }
+    fn origin(&self) -> &'static str {
+        "epistat-core"
     }
 }
 

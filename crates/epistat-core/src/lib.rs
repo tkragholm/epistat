@@ -146,7 +146,7 @@ pub use coefficients::{Coefficients, EffectScale, Glance, Term, Tidy, TidyRow, V
 pub use col::Col;
 pub use covariance::Covariance;
 pub use day::Day;
-pub use error::{Classify, ErrorKind};
+pub use error::{Classify, Concept, ErrorKind, UnknownConcept};
 pub use estimand::Estimand;
 pub use estimate::{Contrast, Coverage, Estimate, Interval, Scale};
 pub use event_study::EventStudy;
