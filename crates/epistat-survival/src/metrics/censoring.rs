@@ -8,19 +8,19 @@
 
 use crate::step::Steps;
 
-/// The censoring distribution `G(t) = P(C > t)` as a step function.
+/// The censoring distribution $G(t) = \Pr(C > t)$ as a step function.
 ///
-/// The risk set at a censoring time `c` is the rows censored at `c` and the
-/// rows with a later time. A death at `c` has left it: deaths come before
+/// The risk set at a censoring time $c$ is the rows censored at $c$ and the
+/// rows with a later time. A death at $c$ has left it: deaths come before
 /// censorings at a tied time. `survival::rttright` and `brier` reach this by
 /// moving every censoring time right by less than the smallest gap, and
 /// `prodlim` with `reverse = TRUE`, which `riskRegression::Score` uses, does
-/// the same at a tie. With `deaths_first` false the deaths at `c` are in the
+/// the same at a tie. With `deaths_first` false the deaths at $c$ are in the
 /// risk set, the plain Kaplan-Meier estimate of the censoring times, which is
 /// what `survfit(Surv(time, 1 - status) ~ 1)` gives.
 #[derive(Debug, Clone)]
 pub(crate) struct CensoringKm {
-    /// `G` just after each distinct censoring time, ascending, and 1 before
+    /// $G$ just after each distinct censoring time, ascending, and 1 before
     /// the first.
     pub curve: Steps,
     /// The weight at risk at each time, as the estimate itself counts it.
@@ -86,12 +86,12 @@ impl CensoringKm {
         out
     }
 
-    /// `G(t)`: the censorings at or before `t` are counted.
+    /// $G(t)$: the censorings at or before $t$ are counted.
     pub(crate) fn at(&self, t: f64) -> f64 {
         self.curve.at(t)
     }
 
-    /// `G(t-)`: only the censorings before `t` are counted.
+    /// $G(t-)$: only the censorings before $t$ are counted.
     pub(crate) fn before(&self, t: f64) -> f64 {
         self.curve.before(t)
     }

@@ -48,7 +48,7 @@ impl Sorted {
         self.kind.iter().map(|&k| k == Kind::Censored).collect()
     }
 
-    /// The number of positions with `time <= t`.
+    /// The number of positions with a time $\le t$.
     pub(super) fn count_through(&self, t: f64) -> usize {
         self.time.partition_point(|&u| u <= t)
     }

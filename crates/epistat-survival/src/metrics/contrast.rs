@@ -2,15 +2,26 @@
 //! under the curve, with the standard error from the paired influence
 //! functions, as the contrasts of `riskRegression::Score` (`contrasts = TRUE`).
 //!
-//! Two models scored on the same rows have influence functions `IF_a` and
-//! `IF_b` for the same metric, each with the first-order error of the estimate
-//! as its mean. The difference `a - b` has the influence function `IF_a -
-//! IF_b`, and its standard error is `sd(IF_a - IF_b) / sqrt(N)`, `sd` with the
-//! divisor `N - 1`, which allows for the two estimates being computed on the
+//! Two models scored on the same rows have influence functions $\mathrm{IF}_a$ and
+//! $\mathrm{IF}_b$ for the same metric, each with the first-order error of the estimate
+//! as its mean. The estimand is the difference $\theta_a - \theta_b$ of the two metrics, estimated by $\hat\theta_a - \hat\theta_b$. It has the influence function $\mathrm{IF}_a -
+//! \mathrm{IF}_b$, and its standard error is
+//!
+//! $$
+//! \mathrm{se} = \mathrm{sd}(\mathrm{IF}_a - \mathrm{IF}_b) / \sqrt{N},
+//! $$
+//!
+//! with $\mathrm{sd}$ taking the
+//! divisor $N - 1$, which allows for the two estimates being computed on the
 //! same rows and, when the censoring distribution is estimated, from the same
-//! weights. The limits are `difference -+ z se` with `z` the `1 - (1 - level) /
-//! 2` quantile of the normal distribution, and the p-value is `2 (1 -
-//! Phi(|difference / se|))`: the Wald test that the two scores are equal.
+//! weights. The limits are $\text{difference} \pm z \thinspace \mathrm{se}$ with $z$ the $1 - (1 - \text{level}) / 2$
+//! quantile of the normal distribution, and the p-value is
+//!
+//! $$
+//! 2 \bigl(1 - \Phi(\lvert \text{difference} / \mathrm{se} \rvert)\bigr),
+//! $$
+//!
+//! the Wald test that the two scores are equal.
 //!
 //! Compare a model with the null model by scoring both with
 //! [`ScoreOptions::influence`](super::score::ScoreOptions::influence)
