@@ -284,30 +284,82 @@ fn at_least_two(what: &'static str, m: usize) -> Result<(), Error> {
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Pooled {
+    m: usize,
+    estimate: f64,
+    scale: Scale,
+    within: f64,
+    between: f64,
+    total: f64,
+    riv: Option<f64>,
+    lambda: Option<f64>,
+    fmi: Option<f64>,
+    df: Option<f64>,
+}
+
+impl Pooled {
     /// The number of imputed data sets.
-    pub m: usize,
+    #[must_use]
+    pub const fn m(&self) -> usize {
+        self.m
+    }
+
     /// The pooled estimate on the scale of the pooling: the log of the
     /// estimates for estimates on [`Scale::Log`].
-    pub estimate: f64,
+    #[must_use]
+    pub const fn estimate(&self) -> f64 {
+        self.estimate
+    }
+
     /// The scale the estimates were pooled on.
-    pub scale: Scale,
+    #[must_use]
+    pub const fn scale(&self) -> Scale {
+        self.scale
+    }
+
     /// The within-imputation variance.
-    pub within: f64,
+    #[must_use]
+    pub const fn within(&self) -> f64 {
+        self.within
+    }
+
     /// The between-imputation variance.
-    pub between: f64,
+    #[must_use]
+    pub const fn between(&self) -> f64 {
+        self.between
+    }
+
     /// The total variance.
-    pub total: f64,
+    #[must_use]
+    pub const fn total(&self) -> f64 {
+        self.total
+    }
+
     /// The relative increase in variance, `None` when the within variance is
     /// zero.
-    pub riv: Option<f64>,
+    #[must_use]
+    pub const fn riv(&self) -> Option<f64> {
+        self.riv
+    }
+
     /// The proportion of the total variance due to the missing data, `None`
     /// when the total variance is zero.
-    pub lambda: Option<f64>,
+    #[must_use]
+    pub const fn lambda(&self) -> Option<f64> {
+        self.lambda
+    }
+
     /// The fraction of missing information, `None` when `lambda` is.
-    pub fmi: Option<f64>,
+    #[must_use]
+    pub const fn fmi(&self) -> Option<f64> {
+        self.fmi
+    }
+
     /// The degrees of freedom of the t reference distribution, `None` when
     /// the total variance is zero.
-    pub df: Option<f64>,
+    #[must_use]
+    pub const fn df(&self) -> Option<f64> {
+        self.df
+    }
 }
 
 impl Pooled {
@@ -746,18 +798,40 @@ pub enum NegativeRiv {
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct MultiTest {
+    method: MultiMethod,
+    test: Test,
+    riv: f64,
+    truncated: bool,
+}
+
+impl MultiTest {
     /// The method.
-    pub method: MultiMethod,
+    #[must_use]
+    pub const fn method(&self) -> MultiMethod {
+        self.method
+    }
+
     /// The F test: its statistic, `None` when it is not finite; `df`, the
     /// numerator degrees of freedom, the number of parameters; the
     /// denominator degrees of freedom in [`NullDistribution::F`], infinite when the
     /// data sets agree; and the upper tail probability, `None` when the F
     /// distribution function does not converge.
-    pub test: Test,
+    #[must_use]
+    pub const fn test(&self) -> &Test {
+        &self.test
+    }
+
     /// The relative increase in variance that went into `df2`.
-    pub riv: f64,
+    #[must_use]
+    pub const fn riv(&self) -> f64 {
+        self.riv
+    }
+
     /// Whether a negative statistic or relative increase was set to 0.
-    pub truncated: bool,
+    #[must_use]
+    pub const fn truncated(&self) -> bool {
+        self.truncated
+    }
 }
 
 impl AsRef<Test> for MultiTest {

@@ -424,7 +424,7 @@ impl PooledFit {
     /// The number of imputed data sets pooled.
     #[must_use]
     pub fn m(&self) -> usize {
-        self.pooled.first().map_or(0, |p| p.m)
+        self.pooled.first().map_or(0, |p| p.m())
     }
 }
 
@@ -454,10 +454,10 @@ impl Tidy for PooledFit {
             .collect();
         for (j, (name, pooled)) in self.names.iter().zip(&self.pooled).enumerate() {
             let estimate = pooled.to_estimate(level);
-            let statistic = pooled.se().map(|se| pooled.estimate / se);
+            let statistic = pooled.se().map(|se| pooled.estimate() / se);
             terms.push(Term::new(name.clone(), Some(estimate), statistic));
-            df.push(pooled.df.filter(|df| df.is_finite()));
-            values[j * k + j] = Some(pooled.total);
+            df.push(pooled.df().filter(|df| df.is_finite()));
+            values[j * k + j] = Some(pooled.total());
         }
         let table = Coefficients::new(
             terms,
@@ -503,7 +503,7 @@ impl Fitted for PooledFit {
         if table.n_rows() != self.pooled.len() {
             return table;
         }
-        let fmi: Vec<Option<f64>> = self.pooled.iter().map(|p| p.fmi).collect();
+        let fmi: Vec<Option<f64>> = self.pooled.iter().map(|p| p.fmi()).collect();
         table
             .with_column("fmi", Col::from_options(&fmi))
             .expect("a column of the table's length and a new name")
@@ -525,7 +525,7 @@ impl fmt::Display for PooledFit {
             .names
             .iter()
             .zip(&self.pooled)
-            .filter_map(|(name, pooled)| pooled.fmi.map(|fmi| format!("{name} {fmi:.3}")))
+            .filter_map(|(name, pooled)| pooled.fmi().map(|fmi| format!("{name} {fmi:.3}")))
             .collect();
         if !fmi.is_empty() {
             write!(f, "\nFraction of missing information: {}.", fmi.join(", "))?;
