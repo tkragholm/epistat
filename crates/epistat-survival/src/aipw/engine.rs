@@ -24,7 +24,7 @@ pub struct AipwSurvSpec<'a> {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct AipwSurvOptions {
     /// The estimator.
-    pub estimator: Estimator,
+    pub estimator: AipwEstimator,
     /// The ties of the Cox models.
     pub ties: CoxTies,
     /// The rule that makes times equal when they differ by rounding error.
@@ -42,12 +42,13 @@ pub struct AipwSurvOptions {
     /// the augmentation, `None` for the exact sum over every censoring time. See
     /// the module documentation.
     pub grid: Option<usize>,
-    /// Limits within `(0, 1)`, the lower below the upper, to which the
-    /// propensity is truncated, which changes the estimand. `None` is no
-    /// truncation.
-    pub truncation: Option<ProbabilityBounds>,
+    /// What is done to the propensities: [`PropensityRule::Truncate`] moves
+    /// each into its limits, which changes the estimand. The default,
+    /// [`PropensityRule::None`], leaves them as they are; trimming is not
+    /// supported.
+    pub propensity_rule: PropensityRule,
     /// Whether the standard errors add the estimation of the propensity and
-    /// censoring models, for [`Estimator::Iptw`] only. The default takes them
+    /// censoring models, for [`AipwEstimator::Iptw`] only. The default takes them
     /// as known.
     pub nuisance: Nuisance,
 }

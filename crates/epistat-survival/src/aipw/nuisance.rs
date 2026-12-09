@@ -1,7 +1,7 @@
 //! The influence of the estimated propensity and censoring models on the
 //! weighting estimator, [`super::Nuisance::Estimated`].
 //!
-//! The estimator of [`super::Estimator::Iptw`] is `F_a(t) = sum_i phi_i / n`
+//! The estimator of [`super::AipwEstimator::Iptw`] is `F_a(t) = sum_i phi_i / n`
 //! with `phi_i = 1(A_i = a) Y_i(t) exp(L_i)` and the log weight `L_i = -log
 //! pi_a(z_i) + Lambda^C_i(T_i-)`, or `-log G_i(T_i-)` with the product limit.
 //! With the nuisance parameters estimated, the influence of a person `u` gains

@@ -25,10 +25,10 @@
 //!
 //! and the estimate `F_a^(t) = sum phi_i,a(t) / n`. Without censoring `G = 1`,
 //! the integral is 0 and this is the augmented estimator of a binary outcome. The
-//! estimator of [`Estimator::Iptw`] is `sum 1(A_i = a) Y_i(t) / (pi_a G(T_i-)) /
+//! estimator of [`AipwEstimator::Iptw`] is `sum 1(A_i = a) Y_i(t) / (pi_a G(T_i-)) /
 //! n`. It is consistent if the model of the treatment and that of the censoring
 //! are right, or if the models of the event and of the censoring are right, for
-//! [`Estimator::Aiptw`]. Both are the forms of `ate`, which calls
+//! [`AipwEstimator::Aiptw`]. Both are the forms of `ate`, which calls
 //! the first "AIPTW,IPCW": the weight of the event is the inverse of the
 //! censoring survival and the augmentation is the integral above (Ozenne et al.
 //! 2020, after Bai, Tsiatis and O'Brien 2013).
@@ -56,7 +56,7 @@
 //! Cox coefficients and Breslow baseline, through the log weight `-log pi_a +
 //! Lambda^C(T-)`. This is `ate` with `known.nuisance = FALSE`; the terms are
 //! written out in the `nuisance` module. It is the standard error to report
-//! for [`Estimator::Iptw`] when the two models are right. For the augmented
+//! for [`AipwEstimator::Iptw`] when the two models are right. For the augmented
 //! estimator the option is refused: the models' terms vanish when they are
 //! all right, and adding them for a wrong model would also need the
 //! influence of the event model. A person bootstrap, which refits everything,
@@ -159,7 +159,7 @@
 //!    differences in restricted mean lifetimes in observational studies.
 //!    Biometrics 2012;68(4):999-1009.
 
-use epistat_core::{Covariance, Horizon};
+use epistat_core::{Covariance, Horizon, OpenProbability, Probability, PropensityRule};
 use epistat_core::InputError;
 use epistat_core::Level;
 use epistat_glm::{Family, Glm, Link};
@@ -196,7 +196,7 @@ const WAVE: usize = 32;
 /// Which estimator of the risk.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[non_exhaustive]
-pub enum Estimator {
+pub enum AipwEstimator {
     /// Augmented inverse probability weighting, `estimator = "AIPTW"`.
     #[default]
     Aiptw,
@@ -211,13 +211,13 @@ pub enum Estimator {
 #[non_exhaustive]
 pub enum Nuisance {
     /// The models fixed at their estimates, `known.nuisance = TRUE`. For
-    /// [`Estimator::Iptw`] this standard error is conservative; report
+    /// [`AipwEstimator::Iptw`] this standard error is conservative; report
     /// [`Nuisance::Estimated`] there when the two models are right.
     #[default]
     Known,
     /// The influence of the logistic propensity model's coefficients and of
     /// the censoring model added, `known.nuisance = FALSE`, for
-    /// [`Estimator::Iptw`]. See the module documentation.
+    /// [`AipwEstimator::Iptw`]. See the module documentation.
     Estimated,
 }
 
@@ -247,15 +247,51 @@ pub enum AipwCensoring<'a> {
 impl Default for AipwSurvOptions {
     fn default() -> Self {
         Self {
-            estimator: Estimator::Aiptw,
+            estimator: AipwEstimator::Aiptw,
             ties: CoxTies::Efron,
             timefix: TimeFix::default(),
             level: Level::default(),
             product_limit: false,
             grid: None,
-            truncation: None,
+            propensity_rule: PropensityRule::None,
             nuisance: Nuisance::Known,
         }
+    }
+}
+
+/// The limits a propensity is truncated to under `rule`, `None` for
+/// [`PropensityRule::None`].
+///
+/// # Errors
+///
+/// An options error for limits not in increasing order, and unsupported
+/// for trimming, which would change the population the risks standardise.
+fn truncation(rule: PropensityRule) -> Result<Option<ProbabilityBounds>> {
+    match rule {
+        PropensityRule::None => Ok(None),
+        PropensityRule::Truncate { lower, upper } => {
+            let (lo, hi) = (lower.value(), upper.value());
+            if lo >= hi {
+                return Err(Error::options(format!(
+                    "propensity_rule: the truncation limits ({lo}, {hi}) are not in increasing \
+                     order"
+                )));
+            }
+            let probability =
+                |p: OpenProbability| Probability::new(p.value()).map_err(Error::from);
+            ProbabilityBounds::new(probability(lower)?, probability(upper)?)
+                .map(Some)
+                .map_err(|_| {
+                    Error::options(format!(
+                        "propensity_rule: the truncation limits ({lo}, {hi}) are not in \
+                         increasing order"
+                    ))
+                })
+        }
+        _ => Err(Error::unsupported(
+            "propensity_rule",
+            "trimming the propensities: AIPW for survival truncates them only",
+        )),
     }
 }
 
@@ -537,13 +573,7 @@ impl Model {
         times: &[f64],
         opts: &AipwSurvOptions,
     ) -> Result<Self> {
-        if let Some((lo, hi)) = opts.truncation.map(|b| (b.lower(), b.upper()))
-            && !(0.0 < lo && lo < hi && hi < 1.0)
-        {
-            return Err(Error::options(format!(
-                "truncation: ({lo}, {hi}) are not probabilities in increasing order"
-            )));
-        }
+        let truncation = truncation(opts.propensity_rule)?;
         if times.is_empty() {
             return Err(Error::from(InputError::Empty { what: "times" }));
         }
@@ -636,7 +666,7 @@ impl Model {
             .map_err(Error::model("treatment model"))?;
         glm.full_rank().map_err(Error::model("treatment model"))?;
         let estimated = opts.nuisance == Nuisance::Estimated;
-        if estimated && opts.estimator != Estimator::Iptw {
+        if estimated && opts.estimator != AipwEstimator::Iptw {
             return Err(Error::options(
                 "nuisance: the estimated models' variance is given for the weighting estimator; \
                  the augmented estimator's terms of the models vanish when they are right",
@@ -656,7 +686,7 @@ impl Model {
                     "treatment model: row {i} has fitted probability {e}"
                 )));
             }
-            if let Some(bounds) = opts.truncation {
+            if let Some(bounds) = truncation {
                 let clamped = bounds.apply(e);
                 if clamped.to_bits() != e.to_bits() {
                     n_trimmed += 1;
@@ -1246,7 +1276,7 @@ impl Model {
 
     fn estimate(&self, opts: &AipwSurvOptions, route: Route) -> Result<AipwSurv> {
         let (n, k) = (self.n, self.k);
-        let aiptw = opts.estimator == Estimator::Aiptw;
+        let aiptw = opts.estimator == AipwEstimator::Aiptw;
         let aug = (aiptw && self.cells.is_none()).then(|| self.augmentations(route));
         // The values phi_i for both levels and every time.
         let mut phi = vec![0.0; n * 2 * k];
