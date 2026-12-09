@@ -96,7 +96,7 @@
 //! The fit is serial and its result depends only on the times.
 //!
 //! [`Wtd`] reads the dispensings of a table, and
-//! [`engine::waiting_times`](crate::engine::waiting_times) turns dispensing
+//! [`engine::waiting_times`] turns dispensing
 //! days in CSR layout into times. A dispensing on day $d$
 //! of a window of days $[\text{start}, \text{end})$ is at the middle of its
 //! day, so the forward time is $d - \text{start} + 1/2$ and the reverse time
@@ -240,7 +240,7 @@ impl Wtd {
     /// [`FitError::Failed`] with [`Error::Input`] for a missing column, one
     /// of the wrong kind, a null id or day under [`Missing::Error`] and a
     /// window that is empty or inverted; and the errors of
-    /// [`engine::fit_waiting_times`](crate::engine::fit_waiting_times).
+    /// [`engine::fit_waiting_times`].
     /// [`FitError::Refused`], with the fit inside, when the likelihood
     /// search did not converge and the policy does not accept it.
     pub fn fit(&self, data: &Table<'_>) -> Result<WtdFit, FitError<WtdFit, Error>> {

@@ -236,7 +236,7 @@ pub use epistat_optim::Error as OptimError;
 
 /// The names a program that reads tables uses: core's prelude, the
 /// specifications of the table doors, their outputs and the values their
-/// setters take. The slice forms are in [`engine`](crate::engine).
+/// setters take. The slice forms are in [`engine`].
 ///
 /// ```
 /// use epistat_register::prelude::*;

@@ -9,7 +9,7 @@
 //! history says too little. This module implements the core of the method as
 //! the paper describes it, with the parameters supplied by the caller:
 //! [`Pre2dup`] reads the purchases of a table, and
-//! [`engine::drug_use_periods`](crate::engine::drug_use_periods) takes them in
+//! [`engine::drug_use_periods`] takes them in
 //! CSR layout.
 //!
 //! # Method
@@ -289,7 +289,7 @@ impl Pre2dup {
     /// [`Error::Input`] for a missing column, one of the wrong kind, a null
     /// id, day or number of packages under [`Missing::Error`], a null in the
     /// stays, overlapping stays, and the errors of
-    /// [`engine::drug_use_periods`](crate::engine::drug_use_periods).
+    /// [`engine::drug_use_periods`].
     pub fn apply_with_pauses(
         &self,
         purchases: &Table<'_>,
@@ -433,7 +433,7 @@ pub struct DrugUsePeriods {
 impl DrugUsePeriods {
     /// The person of each period: the person's code from
     /// [`Pre2dup::apply`], the person's position in the layout from
-    /// [`engine::drug_use_periods`](crate::engine::drug_use_periods).
+    /// [`engine::drug_use_periods`].
     #[must_use]
     pub fn person(&self) -> &[u32] {
         &self.person

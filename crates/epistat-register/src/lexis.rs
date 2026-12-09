@@ -265,14 +265,14 @@ pub fn split_at_into(
 /// `cuts` are the sources the split was made with, in the same order, and the
 /// result has one column per source with one value per piece.
 ///
-/// - [`Raw::CalendarYears`]: the calendar year of the piece.
-/// - [`Raw::AgeYears`]: the largest of `ages` that the person has reached on
+/// - [`Cuts::CalendarYears`]: the calendar year of the piece.
+/// - [`Cuts::AgeYears`]: the largest of `ages` that the person has reached on
 ///   the first day of the piece, under the rule of the cut.
-/// - [`Raw::CalendarPeriods`]: the latest cut day on or before the first day
+/// - [`Cuts::CalendarPeriods`]: the latest cut day on or before the first day
 ///   of the piece.
-/// - [`Raw::TimeSinceEntry`]: the largest offset with
+/// - [`Cuts::TimeSinceEntry`]: the largest offset with
 ///   $\text{entry} + \text{offset}$ on or before the first day of the piece.
-/// - [`Raw::PerRow`]: the latest of the row's cut days on or before the first
+/// - [`Cuts::PerRow`]: the latest of the row's cut days on or before the first
 ///   day of the piece.
 ///
 /// A piece that starts before the first cut of a source is [`None`] on it, as
