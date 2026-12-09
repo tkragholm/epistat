@@ -9,17 +9,19 @@
 //!
 //! # Algorithm
 //!
-//! With `Q` factors, `g_q(i)` the level of factor `q` on row `i`, prior weights
-//! `w_i` and a column `v`, the projection finds coefficients `alpha_q` that
-//! solve the normal equations
+//! With $Q$ factors, $g_q(i)$ the level of factor $q$ on row $i$, prior weights
+//! $w_i$ and a column $v$, the projection finds coefficients $\alpha_{q,g}$,
+//! one per factor $q$ and level $g$, that solve the normal equations
 //!
-//! ```text
-//! sum_{i: g_q(i) = g} w_i (v_i - sum_r alpha_r[g_r(i)]) = 0     for every q and level g
-//! ```
+//! $$
+//! \sum_{i : g_q(i) = g} w_i \Big(v_i - \sum_r \alpha_{r, g_r(i)}\Big) = 0
+//! \quad \text{for every } q \text{ and level } g,
+//! $$
 //!
-//! and the demeaned column is the residual `r_i = v_i - sum_q alpha_q[g_q(i)]`.
-//! With `S_q[g] = sum_{i: g_q(i) = g} w_i v_i` the level sums of the column and
-//! `W_q[g]` those of the weights, the column is read once for the `S_q`, and
+//! and the demeaned column is the residual
+//! $r_i = v_i - \sum_q \alpha_{q, g_q(i)}$. With
+//! $S_{q,g} = \sum_{i : g_q(i) = g} w_i v_i$ the level sums of the column and
+//! $W_{q,g}$ those of the weights, the column is read once for the $S_q$, and
 //! each iteration reads only the level codes and the weights. Each column is
 //! first centred at its weighted mean, which lies in the span of every factor
 //! and leaves the residual unchanged, so that the criterion below does not
@@ -28,68 +30,73 @@
 //! The classical solver is the method of alternating projections \[1, 2\],
 //! block Gauss-Seidel on the normal equations, which updates one factor at a
 //! time to the weighted level means of what the others leave. Its error falls
-//! by about `1 - 1 / k` a sweep, `k` the condition number below, which is slow
+//! by about $1 - 1/k$ a sweep, $k$ the condition number below, which is slow
 //! on poorly connected designs.
 //!
-//! Eliminating the factor with the most levels, `1`, exactly, `alpha_1 =
-//! W_1^{-1} (S_1 - C_1x x)` with `C_qr` the weighted cross tabulation of
-//! factors `q` and `r` and `x` the coefficients of the others, leaves
+//! Eliminating the factor with the most levels, factor 1, exactly,
+//! $\alpha_1 = W_1^{-1} (S_1 - C_{1x} x)$ with $C_{qr}$ the weighted cross
+//! tabulation of factors $q$ and $r$ and $x$ the coefficients of the others,
+//! leaves
 //!
-//! ```text
-//! S x = c,     S = A_xx - C_x1 W_1^{-1} C_1x,     c = S_x - C_x1 W_1^{-1} S_1
-//! ```
+//! $$
+//! S x = c, \qquad S = A_{xx} - C_{x1} W_1^{-1} C_{1x}, \qquad c = S_x - C_{x1} W_1^{-1} S_1
+//! $$
 //!
-//! with `A_xx` the normal equations of the other factors among themselves.
-//! `S` is positive semi-definite and `c` lies in its range, so conjugate
-//! gradients \[4\] preconditioned by the level weights `M = diag(W_q)`
-//! converge to a solution from `x = 0` \[5\]. The preconditioned residual
-//! `M^{-1} (c - S x)` is exactly the vector of level means `m_q` of the
-//! residual at the point `(alpha_1(x), x)`, where the largest factor's means
+//! with $A_{xx}$ the normal equations of the other factors among themselves.
+//! $S$ is positive semi-definite and $c$ lies in its range, so conjugate
+//! gradients \[4\] preconditioned by the level weights $M = \operatorname{diag}(W_q)$
+//! converge to a solution from $x = 0$ \[5\]. The preconditioned residual
+//! $M^{-1} (c - S x)$ is exactly the vector of level means $m_q$ of the
+//! residual at the point $(\alpha_1(x), x)$, where the largest factor's means
 //! are zero, so the criterion below applies unchanged. The error falls by
-//! about the factor `(sqrt(k) - 1) / (sqrt(k) + 1)` an iteration, `k` the
-//! ratio of the extreme positive eigenvalues of `M^{-1} S`. On a chain of 1000
-//! firms with few movers between neighbours `k` is large: at 10^5 rows the
+//! about the factor $(\sqrt{k} - 1) / (\sqrt{k} + 1)$ an iteration, $k$ the
+//! ratio of the extreme positive eigenvalues of $M^{-1} S$. On a chain of 1000
+//! firms with few movers between neighbours $k$ is large: at $10^5$ rows the
 //! gradients took about 1200 iterations, where alternating projections did not
-//! meet the criterion at `1e-10` in 30 000. An iteration applies `S` once, one
-//! pass over the rows for each factor. The residual `c - S x` is carried by
+//! meet the criterion at `1e-10` in 30 000. An iteration applies $S$ once, one
+//! pass over the rows for each factor. The residual $c - S x$ is carried by
 //! its recursion; when that passes the criterion, the means are computed
 //! afresh at the point, and the iteration continues from them when they do not
 //! pass. LSQR or LSMR on the column-scaled dummies, as some packages use, is
-//! conjugate gradients (or MINRES) on the full equations `A` with the same
+//! conjugate gradients (or MINRES) on the full equations $A$ with the same
 //! preconditioner, without the elimination; on the test designs it took about
 //! twice the iterations. Accelerated alternating projections met the same
 //! criterion no faster on any design measured: as fast on well connected
 //! panels, where both converge in a few iterations, and 4 to 5 times slower on
-//! a sparse worker-firm graph at 10^7 rows.
+//! a sparse worker-firm graph at $10^7$ rows.
 //!
 //! # Convergence criterion
 //!
 //! The iteration stops at a point where every weighted level mean of the
 //! residual is small:
 //!
-//! ```text
-//! m_q[g] = sum_{i: g_q(i) = g} w_i r_i / W_q[g],      max_{q, g} |m_q[g]| <= tol s
-//! ```
+//! $$
+//! m_{q,g} = \frac{1}{W_{q,g}} \sum_{i : g_q(i) = g} w_i r_i, \qquad
+//! \max_{q, g} \lvert m_{q,g} \rvert \le \mathrm{tol} \cdot s
+//! $$
 //!
-//! with `s = sqrt(sum w v_c^2 / sum w)` the weighted root mean square of the
-//! centred column. The `m_q` are the steps a projection of each factor would
+//! with $s = \sqrt{\sum_i w_i v_{c,i}^2 / \sum_i w_i}$ the weighted root mean
+//! square of the centred column $v_c$ and $\mathrm{tol}$ the tolerance of
+//! [`Absorb`]. The $m_q$ are the steps a projection of each factor would
 //! take, and they vanish exactly at the solution. The criterion is checked at
 //! the point that is returned.
 //!
-//! The criterion bounds the error of the demeaned column. Let `D` be the
-//! dummies of all factors, `A = D' W D` and `r*` the exact residual. The error
-//! `e = r - r*` lies in the span of `D`, and `D' W e = D' W r = (W_q[g] m_q[g])`,
-//! so
+//! The criterion bounds the error of the demeaned column. Let $D$ be the
+//! dummies of all factors, $A = D^\top W D$ and $r^\ast$ the exact residual.
+//! The error $e = r - r^\ast$ lies in the span of $D$, and
+//! $D^\top W e = D^\top W r = (W_{q,g} m_{q,g})$, so
 //!
-//! ```text
-//! ||r - r*||_W^2 = gamma' A^+ gamma <= ||gamma||^2 / lambda_+,      gamma = (W_q[g] m_q[g])
-//! ```
+//! $$
+//! \lVert r - r^\ast \rVert_W^2 = \gamma^\top A^{+} \gamma \le \lVert \gamma \rVert^2 / \lambda_{+},
+//! \qquad \gamma = (W_{q,g} m_{q,g})
+//! $$
 //!
-//! with `lambda_+` the smallest positive eigenvalue of `A`, which measures how
-//! well the factors are connected. A regression on demeaned columns is
-//! affected at second order: with `X~ = P X + E` and `y~ = P y + e`, where `E`
-//! and `e` lie in the span of `D` and `P X` is orthogonal to it, `X~' W X~ =
-//! X' P W P X + E' W E` and `X~' W y~ = X' P W P y + E' W e`.
+//! with $\lambda_{+}$ the smallest positive eigenvalue of $A$, which measures
+//! how well the factors are connected. A regression on demeaned columns is
+//! affected at second order: with $\tilde X = P X + E$ and $\tilde y = P y + e$,
+//! where $E$ and $e$ lie in the span of $D$ and $P X$ is orthogonal to it,
+//! $\tilde X^\top W \tilde X = X^\top P W P X + E^\top W E$ and
+//! $\tilde X^\top W \tilde y = X^\top P W P y + E^\top W e$.
 //!
 //! # Singletons
 //!
@@ -102,7 +109,7 @@
 //! # Fixed effects and their normalisation
 //!
 //! The coefficients are identified only up to the redundancies of the
-//! factors; the fitted sums `sum_q alpha_q[g_q(i)]` are unique.
+//! factors; the fitted sums $\sum_q \alpha_{q, g_q(i)}$ are unique.
 //! [`FixedEffects::fixed_effects`] and `FeolsFit::fixed_effects` set
 //! references and recover the other coefficients from the fitted sums.
 //!
@@ -111,7 +118,7 @@
 //! their first rows. In each, the level of the second factor on the
 //! component's first row is set to zero, and a breadth-first pass from it
 //! fixes every other level of the component, each from one row:
-//! `alpha_1[g_1] + alpha_2[g_2]` equals the row's fitted sum. The number of
+//! $\alpha_{1, g_1} + \alpha_{2, g_2}$ equals the row's fitted sum. The number of
 //! references, the number of components, is the number of redundant
 //! coefficients \[6\].
 //!
@@ -468,7 +475,7 @@ impl FixedEffectValues {
     }
 }
 
-/// `sum_i term(i)` over `0..n` by blocks of [`ROW_BLOCK`], each block summed
+/// $\sum_i \mathrm{term}(i)$ over `0..n` by blocks of [`ROW_BLOCK`], each block summed
 /// over stats' eight lanes and the block totals added over the lanes in block
 /// order.
 pub(crate) fn blocked_total(n: usize, term: impl Fn(usize) -> f64 + Sync) -> f64 {
@@ -939,20 +946,20 @@ impl FixedEffects {
         ))
     }
 
-    /// The coefficients `alpha` that solve the normal equations
-    /// `D' W D alpha = b` for given level sums `b`, one slice per factor and
+    /// The coefficients $\alpha$ that solve the normal equations
+    /// $D^\top W D \alpha = b$ for given level sums $b$, one slice per factor and
     /// one value per level in the order of [`FixedEffects::levels`], by the
-    /// iteration of [`FixedEffects::demean`]. With `b = D' W v` this is the
-    /// projection of a column `v`, but `b` need not come from a column: it
+    /// iteration of [`FixedEffects::demean`]. With $b = D^\top W v$ this is the
+    /// projection of a column $v$, but $b$ need not come from a column: it
     /// can carry sums over other rows, as the variance of the imputation
-    /// estimator needs. `b` must lie in the range of `D' W D`, so that with
+    /// estimator needs. $b$ must lie in the range of $D^\top W D$, so that with
     /// two factors the sums over each connected component agree between the
     /// factors; otherwise the iteration does not converge.
     ///
-    /// The criterion is that of [`Absorb`] with the scale `s` replaced by the
-    /// largest level mean `|b_q[g]| / W_q[g]`: every level mean of
-    /// `b - D' W D alpha` is at most `tolerance` times it. The coefficients
-    /// are not normalised; [`FixedEffects::fitted`] gives `D alpha`, which is
+    /// The criterion is that of [`Absorb`] with the scale $s$ replaced by the
+    /// largest level mean $\lvert b_{q,g} \rvert / W_{q,g}$: every level mean of
+    /// $b - D^\top W D \alpha$ is at most `tolerance` times it. The coefficients
+    /// are not normalised; [`FixedEffects::fitted`] gives $D \alpha$, which is
     /// unique.
     ///
     /// # Errors
@@ -1006,7 +1013,7 @@ impl FixedEffects {
             })
     }
 
-    /// `sum_q alpha_q[g_q(i)]` for each row that enters, from coefficients by
+    /// $\sum_q \alpha_{q, g_q(i)}$ for each row that enters, from coefficients by
     /// factor and level as [`FixedEffects::solve_sums`] returns them, added
     /// in factor order.
     ///
@@ -1112,7 +1119,7 @@ impl FixedEffects {
     }
 
     /// `out[g]` is the sum over the rows of level `g` of factor `q` of
-    /// `w_i sum_{r in others} current[r][g_r(i)]`, the factors `others`
+    /// $w_i \sum_{r \in \text{others}} \mathrm{current}_ {r, g_r(i)}$, the factors `others`
     /// in increasing order and without `q`.
     fn other_sums(
         &self,
@@ -1206,7 +1213,7 @@ impl FixedEffects {
         Members { bounds, order }
     }
 
-    /// The fitted sum `sum_q alpha_q[g_q(k)]` of row `k`, added in factor
+    /// The fitted sum $\sum_q \alpha_{q, g_q(k)}$ of row $k$, added in factor
     /// order as in [`FixedEffects::fitted`].
     fn fitted_row(&self, alpha: &[Vec<f64>], k: usize) -> f64 {
         let mut total = 0.0;
@@ -1353,8 +1360,8 @@ fn find_root(parent: &mut [usize], mut x: usize) -> usize {
     x
 }
 
-/// `gamma_m = m u / (1 - m u)`, `u` the unit roundoff: a sum of `m + 1`
-/// terms in floating point is within `gamma_m` times the sum of their
+/// $\gamma_m = m u / (1 - m u)$, $u$ the unit roundoff: a sum of $m + 1$
+/// terms in floating point is within $\gamma_m$ times the sum of their
 /// magnitudes of the exact sum (Higham, Accuracy and Stability of Numerical
 /// Algorithms, 2nd ed., section 4.2).
 fn gamma(m: usize) -> f64 {
@@ -1459,7 +1466,7 @@ impl Propagation<'_> {
     /// rounding their error bounds and the sum allow. When the references
     /// leave the values consistent, the values computed in exact arithmetic
     /// reproduce every fitted sum exactly; each computed value lies within
-    /// its bound of them, and the sum of `Q` values adds at most `gamma_Q`
+    /// its bound of them, and the sum of $Q$ values adds at most $\gamma_Q$
     /// times their magnitudes.
     fn reproduces(&self, row: usize) -> bool {
         let factors = self.known.len();
@@ -1505,7 +1512,7 @@ fn largest(v: &[f64]) -> f64 {
     v.iter().fold(0.0_f64, |m, &a| m.max(a.abs()))
 }
 
-/// `sum_k a_k b_k` by blocks added in block order.
+/// $\sum_k a_k b_k$ by blocks added in block order.
 fn dot(a: &[f64], b: &[f64]) -> f64 {
     blocked_total(a.len(), |k| a[k] * b[k])
 }
@@ -1589,7 +1596,7 @@ impl<'a> Iteration<'a> {
     /// The coefficients of the first factor from the state `x`, and the
     /// level means of the residual of the other factors at that
     /// point, in the layout of the state. With `homogeneous` the column's
-    /// sums are dropped, and the means are `-W^{-1} S x`.
+    /// sums are dropped, and the means are $-W^{-1} S x$.
     fn means(&mut self, x: &[f64], homogeneous: bool) -> (Vec<f64>, Vec<f64>) {
         let levels = self.fe.levels();
         let zero = vec![0.0; levels[self.first]];
@@ -1932,7 +1939,7 @@ mod tests {
     }
 
     /// Checks that the values reproduce the fitted sums of `alpha` exactly:
-    /// with whole numbers far below 2^53 every sum and difference is exact.
+    /// with whole numbers far below $2^{53}$ every sum and difference is exact.
     fn assert_reproduces_exactly(fe: &FixedEffects, alpha: &[Vec<f64>], fx: &FixedEffectValues) {
         let fitted = fe.fitted(alpha);
         for (k, &f) in fitted.iter().enumerate() {
