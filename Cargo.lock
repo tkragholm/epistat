@@ -566,8 +566,9 @@ dependencies = [
 
 [[package]]
 name = "epistat"
-version = "0.1.0"
+version = "0.5.0"
 dependencies = [
+ "epistat-arrow",
  "epistat-causal",
  "epistat-core",
  "epistat-did",
@@ -590,7 +591,7 @@ dependencies = [
 
 [[package]]
 name = "epistat-arrow"
-version = "0.1.0"
+version = "0.5.0"
 dependencies = [
  "arrow-array",
  "arrow-buffer",
@@ -600,7 +601,7 @@ dependencies = [
 
 [[package]]
 name = "epistat-causal"
-version = "0.1.0"
+version = "0.5.0"
 dependencies = [
  "epistat-core",
  "epistat-glm",
@@ -619,7 +620,7 @@ dependencies = [
 
 [[package]]
 name = "epistat-core"
-version = "0.1.0"
+version = "0.5.0"
 dependencies = [
  "epistat-simd",
  "epistat-testkit",
@@ -630,7 +631,7 @@ dependencies = [
 
 [[package]]
 name = "epistat-did"
-version = "0.1.0"
+version = "0.5.0"
 dependencies = [
  "criterion",
  "epistat-core",
@@ -652,7 +653,7 @@ dependencies = [
 
 [[package]]
 name = "epistat-epi"
-version = "0.1.0"
+version = "0.5.0"
 dependencies = [
  "epistat-core",
  "epistat-inference",
@@ -669,7 +670,7 @@ dependencies = [
 
 [[package]]
 name = "epistat-glm"
-version = "0.3.0"
+version = "0.5.0"
 dependencies = [
  "epistat-core",
  "epistat-inference",
@@ -686,7 +687,7 @@ dependencies = [
 
 [[package]]
 name = "epistat-honestdid"
-version = "0.1.0"
+version = "0.5.0"
 dependencies = [
  "clarabel",
  "criterion",
@@ -710,7 +711,7 @@ dependencies = [
 
 [[package]]
 name = "epistat-impute"
-version = "0.1.0"
+version = "0.5.0"
 dependencies = [
  "epistat-core",
  "epistat-glm",
@@ -728,7 +729,7 @@ dependencies = [
 
 [[package]]
 name = "epistat-inference"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "epistat-core",
  "epistat-epi",
@@ -745,7 +746,7 @@ dependencies = [
 
 [[package]]
 name = "epistat-linalg"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "dyn-stack",
  "epistat-core",
@@ -760,7 +761,7 @@ dependencies = [
 
 [[package]]
 name = "epistat-matching"
-version = "0.3.0"
+version = "0.5.0"
 dependencies = [
  "chrono",
  "criterion",
@@ -791,7 +792,7 @@ dependencies = [
 
 [[package]]
 name = "epistat-mixed"
-version = "0.1.0"
+version = "0.5.0"
 dependencies = [
  "epistat-core",
  "epistat-glm",
@@ -808,7 +809,7 @@ dependencies = [
 
 [[package]]
 name = "epistat-optim"
-version = "0.2.0"
+version = "0.5.0"
 dependencies = [
  "epistat-core",
  "epistat-rng",
@@ -820,7 +821,7 @@ dependencies = [
 
 [[package]]
 name = "epistat-register"
-version = "0.2.0"
+version = "0.5.0"
 dependencies = [
  "epistat-core",
  "epistat-optim",
@@ -833,7 +834,7 @@ dependencies = [
 
 [[package]]
 name = "epistat-rng"
-version = "0.2.0"
+version = "0.5.0"
 dependencies = [
  "epistat-core",
  "epistat-simd",
@@ -844,7 +845,7 @@ dependencies = [
 
 [[package]]
 name = "epistat-semicontinuous"
-version = "0.1.0"
+version = "0.5.0"
 dependencies = [
  "approx",
  "criterion",
@@ -865,7 +866,7 @@ dependencies = [
 
 [[package]]
 name = "epistat-sequences"
-version = "0.3.0"
+version = "0.5.0"
 dependencies = [
  "epistat-core",
  "epistat-optim",
@@ -880,14 +881,14 @@ dependencies = [
 
 [[package]]
 name = "epistat-simd"
-version = "0.1.0"
+version = "0.5.0"
 dependencies = [
  "fearless_simd",
 ]
 
 [[package]]
 name = "epistat-stats"
-version = "0.3.0"
+version = "0.5.0"
 dependencies = [
  "epistat-core",
  "epistat-optim",
@@ -901,7 +902,7 @@ dependencies = [
 
 [[package]]
 name = "epistat-survival"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "epistat-core",
  "epistat-epi",
@@ -920,7 +921,7 @@ dependencies = [
 
 [[package]]
 name = "epistat-testkit"
-version = "0.1.2"
+version = "0.5.0"
 dependencies = [
  "epistat-core",
  "proc-macro2",
