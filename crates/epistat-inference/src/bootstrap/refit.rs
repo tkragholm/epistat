@@ -108,8 +108,8 @@ use core::fmt;
 
 use epistat_core::role::Role;
 use epistat_core::{
-    Acceptances, Bootstrap, CellFailure, Classify, CodeOrder, Concept, Diagnostics, Estimator,
-    FitError, InputError, Interval, Level, Refusal, SkippedCell, Table,
+    Acceptances, Bootstrap, CellFailure, Classify, CodeOrder, Coded, Concept, Diagnostics,
+    Estimator, FitError, InputError, Interval, Level, Refusal, SkippedCell, Table,
 };
 use epistat_rng::{replicate_seed, resample_counts};
 use epistat_stats::sum::lanes;
@@ -350,7 +350,9 @@ impl<T> fmt::Display for Replicates<T> {
 ///
 /// The point fit is [`Estimator::fit`] of `data`, and each replicate is
 /// [`Estimator::fit_resampled`] with the counts of its draw, a row of a
-/// cluster drawn $k$ times counted $k$ times.
+/// cluster drawn $k$ times counted $k$ times. For a statistic that is not
+/// the fit of a specification, [`bootstrap_with`] takes the computation
+/// itself.
 ///
 /// # Errors
 ///
@@ -373,21 +375,7 @@ where
     F: Fn(&S::Fit) -> Result<T, S::Error> + Sync,
     T: Send,
 {
-    let n = data.n_rows();
-    if n == 0 {
-        return Err(FitError::Failed(InputError::Empty { what: "data" }.into()));
-    }
-    let coded = match resample.cluster {
-        None => None,
-        Some(column) => Some(
-            Role::new("cluster", column)
-                .code(data, resample.order)
-                .map_err(|error| FitError::Failed(error.into()))?,
-        ),
-    };
-    let codes = coded.as_ref().map(|coded| coded.codes().values());
-    let units = coded.as_ref().map_or(n, |coded| coded.n_codes());
-
+    let units = Units::of(data, resample).map_err(|error| FitError::Failed(error.into()))?;
     let point = match spec.fit(data) {
         Ok(fit) => statistic(&fit).map_err(FitError::Failed)?,
         Err(FitError::Refused(refused)) => {
@@ -396,52 +384,133 @@ where
         }
         Err(FitError::Failed(error)) => return Err(FitError::Failed(error)),
     };
+    units.replicate(point, resample, bootstrap, |counts| {
+        match spec.fit_resampled(data, counts) {
+            Ok(fit) => statistic(&fit).map_err(|error| (error.code(), error.to_string())),
+            Err(FitError::Refused(refused)) => Err((
+                refused.refusal().code(),
+                refused.refusal().to_string(),
+            )),
+            Err(FitError::Failed(error)) => Err((error.code(), error.to_string())),
+        }
+    })
+}
 
-    let outcomes: Vec<Result<T, SkippedCell>> = (0..bootstrap.replicates)
-        .into_par_iter()
-        .map(|r| {
-            let drawn = resample_counts(units, replicate_seed(bootstrap.seed, r as u64));
-            let counts = match codes {
-                None => drawn,
-                Some(codes) => codes.iter().map(|&code| drawn[code as usize]).collect(),
-            };
-            let failure = |concept: Concept, reason: String| {
-                SkippedCell::new(format!("replicate {r}"), concept, reason)
-            };
-            match spec.fit_resampled(data, &counts) {
-                Ok(fit) => {
-                    statistic(&fit).map_err(|error| failure(error.code(), error.to_string()))
+/// The bootstrap of a statistic the caller computes from the table and the
+/// resample counts, as `boot::boot(data, statistic, R)`: `statistic(data,
+/// counts)` with every count 1 at the point, and with the counts of each
+/// replicate of `bootstrap`, which draws the units `resample` names. Row
+/// `i` is drawn `counts[i]` times. See the module for the seeds, the order
+/// and failed replicates, which are as in [`bootstrap`].
+///
+/// The statistic reads the columns it needs from the table by name and
+/// weights each row by its count; a row with a count of 0 is not in the
+/// replicate. Its error type is the caller's choice, any error that
+/// classifies itself and takes an [`InputError`], such as this crate's
+/// [`Error`] or `InputError` itself.
+///
+/// # Errors
+///
+/// [`FitError::Failed`] for a table with no rows, a cluster column that is
+/// missing, of a kind that is not labels or with a null, and a statistic
+/// that fails at the point. [`FitError::Refused`], with the replicates, for
+/// a replicate whose statistic fails under [`CellFailure::Error`].
+pub fn bootstrap_with<T, E, F>(
+    data: &Table<'_>,
+    resample: Resample<'_>,
+    bootstrap: Bootstrap,
+    statistic: F,
+) -> Result<Replicates<T>, FitError<Replicates<T>, E>>
+where
+    F: Fn(&Table<'_>, &[u32]) -> Result<T, E> + Sync,
+    E: Classify + From<InputError> + Send,
+    T: Send,
+{
+    let units = Units::of(data, resample).map_err(|error| FitError::Failed(error.into()))?;
+    let point = statistic(data, &vec![1; data.n_rows()]).map_err(FitError::Failed)?;
+    units.replicate(point, resample, bootstrap, |counts| {
+        statistic(data, counts).map_err(|error| (error.code(), error.to_string()))
+    })
+}
+
+/// The units a bootstrap of a table draws: its rows, or the clusters of a
+/// column, with each row's cluster.
+struct Units<'t> {
+    rows: usize,
+    coded: Option<Coded<'t>>,
+}
+
+impl<'t> Units<'t> {
+    /// The units of `data` that `resample` names.
+    fn of(data: &Table<'t>, resample: Resample<'_>) -> Result<Self, InputError> {
+        let rows = data.n_rows();
+        if rows == 0 {
+            return Err(InputError::Empty { what: "data" });
+        }
+        let coded = resample
+            .cluster
+            .map(|column| Role::new("cluster", column).code(data, resample.order))
+            .transpose()?;
+        Ok(Self { rows, coded })
+    }
+
+    /// The number of units a replicate draws.
+    fn count(&self) -> usize {
+        self.coded.as_ref().map_or(self.rows, Coded::n_codes)
+    }
+
+    /// The replicates of `bootstrap` around the point statistic `point`,
+    /// replicate `r` computed by `refit` from the row counts of its draw,
+    /// a failure given as its concept and message. Refused under
+    /// [`CellFailure::Error`] when a replicate failed.
+    fn replicate<T, E>(
+        &self,
+        point: T,
+        resample: Resample<'_>,
+        bootstrap: Bootstrap,
+        refit: impl Fn(&[u32]) -> Result<T, (Concept, String)> + Sync,
+    ) -> Result<Replicates<T>, FitError<Replicates<T>, E>>
+    where
+        T: Send,
+    {
+        let units = self.count();
+        let codes = self.coded.as_ref().map(|coded| coded.codes().values());
+        let outcomes: Vec<Result<T, SkippedCell>> = (0..bootstrap.replicates)
+            .into_par_iter()
+            .map(|r| {
+                let drawn = resample_counts(units, replicate_seed(bootstrap.seed, r as u64));
+                let counts = match codes {
+                    None => drawn,
+                    Some(codes) => codes.iter().map(|&code| drawn[code as usize]).collect(),
+                };
+                refit(&counts).map_err(|(concept, reason)| {
+                    SkippedCell::new(format!("replicate {r}"), concept, reason)
+                })
+            })
+            .collect();
+
+        let mut diagnostics = Diagnostics::new(Acceptances::none().with_cells(resample.failed));
+        let mut draws = Vec::with_capacity(outcomes.len());
+        for outcome in outcomes {
+            match outcome {
+                Ok(value) => draws.push(Some(value)),
+                Err(cell) => {
+                    draws.push(None);
+                    diagnostics = diagnostics.with_skipped(cell);
                 }
-                Err(FitError::Refused(refused)) => Err(failure(
-                    refused.refusal().code(),
-                    refused.refusal().to_string(),
-                )),
-                Err(FitError::Failed(error)) => Err(failure(error.code(), error.to_string())),
-            }
-        })
-        .collect();
-
-    let mut diagnostics = Diagnostics::new(Acceptances::none().with_cells(resample.failed));
-    let mut draws = Vec::with_capacity(outcomes.len());
-    for outcome in outcomes {
-        match outcome {
-            Ok(value) => draws.push(Some(value)),
-            Err(cell) => {
-                draws.push(None);
-                diagnostics = diagnostics.with_skipped(cell);
             }
         }
-    }
-    let refusal = Refusal::of(ORIGIN, &diagnostics);
-    let replicates = Replicates {
-        point,
-        draws,
-        bootstrap,
-        units,
-        diagnostics,
-    };
-    match refusal {
-        None => Ok(replicates),
-        Some(refusal) => Err(FitError::refused(replicates, refusal)),
+        let refusal = Refusal::of(ORIGIN, &diagnostics);
+        let replicates = Replicates {
+            point,
+            draws,
+            bootstrap,
+            units,
+            diagnostics,
+        };
+        match refusal {
+            None => Ok(replicates),
+            Some(refusal) => Err(FitError::refused(replicates, refusal)),
+        }
     }
 }

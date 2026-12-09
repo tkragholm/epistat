@@ -103,7 +103,7 @@ mod cluster_sums;
 pub use cluster_sums::{ClusterSums, mean_difference};
 
 mod refit;
-pub use refit::{Replicates, Resample, bootstrap};
+pub use refit::{Replicates, Resample, bootstrap, bootstrap_with};
 
 mod replicated;
 pub use replicated::{Replicated, p_value};

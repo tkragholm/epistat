@@ -127,7 +127,7 @@ pub mod simulation;
 pub mod simultaneous;
 pub mod wald;
 
-pub use bootstrap::{Replicates, Resample, bootstrap};
+pub use bootstrap::{Replicates, Resample, bootstrap, bootstrap_with};
 pub use clusters::Clusters;
 pub use counterfactual::standardise;
 pub use delta::delta_method;
@@ -309,10 +309,11 @@ pub mod prelude {
     pub use crate::simultaneous::MultiplierBands;
     pub use crate::{
         ClusterRule, Clusters, CovarianceInput, Dfcom, Influence, InfluenceScale, KeyedBy, Keys,
-        Replicates, Resample, bootstrap, curve, delta, delta_method, influence, interval,
-        multiplicity, pooling, rubin, sandwich, simultaneous, wald,
+        Replicates, Resample, bootstrap, bootstrap_with, curve, delta, delta_method, influence,
+        interval, multiplicity, pooling, rubin, sandwich, simultaneous, wald,
     };
     pub use epistat_core::{
-        Bootstrap, CellFailure, CodeOrder, Covariance, Estimate, Interval, Level, Seed, Test,
+        Bootstrap, CellFailure, CodeOrder, Covariance, Estimate, Interval, Level, Seed, Table,
+        Test,
     };
 }
