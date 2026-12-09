@@ -17,7 +17,7 @@
 //! * **Calipers.** A caliper on the distance is inclusive. With
 //!   [`NearestSelection::with_std_caliper`] its width is in standard deviation
 //!   units of the distance variable, computed over all cases and controls
-//!   that common-support trimming leaves, with `n - 1` in the denominator.
+//!   that common-support trimming leaves, with $n - 1$ in the denominator.
 //!   Calipers on other fields are ordinary constraints.
 //! * **Mahalanobis within a caliper.** [`NearestSelection::with_mahvars`] ranks
 //!   by a second distance and keeps the configured one as a caliper and as the
@@ -76,12 +76,12 @@
 //! that [`crate::kdtree::worth_a_tree`] accepts is searched on a k-d tree,
 //! built once and with used controls removed from it: the case's `k`
 //! nearest controls that the constraints admit, within the caliper, at an
-//! expected `O(log c)` nodes per search in few dimensions for `c`
-//! controls, and at worst all `c` when the constraints refuse most near
+//! expected $O(\log c)$ nodes per search in few dimensions for $c$
+//! controls, and at worst all $c$ when the constraints refuse most near
 //! controls. Other strata, and a ranking within a caliper on a score
 //! (`mahvars`), which narrows the controls by binary search, are scanned:
 //! each case computes the distance to every available control in range,
-//! `a * c` distances for `a` cases without a caliper.
+//! $a c$ distances for $a$ cases without a caliper.
 
 use super::distance::{
     ConfiguredMetric, DistanceConfig, DistanceMetric, IdMapEuclideanDistance,
@@ -192,7 +192,7 @@ impl VariableRatio {
     ///
     /// # Errors
     ///
-    /// Returns a [`Error`] unless `1 <= min < average < max`.
+    /// Returns a [`Error`] unless $1 \le \text{min} < \text{average} < \text{max}$.
     pub fn new(average: f64, min: usize, max: usize) -> Result<Self, Error> {
         if !(average.is_finite() && average > 1.0) {
             return Err(Error::AverageNotAboveOne);
@@ -654,9 +654,9 @@ struct UseState {
 /// climbs a level at a time to the first word with a set bit at or after it,
 /// and descends to the lowest set bit, each step a trailing zero count. The
 /// search to the left is the same with leading zero counts. The bitmap of `n`
-/// positions takes about `n / 8` bytes, against 9 bytes a position for the
+/// positions takes about $n / 8$ bytes, against 9 bytes a position for the
 /// two union-find forests of [`UnionFindAvailability`], and a search reads
-/// one word a level, `ceil(log64 n)` levels at most.
+/// one word a level, $\lceil \log_{64} n \rceil$ levels at most.
 struct Availability {
     n: usize,
     levels: Vec<Vec<u64>>,

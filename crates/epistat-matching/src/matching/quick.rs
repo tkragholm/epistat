@@ -55,8 +55,8 @@
 //!
 //! # Caliper
 //!
-//! A caliper `c` bounds the distance between any two units of a subclass. The
-//! radius `c / 2` limits the arcs of the graph: a unit with an arc longer than
+//! A caliper $c$ bounds the distance between any two units of a subclass. The
+//! radius $c / 2$ limits the arcs of the graph: a unit with an arc longer than
 //! the radius cannot be a seed and has no neighbourhood, and a unit left over
 //! joins its nearest seed only if that seed is within the radius. A unit that
 //! fits no subclass is dropped.
@@ -66,16 +66,16 @@
 //! For one coordinate the units are sorted once and a query walks outwards from
 //! its position, so each neighbour costs constant time after a binary search.
 //! For several coordinates a k-d tree (median splits on the widest axis,
-//! leaves of at most 16 units) answers each query in `O(log n + k)` expected
+//! leaves of at most 16 units) answers each query in $O(\log n + k)$ expected
 //! time when the dimension is small, and its cost grows quickly with the
 //! dimension. A Mahalanobis distance is Euclidean after a Cholesky factor of
 //! the inverse covariance is applied, so it uses the same search.
 //!
-//! Sorting and tree building take `O(n log n)`. Building the graph takes
-//! `O(n (log n + k))` for size constraint `k`. Choosing seeds takes `O(n k)`
+//! Sorting and tree building take $O(n \log n)$. Building the graph takes
+//! $O\bigl(n (\log n + k)\bigr)$ for size constraint $k$. Choosing seeds takes $O(n k)$
 //! for each seed method, since the updating sweep touches each arc a constant
 //! number of times and moves a unit in constant time. Assigning the leftover
-//! units takes `O(n log n)`. Queries run in parallel, and every choice is made
+//! units takes $O(n \log n)$. Queries run in parallel, and every choice is made
 //! on a total order of the distance and the position of the unit, so the result
 //! does not depend on the number of threads.
 //!

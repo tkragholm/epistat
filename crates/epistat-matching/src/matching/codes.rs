@@ -26,10 +26,10 @@
 //!
 //! # Complexity
 //!
-//! With `n` keys and `d` distinct keys, `O(n)` hashing work in parallel and
-//! `O(d * c)` in the sequential merge, where `c` is the number of chunks that
-//! hold a given key, at most `n / CHUNK`. Memory is `O(n)` for the codes and
-//! `O(d)` per chunk for the local tables.
+//! With $n$ keys and $d$ distinct keys, $O(n)$ hashing work in parallel and
+//! $O(d c)$ in the sequential merge, where $c$ is the number of chunks that
+//! hold a given key, at most $n$ / `CHUNK`. Memory is $O(n)$ for the codes and
+//! $O(d)$ per chunk for the local tables.
 
 use rapidhash::RapidHashMap;
 use rayon::prelude::*;

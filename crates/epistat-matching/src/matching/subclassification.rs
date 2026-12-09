@@ -540,8 +540,9 @@ fn sorted_reference_scores(
     scores
 }
 
-/// The `subclasses + 1` quantiles at probabilities `0, 1/k, ..., 1` of the
-/// sorted scores, R's type 7. The probabilities are multiples of `1/k` as
+/// The $k + 1$ quantiles, $k$ = `subclasses`, at probabilities
+/// $0, 1/k, \dots, 1$ of the sorted scores, R's type 7. The probabilities are
+/// multiples of $1/k$ as
 /// `seq(0, 1, length.out = k + 1)` builds them, so a quantile that falls on an
 /// order statistic is that statistic exactly. `sorted_scores` must be finite
 /// and not empty.

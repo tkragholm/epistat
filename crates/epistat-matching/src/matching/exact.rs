@@ -9,11 +9,12 @@
 //! value for a variable is an error. The cases and controls of each
 //! stratum are counted, and a stratum without both groups drops its units.
 //! The weights of a subclass are those of
-//! [`subclassification`](super::subclassification): with `p` the case share
-//! of the stratum, a case weighs 1 and a control `p / (1 - p)` for the
-//! ATT, and the reverse for the ATC.
+//! [`subclassification`](super::subclassification): with $p$ the case share
+//! of the stratum, a case weighs 1 and a control $p / (1 - p)$ for the ATT, a
+//! case $(1 - p) / p$ and a control 1 for the ATC, and a case $1 / p$ and a
+//! control $1 / (1 - p)$ for the ATE.
 //!
-//! The work is `O(n v)` for `n` units and `v` variables.
+//! The work is $O(n v)$ for $n$ units and $v$ variables.
 //!
 //! # References
 //!
@@ -198,8 +199,8 @@ pub(super) fn unit_ids<R: MatchingRecord>(anchors: &[R], candidates: &[R]) -> Ve
 /// The values of each variable are numbered by first appearance, and the
 /// columns of numbers are joined into one stratum number per unit, as
 /// described in the module `codes`. Counting the cases and controls of each
-/// stratum then gives the subclasses. The work is `O(n * v)` for `n` units and
-/// `v` variables, in parallel apart from the merge of distinct values, and the
+/// stratum then gives the subclasses. The work is $O(n v)$ for $n$ units and
+/// $v$ variables, in parallel apart from the merge of distinct values, and the
 /// outcome holds one string and one number per unit.
 ///
 /// # Errors
