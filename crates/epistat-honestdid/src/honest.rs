@@ -1,29 +1,37 @@
 //! The sensitivity analysis of Rambachan and Roth \[1\], as R's `HonestDiD`
 //! 0.2.8 computes it.
 //!
-//! An event study estimates `beta = (beta_pre, beta_post)` with covariance
-//! `Sigma`. Under parallel trends the pre-treatment coefficients are zero
-//! and `beta_post` estimates the effects. Rambachan and Roth let the
-//! deviation `delta` from parallel trends be non-zero within a set `Delta`
-//! and ask what can be said about a target `theta = l' tau_post` then:
+//! An event study estimates $\hat\beta = (\hat\beta_{\text{pre}}, \hat\beta_{\text{post}})$
+//! with covariance $\Sigma$. The coefficient of the reference period is 0
+//! and is not among them. Rambachan and Roth write
+//! $\beta = \tau + \delta$: $\tau = (0, \tau_{\text{post}})$ holds the
+//! effects of treatment and $\delta$ the deviation from parallel trends,
+//! with $\delta_0 = 0$ at the reference period. Under parallel trends
+//! $\delta = 0$ and $\hat\beta_{\text{post}}$ estimates
+//! $\tau_{\text{post}}$. They let $\delta$ be non-zero within a set
+//! $\Delta$ and ask what can be said about a target
+//! $\theta = l^\top \tau_{\text{post}}$ then:
 //!
-//! - [`Restriction::Smoothness`] is `Delta^SD(M)`: the slope of `delta`
-//!   changes by at most `M` between adjacent periods,
-//!   `|(delta_{t+1} - delta_t) - (delta_t - delta_{t-1})| <= M`.
-//! - [`Restriction::RelativeMagnitude`] is `Delta^RM(Mbar)`: every change of
-//!   `delta` between adjacent post-treatment periods is at most `Mbar` times
-//!   the largest such change before treatment ([`RmBound::ParallelTrends`]),
-//!   or every post-treatment deviation from a linear trend is at most `Mbar`
-//!   times the largest pre-treatment one, `Delta^SDRM`
-//!   ([`RmBound::LinearTrend`]).
+//! - [`Restriction::Smoothness`] is $\Delta^{SD}(M)$: the slope of
+//!   $\delta$ changes by at most $M$ between adjacent periods,
+//!   $\lvert (\delta_{t+1} - \delta_t) - (\delta_t - \delta_{t-1}) \rvert \le M$
+//!   for every $t$.
+//! - [`Restriction::RelativeMagnitude`] is $\Delta^{RM}(\bar M)$: every
+//!   change of $\delta$ between adjacent post-treatment periods is at most
+//!   $\bar M$ times the largest such change before treatment
+//!   ([`RmBound::ParallelTrends`]),
+//!   $\lvert \delta_{t+1} - \delta_t \rvert \le \bar M \max_{s \lt 0} \lvert \delta_{s+1} - \delta_s \rvert$
+//!   for $t \ge 0$, or every post-treatment second difference of $\delta$
+//!   is at most $\bar M$ times the largest pre-treatment one,
+//!   $\Delta^{SDRM}(\bar M)$ ([`RmBound::LinearTrend`]).
 //!
 //! Either can be combined with a sign restriction on the post-treatment bias
-//! or a monotone `delta`, a [`Shape`]: the `PB`, `NB`, `I` and `D` variants
+//! or a monotone $\delta$, a [`Shape`]: the `PB`, `NB`, `I` and `D` variants
 //! of `HonestDiD`.
 //!
-//! [`Sensitivity`] gives, for each value of `M` or `Mbar`, the identified set
-//! of `theta` (the values consistent with `beta` and `Delta`, by linear
-//! programs) or a robust confidence interval: the fixed-length interval
+//! [`Sensitivity`] gives, for each value of $M$ or $\bar M$, the identified
+//! set of $\theta$ (the values consistent with $\beta$ and $\Delta$, by
+//! linear programs) or a robust confidence interval: the fixed-length interval
 //! (`FLCI`) of Armstrong and Kolesár, the conditional test of Andrews, Roth and
 //! Pakes inverted over a grid (`Conditional`), and its hybrids with an FLCI
 //! (`C-F`) or least-favourable (`C-LF`) first stage, as
@@ -93,16 +101,16 @@ use crate::sensitivity::{
 };
 use crate::util::{InferenceConfig, usize_to_f64};
 
-/// The linear combination `theta = l' tau_post` of the post-treatment
-/// coefficients that the analysis is about.
+/// The linear combination $\theta = l^\top \tau_{\text{post}}$ of the
+/// post-treatment coefficients that the analysis is about.
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum Target {
-    /// `l`, one weight per post-treatment coefficient in the order of
+    /// $l$, one weight per post-treatment coefficient in the order of
     /// [`EventStudy::post_periods`], at least one of them non-zero. R's
-    /// `l_vec`.
+    /// argument `l_vec = .basisVector(index, size)`.
     Weights(Vec<f64>),
     /// The coefficient of one post-treatment period, by its relative period.
     Period(i64),
@@ -182,7 +190,7 @@ fn not_a_post_period(period: i64) -> Error {
     .into()
 }
 
-/// Which pre-treatment violation the relative-magnitude bound `Mbar`
+/// Which pre-treatment violation the relative-magnitude bound $\bar M$
 /// multiplies.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -190,11 +198,11 @@ fn not_a_post_period(period: i64) -> Error {
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum RmBound {
     /// The largest change of the deviation from parallel trends between
-    /// adjacent pre-treatment periods, `Delta^RM` (`HonestDiD`'s default).
+    /// adjacent pre-treatment periods, $\Delta^{RM}$ (`HonestDiD`'s default).
     #[default]
     ParallelTrends,
     /// The largest deviation of the pre-treatment coefficients from a linear
-    /// trend, their largest second difference, `Delta^SDRM`.
+    /// trend, their largest second difference, $\Delta^{SDRM}$.
     LinearTrend,
 }
 
@@ -228,14 +236,15 @@ pub enum Grid {
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum Restriction {
-    /// `Delta^SD(M)`: the slope of the deviation changes by at most `M`
+    /// $\Delta^{SD}(M)$: the slope of the deviation changes by at most $M$
     /// between adjacent periods. R's `Mvec`.
     Smoothness {
         /// The values of `M`.
         m: Grid,
     },
-    /// `Delta^RM(Mbar)` or `Delta^SDRM(Mbar)`: post-treatment violations are
-    /// at most `Mbar` times the largest pre-treatment one. R's `Mbarvec`.
+    /// $\Delta^{RM}(\bar M)$ or $\Delta^{SDRM}(\bar M)$: post-treatment
+    /// violations are at most $\bar M$ times the largest pre-treatment one.
+    /// R's `Mbarvec`.
     RelativeMagnitude {
         /// The values of `Mbar`.
         mbar: Grid,
@@ -973,6 +982,13 @@ const fn engine_monotonicity(
 /// trends, from the post-treatment block of the covariance, as
 /// `HonestDiD::constructOriginalCS`.
 ///
+/// The estimand is $\theta = l^\top \tau_{\text{post}}$, estimated by
+/// $\hat\theta = l^\top \hat\beta_{\text{post}}$ with standard error
+/// $\mathrm{se}(\hat\theta) = \sqrt{l^\top \Sigma_{\text{post}} l}$, where
+/// $\Sigma_{\text{post}}$ is the post-treatment block of the covariance. The
+/// interval is $\hat\theta \pm z_{1 - \alpha / 2} \thinspace \mathrm{se}(\hat\theta)$.
+/// Reference: Rambachan and Roth, reference 1 of the [module](self).
+///
 /// # Errors
 ///
 /// [`Error::Input`] for a target that does not fit the event study, a
@@ -992,6 +1008,17 @@ epistat_core::spec! {
     /// restriction's parameter, the identified set or a robust confidence
     /// interval of a target. R's `createSensitivityResults` and
     /// `createSensitivityResults_relativeMagnitudes`.
+    ///
+    /// The estimand is $\theta = l^\top \tau_{\text{post}}$, partially
+    /// identified when $\delta \in \Delta$: the identified set is the
+    /// interval from the smallest to the largest $\theta$ over the
+    /// $\delta \in \Delta$ whose pre-treatment part equals
+    /// $\beta_{\text{pre}}$, found by linear programs. The confidence
+    /// intervals cover every $\theta$ in that set; they take the covariance
+    /// $\Sigma$ of the event study as given and estimate no variance of
+    /// their own. References: Rambachan and Roth, with the conditional test
+    /// of Andrews, Roth and Pakes and the fixed-length interval of Armstrong
+    /// and Kolesár, references 1 to 3 of the [module](self).
     ///
     /// ```
     /// use epistat_honestdid::prelude::*;
@@ -1308,15 +1335,27 @@ const fn engine_bound(bound: RmBound) -> HonestRelativeMagnitudeBound {
 }
 
 /// A one-sided confidence level: an upper bound at `OneSided(level)` uses the
-/// quantile `z_{1 - alpha}` of `level`'s alpha, where a two-sided interval at
-/// the same level uses `z_{1 - alpha / 2}`.
+/// quantile $z_{1 - \alpha}$ of `level`'s $\alpha$, where a two-sided
+/// interval at the same level uses $z_{1 - \alpha / 2}$.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct OneSided(pub Level);
 
 /// The largest one-sided upper confidence bound, at the one-sided level
-/// `level`, of the second differences of the pre-treatment coefficients,
-/// `max_j (d_j + z_{1 - alpha} se(d_j))`, and 0 when every bound is negative:
-/// a value of `M` that the pre-trends support. With
+/// `level`, of the absolute second differences of the pre-treatment
+/// coefficients: a value of $M$ that the pre-trends support. With
+/// $\hat\beta_{-K}, \dots, \hat\beta_{-1}$ the pre-treatment coefficients
+/// and the reference coefficient $\hat\beta_0 = 0$ after them, $d_j$ the
+/// $K - 1$ second differences
+/// $\hat\beta_{j+1} - 2 \hat\beta_j + \hat\beta_{j-1}$,
+/// $j = -K + 1, \dots, -1$, and
+/// $\mathrm{se}(d_j)$ their standard errors from the pre-treatment block of
+/// the covariance, it is
+///
+/// $$
+/// \max\Bigl(0, \max_j \bigl(\lvert d_j \rvert + z_{1 - \alpha} \thinspace \mathrm{se}(d_j)\bigr)\Bigr),
+/// $$
+///
+/// R's `DeltaSD_upperBound_Mpre`. With
 /// `OneSided(Level::alpha(0.05)?)` it is the upper end of `HonestDiD`'s
 /// default grid of `M`.
 ///
@@ -1347,7 +1386,7 @@ pub fn smoothness_bound_from_pretrends(
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum JointCalibration {
-    /// Each of the `k` intervals at level `1 - alpha / k`.
+    /// Each of the $k$ intervals at level $1 - \alpha / k$.
     #[default]
     Bonferroni,
     /// The pointwise level of a max-`|t|` critical value simulated from a
@@ -1466,13 +1505,26 @@ epistat_core::spec! {
     /// A joint confidence region for several targets under a restriction
     /// at one value of its parameter: one robust interval per target at a
     /// pointwise level that makes them cover jointly at the requested
-    /// level, by Bonferroni or by a simulated max-`|t|` critical value.
+    /// level, by Bonferroni or by a simulated max-$\lvert t \rvert$ critical
+    /// value.
     /// These regions are epistat's; `HonestDiD` has no joint regions, and
     /// the optimisation surface approximates, without reproducing, the full
     /// set of directions.
     ///
     /// The restriction is the smoothness or the plain relative-magnitude one
     /// ([`RmBound::ParallelTrends`]) with exactly one value.
+    ///
+    /// The estimands are the targets $\theta_k = l_k^\top \tau_{\text{post}}$,
+    /// $k = 1, \dots, K$. Each interval is the robust interval of one target
+    /// at the pointwise level $1 - \alpha_{\text{pw}}$. Under Bonferroni
+    /// $\alpha_{\text{pw}} = \alpha / K$. Under the simulated calibration
+    /// $c$ is the $1 - \alpha$ quantile of $\max_k \lvert Z_k \rvert$ over
+    /// draws of $Z \sim N(0, R)$, with $R$ the correlation matrix of the
+    /// targets' estimates $l_k^\top \hat\beta_{\text{post}}$, and
+    /// $1 - \alpha_{\text{pw}} = 2 \Phi(c) - 1$. The covariance $\Sigma$ of
+    /// the event study is taken as given. Reference: Rambachan and Roth,
+    /// reference 1 of the [module](self), for each interval; the joint
+    /// calibration is epistat's.
     #[derive(Clone, Debug, PartialEq)]
     pub struct JointPath {
         required {
@@ -1624,10 +1676,11 @@ impl JointPathRegion {
     }
 
     /// The critical value of each interval at the pointwise level: the
-    /// simulated max-`|t|` critical value under [`JointCalibration::Gaussian`], and
-    /// `z_{1 - alpha / (2 k)}` for `k` targets under
-    /// [`JointCalibration::Bonferroni`], the normal quantile of the pointwise
-    /// level. With one target it is `z_{1 - alpha / 2}` under either.
+    /// simulated max-$\lvert t \rvert$ critical value under
+    /// [`JointCalibration::Gaussian`], and $z_{1 - \alpha / (2 k)}$ for $k$
+    /// targets under [`JointCalibration::Bonferroni`], the normal quantile of
+    /// the pointwise level. With one target it is $z_{1 - \alpha / 2}$ under
+    /// either.
     #[must_use]
     pub const fn critical_value(&self) -> f64 {
         self.critical_value

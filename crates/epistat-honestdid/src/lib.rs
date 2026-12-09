@@ -51,7 +51,7 @@
 //! | `HonestDiD::constructOriginalCS(betahat, sigma, numPrePeriods, numPostPeriods, l_vec)` | [`honest::original`]`(&study, &target, level)` on an [`EventStudy`] |
 //! | `createSensitivityResults(..., Mvec = M)` | [`Sensitivity`]`::new(`[`Restriction::Smoothness`](honest::Restriction::Smoothness)` { m: `[`Grid::Values`](honest::Grid::Values)`(M) }).fit(&study, &target)` |
 //! | `createSensitivityResults_relativeMagnitudes(..., Mbarvec = Mbar)` | [`Sensitivity`] with [`Restriction::RelativeMagnitude`](honest::Restriction::RelativeMagnitude) and `.method(SensitivityMethod::ConditionalLeastFavourable(Bootstrap::new(1_000, Seed(0))))` for R's draws |
-//! | `l_vec`, the target of the post-treatment coefficients | [`Target::Weights`](honest::Target::Weights), [`Target::Period`](honest::Target::Period) or [`Target::Average`](honest::Target::Average) |
+//! | `l_vec = .basisVector(index, size)`, the weights $l$ of the target $l^\top \tau_{\text{post}}$ | [`Target::Weights`](honest::Target::Weights), [`Target::Period`](honest::Target::Period) or [`Target::Average`](honest::Target::Average) |
 //! | `biasDirection`, `monotonicityDirection` | [`Shape::Sign`](honest::Shape::Sign), [`Shape::Monotone`](honest::Shape::Monotone) |
 //! | `method` | [`SensitivityMethod`](honest::SensitivityMethod) |
 //! | `pretrends::pretrends(betahat, sigma, tVec, referencePeriod, deltatrue)` | [`Pretrends`] with [`Violation::Delta`](pretrends::Violation::Delta) |
