@@ -1,55 +1,54 @@
 //! Sample quantiles, weighted and unweighted.
 //!
-//! The functions take a sample sorted ascending and a probability in `[0, 1]`.
+//! The functions take a sample sorted ascending and a probability in $[0, 1]$.
 //! Types 1 and 7 are those of Hyndman and Fan \[1\] and give the same doubles as
 //! R's `quantile()`.
 //!
 //! # Algorithm
 //!
-//! Let `x[1] <= ... <= x[n]` be the order statistics, counted from one as R
-//! defines them, and `p` the probability. [`type7`], the default of R, uses
+//! Let $x_{(1)} \le \dots \le x_{(n)}$ be the order statistics, counted from one as R
+//! defines them, and $p$ the probability. [`type7`], the default of R, uses
 //!
-//! ```text
-//! index = 1 + (n - 1) p
-//! lo    = floor(index),    hi = ceil(index),    h = index - lo
-//! Q(p)  = (1 - h) x[lo] + h x[hi]
-//! ```
+//! $$
+//! j = 1 + (n - 1) p, \qquad l = \lfloor j \rfloor, \qquad u = \lceil j \rceil, \qquad
+//! h = j - l, \qquad Q(p) = (1 - h) \thinspace x_{(l)} + h \thinspace x_{(u)}.
+//! $$
 //!
-//! When `h = 0` or `x[lo] = x[hi]` the result is `x[lo]` unchanged, which is
-//! what R does and avoids the rounding of `(1 - h) a + h b` when both terms are
-//! equal. The code subtracts one from `lo` and `hi` to index the slice.
+//! When $h = 0$ or $x_{(l)} = x_{(u)}$ the result is $x_{(l)}$ unchanged, which is
+//! what R does and avoids the rounding of $(1 - h) a + h b$ when both terms are
+//! equal. The code subtracts one from $l$ and $u$ to index the slice.
 //!
 //! [`type1`] is the inverse of the empirical distribution function. With
-//! `np = n p`, `eps` the machine epsilon and `j = floor(np + 4 eps)`,
+//! $\epsilon$ the machine epsilon and $j = \lfloor n p + 4 \epsilon \rfloor$,
 //!
-//! ```text
-//! rank = j + 1   if np > j,    rank = j   otherwise,
-//! Q(p) = x[clamp(rank, 1, n)]
-//! ```
+//! $$
+//! r = \begin{cases} j + 1 & \text{if } n p > j, \cr j & \text{otherwise,} \end{cases}
+//! \qquad Q(p) = x_{(\min(\max(r, 1), n))}.
+//! $$
 //!
-//! R adds the four epsilons, so that a product `n p` which rounded to just below an
+//! R adds the four epsilons, so that a product $n p$ which rounded to just below an
 //! integer still counts as that integer.
 //!
 //! [`weighted_type1`] is the same rule on a weighted sample. With cumulative
-//! weights `W[i] = w[1] + ... + w[i]` and total `W[n]`,
+//! weights $W_i = w_1 + \dots + w_i$ and total $W_n$,
 //!
-//! ```text
-//! Q(p) = x[i]   for the smallest i with w[i] > 0 and W[i] >= p W[n]
-//! ```
+//! $$
+//! Q(p) = x_{(i)} \quad \text{for the smallest } i \text{ with } w_i > 0 \text{ and } W_i \ge p W_n.
+//! $$
 //!
 //! This is the inverse of the weighted empirical distribution function, the
 //! rule numpy applies for `method="inverted_cdf"` with `weights`. With equal
-//! weights `W[i] = i w` and the condition reads `i >= n p`, which is [`type1`]
-//! (`ceil(n p)` clamped to `1..=n`). A value with weight zero is never
-//! returned, so `p = 0` gives the smallest value that has weight. A weight
-//! that is a positive integer `k` acts as `k` copies of the value. Multiplying
+//! weights $W_i = i w$ and the condition reads $i \ge n p$, which is [`type1`]
+//! ($\lceil n p \rceil$ clamped to $1, \dots, n$). A value with weight zero is never
+//! returned, so $p = 0$ gives the smallest value that has weight. A weight
+//! that is a positive integer $k$ acts as $k$ copies of the value. Multiplying
 //! all weights by a constant changes no result, apart from the rounding of the
 //! sums when the weights are not exactly summable. The cumulative weights are
 //! plain left-to-right sums, so a rank can differ by one from [`type1`] at a
 //! boundary when equal weights such as 0.1 do not add up exactly.
 //!
 //! There is no weighted [`type7`] among the Hyndman and Fan types. Type 7
-//! interpolates between order statistics at `1 + (n - 1) p`, a position that
+//! interpolates between order statistics at $1 + (n - 1) p$, a position that
 //! counts observations, and weights do not say how many observations there
 //! are. The frequency-weight form in Hmisc's `wtd.quantile` depends on the
 //! scale of the weights. [`WeightedRule::Interpolated`] below is one form that
@@ -62,15 +61,15 @@
 //! returns several quantiles in one call. A row is used when its value is
 //! present and its weight positive. The used rows are sorted by value, NaN
 //! after every number and equal values in input order, with a stable parallel
-//! merge sort. Then, under [`WeightedRule::InverseCdf`], with `W_k` the running
-//! sum of the weights in that order and `W_n` the total, the quantile is the
-//! first value whose `W_k` reaches `p W_n`, found by a binary search, and the
+//! merge sort. Then, under [`WeightedRule::InverseCdf`], with $W_k$ the running
+//! sum of the weights in that order and $W_n$ the total, the quantile is the
+//! first value whose $W_k$ reaches $p W_n$, found by a binary search, and the
 //! last value when none does. [`QuantileSearch`] says what reaching means:
 //!
-//! ```text
-//! Exact:     W_k >= p W_n
-//! Tolerant:  W_k >= p W_n - max(1e-12, 1e-12 |p W_n|)
-//! ```
+//! $$
+//! \text{Exact: } W_k \ge p W_n, \qquad
+//! \text{Tolerant: } W_k \ge p W_n - \max(10^{-12}, 10^{-12} \lvert p W_n \rvert).
+//! $$
 //!
 //! The tolerance keeps a running sum that rounds a little below the target,
 //! such as ten weights of 0.1 at the median, from moving the result to the
@@ -80,39 +79,40 @@
 //! epistat-inference uses the same search.
 //!
 //! Under [`WeightedRule::Interpolated`] the weights are rescaled to sum to the
-//! number of used rows `n`, by `w_k n / W` with `W` their compensated sum, and
-//! value `k` occupies the positions from the running sum of the rescaled
+//! number of used rows $n$, by $w_k n / W$ with $W$ their compensated sum, and
+//! value $k$ occupies the positions from the running sum of the rescaled
 //! weights before it up to that sum plus its own. Rows of equal value are
 //! ordered by weight, since the running sum adds them in that order. With
-//! `position = p (n - 1)`, `lo = floor(position)`, `hi = min(lo + 1, n - 1)`
-//! and `h = position - lo`, the quantile is
+//! $j = p (n - 1)$, $l = \lfloor j \rfloor$, $u = \min(l + 1, n - 1)$
+//! and $h = j - l$, the quantile is
 //!
-//! ```text
-//! Q(p) = x(lo) (1 - h) + x(hi) h
-//! ```
+//! $$
+//! Q(p) = \tilde x_l (1 - h) + \tilde x_u h,
+//! $$
 //!
-//! where `x(j)` is the value whose stretch contains the whole position `j`,
-//! the first value whose stretch ends above `j - 1e-9`. The `1e-9` keeps a
+//! where $\tilde x_i$ is the value whose stretch contains the whole position $i$,
+//! the first value whose stretch ends above $i + 10^{-9}$. The $10^{-9}$ keeps a
 //! rounding error at a boundary from moving the result to the next value; it
-//! too is not derived. Without weights `x(j)` is the order statistic at `j`,
-//! and the rule is [`type7`] with the product formed as written here, which
+//! too is not derived. Without weights $\tilde x_i$ is the order statistic at $i$,
+//! counted from 0, and the rule is [`type7`] with the product formed as written here, which
 //! can differ from [`type7`] in the last bit.
 //!
 //! # Other forms
 //!
-//! - [`type7_ratio`] takes `p = numerator / denominator` as integers. The position
-//!   `(n - 1) numerator` is split by integer division into `lo` and a remainder,
-//!   and `h = remainder / denominator`. The probability is never rounded. The
-//!   result can differ from [`type7`] in the last bits, because `h` is formed
+//! - [`type7_ratio`] takes $p = a / b$ for integers $a$ = `numerator` and
+//!   $b$ = `denominator`. The position
+//!   $(n - 1) a$ is split by integer division by $b$ into $l$ and a remainder,
+//!   and $h$ is the remainder over $b$. The probability is never rounded. The
+//!   result can differ from [`type7`] in the last bits, because $h$ is formed
 //!   differently.
 //! - [`type7_counts`] is [`type7`] of the sample in which each value appears a
 //!   whole number of times, R's `quantile(rep(x, counts), p)`, without
-//!   forming that sample. With `N` the total count the index is
-//!   `1 + (N - 1) p` as above, and the order statistic of rank `r` is the
-//!   first value whose running count reaches `r`. With counts of 1 it gives
+//!   forming that sample. With $N$ the total count the index is
+//!   $1 + (N - 1) p$ as above, and the order statistic of rank $r$ is the
+//!   first value whose running count reaches $r$. With counts of 1 it gives
 //!   the doubles of [`type7`].
-//! - [`type7_unsorted`] needs no sorted input. It selects the element at `lo` and
-//!   then the element at `hi` among the larger ones, using `f64::total_cmp`, and
+//! - [`type7_unsorted`] needs no sorted input. It selects the element at $l$ and
+//!   then the element at $u$ among the larger ones, using `f64::total_cmp`, and
 //!   reorders the slice. It returns the same doubles as [`type7`] on the sorted
 //!   sample.
 //!
@@ -122,7 +122,7 @@
 //! # Edge cases
 //!
 //! All functions return `None` for an empty sample, for a sample that contains
-//! NaN, and for `p` outside `[0, 1]`, including NaN. A quantile of a sample with
+//! NaN, and for $p$ outside $[0, 1]$, including NaN. A quantile of a sample with
 //! a missing value does not exist, and a sort would place the NaN at one end and
 //! return a number. The functions that take a sorted sample also return `None`
 //! when a value is below the one before it, since an order statistic read from
@@ -131,7 +131,7 @@
 //! non-finite weight, a total weight of zero or one that overflows, and for
 //! values and weights of different lengths. Weights of zero are allowed.
 //! [`type7_ratio`] also returns `None` for a zero denominator, a
-//! numerator above the denominator, or an overflow in `numerator * (n - 1)`. The
+//! numerator above the denominator, or an overflow in $(n - 1) a$. The
 //! check for NaN and order reads the whole sample once, which is linear in its
 //! length.
 //!
@@ -143,7 +143,7 @@
 use rayon::slice::ParallelSliceMut;
 
 /// R's type 7, the default of R and of most software: linear interpolation
-/// between the order statistics at `1 + (n - 1) p`. `None` for a sample that
+/// between the order statistics at $1 + (n - 1) p$. `None` for a sample that
 /// is not sorted ascending; [`type7_unsorted`] takes one in any order.
 #[must_use]
 pub fn type7(sorted: &[f64], p: f64) -> Option<f64> {
@@ -193,7 +193,7 @@ pub fn type7_ratio(sorted: &[f64], numerator: usize, denominator: usize) -> Opti
 /// probabilities, type = 7)`. A value with count 0 is not in the sample.
 /// `None` for a sample that is not sorted, counts of another length than the
 /// sample, a count that is not a whole number at least 0, a total count of 0
-/// or above `2^53`, and a probability outside `[0, 1]`.
+/// or above $2^{53}$, and a probability outside $[0, 1]$.
 ///
 /// ```
 /// use epistat_stats::quantile::{type7, type7_counts};
@@ -239,7 +239,7 @@ pub fn type7_counts(sorted: &[f64], counts: &[f64], probabilities: &[f64]) -> Op
 }
 
 /// R's type 1, the inverse of the empirical distribution function: the
-/// smallest order statistic whose rank is at least `n p`. `None` for a
+/// smallest order statistic whose rank is at least $n p$. `None` for a
 /// sample that is not sorted.
 #[must_use]
 #[expect(
@@ -262,7 +262,7 @@ pub fn type1(sorted: &[f64], p: f64) -> Option<f64> {
 
 /// The inverse of the weighted empirical distribution function: the smallest
 /// value, among those with positive weight, whose cumulative weight reaches
-/// `p` times the total. `sorted` is ascending and `weights[i]` belongs to
+/// $p$ times the total. `sorted` is ascending and `weights[i]` belongs to
 /// `sorted[i]`; `None` when it is not sorted. With equal weights the result
 /// is [`type1`].
 #[must_use]
@@ -295,7 +295,7 @@ pub fn weighted_type1(sorted: &[f64], weights: &[f64], p: f64) -> Option<f64> {
 }
 
 /// How the inverse of a weighted empirical distribution function finds the
-/// first sorted value whose cumulative weight reaches the target `p` times
+/// first sorted value whose cumulative weight reaches the target $p$ times
 /// the total. See the [module documentation](self).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
@@ -303,8 +303,8 @@ pub enum QuantileSearch {
     /// The first cumulative weight that is at least the target as
     /// floating-point numbers.
     Exact,
-    /// A cumulative weight short of the target by at most `1e-12` times the
-    /// target, or by `1e-12` for a target below 1, counts as reaching it. The
+    /// A cumulative weight short of the target by at most $10^{-12}$ times the
+    /// target, or by $10^{-12}$ for a target below 1, counts as reaching it. The
     /// tolerance is not derived and is kept for agreement with an existing
     /// rule.
     Tolerant,
@@ -312,7 +312,7 @@ pub enum QuantileSearch {
 
 impl QuantileSearch {
     /// The position in ascending `cumulative` weights, summing to `total`,
-    /// of the first that reaches `p * total` under this search, by a binary
+    /// of the first that reaches $p$ times `total` under this search, by a binary
     /// search, and the last position when none does. `None` when
     /// `cumulative` is empty.
     #[must_use]
@@ -333,12 +333,12 @@ impl QuantileSearch {
 #[non_exhaustive]
 pub enum WeightedRule {
     /// The smallest used value at which the weighted empirical distribution
-    /// function reaches `p`, under the given search. With equal weights and
+    /// function reaches $p$, under the given search. With equal weights and
     /// [`QuantileSearch::Exact`], [`type1`] up to the rounding of the
     /// running sum.
     InverseCdf(QuantileSearch),
-    /// Linear interpolation between order statistics at `p (n - 1)`, with
-    /// the weights rescaled to sum to `n` and each value stretched over its
+    /// Linear interpolation between order statistics at $p (n - 1)$, with
+    /// the weights rescaled to sum to $n$ and each value stretched over its
     /// rescaled weight. With equal weights, [`type7`].
     Interpolated,
 }
@@ -357,7 +357,7 @@ pub enum WeightedRule {
 /// # Errors
 ///
 /// [`InputError::Length`] when `weights` differs in length from `values`,
-/// [`InputError::Domain`] for a probability outside `[0, 1]` or NaN, and
+/// [`InputError::Domain`] for a probability outside $[0, 1]$ or NaN, and
 /// [`InputError::NotFinite`] for a used row with an infinite weight.
 ///
 /// [`InputError::Length`]: epistat_core::InputError::Length
@@ -461,7 +461,7 @@ fn stretch_ends(rows: &[(f64, f64)]) -> Vec<f64> {
         .collect()
 }
 
-/// Quantile `p` of sorted, non-empty `values` under
+/// Quantile $p$ of sorted, non-empty `values` under
 /// [`WeightedRule::Interpolated`], with `ends` from [`stretch_ends`] or
 /// `None` for the unweighted rule.
 #[expect(
@@ -500,7 +500,7 @@ pub(crate) fn sorted_without_nan(sample: &[f64]) -> bool {
 }
 
 /// Zero-based indices of the two order statistics and the weight of the
-/// upper one, computed as R does from the one-based index `1 + (n - 1) p`.
+/// upper one, computed as R does from the one-based index $1 + (n - 1) p$.
 #[expect(
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
@@ -516,7 +516,7 @@ pub(crate) fn type7_position(n: usize, p: f64) -> Option<(usize, usize, f64)> {
     Some((lo as usize - 1, hi as usize - 1, index - lo))
 }
 
-/// `(1 - h) a + h b`, or `a` when the two are equal, as R computes it.
+/// $(1 - h) a + h b$, or $a$ when the two are equal, as R computes it.
 #[expect(
     clippy::float_cmp,
     reason = "equal order statistics are returned unchanged, as R does"
@@ -735,7 +735,7 @@ mod weighted_tests {
     }
 
     /// The first running weight falls short of half the total by far less
-    /// than 1e-12: the tolerant search counts that as the median, the exact
+    /// than $10^{-12}$: the tolerant search counts that as the median, the exact
     /// one does not.
     #[test]
     fn only_the_tolerant_search_forgives_a_near_miss() {
