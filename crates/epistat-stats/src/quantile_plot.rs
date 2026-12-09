@@ -3,30 +3,31 @@
 //!
 //! # Plotting positions
 //!
-//! The `i`-th of `n` ordered values is plotted against the normal quantile
+//! The $i$-th of $n$ ordered values is plotted against the normal quantile
 //! of the probability
 //!
-//! ```text
-//! p_i = (i - a) / (n + 1 - 2a),    i = 1, ..., n
-//! ```
+//! $$
+//! p_i = \frac{i - a}{n + 1 - 2a}, \qquad i = 1, \dots, n,
+//! $$
 //!
-//! with `a = 3/8` for `n <= 10` and `a = 1/2` above, R's default rule
-//! ([`ppoints`]). `a = 3/8` is Blom's position, which makes the normal
-//! quantile of `p_i` nearly the expected `i`-th order statistic of a normal
-//! sample \[1\]; `a = 1/2` is Hazen's. [`ppoints_with`] takes any `a` in
-//! `[0, 1]`.
+//! with $a = 3/8$ for $n \le 10$ and $a = 1/2$ above, R's default rule
+//! ([`ppoints`]). $a = 3/8$ is Blom's position, which makes the normal
+//! quantile of $p_i$ nearly the expected $i$-th order statistic of a normal
+//! sample \[1\]; $a = 1/2$ is Hazen's. [`ppoints_with`] takes any $a$ in
+//! $[0, 1]$.
 //!
 //! # The plot and its line
 //!
 //! [`qqnorm`] pairs each value, in the order given, with the normal quantile
-//! `Φ⁻¹(p_r)` of its rank `r` among the values, ties ranked by their order,
+//! $\Phi^{-1}(p_r)$ of its rank $r$ among the values, ties ranked by their order,
 //! as R's `qnorm(ppoints(n))[order(order(y))]`. [`qqline`] gives the line
-//! through the pairs of the first and third quartiles: with `q_1`, `q_3` the
-//! type 7 sample quartiles and `z = Φ⁻¹(0.75)`,
+//! through the pairs of the first and third quartiles: with $q_1$, $q_3$ the
+//! type 7 sample quartiles and $z_p = \Phi^{-1}(p)$,
 //!
-//! ```text
-//! slope = (q_3 - q_1) / (2 z),    intercept = q_1 + slope z
-//! ```
+//! $$
+//! \text{slope} = \frac{q_3 - q_1}{z_{0.75} - z_{0.25}}, \qquad
+//! \text{intercept} = q_1 - \text{slope} \cdot z_{0.25},
+//! $$
 //!
 //! which is R's `qqline(y)`; the intercept is formed as R forms it, from the
 //! first quartile.
@@ -44,9 +45,9 @@ use crate::Error;
 use crate::dist::normal;
 use crate::quantile::type7;
 
-/// The plotting positions `(i - a) / (n + 1 - 2a)` of `n` ordered values
-/// with R's default `a`: `3/8` for `n <= 10`, `1/2` above. Empty for
-/// `n = 0`.
+/// The plotting positions $(i - a) / (n + 1 - 2a)$ of $n$ ordered values
+/// with R's default $a$: $3/8$ for $n \le 10$, $1/2$ above. Empty for
+/// $n = 0$.
 ///
 /// ```
 /// use epistat_stats::quantile_plot::ppoints;
@@ -62,11 +63,11 @@ pub fn ppoints(n: usize) -> Vec<f64> {
     positions(n, a)
 }
 
-/// The plotting positions `(i - a) / (n + 1 - 2a)` of `n` ordered values.
+/// The plotting positions $(i - a) / (n + 1 - 2a)$ of $n$ ordered values.
 ///
 /// # Errors
 ///
-/// [`InputError::Domain`] for `a` outside `[0, 1]` or not finite.
+/// [`InputError::Domain`] for $a$ outside $[0, 1]$ or not finite.
 pub fn ppoints_with(n: usize, a: f64) -> Result<Vec<f64>, Error> {
     if !(0.0..=1.0).contains(&a) {
         return Err(InputError::Domain {
@@ -95,7 +96,7 @@ pub struct NormalQq {
     pub sample: Vec<f64>,
 }
 
-/// The line of [`qqline`], `y = intercept + slope x`.
+/// The line of [`qqline`], $y = \text{intercept} + \text{slope} \cdot x$.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct QqLine {

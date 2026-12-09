@@ -6,28 +6,28 @@
 //!
 //! # Autocorrelation
 //!
-//! For a chain `x_1, ..., x_n` with mean `m`, [`autocorrelation`] at lag `k` is
+//! For a chain $x_1, \dots, x_n$ with mean $\bar x$, [`autocorrelation`] at lag $k$ is
 //!
-//! ```text
-//! rho_k = sum_{t=1}^{n-k} (x_t - m)(x_{t+k} - m)  /  sum_{t=1}^{n} (x_t - m)²
-//! ```
+//! $$
+//! \hat\rho_k = \frac{\sum_{t=1}^{n-k} (x_t - \bar x)(x_{t+k} - \bar x)}{\sum_{t=1}^{n} (x_t - \bar x)^2}.
+//! $$
 //!
-//! The denominator is the lag 0 sum of squares, not scaled by `n - k`, so the
-//! estimate is biased towards 0 at large lags. It is `None` when `k >= n` or the
+//! The denominator is the lag 0 sum of squares, not scaled by $n - k$, so the
+//! estimate is biased towards 0 at large lags. It is `None` when $k \ge n$ or the
 //! chain is constant.
 //!
 //! # Effective sample size
 //!
 //! [`effective_sample_size`] is
 //!
-//! ```text
-//! ESS = n / max(1, 1 + 2 sum_{k=1}^{K} rho_k)
-//! ```
+//! $$
+//! \mathrm{ESS} = \frac{n}{\max\bigl(1, \thinspace 1 + 2 \sum_{k=1}^{K} \hat\rho_k\bigr)},
+//! $$
 //!
-//! where `K + 1` is the first lag with `rho <= 0`, or the sum runs to lag `n - 1`
-//! if none is. The truncation at the first non-positive value keeps the noisy
-//! tail of the autocorrelation out of the sum. The `max` keeps the result at or
-//! below `n`, so a negatively correlated chain does not report more draws than it
+//! where $K + 1$ is the first lag with $\hat\rho_{K+1} \le 0$, or $K = n - 1$
+//! if there is none. The truncation at the first non-positive value keeps the noisy
+//! tail of the autocorrelation out of the sum. The maximum keeps the result at or
+//! below $n$, so a negatively correlated chain does not report more draws than it
 //! has. The result is `None` for a constant chain and for a chain of fewer than
 //! two draws, as [`split_rhat`] is: a sampler that never moves has not
 //! converged, and a number would read as if it had.
@@ -35,17 +35,20 @@
 //! # Split R-hat
 //!
 //! [`split_rhat`] cuts each chain into a first and a second half of length
-//! `n = floor(shortest / 2)`, where `shortest` is the length of the shortest chain.
-//! Longer chains are truncated to `2 n` draws. Over the `m` half-chains with
-//! means `mean_j` and variances `s_j²` (divisor `n - 1`), with grand mean
-//! `mean`:
+//! $n = \lfloor N / 2 \rfloor$, where $N$ is the length of the shortest chain.
+//! Longer chains are truncated to $2 n$ draws. Over the $m$ half-chains with
+//! means $\bar x_j$ and variances $s_j^2$ (divisor $n - 1$), with grand mean
+//! $\bar x = \frac{1}{m} \sum_j \bar x_j$, the between-chain variance $B$, the
+//! within-chain variance $W$ and the statistic are
 //!
-//! ```text
-//! B = n / (m - 1) * sum_j (mean_j - mean)²        (between)
-//! W = (1 / m) * sum_j s_j²                         (within)
-//! var_plus = (n - 1)/n * W + B / n
-//! R-hat = sqrt(var_plus / W)
-//! ```
+//! $$
+//! \begin{aligned}
+//! B &= \frac{n}{m - 1} \sum_{j=1}^{m} (\bar x_j - \bar x)^2, &
+//! W &= \frac{1}{m} \sum_{j=1}^{m} s_j^2, \cr
+//! \widehat{\operatorname{Var}}^{+} &= \frac{n - 1}{n} W + \frac{B}{n}, &
+//! \hat R &= \max\Bigl(1, \sqrt{\widehat{\operatorname{Var}}^{+} / W}\Bigr).
+//! \end{aligned}
+//! $$
 //!
 //! The result is at least 1. Splitting makes the statistic react to a trend within
 //! a chain as well as to disagreement between chains. The means and variances use
@@ -72,8 +75,8 @@ pub fn autocorrelation(chain: &[f64], lag: usize) -> Option<f64> {
     Some(lagged_products(chain, lag, mean) / squares)
 }
 
-/// Effective sample size `n / (1 + 2 sum rho_k)`, summing autocorrelations
-/// from lag 1 until the first that is not positive.
+/// Effective sample size $n / \max(1, 1 + 2 \sum_k \hat\rho_k)$, summing
+/// autocorrelations from lag 1 until the first that is not positive.
 ///
 /// `None` for a constant chain or one of fewer than two draws, where the
 /// autocorrelation does not exist.
@@ -126,7 +129,7 @@ pub fn split_rhat(chains: &[&[f64]]) -> Option<f64> {
     Some((pooled / within).sqrt().max(1.0))
 }
 
-/// Mean and `n - 1` variance by Welford's update.
+/// Mean and variance with divisor $n - 1$ by Welford's update.
 fn mean_and_variance(values: &[f64]) -> (f64, f64) {
     let mut mean = 0.0;
     let mut m2 = 0.0;
