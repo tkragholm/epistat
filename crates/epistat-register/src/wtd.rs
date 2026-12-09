@@ -65,7 +65,9 @@
 //! or the final gradient norm is below `1e-10`.
 //! The fit is serial and its result depends only on the times.
 //!
-//! [`waiting_times`] turns dispensing days into times. A dispensing on day `d`
+//! [`Wtd`] reads the dispensings of a table, and
+//! [`engine::waiting_times`](crate::engine::waiting_times) turns dispensing
+//! days in CSR layout into times. A dispensing on day `d`
 //! of a window of days `[start, end)` is at the middle of its day, so the
 //! forward time is `d - start + 1/2` and the reverse time `end - d - 1/2`, both
 //! in `(0, delta)` with `delta = end - start`. The middle of the day keeps a
@@ -96,11 +98,11 @@ use epistat_optim::bfgs::Bfgs;
 use epistat_stats::dist::{gamma, normal};
 
 use crate::Error;
-use crate::dates;
-use crate::error::{ORIGIN, csr};
+use crate::error::{ORIGIN, length, row_count};
 use epistat_core::{
-    Acceptances, Day, Coefficients, Col, Covariance, DateCol, Diagnostics, EffectScale, Estimate,
-    FitError, FitPolicy, Fitted, Glance, InputError, Level, Table, Term, Tidy, VarianceKind,
+    Acceptances, Coefficients, Col, Covariance, DateCol, Day, Diagnostics, EffectScale, Estimate,
+    Estimator, FitError, FitPolicy, Fitted, Glance, InputError, Level, Missing, Table, Term, Tidy,
+    VarianceKind,
 };
 
 /// The family of the inter-arrival distribution.
@@ -123,7 +125,7 @@ impl WtdFamily {
     }
 }
 
-/// Which waiting time [`waiting_times`] takes.
+/// Which waiting time a [`Wtd`] reads from a person's dispensings.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
@@ -138,34 +140,160 @@ pub enum WaitingTime {
 
 epistat_core::spec! {
     /// The parametric waiting time distribution of Støvring et al., fitted
-    /// to waiting times in `(0, window_days]` by [`Wtd::fit`].
+    /// to the dispensings of a table in the window of days `[start, end)`.
+    ///
+    /// Each row is a dispensing. With an `id` column the rows of one person
+    /// give one waiting time; without it each row is a person, as in a table
+    /// that holds each person's first dispensing. Persons with no dispensing
+    /// in the window give no time.
     ///
     /// ```
-    /// use epistat_core::{Fitted, Tidy};
-    /// use epistat_register::wtd::{WtdFamily, Wtd};
+    /// use epistat_core::{Day, Fitted, Table, Tidy};
+    /// use epistat_register::wtd::{Wtd, WtdFamily};
     ///
-    /// let times: Vec<f64> = (0..200).map(|i| f64::from(i % 50) * 7.0 + 1.0).collect();
-    /// let fit = Wtd::new(WtdFamily::LogNormal, 365.0).fit(&times)?;
+    /// let start = Day::civil(2019, 1, 1)?;
+    /// let end = Day::civil(2020, 1, 1)?;
+    /// let days: Vec<i64> = (0..200)
+    ///     .map(|i| start.unix_days() + i64::from(i % 50) * 7)
+    ///     .collect();
+    /// let dispensings = Table::builder().unix_days("dispensed", days).build()?;
+    /// let fit = Wtd::new(WtdFamily::LogNormal, "dispensed", start, end).fit(&dispensings)?;
     /// let table = fit.tidy()?;
     /// assert_eq!(table.names().collect::<Vec<_>>(), ["logit(prevalent)", "mu", "log(sigma)"]);
     /// assert_eq!(fit.glance().n, 200);
-    /// # Ok::<(), epistat_register::Error>(())
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
-    #[derive(Clone, Copy, Debug, PartialEq)]
+    #[derive(Clone, Debug, PartialEq)]
     pub struct Wtd {
         required {
             /// The family of the inter-arrival distribution.
             family / get_family: WtdFamily, r _;
-            /// The width `delta` of the observation window, in days.
-            window_days / get_window_days: f64, r _;
+            /// The column of the day of each dispensing.
+            day / get_day: String as into, r _;
+            /// The first day of the observation window.
+            start / get_start: Day, r "start";
+            /// The first day after the observation window.
+            end / get_end: Day, r "end";
         }
         optional {
+            /// Which waiting time is read: from the start of the window to
+            /// the first dispensing, or from the last dispensing to the end.
+            direction / get_direction: WaitingTime = WaitingTime::Forward, r _;
             /// The level of the fit's intervals.
             level / get_level: Level = Level::P95, r _;
             /// What the fit accepts of a likelihood search that did not
             /// converge.
             policy / get_policy: FitPolicy = FitPolicy::strict(), r _;
+            /// What is done with a row whose id or day is null.
+            missing / get_missing: Missing = Missing::Error, r _;
         }
+        maybe {
+            /// The column of the person, a `u32` code; without it each row is
+            /// one person.
+            id / get_id: String as into, r _;
+        }
+    }
+}
+
+impl Wtd {
+    /// The width `delta` of the window, `end - start`, in days.
+    const fn window_days(&self) -> i64 {
+        self.end.unix_days() - self.start.unix_days()
+    }
+
+    /// The fit to the dispensings of `data`.
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Failed`] with [`Error::Input`] for a missing column, one
+    /// of the wrong kind, a null id or day under [`Missing::Error`] and a
+    /// window that is empty or inverted; and the errors of
+    /// [`engine::fit_waiting_times`](crate::engine::fit_waiting_times).
+    /// [`FitError::Refused`], with the fit inside, when the likelihood
+    /// search did not converge and the policy does not accept it.
+    pub fn fit(&self, data: &Table<'_>) -> Result<WtdFit, FitError<WtdFit, Error>> {
+        let (times, dropped) = self.times(data)?;
+        fit_times(self, &times, dropped)
+    }
+
+    /// The waiting time of each person of `data`, in the order of the
+    /// person codes, and the number of rows left out for a null.
+    fn times(&self, data: &Table<'_>) -> Result<(Vec<f64>, usize), Error> {
+        let day = data.date(self.get_day())?;
+        let n = day.len();
+        let id = match self.get_id() {
+            Some(name) => {
+                let col = data.u32(name)?;
+                length("id", n, col.len())?;
+                Some(col)
+            }
+            None => None,
+        };
+        row_count("day", n)?;
+        let mut rows: Vec<(u32, Day)> = Vec::with_capacity(n);
+        let mut dropped = 0;
+        for row in 0..n {
+            #[expect(
+                clippy::cast_possible_truncation,
+                reason = "the row count is checked to fit a u32"
+            )]
+            let person = id.map_or(Some(row as u32), |col| col.get(row));
+            match (person, day.day(row)) {
+                (Some(person), Some(day)) => rows.push((person, day)),
+                _ if self.missing.accepts() => dropped += 1,
+                (None, _) => {
+                    return Err(InputError::Missing {
+                        role: "id",
+                        name: self.get_id().cloned().unwrap_or_default(),
+                        row,
+                    }
+                    .into());
+                }
+                (Some(_), None) => {
+                    return Err(InputError::Missing {
+                        role: "day",
+                        name: self.get_day().clone(),
+                        row,
+                    }
+                    .into());
+                }
+            }
+        }
+        rows.sort_unstable();
+        let mut person_offsets = vec![0_usize];
+        for at in 1..rows.len() {
+            if rows[at].0 != rows[at - 1].0 {
+                person_offsets.push(at);
+            }
+        }
+        if !rows.is_empty() {
+            person_offsets.push(rows.len());
+        }
+        let days = DateCol::of_days(rows.iter().map(|&(_, day)| day).collect::<Vec<_>>());
+        let times =
+            engine::waiting_times(&person_offsets, &days, self.start, self.end, self.direction)?;
+        Ok((times, dropped))
+    }
+}
+
+impl Estimator for Wtd {
+    type Fit = WtdFit;
+    type Error = Error;
+
+    fn fit(&self, data: &Table<'_>) -> Result<WtdFit, FitError<WtdFit, Error>> {
+        Self::fit(self, data)
+    }
+
+    /// Refused: a row of the table is a dispensing and the unit of the fit
+    /// is a person, so counting rows again does not resample persons.
+    fn fit_resampled(
+        &self,
+        _data: &Table<'_>,
+        _counts: &[u32],
+    ) -> Result<WtdFit, FitError<WtdFit, Error>> {
+        Err(FitError::Failed(Error::Unsupported {
+            what: "refitting a waiting time distribution on resampled dispensings",
+        }))
     }
 }
 
@@ -228,8 +356,8 @@ impl WtdFit {
 
     /// The window width `delta`, in days.
     #[must_use]
-    pub const fn window_days(&self) -> f64 {
-        self.spec.window_days
+    pub const fn window_days(&self) -> i64 {
+        self.spec.window_days()
     }
 
     /// The parameters on the scale of estimation: `logit(gamma)` and then
@@ -286,7 +414,7 @@ impl fmt::Display for WtdFit {
             "Parametric waiting time distribution, {} inter-arrival times, \
              window of {} days, n = {}",
             self.spec.family.name(),
-            self.spec.window_days,
+            self.spec.window_days(),
             self.n
         )?;
         write!(
@@ -414,104 +542,106 @@ fn objective(family: WtdFamily, times: &[f64], delta: f64, x: &[f64]) -> (f64, V
     (value / n, grad.iter().map(|v| v / n).collect())
 }
 
-impl Wtd {
-    /// Fits the parametric WTD to waiting times in `(0, window_days]`.
-    ///
-    /// # Errors
-    ///
-    /// [`FitError::Failed`] with [`Error::TooFew`] when there are fewer than
-    /// three times, with [`Error::Input`] when the window is not positive and
-    /// finite or a time is outside `(0, window_days]` (with its row), and
-    /// with [`Error::Optim`] when the optimiser cannot start.
-    /// [`FitError::Refused`], with the fit inside, when the likelihood search
-    /// did not converge and the policy does not accept it.
-    pub fn fit(&self, times: &[f64]) -> Result<WtdFit, FitError<WtdFit, Error>> {
-        let (family, window_days) = (self.family, self.window_days);
-        if !(window_days.is_finite() && window_days > 0.0) {
-            return Err(Error::from(InputError::Domain {
-                what: "window_days",
-                value: window_days,
-                domain: "positive and finite",
-                row: None,
-            })
-            .into());
-        }
-        if times.len() < 3 {
-            return Err(Error::TooFew {
-                what: "times",
-                needed: 3,
-                found: times.len(),
-            }
-            .into());
-        }
-        if let Some(i) = times.iter().position(|&t| !(t > 0.0 && t <= window_days)) {
-            return Err(Error::from(if times[i].is_finite() {
-                InputError::Domain {
-                    what: "times",
-                    value: times[i],
-                    domain: "(0, window_days]",
-                    row: Some(i),
-                }
-            } else {
-                InputError::NotFinite {
-                    what: "times",
-                    row: i,
-                    column: None,
-                }
-            })
-            .into());
-        }
-        #[expect(clippy::cast_precision_loss, reason = "a count of persons")]
-        let n = times.len() as f64;
-        let start = match family {
-            WtdFamily::LogNormal => {
-                let logs: Vec<f64> = times.iter().map(|t| t.ln()).collect();
-                let mean = logs.iter().sum::<f64>() / n;
-                let var = logs.iter().map(|l| (l - mean) * (l - mean)).sum::<f64>() / n;
-                [0.0, mean, 0.5 * var.max(1e-4).ln()]
-            }
-            WtdFamily::Weibull => {
-                let mean = times.iter().sum::<f64>() / n;
-                [0.0, 0.0, -mean.ln()]
-            }
-        };
-        let gradient_tolerance = 1e-10;
-        // Stop on a step that leaves the cost unchanged, and refuse any step
-        // that raises it; the gradient tolerance decides convergence. A
-        // search that stops short is polished below and judged by its final
-        // gradient, so the search itself accepts stopping early.
-        let bfgs = Bfgs::new()
-            .max_iterations(500_usize)
-            .gradient_tolerance(gradient_tolerance)
-            .cost_tolerance(f64::MIN_POSITIVE)
-            .policy(FitPolicy::strict().accept_non_convergence());
-        let minimum = bfgs
-            .minimise(&start, |x| objective(family, times, window_days, x), None)
-            .map_err(|e| FitError::Failed(Error::from(e)))?;
-        let (x, gradient) = polish(family, times, window_days, &minimum.x, &minimum.gradient);
-        let converged = minimum.converged() || norm(&gradient) < gradient_tolerance;
-        let (prevalent, a, b) = natural(family, &x);
-        let mean_interarrival = match family {
-            WtdFamily::LogNormal => (a + 0.5 * b * b).exp(),
-            WtdFamily::Weibull => gamma::ln_gamma(1.0 + 1.0 / a).exp() / b,
-        };
-        let diagnostics = Diagnostics::new(Acceptances::none().with_policy(self.policy))
-            .with_convergence(converged, minimum.iterations);
-        FitError::check(
-            WtdFit {
-                spec: *self,
-                prevalent,
-                parameters: (a, b),
-                mean_interarrival,
-                log_likelihood: -minimum.value * n,
-                n: times.len(),
-                estimation_scale: [x[0], x[1], x[2]],
-                gradient,
-                diagnostics,
-            },
-            ORIGIN,
-        )
+/// [`engine::fit_waiting_times`] with `dropped` rows left out for a null.
+fn fit_times(spec: &Wtd, times: &[f64], dropped: usize) -> Result<WtdFit, FitError<WtdFit, Error>> {
+    let family = spec.family;
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "days of register data are far below 2^53"
+    )]
+    let (window_days, start, end) = (
+        spec.window_days() as f64,
+        spec.start.unix_days() as f64,
+        spec.end.unix_days() as f64,
+    );
+    if spec.window_days() <= 0 {
+        return Err(Error::from(InputError::NotBelow {
+            what: "start",
+            value: start,
+            limit: end,
+        })
+        .into());
     }
+    if times.len() < 3 {
+        return Err(Error::TooFew {
+            what: "times",
+            needed: 3,
+            found: times.len(),
+        }
+        .into());
+    }
+    if let Some(i) = times.iter().position(|&t| !(t > 0.0 && t <= window_days)) {
+        return Err(Error::from(if times[i].is_finite() {
+            InputError::Domain {
+                what: "times",
+                value: times[i],
+                domain: "(0, window_days]",
+                row: Some(i),
+            }
+        } else {
+            InputError::NotFinite {
+                what: "times",
+                row: i,
+                column: None,
+            }
+        })
+        .into());
+    }
+    #[expect(clippy::cast_precision_loss, reason = "a count of persons")]
+    let n = times.len() as f64;
+    let start = match family {
+        WtdFamily::LogNormal => {
+            let logs: Vec<f64> = times.iter().map(|t| t.ln()).collect();
+            let mean = logs.iter().sum::<f64>() / n;
+            let var = logs.iter().map(|l| (l - mean) * (l - mean)).sum::<f64>() / n;
+            [0.0, mean, 0.5 * var.max(1e-4).ln()]
+        }
+        WtdFamily::Weibull => {
+            let mean = times.iter().sum::<f64>() / n;
+            [0.0, 0.0, -mean.ln()]
+        }
+    };
+    let gradient_tolerance = 1e-10;
+    // Stop on a step that leaves the cost unchanged, and refuse any step
+    // that raises it; the gradient tolerance decides convergence. A
+    // search that stops short is polished below and judged by its final
+    // gradient, so the search itself accepts stopping early.
+    let bfgs = Bfgs::new()
+        .max_iterations(500_usize)
+        .gradient_tolerance(gradient_tolerance)
+        .cost_tolerance(f64::MIN_POSITIVE)
+        .policy(FitPolicy::strict().accept_non_convergence());
+    let minimum = bfgs
+        .minimise(&start, |x| objective(family, times, window_days, x), None)
+        .map_err(|e| FitError::Failed(Error::from(e)))?;
+    let (x, gradient) = polish(family, times, window_days, &minimum.x, &minimum.gradient);
+    let converged = minimum.converged() || norm(&gradient) < gradient_tolerance;
+    let (prevalent, a, b) = natural(family, &x);
+    let mean_interarrival = match family {
+        WtdFamily::LogNormal => (a + 0.5 * b * b).exp(),
+        WtdFamily::Weibull => gamma::ln_gamma(1.0 + 1.0 / a).exp() / b,
+    };
+    let diagnostics = Diagnostics::new(
+        Acceptances::none()
+            .with_policy(spec.policy)
+            .with_missing(spec.missing),
+    )
+    .with_convergence(converged, minimum.iterations)
+    .with_rows_dropped(dropped);
+    FitError::check(
+        WtdFit {
+            spec: spec.clone(),
+            prevalent,
+            parameters: (a, b),
+            mean_interarrival,
+            log_likelihood: -minimum.value * n,
+            n: times.len(),
+            estimation_scale: [x[0], x[1], x[2]],
+            gradient,
+            diagnostics,
+        },
+        ORIGIN,
+    )
 }
 
 fn norm(v: &[f64]) -> f64 {
@@ -581,54 +711,78 @@ fn polish(
     (x, g)
 }
 
-/// The waiting time of each person with a dispensing in the window of days
-/// `[window_start, window_end)`, in person order: from the start to the first
-/// dispensing, or from the last dispensing to the end. A dispensing on day
-/// `d` is at the middle of its day, `d + 1/2`. Persons with no dispensing in
-/// the window give no time.
-///
-/// `person_offsets` lays out `day` by person, as in
-/// [`crate::exposure::Dispensings`]; the days of a person need not be sorted.
-///
-/// # Errors
-///
-/// [`Error::Input`] when the offsets are not a layout over the days, a day
-/// is null, or the window is empty or inverted (`window_start` not before
-/// `window_end`).
-#[expect(
-    clippy::cast_precision_loss,
-    reason = "day differences of register data are far below 2^53"
-)]
-pub fn waiting_times(
-    person_offsets: &[usize],
-    day: &DateCol<'_>,
-    window_start: Day,
-    window_end: Day,
-    direction: WaitingTime,
-) -> Result<Vec<f64>, Error> {
-    let day = dates::required("day", day)?;
-    let day = day.values();
-    csr("person_offsets", person_offsets, day.len())?;
-    let (window_start, window_end) = (window_start.unix_days(), window_end.unix_days());
-    if window_end <= window_start {
-        return Err(InputError::NotBelow {
-            what: "window_start",
-            value: window_start as f64,
-            limit: window_end as f64,
-        }
-        .into());
+/// The engine forms, public in [`crate::engine`].
+pub(crate) mod engine {
+    use super::{Error, FitError, WaitingTime, Wtd, WtdFit, fit_times};
+    use crate::dates;
+    use crate::error::csr;
+    use epistat_core::{DateCol, Day, InputError};
+
+    /// The parametric WTD of `wtd`'s family fitted to waiting times in
+    /// `(0, delta]`, where `delta = end - start` is the width of `wtd`'s window
+    /// in days. The columns, the direction and `missing` of `wtd` are not read.
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Failed`] with [`Error::TooFew`] when there are fewer than
+    /// three times, with [`Error::Input`] when the window is empty or inverted
+    /// or a time is outside `(0, delta]` (with its row), and with
+    /// [`Error::Optim`] when the optimiser cannot start.
+    /// [`FitError::Refused`], with the fit inside, when the likelihood search
+    /// did not converge and the policy does not accept it.
+    pub fn fit_waiting_times(wtd: &Wtd, times: &[f64]) -> Result<WtdFit, FitError<WtdFit, Error>> {
+        fit_times(wtd, times, 0)
     }
-    let inside = |d: &&i64| (window_start..window_end).contains(*d);
-    Ok(person_offsets
-        .windows(2)
-        .filter_map(|w| {
-            let days = day[w[0]..w[1]].iter().filter(inside);
-            match direction {
-                WaitingTime::Forward => days.min().map(|&d| (d - window_start) as f64 + 0.5),
-                WaitingTime::Reverse => days.max().map(|&d| (window_end - d) as f64 - 0.5),
+
+    /// The waiting time of each person with a dispensing in the window of days
+    /// `[window_start, window_end)`, in person order: from the start to the first
+    /// dispensing, or from the last dispensing to the end. A dispensing on day
+    /// `d` is at the middle of its day, `d + 1/2`. Persons with no dispensing in
+    /// the window give no time.
+    ///
+    /// `person_offsets` lays out `day` by person, as in
+    /// [`crate::engine::Dispensings`]; the days of a person need not be sorted.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Input`] when the offsets are not a layout over the days, a day
+    /// is null, or the window is empty or inverted (`window_start` not before
+    /// `window_end`).
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "day differences of register data are far below 2^53"
+    )]
+    pub fn waiting_times(
+        person_offsets: &[usize],
+        day: &DateCol<'_>,
+        window_start: Day,
+        window_end: Day,
+        direction: WaitingTime,
+    ) -> Result<Vec<f64>, Error> {
+        let day = dates::required("day", day)?;
+        let day = day.values();
+        csr("person_offsets", person_offsets, day.len())?;
+        let (window_start, window_end) = (window_start.unix_days(), window_end.unix_days());
+        if window_end <= window_start {
+            return Err(InputError::NotBelow {
+                what: "window_start",
+                value: window_start as f64,
+                limit: window_end as f64,
             }
-        })
-        .collect())
+            .into());
+        }
+        let inside = |d: &&i64| (window_start..window_end).contains(*d);
+        Ok(person_offsets
+            .windows(2)
+            .filter_map(|w| {
+                let days = day[w[0]..w[1]].iter().filter(inside);
+                match direction {
+                    WaitingTime::Forward => days.min().map(|&d| (d - window_start) as f64 + 0.5),
+                    WaitingTime::Reverse => days.max().map(|&d| (window_end - d) as f64 - 0.5),
+                }
+            })
+            .collect())
+    }
 }
 
 #[cfg(test)]

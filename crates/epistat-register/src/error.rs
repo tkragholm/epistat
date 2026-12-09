@@ -156,6 +156,12 @@ pub enum Error {
         /// The option or function that needs it.
         by: &'static str,
     },
+    /// `unsupported.option`: the method does not offer what was asked.
+    #[error("{what} is not supported")]
+    Unsupported {
+        /// What was asked.
+        what: &'static str,
+    },
     /// `input.empty`: an argument has fewer values than the method needs.
     #[error("{what} has {found} values, fewer than the {needed} needed")]
     TooFew {
@@ -317,7 +323,7 @@ impl Classify for Error {
             | Self::DuplicateName { .. }
             | Self::SharedCode { .. } => Concept::Duplicate,
             Self::Crosswalk { .. } => Concept::Domain,
-            Self::NoItems { .. } => Concept::UnsupportedOption,
+            Self::NoItems { .. } | Self::Unsupported { .. } => Concept::UnsupportedOption,
             Self::Required { .. } => Concept::Role,
             Self::TooFew { .. } => Concept::Empty,
         }

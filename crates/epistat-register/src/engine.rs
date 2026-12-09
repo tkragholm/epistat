@@ -24,3 +24,4 @@ pub use crate::person_time::{
 };
 pub use crate::pre2dup::{Purchases, drug_use_periods, drug_use_periods_with};
 pub use crate::spans::{MergedSpans, merge_sorted_spans};
+pub use crate::wtd::engine::{fit_waiting_times, waiting_times};
