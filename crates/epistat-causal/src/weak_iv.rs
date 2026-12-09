@@ -271,8 +271,8 @@ impl AndersonRubinFit {
     /// The test of the null value: F on `l` and `n - k_0 - l` degrees of
     /// freedom, or chi-square on `l` with the robust variance.
     #[must_use]
-    pub const fn test(&self) -> Test {
-        self.test
+    pub const fn test(&self) -> &Test {
+        &self.test
     }
 
     /// The values the test does not reject at [`AndersonRubinFit::level`];
@@ -320,8 +320,8 @@ impl ClrFit {
     /// ([`NullDistribution::Exact`]); with one instrument the F test on 1 and `n -
     /// k_0 - 1` degrees of freedom.
     #[must_use]
-    pub const fn test(&self) -> Test {
-        self.test
+    pub const fn test(&self) -> &Test {
+        &self.test
     }
 
     /// The statistic `QT` at the null value that the test conditions on, a
@@ -794,7 +794,7 @@ epistat_core::spec! {
     ///     .endogenous(Terms::new().numeric("a"))
     ///     .instruments(Terms::new().numeric("z"))
     ///     .fit(&data)?;
-    /// assert!(ar.test.p_value.unwrap() < 0.05);
+    /// assert!(ar.test().p_value().unwrap() < 0.05);
     /// assert!(matches!(ar.set, Some(ConfidenceSet::Interval { .. })));
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
@@ -1004,7 +1004,7 @@ epistat_core::spec! {
     ///     .endogenous(Terms::new().numeric("a"))
     ///     .instruments(Terms::new().numeric("z"))
     ///     .fit(&data)?;
-    /// assert!(clr.test.p_value.unwrap() < 0.05);
+    /// assert!(clr.test().p_value().unwrap() < 0.05);
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[derive(Clone, Debug, PartialEq)]

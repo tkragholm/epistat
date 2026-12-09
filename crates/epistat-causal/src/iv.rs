@@ -258,8 +258,8 @@ impl FirstStage {
     /// The F test of the excluded instruments, on `l_1` and `n - l` degrees of
     /// freedom; its statistic is `None` without residual degrees of freedom.
     #[must_use]
-    pub const fn f(&self) -> Test {
-        self.f
+    pub const fn f(&self) -> &Test {
+        &self.f
     }
 
     /// The share of the variance of the regressor, given the exogenous
@@ -1249,8 +1249,8 @@ impl TsriFit {
     /// residuals are 0, a test of endogeneity; chi-square on `k_1` degrees of
     /// freedom.
     #[must_use]
-    pub const fn endogeneity(&self) -> Test {
-        self.endogeneity
+    pub const fn endogeneity(&self) -> &Test {
+        &self.endogeneity
     }
 
     /// The influence functions of the coefficients, per person on the
