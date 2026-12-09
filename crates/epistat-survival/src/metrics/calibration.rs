@@ -165,11 +165,11 @@ pub struct Calibration {
 pub fn estimate(
     data: &SurvData<'_>,
     risk: &[f64],
-    horizon: Horizon,
+    horizon: impl Into<Horizon>,
     opts: &CalibrationOptions,
 ) -> Result<Calibration> {
     let sorted = sort_rows(data, opts.timefix, opts.cause)?;
-    let time = crate::check::horizon_time(horizon, None)?;
+    let time = crate::check::horizon_time(horizon.into(), None)?;
     if risk.len() != sorted.n_rows {
         if risk.is_empty() {
             return Err(Error::from(InputError::Empty { what: "risk" }));

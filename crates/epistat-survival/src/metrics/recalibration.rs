@@ -255,10 +255,10 @@ fn round_like_r(x: f64, digits: i32) -> f64 {
 pub fn smoothed_curve(
     data: &SurvData<'_>,
     risk: &[f64],
-    horizon: Horizon,
+    horizon: impl Into<Horizon>,
     opts: &SmoothOptions,
 ) -> Result<SmoothedCurve> {
-    let time = crate::check::horizon_time(horizon, None)?;
+    let time = crate::check::horizon_time(horizon.into(), None)?;
     let (rows, y) = pseudo_risk(data, time, opts.timefix, opts.cause)?;
     let n = rows.len();
     if n < 2 {
@@ -503,10 +503,10 @@ impl Recalibration {
 pub fn slope_intercept(
     data: &SurvData<'_>,
     risk: &[f64],
-    horizon: Horizon,
+    horizon: impl Into<Horizon>,
     opts: &RecalibrationOptions,
 ) -> Result<Recalibration> {
-    let time = crate::check::horizon_time(horizon, None)?;
+    let time = crate::check::horizon_time(horizon.into(), None)?;
     let (rows, y) = pseudo_risk(data, time, opts.timefix, opts.cause)?;
     let n = rows.len();
     check_risk(risk, data.n_rows(), true)?;

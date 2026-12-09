@@ -341,8 +341,11 @@ impl AipwSurv {
     ///
     /// An input error for a horizon that is not positive or is given in a
     /// unit, and for a risk at a time up to the horizon that is not defined.
-    pub fn rmst(&self, horizon: Horizon) -> Result<crate::standardise::StandardisedRmst> {
-        let tau = crate::check::horizon_time(horizon, None)?;
+    pub fn rmst(
+        &self,
+        horizon: impl Into<Horizon>,
+    ) -> Result<crate::standardise::StandardisedRmst> {
+        let tau = crate::check::horizon_time(horizon.into(), None)?;
         let k = self.times.len();
         let n = self.influence.keys().len();
         let (_, widths) = crate::standardise::area::widths(&self.times, tau)?;

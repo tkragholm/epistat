@@ -134,6 +134,20 @@ pub enum RmstHorizon {
     Largest,
 }
 
+impl From<Horizon> for RmstHorizon {
+    /// [`RmstHorizon::At`] the horizon.
+    fn from(horizon: Horizon) -> Self {
+        Self::At(horizon)
+    }
+}
+
+impl From<f64> for RmstHorizon {
+    /// [`RmstHorizon::At`] the time, in the data's unit.
+    fn from(time: f64) -> Self {
+        Self::At(Horizon::from(time))
+    }
+}
+
 /// What [`estimate`] does besides the data.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct RmstOptions {
@@ -147,12 +161,13 @@ pub struct RmstOptions {
 }
 
 impl RmstOptions {
-    /// Options with the horizon given, the tie rule of `survfit` and 95 per
-    /// cent limits.
+    /// Options with the horizon given, a time, a [`Horizon`] or
+    /// [`RmstHorizon::Largest`], the tie rule of `survfit` and 95 per cent
+    /// limits.
     #[must_use]
-    pub fn new(horizon: RmstHorizon) -> Self {
+    pub fn new(horizon: impl Into<RmstHorizon>) -> Self {
         Self {
-            horizon,
+            horizon: horizon.into(),
             timefix: TimeFix::default(),
             level: Level::default(),
         }

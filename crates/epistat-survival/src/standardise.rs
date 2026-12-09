@@ -548,10 +548,10 @@ pub fn cox_rmst<'a>(
     fit: &'a CoxModelFit,
     options: &Cox,
     levels: &[ExposureLevel<'_>],
-    horizon: Horizon,
+    horizon: impl Into<Horizon>,
     opts: &StandardiseOptions,
 ) -> Result<StandardisedRmst> {
-    let tau = crate::check::horizon_time(horizon, None)?;
+    let tau = crate::check::horizon_time(horizon.into(), None)?;
     fit.check_input(data, design, Some(options))?;
     let fixed = data.clone().with_timefix(*options.get_timefix())?;
     let models = vec![ModelInput {
