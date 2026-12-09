@@ -1,4 +1,4 @@
-//! What every fit shares: the [`Model`] trait, the fit metadata, and the
+//! What every fit shares: the [`CostModel`] trait, the fit metadata, and the
 //! relaxed strategy that retries a failed fit with a growing ridge.
 
 use epistat_core::{Concern, Fitted, Refusal};
@@ -18,7 +18,7 @@ mod sealed {
 /// Predictions and diagnostics of a fitted cost model.
 ///
 /// The trait is sealed: the models of this crate are the types it has.
-pub trait Model: sealed::Sealed {
+pub trait CostModel: sealed::Sealed {
     /// The predictions, such as [`TwoPartPrediction`](crate::two_part::TwoPartPrediction).
     type Prediction;
     /// The diagnostics, such as [`TwoPartReport`](crate::two_part::TwoPartReport).

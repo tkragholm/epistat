@@ -510,7 +510,7 @@ pub(super) fn fit_nuisance(
             fit_fold(&roles, &designs, &all, None, &all, options, &mut out)?;
             Ok((out, 1, !designs.unconverged.load(Ordering::Relaxed)))
         }
-        Some(super::Folds { count: folds, seed }) => {
+        Some(super::CrossFitting { count: folds, seed }) => {
             let (fold, half) = fold_assignment(n, data.clusters(), folds, seed.value())?;
             for j in 0..folds {
                 let train: Vec<bool> = fold.iter().map(|&f| f != j).collect();

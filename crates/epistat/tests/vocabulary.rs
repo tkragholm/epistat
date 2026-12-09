@@ -70,7 +70,7 @@ const CANONICAL: &[(&str, &[&str])] = &[
     ("propensity_rule", &["PropensityRule"]),
     ("stabilisation", &["Stabilisation"]),
     ("code_order", &["CodeOrder"]),
-    ("folds", &["usize", "u32", "Folds"]),
+    ("folds", &["usize", "u32", "CrossFitting"]),
     ("mixing", &["f64"]),
     ("ties", &[]),
     ("influence", &[]),

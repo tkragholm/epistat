@@ -280,7 +280,7 @@ pub use epistat_glm::Error as GlmError;
 pub use epistat_glm::{Family, Link};
 pub use epistat_inference::Error as InferenceError;
 pub use epistat_linalg::Error as LinalgError;
-pub use epistat_linalg::design::{Factor, Knots, Spline, Terms};
+pub use epistat_linalg::design::{self, Knots, Spline, Terms};
 
 /// The names a first program needs: `epistat_core`'s prelude and the entry
 /// modules of this crate with their inputs, options and results.

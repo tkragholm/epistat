@@ -231,14 +231,14 @@ pub mod two_stage;
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-pub struct Folds {
+pub struct CrossFitting {
     /// The number of folds, at least 2.
     pub count: usize,
     /// The seed of the assignment to folds.
     pub seed: epistat_core::Seed,
 }
 
-impl Folds {
+impl CrossFitting {
     /// `count` folds assigned from `seed`.
     #[must_use]
     pub const fn new(count: usize, seed: epistat_core::Seed) -> Self {

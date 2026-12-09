@@ -90,7 +90,7 @@ use irls::{GAMMA_LOG_LINK_ETA_CLAMP, PartEstimate, fit_gamma, fit_logit};
 
 use crate::data::CostData;
 use crate::fit::{
-    AttemptDiagnostics, FitMetadata, Retry, Model, SolverKind, run_with_retries,
+    AttemptDiagnostics, CostModel, FitMetadata, Retry, SolverKind, run_with_retries,
 };
 use crate::glm_part;
 use crate::matrix_ops::select_rows_ref;
@@ -505,7 +505,7 @@ impl TwoPartFit {
     ///
     /// With `weights` this is `Σ w_i m_i / Σ w_i` over the rows with `w_i != 0`, with
     /// `None` it is the plain mean. It is bit-identical to averaging the column that
-    /// [`Model::predict`] returns in row order. Only blocks of the linear predictors
+    /// [`CostModel::predict`] returns in row order. Only blocks of the linear predictors
     /// are held in memory.
     ///
     /// # Errors
@@ -551,7 +551,7 @@ impl TwoPartFit {
     }
 }
 
-impl Model for TwoPartFit {
+impl CostModel for TwoPartFit {
     type Prediction = TwoPartPrediction;
     type Report = TwoPartReport;
 

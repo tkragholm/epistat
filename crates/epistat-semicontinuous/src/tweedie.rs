@@ -122,7 +122,7 @@ use epistat_linalg::{Mat, MatRef};
 use crate::covariance::score_meat;
 use crate::data::CostData;
 use crate::fit::{
-    AttemptDiagnostics, FitMetadata, Retry, Model, SolverKind, run_with_retries,
+    AttemptDiagnostics, CostModel, FitMetadata, Retry, SolverKind, run_with_retries,
 };
 use crate::glm_part::{self, Control, Rows};
 use crate::tidy::{TableParts, table};
@@ -315,7 +315,7 @@ impl TweedieFit {
     ///
     /// With `weights` this is `Σ w_i m_i / Σ w_i` over the rows with `w_i != 0`, with
     /// `None` it is the plain mean. It is bit-identical to averaging the column that
-    /// [`Model::predict`] returns in row order. Only blocks of the linear predictors
+    /// [`CostModel::predict`] returns in row order. Only blocks of the linear predictors
     /// are held in memory.
     ///
     /// # Errors
@@ -363,7 +363,7 @@ impl TweedieFit {
     }
 }
 
-impl Model for TweedieFit {
+impl CostModel for TweedieFit {
     type Prediction = TweediePrediction;
     type Report = TweedieReport;
 

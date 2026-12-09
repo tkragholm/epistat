@@ -233,7 +233,7 @@ pub struct NuisanceModels {
     pub nested: Option<Vec<usize>>,
 }
 
-pub use crate::methods::Folds;
+pub use crate::methods::CrossFitting;
 
 /// The response of the nested regression under [`MissingAssumption::MarXY1`].
 #[non_exhaustive]
@@ -313,7 +313,7 @@ epistat_core::spec! {
             /// The folds of cross-fitting: the units, or the clusters, are
             /// dealt to them; unset, every model is fitted on all units.
             /// Not used by [`fit_predictions`](Self::fit_predictions).
-            folds / get_folds: Folds, r _;
+            folds / get_folds: CrossFitting, r _;
             /// The column of the unit.
             id / get_id: String as into, r _;
             /// The column of the period, with two distinct values.

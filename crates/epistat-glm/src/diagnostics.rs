@@ -153,7 +153,7 @@ pub enum GoodnessOfFit {
 /// 0, which R leaves out, and where the measure is undefined.
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
-pub struct Influence {
+pub struct InfluenceMeasures {
     /// The leverage `h_i`, the diagonal of the hat matrix.
     pub leverage: Vec<Option<f64>>,
     /// The Pearson residual over `sqrt(φ (1 - h))`, R's
@@ -441,7 +441,7 @@ impl GlmFit {
     /// As [`leverages_data`](Self::leverages_data), and [`Error::Unsupported`] for
     /// frequency or sampling weights, under which R's measures, which treat
     /// weights as prior weights, are not those of the expanded rows.
-    pub fn influence_data(&self, data: &GlmData<'_>) -> Result<Influence, Error> {
+    pub fn influence_data(&self, data: &GlmData<'_>) -> Result<InfluenceMeasures, Error> {
         if data.weight_kind() != WeightKind::Prior {
             return Err(Error::Unsupported {
                 what: "influence measures under frequency or sampling weights",
@@ -474,7 +474,7 @@ impl GlmFit {
         let rank = self.rank as f64;
         let deleted_df = used - rank - 1.0;
         let estimated = !self.family().fixed_dispersion();
-        let mut out = Influence {
+        let mut out = InfluenceMeasures {
             leverage,
             standardised_pearson: vec![None; n],
             standardised_deviance: vec![None; n],

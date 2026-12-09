@@ -103,7 +103,7 @@
 //!     .col("y", y)
 //!     .build()?;
 //! let fit = AttGt::new(Comparison::NeverTreated)
-//!     .unit("id")
+//!     .id("id")
 //!     .period("year")
 //!     .first_treated("first_treat")
 //!     .outcome("y")
@@ -259,7 +259,7 @@ pub(crate) mod types;
 pub(crate) mod util;
 
 pub use error::Error;
-pub use methods::Folds;
+pub use methods::CrossFitting;
 pub use methods::att_gt;
 pub use methods::att_gt::{Aggregation, Aggte, AttGt, AttGtFit};
 pub use methods::bacon;
@@ -281,8 +281,8 @@ pub use methods::etwfe::{
 };
 pub use methods::imputation;
 pub use methods::imputation::{
-    Imputation, ImputationEffect, ImputationFit, ImputationPretrends, ImputationTerm, PretrendTerm,
-    Pretrends,
+    Imputation, ImputationEffect, ImputationFit, ImputationPretrends, ImputationTerm,
+    PretrendPeriods, PretrendTerm,
 };
 pub use methods::missing_did;
 pub use methods::missing_did::{
@@ -362,7 +362,7 @@ pub use epistat_stats::Error as StatsError;
 /// assert!(spec.get_id().is_some());
 /// ```
 pub mod prelude {
-    pub use crate::Folds;
+    pub use crate::CrossFitting;
     pub use crate::att_gt::{
         self, Aggregation, AggteBand, AggteType, AttGt, BasePeriod, CellEstimator, CellWeights,
         Comparison, PoorOverlap, SmallNeverTreated,

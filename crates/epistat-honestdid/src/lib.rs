@@ -109,7 +109,7 @@ pub use epistat_optim::Error as OptimError;
 /// ```
 pub mod prelude {
     pub use crate::honest::{
-        self, BiasDirection, Breakdown, Calibration, Directions, FirstStage, Grid, JointMethod,
+        self, BiasDirection, Breakdown, Directions, FirstStage, Grid, JointCalibration, JointMethod,
         JointPath, Monotonicity, OneSided, Restriction, RmBound, RowStatus, Sensitivity,
         SensitivityMethod, SensitivityRow, SensitivitySummary, Shape, Target,
     };

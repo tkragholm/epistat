@@ -68,8 +68,8 @@
 //! the units treated later, `1[t - g_i = k]`. As in the package, which writes
 //! the indicators with `fixest::i`, the smallest relative period present (the
 //! never treated, when there are any) is the reference, the rest are fitted
-//! with all ([`Pretrends::All`]) or with those requested
-//! ([`Pretrends::Periods`]), an indicator that is collinear with the others and
+//! with all ([`PretrendPeriods::All`]) or with those requested
+//! ([`PretrendPeriods::Periods`]), an indicator that is collinear with the others and
 //! the fixed effects is dropped, and the covariance is `fixest`'s clustered
 //! one with its default small-sample correction.
 //!
@@ -150,7 +150,7 @@ pub(crate) enum ImputationTarget {
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
-pub enum Pretrends {
+pub enum PretrendPeriods {
     /// Every relative period before treatment but the reference
     /// (`pretrends = TRUE`).
     All,
@@ -193,7 +193,7 @@ panel_spec! {
             /// [`horizons`](Self::horizons).
             target_weights / get_target_weights: Vec<String> as list, r "wtr";
             /// The pre-trend coefficients; unset, none.
-            pretrends / get_pretrends: Pretrends, r "pretrends";
+            pretrends / get_pretrends: PretrendPeriods, r "pretrends";
         }
         weights: WeightKind::Prior, "The prior weights, `Weights::prior(column)`; weights of another kind are refused. The column holds the prior weights, `wname`.";
     }
@@ -851,7 +851,7 @@ fn pretrend_regression(
     fe: &FixedEffects,
     feols: &Feols,
     index: &UnitIndex,
-    spec: &Pretrends,
+    spec: &PretrendPeriods,
     level: Level,
 ) -> Result<ImputationPretrends, Error> {
     let n = panel.len();
@@ -861,8 +861,8 @@ fn pretrend_regression(
     let levels: BTreeSet<Option<i64>> = fit_rows.iter().map(|&i| prepared.event[i]).collect();
     let free: Vec<i64> = levels.iter().skip(1).filter_map(|&e| e).collect();
     let periods: Vec<i64> = match spec {
-        Pretrends::All => free.clone(),
-        Pretrends::Periods(p) => {
+        PretrendPeriods::All => free.clone(),
+        PretrendPeriods::Periods(p) => {
             if let Some(&bad) = p.iter().find(|&&k| k >= 0) {
                 return Err(Error::Pretrend(bad));
             }

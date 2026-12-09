@@ -86,7 +86,7 @@ pub enum Assumption {
     Stationary,
 }
 
-pub use crate::methods::Folds;
+pub use crate::methods::CrossFitting;
 
 /// How far a propensity model falls back when its logit cannot be fitted on
 /// the covariates: as the option [`DidCc::propensity_fallback`], the last
@@ -184,7 +184,7 @@ epistat_core::spec! {
             bootstrap / get_bootstrap: Bootstrap, r _;
             /// The folds of cross-fitting of the nuisance models, drawn
             /// within each cell; unset, the models are fitted on every row.
-            folds / get_folds: Folds, r _;
+            folds / get_folds: CrossFitting, r _;
         }
     }
 }
@@ -1042,7 +1042,7 @@ fn fit_cross_fitted_nuisance(
     })
 }
 
-/// The rows of each cross-fitting fold, from [`epistat_rng::Folds`]
+/// The rows of each cross-fitting fold, from [`epistat_rng::CrossFitting`]
 /// with the four cells as strata, so that each fold holds its share of each
 /// cell. A cell needs at least one row per fold, which puts a row of every
 /// cell in every fold.

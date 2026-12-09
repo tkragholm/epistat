@@ -159,7 +159,7 @@ pub(crate) mod utils;
 
 pub(crate) use data::check_columns;
 pub use error::Error;
-pub use fit::{AttemptDiagnostics, AttemptOutcome, FitMetadata, Model, Retry, SolverKind};
+pub use fit::{AttemptDiagnostics, AttemptOutcome, CostModel, FitMetadata, Retry, SolverKind};
 pub use spec::{LogNormal, Tweedie, TwoPart};
 pub use variance::CostVariance;
 
@@ -212,7 +212,7 @@ pub mod prelude {
     pub use crate::two_part::{
         self, PartFit, Regularisation, TwoPartFit, TwoPartWarmStart,
     };
-    pub use crate::{CostVariance, LogNormal, Model, Retry, Tweedie, TwoPart};
+    pub use crate::{CostModel, CostVariance, LogNormal, Retry, Tweedie, TwoPart};
     pub use epistat_core::prelude::*;
     pub use epistat_linalg::design::{Intercept, Terms};
 }

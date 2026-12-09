@@ -40,7 +40,7 @@
 //! machine epsilon. [`solve_with`] does the same with
 //! `SolveOptions::new().tolerance(f64::EPSILON)`.
 //!
-//! [`Mat`], [`MatRef`] and [`Col`] are faer's matrix and column types,
+//! [`Mat`] and [`MatRef`] are faer's matrix types,
 //! re-exported so that a crate that takes or returns them need not depend on
 //! faer itself. [`Side`] is faer's triangle selector for symmetric routines,
 //! re-exported for the same reason. [`matmul`], [`Accum`], [`MatMut`], [`Par`]
@@ -147,7 +147,7 @@ pub use factor::{
     cholesky_factor, inverse, solve, solve_with,
 };
 pub use faer::linalg::matmul::matmul;
-pub use faer::{Accum, Col, Mat, MatMut, MatRef, Par, Side, get_global_parallelism, mat};
+pub use faer::{Accum, Mat, MatMut, MatRef, Par, Side, get_global_parallelism, mat};
 
 // Types of other crates that the public signatures name, so that a caller
 // needs no second dependency, and no second version of one, to use them.
@@ -162,8 +162,7 @@ pub fn is_finite(matrix: faer::MatRef<'_, f64>) -> bool {
 /// The names a first program uses, for `use epistat_linalg::prelude::*;`.
 ///
 /// It holds core's prelude and the terms of a design, which every model's
-/// specification takes. faer's `Col` is left out, since `epistat_core::Col`
-/// is a different type, and so is the factorised matrix [`Factor`], since
+/// specification takes. The factorised matrix [`Factor`] is left out, since
 /// `Factor` in a prelude names the factor of a design, [`design::Factor`].
 ///
 /// ```

@@ -50,7 +50,7 @@ use epistat_stats::sum::lanes;
 
 use crate::data::CostData;
 use crate::fit::{
-    AttemptDiagnostics, FitMetadata, Retry, Model, SolverKind, run_with_retries,
+    AttemptDiagnostics, CostModel, FitMetadata, Retry, SolverKind, run_with_retries,
 };
 use crate::glm_part::{self, Control, GLM_MAX_ITERATIONS, GLM_TOLERANCE, Rows};
 use crate::matrix_ops::select_rows_ref;
@@ -221,7 +221,7 @@ impl LogNormalFit {
     ///
     /// With `weights` this is `Σ w_i m_i / Σ w_i` over the rows with `w_i != 0`, with
     /// `None` it is the plain mean. It is bit-identical to averaging the column that
-    /// [`Model::predict`] returns in row order.
+    /// [`CostModel::predict`] returns in row order.
     ///
     /// # Errors
     ///
@@ -258,7 +258,7 @@ impl LogNormalFit {
     }
 }
 
-impl Model for LogNormalFit {
+impl CostModel for LogNormalFit {
     type Prediction = LogNormalPrediction;
     type Report = LogNormalReport;
 

@@ -1,7 +1,7 @@
 //! The sieve regression behind [`super::estimate`].
 
 use epistat_linalg::basis::Basis;
-use epistat_linalg::{Col, Mat};
+use epistat_linalg::Mat;
 
 use crate::error::Error;
 use crate::estimators::common::linalg::{solve_spd_system, solve_spd_system_multi_rhs};
@@ -79,7 +79,7 @@ pub(super) fn estimate(
     }
 
     let theta_vec = solve_spd_system(&xtwx, &xtw_outcome).map_err(|_| Error::Singular)?;
-    let theta = Col::<f64>::from_fn(k, |i| theta_vec[i]);
+    let theta: Vec<f64> = (0..k).map(|i| theta_vec[i]).collect();
 
     // 4. ACRT_glob.
     let mut acrt_sum = 0.0;
@@ -100,11 +100,10 @@ pub(super) fn estimate(
     }
 
     // 5. The influence function.
-    let mean_deriv_col = Col::<f64>::from_fn(k, |j| mean_deriv[j]);
-    let mean_deriv_mat = Mat::<f64>::from_fn(k, 1, |row, _| mean_deriv_col[row]);
+    let mean_deriv_mat = Mat::<f64>::from_fn(k, 1, |row, _| mean_deriv[row]);
     let alpha_mat =
         solve_spd_system_multi_rhs(&xtwx, &mean_deriv_mat).map_err(|_| Error::Singular)?;
-    let alpha = Col::<f64>::from_fn(k, |j| alpha_mat[(j, 0)]);
+    let alpha: Vec<f64> = (0..k).map(|j| alpha_mat[(j, 0)]).collect();
 
     let (units, treated) = (usize_to_f64(n), usize_to_f64(nt));
     let mut influence_function = vec![0.0; n];

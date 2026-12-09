@@ -1346,7 +1346,7 @@ pub fn smoothness_bound_from_pretrends(
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
-pub enum Calibration {
+pub enum JointCalibration {
     /// Each of the `k` intervals at level `1 - alpha / k`.
     #[default]
     Bonferroni,
@@ -1490,7 +1490,7 @@ epistat_core::spec! {
             /// How each interval is computed.
             method / get_method: JointMethod = JointMethod::Conditional, r _;
             /// How the pointwise level is chosen.
-            calibration / get_calibration: Calibration = Calibration::Bonferroni, r _;
+            calibration / get_calibration: JointCalibration = JointCalibration::Bonferroni, r _;
             /// What the region accepts of an adaptive surface that did not
             /// settle within its iterations; by default nothing, and the
             /// region is refused with the fit inside.
@@ -1624,9 +1624,9 @@ impl JointPathRegion {
     }
 
     /// The critical value of each interval at the pointwise level: the
-    /// simulated max-`|t|` critical value under [`Calibration::Gaussian`], and
+    /// simulated max-`|t|` critical value under [`JointCalibration::Gaussian`], and
     /// `z_{1 - alpha / (2 k)}` for `k` targets under
-    /// [`Calibration::Bonferroni`], the normal quantile of the pointwise
+    /// [`JointCalibration::Bonferroni`], the normal quantile of the pointwise
     /// level. With one target it is `z_{1 - alpha / 2}` under either.
     #[must_use]
     pub const fn critical_value(&self) -> f64 {
@@ -1823,8 +1823,8 @@ impl JointPath {
             )
         };
         let joint_config = match self.calibration {
-            Calibration::Bonferroni => HonestJointPathConfig::bonferroni(),
-            Calibration::Gaussian(bootstrap) => {
+            JointCalibration::Bonferroni => HonestJointPathConfig::bonferroni(),
+            JointCalibration::Gaussian(bootstrap) => {
                 HonestJointPathConfig::gaussian(simulation(bootstrap, "calibration draws")?)
             }
         };

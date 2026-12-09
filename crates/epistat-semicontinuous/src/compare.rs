@@ -75,7 +75,7 @@ use rayon::prelude::*;
 
 use crate::bind::Roles;
 use crate::data::{CostData, column};
-use crate::fit::{Model, converged};
+use crate::fit::{CostModel, converged};
 use crate::lognormal::{
     LogNormalFit, LogNormalOptions, log_likelihood as lognormal_log_likelihood,
 };

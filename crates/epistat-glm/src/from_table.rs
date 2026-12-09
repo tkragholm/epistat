@@ -348,7 +348,7 @@ impl GlmFit {
     ///
     /// As [`residuals`](Self::residuals), with those of
     /// [`influence_data`](Self::influence_data).
-    pub fn influence(&self, data: &Table<'_>) -> Result<crate::Influence, Error> {
+    pub fn influence(&self, data: &Table<'_>) -> Result<crate::InfluenceMeasures, Error> {
         self.on_table(data, |view| self.influence_data(view))
     }
 

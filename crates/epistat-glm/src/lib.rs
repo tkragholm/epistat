@@ -252,7 +252,7 @@ pub use absorb::{Absorb, AbsorbMethod, Demeaned, FixedEffectValues, FixedEffects
 pub use between::{BetweenWithin, BetweenWithinSplit};
 pub use conditional_poisson::{ConditionalPoisson, ConditionalPoissonFit};
 pub(crate) use data::{GeeData, GlmData, MultinomData, OrdinalData};
-pub use diagnostics::{GoodnessOfFit, Influence, Residual, ResidualDf};
+pub use diagnostics::{GoodnessOfFit, InfluenceMeasures, Residual, ResidualDf};
 pub use elastic_net::{ElasticNet, ElasticNetFit, PenaltyFactors, ResponseScaling};
 pub use epistat_linalg::{Mat, MatRef};
 pub use epistat_stats::logistic::expit;
