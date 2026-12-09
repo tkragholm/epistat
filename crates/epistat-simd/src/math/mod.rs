@@ -13,44 +13,76 @@
 //!
 //! # Algorithms
 //!
-//! `exp(x)`: `k = round(x / ln 2)` and `r = (x - k ln2_hi) - k ln2_lo`, with
-//! `ln 2` split as in fdlibm so that `k ln2_hi` is exact, which leaves
-//! `|r| <= ln 2 / 2`; the rounding error `c` of the subtraction is kept.
-//! Then `exp(r) - 1 = r + q` with `q = r^2 P(r) + c (1 + r)`, `P` the Taylor
-//! polynomial `1/2! + r/3! + ... + r^11/13!` by Estrin's scheme, and
-//! `exp(x) = 2^k (1 + r + q)`, where `1 + r` is formed with its rounding
-//! error, which is added to `q` before the last addition. The power of two is
-//! applied as two factors `2^k1 2^k2` with `k1 + k2 = k`, so that results
-//! near overflow and the subnormal results below `exp(-708)` are formed
-//! without a separate path.
+//! The exponential, `exp(x)`. With $x$ clamped to $[-746, 710]$, beyond which
+//! the result is 0 or infinite,
 //!
-//! `exp_m1(x)` from the same `k`, `r` and `q`: `r + q` when `k = 0`,
-//! `2^k ((1 - 2^-k) + r + q)` when `k > 0` (again with the rounding error of
-//! the first sum, and with `2^-k` moved into `q` from `k = 54` on, where
-//! `1 - 2^-k` is not an `f64`), `2^k (r + q) + (2^k - 1)` when `-53 <= k < 0`, and
-//! `2^k (1 + r + q) - 1` below, the forms of fdlibm's `expm1` that keep the
-//! rounding of the subtraction of 1 small.
+//! $$
+//! k = \operatorname{round}(x \log_2 e), \qquad
+//! r = (x - k L_{\text{hi}}) - k L_{\text{lo}},
+//! $$
 //!
-//! `ln(x)` is fdlibm's `log`: `x = 2^k m` with `m` in `[sqrt(2)/2, sqrt(2))`,
-//! `f = m - 1`, `s = f / (2 + f)`, and
-//! `ln x = k ln2_hi - ((f^2/2 - (s (f^2/2 + R(s^2)) + k ln2_lo)) - f)`, with
-//! fdlibm's seven coefficients of `R`. Subnormal `x` is first scaled by
-//! `2^54`.
+//! with $\log 2 \approx L_{\text{hi}} + L_{\text{lo}}$ split as in fdlibm
+//! (`LN2_HI` and `LN2_LO`) so that $k L_{\text{hi}}$ is exact, which leaves
+//! $\lvert r \rvert \le (\log 2)/2$; the rounding error $c$ of the subtraction
+//! is kept. Then
 //!
-//! `ln_1p(x)` is fdlibm's `log1p`: the same polynomial at `u = 1 + x`, with
-//! `f = x` itself when `u` lies in `[sqrt(2)/2, sqrt(2))`, and otherwise the
-//! rounding error of `1 + x`, divided by `u`, added to the small term.
+//! $$
+//! e^r - 1 = r + q, \qquad q = r^2 P(r) + c (1 + r), \qquad
+//! P(r) = \frac{1}{2!} + \frac{r}{3!} + \dots + \frac{r^{11}}{13!},
+//! $$
 //!
-//! `log1p_exp(x) = ln(1 + exp(x))` is `ln_1p(exp(x))` for `x <= 0` and
-//! `x + ln_1p(exp(-x))` above, and `expit(x)` is `1 / (1 + exp(-x))` for
-//! `x >= 0` and `exp(x) / (1 + exp(x))` below, the forms of
-//! `epistat_stats::logistic`, so that the exponential never overflows.
+//! with $P$ evaluated by Estrin's scheme, and $e^x = 2^k (1 + r + q)$, where
+//! $1 + r$ is formed with its rounding error, which is added to $q$ before
+//! the last addition. The power of two is applied as two factors
+//! $2^{k_1} 2^{k_2}$ with $k_1 = \operatorname{round}(k/2)$ and
+//! $k_2 = k - k_1$, so that results near overflow and the subnormal results
+//! below $e^{-708}$ are formed without a separate path.
 //!
-//! `sin_cos_turns(t) = (sin 2πt, cos 2πt)`: `n = round(4t)` and
-//! `r = t - n/4`, both exact below `2^49`, then `2πr = x + y` to about 100
-//! bits by Dekker's product, the Taylor polynomials of `sin` and `cos` to
-//! degree 17 and 18 at `x` with the first-order terms of `y`, and the quarter
-//! turn `n mod 4` by swapping and negating the two.
+//! `exp_m1(x)`, $e^x - 1$, from the same $k$, $r$ and $q$, in the forms of
+//! fdlibm's `expm1` that keep the rounding of the subtraction of 1 small:
+//!
+//! $$
+//! e^x - 1 = \begin{cases}
+//! r + q, & k = 0, \cr
+//! 2^k \bigl((1 - 2^{-k}) + r + q\bigr), & 0 \lt k \le 53, \cr
+//! 2^k \bigl(1 + r + (q - 2^{-k})\bigr), & k \ge 54, \cr
+//! 2^k (r + q) + (2^k - 1), & -53 \le k \lt 0, \cr
+//! 2^k (1 + r + q) - 1, & k \lt -53,
+//! \end{cases}
+//! $$
+//!
+//! again with the rounding error of the first sum added to $q$. From
+//! $k = 54$ on, $1 - 2^{-k}$ is not an `f64`, so $2^{-k}$ is moved into $q$,
+//! with $k$ capped at 1022 there. A zero $x$ is returned as it is.
+//!
+//! `ln(x)`, $\log x$, is fdlibm's `log`: $x = 2^k m$ with
+//! $m \in [\sqrt{2}/2, \sqrt{2})$, $f = m - 1$, $s = f/(2 + f)$, and
+//!
+//! $$
+//! \log x = k L_{\text{hi}} - \Bigl(\bigl(f^2/2 - (s (f^2/2 + R(s^2)) + k L_{\text{lo}})\bigr) - f\Bigr),
+//! \qquad R(z) = \sum_{j=1}^{7} g_j z^j,
+//! $$
+//!
+//! with fdlibm's seven coefficients $g_1$ to $g_7$ (`Lg1` to `Lg7`). A
+//! subnormal $x$ is first scaled by $2^{54}$, and 54 taken off $k$.
+//!
+//! `ln_1p(x)`, $\log(1 + x)$, is fdlibm's `log1p`: the same polynomial at
+//! $u = \operatorname{fl}(1 + x)$, with $f = x$ itself when $u$ lies in
+//! $[\sqrt{2}/2, \sqrt{2})$, and otherwise the rounding error $(1 + x) - u$,
+//! divided by $u$, added to $k L_{\text{lo}}$.
+//!
+//! `log1p_exp(x)`, $\log(1 + e^x)$, is `ln_1p` of $e^x$ for $x \le 0$ and $x$
+//! plus `ln_1p` of $e^{-x}$ above, and
+//! `expit(x)` is $1/(1 + e^{-x})$ for $x \ge 0$ and $e^x/(1 + e^x)$ below,
+//! the forms of `epistat_stats::logistic`, so that the exponential never
+//! overflows.
+//!
+//! `sin_cos_turns(t)` is $(\sin 2\pi t, \cos 2\pi t)$:
+//! $n = \operatorname{round}(4t)$ and $r = t - n/4$, both exact for
+//! $\lvert t \rvert \lt 2^{49}$, then $2\pi r = x + y$ to about 100 bits by
+//! Dekker's product, the Taylor polynomials of $\sin$ and $\cos$ to degree 17
+//! and 18 at $x$ with the first-order terms of $y$, and the quarter turn
+//! $n \bmod 4$ by swapping and negating the two.
 //!
 //! # Accuracy and special values
 //!
@@ -62,17 +94,19 @@
 //! exponential and then a logarithm or a quotient. glibc's functions differ
 //! from these in the last bit for between 0.1 and 9 percent of arguments,
 //! depending on the function and the range. Over six million turns in
-//! `[0, 1)`, `[-10^6, 10^6]` and down to `10^-301`, the largest errors of
-//! `sin_cos_turns` were 0.85 ulp for the sine and 0.83 for the cosine.
+//! $[0, 1)$, $[-10^6, 10^6]$ and down to $10^{-301}$, the largest errors of
+//! `sin_cos_turns` were 0.85 ulp for the sine and 0.83 for the cosine. The
+//! tests hold `exp`, `exp_m1`, `ln`, `ln_1p` and the sine and cosine to 1 ulp,
+//! `log1p_exp` to 2 and `expit` to 2.5.
 //!
 //! The special values are those of the C library: `exp` is `inf` above
 //! about 709.78 and 0 below about -745.13, `ln` of 0 is `-inf` and of a
 //! negative value NaN, `ln_1p(-1)` is `-inf`, the infinities map as the
 //! limits do, signed zeros are kept where the C library keeps them
 //! (`exp_m1(-0.0)` and `ln_1p(-0.0)` are `-0.0`), and NaN gives NaN.
-//! `sin_cos_turns` is NaN for an infinite or NaN angle and from `2^49`
+//! `sin_cos_turns` is NaN for an infinite or NaN angle and from $2^{49}$
 //! turns on, keeps the sign of a zero in the sine, and gives exact 0 and
-//! `±1` at the quarter turns.
+//! $\pm 1$ at the quarter turns.
 //!
 //! # Slices
 //!
@@ -283,22 +317,22 @@ impl<S: Simd> Arith for Lanes<S> {
 const W: usize = 8;
 
 const LOG2_E: f64 = core::f64::consts::LOG2_E;
-/// The high part of `ln 2` in fdlibm, with 32 significant bits, so that
-/// `k LN2_HI` is exact for every `k` used here.
+/// $L_{\text{hi}}$, the high part of $\log 2$ in fdlibm, with 32 significant
+/// bits, so that $k L_{\text{hi}}$ is exact for every $k$ used here.
 const LN2_HI: f64 = f64::from_bits(0x3fe6_2e42_fee0_0000);
-/// `ln 2 - LN2_HI`.
+/// $L_{\text{lo}}$, the `f64` nearest to $\log 2 - L_{\text{hi}}$.
 const LN2_LO: f64 = f64::from_bits(0x3dea_39ef_3579_3c76);
-/// `1.5 * 2^52`: `(v + ROUND) - ROUND` is `v` rounded to the nearest integer,
-/// ties to even, for `|v| < 2^51`.
+/// $1.5 \cdot 2^{52}$: `(v + ROUND) - ROUND` is $v$ rounded to the nearest
+/// integer, ties to even, for $\lvert v \rvert \lt 2^{51}$.
 const ROUND: f64 = 6_755_399_441_055_744.0;
-/// `2^52`.
+/// $2^{52}$.
 const TWO_52: f64 = 4_503_599_627_370_496.0;
 /// The arguments of `exp` are clamped to `[EXP_LO, EXP_HI]`, beyond which
 /// the result is 0 or infinite.
 const EXP_LO: f64 = -746.0;
 const EXP_HI: f64 = 710.0;
 
-/// `1/n!` for `n` from 2 to 13.
+/// $1/n!$ for $n$ from 2 to 13, the coefficients of $P$ in `exp`.
 const EXP_COEFFICIENTS: [f64; 12] = [
     1.0 / 2.0,
     1.0 / 6.0,
@@ -314,7 +348,7 @@ const EXP_COEFFICIENTS: [f64; 12] = [
     1.0 / 6_227_020_800.0,
 ];
 
-/// fdlibm's `Lg1` to `Lg7`.
+/// fdlibm's `Lg1` to `Lg7`, the coefficients $g_1$ to $g_7$ of $R$ in `ln`.
 const LG: [f64; 7] = [
     f64::from_bits(0x3fe5_5555_5555_5593),
     f64::from_bits(0x3fd9_9999_9997_fa04),
@@ -325,18 +359,18 @@ const LG: [f64; 7] = [
     f64::from_bits(0x3fc2_f112_df3e_5244),
 ];
 
-/// Added to the bits of a positive `x` so that the exponent field carries
-/// once the mantissa reaches `sqrt(2)`: `0x3ff0_0000 - 0x3fe6_a09e` in the
-/// high word, fdlibm's `0x95f64` shifted.
+/// Added to the bits of a positive $x$ so that the exponent field carries
+/// once the mantissa reaches $\sqrt{2}$: `0x3ff0_0000 - 0x3fe6_a09e`, which is
+/// `0x95f62`, in the high word. fdlibm's `log` adds `0x95f64` at this step.
 const SQRT2_CARRY: u64 = 0x0009_5f62_0000_0000;
-/// The high word of `sqrt(2)/2`, added back to the mantissa bits.
+/// The high word of $\sqrt{2}/2$, added back to the mantissa bits.
 const SQRT2_HALF_BITS: u64 = 0x3fe6_a09e_0000_0000;
 const MANTISSA: u64 = 0x000f_ffff_ffff_ffff;
-/// The bits of `2^52`, under which a small non-negative integer `i` in the
-/// mantissa field gives the value `2^52 + i`.
+/// The bits of $2^{52}$, under which a small non-negative integer $i$ in the
+/// mantissa field gives the value $2^{52} + i$.
 const TWO_52_BITS: u64 = 0x4330_0000_0000_0000;
 
-/// `2^k` for an integer `k` in `[-1022, 1023]`, held as an `f64`.
+/// $2^k$ for an integer $k$ in $[-1022, 1023]$, held as an `f64`.
 #[inline(always)]
 fn pow2<A: Arith>(a: A, k: A::F) -> A::F {
     // The bits of 2^52 + (k + 1023) shifted left by 52 drop the exponent of
@@ -344,9 +378,10 @@ fn pow2<A: Arith>(a: A, k: A::F) -> A::F {
     a.float(a.shl(a.bits(k + a.f(TWO_52 + 1023.0)), 52))
 }
 
-/// `v 2^k` for an integer `k` in `[-1077, 1025]`, rounded once: `v` is
-/// multiplied by `2^k1`, exactly, and then by `2^k2`, with `k1 + k2 = k` and
-/// both factors normal.
+/// $v \cdot 2^k$ for an integer $k$ in $[-1077, 1025]$, rounded once: $v$ is
+/// multiplied by $2^{k_1}$, exactly, and then by $2^{k_2}$, with
+/// $k_1 = \operatorname{round}(k/2)$, ties to even, $k_2 = k - k_1$, and both
+/// factors normal.
 #[inline(always)]
 fn scale<A: Arith>(a: A, v: A::F, k: A::F) -> A::F {
     let k1 = (k * a.f(0.5) + a.f(ROUND)) - a.f(ROUND);
@@ -354,9 +389,18 @@ fn scale<A: Arith>(a: A, v: A::F, k: A::F) -> A::F {
     (v * pow2(a, k1)) * pow2(a, k2)
 }
 
-/// `k`, `r` and `q` with `x = k ln 2 + r` and `exp(r) - 1 = r + q`, `x`
-/// clamped to `[EXP_LO, EXP_HI]`; NaN stays NaN. `q` carries the rounding
-/// error of `r` to first order, as `c (1 + r)`.
+/// $k$, $r$ and $q$ with $x = k \log 2 + r$ and $e^r - 1 = r + q$, $x$
+/// clamped to `[EXP_LO, EXP_HI]`; NaN stays NaN. With $h = x - k L_{\text{hi}}$
+/// and $l = k L_{\text{lo}}$, $r = h - l$ and its rounding error is
+/// $c = (h - r) - l$, which $q$ carries to first order:
+///
+/// $$
+/// q = r^2 P(r) + c (1 + r), \qquad
+/// P(r) = \bigl((p_0 + p_2 r^2) + (p_4 + p_6 r^2) r^4\bigr) + (p_8 + p_{10} r^2) r^8,
+/// $$
+///
+/// with $p_i = a_i + a_{i+1} r$ and $a_i = 1/(i + 2)!$, the entries of
+/// [`EXP_COEFFICIENTS`].
 #[inline(always)]
 fn exp_parts<A: Arith>(a: A, x: A::F) -> (A::F, A::F, A::F) {
     let x = a.select(a.lt(x, a.f(EXP_LO)), a.f(EXP_LO), x);
@@ -380,9 +424,10 @@ fn exp_parts<A: Arith>(a: A, x: A::F) -> (A::F, A::F, A::F) {
     (k, r, r2 * p + c * (a.f(1.0) + r))
 }
 
-/// `h + r + q` with one rounding of the larger part: `h + r` is split into
-/// its rounded sum and the error of that sum, exact when `|h| >= |r|` or
-/// `h = 0`, and the error is added to `q` first.
+/// $h + r + q$ with one rounding of the larger part: $h + r$ is split into
+/// its rounded sum $s$ and the error $e = (h - s) + r$ of that sum, exact
+/// when $\lvert h \rvert \ge \lvert r \rvert$ or $h = 0$, and the result is
+/// $s + (e + q)$.
 #[inline(always)]
 fn sum3<A: Arith>(h: A::F, r: A::F, q: A::F) -> A::F {
     let s = h + r;
@@ -417,8 +462,8 @@ fn exp_m1_core<A: Arith>(a: A, x: A::F) -> A::F {
     a.select(a.eq(x, a.f(0.0)), x, y)
 }
 
-/// The exponent `k` and `f = m - 1` of a positive normal `u = 2^k m`, `m` in
-/// `[sqrt(2)/2, sqrt(2))`.
+/// The exponent $k$ and $f = m - 1$ of a positive normal $u = 2^k m$, with
+/// $m \in [\sqrt{2}/2, \sqrt{2})$.
 #[inline(always)]
 fn reduce<A: Arith>(a: A, u: A::F) -> (A::F, A::F) {
     let bits = a.add_u(a.bits(u), SQRT2_CARRY);
@@ -428,8 +473,16 @@ fn reduce<A: Arith>(a: A, u: A::F) -> (A::F, A::F) {
     (k, m - a.f(1.0))
 }
 
-/// `k ln2_hi - ((f^2/2 - (s (f^2/2 + R) + lo)) - f)`, `lo` being `k ln2_lo`
-/// plus any correction.
+/// $\mathrm{hi} - \bigl((h - (s (h + R) + \mathrm{lo})) - f\bigr)$, with
+/// $\mathrm{hi}$ and $\mathrm{lo}$ the arguments `hi` and `lo`, $k L_{\text{hi}}$
+/// and $k L_{\text{lo}}$ plus any correction, and
+///
+/// $$
+/// s = \frac{f}{2 + f}, \quad h = \frac{f^2}{2}, \quad
+/// R = z \bigl(g_1 + w (g_3 + w (g_5 + w g_7))\bigr) + w \bigl(g_2 + w (g_4 + w g_6)\bigr),
+/// $$
+///
+/// for $z = s^2$, $w = z^2$ and $g_1$ to $g_7$ the entries of [`LG`].
 #[inline(always)]
 fn log_core<A: Arith>(a: A, f: A::F, hi: A::F, lo: A::F) -> A::F {
     let s = f / (a.f(2.0) + f);
@@ -458,7 +511,7 @@ fn ln_core<A: Arith>(a: A, x: A::F) -> A::F {
     a.select(ordinary, y, special)
 }
 
-/// `ln(1 + x)` for `x` that is not NaN, above -1 and finite.
+/// $\log(1 + x)$ for $x$ that is not NaN, above $-1$ and finite.
 #[inline(always)]
 fn ln_1p_finite<A: Arith>(a: A, x: A::F) -> A::F {
     let one = a.f(1.0);
@@ -598,7 +651,7 @@ macro_rules! function {
 
 function!(
     exp_core,
-    /// `e^x`.
+    /// $e^x$.
     exp,
     exp_into,
     exp_into_at,
@@ -607,7 +660,7 @@ function!(
 );
 function!(
     exp_m1_core,
-    /// `e^x - 1`, accurate for small `x`.
+    /// $e^x - 1$, accurate for small $x$.
     exp_m1,
     exp_m1_into,
     exp_m1_into_at,
@@ -625,7 +678,7 @@ function!(
 );
 function!(
     ln_1p_core,
-    /// `ln(1 + x)`, accurate for small `x`.
+    /// $\log(1 + x)$, accurate for small $x$.
     ln_1p,
     ln_1p_into,
     ln_1p_into_at,
@@ -634,8 +687,8 @@ function!(
 );
 function!(
     log1p_exp_core,
-    /// `ln(1 + e^x)`, the softplus, without overflow for large `x` and
-    /// keeping `e^x` for very negative `x`.
+    /// $\log(1 + e^x)$, the softplus, without overflow for large $x$ and
+    /// keeping $e^x$ for very negative $x$.
     log1p_exp,
     log1p_exp_into,
     log1p_exp_into_at,
@@ -644,7 +697,7 @@ function!(
 );
 function!(
     expit_core,
-    /// The logistic function `1 / (1 + e^-x)`, with the exponential of a
+    /// The logistic function $1/(1 + e^{-x})$, with the exponential of a
     /// non-positive argument, so that it neither overflows nor loses the small
     /// tail.
     expit,
@@ -654,21 +707,21 @@ function!(
     expit_in_place_at
 );
 
-/// `2^49`: below it `round(4 t)` is formed exactly by adding and subtracting
-/// [`ROUND`], and `t - round(4 t) / 4` is exact.
+/// $2^{49}$: below it $\operatorname{round}(4t)$ is formed exactly by adding
+/// and subtracting [`ROUND`], and $t - \operatorname{round}(4t)/4$ is exact.
 const TURNS_LIMIT: f64 = 562_949_953_421_312.0;
 
-/// `2π` rounded, its leading 26 bits, and the part of `2π` beyond it.
+/// $2\pi$ rounded, its leading 26 bits, and the part of $2\pi$ beyond it.
 const TAU: f64 = core::f64::consts::TAU;
 const TAU_HI: f64 = f64::from_bits(0x4019_21fb_5000_0000);
 const TAU_TAIL: f64 = f64::from_bits(0x3cb1_a626_3314_5c07);
 
-/// `2^27 + 1`, Veltkamp's constant that splits an `f64` into two halves of
+/// $2^{27} + 1$, Veltkamp's constant that splits an `f64` into two halves of
 /// 26 bits whose products are exact.
 const SPLIT: f64 = 134_217_729.0;
 
-/// `(-1)^n / (2n + 1)!` for `n` from 1 to 8, the Taylor coefficients of
-/// `(sin x - x) / x^3` in powers of `x^2`.
+/// $(-1)^n/(2n + 1)!$ for $n$ from 1 to 8, the Taylor coefficients of
+/// $(\sin x - x)/x^3$ in powers of $x^2$.
 const SIN_COEFFICIENTS: [f64; 8] = [
     -1.0 / 6.0,
     1.0 / 120.0,
@@ -680,8 +733,8 @@ const SIN_COEFFICIENTS: [f64; 8] = [
     1.0 / 355_687_428_096_000.0,
 ];
 
-/// `(-1)^n / (2n)!` for `n` from 2 to 9, the Taylor coefficients of
-/// `(cos x - 1 + x^2/2) / x^4` in powers of `x^2`.
+/// $(-1)^n/(2n)!$ for $n$ from 2 to 9, the Taylor coefficients of
+/// $(\cos x - 1 + x^2/2)/x^4$ in powers of $x^2$.
 const COS_COEFFICIENTS: [f64; 8] = [
     1.0 / 24.0,
     -1.0 / 720.0,
@@ -693,7 +746,8 @@ const COS_COEFFICIENTS: [f64; 8] = [
     -1.0 / 6_402_373_705_728_000.0,
 ];
 
-/// `c0 + c1 z + ... + c7 z^7` by Estrin's scheme.
+/// $c_0 + c_1 z + \dots + c_7 z^7$ by Estrin's scheme,
+/// $\bigl((c_0 + c_1 z) + (c_2 + c_3 z) z^2\bigr) + \bigl((c_4 + c_5 z) + (c_6 + c_7 z) z^2\bigr) z^4$.
 #[inline(always)]
 fn estrin8<A: Arith>(a: A, c: &[f64; 8], z: A::F) -> A::F {
     let z2 = z * z;
@@ -702,9 +756,37 @@ fn estrin8<A: Arith>(a: A, c: &[f64; 8], z: A::F) -> A::F {
     (pair(0) + pair(2) * z2) + (pair(4) + pair(6) * z2) * z4
 }
 
-/// `(sin 2πt, cos 2πt)`: `t = n/4 + r` with `n = round(4t)` and `|r| <= 1/8`,
-/// exact below `2^49`, then the Taylor polynomials of `sin x` and `cos x` at
-/// `x = 2πr`, `|x| <= π/4`, and the quadrant `n mod 4`.
+/// $(\sin 2\pi t, \cos 2\pi t)$: $t = n/4 + r$ with $n = \operatorname{round}(4t)$
+/// and $\lvert r \rvert \le 1/8$, exact below $2^{49}$, then the Taylor
+/// polynomials of $\sin$ and $\cos$ at $2\pi r$, $\lvert 2\pi r \rvert \le \pi/4$,
+/// and the quadrant $n \bmod 4$.
+///
+/// The angle is $2\pi r = x + y$, with $x = \operatorname{fl}(r \tau)$ for
+/// $\tau$ the rounded $2\pi$ (`TAU`), and $y$ the error of that product by
+/// Dekker's product of halves plus $r$ times the part of $2\pi$ beyond
+/// $\tau$ (`TAU_TAIL`):
+///
+/// $$
+/// y = \Bigl(\bigl(((r_h \tau_h - x) + r_h \tau_l) + r_l \tau_h\bigr) + r_l \tau_l\Bigr) + r \tau_t,
+/// $$
+///
+/// with $r = r_h + r_l$ split by Veltkamp's constant, $\tau_h$ the leading
+/// 26 bits of $\tau$ (`TAU_HI`), $\tau_l = \tau - \tau_h$ and $\tau_t$ the
+/// value of `TAU_TAIL`. With $z = x^2$, $S$ and $C$ the polynomials of
+/// [`SIN_COEFFICIENTS`] and [`COS_COEFFICIENTS`] by [`estrin8`], and
+/// $w = \operatorname{fl}(1 - z/2)$,
+///
+/// $$
+/// \begin{aligned}
+/// \sin(x + y) &\approx x + \bigl(y (1 - z/2) + (x z) S(z)\bigr), \cr
+/// \cos(x + y) &\approx w + \Bigl(\bigl((1 - w) - z/2\bigr) + \bigl(z^2 C(z) - x y\bigr)\Bigr),
+/// \end{aligned}
+/// $$
+///
+/// where $(1 - w) - z/2$ is the rounding error of $w$, which is exact. With
+/// these two as $\sigma$ and $\gamma$, the quadrant $n \bmod 4 = 0, 1, 2, 3$
+/// gives $(\sigma, \gamma)$, $(\gamma, -\sigma)$, $(-\sigma, -\gamma)$ and
+/// $(-\gamma, \sigma)$.
 #[inline(always)]
 fn sin_cos_turns_core<A: Arith>(a: A, t: A::F) -> (A::F, A::F) {
     let one = a.f(1.0);
@@ -744,11 +826,11 @@ fn sin_cos_turns_core<A: Arith>(a: A, t: A::F) -> (A::F, A::F) {
     )
 }
 
-/// The sine and cosine of `2π t`, the angle `t` in turns, for `|t|` below
-/// `2^49`, where the reduction to the nearest quarter turn is exact; NaN for
-/// larger, infinite or NaN `t`. Taking the angle in turns spares the rounding
-/// of `2π t` before the reduction, which is where most of the error of
-/// `(2π t).sin()` comes from.
+/// The sine and cosine of $2\pi t$, the angle $t$ in turns, for $\lvert t \rvert$
+/// below $2^{49}$, where the reduction to the nearest quarter turn is exact;
+/// NaN for larger, infinite or NaN $t$. Taking the angle in turns spares the
+/// rounding of $2\pi t$ before the reduction, which is where most of the
+/// error of `(TAU * t).sin()` comes from.
 ///
 /// The scalar form, with the bits of the slice form, for single values; many
 /// values go faster through [`sin_cos_turns_into`].

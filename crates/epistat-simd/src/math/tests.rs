@@ -102,7 +102,8 @@ impl Bits {
         lo + (hi - lo) * ((self.next() >> 11) as f64 / 9_007_199_254_740_992.0)
     }
 
-    /// `±2^e` times a uniform mantissa, `e` uniform in `[lo, hi)`.
+    /// $\pm 2^e$ times a uniform mantissa in $[1, 2)$, $e$ an integer uniform
+    /// in `lo..hi`.
     fn log_uniform(&mut self, lo: i32, hi: i32) -> f64 {
         let span = u64::try_from(hi - lo).expect("lo below hi");
         let e = lo + i32::try_from(self.next() % span).expect("below the span");

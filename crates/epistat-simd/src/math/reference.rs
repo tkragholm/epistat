@@ -1,6 +1,7 @@
 //! A double-double reference for the accuracy tests: each function to about
-//! 100 bits, returned as `m 2^k` with `m` a double-double, so that results
-//! near overflow and in the subnormal range are compared in their own ulps.
+//! 100 bits, returned as $m \cdot 2^k$ with $m$ a double-double, so that
+//! results near overflow and in the subnormal range are compared in their own
+//! ulps.
 
 #[derive(Clone, Copy, Debug)]
 pub struct Dd {
@@ -75,7 +76,7 @@ impl Dd {
         quick_two_sum(q1, q2).add(Self::new(q3))
     }
 
-    /// `self 2^k`, exact while no part becomes subnormal.
+    /// `self` times $2^k$, exact while no part becomes subnormal.
     pub fn ldexp(self, k: i32) -> Self {
         Self {
             hi: ldexp(self.hi, k),
@@ -89,13 +90,13 @@ fn exponent(v: f64) -> i32 {
     i32::try_from((v.to_bits() >> 52) & 0x7ff).expect("an 11-bit field") - 1023
 }
 
-/// `v 2^k`, in two steps so that `2^k` itself need not be an `f64`.
+/// $v \cdot 2^k$, in two steps so that $2^k$ itself need not be an `f64`.
 pub fn ldexp(v: f64, k: i32) -> f64 {
     let half = k / 2;
     v * 2.0_f64.powi(half) * 2.0_f64.powi(k - half)
 }
 
-/// `e^r` for `|r|` up to about 0.5, by its Taylor series.
+/// $e^r$ for $\lvert r \rvert$ up to about 0.5, by its Taylor series.
 fn exp_small(r: Dd) -> Dd {
     let mut term = Dd::new(1.0);
     let mut sum = Dd::new(1.0);
@@ -109,7 +110,7 @@ fn exp_small(r: Dd) -> Dd {
     sum
 }
 
-/// `e^x = m 2^k`.
+/// $e^x = m \cdot 2^k$.
 #[expect(
     clippy::cast_possible_truncation,
     reason = "k is an integer below 2,000 in magnitude"
@@ -122,7 +123,7 @@ pub fn exp(x: f64) -> (Dd, i32) {
     (exp_small(r), k as i32)
 }
 
-/// `e^x - 1 = m 2^k`.
+/// $e^x - 1 = m \cdot 2^k$.
 pub fn exp_m1(x: f64) -> (Dd, i32) {
     if x.abs() < 0.5 {
         let mut term = Dd::new(x);
@@ -144,7 +145,7 @@ pub fn exp_m1(x: f64) -> (Dd, i32) {
     }
 }
 
-/// `ln v` for a positive finite double-double.
+/// $\log v$ for a positive finite double-double $v$.
 pub fn ln_dd(v: Dd) -> Dd {
     // Bring hi into the normal range and read its exponent.
     let (v, extra) = if v.hi < 1e-290 {
@@ -215,8 +216,8 @@ pub fn expit(x: f64) -> (Dd, i32) {
     }
 }
 
-/// The error of `y` against the reference `m 2^k`, in ulps of the reference,
-/// with the ulp of the subnormal range below `2^-1022`.
+/// The error of $y$ against the reference $m \cdot 2^k$, in ulps of the
+/// reference, with the ulp of the subnormal range below $2^{-1022}$.
 pub fn ulps(y: f64, (m, k): (Dd, i32)) -> f64 {
     if m.hi == 0.0 {
         return if y == 0.0 { 0.0 } else { f64::INFINITY };
@@ -232,7 +233,7 @@ const TAU: Dd = Dd {
     lo: f64::from_bits(0x3cb1_a626_3314_5c07),
 };
 
-/// `(sin 2πt, cos 2πt)` for `|t|` below `2^50`.
+/// $(\sin 2\pi t, \cos 2\pi t)$ for $\lvert t \rvert$ below $2^{50}$.
 pub fn sin_cos_turns(t: f64) -> ((Dd, i32), (Dd, i32)) {
     let n = (4.0 * t).round();
     let r = t - n / 4.0;
