@@ -294,10 +294,10 @@ pub(crate) struct DidCcConfig {
     /// Seed of the cross-fitting fold assignment, read only with more than one
     /// fold.
     pub cross_fit_seed: u64,
-    /// Whether a propensity logit that cannot be fitted on the covariates
-    /// falls back to the intercept alone and then to the shares. Off, the
-    /// default, such a fit is an error.
-    pub propensity_fallback: bool,
+    /// How far a propensity logit that cannot be fitted on the covariates
+    /// falls back. [`Fallback::None`], the default, makes such a fit an
+    /// error.
+    pub propensity_fallback: crate::methods::did_cc::Fallback,
 }
 
 impl Default for DidCcConfig {
@@ -307,7 +307,7 @@ impl Default for DidCcConfig {
             bootstrap_confidence_intervals: false,
             cross_fit_folds: 1,
             cross_fit_seed: 0,
-            propensity_fallback: false,
+            propensity_fallback: crate::methods::did_cc::Fallback::None,
         }
     }
 }

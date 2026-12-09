@@ -12,7 +12,7 @@
 
 use std::fmt;
 
-use epistat_core::{Classify, CoefficientError, Concept, FitError, InputError, Refusal};
+use epistat_core::{Classify, CoefficientError, Concept, FitError, InputError, Refusal, WeightKind};
 
 use crate::methods::att_gt::SkipReason;
 
@@ -72,6 +72,18 @@ pub enum Error {
     Unsupported {
         /// What was asked for.
         what: &'static str,
+    },
+    /// `unsupported.option`: weights of a kind the estimator does not
+    /// take, such as frequency weights where the method's variance treats
+    /// them as sampling weights.
+    #[error("{method} takes {} weights, and the weights given are {}", kind_name(*accepted), kind_name(*found))]
+    WeightKind {
+        /// The estimator.
+        method: &'static str,
+        /// The kind the estimator takes.
+        accepted: WeightKind,
+        /// The kind given.
+        found: WeightKind,
     },
     /// `fit.undefined`: no ATT(g,t) cell could be estimated.
     #[error("no ATT(g,t) cell could be estimated")]
@@ -233,16 +245,14 @@ pub enum Error {
     /// under `MarX` or missing under `MarXY1`.
     #[error("the nested regression is required under MarXY1 and not used under MarX")]
     NestedRegression,
-    /// `fit.numerical`: a propensity of MissingDiD is outside `(0,
-    /// propensity_ceiling)` for a control.
-    #[error("the propensity of control {unit} is {value}, outside (0, {ceiling})")]
+    /// `fit.numerical`: a propensity of MissingDiD is outside `(0, 1)` for
+    /// a control under [`PropensityRule::None`](epistat_core::PropensityRule::None).
+    #[error("the propensity of control {unit} is {value}, outside (0, 1)")]
     PropensityRange {
         /// The unit.
         unit: usize,
         /// The propensity.
         value: f64,
-        /// [`crate::MissingOptions::propensity_ceiling`].
-        ceiling: f64,
     },
     /// `fit.numerical`: a probability `gamma` that the pre-treatment
     /// outcome is observed is outside `(gamma_floor, 1]` for a unit of
@@ -317,6 +327,15 @@ pub enum Error {
     Coefficient(#[from] CoefficientError),
 }
 
+fn kind_name(kind: WeightKind) -> &'static str {
+    match kind {
+        WeightKind::Prior => "prior",
+        WeightKind::Frequency => "frequency",
+        WeightKind::Sampling => "sampling",
+        _ => "other",
+    }
+}
+
 fn arm(treated: bool) -> &'static str {
     if treated { "treated unit" } else { "control" }
 }
@@ -371,7 +390,7 @@ impl Classify for Error {
             | Self::Adoption { .. }
             | Self::CrossFitCell { .. }
             | Self::ConstantCovariate { .. } => Concept::Domain,
-            Self::Unsupported { .. } => Concept::UnsupportedOption,
+            Self::Unsupported { .. } | Self::WeightKind { .. } => Concept::UnsupportedOption,
             Self::NoEstimableCells | Self::NoEffect | Self::DegenerateVariance => {
                 Concept::Undefined
             }

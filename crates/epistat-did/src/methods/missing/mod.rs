@@ -146,10 +146,10 @@
 //!
 //! # Edge cases
 //!
-//! A propensity outside `(0, propensity_ceiling)` for a control, or a
-//! `gamma` outside `(gamma_floor, 1]` for a unit with `Y0` observed, is an
-//! error: the weights `1 / (1 - pi)` and `1 / gamma` are not trimmed or
-//! clipped. [`MissingDidFit`] reports the ranges of both where they enter, so
+//! A propensity outside `(0, 1)` for a control, or a `gamma` outside
+//! `(gamma_floor, 1]` for a unit with `Y0` observed, is an error: the
+//! weights `1 / (1 - pi)` and `1 / gamma` are not trimmed or clipped unless
+//! [`MissingDid::propensity_rule`] truncates the propensities. [`MissingDidFit`] reports the ranges of both where they enter, so
 //! that overlap can be judged. An arm without units, an arm without any `Y0`
 //! observed, values that are not finite, and inputs of different lengths are
 //! errors.
@@ -184,8 +184,8 @@
 mod fit;
 
 use epistat_core::{
-    Acceptances, CodeOrder, Col, Diagnostics, Estimate, FitError, InputError, Level, Seed, Table,
-    check,
+    Acceptances, CodeOrder, Col, Diagnostics, Estimate, FitError, InputError, Level, Missing,
+    PropensityRule, Seed, Table, check,
 };
 use epistat_linalg::design::Terms;
 use epistat_inference::{ClusterRule, Clusters, Influence, InfluenceScale, Keys};
@@ -495,9 +495,13 @@ epistat_core::spec! {
             /// observed, is an error. By default 0: any positive `gamma` is
             /// accepted.
             gamma_floor / get_gamma_floor: f64 = 0.0, r _;
-            /// A propensity at or above this, for a control, is an error. By
-            /// default 1.
-            propensity_ceiling / get_propensity_ceiling: f64 = 1.0, r _;
+            /// What is done with the controls' propensities before they
+            /// enter the estimate. [`PropensityRule::None`], the default,
+            /// uses them as they are and refuses one outside `(0, 1)`;
+            /// [`PropensityRule::Truncate`] moves each into its bounds;
+            /// [`PropensityRule::Trim`] is refused, since removing units
+            /// changes the sample the influence function is indexed by.
+            propensity_rule / get_propensity_rule: PropensityRule = PropensityRule::None, r _;
             /// The response of the nested regression, by default augmented.
             nested_outcome / get_nested_outcome: NestedOutcome = NestedOutcome::Augmented, r _;
             /// The logistic fits stop after a Newton step no larger than this
@@ -509,10 +513,16 @@ epistat_core::spec! {
             max_iterations / get_max_iterations: usize = 50, r _;
             /// How the cluster labels are numbered.
             cluster_order / get_cluster_order: CodeOrder = CodeOrder::Natural, r _;
+            /// What a null in a column a role reads does:
+            /// [`Missing::Error`], the default, refuses it, and
+            /// [`Missing::DropRows`] leaves out the unit of a row with a null
+            /// and counts the rows in the diagnostics. A null outcome at the
+            /// earlier period means the outcome is missing there.
+            missing / get_missing: Missing = Missing::Error, r _;
         }
         maybe {
             /// The column of the unit.
-            unit / get_unit: String as into, r _;
+            id / get_id: String as into, r _;
             /// The column of the period, with two distinct values.
             period / get_period: String as into, r _;
             /// The column of whether the unit is treated.
@@ -540,20 +550,35 @@ impl MissingDid {
     /// unit; [`Error::Unbalanced`] for a unit without its later period; and
     /// otherwise as [`fit_data`](Self::fit_data).
     pub fn fit(&self, table: &Table<'_>) -> Result<MissingDidFit, FitError<MissingDidFit, Error>> {
-        let treated = required(self.treated.as_ref(), "treated").map_err(Error::from)?;
-        required(self.unit.as_ref(), "unit").map_err(Error::from)?;
-        let roles = TwoPeriodRoles {
-            unit: self.unit.as_ref(),
+        let bound = BoundTwoPeriods::read(&self.roles()?, table)?;
+        bound.dropped.record(self.fit_bound(&bound))
+    }
+
+    /// The columns the roles name.
+    fn roles(&self) -> Result<TwoPeriodRoles<'_>, Error> {
+        let treated = required(self.treated.as_ref(), "treated")?;
+        required(self.id.as_ref(), "id")?;
+        Ok(TwoPeriodRoles {
+            method: "MissingDid",
+            id: self.id.as_ref(),
             period: self.period.as_ref(),
             outcome: self.outcome.as_ref(),
             arms: Arms::Treated(treated),
             covariates: self.terms.as_ref(),
             weights: None,
+            weight_kind: epistat_core::WeightKind::Prior,
             cluster: self.cluster.as_ref(),
             cluster_order: self.cluster_order,
             missing_pre: true,
-        };
-        let bound = BoundTwoPeriods::read(&roles, table)?;
+            missing: self.missing,
+        })
+    }
+
+    /// The ATT of a bound sample.
+    fn fit_bound(
+        &self,
+        bound: &BoundTwoPeriods,
+    ) -> Result<MissingDidFit, FitError<MissingDidFit, Error>> {
         let treated = bound.treated();
         let mut builder = MissingData::builder(&treated, &bound.pre[..], &bound.post_outcome);
         if let Some(x) = &bound.covariates {
@@ -821,12 +846,10 @@ fn validate_options(options: &MissingDid) -> Result<(), Error> {
     if !(options.gamma_floor.is_finite() && (0.0..1.0).contains(&options.gamma_floor)) {
         return Err(domain("gamma_floor", options.gamma_floor, "[0, 1)"));
     }
-    if !(options.propensity_ceiling > 0.0 && options.propensity_ceiling <= 1.0) {
-        return Err(domain(
-            "propensity_ceiling",
-            options.propensity_ceiling,
-            "(0, 1]",
-        ));
+    if matches!(options.propensity_rule, PropensityRule::Trim { .. }) {
+        return Err(Error::Unsupported {
+            what: "trimming the propensities of MissingDid; truncate them instead",
+        });
     }
     if !(options.tolerance.is_finite() && options.tolerance > 0.0) {
         return Err(domain("tolerance", options.tolerance, "(0, inf)"));
@@ -970,13 +993,14 @@ fn estimate_core(
             y1 - (m01 + augmentation) - p.post_control[i] + eta
         } else {
             counts[1] += 1;
-            let pi = p.propensity[i];
-            if !(pi > 0.0 && pi < options.propensity_ceiling) {
-                return Err(Error::PropensityRange {
-                    unit: i,
-                    value: pi,
-                    ceiling: options.propensity_ceiling,
-                });
+            let pi = match options.propensity_rule {
+                PropensityRule::Truncate { lower, upper } => {
+                    p.propensity[i].clamp(lower.value(), upper.value())
+                }
+                _ => p.propensity[i],
+            };
+            if !(pi > 0.0 && pi < 1.0) {
+                return Err(Error::PropensityRange { unit: i, value: pi });
             }
             widen(&mut propensity_range, pi);
             let m00 = p.pre_control[i];
@@ -1037,3 +1061,5 @@ fn check_gamma(unit: usize, gamma: f64, options: &MissingDid) -> Result<(), Erro
 
 #[cfg(test)]
 mod tests;
+
+two_period_estimator!(MissingDid, MissingDidFit);

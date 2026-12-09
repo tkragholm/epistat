@@ -262,7 +262,7 @@ pub(super) struct OverlapRows<'a> {
 }
 
 /// The overlap diagnostic of a cell, and whether the cell is refused: under
-/// [`AttGt::refuse_poor_overlap`](super::AttGt::refuse_poor_overlap), for the doubly
+/// [`PoorOverlap`](super::PoorOverlap), for the doubly
 /// robust and weighting estimators, when the largest score is at least 0.999
 /// or the check's logistic fit fails. `did` sets such a cell to NA.
 pub(super) fn check_overlap(

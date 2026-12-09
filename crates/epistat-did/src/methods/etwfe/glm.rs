@@ -222,7 +222,7 @@ const fn count(v: f64) -> usize {
     v as usize
 }
 
-/// The Poisson or logit model of [`Etwfe::fit_panel`], with cohort and
+/// The Poisson or logit model of [`Etwfe::fit_data`], with cohort and
 /// period dummies, and its average effects on the scale of the mean.
 #[expect(
     clippy::too_many_lines,

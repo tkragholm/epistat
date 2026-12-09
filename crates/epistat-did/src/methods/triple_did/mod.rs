@@ -31,7 +31,9 @@
 //! 1. Ortiz-Villavicencio M, Sant'Anna PHC. Better understanding triple
 //!    differences estimators. Working paper, 2025.
 
-use epistat_core::{Acceptances, CodeOrder, Diagnostics, FitError, FitPolicy, Table};
+use epistat_core::{
+    Acceptances, CodeOrder, Diagnostics, FitError, FitPolicy, Missing, Table, WeightKind, Weights,
+};
 use epistat_linalg::design::Terms;
 use epistat_core::{Bootstrap, CaseWeights, Estimate, InputError, Level, check};
 use epistat_inference::{Clusters, Influence};
@@ -47,14 +49,14 @@ use crate::types::DrDidObservation;
 
 /// A validated triple-difference sample, one unit per row.
 ///
-/// [`TripleDidData::builder`] takes the group, the partition and the outcome
+/// [`TripleDidData::builder`] takes the treated group, the partition and the outcome
 /// change of each unit; [`TripleDidDataBuilder::build`] checks that every
 /// column has one entry per unit, at least one unit, that the changes and
 /// covariates are finite and that the weights are finite and positive. The
 /// covariates are given without an intercept, which the estimator adds.
 #[derive(Clone, Copy, Debug)]
 pub struct TripleDidData<'a> {
-    group: &'a [bool],
+    treated: &'a [bool],
     partition: &'a [bool],
     change: &'a [f64],
     weights: Option<&'a [f64]>,
@@ -70,16 +72,16 @@ pub struct TripleDidDataBuilder<'a> {
 }
 
 impl<'a> TripleDidData<'a> {
-    /// The data of the group `S`, the partition `Q` and the outcome change of
-    /// each unit.
+    /// The data of the treated group `S`, the partition `Q` and the outcome
+    /// change of each unit.
     pub const fn builder(
-        group: &'a [bool],
+        treated: &'a [bool],
         partition: &'a [bool],
         change: &'a [f64],
     ) -> TripleDidDataBuilder<'a> {
         TripleDidDataBuilder {
             data: Self {
-                group,
+                treated,
                 partition,
                 change,
                 weights: None,
@@ -91,8 +93,8 @@ impl<'a> TripleDidData<'a> {
 
     /// Whether each unit is in the group that is treated, `S`.
     #[must_use]
-    pub const fn group(&self) -> &'a [bool] {
-        self.group
+    pub const fn treated(&self) -> &'a [bool] {
+        self.treated
     }
 
     /// Whether each unit is in the eligible partition, `Q`.
@@ -121,7 +123,7 @@ impl<'a> TripleDidData<'a> {
 
     /// The subgroup of unit `i`, numbered as `triplediff` numbers them.
     const fn subgroup(&self, i: usize) -> u8 {
-        match (self.group[i], self.partition[i]) {
+        match (self.treated[i], self.partition[i]) {
             (true, true) => 4,
             (true, false) => 3,
             (false, true) => 2,
@@ -175,7 +177,7 @@ impl<'a> TripleDidDataBuilder<'a> {
         }
         check::fits_u32("units of a triple difference", n)?;
         check::finite("change", data.change)?;
-        check::same_length("group", n, data.group.len())?;
+        check::same_length("treated", n, data.treated.len())?;
         check::same_length("partition", n, data.partition.len())?;
         if let Some(weights) = data.weights {
             check::same_length("weights", n, weights.len())?;
@@ -210,7 +212,7 @@ epistat_core::spec! {
     ///
     /// [`fit`](Self::fit) reads a table in long form, one row per unit and
     /// period: the unit; the period, with exactly two distinct values, the
-    /// later the post-treatment period; the group `S` and the partition
+    /// later the post-treatment period; the treated group `S` and the partition
     /// `Q`, constant within a unit; the outcome; and optionally covariates,
     /// read at the earlier period, prior weights and clusters, constant
     /// within a unit. [`fit_data`](Self::fit_data) takes a [`TripleDidData`]
@@ -228,15 +230,20 @@ epistat_core::spec! {
             level / get_level: Level = Level::P95, r "alpha";
             /// How the cluster labels are numbered.
             cluster_order / get_cluster_order: CodeOrder = CodeOrder::Natural, r _;
+            /// What a null in a column a role reads does:
+            /// [`Missing::Error`], the default, refuses it, and
+            /// [`Missing::DropRows`] leaves out the unit of a row with a null
+            /// and counts the rows in the diagnostics.
+            missing / get_missing: Missing = Missing::Error, r _;
         }
         maybe {
             /// The column of the unit.
-            unit / get_unit: String as into, r "idname";
+            id / get_id: String as into, r "idname";
             /// The column of the period, with two distinct values.
             period / get_period: String as into, r "tname";
             /// The column of whether the unit is in the group that is
             /// treated, `S`.
-            group / get_group: String as into, r "gname";
+            treated / get_treated: String as into, r "gname";
             /// The column of whether the unit is in the eligible partition,
             /// `Q`.
             partition / get_partition: String as into, r "pname";
@@ -244,8 +251,9 @@ epistat_core::spec! {
             outcome / get_outcome: String as into, r "yname";
             /// The covariates, without the intercept.
             terms / get_terms: Terms as into, r "xformla";
-            /// The column of the prior weights, positive.
-            weights / get_weights: String as into, r "weightsname";
+            /// The prior weights, `Weights::prior(column)`, positive;
+            /// weights of another kind are refused.
+            weights / get_weights: Weights, r "weightsname";
             /// The column of the clusters.
             cluster / get_cluster: String as into, r "cluster";
             /// A multiplier bootstrap for the interval, as
@@ -285,23 +293,38 @@ impl TripleDid {
     /// [`Error::Unbalanced`] for a unit without both periods; and otherwise
     /// as [`fit_data`](Self::fit_data).
     pub fn fit(&self, table: &Table<'_>) -> Result<TripleDidFit, FitError<TripleDidFit, Error>> {
-        let group = required(self.group.as_ref(), "group").map_err(Error::from)?;
-        let partition = required(self.partition.as_ref(), "partition").map_err(Error::from)?;
-        required(self.unit.as_ref(), "unit").map_err(Error::from)?;
-        let roles = TwoPeriodRoles {
-            unit: self.unit.as_ref(),
+        let bound = BoundTwoPeriods::read(&self.roles()?, table)?;
+        bound.dropped.record(self.fit_bound(&bound))
+    }
+
+    /// The columns the roles name.
+    fn roles(&self) -> Result<TwoPeriodRoles<'_>, Error> {
+        let treated = required(self.treated.as_ref(), "treated")?;
+        let partition = required(self.partition.as_ref(), "partition")?;
+        required(self.id.as_ref(), "id")?;
+        Ok(TwoPeriodRoles {
+            method: "TripleDid",
+            id: self.id.as_ref(),
             period: self.period.as_ref(),
             outcome: self.outcome.as_ref(),
-            arms: Arms::Triple { group, partition },
+            arms: Arms::Triple { treated, partition },
             covariates: self.terms.as_ref(),
             weights: self.weights.as_ref(),
+            weight_kind: WeightKind::Prior,
             cluster: self.cluster.as_ref(),
             cluster_order: self.cluster_order,
             missing_pre: false,
-        };
-        let bound = BoundTwoPeriods::read(&roles, table)?;
-        let (group, partition, change) = (bound.treated(), bound.partition(), bound.changes());
-        let mut builder = TripleDidData::builder(&group, &partition, &change);
+            missing: self.missing,
+        })
+    }
+
+    /// The triple-difference ATT of a bound sample.
+    fn fit_bound(
+        &self,
+        bound: &BoundTwoPeriods,
+    ) -> Result<TripleDidFit, FitError<TripleDidFit, Error>> {
+        let (treated, partition, change) = (bound.treated(), bound.partition(), bound.changes());
+        let mut builder = TripleDidData::builder(&treated, &partition, &change);
         if let Some(weights) = &bound.weights {
             builder = builder.weights(CaseWeights::new(weights).map_err(Error::from)?);
         }
@@ -440,3 +463,5 @@ mod tests {
         assert_eq!(codes, [4, 3, 2, 1]);
     }
 }
+
+two_period_estimator!(TripleDid, TripleDidFit);

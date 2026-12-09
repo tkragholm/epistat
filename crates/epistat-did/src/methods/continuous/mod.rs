@@ -53,8 +53,8 @@
 mod sieve;
 
 use epistat_core::{
-    Acceptances, CaseWeights, CodeOrder, Diagnostics, Estimate, FitError, InputError, Level, Table,
-    check,
+    Acceptances, CaseWeights, CodeOrder, Diagnostics, Estimate, FitError, InputError, Level,
+    Missing, Table, WeightKind, Weights, check,
 };
 use epistat_inference::Influence;
 use epistat_linalg::basis::{BSpline, Basis, Polynomial};
@@ -297,18 +297,24 @@ epistat_core::spec! {
             basis / get_basis: BasisSpec = BasisSpec::default(), r "degree";
             /// The confidence level of the normal interval.
             level / get_level: Level = Level::P95, r "alp";
+            /// What a null in a column a role reads does:
+            /// [`Missing::Error`], the default, refuses it, and
+            /// [`Missing::DropRows`] leaves out the unit of a row with a null
+            /// and counts the rows in the diagnostics.
+            missing / get_missing: Missing = Missing::Error, r _;
         }
         maybe {
             /// The column of the unit.
-            unit / get_unit: String as into, r "idname";
+            id / get_id: String as into, r "idname";
             /// The column of the period, with two distinct values.
             period / get_period: String as into, r "tname";
             /// The column of the dose, 0 for the controls.
             dose / get_dose: String as into, r "dname";
             /// The column of the outcome.
             outcome / get_outcome: String as into, r "yname";
-            /// The column of the prior weights, not negative.
-            weights / get_weights: String as into, r "weightsname";
+            /// The prior weights, `Weights::prior(column)`, not negative;
+            /// weights of another kind are refused.
+            weights / get_weights: Weights, r "weightsname";
         }
     }
 }
@@ -325,20 +331,32 @@ impl ContDid {
     /// a unit without both periods; and otherwise as
     /// [`fit_data`](Self::fit_data).
     pub fn fit(&self, table: &Table<'_>) -> Result<ContDidFit, FitError<ContDidFit, Error>> {
-        let dose = required(self.dose.as_ref(), "dose").map_err(Error::from)?;
-        required(self.unit.as_ref(), "unit").map_err(Error::from)?;
-        let roles = TwoPeriodRoles {
-            unit: self.unit.as_ref(),
+        let bound = BoundTwoPeriods::read(&self.roles()?, table)?;
+        bound.dropped.record(self.fit_bound(&bound))
+    }
+
+    /// The columns the roles name.
+    fn roles(&self) -> Result<TwoPeriodRoles<'_>, Error> {
+        let dose = required(self.dose.as_ref(), "dose")?;
+        required(self.id.as_ref(), "id")?;
+        Ok(TwoPeriodRoles {
+            method: "ContDid",
+            id: self.id.as_ref(),
             period: self.period.as_ref(),
             outcome: self.outcome.as_ref(),
             arms: Arms::Dose(dose),
             covariates: None,
             weights: self.weights.as_ref(),
+            weight_kind: WeightKind::Prior,
             cluster: None,
             cluster_order: CodeOrder::Natural,
             missing_pre: false,
-        };
-        let bound = BoundTwoPeriods::read(&roles, table)?;
+            missing: self.missing,
+        })
+    }
+
+    /// The ACRT of a bound sample.
+    fn fit_bound(&self, bound: &BoundTwoPeriods) -> Result<ContDidFit, FitError<ContDidFit, Error>> {
         let change = bound.changes();
         let mut builder = ContinuousData::builder(&bound.first, &change);
         if let Some(weights) = &bound.weights {
@@ -428,3 +446,5 @@ fn estimate(data: &ContinuousData<'_>, options: &ContDid) -> Result<ContDidFit, 
         influence: row_influence(fit.influence)?,
     })
 }
+
+two_period_estimator!(ContDid, ContDidFit);

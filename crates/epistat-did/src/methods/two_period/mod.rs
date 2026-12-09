@@ -56,7 +56,7 @@
 //! likelihood of separated arms to its limit and gives an estimate, and
 //! which only warns when the iterations run out. `did::att_gt` sets such a
 //! cell to NA by its overlap check, which
-//! [`att_gt`](crate::att_gt::AttGt::refuse_poor_overlap) applies by
+//! [`att_gt`](crate::att_gt::PoorOverlap) applies by
 //! default. A separated score that does reach its limit is estimated here as
 //! in `DRDID`.
 //!
@@ -90,7 +90,7 @@ pub mod nuisance;
 
 pub use data::{Design, TwoPeriodData, TwoPeriodDataBuilder};
 
-use epistat_core::{Acceptances, CaseWeights, CodeOrder, Diagnostics, FitError, Table};
+use epistat_core::{Acceptances, CaseWeights, CodeOrder, Diagnostics, FitError, Missing, Table, WeightKind, Weights};
 use epistat_linalg::design::Terms;
 use epistat_core::{
     Bootstrap, Estimate, FitPolicy, InputError, Level, OpenProbability, PropensityRule, check,
@@ -301,10 +301,15 @@ epistat_core::spec! {
             level / get_level: Level = Level::P95, r _;
             /// How the cluster labels are numbered.
             cluster_order / get_cluster_order: CodeOrder = CodeOrder::Natural, r _;
+            /// What a null in a column a role reads does:
+            /// [`Missing::Error`], the default, refuses it, and
+            /// [`Missing::DropRows`] leaves the row out, and on a panel its
+            /// unit, and counts the rows in the diagnostics.
+            missing / get_missing: Missing = Missing::Error, r _;
         }
         maybe {
             /// The column of the unit; unset for repeated cross-sections.
-            unit / get_unit: String as into, r "idname";
+            id / get_id: String as into, r "idname";
             /// The column of the period, with two distinct values.
             period / get_period: String as into, r "tname";
             /// The column of whether the row's unit is treated.
@@ -314,8 +319,9 @@ epistat_core::spec! {
             /// The covariates, without the intercept, which the estimators
             /// add.
             terms / get_terms: Terms as into, r "xformla";
-            /// The column of the prior weights, positive.
-            weights / get_weights: String as into, r "weightsname";
+            /// The prior weights, `Weights::prior(column)`, positive;
+            /// weights of another kind are refused.
+            weights / get_weights: Weights, r "weightsname";
             /// The column of the clusters, which make the standard error
             /// that of `did` with `clustervars`.
             cluster / get_cluster: String as into, r _;
@@ -362,18 +368,21 @@ pub struct TwoPeriodFit {
 
 impl TwoPeriod {
     /// The columns the roles name.
-    fn roles(&self) -> TwoPeriodRoles<'_> {
-        TwoPeriodRoles {
-            unit: self.unit.as_ref(),
+    fn roles(&self) -> Result<TwoPeriodRoles<'_>, Error> {
+        Ok(TwoPeriodRoles {
+            method: "TwoPeriod",
+            id: self.id.as_ref(),
             period: self.period.as_ref(),
             outcome: self.outcome.as_ref(),
-            arms: Arms::Treated(required(self.treated.as_ref(), "treated").unwrap_or_default()),
+            arms: Arms::Treated(required(self.treated.as_ref(), "treated")?),
             covariates: self.terms.as_ref(),
             weights: self.weights.as_ref(),
+            weight_kind: WeightKind::Prior,
             cluster: self.cluster.as_ref(),
             cluster_order: self.cluster_order,
             missing_pre: false,
-        }
+            missing: self.missing,
+        })
     }
 
     /// The two-period ATT of the columns of `table` that the roles name.
@@ -408,8 +417,15 @@ impl TwoPeriod {
     /// [`Error::Unbalanced`] for a unit of a panel without both periods; and
     /// otherwise as [`fit_data`](Self::fit_data).
     pub fn fit(&self, table: &Table<'_>) -> Result<TwoPeriodFit, FitError<TwoPeriodFit, Error>> {
-        required(self.treated.as_ref(), "treated").map_err(Error::from)?;
-        let bound = BoundTwoPeriods::read(&self.roles(), table)?;
+        let bound = BoundTwoPeriods::read(&self.roles()?, table)?;
+        bound.dropped.record(self.fit_bound(&bound))
+    }
+
+    /// The two-period ATT of a bound sample.
+    fn fit_bound(
+        &self,
+        bound: &BoundTwoPeriods,
+    ) -> Result<TwoPeriodFit, FitError<TwoPeriodFit, Error>> {
         let treated = bound.treated();
         let changes;
         let outcome: Vec<f64>;
@@ -700,3 +716,5 @@ impl From<DrDidError> for Error {
         }
     }
 }
+
+two_period_estimator!(TwoPeriod, TwoPeriodFit);

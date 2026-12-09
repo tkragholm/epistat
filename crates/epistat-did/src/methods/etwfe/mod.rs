@@ -243,7 +243,7 @@ panel_spec! {
     ///
     /// [`fit`](Self::fit) reads the columns its roles name from a table, one
     /// row per unit and period, and sorts them by unit and period;
-    /// [`fit_panel`](Self::fit_panel) takes a [`StaggeredPanel`] and ignores
+    /// [`fit_data`](Self::fit_data) takes a [`StaggeredPanel`] and ignores
     /// the roles. A Poisson or logit model that has not converged is refused
     /// unless the fit policy accepts it.
     #[derive(Clone, Debug, PartialEq)]
@@ -281,7 +281,7 @@ panel_spec! {
             /// The level of the intervals.
             level / get_level: Level = Level::P95, r _;
         }
-        weights: WeightKind::Prior, "The column of the prior weights of the regression, `etwfe`'s `weights`.";
+        weights: WeightKind::Prior, "The prior weights, `Weights::prior(column)`; weights of another kind are refused. The column holds the prior weights of the regression, `etwfe`'s `weights`.";
     }
 }
 
@@ -442,10 +442,10 @@ impl Etwfe {
     /// [`FitError::Failed`] with [`Error::Input`] for a role that is not
     /// set, a column that is missing, of the wrong kind or null where it may
     /// not be, and the checks of [`StaggeredPanel`]; otherwise as
-    /// [`fit_panel`](Self::fit_panel).
+    /// [`fit_data`](Self::fit_data).
     pub fn fit(&self, table: &Table<'_>) -> Result<EtwfeFit, FitError<EtwfeFit, Error>> {
         let bound = self.bind(table)?;
-        self.fit_panel(&bound.view()?)
+        bound.dropped.record(self.fit_data(&bound.view()?))
     }
 
     /// The regression and its average effects of `panel`; the roles are not read.
@@ -461,7 +461,7 @@ impl Etwfe {
     /// and for repeated cross-sections, and [`Error::Glm`] for the errors of
     /// the fit, among them [`epistat_glm::Error::Response`] for a response
     /// outside the family's support (its row that of the input row).
-    pub fn fit_panel(&self, panel: &StaggeredPanel<'_>) -> Result<EtwfeFit, FitError<EtwfeFit, Error>> {
+    pub fn fit_data(&self, panel: &StaggeredPanel<'_>) -> Result<EtwfeFit, FitError<EtwfeFit, Error>> {
         let fit = estimate(panel, self)?;
         FitError::check(fit, ORIGIN)
     }
@@ -849,7 +849,7 @@ fn unit_codes(unit: &[u32], rows: &[usize]) -> (Vec<u32>, Vec<u32>) {
     (units, codes)
 }
 
-/// The linear model of [`Etwfe::fit_panel`].
+/// The linear model of [`Etwfe::fit_data`].
 #[expect(
     clippy::too_many_lines,
     reason = "one pass from the layout to the design, the fit and the averages"

@@ -170,7 +170,7 @@ panel_spec! {
     ///
     /// [`fit`](Self::fit) reads the columns its roles name from a table, one
     /// row per unit and period, and sorts them by unit and period;
-    /// [`fit_panel`](Self::fit_panel) takes a [`StaggeredPanel`] and ignores
+    /// [`fit_data`](Self::fit_data) takes a [`StaggeredPanel`] and ignores
     /// the roles.
     #[derive(Clone, Debug, PartialEq)]
     pub struct Sunab {
@@ -190,7 +190,7 @@ panel_spec! {
             /// The level of the intervals.
             level / get_level: Level = Level::P95, r "level";
         }
-        weights: WeightKind::Prior, "The column of the prior weights of the regression, `feols`'s `weights`.";
+        weights: WeightKind::Prior, "The prior weights, `Weights::prior(column)`; weights of another kind are refused. The column holds the prior weights of the regression, `feols`'s `weights`.";
     }
 }
 
@@ -375,10 +375,10 @@ impl Sunab {
     /// [`FitError::Failed`] with [`Error::Input`] for a role that is not
     /// set, a column that is missing, of the wrong kind or null where it may
     /// not be, and the checks of [`StaggeredPanel`]; otherwise as
-    /// [`fit_panel`](Self::fit_panel).
+    /// [`fit_data`](Self::fit_data).
     pub fn fit(&self, table: &Table<'_>) -> Result<SunabFit, FitError<SunabFit, Error>> {
         let bound = self.bind(table)?;
-        self.fit_panel(&bound.view()?)
+        bound.dropped.record(self.fit_data(&bound.view()?))
     }
 
     /// The event study of `panel`; the roles are not read.
@@ -389,7 +389,7 @@ impl Sunab {
     /// [`Error::NoTreatment`] for no indicator, [`Error::Periods`] for
     /// periods out of range, [`Error::Unsupported`] for repeated
     /// cross-sections and [`Error::Glm`] for the errors of the fit.
-    pub fn fit_panel(&self, panel: &StaggeredPanel<'_>) -> Result<SunabFit, FitError<SunabFit, Error>> {
+    pub fn fit_data(&self, panel: &StaggeredPanel<'_>) -> Result<SunabFit, FitError<SunabFit, Error>> {
         Ok(estimate(panel, self)?)
     }
 }

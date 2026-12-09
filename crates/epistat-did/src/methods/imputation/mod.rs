@@ -168,7 +168,7 @@ panel_spec! {
     /// [`fit`](Self::fit) reads the columns its roles name from a table, one
     /// row per unit and period, and sorts them by unit and period; the
     /// per-row results are put back in the table's row order.
-    /// [`fit_panel`](Self::fit_panel) takes a [`StaggeredPanel`] and ignores
+    /// [`fit_data`](Self::fit_data) takes a [`StaggeredPanel`] and ignores
     /// the roles, and its per-row results are in the panel's order.
     #[derive(Clone, Debug, PartialEq)]
     pub struct Imputation {
@@ -186,7 +186,7 @@ panel_spec! {
             /// The level of the intervals.
             level / get_level: Level = Level::P95, r _;
         }
-        weights: WeightKind::Prior, "The column of the prior weights, `wname`.";
+        weights: WeightKind::Prior, "The prior weights, `Weights::prior(column)`; weights of another kind are refused. The column holds the prior weights, `wname`.";
     }
 }
 
@@ -447,7 +447,7 @@ impl Imputation {
     /// [`FitError::Failed`] with [`Error::Input`] for a role that is not
     /// set, a column that is missing, of the wrong kind or null where it may
     /// not be, and the checks of [`StaggeredPanel`]; otherwise as
-    /// [`fit_panel`](Self::fit_panel).
+    /// [`fit_data`](Self::fit_data).
     pub fn fit(&self, table: &Table<'_>) -> Result<ImputationFit, FitError<ImputationFit, Error>> {
         let names: Vec<&str> = match &self.target {
             ImputationTarget::Weights(names) => names.iter().map(String::as_str).collect(),
@@ -457,11 +457,11 @@ impl Imputation {
             self.bind(table)?
         } else {
             let roles = self.panel_roles();
-            required(roles.unit, "unit").map_err(Error::from)?;
+            required(roles.id, "id").map_err(Error::from)?;
             BoundPanel::read(&roles, table, &names)?
         };
         let fit = estimate(&bound.view()?, self, &bound.extra)?;
-        Ok(fit.in_table_order(&bound.rows))
+        bound.dropped.record(Ok(fit.in_table_order(&bound.rows)))
     }
 
     /// The imputation estimates of `panel`; the roles are not read.
@@ -475,7 +475,7 @@ impl Imputation {
     /// pre-trend period that is not negative, [`Error::TargetOnUntreated`]
     /// for target weights on untreated rows, [`Error::Periods`] for periods
     /// out of range, and [`Error::Glm`] for the errors of the first stage.
-    pub fn fit_panel(&self, panel: &StaggeredPanel<'_>) -> Result<ImputationFit, FitError<ImputationFit, Error>> {
+    pub fn fit_data(&self, panel: &StaggeredPanel<'_>) -> Result<ImputationFit, FitError<ImputationFit, Error>> {
         if matches!(self.target, ImputationTarget::Weights(_)) {
             return Err(Error::Unsupported {
                 what: "target weights by column name on a panel view",
@@ -861,9 +861,9 @@ impl epistat_core::Estimator for Imputation {
             self.bind_resampled(data, counts)?
         } else {
             let roles = self.panel_roles();
-            required(roles.unit, "unit").map_err(Error::from)?;
+            required(roles.id, "id").map_err(Error::from)?;
             BoundPanel::read_resampled(&roles, data, &names, counts)?
         };
-        Ok(estimate(&bound.view()?, self, &bound.extra)?)
+        bound.dropped.record(Ok(estimate(&bound.view()?, self, &bound.extra)?))
     }
 }

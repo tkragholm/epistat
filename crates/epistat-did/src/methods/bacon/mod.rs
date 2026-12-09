@@ -236,7 +236,7 @@ panel_spec! {
     ///
     /// [`fit`](Self::fit) reads the columns its roles name from a table, one
     /// row per unit and period, and sorts them by unit and period;
-    /// [`fit_panel`](Self::fit_panel) takes a [`StaggeredPanel`] and ignores
+    /// [`fit_data`](Self::fit_data) takes a [`StaggeredPanel`] and ignores
     /// the roles.
     #[derive(Clone, Debug, PartialEq)]
     pub struct Bacon {
@@ -254,7 +254,7 @@ impl Bacon {
     /// [`FitError::Failed`] with [`Error::Input`] for a role that is not
     /// set, a column that is missing, of the wrong kind or null where it may
     /// not be, and the checks of [`StaggeredPanel`]; [`Error::Unsupported`]
-    /// for a cluster role; otherwise as [`fit_panel`](Self::fit_panel).
+    /// for a cluster role; otherwise as [`fit_data`](Self::fit_data).
     pub fn fit(
         &self,
         table: &Table<'_>,
@@ -266,7 +266,7 @@ impl Bacon {
             .into());
         }
         let bound = self.bind(table)?;
-        self.fit_panel(&bound.view()?)
+        bound.dropped.record(self.fit_data(&bound.view()?))
     }
 
     /// The decomposition of `panel`; the roles are not read.
@@ -278,7 +278,7 @@ impl Bacon {
     /// [`Error::Periods`] for periods that span more than 2^32 values,
     /// [`Error::Groups`] for fewer than two timing groups, and
     /// [`Error::Glm`] for the errors of the regressions.
-    pub fn fit_panel(
+    pub fn fit_data(
         &self,
         panel: &StaggeredPanel<'_>,
     ) -> Result<BaconDecomposition, FitError<BaconDecomposition, Error>> {

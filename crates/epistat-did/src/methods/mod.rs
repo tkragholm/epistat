@@ -33,7 +33,7 @@ macro_rules! panel_spec {
         panel_spec! {
             @spec $(#[$meta])* $name [$($required)*] [$($optional)*] [$($($maybe)*)?] [
                 #[doc = $weights_doc]
-                weights / get_weights: String as into, r "weights";
+                weights / get_weights: epistat_core::Weights, r "weights";
             ]
         }
         panel_spec! {
@@ -55,11 +55,19 @@ macro_rules! panel_spec {
                     /// a clustered standard error follow it.
                     cluster_order / get_cluster_order: epistat_core::CodeOrder =
                         epistat_core::CodeOrder::Natural, r _;
+                    /// What a null in a column a role reads does:
+                    /// [`Missing::Error`](epistat_core::Missing::Error), the
+                    /// default, refuses it, and
+                    /// [`Missing::DropRows`](epistat_core::Missing::DropRows)
+                    /// leaves the row out and counts it in the diagnostics.
+                    /// A null first treated period means never treated.
+                    missing / get_missing: epistat_core::Missing =
+                        epistat_core::Missing::Error, r _;
                 }
                 maybe {
                     $($maybe)*
                     /// The column of the unit, coded in natural order.
-                    unit / get_unit: String as into, r _;
+                    id / get_id: String as into, r _;
                     /// The column of the period, integers or dates.
                     period / get_period: String as into, r _;
                     /// The column of the period each unit is first treated,
@@ -84,7 +92,8 @@ macro_rules! panel_spec {
             /// The columns the roles name, for the table door.
             fn panel_roles(&self) -> $crate::methods::bind::PanelRoles<'_> {
                 $crate::methods::bind::PanelRoles {
-                    unit: self.unit.as_ref(),
+                    method: stringify!($name),
+                    id: self.id.as_ref(),
                     period: self.period.as_ref(),
                     first_treated: self.first_treated.as_ref(),
                     outcome: self.outcome.as_ref(),
@@ -94,6 +103,7 @@ macro_rules! panel_spec {
                     cluster_order: self.cluster_order,
                     comparison_cohort: None,
                     weight_kind: $kind,
+                    missing: self.missing,
                 }
             }
 
@@ -104,7 +114,7 @@ macro_rules! panel_spec {
                 table: &epistat_core::Table<'_>,
             ) -> Result<$crate::methods::bind::BoundPanel, $crate::error::Error> {
                 let roles = self.panel_roles();
-                $crate::methods::bind::required(roles.unit, "unit")?;
+                $crate::methods::bind::required(roles.id, "id")?;
                 $crate::methods::bind::BoundPanel::read(&roles, table, &[])
             }
 
@@ -116,7 +126,7 @@ macro_rules! panel_spec {
                 counts: &[u32],
             ) -> Result<$crate::methods::bind::BoundPanel, $crate::error::Error> {
                 let roles = self.panel_roles();
-                $crate::methods::bind::required(roles.unit, "unit")?;
+                $crate::methods::bind::required(roles.id, "id")?;
                 $crate::methods::bind::BoundPanel::read_resampled(&roles, table, &[], counts)
             }
         }
@@ -124,7 +134,7 @@ macro_rules! panel_spec {
 }
 
 /// Implements [`Estimator`](epistat_core::Estimator) for a specification
-/// of [`panel_spec!`] whose `fit` reads the panel and calls `fit_panel`:
+/// of [`panel_spec!`] whose `fit` reads the panel and calls `fit_data`:
 /// `fit_resampled` reads the panel with row `i` counted `counts[i]` times.
 /// The counts must be the same on every row of a unit, as a resample of
 /// units or of clusters of units gives them, and each copy of a unit is a
@@ -151,7 +161,40 @@ macro_rules! panel_estimator {
                 counts: &[u32],
             ) -> Result<$fit, epistat_core::FitError<$fit, $crate::error::Error>> {
                 let bound = self.bind_resampled(data, counts)?;
-                self.fit_panel(&bound.view()?)
+                bound.dropped.record(self.fit_data(&bound.view()?))
+            }
+        }
+    };
+}
+
+/// Implements [`Estimator`](epistat_core::Estimator) for a two-period
+/// specification with `roles() -> Result<TwoPeriodRoles, Error>` and
+/// `fit_bound(&BoundTwoPeriods)`: `fit_resampled` reads the sample with row
+/// `i` counted `counts[i]` times.
+macro_rules! two_period_estimator {
+    ($spec:ty, $fit:ty) => {
+        impl epistat_core::Estimator for $spec {
+            type Fit = $fit;
+            type Error = $crate::error::Error;
+
+            fn fit(
+                &self,
+                data: &epistat_core::Table<'_>,
+            ) -> Result<$fit, epistat_core::FitError<$fit, $crate::error::Error>> {
+                Self::fit(self, data)
+            }
+
+            /// The fit with row `i` of `data` counted `counts[i]` times. On
+            /// a panel the two rows of a unit must have the same count, and
+            /// each copy of a unit is a unit of its own in the same cluster.
+            fn fit_resampled(
+                &self,
+                data: &epistat_core::Table<'_>,
+                counts: &[u32],
+            ) -> Result<$fit, epistat_core::FitError<$fit, $crate::error::Error>> {
+                let bound =
+                    $crate::methods::bind::BoundTwoPeriods::read_resampled(&self.roles()?, data, counts)?;
+                bound.dropped.record(self.fit_bound(&bound))
             }
         }
     };

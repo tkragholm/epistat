@@ -8,7 +8,8 @@
 //! cross-sections).
 
 use epistat_core::{
-    CaseWeights, CodeOrder, Column, InputError, Labels, Panel, Role, Table, WeightKind,
+    CaseWeights, CodeOrder, Column, Diagnostics, FitError, InputError, Labels, Missing, Panel,
+    Role, Table, WeightKind, Weights,
 };
 use epistat_linalg::Mat;
 use epistat_linalg::design::{Design, Intercept, Terms};
@@ -68,6 +69,248 @@ pub(crate) fn integers(role: &Role<'_>, table: &Table<'_>) -> Result<Vec<Option<
             expected: "integers, whole f64 or dates",
         }),
     }
+}
+
+/// The column of a weights role, after checking that the weights are of
+/// the kind `accepted` that the estimator `method` takes.
+pub(crate) fn weights_column<'s>(
+    weights: Option<&'s Weights>,
+    accepted: WeightKind,
+    method: &'static str,
+) -> Result<Option<&'s str>, Error> {
+    let Some(weights) = weights else {
+        return Ok(None);
+    };
+    if weights.kind() != accepted {
+        return Err(Error::WeightKind {
+            method,
+            accepted,
+            found: weights.kind(),
+        });
+    }
+    Ok(Some(weights.column()))
+}
+
+/// A fit whose diagnostics the table door completes after the fit, with
+/// the rows its [`Missing`] left out.
+pub(crate) trait Recorded {
+    /// The fit's diagnostics, to complete.
+    fn diagnostics_mut(&mut self) -> &mut Diagnostics;
+}
+
+/// Implements [`Recorded`] for fits with a `diagnostics` field.
+macro_rules! recorded {
+    ($($fit:ty),* $(,)?) => {
+        $(
+            impl Recorded for $fit {
+                fn diagnostics_mut(&mut self) -> &mut Diagnostics {
+                    &mut self.diagnostics
+                }
+            }
+        )*
+    };
+}
+
+recorded!(
+    crate::methods::att_gt::AttGtFit,
+    crate::methods::bacon::BaconDecomposition,
+    crate::methods::continuous::ContDidFit,
+    crate::methods::dcdh::DcdhFit,
+    crate::methods::did_cc::DidCcFit,
+    crate::methods::etwfe::EtwfeFit,
+    crate::methods::imputation::ImputationFit,
+    crate::methods::missing::MissingDidFit,
+    crate::methods::sunab::SunabFit,
+    crate::methods::synthdid::SynthDidFit,
+    crate::methods::synthdid::StaggeredSynthDidFit,
+    crate::methods::triple_did::TripleDidFit,
+    crate::methods::twfe::TwfeFit,
+    crate::methods::two_period::TwoPeriodFit,
+    crate::methods::two_stage::TwoStageFit,
+);
+
+/// The rows a specification's [`Missing`] left out of a table, to record
+/// in the fit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Dropped {
+    missing: Missing,
+    rows: usize,
+}
+
+impl Dropped {
+    /// Nothing left out, under [`Missing::Error`].
+    pub(crate) const NONE: Self = Self {
+        missing: Missing::Error,
+        rows: 0,
+    };
+
+    /// The result with, under [`Missing::DropRows`], the rows left out and
+    /// the acceptance recorded in the fit's diagnostics, whether the fit was
+    /// returned or refused.
+    pub(crate) fn record<F: Recorded>(
+        self,
+        result: Result<F, FitError<F, Error>>,
+    ) -> Result<F, FitError<F, Error>> {
+        if self.missing != Missing::DropRows {
+            return result;
+        }
+        let note = |mut fit: F| {
+            let diagnostics = fit.diagnostics_mut();
+            let taken = core::mem::take(diagnostics);
+            let accepted = taken.accepted().with_missing(Missing::DropRows);
+            *diagnostics = taken.with_rows_dropped(self.rows).with_accepted(accepted);
+            fit
+        };
+        match result {
+            Ok(fit) => Ok(note(fit)),
+            Err(error) => Err(error.map_fit(note)),
+        }
+    }
+}
+
+/// The rows of a table that a fit reads under its specification's
+/// [`Missing`]: every row under [`Missing::Error`], where the role that
+/// reads a null refuses it, and under [`Missing::DropRows`] the rows with a
+/// value in every column the roles read and give nulls no meaning.
+pub(crate) struct Kept<'t> {
+    /// The table of the kept rows, when a row was left out.
+    selected: Option<Table<'t>>,
+    /// The resample counts of the kept rows, when a row was left out.
+    counts: Option<Vec<u32>>,
+    dropped: Dropped,
+}
+
+impl<'t> Kept<'t> {
+    /// The rows of `data` complete in `columns` under `missing`, with the
+    /// resample counts `counts` of the rows kept.
+    /// With `unit`, the column of the unit of a two-period panel, every row
+    /// of a unit with an incomplete row is left out, so that the units kept
+    /// are observed in both periods.
+    pub(crate) fn rows(
+        data: &Table<'t>,
+        columns: &[&str],
+        missing: Missing,
+        counts: Option<&[u32]>,
+        unit: Option<&str>,
+    ) -> Result<Self, Error> {
+        let mut kept = Self {
+            selected: None,
+            counts: None,
+            dropped: Dropped { missing, rows: 0 },
+        };
+        if missing == Missing::Error {
+            return Ok(kept);
+        }
+        if let Some(counts) = counts {
+            epistat_core::check::same_length("resample counts", data.n_rows(), counts.len())?;
+        }
+        let mut rows = data.complete_rows(columns)?;
+        if let Some(id) = unit {
+            rows = whole_units(data, id, &rows)?;
+        }
+        kept.dropped.rows = data.n_rows() - rows.len();
+        if kept.dropped.rows > 0 {
+            kept.selected = Some(data.select(&rows)?);
+            kept.counts = counts.map(|counts| rows.iter().map(|&row| counts[row]).collect());
+        }
+        Ok(kept)
+    }
+
+    /// The table to bind: `data`, or its kept rows when a row was left out.
+    pub(crate) fn table<'k>(&'k self, data: &'k Table<'t>) -> &'k Table<'t> {
+        self.selected.as_ref().unwrap_or(data)
+    }
+
+    /// The resample counts of the table to bind.
+    pub(crate) fn counts<'k>(&'k self, counts: &'k [u32]) -> &'k [u32] {
+        self.counts.as_deref().unwrap_or(counts)
+    }
+
+    /// The rows left out.
+    pub(crate) const fn dropped(&self) -> Dropped {
+        self.dropped
+    }
+}
+
+/// The rows of `complete` whose unit, in the column `id`, has no row
+/// outside `complete`.
+fn whole_units(data: &Table<'_>, id: &str, complete: &[usize]) -> Result<Vec<usize>, Error> {
+    let mut is_complete = vec![false; data.n_rows()];
+    for &row in complete {
+        is_complete[row] = true;
+    }
+    let with_id = data.complete_rows(&[id])?;
+    let coded = Role::new("id", id).code(&data.select(&with_id)?, CodeOrder::Natural)?;
+    let codes = coded.codes().values();
+    let mut whole = vec![true; coded.n_codes()];
+    for (&row, &code) in with_id.iter().zip(codes) {
+        if !is_complete[row] {
+            whole[code as usize] = false;
+        }
+    }
+    Ok(with_id
+        .iter()
+        .zip(codes)
+        .filter(|&(&row, &code)| whole[code as usize] && is_complete[row])
+        .map(|(&row, _)| row)
+        .collect())
+}
+
+/// The names in `columns` that are set, with the columns of `terms`.
+fn role_columns<'s>(columns: &[Option<&'s str>], terms: &[Option<&'s Terms>]) -> Vec<&'s str> {
+    let mut names: Vec<&str> = columns.iter().copied().flatten().collect();
+    for terms in terms.iter().copied().flatten() {
+        names.extend(terms.columns());
+    }
+    names
+}
+
+/// The unit codes of the rows `order` of a resample with counts `counts`,
+/// each copy of a unit coded apart. Every row of a unit must have the
+/// unit's count.
+fn copies_of_units(unit: &[u32], counts: &[u32], order: &[u32]) -> Result<Vec<u32>, Error> {
+    // Every row of a unit has the unit's count, so its copies are
+    // numbered alike on every row.
+    let n_units = unit.iter().copied().max().map_or(0, |u| u64::from(u) + 1);
+    let mut count_of: Vec<Option<u32>> = vec![None; usize::try_from(n_units).unwrap_or(0)];
+    for (&u, &count) in unit.iter().zip(counts) {
+        match count_of[u as usize] {
+            None => count_of[u as usize] = Some(count),
+            Some(seen) if seen == count => {}
+            Some(_) => {
+                return Err(InputError::NotConstant {
+                    what: "resample counts",
+                    unit: u,
+                }
+                .into());
+            }
+        }
+    }
+    let mut copy = vec![0_u64; order.len()];
+    let mut previous: Option<u32> = None;
+    let mut k = 0_u64;
+    for (slot, &row) in copy.iter_mut().zip(order) {
+        if previous == Some(row) {
+            k += 1;
+        } else {
+            k = 0;
+            previous = Some(row);
+        }
+        *slot = k;
+    }
+    let coded = order
+        .iter()
+        .zip(&copy)
+        .map(|(&row, &k)| {
+            let code = u64::from(unit[row as usize]) + k * n_units;
+            u32::try_from(code).map_err(|_| InputError::TooLarge {
+                what: "resampled units",
+                limit: u64::from(u32::MAX),
+                found: code,
+            })
+        })
+        .collect::<Result<Vec<u32>, InputError>>()?;
+    Ok(coded)
 }
 
 /// The values of a role whose nulls were refused.
@@ -158,18 +401,42 @@ fn repeated_rows(counts: &[u32], n: usize) -> Result<Vec<u32>, InputError> {
 /// The names of the columns a staggered panel reads, from a specification.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct PanelRoles<'s> {
+    /// The estimator, for messages.
+    pub method: &'static str,
     /// `None` for repeated cross-sections.
-    pub unit: Option<&'s String>,
+    pub id: Option<&'s String>,
     pub period: Option<&'s String>,
     pub first_treated: Option<&'s String>,
     pub outcome: Option<&'s String>,
     pub covariates: Option<&'s Terms>,
-    pub weights: Option<&'s String>,
+    pub weights: Option<&'s Weights>,
     pub cluster: Option<&'s String>,
     pub cluster_order: CodeOrder,
     pub comparison_cohort: Option<&'s String>,
-    /// The kind of the weights, which the panel records.
+    /// The kind of weights the estimator takes, which the panel records.
     pub weight_kind: WeightKind,
+    /// What a null in a role's column does.
+    pub missing: Missing,
+}
+
+impl PanelRoles<'_> {
+    /// The columns whose nulls [`Missing::DropRows`] leaves out: every role
+    /// but the first treated period and the comparison cohort, whose nulls
+    /// mean never treated, and `extra`.
+    fn null_free<'a>(&'a self, extra: &[&'a str]) -> Vec<&'a str> {
+        let mut columns = role_columns(
+            &[
+                self.id.map(String::as_str),
+                self.period.map(String::as_str),
+                self.outcome.map(String::as_str),
+                self.weights.map(Weights::column),
+                self.cluster.map(String::as_str),
+            ],
+            &[self.covariates],
+        );
+        columns.extend_from_slice(extra);
+        columns
+    }
 }
 
 /// The columns of a staggered panel's roles, owned, in panel order: by unit
@@ -191,8 +458,11 @@ pub(crate) struct BoundPanel {
     comparison_cohort: Option<Vec<Option<i64>>>,
     /// Further numeric columns read by name.
     pub extra: Vec<Vec<f64>>,
-    /// The table row of each row, in panel order.
+    /// The table row of each row, in panel order, numbering the rows that
+    /// the specification's [`Missing`] kept.
     pub rows: Vec<u32>,
+    /// The rows the specification's [`Missing`] left out.
+    pub dropped: Dropped,
 }
 
 impl BoundPanel {
@@ -203,7 +473,10 @@ impl BoundPanel {
         table: &Table<'_>,
         extra: &[&str],
     ) -> Result<Self, Error> {
-        Self::read_rows(roles, table, extra)?.sorted()
+        let kept = Kept::rows(table, &roles.null_free(extra), roles.missing, None, None)?;
+        let mut bound = Self::read_rows(roles, kept.table(table), extra)?;
+        bound.dropped = kept.dropped();
+        bound.sorted()
     }
 
     /// The same columns with row `i` counted `counts[i]` times. On a panel
@@ -215,9 +488,10 @@ impl BoundPanel {
         extra: &[&str],
         counts: &[u32],
     ) -> Result<Self, Error> {
-        Self::read_rows(roles, table, extra)?
-            .resampled(counts)?
-            .sorted()
+        let kept = Kept::rows(table, &roles.null_free(extra), roles.missing, Some(counts), None)?;
+        let mut bound = Self::read_rows(roles, kept.table(table), extra)?;
+        bound.dropped = kept.dropped();
+        bound.resampled(kept.counts(counts))?.sorted()
     }
 
     /// The columns of `roles` in table order.
@@ -231,8 +505,7 @@ impl BoundPanel {
         .keep_nulls();
         let first_treated = integers(&first_role, table)?;
         let outcome = numeric("outcome", required(roles.outcome, "outcome")?, table)?;
-        let weights = roles
-            .weights
+        let weights = weights_column(roles.weights, roles.weight_kind, roles.method)?
             .map(|name| numeric("weights", name, table))
             .transpose()?;
         let (covariates, covariate_names) = covariates(roles.covariates, table)?.unzip();
@@ -246,8 +519,8 @@ impl BoundPanel {
             .map(|name| integers(&Role::new("comparison_cohort", name).keep_nulls(), table))
             .transpose()?;
         let (unit, unit_labels) = roles
-            .unit
-            .map(|name| codes("unit", name, table, CodeOrder::Natural))
+            .id
+            .map(|name| codes("id", name, table, CodeOrder::Natural))
             .transpose()?
             .unzip();
         let extra = extra
@@ -273,59 +546,18 @@ impl BoundPanel {
             comparison_cohort,
             extra,
             rows,
+            dropped: Dropped::NONE,
         })
     }
 
     /// The rows repeated by `counts`, copies of a unit coded apart.
     fn resampled(self, counts: &[u32]) -> Result<Self, Error> {
         let order = repeated_rows(counts, self.period.len())?;
-        let unit = match self.unit.as_deref() {
-            None => None,
-            Some(unit) => {
-                // Every row of a unit has the unit's count, so its copies are
-                // numbered alike on every row.
-                let n_units = unit.iter().copied().max().map_or(0, |u| u64::from(u) + 1);
-                let mut count_of: Vec<Option<u32>> = vec![None; usize::try_from(n_units).unwrap_or(0)];
-                for (&u, &count) in unit.iter().zip(counts) {
-                    match count_of[u as usize] {
-                        None => count_of[u as usize] = Some(count),
-                        Some(seen) if seen == count => {}
-                        Some(_) => {
-                            return Err(InputError::NotConstant {
-                                what: "resample counts",
-                                unit: u,
-                            }
-                            .into());
-                        }
-                    }
-                }
-                let mut copy = vec![0_u64; order.len()];
-                let mut previous: Option<u32> = None;
-                let mut k = 0_u64;
-                for (slot, &row) in copy.iter_mut().zip(&order) {
-                    if previous == Some(row) {
-                        k += 1;
-                    } else {
-                        k = 0;
-                        previous = Some(row);
-                    }
-                    *slot = k;
-                }
-                let coded = order
-                    .iter()
-                    .zip(&copy)
-                    .map(|(&row, &k)| {
-                        let code = u64::from(unit[row as usize]) + k * n_units;
-                        u32::try_from(code).map_err(|_| InputError::TooLarge {
-                            what: "resampled units",
-                            limit: u64::from(u32::MAX),
-                            found: code,
-                        })
-                    })
-                    .collect::<Result<Vec<u32>, InputError>>()?;
-                Some(coded)
-            }
-        };
+        let unit = self
+            .unit
+            .as_deref()
+            .map(|unit| copies_of_units(unit, counts, &order))
+            .transpose()?;
         Ok(Self {
             unit,
             unit_labels: None,
@@ -340,6 +572,7 @@ impl BoundPanel {
             comparison_cohort: self.comparison_cohort.as_deref().map(|c| take(c, &order)),
             extra: self.extra.iter().map(|c| take(c, &order)).collect(),
             rows: take(&self.rows, &order),
+            dropped: self.dropped,
         })
     }
 
@@ -364,6 +597,7 @@ impl BoundPanel {
             comparison_cohort: self.comparison_cohort.as_deref().map(|c| take(c, order)),
             extra: self.extra.iter().map(|c| take(c, order)).collect(),
             rows: take(&self.rows, order),
+            dropped: self.dropped,
         })
     }
 
@@ -406,9 +640,9 @@ impl BoundPanel {
 pub(crate) enum Arms<'s> {
     /// A binary treatment.
     Treated(&'s str),
-    /// The group and the partition of a triple difference.
+    /// The treated group and the partition of a triple difference.
     Triple {
-        group: &'s str,
+        treated: &'s str,
         partition: &'s str,
     },
     /// A numeric dose.
@@ -419,18 +653,49 @@ pub(crate) enum Arms<'s> {
 /// specification.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct TwoPeriodRoles<'s> {
+    /// The estimator, for messages.
+    pub method: &'static str,
     /// `None` for repeated cross-sections.
-    pub unit: Option<&'s String>,
+    pub id: Option<&'s String>,
     pub period: Option<&'s String>,
     pub outcome: Option<&'s String>,
     pub arms: Arms<'s>,
     pub covariates: Option<&'s Terms>,
-    pub weights: Option<&'s String>,
+    pub weights: Option<&'s Weights>,
+    /// The kind of weights the estimator takes.
+    pub weight_kind: WeightKind,
     pub cluster: Option<&'s String>,
     pub cluster_order: CodeOrder,
     /// Whether a unit's pre-period outcome may be missing, as a null or an
     /// absent row; the covariates are then read at the post period.
     pub missing_pre: bool,
+    /// What a null in a role's column does.
+    pub missing: Missing,
+}
+
+impl TwoPeriodRoles<'_> {
+    /// The columns whose nulls [`Missing::DropRows`] leaves out: every
+    /// role but the outcome where a missing pre-period outcome is allowed.
+    fn null_free(&self) -> Vec<&str> {
+        let (first, second) = match self.arms {
+            Arms::Treated(name) | Arms::Dose(name) => (name, None),
+            Arms::Triple { treated, partition } => (treated, Some(partition)),
+        };
+        role_columns(
+            &[
+                self.id.map(String::as_str),
+                self.period.map(String::as_str),
+                self.outcome
+                    .filter(|_| !self.missing_pre)
+                    .map(String::as_str),
+                Some(first),
+                second,
+                self.weights.map(Weights::column),
+                self.cluster.map(String::as_str),
+            ],
+            &[self.covariates],
+        )
+    }
 }
 
 /// A two-period sample bound from a table: on a panel one entry per unit,
@@ -453,6 +718,8 @@ pub(crate) struct BoundTwoPeriods {
     pub weights: Option<Vec<f64>>,
     pub covariates: Option<Mat<f64>>,
     pub clusters: Option<Vec<u32>>,
+    /// The rows the specification's [`Missing`] left out.
+    pub dropped: Dropped,
 }
 
 impl BoundTwoPeriods {
@@ -480,8 +747,73 @@ impl BoundTwoPeriods {
             .collect()
     }
 
-    /// The columns of `roles` in `table`.
+    /// The columns of `roles` in `table`. Under [`Missing::DropRows`] a
+    /// panel leaves out every unit with a null in a row.
     pub(crate) fn read(roles: &TwoPeriodRoles<'_>, table: &Table<'_>) -> Result<Self, Error> {
+        let kept = Kept::rows(
+            table,
+            &roles.null_free(),
+            roles.missing,
+            None,
+            roles.id.map(String::as_str),
+        )?;
+        let (mut bound, _) = Self::read_kept(roles, kept.table(table), None)?;
+        bound.dropped = kept.dropped();
+        Ok(bound)
+    }
+
+    /// The same columns with row `i` counted `counts[i]` times. On a panel
+    /// the counts of a unit's two rows must be equal, and each copy of a
+    /// unit is a unit of its own in the same cluster.
+    pub(crate) fn read_resampled(
+        roles: &TwoPeriodRoles<'_>,
+        table: &Table<'_>,
+        counts: &[u32],
+    ) -> Result<Self, Error> {
+        let kept = Kept::rows(
+            table,
+            &roles.null_free(),
+            roles.missing,
+            Some(counts),
+            roles.id.map(String::as_str),
+        )?;
+        let (bound, entry_counts) =
+            Self::read_kept(roles, kept.table(table), Some(kept.counts(counts)))?;
+        let mut bound = bound.repeated(&entry_counts.unwrap_or_default())?;
+        bound.dropped = kept.dropped();
+        Ok(bound)
+    }
+
+    /// Each entry repeated by its count.
+    fn repeated(self, counts: &[u32]) -> Result<Self, Error> {
+        let order = repeated_rows(counts, self.pre.len())?;
+        Ok(Self {
+            post: self.post.as_deref().map(|p| take(p, &order)),
+            pre: take(&self.pre, &order),
+            post_outcome: if self.post_outcome.is_empty() {
+                Vec::new()
+            } else {
+                take(&self.post_outcome, &order)
+            },
+            first: take(&self.first, &order),
+            second: self.second.as_deref().map(|c| take(c, &order)),
+            weights: self.weights.as_deref().map(|w| take(w, &order)),
+            covariates: self.covariates.as_ref().map(|x| take_rows(x, &order)),
+            clusters: self.clusters.as_deref().map(|c| take(c, &order)),
+            dropped: self.dropped,
+        })
+    }
+
+    /// The columns of `roles` in `table`, every row read, with the count of
+    /// each entry when `counts` gives one per row.
+    fn read_kept(
+        roles: &TwoPeriodRoles<'_>,
+        table: &Table<'_>,
+        counts: Option<&[u32]>,
+    ) -> Result<(Self, Option<Vec<u32>>), Error> {
+        if let Some(counts) = counts {
+            epistat_core::check::same_length("resample counts", table.n_rows(), counts.len())?;
+        }
         let period_role = Role::new("period", required(roles.period, "period")?);
         let period = present(integers(&period_role, table)?);
         let mut distinct: Vec<i64> = period.clone();
@@ -518,8 +850,8 @@ impl BoundTwoPeriods {
                     .collect::<Vec<f64>>(),
                 None,
             ),
-            Arms::Triple { group, partition } => (
-                binary("group", group, table)?
+            Arms::Triple { treated, partition } => (
+                binary("treated", treated, table)?
                     .into_iter()
                     .map(|t| f64::from(u8::from(t)))
                     .collect(),
@@ -532,8 +864,7 @@ impl BoundTwoPeriods {
             ),
             Arms::Dose(name) => (numeric("dose", name, table)?, None),
         };
-        let weights = roles
-            .weights
+        let weights = weights_column(roles.weights, roles.weight_kind, roles.method)?
             .map(|name| numeric("weights", name, table))
             .transpose()?;
         let covariates = covariates(roles.covariates, table)?.map(|(x, _)| x);
@@ -542,7 +873,7 @@ impl BoundTwoPeriods {
             .map(|name| codes("cluster", name, table, roles.cluster_order))
             .transpose()?
             .map(|(codes, _)| codes);
-        let Some(unit_name) = roles.unit else {
+        let Some(unit_name) = roles.id else {
             if let Some(row) = outcome.iter().position(Option::is_none) {
                 return Err(InputError::Missing {
                     role: "outcome",
@@ -551,18 +882,22 @@ impl BoundTwoPeriods {
                 }
                 .into());
             }
-            return Ok(Self {
-                post: Some(period.iter().map(|&t| t == later).collect()),
-                pre: outcome,
-                post_outcome: Vec::new(),
-                first,
-                second,
-                weights,
-                covariates,
-                clusters,
-            });
+            return Ok((
+                Self {
+                    post: Some(period.iter().map(|&t| t == later).collect()),
+                    pre: outcome,
+                    post_outcome: Vec::new(),
+                    first,
+                    second,
+                    weights,
+                    covariates,
+                    clusters,
+                    dropped: Dropped::NONE,
+                },
+                counts.map(<[u32]>::to_vec),
+            ));
         };
-        let (unit, labels) = codes("unit", unit_name, table, CodeOrder::Natural)?;
+        let (unit, labels) = codes("id", unit_name, table, CodeOrder::Natural)?;
         let n_units = labels.len();
         // The row of each unit at each period.
         let mut at: Vec<[Option<usize>; 2]> = vec![[None, None]; n_units];
@@ -581,6 +916,7 @@ impl BoundTwoPeriods {
         let mut pre = Vec::with_capacity(n_units);
         let mut post_outcome = Vec::with_capacity(n_units);
         let mut base = Vec::with_capacity(n_units);
+        let mut entry_counts = counts.map(|_| Vec::with_capacity(n_units));
         for (u, [before, after]) in at.iter().enumerate() {
             let code = u32::try_from(u).unwrap_or(u32::MAX);
             let Some(after) = *after else {
@@ -614,6 +950,18 @@ impl BoundTwoPeriods {
                 }
                 .into());
             }
+            if let (Some(counts), Some(entry_counts)) = (counts, entry_counts.as_mut()) {
+                if let Some(before) = *before
+                    && counts[before] != counts[after]
+                {
+                    return Err(InputError::NotConstant {
+                        what: "resample counts",
+                        unit: code,
+                    }
+                    .into());
+                }
+                entry_counts.push(counts[after]);
+            }
             pre.push(before.and_then(|row| outcome[row]));
             post_outcome.push(post);
             // The covariates of a unit are those of its earlier row, or of
@@ -625,7 +973,7 @@ impl BoundTwoPeriods {
             });
         }
         let pick = |column: &[f64]| base.iter().map(|&row| column[row]).collect::<Vec<f64>>();
-        Ok(Self {
+        let bound = Self {
             post: None,
             pre,
             post_outcome,
@@ -638,7 +986,9 @@ impl BoundTwoPeriods {
             clusters: clusters
                 .as_deref()
                 .map(|c| base.iter().map(|&row| c[row]).collect()),
-        })
+            dropped: Dropped::NONE,
+        };
+        Ok((bound, entry_counts))
     }
 }
 
@@ -662,17 +1012,37 @@ pub(crate) fn table_rows(panel_rows: &[usize], rows: &[u32]) -> Vec<usize> {
 /// The names of the columns a switching panel reads, from a specification.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct SwitchingRoles<'s> {
-    pub unit: Option<&'s String>,
+    pub id: Option<&'s String>,
     pub period: Option<&'s String>,
     pub outcome: Option<&'s String>,
     pub treatment: Option<&'s String>,
-    pub weights: Option<&'s String>,
+    pub weights: Option<&'s Weights>,
     pub controls: Option<&'s Terms>,
     pub strata: Option<&'s String>,
     pub cluster: Option<&'s String>,
     pub by: Option<&'s String>,
     pub het_covariates: Option<&'s Terms>,
     pub cluster_order: CodeOrder,
+    /// What a null in a role's column does.
+    pub missing: Missing,
+}
+
+impl SwitchingRoles<'_> {
+    /// The columns whose nulls [`Missing::DropRows`] leaves out: every role
+    /// but the outcome and the treatment, whose nulls mean missing.
+    fn null_free(&self) -> Vec<&str> {
+        role_columns(
+            &[
+                self.id.map(String::as_str),
+                self.period.map(String::as_str),
+                self.weights.map(Weights::column),
+                self.strata.map(String::as_str),
+                self.cluster.map(String::as_str),
+                self.by.map(String::as_str),
+            ],
+            &[self.controls, self.het_covariates],
+        )
+    }
 }
 
 /// The owned columns of a switching panel, sorted by unit and period.
@@ -688,6 +1058,8 @@ pub(crate) struct BoundSwitching {
     clusters: Option<Vec<u32>>,
     subgroups: Option<Vec<u32>>,
     het_covariates: Option<Mat<f64>>,
+    /// The rows the specification's [`Missing`] left out.
+    pub dropped: Dropped,
 }
 
 impl BoundSwitching {
@@ -695,7 +1067,34 @@ impl BoundSwitching {
     /// outcome and the treatment may be null; the unit is coded in natural
     /// order and the strata and subgroups in natural order too.
     pub(crate) fn read(roles: &SwitchingRoles<'_>, table: &Table<'_>) -> Result<Self, Error> {
-        let (unit, _) = codes("unit", required(roles.unit, "unit")?, table, CodeOrder::Natural)?;
+        let kept = Kept::rows(table, &roles.null_free(), roles.missing, None, None)?;
+        let mut bound = Self::read_kept(roles, kept.table(table), None)?;
+        bound.dropped = kept.dropped();
+        Ok(bound)
+    }
+
+    /// The same columns with row `i` counted `counts[i]` times. The counts
+    /// must be constant within a unit, and each copy of a unit is a unit of
+    /// its own in the same cluster.
+    pub(crate) fn read_resampled(
+        roles: &SwitchingRoles<'_>,
+        table: &Table<'_>,
+        counts: &[u32],
+    ) -> Result<Self, Error> {
+        let kept = Kept::rows(table, &roles.null_free(), roles.missing, Some(counts), None)?;
+        let mut bound = Self::read_kept(roles, kept.table(table), Some(kept.counts(counts)))?;
+        bound.dropped = kept.dropped();
+        Ok(bound)
+    }
+
+    /// The columns of `roles` in `table`, every row read, each `counts[i]`
+    /// times when counts are given.
+    fn read_kept(
+        roles: &SwitchingRoles<'_>,
+        table: &Table<'_>,
+        counts: Option<&[u32]>,
+    ) -> Result<Self, Error> {
+        let (unit, _) = codes("id", required(roles.id, "id")?, table, CodeOrder::Natural)?;
         let period = present(integers(
             &Role::new("period", required(roles.period, "period")?),
             table,
@@ -709,8 +1108,7 @@ impl BoundSwitching {
         };
         let outcome = nullable("outcome", required(roles.outcome, "outcome")?)?;
         let treatment = nullable("treatment", required(roles.treatment, "treatment")?)?;
-        let weights = roles
-            .weights
+        let weights = weights_column(roles.weights, WeightKind::Sampling, "Dcdh")?
             .map(|name| numeric("weights", name, table))
             .transpose()?;
         let code = |role: &'static str, name: Option<&String>, order: CodeOrder| {
@@ -722,10 +1120,25 @@ impl BoundSwitching {
         let subgroups = code("by", roles.by, CodeOrder::Natural)?;
         let controls = covariates(roles.controls, table)?.map(|(x, _)| x);
         let het_covariates = covariates(roles.het_covariates, table)?.map(|(x, _)| x);
-        let order = Panel::sort_order(&unit, &period)?;
+        let (unit, rows) = match counts {
+            None => {
+                epistat_core::check::fits_u32("rows", unit.len())?;
+                let rows = (0..unit.len())
+                    .map(|row| u32::try_from(row).unwrap_or(u32::MAX))
+                    .collect();
+                (unit, rows)
+            }
+            Some(counts) => {
+                let rows = repeated_rows(counts, unit.len())?;
+                (copies_of_units(&unit, counts, &rows)?, rows)
+            }
+        };
+        let sorted = Panel::sort_order(&unit, &take(&period, &rows))?;
+        let unit = take(&unit, sorted.as_slice());
+        let order = take(&rows, sorted.as_slice());
         let order = order.as_slice();
         Ok(Self {
-            unit: take(&unit, order),
+            unit,
             period: take(&period, order),
             outcome: take(&outcome, order),
             treatment: take(&treatment, order),
@@ -735,6 +1148,7 @@ impl BoundSwitching {
             clusters: clusters.as_deref().map(|c| take(c, order)),
             subgroups: subgroups.as_deref().map(|c| take(c, order)),
             het_covariates: het_covariates.as_ref().map(|x| take_rows(x, order)),
+            dropped: Dropped::NONE,
         })
     }
 
@@ -747,7 +1161,7 @@ impl BoundSwitching {
             &self.treatment[..],
         );
         if let Some(weights) = &self.weights {
-            builder = builder.weights(CaseWeights::new(weights)?);
+            builder = builder.weights(CaseWeights::sampling(weights)?);
         }
         if let Some(x) = &self.controls {
             builder = builder.controls(x.as_ref());

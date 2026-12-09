@@ -36,7 +36,7 @@ use crate::methods::att_gt::Design;
 /// [`StaggeredPanel::cross_sections`] builds a repeated cross-section
 /// instead: each row is its own observation, in any order, with no unit
 /// code, and the unit-level checks do not apply. Only
-/// [`AttGt::fit_panel`](crate::att_gt::AttGt::fit_panel) takes one; the estimators
+/// [`AttGt::fit_data`](crate::att_gt::AttGt::fit_data) takes one; the estimators
 /// that follow units over periods refuse it with [`Error::Unsupported`].
 ///
 /// Each unit is first treated in one period, or never, and stays treated
@@ -199,7 +199,7 @@ impl<'a> StaggeredPanel<'a> {
             Some(key) => Ok(key),
             None => Err(Error::Unsupported {
                 what: "repeated cross-sections in an estimator that follows units over \
-                       periods; AttGt::fit_panel takes them",
+                       periods; AttGt::fit_data takes them",
             }),
         }
     }
@@ -456,7 +456,7 @@ fn constant_by_unit<T: PartialEq>(
 ///
 /// ```
 /// use epistat_did::StaggeredPanelData;
-/// use epistat_did::att_gt::{AttGt, Comparison};
+/// use epistat_did::att_gt::{AttGt, Comparison, SmallNeverTreated};
 ///
 /// // Rows in any order, units by their names.
 /// let county = ["b", "a", "b", "a", "c", "c"];
@@ -467,8 +467,8 @@ fn constant_by_unit<T: PartialEq>(
 /// let panel = data.view()?;
 /// assert_eq!(panel.unit(), Some(&[0, 0, 1, 1, 2, 2][..]));
 /// let fit = AttGt::new(Comparison::NeverTreated)
-///     .refuse_small_never_treated(false)
-///     .fit_panel(&panel)?;
+///     .small_never_treated(SmallNeverTreated::Accept)
+///     .fit_data(&panel)?;
 /// let units: Vec<&str> = fit.sample().units.iter().map(|&u| *data.label(u).unwrap()).collect();
 /// assert_eq!(units, ["a", "b", "c"]);
 /// # Ok::<(), Box<dyn std::error::Error>>(())

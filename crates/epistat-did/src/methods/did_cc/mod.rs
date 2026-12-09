@@ -38,8 +38,8 @@
 use core::fmt;
 
 use epistat_core::{
-    Acceptances, CaseWeights, CodeOrder, Col, Diagnostics, FitError, FitPolicy, Glance, Table,
-    Test,
+    Acceptances, CaseWeights, CodeOrder, Col, Diagnostics, FitError, FitPolicy, Glance, Missing,
+    Table, Test, WeightKind, Weights,
 };
 use epistat_linalg::design::Terms;
 use epistat_linalg::{Mat, MatRef};
@@ -96,20 +96,29 @@ pub struct CrossFitting {
     pub seed: Seed,
 }
 
-/// The fallback a propensity model took when its logit could not be fitted
-/// on the covariates.
+/// How far a propensity model falls back when its logit cannot be fitted on
+/// the covariates: as the option [`DidCc::propensity_fallback`], the last
+/// step allowed, and in [`PropensityFallback`] the step taken.
 #[non_exhaustive]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum Fallback {
+    /// No fallback: the fit is [`Error::PropensityFit`]. The default of the
+    /// option; never a step taken.
+    #[default]
+    None,
     /// The logit on the intercept alone, which gives every row the same
-    /// score.
+    /// score. As the option, a model whose intercept-only logit fails too is
+    /// [`Error::PropensityFit`].
     InterceptOnly,
     /// The shares, when the logit on the intercept alone could not be fitted
     /// either: for the generalised propensity score of
     /// [`Assumption::Robust`], each cell's share of the weight, clipped below
     /// at the propensity clip and renormalised; for the pooled score of
     /// [`Assumption::Stationary`], the unweighted share of treated rows,
-    /// clipped to `[clip, 1 - clip]`.
+    /// clipped to `[clip, 1 - clip]`. As the option, the intercept-only
+    /// logit and then the shares.
     Shares,
 }
 
@@ -152,12 +161,18 @@ epistat_core::spec! {
             nuisance_policy / get_nuisance_policy: FitPolicy = FitPolicy::strict(), r _;
             /// The confidence level of the intervals.
             level / get_level: Level = Level::P95, r _;
-            /// Whether a propensity logit that cannot be fitted on the
-            /// covariates falls back to the logit on the intercept alone
-            /// and, failing that, to the shares of [`Fallback::Shares`],
-            /// each use reported in [`DidCcFit::propensity_fallbacks`]. Off,
-            /// the default, such a fit is [`Error::PropensityFit`].
-            propensity_fallback / get_propensity_fallback: bool = false, r _;
+            /// How far a propensity logit that cannot be fitted on the
+            /// covariates falls back: to the logit on the intercept alone
+            /// ([`Fallback::InterceptOnly`]) and, failing that, to the
+            /// shares ([`Fallback::Shares`]), each use reported in
+            /// [`DidCcFit::propensity_fallbacks`]. [`Fallback::None`], the
+            /// default, makes such a fit [`Error::PropensityFit`].
+            propensity_fallback / get_propensity_fallback: Fallback = Fallback::None, r _;
+            /// What a null in a column a role reads does:
+            /// [`Missing::Error`], the default, refuses it, and
+            /// [`Missing::DropRows`] leaves the row out and counts it in the
+            /// diagnostics.
+            missing / get_missing: Missing = Missing::Error, r _;
         }
         maybe {
             /// The column of the period, with two distinct values.
@@ -168,8 +183,9 @@ epistat_core::spec! {
             outcome / get_outcome: String as into, r _;
             /// The covariates, without the intercept.
             terms / get_terms: Terms as into, r _;
-            /// The column of the prior weights, positive.
-            weights / get_weights: String as into, r _;
+            /// The prior weights, `Weights::prior(column)`, positive;
+            /// weights of another kind are refused.
+            weights / get_weights: Weights, r _;
             /// A multiplier bootstrap for the intervals: the percentile
             /// interval of Rademacher draws of the influence function.
             /// Unset, the intervals are normal.
@@ -216,37 +232,45 @@ pub struct DidCcFit {
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 pub struct DidCcTest {
-    /// The composition-robust estimate.
-    pub robust: DidCcFit,
-    /// The estimate under stationarity.
-    pub stationary: DidCcFit,
-    /// The stationary estimate minus the robust one.
-    pub difference: f64,
-    /// The standard error of the difference, from the difference of the two
-    /// influence functions.
-    pub se: f64,
-    /// `(difference / se)^2`.
-    pub statistic: f64,
-    /// The degrees of freedom of the statistic's chi-square distribution,
-    /// 1.
-    pub df: usize,
-    /// The p-value of the statistic against a chi-square distribution with
-    /// `df` degrees of freedom; a small value rejects stationarity.
-    pub p_value: f64,
+    robust: DidCcFit,
+    stationary: DidCcFit,
+    difference: f64,
+    se: f64,
+    test: Test,
 }
 
 impl DidCcTest {
-    /// The test as a chi-square on its degrees of freedom; an undefined
+    /// The composition-robust estimate.
+    #[must_use]
+    pub const fn robust(&self) -> &DidCcFit {
+        &self.robust
+    }
+
+    /// The estimate under stationarity.
+    #[must_use]
+    pub const fn stationary(&self) -> &DidCcFit {
+        &self.stationary
+    }
+
+    /// The stationary estimate minus the robust one.
+    #[must_use]
+    pub const fn difference(&self) -> f64 {
+        self.difference
+    }
+
+    /// The standard error of the difference, from the difference of the two
+    /// influence functions.
+    #[must_use]
+    pub const fn se(&self) -> f64 {
+        self.se
+    }
+
+    /// The test: `(difference / se)^2` against a chi-square on 1 degree of
+    /// freedom, a small p-value rejecting stationarity; an undefined
     /// statistic or p-value is `None`.
     #[must_use]
-    pub fn test(&self) -> Test {
-        let defined = |v: f64| Some(v).filter(|v| v.is_finite());
-        #[expect(
-            clippy::cast_precision_loss,
-            reason = "the degrees of freedom are 1"
-        )]
-        let df = self.df as f64;
-        Test::chi_square(defined(self.statistic), df, defined(self.p_value))
+    pub const fn test(&self) -> Test {
+        self.test
     }
 }
 
@@ -302,21 +326,35 @@ impl fmt::Display for DidCcTest {
 }
 
 impl DidCc {
-    /// The repeated cross-section the roles name in `table`.
-    fn bind(&self, table: &Table<'_>) -> Result<BoundTwoPeriods, Error> {
-        let treated = required(self.treated.as_ref(), "treated")?;
-        let roles = TwoPeriodRoles {
-            unit: None,
+    /// The columns the roles name.
+    fn roles(&self) -> Result<TwoPeriodRoles<'_>, Error> {
+        Ok(TwoPeriodRoles {
+            method: "DidCc",
+            id: None,
             period: self.period.as_ref(),
             outcome: self.outcome.as_ref(),
-            arms: Arms::Treated(treated),
+            arms: Arms::Treated(required(self.treated.as_ref(), "treated")?),
             covariates: self.terms.as_ref(),
             weights: self.weights.as_ref(),
+            weight_kind: WeightKind::Prior,
             cluster: None,
             cluster_order: CodeOrder::Natural,
             missing_pre: false,
-        };
-        BoundTwoPeriods::read(&roles, table)
+            missing: self.missing,
+        })
+    }
+
+    /// The repeated cross-section the roles name in `table`.
+    fn bind(&self, table: &Table<'_>) -> Result<BoundTwoPeriods, Error> {
+        BoundTwoPeriods::read(&self.roles()?, table)
+    }
+
+    /// The ATT of a bound sample.
+    fn fit_bound(&self, bound: &BoundTwoPeriods) -> Result<DidCcFit, FitError<DidCcFit, Error>> {
+        let treated = bound.treated();
+        let outcome: Vec<f64> = bound.pre.iter().map(|y| y.unwrap_or(f64::NAN)).collect();
+        let post = bound.post.as_deref().unwrap_or_default();
+        self.fit_data(&bound_data(bound, &treated, post, &outcome)?)
     }
 
     /// The ATT of the columns of `table` that the roles name, under
@@ -330,10 +368,7 @@ impl DidCc {
     /// [`fit_data`](Self::fit_data).
     pub fn fit(&self, table: &Table<'_>) -> Result<DidCcFit, FitError<DidCcFit, Error>> {
         let bound = self.bind(table)?;
-        let treated = bound.treated();
-        let outcome: Vec<f64> = bound.pre.iter().map(|y| y.unwrap_or(f64::NAN)).collect();
-        let post = bound.post.as_deref().unwrap_or_default();
-        self.fit_data(&bound_data(&bound, &treated, post, &outcome)?)
+        bound.dropped.record(self.fit_bound(&bound))
     }
 
     /// The ATT of the repeated cross-section `data` under
@@ -378,7 +413,14 @@ impl DidCc {
         let treated = bound.treated();
         let outcome: Vec<f64> = bound.pre.iter().map(|y| y.unwrap_or(f64::NAN)).collect();
         let post = bound.post.as_deref().unwrap_or_default();
-        self.test_data(&bound_data(&bound, &treated, post, &outcome)?)
+        let test = self.test_data(&bound_data(&bound, &treated, post, &outcome)?)?;
+        let robust = bound.dropped.record(Ok(test.robust))?;
+        let stationary = bound.dropped.record(Ok(test.stationary))?;
+        Ok(DidCcTest {
+            robust,
+            stationary,
+            ..test
+        })
     }
 
     /// The Hausman test of stationarity on `data`; the roles are not read.
@@ -390,14 +432,13 @@ impl DidCc {
     pub fn test_data(&self, data: &TwoPeriodData<'_>) -> Result<DidCcTest, Error> {
         let (rows, config) = prepare(data, self)?;
         let fit = hausman(&rows, config).map_err(Error::from)?;
+        let defined = |v: f64| Some(v).filter(|v| v.is_finite());
         Ok(DidCcTest {
             robust: result(Assumption::Robust, fit.robust, self)?,
             stationary: result(Assumption::Stationary, fit.stationary, self)?,
             difference: fit.difference,
             se: fit.difference_se,
-            statistic: fit.statistic,
-            df: 1,
-            p_value: fit.p_value,
+            test: Test::chi_square(defined(fit.statistic), 1.0, defined(fit.p_value)),
         })
     }
 }
@@ -1146,7 +1187,7 @@ fn fit_generalized_propensity(
             None,
         ));
     }
-    if !config.propensity_fallback {
+    if config.propensity_fallback == Fallback::None {
         return Err(DidCcError::PropensityFit { fold });
     }
 
@@ -1167,6 +1208,9 @@ fn fit_generalized_propensity(
         }
     }
 
+    if config.propensity_fallback == Fallback::InterceptOnly {
+        return Err(DidCcError::PropensityFit { fold });
+    }
     Ok((
         empirical_generalized_propensity(
             class_labels,
@@ -1204,7 +1248,7 @@ fn fit_pooled_treated_propensity(
             None,
         ));
     }
-    if !config.propensity_fallback {
+    if config.propensity_fallback == Fallback::None {
         return Err(DidCcError::PropensityFit { fold });
     }
 
@@ -1225,6 +1269,9 @@ fn fit_pooled_treated_propensity(
         }
     }
 
+    if config.propensity_fallback == Fallback::InterceptOnly {
+        return Err(DidCcError::PropensityFit { fold });
+    }
     Ok((
         empirical_pooled_treated_propensity(treated, query_design.nrows(), drdid.propensity_clip),
         Some(Fallback::Shares),
@@ -1907,3 +1954,5 @@ mod tests {
         assert_eq!(test.stationary.propensity_fallbacks, [shares(None)]);
     }
 }
+
+two_period_estimator!(DidCc, DidCcFit);

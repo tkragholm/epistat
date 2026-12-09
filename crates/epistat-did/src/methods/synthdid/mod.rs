@@ -262,8 +262,8 @@ panel_spec! {
     /// [`fit`](Self::fit) and [`fit_staggered`](Self::fit_staggered) read
     /// the columns their roles name from a balanced table, one row per unit
     /// and period, and sort them by unit and period; the clusters are those
-    /// of the jackknife. [`fit_panel`](Self::fit_panel) and
-    /// [`fit_staggered_panel`](Self::fit_staggered_panel) take a
+    /// of the jackknife. [`fit_data`](Self::fit_data) and
+    /// [`fit_staggered_data`](Self::fit_staggered_data) take a
     /// [`StaggeredPanel`] and ignore the roles.
     #[derive(Debug, Clone, PartialEq)]
     pub struct SynthDid {
@@ -343,10 +343,10 @@ impl SynthDid {
     /// [`FitError::Failed`] with [`Error::Input`] for a role that is not
     /// set, a column that is missing, of the wrong kind or null where it may
     /// not be, and the checks of [`StaggeredPanel`]; otherwise as
-    /// [`fit_panel`](Self::fit_panel).
+    /// [`fit_data`](Self::fit_data).
     pub fn fit(&self, table: &Table<'_>) -> Result<SynthDidFit, FitError<SynthDidFit, Error>> {
         let bound = self.bind(table)?;
-        self.fit_panel(&bound.view()?)
+        bound.dropped.record(self.fit_data(&bound.view()?))
     }
 
     /// The estimate of `synthdid_estimate`, `sc_estimate` or `did_estimate`
@@ -362,12 +362,12 @@ impl SynthDid {
     /// [`Error::Unbalanced`], [`Error::Adoption`],
     /// [`Error::NoNeverTreated`] and [`Error::NoTreatment`];
     /// [`Error::Unsupported`] for more than one adoption period, which
-    /// [`fit_staggered_panel`](Self::fit_staggered_panel) takes;
+    /// [`fit_staggered_data`](Self::fit_staggered_data) takes;
     /// [`Error::NoiseLevel`] when the default noise level is undefined;
     /// [`Error::Input`] for options that do not fit the panel; and for the
     /// variance, [`Error::PlaceboControls`], [`Error::Draw`] and
     /// [`Error::Input`] for fewer than two replicates.
-    pub fn fit_panel(
+    pub fn fit_data(
         &self,
         panel: &StaggeredPanel<'_>,
     ) -> Result<SynthDidFit, FitError<SynthDidFit, Error>> {
@@ -380,13 +380,13 @@ impl SynthDid {
     /// # Errors
     ///
     /// As [`fit`](Self::fit) for the table, and otherwise as
-    /// [`fit_staggered_panel`](Self::fit_staggered_panel).
+    /// [`fit_staggered_data`](Self::fit_staggered_data).
     pub fn fit_staggered(
         &self,
         table: &Table<'_>,
     ) -> Result<StaggeredSynthDidFit, FitError<StaggeredSynthDidFit, Error>> {
         let bound = self.bind(table)?;
-        self.fit_staggered_panel(&bound.view()?)
+        bound.dropped.record(self.fit_staggered_data(&bound.view()?))
     }
 
     /// The cohort-by-cohort estimate described in the module documentation,
@@ -400,9 +400,9 @@ impl SynthDid {
     /// [`FitError::Refused`], with the fit, for a Frank-Wolfe run of a
     /// cohort that has not converged and a policy that does not accept it.
     /// [`FitError::Failed`] with [`Error::Unsupported`] for weights given
-    /// as vectors, and the errors of [`fit_panel`](Self::fit_panel) for any
+    /// as vectors, and the errors of [`fit_data`](Self::fit_data) for any
     /// cohort.
-    pub fn fit_staggered_panel(
+    pub fn fit_staggered_data(
         &self,
         panel: &StaggeredPanel<'_>,
     ) -> Result<StaggeredSynthDidFit, FitError<StaggeredSynthDidFit, Error>> {
@@ -694,7 +694,7 @@ fn estimate(panel: &StaggeredPanel<'_>, options: &SynthDid) -> Result<SynthDidFi
     let cohorts = grid.cohorts();
     let [(pre, treated)] = cohorts.as_slice() else {
         return Err(Error::Unsupported {
-            what: "SynthDid::fit_panel with several adoption periods; fit_staggered_panel takes them",
+            what: "SynthDid::fit_data with several adoption periods; fit_staggered_data takes them",
         });
     };
     let (pre, treated) = (*pre, treated.clone());

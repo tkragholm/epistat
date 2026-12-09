@@ -109,7 +109,7 @@ panel_spec! {
     /// [`fit`](Self::fit) reads the columns its roles name from a table, one
     /// row per unit and period, and sorts them by unit and period; the
     /// per-row results are put back in the table's row order.
-    /// [`fit_panel`](Self::fit_panel) takes a [`StaggeredPanel`] and ignores
+    /// [`fit_data`](Self::fit_data) takes a [`StaggeredPanel`] and ignores
     /// the roles, and its per-row results are in the panel's order.
     #[derive(Clone, Debug, PartialEq)]
     pub struct TwoStage {
@@ -125,7 +125,7 @@ panel_spec! {
             /// The level of the intervals.
             level / get_level: Level = Level::P95, r _;
         }
-        weights: WeightKind::Prior, "The column of the prior weights, `weights`.";
+        weights: WeightKind::Prior, "The prior weights, `Weights::prior(column)`; weights of another kind are refused. The column holds the prior weights, `weights`.";
     }
 }
 
@@ -198,11 +198,11 @@ impl TwoStage {
     /// [`FitError::Failed`] with [`Error::Input`] for a role that is not
     /// set, a column that is missing, of the wrong kind or null where it may
     /// not be, and the checks of [`StaggeredPanel`]; otherwise as
-    /// [`fit_panel`](Self::fit_panel).
+    /// [`fit_data`](Self::fit_data).
     pub fn fit(&self, table: &Table<'_>) -> Result<TwoStageFit, FitError<TwoStageFit, Error>> {
         let bound = self.bind(table)?;
         let fit = estimate(&bound.view()?, self)?;
-        Ok(fit.in_table_order(&bound.rows))
+        bound.dropped.record(Ok(fit.in_table_order(&bound.rows)))
     }
 
     /// The two-stage estimates of `panel`; the roles are not read.
@@ -213,7 +213,7 @@ impl TwoStage {
     /// period that is not negative, [`Error::Periods`] for periods out of
     /// range, [`Error::Unsupported`] for repeated cross-sections, and
     /// [`Error::Glm`] for the errors of the first stage.
-    pub fn fit_panel(&self, panel: &StaggeredPanel<'_>) -> Result<TwoStageFit, FitError<TwoStageFit, Error>> {
+    pub fn fit_data(&self, panel: &StaggeredPanel<'_>) -> Result<TwoStageFit, FitError<TwoStageFit, Error>> {
         Ok(estimate(panel, self)?)
     }
 }
@@ -421,6 +421,6 @@ impl epistat_core::Estimator for TwoStage {
         counts: &[u32],
     ) -> Result<TwoStageFit, FitError<TwoStageFit, Error>> {
         let bound = self.bind_resampled(data, counts)?;
-        self.fit_panel(&bound.view()?)
+        bound.dropped.record(self.fit_data(&bound.view()?))
     }
 }

@@ -122,7 +122,7 @@ panel_spec! {
     ///
     /// [`fit`](Self::fit) reads the columns its roles name from a table, one
     /// row per unit and period, and sorts them by unit and period;
-    /// [`fit_panel`](Self::fit_panel) takes a [`StaggeredPanel`] and ignores
+    /// [`fit_data`](Self::fit_data) takes a [`StaggeredPanel`] and ignores
     /// the roles.
     #[derive(Clone, Debug, PartialEq)]
     pub struct Twfe {
@@ -138,7 +138,7 @@ panel_spec! {
             /// The level of the intervals.
             level / get_level: Level = Level::P95, r "level";
         }
-        weights: WeightKind::Prior, "The column of the prior weights of the regression, `feols`'s `weights`.";
+        weights: WeightKind::Prior, "The prior weights, `Weights::prior(column)`; weights of another kind are refused. The column holds the prior weights of the regression, `feols`'s `weights`.";
     }
 }
 
@@ -150,10 +150,10 @@ impl Twfe {
     /// [`FitError::Failed`] with [`Error::Input`] for a role that is not
     /// set, a column that is missing, of the wrong kind or null where it may
     /// not be, and the checks of [`StaggeredPanel`]; otherwise as
-    /// [`fit_panel`](Self::fit_panel).
+    /// [`fit_data`](Self::fit_data).
     pub fn fit(&self, table: &Table<'_>) -> Result<TwfeFit, FitError<TwfeFit, Error>> {
         let bound = self.bind(table)?;
-        self.fit_panel(&bound.view()?)
+        bound.dropped.record(self.fit_data(&bound.view()?))
     }
 
     /// The regression of `panel`; the roles are not read.
@@ -165,7 +165,7 @@ impl Twfe {
     /// [`Error::Periods`] for periods that span more than 2^32 values,
     /// [`Error::Unsupported`] for repeated cross-sections and
     /// [`Error::Glm`] for the errors of the fit.
-    pub fn fit_panel(&self, panel: &StaggeredPanel<'_>) -> Result<TwfeFit, FitError<TwfeFit, Error>> {
+    pub fn fit_data(&self, panel: &StaggeredPanel<'_>) -> Result<TwfeFit, FitError<TwfeFit, Error>> {
         Ok(estimate(panel, self)?)
     }
 }

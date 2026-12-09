@@ -18,7 +18,7 @@
 //!    [`UnbalancedPanel`] says.
 //! 5. Under the never-treated comparison group, a never-treated group with
 //!    fewer rows per period than the number of covariates plus 5 is refused
-//!    ([`AttGt::refuse_small_never_treated`](super::AttGt::refuse_small_never_treated)).
+//!    ([`SmallNeverTreated`](super::SmallNeverTreated)).
 //!
 //! The base periods are then read from the sorted list of the remaining
 //! periods ([`cell_grid`]), which is what lets the periods have gaps.

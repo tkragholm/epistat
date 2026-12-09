@@ -79,8 +79,8 @@ use std::fmt;
 
 use epistat_core::{
     Acceptances, Bootstrap, CellFailure, CodeOrder, Concept, Covariance, Diagnostics, Estimate,
-    Estimator, EventStudy, FitError, FitPolicy, InputError, Labels, Level, SkippedCell, Table,
-    WeightKind, check,
+    Estimator, EventStudy, FitError, FitPolicy, InputError, Labels, Level, Missing, SkippedCell,
+    Table, WeightKind, Weights, check,
 };
 use epistat_inference::{ClusterRule, Clusters, Influence, InfluenceScale, Keys};
 use epistat_linalg::design::Terms;
@@ -184,8 +184,42 @@ pub enum UnbalancedPanel {
     PerCell,
 }
 
-/// The covariates the overlap check of a cell reads. See
-/// [`AttGt::refuse_poor_overlap`].
+/// What a fit does when the never-treated comparison group has fewer rows
+/// per period than the number of covariates plus 5, where `did::att_gt`
+/// stops. Read only under [`Comparison::NeverTreated`]; it never changes an
+/// estimate.
+#[non_exhaustive]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+pub enum SmallNeverTreated {
+    /// Refuse the fit with [`Error::SmallNeverTreatedGroup`], as `did`.
+    #[default]
+    Error,
+    /// Fit against the small group.
+    Accept,
+}
+
+/// What a doubly robust or weighting cell does when the largest fitted
+/// propensity score of `did`'s overlap check is 0.999 or more. The score is
+/// that of an unweighted logistic regression of the cell's arm on its
+/// design ([`OverlapDesign`]); without covariates it is the treated share.
+/// Every cell's largest score is reported in [`AttGtCell::overlap`] whatever
+/// this is.
+#[non_exhaustive]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+pub enum PoorOverlap {
+    /// The cell fails with [`SkipReason::PoorOverlap`], as `did` sets it to
+    /// NA; [`AttGt::cells`] then decides what the failure does to the fit.
+    #[default]
+    Error,
+    /// Estimate the cell.
+    Accept,
+}
+
+/// The covariates the overlap check of a cell reads. See [`PoorOverlap`].
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
@@ -276,7 +310,7 @@ epistat_core::spec! {
     /// never treated), the outcome, and optionally covariates, sampling
     /// weights, clusters and a matched comparison cohort. Without a unit the
     /// rows are repeated cross-sections, `panel = FALSE`.
-    /// [`fit_panel`](Self::fit_panel) takes a [`StaggeredPanel`] instead and
+    /// [`fit_data`](Self::fit_data) takes a [`StaggeredPanel`] instead and
     /// ignores the roles.
     ///
     /// R's `att_gt` bootstraps (`bstrap = TRUE`) and prints uniform bands
@@ -308,18 +342,12 @@ epistat_core::spec! {
             /// [`FitError`]; [`CellFailure::Skip`] returns it with the cells
             /// listed in its diagnostics, as `did` sets them to NA.
             cells / get_cells: CellFailure = CellFailure::Error, r _;
-            /// Whether a never-treated comparison group with fewer rows per
-            /// period than the number of covariates plus 5 is refused, as
-            /// `did::att_gt` stops. Read only under
-            /// [`Comparison::NeverTreated`]; it never changes an estimate.
-            refuse_small_never_treated / get_refuse_small_never_treated: bool = true, r _;
-            /// Whether a doubly robust or weighting cell whose largest fitted
-            /// propensity score is 0.999 or more fails, as `did::att_gt`
-            /// sets it to NA. The score is that of an unweighted logistic
-            /// regression of the cell's arm on its design; without
-            /// covariates it is the treated share. Every cell's largest score
-            /// is reported in [`AttGtCell::overlap`] whatever this is.
-            refuse_poor_overlap / get_refuse_poor_overlap: bool = true, r _;
+            /// What a never-treated comparison group smaller than
+            /// `did::att_gt` allows does to the fit.
+            small_never_treated / get_small_never_treated: SmallNeverTreated =
+                SmallNeverTreated::Error, r _;
+            /// What a cell with poor overlap does.
+            poor_overlap / get_poor_overlap: PoorOverlap = PoorOverlap::Error, r _;
             /// The covariates of that logistic regression.
             overlap_design / get_overlap_design: OverlapDesign = OverlapDesign::Full, r _;
             /// The nuisance models of the two-period estimators.
@@ -341,10 +369,15 @@ epistat_core::spec! {
             /// clusters in the cluster sums, so the last bits of a clustered
             /// standard error follow it.
             cluster_order / get_cluster_order: CodeOrder = CodeOrder::Natural, r _;
+            /// What a null in a column a role reads does:
+            /// [`Missing::Error`], the default, refuses it, and
+            /// [`Missing::DropRows`] leaves the row out and counts it in the
+            /// diagnostics. A null first treated period means never treated.
+            missing / get_missing: Missing = Missing::Error, r _;
         }
         maybe {
             /// The column of the unit; unset for repeated cross-sections.
-            unit / get_unit: String as into, r "idname";
+            id / get_id: String as into, r "idname";
             /// The column of the period, integers or dates.
             period / get_period: String as into, r "tname";
             /// The column of the period each unit is first treated, null for
@@ -355,9 +388,10 @@ epistat_core::spec! {
             /// The covariates, read at the earlier period of each cell; the
             /// estimator adds the intercept.
             terms / get_terms: Terms as into, r "xformla";
-            /// The column of the sampling weights, positive and, on a panel,
-            /// constant within a unit.
-            weights / get_weights: String as into, r "weightsname";
+            /// The sampling weights, `Weights::sampling(column)`, positive
+            /// and, on a panel, constant within a unit; weights of another
+            /// kind are refused.
+            weights / get_weights: Weights, r "weightsname";
             /// The column of the clusters, constant within a unit. They
             /// cluster the cells' standard errors and every aggregation,
             /// band and pre-test.
@@ -512,7 +546,7 @@ impl fmt::Display for SkipReason {
 }
 
 /// The overlap diagnostic of a cell: the largest propensity score of `did`'s
-/// overlap check. See [`AttGt::refuse_poor_overlap`].
+/// overlap check. See [`PoorOverlap`].
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Overlap {
@@ -802,7 +836,7 @@ impl AttGt {
     /// [`Role::code`] codes them, the unit in natural order and the cluster
     /// in [`cluster_order`](Self::cluster_order), and the rows are sorted by
     /// unit and period. The checks are those of [`StaggeredPanel`], and the
-    /// estimate is that of [`fit_panel`](Self::fit_panel).
+    /// estimate is that of [`fit_data`](Self::fit_data).
     ///
     /// ```
     /// use epistat_core::{CellFailure, Table};
@@ -830,7 +864,7 @@ impl AttGt {
     ///     .col("y", y)
     ///     .build()?;
     /// let fit = AttGt::new(Comparison::NeverTreated)
-    ///     .unit("id")
+    ///     .id("id")
     ///     .period("year")
     ///     .first_treated("first_treat")
     ///     .outcome("y")
@@ -851,10 +885,10 @@ impl AttGt {
     /// kind or null where it may not be, and the checks of
     /// [`StaggeredPanel`]; [`Error::Design`] for covariates that cannot be
     /// written as a design matrix; otherwise as
-    /// [`fit_panel`](Self::fit_panel).
+    /// [`fit_data`](Self::fit_data).
     pub fn fit(&self, table: &Table<'_>) -> Result<AttGtFit, FitError<AttGtFit, Error>> {
         let bound = BoundPanel::read(&self.panel_roles(), table, &[])?;
-        let fit = self.fit_panel(&bound.view()?);
+        let fit = bound.dropped.record(self.fit_data(&bound.view()?));
         let labels = bound.unit_labels;
         match fit {
             Ok(fit) => Ok(fit.with_unit_labels(labels)),
@@ -865,7 +899,8 @@ impl AttGt {
     /// The columns the roles name.
     fn panel_roles(&self) -> PanelRoles<'_> {
         PanelRoles {
-            unit: self.unit.as_ref(),
+            method: "AttGt",
+            id: self.id.as_ref(),
             period: self.period.as_ref(),
             first_treated: self.first_treated.as_ref(),
             outcome: self.outcome.as_ref(),
@@ -875,6 +910,7 @@ impl AttGt {
             cluster_order: self.cluster_order,
             comparison_cohort: self.comparison_cohort.as_ref(),
             weight_kind: WeightKind::Sampling,
+            missing: self.missing,
         }
     }
 
@@ -901,7 +937,7 @@ impl AttGt {
     /// ```
     /// use epistat_core::CellFailure;
     /// use epistat_did::StaggeredPanel;
-    /// use epistat_did::att_gt::{AttGt, Comparison};
+    /// use epistat_did::att_gt::{AttGt, Comparison, SmallNeverTreated};
     ///
     /// let unit = [0_u32, 0, 0, 1, 1, 1, 2, 2, 2, 3, 3, 3];
     /// let period = [1_i64, 2, 3, 1, 2, 3, 1, 2, 3, 1, 2, 3];
@@ -910,9 +946,9 @@ impl AttGt {
     /// let y = [1.0, 1.5, 4.0, 2.0, 2.5, 5.0, 1.0, 1.5, 2.0, 2.0, 2.5, 3.0];
     /// let panel = StaggeredPanel::builder(&unit, &period, &cohort, &y).build()?;
     /// let fit = AttGt::new(Comparison::NeverTreated)
-    ///     .refuse_small_never_treated(false)
+    ///     .small_never_treated(SmallNeverTreated::Accept)
     ///     .cells(CellFailure::Skip)
-    ///     .fit_panel(&panel)?;
+    ///     .fit_data(&panel)?;
     /// let last = fit.cells().iter().find(|cell| cell.time == 3).unwrap();
     /// assert!((last.estimate.unwrap().estimate - 2.0).abs() < 1e-12);
     /// # Ok::<(), Box<dyn std::error::Error>>(())
@@ -935,7 +971,7 @@ impl AttGt {
     /// - [`Error::NoEstimableCells`] when no cell is estimated.
     /// - The efficient estimator's [`Error::NoPrePeriods`],
     ///   [`Error::NoPostPeriods`] and [`Error::Singular`].
-    pub fn fit_panel(
+    pub fn fit_data(
         &self,
         panel: &StaggeredPanel<'_>,
     ) -> Result<AttGtFit, FitError<AttGtFit, Error>> {
@@ -1018,11 +1054,11 @@ impl Estimator for AttGt {
         counts: &[u32],
     ) -> Result<AttGtFit, FitError<AttGtFit, Error>> {
         let bound = BoundPanel::read_resampled(&self.panel_roles(), data, &[], counts)?;
-        self.fit_panel(&bound.view()?)
+        bound.dropped.record(self.fit_data(&bound.view()?))
     }
 }
 
-/// The checks of [`AttGt::fit_panel`] that the panel's builder does not
+/// The checks of [`AttGt::fit_data`] that the panel's builder does not
 /// make.
 fn validate(panel: &StaggeredPanel<'_>, spec: &AttGt, design: Design) -> Result<(), Error> {
     if spec.anticipation < 0 {
@@ -1235,8 +1271,8 @@ impl Config {
             base_period: spec.base_period,
             anticipation: spec.anticipation,
             unbalanced: spec.unbalanced,
-            refuse_small_never_treated: spec.refuse_small_never_treated,
-            refuse_poor_overlap: spec.refuse_poor_overlap,
+            refuse_small_never_treated: spec.small_never_treated == SmallNeverTreated::Error,
+            refuse_poor_overlap: spec.poor_overlap == PoorOverlap::Error,
             overlap_design: spec.overlap_design,
             drdid: spec
                 .nuisance

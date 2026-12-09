@@ -236,7 +236,7 @@ pub use self::design::{
 pub use self::het::{DcdhHeterogeneity, heterogeneity};
 pub use self::subsets::{DcdhPathResult, DcdhSubgroup, by, by_path};
 
-use epistat_core::{Acceptances, CodeOrder, Diagnostics, FitError, Table};
+use epistat_core::{Acceptances, CodeOrder, Diagnostics, Estimator, FitError, Missing, Table, Weights};
 use epistat_core::{Bootstrap, Covariance, Estimate, InputError, Interval, Level};
 use epistat_inference::{ClusterRule, Influence, InfluenceScale, Keys};
 use epistat_linalg::Mat;
@@ -350,6 +350,12 @@ epistat_core::spec! {
             avg_time_periods / get_avg_time_periods: bool = false, r _;
             /// How the cluster labels are numbered.
             cluster_order / get_cluster_order: CodeOrder = CodeOrder::Natural, r _;
+            /// What a null in a column a role reads does:
+            /// [`Missing::Error`], the default, refuses it, and
+            /// [`Missing::DropRows`] leaves the row out and counts it in the
+            /// diagnostics. A null outcome or treatment means missing, as in
+            /// the package.
+            missing / get_missing: Missing = Missing::Error, r _;
         }
         maybe {
             /// A continuous baseline treatment: the polynomial order in the
@@ -361,15 +367,16 @@ epistat_core::spec! {
             /// [`first_switch_dates`] and [`heterogeneity`] ignore it.
             bootstrap / get_bootstrap: Bootstrap, r "bootstrap";
             /// The column of the unit, the group.
-            unit / get_unit: String as into, r "group";
+            id / get_id: String as into, r "group";
             /// The column of the period, integers or dates.
             period / get_period: String as into, r "time";
             /// The column of the outcome, null where missing.
             outcome / get_outcome: String as into, r "outcome";
             /// The column of the treatment, null where missing.
             treatment / get_treatment: String as into, r "treatment";
-            /// The column of the sampling weights.
-            weights / get_weights: String as into, r "weight";
+            /// The sampling weights, `Weights::sampling(column)`; weights of
+            /// another kind are refused.
+            weights / get_weights: Weights, r "weight";
             /// The covariates the long differences are reduced by, R's
             /// `controls`.
             terms / get_terms: epistat_linalg::design::Terms as into, r "controls";
@@ -397,7 +404,7 @@ impl Dcdh {
     /// of [`SwitchingPanel`]; otherwise as [`fit_data`](Self::fit_data).
     pub fn fit(&self, table: &Table<'_>) -> Result<DcdhFit, FitError<DcdhFit, Error>> {
         let bound = self.bind(table)?;
-        self.fit_data(&bound.view()?)
+        bound.dropped.record(self.fit_data(&bound.view()?))
     }
 
     /// The treatment paths of the switchers in the columns of `table` that
@@ -472,8 +479,13 @@ impl Dcdh {
 
     /// The switching panel the roles name in `table`.
     fn bind(&self, table: &Table<'_>) -> Result<BoundSwitching, Error> {
-        let roles = SwitchingRoles {
-            unit: self.unit.as_ref(),
+        BoundSwitching::read(&self.roles(), table)
+    }
+
+    /// The columns the roles name.
+    fn roles(&self) -> SwitchingRoles<'_> {
+        SwitchingRoles {
+            id: self.id.as_ref(),
             period: self.period.as_ref(),
             outcome: self.outcome.as_ref(),
             treatment: self.treatment.as_ref(),
@@ -484,8 +496,8 @@ impl Dcdh {
             by: self.by.as_ref(),
             het_covariates: self.het_terms.as_ref(),
             cluster_order: self.cluster_order,
-        };
-        BoundSwitching::read(&roles, table)
+            missing: self.missing,
+        }
     }
 
     /// The event-study effects of the first treatment change, their
@@ -1331,4 +1343,25 @@ fn delta_d_avg(
     }
     let v = num / den;
     (!v.is_nan()).then_some(v)
+}
+
+impl Estimator for Dcdh {
+    type Fit = DcdhFit;
+    type Error = Error;
+
+    fn fit(&self, data: &Table<'_>) -> Result<DcdhFit, FitError<DcdhFit, Error>> {
+        Self::fit(self, data)
+    }
+
+    /// The fit with row `i` of `data` counted `counts[i]` times. The counts
+    /// must be the same on every row of a unit, and each copy of a unit is
+    /// a unit of its own in the same cluster.
+    fn fit_resampled(
+        &self,
+        data: &Table<'_>,
+        counts: &[u32],
+    ) -> Result<DcdhFit, FitError<DcdhFit, Error>> {
+        let bound = BoundSwitching::read_resampled(&self.roles(), data, counts)?;
+        bound.dropped.record(self.fit_data(&bound.view()?))
+    }
 }
