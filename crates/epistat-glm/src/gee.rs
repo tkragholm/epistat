@@ -132,11 +132,17 @@
     reason = "waves, cluster sizes and lags are small whole numbers"
 )]
 
-use epistat_core::Covariance;
+use epistat_core::role::Role;
+use epistat_core::{
+    CaseWeights, CodeOrder, Covariance, Estimator, FitError, FitPolicy, InputError, Level, Table,
+    Weights,
+};
 use epistat_inference::sandwich::sandwich_with_inverse;
+use epistat_linalg::design::{Intercept, Terms};
 use epistat_linalg::{Attempt, Factor, Mat, MatRef, Method, Regularisation};
 use rayon::prelude::*;
 
+use crate::bind::{self, Roles, Settle, settle};
 use crate::columns::linear_predictor;
 use crate::fit::covariance;
 use crate::{Error, Family, GeeData, Glm, GlmData, Link};
@@ -148,6 +154,8 @@ pub(crate) const BLOCK: usize = 128;
 /// The working correlation.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum Correlation {
     /// Uncorrelated rows: the estimate is that of [`Glm`] with a clustered
     /// sandwich covariance.
@@ -163,6 +171,8 @@ pub enum Correlation {
 /// How the association parameters and the scale are estimated.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum Association {
     /// The equations of `geepack::geeglm`.
     YanFine,
@@ -173,6 +183,8 @@ pub enum Association {
 /// The robust covariance of the coefficients.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum RobustVariance {
     /// The sandwich of Liang and Zeger.
     Sandwich,
@@ -180,51 +192,148 @@ pub enum RobustVariance {
     ManclDeRouen,
 }
 
-/// A GEE model and its fitting controls.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Gee {
-    /// The distribution of the response.
-    pub family: Family,
-    /// The link between the mean and the linear predictor.
-    pub link: Link,
-    /// The working correlation.
-    pub correlation: Correlation,
-    /// The estimator of the association parameters.
-    pub association: Association,
-    /// The robust covariance reported in [`GeeFit::covariance`].
-    pub variance: RobustVariance,
-    /// The largest relative change of a parameter at which the fit has
-    /// converged.
-    pub tolerance: f64,
-    /// The most iterations.
-    pub max_iterations: usize,
-    /// A scale held fixed instead of estimated, such as 1 for the Poisson
-    /// and binomial families.
-    pub fix_scale: Option<f64>,
-}
-
-impl Gee {
-    /// A model with the estimators of `geepack`, the sandwich covariance,
-    /// tolerance `1e-8`, 100 iterations and the scale estimated.
-    #[must_use]
-    pub const fn new(family: Family, link: Link, correlation: Correlation) -> Self {
-        Self {
-            family,
-            link,
-            correlation,
-            association: Association::YanFine,
-            variance: RobustVariance::Sandwich,
-            tolerance: 1e-8,
-            max_iterations: 100,
-            fix_scale: None,
+epistat_core::spec! {
+    /// A generalised estimating equations model, as `geepack::geeglm`: the
+    /// family, link and working correlation, the outcome, weights, offset,
+    /// clusters and waves by name, the terms, and the controls of the fit.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct Gee {
+        required {
+            /// The distribution of the response.
+            family / get_family: Family, r "family";
+            /// The link between the mean and the linear predictor.
+            link / get_link: Link, r "family";
+            /// The working correlation.
+            correlation / get_correlation: Correlation, r "corstr";
+        }
+        optional {
+            /// The covariates, built into the design.
+            terms / get_terms: Terms = Terms::new(), r "formula";
+            /// Whether the design has a column of ones.
+            intercept / get_intercept: Intercept = Intercept::Included, r "formula";
+            /// The estimator of the association parameters.
+            association / get_association: Association = Association::YanFine, r "std.err";
+            /// The robust covariance reported in [`GeeFit::covariance`].
+            variance / get_variance: RobustVariance = RobustVariance::Sandwich, r "std.err";
+            /// The largest relative change of a parameter at which the fit
+            /// has converged.
+            tolerance / get_tolerance: f64 = 1e-8, r "control";
+            /// The most iterations.
+            max_iterations / get_max_iterations: usize = 100, r "control";
+            /// What the fit accepts of a result it flags: non-convergence is
+            /// refused unless accepted here.
+            policy / get_policy: FitPolicy = FitPolicy::strict(), r _;
+            /// The level of every interval the fit reports.
+            level / get_level: Level = Level::P95, r _;
+            /// The order in which the cluster and wave roles number their
+            /// labels.
+            code_order / get_code_order: CodeOrder = CodeOrder::Natural, r _;
+        }
+        maybe {
+            /// A scale held fixed instead of estimated, such as 1 for the
+            /// Poisson and binomial families.
+            fix_scale / get_fix_scale: f64, r "scale.fix";
+            /// The column of the outcome.
+            outcome / get_outcome: String, r "formula";
+            /// The column of the prior weights.
+            weights / get_weights: Weights, r "weights";
+            /// The column added to the linear predictor.
+            offset / get_offset: String, r "offset";
+            /// The column of the clusters.
+            cluster / get_cluster: String, r "id";
+            /// The column of the waves, which order the rows of a cluster.
+            wave / get_wave: String, r "waves";
         }
     }
 }
 
+impl Gee {
+    /// Fits the model to `data`, the outcome, weights, offset, clusters and
+    /// waves read from the columns the specification names and the design
+    /// built from its terms.
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Refused`] with the fit when it did not converge and the
+    /// policy does not accept it; [`FitError::Failed`] with the errors of
+    /// reading the roles and building the design, as in
+    /// [`Glm::fit`](crate::Glm::fit), and of [`fit_data`](Self::fit_data).
+    pub fn fit(&self, data: &Table<'_>) -> Result<GeeFit, FitError<GeeFit, Error>> {
+        self.fit_counted(data, None)
+    }
+
+    fn fit_counted(
+        &self,
+        data: &Table<'_>,
+        counts: Option<&[u32]>,
+    ) -> Result<GeeFit, FitError<GeeFit, Error>> {
+        let roles = Roles {
+            outcome: self.outcome.as_deref(),
+            weights: self.weights.as_ref(),
+            offset: self.offset.as_deref(),
+            cluster: None,
+            cluster_order: self.code_order,
+            terms: &self.terms,
+            intercept: self.intercept,
+        };
+        let cluster = self
+            .cluster
+            .as_deref()
+            .ok_or(Error::from(InputError::RoleNotSet { role: "cluster" }))?;
+        let bound = bind::bind(&roles, data, counts)?;
+        let clusters = Role::new("cluster", cluster)
+            .code(data, self.code_order)
+            .map_err(Error::from)?;
+        let waves = self
+            .wave
+            .as_deref()
+            .map(|wave| Role::new("wave", wave).code(data, self.code_order))
+            .transpose()
+            .map_err(Error::from)?;
+        let names = bound.names();
+        let mut builder = GeeData::builder(
+            bound.design.x(),
+            bound.outcome.values(),
+            clusters.codes().values(),
+        )
+        .names(&names);
+        if let Some(weights) = bound.weights() {
+            builder = builder.case_weights(
+                CaseWeights::of_kind(weights, bound.weight_kind).map_err(Error::from)?,
+            );
+        }
+        if let Some(offset) = &bound.offset {
+            builder = builder.offset(offset.values());
+        }
+        if let Some(waves) = &waves {
+            builder = builder.waves(waves.codes().values());
+        }
+        self.fit_data(&builder.build()?)
+    }
+}
+
+impl Estimator for Gee {
+    type Fit = GeeFit;
+    type Error = Error;
+
+    fn fit(&self, data: &Table<'_>) -> Result<GeeFit, FitError<GeeFit, Error>> {
+        Self::fit(self, data)
+    }
+
+    fn fit_resampled(
+        &self,
+        data: &Table<'_>,
+        counts: &[u32],
+    ) -> Result<GeeFit, FitError<GeeFit, Error>> {
+        self.fit_counted(data, Some(counts))
+    }
+}
+
+settle!(GeeFit);
+
 /// A fitted GEE.
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
-#[must_use = "a fit can stop without converging: check `converged` or call `require_converged()`"]
 pub struct GeeFit {
     /// The coefficients, `None` for an aliased column.
     pub coefficients: Vec<Option<f64>>,
@@ -257,26 +366,10 @@ pub struct GeeFit {
     pub(crate) effect: epistat_core::EffectScale,
     /// How the fit was reached and what it accepts.
     pub(crate) diagnostics: epistat_core::Diagnostics,
+    pub(crate) level: Level,
 }
 
 impl GeeFit {
-    /// The fit, if it converged; one that stopped at its iteration limit is
-    /// otherwise returned with `converged` false.
-    ///
-    /// # Errors
-    ///
-    /// [`Error::NotConverged`] with the iterations run.
-    pub fn require_converged(self) -> Result<Self, Error> {
-        if self.converged {
-            Ok(self)
-        } else {
-            Err(Error::NotConverged {
-                iterations: self.iterations,
-                column: None,
-            })
-        }
-    }
-
     /// The robust standard errors, those of
     /// [`robust_covariance`](Self::robust_covariance), `None` for an aliased
     /// coefficient or where the covariance is undefined.
@@ -362,7 +455,9 @@ impl Moments {
 
 impl Gee {
     /// Fits the model to the response of `data` on the columns of its
-    /// design, which holds the intercept if the model has one. The clusters
+    /// design, which holds the intercept if the model has one: the engine of
+    /// [`fit`](Self::fit), which does not read the specification's roles and
+    /// terms. The clusters
     /// of the data label the cluster of each row and the waves the time or
     /// position of the row within its cluster. Without waves the rows of a
     /// cluster are ordered as given. Prior weights scale the variance of a
@@ -370,6 +465,8 @@ impl Gee {
     ///
     /// # Errors
     ///
+    /// [`FitError::Refused`] with the fit when it did not converge and the
+    /// policy does not accept it. [`FitError::Failed`] with
     /// [`Error::Input`] for a design without columns, a tolerance or fixed
     /// scale that is not positive and finite, [`Error::Unsupported`] for the
     /// unstructured correlation without waves or prior weights with the
@@ -378,7 +475,13 @@ impl Gee {
     /// iteration, and [`Error::Singular`], [`Error::NotPositiveDefinite`],
     /// [`Error::CorrelationRange`] and [`Error::Undefined`] when the
     /// iteration cannot go on; see the module documentation.
-    pub fn fit(&self, data: &GeeData<'_>) -> Result<GeeFit, Error> {
+    pub fn fit_data(&self, data: &GeeData<'_>) -> Result<GeeFit, FitError<GeeFit, Error>> {
+        let mut fit = self.fit_unchecked(data)?;
+        fit.level = self.level;
+        fit.settle(self.policy)
+    }
+
+    fn fit_unchecked(&self, data: &GeeData<'_>) -> Result<GeeFit, Error> {
         let (x, y, cluster, wave) = (data.x(), data.y(), data.clusters(), data.waves());
         let (weights, offset) = (data.weights(), data.offset());
         let (n, p) = (x.nrows(), x.ncols());
@@ -483,6 +586,7 @@ impl Gee {
             names: crate::tidy::names_of(data.names(), p),
             effect: crate::tidy::effect_scale(self.family, self.link),
             diagnostics: crate::fitted::iterative(converged, iterations),
+            level: Level::P95,
         })
     }
 }

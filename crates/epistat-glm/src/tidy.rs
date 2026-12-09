@@ -428,7 +428,7 @@ impl Tidy for GeeFit {
     }
 
     fn level(&self) -> Level {
-        Level::P95
+        self.level
     }
 }
 
