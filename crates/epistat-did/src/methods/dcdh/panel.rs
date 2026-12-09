@@ -10,7 +10,7 @@ use super::{Dcdh, SwitchingPanel};
 /// here, so that sums with `na.rm = TRUE` skip the same terms.
 pub(super) const NA: f64 = f64::NAN;
 
-/// The balanced grid of the groups that remain and the periods `t_min..=t_max`
+/// The balanced grid of the groups that remain and the periods $t_{\min}, \dots, t_{\max}$
 /// (ranks of the distinct input periods, from 1), with the group-level
 /// variables of the estimator.
 pub(super) struct Panel {
@@ -37,13 +37,13 @@ pub(super) struct Panel {
     /// itself, or with `continuous` the indicator of having switched times
     /// the direction of the switch, as the package recodes it.
     pub d_cohort: Vec<f64>,
-    /// The baseline that groups are compared within: `d_sq`, or 0 for every
+    /// The baseline that groups are compared within: $D_{g,1}$, or 0 for every
     /// group with `continuous`.
     pub base_value: Vec<f64>,
     /// The controls that `continuous` adds: `(rank, power)` of each, after
     /// the user's controls.
     pub generated: Vec<(i64, i32)>,
-    /// `N_gt`: the weight where outcome and treatment are both observed, else 0.
+    /// $N_{g,t}$: the weight where outcome and treatment are both observed, else 0.
     pub n_gt: Vec<f64>,
     /// Sampling weight of the cell, NaN for a cell the balancing filled in.
     pub weight: Vec<f64>,
@@ -59,15 +59,16 @@ pub(super) struct Panel {
     /// 1 for a switcher in, 0 for a switcher out, NaN otherwise.
     pub s_g: Vec<f64>,
     pub l_g: Vec<i64>,
-    /// Number of placebos the group allows, `None` where `F_g < 3`.
+    /// Number of placebos the group allows, `None` where $F_g \lt 3$.
     pub l_g_placebo: Vec<Option<i64>>,
-    /// Index of `(d_sq, stratum)`.
+    /// Index of the baseline $D_{g,1}$ and the stratum.
     pub base_id: Vec<usize>,
     pub n_base: usize,
-    /// Index of `d_sq` alone, the baseline levels of the controls.
+    /// Index of $D_{g,1}$ alone, the baseline levels of the controls.
     pub level: Vec<usize>,
     pub n_level: usize,
-    /// Index of `(d_sq, F_g, d_fg, stratum)`, the switchers' cohorts.
+    /// Index of $(D_{g,1}, F_g, D_{g,F_g})$ and the stratum, the switchers'
+    /// cohorts.
     pub cohort_id: Vec<usize>,
     pub n_cohort: usize,
     /// Cluster index of each group, `None` without clustering.
@@ -632,7 +633,7 @@ fn take(values: &[f64], keep: &[usize], nt: usize) -> Vec<f64> {
         .collect()
 }
 
-/// The group variables that follow S_g, on the groups that remain.
+/// The group variables that follow $S_g$, on the groups that remain.
 #[expect(
     clippy::too_many_arguments,
     reason = "the state of did_multiplegt_main at this point"

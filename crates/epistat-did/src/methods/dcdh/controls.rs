@@ -9,7 +9,7 @@ use crate::error::Error;
 
 pub(super) struct Controls {
     k: usize,
-    /// `theta_d` of each baseline level.
+    /// $\theta_d$ of each baseline level.
     theta: Vec<Vec<f64>>,
     /// `in_brackets_{d,j}` of each level, control and grid group.
     in_brackets: Vec<Vec<Vec<f64>>>,
