@@ -50,6 +50,7 @@ use epistat_core::{
     Diagnostics, Estimator, FitError, Fitted, Glance, Missing, OpenProbability,
     PropensityRule, Table, Weights,
 };
+use epistat_linalg::design::Terms;
 use epistat_stats::weighted::ProbabilityBounds;
 
 use crate::bind::{Kept, WeightRole, binary, columns, numeric, required};
@@ -491,20 +492,22 @@ epistat_core::spec! {
     /// ```
     /// use epistat_causal::positivity::EmptyCells;
     /// use epistat_core::Table;
+    /// use epistat_linalg::design::Terms;
     ///
     /// let treated = [true, true, false, false, true, false];
     /// let sex = [0_i64, 1, 0, 0, 1, 0];
     /// let data = Table::builder().col("a", &treated).col("sex", &sex).build()?;
-    /// let cells = EmptyCells::new().treatment("a").covariates(["sex"]).fit(&data)?;
-    /// assert_eq!(cells.empty.len(), 1);
+    /// let cells = EmptyCells::new().treatment("a").terms(Terms::new().factor("sex")).fit(&data)?;
+    /// assert_eq!(cells.empty().len(), 1);
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[derive(Clone, Debug, PartialEq)]
     pub struct EmptyCells {
         required {}
         optional {
-            /// The columns that make the cells, at least one.
-            covariates / get_covariates: Vec<String> as list = Vec::new(), r "cells";
+            /// The columns that make the cells, one term for each, at least
+            /// one.
+            terms / get_terms: Terms as into = Terms::new(), r "cells";
             /// What a null in a column a role reads does: refused by
             /// default, or with [`Missing::DropRows`] its row left out and
             /// counted in the diagnostics.
@@ -533,8 +536,9 @@ impl EmptyCells {
     /// weights.
     pub fn fit(&self, data: &Table<'_>) -> core::result::Result<Cells, FitError<Cells, Error>> {
         let treatment = required("treatment", self.treatment.as_deref())?;
+        let cell_columns = self.terms.columns();
         let mut names: Vec<&str> = vec![treatment];
-        names.extend(self.covariates.iter().map(String::as_str));
+        names.extend(cell_columns.iter().copied());
         let read = columns(
             &names.iter().map(|&n| Some(n)).collect::<Vec<_>>(),
             self.weights.as_ref(),
@@ -543,8 +547,7 @@ impl EmptyCells {
         let kept = Kept::of(data, &read, self.missing, None)?;
         let table = kept.table(data);
         let a = binary(table, "treatment", treatment)?;
-        let coded = self
-            .covariates
+        let coded = cell_columns
             .iter()
             .map(|name| {
                 epistat_core::Role::new("covariate", name)
