@@ -36,8 +36,6 @@ pub(crate) struct Roles<'s> {
     pub id: Option<&'s str>,
     /// The state at the start of each row.
     pub istate: Option<&'s str>,
-    /// The groups whose curves an estimator draws, apart from the strata.
-    pub groups: Option<&'s str>,
     /// The order code roles number their labels in.
     pub order: CodeOrder,
     /// The covariates, built into a design without an intercept.
@@ -49,16 +47,9 @@ impl<'s> Roles<'s> {
     pub(crate) fn columns(&self) -> Vec<&'s str> {
         let mut columns: Vec<&'s str> = self.surv.map(Surv::columns).unwrap_or_default();
         columns.extend(
-            [
-                self.offset,
-                self.strata,
-                self.cluster,
-                self.id,
-                self.istate,
-                self.groups,
-            ]
-            .into_iter()
-            .flatten(),
+            [self.offset, self.strata, self.cluster, self.id, self.istate]
+                .into_iter()
+                .flatten(),
         );
         if let Some(weights) = self.weights {
             columns.push(weights.column());
@@ -83,7 +74,6 @@ pub(crate) struct Bound<'t> {
     cluster: Option<Coded<'t>>,
     id: Option<Coded<'t>>,
     istate: Option<Col<'t, u32>>,
-    groups: Option<Coded<'t>>,
     design: Option<Design>,
     unit: Option<TimeUnit>,
 }
@@ -128,19 +118,9 @@ impl<'t> Bound<'t> {
         self.design.as_ref()
     }
 
-    /// The codes of the groups role, and their labels.
-    pub(crate) fn groups(&self) -> Option<&Coded<'t>> {
-        self.groups.as_ref()
-    }
-
     /// The codes of the strata role, and their labels.
     pub(crate) fn strata(&self) -> Option<&Coded<'t>> {
         self.strata.as_ref()
-    }
-
-    /// The number of event codes.
-    pub(crate) const fn n_codes(&self) -> u32 {
-        self.n_codes
     }
 
     /// The unit of the outcome's times, when the outcome states one.
@@ -350,7 +330,6 @@ pub(crate) fn bind<'t>(
         cluster: code(table, "cluster", roles.cluster, roles.order)?,
         id: code(table, "id", roles.id, roles.order)?,
         istate,
-        groups: code(table, "groups", roles.groups, roles.order)?,
         design,
         unit: surv.get_unit(),
     })

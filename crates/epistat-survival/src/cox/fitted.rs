@@ -426,22 +426,6 @@ impl CoxModelFit {
         self.converged
     }
 
-    /// The fit, or an error when it did not converge, for a caller that
-    /// treats non-convergence as R's warning made an error.
-    ///
-    /// # Errors
-    ///
-    /// [`Error::NotConverged`] when the fit did not converge.
-    pub fn require_converged(self) -> Result<Self> {
-        if self.converged {
-            Ok(self)
-        } else {
-            Err(Error::NotConverged {
-                iterations: self.iterations,
-            })
-        }
-    }
-
     /// The columns whose coefficient diverges, which `coxph` warns about as
     /// possibly infinite. Empty when none do.
     #[must_use]
