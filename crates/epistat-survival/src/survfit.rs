@@ -174,8 +174,8 @@ use core::fmt;
 
 use epistat_core::role::Weights;
 use epistat_core::{
-    CodeOrder, Coded, Curve, CurveRow, Diagnostics, Estimator, FitError, Fitted, Glance, Horizon,
-    InputError, Level, Measure, Missing, Point, Table, TimeUnit, Vcov,
+    CodeOrder, Coded, Curve, CurveRow, Diagnostics, Estimate, Estimator, FitError, Fitted, Glance,
+    Horizon, InputError, Interval, Level, Measure, Missing, Point, Table, TimeUnit, Vcov,
 };
 
 use crate::bind::{self, Kept, Roles};
@@ -537,15 +537,91 @@ impl SurvfitFit {
         self.curve
     }
 
-    /// Every group's curve read at `horizon`, the value in force at that
-    /// time, as `summary(fit, times = )`.
+    /// Every group's curve read at `horizon`, as `summary(fit, times = )`:
+    /// one point per group, in the order of [`groups`](Self::groups), with
+    /// the survival, standard error and limits in force at that time and
+    /// `n_at_risk` the `n.risk` that `summary` gives, the weight at risk at
+    /// the first time of the curve at or after the horizon. Before a group's
+    /// first time that is everyone who starts at its origin.
+    ///
+    /// A horizon after a group's last time, which `summary` drops, is
+    /// refused; [`at_extended`](Self::at_extended) reads there.
     ///
     /// # Errors
     ///
-    /// [`Error::Curve`] for a time outside a group's follow-up, or in a
+    /// [`Error::Value`] for a horizon before a group's origin or after its
+    /// last time, and an input error for one that is not finite or is in a
     /// named unit when the outcome stated none.
     pub fn at(&self, horizon: impl Into<Horizon>) -> Result<Vec<Point<'_>>> {
-        Ok(self.curve.at(horizon.into())?)
+        self.read_at(horizon.into(), false)
+    }
+
+    /// As [`at`](Self::at), and after a group's last time as `summary(fit,
+    /// times = , extend = TRUE)`: the last survival, standard error and
+    /// limits, with no one at risk.
+    ///
+    /// # Errors
+    ///
+    /// As [`at`](Self::at), without the refusal after the last time.
+    pub fn at_extended(&self, horizon: impl Into<Horizon>) -> Result<Vec<Point<'_>>> {
+        self.read_at(horizon.into(), true)
+    }
+
+    fn read_at(&self, horizon: Horizon, extend: bool) -> Result<Vec<Point<'_>>> {
+        let time = crate::check::horizon_time(horizon, self.curve.unit())?;
+        let Some(template) = self.point_template()? else {
+            return Ok(Vec::new());
+        };
+        let options = ReadOptions {
+            extend,
+            ..ReadOptions::default()
+        };
+        self.groups()
+            .map(|(label, group)| {
+                let end = group.time.last().copied().unwrap_or(group.origin);
+                if time < group.origin {
+                    return Err(Error::value(format!(
+                        "at: the time {time} is before the origin of group {label}, {}",
+                        group.origin
+                    )));
+                }
+                let read = group.at(&[time], &options)?;
+                let (Some(&surv), Some(&n_risk)) = (read.surv.first(), read.n_risk.first())
+                else {
+                    return Err(Error::value(format!(
+                        "at: the time {time} is after the last time of group {label}, {end}; \
+                         at_extended reads past it as summary(fit, times =, extend = TRUE) does"
+                    )));
+                };
+                let interval = match (read.lower.first(), read.upper.first()) {
+                    (Some(&lower), Some(&upper)) if lower.is_some() || upper.is_some() => {
+                        Some(Interval::new(lower, upper, self.curve.level()))
+                    }
+                    _ => None,
+                };
+                let mut point = template.clone();
+                point.group = label;
+                point.time = time;
+                point.estimate = Estimate::point(surv)
+                    .with_se(read.se.first().copied().flatten())
+                    .with_interval(interval);
+                point.n_at_risk = Some(n_risk);
+                Ok(point)
+            })
+            .collect()
+    }
+
+    /// A point of the curve, whose fields [`read_at`](Self::read_at) sets:
+    /// core's `Point` is made by reading a curve. Every series starts at
+    /// its group's origin, so the latest origin lies in each series unless
+    /// a group ends before another starts. `None` for a curve without
+    /// series.
+    fn point_template(&self) -> Result<Option<Point<'_>>> {
+        let Some(start) = self.curve.follow_up().map(|(_, _, start, _)| start).reduce(f64::max)
+        else {
+            return Ok(None);
+        };
+        Ok(self.curve.at(Horizon::new(start))?.into_iter().next())
     }
 
     /// The group labels and their curves with every count, in the order of

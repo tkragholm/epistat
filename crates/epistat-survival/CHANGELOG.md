@@ -9,6 +9,7 @@ Every specification reads a `Table` through named roles, `fit(&data)`, and keeps
 - `Rsadd` takes a `level`; the excess hazard and event-dependent SCCS fits report theirs, and wrapped fits report the level of their Cox fit.
 - `SplitTimes` and `Condense` refuse nulls and have no `missing` setter.
 - `Multistate`'s curves end at the last follow-up time, as `survfit`'s and `Survfit`'s do, and `Multistate::rmean(horizon)` gives the restricted time in each state with its infinitesimal jackknife standard error, read with `MultistateFit::rmean()`.
+- `SurvfitFit::at` gives `n.risk` as `summary(fit, times = )` does, the weight at risk at the first curve time at or after the horizon, and refuses a time after a group's last; `SurvfitFit::at_extended` reads there as `extend = TRUE`.
 - `Rsadd` defaults to the tolerance `1e-12` and 100 iterations of `ExcessOptions::new`.
 - The `rmap` setters of `RsSurv`, `Survexp`, `RsDiff`, `CmpRel` and `Rsadd` take pairs of string slices, `[("age", "age"), ("year", "year")]`, as `RmapEntry`.
 - A Cox, Fine-Gray or conditional logistic fit whose likelihood is monotone in a column reports the estimates and standard errors of the other columns, as `coxph` and `clogit` do; the diverging column stays `None`, and predictions, residuals and `zph` of such a fit are refused.
