@@ -35,8 +35,8 @@ pub struct NetSurvivalTest {
 }
 
 impl NetSurvivalTest {
-    /// The chi-square test: the statistic `z' V^-1 z` on the first `G - 1`
-    /// groups, on `G - 1` degrees of freedom.
+    /// The chi-square test: the statistic $z^\top V^{-1} z$ on the first $G - 1$
+    /// groups, on $G - 1$ degrees of freedom.
     #[must_use]
     pub const fn test(&self) -> &Test {
         &self.test
@@ -49,7 +49,7 @@ impl NetSurvivalTest {
         &self.z
     }
 
-    /// The covariance of `z` over all `G` groups, `G` by `G`.
+    /// The covariance of $z$ over all $G$ groups, $G$ by $G$.
     #[must_use]
     pub const fn covariance(&self) -> &Covariance {
         &self.covariance

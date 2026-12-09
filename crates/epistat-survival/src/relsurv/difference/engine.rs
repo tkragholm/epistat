@@ -5,31 +5,35 @@
 use super::*;
 
 /// The test of Grafféo, Castell, Belot and Giorgi that the net survival of
-/// `groups` (codes `0..G`, one per row) is the same, stratified by the strata
-/// of the data, as `relsurv::rs.diff`.
+/// `groups` (codes $0, \dots, G - 1$, one per row) is the same, stratified by the strata
+/// of the data, as `relsurv::rs.diff`. The null hypothesis is that the net
+/// survival is the same in the $G$ groups. The test is that of Grafféo et al.
+/// (Biometrics 2016;72(3):760-769), the reference \[10\] of [`crate::relsurv`].
 ///
 /// Every row is weighted by the inverse of its expected survival since the
-/// origin, `w_i(t) = 1 / S*_i(t)`, as in the Pohar Perme estimator. On a grid
-/// of points `t_j`, with `Y_g^w(t_j)` the weighted number at risk in group `g`
-/// at `t_j`, `dN_g^w` the weighted deaths at `t_j`, `dE_g^w` the weighted
-/// expected deaths over `(t_{j-1}, t_j]`, `sum_i w_i(t_j) (H*_i(t_j) -
-/// H*_i(t_{j-1}))` over those at risk, and `p_g = Y_g^w / Y^w`,
+/// origin, $w_i(t) = 1 / S_i^{\ast}(t)$, as in the Pohar Perme estimator. On a grid
+/// of points $t_j$, with $Y_g^w(t_j)$ the weighted number at risk in group $g$
+/// at $t_j$, $dN_g^w$ the weighted deaths at $t_j$, $dE_g^w$ the weighted
+/// expected deaths over $(t_{j-1}, t_j]$, that is $\sum_i w_i(t_j) (H_i^{\ast}(t_j) -
+/// H_i^{\ast}(t_{j-1}))$ over those at risk, and $p_g = Y_g^w / Y^w$,
 ///
-/// ```text
-/// z_g     = sum_s sum_j [ (dN_g^w - dE_g^w) - p_g (dN^w - dE^w) ]
-/// V_gh    = sum_s sum_j sum_k (delta_gk - p_g) (delta_hk - p_h) dN_k^{w^2}
-/// ```
+/// $$
+/// \begin{aligned}
+/// z_g &= \sum_s \sum_j \bigl[ (dN_g^w - dE_g^w) - p_g (dN^w - dE^w) \bigr] \cr
+/// V_{gh} &= \sum_s \sum_j \sum_k (\delta_{gk} - p_g)(\delta_{hk} - p_h) \thinspace dN_k^{w^2}
+/// \end{aligned}
+/// $$
 ///
-/// with `dN_k^{w^2}` the deaths of group `k` weighted by `w^2`, over the points
-/// where someone is at risk. The statistic is `z' V^-1 z` over the first
-/// `G - 1` groups, chi-square on `G - 1` degrees of freedom. The integrals of
-/// the expected deaths and of `p` are sums on the grid with the weights at
+/// with $s$ over the strata, $dN_k^{w^2}$ the deaths of group $k$ weighted by $w^2$, over the points
+/// where someone is at risk. The statistic is $z^\top V^{-1} z$ over the first
+/// $G - 1$ groups, chi-square on $G - 1$ degrees of freedom. The integrals of
+/// the expected deaths and of $p$ are sums on the grid with the weights at
 /// the right end of each step, the rule of `rs.diff`, so they approximate the
 /// integrals of the paper with an error of the order of the square of the
 /// expected hazard over a step. The grid is every distinct exit time of the
 /// data, every entry time, and, when `step` is given, its multiples up to the
 /// last exit: `rs.diff`'s default `precision = 1` is `grid_step = 1` with the time
-/// in days. A row is at risk at `t_j` when it entered before `t_j` and exits
+/// in days. A row is at risk at $t_j$ when it entered before $t_j$ and exits
 /// at or after it.
 ///
 /// # Scale
@@ -44,7 +48,7 @@ use super::*;
 /// than two levels with rows, a status with more than one event code,
 /// weights other than 0 and 1, a grid step that is not positive and finite, an
 /// entry before time 0, follow-up beyond what `expected` covers, more than
-/// 3e8 pairs of a person and a point, and a covariance that is not positive
+/// $3 \times 10^8$ pairs of a person and a point, and a covariance that is not positive
 /// definite, as when a group has no deaths.
 pub fn net_survival_test(
     data: &SurvData<'_>,
