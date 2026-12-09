@@ -237,7 +237,7 @@ impl Constraint {
 pub enum Caliper {
     /// In standard deviations of the distance, as `matchit()` reads a
     /// caliper by default (`std.caliper = TRUE`). The standard deviation is
-    /// that of the scores of every unit, with n - 1.
+    /// that of the scores of every unit, with divisor $n - 1$.
     Sd(f64),
     /// In the units of the distance (`std.caliper = FALSE`).
     Units(f64),
