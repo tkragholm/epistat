@@ -77,6 +77,10 @@ pub enum Error {
     /// to tabulate.
     #[error("the exact distribution is too large to tabulate")]
     TooLarge,
+    /// The design of a model's terms could not be built; the code is the
+    /// design's.
+    #[error(transparent)]
+    Design(#[from] epistat_linalg::Error),
     /// `unsupported.option`: the method does not support this option or
     /// form of input.
     #[error("not supported: {what}")]
@@ -91,6 +95,7 @@ impl Classify for Error {
         match self {
             Self::Input(e) => e.code(),
             Self::Refused(refusal) => refusal.code(),
+            Self::Design(error) => error.code(),
             Self::Invalid { .. } => Concept::Domain,
             Self::TooLarge | Self::Unsupported { .. } => Concept::UnsupportedOption,
             Self::Undefined { .. }
@@ -103,11 +108,13 @@ impl Classify for Error {
         }
     }
 
-    /// The crate whose search refused its result for [`Error::Refused`], and
-    /// `"epistat-epi"` for every other variant: the input was checked here.
+    /// The crate whose search refused its result for [`Error::Refused`],
+    /// `"epistat-linalg"` for [`Error::Design`], and `"epistat-epi"` for
+    /// every other variant: the input was checked here.
     fn origin(&self) -> &'static str {
         match self {
             Self::Refused(refusal) => refusal.origin(),
+            Self::Design(error) => error.origin(),
             _ => "epistat-epi",
         }
     }

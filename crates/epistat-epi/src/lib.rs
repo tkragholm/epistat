@@ -162,7 +162,7 @@ pub mod prelude {
         ProbResult, SeSp, Selection,
     };
     pub use crate::decomposition::Decomposition;
-    pub use crate::exact_logistic::{ExactData, ExactFit, ExactLogistic};
+    pub use crate::exact_logistic::{ExactFit, ExactLogistic};
     pub use crate::fisher::{Fisher, FisherTest};
     pub use crate::evalue::{EValues, EffectMeasure, Outcome};
     pub use crate::mantel_haenszel::{BreslowDay, Continuity};

@@ -5,3 +5,5 @@
 //! [`BalanceTable::apply`](crate::balance::BalanceTable::apply).
 
 pub mod balance;
+
+pub use crate::exact_logistic::data::ExactData;

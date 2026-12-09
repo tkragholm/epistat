@@ -134,18 +134,25 @@
 //! 6. Hirji KF. Exact Analysis of Discrete Data. Boca Raton: Chapman and
 //!    Hall/CRC; 2006.
 
+pub(crate) mod data;
 mod extended;
 mod network;
 
 use core::fmt;
 use std::collections::BTreeMap;
 
-use epistat_core::{Estimate, InputError, Interval, Level, NullDistribution, Scale, Table, Test};
+use epistat_core::{
+    Acceptances, CodeOrder, Coefficients, Col, Column, Covariance, Diagnostics, EffectScale, Estimate,
+    Estimator, FitError, Fitted, Glance, InputError, Interval, Level, Missing, NullDistribution,
+    Role, Scale, Table, Term as CoefficientTerm, Test, TextCol, Tidy, VarianceKind, check,
+};
+use epistat_linalg::design::{Design, Intercept, Terms};
 use epistat_linalg::eigen::pinv;
 use epistat_stats::dist::tilted::Tilted;
 
 use crate::Error;
 use crate::conditional::{Conditional, NoRoot};
+use crate::engine::ExactData;
 
 use network::{Group, Joint, Limits};
 
@@ -161,154 +168,44 @@ const RANK_TOLERANCE: f64 = 1e-10;
 /// every sum of their products is an exact integer.
 const MAX_VALUE: f64 = 2_147_483_648.0;
 
-/// The data of an exact logistic regression: events, trials, the terms of
-/// interest, nuisance covariates and strata, one row each.
-///
-/// ```
-/// use epistat_epi::exact_logistic::ExactData;
-///
-/// let events = [0.0, 1.0, 1.0, 0.0, 1.0];
-/// let dose = [0.0, 1.0, 2.0, 0.0, 2.0];
-/// let sex = [0.0, 0.0, 1.0, 1.0, 0.0];
-/// let data = ExactData::new(&events)
-///     .term("dose", &dose)
-///     .nuisance("sex", &sex);
-/// assert_eq!(data.terms().count(), 1);
-/// ```
-#[derive(Clone, Debug)]
-pub struct ExactData<'a> {
-    events: &'a [f64],
-    trials: Option<&'a [f64]>,
-    terms: Vec<(&'a str, &'a [f64])>,
-    nuisance: Vec<(&'a str, &'a [f64])>,
-    strata: Option<&'a [u32]>,
-}
-
-impl<'a> ExactData<'a> {
-    /// The data of the columns of `table`, borrowed: the `f64` column
-    /// `events`, the `f64` columns `terms` of interest and the `f64` columns
-    /// `nuisance` covariates. Trials and strata are set with
-    /// [`trials_from`](Self::trials_from) and
-    /// [`strata_from`](Self::strata_from).
-    ///
-    /// # Errors
-    ///
-    /// [`Error::Input`] for a column that is missing, not `f64` or null.
-    pub fn from_table(
-        table: &'a Table<'_>,
-        events: &str,
-        terms: &[&'a str],
-        nuisance: &[&'a str],
-    ) -> Result<Self, Error> {
-        let mut data = Self::new(crate::tables::numbers(table, "events", events)?);
-        for &name in terms {
-            data = data.term(name, crate::tables::numbers(table, "term", name)?);
-        }
-        for &name in nuisance {
-            data = data.nuisance(name, crate::tables::numbers(table, "nuisance", name)?);
-        }
-        Ok(data)
-    }
-
-    /// The trials of each row from the `f64` column `name` of `table`.
-    ///
-    /// # Errors
-    ///
-    /// [`Error::Input`] for a column that is missing, not `f64` or null.
-    pub fn trials_from(self, table: &'a Table<'_>, name: &str) -> Result<Self, Error> {
-        Ok(self.trials(crate::tables::numbers(table, "trials", name)?))
-    }
-
-    /// The stratum of each row from the `u32` column `name` of `table`.
-    ///
-    /// # Errors
-    ///
-    /// [`Error::Input`] for a column that is missing, not `u32` or null.
-    pub fn strata_from(self, table: &'a Table<'_>, name: &str) -> Result<Self, Error> {
-        let column = table.u32(name)?;
-        if let Some(row) = column.first_null() {
-            return Err(InputError::Missing {
-                role: "strata",
-                name: name.to_owned(),
-                row,
-            }
-            .into());
-        }
-        Ok(self.strata(column.values()))
-    }
-
-    /// The events of each row: 0 or 1 for a binary outcome, or a count up
-    /// to the row's [trials](Self::trials).
-    #[must_use]
-    pub const fn new(events: &'a [f64]) -> Self {
-        Self {
-            events,
-            trials: None,
-            terms: Vec::new(),
-            nuisance: Vec::new(),
-            strata: None,
-        }
-    }
-
-    /// The trials of each row, 1 when not given, for rows that hold the
-    /// events among several units with the same covariates.
-    #[must_use]
-    pub const fn trials(mut self, trials: &'a [f64]) -> Self {
-        self.trials = Some(trials);
-        self
-    }
-
-    /// A term of interest, whole numbers.
-    #[must_use]
-    pub fn term(mut self, name: &'a str, values: &'a [f64]) -> Self {
-        self.terms.push((name, values));
-        self
-    }
-
-    /// A nuisance covariate, whole numbers, conditioned on by its sufficient
-    /// statistic.
-    #[must_use]
-    pub fn nuisance(mut self, name: &'a str, values: &'a [f64]) -> Self {
-        self.nuisance.push((name, values));
-        self
-    }
-
-    /// The stratum of each row, such as a matched set, each with its own
-    /// intercept; one stratum for all rows when not given.
-    #[must_use]
-    pub const fn strata(mut self, strata: &'a [u32]) -> Self {
-        self.strata = Some(strata);
-        self
-    }
-
-    /// The names of the terms of interest, in order.
-    pub fn terms(&self) -> impl ExactSizeIterator<Item = &'a str> + '_ {
-        self.terms.iter().map(|(name, _)| *name)
-    }
-}
-
 epistat_core::spec! {
     /// Exact conditional logistic regression, Stata's `exlogistic`.
     ///
+    /// [`fit`](Estimator::fit) reads the events of each row from `outcome`,
+    /// its trials from `trials` (1 when not set), the terms of interest from
+    /// `terms`, the covariates conditioned on from `nuisance_terms` and the
+    /// stratum of each row from `strata`. The terms are coded as a model
+    /// without an intercept codes them, since the stratum intercepts are
+    /// conditioned on: a factor has a column for each level but the first,
+    /// and a constant column is refused. Every column must hold whole
+    /// numbers. [`fit_data`](Self::fit_data) takes the columns as
+    /// [`ExactData`](crate::engine::ExactData).
+    ///
     /// ```
-    /// use epistat_epi::exact_logistic::{ExactData, ExactLogistic};
+    /// use epistat_core::{Estimator, Table};
+    /// use epistat_epi::exact_logistic::ExactLogistic;
     ///
     /// // 3 of 44 exposed and 9 of 36 unexposed with the event, as two rows of
     /// // trials.
-    /// let events = [3.0, 9.0];
-    /// let trials = [44.0, 36.0];
-    /// let exposed = [1.0, 0.0];
-    /// let data = ExactData::new(&events).trials(&trials).term("exposed", &exposed);
-    /// let fit = ExactLogistic::new().fit(&data)?;
-    /// let term = &fit.terms[0];
+    /// let data = Table::builder()
+    ///     .col("events", &[3.0, 9.0])
+    ///     .col("trials", &[44.0, 36.0])
+    ///     .col("exposed", &[1.0, 0.0])
+    ///     .build()?;
+    /// let fit = ExactLogistic::new()
+    ///     .outcome("events")
+    ///     .trials("trials")
+    ///     .terms("exposed")
+    ///     .fit(&data)?;
+    /// let term = fit.term("exposed").expect("the term");
     /// // The conditional estimate of the odds ratio is Fisher's, 0.2237.
-    /// let estimate = term.estimate.expect("an interior statistic");
+    /// let estimate = term.estimate().expect("an interior statistic");
     /// assert!((estimate.estimate.exp() - 0.223_720_366).abs() < 1e-8);
     /// // The probability test is Fisher's exact test.
-    /// assert!((term.probability.p_value.unwrap() - 0.030_079_159_175_167).abs() < 1e-12);
-    /// # Ok::<(), epistat_epi::Error>(())
+    /// assert!((term.probability().p_value().unwrap() - 0.030_079_159_175_167).abs() < 1e-12);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
-    #[derive(Clone, Copy, Debug, PartialEq)]
+    #[derive(Clone, Debug, PartialEq)]
     pub struct ExactLogistic {
         optional {
             /// The level of the intervals. Default 95%.
@@ -320,6 +217,27 @@ epistat_core::spec! {
             /// about 20 seconds at the 10 ns a transition takes at most on a
             /// desktop.
             max_work / get_max_work: u64 = 2_000_000_000, r _;
+            /// What a null in a column the fit reads does: refused by
+            /// default, or with [`Missing::DropRows`] its row left out and
+            /// counted in the diagnostics.
+            missing / get_missing: Missing = Missing::Error, r _;
+        }
+        maybe {
+            /// The column of the events of each row: 0 or 1 for a binary
+            /// outcome, or a count up to the row's trials.
+            outcome / get_outcome: String as into, r "depvar";
+            /// The column of the trials of each row, for rows that hold the
+            /// events among several units with the same covariates; 1 for
+            /// every row when not set.
+            trials / get_trials: String as into, r "binomial";
+            /// The terms of interest.
+            terms / get_terms: Terms as into, r "indepvars";
+            /// The covariates conditioned on by their sufficient statistics.
+            nuisance_terms / get_nuisance_terms: Terms as into, r "condvars";
+            /// The column of the stratum of each row, such as a matched set,
+            /// each with its own intercept; one stratum for all rows when
+            /// not set.
+            strata / get_strata: String as into, r "group";
         }
     }
 }
@@ -344,41 +262,103 @@ pub enum EstimateKind {
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct ExactTerm {
+    name: String,
+    statistic: f64,
+    support: (f64, f64),
+    estimate: Option<Estimate>,
+    kind: Option<EstimateKind>,
+    conditional_mle: Option<f64>,
+    median_unbiased: Option<f64>,
+    p_less: Option<f64>,
+    p_greater: Option<f64>,
+    sufficient: Test,
+    probability: Test,
+    score: Test,
+    null: Vec<(f64, f64)>,
+}
+
+impl ExactTerm {
     /// The term's name.
-    pub name: String,
+    #[must_use]
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
     /// The observed sufficient statistic `t = Σ y z`.
-    pub statistic: f64,
+    #[must_use]
+    pub const fn statistic(&self) -> f64 {
+        self.statistic
+    }
+
     /// The smallest and the largest value of the statistic given the
     /// others.
-    pub support: (f64, f64),
+    #[must_use]
+    pub const fn support(&self) -> (f64, f64) {
+        self.support
+    }
+
     /// The coefficient on the log odds scale, with the exact interval and
     /// the p-value of the sufficient statistic test; `None` when the
     /// conditional distribution has one point, so that the data carry no
     /// information on the term.
-    pub estimate: Option<Estimate>,
+    #[must_use]
+    pub const fn estimate(&self) -> Option<Estimate> {
+        self.estimate
+    }
+
     /// Which estimate [`estimate`](Self::estimate) holds.
-    pub kind: Option<EstimateKind>,
+    #[must_use]
+    pub const fn kind(&self) -> Option<EstimateKind> {
+        self.kind
+    }
+
     /// The conditional maximum likelihood estimate, `None` when it is
     /// infinite or the distribution has one point.
-    pub conditional_mle: Option<f64>,
+    #[must_use]
+    pub const fn conditional_mle(&self) -> Option<f64> {
+        self.conditional_mle
+    }
+
     /// The median unbiased estimate, `None` when the distribution has one
     /// point.
-    pub median_unbiased: Option<f64>,
+    #[must_use]
+    pub const fn median_unbiased(&self) -> Option<f64> {
+        self.median_unbiased
+    }
+
     /// `P(T <= t)` at a coefficient of 0, the p-value against a negative
     /// coefficient.
-    pub p_less: Option<f64>,
+    #[must_use]
+    pub const fn p_less(&self) -> Option<f64> {
+        self.p_less
+    }
+
     /// `P(T >= t)` at a coefficient of 0, the p-value against a positive
     /// coefficient.
-    pub p_greater: Option<f64>,
+    #[must_use]
+    pub const fn p_greater(&self) -> Option<f64> {
+        self.p_greater
+    }
+
     /// The sufficient statistic test, `exlogistic`'s `2*Pr(Suff.)`, with the
     /// observed statistic.
-    pub sufficient: Test,
+    #[must_use]
+    pub const fn sufficient(&self) -> &Test {
+        &self.sufficient
+    }
+
     /// The conditional probability test, with the observed outcome's
     /// probability as its statistic.
-    pub probability: Test,
+    #[must_use]
+    pub const fn probability(&self) -> &Test {
+        &self.probability
+    }
+
     /// The conditional score test.
-    pub score: Test,
-    null: Vec<(f64, f64)>,
+    #[must_use]
+    pub const fn score(&self) -> &Test {
+        &self.score
+    }
 }
 
 impl ExactTerm {
@@ -394,31 +374,86 @@ impl ExactTerm {
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct JointTests {
-    /// The conditional score test, `exlogistic`'s model score.
-    pub score: Test,
-    /// The conditional probability test.
-    pub probability: Test,
+    score: Test,
+    probability: Test,
 }
 
-/// The result of [`ExactLogistic::fit`].
+impl JointTests {
+    /// The conditional score test, `exlogistic`'s model score.
+    #[must_use]
+    pub const fn score(&self) -> &Test {
+        &self.score
+    }
+
+    /// The conditional probability test.
+    #[must_use]
+    pub const fn probability(&self) -> &Test {
+        &self.probability
+    }
+}
+
+/// The result of an [`ExactLogistic`] fit.
+///
+/// Its coefficient table, from [`Tidy`], holds each term's estimate with
+/// its exact interval and the p-value of the sufficient statistic test, and
+/// no standard errors; the probability and score tests are on each
+/// [`ExactTerm`].
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct ExactFit {
+    terms: Vec<ExactTerm>,
+    joint: Option<JointTests>,
+    rows: usize,
+    level: Level,
+    support_points: usize,
+    largest_states: usize,
+    work: u64,
+    diagnostics: Diagnostics,
+}
+
+impl ExactFit {
     /// The terms of interest, in the order given.
-    pub terms: Vec<ExactTerm>,
+    #[must_use]
+    pub fn terms(&self) -> &[ExactTerm] {
+        &self.terms
+    }
+
     /// The joint tests of all terms, `None` when their joint distribution
     /// has one point.
-    pub joint: Option<JointTests>,
-    /// The rows.
-    pub rows: usize,
-    /// The level of the intervals.
-    pub level: Level,
+    #[must_use]
+    pub fn joint(&self) -> Option<&JointTests> {
+        self.joint.as_ref()
+    }
+
+    /// The term named `name`.
+    #[must_use]
+    pub fn term(&self, name: &str) -> Option<&ExactTerm> {
+        self.terms.iter().find(|term| term.name == name)
+    }
+
+    /// The rows the fit read.
+    #[must_use]
+    pub const fn rows(&self) -> usize {
+        self.rows
+    }
+
     /// The points of the joint conditional distribution of the terms.
-    pub support_points: usize,
+    #[must_use]
+    pub const fn support_points(&self) -> usize {
+        self.support_points
+    }
+
     /// The most states the enumeration held at once.
-    pub largest_states: usize,
+    #[must_use]
+    pub const fn largest_states(&self) -> usize {
+        self.largest_states
+    }
+
     /// The state transitions the enumeration took.
-    pub work: u64,
+    #[must_use]
+    pub const fn work(&self) -> u64 {
+        self.work
+    }
 }
 
 impl fmt::Display for ExactFit {
@@ -479,6 +514,115 @@ impl fmt::Display for ExactFit {
             write!(f, "(*) median unbiased estimate")?;
         }
         Ok(())
+    }
+}
+
+impl Fitted for ExactFit {
+    type Error = Error;
+
+    /// No convergence to report; the rows dropped for a null under
+    /// [`Missing::DropRows`].
+    fn diagnostics(&self) -> &Diagnostics {
+        &self.diagnostics
+    }
+
+    fn glance(&self) -> Glance {
+        Glance::new(self.rows + self.diagnostics.rows_dropped(), self.rows)
+    }
+
+    /// One row per term: `term`, `statistic` (the observed sufficient
+    /// statistic), `estimate`, `kind` (`cmle` or `median_unbiased`),
+    /// `conditional_mle`, `median_unbiased`, `lower`, `upper`,
+    /// `p_sufficient`, `p_probability`, `score`, `p_score`, `p_less` and
+    /// `p_greater`, null where undefined.
+    fn to_table(&self) -> Table<'static> {
+        let column = |f: &dyn Fn(&ExactTerm) -> Option<f64>| -> Col<'static, f64> {
+            let values: Vec<Option<f64>> = self.terms.iter().map(f).collect();
+            Col::from_options(&values)
+        };
+        let interval = |term: &ExactTerm| term.estimate.and_then(|e| e.interval);
+        Table::builder()
+            .col(
+                "term",
+                self.terms.iter().map(|t| t.name.clone()).collect::<Vec<String>>(),
+            )
+            .col("statistic", column(&|t| Some(t.statistic)))
+            .col("estimate", column(&|t| t.estimate.map(|e| e.estimate)))
+            .col(
+                "kind",
+                TextCol::from_options(
+                    &self
+                        .terms
+                        .iter()
+                        .map(|t| {
+                            t.kind.map(|kind| match kind {
+                                EstimateKind::ConditionalMaximumLikelihood => "cmle".to_owned(),
+                                EstimateKind::MedianUnbiased => "median_unbiased".to_owned(),
+                            })
+                        })
+                        .collect::<Vec<Option<String>>>(),
+                ),
+            )
+            .col("conditional_mle", column(&|t| t.conditional_mle))
+            .col("median_unbiased", column(&|t| t.median_unbiased))
+            .col("lower", column(&|t| interval(t).and_then(|i| i.lower).filter(|v| v.is_finite())))
+            .col("upper", column(&|t| interval(t).and_then(|i| i.upper).filter(|v| v.is_finite())))
+            .col("p_sufficient", column(&|t| t.sufficient.p_value()))
+            .col("p_probability", column(&|t| t.probability.p_value()))
+            .col("score", column(&|t| t.score.statistic()))
+            .col("p_score", column(&|t| t.score.p_value()))
+            .col("p_less", column(&|t| t.p_less))
+            .col("p_greater", column(&|t| t.p_greater))
+            .build()
+            .expect("the columns of the exact fit's table have one length and distinct names")
+    }
+}
+
+impl Tidy for ExactFit {
+    /// Each term's estimate on the log odds scale with its exact interval
+    /// and the p-value of the sufficient statistic test, as `exlogistic`
+    /// reports them; no standard errors.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Unsupported`] for a level other than the fit's, whose exact
+    /// intervals need a refit with that level, and for a variance other than
+    /// [`VarianceKind::ModelBased`], since the intervals are exact and not
+    /// formed from a covariance.
+    fn coefficients(&self, level: Level, variance: VarianceKind) -> Result<Coefficients, Error> {
+        if !level.same_coverage(self.level) {
+            return Err(Error::Unsupported {
+                what: "exact intervals at another level than the fit's; refit with that level",
+            });
+        }
+        if variance != VarianceKind::ModelBased {
+            return Err(Error::Unsupported {
+                what: "a covariance for exact conditional estimates",
+            });
+        }
+        let p = self.terms.len();
+        let terms = self
+            .terms
+            .iter()
+            .map(|t| CoefficientTerm::new(t.name.clone(), t.estimate, None))
+            .collect();
+        Ok(Coefficients::new(
+            terms,
+            Covariance::new(p, vec![None; p * p])?,
+            self.level,
+            variance,
+            EffectScale::LogOddsRatio,
+        )?)
+    }
+
+    /// [`VarianceKind::ModelBased`], the only one: the exact intervals use
+    /// no covariance.
+    fn default_variance(&self) -> VarianceKind {
+        VarianceKind::ModelBased
+    }
+
+    fn level(&self) -> Level {
+        self.level
     }
 }
 
@@ -808,7 +952,7 @@ impl ExactLogistic {
     ///
     /// # Errors
     ///
-    /// [`Error::Input`] for columns of different lengths or no rows, no
+    /// Inside [`FitError::Failed`]: [`Error::Input`] for columns of different lengths or no rows, no
     /// term, a repeated name, events or trials that are not whole numbers
     /// from 0 to `2^31`, covariates that are not whole numbers of magnitude
     /// at most `2^31`, or no row with a trial; [`Error::Invalid`] for a row
@@ -820,7 +964,11 @@ impl ExactLogistic {
     ///
     /// Only on a broken internal invariant: the observed responses are
     /// always among those the enumeration counts.
-    pub fn fit(&self, data: &ExactData<'_>) -> Result<ExactFit, Error> {
+    pub fn fit_data(&self, data: &ExactData<'_>) -> Result<ExactFit, FitError<ExactFit, Error>> {
+        Ok(self.enumerate(data)?)
+    }
+
+    fn enumerate(&self, data: &ExactData<'_>) -> Result<ExactFit, Error> {
         if self.max_states == 0 || self.max_work == 0 {
             return Err(crate::error::invalid("limits", "must be above 0"));
         }
@@ -863,6 +1011,140 @@ impl ExactLogistic {
             support_points: joint.ln_weights.len(),
             largest_states: joint.largest,
             work: joint.work,
+            diagnostics: Diagnostics::new(Acceptances::none()),
         })
+    }
+
+    /// The fit of the table's columns, each row counted `counts[row]` times
+    /// when counts are given: the events and trials of a row are multiplied
+    /// by its count, which is the same as repeating the row, and a row
+    /// counted 0 times is left out.
+    fn fit_counted(&self, data: &Table<'_>, counts: Option<&[u32]>) -> Result<ExactFit, Error> {
+        let outcome = self
+            .outcome
+            .as_deref()
+            .ok_or(InputError::RoleNotSet { role: "outcome" })?;
+        let terms = self
+            .terms
+            .as_ref()
+            .ok_or(InputError::RoleNotSet { role: "terms" })?;
+        if let Some(counts) = counts {
+            check::same_length("counts", data.n_rows(), counts.len())?;
+        }
+        let mut read: Vec<&str> = vec![outcome];
+        read.extend(self.trials.as_deref());
+        read.extend(self.strata.as_deref());
+        read.extend(terms.columns());
+        if let Some(nuisance) = &self.nuisance_terms {
+            read.extend(nuisance.columns());
+        }
+        let complete = match self.missing {
+            Missing::DropRows => data.complete_rows(&read)?,
+            Missing::Error => (0..data.n_rows()).collect(),
+        };
+        let dropped = data.n_rows() - complete.len();
+        let kept: Vec<usize> = match counts {
+            Some(counts) => complete.into_iter().filter(|&row| counts[row] > 0).collect(),
+            None => complete,
+        };
+        let selected;
+        let table = if kept.len() == data.n_rows() {
+            data
+        } else {
+            selected = data.select(&kept)?;
+            &selected
+        };
+        let multiplier = |row: usize| counts.map_or(1.0, |counts| f64::from(counts[kept[row]]));
+
+        let events: Vec<f64> = numbers(table, "outcome", outcome)?
+            .values()
+            .iter()
+            .enumerate()
+            .map(|(row, &value)| value * multiplier(row))
+            .collect();
+        let trials: Option<Vec<f64>> = match (self.trials.as_deref(), counts) {
+            (Some(name), _) => Some(
+                numbers(table, "trials", name)?
+                    .values()
+                    .iter()
+                    .enumerate()
+                    .map(|(row, &value)| value * multiplier(row))
+                    .collect(),
+            ),
+            (None, Some(_)) => Some((0..table.n_rows()).map(multiplier).collect()),
+            (None, None) => None,
+        };
+        let strata = self
+            .strata
+            .as_deref()
+            .map(|name| Role::new("strata", name).code(table, CodeOrder::Natural))
+            .transpose()?;
+        let design = Design::build(terms, table, Intercept::Absorbed)?;
+        let nuisance = self
+            .nuisance_terms
+            .as_ref()
+            .map(|nuisance| Design::build(nuisance, table, Intercept::Absorbed))
+            .transpose()?;
+
+        let mut view = ExactData::new(&events);
+        if let Some(trials) = &trials {
+            view = view.trials(trials);
+        }
+        if let Some(strata) = &strata {
+            view = view.strata(strata.codes().values());
+        }
+        let term_names = design.names().to_vec();
+        let (term_columns, _) = design.into_parts();
+        for (j, name) in term_names.iter().enumerate() {
+            view = view.term(name, term_columns.col_as_slice(j));
+        }
+        let nuisance_names = nuisance.as_ref().map(|n| n.names().to_vec()).unwrap_or_default();
+        let nuisance_columns = nuisance.map(|n| n.into_parts().0);
+        if let Some(columns) = &nuisance_columns {
+            for (j, name) in nuisance_names.iter().enumerate() {
+                view = view.nuisance(name, columns.col_as_slice(j));
+            }
+        }
+        let mut fit = self.enumerate(&view)?;
+        fit.rows = table.n_rows();
+        fit.diagnostics = Diagnostics::new(Acceptances::none().with_missing(self.missing)).with_rows_dropped(dropped);
+        Ok(fit)
+    }
+}
+
+/// The column `name` as numbers: a bool column as 0 and 1, any other as
+/// the numeric role reads it.
+fn numbers<'a>(table: &Table<'a>, role: &'static str, name: &str) -> Result<Col<'a, f64>, Error> {
+    let reader = Role::new(role, name);
+    Ok(match table.get(name) {
+        Some(Column::Bool(_)) => reader.binary_f64(table)?,
+        _ => reader.numeric(table)?,
+    })
+}
+
+impl Estimator for ExactLogistic {
+    type Fit = ExactFit;
+    type Error = Error;
+
+    /// The exact conditional inference on the terms of `data`; see the
+    /// [type](ExactLogistic).
+    ///
+    /// # Errors
+    ///
+    /// Inside [`FitError::Failed`]: [`InputError::RoleNotSet`] without an
+    /// `outcome` or `terms`; the errors of the role readers and of the
+    /// design for a missing column, a column of another kind, a constant
+    /// term or a null under [`Missing::Error`]; and those of
+    /// [`fit_data`](ExactLogistic::fit_data).
+    fn fit(&self, data: &Table<'_>) -> Result<ExactFit, FitError<ExactFit, Error>> {
+        Ok(self.fit_counted(data, None)?)
+    }
+
+    fn fit_resampled(
+        &self,
+        data: &Table<'_>,
+        counts: &[u32],
+    ) -> Result<ExactFit, FitError<ExactFit, Error>> {
+        Ok(self.fit_counted(data, Some(counts))?)
     }
 }
