@@ -3,33 +3,34 @@
 //!
 //! # Algorithm
 //!
-//! Two populations have the same strata. In stratum `i`, population A has the
-//! share `a_i` of its weight and the rate `r_i`, and population B has the share
-//! `b_i` and the rate `q_i`. The shares of each population sum to 1. The gap in
+//! Two populations have the same strata. In stratum $i$, population A has the
+//! share $a_i$ of its weight and the rate $r_i$, and population B has the share
+//! $b_i$ and the rate $q_i$. The shares of each population sum to 1. The gap in
 //! the overall rate is
 //!
-//! ```text
-//! gap = sum(a_i r_i) - sum(b_i q_i).
-//! ```
+//! $$
+//! \text{gap} = \sum_i a_i r_i - \sum_i b_i q_i.
+//! $$
 //!
 //! [`kitagawa`] takes B as the reference. The composition part is the
 //! change in shares at the reference rates, and the rate part is the change in
 //! rates at A's shares:
 //!
-//! ```text
-//! composition = sum((a_i - b_i) q_i),
-//! rate        = sum(a_i (r_i - q_i)).
-//! ```
+//! $$
+//! \text{composition} = \sum_i (a_i - b_i) q_i, \qquad
+//! \text{rate} = \sum_i a_i (r_i - q_i).
+//! $$
 //!
-//! The two add to the gap exactly, since `sum((a_i - b_i) q_i) + sum(a_i (r_i -
-//! q_i)) = sum(a_i r_i) - sum(b_i q_i)`. This is the decomposition of Kitagawa
-//! \[1\] with the rates of B as the standard. [`kitagawa_symmetric`] weights
-//! both parts at the average of the two populations,
+//! The two add to the gap exactly, since
+//! $\sum_i (a_i - b_i) q_i + \sum_i a_i (r_i - q_i) = \sum_i a_i r_i - \sum_i b_i q_i$.
+//! This is the decomposition of Kitagawa \[1\] with the rates of B as the
+//! standard. [`kitagawa_symmetric`] weights both parts at the average of the
+//! two populations,
 //!
-//! ```text
-//! composition = sum((a_i - b_i) (r_i + q_i) / 2),
-//! rate        = sum((r_i - q_i) (a_i + b_i) / 2),
-//! ```
+//! $$
+//! \text{composition} = \sum_i (a_i - b_i) \frac{r_i + q_i}{2}, \qquad
+//! \text{rate} = \sum_i (r_i - q_i) \frac{a_i + b_i}{2},
+//! $$
 //!
 //! which also add to the gap and do not depend on which population is the
 //! reference \[1\], \[2\]. The choice between them changes the split, not the gap.
@@ -86,23 +87,36 @@
 //! # Variances
 //!
 //! With the shares fixed, both parts are linear in the rates, so for
-//! independent rates with variances `v_i` (A) and `u_i` (B) their variances
-//! and covariance are exact sums, which [`kitagawa_variance`] forms:
+//! independent rates with variances $v_i$ (A) and $u_i$ (B) their variances
+//! and covariance are exact sums, which [`kitagawa_variance`] forms. The gap
+//! has the variance $\sum_i a_i^2 v_i + \sum_i b_i^2 u_i$; with the reference's
+//! rates as the standard
 //!
-//! ```text
-//! gap                     sum a^2 v + sum b^2 u
-//! reference  composition  sum (a - b)^2 u,     rate  sum a^2 (v + u),
-//!            covariance   -sum (a - b) a u
-//! symmetric  composition  sum ((a - b)/2)^2 (v + u),   rate  sum ((a + b)/2)^2 (v + u),
-//!            covariance   sum ((a - b)/2) ((a + b)/2) (v - u)
-//! ```
+//! $$
+//! \begin{aligned}
+//! \operatorname{Var}(\text{composition}) &= \sum_i (a_i - b_i)^2 u_i, &
+//! \operatorname{Var}(\text{rate}) &= \sum_i a_i^2 (v_i + u_i), \cr
+//! \operatorname{Cov}(\text{composition}, \text{rate}) &= -\sum_i (a_i - b_i) a_i u_i,
+//! \end{aligned}
+//! $$
+//!
+//! and in the symmetric split
+//!
+//! $$
+//! \begin{aligned}
+//! \operatorname{Var}(\text{composition}) &= \sum_i \Bigl(\frac{a_i - b_i}{2}\Bigr)^2 (v_i + u_i), &
+//! \operatorname{Var}(\text{rate}) &= \sum_i \Bigl(\frac{a_i + b_i}{2}\Bigr)^2 (v_i + u_i), \cr
+//! \operatorname{Cov}(\text{composition}, \text{rate}) &= \sum_i \frac{a_i - b_i}{2} \cdot \frac{a_i + b_i}{2} (v_i - u_i).
+//! \end{aligned}
+//! $$
 //!
 //! The variance of the composition part plus that of the rate part plus twice
 //! their covariance is the variance of the gap. [`kitagawa_poisson`] takes
 //! events and person-time by stratum: the shares are those of the person-time,
-//! which is taken as fixed, and the counts are Poisson, so `v_i = d_i / y_i^2`
-//! times the square of `per`, estimated from the counts. The intervals
-//! are normal, `estimate -/+ z se` with `z` the normal quantile at the
+//! which is taken as fixed, and the counts are Poisson, so $v_i = d_i / y_i^2$
+//! times the square of the multiplier of `per`, estimated from the counts.
+//! The intervals are normal, $\text{estimate} \mp z\thinspace\mathrm{se}$ with
+//! $z$ the normal quantile at the
 //! level's [`Level::upper_probability`]. Rates whose variance has another source,
 //! such as a bootstrap or a binomial risk, go to [`kitagawa_variance`]
 //! directly. Shares estimated from a sample add a term of their own, which
@@ -345,7 +359,7 @@ fn sum_products(left: &[f64], right: &[f64]) -> Option<f64> {
     Some(exact(terms))
 }
 
-/// The shares `w_i / sum(w)` of non-negative weights, the total taken as a
+/// The shares $w_i / \sum_j w_j$ of non-negative weights, the total taken as a
 /// correctly rounded sum.
 ///
 /// # Errors
@@ -371,8 +385,9 @@ fn share_values(weights: &[f64]) -> Option<Vec<f64>> {
 }
 
 /// The decomposition of the gap between A and the reference B, with B's rates
-/// as the standard: `composition = sum((a - b) q)` and `rate = sum(a (r -
-/// q))`. The gap is `sum(a r) - sum(b q)`.
+/// as the standard: $\text{composition} = \sum_i (a_i - b_i) q_i$ and
+/// $\text{rate} = \sum_i a_i (r_i - q_i)$. The gap is
+/// $\sum_i a_i r_i - \sum_i b_i q_i$.
 ///
 /// ```
 /// use epistat_epi::decomposition::{Populations, kitagawa};
@@ -447,8 +462,9 @@ pub fn kitagawa_parts(populations: Populations<'_>) -> Result<DecompositionParts
 }
 
 /// The decomposition with both parts weighted at the average of A and B:
-/// `composition = sum((a - b) (r + q) / 2)` and `rate = sum((r - q) (a + b) /
-/// 2)`. The gap is `sum(a r) - sum(b q)`.
+/// $\text{composition} = \sum_i (a_i - b_i) (r_i + q_i) / 2$ and
+/// $\text{rate} = \sum_i (r_i - q_i) (a_i + b_i) / 2$. The gap is
+/// $\sum_i a_i r_i - \sum_i b_i q_i$.
 ///
 /// # Errors
 ///
@@ -502,7 +518,7 @@ pub struct LevelSplit {
     pub composition: f64,
     /// The part from the difference in rates, over the shared strata.
     pub rate: f64,
-    /// `gap - composition - rate`: what the strata held by one population
+    /// $\text{gap} - \text{composition} - \text{rate}$: what the strata held by one population
     /// contribute.
     pub unmatched: f64,
 }
@@ -526,15 +542,17 @@ impl LevelDecomposition {
         self.gap
     }
 
-    /// The split with B's rates as the standard: `composition = sum((a - b)
-    /// q)` and `rate = sum(a (r - q))` over the shared strata.
+    /// The split with B's rates as the standard:
+    /// $\text{composition} = \sum_i (a_i - b_i) q_i$ and
+    /// $\text{rate} = \sum_i a_i (r_i - q_i)$ over the shared strata.
     #[must_use]
     pub const fn at_reference_rates(&self) -> &LevelSplit {
         &self.at_reference_rates
     }
 
-    /// The split with A's rates as the standard: `composition = sum((a - b)
-    /// r)` and `rate = sum(b (r - q))` over the shared strata.
+    /// The split with A's rates as the standard:
+    /// $\text{composition} = \sum_i (a_i - b_i) r_i$ and
+    /// $\text{rate} = \sum_i b_i (r_i - q_i)$ over the shared strata.
     #[must_use]
     pub const fn at_own_rates(&self) -> &LevelSplit {
         &self.at_own_rates
@@ -558,7 +576,7 @@ impl LevelDecomposition {
 ///
 /// The strata are those of [`LevelRates`]. The
 /// shares are each population's weights over its own total, so the gap is
-/// `sum(a r) - sum(b q)` over all strata. The composition and rate parts are
+/// $\sum_i a_i r_i - \sum_i b_i q_i$ over all strata. The composition and rate parts are
 /// formed over the strata both hold, at B's rates and at A's, and the strata
 /// held by one population, which have no comparison within the stratum, are
 /// what remains of the gap. Every sum is correctly rounded, as in
@@ -697,9 +715,10 @@ fn totals_split(totals: LevelTotals<'_>) -> Option<LevelDecomposition> {
     )
 }
 
-/// The composition part of a split as a share of the gap, `composition /
-/// gap`, or `None` when the gap is 0 or `|gap| <= cancellation * (|composition|
-/// + |rate|)`.
+/// The composition part of a split as a share of the gap,
+/// $\text{composition} / \text{gap}$, or `None` when the gap is 0 or
+/// $\lvert \text{gap} \rvert \le c \thinspace (\lvert \text{composition} \rvert + \lvert \text{rate} \rvert)$,
+/// with $c$ = `cancellation`.
 ///
 /// Where the two parts largely cancel, the gap is a small remainder of two
 /// larger numbers and the share swings with it. `cancellation` is how small
@@ -843,17 +862,22 @@ fn weighted_variances(coefficients: &[f64], variances: &[f64]) -> Option<f64> {
 /// The variances of the gap and of the parts of a decomposition with fixed
 /// shares and independent rates whose variances are `variances` (A) and
 /// `reference_variances` (B). The parts are linear in the rates, so with
-/// `v_i` and `u_i` the variances of `r_i` and `q_i`,
+/// $v_i$ and $u_i$ the variances of $r_i$ and $q_i$, the gap has the variance
+/// $\sum_i a_i^2 v_i + \sum_i b_i^2 u_i$ and the parts those of the
+/// [module](self): under [`Split::Reference`]
 ///
-/// ```text
-/// gap                       sum a^2 v + sum b^2 u
-/// Reference   composition   sum (a - b)^2 u
-///             rate          sum a^2 (v + u)
-///             covariance    -sum (a - b) a u
-/// Symmetric   composition   sum ((a - b) / 2)^2 (v + u)
-///             rate          sum ((a + b) / 2)^2 (v + u)
-///             covariance    sum ((a - b) / 2) ((a + b) / 2) (v - u)
-/// ```
+/// $$
+/// \sum_i (a_i - b_i)^2 u_i, \qquad \sum_i a_i^2 (v_i + u_i), \qquad -\sum_i (a_i - b_i) a_i u_i,
+/// $$
+///
+/// for the composition, the rate and their covariance, and under
+/// [`Split::Symmetric`]
+///
+/// $$
+/// \sum_i \Bigl(\frac{a_i - b_i}{2}\Bigr)^2 (v_i + u_i), \qquad
+/// \sum_i \Bigl(\frac{a_i + b_i}{2}\Bigr)^2 (v_i + u_i), \qquad
+/// \sum_i \frac{a_i - b_i}{2} \cdot \frac{a_i + b_i}{2} (v_i - u_i).
+/// $$
 ///
 /// A term with a coefficient of exactly 0 is left out, as in [`kitagawa`],
 /// and the sums are correctly rounded.
@@ -947,7 +971,7 @@ fn part_variances(
 /// standard errors. See [`kitagawa_poisson`].
 ///
 /// Each part is an [`Estimate`] with its standard error, the normal interval
-/// `estimate -/+ z se` and the two-sided normal p-value that the part is 0,
+/// $\text{estimate} \mp z\thinspace\mathrm{se}$ and the two-sided normal p-value that the part is 0,
 /// as [`epistat_stats::wald`] forms them.
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -989,11 +1013,11 @@ impl PoissonDecomposition {
 /// and normal intervals at `level`.
 ///
 /// The shares are each population's shares of its person-time, from
-/// [`shares`], and the rates `m d / y` with `m` the multiplier of `per` for
+/// [`shares`], and the rates $m d / y$ with $m$ the multiplier of `per` for
 /// the person-time's `unit`, so the gap is the difference of the crude rates
 /// expressed `per` person-time. The estimates are those of [`kitagawa`] or
 /// [`kitagawa_symmetric`], bit for bit. The person-time is taken as fixed and
-/// the counts as Poisson, so a rate has the variance `m^2 d / y^2` and the
+/// the counts as Poisson, so a rate has the variance $m^2 d / y^2$ and the
 /// variances are those of [`kitagawa_variance`]; they are exact for the
 /// linear parts and estimated from the counts, so a stratum without events
 /// adds nothing to them.
