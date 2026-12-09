@@ -64,60 +64,14 @@
 //!
 //! # Options
 //!
-//! Options are plain structs with public fields and a `Default`, written as
-//! a literal that ends in `..Default::default()`. Each options struct in
-//! epistat also has a hidden field of the hidden type `Extensible`:
-//!
-//! ```
-//! use epistat_core::Extensible;
-//!
-//! #[derive(Clone, Debug, PartialEq)]
-//! pub struct FitOptions {
-//!     /// The most iterations before the fit gives up.
-//!     pub max_iterations: usize,
-//!     /// The change in deviance taken as convergence.
-//!     pub tolerance: f64,
-//!     #[doc(hidden)]
-//!     pub _extensible: Extensible,
-//! }
-//!
-//! impl Default for FitOptions {
-//!     fn default() -> Self {
-//!         Self {
-//!             max_iterations: 25,
-//!             tolerance: 1e-8,
-//!             _extensible: Extensible::NEW,
-//!         }
-//!     }
-//! }
-//!
-//! let options = FitOptions { max_iterations: 50, ..Default::default() };
-//! assert_eq!(options.tolerance, 1e-8);
-//! ```
-//!
-//! A literal that names only the documented fields does not compile, so no
-//! caller depends on the struct having exactly those fields. A new option is
-//! then a minor release, and cargo-semver-checks, which ignores hidden
-//! fields, agrees:
-//!
-//! ```compile_fail,E0063
-//! # use epistat_core::Extensible;
-//! # #[derive(Default)]
-//! # pub struct FitOptions {
-//! #     pub max_iterations: usize,
-//! #     pub tolerance: f64,
-//! #     #[doc(hidden)]
-//! #     pub _extensible: Extensible,
-//! # }
-//! let options = FitOptions { max_iterations: 50, tolerance: 1e-8 };
-//! ```
-//!
-//! A crate adopting it adds the field to every options struct, the structs
-//! whose names end in `Options`, `Spec`, `Settings`, `Config` or `Control`.
-//! A derived `Default` fills it. A `Default` or a `const` written out by hand
-//! sets it to `Extensible::NEW`, which only code inside epistat names. Where
-//! the struct is serialised, the field is marked `#[cfg_attr(feature =
-//! "serde", serde(skip))]`.
+//! Each method has one specification type, named after it. Its fields are
+//! private: `new` takes the choices that have no default, such as an
+//! estimand, and a consuming setter named after each field sets the rest.
+//! The [`spec!`] macro writes these types; [`spec`] shows one. A
+//! specification takes the acceptances of the methods that flag their own
+//! results, such as a [`FitPolicy`] for an iterative model, so a refused
+//! result comes back as a [`FitError`] unless the caller named what it
+//! accepts.
 
 pub mod bootstrap;
 pub mod check;
@@ -132,7 +86,6 @@ pub mod error;
 pub mod estimand;
 pub mod estimate;
 pub mod event_study;
-mod extensible;
 mod format;
 pub mod hypothesis;
 pub mod level;
@@ -147,9 +100,12 @@ pub mod time;
 pub mod weights;
 
 pub mod column;
+pub mod role;
 pub mod table;
+pub use codes::{CodeOrder, Coded, Label, Labels};
 pub use column::{BoolCol, Column, ColumnKind, DateCol, FactorCol, TextCol};
 pub use day::Epoch;
+pub use role::{Events, Nulls, Role, WeightColumn, Weights};
 pub use table::{Table, TableBuilder};
 
 pub use bootstrap::{Bootstrap, Seed};
@@ -165,8 +121,6 @@ pub use error::{Classify, Concept, ErrorKind, UnknownConcept};
 pub use estimand::Estimand;
 pub use estimate::{Contrast, Coverage, Estimate, Interval, Scale};
 pub use event_study::EventStudy;
-#[doc(hidden)]
-pub use extensible::Extensible;
 pub use hypothesis::{Reference, Test};
 pub use level::Level;
 pub use matrix::Matrix;
