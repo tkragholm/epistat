@@ -676,7 +676,7 @@ pub mod prelude {
         Stream, derive, dirichlet_weights, rademacher_sum, rademacher_sums, replicate_seed,
         replicate_seeds, resample_counts, seeded_id_hash, splitmix64,
     };
-    pub use epistat_core::{Bootstrap, Seed};
+    pub use epistat_core::prelude::*;
 }
 
 #[cfg(doctest)]

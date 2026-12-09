@@ -57,7 +57,7 @@ pub struct Folds<'a> {
     count: usize,
     seed: Seed,
     strata: Option<&'a [u32]>,
-    clusters: Option<&'a [u32]>,
+    cluster: Option<&'a [u32]>,
 }
 
 impl<'a> Folds<'a> {
@@ -69,7 +69,7 @@ impl<'a> Folds<'a> {
             count,
             seed,
             strata: None,
-            clusters: None,
+            cluster: None,
         }
     }
 
@@ -99,8 +99,8 @@ impl<'a> Folds<'a> {
     /// The cluster of each row, any label. The rows of a cluster share a
     /// fold. Unset, the rows are dealt one by one.
     #[must_use]
-    pub const fn clusters(mut self, clusters: &'a [u32]) -> Self {
-        self.clusters = Some(clusters);
+    pub const fn cluster(mut self, cluster: &'a [u32]) -> Self {
+        self.cluster = Some(cluster);
         self
     }
 
@@ -122,10 +122,10 @@ impl<'a> Folds<'a> {
         self.strata
     }
 
-    /// The value of [`clusters`](Self::clusters), `None` when unset.
+    /// The value of [`cluster`](Self::cluster), `None` when unset.
     #[must_use]
-    pub const fn get_clusters(&self) -> Option<&'a [u32]> {
-        self.clusters
+    pub const fn get_cluster(&self) -> Option<&'a [u32]> {
+        self.cluster
     }
 
     /// The fold, from 0 to `count - 1`, of each of `n` rows. The
@@ -142,9 +142,9 @@ impl<'a> Folds<'a> {
         if let Some(strata) = self.strata {
             check::same_length("strata", n, strata.len())?;
         }
-        let (unit, units) = match self.clusters {
+        let (unit, units) = match self.cluster {
             Some(clusters) => {
-                check::same_length("clusters", n, clusters.len())?;
+                check::same_length("cluster", n, clusters.len())?;
                 let mut labels = clusters.to_vec();
                 labels.sort_unstable();
                 labels.dedup();
