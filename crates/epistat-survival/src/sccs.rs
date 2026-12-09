@@ -50,12 +50,12 @@
 //! person set in one window): the Newton step on the scaled column, `|(I^-1
 //! U)_j| s_j` with `s_j` the within-person standard deviation of the column,
 //! then exceeds `max(sqrt(tolerance), 1e-9)`, as `coxph` warns of a coefficient
-//! that may be infinite. The column is listed in `monotone_columns`, every
-//! estimate is `None` and `converged` is false. The coefficients are not
-//! repaired.
+//! that may be infinite. The column is listed in `monotone_columns` and every
+//! estimate is `None`; [`Sccs::fit`] refuses the fit as separation unless its
+//! policy accepts it. The coefficients are not repaired.
 //!
-//! The covariance is `I^-1`. With `robust` the person-level scores `s_i` give
-//! the sandwich `I^-1 (sum_i s_i s_i') I^-1`, valid when the events of a
+//! The covariance is `I^-1`. The robust covariance, from the person-level
+//! scores `s_i`, is the sandwich `I^-1 (sum_i s_i s_i') I^-1`, valid when the events of a
 //! person are not independent given the person's rate. The standard errors
 //! are the square roots of the diagonals, and
 //! [`SccsFit::relative_incidence`] gives `exp(b)` with the Wald interval
@@ -157,12 +157,19 @@ pub use event_dependent::{
 pub use sample_size::{SampleSizeSpec, sample_size};
 pub use semiparametric::{SemiparametricPieces, semiparametric_pieces};
 
-use epistat_core::{Covariance, Day, InputError, Level, check};
+use epistat_core::role::Role;
+use epistat_core::{
+    CodeOrder, Covariance, Day, Diagnostics, Estimator, FitError, FitPolicy, InputError, Level,
+    Missing, Table, VarianceKind, check,
+};
+use epistat_linalg::design::{Design, Intercept, Terms};
 use epistat_linalg::{Mat, MatRef, congruence};
 
 use crate::check::{check_ascending, check_lengths};
 use crate::covariance;
+use crate::bind::{self, Kept};
 use crate::error::{Error, Result};
+use crate::fitted::Naming;
 use crate::ldl;
 use crate::par::ordered_reduce;
 use epistat_simd::math;
@@ -184,29 +191,189 @@ pub struct SccsData<'a> {
     pub events: &'a [f64],
 }
 
-/// What [`fit`] takes besides the data.
+epistat_core::spec! {
+    /// The self-controlled case series, `SCCS::standardsccs`: the person,
+    /// the length and the events of each piece of observation time by
+    /// column name, the terms (the risk windows, the age bands and any
+    /// piece-level covariate), and the controls of the fit.
+    ///
+    /// [`fit`](Self::fit) reads one row per piece from a [`Table`], with the
+    /// pieces of a person in consecutive rows, as [`Pieces`] writes them,
+    /// and builds the design from [`terms`](Self::terms) without an
+    /// intercept, which the person-level rates absorb. A fit that did not
+    /// converge, or whose likelihood rises without bound in a column, is
+    /// refused with the fit inside the error unless [`policy`](Self::policy)
+    /// accepts it.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct Sccs {
+        optional {
+            /// The risk windows, age bands and other covariates of each
+            /// piece, built into the design without an intercept.
+            terms / get_terms: Terms = Terms::new(), r "formula";
+            /// The most Newton steps.
+            max_iterations / get_max_iterations: usize = 25, r _;
+            /// The relative change of the log likelihood at convergence.
+            tolerance / get_tolerance: f64 = 1e-10, r _;
+            /// A column is aliased when its pivot at `beta = 0` is below this
+            /// times the largest diagonal element of the information, as
+            /// `toler.chol` of `coxph.control`.
+            alias_tolerance / get_alias_tolerance: f64 = f64::EPSILON.powf(0.75), r _;
+            /// What the fit accepts of a result it flags.
+            policy / get_policy: FitPolicy = FitPolicy::strict(), r _;
+            /// The level of every interval the fit reports.
+            level / get_level: Level = Level::P95, r _;
+            /// What a null in a column a role or term reads does.
+            missing / get_missing: Missing = Missing::Error, r "na.action";
+            /// The order in which the person role numbers its labels.
+            code_order / get_code_order: CodeOrder = CodeOrder::Natural, r _;
+        }
+        maybe {
+            /// The column of the person of each piece. Required.
+            person / get_person: String, r "indiv";
+            /// The column of the length of each piece, positive. Required.
+            length / get_length: String, r _;
+            /// The column of the number of events in each piece. Required.
+            events / get_events: String, r "event";
+        }
+    }
+}
+
+/// The settings of one fit, read from a specification.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct SccsOptions {
-    /// The most Newton steps.
+pub(crate) struct Settings {
     pub max_iterations: usize,
-    /// The relative change of the log likelihood at convergence.
     pub tolerance: f64,
-    /// A column is aliased when its pivot at `beta = 0` is below this times
-    /// the largest diagonal element of the information, as `toler.chol` of
-    /// `coxph.control`.
     pub alias_tolerance: f64,
     /// Whether to form the person-level sandwich covariance.
     pub robust: bool,
 }
 
-impl Default for SccsOptions {
-    fn default() -> Self {
+impl Settings {
+    /// The settings of `spec`, with the sandwich covariance.
+    pub(crate) fn of(spec: &Sccs) -> Self {
         Self {
-            max_iterations: 25,
-            tolerance: 1e-10,
-            alias_tolerance: f64::EPSILON.powf(0.75),
-            robust: false,
+            max_iterations: *spec.get_max_iterations(),
+            tolerance: *spec.get_tolerance(),
+            alias_tolerance: *spec.get_alias_tolerance(),
+            robust: true,
         }
+    }
+}
+
+impl Sccs {
+    /// Fits the model to `data`, with the coefficients named by the design.
+    /// See the [module documentation](self) for the likelihood.
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Refused`] with the fit when it did not converge, has no
+    /// estimate, or a coefficient diverges, unless the
+    /// [`policy`](Self::policy) accepts it. [`FitError::Failed`] for a role
+    /// that is not set, a column that is missing, of the wrong kind or null,
+    /// a design that cannot be built, and the errors of
+    /// [`fit_data`](Self::fit_data).
+    pub fn fit(&self, data: &Table<'_>) -> core::result::Result<SccsFit, FitError<SccsFit, Error>> {
+        let person = required("person", self.get_person())?;
+        let length = required("length", self.get_length())?;
+        let events = required("events", self.get_events())?;
+        let mut columns = vec![person, length, events];
+        columns.extend(self.get_terms().columns());
+        let kept = Kept::rows(data, &columns, *self.get_missing(), None)?;
+        let table = kept.table(data);
+        let person = Role::new("person", person)
+            .code(table, *self.get_code_order())
+            .map_err(Error::from)?;
+        let length = Role::new("length", length)
+            .numeric(table)
+            .map_err(Error::from)?;
+        let events = Role::new("events", events)
+            .numeric(table)
+            .map_err(Error::from)?;
+        let design =
+            Design::build(self.get_terms(), table, Intercept::Absorbed).map_err(Error::from)?;
+        let data = SccsData {
+            person: person.codes().values(),
+            length: length.values(),
+            events: events.values(),
+        };
+        let result = self.fit_named(&data, design.x(), Naming::of(&design));
+        bind::finish(result, |mut fit| {
+            kept.record(&mut fit.diagnostics);
+            Ok(fit)
+        })
+    }
+
+    /// Fits the model of the events in `data` on the columns of `x`, one row
+    /// per piece, the engine of [`fit`](Self::fit). The columns are the risk
+    /// windows and the age bands, one reference level each left out, plus
+    /// any piece-level covariate; the coefficients are named `x0, x1, ..`.
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Refused`] as for [`fit`](Self::fit). [`FitError::Failed`]
+    /// with an input error when the columns differ in length, `x` has no
+    /// column or a value that is not finite, a length is not positive, an
+    /// event count is negative or not finite, the pieces of a person are not
+    /// contiguous, the tolerance is not positive and finite, or the
+    /// information is not positive semi-definite.
+    pub fn fit_data(
+        &self,
+        data: &SccsData<'_>,
+        x: MatRef<'_, f64>,
+    ) -> core::result::Result<SccsFit, FitError<SccsFit, Error>> {
+        self.fit_named(data, x, Naming::default())
+    }
+
+    fn fit_named(
+        &self,
+        data: &SccsData<'_>,
+        x: MatRef<'_, f64>,
+        naming: Naming,
+    ) -> core::result::Result<SccsFit, FitError<SccsFit, Error>> {
+        let mut fit = fit(data, x, &Settings::of(self))?;
+        let names = naming.names(x.ncols());
+        let diagnostics = if fit.monotone_columns.is_empty() {
+            let estimated = fit.coefficients.iter().any(Option::is_some);
+            Diagnostics::default().with_convergence(fit.converged && estimated, fit.iterations)
+        } else {
+            Diagnostics::default()
+                .with_convergence(true, fit.iterations)
+                .with_separation(fit.monotone_columns.iter().map(|&j| names[j].clone()).collect())
+        };
+        fit.diagnostics = diagnostics;
+        fit.naming = naming;
+        fit.level = *self.get_level();
+        bind::settle(fit, |fit| &mut fit.diagnostics, *self.get_policy())
+    }
+}
+
+/// The column of a required role, refused when it is not set.
+fn required<'s>(role: &'static str, name: Option<&'s String>) -> Result<&'s str> {
+    Ok(name
+        .map(String::as_str)
+        .ok_or(InputError::RoleNotSet { role })?)
+}
+
+impl Estimator for Sccs {
+    type Fit = SccsFit;
+    type Error = Error;
+
+    fn fit(&self, data: &Table<'_>) -> core::result::Result<SccsFit, FitError<SccsFit, Error>> {
+        Self::fit(self, data)
+    }
+
+    /// Refused: a case series is resampled by person, and resample counts
+    /// on its pieces would split a person's observation.
+    fn fit_resampled(
+        &self,
+        _data: &Table<'_>,
+        _counts: &[u32],
+    ) -> core::result::Result<SccsFit, FitError<SccsFit, Error>> {
+        Err(Error::unsupported(
+            "fit_resampled",
+            "a case series is not resampled by its pieces; resample persons and refit",
+        )
+        .into())
     }
 }
 
@@ -221,7 +388,7 @@ pub struct SccsFit {
     /// column is a coefficient that is `None`.
     pub covariance: Covariance,
     /// The person-level sandwich covariance, laid out as `covariance`, when
-    /// [`SccsOptions::robust`] was set and there is an estimate.
+    /// there is an estimate.
     pub robust_covariance: Option<Covariance>,
     /// The standard errors of the coefficients, the square roots of the
     /// diagonal of `covariance`.
@@ -257,6 +424,9 @@ pub struct SccsFit {
     pub converged: bool,
     /// The columns whose coefficient diverges. Empty when none do.
     pub monotone_columns: Vec<usize>,
+    pub(crate) naming: Naming,
+    pub(crate) level: Level,
+    pub(crate) diagnostics: Diagnostics,
 }
 
 /// Sums of one block of persons at one coefficient vector.
@@ -487,7 +657,8 @@ fn check_data(data: &SccsData<'_>, x: MatRef<'_, f64>) -> Result<()> {
 }
 
 /// Fits the self-controlled case series model of the events in `data` on the
-/// columns of `x`, one row per piece.
+/// columns of `x`, one row per piece, with no refusal: the engine of
+/// [`Sccs::fit_data`].
 ///
 /// The columns are the risk windows and the age bands, one reference level
 /// each left out, plus any piece-level covariate. See the module documentation
@@ -501,7 +672,7 @@ fn check_data(data: &SccsData<'_>, x: MatRef<'_, f64>) -> Result<()> {
 /// negative or not finite, the pieces of a person are not contiguous, the
 /// tolerance is not positive and finite, or the information is not positive
 /// semi-definite.
-pub fn fit(data: &SccsData<'_>, x: MatRef<'_, f64>, opts: &SccsOptions) -> Result<SccsFit> {
+pub(crate) fn fit(data: &SccsData<'_>, x: MatRef<'_, f64>, opts: &Settings) -> Result<SccsFit> {
     check_data(data, x)?;
     if !opts.tolerance.is_finite()
         || opts.tolerance <= 0.0
@@ -548,6 +719,9 @@ pub fn fit(data: &SccsData<'_>, x: MatRef<'_, f64>, opts: &SccsOptions) -> Resul
         iterations: 0,
         converged: false,
         monotone_columns: Vec::new(),
+        naming: Naming::default(),
+        level: Level::P95,
+        diagnostics: Diagnostics::default(),
     };
     if n_used == 0 {
         return Ok(result);
@@ -727,22 +901,23 @@ pub struct RelativeIncidence {
 impl SccsFit {
     /// The relative incidence of each column with its Wald interval at
     /// `level`, `exp(b +- z se)` with `z` the `(1 + level) / 2` normal
-    /// quantile, and the two-sided Wald test of no effect. `robust` takes the
-    /// standard errors from the sandwich. A column whose coefficient is `None`
-    /// gives `None`.
+    /// quantile, and the two-sided Wald test of no effect, with the standard
+    /// errors of `variance`. A column whose coefficient is `None` gives
+    /// `None`.
     ///
     /// # Errors
     ///
-    /// An input error when `robust` is asked for a fit without the sandwich.
+    /// An input error for the robust variance of a fit without the
+    /// sandwich, as a fit made inside the event-dependent model.
     pub fn relative_incidence(
         &self,
         level: Level,
-        robust: bool,
+        variance: VarianceKind,
     ) -> Result<Vec<Option<RelativeIncidence>>> {
-        let se = if robust {
-            self.robust_se.as_ref().ok_or_else(|| {
-                Error::fit("the fit has no robust covariance: set SccsOptions::robust")
-            })?
+        let se = if variance == VarianceKind::Robust {
+            self.robust_se
+                .as_ref()
+                .ok_or_else(|| Error::fit("the fit has no robust covariance"))?
         } else {
             &self.se
         };

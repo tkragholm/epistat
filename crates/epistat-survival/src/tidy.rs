@@ -11,7 +11,8 @@
 //! | [`LogNormalFit`] | log hazard ratio | model-based, `coxme`'s `vcov` |
 //! | [`CaseCohortFit`] | log hazard ratio | robust, `cch`'s variance |
 //! | [`EstimatedCox`] | log hazard ratio | robust: the variance with the weights estimated |
-//! | [`SccsFit`], [`EventDependentFit`] | log rate ratio | robust when computed |
+//! | [`SccsFit`] | log rate ratio | model-based, as `standardsccs` |
+//! | [`EventDependentFit`] | log rate ratio | robust when computed |
 //! | [`ExcessFit`] | log rate ratio | model-based |
 //! | [`FlexParFit`] | log hazard or log odds ratio, by scale | robust when computed |
 //! | [`PseudoRegression`] | by link | robust, the sandwich of the estimating equations |
@@ -347,7 +348,8 @@ impl Tidy for SccsFit {
                 .ok_or_else(|| no_robust("sccs"))?,
             _ => self.covariance.clone(),
         };
-        table(
+        named(
+            &self.naming,
             &self.coefficients,
             covariance,
             level,
@@ -356,16 +358,13 @@ impl Tidy for SccsFit {
         )
     }
 
+    /// The model-based variance, as `standardsccs` reports it.
     fn default_variance(&self) -> VarianceKind {
-        if self.robust_covariance.is_some() {
-            VarianceKind::Robust
-        } else {
-            VarianceKind::ModelBased
-        }
+        VarianceKind::ModelBased
     }
 
     fn level(&self) -> Level {
-        Level::P95
+        self.level
     }
 }
 
@@ -374,7 +373,7 @@ impl SccsFit {
     pub(crate) fn summary(&self) -> Glance {
         Glance::new(self.n_persons, self.n_persons_used)
             .with_log_likelihood(self.log_likelihood, self.null_log_likelihood)
-            .with_iterations(Some(self.iterations))
+            .with_iterations(self.diagnostics.convergence().map(|c| c.iterations))
     }
 }
 
@@ -574,10 +573,10 @@ fitted_with_diagnostics! {
     LogNormalFit => "Cox model with a shared log-normal frailty",
     FlexParFit => "Flexible parametric survival model",
     CaseCohortFit => "Cox model of a case-cohort study",
+    SccsFit => "Self-controlled case series",
 }
 
 fitted_without_diagnostics! {
-    SccsFit => "Self-controlled case series",
     EventDependentFit => "Self-controlled case series for event-dependent exposures",
     ExcessFit => "Excess hazard model",
     PseudoRegression => "Regression on pseudo-observations",

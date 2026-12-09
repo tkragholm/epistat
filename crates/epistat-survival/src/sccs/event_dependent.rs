@@ -71,7 +71,7 @@
 use epistat_core::{Covariance, InputError};
 use epistat_linalg::{Attempt, Mat, Method, inverse};
 
-use super::{SccsData, SccsOptions, WindowSpec, fit};
+use super::{Sccs, SccsData, Settings, WindowSpec, fit};
 use crate::check::{check_ascending, check_lengths};
 use crate::covariance;
 use crate::error::{Error, Result};
@@ -102,7 +102,7 @@ pub struct EventDependentSpec<'a> {
 }
 
 /// What [`fit_event_dependent`] takes besides the data.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct EventDependentOptions {
     /// The outer iteration stops when the Euclidean change of the exposure
     /// coefficients is at most this times their number, as `tolerance` of
@@ -110,8 +110,8 @@ pub struct EventDependentOptions {
     pub tolerance: f64,
     /// The most outer iterations.
     pub max_iterations: usize,
-    /// The options of each fit.
-    pub fit: SccsOptions,
+    /// The controls of each fit; its roles, terms and policy are not read.
+    pub fit: Sccs,
 }
 
 impl Default for EventDependentOptions {
@@ -119,10 +119,7 @@ impl Default for EventDependentOptions {
         Self {
             tolerance: 1e-8,
             max_iterations: 100,
-            fit: SccsOptions {
-                tolerance: 1e-12,
-                ..SccsOptions::default()
-            },
+            fit: Sccs::new().tolerance(1e-12),
         }
     }
 }
@@ -433,7 +430,10 @@ pub fn fit_event_dependent(
                 events: &events,
             },
             x.as_ref(),
-            &opts.fit,
+            &Settings {
+                robust: false,
+                ..Settings::of(&opts.fit)
+            },
         )?;
         result.iterations += 1;
         if f.coefficients.iter().any(Option::is_none) {
