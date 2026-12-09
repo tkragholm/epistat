@@ -9,15 +9,25 @@
 //! mean = sum(w_i x_i) / W
 //! ```
 //!
-//! and [`try_variance`] is the reliability-weight estimator \[1\]
+//! and [`try_variance`] divides the weighted sum of squared deviations by a
+//! divisor that follows the [`WeightKind`] of the weights:
 //!
-//! ```text
-//! var = sum(w_i (x_i - mean)^2) / (W - sum(w_i^2) / W).
-//! ```
+//! $$
+//! \operatorname{var} = \frac{\sum_i w_i (x_i - \bar x)^2}{D},
+//! \qquad
+//! D = \begin{cases}
+//! W - \sum_i w_i^2 / W & \text{prior weights, the reliability-weight estimator [1]} \\
+//! W - 1 & \text{frequency weights, the variance of the expanded rows.}
+//! \end{cases}
+//! $$
 //!
-//! The weights give the relative importance of rows, not the number of
+//! Prior weights give the relative importance of rows, not the number of
 //! observations a row stands for, so multiplying every weight by a constant
-//! does not change `var`. With unit weights the divisor is `n - 1`. The
+//! does not change `var`. Frequency weights count rows, and the variance is
+//! that of the data with each row repeated $w_i$ times. With unit weights
+//! both divisors are `n - 1`. Sampling weights are refused, since the
+//! variance of a weighted sample is a design-based quantity this function
+//! does not estimate. The
 //! deviations are taken from the mean in a second pass, not through
 //! `E[x^2] - mean^2`, which loses precision for a large mean and a small
 //! spread. Without weights every weight is 1.
@@ -51,8 +61,8 @@
 //! that is NaN, infinite or negative, and weights that are all zero. The two
 //! functions then return an error when the values and weights differ in
 //! length, a value is NaN or infinite, or no row remains and, for
-//! [`try_variance`], when fewer than two rows remain or the divisor is not
-//! positive. [`try_mean`] also refuses a mean whose fixed-point sums could
+//! [`try_variance`], when fewer than two rows remain, the divisor is not
+//! positive, or the weights are sampling weights. [`try_mean`] also refuses a mean whose fixed-point sums could
 //! lose more than [`ROUNDING_LIMIT`] of their magnitude to the rounding.
 //!
 //! # Agreement with other software
@@ -92,7 +102,7 @@
 //! 4. Robins JM, Hernan MA, Brumback B. Marginal structural models and causal
 //!    inference in epidemiology. Epidemiology. 2000;11(5):550-60.
 
-use epistat_core::{CaseWeights, InputError};
+use epistat_core::{CaseWeights, InputError, WeightKind};
 
 use crate::Error;
 use crate::sum::blocked;
@@ -187,25 +197,8 @@ fn guarded_sum(terms: &[f64]) -> Result<f64, Error> {
     Ok(total)
 }
 
-/// The weighted mean `sum(w x) / sum(w)`, or the mean when `weights` is
-/// `None`. Terms are summed by [`fixed_point_sum`] with
-/// [`WEIGHTED_DECIMAL_PLACES`] decimals.
-///
-/// The weights are a bare column, checked here as [`CaseWeights`] checks
-/// them. `None` where [`try_mean`] returns an error for the same weights,
-/// and when every weight is zero.
-#[doc(hidden)]
-#[deprecated(
-    since = "0.3.0",
-    note = "use try_mean with the weights as CaseWeights, which says why there is no mean; removed in 0.4.0"
-)]
-#[must_use]
-pub fn mean(values: &[f64], weights: Option<&[f64]>) -> Option<f64> {
-    mean_of(values, weights).ok()
-}
-
-/// [`mean`] of weights checked as [`CaseWeights`], with the reason when
-/// there is no mean.
+/// The weighted mean $\sum_i w_i x_i / \sum_i w_i$, or the mean when
+/// `weights` is `None`, the same for every kind of weights.
 ///
 /// The terms `x w` and the weights are each rounded to
 /// [`WEIGHTED_DECIMAL_PLACES`] decimals and added as integers. A sum whose
@@ -237,18 +230,40 @@ pub fn try_mean(values: &[f64], weights: Option<CaseWeights<'_>>) -> Result<f64,
     mean_of(values, weights.as_ref().map(CaseWeights::as_slice))
 }
 
-/// [`variance`] of weights checked as [`CaseWeights`], with the reason when
-/// there is no variance.
+/// The weighted variance of `values`, with the divisor of the weights'
+/// kind as the [module](self) gives it, or the sample variance when
+/// `weights` is `None`.
+///
+/// ```
+/// use epistat_core::CaseWeights;
+/// use epistat_stats::weighted::try_variance;
+///
+/// let x = [1.0, 2.0, 4.0];
+/// // Frequency weights give the variance of 1, 2, 2, 4, 4, 4.
+/// let counts = CaseWeights::frequency(&[1.0, 2.0, 3.0])?;
+/// let expanded = [1.0, 2.0, 2.0, 4.0, 4.0, 4.0];
+/// assert!((try_variance(&x, Some(counts))? - try_variance(&expanded, None)?).abs() < 1e-14);
+/// assert!(try_variance(&x, Some(CaseWeights::sampling(&[1.0, 2.0, 3.0])?)).is_err());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 ///
 /// # Errors
 ///
 /// [`Error::Input`] when a value is NaN or infinite, the weights differ in
 /// length from the values, or fewer than two rows have a positive weight
-/// (`Empty`), and [`Error::NonPositiveDivisor`] when the divisor
-/// `W - sum(w^2) / W` is not positive, as for one row that carries all the
-/// weight.
+/// (`Empty`); [`Error::NonPositiveDivisor`] when the divisor is not
+/// positive, as for one row that carries all of the prior weight or
+/// frequency weights that sum to 1; and [`Error::UnsupportedWeights`] for
+/// sampling weights.
 pub fn try_variance(values: &[f64], weights: Option<CaseWeights<'_>>) -> Result<f64, Error> {
-    variance_of(values, weights.as_ref().map(CaseWeights::as_slice))
+    let kind = weights.as_ref().map_or(WeightKind::Prior, CaseWeights::kind);
+    if kind == WeightKind::Sampling {
+        return Err(Error::UnsupportedWeights {
+            what: "the weighted variance",
+            kind,
+        });
+    }
+    variance_of(values, weights.as_ref().map(CaseWeights::as_slice), kind)
 }
 
 fn mean_of(values: &[f64], weights: Option<&[f64]>) -> Result<f64, Error> {
@@ -278,23 +293,7 @@ fn mean_of(values: &[f64], weights: Option<&[f64]>) -> Result<f64, Error> {
     }
 }
 
-/// The variance with reliability weights, `sum(w (x - mean)^2) / (W - sum(w^2)
-/// / W)`, or the sample variance when `weights` is `None`.
-///
-/// The weights are a bare column, checked here as [`CaseWeights`] checks
-/// them; [`try_variance`] takes `CaseWeights`. `None` for the cases in the
-/// module documentation.
-#[doc(hidden)]
-#[deprecated(
-    since = "0.3.0",
-    note = "use try_variance with the weights as CaseWeights, which says why there is no variance; removed in 0.4.0"
-)]
-#[must_use]
-pub fn variance(values: &[f64], weights: Option<&[f64]>) -> Option<f64> {
-    variance_of(values, weights).ok()
-}
-
-fn variance_of(values: &[f64], weights: Option<&[f64]>) -> Result<f64, Error> {
+fn variance_of(values: &[f64], weights: Option<&[f64]>, kind: WeightKind) -> Result<f64, Error> {
     let (x, w) = usable(values, weights)?;
     if x.len() < 2 {
         return Err(InputError::Empty {
@@ -318,7 +317,10 @@ fn variance_of(values: &[f64], weights: Option<&[f64]>) -> Result<f64, Error> {
         }
         .into());
     }
-    let divisor = total - squares / total;
+    let divisor = match kind {
+        WeightKind::Frequency => total - 1.0,
+        _ => total - squares / total,
+    };
     if divisor <= 0.0 {
         return Err(Error::NonPositiveDivisor {
             what: "the divisor of the weighted variance",
