@@ -2,10 +2,14 @@
 //!
 //! Solves
 //!
-//! ```text
-//! max  c'x    subject to    r_lo ≤ A x ≤ r_hi,    l ≤ x ≤ u,
-//!                           x_j ∈ {0, 1} for j in a given set
-//! ```
+//! $$
+//! \begin{aligned}
+//! \max_x \thinspace & c^\top x \cr
+//! \text{subject to} \thinspace & r^{\text{lo}} \le A x \le r^{\text{hi}},
+//!   \quad l \le x \le u, \cr
+//! & x_j \in \lbrace 0, 1 \rbrace \text{ for } j \text{ in a given set}
+//! \end{aligned}
+//! $$
 //!
 //! where further columns may have to take whole values and the others are
 //! continuous. Every column must have finite bounds when the starting basis is
@@ -20,49 +24,60 @@
 //! solver as Wolsey \[2\] and Achterberg \[3\] describe them, fitted to programs
 //! with few rows and many columns.
 //!
-//! 1. **Root.** The relaxation, the binary columns in `[0, 1]`, is solved with
+//! 1. **Root.** The relaxation, the binary columns in $[0, 1]$, is solved with
 //!    perturbed costs (`BoundedSimplex::perturb_costs`), then again from that
 //!    basis with a hundredth of the perturbation, which takes few pivots.
 //! 2. **Bounds.** Every bound is the weak-duality bound
-//!    (`BoundedSimplex::dual_bound`) `L(y) = Σ_j max(r_j l_j, r_j u_j) +
-//!    Σ_i max(-y_i r_lo_i, -y_i r_hi_i)` with `r_j = c_j + a_j'y`, from the duals
-//!    `y` of the basis. It holds for any `y`, so it does not depend on the
-//!    perturbation or on the tolerances of the simplex method, and it includes
-//!    a bound on its own rounding error.
+//!    (`BoundedSimplex::dual_bound`)
+//!
+//!    $$
+//!    L(y) = \sum_j \max(r_j l_j, \thinspace r_j u_j) +
+//!      \sum_i \max\bigl(-y_i r^{\text{lo}}_ i, \thinspace -y_i r^{\text{hi}}_ i\bigr),
+//!    \qquad r_j = c_j + a_j^\top y,
+//!    $$
+//!
+//!    with $a_j$ the column $j$ of $A$, from the duals $y$ of the basis. It
+//!    holds for any $y$, so it does not depend on the perturbation or on the
+//!    tolerances of the simplex method, and it includes a bound on its own
+//!    rounding error.
 //! 3. **Step of the objective.** When every whole column has an integer cost
 //!    and every other column cost zero, the value of every integer solution is
-//!    a multiple of the greatest common divisor `g` of the costs, so no
-//!    solution is above `U = g ⌊L/g⌋`.
+//!    a multiple of the greatest common divisor $g$ of the costs, so no
+//!    solution is above $U = g \lfloor L / g \rfloor$, with $L$ raised by the
+//!    objective tolerance below before it is floored.
 //! 4. **Cuts.** At the root of a program with at most 20000 whole columns,
 //!    rounds of Gomory mixed-integer cuts \[4\] from the rows of the optimal
 //!    tableau are added as rows, see `cut_rounds`, and the relaxation is solved
 //!    again. Cuts the relaxation no longer holds tight are dropped in the next
 //!    round.
 //! 5. **Primal heuristics.** A repair search (see below) from the root point
-//!    for a solution of value `U`, then `U - g`, for up to 16 values, followed
+//!    for a solution of value $U$, then $U - g$, for up to 16 values, followed
 //!    at each value by the local search (see below) in a program with at most
 //!    20000 free whole columns, and a neighbourhood search (see below). A
-//!    solution of value `U` ends the search with a proof.
-//! 6. **Levels.** With a step, the search asks, from `z = U` down: is there a
-//!    solution of value at least `z`? Every level above has been shown empty, so
+//!    solution of value $U$ ends the search with a proof.
+//! 6. **Levels.** With a step, the search asks, from $z = U$ down: is there a
+//!    solution of value at least $z$? Every level above has been shown empty, so
 //!    the first solution found is optimal, and the bound at any time is the
 //!    level being searched. A level ends when a solution reaches it or when
 //!    every node is closed, and then the next level down is searched, until the
 //!    level is no better than the best solution of the heuristics. Without a
 //!    step, one search improves on each solution it finds.
 //!
-//! The search of a level with threshold `z`:
+//! The search of a level with threshold $z$:
 //!
 //! - **Reduced-cost fixing** \[3, section 7.7\]. Since
-//!   `c'x ≤ L - Σ_j |r_j| |x_j - b_j|` within the bounds, with `b_j` the bound
-//!   `r_j` points to, a whole column with `|r_j| > L - z` takes the value `b_j`
-//!   in every solution of value at least `z`. This is applied with the root's
-//!   duals at the level, and with each node's own at the node, for its subtree.
+//!   $c^\top x \le L - \sum_j \lvert r_j \rvert \thinspace \lvert x_j - b_j \rvert$
+//!   within the bounds, with $b_j$ the bound $r_j$ points to, a whole column
+//!   with $\lvert r_j \rvert - e > L - z$, where $e$ bounds the rounding error
+//!   of $r_j$, takes the value $b_j$ in every solution of value at least $z$.
+//!   This is applied with the root's duals at the level, and with each node's
+//!   own at the node, for its subtree.
 //! - **Reduction.** When the fixing leaves at most half of the open whole
 //!   columns free, or, in a program that is not itself already a reduction,
 //!   at most 20000 of them, the level is solved as a
 //!   program of its own on the free columns, the fixed ones moved into the row
-//!   bounds, with the row `z ≤ c'x ≤ z` (or `z ≤ c'x` when improving), and with
+//!   bounds, with the row $z \le c^\top x \le z$ (or $z \le c^\top x$ when
+//!   improving), and with
 //!   its own root, cuts and fixing.
 //! - **Repair search** from the relaxation's point, and the local search after
 //!   it in a program with at most 20000 free whole columns, see below.
@@ -90,15 +105,15 @@
 //! coefficients on the equality rows keeps the count rows and changes the
 //! objective's bound by little. The search makes the flip or exchange within
 //! that pool that lowers the violation of the rows most, until every row holds
-//! or no move helps. It costs one pass over the matrix and `O(p²)` per move for
-//! a pool of `p`, so it runs on programs of any size, where the local search
+//! or no move helps. It costs one pass over the matrix and $O(p^2)$ per move
+//! for a pool of $p$, so it runs on programs of any size, where the local search
 //! costs a pass over every column per move. See `repair_search`.
 //!
 //! # Local search
 //!
 //! The binary columns of the relaxation's point are rounded, and the search
 //! moves to lower the weighted violation of the rows and of
-//! `z ≤ c'x ≤ ceiling`, each in units of its largest coefficient. A move flips
+//! $z \le c^\top x \le$ `ceiling`, each in units of its largest coefficient. A move flips
 //! one binary column, or exchanges one at 0 for one at 1 among the 32 best flips
 //! each way, whichever lowers the weighted violation most, ties to the lowest
 //! indices. After each move every other column moves to the value in its bounds
@@ -133,7 +148,13 @@
 //! `.solver(Solver::AcceptLimitReached)` accepts it. Then
 //! [`Solution::status`] says which limit, and [`Solution::bound`] is the best
 //! upper bound proved, never below the incumbent's value. The gap
-//! `(bound - objective) / max(1, |objective|)` is [`Solution::gap`]. It is
+//!
+//! $$
+//! \max\Bigl(0, \thinspace \frac{\text{bound} - \text{objective}}
+//!   {\max(1, \lvert \text{objective} \rvert)}\Bigr)
+//! $$
+//!
+//! is [`Solution::gap`]. It is
 //! zero for a proven optimum, and a solution that stops at a limit says so
 //! and is not presented as optimal. The time limit makes the result depend on
 //! the machine and the load, and the node limit does not.
@@ -146,17 +167,21 @@
 //!
 //! # Tolerances
 //!
-//! A basic whole column is called integral when it is within `1e-8` of a whole
-//! value, ten times the tolerance the simplex uses for the bounds of a column.
-//! The rounded point is checked against every row with the row's own tolerance
-//! plus the movement the rounding caused, `Σ_j |a_ij| |x_j - round(x_j)|`.
-//! Objective values are compared to `1e-9 max(1, |z|)`. A cut is lowered by
-//! `1e-9` times the sum of the magnitudes of its terms at the column bounds. The
-//! cut is a combination of rows that the simplex holds to a relative `1e-9` of
-//! such a sum, so the combination holds to the same relative amount. Its
-//! coefficients below `1e-7` times the largest are dropped with the bound moved
-//! by their largest effect, and it is kept only when its coefficients span at most `10^6` and the relaxation's point is
-//! at least `10^-4` times their norm from it.
+//! A basic whole column with value $v$ is called integral when it is within
+//! $10^{-8} \max(1, \lvert v \rvert)$ of a whole value, ten times the
+//! tolerance the simplex uses for the bounds of a column. The rounded point is
+//! checked against every row with the row's own tolerance plus the movement
+//! the rounding caused,
+//! $\sum_j \lvert a_{ij} \rvert \thinspace \lvert x_j - \operatorname{round}(x_j) \rvert$
+//! over the whole columns. Objective values $v$ are compared with
+//! a threshold $z$ to $10^{-9} \max(1, \lvert z \rvert)$. A cut is lowered by
+//! $10^{-9}$ times the sum of the magnitudes of its terms at the column bounds.
+//! The cut is a combination of rows that the simplex holds to a relative
+//! $10^{-9}$ of such a sum, so the combination holds to the same relative
+//! amount. Its coefficients below $10^{-7}$ times the largest are dropped with
+//! the bound moved by their largest effect, and it is kept only when its
+//! coefficients span at most $10^6$ and the relaxation's point is at least
+//! $10^{-4}$ times their norm from it.
 //!
 //! # Example
 //!
@@ -211,7 +236,8 @@ use crate::bounded_simplex::{BoundedSimplex, DualBound, Snapshot};
 /// Backtracks to the latest open node before the one with the best bound is taken.
 const PLUNGE: usize = 50;
 
-/// A basic whole column within this of a whole value is integral.
+/// A basic whole column with value $v$ within this times $\max(1, \lvert v \rvert)$
+/// of a whole value is integral.
 const INT_TOL: f64 = 1e-8;
 /// The relative tolerance of a comparison of objective values.
 const OBJECTIVE_TOL: f64 = 1e-9;
@@ -219,21 +245,21 @@ const OBJECTIVE_TOL: f64 = 1e-9;
 /// The program, see the [module](self) documentation.
 #[derive(Debug, Clone, Copy)]
 pub struct MixedBinaryProgram<'a> {
-    /// Number of rows `m`.
+    /// Number of rows $m$.
     pub rows: usize,
-    /// `A`, column by column: `n * m` values.
+    /// $A$, column by column: $n m$ values.
     pub columns: &'a [f64],
-    /// `c`, one per column.
+    /// $c$, one per column.
     pub cost: &'a [f64],
-    /// `l`.
+    /// $l$.
     pub col_lo: &'a [f64],
-    /// `u`.
+    /// $u$.
     pub col_hi: &'a [f64],
-    /// `r_lo`, one per row.
+    /// $r^{\text{lo}}$, one per row.
     pub row_lo: &'a [f64],
-    /// `r_hi`, one per row.
+    /// $r^{\text{hi}}$, one per row.
     pub row_hi: &'a [f64],
-    /// Which columns must be 0 or 1. Their bounds must be within `[0, 1]`.
+    /// Which columns must be 0 or 1. Their bounds must be within $[0, 1]$.
     pub binary: &'a [bool],
     /// Further columns that must take whole values, within their bounds, which
     /// are then finite. Empty for none, otherwise one entry per column. Branching
@@ -294,7 +320,7 @@ pub enum Status {
 pub struct Solution {
     /// The values of the columns, the binary ones exactly 0 or 1.
     pub x: Vec<f64>,
-    /// `c'x`.
+    /// $c^\top x$.
     pub objective: f64,
     /// An upper bound on the optimum, proved by the search.
     pub bound: f64,
@@ -317,7 +343,8 @@ impl Solution {
         &self.diagnostics
     }
 
-    /// `(bound - objective) / max(1, |objective|)`, zero for a proved optimum.
+    /// $\max\bigl(0, (\text{bound} - \text{objective}) / \max(1, \lvert \text{objective} \rvert)\bigr)$,
+    /// zero for a proved optimum.
     #[must_use]
     pub fn gap(&self) -> f64 {
         ((self.bound - self.objective) / self.objective.abs().max(1.0)).max(0.0)
@@ -470,7 +497,8 @@ struct Goal {
     heuristics: bool,
     /// Whether to add cutting planes at the root.
     cuts: bool,
-    /// Whether the program holds the row `cutoff ≤ c'x ≤ ceiling` already.
+    /// Whether the program holds the row `cutoff` $\le c^\top x \le$ `ceiling`
+    /// already.
     bounded: bool,
     /// Whether to search by levels, see the [module](self) documentation, when
     /// the objective has a step. Without, the search improves on each solution
@@ -566,7 +594,8 @@ fn ceil_to(z: f64, step: Option<f64>) -> f64 {
     }
 }
 
-/// `v ≥ t` up to the objective tolerance.
+/// $v \ge t - 10^{-9} \max(1, \lvert t \rvert)$: $v$ reaches $t$ up to the
+/// objective tolerance.
 fn reaches(v: f64, t: f64) -> bool {
     v >= t - OBJECTIVE_TOL * t.abs().max(1.0)
 }
@@ -823,26 +852,42 @@ enum Cuts {
 /// Rounds of Gomory mixed-integer cuts at the root.
 ///
 /// Each round takes every row of the optimal tableau whose basic variable must
-/// be whole and has a fractional part `f0` in `[CUT_FRACTION, 1 -
-/// CUT_FRACTION]`, and adds the Gomory mixed-integer cut of that row (Gomory
-/// 1960; Wolsey, Integer Programming, section 8.7). With each non-basic
-/// variable written as its distance `y_j ≥ 0` from the bound it sits at, the
-/// row reads `x_b + Σ a_j y_j = x̄_b`, and the cut is
+/// be whole and has a fractional part $f_0$ in
+/// $[\delta, 1 - \delta]$, $\delta$ = [`CUT_FRACTION`], and adds the Gomory
+/// mixed-integer cut of that row (Gomory 1960; Wolsey, Integer Programming,
+/// section 8.7). With each non-basic variable written as its distance
+/// $y_j \ge 0$ from the bound it sits at, the row reads
+/// $x_b + \sum_j a_j y_j = \bar x_b$, and the cut is
 ///
-/// ```text
-/// Σ_{y_j whole, f_j ≤ f0} f_j/f0 y_j + Σ_{y_j whole, f_j > f0} (1-f_j)/(1-f0) y_j
-///   + Σ_{y_j other, a_j > 0} a_j/f0 y_j + Σ_{y_j other, a_j < 0} -a_j/(1-f0) y_j ≥ 1,
-/// ```
+/// $$
+/// \begin{aligned}
+/// & \sum_{j \in W, \thinspace f_j \le f_0} \frac{f_j}{f_0} y_j +
+///   \sum_{j \in W, \thinspace f_j > f_0} \frac{1 - f_j}{1 - f_0} y_j \cr
+/// & {}+ \sum_{j \notin W, \thinspace a_j > 0} \frac{a_j}{f_0} y_j +
+///   \sum_{j \notin W, \thinspace a_j < 0} \frac{-a_j}{1 - f_0} y_j \ge 1,
+/// \end{aligned}
+/// $$
 ///
-/// with `f_j` the fractional part of `a_j`. A slack is whole when its row has
-/// whole coefficients on whole columns only and whole bounds. The cut is then
-/// written in the columns, coefficients below [`CUT_DROP`] times the largest are
-/// dropped with the bound moved by their largest effect, and the bound is
-/// lowered by `10^-9 (1 + |bound| + Σ |coefficient| · |column bound|)` for the
-/// rounding of the tableau, so that no integer point the exact cut keeps is cut
-/// off. The relaxation with the cuts is solved again, and the rounds stop when
-/// a round adds no cut, after [`CUT_ROUNDS`], or when the bound falls by less
-/// than a hundredth of the objective step, or of `10^-6 max(1, |bound|)`.
+/// with $f_j = a_j - \lfloor a_j \rfloor$ the fractional part of $a_j$ and
+/// $W$ the set of whole $y_j$. A column's $y_j$ is whole when the column is
+/// whole and the bound it sits at is a whole number. A slack is whole when its
+/// row has whole coefficients on whole columns only and bounds that are whole
+/// or infinite. The cut is then written in the columns, $\pi^\top x \ge \beta$,
+/// and the bound is lowered by
+///
+/// $$
+/// 10^{-9} \Bigl(1 + \lvert \beta \rvert + \sum_j \lvert \pi_j \rvert
+///   \max(\lvert l_j \rvert, \lvert u_j \rvert)\Bigr)
+/// $$
+///
+/// for the rounding of the tableau, so that no integer point the exact cut
+/// keeps is cut off. Before that, coefficients below [`CUT_DROP`] times the
+/// largest are dropped, with $\beta$ moved down by
+/// $\max(\pi_j l_j, \pi_j u_j)$, and they leave the sum. The relaxation with
+/// the cuts is solved again, and the rounds stop when a round adds no cut,
+/// after [`CUT_ROUNDS`], or when the bound falls by less than a hundredth of
+/// the objective step, or, without a step, by less than
+/// $10^{-6} \max(1, \lvert \text{bound} \rvert)$.
 fn cut_rounds(
     program: &MixedBinaryProgram<'_>,
     lp: &mut BoundedSimplex,
@@ -1078,8 +1123,9 @@ fn improved(v: f64, step: Option<f64>) -> f64 {
 /// The most values the ladder of searches tries.
 const LADDER: usize = 16;
 
-/// Searches from the root relaxation for a solution of value in `[z, upper]`,
-/// with `z = upper`, then one step of the objective less, and so on, for
+/// Searches from the root relaxation for a solution of value in
+/// $[z, \thinspace \text{upper}]$, with $z$ = `upper`, then one step of the
+/// objective less, and so on, for
 /// [`LADDER`] values or down to `cutoff`, until one succeeds: the repair search,
 /// and after it the local search when at most [`SEARCH_COLUMNS`] whole columns
 /// are free. A solution better than `best` replaces it. Without a step of the
@@ -1165,7 +1211,8 @@ const SEARCH_PAIRS: usize = 32;
 /// Looks for a solution of value in `[cutoff, ceiling]` near `start` by a
 /// local search that minimises the weighted violation of the rows.
 ///
-/// The rows are the program's and `cutoff ≤ c'x ≤ ceiling`. The binary columns
+/// The rows are the program's and `cutoff` $\le c^\top x \le$ `ceiling`. The
+/// binary columns
 /// are rounded, and every move then flips one binary column or exchanges a
 /// binary column at 0 for one at 1, the move that lowers the weighted
 /// violation most, among every flip and the exchanges between the
@@ -1415,8 +1462,8 @@ const REPAIR_STEPS: usize = 48;
 /// every combination.
 const ROUND_EXHAUSTIVE: usize = 14;
 
-/// The rows of a repair search: the program's and `cutoff ≤ c'x ≤ ceiling`
-/// last, each with its bounds, its tolerance, and the inverse of its largest
+/// The rows of a repair search: the program's and
+/// `cutoff` $\le c^\top x \le$ `ceiling` last, each with its bounds, its tolerance, and the inverse of its largest
 /// coefficient, which puts a violation in units of one column's effect.
 struct RepairRows {
     lo: Vec<f64>,
@@ -1426,13 +1473,13 @@ struct RepairRows {
 }
 
 impl RepairRows {
-    /// The violation of row `i` at activity `a`, in units of its largest
+    /// The violation of row $i$ at activity $a$, in units of its largest
     /// coefficient.
     fn violation(&self, i: usize, a: f64) -> f64 {
         ((self.lo[i] - self.tol[i] - a).max(a - self.hi[i] - self.tol[i])).max(0.0) * self.scale[i]
     }
 
-    /// How far activity `a` is from breaking row `i`, in the row's units.
+    /// How far activity $a$ is from breaking row $i$, in the row's units.
     fn room(&self, i: usize, a: f64) -> f64 {
         (a - (self.lo[i] - self.tol[i])).min(self.hi[i] + self.tol[i] - a)
     }
@@ -1507,10 +1554,11 @@ fn settle_continuous(
 /// Looks for a solution of value in `[cutoff, ceiling]` near the relaxation's
 /// point `start` by rounding it and repairing the rounding by exchanges.
 ///
-/// A basic solution of a program with `m` rows has at most `m` fractional
+/// A basic solution of a program with $m$ rows has at most $m$ fractional
 /// columns, so the rounding is small:
 ///
-/// 1. **Rounding.** Every whole column within `1e-8` of a whole value takes it.
+/// 1. **Rounding.** Every whole column with value $v$ within
+///    $10^{-8} \max(1, \lvert v \rvert)$ of a whole value takes it.
 ///    For the fractional ones, up to [`ROUND_EXHAUSTIVE`] of the furthest from
 ///    a whole value, every combination of their two nearest whole values is
 ///    tried, in Gray-code order, and the one with the least violation of the
@@ -1534,8 +1582,8 @@ fn settle_continuous(
 /// With small reduced costs an exchange costs little of the gap between the
 /// relaxation's bound and `cutoff`, and in a matching problem the pool holds
 /// many units near the margin of the relaxation, so the exchanges can move the
-/// balance rows in small steps. A move costs `O(p² r)` for a pool of `p` and
-/// `r` rows evaluated, and the search `O(n m)` besides, for the activity.
+/// balance rows in small steps. A move costs $O(p^2 r)$ for a pool of $p$ and
+/// $r$ rows evaluated, and the search $O(n m)$ besides, for the activity.
 #[expect(
     clippy::too_many_arguments,
     clippy::too_many_lines,
@@ -1797,8 +1845,8 @@ const CLEANUP: f64 = 1e-2;
 
 /// The dual bound of the solved relaxation, after a clean-up solve with a
 /// hundredth of the cost perturbation, see
-/// [`BoundedSimplex::scale_perturbation`]. The clean-up is limited to `10 m +
-/// 100` pivots, and whatever basis it ends with gives a valid bound. The basis
+/// [`BoundedSimplex::scale_perturbation`]. The clean-up is limited to
+/// $10 m + 100$ pivots, and whatever basis it ends with gives a valid bound. The basis
 /// is then optimal for the clean-up costs, or, when the clean-up did not
 /// finish, solved again with the full perturbation.
 fn tight_bound(lp: &mut BoundedSimplex, budget: &Budget) -> Result<DualBound, Error> {
@@ -1866,8 +1914,9 @@ struct Node {
 
 /// The value a whole column must take in every solution of value at least
 /// `bound.value - gap`: the bound its reduced cost points to, when moving it
-/// from there by 1 would take the dual bound down by more than `gap`. `None`
-/// when it is fixed already or free to move.
+/// from there by 1 would take the dual bound down by more than `gap` beyond
+/// the rounding error of the reduced cost. `None` when it is fixed already or
+/// free to move.
 fn forced_value(bound: &DualBound, lo: f64, hi: f64, j: usize, gap: f64) -> Option<f64> {
     if lo == hi {
         return None;
@@ -2381,7 +2430,8 @@ impl Reduced {
         }
     }
 
-    /// Adds the row `lo ≤ c'x ≤ hi` on the kept columns, after the `rows` rows.
+    /// Adds the row `lo` $\le c^\top x \le$ `hi` on the kept columns, after the
+    /// `rows` rows.
     fn add_objective_row(&mut self, rows: usize, lo: f64, hi: f64) {
         let k = self.kept.len();
         let mut columns = Vec::with_capacity(k * (rows + 1));
@@ -2433,11 +2483,11 @@ const NEIGHBOURHOOD_NODES: u64 = 250;
 ///
 /// The binary columns are ordered by the size of their reduced cost at the
 /// root, which is zero for the basic ones, so every fractional one comes first,
-/// and the `f` first are kept free while the rest are fixed to their rounded
+/// and the $f$ first are kept free while the rest are fixed to their rounded
 /// relaxation values. The program on the free columns, with the fixed ones moved
 /// to the row bounds, is searched for a solution better than the best so far,
 /// within [`NEIGHBOURHOOD_NODES`] relaxations and a quarter of the time left.
-/// The sizes `f` grow through [`NEIGHBOURHOODS`]. The search ends when a
+/// The sizes $f$ grow through [`NEIGHBOURHOODS`]. The search ends when a
 /// solution reaches `upper`.
 #[expect(
     clippy::too_many_arguments,
@@ -2674,10 +2724,10 @@ mod tests {
 
     const INF: f64 = f64::INFINITY;
 
-    /// The best value over every 0/1 point, by enumeration, of
-    /// `max c'x  s.t.  lo <= A x <= hi` with one continuous column `t` in
-    /// `[0, t_hi]` of cost 0 as the last column. For a fixed 0/1 part the rows
-    /// are an interval for `t`.
+    /// The best value over every 0/1 point, by enumeration, of $\max c^\top x$
+    /// subject to $r^{\text{lo}} \le A x \le r^{\text{hi}}$, with one
+    /// continuous column $t$ in $[0, t_{\max}]$ of cost 0 as the last column.
+    /// For a fixed 0/1 part the rows are an interval for $t$.
     fn brute_force(
         m: usize,
         columns: &[f64],
@@ -2764,7 +2814,7 @@ mod tests {
     }
 
     /// Random programs of the matching shape with one continuous column: equal
-    /// counts of two groups tied to `t`, and balance rows with `t` in them.
+    /// counts of two groups tied to $t$, and balance rows with $t$ in them.
     #[test]
     fn agrees_with_exhaustive_search() {
         let mut rng = Rng::new(2024);
@@ -2895,10 +2945,12 @@ mod tests {
         }
     }
 
-    /// A random program of the shape of profile matching: `x` binary, `t` a
-    /// whole column with `Σ x - t = 0` and, per covariate,
-    /// `Σ x v - (μ + tol) t ≤ 0` and `Σ x v - (μ - tol) t ≥ 0`. Or of the shape
-    /// of 1:1 cardinality matching, see [`Random::cardinality`].
+    /// A random program of the shape of profile matching: $x$ binary, $t$ a
+    /// whole column with $\sum_j x_j - t = 0$ and, per covariate $v$ with
+    /// target $\mu$ and tolerance $\tau$,
+    /// $\sum_j x_j v_j - (\mu + \tau) t \le 0$ and
+    /// $\sum_j x_j v_j - (\mu - \tau) t \ge 0$. Or of the shape of 1:1
+    /// cardinality matching, see [`Random::cardinality`].
     struct Random {
         m: usize,
         nbin: usize,
@@ -2962,10 +3014,12 @@ mod tests {
             }
         }
 
-        /// A program of the shape of 1:1 cardinality matching: `x` binary in
-        /// two groups, `k` a whole column with `Σ_g x - k = 0` for each group,
-        /// and per covariate `|Σ_1 x v - Σ_0 x v| ≤ tol k` as two rows. The
-        /// objective is `2 k`, the number of columns selected.
+        /// A program of the shape of 1:1 cardinality matching: $x$ binary in
+        /// two groups $G_0$ and $G_1$, $k$ a whole column with
+        /// $\sum_{j \in G_g} x_j - k = 0$ for each group, and per covariate $v$
+        /// with tolerance $\tau$
+        /// $\lvert \sum_{j \in G_1} x_j v_j - \sum_{j \in G_0} x_j v_j \rvert \le \tau k$
+        /// as two rows. The objective is $2 k$, the number of columns selected.
         fn cardinality(rng: &mut Rng, nbin: usize, p: usize) -> Self {
             let m = 2 + 2 * p;
             let n = nbin + 1;
