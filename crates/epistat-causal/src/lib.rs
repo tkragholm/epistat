@@ -63,7 +63,7 @@
 //!   with the variance of the stacked estimating equations; and the
 //!   efficient one-step and targeted estimators of the interventional effects
 //!   with a binary such confounder, or of the natural effects without one,
-//!   from cross-fitted learners ([`mediation::mediate_efficient`]).
+//!   from cross-fitted learners ([`engine::mediate_efficient`]).
 //! - [`missing_data`]: inverse probability weighting for missing covariates, the
 //!   complete cases weighted by the inverse of their fitted probability of
 //!   being complete, with outcome models whose variance accounts for the
@@ -175,7 +175,7 @@
 //! | `regmedint::regmedint(mreg, yreg, interaction = TRUE)` | [`MediateRegression`](mediation::MediateRegression) |
 //! | `CMAverse::cmest(model = "wb")`, the weighting estimator of the nested means | [`MediateWeighting`](mediation::MediateWeighting) with [`WeightingForm`](mediation::WeightingForm) |
 //! | `CMAverse::cmest(model = "gformula", postc = "l")` with a confounder affected by the exposure | [`MediateInterventional`](mediation::MediateInterventional) for exact g-computation, [`gformula::gformula_mediation`] by simulation |
-//! | `medoutcon::medoutcon(W, A, Z, M, Y, estimator = "tmle")`, `Z = NULL` for the natural effects | [`mediation::mediate_efficient`] with [`EfficientLearners`](mediation::EfficientLearners) and [`EfficientOptions`](mediation::EfficientOptions) |
+//! | `medoutcon::medoutcon(W, A, Z, M, Y, estimator = "tmle")`, `Z = NULL` for the natural effects | [`engine::mediate_efficient`] with [`EfficientLearners`](engine::EfficientLearners) and [`EfficientOptions::new(family, folds)`](engine::EfficientOptions::new) |
 //! | `glm(r ~ z, binomial)`, then `glm(y ~ x, weights = 1 / p, subset = r == 1)` with a stacked sandwich | [`missing_data::response_weights`], then [`weighted_glm`](missing_data::ResponseWeights::weighted_glm) |
 //! | `DTRreg::DTRreg(y, blip.mod, treat.mod, tf.mod, method = "gest", dtr = FALSE, var.estim = "sandwich")` | [`GEstimation`](snm::GEstimation), with [`WeightVariance::Fixed`](balancing::WeightVariance::Fixed) for `DTRreg`'s variance |
 //! | `gesttools::gestSingle(type = 3 or 4)` for a binary outcome | [`GEstimation`](snm::GEstimation) with [`BlipScale::Log`](snm::BlipScale::Log) and the fitted probabilities times the blip design among the treatment-free columns |

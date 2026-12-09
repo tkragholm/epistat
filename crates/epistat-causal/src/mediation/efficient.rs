@@ -264,6 +264,11 @@ pub enum EfficientEstimator {
 /// What [`mediate_efficient`] does besides the data and the learners.
 #[derive(Debug, Clone, PartialEq)]
 pub struct EfficientOptions {
+    /// The family of the outcome model `b`, fitted to the outcome scaled to
+    /// `[0, 1]`: binomial for a binary outcome (quasi-binomial for one in
+    /// between), Gaussian otherwise. No default: the choice changes the
+    /// estimate.
+    pub family: Family,
     /// The estimator, by default the targeted one.
     pub estimator: EfficientEstimator,
     /// The folds of the cross-fitting, `None` to fit every model to every
@@ -287,10 +292,12 @@ pub struct EfficientOptions {
 }
 
 impl EfficientOptions {
-    /// The options with `folds` and the defaults otherwise.
+    /// The options with the outcome `family`, `folds` and the defaults
+    /// otherwise.
     #[must_use]
-    pub fn new(folds: Option<FoldAssignment>) -> Self {
+    pub fn new(family: Family, folds: Option<FoldAssignment>) -> Self {
         Self {
+            family,
             estimator: EfficientEstimator::Tmle,
             folds,
             propensity_rule: PropensityRule::None,
@@ -874,11 +881,11 @@ fn efficient_bounds(rule: PropensityRule) -> Result<Option<ProbabilityBounds>> {
 /// is not estimated.
 ///
 /// ```
-/// use epistat_causal::mediation::{
+/// use epistat_causal::engine::{
 ///     EfficientEstimator, EfficientInput, EfficientLearners, EfficientOptions, mediate_efficient,
 /// };
 /// use epistat_causal::superlearner::{FoldAssignment, GlmLearner};
-/// use epistat_causal::Seed;
+/// use epistat_causal::{Family, Seed};
 /// use epistat_linalg::Mat;
 ///
 /// let n = 400;
@@ -905,7 +912,7 @@ fn efficient_bounds(rule: PropensityRule) -> Result<Option<ProbabilityBounds>> {
 /// let glm = GlmLearner::default();
 /// let options = EfficientOptions {
 ///     estimator: EfficientEstimator::OneStep,
-///     ..EfficientOptions::new(Some(FoldAssignment::seeded(5, Seed(1))))
+///     ..EfficientOptions::new(Family::Gaussian, Some(FoldAssignment::seeded(5, Seed(1))))
 /// };
 /// let fit = mediate_efficient(&input, &EfficientLearners::all(&glm), &options)?;
 /// assert!(fit.total_indirect.se.is_some());
@@ -918,7 +925,8 @@ fn efficient_bounds(rule: PropensityRule) -> Result<Option<ProbabilityBounds>> {
 /// that is not finite, a mediator without columns, an outcome bound outside
 /// `(0, 0.5)`, no rounds, and a prediction of `g`, `h`, `q` or `r` outside
 /// `(0, 1)`; [`Error::Invalid`] for an exposure level without persons of
-/// positive weight, a confounder not of 0 and 1, an outcome of one value,
+/// positive weight, a confounder not of 0 and 1, an outcome of one value, a
+/// family other than binomial and Gaussian,
 /// folds that do not fit the data, a fold without persons at an exposure
 /// level when the weights are stabilised, and too few clusters;
 /// [`Error::Learner`] for a learner that fails, with its fold;
@@ -970,10 +978,14 @@ pub fn mediate_efficient(
     }
     let range = hi - lo;
     let scaled: Vec<f64> = input.outcome.iter().map(|&y| (y - lo) / range).collect();
-    let family = if is_binary(&scaled) {
-        Family::Binomial
-    } else {
-        Family::Gaussian
+    let family = match opts.family {
+        Family::Binomial | Family::Gaussian => opts.family,
+        _ => {
+            return Err(Error::invalid(
+                "family",
+                "the outcome model is binomial or Gaussian",
+            ));
+        }
     };
     let a: Vec<f64> = input.exposure.iter().map(|&t| flag(t)).collect();
     let a_col = Mat::from_fn(n, 1, |i, _| a[i]);
