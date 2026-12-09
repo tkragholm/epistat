@@ -15,7 +15,7 @@ use rayon::prelude::*;
 use epistat_core::InputError;
 
 use super::{
-    MissingAssumption, MissingData, MissingFolds, MissingNuisance, MissingOptions, NestedOutcome,
+    MissingAssumption, MissingData, MissingFolds, MissingNuisance, MissingDid, NestedOutcome,
     compensated_sum,
 };
 use crate::error::Error;
@@ -254,7 +254,7 @@ fn logistic(
     design: &Design,
     y: &[f64],
     fit_rows: &[bool],
-    options: &MissingOptions,
+    options: &MissingDid,
     model: &'static str,
 ) -> Result<Vec<f64>, Error> {
     let n = y.len();
@@ -369,7 +369,7 @@ struct Designs {
 }
 
 impl Designs {
-    fn new(data: &MissingData<'_>, options: &MissingOptions) -> Result<Self, Error> {
+    fn new(data: &MissingData<'_>, options: &MissingDid) -> Result<Self, Error> {
         let covariates = data.covariate_matrix();
         let all: Vec<usize> = (0..covariates.ncols()).collect();
         let models = &options.models;
@@ -460,7 +460,7 @@ pub(super) fn fold_assignment(
 /// predictions of every unit with the number of folds.
 pub(super) fn fit_nuisance(
     data: &MissingData<'_>,
-    options: &MissingOptions,
+    options: &MissingDid,
 ) -> Result<(MissingNuisance, usize), Error> {
     let assumption = options.assumption;
     let n = data.treated.len();
@@ -532,7 +532,7 @@ fn missingness(
     design: &Design,
     train: &[bool],
     arm: bool,
-    options: &MissingOptions,
+    options: &MissingDid,
     model: &'static str,
 ) -> Result<Option<Vec<f64>>, Error> {
     let rows = and(train, |i| roles.treated[i] == arm);
@@ -558,7 +558,7 @@ fn fit_fold(
     train: &[bool],
     half: Option<&[bool]>,
     eval: &[bool],
-    options: &MissingOptions,
+    options: &MissingDid,
     out: &mut MissingNuisance,
 ) -> Result<(), Error> {
     let n = train.len();

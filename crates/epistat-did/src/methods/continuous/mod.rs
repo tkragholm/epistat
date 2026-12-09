@@ -1,9 +1,9 @@
 //! The average causal response to a continuous treatment, after Callaway,
 //! Goodman-Bacon and Sant'Anna \[1\], as R's `contdid` estimates it.
 //!
-//! [`estimate`] takes a [`ContinuousData`], the dose and outcome change of
-//! each unit, and [`AcrtOptions`], whose [`BasisSpec`] names the sieve, and
-//! returns an [`Acrt`].
+//! The specification [`ContDid`], whose [`BasisSpec`] names the sieve,
+//! fits a panel of two periods from a table, or a [`ContinuousData`], the
+//! dose and outcome change of each unit, and returns a [`ContDidFit`].
 //!
 //! The Average Causal Response on the Treated (ACRT) is estimated with a sieve approximation to the
 //! dose-response function: the control trend is estimated, the treated units'
@@ -52,17 +52,23 @@
 
 mod sieve;
 
-use epistat_core::{CaseWeights, Estimate, InputError, Level, check};
+use epistat_core::{
+    Acceptances, CaseWeights, CodeOrder, Diagnostics, Estimate, FitError, InputError, Level, Table,
+    check,
+};
 use epistat_inference::Influence;
 use epistat_linalg::basis::{BSpline, Basis, Polynomial};
 
 use crate::error::Error;
+use crate::methods::bind::{Arms, BoundTwoPeriods, TwoPeriodRoles, required};
 use crate::inference::{estimate_from, normal_interval};
 use crate::methods::two_period::row_influence;
 
 /// The basis of the sieve in the dose.
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum BasisSpec {
     /// The powers `1, d, ..., d^degree`, or without `constant` the powers
     /// from `d`.
@@ -273,19 +279,111 @@ impl<'a> ContinuousDataBuilder<'a> {
     }
 }
 
-/// The options of [`estimate`].
-#[derive(Debug, Clone, PartialEq, Default)]
-pub struct AcrtOptions {
-    /// The sieve's basis in the dose.
-    pub basis: BasisSpec,
-    /// The confidence level of the normal interval.
-    pub level: Level,
+epistat_core::spec! {
+    /// The average causal response on the treated of a continuous
+    /// treatment, as `contdid` estimates it with two periods.
+    ///
+    /// [`fit`](Self::fit) reads a table in long form, one row per unit and
+    /// period: the unit; the period, with exactly two distinct values, the
+    /// later the post-treatment period; the dose, constant within a unit; the
+    /// outcome; and optionally prior weights, constant within a unit.
+    /// [`fit_data`](Self::fit_data) takes a [`ContinuousData`] and ignores
+    /// the roles.
+    #[derive(Debug, Clone, PartialEq)]
+    pub struct ContDid {
+        optional {
+            /// The sieve's basis in the dose; by default the cubic
+            /// polynomials.
+            basis / get_basis: BasisSpec = BasisSpec::default(), r "degree";
+            /// The confidence level of the normal interval.
+            level / get_level: Level = Level::P95, r "alp";
+        }
+        maybe {
+            /// The column of the unit.
+            unit / get_unit: String, r "idname";
+            /// The column of the period, with two distinct values.
+            period / get_period: String, r "tname";
+            /// The column of the dose, 0 for the controls.
+            dose / get_dose: String, r "dname";
+            /// The column of the outcome.
+            outcome / get_outcome: String, r "yname";
+            /// The column of the prior weights, not negative.
+            weights / get_weights: String, r "weightsname";
+        }
+    }
+}
+
+impl ContDid {
+    /// The ACRT of the columns of `table` that the roles name.
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Failed`] with [`Error::Input`] for a role that is not
+    /// set, a column that is missing, of the wrong kind or null, a period
+    /// column without exactly two values, a repeated unit and period, or a
+    /// dose or weight that changes within a unit; [`Error::Unbalanced`] for
+    /// a unit without both periods; and otherwise as
+    /// [`fit_data`](Self::fit_data).
+    pub fn fit(&self, table: &Table<'_>) -> Result<ContDidFit, FitError<ContDidFit, Error>> {
+        let dose = required(self.dose.as_ref(), "dose").map_err(Error::from)?;
+        required(self.unit.as_ref(), "unit").map_err(Error::from)?;
+        let roles = TwoPeriodRoles {
+            unit: self.unit.as_ref(),
+            period: self.period.as_ref(),
+            outcome: self.outcome.as_ref(),
+            arms: Arms::Dose(dose),
+            covariates: None,
+            weights: self.weights.as_ref(),
+            cluster: None,
+            cluster_order: CodeOrder::Natural,
+            missing_pre: false,
+        };
+        let bound = BoundTwoPeriods::read(&roles, table)?;
+        let change = bound.changes();
+        let mut builder = ContinuousData::builder(&bound.first, &change);
+        if let Some(weights) = &bound.weights {
+            builder = builder.weights(CaseWeights::new(weights).map_err(Error::from)?);
+        }
+        self.fit_data(&builder.build()?)
+    }
+
+    /// The ACRT of `data` with the sieve of [`basis`](Self::basis); the
+    /// roles are not read.
+    ///
+    /// ```
+    /// use epistat_did::continuous::{BasisSpec, ContDid, ContinuousData};
+    ///
+    /// // A response of slope 5 in the dose above a common trend of 2.
+    /// let dose: Vec<f64> = (0..40).map(|i| if i < 20 { 0.0 } else { f64::from(i - 19) }).collect();
+    /// let change: Vec<f64> = dose.iter().map(|d| 2.0 + 5.0 * d).collect();
+    /// let data = ContinuousData::builder(&dose, &change).build()?;
+    /// let fit = ContDid::new()
+    ///     .basis(BasisSpec::Polynomial { degree: 1, constant: true })
+    ///     .fit_data(&data)?;
+    /// assert!((fit.estimate.estimate - 5.0).abs() < 1e-9);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Failed`] with [`Error::Input`] for a polynomial without
+    /// its constant of degree 0; [`Error::Unsupported`] for B-spline knots
+    /// that do not define a basis, or a positive dose outside its boundary;
+    /// [`Error::NoComparison`] when the units of dose 0 have no weight,
+    /// [`Error::NoTreated`] without a positive dose and [`Error::Singular`]
+    /// for a sieve whose normal equations are singular.
+    pub fn fit_data(
+        &self,
+        data: &ContinuousData<'_>,
+    ) -> Result<ContDidFit, FitError<ContDidFit, Error>> {
+        Ok(estimate(data, self)?)
+    }
 }
 
 /// The ACRT of a continuous treatment.
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
-pub struct Acrt {
+pub struct ContDidFit {
     /// The unweighted mean over the treated units of the derivative of the
     /// fitted dose-response function at their dose, with its standard error
     /// from the influence function and the normal interval.
@@ -299,33 +397,14 @@ pub struct Acrt {
     /// The influence function, one value per unit and 0 for a negative dose,
     /// under [`epistat_inference::ClusterRule::NoSmallSample`].
     pub influence: Influence,
+    /// The level of the interval.
+    pub(crate) level: Level,
+    /// How the fit was reached.
+    pub(crate) diagnostics: Diagnostics,
 }
 
-/// The ACRT of `data` with the sieve of `options.basis`.
-///
-/// ```
-/// use epistat_did::continuous::{self, AcrtOptions, BasisSpec, ContinuousData};
-///
-/// // A response of slope 5 in the dose above a common trend of 2.
-/// let dose: Vec<f64> = (0..40).map(|i| if i < 20 { 0.0 } else { f64::from(i - 19) }).collect();
-/// let change: Vec<f64> = dose.iter().map(|d| 2.0 + 5.0 * d).collect();
-/// let data = ContinuousData::builder(&dose, &change).build()?;
-/// let fit = continuous::estimate(&data, &AcrtOptions {
-///     basis: BasisSpec::Polynomial { degree: 1, constant: true },
-///     ..AcrtOptions::default()
-/// })?;
-/// assert!((fit.estimate.estimate - 5.0).abs() < 1e-9);
-/// # Ok::<(), Box<dyn std::error::Error>>(())
-/// ```
-///
-/// # Errors
-///
-/// [`Error::Input`] for a polynomial without its constant of degree 0;
-/// [`Error::Unsupported`] for B-spline knots that do not define a basis, or a
-/// positive dose outside its boundary; [`Error::NoComparison`] when the units of dose 0
-/// have no weight, [`Error::NoTreated`] without a positive dose and
-/// [`Error::Singular`] for a sieve whose normal equations are singular.
-pub fn estimate(data: &ContinuousData<'_>, options: &AcrtOptions) -> Result<Acrt, Error> {
+/// The ACRT of `data` under `options`.
+fn estimate(data: &ContinuousData<'_>, options: &ContDid) -> Result<ContDidFit, Error> {
     let basis = options.basis.build()?;
     if !data
         .dose
@@ -339,7 +418,9 @@ pub fn estimate(data: &ContinuousData<'_>, options: &AcrtOptions) -> Result<Acrt
     let weight = |i: usize| data.weights.map_or(1.0, |w| w[i]);
     let fit = sieve::estimate(data.dose, data.change, &weight, basis.as_ref())?;
     let ci = normal_interval(fit.acrt, fit.se, options.level.confidence_value());
-    Ok(Acrt {
+    Ok(ContDidFit {
+        level: options.level,
+        diagnostics: Diagnostics::new(Acceptances::none()),
         estimate: estimate_from(fit.acrt, fit.se, ci, options.level),
         coefficients: fit.coefficients,
         n_treated: fit.n_treated,

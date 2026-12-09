@@ -453,8 +453,6 @@ pub(crate) struct BoundTwoPeriods {
     pub weights: Option<Vec<f64>>,
     pub covariates: Option<Mat<f64>>,
     pub clusters: Option<Vec<u32>>,
-    /// The label of each unit, on a panel.
-    pub unit_labels: Option<Labels>,
 }
 
 impl BoundTwoPeriods {
@@ -562,7 +560,6 @@ impl BoundTwoPeriods {
                 weights,
                 covariates,
                 clusters,
-                unit_labels: None,
             });
         };
         let (unit, labels) = codes("unit", unit_name, table, CodeOrder::Natural)?;
@@ -641,7 +638,6 @@ impl BoundTwoPeriods {
             clusters: clusters
                 .as_deref()
                 .map(|c| base.iter().map(|&row| c[row]).collect()),
-            unit_labels: Some(labels),
         })
     }
 }

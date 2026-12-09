@@ -69,7 +69,8 @@
 //! by the factor `sum (1 - A) pi / (1 - pi) / sum A` on the control term,
 //! which tends to 1 when the propensity model is right.
 //!
-//! [`estimate`] fits the nuisance models itself:
+//! [`MissingDid::fit`] and [`MissingDid::fit_data`] fit the nuisance
+//! models themselves:
 //!
 //! - `pi`: logistic regression of `A` on the propensity covariates, all units;
 //! - `gamma(., a)`: logistic regression of `R0` on the missingness covariates,
@@ -93,9 +94,9 @@
 //! leaves the fitted values unchanged and keeps the normal equations well
 //! conditioned. The logistic models are fitted by Newton's method with step
 //! halving, stopping after a step whose largest coefficient change (on the
-//! scaled covariates) is at most [`MissingOptions::tolerance`]; Newton's
+//! scaled covariates) is at most [`MissingDid::tolerance`]; Newton's
 //! quadratic convergence leaves an error of the order of the square of that
-//! step. A fit that does not stop within [`MissingOptions::max_iterations`]
+//! step. A fit that does not stop within [`MissingDid::max_iterations`]
 //! steps, typically because of separation, is an error, and so is a design
 //! whose Cholesky pivot leaves less than `1e-10` of a column's own squared
 //! norm, a column that is collinear with the others among the rows of the
@@ -117,14 +118,14 @@
 //! folds and halves. Without cross-fitting every model, `eta0` included, is
 //! fitted on all units, as in the authors' simulations.
 //!
-//! [`from_predictions`] takes the predictions of any learner
+//! [`MissingDid::fit_predictions`] takes the predictions of any learner
 //! instead, which is how random forests or other flexible models enter. For
 //! the inference to hold, each unit's predictions must come from models that
 //! were not fitted on that unit, by cross-fitting: split the units into `K`
 //! folds, fit every model on the other folds, predict for the fold, and pass
 //! the out-of-fold predictions of all units. Under `MarXY1` the nested
 //! regression needs its own split within the training folds, as above. The
-//! documentation of [`from_predictions`] lists the steps.
+//! documentation of [`MissingDid::fit_predictions`] lists the steps.
 //!
 //! # Variance
 //!
@@ -148,7 +149,7 @@
 //! A propensity outside `(0, propensity_ceiling)` for a control, or a
 //! `gamma` outside `(gamma_floor, 1]` for a unit with `Y0` observed, is an
 //! error: the weights `1 / (1 - pi)` and `1 / gamma` are not trimmed or
-//! clipped. [`MissingAtt`] reports the ranges of both where they enter, so
+//! clipped. [`MissingDidFit`] reports the ranges of both where they enter, so
 //! that overlap can be judged. An arm without units, an arm without any `Y0`
 //! observed, values that are not finite, and inputs of different lengths are
 //! errors.
@@ -166,7 +167,7 @@
 //! every model on all units, as [`MissingFolds::None`] does, without the
 //! cross-fitting the paper's theory assumes. On the reference's own
 //! predictions the estimate, influence function and standard error of
-//! [`from_predictions`] agree with the code's to rounding.
+//! [`MissingDid::fit_predictions`] agree with the code's to rounding.
 //!
 //! # References
 //!
@@ -182,17 +183,24 @@
 
 mod fit;
 
-use epistat_core::{Col, Estimate, InputError, Level, Seed, check};
+use epistat_core::{
+    Acceptances, CodeOrder, Col, Diagnostics, Estimate, FitError, InputError, Level, Seed, Table,
+    check,
+};
+use epistat_linalg::design::Terms;
 use epistat_inference::{ClusterRule, Clusters, Influence, InfluenceScale, Keys};
 use epistat_linalg::MatRef;
 
 use crate::error::Error;
+use crate::methods::bind::{Arms, BoundTwoPeriods, TwoPeriodRoles, required};
 use crate::inference::did_clusters::standard_error as clustered_standard_error;
 use crate::inference::{estimate_from, normal_interval, standard_error_from_influence};
 
 /// The missing-at-random assumption for the pre-treatment outcome.
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum MissingAssumption {
     /// Whether `Y0` is observed depends on the covariates and the treatment,
     /// the default.
@@ -223,7 +231,7 @@ pub enum MissingAssumption {
 /// ([`Clusters::from_codes`]).
 ///
 /// ```
-/// use epistat_did::missing::{self, MissingData, MissingOptions, NuisanceModels};
+/// use epistat_did::missing::{MissingData, MissingDid, NuisanceModels};
 /// use epistat_linalg::MatRef;
 ///
 /// let treated = [true, true, true, false, false, false, false, false];
@@ -234,14 +242,12 @@ pub enum MissingAssumption {
 ///     .covariates(MatRef::from_column_major_slice(&age, 8, 1))
 ///     .build()?;
 /// // Age in the propensity and outcome models, the missingness by arm only.
-/// let options = MissingOptions {
-///     models: NuisanceModels {
+/// let fit = MissingDid::new()
+///     .models(NuisanceModels {
 ///         missingness: Some(vec![]),
 ///         ..NuisanceModels::default()
-///     },
-///     ..MissingOptions::default()
-/// };
-/// let fit = missing::estimate(&data, &options)?;
+///     })
+///     .fit_data(&data)?;
 /// assert!(fit.estimate.estimate > 1.0);
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
@@ -401,32 +407,14 @@ impl<'a> MissingDataBuilder<'a> {
     }
 }
 
-/// The outcomes and treatment of each unit, as [`att_missing_pre`] took
-/// them.
-#[doc(hidden)]
-#[deprecated(
-    since = "0.1.0",
-    note = "use MissingData::builder, with the covariates and cluster codes in the data; removed in 0.2.0"
-)]
-#[derive(Debug, Clone, Copy)]
-pub struct MissingPreData<'a> {
-    /// Whether each unit is treated.
-    pub treated: &'a [bool],
-    /// The pre-treatment outcome, `None` where it is missing.
-    pub outcome_pre: &'a [Option<f64>],
-    /// The post-treatment outcome, observed for every unit.
-    pub outcome_post: &'a [f64],
-    /// Clusters for the standard error, and for the folds of cross-fitting;
-    /// every unit its own cluster when `None`.
-    pub clusters: Option<&'a Clusters>,
-}
-
 /// The covariates of each nuisance model, as column indices into the
-/// covariates of [`MissingData`]. Every model also has an intercept, and
+/// covariates of [`MissingData`], which on a table are the columns of the
+/// design of [`MissingDid::covariates`] in order. Every model also has an intercept, and
 /// under [`MissingAssumption::MarXY1`] the missingness model and the
 /// regression of `Y0` also have `Y1`. `None`, the default for every model,
 /// is every covariate; `Some(vec![])` is the intercept alone.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct NuisanceModels {
     /// The propensity score `pi(x)`.
     pub propensity: Option<Vec<usize>>,
@@ -439,28 +427,11 @@ pub struct NuisanceModels {
     pub nested: Option<Vec<usize>>,
 }
 
-/// The covariates of each nuisance model, as [`att_missing_pre`] took them.
-#[doc(hidden)]
-#[deprecated(
-    since = "0.1.0",
-    note = "use NuisanceModels in MissingOptions::models; removed in 0.2.0"
-)]
-#[derive(Debug, Clone, Copy)]
-pub struct MissingModels<'a> {
-    /// The propensity score `pi(x)`.
-    pub propensity: &'a [usize],
-    /// The probability `gamma` that `Y0` is observed, one model per arm.
-    pub missingness: &'a [usize],
-    /// The outcome regressions `mu0(., 1)`, `mu1(., 0)` and `mu0(., 0)`.
-    pub outcome: &'a [usize],
-    /// The nested regression `eta0`, used under
-    /// [`MissingAssumption::MarXY1`] only.
-    pub nested: &'a [usize],
-}
-
 /// Whether and how the nuisance models are cross-fitted.
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum MissingFolds {
     /// Every model is fitted on all units, the default, as in the authors'
     /// simulations.
@@ -479,6 +450,8 @@ pub enum MissingFolds {
 /// The response of the nested regression under [`MissingAssumption::MarXY1`].
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum NestedOutcome {
     /// The fitted `mu0(X, Y1, 0)`.
     Plain,
@@ -487,53 +460,198 @@ pub enum NestedOutcome {
     Augmented,
 }
 
-/// What the estimator does besides the data, built with
-/// `..MissingOptions::default()`.
-#[derive(Debug, Clone, PartialEq)]
-pub struct MissingOptions {
-    /// The missing-at-random assumption, default [`MissingAssumption::MarX`].
-    pub assumption: MissingAssumption,
-    /// The covariates of each nuisance model that [`estimate`] fits, by
-    /// default every covariate in every model. Not used by
-    /// [`from_predictions`].
-    pub models: NuisanceModels,
-    /// Whether [`estimate`] cross-fits its models, by default not. Not used
-    /// by [`from_predictions`].
-    pub folds: MissingFolds,
-    /// The level of the confidence interval, default 95%.
-    pub level: Level,
-    /// A `gamma` at or below this, for a unit whose `Y0` is observed, is an
-    /// error. Default 0, any positive `gamma` is accepted.
-    pub gamma_floor: f64,
-    /// A propensity at or above this, for a control, is an error. Default 1.
-    pub propensity_ceiling: f64,
-    /// The response of the nested regression, default augmented.
-    pub nested_outcome: NestedOutcome,
-    /// The logistic fits stop after a Newton step no larger than this in any
-    /// coefficient, on the scaled covariates. Default `1e-10`.
-    pub tolerance: f64,
-    /// The largest number of Newton steps of a logistic fit. Default 50.
-    pub max_iterations: usize,
-}
-
-impl Default for MissingOptions {
-    fn default() -> Self {
-        Self {
-            assumption: MissingAssumption::MarX,
-            models: NuisanceModels::default(),
-            folds: MissingFolds::None,
-            level: Level::default(),
-            gamma_floor: 0.0,
-            propensity_ceiling: 1.0,
-            nested_outcome: NestedOutcome::Augmented,
-            tolerance: 1e-10,
-            max_iterations: 50,
+epistat_core::spec! {
+    /// The estimators of Testa, Kennedy and Reimherr of the two-period ATT
+    /// with the pre-treatment outcome missing at random.
+    ///
+    /// [`fit`](Self::fit) reads a table in long form, one row per unit and
+    /// period: the unit; the period, with exactly two distinct values, the
+    /// later the post-treatment period; whether the unit is treated, constant
+    /// within a unit; the outcome, which is missing at the earlier period
+    /// where it is null or the unit has no row then; and optionally
+    /// covariates, read at the later period, and clusters, constant within
+    /// a unit. [`fit_data`](Self::fit_data) takes a [`MissingData`] and
+    /// ignores the roles; [`fit_predictions`](Self::fit_predictions) takes
+    /// nuisance predictions made elsewhere.
+    ///
+    /// The logistic fits of the nuisance models refuse a fit that has not
+    /// converged, so there is no nuisance policy.
+    #[derive(Debug, Clone, PartialEq)]
+    pub struct MissingDid {
+        optional {
+            /// The missing-at-random assumption.
+            assumption / get_assumption: MissingAssumption = MissingAssumption::MarX, r _;
+            /// The covariates of each nuisance model that
+            /// [`fit_data`](Self::fit_data) fits, by default every covariate
+            /// in every model. Not used by
+            /// [`fit_predictions`](Self::fit_predictions).
+            models / get_models: NuisanceModels = NuisanceModels::default(), r _;
+            /// Whether the models are cross-fitted, by default not. Not used
+            /// by [`fit_predictions`](Self::fit_predictions).
+            folds / get_folds: MissingFolds = MissingFolds::None, r _;
+            /// The level of the confidence interval.
+            level / get_level: Level = Level::P95, r _;
+            /// A `gamma` at or below this, for a unit whose `Y0` is
+            /// observed, is an error. By default 0: any positive `gamma` is
+            /// accepted.
+            gamma_floor / get_gamma_floor: f64 = 0.0, r _;
+            /// A propensity at or above this, for a control, is an error. By
+            /// default 1.
+            propensity_ceiling / get_propensity_ceiling: f64 = 1.0, r _;
+            /// The response of the nested regression, by default augmented.
+            nested_outcome / get_nested_outcome: NestedOutcome = NestedOutcome::Augmented, r _;
+            /// The logistic fits stop after a Newton step no larger than this
+            /// in any coefficient, on the scaled covariates. By default
+            /// `1e-10`.
+            tolerance / get_tolerance: f64 = 1e-10, r _;
+            /// The largest number of Newton steps of a logistic fit. By
+            /// default 50.
+            max_iterations / get_max_iterations: usize = 50, r _;
+            /// How the cluster labels are numbered.
+            cluster_order / get_cluster_order: CodeOrder = CodeOrder::Natural, r _;
+        }
+        maybe {
+            /// The column of the unit.
+            unit / get_unit: String, r _;
+            /// The column of the period, with two distinct values.
+            period / get_period: String, r _;
+            /// The column of whether the unit is treated.
+            treated / get_treated: String, r _;
+            /// The column of the outcome.
+            outcome / get_outcome: String, r _;
+            /// The covariates, without the intercept.
+            covariates / get_covariates: Terms, r _;
+            /// The column of the clusters.
+            cluster / get_cluster: String, r _;
         }
     }
 }
 
-/// Nuisance predictions for every unit, as [`from_predictions`] takes them. Every value must be finite; the ranges are checked only where a
-/// value enters the estimator.
+impl MissingDid {
+    /// The ATT of the columns of `table` that the roles name, with nuisance
+    /// models fitted here.
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Failed`] with [`Error::Input`] for a role that is not
+    /// set, a column that is missing or of the wrong kind, a null where
+    /// none may be, a period column without exactly two values, a repeated
+    /// unit and period, or a treatment or cluster that changes within a
+    /// unit; [`Error::Unbalanced`] for a unit without its later period; and
+    /// otherwise as [`fit_data`](Self::fit_data).
+    pub fn fit(&self, table: &Table<'_>) -> Result<MissingDidFit, FitError<MissingDidFit, Error>> {
+        let treated = required(self.treated.as_ref(), "treated").map_err(Error::from)?;
+        required(self.unit.as_ref(), "unit").map_err(Error::from)?;
+        let roles = TwoPeriodRoles {
+            unit: self.unit.as_ref(),
+            period: self.period.as_ref(),
+            outcome: self.outcome.as_ref(),
+            arms: Arms::Treated(treated),
+            covariates: self.covariates.as_ref(),
+            weights: None,
+            cluster: self.cluster.as_ref(),
+            cluster_order: self.cluster_order,
+            missing_pre: true,
+        };
+        let bound = BoundTwoPeriods::read(&roles, table)?;
+        let treated = bound.treated();
+        let mut builder = MissingData::builder(&treated, &bound.pre[..], &bound.post_outcome);
+        if let Some(x) = &bound.covariates {
+            builder = builder.covariates(x.as_ref());
+        }
+        if let Some(clusters) = &bound.clusters {
+            builder = builder.clusters(clusters);
+        }
+        self.fit_data(&builder.build()?)
+    }
+
+    /// The ATT of `data` with nuisance models fitted here: logistic
+    /// regressions for the propensity and the missingness, least squares
+    /// for the outcome regressions and the nested regression, with or
+    /// without cross-fitting, under [`assumption`](Self::assumption); the
+    /// roles are not read. See the module documentation.
+    ///
+    /// [`models`](Self::models) picks the covariates of each model.
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Failed`] with:
+    ///
+    /// - [`Error::Input`] for options that are invalid, and a model column
+    ///   outside the covariates.
+    /// - [`Error::NoTreated`] and [`Error::NoComparison`] for an arm without
+    ///   units, and [`Error::NoObservedPre`] for an arm without `Y0`.
+    /// - [`Error::ConstantCovariate`] for a model covariate that does not
+    ///   vary.
+    /// - [`Error::NuisanceFit`] for a nuisance model that cannot be fitted,
+    ///   among them a logistic fit that has not converged.
+    /// - [`Error::PropensityRange`] and [`Error::MissingnessRange`] for
+    ///   fitted predictions out of range.
+    /// - [`Error::NotFinite`] for an influence function that is not finite.
+    pub fn fit_data(
+        &self,
+        data: &MissingData<'_>,
+    ) -> Result<MissingDidFit, FitError<MissingDidFit, Error>> {
+        Ok(estimate(data, self)?)
+    }
+
+    /// The ATT from nuisance predictions made elsewhere, for instance
+    /// out-of-fold predictions of random forests, under
+    /// [`assumption`](Self::assumption). [`MissingPredictions`] lists what
+    /// enters where.
+    ///
+    /// For the standard error to hold, the predictions of a unit must come
+    /// from models that did not see it. With folds from [`cross_fit_folds`]
+    /// (or any other split into `K` folds), for each fold `k`:
+    ///
+    /// ```text
+    /// train = units not in fold k
+    /// pi            classifier of A on X, fitted on train
+    /// gamma(., 1)   classifier of R0 on X (and Y1 under MarXY1), on the treated of train
+    /// gamma(., 0)   the same on the controls of train
+    /// mu0(., 1)     regression of Y0 on X (and Y1 under MarXY1), on the treated of train with Y0
+    /// mu1(., 0)     regression of Y1 on X, on the controls of train
+    /// mu0(., 0)     regression of Y0 on X (and Y1 under MarXY1), on the controls of train with Y0
+    /// predict all six for the units of fold k
+    /// ```
+    ///
+    /// Under MarXY1 the nested regression comes from the two halves of
+    /// `train` given by `nested_half`: fit `mu0(., Y1, 0)` and
+    /// `gamma(., Y1, 0)` again on the first half, form the pseudo-outcome
+    /// `m + R0 (Y0 - m) / g` (or `m`) with their predictions for the
+    /// controls of the second half, regress it on `X` among those controls,
+    /// and predict for fold `k`.
+    ///
+    /// Probabilities from a classifier such as a random forest can be
+    /// exactly 0 or 1, which is an error here where they enter. Clipping
+    /// them, as the authors' code does, changes the estimand where it binds
+    /// and should be a visible choice of the caller's.
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Failed`] with:
+    ///
+    /// - [`Error::Input`] for predictions or options that are invalid.
+    /// - [`Error::NoTreated`] and [`Error::NoComparison`] for an arm without
+    ///   units.
+    /// - [`Error::NestedRegression`] for a nested regression given under
+    ///   [`MissingAssumption::MarX`] or missing under
+    ///   [`MissingAssumption::MarXY1`].
+    /// - [`Error::PropensityRange`] and [`Error::MissingnessRange`] for
+    ///   predictions out of range.
+    /// - [`Error::NotFinite`] for an influence function that is not finite.
+    pub fn fit_predictions(
+        &self,
+        data: &MissingData<'_>,
+        predictions: &MissingPredictions<'_>,
+    ) -> Result<MissingDidFit, FitError<MissingDidFit, Error>> {
+        Ok(from_predictions(data, predictions, self)?)
+    }
+}
+
+/// Nuisance predictions for every unit, as
+/// [`MissingDid::fit_predictions`] takes them. Every value must be finite;
+/// the ranges are checked only where a value enters the estimator.
 #[derive(Debug, Clone, Copy)]
 pub struct MissingPredictions<'a> {
     /// `pi(X)`. Enters for the controls.
@@ -580,9 +698,9 @@ pub struct MissingNuisance {
 /// The ATT with its influence function and the overlap of the nuisances.
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
-pub struct MissingAtt {
+pub struct MissingDidFit {
     /// The ATT with its standard error, clustered when the data have
-    /// clusters, the normal interval at [`MissingOptions::level`] and the
+    /// clusters, the normal interval at [`MissingDid::level`] and the
     /// normal p-value; a part that is not finite is `None`.
     pub estimate: Estimate,
     /// `phi_i` of every unit on the per-unit scale, keyed by row, under
@@ -610,6 +728,10 @@ pub struct MissingAtt {
     pub folds: usize,
     /// The predictions the estimate used.
     pub nuisance: MissingNuisance,
+    /// The level of the interval.
+    pub(crate) level: Level,
+    /// How the fit was reached.
+    pub(crate) diagnostics: Diagnostics,
 }
 
 /// The folds of cross-fitting, as [`cross_fit_folds`] deals them.
@@ -625,11 +747,12 @@ pub struct CrossFitFolds {
     pub nested_half: Vec<bool>,
 }
 
-/// The folds that [`estimate`] uses with [`MissingFolds::CrossFit`]: the
+/// The folds that [`MissingDid::fit_data`] uses with
+/// [`MissingFolds::CrossFit`]: the
 /// units, or the clusters, are put in a random order from `seed` and dealt
 /// to the folds in turn, and within each fold alternately to the two halves
 /// of the nested regression. For cross-fitting other learners on the same
-/// folds before [`from_predictions`].
+/// folds before [`MissingDid::fit_predictions`].
 ///
 /// # Errors
 ///
@@ -645,25 +768,8 @@ pub fn cross_fit_folds(
     Ok(CrossFitFolds { fold, nested_half })
 }
 
-/// The ATT with nuisance models fitted here: logistic regressions for the
-/// propensity and the missingness, least squares for the outcome regressions
-/// and the nested regression, with or without cross-fitting, under
-/// [`MissingOptions::assumption`]. See the module documentation.
-///
-/// [`MissingOptions::models`] picks the covariates of each model.
-///
-/// # Errors
-///
-/// - [`Error::Input`] for options that are invalid, and a model column
-///   outside the covariates.
-/// - [`Error::NoTreated`] and [`Error::NoComparison`] for an arm without
-///   units, and [`Error::NoObservedPre`] for an arm without `Y0`.
-/// - [`Error::ConstantCovariate`] for a model covariate that does not vary.
-/// - [`Error::NuisanceFit`] for a nuisance model that cannot be fitted.
-/// - [`Error::PropensityRange`] and [`Error::MissingnessRange`] for fitted
-///   predictions out of range.
-/// - [`Error::NotFinite`] for an influence function that is not finite.
-pub fn estimate(data: &MissingData<'_>, options: &MissingOptions) -> Result<MissingAtt, Error> {
+/// The ATT of `data` with nuisance models fitted here.
+fn estimate(data: &MissingData<'_>, options: &MissingDid) -> Result<MissingDidFit, Error> {
     validate_options(options)?;
     check_arms(data)?;
     let (nuisance, fold_count) = fit::fit_nuisance(data, options)?;
@@ -677,55 +783,15 @@ pub fn estimate(data: &MissingData<'_>, options: &MissingOptions) -> Result<Miss
         nested_control: nuisance.nested_control.as_deref(),
     };
     let core = estimate_core(data, &predictions, options)?;
-    core.finish(fold_count, nuisance)
+    core.finish(fold_count, nuisance, options.level)
 }
 
-/// The ATT from nuisance predictions made elsewhere, for instance out-of-fold
-/// predictions of random forests, under [`MissingOptions::assumption`].
-/// [`MissingPredictions`] lists what enters where.
-///
-/// For the standard error to hold, the predictions of a unit must come from
-/// models that did not see it. With folds from [`cross_fit_folds`] (or any
-/// other split into `K` folds), for each fold `k`:
-///
-/// ```text
-/// train = units not in fold k
-/// pi            classifier of A on X, fitted on train
-/// gamma(., 1)   classifier of R0 on X (and Y1 under MarXY1), on the treated of train
-/// gamma(., 0)   the same on the controls of train
-/// mu0(., 1)     regression of Y0 on X (and Y1 under MarXY1), on the treated of train with Y0
-/// mu1(., 0)     regression of Y1 on X, on the controls of train
-/// mu0(., 0)     regression of Y0 on X (and Y1 under MarXY1), on the controls of train with Y0
-/// predict all six for the units of fold k
-/// ```
-///
-/// Under MarXY1 the nested regression comes from the two halves of `train`
-/// given by `nested_half`: fit `mu0(., Y1, 0)` and `gamma(., Y1, 0)` again on
-/// the first half, form the pseudo-outcome `m + R0 (Y0 - m) / g` (or `m`)
-/// with their predictions for the controls of the second half, regress it on
-/// `X` among those controls, and predict for fold `k`.
-///
-/// Probabilities from a classifier such as a random forest can be exactly 0
-/// or 1, which is an error here where they enter. Clipping them, as the
-/// authors' code does, changes the estimand where it binds and should be a
-/// visible choice of the caller's.
-///
-/// # Errors
-///
-/// - [`Error::Input`] for predictions or options that are invalid.
-/// - [`Error::NoTreated`] and [`Error::NoComparison`] for an arm without
-///   units.
-/// - [`Error::NestedRegression`] for a nested regression given under
-///   [`MissingAssumption::MarX`] or missing under
-///   [`MissingAssumption::MarXY1`].
-/// - [`Error::PropensityRange`] and [`Error::MissingnessRange`] for
-///   predictions out of range.
-/// - [`Error::NotFinite`] for an influence function that is not finite.
-pub fn from_predictions(
+/// The ATT of `data` from given predictions.
+fn from_predictions(
     data: &MissingData<'_>,
     predictions: &MissingPredictions<'_>,
-    options: &MissingOptions,
-) -> Result<MissingAtt, Error> {
+    options: &MissingDid,
+) -> Result<MissingDidFit, Error> {
     validate_options(options)?;
     check_arms(data)?;
     let core = estimate_core(data, predictions, options)?;
@@ -738,109 +804,7 @@ pub fn from_predictions(
         pre_control: predictions.pre_control.to_vec(),
         nested_control: predictions.nested_control.map(<[f64]>::to_vec),
     };
-    core.finish(1, nuisance)
-}
-
-/// The view of the old data, with the clusters given by their numbers, which
-/// [`Clusters::from_codes`] numbers again unchanged.
-#[expect(deprecated, reason = "the deprecated entry points take the old data")]
-fn view<'a>(
-    data: &MissingPreData<'a>,
-    covariates: Option<MatRef<'a, f64>>,
-) -> Result<MissingData<'a>, Error> {
-    let builder = MissingData::builder(data.treated, data.outcome_pre, data.outcome_post);
-    let builder = match covariates {
-        Some(x) => builder.covariates(x),
-        None => builder,
-    };
-    let built = match data.clusters {
-        Some(clusters) => builder.clusters(clusters.of()).build()?,
-        None => builder.build()?,
-    };
-    Ok(built)
-}
-
-/// The folds of [`att_missing_pre`] with [`MissingFolds::CrossFit`].
-///
-/// # Errors
-///
-/// [`Error::Input`] for fewer than 2 folds or more folds than units (or
-/// clusters), and for clusters of another length.
-#[doc(hidden)]
-#[deprecated(
-    since = "0.1.0",
-    note = "use missing::cross_fit_folds; removed in 0.2.0"
-)]
-pub fn missing_cross_fit_folds(
-    units: usize,
-    clusters: Option<&Clusters>,
-    folds: usize,
-    seed: u64,
-) -> Result<CrossFitFolds, Error> {
-    let (fold, nested_half) = fit::fold_assignment(units, clusters, folds, seed)?;
-    Ok(CrossFitFolds { fold, nested_half })
-}
-
-/// [`estimate`] with the covariates, the assumption, the models and the
-/// folds as arguments; the same fields of `options` are not read.
-///
-/// # Errors
-///
-/// As [`estimate`], and [`Error::Input`] for data that are invalid.
-#[doc(hidden)]
-#[deprecated(
-    since = "0.1.0",
-    note = "use missing::estimate, with the covariates in MissingData and the assumption, \
-            models and folds in MissingOptions; removed in 0.2.0"
-)]
-#[expect(deprecated, reason = "the deprecated entry point takes the old data")]
-pub fn att_missing_pre(
-    data: &MissingPreData<'_>,
-    covariates: MatRef<'_, f64>,
-    assumption: MissingAssumption,
-    models: &MissingModels<'_>,
-    folds: MissingFolds,
-    options: &MissingOptions,
-) -> Result<MissingAtt, Error> {
-    let data = view(data, Some(covariates))?;
-    let options = MissingOptions {
-        assumption,
-        models: NuisanceModels {
-            propensity: Some(models.propensity.to_vec()),
-            missingness: Some(models.missingness.to_vec()),
-            outcome: Some(models.outcome.to_vec()),
-            nested: Some(models.nested.to_vec()),
-        },
-        folds,
-        ..options.clone()
-    };
-    estimate(&data, &options)
-}
-
-/// [`from_predictions`] with the assumption as an argument; the field of
-/// `options` is not read.
-///
-/// # Errors
-///
-/// As [`from_predictions`], and [`Error::Input`] for data that are invalid.
-#[doc(hidden)]
-#[deprecated(
-    since = "0.1.0",
-    note = "use missing::from_predictions, with the assumption in MissingOptions; removed in 0.2.0"
-)]
-#[expect(deprecated, reason = "the deprecated entry point takes the old data")]
-pub fn att_missing_pre_from_predictions(
-    data: &MissingPreData<'_>,
-    assumption: MissingAssumption,
-    predictions: &MissingPredictions<'_>,
-    options: &MissingOptions,
-) -> Result<MissingAtt, Error> {
-    let data = view(data, None)?;
-    let options = MissingOptions {
-        assumption,
-        ..options.clone()
-    };
-    from_predictions(&data, predictions, &options)
+    core.finish(1, nuisance, options.level)
 }
 
 fn domain(what: &'static str, value: f64, domain: &'static str) -> Error {
@@ -853,7 +817,7 @@ fn domain(what: &'static str, value: f64, domain: &'static str) -> Error {
     .into()
 }
 
-fn validate_options(options: &MissingOptions) -> Result<(), Error> {
+fn validate_options(options: &MissingDid) -> Result<(), Error> {
     if !(options.gamma_floor.is_finite() && (0.0..1.0).contains(&options.gamma_floor)) {
         return Err(domain("gamma_floor", options.gamma_floor, "[0, 1)"));
     }
@@ -895,7 +859,12 @@ struct Core {
 }
 
 impl Core {
-    fn finish(self, folds: usize, nuisance: MissingNuisance) -> Result<MissingAtt, Error> {
+    fn finish(
+        self,
+        folds: usize,
+        nuisance: MissingNuisance,
+        level: Level,
+    ) -> Result<MissingDidFit, Error> {
         if self.influence.iter().any(|value| !value.is_finite()) {
             return Err(Error::NotFinite);
         }
@@ -909,7 +878,9 @@ impl Core {
             InfluenceScale::PerUnit,
             ClusterRule::NoSmallSample,
         )?;
-        Ok(MissingAtt {
+        Ok(MissingDidFit {
+            level,
+            diagnostics: Diagnostics::new(Acceptances::none()),
             estimate: self.estimate,
             influence,
             n_treated: self.counts[0],
@@ -951,7 +922,7 @@ fn widen(range: &mut Option<(f64, f64)>, value: f64) {
 fn estimate_core(
     data: &MissingData<'_>,
     p: &MissingPredictions<'_>,
-    options: &MissingOptions,
+    options: &MissingDid,
 ) -> Result<Core, Error> {
     let n = data.treated.len();
     let nested = match (options.assumption, p.nested_control) {
@@ -1052,7 +1023,7 @@ fn estimate_core(
     })
 }
 
-fn check_gamma(unit: usize, gamma: f64, options: &MissingOptions) -> Result<(), Error> {
+fn check_gamma(unit: usize, gamma: f64, options: &MissingDid) -> Result<(), Error> {
     if gamma > options.gamma_floor && gamma > 0.0 && gamma <= 1.0 {
         Ok(())
     } else {

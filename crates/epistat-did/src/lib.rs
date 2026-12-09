@@ -280,14 +280,8 @@ pub use methods::imputation::{
 };
 pub use methods::missing;
 pub use methods::missing::{
-    CrossFitFolds, MissingAssumption, MissingAtt, MissingData, MissingDataBuilder, MissingFolds,
-    MissingNuisance, MissingOptions, MissingPredictions, NestedOutcome, NuisanceModels,
-};
-#[doc(hidden)]
-#[expect(deprecated, reason = "the 0.1 names stay one release")]
-pub use methods::missing::{
-    MissingModels, MissingPreData, att_missing_pre, att_missing_pre_from_predictions,
-    missing_cross_fit_folds,
+    CrossFitFolds, MissingAssumption, MissingData, MissingDataBuilder, MissingDid, MissingDidFit,
+    MissingFolds, MissingNuisance, MissingPredictions, NestedOutcome, NuisanceModels,
 };
 pub use methods::staggered::{StaggeredPanel, StaggeredPanelBuilder, StaggeredPanelData};
 pub use methods::sunab;
@@ -340,7 +334,7 @@ pub mod prelude {
         Inference,
     };
     pub use crate::{
-        Dcdh, Etwfe, Imputation, MissingData, MissingOptions, StaggeredPanel,
+        Dcdh, Etwfe, Imputation, MissingData, MissingDid, StaggeredPanel,
         StaggeredPanelBuilder, Sunab, SwitchingPanel, SynthDid, Twfe, TwfeForm,
         TwoPeriodData, TwoPeriodDataBuilder, TwoStage, bacon, cohort, continuous,
         dcdh, did_cc, etwfe, imputation, missing, sunab, synthdid, triple_did, twfe, two_period,

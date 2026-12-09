@@ -54,7 +54,9 @@ use crate::inference::did_variance;
 use crate::methods::att_gt::{Aggte, AggteType, AttGtFit};
 use crate::methods::bacon::BaconDecomposition;
 use crate::methods::dcdh::DcdhFit;
+use crate::methods::continuous::ContDidFit;
 use crate::methods::did_cc::DidCcFit;
+use crate::methods::missing::MissingDidFit;
 use crate::methods::etwfe::{EtwfeFit, EtwfeTerm};
 use crate::methods::fe_output::relative_period_name;
 use crate::methods::fitted::{display, tidy_table};
@@ -760,13 +762,14 @@ impl fmt::Display for BaconDecomposition {
 
 /// The one-term table `att` of an estimate with its own standard error.
 fn att_table(
+    term: &str,
     estimate: &epistat_core::Estimate,
     level: Level,
     variance: VarianceKind,
 ) -> Result<Coefficients, Error> {
     robust_only(variance)?;
     normal_table(
-        vec!["att".to_owned()],
+        vec![term.to_owned()],
         &[Some(estimate.estimate)],
         diagonal(&[estimate.se.map(|se| se * se)])?,
         level,
@@ -775,14 +778,14 @@ fn att_table(
 }
 
 macro_rules! att_fit {
-    ($fit:ty, $title:literal, |$this:ident| $n:expr) => {
+    ($fit:ty, $term:literal, $title:literal, |$this:ident| $n:expr) => {
         impl Tidy for $fit {
             fn coefficients(
                 &self,
                 level: Level,
                 variance: VarianceKind,
             ) -> Result<Coefficients, Error> {
-                att_table(&self.estimate, level, variance)
+                att_table($term, &self.estimate, level, variance)
             }
 
             fn default_variance(&self) -> VarianceKind {
@@ -820,17 +823,27 @@ macro_rules! att_fit {
     };
 }
 
-att_fit!(TwoPeriodFit, "Two-period difference-in-differences", |fit| fit
+att_fit!(TwoPeriodFit, "att", "Two-period difference-in-differences", |fit| fit
     .n_treated
     + fit.n_control);
-att_fit!(TripleDidFit, "Triple difference-in-differences", |fit| fit
+att_fit!(TripleDidFit, "att", "Triple difference-in-differences", |fit| fit
     .influence
     .n_units());
 att_fit!(
     DidCcFit,
+    "att",
     "Difference-in-differences under compositional changes",
     |fit| fit.n_treated_post + fit.n_treated_pre + fit.n_control_post + fit.n_control_pre
 );
+att_fit!(
+    MissingDidFit,
+    "att",
+    "Difference-in-differences with the pre-treatment outcome missing at random",
+    |fit| fit.n_treated + fit.n_control
+);
+att_fit!(ContDidFit, "acrt", "Average causal response on the treated", |fit| fit
+    .n_treated
+    + fit.n_control);
 
 #[cfg(test)]
 mod tests {
