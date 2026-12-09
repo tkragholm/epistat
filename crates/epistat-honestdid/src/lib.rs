@@ -114,9 +114,7 @@ pub mod prelude {
         SensitivityMethod, SensitivityRow, SensitivitySummary, Shape, Target,
     };
     pub use crate::pretrends::{self, Critical, PretrendAnalysis, Pretrends, Violation};
-    pub use epistat_core::{
-        Bootstrap, Covariance, Estimate, EventStudy, Fitted, Interval, Level, Seed, Solver,
-    };
+    pub use epistat_core::prelude::*;
 }
 
 #[cfg(doctest)]

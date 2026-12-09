@@ -76,7 +76,7 @@ use core::fmt;
 
 use epistat_core::{
     Acceptances, Bootstrap, Col, Diagnostics, Estimate, EventStudy, FitError, FitPolicy, Fitted,
-    Glance, InputError, Interval, Level, NonConvergence, Seed, Solver, Table,
+    Glance, InputError, Interval, Level, Seed, Solver, Table,
 };
 use epistat_linalg::cholesky::{self, Pivot};
 use rayon::prelude::*;
@@ -1447,8 +1447,9 @@ epistat_core::spec! {
             /// How the pointwise level is chosen.
             calibration / get_calibration: Calibration = Calibration::Bonferroni, r _;
             /// What the region accepts of an adaptive surface that did not
-            /// settle within its iterations.
-            non_convergence / get_non_convergence: NonConvergence = NonConvergence::Error, r _;
+            /// settle within its iterations; by default nothing, and the
+            /// region is refused with the fit inside.
+            policy / get_policy: FitPolicy = FitPolicy::strict(), r _;
             /// What the region accepts of a program that ended almost
             /// solved.
             solver / get_solver: Solver = Solver::Error, r _;
@@ -1599,7 +1600,7 @@ impl JointPath {
     /// [`FitError::Refused`], holding the region, when a program ended
     /// `AlmostSolved` and [`solver`](Self::solver) does not accept it, or an
     /// adaptive surface did not settle and
-    /// [`non_convergence`](Self::non_convergence) does not accept it.
+    /// [`policy`](Self::policy) does not accept it.
     /// Otherwise [`FitError::Failed`] with: [`Error::Input`] for a
     /// restriction without exactly one value, a value that is negative or
     /// not finite, directions of the wrong length or all zero, no draws, or
@@ -1690,7 +1691,7 @@ impl JointPath {
         let n_post = input.num_post_periods();
         let level = self.level;
         let accepted = Acceptances::none()
-            .with_policy(FitPolicy::strict().non_convergence(self.non_convergence))
+            .with_policy(self.policy)
             .with_solver(self.solver);
         let finish = |points: Vec<JointPathPoint>,
                       pointwise_level: Level,

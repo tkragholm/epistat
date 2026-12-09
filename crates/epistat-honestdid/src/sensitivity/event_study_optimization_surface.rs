@@ -95,7 +95,7 @@ fn refine_direction_with_argmin(
         .policy(FitPolicy::strict().accept_non_convergence());
     let problem = DirectionVarianceObjective { sigma_post };
     let minimum = solver
-        .minimize(simplex, |param| problem.cost(param))
+        .minimise(simplex, |param| problem.cost(param))
         .map_err(|error| EngineError::Optim(error.into_error()))?;
     Ok(canonicalize_unit_direction(&minimum.x))
 }
