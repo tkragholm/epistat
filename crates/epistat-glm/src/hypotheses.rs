@@ -346,7 +346,7 @@ impl GlmFit {
     ///     WaldVcov::Robust(SandwichType::Hc3),
     ///     WaldReference::ChiSquare,
     /// )?;
-    /// assert_eq!(test.df, Some(2.0));
+    /// assert_eq!(test.df(), Some(2.0));
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     ///

@@ -237,7 +237,7 @@ fn assign(risk: &[f64], grouping: Grouping) -> Result<Assignment, Error> {
 /// let risk = [0.1, 0.2, 0.3, 0.3, 0.5, 0.6, 0.4, 0.8, 0.2, 0.9];
 /// let hl = hosmer_lemeshow(&y, &risk, Grouping::Quantiles(4))?;
 /// assert_eq!(hl.groups.iter().map(|g| g.n).sum::<usize>(), 10);
-/// assert_eq!(hl.test.df, Some(hl.groups.len() as f64 - 2.0));
+/// assert_eq!(hl.test.df(), Some(hl.groups.len() as f64 - 2.0));
 /// # Ok::<(), epistat_glm::Error>(())
 /// ```
 ///

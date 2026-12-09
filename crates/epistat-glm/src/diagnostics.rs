@@ -542,8 +542,8 @@ impl GlmFit {
     /// let data = GlmData::builder(x.as_ref(), &y).build()?;
     /// let fit = Glm::new(Family::Poisson, Link::Log).fit(&data)?;
     /// let test = fit.goodness_of_fit(&data, GoodnessOfFit::Deviance)?;
-    /// assert_eq!(test.statistic, Some(fit.deviance));
-    /// assert_eq!(test.df, Some(4.0));
+    /// assert_eq!(test.statistic(), Some(fit.deviance));
+    /// assert_eq!(test.df(), Some(4.0));
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     ///
