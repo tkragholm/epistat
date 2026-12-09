@@ -20,21 +20,33 @@
 //! | [`crude`] | the crude risks, risk difference and risk ratio of two groups from one record per person | `stats::prop.test`, `epiR::epi.2by2` |
 //! | [`balance`] | standardised mean differences, variance ratios, eCDF and eQQ distances, Cramér's V | `cobalt`, `MatchIt` |
 //!
-//! The [`prelude`] holds the names a first program uses. A rate ratio from
-//! the person-time of two groups, and a standardised incidence ratio:
+//! The [`prelude`] holds the names a first program uses. A rate per 1000
+//! person-years, a rate ratio and a Mantel-Haenszel odds ratio from one row
+//! per person, and a standardised incidence ratio:
 //!
 //! ```
 //! use epistat_epi::prelude::*;
 //!
 //! # fn main() -> Result<(), Box<dyn std::error::Error>> {
-//! let table = PersonTime2 {
-//!     exposed_events: 30.0,
-//!     exposed_time: 1_200.0,
-//!     unexposed_events: 12.0,
-//!     unexposed_time: 1_500.0,
-//! };
-//! let rr = rates::rate_ratio(&table, Level::P95)?;
-//! assert!((rr.estimate - 3.125).abs() < 1e-12);
+//! let data = Table::builder()
+//!     .col("sex", &["F", "F", "F", "F", "M", "M", "M", "M"])
+//!     .col("treated", &[true, true, false, false, true, true, false, false])
+//!     .col("admitted", &[true, false, true, false, true, true, false, true])
+//!     .col("events", &[3.0, 1.0, 0.0, 2.0, 4.0, 2.0, 1.0, 1.0])
+//!     .col("person_years", &[310.0, 290.0, 400.0, 350.0, 280.0, 300.0, 380.0, 410.0])
+//!     .build()?;
+//!
+//! let arms = PersonTime2::from_table(&data, "treated", "events", "person_years")?;
+//! let treated = PersonTime { events: arms.exposed_events, time: arms.exposed_time };
+//! let per_1000 = Per::new(1000.0, TimeUnit::Years);
+//! let rate = rates::crude_rate(treated, Level::P95, per_1000, TimeUnit::Years)?;
+//! println!("rate per 1000 person-years {rate}");
+//! let rr = rates::rate_ratio(&arms, Level::P95)?;
+//! println!("rate ratio {rr}");
+//!
+//! let tables = mantel_haenszel::tables_from_table(&data, "sex", "treated", "admitted")?;
+//! let pooled = mantel_haenszel::odds_ratio(&tables, Level::P95)?;
+//! println!("odds ratio within sex {}", pooled.estimate);
 //!
 //! let events = ObservedExpected { observed: 30.0, expected: 20.0 };
 //! let ratio = sir::sir(events, Level::P95, SirInterval::Exact)?;
@@ -133,14 +145,13 @@ pub use epistat_core::{Classify, ErrorKind, InputError};
 /// ```
 /// use epistat_epi::prelude::*;
 ///
-/// let table = Counts2x2 {
-///     exposed_cases: 20.0,
-///     exposed_noncases: 80.0,
-///     unexposed_cases: 10.0,
-///     unexposed_noncases: 90.0,
-/// };
+/// let data = Table::builder()
+///     .col("treated", &[true, true, true, false, false, false])
+///     .col("case", &[true, true, false, true, false, false])
+///     .build()?;
+/// let table = Counts2x2::from_table(&data, "treated", "case")?;
 /// let pooled = mantel_haenszel::odds_ratio(&[table], Level::P95)?;
-/// assert!((pooled.estimate.estimate - 2.25).abs() < 1e-12);
+/// assert!((pooled.estimate.estimate - 4.0).abs() < 1e-12);
 /// # Ok::<(), epistat_epi::Error>(())
 /// ```
 pub mod prelude {
@@ -159,7 +170,7 @@ pub mod prelude {
         mantel_haenszel, rates, rosenbaum, signed_rank, sir, standardisation, tables,
     };
     pub use epistat_core::{
-        Bootstrap, CaseWeights, Estimate, Interval, Level, Per, Probability, Scale, Seed, Test,
-        TimeUnit,
+        Bootstrap, CaseWeights, Estimate, Interval, Level, Per, Probability, Scale, Seed, Table,
+        Test, TimeUnit,
     };
 }

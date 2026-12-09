@@ -19,14 +19,14 @@ regression against enumeration in R and the examples of Stata's
 use epistat_epi::prelude::*;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let table = PersonTime2 {
-        exposed_events: 30.0,
-        exposed_time: 1_200.0,
-        unexposed_events: 12.0,
-        unexposed_time: 1_500.0,
-    };
-    let rr = rates::rate_ratio(&table, Level::P95)?;
-    println!("rate ratio {:.2}", rr.estimate);
+    let data = Table::builder()
+        .col("treated", &[true, true, false, false, true, false])
+        .col("events", &[3.0, 1.0, 0.0, 2.0, 4.0, 1.0])
+        .col("person_years", &[310.0, 290.0, 400.0, 350.0, 280.0, 380.0])
+        .build()?;
+    let arms = PersonTime2::from_table(&data, "treated", "events", "person_years")?;
+    let rr = rates::rate_ratio(&arms, Level::P95)?;
+    println!("rate ratio {rr}");
     Ok(())
 }
 ```

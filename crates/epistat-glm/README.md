@@ -4,15 +4,20 @@
 use epistat_glm::prelude::*;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let age = [30.0, 41.0, 52.0, 38.0, 60.0, 45.0, 33.0, 58.0];
-    let x = from_columns(&[&age], true)?;
-    let y = [0.0, 1.0, 1.0, 0.0, 1.0, 0.0, 0.0, 1.0];
-    let data = GlmData::builder(x.as_ref(), &y)
-        .names(&["(Intercept)", "age"])
+    let age = [30.0, 41.0, 52.0, 38.0, 60.0, 45.0, 33.0, 58.0, 49.0, 36.0, 55.0, 42.0];
+    let sex = ["F", "M", "F", "M", "M", "F", "F", "M", "F", "M", "F", "M"];
+    let admitted = [false, true, true, false, true, false, false, true, false, true, true, false];
+    let data = Table::builder()
+        .col("age", &age)
+        .col("sex", &sex)
+        .col("admitted", &admitted)
         .build()?;
-    let fit = Glm::new(Family::Binomial, Link::Logit).fit(&data)?;
-    let odds_ratios = fit.tidy()?.exp().expect("log odds ratios");
-    println!("{:?}", odds_ratios.get("age"));
+    let fit = Glm::binomial(Link::Logit)
+        .outcome("admitted")
+        .terms(Terms::new().numeric("age").factor("sex"))
+        .fit(&data)?;
+    println!("{fit}");
+    println!("odds ratio, men {}", fit.ratio("sex[M]")?);
     Ok(())
 }
 ```
@@ -21,10 +26,10 @@ Generalised linear models (Gaussian, binomial, Poisson, gamma, Tweedie, negative
 binomial with a given shape, and quasi-Poisson and quasi-binomial,
 with identity, log, logit, probit and complementary log-log links) fitted by IRLS as
 R's `glm.fit` does: the same starting values, step halving and convergence rule, with prior
-weights, offsets, starting coefficients and an optional ridge. Each model takes
-its data as one checked view (`GlmData`, `GeeData`, `OrdinalData`,
-`MultinomData`), every covariance knows its dimension, and every error is one
-`Error` with a stable code. `Fit::full_rank` gives the coefficients of a fit
+weights, offsets or exposures, starting coefficients and an optional ridge.
+Each model is a specification that reads a table's columns by name and
+builds its design from typed terms, every covariance knows its dimension,
+and every error is one `Error` with a stable code. `Fit::full_rank` gives the coefficients of a fit
 that converged with no aliased column and refuses any other, and
 `Glm::predict` gives the means of a fit on new rows. Coefficients,
 deviances, iteration counts and standard errors agree with R's `glm()` on

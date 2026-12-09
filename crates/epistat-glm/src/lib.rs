@@ -17,20 +17,48 @@
 //! holds the names a first program needs, and [`engine`] the views a crate
 //! that has built its own design fits through.
 //!
-//! A logistic regression and its odds ratio by name:
+//! A logistic regression with an odds ratio by its design name, and a
+//! Poisson rate model whose exposure is the person-time:
 //!
 //! ```
 //! use epistat_glm::prelude::*;
 //!
-//! let age = [30.0, 41.0, 52.0, 38.0, 60.0, 45.0, 33.0, 58.0];
-//! let admitted = [0_i32, 1, 1, 0, 1, 0, 0, 1];
-//! let data = Table::builder().col("age", &age).col("admitted", &admitted).build()?;
+//! let age = [30.0, 41.0, 52.0, 38.0, 60.0, 45.0, 33.0, 58.0, 49.0, 36.0, 55.0, 42.0];
+//! let sex = ["F", "M", "F", "M", "M", "F", "F", "M", "F", "M", "F", "M"];
+//! let admitted = [false, true, true, false, true, false, false, true, false, true, true, false];
+//! let data = Table::builder()
+//!     .col("age", &age)
+//!     .col("sex", &sex)
+//!     .col("admitted", &admitted)
+//!     .build()?;
 //! let fit = Glm::binomial(Link::Logit)
 //!     .outcome("admitted")
-//!     .terms(Terms::new().numeric("age"))
+//!     .terms(Terms::new().numeric("age").factor("sex"))
 //!     .fit(&data)?;
-//! let odds_ratios = fit.tidy()?.exp().expect("log odds ratios");
-//! assert!(odds_ratios.get("age").is_some());
+//! println!("{fit}");
+//! let or_male = fit.ratio("sex[M]")?;
+//! assert!(or_male.estimate > 1.0);
+//!
+//! // glm(events ~ treated + offset(log(person_years)), family = poisson)
+//! let cohort = Table::builder()
+//!     .col("events", &[2.0, 5.0, 1.0, 7.0, 3.0, 4.0])
+//!     .col("person_years", &[410.0, 380.0, 290.0, 520.0, 330.0, 450.0])
+//!     .col("treated", &[false, true, false, true, true, false])
+//!     .build()?;
+//! let poisson = Glm::poisson(Link::Log)
+//!     .outcome("events")
+//!     .terms("treated")
+//!     .exposure("person_years")
+//!     .fit(&cohort)?;
+//! println!("rate ratio {}", poisson.ratio("treated[true]")?);
+//!
+//! // Rates per 1000 person-years, untreated and treated.
+//! let per_1000 = Table::builder()
+//!     .col("treated", [false, true])
+//!     .col("person_years", [1000.0; 2])
+//!     .build()?;
+//! let rates = poisson.predict(&per_1000, Prediction::Response)?;
+//! assert_eq!(rates.f64("estimate")?.len(), 2);
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
@@ -254,19 +282,23 @@ pub use epistat_inference::{Clusters, Error as InferenceError};
 pub use epistat_linalg::{Error as LinalgError, MatMut};
 pub use epistat_stats::Error as StatsError;
 
-/// The names a first program needs: the data views and their builders, the
-/// models and their fits, the families and links, and the
-/// `epistat_core` types their signatures use.
+/// The names a first program needs: the models and their fits, the
+/// families and links, the terms of a design, and the `epistat_core` types
+/// their signatures use.
 ///
 /// ```
 /// use epistat_glm::prelude::*;
 ///
-/// let x = Mat::from_fn(8, 2, |i, j| if j == 0 { 1.0 } else { i as f64 });
-/// let y = [0.0, 1.0, 0.0, 0.0, 1.0, 1.0, 0.0, 1.0];
-/// let data = GlmData::builder(x.as_ref(), &y).build()?;
-/// let fit = Glm::new(Family::Poisson, Link::Log).fit(&data)?;
-/// let table = fit.robust_coefficients(&data, None, SandwichType::Hc1, Level::P95)?;
-/// assert!(table.get("x1").is_some());
+/// let data = Table::builder()
+///     .col("y", &[0.0, 1.0, 0.0, 0.0, 1.0, 1.0, 0.0, 1.0])
+///     .col("x", &[0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0])
+///     .build()?;
+/// let fit = Glm::poisson(Link::Log)
+///     .outcome("y")
+///     .terms("x")
+///     .robust(SandwichType::Hc1)
+///     .fit(&data)?;
+/// assert!(fit.tidy()?.get("x").is_some());
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub mod prelude {
