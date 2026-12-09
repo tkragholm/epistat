@@ -1,25 +1,25 @@
 //! Sums in fixed point: each term rounded to a number of decimals and the
 //! terms added exactly as integers.
 //!
-//! A [`FixedPoint`] holds the scale `10^places`. A term `x` becomes the integer
-//! `round(x * 10^places)`, the `f64` product rounded to the nearest integer
+//! A [`FixedPoint`] holds the scale $10^{\text{places}}$. A term $x$ becomes the integer
+//! $\operatorname{round}(x \cdot 10^{\text{places}})$, the `f64` product rounded to the nearest integer
 //! with ties to even. The integers are added as `i128`, so the total does not
-//! depend on the order of the terms, and a total `t` is read as the `f64`
-//! nearest `t`, divided by `10^places`.
+//! depend on the order of the terms, and a total $t$ is read as the `f64`
+//! nearest $t$, divided by $10^{\text{places}}$.
 //!
 //! This is the arithmetic of polars' `cast(Decimal(38, places)).sum()
 //! .cast(Float64)`, and the results are bit for bit those of that expression.
-//! The product `x * 10^places` is rounded, not the exact binary value of `x`:
-//! `0.35` at one place gives `0.4` although the double nearest 0.35 lies just
-//! below it, because `0.35 * 10` is exactly 3.5 in `f64`.
+//! The product $x \cdot 10^{\text{places}}$ is rounded, not the exact binary value of $x$:
+//! 0.35 at one place gives 0.4 although the double nearest 0.35 lies just
+//! below it, because $0.35 \times 10$ is exactly 3.5 in `f64`.
 //!
-//! A term or a total whose scaled magnitude reaches `10^38` is refused, as
+//! A term or a total whose scaled magnitude reaches $10^{38}$ is refused, as
 //! `Decimal(38, places)` cannot hold it. Polars refuses such a term too, but
 //! not such a total: it wraps around once the sum passes the `i128` range and
-//! returns it unchecked between `10^38` and `2^127`.
+//! returns it unchecked between $10^{38}$ and $2^{127}$.
 //!
 //! Each term loses at most half a unit in the last decimal to the rounding, so
-//! a sum of `k` terms is within `k * 0.5 * 10^-places` of the exact sum of the
+//! a sum of $k$ terms is within $0.5 \thinspace k \times 10^{-\text{places}}$ of the exact sum of the
 //! terms as given.
 //!
 //! ```
@@ -39,7 +39,7 @@ use epistat_core::InputError;
 
 use crate::Error;
 
-/// The largest number of decimals for which `10^places` is exact in an `f64`.
+/// The largest number of decimals for which $10^{\text{places}}$ is exact in an `f64`.
 pub const MAX_PLACES: u32 = 22;
 
 const POWERS_OF_TEN: [f64; 23] = [
@@ -47,12 +47,12 @@ const POWERS_OF_TEN: [f64; 23] = [
     1e17, 1e18, 1e19, 1e20, 1e21, 1e22,
 ];
 
-/// `10^38`, the first magnitude `Decimal(38, _)` cannot hold.
+/// $10^{38}$, the first magnitude `Decimal(38, _)` cannot hold.
 const LIMIT: u128 = 10u128.pow(38);
 
 /// Scaled terms below this magnitude are converted through an `i64`, whose
-/// conversion is one instruction where the `i128` one is a library call; 2^63
-/// is 9.22e18.
+/// conversion is one instruction where the `i128` one is a library call;
+/// $2^{63}$ is $9.22 \times 10^{18}$.
 const I64_BOUND: f64 = 9.0e18;
 
 /// The scale of a fixed-point sum to `places` decimals.
@@ -63,7 +63,7 @@ pub struct FixedPoint {
 }
 
 impl FixedPoint {
-    /// The scale `10^places`.
+    /// The scale $10^{\text{places}}$.
     ///
     /// # Errors
     ///
@@ -86,19 +86,19 @@ impl FixedPoint {
         self.places
     }
 
-    /// `10^places`.
+    /// $10^{\text{places}}$.
     #[must_use]
     pub const fn scale(self) -> f64 {
         self.scale
     }
 
-    /// `value` scaled by `10^places` and rounded to the nearest integer, ties
+    /// `value` scaled by $10^{\text{places}}$ and rounded to the nearest integer, ties
     /// to even.
     ///
     /// # Errors
     ///
     /// [`Error::FixedPointNotFinite`] when `value` is NaN or infinite, and
-    /// [`Error::FixedPointOverflow`] when its scaled magnitude is `10^38` or
+    /// [`Error::FixedPointOverflow`] when its scaled magnitude is $10^{38}$ or
     /// more.
     #[expect(
         clippy::cast_possible_truncation,
@@ -132,7 +132,7 @@ impl FixedPoint {
     /// # Errors
     ///
     /// As [`term`](Self::term), and [`Error::FixedPointOverflow`] when the sum
-    /// passes the `i128` range. A total between `10^38` and that range is
+    /// passes the `i128` range. A total between $10^{38}$ and that range is
     /// refused by [`value`](Self::value).
     pub fn add(self, total: &mut i128, value: f64) -> Result<(), Error> {
         let term = self.term(value)?;
@@ -141,11 +141,11 @@ impl FixedPoint {
     }
 
     /// The total as the `f64` it stands for: the integer rounded to the
-    /// nearest `f64`, divided by `10^places`.
+    /// nearest `f64`, divided by $10^{\text{places}}$.
     ///
     /// # Errors
     ///
-    /// [`Error::FixedPointOverflow`] when the magnitude of `total` is `10^38`
+    /// [`Error::FixedPointOverflow`] when the magnitude of `total` is $10^{38}$
     /// or more.
     #[expect(
         clippy::cast_precision_loss,

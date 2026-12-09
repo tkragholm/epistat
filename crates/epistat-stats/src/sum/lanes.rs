@@ -9,11 +9,11 @@
 //!
 //! # Order of operations
 //!
-//! For `values` of length `n`, the first `n - n mod 8` terms are added into the
-//! lanes, lane `j` taking the terms at positions `j`, `j + 8`, `j + 16` and so
-//! on in order. The lanes are folded onto each other, lane `j` gaining lane
-//! `j + 4`, then `j + 2`, then `j + 1`, so the total is
-//! `((l0 + l4) + (l2 + l6)) + ((l1 + l5) + (l3 + l7))`. The last `n mod 8` terms
+//! For `values` of length $n$, the first $n - (n \bmod 8)$ terms are added into the
+//! lanes, lane $j$ taking the terms at positions $j$, $j + 8$, $j + 16$ and so
+//! on in order. The lanes are folded onto each other, lane $j$ gaining lane
+//! $j + 4$, then $j + 2$, then $j + 1$, so the total is
+//! $((l_0 + l_4) + (l_2 + l_6)) + ((l_1 + l_5) + (l_3 + l_7))$. The last $n \bmod 8$ terms
 //! are added to a separate total from left to right, and the result is the lane
 //! total plus that tail. With fewer than 8 terms the lanes hold zero and the
 //! result is the sequential sum. The terms of a product or other map are
@@ -21,7 +21,7 @@
 //! product is fused with an addition.
 //!
 //! The error of the lane sum is bounded as for any recursive sum by
-//! `(n / 8 + 10) u` times the sum of the absolute terms, `u = 2^-53`, a
+//! $(n / 8 + 10) \thinspace u$ times the sum of the absolute terms, $u = 2^{-53}$, a
 //! factor of about 8 below the sequential bound for long inputs. It is not the
 //! correctly rounded sum. Where a result is defined by an order of operations,
 //! as in [`crate::sum::blocked`], [`crate::sum::compensated`] and

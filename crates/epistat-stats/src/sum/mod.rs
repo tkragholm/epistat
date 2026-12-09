@@ -16,38 +16,36 @@
 //! # Compensated sum
 //!
 //! [`compensated`] is Neumaier's improvement of Kahan's summation \[1\], in the
-//! order of operations of CPython 3.12 and later. With running total `s` and
-//! compensation `c`, for each term `v`:
+//! order of operations of CPython 3.12 and later. With running total $s$ and
+//! compensation $c$, for each term $v$:
 //!
-//! ```text
-//! t = s + v
-//! c = c + ((s - t) + v)    if |s| >= |v|
-//! c = c + ((v - t) + s)    otherwise
-//! s = t
-//! ```
+//! $$
+//! \begin{aligned}
+//! t &\leftarrow s + v, \cr
+//! c &\leftarrow \begin{cases} c + ((s - t) + v) & \text{if } \lvert s \rvert \ge \lvert v \rvert, \cr c + ((v - t) + s) & \text{otherwise,} \end{cases} \cr
+//! s &\leftarrow t.
+//! \end{aligned}
+//! $$
 //!
-//! The expression in `c` is the rounding error of `s + v`, recovered exactly
-//! when the larger operand is subtracted first. The result is `s + c`. The
+//! The expression in $c$ is the rounding error of $s + v$, recovered exactly
+//! when the larger operand is subtracted first. The result is $s + c$. The
 //! compensation is added only when it is finite and non-zero, so a sum with an
 //! infinite term stays infinite instead of becoming NaN, as in CPython. The
-//! error is not exact in general. It is about `2^-53` times the sum of the
+//! error is not exact in general. It is about $2^{-53}$ times the sum of the
 //! absolute values, plus terms of second order in the rounding error.
 //!
 //! # Kahan sum
 //!
 //! [`kahan`] is Kahan's compensated summation \[3\], in the order of
 //! operations of polars 1.41's Float64 `sum` inside `group_by(...).agg`, which
-//! adds the rows of a group in row order. With running total `s` and
-//! compensation `c`, both starting at 0, for each term `v`:
+//! adds the rows of a group in row order. With running total $s$ and
+//! compensation $c$, both starting at 0, for each term $v$:
 //!
-//! ```text
-//! y = v - c
-//! t = s + y
-//! c = (t - s) - y
-//! s = t
-//! ```
+//! $$
+//! y \leftarrow v - c, \qquad t \leftarrow s + y, \qquad c \leftarrow (t - s) - y, \qquad s \leftarrow t.
+//! $$
 //!
-//! The result is `s`. Unlike [`compensated`], the compensation is carried into
+//! The result is $s$. Unlike [`compensated`], the compensation is carried into
 //! the next term rather than added at the end, so the two differ in the last
 //! bit on some inputs.
 //!
@@ -61,35 +59,35 @@
 //! For its first 32 non-zero finite terms it keeps Shewchuk's exact
 //! partials \[2\], the algorithm of `math.fsum()`: a list of
 //! non-overlapping partial sums whose exact total equals the exact sum of
-//! the terms so far. Adding a term `x` runs through the partials `y`. For
-//! each, with `big` the larger and `small` the smaller in absolute value:
+//! the terms so far. Adding a term $x$ runs through the partials $y$. For
+//! each, with $b$ the larger and $a$ the smaller of $x$ and $y$ in absolute value:
 //!
-//! ```text
-//! hi = big + small,    lo = small - (hi - big)
-//! ```
+//! $$
+//! h = b + a, \qquad l = a - (h - b).
+//! $$
 //!
-//! Here `hi + lo = big + small` exactly. A non-zero `lo` is kept as a partial, and
-//! `hi` carries on as `x`. A non-zero last `x` becomes a new partial. The partials
-//! are then summed from the largest down until a remainder `lo` is non-zero.
-//! If the remainder `lo` and the next partial have the same sign, the exact
-//! sum lies on the far side of a tie or beyond it, so the code doubles `lo`,
-//! adds it to `hi`, and uses that sum if the addition was exact. This is the
+//! Here $h + l = b + a$ exactly. A non-zero $l$ is kept as a partial, and
+//! $h$ carries on as $x$. A non-zero last $x$ becomes a new partial. The partials
+//! are then summed from the largest down until a remainder $l$ is non-zero.
+//! If the remainder $l$ and the next partial have the same sign, the exact
+//! sum lies on the far side of a tie or beyond it, so the code doubles $l$,
+//! adds it to $h$, and uses that sum if the addition was exact. This is the
 //! correction that makes the sum correctly rounded in the tie case.
 //!
 //! From the 33rd term on it holds the sum in a fixed-point accumulator in the
 //! manner of Neal's superaccumulator \[4\]. Every finite double is an integer
-//! multiple of `2^-1074`, so the exact sum is an integer in those units, held
+//! multiple of $2^{-1074}$, so the exact sum is an integer in those units, held
 //! as 70 signed 64-bit chunks of 32 bits each with 32 bits of room for
 //! carries. A term adds its 53-bit significand, shifted to its exponent, into
 //! the two or three chunks it covers, with no branch on the values and no
-//! rounding; the carries are propagated every 2^30 terms and before the sum
+//! rounding; the carries are propagated every $2^{30}$ terms and before the sum
 //! is read. Reading it finds the highest non-zero chunk and rounds the bits
 //! below the 53rd, half to even, as one rounding of the exact value. The
 //! partials are moved into the accumulator, which holds their exact sum, so
 //! the switch does not change the result. Short sums, such as the groups of
 //! [`exact_by_group`], stay in the partials, which are fast for a few terms.
 //!
-//! A term of `2^1000` or more in absolute value moves the sum to the
+//! A term of $2^{1000}$ or more in absolute value moves the sum to the
 //! accumulator at once, so no partial sum overflows, and a sum beyond the
 //! range of `f64` is infinite only when its exact value is. Terms that are
 //! not finite are kept apart in an IEEE sum of their own, which is the
@@ -99,15 +97,15 @@
 //!
 //! # Exact sums by group
 //!
-//! [`exact_by_group`] gives, for rows with group `g(i)` and terms `x_ic` in
-//! columns `c = 0, ..., C-1`, every total
+//! [`exact_by_group`] gives, for rows $i$ with group $g(i)$ and terms $x_{ic}$ in
+//! columns $c = 0, \dots, C - 1$, every total
 //!
-//! ```text
-//! S_gc = round( sum over rows i with g(i) = g of x_ic ),
-//! ```
+//! $$
+//! S_{gc} = \operatorname{round}\Bigl(\sum_{i : g(i) = g} x_{ic}\Bigr),
+//! $$
 //!
-//! each the correctly rounded sum of [`exact`]. A counting sort lists the
-//! rows of each group, in `O(n + G)` time and one `u32` per row, and each
+//! each the correctly rounded sum of [`exact`]. With $G$ groups and $n$ rows,
+//! a counting sort lists the rows of each group, in $O(n + G)$ time and one `u32` per row, and each
 //! group is then summed by one [`Exact`] per column, which is cleared and
 //! reused for the next group, so the sums allocate nothing per group. Blocks
 //! of groups run in parallel. Since each total is the correctly rounded
@@ -122,14 +120,14 @@
 //! # Blocked sum
 //!
 //! [`blocked`] adds in the order of the float sum of polars 1.41, a
-//! pairwise sum over blocks. With `r = len mod 128`, the first `r` terms are
+//! pairwise sum over blocks. With $n$ terms and $r = n \bmod 128$, the first $r$ terms are
 //! added left to right into one total, and the rest, a multiple of 128 terms,
-//! is summed recursively. A run of at least two blocks is split after
-//! `floor(blocks / 2)` blocks and the two halves are added. A single block of 128
+//! is summed recursively. A run of $B \ge 2$ blocks is split after
+//! $\lfloor B / 2 \rfloor$ blocks and the two halves are added. A single block of 128
 //! terms keeps 16 running sums, one per position modulo 16, each adding
-//! its terms in order. The 16 sums are folded onto each other: sum `j` gains sum
-//! `j + 8`, then `j + 4`, so four remain, and the block's sum is `(s0 + s2) +
-//! (s1 + s3)`. The result is main sum plus remainder sum. It is a fixed
+//! its terms in order. The 16 sums are folded onto each other: sum $j$ gains sum
+//! $j + 8$, then $j + 4$, so four remain, and the block's sum is
+//! $(s_0 + s_2) + (s_1 + s_3)$. The result is main sum plus remainder sum. It is a fixed
 //! sequence of roundings, so it does not depend on a thread count, but it is not
 //! the correctly rounded sum.
 //!
@@ -209,7 +207,7 @@ pub fn compensated(values: impl IntoIterator<Item = f64>) -> f64 {
 /// Lanes of [`compensated_lanes`].
 const COMPENSATED_LANES: usize = 4;
 
-/// Adds `v` to the running Neumaier sum `s` with compensation `c`.
+/// Adds $v$ to the running Neumaier sum $s$ with compensation $c$.
 #[expect(
     clippy::inline_always,
     reason = "a function that a dispatched body calls is compiled for the baseline unless it is inlined into the body"
@@ -254,11 +252,11 @@ fn compensated_body(values: &[f64]) -> f64 {
 /// with a different rounding, that is about four times as fast on long
 /// inputs.
 ///
-/// Lane `j` is Neumaier's sum, as [`Compensated`] adds it, of the terms at
-/// positions `j`, `j + 4`, `j + 8` and so on, up to the last multiple of 4.
+/// Lane $j$ is Neumaier's sum, as [`Compensated`] adds it, of the terms at
+/// positions $j$, $j + 4$, $j + 8$ and so on, up to the last multiple of 4.
 /// The four lane totals are then added in order to a fifth Neumaier sum,
 /// each with its lane's compensation added to the fifth sum's compensation,
-/// and the last `len mod 4` terms after them. The compensation is added
+/// and the last $n \bmod 4$ of the $n$ terms after them. The compensation is added
 /// once at the end, only when it is finite and non-zero, as [`compensated`]
 /// adds it. The error bound is that of Neumaier's sum, but the bits differ
 /// from those of [`compensated`] over the same terms; with fewer than 4 terms
@@ -326,7 +324,7 @@ pub fn kahan(values: impl IntoIterator<Item = f64>) -> f64 {
 /// [`exact`] is the sum of an iterator by this accumulator, so the two give
 /// the same bits over the same terms. [`clear`](Self::clear) empties it and
 /// keeps its allocations. The first 32 non-zero finite terms are kept as
-/// Shewchuk's partials; after them, or at once for a term of `2^1000` or
+/// Shewchuk's partials; after them, or at once for a term of $2^{1000}$ or
 /// more in absolute value, the sum moves to a fixed-point accumulator. See
 /// the [module](self).
 #[derive(Clone, Debug, Default)]
@@ -475,17 +473,17 @@ const PARTIAL_TERMS: usize = 32;
 const HUGE: f64 = 1.071_508_607_186_267_3e301;
 
 /// 32-bit chunks of the fixed-point accumulator: positions 0 to 2,098 of a
-/// finite double's bits, plus room for the carries of 2^64 terms.
+/// finite double's bits, plus room for the carries of $2^{64}$ terms.
 const CHUNKS: usize = 70;
 
 /// Additions after which the chunks' carries are propagated: each addition
-/// changes a chunk by less than 2^32, so a chunk stays within `i64` for 2^30
+/// changes a chunk by less than $2^{32}$, so a chunk stays within `i64` for $2^{30}$
 /// of them.
 const CARRY_EVERY: u32 = 1 << 30;
 
 /// The exact sum of finite doubles as a fixed-point number in units of
-/// 2^-1074, the smallest subnormal, held as signed 32-bit chunks with room
-/// to carry: chunk `k` has weight `2^(32 k)` units.
+/// $2^{-1074}$, the smallest subnormal, held as signed 32-bit chunks with room
+/// to carry: chunk $k$ has weight $2^{32 k}$ units.
 #[derive(Clone, Debug)]
 struct Wide {
     chunks: [i64; CHUNKS],
@@ -536,7 +534,7 @@ impl Wide {
     }
 
     /// Propagates the carries, leaving every chunk but the last in
-    /// `[0, 2^32)` and the sign in the last.
+    /// $[0, 2^{32})$ and the sign in the last.
     fn carry(&mut self) {
         for k in 0..CHUNKS - 1 {
             let carry = self.chunks[k] >> 32;
@@ -579,7 +577,7 @@ fn carry_chunks(chunks: &mut [i64; CHUNKS]) {
     }
 }
 
-/// The non-negative number in `chunks`, each in `[0, 2^32)` with the highest
+/// The non-negative number in `chunks`, each in $[0, 2^{32})$ with the highest
 /// non-zero at `top`, rounded to the nearest double, ties to even.
 #[expect(
     clippy::cast_possible_truncation,
@@ -730,7 +728,7 @@ const BLOCK: usize = 128;
 const LANES: usize = 16;
 
 /// The sum of `values` in the order of the float sum of polars 1.41: the first
-/// `len mod 128` terms in order, the remainder as a pairwise sum of blocks of
+/// $n \bmod 128$ of the $n$ terms in order, the remainder as a pairwise sum of blocks of
 /// 128 terms with 16 lanes. An empty sum is 0.
 #[must_use]
 pub fn blocked(values: &[f64]) -> f64 {
