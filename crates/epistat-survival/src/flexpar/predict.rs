@@ -1,7 +1,7 @@
 //! Predictions and contrasts with delta-method intervals.
 
 use epistat_core::Vcov;
-use epistat_core::{Covariance, InputError, Level, Prediction, Table, Tidy, VarianceKind};
+use epistat_core::{Covariance, Horizon, InputError, Level, Prediction, Table, Tidy, VarianceKind};
 use epistat_linalg::MatRef;
 use epistat_stats::dist::normal;
 
@@ -211,6 +211,81 @@ fn wald(time: f64, estimate: f64, se: f64, z: f64) -> FlexparPrediction {
 /// `value`, or `None` where it is NaN.
 fn defined(value: f64) -> Option<f64> {
     Some(value).filter(|v| !v.is_nan())
+}
+
+impl FlexParFit {
+    /// The hazard at `horizon` of each row of `new`, with its standard error
+    /// and interval at the fit's level from the fit's default covariance, as
+    /// [`predict`] gives them for [`FlexparPredictType::Hazard`]: the
+    /// standard error by the delta method and the interval normal on the log
+    /// hazard. For an excess hazard model, fitted with
+    /// [`bhazard`](super::Flexpar::bhazard), it is the excess hazard, as
+    /// `predict(stpm2_fit, newdata, type = "hazard")` gives it for a model
+    /// with `bhazard`. The design and the offset are read from `new` as by
+    /// [`Predict`](epistat_core::Predict). The columns are `estimate`,
+    /// `se`, `lower` and `upper`, in the fit's time unit to the minus one.
+    ///
+    /// A row with a null in a column the model reads is null, and the limits
+    /// are null where the hazard is not positive.
+    ///
+    /// # Errors
+    ///
+    /// As [`Predict::predict`](epistat_core::Predict::predict) for a
+    /// horizon.
+    pub fn predict_hazard(
+        &self,
+        new: &Table<'_>,
+        horizon: impl Into<Horizon>,
+    ) -> Result<Table<'static>> {
+        let basis = self.basis.as_deref().ok_or_else(|| {
+            Error::unsupported(
+                "predict",
+                "predict: a prediction from a table needs a fit made from a table",
+            )
+        })?;
+        let time = crate::check::horizon_time(horizon.into(), basis.unit)?;
+        check_times(&[time])?;
+        if !self.monotone_on_data {
+            return Err(Error::fit(
+                "the fitted spline is not increasing on the data, so its hazard is not a hazard",
+            ));
+        }
+        let cov = match self.default_variance() {
+            VarianceKind::Robust => self.robust_covariance.as_ref(),
+            _ => self.covariance.as_ref(),
+        }
+        .map(Covariance::as_slice);
+        let (x, offset, complete) = basis.rows(new)?;
+        let z = normal::quantile(self.level.upper_probability());
+        let n = new.n_rows();
+        let mut estimate = Vec::with_capacity(n);
+        let mut se = Vec::with_capacity(n);
+        let mut lower = Vec::with_capacity(n);
+        let mut upper = Vec::with_capacity(n);
+        for i in 0..n {
+            if !complete[i] {
+                estimate.push(None);
+                se.push(None);
+                lower.push(None);
+                upper.push(None);
+                continue;
+            }
+            let mut p = point(self, x.as_ref(), i, time);
+            p.eta += offset[i];
+            let (h, grad) = hazard(self.scale, &p, time);
+            let limits = cov.and_then(|cov| {
+                log_hazard(self.scale, &p, time).map(|(_, lg)| {
+                    let s = variance(self, cov, &lg).sqrt();
+                    (h * (-z * s).exp(), h * (z * s).exp())
+                })
+            });
+            estimate.push(defined(h));
+            se.push(cov.and_then(|cov| defined(variance(self, cov, &grad).sqrt())));
+            lower.push(limits.and_then(|l| defined(l.0)));
+            upper.push(limits.and_then(|l| defined(l.1)));
+        }
+        prediction_table(&estimate, &se, &lower, &upper)
+    }
 }
 
 impl epistat_core::Predict for FlexParFit {

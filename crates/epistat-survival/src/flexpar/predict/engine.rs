@@ -18,6 +18,20 @@ pub struct FlexparPredictOptions {
     pub allow_non_monotone: bool,
 }
 
+impl Default for FlexparPredictOptions {
+    /// Limits at 95% from the model-based covariance, which every fit with
+    /// a positive definite information has, and a fit that is not monotone
+    /// on the data refused. A fit with clusters reports the robust
+    /// covariance by default; ask for it with `vcov: Vcov::Cluster`.
+    fn default() -> Self {
+        Self {
+            level: Level::P95,
+            vcov: Vcov::ModelBased,
+            allow_non_monotone: false,
+        }
+    }
+}
+
 /// Predictions for each row of the new covariates at each of `times`, as one vector of
 /// predictions per row.
 ///
