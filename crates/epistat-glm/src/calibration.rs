@@ -372,7 +372,7 @@ impl GlmFit {
     /// [`Error::Input`] and [`Error::OtherData`] when `data` are not the data
     /// of the fit, [`Error::Unsupported`] for a family other than the
     /// binomial or data with weights, and the errors of [`hosmer_lemeshow`].
-    pub fn hosmer_lemeshow(
+    pub fn hosmer_lemeshow_data(
         &self,
         data: &GlmData<'_>,
         grouping: Grouping,

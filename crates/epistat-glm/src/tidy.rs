@@ -102,7 +102,7 @@ impl GlmFit {
     /// let y = [0.0, 1.0, 0.0, 0.0, 1.0, 1.0, 0.0, 1.0];
     /// let data = GlmData::builder(x.as_ref(), &y).build()?;
     /// let fit = Glm::new(Family::Poisson, Link::Log).fit(&data)?;
-    /// let v = fit.sandwich(&data, None, SandwichType::Unadjusted)?;
+    /// let v = fit.sandwich_data(&data, None, SandwichType::Unadjusted)?;
     /// assert!(v.get(1, 1).is_some_and(|v| v > 0.0));
     /// # Ok::<(), epistat_glm::Error>(())
     /// ```
@@ -115,7 +115,7 @@ impl GlmFit {
     /// [`Error::Unsupported`] for `Hc3` with clusters, and
     /// [`Error::Inference`] when a cluster sum or the sandwich cannot be
     /// formed.
-    pub fn sandwich(
+    pub fn sandwich_data(
         &self,
         data: &GlmData<'_>,
         clusters: Option<&Clusters>,
@@ -126,7 +126,7 @@ impl GlmFit {
     }
 
     /// The coefficient table with the standard errors of
-    /// [`sandwich`](Self::sandwich), its statistics referred to the standard
+    /// [`sandwich_data`](Self::sandwich_data), its statistics referred to the standard
     /// normal.
     ///
     /// ```
@@ -138,7 +138,7 @@ impl GlmFit {
     /// let y = [0.0, 1.0, 0.0, 0.0, 1.0, 1.0, 0.0, 1.0];
     /// let data = GlmData::builder(x.as_ref(), &y).names(&["(Intercept)", "t"]).build()?;
     /// let fit = Glm::new(Family::Poisson, Link::Log).fit(&data)?;
-    /// let table = fit.robust_coefficients(&data, None, SandwichType::Unadjusted, Level::P95)?;
+    /// let table = fit.robust_coefficients_data(&data, None, SandwichType::Unadjusted, Level::P95)?;
     /// let ratio = table.exp().expect("log risk ratios");
     /// assert!(ratio.get("t").is_some());
     /// # Ok::<(), epistat_glm::Error>(())
@@ -146,21 +146,21 @@ impl GlmFit {
     ///
     /// # Errors
     ///
-    /// As [`sandwich`](Self::sandwich), and [`Error::Inference`] when the
+    /// As [`sandwich_data`](Self::sandwich_data), and [`Error::Inference`] when the
     /// table cannot be formed.
-    pub fn robust_coefficients(
+    pub fn robust_coefficients_data(
         &self,
         data: &GlmData<'_>,
         clusters: Option<&Clusters>,
         kind: SandwichType,
         level: Level,
     ) -> Result<Coefficients, Error> {
-        let covariance = self.sandwich(data, clusters, kind)?;
+        let covariance = self.sandwich_data(data, clusters, kind)?;
         self.table(covariance, level, VarianceKind::Robust, None)
     }
 
     /// The table of the fit's coefficients with `covariance`.
-    fn table(
+    pub(crate) fn table(
         &self,
         covariance: epistat_core::Covariance,
         level: Level,
@@ -198,7 +198,7 @@ impl GlmFit {
     /// let y = [0.0, 1.0, 3.0, 2.0, 5.0, 4.0, 1.0, 6.0];
     /// let data = GlmData::builder(x.as_ref(), &y).build()?;
     /// let fit = Glm::new(Family::Poisson, Link::Log).fit(&data)?;
-    /// let glance = fit.glance_with(&data)?;
+    /// let glance = fit.glance_with_data(&data)?;
     /// assert!(glance.aic.is_some_and(|aic| aic > 0.0));
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
@@ -207,12 +207,12 @@ impl GlmFit {
     ///
     /// [`Error::Input`] and [`Error::OtherData`] when `data` are not the data
     /// of the fit.
-    pub fn glance_with(&self, data: &GlmData<'_>) -> Result<Glance, Error> {
+    pub fn glance_with_data(&self, data: &GlmData<'_>) -> Result<Glance, Error> {
         self.check_data(data)?;
         Ok(self.glance_with_unchecked(data))
     }
 
-    /// [`glance_with`](Self::glance_with) for data known to be the fit's.
+    /// [`glance_with_data`](Self::glance_with_data) for data known to be the fit's.
     pub(crate) fn glance_with_unchecked(&self, data: &GlmData<'_>) -> Glance {
         let y = data.y();
         let w = |i: usize| data.weights().map_or(1.0, |w| w[i]);

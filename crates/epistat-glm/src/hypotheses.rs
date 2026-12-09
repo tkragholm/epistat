@@ -72,9 +72,9 @@ use crate::{Error, Family, GlmData, GlmFit, SandwichType};
 pub enum WaldVcov<'a> {
     /// The fit's model-based covariance, [`GlmFit::covariance`].
     ModelBased,
-    /// The sandwich of [`GlmFit::sandwich`] without clusters.
+    /// The sandwich of [`GlmFit::sandwich_data`] without clusters.
     Robust(SandwichType),
-    /// The sandwich of [`GlmFit::sandwich`] with the scores summed within
+    /// The sandwich of [`GlmFit::sandwich_data`] with the scores summed within
     /// clusters.
     Cluster(&'a Clusters, SandwichType),
 }
@@ -110,8 +110,8 @@ impl GlmFit {
                 self.check_data(data)?;
                 Ok(self.covariance.clone())
             }
-            WaldVcov::Robust(kind) => self.sandwich(data, None, kind),
-            WaldVcov::Cluster(clusters, kind) => self.sandwich(data, Some(clusters), kind),
+            WaldVcov::Robust(kind) => self.sandwich_data(data, None, kind),
+            WaldVcov::Cluster(clusters, kind) => self.sandwich_data(data, Some(clusters), kind),
         }
     }
 
@@ -180,7 +180,7 @@ impl GlmFit {
     ///     .build()?;
     /// let fit = Glm::new(Family::Gaussian, Link::Identity).fit(&data)?;
     /// // The slope of age among smokers.
-    /// let slope = &fit.linear_combinations(
+    /// let slope = &fit.linear_combinations_data(
     ///     &data,
     ///     &[&[("age", 1.0), ("age:smoker", 1.0)]],
     ///     WaldVcov::ModelBased,
@@ -197,8 +197,8 @@ impl GlmFit {
     /// in one combination, or a weight that is not finite, and when `data`
     /// are not the data of the fit ([`Error::OtherData`] too);
     /// [`Error::Aliased`] for an aliased coefficient with a weight that is
-    /// not 0; and the errors of [`GlmFit::sandwich`].
-    pub fn linear_combinations(
+    /// not 0; and the errors of [`GlmFit::sandwich_data`].
+    pub fn linear_combinations_data(
         &self,
         data: &GlmData<'_>,
         combinations: &[&[(&str, f64)]],
@@ -249,12 +249,12 @@ impl GlmFit {
     ///
     /// # Errors
     ///
-    /// As [`linear_combinations`](Self::linear_combinations);
+    /// As [`linear_combinations_data`](Self::linear_combinations_data);
     /// [`Error::Input`] for no combinations; [`Error::Undefined`] when the
     /// covariance of the combinations is undefined or, for the F reference,
     /// the fit has no residual degrees of freedom; and [`Error::Inference`]
     /// when $L V L^\top$ is singular or too ill-conditioned to invert.
-    pub fn linear_hypothesis(
+    pub fn linear_hypothesis_data(
         &self,
         data: &GlmData<'_>,
         combinations: &[&[(&str, f64)]],
@@ -340,7 +340,7 @@ impl GlmFit {
     ///     .names(&["(Intercept)", "age", "group b", "group c"])
     ///     .build()?;
     /// let fit = Glm::new(Family::Poisson, Link::Log).fit(&data)?;
-    /// let test = fit.wald_test(
+    /// let test = fit.wald_test_data(
     ///     &data,
     ///     &["group b", "group c"],
     ///     WaldVcov::Robust(SandwichType::Hc3),
@@ -352,8 +352,8 @@ impl GlmFit {
     ///
     /// # Errors
     ///
-    /// As [`linear_hypothesis`](Self::linear_hypothesis).
-    pub fn wald_test(
+    /// As [`linear_hypothesis_data`](Self::linear_hypothesis_data).
+    pub fn wald_test_data(
         &self,
         data: &GlmData<'_>,
         names: &[&str],
@@ -369,10 +369,10 @@ impl GlmFit {
         }
         let rows: Vec<[(&str, f64); 1]> = names.iter().map(|&name| [(name, 1.0)]).collect();
         let combinations: Vec<&[(&str, f64)]> = rows.iter().map(<[_; 1]>::as_slice).collect();
-        self.linear_hypothesis(data, &combinations, variance, reference)
+        self.linear_hypothesis_data(data, &combinations, variance, reference)
     }
 
-    /// The coefficient table of [`robust_coefficients`](Self::robust_coefficients)
+    /// The coefficient table of [`robust_coefficients_data`](Self::robust_coefficients_data)
     /// with its statistics referred to the distribution `reference` chooses;
     /// see the [module](crate::hypotheses#the-robust-table).
     ///
@@ -385,7 +385,7 @@ impl GlmFit {
     /// let y = [1.1, 2.3, 2.8, 4.4, 4.9, 6.2];
     /// let data = GlmData::builder(x.as_ref(), &y).build()?;
     /// let fit = Glm::new(Family::Gaussian, Link::Identity).fit(&data)?;
-    /// let table = fit.robust_coefficients_with(
+    /// let table = fit.robust_coefficients_with_data(
     ///     &data,
     ///     None,
     ///     SandwichType::Hc3,
@@ -398,8 +398,8 @@ impl GlmFit {
     ///
     /// # Errors
     ///
-    /// As [`robust_coefficients`](Self::robust_coefficients).
-    pub fn robust_coefficients_with(
+    /// As [`robust_coefficients_data`](Self::robust_coefficients_data).
+    pub fn robust_coefficients_with_data(
         &self,
         data: &GlmData<'_>,
         clusters: Option<&Clusters>,
@@ -413,9 +413,9 @@ impl GlmFit {
             && self.residual_df > 0)
             .then_some(self.residual_df as f64);
         if df.is_none() {
-            return self.robust_coefficients(data, clusters, kind, level);
+            return self.robust_coefficients_data(data, clusters, kind, level);
         }
-        let covariance = self.sandwich(data, clusters, kind)?;
+        let covariance = self.sandwich_data(data, clusters, kind)?;
         epistat_stats::coefficients(
             self.names(),
             &self.coefficients,

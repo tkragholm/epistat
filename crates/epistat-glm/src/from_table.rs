@@ -3,11 +3,14 @@
 use epistat_core::covariance::Vcov;
 use epistat_core::role::Nulls;
 use epistat_core::{
-    Col, Estimator, FitError, InputError, Predict, Prediction, Table, Tidy, VarianceKind,
+    Coefficients, Col, Covariance, Estimate, Estimator, FitError, Glance, InputError, Level,
+    Predict, Prediction, Table, Test, Tidy, VarianceKind,
 };
+use epistat_inference::Clusters;
 use epistat_stats::dist::{normal, t};
 
 use crate::bind::{self, Bound, Roles};
+use crate::hypotheses::{RobustReference, WaldReference, WaldVcov};
 use crate::{Error, Glm, GlmData, GlmFit};
 
 impl Glm {
@@ -291,12 +294,32 @@ impl Predict for GlmFit {
 /// table, and the linear predictor and deviance of the bound rows to the
 /// bit. The results are those of the rows the fit used, in order.
 impl GlmFit {
-    /// `call` on the view of `data` bound as the fit bound its table, with
-    /// the term label of each column, after the check of the row count.
-    pub(crate) fn on_table<T>(
+    /// `call` on the engine view of `data` bound as the fit bound its
+    /// table: the rows the fit used, under the specification's roles, terms
+    /// and [`Missing`](epistat_core::Missing), with the name and term label
+    /// of each column. Every method of the fit that takes an engine view
+    /// (`residuals_data`, `sandwich_data` and the others) can be called on a
+    /// table this way; the methods that take a table do so.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Unsupported`] for a fit not made from one table without
+    /// resample counts, [`Error::Input`] when `data` does not have the rows
+    /// of the fit's table or cannot be bound, and the errors of `call`.
+    pub fn on_table<T>(
         &self,
         data: &Table<'_>,
         call: impl FnOnce(&GlmData<'_>) -> Result<T, Error>,
+    ) -> Result<T, Error> {
+        self.on_bound(data, |view, _| call(view))
+    }
+
+    /// [`on_table`](Self::on_table), with the clusters of the
+    /// specification's cluster role.
+    fn on_bound<T>(
+        &self,
+        data: &Table<'_>,
+        call: impl FnOnce(&GlmData<'_>, Option<&Clusters>) -> Result<T, Error>,
     ) -> Result<T, Error> {
         let rows = self.table_rows.ok_or(Error::Unsupported {
             what: "a call with a table, for a fit not made from one table without resample counts",
@@ -309,7 +332,323 @@ impl GlmFit {
         let names = bound.names();
         let labels = bound.design.coding().column_terms();
         let view = bind::view(&bound, &names, None)?.with_terms(Some(&labels));
-        call(&view)
+        call(&view, bound.clusters.as_ref())
+    }
+
+    /// The engine's choice of covariance for `vcov`: the sandwich of the
+    /// specification's [`sandwich`](Glm::sandwich) form, over `clusters`,
+    /// those of its cluster role, for [`Vcov::Cluster`].
+    fn engine_vcov<'c>(
+        &self,
+        vcov: Vcov,
+        clusters: Option<&'c Clusters>,
+    ) -> Result<WaldVcov<'c>, Error> {
+        let form = *self.spec().get_sandwich();
+        match vcov {
+            Vcov::ModelBased => Ok(WaldVcov::ModelBased),
+            Vcov::Robust => Ok(WaldVcov::Robust(form)),
+            Vcov::Cluster => Ok(WaldVcov::Cluster(
+                clusters.ok_or(InputError::RoleNotSet { role: "cluster" })?,
+                form,
+            )),
+            _ => Err(Error::Unsupported {
+                what: "a covariance a GLM does not form",
+            }),
+        }
+    }
+
+    /// The sandwich covariance `vcov` names, from the fit and `data`, the
+    /// table of the fit: [`Vcov::Robust`] with each row its own cluster,
+    /// or [`Vcov::Cluster`] over the clusters of the specification's
+    /// cluster role, as `sandwich::vcovHC` and `sandwich::vcovCL`, both in
+    /// the specification's [`sandwich`](Glm::sandwich) form; see the
+    /// [module](crate::robust). [`sandwich_data`](Self::sandwich_data) is
+    /// the engine form.
+    ///
+    /// ```
+    /// use epistat_core::Table;
+    /// use epistat_core::covariance::Vcov;
+    /// use epistat_glm::{Glm, Link, SandwichType};
+    ///
+    /// let t = [0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0];
+    /// let y = [0.0, 1.0, 0.0, 0.0, 1.0, 1.0, 0.0, 1.0];
+    /// let data = Table::builder().col("t", &t).col("y", &y).build()?;
+    /// let fit = Glm::poisson(Link::Log)
+    ///     .outcome("y")
+    ///     .terms("t")
+    ///     .sandwich(SandwichType::Unadjusted)
+    ///     .fit(&data)?;
+    /// let v = fit.sandwich(&data, Vcov::Robust)?;
+    /// assert!(v.get(1, 1).is_some_and(|v| v > 0.0));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Unsupported`] for [`Vcov::ModelBased`], whose covariance is
+    /// [`covariance`](Self::covariance), [`Error::Input`] for
+    /// [`Vcov::Cluster`] without a cluster role, as
+    /// [`on_table`](Self::on_table), and the errors of
+    /// [`sandwich_data`](Self::sandwich_data).
+    pub fn sandwich(&self, data: &Table<'_>, vcov: Vcov) -> Result<Covariance, Error> {
+        self.on_bound(data, |view, clusters| match self.engine_vcov(vcov, clusters)? {
+            WaldVcov::Robust(form) => self.sandwich_data(view, None, form),
+            WaldVcov::Cluster(clusters, form) => self.sandwich_data(view, Some(clusters), form),
+            _ => Err(Error::Unsupported {
+                what: "a sandwich under Vcov::ModelBased, whose covariance is GlmFit::covariance",
+            }),
+        })
+    }
+
+    /// The coefficient table with the standard errors of
+    /// [`sandwich`](Self::sandwich), its statistics referred to the standard
+    /// normal, from `data`, the table of the fit.
+    ///
+    /// # Errors
+    ///
+    /// As [`sandwich`](Self::sandwich), and [`Error::Inference`] when the
+    /// table cannot be formed.
+    pub fn robust_coefficients(
+        &self,
+        data: &Table<'_>,
+        vcov: Vcov,
+        level: Level,
+    ) -> Result<Coefficients, Error> {
+        let covariance = self.sandwich(data, vcov)?;
+        self.table(covariance, level, VarianceKind::Robust, None)
+    }
+
+    /// The coefficient table of [`robust_coefficients`](Self::robust_coefficients)
+    /// with its statistics referred to the distribution `reference`
+    /// chooses, from `data`, the table of the fit; see the
+    /// [module](crate::hypotheses#the-robust-table).
+    ///
+    /// # Errors
+    ///
+    /// As [`robust_coefficients`](Self::robust_coefficients).
+    pub fn robust_coefficients_with(
+        &self,
+        data: &Table<'_>,
+        vcov: Vcov,
+        level: Level,
+        reference: RobustReference,
+    ) -> Result<Coefficients, Error> {
+        self.on_bound(data, |view, clusters| match self.engine_vcov(vcov, clusters)? {
+            WaldVcov::Robust(form) => {
+                self.robust_coefficients_with_data(view, None, form, level, reference)
+            }
+            WaldVcov::Cluster(clusters, form) => {
+                self.robust_coefficients_with_data(view, Some(clusters), form, level, reference)
+            }
+            _ => Err(Error::Unsupported {
+                what: "a robust table under Vcov::ModelBased",
+            }),
+        })
+    }
+
+    /// The summary with R's `logLik`, `AIC` and `BIC`, from `data`, the
+    /// table of the fit; see [`glance_with_data`](Self::glance_with_data).
+    ///
+    /// # Errors
+    ///
+    /// As [`on_table`](Self::on_table), with those of
+    /// [`glance_with_data`](Self::glance_with_data).
+    pub fn glance_with(&self, data: &Table<'_>) -> Result<Glance, Error> {
+        self.on_table(data, |view| self.glance_with_data(view))
+    }
+
+    /// The linear combinations of the coefficients named in each of
+    /// `combinations`, with standard errors from the covariance `vcov`
+    /// names, from `data`, the table of the fit; see
+    /// [`linear_combinations_data`](Self::linear_combinations_data) and the
+    /// [module](crate::hypotheses#linear-combinations).
+    ///
+    /// ```
+    /// use epistat_core::{Level, Table};
+    /// use epistat_core::covariance::Vcov;
+    /// use epistat_glm::{Glm, Link};
+    /// use epistat_linalg::design::Terms;
+    ///
+    /// let age = [30.0, 41.0, 52.0, 38.0, 60.0, 45.0, 33.0, 58.0];
+    /// let smoker = [0.0, 1.0, 1.0, 0.0, 1.0, 0.0, 1.0, 0.0];
+    /// let y = [3.1, 4.4, 5.9, 3.6, 6.8, 4.2, 3.9, 5.3];
+    /// let data = Table::builder()
+    ///     .col("age", &age)
+    ///     .col("smoker", &smoker)
+    ///     .col("y", &y)
+    ///     .build()?;
+    /// let fit = Glm::gaussian(Link::Identity)
+    ///     .outcome("y")
+    ///     .terms(Terms::new().numeric("age").numeric("smoker").interaction(["age", "smoker"]))
+    ///     .fit(&data)?;
+    /// // The slope of age among smokers.
+    /// let slope = &fit.linear_combinations(
+    ///     &data,
+    ///     &[&[("age", 1.0), ("age:smoker", 1.0)]],
+    ///     Vcov::ModelBased,
+    ///     Level::P95,
+    /// )?[0];
+    /// let sum = fit.coefficient("age").unwrap() + fit.coefficient("age:smoker").unwrap();
+    /// assert!((slope.estimate - sum).abs() < 1e-12);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Input`] for [`Vcov::Cluster`] without a cluster role, as
+    /// [`on_table`](Self::on_table), and the errors of
+    /// [`linear_combinations_data`](Self::linear_combinations_data).
+    pub fn linear_combinations(
+        &self,
+        data: &Table<'_>,
+        combinations: &[&[(&str, f64)]],
+        vcov: Vcov,
+        level: Level,
+    ) -> Result<Vec<Estimate>, Error> {
+        self.on_bound(data, |view, clusters| {
+            self.linear_combinations_data(
+                view,
+                combinations,
+                self.engine_vcov(vcov, clusters)?,
+                level,
+            )
+        })
+    }
+
+    /// The joint Wald test that every combination of `combinations` is 0,
+    /// with the covariance `vcov` names, from `data`, the table of the fit;
+    /// see [`linear_hypothesis_data`](Self::linear_hypothesis_data).
+    ///
+    /// # Errors
+    ///
+    /// As [`linear_combinations`](Self::linear_combinations), with those of
+    /// [`linear_hypothesis_data`](Self::linear_hypothesis_data).
+    pub fn linear_hypothesis(
+        &self,
+        data: &Table<'_>,
+        combinations: &[&[(&str, f64)]],
+        vcov: Vcov,
+        reference: WaldReference,
+    ) -> Result<Test, Error> {
+        self.on_bound(data, |view, clusters| {
+            self.linear_hypothesis_data(
+                view,
+                combinations,
+                self.engine_vcov(vcov, clusters)?,
+                reference,
+            )
+        })
+    }
+
+    /// The joint Wald test that the coefficients named `names` are all 0,
+    /// with the covariance `vcov` names, from `data`, the table of the fit,
+    /// as `lmtest::waldtest` and `car::linearHypothesis`; see
+    /// [`wald_test_data`](Self::wald_test_data).
+    ///
+    /// ```
+    /// use epistat_core::Table;
+    /// use epistat_core::covariance::Vcov;
+    /// use epistat_glm::hypotheses::WaldReference;
+    /// use epistat_glm::{Glm, Link};
+    /// use epistat_linalg::design::Terms;
+    ///
+    /// let age = [30.0, 41.0, 52.0, 38.0, 60.0, 45.0, 33.0, 58.0, 47.0, 36.0];
+    /// let group = ["a", "b", "c", "c", "b", "a", "b", "c", "c", "b"];
+    /// let y = [1.0, 3.0, 4.0, 1.0, 6.0, 2.0, 2.0, 5.0, 3.0, 2.0];
+    /// let data = Table::builder()
+    ///     .col("age", &age)
+    ///     .col("group", &group)
+    ///     .col("y", &y)
+    ///     .build()?;
+    /// let fit = Glm::poisson(Link::Log)
+    ///     .outcome("y")
+    ///     .terms(Terms::new().numeric("age").factor("group"))
+    ///     .fit(&data)?;
+    /// let test = fit.wald_test(&data, &["group[b]", "group[c]"], Vcov::Robust, WaldReference::ChiSquare)?;
+    /// assert_eq!(test.df(), Some(2.0));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// As [`linear_hypothesis`](Self::linear_hypothesis).
+    pub fn wald_test(
+        &self,
+        data: &Table<'_>,
+        names: &[&str],
+        vcov: Vcov,
+        reference: WaldReference,
+    ) -> Result<Test, Error> {
+        self.on_bound(data, |view, clusters| {
+            self.wald_test_data(view, names, self.engine_vcov(vcov, clusters)?, reference)
+        })
+    }
+
+    /// The Pearson statistic of the fit, from `data`, the table of the fit;
+    /// see [`pearson_chi_square_data`](Self::pearson_chi_square_data).
+    ///
+    /// # Errors
+    ///
+    /// As [`on_table`](Self::on_table), with those of
+    /// [`pearson_chi_square_data`](Self::pearson_chi_square_data).
+    pub fn pearson_chi_square(&self, data: &Table<'_>) -> Result<f64, Error> {
+        self.on_table(data, |view| self.pearson_chi_square_data(view))
+    }
+
+    /// The goodness-of-fit test of the deviance or the Pearson statistic,
+    /// from `data`, the table of the fit; see
+    /// [`goodness_of_fit_data`](Self::goodness_of_fit_data).
+    ///
+    /// # Errors
+    ///
+    /// As [`on_table`](Self::on_table), with those of
+    /// [`goodness_of_fit_data`](Self::goodness_of_fit_data).
+    pub fn goodness_of_fit(
+        &self,
+        data: &Table<'_>,
+        statistic: crate::diagnostics::GoodnessOfFit,
+    ) -> Result<Test, Error> {
+        self.on_table(data, |view| self.goodness_of_fit_data(view, statistic))
+    }
+
+    /// The Hosmer-Lemeshow test of a logistic fit, from `data`, the table
+    /// of the fit; see [`hosmer_lemeshow_data`](Self::hosmer_lemeshow_data).
+    ///
+    /// # Errors
+    ///
+    /// As [`on_table`](Self::on_table), with those of
+    /// [`hosmer_lemeshow_data`](Self::hosmer_lemeshow_data).
+    pub fn hosmer_lemeshow(
+        &self,
+        data: &Table<'_>,
+        grouping: crate::calibration::Grouping,
+    ) -> Result<crate::calibration::HosmerLemeshow, Error> {
+        self.on_table(data, |view| self.hosmer_lemeshow_data(view, grouping))
+    }
+
+    /// The wild cluster bootstrap of `hypothesis` over the clusters of the
+    /// specification's cluster role, from `data`, the table of the fit, for
+    /// a Gaussian fit with the identity link; see
+    /// [`wild_bootstrap_data`](Self::wild_bootstrap_data) and the
+    /// [module](crate::wild). The columns of `hypothesis` are those of
+    /// [`names`](Self::names); [`position`](Self::position) gives the
+    /// column of a name.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Input`] without a cluster role, as
+    /// [`on_table`](Self::on_table), and the errors of
+    /// [`wild_bootstrap_data`](Self::wild_bootstrap_data).
+    pub fn wild_bootstrap(
+        &self,
+        data: &Table<'_>,
+        hypothesis: &crate::wild::Hypothesis,
+        options: &crate::wild::WildBootstrap,
+    ) -> Result<crate::wild::WildTest, Error> {
+        self.on_bound(data, |view, clusters| {
+            let clusters = clusters.ok_or(InputError::RoleNotSet { role: "cluster" })?;
+            self.wild_bootstrap_data(view, clusters.of(), hypothesis, options)
+        })
     }
 
     /// The residuals of the fit's rows of `kind`, as R's

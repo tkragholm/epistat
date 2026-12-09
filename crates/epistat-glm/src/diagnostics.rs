@@ -528,7 +528,7 @@ impl GlmFit {
     ///
     /// [`Error::Input`] and [`Error::OtherData`] when `data` are not the data
     /// of the fit.
-    pub fn pearson_chi_square(&self, data: &GlmData<'_>) -> Result<f64, Error> {
+    pub fn pearson_chi_square_data(&self, data: &GlmData<'_>) -> Result<f64, Error> {
         self.check_data(data)?;
         let (y, family) = (data.y(), self.family());
         Ok(pearson_statistic(y.len(), data.weights(), |i| {
@@ -549,7 +549,7 @@ impl GlmFit {
     /// let y = [1.0, 0.0, 3.0, 2.0, 6.0, 5.0];
     /// let data = GlmData::builder(x.as_ref(), &y).build()?;
     /// let fit = Glm::new(Family::Poisson, Link::Log).fit(&data)?;
-    /// let test = fit.goodness_of_fit(&data, GoodnessOfFit::Deviance)?;
+    /// let test = fit.goodness_of_fit_data(&data, GoodnessOfFit::Deviance)?;
     /// assert_eq!(test.statistic(), Some(fit.deviance));
     /// assert_eq!(test.df(), Some(4.0));
     /// # Ok::<(), Box<dyn std::error::Error>>(())
@@ -561,7 +561,7 @@ impl GlmFit {
     /// of the fit, and [`Error::Unsupported`] for a family whose dispersion
     /// is estimated, whose statistics have no chi-square reference, and for
     /// sampling weights.
-    pub fn goodness_of_fit(
+    pub fn goodness_of_fit_data(
         &self,
         data: &GlmData<'_>,
         statistic: GoodnessOfFit,
@@ -581,7 +581,7 @@ impl GlmFit {
                 self.check_data(data)?;
                 self.deviance
             }
-            GoodnessOfFit::Pearson => self.pearson_chi_square(data)?,
+            GoodnessOfFit::Pearson => self.pearson_chi_square_data(data)?,
         };
         let df = self.residual_df as f64;
         let p_value = (df > 0.0).then(|| chi_square::sf(value, df));

@@ -415,7 +415,7 @@ impl GlmFit {
     ///     ..WildBootstrap::new(Bootstrap::new(9_999, Seed(7)))
     /// };
     /// let null = Hypothesis::Coefficient { column: 1, value: 0.0 };
-    /// let test = fit.wild_bootstrap(&data, &school, &null, &options)?;
+    /// let test = fit.wild_bootstrap_data(&data, &school, &null, &options)?;
     /// assert!(!test.is_enumerated() && test.statistics().len() == 9_999);
     /// assert!(test.interval().lower.is_some_and(|l| l < test.estimate()));
     /// # Ok::<(), epistat_glm::Error>(())
@@ -429,7 +429,7 @@ impl GlmFit {
     /// not have one code per row, and the errors of
     /// [`FeolsFit::wild_bootstrap`] for the clusters, the hypothesis and the
     /// standard error.
-    pub fn wild_bootstrap(
+    pub fn wild_bootstrap_data(
         &self,
         data: &GlmData<'_>,
         clusters: &[u32],
