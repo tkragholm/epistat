@@ -33,27 +33,36 @@ pub enum ExpectedMethod<'a> {
 /// methods are those of `survival::survexp`, written for hazards that are
 /// constant between the cuts of the rate table, so that they need no grid:
 ///
-/// ```text
-/// Ederer I      S(t) = (1 / n) sum_i S*_i(t)
-/// Hakulinen     S(t) = prod_k  sum_{c_i >= u_k} S*_i(u_k) / sum_{c_i >= u_k} S*_i(u_{k-1})
-/// conditional   S(t) = exp(-sum_k (1 / n_k) sum_{i at risk in (u_{k-1}, u_k]} (H*_i(u_k) - H*_i(u_{k-1})))
-/// ```
+/// $$
+/// \begin{aligned}
+/// \text{Ederer I:} \quad & S(t) = \frac{1}{n} \sum_i S_i^{\ast}(t) \cr
+/// \text{Hakulinen:} \quad & S(t) = \prod_k \frac{\sum_{c_i \ge u_k} S_i^{\ast}(u_k)}{\sum_{c_i \ge u_k} S_i^{\ast}(u_{k-1})} \cr
+/// \text{conditional:} \quad & S(t) = \exp\left(-\sum_k \frac{1}{n_k} \sum_{i \text{ at risk in } (u_{k-1}, u_k]} \bigl(H_i^{\ast}(u_k) - H_i^{\ast}(u_{k-1})\bigr)\right)
+/// \end{aligned}
+/// $$
 ///
-/// with `S*_i = exp(-H*_i)` the expected survival of row `i` from time 0,
-/// `c_i` its potential follow-up, and `u_0 = 0 < u_1 < ...` the distinct
+/// with $S_i^{\ast} = \exp(-H_i^{\ast})$ the expected survival of row $i$ from time 0,
+/// $c_i$ its potential follow-up, and $u_0 = 0 < u_1 < \dots$ the distinct
 /// potential follow-up times (Hakulinen) or entry and exit times
-/// (conditional) together with the times asked for, up to `t`. Between two
+/// (conditional) together with the times asked for, up to $t$. Between two
 /// such points the set of rows is fixed, and Hakulinen's hazard
-/// `sum S*_i lambda*_i / sum S*_i` integrates to the log of the ratio of the
-/// sums, which is formed as `ln_1p(sum_i S*_i(a) expm1(-(H*_i(b) - H*_i(a)))
-/// / sum_i S*_i(a))` so that a small step keeps its precision; the
-/// conditional hazard, the mean of `lambda*_i` over the rows at risk,
+/// $\sum_i S_i^{\ast} \lambda_i^{\ast} / \sum_i S_i^{\ast}$ integrates to the log of the ratio of the
+/// sums, which is formed as
+///
+/// $$
+/// \operatorname{log1p}\left(\frac{\sum_i S_i^{\ast}(a) \operatorname{expm1}\bigl(-(H_i^{\ast}(b) - H_i^{\ast}(a))\bigr)}{\sum_i S_i^{\ast}(a)}\right)
+/// $$
+///
+/// so that a small step keeps its precision; the
+/// conditional hazard, the mean of $\lambda_i^{\ast}$ over the rows at risk,
 /// integrates to the mean of the increments. `survexp` forms the same
 /// quantities on the grid of its `times`, weighting each row by the time it
 /// spends in an interval, and gives these values when its times include
-/// every point `u_k`, since every row in the set then spends the whole
-/// interval in it. A row entering at `t` is at risk after `t`, and one
-/// leaving at `t` is at risk at it.
+/// every point $u_k$, since every row in the set then spends the whole
+/// interval in it. A row entering at $t$ is at risk after $t$, and one
+/// leaving at $t$ is at risk at it. These are estimates of the expected
+/// survival of the cohort given the rates, which are taken as known: no
+/// variance is estimated.
 ///
 /// Ederer I and Hakulinen follow rows beyond their observed follow-up, as
 /// [`ExpectedHazard::cumulative`] does, so the table must cover that time or
@@ -62,9 +71,9 @@ pub enum ExpectedMethod<'a> {
 /// # Scale
 ///
 /// Ederer I walks each row once, in parallel blocks summed in order, and costs
-/// `O(n (p + m))` for `p` pieces a row and `m` times. The other two visit
-/// every row in the set at every point `u_k`, serially, and are refused above
-/// 3e8 such pairs; rounding the potential follow-up to whole days or months
+/// $O(n (p + m))$ for $p$ pieces a row and $m$ times. The other two visit
+/// every row in the set at every point $u_k$, serially, and are refused above
+/// $3 \times 10^8$ such pairs; rounding the potential follow-up to whole days or months
 /// reduces the points.
 ///
 /// # Errors

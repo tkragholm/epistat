@@ -116,7 +116,7 @@ pub(crate) fn rows_by_stratum(
     Ok(groups)
 }
 
-/// Ederer I: the mean of `exp(-H*_i(t))` over the rows, each walked to the
+/// Ederer I: the mean of $\exp(-H_i^{\ast}(t))$ over the rows, each walked to the
 /// last time.
 pub(crate) fn ederer_one(
     rows: &[usize],
