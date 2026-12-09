@@ -102,7 +102,7 @@
 //! 4. Robins JM, Hernan MA, Brumback B. Marginal structural models and causal
 //!    inference in epidemiology. Epidemiology. 2000;11(5):550-60.
 
-use epistat_core::{CaseWeights, InputError, WeightKind};
+use epistat_core::{CaseWeights, InputError, Probability, WeightKind};
 
 use crate::Error;
 use crate::sum::blocked;
@@ -397,12 +397,12 @@ pub fn effective_sample_size(weights: &[f64]) -> Result<Option<f64>, Error> {
 pub enum WeightLimits {
     /// At the `lower` and `upper` quantiles of the weights, R's type 1 (the
     /// inverse of the empirical distribution function), as `TrialEmulation`
-    /// takes them. [`WeightLimits::P99`] is its `"p99"`.
+    /// takes them. [`WeightLimits::p99`] is its `"p99"`.
     Quantiles {
         /// The probability of the lower quantile.
-        lower: f64,
+        lower: Probability,
         /// The probability of the upper quantile.
-        upper: f64,
+        upper: Probability,
     },
     /// At fixed values, as its `"weight_limits"`.
     Values {
@@ -414,11 +414,14 @@ pub enum WeightLimits {
 }
 
 impl WeightLimits {
-    /// The 1st and 99th percentiles.
-    pub const P99: Self = Self::Quantiles {
-        lower: 0.01,
-        upper: 0.99,
-    };
+    /// The 1st and 99th percentiles, `TrialEmulation`'s `"p99"`.
+    #[must_use]
+    pub fn p99() -> Self {
+        Self::Quantiles {
+            lower: Probability::new(0.01).expect("0.01 lies in [0, 1]"),
+            upper: Probability::new(0.99).expect("0.99 lies in [0, 1]"),
+        }
+    }
 
     /// The weights cut to the limits: each weight below the lower limit set
     /// to it and each above the upper set to it.
@@ -426,8 +429,7 @@ impl WeightLimits {
     /// # Errors
     ///
     /// [`Error::Input`] for no weights, a weight that is negative or not
-    /// finite, quantile probabilities outside `[0, 1]` or limits with the
-    /// lower above the upper.
+    /// finite, or limits with the lower above the upper.
     pub fn apply(self, weights: &[f64]) -> Result<Vec<f64>, Error> {
         if weights.is_empty() {
             return Err(InputError::Empty { what: "weights" }.into());
@@ -451,10 +453,8 @@ impl WeightLimits {
         }
         let (lower, upper) = match self {
             Self::Quantiles { lower, upper } => {
+                let (lower, upper) = (lower.value(), upper.value());
                 ordered("limits", lower, upper)?;
-                for p in [lower, upper] {
-                    epistat_core::check::probability("limits", p)?;
-                }
                 let mut sorted = weights.to_vec();
                 sorted.sort_by(f64::total_cmp);
                 let at = |p| {
@@ -495,12 +495,21 @@ pub struct ProbabilityBounds {
 impl ProbabilityBounds {
     /// The bounds `[lower, upper]`.
     ///
+    /// ```
+    /// use epistat_core::Probability;
+    /// use epistat_stats::weighted::ProbabilityBounds;
+    ///
+    /// let trim = Probability::new(0.01)?;
+    /// let bounds = ProbabilityBounds::new(trim, trim.complement())?;
+    /// assert_eq!(bounds.apply(0.001), 0.01);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
     /// # Errors
     ///
-    /// [`Error::Input`] unless `0 <= lower <= upper <= 1`.
-    pub fn new(lower: f64, upper: f64) -> Result<Self, Error> {
-        epistat_core::check::probability("lower bound", lower)?;
-        epistat_core::check::probability("upper bound", upper)?;
+    /// [`Error::Input`] when `lower` is above `upper`.
+    pub fn new(lower: Probability, upper: Probability) -> Result<Self, Error> {
+        let (lower, upper) = (lower.value(), upper.value());
         ordered("lower bound", lower, upper)?;
         Ok(Self { lower, upper })
     }
