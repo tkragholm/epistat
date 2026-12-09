@@ -10,28 +10,28 @@
 //!
 //! # Algorithm
 //!
-//! For sequences `x` of length `m` and `y` of length `n`, with substitution
-//! cost `s(a, b)` and indel cost `g`, the Needleman-Wunsch recursion \[2\] is
+//! For sequences $x$ of length $m$ and $y$ of length $n$, with substitution
+//! cost $s(a, b)$ and indel cost $g$, the Needleman-Wunsch recursion \[2\] is
 //!
-//! ```text
-//! D(0, 0) = 0
-//! D(i, 0) = i * g,    D(0, j) = j * g
-//! D(i, j) = min( D(i-1, j-1) + s(x_i, y_j),
-//!                D(i-1, j)   + g,
-//!                D(i, j-1)   + g )
-//! d(x, y) = D(m, n)
-//! ```
+//! $$
+//! \begin{aligned}
+//! D(0, 0) &= 0, \qquad D(i, 0) = i g, \qquad D(0, j) = j g \cr
+//! D(i, j) &= \min \bigl\lbrace D(i - 1, j - 1) + s(x_i, y_j),\thickspace D(i - 1, j) + g,\thickspace D(i, j - 1) + g \bigr\rbrace \cr
+//! d(x, y) &= D(m, n)
+//! \end{aligned}
+//! $$
 //!
 //! Two rolling rows hold the table, since only the cost is wanted. The
-//! arithmetic is in `f32`, in the order above. The distance is symmetric when
+//! arithmetic is in `f32`, and the minimum is taken over the three terms in
+//! the order written. The distance is symmetric when
 //! the substitution matrix is, and the triangle stores one value per pair.
 //!
 //! # The triangle
 //!
 //! The matrix is the strict upper triangle of the distance table in row-major
-//! order, as `f32`. For `n` sequences it holds `n (n - 1) / 2` values, and the
-//! distance of rows `i < j` is at `start(i) + j - i - 1`, where `start(i)` is
-//! the sum of `n - r - 1` over the rows before `i`. Single precision halves
+//! order, as `f32`. For $n$ sequences it holds $n (n - 1) / 2$ values, and the
+//! distance of rows $i < j$ is at position $\operatorname{start}(i) + j - i - 1$,
+//! where $\operatorname{start}(i) = \sum_{r \lt i} (n - r - 1)$. Single precision halves
 //! the memory against `f64`, and the values are small sums of costs, so
 //! k-medoids, which takes minima, and the silhouette, which takes means, do not
 //! compare two distances closer than an `f32` resolves. The triangle is built
@@ -40,12 +40,12 @@
 //!
 //! # Cluster distance sums
 //!
-//! The silhouette needs, for each sequence `i` and cluster `c`, the weighted
-//! sum `sum_{j in c} w_j d(i, j)`. It is quadratic here, since every term is a
-//! lookup. Each row's terms are added with the columns `j < i` in ascending `j`
-//! first and then the columns `j > i` in ascending `j`, in `f64`, and no term
+//! The silhouette needs, for each sequence $i$ and cluster $c$, the weighted
+//! sum $\sum_{j \in c} w_j \thinspace d(i, j)$. It is quadratic here, since every term is a
+//! lookup. Each row's terms are added with the columns $j < i$ in ascending $j$
+//! first and then the columns $j > i$ in ascending $j$, in `f64`, and no term
 //! is fused with its multiplication. The pass is tiled over blocks of
-//! 128 rows so that the `j < i` half, which is strided in the triangle, reads
+//! 128 rows so that the $j < i$ half, which is strided in the triangle, reads
 //! each cache line once. The tiling changes which accumulator is touched when,
 //! not the order of additions into any one accumulator, so the sums are the
 //! same as the one-row-at-a-time loop to the bit. The medoid update reads only
@@ -62,9 +62,10 @@
 //! # Edge cases
 //!
 //! - Fewer than two sequences give an empty triangle.
-//! - Sequences of length 0 are at distance `g * length` of the other.
+//! - A sequence of length 0 is at distance $n g$ from a sequence of length $n$.
 //! - An offset outside the triangle, a symbol outside the alphabet or a
-//!   substitution matrix that is not `alphabet * alphabet` is refused.
+//!   substitution matrix that is not $A \times A$ over an alphabet of $A$
+//!   states is refused.
 //! - A cluster with no member has no medoid, and keeps its previous one.
 //!
 //! # References
@@ -100,8 +101,8 @@ use crate::{KMedoidsFit, Error, Restarts};
 /// Rows of the triangle one worker takes at a time in the cluster sums.
 ///
 /// A 64-byte cache line of the triangle holds sixteen `f32`, and a tile this
-/// size reads each line once and uses all of it. The tile's `TILE * k`
-/// accumulators stay in the L1 cache for any `k` a typology uses.
+/// size reads each line once and uses all of it. The tile's `TILE` rows of $k$
+/// accumulators stay in the L1 cache for any $k$ a typology uses.
 const TILE: usize = 128;
 
 /// Needleman-Wunsch over two rank-encoded sequences.
@@ -301,7 +302,7 @@ pub struct CondensedMatrix {
     size: usize,
     values: Vec<f32>,
     /// Where each row of the triangle starts, so the quadratic pass walks a
-    /// contiguous slice for `j > i` instead of recomputing the offset per term.
+    /// contiguous slice for $j > i$ instead of recomputing the offset per term.
     starts: Vec<usize>,
 }
 
@@ -328,7 +329,7 @@ impl CondensedMatrix {
         self.size
     }
 
-    /// The number of distances, which is `n * (n - 1) / 2`.
+    /// The number of distances, which is $n (n - 1) / 2$.
     #[must_use]
     pub fn len(&self) -> usize {
         self.values.len()
@@ -413,12 +414,12 @@ impl CondensedMatrix {
 
     /// Weighted sum of distances from every sequence to every cluster.
     ///
-    /// For each sequence `i` and cluster `c`, `sum_{j in c} w_j d(i, j)`. For
+    /// For each sequence $i$ and cluster $c$, $\sum_{j \in c} w_j \thinspace d(i, j)$. For
     /// the position-wise distances that sum factorises over positions and is
     /// linear in time. Here it is quadratic, and every term is a lookup into
     /// the triangle.
     ///
-    /// Returns `n * k` sums, row-major by sequence. They are sums and not
+    /// Returns $n k$ sums, row-major by sequence. They are sums and not
     /// means, so the caller divides by whichever cluster weights it holds and
     /// there is one definition of the denominator.
     ///
@@ -430,7 +431,7 @@ impl CondensedMatrix {
     ///
     /// [`Error::Input`] when the weights or labels do not cover the
     /// triangle's sequences, a weight is negative or not finite, or a label is
-    /// not below `k`.
+    /// not below $k$.
     pub fn cluster_distance_sums(
         &self,
         weights: &[f64],
@@ -540,7 +541,7 @@ impl CondensedMatrix {
         best
     }
 
-    /// `sum_{j in c} w_j d(i, j)` for every sequence and cluster, by offset.
+    /// $\sum_{j \in c} w_j \thinspace d(i, j)$ for every sequence $i$ and cluster $c$, by offset.
     ///
     /// Both halves of each row are added in the order the triangle stores
     /// them, so the sums are the same bit for bit as the one-row-at-a-time loop
@@ -548,19 +549,19 @@ impl CondensedMatrix {
     ///
     /// # Why the rows are tiled
     ///
-    /// A row of the triangle is `n - i - 1` values wide and starts at
-    /// `starts[i]`, so the `j > i` half of row `i` is one contiguous slice. The
-    /// `j < i` half is `values[starts[j] + i - j - 1]` for ascending `j`, which
-    /// steps by `n - j - 2` and lands on a different cache line every time. For
-    /// a fixed `j`, consecutive `i` are adjacent, so a tile of rows reads each
-    /// of those lines once and uses all of it. The loop is written with `j`
-    /// outer and `i` inner within the tile. Every row still accumulates its
-    /// `j < i` terms in ascending `j` and then its `j > i` terms in ascending
-    /// `j`, the same additions into each accumulator.
+    /// A row of the triangle is $n - i - 1$ values wide and starts at
+    /// `starts[i]`, so the $j > i$ half of row $i$ is one contiguous slice. The
+    /// $j < i$ half is `values[starts[j] + i - j - 1]` for ascending $j$, which
+    /// steps by $n - j - 2$ and lands on a different cache line every time. For
+    /// a fixed $j$, consecutive $i$ are adjacent, so a tile of rows reads each
+    /// of those lines once and uses all of it. The loop is written with $j$
+    /// outer and $i$ inner within the tile. Every row still accumulates its
+    /// $j < i$ terms in ascending $j$ and then its $j > i$ terms in ascending
+    /// $j$, the same additions into each accumulator.
     ///
-    /// A tile also balances the work. Tile `t` does about `TILE * t` reads down
-    /// columns and `TILE * (n - t)` along rows, which is `TILE * n` wherever it
-    /// sits.
+    /// A tile also balances the work. A tile of $b$ rows, `TILE`, that starts
+    /// at row $r$ does about $b r$ reads down columns and $b (n - r)$ along
+    /// rows, which is $b n$ wherever it sits.
     // Not `mul_add`: it rounds once where `d * w` then `+=` rounds twice, and
     // the sums are specified as the latter.
     fn cluster_sums(&self, weights: &[f64], labels: &[u32], k: usize) -> Vec<f64> {
@@ -596,21 +597,23 @@ impl CondensedMatrix {
         flat
     }
 
-    /// `sum_{j in cluster(i)} w_j d(i, j)` for every sequence, by offset.
+    /// $\sum_{j \in c(i)} w_j \thinspace d(i, j)$ for every sequence $i$, by
+    /// offset, with $c(i)$ the cluster of $i$.
     ///
     /// The one column of the full pass that the medoid update reads. That
-    /// update takes an argmin within a cluster, so the `k - 1` other columns
+    /// update takes an argmin within a cluster, so the $k - 1$ other columns
     /// are never looked at.
     ///
     /// This is bit for bit the diagonal of the full pass. An accumulator
     /// depends on the values added to it and their order, and dropping the
-    /// terms that went to other clusters changes neither: still every `j < i`
-    /// of the same cluster ascending, then every `j > i` of the same cluster
+    /// terms that went to other clusters changes neither: still every $j < i$
+    /// of the same cluster ascending, then every $j > i$ of the same cluster
     /// ascending.
     ///
-    /// The arithmetic is `sum_c |C_c|^2` against `n^2` for the full pass, a
-    /// factor of `k` less. The members of a cluster are scattered through the
-    /// triangle, so a cache line yields about `16 / k` useful values and most
+    /// The arithmetic is $\sum_c \lvert C_c \rvert^2$ against $n^2$ for the
+    /// full pass, a factor of $k$ less when the $k$ clusters are of equal size.
+    /// The members of a cluster are scattered through the triangle, so a cache
+    /// line yields about $16 / k$ useful values and most
     /// of the saving in arithmetic is given back, but the pass is still faster
     /// than the full one. Clusters are taken one at a time, each in parallel
     /// tiles, because they differ in size and the work is quadratic in it.
@@ -755,11 +758,11 @@ impl CondensedMatrix {
 ///
 /// `encoded` is every sequence's symbol ranks, concatenated, and `lengths`
 /// how many belong to each, so sequences of different lengths are one slice.
-/// `substitution` is the dense `alphabet_size * alphabet_size` cost matrix,
+/// `substitution` is the dense square cost matrix with `alphabet_size` rows,
 /// row-major, and `indel` the cost of an insertion or deletion.
 ///
 /// Parallel over rows of the triangle. Rows are unequal in length, the first
-/// being `n - 1` pairs and the last one, so the work is chunked by rayon's
+/// being $n - 1$ pairs and the last one, so the work is chunked by rayon's
 /// dynamic scheduler. Each row is handed a disjoint sub-slice of the one
 /// output buffer, so the threads write into their final positions and the
 /// triangle is held once.
