@@ -102,3 +102,51 @@ macro_rules! fitted {
 }
 
 pub(crate) use fitted;
+
+/// The weights of a weighting method as one long, owned table: one row per
+/// row of the data, with the columns `weight`, `sample_weight` and, where
+/// the method fits one, `propensity`.
+pub(crate) fn weights_table(
+    weights: &[f64],
+    sample_weight: &[f64],
+    propensity: Option<&[f64]>,
+) -> Table<'static> {
+    let mut table = Table::builder()
+        .f64("weight", Col::from_vec(weights.to_vec()))
+        .f64("sample_weight", Col::from_vec(sample_weight.to_vec()));
+    if let Some(propensity) = propensity {
+        table = table.f64("propensity", Col::from_vec(propensity.to_vec()));
+    }
+    table
+        .build()
+        .expect("the weight columns have one length and distinct names")
+}
+
+/// The printed form of a weighting result: its title, the population, the
+/// summary of each group's weights, and a line for each concern its
+/// diagnostics hold.
+pub(crate) fn display_weights(
+    f: &mut fmt::Formatter<'_>,
+    title: &str,
+    estimand: &dyn fmt::Display,
+    groups: &[(&str, crate::balance::GroupSummary)],
+    diagnostics: &Diagnostics,
+) -> fmt::Result {
+    writeln!(f, "{title} for the {estimand}")?;
+    for (name, group) in groups {
+        write!(
+            f,
+            "{name}: n = {}, weights {:.4} to {:.4}",
+            group.n, group.min, group.max
+        )?;
+        match group.effective_sample_size {
+            Some(ess) => writeln!(f, ", effective sample size {ess:.1}")?,
+            None => writeln!(f)?,
+        }
+    }
+    let lines = diagnostics.to_string();
+    if !lines.is_empty() {
+        write!(f, "{lines}")?;
+    }
+    Ok(())
+}

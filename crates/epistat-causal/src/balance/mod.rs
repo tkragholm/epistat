@@ -91,7 +91,7 @@ use crate::shared::{clusters, contrast_and_covariance, means_table};
 pub(crate) use crate::stack::{Nuisance, Stage};
 use crate::stack::{least_squares, row_influence, weighted_regression};
 
-pub use cbps::{Cbps, CbpsInput, CbpsOptions, Identification, TwoStepStart, cbps};
+pub use cbps::{Cbps, CbpsFit, CbpsInput, Identification, TwoStepStart};
 pub use entropy::{EntropyInput, EntropyOptions, balance_columns, entropy_balance};
 
 /// What the variance of an outcome estimate takes into account.

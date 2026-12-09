@@ -189,10 +189,16 @@ use epistat_optim::bfgs::Bfgs;
 use epistat_simd::math;
 
 use super::{BalanceWeights, Nuisance, compensated, resolve_weights, summarise};
-use epistat_core::{CaseWeights, Estimand, FitPolicy};
+use epistat_core::{
+    Acceptances, CaseWeights, Diagnostics, Estimand, Estimator, FitError, FitPolicy,
+    Fitted, Glance, Level, Missing, Table, Weights,
+};
+use epistat_linalg::design::{Intercept, Terms};
 
 use epistat_core::check;
 
+use crate::bind::{Kept, WeightRole, binary, columns, design, required};
+use crate::choices::DrEstimand;
 use crate::error::{Error, Model, Result, empty};
 use crate::shared::{check_design, check_estimand, fit_glm, glm_data};
 
@@ -203,6 +209,8 @@ const PACKAGE_SCALE: (f64, f64) = (0.8, 1.1);
 /// Whether the balance conditions alone or with the score conditions fix the
 /// coefficients.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum Identification {
     /// The coefficients solve the balance conditions, as many as coefficients.
     Exact,
@@ -214,6 +222,8 @@ pub enum Identification {
 
 /// Where the two-step estimator fixes its weighting matrix.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum TwoStepStart {
     /// The logistic fit scaled by the factor in `[0.8, 1.1]` that minimises the
     /// continuously updated objective, as `CBPS::CBPS` does with `twostep =
@@ -233,7 +243,7 @@ pub enum Start {
     JustIdentified,
 }
 
-/// The data of [`cbps`].
+/// The data of [`Cbps::fit_data`].
 #[derive(Debug, Clone, Copy)]
 pub struct CbpsInput<'a> {
     /// Whether each person is treated.
@@ -244,9 +254,9 @@ pub struct CbpsInput<'a> {
     pub sample_weight: Option<CaseWeights<'a>>,
 }
 
-/// What [`cbps`] does besides the data.
+/// What the estimator does besides the data, as the specification gives it.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct CbpsOptions {
+pub(crate) struct CbpsOptions {
     /// The population the weights refer to: the ATE, ATT or ATC, `CBPS`'s
     /// `ATT = 0, 1, 2`.
     pub estimand: Estimand,
@@ -268,26 +278,228 @@ pub struct CbpsOptions {
     pub max_iterations: usize,
 }
 
-impl CbpsOptions {
-    /// The options for `estimand`, with the defaults otherwise.
-    #[must_use]
-    pub const fn new(estimand: Estimand) -> Self {
-        Self {
-            estimand,
-            identification: Identification::Over,
-            two_step: true,
-            start: TwoStepStart::Package,
-            standardise: true,
-            tolerance: 1e-10,
-            max_iterations: 200,
+
+epistat_core::spec! {
+    /// The covariate balancing propensity score for a binary treatment, as
+    /// `CBPS::CBPS`: the treatment and sample weights by name, the terms of
+    /// the propensity model, and the population of the weights.
+    ///
+    /// [`fit`](Self::fit) builds the design from the terms with an
+    /// intercept and finds the coefficients whose weights balance it, as
+    /// the module documentation describes.
+    /// [`fit_data`](Self::fit_data) takes a treatment and a design built
+    /// elsewhere.
+    ///
+    /// ```
+    /// use epistat_causal::balance::Cbps;
+    /// use epistat_causal::DrEstimand;
+    /// use epistat_core::Table;
+    /// use epistat_linalg::design::Terms;
+    ///
+    /// let n = 200;
+    /// let age: Vec<f64> = (0..n).map(|i| (i % 10) as f64 / 10.0).collect();
+    /// let statin: Vec<bool> = (0..n).map(|i| (i * 7) % 10 < 3 + i % 4).collect();
+    /// let cohort = Table::builder().f64("age", &age).bool("statin", &statin).build()?;
+    /// let fit = Cbps::new(DrEstimand::Ate)
+    ///     .treatment("statin")
+    ///     .terms(Terms::new().numeric("age"))
+    ///     .fit(&cohort)?;
+    /// assert!(fit.max_imbalance < 1e-6);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct Cbps {
+        required {
+            /// The population the weights refer to: the ATE, ATT or ATC,
+            /// `CBPS`'s `ATT = 0, 1, 2`.
+            estimand / get_estimand: DrEstimand, r "ATT";
+        }
+        optional {
+            /// The covariates of the propensity model.
+            terms / get_terms: Terms = Terms::new(), r "formula";
+            /// Just or over identified; over identified by default.
+            identification / get_identification: Identification = Identification::Over, r "method";
+            /// Whether the weighting matrix is fixed (the default) or updated
+            /// at every coefficient.
+            two_step / get_two_step: bool = true, r "twostep";
+            /// Where a fixed weighting matrix is evaluated: the package's
+            /// start by default.
+            start / get_start: TwoStepStart = TwoStepStart::Package, r _;
+            /// Whether the weights sum to 1 in each group, as the `CBPS`
+            /// package does by default.
+            standardise / get_standardise: bool = true, r "standardize";
+            /// The tolerance on the largest absolute entry of the gradient or
+            /// balance condition.
+            tolerance / get_tolerance: f64 = 1e-10, r _;
+            /// The most iterations of each solver.
+            max_iterations / get_max_iterations: usize = 200, r "iterations";
+            /// The level of the intervals of the outcome estimates that use
+            /// the weights.
+            level / get_level: Level = Level::P95, r _;
+            /// What a null in a column a role or term reads does: refused by
+            /// default, or with [`Missing::DropRows`] its row left out and
+            /// counted in the diagnostics.
+            missing / get_missing: Missing = Missing::Error, r "na.action";
+        }
+        maybe {
+            /// The column of the treatment: a bool, or 0 and 1.
+            treatment / get_treatment: String, r "formula";
+            /// The column of the sample weights and what they mean;
+            /// frequency weights are refused.
+            weights / get_weights: Weights, r "sample.weights";
         }
     }
 }
 
-/// The result of [`cbps`].
+impl Cbps {
+    fn options(&self) -> CbpsOptions {
+        CbpsOptions {
+            estimand: self.estimand.into(),
+            identification: self.identification,
+            two_step: self.two_step,
+            start: self.start,
+            standardise: self.standardise,
+            tolerance: self.tolerance,
+            max_iterations: self.max_iterations,
+        }
+    }
+
+    /// Fits the weights to `data`, the treatment and sample weights read
+    /// from the columns the specification names and the design built from
+    /// its terms with an intercept.
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Failed`] with [`Error::Input`] for a role not set, a
+    /// column missing or of a kind its role cannot read and a null unless
+    /// [`Missing::DropRows`] is set; [`Error::Linalg`] for a design that
+    /// cannot be built; [`Error::Unsupported`] for frequency weights; and
+    /// the errors of [`fit_data`](Self::fit_data).
+    pub fn fit(&self, data: &Table<'_>) -> core::result::Result<CbpsFit, FitError<CbpsFit, Error>> {
+        self.fit_counted(data, None)
+    }
+
+    fn fit_counted(
+        &self,
+        data: &Table<'_>,
+        counts: Option<&[u32]>,
+    ) -> core::result::Result<CbpsFit, FitError<CbpsFit, Error>> {
+        let treatment = required("treatment", self.treatment.as_deref())?;
+        let read = columns(&[Some(treatment)], self.weights.as_ref(), &[&self.terms]);
+        let kept = Kept::of(data, &read, self.missing, counts)?;
+        let table = kept.table(data);
+        let treated = binary(table, "treatment", treatment)?;
+        let x = design(table, &self.terms, Intercept::Included, Model::Propensity)?;
+        let weights = WeightRole::read(table, self.weights.as_ref(), kept.counts(counts))?;
+        let input = CbpsInput {
+            treatment: treated.values(),
+            design: x.x(),
+            sample_weight: weights.case_weights()?,
+        };
+        let mut fit = self.fit_data(&input)?;
+        fit.diagnostics = kept.record(fit.diagnostics);
+        fit.rows = kept.rows().map(<[usize]>::to_vec);
+        Ok(fit)
+    }
+
+    /// The weights for the treatment and design of `input`, the engine of
+    /// [`fit`](Self::fit). The specification's roles and terms are not read.
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Failed`] with [`Error::Input`] for values of different
+    /// lengths, a value that is not finite, a negative sample weight and a
+    /// tolerance that is not positive; [`Error::Invalid`] for one group
+    /// without persons of positive weight; [`Error::Aliased`] or
+    /// [`Error::Singular`] for a design with an aliased column;
+    /// [`Error::Separation`] for a fitted probability numerically 0 or 1;
+    /// [`Error::Infeasible`] when the balance conditions have no solution;
+    /// and [`Error::NotConverged`] when the logistic fit or an iteration does
+    /// not reach its tolerance.
+    pub fn fit_data(
+        &self,
+        input: &CbpsInput<'_>,
+    ) -> core::result::Result<CbpsFit, FitError<CbpsFit, Error>> {
+        let mut fit = cbps(input, &self.options())?;
+        fit.weights = fit.weights.with_level(self.level);
+        fit.spec = Some(self.clone());
+        Ok(fit)
+    }
+}
+
+impl Estimator for Cbps {
+    type Fit = CbpsFit;
+    type Error = Error;
+
+    fn fit(&self, data: &Table<'_>) -> core::result::Result<CbpsFit, FitError<CbpsFit, Error>> {
+        Self::fit(self, data)
+    }
+
+    /// The fit with the resample counts multiplying the sample weights.
+    fn fit_resampled(
+        &self,
+        data: &Table<'_>,
+        counts: &[u32],
+    ) -> core::result::Result<CbpsFit, FitError<CbpsFit, Error>> {
+        self.fit_counted(data, Some(counts))
+    }
+}
+
+impl CbpsFit {
+    /// The specification the weights were fitted under.
+    #[must_use]
+    pub fn spec(&self) -> Option<&Cbps> {
+        self.spec.as_ref()
+    }
+
+    /// The rows of the table the fit used, when rows with a null were left
+    /// out; `None` when every row was used.
+    #[must_use]
+    pub fn rows(&self) -> Option<&[usize]> {
+        self.rows.as_deref()
+    }
+}
+
+impl Fitted for CbpsFit {
+    type Error = Error;
+
+    fn diagnostics(&self) -> &Diagnostics {
+        &self.diagnostics
+    }
+
+    fn glance(&self) -> Glance {
+        let s = self.weights.sample_weight();
+        let mut glance = Glance::new(s.len(), s.iter().filter(|&&w| w > 0.0).count());
+        glance.iterations = Some(self.weights.iterations());
+        glance
+    }
+
+    /// One row per person: `weight`, `sample_weight` and `propensity`.
+    fn to_table(&self) -> Table<'static> {
+        crate::fitted::weights_table(
+            self.weights.weights(),
+            self.weights.sample_weight(),
+            Some(&self.propensity),
+        )
+    }
+}
+
+impl core::fmt::Display for CbpsFit {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        crate::fitted::display_weights(
+            f,
+            "Covariate balancing propensity score weights",
+            &self.weights.estimand(),
+            &[("treated", self.weights.treated()), ("controls", self.weights.controls())],
+            &self.diagnostics,
+        )
+    }
+}
+
+/// The result of [`Cbps`].
 #[non_exhaustive]
 #[derive(Debug, Clone)]
-pub struct Cbps {
+pub struct CbpsFit {
     /// The weights and what the outcome estimates need.
     pub weights: BalanceWeights,
     /// The coefficients of the propensity model for the design as given.
@@ -320,6 +532,9 @@ pub struct Cbps {
     /// The largest standardised difference between the weighted means of the
     /// treated and the controls over the columns of the design that vary.
     pub max_imbalance: f64,
+    diagnostics: Diagnostics,
+    rows: Option<Vec<usize>>,
+    spec: Option<Cbps>,
 }
 
 /// What the Hessian of the continuously updated `J` and the influence of its
@@ -1153,7 +1368,7 @@ impl Problem {
     clippy::too_many_lines,
     reason = "one pass from the data to the weights and the influence functions"
 )]
-pub fn cbps(input: &CbpsInput<'_>, opts: &CbpsOptions) -> Result<Cbps> {
+pub(crate) fn cbps(input: &CbpsInput<'_>, opts: &CbpsOptions) -> Result<CbpsFit> {
     let n = input.treatment.len();
     if n == 0 {
         return Err(empty("treatment"));
@@ -1563,7 +1778,7 @@ pub fn cbps(input: &CbpsInput<'_>, opts: &CbpsOptions) -> Result<Cbps> {
         &s,
         &weights,
     );
-    Ok(Cbps {
+    Ok(CbpsFit {
         weights: BalanceWeights::new(
             opts.estimand,
             weights,
@@ -1583,6 +1798,9 @@ pub fn cbps(input: &CbpsInput<'_>, opts: &CbpsOptions) -> Result<Cbps> {
         newton_step,
         objective_fixed: w_fixed.as_ref().map(|w| quad(w, &prob.moments(&e)).0),
         max_imbalance,
+        diagnostics: Diagnostics::new(Acceptances::none()).with_convergence(true, iterations),
+        rows: None,
+        spec: None,
     })
 }
 
