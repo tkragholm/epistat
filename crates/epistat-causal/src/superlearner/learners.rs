@@ -276,7 +276,7 @@ impl Learner for SplineLearner {
 
 /// The elastic net of [`epistat_glm::ElasticNet`] at one penalty, logistic for
 /// a binary outcome and linear for a continuous one, with an unpenalised
-/// intercept, as `glmnet(x, y, alpha = alpha, lambda = lambda)`. With
+/// intercept, as `glmnet(x, y, alpha = mixing, lambda = lambda)`. With
 /// `standardize`, glmnet's default, each column is scaled by its weighted
 /// standard deviation (with the divisor `sum w`) for the fit and the
 /// coefficients are scaled back.
@@ -284,8 +284,9 @@ impl Learner for SplineLearner {
 pub struct ElasticNetLearner {
     /// The penalty per observation, `lambda`, at least 0. The default is 0.01.
     pub lambda: f64,
-    /// The mixing parameter in `[0, 1]`, 1 for the lasso, the default.
-    pub alpha: f64,
+    /// The mixing parameter in `[0, 1]`, glmnet's `alpha`: 1 for the lasso,
+    /// the default.
+    pub mixing: f64,
     /// Whether the columns are standardised, glmnet's `standardize`. The
     /// default is true.
     pub standardize: bool,
@@ -297,7 +298,7 @@ impl Default for ElasticNetLearner {
     fn default() -> Self {
         Self {
             lambda: 0.01,
-            alpha: 1.0,
+            mixing: 1.0,
             standardize: true,
             tolerance: 1e-7,
         }
@@ -306,7 +307,10 @@ impl Default for ElasticNetLearner {
 
 impl Learner for ElasticNetLearner {
     fn name(&self) -> String {
-        format!("elastic net, alpha {}, lambda {}", self.alpha, self.lambda)
+        format!(
+            "elastic net, mixing {}, lambda {}",
+            self.mixing, self.lambda
+        )
     }
 
     fn fit(&self, data: &LearnerData<'_>) -> Result<Box<dyn Predictor>> {
@@ -339,7 +343,7 @@ impl Learner for ElasticNetLearner {
         });
         let mut penalty = vec![1.0; p + 1];
         penalty[0] = 0.0;
-        let net = ElasticNet::new(data.family, self.lambda, self.alpha)
+        let net = ElasticNet::new(data.family, self.lambda, self.mixing)
             .tolerance(self.tolerance)
             .penalty_factor(penalty);
         let model = data.model;
