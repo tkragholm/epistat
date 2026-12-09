@@ -261,7 +261,7 @@ use epistat_linalg::{Mat, MatRef};
 use crate::bind::{self, Kept, Roles};
 use crate::check::{check_lengths, check_row_count, refuse_non_finite_matrix};
 use crate::cox::design::{DenseClusters, Newton, Stepping, newton};
-use crate::cox::fitted::{CoxModel, Record, RecordedOptions};
+use crate::cox::fitted::{CoxModel, HorizonBasis, Record, RecordedOptions};
 use crate::cox::{Cox, CoxModelFit, CoxTies};
 use crate::error::{Error, Result};
 use crate::metrics::censoring::CensoringKm;
@@ -797,6 +797,26 @@ impl FineGray {
             fit.names = Some(design.names().to_vec());
             fit.groups = Some(design.coding().groups());
             fit.coding = Some(design.coding().clone());
+            if counts.is_none() {
+                let options = RowsOptions {
+                    timefix: *self.get_timefix(),
+                    censoring_strata: if surv.stratum().is_some() {
+                        CensoringStrata::ByStratum
+                    } else {
+                        CensoringStrata::Pooled
+                    },
+                };
+                fit.horizon = HorizonBasis::of_fine_gray(
+                    &fit,
+                    &surv,
+                    design.x(),
+                    *self.get_cause(),
+                    &options,
+                    *self.get_ties(),
+                    bound.unit(),
+                )
+                .map(Box::new);
+            }
             kept.record(&mut fit.diagnostics);
             Ok(fit)
         })

@@ -697,6 +697,40 @@ impl HorizonBasis {
         })
     }
 
+    /// The basis of the Fine-Gray `fit` on the data and design it was made
+    /// on: the baseline subdistribution hazard of `cause`, the Cox baseline
+    /// of the fit on the rows of `survival::finegray` with their weights, as
+    /// `survfit` gives it for `coxph` on those rows. The competing-event rows
+    /// are summed per covariate value with [`risk_rows`], which leaves the
+    /// risk sets unchanged. `None` when the baseline is undefined.
+    ///
+    /// [`risk_rows`]: crate::fine_gray::risk_rows
+    pub(crate) fn of_fine_gray(
+        fit: &CoxModelFit,
+        data: &SurvData<'_>,
+        x: MatRef<'_, f64>,
+        cause: u32,
+        options: &crate::fine_gray::RowsOptions,
+        ties: CoxTies,
+        unit: Option<TimeUnit>,
+    ) -> Option<Self> {
+        let levels = distinct_rows(x);
+        let rows = crate::fine_gray::risk_rows(data, cause, &levels, options).ok()?;
+        let buf = rows.to_surv_buf().ok()?;
+        let expanded = buf.as_data();
+        let x_rows = epistat_linalg::Mat::from_fn(rows.row.len(), x.ncols(), |i, j| {
+            x[(rows.row[i] as usize, j)]
+        });
+        let cox = Cox::engine().ties(ties).timefix(TimeFix::Exact);
+        let model = FittedModel::trusted(&expanded, x_rows.as_ref(), fit, cox);
+        let baseline = basehaz(&model, &BaselineOptions::default()).ok()?;
+        Some(Self {
+            baseline,
+            unit,
+            strata: None,
+        })
+    }
+
     /// The slot in the baseline of each row of `new`, `None` for a row whose
     /// stratum is null or has no event time.
     fn slots(&self, new: &Table<'_>) -> Result<Vec<Option<usize>>> {
@@ -726,6 +760,19 @@ impl HorizonBasis {
     }
 }
 
+/// A code per row of `x` for its covariate values, the codes numbered in
+/// the order the values first appear. Values are compared by their bits.
+fn distinct_rows(x: MatRef<'_, f64>) -> Vec<u32> {
+    let mut seen: std::collections::BTreeMap<Vec<u64>, u32> = std::collections::BTreeMap::new();
+    (0..x.nrows())
+        .map(|i| {
+            let key: Vec<u64> = (0..x.ncols()).map(|j| x[(i, j)].to_bits()).collect();
+            let next = u32::try_from(seen.len()).unwrap_or(u32::MAX);
+            *seen.entry(key).or_insert(next)
+        })
+        .collect()
+}
+
 impl Predict for CoxModelFit {
     /// The linear predictor ([`Prediction::Link`]), the relative hazard, its
     /// exponential ([`Prediction::Response`]), or the probability of being
@@ -749,6 +796,13 @@ impl Predict for CoxModelFit {
     /// and the standard error the delta method's, $S\,\mathrm{se}(\hat H)$.
     /// A row in a stratum without an event time is null.
     ///
+    /// A Fine-Gray fit gives the risk of its cause by the horizon, the
+    /// cumulative incidence $1 - e^{-\hat H_k(t \mid x)}$ from its baseline
+    /// subdistribution hazard, as `survfit` of `coxph` on the rows of
+    /// `survival::finegray` gives it, with the interval and standard error
+    /// formed as for the survival above. It gives no survival: one less the
+    /// incidence of one cause is not the probability of being event-free.
+    ///
     /// A row with a null in a column the model reads is null. The columns
     /// are `estimate`, `se`, `lower` and `upper`.
     ///
@@ -757,7 +811,8 @@ impl Predict for CoxModelFit {
     /// [`Error::Unsupported`] for a fit not made from a table, which has no
     /// coding, and for a risk or survival prediction from a fit without a
     /// baseline hazard: one made by resampling, one of a cause-specific
-    /// hazard, and one whose baseline is undefined. [`Error::Linalg`] for a
+    /// hazard, and one whose baseline is undefined; and for a survival
+    /// prediction from a Fine-Gray fit. [`Error::Linalg`] for a
     /// column that is missing or of another kind, or a level the fit did not
     /// see; [`Error::Missing`] for a horizon in a unit when the fit's time
     /// has none.
@@ -770,6 +825,13 @@ impl Predict for CoxModelFit {
         })?;
         let horizon = match what {
             Prediction::Link | Prediction::Response => None,
+            Prediction::Survival(_) if matches!(self.record.model, CoxModel::FineGray { .. }) => {
+                return Err(Error::unsupported(
+                    "predict",
+                    "predict: a Fine-Gray fit gives the risk of its cause by a horizon; one \
+                     less it is not the probability of being event-free",
+                ));
+            }
             Prediction::Risk(h) | Prediction::Survival(h) => {
                 let basis = self.horizon.as_deref().ok_or_else(|| {
                     Error::unsupported(
