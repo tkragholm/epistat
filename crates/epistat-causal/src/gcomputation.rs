@@ -23,7 +23,7 @@
 //! controls) and of `riskRegression::ate(estimator = "GFORMULA")`. It is
 //! consistent when the outcome model is right.
 //!
-//! [`regression_dr_glm`] adds a logistic propensity model `e(z) = P(A = 1 |
+//! [`Gcomputation::doubly_robust`] adds a logistic propensity model `e(z) = P(A = 1 |
 //! z)`, and the outcome model is then fitted in one of two ways that make the
 //! standardised means doubly robust, consistent when either model is right
 //! (Kang and Schafer 2007; Bang and Robins 2005):
@@ -109,13 +109,19 @@
 //!    2002;56(1):29-38.
 
 use epistat_core::{
-    CaseWeights, Coefficients, Contrast, Covariance, Estimand, Glance, Level, Tidy, VarianceKind,
+    Acceptances, CaseWeights, CodeOrder, Coefficients, Contrast, Covariance, Diagnostics, Estimand,
+    Estimator, FitError, FitPolicy, Fitted, Glance, InputError, Level, Missing, Table, Tidy,
+    VarianceKind, Weights,
 };
 use epistat_glm::{Family, Glm, GlmFit, Link};
 use epistat_inference::Influence;
+use epistat_linalg::design::Terms;
 use epistat_linalg::{Attempt, Mat, MatRef, inverse, weighted_gram};
 
 use crate::aipw::{VarianceFunction, canonical};
+use crate::bind::Roles;
+use crate::choices::DrEstimand;
+use crate::counterfactual::Intervention;
 use crate::error::{Error, Model, Result, empty};
 use crate::ipw::treatment_weight;
 use crate::shared::{
@@ -125,7 +131,8 @@ use crate::shared::{
 };
 use crate::stack::{Columns, Correction, corrected_influence, fit_influence, root_glm};
 
-/// The data of [`gcomputation_glm`] and [`regression_dr_glm`].
+/// The data of [`Gcomputation::fit_data`] and
+/// [`Gcomputation::fit_doubly_robust_data`].
 #[derive(Debug, Clone, Copy)]
 pub struct GcomputationInput<'a> {
     /// The outcome.
@@ -146,28 +153,315 @@ pub struct GcomputationInput<'a> {
     pub cluster: Option<&'a [u32]>,
 }
 
-/// What the estimators do besides the data.
+/// The settings of the estimators a specification gives.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct GcomputationOptions {
-    /// The population the means are standardised to: everyone (ATE, the
-    /// default), the treated (ATT) or the controls (ATC).
-    pub estimand: Estimand,
-    /// The level of the confidence limits, by default 95%.
-    pub level: Level,
+struct Settings {
+    estimand: Estimand,
+    level: Level,
+    policy: FitPolicy,
 }
 
-impl Default for GcomputationOptions {
-    fn default() -> Self {
-        Self {
-            estimand: Estimand::Ate,
-            level: Level::default(),
+epistat_core::spec! {
+    /// G-computation with a generalised linear outcome model, as
+    /// `stdReg::stdGlm` and `riskRegression::ate(estimator = "GFORMULA")`,
+    /// and with a propensity model the two regression forms of the doubly
+    /// robust estimator: the outcome, treatment, case weights and clusters
+    /// by name, the terms of the outcome model, which read the treatment,
+    /// and the population the means are standardised to.
+    ///
+    /// [`fit`](Self::fit) fits the outcome model with an intercept and
+    /// predicts every person's outcome with the treatment column set to
+    /// true and to false by name, so that a product of the treatment and a
+    /// covariate moves with it. The standard errors account for the
+    /// estimation of the models. A model that did not converge or whose
+    /// classes the covariates separate is refused unless
+    /// [`nuisance_policy`](Self::nuisance_policy) accepts it. For a fit of
+    /// another kind, [`crate::counterfactual::standardise`] averages the
+    /// predictions of any fit that predicts.
+    ///
+    /// ```
+    /// use epistat_causal::gcomputation::Gcomputation;
+    /// use epistat_causal::DrEstimand;
+    /// use epistat_core::Table;
+    /// use epistat_linalg::design::Terms;
+    ///
+    /// let n = 200;
+    /// let age: Vec<f64> = (0..n).map(|i| (i % 10) as f64 / 10.0).collect();
+    /// let treated: Vec<bool> = (0..n).map(|i| (i * 7) % 10 < 3 + i % 4).collect();
+    /// let event: Vec<bool> = (0..n)
+    ///     .map(|i| (i * 13) % 10 < 4 + usize::from(treated[i]) * 2)
+    ///     .collect();
+    /// let cohort = Table::builder()
+    ///     .f64("age", &age)
+    ///     .bool("statin", &treated)
+    ///     .bool("mace", &event)
+    ///     .build()?;
+    /// let fit = Gcomputation::new(DrEstimand::Ate)
+    ///     .outcome("mace")
+    ///     .treatment("statin")
+    ///     .terms(Terms::new().add("statin").numeric("age"))
+    ///     .fit(&cohort)?;
+    /// assert!(fit.contrast.difference.se.is_some());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct Gcomputation {
+        required {
+            /// The population the means are standardised to: everyone, the
+            /// treated or the controls.
+            estimand / get_estimand: DrEstimand, r "subsetnew";
+        }
+        optional {
+            /// The terms of the outcome model, which read the treatment.
+            terms / get_terms: Terms = Terms::new(), r "fit";
+            /// The covariates of the logistic propensity model of the doubly
+            /// robust forms.
+            propensity_terms / get_propensity_terms: Terms = Terms::new(), r "treatment";
+            /// What the outcome and propensity models accept of a fit they
+            /// flag: non-convergence and separation are refused unless
+            /// accepted here.
+            nuisance_policy / get_nuisance_policy: FitPolicy = FitPolicy::strict(), r _;
+            /// The level of every interval.
+            level / get_level: Level = Level::P95, r "conf.level";
+            /// What a null in a column a role or term reads does: refused by
+            /// default, or with [`Missing::DropRows`] its row left out and
+            /// counted in the diagnostics.
+            missing / get_missing: Missing = Missing::Error, r "na.action";
+            /// The order in which the cluster role numbers its labels.
+            cluster_order / get_cluster_order: CodeOrder = CodeOrder::Natural, r _;
+        }
+        maybe {
+            /// The column of the outcome: a number, or a bool or 0 and 1.
+            outcome / get_outcome: String, r "event";
+            /// The column of the treatment: a bool, or 0 and 1.
+            treatment / get_treatment: String, r "X";
+            /// The family of the outcome model, with its canonical link:
+            /// Gaussian, binomial or Poisson. Unset, it is binomial for an
+            /// outcome of only 0 and 1 and Gaussian otherwise.
+            family / get_family: Family, r "family";
+            /// The doubly robust form, which adds the logistic propensity
+            /// model of [`propensity_terms`](Self::propensity_terms); unset,
+            /// g-computation with the outcome model alone.
+            doubly_robust / get_doubly_robust: RegressionForm, r _;
+            /// The column of the case weights and what they mean; frequency
+            /// weights are refused.
+            weights / get_weights: Weights, r "weights";
+            /// The column of the clusters, whose influences are summed
+            /// before the variance is formed.
+            cluster / get_cluster: String, r "clusterid";
         }
     }
 }
 
-/// How [`regression_dr_glm`] uses the propensity model in the outcome model.
+impl Gcomputation {
+    fn settings(&self) -> Settings {
+        Settings {
+            estimand: self.estimand.into(),
+            level: self.level,
+            policy: self.nuisance_policy,
+        }
+    }
+
+    /// Fits the outcome model, and the propensity model of the doubly
+    /// robust forms, to `data`, the roles read from the columns the
+    /// specification names and each design built from its terms with an
+    /// intercept, and standardises its predictions with the treatment set
+    /// to each arm.
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Failed`] with [`Error::Input`] for a role not set, a
+    /// column missing or of a kind its role cannot read and a null unless
+    /// [`Missing::DropRows`] is set; [`Error::Linalg`] for a design that
+    /// cannot be built; [`Error::Invalid`] for outcome terms that do not
+    /// read the treatment; [`Error::Unsupported`] for frequency weights; and
+    /// the errors of [`fit_data`](Self::fit_data).
+    pub fn fit(
+        &self,
+        data: &Table<'_>,
+    ) -> core::result::Result<GcomputationFit, FitError<GcomputationFit, Error>> {
+        self.fit_counted(data, None)
+    }
+
+    fn fit_counted(
+        &self,
+        data: &Table<'_>,
+        counts: Option<&[u32]>,
+    ) -> core::result::Result<GcomputationFit, FitError<GcomputationFit, Error>> {
+        let treatment = self
+            .treatment
+            .as_deref()
+            .ok_or(Error::from(InputError::RoleNotSet { role: "treatment" }))?;
+        if !self.terms.columns().contains(&treatment) {
+            return Err(Error::invalid("terms", "the outcome terms read the treatment").into());
+        }
+        let mut terms = vec![(&self.terms, Model::Outcome)];
+        if self.doubly_robust.is_some() {
+            terms.push((&self.propensity_terms, Model::Propensity));
+        }
+        let roles = Roles {
+            outcome: self.outcome.as_deref(),
+            treatment: Some(treatment),
+            weights: self.weights.as_ref(),
+            cluster: self.cluster.as_deref(),
+            cluster_order: self.cluster_order,
+            terms,
+            missing: self.missing,
+        };
+        let kept = roles.kept(data, counts)?;
+        let table = kept.table(data);
+        let bound = roles.bind(table, kept.counts(counts))?;
+        let arm = |value: bool| -> Result<Mat<f64>> {
+            let counterfactual = Intervention::set(treatment, value).apply(table)?;
+            bound.designs[0]
+                .coding()
+                .apply(&counterfactual)
+                .map_err(|source| Error::linalg(Model::Outcome, source))
+        };
+        let (treated, control) = (arm(true)?, arm(false)?);
+        let input = GcomputationInput {
+            outcome: bound.outcome.values(),
+            treatment: bound.treatment.values(),
+            treated_design: treated.as_ref(),
+            control_design: control.as_ref(),
+            weight: bound.case_weights()?,
+            cluster: bound.cluster(),
+        };
+        let mut fit = match self.doubly_robust {
+            Some(_) => self.fit_doubly_robust_data(&input, bound.designs[1].x())?,
+            None => self.fit_data(&input)?,
+        };
+        fit.diagnostics = kept.record(fit.diagnostics);
+        fit.rows = kept.rows().map(<[usize]>::to_vec);
+        Ok(fit)
+    }
+
+    /// `fit` with the specification and the diagnostics that record its
+    /// nuisance policy.
+    fn finished(&self, mut fit: GcomputationFit) -> GcomputationFit {
+        fit.diagnostics = Diagnostics::new(Acceptances::none().with_policy(self.nuisance_policy));
+        fit.spec = self.clone();
+        fit
+    }
+
+    /// G-computation on designs the caller has built with the treatment set
+    /// to each arm, the engine of [`fit`](Self::fit): the outcome model, with
+    /// the canonical link of its family, fitted with the case weights, and
+    /// its predictions under each treatment averaged over the population of
+    /// the estimand, with the variance that accounts for the estimation of
+    /// the model. The specification's roles, terms and doubly robust form
+    /// are not read.
+    ///
+    /// ```
+    /// use epistat_causal::DrEstimand;
+    /// use epistat_causal::engine::GcomputationInput;
+    /// use epistat_causal::gcomputation::Gcomputation;
+    /// use epistat_glm::Family;
+    /// use epistat_linalg::Mat;
+    ///
+    /// let n = 200;
+    /// let age: Vec<f64> = (0..n).map(|i| (i % 10) as f64 / 10.0).collect();
+    /// let treatment: Vec<bool> = (0..n).map(|i| (i * 7) % 10 < 3 + i % 4).collect();
+    /// let outcome: Vec<f64> = (0..n)
+    ///     .map(|i| f64::from(u8::from((i * 13) % 10 < 4 + usize::from(treatment[i]) * 2)))
+    ///     .collect();
+    /// // Intercept, treatment, age: the design with the treatment set to 1 and 0.
+    /// let design = |a: f64| Mat::from_fn(n, 3, |i, j| [1.0, a, age[i]][j]);
+    /// let (treated, control) = (design(1.0), design(0.0));
+    /// let input = GcomputationInput {
+    ///     outcome: &outcome,
+    ///     treatment: &treatment,
+    ///     treated_design: treated.as_ref(),
+    ///     control_design: control.as_ref(),
+    ///     weight: None,
+    ///     cluster: None,
+    /// };
+    /// let fit = Gcomputation::new(DrEstimand::Ate)
+    ///     .family(Family::Binomial)
+    ///     .fit_data(&input)?;
+    /// assert!(fit.contrast.difference.se.is_some());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Failed`] with [`Error::Input`] for inputs of different
+    /// lengths, no persons, a value that is not finite and designs without
+    /// columns or with different numbers of columns; [`Error::Invalid`] for
+    /// an outcome family other than the Gaussian, binomial and Poisson, an
+    /// arm without persons of positive weight and a target population of
+    /// weight 0; [`Error::Aliased`] for an outcome model with an aliased
+    /// column; [`Error::Fit`] for a response outside the support of the
+    /// family and a model the nuisance policy refuses.
+    pub fn fit_data(
+        &self,
+        input: &GcomputationInput<'_>,
+    ) -> core::result::Result<GcomputationFit, FitError<GcomputationFit, Error>> {
+        let family = self
+            .family
+            .unwrap_or_else(|| crate::aipw::default_family(input.outcome));
+        let fit = gcomputation_glm(input, family, &self.settings())?;
+        Ok(self.finished(fit))
+    }
+
+    /// The doubly robust form of the specification on designs the caller
+    /// has built, the propensity model fitted on `propensity_design`, which
+    /// has an intercept column; [`RegressionForm::Weighted`] when the
+    /// specification sets no form.
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Failed`] with the errors of [`fit_data`](Self::fit_data);
+    /// [`Error::Input`] for a propensity design with another number of rows
+    /// than the data, without columns or with a value that is not finite;
+    /// [`Error::Invalid`] for a propensity design without a constant column;
+    /// [`Error::Separation`] for a propensity model whose fitted
+    /// probabilities are numerically 0 or 1; [`Error::Aliased`] for a
+    /// propensity model, or an outcome model with its clever covariates,
+    /// that has an aliased column; [`Error::Singular`] for an outcome model
+    /// whose information cannot be inverted.
+    pub fn fit_doubly_robust_data(
+        &self,
+        input: &GcomputationInput<'_>,
+        propensity_design: MatRef<'_, f64>,
+    ) -> core::result::Result<GcomputationFit, FitError<GcomputationFit, Error>> {
+        let family = self
+            .family
+            .unwrap_or_else(|| crate::aipw::default_family(input.outcome));
+        let form = self.doubly_robust.unwrap_or(RegressionForm::Weighted);
+        let fit = regression_dr_glm(input, propensity_design, family, form, &self.settings())?;
+        Ok(self.finished(fit))
+    }
+}
+
+impl Estimator for Gcomputation {
+    type Fit = GcomputationFit;
+    type Error = Error;
+
+    fn fit(
+        &self,
+        data: &Table<'_>,
+    ) -> core::result::Result<GcomputationFit, FitError<GcomputationFit, Error>> {
+        Self::fit(self, data)
+    }
+
+    /// The fit with the resample counts multiplying the case weights.
+    fn fit_resampled(
+        &self,
+        data: &Table<'_>,
+        counts: &[u32],
+    ) -> core::result::Result<GcomputationFit, FitError<GcomputationFit, Error>> {
+        self.fit_counted(data, Some(counts))
+    }
+}
+
+/// How the doubly robust form of [`Gcomputation`] uses the propensity model
+/// in the outcome model.
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum RegressionForm {
     /// The outcome model fitted with inverse probability weights.
     Weighted,
@@ -178,7 +472,7 @@ pub enum RegressionForm {
 /// Standardised means and their contrast.
 #[non_exhaustive]
 #[derive(Debug, Clone)]
-pub struct Gcomputation {
+pub struct GcomputationFit {
     /// The population of the means.
     pub estimand: Estimand,
     /// How the propensity model entered the outcome model, `None` for
@@ -205,12 +499,30 @@ pub struct Gcomputation {
     covariance: Covariance,
     /// The level of the intervals.
     level: Level,
+    diagnostics: Diagnostics,
+    spec: Gcomputation,
+    rows: Option<Vec<usize>>,
+}
+
+impl GcomputationFit {
+    /// The specification that was fitted.
+    #[must_use]
+    pub const fn spec(&self) -> &Gcomputation {
+        &self.spec
+    }
+
+    /// The rows of the table the persons are, when rows with a null were
+    /// left out; `None` when every row was read.
+    #[must_use]
+    pub fn rows(&self) -> Option<&[usize]> {
+        self.rows.as_deref()
+    }
 }
 
 /// The table of the two means `mean1` and `mean0` on the outcome's scale,
-/// with the influence-function covariance of [`Gcomputation::influence`],
+/// with the influence-function covariance of [`GcomputationFit::influence`],
 /// the only one the estimator has ([`VarianceKind::Robust`]).
-impl Tidy for Gcomputation {
+impl Tidy for GcomputationFit {
     fn coefficients(&self, level: Level, variance: VarianceKind) -> Result<Coefficients> {
         let theta = [self.contrast.mean1.estimate, self.contrast.mean0.estimate];
         means_table(theta, &self.covariance, level, variance)
@@ -225,7 +537,34 @@ impl Tidy for Gcomputation {
     }
 }
 
-crate::fitted::fitted!(Gcomputation, "G-computation", |s| diagnostics &crate::fitted::CLEAN, glance Glance::new(s.n.0, s.n.1));
+impl Fitted for GcomputationFit {
+    type Error = Error;
+
+    fn diagnostics(&self) -> &Diagnostics {
+        &self.diagnostics
+    }
+
+    fn glance(&self) -> Glance {
+        Glance::new(self.n.0, self.n.1)
+    }
+
+    fn to_table(&self) -> Table<'static> {
+        crate::fitted::tidy_table(self)
+    }
+}
+
+impl core::fmt::Display for GcomputationFit {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        let method = match self.form {
+            None => "G-computation",
+            Some(RegressionForm::Weighted) => "Doubly robust g-computation, weighted outcome model",
+            Some(RegressionForm::CleverCovariates) => {
+                "Doubly robust g-computation, clever covariates"
+            }
+        };
+        crate::fitted::display(self, &format!("{method}, {}", self.estimand), f)
+    }
+}
 
 /// The checked data of an estimator.
 struct Prepared<'a> {
@@ -240,7 +579,7 @@ struct Prepared<'a> {
 fn prepare<'a>(
     input: &'a GcomputationInput<'a>,
     family: Family,
-    opts: &GcomputationOptions,
+    opts: &Settings,
 ) -> Result<Prepared<'a>> {
     let n = input.treatment.len();
     if n == 0 {
@@ -357,8 +696,8 @@ fn finish(
     form: Option<RegressionForm>,
     coefficients: Vec<f64>,
     propensity: Option<Vec<f64>>,
-    opts: &GcomputationOptions,
-) -> Result<Gcomputation> {
+    opts: &Settings,
+) -> Result<GcomputationFit> {
     let n = p.omega.len();
     let cluster = p.input.cluster;
     let influence = influence(
@@ -369,7 +708,7 @@ fn finish(
     let clusters = clusters(cluster, n)?;
     let (contrast, covariance) =
         contrast_and_covariance(s.theta, &influence, clusters.as_ref(), opts.level)?;
-    Ok(Gcomputation {
+    Ok(GcomputationFit {
         level: opts.level,
         estimand: opts.estimand,
         form,
@@ -379,6 +718,9 @@ fn finish(
         propensity,
         n: (n, p.omega.iter().filter(|&&w| w > 0.0).count()),
         covariance,
+        diagnostics: Diagnostics::new(Acceptances::none()),
+        spec: Gcomputation::new(DrEstimand::try_from(opts.estimand)?),
+        rows: None,
     })
 }
 
@@ -386,33 +728,6 @@ fn finish(
 /// with the case weights, and its predictions under each treatment averaged
 /// over the population of the estimand, with the variance that accounts for
 /// the estimation of the model.
-///
-/// ```
-/// use epistat_causal::gcomputation::{GcomputationInput, GcomputationOptions, gcomputation_glm};
-/// use epistat_glm::Family;
-/// use epistat_linalg::Mat;
-///
-/// let n = 200;
-/// let age: Vec<f64> = (0..n).map(|i| (i % 10) as f64 / 10.0).collect();
-/// let treatment: Vec<bool> = (0..n).map(|i| (i * 7) % 10 < 3 + i % 4).collect();
-/// let outcome: Vec<f64> = (0..n)
-///     .map(|i| f64::from(u8::from((i * 13) % 10 < 4 + usize::from(treatment[i]) * 2)))
-///     .collect();
-/// // Intercept, treatment, age: the design with the treatment set to 1 and 0.
-/// let design = |a: f64| Mat::from_fn(n, 3, |i, j| [1.0, a, age[i]][j]);
-/// let (treated, control) = (design(1.0), design(0.0));
-/// let input = GcomputationInput {
-///     outcome: &outcome,
-///     treatment: &treatment,
-///     treated_design: treated.as_ref(),
-///     control_design: control.as_ref(),
-///     weight: None,
-///     cluster: None,
-/// };
-/// let fit = gcomputation_glm(&input, Family::Binomial, &GcomputationOptions::default())?;
-/// assert!(fit.contrast.difference.se.is_some());
-/// # Ok::<(), epistat_causal::Error>(())
-/// ```
 ///
 /// # Errors
 ///
@@ -424,17 +739,17 @@ fn finish(
 /// [`Error::Aliased`] for an outcome model with an aliased column,
 /// [`Error::Fit`] for a response outside the support of the family and
 /// [`Error::NotConverged`] for a model that does not converge.
-pub fn gcomputation_glm(
+fn gcomputation_glm(
     input: &GcomputationInput<'_>,
     family: Family,
-    opts: &GcomputationOptions,
-) -> Result<Gcomputation> {
+    opts: &Settings,
+) -> Result<GcomputationFit> {
     let p = prepare(input, family, opts)?;
     let (x1, x0) = (input.treated_design, input.control_design);
     let x = observed(x1, x0, input.treatment);
     let model = Model::Outcome;
     let data = glm_data(x.as_ref(), input.outcome, Some(&p.omega), None, model)?;
-    let glm = root_glm(family, p.link);
+    let glm = root_glm(family, p.link).policy(opts.policy);
     let (fit, beta) = fit_glm(&glm, &data, model)?;
     let outcome = fit_influence(&fit, &data, model)?;
     let s = standardise(&p, &fit, [x1, x0])?;
@@ -453,7 +768,7 @@ struct Propensity {
     influence: Mat<f64>,
 }
 
-fn propensity(p: &Prepared<'_>, z: MatRef<'_, f64>) -> Result<Propensity> {
+fn propensity(p: &Prepared<'_>, z: MatRef<'_, f64>, policy: FitPolicy) -> Result<Propensity> {
     let n = p.omega.len();
     check_design("propensity_design", z, n)?;
     check_intercept("propensity_design", z)?;
@@ -465,7 +780,7 @@ fn propensity(p: &Prepared<'_>, z: MatRef<'_, f64>) -> Result<Propensity> {
         .collect();
     let model = Model::Propensity;
     let data = glm_data(z, &a, Some(&p.omega), None, model)?;
-    let glm = root_glm(Family::Binomial, Link::Logit);
+    let glm = root_glm(Family::Binomial, Link::Logit).policy(policy);
     let (fit, _) = fit_glm(&glm, &data, model)?;
     let e = fit.mean_at(z, None).map_err(|e| Error::fit(model, e))?;
     check_separation(&e)?;
@@ -525,20 +840,20 @@ fn clever_value(estimand: Estimand, treated: bool, e: f64) -> Option<f64> {
 /// model, or an outcome model with its clever covariates, that has an aliased
 /// column; [`Error::Singular`] for an outcome model whose information cannot
 /// be inverted.
-pub fn regression_dr_glm(
+fn regression_dr_glm(
     input: &GcomputationInput<'_>,
     propensity_design: MatRef<'_, f64>,
     family: Family,
     form: RegressionForm,
-    opts: &GcomputationOptions,
-) -> Result<Gcomputation> {
+    opts: &Settings,
+) -> Result<GcomputationFit> {
     let p = prepare(input, family, opts)?;
     let n = p.omega.len();
     let z = propensity_design;
     let q = z.ncols();
-    let ps = propensity(&p, z)?;
+    let ps = propensity(&p, z, opts.policy)?;
     let (x1, x0) = (input.treated_design, input.control_design);
-    let glm = root_glm(family, p.link);
+    let glm = root_glm(family, p.link).policy(opts.policy);
     let model = Model::Outcome;
     let treatment = input.treatment;
     let identity = Mat::<f64>::identity(2, 2);
@@ -580,9 +895,9 @@ fn clever(
     ps: &Propensity,
     z: MatRef<'_, f64>,
     form: RegressionForm,
-    opts: &GcomputationOptions,
+    opts: &Settings,
     identity: MatRef<'_, f64>,
-) -> Result<Gcomputation> {
+) -> Result<GcomputationFit> {
     let input = p.input;
     let n = p.omega.len();
     let (q, k) = (z.ncols(), input.treated_design.ncols());

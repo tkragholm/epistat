@@ -10,10 +10,12 @@
 //!
 //! | view | engine fit |
 //! |---|---|
-//! | [`GlmInput`] | [`Aipw::fit_data`](crate::aipw::Aipw::fit_data) |
-//! | [`AipwInput`] | [`Aipw::fit_predictions`](crate::aipw::Aipw::fit_predictions) |
+//! | [`GlmInput`] | [`Aipw::fit_data`](crate::aipw::Aipw::fit_data), [`Tmle::fit_data`](crate::tmle::Tmle::fit_data) |
+//! | [`AipwInput`] | [`Aipw::fit_predictions`](crate::aipw::Aipw::fit_predictions), [`Tmle::fit_predictions`](crate::tmle::Tmle::fit_predictions), [`Tmle::fit_cross_validated`](crate::tmle::Tmle::fit_cross_validated) |
+//! | [`GcomputationInput`] | [`Gcomputation::fit_data`](crate::gcomputation::Gcomputation::fit_data), [`Gcomputation::fit_doubly_robust_data`](crate::gcomputation::Gcomputation::fit_doubly_robust_data) |
 //!
 //! Each view is checked when it is fitted. The engine has no promise beyond
 //! that of the crate's version.
 
 pub use crate::aipw::{AipwInput, ArmPredictions, GlmInput};
+pub use crate::gcomputation::GcomputationInput;

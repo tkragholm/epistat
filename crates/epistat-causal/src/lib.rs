@@ -273,9 +273,8 @@ pub mod prelude {
     pub use crate::balance::{
         self, Cbps, CbpsInput, CbpsOptions, EntropyInput, EntropyOptions, Identification,
     };
-    pub use crate::gcomputation::{
-        self, Gcomputation, GcomputationInput, GcomputationOptions, RegressionForm,
-    };
+    pub use crate::counterfactual::{Intervention, standardise};
+    pub use crate::gcomputation::{self, Gcomputation, GcomputationFit, RegressionForm};
     pub use crate::gformula::{self, GFormula, GFormulaOptions, PersonPeriods};
     pub use crate::ipw::{self, PropensityInput, PropensityOptions, PropensityWeights};
     pub use crate::positivity::{self, CellInput, OverlapInput, OverlapOptions};
