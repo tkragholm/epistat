@@ -955,7 +955,7 @@ impl EffectFit<'_> {
 /// drawn. Replicate $b$ estimates
 ///
 /// $$
-/// \hat\tau^{\ast}_b = \hat\tau\Bigl(\bigcup_{s=1}^{S} c_{bs} \times
+/// \hat\tau_b^{\ast} = \hat\tau\Bigl(\bigcup_{s=1}^{S} c_{bs} \times
 /// \mathcal{M}_ s\Bigr),
 /// $$
 ///
