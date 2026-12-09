@@ -4,18 +4,18 @@
 //!
 //! # Algorithm
 //!
-//! For unit `i` in period `t`, first treated in period `g_i`, the regression
+//! For unit $i$ in period $t$, first treated in period $g_i$, the regression
 //! is saturated in cohort and relative period:
 //!
-//! ```text
-//! y_it = alpha_i + lambda_t + sum_{g in C} sum_{e not in R} delta_ge 1[g_i = g, t - g = e] + x_it' gamma + e_it
-//! ```
+//! $$
+//! y_{it} = \alpha_i + \lambda_t + \sum_{g \in C} \sum_{e \notin R} \delta_{ge} \mathbf{1}(g_i = g, t - g = e) + x_{it}^\top \gamma + e_{it}
+//! $$
 //!
-//! with `C` the treated cohorts and `R` the reference periods (by default
-//! `{-1}`). The control cohorts carry no indicator: the never treated, the
-//! cohorts with no row from their first treated period on (treated after the
-//! panel, or not observed then), and the cohorts the caller names
-//! ([`SunabComparison::Cohorts`], `ref.c` of `sunab`). With
+//! with $C$ the treated cohorts and $R$ the reference periods (by default
+//! $\lbrace -1 \rbrace$). The control cohorts carry no indicator: the never
+//! treated, the cohorts with no row from their first treated period on
+//! (treated after the panel, or not observed then), and the cohorts the
+//! caller names ([`SunabComparison::Cohorts`], `ref.c` of `sunab`). With
 //! [`SunabComparison::LastTreated`] the last treated cohort is the control and
 //! the rows from its first treated period on are removed, Sun and Abraham's
 //! choice when no unit is never treated \[1\]. Cohorts with no row before
@@ -24,45 +24,54 @@
 //! relative periods after the reference periods are removed, so a bin pools
 //! the cells of its periods into one coefficient per cohort.
 //!
-//! `delta_ge` is the cohort-specific average treatment effect `CATT(g, e)`
-//! under parallel trends and no anticipation: with the never treated as
-//! controls and a balanced panel it equals the `ATT(g, g + e)` of Callaway and
-//! Sant'Anna with the universal base period `g - 1`.
+//! $\delta_{ge}$ is the cohort-specific average treatment effect
+//! $\mathrm{CATT}(g, e)$ under parallel trends and no anticipation: with the
+//! never treated as controls and a balanced panel it equals the
+//! $\mathrm{ATT}(g, g + e)$ of Callaway and Sant'Anna with the universal base
+//! period $g - 1$.
 //!
 //! The unit and period effects are absorbed by [`epistat_glm::absorb`] and the
 //! regression is fitted by [`epistat_glm::feols`], so the cost is linear in
 //! the rows at a fixed number of cells and no unit dummies are formed. The
 //! covariance is clustered by the panel's clusters, or by unit when it has
-//! none, with the small-sample correction of `fixest`. The intervals and
-//! p-values of the cells and of the aggregates use the t distribution with
-//! `G - 1` degrees of freedom, as `fixest` and its `aggregate` do.
+//! none, with the small-sample correction of `fixest`,
+//! $\frac{G}{G - 1} \cdot \frac{n - 1}{n - K}$. The intervals and p-values of
+//! the cells and of the aggregates use the t distribution with $G - 1$
+//! degrees of freedom, as `fixest` and its `aggregate` do.
 //!
 //! # Aggregation
 //!
-//! A summary averages the coefficients of a set `S` of cells by their shares
+//! A summary averages the coefficients of a set $S$ of cells by their shares
 //! in the fit, `fixest`'s `aggregate`:
 //!
-//! ```text
-//! n_ge = sum_{rows in cell (g, e)} w_it,     s_ge = n_ge / sum_{S} n,
-//! theta = sum_S s_ge delta_ge,               Var(theta) = s' V s
-//! ```
+//! $$
+//! \begin{aligned}
+//! n_{ge} &= \sum_{(i,t) \in \text{cell } (g, e)} w_{it}, \qquad s_{ge} = \frac{n_{ge}}{\sum_{(g^{\prime}, e^{\prime}) \in S} n_{g^{\prime} e^{\prime}}}, \cr
+//! \hat\theta &= \sum_{(g, e) \in S} s_{ge} \hat\delta_{ge}, \qquad \operatorname{Var}(\hat\theta) = s^\top V s
+//! \end{aligned}
+//! $$
 //!
-//! with `V` the clustered covariance of the cells. The summaries are by
-//! relative period (`S` the cells with label `e`, the interaction-weighted
-//! estimator of \[1\]), by cohort and overall (`S` the cells with labels at or
-//! after 0). The shares are taken as fixed, as `fixest` takes them, so the
-//! variance leaves out their sampling error. Cells dropped as collinear do not
-//! enter a summary.
+//! with $w_{it}$ the prior weights (one without them) and $V$ the clustered
+//! covariance of the cells. The summaries are by relative period ($S$ the
+//! cells with label $e$, the interaction-weighted estimator of \[1\]), by
+//! cohort and overall ($S$ the cells with labels at or after 0). The shares
+//! are taken as fixed, as `fixest` takes them, so the variance leaves out
+//! their sampling error. Cells dropped as collinear do not enter a summary.
 //!
 //! # Influence
 //!
-//! The influence function of a coefficient for unit `u` is
-//! `psi_u = N_u e_k' B sum_{rows of u} w_it e_it x~_it`, with `N_u` the units in
-//! the fit, `x~` the demeaned regressors and `B = (X~' W X~)^-1`, and that of a
-//! summary is `sum_S s_ge psi_ge`. [`Influence::variance`] over the panel's
-//! clusters gives the reported covariance without its factor
-//! `(n - 1)/(n - K)`, under the
-//! [`ClusterRule`](epistat_inference::ClusterRule) of the factor `G/(G - 1)`
+//! The influence function of coefficient $k$ for unit $u$ is
+//!
+//! $$
+//! \psi_u = N_u \thinspace e_k^\top B \sum_t w_{ut} e_{ut} \tilde x_{ut}, \qquad B = (\tilde X^\top W \tilde X)^{-1},
+//! $$
+//!
+//! with $N_u$ the units in the fit, $e_{ut}$ the residuals, $e_k$ the $k$-th
+//! unit vector and $\tilde x$ the demeaned regressors, and that of a summary
+//! is $\sum_{(g, e) \in S} s_{ge} \psi_{ge}$. [`Influence::variance`] over the
+//! panel's clusters gives the reported covariance without its factor
+//! $(n - 1)/(n - K)$, under the
+//! [`ClusterRule`](epistat_inference::ClusterRule) of the factor $G/(G - 1)$
 //! of [`Sunab::ssc`].
 //!
 //! # Where this differs from `fixest` 0.14.2
@@ -147,7 +156,8 @@ pub enum SunabBins {
         /// The highest label.
         hi: i64,
     },
-    /// Period `e` counts as `floor(e / width) * width`, `bin.rel = "bin::width"`.
+    /// Period $e$ counts as $\lfloor e / w \rfloor \cdot w$ with $w$ the width,
+    /// `bin.rel = "bin::width"`.
     Width(i64),
 }
 
@@ -179,7 +189,7 @@ panel_spec! {
             comparison / get_comparison: SunabComparison, r "ref.c";
         }
         optional {
-            /// The relative periods left out; by default -1.
+            /// The relative periods left out; by default $-1$.
             references / get_references: Vec<SunabReference> as list = vec![SunabReference::Period(-1)], r "ref.p";
             /// The binning of the relative periods; by default none.
             bins / get_bins: SunabBins = SunabBins::None, r "bin.rel";
@@ -205,7 +215,7 @@ pub struct SunabCell {
     /// The coefficient with its clustered standard error, interval and
     /// p-value, `None` when the indicator is collinear.
     pub estimate: Option<Estimate>,
-    /// The sum of the prior weights of its rows in the fit, the `n_ge` of
+    /// The sum of the prior weights of its rows in the fit, the $n_{ge}$ of
     /// the shares.
     pub weight: f64,
 }
@@ -229,7 +239,7 @@ pub struct SunabAggregate {
     /// What it averages.
     pub term: SunabTerm,
     /// The share-weighted mean of its cells, with the standard error
-    /// `sqrt(s' V s)` (`None` when the covariance is undefined), its interval
+    /// $\sqrt{s^\top V s}$ (`None` when the covariance is undefined), its interval
     /// and p-value.
     pub estimate: Estimate,
     /// The cells it averages.
@@ -309,7 +319,7 @@ impl SunabFit {
         &self.covariance
     }
 
-    /// The `K` of the small-sample correction.
+    /// The $K$ of the small-sample correction.
     #[must_use]
     pub const fn df_k(&self) -> usize {
         self.df_k
