@@ -161,6 +161,7 @@ pub mod cox;
 pub mod estimated;
 pub mod ipcw;
 pub mod km;
+mod panel;
 pub mod pooled;
 pub mod response;
 mod specs;
@@ -173,3 +174,4 @@ pub use epistat_glm::propensity::{OptimalSubset, Propensity, PropensityWeights, 
 pub use estimated::{OutcomeCensoring, OutcomeWeights};
 pub use specs::{CoxphWeightit, IptwKm, IptwKmFit};
 pub use summary::WeightSummary;
+pub use trials::{Initiators, InitiatorsFit};

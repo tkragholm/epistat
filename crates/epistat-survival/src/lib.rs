@@ -364,7 +364,7 @@ pub use survreg::{Survreg, SurvregFit};
 pub use tmerge::{Tmerge, TmergeRows};
 pub use weighting::ipcw::{Ipcw, IpcwWeights};
 pub use weighting::pooled::{Ipwtm, PooledIpcw};
-pub use weighting::{CoxphWeightit, IptwKm, IptwKmFit};
+pub use weighting::{CoxphWeightit, Initiators, InitiatorsFit, IptwKm, IptwKmFit};
 
 // Types of other crates that the public signatures name, so that a caller
 // needs no second dependency, and no second version of one, to use them.

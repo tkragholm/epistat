@@ -102,6 +102,7 @@ use crate::error::{Error, Result};
 
 pub(crate) mod bootstrap;
 pub(crate) mod competing;
+mod initiators;
 mod limits;
 pub(crate) mod protocol;
 
@@ -111,6 +112,7 @@ pub(crate) use bootstrap::bootstrap_trials;
 pub use competing::{CompetingIncidence, MsmCompeting};
 #[allow(unused_imports)]
 pub(crate) use competing::{cumulative_incidence_competing, fit_msm_competing};
+pub use initiators::{Initiators, InitiatorsFit, TimeTrend, TrialEstimand};
 pub use limits::WeightLimits;
 pub use protocol::ProtocolRows;
 #[allow(unused_imports)]
@@ -132,13 +134,14 @@ impl PersonPeriod<'_> {
 }
 
 /// How the models of a weight are fitted over the values of the previous
-/// treatment.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// treatment, R's `pool_cense` for the censoring models.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[non_exhaustive]
 pub enum TrialWeightFit {
-    /// One model for each value of the previous treatment.
+    /// One model for each value of the previous treatment, R's `"none"`.
     ByPreviousTreatment,
-    /// One model on all rows.
+    /// One model on all rows, R's `"both"`.
     Pooled,
 }
 

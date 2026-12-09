@@ -715,3 +715,36 @@ pub(crate) fn horizon_times(
         .map(|&h| crate::check::horizon_time(h, unit))
         .collect()
 }
+
+/// The largest whole number an `f64` holds exactly.
+const EXACT: f64 = 9_007_199_254_740_992.0;
+
+/// The column `name` of `table` as whole numbers, read by the role `role`:
+/// an integer column, or a float column of whole numbers.
+pub(crate) fn whole_numbers(table: &Table<'_>, role: &'static str, name: &str) -> Result<Vec<i64>> {
+    let col = Role::new(role, name).numeric(table)?;
+    col.values()
+        .iter()
+        .enumerate()
+        .map(|(row, &v)| {
+            if v.fract() == 0.0 && v.abs() <= EXACT {
+                #[expect(
+                    clippy::cast_possible_truncation,
+                    reason = "a whole number of at most 2^53 in size"
+                )]
+                Ok(v as i64)
+            } else {
+                Err(InputError::InColumn {
+                    name: name.to_owned(),
+                    error: Box::new(InputError::Domain {
+                        what: role,
+                        value: v,
+                        domain: "whole numbers of at most 2^53 in size",
+                        row: Some(row),
+                    }),
+                }
+                .into())
+            }
+        })
+        .collect()
+}
