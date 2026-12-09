@@ -4,9 +4,9 @@
 use super::tdist;
 use epistat_stats::dist::normal;
 
-/// `ln(sqrt(2 pi))`.
+/// $\log\sqrt{2\pi}$.
 const LN_SQRT_2PI: f64 = 0.918_938_533_204_672_8;
-/// `1 / sqrt(2 pi)`.
+/// $1 / \sqrt{2\pi}$.
 const FRAC_1_SQRT_2PI: f64 = 0.398_942_280_401_432_7;
 
 /// The standardised error distribution: standard minimum extreme value,
@@ -20,8 +20,8 @@ pub(super) enum Base {
     StudentT(f64),
 }
 
-/// The distribution function `F`, the survival function `S = 1 - F` computed
-/// without cancellation, the density `f` and its derivative, at one point.
+/// The distribution function $F$, the survival function $S = 1 - F$ computed
+/// without cancellation, the density $f$ and its derivative, at one point.
 pub(super) struct Tail {
     pub cdf: f64,
     pub sf: f64,
@@ -30,7 +30,7 @@ pub(super) struct Tail {
 }
 
 impl Base {
-    /// `ln f(z)` and its first two derivatives.
+    /// $\log f(z)$ and its first two derivatives.
     pub(super) fn log_density(self, z: f64) -> (f64, f64, f64) {
         match self {
             Self::ExtremeValue => {
@@ -135,8 +135,8 @@ impl Base {
     /// The location and variance a method-of-moments start takes from the mean
     /// and variance of the times: the mean of the standard distribution
     /// removed, and the variance divided by the variance of the standard
-    /// distribution, rounded as `survreg` rounds it (1.64 for pi^2 / 6, 3.2
-    /// for pi^2 / 3).
+    /// distribution, rounded as `survreg` rounds it (1.64 for $\pi^2 / 6$, 3.2
+    /// for $\pi^2 / 3$).
     pub(super) fn start(self, mean: f64, variance: f64) -> (f64, f64) {
         match self {
             Self::ExtremeValue => (mean + 0.572, variance / 1.64),
@@ -148,7 +148,7 @@ impl Base {
 
     /// The saturated log likelihood of a row and the centre it is attained at,
     /// for the deviance and response residuals, on the transformed scale.
-    /// `sigma` is the row's scale.
+    /// `sigma` is the row's scale $\sigma$.
     pub(super) fn saturated(self, status: u8, y1: f64, y2: f64, sigma: f64) -> (f64, f64) {
         let interval = status == 3;
         match self {
@@ -200,8 +200,8 @@ impl Base {
     }
 }
 
-/// The log likelihood of one row and its derivatives in the location `eta`
-/// and in `ls`, the log of the scale.
+/// The log likelihood of one row and its derivatives in the location $\eta$
+/// and in $\log\sigma$, the log of the scale.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct RowDerivs {
     pub g: f64,
@@ -228,25 +228,29 @@ impl RowDerivs {
 /// The log likelihood of a row with status 1 (exact), 0 (right), 2 (left) or 3
 /// (interval from `y1` to `y2`) and its derivatives.
 ///
-/// With `z = (y - eta) / sigma` and `sigma = exp(ls)`, an exact time
-/// contributes `ln f(z) - ls`. A censored time contributes `ln T`, with `T`
-/// the probability of the censoring set: `S(z)`, `F(z)`, or for an interval
-/// `S(z_lower) - S(z_upper)` when the lower bound is above the centre of the
-/// distribution and `F(z_upper) - F(z_lower)` otherwise, which keeps the
-/// difference of two probabilities from cancelling in a tail. Every `T` is a
-/// signed sum of terms `c P(z_j)` with `P` one of `F` and `S`, and the chain
-/// rule through `z_j` gives
+/// With $z = (y - \eta) / \sigma$ and $\sigma = \exp(\texttt{ls})$, an exact time
+/// contributes $\log f(z) - \log\sigma$. A censored time contributes $\log T$,
+/// with $T$ the probability of the censoring set: $S(z)$, $F(z)$, or for an
+/// interval $S(z_\text{lower}) - S(z_\text{upper})$ when the lower bound is above
+/// the centre of the distribution and $F(z_\text{upper}) - F(z_\text{lower})$
+/// otherwise, which keeps the difference of two probabilities from cancelling
+/// in a tail. Every $T$ is a signed sum of terms $c P(z_j)$ with $P$ one of $F$
+/// and $S$, and the chain rule through $z_j$ gives
 ///
-/// ```text
-/// T_eta   = -sum c P'(z) / sigma
-/// T_ls    = -sum c z P'(z)
-/// T_ee    =  sum c P''(z) / sigma^2
-/// T_el    =  sum c (z P''(z) + P'(z)) / sigma
-/// T_ll    =  sum c (z^2 P''(z) + z P'(z)),
-/// ```
+/// $$
+/// \begin{aligned}
+/// T_\eta &= -\sum c P^{\prime}(z) / \sigma \cr
+/// T_{\log\sigma} &= -\sum c z P^{\prime}(z) \cr
+/// T_{\eta\eta} &= \sum c P^{\prime\prime}(z) / \sigma^2 \cr
+/// T_{\eta,\log\sigma} &= \sum c \bigl(z P^{\prime\prime}(z) + P^{\prime}(z)\bigr) / \sigma \cr
+/// T_{\log\sigma,\log\sigma} &= \sum c \bigl(z^2 P^{\prime\prime}(z) + z P^{\prime}(z)\bigr),
+/// \end{aligned}
+/// $$
 ///
-/// and `g_x = T_x / T`, `g_xy = T_xy / T - g_x g_y`. For an exact time the
-/// same chain rule applies to `h(z) = ln f(z)`.
+/// and $g_x = T_x / T$, $g_{xy} = T_{xy} / T - g_x g_y$. [`RowDerivs`] holds
+/// $g$, $g_\eta$, $g_{\log\sigma}$, $g_{\eta\eta}$, $g_{\eta,\log\sigma}$ and
+/// $g_{\log\sigma,\log\sigma}$. For an exact time the same
+/// chain rule applies to $h(z) = \log f(z)$.
 #[expect(
     clippy::similar_names,
     reason = "t_e, t_l and the like are the derivatives of T in eta and ln sigma"
@@ -313,10 +317,10 @@ mod tests {
     use super::{Base, row_derivs};
 
     /// Every derivative of a row against central differences of its log
-    /// likelihood. The step `h` makes the truncation error of a central
-    /// difference, about `h^2 f'''/6`, and the rounding error, about
-    /// `eps f / h` for a first and `eps f / h^2` for a second derivative,
-    /// equal near `h = eps^(1/4)` for the second derivatives, so the check
+    /// likelihood. The step $h$ makes the truncation error of a central
+    /// difference, about $h^2 f^{\prime\prime\prime}/6$, and the rounding error, about
+    /// $\varepsilon f / h$ for a first and $\varepsilon f / h^2$ for a second derivative,
+    /// equal near $h = \varepsilon^{1/4}$ for the second derivatives, so the check
     /// allows `1e-5` relative to the larger of the value and 1.
     #[test]
     fn derivatives_match_central_differences() {
