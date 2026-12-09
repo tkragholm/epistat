@@ -67,28 +67,33 @@
 //!
 //! # Algorithm
 //!
-//! Weighted k-medoids with `k` clusters and weights `w` picks `k` sequences as
-//! medoids to minimise the objective
+//! Weighted k-medoids with $k$ clusters and weights $w$ picks $k$ sequences as
+//! medoids $m_1, \dots, m_k$ to minimise the objective
 //!
-//! ```text
-//! sum_i w_i * d(i, medoid(i)),    medoid(i) = the nearest medoid to i.
-//! ```
+//! $$
+//! \sum_i w_i \thinspace d\bigl(i, m_{\ell(i)}\bigr),
+//! $$
 //!
-//! Each restart seeds by weighted k-means++ \[4\] and then alternates two steps
-//! until no medoid moves or `max_iterations` is reached:
+//! where $\ell(i)$ is the cluster of the medoid nearest to $i$. Each restart
+//! seeds by weighted k-means++ \[4\] and then alternates two steps until no
+//! medoid moves or `max_iterations` is reached:
 //!
-//! ```text
-//! assign:  label(i) = rank of the nearest medoid to i   (the earliest on a tie)
-//! update:  medoid(c) = argmin over members j of c of  sum_{l in c} w_l d(j, l)
-//!                      (the earliest member on a tie)
-//! ```
+//! $$
+//! \begin{aligned}
+//! &\text{assign:} && \ell(i) = \arg\min_c \thinspace d(i, m_c) \cr
+//! &\text{update:} && m_c = \arg\min_{j \in c} \sum_{l \in c} w_l \thinspace d(j, l)
+//! \end{aligned}
+//! $$
+//!
+//! Both take the earliest on a tie: the medoid of least rank, and the member
+//! that comes first in the input.
 //!
 //! The first medoid is the first sequence of the input, so a caller that sorts
 //! heaviest first seeds the heaviest. Each further medoid is drawn with
-//! probability proportional to `d(i, nearest medoid)^2 * w_i`. A step at which
-//! every score is zero takes the first sequence not yet chosen and draws
-//! nothing. Restart `i` uses the stream `Stream::seeded(seeds[i])` of
-//! `epistat-rng`, where the seeds are those of a [`Restarts`]. They are derived
+//! probability proportional to $w_i \thinspace d(i, m_{\ell(i)})^2$, with
+//! $m_{\ell(i)}$ the nearest of the medoids chosen so far. A step at which every
+//! score is zero takes the first sequence not yet chosen and draws nothing.
+//! Restart `i` uses the stream `Stream::seeded(seeds[i])` of `epistat-rng`, where the seeds are those of a [`Restarts`]. They are derived
 //! from one seed as [`replicate_seed`](epistat_rng::replicate_seed)`(seed, i)`
 //! or given one by one, for a caller that has to reproduce earlier seeds. The
 //! restart with the least objective is kept, the earliest on a tie
@@ -102,7 +107,7 @@
 //! is a sum over positions and symbols in the order the symbols were first met
 //! scanning members in ascending index, which is not the order of the ranks.
 //! Where a result is the same in exact arithmetic by two routes, such as the
-//! Hamming cost `W - f_p(c_p)` against the sum over the other symbols, the code
+//! Hamming cost $W - f_p(c_p)$ against the sum over the other symbols, the code
 //! follows the route stated in each function, because the medoid is chosen by
 //! comparing these values and the two routes differ in the last bit. Where a
 //! sum is compensated it is [`epistat_stats::sum::compensated`].
@@ -112,13 +117,13 @@
 //! - Fewer than two distinct labels give no silhouette, `None`.
 //! - A cluster of zero total weight is skipped in the silhouette, and so is a
 //!   sequence whose own cluster has zero weight.
-//! - `k` greater than the number of sequences, or zero, is refused.
+//! - $k$ greater than the number of sequences, or zero, is refused.
 //! - A fit whose best restart stopped at `max_iterations` with a medoid still
 //!   moving is refused as `fit.not_converged`, with the fit inside the
 //!   [`FitError`], unless its [`FitPolicy`] accepts non-convergence.
-//! - Optimal matching holds `n (n - 1) / 2` single-precision values, 4 bytes
+//! - Optimal matching holds $n (n - 1) / 2$ single-precision values, 4 bytes
 //!   each. At 10 000 sequences that is 200 MB, and at 100 000 it is 20 GB.
-//!   [`fit_typology`] merges identical sequences first, so `n` is the number
+//!   [`fit_typology`] merges identical sequences first, so $n$ is the number
 //!   of distinct sequences there.
 //! - A negative or NaN weight is refused by the validation loops, because the
 //!   seeding draws in proportion to it.

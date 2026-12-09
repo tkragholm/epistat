@@ -111,7 +111,9 @@ pub(crate) fn refuse(attempt: KMedoidsFit) -> Result<KMedoidsFit, FitError<KMedo
     FitError::check_with(attempt, ORIGIN, &diagnostics)
 }
 
-/// k-means++ seeding: `k` starting medoids, drawn proportional to `d^2 * w`.
+/// k-means++ seeding: $k$ starting medoids, each drawn with probability
+/// proportional to $w_i \thinspace d_i^2$, $d_i$ the distance of sequence $i$ to
+/// its nearest medoid so far.
 ///
 /// The first is the head of the panel, so it depends on no draw. Each of the
 /// rest costs exactly one uniform, and only when the remaining scores are not
