@@ -239,7 +239,7 @@ epistat_core::spec! {
             /// The column of the length of each piece, positive. Required.
             length / get_length: String as into, r _;
             /// The column of the number of events in each piece. Required.
-            events / get_events: String as into, r "event";
+            event / get_event: String as into, r "event";
         }
     }
 }
@@ -281,7 +281,7 @@ impl Sccs {
     pub fn fit(&self, data: &Table<'_>) -> core::result::Result<SccsFit, FitError<SccsFit, Error>> {
         let person = required("id", self.get_id())?;
         let length = required("length", self.get_length())?;
-        let events = required("events", self.get_events())?;
+        let events = required("event", self.get_event())?;
         let mut columns = vec![person, length, events];
         columns.extend(self.get_terms().columns());
         let kept = Kept::rows(data, &columns, *self.get_missing(), None)?;

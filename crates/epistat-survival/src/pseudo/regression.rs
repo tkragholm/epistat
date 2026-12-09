@@ -153,7 +153,7 @@ epistat_core::spec! {
             /// status.
             surv / get_surv: Surv, r "formula";
             /// What is estimated at each time.
-            target / get_target: Target, r "type";
+            quantity / get_quantity: Target, r "type";
             /// The link: identity, log, logit or complementary log-log.
             link / get_link: Link, r "link";
             /// The horizons of the pseudo-values, ascending, in the data's unit
@@ -175,7 +175,7 @@ epistat_core::spec! {
             /// [`SandwichType::Hc3`], each score divided by one less the
             /// leverage of its observation, which needs one observation in
             /// each cluster.
-            covariance / get_covariance: SandwichType = SandwichType::Unadjusted, r _;
+            sandwich / get_sandwich: SandwichType = SandwichType::Unadjusted, r _;
             /// A step of Fisher scoring smaller than this, relative to the
             /// larger of 1 and the largest coefficient, ends the iteration.
             tolerance / get_tolerance: f64 = 1e-8, r "epsilon";
@@ -220,7 +220,7 @@ impl Settings {
     fn of(spec: &PseudoGlm) -> Self {
         Self {
             link: *spec.get_link(),
-            covariance: *spec.get_covariance(),
+            covariance: *spec.get_sandwich(),
             tolerance: *spec.get_tolerance(),
             max_iterations: *spec.get_max_iterations(),
         }
@@ -265,7 +265,7 @@ impl PseudoGlm {
                     &PseudoOptions {
                         method: *self.get_method(),
                         timefix: *self.get_timefix(),
-                        ..PseudoOptions::new(*self.get_target())
+                        ..PseudoOptions::new(*self.get_quantity())
                     },
                 )?;
                 let time_effects = *self.get_time_effects() == TimeEffects::Factor;

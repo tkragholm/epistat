@@ -292,6 +292,12 @@ impl IptwKmFit {
     }
 }
 
+impl AsRef<Curve> for IptwKmFit {
+    fn as_ref(&self) -> &Curve {
+        &self.curve
+    }
+}
+
 impl Fitted for IptwKmFit {
     type Error = Error;
 

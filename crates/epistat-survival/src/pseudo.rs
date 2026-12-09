@@ -227,7 +227,7 @@ epistat_core::spec! {
             /// The outcome: the exit time, the entry time and the status.
             surv / get_surv: Surv, r "fit";
             /// What is estimated at each time.
-            target / get_target: Target, r "type";
+            quantity / get_quantity: Target, r "type";
             /// The times, ascending.
             horizons / get_horizons: Vec<Horizon> as list, r "times";
         }
@@ -307,7 +307,7 @@ impl Pseudo {
             data,
             times,
             &PseudoOptions {
-                target: *self.get_target(),
+                target: *self.get_quantity(),
                 method: *self.get_method(),
                 timefix: *self.get_timefix(),
                 max_influence_values: self.get_max_influence_values().copied(),

@@ -288,6 +288,12 @@ impl RsSurvFit {
     }
 }
 
+impl AsRef<Curve> for RsSurvFit {
+    fn as_ref(&self) -> &Curve {
+        &self.curve
+    }
+}
+
 impl Fitted for RsSurvFit {
     type Error = Error;
 
@@ -451,6 +457,12 @@ impl SurvexpFit {
     /// times at which a curve is undefined.
     #[must_use]
     pub const fn curve(&self) -> &Curve {
+        &self.curve
+    }
+}
+
+impl AsRef<Curve> for SurvexpFit {
+    fn as_ref(&self) -> &Curve {
         &self.curve
     }
 }
@@ -680,6 +692,12 @@ impl CmpRelFit {
     }
 }
 
+impl AsRef<Curve> for CmpRelFit {
+    fn as_ref(&self) -> &Curve {
+        &self.curve
+    }
+}
+
 impl Fitted for CmpRelFit {
     type Error = Error;
 
@@ -752,7 +770,7 @@ epistat_core::spec! {
             /// interval has its own.
             terms / get_terms: Terms as into = Terms::new(), r "formula";
             /// The cells of the likelihood.
-            cells / get_cells: ExcessCells = ExcessCells::Records, r _;
+            aggregation / get_aggregation: ExcessCells = ExcessCells::Records, r _;
             /// The decrement of the log likelihood at which Newton's
             /// method stops, relative to `1 + |log likelihood|`.
             tolerance / get_tolerance: f64 = 1e-10, r _;
@@ -802,7 +820,7 @@ impl Rsadd {
         let x = if design.x().ncols() == 0 { empty.as_ref() } else { design.x() };
         let opts = ExcessOptions {
             cuts: self.get_int().clone(),
-            aggregate: *self.get_cells() == ExcessCells::Aggregated,
+            aggregate: *self.get_aggregation() == ExcessCells::Aggregated,
             tolerance: *self.get_tolerance(),
             max_iterations: *self.get_max_iterations(),
             policy: *self.get_policy(),

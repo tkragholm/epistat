@@ -385,7 +385,7 @@ epistat_core::spec! {
             /// The size relative to the largest diagonal element below which
             /// a pivot of the information matrix is zero; positive and
             /// finite.
-            toler_chol / get_toler_chol: f64 = 1e-10, r "toler.chol";
+            cholesky_tolerance / get_cholesky_tolerance: f64 = 1e-10, r "toler.chol";
             /// What the fit accepts of a result it flags: non-convergence is
             /// refused unless accepted here.
             policy / get_policy: FitPolicy = FitPolicy::strict(), r _;
@@ -907,7 +907,7 @@ pub(crate) fn fit<K: OutcomeKind>(
     }
     for (name, value) in [
         ("tolerance", *options.get_tolerance()),
-        ("toler_chol", *options.get_toler_chol()),
+        ("cholesky_tolerance", *options.get_cholesky_tolerance()),
     ] {
         if !(value.is_finite() && value > 0.0) {
             return Err(Error::options(format!(
@@ -992,7 +992,7 @@ pub(crate) fn fit<K: OutcomeKind>(
     let control = Control {
         max_iterations: *options.get_max_iterations(),
         tolerance: *options.get_tolerance(),
-        toler_chol: *options.get_toler_chol(),
+        toler_chol: *options.get_cholesky_tolerance(),
     };
     let ones = vec![1.0_f64; n];
     let meanonly = design.x.iter().all(|&v| v == 1.0) && p == 1;
@@ -1072,7 +1072,7 @@ pub(crate) fn fit<K: OutcomeKind>(
         }
         // The matrix is not necessarily positive definite away from the
         // maximum, so a column with no usable pivot is left at zero.
-        factorise(&mut a, pp, *options.get_toler_chol());
+        factorise(&mut a, pp, *options.get_cholesky_tolerance());
         ldl::solve(&a, pp, &mut b);
         Ok(b)
     };
@@ -1120,7 +1120,7 @@ pub(crate) fn fit<K: OutcomeKind>(
 
     // The information on the scale of the iteration and its inverse.
     let mut factor = fitted.imat.clone();
-    let nonneg = factorise(&mut factor, q, *options.get_toler_chol());
+    let nonneg = factorise(&mut factor, q, *options.get_cholesky_tolerance());
     let aliased: Vec<bool> = (0..p).map(|j| factor[j * q + j] == 0.0).collect();
     let scaled_variance = nonneg.then(|| ldl::inverse(&factor, q));
 

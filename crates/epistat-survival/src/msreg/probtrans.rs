@@ -55,7 +55,7 @@ epistat_core::spec! {
             /// Whether to give the standard errors.
             se / get_se: StandardErrors = StandardErrors::Compute, r "variance";
             /// Whether to give the covariance matrices of the probabilities.
-            covariance / get_covariance: TransitionCovariance = TransitionCovariance::Omit, r "covariance";
+            covariances / get_covariances: TransitionCovariance = TransitionCovariance::Omit, r "covariance";
         }
     }
 }
@@ -74,7 +74,7 @@ impl Probtrans {
                 se: *self.get_se(),
                 method: *self.get_method(),
                 direction: *self.get_direction(),
-                covariance: *self.get_covariance(),
+                covariance: *self.get_covariances(),
             },
         )
     }
