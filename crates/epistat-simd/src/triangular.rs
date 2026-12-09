@@ -1,6 +1,6 @@
 //! A lower-triangular matrix times many vectors, each entry one chain of fused
-//! multiply-adds: the multivariate normal draws `L z` from standard normal
-//! `z`, with `L` a Cholesky factor.
+//! multiply-adds: the multivariate normal draws $L z$ from standard normal
+//! $z$, with $L$ a Cholesky factor.
 //!
 //! One vector at a time, each entry is a dependent chain over the columns, and
 //! on plain x86-64 every link of it is a call into the C library's `fma`. Here
@@ -9,19 +9,19 @@
 //!
 //! # Order of operations
 //!
-//! For a lower-triangular `L` of dimension `d`, stored by row, and each vector
-//! `z`, entry `r` of `L z` is
+//! For a lower-triangular $L$ of dimension $d$, stored by row, and each vector
+//! $z$, entry $r$ of $L z$ is $s^{(r)}$ in
 //!
-//! ```text
-//! s = 0
-//! s = fma(L[r][c], z[c], s)    for c = 0, 1, ..., r
-//! ```
+//! $$
+//! s^{(-1)} = 0, \qquad
+//! s^{(c)} = \operatorname{fl}\bigl(L_{rc} z_c + s^{(c-1)}\bigr), \quad c = 0, 1, \dots, r,
+//! $$
 //!
-//! each step rounded once, as `f64::mul_add` rounds it, so the result is that
-//! of the loop that calls `L[r][c].mul_add(z[c], s)` in column order. The
-//! fused step is `mul_add_precise`, which rounds once at every level, so the
-//! bits are the same at every level. Entries above the diagonal of `L` are not
-//! read. The vectors after the last whole block of eight are padded with zeros
+//! with $\operatorname{fl}$ one rounding of the exact value to an `f64`, as
+//! `f64::mul_add` rounds the fused step, so the result is that of the loop
+//! that calls `L[r][c].mul_add(z[c], s)` in column order. The fused step is
+//! `mul_add_precise`, which rounds once at every level, so the bits are the
+//! same at every level. Entries above the diagonal of $L$ are not read. The vectors after the last whole block of eight are padded with zeros
 //! into one more block rather than finished one by one, which would make each
 //! link a library call again.
 
@@ -31,9 +31,9 @@ use crate::Level;
 
 const LANES: usize = 8;
 
-/// Replaces each vector of `vectors`, which holds vectors of `dim` values one
-/// after another, by `L z`, with `lower` the `dim * dim` row-major `L`, in the
-/// order of the [module](self).
+/// Replaces each vector $z$ of `vectors`, which holds vectors of `dim` values
+/// one after another, by $L z$, with `lower` the row-major $L$ of `dim` rows
+/// and `dim` columns, in the order of the [module](self).
 ///
 /// ```
 /// use epistat_simd::triangular::lower_times;
