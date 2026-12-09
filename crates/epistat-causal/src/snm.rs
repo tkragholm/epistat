@@ -4,23 +4,24 @@
 //!
 //! # Model
 //!
-//! At stage `k = 1, ..., K` a person has the history `L_k` and the treatment
-//! `A_k` in `{0, 1}`. The blip function is the effect on the mean outcome of
-//! treatment at stage `k` against none, with no treatment at the later stages:
+//! At stage $k = 1, \dots, K$ a person has the history $L_k$ and the treatment
+//! $A_k \in \lbrace 0, 1 \rbrace$. The blip function is the effect on the mean
+//! outcome of treatment at stage $k$ against none, with no treatment at the
+//! later stages:
 //!
-//! ```text
-//! E[Y(a_1..a_k, 0..) - Y(a_1..a_{k-1}, 0, 0..) | L_k, A_k = a_k] = a_k h_k' psi_k
-//! ```
+//! $$
+//! \mathbb{E}[Y(a_1, \dots, a_k, 0, \dots) - Y(a_1, \dots, a_{k-1}, 0, 0, \dots) \mid L_k, A_k = a_k] = a_k h_k^\top \psi_k
+//! $$
 //!
-//! with `h_k` a design of effect modifiers from the history (a constant column
-//! for the main effect). With `K = 1` it is the conditional effect of a point
+//! with $h_k$ a design of effect modifiers from the history (a constant column
+//! for the main effect). With $K = 1$ it is the conditional effect of a point
 //! treatment. That is the linear blip ([`BlipScale::Linear`]). The log blip
 //! ([`BlipScale::Log`]) is the same on the log scale of the mean, for an
 //! outcome that is 0 or more,
 //!
-//! ```text
-//! log E[Y(a_1..a_k, 0..) | L_k, A_k = a_k] - log E[Y(a_1..a_{k-1}, 0, 0..) | L_k, A_k = a_k] = a_k h_k' psi_k,
-//! ```
+//! $$
+//! \log \mathbb{E}[Y(a_1, \dots, a_k, 0, \dots) \mid L_k, A_k = a_k] - \log \mathbb{E}[Y(a_1, \dots, a_{k-1}, 0, 0, \dots) \mid L_k, A_k = a_k] = a_k h_k^\top \psi_k,
+//! $$
 //!
 //! a log risk ratio for a binary outcome, and the logit blip
 //! ([`BlipScale::Logit`]) the log odds ratio of a binary outcome at one
@@ -31,81 +32,87 @@
 //! From the last stage back, with the effects of the later stages blipped down
 //! to no treatment,
 //!
-//! ```text
-//! Y~_k = Y - sum_{j > k} A_j h_j' psi_j
-//! ```
+//! $$
+//! \tilde Y_k = Y - \sum_{j > k} A_j h_j^\top \psi_j,
+//! $$
 //!
-//! the stage's treatment model is a logistic regression of `A_k` on its design
-//! `z_k`, with `A^_k` the fitted probability, and `theta_k = (beta_k, psi_k)`
-//! solves the linear estimating equations
+//! the stage's treatment model is a logistic regression of $A_k$ on its design
+//! $z_k$, with $\hat A_k$ the fitted probability, and
+//! $\theta_k = (\beta_k, \psi_k)$ solves the linear estimating equations
 //!
-//! ```text
-//! sum_i s_i w_ki (Y~_ki - x_ki' beta_k - A_ki h_ki' psi_k) = 0,
-//! w_k = (x_k, (A_k - A^_k) h_k),
-//! ```
+//! $$
+//! \sum_i s_i w_{ki} (\tilde Y_{ki} - x_{ki}^\top \beta_k - A_{ki} h_{ki}^\top \psi_k) = 0,
+//! \qquad w_k = (x_k, (A_k - \hat A_k) h_k),
+//! $$
 //!
-//! with `x_k` the design of the treatment-free model, `E[Y~_k | L_k, A_k = 0] =
-//! x_k' beta_k`, and `s` the sample weights. They are solved exactly:
-//! `theta_k = (W' S D)^-1 W' S Y~` with `D = (x_k, A_k h_k)`. The estimate of
-//! `psi_k` is consistent if either the treatment model or the treatment-free
-//! model is right (Robins 1994; Vansteelandt and Joffe 2014). These are the
-//! estimates of `DTRreg` with `method = "gest"`, `weight = "none"` and `dtr =
-//! FALSE`, its blip-to-zero ("effect estimation") form.
+//! with $x_k$ the design of the treatment-free model,
+//! $\mathbb{E}[\tilde Y_k \mid L_k, A_k = 0] = x_k^\top \beta_k$, and $s$ the
+//! sample weights. They are solved exactly:
+//! $\hat\theta_k = (W^\top S D)^{-1} W^\top S \tilde Y$ with
+//! $D = (x_k, A_k h_k)$. The estimate of $\psi_k$ is consistent if either the
+//! treatment model or the treatment-free model is right (Robins 1994;
+//! Vansteelandt and Joffe 2014). These are the estimates of `DTRreg` with
+//! `method = "gest"`, `weight = "none"` and `dtr = FALSE`, its blip-to-zero
+//! ("effect estimation") form.
 //!
 //! # The log blip
 //!
-//! The later stages' effects are divided out, `Y~_k = Y exp(-sum_{j > k} A_j
-//! h_j' psi_j)`, the treatment-free model is `E[Y~_k | L_k, A_k = 0] =
-//! exp(x_k' beta_k)`, and `theta_k` solves
+//! The later stages' effects are divided out,
+//! $\tilde Y_k = Y \exp(-\sum_{j > k} A_j h_j^\top \psi_j)$, the
+//! treatment-free model is
+//! $\mathbb{E}[\tilde Y_k \mid L_k, A_k = 0] = \exp(x_k^\top \beta_k)$, and
+//! $\theta_k$ solves
 //!
-//! ```text
-//! sum_i s_i w_ki (Y~_ki exp(-x_ki' beta_k - A_ki h_ki' psi_k) - 1) = 0
-//! ```
+//! $$
+//! \sum_i s_i w_{ki} \bigl(\tilde Y_{ki} \exp(-x_{ki}^\top \beta_k - A_{ki} h_{ki}^\top \psi_k) - 1\bigr) = 0
+//! $$
 //!
-//! by Newton's method, with the same `w_k`. At the true `psi_k`,
-//! `Y~_k exp(-A_k h_k' psi_k)` has the mean of the outcome without treatment,
-//! which does not depend on `A_k` given `L_k`, so the estimate of `psi_k` is
-//! consistent if either the treatment model or the treatment-free model is
-//! right (Dukes and Vansteelandt 2018). With `A^_k h_k` among the columns of
-//! `x_k` the equations are those of a Gamma GEE with log link and the
-//! independence working correlation of `Y~_k` on `x_k` and `A_k h_k`, which
-//! is how `gesttools::gestSingle` (Tompsett et al. 2022) fits a binary
-//! outcome; with its treatment model one per stage they agree.
+//! by Newton's method, with the same $w_k$. At the true $\psi_k$,
+//! $\tilde Y_k \exp(-A_k h_k^\top \psi_k)$ has the mean of the outcome without
+//! treatment, which does not depend on $A_k$ given $L_k$, so the estimate of
+//! $\psi_k$ is consistent if either the treatment model or the treatment-free
+//! model is right (Dukes and Vansteelandt 2018). With $\hat A_k h_k$ among the
+//! columns of $x_k$ the equations are those of a Gamma GEE with log link and
+//! the independence working correlation of $\tilde Y_k$ on $x_k$ and
+//! $A_k h_k$, which is how `gesttools::gestSingle` (Tompsett et al. 2022) fits
+//! a binary outcome; with its treatment model one per stage they agree.
 //!
 //! # The logit blip
 //!
 //! The logit blip follows Vansteelandt and Goetghebeur (2003). An association
-//! model, a logistic regression `logit P(Y = 1 | L, A) = m(L, A)` with its
-//! own design that holds the treatment, is fitted first, and with `H(psi) =
-//! expit(m - A h' psi)`, which has the mean of the outcome without treatment
-//! given `L` and `A` at the true `psi`, `theta = (beta, psi)` solves
+//! model, a logistic regression
+//! $\operatorname{logit} \Pr(Y = 1 \mid L, A) = m(L, A)$ with its own design
+//! that holds the treatment, is fitted first, and with
+//! $H(\psi) = \operatorname{expit}(m - A h^\top \psi)$, which has the mean of the
+//! outcome without treatment given $L$ and $A$ at the true $\psi$,
+//! $\theta = (\beta, \psi)$ solves
 //!
-//! ```text
-//! sum_i s_i w_i (H_i(psi) - expit(x_i' beta)) = 0
-//! ```
+//! $$
+//! \sum_i s_i w_i \bigl(H_i(\psi) - \operatorname{expit}(x_i^\top \beta)\bigr) = 0
+//! $$
 //!
-//! by Newton's method. The estimate of `psi` is consistent if the association
+//! by Newton's method. The estimate of $\psi$ is consistent if the association
 //! model is right and either the treatment model or the treatment-free model
-//! `logit E[H(psi) | L] = x' beta` is right. A wrong association model is
-//! not protected against. The association model is needed because the
-//! logistic structural nested mean model has no estimator that is consistent
-//! when either the treatment model or a model of the outcome is right
-//! (Robins and Rotnitzky 2001). An association model `(x, A h)` makes the
-//! estimate its own coefficients, whatever the treatment model, so it should
-//! be richer than the treatment-free model to gain anything from the
-//! treatment model.
+//! $\operatorname{logit} \mathbb{E}[H(\psi) \mid L] = x^\top \beta$ is right. A
+//! wrong association model is not protected against. The association model is
+//! needed because the logistic structural nested mean model has no estimator
+//! that is consistent when either the treatment model or a model of the
+//! outcome is right (Robins and Rotnitzky 2001). An association model
+//! $(x, A h)$ makes the estimate its own coefficients, whatever the treatment
+//! model, so it should be richer than the treatment-free model to gain
+//! anything from the treatment model.
 //!
 //! The logit blip is refused at more than one stage. Odds ratios do not
 //! collapse, so the effect of a later stage cannot be taken out of the
 //! outcome person by person as the linear and log blips take it out. At two
 //! stages the mean of the outcome without the second treatment is
 //!
-//! ```text
-//! E[Y(a_1, 0) | L_1, A_1 = a_1]
-//!   = E[ expit(logit E[Y | L_2, A_2] - A_2 h_2' psi_2) | L_1, A_1 = a_1 ],
-//! ```
+//! $$
+//! \mathbb{E}[Y(a_1, 0) \mid L_1, A_1 = a_1]
+//! = \mathbb{E}\bigl[ \operatorname{expit}(\operatorname{logit} \mathbb{E}[Y \mid L_2, A_2] - A_2 h_2^\top \psi_2) \bigm| L_1, A_1 = a_1 \bigr],
+//! $$
 //!
-//! with `L_2` the history up to the second treatment, `A_1` included. The
+//! with $L_2$ the history up to the second treatment, $A_1$ included. The
 //! first stage needs a model of the outcome given the whole history and of
 //! its average over the second stage's covariates and treatment (Vansteelandt
 //! and Joffe 2014, section 5.1), and since an average of logistic curves is
@@ -120,38 +127,43 @@
 //! and odds ratios from them. The hypothesis of no effect at any stage is the
 //! same on every scale and can be tested with the log or linear blip.
 //!
-//! The Newton iterations start at zero but for a constant column of `x`,
-//! whose coefficient starts at the log or logit of the mean of `Y~` or of
-//! `H(0)`, halve a step while it does not lower the sum of squares of the
+//! The Newton iterations start at zero but for a constant column of $x$,
+//! whose coefficient starts at the log or logit of the mean of $\tilde Y$ or of
+//! $H(0)$, halve a step while it does not lower the sum of squares of the
 //! scores, which the Newton step always can, and stop when no parameter moves
-//! by more than `1e-10` relative to `max(|theta|, 1)`, after taking that last
-//! step.
+//! by more than $10^{-10}$ relative to $\max(\lvert \theta \rvert, 1)$, after
+//! taking that last step.
 //!
 //! # Variance
 //!
-//! With `U_i` the scores of stage `k` and `M = W' S D`, the influence function
-//! of `theta_k` is, on the dfbeta scale,
+//! With $U_i$ the scores of stage $k$ and $M = W^\top S D$, the influence
+//! function of $\hat\theta_k$ is, on the dfbeta scale,
 //!
-//! ```text
-//! IF_i = M^-1 ( U_i + B_alpha alpha_i + sum_{j > k} B_j psi_ji )
-//! B_alpha = -sum_i s_i r_i (0, h_i) A^_i (1 - A^_i) z_i'
-//! B_j     = -sum_i s_i w_i A_ji h_ji'
-//! ```
+//! $$
+//! \begin{aligned}
+//! \mathrm{IF}_ i &= M^{-1} \Bigl( U_i + B_\alpha \alpha_i + \textstyle\sum_{j > k} B_j \psi_{ji} \Bigr) \cr
+//! B_\alpha &= -\textstyle\sum_i s_i r_i (0, h_i) \hat A_i (1 - \hat A_i) z_i^\top \cr
+//! B_j &= -\textstyle\sum_i s_i w_i A_{ji} h_{ji}^\top
+//! \end{aligned}
+//! $$
 //!
-//! with `r` the residuals, `alpha_i` the influence functions of the treatment
-//! model and `psi_ji` those of the later stages' effects: the stacked
+//! with $r$ the residuals, $\alpha_i$ the influence functions of the treatment
+//! model and $\psi_{ji}$ those of the later stages' effects: the stacked
 //! estimating equations of every stage and treatment model
-//! ([`WeightVariance::Estimated`]). With the log blip `r_i = Y~_i
-//! exp(-D_i' theta) - 1`, `M = sum_i s_i w_i e_i D_i'` with `e_i = Y~_i
-//! exp(-D_i' theta)`, and `B_j = -sum_i s_i w_i e_i A_ji h_ji'`. With the
-//! logit blip `r_i = H_i - mu_i` with `mu_i = expit(x_i' beta)`, `M = sum_i s_i
-//! w_i (mu_i (1 - mu_i) x_i, H_i (1 - H_i) A_i h_i)'`, and the association
-//! model's coefficients add `B_gamma gamma_i` with `B_gamma = sum_i s_i w_i
-//! H_i (1 - H_i) m_i'`, `m_i` the row of its design. [`WeightVariance::Fixed`] keeps `U_i` only,
+//! ([`WeightVariance::Estimated`]). With the log blip
+//! $r_i = \tilde Y_i \exp(-D_i^\top \theta) - 1$,
+//! $M = \sum_i s_i w_i e_i D_i^\top$ with
+//! $e_i = \tilde Y_i \exp(-D_i^\top \theta)$, and
+//! $B_j = -\sum_i s_i w_i e_i A_{ji} h_{ji}^\top$. With the logit blip
+//! $r_i = H_i - \mu_i$ with $\mu_i = \operatorname{expit}(x_i^\top \beta)$,
+//! $M = \sum_i s_i w_i (\mu_i (1 - \mu_i) x_i, H_i (1 - H_i) A_i h_i)^\top$, and
+//! the association model's coefficients add $B_\gamma \gamma_i$ with
+//! $B_\gamma = \sum_i s_i w_i H_i (1 - H_i) m_i^\top$, $m_i$ the row of its
+//! design. [`WeightVariance::Fixed`] keeps $U_i$ only,
 //! each stage alone with the treatment models and the later stages taken as
-//! given, which is `DTRreg`'s `var.estim = "sandwich"` up to its factor `n /
-//! (n - 1)`. The rule is that of the crate: the `n` divisor without clusters,
-//! `G / (G - 1)` with them.
+//! given, which is `DTRreg`'s `var.estim = "sandwich"` up to its factor
+//! $n / (n - 1)$. The rule is that of the crate: the $n$ divisor without
+//! clusters, $G / (G - 1)$ with them.
 //!
 //! # Edge cases
 //!
@@ -223,15 +235,18 @@ use crate::stack::{
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum BlipScale {
-    /// The difference of means, `E[Y(a) - Y(0) | L, A = a] = a h' psi`.
+    /// The difference of means,
+    /// $\mathbb{E}[Y(a) - Y(0) \mid L, A = a] = a h^\top \psi$.
     #[default]
     Linear,
-    /// The log ratio of means, `log E[Y(a) | L, A = a] - log E[Y(0) | L, A =
-    /// a] = a h' psi`, for an outcome that is 0 or more; for an outcome that
+    /// The log ratio of means,
+    /// $\log \mathbb{E}[Y(a) \mid L, A = a] - \log \mathbb{E}[Y(0) \mid L, A = a] = a h^\top \psi$,
+    /// for an outcome that is 0 or more; for an outcome that
     /// is 0 or 1 a log risk ratio.
     Log,
-    /// The log odds ratio, `logit P(Y(a) = 1 | L, A = a) - logit P(Y(0) = 1 |
-    /// L, A = a) = a h' psi`, for an outcome that is 0 or 1, at one stage,
+    /// The log odds ratio,
+    /// $\operatorname{logit} \Pr(Y(a) = 1 \mid L, A = a) - \operatorname{logit} \Pr(Y(0) = 1 \mid L, A = a) = a h^\top \psi$,
+    /// for an outcome that is 0 or 1, at one stage,
     /// with the association model of [`GestInput::association`]. Over
     /// several stages odds ratios do not collapse and there is no standard
     /// g-estimator; the module documentation says what to use instead.
@@ -295,7 +310,7 @@ pub struct GestStageFit {
 }
 
 impl GestStageFit {
-    /// The blip parameters `psi`, one per column of the blip design.
+    /// The blip parameters $\psi$, one per column of the blip design.
     #[must_use]
     pub fn blip(&self) -> &[f64] {
         &self.blip
@@ -699,9 +714,10 @@ struct Parts<'a> {
     estimated: bool,
 }
 
-/// The solution of one stage: `theta = (beta, psi)`, the inverse of `M`, the
-/// scores row by row, and the sums whose negatives are `B_alpha`, the psi
-/// rows only, and each later stage's `B_j`, and the sum that is `B_gamma`.
+/// The solution of one stage: $\theta = (\beta, \psi)$, the inverse of $M$,
+/// the scores row by row, and the sums whose negatives are $B_\alpha$, the
+/// $\psi$ rows only, and each later stage's $B_j$, and the sum that is
+/// $B_\gamma$.
 struct Solved {
     theta: Vec<f64>,
     minv: Mat<f64>,
@@ -715,7 +731,7 @@ struct Solved {
 const NEWTON_ITERATIONS: usize = 100;
 
 /// The Newton iteration of a log or logit blip stops when no parameter moves
-/// by more than this, relative to `max(|theta|, 1)`; the step it takes then
+/// by more than this, relative to $\max(\lvert \theta \rvert, 1)$; the step it takes then
 /// leaves an error of the order of its square.
 const NEWTON_TOLERANCE: f64 = 1e-10;
 
@@ -732,7 +748,7 @@ impl Parts<'_> {
         self.x.ncols() + self.h.ncols()
     }
 
-    /// Row `i` of `D = (x, A h)` and of `W = (x, (A - A^) h)`.
+    /// Row $i$ of $D = (x, A h)$ and of $W = (x, (A - \hat A) h)$.
     fn rows(&self, i: usize, d: &mut [f64], w: &mut [f64]) {
         let (x, h, a, ahat) = (self.x, self.h, self.a, self.ahat);
         let (pt, ph) = (x.ncols(), h.ncols());
@@ -817,10 +833,11 @@ impl Parts<'_> {
         })
     }
 
-    /// The residual `r` of row `i` at `theta`, with the rows of `D` and `W`
-    /// in `d` and `w` and `-dr/dtheta` in `g`, and the factor `q` of the
-    /// derivatives in the other parameters: `Y~ exp(-D' theta)` with the log
-    /// blip and `H (1 - H)` with the logit blip.
+    /// The residual $r$ of row $i$ at $\theta$, with the rows of $D$ and $W$
+    /// in `d` and `w` and $-\partial r / \partial \theta$ in `g`, and the
+    /// factor `q` of the derivatives in the other parameters:
+    /// $\tilde Y \exp(-D^\top \theta)$ with the log blip and $H (1 - H)$ with
+    /// the logit blip.
     fn residual(
         &self,
         i: usize,
@@ -850,7 +867,7 @@ impl Parts<'_> {
         }
     }
 
-    /// The sums of the scores and `M = -dU/dtheta` at `theta`.
+    /// The sums of the scores and $M = -\partial U / \partial \theta$ at $\theta$.
     fn equations(&self, theta: &[f64]) -> (Vec<f64>, Mat<f64>) {
         let m = theta.len();
         let (mut d, mut w, mut g) = (vec![0.0; m], vec![0.0; m], vec![0.0; m]);
@@ -874,7 +891,7 @@ impl Parts<'_> {
 
     /// The starting values: zero but for a constant column of `x`, whose
     /// coefficient makes the treatment-free model's mean that of the outcome
-    /// with `psi = 0`.
+    /// with $\psi = 0$.
     fn start(&self) -> Vec<f64> {
         let (n, x) = (self.n(), self.x);
         let mut theta = vec![0.0; self.m()];
