@@ -729,7 +729,7 @@ epistat_core::spec! {
             /// that it predicts the risk of its cause by a horizon. Omitted
             /// by default, since on large data it costs more than the fit;
             /// see [`Baseline`].
-            baseline / get_baseline: Baseline = Baseline::Omitted, r _;
+            baseline / get_baseline: Baseline = Baseline::None, r _;
         }
         maybe {
             /// The column of the censoring strata, each with its own
@@ -798,7 +798,7 @@ impl FineGray {
             fit.groups = Some(design.coding().groups());
             fit.coding = Some(design.coding().clone());
             fit.baseline = *self.get_baseline();
-            if counts.is_none() && fit.baseline == Baseline::Kept {
+            if counts.is_none() && fit.baseline == Baseline::Keep {
                 let options = RowsOptions {
                     timefix: *self.get_timefix(),
                     censoring_strata: if surv.stratum().is_some() {

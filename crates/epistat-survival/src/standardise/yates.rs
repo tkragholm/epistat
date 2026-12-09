@@ -113,7 +113,7 @@ pub enum InverseLink {
     /// The standard normal distribution function, the probit link.
     Probit,
     /// `1 - exp(-exp(eta))`, the complementary log-log link.
-    CLogLog,
+    Cloglog,
     /// `1 / eta`, the inverse link.
     Inverse,
     /// `eta^2`, the square-root link.
@@ -139,7 +139,7 @@ impl InverseLink {
                 normal::cdf(eta),
                 (-0.5 * eta * eta).exp() / (2.0 * std::f64::consts::PI).sqrt(),
             ),
-            Self::CLogLog => {
+            Self::Cloglog => {
                 let e = eta.exp();
                 (-(-e).exp_m1(), e * (-e).exp())
             }

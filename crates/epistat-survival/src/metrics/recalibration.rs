@@ -141,7 +141,7 @@ pub struct SmoothedPoint {
     /// The mean pseudo-value of the rows of the neighbourhood.
     pub observed: f64,
     /// The number of rows of the neighbourhood.
-    pub n_neighbors: usize,
+    pub n_neighbours: usize,
 }
 
 /// The smoothed calibration curve at one time.

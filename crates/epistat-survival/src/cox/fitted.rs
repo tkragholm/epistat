@@ -780,7 +780,7 @@ impl Predict for CoxModelFit {
     /// and the standard error the delta method's, $S\,\mathrm{se}(\hat H)$.
     /// A row in a stratum without an event time is null.
     ///
-    /// A Fine-Gray fit made with [`Baseline::Kept`] gives the risk of its
+    /// A Fine-Gray fit made with [`Baseline::Keep`] gives the risk of its
     /// cause by the horizon, the cumulative incidence
     /// $1 - e^{-\hat H_k(t \mid x)}$ from its baseline subdistribution hazard, as `survfit` of `coxph` on the rows of
     /// `survival::finegray` gives it, with the interval and standard error
@@ -820,13 +820,13 @@ impl Predict for CoxModelFit {
             }
             Prediction::Risk(h) | Prediction::Survival(h) => {
                 let basis = self.horizon.as_deref().ok_or_else(|| match self.baseline {
-                    Baseline::Omitted => Error::unsupported(
+                    Baseline::None => Error::unsupported(
                         "predict",
                         "predict: a risk or survival prediction needs the baseline hazard, and \
-                         this fit omitted it: fit with .baseline(Baseline::Kept) on the \
+                         this fit omitted it: fit with .baseline(Baseline::Keep) on the \
                          specification",
                     ),
-                    Baseline::Kept => Error::unsupported(
+                    Baseline::Keep => Error::unsupported(
                         "predict",
                         "predict: a risk or survival prediction needs the baseline hazard a fit \
                          from a table keeps; this fit has none, being resampled, of a \

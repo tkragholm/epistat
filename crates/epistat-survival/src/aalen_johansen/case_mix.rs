@@ -40,7 +40,7 @@ pub enum Standardisation {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Group {
     /// A group kept on its own.
-    Kept(u32),
+    Keep(u32),
     /// The pooled group.
     Pooled,
 }
@@ -148,7 +148,7 @@ fn pooled_groups(
             (
                 g,
                 if kept.contains(&g) {
-                    Group::Kept(g)
+                    Group::Keep(g)
                 } else {
                     Group::Pooled
                 },
@@ -428,8 +428,8 @@ mod tests {
         assert_eq!(
             pooled_groups(&counts, 20),
             [
-                (0, Group::Kept(0)),
-                (1, Group::Kept(1)),
+                (0, Group::Keep(0)),
+                (1, Group::Keep(1)),
                 (2, Group::Pooled),
                 (3, Group::Pooled)
             ]
@@ -437,7 +437,7 @@ mod tests {
         let even = BTreeMap::from([(0, BTreeMap::from([(0, 30), (1, 30)]))]);
         assert_eq!(
             pooled_groups(&even, 20),
-            [(0, Group::Kept(0)), (1, Group::Kept(1))]
+            [(0, Group::Keep(0)), (1, Group::Keep(1))]
         );
     }
 

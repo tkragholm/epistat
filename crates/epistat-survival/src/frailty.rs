@@ -364,7 +364,7 @@ pub enum ThetaInterval {
     /// The interval at the fit's level.
     Profile,
     /// No interval, and none of its fits.
-    Omitted,
+    None,
 }
 
 epistat_core::spec! {

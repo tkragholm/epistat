@@ -70,7 +70,7 @@ pub fn smoothed_curve(
             points: vec![SmoothedPoint {
                 predicted: mean_p,
                 observed: mean_y,
-                n_neighbors: n,
+                n_neighbours: n,
             }],
             n_rows: data.n_rows(),
             n_used: n,
@@ -126,7 +126,7 @@ pub fn smoothed_curve(
         points.push(SmoothedPoint {
             predicted: p[order[c - 1]],
             observed: mean,
-            n_neighbors: members.len(),
+            n_neighbours: members.len(),
         });
     }
     Ok(SmoothedCurve {

@@ -16,7 +16,7 @@ pub enum RiskLimits {
     #[default]
     LogLog,
     /// `1 - (1 - F)^exp(+- z se / ((1 - F) |log(1 - F)|))`.
-    CLogLog,
+    Cloglog,
 }
 
 type Limits = (Vec<Option<f64>>, Vec<Option<f64>>);
@@ -54,7 +54,7 @@ fn one(f: f64, se: f64, kind: RiskLimits, z: f64) -> Option<(f64, f64)> {
             let q = scaled(-f * f.ln());
             (f.powf((z * q).exp()), f.powf((-z * q).exp()))
         }
-        RiskLimits::CLogLog => {
+        RiskLimits::Cloglog => {
             let q = scaled(-(1.0 - f) * (1.0 - f).ln());
             (
                 1.0 - (1.0 - f).powf((-z * q).exp()),

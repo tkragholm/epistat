@@ -501,7 +501,7 @@ pub struct CoxModelFit {
     /// specification asks for it.
     pub(crate) horizon: Option<Box<HorizonBasis>>,
     /// Whether the specification of a fit made from a table asked for the
-    /// baseline hazard, `Omitted` for a fit made otherwise.
+    /// baseline hazard, `None` for a fit made otherwise.
     pub(crate) baseline: Baseline,
 }
 
@@ -592,7 +592,7 @@ impl CoxModelFit {
             coding: None,
             offset_column: None,
             horizon: None,
-            baseline: Baseline::Omitted,
+            baseline: Baseline::None,
         })
     }
 }
@@ -732,7 +732,7 @@ epistat_core::spec! {
             /// Whether the fit keeps its baseline hazard for a prediction of
             /// the risk or survival at a horizon; see [`Baseline`] for the
             /// cost.
-            baseline / get_baseline: Baseline = Baseline::Kept, r _;
+            baseline / get_baseline: Baseline = Baseline::Keep, r _;
         }
         maybe {
             /// The event code to model. With several codes in the event
@@ -1008,7 +1008,7 @@ impl Cox {
             if counts.is_none() {
                 fit.record.table = Some(Box::new(self.clone()));
             }
-            if counts.is_none() && self.get_cause().is_none() && fit.baseline == Baseline::Kept {
+            if counts.is_none() && self.get_cause().is_none() && fit.baseline == Baseline::Keep {
                 fit.horizon = HorizonBasis::of(&fit, &surv, design.x(), &bound, self)
                     .map(Box::new);
             }
@@ -2251,7 +2251,7 @@ pub(crate) fn newton(model: &impl PartialLikelihood, settings: &Newton<'_>) -> R
             coding: None,
             offset_column: None,
             horizon: None,
-            baseline: Baseline::Omitted,
+            baseline: Baseline::None,
         });
     }
     let initial_loglik = start.loglik;
@@ -2486,7 +2486,7 @@ pub(crate) fn newton(model: &impl PartialLikelihood, settings: &Newton<'_>) -> R
         coding: None,
         offset_column: None,
         horizon: None,
-        baseline: Baseline::Omitted,
+        baseline: Baseline::None,
     })
 }
 
