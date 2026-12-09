@@ -2,7 +2,7 @@
 //! sequence ratio of an index drug and a marker of an adverse event.
 //!
 //! Among the persons who start both an index drug A and a marker B, a drug
-//! taken for the event or the event itself, within `d` days of each other, the
+//! taken for the event or the event itself, within $d$ days of each other, the
 //! order of the two starts is symmetric when A does not cause B. An excess of
 //! persons who start A first is a signal that A causes the event \[1\]. The
 //! design compares each person with themselves, so confounders that do not
@@ -11,20 +11,20 @@
 //!
 //! # The crude sequence ratio
 //!
-//! With `n_AB` the persons who start A first and `n_BA` those who start B
-//! first, both starts in the study period and at most `d` days apart, the
+//! With $n_{AB}$ the persons who start A first and $n_{BA}$ those who start B
+//! first, both starts in the study period and at most $d$ days apart, the
 //! crude sequence ratio is
 //!
-//! ```text
-//! CSR = n_AB / n_BA
-//! ```
+//! $$
+//! \mathrm{CSR} = n_{AB} / n_{BA}.
+//! $$
 //!
 //! Persons who start both on the same day carry no order and are counted
-//! apart. Given `n = n_AB + n_BA`, `n_AB` is binomial with probability
-//! `p = CSR / (1 + CSR)`, so the exact interval is the Clopper-Pearson interval
-//! of `p` mapped by `p / (1 - p)`, and the p-value that of the exact test of
-//! `p = 1/2`. This is [`crate::rates::rate_ratio_exact`] with equal
-//! person-times.
+//! apart. Given $n = n_{AB} + n_{BA}$, $n_{AB}$ is binomial with probability
+//! $p = \mathrm{CSR} / (1 + \mathrm{CSR})$, so the exact interval is the
+//! Clopper-Pearson interval of $p$ mapped by $p / (1 - p)$, and the p-value
+//! that of the exact test of $p = 1/2$. This is
+//! [`crate::rates::rate_ratio_exact`] with equal person-times.
 //!
 //! # The null-effect and the adjusted sequence ratio
 //!
@@ -32,52 +32,52 @@
 //! any effect: when B is prescribed more often each year, B tends to come
 //! after A. The null-effect sequence ratio is the ratio expected from the
 //! incidence of the two drugs in the whole population of incident users,
-//! with no association \[1, 2\]. With `I_m` the persons whose first use of A is
-//! on day `m` of the study period `[first, last]`, and `M_n` those whose first
-//! use of B is on day `n`,
+//! with no association \[1, 2\]. With $I_m$ the persons whose first use of A is
+//! on day $m$ of the study period $[\text{first}, \text{last}]$, and $M_n$
+//! those whose first use of B is on day $n$,
 //!
-//! ```text
-//! after(m)  = sum of M_n over m + 1 <= n <= min(m + d, last)
-//! before(m) = sum of M_n over max(m - d, first) <= n <= m - 1
+//! $$
+//! \begin{aligned}
+//! \text{after}(m) &= \sum_{n = m + 1}^{\min(m + d,\thinspace \text{last})} M_n, \qquad
+//! \text{before}(m) = \sum_{n = \max(m - d,\thinspace \text{first})}^{m - 1} M_n, \cr
+//! P_a &= \frac{\sum_m I_m \thinspace \text{after}(m)}{\sum_m I_m \bigl(\text{before}(m) + \text{after}(m)\bigr)}, \cr
+//! \mathrm{NSR} &= P_a / (1 - P_a), \qquad \mathrm{ASR} = \mathrm{CSR} / \mathrm{NSR}.
+//! \end{aligned}
+//! $$
 //!
-//!         sum over m of I_m after(m)
-//! P_a = -------------------------------------------
-//!       sum over m of I_m (before(m) + after(m))
-//!
-//! NSR = P_a / (1 - P_a)        ASR = CSR / NSR
-//! ```
-//!
-//! `P_a` is the probability that a person who starts A starts B after it,
-//! given that they start B within `d` days on another day, if the starts of B
-//! followed the population's incidence \[2, 3\]. The window `d` in the sums is
+//! $P_a$ is the probability that a person who starts A starts B after it,
+//! given that they start B within $d$ days on another day, if the starts of B
+//! followed the population's incidence \[2, 3\]. The window $d$ in the sums is
 //! that of the restriction on the pairs, which is the form of Tsiropoulos et
 //! al. \[2\]; Hallas \[1\] used the whole period. Same-day starts are left out
 //! of the sums as they are left out of the counts. The sums are of integers
-//! and are exact, so `NSR` is the ratio of two integers, rounded once.
+//! and are exact, so $\mathrm{NSR}$ is the ratio of two integers, rounded once.
 //!
 //! The interval of the adjusted ratio is that of the crude ratio divided by
-//! `NSR`, which is treated as known, as it is in the literature \[3\]. Its
-//! p-value is that of the exact binomial test of `p = P_a`, the test of
-//! `ASR = 1` on the same scale as the interval.
+//! $\mathrm{NSR}$, which is treated as known, as it is in the literature \[3\].
+//! Its p-value is that of the exact binomial test of $p = P_a$, the test of
+//! $\mathrm{ASR} = 1$ on the same scale as the interval.
 //!
 //! # Undefined values
 //!
 //! The crude ratio is `None` without an ordered pair. With no person who
 //! starts B first it is infinite and its interval has no upper limit, as
-//! `poisson.test` reports it. `NSR` is `None` when no incident A user has an
+//! `poisson.test` reports it. $\mathrm{NSR}$ is `None` when no incident A user has an
 //! incident B start within the window on another day, or when every such
-//! start comes after A, and the adjusted ratio is `None` when `NSR` or the
-//! crude ratio is, or `NSR` is 0.
+//! start comes after A, and the adjusted ratio is `None` when $\mathrm{NSR}$
+//! or the crude ratio is, or $\mathrm{NSR}$ is 0.
 //!
 //! # Algorithm
 //!
-//! With `D` days in the period, the incident B starts are counted by day and
-//! the counts cumulated, so that `after(m)` and `before(m)` are each the
-//! difference of two of them, and the cost is `O(n + D)` for `n` persons. The
+//! With $D$ days in the period, the incident B starts are counted by day and
+//! the counts cumulated, so that $\text{after}(m)$ and $\text{before}(m)$ are
+//! each the difference of two of them, and the cost is $O(n + D)$ for $n$
+//! persons. The
 //! integer sums do not depend on how the counts are found. When the period is
 //! longer than four days a person, the days of the B starts are sorted
-//! instead and each count is between two binary searches, `O((a + b) log b)`
-//! for `a` and `b` incident users, whatever the length of the period.
+//! instead and each count is between two binary searches,
+//! $O\bigl((a + b) \log b\bigr)$ for $a$ and $b$ incident users, whatever the
+//! length of the period.
 //!
 //! # References
 //!
@@ -127,13 +127,14 @@ pub struct SequenceSymmetry {
     /// The crude sequence ratio with its exact interval and the p-value of
     /// symmetry, or `None` without an ordered pair.
     pub crude: Option<Estimate>,
-    /// `P_a`, the probability of the marker after the index drug under no
+    /// $P_a$, the probability of the marker after the index drug under no
     /// association, or `None` when no pair is possible.
     pub probability_after: Option<f64>,
-    /// The null-effect sequence ratio `P_a / (1 - P_a)`.
+    /// The null-effect sequence ratio $P_a / (1 - P_a)$.
     pub null_effect: Option<f64>,
-    /// The adjusted sequence ratio `CSR / NSR`, with the crude interval
-    /// divided by `NSR` and the p-value of the exact test of `P_a`.
+    /// The adjusted sequence ratio $\mathrm{CSR} / \mathrm{NSR}$, with the
+    /// crude interval divided by $\mathrm{NSR}$ and the p-value of the exact
+    /// test of $P_a$.
     pub adjusted: Option<Estimate>,
 }
 
