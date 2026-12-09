@@ -18,7 +18,7 @@
 //! cell `j` the interval `[c_j, c_{j+1})`, as the cut points of
 //! [`crate::pyears::Dimension::Time`]. A factor has `levels` cells, coded
 //! `0..levels`. [`RateTable::new`] takes the rates in the order of the cells,
-//! and [`RateTable::from_long`] takes one row per cell, with the value of
+//! and [`RateTable::from_long`] reads one row per cell from a table, with the value of
 //! each dimension in the row, and puts them in that order.
 //!
 //! # Time off the table
@@ -89,13 +89,20 @@
 //! 2. Breslow NE, Day NE. Statistical Methods in Cancer Research, volume II.
 //!    IARC 1987, chapter 3.
 
-use epistat_core::check;
+use core::fmt;
+
+use epistat_core::role::{Role, Weights};
+use epistat_core::{
+    Acceptances, CodeOrder, Coded, Col, Diagnostics, FitError, InputError, Missing, OffTable, Per,
+    Table, TimeUnit, check,
+};
 use epistat_stats::sum::compensated;
 
+use crate::bind::{self, Kept, Roles};
 use crate::check::{check_ascending, refuse_non_finite};
-use crate::error::{Error, Result};
+use crate::error::{Error, ORIGIN, Result};
 use crate::pyears::{Dimension, Layout, PyearsOptions};
-use crate::surv::SurvData;
+use crate::surv::{Surv, SurvData};
 
 /// One dimension of a rate table.
 #[derive(Debug, Clone, PartialEq)]
@@ -125,7 +132,7 @@ impl RateDim {
 }
 
 /// One dimension of a rate table given as one value per row of a long table,
-/// for [`RateTable::from_long`].
+/// for [`RateTable::from_long_columns`].
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]
 pub enum LongDim<'a> {
@@ -154,12 +161,14 @@ pub struct RateTable {
     rates: Vec<f64>,
     scale: f64,
     extended: bool,
+    named: Option<Named>,
 }
 
-/// Expected counts of a cohort.
+/// Expected counts of a cohort, by row and by cell, as
+/// [`RateTable::expected`] sums them.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
-pub struct Expected {
+pub struct ExpectedSums {
     /// The expected count of each row of the data, its cumulative reference
     /// hazard over the follow-up on the table, not weighted. 0 for a row that
     /// was not used.
@@ -234,6 +243,7 @@ impl RateTable {
             rates,
             scale,
             extended: false,
+            named: None,
         })
     }
 
@@ -255,9 +265,30 @@ impl RateTable {
         self.extended
     }
 
-    /// Builds a table from a long table with one row per cell: the value of
-    /// each dimension in the row and its hazard, such as rows of age, sex,
-    /// calendar year and death rate from a statistics office. Every
+    /// Reads a table from `data`, a long table with one row per cell, such
+    /// as rows of age, sex, calendar year and death rate from a statistics
+    /// office: the rates from the column `rate`, per `per` of person-time,
+    /// and the dimensions by the builder's methods in order. Every
+    /// combination of the cells of the age and calendar dimensions and the
+    /// levels of the factors must appear exactly once. [`Expected`] reads
+    /// a cohort's columns into such a table by the dimensions' names.
+    pub fn from_long<'d, 't>(
+        data: &'d Table<'t>,
+        rate: impl Into<String>,
+        per: Per,
+    ) -> RateTableBuilder<'d, 't> {
+        RateTableBuilder {
+            data,
+            rate: rate.into(),
+            per,
+            unit: TimeUnit::Years,
+            extended: false,
+            dims: Vec::new(),
+        }
+    }
+
+    /// Builds a table from the columns of a long table with one row per
+    /// cell: the value of each dimension in the row and its hazard. Every
     /// combination of the cuts of the time dimensions and the levels of the
     /// factors must appear exactly once.
     ///
@@ -267,7 +298,7 @@ impl RateTable {
     /// length than the rates, a start that is not finite, an end that is not
     /// finite or not above every start, a combination that appears twice or
     /// not at all (the error names it), and the cases of [`RateTable::new`].
-    pub fn from_long(dims: &[LongDim<'_>], rates: &[f64], scale: f64) -> Result<Self> {
+    pub fn from_long_columns(dims: &[LongDim<'_>], rates: &[f64], scale: f64) -> Result<Self> {
         let n = rates.len();
         check::non_empty("dims", dims.len())?;
         check::non_empty("rates", n)?;
@@ -584,7 +615,7 @@ impl RateTable {
         data: &SurvData<'_>,
         origins: &[&[f64]],
         factors: &[&[u32]],
-    ) -> Result<Expected> {
+    ) -> Result<ExpectedSums> {
         let dims = self.dimensions(origins, factors)?;
         let Layout {
             data,
@@ -613,13 +644,524 @@ impl RateTable {
         );
         let expected_cells = self.expected_cells(&person_time)?;
         let total = compensated(expected_cells.iter().copied());
-        Ok(Expected {
+        Ok(ExpectedSums {
             per_row,
             cells: expected_cells,
             person_time,
             total,
             offtable,
         })
+    }
+}
+
+/// What a dimension of a rate table read from a long table classifies by.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum DimKind {
+    /// Age, which advances with follow-up.
+    Age,
+    /// Calendar time, which advances with follow-up.
+    Calendar,
+    /// A factor fixed for a person, such as sex.
+    Factor,
+}
+
+/// A rate table read from a long table by column name, made by
+/// [`RateTable::from_long`]: the dimensions in the order they are named,
+/// then [`build`](Self::build).
+#[derive(Debug, Clone)]
+#[must_use]
+pub struct RateTableBuilder<'d, 't> {
+    data: &'d Table<'t>,
+    rate: String,
+    per: Per,
+    unit: TimeUnit,
+    extended: bool,
+    dims: Vec<(DimKind, String)>,
+}
+
+impl<'d, 't> RateTableBuilder<'d, 't> {
+    /// An age dimension read from `column`: the age at the start of each
+    /// row's cell, in the table's [`unit`](Self::unit).
+    pub fn age(mut self, column: impl Into<String>) -> Self {
+        self.dims.push((DimKind::Age, column.into()));
+        self
+    }
+
+    /// A calendar dimension read from `column`: the calendar time at the
+    /// start of each row's cell, such as the year, in the table's
+    /// [`unit`](Self::unit).
+    pub fn calendar(mut self, column: impl Into<String>) -> Self {
+        self.dims.push((DimKind::Calendar, column.into()));
+        self
+    }
+
+    /// A factor read from `column`, such as sex, its levels the labels of
+    /// the column.
+    pub fn factor(mut self, column: impl Into<String>) -> Self {
+        self.dims.push((DimKind::Factor, column.into()));
+        self
+    }
+
+    /// The unit of the age and calendar dimensions, years by default.
+    pub const fn unit(mut self, unit: TimeUnit) -> Self {
+        self.unit = unit;
+        self
+    }
+
+    /// The table with extended ends, see [`RateTable::extend_ends`].
+    pub const fn extend_ends(mut self) -> Self {
+        self.extended = true;
+        self
+    }
+
+    /// The table. Along an age or calendar dimension the cells start at the
+    /// distinct values of its column, and the last cell is as wide as the
+    /// one before it, as in a table by single year.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Input`] for a column that is missing, of the wrong kind or
+    /// null; [`Error::Value`] for an age or calendar dimension with fewer
+    /// than two distinct values; and the errors of
+    /// [`from_long_columns`](RateTable::from_long_columns), such as a cell
+    /// given twice or not at all.
+    pub fn build(self) -> Result<RateTable> {
+        let rates = Role::new("rate", self.rate.as_str()).numeric(self.data)?;
+        let mut starts: Vec<(Col<'t, f64>, f64)> = Vec::new();
+        let mut codes: Vec<Coded<'t>> = Vec::new();
+        for (kind, name) in &self.dims {
+            match kind {
+                DimKind::Age | DimKind::Calendar => {
+                    let role = if *kind == DimKind::Age {
+                        "age"
+                    } else {
+                        "calendar"
+                    };
+                    let column = Role::new(role, name.as_str()).numeric(self.data)?;
+                    let mut distinct = column.values().to_vec();
+                    distinct.sort_by(f64::total_cmp);
+                    distinct.dedup();
+                    let [.., before, last] = distinct.as_slice() else {
+                        return Err(Error::value(format!(
+                            "{name}: a dimension of the rate table needs at least two \
+                             distinct values, so that the width of its last cell is known"
+                        )));
+                    };
+                    let end = last + (last - before);
+                    starts.push((column, end));
+                }
+                DimKind::Factor => {
+                    codes.push(
+                        Role::new("factor", name.as_str()).code(self.data, CodeOrder::Natural)?,
+                    );
+                }
+            }
+        }
+        let mut times = starts.iter();
+        let mut factors = codes.iter();
+        let mut long = Vec::with_capacity(self.dims.len());
+        let mut labels = Vec::with_capacity(self.dims.len());
+        for (kind, _) in &self.dims {
+            if *kind == DimKind::Factor {
+                let coded = factors.next().expect("one coding per factor");
+                long.push(LongDim::Factor {
+                    level: coded.codes().values(),
+                });
+                labels.push(Some(
+                    (0..coded.n_codes())
+                        .map(|code| {
+                            coded
+                                .label(u32::try_from(code).unwrap_or(u32::MAX))
+                                .map_or_else(String::new, |label| label.to_string())
+                        })
+                        .collect(),
+                ));
+            } else {
+                let (column, end) = times.next().expect("one column per time dimension");
+                long.push(LongDim::Time {
+                    start: column.values(),
+                    end: *end,
+                });
+                labels.push(None);
+            }
+        }
+        let scale = self.per.multiplier(self.unit);
+        let mut table = RateTable::from_long_columns(&long, rates.values(), scale)?;
+        table.extended = self.extended;
+        table.named = Some(Named {
+            names: self.dims.iter().map(|(_, name)| name.clone()).collect(),
+            kinds: self.dims.iter().map(|(kind, _)| *kind).collect(),
+            labels,
+            unit: self.unit,
+            per: self.per,
+        });
+        Ok(table)
+    }
+}
+
+/// The names, labels and units of a table read from a long table.
+#[derive(Debug, Clone, PartialEq)]
+struct Named {
+    names: Vec<String>,
+    kinds: Vec<DimKind>,
+    labels: Vec<Option<Vec<String>>>,
+    unit: TimeUnit,
+    per: Per,
+}
+
+/// Expected counts of a cohort under a rate table, R's `survexp` and
+/// `pyears(expect = "event")`: the follow-up of each person by column name,
+/// the cohort column that gives each dimension of the table, and what to do
+/// with follow-up off the table.
+///
+/// The table must be read by [`RateTable::from_long`], which names its
+/// dimensions. The follow-up needs a time unit, so that its time can be
+/// put on the table's age and calendar scales. Each age or calendar
+/// dimension is mapped to a numeric column with its value at the start of
+/// follow-up, time 0 of the follow-up scale, in the table's unit; each
+/// factor to a column whose labels are levels of the table.
+///
+/// ```
+/// use epistat_core::{Per, Table, TimeUnit};
+/// use epistat_survival::Surv;
+/// use epistat_survival::ratetable::{Expected, RateTable};
+///
+/// let age = [50.0, 51.0, 52.0, 50.0, 51.0, 52.0];
+/// let sex = ["F", "F", "F", "M", "M", "M"];
+/// let rate = [4.0, 5.0, 6.0, 7.0, 8.0, 9.0];
+/// let rates = Table::builder()
+///     .f64("age", &age)
+///     .text("sex", &sex)
+///     .f64("rate", &rate)
+///     .build()?;
+/// let table = RateTable::from_long(&rates, "rate", Per::thousand_person_years())
+///     .age("age")
+///     .factor("sex")
+///     .build()?;
+///
+/// let cohort = Table::builder()
+///     .f64("years", &[1.5, 2.0])
+///     .i32("dead", &[1, 0])
+///     .f64("age_entry", &[50.0, 50.5])
+///     .text("sex", &["F", "M"])
+///     .build()?;
+/// let expected = Expected::new(&table)
+///     .follow_up(Surv::right().time("years").event("dead").unit(TimeUnit::Years))
+///     .map("age", "age_entry")
+///     .map("sex", "sex")
+///     .fit(&cohort)?;
+/// assert!(expected.total() > 0.0);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+#[derive(Debug, Clone, PartialEq)]
+#[must_use]
+pub struct Expected<'r> {
+    table: &'r RateTable,
+    follow_up: Option<Surv>,
+    map: Vec<(String, String)>,
+    weights: Option<Weights>,
+    off_table: OffTable,
+    missing: Missing,
+}
+
+impl<'r> Expected<'r> {
+    /// The expected counts under `table`, with follow-up off the table
+    /// refused and no column set.
+    pub const fn new(table: &'r RateTable) -> Self {
+        Self {
+            table,
+            follow_up: None,
+            map: Vec::new(),
+            weights: None,
+            off_table: OffTable::Error,
+            missing: Missing::Error,
+        }
+    }
+
+    /// The follow-up: the exit time, the entry time for delayed entry, the
+    /// event column and the time unit.
+    pub fn follow_up(mut self, surv: Surv) -> Self {
+        self.follow_up = Some(surv);
+        self
+    }
+
+    /// The cohort column `column` that gives the table's dimension
+    /// `dimension`, R's `rmap`.
+    pub fn map(mut self, dimension: impl Into<String>, column: impl Into<String>) -> Self {
+        self.map.push((dimension.into(), column.into()));
+        self
+    }
+
+    /// The column of the case weights of the cells and the total.
+    pub fn weights(mut self, weights: Weights) -> Self {
+        self.weights = Some(weights);
+        self
+    }
+
+    /// What follow-up off the table does: refused by default, or with
+    /// [`OffTable::Accept`] left out of the counts and reported in the
+    /// diagnostics.
+    pub const fn off_table(mut self, off_table: OffTable) -> Self {
+        self.off_table = off_table;
+        self
+    }
+
+    /// What a null in a column read does.
+    pub const fn missing(mut self, missing: Missing) -> Self {
+        self.missing = missing;
+        self
+    }
+
+    /// The rate table.
+    #[must_use]
+    pub const fn get_table(&self) -> &RateTable {
+        self.table
+    }
+
+    /// The follow-up, if set.
+    #[must_use]
+    pub const fn get_follow_up(&self) -> Option<&Surv> {
+        self.follow_up.as_ref()
+    }
+
+    /// The dimension and cohort column pairs, in the order given.
+    #[must_use]
+    pub fn get_map(&self) -> &[(String, String)] {
+        &self.map
+    }
+
+    /// The case weights, if set.
+    #[must_use]
+    pub const fn get_weights(&self) -> Option<&Weights> {
+        self.weights.as_ref()
+    }
+
+    /// What follow-up off the table does.
+    #[must_use]
+    pub const fn get_off_table(&self) -> OffTable {
+        self.off_table
+    }
+
+    /// What a null in a column read does.
+    #[must_use]
+    pub const fn get_missing(&self) -> Missing {
+        self.missing
+    }
+
+    /// The expected counts of the cohort `data`. The follow-up time is put
+    /// in the table's unit, and the person-time of the result is in that
+    /// unit; the time off the table in the diagnostics is in the follow-up's
+    /// unit.
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Refused`] with the counts when follow-up lies off the
+    /// table and [`off_table`](Self::off_table) does not accept it.
+    /// [`FitError::Failed`] with [`Error::Unsupported`] for a table not read
+    /// by [`RateTable::from_long`] or follow-up without a time unit;
+    /// [`Error::Input`] for a role that is not set, a dimension without a
+    /// column or a column for no dimension, a column that is missing, of
+    /// the wrong kind or null, or a label the table does not have; and the
+    /// errors of [`RateTable::expected`].
+    pub fn fit(
+        &self,
+        data: &Table<'_>,
+    ) -> core::result::Result<ExpectedCounts, FitError<ExpectedCounts, Error>> {
+        let named = self.table.named.as_ref().ok_or_else(|| {
+            Error::unsupported(
+                "table",
+                "table: expected counts by column name need a table read by RateTable::from_long",
+            )
+        })?;
+        let surv = self
+            .follow_up
+            .as_ref()
+            .ok_or(Error::Input(InputError::RoleNotSet { role: "follow_up" }))?;
+        let unit = surv.get_unit().ok_or_else(|| {
+            Error::unsupported(
+                "unit",
+                "unit: the follow-up needs a time unit to be put on the rate table's scales",
+            )
+        })?;
+        for (dimension, _) in &self.map {
+            if !named.names.contains(dimension) {
+                return Err(Error::value(format!(
+                    "map: the rate table has no dimension {dimension}"
+                ))
+                .into());
+            }
+        }
+        let columns: Vec<&str> = named
+            .names
+            .iter()
+            .map(|name| {
+                self.map
+                    .iter()
+                    .find(|(dimension, _)| dimension == name)
+                    .map(|(_, column)| column.as_str())
+                    .ok_or_else(|| {
+                        Error::value(format!("map: no cohort column gives the dimension {name}"))
+                    })
+            })
+            .collect::<Result<_>>()?;
+        let roles = Roles {
+            surv: Some(surv),
+            weights: self.weights.as_ref(),
+            ..Roles::default()
+        };
+        let mut read = roles.columns();
+        read.extend(columns.iter().copied());
+        let kept = Kept::rows(data, &read, self.missing, None)?;
+        let table = kept.table(data);
+        let bound = bind::bind(&roles, table, None)?;
+        let followup = bound.data()?;
+        let scale_time = |values: &[f64]| -> Vec<f64> {
+            values
+                .iter()
+                .map(|&t| named.unit.convert(t, unit))
+                .collect()
+        };
+        let stop = scale_time(followup.followup().stop());
+        let start = followup.followup().start().map(scale_time);
+        let status = followup.followup().status().to_vec();
+        let mut builder = SurvData::builder(&stop, &status).n_codes(followup.followup().n_codes());
+        if let Some(start) = &start {
+            builder = builder.start(start);
+        }
+        if let Some(weight) = followup.weight() {
+            builder = builder.prior_weight(weight);
+        }
+        let on_scale = builder.build()?;
+        let mut origins: Vec<Col<'_, f64>> = Vec::new();
+        let mut levels: Vec<Vec<u32>> = Vec::new();
+        for (d, column) in columns.iter().enumerate() {
+            match &named.labels[d] {
+                None => {
+                    origins.push(
+                        Role::new("map", *column)
+                            .numeric(table)
+                            .map_err(Error::Input)?,
+                    );
+                }
+                Some(labels) => {
+                    let coded = Role::new("map", *column)
+                        .code(table, CodeOrder::Natural)
+                        .map_err(Error::Input)?;
+                    let translate: Vec<u32> = (0..coded.n_codes())
+                        .map(|code| {
+                            let label = coded
+                                .label(u32::try_from(code).unwrap_or(u32::MAX))
+                                .map_or_else(String::new, |label| label.to_string());
+                            labels
+                                .iter()
+                                .position(|l| *l == label)
+                                .and_then(|p| u32::try_from(p).ok())
+                                .ok_or_else(|| {
+                                    Error::value(format!(
+                                        "{column}: the label {label} is not a level of the \
+                                         rate table's dimension {}",
+                                        named.names[d]
+                                    ))
+                                })
+                        })
+                        .collect::<Result<_>>()?;
+                    levels.push(
+                        coded
+                            .codes()
+                            .values()
+                            .iter()
+                            .map(|&c| translate[c as usize])
+                            .collect(),
+                    );
+                }
+            }
+        }
+        let origin_slices: Vec<&[f64]> = origins.iter().map(Col::values).collect();
+        let level_slices: Vec<&[u32]> = levels.iter().map(Vec::as_slice).collect();
+        let counts = self
+            .table
+            .expected(&on_scale, &origin_slices, &level_slices)?;
+        let off_table = unit.convert(counts.offtable, named.unit);
+        let mut diagnostics = Diagnostics::new(
+            Acceptances::none()
+                .with_off_table(self.off_table)
+                .with_missing(self.missing),
+        )
+        .with_off_table(off_table);
+        kept.record(&mut diagnostics);
+        let fit = ExpectedCounts {
+            counts,
+            unit: named.unit,
+            per: named.per,
+            diagnostics,
+        };
+        let diagnostics = fit.diagnostics.clone();
+        FitError::check_with(fit, ORIGIN, &diagnostics)
+    }
+}
+
+/// The expected counts of a cohort under a rate table, made by
+/// [`Expected::fit`], with the diagnostics of the follow-up off the table.
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub struct ExpectedCounts {
+    counts: ExpectedSums,
+    unit: TimeUnit,
+    per: Per,
+    diagnostics: Diagnostics,
+}
+
+impl ExpectedCounts {
+    /// The total expected count, the compensated sum of the cells.
+    #[must_use]
+    pub const fn total(&self) -> f64 {
+        self.counts.total
+    }
+
+    /// The expected count of each row of the cohort, its cumulative
+    /// reference hazard over its follow-up on the table, not weighted. 0
+    /// for a row that was not used.
+    #[must_use]
+    pub fn per_row(&self) -> &[f64] {
+        &self.counts.per_row
+    }
+
+    /// The expected count of each cell of the table, weighted, the first
+    /// dimension varying fastest.
+    #[must_use]
+    pub fn cells(&self) -> &[f64] {
+        &self.counts.cells
+    }
+
+    /// The person-time in each cell, weighted, in [`unit`](Self::unit).
+    #[must_use]
+    pub fn person_time(&self) -> &[f64] {
+        &self.counts.person_time
+    }
+
+    /// The unit of the person-time, the rate table's.
+    #[must_use]
+    pub const fn unit(&self) -> TimeUnit {
+        self.unit
+    }
+
+    /// The person-time the table's rates are per.
+    #[must_use]
+    pub const fn per(&self) -> Per {
+        self.per
+    }
+
+    /// The time off the table, whether accepted, and the rows dropped.
+    #[must_use]
+    pub const fn diagnostics(&self) -> &Diagnostics {
+        &self.diagnostics
+    }
+}
+
+impl fmt::Display for ExpectedCounts {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        writeln!(f, "Expected events: {}", self.counts.total)?;
+        write!(f, "{}", self.diagnostics)
     }
 }
 
