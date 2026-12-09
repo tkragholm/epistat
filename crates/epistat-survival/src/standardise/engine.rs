@@ -15,7 +15,7 @@ pub struct StandardiseOptions {
     /// Whether the event-free survival of cause-specific models is the product
     /// limit, as `product.limit` of `predict.CauseSpecificCox`, or the
     /// exponential of minus the cumulative hazard. Not read for one Cox model.
-    pub product_limit: bool,
+    pub product_limit: EventFree,
     /// How the standard error takes the derivative of the product limit of
     /// cause-specific models, see [`InfluenceForm`]. Not read for one Cox model
     /// or without `product_limit`.

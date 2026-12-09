@@ -37,7 +37,7 @@ pub struct AipwSurvOptions {
     /// increments. The integral of the augmentation always has the product limit
     /// in `ate`, and so here. Cox models of the censoring give the exponential of
     /// minus the cumulative hazard.
-    pub product_limit: bool,
+    pub product_limit: EventFree,
     /// The number of cells the censoring times are pooled into for the integral of
     /// the augmentation, `None` for the exact sum over every censoring time. See
     /// the module documentation.

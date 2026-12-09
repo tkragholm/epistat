@@ -13,10 +13,9 @@ pub struct ConcordanceOptions {
     pub timefix: TimeFix,
     /// The weight of each event time. `N`, as in `concordance`.
     pub time_weight: TimeWeight,
-    /// Whether a larger score predicts a shorter survival, as a Cox linear
-    /// predictor does. False, as in `concordance`, takes a larger score to
-    /// predict a longer survival.
-    pub reverse: bool,
+    /// What a larger score predicts: a longer survival, as in
+    /// `concordance` by default, or a shorter one, as a Cox linear predictor.
+    pub reverse: ScoreDirection,
     /// Raise every stop time below this to it, as `ymin` does.
     pub ymin: Option<f64>,
     /// Give weight 0 to the event times above this, as `ymax` does.
@@ -109,7 +108,7 @@ pub fn estimate(
             .filter_map(|((level, _), s)| {
                 Some(StratumCounts {
                     code: levels.code(*level)?,
-                    counts: counts_of(&s.counts, opts.reverse),
+                    counts: counts_of(&s.counts, opts.reverse.reversed()),
                 })
             })
             .collect()
@@ -119,7 +118,7 @@ pub fn estimate(
     let defined = pairs > 0.0;
     let somer = (total[0] - total[1]) / pairs;
     let mut concordance = defined.then(|| f64::midpoint(somer, 1.0));
-    if opts.reverse {
+    if opts.reverse.reversed() {
         concordance = concordance.map(|c| 1.0 - c);
     }
     let cox_variance = (defined && opts.se.computed()).then(|| total[5] / (4.0 * pairs * pairs));
@@ -142,7 +141,7 @@ pub fn estimate(
                 dfbeta[row as usize] = w * (c[0] * p[0] + c[1] * p[1] + c[2] * p[2]);
             }
         }
-        if opts.reverse {
+        if opts.reverse.reversed() {
             for d in &mut dfbeta {
                 *d = -*d;
             }
@@ -169,7 +168,7 @@ pub fn estimate(
     }
 
     Ok(ConcordanceFit {
-        counts: counts_of(&total, opts.reverse),
+        counts: counts_of(&total, opts.reverse.reversed()),
         concordance,
         variance,
         cox_variance,

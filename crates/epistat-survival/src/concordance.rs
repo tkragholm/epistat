@@ -9,10 +9,10 @@
 //!
 //! # Orientation
 //!
-//! With [`ConcordanceOptions::reverse`] false, a larger score predicts a
-//! longer survival, as for a linear model or a parametric survival model. A
-//! Cox linear predictor is the other way round, so pass `reverse: true` for
-//! it. Reversing swaps the concordant and discordant counts, turns the
+//! With [`ScoreDirection::LongerSurvival`], the default, a larger score
+//! predicts a longer survival, as for a linear model or a parametric
+//! survival model. A Cox linear predictor is the other way round, so pass
+//! [`ScoreDirection::ShorterSurvival`] for it. Reversing swaps the concordant and discordant counts, turns the
 //! concordance `c` into `1 - c` and leaves both variances unchanged.
 //!
 //! # Pairs
@@ -179,6 +179,27 @@ use crate::surv::{Surv, SurvData};
 use crate::timefix::TimeFix;
 
 pub(crate) mod engine;
+
+/// What a larger score predicts, `reverse` of `concordance`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+#[non_exhaustive]
+pub enum ScoreDirection {
+    /// A longer survival, `reverse = FALSE`, as a linear model's prediction.
+    #[default]
+    LongerSurvival,
+    /// A shorter survival, `reverse = TRUE`, as a Cox linear predictor.
+    ShorterSurvival,
+}
+
+impl ScoreDirection {
+    /// Whether the orientation is reversed.
+    #[must_use]
+    pub const fn reversed(self) -> bool {
+        matches!(self, Self::ShorterSurvival)
+    }
+}
 pub(crate) use engine::*;
 
 /// Whether a concordance keeps the influence of each row, `dfbeta` of
@@ -209,6 +230,7 @@ epistat_core::spec! {
     ///
     /// ```
     /// use epistat_core::Table;
+    /// use epistat_survival::concordance::ScoreDirection;
     /// use epistat_survival::{Concordance, Surv};
     ///
     /// let data = Table::builder()
@@ -217,7 +239,7 @@ epistat_core::spec! {
     ///     .col("score", [0.9, 0.7, 0.4, 0.5, 0.1])
     ///     .build()?;
     /// let c = Concordance::new(Surv::right("time", "status"), "score")
-    ///     .reverse(true)
+    ///     .reverse(ScoreDirection::ShorterSurvival)
     ///     .fit(&data)?;
     /// assert!(c.concordance.is_some());
     /// # Ok::<(), Box<dyn std::error::Error>>(())
@@ -236,7 +258,7 @@ epistat_core::spec! {
             time_weight / get_time_weight: TimeWeight = TimeWeight::N, r "timewt";
             /// Whether a larger score predicts a shorter survival, as a Cox
             /// linear predictor does.
-            reverse / get_reverse: bool = false, r "reverse";
+            reverse / get_reverse: ScoreDirection = ScoreDirection::LongerSurvival, r "reverse";
             /// Whether to compute the variances and the standard error.
             se / get_se: StandardErrors = StandardErrors::Compute, r "std.err";
             /// Whether to keep the influence of each row, `dfbeta` of
@@ -367,7 +389,7 @@ impl Default for ConcordanceOptions {
         Self {
             timefix: TimeFix::default(),
             time_weight: TimeWeight::N,
-            reverse: false,
+            reverse: ScoreDirection::LongerSurvival,
             ymin: None,
             ymax: None,
             se: StandardErrors::Compute,

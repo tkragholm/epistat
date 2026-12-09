@@ -19,9 +19,9 @@ pub struct RoystonOptions {
     /// The correction for overfitting, `adjust` of `royston`. The default is
     /// `None`, no correction, as `adjust = FALSE`.
     pub adjust: Option<RoystonAdjustment>,
-    /// Compute `C.GH`, which costs time quadratic in the rows used. The
-    /// default is `true`, as `royston` always computes it.
-    pub gonen_heller: bool,
+    /// Whether to compute `C.GH`, which costs time quadratic in the rows
+    /// used. Computed by default, as `royston` always does.
+    pub gonen_heller: GonenHeller,
 }
 
 /// What [`from_fit`] takes besides the data, the design and the fit.
@@ -34,7 +34,7 @@ pub struct FitOptions {
     /// of the fit, `adjust` of `royston`. The default is none.
     pub adjust: Overfitting,
     /// Compute `C.GH`, see [`RoystonOptions::gonen_heller`].
-    pub gonen_heller: bool,
+    pub gonen_heller: GonenHeller,
 }
 
 /// D and the measures beside it for the linear predictor `eta`, one value per
@@ -97,7 +97,7 @@ pub fn estimate(data: &SurvData<'_>, eta: &[f64], opts: &RoystonOptions) -> Resu
     let e: Vec<f64> = used.iter().map(|&i| eta[i]).collect();
 
     out.r_ko = Some(kent_oquigley(&e));
-    if opts.gonen_heller {
+    if opts.gonen_heller == GonenHeller::Compute {
         out.c_gh = Some(gonen_heller(&e));
     }
 

@@ -78,8 +78,8 @@
 //! `C.GH` is a sum over all pairs of rows, which is quadratic in the number
 //! of rows used: about 10^9 terms at 45 000 rows. It is computed in parallel
 //! and is the same on any number of threads. Set
-//! [`RoystonOptions::gonen_heller`] to `false` to skip it; `c_gh` is then
-//! `None`.
+//! [`RoystonOptions::gonen_heller`] to [`GonenHeller::Skip`] to skip it;
+//! `c_gh` is then `None`.
 //!
 //! # Errors of the computed numbers
 //!
@@ -128,6 +128,20 @@ use epistat_stats::dist::normal;
 use epistat_stats::sum::compensated;
 
 pub(crate) mod engine;
+
+/// Whether `C.GH` of Gönen and Heller is computed, which costs time
+/// quadratic in the rows used.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+#[non_exhaustive]
+pub enum GonenHeller {
+    /// Computed, as `royston` always does.
+    #[default]
+    Compute,
+    /// Not computed: `c_gh` is `None`.
+    Skip,
+}
 pub(crate) use engine::*;
 
 /// The normal score of a group of equal predictors, `ties` of `royston`.
@@ -183,7 +197,7 @@ epistat_core::spec! {
             ties / get_ties: RankTies = RankTies::MeanScore, r "ties";
             /// Whether to compute `C.GH`, which costs time quadratic in the
             /// rows used.
-            gonen_heller / get_gonen_heller: bool = true, r _;
+            gonen_heller / get_gonen_heller: GonenHeller = GonenHeller::Compute, r _;
             /// The rule that makes times equal when they differ by rounding
             /// error; `survival::aeqSurv`'s by default.
             timefix / get_timefix: TimeFix = TimeFix::default(), r _;
@@ -284,7 +298,7 @@ impl Default for RoystonOptions {
             cause: None,
             ties: RankTies::MeanScore,
             adjust: None,
-            gonen_heller: true,
+            gonen_heller: GonenHeller::Compute,
         }
     }
 }
@@ -329,7 +343,7 @@ impl Default for FitOptions {
         Self {
             ties: RankTies::MeanScore,
             adjust: Overfitting::None,
-            gonen_heller: true,
+            gonen_heller: GonenHeller::Compute,
         }
     }
 }

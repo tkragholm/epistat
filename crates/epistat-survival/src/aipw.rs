@@ -169,6 +169,7 @@ use epistat_simd::math;
 use epistat_stats::weighted::ProbabilityBounds;
 use rayon::prelude::*;
 
+use crate::absrisk::EventFree;
 use crate::check::{check_ascending, refuse_non_finite, refuse_non_finite_matrix};
 use crate::covariance;
 use crate::cox::{
@@ -251,7 +252,7 @@ impl Default for AipwSurvOptions {
             ties: CoxTies::Efron,
             timefix: TimeFix::default(),
             level: Level::default(),
-            product_limit: false,
+            product_limit: EventFree::Exponential,
             grid: None,
             propensity_rule: PropensityRule::None,
             nuisance: Nuisance::Known,
@@ -729,7 +730,7 @@ impl Model {
                     }
                     None => vec![0; n],
                 };
-                km_tables(&stop, &status, &group, &jump, opts.product_limit)
+                km_tables(&stop, &status, &group, &jump, opts.product_limit == EventFree::ProductLimit)
             }
             AipwCensoring::Cox { x } => {
                 check_design("censoring x", x, n)?;
@@ -770,7 +771,7 @@ impl Model {
             p1: fitted.clone(),
             trimmed,
             dfbeta,
-            product_limit: opts.product_limit,
+            product_limit: opts.product_limit == EventFree::ProductLimit,
             cox: cox_parts,
         });
         Ok(Self {

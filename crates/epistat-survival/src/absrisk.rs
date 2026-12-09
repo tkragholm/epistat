@@ -464,7 +464,7 @@ impl CscFit {
             &times,
             cause,
             &RiskOptions {
-                product_limit: *spec.get_product_limit() == EventFree::ProductLimit,
+                product_limit: *spec.get_product_limit(),
                 se: *spec.get_se(),
                 influence: *spec.get_influence(),
                 limits: *spec.get_limits(),
@@ -627,7 +627,7 @@ pub struct NewRows<'a> {
 impl Default for RiskOptions {
     fn default() -> Self {
         Self {
-            product_limit: true,
+            product_limit: EventFree::ProductLimit,
             se: StandardErrors::None,
             influence: InfluenceForm::Exact,
             limits: RiskLimits::LogLog,
@@ -1060,7 +1060,7 @@ impl CauseSpecificCox<'_> {
             survival_models,
             row_stratum,
             theta,
-            product_limit: opts.product_limit,
+            product_limit: opts.product_limit == EventFree::ProductLimit,
             form: opts.influence,
         })
     }

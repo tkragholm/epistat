@@ -23,7 +23,7 @@ pub struct RiskOptions {
     /// Whether the event-free survival is the product limit of one minus the
     /// hazard, as `product.limit` of `predict.CauseSpecificCox`, whose default
     /// this is, or the exponential of minus the cumulative hazard.
-    pub product_limit: bool,
+    pub product_limit: EventFree,
     /// Whether to give standard errors, `se`, from the influence functions of
     /// the models, see the module documentation.
     pub se: StandardErrors,

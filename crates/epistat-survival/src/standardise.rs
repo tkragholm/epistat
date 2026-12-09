@@ -120,7 +120,7 @@ use epistat_core::{
 use epistat_linalg::MatRef;
 use epistat_stats::dist::normal;
 
-use crate::absrisk::{CscOptions, SurvType, overall_data};
+use crate::absrisk::{CscOptions, EventFree, SurvType, overall_data};
 use crate::bind::{self, Kept};
 use crate::check::{check_lengths, refuse_non_finite};
 use crate::covariance;
@@ -178,7 +178,7 @@ impl Default for StandardiseOptions {
         Self {
             se: StandardErrors::None,
             level: Level::default(),
-            product_limit: true,
+            product_limit: EventFree::ProductLimit,
             influence: InfluenceForm::Exact,
         }
     }
@@ -720,7 +720,7 @@ fn run(
             base: &base,
             cause_model: k,
             survival,
-            product_limit: opts.product_limit,
+            product_limit: opts.product_limit == EventFree::ProductLimit,
             form: opts.influence,
             rows: &rows,
             stratum: &stratum,
