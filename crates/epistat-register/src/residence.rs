@@ -187,8 +187,8 @@ impl Spells {
     /// `[window_start[p], window_end[p])`, as a half-open [`SpanSet`].
     ///
     /// An unknown start is the start of the window, a spell that has not ended
-    /// runs to the end of the window, and a closed last day `d` becomes the
-    /// half-open end `d + 1`. A person with no spell is resident in the whole
+    /// runs to the end of the window, and a closed last day $d$ becomes the
+    /// half-open end $d + 1$. A person with no spell is resident in the whole
     /// window, as [`resident_on`] reads them, so their set is the window and
     /// not empty.
     ///

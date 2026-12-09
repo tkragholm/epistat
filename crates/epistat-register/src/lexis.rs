@@ -1,7 +1,7 @@
 //! Cutting follow-up at calendar dates, birthdays and other instants, on
 //! integer days.
 //!
-//! A follow-up interval `[start, end)` of days is cut into pieces that each
+//! A follow-up interval $[\text{start}, \text{end})$ of days is cut into pieces that each
 //! lie within one calendar year, one age year, one period, or one stretch
 //! since entry, so that person-time can be tabulated or a rate model fitted
 //! on the pieces. This is Lexis expansion, as `Epi::splitLexis` and
@@ -13,8 +13,8 @@
 //!   day on which a person reaches an age under [`AgeRule`], so 29 February
 //!   births are handled by the named convention, and a person born on
 //!   1 January 2000 is 18 on 1 January 2018, 6 574 days later, not on the day
-//!   `18 * 365.25` falls on. In R the age scale is fractional years that
-//!   advance at unit speed, and a birthday is `birth + 18` years.
+//!   $18 \times 365.25$ falls on. In R the age scale is fractional years that
+//!   advance at unit speed, and a birthday is $\text{birth} + 18$ years.
 //!
 //! `epistat-survival` has a Lexis splitter on `f64` scales that advance at
 //! unit speed (`split_lexis`), which suits scales that are not dates. The two are used side by side: this module produces
@@ -24,17 +24,19 @@
 //! # Algorithm
 //!
 //! For each row, the instants of every [`Cuts`] source that fall strictly
-//! inside `(start, end)` are gathered, sorted and made distinct, and the
-//! interval is cut at each. A piece is `[a, b)`, so an instant belongs to the
-//! piece that starts at it. The calendar-year cuts are the 1 January of each
-//! year after the year of `start` up to the year of `end - 1`. An age cut
-//! for age `a` is `birthday_on_age(birth, a, rule)`. The work is
-//! `O(pieces)` plus the sort of the instants of one row.
+//! inside $(\text{start}, \text{end})$ are gathered, sorted and made distinct,
+//! and the interval is cut at each. A piece is $[a, b)$, so an instant belongs
+//! to the piece that starts at it. The calendar-year cuts are the 1 January of
+//! each year after the year of $\text{start}$ up to the year of
+//! $\text{end} - 1$. An age cut for age $a$ is
+//! `birthday_on_age(birth, a, rule)`. The work is $O(\text{pieces})$ plus the
+//! sort of the instants of one row.
 //!
 //! # Edge cases
 //!
-//! - An empty interval (`start == end`) gives no piece. An interval with
-//!   `end < start` is refused, as is a missing cut column of the wrong length.
+//! - An empty interval ($\text{start} = \text{end}$) gives no piece. An
+//!   interval with $\text{end} \lt \text{start}$ is refused, as is a missing
+//!   cut column of the wrong length.
 //! - A cut equal to `start` or to `end` gives no extra piece.
 //! - An age whose birthday is not a [`Day`] is refused.
 //! - Pieces of one row are in time order and the rows are in input order.
@@ -81,7 +83,8 @@ pub enum Cuts<'a> {
     },
     /// The same days for every row.
     CalendarPeriods(&'a [Day]),
-    /// `entry + offset` for each offset, with one entry day per row.
+    /// $\text{entry} + \text{offset}$ for each offset, with one entry day per
+    /// row.
     TimeSinceEntry {
         /// Entry day of each row, with no null.
         entry: &'a DateCol<'a>,
@@ -267,8 +270,8 @@ pub fn split_at_into(
 ///   the first day of the piece, under the rule of the cut.
 /// - [`Raw::CalendarPeriods`]: the latest cut day on or before the first day
 ///   of the piece.
-/// - [`Raw::TimeSinceEntry`]: the largest offset with `entry + offset` on or
-///   before the first day of the piece.
+/// - [`Raw::TimeSinceEntry`]: the largest offset with
+///   $\text{entry} + \text{offset}$ on or before the first day of the piece.
 /// - [`Raw::PerRow`]: the latest of the row's cut days on or before the first
 ///   day of the piece.
 ///

@@ -615,7 +615,7 @@ pub enum Cut {
     },
     /// The same days for every row.
     Periods(Vec<Day>),
-    /// `entry + offset` days for each offset.
+    /// $\text{entry} + \text{offset}$ days for each offset.
     SinceEntry {
         /// The column of the entry date.
         entry: String,
