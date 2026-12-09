@@ -27,8 +27,6 @@ pub struct StratumWeightOptions {
     /// How near-equal times are treated. The default is `survival`'s rule,
     /// see [`TimeFix`].
     pub timefix: TimeFix,
-    #[doc(hidden)]
-    pub _extensible: epistat_core::Extensible,
 }
 
 impl StratumWeightOptions {
@@ -40,7 +38,6 @@ impl StratumWeightOptions {
         Self {
             places,
             timefix: TimeFix::default(),
-            _extensible: epistat_core::Extensible::NEW,
         }
     }
 }

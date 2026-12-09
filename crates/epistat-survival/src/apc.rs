@@ -91,7 +91,7 @@
 //! 3. Holford TR. The estimation of age, period and cohort effects for vital
 //!    rates. Biometrics. 1983;39(2):311-24.
 
-use epistat_core::{Estimate, Extensible, Interval, Level, check};
+use epistat_core::{Estimate, Interval, Level, check};
 use epistat_linalg::Mat;
 use epistat_linalg::basis::{Basis, NaturalSpline};
 use epistat_linalg::design::independent_columns;
@@ -155,8 +155,6 @@ pub struct ApcOptions {
     pub parametrisation: Parametrisation,
     /// The controls of the Poisson fits.
     pub fit: RateOptions,
-    #[doc(hidden)]
-    pub _extensible: Extensible,
 }
 
 impl Default for ApcOptions {
@@ -170,7 +168,6 @@ impl Default for ApcOptions {
             drift_weights: DriftWeights::PersonTime,
             parametrisation: Parametrisation::Acp,
             fit: RateOptions::default(),
-            _extensible: Extensible::NEW,
         }
     }
 }

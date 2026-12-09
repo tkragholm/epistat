@@ -287,8 +287,6 @@ pub struct LogNormalOptions {
     /// when it is estimated; `None` leaves the interval out and saves its
     /// fits. A 95% level by default.
     pub level: Option<Level>,
-    #[doc(hidden)]
-    pub _extensible: epistat_core::Extensible,
 }
 
 impl Default for LogNormalOptions {
@@ -304,7 +302,6 @@ impl Default for LogNormalOptions {
             max_iterations: 50,
             variance_tolerance: 1e-6,
             level: Some(Level::default()),
-            _extensible: epistat_core::Extensible::NEW,
         }
     }
 }

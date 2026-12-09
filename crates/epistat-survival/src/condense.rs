@@ -56,8 +56,6 @@ pub struct CondenseOptions {
     /// Merge a row that ended in an event into the next row, as R does. When
     /// `false`, only rows without an event are merged into their successor.
     pub merge_over_events: bool,
-    #[doc(hidden)]
-    pub _extensible: epistat_core::Extensible,
 }
 
 impl Default for CondenseOptions {
@@ -65,7 +63,6 @@ impl Default for CondenseOptions {
     fn default() -> Self {
         Self {
             merge_over_events: true,
-            _extensible: epistat_core::Extensible::NEW,
         }
     }
 }

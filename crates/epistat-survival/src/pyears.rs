@@ -120,8 +120,6 @@ pub struct PyearsOptions {
     /// `pyears` has no tie rule; [`TimeFix::default`] gives `survival`'s
     /// `aeqSurv` rule for callers who want near-ties merged.
     pub timefix: TimeFix,
-    #[doc(hidden)]
-    pub _extensible: epistat_core::Extensible,
 }
 
 impl Default for PyearsOptions {
@@ -130,7 +128,6 @@ impl Default for PyearsOptions {
             scale: 1.0,
             cause: None,
             timefix: TimeFix::Exact,
-            _extensible: epistat_core::Extensible::NEW,
         }
     }
 }

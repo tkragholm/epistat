@@ -129,8 +129,6 @@ pub struct TimelineOptions {
     /// Carry the last value of a covariate forward over missing values.
     /// `fromtimeline`'s default is `true`.
     pub lvcf: bool,
-    #[doc(hidden)]
-    pub _extensible: epistat_core::Extensible,
 }
 
 impl TimelineOptions {
@@ -144,7 +142,6 @@ impl TimelineOptions {
             status,
             repeated: Repeated::Collapse,
             lvcf: true,
-            _extensible: epistat_core::Extensible::NEW,
         }
     }
 }

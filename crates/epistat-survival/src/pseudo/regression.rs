@@ -137,8 +137,6 @@ pub struct PseudoRegressionOptions {
     /// The coefficients the iteration starts from, one per column of the
     /// design, in place of the start from the mean. `None` by default.
     pub start: Option<Vec<f64>>,
-    #[doc(hidden)]
-    pub _extensible: epistat_core::Extensible,
 }
 
 impl PseudoRegressionOptions {
@@ -152,7 +150,6 @@ impl PseudoRegressionOptions {
             tolerance: 1e-8,
             max_iterations: 25,
             start: None,
-            _extensible: epistat_core::Extensible::NEW,
         }
     }
 }

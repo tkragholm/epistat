@@ -285,8 +285,6 @@ pub struct AipwSurvOptions {
     /// censoring models, for [`Estimator::Iptw`] only. The default takes them
     /// as known.
     pub nuisance: Nuisance,
-    #[doc(hidden)]
-    pub _extensible: epistat_core::Extensible,
 }
 
 impl Default for AipwSurvOptions {
@@ -300,7 +298,6 @@ impl Default for AipwSurvOptions {
             grid: None,
             truncation: None,
             nuisance: Nuisance::Known,
-            _extensible: epistat_core::Extensible::NEW,
         }
     }
 }
@@ -546,7 +543,6 @@ fn cox_model(
             centring: Centring::Given(zero.clone()),
             hazard: Some(CoxHazardType::Breslow),
             variance: CoxVariance::Model,
-            _extensible: epistat_core::Extensible::NEW,
         },
     )?;
     let steps = base.strata.first().map_or(

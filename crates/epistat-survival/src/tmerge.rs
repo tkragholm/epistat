@@ -153,8 +153,6 @@ pub struct TmergeOptions {
     /// The value of a `tdc` or `cumtdc` before its first observation when the
     /// operation has no `init`. `None` is missing.
     pub tdcstart: Option<f64>,
-    #[doc(hidden)]
-    pub _extensible: epistat_core::Extensible,
 }
 
 impl Default for TmergeOptions {
@@ -164,7 +162,6 @@ impl Default for TmergeOptions {
             delay: 0.0,
             na_rm: true,
             tdcstart: None,
-            _extensible: epistat_core::Extensible::NEW,
         }
     }
 }

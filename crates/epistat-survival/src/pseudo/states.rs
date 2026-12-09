@@ -102,8 +102,6 @@ pub struct StateOptions {
     /// [`PseudoOptions::max_influence_values`](super::PseudoOptions). `None`
     /// sets no bound.
     pub max_influence_values: Option<usize>,
-    #[doc(hidden)]
-    pub _extensible: epistat_core::Extensible,
 }
 
 impl StateOptions {
@@ -117,7 +115,6 @@ impl StateOptions {
             initial: None,
             timefix: TimeFix::default(),
             max_influence_values: None,
-            _extensible: epistat_core::Extensible::NEW,
         }
     }
 }
@@ -395,7 +392,6 @@ fn one_stratum(data: &SurvData<'_>, at: &[f64], opts: &StateOptions) -> Result<S
         timefix: TimeFix::Exact,
         rate_tolerance: None,
         initial: opts.initial.clone(),
-        _extensible: epistat_core::Extensible::NEW,
     };
     if opts.target == StateTarget::CumulativeHazard {
         return hazards(data, &grid, at, beyond);
@@ -419,7 +415,6 @@ fn one_stratum(data: &SurvData<'_>, at: &[f64], opts: &StateOptions) -> Result<S
             origin: opts.origin,
             horizons: Vec::new(),
             influence_times: Vec::new(),
-            _extensible: epistat_core::Extensible::NEW,
         },
     )?
     .clusters;
@@ -466,7 +461,6 @@ fn one_stratum(data: &SurvData<'_>, at: &[f64], opts: &StateOptions) -> Result<S
                     origin: opts.origin,
                     horizons: Vec::new(),
                     influence_times: chunk.to_vec(),
-                    _extensible: epistat_core::Extensible::NEW,
                 },
             )?;
             Ok(vec![influence])
