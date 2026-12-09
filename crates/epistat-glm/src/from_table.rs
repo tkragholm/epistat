@@ -1,9 +1,7 @@
 //! [`Glm::fit`] on a table, and the prediction of its fit for new rows.
 
 use epistat_core::role::Role;
-use epistat_core::{
-    CaseWeights, Col, Estimator, FitError, Predict, Prediction, Table, Tidy, VarianceKind,
-};
+use epistat_core::{Col, Estimator, FitError, Predict, Prediction, Table, Tidy, VarianceKind};
 use epistat_stats::dist::{normal, t};
 
 use crate::bind::{self, Bound, Roles};
@@ -77,28 +75,8 @@ impl Glm {
     ) -> Result<GlmFit, FitError<GlmFit, Error>> {
         let bound = bind::bind(&self.roles(), data, counts)?;
         let names = bound.names();
-        let mut builder = GlmData::builder(bound.design.x(), bound.outcome.values()).names(&names);
-        if let Some(weights) = bound.weights() {
-            builder = builder.case_weights(
-                CaseWeights::of_kind(weights, bound.weight_kind).map_err(Error::from)?,
-            );
-        }
-        if let Some(offset) = &bound.offset {
-            builder = builder.offset(offset.values());
-        }
-        if let Some(start) = self.get_start() {
-            builder = builder.start(start);
-        }
-        let view = builder.build()?;
-        let finish = |fit: GlmFit| self.finish(fit, &view, &bound);
-        match self.fit_data(&view) {
-            Ok(fit) => Ok(finish(fit)?),
-            Err(FitError::Refused(refused)) => {
-                let (fit, refusal) = refused.into_parts();
-                Err(FitError::refused(finish(fit)?, refusal))
-            }
-            Err(FitError::Failed(error)) => Err(FitError::Failed(error)),
-        }
+        let view = bind::view(&bound, &names, self.get_start().map(Vec::as_slice))?;
+        bind::finish(self.fit_data(&view), |fit| self.finish(fit, &view, &bound))
     }
 
     /// The fit with the design's coding and, under a cluster role or

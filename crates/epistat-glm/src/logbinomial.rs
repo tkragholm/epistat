@@ -53,7 +53,7 @@
 //! number of rows with a fitted probability within `1e-6` of 1 is reported
 //! as the active constraints, and the covariance is undefined, since the
 //! asymptotic normal covariance does not hold with active constraints. A
-//! modified Poisson fit ([`risk_regression`](crate::risk_regression)) or a
+//! modified Poisson fit ([`RiskRegression`](crate::RiskRegression)) or a
 //! bootstrap gives a variance there.
 //!
 //! # References

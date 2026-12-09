@@ -82,7 +82,7 @@
 //!
 //! # Modified Poisson regression
 //!
-//! [`risk_regression`] fits the Poisson family with a log link to a 0/1
+//! [`RiskRegression`] fits the Poisson family with a log link to a 0/1
 //! outcome \[3\]. The coefficients are log risk ratios when the log-linear mean
 //! `P(y = 1 | x) = exp(x'β)` holds. The Poisson variance is wrong for a
 //! binary outcome, so the standard errors are those of the sandwich. The
@@ -111,12 +111,16 @@
 //! 4. Wacholder S. Binomial regression in GLIM: estimating risk ratios and
 //!    risk differences. Am J Epidemiol. 1986;123(1):174-84.
 
-use epistat_core::{Covariance, Matrix};
+use epistat_core::{
+    CodeOrder, Coefficients, Covariance, EffectScale, Estimator, FitError, FitPolicy, Fitted,
+    Glance, Level, Matrix, Table, Tidy, VarianceKind, Weights,
+};
 use epistat_inference::sandwich::{SandwichAdjustment, meat, sandwich_with_inverse};
 use epistat_inference::{ClusterRule, Clusters, Influence, InfluenceScale, Keys};
-use epistat_linalg::design::select_columns;
+use epistat_linalg::design::{Intercept, Terms, select_columns};
 use epistat_linalg::{Mat, MatMut, MatRef};
 
+use crate::bind::{self, Roles, Settle};
 use crate::columns::{column_slices, contiguous_copy, rows};
 use crate::diagnostics::leverages_of;
 use crate::fit::covariance;
@@ -586,6 +590,8 @@ impl CheckedFit<'_> {
 /// The scale on which a risk is compared.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum RiskScale {
     /// Risk ratios: the Poisson family with a log link.
     Ratio,
@@ -593,76 +599,279 @@ pub enum RiskScale {
     Difference,
 }
 
-/// A risk regression and its sandwich covariance.
-#[non_exhaustive]
-#[derive(Clone, Debug)]
-pub struct RiskFit {
-    /// The fit. Its own covariance is the model-based one, which is not valid
-    /// for a binary outcome under the Poisson family.
-    pub fit: GlmFit,
-    /// The sandwich covariance, `p x p`.
-    pub robust_covariance: Covariance,
-    /// The number of rows with a fitted value above 1.
-    pub n_fitted_above_one: usize,
-    /// The largest fitted value.
-    pub max_fitted: f64,
+epistat_core::spec! {
+    /// Risk ratios or risk differences of a binary outcome by modified
+    /// Poisson regression and its sandwich covariance, as the
+    /// [module](self#modified-poisson-regression) describes.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct RiskRegression {
+        required {
+            /// Ratios or differences.
+            scale / get_scale: RiskScale, r _;
+        }
+        optional {
+            /// The covariates, built into the design with the intercept.
+            terms / get_terms: Terms = Terms::new(), r "formula";
+            /// The small-sample form of the sandwich.
+            sandwich / get_sandwich: SandwichType = SandwichType::ClusterCount, r "type";
+            /// What the fit accepts of a result it flags: non-convergence is
+            /// refused unless accepted here.
+            policy / get_policy: FitPolicy = FitPolicy::strict(), r _;
+            /// The level of every interval the fit reports.
+            level / get_level: Level = Level::P95, r "level";
+            /// The order in which the cluster role numbers its labels.
+            cluster_order / get_cluster_order: CodeOrder = CodeOrder::Natural, r _;
+        }
+        maybe {
+            /// The column of the outcome, a bool or 0 and 1.
+            outcome / get_outcome: String, r "formula";
+            /// The column of the case weights and what they mean.
+            weights / get_weights: Weights, r "weights";
+            /// The column added to the linear predictor.
+            offset / get_offset: String, r "offset";
+            /// The column of the clusters, within which the scores are summed.
+            cluster / get_cluster: String, r "cluster";
+        }
+    }
 }
 
-/// Risk ratios or risk differences of a binary outcome in `[0, 1]`, the
-/// response of `data`, with the sandwich covariance of `kind`.
-///
-/// The prior weights and offset of `data` enter the fit; its starting
-/// coefficients are not used. `clusters` sums the scores within a cluster, for
-/// rows that are siblings or repeated measures. See the module for the model
-/// and its assumptions.
-///
-/// # Errors
-///
-/// [`Error::Response`] for a response outside `[0, 1]`, and the errors of
-/// [`Glm::fit`] and [`GlmFit::sandwich`](crate::GlmFit::sandwich).
-pub fn risk_regression(
+/// A risk regression and its sandwich covariance.
+#[derive(Clone, Debug)]
+pub struct RiskFit {
+    fit: GlmFit,
+    robust_covariance: Covariance,
+    n_fitted_above_one: usize,
+    max_fitted: f64,
     scale: RiskScale,
-    data: &GlmData<'_>,
-    clusters: Option<&Clusters>,
-    kind: SandwichType,
-) -> Result<RiskFit, Error> {
-    let (x, y) = (data.x(), data.y());
-    if let Some((row, &value)) = y
-        .iter()
-        .enumerate()
-        .find(|&(_, &v)| !(0.0..=1.0).contains(&v))
-    {
-        return Err(Error::Response { row, value });
+    level: Level,
+}
+
+impl RiskFit {
+    /// The fit of the model. Its own covariance is the model-based one,
+    /// which is not valid for a binary outcome under the Poisson family.
+    #[must_use]
+    pub const fn glm(&self) -> &GlmFit {
+        &self.fit
     }
-    let data = data.with_start(None)?;
-    let (model, fit) = match scale {
-        RiskScale::Ratio => {
-            let model = Glm::new(Family::Poisson, Link::Log);
-            let fit = model.fit_inner(&data)?;
-            (model, fit)
+
+    /// The sandwich covariance, $p \times p$.
+    #[must_use]
+    pub const fn robust_covariance(&self) -> &Covariance {
+        &self.robust_covariance
+    }
+
+    /// The number of rows with a fitted value above 1, where the log-linear
+    /// model of a risk does not hold.
+    #[must_use]
+    pub const fn n_fitted_above_one(&self) -> usize {
+        self.n_fitted_above_one
+    }
+
+    /// The largest fitted value.
+    #[must_use]
+    pub const fn max_fitted(&self) -> f64 {
+        self.max_fitted
+    }
+
+    /// Ratios or differences.
+    #[must_use]
+    pub const fn scale(&self) -> RiskScale {
+        self.scale
+    }
+}
+
+impl RiskRegression {
+    /// The roles of the specification.
+    fn roles(&self) -> Roles<'_> {
+        Roles {
+            outcome: self.get_outcome().map(String::as_str),
+            weights: self.get_weights(),
+            offset: self.get_offset().map(String::as_str),
+            cluster: self.get_cluster().map(String::as_str),
+            cluster_order: *self.get_cluster_order(),
+            terms: self.get_terms(),
+            intercept: Intercept::Included,
         }
-        RiskScale::Difference => {
-            let model = Glm::new(Family::Binomial, Link::Identity);
-            match model.fit_inner(&data) {
-                Ok(fit) => (model, fit),
-                Err(Error::NoValidStart | Error::StepHalving) => {
-                    let ols = Glm::new(Family::Gaussian, Link::Identity).fit_inner(&data)?;
-                    let start: Vec<f64> =
-                        ols.coefficients.iter().map(|c| c.unwrap_or(0.0)).collect();
-                    let fit = model.fit_inner(&data.with_start(Some(&start))?)?;
-                    (model, fit)
-                }
-                Err(error) => return Err(error),
+    }
+
+    /// Fits the model to `data`, the outcome, weights, offset and clusters
+    /// read from the columns the specification names and the design built
+    /// from its terms with an intercept.
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Refused`] with the fit when it did not converge and the
+    /// policy does not accept it; [`FitError::Failed`] with the errors of
+    /// reading the roles and building the design, as in
+    /// [`Glm::fit`], and of [`fit_data`](Self::fit_data).
+    pub fn fit(&self, data: &Table<'_>) -> Result<RiskFit, FitError<RiskFit, Error>> {
+        self.fit_counted(data, None)
+    }
+
+    fn fit_counted(
+        &self,
+        data: &Table<'_>,
+        counts: Option<&[u32]>,
+    ) -> Result<RiskFit, FitError<RiskFit, Error>> {
+        let bound = bind::bind(&self.roles(), data, counts)?;
+        let names = bound.names();
+        let view = bind::view(&bound, &names, None)?;
+        bind::finish(self.fit_data(&view, bound.clusters.as_ref()), |mut fit| {
+            fit.fit.coding = Some(bound.design.coding().clone());
+            Ok(fit)
+        })
+    }
+
+    /// Fits the model to the binary outcome of `data`, in $[0, 1]$, the
+    /// engine of [`fit`](Self::fit), with the scores summed within
+    /// `clusters` when given. The prior weights and offset of `data` enter
+    /// the fit; its starting coefficients are not used.
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Refused`] with the fit when it did not converge and the
+    /// policy does not accept it; [`FitError::Failed`] with
+    /// [`Error::Response`] for a response outside $[0, 1]$, and the errors of
+    /// [`Glm::fit_data`] and of the sandwich.
+    pub fn fit_data(
+        &self,
+        data: &GlmData<'_>,
+        clusters: Option<&Clusters>,
+    ) -> Result<RiskFit, FitError<RiskFit, Error>> {
+        let (x, y) = (data.x(), data.y());
+        if let Some((row, &value)) = y
+            .iter()
+            .enumerate()
+            .find(|&(_, &v)| !(0.0..=1.0).contains(&v))
+        {
+            return Err(Error::Response { row, value }.into());
+        }
+        let data = data.with_start(None)?;
+        let (model, fit) = match self.scale {
+            RiskScale::Ratio => {
+                let model = Glm::new(Family::Poisson, Link::Log);
+                let fit = model.fit_inner(&data)?;
+                (model, fit)
             }
+            RiskScale::Difference => {
+                let model = Glm::new(Family::Binomial, Link::Identity);
+                match model.fit_inner(&data) {
+                    Ok(fit) => (model, fit),
+                    Err(Error::NoValidStart | Error::StepHalving) => {
+                        let ols = Glm::new(Family::Gaussian, Link::Identity).fit_inner(&data)?;
+                        let start: Vec<f64> =
+                            ols.coefficients.iter().map(|c| c.unwrap_or(0.0)).collect();
+                        let fit = model.fit_inner(&data.with_start(Some(&start))?)?;
+                        (model, fit)
+                    }
+                    Err(error) => return Err(error.into()),
+                }
+            }
+        };
+        let robust_covariance =
+            sandwich_of(*model.get_link(), &fit, x, y, clusters, self.sandwich)?;
+        let n_fitted_above_one = fit.fitted.iter().filter(|&&m| m > 1.0).count();
+        let max_fitted = fit.fitted.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+        RiskFit {
+            fit,
+            robust_covariance,
+            n_fitted_above_one,
+            max_fitted,
+            scale: self.scale,
+            level: self.level,
         }
-    };
-    let robust_covariance = sandwich_of(*model.get_link(), &fit, x, y, clusters, kind)?;
-    let n_fitted_above_one = fit.fitted.iter().filter(|&&m| m > 1.0).count();
-    let max_fitted = fit.fitted.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-    Ok(RiskFit {
-        fit,
-        robust_covariance,
-        n_fitted_above_one,
-        max_fitted,
-    })
+        .settle(self.policy)
+    }
+}
+
+impl Settle for RiskFit {
+    fn diagnostics_mut(&mut self) -> &mut epistat_core::Diagnostics {
+        &mut self.fit.diagnostics
+    }
+}
+
+impl Estimator for RiskRegression {
+    type Fit = RiskFit;
+    type Error = Error;
+
+    fn fit(&self, data: &Table<'_>) -> Result<RiskFit, FitError<RiskFit, Error>> {
+        Self::fit(self, data)
+    }
+
+    fn fit_resampled(
+        &self,
+        data: &Table<'_>,
+        counts: &[u32],
+    ) -> Result<RiskFit, FitError<RiskFit, Error>> {
+        self.fit_counted(data, Some(counts))
+    }
+}
+
+/// Log risk ratios or risk differences, with the sandwich covariance by
+/// default and the model-based one of the fit on request.
+impl Tidy for RiskFit {
+    fn coefficients(&self, level: Level, variance: VarianceKind) -> Result<Coefficients, Error> {
+        let effect = match self.scale {
+            RiskScale::Ratio => EffectScale::LogRiskRatio,
+            RiskScale::Difference => EffectScale::Identity,
+        };
+        let covariance = match variance {
+            VarianceKind::Robust => self.robust_covariance.clone(),
+            VarianceKind::ModelBased => self.fit.covariance.clone(),
+            _ => {
+                return Err(Error::Unsupported {
+                    what: "a replicate covariance, which a risk regression does not have",
+                });
+            }
+        };
+        let table = epistat_stats::coefficients(
+            self.fit.names(),
+            &self.fit.coefficients,
+            covariance,
+            level,
+            variance,
+            effect,
+            None,
+        )
+        .map_err(Error::Table)?;
+        match &self.fit.coding {
+            Some(coding) => Ok(table.with_groups(coding.groups())?),
+            None => Ok(table),
+        }
+    }
+
+    /// The sandwich, which a binary outcome under the Poisson family needs.
+    fn default_variance(&self) -> VarianceKind {
+        VarianceKind::Robust
+    }
+
+    fn level(&self) -> Level {
+        self.level
+    }
+}
+
+impl Fitted for RiskFit {
+    type Error = Error;
+
+    fn diagnostics(&self) -> &epistat_core::Diagnostics {
+        &self.fit.diagnostics
+    }
+
+    fn glance(&self) -> Glance {
+        Fitted::glance(&self.fit)
+    }
+
+    fn to_table(&self) -> Table<'static> {
+        crate::fitted::tidy_table(self)
+    }
+}
+
+impl core::fmt::Display for RiskFit {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        let title = match self.scale {
+            RiskScale::Ratio => "Risk ratios by modified Poisson regression",
+            RiskScale::Difference => "Risk differences by binomial regression",
+        };
+        crate::fitted::display(self, title, f)
+    }
 }

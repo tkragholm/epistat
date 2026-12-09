@@ -2,11 +2,15 @@
 //! terms: what every model's `fit` does before its engine runs.
 
 use epistat_core::role::{Role, WeightColumn, Weights};
-use epistat_core::{CodeOrder, Col, Column, InputError, Table, WeightKind};
+use epistat_core::{
+    CaseWeights, CodeOrder, Col, Column, Diagnostics, FitError, FitPolicy, Fitted, InputError,
+    Table, WeightKind,
+};
 use epistat_inference::Clusters;
 use epistat_linalg::design::{Design, Intercept, Terms};
 
-use crate::Error;
+use crate::error::ORIGIN;
+use crate::{Error, GlmData};
 
 /// The roles a model reads, by the names its specification gives.
 pub(crate) struct Roles<'s> {
@@ -116,3 +120,71 @@ pub(crate) fn bind<'t>(
         clusters,
     })
 }
+
+/// The view of a bound table for the engine of a model built on [`Glm`]:
+/// the design with its names, the outcome, and the weights, offset and
+/// starting coefficients where there are any.
+///
+/// [`Glm`]: crate::Glm
+pub(crate) fn view<'b>(
+    bound: &'b Bound<'_>,
+    names: &'b [&'b str],
+    start: Option<&'b [f64]>,
+) -> Result<GlmData<'b>, Error> {
+    let mut builder = GlmData::builder(bound.design.x(), bound.outcome.values()).names(names);
+    if let Some(weights) = bound.weights() {
+        builder = builder.case_weights(CaseWeights::of_kind(weights, bound.weight_kind)?);
+    }
+    if let Some(offset) = &bound.offset {
+        builder = builder.offset(offset.values());
+    }
+    if let Some(start) = start {
+        builder = builder.start(start);
+    }
+    builder.build()
+}
+
+/// `result` with `finish` applied to its fit, accepted or refused; a
+/// failure of `finish` is the call's failure.
+pub(crate) fn finish<F>(
+    result: Result<F, FitError<F, Error>>,
+    finish: impl FnOnce(F) -> Result<F, Error>,
+) -> Result<F, FitError<F, Error>> {
+    match result {
+        Ok(fit) => Ok(finish(fit)?),
+        Err(FitError::Refused(refused)) => {
+            let (fit, refusal) = refused.into_parts();
+            Err(FitError::refused(finish(fit)?, refusal))
+        }
+        Err(FitError::Failed(error)) => Err(FitError::Failed(error)),
+    }
+}
+
+/// A fit whose diagnostics the engine of its model completes.
+pub(crate) trait Settle: Fitted + Sized {
+    /// The diagnostics, to be completed.
+    fn diagnostics_mut(&mut self) -> &mut Diagnostics;
+
+    /// The fit with `policy`'s acceptances recorded, refused when a concern
+    /// its diagnostics hold is not accepted.
+    fn settle(mut self, policy: FitPolicy) -> Result<Self, FitError<Self, Error>> {
+        let diagnostics = core::mem::take(self.diagnostics_mut());
+        *self.diagnostics_mut() = diagnostics.with_accepted(policy.into());
+        FitError::check(self, ORIGIN)
+    }
+}
+
+/// Implements [`Settle`] for fits that keep their diagnostics in a field
+/// named `diagnostics`.
+macro_rules! settle {
+    ($($fit:ty),* $(,)?) => {
+        $(
+            impl crate::bind::Settle for $fit {
+                fn diagnostics_mut(&mut self) -> &mut epistat_core::Diagnostics {
+                    &mut self.diagnostics
+                }
+            }
+        )*
+    };
+}
+pub(crate) use settle;

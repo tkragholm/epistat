@@ -231,7 +231,7 @@ pub use ordinal::{BrantTest, Ordinal, OrdinalFit, OrdinalLink, brant};
 pub use overdispersion::{Alternative, DispersionTest, Trafo, dispersion_test};
 pub use prediction::Predictions;
 pub use quantreg::{Bandwidth, QrVariance, QuantReg, QuantRegFit};
-pub use robust::{CheckedFit, RiskFit, RiskScale, SandwichType, risk_regression};
+pub use robust::{CheckedFit, RiskFit, RiskRegression, RiskScale, SandwichType};
 pub use within::{Centre, Within, WithinFit};
 pub use zeroinfl::{CountDist, Hurdle, ZeroCountFit, ZeroCountPrediction, ZeroInfl, ZeroModel};
 
@@ -262,8 +262,8 @@ pub mod prelude {
         Absorb, Association, BrantTest, Correlation, ElasticNet, ElasticNetFit, Family, Feols,
         FeolsFit, FixedEffects, Gee, GeeFit, Glm, GlmFit, Link, Mat, MatRef, Multinom, MultinomFit,
         NegBin, NegBinFit, Ordinal, OrdinalFit, OrdinalLink, PenaltyFactors, ResponseScaling,
-        RiskFit, RiskScale, SandwichType, ThetaRule, Vcov, between_within, brant, expit,
-        risk_regression,
+        RiskFit, RiskRegression, RiskScale, SandwichType, ThetaRule, Vcov, between_within, brant,
+        expit,
     };
     pub use epistat_core::{
         CaseWeights, Coefficients, Covariance, Estimator, FitError, FitPolicy, Fitted, Level,
