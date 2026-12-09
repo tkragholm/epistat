@@ -2,12 +2,12 @@
 //!
 //! In a matched study without hidden bias, the units in a matched set have the
 //! same chance of being the treated one. If an unmeasured covariate changes
-//! the odds of treatment of two units in a set by at most a factor `gamma >= 1`,
-//! each unit's chance of being the treated one lies in bounds that depend
-//! on `gamma` \[1\]. A test statistic then has a range of null distributions,
-//! and the largest p-value over the range is the p-value bound. `gamma = 1`
-//! is no hidden bias. The functions here report the bounds for a given
-//! `gamma`; the study's sensitivity is the `gamma` at which the upper bound
+//! the odds of treatment of two units in a set by at most a factor
+//! $\Gamma \ge 1$ (`gamma`), each unit's chance of being the treated one lies
+//! in bounds that depend on $\Gamma$ \[1\]. A test statistic then has a range
+//! of null distributions, and the largest p-value over the range is the
+//! p-value bound. $\Gamma = 1$ is no hidden bias. The functions here report
+//! the bounds for a given $\Gamma$; the study's sensitivity is the $\Gamma$ at which the upper bound
 //! crosses the significance level, the sensitivity value \[5\], which
 //! [`sensitivity_value`] finds for any bound and [`wilcoxon_sensitivity_value`],
 //! [`scores_sensitivity_value`] and [`binary_sensitivity_value`] find for
@@ -15,84 +15,86 @@
 //!
 //! # Matched pairs: the signed rank test
 //!
-//! For pair differences `d_i` (treated minus control), with zero differences
-//! left out and `r_i` the average ranks of `|d_i|`, the statistic is
-//! `T = sum r_i 1[d_i > 0]`. Each pair is positive with probability at most
-//! `p+ = gamma / (1 + gamma)` and at least `p- = 1 / (1 + gamma)`. The bounds
-//! on the one-sided p-value of `T` are the upper tails of `sum r_i B_i` with
-//! `B_i` Bernoulli(`p-`), the smaller, and Bernoulli(`p+`), the larger, by the
-//! normal approximation with mean `p sum r_i` and variance
-//! `p (1 - p) sum r_i^2` ([`WilcoxonDistribution::Normal`]) or exactly
+//! For pair differences $d_i$ (treated minus control), with zero differences
+//! left out and $r_i$ the average ranks of $\lvert d_i \rvert$, the statistic
+//! is $T = \sum_i r_i \mathbf{1}(d_i > 0)$. Each pair is positive with
+//! probability at most $p_+ = \Gamma / (1 + \Gamma)$ and at least
+//! $p_- = 1 / (1 + \Gamma)$. The bounds on the one-sided p-value of $T$ are
+//! the upper tails of $\sum_i r_i B_i$ with $B_i$ Bernoulli($p_-$), the
+//! smaller, and Bernoulli($p_+$), the larger, by the normal approximation
+//! with mean $p \sum_i r_i$ and variance $p (1 - p) \sum_i r_i^2$
+//! ([`WilcoxonDistribution::Normal`]) or exactly
 //! ([`WilcoxonDistribution::Exact`], by [`crate::signed_rank`]).
 //!
 //! # Matched pairs: the Hodges-Lehmann estimate
 //!
-//! For a shift `tau` the signed rank statistic of `d_i - tau` is
-//! `T(tau)`, which does not increase in `tau`. With `n` pairs, the point
-//! estimate of the shift is where `T` crosses `n (n + 1) / 4`, the median of
-//! the Walsh averages `(d_i + d_j) / 2`. Under `gamma` the expectation of `T`
-//! lies between `n (n + 1) / (2 (1 + gamma))` and `gamma n (n + 1) / (2
-//! (1 + gamma))`. The bounds of the estimate are the shifts where `T` crosses
-//! these. The upper bound is the smallest `tau` with `T(tau)` at most the
-//! lower expectation, and the lower bound the largest `tau` with `T(tau)` at
-//! least the upper one. `T` is a step function that changes only at Walsh
+//! For a shift $\tau$ the signed rank statistic of $d_i - \tau$ is
+//! $T(\tau)$, which does not increase in $\tau$. With $n$ pairs, the point
+//! estimate of the shift is where $T$ crosses $n (n + 1) / 4$, the median of
+//! the Walsh averages $(d_i + d_j) / 2$. Under $\Gamma$ the expectation of $T$
+//! lies between $n (n + 1) / \bigl(2 (1 + \Gamma)\bigr)$ and
+//! $\Gamma n (n + 1) / \bigl(2 (1 + \Gamma)\bigr)$. The bounds of the
+//! estimate are the shifts where $T$ crosses these. The upper bound is the
+//! smallest $\tau$ with $T(\tau)$ at most the lower expectation, and the lower
+//! bound the largest $\tau$ with $T(\tau)$ at least the upper one. $T$ is a
+//! step function that changes only at Walsh
 //! averages, so the bounds are Walsh averages. Zero differences stay in, at the
 //! lowest ranks.
 //!
 //! ## Algorithm
 //!
 //! The Walsh averages are never listed. With the differences sorted, the
-//! averages form a matrix `w[i][j] = (d_i + d_j) / 2`, `i <= j`, whose rows and
-//! columns do not decrease. A bound is the first Walsh average `v` for which
-//! `T` evaluated just above `v` (halfway to the next larger average) has
-//! crossed its threshold. `T` does not increase in `tau`, so the crossing is
+//! averages form a matrix $w_{ij} = (d_i + d_j) / 2$, $i \le j$, whose rows and
+//! columns do not decrease. A bound is the first Walsh average $v$ for which
+//! $T$ evaluated just above $v$ (halfway to the next larger average) has
+//! crossed its threshold. $T$ does not increase in $\tau$, so the crossing is
 //! found as a quickselect does it, in the manner of Johnson and Mizoguchi
 //! \[3\] and Monahan \[4\]. Two values bracket the answer, and per row the
 //! columns whose averages lie between them. A random average between them is
 //! drawn, the number of averages at most it in each row is found by a pointer
 //! that only moves one way along the sorted differences, `T` is evaluated just
-//! above it, and the bracket narrows to one side. One step costs `O(n)`: the
+//! above it, and the bracket narrows to one side. One step costs $O(n)$: the
 //! row pointers, the next larger average (the least entry just past the pointer
-//! of each row), and `T` itself, which is a merge of the shifted differences
-//! below and above `tau`, already in order of their absolute values. The
-//! expected number of steps is `O(log n)` because the number of averages in
+//! of each row), and $T$ itself, which is a merge of the shifted differences
+//! below and above $\tau$, already in order of their absolute values. The
+//! expected number of steps is $O(\log n)$ because the number of averages in
 //! the bracket falls by a constant factor in expectation, so a bound at one
-//! `gamma` costs expected `O(n log n)` time, after one `O(n log n)` sort, and
-//! `O(n)` memory. The number of pairs is not limited. The random draws come
+//! $\Gamma$ costs expected $O(n \log n)$ time, after one $O(n \log n)$ sort, and
+//! $O(n)$ memory. The number of pairs is not limited. The random draws come
 //! from a fixed generator, so a call gives the same result every time.
 //!
-//! `T` is a sum of ranks that are multiples of one half, which is exact in
-//! floating point while `n (n + 1) / 2` is below `2^52`, so the order in which
+//! $T$ is a sum of ranks that are multiples of one half, which is exact in
+//! floating point while $n (n + 1) / 2$ is below $2^{52}$, so the order in which
 //! ranks are added does not matter.
 //!
 //! # Matched sets: m-statistics
 //!
 //! For matched sets of one treated unit and one or more controls, the
 //! statistic is the sum over sets of a score of the treated unit \[2\].
-//! In a set with responses `y_1 .. y_m` (the treated unit first) the score of
-//! unit `j` is
+//! In a set with responses $y_1, \dots, y_m$ (the treated unit first) the
+//! score of unit $j$ is
 //!
-//! ```text
-//! q_j = (1 / m) sum_{k != j} psi((y_j - y_k) / h)
-//! ```
+//! $$
+//! q_j = \frac{1}{m} \sum_{k \ne j} \psi\Bigl(\frac{y_j - y_k}{h}\Bigr)
+//! $$
 //!
-//! with `psi` the Huber-type function with inner trim `a` and outer trim `b`,
-//! `psi(x) = sign(x) min(1, max(0, |x| - a) / (b - a))`, and `h` the
-//! `lambda` quantile of all `|y_j - y_k|`, `lambda = 1/2` by default (the
-//! scores are the raw differences when there is no trim at all, `b` infinite
-//! and `a = 0`; with an infinite `b` and `a > 0`, `psi` is soft thresholding,
-//! and with `a = b` it is the sign of the differences larger than `a`).
-//! Under `gamma`, the unit in a set that is treated has
-//! probability proportional to `gamma` for the units with the larger scores,
-//! so with the scores of a set sorted, the expectation of the treated unit's
-//! score is largest when the `a` lowest scores have weight 1 and the rest
-//! `gamma`, for the `a` that maximises it. The upper bounds on the expectation
+//! with $\psi$ the Huber-type function with inner trim $a$ and outer trim $b$,
+//! $\psi(x) = \operatorname{sign}(x) \min\bigl(1, \max(0, \lvert x \rvert - a) / (b - a)\bigr)$,
+//! and $h$ the $\lambda$ quantile of all $\lvert y_j - y_k \rvert$,
+//! $\lambda = 1/2$ by default (the scores are the raw differences when there
+//! is no trim at all, $b$ infinite and $a = 0$; with an infinite $b$ and
+//! $a > 0$, $\psi$ is soft thresholding, and with $a = b$ it is the sign of
+//! the differences larger than $a$). Under $\Gamma$, the unit in a set that
+//! is treated has probability proportional to $\Gamma$ for the units with the
+//! larger scores, so with the scores of a set sorted, the expectation of the
+//! treated unit's score is largest when the $k$ lowest scores have weight 1
+//! and the rest $\Gamma$, for the $k$ that maximises it. The upper bounds on the expectation
 //! and the variance, summed over sets, standardise `T`, and the p-value
 //! bound is the upper normal tail of the deviate.
 //!
-//! The scores can instead be divided by `m - 1` and by the number of sets
+//! The scores can instead be divided by $m - 1$ and by the number of sets
 //! ([`ScoreEstimand::TreatedOnTreated`]), the form of the
-//! "treatment-on-the-treated" statistic with `b` infinite, which is the mean
+//! "treatment-on-the-treated" statistic with $b$ infinite, which is the mean
 //! difference between the treated unit and its controls.
 //!
 //! # Other outcomes
@@ -108,21 +110,21 @@
 //!
 //! [`m_statistic_interval`] inverts the m-statistic bound over additive
 //! effects for the range of point estimates and the confidence interval
-//! under `gamma`. [`hodges_lehmann_gamma`] gives the `gamma` at which the
+//! under $\Gamma$. [`hodges_lehmann_gamma`] gives the $\Gamma$ at which the
 //! lower bound of the Hodges-Lehmann estimate reaches a value, in closed
 //! form from the signed rank statistic.
 //!
 //! # Amplification
 //!
-//! A `gamma` is equivalent to every pair of an odds ratio `lambda` of an
-//! unmeasured covariate with treatment and `delta` with a positive pair
-//! difference with `gamma = (lambda delta + 1) / (lambda + delta)` \[6\]
+//! A $\Gamma$ is equivalent to every pair of an odds ratio $\lambda$ of an
+//! unmeasured covariate with treatment and $\delta$ with a positive pair
+//! difference with $\Gamma = (\lambda \delta + 1) / (\lambda + \delta)$ \[6\]
 //! ([`amplify`]).
 //!
 //! # Sensitivity value
 //!
-//! The bounds rise with `gamma`, so the crossing is bracketed by doubling
-//! `gamma` from 2 and bisected to adjacent doubles. Each step evaluates one
+//! The bounds rise with $\Gamma$, so the crossing is bracketed by doubling
+//! $\Gamma$ from 2 and bisected to adjacent doubles. Each step evaluates one
 //! bound; the signed ranks, the m-scores and the grouped strata are computed
 //! once.
 //!
@@ -388,8 +390,8 @@ impl SignedRanks {
 /// `alpha` and then bisects to adjacent doubles, so the value is the crossing
 /// to the last bit of the bracket. The result is 1 when the bound reaches
 /// `alpha` already at `gamma = 1`, where the test is not significant without
-/// hidden bias, and infinite when it stays below `alpha` up to `gamma =
-/// 2^64`.
+/// hidden bias, and infinite when it stays below `alpha` up to
+/// $\Gamma = 2^{64}$.
 ///
 /// # Errors
 ///
@@ -436,16 +438,16 @@ pub fn sensitivity_value<E: From<Error>>(
 /// `sensitivitymv::amplify`: the `delta` that goes with `lambda` for a given
 /// `gamma`, where an unmeasured covariate that multiplies the odds of
 /// treatment by `lambda` and the odds of a positive pair difference by
-/// `delta` is equivalent to `gamma = (lambda delta + 1) / (lambda + delta)`.
-/// Solving for `delta` gives `(gamma lambda - 1) / (lambda - gamma)`. The
+/// `delta` is equivalent to $\Gamma = (\lambda \delta + 1) / (\lambda + \delta)$.
+/// Solving for $\delta$ gives $(\Gamma \lambda - 1) / (\lambda - \Gamma)$. The
 /// relation is symmetric, so the same function gives `lambda` from `delta`.
 /// An infinite `lambda` gives `gamma`.
 ///
 /// # Errors
 ///
 /// [`Error::Input`] for a `gamma` below 1, [`Error::Invalid`] for a
-/// `lambda` that is not a number, and [`Error::Undefined`] when `lambda <=
-/// gamma`, for which no `delta` exists.
+/// `lambda` that is not a number, and [`Error::Undefined`] when
+/// $\lambda \le \Gamma$, for which no $\delta$ exists.
 pub fn amplify(gamma: f64, lambda: f64) -> Result<f64, Error> {
     check_gamma(gamma)?;
     if lambda.is_nan() {
@@ -589,13 +591,14 @@ pub fn hodges_lehmann_bounds(
 /// estimate of [`hodges_lehmann_bounds`] reaches `tau0`, for example 0 for no
 /// effect.
 ///
-/// The lower bound at `gamma` is at most `tau0` when the signed rank
-/// statistic `T*`, taken just above the largest Walsh average `v* <= tau0`,
-/// is below `gamma n (n + 1) / (2 (1 + gamma))`. With `N = n (n + 1) / 2`
-/// this holds for every `gamma > T* / (N - T*)`, which is the value returned.
-/// It is 1 when the bound is at or below `tau0` already at `gamma = 1`, and
-/// infinite when no Walsh average is at or below `tau0`, or `T* = N`, so
-/// that no `gamma` brings the bound there. `T*` is a sum of half-integers and
+/// The lower bound at $\Gamma$ is at most $\tau_0$ = `tau0` when the signed
+/// rank statistic $T^{\ast}$, taken just above the largest Walsh average
+/// $v^{\ast} \le \tau_0$, is below $\Gamma n (n + 1) / \bigl(2 (1 + \Gamma)\bigr)$.
+/// With $N = n (n + 1) / 2$ this holds for every
+/// $\Gamma > T^{\ast} / (N - T^{\ast})$, which is the value returned. It is 1
+/// when the bound is at or below $\tau_0$ already at $\Gamma = 1$, and
+/// infinite when no Walsh average is at or below $\tau_0$, or $T^{\ast} = N$,
+/// so that no $\Gamma$ brings the bound there. $T^{\ast}$ is a sum of half-integers and
 /// exact, so the value is one division.
 ///
 /// # Errors
@@ -646,7 +649,7 @@ pub fn hodges_lehmann_gamma(differences: &[f64], tau0: f64) -> Result<f64, Error
     Ok((statistic / (total - statistic)).max(1.0))
 }
 
-/// Search among the Walsh averages `(d_i + d_j) / 2`, `i <= j`, of sorted
+/// Search among the Walsh averages $(d_i + d_j) / 2$, $i \le j$, of sorted
 /// differences, without listing them.
 struct WalshSearch<'a> {
     sorted: &'a [f64],
@@ -931,7 +934,7 @@ impl SetBounds {
         self.variance
     }
 
-    /// The standardised statistic, `(statistic - expectation) / sqrt(variance)`.
+    /// The standardised statistic, $(T - \text{expectation}) / \sqrt{\text{variance}}$.
     #[must_use]
     pub const fn deviate(&self) -> f64 {
         self.deviate
