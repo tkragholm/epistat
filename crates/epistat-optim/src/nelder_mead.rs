@@ -1,7 +1,7 @@
 // The algorithm follows argmin's NelderMead (MIT OR Apache-2.0).
 //! Nelder-Mead simplex minimiser.
 //!
-//! The caller supplies the starting simplex of `n + 1` vertices in `n`
+//! The caller supplies the starting simplex of $n + 1$ vertices in $n$
 //! dimensions. Each iteration replaces the worst vertex by a reflected, expanded
 //! or contracted point, or shrinks the whole simplex toward the best vertex.
 //! The method needs only function values \[1\]. Its convergence to a minimiser is
@@ -9,36 +9,36 @@
 //!
 //! # Algorithm
 //!
-//! Order the vertices so that `f(x_0) <= f(x_1) <= ... <= f(x_n)`. Let `c` be the
-//! centroid of every vertex but the worst:
+//! Order the vertices so that $f_0 \le f_1 \le \dots \le f_n$, with
+//! $f_i = f(x_i)$. Let $c$ be the centroid of every vertex but the worst:
 //!
-//! ```text
-//! c = (x_0 + ... + x_{n-1}) / n
-//! ```
+//! $$
+//! c = \frac{1}{n} \sum_{i=0}^{n-1} x_i.
+//! $$
 //!
-//! The coefficients are `α` for reflection, `γ` for expansion, `ρ` for
-//! contraction and `σ` for shrinkage, set by [`NelderMead::reflection`],
-//! [`NelderMead::expansion`], [`NelderMead::contraction`] and
-//! [`NelderMead::shrink`], with defaults 1, 2, 0.5 and 0.5, the standard
-//! values \[1\] \[2\]. The reflected point is
+//! The coefficients are $\alpha$ for reflection, $\gamma$ for expansion, $\rho$
+//! for contraction and $\sigma$ for shrinkage, set by
+//! [`NelderMead::reflection`], [`NelderMead::expansion`],
+//! [`NelderMead::contraction`] and [`NelderMead::shrink`], with defaults 1, 2,
+//! 0.5 and 0.5, the standard values \[1\] \[2\]. The reflected point is
 //!
-//! ```text
-//! x_r = c + α (c - x_n)
-//! ```
+//! $$
+//! x_r = c + \alpha (c - x_n).
+//! $$
 //!
-//! The tests are made in this order, with `f_r = f(x_r)`:
+//! The tests are made in this order, with $f_r = f(x_r)$:
 //!
-//! 1. `f_0 <= f_r < f_{n-1}`: `x_r` replaces `x_n`.
-//! 2. `f_r < f_0`: the expanded point `x_e = c + γ (x_r - c)` is evaluated. It
-//!    replaces `x_n` if `f_e < f_r`, and otherwise `x_r` does.
-//! 3. `f_r >= f_{n-1}`: a contraction is tried.
-//!    - If `f_r < f_n`, the outside contraction `x_c = c + ρ (x_r - c)` replaces
-//!      `x_n` when `f_c <= f_r`.
-//!    - Otherwise the inside contraction `x_c = c + ρ (x_n - c)` replaces `x_n`
-//!      when `f_c < f_n`.
-//!    - If the contraction is not accepted, the simplex shrinks: every vertex but
-//!      the best moves to `x_i = x_0 + σ (x_i - x_0)` and is evaluated again.
-//! 4. Otherwise `f_r` cannot be ordered, as when it is NaN, and the search fails
+//! 1. $f_0 \le f_r < f_{n-1}$: $x_r$ replaces $x_n$.
+//! 2. $f_r < f_0$: the expanded point $x_e = c + \gamma (x_r - c)$ is evaluated.
+//!    It replaces $x_n$ if $f_e < f_r$, and otherwise $x_r$ does.
+//! 3. $f_r \ge f_{n-1}$: a contraction is tried.
+//!    - If $f_r < f_n$, the outside contraction $x_c = c + \rho (x_r - c)$
+//!      replaces $x_n$ when $f_c \le f_r$.
+//!    - Otherwise the inside contraction $x_c = c + \rho (x_n - c)$ replaces
+//!      $x_n$ when $f_c < f_n$.
+//!    - If the contraction is not accepted, the simplex shrinks: every vertex
+//!      but the best moves to $x_0 + \sigma (x_i - x_0)$ and is evaluated again.
+//! 4. Otherwise $f_r$ cannot be ordered, as when it is NaN, and the search fails
 //!    with [`Error::Unordered`].
 //!
 //! The vertices are sorted again after every step. The sort treats NaN costs of
@@ -46,11 +46,18 @@
 //!
 //! # Stopping rules
 //!
-//! Before each iteration the sample standard deviation of the `n + 1` vertex
-//! costs, with divisor `n`, is compared with `sd_tolerance`, by default
-//! `f64::EPSILON`. Below it the search stops and is converged. It also stops, not
-//! converged, after `max_iterations` iterations, by default 1000, or when the best
-//! cost is `-∞`. The test is made before the first iteration, so a simplex whose
+//! Before each iteration the sample standard deviation of the $n + 1$ vertex
+//! costs, with divisor $n$,
+//!
+//! $$
+//! s_f = \sqrt{\frac{1}{n} \sum_{i=0}^{n} (f_i - \bar f)^2},
+//! \qquad \bar f = \frac{1}{n + 1} \sum_{i=0}^{n} f_i,
+//! $$
+//!
+//! is compared with `sd_tolerance`, by default `f64::EPSILON`. Below it the
+//! search stops and is converged. It also stops, not converged, after
+//! `max_iterations` iterations, by default 1000, or when the best cost is
+//! $-\infty$. The test is made before the first iteration, so a simplex whose
 //! vertices have equal costs returns at once with 0 iterations. A search that
 //! did not converge is refused unless its [`FitPolicy`] accepts
 //! non-convergence (see [`crate::termination`]).
@@ -63,7 +70,7 @@
 //!
 //! [`Minimum`] holds the best point seen. It is replaced only when a vertex has a
 //! strictly lower cost, so on ties the earlier point is kept. Infinite costs are
-//! handled so that the first vertex is accepted when every cost is `+∞`.
+//! handled so that the first vertex is accepted when every cost is $+\infty$.
 //!
 //! # References
 //!
@@ -88,13 +95,13 @@ epistat_core::spec! {
             sd_tolerance / get_sd_tolerance: f64 = f64::EPSILON, r _;
             /// The most iterations.
             max_iterations / get_max_iterations: usize = 1000, r "maxit";
-            /// The reflection coefficient `α`.
+            /// The reflection coefficient $\alpha$.
             reflection / get_reflection: f64 = 1.0, r "alpha";
-            /// The expansion coefficient `γ`.
+            /// The expansion coefficient $\gamma$.
             expansion / get_expansion: f64 = 2.0, r "gamma";
-            /// The contraction coefficient `ρ`.
+            /// The contraction coefficient $\rho$.
             contraction / get_contraction: f64 = 0.5, r "beta";
-            /// The shrink coefficient `σ`.
+            /// The shrink coefficient $\sigma$.
             shrink / get_shrink: f64 = 0.5, r _;
             /// What the search accepts of a result that did not converge.
             policy / get_policy: FitPolicy = FitPolicy::strict(), r _;
@@ -147,7 +154,7 @@ struct Vertex {
     cost: f64,
 }
 
-/// Point `a + (b - a) * k`.
+/// The point $a + k (b - a)$.
 fn toward(a: &[f64], b: &[f64], k: f64) -> Vec<f64> {
     a.iter().zip(b).map(|(&a, &b)| a + (b - a) * k).collect()
 }
@@ -191,8 +198,8 @@ impl Best {
 }
 
 impl NelderMead {
-    /// Minimises `f` starting from `simplex`, which must hold `n + 1`
-    /// vertices of length `n`.
+    /// Minimises `f` starting from `simplex`, which must hold $n + 1$
+    /// vertices of length $n$.
     ///
     /// # Errors
     ///
