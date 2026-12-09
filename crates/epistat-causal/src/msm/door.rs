@@ -136,8 +136,8 @@ impl MsmWeights {
     /// rows not together by unit and in increasing period;
     /// [`Error::Linalg`] for a design that cannot be built;
     /// [`Error::Unsupported`] for frequency weights; [`Error::Invalid`] for
-    /// case weights or resample counts that differ within a unit and a
-    /// truncation above one half; and the errors of
+    /// case weights or resample counts that differ within a unit and
+    /// truncation limits that are not `0 < lower < upper < 1`; and the errors of
     /// [`fit_data`](Self::fit_data).
     pub fn fit(
         &self,

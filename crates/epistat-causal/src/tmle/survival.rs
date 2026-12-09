@@ -660,29 +660,76 @@ pub struct SurvivalGlmInput<'a> {
 #[non_exhaustive]
 #[derive(Debug, Clone)]
 pub struct SurvivalTmleGlm {
-    /// The targeted estimator on the predictions.
-    pub tmle: SurvivalTmle,
-    /// The coefficients of the event hazard model.
-    pub hazard_coefficients: Vec<f64>,
-    /// The coefficients of the censoring hazard model, empty without one.
-    pub censoring_coefficients: Vec<f64>,
-    /// The coefficients of the propensity model.
-    pub propensity_coefficients: Vec<f64>,
-    /// The event hazard of each person (rows) and interval up to the horizon
-    /// (columns) had the person been treated.
-    pub hazard1: Matrix,
-    /// The same had the person not been treated.
-    pub hazard0: Matrix,
-    /// The censoring hazard of each person and interval before the horizon had
-    /// the person been treated, at least one column.
-    pub censoring1: Matrix,
-    /// The same had the person not been treated.
-    pub censoring0: Matrix,
-    /// The fitted propensity of each person.
-    pub propensity: Vec<f64>,
+    tmle: SurvivalTmle,
+    hazard_coefficients: Vec<f64>,
+    censoring_coefficients: Vec<f64>,
+    propensity_coefficients: Vec<f64>,
+    hazard1: Matrix,
+    hazard0: Matrix,
+    censoring1: Matrix,
+    censoring0: Matrix,
+    propensity: Vec<f64>,
     diagnostics: Diagnostics,
     rows: Option<Vec<usize>>,
     spec: Option<TmleSurvival>,
+}
+
+impl SurvivalTmleGlm {
+    /// The targeted estimator on the predictions.
+    #[must_use]
+    pub const fn tmle(&self) -> &SurvivalTmle {
+        &self.tmle
+    }
+
+    /// The coefficients of the event hazard model.
+    #[must_use]
+    pub fn hazard_coefficients(&self) -> &[f64] {
+        &self.hazard_coefficients
+    }
+
+    /// The coefficients of the censoring hazard model, empty without one.
+    #[must_use]
+    pub fn censoring_coefficients(&self) -> &[f64] {
+        &self.censoring_coefficients
+    }
+
+    /// The coefficients of the propensity model.
+    #[must_use]
+    pub fn propensity_coefficients(&self) -> &[f64] {
+        &self.propensity_coefficients
+    }
+
+    /// The event hazard of each person (rows) and interval up to the horizon
+    /// (columns) had the person been treated.
+    #[must_use]
+    pub const fn hazard1(&self) -> &Matrix {
+        &self.hazard1
+    }
+
+    /// The same had the person not been treated.
+    #[must_use]
+    pub const fn hazard0(&self) -> &Matrix {
+        &self.hazard0
+    }
+
+    /// The censoring hazard of each person and interval before the horizon had
+    /// the person been treated, at least one column.
+    #[must_use]
+    pub const fn censoring1(&self) -> &Matrix {
+        &self.censoring1
+    }
+
+    /// The same had the person not been treated.
+    #[must_use]
+    pub const fn censoring0(&self) -> &Matrix {
+        &self.censoring0
+    }
+
+    /// The fitted propensity of each person.
+    #[must_use]
+    pub fn propensity(&self) -> &[f64] {
+        &self.propensity
+    }
 }
 
 fn fit_logistic(
