@@ -33,8 +33,8 @@
 //! R with `reltol = 1e-14` to compare at the precision of the arithmetic.
 //!
 //! With complete or quasi-complete separation the likelihood has no maximum.
-//! The Hessian then becomes singular and the fit is
-//! [`Error::Separation`], or the iteration stops at its limit with
+//! The Hessian then becomes singular and the fit is [`Error::Singular`], or
+//! the iteration stops at its limit with
 //! [`MultinomFit::converged`] false and [`MultinomFit::fitted_at_boundary`]
 //! true, which is the case when a fitted probability lies within ten machine
 //! epsilons of 0 or 1. Such a fit records both non-convergence and
@@ -342,9 +342,9 @@ impl Multinom {
     /// classes are separated and the policy does not accept it.
     /// [`FitError::Failed`] with [`Error::Input`] for a tolerance that is
     /// not positive and finite, [`Error::EmptyClass`] for a class without a
-    /// row of positive weight, [`Error::Separation`] when the covariates
-    /// separate the classes so that the information is singular,
-    /// [`Error::Singular`] for a collinear design, and [`Error::Solve`] when
+    /// row of positive weight, [`Error::Singular`] for a collinear design
+    /// or covariates that separate the classes so that the information is
+    /// singular, and [`Error::Solve`] when
     /// a Newton step cannot be solved.
     pub fn fit_data(
         &self,
@@ -380,7 +380,7 @@ impl Multinom {
             iterations = iteration;
             let (gradient, hessian) = derivatives(x, y, w, classes, &probs);
             let factor = Factor::new(hessian.as_ref(), &[Attempt::plain(Method::Cholesky)])
-                .map_err(|_| singular(&probs))?;
+                .map_err(|_| Error::Singular)?;
             let rhs = Mat::from_fn(q, 1, |i, _| gradient[i]);
             let step = factor.solve(rhs.as_ref())?;
             let mut scale = 1.0;
@@ -474,16 +474,6 @@ fn at_boundary(probs: &[f64]) -> bool {
     probs
         .iter()
         .any(|&v| v < 10.0 * f64::EPSILON || v > 1.0 - 10.0 * f64::EPSILON)
-}
-
-fn singular(probs: &[f64]) -> Error {
-    if at_boundary(probs) {
-        Error::Separation {
-            columns: Vec::new(),
-        }
-    } else {
-        Error::Singular
-    }
 }
 
 /// Rows from which the per-row work runs in parallel.

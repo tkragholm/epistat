@@ -9,7 +9,10 @@
 //! own. The other variants are failures of the computation on accepted input.
 //! [`Classify`] gives a binding the kind and a stable code.
 
-use epistat_core::{Classify, CoefficientError, Concept, FitError, InputError, Refusal, check};
+use epistat_core::{
+    Classify, CoefficientError, Concept, Concern, Diagnostics, FitError, FitPolicy, InputError,
+    Refusal, check,
+};
 use epistat_linalg::MatRef;
 use rayon::prelude::*;
 
@@ -86,9 +89,10 @@ pub enum Error {
     /// domain.
     #[error("the step could not be corrected by halving")]
     StepHalving,
-    /// The iteration did not meet its criterion: a fit
-    /// asked to be strict that did not converge, or the demeaning of column
-    /// `column`.
+    /// An inner step with no result of its own did not converge: the
+    /// demeaning of column `column`, a constrained fit of a profile, or a
+    /// fit that finds a likelihood above the maximum it profiles. A fit that
+    /// has a result and did not converge is refused with the fit inside.
     #[error("no convergence in {iterations} iterations")]
     NotConverged {
         /// The iterations run.
@@ -106,20 +110,6 @@ pub enum Error {
     /// The information matrix is singular.
     #[error("the information matrix is singular")]
     Singular,
-    /// The covariates separate the classes and the
-    /// likelihood has no maximum. `columns` are the columns whose estimates
-    /// go to infinity, as [`separation::check`](crate::separation::check)
-    /// finds them before a binomial fit; it is empty where a multinomial or
-    /// ordinal fit finds the separation from a singular information matrix
-    /// with fitted probabilities at 0 or 1.
-    #[error(
-        "the classes are separated by the covariates{}",
-        separated_columns(columns)
-    )]
-    Separation {
-        /// The columns whose estimates are infinite, in order.
-        columns: Vec<usize>,
-    },
     /// The estimated unstructured correlation
     /// matrix of a GEE is not positive definite.
     #[error("the estimated unstructured correlation matrix is not positive definite")]
@@ -191,7 +181,6 @@ impl Classify for Error {
             | Self::CorrelationRange(_) => Concept::Numerical,
             Self::NotConverged { .. } => Concept::NotConverged,
             Self::Intercept { .. } | Self::Aliased { .. } | Self::Singular => Concept::Singular,
-            Self::Separation { .. } => Concept::Separation,
             Self::ConstantResponse | Self::Undefined(_) => Concept::Undefined,
         }
     }
@@ -220,18 +209,13 @@ impl<F> From<FitError<F, Self>> for Error {
 /// The crate name every error raised here reports as its origin.
 pub(crate) const ORIGIN: &str = "epistat-glm";
 
-/// The columns of a separation error for its message, empty when there are
-/// none.
-fn separated_columns(columns: &[usize]) -> String {
-    if columns.is_empty() {
-        String::new()
-    } else {
-        let list: Vec<String> = columns.iter().map(ToString::to_string).collect();
-        format!(
-            "; the estimates of columns {} are infinite",
-            list.join(", ")
-        )
-    }
+/// The refusal of separated data, found by
+/// [`separation::check`](crate::separation::check) before a fit that then
+/// failed or was not run: coded `fit.separation`, with the separated
+/// columns `columns` by name and `policy`'s acceptances in its diagnostics.
+pub(crate) fn separation_refusal(policy: FitPolicy, columns: Vec<String>) -> Error {
+    let diagnostics = Diagnostics::new(policy.into()).with_separation(columns);
+    Error::Refused(Refusal::new(Concern::Separation, ORIGIN, diagnostics))
 }
 
 /// `found` equals `expected`, or [`InputError::Length`].

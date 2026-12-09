@@ -67,9 +67,8 @@
 //! are `None` as in [`Glm`]. A category with no row of positive
 //! weight is an error, since its threshold would diverge. Complete or
 //! quasi-complete separation sends a coefficient to infinity: the information
-//! becomes singular, which is [`Error::Separation`] when an observed
-//! category has probability within ten machine epsilons of 1 or 0, or the
-//! iteration reaches its limit with [`OrdinalFit::converged`] false. Such a
+//! becomes singular, which is [`Error::Singular`], or the iteration reaches
+//! its limit with [`OrdinalFit::converged`] false. Such a
 //! fit is refused unless the specification's policy accepts
 //! non-convergence, and also separation when an observed category's
 //! probability is at the boundary. The null
@@ -866,8 +865,8 @@ impl Ordinal {
     /// categories, [`Error::EmptyClass`] for a category without a row of
     /// positive weight, [`Error::Intercept`] for a constant column,
     /// [`Error::Aliased`] for a category-specific column that is a
-    /// combination of the other columns, and [`Error::Separation`] or
-    /// [`Error::Singular`] when the information is singular.
+    /// combination of the other columns, and [`Error::Singular`] when the
+    /// information is singular, as separation can make it.
     pub fn fit_data(
         &self,
         data: &OrdinalData<'_>,
@@ -991,15 +990,7 @@ impl Ordinal {
         let log_likelihood = spec.log_likelihood(&theta).ok_or(Error::Singular)?;
         let (_, information) = spec.information(&theta).ok_or(Error::Singular)?;
         let t = spec.dimension();
-        let inverse = inverse_of(&information, t).map_err(|e| {
-            if boundary(&spec, &theta) {
-                Error::Separation {
-                    columns: Vec::new(),
-                }
-            } else {
-                e
-            }
-        })?;
+        let inverse = inverse_of(&information, t)?;
         let robust = match cluster {
             None => None,
             Some(labels) => {
@@ -1096,15 +1087,8 @@ impl Ordinal {
             let (gradient, information) = spec.information(&theta).ok_or(Error::Singular)?;
             let a = Mat::from_fn(t, t, |i, j| information[i * t + j]);
             let factor =
-                Factor::new(a.as_ref(), &[Attempt::plain(Method::Cholesky)]).map_err(|_| {
-                    if boundary(spec, &theta) {
-                        Error::Separation {
-                            columns: Vec::new(),
-                        }
-                    } else {
-                        Error::Singular
-                    }
-                })?;
+                Factor::new(a.as_ref(), &[Attempt::plain(Method::Cholesky)])
+                    .map_err(|_| Error::Singular)?;
             let rhs = Mat::from_fn(t, 1, |i, _| gradient[i]);
             let step = factor.solve(rhs.as_ref())?;
             let mut scale = 1.0;

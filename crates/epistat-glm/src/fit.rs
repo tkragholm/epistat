@@ -310,7 +310,8 @@
 use epistat_core::Missing;
 use epistat_core::covariance::Vcov;
 use epistat_core::{
-    CodeOrder, Covariance, Diagnostics, FitError, FitPolicy, Level, WeightKind, Weights,
+    CodeOrder, Concern, Covariance, Diagnostics, FitError, FitPolicy, Level, Refusal, WeightKind,
+    Weights,
 };
 use epistat_linalg::design::{Coding, Intercept, Terms, select_columns};
 use epistat_linalg::{Attempt, Factor, row_scaled_gram, weight_error, xtv};
@@ -782,14 +783,16 @@ impl GlmFit {
     ///
     /// # Errors
     ///
-    /// [`Error::NotConverged`] for an accepted fit that did not converge,
-    /// and [`Error::Aliased`] with the first aliased column.
+    /// [`Error::Refused`], coded `fit.not_converged` and with the fit's
+    /// diagnostics, for a fit that did not converge, even one its policy
+    /// accepted, and [`Error::Aliased`] with the first aliased column.
     pub fn full_rank(&self) -> Result<Vec<f64>, Error> {
         if !self.converged {
-            return Err(Error::NotConverged {
-                iterations: self.iterations,
-                column: None,
-            });
+            return Err(Error::Refused(Refusal::new(
+                Concern::NonConvergence,
+                ORIGIN,
+                self.diagnostics.clone(),
+            )));
         }
         self.coefficients
             .iter()
@@ -1009,7 +1012,9 @@ impl Glm {
     /// first column that is not constant, [`Error::Response`] for a response
     /// outside the family's support, [`Error::NoValidStart`] and
     /// [`Error::StepHalving`] when the iteration leaves the family's domain,
-    /// [`Error::Separation`] when separated classes make the iteration fail,
+    /// [`Error::Refused`] coded `fit.separation`, with the separated
+    /// columns in its diagnostics, when the classes are separated and the
+    /// iteration fails,
     /// and [`Error::Design`] and [`Error::Solve`] when the normal equations
     /// cannot be formed or solved.
     ///
@@ -1026,7 +1031,11 @@ impl Glm {
             Ok(fit) => fit,
             Err(error) => {
                 return Err(FitError::Failed(match separated {
-                    Some(columns) => Error::Separation { columns },
+                    Some(columns) => {
+                        let names = crate::tidy::names_of(data.names(), data.x().ncols());
+                        let named = columns.iter().map(|&j| names[j].clone()).collect();
+                        crate::error::separation_refusal(self.policy, named)
+                    }
                     None => error,
                 }));
             }

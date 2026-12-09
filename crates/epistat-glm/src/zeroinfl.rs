@@ -899,9 +899,6 @@ fn check_views<'a>(count: &GlmData<'a>, zero: &GlmData<'a>) -> Result<Checked<'a
     })
 }
 
-/// [`Error::Separation`] when the zero part's design separates the zero
-/// from the positive counts, so that a coefficient of the zero part is
-/// infinite in either model.
 /// The columns of the zero part's design that separate its outcome, by
 /// position, unless `policy` accepts separation, when they are not looked
 /// for.
@@ -915,16 +912,23 @@ fn separated_columns(policy: FitPolicy, zero: &GlmData<'_>) -> Result<Option<Vec
 
 /// `result`, refused under `policy` when it did not converge or the zero
 /// part is separated at `separated`, which names the columns in the
-/// diagnostics. A failure with separation found is [`Error::Separation`].
+/// diagnostics. A failure with separation found is the policy's refusal of
+/// the separated columns of the zero part's design `zero`, coded
+/// `fit.separation`.
 fn settled(
     result: Result<ZeroCountFit, Error>,
     separated: Option<Vec<usize>>,
+    zero: &GlmData<'_>,
     policy: FitPolicy,
     level: Level,
 ) -> Result<ZeroCountFit, FitError<ZeroCountFit, Error>> {
     let mut fit = match (result, separated.clone()) {
         (Ok(fit), _) => fit,
-        (Err(_), Some(columns)) => return Err(Error::Separation { columns }.into()),
+        (Err(_), Some(columns)) => {
+            let names = names(zero, "zero");
+            let named = columns.iter().map(|&j| names[j].clone()).collect();
+            return Err(crate::error::separation_refusal(policy, named).into());
+        }
         (Err(error), None) => return Err(error.into()),
     };
     fit.level = level;
@@ -1002,8 +1006,8 @@ impl Hurdle {
     /// not a whole number at least 0, [`Error::Invalid`] when the two views
     /// differ in response or weights, [`Error::Unsupported`] for weights
     /// that are not prior weights, [`Error::Undefined`] without both zero
-    /// and positive counts, [`Error::Separation`] when separation makes the
-    /// fit fail, [`Error::Aliased`] for an aliased column of either design,
+    /// and positive counts, [`Error::Refused`] coded `fit.separation` when
+    /// separation makes the fit fail, [`Error::Aliased`] for an aliased column of either design,
     /// and the errors of [`Glm::fit`] and of the Newton steps
     /// ([`Error::Singular`]).
     pub fn fit_data(
@@ -1023,7 +1027,7 @@ impl Hurdle {
             GlmData::from_parts(zero.x(), &positive, checked.weights, zero.offset(), None)?;
         let separated = separated_columns(self.policy, &zero_data)?;
         let result = self.fit_unchecked(count, zero, &checked, &zero_data);
-        settled(result, separated, self.policy, self.level)
+        settled(result, separated, zero, self.policy, self.level)
     }
 
     /// The fit of [`fit_data`](Self::fit_data) before the policy is applied.
@@ -1191,7 +1195,7 @@ impl ZeroInfl {
             GlmData::from_parts(zero.x(), &is_zero, checked.weights, zero.offset(), None)?;
         let separated = separated_columns(self.policy, &zero_data)?;
         let result = self.fit_unchecked(count, zero, &checked, &zero_data);
-        settled(result, separated, self.policy, self.level)
+        settled(result, separated, zero, self.policy, self.level)
     }
 
     /// The fit of [`fit_data`](Self::fit_data) before the policy is applied.

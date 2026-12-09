@@ -126,8 +126,8 @@ impl ResponseModel {
     /// with `what` [`POSITIVITY`], for a complete person whose fitted
     /// probability is below `10 * f64::EPSILON`; [`Error::Invalid`] for no
     /// complete or no incomplete person of positive weight; and
-    /// [`Error::NotConverged`] and [`Error::Aliased`] for a model that does
-    /// not converge or has an aliased column.
+    /// [`Error::Refused`] coded `fit.not_converged` for a model that does
+    /// not converge, and [`Error::Aliased`] for one with an aliased column.
     pub fn fit(
         complete: &[bool],
         design: MatRef<'_, f64>,
