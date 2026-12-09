@@ -1,7 +1,8 @@
-//! Optimisers for the small problems of statistical estimation. The only
-//! dependency is `rayon`, and it is optional.
+//! Optimisers for the small problems of statistical estimation. The outside
+//! dependencies, `rayon` and `serde`, are optional.
 //!
-//! BFGS on a smooth function, with its gradient, and a check that it converged:
+//! BFGS on a smooth function, with its gradient. A search that does not
+//! converge is an error that carries its result:
 //!
 //! ```
 //! use epistat_optim::prelude::*;
@@ -11,7 +12,7 @@
 //!     let value = (p[0] - 3.0).powi(2) + 2.0 * (p[1] + 1.0).powi(2);
 //!     (value, vec![2.0 * (p[0] - 3.0), 4.0 * (p[1] + 1.0)])
 //! };
-//! let minimum = Bfgs::default().minimize(&[0.0, 0.0], f, None)?.require_converged()?;
+//! let minimum = Bfgs::new().minimize(&[0.0, 0.0], f, None)?;
 //! assert!((minimum.x[0] - 3.0).abs() < 1e-6 && (minimum.x[1] + 1.0).abs() < 1e-6);
 //! # Ok::<(), epistat_optim::Error>(())
 //! ```
@@ -22,12 +23,12 @@
 //!
 //! | R | epistat |
 //! |---|---|
-//! | `optim(x0, fn, gr, method = "BFGS")` | `Bfgs::default().minimize(&x0, f, None)?`, where `f` returns the value and the gradient |
-//! | `optim(x0, fn)`, Nelder-Mead | `NelderMead::default().minimize(simplex, f)?`, from a starting simplex |
-//! | `optim(...)$convergence == 0` | `minimum.converged`, or `minimum.require_converged()?` |
-//! | `optim(..., control = list(maxit = 50))` | `Bfgs { max_iterations: 50, ..Bfgs::default() }` |
-//! | `optimize(f, c(lo, hi))` | `brent::minimize(\|x\| Ok::<_, epistat_optim::Error>(f(x)), lo, hi, &Brent::default())?` |
-//! | `uniroot(f, c(lo, hi))` | `root::itp(f, lo, hi, &Itp::default())?` |
+//! | `optim(x0, fn, gr, method = "BFGS")` | `Bfgs::new().minimize(&x0, f, None)?`, where `f` returns the value and the gradient |
+//! | `optim(x0, fn)`, Nelder-Mead | `NelderMead::new().minimize(simplex, f)?`, from a starting simplex |
+//! | `optim(...)$convergence == 0` | `Ok`; a search that did not converge is `FitError::Refused`, or `Ok` with `minimum.converged()` false under `.policy(FitPolicy::strict().accept_non_convergence())` |
+//! | `optim(..., control = list(maxit = 50))` | `Bfgs::new().max_iterations(50)` |
+//! | `optimize(f, c(lo, hi))` | `Brent::new().minimize(\|x\| Ok::<_, epistat_optim::Error>(f(x)), lo, hi)?` |
+//! | `uniroot(f, c(lo, hi))` | `Itp::new().solve(f, lo, hi)?` |
 //!
 //! - [`bfgs`]: BFGS with the line search of Moré and Thuente, for smooth
 //!   functions with a gradient.
@@ -53,17 +54,19 @@
 //!   `rayon` feature, with a selection that does not depend on thread count.
 //!
 //! Each module describes its algorithm, stopping rules and defaults, and lists
-//! its references. Every solver returns the crate's one [`Error`].
+//! its references. Every solver fails with the crate's one [`Error`].
 //!
 //! The iterative searches (BFGS, Nelder-Mead, Brent, bisection, ITP and
-//! Frank-Wolfe) return `Ok` when they reach their iteration limit, with
-//! `converged: false` and the [`Termination`] that ended them; call
-//! `require_converged()` on the result for an error instead. The simplex
-//! solvers return [`Error::IterationLimit`] when their pivot budget runs out.
+//! Frank-Wolfe) refuse a result that did not converge: they return
+//! [`FitError::Refused`] with the result, its [`Termination`] and its
+//! diagnostics inside, unless their [`FitPolicy`] accepts non-convergence
+//! ([`termination`] says more). `?` turns the refusal into
+//! [`Error::Refused`]. The simplex solvers return [`Error::IterationLimit`]
+//! when their pivot budget runs out.
 #![warn(missing_docs)]
 
 mod error;
-mod termination;
+pub mod termination;
 
 pub mod bfgs;
 pub mod bounded_simplex;
@@ -81,26 +84,28 @@ pub use termination::Termination;
 
 // Types of other crates that the public signatures name, so that a caller
 // needs no second dependency, and no second version of one, to use them.
-pub use epistat_core::{Classify, ErrorKind, InputError};
+pub use epistat_core::{Classify, Concept, Diagnostics, ErrorKind, FitError, FitPolicy, InputError};
 
 /// The names a first program uses, for `use epistat_optim::prelude::*;`.
 ///
 /// ```
 /// use epistat_optim::prelude::*;
 ///
-/// let root = root::itp(|x| x * x - 2.0, 0.0, 2.0, &Itp::default())?.require_converged()?;
+/// let root = Itp::new().solve(|x| x * x - 2.0, 0.0, 2.0)?;
 /// assert!((root.x - 2.0_f64.sqrt()).abs() < 1e-3);
-/// let best = brent::minimize(|x| Ok::<_, epistat_optim::Error>((x - 1.0).powi(2)), -5.0, 5.0, &Brent::default())?;
+/// let best = Brent::new().minimize(|x| Ok::<_, epistat_optim::Error>((x - 1.0).powi(2)), -5.0, 5.0)?;
 /// assert!((best.x - 1.0).abs() < 1e-3);
 /// # Ok::<(), epistat_optim::Error>(())
 /// ```
 pub mod prelude {
     pub use crate::bfgs::{Bfgs, MoreThuente};
+    pub use crate::branch_and_bound::BranchAndBound;
     pub use crate::brent::Brent;
+    pub use crate::frank_wolfe::FrankWolfe;
     pub use crate::nelder_mead::NelderMead;
     pub use crate::root::{Bisection, Itp};
     pub use crate::{
-        Termination, bfgs, bounded_simplex, branch_and_bound, brent, frank_wolfe, min_cost_flow,
+        FitPolicy, Termination, bfgs, bounded_simplex, branch_and_bound, brent, frank_wolfe, min_cost_flow,
         multistart, nelder_mead, root, simplex,
     };
 }

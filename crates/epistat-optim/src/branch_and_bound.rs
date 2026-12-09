@@ -119,7 +119,7 @@
 //! rounded, and the smaller program is searched within 250 relaxations. Then
 //! 256, 1024, 4096 and 16384 free columns are tried \[6\]. Each solution is a
 //! solution of the whole program, so it can only raise the incumbent, and the
-//! proof of optimality, by bound, is unchanged. [`Options::neighbourhood_search`]
+//! proof of optimality, by bound, is unchanged. [`BranchAndBound::neighbourhood_search`]
 //! turns this and the root repair and local searches off.
 //!
 //! # Limits and the gap
@@ -157,7 +157,7 @@
 //! # Example
 //!
 //! ```
-//! use epistat_optim::branch_and_bound::{MixedBinaryProgram, Options, Status, solve};
+//! use epistat_optim::branch_and_bound::{BranchAndBound, MixedBinaryProgram, Status};
 //!
 //! // max 5 x0 + 4 x1 + 3 x2  s.t.  2 x0 + 3 x1 + x2 <= 5
 //! let program = MixedBinaryProgram {
@@ -171,7 +171,7 @@
 //!     binary: &[true; 3],
 //!     integer: &[],
 //! };
-//! let solution = solve(&program, &Options::default()).unwrap();
+//! let solution = BranchAndBound::new().solve(&program).unwrap();
 //! assert_eq!(solution.status, Status::Optimal);
 //! assert!((solution.objective - 9.0).abs() < 1e-9);
 //! ```
@@ -199,7 +199,7 @@
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use epistat_core::{Extensible, InputError, check};
+use epistat_core::{InputError, check};
 
 use crate::Error;
 use crate::bounded_simplex::{BoundedSimplex, DualBound, Snapshot};
@@ -237,30 +237,32 @@ pub struct MixedBinaryProgram<'a> {
     pub integer: &'a [bool],
 }
 
-/// Limits on the search, and whether to run the root heuristics. `None` is no
-/// limit.
-#[derive(Debug, Clone, Copy)]
-pub struct Options {
-    /// The most relaxations to solve, the root included.
-    pub node_limit: Option<u64>,
-    /// The most time to spend. The result then depends on the machine.
-    pub time_limit: Option<Duration>,
-    /// Run the repair, local and neighbourhood searches at the root, see the
-    /// [module](self) documentation. They only ever improve the incumbent, so
-    /// they change how fast the search ends and not the optimum it proves.
-    pub neighbourhood_search: bool,
-    #[doc(hidden)]
-    pub _extensible: Extensible,
+epistat_core::spec! {
+    /// Branch and bound: limits on the search, and whether to run the root
+    /// heuristics.
+    #[derive(Debug, Clone, Copy, PartialEq)]
+    pub struct BranchAndBound {
+        optional {
+            /// Run the repair, local and neighbourhood searches at the root,
+            /// see the [module](self) documentation. They only ever improve
+            /// the incumbent, so they change how fast the search ends and not
+            /// the optimum it proves. On by default.
+            neighbourhood_search / get_neighbourhood_search: bool = true, r _;
+        }
+        maybe {
+            /// The most relaxations to solve, the root included. Unset, no
+            /// limit.
+            node_limit / get_node_limit: u64, r _;
+            /// The most time to spend. The result then depends on the machine.
+            /// Unset, no limit.
+            time_limit / get_time_limit: Duration, r _;
+        }
+    }
 }
 
-impl Default for Options {
+impl Default for BranchAndBound {
     fn default() -> Self {
-        Self {
-            node_limit: None,
-            time_limit: None,
-            neighbourhood_search: true,
-            _extensible: Extensible::NEW,
-        }
+        Self::new()
     }
 }
 
@@ -278,7 +280,7 @@ pub enum Status {
     TimeLimit,
 }
 
-/// The result of [`solve`].
+/// The result of [`BranchAndBound::solve`].
 #[non_exhaustive]
 #[derive(Debug, Clone)]
 pub struct Solution {
@@ -307,16 +309,17 @@ impl Solution {
     }
 }
 
-/// The error of [`solve`] under its name in 0.1.
-#[doc(hidden)]
-#[deprecated(since = "0.2.0", note = "use `epistat_optim::Error`; removed in 0.3.0")]
-pub type MipError = Error;
+impl BranchAndBound {
+    /// Solves the program by branch and bound.
+    ///
+    /// # Errors
+    /// See [`Error`].
+    pub fn solve(&self, program: &MixedBinaryProgram<'_>) -> Result<Solution, Error> {
+        solve(program, self)
+    }
+}
 
-/// Solves the program by branch and bound.
-///
-/// # Errors
-/// See [`Error`].
-pub fn solve(program: &MixedBinaryProgram<'_>, options: &Options) -> Result<Solution, Error> {
+fn solve(program: &MixedBinaryProgram<'_>, options: &BranchAndBound) -> Result<Solution, Error> {
     let deadline = options.time_limit.map(|d| Instant::now() + d);
     validate(program)?;
     let mut budget = Budget {

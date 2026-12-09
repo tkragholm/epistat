@@ -20,12 +20,16 @@ rustdoc-args = ["--cfg", "docsrs"]
 
 [features]
 rayon = ["dep:rayon"]
+# Serialize and deserialize the solvers' settings, for bindings that fill
+# them from a dictionary.
+serde = ["dep:serde", "epistat-core/serde", "epistat-rng/serde"]
 
 [dependencies]
 epistat-core = { path = "../epistat-core", version = "0.1.0" }
 epistat-rng = { path = "../epistat-rng", version = "0.2.0" }
 epistat-simd = { path = "../epistat-simd", version = "0.1.0" }
 rayon = { version = "1.10", optional = true }
+serde = { version = "1.0.200", features = ["derive"], optional = true }
 
 [dev-dependencies]
 epistat-simd = { path = "../epistat-simd", features = ["test-levels"] }

@@ -67,7 +67,10 @@
 //! one. It stops after step `t >= 2` when `f(t-1) - f(t) <= tolerance`, or
 //! after `max_iterations` steps, which is the loop of `synthdid`'s `sc.weight.fw`:
 //! that package passes `tolerance = min.decrease^2`. A step that does not lower
-//! `f` (to rounding) therefore ends the search too.
+//! `f` (to rounding) therefore ends the search too. A search that ends at
+//! `max_iterations` is refused unless its [`FitPolicy`] accepts
+//! non-convergence (see [`crate::termination`]); `synthdid` returns such a
+//! result without a warning.
 //!
 //! # Convergence
 //!
@@ -96,69 +99,63 @@
 //!    doi:10.1257/aer.20190159. R package `synthdid` 0.0.9, functions
 //!    `fw.step` and `sc.weight.fw`.
 
-use epistat_core::{Extensible, check};
+use epistat_core::{Diagnostics, FitError, FitPolicy, check};
 use epistat_simd::lanes;
 
 use crate::Termination;
 use crate::error::{Error, domain};
+use crate::termination::{diagnostics, settle};
 
-/// When [`SimplexLeastSquares::solve`] stops.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct FrankWolfeOptions {
-    /// Stop after step `t >= 2` when the objective fell by no more than this.
-    pub tolerance: f64,
-    /// The largest number of steps.
-    pub max_iterations: usize,
-    #[doc(hidden)]
-    pub _extensible: Extensible,
+epistat_core::spec! {
+    /// When [`SimplexLeastSquares::solve`] stops.
+    #[derive(Debug, Clone, Copy, PartialEq)]
+    pub struct FrankWolfe {
+        optional {
+            /// Stop after step $t \ge 2$ when the objective fell by no more
+            /// than this. The default, $10^{-6}$, is the square of
+            /// `sc.weight.fw`'s `min.decrease = 1e-3` in `synthdid`;
+            /// `synthdid_estimate` passes a `min.decrease` scaled by the noise
+            /// level of the outcome instead.
+            tolerance / get_tolerance: f64 = 1e-6, r "min.decrease";
+            /// The largest number of steps, by default `sc.weight.fw`'s 1000.
+            max_iterations / get_max_iterations: usize = 1000, r "max.iter";
+            /// What the search accepts of a result that did not converge.
+            policy / get_policy: FitPolicy = FitPolicy::strict(), r _;
+        }
+    }
 }
 
-impl Default for FrankWolfeOptions {
-    /// A tolerance of `1e-6` and 1000 steps, `sc.weight.fw`'s defaults in
-    /// `synthdid`: `max.iter = 1000` and `min.decrease = 1e-3`, whose square
-    /// is the tolerance. `synthdid_estimate` passes a `min.decrease` scaled
-    /// by the noise level of the outcome instead.
+impl Default for FrankWolfe {
     fn default() -> Self {
-        Self {
-            tolerance: 1e-6,
-            max_iterations: 1000,
-            _extensible: Extensible::NEW,
-        }
+        Self::new()
     }
 }
 
 /// The result of [`SimplexLeastSquares::solve`].
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
-#[must_use = "a search can stop without converging: check `converged` or call `require_converged()`"]
 pub struct FrankWolfeSolution {
     /// The last iterate, on the simplex.
     pub x: Vec<f64>,
     /// The objective after each step, `values.len()` steps in all.
     pub values: Vec<f64>,
-    /// `false` when the search stopped at `max_iterations` with the last
-    /// decrease still above the tolerance.
-    pub converged: bool,
     /// [`Termination::CostTolerance`] or [`Termination::MaxIterations`].
     pub termination: Termination,
+    diagnostics: Diagnostics,
 }
 
 impl FrankWolfeSolution {
-    /// The result, or [`Error::NotConverged`] when its convergence test was
-    /// not met.
-    ///
-    /// # Errors
-    ///
-    /// [`Error::NotConverged`] with the termination and the iterations used.
-    pub fn require_converged(self) -> Result<Self, Error> {
-        if self.converged {
-            Ok(self)
-        } else {
-            Err(Error::NotConverged {
-                termination: self.termination,
-                iterations: self.values.len(),
-            })
-        }
+    /// Whether the decrease fell to the tolerance before `max_iterations`.
+    #[must_use]
+    pub const fn converged(&self) -> bool {
+        self.termination.is_converged()
+    }
+
+    /// The convergence, with the steps as iterations, and the acceptances in
+    /// force.
+    #[must_use]
+    pub const fn diagnostics(&self) -> &Diagnostics {
+        &self.diagnostics
     }
 }
 
@@ -455,12 +452,15 @@ impl<'a> SimplexLeastSquares<'a> {
     ///
     /// # Errors
     ///
-    /// The errors of [`SimplexLeastSquares::start`].
+    /// [`FitError::Failed`] with the errors of
+    /// [`SimplexLeastSquares::start`]. [`FitError::Refused`], with the
+    /// solution inside, when the search ended at `max_iterations` and the
+    /// policy does not accept it.
     pub fn solve(
         &self,
         x0: Vec<f64>,
-        options: FrankWolfeOptions,
-    ) -> Result<FrankWolfeSolution, Error> {
+        options: &FrankWolfe,
+    ) -> Result<FrankWolfeSolution, FitError<FrankWolfeSolution, Error>> {
         let mut state = self.start(x0)?;
         let mut values = Vec::with_capacity(options.max_iterations.min(1 << 14));
         let mut converged = false;
@@ -473,16 +473,19 @@ impl<'a> SimplexLeastSquares<'a> {
                 break;
             }
         }
-        Ok(FrankWolfeSolution {
+        let termination = if converged {
+            Termination::CostTolerance
+        } else {
+            Termination::MaxIterations
+        };
+        let diagnostics = diagnostics(options.policy, termination, values.len());
+        let solution = FrankWolfeSolution {
             x: state.x,
             values,
-            converged,
-            termination: if converged {
-                Termination::CostTolerance
-            } else {
-                Termination::MaxIterations
-            },
-        })
+            termination,
+            diagnostics: diagnostics.clone(),
+        };
+        settle(solution, &diagnostics)
     }
 }
 

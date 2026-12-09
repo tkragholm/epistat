@@ -50,14 +50,15 @@
 //! 2. Forsythe GE, Malcolm MA, Moler CB. Computer Methods for Mathematical
 //!    Computations. Englewood Cliffs: Prentice-Hall; 1977. Chapter 8.
 
+use epistat_core::{Diagnostics, FitError, FitPolicy};
+
 use crate::Termination;
 use crate::error::{Error, domain};
-use epistat_core::Extensible;
+use crate::termination::{diagnostics, settle};
 
-/// The result of [`minimize`].
+/// The result of [`Brent::minimize`].
 #[non_exhaustive]
-#[derive(Debug, Clone, Copy, PartialEq)]
-#[must_use = "a search can stop without converging: check `converged` or call `require_converged()`"]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Minimum {
     /// The point found.
     pub x: f64,
@@ -67,75 +68,86 @@ pub struct Minimum {
     pub iterations: usize,
     /// The number of function evaluations, `iterations + 1`.
     pub evaluations: usize,
-    /// Whether the stopping rule was met before the iteration limit.
-    pub converged: bool,
     /// [`Termination::BracketTolerance`] or [`Termination::MaxIterations`].
     pub termination: Termination,
+    diagnostics: Diagnostics,
 }
 
 impl Minimum {
-    /// The result, or [`Error::NotConverged`] when its convergence test was
-    /// not met.
-    ///
-    /// # Errors
-    ///
-    /// [`Error::NotConverged`] with the termination and the iterations used.
-    pub fn require_converged(self) -> Result<Self, Error> {
-        if self.converged {
-            Ok(self)
-        } else {
-            Err(Error::NotConverged {
-                termination: self.termination,
-                iterations: self.iterations,
-            })
-        }
+    /// Whether the stopping rule was met before the iteration limit.
+    #[must_use]
+    pub const fn converged(&self) -> bool {
+        self.termination.is_converged()
+    }
+
+    /// The convergence and the acceptances in force.
+    #[must_use]
+    pub const fn diagnostics(&self) -> &Diagnostics {
+        &self.diagnostics
     }
 }
 
-/// Settings of [`minimize`], with R's `optimize` names in the docs.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Brent {
-    /// The tolerance of the point, R's `tol`. The default is R's,
-    /// `ε^(1/4)`.
-    pub tolerance: f64,
-    /// The most steps after the first point. R's `optimize` has no limit.
-    /// The default, 10,000, does not bind: golden-section search shrinks any
-    /// finite interval to the smallest `tol1` in fewer than 3,100 steps
-    /// (`2,100 ln 2 / ln 1.618`), and a parabolic step is taken only when it
-    /// is shorter than half the step before the last, so the search needs at
-    /// most a small multiple of that.
-    pub max_iterations: usize,
-    #[doc(hidden)]
-    pub _extensible: Extensible,
+epistat_core::spec! {
+    /// Brent's minimiser, with R's `optimize` names in the docs.
+    #[derive(Debug, Clone, Copy, PartialEq)]
+    pub struct Brent {
+        optional {
+            /// The tolerance of the point. The default is R's, $\varepsilon^{1/4}$.
+            tolerance / get_tolerance: f64 = f64::EPSILON.powf(0.25), r "tol";
+            /// The most steps after the first point. R's `optimize` has no
+            /// limit. The default, 10,000, does not bind: golden-section search
+            /// shrinks any finite interval to the smallest `tol1` in fewer than
+            /// 3,100 steps ($2100 \ln 2 / \ln 1.618$), and a parabolic step is
+            /// taken only when it is shorter than half the step before the
+            /// last, so the search needs at most a small multiple of that.
+            max_iterations / get_max_iterations: usize = 10_000, r _;
+            /// What the search accepts of a result that did not converge.
+            policy / get_policy: FitPolicy = FitPolicy::strict(), r _;
+        }
+    }
 }
 
 impl Default for Brent {
     fn default() -> Self {
-        Self {
-            tolerance: f64::EPSILON.powf(0.25),
-            max_iterations: 10_000,
-            _extensible: Extensible::NEW,
-        }
+        Self::new()
     }
 }
 
-/// A local minimum of `f` on `[lower, upper]` to within about the tolerance,
-/// by Brent's method, as described in the module documentation.
-///
-/// `f` returns `Ok` with the value at a point, or an error, which ends the
-/// search and is returned. A caller whose objective cannot fail uses
-/// [`Error`] as `E`.
-///
-/// # Errors
-///
-/// [`Error::Input`] when an end is not finite, `lower >= upper`, or the
-/// tolerance is not finite and positive; [`Error::NonFinite`] when `f` returns
-/// NaN or `-inf`; and any error `f` returns.
+impl Brent {
+    /// A local minimum of `f` on `[lower, upper]` to within about the
+    /// tolerance, by Brent's method, as described in the module
+    /// documentation.
+    ///
+    /// `f` returns `Ok` with the value at a point, or an error, which ends the
+    /// search and is returned. A caller whose objective cannot fail uses
+    /// [`Error`] as `E`.
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Failed`] with [`Error::Input`] when an end is not finite,
+    /// `lower >= upper`, or the tolerance is not finite and positive, with
+    /// [`Error::NonFinite`] when `f` returns NaN or `-inf`, and with any error
+    /// `f` returns. [`FitError::Refused`], with the result inside, when the
+    /// iteration limit ended the search and the policy does not accept it.
+    pub fn minimize<E: From<Error>>(
+        &self,
+        f: impl FnMut(f64) -> Result<f64, E>,
+        lower: f64,
+        upper: f64,
+    ) -> Result<Minimum, FitError<Minimum, E>> {
+        let mut minimum = search(f, lower, upper, self)?;
+        minimum.diagnostics = diagnostics(self.policy, minimum.termination, minimum.iterations);
+        let diagnostics = minimum.diagnostics.clone();
+        settle(minimum, &diagnostics)
+    }
+}
+
+/// The search of [`Brent::minimize`], with its diagnostics left empty.
 #[expect(
     clippy::float_cmp,
     reason = "points equal to the best one are compared exactly"
 )]
-pub fn minimize<E: From<Error>>(
+fn search<E: From<Error>>(
     mut f: impl FnMut(f64) -> Result<f64, E>,
     lower: f64,
     upper: f64,
@@ -245,11 +257,11 @@ pub fn minimize<E: From<Error>>(
         value: fx,
         iterations,
         evaluations: iterations + 1,
-        converged,
         termination: if converged {
             Termination::BracketTolerance
         } else {
             Termination::MaxIterations
         },
+        diagnostics: Diagnostics::default(),
     })
 }

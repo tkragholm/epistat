@@ -1,12 +1,36 @@
-//! Why an iterative solver stopped, and the check that it converged.
+//! Why an iterative solver stopped, and what a caller accepts of a search
+//! that did not converge.
 //!
-//! BFGS, Nelder-Mead, Brent's minimiser, bisection, ITP and Frank-Wolfe
-//! return `Ok` when they stop at their iteration limit, as R's `optim`,
-//! `optimize` and `uniroot` return with a flag or a warning. Their results
-//! carry `converged` and a [`Termination`] that says which rule ended the
-//! search, and `require_converged()` turns a result that did not converge
-//! into [`Error::NotConverged`](crate::Error::NotConverged) for a caller that
-//! wants an error instead.
+//! BFGS, Nelder-Mead, Brent's minimiser, bisection, ITP and Frank-Wolfe each
+//! take a [`FitPolicy`]. A search that stops without meeting its convergence
+//! test, at its iteration limit or on a rejected step, is refused by
+//! default: the call returns [`FitError::Refused`] with the result inside,
+//! and its [`Diagnostics`] say how many iterations ran. With
+//! `FitPolicy::strict().accept_non_convergence()` the result is returned,
+//! and its diagnostics record that non-convergence was accepted. Every
+//! result carries the [`Termination`] that names the rule that ended the
+//! search.
+
+use epistat_core::{Acceptances, Diagnostics, FitError, FitPolicy};
+
+use crate::error::ORIGIN;
+
+/// The diagnostics of a search that ended by `termination` after
+/// `iterations` iterations, under `policy`.
+pub(crate) fn diagnostics(
+    policy: FitPolicy,
+    termination: Termination,
+    iterations: usize,
+) -> Diagnostics {
+    Diagnostics::new(Acceptances::from(policy))
+        .with_convergence(termination.is_converged(), iterations)
+}
+
+/// `result` as it is when it converged or its policy accepts that it did
+/// not, and refused otherwise.
+pub(crate) fn settle<F, E>(result: F, diagnostics: &Diagnostics) -> Result<F, FitError<F, E>> {
+    FitError::check_with(result, ORIGIN, diagnostics)
+}
 
 /// The rule that ended an iterative search.
 #[non_exhaustive]

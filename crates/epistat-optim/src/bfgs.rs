@@ -51,8 +51,10 @@
 //!    only if the gradient at the last point has norm below
 //!    `gradient_tolerance`, and is [`Termination::MaxIterations`] otherwise.
 //!
-//! A result that is not converged is still `Ok`, as R's `optim` returns
-//! with `convergence = 1`; [`Minimum::require_converged`] makes it an error.
+//! A result that is not converged is refused, where R's `optim` returns it
+//! with `convergence = 1`: the call returns [`FitError::Refused`] with the
+//! result inside, unless [`Bfgs::policy`] accepts non-convergence (see
+//! [`crate::termination`]).
 //!
 //! The defaults are 100 iterations, `gradient_tolerance = sqrt(ε)` and
 //! `cost_tolerance = ε`, with `ε = f64::EPSILON`. Because rule 3 refuses a step
@@ -165,84 +167,76 @@
 //! 3. Fletcher R. Practical Methods of Optimization. 2nd ed. Chichester: Wiley;
 //!    1987. Chapter 3.
 
-use epistat_core::{Extensible, check};
+use epistat_core::{Diagnostics, FitError, FitPolicy, check};
 
 use crate::Termination;
 use crate::error::{Error, domain};
+use crate::termination::{diagnostics, settle};
 
-/// The Moré-Thuente line search: finds a step that satisfies the strong
-/// Wolfe conditions `f(x + a d) <= f(x) + c1 a g'd` and
-/// `|g(x + a d)'d| <= c2 |g'd|`.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct MoreThuente {
-    /// Sufficient decrease, in `(0, c2)`.
-    pub c1: f64,
-    /// Curvature, in `(c1, 1)`.
-    pub c2: f64,
-    /// The smallest step the search accepts.
-    pub step_min: f64,
-    /// The largest step the search tries.
-    pub step_max: f64,
-    /// Relative width of the interval of uncertainty at which the search
-    /// stops.
-    pub x_tolerance: f64,
-    /// The most cost and gradient evaluations in one search.
-    pub max_evaluations: usize,
-    #[doc(hidden)]
-    pub _extensible: Extensible,
-}
-
-impl Default for MoreThuente {
-    fn default() -> Self {
-        Self {
-            c1: 1e-4,
-            c2: 0.9,
-            step_min: f64::EPSILON.sqrt(),
-            step_max: f64::INFINITY,
-            x_tolerance: 1e-10,
-            max_evaluations: 40,
-            _extensible: Extensible::NEW,
+epistat_core::spec! {
+    /// The Moré-Thuente line search: finds a step that satisfies the strong
+    /// Wolfe conditions $f(x + a d) \le f(x) + c_1 a g'd$ and
+    /// $|g(x + a d)'d| \le c_2 |g'd|$.
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    pub struct MoreThuente {
+        optional {
+            /// Sufficient decrease, in $(0, c_2)$.
+            c1 / get_c1: f64 = 1e-4, r _;
+            /// Curvature, in $(c_1, 1)$.
+            c2 / get_c2: f64 = 0.9, r _;
+            /// The smallest step the search accepts.
+            step_min / get_step_min: f64 = f64::EPSILON.sqrt(), r _;
+            /// The largest step the search tries.
+            step_max / get_step_max: f64 = f64::INFINITY, r _;
+            /// Relative width of the interval of uncertainty at which the
+            /// search stops.
+            x_tolerance / get_x_tolerance: f64 = 1e-10, r _;
+            /// The most cost and gradient evaluations in one search.
+            max_evaluations / get_max_evaluations: usize = 40, r _;
         }
     }
 }
 
-/// BFGS on the inverse Hessian, starting from the identity unless told
-/// otherwise, with a [`MoreThuente`] search of initial step 1 along each
-/// direction.
-///
-/// Stops when the gradient norm is below `gradient_tolerance`, when the cost
-/// changes by less than `cost_tolerance` in an iteration, or after
-/// `max_iterations` iterations.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Bfgs {
-    /// The most iterations.
-    pub max_iterations: usize,
-    /// Stop when the gradient norm falls below this.
-    pub gradient_tolerance: f64,
-    /// Stop when an iteration changes the cost by less than this.
-    pub cost_tolerance: f64,
-    /// The line search used along each direction.
-    pub line_search: MoreThuente,
-    #[doc(hidden)]
-    pub _extensible: Extensible,
+impl Default for MoreThuente {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+epistat_core::spec! {
+    /// BFGS on the inverse Hessian, starting from the identity unless told
+    /// otherwise, with a [`MoreThuente`] search of initial step 1 along each
+    /// direction.
+    ///
+    /// Stops when the gradient norm is below `gradient_tolerance`, when the
+    /// cost changes by less than `cost_tolerance` in an iteration, or after
+    /// `max_iterations` iterations.
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    pub struct Bfgs {
+        optional {
+            /// The most iterations.
+            max_iterations / get_max_iterations: usize = 100, r "maxit";
+            /// Stop when the gradient norm falls below this.
+            gradient_tolerance / get_gradient_tolerance: f64 = f64::EPSILON.sqrt(), r _;
+            /// Stop when an iteration changes the cost by less than this.
+            cost_tolerance / get_cost_tolerance: f64 = f64::EPSILON, r _;
+            /// The line search used along each direction.
+            line_search / get_line_search: MoreThuente = MoreThuente::new(), r _;
+            /// What the search accepts of a result that did not converge.
+            policy / get_policy: FitPolicy = FitPolicy::strict(), r _;
+        }
+    }
 }
 
 impl Default for Bfgs {
     fn default() -> Self {
-        Self {
-            max_iterations: 100,
-            gradient_tolerance: f64::EPSILON.sqrt(),
-            cost_tolerance: f64::EPSILON,
-            line_search: MoreThuente::default(),
-            _extensible: Extensible::NEW,
-        }
+        Self::new()
     }
 }
 
 /// The best point found.
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
-#[must_use = "a search can stop without converging: check `converged` or call `require_converged()`"]
 pub struct Minimum {
     /// The point.
     pub x: Vec<f64>,
@@ -255,36 +249,26 @@ pub struct Minimum {
     /// The number of evaluations of the cost and gradient, the line searches'
     /// included.
     pub evaluations: usize,
-    /// Whether a tolerance was met before the iteration limit.
-    pub converged: bool,
     /// The stopping rule that ended the search, one of
     /// [`Termination::GradientTolerance`], [`Termination::CostTolerance`],
     /// [`Termination::StepRejected`] and [`Termination::MaxIterations`].
     pub termination: Termination,
+    diagnostics: Diagnostics,
 }
 
 impl Minimum {
-    /// The minimum, or [`Error::NotConverged`] when no tolerance was met.
-    ///
-    /// # Errors
-    ///
-    /// [`Error::NotConverged`] with the termination and the iterations used.
-    pub fn require_converged(self) -> Result<Self, Error> {
-        if self.converged {
-            Ok(self)
-        } else {
-            Err(Error::NotConverged {
-                termination: self.termination,
-                iterations: self.iterations,
-            })
-        }
+    /// Whether a tolerance was met before the iteration limit.
+    #[must_use]
+    pub const fn converged(&self) -> bool {
+        self.termination.is_converged()
+    }
+
+    /// The convergence and the acceptances in force.
+    #[must_use]
+    pub const fn diagnostics(&self) -> &Diagnostics {
+        &self.diagnostics
     }
 }
-
-/// The error of [`Bfgs::minimize`] under its name in 0.1.
-#[doc(hidden)]
-#[deprecated(since = "0.2.0", note = "use `epistat_optim::Error`; removed in 0.3.0")]
-pub type BfgsError = Error;
 
 impl Bfgs {
     /// Minimises `f`, which returns the cost and the gradient at a point,
@@ -296,16 +280,18 @@ impl Bfgs {
     ///
     /// # Errors
     ///
-    /// [`Error::Input`] for an empty start or one that is not finite, an inverse Hessian or gradient of
-    /// the wrong length, a cost or gradient that is not finite at the start,
-    /// or a line search with no evaluations; [`Error::NotDescent`] when a
-    /// direction does not descend.
+    /// [`FitError::Failed`] with [`Error::Input`] for an empty start or one
+    /// that is not finite, an inverse Hessian or gradient of the wrong length,
+    /// a cost or gradient that is not finite at the start, or a line search
+    /// with no evaluations, and with [`Error::NotDescent`] when a direction
+    /// does not descend. [`FitError::Refused`], with the result inside, when
+    /// no tolerance was met and the policy does not accept it.
     pub fn minimize(
         &self,
         x0: &[f64],
         mut f: impl FnMut(&[f64]) -> (f64, Vec<f64>),
         inverse_hessian: Option<Vec<f64>>,
-    ) -> Result<Minimum, Error> {
+    ) -> Result<Minimum, FitError<Minimum, Error>> {
         let mut evaluations = 0;
         let mut minimum = self.search_from(
             x0,
@@ -316,7 +302,9 @@ impl Bfgs {
             inverse_hessian,
         )?;
         minimum.evaluations = evaluations;
-        Ok(minimum)
+        minimum.diagnostics = diagnostics(self.policy, minimum.termination, minimum.iterations);
+        let diagnostics = minimum.diagnostics.clone();
+        settle(minimum, &diagnostics)
     }
 
     fn search_from(
@@ -343,12 +331,11 @@ impl Bfgs {
             gradient: grad.clone(),
             iterations: 0,
             evaluations: 0,
-            converged: false,
             termination: Termination::MaxIterations,
+            diagnostics: Diagnostics::default(),
         };
         for iteration in 1..=self.max_iterations {
             if norm(&grad) < self.gradient_tolerance {
-                best.converged = true;
                 best.termination = Termination::GradientTolerance;
                 return Ok(best);
             }
@@ -374,7 +361,6 @@ impl Bfgs {
                 && step.value > cost
             {
                 best.iterations = iteration;
-                best.converged = true;
                 best.termination = Termination::CostTolerance;
                 return Ok(best);
             }
@@ -396,11 +382,10 @@ impl Bfgs {
                 gradient: grad.clone(),
                 iterations: iteration,
                 evaluations: 0,
-                converged: false,
                 termination: Termination::MaxIterations,
+                diagnostics: Diagnostics::default(),
             };
             if (previous - cost).abs() < self.cost_tolerance {
-                best.converged = true;
                 best.termination = Termination::CostTolerance;
                 return Ok(best);
             }
@@ -409,8 +394,7 @@ impl Bfgs {
                 h = bfgs_update(&h, &s, &y, 1.0 / ys);
             }
         }
-        best.converged = norm(&best.gradient) < self.gradient_tolerance;
-        if best.converged {
+        if norm(&best.gradient) < self.gradient_tolerance {
             best.termination = Termination::GradientTolerance;
         }
         Ok(best)

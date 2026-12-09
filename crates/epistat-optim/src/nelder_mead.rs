@@ -17,8 +17,10 @@
 //! ```
 //!
 //! The coefficients are `α` for reflection, `γ` for expansion, `ρ` for
-//! contraction and `σ` for shrinkage, with defaults 1, 2, 0.5 and 0.5, the
-//! standard values \[1\] \[2\]. The reflected point is
+//! contraction and `σ` for shrinkage, set by [`NelderMead::reflection`],
+//! [`NelderMead::expansion`], [`NelderMead::contraction`] and
+//! [`NelderMead::shrink`], with defaults 1, 2, 0.5 and 0.5, the standard
+//! values \[1\] \[2\]. The reflected point is
 //!
 //! ```text
 //! x_r = c + α (c - x_n)
@@ -49,7 +51,9 @@
 //! `f64::EPSILON`. Below it the search stops and is converged. It also stops, not
 //! converged, after `max_iterations` iterations, by default 1000, or when the best
 //! cost is `-∞`. The test is made before the first iteration, so a simplex whose
-//! vertices have equal costs returns at once with 0 iterations.
+//! vertices have equal costs returns at once with 0 iterations. A search that
+//! did not converge is refused unless its [`FitPolicy`] accepts
+//! non-convergence (see [`crate::termination`]).
 //!
 //! The standard deviation measures the spread of the costs and not of the
 //! vertices, so a simplex on a flat ridge can stop while the vertices are far
@@ -69,48 +73,44 @@
 //!    Nelder-Mead simplex method in low dimensions. SIAM J Optim.
 //!    1998;9(1):112-47. doi:10.1137/S1052623496303470
 
-use epistat_core::{Extensible, check};
+use epistat_core::{Diagnostics, FitError, FitPolicy, check};
 
+use crate::termination::{diagnostics, settle};
 use crate::{Error, Termination};
 
-/// Settings for the Nelder-Mead method.
-#[derive(Debug, Clone, PartialEq)]
-pub struct NelderMead {
-    /// Stop when the sample standard deviation of the vertex costs is below
-    /// this value. Default `f64::EPSILON`.
-    pub sd_tolerance: f64,
-    /// Maximum number of iterations. Default 1000.
-    pub max_iterations: usize,
-    /// Reflection coefficient. Default 1.
-    pub alpha: f64,
-    /// Expansion coefficient. Default 2.
-    pub gamma: f64,
-    /// Contraction coefficient. Default 0.5.
-    pub rho: f64,
-    /// Shrink coefficient. Default 0.5.
-    pub sigma: f64,
-    #[doc(hidden)]
-    pub _extensible: Extensible,
+epistat_core::spec! {
+    /// Settings for the Nelder-Mead method.
+    #[derive(Debug, Clone, PartialEq)]
+    pub struct NelderMead {
+        optional {
+            /// Stop when the sample standard deviation of the vertex costs is
+            /// below this value.
+            sd_tolerance / get_sd_tolerance: f64 = f64::EPSILON, r _;
+            /// The most iterations.
+            max_iterations / get_max_iterations: usize = 1000, r "maxit";
+            /// The reflection coefficient `α`.
+            reflection / get_reflection: f64 = 1.0, r "alpha";
+            /// The expansion coefficient `γ`.
+            expansion / get_expansion: f64 = 2.0, r "gamma";
+            /// The contraction coefficient `ρ`.
+            contraction / get_contraction: f64 = 0.5, r "beta";
+            /// The shrink coefficient `σ`.
+            shrink / get_shrink: f64 = 0.5, r _;
+            /// What the search accepts of a result that did not converge.
+            policy / get_policy: FitPolicy = FitPolicy::strict(), r _;
+        }
+    }
 }
 
 impl Default for NelderMead {
     fn default() -> Self {
-        Self {
-            sd_tolerance: f64::EPSILON,
-            max_iterations: 1000,
-            alpha: 1.0,
-            gamma: 2.0,
-            rho: 0.5,
-            sigma: 0.5,
-            _extensible: Extensible::NEW,
-        }
+        Self::new()
     }
 }
 
 /// Result of a minimisation.
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
-#[must_use = "a search can stop without converging: check `converged` or call `require_converged()`"]
 pub struct Minimum {
     /// Best point found.
     pub x: Vec<f64>,
@@ -121,38 +121,26 @@ pub struct Minimum {
     /// Number of evaluations of the objective, the starting vertices
     /// included.
     pub evaluations: usize,
-    /// True if the standard deviation criterion was met, false if the
-    /// iteration cap stopped the search.
-    pub converged: bool,
     /// The stopping rule that ended the search,
     /// [`Termination::SpreadTolerance`], [`Termination::MaxIterations`] or
     /// [`Termination::UnboundedBelow`].
     pub termination: Termination,
+    diagnostics: Diagnostics,
 }
 
 impl Minimum {
-    /// The result, or [`Error::NotConverged`] when its convergence test was
-    /// not met.
-    ///
-    /// # Errors
-    ///
-    /// [`Error::NotConverged`] with the termination and the iterations used.
-    pub fn require_converged(self) -> Result<Self, Error> {
-        if self.converged {
-            Ok(self)
-        } else {
-            Err(Error::NotConverged {
-                termination: self.termination,
-                iterations: self.iterations,
-            })
-        }
+    /// Whether the standard deviation criterion was met.
+    #[must_use]
+    pub const fn converged(&self) -> bool {
+        self.termination.is_converged()
+    }
+
+    /// The convergence and the acceptances in force.
+    #[must_use]
+    pub const fn diagnostics(&self) -> &Diagnostics {
+        &self.diagnostics
     }
 }
-
-/// The error of [`NelderMead::minimize`] under its name in 0.1.
-#[doc(hidden)]
-#[deprecated(since = "0.2.0", note = "use `epistat_optim::Error`; removed in 0.3.0")]
-pub type NelderMeadError = Error;
 
 struct Vertex {
     x: Vec<f64>,
@@ -208,21 +196,25 @@ impl NelderMead {
     ///
     /// # Errors
     ///
-    /// Returns an error if the simplex is empty, ragged, has the wrong
+    /// [`FitError::Failed`] if the simplex is empty, ragged, has the wrong
     /// number of vertices or a coordinate that is not finite, or if the
-    /// objective returns NaN at a trial point.
+    /// objective returns NaN at a trial point. [`FitError::Refused`], with the
+    /// result inside, when the search did not converge and the policy does
+    /// not accept it.
     pub fn minimize(
         &self,
         simplex: Vec<Vec<f64>>,
         mut f: impl FnMut(&[f64]) -> f64,
-    ) -> Result<Minimum, Error> {
+    ) -> Result<Minimum, FitError<Minimum, Error>> {
         let mut evaluations = 0;
         let mut minimum = self.search_from(simplex, |x| {
             evaluations += 1;
             f(x)
         })?;
         minimum.evaluations = evaluations;
-        Ok(minimum)
+        minimum.diagnostics = diagnostics(self.policy, minimum.termination, minimum.iterations);
+        let diagnostics = minimum.diagnostics.clone();
+        settle(minimum, &diagnostics)
     }
 
     fn search_from(
@@ -253,10 +245,8 @@ impl NelderMead {
         best.offer(&vertices[0]);
 
         let mut iterations = 0;
-        let mut converged = false;
         let termination = loop {
             if cost_sd(&vertices) < self.sd_tolerance {
-                converged = true;
                 break Termination::SpreadTolerance;
             }
             if best.cost <= f64::NEG_INFINITY {
@@ -277,8 +267,8 @@ impl NelderMead {
             value: best.cost,
             iterations,
             evaluations: 0,
-            converged,
             termination,
+            diagnostics: Diagnostics::default(),
         })
     }
 
@@ -309,7 +299,7 @@ impl NelderMead {
         let reflected: Vec<f64> = centroid
             .iter()
             .zip(&vertices[last].x)
-            .map(|(&c, &w)| c + (c - w) * self.alpha)
+            .map(|(&c, &w)| c + (c - w) * self.reflection)
             .collect();
         let reflected_cost = f(&reflected);
 
@@ -319,7 +309,7 @@ impl NelderMead {
                 cost: reflected_cost,
             };
         } else if reflected_cost < best_cost {
-            let expanded = toward(&centroid, &reflected, self.gamma);
+            let expanded = toward(&centroid, &reflected, self.expansion);
             let expanded_cost = f(&expanded);
             vertices[last] = if expanded_cost < reflected_cost {
                 Vertex {
@@ -341,7 +331,7 @@ impl NelderMead {
             } else {
                 (&vertices[last].x, worst_cost)
             };
-            let contracted = toward(&centroid, from, self.rho);
+            let contracted = toward(&centroid, from, self.contraction);
             let contracted_cost = f(&contracted);
             let accepted = if outside {
                 contracted_cost <= reference
@@ -356,7 +346,7 @@ impl NelderMead {
             } else {
                 let origin = vertices[0].x.clone();
                 for v in &mut vertices[1..] {
-                    v.x = toward(&origin, &v.x, self.sigma);
+                    v.x = toward(&origin, &v.x, self.shrink);
                     v.cost = f(&v.x);
                 }
             }

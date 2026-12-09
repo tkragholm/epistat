@@ -2,43 +2,45 @@
 
 use std::fmt;
 
-use epistat_core::{Classify, ErrorKind, InputError};
+use epistat_core::{Classify, Concept, FitError, InputError, Refusal};
 
-use crate::Termination;
 use crate::branch_and_bound::Status;
 
 /// Why a solver refused its input or stopped without a solution.
 ///
 /// Every solver of the crate returns this type and uses the variants that
-/// apply to it; each solver's documentation lists them.
+/// apply to it; each solver's documentation lists them. The code of each
+/// variant, a core [`Concept`], is given in its documentation.
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 pub enum Error {
     /// The input cannot be used: a wrong length, a value that is not finite,
-    /// a bound above its upper bound, an interval that is empty.
+    /// a bound above its upper bound, an interval that is empty. The code is
+    /// that of the [`InputError`].
     Input(InputError),
-    /// `optim.no_sign_change`: the ends of a bracket do not have values of
+    /// `input.domain`: the ends of a bracket do not have values of
     /// opposite sign, or one of them is NaN, so the bracket need not hold a
     /// root.
     NoSignChange,
-    /// `optim.overflow`: a cost, capacity or supply is too large for 64-bit
+    /// `input.domain`: a cost, capacity or supply is too large for 64-bit
     /// arithmetic, or there are more nodes or arcs than the solver indexes.
     Overflow,
-    /// `optim.infeasible`: no point satisfies the constraints.
+    /// `fit.infeasible`: no point satisfies the constraints.
     Infeasible,
-    /// `optim.unbounded`: the objective increases without bound.
+    /// `fit.undefined`: the objective increases without bound, so the
+    /// optimum does not exist.
     Unbounded,
-    /// `optim.dual_infeasible`: a non-basic column of a bounded program has a
+    /// `fit.infeasible`: a non-basic column of a bounded program has a
     /// reduced cost its bounds cannot absorb, so the starting basis is not dual
     /// feasible. The program is unbounded or infeasible.
     DualInfeasible,
-    /// `optim.singular`: a basis could not be factorised.
+    /// `fit.singular`: a basis could not be factorised.
     Singular,
-    /// `optim.iteration_limit`: the pivot budget ran out.
+    /// `fit.not_converged`: the pivot budget ran out.
     IterationLimit,
-    /// `optim.time_limit`: the deadline passed.
+    /// `fit.not_converged`: the deadline passed.
     TimeLimit,
-    /// `optim.no_solution`: a limit ended branch and bound before any integer
+    /// `fit.not_converged`: a limit ended branch and bound before any integer
     /// solution was found.
     NoSolution {
         /// How the search ended.
@@ -46,29 +48,25 @@ pub enum Error {
         /// The best upper bound proved.
         bound: f64,
     },
-    /// `optim.numerical`: an integer solution broke a row by more than rounding
-    /// explains.
+    /// `fit.singular`: an integer solution broke a row by more than rounding
+    /// explains, the mark of an ill-conditioned basis.
     Numerical,
-    /// `optim.not_descent`: a search direction of BFGS is not a descent
+    /// `fit.singular`: a search direction of BFGS is not a descent
     /// direction, as when a starting inverse Hessian is not positive definite.
     NotDescent,
-    /// `optim.non_finite`: a function returned a value at `x` that a search
+    /// `input.not_finite`: a function returned a value at `x` that a search
     /// cannot use: NaN, or `-inf` where a minimum is sought.
     NonFinite {
         /// The point at which the value was returned.
         x: f64,
     },
-    /// `optim.unordered`: an objective value of Nelder-Mead at a trial point
+    /// `input.not_finite`: an objective value of Nelder-Mead at a trial point
     /// cannot be ordered, such as NaN.
     Unordered,
-    /// `optim.not_converged`: an iterative search stopped without meeting its
-    /// convergence test, returned by `require_converged()` on its result.
-    NotConverged {
-        /// The rule that ended the search.
-        termination: Termination,
-        /// The iterations used.
-        iterations: usize,
-    },
+    /// An iterative search refused its result, which did not converge, and
+    /// the caller passed the refusal on with `?`. The code is that of the
+    /// [`Refusal`], `fit.not_converged`.
+    Refused(Refusal),
 }
 
 impl fmt::Display for Error {
@@ -94,13 +92,7 @@ impl fmt::Display for Error {
             Self::NotDescent => f.write_str("the search direction is not a descent direction"),
             Self::NonFinite { x } => write!(f, "the function is not usable at {x}"),
             Self::Unordered => f.write_str("the objective returned a value that cannot be ordered"),
-            Self::NotConverged {
-                termination,
-                iterations,
-            } => write!(
-                f,
-                "the search did not converge in {iterations} iterations: {termination}"
-            ),
+            Self::Refused(refusal) => refusal.fmt(f),
         }
     }
 }
@@ -109,6 +101,7 @@ impl std::error::Error for Error {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::Input(error) => Some(error),
+            Self::Refused(refusal) => Some(refusal),
             _ => None,
         }
     }
@@ -120,35 +113,41 @@ impl From<InputError> for Error {
     }
 }
 
+impl From<Refusal> for Error {
+    fn from(refusal: Refusal) -> Self {
+        Self::Refused(refusal)
+    }
+}
+
+impl<F> From<FitError<F, Error>> for Error {
+    fn from(error: FitError<F, Error>) -> Self {
+        error.into_error()
+    }
+}
+
 impl Classify for Error {
-    fn kind(&self) -> ErrorKind {
+    fn code(&self) -> Concept {
         match self {
-            Self::Input(error) => error.kind(),
-            Self::NoSignChange | Self::Overflow => ErrorKind::Input,
-            _ => ErrorKind::Numerical,
+            Self::Input(error) => error.code(),
+            Self::Refused(refusal) => refusal.code(),
+            Self::NoSignChange | Self::Overflow => Concept::Domain,
+            Self::Infeasible | Self::DualInfeasible => Concept::Infeasible,
+            Self::Unbounded => Concept::Undefined,
+            Self::Singular | Self::Numerical | Self::NotDescent => Concept::Singular,
+            Self::IterationLimit | Self::TimeLimit | Self::NoSolution { .. } => {
+                Concept::NotConverged
+            }
+            Self::NonFinite { .. } | Self::Unordered => Concept::NotFinite,
         }
     }
 
-    fn code(&self) -> &'static str {
-        match self {
-            Self::Input(error) => error.code(),
-            Self::NoSignChange => "optim.no_sign_change",
-            Self::Overflow => "optim.overflow",
-            Self::Infeasible => "optim.infeasible",
-            Self::Unbounded => "optim.unbounded",
-            Self::DualInfeasible => "optim.dual_infeasible",
-            Self::Singular => "optim.singular",
-            Self::IterationLimit => "optim.iteration_limit",
-            Self::TimeLimit => "optim.time_limit",
-            Self::NoSolution { .. } => "optim.no_solution",
-            Self::Numerical => "optim.numerical",
-            Self::NotDescent => "optim.not_descent",
-            Self::NonFinite { .. } => "optim.non_finite",
-            Self::Unordered => "optim.unordered",
-            Self::NotConverged { .. } => "optim.not_converged",
-        }
+    fn origin(&self) -> &'static str {
+        ORIGIN
     }
 }
+
+/// The crate's name, the origin of its errors and refusals.
+pub(crate) const ORIGIN: &str = "epistat-optim";
 
 /// The InputError of a scalar outside its domain.
 pub(crate) const fn domain(what: &'static str, value: f64, domain: &'static str) -> Error {

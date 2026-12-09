@@ -7,7 +7,7 @@
 //!
 //! # Bisection
 //!
-//! [`bisect`] keeps a bracket `[a, b]` whose end values differ in sign, a
+//! [`Bisection::solve`] keeps a bracket `[a, b]` whose end values differ in sign, a
 //! value below zero counting as negative and zero or above as non-negative.
 //! Each step evaluates the midpoint `m = a + (b - a) / 2` and replaces the end
 //! whose value has the sign of `f(m)`. It stops, converged, when the midpoint
@@ -27,7 +27,7 @@
 //!
 //! # ITP
 //!
-//! [`itp`] is the interpolate, truncate and project method \[1\]. Each step
+//! [`Itp::solve`] is the interpolate, truncate and project method \[1\]. Each step
 //! computes the regula falsi point `x_f` of the bracket `[a, b]`, moves it
 //! towards the midpoint `m` by `delta = kappa1 (b - a)^kappa2` (or to `m` when
 //! it is closer than that), and projects the result into the ball of radius
@@ -54,20 +54,25 @@
 //! The function may return an infinite value, which counts by its sign; the
 //! step is then the midpoint. A NaN value is an error.
 //!
+//! A search of either kind that ends at its iteration limit is refused
+//! unless its [`FitPolicy`] accepts non-convergence (see
+//! [`crate::termination`]).
+//!
 //! # References
 //!
 //! 1. Oliveira IFD, Takahashi RHC. An enhancement of the bisection method
 //!    average performance preserving minmax optimality. ACM Trans Math Softw.
 //!    2020;47(1):5. doi:10.1145/3423597
 
+use epistat_core::{Diagnostics, FitError, FitPolicy};
+
 use crate::Termination;
 use crate::error::{Error, domain};
-use epistat_core::Extensible;
+use crate::termination::{diagnostics, settle};
 
 /// A root found in a bracket.
 #[non_exhaustive]
-#[derive(Debug, Clone, Copy, PartialEq)]
-#[must_use = "a search can stop without converging: check `converged` or call `require_converged()`"]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Root {
     /// The root.
     pub x: f64,
@@ -77,94 +82,141 @@ pub struct Root {
     pub iterations: usize,
     /// The number of function evaluations, the two ends included.
     pub evaluations: usize,
-    /// Whether the stopping rule was met before the iteration limit.
-    pub converged: bool,
     /// [`Termination::BracketTolerance`], [`Termination::ExactRoot`] or
     /// [`Termination::MaxIterations`].
     pub termination: Termination,
+    diagnostics: Diagnostics,
 }
 
 impl Root {
-    /// The result, or [`Error::NotConverged`] when its convergence test was
-    /// not met.
-    ///
-    /// # Errors
-    ///
-    /// [`Error::NotConverged`] with the termination and the iterations used.
-    pub fn require_converged(self) -> Result<Self, Error> {
-        if self.converged {
-            Ok(self)
-        } else {
-            Err(Error::NotConverged {
-                termination: self.termination,
-                iterations: self.iterations,
-            })
-        }
+    /// Whether the stopping rule was met before the iteration limit.
+    #[must_use]
+    pub const fn converged(&self) -> bool {
+        self.termination.is_converged()
+    }
+
+    /// The convergence and the acceptances in force.
+    #[must_use]
+    pub const fn diagnostics(&self) -> &Diagnostics {
+        &self.diagnostics
+    }
+
+    /// The root with its diagnostics under `policy`, refused when it did not
+    /// converge and the policy does not accept that.
+    fn settle(mut self, policy: FitPolicy) -> Result<Self, FitError<Self, Error>> {
+        self.diagnostics = diagnostics(policy, self.termination, self.iterations);
+        let diagnostics = self.diagnostics.clone();
+        settle(self, &diagnostics)
     }
 }
 
-/// Settings of [`bisect`].
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Bisection {
-    /// The most steps.
-    pub max_iterations: usize,
-    /// The width of bracket below which the search stops, added to the
-    /// relative part.
-    pub absolute_tolerance: f64,
-    /// The width of bracket below which the search stops, as a multiple of
-    /// the magnitude of the midpoint.
-    pub relative_tolerance: f64,
-    #[doc(hidden)]
-    pub _extensible: Extensible,
+epistat_core::spec! {
+    /// Bisection in a bracket.
+    #[derive(Debug, Clone, Copy, PartialEq)]
+    pub struct Bisection {
+        optional {
+            /// The most steps. The default, 2,200, reaches adjacent doubles
+            /// from any finite bracket.
+            max_iterations / get_max_iterations: usize = 2_200, r "maxiter";
+            /// The width of bracket below which the search stops, added to the
+            /// relative part. The default is 0.
+            absolute_tolerance / get_absolute_tolerance: f64 = 0.0, r _;
+            /// The width of bracket below which the search stops, as a
+            /// multiple of the magnitude of the midpoint. The default is
+            /// $2\varepsilon$.
+            relative_tolerance / get_relative_tolerance: f64 = 2.0 * f64::EPSILON, r _;
+            /// What the search accepts of a result that did not converge.
+            policy / get_policy: FitPolicy = FitPolicy::strict(), r _;
+        }
+    }
 }
 
 impl Default for Bisection {
-    /// 2,200 steps, no absolute tolerance and a relative tolerance of `2 ε`:
-    /// the search runs to adjacent doubles or to a bracket of relative width
-    /// `2 ε`.
     fn default() -> Self {
-        Self {
-            max_iterations: 2_200,
-            absolute_tolerance: 0.0,
-            relative_tolerance: 2.0 * f64::EPSILON,
-            _extensible: Extensible::NEW,
-        }
+        Self::new()
     }
 }
 
-/// Settings of [`itp`], with the names of Oliveira and Takahashi.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Itp {
-    /// The largest distance allowed between the result and a sign change,
-    /// the paper's `epsilon`. The default is R's `uniroot` tolerance,
-    /// `ε^(1/4)`.
-    pub tolerance: f64,
-    /// The truncation factor `kappa1`, positive. `None`, the default, takes
-    /// `0.2 / (upper - lower)`.
-    pub kappa1: Option<f64>,
-    /// The truncation exponent `kappa2`, in `[1, 1 + phi)` with `phi` the
-    /// golden ratio. The default is 2.
-    pub kappa2: f64,
-    /// The slack `n0` over bisection's step count. The default is 1.
-    pub n0: usize,
-    /// The most steps. The default has no effect, since the search ends
-    /// within `n_half + n0` steps; a smaller limit ends it early, not
-    /// converged.
-    pub max_iterations: usize,
-    #[doc(hidden)]
-    pub _extensible: Extensible,
+epistat_core::spec! {
+    /// The ITP method in a bracket, with the names of Oliveira and Takahashi.
+    #[derive(Debug, Clone, Copy, PartialEq)]
+    pub struct Itp {
+        optional {
+            /// The largest distance allowed between the result and a sign
+            /// change, the paper's $\epsilon$. The default is R's `uniroot`
+            /// tolerance, $\varepsilon^{1/4}$.
+            tolerance / get_tolerance: f64 = f64::EPSILON.powf(0.25), r "tol";
+            /// The truncation exponent $\kappa_2$, in $[1, 1 + \phi)$ with
+            /// $\phi$ the golden ratio. The default is 2.
+            kappa2 / get_kappa2: f64 = 2.0, r _;
+            /// The slack $n_0$ over bisection's step count. The default is 1.
+            n0 / get_n0: usize = 1, r _;
+            /// The most steps. The default has no effect, since the search ends
+            /// within $n_{1/2} + n_0$ steps; a smaller limit ends it early, not
+            /// converged.
+            max_iterations / get_max_iterations: usize = usize::MAX, r "maxiter";
+            /// What the search accepts of a result that did not converge.
+            policy / get_policy: FitPolicy = FitPolicy::strict(), r _;
+        }
+        maybe {
+            /// The truncation factor $\kappa_1$, positive. Unset, it is
+            /// $0.2 / (b_0 - a_0)$.
+            kappa1 / get_kappa1: f64, r _;
+        }
+    }
 }
 
 impl Default for Itp {
     fn default() -> Self {
-        Self {
-            tolerance: f64::EPSILON.powf(0.25),
-            kappa1: None,
-            kappa2: 2.0,
-            n0: 1,
-            max_iterations: usize::MAX,
-            _extensible: Extensible::NEW,
-        }
+        Self::new()
+    }
+}
+
+impl Bisection {
+    /// A root of `f` in `[lower, upper]` by bisection, as described in the
+    /// module documentation.
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Failed`] with [`Error::Input`] when an end is not finite,
+    /// `lower >= upper`, or a tolerance is negative or not finite, and with
+    /// [`Error::NoSignChange`] when `f` does not have values of opposite sign
+    /// at the ends. [`FitError::Refused`], with the root inside, when the
+    /// iteration limit ended the search and the policy does not accept it.
+    pub fn solve(
+        &self,
+        f: impl FnMut(f64) -> f64,
+        lower: f64,
+        upper: f64,
+    ) -> Result<Root, FitError<Root, Error>> {
+        bisect(f, lower, upper, self)?.settle(self.policy)
+    }
+}
+
+impl Itp {
+    /// A root of `f` in `[lower, upper]` by the ITP method of Oliveira and
+    /// Takahashi, as described in the module documentation.
+    ///
+    /// A root at an end is returned at once with no steps. `value` is `f(x)`;
+    /// when `x` is the midpoint of the last bracket, `f` is evaluated there
+    /// once more and the evaluation is counted.
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Failed`] with [`Error::Input`] when an end is not finite,
+    /// `lower >= upper`, the tolerance is not finite and positive, `kappa1`
+    /// is not finite and positive, or `kappa2` is outside $[1, 1 + \phi)$,
+    /// with [`Error::NonFinite`] when `f` is NaN at an evaluated point, and
+    /// with [`Error::NoSignChange`] when the values at the ends have the same
+    /// sign. [`FitError::Refused`], with the root inside, when the iteration
+    /// limit ended the search and the policy does not accept it.
+    pub fn solve(
+        &self,
+        f: impl FnMut(f64) -> f64,
+        lower: f64,
+        upper: f64,
+    ) -> Result<Root, FitError<Root, Error>> {
+        itp(f, lower, upper, self)?.settle(self.policy)
     }
 }
 
@@ -181,15 +233,8 @@ fn check_bracket(lower: f64, upper: f64) -> Result<(), Error> {
     Ok(())
 }
 
-/// A root of `f` in `[lower, upper]` by bisection, as described in the module
-/// documentation.
-///
-/// # Errors
-///
-/// [`Error::Input`] when an end is not finite, `lower >= upper`, or a
-/// tolerance is negative or not finite; [`Error::NoSignChange`] when `f` does
-/// not have values of opposite sign at the ends.
-pub fn bisect(
+/// The search of [`Bisection::solve`], with its diagnostics left empty.
+fn bisect(
     mut f: impl FnMut(f64) -> f64,
     lower: f64,
     upper: f64,
@@ -234,12 +279,12 @@ pub fn bisect(
         value: f(x),
         iterations,
         evaluations: iterations + 3,
-        converged,
         termination: if converged {
             Termination::BracketTolerance
         } else {
             Termination::MaxIterations
         },
+        diagnostics: Diagnostics::default(),
     })
 }
 
@@ -271,21 +316,8 @@ fn sign(y: f64) -> f64 {
     }
 }
 
-/// A root of `f` in `[lower, upper]` by the ITP method of Oliveira and
-/// Takahashi, as described in the module documentation.
-///
-/// A root at an end is returned at once with no steps. `value` is `f(x)`; when
-/// `x` is the midpoint of the last bracket, `f` is evaluated there once more
-/// and the evaluation is counted.
-///
-/// # Errors
-///
-/// [`Error::Input`] when an end is not finite, `lower >= upper`, the tolerance
-/// is not finite and positive, `kappa1` is not finite and positive, or
-/// `kappa2` is outside `[1, 1 + phi)`; [`Error::NonFinite`] when `f` is NaN at
-/// an evaluated point; [`Error::NoSignChange`] when the values at the ends
-/// have the same sign.
-pub fn itp(
+/// The search of [`Itp::solve`], with its diagnostics left empty.
+fn itp(
     mut f: impl FnMut(f64) -> f64,
     lower: f64,
     upper: f64,
@@ -321,8 +353,8 @@ pub fn itp(
         value,
         iterations,
         evaluations,
-        converged: Termination::is_converged(termination),
         termination,
+        diagnostics: Diagnostics::default(),
     };
     if ya == 0.0 {
         return Ok(done(a, ya, 0, 2, Termination::ExactRoot));
