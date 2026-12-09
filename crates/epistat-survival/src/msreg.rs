@@ -465,6 +465,7 @@ pub struct MsTransition {
 /// A coefficient: a column of the covariates, or the constant 1, in a set of
 /// transitions.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct MsTerm {
     /// The column of the covariate matrix, or `None` for the constant 1.
     pub column: Option<usize>,
@@ -496,6 +497,8 @@ impl MsTerm {
 
 /// The coefficients of the model.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 #[non_exhaustive]
 pub enum MsTerms {
     /// A coefficient for each covariate in each transition, covariate by
@@ -510,6 +513,8 @@ pub enum MsTerms {
 
 /// The baseline hazards of the transitions.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 #[non_exhaustive]
 pub enum MsBaseline {
     /// A baseline hazard of its own for each transition.

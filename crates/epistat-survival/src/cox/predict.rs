@@ -297,6 +297,8 @@ pub enum Centring {
 
 /// How the cumulative hazard handles tied events.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 #[non_exhaustive]
 pub enum CoxHazardType {
     /// `W / S_0` at each time, `ctype = 1`.
@@ -307,6 +309,8 @@ pub enum CoxHazardType {
 
 /// Which covariance matrix of the coefficients the standard errors use.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 #[non_exhaustive]
 pub enum CoxVariance {
     /// The cluster-robust matrix when the fit has one, otherwise the
