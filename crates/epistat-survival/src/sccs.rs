@@ -1307,6 +1307,41 @@ impl Pieces {
             .collect()
     }
 
+    /// One row per piece: `id`, `start`, `end`, `length`, `events`,
+    /// `age_band`, the risk window of each exposure series (`window` for one
+    /// series, `window_0`, `window_1`, .. for several, null outside every
+    /// window of the series), `season` and `calendar_period`. Bands, windows,
+    /// seasons and periods are counted from 0, as [`Pieces::columns`] numbers
+    /// them.
+    ///
+    /// # Panics
+    ///
+    /// Never: the columns have one length and distinct names.
+    #[must_use]
+    pub fn to_table(&self) -> Table<'static> {
+        let mut builder = Table::builder()
+            .col("id", self.person.clone())
+            .col("start", self.start.clone())
+            .col("end", self.end.clone())
+            .col("length", self.length())
+            .col("events", self.events.clone())
+            .col("age_band", self.age_band.clone());
+        let several = self.window.len() > 1;
+        for (s, window) in self.window.iter().enumerate() {
+            let name = if several {
+                format!("window_{s}")
+            } else {
+                "window".to_owned()
+            };
+            builder = builder.col(name, window.clone());
+        }
+        builder
+            .col("season", self.season.clone())
+            .col("calendar_period", self.calendar_period.clone())
+            .build()
+            .expect("the columns have one length and distinct names")
+    }
+
     /// The pieces as the input of [`Sccs::fit_data`], given the lengths from
     /// [`Pieces::length`].
     #[must_use]

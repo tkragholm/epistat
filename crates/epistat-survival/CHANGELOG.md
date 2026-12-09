@@ -19,6 +19,7 @@ Every specification reads a `Table` through named roles, `fit(&data)`, and keeps
 - `LexisRates`, a Poisson rate model on follow-up split at the breaks of named time scales (`Scale`), with an intercept, the terms and an indicator per band; `LexisRatesFit` has `Tidy`, `names()` and the engine `Rates` for `ci_exp`. Its coefficients and standard errors agree with `glm` on `survSplit` pieces.
 - `Expected::hazards(&cohort)` gives the `ExpectedHazard` of a cohort table by the same column map, in the rate table's time unit.
 - `ArmIncidence`, the table form of the two-arm Aalen-Johansen cluster bootstrap: the incidence of each arm and their difference at the horizons, overall or by the levels of `by`, with type 7 percentile intervals; `ArmIncidenceFit` keeps the engine's `CellIncidence` with the draws. `Draw` serialises.
+- `sccs::Pieces::to_table()` gives one row per piece with its person, times, events, age band, window of each exposure series (null outside), season and calendar period.
 - `Rsadd` defaults to the tolerance `1e-12` and 100 iterations of `ExcessOptions::new`.
 - The `rmap` setters of `RsSurv`, `Survexp`, `RsDiff`, `CmpRel` and `Rsadd` take pairs of string slices, `[("age", "age"), ("year", "year")]`, as `RmapEntry`.
 - A Cox, Fine-Gray or conditional logistic fit whose likelihood is monotone in a column reports the estimates and standard errors of the other columns, as `coxph` and `clogit` do; the diverging column stays `None`, and predictions, residuals and `zph` of such a fit are refused.
