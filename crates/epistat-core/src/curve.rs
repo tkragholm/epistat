@@ -448,10 +448,10 @@ impl fmt::Display for Curve {
             let last = series.end_row - 1;
             write!(
                 f,
-                "\n{}, {}: {} rows, follow-up {} to {}, {} at {}",
+                "\n{}, {}: {}, follow-up {} to {}, {} at {}",
                 self.groups[series.group as usize],
                 self.states[series.state as usize],
-                series.end_row - series.first,
+                rows(series.end_row - series.first),
                 series.start,
                 series.end,
                 self.estimate[last],
@@ -459,6 +459,15 @@ impl fmt::Display for Curve {
             )?;
         }
         Ok(())
+    }
+}
+
+/// `1 row`, `3 rows`.
+fn rows(n: usize) -> String {
+    if n == 1 {
+        "1 row".to_owned()
+    } else {
+        format!("{n} rows")
     }
 }
 
