@@ -2,7 +2,7 @@ use core::fmt;
 
 use epistat_core::{
     Acceptances, Coefficients, Col, Covariance, Diagnostics, EffectScale, Estimate, Estimator,
-    Fitted, Glance, InputError, Level, Refusal, Table, Term, TermGroup, Tidy, VarianceKind,
+    Fitted, Glance, InputError, Level, Refusal, Scale, Table, Term, TermGroup, Tidy, VarianceKind,
 };
 use epistat_inference::pooling::{
     Dfcom, Pooled, PooledVector, rubin, rubin_values, rubin_vector,
@@ -266,7 +266,11 @@ impl Imputed {
     /// as `mice::pool(with(imp, model))`. Its [`Tidy`] table refers each
     /// coefficient to t on its own Barnard-Rubin degrees of freedom for
     /// `dfcom` complete-data degrees of freedom, at the level of the fits'
-    /// tables and with their variance.
+    /// tables and with their variance. The covariance between two
+    /// coefficients is the entry of Rubin's total covariance matrix
+    /// $T = \bar U + (1 + 1/m) B$ of [`rubin_vector`], so contrasts between
+    /// terms have a variance; it is undefined when a fit's covariance has an
+    /// undefined entry.
     ///
     /// ```
     /// use epistat_core::{Seed, Table, Tidy};
@@ -292,7 +296,7 @@ impl Imputed {
     /// cannot be formed, with the fit's own concept; [`Error::Terms`] for a
     /// fit whose coefficients differ from the first's; [`Error::Input`] for
     /// a coefficient without an estimate or standard error in some data set;
-    /// and the errors of [`rubin`].
+    /// and the errors of [`rubin`] and [`rubin_vector`].
     pub fn pool_fits<S>(&self, spec: &S, dfcom: Dfcom) -> Result<PooledFit>
     where
         S: Estimator,
@@ -301,6 +305,7 @@ impl Imputed {
     {
         let mut names: Vec<String> = Vec::new();
         let mut columns: Vec<Vec<Estimate>> = Vec::new();
+        let mut covariances: Option<Vec<Mat<f64>>> = Some(Vec::with_capacity(self.m()));
         let mut first = None;
         for set in 0..self.m() {
             let completed = self.table(set)?;
@@ -329,6 +334,10 @@ impl Imputed {
                 })?;
                 columns[k].push(estimate);
             }
+            covariances = covariances.and_then(|mut all| {
+                all.push(covariance_to_mat(table.covariance())?);
+                Some(all)
+            });
             if set == 0 {
                 first = Some(table);
             }
@@ -337,10 +346,28 @@ impl Imputed {
             .iter()
             .map(|estimates| rubin(estimates, dfcom))
             .collect::<std::result::Result<Vec<_>, _>>()?;
+        let total = match covariances {
+            Some(covariances) if !names.is_empty() => {
+                // Each estimate on the scale of its covariance, as `rubin`
+                // takes it, which refused a log-scale estimate that is not
+                // positive.
+                let q = Mat::from_fn(self.m(), names.len(), |set, k| {
+                    let estimate = &columns[k][set];
+                    match estimate.scale {
+                        Scale::Log => estimate.estimate.ln(),
+                        _ => estimate.estimate,
+                    }
+                });
+                let views: Vec<MatRef<'_, f64>> = covariances.iter().map(Mat::as_ref).collect();
+                Some(rubin_vector(q.as_ref(), &views)?.total)
+            }
+            _ => None,
+        };
         let first = first.as_ref();
         Ok(PooledFit {
             names,
             pooled,
+            total,
             level: first.map_or(Level::P95, Coefficients::level),
             variance: first.map_or(VarianceKind::ModelBased, Coefficients::variance),
             effect: first.map_or(EffectScale::Identity, Coefficients::effect),
@@ -356,9 +383,10 @@ impl Imputed {
 /// [`Imputed::pool_fits`], with the variance components of each.
 ///
 /// Its [`Tidy`] table is a [`Coefficients`] whose terms are referred to t on
-/// their own Barnard-Rubin degrees of freedom; the covariance holds the
-/// pooled variance of each coefficient and leaves the covariances between
-/// coefficients undefined, since the pooling is term by term. The within
+/// their own Barnard-Rubin degrees of freedom. Its covariance holds the
+/// pooled variance of each coefficient on the diagonal and, off it, the
+/// entries of Rubin's total covariance matrix, so a contrast between two
+/// coefficients has a variance. The within
 /// and between variances and the fraction of missing information of each
 /// coefficient, which a coefficient table does not hold, are in
 /// [`get`](Self::get) and in the long table.
@@ -366,6 +394,9 @@ impl Imputed {
 pub struct PooledFit {
     names: Vec<String>,
     pooled: Vec<Pooled>,
+    /// Rubin's total covariance matrix, `None` when a fit's covariance has
+    /// an undefined entry.
+    total: Option<Covariance>,
     level: Level,
     variance: VarianceKind,
     effect: EffectScale,
@@ -416,7 +447,11 @@ impl Tidy for PooledFit {
         let k = self.pooled.len();
         let mut terms = Vec::with_capacity(k);
         let mut df = Vec::with_capacity(k);
-        let mut values = vec![None; k * k];
+        // The diagonal is each term's own pool, whose variance comes from
+        // the standard errors, as the estimate, df and fmi do.
+        let mut values: Vec<Option<f64>> = (0..k * k)
+            .map(|e| self.total.as_ref().and_then(|t| t.get(e / k, e % k)))
+            .collect();
         for (j, (name, pooled)) in self.names.iter().zip(&self.pooled).enumerate() {
             let estimate = pooled.to_estimate(level);
             let statistic = pooled.se().map(|se| pooled.estimate / se);
