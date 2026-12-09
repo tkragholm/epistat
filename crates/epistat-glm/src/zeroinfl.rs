@@ -4,81 +4,102 @@
 //! # Models
 //!
 //! Both models have a count part, a Poisson or negative binomial (type 2)
-//! distribution `f(y; μ, θ)` with `ln μ = x'β + o`, and a zero part with
-//! `logit p = z'γ + o_z`. Write `f0 = f(0; μ, θ)`, which is `exp(-μ)` for the
-//! Poisson and `(θ / (θ + μ))^θ` for the negative binomial.
+//! distribution $f(y; \mu, \theta)$ with $\log \mu = x^\top \beta + o$, and a
+//! zero part with $\operatorname{logit} p = z^\top \gamma + o_z$. Write
+//! $f_0 = f(0; \mu, \theta)$, which is $\exp(-\mu)$ for the Poisson and
+//! $(\theta / (\theta + \mu))^\theta$ for the negative binomial. The estimands
+//! are $\beta$, log rate ratios of the count part, $\gamma$, log odds ratios of
+//! the zero part, and $\theta$.
 //!
-//! The hurdle model takes `p` as the probability of a positive count and the
+//! The hurdle model takes $p$ as the probability of a positive count and the
 //! positive counts from the count distribution truncated at zero:
 //!
-//! ```text
-//! P(Y = 0) = 1 - p,      P(Y = y) = p f(y) / (1 - f0)      for y > 0
-//! E[Y]     = p μ / (1 - f0)
-//! ```
+//! $$
+//! \Pr(Y = 0) = 1 - p, \qquad
+//! \Pr(Y = y) = \frac{p f(y)}{1 - f_0} \enspace (y \gt 0), \qquad
+//! \mathbb{E}(Y) = \frac{p \mu}{1 - f_0}.
+//! $$
 //!
-//! The zero-inflated model takes `p = π` as the probability of a structural
+//! The zero-inflated model takes $p = \pi$ as the probability of a structural
 //! zero, mixed with the count distribution:
 //!
-//! ```text
-//! P(Y = 0) = π + (1 - π) f0,      P(Y = y) = (1 - π) f(y)      for y > 0
-//! E[Y]     = (1 - π) μ
-//! ```
+//! $$
+//! \Pr(Y = 0) = \pi + (1 - \pi) f_0, \qquad
+//! \Pr(Y = y) = (1 - \pi) f(y) \enspace (y \gt 0), \qquad
+//! \mathbb{E}(Y) = (1 - \pi) \mu.
+//! $$
 //!
-//! With prior weights `w` as frequencies the log likelihood is
-//! `Σ w ln P(Y = y)`.
+//! With prior weights $w_i$ as frequencies the log likelihood is
+//! $\sum_i w_i \log \Pr(Y = y_i)$.
 //!
 //! # Algorithm
 //!
-//! The hurdle likelihood separates into the logit of `1{y > 0}` on `z`, fitted
-//! by [`Glm::fit`], and the truncated count likelihood of the positive rows,
-//! maximised over `(β, ln θ)` by Newton's method from the Poisson fit of the
-//! positive rows and `θ = 1`. The zero-inflated likelihood is maximised over
-//! `(β, γ, ln θ)` jointly by Newton's method from the starting values of
-//! `pscl::zeroinfl`: the Poisson fit of every row, the logit of `1{y = 0}` on
-//! `z` and `θ = 1`.
+//! The hurdle likelihood separates into the logit of $\mathbf{1}(y \gt 0)$ on
+//! $z$, fitted by [`Glm::fit`], and the truncated count likelihood of the
+//! positive rows, maximised over $(\beta, \log \theta)$ by Newton's method
+//! from the Poisson fit of the positive rows and $\theta = 1$. The
+//! zero-inflated likelihood is maximised over $(\beta, \gamma, \log \theta)$
+//! jointly by Newton's method from the starting values of `pscl::zeroinfl`:
+//! the Poisson fit of every row, the logit of $\mathbf{1}(y = 0)$ on $z$ and
+//! $\theta = 1$.
 //!
 //! Before either fit, [`separation::check`](crate::separation::check) on the
 //! zero part's design and the indicator of a zero refuses data where some
-//! direction of `z` separates the zero from the positive counts: then a
+//! direction of $z$ separates the zero from the positive counts: then a
 //! coefficient of the zero part is infinite in both models, since the
-//! likelihood rises as `p` goes to 0 or 1 on either side.
+//! likelihood rises as $p$ goes to 0 or 1 on either side.
 //!
-//! Newton's method uses the analytic Hessian. With `a = ln f0`,
-//! `r = expit(ζ - a)` the posterior probability that a zero is structural and
-//! `q = f0 / (1 - f0)`, the derivatives of a row's log likelihood with
-//! respect to the linear predictors `η = ln μ`, `ζ` and `α = ln θ` follow from
-//! those of `a` and of `b = ln f(y)`:
+//! Newton's method uses the analytic Hessian. With $a = \log f_0$,
+//! $r = \operatorname{expit}(\zeta - a)$ the posterior probability that a zero
+//! is structural and $q = f_0 / (1 - f_0)$, the derivatives of a row's log
+//! likelihood with respect to the linear predictors $\eta = \log \mu$,
+//! $\zeta$ and $\alpha = \log \theta$ follow from those of $a$ and of
+//! $b = \log f(y)$. Zero-inflated, $y = 0$:
 //!
-//! ```text
-//! zero-inflated, y = 0:  l = ln(e^ζ + e^a) - ln(1 + e^ζ)
-//!                        l_ζ = r - π,  l_a = 1 - r
-//!                        l_ζζ = r(1 - r) - π(1 - π),  l_aa = r(1 - r),  l_ζa = -r(1 - r)
-//! zero-inflated, y > 0:  l = b - ln(1 + e^ζ),  l_ζ = -π,  l_ζζ = -π(1 - π)
-//! hurdle, y > 0:         l = b - ln(1 - e^a),  l_a = q,  l_aa = q(1 + q)
-//! ```
+//! $$
+//! \begin{aligned}
+//! \ell &= \log(e^\zeta + e^a) - \log(1 + e^\zeta), \qquad
+//! \ell_\zeta = r - \pi, \qquad \ell_a = 1 - r, \cr
+//! \ell_{\zeta\zeta} &= r(1 - r) - \pi(1 - \pi), \qquad
+//! \ell_{aa} = r(1 - r), \qquad \ell_{\zeta a} = -r(1 - r).
+//! \end{aligned}
+//! $$
 //!
-//! and the chain rule through `a(η, α)`. For the negative binomial with
-//! `θ = e^α`:
+//! Zero-inflated, $y \gt 0$:
+//! $\ell = b - \log(1 + e^\zeta)$, $\ell_\zeta = -\pi$,
+//! $\ell_{\zeta\zeta} = -\pi(1 - \pi)$. Hurdle, $y \gt 0$:
+//! $\ell = b - \log(1 - e^a)$, $\ell_a = q$, $\ell_{aa} = q(1 + q)$. Then the
+//! chain rule through $a(\eta, \alpha)$. For the negative binomial with
+//! $\theta = e^\alpha$:
 //!
-//! ```text
-//! a_η  = -θ μ / (θ + μ)                 a_ηη = -θ² μ / (θ + μ)²
-//! a_θ  = -ln(1 + μ/θ) + μ / (θ + μ)     a_θθ = μ² / (θ (θ + μ)²)
-//! a_ηθ = -μ² / (θ + μ)²
-//! b_η  = θ (y - μ) / (θ + μ)            b_ηη = -θ μ (θ + y) / (θ + μ)²
-//! b_θ  = ψ(θ + y) - ψ(θ) - ln(1 + μ/θ) + (μ - y) / (θ + μ)
-//! b_θθ = ψ'(θ + y) - ψ'(θ) + μ / (θ (θ + μ)) + (y - μ) / (θ + μ)²
-//! b_ηθ = μ (y - μ) / (θ + μ)²
-//! ```
+//! $$
+//! \begin{aligned}
+//! a_\eta &= -\frac{\theta \mu}{\theta + \mu}, &
+//! a_{\eta\eta} &= -\frac{\theta^2 \mu}{(\theta + \mu)^2}, \cr
+//! a_\theta &= -\log(1 + \mu/\theta) + \frac{\mu}{\theta + \mu}, &
+//! a_{\theta\theta} &= \frac{\mu^2}{\theta (\theta + \mu)^2}, \cr
+//! a_{\eta\theta} &= -\frac{\mu^2}{(\theta + \mu)^2}, && \cr
+//! b_\eta &= \frac{\theta (y - \mu)}{\theta + \mu}, &
+//! b_{\eta\eta} &= -\frac{\theta \mu (\theta + y)}{(\theta + \mu)^2}, \cr
+//! b_\theta &= \psi(\theta + y) - \psi(\theta) - \log(1 + \mu/\theta) + \frac{\mu - y}{\theta + \mu}, && \cr
+//! b_{\theta\theta} &= \psi^{\prime}(\theta + y) - \psi^{\prime}(\theta) + \frac{\mu}{\theta (\theta + \mu)} + \frac{y - \mu}{(\theta + \mu)^2}, && \cr
+//! b_{\eta\theta} &= \frac{\mu (y - \mu)}{(\theta + \mu)^2}, &&
+//! \end{aligned}
+//! $$
 //!
-//! with `X_α = θ X_θ`, `X_αα = θ X_θ + θ² X_θθ` and `X_ηα = θ X_ηθ`; for the
-//! Poisson `a = -μ` and `b = y η - μ - ln y!`. Each Newton step solves the
-//! information against the gradient, damped where the information is not
-//! positive definite and halved until the likelihood does not fall, and the
-//! iteration stops when the Newton decrement `g' A^-1 g` is below the
-//! tolerance. The covariance of `(β, γ)` is the inverse of the information at
-//! the estimate, with `ln θ` among the parameters; for the hurdle it is block
-//! diagonal, the logit's from [`Glm::fit`]. The standard error of `ln θ` is
-//! from the same inverse, as `pscl` reports `SE.logtheta`.
+//! with $X_\alpha = \theta X_\theta$,
+//! $X_{\alpha\alpha} = \theta X_\theta + \theta^2 X_{\theta\theta}$ and
+//! $X_{\eta\alpha} = \theta X_{\eta\theta}$ for $X$ either of $a$ and $b$;
+//! for the Poisson $a = -\mu$ and $b = y \eta - \mu - \log y!$. Each Newton
+//! step solves the information $A$ against the gradient $g$, damped where the
+//! information is not positive definite and halved until the likelihood does
+//! not fall, and the iteration stops when the Newton decrement
+//! $g^\top A^{-1} g$ of an undamped step is below the tolerance. The
+//! covariance of $(\hat\beta, \hat\gamma)$ is the inverse of the information
+//! at the estimate, with $\log \theta$ among the parameters; for the hurdle
+//! it is block diagonal, the logit's from [`Glm::fit`]. The standard error of
+//! $\log \hat\theta$ is from the same inverse, as `pscl` reports
+//! `SE.logtheta`.
 //!
 //! The sums over rows that form the log likelihood and its derivatives are
 //! taken over blocks of 4096 rows in parallel, each block's rows in order,
@@ -91,8 +112,8 @@
 //!
 //! # Comparison of models
 //!
-//! [`Tidy::glance`] gives the log likelihood with AIC and BIC counting `θ` as
-//! a parameter, so Poisson, negative binomial, hurdle and zero-inflated fits
+//! [`Fitted::glance`](epistat_core::Fitted::glance) gives the log likelihood
+//! with AIC and BIC counting $\theta$ as a parameter, so Poisson, negative binomial, hurdle and zero-inflated fits
 //! of the same counts compare on one scale. The Vuong test that `pscl` prints
 //! is not offered: the models it compares are not strictly non-nested
 //! (Wilson 2015).
@@ -137,7 +158,7 @@ settle!(ZeroCountFit);
 pub enum CountDist {
     /// Poisson.
     Poisson,
-    /// Negative binomial of type 2, variance `μ + μ²/θ`, with `θ` estimated.
+    /// Negative binomial of type 2, variance $\mu + \mu^2/\theta$, with $\theta$ estimated.
     NegBin,
 }
 
@@ -347,31 +368,31 @@ impl ZeroCountFit {
         self.dist
     }
 
-    /// The coefficients `β` of the count part.
+    /// The coefficients $\beta$ of the count part.
     #[must_use]
     pub fn count(&self) -> &[f64] {
         &self.count
     }
 
-    /// The coefficients `γ` of the zero part.
+    /// The coefficients $\gamma$ of the zero part.
     #[must_use]
     pub fn zero(&self) -> &[f64] {
         &self.zero
     }
 
-    /// `θ` of the negative binomial, `None` for the Poisson.
+    /// $\theta$ of the negative binomial, `None` for the Poisson.
     #[must_use]
     pub const fn theta(&self) -> Option<f64> {
         self.theta
     }
 
-    /// The standard error of `ln θ`.
+    /// The standard error of $\log \hat\theta$.
     #[must_use]
     pub const fn log_theta_se(&self) -> Option<f64> {
         self.log_theta_se
     }
 
-    /// The covariance of `(β, γ)`, count part first.
+    /// The covariance of $(\hat\beta, \hat\gamma)$, count part first.
     #[must_use]
     pub const fn covariance(&self) -> &Covariance {
         &self.covariance
@@ -408,7 +429,7 @@ impl ZeroCountFit {
 pub struct ZeroCountPrediction {
     /// `E[Y]`, `pscl`'s `type = "response"`.
     pub mean: Vec<f64>,
-    /// `μ`, the mean of the count distribution, `type = "count"`.
+    /// $\mu$, the mean of the count distribution, `type = "count"`.
     pub count_mean: Vec<f64>,
     /// The zero part's probability: of a structural zero for the
     /// zero-inflated model (`type = "zero"`), of a positive count for the
@@ -419,7 +440,7 @@ pub struct ZeroCountPrediction {
 }
 
 impl ZeroCountFit {
-    /// The number of parameters, `θ` included.
+    /// The number of parameters, $\theta$ included.
     #[must_use]
     pub fn n_parameters(&self) -> usize {
         self.count.len() + self.zero.len() + usize::from(self.theta.is_some())
@@ -477,7 +498,7 @@ impl ZeroCountFit {
     }
 }
 
-/// `x β + o`, added in column order for each row.
+/// $x^\top \beta + o$, added in column order for each row.
 fn linear(x: MatRef<'_, f64>, beta: &[f64], offset: Option<&[f64]>) -> Vec<f64> {
     (0..x.nrows())
         .map(|i| {
@@ -490,14 +511,14 @@ fn linear(x: MatRef<'_, f64>, beta: &[f64], offset: Option<&[f64]>) -> Vec<f64> 
         .collect()
 }
 
-/// `ln f(0; μ, θ)`: `-μ` for the Poisson, `-θ ln(1 + μ/θ)` for the negative
-/// binomial.
+/// $\log f(0; \mu, \theta)$: $-\mu$ for the Poisson,
+/// $-\theta \log(1 + \mu/\theta)$ for the negative binomial.
 fn log_f0(theta: Option<f64>, mu: f64) -> f64 {
     theta.map_or(-mu, |t| -t * (mu / t).ln_1p())
 }
 
-/// The derivatives of `a = ln f0` and `b = ln f(y)` with respect to `η` and
-/// `α = ln θ`.
+/// The derivatives of $a = \log f_0$ and $b = \log f(y)$ with respect to
+/// $\eta$ and $\alpha = \log \theta$.
 #[derive(Clone, Copy, Default)]
 struct CountTerms {
     a: f64,
@@ -514,8 +535,8 @@ struct CountTerms {
     b_ea: f64,
 }
 
-/// The count terms at `y`, `η` and `θ` (`None` for the Poisson). The `b`
-/// terms are those of `y > 0` only when `positive`.
+/// The count terms at $y$, $\eta$ and $\theta$ (`None` for the Poisson). The
+/// $b$ terms are those of $y \gt 0$ only when `positive`.
 fn count_terms(y: f64, eta: f64, theta: Option<f64>, positive: bool) -> CountTerms {
     let mu = eta.exp();
     let Some(t) = theta else {
@@ -561,8 +582,9 @@ fn count_terms(y: f64, eta: f64, theta: Option<f64>, positive: bool) -> CountTer
     terms
 }
 
-/// A row's log likelihood with its gradient and Hessian in `(η, ζ, α)`; the
-/// Hessian as `(ηη, ηζ, ηα, ζζ, ζα, αα)`.
+/// A row's log likelihood with its gradient and Hessian in
+/// $(\eta, \zeta, \alpha)$; the Hessian as
+/// $(\eta\eta, \eta\zeta, \eta\alpha, \zeta\zeta, \zeta\alpha, \alpha\alpha)$.
 #[derive(Clone, Copy, Default)]
 struct RowTerms {
     value: f64,
@@ -570,7 +592,7 @@ struct RowTerms {
     hessian: [f64; 6],
 }
 
-/// The terms of a row of the truncated count part of a hurdle model, `y > 0`.
+/// The terms of a row of the truncated count part of a hurdle model, $y \gt 0$.
 fn truncated_row(y: f64, eta: f64, theta: Option<f64>) -> RowTerms {
     let c = count_terms(y, eta, theta, true);
     // q = f0 / (1 - f0) = 1 / expm1(-a); ln(1 - f0) = ln(-expm1(a)).
@@ -622,8 +644,8 @@ fn inflated_row(y: f64, eta: f64, zeta: f64, theta: Option<f64>) -> RowTerms {
     }
 }
 
-/// The data and parameter layout of one likelihood: `(β, γ, α)` with `γ` and
-/// `α` present or not.
+/// The data and parameter layout of one likelihood: $(\beta, \gamma, \alpha)$
+/// with $\gamma$ and $\alpha$ present or not.
 struct Problem<'a> {
     x: MatRef<'a, f64>,
     x_columns: Vec<&'a [f64]>,
@@ -661,7 +683,7 @@ impl Problem<'_> {
         self.p() + self.q() + usize::from(self.negbin)
     }
 
-    /// The component, 0 for `η`, 1 for `ζ`, 2 for `α`, of each parameter.
+    /// The component, 0 for $\eta$, 1 for $\zeta$, 2 for $\alpha$, of each parameter.
     fn components(&self) -> Vec<usize> {
         let mut c = vec![0; self.p()];
         c.extend(std::iter::repeat_n(1, self.q()));
@@ -671,7 +693,7 @@ impl Problem<'_> {
         c
     }
 
-    /// `θ` at `params`, `None` for the Poisson, or `None` outright when `θ`
+    /// $\theta$ at `params`, `None` for the Poisson, or `None` outright when $\theta$
     /// is not finite and positive.
     #[expect(
         clippy::option_option,
@@ -685,8 +707,9 @@ impl Problem<'_> {
         (t.is_finite() && t > 0.0).then_some(Some(t))
     }
 
-    /// The linear predictors `η` and `ζ` of row `i`, each `x'β + o` added in
-    /// column order from the offset; `ζ` is 0 without a zero part.
+    /// The linear predictors $\eta$ and $\zeta$ of row $i$, each
+    /// $x^\top \beta + o$ added in column order from the offset; $\zeta$ is 0
+    /// without a zero part.
     fn predictors(&self, params: &[f64], i: usize) -> (f64, f64) {
         let (p, q) = (self.p(), self.q());
         let mut eta = self.x_offset.map_or(0.0, |o| o[i]);
@@ -1359,8 +1382,9 @@ impl epistat_core::Fitted for ZeroCountFit {
         &self.diagnostics
     }
 
-    /// The log likelihood with `AIC = -2 l + 2 k` and `BIC = -2 l + k ln n`,
-    /// `k` the parameters with `θ` and `n` the rows with positive weight.
+    /// The log likelihood with $\mathrm{AIC} = -2 \ell + 2 k$ and
+    /// $\mathrm{BIC} = -2 \ell + k \log n$, $k$ the parameters with $\theta$
+    /// and $n$ the rows with positive weight.
     fn glance(&self) -> Glance {
         let k = self.n_parameters() as f64;
         let ll = self.log_likelihood;
