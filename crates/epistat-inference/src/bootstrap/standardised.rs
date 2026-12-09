@@ -67,7 +67,7 @@
 //! 3. Xu L, Gotwalt C, Hong Y, King CB, Meeker WQ. Applications of the
 //!    fractional-random-weight bootstrap. Am Stat. 2020;74(4):345-58.
 
-use epistat_core::{InputError, check};
+use epistat_core::{InputError, Seed, check};
 use epistat_rng::dirichlet_weights;
 use epistat_stats::sum::compensated;
 use epistat_stats::sum::decimal::FixedPoint;
@@ -168,7 +168,7 @@ pub fn mean_differences(
     windows: &[&[u32]],
     mix: &Mix<'_>,
     sums: FixedPoint,
-    seeds: &[u64],
+    seeds: &[Seed],
 ) -> Result<StandardisedDifferences, Error> {
     check_length("value column", rows.len(), value.len())?;
     check_length("shares", windows.len(), mix.shares.len())?;

@@ -48,20 +48,6 @@ pub struct Clusters {
 }
 
 impl Clusters {
-    /// Numbers the distinct labels in the order they first appear.
-    ///
-    /// # Errors
-    ///
-    /// As [`Clusters::from_labels_first_seen`].
-    #[doc(hidden)]
-    #[deprecated(
-        since = "0.4.0",
-        note = "use Clusters::from_labels_first_seen, the same numbering under a name that \
-                says its order, or Clusters::from_sorted_labels for the order of Codes::from_labels; removed in 0.5.0"
-    )]
-    pub fn from_labels<L: Eq + Hash>(labels: &[L]) -> Result<Self, Error> {
-        Self::from_labels_first_seen(labels)
-    }
 
     /// Numbers the distinct labels in the order they first appear.
     ///

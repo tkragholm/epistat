@@ -150,7 +150,7 @@ pub fn sup_t_from_covariance(
         .map_init(
             || (vec![0.0; dim], vec![0.0; dim]),
             |(z, t), r| {
-                let mut stream = Stream::seeded(replicate_seed(seed.value(), r));
+                let mut stream = Stream::seeded(replicate_seed(seed, r));
                 stream.fill_normals(z);
                 lower_times(&lower, dim, z, t);
                 t.iter().map(|v| v.abs()).fold(0.0, f64::max)
@@ -317,7 +317,7 @@ pub fn multiplier_bands(
     draws.par_chunks_mut(width).enumerate().for_each_init(
         || vec![0_u64; groups.div_ceil(64)],
         |words, (r, row)| {
-            let mut stream = Stream::seeded(replicate_seed(seed.value(), r as u64));
+            let mut stream = Stream::seeded(replicate_seed(seed, r as u64));
             for word in words.iter_mut() {
                 *word = stream.next_u64();
             }

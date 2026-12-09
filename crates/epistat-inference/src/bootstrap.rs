@@ -124,7 +124,7 @@ pub fn multiplier(estimate: f64, psi: &[f64], bootstrap: Bootstrap) -> Result<Ve
             let first = (block * LANES) as u64;
             if chunk.len() == LANES {
                 let mut streams: [Stream; LANES] = std::array::from_fn(|l| {
-                    Stream::seeded(replicate_seed(seed.value(), first + l as u64))
+                    Stream::seeded(replicate_seed(seed, first + l as u64))
                 });
                 let sums = rademacher_sums(psi, &mut streams);
                 for (slot, sum) in chunk.iter_mut().zip(sums) {
@@ -132,7 +132,7 @@ pub fn multiplier(estimate: f64, psi: &[f64], bootstrap: Bootstrap) -> Result<Ve
                 }
             } else {
                 for (l, slot) in chunk.iter_mut().enumerate() {
-                    let mut stream = Stream::seeded(replicate_seed(seed.value(), first + l as u64));
+                    let mut stream = Stream::seeded(replicate_seed(seed, first + l as u64));
                     *slot = estimate + rademacher_sum(psi, &mut stream) / n;
                 }
             }
@@ -174,7 +174,7 @@ pub fn cluster_totals(columns: &[&[f64]], bootstrap: Bootstrap) -> Result<Vec<f6
         .par_chunks_mut(width)
         .enumerate()
         .for_each(|(r, row)| {
-            let counts = resample_counts(clusters, replicate_seed(seed.value(), r as u64));
+            let counts = resample_counts(clusters, replicate_seed(seed, r as u64));
             for (slot, column) in row.iter_mut().zip(columns) {
                 *slot = lanes::sum_map2(&counts, column, |k, v| f64::from(k) * v);
             }
@@ -358,7 +358,7 @@ pub fn cluster_weighted_mean_difference(
 /// `0..bootstrap.replicates`.
 #[must_use]
 pub fn unit_counts_of(n: usize, bootstrap: Bootstrap, replicate: usize) -> Vec<u32> {
-    resample_counts(n, replicate_seed(bootstrap.seed.value(), replicate as u64))
+    resample_counts(n, replicate_seed(bootstrap.seed, replicate as u64))
 }
 
 #[cfg(test)]

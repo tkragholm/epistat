@@ -190,6 +190,8 @@ pub fn meat_from(
 /// table of each factor against R's `sandwich` and Stata.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum SandwichAdjustment {
     /// No factor, `HC0`.
     #[default]
@@ -324,20 +326,6 @@ pub fn defined_standard_errors(covariance: MatRef<'_, f64>) -> Vec<Option<f64>> 
             let v = covariance[(i, i)];
             (v >= 0.0).then(|| v.sqrt())
         })
-        .collect()
-}
-
-/// The square roots of the diagonal, with negative variances read as zero.
-/// [`defined_standard_errors`] gives `None` for them instead.
-#[must_use]
-#[doc(hidden)]
-#[deprecated(
-    since = "0.4.0",
-    note = "use defined_standard_errors, which gives None for a negative variance; removed in 0.5.0"
-)]
-pub fn standard_errors(covariance: MatRef<'_, f64>) -> Vec<f64> {
-    (0..covariance.nrows())
-        .map(|i| covariance[(i, i)].max(0.0).sqrt())
         .collect()
 }
 

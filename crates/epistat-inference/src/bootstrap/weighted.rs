@@ -83,7 +83,7 @@
 //! 3. Hyndman RJ, Fan Y. Sample quantiles in statistical packages. Am Stat.
 //!    1996;50(4):361-5. Definition 1, which this is with equal weights.
 
-use epistat_core::{InputError, check};
+use epistat_core::{InputError, Seed, check};
 use epistat_rng::dirichlet_weights;
 use epistat_stats::sum::Exact;
 use epistat_stats::sum::decimal::FixedPoint;
@@ -214,7 +214,7 @@ pub fn mean_differences(
     rows: &ArmRows<'_>,
     values: &[&[f64]],
     windows: &[&[u32]],
-    seeds: &[u64],
+    seeds: &[Seed],
 ) -> Result<Vec<Replicated>, Error> {
     for value in values {
         check_length("value column", rows.len(), value.len())?;
@@ -391,7 +391,7 @@ pub fn quantile_differences(
     value: &[f64],
     windows: &[&[u32]],
     probabilities: &[f64],
-    seeds: &[u64],
+    seeds: &[Seed],
     search: QuantileSearch,
 ) -> Result<Vec<Vec<Replicated>>, Error> {
     for &p in probabilities {
@@ -512,7 +512,7 @@ pub fn mean_contrasts(
     values: &[&[f64]],
     windows: &[&[u32]],
     sums: FixedPoint,
-    seeds: &[u64],
+    seeds: &[Seed],
 ) -> Result<Vec<MeanContrast>, Error> {
     contrasts(rows, values, windows, seeds, |value, window| {
         arm_means(rows, value, window, sums)
@@ -540,7 +540,7 @@ pub fn exact_mean_contrasts(
     rows: &ArmRows<'_>,
     values: &[&[f64]],
     windows: &[&[u32]],
-    seeds: &[u64],
+    seeds: &[Seed],
 ) -> Result<Vec<MeanContrast>, Error> {
     contrasts(rows, values, windows, seeds, |value, window| {
         exact_arm_means(rows, value, window)
@@ -552,7 +552,7 @@ fn contrasts(
     rows: &ArmRows<'_>,
     values: &[&[f64]],
     windows: &[&[u32]],
-    seeds: &[u64],
+    seeds: &[Seed],
     arm_means: impl Fn(&[f64], &[u32]) -> Result<[ArmMean; 2], Error> + Sync,
 ) -> Result<Vec<MeanContrast>, Error> {
     for value in values {

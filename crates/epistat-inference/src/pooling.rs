@@ -543,6 +543,8 @@ pub fn rubin_vector(
 /// The method of a test of several parameters.
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum MultiMethod {
     /// The statistic of Li, Raghunathan and Rubin on pooled estimates.
     D1,
@@ -556,6 +558,8 @@ pub enum MultiMethod {
 /// [`d3`].
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum NegativeRiv {
     /// Use it as it is, as `mice::D3` does.
     Keep,
@@ -805,6 +809,8 @@ pub fn d3(
 /// scale.
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum Transform {
     /// `ln q`, for ratios of risks, odds or hazards, with `q > 0`.
     Log,

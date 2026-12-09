@@ -137,14 +137,6 @@
 //!   information about the variance under either rule.
 //! - A covariance entry that is not finite is [`Error::NotFinite`].
 //!
-//! # Earlier functions
-//!
-//! [`standard_error`], [`clustered_variance`], [`clustered_standard_error`]
-//! and [`clustered_covariance`] are the 0.3 functions, kept with their bits
-//! for one release. The first centres and has no factor, the others have the
-//! factor and do not centre, so they disagree with each other on singleton
-//! clusters. They are deprecated in favour of [`Influence::variance`].
-//!
 //! # References
 //!
 //! 1. Hampel FR. The influence curve and its role in robust estimation. J Am
@@ -168,12 +160,14 @@ use std::sync::Arc;
 use epistat_core::{Covariance, InputError, check};
 use epistat_stats::sum::lanes;
 
-use crate::{Clusters, Error, check_length, empty};
+use crate::{Clusters, Error, check_length};
 
 /// The small-sample factor of a cluster-robust variance from an influence
 /// function.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum ClusterRule {
     /// `G / (G - 1)` for `G` clusters, R's `sandwich::vcovCL` with
     /// `cadjust = TRUE` and, without clusters, the `n - 1` divisor of R's
@@ -191,6 +185,8 @@ pub enum ClusterRule {
 /// variance.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum InfluenceScale {
     /// `theta_hat - theta ~ sum(psi_i) / n`, the scale of the module.
     PerUnit,
@@ -216,6 +212,8 @@ pub enum Keys {
 /// are.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum KeyedBy {
     /// The caller's unit codes, such as the codes `epistat_core::Codes` gives
     /// person ids. A unit has the same key in every estimator and in every
@@ -284,102 +282,6 @@ impl Influence {
             InfluenceScale::Dfbeta => scale_dfbeta(values, keys.len()),
         };
         Self::build(values, keys, keyed_by, columns, rule)
-    }
-
-    /// The influence function with `columns` columns of `units.len()` values
-    /// each, column after column, on the per-unit scale, keyed by the
-    /// caller's unit codes `units`: [`Influence::from_values`] with
-    /// [`Keys::Units`] and [`InfluenceScale::PerUnit`].
-    ///
-    /// Units in increasing code are checked in one pass; units in another
-    /// order are accepted and checked through a hash set.
-    ///
-    /// # Errors
-    ///
-    /// [`InputError::Empty`] for no units or no columns,
-    /// [`InputError::Length`] unless there are `columns * units.len()` values,
-    /// [`InputError::NotFinite`] for a value that is not finite, and
-    /// [`InputError::Duplicate`] for a unit code that repeats.
-    #[doc(hidden)]
-    #[deprecated(
-        since = "0.4.0",
-        note = "use Influence::from_values with Keys::Units and InfluenceScale::PerUnit; removed in 0.5.0"
-    )]
-    pub fn new(
-        values: Vec<f64>,
-        units: Vec<u32>,
-        columns: usize,
-        rule: ClusterRule,
-    ) -> Result<Self, Error> {
-        Self::build(values, units, KeyedBy::Units, columns, rule)
-    }
-
-    /// [`Influence::new`] keyed by `rows`, positions in the estimator's input,
-    /// for an estimator whose data have no unit column: [`Influence::from_values`]
-    /// with [`Keys::Rows`] and [`InfluenceScale::PerUnit`]. Its variance takes
-    /// positional clusters or clusters from [`Clusters::per_row`], and refuses
-    /// clusters keyed by unit codes.
-    ///
-    /// # Errors
-    ///
-    /// As [`Influence::new`].
-    #[doc(hidden)]
-    #[deprecated(
-        since = "0.4.0",
-        note = "use Influence::from_values with Keys::Rows and InfluenceScale::PerUnit; removed in 0.5.0"
-    )]
-    pub fn over_rows(
-        values: Vec<f64>,
-        rows: Vec<u32>,
-        columns: usize,
-        rule: ClusterRule,
-    ) -> Result<Self, Error> {
-        Self::build(values, rows, KeyedBy::Rows, columns, rule)
-    }
-
-    /// The influence function from values on the dfbeta scale, whose squares
-    /// sum to the variance, multiplied by the number of units:
-    /// [`Influence::from_values`] with [`Keys::Units`] and
-    /// [`InfluenceScale::Dfbeta`].
-    ///
-    /// # Errors
-    ///
-    /// As [`Influence::new`].
-    #[doc(hidden)]
-    #[deprecated(
-        since = "0.4.0",
-        note = "use Influence::from_values with Keys::Units and InfluenceScale::Dfbeta; removed in 0.5.0"
-    )]
-    pub fn from_dfbeta(
-        values: Vec<f64>,
-        units: Vec<u32>,
-        columns: usize,
-        rule: ClusterRule,
-    ) -> Result<Self, Error> {
-        let scaled = scale_dfbeta(values, units.len());
-        Self::build(scaled, units, KeyedBy::Units, columns, rule)
-    }
-
-    /// [`Influence::from_dfbeta`] keyed by rows, as [`Influence::over_rows`]:
-    /// [`Influence::from_values`] with [`Keys::Rows`] and
-    /// [`InfluenceScale::Dfbeta`].
-    ///
-    /// # Errors
-    ///
-    /// As [`Influence::new`].
-    #[doc(hidden)]
-    #[deprecated(
-        since = "0.4.0",
-        note = "use Influence::from_values with Keys::Rows and InfluenceScale::Dfbeta; removed in 0.5.0"
-    )]
-    pub fn from_dfbeta_over_rows(
-        values: Vec<f64>,
-        rows: Vec<u32>,
-        columns: usize,
-        rule: ClusterRule,
-    ) -> Result<Self, Error> {
-        let scaled = scale_dfbeta(values, rows.len());
-        Self::build(scaled, rows, KeyedBy::Rows, columns, rule)
     }
 
     fn build(
@@ -769,125 +671,6 @@ fn distinct(what: &'static str, keys: &[u32]) -> Result<(), InputError> {
         Some(row) => Err(InputError::Duplicate { what, row }),
         None => Ok(()),
     }
-}
-
-/// `sqrt(mean((psi - mean(psi))^2)) / sqrt(n)`.
-///
-/// # Errors
-///
-/// [`InputError::Empty`] for no values.
-#[doc(hidden)]
-#[deprecated(
-    since = "0.4.0",
-    note = "use Influence::variance with ClusterRule::NoSmallSample; removed in 0.5.0"
-)]
-pub fn standard_error(psi: &[f64]) -> Result<f64, Error> {
-    if psi.is_empty() {
-        return Err(empty("influence function"));
-    }
-    let n = psi.len() as f64;
-    let mean = lanes::sum(psi) / n;
-    let mean_square = lanes::centred_squares(psi, mean) / n;
-    Ok(mean_square.sqrt() / n.sqrt())
-}
-
-/// The cluster-robust variance `G / (G - 1) * sum_g (sum_{i in g} psi_i)^2 / n^2`,
-/// without centring. It is `None` with fewer than two clusters.
-///
-/// Cluster sums are formed in observation order and added in cluster order.
-///
-/// # Errors
-///
-/// [`InputError::Empty`] for no values, [`InputError::Length`] when
-/// `clusters` covers another number of observations, and
-/// [`Error::NotFinite`].
-#[doc(hidden)]
-#[deprecated(
-    since = "0.4.0",
-    note = "use Influence::variance, which centres; removed in 0.5.0"
-)]
-pub fn clustered_variance(psi: &[f64], clusters: &Clusters) -> Result<Option<f64>, Error> {
-    if psi.is_empty() {
-        return Err(empty("influence function"));
-    }
-    check_length("clusters", psi.len(), clusters.len())?;
-    if clusters.count() < 2 {
-        return Ok(None);
-    }
-    let n = psi.len() as f64;
-    let g = clusters.count() as f64;
-    let squares = lanes::sum_squares(&clusters.sums(psi.iter().copied()));
-    let variance = g / (g - 1.0) * squares / (n * n);
-    if variance.is_finite() {
-        Ok(Some(variance.max(0.0)))
-    } else {
-        Err(Error::NotFinite)
-    }
-}
-
-/// The square root of [`clustered_variance`], `None` where that is.
-///
-/// # Errors
-///
-/// As [`clustered_variance`].
-#[doc(hidden)]
-#[deprecated(
-    since = "0.4.0",
-    note = "use Influence::variance, which centres; removed in 0.5.0"
-)]
-pub fn clustered_standard_error(psi: &[f64], clusters: &Clusters) -> Result<Option<f64>, Error> {
-    #[expect(deprecated, reason = "the wrapper of a deprecated function")]
-    clustered_variance(psi, clusters).map(|variance| variance.map(f64::sqrt))
-}
-
-/// The covariance matrix of several estimators from their influence
-/// functions, `columns[k][i]` for estimator `k` and observation `i`, clustered
-/// as in [`clustered_variance`]. Returned row-major, `k x k`, or `None` with
-/// fewer than two clusters.
-///
-/// # Errors
-///
-/// As [`clustered_variance`], and [`InputError::Length`] when the columns
-/// differ in length.
-#[doc(hidden)]
-#[deprecated(
-    since = "0.4.0",
-    note = "use Influence::variance, which centres; removed in 0.5.0"
-)]
-pub fn clustered_covariance(
-    columns: &[&[f64]],
-    clusters: &Clusters,
-) -> Result<Option<Vec<f64>>, Error> {
-    let n = clusters.len();
-    if n == 0 || columns.is_empty() {
-        return Err(empty("influence function"));
-    }
-    for column in columns {
-        check_length("influence column", n, column.len())?;
-    }
-    if clusters.count() < 2 {
-        return Ok(None);
-    }
-    let k = columns.len();
-    let (nf, g) = (n as f64, clusters.count() as f64);
-    let sums: Vec<Vec<f64>> = columns
-        .iter()
-        .map(|c| clusters.sums(c.iter().copied()))
-        .collect();
-    let scale = g / (g - 1.0);
-    let mut covariance = vec![0.0; k * k];
-    for a in 0..k {
-        for b in a..k {
-            let cross = lanes::dot(&sums[a], &sums[b]);
-            let value = scale * cross / (nf * nf);
-            if !value.is_finite() {
-                return Err(Error::NotFinite);
-            }
-            covariance[a * k + b] = value;
-            covariance[b * k + a] = value;
-        }
-    }
-    Ok(Some(covariance))
 }
 
 #[cfg(test)]

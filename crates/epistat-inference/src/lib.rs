@@ -7,7 +7,8 @@
 //! function.
 //! [`sandwich`] gives the M-estimator sandwich covariance and its
 //! small-sample factors. [`bootstrap`] draws multiplier and cluster bootstrap
-//! replicates and unit resampling counts. [`interval`] turns an estimate and
+//! replicates and unit resampling counts.
+//! [`interval`] turns an estimate and
 //! a standard error, or a set of replicates, into a confidence interval.
 //! [`wald`] tests that several estimates are jointly zero. [`Clusters`]
 //! numbers the clusters the others sum over. [`simultaneous`] gives critical
@@ -121,7 +122,7 @@ pub use input::CovarianceInput;
 
 // Types of other crates that the public signatures name, so that a caller
 // needs no second dependency, and no second version of one, to use them.
-pub use epistat_core::{Classify, ErrorKind, InputError};
+pub use epistat_core::{Classify, Concept, ErrorKind, FitError, InputError, Refusal};
 pub use epistat_linalg::basis::Basis;
 pub use epistat_linalg::{Attempt, Error as LinalgError, Mat, MatRef};
 
@@ -132,20 +133,30 @@ use epistat_core::check;
 /// Invalid input is [`Error::Input`] with the shared [`InputError`], so a
 /// column of the wrong length or a NaN replicate is reported as it is in every
 /// other epistat crate. The other variants are failures of the computation on
-/// accepted input. [`Classify`] gives a binding the kind and a stable code.
+/// accepted input. [`Classify`] gives a binding the concept, its kind and the
+/// crate the error comes from.
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
 pub enum Error {
     /// The input cannot be used.
     #[error(transparent)]
     Input(#[from] InputError),
-    /// `inference.not_finite`: the result is NaN or infinite.
+    /// `fit.undefined`: the result is NaN or infinite.
     #[error("the result is not finite")]
     NotFinite,
-    /// `inference.not_symmetric`: a covariance matrix is not symmetric.
+    /// `fit.undefined`: the quantity asked for is not defined on this input,
+    /// as a standard error from fewer than two clusters.
+    #[error("{what} is undefined: {reason}")]
+    Undefined {
+        /// The quantity.
+        what: &'static str,
+        /// Why it is undefined.
+        reason: &'static str,
+    },
+    /// `input.domain`: a covariance matrix is not symmetric.
     #[error("a covariance matrix is not symmetric")]
     NotSymmetric,
-    /// `inference.imputations`: too few imputed data sets for a test of several
+    /// `input.length`: too few imputed data sets for a test of several
     /// parameters.
     #[error("{what} needs k (m - 1) > 4, with k = {k} parameters and m = {m} data sets")]
     Imputations {
@@ -156,9 +167,9 @@ pub enum Error {
         /// The number of imputed data sets.
         m: usize,
     },
-    /// `inference.key_mismatch`: clusters looked up by key are keyed otherwise
-    /// than the influence function they cluster: by unit codes against rows, or
-    /// by rows against unit codes.
+    /// `input.domain`: clusters looked up by key are keyed otherwise than the
+    /// influence function they cluster: by unit codes against rows, or by
+    /// rows against unit codes.
     #[error(
         "the influence function is keyed by {influence} and the clusters by {clusters}: \
          build the clusters with Clusters::per_unit for unit codes or Clusters::per_row \
@@ -170,47 +181,52 @@ pub enum Error {
         /// The keys of the clusters.
         clusters: KeyedBy,
     },
-    /// `inference.solve`: a linear system could not be solved.
+    /// A linear system could not be solved; linalg's code.
     #[error(transparent)]
     Solve(#[from] epistat_linalg::Error),
     /// A fixed-point sum met a term or reached a total it cannot hold, or a
-    /// sum by cluster met a term that is not finite.
+    /// sum by cluster met a term that is not finite; stats' code.
     #[error(transparent)]
     Sum(epistat_stats::Error),
+    /// A result refused under the acceptance rule, such as a bootstrap with
+    /// failed replicates; the code of its concern.
+    #[error(transparent)]
+    Refused(#[from] Refusal),
 }
 
 impl Classify for Error {
-    fn kind(&self) -> ErrorKind {
+    fn code(&self) -> Concept {
         match self {
-            Self::Input(error) => error.kind(),
-            Self::NotSymmetric | Self::Imputations { .. } | Self::KeyMismatch { .. } => {
-                ErrorKind::Input
-            }
-            Self::NotFinite | Self::Solve(_) => ErrorKind::Numerical,
-            Self::Sum(error) => error.kind(),
+            Self::Input(error) => error.code(),
+            Self::NotFinite | Self::Undefined { .. } => Concept::Undefined,
+            Self::NotSymmetric | Self::KeyMismatch { .. } => Concept::Domain,
+            Self::Imputations { .. } => Concept::Length,
+            Self::Solve(error) => error.code(),
+            Self::Sum(error) => error.code(),
+            Self::Refused(refusal) => refusal.code(),
         }
     }
 
-    fn code(&self) -> &'static str {
+    /// `"epistat-inference"`, or for a wrapped error of linalg or stats, or
+    /// a refusal, the crate that raised it.
+    fn origin(&self) -> &'static str {
         match self {
-            Self::Input(error) => error.code(),
-            Self::NotFinite => "inference.not_finite",
-            Self::NotSymmetric => "inference.not_symmetric",
-            Self::Imputations { .. } => "inference.imputations",
-            Self::KeyMismatch { .. } => "inference.key_mismatch",
-            Self::Solve(_) => "inference.solve",
-            Self::Sum(error) => error.code(),
+            Self::Solve(error) => error.origin(),
+            Self::Sum(error) => error.origin(),
+            Self::Refused(refusal) => refusal.origin(),
+            _ => ORIGIN,
         }
     }
 }
 
-/// The error type of epistat-inference 0.3.
-#[doc(hidden)]
-#[deprecated(
-    since = "0.4.0",
-    note = "use epistat_inference::Error; removed in 0.5.0"
-)]
-pub type InferenceError = Error;
+impl<F> From<FitError<F, Self>> for Error {
+    fn from(error: FitError<F, Self>) -> Self {
+        error.into_error()
+    }
+}
+
+/// The crate name every error raised here reports as its origin.
+const ORIGIN: &str = "epistat-inference";
 
 fn check_length(what: &'static str, expected: usize, found: usize) -> Result<(), Error> {
     Ok(check::same_length(what, expected, found)?)
@@ -253,9 +269,9 @@ mod tests {
     }
 }
 
-/// The names a first program uses: the influence function and its clusters,
-/// the modules that turn them into variances and intervals, the main result
-/// types, and the `epistat_core` types their signatures take.
+/// The names a first program uses: the influence function and its clusters, the modules that
+/// turn them into variances and intervals, the main result types, and the
+/// `epistat_core` types their signatures take.
 ///
 /// ```
 /// use epistat_inference::prelude::*;

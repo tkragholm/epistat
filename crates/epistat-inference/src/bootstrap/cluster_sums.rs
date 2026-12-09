@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use epistat_core::check;
+use epistat_core::{Seed, check};
 use epistat_rng::Stream;
 use rayon::prelude::*;
 
@@ -187,7 +187,7 @@ impl ClusterSums {
     ///
     /// [`totals`]: Self::totals
     /// [`InputError::NotFinite`]: epistat_core::InputError::NotFinite
-    pub fn map_replicates<T, F>(&self, seeds: &[u64], statistic: F) -> Result<Vec<T>, Error>
+    pub fn map_replicates<T, F>(&self, seeds: &[Seed], statistic: F) -> Result<Vec<T>, Error>
     where
         T: Send,
         F: Fn(&[f64]) -> T + Sync,
@@ -212,7 +212,7 @@ impl ClusterSums {
     /// which is known once every variate is drawn. A block therefore draws
     /// each variate once and holds one tile of them whatever the number of
     /// clusters.
-    fn block_totals(&self, terms: &Terms, seeds: &[u64]) -> Vec<Vec<f64>> {
+    fn block_totals(&self, terms: &Terms, seeds: &[Seed]) -> Vec<Vec<f64>> {
         self.block_totals_at(epistat_simd::level(), terms, seeds)
     }
 
@@ -222,7 +222,7 @@ impl ClusterSums {
         &self,
         level: epistat_simd::Level,
         terms: &Terms,
-        seeds: &[u64],
+        seeds: &[Seed],
     ) -> Vec<Vec<f64>> {
         let width = seeds.len();
         let mut streams: Vec<Stream> = seeds.iter().map(|&seed| Stream::seeded(seed)).collect();

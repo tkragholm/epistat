@@ -110,6 +110,8 @@ use crate::{Error, empty};
 /// away from the centre.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum Percentile {
     /// R's type 7 quantiles at `alpha / 2` and `1 - alpha / 2`.
     Type7,
@@ -121,41 +123,6 @@ pub enum Percentile {
     /// `ceil((1 - alpha / 2) * n) - 1`, counting from 0: positions counted on
     /// the number of replicates, rounded outward.
     OutwardCount,
-}
-
-#[expect(
-    non_upper_case_globals,
-    reason = "the names of the variants they stand for in 0.3"
-)]
-impl Percentile {
-    /// The name of [`Percentile::OutwardRank`] in epistat-inference 0.3.
-    #[doc(hidden)]
-    #[deprecated(
-        since = "0.4.0",
-        note = "use Percentile::OutwardRank; removed in 0.5.0"
-    )]
-    pub const OutwardFromLast: Self = Self::OutwardRank;
-    /// The name of [`Percentile::OutwardCount`] in epistat-inference 0.3.
-    #[doc(hidden)]
-    #[deprecated(
-        since = "0.4.0",
-        note = "use Percentile::OutwardCount; removed in 0.5.0"
-    )]
-    pub const OutwardFromCount: Self = Self::OutwardCount;
-}
-
-/// `estimate -/+ z se` with `z` the normal quantile at the level's upper
-/// probability, `1 - alpha / 2`, without checking `se`: a NaN limit is
-/// `None` and a negative `se` gives the limits in reverse order.
-/// [`try_normal`] refuses both.
-#[doc(hidden)]
-#[deprecated(
-    since = "0.4.0",
-    note = "use try_normal, which refuses a negative or NaN se; removed in 0.5.0"
-)]
-#[must_use]
-pub fn normal(estimate: f64, se: f64, level: Level) -> Interval {
-    normal_limits(estimate, se, level)
 }
 
 /// `estimate -/+ z se`, a NaN limit as `None`.

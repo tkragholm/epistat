@@ -73,6 +73,8 @@ use crate::Error;
 /// A method of adjusting p-values.
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum Adjustment {
     /// Multiplication by the number of comparisons.
     Bonferroni,

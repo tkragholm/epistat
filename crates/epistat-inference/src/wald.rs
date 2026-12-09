@@ -23,10 +23,10 @@
 //!
 //! ```
 //! use epistat_core::{Covariance, Reference};
-//! use epistat_inference::wald::wald;
+//! use epistat_inference::wald;
 //!
 //! let v = Covariance::from_values(2, &[4.0, 0.0, 0.0, 0.25])?;
-//! let test = wald(&[2.0, 1.0], &v)?;
+//! let test = wald::test(&[2.0, 1.0], &v)?;
 //! assert_eq!(test.distribution, Reference::ChiSquare);
 //! assert_eq!(test.df, Some(2.0));
 //! assert_eq!(test.to_string(), "chi-square = 5.00 on 2 df, p = 0.082");
@@ -38,13 +38,6 @@ use epistat_linalg::{Attempt, Mat, Method, SolveOptions, solve_with};
 use epistat_stats::dist::chi_square::sf as chi_square_sf;
 
 use crate::{CovarianceInput, Error, check_length, empty};
-
-/// The result of [`wald`] in epistat-inference 0.3, now the shared
-/// [`Test`]: read `test.df` as `Some(k as f64)` and `test.p_value` as an
-/// `Option`.
-#[doc(hidden)]
-#[deprecated(since = "0.4.0", note = "use epistat_core::Test; removed in 0.5.0")]
-pub type Wald = Test;
 
 /// Tests that all of `estimates` are zero, given their covariance matrix.
 ///
@@ -60,7 +53,7 @@ pub type Wald = Test;
 /// reciprocal condition number is below the machine epsilon and with
 /// `Singular` for one that cannot be factorised, and [`Error::NotFinite`] for
 /// a statistic that is not finite.
-pub fn wald(estimates: &[f64], covariance: impl CovarianceInput) -> Result<Test, Error> {
+pub fn test(estimates: &[f64], covariance: impl CovarianceInput) -> Result<Test, Error> {
     let k = estimates.len();
     if k == 0 {
         return Err(empty("estimates"));
@@ -82,10 +75,7 @@ pub fn wald(estimates: &[f64], covariance: impl CovarianceInput) -> Result<Test,
         }
     }
     let b = Mat::from_fn(k, 1, |i, _| estimates[i]);
-    let options = SolveOptions {
-        max_condition: Some(1.0 / f64::EPSILON),
-        ..SolveOptions::default()
-    };
+    let options = SolveOptions::new().max_condition(1.0 / f64::EPSILON);
     let solved = solve_with(
         covariance.as_ref(),
         b.as_ref(),

@@ -24,7 +24,7 @@ pub(crate) mod sealed {
 /// [`Influence::variance`](crate::Influence::variance) returns, or an
 /// [`epistat_core::Matrix`].
 ///
-/// [`wald`](crate::wald::wald) and
+/// [`wald::test`](crate::wald::test) and
 /// [`sup_t_from_covariance`](crate::simultaneous::sup_t_from_covariance) take
 /// any of them, so a covariance from one crate goes into a test from another
 /// without a copy by hand. An undefined entry of a `Covariance` is
