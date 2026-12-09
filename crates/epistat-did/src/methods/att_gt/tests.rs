@@ -740,7 +740,7 @@ fn invalid_input_and_options_are_refused() {
         reason = "the deprecated band without its bootstrap is refused"
     )]
     let uniform = AggteOptions {
-        band: Band::Uniform,
+        band: AggteBand::Uniform,
         ..AggteOptions::default()
     };
     assert_eq!(
@@ -836,7 +836,7 @@ fn inference_replaces_the_bootstrap_and_band_fields() {
     )]
     let legacy = AggteOptions {
         bootstrap: Some(draws),
-        band: Band::Uniform,
+        band: AggteBand::Uniform,
         ..dynamic
     };
     let old = fit.aggregate(&legacy).unwrap();

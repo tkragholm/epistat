@@ -119,7 +119,7 @@ recorded!(
     crate::methods::did_cc::DidCcFit,
     crate::methods::etwfe::EtwfeFit,
     crate::methods::imputation::ImputationFit,
-    crate::methods::missing::MissingDidFit,
+    crate::methods::missing_did::MissingDidFit,
     crate::methods::sunab::SunabFit,
     crate::methods::synthdid::SynthDidFit,
     crate::methods::synthdid::StaggeredSynthDidFit,

@@ -62,7 +62,7 @@ use crate::methods::etwfe::{EtwfeFit, EtwfeTerm};
 use crate::methods::fe_output::relative_period_name;
 use crate::methods::fitted::display;
 use crate::methods::imputation::{ImputationFit, ImputationTerm};
-use crate::methods::missing::MissingDidFit;
+use crate::methods::missing_did::MissingDidFit;
 use crate::methods::sunab::SunabFit;
 use crate::methods::synthdid::{StaggeredSynthDidFit, SynthDidFit};
 use crate::methods::triple_did::TripleDidFit;

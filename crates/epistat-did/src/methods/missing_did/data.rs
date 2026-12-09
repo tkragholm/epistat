@@ -29,7 +29,7 @@ use crate::error::Error;
 ///
 /// ```
 /// use epistat_did::engine::MissingData;
-/// use epistat_did::missing::{MissingDid, NuisanceModels};
+/// use epistat_did::missing_did::{MissingDid, NuisanceModels};
 /// use epistat_linalg::MatRef;
 ///
 /// let treated = [true, true, true, false, false, false, false, false];

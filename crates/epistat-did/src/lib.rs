@@ -72,7 +72,7 @@
 //!   after Testa, Kennedy and Reimherr \[16\]: [`MissingDid`] with
 //!   parametric nuisance models, with or without cross-fitting, and
 //!   [`MissingDid::fit_predictions`] for out-of-fold predictions of any
-//!   learner, on a table or a validated [`MissingData`]; the module [`missing`] gives
+//!   learner, on a table or a validated [`MissingData`]; the module [`missing_did`] gives
 //!   the algorithm.
 //! - The sensitivity analysis of Rambachan and Roth \[7\] is in the crate
 //!   `epistat-honestdid`, on the same event study.
@@ -142,7 +142,7 @@
 //!
 //! R's `att_gt` and `aggte` bootstrap and print uniform bands by default.
 //! Here the default is analytic and pointwise, because a bootstrap needs a
-//! seed; [`att_gt::Band::Uniform`] with a bootstrap in the aggregation gives
+//! seed; [`att_gt::AggteBand::Uniform`] with a bootstrap in the aggregation gives
 //! R's printed table, whose intervals are simultaneous and have no p-value.
 //!
 //! ## From R
@@ -153,7 +153,7 @@
 //! | `att_gt(..., base_period = "universal", anticipation = 1)` | the setters [`base_period`](att_gt::AttGt::base_period) and [`anticipation`](att_gt::AttGt::anticipation) |
 //! | `att_gt(..., panel = FALSE)` | no [`id`](att_gt::AttGt::id) |
 //! | `aggte(fit, type = "dynamic")` | [`AttGtFit::aggregate`](att_gt::AttGtFit::aggregate) with [`Aggregation::dynamic`](att_gt::Aggregation::dynamic)`()` |
-//! | `aggte(..., bstrap = TRUE, cband = TRUE)` | [`Aggregation::bootstrap`](att_gt::Aggregation::bootstrap)`(Bootstrap::new(999, Seed(s))).cband(Band::Uniform)` |
+//! | `aggte(..., bstrap = TRUE, cband = TRUE)` | [`Aggregation::bootstrap`](att_gt::Aggregation::bootstrap)`(Bootstrap::new(999, Seed(s))).cband(AggteBand::Uniform)` |
 //! | `HonestDiD::honest_did(es)` | [`AttGtFit::event_study`](att_gt::AttGtFit::event_study), then `epistat_honestdid::honest::Sensitivity` |
 //! | `DRDID::drdid_panel`, `drdid_rc`, `drdid_imp_panel` | [`two_period::TwoPeriod`] |
 //! | `fixest::feols(y ~ i(rel, ref = -1) \| id + t)` | [`Twfe`] |
@@ -273,7 +273,7 @@ pub use methods::dcdh::{
     DcdhSwitchDates, DcdhSwitchers, DcdhTerm,
 };
 pub use methods::did_cc;
-pub use methods::did_cc::DidCc;
+pub use methods::did_cc::{DidCc, DidCcTest};
 pub use methods::etwfe;
 pub use methods::etwfe::{
     Etwfe, EtwfeCoefficient, EtwfeComparison, EtwfeEffect, EtwfeEffects, EtwfeFamily, EtwfeFit,
@@ -284,8 +284,8 @@ pub use methods::imputation::{
     Imputation, ImputationEffect, ImputationFit, ImputationPretrends, ImputationTerm, PretrendTerm,
     Pretrends,
 };
-pub use methods::missing;
-pub use methods::missing::{
+pub use methods::missing_did;
+pub use methods::missing_did::{
     MissingAssumption, MissingDid, MissingDidFit, MissingNuisance, NestedOutcome, NuisanceModels,
 };
 pub use methods::sunab;
@@ -323,7 +323,7 @@ pub mod engine {
     pub use crate::methods::dcdh::design::{design as dcdh_design, first_switch_dates};
     pub use crate::methods::dcdh::het::heterogeneity as dcdh_heterogeneity;
     pub use crate::methods::dcdh::subsets::{by as dcdh_by, by_path as dcdh_by_path};
-    pub use crate::methods::missing::data::{
+    pub use crate::methods::missing_did::data::{
         CrossFitFolds, MissingData, MissingDataBuilder, MissingPredictions, cross_fit_folds,
     };
     pub use crate::methods::staggered::{
@@ -364,19 +364,19 @@ pub use epistat_stats::Error as StatsError;
 pub mod prelude {
     pub use crate::Folds;
     pub use crate::att_gt::{
-        self, Aggregation, AggteType, AttGt, Band, BasePeriod, CellEstimator, CellWeights,
+        self, Aggregation, AggteBand, AggteType, AttGt, BasePeriod, CellEstimator, CellWeights,
         Comparison, PoorOverlap, SmallNeverTreated,
     };
     pub use crate::continuous::ContDid;
-    pub use crate::did_cc::DidCc;
+    pub use crate::did_cc::{DidCc, DidCcTest};
     pub use crate::triple_did::TripleDid;
     pub use crate::two_period::{
         NuisanceOptions, RepeatedCrossSection, TwoPeriod, TwoPeriodEstimator,
     };
     pub use crate::{
         Bacon, Dcdh, Etwfe, Imputation, MissingDid, Sunab, SynthDid, Twfe, TwfeForm, TwoStage,
-        TwoStageForm, bacon, continuous, dcdh, did_cc, etwfe, imputation, missing, sunab, synthdid,
-        triple_did, twfe, two_period, two_stage,
+        TwoStageForm, bacon, continuous, dcdh, did_cc, etwfe, imputation, missing_did, sunab,
+        synthdid, triple_did, twfe, two_period, two_stage,
     };
     pub use epistat_core::prelude::*;
 }

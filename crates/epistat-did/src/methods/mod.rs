@@ -215,7 +215,7 @@ pub mod etwfe;
 pub(crate) mod fe_output;
 pub(crate) mod fitted;
 pub mod imputation;
-pub mod missing;
+pub mod missing_did;
 pub mod staggered;
 pub mod standard;
 pub mod sunab;

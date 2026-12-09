@@ -40,7 +40,9 @@
 
 use std::collections::HashMap;
 
-use epistat_core::{CaseWeights, Classify, Concept, FitPolicy, Separation};
+use epistat_core::{
+    CaseWeights, Classify, Concept, Concern, Diagnostics, FitPolicy, Refusal, Separation,
+};
 use epistat_glm::engine::GlmData;
 use epistat_glm::{Error as GlmError, Glm, Link};
 use epistat_linalg::{Attempt, solve};
@@ -177,9 +179,13 @@ pub fn fit_logit_collapsed(
         let data = GlmData::builder(design, treated).build()?;
         let check = epistat_glm::separation::check(&data)?;
         if check.separated() {
-            return Err(GlmError::Separation {
-                columns: Vec::new(),
-            });
+            let diagnostics = Diagnostics::new(FitPolicy::strict().separation(separation).into())
+                .with_separation(Vec::new());
+            return Err(GlmError::Refused(Refusal::new(
+                Concern::Separation,
+                crate::error::ORIGIN,
+                diagnostics,
+            )));
         }
     }
     let (grouped, counts, successes) = group_rows(design, treated);

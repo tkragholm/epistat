@@ -306,8 +306,8 @@ impl DidCcTest {
     /// freedom, a small p-value rejecting stationarity; an undefined
     /// statistic or p-value is `None`.
     #[must_use]
-    pub const fn test(&self) -> Test {
-        self.test
+    pub const fn test(&self) -> &Test {
+        &self.test
     }
 }
 

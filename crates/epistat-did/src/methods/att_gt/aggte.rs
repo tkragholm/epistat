@@ -54,7 +54,7 @@
 //! `T_b = sqrt(G) * mean_g(w_gb * S_g)` with `S_g` the uncentred cluster sum
 //! of the influence function. For each point of a path, `sigma` is the
 //! interquartile range of its `T_b` divided by `qnorm(.75) - qnorm(.25)`, and
-//! its standard error is `sigma * sqrt(G) / n`. With [`Band::Uniform`] the
+//! its standard error is `sigma * sqrt(G) / n`. With [`AggteBand::Uniform`] the
 //! critical value is the type 1 quantile at `1 - alpha` of
 //! `max_j |T_bj| / sigma_j` over the points of the path, so the band
 //! `att_j +- crit * se_j` covers the whole path with probability about
@@ -142,7 +142,7 @@ pub enum CellWeights {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
-pub enum Band {
+pub enum AggteBand {
     /// Pointwise intervals, `cband = FALSE`.
     #[default]
     Pointwise,
@@ -188,7 +188,7 @@ epistat_core::spec! {
     /// defaults except that the inference is analytic and pointwise: R
     /// bootstraps and prints a uniform band, which needs a seed, and none is
     /// chosen for the caller. Set
-    /// `.bootstrap(Bootstrap::new(1_000, seed)).cband(Band::Uniform)`
+    /// `.bootstrap(Bootstrap::new(1_000, seed)).cband(AggteBand::Uniform)`
     /// for R's printed table. The summary is required:
     /// [`dynamic`](Self::dynamic), [`group`](Self::group),
     /// [`calendar`](Self::calendar) and [`simple`](Self::simple) name it.
@@ -203,7 +203,7 @@ epistat_core::spec! {
             cell_weights / get_cell_weights: CellWeights = CellWeights::Estimated, r _;
             /// Pointwise intervals or a uniform band; a uniform band needs
             /// [`bootstrap`](Self::bootstrap).
-            cband / get_cband: Band = Band::Pointwise, r "cband";
+            cband / get_cband: AggteBand = AggteBand::Pointwise, r "cband";
         }
         maybe {
             /// The multiplier bootstrap of the standard errors, `bstrap =
@@ -294,12 +294,12 @@ impl Aggregation {
     /// The inference that the bootstrap and the band give.
     pub(crate) fn inference(&self) -> Result<Inference, Error> {
         match (self.bootstrap, self.cband) {
-            (None, Band::Pointwise) => Ok(Inference::Analytic),
-            (None, Band::Uniform) => Err(Error::Unsupported {
+            (None, AggteBand::Pointwise) => Ok(Inference::Analytic),
+            (None, AggteBand::Uniform) => Err(Error::Unsupported {
                 what: "a uniform band without a bootstrap",
             }),
-            (Some(bootstrap), Band::Pointwise) => Ok(Inference::Bootstrap(bootstrap)),
-            (Some(bootstrap), Band::Uniform) => Ok(Inference::UniformBand(bootstrap)),
+            (Some(bootstrap), AggteBand::Pointwise) => Ok(Inference::Bootstrap(bootstrap)),
+            (Some(bootstrap), AggteBand::Uniform) => Ok(Inference::UniformBand(bootstrap)),
         }
     }
 }
