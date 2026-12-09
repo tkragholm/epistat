@@ -4,18 +4,20 @@
 //! A subject is given as consecutive intervals `(start_i, stop_i]`, each with
 //! its covariates, offset and stratum. The curve of the subject adds, over the
 //! baseline times in each interval, the baseline increments of that interval's
-//! stratum multiplied by the relative risk `theta_i` of the interval:
+//! stratum multiplied by the relative risk $\theta_i$ of the interval:
 //!
-//! ```text
-//! H(t)   = sum over s <= t of theta(s) h(s)
-//! S(t)   = exp(-H(t))            or     exp(sum over s <= t of theta(s) l(s))
-//! var H  = sum over s <= t of theta(s)^2 v(s)  +  d(t)' V d(t)
-//! d(t)   = sum over s <= t of theta(s) (h(s) z(s) - xbar(s)),
-//! ```
+//! $$
+//! \begin{aligned}
+//! H(t) &= \sum_{s \le t} \theta(s) h(s), \cr
+//! S(t) &= \exp(-H(t)) \quad\text{or}\quad \exp\Bigl(\sum_{s \le t} \theta(s) l(s)\Bigr), \cr
+//! \operatorname{Var} H &= \sum_{s \le t} \theta(s)^2 v(s) + d(t)^\top V d(t), \cr
+//! d(t) &= \sum_{s \le t} \theta(s) \bigl(h(s) z(s) - \bar x(s)\bigr),
+//! \end{aligned}
+//! $$
 //!
-//! where `h`, `v`, `xbar` and `l` are the increments of the baseline of the
-//! stratum the subject is in at `s`, `z(s)` the covariates less the reference
-//! of the baseline, and `V` the covariance of the coefficients. This is the
+//! where $h$, $v$, $\bar x$ and $l$ are the increments of the baseline of the
+//! stratum the subject is in at $s$, $z(s)$ the covariates less the reference
+//! of the baseline, and $V$ the covariance of the coefficients. This is the
 //! delta-method variance of Tsiatis \[1\] with the covariates a step function
 //! of time, which `survfit.coxph` gives for the same input.
 //!

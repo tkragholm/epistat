@@ -10,54 +10,68 @@
 //!
 //! # The baseline hazard
 //!
-//! With `theta_j = exp((x_j - c)' beta + o_j - o_c)`, the weighted sums over the
-//! risk set `R(t)` of a stratum, at an event time `t`, are
+//! With $\theta_j = \exp((x_j - c)^\top \beta + o_j - o_c)$, the weighted sums over the
+//! risk set $R(t)$ of a stratum, at an event time $t$, are
 //!
-//! ```text
-//! S_0(t) = sum over R(t) of w_j theta_j,    S_1(t) = sum over R(t) of w_j theta_j (x_j - c),
-//! ```
+//! $$
+//! S_0(t) = \sum_{j \in R(t)} w_j \theta_j, \qquad S_1(t) = \sum_{j \in R(t)} w_j \theta_j (x_j - c),
+//! $$
 //!
-//! and `E_0, E_1` the same sums over the events at `t` only. `W(t)` is the sum
-//! of the case weights of the events and `d(t)` their number. The reference
-//! `c` is the vector of means (see below), and `o_c` the weighted mean of the
-//! offsets, so that `theta` is the risk relative to a subject at the means. The
+//! and $E_0, E_1$ the same sums over the events at $t$ only. $W(t)$ is the sum
+//! of the case weights of the events and $d(t)$ their number. The reference
+//! $c$ is the vector of means (see below), and $o_c$ the weighted mean of the
+//! offsets, so that $\theta$ is the risk relative to a subject at the means. The
 //! increment of the cumulative hazard of that subject is
 //!
-//! ```text
-//! Breslow:  h(t) = W / S_0
-//! Efron:    h(t) = W (1 / d) sum over j = 0..d-1 of 1 / (S_0 - (j / d) E_0).
-//! ```
+//! $$
+//! \begin{aligned}
+//! \text{Breslow:} \quad & h(t) = \frac{W}{S_0}, \cr
+//! \text{Efron:} \quad & h(t) = W \frac{1}{d} \sum_{j=0}^{d-1} \frac{1}{S_0 - (j / d) E_0}.
+//! \end{aligned}
+//! $$
 //!
 //! The Breslow estimate \[1\] is the Nelson-Aalen estimate with the risk scores
 //! as weights. The Efron form is the Fleming-Harrington estimate \[2\] for tied
 //! events, which `survfit.coxph` uses when the model was fitted with Efron
 //! ties. [`CoxHazardType`] chooses, and the default follows the ties of the fit as
-//! `survfit.coxph` does. The survival curve is `exp(-H)` (`stype = 2`), the
+//! `survfit.coxph` does. The survival curve is $\exp(-H)$ (`stype = 2`), the
 //! Kalbfleisch-Prentice product limit (`stype = 1`) is not provided.
 //!
-//! The variance of the curve has two parts \[3\]. With `beta` fixed, the
-//! cumulative hazard has the variance `sum of v(s)` over the event times
-//! `s <= t`, with `v = W / S_0^2` for Breslow and
-//! `v = W (1 / d) sum of 1 / (S_0 - (j / d) E_0)^2` for Efron. The second part
-//! is the variance of `beta` carried through the hazard. With
-//! `xbar(s) = W (1 / d) sum of (S_1 - (j / d) E_1) / (S_0 - (j / d) E_0)^2`,
-//! which is `h(s)` times the weighted mean of `x - c` over the risk set for
-//! Breslow, and for a subject with `z = x - c` and `theta = exp(z' beta)`,
+//! The variance of the curve has two parts \[3\]. With $\beta$ fixed, the
+//! cumulative hazard has the variance $\sum_{s \le t} v(s)$ over the event times
+//! $s \le t$, with
+//! $v = W / S_0^2$ for Breslow and
 //!
-//! ```text
-//! var(theta H(t)) = theta^2 ( sum of v(s)  +  g(t)' V g(t) ),
-//! g(t) = H(t) z - sum over s <= t of xbar(s).
-//! ```
+//! $$
+//! v = W \frac{1}{d} \sum_{j=0}^{d-1} \frac{1}{(S_0 - (j / d) E_0)^2}
+//! $$
 //!
-//! `V` is the covariance of the coefficients that the fit holds, the
+//! for Efron. The second part
+//! is the variance of $\beta$ carried through the hazard. With
+//!
+//! $$
+//! \bar x(s) = W \frac{1}{d} \sum_{j=0}^{d-1} \frac{S_1 - (j / d) E_1}{(S_0 - (j / d) E_0)^2},
+//! $$
+//!
+//! which is $h(s)$ times the weighted mean of $x - c$ over the risk set for
+//! Breslow, and for a subject with $z = x - c$ and $\theta = \exp(z^\top \beta)$,
+//!
+//! $$
+//! \begin{aligned}
+//! \operatorname{Var}(\theta H(t)) &= \theta^2 \Bigl( \sum_{s \le t} v(s) + g(t)^\top V g(t) \Bigr), \cr
+//! g(t) &= H(t) z - \sum_{s \le t} \bar x(s).
+//! \end{aligned}
+//! $$
+//!
+//! $V$ is the covariance of the coefficients that the fit holds, the
 //! cluster-robust one when there are clusters, as in `coxph`'s `var`. The
 //! standard error `se` of a curve is that of the cumulative hazard, which
-//! is that of `log S`. The confidence limits are the transforms of `survfit`'s
+//! is that of $\log S$. The confidence limits are the transforms of `survfit`'s
 //! `conf.type`, with the normal quantile of `conf.int`.
 //!
 //! [`basehaz`] returns the baseline at the event times of each stratum, with
 //! these partial sums, and its `centered = FALSE` form is the hazard
-//! multiplied by `exp(-c' beta)`. A stratum with no event has no time and a
+//! multiplied by $\exp(-c^\top \beta)$. A stratum with no event has no time and a
 //! hazard of zero everywhere. The curves are by default at every distinct exit
 //! time, as `survfit` with `censor = TRUE`, and `n_censor` is the sum of the
 //! case weights of the rows that leave at the time without the event.
@@ -66,39 +80,39 @@
 //! # The product-limit curve
 //!
 //! `survfit.coxph` with `stype = 1` is the Kalbfleisch-Prentice estimate \[5\].
-//! At each event time its factor `a` solves
+//! At each event time its factor $a$ solves
 //!
-//! ```text
-//! sum over the events j of  w_j theta_j / (1 - a^theta_j)  =  S_0(t),
-//! ```
+//! $$
+//! \sum_{j \in D(t)} \frac{w_j \theta_j}{1 - a^{\theta_j}} = S_0(t),
+//! $$
 //!
-//! the risk-set sum, which for one event is `a = (1 - w theta / S_0)^(1/theta)`
+//! the risk-set sum, which for one event is $a = (1 - w \theta / S_0)^{1/\theta}$
 //! and for zero coefficients with unit weights is Kaplan-Meier. The curve of a
-//! subject with relative risk `theta` is `S(t) = prod a(s)^theta`, here formed
-//! as `exp(theta sum of ln a(s))`. `survfit` finds the root of tied events by
-//! bisection on `ln a` to the spacing of doubles, where it stops after 35
-//! steps from 0.5, which leaves up to `2^-36` in `a`. A time at which the risk
+//! subject with relative risk $\theta$ is $S(t) = \prod_{s \le t} a(s)^\theta$, here formed
+//! as $\exp(\theta \sum_{s \le t} \log a(s))$. `survfit` finds the root of tied events by
+//! bisection on $\log a$ to the spacing of doubles, where it stops after 35
+//! steps from 0.5, which leaves up to $2^{-36}$ in $a$. A time at which the risk
 //! set is the set of events has the factor 0 and the curve is 0 from there.
 //!
 //! The cumulative hazard reported with this curve is the Breslow one, and the
-//! standard error is that of `ln S`, from the delta method of the Breslow
+//! standard error is that of $\log S$, from the delta method of the Breslow
 //! hazard with the coefficient term as for the other curve. The increment of
 //! the variance of the hazard at an event time is
 //!
-//! ```text
-//! v = W / (S_0 (S_0 - E_0))      (E_0 < S_0),        v = W / S_0^2   (E_0 = S_0),
-//! ```
+//! $$
+//! v = \frac{W}{S_0 (S_0 - E_0)} \quad (E_0 < S_0), \qquad v = \frac{W}{S_0^2} \quad (E_0 = S_0),
+//! $$
 //!
-//! with `W` the case weights of the events and `E_0` the sum of case weight
-//! times risk over them, so that `E_0` and `S_0` are in the same unit. The
-//! second form is taken when `S_0 - E_0` is no more than `8 eps S_0`, a risk
+//! with $W$ the case weights of the events and $E_0$ the sum of case weight
+//! times risk over them, so that $E_0$ and $S_0$ are in the same unit. The
+//! second form is taken when $S_0 - E_0$ is no more than $8 \text{eps}\thinspace S_0$, a risk
 //! set that is the set of events up to rounding. The first form is Greenwood's
-//! `d / (n (n - d))` when every risk is 1, and it is
-//! `W / S_0^2 (1 + E_0 / S_0 + ...)`, so that it agrees to first order in
-//! `E_0 / S_0` with the variance of `ln S` of the other curve, to which
-//! `ln S_KP = -H + O(increments^2)` is equivalent. `survfit.coxph` has
-//! `W / (S_0 (S_0 - W))`, which compares the case weights `W` with the
-//! risk-weighted `S_0` and is right only when the risks are 1. That is not
+//! $d / (n (n - d))$ when every risk is 1, and it is
+//! $\frac{W}{S_0^2} (1 + E_0 / S_0 + \dots)$, so that it agrees to first order in
+//! $E_0 / S_0$ with the variance of $\log S$ of the other curve, to which
+//! $\log S_{\text{KP}} = -H + O(\text{increments}^2)$ is equivalent. `survfit.coxph` has
+//! $W / (S_0 (S_0 - W))$, which compares the case weights $W$ with the
+//! risk-weighted $S_0$ and is right only when the risks are 1. That is not
 //! copied. The two agree when every risk is 1, which the tests use for the
 //! comparison with `survival`, and the tests compare the rest with the
 //! variance formed from direct sums. The choice of hazard form does not apply
@@ -127,37 +141,37 @@
 //! # Predictions
 //!
 //! [`predict`] gives for every row, of the fitted data or of new data, the
-//! linear predictor `(x - r)' beta + o - o_bar`, the risk `exp` of it, the
-//! expected number of events, and the survival `exp(-expected)`. `r` is the
+//! linear predictor $(x - r)^\top \beta + o - \bar o$, the risk $\exp$ of it, the
+//! expected number of events, and the survival $\exp(-\text{expected})$. $r$ is the
 //! reference: [`PredictReference::Zero`] is 0, [`PredictReference::Sample`] the means, and
 //! [`PredictReference::Strata`] the case-weighted mean of the row's own stratum, as in
-//! `predict.coxph`, where it is the default for `lp` and `risk`. `o_bar` is the
+//! `predict.coxph`, where it is the default for `lp` and `risk`. $\bar o$ is the
 //! mean offset over the rows of the fit. The expected number of events is
-//! `(H(stop) - H(start)) theta` of the baseline above, and a right-censored fit
+//! $(H(\text{stop}) - H(\text{start})) \theta$ of the baseline above, and a right-censored fit
 //! has `start = 0`. Aliased coefficients count as 0.
 //!
-//! `se` of the linear predictor is `sqrt(z' V z)` with `z = x - r`. `se` of the
+//! `se` of the linear predictor is $\sqrt{z^\top V z}$ with $z = x - r$. `se` of the
 //! risk is that times the risk. `survival` gives the standard error of
-//! `exp(-expected)` as that of the expected number times the survival. The
+//! $\exp(-\text{expected})$ as that of the expected number times the survival. The
 //! standard error of the expected number is
 //!
-//! ```text
-//! theta sqrt( v(stop) - v(start) + (g(stop) - g(start))' V (g(stop) - g(start)) ),
-//! ```
+//! $$
+//! \theta \sqrt{ v(\text{stop}) - v(\text{start}) + (g(\text{stop}) - g(\text{start}))^\top V (g(\text{stop}) - g(\text{start})) },
+//! $$
 //!
-//! where `v` is the cumulative `sum of v(s)` and `g` is as above.
+//! where $v$ is the cumulative $\sum_s v(s)$ and $g$ is as above.
 //!
 //! [`predict_terms`] gives the part of the linear predictor from each group of
 //! columns, which is `type = "terms"` and takes the groups as column indices.
-//! Its constant is `sum of beta_a mean_a`.
+//! Its constant is $\sum_a \beta_a \bar x_a$, with $\bar x_a$ the mean of column $a$.
 //!
 //! # Where this differs from `survival`
 //!
 //! Three results of `predict.coxph` do not follow from their definition, and
 //! are not copied. `survival` 3.8-12 returns for the standard error of the risk
-//! `se(lp) sqrt(risk)` where the delta method gives `se(lp) risk`. For the
-//! expected number with entry times it returns `sqrt(v2 - v1)` with
-//! `v = varh + g' V g` at each end, which is the difference of two variances,
+//! $\mathrm{se}(\text{lp}) \sqrt{\text{risk}}$ where the delta method gives $\mathrm{se}(\text{lp}) \cdot \text{risk}$. For the
+//! expected number with entry times it returns $\sqrt{v_2 - v_1}$ with
+//! $v = \text{varh} + g^\top V g$ at each end, which is the difference of two variances,
 //! where the variance of the increment has the difference inside the quadratic
 //! form, as above. It can be negative. With no entry time the two agree. And
 //! `predict(fit)` without `se.fit` or `newdata` returns the linear predictor
@@ -300,7 +314,7 @@ pub enum Centring {
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 #[non_exhaustive]
 pub enum CoxHazardType {
-    /// `W / S_0` at each time, `ctype = 1`.
+    /// $W / S_0$ at each time, `ctype = 1`.
     Breslow,
     /// The Fleming-Harrington form for tied events, `ctype = 2`.
     Efron,
@@ -520,7 +534,7 @@ impl BaselineHazard {
         &self.centre
     }
 
-    /// The weighted mean of the offsets `o_c`, 0 without an offset.
+    /// The weighted mean of the offsets $o_c$, 0 without an offset.
     #[must_use]
     pub const fn offset_centre(&self) -> f64 {
         self.offset_centre
@@ -547,7 +561,7 @@ impl BaselineHazard {
 }
 
 impl BaselineHazard {
-    /// The cumulative hazard $\hat H(t \mid x) = \hat H_0(t)\, e^{(x - c)^\top \hat\beta + o - o_c}$
+    /// The cumulative hazard $\hat H(t \mid x) = \hat H_0(t) e^{(x - c)^\top \hat\beta + o - o_c}$
     /// at `t` of a row with covariates `x` and offset `offset` in the stratum
     /// at `slot` of [`strata`](Self::strata), with its standard error, as
     /// [`survfit`] gives them at its last event time not after `t`. Before
@@ -641,7 +655,7 @@ impl TermsPrediction {
         self.n_terms
     }
 
-    /// `sum of beta_a mean_a`, the constant `predict.coxph` returns as an
+    /// $\sum_a \beta_a \bar x_a$, the constant `predict.coxph` returns as an
     /// attribute: the linear predictor is the sum of the terms plus this
     /// plus the offset, less the reference.
     #[must_use]
@@ -821,7 +835,7 @@ fn quad(v: &[f64], p: usize, a: &[f64]) -> f64 {
     total
 }
 
-/// `x_i - centre` for a row of a matrix.
+/// $x_i - \text{centre}$ for a row of a matrix.
 fn centred_row(x: MatRef<'_, f64>, i: usize, centre: &[f64], out: &mut [f64]) {
     for (a, (o, c)) in out.iter_mut().zip(centre).enumerate() {
         *o = x[(i, a)] - c;
@@ -1179,14 +1193,14 @@ impl BuildSpec {
 }
 
 /// The log of the Kalbfleisch-Prentice survival increment at one time: the
-/// `l` with `sum over the events of w_j theta_j / (1 - exp(theta_j l)) = s0`.
+/// $l$ with $\sum_j w_j \theta_j / (1 - \exp(\theta_j l)) = s_0$, the sum over the events.
 ///
 /// `w` and `theta` are the case weight and the relative risk of each event and
-/// `s0` the risk-set sum `sum of w theta`. One event has the closed form
-/// `ln(1 - w theta / s0) / theta`. With ties the left side increases from
-/// `sum of w theta` at `l = -infinity` to infinity at 0, and the root is found
+/// $s_0$ the risk-set sum $\sum w \theta$. One event has the closed form
+/// $\log(1 - w \theta / s_0) / \theta$. With ties the left side increases from
+/// $\sum w \theta$ at $l = -\infty$ to infinity at 0, and the root is found
 /// by bisection down to the spacing of doubles. When `s0` is no more than the
-/// sum of `w theta` of the events the root is `-infinity`.
+/// sum of $w \theta$ of the events the root is $-\infty$.
 fn log_product_limit(w: &[f64], theta: &[f64], s0: f64) -> f64 {
     if let ([w], [theta]) = (w, theta) {
         return (-(w * theta) / s0).ln_1p() / theta;
