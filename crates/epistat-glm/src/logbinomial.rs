@@ -68,9 +68,14 @@
 //! 4. Boyd S, Vandenberghe L. Convex Optimization. Cambridge: Cambridge
 //!    University Press; 2004. Section 11.2, the barrier method.
 
-use epistat_core::{Coefficients, Covariance, EffectScale, Glance, Level, Tidy, VarianceKind};
+use epistat_core::{
+    CodeOrder, Coefficients, Covariance, EffectScale, Estimator, FitError, FitPolicy, Glance,
+    Level, Table, Tidy, VarianceKind, Weights,
+};
+use epistat_linalg::design::{Intercept, Terms};
 use epistat_linalg::{weighted_gram, xtv};
 
+use crate::bind::{self, Roles, Settle, settle};
 use crate::columns::{column_slices, contiguous_copy, linear_predictor_into};
 use crate::fit::constant;
 use crate::maximise::{Derivatives, newton, sum_rounding};
@@ -80,24 +85,36 @@ use crate::{Error, Family, Glm, GlmData, Link};
 /// active.
 const ACTIVE: f64 = 1e-6;
 
-/// The controls of a log-binomial fit.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct LogBinomial {
-    /// The tolerance of `glm`'s fits (`epsilon`) and of each barrier stage
-    /// (the Newton decrement).
-    pub tolerance: f64,
-    /// The most iterations of each of `glm`'s fits and Newton steps of each
-    /// stage.
-    pub max_iterations: usize,
-}
-
-impl LogBinomial {
-    /// Tolerance `1e-10` and 100 steps.
-    #[must_use]
-    pub const fn new() -> Self {
-        Self {
-            tolerance: 1e-10,
-            max_iterations: 100,
+epistat_core::spec! {
+    /// A log-binomial regression, the risk ratios of a binary outcome: the
+    /// outcome, weights and offset by name, the terms, and the controls of
+    /// the fit.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct LogBinomial {
+        optional {
+            /// The covariates, built into the design.
+            terms / get_terms: Terms = Terms::new(), r "formula";
+            /// Whether the design has a column of ones.
+            intercept / get_intercept: Intercept = Intercept::Included, r "formula";
+            /// The tolerance of `glm`'s fits (`epsilon`) and of each barrier
+            /// stage (the Newton decrement).
+            tolerance / get_tolerance: f64 = 1e-10, r "epsilon";
+            /// The most iterations of each of `glm`'s fits and Newton steps
+            /// of each stage.
+            max_iterations / get_max_iterations: usize = 100, r "maxit";
+            /// What the fit accepts of a result it flags: non-convergence is
+            /// refused unless accepted here.
+            policy / get_policy: FitPolicy = FitPolicy::strict(), r _;
+            /// The level of every interval the fit reports.
+            level / get_level: Level = Level::P95, r "level";
+        }
+        maybe {
+            /// The column of the outcome, a bool or proportions.
+            outcome / get_outcome: String, r "formula";
+            /// The column of the prior weights, the numbers of trials.
+            weights / get_weights: Weights, r "weights";
+            /// The column added to the linear predictor.
+            offset / get_offset: String, r "offset";
         }
     }
 }
@@ -108,10 +125,91 @@ impl Default for LogBinomial {
     }
 }
 
+impl LogBinomial {
+    /// Fits the model to `data`, the outcome, weights and offset read from
+    /// the columns the specification names and the design built from its
+    /// terms.
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Refused`] with the fit when it did not converge and the
+    /// policy does not accept it; [`FitError::Failed`] with the errors of
+    /// reading the roles and building the design, as in
+    /// [`Glm::fit`](crate::Glm::fit), and of [`fit_data`](Self::fit_data).
+    pub fn fit(
+        &self,
+        data: &Table<'_>,
+    ) -> Result<LogBinomialFit, FitError<LogBinomialFit, Error>> {
+        self.fit_counted(data, None)
+    }
+
+    fn fit_counted(
+        &self,
+        data: &Table<'_>,
+        counts: Option<&[u32]>,
+    ) -> Result<LogBinomialFit, FitError<LogBinomialFit, Error>> {
+        let roles = Roles {
+            outcome: self.outcome.as_deref(),
+            weights: self.weights.as_ref(),
+            offset: self.offset.as_deref(),
+            cluster: None,
+            cluster_order: CodeOrder::Natural,
+            terms: &self.terms,
+            intercept: self.intercept,
+        };
+        let bound = bind::bind(&roles, data, counts)?;
+        let names = bound.names();
+        self.fit_data(&bind::view(&bound, &names, None)?)
+    }
+
+    /// Fits the model to the response of `data` on its design, the engine
+    /// of [`fit`](Self::fit); the specification's roles and terms are not
+    /// read. The prior weights are numbers of trials, and starting
+    /// coefficients are used when they are inside the parameter space.
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Refused`] with the fit when it did not converge and the
+    /// policy does not accept it. [`FitError::Failed`] with
+    /// [`Error::Input`] for a tolerance or iteration limit out of range,
+    /// [`Error::Unsupported`] for weights that are not prior weights,
+    /// [`Error::Response`] for a response outside $[0, 1]$,
+    /// [`Error::Undefined`] for a response that is 0 on every row or 1 on
+    /// every row, [`Error::NoValidStart`] without starting coefficients
+    /// inside the space and without a constant column to lower, and
+    /// [`Error::Singular`] for a design whose information is singular.
+    pub fn fit_data(
+        &self,
+        data: &GlmData<'_>,
+    ) -> Result<LogBinomialFit, FitError<LogBinomialFit, Error>> {
+        let mut fit = self.fit_unchecked(data)?;
+        fit.level = self.level;
+        fit.settle(self.policy)
+    }
+}
+
+impl Estimator for LogBinomial {
+    type Fit = LogBinomialFit;
+    type Error = Error;
+
+    fn fit(&self, data: &Table<'_>) -> Result<LogBinomialFit, FitError<LogBinomialFit, Error>> {
+        Self::fit(self, data)
+    }
+
+    fn fit_resampled(
+        &self,
+        data: &Table<'_>,
+        counts: &[u32],
+    ) -> Result<LogBinomialFit, FitError<LogBinomialFit, Error>> {
+        self.fit_counted(data, Some(counts))
+    }
+}
+
+settle!(LogBinomialFit);
+
 /// A fitted log-binomial model.
 #[non_exhaustive]
 #[derive(Clone, Debug)]
-#[must_use = "a fit can stop without converging: check `converged` or call `require_converged()`"]
 pub struct LogBinomialFit {
     /// The coefficients, log risk ratios.
     pub coefficients: Vec<f64>,
@@ -138,24 +236,7 @@ pub struct LogBinomialFit {
     n_used: usize,
     /// How the fit was reached and what it accepts.
     pub(crate) diagnostics: epistat_core::Diagnostics,
-}
-
-impl LogBinomialFit {
-    /// The fit, if it converged.
-    ///
-    /// # Errors
-    ///
-    /// [`Error::NotConverged`] with the steps taken.
-    pub fn require_converged(self) -> Result<Self, Error> {
-        if self.converged {
-            Ok(self)
-        } else {
-            Err(Error::NotConverged {
-                iterations: self.iterations,
-                column: None,
-            })
-        }
-    }
+    pub(crate) level: Level,
 }
 
 /// The estimate, covariance, fitted probabilities and iterations of `glm`'s
@@ -266,6 +347,7 @@ fn interior_fit(
         names,
         n_used,
         diagnostics: crate::fitted::iterative(converged, iterations),
+        level: Level::P95,
     })
 }
 
@@ -292,7 +374,7 @@ impl LogBinomial {
     /// every row, [`Error::NoValidStart`] without starting coefficients inside
     /// the space and without a constant column to lower, and
     /// [`Error::Singular`] for a design whose information is singular.
-    pub fn fit(&self, data: &GlmData<'_>) -> Result<LogBinomialFit, Error> {
+    fn fit_unchecked(&self, data: &GlmData<'_>) -> Result<LogBinomialFit, Error> {
         crate::error::tolerance("tolerance", self.tolerance)?;
         crate::error::iterations("max_iterations", self.max_iterations)?;
         data.prior_weights_only("frequency or sampling weights for a log-binomial fit")?;
@@ -371,6 +453,7 @@ impl LogBinomial {
             names,
             n_used,
             diagnostics: crate::fitted::iterative(converged, iterations),
+            level: Level::P95,
         })
     }
 
@@ -455,7 +538,7 @@ impl Tidy for LogBinomialFit {
     }
 
     fn level(&self) -> Level {
-        Level::P95
+        self.level
     }
 }
 
