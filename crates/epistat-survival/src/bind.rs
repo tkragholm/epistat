@@ -381,7 +381,7 @@ pub(crate) struct IntervalBound<'t> {
     common: Common<'t>,
 }
 
-impl IntervalBound<'_> {
+impl<'t> IntervalBound<'t> {
     /// The bound columns as the engine's view.
     ///
     /// # Errors
@@ -417,6 +417,11 @@ impl IntervalBound<'_> {
     /// The kind of the case weights.
     pub(crate) const fn weight_kind(&self) -> WeightKind {
         self.common.weight_kind
+    }
+
+    /// The strata as coded, when the roles name a strata column.
+    pub(crate) fn strata(&self) -> Option<&Coded<'t>> {
+        self.common.strata.as_ref()
     }
 }
 

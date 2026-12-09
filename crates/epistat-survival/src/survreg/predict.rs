@@ -1,8 +1,9 @@
 //! Predictions and residuals of a [`SurvregFit`], as `predict.survreg` and
 //! `residuals.survreg`.
 
-use epistat_core::check;
+use epistat_core::{Predict, Prediction, Table, Tidy, VarianceKind, check};
 use epistat_linalg::MatRef;
+use epistat_stats::dist::normal;
 
 use super::dist::row_derivs;
 use super::robust::{RowInput, dfbeta_row};
@@ -10,6 +11,7 @@ use super::{SurvregFit, times_of};
 use crate::check::refuse_non_finite_matrix;
 use crate::cox::residuals::Collapse;
 use crate::error::{Error, Result};
+use crate::fitted::prediction_table;
 use crate::order::{dense_index, dense_of_present};
 use crate::surv::{OutcomeKind, SurvData};
 
@@ -641,5 +643,161 @@ impl SurvregFit {
             width: q,
             groups,
         })
+    }
+}
+
+impl Predict for SurvregFit {
+    /// The linear predictor ([`Prediction::Link`]), the location on the
+    /// scale of the time ([`Prediction::Response`]), or the probability of
+    /// being event-free ([`Prediction::Survival`]) or of the event
+    /// ([`Prediction::Risk`]) by a horizon, of each row of `new`, with its
+    /// standard error and interval at the fit's level from the fit's default
+    /// covariance. The design is rebuilt with the fit's coding, and the
+    /// offset and the stratum of the scale read from `new` when the model
+    /// has them.
+    ///
+    /// The linear predictor is $\eta = x^\top \hat\beta + o$, R's
+    /// `predict(fit, newdata, type = "lp")`; the response is $e^{\eta}$ for a
+    /// distribution of $\ln T$, `type = "response"`, with the interval the
+    /// exponential of that of $\eta$ and the standard error the delta
+    /// method's, and $\eta$ otherwise. An aliased coefficient counts as 0.
+    ///
+    /// The survival at a horizon $t$ is $S(t \mid x) = 1 - F(z)$ with
+    /// $z = (g(t) - \eta) / \sigma$, $g = \ln$ for a distribution of $\ln T$
+    /// and the identity otherwise, $F$ the standard distribution and $\sigma$
+    /// the scale of the row's stratum: `1 - psurvreg(t, eta, sigma, dist)`.
+    /// The interval is formed on $z$, $z \mp q\,\mathrm{se}(z)$ mapped
+    /// through $1 - F$, so it stays in $[0, 1]$; the standard error is the
+    /// delta method's, $f(z)\,\mathrm{se}(z)$, with the variance of the log
+    /// scale where the scale is estimated. The risk is one less the survival.
+    ///
+    /// A row with a null in a column the model reads is null; standard
+    /// errors and intervals are null where the covariance is not defined.
+    /// The columns are `estimate`, `se`, `lower` and `upper`.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Unsupported`] for a fit not made from a table and for a
+    /// prediction other than these four. [`Error::Linalg`] for a column that
+    /// is missing or of another kind, or a level the fit did not see;
+    /// [`Error::Value`] for a stratum the fit did not have; [`Error::Missing`]
+    /// for a horizon in a unit when the fit's time has none.
+    fn predict(&self, new: &Table<'_>, what: Prediction) -> Result<Table<'static>> {
+        let basis = self.basis.as_deref().ok_or_else(|| {
+            Error::unsupported(
+                "predict",
+                "predict: a prediction from a table needs a fit made from a table",
+            )
+        })?;
+        let horizon = match what {
+            Prediction::Link | Prediction::Response => None,
+            Prediction::Risk(h) | Prediction::Survival(h) => {
+                Some(crate::check::horizon_time(h, basis.unit)?)
+            }
+            _ => {
+                return Err(Error::unsupported(
+                    "predict",
+                    "predict: survreg gives the linear predictor, the response, and the risk \
+                     and survival at a horizon",
+                ));
+            }
+        };
+        let (x, offset, mut complete) = basis.rows(new)?;
+        let n = new.n_rows();
+        let strata: Vec<Option<u32>> = match (&basis.strata, horizon) {
+            (Some(labels), Some(_)) if self.n_strata > 1 => labels.codes(new)?,
+            _ => vec![Some(0); n],
+        };
+        let variance = match self.default_variance() {
+            VarianceKind::Robust => self.dense_of(self.robust_covariance.as_slice()).ok(),
+            _ if self.sampling => None,
+            _ => self.dense_variance().ok(),
+        };
+        let p = self.n_coef();
+        let q = self.n_params();
+        let quad = |t: &[f64]| -> Option<f64> {
+            let v = variance.as_ref()?;
+            let mut total = 0.0;
+            for a in 0..q {
+                let mut inner = 0.0;
+                for b in 0..q {
+                    inner += v[a * q + b] * t[b];
+                }
+                total += t[a] * inner;
+            }
+            Some(total.max(0.0).sqrt())
+        };
+        let level = self.level;
+        let z_level = normal::quantile(level.upper_probability());
+        let log = self.distribution.is_log();
+        let base = self.distribution.base(self.t_df);
+        let mut estimate = Vec::with_capacity(n);
+        let mut se = Vec::with_capacity(n);
+        let mut lower = Vec::with_capacity(n);
+        let mut upper = Vec::with_capacity(n);
+        let mut row = vec![0.0_f64; p];
+        for i in 0..n {
+            let stratum = strata[i];
+            complete[i] &= stratum.is_some();
+            if !complete[i] {
+                estimate.push(None);
+                se.push(None);
+                lower.push(None);
+                upper.push(None);
+                continue;
+            }
+            for (j, r) in row.iter_mut().enumerate() {
+                *r = if self.coefficients[j].is_some() {
+                    x[(i, j)]
+                } else {
+                    0.0
+                };
+            }
+            let eta = self.linear_predictor(&row) + offset[i];
+            let Some(t) = horizon else {
+                let mut grad = row.clone();
+                grad.resize(q, 0.0);
+                let eta_se = quad(&grad);
+                let limits = eta_se.map(|s| (eta - z_level * s, eta + z_level * s));
+                if what == Prediction::Response && log {
+                    let value = eta.exp();
+                    estimate.push(Some(value));
+                    se.push(eta_se.map(|s| s * value));
+                    lower.push(limits.map(|l| l.0.exp()));
+                    upper.push(limits.map(|l| l.1.exp()));
+                } else {
+                    estimate.push(Some(eta));
+                    se.push(eta_se);
+                    lower.push(limits.map(|l| l.0));
+                    upper.push(limits.map(|l| l.1));
+                }
+                continue;
+            };
+            let s = stratum.unwrap_or(0) as usize;
+            let sigma = self.log_scale[s].exp();
+            let time = if log { t.ln() } else { t };
+            let z = (time - eta) / sigma;
+            // dz/dbeta = -x / sigma, dz/d(log sigma) = -z.
+            let mut grad: Vec<f64> = row.iter().map(|v| -v / sigma).collect();
+            grad.resize(q, 0.0);
+            if self.scale_estimated && z.is_finite() {
+                grad[p + s] = -z;
+            }
+            let z_se = if z.is_finite() { quad(&grad) } else { Some(0.0) };
+            let survival = base.tail(z).sf;
+            let density = if z.is_finite() { base.tail(z).pdf } else { 0.0 };
+            let limits = z_se.map(|s| {
+                (
+                    base.tail(z + z_level * s).sf,
+                    base.tail(z - z_level * s).sf,
+                )
+            });
+            let risk = matches!(what, Prediction::Risk(_));
+            estimate.push(Some(if risk { 1.0 - survival } else { survival }));
+            se.push(z_se.map(|s| density * s));
+            lower.push(limits.map(|(lo, hi)| if risk { 1.0 - hi } else { lo }));
+            upper.push(limits.map(|(lo, hi)| if risk { 1.0 - lo } else { hi }));
+        }
+        prediction_table(&estimate, &se, &lower, &upper)
     }
 }

@@ -244,7 +244,7 @@ pub use predict::{
 use crate::bind::{self, Kept, Roles};
 use crate::covariance;
 use crate::error::{Error, Result};
-use crate::fitted::Naming;
+use crate::fitted::{Naming, StrataLabels, TableBasis};
 use crate::ldl;
 use crate::surv::{Followup, IntervalCensored, IntervalKind, Outcome, OutcomeKind, Surv, SurvData};
 
@@ -473,27 +473,47 @@ impl Survreg {
         let kept = Kept::rows(data, &roles.columns(), *self.get_missing(), counts)?;
         let table = kept.table(data);
         let counts = kept.counts(counts);
-        let result = match self.get_surv() {
-            SurvregOutcome::Right(_) => {
+        let strata = |coded: Option<&epistat_core::Coded<'_>>| {
+            self.get_strata()
+                .zip(coded)
+                .map(|(name, coded)| StrataLabels::of(name, *self.get_code_order(), coded))
+        };
+        let (result, basis) = match self.get_surv() {
+            SurvregOutcome::Right(surv) => {
                 let bound = bind::bind(&roles, table, counts)?;
                 let design = bound
                     .design()
                     .ok_or_else(|| Error::internal("a survreg specification has terms"))?;
+                let basis = TableBasis {
+                    coding: design.coding().clone(),
+                    offset: self.get_offset().cloned(),
+                    strata: strata(bound.strata()),
+                    unit: surv.get_unit(),
+                };
                 let naming = Naming::of(design);
                 let surv = bound.data()?;
-                self.fit_named(&surv, design.x(), naming, bound.weight_kind())
+                let result = self.fit_named(&surv, design.x(), naming, bound.weight_kind());
+                (result, basis)
             }
             SurvregOutcome::Interval(surv) => {
                 let bound = bind::bind_interval(surv, &roles, table, counts)?;
                 let design = bound
                     .design()
                     .ok_or_else(|| Error::internal("a survreg specification has terms"))?;
+                let basis = TableBasis {
+                    coding: design.coding().clone(),
+                    offset: self.get_offset().cloned(),
+                    strata: strata(bound.strata()),
+                    unit: surv.get_unit(),
+                };
                 let naming = Naming::of(design);
-                let surv = bound.data()?;
-                self.fit_named(&surv, design.x(), naming, bound.weight_kind())
+                let data = bound.data()?;
+                let result = self.fit_named(&data, design.x(), naming, bound.weight_kind());
+                (result, basis)
             }
         };
         bind::finish(result, |mut fit| {
+            fit.basis = Some(Box::new(basis));
             kept.record(&mut fit.diagnostics);
             Ok(fit)
         })
@@ -623,6 +643,8 @@ pub struct SurvregFit {
     pub(crate) naming: Naming,
     pub(crate) level: Level,
     pub(crate) diagnostics: Diagnostics,
+    /// What a fit made from a table keeps to predict for new rows.
+    pub(crate) basis: Option<Box<TableBasis>>,
 }
 
 impl SurvregFit {
@@ -1285,5 +1307,6 @@ pub(crate) fn fit<K: OutcomeKind>(
         naming: Naming::default(),
         level: Level::P95,
         diagnostics: Diagnostics::default().with_convergence(fitted.converged, fitted.iterations),
+        basis: None,
     })
 }

@@ -1,10 +1,13 @@
-//! What every fit of the crate shares: the printed form, and the names of
-//! the coefficients of a fit made from a table.
+//! What every fit of the crate shares: the printed form, the names of the
+//! coefficients of a fit made from a table, and what such a fit keeps to
+//! predict for new rows.
 
 use core::fmt;
 
-use epistat_core::{Coefficients, TermGroup, Tidy};
-use epistat_linalg::design::Design;
+use epistat_core::role::Role;
+use epistat_core::{CodeOrder, Coded, Coefficients, Col, Table, TermGroup, Tidy, TimeUnit};
+use epistat_linalg::Mat;
+use epistat_linalg::design::{Coding, Design};
 
 use crate::error::Result;
 
@@ -100,3 +103,113 @@ macro_rules! fitted_with_diagnostics {
     };
 }
 pub(crate) use fitted_with_diagnostics;
+
+/// The labels of a strata role in the order of the fit's codes, so that the
+/// rows of new data are given the code of their stratum in the fit.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct StrataLabels {
+    name: String,
+    order: CodeOrder,
+    labels: Vec<String>,
+}
+
+impl StrataLabels {
+    /// The labels of the strata column `name`, coded in `order` as `coded`.
+    pub(crate) fn of(name: &str, order: CodeOrder, coded: &Coded<'_>) -> Self {
+        Self {
+            name: name.to_owned(),
+            order,
+            labels: (0..coded.n_codes())
+                .map(|k| {
+                    coded
+                        .label(u32::try_from(k).unwrap_or(u32::MAX))
+                        .map_or_else(String::new, |l| l.to_string())
+                })
+                .collect(),
+        }
+    }
+
+    /// The fit's code of the stratum of each row of `new`, `None` for a null.
+    ///
+    /// # Errors
+    ///
+    /// An input error when the column is missing or of another kind, and
+    /// [`Error::Value`](crate::Error::Value) for a stratum the fit did not
+    /// have.
+    pub(crate) fn codes(&self, new: &Table<'_>) -> Result<Vec<Option<u32>>> {
+        let coded = Role::new("strata", &self.name)
+            .keep_nulls()
+            .code(new, self.order)?;
+        let mut fit_code = Vec::with_capacity(coded.n_codes());
+        for k in 0..coded.n_codes() {
+            let label = coded
+                .label(u32::try_from(k).unwrap_or(u32::MAX))
+                .map_or_else(String::new, |l| l.to_string());
+            let found = self.labels.iter().position(|l| *l == label).ok_or_else(|| {
+                crate::Error::value(format!(
+                    "strata: the level {label} is not a stratum of the fit"
+                ))
+            })?;
+            fit_code.push(u32::try_from(found).unwrap_or(u32::MAX));
+        }
+        let codes = coded.codes();
+        Ok((0..new.n_rows())
+            .map(|i| codes.get(i).map(|c| fit_code[c as usize]))
+            .collect())
+    }
+}
+
+/// What a fit made from a table keeps to predict for new rows: the coding
+/// of its design, the offset column, the strata of a model whose scale
+/// depends on them, and the unit of its time.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct TableBasis {
+    pub(crate) coding: Coding,
+    pub(crate) offset: Option<String>,
+    pub(crate) strata: Option<StrataLabels>,
+    pub(crate) unit: Option<TimeUnit>,
+}
+
+impl TableBasis {
+    /// The design of `new` with the fit's coding and the offset of each row,
+    /// 0 without an offset column, with whether each row has every value the
+    /// prediction reads.
+    ///
+    /// # Errors
+    ///
+    /// The errors of the coding on `new`, and an input error for an offset
+    /// column that is missing or not numeric.
+    pub(crate) fn rows(&self, new: &Table<'_>) -> Result<(Mat<f64>, Vec<f64>, Vec<bool>)> {
+        let (x, mut complete) = self.coding.apply_with_nulls(new)?;
+        let n = new.n_rows();
+        let offset = match &self.offset {
+            Some(name) => {
+                let column = Role::new("offset", name).keep_nulls().numeric(new)?;
+                (0..n)
+                    .map(|i| {
+                        complete[i] &= column.is_valid(i);
+                        if complete[i] { column.values()[i] } else { 0.0 }
+                    })
+                    .collect()
+            }
+            None => vec![0.0; n],
+        };
+        Ok((x, offset, complete))
+    }
+}
+
+/// The long table of a prediction: `estimate`, `se`, `lower` and `upper`,
+/// null where undefined.
+pub(crate) fn prediction_table(
+    estimate: &[Option<f64>],
+    se: &[Option<f64>],
+    lower: &[Option<f64>],
+    upper: &[Option<f64>],
+) -> Result<Table<'static>> {
+    Ok(Table::builder()
+        .f64("estimate", Col::from_options(estimate))
+        .f64("se", Col::from_options(se))
+        .f64("lower", Col::from_options(lower))
+        .f64("upper", Col::from_options(upper))
+        .build()?)
+}

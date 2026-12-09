@@ -6,7 +6,7 @@
 use epistat_core::role::Role;
 use epistat_core::{
     Coefficients, Col, Covariance, Diagnostics, EffectScale, Fitted, Glance, Level, Predict,
-    CodeOrder, Prediction, Table, Tidy, VarianceKind, WeightKind,
+    Prediction, Table, Tidy, VarianceKind, WeightKind,
 };
 use epistat_linalg::MatRef;
 use epistat_stats::likelihood;
@@ -16,6 +16,7 @@ use super::CoxTies;
 use super::design::{Cox, CoxModelFit, CoxTests};
 use super::predict::{Baseline, BaselineOptions, FittedModel, basehaz};
 use crate::bind::Bound;
+use crate::fitted::StrataLabels;
 use epistat_core::TimeUnit;
 use crate::error::{Error, Result};
 use crate::surv::SurvData;
@@ -661,7 +662,7 @@ mod tests {
 pub(crate) struct HorizonBasis {
     baseline: Baseline,
     unit: Option<TimeUnit>,
-    strata: Option<(String, CodeOrder, Vec<String>)>,
+    strata: Option<StrataLabels>,
 }
 
 impl HorizonBasis {
@@ -677,17 +678,9 @@ impl HorizonBasis {
         let model = FittedModel::new(fit, data, x).ok()?;
         let baseline = basehaz(&model, &BaselineOptions::default()).ok()?;
         let strata = match (spec.get_strata(), bound.strata()) {
-            (Some(name), Some(coded)) => Some((
-                name.clone(),
-                *spec.get_code_order(),
-                (0..coded.n_codes())
-                    .map(|k| {
-                        coded
-                            .label(u32::try_from(k).unwrap_or(u32::MAX))
-                            .map_or_else(String::new, |l| l.to_string())
-                    })
-                    .collect(),
-            )),
+            (Some(name), Some(coded)) => {
+                Some(StrataLabels::of(name, *spec.get_code_order(), coded))
+            }
             _ => None,
         };
         Some(Self {
@@ -735,27 +728,13 @@ impl HorizonBasis {
     /// stratum is null or has no event time.
     fn slots(&self, new: &Table<'_>) -> Result<Vec<Option<usize>>> {
         let slot_of = |code: Option<u32>| self.baseline.strata.iter().position(|s| s.code == code);
-        let Some((name, order, labels)) = &self.strata else {
+        let Some(strata) = &self.strata else {
             return Ok(vec![slot_of(None); new.n_rows()]);
         };
-        let coded = Role::new("strata", name).keep_nulls().code(new, *order)?;
-        let codes = coded.codes();
-        let mut fit_code = Vec::with_capacity(coded.n_codes());
-        for k in 0..coded.n_codes() {
-            let label = coded
-                .label(u32::try_from(k).unwrap_or(u32::MAX))
-                .map_or_else(String::new, |l| l.to_string());
-            let found = labels.iter().position(|l| *l == label).ok_or_else(|| {
-                Error::value(format!("strata: the level {label} is not a stratum of the fit"))
-            })?;
-            fit_code.push(u32::try_from(found).unwrap_or(u32::MAX));
-        }
-        Ok((0..new.n_rows())
-            .map(|i| {
-                codes
-                    .get(i)
-                    .and_then(|c| slot_of(Some(fit_code[c as usize])))
-            })
+        Ok(strata
+            .codes(new)?
+            .into_iter()
+            .map(|code| code.and_then(|c| slot_of(Some(c))))
             .collect())
     }
 }
