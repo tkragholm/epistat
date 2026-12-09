@@ -97,39 +97,59 @@
 //!    profile-likelihood-based confidence intervals. J R Stat Soc Ser C Appl
 //!    Stat. 1988;37(1):87-94.
 
-use epistat_core::{Covariance, InputError, Interval, Level, Test, WeightKind};
+use epistat_core::{
+    Acceptances, CodeOrder, Coefficients, Covariance, Diagnostics, EffectScale, Estimator,
+    FitError, Fitted, Glance, InputError, Interval, Level, Table, Test, Tidy, VarianceKind,
+    WeightKind, Weights,
+};
 use epistat_linalg::Mat;
 use epistat_linalg::cholesky::{Pivot, cholesky_lower};
+use epistat_linalg::design::{Coding, Intercept, Terms};
 use epistat_linalg::small::{cholesky_inverse, cholesky_solve, log_det_from_cholesky};
 use epistat_stats::dist::{ChiSquared, Normal};
 use epistat_stats::logistic::{expit, log_expit};
 
+use crate::bind::{self, Roles};
 use crate::diagnostics::leverages_of;
 use crate::maximise::{step_taken, sum_rounding, within_rounding};
 use crate::{Error, Family, Glm, GlmData, Link, StepHalving};
 
-/// The settings of Firth's penalised logistic regression.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Firth {
-    /// The most Newton iterations of each fit; 100 by default.
-    pub max_iterations: usize,
-    /// The largest step of any coefficient, the change of the penalised
-    /// log-likelihood and the largest modified score below which a fit has
-    /// converged, a change within the rounding of the penalised
-    /// log-likelihood counting as below it; `1e-10` by default.
-    pub tolerance: f64,
-    /// The largest change of any coefficient in one step, `logistf`'s
-    /// `maxstep`; 5 by default.
-    pub max_step: f64,
+epistat_core::spec! {
+    /// Firth's penalised logistic regression, as `logistf`: the outcome,
+    /// weights and offset by name, the terms, and the settings of the fit.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct Firth {
+        optional {
+            /// The covariates, built into the design with the intercept.
+            terms / get_terms: Terms = Terms::new(), r "formula";
+            /// Whether the design has a column of ones.
+            intercept / get_intercept: Intercept = Intercept::Included, r "formula";
+            /// The level of every interval the fit reports.
+            level / get_level: Level = Level::P95, r "alpha";
+            /// The most Newton iterations of each fit.
+            max_iterations / get_max_iterations: usize = 100, r "maxit";
+            /// The largest step of any coefficient, the change of the
+            /// penalised log-likelihood and the largest modified score below
+            /// which a fit has converged, a change within the rounding of the
+            /// penalised log-likelihood counting as below it.
+            tolerance / get_tolerance: f64 = 1e-10, r "xconv";
+            /// The largest change of any coefficient in one step.
+            max_step / get_max_step: f64 = 5.0, r "maxstep";
+        }
+        maybe {
+            /// The column of the outcome, a bool or 0 and 1.
+            outcome / get_outcome: String, r "formula";
+            /// The column of the case weights and what they mean.
+            weights / get_weights: Weights, r "weights";
+            /// The column added to the linear predictor.
+            offset / get_offset: String, r "offset";
+        }
+    }
 }
 
 impl Default for Firth {
     fn default() -> Self {
-        Self {
-            max_iterations: 100,
-            tolerance: 1e-10,
-            max_step: 5.0,
-        }
+        Self::new()
     }
 }
 
@@ -155,6 +175,9 @@ pub struct FirthFit {
     /// The Newton iterations of the fit.
     pub iterations: usize,
     settings: Firth,
+    names: Vec<String>,
+    coding: Option<Coding>,
+    diagnostics: Diagnostics,
 }
 
 /// The data of a fit, copied once.
@@ -300,32 +323,75 @@ impl Problem {
 }
 
 impl Firth {
-    /// Firth's penalised logistic regression of the proportions `y` of
-    /// `data`, with their prior or frequency weights and offset.
+    /// The roles of the specification.
+    fn roles(&self) -> Roles<'_> {
+        Roles {
+            outcome: self.outcome.as_deref(),
+            weights: self.weights.as_ref(),
+            offset: self.offset.as_deref(),
+            cluster: None,
+            cluster_order: CodeOrder::Natural,
+            terms: &self.terms,
+            intercept: self.intercept,
+        }
+    }
+
+    /// Firth's penalised logistic regression of the outcome of `data`, a
+    /// bool or proportions in $[0, 1]$, on the design of the terms, with the
+    /// weights and offset the specification names.
     ///
     /// ```
+    /// use epistat_core::Table;
     /// use epistat_glm::firth::Firth;
-    /// use epistat_glm::{GlmData, from_columns};
+    /// use epistat_linalg::design::Terms;
     ///
     /// // No event among the unexposed: the maximum likelihood estimate is
     /// // infinite, Firth's is not.
     /// let exposed = [0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0];
-    /// let y = [0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 1.0, 0.0];
-    /// let x = from_columns(&[&exposed], true)?;
-    /// let data = GlmData::builder(x.as_ref(), &y).build()?;
-    /// let fit = Firth::default().fit(&data)?;
+    /// let event = [false, false, false, false, true, false, true, false];
+    /// let data = Table::builder().f64("exposed", &exposed).bool("event", &event).build()?;
+    /// let fit = Firth::new()
+    ///     .outcome("event")
+    ///     .terms(Terms::new().numeric("exposed"))
+    ///     .fit(&data)?;
     /// assert!(fit.coefficients[1].is_finite() && fit.coefficients[1] > 0.0);
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     ///
     /// # Errors
     ///
-    /// [`Error::Response`] for a response outside `[0, 1]`,
+    /// [`FitError::Failed`] with the errors of reading the roles and building
+    /// the design, as in [`Glm::fit`], and of [`fit_data`](Self::fit_data).
+    pub fn fit(&self, data: &Table<'_>) -> Result<FirthFit, FitError<FirthFit, Error>> {
+        self.fit_counted(data, None)
+    }
+
+    fn fit_counted(
+        &self,
+        data: &Table<'_>,
+        counts: Option<&[u32]>,
+    ) -> Result<FirthFit, FitError<FirthFit, Error>> {
+        let bound = bind::bind(&self.roles(), data, counts)?;
+        let names = bound.names();
+        let view = bind::view(&bound, &names, None)?;
+        let mut fit = self.fit_data(&view)?;
+        fit.coding = Some(bound.design.coding().clone());
+        Ok(fit)
+    }
+
+    /// Firth's penalised logistic regression of the proportions `y` of
+    /// `data`, with their prior or frequency weights and offset, the engine
+    /// of [`fit`](Self::fit). The specification's roles and terms are not
+    /// read.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Response`] for a response outside $[0, 1]$,
     /// [`Error::Unsupported`] under sampling weights, [`Error::Input`] for
     /// settings out of range or an empty design, [`Error::Singular`] when the
     /// information matrix is singular, as it is for aliased columns, and
     /// [`Error::NotConverged`] when the iteration does not converge.
-    pub fn fit(&self, data: &GlmData<'_>) -> Result<FirthFit, Error> {
+    pub fn fit_data(&self, data: &GlmData<'_>) -> Result<FirthFit, Error> {
         self.check()?;
         let problem = Problem::of(data)?;
         let p = problem.p();
@@ -352,7 +418,10 @@ impl Firth {
             null_loglik: null_state.loglik,
             hat: state.hat,
             iterations,
-            settings: *self,
+            settings: self.clone(),
+            names: crate::tidy::names_of(data.names(), p),
+            coding: None,
+            diagnostics: Diagnostics::new(Acceptances::none()).with_convergence(true, iterations),
         })
     }
 
@@ -771,4 +840,79 @@ fn maximum_likelihood(
         .iter()
         .map(|c| c.ok_or(Error::Singular))
         .collect()
+}
+
+impl Estimator for Firth {
+    type Fit = FirthFit;
+    type Error = Error;
+
+    fn fit(&self, data: &Table<'_>) -> Result<FirthFit, FitError<FirthFit, Error>> {
+        Self::fit(self, data)
+    }
+
+    fn fit_resampled(
+        &self,
+        data: &Table<'_>,
+        counts: &[u32],
+    ) -> Result<FirthFit, FitError<FirthFit, Error>> {
+        self.fit_counted(data, Some(counts))
+    }
+}
+
+/// The penalised log odds ratios with Wald intervals from
+/// $A(\hat\beta)^{-1}$, as `logistf` with `pl = FALSE`.
+impl Tidy for FirthFit {
+    fn coefficients(&self, level: Level, variance: VarianceKind) -> Result<Coefficients, Error> {
+        if variance != VarianceKind::ModelBased {
+            return Err(Error::Unsupported {
+                what: "a covariance of a Firth fit other than the model-based one",
+            });
+        }
+        let estimates: Vec<Option<f64>> = self.coefficients.iter().copied().map(Some).collect();
+        let table = epistat_stats::coefficients(
+            self.names.clone(),
+            &estimates,
+            self.covariance.clone(),
+            level,
+            variance,
+            EffectScale::LogOddsRatio,
+            None,
+        )
+        .map_err(Error::Table)?;
+        match &self.coding {
+            Some(coding) => Ok(table.with_groups(coding.groups())?),
+            None => Ok(table),
+        }
+    }
+
+    fn default_variance(&self) -> VarianceKind {
+        VarianceKind::ModelBased
+    }
+
+    fn level(&self) -> Level {
+        self.settings.level
+    }
+}
+
+impl Fitted for FirthFit {
+    type Error = Error;
+
+    fn diagnostics(&self) -> &Diagnostics {
+        &self.diagnostics
+    }
+
+    fn glance(&self) -> Glance {
+        let n = self.hat.len();
+        Glance::new(n, n, true).with_log_likelihood(Some(self.loglik), Some(self.null_loglik))
+    }
+
+    fn to_table(&self) -> Table<'static> {
+        crate::fitted::tidy_table(self)
+    }
+}
+
+impl core::fmt::Display for FirthFit {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        crate::fitted::display(self, "Firth's penalised logistic regression", f)
+    }
 }

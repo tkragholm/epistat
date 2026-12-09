@@ -139,7 +139,7 @@
 //! | `sandwich::vcovHC(fit, type = "HC0")`, `"HC1"`, `"HC3"`, `sandwich::vcovCL(fit, cluster = g)` | [`GlmFit::sandwich`] with [`SandwichType::Unadjusted`], [`SandwichType::Hc1`], [`SandwichType::Hc3`] and clusters |
 //! | `glm(..., method = "detect_separation")` of detectseparation | [`separation::check`]`(&data)` |
 //! | `confint(fit)` on a `glm` | [`GlmFit::profile_intervals`]`(&data, &Profile::default())` |
-//! | `logistf(y ~ x)` of logistf | [`Firth::fit`](firth::Firth::fit)`(&data)` |
+//! | `logistf(y ~ x)` of logistf | [`Firth::fit`](firth::Firth::fit)`(&data)` on a table |
 //! | `sandwich::estfun(fit)`, `sandwich::bread(fit)` | [`GlmFit::scores`], [`GlmFit::bread`] |
 //! | `MASS::glm.nb(y ~ x)` | [`NegBin::new`]`().fit(&data)` |
 //! | `glmnet::glmnet(x, y, alpha = 1, lambda = l)` | [`ElasticNet::lasso`]`(family, l).fit(&data)`; `alpha = 0` is [`ElasticNet::ridge`] |
