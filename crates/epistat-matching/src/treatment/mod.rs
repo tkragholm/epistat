@@ -1107,23 +1107,24 @@ pub enum PsModel {
     /// A penalised logistic model at the given penalty, as `glmnet()` with
     /// one `lambda`. Logit link only.
     ElasticNet {
-        /// The mixing of the lasso and ridge penalties: 1 the lasso, 0
-        /// ridge.
-        alpha: f64,
+        /// The mixing of the lasso and ridge penalties, `glmnet()`'s
+        /// `alpha`: 1 the lasso, 0 ridge.
+        mixing: f64,
         /// The strength of the penalty.
         lambda: f64,
         /// Scale the columns to unit standard deviation before the fit, as
         /// `glmnet()` does by default.
         #[serde(default = "yes")]
-        standardize: bool,
+        standardise: bool,
     },
     /// A penalised logistic model with the penalty chosen by
     /// cross-validation, `distance = "lasso"`, `"ridge"` or `"elasticnet"`,
     /// as `cv.glmnet()`. The folds are drawn from the seed. Logit link only.
     ElasticNetCv {
-        /// The mixing of the lasso and ridge penalties: 1 for `"lasso"`, 0
+        /// The mixing of the lasso and ridge penalties, `glmnet()`'s
+        /// `alpha`: 1 for `"lasso"`, 0
         /// for `"ridge"`, 0.5 for `"elasticnet"`.
-        alpha: f64,
+        mixing: f64,
         /// The folds, at least 3. Default 10.
         #[serde(default = "ten")]
         folds: usize,
@@ -2113,13 +2114,13 @@ fn check_distance_values(distance: &Distance, option: &'static str) -> Result<()
         Distance::Propensity(propensity) => {
             let unit = |value: f64| (0.0..=1.0).contains(&value);
             let problem = match propensity.model {
-                PsModel::ElasticNet { alpha, lambda, .. } => {
-                    (!(unit(alpha) && lambda.is_finite() && lambda >= 0.0)).then_some(
-                        "the elastic net needs alpha from 0 to 1 and a finite lambda of 0 or more",
+                PsModel::ElasticNet { mixing, lambda, .. } => {
+                    (!(unit(mixing) && lambda.is_finite() && lambda >= 0.0)).then_some(
+                        "the elastic net needs mixing from 0 to 1 and a finite lambda of 0 or more",
                     )
                 }
-                PsModel::ElasticNetCv { alpha, folds, .. } => (!unit(alpha) || folds < 3)
-                    .then_some("the elastic net needs alpha from 0 to 1 and at least 3 folds"),
+                PsModel::ElasticNetCv { mixing, folds, .. } => (!unit(mixing) || folds < 3)
+                    .then_some("the elastic net needs mixing from 0 to 1 and at least 3 folds"),
                 PsModel::Glm | PsModel::Cbps { .. } => None,
             };
             if let Some(problem) = problem {
@@ -2205,16 +2206,20 @@ pub(crate) const fn estimator_spec(model: PsModel) -> EstimatorSpec {
     match model {
         PsModel::Glm => EstimatorSpec::Glm,
         PsModel::ElasticNet {
-            alpha,
+            mixing,
             lambda,
-            standardize,
+            standardise,
         } => EstimatorSpec::ElasticNet {
-            alpha,
+            alpha: mixing,
             lambda,
-            standardize,
+            standardize: standardise,
         },
-        PsModel::ElasticNetCv { alpha, folds, rule } => EstimatorSpec::ElasticNetCv {
-            alpha,
+        PsModel::ElasticNetCv {
+            mixing,
+            folds,
+            rule,
+        } => EstimatorSpec::ElasticNetCv {
+            alpha: mixing,
             nfolds: folds,
             // The spec's defaults: glmnet's path of 100 penalties and its
             // smallest penalty by the shape of the data.
@@ -2393,13 +2398,13 @@ mod forms {
     pub(super) enum PsModelForm {
         Glm {},
         ElasticNet {
-            alpha: f64,
+            mixing: f64,
             lambda: f64,
             #[serde(default = "super::yes")]
-            standardize: bool,
+            standardise: bool,
         },
         ElasticNetCv {
-            alpha: f64,
+            mixing: f64,
             #[serde(default = "super::ten")]
             folds: usize,
             #[serde(default)]
@@ -2416,16 +2421,16 @@ mod forms {
             match form {
                 PsModelForm::Glm {} => Self::Glm,
                 PsModelForm::ElasticNet {
-                    alpha,
+                    mixing,
                     lambda,
-                    standardize,
+                    standardise,
                 } => Self::ElasticNet {
-                    alpha,
+                    mixing,
                     lambda,
-                    standardize,
+                    standardise,
                 },
-                PsModelForm::ElasticNetCv { alpha, folds, rule } => {
-                    Self::ElasticNetCv { alpha, folds, rule }
+                PsModelForm::ElasticNetCv { mixing, folds, rule } => {
+                    Self::ElasticNetCv { mixing, folds, rule }
                 }
                 PsModelForm::Cbps { over } => Self::Cbps { over },
             }

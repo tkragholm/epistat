@@ -1341,11 +1341,11 @@ fn describe_distance(distance: &Distance) -> String {
                     super::Link::Probit => "probit regression".to_string(),
                     super::Link::Cloglog => "complementary log-log regression".to_string(),
                 },
-                super::PsModel::ElasticNet { alpha, lambda, .. } => {
-                    format!("elastic net, alpha {alpha}, lambda {lambda}")
+                super::PsModel::ElasticNet { mixing, lambda, .. } => {
+                    format!("elastic net, mixing {mixing}, lambda {lambda}")
                 }
-                super::PsModel::ElasticNetCv { alpha, folds, .. } => {
-                    format!("elastic net, alpha {alpha}, penalty by {folds}-fold cross-validation")
+                super::PsModel::ElasticNetCv { mixing, folds, .. } => {
+                    format!("elastic net, mixing {mixing}, penalty by {folds}-fold cross-validation")
                 }
                 super::PsModel::Cbps { over: true } => {
                     "covariate balancing, over-identified".to_string()
