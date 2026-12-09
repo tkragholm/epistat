@@ -3,7 +3,7 @@
 //! These are not estimators: they take raw slices and assume what an
 //! estimator checks before it calls them, apart from the lengths, which they
 //! check. They are public for callers that accumulate the same sums as
-//! [`aalen_johansen::estimate`](crate::aalen_johansen::estimate) or
+//! [`AalenJohansen::fit_data`](crate::aalen_johansen::AalenJohansen::fit_data) or
 //! [`multistate::bootstrap`](crate::multistate::bootstrap) on data of their
 //! own, such as reweighted or resampled data, and want the same bits.
 //!
@@ -29,7 +29,7 @@ use crate::error::{Error, Result};
 /// increment is `S(t-) * d / Y`, formed in that order, and the survival is
 /// `S(t-) * (1 - d_any / Y)`. A time with nobody at risk, `at_risk <= 0` or
 /// NaN, moves nothing. This is the step of
-/// [`aalen_johansen::estimate`](crate::aalen_johansen::estimate) and of its
+/// [`AalenJohansen::fit_data`](crate::aalen_johansen::AalenJohansen::fit_data) and of its
 /// bootstrap, so a caller that accumulates the same sums gets the same bits.
 ///
 /// # Errors

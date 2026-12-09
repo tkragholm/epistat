@@ -616,7 +616,7 @@ pub(crate) fn by_strata(data: &SurvData<'_>, opts: &Survfit) -> Result<SurvfitCu
     if surv.n_codes() != 1 {
         return Err(Error::not_applicable(format!(
             "survfit takes one event code and the data has {}; \
-             use aalen_johansen::estimate for competing events",
+             use aalen_johansen::AalenJohansen for competing events",
             surv.n_codes()
         )));
     }
@@ -773,7 +773,7 @@ fn has_repeated_events(data: &SurvData<'_>) -> bool {
 }
 
 /// The origin of the curves: the smaller of 0 and every start and stop time.
-fn used_origin(data: &SurvData<'_>, surv: &crate::surv::FollowupSurv<'_>) -> f64 {
+pub(crate) fn used_origin(data: &SurvData<'_>, surv: &crate::surv::FollowupSurv<'_>) -> f64 {
     let mut origin = 0.0_f64;
     for row in data.used_rows() {
         let r = row as usize;

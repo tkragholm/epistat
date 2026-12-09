@@ -38,9 +38,9 @@
 //!
 //! # Input
 //!
-//! [`estimate`] and [`bootstrap`] take a [`SurvData`]. It supplies the exit
+//! [`AalenJohansen::fit_data`] and [`bootstrap`] take a [`SurvData`]. It supplies the exit
 //! time (`stop`), the status, the optional entry time (`start`) and the
-//! weight. The groups of [`estimate`] and [`variance`] are an argument, with
+//! weight. The groups of [`AalenJohansen::fit_data`] and [`variance`] are an argument, with
 //! the caller's group codes carried into the output, and not the stratum
 //! column of the data, which holds the baseline strata of a regression and is
 //! refused here. Status 0 is censoring and a code from 1 to `n_codes` is a
@@ -78,7 +78,7 @@
 //! itself as `survfit` does without an id, and the variance is the sum of squares
 //! over the clusters. The recursion is that of `multistate::influence`, which
 //! the multi-state estimate shares, with the event-free state and one state per
-//! cause. The result lines up with the rows of [`estimate`], and can carry the
+//! cause. The result lines up with the rows of [`AalenJohansen::fit_data`], and can carry the
 //! influence of every cluster at chosen times, as pseudo-values need. It does
 //! not keep the influence at all times, which would be clusters by times by
 //! states values: each block of 256 clusters runs the whole recursion alone.
@@ -147,16 +147,22 @@
 use std::borrow::Cow;
 use std::collections::HashMap;
 
-use epistat_core::{Bootstrap, CaseWeights, Seed};
+use epistat_core::role::Weights;
+use epistat_core::{
+    Bootstrap, CaseWeights, CodeOrder, Curve, CurveRow, Level, Measure, Missing, Seed, Table,
+};
 use epistat_inference::Influence;
 use epistat_rng::{dirichlet_weights, replicate_seed};
 use rayon::prelude::*;
 
+use crate::bind::{self, Kept, Roles};
 use crate::check::{check_ascending, check_lengths};
 use crate::error::{Error, Result};
 use crate::multistate::{influence, snapshot_positions};
 use crate::order::{ascending_key, dense_index, dense_of_present, pick_used};
-use crate::surv::SurvData;
+use crate::surv::{Surv, SurvData};
+use crate::survfit::ConfType;
+use crate::survfit::confint::{Scale, limits};
 use crate::timefix::TimeFix;
 
 const CENSORED: i32 = 0;
@@ -185,7 +191,7 @@ pub use stratum_weights::{StratumWeightDraws, StratumWeightOptions, stratum_weig
 /// too. The shorter of `incidence` and `d_causes` decides how many causes
 /// are advanced.
 ///
-/// This is the step [`estimate`] and the bootstrap use;
+/// This is the step [`AalenJohansen::fit_data`] and the bootstrap use;
 /// [`lowlevel::advance`](crate::lowlevel::advance) is its checked public form.
 #[inline]
 pub(crate) fn advance_step(
@@ -211,7 +217,7 @@ pub(crate) fn advance_step(
 #[non_exhaustive]
 pub struct Curves {
     /// The causes, ascending, as the status codes them and as the `cause` of
-    /// the options and [`bootstrap`] names them. [`estimate`] lists every
+    /// the options and [`bootstrap`] names them. [`AalenJohansen::fit_data`] lists every
     /// code from 1 to `n_codes`, observed or not.
     pub causes: Vec<u32>,
     /// The group of each row, the caller's stratum codes.
@@ -432,7 +438,205 @@ fn risk_with_entry(
     (risk, people)
 }
 
-/// What [`estimate`] and [`bootstrap`] do besides the data.
+epistat_core::spec! {
+    /// Cumulative incidence curves of competing events by Aalen-Johansen,
+    /// R's `survfit(Surv(time, cause) ~ group)` with a factor status: the
+    /// outcome, the groups, weights, clusters and ids by column name, and
+    /// whether the standard errors are computed.
+    ///
+    /// The event column holds 0 for censoring and a code from 1 for each
+    /// cause; every cause from 1 to the largest code has a series, observed
+    /// or not, as `survfit` reports every level of a factor status. An entry
+    /// time is delayed entry. [`fit`](Self::fit) gives one [`Curve`] of
+    /// cumulative incidence with a series per group and cause;
+    /// [`fit_data`](Self::fit_data) is the engine path on bound data.
+    ///
+    /// ```
+    /// use epistat_core::{Horizon, Table};
+    /// use epistat_survival::{Surv, aalen_johansen::AalenJohansen};
+    ///
+    /// let time = [2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0];
+    /// let status = [1, 2, 0, 1, 2, 1, 0, 1];
+    /// let data = Table::builder()
+    ///     .f64("time", &time)
+    ///     .i32("status", &status)
+    ///     .build()?;
+    /// let curve = AalenJohansen::new(Surv::right().time("time").event("status"))
+    ///     .fit(&data)?;
+    /// let at_five = curve.at(Horizon::new(5.0)?)?;
+    /// assert_eq!(at_five.len(), 2);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct AalenJohansen {
+        required {
+            /// The outcome: the exit time, the entry time for delayed entry,
+            /// and the event column, 0 for censoring and a code from 1 for
+            /// each cause.
+            surv / get_surv: Surv, r "formula";
+        }
+        optional {
+            /// Whether the curve has standard errors and intervals, by the
+            /// infinitesimal jackknife over the clusters that `survfit`
+            /// reports.
+            variance / get_variance: bool = true, r "se.fit";
+            /// The transformation of the confidence limits.
+            conf_type / get_conf_type: ConfType = ConfType::Log, r "conf.type";
+            /// The level of the confidence limits.
+            level / get_level: Level = Level::P95, r "conf.int";
+            /// The rule that makes times equal when they differ by rounding
+            /// error; `survival::aeqSurv`'s by default.
+            timefix / get_timefix: TimeFix = TimeFix::default(), r "timefix";
+            /// What a null in a column a role reads does.
+            missing / get_missing: Missing = Missing::Error, r "na.action";
+            /// The order in which the groups, clusters and ids are numbered;
+            /// the series of the curve follow the group order.
+            code_order / get_code_order: CodeOrder = CodeOrder::Natural, r _;
+        }
+        maybe {
+            /// The column of the groups, one set of curves each.
+            groups / get_groups: String, r "formula";
+            /// The column of the case weights and what they mean.
+            weights / get_weights: Weights, r "weights";
+            /// The column of the clusters of the variance; each row is its
+            /// own cluster without it or an id column.
+            cluster / get_cluster: String, r "cluster";
+            /// The column of the subject ids, the clusters of the variance
+            /// without a cluster column.
+            id / get_id: String, r "id";
+        }
+    }
+}
+
+impl AalenJohansen {
+    /// The options of the engine functions, which take the tie rule only.
+    fn options(&self) -> AalenJohansenOptions {
+        AalenJohansenOptions {
+            timefix: *self.get_timefix(),
+        }
+    }
+
+    /// The cumulative incidence of every cause in every group of `data`, as
+    /// one curve. A series starts at the origin of follow-up, the smaller
+    /// of 0 and every time, with incidence 0, and ends at the group's last
+    /// exit time. Its rows are the distinct exit times of the group, with
+    /// the weighted number at risk. Each series is labelled by its group's
+    /// label and its cause code.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Input`] for a role that is not set, a column that is
+    /// missing, of the wrong kind or null, and the errors of
+    /// [`fit_data`](Self::fit_data) and of [`variance`].
+    pub fn fit(&self, data: &Table<'_>) -> Result<Curve> {
+        let roles = Roles {
+            surv: Some(self.get_surv()),
+            weights: self.get_weights(),
+            strata: self.get_groups().map(String::as_str),
+            cluster: self.get_cluster().map(String::as_str),
+            id: self.get_id().map(String::as_str),
+            order: *self.get_code_order(),
+            ..Roles::default()
+        };
+        let kept = Kept::rows(data, &roles.columns(), *self.get_missing(), None)?;
+        let bound = bind::bind(&roles, kept.table(data), None)?;
+        let surv = bound.data()?;
+        let options = self.options();
+        let curves = by_strata(&surv, &options)?;
+        let se = if *self.get_variance() {
+            let (variance, _) =
+                variance_dfbeta(&surv, &options, &AalenJohansenVarianceOptions::default())?;
+            Some(variance.se_cif)
+        } else {
+            None
+        };
+        let fixed = surv.clone().with_timefix(*self.get_timefix())?;
+        let origin = crate::survfit::used_origin(&fixed, fixed.followup());
+        let strata = bound.strata();
+        let z = epistat_stats::dist::normal::quantile(self.get_level().upper_probability());
+        let mut curve = Curve::builder(Measure::CumulativeIncidence, *self.get_level());
+        if let Some(unit) = bound.unit() {
+            curve.unit(unit);
+        }
+        let n = curves.time.len();
+        let mut first = 0;
+        while first < n {
+            let group = curves.group[first];
+            let last = (first..n)
+                .take_while(|&i| curves.group[i] == group)
+                .last()
+                .unwrap_or(first);
+            let label = crate::survfit::group_label(strata, group);
+            for (c, cause) in curves.causes.iter().enumerate() {
+                curve.series(&label, &cause.to_string(), origin, curves.time[last])?;
+                if curves.time[first] > origin {
+                    let zero = se.as_ref().map(|_| 0.0);
+                    curve.row(
+                        CurveRow::new(origin, 0.0)
+                            .with_se(zero)
+                            .with_interval(zero, zero)
+                            .with_n_at_risk(Some(curves.n_risk[first])),
+                    )?;
+                }
+                for i in first..=last {
+                    let p = curves.cif[c][i];
+                    let standard_error = se
+                        .as_ref()
+                        .map(|se| se[c][i])
+                        .filter(|value| value.is_finite());
+                    let (lower, upper) = match standard_error {
+                        Some(s) if *self.get_conf_type() != ConfType::None => {
+                            let (lower, upper) =
+                                limits(*self.get_conf_type(), z, p, s, Scale::Surv, None);
+                            (
+                                Some(lower).filter(|v| v.is_finite()),
+                                Some(upper).filter(|v| v.is_finite()),
+                            )
+                        }
+                        _ => (None, None),
+                    };
+                    curve.row(
+                        CurveRow::new(curves.time[i], p)
+                            .with_se(standard_error)
+                            .with_interval(lower, upper)
+                            .with_n_at_risk(Some(curves.n_risk[i])),
+                    )?;
+                }
+            }
+            first = last + 1;
+        }
+        Ok(curve.build()?)
+    }
+
+    /// The weighted Aalen-Johansen estimate of `data` for every group, as
+    /// `survfit(Surv(time, cause) ~ group)` with a factor status.
+    ///
+    /// Status 0 is censoring and a code `k` in `1..=n_codes` is an event of
+    /// cause `k`. `groups` holds one code per row of `data`, any `u32`
+    /// values, and the result carries them. Without groups there is one
+    /// group, coded 0. A start time is the delayed-entry time: a row is at
+    /// risk on `(start, stop]`. The tie rule is applied to the times first.
+    /// Rows of weight 0 are not used. They are counted in `n_rows` and not
+    /// in `n_used`, and a time that only they carry does not appear. The
+    /// specification's column names are not read.
+    ///
+    /// Every cause from 1 to `n_codes` has a column in [`Curves::cif`],
+    /// whether it is observed or not. A cause that is never observed has an
+    /// incidence of 0.
+    ///
+    /// # Errors
+    ///
+    /// An input error when `data` has a stratum column (pass the groups as
+    /// `groups`), `groups` has another length than `data`, the tie rule
+    /// fails, see [`SurvData::with_timefix`], or `n_codes` does not fit an
+    /// `i32`.
+    pub fn fit_data(&self, data: &SurvData<'_>, groups: Option<&[u32]>) -> Result<Curves> {
+        estimate(data, groups, &self.options())
+    }
+}
+
+/// What [`bootstrap`], [`variance`] and the cell estimators take besides
+/// the data.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct AalenJohansenOptions {
     /// How near-equal times are treated. The default is `survival`'s rule,
@@ -440,27 +644,9 @@ pub struct AalenJohansenOptions {
     pub timefix: TimeFix,
 }
 
-/// The weighted Aalen-Johansen estimate for every group, as
-/// `survfit(Surv(time, cause) ~ group)` with a factor status.
-///
-/// Status 0 is censoring and a code `k` in `1..=n_codes` is an event of cause
-/// `k`. `groups` holds one code per row of `data`, any `u32` values, and the
-/// result carries them. Without groups there is one group, coded 0. A start time
-/// is the delayed-entry time: a row is at risk on `(start, stop]`. The tie rule
-/// of `opts` is applied to the times first, `survival`'s by default. Rows of
-/// weight 0 are not used. They are counted in `n_rows` and not in `n_used`, and
-/// a time that only they carry does not appear.
-///
-/// Every cause from 1 to `n_codes` has a column in [`Curves::cif`], whether it
-/// is observed or not, as `survfit` reports every level of a factor status. A
-/// cause that is never observed has an incidence of 0.
-///
-/// # Errors
-///
-/// An input error when `data` has a stratum column (pass the groups as
-/// `groups`), `groups` has another length than `data`, the tie rule fails,
-/// see [`SurvData::with_timefix`], or `n_codes` does not fit an `i32`.
-pub fn estimate(
+/// [`AalenJohansen::fit_data`] with the tie rule of `opts`, for the steps
+/// of other estimators.
+pub(crate) fn estimate(
     data: &SurvData<'_>,
     groups: Option<&[u32]>,
     opts: &AalenJohansenOptions,
@@ -468,7 +654,7 @@ pub fn estimate(
     by_strata(&data.with_groups(groups, "aalen_johansen", "groups")?, opts)
 }
 
-/// [`estimate`] with the stratum column of `data` as the groups.
+/// [`AalenJohansen::fit_data`] with the stratum column of `data` as the groups.
 pub(crate) fn by_strata(data: &SurvData<'_>, opts: &AalenJohansenOptions) -> Result<Curves> {
     let data = data.clone().with_timefix(opts.timefix)?;
     let surv = data.followup();
@@ -605,7 +791,7 @@ pub struct AalenJohansenVariance {
 /// column, and without either every row is its own. A weight enters as a case
 /// weight, and the influence of a row is its weight times the derivative of the
 /// estimate with respect to it. A start time is the delayed-entry time, as in
-/// [`estimate`]. The rows and times are those of [`estimate`], so the result
+/// [`AalenJohansen::fit_data`]. The rows and times are those of [`AalenJohansen::fit_data`], so the result
 /// lines up with [`Curves`] row by row. See the module `multistate::influence`
 /// for the recursion, and for how memory is bounded: the influence of every
 /// cluster at every time is never held, only that at
@@ -618,7 +804,7 @@ pub struct AalenJohansenVariance {
 ///
 /// # Errors
 ///
-/// An input error as for [`estimate`], and when `horizons` or
+/// An input error as for [`AalenJohansen::fit_data`], and when `horizons` or
 /// `influence_times` is not ascending or holds a value that is not finite.
 pub fn variance(
     data: &SurvData<'_>,
@@ -1637,7 +1823,7 @@ pub struct CellIncidence {
 ///
 /// # Errors
 ///
-/// As [`bootstrap`] and [`estimate`].
+/// As [`bootstrap`] and [`AalenJohansen::fit_data`].
 pub fn cell_incidences(
     data: &SurvData<'_>,
     exposed: &[bool],
@@ -1702,7 +1888,7 @@ pub fn cell_incidences(
 ///
 /// # Errors
 ///
-/// As [`bootstrap`] and [`estimate`].
+/// As [`bootstrap`] and [`AalenJohansen::fit_data`].
 pub fn cell_risk_differences(
     data: &SurvData<'_>,
     exposed: &[bool],
