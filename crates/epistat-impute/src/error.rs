@@ -8,7 +8,7 @@
 //! [`Classify`] gives a binding the concept and the crate that raised the
 //! error.
 
-use epistat_core::{Classify, Concept, InputError};
+use epistat_core::{Classify, CoefficientError, Concept, InputError, VarianceKind};
 use epistat_glm::Error as GlmError;
 use epistat_inference::Error as InferenceError;
 
@@ -194,6 +194,19 @@ pub enum Error {
         /// The data set.
         set: usize,
     },
+    /// A coefficient of a pooled table asked for by name cannot be given;
+    /// its concept is the [`CoefficientError`]'s.
+    #[error(transparent)]
+    Coefficient(#[from] CoefficientError),
+    /// `unsupported.option`: a pooled table was asked for with another
+    /// variance than the one its fits reported, which is the only one pooled.
+    #[error("the fits were pooled with their {pooled} variance; a {asked} variance was asked for")]
+    Variance {
+        /// The variance asked for.
+        asked: VarianceKind,
+        /// The variance the fits reported and the pooling used.
+        pooled: VarianceKind,
+    },
 }
 
 impl Classify for Error {
@@ -204,6 +217,8 @@ impl Classify for Error {
             Self::Draw(error) => error.code(),
             Self::Pooling(error) => error.code(),
             Self::Fit { error, .. } => error.code(),
+            Self::Coefficient(error) => error.code(),
+            Self::Variance { .. } => Concept::UnsupportedOption,
             Self::Value { .. }
             | Self::Levels { .. }
             | Self::EmptyLevel { .. }
@@ -235,6 +250,7 @@ impl Classify for Error {
             Self::Draw(error) => error.origin(),
             Self::Pooling(error) => error.origin(),
             Self::Fit { error, .. } => error.origin(),
+            Self::Coefficient(error) => error.origin(),
             _ => ORIGIN,
         }
     }

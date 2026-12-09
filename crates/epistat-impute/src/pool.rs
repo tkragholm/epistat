@@ -1,7 +1,8 @@
 use core::fmt;
 
 use epistat_core::{
-    Col, Covariance, Estimate, Estimator, InputError, Level, Refusal, Table, Tidy,
+    Acceptances, Coefficients, Col, Covariance, Diagnostics, EffectScale, Estimate, Estimator,
+    Fitted, Glance, InputError, Level, Refusal, Table, Term, TermGroup, Tidy, VarianceKind,
 };
 use epistat_inference::pooling::{
     Dfcom, Pooled, PooledVector, rubin, rubin_values, rubin_vector,
@@ -262,12 +263,13 @@ impl Imputed {
 
     /// Fits `spec` to each completed data set and pools every coefficient
     /// of its table by Rubin's rules, term by term on the coefficient scale,
-    /// as `mice::pool(with(imp, model))`. The intervals are at the level of
-    /// the fits' tables, on the Barnard-Rubin degrees of freedom for `dfcom`
-    /// complete-data degrees of freedom.
+    /// as `mice::pool(with(imp, model))`. Its [`Tidy`] table refers each
+    /// coefficient to t on its own Barnard-Rubin degrees of freedom for
+    /// `dfcom` complete-data degrees of freedom, at the level of the fits'
+    /// tables and with their variance.
     ///
     /// ```
-    /// use epistat_core::{Seed, Table};
+    /// use epistat_core::{Seed, Table, Tidy};
     /// use epistat_glm::{Glm, Link};
     /// use epistat_impute::{Dfcom, Impute};
     /// use epistat_linalg::design::Terms;
@@ -280,6 +282,7 @@ impl Imputed {
     /// let model = Glm::gaussian(Link::Identity).outcome("y").terms(Terms::new().numeric("x"));
     /// let pooled = imputed.pool_fits(&model, Dfcom::residual(60, 2))?;
     /// assert!(pooled.estimate("x")?.se.is_some());
+    /// assert!(pooled.tidy()?.get("x").and_then(|term| term.df).is_some());
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     ///
@@ -298,7 +301,7 @@ impl Imputed {
     {
         let mut names: Vec<String> = Vec::new();
         let mut columns: Vec<Vec<Estimate>> = Vec::new();
-        let mut level = None;
+        let mut first = None;
         for set in 0..self.m() {
             let completed = self.table(set)?;
             let fit = spec.fit(&completed).map_err(|e| Error::Fit {
@@ -309,7 +312,6 @@ impl Imputed {
                 set,
                 error: Box::new(e),
             })?;
-            level.get_or_insert(table.level());
             let terms = table.terms();
             if set == 0 {
                 names = terms.iter().map(|t| t.name.clone()).collect();
@@ -327,27 +329,50 @@ impl Imputed {
                 })?;
                 columns[k].push(estimate);
             }
+            if set == 0 {
+                first = Some(table);
+            }
         }
         let pooled = columns
             .iter()
             .map(|estimates| rubin(estimates, dfcom))
             .collect::<std::result::Result<Vec<_>, _>>()?;
+        let first = first.as_ref();
         Ok(PooledFit {
             names,
             pooled,
-            level: level.unwrap_or(Level::P95),
+            level: first.map_or(Level::P95, Coefficients::level),
+            variance: first.map_or(VarianceKind::ModelBased, Coefficients::variance),
+            effect: first.map_or(EffectScale::Identity, Coefficients::effect),
+            form: first.and_then(|t| t.variance_form().map(str::to_owned)),
+            groups: first.map_or_else(Vec::new, |t| t.groups().to_vec()),
+            n: self.data().rows(),
+            diagnostics: Diagnostics::new(Acceptances::none()),
         })
     }
 }
 
 /// The coefficients of a model pooled over imputed data sets by
-/// [`Imputed::pool_fits`]: one pooled estimate per coefficient, each on its
-/// own Barnard-Rubin degrees of freedom.
+/// [`Imputed::pool_fits`], with the variance components of each.
+///
+/// Its [`Tidy`] table is a [`Coefficients`] whose terms are referred to t on
+/// their own Barnard-Rubin degrees of freedom; the covariance holds the
+/// pooled variance of each coefficient and leaves the covariances between
+/// coefficients undefined, since the pooling is term by term. The within
+/// and between variances and the fraction of missing information of each
+/// coefficient, which a coefficient table does not hold, are in
+/// [`get`](Self::get) and in the long table.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PooledFit {
     names: Vec<String>,
     pooled: Vec<Pooled>,
     level: Level,
+    variance: VarianceKind,
+    effect: EffectScale,
+    form: Option<String>,
+    groups: Vec<TermGroup>,
+    n: usize,
+    diagnostics: Diagnostics,
 }
 
 impl PooledFit {
@@ -365,48 +390,88 @@ impl PooledFit {
         self.pooled.get(k)
     }
 
-    /// The level of the intervals.
+    /// The number of imputed data sets pooled.
     #[must_use]
-    pub const fn level(&self) -> Level {
-        self.level
+    pub fn m(&self) -> usize {
+        self.pooled.first().map_or(0, |p| p.m)
     }
+}
 
-    /// The pooled coefficient `name` with its standard error, interval and
-    /// p-value, on the coefficient scale.
+impl Tidy for PooledFit {
+    /// The pooled coefficients with intervals at `level` on each term's
+    /// Barnard-Rubin degrees of freedom. A term pooled on infinite degrees
+    /// of freedom is referred to the normal.
     ///
     /// # Errors
     ///
-    /// [`Error::UnknownColumn`] for a name the fits do not have.
-    pub fn estimate(&self, name: &str) -> Result<Estimate> {
-        self.get(name)
-            .map(|pooled| pooled.to_estimate(self.level))
-            .ok_or_else(|| Error::UnknownColumn {
-                name: name.to_owned(),
-            })
+    /// [`Error::Variance`] for a variance other than the one the fits
+    /// reported, and [`Error::Input`] when the table cannot be formed.
+    fn coefficients(&self, level: Level, variance: VarianceKind) -> Result<Coefficients> {
+        if variance != self.variance {
+            return Err(Error::Variance {
+                asked: variance,
+                pooled: self.variance,
+            });
+        }
+        let k = self.pooled.len();
+        let mut terms = Vec::with_capacity(k);
+        let mut df = Vec::with_capacity(k);
+        let mut values = vec![None; k * k];
+        for (j, (name, pooled)) in self.names.iter().zip(&self.pooled).enumerate() {
+            let estimate = pooled.to_estimate(level);
+            let statistic = pooled.se().map(|se| pooled.estimate / se);
+            terms.push(Term::new(name.clone(), Some(estimate), statistic));
+            df.push(pooled.df.filter(|df| df.is_finite()));
+            values[j * k + j] = Some(pooled.total);
+        }
+        let table = Coefficients::new(
+            terms,
+            Covariance::new(k, values)?,
+            level,
+            self.variance,
+            self.effect,
+        )?
+        .with_term_df(df)?
+        .with_groups(self.groups.clone())?;
+        Ok(match &self.form {
+            Some(form) => table.with_variance_form(form.clone()),
+            None => table,
+        })
     }
 
-    /// The pooled table as one long, owned table: one row per coefficient,
-    /// with the columns `term`, `estimate`, `se`, `lower`, `upper`,
-    /// `p_value`, `df` and `fmi`. An undefined number is a null.
-    #[must_use]
-    pub fn to_table(&self) -> Table<'static> {
-        let rows: Vec<Estimate> = self
-            .pooled
-            .iter()
-            .map(|p| p.to_estimate(self.level))
-            .collect();
-        let column = |values: Vec<Option<f64>>| Col::from_options(&values);
-        Table::builder()
-            .text("term", self.names.clone())
-            .f64("estimate", column(rows.iter().map(|e| Some(e.estimate)).collect()))
-            .f64("se", column(rows.iter().map(|e| e.se).collect()))
-            .f64("lower", column(rows.iter().map(Estimate::lower).collect()))
-            .f64("upper", column(rows.iter().map(Estimate::upper).collect()))
-            .f64("p_value", column(rows.iter().map(|e| e.p_value).collect()))
-            .f64("df", column(self.pooled.iter().map(|p| p.df).collect()))
-            .f64("fmi", column(self.pooled.iter().map(|p| p.fmi).collect()))
-            .build()
-            .expect("the columns of a pooled table have one length and distinct names")
+    fn default_variance(&self) -> VarianceKind {
+        self.variance
+    }
+
+    fn level(&self) -> Level {
+        self.level
+    }
+}
+
+impl Fitted for PooledFit {
+    type Error = Error;
+
+    fn diagnostics(&self) -> &Diagnostics {
+        &self.diagnostics
+    }
+
+    /// The rows of the data that was imputed.
+    fn glance(&self) -> Glance {
+        Glance::new(self.n, self.n)
+    }
+
+    /// The pooled table as [`Coefficients::to_table`] gives it, with a `df`
+    /// column and a last column `fmi`, the fraction of missing information
+    /// of each coefficient. An undefined number is a null.
+    fn to_table(&self) -> Table<'static> {
+        let table = self.tidy_table();
+        if table.n_rows() != self.pooled.len() {
+            return table;
+        }
+        let fmi: Vec<Option<f64>> = self.pooled.iter().map(|p| p.fmi).collect();
+        table
+            .with_column("fmi", Col::from_options(&fmi))
+            .expect("a column of the table's length and a new name")
     }
 }
 
@@ -414,23 +479,21 @@ impl fmt::Display for PooledFit {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         writeln!(
             f,
-            "Pooled over {} imputed data sets, intervals at {}",
-            self.pooled.first().map_or(0, |p| p.m),
-            self.level
+            "Pooled over {} imputed data sets by Rubin's rules",
+            self.m()
         )?;
-        for (name, pooled) in self.names.iter().zip(&self.pooled) {
-            let e = pooled.to_estimate(self.level);
-            write!(f, "{name}: {}", e.estimate)?;
-            if let Some(se) = e.se {
-                write!(f, " (se {se})")?;
-            }
-            if let (Some(lower), Some(upper)) = (e.lower(), e.upper()) {
-                write!(f, " [{lower}, {upper}]")?;
-            }
-            if let Some(fmi) = pooled.fmi {
-                write!(f, ", fmi {fmi:.3}")?;
-            }
-            writeln!(f)?;
+        match self.tidy() {
+            Ok(table) => write!(f, "{table}")?,
+            Err(error) => write!(f, "No coefficient table: {error}.")?,
+        }
+        let fmi: Vec<String> = self
+            .names
+            .iter()
+            .zip(&self.pooled)
+            .filter_map(|(name, pooled)| pooled.fmi.map(|fmi| format!("{name} {fmi:.3}")))
+            .collect();
+        if !fmi.is_empty() {
+            write!(f, "\nFraction of missing information: {}.", fmi.join(", "))?;
         }
         Ok(())
     }
