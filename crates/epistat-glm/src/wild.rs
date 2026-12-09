@@ -6,80 +6,82 @@
 //! [`FeolsFit::wild_bootstrap`](crate::FeolsFit::wild_bootstrap) takes a fit
 //! with absorbed fixed effects, and [`GlmFit::wild_bootstrap`](crate::GlmFit::wild_bootstrap)
 //! a Gaussian fit with the identity link, which is ordinary or weighted least
-//! squares. Both test `H0: a'β = r` against the two-sided alternative and
+//! squares. Both test $H_0: a^\top \beta = r$ against the two-sided alternative and
 //! give the confidence interval that inverts the test.
 //!
 //! # Method
 //!
-//! With the design `X` (demeaned when fixed effects are absorbed), weights
-//! `W`, `B = (X'WX)^-1`, `q = B a` and one-way clusters `g = 1..G`, the
+//! With the design $X$ (demeaned when fixed effects are absorbed), weights
+//! $W$, $B = (X^\top W X)^{-1}$, $q = B a$ and one-way clusters $g = 1, \dots, G$, the
 //! statistic is
 //!
-//! ```text
-//! t = (a'β - r) / sqrt(c sum_g (q' s_g)^2),   s_g = X_g' W_g e_g,
-//! c = G/(G - 1) (n - 1)/(n - k),
-//! ```
+//! $$
+//! t = \frac{a^\top \hat\beta - r}{\sqrt{c \sum_g (q^\top s_g)^2}}, \qquad s_g = X_g^\top W_g e_g, \qquad
+//! c = \frac{G}{G - 1} \frac{n - 1}{n - k},
+//! $$
 //!
-//! the cluster-robust (CRV1) t statistic, with `n` rows and `k` coefficients
-//! that are not aliased; the fixed effects do not enter `k`, as in
-//! `fwildclusterboot`'s default `boot_ssc()`. The factor `c` is common to the
+//! the cluster-robust (CRV1) t statistic, with $n$ rows and $k$ coefficients
+//! that are not aliased; the fixed effects do not enter $k$, as in
+//! `fwildclusterboot`'s default `boot_ssc()`. The factor $c$ is common to the
 //! statistic and to every bootstrap statistic, so it changes neither the
 //! p-value nor the interval.
 //!
-//! With the null imposed (WCR, the default \[1\]\[2\]), replicate `b` draws one
-//! weight `v_g` per cluster, forms `y* = X β~ + v_g u~` from the fit `β~`
-//! under `H0` and its residuals `u~`, refits and computes the statistic `t*_b`
-//! of `a'β* = r` in the same way. Without the null imposed (WCU), `y* = X β^ +
-//! v_g e` and `t*_b` tests `a'β* = a'β^`. No refit is done: `β~ = β^ - q (a'β^
-//! - r)/(a'q)`, so `u~ = e + X q δ` with `δ = (a'β^ - r)/(a'q)`, and
+//! With the null imposed (WCR, the default \[1\]\[2\]), replicate $b$ draws one
+//! weight $v_g$ per cluster, forms $y^\ast = X \tilde\beta + v_g \tilde u$ from the fit $\tilde\beta$
+//! under $H_0$ and its residuals $\tilde u$, refits and computes the statistic $t^\ast_b$
+//! of $a^\top \beta^\ast = r$ in the same way. Without the null imposed (WCU),
+//! $y^\ast = X \hat\beta + v_g e$ and $t^\ast_b$ tests $a^\top \beta^\ast = a^\top \hat\beta$.
+//! No refit is done: $\tilde\beta = \hat\beta - q (a^\top \hat\beta - r) / (a^\top q)$,
+//! so $\tilde u = e + X q \delta$ with $\delta = (a^\top \hat\beta - r) / (a^\top q)$, and
 //!
-//! ```text
-//! t*_b = (n0'v + δ n1'v) / sqrt(c |A0 v + δ A1 v|^2),
-//! ```
+//! $$
+//! t^\ast_b = \frac{n_0^\top v + \delta n_1^\top v}{\sqrt{c \thinspace \lVert A_0 v + \delta A_1 v \rVert^2}},
+//! $$
 //!
-//! where `n_g = q' X' W d_g` and `A[h, g] = q' X_h' W_h d_g - q' X_h' W_h
-//! X_h B X' W d_g` with `d_g` the residual part of cluster `g` (the `e` part
-//! for `n0` and `A0`, the `X q` part for `n1` and `A1`), projected off the
+//! where $n_g = q^\top X^\top W d_g$ and
+//! $A_{hg} = q^\top X_h^\top W_h d_g - q^\top X_h^\top W_h X_h B X^\top W d_g$
+//! with $d_g$ the residual part of cluster $g$ (the $e$ part
+//! for $n_0$ and $A_0$, the $X q$ part for $n_1$ and $A_1$), projected off the
 //! fixed effects when a factor is not nested in the clusters \[3\]. For
 //! factors nested in the clusters the projection changes nothing and is
-//! skipped. Each replicate keeps five numbers, `n0'v`, `n1'v`, `|A0 v|^2`,
-//! `(A0 v)'(A1 v)` and `|A1 v|^2`, so the p-value at any `r` costs one pass
-//! over the replicates. A replicate takes `O(G k)` operations when the fixed
-//! effects are nested in the clusters and `O(G^2)` otherwise; the projection
-//! demeans `2G` columns once.
+//! skipped. Each replicate keeps five numbers, $n_0^\top v$, $n_1^\top v$, $\lVert A_0 v \rVert^2$,
+//! $(A_0 v)^\top (A_1 v)$ and $\lVert A_1 v \rVert^2$, so the p-value at any $r$ costs one pass
+//! over the replicates. A replicate takes $O(G k)$ operations when the fixed
+//! effects are nested in the clusters and $O(G^2)$ otherwise; the projection
+//! demeans $2G$ columns once.
 //!
 //! # P-values
 //!
-//! [`Tails::Symmetric`] gives the share of replicates with `|t*_b| >= |t|`
-//! and [`Tails::Equal`] twice the smaller share of `t*_b <= t` and `t*_b >=
-//! t`, at most 1. A replicate whose statistic agrees with `t` to a relative
-//! `1e-9` counts as at least as extreme, so the draw `v = 1`, which
+//! [`Tails::Symmetric`] gives the share of replicates with $\lvert t^\ast_b \rvert \ge \lvert t \rvert$
+//! and [`Tails::Equal`] twice the smaller share of $t^\ast_b \le t$ and $t^\ast_b \ge t$,
+//! at most 1. A replicate whose statistic agrees with $t$ to a relative
+//! $10^{-9}$ counts as at least as extreme, so the draw $v = 1$, which
 //! reproduces the data, counts whatever its rounding. With every pattern
 //! used, the observed statistic is then counted among the patterns, as a
 //! randomisation test over sign changes counts it \[5\], and the p-value is
-//! at least `2/2^G` with Rademacher weights. `boottest` and `fwildclusterboot`
-//! count only replicates beyond `t`, so with every Rademacher pattern used
+//! at least $2/2^G$ with Rademacher weights. `boottest` and `fwildclusterboot`
+//! count only replicates beyond $t$, so with every Rademacher pattern used
 //! and the null imposed, where the pattern of ones and its negative give
-//! `|t|` again, their p-value is lower by `2/2^G`, and their interval is
+//! $\lvert t \rvert$ again, their p-value is lower by $2/2^G$, and their interval is
 //! narrower. With the null imposed, a draw that gives every cluster the same
-//! weight `c` gives `t* = sign(c) t` exactly, so drawn weights tie too: in
-//! `2/2^G` of draws with Rademacher weights, `6/6^G` with Webb's and about
-//! `0.724^G` with Mammen's, where the weight `-0.618` has probability
-//! `0.724`. With Mammen weights and eight clusters that share is 0.075, so
+//! weight $v$ gives $t^\ast = \operatorname{sign}(v) t$ exactly, so drawn weights tie too: in
+//! $2/2^G$ of draws with Rademacher weights, $6/6^G$ with Webb's and about
+//! $0.724^G$ with Mammen's, where the weight $-0.618$ has probability
+//! $0.724$. With Mammen weights and eight clusters that share is 0.075, so
 //! counting ties keeps the test from rejecting at 5%; Rademacher or Webb
 //! weights suit few clusters better.
 //!
-//! The interval is the set of `r` whose p-value exceeds `1 - level`. Each
-//! limit is found by doubling outward from `a'β^` in steps of the standard
-//! error until the p-value is at most `1 - level`, then by bisection to
-//! adjacent floating-point numbers, and is the last `r` inside. A limit is
-//! `None` when no `r` within `2^40` standard errors is rejected, which
+//! The interval is the set of $r$ whose p-value exceeds $1 - \text{level}$. Each
+//! limit is found by doubling outward from $a^\top \hat\beta$ in steps of the standard
+//! error until the p-value is at most $1 - \text{level}$, then by bisection to
+//! adjacent floating-point numbers, and is the last $r$ inside. A limit is
+//! `None` when no $r$ within $2^{40}$ standard errors is rejected, which
 //! happens with few clusters and a level the replicates cannot reach.
 //!
 //! # Weights
 //!
-//! [`WildWeights`] gives the distribution of `v_g`. With Rademacher or Webb
-//! weights and `G` clusters, when the `2^G` or `6^G` equally likely patterns
+//! [`WildWeights`] gives the distribution of $v_g$. With Rademacher or Webb
+//! weights and $G$ clusters, when the $2^G$ or $6^G$ equally likely patterns
 //! number no more than the replicates asked for, every pattern is used once
 //! instead of drawing, and the p-value is exact for that distribution.
 //! `fwildclusterboot` 0.14.3 does the same for Rademacher weights and draws
@@ -127,14 +129,14 @@ const REACH: f64 = 1_099_511_627_776.0;
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum WildWeights {
-    /// `-1` and `1`, each with probability 1/2.
+    /// $-1$ and $1$, each with probability $1/2$.
     #[default]
     Rademacher,
-    /// `±sqrt(1/2)`, `±1` and `±sqrt(3/2)`, each with probability 1/6, for
+    /// $\pm\sqrt{1/2}$, $\pm 1$ and $\pm\sqrt{3/2}$, each with probability $1/6$, for
     /// fewer than about a dozen clusters \[4\].
     Webb,
-    /// `-(sqrt 5 - 1)/2` with probability `(sqrt 5 + 1)/(2 sqrt 5)`, and
-    /// `(sqrt 5 + 1)/2` otherwise.
+    /// $-(\sqrt{5} - 1)/2$ with probability $(\sqrt{5} + 1)/(2 \sqrt{5})$, and
+    /// $(\sqrt{5} + 1)/2$ otherwise.
     Mammen,
     /// Standard normal.
     Normal,
@@ -144,14 +146,14 @@ pub enum WildWeights {
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum Tails {
-    /// From `|t*|` against `|t|`, as `fwildclusterboot`'s `"two-tailed"`.
+    /// From $\lvert t^\ast \rvert$ against $\lvert t \rvert$, as `fwildclusterboot`'s `"two-tailed"`.
     #[default]
     Symmetric,
     /// Twice the smaller tail, as `fwildclusterboot`'s `"equal-tailed"`.
     Equal,
 }
 
-/// The restriction `a'β = r` tested.
+/// The restriction $a^\top \beta = r$ tested.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Hypothesis {
     /// The coefficient of column `column` of the design equals `value`.
@@ -161,7 +163,8 @@ pub enum Hypothesis {
         /// The value under the null.
         value: f64,
     },
-    /// `sum_j weights[j] β_j = value`, one weight per column of the design.
+    /// $\sum_j a_j \beta_j = r$ with $a$ the `weights` and $r$ the `value`,
+    /// one weight per column of the design.
     Combination {
         /// The weights.
         weights: Vec<f64>,
@@ -219,7 +222,7 @@ pub struct WildTest {
 }
 
 impl WildTest {
-    /// `a'β^`.
+    /// $a^\top \hat\beta$.
     #[must_use]
     pub const fn estimate(&self) -> f64 {
         self.estimate
@@ -231,14 +234,14 @@ impl WildTest {
         self.std_error
     }
 
-    /// The statistic `(a'β^ - r)/std_error` at the hypothesis and its
+    /// The statistic $(a^\top \hat\beta - r) / \mathrm{se}$ at the hypothesis and its
     /// bootstrap p-value, referred to the bootstrap distribution.
     #[must_use]
     pub const fn test(&self) -> &Test {
         &self.test
     }
 
-    /// The values of `r` the test does not reject at the level.
+    /// The values of $r$ the test does not reject at the level.
     #[must_use]
     pub const fn interval(&self) -> &Interval {
         &self.interval
@@ -285,11 +288,11 @@ impl core::fmt::Display for WildTest {
 /// A weighted least-squares fit over the rows that enter it and its
 /// columns that are not aliased.
 struct Model<'a> {
-    /// `n x k`, demeaned when fixed effects are absorbed.
+    /// $n \times k$, demeaned when fixed effects are absorbed.
     design: MatRef<'a, f64>,
     weights: Option<&'a [f64]>,
     residuals: &'a [f64],
-    /// `(X'WX)^-1`.
+    /// $(X^\top W X)^{-1}$.
     bread: MatRef<'a, f64>,
     /// The coefficients of the kept columns.
     beta: Vec<f64>,
@@ -302,8 +305,8 @@ struct Model<'a> {
 /// Removes the fixed effects from columns given on the rows that enter.
 type Project<'a> = dyn Fn(&[Vec<f64>]) -> Result<Vec<Vec<f64>>, Error> + Sync + 'a;
 
-/// The residual part of the clusters: the cluster sums `X' W d_g`, `k`
-/// per cluster, and `q' X_h' W_h d_g`, diagonal when nothing is projected.
+/// The residual part of the clusters: the cluster sums $X^\top W d_g$, $k$
+/// per cluster, and $q^\top X_h^\top W_h d_g$, diagonal when nothing is projected.
 struct Part {
     sums: Vec<f64>,
     cross: Vec<f64>,
@@ -497,7 +500,7 @@ fn first_seen(codes: impl Iterator<Item = u32>) -> (Vec<u32>, usize) {
     (of, number.len())
 }
 
-/// `a` over the kept columns.
+/// $a$ over the kept columns.
 fn restriction(model: &Model<'_>, hypothesis: &Hypothesis) -> Result<(Vec<f64>, f64), Error> {
     let p = model.n_columns;
     let (full, value) = match hypothesis {
@@ -536,7 +539,7 @@ fn restriction(model: &Model<'_>, hypothesis: &Hypothesis) -> Result<(Vec<f64>, 
     Ok((a, value))
 }
 
-/// `M v` for a `rows x cols` row-major `m`.
+/// The product $m v$ for a row-major `m` of `cols` columns.
 fn times(m: &[f64], cols: usize, v: &[f64]) -> Vec<f64> {
     m.chunks_exact(cols)
         .map(|row| row.iter().zip(v).map(|(a, b)| a * b).sum())
@@ -547,7 +550,7 @@ fn dot(a: &[f64], b: &[f64]) -> f64 {
     a.iter().zip(b).map(|(x, y)| x * y).sum()
 }
 
-/// The cluster sums of `residual` (one value per row) with `q' X_h' W_h`
+/// The cluster sums of `residual` (one value per row) with $q^\top X_h^\top W_h$
 /// against each cluster, through `project` when given.
 fn part(
     model: &Model<'_>,
@@ -602,7 +605,7 @@ fn part(
 }
 
 /// The quantities of one residual part that a replicate multiplies by its
-/// weights: `n_g`, `B X' W d_g` as `k x G` row-major, and the cross term.
+/// weights: $n_g$, $B X^\top W d_g$ as $k \times G$ row-major, and the cross term.
 struct Linear {
     n: Vec<f64>,
     q: Vec<f64>,
@@ -630,7 +633,7 @@ impl Linear {
         }
     }
 
-    /// `n'v` and `A v` with `A = cross - P Q`.
+    /// $n^\top v$ and $A v$ with $A = \text{cross} - P Q$.
     fn apply(&self, p: &[f64], v: &[f64]) -> (f64, Vec<f64>) {
         let count = v.len();
         let k = self.q.len() / count.max(1);
@@ -970,7 +973,7 @@ mod tests {
     }
 
     /// The CRV1 statistic of coefficient 0 of a refit by `Feols`, with the
-    /// factor of the module: `K` is the covariates.
+    /// factor of the module: $k$ is the covariates.
     fn feols_statistic(c: &Cohort, fe: &FixedEffects, y: &[f64], centre: f64) -> (f64, f64) {
         let fit = Feols::default().fit(c.x.as_ref(), y, fe).unwrap();
         let ssc = Ssc {
@@ -1061,7 +1064,7 @@ mod tests {
     }
 
     /// Least squares by the normal equations and its CRV1 statistic for
-    /// `a'β = r`, written out with no code of the module.
+    /// $a^\top \beta = r$, written out with no code of the module.
     fn ols_statistic(
         x: MatRef<'_, f64>,
         y: &[f64],
