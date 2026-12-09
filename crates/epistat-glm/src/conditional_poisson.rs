@@ -73,13 +73,18 @@
 //!    flexible alternative to conditional logistic case cross-over analysis.
 //!    BMC Med Res Methodol. 2014;14:122.
 
-use epistat_core::{Coefficients, Covariance, EffectScale, Glance, Level, Tidy, VarianceKind};
+use epistat_core::{
+    CodeOrder, Coefficients, Covariance, EffectScale, Estimator, FitError, FitPolicy, Glance,
+    InputError, Level, Missing, Table, Tidy, VarianceKind, WeightKind, Weights,
+};
 use epistat_inference::Clusters;
 use std::ops::Range;
 
+use epistat_linalg::design::{Intercept, Terms};
 use epistat_linalg::{MatRef, ROW_BLOCK};
 use rayon::prelude::*;
 
+use crate::bind::{self, Roles, Settle, settle};
 use crate::columns::{column_slices, contiguous_copy};
 use crate::maximise::{Derivatives, newton, sum_rounding};
 use crate::{Error, GlmData};
@@ -88,22 +93,46 @@ use crate::{Error, GlmData};
 /// it is aliased.
 const ALIASED: f64 = 1e-10;
 
-/// The controls of a conditional Poisson fit.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct ConditionalPoisson {
-    /// The Newton decrement below which the fit has converged.
-    pub tolerance: f64,
-    /// The most Newton steps.
-    pub max_iterations: usize,
-}
+settle!(ConditionalPoissonFit);
 
-impl ConditionalPoisson {
-    /// Tolerance `1e-10` and 100 steps.
-    #[must_use]
-    pub const fn new() -> Self {
-        Self {
-            tolerance: 1e-10,
-            max_iterations: 100,
+epistat_core::spec! {
+    /// A conditional Poisson model, as `gnm(eliminate = )` and
+    /// `fixest::fepois`: the counts, weights, offset and the group whose
+    /// intercepts are conditioned out by name, the terms, and the controls
+    /// of the fit.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct ConditionalPoisson {
+        optional {
+            /// The covariates, built into the design without a column of
+            /// ones, which the groups condition out.
+            terms / get_terms: Terms = Terms::new(), r "formula";
+            /// The Newton decrement below which the fit has converged.
+            tolerance / get_tolerance: f64 = 1e-10, r _;
+            /// The most Newton steps.
+            max_iterations / get_max_iterations: usize = 100, r _;
+            /// What the fit accepts of a result it flags: non-convergence is
+            /// refused unless accepted here.
+            policy / get_policy: FitPolicy = FitPolicy::strict(), r _;
+            /// The level of every interval the fit reports.
+            level / get_level: Level = Level::P95, r "level";
+            /// What a null in a column a role or term reads does: refused by
+            /// default, or with [`Missing::DropRows`] its row left out and
+            /// counted in the fit's diagnostics.
+            missing / get_missing: Missing = Missing::Error, r "na.action";
+            /// The order in which the group role numbers its labels, which
+            /// is the order the groups' sums are added in.
+            group_order / get_group_order: CodeOrder = CodeOrder::Natural, r _;
+        }
+        maybe {
+            /// The column of the counts.
+            outcome / get_outcome: String, r "formula";
+            /// The column of the groups whose intercepts are conditioned
+            /// out, required.
+            group / get_group: String, r "eliminate";
+            /// The column of the prior weights.
+            weights / get_weights: Weights, r "weights";
+            /// The column added to the linear predictor.
+            offset / get_offset: String, r "offset";
         }
     }
 }
@@ -117,7 +146,6 @@ impl Default for ConditionalPoisson {
 /// A fitted conditional Poisson model.
 #[non_exhaustive]
 #[derive(Clone, Debug)]
-#[must_use = "a fit can stop without converging: check `converged` or call `require_converged()`"]
 pub struct ConditionalPoissonFit {
     /// The coefficients, log rate ratios within a group; `None` for an
     /// aliased column.
@@ -144,24 +172,7 @@ pub struct ConditionalPoissonFit {
     names: Vec<String>,
     /// How the fit was reached and what it accepts.
     pub(crate) diagnostics: epistat_core::Diagnostics,
-}
-
-impl ConditionalPoissonFit {
-    /// The fit, if it converged.
-    ///
-    /// # Errors
-    ///
-    /// [`Error::NotConverged`] with the steps taken.
-    pub fn require_converged(self) -> Result<Self, Error> {
-        if self.converged {
-            Ok(self)
-        } else {
-            Err(Error::NotConverged {
-                iterations: self.iterations,
-                column: None,
-            })
-        }
-    }
+    level: Level,
 }
 
 /// The rows of the used groups, grouped, with the kept columns.
@@ -369,17 +380,88 @@ fn group_blocks(groups: &[Vec<usize>]) -> Vec<Range<usize>> {
 }
 
 impl ConditionalPoisson {
-    /// Fits the model to the counts of `data` on its design, with its prior
-    /// weights and offset, within the groups of `groups`, one label per row.
+    /// Fits the model to `data`: the counts, prior weights and offset read
+    /// from the columns the specification names, the groups from the group
+    /// column, and the design built from the terms without a column of ones.
     ///
     /// # Errors
     ///
-    /// [`Error::Input`] for a control out of range or groups not one per row,
-    /// [`Error::Unsupported`] for weights that are not prior weights,
-    /// [`Error::Response`] for a negative count, [`Error::Undefined`] when no
-    /// group has a positive total and two rows, and [`Error::Singular`] when
-    /// the information cannot be factored.
+    /// [`FitError::Refused`] with the fit when it did not converge and the
+    /// policy does not accept it; [`FitError::Failed`] with
+    /// [`Error::Input`] for an outcome or group role that is not set, a
+    /// column that is missing, of the wrong kind or null; [`Error::Design`]
+    /// when the design cannot be built, such as for a constant column; and
+    /// the errors of [`fit_data`](Self::fit_data).
     pub fn fit(
+        &self,
+        data: &Table<'_>,
+    ) -> Result<ConditionalPoissonFit, FitError<ConditionalPoissonFit, Error>> {
+        self.fit_counted(data, None)
+    }
+
+    fn fit_counted(
+        &self,
+        data: &Table<'_>,
+        counts: Option<&[u32]>,
+    ) -> Result<ConditionalPoissonFit, FitError<ConditionalPoissonFit, Error>> {
+        let group = self
+            .group
+            .as_deref()
+            .ok_or(Error::from(InputError::RoleNotSet { role: "group" }))?;
+        let roles = Roles {
+            outcome: self.outcome.as_deref(),
+            weights: self.weights.as_ref(),
+            offset: self.offset.as_deref(),
+            cluster: Some(group),
+            cluster_order: self.group_order,
+            terms: &self.terms,
+            intercept: Intercept::Absorbed,
+        };
+        let kept = bind::Kept::rows(data, &roles.columns(), self.missing, counts)?;
+        let mut bound = bind::bind(&roles, kept.table(data), kept.counts(counts))?;
+        // Resample counts multiply prior weights and give the same
+        // likelihood, so they enter as prior weights.
+        if counts.is_some() && self.weights.is_none() {
+            bound.weight_kind = WeightKind::Prior;
+        }
+        let groups = bound
+            .clusters
+            .take()
+            .ok_or(Error::from(InputError::RoleNotSet { role: "group" }))?;
+        let names = bound.names();
+        let view = bind::view(&bound, &names, None)?;
+        bind::finish(self.fit_data(&view, &groups), |mut fit| {
+            kept.record(&mut fit.diagnostics);
+            Ok(fit)
+        })
+    }
+
+    /// Fits the model to the counts of `data` on its design, with its prior
+    /// weights and offset, within the groups of `groups`, one label per row:
+    /// the engine of [`fit`](Self::fit). The specification's roles and terms
+    /// are not read.
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Refused`] with the fit when it did not converge and the
+    /// policy does not accept it. [`FitError::Failed`] with
+    /// [`Error::Input`] for a control out of range or groups not one per
+    /// row, [`Error::Unsupported`] for weights that are not prior weights,
+    /// [`Error::Response`] for a negative count, [`Error::Undefined`] when
+    /// no group has a positive total and two rows, and [`Error::Singular`]
+    /// when the information cannot be factored.
+    pub fn fit_data(
+        &self,
+        data: &GlmData<'_>,
+        groups: &Clusters,
+    ) -> Result<ConditionalPoissonFit, FitError<ConditionalPoissonFit, Error>> {
+        let mut fit = self.fit_unchecked(data, groups)?;
+        fit.level = self.level;
+        fit.settle(self.policy)
+    }
+
+    /// The fit of [`fit_data`](Self::fit_data) before the policy is applied.
+    fn fit_unchecked(
         &self,
         data: &GlmData<'_>,
         groups: &Clusters,
@@ -485,6 +567,7 @@ impl ConditionalPoisson {
             n_rows: n,
             names: crate::tidy::names_of(data.names(), p),
             diagnostics: crate::fitted::iterative(max.converged, max.iterations),
+            level: Level::P95,
         })
     }
 }
@@ -558,7 +641,27 @@ impl Tidy for ConditionalPoissonFit {
     }
 
     fn level(&self) -> Level {
-        Level::P95
+        self.level
+    }
+}
+
+impl Estimator for ConditionalPoisson {
+    type Fit = ConditionalPoissonFit;
+    type Error = Error;
+
+    fn fit(
+        &self,
+        data: &Table<'_>,
+    ) -> Result<ConditionalPoissonFit, FitError<ConditionalPoissonFit, Error>> {
+        Self::fit(self, data)
+    }
+
+    fn fit_resampled(
+        &self,
+        data: &Table<'_>,
+        counts: &[u32],
+    ) -> Result<ConditionalPoissonFit, FitError<ConditionalPoissonFit, Error>> {
+        self.fit_counted(data, Some(counts))
     }
 }
 
