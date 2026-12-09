@@ -3,47 +3,53 @@
 //!
 //! # Method
 //!
-//! Given the margins of the table, the number of exposed cases `a` follows
-//! Fisher's noncentral hypergeometric distribution with the odds ratio `ψ`
-//! of the table: with `m = a + c` cases, `n = b + d` non-cases and
-//! `k = a + b` exposed,
+//! Given the margins of the table, the number of exposed cases $a$ follows
+//! Fisher's noncentral hypergeometric distribution with the odds ratio $\psi$
+//! of the table: with $m = a + c$ cases, $n = b + d$ non-cases and
+//! $k = a + b$ exposed,
 //!
-//! ```text
-//! P(a = x; ψ) = C(m, x) C(n, k - x) ψ^x / Σ_j C(m, j) C(n, k - j) ψ^j
-//! ```
+//! $$
+//! \Pr(a = x; \psi) = \frac{\binom{m}{x} \binom{n}{k - x} \psi^x}{\sum_j \binom{m}{j} \binom{n}{k - j} \psi^j}
+//! $$
 //!
-//! over the support `max(0, k - n) <= x <= min(k, m)` \[1\], formed by
+//! over the support $\max(0, k - n) \le x \le \min(k, m)$ \[1\], formed by
 //! `epistat_stats::dist::hypergeometric::Noncentral`. Under the null odds
-//! ratio `ψ0`, 1 unless asked otherwise, the p-value is
+//! ratio $\psi_0$, 1 unless asked otherwise, the p-value is
 //!
-//! ```text
-//! less        P(a <= x; ψ0)
-//! greater     P(a >= x; ψ0)
-//! two-sided   Σ P(a = j; ψ0) over the j with P(a = j; ψ0) <= P(a = x; ψ0) (1 + 1e-7)
-//! ```
+//! $$
+//! \begin{aligned}
+//! \text{less:} &\quad \Pr(a \le x; \psi_0), \cr
+//! \text{greater:} &\quad \Pr(a \ge x; \psi_0), \cr
+//! \text{two-sided:} &\quad \sum_{j :\thinspace \Pr(a = j; \psi_0) \le \Pr(a = x; \psi_0) (1 + 10^{-7})} \Pr(a = j; \psi_0),
+//! \end{aligned}
+//! $$
 //!
 //! the two-sided rule summing the outcomes no more likely than the one
 //! observed, within the relative tolerance `1e-7` that R allows for their
-//! rounding. At `ψ0 = 1` the one-sided tails are those of the central
+//! rounding. At $\psi_0 = 1$ the one-sided tails are those of the central
 //! hypergeometric distribution, as R takes them.
 //!
-//! The conditional maximum likelihood estimate of the odds ratio is the `ψ`
+//! The conditional maximum likelihood estimate of the odds ratio is the $\psi$
 //! at which the mean of the distribution equals the observed count,
-//! `E(a; ψ) = x`, and the central interval at level `1 - α` has the limits
+//! $\mathbb{E}(a; \psi) = x$, and the central interval at level $1 - \alpha$
+//! has the limits
 //!
-//! ```text
-//! lower:  P(a >= x; ψ_L) = α / 2,        upper:  P(a <= x; ψ_U) = α / 2,
-//! ```
+//! $$
+//! \text{lower:} \quad \Pr(a \ge x; \psi_L) = \alpha / 2, \qquad
+//! \text{upper:} \quad \Pr(a \le x; \psi_U) = \alpha / 2,
+//! $$
 //!
-//! with `α` in place of `α / 2` for the single limit of a one-sided
-//! alternative \[2\]. Each side is monotone in `θ = ln ψ`, and its root is
-//! found on `θ` to within `1e-12` by Newton's method inside a bracket doubled
-//! from `[-1, 1]`, halving the bracket where a Newton step would leave it. R's `fisher.test` finds the
-//! same roots by `uniroot` at its default tolerance, about `1.2e-4` in `ψ`
-//! when `ψ < 1` and in `1 / ψ` otherwise, so its estimates and limits differ
+//! with $\alpha$ in place of $\alpha / 2$ for the single limit of a one-sided
+//! alternative \[2\]. The interval is exact, inverting the two one-sided
+//! tests; the estimate has no standard error. Each side is monotone in
+//! $\theta = \log \psi$, and its root is found on $\theta$ to within `1e-12`
+//! by Newton's method inside a bracket doubled from $[-1, 1]$, halving the
+//! bracket where a Newton step would leave it. R's `fisher.test` finds the
+//! same roots by `uniroot` at its default tolerance, about `1.2e-4` in $\psi$
+//! when $\psi \lt 1$ and in $1 / \psi$ otherwise, so its estimates and limits differ
 //! from these in about the fourth significant digit.
 //!
-//! When `x` is the smallest value of the support the estimate is 0 and the
+//! When $x$ is the smallest value of the support the estimate is 0 and the
 //! lower limit 0; when it is the largest, the estimate is infinite and the
 //! upper limit infinite. The log odds ratio is infinite either way, and the
 //! estimate is then `None`, where R reports 0 or `Inf`. An infinite limit is
@@ -51,7 +57,7 @@
 //!
 //! # References
 //!
-//! 1. Fisher RA. On the interpretation of χ² from contingency tables, and
+//! 1. Fisher RA. On the interpretation of $\chi^2$ from contingency tables, and
 //!    the calculation of P. J R Stat Soc. 1922;85(1):87-94.
 //! 2. Agresti A. Categorical Data Analysis. 3rd ed. Hoboken: Wiley; 2013.
 //!    Section 16.6.
@@ -235,7 +241,7 @@ impl Fisher {
     ///
     /// [`Error::Input`] for a cell that is negative, not finite or not a
     /// whole number, a null odds ratio that is negative or NaN, or margins
-    /// above `2^53`.
+    /// above $2^{53}$.
     pub fn test(&self, table: &Counts2x2) -> Result<FisherTest, Error> {
         fisher_test(table, self)
     }

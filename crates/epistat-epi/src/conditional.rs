@@ -2,31 +2,37 @@
 //! statistic, shared by Fisher's exact test and exact conditional logistic
 //! regression.
 //!
-//! The statistic `T`, observed at `t`, has the distribution
-//! `P(T = u; θ) ∝ w(u) exp(θ u)` on a support from `lo` to `hi`, an
-//! `epistat_stats::dist::tilted::Tilted` distribution. Each quantity below
-//! is the root in `θ` of a function monotone in `θ`:
+//! The statistic $T$, observed at $t$, has the distribution
+//! $\Pr(T = u; \theta) \propto w(u) \exp(\theta u)$ on a support from
+//! $u_{\text{lo}}$ to $u_{\text{hi}}$, an `epistat_stats::dist::tilted::Tilted`
+//! distribution. Each quantity below is the root in $\theta$ of a function
+//! monotone in $\theta$:
 //!
-//! ```text
-//! conditional maximum likelihood   E(T; θ) = t
-//! lower limit at tail α            P(T >= t; θ) = α
-//! upper limit at tail α            P(T <= t; θ) = α
-//! median unbiased estimate         (θ₋ + θ₊) / 2, with
-//!                                  P(T >= t; θ₋) = 1/2 and P(T <= t; θ₊) = 1/2
-//! ```
+//! $$
+//! \begin{aligned}
+//! \text{conditional maximum likelihood:} &\quad \mathbb{E}(T; \theta) = t, \cr
+//! \text{lower limit at tail } \alpha\text{:} &\quad \Pr(T \ge t; \theta) = \alpha, \cr
+//! \text{upper limit at tail } \alpha\text{:} &\quad \Pr(T \le t; \theta) = \alpha, \cr
+//! \text{median unbiased estimate:} &\quad (\theta_- + \theta_+) / 2, \quad
+//! \Pr(T \ge t; \theta_-) = 1/2, \quad \Pr(T \le t; \theta_+) = 1/2.
+//! \end{aligned}
+//! $$
 //!
-//! At `t = lo` the estimate and the lower limit are `-inf` and the median
-//! unbiased estimate is `θ₊` alone; at `t = hi` the estimate and the upper
-//! limit are `inf` and the median unbiased estimate is `θ₋` \[1\]. Each root
-//! is found to within `1e-12` in `θ` by Newton's method inside a bracket
-//! doubled from `[-1, 1]`, falling back on halving the bracket. The
-//! derivatives come from the same pass over the distribution as the values:
+//! At $t = u_{\text{lo}}$ the estimate and the lower limit are $-\infty$ and
+//! the median unbiased estimate is $\theta_+$ alone; at $t = u_{\text{hi}}$
+//! the estimate and the upper limit are $\infty$ and the median unbiased
+//! estimate is $\theta_-$ \[1\]. Each root is found to within `1e-12` in
+//! $\theta$ by Newton's method inside a bracket doubled from $[-1, 1]$,
+//! falling back on halving the bracket. The derivatives come from the same
+//! pass over the distribution as the values:
 //!
-//! ```text
-//! d/dθ E(T; θ)       = Var(T; θ)
-//! d/dθ P(T >= t; θ)  = Σ_{u >= t} (u - E(T; θ)) P(T = u; θ)
-//! d/dθ P(T <= t; θ)  = Σ_{u <= t} (u - E(T; θ)) P(T = u; θ)
-//! ```
+//! $$
+//! \begin{aligned}
+//! \frac{\partial}{\partial \theta} \mathbb{E}(T; \theta) &= \operatorname{Var}(T; \theta), \cr
+//! \frac{\partial}{\partial \theta} \Pr(T \ge t; \theta) &= \sum_{u \ge t} \bigl(u - \mathbb{E}(T; \theta)\bigr) \Pr(T = u; \theta), \cr
+//! \frac{\partial}{\partial \theta} \Pr(T \le t; \theta) &= \sum_{u \le t} \bigl(u - \mathbb{E}(T; \theta)\bigr) \Pr(T = u; \theta).
+//! \end{aligned}
+//! $$
 //!
 //! # References
 //!
@@ -42,16 +48,16 @@ use std::cell::RefCell;
 
 use epistat_stats::dist::tilted::{Probabilities, Tilted};
 
-/// The tolerance on `θ` to which an estimate or a limit is found.
+/// The tolerance on $\theta$ to which an estimate or a limit is found.
 const THETA_TOLERANCE: f64 = 1e-12;
 
 /// The most steps of a search after its bracket: enough to halve a bracket
-/// of width `2^21` down to the tolerance, which a search that falls back on
+/// of width $2^{21}$ down to the tolerance, which a search that falls back on
 /// halving every step needs.
 const MAX_STEPS: usize = 80;
 
-/// The largest `|θ|` a bracket may reach before the search gives up; the
-/// weights `exp(θ u)` of a support of whole numbers have put all their mass
+/// The largest $\lvert\theta\rvert$ a bracket may reach before the search gives up; the
+/// weights $\exp(\theta u)$ of a support of whole numbers have put all their mass
 /// on one end of it long before.
 const THETA_LIMIT: f64 = 1_048_576.0;
 
@@ -60,7 +66,7 @@ const THETA_LIMIT: f64 = 1_048_576.0;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct NoRoot;
 
-/// The conditional distribution of a sufficient statistic at `θ = 0` and
+/// The conditional distribution of a sufficient statistic at $\theta = 0$ and
 /// the value observed.
 pub(crate) struct Conditional {
     distribution: Tilted,
@@ -93,10 +99,10 @@ impl Conditional {
             .map_or((f64::NAN, f64::NAN), |d| value(&d))
     }
 
-    /// The root in `θ` of `f`, increasing in `θ`, which returns its value
-    /// and its derivative. A bracket is doubled from `[-1, 1]` until `f`
+    /// The root in $\theta$ of `f`, increasing in $\theta$, which returns its value
+    /// and its derivative. A bracket is doubled from $[-1, 1]$ until `f`
     /// changes sign; then each step is Newton's from the latest point when
-    /// it falls inside the bracket and at least halves `|f|` against the step
+    /// it falls inside the bracket and at least halves $\lvert f \rvert$ against the step
     /// before, and halves the bracket otherwise. The search ends when a
     /// Newton step is below the tolerance or the bracket is within twice it.
     fn root(f: impl Fn(f64) -> (f64, f64)) -> Result<f64, NoRoot> {
@@ -168,7 +174,7 @@ impl Conditional {
         Err(NoRoot)
     }
 
-    /// The conditional maximum likelihood estimate of `θ`, `None` at an end
+    /// The conditional maximum likelihood estimate of $\theta$, `None` at an end
     /// of the support.
     pub(crate) fn estimate(&self) -> Result<Option<f64>, NoRoot> {
         if self.x == self.lo || self.x == self.hi {
@@ -185,7 +191,7 @@ impl Conditional {
         .map(Some)
     }
 
-    /// The `θ` at which `P(T >= t; θ) = alpha`, `-inf` when `t` is the
+    /// The $\theta$ at which $\Pr(T \ge t; \theta) = \alpha$, $-\infty$ when $t$ is the
     /// bottom of the support.
     pub(crate) fn lower(&self, alpha: f64) -> Result<f64, NoRoot> {
         if self.x == self.lo {
@@ -197,7 +203,7 @@ impl Conditional {
         })
     }
 
-    /// The `θ` at which `P(T <= t; θ) = alpha`, `inf` when `t` is the top
+    /// The $\theta$ at which $\Pr(T \le t; \theta) = \alpha$, $\infty$ when $t$ is the top
     /// of the support.
     pub(crate) fn upper(&self, alpha: f64) -> Result<f64, NoRoot> {
         if self.x == self.hi {
@@ -209,7 +215,7 @@ impl Conditional {
         })
     }
 
-    /// The median unbiased estimate of `θ`, `None` when the support has one
+    /// The median unbiased estimate of $\theta$, `None` when the support has one
     /// point.
     pub(crate) fn median_unbiased(&self) -> Result<Option<f64>, NoRoot> {
         if self.lo == self.hi {
