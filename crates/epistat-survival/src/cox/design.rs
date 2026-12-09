@@ -413,7 +413,7 @@
 use epistat_core::role::Weights;
 use epistat_core::{
     CodeOrder, Coefficients, Covariance, Diagnostics, Estimator, FitError, FitPolicy, InputError,
-    Level, Missing, Table, TermGroup,
+    Level, Missing, Table, TermGroup, Test,
 };
 use epistat_linalg::design::{Coding, Terms};
 
@@ -527,46 +527,17 @@ pub struct CoxModelFit {
     pub(crate) baseline: Baseline,
 }
 
-/// A chi-square test: the statistic, its degrees of freedom and the upper tail
-/// probability.
-#[derive(Debug, Clone, Copy, PartialEq)]
-#[non_exhaustive]
-pub struct ChiSquareTest {
-    pub(crate) statistic: f64,
-    pub(crate) df: usize,
-    pub(crate) p_value: f64,
-}
-
-impl ChiSquareTest {
-    /// The statistic.
-    #[must_use]
-    pub const fn statistic(&self) -> f64 {
-        self.statistic
-    }
-
-    /// The rank of the fit.
-    #[must_use]
-    pub const fn df(&self) -> usize {
-        self.df
-    }
-
-    /// The upper tail probability.
-    #[must_use]
-    pub const fn p_value(&self) -> f64 {
-        self.p_value
-    }
-}
-
-impl ChiSquareTest {
-    /// The test of a statistic with `df` degrees of freedom, or `None` when
-    /// the statistic is negative or not finite.
-    pub(crate) fn new(statistic: f64, df: usize) -> Option<Self> {
-        (statistic.is_finite() && statistic >= 0.0).then(|| Self {
-            statistic,
-            df,
-            p_value: chi_square_sf(statistic, df as f64),
-        })
-    }
+/// The chi-square test of a statistic with `df` degrees of freedom and its
+/// upper tail probability, or `None` when the statistic is negative or not
+/// finite.
+pub(crate) fn chi_square_test(statistic: f64, df: usize) -> Option<Test> {
+    (statistic.is_finite() && statistic >= 0.0).then(|| {
+        Test::chi_square(
+            Some(statistic),
+            df as f64,
+            Some(chi_square_sf(statistic, df as f64)),
+        )
+    })
 }
 
 /// The tests of `summary.coxph` that all coefficients equal their starting
@@ -581,17 +552,17 @@ impl ChiSquareTest {
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 #[non_exhaustive]
 pub struct CoxTests {
-    pub(crate) wald: Option<ChiSquareTest>,
-    pub(crate) robust_wald: Option<ChiSquareTest>,
-    pub(crate) score: Option<ChiSquareTest>,
-    pub(crate) robust_score: Option<ChiSquareTest>,
-    pub(crate) likelihood_ratio: Option<ChiSquareTest>,
+    pub(crate) wald: Option<Test>,
+    pub(crate) robust_wald: Option<Test>,
+    pub(crate) score: Option<Test>,
+    pub(crate) robust_score: Option<Test>,
+    pub(crate) likelihood_ratio: Option<Test>,
 }
 
 impl CoxTests {
     /// The Wald test with the model-based covariance matrix.
     #[must_use]
-    pub const fn wald(&self) -> Option<ChiSquareTest> {
+    pub const fn wald(&self) -> Option<Test> {
         self.wald
     }
 
@@ -600,27 +571,27 @@ impl CoxTests {
     /// This is the test `summary.coxph` reports as the Wald test when clusters
     /// are given.
     #[must_use]
-    pub const fn robust_wald(&self) -> Option<ChiSquareTest> {
+    pub const fn robust_wald(&self) -> Option<Test> {
         self.robust_wald
     }
 
     /// The score (log-rank) test, defined also when a coefficient diverges.
     #[must_use]
-    pub const fn score(&self) -> Option<ChiSquareTest> {
+    pub const fn score(&self) -> Option<Test> {
         self.score
     }
 
     /// The score test with the sum of the cross-products of the cluster score
     /// sums in place of the information, `rscore` of a `coxph` fit.
     #[must_use]
-    pub const fn robust_score(&self) -> Option<ChiSquareTest> {
+    pub const fn robust_score(&self) -> Option<Test> {
         self.robust_score
     }
 
     /// The likelihood-ratio test, twice the gain in log partial likelihood
     /// from the starting coefficients to the estimate.
     #[must_use]
-    pub const fn likelihood_ratio(&self) -> Option<ChiSquareTest> {
+    pub const fn likelihood_ratio(&self) -> Option<Test> {
         self.likelihood_ratio
     }
 }
@@ -2167,9 +2138,9 @@ fn quadratic_form(a: &[f64], p: usize, y: &[f64]) -> Option<(f64, usize)> {
 /// A test statistic with `df` degrees of freedom, or `None` when the degrees
 /// of freedom are not those of the fit, the statistic is negative or it is not
 /// finite.
-fn chi_square(statistic: f64, df: usize, expected_df: usize) -> Option<ChiSquareTest> {
+fn chi_square(statistic: f64, df: usize, expected_df: usize) -> Option<Test> {
     if df == expected_df && df > 0 {
-        ChiSquareTest::new(statistic, df)
+        chi_square_test(statistic, df)
     } else {
         None
     }
@@ -2186,7 +2157,7 @@ fn score_tests(
     score: &[f64],
     solved: &[f64],
     rank: usize,
-) -> (Option<ChiSquareTest>, Option<ChiSquareTest>) {
+) -> (Option<Test>, Option<Test>) {
     let plain = chi_square(
         score.iter().zip(solved).map(|(a, b)| a * b).sum(),
         rank,

@@ -34,7 +34,7 @@ pub(crate) use anova::{anova, anova_terms};
 pub(crate) use design::fit;
 #[allow(unused_imports)]
 pub(crate) use design::score_residuals;
-pub use design::{ChiSquareTest, Cox, CoxModelFit, CoxTests};
+pub use design::{Cox, CoxModelFit, CoxTests};
 pub use fitted::CoxModel;
 #[allow(unused_imports)]
 pub(crate) use predict::predict_expected_martingale;

@@ -84,11 +84,11 @@
 //! 2. Therneau TM, Grambsch PM. Modeling survival data: extending the Cox
 //!    model. New York: Springer; 2000. Section 6.2.
 
-use epistat_core::Covariance;
+use epistat_core::{Covariance, Test};
 use epistat_linalg::MatRef;
 use epistat_stats::sum::compensated;
 
-use super::design::{ChiSquareTest, Cox, CoxModelFit};
+use super::design::{Cox, CoxModelFit, chi_square_test};
 use super::moments;
 use super::residuals::{Prepared, prepare, schoenfeld_rows};
 use super::sweep::Sums;
@@ -133,8 +133,8 @@ impl Default for ZphOptions {
 pub struct CoxZph {
     pub(crate) transform: ZphTransform,
     pub(crate) terms: Vec<Vec<usize>>,
-    pub(crate) tests: Vec<Option<ChiSquareTest>>,
-    pub(crate) global: Option<ChiSquareTest>,
+    pub(crate) tests: Vec<Option<Test>>,
+    pub(crate) global: Option<Test>,
     pub(crate) time: Vec<f64>,
     pub(crate) x: Vec<f64>,
     pub(crate) rows: Vec<u32>,
@@ -161,13 +161,13 @@ impl CoxZph {
 
     /// The test of each term, `None` when it cannot be computed.
     #[must_use]
-    pub fn tests(&self) -> &[Option<ChiSquareTest>] {
+    pub fn tests(&self) -> &[Option<Test>] {
         &self.tests
     }
 
     /// The test of the model.
     #[must_use]
-    pub const fn global(&self) -> Option<ChiSquareTest> {
+    pub const fn global(&self) -> Option<Test> {
         self.global
     }
 

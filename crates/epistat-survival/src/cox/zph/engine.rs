@@ -182,7 +182,7 @@ pub fn zph(
         factor.solve(&mut solved);
         Some(score.iter().zip(&solved).map(|(s, z)| s * z).sum())
     };
-    let tests: Vec<Option<ChiSquareTest>> = terms
+    let tests: Vec<Option<Test>> = terms
         .iter()
         .map(|cols| {
             if opts.singledf && cols.len() > 1 {
@@ -207,14 +207,14 @@ pub fn zph(
                             coefficient[cols[r]] * block[r * cols.len() + c] * coefficient[cols[c]];
                     }
                 }
-                ChiSquareTest::new(t1 * t1 * quad, 1)
+                chi_square_test(t1 * t1 * quad, 1)
             } else {
-                ChiSquareTest::new(quadratic(cols)?, cols.len())
+                chi_square_test(quadratic(cols)?, cols.len())
             }
         })
         .collect();
     let all: Vec<usize> = (0..p).collect();
-    let global = quadratic(&all).and_then(|s| ChiSquareTest::new(s, p));
+    let global = quadratic(&all).and_then(|s| chi_square_test(s, p));
 
     // Scaled residuals.
     let rows = schoenfeld_rows(&prep)?;
