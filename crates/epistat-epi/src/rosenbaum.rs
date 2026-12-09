@@ -439,25 +439,28 @@ pub fn sensitivity_value<E: From<Error>>(
 /// `delta` is equivalent to `gamma = (lambda delta + 1) / (lambda + delta)`.
 /// Solving for `delta` gives `(gamma lambda - 1) / (lambda - gamma)`. The
 /// relation is symmetric, so the same function gives `lambda` from `delta`.
-/// `None` when `lambda <= gamma`, for which no `delta` exists; an infinite
-/// `lambda` gives `gamma`.
+/// An infinite `lambda` gives `gamma`.
 ///
 /// # Errors
 ///
-/// [`Error::Input`] for a `gamma` below 1 and [`Error::Invalid`] for a
-/// `lambda` that is not a number.
-pub fn amplify(gamma: f64, lambda: f64) -> Result<Option<f64>, Error> {
+/// [`Error::Input`] for a `gamma` below 1, [`Error::Invalid`] for a
+/// `lambda` that is not a number, and [`Error::Undefined`] when `lambda <=
+/// gamma`, for which no `delta` exists.
+pub fn amplify(gamma: f64, lambda: f64) -> Result<f64, Error> {
     check_gamma(gamma)?;
     if lambda.is_nan() {
         return Err(SensitivityError::Parameter("lambda").into());
     }
     if lambda <= gamma {
-        return Ok(None);
+        return Err(crate::error::undefined(
+            "the amplification",
+            "lambda is not above gamma",
+        ));
     }
     if lambda.is_infinite() {
-        return Ok(Some(gamma));
+        return Ok(gamma);
     }
-    Ok(Some((gamma * lambda - 1.0) / (lambda - gamma)))
+    Ok((gamma * lambda - 1.0) / (lambda - gamma))
 }
 
 /// The signed rank statistic of the sorted differences shifted by `tau`, with

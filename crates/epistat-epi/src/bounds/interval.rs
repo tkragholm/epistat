@@ -166,15 +166,18 @@ fn critical(confidence: f64, two_sided: f64, d: f64) -> f64 {
 
 impl Ends {
     /// The Imbens-Manski interval at `level` from these ends and their
-    /// standard errors, [`imbens_manski`]; `None` when a standard error is
-    /// `None`.
+    /// standard errors, [`imbens_manski`].
     ///
     /// # Errors
     ///
-    /// [`Error::Input`] when the level's confidence is not above 0.5.
-    pub fn imbens_manski(&self, level: Level) -> Result<Option<Interval>, Error> {
+    /// [`Error::Input`] when the level's confidence is not above 0.5, and
+    /// [`Error::Undefined`] when an end has no standard error.
+    pub fn imbens_manski(&self, level: Level) -> Result<Interval, Error> {
         let (Some(se_lower), Some(se_upper)) = (self.lower.se, self.upper.se) else {
-            return Ok(None);
+            return Err(crate::error::undefined(
+                "the Imbens-Manski interval",
+                "an end has no standard error",
+            ));
         };
         imbens_manski(
             self.lower.value,
@@ -183,6 +186,5 @@ impl Ends {
             se_upper,
             level,
         )
-        .map(Some)
     }
 }
