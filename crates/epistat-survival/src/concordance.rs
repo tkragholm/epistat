@@ -13,54 +13,48 @@
 //! predicts a longer survival, as for a linear model or a parametric
 //! survival model. A Cox linear predictor is the other way round, so pass
 //! [`ScoreDirection::ShorterSurvival`] for it. Reversing swaps the concordant and discordant counts, turns the
-//! concordance `c` into `1 - c` and leaves both variances unchanged.
+//! concordance $c$ into $1 - c$ and leaves both variances unchanged.
 //!
 //! # Pairs
 //!
-//! Row `i` is a death at time `t_i` when its status is 1. A pair is
-//! comparable when one row is a death at `t` and the other is at risk at `t`:
-//! `start < t <= stop`, with `start` absent meaning at risk from the
-//! beginning. A censoring at `t` is at risk at `t`, so a death comes before a
+//! Row $i$ is a death at time $t_i$ when its status is 1. A pair is
+//! comparable when one row is a death at $t$ and the other is at risk at $t$:
+//! $\text{start} < t \le \text{stop}$, with `start` absent meaning at risk from the
+//! beginning. A censoring at $t$ is at risk at $t$, so a death comes before a
 //! censoring at the same time. Two deaths at the same time are not
 //! comparable. Pairs are formed within strata only. For a comparable pair with
-//! scores `x_i` of the death and `x_j` of the other row, and `v(t)` the time
-//! weight below,
+//! scores $x_i$ of the death and $x_j$ of the other row, and $v(t)$ the time
+//! weight below, the pair is concordant when $x_j > x_i$, so that the death had
+//! the smaller score, discordant when $x_j < x_i$ and tied on x when
+//! $x_j = x_i$. Each pair counts $w_i w_j v(t)$. Two deaths at one time with
+//! different scores count $w_i w_j v(t)$ as tied on y and with equal scores as
+//! tied on both. The concordance is
 //!
-//! ```text
-//! concordant   x_j > x_i      the death had the smaller score
-//! discordant   x_j < x_i
-//! tied on x    x_j = x_i
-//! ```
+//! $$
+//! c = \frac{1}{2} \Bigl( 1 + \frac{C - D}{C + D + T} \Bigr)
+//! $$
 //!
-//! and each pair counts `w_i w_j v(t)`. Two deaths at one time with different
-//! scores count `w_i w_j v(t)` as tied on y and with equal scores as tied on
-//! both. The concordance is
-//!
-//! ```text
-//! c = (1 + (C - D) / (C + D + T)) / 2
-//! ```
-//!
-//! for the concordant, discordant and tied-on-x totals `C`, `D` and `T`, so a
+//! for the concordant, discordant and tied-on-x totals $C$, $D$ and $T$, so a
 //! pair tied on x counts one half. It is `None` when no pair is comparable.
 //!
 //! # Time weights
 //!
-//! [`TimeWeight`] sets `v(t)` for the event times of a stratum. `n(t)` is the
-//! weighted number at risk, `S(t-)` the weighted Kaplan-Meier estimate of
-//! survival and `G(t-)` the one of censoring, each just before `t`, and `W`
+//! [`TimeWeight`] sets $v(t)$ for the event times of a stratum. $n(t)$ is the
+//! weighted number at risk, $S(t-)$ the weighted Kaplan-Meier estimate of
+//! survival and $G(t-)$ the one of censoring, each just before $t$, and $W$
 //! the weight of the stratum. Censorings follow deaths at a tied time, so
-//! `G(t-)` counts only censorings strictly before `t`, and the risk set of
-//! a censoring at `t` is the rows with a later time and those censored at `t`.
+//! $G(t-)$ counts only censorings strictly before $t$, and the risk set of
+//! a censoring at $t$ is the rows with a later time and those censored at $t$.
 //!
-//! ```text
-//! N        1                          Harrell
-//! S        W S(t-) / n(t)             Peto-Wilcoxon
-//! S/G      W S(t-) / (G(t-) n(t))     Schemper
-//! N/G2     1 / G(t-)^2                Uno
-//! I        1 / n(t)                   log-rank
-//! ```
+//! | Variant | $v(t)$ | Name |
+//! | --- | --- | --- |
+//! | `N` | $1$ | Harrell |
+//! | `S` | $W S(t-) / n(t)$ | Peto-Wilcoxon |
+//! | `S/G` | $W S(t-) / (G(t-) n(t))$ | Schemper |
+//! | `N/G2` | $1 / G(t-)^2$ | Uno |
+//! | `I` | $1 / n(t)$ | log-rank |
 //!
-//! With `n(t) = W S(t-) G(t-)`, which holds exactly for right-censored data,
+//! With $n(t) = W S(t-) G(t-)$, which holds exactly for right-censored data,
 //! `S/G` and `N/G2` are the same weight. They need a censoring distribution,
 //! which is not defined with delayed entry, so they are refused for data with
 //! a start column. A stratum with fewer than two deaths uses `N`, since a time
@@ -84,32 +78,32 @@
 //! # Variance
 //!
 //! The infinitesimal jackknife variance treats the time weights as fixed. Let
-//! `a_k`, `b_k` and `e_k` be the sums, over the comparable pairs of row `k`
-//! that are concordant, discordant and tied on x, of `w v` of the other row,
-//! which are the derivatives of `C`, `D` and `T` with respect to `w_k`. With
-//! `s = (C - D) / (C + D + T)` and `P = C + D + T`, the influence of row `k`
-//! on `c` is
+//! $a_k$, $b_k$ and $e_k$ be the sums, over the comparable pairs of row $k$
+//! that are concordant, discordant and tied on x, of $w v$ of the other row,
+//! which are the derivatives of $C$, $D$ and $T$ with respect to $w_k$. With
+//! $s = (C - D) / (C + D + T)$ and $P = C + D + T$, the influence of row $k$
+//! on $c$ is
 //!
-//! ```text
-//! dfbeta_k = w_k ( (1 - s) a_k - (1 + s) b_k - s e_k ) / (2 P)
-//! ```
+//! $$
+//! \text{dfbeta}_k = \frac{w_k \bigl( (1 - s) a_k - (1 + s) b_k - s e_k \bigr)}{2 P}
+//! $$
 //!
-//! and the variance is the sum of `dfbeta_k^2`, over clusters first when
+//! and the variance is the sum of $\text{dfbeta}_k^2$, over clusters first when
 //! the data has them. It is taken by [`Influence::variance`] on the influence
-//! function `n dfbeta_k` of the `n` rows, without a small-sample factor, which
+//! function $n \, \text{dfbeta}_k$ of the $n$ rows, without a small-sample factor, which
 //! centres the cluster sums: their mean is zero up to rounding, and with one
-//! cluster the variance is `None`. The two sums per row of the second tree give `a_k`,
-//! `b_k` and `e_k` in the same sweep: row `k` as the death takes them from the
+//! cluster the variance is `None`. The two sums per row of the second tree give $a_k$,
+//! $b_k$ and $e_k$ in the same sweep: row $k$ as the death takes them from the
 //! first tree, and as the other row of a pair it takes them from the second
 //! tree, over the deaths between its start and its stop. They cost 24 bytes per
 //! used row. The other variance, [`Concordance::cox_variance`], is the
 //! variance of the score statistic of a Cox model with the rank as a
 //! time-dependent covariate: the sum over event times of the time-weighted
-//! variance of the mid-ranks in the risk set, divided by `4 P^2`. It
+//! variance of the mid-ranks in the risk set, divided by $4 P^2$. It
 //! ignores that the weights of rows are estimated and is the older of the two.
 //! The risk-set variance is kept as a running sum that is updated when a row
-//! enters or leaves the tree: a row of weight `w` entering a set of weight `T`
-//! of which `e` has its score adds `w (T - e) (T + e + w)`.
+//! enters or leaves the tree: a row of weight $w$ entering a set of weight $T$
+//! of which $e$ has its score adds $w (T - e) (T + e + w)$.
 //!
 //! # Arithmetic and tolerance
 //!
@@ -118,9 +112,9 @@
 //! rows that tie on every sort key are ordered by row number. The result is
 //! the same on any number of threads. A weight sum held in a tree is a sum of
 //! `n` entering and leaving terms, so a count differs from the exact value by a
-//! few `n` machine epsilons of the largest pair weight sum `W^2` at most. With
-//! integer weights every sum is exact below `2^53`, and so are the counts when
-//! `v = 1`. The risk-set variance subtracts when a row leaves, so with delayed
+//! few `n` machine epsilons of the largest pair weight sum $W^2$ at most. With
+//! integer weights every sum is exact below $2^{53}$, and so are the counts when
+//! $v = 1$. The risk-set variance subtracts when a row leaves, so with delayed
 //! entry its error is relative to the largest value the running sum took.
 //!
 //! # Differences from `survival`
@@ -372,13 +366,13 @@ impl fmt::Display for ConcordanceFit {
 pub enum TimeWeight {
     /// Every event time counts the same: Harrell's C.
     N,
-    /// `W S(t-) / n(t)`: the Peto-Wilcoxon weight.
+    /// $W S(t-) / n(t)$: the Peto-Wilcoxon weight.
     S,
-    /// `W S(t-) / (G(t-) n(t))`: Schemper's weight. Right-censored data only.
+    /// $W S(t-) / (G(t-) n(t))$: Schemper's weight. Right-censored data only.
     SOverG,
-    /// `1 / G(t-)^2`: Uno's weight. Right-censored data only.
+    /// $1 / G(t-)^2$: Uno's weight. Right-censored data only.
     NOverG2,
-    /// `1 / n(t)`: the log-rank weight.
+    /// $1 / n(t)$: the log-rank weight.
     I,
 }
 
