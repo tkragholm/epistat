@@ -4,43 +4,49 @@
 //!
 //! # Model
 //!
-//! Row `i` of group `g` has a count `y_i`, prior weight `w_i`, offset `o_i` and
-//! mean `μ_i = exp(α_g + x_i'β + o_i)`. Conditioning on the group totals
-//! `Y_g = Σ_{i in g} w_i y_i` removes `α_g`: the counts of a group are then
-//! multinomial with probabilities
+//! Row $i$ of group $g$ has a count $y_i$, prior weight $w_i$, offset $o_i$
+//! and mean $\mu_i = \exp(\alpha_g + x_i^\top \beta + o_i)$. Conditioning on
+//! the group totals $Y_g = \sum_{i \in g} w_i y_i$ removes $\alpha_g$: the
+//! counts of a group are then multinomial with probabilities
 //!
-//! ```text
-//! π_i = w_i e^{η_i} / Σ_{j in g} w_j e^{η_j},      η_i = x_i'β + o_i
-//! ```
+//! $$
+//! \pi_i = \frac{w_i e^{\eta_i}}{\sum_{j \in g} w_j e^{\eta_j}}, \qquad
+//! \eta_i = x_i^\top \beta + o_i,
+//! $$
 //!
 //! and the conditional log likelihood, up to a constant, is
 //!
-//! ```text
-//! l(β) = Σ_g [ Σ_{i in g} w_i y_i η_i - Y_g ln Σ_{i in g} w_j e^{η_j} ]
-//! ```
+//! $$
+//! \ell(\beta) = \sum_g \Big(\sum_{i \in g} w_i y_i \eta_i - Y_g \log \sum_{j \in g} w_j e^{\eta_j}\Big).
+//! $$
 //!
 //! It is also the profile likelihood of the Poisson model with a free
-//! intercept per group, whose intercepts solve `e^{α_g} = Y_g / Σ w e^η`, so
-//! `β` and its covariance are those of the unconditional fit with group
-//! dummies, without the dummies. The estimate is consistent under the mean
-//! model alone, whatever the distribution of the counts within a group.
+//! intercept per group, whose intercepts solve
+//! $e^{\alpha_g} = Y_g / \sum_{i \in g} w_i e^{\eta_i}$, so $\hat\beta$ and its
+//! covariance are those of the unconditional fit with group dummies, without
+//! the dummies. The estimand is $\beta$, the log rate ratios within a group.
+//! The estimate is consistent under the mean model alone, whatever the
+//! distribution of the counts within a group.
 //!
 //! # Algorithm
 //!
-//! Newton's method on `l`, from `β = 0`, with
+//! Newton's method on $\ell$, from $\beta = 0$, with gradient and information
 //!
-//! ```text
-//! gradient     Σ_g Σ_{i in g} (w_i y_i - Y_g π_i) x_i
-//! information  Σ_g Y_g Σ_{i in g} π_i (x_i - x̄_g)(x_i - x̄_g)',   x̄_g = Σ_{i in g} π_i x_i
-//! ```
+//! $$
+//! \begin{aligned}
+//! U(\beta) &= \sum_g \sum_{i \in g} (w_i y_i - Y_g \pi_i) x_i, \cr
+//! I(\beta) &= \sum_g Y_g \sum_{i \in g} \pi_i (x_i - \bar x_g)(x_i - \bar x_g)^\top,
+//! \qquad \bar x_g = \sum_{i \in g} \pi_i x_i,
+//! \end{aligned}
+//! $$
 //!
-//! halved where a step lowers `l`, until the Newton decrement is below the
-//! tolerance. Groups with `Y_g = 0`, or a single row of positive weight, add
+//! halved where a step lowers $\ell$, until the Newton decrement is below the
+//! tolerance. Groups with $Y_g = 0$, or a single row of positive weight, add
 //! nothing to either and are not used, as `fixest` removes them. A column
 //! with no variation within the groups that are used is aliased: it is left
 //! out, with a coefficient of `None`, when its pivot in the information at
-//! `β = 0` is below `1e-10` of its uncentred second moment, that is when its
-//! within-group spread is below about `1e-5` of its size.
+//! $\beta = 0$ is below $10^{-10}$ of its uncentred second moment, that is
+//! when its within-group spread is below about $10^{-5}$ of its size.
 //!
 //! The sums over groups are taken over blocks of consecutive groups in
 //! parallel, a block closed once it holds 4096 rows or more, each block's
@@ -50,17 +56,19 @@
 //!
 //! # Covariances
 //!
-//! The model-based covariance is the inverse information, as `gnm`'s. The
-//! cluster-robust covariance takes the groups as clusters, with group scores
-//! `s_g = Σ_{i in g} (w_i y_i - Y_g π_i) x_i`, and is
+//! The model-based covariance is the inverse information,
+//! $I(\hat\beta)^{-1}$, as `gnm`'s. The cluster-robust covariance takes the
+//! groups as clusters, with group scores
+//! $s_g = \sum_{i \in g} (w_i y_i - Y_g \pi_i) x_i$, and is
 //!
-//! ```text
-//! V = c A^-1 (Σ_g s_g s_g') A^-1,      c = G/(G - 1) (N - 1)/(N - K - 1)
-//! ```
+//! $$
+//! V = c \thinspace A^{-1} \Big(\sum_g s_g s_g^\top\Big) A^{-1}, \qquad
+//! c = \frac{G}{G - 1} \cdot \frac{N - 1}{N - K - 1},
+//! $$
 //!
-//! with `N` and `G` the rows and groups used and `K` the coefficients not
-//! aliased, the nested rule of `fixest` for a fixed effect nested in the
-//! cluster.
+//! with $A = I(\hat\beta)$, $N$ and $G$ the rows and groups used and $K$ the
+//! coefficients not aliased, the nested rule of `fixest` for a fixed effect
+//! nested in the cluster.
 //!
 //! # References
 //!
@@ -186,7 +194,7 @@ pub struct ConditionalPoissonFit {
     /// The inverse information.
     pub(crate) covariance: Covariance,
     /// The covariance clustered by group, with `fixest`'s nested correction;
-    /// every entry undefined with fewer than two groups or `N <= K + 1`.
+    /// every entry undefined with fewer than two groups or $N \le K + 1$.
     pub(crate) robust_covariance: Covariance,
     /// The conditional log likelihood at the estimate, without the constant
     /// of the multinomial coefficients.
@@ -223,7 +231,7 @@ impl ConditionalPoissonFit {
     }
 
     /// The covariance clustered by group, with `fixest`'s nested correction;
-    /// every entry undefined with fewer than two groups or `N <= K + 1`.
+    /// every entry undefined with fewer than two groups or $N \le K + 1$.
     #[must_use]
     pub const fn robust_covariance(&self) -> &Covariance {
         &self.robust_covariance
@@ -292,8 +300,8 @@ struct Sums {
     scores: Vec<Vec<f64>>,
 }
 
-/// The totals of one group's softmax: `Σ w e^{η - top}`, with `top` the
-/// largest `η`, and `Y_g`.
+/// The totals of one group's softmax: $\sum_i w_i e^{\eta_i - t}$, with $t$ =
+/// `top` the largest $\eta_i$, and $Y_g$.
 struct Softmax {
     total_mu: f64,
     total_y: f64,
@@ -301,8 +309,10 @@ struct Softmax {
 
 impl Problem<'_> {
     /// Fills `eta` and `pi`, unnormalised, for the rows of a group, adds the
-    /// group's terms `w y η` and `-Y_g (top + ln Σ w e^{η - top})` to
-    /// `value` and their absolute values to `size`, and returns the softmax.
+    /// group's terms $w_i y_i \eta_i$ and
+    /// $-Y_g (t + \log \sum_i w_i e^{\eta_i - t})$, with $t$ the largest
+    /// $\eta_i$, to `value` and their absolute values to `size`, and returns
+    /// the softmax.
     fn softmax(
         &self,
         beta: &[f64],
@@ -665,7 +675,7 @@ impl ConditionalPoisson {
 }
 
 /// The columns with variation within the used groups, by a Cholesky of the
-/// information at `β = 0` that leaves out a column whose pivot is below
+/// information at $\beta = 0$ that leaves out a column whose pivot is below
 /// [`ALIASED`] of its uncentred second moment.
 fn kept_columns(problem: &Problem<'_>) -> Result<Vec<usize>, Error> {
     let p = problem.x.ncols();
