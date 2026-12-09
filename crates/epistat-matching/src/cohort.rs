@@ -279,7 +279,7 @@ enum Covariate {
 ///
 /// A unit with a nine-character id, a birth date, five strata of twenty values
 /// and five numeric covariates takes about 120 bytes of resident memory, so
-/// 10^7 such units take about 1.2 GB. The `cohort_memory` example measures it.
+/// $10^7$ such units take about 1.2 GB. The `cohort_memory` example measures it.
 ///
 /// A [`CohortRow`] is a reference to the cohort and a row number, 16 bytes,
 /// and is `Copy`. It implements [`MatchingRecord`] and [`CovariateRecord`], so

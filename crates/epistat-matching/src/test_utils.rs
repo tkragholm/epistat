@@ -47,7 +47,7 @@ pub const fn code(label: &str) -> u32 {
 /// the prefixes in their byte order.
 ///
 /// # Panics
-/// Panics for an `n` of 2^24 or more.
+/// Panics for an `n` of $2^{24}$ or more.
 #[must_use]
 pub fn numbered(prefix: u8, n: impl TryInto<u32>) -> u32 {
     let n = n.try_into().ok().filter(|&n| n < 1 << 24);

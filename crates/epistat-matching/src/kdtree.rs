@@ -1,7 +1,7 @@
 //! Exact nearest-neighbour search on a k-d tree, with deletion.
 //!
 //! Nearest neighbour matching on a vector distance asks, for each case, for
-//! the `k` nearest controls that are still available and that the
+//! the $k$ nearest controls that are still available and that the
 //! constraints admit. A scan answers that by computing the distance to every
 //! control. This index answers it with the same result while computing the
 //! distance to far fewer.
@@ -16,17 +16,17 @@
 //! of its points: the smallest and largest value of each coordinate among
 //! them, and the number of its points that are still live.
 //!
-//! A search is depth-first branch and bound. It keeps the best `k` points
+//! A search is depth-first branch and bound. It keeps the best $k$ points
 //! found so far, ordered by value and then by key. At a node it computes a
 //! lower bound of the value of any point in the node's box, and it skips the
 //! node when no point in it is live, when the bound is above the search
-//! radius, or when it already holds `k` points and the bound is above the
+//! radius, or when it already holds $k$ points and the bound is above the
 //! value of the last. It visits the child with the smaller bound first, as
 //! Arya and Mount \[2\] do for exact search, and tests the other child again
 //! after the first returns. In a leaf each live point's value is computed and
 //! the point is offered to the caller's admission test only when it would
-//! enter the best `k`. A refused point is passed over and the search goes on,
-//! so the result is the `k` best of the admitted points, whatever the
+//! enter the best $k$. A refused point is passed over and the search goes on,
+//! so the result is the $k$ best of the admitted points, whatever the
 //! admission test refuses.
 //!
 //! Deletion marks a point dead and lowers the live count of every node above
@@ -40,24 +40,24 @@
 //! scan would keep, because the bound of a box is never above the computed
 //! value of a point in it. That holds for the computed numbers, not only for
 //! exact arithmetic: the gap between the query and a box on one coordinate is
-//! `low - q` or `q - high` rounded, and a point in the box differs from the
+//! $l - q$ or $q - h$ rounded, with $l$ and $h$ the box's ends, and a point in the box differs from the
 //! query by at least as much in floating point too, because rounding is
 //! monotone. Squares, products with a weight that is not negative and sums
 //! taken in the same order keep that order, and so does the square root. A
 //! node is skipped only when its bound is strictly above the value it is
-//! compared with, so every point at a value equal to the last of the best `k`
+//! compared with, so every point at a value equal to the last of the best $k$
 //! is still examined and the tie rule decides.
 //!
 //! # Cost
 //!
-//! Building costs `O(d n log n)` work for `n` points in `d` coordinates: each
-//! of the `log n` levels computes the boxes and the median selection of all
-//! `n` points. The points are moved in place, a row of coordinates with its
+//! Building costs $O(d n \log n)$ work for $n$ points in $d$ coordinates: each
+//! of the $\log n$ levels computes the boxes and the median selection of all
+//! $n$ points. The points are moved in place, a row of coordinates with its
 //! key at a time, so that the points of a node are contiguous, and the
 //! selection is a quickselect, linear in expectation, on the order of the coordinate and then the
 //! key, which is total because keys are distinct. The two children of a node
-//! with more than 2^15 points are built on separate rayon tasks over disjoint
-//! halves of the rows, so the span is `O(d n)` plus the sequential top
+//! with more than $2^{15}$ points are built on separate rayon tasks over disjoint
+//! halves of the rows, so the span is $O(d n)$ plus the sequential top
 //! levels. The tree does not depend on the thread count: the points of each
 //! node are fixed by the order, and the rows of a leaf are sorted by key.
 //! Once built, the points of each leaf are stored by coordinate, the first
@@ -72,12 +72,12 @@
 //! and counts are kept apart from the shape so that a copy of the tree for a search that removes points
 //! copies only them.
 //!
-//! Deletion costs `O(log n)`. A search costs `O(d)` per node visited. For
+//! Deletion costs $O(\log n)$. A search costs $O(d)$ per node visited. For
 //! points in general position in few dimensions, Friedman, Bentley and
-//! Finkel give an expected `O(log n)` nodes per search for a fixed `k`; the
+//! Finkel give an expected $O(\log n)$ nodes per search for a fixed $k$; the
 //! worst case, and the case where the admission test refuses most near
-//! points, visits every node, `O(d n)`, as a scan does. The advantage shrinks
-//! as `d` grows, which is why the callers fall back to the scan in high
+//! points, visits every node, $O(d n)$, as a scan does. The advantage shrinks
+//! as $d$ grows, which is why the callers fall back to the scan in high
 //! dimension and for small sets of points, by the measured rule of
 //! [`worth_a_tree`].
 //!
@@ -238,7 +238,7 @@ impl Form for Euclidean {
     }
 }
 
-/// A weighted sum of squared differences, `sum_k w_k (q_k - p_k)^2` summed
+/// A weighted sum of squared differences, $\sum_k w_k (q_k - p_k)^2$ summed
 /// from the first coordinate, with weights that are finite and not negative.
 /// It has a value for every point; the caller makes sure the sums are
 /// finite.
@@ -617,7 +617,7 @@ fn child_boxes(part: &Part, d: usize) -> Vec<f64> {
 impl KdTree {
     /// A tree over the points `coords`, `dimension` values each and every
     /// value finite, with the keys `keys`, distinct and below `key_space`.
-    /// The points and the key space must number fewer than 2^32.
+    /// The points and the key space must number fewer than $2^{32}$.
     pub(crate) fn new(dimension: usize, coords: &[f64], keys: &[usize], key_space: usize) -> Self {
         let n = keys.len();
         debug_assert_eq!(coords.len(), n * dimension);

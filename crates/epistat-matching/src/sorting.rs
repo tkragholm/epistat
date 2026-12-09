@@ -28,11 +28,11 @@ const DIGIT_BITS: u32 = 11;
 
 /// Fewer (day, index) pairs than this are sorted by comparison. Measured on
 /// an M3 Pro, the radix sort is as fast at about 1,500 and 1.7 times as fast
-/// at 10^6.
+/// at $10^6$.
 const DAYS_FROM: usize = 1 << 11;
 
 /// Fewer (key, index) pairs than this are sorted by comparison. The radix
-/// sort is as fast at about 4,000 and 1.8 times as fast at 10^5.
+/// sort is as fast at about 4,000 and 1.8 times as fast at $10^5$.
 const KEYED_FROM: usize = 1 << 12;
 
 const RADIX: usize = 1 << DIGIT_BITS;
@@ -77,7 +77,8 @@ fn counting_pass<T: Copy>(from: &[T], to: &mut [T], shift: u32, key: impl Fn(T) 
     true
 }
 
-/// `items` sorted ascending on `key`, whose values are below `2^bits`.
+/// `items` sorted ascending on `key`, whose values are below $2^b$ with $b$ =
+/// `bits`.
 fn radix<T: Copy + Default>(items: &mut [T], bits: u32, key: impl Fn(T) -> u64 + Copy) {
     let mut scratch = vec![T::default(); items.len()];
     // Whether the data are in `scratch` rather than in `items`.
