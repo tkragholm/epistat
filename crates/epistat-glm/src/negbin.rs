@@ -1,59 +1,77 @@
-//! Negative binomial regression of type 2 with the shape `θ` estimated by
+//! Negative binomial regression of type 2 with the shape $\theta$ estimated by
 //! maximum likelihood, as `MASS::glm.nb` does.
 //!
 //! # Model
 //!
-//! A count `y` has mean `μ` and variance `μ + μ²/θ`, a Poisson with a
-//! gamma-distributed multiplicative heterogeneity, and `g(μ) = x'β + o` for a
-//! link `g` (log or identity) and an offset `o`. With prior weight `w`, treated
-//! as a frequency, the log likelihood is
+//! A count $y$ has mean $\mu$ and variance $\mu + \mu^2/\theta$, a Poisson
+//! with a gamma-distributed multiplicative heterogeneity, and
+//! $g(\mu) = x^\top \beta + o$ for a link $g$ (log or identity) and an offset
+//! $o$. The estimands are $\beta$, log rate ratios under the log link, and
+//! $\theta$. With prior weight $w$, treated as a frequency, the log likelihood
+//! is
 //!
-//! ```text
-//! l = Σ w [ lnΓ(θ+y) - lnΓ(θ) - lnΓ(y+1) + θ ln θ + y ln μ - (θ+y) ln(θ+μ) ]
-//! ```
+//! $$
+//! \ell = \sum_i w_i \big(\log\Gamma(\theta + y_i) - \log\Gamma(\theta) - \log\Gamma(y_i + 1) +
+//! \theta \log \theta + y_i \log \mu_i - (\theta + y_i) \log(\theta + \mu_i)\big)
+//! $$
 //!
-//! and its derivative with respect to `θ` is, per row,
+//! and its derivative with respect to $\theta$ and the information in
+//! $\theta$, $i = -\mathrm{d}s / \mathrm{d}\theta$, are, per row,
 //!
-//! ```text
-//! s = w [ ψ(θ+y) - ψ(θ) + ln θ + 1 - ln(θ+μ) - (y+θ)/(μ+θ) ]
-//! i = w [ ψ'(θ) - ψ'(θ+y) - 1/θ + 2/(μ+θ) - (y+θ)/(μ+θ)² ]      (i = -ds/dθ)
-//! ```
+//! $$
+//! \begin{aligned}
+//! s &= w \Big(\psi(\theta + y) - \psi(\theta) + \log \theta + 1 - \log(\theta + \mu) - \frac{y + \theta}{\mu + \theta}\Big), \cr
+//! i &= w \Big(\psi^{\prime}(\theta) - \psi^{\prime}(\theta + y) - \frac{1}{\theta} + \frac{2}{\mu + \theta} - \frac{y + \theta}{(\mu + \theta)^2}\Big).
+//! \end{aligned}
+//! $$
 //!
-//! For a given `θ` the family is an exponential family with variance
-//! `μ + μ²/θ`, so [`Glm`] fits `β` by the iteratively reweighted least
-//! squares of R's `glm.fit`. For the log link the expected information is
-//! block diagonal in `(β, θ)`, so the covariance of `β` given `θ` is the one
-//! to report, and the uncertainty in `θ` costs nothing asymptotically \[1, 2\].
+//! For a given $\theta$ the family is an exponential family with variance
+//! $\mu + \mu^2/\theta$, so [`Glm`] fits $\beta$ by the iteratively reweighted
+//! least squares of R's `glm.fit`. For the log link the expected information
+//! is block diagonal in $(\beta, \theta)$, so the covariance of $\hat\beta$
+//! given $\theta$ is the one to report, and the uncertainty in $\theta$ costs
+//! nothing asymptotically \[1, 2\]. That covariance is
+//! $(X^\top W X)^{-1}$ of the last fit of $\beta$, with the dispersion fixed at
+//! 1, as `summary.negbin` reports it, or the sandwich when one is asked for.
+//! The standard error of $\hat\theta$ is $i^{-1/2}$, with $i$ the
+//! information in $\theta$ summed over the rows, as `theta.ml` returns it.
 //!
 //! # Algorithm
 //!
-//! Both rules start from the Poisson fit and alternate: fit `β` at `θ`, then
-//! update `θ` at the new means, until the change is below the tolerance.
+//! Both rules start from the Poisson fit and alternate: fit $\beta$ at
+//! $\theta$, then update $\theta$ at the new means, until the change is below
+//! the tolerance.
 //!
-//! [`ThetaRule::RParity`] is `glm.nb`. `θ` is updated by `theta.ml`: Newton's
-//! method on the score from `θ0 = n / Σ w (y/μ - 1)²`, with `n = Σ w`, at
-//! most `limit - 1` steps and until a step is below `eps = ε^(1/4)`, about
-//! 1.2e-4. Each alternation fits `β` at the old `θ` from the old means, updates
-//! `θ` at the old means, and takes the new means from the fit. The outer loop
-//! stops when
+//! [`ThetaRule::RParity`] is `glm.nb`. $\theta$ is updated by `theta.ml`:
+//! Newton's method on the score from
+//! $\theta_0 = n / \sum_i w_i (y_i/\mu_i - 1)^2$, with $n = \sum_i w_i$, at
+//! most `limit - 1` steps and until a step is below
+//! $\epsilon^{1/4} \approx 1.2 \times 10^{-4}$, with $\epsilon$ the machine
+//! epsilon. Each alternation fits $\beta$ at the old $\theta$ from the old
+//! means, updates $\theta$ at the old means, and takes the new means from the
+//! fit. The outer loop stops when
 //!
-//! ```text
-//! |l_old - l| / d1 + |θ_old - θ| <= tolerance,       d1 = sqrt(2 max(1, df))
-//! ```
+//! $$
+//! \frac{\lvert \ell_{\text{old}} - \ell \rvert}{d_1} + \lvert \theta_{\text{old}} - \theta \rvert \le \text{tolerance},
+//! \qquad d_1 = \sqrt{2 \max(1, \text{df})},
+//! $$
 //!
-//! with `df` the residual degrees of freedom of the first fit, after at most
-//! `max_iterations` alternations. The `θ` that results is exact only to the
-//! tolerance of `theta.ml`, about 1e-5 relative, because the likelihood is
-//! flat in `θ`. The reported fit is the last one, conditional on the `θ` before
-//! the final update, as `summary.negbin` reports it.
+//! with df the residual degrees of freedom of the first fit, after at most
+//! `max_iterations` alternations. The $\theta$ that results is exact only to
+//! the tolerance of `theta.ml`, about $10^{-5}$ relative, because the
+//! likelihood is flat in $\theta$. The reported fit is the last one,
+//! conditional on the $\theta$ before the final update, as `summary.negbin`
+//! reports it.
 //!
-//! [`ThetaRule::Tight`] solves the score for `θ` at fixed means to a relative
-//! step of 1e-12, by Newton's method kept inside a bracket (a bisection on the
-//! log scale where the step leaves it), and stops the alternation when `θ` and
-//! the log likelihood have changed by at most `max(tolerance, 1e-10)` relative.
-//! This is the maximum likelihood estimate. The floor of 1e-10 is the accuracy
-//! to which `θ` can be located from a score that is a sum of terms rounded to
-//! 1e-16, so a smaller tolerance cannot be met.
+//! [`ThetaRule::Tight`] solves the score for $\theta$ at fixed means to a
+//! relative step of $10^{-12}$, by Newton's method kept inside a bracket (a
+//! bisection on the log scale where the step leaves it), and stops the
+//! alternation when $\lvert \Delta\theta \rvert / \theta$ and
+//! $\lvert \Delta\ell \rvert / (\lvert \ell \rvert + 0.1)$ are both at most
+//! $\max(\text{tolerance}, 10^{-10})$. This is the maximum likelihood
+//! estimate. The floor of $10^{-10}$ is the accuracy to which $\theta$ can be
+//! located from a score that is a sum of terms rounded to $10^{-16}$, so a
+//! smaller tolerance cannot be met.
 //!
 //! # The identity link
 //!
@@ -65,25 +83,30 @@
 //! has been found") and here ([`Error::NoValidStart`]), and starting
 //! coefficients in the [`GlmData`], as `glm.nb`'s `start`, avoid it.
 //!
-//! # Large `θ` and the Poisson limit
+//! # Large $\theta$ and the Poisson limit
 //!
-//! The terms `ψ(θ+y) - ψ(θ)` and `lnΓ(θ+y) - lnΓ(θ)` are differences of nearly
-//! equal numbers for large `θ`. For integer `y` up to 50 they are computed as
-//! `Σ_{j<y} 1/(θ+j)` and `Σ_{j<y} ln(θ+j)`, and the terms `ln θ - ln(θ+μ)` as
-//! `-ln1p(μ/θ)`, which keeps the relative error of the score at about
-//! `θ ε`. The score, the information and the log likelihood are sums over
-//! fixed blocks of 4,096 rows, formed in parallel and added in block order,
-//! with `ln1p` and `ln` from `epistat_simd::math` over each block. When the likelihood increases in `θ` up to `1e7`, the data are not
+//! The terms $\psi(\theta + y) - \psi(\theta)$ and
+//! $\log\Gamma(\theta + y) - \log\Gamma(\theta)$ are differences of nearly
+//! equal numbers for large $\theta$. For integer $y$ up to 50 they are
+//! computed as $\sum_{j \lt y} 1/(\theta + j)$ and
+//! $\sum_{j \lt y} \log(\theta + j)$, and the terms
+//! $\log \theta - \log(\theta + \mu)$ as $-\operatorname{log1p}(\mu/\theta)$,
+//! which keeps the relative error of the score at about $\theta \epsilon$.
+//! The score, the information and the log likelihood are sums over fixed
+//! blocks of 4,096 rows, formed in parallel and added in block order, with
+//! `ln1p` and `ln` from `epistat_simd::math` over each block. When the
+//! likelihood increases in $\theta$ up to $10^7$, the data are not
 //! overdispersed, the estimate is not finite, and the fit is the Poisson fit
-//! with [`NegBinFit::poisson_limit`] true and no `θ`, where R warns of an
+//! with [`NegBinFit::poisson_limit`] true and no $\theta$, where R warns of an
 //! "iteration limit reached" or an estimate "truncated at zero".
 //!
 //! # Likelihood ratio against the Poisson
 //!
-//! The Poisson is the boundary `1/θ = 0`, so the likelihood ratio statistic
-//! `2 (l_NB - l_Poisson)` has asymptotically a 50:50 mixture of a point mass at
-//! 0 and a chi-square with 1 degree of freedom \[3\], and the p-value is half
-//! the chi-square tail. R does not report it.
+//! The Poisson is the boundary $1/\theta = 0$, so the likelihood ratio
+//! statistic $2 (\ell_{\text{NB}} - \ell_{\text{Poisson}})$ has asymptotically
+//! a 50:50 mixture of a point mass at 0 and a $\chi^2$ with 1 degree of
+//! freedom \[3\], and the p-value is half the $\chi^2$ tail. R does not report
+//! it.
 //!
 //! # References
 //!
@@ -111,7 +134,7 @@ use crate::{Error, Family, Glm, GlmData, GlmFit, Link, SandwichType};
 
 settle!(NegBinFit);
 
-/// How `θ` is located.
+/// How $\theta$ is located.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
@@ -119,7 +142,7 @@ settle!(NegBinFit);
 pub enum ThetaRule {
     /// The loops and stopping rules of `MASS::glm.nb` and `MASS::theta.ml`.
     RParity,
-    /// The maximum likelihood estimate, to a relative 1e-10.
+    /// The maximum likelihood estimate, to a relative $10^{-10}$.
     Tight,
 }
 
@@ -136,13 +159,13 @@ epistat_core::spec! {
             terms / get_terms: Terms as into = Terms::new(), r "formula";
             /// Whether the design has a column of ones.
             intercept / get_intercept: Intercept = Intercept::Included, r "formula";
-            /// R's `epsilon`, for the fits of `β` and, under
+            /// R's `epsilon`, for the fits of $\beta$ and, under
             /// [`ThetaRule::RParity`], the alternation.
             tolerance / get_tolerance: f64 = 1e-8, r "epsilon";
-            /// R's `maxit`: iterations of each fit of `β`, steps of
+            /// R's `maxit`: iterations of each fit of $\beta$, steps of
             /// `theta.ml` and alternations.
             max_iterations / get_max_iterations: usize = 25, r "maxit";
-            /// How `θ` is located.
+            /// How $\theta$ is located.
             theta_rule / get_theta_rule: ThetaRule = ThetaRule::Tight, r _;
             /// What the fit accepts of a result it flags: non-convergence is
             /// refused unless accepted here.
@@ -160,7 +183,7 @@ epistat_core::spec! {
             cluster_order / get_cluster_order: CodeOrder = CodeOrder::Natural, r _;
         }
         maybe {
-            /// A starting `θ`, so that the first fit is negative binomial
+            /// A starting $\theta$, so that the first fit is negative binomial
             /// instead of Poisson.
             init_theta / get_init_theta: f64, r "init.theta";
             /// The column of the counts.
@@ -286,17 +309,17 @@ impl Estimator for NegBin {
 #[derive(Clone, Debug)]
 pub struct NegBinFit {
     /// The fit of the coefficients, with the dispersion fixed at 1 and the
-    /// covariance given `θ`. When there is no `θ` it is the Poisson fit.
+    /// covariance given $\theta$. When there is no $\theta$ it is the Poisson fit.
     pub(crate) glm: GlmFit,
-    /// The shape `θ`, `None` when the likelihood is largest at infinity.
+    /// The shape $\theta$, `None` when the likelihood is largest at infinity.
     pub(crate) theta: Option<f64>,
-    /// The standard error of `θ` from the information at the estimate.
+    /// The standard error of $\theta$ from the information at the estimate.
     pub(crate) theta_se: Option<f64>,
-    /// The log likelihood at the estimate, the Poisson one when there is no `θ`.
+    /// The log likelihood at the estimate, the Poisson one when there is no $\theta$.
     pub(crate) log_likelihood: f64,
-    /// The number of alternations between `β` and `θ`.
+    /// The number of alternations between $\beta$ and $\theta$.
     pub(crate) alternations: usize,
-    /// Whether the alternation, the fits of `β` and the location of `θ` all
+    /// Whether the alternation, the fits of $\beta$ and the location of $\theta$ all
     /// converged.
     pub(crate) converged: bool,
     /// Whether the data show no overdispersion, so that the Poisson model is
@@ -304,7 +327,7 @@ pub struct NegBinFit {
     pub(crate) poisson_limit: bool,
     /// The likelihood ratio statistic against the Poisson and its p-value,
     /// half the chi-square tail. `None` without a Poisson fit to compare with
-    /// or when there is no `θ`.
+    /// or when there is no $\theta$.
     pub(crate) lr_vs_poisson: Option<(f64, f64)>,
     /// How the fit was reached and what it accepts.
     pub(crate) diagnostics: epistat_core::Diagnostics,
@@ -313,37 +336,37 @@ pub struct NegBinFit {
 
 impl NegBinFit {
     /// The fit of the coefficients, with the dispersion fixed at 1 and the
-    /// covariance given `θ`. When there is no `θ` it is the Poisson fit.
+    /// covariance given $\theta$. When there is no $\theta$ it is the Poisson fit.
     #[must_use]
     pub const fn glm(&self) -> &GlmFit {
         &self.glm
     }
 
-    /// The shape `θ`, `None` when the likelihood is largest at infinity.
+    /// The shape $\theta$, `None` when the likelihood is largest at infinity.
     #[must_use]
     pub const fn theta(&self) -> Option<f64> {
         self.theta
     }
 
-    /// The standard error of `θ` from the information at the estimate.
+    /// The standard error of $\theta$ from the information at the estimate.
     #[must_use]
     pub const fn theta_se(&self) -> Option<f64> {
         self.theta_se
     }
 
-    /// The log likelihood at the estimate, the Poisson one when there is no `θ`.
+    /// The log likelihood at the estimate, the Poisson one when there is no $\theta$.
     #[must_use]
     pub const fn log_likelihood(&self) -> f64 {
         self.log_likelihood
     }
 
-    /// The number of alternations between `β` and `θ`.
+    /// The number of alternations between $\beta$ and $\theta$.
     #[must_use]
     pub const fn alternations(&self) -> usize {
         self.alternations
     }
 
-    /// Whether the alternation, the fits of `β` and the location of `θ` all
+    /// Whether the alternation, the fits of $\beta$ and the location of $\theta$ all
     /// converged.
     #[must_use]
     pub const fn converged(&self) -> bool {
@@ -359,7 +382,7 @@ impl NegBinFit {
 
     /// The likelihood ratio statistic against the Poisson and its p-value,
     /// half the chi-square tail. `None` without a Poisson fit to compare with
-    /// or when there is no `θ`.
+    /// or when there is no $\theta$.
     #[must_use]
     pub const fn lr_vs_poisson(&self) -> Option<(f64, f64)> {
         self.lr_vs_poisson
@@ -379,7 +402,7 @@ fn small_integer(y: f64) -> Option<usize> {
     ((0.0..=INTEGER_LIMIT).contains(&y) && y.fract() == 0.0).then_some(y as usize)
 }
 
-/// `ψ(θ+y) - ψ(θ)`.
+/// $\psi(\theta + y) - \psi(\theta)$.
 pub(crate) fn psi_difference(theta: f64, y: f64) -> f64 {
     match small_integer(y) {
         Some(count) => (0..count).map(|j| 1.0 / (theta + j as f64)).sum(),
@@ -387,7 +410,7 @@ pub(crate) fn psi_difference(theta: f64, y: f64) -> f64 {
     }
 }
 
-/// `ψ'(θ) - ψ'(θ+y)`.
+/// $\psi^{\prime}(\theta) - \psi^{\prime}(\theta + y)$.
 pub(crate) fn trigamma_difference(theta: f64, y: f64) -> f64 {
     match small_integer(y) {
         Some(count) => (0..count)
@@ -400,7 +423,7 @@ pub(crate) fn trigamma_difference(theta: f64, y: f64) -> f64 {
     }
 }
 
-/// `lnΓ(θ+y) - lnΓ(θ)`.
+/// $\log\Gamma(\theta + y) - \log\Gamma(\theta)$.
 pub(crate) fn ln_gamma_difference(theta: f64, y: f64) -> f64 {
     match small_integer(y) {
         Some(count) => (0..count).map(|j| (theta + j as f64).ln()).sum(),
@@ -427,7 +450,7 @@ fn block_sums<const K: usize>(n: usize, f: impl Fn(Range<usize>) -> [f64; K] + S
     })
 }
 
-/// `ln(1 + μ_i/θ)` for the rows of a block.
+/// $\log(1 + \mu_i/\theta)$ for the rows of a block.
 fn ln_1p_ratios(theta: f64, mu: &[f64]) -> Vec<f64> {
     let mut ratios: Vec<f64> = mu.iter().map(|m| m / theta).collect();
     epistat_simd::math::ln_1p_in_place(&mut ratios);
@@ -474,7 +497,7 @@ fn poisson_log_likelihood(y: &[f64], mu: &[f64], w: &[f64]) -> f64 {
     total
 }
 
-/// The score and the information in `θ` at fixed means.
+/// The score and the information in $\theta$ at fixed means.
 fn score_and_information(theta: f64, y: &[f64], mu: &[f64], w: &[f64]) -> (f64, f64) {
     let [score, information] = block_sums(y.len(), |rows| {
         let (y, mu, w) = (&y[rows.clone()], &mu[rows.clone()], &w[rows]);
@@ -496,7 +519,7 @@ fn score_and_information(theta: f64, y: &[f64], mu: &[f64], w: &[f64]) -> (f64, 
     (score, information)
 }
 
-/// The moment start of `theta.ml`: `n / Σ w (y/μ - 1)²`.
+/// The moment start of `theta.ml`: $n / \sum_i w_i (y_i/\mu_i - 1)^2$.
 fn moment_start(y: &[f64], mu: &[f64], w: &[f64], n: f64) -> f64 {
     let sum: f64 = (0..y.len())
         .map(|i| w[i] * (y[i] / mu[i] - 1.0) * (y[i] / mu[i] - 1.0))
@@ -537,7 +560,7 @@ fn theta_ml(y: &[f64], mu: &[f64], w: &[f64], n: f64, limit: usize, eps: f64) ->
 
 /// Whether `theta.ml` found no estimate: it truncated at zero or went to
 /// infinity, or it ran out of steps and the likelihood has no maximum below
-/// the largest `θ` searched, where R warns.
+/// the largest $\theta$ searched, where R warns.
 fn no_estimate(result: &ThetaMl, y: &[f64], mu: &[f64], w: &[f64]) -> bool {
     if !(result.theta > 0.0 && result.theta.is_finite()) {
         return true;
@@ -548,11 +571,11 @@ fn no_estimate(result: &ThetaMl, y: &[f64], mu: &[f64], w: &[f64]) -> bool {
 enum Located {
     /// The estimate, the information there and whether the search converged.
     Finite(f64, f64, bool),
-    /// The likelihood still increases at the largest `θ` searched.
+    /// The likelihood still increases at the largest $\theta$ searched.
     Limit,
 }
 
-/// The root of the score in `θ` at fixed means.
+/// The root of the score in $\theta$ at fixed means.
 fn theta_tight(y: &[f64], mu: &[f64], w: &[f64], start: f64) -> Located {
     let mut theta = if start.is_finite() && start > 0.0 {
         start
@@ -605,7 +628,7 @@ impl NegBin {
     /// of its design, the engine of [`fit`](Self::fit). The specification's
     /// roles and terms are not read.
     ///
-    /// Prior weights enter the likelihood as frequencies, so `θ` is estimated
+    /// Prior weights enter the likelihood as frequencies, so $\theta$ is estimated
     /// as if each row were repeated. The offset is added to the linear
     /// predictor. Starting coefficients, as the `start` argument of `glm.nb`,
     /// are those of the first fit; the identity link needs them when the
