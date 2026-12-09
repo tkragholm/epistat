@@ -8,17 +8,17 @@
 //! the others. This crate gathers them behind one feature each: the feature
 //! `survival` turns on `epistat-survival`, which is then the module
 //! [`survival`], and so on. `epistat-core`, the types every crate shares
-//! (levels, intervals, estimates, covariances, coefficient tables, weights
-//! and input errors), is always on as [`core`]. The feature `all` turns on
+//! (tables, levels, intervals, estimates, covariances, coefficient tables,
+//! weights and errors), is always on as [`core`]. The feature `all` turns on
 //! every crate.
 //!
 //! | feature | module | what it holds | R |
 //! |---|---|---|---|
-//! | `survival` (default) | `survival` | Cox, Fine-Gray and multi-state regression, Kaplan-Meier, Aalen-Johansen, pseudo-observations and prediction metrics | `survival`, `cmprsk`, `mstate`, `riskRegression` |
+//! | `survival` (default) | `survival` | Cox, Fine-Gray and multi-state regression, Kaplan-Meier, Aalen-Johansen, relative survival, pseudo-observations and prediction metrics | `survival`, `cmprsk`, `mstate`, `relsurv`, `riskRegression` |
 //! | `glm` (default) | `glm` | generalised linear models, negative binomial, GEE, ordinal and multinomial models, elastic net, fixed-effects least squares | `glm`, `MASS`, `geepack`, `nnet`, `glmnet`, `fixest` |
-//! | `epi` (default) | `epi` | rates, Mantel-Haenszel and standardised estimates, SIRs, E-values, bias analysis, Rosenbaum bounds | `epitools`, `epiR`, `popEpi`, `EValue`, `episensr` |
+//! | `epi` (default) | `epi` | rates, Mantel-Haenszel and standardised estimates, SIRs, E-values, bias analysis, Rosenbaum bounds, balance | `epitools`, `epiR`, `popEpi`, `EValue`, `episensr` |
 //! | `matching` | `matching` | treatment-group and risk-set matching, balance and effects after matching | `MatchIt`, `Epi::ccwc`, `optmatch` |
-//! | `causal` | `causal` | AIPW, TMLE, entropy balancing, CBPS and the parametric g-formula | `riskRegression::ate`, `tmle`, `WeightIt`, `gfoRmula` |
+//! | `causal` | `causal` | AIPW, TMLE, weighting, instrumental variables, mediation and the parametric g-formula | `riskRegression::ate`, `tmle`, `WeightIt`, `ivmodel`, `CMAverse`, `gfoRmula` |
 //! | `did` | `did` | staggered and two-period difference-in-differences and their relatives | `did`, `DRDID`, `fixest::sunab`, `didimputation` |
 //! | `honestdid` | `honestdid` | sensitivity of event studies to parallel trends, power of pre-trend tests | `HonestDiD`, `pretrends` |
 //! | `semicontinuous` | `semicontinuous` | two-part, Tweedie and log-normal models for costs | `glm` with `statmod::tweedie` |
@@ -27,58 +27,312 @@
 //! | `register` | `register` | person-time, Lexis splits, ages, code sets, comorbidity indices, drug exposure periods | `Epi`, `heaven`, `comorbidity`, `AdhereR` |
 //! | `sequences` | `sequences` | distances between state sequences, k-medoids and silhouettes | `TraMineR`, `WeightedCluster` |
 //! | `inference` | `inference` | influence functions, sandwich and bootstrap variances, pooling, p-value adjustment | `sandwich`, `boot`, `mice::pool`, `p.adjust` |
-//! | `stats` | `stats` | distribution functions, quantiles, sums and weighted moments | `stats` |
-//! | `linalg` | `linalg` | dense solves with fallbacks, regression products and spline bases | `solve`, `crossprod`, `splines::ns` |
+//! | `stats` | `stats` | distribution functions, quantiles, sums, weighted moments and tests | `stats` |
+//! | `linalg` | `linalg` | dense solves with fallbacks, regression products, designs and spline bases | `solve`, `crossprod`, `model.matrix`, `splines::ns` |
 //! | `optim` | `optim` | BFGS, Nelder-Mead, Brent, root finding and simplex methods | `optim`, `optimize`, `uniroot` |
-//! | `rng` | `rng` | `SplitMix64` streams and bootstrap draws | none: R's `set.seed` streams are not reproduced |
+//! | `rng` | `rng` | `SplitMix64` streams, bootstrap draws and folds | none: R's `set.seed` streams are not reproduced |
+//! | `arrow` | `arrow` | Arrow record batches as tables, and result tables as batches | `arrow` |
 //!
-//! The features `arrow`, `serde`, `denmark` and `rand` pass on the features
-//! of the same name to the crates that are on: Apache Arrow input to
-//! matching and survival, serde for core's types and register's ICD-10
-//! chapters, Statistics Denmark's price index in register, and `rand`'s
-//! traits on rng's streams. The default feature `parallel` turns on faer's
-//! threads in the numerical crates that are on; without it faer runs on one
-//! thread and the crates build for WebAssembly.
+//! The features `serde`, `denmark` and `rand` pass on the features of the
+//! same name to the crates that are on: serde for core's types and
+//! register's ICD-10 chapters, Statistics Denmark's price index in register,
+//! and `rand`'s traits on rng's streams. The default feature `parallel` turns
+//! on faer's threads in the numerical crates that are on; without it faer
+//! runs on one thread and the crates build for WebAssembly.
 //!
-//! [`prelude`] holds the names a first program needs from every crate that
-//! is on. With the default features, a rate ratio and a Cox model:
+//! # A first program
+//!
+//! Every method reads a [`Table`](core::Table): named columns of numbers,
+//! booleans, text, factors or dates, borrowed from the caller's vectors or
+//! from Arrow arrays. A method is a specification. Its constructor takes what
+//! the method cannot do without, setters named as in every other method
+//! (`outcome`, `treatment`, `terms`, `strata`, `cluster`, `weights`, `level`,
+//! `policy`) take the rest, and `fit` reads the columns the roles name. The
+//! result prints as R prints it, gives its coefficients through
+//! [`Tidy`](core::Tidy) and turns into a table with
+//! [`Fitted::to_table`](core::Fitted::to_table). [`prelude`] holds the names
+//! a program needs from every crate that is on.
+//!
+//! Survival, regression and rates, with the default features:
 //!
 //! ```
 //! use epistat::prelude::*;
 //!
-//! // Events and person-years in two groups, as epitools::rateratio.
-//! let table = PersonTime2 {
-//!     exposed_events: 30.0,
-//!     exposed_time: 1_200.0,
-//!     unexposed_events: 12.0,
-//!     unexposed_time: 1_500.0,
-//! };
-//! let rr = rates::rate_ratio(&table, Level::P95)?.expect("events in both groups");
-//! assert!((rr.estimate - 3.125).abs() < 1e-12);
+//! // Twelve persons: the time of the event or of censoring, the status,
+//! // the arm and the age.
+//! let data = Table::builder()
+//!     .col("time", [2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0, 12.0, 13.0])
+//!     .col("status", [1, 0, 1, 1, 1, 1, 0, 1, 1, 0, 1, 0])
+//!     .col("arm", ["a", "b", "a", "b", "a", "b", "a", "b", "a", "b", "b", "a"])
+//!     .col("age", [61.0, 54.0, 70.0, 48.0, 66.0, 59.0, 72.0, 51.0, 63.0, 57.0, 49.0, 68.0])
+//!     .build()?;
 //!
-//! // coxph(Surv(time, event) ~ arm)
-//! let time = [2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0, 12.0, 13.0];
-//! let event = [1, 0, 1, 1, 1, 1, 0, 1, 1, 0, 1, 0];
-//! let arm = [0.0, 1.0, 0.0, 1.0, 0.0, 1.0, 0.0, 1.0, 0.0, 1.0, 1.0, 0.0];
-//! let x = from_columns(&[&arm], false)?;
-//! let data = SurvData::builder(&time, &event).build()?;
-//! let fit = cox::fit(&data, x.as_ref(), &CoxOptions::default())?;
-//! let hazard_ratio = fit.tidy()?.exp().expect("log hazard ratios");
-//! assert!(hazard_ratio.get("x0").is_some());
-//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! // coxph(Surv(time, status) ~ arm + age)
+//! let cox = Cox::new(Surv::right("time", "status"))
+//!     .terms(Terms::new().factor("arm").numeric("age"))
+//!     .fit(&data)?;
+//! println!("{cox}");
+//! let hazard_ratio = cox.ratio("arm[b]")?;
+//! assert!(hazard_ratio.estimate > 0.0);
+//!
+//! // survfit(Surv(time, status) ~ arm), read at time 5
+//! let km = Survfit::new(Surv::right("time", "status")).strata("arm").fit(&data)?;
+//! assert_eq!(km.at(5.0)?.len(), 2);
+//!
+//! // glm(status ~ arm + age, family = binomial)
+//! let logistic = Glm::binomial(Link::Logit)
+//!     .outcome("status")
+//!     .terms(Terms::new().factor("arm").numeric("age"))
+//!     .fit(&data)?;
+//! let odds_ratio = logistic.ratio("arm[b]")?;
+//! assert!(odds_ratio.estimate > 0.0);
+//!
+//! // epitools::rateratio on events and person-years by treatment
+//! let cohort = Table::builder()
+//!     .col("treated", [true, true, false, false])
+//!     .col("events", [30.0, 12.0, 9.0, 4.0])
+//!     .col("person_years", [1200.0, 400.0, 1500.0, 300.0])
+//!     .build()?;
+//! let arms = PersonTime2::from_table(&cohort, "treated", "events", "person_years")?;
+//! println!("rate ratio {}", rates::rate_ratio(&arms, Level::P95)?);
+//! # Ok::<(), epistat::Error>(())
 //! ```
 //!
-//! Each crate's own documentation, under its module here, has its methods,
-//! a table from R calls to epistat calls, and its references.
+//! Matching and causal effects, with the features `matching` and `causal`:
 //!
-//! # Errors
+//! ```
+//! # #[cfg(all(feature = "matching", feature = "causal"))] {
+//! use epistat::prelude::*;
+//!
+//! let treated: Vec<bool> = (0..12).map(|i| i < 4).collect();
+//! let people = Table::builder()
+//!     .col("treat", &treated[..])
+//!     .col("age", [30.0, 42.0, 25.0, 51.0, 28.0, 33.0, 45.0, 22.0, 39.0, 60.0, 31.0, 48.0])
+//!     .col("y", [3.0, 4.5, 2.0, 5.0, 2.5, 3.5, 4.0, 1.5, 3.0, 6.0, 2.5, 4.5])
+//!     .build()?;
+//!
+//! // matchit(treat ~ age), then the effect in the matched sample
+//! let matched = MatchGroups::new(Estimand::Att)
+//!     .treatment("treat")
+//!     .terms(Terms::new().numeric("age"))
+//!     .fit(&people)?;
+//! println!("{}", matched.balance(&people)?);
+//! let att = matched.effect(MatchOutcome::linear("y")).fit(&people)?;
+//! println!("{}", att.difference());
+//!
+//! // riskRegression::ate with linear outcome and logistic propensity models
+//! let aipw = Aipw::new(Estimand::Ate, Family::Gaussian)
+//!     .outcome("y")
+//!     .treatment("treat")
+//!     .terms(["age"])
+//!     .fit(&people)?;
+//! println!("{aipw}");
+//! # }
+//! # Ok::<(), epistat::Error>(())
+//! ```
+//!
+//! Difference-in-differences and register spans, with the features `did`
+//! and `register`:
+//!
+//! ```
+//! # #[cfg(all(feature = "did", feature = "register"))] {
+//! use epistat::prelude::*;
+//!
+//! // Twenty units over four years: ten first treated in year 3, whose
+//! // outcome rises by 2 from then on, and ten never treated.
+//! let (mut unit, mut year, mut first, mut y) = (vec![], vec![], vec![], vec![]);
+//! for u in 0..20_i64 {
+//!     for t in 1..=4_i64 {
+//!         unit.push(u);
+//!         year.push(t);
+//!         first.push((u < 10).then_some(3_i64));
+//!         y.push((u % 4) as f64 + 0.5 * t as f64 + if u < 10 && t >= 3 { 2.0 } else { 0.0 });
+//!     }
+//! }
+//! let panel = Table::builder()
+//!     .col("id", unit)
+//!     .col("year", year)
+//!     .col("first_treat", first.as_slice())
+//!     .col("y", y)
+//!     .build()?;
+//!
+//! // att_gt(yname = "y", tname = "year", idname = "id", gname = "first_treat"),
+//! // then aggte(type = "dynamic")
+//! let att = AttGt::new(Comparison::NeverTreated)
+//!     .id("id")
+//!     .period("year")
+//!     .first_treated("first_treat")
+//!     .outcome("y")
+//!     .fit(&panel)?;
+//! println!("{}", att.aggregate(&Aggregation::dynamic())?);
+//!
+//! // Overlapping hospital stays of one person merged into spans.
+//! let stays = Table::builder()
+//!     .col("person", [1_u32, 1, 1, 2])
+//!     .unix_days("from", vec![1_i64, 4, 20, 1])
+//!     .unix_days("to", vec![5_i64, 9, 22, 3])
+//!     .build()?;
+//! let spans = MergeSpans::new("from", "to").id("person").apply(&stays)?;
+//! println!("{spans}");
+//! # }
+//! # Ok::<(), epistat::Error>(())
+//! ```
+//!
+//! # Refusals and errors
+//!
+//! A fit that ends without converging, or a logistic model with separation,
+//! is refused: [`FitError::Refused`](core::FitError::Refused) holds the fit
+//! and the reason, and the program decides whether to use it. A
+//! [`FitPolicy`](core::FitPolicy) on the specification accepts such an end
+//! ahead of time, and the fit then says what was accepted under its table.
+//! Any other failure is [`FitError::Failed`](core::FitError::Failed) with
+//! the crate's error.
+//!
+//! ```
+//! use epistat::prelude::*;
+//!
+//! let data = Table::builder()
+//!     .col("dead", [false, false, true, true])
+//!     .col("dose", [1.0, 2.0, 3.0, 4.0])
+//!     .build()?;
+//! // The dose separates the outcomes completely.
+//! match Glm::binomial(Link::Logit).outcome("dead").terms("dose").fit(&data) {
+//!     Ok(fit) => println!("{fit}"),
+//!     Err(FitError::Refused(refused)) => println!("refused: {}", refused.refusal()),
+//!     Err(error) => return Err(error.into()),
+//! }
+//! let accepted = Glm::binomial(Link::Logit)
+//!     .outcome("dead")
+//!     .terms("dose")
+//!     .policy(FitPolicy::strict().accept_separation())
+//!     .fit(&data)?;
+//! println!("{accepted}");
+//! # Ok::<(), epistat::Error>(())
+//! ```
 //!
 //! Each crate has one error type, `epistat::survival::Error`,
-//! `epistat::glm::Error` and so on, with a stable code read through
-//! [`core::Classify`]. Every one of them, and a refused fit of any crate,
-//! converts into [`Error`], so a program that calls several crates returns
+//! `epistat::glm::Error` and so on. Every error names its failure with a
+//! [`Concept`](core::Concept), read through
+//! [`Classify::code`](core::Classify::code), whose code, such as
+//! `input.no_column` or `fit.not_converged`, is the same in every crate.
+//! Every crate's error, and a refused fit of any crate, converts into
+//! [`Error`], so a program that calls several crates returns
 //! `Result<_, epistat::Error>` and keeps the code and the crate of each
 //! failure. The prelude holds no error type.
+//!
+//! # From R
+//!
+//! The R function each specification follows. Each crate's documentation,
+//! under its module here, has a fuller table, with the R arguments and the
+//! setters that take them, and its references.
+//!
+//! | R | epistat |
+//! |---|---|
+//! | `survfit` | `survival::AalenJohansen`, `survival::Multistate`, `survival::Survfit` |
+//! | `Epi::apc.fit` | `survival::Apc` |
+//! | `riskRegression::Score` | `survival::Brier`, `survival::Calibration`, `survival::Score` |
+//! | `cch` | `survival::CaseCohort` |
+//! | `clogit` | `survival::Clogit` |
+//! | `relsurv::cmp.rel` | `survival::CmpRel` |
+//! | `concordance` | `survival::Concordance` |
+//! | `survcondense` | `survival::Condense` |
+//! | `coxph` | `survival::Cox`, `survival::Frailty`, `survival::Msreg` |
+//! | `WeightIt::coxph_weightit` | `survival::CoxphWeightit` |
+//! | `riskRegression::CSC` | `survival::Csc` |
+//! | `cmprsk::crr` | `survival::FineGray` |
+//! | `rstpm2::stpm2` | `survival::Flexpar` |
+//! | `TrialEmulation::initiators` | `survival::Initiators` |
+//! | `riskRegression::ipcw` | `survival::Ipcw` |
+//! | `adjustedCurves::adjustedsurv` | `survival::IptwKm` |
+//! | `ipw::ipwtm` | `survival::Ipwtm` |
+//! | `coxme::coxme` | `survival::LogNormalFrailty` |
+//! | `mstate::msfit` | `survival::Msfit` |
+//! | `multipleNCC::wpl` | `survival::Ncc` |
+//! | `mstate::probtrans` | `survival::Probtrans` |
+//! | `pseudo` | `survival::Pseudo` |
+//! | `pyears` | `survival::Pyears` |
+//! | `survRM2::rmst2` | `survival::Rmst` |
+//! | `royston` | `survival::Royston` |
+//! | `relsurv::rsadd` | `survival::Rsadd` |
+//! | `relsurv::rs.diff` | `survival::RsDiff` |
+//! | `relsurv::rs.surv` | `survival::RsSurv` |
+//! | `rttright` | `survival::Rttright` |
+//! | `SCCS::standardsccs` | `survival::Sccs` |
+//! | `survSplit` | `survival::SplitTimes` |
+//! | `riskRegression::ate` | `survival::Standardise` |
+//! | `Surv2` | `survival::Surv2` |
+//! | `survcheck` | `survival::Survcheck` |
+//! | `survdiff` | `survival::Survdiff` |
+//! | `survexp` | `survival::Survexp` |
+//! | `survreg` | `survival::Survreg` |
+//! | `tmerge` | `survival::Tmerge` |
+//! | `anova` | `glm::Anova` |
+//! | `brant::brant` | `glm::Brant` |
+//! | `gnm::gnm` | `glm::ConditionalPoisson` |
+//! | `glmnet::glmnet` | `glm::ElasticNet` |
+//! | `fixest::feols` | `glm::Feols` |
+//! | `logistf::logistf` | `glm::firth::Firth` |
+//! | `geepack::geeglm` | `glm::Gee` |
+//! | `glm` | `glm::Glm`, `glm::LogBinomial` |
+//! | `pscl::hurdle` | `glm::Hurdle` |
+//! | `nnet::multinom` | `glm::Multinom` |
+//! | `MASS::glm.nb` | `glm::NegBin` |
+//! | `MASS::polr` | `glm::Ordinal` |
+//! | `AER::dispersiontest` | `glm::Overdispersion` |
+//! | `quantreg::rq` | `glm::QuantReg` |
+//! | `step` | `glm::stepwise::Step` |
+//! | `pscl::zeroinfl` | `glm::ZeroInfl` |
+//! | `cobalt::bal.tab` | `epi::balance::BalanceTable` |
+//! | `fisher.test` | `epi::fisher::Fisher` |
+//! | `ks.test` | `epi::balance::KolmogorovSmirnov` |
+//! | `matchit` | `matching::MatchGroups` |
+//! | `marginaleffects::avg_comparisons` | `matching::MatchOutcome` |
+//! | `Epi::ccwc` | `matching::RiskSet` |
+//! | `riskRegression::ate` | `causal::Aipw` |
+//! | `ivmodel::AR.test` | `causal::AndersonRubin` |
+//! | `CBPS::CBPS` | `causal::Cbps` |
+//! | `ivmodel::CLR` | `causal::Clr` |
+//! | `table` | `causal::positivity::EmptyCells` |
+//! | `WeightIt::weightit` | `causal::EntropyBalance`, `causal::Gps`, `causal::Ipw` |
+//! | `stdReg::stdGlm` | `causal::Gcomputation` |
+//! | `DTRreg::DTRreg` | `causal::GEstimation` |
+//! | `gfoRmula::gformula` | `causal::gformula::GFormula` |
+//! | `WeightIt::glm_weightit` | `causal::GpsOutcome` |
+//! | `CMAverse::cmest` | `causal::MediateInterventional`, `causal::MediateWeighting` |
+//! | `regmedint::regmedint` | `causal::MediateRegression` |
+//! | `WeightIt::weightitMSM` | `causal::MsmOutcome` |
+//! | `ipw::ipwtm` | `causal::MsmWeights` |
+//! | `tmle::tmle` | `causal::Tmle` |
+//! | `survtmle::survtmle` | `causal::TmleSurvival` |
+//! | `AER::ivreg` | `causal::TwoSls`, `causal::WaldIv` |
+//! | `did::aggte` | `did::Aggregation` |
+//! | `did::att_gt` | `did::AttGt` |
+//! | `bacondecomp::bacon` | `did::Bacon` |
+//! | `contdid::cont_did` | `did::ContDid` |
+//! | `DIDmultiplegtDYN::did_multiplegt_dyn` | `did::Dcdh` |
+//! | `etwfe::etwfe` | `did::Etwfe` |
+//! | `didimputation::did_imputation` | `did::Imputation` |
+//! | `fixest::sunab` | `did::Sunab` |
+//! | `synthdid::synthdid_estimate` | `did::SynthDid` |
+//! | `triplediff::ddd` | `did::TripleDid` |
+//! | `fixest::feols` | `did::Twfe` |
+//! | `DRDID::drdid_panel` | `did::TwoPeriod` |
+//! | `did2s::did2s` | `did::TwoStage` |
+//! | `pretrends::pretrends` | `honestdid::Pretrends` |
+//! | `HonestDiD::createSensitivityResults` | `honestdid::Sensitivity` |
+//! | `lm` | `semicontinuous::LogNormal` |
+//! | `brms::brm` | `semicontinuous::mtp::Mtp` |
+//! | `glm` | `semicontinuous::Tweedie`, `semicontinuous::TwoPart` |
+//! | `lme4::glmer` | `mixed::Glmm` |
+//! | `lme4::lmer` | `mixed::Lmm` |
+//! | `mice::mice` | `impute::Impute` |
+//! | `AdhereR::compute.treatment.episodes` | `register::ExposurePeriods` |
+//! | `Epi::splitLexis` | `register::Lexis` |
+//! | `WeightedCluster::wcKMedoids` | `sequences::KMedoids` |
+//! | `t.test` | `stats::TTest` |
+//! | `optim` | `optim::Bfgs`, `optim::NelderMead` |
+//! | `optimize` | `optim::Brent` |
+//! | `uniroot` | `optim::Itp` |
 //!
 //! # Determinism
 //!
@@ -104,6 +358,11 @@ struct WorkspaceReadmeDoctests;
 
 /// The types every epistat crate shares, `epistat-core`.
 pub use epistat_core as core;
+
+/// Arrow record batches as tables, and result tables as batches,
+/// `epistat-arrow`. Feature `arrow`.
+#[cfg(feature = "arrow")]
+pub use epistat_arrow as arrow;
 
 /// Causal effect estimators, `epistat-causal`: AIPW, TMLE, entropy balancing,
 /// CBPS and the parametric g-formula. Feature `causal`.
@@ -249,3 +508,4 @@ pub mod prelude {
     #[cfg(feature = "survival")]
     pub use epistat_survival::prelude::*;
 }
+

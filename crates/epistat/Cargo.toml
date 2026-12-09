@@ -4,7 +4,7 @@ description = "Statistics for register-based epidemiology in one dependency: sur
 keywords = ["epidemiology", "statistics", "survival", "register-data", "causal-inference"]
 categories = ["science", "mathematics"]
 readme = "README.md"
-version = "0.1.0"
+version = "0.5.0"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -20,6 +20,7 @@ rustdoc-args = ["--cfg", "docsrs"]
 [features]
 default = ["survival", "glm", "epi", "parallel"]
 all = [
+    "arrow",
     "causal",
     "did",
     "epi",
@@ -70,34 +71,36 @@ parallel = [
     "epistat-semicontinuous?/parallel",
     "epistat-survival?/parallel",
 ]
-# Features of the crates, passed on to those that are on: Apache Arrow input
-# to matching and survival, serde for core's shared types and register's
-# ICD-10 chapters, Statistics Denmark's price index in register, and rand's
-# traits on rng's streams.
-arrow = []
+# Arrow record batches as tables and result tables as batches, the crate
+# epistat-arrow, which is the only one that depends on arrow-array.
+arrow = ["dep:epistat-arrow"]
+# Features of the crates, passed on to those that are on: serde for core's
+# shared types and register's ICD-10 chapters, Statistics Denmark's price
+# index in register, and rand's traits on rng's streams.
 serde = ["epistat-core/serde", "epistat-register?/serde"]
 denmark = ["epistat-register?/denmark"]
 rand = ["epistat-rng?/rand"]
 
 [dependencies]
-epistat-core = { path = "../epistat-core", version = "0.1.0" }
-epistat-causal = { path = "../epistat-causal", version = "0.1.0", default-features = false, optional = true }
-epistat-did = { path = "../epistat-did", version = "0.1.0", default-features = false, optional = true }
-epistat-epi = { path = "../epistat-epi", version = "0.1.0", optional = true }
-epistat-glm = { path = "../epistat-glm", version = "0.3.0", default-features = false, optional = true }
-epistat-honestdid = { path = "../epistat-honestdid", version = "0.1.0", default-features = false, optional = true }
-epistat-impute = { path = "../epistat-impute", version = "0.1.0", default-features = false, optional = true }
-epistat-inference = { path = "../epistat-inference", version = "0.4.0", default-features = false, optional = true }
-epistat-linalg = { path = "../epistat-linalg", version = "0.4.0", default-features = false, optional = true }
-epistat-matching = { path = "../epistat-matching", version = "0.3.0", default-features = false, optional = true }
-epistat-mixed = { path = "../epistat-mixed", version = "0.1.0", default-features = false, optional = true }
-epistat-optim = { path = "../epistat-optim", version = "0.2.0", optional = true }
-epistat-register = { path = "../epistat-register", version = "0.2.0", optional = true }
-epistat-rng = { path = "../epistat-rng", version = "0.2.0", optional = true }
-epistat-semicontinuous = { path = "../epistat-semicontinuous", version = "0.1.0", default-features = false, optional = true }
-epistat-sequences = { path = "../epistat-sequences", version = "0.3.0", optional = true }
-epistat-stats = { path = "../epistat-stats", version = "0.3.0", optional = true }
-epistat-survival = { path = "../epistat-survival", version = "0.4.0", default-features = false, optional = true }
+epistat-core = { path = "../epistat-core", version = "0.5.0" }
+epistat-arrow = { path = "../epistat-arrow", version = "0.5.0", optional = true }
+epistat-causal = { path = "../epistat-causal", version = "0.5.0", default-features = false, optional = true }
+epistat-did = { path = "../epistat-did", version = "0.5.0", default-features = false, optional = true }
+epistat-epi = { path = "../epistat-epi", version = "0.5.0", optional = true }
+epistat-glm = { path = "../epistat-glm", version = "0.5.0", default-features = false, optional = true }
+epistat-honestdid = { path = "../epistat-honestdid", version = "0.5.0", default-features = false, optional = true }
+epistat-impute = { path = "../epistat-impute", version = "0.5.0", default-features = false, optional = true }
+epistat-inference = { path = "../epistat-inference", version = "0.5.0", default-features = false, optional = true }
+epistat-linalg = { path = "../epistat-linalg", version = "0.5.0", default-features = false, optional = true }
+epistat-matching = { path = "../epistat-matching", version = "0.5.0", default-features = false, optional = true }
+epistat-mixed = { path = "../epistat-mixed", version = "0.5.0", default-features = false, optional = true }
+epistat-optim = { path = "../epistat-optim", version = "0.5.0", optional = true }
+epistat-register = { path = "../epistat-register", version = "0.5.0", optional = true }
+epistat-rng = { path = "../epistat-rng", version = "0.5.0", optional = true }
+epistat-semicontinuous = { path = "../epistat-semicontinuous", version = "0.5.0", default-features = false, optional = true }
+epistat-sequences = { path = "../epistat-sequences", version = "0.5.0", optional = true }
+epistat-stats = { path = "../epistat-stats", version = "0.5.0", optional = true }
+epistat-survival = { path = "../epistat-survival", version = "0.5.0", default-features = false, optional = true }
 
 [lints]
 workspace = true
