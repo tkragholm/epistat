@@ -492,7 +492,7 @@ impl CoxModelFit {
                 "the data are not those the fit was made on",
             ));
         }
-        Ok(())
+        self.refuse_monotone("fit")
     }
 }
 
@@ -868,6 +868,7 @@ impl Predict for CoxModelFit {
             _ => Some(&self.covariance),
         };
         let q = epistat_stats::dist::normal::quantile(self.level.upper_probability());
+        self.refuse_monotone("predict")?;
         let beta: Vec<f64> = self.coefficients.iter().map(|b| b.unwrap_or(0.0)).collect();
         let mut estimate = Vec::with_capacity(n);
         let mut se = Vec::with_capacity(n);

@@ -8,6 +8,7 @@ Every specification reads a `Table` through named roles, `fit(&data)`, and keeps
 - New specifications: `CoxphResponse`, `CloneCensorWeight` and `Initiators`. Curves and tests read as core's `Curve` and `Test`.
 - `Rsadd` takes a `level`; the excess hazard and event-dependent SCCS fits report theirs, and wrapped fits report the level of their Cox fit.
 - `SplitTimes` and `Condense` refuse nulls and have no `missing` setter.
+- A Cox, Fine-Gray or conditional logistic fit whose likelihood is monotone in a column reports the estimates and standard errors of the other columns, as `coxph` and `clogit` do; the diverging column stays `None`, and predictions, residuals and `zph` of such a fit are refused.
 
 ## [0.4.0] - unreleased
 

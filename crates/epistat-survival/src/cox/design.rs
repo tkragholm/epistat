@@ -320,11 +320,16 @@
 //! the coefficient may be infinite. It warns for column `j` when, at the end,
 //! the Newton step $\lvert (I^{-1} U)_ j \rvert$ on the scaled covariates exceeds
 //! $10^{-9} + \sqrt{10^{-9}}$. The fit does the same test, lists those columns in
-//! `monotone_columns`, and reports every estimate and standard error as `None`.
-//! The other coefficients are conditional on a value of the diverging one that
-//! only the stopping rule chose, so they are not estimates either. The log
-//! partial likelihood is `None` as well, and `converged` is false. The
-//! iteration count is that of the run, which `coxph` also reports.
+//! `monotone_columns`, and reports the estimate, standard error and covariance
+//! of those columns as `None`. The other columns keep theirs, as `coxph`
+//! reports them: as the diverging coefficient grows, the maximiser of the
+//! likelihood over the other coefficients and their block of the inverse
+//! information converge, so the values at the stop are those limits to the
+//! tolerance of the iteration. The Wald and likelihood ratio tests and the
+//! log partial likelihood are `None`, and `converged` is false. The iteration
+//! count is that of the run, which `coxph` also reports. A prediction,
+//! residuals or a proportional hazards test of such a fit is refused, since
+//! the linear predictor holds an infinite term.
 //!
 //! The robust standard errors are `None` with fewer than two clusters, where
 //! the sum of residuals within the one cluster is the score and the variance
@@ -456,9 +461,8 @@ const TOLER_CHOL: f64 = 1.818_989_403_545_856_5e-12;
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct CoxModelFit {
-    /// One coefficient per column of the design, `None` for an aliased column
-    /// and for every column when the fit is degenerate or a coefficient
-    /// diverges.
+    /// One coefficient per column of the design, `None` for an aliased or a
+    /// diverging column and for every column when the fit is degenerate.
     pub(crate) coefficients: Vec<Option<f64>>,
     /// The model-based standard errors, `None` where the coefficient is.
     pub(crate) se: Vec<Option<f64>>,
@@ -622,6 +626,23 @@ impl CoxTests {
 }
 
 impl CoxModelFit {
+    /// Refuses a fit whose likelihood is monotone in a column, for the uses
+    /// that need the whole linear predictor.
+    pub(crate) fn refuse_monotone(&self, what: &str) -> Result<()> {
+        if self.monotone_columns.is_empty() {
+            Ok(())
+        } else {
+            Err(Error::fit(format!(
+                "{what}: the coefficient of column {} may be infinite, so the linear predictor is not finite",
+                self.monotone_columns
+                    .iter()
+                    .map(usize::to_string)
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )))
+        }
+    }
+
     pub(crate) fn degenerate(
         p: usize,
         n_events: f64,
@@ -2460,32 +2481,28 @@ pub(crate) fn newton(model: &impl PartialLikelihood, settings: &Newton<'_>) -> R
     } else {
         Vec::new()
     };
-    if !monotone_columns.is_empty() {
-        let mut fit = undefined()?;
-        fit.iterations = iterations;
-        fit.null_log_partial_likelihood = null_loglik;
-        fit.monotone_columns = monotone_columns;
-        fit.tests.score = score_test;
-        fit.tests.robust_score = robust_score_test;
-        return Ok(fit);
-    }
+    // A diverging column has no estimate. The other columns keep theirs: as
+    // the diverging coefficient grows, their maximiser and the inverse of the
+    // information converge, and `coxph` reports the values at the stop.
+    let monotone = !monotone_columns.is_empty();
+    let blank = |a: usize| aliased(a) || monotone_columns.contains(&a);
 
     let variance = ldl::inverse(&final_matrix, p);
     let coefficients: Vec<Option<f64>> = (0..p)
-        .map(|a| (!aliased(a)).then(|| trial[a] * factor[a]))
+        .map(|a| (!blank(a)).then(|| trial[a] * factor[a]))
         .collect();
     let standard_errors: Vec<Option<f64>> = (0..p)
-        .map(|a| (!aliased(a)).then(|| variance[a * p + a].sqrt() * factor[a]))
+        .map(|a| (!blank(a)).then(|| variance[a * p + a].sqrt() * factor[a]))
         .collect();
-    let covariance = covariance::from_options(p, on_input_scale(&variance, factor, &aliased))?;
+    let covariance = covariance::from_options(p, on_input_scale(&variance, factor, &blank))?;
 
     let robust = cluster_meat(model, p, clusters, &trial).map(|meat| {
         let sandwich = sandwich(&variance, &meat, p);
         (
             (0..p)
-                .map(|a| (!aliased(a)).then(|| sandwich[a * p + a].sqrt() * factor[a]))
+                .map(|a| (!blank(a)).then(|| sandwich[a * p + a].sqrt() * factor[a]))
                 .collect::<Vec<_>>(),
-            on_input_scale(&sandwich, factor, &aliased),
+            on_input_scale(&sandwich, factor, &blank),
             sandwich,
         )
     });
@@ -2509,12 +2526,20 @@ pub(crate) fn newton(model: &impl PartialLikelihood, settings: &Newton<'_>) -> R
         let (statistic, df) = quadratic_form(sandwich, p, &distance)?;
         chi_square(statistic, df, rank)
     });
-    let tests = CoxTests {
-        wald: chi_square(wald, rank, rank),
-        robust_wald,
-        score: score_test,
-        robust_score: robust_score_test,
-        likelihood_ratio: chi_square(2.0 * (last.loglik - initial_loglik), rank, rank),
+    let tests = if monotone {
+        CoxTests {
+            score: score_test,
+            robust_score: robust_score_test,
+            ..CoxTests::default()
+        }
+    } else {
+        CoxTests {
+            wald: chi_square(wald, rank, rank),
+            robust_wald,
+            score: score_test,
+            robust_score: robust_score_test,
+            likelihood_ratio: chi_square(2.0 * (last.loglik - initial_loglik), rank, rank),
+        }
     };
 
     let (robust_standard_errors, robust_covariance) = match (with_clusters, robust) {
@@ -2529,7 +2554,7 @@ pub(crate) fn newton(model: &impl PartialLikelihood, settings: &Newton<'_>) -> R
         covariance,
         robust_se: robust_standard_errors,
         robust_covariance,
-        log_partial_likelihood: Some(last.loglik),
+        log_partial_likelihood: (!monotone).then_some(last.loglik),
         null_log_partial_likelihood: null_loglik,
         tests,
         n_events,
@@ -2537,7 +2562,7 @@ pub(crate) fn newton(model: &impl PartialLikelihood, settings: &Newton<'_>) -> R
         n_used: n_rows,
         rank,
         iterations,
-        converged,
+        converged: converged && !monotone,
         monotone_columns,
         names: None,
         record: Record::unrecorded(),

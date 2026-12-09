@@ -885,6 +885,7 @@ impl<'a> Model<'a> {
                 "fit: the model has no estimate, so there is nothing to predict from",
             ));
         }
+        m.fit.refuse_monotone("predict")?;
         let beta: Vec<f64> = m
             .fit
             .coefficients
