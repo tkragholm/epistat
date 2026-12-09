@@ -209,8 +209,7 @@ epistat_core::spec! {
     ///
     /// ```
     /// use epistat_core::Table;
-    /// use epistat_survival::Surv;
-    /// use epistat_survival::concordance::Concordance;
+    /// use epistat_survival::{Concordance, Surv};
     ///
     /// let data = Table::builder()
     ///     .col("time", [2.0, 3.0, 4.0, 5.0, 6.0])

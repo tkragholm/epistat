@@ -99,18 +99,122 @@
     reason = "the row counts are checked to fit in u32"
 )]
 
-use epistat_core::{FitError, InputError};
+use epistat_core::role::Role;
+use epistat_core::{CodeOrder, FitError, InputError, Table};
 use epistat_linalg::MatRef;
 
 use crate::check::{check_lengths, refuse_non_finite, refuse_non_finite_matrix};
 use crate::cox::{
     BaselineOptions, Centring, Cox, CoxModelFit, FittedModel, basehaz,
 };
+use crate::bind::{self, Kept, Roles};
 use crate::error::{Error, Result};
 use crate::surv::SurvData;
 
 pub(crate) mod engine;
 pub(crate) use engine::*;
+
+epistat_core::spec! {
+    /// The weighted Cox model of a nested case-control sample with
+    /// Samuelsen's inclusion probabilities, R's `multipleNCC::wpl`: the Cox
+    /// model of the outcome, the column that marks the sampled controls,
+    /// the number of controls per case and the matching strata.
+    ///
+    /// The table holds the whole cohort, one row per person with the
+    /// follow-up `(entry, exit]` and the status of the model's outcome. The
+    /// model's terms are read on the cases and the sampled controls only,
+    /// so they may be null for the rest of the cohort. The model's weights
+    /// and clusters must be unset: the weights are Samuelsen's and each
+    /// person is a cluster of the robust variance. See the
+    /// [module documentation](self).
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct Ncc {
+        required {
+            /// The Cox model of the outcome, by column name.
+            model / get_model: Cox, r "formula";
+            /// The column that marks the persons sampled as controls, bool
+            /// or 0 and 1; a case need not be marked.
+            sampled / get_sampled: String as into, r "samplestat";
+            /// The number of controls sampled at each case time.
+            controls_per_case / get_controls_per_case: usize, r "m";
+        }
+        optional {
+            /// The order in which the matching strata are numbered.
+            code_order / get_code_order: CodeOrder = CodeOrder::Natural, r _;
+        }
+        maybe {
+            /// The column of the matching strata: controls are sampled from
+            /// the case's stratum, and the risk sets of the probabilities
+            /// are the stratum's.
+            matching / get_matching: String as into, r "match.var";
+        }
+    }
+}
+
+impl Ncc {
+    /// The weighted Cox fit of the cases and sampled controls of the cohort
+    /// in `data`, with a robust variance for each person.
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Refused`] with the fit when the model's policy refuses
+    /// it. [`FitError::Failed`] for a role that is not set, a column that
+    /// is missing, of the wrong kind or null where it is read, a model with
+    /// weights or clusters, a sampled control whose inclusion probability
+    /// is 0, and the errors of [`inclusion_probabilities`] and of the Cox
+    /// fit.
+    pub fn fit(
+        &self,
+        data: &Table<'_>,
+    ) -> core::result::Result<CoxModelFit, FitError<CoxModelFit, Error>> {
+        let model = self.get_model();
+        let cohort_roles = Roles {
+            terms: None,
+            ..model.roles()
+        };
+        let mut columns = cohort_roles.columns();
+        columns.push(self.get_sampled());
+        columns.extend(self.get_matching().map(String::as_str));
+        let kept = Kept::rows(data, &columns, *model.get_missing(), None)?;
+        let cohort = kept.table(data);
+        let bound = bind::bind(&cohort_roles, cohort, None)?;
+        let surv = bound.data()?;
+        let followup = surv.followup();
+        let case: Vec<bool> = followup.status().iter().map(|&s| s != 0).collect();
+        let sampled = Role::new("sampled", self.get_sampled()).binary(cohort).map_err(Error::from)?;
+        let matching = self
+            .get_matching()
+            .map(|name| Role::new("matching", name).code(cohort, *self.get_code_order()))
+            .transpose()
+            .map_err(Error::from)?;
+        let design = NccDesign {
+            entry: followup.start(),
+            exit: followup.stop(),
+            case: &case,
+            controls_per_case: *self.get_controls_per_case(),
+            stratum: matching.as_ref().map(|m| m.codes().values()),
+        };
+        let probabilities = inclusion_probabilities(&design)?;
+        let weights = weights(&probabilities, sampled.values(), &case)?;
+        let rows: Vec<usize> = (0..weights.len()).filter(|&i| weights[i] > 0.0).collect();
+        let sample = cohort.select(&rows).map_err(Error::from)?;
+        let sample_weights: Vec<f64> = rows.iter().map(|&i| weights[i]).collect();
+        let roles = model.roles();
+        let bound = bind::bind(&roles, &sample, None)?;
+        let x = bound
+            .design()
+            .ok_or_else(|| Error::internal("a Cox specification has terms"))?;
+        let result = fit(&bound.data()?, x.x(), &sample_weights, model);
+        bind::finish(result, |mut fit| {
+            fit.names = Some(x.names().to_vec());
+            fit.groups = Some(x.coding().groups());
+            fit.coding = Some(x.coding().clone());
+            kept.record(&mut fit.diagnostics);
+            Ok(fit)
+        })
+    }
+}
+
 
 
 /// The risk-set sizes and inclusion probabilities of a design.
