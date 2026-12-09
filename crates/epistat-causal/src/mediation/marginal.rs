@@ -3,7 +3,8 @@
 //! their covariance from the stacked influence functions.
 
 use epistat_core::{
-    Coefficients, Covariance, EffectScale, Estimate, Glance, Level, Tidy, VarianceKind,
+    Acceptances, Coefficients, Covariance, Diagnostics, EffectScale, Estimate, Glance, Level, Tidy,
+    VarianceKind,
 };
 use epistat_inference::{Clusters, Influence};
 
@@ -81,6 +82,17 @@ pub struct MarginalMediation {
     n: (usize, usize),
     /// The level of the intervals.
     level: Level,
+    pub(crate) diagnostics: Diagnostics,
+    pub(crate) rows: Option<Vec<usize>>,
+}
+
+impl MarginalMediation {
+    /// The rows of the table the estimate used, when rows with a null were
+    /// left out; `None` when every row was used.
+    #[must_use]
+    pub fn rows(&self) -> Option<&[usize]> {
+        self.rows.as_deref()
+    }
 }
 
 /// The table of the nested means `y11`, `y10`, `y01` and `y00` (`yem` with
@@ -116,7 +128,7 @@ impl Tidy for MarginalMediation {
     }
 }
 
-crate::fitted::fitted!(MarginalMediation, "Natural effects by weighting", |s| diagnostics &crate::fitted::CLEAN, glance Glance::new(s.n.0, s.n.1));
+crate::fitted::fitted!(MarginalMediation, "Natural and interventional effects", |s| diagnostics &s.diagnostics, glance Glance::new(s.n.0, s.n.1));
 
 /// The estimates of an estimator of the nested means and their influence
 /// functions on the dfbeta scale, `theta_hat - theta ~ sum_i D_i`.
@@ -217,5 +229,7 @@ pub(crate) fn finish(
         values: estimates,
         covariance,
         n: (n, used),
+        diagnostics: Diagnostics::new(Acceptances::none()),
+        rows: None,
     })
 }

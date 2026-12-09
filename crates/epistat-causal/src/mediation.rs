@@ -137,15 +137,17 @@ mod weighting;
 pub use efficient::{
     EfficientEstimator, EfficientInput, EfficientLearners, EfficientOptions, mediate_efficient,
 };
-pub use interventional::{InterventionalInput, InterventionalOptions, mediate_interventional};
+pub use interventional::{InterventionalInput, MediateInterventional};
 pub(crate) use marginal::proportion_defined;
 pub use marginal::{FittedModel, MarginalMediation};
-pub use weighting::{WeightingForm, WeightingOptions, mediate_weighting};
+pub use weighting::{MediateWeighting, WeightingForm};
 
 use epistat_core::{
-    Bootstrap, CaseWeights, Coefficients, Covariance, EffectScale, Estimate, Glance, Level, Scale,
-    Tidy, VarianceKind,
+    Acceptances, Bootstrap, CaseWeights, CodeOrder, Coded, Coefficients, Col, Covariance,
+    Diagnostics, EffectScale, Estimate, Estimator, FitError, Glance, Level, Missing, Scale, Table,
+    Tidy, VarianceKind, Weights,
 };
+use epistat_linalg::design::{Design, Intercept, Terms};
 use epistat_glm::engine::GlmData;
 use epistat_glm::{Family, Glm, GlmFit, Link};
 use epistat_inference::bootstrap::unit_counts_of;
@@ -155,6 +157,7 @@ use epistat_linalg::{Mat, MatMut, congruence};
 use rayon::prelude::*;
 
 use crate::dual::Dual;
+use crate::bind::{Kept, WeightRole, columns, design, outcome_column, required};
 use crate::error::{Error, Model, Result, empty};
 use crate::shared::{
     case_weights, check_finite, check_len, clusters, coefficient_table, compensated, finite_design,
@@ -165,6 +168,8 @@ use crate::stack::fit_influence_into;
 /// The model of the mediator or of the outcome.
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum Regression {
     /// Linear regression, for a continuous variable.
     Linear,
@@ -175,6 +180,8 @@ pub enum Regression {
 /// The variance of the effects.
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum MediationVariance {
     /// The delta method with each model's model-based covariance, as
     /// `regmedint`.
@@ -187,7 +194,8 @@ pub enum MediationVariance {
     Bootstrap(Bootstrap),
 }
 
-/// The data of [`mediate_regression`].
+/// The data of [`MediateRegression::fit_data`] and
+/// [`MediateWeighting::fit_data`].
 #[derive(Debug, Clone, Copy)]
 pub struct MediationInput<'a> {
     /// The outcome.
@@ -209,9 +217,10 @@ pub struct MediationInput<'a> {
     pub cluster: Option<&'a [u32]>,
 }
 
-/// What [`mediate_regression`] does besides the data.
+/// What the regression estimator does besides the data, as the
+/// specification gives it.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct MediationOptions {
+pub(crate) struct MediationOptions {
     /// The model of the mediator, linear by default.
     pub mediator_model: Regression,
     /// The model of the outcome, linear by default.
@@ -229,21 +238,6 @@ pub struct MediationOptions {
     pub variance: MediationVariance,
     /// The level of the confidence limits, by default 95%.
     pub level: Level,
-}
-
-impl Default for MediationOptions {
-    fn default() -> Self {
-        Self {
-            mediator_model: Regression::Linear,
-            outcome_model: Regression::Linear,
-            interaction: true,
-            exposed: 1.0,
-            reference: 0.0,
-            mediator_level: 0.0,
-            variance: MediationVariance::ModelBased,
-            level: Level::default(),
-        }
-    }
 }
 
 /// The effects of [`mediate_regression`].
@@ -288,6 +282,9 @@ pub struct Mediation {
     n: (usize, usize),
     /// The level of the intervals.
     level: Level,
+    diagnostics: Diagnostics,
+    rows: Option<Vec<usize>>,
+    spec: Option<MediateRegression>,
 }
 
 const NAMES: [&str; 6] = ["cde", "pnde", "tnie", "tnde", "pnie", "te"];
@@ -329,7 +326,320 @@ impl Tidy for Mediation {
     }
 }
 
-crate::fitted::fitted!(Mediation, "Natural and controlled effects by the regression formulas", |s| diagnostics &crate::fitted::CLEAN, glance Glance::new(s.n.0, s.n.1));
+crate::fitted::fitted!(Mediation, "Natural and controlled effects by the regression formulas", |s| diagnostics &s.diagnostics, glance Glance::new(s.n.0, s.n.1));
+
+/// The two levels of the exposure a mediation estimate contrasts.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct ExposureLevels {
+    /// The exposed level `a`.
+    pub exposed: f64,
+    /// The reference level `a*`.
+    pub reference: f64,
+}
+
+/// The models of the mediator and of the outcome of
+/// [`MediateRegression`], which set the scale of the effects.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct MediationModels {
+    /// The model of the mediator, `regmedint`'s `mreg`.
+    pub mediator: Regression,
+    /// The model of the outcome, `regmedint`'s `yreg`: linear for effects
+    /// as differences, logistic for odds ratios.
+    pub outcome: Regression,
+}
+
+/// The roles of a mediation estimator, by the names its specification
+/// gives.
+pub(crate) struct MediationRoles<'s> {
+    pub outcome: Option<&'s str>,
+    pub exposure: Option<&'s str>,
+    pub mediator: Option<&'s str>,
+    pub confounder: Option<&'s str>,
+    pub covariates: &'s Terms,
+    pub weights: Option<&'s Weights>,
+    pub cluster: Option<&'s str>,
+    pub cluster_order: CodeOrder,
+    pub missing: Missing,
+}
+
+/// A table bound to the roles of a mediation estimator.
+pub(crate) struct BoundMediation<'t> {
+    pub outcome: Col<'t, f64>,
+    pub exposure: Col<'t, f64>,
+    pub mediator: Col<'t, f64>,
+    pub confounder: Option<Col<'t, f64>>,
+    pub covariates: Design,
+    weights: WeightRole<'t>,
+    clusters: Option<Coded<'t>>,
+}
+
+impl MediationRoles<'_> {
+    /// The rows of `data` the fit reads.
+    pub(crate) fn kept<'t>(&self, data: &Table<'t>, counts: Option<&[u32]>) -> Result<Kept<'t>> {
+        let read = columns(
+            &[self.outcome, self.exposure, self.mediator, self.confounder, self.cluster],
+            self.weights,
+            &[self.covariates],
+        );
+        Kept::of(data, &read, self.missing, counts)
+    }
+
+    /// The roles read from `table`, each variable a number or a bool read as
+    /// 0 and 1, and the covariates' design without an intercept.
+    pub(crate) fn bind<'t>(
+        &self,
+        table: &Table<'t>,
+        counts: Option<&[u32]>,
+    ) -> Result<BoundMediation<'t>> {
+        let variable = |role: &'static str, name: Option<&str>| -> Result<Col<'t, f64>> {
+            outcome_column(table, required(role, name)?)
+        };
+        Ok(BoundMediation {
+            outcome: variable("outcome", self.outcome)?,
+            exposure: variable("exposure", self.exposure)?,
+            mediator: variable("mediator", self.mediator)?,
+            confounder: self
+                .confounder
+                .map(|name| outcome_column(table, name))
+                .transpose()?,
+            covariates: design(table, self.covariates, Intercept::Excluded, Model::Outcome)?,
+            weights: WeightRole::read(table, self.weights, counts)?,
+            clusters: crate::bind::clusters(table, self.cluster, self.cluster_order)?,
+        })
+    }
+}
+
+impl BoundMediation<'_> {
+    /// The case weights.
+    pub(crate) fn case_weights(&self) -> Result<Option<CaseWeights<'_>>> {
+        self.weights.case_weights()
+    }
+
+    /// The cluster code of each row.
+    pub(crate) fn cluster(&self) -> Option<&[u32]> {
+        self.clusters.as_ref().map(|c| c.codes().values())
+    }
+
+    /// The engine view of the bound table, with the covariate values the
+    /// effects are evaluated at.
+    pub(crate) fn input<'b>(&'b self, covariates_at: Option<&'b [f64]>) -> Result<MediationInput<'b>> {
+        Ok(MediationInput {
+            outcome: self.outcome.values(),
+            exposure: self.exposure.values(),
+            mediator: self.mediator.values(),
+            covariates: self.covariates.x(),
+            covariates_at,
+            weight: self.case_weights()?,
+            cluster: self.cluster(),
+        })
+    }
+}
+
+/// The roles of a mediation specification, which has the fields `outcome`,
+/// `exposure`, `mediator`, `covariates`, `weights`, `cluster`,
+/// `cluster_order` and `missing`, and the confounder given.
+macro_rules! mediation_roles {
+    ($spec:expr, $confounder:expr) => {
+        $crate::mediation::MediationRoles {
+            outcome: $spec.outcome.as_deref(),
+            exposure: $spec.exposure.as_deref(),
+            mediator: $spec.mediator.as_deref(),
+            confounder: $confounder,
+            covariates: &$spec.covariates,
+            weights: $spec.weights.as_ref(),
+            cluster: $spec.cluster.as_deref(),
+            cluster_order: $spec.cluster_order,
+            missing: $spec.missing,
+        }
+    };
+}
+pub(crate) use mediation_roles;
+
+epistat_core::spec! {
+    /// Natural and controlled direct and indirect effects by the regression
+    /// formulas of Valeri and VanderWeele, as `regmedint::regmedint`: the
+    /// outcome, exposure, mediator, case weights and clusters by name, the
+    /// covariates of both models, the two models and the two levels of the
+    /// exposure contrasted.
+    ///
+    /// ```
+    /// use epistat_causal::mediation::{
+    ///     ExposureLevels, MediateRegression, MediationModels, Regression,
+    /// };
+    /// use epistat_core::Table;
+    /// use epistat_linalg::design::Terms;
+    ///
+    /// let n = 200;
+    /// let a: Vec<f64> = (0..n).map(|i| f64::from(u8::from(i % 3 == 0))).collect();
+    /// let c: Vec<f64> = (0..n).map(|i| ((i * 7) % 10) as f64 / 10.0).collect();
+    /// let m: Vec<f64> = (0..n).map(|i| 0.5 * a[i] + c[i] + ((i * 13) % 7) as f64 / 7.0).collect();
+    /// let y: Vec<f64> = (0..n).map(|i| a[i] + 2.0 * m[i] + ((i * 5) % 11) as f64 / 11.0).collect();
+    /// let data = Table::builder()
+    ///     .f64("y", &y).f64("a", &a).f64("m", &m).f64("c", &c)
+    ///     .build()?;
+    /// let models = MediationModels { mediator: Regression::Linear, outcome: Regression::Linear };
+    /// let levels = ExposureLevels { exposed: 1.0, reference: 0.0 };
+    /// let fit = MediateRegression::new(models, levels)
+    ///     .outcome("y")
+    ///     .exposure("a")
+    ///     .mediator("m")
+    ///     .covariates(Terms::new().numeric("c"))
+    ///     .fit(&data)?;
+    /// assert!((fit.total_indirect.estimate - 1.0).abs() < 0.2);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct MediateRegression {
+        required {
+            /// The models of the mediator and of the outcome.
+            models / get_models: MediationModels, r "mreg";
+            /// The exposed and reference levels of the exposure.
+            levels / get_levels: ExposureLevels, r "a0";
+        }
+        optional {
+            /// The covariates of both models.
+            covariates / get_covariates: Terms = Terms::new(), r "cvar";
+            /// Whether the outcome model has the exposure-mediator product.
+            interaction / get_interaction: bool = true, r "interaction";
+            /// The mediator level of the controlled direct effect.
+            mediator_level / get_mediator_level: f64 = 0.0, r "m_cde";
+            /// The variance of the effects: the delta method with the
+            /// model-based covariances, as `regmedint`, by default.
+            variance / get_variance: MediationVariance = MediationVariance::ModelBased, r _;
+            /// The level of the intervals.
+            level / get_level: Level = Level::P95, r _;
+            /// What a null in a column a role or term reads does: refused by
+            /// default, or with [`Missing::DropRows`] its row left out and
+            /// counted in the diagnostics.
+            missing / get_missing: Missing = Missing::Error, r _;
+            /// The order in which the cluster role numbers its labels.
+            cluster_order / get_cluster_order: CodeOrder = CodeOrder::Natural, r _;
+        }
+        maybe {
+            /// The column of the outcome: a number, or a bool or 0 and 1.
+            outcome / get_outcome: String, r "yvar";
+            /// The column of the exposure: a number, or a bool or 0 and 1.
+            exposure / get_exposure: String, r "avar";
+            /// The column of the mediator: a number, or a bool or 0 and 1.
+            mediator / get_mediator: String, r "mvar";
+            /// The covariate values the effects are evaluated at, one per
+            /// column of the covariates' design; their weighted means when
+            /// unset.
+            covariates_at / get_covariates_at: Vec<f64>, r "c_cond";
+            /// The column of the case weights and what they mean; frequency
+            /// weights are refused.
+            weights / get_weights: Weights, r _;
+            /// The column of the clusters of the robust or bootstrap
+            /// variance.
+            cluster / get_cluster: String, r _;
+        }
+    }
+}
+
+impl MediateRegression {
+    /// The effects from `data`, the roles read from the columns the
+    /// specification names and the covariates' design built from its terms
+    /// without an intercept.
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Failed`] with [`Error::Input`] for a role not set, a
+    /// column missing or of a kind its role cannot read and a null unless
+    /// [`Missing::DropRows`] is set; [`Error::Linalg`] for a design that
+    /// cannot be built; [`Error::Unsupported`] for frequency weights; and
+    /// the errors of [`fit_data`](Self::fit_data).
+    pub fn fit(&self, data: &Table<'_>) -> core::result::Result<Mediation, FitError<Mediation, Error>> {
+        self.fit_counted(data, None)
+    }
+
+    fn fit_counted(
+        &self,
+        data: &Table<'_>,
+        counts: Option<&[u32]>,
+    ) -> core::result::Result<Mediation, FitError<Mediation, Error>> {
+        let roles = mediation_roles!(self, None);
+        let kept = roles.kept(data, counts)?;
+        let bound = roles.bind(kept.table(data), kept.counts(counts))?;
+        let mut fit = self.fit_data(&bound.input(None)?)?;
+        fit.diagnostics = kept.record(fit.diagnostics);
+        fit.rows = kept.rows().map(<[usize]>::to_vec);
+        Ok(fit)
+    }
+
+    /// The effects on the columns of `input`, the engine of
+    /// [`fit`](Self::fit). The specification's roles and terms are not read;
+    /// its covariate values are, when `input` has none.
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Failed`] with [`Error::Input`] for inputs of different
+    /// lengths, no persons, a value that is not finite and covariate values
+    /// of another length than the covariates; [`Error::Invalid`] for a
+    /// logistic model of a variable that is not 0 and 1, the reference and
+    /// exposed levels equal, clusters with the model-based variance and too
+    /// few clusters for the robust one, and no bootstrap replicate whose
+    /// models fit; [`Error::Aliased`], [`Error::NotConverged`] and
+    /// [`Error::Fit`] for a model that has an aliased column, does not
+    /// converge or does not fit.
+    pub fn fit_data(
+        &self,
+        input: &MediationInput<'_>,
+    ) -> core::result::Result<Mediation, FitError<Mediation, Error>> {
+        let opts = MediationOptions {
+            mediator_model: self.models.mediator,
+            outcome_model: self.models.outcome,
+            interaction: self.interaction,
+            exposed: self.levels.exposed,
+            reference: self.levels.reference,
+            mediator_level: self.mediator_level,
+            variance: self.variance,
+            level: self.level,
+        };
+        let mut input = *input;
+        if input.covariates_at.is_none() {
+            input.covariates_at = self.covariates_at.as_deref();
+        }
+        let mut fit = mediate_regression(&input, &opts)?;
+        fit.spec = Some(self.clone());
+        Ok(fit)
+    }
+}
+
+impl Estimator for MediateRegression {
+    type Fit = Mediation;
+    type Error = Error;
+
+    fn fit(&self, data: &Table<'_>) -> core::result::Result<Mediation, FitError<Mediation, Error>> {
+        Self::fit(self, data)
+    }
+
+    /// The fit with the resample counts multiplying the case weights.
+    fn fit_resampled(
+        &self,
+        data: &Table<'_>,
+        counts: &[u32],
+    ) -> core::result::Result<Mediation, FitError<Mediation, Error>> {
+        self.fit_counted(data, Some(counts))
+    }
+}
+
+impl Mediation {
+    /// The specification of the fit, `None` for a fit through the engine
+    /// alone.
+    #[must_use]
+    pub fn spec(&self) -> Option<&MediateRegression> {
+        self.spec.as_ref()
+    }
+
+    /// The rows of the table the fit used, when rows with a null were left
+    /// out; `None` when every row was used.
+    #[must_use]
+    pub fn rows(&self) -> Option<&[usize]> {
+        self.rows.as_deref()
+    }
+}
 
 /// The fitted models: the parameters `phi = (b, t, s^2)` and what the
 /// variances need.
@@ -696,30 +1006,6 @@ fn bootstrap_estimate(value: f64, draws: &[f64], level: Level, log: bool) -> Res
 /// formulas of Valeri and VanderWeele, with the delta-method or bootstrap
 /// variance.
 ///
-/// ```
-/// use epistat_causal::mediation::{MediationInput, MediationOptions, mediate_regression};
-/// use epistat_linalg::Mat;
-///
-/// let n = 200;
-/// let a: Vec<f64> = (0..n).map(|i| f64::from(u8::from(i % 3 == 0))).collect();
-/// let c = Mat::from_fn(n, 1, |i, _| ((i * 7) % 10) as f64 / 10.0);
-/// let m: Vec<f64> = (0..n).map(|i| 0.5 * a[i] + c[(i, 0)] + ((i * 13) % 7) as f64 / 7.0).collect();
-/// let y: Vec<f64> = (0..n).map(|i| a[i] + 2.0 * m[i] + ((i * 5) % 11) as f64 / 11.0).collect();
-/// let input = MediationInput {
-///     outcome: &y,
-///     exposure: &a,
-///     mediator: &m,
-///     covariates: c.as_ref(),
-///     covariates_at: None,
-///     weight: None,
-///     cluster: None,
-/// };
-/// let fit = mediate_regression(&input, &MediationOptions::default())?;
-/// let indirect = fit.total_indirect.estimate;
-/// assert!((indirect - 1.0).abs() < 0.2);
-/// # Ok::<(), epistat_causal::Error>(())
-/// ```
-///
 /// # Errors
 ///
 /// [`Error::Input`] for inputs of different lengths, no persons, a value
@@ -730,7 +1016,7 @@ fn bootstrap_estimate(value: f64, draws: &[f64], level: Level, log: bool) -> Res
 /// bootstrap replicate whose models fit; [`Error::Aliased`],
 /// [`Error::NotConverged`] and [`Error::Fit`] for a model that has an aliased
 /// column, does not converge or does not fit.
-pub fn mediate_regression(
+pub(crate) fn mediate_regression(
     input: &MediationInput<'_>,
     opts: &MediationOptions,
 ) -> Result<Mediation> {
@@ -859,6 +1145,9 @@ pub fn mediate_regression(
         effects: values,
         covariance,
         n: (n, omega.iter().filter(|&&w| w > 0.0).count()),
+        diagnostics: Diagnostics::new(Acceptances::none()),
+        rows: None,
+        spec: None,
     })
 }
 

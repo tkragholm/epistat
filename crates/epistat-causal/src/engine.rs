@@ -18,6 +18,8 @@
 //! | [`GpsInput`] | [`Gps::fit_data`](crate::gps::Gps::fit_data) |
 //! | [`IvInput`] | [`TwoSls::fit_data`](crate::iv::TwoSls::fit_data), [`Tsri::fit_data`](crate::iv::Tsri::fit_data) |
 //! | [`WaldInput`] | [`WaldIv::fit_data`](crate::iv::WaldIv::fit_data) |
+//! | [`MediationInput`] | [`MediateRegression::fit_data`](crate::mediation::MediateRegression::fit_data), [`MediateWeighting::fit_data`](crate::mediation::MediateWeighting::fit_data) |
+//! | [`InterventionalInput`] | [`MediateInterventional::fit_data`](crate::mediation::MediateInterventional::fit_data) |
 //!
 //! Each view is checked when it is fitted. The engine has no promise beyond
 //! that of the crate's version.
@@ -27,3 +29,4 @@ pub use crate::balance::{CbpsInput, EntropyInput};
 pub use crate::gcomputation::GcomputationInput;
 pub use crate::gps::{GpsInput, GpsTreatment};
 pub use crate::iv::{IvInput, WaldInput};
+pub use crate::mediation::{InterventionalInput, MediationInput};

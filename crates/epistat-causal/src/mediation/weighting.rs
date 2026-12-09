@@ -84,13 +84,16 @@
 //! 5. Stefanski LA, Boos DD. The calculus of M-estimation. Am Stat.
 //!    2002;56(1):29-38.
 
-use epistat_core::Level;
+use epistat_core::{CodeOrder, Estimator, FitError, Level, Missing, Table, Weights};
 use epistat_glm::{Family, Link};
+use epistat_linalg::design::Terms;
 use epistat_linalg::{Mat, MatRef};
 use epistat_stats::logistic::expit;
 
 use super::marginal::{FittedModel, MarginalMediation, NestedMeans, finish};
-use super::{MediationInput, Regression, residual_variance_influence};
+use super::{
+    ExposureLevels, MediationInput, Regression, mediation_roles, residual_variance_influence,
+};
 use crate::error::{Error, Model, Result, empty};
 use crate::shared::{
     case_weights, check_arms, check_finite, check_len, compensated, finite_design, fit_glm,
@@ -98,21 +101,25 @@ use crate::shared::{
 };
 use crate::stack::{NuisanceRef, estimated_influence, fit_influence, root_glm};
 
-/// The weights of [`mediate_weighting`].
+/// The weights of [`MediateWeighting`].
 #[non_exhaustive]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum WeightingForm {
     /// The ratio of the mediator's probabilities (or densities) under the two
     /// exposure levels, from a model of the mediator.
+    #[default]
     MediatorRatio,
     /// The ratio of the exposure's probabilities given the mediator, from a
     /// logistic model of the exposure on the mediator and the covariates.
     ExposureModels,
 }
 
-/// What [`mediate_weighting`] does besides the data.
+/// What the weighting estimator does besides the data, as the specification
+/// gives it.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct WeightingOptions {
+pub(crate) struct WeightingOptions {
     /// The weights, by default [`WeightingForm::MediatorRatio`].
     pub form: WeightingForm,
     /// The model of the mediator for [`WeightingForm::MediatorRatio`],
@@ -128,19 +135,6 @@ pub struct WeightingOptions {
     pub mediator_level: f64,
     /// The level of the confidence limits, by default 95%.
     pub level: Level,
-}
-
-impl Default for WeightingOptions {
-    fn default() -> Self {
-        Self {
-            form: WeightingForm::MediatorRatio,
-            mediator_model: Regression::Linear,
-            exposed: 1.0,
-            reference: 0.0,
-            mediator_level: 0.0,
-            level: Level::default(),
-        }
-    }
 }
 
 /// The weight of each person in the mean of one exposure level, 0 outside
@@ -195,29 +189,6 @@ fn probability(v: f64, p: f64) -> f64 {
 /// on `(1, M, C)`, each fitted with the case weights. Their coefficients are
 /// in [`MarginalMediation::models`], in that order.
 ///
-/// ```
-/// use epistat_causal::mediation::{MediationInput, WeightingOptions, mediate_weighting};
-/// use epistat_linalg::Mat;
-///
-/// let n = 400;
-/// let c = Mat::from_fn(n, 1, |i, _| ((i * 7) % 10) as f64 / 10.0);
-/// let a: Vec<f64> = (0..n).map(|i| f64::from(u8::from((i * 13) % 10 < 3 + (i % 4)))).collect();
-/// let m: Vec<f64> = (0..n).map(|i| 0.5 * a[i] + c[(i, 0)] + ((i * 17) % 7) as f64 / 7.0).collect();
-/// let y: Vec<f64> = (0..n).map(|i| a[i] + 2.0 * m[i] + ((i * 5) % 11) as f64 / 11.0).collect();
-/// let input = MediationInput {
-///     outcome: &y,
-///     exposure: &a,
-///     mediator: &m,
-///     covariates: c.as_ref(),
-///     covariates_at: None,
-///     weight: None,
-///     cluster: None,
-/// };
-/// let fit = mediate_weighting(&input, &WeightingOptions::default())?;
-/// assert!(fit.total_indirect.se.is_some());
-/// # Ok::<(), epistat_causal::Error>(())
-/// ```
-///
 /// # Errors
 ///
 /// [`Error::Input`] for inputs of different lengths, no persons and a value
@@ -229,7 +200,7 @@ fn probability(v: f64, p: f64) -> f64 {
 /// [`Error::NotConverged`] and [`Error::Fit`] for a model that has an aliased
 /// column, does not converge or does not fit; [`Error::Separation`] for a
 /// fitted probability of the exposure numerically 0 or 1.
-pub fn mediate_weighting(
+pub(crate) fn mediate_weighting(
     input: &MediationInput<'_>,
     opts: &WeightingOptions,
 ) -> Result<MarginalMediation> {
@@ -571,5 +542,171 @@ fn check_extreme(p: &[f64], omega: &[f64], model: Model) -> Result<()> {
     match (0..p.len()).find(|&i| omega[i] > 0.0 && (p[i] < eps10 || p[i] > 1.0 - eps10)) {
         Some(row) => Err(Error::Separation { model, row }),
         None => Ok(()),
+    }
+}
+
+epistat_core::spec! {
+    /// Natural direct and indirect effects by weighting, as
+    /// `CMAverse::cmest(model = "wb")`: the outcome, exposure, mediator,
+    /// case weights and clusters by name, the covariates of the models, and
+    /// the two levels of the exposure contrasted. The nested means are Hájek
+    /// means of the outcome, with the variance of the stacked estimating
+    /// equations of the means and the models.
+    ///
+    /// ```
+    /// use epistat_causal::mediation::{ExposureLevels, MediateWeighting};
+    /// use epistat_core::Table;
+    /// use epistat_linalg::design::Terms;
+    ///
+    /// let n = 400;
+    /// let c: Vec<f64> = (0..n).map(|i| ((i * 7) % 10) as f64 / 10.0).collect();
+    /// let a: Vec<f64> = (0..n).map(|i| f64::from(u8::from((i * 13) % 10 < 3 + (i % 4)))).collect();
+    /// let m: Vec<f64> = (0..n).map(|i| 0.5 * a[i] + c[i] + ((i * 17) % 7) as f64 / 7.0).collect();
+    /// let y: Vec<f64> = (0..n).map(|i| a[i] + 2.0 * m[i] + ((i * 5) % 11) as f64 / 11.0).collect();
+    /// let data = Table::builder()
+    ///     .f64("y", &y).f64("a", &a).f64("m", &m).f64("c", &c)
+    ///     .build()?;
+    /// let fit = MediateWeighting::new(ExposureLevels { exposed: 1.0, reference: 0.0 })
+    ///     .outcome("y")
+    ///     .exposure("a")
+    ///     .mediator("m")
+    ///     .covariates(Terms::new().numeric("c"))
+    ///     .fit(&data)?;
+    /// assert!(fit.total_indirect.se.is_some());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct MediateWeighting {
+        required {
+            /// The exposed and reference levels of the exposure.
+            levels / get_levels: ExposureLevels, r "astar";
+        }
+        optional {
+            /// The covariates of the models.
+            covariates / get_covariates: Terms = Terms::new(), r "basec";
+            /// The weights: the ratio of the mediator's probabilities by
+            /// default, or the exposure's given the mediator.
+            form / get_form: WeightingForm = WeightingForm::MediatorRatio, r _;
+            /// The model of the mediator of [`WeightingForm::MediatorRatio`].
+            mediator_model / get_mediator_model: Regression = Regression::Linear, r "mreg";
+            /// The mediator level of the controlled direct effect, 0 or 1;
+            /// the effect is given for a logistic mediator model with
+            /// [`WeightingForm::MediatorRatio`].
+            mediator_level / get_mediator_level: f64 = 0.0, r "mval";
+            /// The level of the intervals.
+            level / get_level: Level = Level::P95, r _;
+            /// What a null in a column a role or term reads does: refused by
+            /// default, or with [`Missing::DropRows`] its row left out and
+            /// counted in the diagnostics.
+            missing / get_missing: Missing = Missing::Error, r _;
+            /// The order in which the cluster role numbers its labels.
+            cluster_order / get_cluster_order: CodeOrder = CodeOrder::Natural, r _;
+        }
+        maybe {
+            /// The column of the outcome: a number, or a bool or 0 and 1.
+            outcome / get_outcome: String, r "outcome";
+            /// The column of the exposure: a number, or a bool or 0 and 1.
+            exposure / get_exposure: String, r "exposure";
+            /// The column of the mediator: a number, or a bool or 0 and 1.
+            mediator / get_mediator: String, r "mediator";
+            /// The column of the case weights and what they mean; frequency
+            /// weights are refused.
+            weights / get_weights: Weights, r _;
+            /// The column of the clusters.
+            cluster / get_cluster: String, r _;
+        }
+    }
+}
+
+impl MediateWeighting {
+    /// The effects from `data`, the roles read from the columns the
+    /// specification names and the covariates' design built from its terms
+    /// without an intercept.
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Failed`] with [`Error::Input`] for a role not set, a
+    /// column missing or of a kind its role cannot read and a null unless
+    /// [`Missing::DropRows`] is set; [`Error::Linalg`] for a design that
+    /// cannot be built; [`Error::Unsupported`] for frequency weights; and
+    /// the errors of [`fit_data`](Self::fit_data).
+    pub fn fit(
+        &self,
+        data: &Table<'_>,
+    ) -> core::result::Result<MarginalMediation, FitError<MarginalMediation, Error>> {
+        self.fit_counted(data, None)
+    }
+
+    fn fit_counted(
+        &self,
+        data: &Table<'_>,
+        counts: Option<&[u32]>,
+    ) -> core::result::Result<MarginalMediation, FitError<MarginalMediation, Error>> {
+        let roles = mediation_roles!(self, None);
+        let kept = roles.kept(data, counts)?;
+        let bound = roles.bind(kept.table(data), kept.counts(counts))?;
+        let mut fit = self.fit_data(&bound.input(None)?)?;
+        fit.diagnostics = kept.record(fit.diagnostics);
+        fit.rows = kept.rows().map(<[usize]>::to_vec);
+        Ok(fit)
+    }
+
+    /// The effects on the columns of `input`, the engine of
+    /// [`fit`](Self::fit). The specification's roles and terms are not read.
+    ///
+    /// The propensity model is the logistic model of being at the exposed
+    /// level on `(1, C)`; the mediator model, of the mediator on `(1, A,
+    /// C)`; and the model of the exposure given the mediator, of being at
+    /// the exposed level on `(1, M, C)`, each fitted with the case weights.
+    /// Their coefficients are in [`MarginalMediation::models`], in that
+    /// order.
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Failed`] with [`Error::Input`] for inputs of different
+    /// lengths, no persons and a value that is not finite;
+    /// [`Error::Invalid`] for an exposure with a value other than the two
+    /// levels or a level without persons of positive weight, equal levels, a
+    /// logistic model of a mediator that is not 0 and 1, covariate values
+    /// given, and a mediator level of the controlled direct effect other
+    /// than 0 and 1 or that no one at an exposure level has;
+    /// [`Error::Aliased`], [`Error::NotConverged`] and [`Error::Fit`] for a
+    /// model that has an aliased column, does not converge or does not fit;
+    /// [`Error::Separation`] for a fitted probability of the exposure
+    /// numerically 0 or 1.
+    pub fn fit_data(
+        &self,
+        input: &MediationInput<'_>,
+    ) -> core::result::Result<MarginalMediation, FitError<MarginalMediation, Error>> {
+        let opts = WeightingOptions {
+            form: self.form,
+            mediator_model: self.mediator_model,
+            exposed: self.levels.exposed,
+            reference: self.levels.reference,
+            mediator_level: self.mediator_level,
+            level: self.level,
+        };
+        Ok(mediate_weighting(input, &opts)?)
+    }
+}
+
+impl Estimator for MediateWeighting {
+    type Fit = MarginalMediation;
+    type Error = Error;
+
+    fn fit(
+        &self,
+        data: &Table<'_>,
+    ) -> core::result::Result<MarginalMediation, FitError<MarginalMediation, Error>> {
+        Self::fit(self, data)
+    }
+
+    /// The fit with the resample counts multiplying the case weights.
+    fn fit_resampled(
+        &self,
+        data: &Table<'_>,
+        counts: &[u32],
+    ) -> core::result::Result<MarginalMediation, FitError<MarginalMediation, Error>> {
+        self.fit_counted(data, Some(counts))
     }
 }

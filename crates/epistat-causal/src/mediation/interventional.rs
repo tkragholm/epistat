@@ -91,12 +91,13 @@
 //! 4. Liu Q, Pierce DA. A note on Gauss-Hermite quadrature. Biometrika.
 //!    1994;81(3):624-9.
 
-use epistat_core::{CaseWeights, Level};
+use epistat_core::{CaseWeights, CodeOrder, Estimator, FitError, Level, Missing, Table, Weights};
+use epistat_linalg::design::Terms;
 use epistat_glm::{Family, Link};
 use epistat_linalg::{Mat, MatRef};
 
 use super::marginal::{FittedModel, MarginalMediation, NestedMeans, finish};
-use super::{Regression, residual_variance_influence};
+use super::{ExposureLevels, Regression, mediation_roles, residual_variance_influence};
 use crate::dual::Dual;
 use crate::error::{Error, Model, Result, domain, empty};
 use crate::shared::{
@@ -104,7 +105,7 @@ use crate::shared::{
 };
 use crate::stack::{Correction, corrected_influence, fit_influence, root_glm};
 
-/// The data of [`mediate_interventional`].
+/// The data of [`MediateInterventional::fit_data`].
 #[derive(Debug, Clone, Copy)]
 pub struct InterventionalInput<'a> {
     /// The outcome.
@@ -126,9 +127,10 @@ pub struct InterventionalInput<'a> {
     pub cluster: Option<&'a [u32]>,
 }
 
-/// What [`mediate_interventional`] does besides the data.
+/// What the interventional estimator does besides the data, as the
+/// specification gives it.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct InterventionalOptions {
+pub(crate) struct InterventionalOptions {
     /// The model of the confounder, linear by default.
     pub confounder_model: Regression,
     /// The model of the mediator, linear by default.
@@ -149,22 +151,6 @@ pub struct InterventionalOptions {
     pub nodes: usize,
     /// The level of the confidence limits, by default 95%.
     pub level: Level,
-}
-
-impl Default for InterventionalOptions {
-    fn default() -> Self {
-        Self {
-            confounder_model: Regression::Linear,
-            mediator_model: Regression::Linear,
-            outcome_model: Regression::Linear,
-            interaction: true,
-            exposed: 1.0,
-            reference: 0.0,
-            mediator_level: 0.0,
-            nodes: 32,
-            level: Level::default(),
-        }
-    }
 }
 
 /// Where each model's parameters sit in `phi`: the coefficients from
@@ -336,36 +322,6 @@ impl Parameters<'_> {
 /// outcome's on `(1, A, M, A M, L, C)`, without `A M` when the interaction is
 /// left out.
 ///
-/// ```
-/// use epistat_causal::mediation::{
-///     InterventionalInput, InterventionalOptions, Regression, mediate_interventional,
-/// };
-/// use epistat_linalg::Mat;
-///
-/// let n = 400;
-/// let c = Mat::from_fn(n, 1, |i, _| ((i * 7) % 10) as f64 / 10.0);
-/// let a: Vec<f64> = (0..n).map(|i| f64::from(u8::from((i * 13) % 10 < 3 + (i % 4)))).collect();
-/// let l: Vec<f64> = (0..n).map(|i| f64::from(u8::from((i * 11 + 3) % 7 < 2 + 2 * a[i] as usize))).collect();
-/// let m: Vec<f64> = (0..n).map(|i| 0.5 * a[i] + l[i] + ((i * 17) % 7) as f64 / 7.0).collect();
-/// let y: Vec<f64> = (0..n).map(|i| a[i] + 2.0 * m[i] + l[i] + ((i * 5) % 11) as f64 / 11.0).collect();
-/// let input = InterventionalInput {
-///     outcome: &y,
-///     exposure: &a,
-///     mediator: &m,
-///     confounder: &l,
-///     covariates: c.as_ref(),
-///     weight: None,
-///     cluster: None,
-/// };
-/// let options = InterventionalOptions {
-///     confounder_model: Regression::Logistic,
-///     ..InterventionalOptions::default()
-/// };
-/// let fit = mediate_interventional(&input, &options)?;
-/// assert!(fit.total_indirect.se.is_some());
-/// # Ok::<(), epistat_causal::Error>(())
-/// ```
-///
 /// # Errors
 ///
 /// [`Error::Input`] for inputs of different lengths, no persons, a value
@@ -374,7 +330,7 @@ impl Parameters<'_> {
 /// 1, equal or not finite levels, and too few clusters; [`Error::Aliased`],
 /// [`Error::NotConverged`] and [`Error::Fit`] for a model that has an
 /// aliased column, does not converge or does not fit.
-pub fn mediate_interventional(
+pub(crate) fn mediate_interventional(
     input: &InterventionalInput<'_>,
     opts: &InterventionalOptions,
 ) -> Result<MarginalMediation> {
@@ -570,4 +526,187 @@ pub fn mediate_interventional(
         opts.level,
         models,
     )
+}
+
+epistat_core::spec! {
+    /// Interventional direct and indirect effects by g-computation when the
+    /// exposure affects a confounder of the mediator and the outcome, as
+    /// `CMAverse::cmest(model = "gformula", postc = "l")`: the outcome,
+    /// exposure, mediator, that confounder, case weights and clusters by
+    /// name, the covariates of the three models, and the two levels of the
+    /// exposure contrasted, with the variance of the stacked estimating
+    /// equations.
+    ///
+    /// ```
+    /// use epistat_causal::mediation::{ExposureLevels, MediateInterventional, Regression};
+    /// use epistat_core::Table;
+    /// use epistat_linalg::design::Terms;
+    ///
+    /// let n = 400;
+    /// let c: Vec<f64> = (0..n).map(|i| ((i * 7) % 10) as f64 / 10.0).collect();
+    /// let a: Vec<f64> = (0..n).map(|i| f64::from(u8::from((i * 13) % 10 < 3 + (i % 4)))).collect();
+    /// let l: Vec<f64> = (0..n).map(|i| f64::from(u8::from((i * 11 + 3) % 7 < 2 + 2 * a[i] as usize))).collect();
+    /// let m: Vec<f64> = (0..n).map(|i| 0.5 * a[i] + l[i] + ((i * 17) % 7) as f64 / 7.0).collect();
+    /// let y: Vec<f64> = (0..n).map(|i| a[i] + 2.0 * m[i] + l[i] + ((i * 5) % 11) as f64 / 11.0).collect();
+    /// let data = Table::builder()
+    ///     .f64("y", &y).f64("a", &a).f64("m", &m).f64("l", &l).f64("c", &c)
+    ///     .build()?;
+    /// let fit = MediateInterventional::new(ExposureLevels { exposed: 1.0, reference: 0.0 })
+    ///     .outcome("y")
+    ///     .exposure("a")
+    ///     .mediator("m")
+    ///     .confounder("l")
+    ///     .confounder_model(Regression::Logistic)
+    ///     .covariates(Terms::new().numeric("c"))
+    ///     .fit(&data)?;
+    /// assert!(fit.total_indirect.se.is_some());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct MediateInterventional {
+        required {
+            /// The exposed and reference levels of the exposure.
+            levels / get_levels: ExposureLevels, r "astar";
+        }
+        optional {
+            /// The covariates of the three models.
+            covariates / get_covariates: Terms = Terms::new(), r "basec";
+            /// The model of the confounder, linear by default.
+            confounder_model / get_confounder_model: Regression = Regression::Linear, r "postcreg";
+            /// The model of the mediator, linear by default.
+            mediator_model / get_mediator_model: Regression = Regression::Linear, r "mreg";
+            /// The model of the outcome, linear by default.
+            outcome_model / get_outcome_model: Regression = Regression::Linear, r "yreg";
+            /// Whether the outcome model has the exposure-mediator product.
+            interaction / get_interaction: bool = true, r "EMint";
+            /// The mediator level of the controlled direct effect.
+            mediator_level / get_mediator_level: f64 = 0.0, r "mval";
+            /// The nodes of the Gauss-Hermite rule over a normal variable, 1
+            /// to 100.
+            nodes / get_nodes: usize = 32, r _;
+            /// The level of the intervals.
+            level / get_level: Level = Level::P95, r _;
+            /// What a null in a column a role or term reads does: refused by
+            /// default, or with [`Missing::DropRows`] its row left out and
+            /// counted in the diagnostics.
+            missing / get_missing: Missing = Missing::Error, r _;
+            /// The order in which the cluster role numbers its labels.
+            cluster_order / get_cluster_order: CodeOrder = CodeOrder::Natural, r _;
+        }
+        maybe {
+            /// The column of the outcome: a number, or a bool or 0 and 1.
+            outcome / get_outcome: String, r "outcome";
+            /// The column of the exposure: a number, or a bool or 0 and 1.
+            exposure / get_exposure: String, r "exposure";
+            /// The column of the mediator: a number, or a bool or 0 and 1.
+            mediator / get_mediator: String, r "mediator";
+            /// The column of the confounder of the mediator and the outcome
+            /// that the exposure affects: a number, or a bool or 0 and 1.
+            confounder / get_confounder: String, r "postc";
+            /// The column of the case weights and what they mean; frequency
+            /// weights are refused.
+            weights / get_weights: Weights, r _;
+            /// The column of the clusters.
+            cluster / get_cluster: String, r _;
+        }
+    }
+}
+
+impl MediateInterventional {
+    /// The effects from `data`, the roles read from the columns the
+    /// specification names and the covariates' design built from its terms
+    /// without an intercept.
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Failed`] with [`Error::Input`] for a role not set, a
+    /// column missing or of a kind its role cannot read and a null unless
+    /// [`Missing::DropRows`] is set; [`Error::Linalg`] for a design that
+    /// cannot be built; [`Error::Unsupported`] for frequency weights; and
+    /// the errors of [`fit_data`](Self::fit_data).
+    pub fn fit(
+        &self,
+        data: &Table<'_>,
+    ) -> core::result::Result<MarginalMediation, FitError<MarginalMediation, Error>> {
+        self.fit_counted(data, None)
+    }
+
+    fn fit_counted(
+        &self,
+        data: &Table<'_>,
+        counts: Option<&[u32]>,
+    ) -> core::result::Result<MarginalMediation, FitError<MarginalMediation, Error>> {
+        let confounder = crate::bind::required("confounder", self.confounder.as_deref())?;
+        let roles = mediation_roles!(self, Some(confounder));
+        let kept = roles.kept(data, counts)?;
+        let bound = roles.bind(kept.table(data), kept.counts(counts))?;
+        let input = InterventionalInput {
+            outcome: bound.outcome.values(),
+            exposure: bound.exposure.values(),
+            mediator: bound.mediator.values(),
+            confounder: bound
+                .confounder
+                .as_ref()
+                .map(|c| c.values())
+                .unwrap_or_default(),
+            covariates: bound.covariates.x(),
+            weight: bound.case_weights()?,
+            cluster: bound.cluster(),
+        };
+        let mut fit = self.fit_data(&input)?;
+        fit.diagnostics = kept.record(fit.diagnostics);
+        fit.rows = kept.rows().map(<[usize]>::to_vec);
+        Ok(fit)
+    }
+
+    /// The effects on the columns of `input`, the engine of
+    /// [`fit`](Self::fit). The specification's roles and terms are not read.
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Failed`] with [`Error::Input`] for inputs of different
+    /// lengths, no persons, a value that is not finite and a number of nodes
+    /// outside 1 to 100; [`Error::Invalid`] for a logistic model of a
+    /// variable that is not 0 and 1, equal or not finite levels, and too few
+    /// clusters; [`Error::Aliased`], [`Error::NotConverged`] and
+    /// [`Error::Fit`] for a model that has an aliased column, does not
+    /// converge or does not fit.
+    pub fn fit_data(
+        &self,
+        input: &InterventionalInput<'_>,
+    ) -> core::result::Result<MarginalMediation, FitError<MarginalMediation, Error>> {
+        let opts = InterventionalOptions {
+            confounder_model: self.confounder_model,
+            mediator_model: self.mediator_model,
+            outcome_model: self.outcome_model,
+            interaction: self.interaction,
+            exposed: self.levels.exposed,
+            reference: self.levels.reference,
+            mediator_level: self.mediator_level,
+            nodes: self.nodes,
+            level: self.level,
+        };
+        Ok(mediate_interventional(input, &opts)?)
+    }
+}
+
+impl Estimator for MediateInterventional {
+    type Fit = MarginalMediation;
+    type Error = Error;
+
+    fn fit(
+        &self,
+        data: &Table<'_>,
+    ) -> core::result::Result<MarginalMediation, FitError<MarginalMediation, Error>> {
+        Self::fit(self, data)
+    }
+
+    /// The fit with the resample counts multiplying the case weights.
+    fn fit_resampled(
+        &self,
+        data: &Table<'_>,
+        counts: &[u32],
+    ) -> core::result::Result<MarginalMediation, FitError<MarginalMediation, Error>> {
+        self.fit_counted(data, Some(counts))
+    }
 }
