@@ -1,22 +1,23 @@
 //! Polynomials with positive coefficients in extended-range arithmetic: each
-//! coefficient a mantissa in `[1, 2)` with an integer exponent of its own,
-//! `m 2^e`, so that neither the far tails of a distribution underflow nor
+//! coefficient a mantissa in $[1, 2)$ with an integer exponent of its own,
+//! $m 2^e$, so that neither the far tails of a distribution underflow nor
 //! its mode overflows, whatever the number of factors.
 //!
 //! # Arithmetic
 //!
 //! A product of two coefficients multiplies the mantissas, one rounding, and
 //! adds the exponents. A coefficient of a product of polynomials,
-//! `c_k = Σ_i a_i b_{k-i}`, is formed against the largest exponent `E` of its
-//! terms: each term is `(m_a m_b) 2^(e_a + e_b - E)`, the power of two exact,
-//! and the terms are summed in the order of `i`. Every term is positive, so
-//! with `n` terms the computed sum is within `γ_n = n u / (1 - n u)` of the
-//! sum of the exact products, relative, `u = 2^-53` \[1\]. A term more than
-//! `2^1022` below the largest is dropped, which moves the sum by less than
-//! `n 2^-1020` of it. The sum is then split into a mantissa and an exponent
-//! exactly. Relative errors of the factors add, so a product of factors with
-//! relative errors `δ_a` and `δ_b` has relative error at most
-//! `δ_a + δ_b + γ_n` to first order.
+//! $c_k = \sum_i a_i b_{k-i}$, is formed against the largest exponent $E$ of
+//! its terms: each term is $(m_a m_b) 2^{e_a + e_b - E}$, the power of two
+//! exact, and the terms are summed in the order of $i$. Every term is
+//! positive, so with $n$ terms the computed sum is within
+//! $\gamma_n = n u / (1 - n u)$ of the sum of the exact products, relative,
+//! $u = 2^{-53}$ \[1\]. A term more than a factor $2^{1022}$ below the largest is
+//! dropped, which moves the sum by less than $n 2^{-1020}$ of it. The sum is
+//! then split into a mantissa and an exponent exactly. Relative errors of
+//! the factors add, so a product of factors with relative errors
+//! $\delta_a$ and $\delta_b$ has relative error at most
+//! $\delta_a + \delta_b + \gamma_n$ to first order.
 //!
 //! No product is fused with an addition, and the order of every sum is fixed
 //! by the indices, so the result has the same bits on every target.
@@ -34,7 +35,7 @@ const ZERO: i64 = -(1 << 40);
 /// The bits of the fraction of an `f64`.
 const FRACTION: u64 = (1 << 52) - 1;
 
-/// `2^d` for `d <= 0`, and 0 below the smallest normal number: the bits
+/// $2^d$ for $d \le 0$, and 0 below the smallest normal number: the bits
 /// of the power with the exponent field taken down to 0, which is the bit
 /// pattern of 0, with no branch.
 fn pow2(d: i64) -> f64 {
@@ -45,7 +46,7 @@ fn pow2(d: i64) -> f64 {
     f64::from_bits(((d.max(-1023) + 1023) as u64) << 52)
 }
 
-/// `v 2^e` as a mantissa in `[1, 2)` and its exponent, for a `v` that is 0
+/// $v 2^e$ as a mantissa in $[1, 2)$ and its exponent, for a $v$ that is 0
 /// or a normal number; zero as `(0, ZERO)`.
 fn split(v: f64, e: i64) -> (f64, i64) {
     if v == 0.0 {
@@ -60,7 +61,7 @@ fn split(v: f64, e: i64) -> (f64, i64) {
     )
 }
 
-/// A polynomial with coefficients `m[i] 2^e[i]` on the powers `0, 1, ...`.
+/// A polynomial with coefficients $m_i 2^{e_i}$ on the powers $0, 1, \dots$.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Polynomial {
     /// The mantissa and the exponent of each coefficient.
@@ -156,7 +157,7 @@ impl Polynomial {
     }
 
     /// `self` to the power `k` by repeated squaring, and the sum of the
-    /// numbers of terms of the products taken, `Σ n` of their error bounds.
+    /// numbers of terms of the products taken, the $\sum n$ of their error bounds.
     pub(super) fn power(&self, mut k: u64) -> (Self, usize) {
         let mut result = Self::one();
         let mut base = self.clone();
@@ -177,12 +178,12 @@ impl Polynomial {
         }
     }
 
-    /// `(w0 + w1 x^g)^k` for coefficients `w0` and `w1` of `self`'s first
-    /// and last powers, `g = len - 1`, whose other coefficients are 0:
-    /// `C(k, j) w0^(k - j) w1^j` at power `j g`, by the ratio of each
-    /// coefficient to the one before, `(k - j) / (j + 1) w1 / w0`, from
-    /// `w0^k`. Coefficient `j` has relative error at most
-    /// `(3 j + 2 ⌈log2 k⌉ + 2) u` beyond those of `w0` and `w1`.
+    /// $(w_0 + w_1 x^g)^k$ for coefficients $w_0$ and $w_1$ of `self`'s first
+    /// and last powers, $g$ = `len - 1`, whose other coefficients are 0:
+    /// $\binom{k}{j} w_0^{k - j} w_1^j$ at power $j g$, by the ratio of each
+    /// coefficient to the one before, $\frac{k - j}{j + 1} \cdot \frac{w_1}{w_0}$,
+    /// from $w_0^k$. Coefficient $j$ has relative error at most
+    /// $(3 j + 2 \lceil \log_2 k \rceil + 2) u$ beyond those of $w_0$ and $w_1$.
     pub(super) fn binomial_power(&self, k: u64) -> Self {
         let g = self.len() - 1;
         let (w0, w1) = (self.c[0], self.c[g]);
@@ -216,7 +217,7 @@ impl Polynomial {
     }
 }
 
-/// `(m 2^e)^k` by repeated squaring, `2 ⌈log2 k⌉` roundings at most.
+/// $(m 2^e)^k$ by repeated squaring, $2 \lceil \log_2 k \rceil$ roundings at most.
 fn scalar_power((m, e): (f64, i64), mut k: u64) -> (f64, i64) {
     let (mut rm, mut re) = (1.0, 0);
     let (mut bm, mut be) = (m, e);

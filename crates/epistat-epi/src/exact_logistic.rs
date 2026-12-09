@@ -4,36 +4,37 @@
 //!
 //! # Model
 //!
-//! Row `i` has `y_i` events in `n_i` trials, binomial with
-//! `logit p_i = α_s(i) + z_i'β + w_i'γ`: `z` are the terms of interest,
-//! `w` the nuisance covariates and `α_s` an intercept for each stratum `s`,
-//! one in all without strata. The sufficient statistics are
+//! Row $i$ has $y_i$ events in $n_i$ trials, binomial with
+//! $\operatorname{logit} p_i = \alpha_{s(i)} + z_i^\top \beta + w_i^\top \gamma$:
+//! $z$ are the terms of interest, $w$ the nuisance covariates and $\alpha_s$
+//! an intercept for each stratum $s$, one in all without strata. The
+//! sufficient statistics are
 //!
-//! ```text
-//! T = Σ_i y_i z_i     for β
-//! S = Σ_i y_i w_i     for γ
-//! M_s = Σ_{i in s} y_i    for α_s
-//! ```
+//! $$
+//! T = \sum_i y_i z_i \text{ for } \beta, \qquad
+//! S = \sum_i y_i w_i \text{ for } \gamma, \qquad
+//! M_s = \sum_{i \in s} y_i \text{ for } \alpha_s,
+//! $$
 //!
-//! and given `S = s` and `M = m`, `T` has the distribution
+//! and given $S = s$ and $M = m$, $T$ has the distribution
 //!
-//! ```text
-//! P(T = t | S = s, M = m; β) = c(t, s, m) exp(β't) / Σ_u c(u, s, m) exp(β'u),
-//! ```
+//! $$
+//! \Pr(T = t \mid S = s, M = m; \beta) = \frac{c(t, s, m) \exp(\beta^\top t)}{\sum_u c(u, s, m) \exp(\beta^\top u)},
+//! $$
 //!
-//! with `c(t, s, m) = Σ Π_i C(n_i, y_i)` over the response vectors with
-//! statistics `(t, s, m)`. It does not depend on `α` or `γ`, so inference on
-//! `β` from it is exact whatever their values \[1, 2\].
+//! with $c(t, s, m) = \sum \prod_i \binom{n_i}{y_i}$ over the response vectors
+//! with statistics $(t, s, m)$. It does not depend on $\alpha$ or $\gamma$, so
+//! inference on $\beta$ from it is exact whatever their values \[1, 2\].
 //!
 //! # Algorithm
 //!
-//! Rows of one stratum with the same covariates are one group of `n` trials.
-//! The generating polynomial of a group with covariates `x = (z, w)` is
-//! `Σ_{j=0}^{n} C(n, j) u^{j x} v^{j}`, `v` marking the stratum's events,
-//! and the coefficient of `u^{(t, s)} v^{m}` in the product over the groups
+//! Rows of one stratum with the same covariates are one group of $n$ trials.
+//! The generating polynomial of a group with covariates $x = (z, w)$ is
+//! $\sum_{j=0}^{n} \binom{n}{j} u^{j x} v^{j}$, $v$ marking the stratum's events,
+//! and the coefficient of $u^{(t, s)} v^{m}$ in the product over the groups
 //! is `c(t, s, m)`, the multivariate shift algorithm of Hirji, Mehta and
 //! Patel \[3\]. The product is formed stratum by stratum \[3, 5\]: each
-//! stratum's own polynomial is the coefficient of `v^{m_s}` in the product
+//! stratum's own polynomial is the coefficient of $v^{m_s}$ in the product
 //! of its groups, formed one group at a time over a sorted list of states,
 //! each a vector of partial sums and the stratum's events with `ln` of its
 //! coefficient; the running product over the strata is then multiplied by
@@ -44,28 +45,28 @@
 //! trials events or one covariate pattern, only shifts the statistics by
 //! fixed sums, which are added at the end without a pass over the states.
 //! Coefficients are added on the log scale,
-//! `ln(e^a + e^b) = a + ln(1 + e^(b - a))` for `a >= b`, so no count
-//! overflows; each holds `ln C(n, j) - n ln 2` from
+//! $\log(e^a + e^b) = a + \log(1 + e^{b - a})$ for $a \ge b$, so no count
+//! overflows; each holds $\log \binom{n}{j} - n \log 2$ from
 //! `epistat_stats::dist::binomial::ln_pmf`, a constant offset that cancels,
 //! as does the coefficient of a one-point stratum. The covariates must be
 //! whole numbers, which a covariate on a lattice becomes by scaling: the
-//! coefficient of `x / h` is `h` times that of `x`.
+//! coefficient of $x / h$ is $h$ times that of $x$.
 //!
 //! With one term and no nuisance covariate the distribution is that of a
 //! single sum, and nothing is pruned, so the strata are collapsed instead
 //! \[5, 6\]: strata of the same composition, the same events and the same
-//! trials at each value of the term, have the same polynomial, and `k` of
-//! them contribute its `k`th power, by the binomial expansion when it has
+//! trials at each value of the term, have the same polynomial, and $k$ of
+//! them contribute its $k$th power, by the binomial expansion when it has
 //! two points and by repeated squaring otherwise. The powers are multiplied
 //! in the order of the compositions, as dense arrays over the lattice of the
 //! sum, in extended-range arithmetic: each coefficient a mantissa with an
 //! exponent of its own, so the far tails neither underflow, as the linear
 //! arithmetic of R's `mantelhaen.test(exact = TRUE)` does on many strata,
 //! nor lose the accuracy of a sum of logarithms. Every coefficient is a sum
-//! of positive products, so its relative error is at most `u = 2^-53` times
-//! the number of terms of each product it went through, a few thousand `u`
-//! at most for thousands of strata, where each `ln(e^a + e^b)` of the log
-//! scale rounds at about `|a| u` with `|a|` growing with the strata. A
+//! of positive products, so its relative error is at most $u = 2^{-53}$ times
+//! the number of terms of each product it went through, a few thousand $u$
+//! at most for thousands of strata, where each $\log(e^a + e^b)$ of the log
+//! scale rounds at about $\lvert a \rvert u$ with $\lvert a \rvert$ growing with the strata. A
 //! support whose lattice holds more points than
 //! [`ExactLogistic::max_states`] takes the log-scale path.
 //!
@@ -82,38 +83,51 @@
 //!
 //! # Inference on one term
 //!
-//! Each term `β_k` is inferred from the distribution of `T_k` given `S`,
-//! `M` and the other terms' statistics at their observed values, the slice
+//! Each term $\beta_k$ is inferred from the distribution of $T_k$ given $S$,
+//! $M$ and the other terms' statistics at their observed values, the slice
 //! of the joint distribution through the observed point, as `exlogistic`
 //! does. It is a [`Tilted`]
-//! distribution on the lattice of `T_k`'s values. With `t` observed, `lo`
-//! and `hi` the ends of the support and `P_0` the distribution at
-//! `β_k = 0`:
+//! distribution on the lattice of $T_k$'s values. With $t$ observed,
+//! $u_{\text{lo}}$ and $u_{\text{hi}}$ the ends of the support and $P_0$ the
+//! distribution at $\beta_k = 0$, with mean $\mu_0$ and variance
+//! $\sigma_0^2$, the p-values are
 //!
-//! ```text
-//! sufficient statistic test   p = min(1, 2 min(P_0(T <= t), P_0(T >= t)))
-//! probability test            p = Σ P_0(u) over u with P_0(u) <= P_0(t) (1 + 1e-7)
-//! score test                  p = Σ P_0(u) over u with q(u) >= q(t) (1 - 1e-7),
-//!                             q(u) = (u - μ_0)^2 / σ_0^2
-//! conditional MLE             E(T; β) = t, infinite when t is lo or hi
-//! interval at level 1 - α     P(T >= t; β_L) = α / 2,  P(T <= t; β_U) = α / 2,
-//!                             β_L = -inf at t = lo and β_U = inf at t = hi
-//! median unbiased estimate    (β₋ + β₊) / 2 with P(T >= t; β₋) = P(T <= t; β₊) = 1/2,
-//!                             β₊ alone at t = lo and β₋ alone at t = hi
-//! ```
+//! $$
+//! \begin{aligned}
+//! \text{sufficient statistic test:} &\quad p = \min\bigl(1, 2 \min(P_0(T \le t), P_0(T \ge t))\bigr), \cr
+//! \text{probability test:} &\quad p = \sum_{u :\thinspace P_0(u) \le P_0(t) (1 + 10^{-7})} P_0(u), \cr
+//! \text{score test:} &\quad p = \sum_{u :\thinspace q(u) \ge q(t) (1 - 10^{-7})} P_0(u), \qquad q(u) = (u - \mu_0)^2 / \sigma_0^2.
+//! \end{aligned}
+//! $$
+//!
+//! The conditional maximum likelihood estimate solves
+//! $\mathbb{E}(T; \beta) = t$ and is infinite when $t$ is $u_{\text{lo}}$ or
+//! $u_{\text{hi}}$. The interval at level $1 - \alpha$ has the limits
+//!
+//! $$
+//! \Pr(T \ge t; \beta_L) = \alpha / 2, \qquad \Pr(T \le t; \beta_U) = \alpha / 2,
+//! $$
+//!
+//! with $\beta_L = -\infty$ at $t = u_{\text{lo}}$ and $\beta_U = \infty$ at
+//! $t = u_{\text{hi}}$. The median unbiased estimate is
+//! $(\beta_- + \beta_+) / 2$ with
+//! $\Pr(T \ge t; \beta_-) = \Pr(T \le t; \beta_+) = 1/2$, $\beta_+$ alone at
+//! $t = u_{\text{lo}}$ and $\beta_-$ alone at $t = u_{\text{hi}}$.
 //!
 //! The relative tolerances `1e-7` let outcomes as likely as the one observed
 //! count despite their rounding, as R's `fisher.test` does. The estimate
 //! reported is the conditional maximum likelihood estimate where it is
 //! finite and the median unbiased estimate where it is not \[4\]; both are
 //! kept. Its p-value is that of the sufficient statistic test, which the
-//! interval inverts. The roots are found as for [`crate::fisher`], to `1e-12`
+//! interval inverts; the estimate has no standard error. The roots are found
+//! as for [`crate::fisher`], to `1e-12`
 //! on the scale of the lattice's step.
 //!
-//! The joint tests of all terms use the joint distribution of `T` given `S`
-//! and `M`: the probability test as above and the score test with
-//! `q(u) = (u - μ_0)' V_0^- (u - μ_0)`, `V_0^-` the generalised inverse of
-//! the covariance of `T` at `β = 0`, `exlogistic`'s model score test.
+//! The joint tests of all terms use the joint distribution of $T$ given $S$
+//! and $M$: the probability test as above and the score test with
+//! $q(u) = (u - \mu_0)^\top V_0^{+} (u - \mu_0)$, $V_0^{+}$ the generalised
+//! inverse of the covariance of $T$ at $\beta = 0$, `exlogistic`'s model
+//! score test.
 //!
 //! With one binary term and no nuisance covariates the conditional
 //! distribution is the hypergeometric one, and the probability test, the
@@ -284,7 +298,7 @@ impl ExactTerm {
         &self.name
     }
 
-    /// The observed sufficient statistic `t = Σ y z`.
+    /// The observed sufficient statistic $t = \sum_i y_i z_i$.
     #[must_use]
     pub const fn statistic(&self) -> f64 {
         self.statistic
@@ -627,7 +641,7 @@ impl Tidy for ExactFit {
 }
 
 /// The value at `row` of the column `what` as a whole number of magnitude
-/// at most `2^31`, not below `floor`.
+/// at most $2^{31}$, not below `floor`.
 fn whole(what: &'static str, row: usize, value: f64, floor: f64) -> Result<i64, Error> {
     if !value.is_finite() {
         return Err(InputError::NotFinite {
@@ -954,8 +968,8 @@ impl ExactLogistic {
     ///
     /// Inside [`FitError::Failed`]: [`Error::Input`] for columns of different lengths or no rows, no
     /// term, a repeated name, events or trials that are not whole numbers
-    /// from 0 to `2^31`, covariates that are not whole numbers of magnitude
-    /// at most `2^31`, or no row with a trial; [`Error::Invalid`] for a row
+    /// from 0 to $2^{31}$, covariates that are not whole numbers of magnitude
+    /// at most $2^{31}$, or no row with a trial; [`Error::Invalid`] for a row
     /// with more events than trials or a limit of 0; [`Error::TooLarge`]
     /// when the enumeration would pass [`max_states`](Self::max_states) or
     /// [`max_work`](Self::max_work).
