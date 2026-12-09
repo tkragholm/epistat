@@ -6,12 +6,12 @@
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum Knots {
-    /// A natural spline of `df` columns, R's `ns(x, df = df)`: `df - 1`
+    /// A natural spline of `df` columns, R's `ns(x, df = df)`: $\text{df} - 1$
     /// interior knots at evenly spaced quantiles of the column, the boundary
     /// knots at its range unless set.
     Df(usize),
-    /// A restricted cubic spline on `k` knots placed by Harrell's rule,
-    /// `rms::rcs(x, k)`, which has `k - 1` columns.
+    /// A restricted cubic spline on $k$ knots placed by Harrell's rule,
+    /// `rms::rcs(x, k)`, which has $k - 1$ columns.
     Harrell(usize),
     /// The knots given: the interior knots of a natural spline, every knot
     /// of a restricted cubic spline.
@@ -25,7 +25,7 @@ impl Knots {
         Self::Df(df)
     }
 
-    /// `k` knots by Harrell's rule; for a restricted cubic spline.
+    /// $k$ knots by Harrell's rule; for a restricted cubic spline.
     #[must_use]
     pub const fn harrell(k: usize) -> Self {
         Self::Harrell(k)

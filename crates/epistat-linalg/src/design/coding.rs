@@ -1075,7 +1075,7 @@ fn integer_at(column: &Column<'_>, row: usize) -> Option<Result<i128, f64>> {
     }
 }
 
-/// A whole `f64` of at most `2^53` in size.
+/// A whole `f64` of at most $2^{53}$ in size.
 fn whole(value: f64) -> Option<i128> {
     const LIMIT: f64 = 9_007_199_254_740_992.0;
     if value.fract() == 0.0 && (-LIMIT..=LIMIT).contains(&value) {
