@@ -6,7 +6,7 @@
 //!
 //! The response model is a logistic regression of being complete on
 //! variables observed on everyone, fitted by
-//! [`epistat_glm::response::ResponseModel`], which gives each person `i` the
+//! [`epistat_glm::response::ResponseModel`], which gives each person $i$ the
 //! weight $w_i = R_i / p_i$ (or $R_i \pi / p_i$, stabilised, with $\pi$ the
 //! marginal probability of being complete), 0 for an
 //! incomplete person, and a sample weight $s_i$. [`cox_fit`] gives every row

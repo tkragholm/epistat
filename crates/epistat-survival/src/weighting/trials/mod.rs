@@ -851,7 +851,7 @@ type DesignFill<'a> = Box<dyn Fn(usize, usize, &mut [f64]) + Sync + 'a>;
 
 impl<'a> Population<'a> {
     /// The rows, the times and the design of each row at each time, checking
-    /// held designs against the `p` coefficients of a model.
+    /// held designs against the $p$ coefficients of a model.
     pub(crate) fn rows(&self, p: usize) -> Result<(usize, usize, DesignFill<'a>)> {
         match *self {
             Self::Designs(designs) => {
@@ -901,7 +901,7 @@ pub(crate) fn dense(covariance: &Covariance, what: &str) -> Result<Vec<f64>> {
         .collect()
 }
 
-/// `g' V g` for a `p * p` matrix `V` in row order, summed as `a` then `b`.
+/// $g^\top V g$ for a $p \times p$ matrix $V$ in row order, summed as `a` then `b`.
 pub(crate) fn quadratic_form(g: &[f64], v: &[f64]) -> f64 {
     let p = g.len();
     let mut var = 0.0;

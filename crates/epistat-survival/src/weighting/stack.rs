@@ -63,14 +63,14 @@ pub(super) trait Stacked {
     /// The number of parameters of the weights.
     fn n_params(&self) -> usize;
 
-    /// The estimating function of subject `i`, `n_params` values.
+    /// The estimating function of subject $i$, `n_params` values.
     fn score_into(&self, i: usize, out: &mut [f64]);
 
-    /// The derivative of the weight of subject `i` with respect to the
+    /// The derivative of the weight of subject $i$ with respect to the
     /// parameters, `n_params` values.
     fn weight_gradient_into(&self, i: usize, out: &mut [f64]);
 
-    /// The derivative of the log weight of subject `i` with respect to the
+    /// The derivative of the log weight of subject $i$ with respect to the
     /// parameters, `n_params` values.
     fn log_weight_gradient_into(&self, i: usize, out: &mut [f64]);
 

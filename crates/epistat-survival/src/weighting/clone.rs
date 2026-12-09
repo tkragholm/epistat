@@ -76,7 +76,10 @@
 //!
 //! # The outcome
 //!
-//! The outcome model is the weighted pooled logistic model of
+//! The estimand is the cumulative incidence of the outcome under each strategy,
+//! $1 - \operatorname{mean} _r \prod_{s \le t} (1 - p_r(s))$ over the persons, with $p_r(s)$ the fitted
+//! probability of the outcome in period $s$ for person $r$ under the strategy, and the
+//! contrast between strategies. The outcome model is the weighted pooled logistic model of
 //! [`trials::fit_msm`](super::trials::fit_msm) on the rows of the clones that are
 //! not a deviation, with a design that holds the strategy and the time, and the
 //! cumulative incidence of each strategy comes from
@@ -516,7 +519,7 @@ impl DeviationDesign<'_> {
     }
 
     /// Refuses a design of no columns or, for a matrix, of another number of
-    /// rows than the `n` clone rows, and a value that is not finite.
+    /// rows than the $n$ clone rows, and a value that is not finite.
     fn check(&self, n: usize, what: &str) -> Result<()> {
         if let Self::Matrix(m) = self
             && m.nrows() != n
@@ -594,7 +597,7 @@ fn check_columns(cloned: &Cloned) -> Result<()> {
     ])
 }
 
-/// Whether `design` gives finite values in every one of `n` clone rows.
+/// Whether `design` gives finite values in every one of $n$ clone rows.
 fn finite_design(design: &DeviationDesign<'_>, n: usize) -> bool {
     (0..n.div_ceil(ROW_BLOCK)).into_par_iter().all(|b| {
         let mut values = vec![0.0; design.columns()];

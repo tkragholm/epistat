@@ -194,7 +194,7 @@ impl WeightedKm {
     }
 
     /// The position in [`Self::times`] of the last chosen time at or before
-    /// `t`, `None` when every chosen time is after `t`.
+    /// $t$, `None` when every chosen time is after $t$.
     #[must_use]
     pub fn position_at(&self, t: f64) -> Option<usize> {
         self.times.iter().rposition(|&x| x <= t)
@@ -259,8 +259,8 @@ impl WeightedKm {
         })
     }
 
-    /// The curve of `group` (the caller's code, an entry of `groups`) at `t`, read at the last
-    /// chosen time at or before `t`; `None` before the first chosen time and
+    /// The curve of `group` (the caller's code, an entry of `groups`) at $t$, read at the last
+    /// chosen time at or before $t$; `None` before the first chosen time and
     /// for a group out of range.
     #[must_use]
     pub fn at(&self, group: u32, t: f64) -> Option<WeightedKmAt> {
