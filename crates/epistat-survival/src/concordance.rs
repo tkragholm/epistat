@@ -1,11 +1,14 @@
 //! Concordance of a numeric score with a survival outcome, with case weights,
 //! strata, delayed entry, time weights and an infinitesimal jackknife
-//! variance, in `O(n log n)`.
+//! variance, in $O(n \log n)$.
 //!
 //! [`estimate`] takes a [`SurvData`] and one score per row and returns the
 //! weighted counts of concordant, discordant and tied pairs, the concordance,
 //! and two variances. It reports what `survival::concordance` reports for a
-//! single numeric predictor.
+//! single numeric predictor \[2\]. The estimand is the probability that, of two
+//! comparable rows, the one that dies first has the smaller score, with the
+//! pairs weighted by the case weights and a time weight and ties in the score
+//! counted as one half \[1\].
 //!
 //! # Orientation
 //!
@@ -39,7 +42,7 @@
 //!
 //! # Time weights
 //!
-//! [`TimeWeight`] sets $v(t)$ for the event times of a stratum. $n(t)$ is the
+//! [`TimeWeight`] sets $v(t)$ for the event times of a stratum \[3\]\[4\]. $n(t)$ is the
 //! weighted number at risk, $S(t-)$ the weighted Kaplan-Meier estimate of
 //! survival and $G(t-)$ the one of censoring, each just before $t$, and $W$
 //! the weight of the stratum. Censorings follow deaths at a tied time, so
@@ -65,14 +68,14 @@
 //!
 //! # Algorithm
 //!
-//! The scores of a stratum are ranked, and two Fenwick trees over the ranks
+//! The scores of a stratum are ranked, and two Fenwick trees \[5\] over the ranks
 //! hold the weights of the rows at risk and the time-weighted weights of the
 //! deaths seen so far. The rows are swept from the latest stop time to the
 //! earliest. A death at `t` asks the first tree for the weight at risk above,
 //! below and equal to its rank, which are its concordant, discordant and tied
 //! partners, and then enters the tree. A row with a start time leaves the tree
-//! when the sweep passes its start. Every step costs `O(log n)`, so a stratum
-//! of `n` rows costs `O(n log n)` time and `O(n)` memory, and no pair is
+//! when the sweep passes its start. Every step costs $O(\log n)$, so a stratum
+//! of $n$ rows costs $O(n \log n)$ time and $O(n)$ memory, and no pair is
 //! enumerated.
 //!
 //! # Variance
