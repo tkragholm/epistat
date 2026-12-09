@@ -97,7 +97,9 @@ use rapidhash::RapidHashMap;
 pub struct GpsConfig {
     /// Covariate encoding. The default has an intercept.
     pub encoding: CovariateEncodingConfig,
-    /// The multinomial fit controls.
+    /// The multinomial fit controls. Its policy is strict by default, so a
+    /// fit that does not converge or whose classes are separated refuses
+    /// the weights; `Multinom::policy` accepts either.
     pub fit: Multinom,
 }
 

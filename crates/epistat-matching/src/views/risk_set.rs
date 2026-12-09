@@ -419,12 +419,6 @@ impl<'a> RiskSetCohortBuilder<'a> {
         self
     }
 
-    /// [`can_be_case`](Self::can_be_case) from flags of the view's own.
-    pub(crate) fn can_be_case_owned(mut self, flags: Vec<bool>) -> Self {
-        self.can_be_case = Some(Cow::Owned(flags));
-        self
-    }
-
     /// The order the ids are numbered in, which sets the order cases are
     /// taken in and each pool is scanned in. Default [`IdOrder::Natural`];
     /// [`IdOrder::Text`] gives the matched sets of epistat-matching before
