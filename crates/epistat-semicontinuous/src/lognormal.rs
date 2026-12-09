@@ -2,35 +2,52 @@
 //!
 //! # The model
 //!
-//! On the positive outcomes, `ln y = x' b + e` with errors of mean zero, fitted
-//! by weighted least squares with an optional ridge: [`epistat_glm::Glm`] with
-//! the Gaussian family and identity link on `ln y`, on a design whose
-//! non-intercept columns are centred, mapped back to the design as given. The mean of a positive
-//! outcome on the original scale is not `exp(x' b)` but `exp(x' b) E[exp(e)]`,
+//! On the positive outcomes, $\log y = x^\top b + e$ with errors of mean zero,
+//! fitted by weighted least squares with an optional ridge:
+//! [`epistat_glm::Glm`] with the Gaussian family and identity link on
+//! $\log y$, on a design whose non-intercept columns are centred, mapped back
+//! to the design as given. The mean of a positive outcome on the original
+//! scale is not $\exp(x^\top b)$ but $\exp(x^\top b) \thinspace \mathbb{E}[\exp(e)]$,
 //! and the smearing estimate of the second factor is the weighted mean of the
 //! exponentiated residuals \[1\],
 //!
-//! ```text
-//! s = sum_i w_i exp(ln y_i - x_i' b) / sum_i w_i,     E[y | y > 0, x] = s exp(x' b),
-//! ```
+//! $$
+//! \hat s = \frac{\sum_i w_i \exp(\log y_i - x_i^\top \hat b)}{\sum_i w_i}, \qquad \hat{\mathbb{E}}[y \mid y > 0, x] = \hat s \exp(x^\top \hat b),
+//! $$
 //!
-//! which needs no normality of the errors. The model is fitted to the positive
-//! rows only, so its prediction is the mean of a positive outcome,
-//! [`LogNormalPrediction::mean_positive`], not the mean of the outcome over
-//! every row; [`compare`](crate::compare) scores it on the positive rows and
-//! ranks it apart from the models of `E[y | x]`.
+//! over the positive rows, which needs no normality of the errors. The
+//! estimands are $b$, whose entries are log ratios of geometric means of the
+//! positive outcomes, and the mean $\mathbb{E}[y \mid y > 0, x]$. The model is
+//! fitted to the positive rows only, so its prediction is the mean of a
+//! positive outcome, [`LogNormalPrediction::mean_positive`], not the mean of
+//! the outcome over every row; [`compare`](crate::compare) scores it on the
+//! positive rows and ranks it apart from the models of $\mathbb{E}[y \mid x]$.
 //! The log-likelihood reported for information criteria is the weighted
-//! normal one of `ln y` on the positive rows at the maximum-likelihood
-//! variance, with the Jacobian `-sum w_i ln y_i`.
+//! normal one of $\log y$ on the positive rows at the maximum-likelihood
+//! variance, with the Jacobian $-\sum_i w_i \log y_i$:
+//!
+//! $$
+//! \ell = -\sum_i w_i \left[ \frac{1}{2} \left( \log 2\pi + \log \hat\sigma^2 + \frac{e_i^2}{\hat\sigma^2} \right) + \log y_i \right], \qquad \hat\sigma^2 = \frac{\sum_i w_i e_i^2}{\sum_i w_i},
+//! $$
+//!
+//! with $e_i = \log y_i - x_i^\top \hat b$.
 //!
 //! # Standard errors
 //!
-//! The model-based covariance is glm's, `s^2 (X' W X + R)^-1` with the
-//! residual variance `s^2 = sum w_i e_i^2 / (n - k)` on the positive rows, as
-//! R's `summary.lm`; the sandwich is glm's HC0 on the positive rows, summed
-//! within clusters first when cluster labels are given \[2\]. [`CostVariance`] chooses, the sandwich by
+//! The model-based covariance is glm's,
+//!
+//! $$
+//! \hat\sigma_{\text{r}}^2 (X^\top W X + R)^{-1}, \qquad \hat\sigma_{\text{r}}^2 = \frac{1}{n - k} \sum_i w_i e_i^2,
+//! $$
+//!
+//! with $W$ the weights, $R$ the ridge on the diagonal, $n$ the positive rows
+//! with a positive weight and $k$ the coefficients, as R's `summary.lm`. The
+//! sandwich is glm's HC0 on the positive rows,
+//! $(X^\top W X + R)^{-1} M (X^\top W X + R)^{-1}$ with
+//! $M = \sum_i w_i^2 e_i^2 x_i x_i^\top$, the scores $w_i e_i x_i$ summed within
+//! clusters first when cluster labels are given \[2\]. [`CostVariance`] chooses, the sandwich by
 //! default for clustered data. Both tables refer the Wald statistics to
-//! Student's t on `n - k` degrees of freedom, as `lmtest::coeftest` does for
+//! Student's t on $n - k$ degrees of freedom, as `lmtest::coeftest` does for
 //! a linear model.
 //!
 //! # References
@@ -91,13 +108,13 @@ impl Default for LogNormalOptions {
 /// A fitted log-normal model with its smearing factor.
 ///
 /// [`Tidy`] gives its coefficient table on the log scale of the outcome:
-/// `exp` of a coefficient is a ratio of geometric means of the positive
+/// $\exp$ of a coefficient is a ratio of geometric means of the positive
 /// outcomes, which with a common smearing factor is also the ratio of their
 /// means.
 #[non_exhaustive]
 #[derive(Debug, Clone)]
 pub struct LogNormalFit {
-    /// The coefficients of `ln y`, one per column of the design.
+    /// The coefficients of $\log y$, one per column of the design.
     pub coefficients: Vec<f64>,
     /// Duan's smearing factor, the weighted mean of the exponentiated residuals.
     pub smearing_factor: f64,
@@ -108,7 +125,7 @@ pub struct LogNormalFit {
     /// where the variance is undefined or negative, and for every coefficient
     /// without a covariance.
     pub se: Vec<Option<f64>>,
-    /// The residual variance `sum w_i e_i^2 / (n - k)` of `ln y`, `None`
+    /// The residual variance $\sum_i w_i e_i^2 / (n - k)$ of $\log y$, `None`
     /// without residual degrees of freedom.
     pub residual_variance: Option<f64>,
     /// The residual degrees of freedom, the positive rows with a positive
@@ -148,7 +165,7 @@ pub struct LogNormalReport {
 #[derive(Debug, Clone)]
 pub struct LogNormalPrediction {
     /// The smeared retransformation, the mean of a positive outcome
-    /// `E[y | y > 0, x]`.
+    /// $\mathbb{E}[y \mid y > 0, x]$.
     pub mean_positive: Vec<f64>,
 }
 
@@ -219,8 +236,9 @@ impl LogNormalFit {
     /// The mean of the predicted positive outcome over the rows of `x`,
     /// without forming the predictions.
     ///
-    /// With `weights` this is `Σ w_i m_i / Σ w_i` over the rows with `w_i != 0`, with
-    /// `None` it is the plain mean. It is bit-identical to averaging the column that
+    /// With `weights` this is $\sum_i w_i m_i / \sum_i w_i$, with $m_i$ the
+    /// predicted mean of row $i$, over the rows with $w_i \ne 0$; with `None`
+    /// it is the plain mean. It is bit-identical to averaging the column that
     /// [`CostModel::predict`] returns in row order.
     ///
     /// # Errors
@@ -243,8 +261,8 @@ impl LogNormalFit {
     }
 
     /// The log-likelihood of the positive outcomes of `data`, weighted by its
-    /// weights: the normal log-likelihood of `ln y` at the maximum-likelihood
-    /// variance with the Jacobian `-sum w_i ln y_i`. `None` when no outcome
+    /// weights: the normal log-likelihood of $\log y$ at the maximum-likelihood
+    /// variance with the Jacobian $-\sum_i w_i \log y_i$. `None` when no outcome
     /// with a positive weight is positive.
     ///
     /// # Errors
@@ -278,7 +296,7 @@ impl CostModel for LogNormalFit {
     }
 }
 
-/// The weight of row `i`, 1 without weights.
+/// The weight of row $i$, 1 without weights.
 fn weight_at(weights: Option<MatRef<'_, f64>>, i: usize) -> f64 {
     weights.map_or(1.0, |w| w[(i, 0)])
 }

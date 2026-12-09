@@ -33,12 +33,13 @@
 //! - an undefined covariance, such as one without residual degrees of
 //!   freedom, is `None`.
 //!
-//! Centring is a reparametrisation: with `m` the weighted column means and
-//! `x~ = x - m` for every column but the intercept, `x~' b~ = x' b` when
-//! `b_0 = b~_0 - sum_j m_j b~_j` and the slopes agree. A ridge on every
-//! coefficient but the intercept is the same penalty on both scales. The
-//! covariance on the design as given is `T V~ T'` with `T` the identity
-//! except for its first row, `(1, -m_1, ..., -m_k)`.
+//! Centring is a reparametrisation: with $m$ the weighted column means and
+//! $\tilde x = x - m$ for every column but the intercept,
+//! $\tilde x^\top \tilde b = x^\top b$ when
+//! $b_0 = \tilde b_0 - \sum_{j \ge 1} m_j \tilde b_j$ and the slopes agree. A
+//! ridge on every coefficient but the intercept is the same penalty on both
+//! scales. The covariance on the design as given is $T \tilde V T^\top$ with
+//! $T$ the identity except for its first row, $(1, -m_1, \dots, -m_k)$.
 
 use epistat_core::{CaseWeights, Covariance, FitPolicy, VarianceKind};
 use epistat_glm::engine::GlmData;
@@ -63,12 +64,12 @@ pub(crate) const GLM_TOLERANCE: f64 = 1e-8;
 /// for the gamma and Tweedie families, which glm fits by Fisher scoring, and none
 /// for the others, whose deviance rule already stops near the maximum.
 ///
-/// Fisher scoring contracts the distance from the maximum by a factor `ρ` per
-/// step, and the deviance rule alone stops it about `ρ sqrt(tolerance n)`
-/// standard errors short of it, a distance that grows with the rows `n`. After a
-/// step whose coefficient change is below `tolerance` the fit is about
-/// `ρ / (1 - ρ)` times that change from the maximum, below the change when
-/// `ρ < 1/2`. A fit that does not meet the rule in the iterations allowed goes on
+/// Fisher scoring contracts the distance from the maximum by a factor $\rho$
+/// per step, and the deviance rule alone stops it about
+/// $\rho \sqrt{\text{tolerance} \cdot n}$ standard errors short of it, a
+/// distance that grows with the rows $n$. After a step whose coefficient change
+/// is below `tolerance` the fit is about $\rho / (1 - \rho)$ times that change
+/// from the maximum, below the change when $\rho < 1/2$. A fit that does not meet the rule in the iterations allowed goes on
 /// with Newton's method ([`finish_by_newton`]). The logit converges by Newton's method,
 /// quadratically, and the log-normal model in one step, so neither needs the
 /// rule.
@@ -95,7 +96,7 @@ pub(crate) struct Control {
     /// gamma and Tweedie families on the change of the coefficients as well
     /// ([`coefficient_tolerance`]).
     pub tolerance: f64,
-    /// A converged fit whose largest `|eta|` reaches this is refused with
+    /// A converged fit whose largest $\lvert \eta \rvert$ reaches this is refused with
     /// [`Error::Saturated`]; infinite for no bound.
     pub eta_bound: f64,
 }
@@ -338,22 +339,22 @@ impl Fitted {
     }
 }
 
-/// `b~` from `b`: the intercept takes `sum_j m_j b_j`.
+/// $\tilde b$ from $b$: the intercept takes $\sum_{j \ge 1} m_j b_j$.
 fn centre(beta: &[f64], means: &[f64]) -> Vec<f64> {
     let mut out = beta.to_vec();
     out[0] += lanes::dot(&beta[1..], &means[1..]);
     out
 }
 
-/// `b` from `b~`: the intercept gives up `sum_j m_j b~_j`.
+/// $b$ from $\tilde b$: the intercept gives up $\sum_{j \ge 1} m_j \tilde b_j$.
 fn uncentre(beta: &[f64], means: &[f64]) -> Vec<f64> {
     let mut out = beta.to_vec();
     out[0] -= lanes::dot(&beta[1..], &means[1..]);
     out
 }
 
-/// `T V T'` for the row-major `p x p` matrix `v`, with `T` the identity but
-/// for its first row `(1, -m_1, ..., -m_k)`.
+/// $T V T^\top$ for the row-major $p \times p$ matrix `v`, with $T$ the
+/// identity but for its first row $(1, -m_1, \dots, -m_k)$.
 fn transform(v: &[f64], means: &[f64]) -> Vec<f64> {
     let p = means.len();
     // `T V` changes only the first row: row 0 less `m_k` times row `k`.
