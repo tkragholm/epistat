@@ -7,6 +7,20 @@
 //! [`Resample`] says what is drawn: rows, or the clusters of a column, all of a
 //! cluster's rows together.
 //!
+//! # Standard error and interval
+//!
+//! The estimate is the statistic $\hat\theta$ of the fit to the whole table.
+//! With $\hat\theta_r^{\ast}$ the statistic of replicate $r$ and $R$ the
+//! replicates that did not fail, [`Replicates::se`] is their standard deviation
+//!
+//! $$
+//! \mathrm{se} = \sqrt{\frac{1}{R - 1} \sum_{r=1}^{R} \bigl(\hat\theta_r^{\ast} - \bar\theta^{\ast}\bigr)^2},
+//! \qquad \bar\theta^{\ast} = \frac{1}{R} \sum_{r=1}^{R} \hat\theta_r^{\ast},
+//! $$
+//!
+//! and [`Replicates::percentile`] reads the percentile interval from them
+//! \[1\]\[2\].
+//!
 //! # Seeds and order
 //!
 //! Replicate $r$ of a [`Bootstrap`] with root seed $s$ draws $G$ of the $G$
@@ -78,6 +92,13 @@
 //! assert!(se > 0.0 && interval.lower <= Some(0.75));
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
+//!
+//! # References
+//!
+//! 1. Efron B. Bootstrap methods: another look at the jackknife. Ann Stat.
+//!    1979;7(1):1-26.
+//! 2. Efron B, Tibshirani RJ. An introduction to the bootstrap. New York:
+//!    Chapman & Hall; 1993.
 
 use core::fmt;
 
