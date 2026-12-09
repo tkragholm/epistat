@@ -80,7 +80,7 @@
 //!
 //! # Brant test
 //!
-//! [`brant`] fits the `K - 1` binary logistic models of `y > k` and tests that
+//! [`Brant`] fits the `K - 1` binary logistic models of `y > k` and tests that
 //! each covariate has the same coefficient in all of them \[4\]. The
 //! covariance of the stacked estimates `b_k` uses the model-based moments,
 //! for `j <= k` with `π_k = P(y > k)` from the binary fit of `k`
@@ -734,6 +734,15 @@ impl Spec<'_> {
     }
 }
 
+/// What a fit keeps of the binding of a table: the labels of the
+/// categories, the names of the category-specific columns and the rows
+/// kept.
+pub(crate) struct Binding<'k, 't> {
+    labels: Vec<String>,
+    nominal_names: Option<Vec<String>>,
+    kept: &'k bind::Kept<'t>,
+}
+
 /// The inverse of a symmetric positive definite matrix.
 fn inverse_of(information: &[f64], t: usize) -> Result<Mat<f64>, Error> {
     let a = Mat::from_fn(t, t, |i, j| information[i * t + j]);
@@ -767,6 +776,25 @@ impl Ordinal {
         data: &Table<'_>,
         counts: Option<&[u32]>,
     ) -> Result<OrdinalFit, FitError<OrdinalFit, Error>> {
+        self.bound(data, counts, |view, bound| {
+            bind::finish(self.fit_data(view), |mut fit| {
+                fit.labels = Some(bound.labels);
+                fit.nominal_names = bound.nominal_names;
+                bound.kept.record(&mut fit.diagnostics);
+                Ok(fit)
+            })
+        })
+    }
+
+    /// `call` on the view of `data` bound under the specification's roles
+    /// and terms, with row `i` counted `counts[i]` times when given, and
+    /// what the fit keeps of the binding.
+    pub(crate) fn bound<T, E: From<Error>>(
+        &self,
+        data: &Table<'_>,
+        counts: Option<&[u32]>,
+        call: impl FnOnce(&OrdinalData<'_>, Binding<'_, '_>) -> Result<T, E>,
+    ) -> Result<T, E> {
         let name = self
             .outcome
             .as_deref()
@@ -838,12 +866,15 @@ impl Ordinal {
                     .map_or_else(String::new, |label| label.to_string())
             })
             .collect();
-        bind::finish(self.fit_data(&builder.build()?), |mut fit| {
-            fit.labels = Some(labels);
-            fit.nominal_names = nominal.as_ref().map(|design| design.names().to_vec());
-            kept.record(&mut fit.diagnostics);
-            Ok(fit)
-        })
+        let view = builder.build()?;
+        call(
+            &view,
+            Binding {
+                labels,
+                nominal_names: nominal.as_ref().map(|design| design.names().to_vec()),
+                kept: &kept,
+            },
+        )
     }
 
     /// Fits the cumulative link model of the categories of `data` (numbered
@@ -1086,9 +1117,8 @@ impl Ordinal {
             iterations = iteration;
             let (gradient, information) = spec.information(&theta).ok_or(Error::Singular)?;
             let a = Mat::from_fn(t, t, |i, j| information[i * t + j]);
-            let factor =
-                Factor::new(a.as_ref(), &[Attempt::plain(Method::Cholesky)])
-                    .map_err(|_| Error::Singular)?;
+            let factor = Factor::new(a.as_ref(), &[Attempt::plain(Method::Cholesky)])
+                .map_err(|_| Error::Singular)?;
             let rhs = Mat::from_fn(t, 1, |i, _| gradient[i]);
             let step = factor.solve(rhs.as_ref())?;
             let mut scale = 1.0;
@@ -1203,32 +1233,123 @@ fn count_violations(spec: &Spec<'_>, theta: &[f64]) -> usize {
     count
 }
 
-/// The result of [`brant`].
+epistat_core::spec! {
+    /// The Brant test of the proportional odds assumption of an ordinal
+    /// logistic model, as `brant::brant` of a `MASS::polr` fit: one binary
+    /// logistic model of `y > k` for each threshold `k`, and the Wald test
+    /// that each covariate has the same slope in all of them.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct Brant {
+        optional {
+            /// The covariates, built into the design without a column of
+            /// ones.
+            terms / get_terms: Terms as into = Terms::new(), r "formula";
+            /// What a null in a column a role or term reads does.
+            missing / get_missing: Missing = Missing::Error, r "na.action";
+        }
+        maybe {
+            /// The column of the categories, at least three: integers,
+            /// ordered by value, or a factor, ordered by its levels.
+            outcome / get_outcome: String as into, r "formula";
+            /// The column of the prior weights.
+            weights / get_weights: Weights as into, r "weights";
+        }
+    }
+}
+
+impl Default for Brant {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Brant {
+    /// The test of the categories of the outcome column of `data` on the
+    /// design of the terms.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Input`] for an outcome role that is not set or a column that
+    /// is missing, of the wrong kind or null; [`Error::Unsupported`] for
+    /// frequency or sampling weights; [`Error::Design`] when the design
+    /// cannot be built; and the errors of
+    /// [`engine::brant`](crate::engine::brant).
+    pub fn test(&self, data: &Table<'_>) -> Result<BrantTest, Error> {
+        let mut model = Ordinal::new(OrdinalLink::Logit)
+            .terms(self.terms.clone())
+            .missing(self.missing);
+        if let Some(outcome) = &self.outcome {
+            model = model.outcome(outcome.as_str());
+        }
+        if let Some(weights) = &self.weights {
+            model = model.weights(weights.clone());
+        }
+        model.bound(data, None, |view, _| brant(view))
+    }
+}
+
+/// The result of [`Brant::test`].
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct BrantTest {
-    /// The slopes of the binary logistic models of `y > k`, row-major
-    /// `(K - 1)` by `p`.
-    pub coefficients: Vec<f64>,
-    /// The Wald test that every covariate has the same slope in all models,
-    /// with `p (K - 2)` degrees of freedom.
-    pub omnibus: Test,
-    /// The Wald test of each covariate, with `K - 2` degrees of freedom.
-    pub per_covariate: Vec<Test>,
+    names: Vec<String>,
+    coefficients: Vec<f64>,
+    omnibus: Test,
+    per_covariate: Vec<Test>,
 }
 
-/// The Brant test of the proportional odds assumption for the categories of
-/// `data` (numbered `0..K`, `K >= 3`) on the columns of its design, which must
-/// not hold an intercept, with the case weights of the data.
-///
-/// # Errors
-///
-/// [`Error::Unsupported`] for data with category-specific columns, an offset
-/// or clusters, which the test does not take, [`Error::Invalid`] for fewer
-/// than three categories, and the errors of the binary fits: a binary model
-/// that cannot be fitted, such as one with separation, is an error of
-/// [`Glm::fit`] or [`Error::Singular`].
-pub fn brant(data: &OrdinalData<'_>) -> Result<BrantTest, Error> {
+impl BrantTest {
+    /// The names of the covariates, in the order of
+    /// [`per_covariate`](Self::per_covariate).
+    #[must_use]
+    pub fn names(&self) -> &[String] {
+        &self.names
+    }
+
+    /// The slopes of the binary logistic models of `y > k`, row-major
+    /// `(K - 1)` by `p`.
+    #[must_use]
+    pub fn estimates(&self) -> &[f64] {
+        &self.coefficients
+    }
+
+    /// The Wald test that every covariate has the same slope in all models,
+    /// with `p (K - 2)` degrees of freedom.
+    #[must_use]
+    pub const fn omnibus(&self) -> &Test {
+        &self.omnibus
+    }
+
+    /// The Wald test of each covariate, with `K - 2` degrees of freedom.
+    #[must_use]
+    pub fn per_covariate(&self) -> &[Test] {
+        &self.per_covariate
+    }
+}
+
+impl AsRef<Test> for BrantTest {
+    /// The omnibus test.
+    fn as_ref(&self) -> &Test {
+        &self.omnibus
+    }
+}
+
+impl core::fmt::Display for BrantTest {
+    /// The omnibus test, then one line per covariate, as `brant::brant`
+    /// prints them.
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        let width = self.names.iter().map(String::len).max().unwrap_or(0).max(7);
+        write!(f, "{:<width$}  {}", "Omnibus", self.omnibus)?;
+        for (name, test) in self.names.iter().zip(&self.per_covariate) {
+            write!(f, "\n{name:<width$}  {test}")?;
+        }
+        Ok(())
+    }
+}
+
+/// The Brant test of [`Brant`] on the view of the data; see
+/// [`engine::brant`](crate::engine::brant).
+pub(crate) fn brant(data: &OrdinalData<'_>) -> Result<BrantTest, Error> {
     if data.nominal().is_some() || data.offset().is_some() || data.clusters().is_some() {
         return Err(Error::Unsupported {
             what: "the Brant test with category-specific columns, an offset or clusters",
@@ -1323,6 +1444,7 @@ pub fn brant(data: &OrdinalData<'_>) -> Result<BrantTest, Error> {
     let omnibus = test(&all)?;
     let per_covariate = (0..p).map(|j| test(&[j])).collect::<Result<Vec<_>, _>>()?;
     Ok(BrantTest {
+        names: crate::tidy::names_of(data.names(), p),
         coefficients: slopes,
         omnibus,
         per_covariate,

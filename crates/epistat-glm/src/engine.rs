@@ -133,3 +133,19 @@ pub fn classic_park_test(
 ) -> Result<Option<ClassicParkTest>, Error> {
     spec.test_values(fitted, outcome)
 }
+
+/// The Brant test of the proportional odds assumption for the categories of
+/// `data` (numbered `0..K`, `K >= 3`) on the columns of its design, which
+/// must not hold an intercept, with the case weights of the data; see
+/// [`Brant`](crate::Brant).
+///
+/// # Errors
+///
+/// [`Error::Unsupported`] for data with category-specific columns, an offset
+/// or clusters, which the test does not take, [`Error::Invalid`] for fewer
+/// than three categories, and the errors of the binary fits: a binary model
+/// that cannot be fitted, such as one with separation, is an error of the
+/// fit or [`Error::Singular`].
+pub fn brant(data: &OrdinalData<'_>) -> Result<crate::BrantTest, Error> {
+    crate::ordinal::brant(data)
+}

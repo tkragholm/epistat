@@ -266,7 +266,7 @@ pub use logbinomial::{LogBinomial, LogBinomialFit};
 pub use multinom::{Multinom, MultinomFit};
 pub use negbin::{NegBin, NegBinFit, ThetaRule};
 pub use nested::{Anova, Comparison, Deletion, Drop1, NestedTest};
-pub use ordinal::{BrantTest, Ordinal, OrdinalFit, OrdinalLink, brant};
+pub use ordinal::{Brant, BrantTest, Ordinal, OrdinalFit, OrdinalLink};
 pub use overdispersion::{Alternative, DispersionTest, Overdispersion, Trafo};
 pub use park::{ClassicPark, ClassicParkTest, Park, ParkStart, ParkTest};
 pub use prediction::Predictions;
@@ -308,7 +308,7 @@ pub mod prelude {
         Absorb, Association, BrantTest, Correlation, ElasticNet, ElasticNetFit, Family, Feols,
         FeolsFit, FixedEffects, Gee, GeeFit, Glm, GlmFit, Link, Mat, MatRef, Multinom, MultinomFit,
         NegBin, NegBinFit, Ordinal, OrdinalFit, OrdinalLink, PenaltyFactors, ResponseScaling,
-        BetweenWithin, BetweenWithinSplit, RiskFit, RiskRegression, RiskScale, SandwichType, ThetaRule, brant,
+        BetweenWithin, BetweenWithinSplit, RiskFit, RiskRegression, RiskScale, SandwichType, ThetaRule, Brant,
         expit,
     };
     pub use epistat_core::prelude::*;
