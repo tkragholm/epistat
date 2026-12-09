@@ -21,7 +21,8 @@ use crate::comorbidity::{
 use crate::error::length;
 use crate::events::{EventRows, Lookback, Outcomes, PersonWindows, PriorStatus, Rule, evaluate};
 use crate::exposure::{
-    Assumption, Dispensings, DoseRule, Pauses, Periods, Stock, Supply, exposure_periods,
+    Assumption, Dispensings, DoseMode, DoseRule, Pauses, Periods, PointTable, Stock, Supply,
+    Windows, cumulative_dose, exposed_on, exposure_periods,
 };
 use crate::icd10::normalise_diagnosis_code;
 use crate::lexis::{Cuts, Labels, Split, labels, split_at};
@@ -740,6 +741,38 @@ impl Pieces {
         &self.labels
     }
 
+    /// The labels of the cut source named `name`, such as `"age"` or
+    /// `"calendar_year"`; `None` when no cut source has that name.
+    #[must_use]
+    pub fn label(&self, name: &str) -> Option<&Labels> {
+        self.labels
+            .iter()
+            .find(|(label, _)| label == name)
+            .map(|(_, labels)| labels)
+    }
+
+    /// The labels of the cut source named `name` when they are numbers:
+    /// calendar years, ages in years or days since entry. `None` when no cut
+    /// source has that name or its labels are days.
+    #[must_use]
+    pub fn numbers(&self, name: &str) -> Option<&[Option<i64>]> {
+        match self.label(name)? {
+            Labels::Number(values) => Some(values),
+            Labels::Day(_) => None,
+        }
+    }
+
+    /// The labels of the cut source named `name` when they are days, the
+    /// cut days of calendar periods and of cuts per row. `None` when no cut
+    /// source has that name or its labels are numbers.
+    #[must_use]
+    pub fn days(&self, name: &str) -> Option<&[Option<Day>]> {
+        match self.label(name)? {
+            Labels::Day(values) => Some(values),
+            Labels::Number(_) => None,
+        }
+    }
+
     /// The number of pieces.
     #[must_use]
     pub fn len(&self) -> usize {
@@ -1100,6 +1133,43 @@ impl ExposurePeriods {
     }
 
     fn run(&self, table: &Table<'_>, pauses: Option<&Table<'_>>) -> Result<Episodes, Error> {
+        let sorted = self.sorted(table)?;
+        let pause_rows = pauses
+            .map(|pauses| {
+                pause_rows(
+                    pauses,
+                    self.get_id(),
+                    self.get_pause_start(),
+                    self.get_pause_end(),
+                    &sorted.persons,
+                )
+            })
+            .transpose()?;
+        let pauses = pause_rows.as_ref().map(|(offsets, start, end)| Pauses {
+            person_offsets: offsets,
+            start: DateCol::of_days(start.as_slice()),
+            end: DateCol::of_days(end.as_slice()),
+        });
+        let periods = exposure_periods(&sorted.dispensings(), &self.supply(pauses.as_ref()))?;
+        Ok(Episodes {
+            persons: sorted.persons,
+            periods,
+        })
+    }
+
+    /// The supply rule of the specification, with `pauses`.
+    fn supply<'a>(&'a self, pauses: Option<&'a Pauses<'a>>) -> Supply<'a> {
+        Supply {
+            assumptions: self.get_assumptions(),
+            rule: *self.get_dose_rule(),
+            stock: *self.get_stock(),
+            pauses,
+        }
+    }
+
+    /// The dispensings of `table` sorted by person, rows of a person in row
+    /// order.
+    fn sorted(&self, table: &Table<'_>) -> Result<SortedDispensings, Error> {
         let who = codes(table, "id", self.get_id())?;
         let day = table.date(self.get_day())?;
         let quantity = table.f64(self.get_quantity())?;
@@ -1125,38 +1195,324 @@ impl ExposurePeriods {
             .map(|&row| group_col.map_or(Some(0), |col| col.get(row)))
             .collect();
         let days = days_of("day", self.get_day(), day)?;
-        let sorted_day = DateCol::of_days(order.iter().map(|&row| days[row]).collect::<Vec<_>>());
-        let sorted_quantity: Vec<f64> = order.iter().map(|&row| quantity.values()[row]).collect();
-        let pause_rows = match pauses {
-            Some(pauses) => Some(pause_rows(
-                pauses,
-                self.get_id(),
-                self.get_pause_start(),
-                self.get_pause_end(),
-                &persons,
-            )?),
-            None => None,
+        Ok(SortedDispensings {
+            persons,
+            person_offsets,
+            group,
+            day: order.iter().map(|&row| days[row]).collect(),
+            quantity: order.iter().map(|&row| quantity.values()[row]).collect(),
+        })
+    }
+}
+
+/// The dispensings of a table sorted by person, in the layout of
+/// [`Dispensings`].
+struct SortedDispensings {
+    /// The code of each person, ascending.
+    persons: Vec<u32>,
+    person_offsets: Vec<usize>,
+    group: Vec<Option<u32>>,
+    day: Vec<Day>,
+    quantity: Vec<f64>,
+}
+
+impl SortedDispensings {
+    fn dispensings(&self) -> Dispensings<'_> {
+        Dispensings {
+            person_offsets: &self.person_offsets,
+            group: &self.group,
+            day: DateCol::of_days(self.day.as_slice()),
+            quantity: &self.quantity,
+        }
+    }
+}
+
+/// The rows of a query table whose person has dispensings: the row, the
+/// person's position among `persons`, the group and the day.
+struct Known {
+    rows: Vec<usize>,
+    person: Vec<u32>,
+    group: Vec<u32>,
+}
+
+impl Known {
+    /// The rows of `who` with a code in the sorted `persons`.
+    fn of(persons: &[u32], who: &[u32], group: &[u32]) -> Self {
+        let mut known = Self {
+            rows: Vec::new(),
+            person: Vec::new(),
+            group: Vec::new(),
         };
+        for (row, code) in who.iter().enumerate() {
+            if let Ok(at) = persons.binary_search(code) {
+                known.rows.push(row);
+                known
+                    .person
+                    .push(u32::try_from(at).expect("no more persons than u32 codes"));
+                known.group.push(group[row]);
+            }
+        }
+        known
+    }
+
+    /// The days of `days` at the known rows.
+    fn days(&self, days: &[Day]) -> Vec<Day> {
+        self.rows.iter().map(|&row| days[row]).collect()
+    }
+
+    /// `values` of the known rows spread over `n` rows, `fill` elsewhere.
+    fn spread<T: Copy>(&self, n: usize, values: &[T], fill: T) -> Vec<T> {
+        let mut out = vec![fill; n];
+        for (&row, &value) in self.rows.iter().zip(values) {
+            out[row] = value;
+        }
+        out
+    }
+}
+
+/// The group codes of a query table: its column `group`, with no null, or
+/// group 0 for every row.
+fn query_groups(table: &Table<'_>, group: Option<&String>, n: usize) -> Result<Vec<u32>, Error> {
+    match group {
+        Some(name) => {
+            let col = codes(table, "group", name)?;
+            length("group", n, col.len())?;
+            Ok(col.to_vec())
+        }
+        None => Ok(vec![0; n]),
+    }
+}
+
+epistat_core::spec! {
+    /// Whether each point of a table, a person and a day such as the day
+    /// of a fracture, lies in an exposure period of its person and group,
+    /// with the point moved back by `lag_days` days. A period covers a day
+    /// $t$ when $\text{start} \le t \lt \text{end}$. A person without
+    /// dispensings is unexposed.
+    ///
+    /// ```
+    /// use epistat_core::{Day, Table};
+    /// use epistat_register::exposure::{Assumption, ExposedOn, ExposurePeriods};
+    ///
+    /// let dispensings = Table::builder()
+    ///     .col("person", vec![1_u32, 1])
+    ///     .col("day", vec![Day::civil(2021, 1, 1)?, Day::civil(2021, 2, 1)?])
+    ///     .col("tablets", vec![30.0, 30.0])
+    ///     .build()?;
+    /// let one_a_day = Assumption {
+    ///     dose_default: 1.0,
+    ///     dose_min: 1.0,
+    ///     dose_max: 1.0,
+    ///     max_stock_days: f64::INFINITY,
+    ///     grace_days: 0.0,
+    /// };
+    /// let periods = ExposurePeriods::new("person", "day", "tablets", [one_a_day])
+    ///     .apply(&dispensings)?;
+    /// let points = Table::builder()
+    ///     .col("person", vec![1_u32, 1, 2])
+    ///     .col("day", vec![Day::civil(2021, 2, 10)?, Day::civil(2021, 6, 1)?, Day::civil(2021, 2, 10)?])
+    ///     .build()?;
+    /// let exposed = ExposedOn::new("person", "day").apply(&periods, &points)?;
+    /// assert_eq!(exposed, [true, false, false]);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    #[derive(Clone, Debug, PartialEq, Eq, Hash)]
+    pub struct ExposedOn {
+        required {
+            /// The column of the person of each point, a `u32` code as in
+            /// the dispensings.
+            id / get_id: String as into, r _;
+            /// The column of the day of each point.
+            day / get_day: String as into, r _;
+        }
+        optional {
+            /// The days each point is moved back before it is looked up.
+            lag_days / get_lag_days: u32 = 0, r _;
+        }
+        maybe {
+            /// The column of the group of each point, a `u32` code as in
+            /// the dispensings; every point is group 0 without it.
+            group / get_group: String as into, r _;
+        }
+    }
+}
+
+impl ExposedOn {
+    /// Whether each row of `points` lies in one of the `periods`.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Input`] for a missing column, a column of another kind or a
+    /// null.
+    pub fn apply(&self, periods: &Episodes, points: &Table<'_>) -> Result<Vec<bool>, Error> {
+        let who = codes(points, "id", self.get_id())?;
+        let n = who.len();
+        let day = points.date(self.get_day())?;
+        length("day", n, day.len())?;
+        let days = days_of("day", self.get_day(), day)?;
+        let group = query_groups(points, self.get_group(), n)?;
+        let known = Known::of(periods.persons(), who, &group);
+        let query = PointTable {
+            person: &known.person,
+            group: &known.group,
+            day: DateCol::of_days(known.days(&days)),
+        };
+        let found = exposed_on(periods.periods(), &query, *self.get_lag_days())?;
+        Ok(known.spread(n, &found, false))
+    }
+}
+
+/// What a cumulative dose adds up.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+pub enum DoseCount {
+    /// The quantity of the packs dispensed in the window.
+    #[default]
+    AtDispensing,
+    /// Each supply spread uniformly over its days of supply, under the
+    /// assumptions of the dispensings, and the part inside the window.
+    OverSupply,
+}
+
+epistat_core::spec! {
+    /// The cumulative dose of each window of a table, a person and the
+    /// days `[start, end)`, from the dispensings that an
+    /// [`ExposurePeriods`] reads, with the window moved back by `lag_days`
+    /// days. The windows table holds the person column, and the group
+    /// column when the dispensings have one, under the dispensings' names.
+    /// A person without dispensings has a dose of 0. The doses are summed
+    /// in row order.
+    ///
+    /// ```
+    /// use epistat_core::{Day, Table};
+    /// use epistat_register::exposure::{Assumption, CumulativeDose, DoseCount, ExposurePeriods};
+    ///
+    /// let dispensings = Table::builder()
+    ///     .col("person", vec![1_u32, 1])
+    ///     .col("day", vec![Day::civil(2020, 12, 17)?, Day::civil(2021, 2, 1)?])
+    ///     .col("tablets", vec![30.0, 30.0])
+    ///     .build()?;
+    /// let one_a_day = Assumption {
+    ///     dose_default: 1.0,
+    ///     dose_min: 1.0,
+    ///     dose_max: 1.0,
+    ///     max_stock_days: f64::INFINITY,
+    ///     grace_days: 0.0,
+    /// };
+    /// let supply = ExposurePeriods::new("person", "day", "tablets", [one_a_day]);
+    /// let years = Table::builder()
+    ///     .col("person", vec![1_u32, 1])
+    ///     .col("from", vec![Day::civil(2020, 1, 1)?, Day::civil(2021, 1, 1)?])
+    ///     .col("to", vec![Day::civil(2021, 1, 1)?, Day::civil(2022, 1, 1)?])
+    ///     .build()?;
+    /// let packs = CumulativeDose::new(supply.clone(), "from", "to").apply(&dispensings, &years)?;
+    /// assert_eq!(packs, [30.0, 30.0]);
+    /// let spread = CumulativeDose::new(supply, "from", "to")
+    ///     .count(DoseCount::OverSupply)
+    ///     .apply(&dispensings, &years)?;
+    /// assert_eq!(spread, [15.0, 45.0]);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct CumulativeDose {
+        required {
+            /// The dispensings: their columns, and under
+            /// [`DoseCount::OverSupply`] the assumptions and the rule of
+            /// their supply.
+            dispensings / get_dispensings: ExposurePeriods, r _;
+            /// The column of the first day of each window.
+            start / get_start: String as into, r _;
+            /// The column of the first day after each window, at least its
+            /// start.
+            end / get_end: String as into, r _;
+        }
+        optional {
+            /// What the dose adds up.
+            count / get_count: DoseCount = DoseCount::AtDispensing, r _;
+            /// The days each window is moved back.
+            lag_days / get_lag_days: u32 = 0, r _;
+        }
+    }
+}
+
+impl CumulativeDose {
+    /// The dose of each row of `windows` from the rows of `dispensings`.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Input`] for a missing column, a column of another kind or a
+    /// null, [`Error::EndBeforeStart`] for a window that ends before it
+    /// starts, and under [`DoseCount::OverSupply`] the errors of
+    /// [`ExposurePeriods::apply`].
+    pub fn apply(&self, dispensings: &Table<'_>, windows: &Table<'_>) -> Result<Vec<f64>, Error> {
+        self.run(dispensings, None, windows)
+    }
+
+    /// The dose of each row of `windows`, with the supply not consumed in
+    /// the pauses of `pauses`, as [`ExposurePeriods::apply_with_pauses`]
+    /// reads them. The pauses matter only under [`DoseCount::OverSupply`].
+    ///
+    /// # Errors
+    ///
+    /// As [`apply`](Self::apply), and [`Error::Input`] for a missing column
+    /// or a null in the pauses.
+    pub fn apply_with_pauses(
+        &self,
+        dispensings: &Table<'_>,
+        pauses: &Table<'_>,
+        windows: &Table<'_>,
+    ) -> Result<Vec<f64>, Error> {
+        self.run(dispensings, Some(pauses), windows)
+    }
+
+    fn run(
+        &self,
+        dispensings: &Table<'_>,
+        pauses: Option<&Table<'_>>,
+        windows: &Table<'_>,
+    ) -> Result<Vec<f64>, Error> {
+        let spec = self.get_dispensings();
+        let sorted = spec.sorted(dispensings)?;
+        let who = codes(windows, "id", spec.get_id())?;
+        let n = who.len();
+        let (start, end) = (windows.date(self.get_start())?, windows.date(self.get_end())?);
+        length("start", n, start.len())?;
+        length("end", n, end.len())?;
+        let start = days_of("start", self.get_start(), start)?;
+        let end = days_of("end", self.get_end(), end)?;
+        let group = query_groups(windows, spec.get_group(), n)?;
+        let known = Known::of(&sorted.persons, who, &group);
+        let query = Windows {
+            person: &known.person,
+            group: &known.group,
+            start: DateCol::of_days(known.days(&start)),
+            end: DateCol::of_days(known.days(&end)),
+        };
+        let pause_rows = pauses
+            .map(|pauses| {
+                pause_rows(
+                    pauses,
+                    spec.get_id(),
+                    spec.get_pause_start(),
+                    spec.get_pause_end(),
+                    &sorted.persons,
+                )
+            })
+            .transpose()?;
         let pauses = pause_rows.as_ref().map(|(offsets, start, end)| Pauses {
             person_offsets: offsets,
             start: DateCol::of_days(start.as_slice()),
             end: DateCol::of_days(end.as_slice()),
         });
-        let periods = exposure_periods(
-            &Dispensings {
-                person_offsets: &person_offsets,
-                group: &group,
-                day: sorted_day,
-                quantity: &sorted_quantity,
-            },
-            &Supply {
-                assumptions: self.get_assumptions(),
-                rule: *self.get_dose_rule(),
-                stock: *self.get_stock(),
-                pauses: pauses.as_ref(),
-            },
-        )?;
-        Ok(Episodes { persons, periods })
+        let supply = spec.supply(pauses.as_ref());
+        let mode = match self.get_count() {
+            DoseCount::AtDispensing => DoseMode::AtDispensing,
+            DoseCount::OverSupply => DoseMode::ProratedOverSupply(&supply),
+        };
+        let doses = cumulative_dose(&sorted.dispensings(), &query, *self.get_lag_days(), mode)?;
+        Ok(known.spread(n, &doses, 0.0))
     }
 }
 

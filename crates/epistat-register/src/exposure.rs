@@ -151,7 +151,7 @@ use crate::dates;
 use crate::error::{csr, length, row_count};
 use crate::intervals::SpanSet;
 use epistat_core::{Col, DateCol, Day, InputError, check};
-pub use crate::door::{Episodes, ExposurePeriods};
+pub use crate::door::{CumulativeDose, DoseCount, Episodes, ExposedOn, ExposurePeriods};
 
 /// How one group of drugs is taken, declared by the caller.
 #[derive(Clone, Copy, Debug, PartialEq)]

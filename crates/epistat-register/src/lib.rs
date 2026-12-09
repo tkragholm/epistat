@@ -204,7 +204,7 @@ pub use age::{Age, AgeRule, Ages, LeapBirthday, age_at, birthday_on_age};
 pub use asof::AsOf;
 pub use comorbidity::Comorbidity;
 pub use events::Cases;
-pub use exposure::ExposurePeriods;
+pub use exposure::{CumulativeDose, ExposedOn, ExposurePeriods};
 pub use lexis::Lexis;
 pub use pre2dup::Pre2dup;
 pub use wtd::Wtd;
@@ -258,6 +258,7 @@ pub use epistat_optim::Error as OptimError;
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub mod prelude {
+    pub use epistat_core::DateCol;
     pub use epistat_core::prelude::*;
 
     pub use crate::age::{Age, AgeRule, Ages, LeapBirthday};
@@ -267,7 +268,10 @@ pub mod prelude {
     };
     pub use crate::cpi::CpiTable;
     pub use crate::events::{CaseDate, CaseOutcomes, Cases, ConfirmBy, Definition, Lookback, Rule};
-    pub use crate::exposure::{Assumption, DoseRule, Episodes, ExposurePeriods, Stock};
+    pub use crate::exposure::{
+        Assumption, CumulativeDose, DoseCount, DoseRule, Episodes, ExposedOn, ExposurePeriods,
+        Stock,
+    };
     pub use crate::lexis::{Cut, Lexis, Pieces};
     pub use crate::person_time::{EmptyYears, YearOverlap, YearOverlaps, Years};
     pub use crate::pre2dup::{DrugUsePeriods, GroupParameters, Pre2dup};
