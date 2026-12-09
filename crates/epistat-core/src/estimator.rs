@@ -90,8 +90,9 @@
 
 use core::fmt;
 
-use crate::coefficients::{Coefficients, Glance, VarianceKind};
+use crate::coefficients::{CoefficientError, Coefficients, Glance, VarianceKind};
 use crate::diagnostics::Diagnostics;
+use crate::estimate::Estimate;
 use crate::error::Classify;
 use crate::level::Level;
 use crate::refusal::FitError;
@@ -252,6 +253,35 @@ pub trait Tidy: Fitted {
     /// As [`coefficients`](Self::coefficients).
     fn tidy(&self) -> Result<Coefficients, Self::Error> {
         self.coefficients(self.level(), self.default_variance())
+    }
+
+    /// The coefficient named `name` on the scale it was fitted on, from
+    /// [`tidy`](Self::tidy), as [`Coefficients::estimate`] gives it.
+    ///
+    /// # Errors
+    ///
+    /// As [`tidy`](Self::tidy), and a [`CoefficientError`] for a name the
+    /// fit does not have or a coefficient it did not estimate.
+    fn estimate(&self, name: &str) -> Result<Estimate, Self::Error>
+    where
+        Self::Error: From<CoefficientError>,
+    {
+        Ok(self.tidy()?.estimate(name)?)
+    }
+
+    /// The coefficient named `name` exponentiated, a hazard, odds, risk or
+    /// rate ratio, from [`tidy`](Self::tidy), as [`Coefficients::ratio`]
+    /// gives it.
+    ///
+    /// # Errors
+    ///
+    /// As [`estimate`](Self::estimate), and a [`CoefficientError`] for a
+    /// fit on the identity scale, which has no ratio.
+    fn ratio(&self, name: &str) -> Result<Estimate, Self::Error>
+    where
+        Self::Error: From<CoefficientError>,
+    {
+        Ok(self.tidy()?.ratio(name)?)
     }
 }
 
