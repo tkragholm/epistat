@@ -121,7 +121,7 @@
 
 use epistat_core::{
     Acceptances, CaseWeights, CodeOrder, Contrast, Diagnostics, Estimator, FitError, Fitted,
-    Glance, Level, Matrix, Missing, Role, Table, Weights,
+    FitPolicy, Glance, Level, Matrix, Missing, Role, Table, Weights,
 };
 use epistat_linalg::design::{Intercept, Terms};
 use epistat_glm::{Family, Glm, Link};
@@ -181,6 +181,8 @@ pub(crate) struct SurvivalOptions {
     pub propensity_rule: PropensityRule,
     /// The largest number of targeting rounds of each arm. The default is 50.
     pub max_iterations: usize,
+    /// What the hazard and propensity models accept of a fit they flag.
+    pub policy: FitPolicy,
 }
 
 /// The result of [`TmleSurvival::fit_predictions`].
@@ -683,8 +685,14 @@ pub struct SurvivalTmleGlm {
     spec: Option<TmleSurvival>,
 }
 
-fn fit_logistic(x: MatRef<'_, f64>, y: &[f64], w: &[f64], model: Model) -> Result<Vec<f64>> {
-    let glm = Glm::new(Family::Binomial, Link::Logit);
+fn fit_logistic(
+    x: MatRef<'_, f64>,
+    y: &[f64],
+    w: &[f64],
+    model: Model,
+    policy: FitPolicy,
+) -> Result<Vec<f64>> {
+    let glm = Glm::new(Family::Binomial, Link::Logit).policy(policy);
     Ok(fit_glm(&glm, &glm_data(x, y, Some(w), None, model)?, model)?.1)
 }
 
@@ -796,7 +804,7 @@ pub(crate) fn tmle_survival_glm(
         &w,
         "hazard design",
     )?;
-    let hazard_coefficients = fit_logistic(x.as_ref(), &y, &wr, Model::Hazard)?;
+    let hazard_coefficients = fit_logistic(x.as_ref(), &y, &wr, Model::Hazard, opts.policy)?;
     drop(x);
     let cens_columns = t.saturating_sub(1).max(1);
     let (censoring_coefficients, censoring1, censoring0) = if let Some(design) = input.censoring {
@@ -807,7 +815,7 @@ pub(crate) fn tmle_survival_glm(
             &w,
             "censoring design",
         )?;
-        let d = fit_logistic(x.as_ref(), &y, &wr, Model::Censoring)?;
+        let d = fit_logistic(x.as_ref(), &y, &wr, Model::Censoring, opts.policy)?;
         let c1 = predictions(design, &d, n, cens_columns, true);
         let c0 = predictions(design, &d, n, cens_columns, false);
         (d, c1, c0)
@@ -827,7 +835,7 @@ pub(crate) fn tmle_survival_glm(
         .iter()
         .map(|&b| f64::from(u8::from(b)))
         .collect();
-    let propensity_coefficients = fit_logistic(input.propensity, &a, &w, Model::Propensity)?;
+    let propensity_coefficients = fit_logistic(input.propensity, &a, &w, Model::Propensity, opts.policy)?;
     let z = input.propensity;
     let propensity = expits(
         (0..n)
@@ -866,7 +874,7 @@ pub(crate) fn tmle_survival_glm(
         censoring1: result_matrix(&censoring1)?,
         censoring0: result_matrix(&censoring0)?,
         propensity,
-        diagnostics: Diagnostics::new(Acceptances::none()),
+        diagnostics: Diagnostics::new(Acceptances::none().with_policy(opts.policy)),
         rows: None,
         spec: None,
     })
@@ -992,6 +1000,10 @@ epistat_core::spec! {
             propensity_rule / get_propensity_rule: PropensityRule = PropensityRule::None, r "gtol";
             /// The largest number of targeting rounds of each arm.
             max_iterations / get_max_iterations: usize = 50, r "maxIter";
+            /// What the hazard and propensity models accept of a fit they
+            /// flag: non-convergence and separation are refused unless
+            /// accepted here.
+            nuisance_policy / get_nuisance_policy: FitPolicy = FitPolicy::strict(), r _;
             /// The level of the intervals.
             level / get_level: Level = Level::P95, r _;
             /// What a null in a column a role or term reads does: refused by
@@ -1026,6 +1038,7 @@ impl TmleSurvival {
             level: self.level,
             propensity_rule: self.propensity_rule,
             max_iterations: self.max_iterations,
+            policy: self.nuisance_policy,
         }
     }
 
