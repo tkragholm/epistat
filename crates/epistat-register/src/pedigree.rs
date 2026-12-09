@@ -20,30 +20,35 @@
 //!   which they are, and the caller decides.
 //!
 //! First cousins have different parents who are siblings, which is to say they
-//! share a grandparent and no parent. The degree generalises: degree `k`
-//! cousins share an ancestor `k + 1` generations up and no ancestor closer.
+//! share a grandparent and no parent. The degree generalises: degree $k$
+//! cousins share an ancestor $k + 1$ generations up and no ancestor closer.
 //! The pair is [`CousinKind::Full`] when it shares at least two ancestors of
 //! that generation (the grandparents of a couple) and [`CousinKind::Half`] when
 //! it shares one.
 //!
 //! # Coefficient of relationship
 //!
-//! [`Pedigree::relatedness`] returns `r = 2 phi`, with `phi` the kinship
-//! coefficient, the probability that an allele drawn from each person at the
-//! same locus is identical by descent. For persons `a` and `b` who are not the
-//! same person, and `a` not an ancestor of `b`,
+//! [`Pedigree::relatedness`] returns $r = 2 \varphi$, with $\varphi$ the
+//! kinship coefficient, the probability that an allele drawn from each person
+//! at the same locus is identical by descent. For persons $a$ and $b$ who are
+//! not the same person, and $a$ not an ancestor of $b$,
 //!
-//! ```text
-//! phi(a, b) = ( phi(mother(a), b) + phi(father(a), b) ) / 2
-//! phi(a, a) = ( 1 + F_a ) / 2,        F_a = phi(mother(a), father(a))
-//! ```
+//! $$
+//! \varphi(a, b) = \frac{\varphi(\operatorname{mother}(a), b) + \varphi(\operatorname{father}(a), b)}{2},
+//! $$
 //!
-//! where an unknown parent contributes 0 and `F_a` is 0 when either parent is
+//! and for one person
+//!
+//! $$
+//! \varphi(a, a) = \frac{1 + F_a}{2}, \qquad F_a = \varphi(\operatorname{mother}(a), \operatorname{father}(a)),
+//! $$
+//!
+//! where an unknown parent contributes 0 and $F_a$ is 0 when either parent is
 //! unknown. Taking the person in the later generation to expand makes the
 //! recursion valid, and each value is computed once per requested pair.
-//! Full siblings have `r = 0.5`, half siblings 0.25, first cousins 0.125 and a
+//! Full siblings have $r = 0.5$, half siblings 0.25, first cousins 0.125 and a
 //! parent and child 0.5. With a parent link missing, the sum over known paths
-//! is a lower bound. Persons with no known common ancestor have `r = 0` only
+//! is a lower bound. Persons with no known common ancestor have $r = 0$ only
 //! under the assumption that the unknown ancestors are unrelated, which is
 //! the convention of `kinship2`. [`Pedigree::relatedness`] therefore reports
 //! `None` for a zero where either ancestry is incomplete to the number of
@@ -62,8 +67,8 @@
 //! group. Pairs are produced person by person in increasing row order, and
 //! within a person in increasing order of the other row, so the output does not
 //! depend on hash order or threads. A group larger than a given limit is
-//! refused with the parent's id, because a group of `k` people has `k(k-1)/2`
-//! pairs and a corrupt record would give millions.
+//! refused with the parent's id, because a group of $k$ people has
+//! $k(k - 1)/2$ pairs and a corrupt record would give millions.
 //!
 //! Family clusters follow the links the caller names in [`FamilyLinks`]: a
 //! shared parent, by the components of the mother and father columns as in
@@ -1052,10 +1057,11 @@ impl Pedigree {
         levels
     }
 
-    /// The coefficient of relationship `r = 2 phi` of each pair of rows, `1 + F`
-    /// for a pair of the same person.
+    /// The coefficient of relationship $r = 2 \varphi$ of each pair of rows,
+    /// and $1 + F$ for a pair of the same person, with $F$ the person's
+    /// inbreeding coefficient.
     ///
-    /// A pair with no known common ancestor has `r = 0` only if nothing unknown
+    /// A pair with no known common ancestor has $r = 0$ only if nothing unknown
     /// could change it. With `complete_generations` above 0, a zero is reported
     /// as `None` unless both persons have every ancestor slot known through that
     /// many generations ([`Pedigree::complete_generations`]). With 0, a zero is
