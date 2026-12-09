@@ -392,6 +392,13 @@ epistat_core::spec! {
             cluster / get_cluster: String, r "cluster";
             /// Starting coefficients, one per column of the design.
             start / get_start: Vec<f64>, r "start";
+            /// A heteroskedasticity-robust covariance without clusters, of
+            /// this form, as the default of the fit's table:
+            /// `sandwich::vcovHC(fit, type)` with `Unadjusted` for HC0,
+            /// `Hc1` and `Hc3`. It also sets the form under sampling
+            /// weights. With a cluster role the form is
+            /// [`sandwich`](Self::sandwich)'s, and setting both is refused.
+            robust / get_robust: SandwichType, r "vcov";
         }
     }
 }
@@ -658,6 +665,8 @@ pub struct GlmFit {
     at_bounds: usize,
     /// The coding of the design, for a fit from a table.
     pub(crate) coding: Option<Coding>,
+    /// The name of the form of `robust`, for its table.
+    pub(crate) robust_form: Option<&'static str>,
     /// The rows of the table the fit was made from, for a fit from a table
     /// without resample counts: with the linear predictor and the deviance,
     /// the fingerprint a call on the same table checks.
@@ -1311,6 +1320,7 @@ impl Glm {
             coding: None,
             table_rows: None,
             robust: None,
+            robust_form: None,
             diagnostics: Diagnostics::new(self.policy.into())
                 .with_convergence(converged, iterations)
                 .with_fitted_at_boundary(at_bounds),

@@ -165,6 +165,22 @@ pub enum SandwichType {
 }
 
 impl SandwichType {
+    /// The name of the form, as a coefficient table prints it: `HC0`,
+    /// `HC1`, `HC3` and `HC0 with N/(N-1)` without clusters; `CR0`, `CR1`
+    /// and `CR0 with G/(G-1)` with them.
+    #[must_use]
+    pub const fn label(self, clustered: bool) -> &'static str {
+        match (self, clustered) {
+            (Self::Unadjusted, false) => "HC0",
+            (Self::Hc1, false) => "HC1",
+            (Self::Hc3, _) => "HC3",
+            (Self::ClusterCount, false) => "HC0 with N/(N-1)",
+            (Self::Unadjusted, true) => "CR0",
+            (Self::Hc1, true) => "CR1",
+            (Self::ClusterCount, true) => "CR0 with G/(G-1)",
+        }
+    }
+
     /// The factor `c` for `rows` rows, a model of rank `rank` and `clusters`
     /// clusters (`None` without clusters), or `None` where it does not exist.
     pub(crate) fn factor(self, rows: usize, rank: usize, clusters: Option<usize>) -> Option<f64> {

@@ -317,7 +317,13 @@ impl Tidy for GlmFit {
                 self.table(self.covariance.clone(), level, variance, df)
             }
             VarianceKind::Robust => match &self.robust {
-                Some(robust) => self.table(robust.clone(), level, variance, None),
+                Some(robust) => {
+                    let table = self.table(robust.clone(), level, variance, None)?;
+                    Ok(match self.robust_form {
+                        Some(form) => table.with_variance_form(form),
+                        None => table,
+                    })
+                }
                 None => Err(Error::Unsupported {
                     what: "a robust table without the data; use GlmFit::robust_coefficients",
                 }),
