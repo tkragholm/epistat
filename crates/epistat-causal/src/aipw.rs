@@ -2,32 +2,40 @@
 //!
 //! # Algorithm
 //!
-//! With treatment `A`, outcome `Y`, the outcome regressions `mu_a(x) = E[Y | A =
-//! a, X = x]` and the propensity score `e(x) = P(A = 1 | X = x)`, the augmented
-//! estimator of the mean outcome under treatment `a` in the population of the
-//! estimand is a ratio of weighted sums, `theta_a = sum w_i U_ai / sum w_i D_i`,
-//! with case weights `w_i` and
+//! With treatment $A$, outcome $Y$, the outcome regressions
+//! $\mu_a(x) = \mathbb{E}[Y \mid A = a, X = x]$ and the propensity score
+//! $e(x) = \Pr(A = 1 \mid X = x)$, the augmented estimator of the mean outcome
+//! under treatment $a$ in the population of the estimand is a ratio of
+//! weighted sums,
 //!
-//! ```text
-//!        D_i   U_1i                                U_0i
-//! ATE    1     mu1 + A (Y - mu1) / e               mu0 + (1 - A)(Y - mu0) / (1 - e)
-//! ATT    A     A Y                                 A mu0 + (1 - A) e / (1 - e) (Y - mu0)
-//! ATC    1-A   (1 - A) mu1 + A (1 - e) / e (Y - mu1)    (1 - A) Y
-//! ```
+//! $$
+//! \hat\theta_a = \frac{\sum_i w_i U_{ai}}{\sum_i w_i D_i},
+//! $$
+//!
+//! with case weights $w_i$ and
+//!
+//! | Estimand | $D_i$ | $U_{1i}$ | $U_{0i}$ |
+//! | --- | --- | --- | --- |
+//! | ATE | $1$ | $\mu_1 + A (Y - \mu_1) / e$ | $\mu_0 + (1 - A)(Y - \mu_0) / (1 - e)$ |
+//! | ATT | $A$ | $A Y$ | $A \mu_0 + (1 - A) \frac{e}{1 - e} (Y - \mu_0)$ |
+//! | ATC | $1 - A$ | $(1 - A) \mu_1 + A \frac{1 - e}{e} (Y - \mu_1)$ | $(1 - A) Y$ |
 //!
 //! The ATE row is the estimator of Robins, Rotnitzky and Zhao (1994) and Bang
-//! and Robins (2005), `mean_a = (1/n) sum [mu_a + 1(A = a)(Y - mu_a) / pi_a]`.
-//! The difference of the ATT means is `[A (Y - mu0) - (1 - A) e / (1 - e) (Y -
-//! mu0)] / P(A = 1)`, the estimator of Hahn (1998). The estimator is consistent
-//! if either the outcome model or the propensity model is right, and efficient
-//! if both are.
+//! and Robins (2005),
+//! $\hat\theta_a = n^{-1} \sum_i [\mu_a + \mathbf{1}(A_i = a)(Y_i - \mu_a) / \pi_a]$.
+//! The difference of the ATT means is
+//! $[A (Y - \mu_0) - (1 - A) \frac{e}{1 - e} (Y - \mu_0)] / \Pr(A = 1)$, the
+//! estimator of Hahn (1998). The estimator is consistent if either the outcome
+//! model or the propensity model is right, and efficient if both are.
 //!
-//! The influence function of a ratio `sum w U / sum w D` is `n w_i (U_i - theta
-//! D_i) / sum w D` per person, which for the ATE is the efficient influence
-//! function `psi_i - tau`, and for the ATT and ATC contains the term `- tau A /
-//! P(A = 1)` that comes from estimating the size of the population. The
-//! influence of the difference is the difference of the influences, and of the
-//! ratio `theta_1 / theta_0` it is `(IF_1 - ratio IF_0) / theta_0`.
+//! The influence function of a ratio $\sum w U / \sum w D$ is
+//! $n w_i (U_i - \hat\theta D_i) / \sum_j w_j D_j$ per person, which for the
+//! ATE is the efficient influence function $\psi_i - \tau$, and for the ATT
+//! and ATC contains the term $-\tau A / \Pr(A = 1)$ that comes from estimating
+//! the size of the population. The influence of the difference is the
+//! difference of the influences, and of the ratio
+//! $r = \hat\theta_1 / \hat\theta_0$ it is
+//! $(\mathrm{IF}_ 1 - r \thinspace \mathrm{IF}_ 0) / \hat\theta_0$.
 //!
 //! # Variance
 //!
@@ -36,12 +44,13 @@
 //! is `Influence::variance` of them, with the influences of a cluster summed
 //! first and centred, every person its own cluster when there are none. The
 //! rule follows the R references. Without clusters it is
-//! `ClusterRule::NoSmallSample`, the variance of a mean `sum IF^2 / n^2` with
-//! the `n` divisor, as `riskRegression::ate` reports it (the standard error
-//! `sqrt(sum iid^2)` of its influence functions on the dfbeta scale). With
-//! clusters it is `ClusterRule::SmallSample`, the factor `G / (G - 1)` for `G`
-//! clusters, as `sandwich::vcovCL` and `WeightIt` apply it. Fewer than two
-//! clusters leave the standard errors `None`.
+//! `ClusterRule::NoSmallSample`, the variance of a mean
+//! $\sum_i \mathrm{IF}_ i^2 / n^2$ with the $n$ divisor, as
+//! `riskRegression::ate` reports it (the standard error
+//! $\sqrt{\sum_i \mathrm{iid}_ i^2}$ of its influence functions on the dfbeta
+//! scale). With clusters it is `ClusterRule::SmallSample`, the factor
+//! $G / (G - 1)$ for $G$ clusters, as `sandwich::vcovCL` and `WeightIt` apply
+//! it. Fewer than two clusters leave the standard errors `None`.
 //!
 //! [`Variance::Efficient`], from [`Aipw::fit_predictions`], is the variance of the efficient
 //! estimator when both models are right, and the right one for predictions
@@ -52,13 +61,18 @@
 //! [`Variance::Stacked`], from [`Aipw::fit`] and [`Aipw::fit_data`]: the estimating equations of the
 //! three fitted models (outcome among the treated, outcome among the controls,
 //! propensity) are stacked with the equation of the estimator. With parameters
-//! `beta` solving `sum s_i(beta) = 0`, and `G = - sum d s_i / d beta`, the
-//! influence of a row gains `(sum_j w_j dU_j / d beta / sum w D)' G^-1 s_i` for
-//! each model, and the variance is that of the sum. `G^-1 s_i` is taken with
-//! the working weights of the model's last iteration, as `sandwich::estfun`
-//! and `bread` take it. For the canonical links used here the derivative of
-//! the score is the same observed and expected, so the stacked variance is
-//! exact. It is valid when only one of the two models is
+//! $\beta$ solving $\sum_i s_i(\beta) = 0$, and
+//! $G = -\sum_i \partial s_i / \partial \beta$, the influence of a row gains
+//!
+//! $$
+//! \Bigl(\frac{\sum_j w_j \thinspace \partial U_j / \partial \beta}{\sum_j w_j D_j}\Bigr)^\top G^{-1} s_i
+//! $$
+//!
+//! for each model, and the variance is that of the sum. $G^{-1} s_i$ is taken
+//! with the working weights of the model's last iteration, as
+//! `sandwich::estfun` and `bread` take it. For the canonical links used here
+//! the derivative of the score is the same observed and expected, so the
+//! stacked variance is exact. It is valid when only one of the two models is
 //! right (`known.nuisance = FALSE` of `riskRegression::ate`).
 //!
 //! # Edge cases
@@ -1063,9 +1077,9 @@ fn fit_and_predict_rows(
 
 /// For one model fitted to `data`, the rows of `x` or some of them: the
 /// derivative of the two summed estimating equations of the means with
-/// respect to its coefficients, `sum_i rhs_m[i] x_i'` in row `m` over every
-/// row of `x`, and the influence functions of the coefficients, one row per
-/// row of the data.
+/// respect to its coefficients, $\sum_i r_{mi} x_i^\top$ over every row of
+/// `x` in row $m$, with $r_{mi}$ the value `rhs[m][i]`, and the influence
+/// functions of the coefficients, one row per row of the data.
 fn correction(
     fit: &GlmFit,
     x: MatRef<'_, f64>,
