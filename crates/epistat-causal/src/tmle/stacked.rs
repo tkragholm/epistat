@@ -2,41 +2,48 @@
 //! equations of the fitted models stacked under those of the fluctuation and
 //! the means.
 //!
-//! The parameters are the coefficients `alpha` of the propensity model, `beta`
-//! of the outcome models, the fluctuation coefficients `e_0`, `e_1` and the
-//! scaled means `m_0`, `m_1`. With `x_a` the covariate of the fluctuation and
-//! `c` its case weight (`H_a` and `w` for the covariate form, `1` and `w H_a`
-//! for the weighted form), `Q*_a = expit(logit Q_a + e_a x_a)` and `v = Q*_a
-//! (1 - Q*_a)`, the equations of arm `a` are
+//! The parameters are the coefficients $\alpha$ of the propensity model,
+//! $\beta$ of the outcome models, the fluctuation coefficients $\epsilon_0$,
+//! $\epsilon_1$ and the scaled means $m_0$, $m_1$. With $x_a$ the covariate of
+//! the fluctuation and $c$ its case weight ($H_a$ and $w$ for the covariate
+//! form, $1$ and $w H_a$ for the weighted form),
+//! $Q^\ast_a = \operatorname{expit}(\operatorname{logit} Q_a + \epsilon_a x_a)$
+//! and $v = Q^\ast_a (1 - Q^\ast_a)$, the equations of arm $a$ are
 //!
-//! ```text
-//! F_a = sum 1(A = a) c x_a (Y* - Q*_a) = 0,        M_a = sum w (Q*_a - m_a) = 0,
-//! ```
+//! $$
+//! F_a = \sum \mathbf{1}(A = a) \thinspace c \thinspace x_a (Y^\ast - Q^\ast_a) = 0,
+//! \qquad M_a = \sum w (Q^\ast_a - m_a) = 0,
+//! $$
 //!
 //! below the score equations of the models. The influence of a person on each
-//! parameter is that of M-estimation, `-(dPsi / dtheta)^-1 psi_i`, which for
-//! the block lower triangular derivative of the stack is formed stage by
-//! stage, each stage's own score plus the derivatives of its summed equation
-//! with respect to the earlier parameters times their influences:
+//! parameter is that of M-estimation,
+//! $-(\partial \Psi / \partial \theta)^{-1} \psi_i$, which for the block lower
+//! triangular derivative of the stack is formed stage by stage, each stage's
+//! own score plus the derivatives of its summed equation with respect to the
+//! earlier parameters times their influences:
 //!
-//! ```text
-//! IF(e_a) = [ 1(A = a) c x_a (Y* - Q*_a) + dF_a/dbeta IF(beta) + dF_a/dalpha IF(alpha) ] / I_a
-//! IF(m_a) = [ w (Q*_a - m_a) + dM_a/de_a IF(e_a) + dM_a/dbeta IF(beta) + dM_a/dalpha IF(alpha) ] / sum w
-//! I_a          = sum 1(A = a) c x_a^2 v
-//! dF_a/dbeta   = - sum 1(A = a) c x_a v dl_a/dbeta,       dl_a = d logit Q_a
-//! dF_a/dalpha  = sum 1(A = a) [ w (Y* - Q*_a) - c x_a v e_a 1(covariate form) ] dH_a/dalpha
-//! dM_a/de_a    = sum w v x_a
-//! dM_a/dbeta   = sum w v dl_a/dbeta
-//! dM_a/dalpha  = sum w v e_a dH_a/dalpha 1(covariate form)
-//! ```
+//! $$
+//! \begin{aligned}
+//! \mathrm{IF}(\epsilon_a) &= \Bigl[ \mathbf{1}(A = a) \thinspace c \thinspace x_a (Y^\ast - Q^\ast_a) + \frac{\partial F_a}{\partial \beta} \mathrm{IF}(\beta) + \frac{\partial F_a}{\partial \alpha} \mathrm{IF}(\alpha) \Bigr] / I_a \cr
+//! \mathrm{IF}(m_a) &= \Bigl[ w (Q^\ast_a - m_a) + \frac{\partial M_a}{\partial \epsilon_a} \mathrm{IF}(\epsilon_a) + \frac{\partial M_a}{\partial \beta} \mathrm{IF}(\beta) + \frac{\partial M_a}{\partial \alpha} \mathrm{IF}(\alpha) \Bigr] / \textstyle\sum w \cr
+//! I_a &= \textstyle\sum \mathbf{1}(A = a) \thinspace c \thinspace x_a^2 v \cr
+//! \partial F_a / \partial \beta &= -\textstyle\sum \mathbf{1}(A = a) \thinspace c \thinspace x_a v \thinspace \partial l_a / \partial \beta, \qquad l_a = \operatorname{logit} Q_a \cr
+//! \partial F_a / \partial \alpha &= \textstyle\sum \mathbf{1}(A = a) \bigl[ w (Y^\ast - Q^\ast_a) - c \thinspace x_a v \epsilon_a \mathbf{1}(\text{covariate form}) \bigr] \partial H_a / \partial \alpha \cr
+//! \partial M_a / \partial \epsilon_a &= \textstyle\sum w v x_a \cr
+//! \partial M_a / \partial \beta &= \textstyle\sum w v \thinspace \partial l_a / \partial \beta \cr
+//! \partial M_a / \partial \alpha &= \textstyle\sum w v \epsilon_a \thinspace \partial H_a / \partial \alpha \thinspace \mathbf{1}(\text{covariate form})
+//! \end{aligned}
+//! $$
 //!
-//! with `dH_1/dalpha = -(1 - g) / g z`, `dH_0/dalpha = g / (1 - g) z`, 0 for a
-//! person whose `g` or `1 - g` is at the propensity bound, and `dl_a/dbeta`
-//! the design row of the arm's prediction times `1` for a logistic outcome
-//! model and `1 / (Q (1 - Q))` for a linear one, 0 for a prediction at the
-//! outcome bound. The influences of the models' coefficients are `H^-1 U_i`
-//! with the working weights of their last iteration, as `sandwich::estfun`
-//! and `bread` take them and as [`crate::aipw::Aipw::fit`] stacks its models.
+//! with $\partial H_1 / \partial \alpha = -(1 - g) / g \thinspace z$,
+//! $\partial H_0 / \partial \alpha = g / (1 - g) \thinspace z$, 0 for a person
+//! whose $g$ or $1 - g$ is at the propensity bound, and
+//! $\partial l_a / \partial \beta$ the design row of the arm's prediction times
+//! $1$ for a logistic outcome model and $1 / (Q (1 - Q))$ for a linear one, 0
+//! for a prediction at the outcome bound. The influences of the models'
+//! coefficients are $H^{-1} U_i$ with the working weights of their last
+//! iteration, as `sandwich::estfun` and `bread` take them and as
+//! [`crate::aipw::Aipw::fit`] stacks its models.
 
 use epistat_linalg::{Mat, MatRef};
 
@@ -68,7 +75,7 @@ pub(super) struct Models<'a> {
     /// The influences of the propensity model's coefficients.
     pub alpha: Mat<f64>,
     pub outcome: Outcome<'a>,
-    /// `d logit Q_a / d eta` of each person for the controls and the treated,
+    /// $\partial \operatorname{logit} Q_a / \partial \eta$ of each person for the controls and the treated,
     /// 0 where the prediction is at the outcome bound.
     pub slope: [Vec<f64>; 2],
 }
@@ -175,8 +182,10 @@ pub(super) fn influence(
 }
 
 /// The derivatives of the two summed equations with respect to the
-/// coefficients of each outcome model, `sum_i rate(a, i) dl_a,i / dbeta` in
-/// row `a`, with `rate` holding the slope `d logit Q / d eta`.
+/// coefficients of each outcome model,
+/// $\sum_i r_{ai} \thinspace \partial l_{a,i} / \partial \beta$ in row $a$,
+/// with $r_{ai}$ the value `rate(a, i)` and `rate` holding the slope
+/// $\partial \operatorname{logit} Q / \partial \eta$.
 fn beta_derivatives(
     outcome: &Outcome<'_>,
     n: usize,
