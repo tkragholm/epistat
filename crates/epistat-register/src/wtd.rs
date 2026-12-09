@@ -10,68 +10,100 @@
 //! from the last redemption in the window to its end, and has the same form.
 //! Støvring et al. \[3\] fit a parametric two-component model to it by maximum
 //! likelihood and read off the duration of a prescription as a percentile of
-//! the inter-arrival distribution: the time within which a share `k` of
+//! the inter-arrival distribution: the time within which a share $k$ of
 //! prevalent users redeem their next prescription. This module does that.
 //!
 //! # Model
 //!
-//! For a stationary renewal process with inter-arrival distribution `F` and
-//! mean `M`, the time from a random instant to the next redemption, and from
+//! For a stationary renewal process with inter-arrival distribution $F$ and
+//! mean $M$, the time from a random instant to the next redemption, and from
 //! the last redemption to a random instant, have the forward recurrence
-//! density `g(t) = (1 - F(t)) / M` \[3\]. With a share `gamma` of prevalent users
-//! and a uniform density for the incident ones over a window of `delta` days,
-//! the likelihood of one person with waiting time `t` is \[3\]
+//! density $g(t) = (1 - F(t)) / M$ \[3\]. With a share $\gamma$ of prevalent
+//! users and a uniform density for the incident ones over a window of
+//! $\delta$ days, the likelihood of one person with waiting time $t$ is \[3\]
 //!
-//! ```text
-//! L(t) = gamma * g(t) + (1 - gamma) / delta,        0 < t <= delta
-//! ```
+//! $$
+//! L(t) = \gamma \thinspace g(t) + \frac{1 - \gamma}{\delta}, \qquad 0 \lt t \le \delta.
+//! $$
 //!
-//! For the two families of the paper,
+//! For the two families of the paper, with $\Phi$ the standard normal
+//! distribution function and $\Gamma$ the gamma function, the log-normal
+//! with log-mean $\mu$ and log-standard deviation $\sigma$ has
 //!
-//! ```text
-//! log-normal:  g(t) = Phi(-(log t - mu) / sigma) / M,   M = exp(mu + sigma^2 / 2)
-//!              tau_k = exp(mu + sigma * Phi^-1(k))
-//! Weibull:     g(t) = exp(-(beta t)^alpha) / M,         M = Gamma(1 + 1/alpha) / beta
-//!              tau_k = (-log(1 - k))^(1/alpha) / beta
-//! ```
+//! $$
+//! g(t) = \frac{\Phi\bigl(-(\log t - \mu) / \sigma\bigr)}{M}, \qquad M = \exp(\mu + \sigma^2 / 2), \qquad \tau_k = \exp\bigl(\mu + \sigma \thinspace \Phi^{-1}(k)\bigr),
+//! $$
 //!
-//! where `tau_k` is the `k` percentile of the inter-arrival distribution, the
+//! and the Weibull with shape $\alpha$ and rate $\beta$ has
+//!
+//! $$
+//! g(t) = \frac{\exp\bigl(-(\beta t)^\alpha\bigr)}{M}, \qquad M = \frac{\Gamma(1 + 1/\alpha)}{\beta}, \qquad \tau_k = \frac{\bigl(-\log(1 - k)\bigr)^{1/\alpha}}{\beta},
+//! $$
+//!
+//! where $\tau_k$ is the $k$ percentile of the inter-arrival distribution, the
 //! duration. As in the paper, the likelihood does not account for censoring
-//! at the end of the window: `g` is not renormalised to `(0, delta]`, which
-//! is close to exact when `delta` is several times the mean `M`.
+//! at the end of the window: $g$ is not renormalised to $(0, \delta]$, which
+//! is close to exact when $\delta$ is several times the mean $M$.
+//!
+//! # Estimand and variance
+//!
+//! The estimands are the share of prevalent users $\gamma$, the parameters of
+//! the inter-arrival distribution, $(\mu, \sigma)$ or $(\alpha, \beta)$, and
+//! from them the mean inter-arrival time $M$ and the duration $\tau_k$
+//! \[3\]. They are estimated by maximum likelihood from the waiting times
+//! $t_1, \dots, t_n$ of the $n$ persons, each person one independent
+//! observation:
+//!
+//! $$
+//! (\hat\gamma, \hat\mu, \hat\sigma) = \arg\max \sum_{i=1}^{n} \log L(t_i),
+//! $$
+//!
+//! and likewise for the Weibull. $\hat M$ and $\hat\tau_k$ are the plug-in
+//! values. No variance is estimated: the fit computes no information matrix,
+//! so the standard errors of the parameters and of $\hat\tau_k$ are not
+//! available, and the coefficient table leaves them empty.
 //!
 //! # Algorithm
 //!
-//! The parameters are estimated on the scale the paper uses, `logit(gamma)`
-//! with `mu` and `log(sigma)` or with `log(alpha)` and `log(beta)`, by BFGS
-//! from `epistat-optim` on the mean negative log-likelihood with its analytic
-//! gradient. With `D = gamma g + (1 - gamma) / delta`, `c = exp(-mu - sigma^2
-//! / 2)`, `z = (log t - mu) / sigma` and `phi` the normal density,
+//! The parameters are estimated on the scale the paper uses,
+//! $\operatorname{logit}\gamma$ with $\mu$ and $\log\sigma$ or with
+//! $\log\alpha$ and $\log\beta$, by BFGS from `epistat-optim` on the mean
+//! negative log-likelihood $-\frac{1}{n} \sum_i \ell(t_i)$, with
+//! $\ell(t) = \log L(t)$, and its analytic gradient. With
+//! $D = \gamma g + (1 - \gamma) / \delta$, $c = \exp(-\mu - \sigma^2 / 2)$,
+//! $z = (\log t - \mu) / \sigma$, $\phi$ the normal density and $\psi$ the
+//! digamma function,
 //!
-//! ```text
-//! d l / d logit(gamma) = gamma (1 - gamma) (g - 1 / delta) / D
-//! d l / d mu           = gamma (c phi(z) / sigma - g) / D
-//! d l / d log(sigma)   = gamma (c phi(z) z - sigma^2 g) / D
-//! d l / d log(alpha)   = gamma g (psi(1 + 1/alpha) / alpha - alpha (beta t)^alpha log(beta t)) / D
-//! d l / d log(beta)    = gamma g (1 - alpha (beta t)^alpha) / D
-//! ```
+//! $$
+//! \begin{aligned}
+//! \frac{\partial \ell}{\partial \operatorname{logit}\gamma} &= \gamma (1 - \gamma) (g - 1 / \delta) / D, \cr
+//! \frac{\partial \ell}{\partial \mu} &= \gamma \bigl(c \thinspace \phi(z) / \sigma - g\bigr) / D, \cr
+//! \frac{\partial \ell}{\partial \log\sigma} &= \gamma \bigl(c \thinspace \phi(z) \thinspace z - \sigma^2 g\bigr) / D, \cr
+//! \frac{\partial \ell}{\partial \log\alpha} &= \gamma \thinspace g \bigl(\psi(1 + 1/\alpha) / \alpha - \alpha (\beta t)^\alpha \log(\beta t)\bigr) / D, \cr
+//! \frac{\partial \ell}{\partial \log\beta} &= \gamma \thinspace g \bigl(1 - \alpha (\beta t)^\alpha\bigr) / D.
+//! \end{aligned}
+//! $$
 //!
-//! The start is `gamma = 1/2`, and for the log-normal the mean and standard
-//! deviation of `log t`, for the Weibull `alpha = 1` and `beta = 1 / mean(t)`.
-//! BFGS ends where the cost stops changing in its last bits, which can leave
-//! a gradient of about `1e-8`. Up to 20 Newton steps follow, with the Hessian
-//! from central differences of the analytic gradient, and a step is kept only
-//! when it lowers the gradient norm. The fit is converged when BFGS says so
-//! or the final gradient norm is below `1e-10`.
+//! The start is $\gamma = 1/2$, and for the log-normal the mean and standard
+//! deviation of $\log t$, the standard deviation with divisor $n$ and its
+//! square at least $10^{-4}$; for the Weibull $\alpha = 1$ and
+//! $\beta = 1 / \bar t$. BFGS ends where the cost stops changing in its last
+//! bits, which can leave a gradient of about $10^{-8}$. Up to 20 Newton steps
+//! follow, with the Hessian from central differences of the analytic
+//! gradient, and a step is kept only when it lowers the gradient norm. The
+//! fit is converged when BFGS says so or the final gradient norm is below
+//! $10^{-10}$.
 //! The fit is serial and its result depends only on the times.
 //!
 //! [`Wtd`] reads the dispensings of a table, and
 //! [`engine::waiting_times`](crate::engine::waiting_times) turns dispensing
-//! days in CSR layout into times. A dispensing on day `d`
-//! of a window of days `[start, end)` is at the middle of its day, so the
-//! forward time is `d - start + 1/2` and the reverse time `end - d - 1/2`, both
-//! in `(0, delta)` with `delta = end - start`. The middle of the day keeps a
-//! dispensing on the first day away from `t = 0`, where `log t` is undefined.
+//! days in CSR layout into times. A dispensing on day $d$
+//! of a window of days $[\text{start}, \text{end})$ is at the middle of its
+//! day, so the forward time is $d - \text{start} + 1/2$ and the reverse time
+//! $\text{end} - d - 1/2$, both in $(0, \delta)$ with
+//! $\delta = \text{end} - \text{start}$. The middle of the day keeps a
+//! dispensing on the first day away from $t = 0$, where $\log t$ is
+//! undefined.
 //!
 //! # Not covered
 //!
@@ -110,9 +142,9 @@ use epistat_core::{
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum WtdFamily {
-    /// Log-normal with log-mean `mu` and log-standard deviation `sigma`.
+    /// Log-normal with log-mean $\mu$ and log-standard deviation $\sigma$.
     LogNormal,
-    /// Weibull with shape `alpha` and rate `beta`.
+    /// Weibull with shape $\alpha$ and rate $\beta$.
     Weibull,
 }
 
@@ -196,7 +228,7 @@ epistat_core::spec! {
 }
 
 impl Wtd {
-    /// The width `delta` of the window, `end - start`, in days.
+    /// The width $\delta = \text{end} - \text{start}$ of the window, in days.
     const fn window_days(&self) -> i64 {
         self.end.unix_days() - self.start.unix_days()
     }
@@ -324,19 +356,19 @@ impl WtdFit {
         self.spec.family
     }
 
-    /// The share of prevalent users, `gamma`.
+    /// The share of prevalent users, $\gamma$.
     #[must_use]
     pub const fn prevalent(&self) -> f64 {
         self.prevalent
     }
 
-    /// `(mu, sigma)` for the log-normal, `(alpha, beta)` for the Weibull.
+    /// $(\mu, \sigma)$ for the log-normal, $(\alpha, \beta)$ for the Weibull.
     #[must_use]
     pub const fn parameters(&self) -> (f64, f64) {
         self.parameters
     }
 
-    /// The mean inter-arrival time `M`, in days.
+    /// The mean inter-arrival time $M$, in days.
     #[must_use]
     pub const fn mean_interarrival(&self) -> f64 {
         self.mean_interarrival
@@ -354,14 +386,14 @@ impl WtdFit {
         self.n
     }
 
-    /// The window width `delta`, in days.
+    /// The window width $\delta$, in days.
     #[must_use]
     pub const fn window_days(&self) -> i64 {
         self.spec.window_days()
     }
 
-    /// The parameters on the scale of estimation: `logit(gamma)` and then
-    /// `mu, log(sigma)` or `log(alpha), log(beta)`.
+    /// The parameters on the scale of estimation: $\operatorname{logit}\gamma$
+    /// and then $\mu, \log\sigma$ or $\log\alpha, \log\beta$.
     #[must_use]
     pub const fn estimation_scale(&self) -> [f64; 3] {
         self.estimation_scale
@@ -374,10 +406,10 @@ impl WtdFit {
         self.gradient
     }
 
-    /// The duration of a prescription: the `k` percentile of the
-    /// inter-arrival distribution, the time within which a share `k` of
-    /// prevalent users redeem again. Støvring et al. use `k = 0.8`. [`None`]
-    /// unless `0 < k < 1`.
+    /// The duration of a prescription: the $k$ percentile $\tau_k$ of the
+    /// inter-arrival distribution, the time within which a share $k$ of
+    /// prevalent users redeem again. Støvring et al. use $k = 0.8$. [`None`]
+    /// unless $0 \lt k \lt 1$.
     #[must_use]
     pub fn duration(&self, k: f64) -> Option<f64> {
         if !(k > 0.0 && k < 1.0) {
@@ -390,7 +422,7 @@ impl WtdFit {
         })
     }
 
-    /// The forward recurrence density `g(t)` of the prevalent users.
+    /// The forward recurrence density $g(t)$ of the prevalent users.
     #[must_use]
     pub fn recurrence_density(&self, t: f64) -> f64 {
         let (a, b) = self.parameters;
@@ -457,7 +489,8 @@ impl Fitted for WtdFit {
 }
 
 /// The coefficient table of the fit on the scale of estimation,
-/// `logit(prevalent)` and then `mu, log(sigma)` or `log(alpha), log(beta)`.
+/// `logit(prevalent)` and then `mu` and `log(sigma)` or `log(alpha)` and
+/// `log(beta)`.
 ///
 /// The fit computes no information matrix, so every standard error, interval
 /// and p-value is `None`, whichever variance is asked for; the table names
@@ -488,9 +521,10 @@ impl Tidy for WtdFit {
     }
 }
 
-/// `g(t)` and the two derivatives of `log`-scale terms the gradient needs:
-/// for the log-normal `(g, d g / d mu, d g / d log sigma)`, for the Weibull
-/// `(g, d g / d log alpha, d g / d log beta)`.
+/// $g(t)$ and the two derivatives on the log scale that the gradient needs:
+/// for the log-normal
+/// $(g, \partial g / \partial \mu, \partial g / \partial \log\sigma)$, for the
+/// Weibull $(g, \partial g / \partial \log\alpha, \partial g / \partial \log\beta)$.
 fn density(family: WtdFamily, a: f64, b: f64, t: f64) -> (f64, f64, f64) {
     match family {
         WtdFamily::LogNormal => {
@@ -719,14 +753,15 @@ pub(crate) mod engine {
     use epistat_core::{DateCol, Day, InputError};
 
     /// The parametric WTD of `wtd`'s family fitted to waiting times in
-    /// `(0, delta]`, where `delta = end - start` is the width of `wtd`'s window
-    /// in days. The columns, the direction and `missing` of `wtd` are not read.
+    /// $(0, \delta]$, where $\delta = \text{end} - \text{start}$ is the width
+    /// of `wtd`'s window in days. The columns, the direction and `missing` of
+    /// `wtd` are not read.
     ///
     /// # Errors
     ///
     /// [`FitError::Failed`] with [`Error::TooFew`] when there are fewer than
     /// three times, with [`Error::Input`] when the window is empty or inverted
-    /// or a time is outside `(0, delta]` (with its row), and with
+    /// or a time is outside $(0, \delta]$ (with its row), and with
     /// [`Error::Optim`] when the optimiser cannot start.
     /// [`FitError::Refused`], with the fit inside, when the likelihood search
     /// did not converge and the policy does not accept it.
@@ -737,8 +772,8 @@ pub(crate) mod engine {
     /// The waiting time of each person with a dispensing in the window of days
     /// `[window_start, window_end)`, in person order: from the start to the first
     /// dispensing, or from the last dispensing to the end. A dispensing on day
-    /// `d` is at the middle of its day, `d + 1/2`. Persons with no dispensing in
-    /// the window give no time.
+    /// $d$ is at the middle of its day, $d + 1/2$. Persons with no dispensing
+    /// in the window give no time.
     ///
     /// `person_offsets` lays out `day` by person, as in
     /// [`crate::engine::Dispensings`]; the days of a person need not be sorted.
@@ -789,10 +824,11 @@ pub(crate) mod engine {
 mod tests {
     use super::*;
 
-    /// Central differences of the objective, step `h = 1e-5`, agree with the
-    /// analytic gradient to the truncation error `O(h^2)` times the third
-    /// derivative plus the rounding `eps / h` times the value, below `1e-7`
-    /// for these values of order one.
+    /// Central differences of the objective, step $h = 10^{-5}$, agree with
+    /// the analytic gradient to the truncation error $O(h^2)$ times the third
+    /// derivative plus the rounding $\epsilon / h$ times the value, below
+    /// $10^{-7}$ for these values of order one.
+
     #[test]
     fn the_gradient_is_the_derivative_of_the_objective() {
         let times: Vec<f64> = (0..60).map(|i| 0.5 + f64::from(i) * 5.9).collect();
