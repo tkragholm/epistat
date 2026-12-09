@@ -22,10 +22,10 @@ pub(super) struct RowInput<'a> {
 }
 
 /// The score of a row, over the coefficients and the log scales, times the
-/// variance `v` (`q * q`, row-major): the change in the estimates that
+/// variance $V$ (`v`, $q \times q$, row-major): the change in the estimates that
 /// dropping the row would make to first order. The row's score for
-/// coefficient `a` is `g_eta x_a` and for the log scale of its stratum
-/// `g_ls`. `out` has `q` entries and is written whole, with NaN for a row
+/// coefficient $a$ is $g_\eta x_a$ and for the log scale of its stratum
+/// $g_{\log\sigma}$. `out` has $q$ entries and is written whole, with NaN for a row
 /// that has no probability under the fit.
 pub(super) fn dfbeta_row(row: &RowInput<'_>, v: &[f64], out: &mut [f64]) {
     let p = row.x.len();

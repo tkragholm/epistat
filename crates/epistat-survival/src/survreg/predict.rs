@@ -23,23 +23,25 @@ pub(crate) use engine::*;
 #[derive(Debug, Clone, PartialEq, Default)]
 #[non_exhaustive]
 pub enum SurvregPredictType {
-    /// The linear predictor `x'beta`, the location of `ln T` or of `T`.
+    /// The linear predictor $x^\top\beta$, the location of $\log T$ or of $T$.
     #[default]
     LinearPredictor,
-    /// The linear predictor on the scale of the time: `exp(x'beta)` for a
+    /// The linear predictor on the scale of the time: $\exp(x^\top\beta)$ for a
     /// transformed distribution, the linear predictor otherwise. The scale of
     /// `survreg`'s `type = "response"`, a median-like location and not a mean.
     Response,
     /// Quantiles of the time at the probabilities given, each in `(0, 1)`:
-    /// `x'beta + q_p sigma`, with `q_p` the quantile of the standard
-    /// distribution, on the scale of the time.
+    /// $\eta + q_p \sigma$, with $\eta$ the linear predictor, $\sigma$ the scale
+    /// of the row's stratum and $q_p$ the quantile of the standard distribution,
+    /// exponentiated for a transformed distribution to be on the scale of the
+    /// time.
     Quantile {
         /// The probabilities.
         p: Vec<f64>,
     },
     /// The part of the linear predictor from each group of columns, as
-    /// `type = "terms"`: for group `g` the sum of `(x_a - r_a) beta_a` over
-    /// its columns, with `r` the reference. Aliased columns are left out of a
+    /// `type = "terms"`: for a group the sum of $(x_a - r_a)\beta_a$ over
+    /// its columns, with $r$ the reference. Aliased columns are left out of a
     /// group. The offset is not part of a term. One value per group and row.
     Terms {
         /// The column indices of each term.
@@ -105,17 +107,21 @@ pub enum SurvregResidualKind {
     /// The signed square root of twice the log likelihood of the row at the
     /// saturated model less at the fit, signed as the working residual.
     Deviance,
-    /// `-g_eta / g_ee`: the step a Newton iteration would take for the row on
-    /// its own.
+    /// $-g_\eta / g_{\eta\eta}$: the step a Newton iteration would take for the
+    /// row on its own.
     Working,
     /// The likelihood displacement of deleting the row, by the one-step
-    /// approximation: `s' V s` with `s` the row's score for the coefficients
-    /// and, when the scale is estimated, the log scale.
+    /// approximation: $s^\top V s$ with $s$ the row's score for the coefficients
+    /// and, when the scale is estimated, the log scale. Here $V$ is the
+    /// model-based variance.
     LdCase,
-    /// The likelihood displacement for a perturbation of the response.
+    /// The likelihood displacement for a perturbation of the response:
+    /// $s^\top V s$ with the scores $g_{\eta\eta}\sigma x$ for the coefficients and
+    /// $g_{\eta,\log\sigma}\sigma$ for the log scale.
     LdResp,
     /// The likelihood displacement for a perturbation of the shape, the
-    /// scale.
+    /// scale: $s^\top V s$ with the scores $g_{\eta,\log\sigma}x$ for the
+    /// coefficients and $g_{\log\sigma,\log\sigma}$ for the log scale.
     LdShape,
 }
 
@@ -523,8 +529,8 @@ impl SurvregFit {
 
     /// The dfbeta (or dfbetas) residuals of the model for `data`, the rows the
     /// model was fitted on, and the same design `x`: the score of each row
-    /// times the model-based variance. The score of a row has `g_eta x` for
-    /// the coefficients and `g_ls` for the log scale of its stratum. Where
+    /// times the model-based variance. The score of a row has $g_\eta x$ for
+    /// the coefficients and $g_{\log\sigma}$ for the log scale of its stratum. Where
     /// `survreg` reports 0 for an aliased column, this gives `None`.
     ///
     /// The model-based variance is used also when the fit has a robust one,
@@ -660,17 +666,18 @@ impl Predict for SurvregFit {
     ///
     /// The linear predictor is $\eta = x^\top \hat\beta + o$, R's
     /// `predict(fit, newdata, type = "lp")`; the response is $e^{\eta}$ for a
-    /// distribution of $\ln T$, `type = "response"`, with the interval the
+    /// distribution of $\log T$, `type = "response"`, with the interval the
     /// exponential of that of $\eta$ and the standard error the delta
     /// method's, and $\eta$ otherwise. An aliased coefficient counts as 0.
     ///
     /// The survival at a horizon $t$ is $S(t \mid x) = 1 - F(z)$ with
-    /// $z = (g(t) - \eta) / \sigma$, $g = \ln$ for a distribution of $\ln T$
+    /// $z = (g(t) - \eta) / \sigma$, $g = \log$ for a distribution of $\log T$
     /// and the identity otherwise, $F$ the standard distribution and $\sigma$
     /// the scale of the row's stratum: `1 - psurvreg(t, eta, sigma, dist)`.
-    /// The interval is formed on $z$, $z \mp q\,\mathrm{se}(z)$ mapped
+    /// The interval is formed on $z$, $z \mp q\thinspace\mathrm{se}(z)$ with $q$ the
+    /// normal quantile of the level, mapped
     /// through $1 - F$, so it stays in $[0, 1]$; the standard error is the
-    /// delta method's, $f(z)\,\mathrm{se}(z)$, with the variance of the log
+    /// delta method's, $f(z)\thinspace\mathrm{se}(z)$, with the variance of the log
     /// scale where the scale is estimated. The risk is one less the survival.
     ///
     /// A row with a null in a column the model reads is null; standard
