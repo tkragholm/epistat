@@ -41,8 +41,10 @@
 //! `coxph` takes an R function of the covariate, the time, the risk set and the
 //! weights. A closure cannot cross a binding to R or Python, so
 //! [`TimeTransform`] has the transforms that a binding can name:
-//! $x t$, $x \log t$, $x \mathbf{1}(t > \text{cut})$ and the default of `coxph`, the
-//! logit of the rank of `x` in the risk set (O'Brien's transform \[3\]). It
+//! $x t$, $x \log t$, $x \mathbf{1}(t > \text{cut})$ and the default of `coxph`,
+//! $(r - 1/2) / (m - r + 1/2)$ with $r$ the rank of `x` among the $m$ rows of
+//! the risk set, the odds of the rank where O'Brien's transform \[3\] takes
+//! their logit. It
 //! also takes a closure of `(x, t)` and a closure of a whole risk set, which
 //! the transforms that look across rows need. The closures see one column at
 //! a time, as `coxph`'s `tt` does, and cannot depend on other covariates.
