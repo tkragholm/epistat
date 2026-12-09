@@ -33,9 +33,9 @@
 //! rounding. Newton's method is invariant to the scaling of the columns, so the
 //! standardisation serves the stopping rule: the iteration stops when the
 //! largest standardised difference of the weighted means from the target is at
-//! most [`EntropyOptions::tolerance`]. The balance is therefore exact to that
+//! most [`EntropyBalance::tolerance`]. The balance is therefore exact to that
 //! tolerance by construction, and it is recomputed from the returned weights and
-//! reported as [`EntropyBalance::max_imbalance`].
+//! reported as [`EntropyBalanceFit::max_imbalance`].
 //!
 //! # When balance is not possible
 //!
@@ -87,15 +87,21 @@ use epistat_linalg::{
 };
 
 use super::{BalanceWeights, Nuisance, compensated, resolve_weights, summarise};
-use epistat_core::{CaseWeights, Estimand};
+use epistat_core::{
+    Acceptances, CaseWeights, Diagnostics, Estimand, Estimator, FitError, Fitted, Glance, Level,
+    Missing, Table, Weights,
+};
+use epistat_linalg::design::{Intercept, Terms};
 use epistat_simd::math;
 
 use epistat_core::check;
 
+use crate::bind::{Kept, WeightRole, binary, columns, design, required};
+use crate::choices::DrEstimand;
 use crate::error::{Error, Model, Result, domain, empty};
 use crate::shared::{check_design, check_estimand, finite_design};
 
-/// The data of [`entropy_balance`].
+/// The data of [`EntropyBalance::fit_data`].
 #[derive(Debug, Clone, Copy)]
 pub struct EntropyInput<'a> {
     /// Whether each person is treated.
@@ -110,9 +116,9 @@ pub struct EntropyInput<'a> {
     pub base_weight: Option<&'a [f64]>,
 }
 
-/// What [`entropy_balance`] does besides the data.
+/// What the estimator does besides the data, as the specification gives it.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct EntropyOptions {
+pub(crate) struct EntropyOptions {
     /// The population to balance to: the ATE, ATT or ATC.
     pub estimand: Estimand,
     /// The largest standardised difference between the weighted means and the
@@ -122,22 +128,245 @@ pub struct EntropyOptions {
     pub max_iterations: usize,
 }
 
-impl EntropyOptions {
-    /// The options for `estimand`, with the defaults otherwise.
-    #[must_use]
-    pub const fn new(estimand: Estimand) -> Self {
-        Self {
-            estimand,
-            tolerance: 1e-10,
-            max_iterations: 100,
+epistat_core::spec! {
+    /// Entropy balancing of a binary treatment, as `ebal::ebalance` and
+    /// `WeightIt::weightit(method = "ebal")`: the treatment, sample weights
+    /// and base weights by name, the terms whose means are balanced, and the
+    /// population to balance to.
+    ///
+    /// [`fit`](Self::fit) builds the columns to balance from the terms
+    /// without an intercept, adds the higher moments and products that
+    /// [`moments`](Self::moments) and [`interactions`](Self::interactions)
+    /// ask for with [`balance_columns`], and finds the weights closest to
+    /// the base weights whose means match the target's.
+    ///
+    /// ```
+    /// use epistat_causal::balance::EntropyBalance;
+    /// use epistat_causal::DrEstimand;
+    /// use epistat_core::Table;
+    /// use epistat_linalg::design::Terms;
+    ///
+    /// let n = 200;
+    /// let age: Vec<f64> = (0..n).map(|i| (i % 10) as f64 / 10.0).collect();
+    /// let statin: Vec<bool> = (0..n).map(|i| (i * 7) % 10 < 3 + i % 4).collect();
+    /// let cohort = Table::builder().f64("age", &age).bool("statin", &statin).build()?;
+    /// let fit = EntropyBalance::new(DrEstimand::Att)
+    ///     .treatment("statin")
+    ///     .terms(Terms::new().numeric("age"))
+    ///     .fit(&cohort)?;
+    /// assert!(fit.max_imbalance < 1e-8);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct EntropyBalance {
+        required {
+            /// The population to balance to: the ATE, ATT or ATC.
+            estimand / get_estimand: DrEstimand, r "estimand";
+        }
+        optional {
+            /// The covariates whose means are balanced.
+            terms / get_terms: Terms = Terms::new(), r "formula";
+            /// The highest power of each column that is not binary to
+            /// balance as well, centred at its mean; 1 balances the means
+            /// only.
+            moments / get_moments: usize = 1, r "moments";
+            /// Whether the products of each pair of columns are balanced as
+            /// well.
+            interactions / get_interactions: bool = false, r "int";
+            /// The largest standardised difference between the weighted
+            /// means and the target that is accepted.
+            tolerance / get_tolerance: f64 = 1e-10, r "tol";
+            /// The most Newton iterations in one group.
+            max_iterations / get_max_iterations: usize = 100, r "maxit";
+            /// The level of the intervals of the outcome estimates that use
+            /// the weights.
+            level / get_level: Level = Level::P95, r _;
+            /// What a null in a column a role or term reads does: refused by
+            /// default, or with [`Missing::DropRows`] its row left out and
+            /// counted in the diagnostics.
+            missing / get_missing: Missing = Missing::Error, r "na.action";
+        }
+        maybe {
+            /// The column of the treatment: a bool, or 0 and 1.
+            treatment / get_treatment: String, r "formula";
+            /// The column of the sample weights and what they mean;
+            /// frequency weights are refused.
+            weights / get_weights: Weights, r "s.weights";
+            /// The column of the base weights the weights stay close to; a
+            /// person with base weight 0 gets weight 0.
+            base_weights / get_base_weights: String, r "base.weight";
         }
     }
 }
 
-/// The result of [`entropy_balance`].
+impl EntropyBalance {
+    const fn options(&self) -> EntropyOptions {
+        EntropyOptions {
+            estimand: match self.estimand {
+                DrEstimand::Ate => Estimand::Ate,
+                DrEstimand::Att => Estimand::Att,
+                DrEstimand::Atc => Estimand::Atc,
+            },
+            tolerance: self.tolerance,
+            max_iterations: self.max_iterations,
+        }
+    }
+
+    /// Fits the weights to `data`, the treatment, sample weights and base
+    /// weights read from the columns the specification names and the
+    /// columns to balance built from its terms without an intercept.
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Failed`] with [`Error::Input`] for a role not set, a
+    /// column missing or of a kind its role cannot read, a null unless
+    /// [`Missing::DropRows`] is set and `moments` of 0; [`Error::Linalg`]
+    /// for a design that cannot be built; [`Error::Unsupported`] for
+    /// frequency weights; and the errors of [`fit_data`](Self::fit_data).
+    pub fn fit(
+        &self,
+        data: &Table<'_>,
+    ) -> core::result::Result<EntropyBalanceFit, FitError<EntropyBalanceFit, Error>> {
+        self.fit_counted(data, None)
+    }
+
+    fn fit_counted(
+        &self,
+        data: &Table<'_>,
+        counts: Option<&[u32]>,
+    ) -> core::result::Result<EntropyBalanceFit, FitError<EntropyBalanceFit, Error>> {
+        let treatment = required("treatment", self.treatment.as_deref())?;
+        let read = columns(
+            &[Some(treatment), self.base_weights.as_deref()],
+            self.weights.as_ref(),
+            &[&self.terms],
+        );
+        let kept = Kept::of(data, &read, self.missing, counts)?;
+        let table = kept.table(data);
+        let treated = binary(table, "treatment", treatment)?;
+        let x = design(table, &self.terms, Intercept::Excluded, Model::Balance)?;
+        let expanded = if self.moments != 1 || self.interactions {
+            Some(balance_columns(x.x(), self.moments, self.interactions)?)
+        } else {
+            None
+        };
+        let base = self
+            .base_weights
+            .as_deref()
+            .map(|name| crate::bind::numeric(table, "base weights", name))
+            .transpose()?;
+        let weights = WeightRole::read(table, self.weights.as_ref(), kept.counts(counts))?;
+        let input = EntropyInput {
+            treatment: treated.values(),
+            covariates: expanded.as_ref().map_or_else(|| x.x(), Mat::as_ref),
+            sample_weight: weights.case_weights()?,
+            base_weight: base.as_ref().map(|b| b.values()),
+        };
+        let mut fit = self.fit_data(&input)?;
+        fit.diagnostics = kept.record(fit.diagnostics);
+        fit.rows = kept.rows().map(<[usize]>::to_vec);
+        Ok(fit)
+    }
+
+    /// The weights for the treatment and columns of `input`, the engine of
+    /// [`fit`](Self::fit). The specification's roles, terms, moments and
+    /// interactions are not read.
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Failed`] with [`Error::Input`] for values of different
+    /// lengths, a value that is not finite, a negative sample or base
+    /// weight and a tolerance that is not positive; [`Error::Invalid`] for a
+    /// group or target without persons of positive weight and a column that
+    /// does not vary in the target; [`Error::Aliased`] for a column collinear
+    /// among the persons to weight; [`Error::Infeasible`] when the target
+    /// moments cannot be matched, as when a target mean is outside the range
+    /// of the group; [`Error::NotConverged`] after the iteration limit or
+    /// when the line search fails.
+    pub fn fit_data(
+        &self,
+        input: &EntropyInput<'_>,
+    ) -> core::result::Result<EntropyBalanceFit, FitError<EntropyBalanceFit, Error>> {
+        let mut fit = entropy_balance(input, &self.options())?;
+        fit.weights = fit.weights.with_level(self.level);
+        fit.spec = Some(self.clone());
+        Ok(fit)
+    }
+}
+
+impl Estimator for EntropyBalance {
+    type Fit = EntropyBalanceFit;
+    type Error = Error;
+
+    fn fit(
+        &self,
+        data: &Table<'_>,
+    ) -> core::result::Result<EntropyBalanceFit, FitError<EntropyBalanceFit, Error>> {
+        Self::fit(self, data)
+    }
+
+    /// The fit with the resample counts multiplying the sample weights.
+    fn fit_resampled(
+        &self,
+        data: &Table<'_>,
+        counts: &[u32],
+    ) -> core::result::Result<EntropyBalanceFit, FitError<EntropyBalanceFit, Error>> {
+        self.fit_counted(data, Some(counts))
+    }
+}
+
+impl EntropyBalanceFit {
+    /// The specification the weights were fitted under, `None` for weights
+    /// fitted through the engine alone.
+    #[must_use]
+    pub fn spec(&self) -> Option<&EntropyBalance> {
+        self.spec.as_ref()
+    }
+
+    /// The rows of the table the fit used, when rows with a null were left
+    /// out; `None` when every row was used.
+    #[must_use]
+    pub fn rows(&self) -> Option<&[usize]> {
+        self.rows.as_deref()
+    }
+}
+
+impl Fitted for EntropyBalanceFit {
+    type Error = Error;
+
+    fn diagnostics(&self) -> &Diagnostics {
+        &self.diagnostics
+    }
+
+    fn glance(&self) -> Glance {
+        let s = self.weights.sample_weight();
+        let mut glance = Glance::new(s.len(), s.iter().filter(|&&w| w > 0.0).count());
+        glance.iterations = Some(self.weights.iterations());
+        glance
+    }
+
+    /// One row per person: `weight` and `sample_weight`.
+    fn to_table(&self) -> Table<'static> {
+        crate::fitted::weights_table(self.weights.weights(), self.weights.sample_weight(), None)
+    }
+}
+
+impl core::fmt::Display for EntropyBalanceFit {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        crate::fitted::display_weights(
+            f,
+            "Entropy balancing weights",
+            &self.weights.estimand(),
+            &[("treated", self.weights.treated()), ("controls", self.weights.controls())],
+            &self.diagnostics,
+        )
+    }
+}
+
+/// The result of [`EntropyBalance`].
 #[non_exhaustive]
 #[derive(Debug, Clone)]
-pub struct EntropyBalance {
+pub struct EntropyBalanceFit {
     /// The weights and what the outcome estimates need.
     pub weights: BalanceWeights,
     /// The largest absolute difference, in standard deviations of the target,
@@ -147,6 +376,9 @@ pub struct EntropyBalance {
     /// The multipliers `lambda` of each weighted group, on the standardised
     /// columns: the controls first, then the treated.
     pub multipliers: Vec<Vec<f64>>,
+    diagnostics: Diagnostics,
+    rows: Option<Vec<usize>>,
+    spec: Option<EntropyBalance>,
 }
 
 const MULTIPLIER_LIMIT: f64 = 200.0;
@@ -334,7 +566,10 @@ fn solve_arm(u: MatRef<'_, f64>, a: &[f64], opts: &EntropyOptions) -> Result<Arm
 /// [`Error::Infeasible`] when the target moments cannot be matched, as when
 /// a target mean is outside the range of the group. [`Error::NotConverged`]
 /// after the iteration limit or when the line search fails.
-pub fn entropy_balance(input: &EntropyInput<'_>, opts: &EntropyOptions) -> Result<EntropyBalance> {
+pub(crate) fn entropy_balance(
+    input: &EntropyInput<'_>,
+    opts: &EntropyOptions,
+) -> Result<EntropyBalanceFit> {
     let n = input.treatment.len();
     if n == 0 {
         return Err(empty("treatment"));
@@ -507,7 +742,7 @@ pub fn entropy_balance(input: &EntropyInput<'_>, opts: &EntropyOptions) -> Resul
     let weighted = |arm: bool| groups.contains(&arm);
     let controls = summarise(weighted(false), false, t, &s, &weights);
     let treated = summarise(weighted(true), true, t, &s, &weights);
-    Ok(EntropyBalance {
+    Ok(EntropyBalanceFit {
         weights: BalanceWeights::new(
             opts.estimand,
             weights,
@@ -520,5 +755,8 @@ pub fn entropy_balance(input: &EntropyInput<'_>, opts: &EntropyOptions) -> Resul
         ),
         max_imbalance,
         multipliers,
+        diagnostics: Diagnostics::new(Acceptances::none()).with_convergence(true, iterations),
+        rows: None,
+        spec: None,
     })
 }

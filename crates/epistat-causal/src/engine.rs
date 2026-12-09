@@ -14,10 +14,11 @@
 //! | [`AipwInput`] | [`Aipw::fit_predictions`](crate::aipw::Aipw::fit_predictions), [`Tmle::fit_predictions`](crate::tmle::Tmle::fit_predictions), [`Tmle::fit_cross_validated`](crate::tmle::Tmle::fit_cross_validated) |
 //! | [`GcomputationInput`] | [`Gcomputation::fit_data`](crate::gcomputation::Gcomputation::fit_data), [`Gcomputation::fit_doubly_robust_data`](crate::gcomputation::Gcomputation::fit_doubly_robust_data) |
 //! | [`CbpsInput`] | [`Cbps::fit_data`](crate::balance::Cbps::fit_data) |
+//! | [`EntropyInput`] | [`EntropyBalance::fit_data`](crate::balance::EntropyBalance::fit_data) |
 //!
 //! Each view is checked when it is fitted. The engine has no promise beyond
 //! that of the crate's version.
 
 pub use crate::aipw::{AipwInput, ArmPredictions, GlmInput};
-pub use crate::balance::CbpsInput;
+pub use crate::balance::{CbpsInput, EntropyInput};
 pub use crate::gcomputation::GcomputationInput;

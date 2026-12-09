@@ -92,7 +92,7 @@ pub(crate) use crate::stack::{Nuisance, Stage};
 use crate::stack::{least_squares, row_influence, weighted_regression};
 
 pub use cbps::{Cbps, CbpsFit, CbpsInput, Identification, TwoStepStart};
-pub use entropy::{EntropyInput, EntropyOptions, balance_columns, entropy_balance};
+pub use entropy::{EntropyBalance, EntropyBalanceFit, EntropyInput, balance_columns};
 
 /// What the variance of an outcome estimate takes into account.
 #[non_exhaustive]

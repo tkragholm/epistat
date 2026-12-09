@@ -276,7 +276,7 @@ pub use epistat_linalg::design::{Factor, Knots, Spline, Terms};
 pub mod prelude {
     pub use crate::aipw::{self, Aipw, AipwFit, Trimmed};
     pub use crate::balance::{
-        self, Cbps, CbpsFit, EntropyInput, EntropyOptions, Identification,
+        self, Cbps, CbpsFit, EntropyBalance, EntropyBalanceFit, Identification,
     };
     pub use crate::counterfactual::{Intervention, standardise};
     pub use crate::gcomputation::{self, Gcomputation, GcomputationFit, RegressionForm};
