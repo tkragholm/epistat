@@ -482,8 +482,8 @@ pub struct Exits {
 /// use epistat_core::Day;
 /// use epistat_register::residence::{EndReason, Exits, observation_end};
 ///
-/// let study_end = Day::from_civil(2023, 12, 31).expect("a date");
-/// let death = Day::from_civil(2021, 5, 2).expect("a date");
+/// let study_end = Day::civil(2023, 12, 31).expect("a date");
+/// let death = Day::civil(2021, 5, 2).expect("a date");
 /// let exits = Exits { death: Some(death), ..Exits::default() };
 /// assert_eq!(observation_end(study_end, exits), (death, EndReason::Death));
 /// ```

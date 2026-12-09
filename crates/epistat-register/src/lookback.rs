@@ -28,7 +28,7 @@
 //! use epistat_core::Day;
 //! use epistat_register::lookback::first_visible_day;
 //!
-//! let date = |y, m, d| Day::from_civil(y, m, d).expect("a date");
+//! let date = |y, m, d| Day::civil(y, m, d).expect("a date");
 //! let birth = date(2000, 6, 15);
 //! let start = date(1994, 1, 1);
 //! let first = first_visible_day(birth, 1990, start).expect("a day");

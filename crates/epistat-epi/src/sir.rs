@@ -452,7 +452,7 @@ pub fn excess_absolute_risk(
     if time == 0.0 {
         return Err(undefined("the excess absolute risk", "there is no person-time"));
     }
-    Ok((observed - expected) / time * per.multiplier(unit))
+    Ok((observed - expected) / time * per.multiplier(unit)?)
 }
 
 #[cfg(test)]

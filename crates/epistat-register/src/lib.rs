@@ -230,8 +230,8 @@ pub use epistat_optim::Error as OptimError;
 /// ```
 /// use epistat_register::prelude::*;
 ///
-/// let birth = Day::from_civil(2000, 2, 29).expect("a valid date");
-/// let at = Day::from_civil(2019, 2, 28).expect("a valid date");
+/// let birth = Day::civil(2000, 2, 29).expect("a valid date");
+/// let at = Day::civil(2019, 2, 28).expect("a valid date");
 /// let rule = AgeRule::CivilYears(LeapBirthday::March1);
 /// assert_eq!(age_at(birth, at, rule), Some(18));
 /// ```

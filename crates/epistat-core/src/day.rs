@@ -100,7 +100,7 @@ impl core::fmt::Display for Epoch {
 ///
 /// The date is not checked. A month or a day outside its range gives the day
 /// count the formula gives, not an error: `from_civil(2020, 13, 45)` is a
-/// day in 2021. [`checked_from_civil`] and [`Day::from_civil`] refuse such a
+/// day in 2021. [`checked_from_civil`] and [`Day::civil`] refuse such a
 /// date.
 #[must_use]
 pub const fn from_civil(y: i64, m: i64, d: i64) -> i64 {
@@ -215,8 +215,8 @@ pub const fn add_months(day: i64, months: i64) -> i64 {
 /// A civil date: one day of the proleptic Gregorian calendar, held as the
 /// days since 1970-01-01.
 ///
-/// A `Day` is made from a date that exists ([`Day::from_civil`]) or from a day
-/// count whose epoch the call names ([`Day::from_unix_days`],
+/// A `Day` is made from a date that exists ([`Day::civil`], or ISO text by
+/// `"2024-02-29".parse()`) or from a day count whose epoch the call names ([`Day::from_unix_days`],
 /// [`Day::from_sas_days`]), and reads back in either. Its years run from
 /// [`Day::MIN_YEAR`] to [`Day::MAX_YEAR`], those of an `i32`, so every
 /// conversion is exact. It orders as the dates do and prints as an ISO 8601
@@ -226,13 +226,14 @@ pub const fn add_months(day: i64, months: i64) -> i64 {
 /// ```
 /// use epistat_core::day::Day;
 ///
-/// let day = Day::from_civil(2024, 2, 29).expect("a leap day");
+/// let day = Day::civil(2024, 2, 29)?;
 /// assert_eq!(day.unix_days(), 19_782);
 /// assert_eq!(day.sas_days(), 23_435);
 /// assert_eq!(Day::from_sas_days(23_435), Some(day));
 /// assert_eq!(day.to_string(), "2024-02-29");
-/// assert_eq!(Day::from_civil(2023, 2, 29), None);
-/// assert_eq!(Day::from_civil(2020, 13, 45), None);
+/// assert!(Day::civil(2023, 2, 29).is_err());
+/// assert!(Day::civil(2020, 13, 45).is_err());
+/// # Ok::<(), epistat_core::InputError>(())
 /// ```
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
@@ -249,14 +250,30 @@ impl Day {
     /// The last day, 31 December of [`Day::MAX_YEAR`].
     pub const MAX: Self = Self(from_civil(Self::MAX_YEAR, 12, 31));
 
-    /// The date `(year, month, day)`, or `None` when it does not exist: a
-    /// month outside 1 to 12, a day outside its month, or a year outside
+    /// The date `(year, month, day)`.
+    ///
+    /// ```
+    /// use epistat_core::Day;
+    ///
+    /// let leap = Day::civil(2024, 2, 29)?;
+    /// assert_eq!(leap.to_string(), "2024-02-29");
+    /// assert_eq!("2024-02-29".parse::<Day>()?, leap);
+    /// assert!(Day::civil(2023, 2, 29).is_err());
+    /// # Ok::<(), epistat_core::InputError>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// [`InputError::NotADate`] when it does not exist: a month outside 1
+    /// to 12, a day outside its month, or a year outside
     /// [`Day::MIN_YEAR`] to [`Day::MAX_YEAR`].
-    #[must_use]
-    pub const fn from_civil(year: i64, month: i64, day: i64) -> Option<Self> {
+    pub fn civil(year: i64, month: i64, day: i64) -> Result<Self, InputError> {
         match checked_from_civil(year, month, day) {
-            Some(days) => Some(Self(days)),
-            None => None,
+            Some(days) => Ok(Self(days)),
+            None => Err(InputError::NotADate {
+                what: "date",
+                given: format!("year {year}, month {month}, day {day}"),
+            }),
         }
     }
 
@@ -485,6 +502,41 @@ impl core::fmt::Display for Day {
         } else {
             write!(f, "{y:+05}-{m:02}-{d:02}")
         }
+    }
+}
+
+impl core::str::FromStr for Day {
+    type Err = InputError;
+
+    /// An ISO 8601 date, `YYYY-MM-DD`, as [`Day`] prints: four digits of
+    /// year, or a sign and more for years outside 0 to 9999.
+    fn from_str(text: &str) -> Result<Self, InputError> {
+        let not_a_date = || InputError::NotADate {
+            what: "date",
+            given: format!("\"{text}\""),
+        };
+        let (sign, rest) = match text.as_bytes().first() {
+            Some(b'+') => (1, &text[1..]),
+            Some(b'-') => (-1, &text[1..]),
+            _ => (1, text),
+        };
+        let mut parts = rest.split('-');
+        let (Some(year), Some(month), Some(day), None) =
+            (parts.next(), parts.next(), parts.next(), parts.next())
+        else {
+            return Err(not_a_date());
+        };
+        let digits = |part: &str, len: core::ops::RangeInclusive<usize>| {
+            (len.contains(&part.len()) && part.bytes().all(|b| b.is_ascii_digit()))
+                .then(|| part.parse::<i64>().ok())
+                .flatten()
+        };
+        let (Some(year), Some(month), Some(day)) =
+            (digits(year, 4..=11), digits(month, 2..=2), digits(day, 2..=2))
+        else {
+            return Err(not_a_date());
+        };
+        Self::civil(sign * year, month, day).map_err(|_| not_a_date())
     }
 }
 

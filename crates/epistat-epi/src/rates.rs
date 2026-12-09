@@ -244,7 +244,7 @@ pub fn crude_rate(group: PersonTime, level: Level, per: Per, unit: TimeUnit) -> 
         poisson::cipoisson(events, time, level, Method::Exact).map_err(|_| RateError::Events)?;
     Ok(per_time(
         Estimate::point(events / time).with_interval(interval(ci.lower, ci.upper, level)),
-        per.multiplier(unit),
+        per.multiplier(unit)?,
     ))
 }
 
@@ -339,7 +339,7 @@ pub fn direct_standardised(
     per: Per,
     unit: TimeUnit,
 ) -> Result<Standardised, Error> {
-    let per = per.multiplier(unit);
+    let per = per.multiplier(unit)?;
     let Some(Parts {
         rate,
         variance,
@@ -510,7 +510,7 @@ pub fn standardised_difference(
     per: Per,
     unit: TimeUnit,
 ) -> Result<Estimate, Error> {
-    let per = per.multiplier(unit);
+    let per = per.multiplier(unit)?;
     let (one, zero) = standardise_pair(groups, weights, "the standardised difference")?;
     let difference = one.rate - zero.rate;
     let se = (one.variance + zero.variance).sqrt();
@@ -608,7 +608,7 @@ pub fn rate_difference(
     unit: TimeUnit,
 ) -> Result<Estimate, Error> {
     let (e1, t1, e0, t0) = check_pair(table)?;
-    let per = per.multiplier(unit);
+    let per = per.multiplier(unit)?;
     if t1 == 0.0 || t0 == 0.0 {
         return Err(no_time("the rate difference"));
     }

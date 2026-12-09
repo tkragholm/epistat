@@ -175,12 +175,12 @@ pub enum EmptyYears {
 ///
 /// // The first 365 days after an index date of 1 July 2020, within
 /// // follow-up to the end of 2022.
-/// let index = Day::from_civil(2020, 7, 1).expect("a date");
+/// let index = Day::civil(2020, 7, 1).expect("a date");
 /// let options = YearOverlapOptions::new()
 ///     .floor(index)
 ///     .cap(index.checked_add_days(364).expect("a date"));
 /// let mut out = Vec::new();
-/// let end = Day::from_civil(2022, 12, 31).expect("a date");
+/// let end = Day::civil(2022, 12, 31).expect("a date");
 /// calendar_year_overlaps(index, end, &options, &mut out);
 /// let days: Vec<_> = out.iter().map(|y| (y.calendar_year, y.overlap_days)).collect();
 /// assert_eq!(days, [(2020, 184), (2021, 181)]);

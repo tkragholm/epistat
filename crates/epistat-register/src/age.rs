@@ -8,12 +8,12 @@
 //! use epistat_core::Day;
 //! use epistat_register::{AgeRule, LeapBirthday, age_at, birthday_on_age};
 //!
-//! let birth = Day::from_civil(2000, 2, 29).unwrap();
-//! let at = Day::from_civil(2019, 2, 28).unwrap();
+//! let birth = Day::civil(2000, 2, 29).unwrap();
+//! let at = Day::civil(2019, 2, 28).unwrap();
 //! assert_eq!(age_at(birth, at, AgeRule::CivilYears(LeapBirthday::March1)), Some(18));
 //! assert_eq!(age_at(birth, at, AgeRule::CivilYears(LeapBirthday::February28)), Some(19));
 //! let eighteen = birthday_on_age(birth, 18, AgeRule::CivilYears(LeapBirthday::March1));
-//! assert_eq!(eighteen, Day::from_civil(2018, 3, 1));
+//! assert_eq!(eighteen, Day::civil(2018, 3, 1).ok());
 //! ```
 //!
 //! # Rules

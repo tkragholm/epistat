@@ -11,7 +11,7 @@
 //! the step function says nothing.
 //!
 //! ```
-//! use epistat_core::{Curve, CurveRow, Horizon, Level, Measure};
+//! use epistat_core::{Curve, CurveRow, Horizon, Level, Measure, TimeUnit};
 //!
 //! let mut curve = Curve::builder(Measure::Survival, Level::P95);
 //! curve.series("all", "alive", 0.0, 10.0)?;
@@ -20,10 +20,11 @@
 //! curve.row(CurveRow::new(6.0, 0.80).with_se(Some(0.09)))?;
 //! let curve = curve.build()?;
 //!
-//! let points = curve.at(Horizon::new(5.0)?)?;
+//! let points = curve.at(5.0)?;
 //! assert_eq!(points[0].estimate.estimate, 0.95);
 //! assert_eq!(points[0].estimate.se, Some(0.05));
-//! assert!(curve.at(Horizon::new(12.0)?).is_err());
+//! assert!(curve.at(12.0).is_err());
+//! assert!(curve.at(Horizon::in_unit(1.0, TimeUnit::Years)).is_err());
 //! assert_eq!(curve.to_table().n_rows(), 3);
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
@@ -423,10 +424,13 @@ impl Curve {
     /// [`CurveError::OutsideFollowUp`] when the time lies before the start
     /// or after the end of a series' follow-up, and
     /// [`CurveError::NoUnit`] for a horizon in a named unit when the curve's
-    /// time has none.
-    pub fn at(&self, horizon: Horizon) -> Result<Vec<Point<'_>>, CurveError> {
+    /// time has none, and [`CurveError::Input`] for a time that is not
+    /// finite.
+    pub fn at(&self, horizon: impl Into<Horizon>) -> Result<Vec<Point<'_>>, CurveError> {
+        let horizon = horizon.into();
         let time = horizon
             .time_in(self.unit)
+            .map_err(CurveError::Input)?
             .ok_or(CurveError::NoUnit { horizon })?;
         self.series
             .iter()

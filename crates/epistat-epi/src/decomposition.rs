@@ -848,7 +848,7 @@ pub fn kitagawa_poisson(
     unit: TimeUnit,
 ) -> Result<PoissonDecomposition, Error> {
     let StrataPair { group, reference } = groups;
-    let per = per.multiplier(unit);
+    let per = per.multiplier(unit)?;
     let n = group.events.len();
     crate::error::columns(&[
         ("events", n),

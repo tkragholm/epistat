@@ -10,15 +10,17 @@
 //! ```
 //! use epistat_core::{Horizon, InputError, Per, TimeUnit};
 //!
-//! let five_years = Horizon::in_unit(5.0, TimeUnit::Years)?;
-//! assert_eq!(five_years.time_in(Some(TimeUnit::Days)), Some(1826.25));
-//! assert_eq!(five_years.time_in(None), None);
-//! assert_eq!(Horizon::new(30.0)?.time_in(Some(TimeUnit::Days)), Some(30.0));
+//! let five_years = Horizon::in_unit(5.0, TimeUnit::Years);
+//! assert_eq!(five_years.time_in(Some(TimeUnit::Days))?, Some(1826.25));
+//! assert_eq!(five_years.time_in(None)?, None);
+//! assert_eq!(Horizon::from(30.0).time_in(Some(TimeUnit::Days))?, Some(30.0));
+//! assert!(Horizon::from(f64::NAN).time_in(None).is_err());
 //!
 //! let per = Per::thousand_person_years();
 //! assert_eq!(per.to_string(), "per 1000 person-years");
 //! // Events per person-day times this give events per 1,000 person-years.
-//! assert_eq!(per.multiplier(TimeUnit::Days), 365_250.0);
+//! assert_eq!(per.multiplier(TimeUnit::Days)?, 365_250.0);
+//! assert!(Per::new(0.0, TimeUnit::Years).check().is_err());
 //! # Ok::<(), InputError>(())
 //! ```
 
@@ -96,6 +98,11 @@ impl fmt::Display for TimeUnit {
 /// A time at which a curve or a risk is read: in the data's own unit, or in
 /// a named unit that the method converts from.
 ///
+/// A plain number converts into one, so a method takes `5.0` where it takes
+/// `impl Into<Horizon>`. The time is checked to be finite where it is used,
+/// by [`check`](Self::check) or [`time_in`](Self::time_in), and the
+/// method that uses it returns the error.
+///
 /// Serialised as a bare number for a time in the data's unit, and as
 /// `{"time": 5, "unit": "years"}` for a time in a named unit.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -128,8 +135,8 @@ impl TryFrom<HorizonForm> for Horizon {
 
     fn try_from(form: HorizonForm) -> Result<Self, InputError> {
         match form {
-            HorizonForm::Time(time) => Self::new(time),
-            HorizonForm::InUnit(HorizonInUnit { time, unit }) => Self::in_unit(time, unit),
+            HorizonForm::Time(time) => Self::new(time).check(),
+            HorizonForm::InUnit(HorizonInUnit { time, unit }) => Self::in_unit(time, unit).check(),
         }
     }
 }
@@ -149,29 +156,38 @@ impl From<Horizon> for HorizonForm {
 
 impl Horizon {
     /// `time` in the unit of the data's time.
-    ///
-    /// # Errors
-    ///
-    /// [`InputError::NotFinite`] for NaN or an infinity.
-    pub fn new(time: f64) -> Result<Self, InputError> {
-        finite(time)?;
-        Ok(Self { time, unit: None })
+    #[must_use]
+    pub const fn new(time: f64) -> Self {
+        Self { time, unit: None }
     }
 
     /// `time` in `unit`, for data whose time has a unit.
+    #[must_use]
+    pub const fn in_unit(time: f64, unit: TimeUnit) -> Self {
+        Self {
+            time,
+            unit: Some(unit),
+        }
+    }
+
+    /// The horizon, when its time is finite.
     ///
     /// # Errors
     ///
     /// [`InputError::NotFinite`] for NaN or an infinity.
-    pub fn in_unit(time: f64, unit: TimeUnit) -> Result<Self, InputError> {
-        finite(time)?;
-        Ok(Self {
-            time,
-            unit: Some(unit),
-        })
+    pub fn check(self) -> Result<Self, InputError> {
+        if self.time.is_finite() {
+            Ok(self)
+        } else {
+            Err(InputError::NotFinite {
+                what: "horizon",
+                row: 0,
+                column: None,
+            })
+        }
     }
 
-    /// The time as given.
+    /// The time as given, unchecked.
     #[must_use]
     pub const fn time(self) -> f64 {
         self.time
@@ -187,20 +203,23 @@ impl Horizon {
     /// horizon has no unit of its own, converted where both have one, and
     /// `None` where the horizon has a unit and the data has none, so it
     /// cannot be converted.
-    #[must_use]
-    pub fn time_in(self, data: Option<TimeUnit>) -> Option<f64> {
-        match (self.unit, data) {
-            (None, _) => Some(self.time),
-            (Some(unit), Some(data)) => Some(data.convert(self.time, unit)),
+    ///
+    /// # Errors
+    ///
+    /// [`InputError::NotFinite`] for a time that is NaN or an infinity.
+    pub fn time_in(self, data: Option<TimeUnit>) -> Result<Option<f64>, InputError> {
+        let horizon = self.check()?;
+        Ok(match (horizon.unit, data) {
+            (None, _) => Some(horizon.time),
+            (Some(unit), Some(data)) => Some(data.convert(horizon.time, unit)),
             (Some(_), None) => None,
-        }
+        })
     }
 }
 
-impl TryFrom<f64> for Horizon {
-    type Error = InputError;
-
-    fn try_from(time: f64) -> Result<Self, InputError> {
+impl From<f64> for Horizon {
+    /// The time in the data's unit, checked where it is used.
+    fn from(time: f64) -> Self {
         Self::new(time)
     }
 }
@@ -216,19 +235,11 @@ impl fmt::Display for Horizon {
     }
 }
 
-fn finite(time: f64) -> Result<(), InputError> {
-    if time.is_finite() {
-        Ok(())
-    } else {
-        Err(InputError::NotFinite {
-            what: "horizon",
-            row: 0,
-            column: None,
-        })
-    }
-}
-
 /// The person-time a rate is expressed per, as `per 1000 person-years`.
+///
+/// Built plainly, as `Per::new(1000.0, TimeUnit::Years)`; the count is
+/// checked to be finite and above 0 where it is used, by
+/// [`check`](Self::check) or [`multiplier`](Self::multiplier).
 ///
 /// Serialised as `{"count": 1000, "unit": "years"}`.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -252,7 +263,7 @@ impl TryFrom<PerForm> for Per {
     type Error = InputError;
 
     fn try_from(form: PerForm) -> Result<Self, InputError> {
-        Self::new(form.count, form.unit)
+        Self::new(form.count, form.unit).check()
     }
 }
 
@@ -267,18 +278,25 @@ impl From<Per> for PerForm {
 }
 
 impl Per {
-    /// Per `count` units of person-time in `unit`.
+    /// Per `count` units of person-time in `unit`, checked where it is
+    /// used.
+    #[must_use]
+    pub const fn new(count: f64, unit: TimeUnit) -> Self {
+        Self { count, unit }
+    }
+
+    /// The same, when the count is finite and above 0.
     ///
     /// # Errors
     ///
     /// [`InputError::Domain`] for a count that is not finite and above 0.
-    pub fn new(count: f64, unit: TimeUnit) -> Result<Self, InputError> {
-        if count.is_finite() && count > 0.0 {
-            Ok(Self { count, unit })
+    pub fn check(self) -> Result<Self, InputError> {
+        if self.count.is_finite() && self.count > 0.0 {
+            Ok(self)
         } else {
             Err(InputError::Domain {
                 what: "person-time per rate",
-                value: count,
+                value: self.count,
                 domain: "(0, inf)",
                 row: None,
             })
@@ -335,13 +353,17 @@ impl Per {
 
     /// The factor that turns a rate per one unit `data` of person-time into
     /// a rate per this much person-time.
-    #[must_use]
-    pub fn multiplier(self, data: TimeUnit) -> f64 {
-        if self.unit == data {
-            self.count
+    ///
+    /// # Errors
+    ///
+    /// As [`check`](Self::check).
+    pub fn multiplier(self, data: TimeUnit) -> Result<f64, InputError> {
+        let per = self.check()?;
+        Ok(if per.unit == data {
+            per.count
         } else {
-            self.count * self.unit.days() / data.days()
-        }
+            per.count * per.unit.days() / data.days()
+        })
     }
 }
 

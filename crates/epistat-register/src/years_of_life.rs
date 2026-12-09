@@ -14,7 +14,7 @@
 //! use epistat_register::LeapBirthday;
 //! use epistat_register::years_of_life::{ExitDays, years_of_life};
 //!
-//! let date = |y, m, d| Day::from_civil(y, m, d).expect("a date");
+//! let date = |y, m, d| Day::civil(y, m, d).expect("a date");
 //! let exits = ExitDays { death: Some(date(2020, 6, 1)), emigration: None };
 //! let years = years_of_life(date(2000, 2, 29), exits, 18..=25, LeapBirthday::February28);
 //! assert_eq!(years.len(), 3); // 18, 19 and 20, the year of the death

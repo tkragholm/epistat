@@ -311,6 +311,20 @@ pub enum Prediction {
     Survival(Horizon),
 }
 
+impl Prediction {
+    /// The risk of the event by `horizon`, such as `Prediction::risk(5.0)`.
+    #[must_use]
+    pub fn risk(horizon: impl Into<Horizon>) -> Self {
+        Self::Risk(horizon.into())
+    }
+
+    /// The probability of being event-free at `horizon`.
+    #[must_use]
+    pub fn survival(horizon: impl Into<Horizon>) -> Self {
+        Self::Survival(horizon.into())
+    }
+}
+
 /// A fit that predicts for new rows.
 pub trait Predict: Fitted {
     /// One row per row of `new`, in its order, null where a row cannot be
