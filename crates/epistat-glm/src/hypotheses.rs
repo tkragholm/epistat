@@ -168,17 +168,19 @@ impl GlmFit {
     /// ```
     /// use epistat_core::Level;
     /// use epistat_glm::hypotheses::WaldVcov;
-    /// use epistat_glm::{Family, Glm, GlmData, Link, from_columns};
+    /// use epistat_glm::{Family, Glm, Link, Mat};
+    /// use epistat_glm::engine::GlmData;
     ///
     /// let age = [30.0, 41.0, 52.0, 38.0, 60.0, 45.0, 33.0, 58.0];
     /// let smoker = [0.0, 1.0, 1.0, 0.0, 1.0, 0.0, 1.0, 0.0];
     /// let both: Vec<f64> = age.iter().zip(&smoker).map(|(a, s)| a * s).collect();
     /// let y = [3.1, 4.4, 5.9, 3.6, 6.8, 4.2, 3.9, 5.3];
-    /// let x = from_columns(&[&age, &smoker, &both], true)?;
+    /// let columns: [&[f64]; 3] = [&age, &smoker, &both];
+    /// let x = Mat::from_fn(columns[0].len(), 4, |i, j| if j == 0 { 1.0 } else { columns[j - 1][i] });
     /// let data = GlmData::builder(x.as_ref(), &y)
     ///     .names(&["(Intercept)", "age", "smoker", "age:smoker"])
     ///     .build()?;
-    /// let fit = Glm::new(Family::Gaussian, Link::Identity).fit(&data)?;
+    /// let fit = Glm::new(Family::Gaussian, Link::Identity).fit_data(&data)?;
     /// // The slope of age among smokers.
     /// let slope = &fit.linear_combinations_data(
     ///     &data,
@@ -329,17 +331,19 @@ impl GlmFit {
     ///
     /// ```
     /// use epistat_glm::hypotheses::{WaldReference, WaldVcov};
-    /// use epistat_glm::{Family, Glm, GlmData, Link, SandwichType, from_columns};
+    /// use epistat_glm::{Family, Glm, Link, Mat, SandwichType};
+    /// use epistat_glm::engine::GlmData;
     ///
     /// let age = [30.0, 41.0, 52.0, 38.0, 60.0, 45.0, 33.0, 58.0, 47.0, 36.0];
     /// let b = [0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 1.0, 0.0, 0.0, 1.0];
     /// let c = [0.0, 0.0, 1.0, 1.0, 0.0, 0.0, 0.0, 1.0, 1.0, 0.0];
     /// let y = [1.0, 3.0, 4.0, 1.0, 6.0, 2.0, 2.0, 5.0, 3.0, 2.0];
-    /// let x = from_columns(&[&age, &b, &c], true)?;
+    /// let columns: [&[f64]; 3] = [&age, &b, &c];
+    /// let x = Mat::from_fn(columns[0].len(), 4, |i, j| if j == 0 { 1.0 } else { columns[j - 1][i] });
     /// let data = GlmData::builder(x.as_ref(), &y)
     ///     .names(&["(Intercept)", "age", "group b", "group c"])
     ///     .build()?;
-    /// let fit = Glm::new(Family::Poisson, Link::Log).fit(&data)?;
+    /// let fit = Glm::new(Family::Poisson, Link::Log).fit_data(&data)?;
     /// let test = fit.wald_test_data(
     ///     &data,
     ///     &["group b", "group c"],
@@ -379,12 +383,14 @@ impl GlmFit {
     /// ```
     /// use epistat_core::{Level, NullDistribution};
     /// use epistat_glm::hypotheses::RobustReference;
-    /// use epistat_glm::{Family, Glm, GlmData, Link, SandwichType, from_columns};
+    /// use epistat_glm::{Family, Glm, Link, Mat, SandwichType};
+    /// use epistat_glm::engine::GlmData;
     ///
-    /// let x = from_columns(&[&[1.0, 2.0, 3.0, 4.0, 5.0, 6.0]], true)?;
+    /// let columns: [&[f64]; 1] = [&[1.0, 2.0, 3.0, 4.0, 5.0, 6.0]];
+    /// let x = Mat::from_fn(columns[0].len(), 2, |i, j| if j == 0 { 1.0 } else { columns[j - 1][i] });
     /// let y = [1.1, 2.3, 2.8, 4.4, 4.9, 6.2];
     /// let data = GlmData::builder(x.as_ref(), &y).build()?;
-    /// let fit = Glm::new(Family::Gaussian, Link::Identity).fit(&data)?;
+    /// let fit = Glm::new(Family::Gaussian, Link::Identity).fit_data(&data)?;
     /// let table = fit.robust_coefficients_with_data(
     ///     &data,
     ///     None,
@@ -392,7 +398,7 @@ impl GlmFit {
     ///     Level::P95,
     ///     RobustReference::ResidualT,
     /// )?;
-    /// assert_eq!(table.reference(), NullDistribution::StudentT);
+    /// assert_eq!(table.distribution(), NullDistribution::StudentT);
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     ///

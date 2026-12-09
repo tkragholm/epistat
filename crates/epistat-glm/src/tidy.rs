@@ -95,13 +95,14 @@ impl GlmFit {
     /// small-sample forms of `kind`.
     ///
     /// ```
-    /// use epistat_glm::{Family, Glm, GlmData, Link, SandwichType};
+    /// use epistat_glm::{Family, Glm, Link, SandwichType};
+    /// use epistat_glm::engine::GlmData;
     /// use epistat_linalg::Mat;
     ///
     /// let x = Mat::from_fn(8, 2, |i, j| if j == 0 { 1.0 } else { i as f64 });
     /// let y = [0.0, 1.0, 0.0, 0.0, 1.0, 1.0, 0.0, 1.0];
     /// let data = GlmData::builder(x.as_ref(), &y).build()?;
-    /// let fit = Glm::new(Family::Poisson, Link::Log).fit(&data)?;
+    /// let fit = Glm::new(Family::Poisson, Link::Log).fit_data(&data)?;
     /// let v = fit.sandwich_data(&data, None, SandwichType::Unadjusted)?;
     /// assert!(v.get(1, 1).is_some_and(|v| v > 0.0));
     /// # Ok::<(), epistat_glm::Error>(())
@@ -131,13 +132,14 @@ impl GlmFit {
     ///
     /// ```
     /// use epistat_core::Level;
-    /// use epistat_glm::{Family, Glm, GlmData, Link, SandwichType};
+    /// use epistat_glm::{Family, Glm, Link, SandwichType};
+    /// use epistat_glm::engine::GlmData;
     /// use epistat_linalg::Mat;
     ///
     /// let x = Mat::from_fn(8, 2, |i, j| if j == 0 { 1.0 } else { i as f64 });
     /// let y = [0.0, 1.0, 0.0, 0.0, 1.0, 1.0, 0.0, 1.0];
     /// let data = GlmData::builder(x.as_ref(), &y).names(&["(Intercept)", "t"]).build()?;
-    /// let fit = Glm::new(Family::Poisson, Link::Log).fit(&data)?;
+    /// let fit = Glm::new(Family::Poisson, Link::Log).fit_data(&data)?;
     /// let table = fit.robust_coefficients_data(&data, None, SandwichType::Unadjusted, Level::P95)?;
     /// let ratio = table.exp().expect("log risk ratios");
     /// assert!(ratio.get("t").is_some());
@@ -192,12 +194,14 @@ impl GlmFit {
     /// there is no likelihood.
     ///
     /// ```
-    /// use epistat_glm::{Family, Glm, GlmData, Link, from_columns};
+    /// use epistat_glm::{Family, Glm, Link, Mat};
+    /// use epistat_glm::engine::GlmData;
     ///
-    /// let x = from_columns(&[&[30.0, 41.0, 52.0, 38.0, 60.0, 45.0, 33.0, 58.0]], true)?;
+    /// let columns: [&[f64]; 1] = [&[30.0, 41.0, 52.0, 38.0, 60.0, 45.0, 33.0, 58.0]];
+    /// let x = Mat::from_fn(columns[0].len(), 2, |i, j| if j == 0 { 1.0 } else { columns[j - 1][i] });
     /// let y = [0.0, 1.0, 3.0, 2.0, 5.0, 4.0, 1.0, 6.0];
     /// let data = GlmData::builder(x.as_ref(), &y).build()?;
-    /// let fit = Glm::new(Family::Poisson, Link::Log).fit(&data)?;
+    /// let fit = Glm::new(Family::Poisson, Link::Log).fit_data(&data)?;
     /// let glance = fit.glance_with_data(&data)?;
     /// assert!(glance.aic.is_some_and(|aic| aic > 0.0));
     /// # Ok::<(), Box<dyn std::error::Error>>(())
@@ -279,20 +283,22 @@ impl GlmFit {
 /// [`GlmFit::covariance`]; see the [module](self).
 ///
 /// ```
-/// use epistat_core::{Level, Tidy, VarianceKind};
-/// use epistat_glm::{Family, Glm, GlmData, Link, from_columns};
+/// use epistat_core::{Fitted, Level, Tidy, VarianceKind};
+/// use epistat_glm::{Family, Glm, Link, Mat};
+/// use epistat_glm::engine::GlmData;
 ///
 /// let age = [30.0, 41.0, 52.0, 38.0, 60.0, 45.0, 33.0, 58.0];
-/// let x = from_columns(&[&age], true)?;
+/// let columns: [&[f64]; 1] = [&age];
+/// let x = Mat::from_fn(columns[0].len(), 2, |i, j| if j == 0 { 1.0 } else { columns[j - 1][i] });
 /// let y = [0.0, 1.0, 1.0, 0.0, 1.0, 0.0, 0.0, 1.0];
 /// let data = GlmData::builder(x.as_ref(), &y).names(&["(Intercept)", "age"]).build()?;
-/// let fit = Glm::new(Family::Binomial, Link::Logit).fit(&data)?;
+/// let fit = Glm::new(Family::Binomial, Link::Logit).fit_data(&data)?;
 /// let table = fit.tidy()?;
 /// let age = table.get("age").and_then(|t| t.estimate).expect("a slope");
 /// assert_eq!(Some(age.estimate), fit.coefficient("age"));
 /// let odds_ratios = table.exp().expect("log odds ratios");
 /// assert!(odds_ratios.get("age").is_some());
-/// assert!(fit.glance().converged);
+/// assert_eq!(fit.glance().deviance, Some(fit.deviance()));
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 impl Tidy for GlmFit {

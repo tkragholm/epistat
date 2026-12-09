@@ -29,7 +29,9 @@
 //! before it fits.
 //!
 //! ```
-//! use epistat_glm::{Error, Family, Glm, GlmData, Link};
+//! use epistat_core::FitError;
+//! use epistat_glm::{Error, Family, Glm, Link};
+//! use epistat_glm::engine::GlmData;
 //! use epistat_linalg::Mat;
 //!
 //! assert!(Family::Poisson.supports(Link::Log));
@@ -39,9 +41,9 @@
 //! let x = Mat::from_fn(4, 1, |_, _| 1.0);
 //! let y = [0.0, 1.0, 2.0, 1.0];
 //! let data = GlmData::builder(x.as_ref(), &y).build()?;
-//! let refused = Glm::new(Family::Poisson, Link::Logit).fit(&data);
-//! assert!(matches!(refused, Err(Error::Unsupported { .. })));
-//! # Ok::<(), Error>(())
+//! let refused = Glm::new(Family::Poisson, Link::Logit).fit_data(&data);
+//! assert!(matches!(refused, Err(FitError::Failed(Error::Unsupported { .. }))));
+//! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
 //! # Families

@@ -97,16 +97,18 @@ impl Common<'_> {
 /// prior weights, offset and starting coefficients.
 ///
 /// ```
-/// use epistat_glm::{Family, Glm, GlmData, Link};
+/// use epistat_core::CaseWeights;
+/// use epistat_glm::{Family, Glm, Link};
+/// use epistat_glm::engine::GlmData;
 /// use epistat_linalg::Mat;
 ///
 /// let x = Mat::from_fn(6, 2, |i, j| if j == 0 { 1.0 } else { i as f64 });
 /// let y = [0.0, 0.0, 1.0, 0.0, 1.0, 1.0];
 /// let w = [1.0, 2.0, 1.0, 1.0, 2.0, 1.0];
-/// let data = GlmData::builder(x.as_ref(), &y).weights(&w).build()?;
-/// let fit = Glm::new(Family::Binomial, Link::Logit).fit(&data)?;
-/// assert!(fit.converged);
-/// # Ok::<(), epistat_glm::Error>(())
+/// let data = GlmData::builder(x.as_ref(), &y).weights(CaseWeights::new(&w)?).build()?;
+/// let fit = Glm::new(Family::Binomial, Link::Logit).fit_data(&data)?;
+/// assert!(fit.converged());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[derive(Clone, Copy, Debug)]
 pub struct GlmData<'a> {
@@ -295,15 +297,17 @@ impl<'a> GlmDataBuilder<'a> {
     ///
     /// ```
     /// use epistat_core::CaseWeights;
-    /// use epistat_glm::{Family, Glm, GlmData, Link, from_columns};
+    /// use epistat_glm::{Family, Glm, Link, Mat};
+    /// use epistat_glm::engine::GlmData;
     ///
-    /// let x = from_columns(&[&[1.0, 2.0, 3.0, 4.0]], true)?;
+    /// let columns: [&[f64]; 1] = [&[1.0, 2.0, 3.0, 4.0]];
+    /// let x = Mat::from_fn(columns[0].len(), 2, |i, j| if j == 0 { 1.0 } else { columns[j - 1][i] });
     /// let (y, count) = ([1.1, 1.9, 3.2, 3.9], [2.0, 1.0, 3.0, 2.0]);
     /// let data = GlmData::builder(x.as_ref(), &y)
     ///     .weights(CaseWeights::frequency(&count)?)
     ///     .build()?;
-    /// let fit = Glm::new(Family::Gaussian, Link::Identity).fit(&data)?;
-    /// assert_eq!(fit.residual_df, 6);
+    /// let fit = Glm::new(Family::Gaussian, Link::Identity).fit_data(&data)?;
+    /// assert_eq!(fit.residual_df(), 6);
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     ///
@@ -341,10 +345,12 @@ impl<'a> GlmDataBuilder<'a> {
     /// column is its own term, named as the column.
     ///
     /// ```
-    /// use epistat_glm::{GlmData, from_columns};
+    /// use epistat_glm::{Mat};
+    /// use epistat_glm::engine::GlmData;
     ///
     /// let (age, b, c) = ([30.0, 41.0, 52.0, 38.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 1.0]);
-    /// let x = from_columns(&[&age, &b, &c], true)?;
+    /// let columns: [&[f64]; 3] = [&age, &b, &c];
+    /// let x = Mat::from_fn(columns[0].len(), 4, |i, j| if j == 0 { 1.0 } else { columns[j - 1][i] });
     /// let y = [0.0, 1.0, 1.0, 0.0];
     /// let data = GlmData::builder(x.as_ref(), &y)
     ///     .terms(&["(Intercept)", "age", "smoking", "smoking"])

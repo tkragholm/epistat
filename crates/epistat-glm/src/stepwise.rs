@@ -674,19 +674,22 @@ impl GlmFit {
     ///
     /// ```
     /// use epistat_glm::nested::NestedTest;
-    /// use epistat_glm::{Family, Glm, GlmData, Link, from_columns};
+    /// use epistat_glm::{Family, Glm, Link, Mat};
+    /// use epistat_glm::engine::GlmData;
     ///
     /// let age = [30.0, 41.0, 52.0, 38.0, 60.0, 45.0, 33.0, 58.0, 47.0, 36.0];
     /// let b = [0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 1.0, 0.0, 0.0, 1.0];
     /// let c = [0.0, 0.0, 1.0, 1.0, 0.0, 0.0, 0.0, 1.0, 1.0, 0.0];
     /// let y = [1.0, 3.0, 4.0, 1.0, 6.0, 2.0, 2.0, 5.0, 3.0, 2.0];
-    /// let full = from_columns(&[&age, &b, &c], true)?;
+    /// let columns: [&[f64]; 3] = [&age, &b, &c];
+    /// let full = Mat::from_fn(columns[0].len(), 4, |i, j| if j == 0 { 1.0 } else { columns[j - 1][i] });
     /// let upper = GlmData::builder(full.as_ref(), &y)
     ///     .terms(&["(Intercept)", "age", "group", "group"])
     ///     .build()?;
-    /// let x = from_columns(&[&age], true)?;
+    /// let columns: [&[f64]; 1] = [&age];
+    /// let x = Mat::from_fn(columns[0].len(), 2, |i, j| if j == 0 { 1.0 } else { columns[j - 1][i] });
     /// let data = GlmData::builder(x.as_ref(), &y).terms(&["(Intercept)", "age"]).build()?;
-    /// let fit = Glm::new(Family::Poisson, Link::Log).fit(&data)?;
+    /// let fit = Glm::new(Family::Poisson, Link::Log).fit_data(&data)?;
     /// let table = fit.add1(&data, &upper, NestedTest::ChiSquare)?;
     /// assert_eq!((table.terms[0].term.as_str(), table.terms[0].df), ("group", 2.0));
     /// # Ok::<(), Box<dyn std::error::Error>>(())

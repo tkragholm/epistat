@@ -248,7 +248,7 @@ epistat_core::spec! {
     ///     .outcome("y")
     ///     .terms(Terms::new().numeric("x"))
     ///     .fit(&data)?;
-    /// assert_eq!(fit.coefficients.len(), 2);
+    /// assert_eq!(fit.estimates().len(), 2);
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[derive(Clone, Debug, PartialEq)]

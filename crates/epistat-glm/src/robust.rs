@@ -265,16 +265,17 @@ impl GlmFit {
     /// fit without a check for each.
     ///
     /// ```
-    /// use epistat_glm::{Family, Glm, GlmData, Link};
+    /// use epistat_glm::{Family, Glm, Link};
+    /// use epistat_glm::engine::GlmData;
     /// use epistat_linalg::Mat;
     ///
     /// let x = Mat::from_fn(8, 2, |i, j| if j == 0 { 1.0 } else { i as f64 });
     /// let y = [0.0, 1.0, 0.0, 0.0, 1.0, 1.0, 0.0, 1.0];
     /// let data = GlmData::builder(x.as_ref(), &y).build()?;
-    /// let fit = Glm::new(Family::Binomial, Link::Logit).fit(&data)?;
+    /// let fit = Glm::new(Family::Binomial, Link::Logit).fit_data(&data)?;
     /// let checked = fit.checked(&data)?;
-    /// assert_eq!(checked.scores()?, fit.scores(&data)?);
-    /// assert_eq!(checked.bread()?, fit.bread(&data)?);
+    /// assert_eq!(checked.scores()?, fit.scores_data(&data)?);
+    /// assert_eq!(checked.bread()?, fit.bread_data(&data)?);
     /// # Ok::<(), epistat_glm::Error>(())
     /// ```
     ///
@@ -301,14 +302,15 @@ impl GlmFit {
     /// [module](crate::robust#scores-and-bread).
     ///
     /// ```
-    /// use epistat_glm::{Family, Glm, GlmData, Link};
+    /// use epistat_glm::{Family, Glm, Link};
+    /// use epistat_glm::engine::GlmData;
     /// use epistat_linalg::Mat;
     ///
     /// let x = Mat::from_fn(8, 2, |i, j| if j == 0 { 1.0 } else { i as f64 });
     /// let y = [0.0, 1.0, 0.0, 0.0, 1.0, 1.0, 0.0, 1.0];
     /// let data = GlmData::builder(x.as_ref(), &y).build()?;
-    /// let fit = Glm::new(Family::Binomial, Link::Logit).fit(&data)?;
-    /// let scores = fit.scores(&data)?;
+    /// let fit = Glm::new(Family::Binomial, Link::Logit).fit_data(&data)?;
+    /// let scores = fit.scores_data(&data)?;
     /// // One row per row of the data, one column per coefficient. At the
     /// // maximum the columns sum to zero.
     /// assert_eq!((scores.rows().len(), scores.row(0).map(<[f64]>::len)), (8, Some(2)));
@@ -348,14 +350,15 @@ impl GlmFit {
     /// [`coefficient_influence`](Self::coefficient_influence) for $n$ rows.
     ///
     /// ```
-    /// use epistat_glm::{Family, Glm, GlmData, Link};
+    /// use epistat_glm::{Family, Glm, Link};
+    /// use epistat_glm::engine::GlmData;
     /// use epistat_linalg::Mat;
     ///
     /// let x = Mat::from_fn(8, 2, |i, j| if j == 0 { 1.0 } else { i as f64 });
     /// let y = [0.0, 1.0, 0.0, 0.0, 1.0, 1.0, 0.0, 1.0];
     /// let data = GlmData::builder(x.as_ref(), &y).build()?;
-    /// let fit = Glm::new(Family::Binomial, Link::Logit).fit(&data)?;
-    /// let influence = fit.influence_functions(&data)?;
+    /// let fit = Glm::new(Family::Binomial, Link::Logit).fit_data(&data)?;
+    /// let influence = fit.influence_functions_data(&data)?;
     /// // At the maximum the influences of a coefficient sum to zero.
     /// assert!(influence.column(1).sum::<f64>().abs() < 1e-6);
     /// # Ok::<(), epistat_glm::Error>(())
@@ -379,18 +382,19 @@ impl GlmFit {
     /// [module](crate::robust#influence-on-the-per-unit-scale).
     ///
     /// ```
-    /// use epistat_glm::{Family, Glm, GlmData, Link, SandwichType};
+    /// use epistat_glm::{Family, Glm, Link, SandwichType};
+    /// use epistat_glm::engine::GlmData;
     /// use epistat_inference::Clusters;
     /// use epistat_linalg::Mat;
     ///
     /// let x = Mat::from_fn(8, 2, |i, j| if j == 0 { 1.0 } else { i as f64 });
     /// let y = [0.0, 1.0, 0.0, 0.0, 1.0, 1.0, 0.0, 1.0];
     /// let data = GlmData::builder(x.as_ref(), &y).build()?;
-    /// let fit = Glm::new(Family::Binomial, Link::Logit).fit(&data)?;
-    /// let influence = fit.coefficient_influence(&data)?;
+    /// let fit = Glm::new(Family::Binomial, Link::Logit).fit_data(&data)?;
+    /// let influence = fit.coefficient_influence_data(&data)?;
     /// let clusters = Clusters::from_codes(&[0, 0, 1, 1, 2, 2, 3, 3]);
     /// let from_influence = influence.variance(Some(&clusters))?;
-    /// let sandwich = fit.sandwich(&data, Some(&clusters), SandwichType::ClusterCount)?;
+    /// let sandwich = fit.sandwich_data(&data, Some(&clusters), SandwichType::ClusterCount)?;
     /// let (a, b) = (from_influence.get(1, 1).unwrap(), sandwich.get(1, 1).unwrap());
     /// assert!((a - b).abs() < 1e-12 * b);
     /// # Ok::<(), Box<dyn std::error::Error>>(())

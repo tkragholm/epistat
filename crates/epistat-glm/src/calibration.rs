@@ -321,7 +321,7 @@ pub fn hosmer_lemeshow(
 /// let risk = [0.1, 0.2, 0.3, 0.3, 0.5, 0.6, 0.4, 0.8, 0.2, 0.9, 0.7, 0.5];
 /// let line = calibration_line(&y, &risk, Level::P95)?;
 /// assert!(line.slope.estimate > 0.0);
-/// assert_eq!(line.unreliability.df, Some(2.0));
+/// assert_eq!(line.unreliability.df(), Some(2.0));
 /// # Ok::<(), epistat_glm::Error>(())
 /// ```
 ///

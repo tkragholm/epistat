@@ -238,12 +238,13 @@ impl Resample {
 /// use epistat_glm::selection_bootstrap::bootstrap_selection;
 /// use epistat_glm::engine::{self, GlmData};
 /// use epistat_glm::stepwise::Step;
-/// use epistat_glm::{Family, Glm, Link, from_columns};
+/// use epistat_glm::{Family, Glm, Link, Mat};
 ///
 /// let age = [30.0, 41.0, 52.0, 38.0, 60.0, 45.0, 33.0, 58.0, 47.0, 36.0, 55.0, 42.0];
 /// let noise = [0.3, -1.2, 0.8, 0.1, -0.4, 1.1, -0.7, 0.2, -0.9, 0.5, 0.0, -0.3];
 /// let y = [0.0, 0.0, 1.0, 0.0, 1.0, 1.0, 0.0, 1.0, 1.0, 0.0, 1.0, 0.0];
-/// let x = from_columns(&[&age, &noise], true)?;
+/// let columns: [&[f64]; 2] = [&age, &noise];
+/// let x = Mat::from_fn(columns[0].len(), 3, |i, j| if j == 0 { 1.0 } else { columns[j - 1][i] });
 /// let data = GlmData::builder(x.as_ref(), &y)
 ///     .names(&["(Intercept)", "age", "noise"])
 ///     .build()?;

@@ -600,12 +600,14 @@ fn infeasible(columns: Vec<f64>, g: &[f64]) -> Result<bool, Error> {
 ///
 /// ```
 /// use epistat_glm::separation::{self, Kind, Limit};
-/// use epistat_glm::{GlmData, from_columns};
+/// use epistat_glm::{Mat};
+/// use epistat_glm::engine::GlmData;
 ///
 /// // No event among the unexposed.
 /// let exposed = [0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0];
 /// let y = [0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 1.0, 0.0];
-/// let x = from_columns(&[&exposed], true)?;
+/// let columns: [&[f64]; 1] = [&exposed];
+/// let x = Mat::from_fn(columns[0].len(), 2, |i, j| if j == 0 { 1.0 } else { columns[j - 1][i] });
 /// let data = GlmData::builder(x.as_ref(), &y).build()?;
 /// let check = separation::check(&data)?;
 /// assert_eq!(check.kind, Kind::QuasiComplete);

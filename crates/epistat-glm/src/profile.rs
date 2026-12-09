@@ -432,16 +432,18 @@ impl GlmFit {
     ///
     /// ```
     /// use epistat_glm::profile::Profile;
-    /// use epistat_glm::{Family, Glm, GlmData, Link, from_columns};
+    /// use epistat_glm::{Family, Glm, Link, Mat};
+    /// use epistat_glm::engine::GlmData;
     ///
     /// let dose = [0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0];
     /// let y = [0.0, 0.0, 1.0, 0.0, 1.0, 0.0, 1.0, 1.0];
-    /// let x = from_columns(&[&dose], true)?;
+    /// let columns: [&[f64]; 1] = [&dose];
+    /// let x = Mat::from_fn(columns[0].len(), 2, |i, j| if j == 0 { 1.0 } else { columns[j - 1][i] });
     /// let data = GlmData::builder(x.as_ref(), &y).build()?;
-    /// let fit = Glm::new(Family::Binomial, Link::Logit).fit(&data)?;
-    /// let ci = fit.profile_interval(&data, 1, &Profile::default())?;
+    /// let fit = Glm::new(Family::Binomial, Link::Logit).fit_data(&data)?;
+    /// let ci = fit.profile_interval_data(&data, 1, &Profile::default())?;
     /// let (lower, upper) = (ci.lower.unwrap(), ci.upper.unwrap());
-    /// assert!(lower < fit.coefficients[1].unwrap() && upper > 0.0);
+    /// assert!(lower < fit.estimates()[1].unwrap() && upper > 0.0);
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     ///

@@ -333,14 +333,16 @@ impl GlmFit {
     ///
     /// ```
     /// use epistat_glm::diagnostics::Residual;
-    /// use epistat_glm::{Family, Glm, GlmData, Link, from_columns};
+    /// use epistat_glm::{Family, Glm, Link, Mat};
+    /// use epistat_glm::engine::GlmData;
     ///
-    /// let x = from_columns(&[&[1.0, 2.0, 3.0, 4.0, 5.0, 6.0]], true)?;
+    /// let columns: [&[f64]; 1] = [&[1.0, 2.0, 3.0, 4.0, 5.0, 6.0]];
+    /// let x = Mat::from_fn(columns[0].len(), 2, |i, j| if j == 0 { 1.0 } else { columns[j - 1][i] });
     /// let y = [1.0, 0.0, 3.0, 2.0, 6.0, 5.0];
     /// let data = GlmData::builder(x.as_ref(), &y).build()?;
-    /// let fit = Glm::new(Family::Poisson, Link::Log).fit(&data)?;
-    /// let r = fit.residuals(&data, Residual::Response)?;
-    /// assert!((r[0] - (y[0] - fit.fitted[0])).abs() < 1e-15);
+    /// let fit = Glm::new(Family::Poisson, Link::Log).fit_data(&data)?;
+    /// let r = fit.residuals_data(&data, Residual::Response)?;
+    /// assert!((r[0] - (y[0] - fit.fitted()[0])).abs() < 1e-15);
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     ///
@@ -432,13 +434,15 @@ impl GlmFit {
     /// A fit from a table takes the table in [`influence`](Self::influence).
     ///
     /// ```
-    /// use epistat_glm::{Family, Glm, GlmData, Link, from_columns};
+    /// use epistat_glm::{Family, Glm, Link, Mat};
+    /// use epistat_glm::engine::GlmData;
     ///
-    /// let x = from_columns(&[&[1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0]], true)?;
+    /// let columns: [&[f64]; 1] = [&[1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0]];
+    /// let x = Mat::from_fn(columns[0].len(), 2, |i, j| if j == 0 { 1.0 } else { columns[j - 1][i] });
     /// let y = [1.2, 1.9, 3.4, 3.8, 5.3, 5.9, 7.4];
     /// let data = GlmData::builder(x.as_ref(), &y).build()?;
-    /// let fit = Glm::new(Family::Gaussian, Link::Identity).fit(&data)?;
-    /// let influence = fit.influence(&data)?;
+    /// let fit = Glm::new(Family::Gaussian, Link::Identity).fit_data(&data)?;
+    /// let influence = fit.influence_data(&data)?;
     /// let total: f64 = influence.leverage.iter().flatten().sum();
     /// assert!((total - 2.0).abs() < 1e-12);
     /// # Ok::<(), Box<dyn std::error::Error>>(())
@@ -543,14 +547,16 @@ impl GlmFit {
     ///
     /// ```
     /// use epistat_glm::diagnostics::GoodnessOfFit;
-    /// use epistat_glm::{Family, Glm, GlmData, Link, from_columns};
+    /// use epistat_glm::{Family, Glm, Link, Mat};
+    /// use epistat_glm::engine::GlmData;
     ///
-    /// let x = from_columns(&[&[1.0, 2.0, 3.0, 4.0, 5.0, 6.0]], true)?;
+    /// let columns: [&[f64]; 1] = [&[1.0, 2.0, 3.0, 4.0, 5.0, 6.0]];
+    /// let x = Mat::from_fn(columns[0].len(), 2, |i, j| if j == 0 { 1.0 } else { columns[j - 1][i] });
     /// let y = [1.0, 0.0, 3.0, 2.0, 6.0, 5.0];
     /// let data = GlmData::builder(x.as_ref(), &y).build()?;
-    /// let fit = Glm::new(Family::Poisson, Link::Log).fit(&data)?;
+    /// let fit = Glm::new(Family::Poisson, Link::Log).fit_data(&data)?;
     /// let test = fit.goodness_of_fit_data(&data, GoodnessOfFit::Deviance)?;
-    /// assert_eq!(test.statistic(), Some(fit.deviance));
+    /// assert_eq!(test.statistic(), Some(fit.deviance()));
     /// assert_eq!(test.df(), Some(4.0));
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```

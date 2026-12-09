@@ -320,6 +320,7 @@ impl FeolsFit {
     /// ```
     /// use epistat_core::{Bootstrap, Seed};
     /// use epistat_glm::wild::{Hypothesis, WildBootstrap};
+    /// use epistat_glm::engine::FeolsData;
     /// use epistat_glm::{Feols, FixedEffects, Singletons};
     /// use epistat_linalg::Mat;
     ///
@@ -328,7 +329,7 @@ impl FeolsFit {
     /// let x = Mat::from_fn(40, 1, |i, _| ((i * 7) % 11) as f64);
     /// let y: Vec<f64> = (0..40).map(|i| 0.5 * x[(i, 0)] + ((i * 5) % 9) as f64).collect();
     /// let fe = FixedEffects::new(&[&firm], None, Singletons::Remove)?;
-    /// let fit = Feols::default().fit_data(x.as_ref(), &y, &fe)?;
+    /// let fit = Feols::default().fit_data(&FeolsData::builder(x.as_ref(), &y, &fe).build()?)?;
     /// let null = Hypothesis::Coefficient { column: 0, value: 0.0 };
     /// let test = fit.wild_bootstrap(&fe, &state, &null, &WildBootstrap::new(Bootstrap::new(999, Seed(1))))?;
     /// // Five clusters: every one of the 32 sign patterns is used.
@@ -402,14 +403,15 @@ impl GlmFit {
     /// ```
     /// use epistat_core::{Bootstrap, Seed};
     /// use epistat_glm::wild::{Hypothesis, WildBootstrap, WildWeights};
-    /// use epistat_glm::{Family, Glm, GlmData, Link};
+    /// use epistat_glm::{Family, Glm, Link};
+    /// use epistat_glm::engine::GlmData;
     /// use epistat_linalg::Mat;
     ///
     /// let school: Vec<u32> = (0..60).map(|i| i / 6).collect();
     /// let x = Mat::from_fn(60, 2, |i, j| if j == 0 { 1.0 } else { ((i * 7) % 13) as f64 });
     /// let y: Vec<f64> = (0..60).map(|i| 1.0 + 0.2 * x[(i, 1)] + ((i * 5) % 9) as f64).collect();
     /// let data = GlmData::builder(x.as_ref(), &y).build()?;
-    /// let fit = Glm::new(Family::Gaussian, Link::Identity).fit(&data)?;
+    /// let fit = Glm::new(Family::Gaussian, Link::Identity).fit_data(&data)?;
     /// let options = WildBootstrap {
     ///     weights: WildWeights::Webb,
     ///     ..WildBootstrap::new(Bootstrap::new(9_999, Seed(7)))

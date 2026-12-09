@@ -77,14 +77,17 @@ impl GlmFit {
     ///
     /// ```
     /// use epistat_core::Level;
-    /// use epistat_glm::{Family, Glm, GlmData, Link, from_columns};
+    /// use epistat_glm::{Family, Glm, Link, Mat};
+    /// use epistat_glm::engine::GlmData;
     ///
     /// let age = [30.0, 41.0, 52.0, 38.0, 60.0, 45.0, 33.0, 58.0];
-    /// let x = from_columns(&[&age], true)?;
+    /// let columns: [&[f64]; 1] = [&age];
+    /// let x = Mat::from_fn(columns[0].len(), 2, |i, j| if j == 0 { 1.0 } else { columns[j - 1][i] });
     /// let y = [0.0, 1.0, 1.0, 0.0, 1.0, 0.0, 0.0, 1.0];
     /// let data = GlmData::builder(x.as_ref(), &y).build()?;
-    /// let fit = Glm::new(Family::Binomial, Link::Logit).fit(&data)?;
-    /// let new = from_columns(&[&[35.0, 55.0]], true)?;
+    /// let fit = Glm::new(Family::Binomial, Link::Logit).fit_data(&data)?;
+    /// let columns: [&[f64]; 1] = [&[35.0, 55.0]];
+    /// let new = Mat::from_fn(columns[0].len(), 2, |i, j| if j == 0 { 1.0 } else { columns[j - 1][i] });
     /// let p = fit.predictions(new.as_ref(), None, Level::P95)?;
     /// let interval = p.interval[1].expect("an interval");
     /// assert!(interval.lower.unwrap() < p.mean[1] && p.mean[1] < interval.upper.unwrap());

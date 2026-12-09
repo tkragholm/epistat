@@ -993,6 +993,7 @@ impl FeolsFit {
     /// the fit: a row of weight zero or a removed singleton.
     ///
     /// ```
+    /// use epistat_glm::engine::FeolsData;
     /// use epistat_glm::{Feols, FixedEffects, Singletons};
     /// use epistat_linalg::Mat;
     ///
@@ -1000,7 +1001,7 @@ impl FeolsFit {
     /// let fe = FixedEffects::new(&[&group], None, Singletons::Remove)?;
     /// let x = Mat::from_fn(5, 1, |i, _| i as f64 * i as f64);
     /// let y = [1.0, 2.0, 2.0, 5.0, 3.0];
-    /// let fit = Feols::default().fit_data(x.as_ref(), &y, &fe)?;
+    /// let fit = Feols::default().fit_data(&FeolsData::builder(x.as_ref(), &y, &fe).build()?)?;
     /// let by_row = fit.residuals_by_row();
     /// assert_eq!(by_row.len(), 5);
     /// assert_eq!(by_row[4], None);
@@ -1090,7 +1091,8 @@ impl FeolsFit {
     /// the [module](crate::feols#influence).
     ///
     /// ```
-    /// use epistat_glm::{Feols, FixedEffects, Singletons, Ssc, FeolsVcov};
+    /// use epistat_glm::engine::FeolsData;
+    /// use epistat_glm::{Feols, FeolsVcov, FixedEffects, Singletons, Ssc};
     /// use epistat_inference::Clusters;
     /// use epistat_linalg::Mat;
     ///
@@ -1098,7 +1100,7 @@ impl FeolsFit {
     /// let fe = FixedEffects::new(&[&group], None, Singletons::Remove)?;
     /// let x = Mat::from_fn(9, 1, |i, _| (i * i % 7) as f64);
     /// let y = [1.0, 2.0, 2.5, 5.0, 3.0, 4.5, 2.0, 1.0, 3.5];
-    /// let fit = Feols::default().fit_data(x.as_ref(), &y, &fe)?;
+    /// let fit = Feols::default().fit_data(&FeolsData::builder(x.as_ref(), &y, &fe).build()?)?;
     /// let influence = fit.coefficient_influence(&fe)?;
     /// let cluster = [0, 0, 1, 1, 2, 2, 3, 3, 3];
     /// let from_influence = influence.variance(Some(&Clusters::per_row(&cluster)?))?;
