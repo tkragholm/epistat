@@ -1289,7 +1289,8 @@ fn largest_pre_step(betahat_pre: &[f64]) -> f64 {
 }
 
 /// The base relative-magnitude identified set in closed form,
-/// `l'beta_post +/- Mbar * max_step * sum_j |sum_{t >= j} l_t|`.
+/// $l^\top \hat\beta_{\text{post}} \pm \bar M \thinspace m \sum_j \lvert \sum_{t \ge j} l_t \rvert$,
+/// with $m$ the largest absolute step of the pre-period path.
 fn closed_form_identified_set(
     input: &HonestEventStudyInput,
     post_weights: &[f64],

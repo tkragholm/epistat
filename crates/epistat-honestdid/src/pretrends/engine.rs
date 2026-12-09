@@ -38,7 +38,7 @@
 //! $$
 //!
 //! The rectangle probability is computed by the transformation of Genz \[2\]:
-//! with the Cholesky factor `C` of the correlation matrix and the variables in
+//! with the Cholesky factor $C$ of the correlation matrix and the variables in
 //! the order that makes the early limits narrowest, the probability is the
 //! integral over the unit cube of $\prod_i (e_i - d_i)$, where $d_i$ and
 //! $e_i$ are the normal probabilities of the limits shifted by the earlier,
@@ -121,7 +121,7 @@ pub struct PretrendConfig {
 
 #[cfg(test)]
 impl PretrendConfig {
-    /// The level `alpha = 0.05`, no threshold, tolerance `1e-7` and 12 shifts
+    /// The level $\alpha = 0.05$, no threshold, tolerance `1e-7` and 12 shifts
     /// from `seed`.
     pub(crate) fn with_seed(seed: u64) -> Self {
         Self {
@@ -165,7 +165,8 @@ impl PretrendInput {
         self.pre_periods.len()
     }
 
-    /// The violation `slope * (t - reference_period)` at every coefficient.
+    /// The violation $\text{slope} \cdot (t - \text{reference period})$ at
+    /// every coefficient.
     #[must_use]
     pub fn linear_trend(&self, slope: f64, reference_period: f64) -> Vec<f64> {
         self.pre_periods
@@ -223,9 +224,9 @@ pub struct PretrendAnalysis {
     pub pass_probability: Evaluated,
     /// Probability that it passes under parallel trends.
     pub pass_probability_null: Evaluated,
-    /// `1 - pass_probability`.
+    /// One minus `pass_probability`.
     pub power: Evaluated,
-    /// `pass_probability / pass_probability_null`.
+    /// `pass_probability` over `pass_probability_null`.
     pub bayes_factor: Evaluated,
     /// Likelihood of the observed pre-period coefficients under the
     /// hypothesised violation over that under parallel trends.
@@ -352,11 +353,11 @@ pub fn pretest_pass_probability(
     rect_prob(&box_limits(cov_pre, z), delta_pre, cov_pre, config)
 }
 
-/// The size of the linear violation `slope * (t - reference_period)` against
+/// The size of the linear violation $\text{slope} \cdot (t - \text{reference period})$ against
 /// which the pre-test has power `target_power`.
 ///
 /// Returns the slope, positive, with the standard error of the power at that
-/// slope. `input.pre_periods` give `t`; only the pre-period covariance is
+/// slope. `input.pre_periods` give $t$; only the pre-period covariance is
 /// used.
 ///
 /// # Errors
@@ -835,7 +836,7 @@ fn genz(
 
 // ---------------------------------------------------------------- conditional mean
 
-/// Mean of `X ~ N(mean, cov)` given `X` in the significance box, by Tallis's
+/// Mean of $X \sim N(\text{mean}, \text{cov})$ given $X$ in the significance box, by Tallis's
 /// formula.
 fn conditional_mean(
     mean: &[f64],

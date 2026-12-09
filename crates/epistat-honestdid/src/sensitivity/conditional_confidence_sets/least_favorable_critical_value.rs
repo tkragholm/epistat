@@ -47,7 +47,7 @@ const fn parallel_arm(sims: usize, dim: usize) -> bool {
 ///
 /// They depend on the seed, the number of draws and the number of moments
 /// alone, so the covariances of one dimension, such as those of every branch
-/// and every `Mbar` of a relative-magnitude restriction, share them. With many
+/// and every $\bar M$ of a relative-magnitude restriction, share them. With many
 /// draws and moments each vector has a generator of its own; otherwise they
 /// come one after another from one generator.
 pub(in crate::sensitivity) struct NormalDraws {

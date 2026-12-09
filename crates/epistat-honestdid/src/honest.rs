@@ -45,14 +45,14 @@
 //! [`JointPath`] gives confidence regions for several targets at once,
 //! one robust interval per post-treatment period or per direction, at a
 //! pointwise level chosen so that they cover jointly at the requested level:
-//! by Bonferroni, or by a max-`|t|` critical value simulated from the
+//! by Bonferroni, or by a max-$\lvert t \rvert$ critical value simulated from the
 //! covariance of the targets. These regions are epistat's; `HonestDiD` has no
 //! joint regions, and the optimisation surface approximates, without
 //! reproducing, the full set of directions.
 //!
 //! [`smoothness_bound_from_pretrends`] is the largest one-sided upper
 //! confidence bound of the second differences of the pre-treatment
-//! coefficients, a value of `M` the pre-trends support.
+//! coefficients, a value of $M$ the pre-trends support.
 //!
 //! Every entry point refuses a covariance that is not positive semi-definite,
 //! with a pivot of its Cholesky factor below `-1e-10` times its largest
@@ -206,17 +206,17 @@ pub enum RmBound {
     LinearTrend,
 }
 
-/// The values of `M` or `Mbar` a summary reports, R's `Mvec` and
+/// The values of $M$ or $\bar M$ a summary reports, R's `Mvec` and
 /// `Mbarvec`.
 #[non_exhaustive]
 #[derive(Clone, Debug, Default, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum Grid {
-    /// `HonestDiD`'s default grid: for `M`, ten values from 0 to
+    /// `HonestDiD`'s default grid: for $M$, ten values from 0 to
     /// [`smoothness_bound_from_pretrends`] at a one-sided level of 0.05 (or
     /// to the standard error of the one pre-treatment coefficient), for
-    /// `Mbar` ten values from 0 to 2. R's `Mvec = NULL`.
+    /// $\bar M$ ten values from 0 to 2. R's `Mvec = NULL`.
     #[default]
     Default,
     /// The given values: at least one, each finite and not negative, and
@@ -228,8 +228,8 @@ pub enum Grid {
 /// The set of deviations from parallel trends the analysis allows, with the
 /// values of its parameter to report.
 ///
-/// `M` is in the units of the outcome per period per period: the largest
-/// change of the slope of the deviation from one period to the next. `Mbar`
+/// $M$ is in the units of the outcome per period per period: the largest
+/// change of the slope of the deviation from one period to the next. $\bar M$
 /// has no unit, a multiple of the largest pre-treatment violation.
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
@@ -239,16 +239,16 @@ pub enum Restriction {
     /// $\Delta^{SD}(M)$: the slope of the deviation changes by at most $M$
     /// between adjacent periods. R's `Mvec`.
     Smoothness {
-        /// The values of `M`.
+        /// The values of $M$.
         m: Grid,
     },
     /// $\Delta^{RM}(\bar M)$ or $\Delta^{SDRM}(\bar M)$: post-treatment
     /// violations are at most $\bar M$ times the largest pre-treatment one.
     /// R's `Mbarvec`.
     RelativeMagnitude {
-        /// The values of `Mbar`.
+        /// The values of $\bar M$.
         mbar: Grid,
-        /// Which pre-treatment violation `Mbar` multiplies.
+        /// Which pre-treatment violation $\bar M$ multiplies.
         bound: RmBound,
     },
 }
@@ -532,7 +532,7 @@ impl Delta {
 /// The identified set of a target: the values consistent with the
 /// coefficients and the restriction. Both ends are `None` when the set is
 /// empty, as when a second difference of the pre-treatment coefficients
-/// exceeds `M`.
+/// exceeds $M$ in absolute value.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct IdentifiedSet {
@@ -584,7 +584,7 @@ impl RowStatus {
     }
 }
 
-/// One row of a summary: the interval at one value of `M` or `Mbar`.
+/// One row of a summary: the interval at one value of $M$ or $\bar M$.
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct SensitivityRow {
@@ -598,7 +598,7 @@ pub struct SensitivityRow {
 }
 
 impl SensitivityRow {
-    /// The value of `M` or `Mbar`.
+    /// The value of $M$ or $\bar M$.
     #[must_use]
     pub const fn value(&self) -> f64 {
         self.value
@@ -688,7 +688,7 @@ pub struct Breakdown {
 }
 
 impl SensitivitySummary {
-    /// The breakdown value: the largest `M` or `Mbar` of the rows, which are
+    /// The breakdown value: the largest $M$ or $\bar M$ of the rows, which are
     /// in increasing order, up to which every interval (or identified set,
     /// under [`SensitivityMethod::IdentifiedSet`]) excludes zero. `None`
     /// when the first row includes zero or has an undefined end.
@@ -1089,7 +1089,7 @@ impl Sensitivity {
     /// least-favourable draws, the part of the simulated statistic that does
     /// not depend on the target and the constraint systems, which are
     /// computed once, so the call costs less than one fit per target. The
-    /// targets and the values of `Mbar` or `M` run in parallel. The
+    /// targets and the values of $\bar M$ or $M$ run in parallel. The
     /// [`solver`](SensitivitySummary::solver) counts of every summary cover
     /// the whole call.
     ///
@@ -1357,7 +1357,7 @@ pub struct OneSided(pub Level);
 ///
 /// R's `DeltaSD_upperBound_Mpre`. With
 /// `OneSided(Level::alpha(0.05)?)` it is the upper end of `HonestDiD`'s
-/// default grid of `M`.
+/// default grid of $M$.
 ///
 /// # Errors
 ///
@@ -1389,8 +1389,8 @@ pub enum JointCalibration {
     /// Each of the $k$ intervals at level $1 - \alpha / k$.
     #[default]
     Bonferroni,
-    /// The pointwise level of a max-`|t|` critical value simulated from a
-    /// normal distribution with the covariance of the `k` targets, with the
+    /// The pointwise level of a max-$\lvert t \rvert$ critical value simulated from a
+    /// normal distribution with the covariance of the $k$ targets, with the
     /// given draws and seed.
     Gaussian(Bootstrap),
 }
@@ -1686,7 +1686,7 @@ impl JointPathRegion {
         self.critical_value
     }
 
-    /// The value of `M` or `Mbar`.
+    /// The value of $M$ or $\bar M$.
     #[must_use]
     pub const fn value(&self) -> f64 {
         self.value

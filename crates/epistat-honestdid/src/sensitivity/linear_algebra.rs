@@ -176,8 +176,8 @@ pub(super) fn sup_t_critical_value(
     .map_err(EngineError::Inference)
 }
 
-/// Covariance of the linear functionals `weights[i]' beta` of an estimator
-/// whose covariance is `covariance`. Fails with `message` when a functional
+/// Covariance of the linear functionals $w_i^\top \beta$, $w_i$ the rows of
+/// `weights`, of an estimator whose covariance is `covariance`. Fails with `message` when a functional
 /// has a variance that is not above `1e-14`.
 pub(super) fn functional_covariance_matrix(
     covariance: &[Vec<f64>],

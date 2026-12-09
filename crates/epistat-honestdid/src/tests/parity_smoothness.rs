@@ -1,8 +1,8 @@
-//! The smoothness (`Delta^SD(M)`) intervals against `HonestDiD` 0.2.8.
+//! The smoothness ($\Delta^{SD}(M)$) intervals against `HonestDiD` 0.2.8.
 //!
 //! The reference is written by `tests/data/generate_smoothness_reference.R`:
 //! `BCdata_EventStudy` and `LWdata_EventStudy`, several post-period
-//! functionals, and grids of `M` from 0 to beyond the point where the
+//! functionals, and grids of $M$ from 0 to beyond the point where the
 //! pre-period coefficients stop contradicting the restriction.
 
 use crate::sensitivity::{
@@ -80,7 +80,7 @@ struct Conditional {
 /// The one-signed targets of `honest_did_smoothness_ref.json` and, after them,
 /// the targets of both signs of `honest_did_smoothness_mixed_ref.json`, which
 /// `tests/data/generate_smoothness_mixed_reference.R` writes through
-/// `createSensitivityResults` over a grid of `M`.
+/// `createSensitivityResults` over a grid of $M$.
 fn reference() -> Reference {
     let mut reference: Reference = load_json("tests/data/honest_did_smoothness_ref.json");
     let mixed: Reference = load_json("tests/data/honest_did_smoothness_mixed_ref.json");
@@ -120,7 +120,7 @@ fn standard_deviation(weights: &[f64], sigma: &[Vec<f64>]) -> f64 {
 /// Standard error of `HonestDiD`'s half-length `chi h`, where its `chi` is the
 /// `p` quantile of `|Z + mu|` over `draws` normal draws: the quantile's
 /// standard error `sqrt(p (1 - p) / draws) / f(chi)`, with `f` the folded
-/// normal density, times `h`. `h` is the standard deviation of the weights and
+/// normal density, times $h$. $h$ is the standard deviation of the weights and
 /// `mu` is solved from `chi = half / h`.
 fn folded_quantile_standard_error(
     result: &SmoothnessFlciResult,
@@ -150,8 +150,8 @@ fn folded_quantile_standard_error(
 /// FLCI: the half-length within four Monte Carlo standard errors of
 /// `HonestDiD`'s quantile, plus the solver tolerance.
 ///
-/// `HonestDiD` minimises the half-length over `h` by bisection with its
-/// simulated quantile; here the minimum is taken over a grid of `h` with the
+/// `HonestDiD` minimises the half-length over $h$ by bisection with its
+/// simulated quantile; here the minimum is taken over a grid of $h$ with the
 /// exact quantile. A grid misses the minimum by about the square of its
 /// spacing, so the 189-point grid, which contains the production 48-point grid
 /// and has a quarter of its spacing, misses it by a sixteenth as much; its
@@ -160,8 +160,8 @@ fn folded_quantile_standard_error(
 /// and adds to its bound. Both sides solve the cone programs to `1e-8` (ECOS
 /// and Clarabel defaults); `1e-6` of the half-length is a hundred times that.
 ///
-/// The endpoints are the centre `a' beta_hat` plus or minus the half-length.
-/// Where the minimum is flat in `h`, near-optimal weights differ between the
+/// The endpoints are the centre $a^\top \hat\beta$ plus or minus the half-length.
+/// Where the minimum is flat in $h$, near-optimal weights differ between the
 /// two searches, and the centres with them; that difference is computed from
 /// the two weight vectors and allowed in the endpoints.
 #[test]
@@ -249,7 +249,7 @@ fn smoothness_flci_matches_honestdid() {
 /// plus the larger difference between the first-stage endpoints.
 ///
 /// Both report the outermost accepted grid points. The accepted set is
-/// sometimes several separate runs, mostly at small `M` where the pre-period
+/// sometimes several separate runs, mostly at small $M$ where the pre-period
 /// coefficients contradict the restriction, and the interval spans them all
 /// there too.
 #[test]

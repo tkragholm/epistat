@@ -498,7 +498,7 @@ pub(in crate::sensitivity) fn compute_relative_magnitude_confidence_set_counted(
 /// [`compute_relative_magnitude_confidence_set`] with the hybrid settings given
 /// in `config`.
 ///
-/// `config.hybrid_kappa` must lie in `[0, alpha]` and
+/// `config.hybrid_kappa` must lie in $\lbrack 0, \alpha \rbrack$ and
 /// `config.least_favorable_draws` must be positive.
 ///
 /// # Errors

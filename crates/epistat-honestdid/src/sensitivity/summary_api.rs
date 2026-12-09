@@ -54,7 +54,7 @@ pub struct SensitivitySummaryRow {
     /// (`SDRM` for a relative-magnitude bound on linear-trend deviations) and
     /// the sign (`PB`, `NB`) or monotonicity (`I`, `D`) restriction.
     pub delta: &'static str,
-    /// Name of the sensitivity parameter: `M` for smoothness, `Mbar` for
+    /// Name of the sensitivity parameter: $M$ for smoothness, $\bar M$ for
     /// relative magnitude.
     pub sensitivity_name: &'static str,
     /// Value of the sensitivity parameter at which the row was computed.
@@ -154,13 +154,14 @@ fn validate_api_inputs(
     Ok(())
 }
 
-/// Upper end of the default grid of `M` values: the largest over the
-/// pre-treatment second differences of `difference + z * se`, with `z` the
-/// `1 - alpha` quantile of the standard normal, floored at 0.
+/// Upper end of the default grid of $M$ values: the largest over the
+/// pre-treatment second differences $d_j$, the reference period's 0 among the
+/// differenced values, of $\lvert d_j \rvert + z \thinspace \mathrm{se}(d_j)$,
+/// with $z$ the $1 - \alpha$ quantile of the standard normal, floored at 0.
 ///
 /// # Errors
 /// Returns an error if the event-study input is invalid, has fewer than two
-/// pre-periods, or `alpha` is outside `[0, 1)`.
+/// pre-periods, or `alpha` is outside $\lbrack 0, 1)$.
 pub fn estimate_smoothness_upper_bound_from_pretrends(
     input: &HonestEventStudyInput,
     alpha: f64,
@@ -300,7 +301,7 @@ const fn collect_interval(
     }
 }
 
-/// Summarize smoothness-based sensitivity intervals over an `M` grid for one
+/// Summarize smoothness-based sensitivity intervals over an $M$ grid for one
 /// post-treatment functional.
 ///
 /// `post_weights` has one weight per post period. `method` defaults to
@@ -488,7 +489,7 @@ pub(crate) fn summarize_smoothness_sensitivity_counted(
     })
 }
 
-/// Summarize relative-magnitude sensitivity intervals over an `Mbar` grid for
+/// Summarize relative-magnitude sensitivity intervals over an $\bar M$ grid for
 /// one post-treatment functional.
 ///
 /// This is [`summarize_relative_magnitude_sensitivity_many`] with a single
@@ -587,13 +588,13 @@ pub(in crate::sensitivity) fn summarize_relative_magnitude_sensitivity_counted(
     Ok(summaries.remove(0))
 }
 
-/// Summarize relative-magnitude sensitivity intervals over an `Mbar` grid for
+/// Summarize relative-magnitude sensitivity intervals over an $\bar M$ grid for
 /// several post-treatment functionals of one event study, in the order given.
 ///
 /// Each entry of `functionals` has one weight per post period. The functionals
-/// share the branch constraint matrices and the ARP covariances at each `Mbar`
+/// share the branch constraint matrices and the ARP covariances at each $\bar M$
 /// and the simulated draws behind the least-favorable critical values, which are
-/// computed once. The functionals and the values of `Mbar` run in parallel. The other arguments are as
+/// computed once. The functionals and the values of $\bar M$ run in parallel. The other arguments are as
 /// in [`summarize_relative_magnitude_sensitivity`]. The `solver` counts of each
 /// returned summary cover the whole call.
 ///

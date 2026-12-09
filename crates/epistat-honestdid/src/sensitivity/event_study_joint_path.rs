@@ -18,7 +18,7 @@ use rayon::prelude::*;
 /// interval per post period, each run at a pointwise confidence level adjusted
 /// so that the intervals cover jointly at `inference.confidence_level`.
 ///
-/// The adjustment is the Gaussian-simulated max-`t` calibration with 20,000
+/// The adjustment is the Gaussian-simulated max-$\lvert t \rvert$ calibration with 20,000
 /// draws and seed 42, and the relative-magnitude settings are those of
 /// [`RelativeMagnitudeConfidenceSetConfig::from_inference`]. With a single post
 /// period the pointwise level is the requested level. `null_value` is the value

@@ -10,7 +10,7 @@ pub(in crate::sensitivity) struct RelativeMagnitudePreparedBranch {
     pub(in crate::sensitivity) constraint_rows: Vec<Vec<f64>>,
     pub(in crate::sensitivity) solver_matrix: CscMatrix<f64>,
     pub(in crate::sensitivity) cones: Vec<SupportedConeT<f64>>,
-    /// Index of the branch's moments among the distinct ones. At `Mbar = 0` the
+    /// Index of the branch's moments among the distinct ones. At $\bar M = 0$ the
     /// rows with post-period coefficients do not depend on the pre-period step
     /// the branch names, so every branch has the same moments.
     pub(in crate::sensitivity) moments: usize,

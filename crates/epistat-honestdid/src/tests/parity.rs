@@ -1404,8 +1404,8 @@ fn honest_post_functional_multi_flci_wrapper_matches_direct_problem_path() {
 /// How far a simultaneous-region bound may sit from R's.
 ///
 /// The residual is grid resolution, and it is deterministic: R's fixtures were
-/// generated over 10,000 points spanning +/-40 standard errors, this crate
-/// inverts over 1,000 spanning the identified set +/-20, and the two lattices
+/// generated over 10,000 points spanning $\pm 40$ standard errors, this crate
+/// inverts over 1,000 spanning the identified set $\pm 20$, and the two lattices
 /// do not coincide. Measured, the largest gap across the joint-path fixture is
 /// 0.0013, so this leaves half again as much room.
 ///
@@ -1416,7 +1416,7 @@ fn honest_post_functional_multi_flci_wrapper_matches_direct_problem_path() {
 /// 0.0046 -- comfortably inside `1e-2`. See `branch_anchor_idx`; the exact
 /// guard on that defect is now a unit test, and this is the outer check.
 ///
-/// The gap halved again when `hybrid_kappa` became `alpha / 10`: these fixtures
+/// The gap halved again when `hybrid_kappa` became $\alpha / 10$: these fixtures
 /// come from `HonestDiD`, which calibrates its first stage there, and this
 /// crate was asking for a different quantile of the least-favorable
 /// distribution than the package it is being compared against.

@@ -8,7 +8,7 @@
 //!   least-favorable critical value and dual geometry described by
 //!   Rambachan and Roth (2023)
 //!
-//! A restriction at one `Mbar` is a [`RelativeMagnitudeSystem`]: its branches,
+//! A restriction at one $\bar M$ is a [`RelativeMagnitudeSystem`]: its branches,
 //! one per pre-period step that may be the largest and its sign, and the
 //! moments of each. The targets share it. [`prepare_targets`] adds to each
 //! system what a target needs, with the critical values of all the targets
@@ -52,7 +52,7 @@ use identified_set_lp_workspace::RelativeMagnitudeIdentifiedSetWorkspace;
 /// Points of the grid the test is inverted on.
 const GRID_POINTS: usize = 1_000;
 
-/// A relative-magnitude restriction at one `Mbar`, for one event study.
+/// A relative-magnitude restriction at one $\bar M$, for one event study.
 pub(in crate::sensitivity) struct RelativeMagnitudeSystem {
     pub(in crate::sensitivity) mbar: f64,
     branches: Vec<RelativeMagnitudePreparedBranch>,
@@ -366,7 +366,7 @@ impl BranchTest<'_> {
     ///
     /// For a convex sequence the forward differences are non-decreasing, so the
     /// first index whose forward difference is non-negative is a minimiser, and
-    /// binary search finds it in `2*log2(n)` probes rather than `n`. A plateau
+    /// binary search finds it in $2 \log_2 n$ probes rather than $n$. A plateau
     /// is fine: the leftmost minimiser is returned, and any minimiser will do.
     fn argmin_eta(&mut self, grid: &[f64]) -> Result<(usize, f64), EngineError> {
         let (mut lo, mut hi) = (0usize, grid.len() - 1);
@@ -501,8 +501,8 @@ fn branch_anchor_idx(
 /// searches ended in the 1,000-point fallback and they accounted for 91% of
 /// every evaluation made.
 ///
-/// So when the anchor is rejected, spend `2*log2(n)` cheap statistic-only
-/// solves finding the minimiser of `eta*` instead. It is the single best
+/// So when the anchor is rejected, spend $2 \log_2 n$ cheap statistic-only
+/// solves finding the minimiser of $\eta^\ast$ instead. It is the single best
 /// candidate available -- the point that is hardest to reject -- and if the
 /// least-favorable first stage rejects even there, convexity says it rejects
 /// everywhere and the branch is empty without another solve. Same intervals,

@@ -40,7 +40,7 @@
 //! $$
 //!
 //! The rectangle probability is computed by the transformation of Genz \[2\]:
-//! with the Cholesky factor `C` of the correlation matrix and the variables in
+//! with the Cholesky factor $C$ of the correlation matrix and the variables in
 //! the order that makes the early limits narrowest, the probability is the
 //! integral over the unit cube of $\prod_i (e_i - d_i)$, where $d_i$ and
 //! $e_i$ are the normal probabilities of the limits shifted by the earlier,
@@ -220,13 +220,13 @@ impl PretrendAnalysis {
         self.pass_probability_null
     }
 
-    /// `1 - pass_probability`.
+    /// One minus `pass_probability`.
     #[must_use]
     pub const fn power(&self) -> Evaluated {
         self.power
     }
 
-    /// `pass_probability / pass_probability_null`.
+    /// `pass_probability` over `pass_probability_null`.
     #[must_use]
     pub const fn bayes_factor(&self) -> Evaluated {
         self.bayes_factor

@@ -1,7 +1,8 @@
 //! The one place Clarabel is called for the sensitivity programs.
 //!
-//! A program is `min q'x + x'Px / 2` subject to `Ax + s = b`, `s` in a product
-//! of cones. [`ConicWorkspace`] solves it for a sequence of objectives `q`
+//! A program is $\min q^\top x + x^\top P x / 2$ subject to $A x + s = b$, $s$
+//! in a product of cones. [`ConicWorkspace`] solves it for a sequence of
+//! objectives $q$
 //! with the same constraints.
 //!
 //! Every solve starts with Clarabel's defaults, with presolve and zero-dropping
@@ -95,7 +96,7 @@ impl ConicWorkspace {
         })
     }
 
-    /// Solves for the objective `q`. `Ok(None)` is an infeasible or unbounded
+    /// Solves for the objective $q$. `Ok(None)` is an infeasible or unbounded
     /// program, `Ok(Some(x))` its solution.
     pub(super) fn solve_with_q(
         &mut self,

@@ -262,7 +262,7 @@ fn build_variance_soc_terms(
     Ok((transform, d))
 }
 
-/// Split the variance rows into the ones `w` can move and the norm it cannot.
+/// Split the variance rows into the ones $w$ can move and the norm it cannot.
 ///
 /// `transform` has one row per period but only `num_pre` columns, and its
 /// entries come from a lower-triangular Cholesky factor, so every row at or
@@ -452,7 +452,7 @@ fn find_h_for_minimum_bias(input: &HonestEventStudyInput, post_weights: &[f64]) 
 }
 
 /// The program of the smallest worst-case bias with a standard deviation of at
-/// most `h`, whose `h` is in the right-hand side alone.
+/// most $h$, whose $h$ is in the right-hand side alone.
 struct WorstCaseBiasProgram {
     num_pre: usize,
     /// The part of the bias that does not depend on the weights.
@@ -540,7 +540,7 @@ impl WorstCaseBiasProgram {
         })
     }
 
-    /// `None` when no weights have a standard deviation of at most `h`.
+    /// `None` when no weights have a standard deviation of at most $h$.
     fn solve(
         &self,
         h: f64,
@@ -582,10 +582,10 @@ fn half_length_for_bias(alpha: f64, max_bias: f64, h: f64) -> Result<f64, Engine
     Ok(folded_normal_quantile(1.0 - alpha, max_bias / h)? * h)
 }
 
-/// The smallest worst-case bias at `M = 1` on a grid of standard deviations, for
+/// The smallest worst-case bias at $M = 1$ on a grid of standard deviations, for
 /// one functional.
 ///
-/// The bias is proportional to `M`, so the interval at every `M` and confidence
+/// The bias is proportional to $M$, so the interval at every $M$ and confidence
 /// level comes from the same programs.
 pub(in crate::sensitivity) struct FlciFrontier {
     post_weights: Vec<f64>,
@@ -1070,7 +1070,7 @@ mod tests {
 
     /// The interval is a continuous function of the covariance: a relative
     /// change of `1e-14` in every entry moves its centre and half-length by
-    /// rounding only. At `M = 0` the optimal weights are those of smallest
+    /// rounding only. At $M = 0$ the optimal weights are those of smallest
     /// variance, which a cone program resolves only to the square root of its
     /// tolerance; they are found in closed form.
     #[test]

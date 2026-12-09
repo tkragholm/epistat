@@ -37,8 +37,8 @@ pub struct HonestResult {
     /// consistent with the restriction, before sampling error. Both bounds are
     /// NaN when the set is empty.
     pub identified_set: (f64, f64),
-    /// Value of the sensitivity parameter: `M` for a smoothness restriction,
-    /// `Mbar` for a relative-magnitude restriction.
+    /// Value of the sensitivity parameter: $M$ for a smoothness restriction,
+    /// $\bar M$ for a relative-magnitude restriction.
     pub m: f64,
 }
 
@@ -252,7 +252,7 @@ impl SmoothnessConfidenceSetConfig {
     /// Validate the configuration against the requested confidence level.
     ///
     /// # Errors
-    /// Returns an error if `hybrid_kappa` is not finite, outside `[0, alpha]`,
+    /// Returns an error if `hybrid_kappa` is not finite, outside $\lbrack 0, \alpha \rbrack$,
     /// or if the requested grid size is too small.
     pub fn validate(self, inference: InferenceConfig) -> Result<(), EngineError> {
         let alpha = 1.0 - inference.confidence_level;
@@ -306,7 +306,7 @@ impl RelativeMagnitudeConfidenceSetConfig {
     /// Build the default conditional-CS configuration for a target confidence
     /// level, with the draws and seed of `simulation`.
     ///
-    /// `hybrid_kappa` is `alpha / 10`, with `alpha = 1 - confidence_level`. The
+    /// `hybrid_kappa` is $\alpha / 10$, with $\alpha$ equal to one minus `confidence_level`. The
     /// first stage selects the `1 - kappa` quantile of the simulated
     /// least-favorable distribution from the given number of draws.
     #[must_use]
@@ -335,7 +335,7 @@ impl RelativeMagnitudeConfidenceSetConfig {
     ///
     /// # Errors
     /// Returns an error if `hybrid_kappa` is not finite or is outside
-    /// `[0, alpha]`, where `alpha = 1 - confidence_level`.
+    /// $\lbrack 0, \alpha \rbrack$, where $\alpha$ is one minus `confidence_level`.
     pub fn validate(self, inference: InferenceConfig) -> Result<(), EngineError> {
         let alpha = 1.0 - inference.confidence_level;
         if !self.hybrid_kappa.is_finite() {
@@ -376,7 +376,7 @@ pub struct HonestAssessment {
     /// Identified set `(lower, upper)` of the functional under the restriction.
     /// Under a smoothness restriction both bounds are NaN when the set is
     /// empty, that is when a second difference of the pre-treatment
-    /// coefficients exceeds `M`.
+    /// coefficients exceeds $M$ in absolute value.
     pub identified_set: (f64, f64),
     /// Point estimate of the functional, `post_weights` applied to the
     /// post-treatment coefficients.
@@ -385,8 +385,8 @@ pub struct HonestAssessment {
     pub se: f64,
     /// Value of the functional that `robustly_significant` is tested against.
     pub null_value: f64,
-    /// Value of the sensitivity parameter: `M` for a smoothness restriction,
-    /// `Mbar` for a relative-magnitude restriction.
+    /// Value of the sensitivity parameter: $M$ for a smoothness restriction,
+    /// $\bar M$ for a relative-magnitude restriction.
     pub sensitivity_value: f64,
     /// Whether `null_value` lies outside `robust_ci`.
     pub robustly_significant: bool,
@@ -411,11 +411,11 @@ pub struct HonestJointPathPoint {
 /// intervals, one per period or per functional.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HonestJointPathMethod {
-    /// Each interval is run at pointwise level `1 - alpha / k`, where `k` is the
+    /// Each interval is run at pointwise level $1 - \alpha / k$, where $k$ is the
     /// number of intervals. Ignores the covariance between them.
     Bonferroni,
-    /// The pointwise level is set from a max-`|t|` critical value simulated from
-    /// a multivariate normal with the covariance of the `k` functionals, so that
+    /// The pointwise level is set from a max-$\lvert t \rvert$ critical value simulated from
+    /// a multivariate normal with the covariance of the $k$ functionals, so that
     /// the intervals cover jointly at the requested level.
     GaussianSimulated,
 }
@@ -426,10 +426,10 @@ pub struct HonestJointPathConfig {
     /// Method used to set the pointwise level so that the family of intervals
     /// has the requested joint coverage.
     pub method: HonestJointPathMethod,
-    /// Number of simulated draws behind the max-`|t|` critical value, positive.
+    /// Number of simulated draws behind the max-$\lvert t \rvert$ critical value, positive.
     /// Read only by [`HonestJointPathMethod::GaussianSimulated`].
     pub simulation_draws: usize,
-    /// Seed of the simulation behind the max-`|t|` critical value. Read only
+    /// Seed of the simulation behind the max-$\lvert t \rvert$ critical value. Read only
     /// by [`HonestJointPathMethod::GaussianSimulated`].
     pub simulation_seed: u64,
 }
@@ -473,7 +473,7 @@ impl HonestJointPathConfig {
 /// This is implemented as a simultaneous rectangle over the post-treatment
 /// coefficients. Depending on configuration, the rectangle is calibrated by a
 /// conservative Bonferroni correction or by a tighter covariance-aware
-/// simulated max-`t` critical value. It provides simultaneous coverage of the
+/// simulated max-$\lvert t \rvert$ critical value. It provides simultaneous coverage of the
 /// whole post-treatment path at the requested confidence level, but it is
 /// still not the tightest joint region obtainable from the full `HonestDiD`
 /// optimization surface.
@@ -484,7 +484,7 @@ pub struct HonestJointPathRegion {
     /// Confidence level of each period's scalar interval, a probability at least
     /// `confidence_level`.
     pub pointwise_confidence_level: f64,
-    /// Two-sided critical value of the max-`|t|` statistic across periods that
+    /// Two-sided critical value of the max-$\lvert t \rvert$ statistic across periods that
     /// corresponds to `pointwise_confidence_level`.
     pub calibrated_max_t_critical_value: f64,
     /// Method used to calibrate the simultaneous region.
@@ -522,7 +522,7 @@ pub struct HonestDirectionalRegion {
     /// Confidence level of each functional's scalar interval, a probability at
     /// least `confidence_level`.
     pub pointwise_confidence_level: f64,
-    /// Two-sided critical value of the max-`|t|` statistic across the
+    /// Two-sided critical value of the max-$\lvert t \rvert$ statistic across the
     /// functionals that corresponds to `pointwise_confidence_level`.
     pub calibrated_max_t_critical_value: f64,
     /// Method used to calibrate the simultaneous region.
@@ -634,7 +634,7 @@ pub struct HonestMultiFlciResult {
     /// Confidence level of each functional's interval, a probability at least
     /// `confidence_level`.
     pub pointwise_confidence_level: f64,
-    /// Two-sided critical value of the max-`|t|` statistic across the
+    /// Two-sided critical value of the max-$\lvert t \rvert$ statistic across the
     /// functionals that corresponds to `pointwise_confidence_level`.
     pub calibrated_max_t_critical_value: f64,
     /// Method used to calibrate the joint coverage.

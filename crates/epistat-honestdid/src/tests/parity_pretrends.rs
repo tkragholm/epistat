@@ -7,14 +7,14 @@
 //! conditional mean by Tallis's formula) with the errors it reports.
 //!
 //! Tolerances, derived:
-//! - against the tight reference, `5 (e_rust + e_ref)`: both errors are
+//! - against the tight reference, $5 (e_{\text{rust}} + e_{\text{ref}})$: both errors are
 //!   standard errors of unbiased randomly shifted lattice or Genz-Bretz
 //!   estimates, and the difference of two independent ones has standard error
 //!   at most the sum;
-//! - against the package, `5 sd / sqrt(20) + 5 e_rust`: the reference is the
-//!   mean of 20 independent runs of the package, whose standard deviation `sd`
-//!   is recorded;
-//! - against the numbers printed in the package README, `5 sd` of a single run
+//! - against the package, $5 \thinspace \mathrm{sd} / \sqrt{20} + 5 e_{\text{rust}}$:
+//!   the reference is the mean of 20 independent runs of the package, whose
+//!   standard deviation $\mathrm{sd}$ is recorded;
+//! - against the numbers printed in the package README, $5 \thinspace \mathrm{sd}$ of a single run
 //!   plus the rounding of the printed digits, since the seed is not recorded.
 
 use crate::pretrends::engine::{
