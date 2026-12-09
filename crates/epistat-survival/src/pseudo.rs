@@ -171,8 +171,13 @@ pub(crate) mod states;
 mod steps;
 mod table;
 
-use epistat_core::{InputError, check};
+use core::fmt;
+
+use epistat_core::{CodeOrder, Horizon, InputError, Missing, Table, check};
 use epistat_linalg::{Mat, MatRef};
+
+use crate::bind::{self, Kept, Roles};
+use crate::surv::Surv;
 
 use crate::check::check_ascending;
 use crate::error::{Error, Result};
@@ -190,6 +195,176 @@ pub(crate) use states::{StateOptions, pseudo_states};
 
 pub(crate) mod engine;
 pub(crate) use engine::*;
+
+epistat_core::spec! {
+    /// Pseudo-observations of a survival, competing-risks or restricted
+    /// mean target at a set of times, R's `survival::pseudo(survfit(...),
+    /// times, type)` and the `pseudo` package: the outcome, the groups and
+    /// the subjects by column name.
+    ///
+    /// [`apply`](Self::apply) gives the [`PseudoValues`], one per subject
+    /// and time, the subject labelled by the cluster column, else the id
+    /// column, else the row of the table. See the [module
+    /// documentation](self).
+    ///
+    /// ```
+    /// use epistat_core::Table;
+    /// use epistat_survival::Surv;
+    /// use epistat_survival::pseudo::{Pseudo, Target};
+    ///
+    /// let data = Table::builder()
+    ///     .col("time", [1.0, 2.0, 3.0, 4.0])
+    ///     .col("status", [1, 0, 1, 0])
+    ///     .build()?;
+    /// let values = Pseudo::new(Surv::right("time", "status"), Target::Survival, [2.5])
+    ///     .apply(&data)?;
+    /// assert_eq!(values.values.len(), 4);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct Pseudo {
+        required {
+            /// The outcome: the exit time, the entry time and the status.
+            surv / get_surv: Surv, r "fit";
+            /// What is estimated at each time.
+            target / get_target: Target, r "type";
+            /// The times, ascending.
+            horizons / get_horizons: Vec<Horizon> as list, r "times";
+        }
+        optional {
+            /// How the pseudo-values are made.
+            method / get_method: PseudoMethod = PseudoMethod::InfinitesimalJackknife, r _;
+            /// How near-equal times are treated; `survival`'s rule by
+            /// default.
+            timefix / get_timefix: TimeFix = TimeFix::default(), r _;
+            /// What a null in a column a role reads does.
+            missing / get_missing: Missing = Missing::Error, r _;
+            /// The order in which the groups are numbered.
+            code_order / get_code_order: CodeOrder = CodeOrder::Natural, r _;
+        }
+        maybe {
+            /// The column of the groups, each with a curve of its own.
+            strata / get_strata: String as into, r "formula";
+            /// The column of the subject of rows in counting-process form.
+            id / get_id: String as into, r "id";
+            /// The column of the clusters, whose rows give one
+            /// pseudo-value.
+            cluster / get_cluster: String as into, r "cluster";
+            /// The most values of influence held at once, see
+            /// [`PseudoOptions::max_influence_values`].
+            max_influence_values / get_max_influence_values: usize, r _;
+        }
+    }
+}
+
+impl Pseudo {
+    /// The pseudo-observations of the rows of `data`.
+    ///
+    /// # Errors
+    ///
+    /// An input error for a column that is missing, of the wrong kind or
+    /// null, a horizon in a unit the outcome does not state, and the errors
+    /// of [`engine::pseudo::estimate`](crate::engine::pseudo::estimate).
+    pub fn apply(&self, data: &Table<'_>) -> Result<PseudoValues> {
+        let roles = Roles {
+            surv: Some(self.get_surv()),
+            strata: self.get_strata().map(String::as_str),
+            cluster: self.get_cluster().map(String::as_str),
+            id: self.get_id().map(String::as_str),
+            order: *self.get_code_order(),
+            ..Roles::default()
+        };
+        let kept = Kept::rows(data, &roles.columns(), *self.get_missing(), None)?;
+        let table = kept.table(data);
+        let bound = bind::bind(&roles, table, None)?;
+        let times = bind::horizon_times(self.get_horizons(), bound.unit())?;
+        let mut values = self.fit_data(&bound.data()?, &times)?;
+        let labels = bound.cluster().or_else(|| bound.id());
+        values.labels = Some(match labels {
+            Some(coded) => values
+                .subject
+                .iter()
+                .map(|&code| coded.label(code).map_or_else(String::new, |l| l.to_string()))
+                .collect(),
+            None => values
+                .subject
+                .iter()
+                .map(|&row| kept.source_row(row as usize).to_string())
+                .collect(),
+        });
+        Ok(values)
+    }
+
+    /// The pseudo-observations of bound data at `times` in the data's unit,
+    /// the engine of [`apply`](Self::apply). The specification's columns
+    /// and horizons are not read.
+    ///
+    /// # Errors
+    ///
+    /// As [`engine::pseudo::estimate`](crate::engine::pseudo::estimate).
+    pub fn fit_data(&self, data: &SurvData<'_>, times: &[f64]) -> Result<PseudoValues> {
+        estimate(
+            data,
+            times,
+            &PseudoOptions {
+                target: *self.get_target(),
+                method: *self.get_method(),
+                timefix: *self.get_timefix(),
+                max_influence_values: self.get_max_influence_values().copied(),
+            },
+        )
+    }
+}
+
+impl PseudoValues {
+    /// One row per subject and time: `subject`, the label of the subject,
+    /// `group`, `time` and `value`.
+    ///
+    /// # Panics
+    ///
+    /// Never: the columns have one length and distinct names.
+    #[must_use]
+    pub fn to_table(&self) -> Table<'static> {
+        let width = self.times.len();
+        let n = self.subject.len();
+        let label = |i: usize| {
+            self.labels
+                .as_ref()
+                .map_or_else(|| self.subject[i].to_string(), |l| l[i].clone())
+        };
+        Table::builder()
+            .col("subject", (0..n * width).map(|k| label(k / width)).collect::<Vec<String>>())
+            .col(
+                "group",
+                (0..n * width).map(|k| u64::from(self.group[k / width])).collect::<Vec<u64>>(),
+            )
+            .col("time", (0..n * width).map(|k| self.times[k % width]).collect::<Vec<f64>>())
+            .col("value", self.values.clone())
+            .build()
+            .expect("the columns have one length and distinct names")
+    }
+}
+
+impl fmt::Display for PseudoValues {
+    /// The size and the estimate of each group at the times.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "Pseudo-observations of {} subjects at {} times, n = {} ({} used)",
+            self.subject.len(),
+            self.times.len(),
+            self.n_rows,
+            self.n_used
+        )?;
+        for g in &self.groups {
+            write!(f, "\n  group {}: {} subjects, estimate", g.group, g.n_subjects)?;
+            for e in &g.estimate {
+                write!(f, " {e:.4}")?;
+            }
+        }
+        Ok(())
+    }
+}
 
 /// What is estimated at each time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -282,7 +457,7 @@ pub struct GroupEstimate {
 /// Pseudo-observations at a set of times.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
-pub struct Pseudo {
+pub struct PseudoValues {
     /// The times, ascending.
     pub times: Vec<f64>,
     /// The group of each subject, as in [`GroupEstimate::group`].
@@ -299,6 +474,8 @@ pub struct Pseudo {
     pub n_rows: usize,
     /// The number of rows of positive weight, which are the rows used.
     pub n_used: usize,
+    /// The label of each subject, when the values come from a table.
+    pub(crate) labels: Option<Vec<String>>,
 }
 
 
@@ -316,7 +493,7 @@ pub struct Stacked {
     pub cluster: Vec<u32>,
 }
 
-impl Pseudo {
+impl PseudoValues {
     /// The number of subjects.
     #[must_use]
     pub fn n_subjects(&self) -> usize {

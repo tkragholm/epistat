@@ -44,7 +44,7 @@ pub fn pseudo_ipcw(
     censoring: MatRef<'_, f64>,
     times: &[f64],
     opts: &PseudoIpcwOptions,
-) -> Result<Pseudo> {
+) -> Result<PseudoValues> {
     if times.is_empty() {
         return Err(Error::from(InputError::Empty { what: "times" }));
     }
@@ -185,7 +185,7 @@ pub fn pseudo_ipcw(
             }
         }
     }
-    Ok(Pseudo {
+    Ok(PseudoValues {
         times: times.to_vec(),
         group: vec![0; n],
         subject: (0..n)
@@ -208,5 +208,6 @@ pub fn pseudo_ipcw(
         }],
         n_rows: n,
         n_used: n,
+        labels: None,
     })
 }

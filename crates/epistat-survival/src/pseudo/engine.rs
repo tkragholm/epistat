@@ -36,7 +36,7 @@ pub struct PseudoOptions {
 /// than one stratum, the tie rule fails (see [`SurvData::with_timefix`]), a
 /// cause is outside `1..=n_codes`, the exact jackknife meets a group of fewer
 /// than two subjects, or the bound on influence values is exceeded.
-pub fn estimate(data: &SurvData<'_>, times: &[f64], opts: &PseudoOptions) -> Result<Pseudo> {
+pub fn estimate(data: &SurvData<'_>, times: &[f64], opts: &PseudoOptions) -> Result<PseudoValues> {
     if times.is_empty() {
         return Err(Error::from(InputError::Empty { what: "times" }));
     }
@@ -130,7 +130,7 @@ pub fn estimate(data: &SurvData<'_>, times: &[f64], opts: &PseudoOptions) -> Res
         },
     };
 
-    let mut out = Pseudo {
+    let mut out = PseudoValues {
         times: times.to_vec(),
         group: Vec::new(),
         subject: Vec::new(),
@@ -138,6 +138,7 @@ pub fn estimate(data: &SurvData<'_>, times: &[f64], opts: &PseudoOptions) -> Res
         groups: Vec::new(),
         n_rows: data.n_rows(),
         n_used: data.n_used(),
+        labels: None,
     };
     for (gi, group) in groups.iter().enumerate() {
         let n = group.n_clusters();

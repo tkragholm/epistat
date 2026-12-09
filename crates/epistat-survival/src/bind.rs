@@ -161,6 +161,16 @@ impl<'t> Bound<'t> {
         self.common.strata.as_ref()
     }
 
+    /// The codes of the cluster role, and their labels.
+    pub(crate) fn cluster(&self) -> Option<&Coded<'t>> {
+        self.common.cluster.as_ref()
+    }
+
+    /// The codes of the id role, and their labels.
+    pub(crate) fn id(&self) -> Option<&Coded<'t>> {
+        self.common.id.as_ref()
+    }
+
     /// The kind of the case weights: that of the weights role, frequency
     /// for resample counts alone, and prior without either.
     pub(crate) const fn weight_kind(&self) -> WeightKind {

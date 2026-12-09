@@ -69,7 +69,7 @@ use crate::error::{Error, Result};
 use crate::surv::SurvData;
 use crate::timefix::TimeFix;
 
-use super::{GroupEstimate, Pseudo, Target};
+use super::{GroupEstimate, PseudoValues, Target};
 
 pub(crate) mod engine;
 pub(crate) use engine::*;
