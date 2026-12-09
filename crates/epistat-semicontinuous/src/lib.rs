@@ -59,7 +59,7 @@
 //! [`Covariance`](epistat_core::Covariance) and tables of draws
 //! [`Matrix`], so no result depends on the version of
 //! faer. Every fit implements [`Tidy`](epistat_core::Tidy) for its coefficient
-//! table, by the column names of [`CostDataBuilder::names`], `x0`, `x1`, ...
+//! table, by the column names of [`CostDataBuilder::names`](engine::CostDataBuilder::names), `x0`, `x1`, ...
 //! without them: the two parts of a two-part model each
 //! ([`two_part::PartFit`]), the logit part on the log odds ratio scale and
 //! the gamma part on the log mean ratio scale, the Tweedie and log-normal
@@ -95,6 +95,8 @@
 //! is an explicit setting:
 //!
 //! ```
+//! use epistat_linalg::Mat;
+//! use epistat_semicontinuous::engine::CostData;
 //! use epistat_semicontinuous::prelude::*;
 //! use epistat_semicontinuous::VarianceKind;
 //!
@@ -189,8 +191,8 @@ pub use epistat_linalg::Error as LinalgError;
 pub use epistat_stats::Error as StatsError;
 
 /// The names a first program needs: the specifications and their choices,
-/// the fits, the engine's data views, and the `epistat_core`, linalg and faer
-/// types their signatures use.
+/// the fits, core's prelude, and the [`Terms`](epistat_linalg::design::Terms)
+/// and [`Intercept`](epistat_linalg::design::Intercept) of a design.
 ///
 /// ```
 /// use epistat_semicontinuous::prelude::*;
@@ -204,7 +206,6 @@ pub use epistat_stats::Error as StatsError;
 /// ```
 pub mod prelude {
     pub use crate::compare::{self, CandidateModel, Compare, CrossValidate, FoldRule};
-    pub use crate::engine::{CostData, CostDataBuilder, LongitudinalData, LongitudinalDataBuilder};
     pub use crate::lognormal::{self, LogNormalFit};
     pub use crate::mtp::{self, Mtp, MtpFit};
     pub use crate::tweedie::{self, TweedieFit};
@@ -214,7 +215,6 @@ pub mod prelude {
     pub use crate::{CostVariance, LogNormal, Model, Retry, Tweedie, TwoPart};
     pub use epistat_core::prelude::*;
     pub use epistat_linalg::design::{Intercept, Terms};
-    pub use epistat_linalg::{Mat, MatRef};
 }
 
 #[cfg(doctest)]
