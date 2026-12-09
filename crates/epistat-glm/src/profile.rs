@@ -3,50 +3,56 @@
 //!
 //! # Method
 //!
-//! For coefficient `j`, the constrained fit at `β_j = b` moves `b x_j` into
+//! For coefficient $j$, the constrained fit at $\beta_j = b$ moves $b x_j$ into
 //! the offset and fits the other columns, giving the profile deviance
-//! `D(b)`. With `D̂` the deviance of the fit and `φ` its dispersion, the
+//! $D(b)$. With $\hat D$ the deviance of the fit and $\phi$ its dispersion, the
 //! signed root
 //!
-//! ```text
-//! z(b) = sign(b - β̂_j) sqrt((D(b) - D̂) / φ)
-//! ```
+//! $$
+//! z(b) = \operatorname{sign}(b - \hat\beta_j) \sqrt{(D(b) - \hat D) / \phi}
+//! $$
 //!
-//! is about standard normal at the true `β_j`, and the interval at level
-//! `1 - α` is `{b : |z(b)| <= z_{1-α/2}}` \[1\] \[2\]. R refers `z` to the
+//! is about standard normal at the true $\beta_j$, and the interval at level
+//! $1 - \alpha$ is $\lbrace b : \lvert z(b) \rvert \le z_{1-\alpha/2} \rbrace$
+//! \[1\] \[2\]. R refers $z$ to the
 //! normal quantile for every family, the estimated dispersions included,
 //! and so does this module.
 //!
 //! Each limit is first found by the method of Venzon and Moolgavkar \[1\]:
-//! Newton's method from `β̂` on the equations `l(β) = l̂ - z²_{1-α/2} / 2`
-//! and `∂l/∂β_k = 0` for every `k` other than `j`, with `l = -D / (2φ)`,
-//! its gradient `X'(w (y - μ) μ'(η) / V(μ)) / φ` and the expected
-//! information `X'WX / φ`. Each step solves the second equations to first
-//! order for the other coefficients, as linear in the step of `β_j`, and
+//! Newton's method from $\hat\beta$ on the equations
+//! $l(\beta) = \hat l - z_{1-\alpha/2}^2 / 2$ and
+//! $\partial l / \partial \beta_k = 0$ for every $k$ other than $j$, with
+//! $l = -D / (2\phi)$, its gradient
+//! $X^\top \bigl(w (y - \mu) \mu^{\prime}(\eta) / V(\mu)\bigr) / \phi$ and the
+//! expected information $X^\top W X / \phi$. Each step solves the second
+//! equations to first order for the other coefficients, as linear in the
+//! step of $\beta_j$, and
 //! the first to second order, a quadratic in that step whose root on the
 //! side searched is taken. A solution of the equations is the limit, with
 //! the expected information as with the observed one. The terms of the
 //! rows are formed in parallel; the deviance is added in row order and the
 //! gradient and the information in fixed blocks of rows. The iteration is
-//! left when a step has no real root or crosses `β̂_j`, or after 30 steps.
+//! left when a step has no real root or crosses $\hat\beta_j$, or after 30
+//! steps.
 //!
 //! When that fails, and on rows whose fit has drifted along a separating
-//! direction, the limit is found by stepping outward from `β̂_j` by a
-//! quarter of `z_{1-α/2}` times a scale `s`, the step doubling each time
-//! `|z|` stays below the cutoff, until `|z|` passes it; then ITP
-//! (`epistat_optim::root::itp`) finds the root of `z(b) ∓ z_{1-α/2}` in the
-//! last step to within `1e-8 s`. The scale is the standard error, or
-//! `1 + |β̂_j|` when that is smaller, as it is for a fit that has drifted
-//! along a separating direction, whose standard error has grown without
-//! bound. Every constrained fit starts from the coefficients of the
-//! last one with `|z| < z_{1-α/2}`, the first from the fit's own, and is
+//! direction, the limit is found by stepping outward from $\hat\beta_j$ by a
+//! quarter of $z_{1-\alpha/2}$ times a scale $s$, the step doubling each time
+//! $\lvert z \rvert$ stays below the cutoff, until $\lvert z \rvert$ passes
+//! it; then ITP (`epistat_optim::root::itp`) finds the root of
+//! $z(b) \mp z_{1-\alpha/2}$ in the last step to within $10^{-8} s$. The
+//! scale is the standard error, or $1 + \lvert \hat\beta_j \rvert$ when that
+//! is smaller, as it is for a fit that has drifted along a separating
+//! direction, whose standard error has grown without bound. Every
+//! constrained fit starts from the coefficients of the last one with
+//! $\lvert z \rvert \lt z_{1-\alpha/2}$, the first from the fit's own, and is
 //! fitted to a relative deviance change below [`Profile::tolerance`]. A
 //! start far from the constrained optimum can have fitted probabilities of
 //! 0 or 1, from which the iteration does not move and the deviance is too
-//! large, so a fit that puts `b` beyond the limit is repeated from the
+//! large, so a fit that puts $b$ beyond the limit is repeated from the
 //! family's own start and the smaller deviance kept. A fit inside the limit
-//! cannot be wrong that way, since its deviance is at least the profile's. R instead fits a grid of points `b` at steps of
-//! about half a standard error and interpolates a spline through `z`, so
+//! cannot be wrong that way, since its deviance is at least the profile's. R instead fits a grid of points $b$ at steps of
+//! about half a standard error and interpolates a spline through $z$, so
 //! its limits differ from the roots by the error of that interpolation,
 //! about `1e-5` standard errors on smooth profiles.
 //!
@@ -55,8 +61,8 @@
 //! Under separation of a binomial outcome, or a group of zero counts of a
 //! Poisson or negative binomial outcome with the log link, some
 //! coefficients can move without bound while the likelihood never falls,
-//! and `z(b)` never reaches the cutoff on that side. Whether coefficient `j`
-//! can move to `+∞` is decided before any search, by Farkas's lemma on the
+//! and $z(b)$ never reaches the cutoff on that side. Whether coefficient $j$
+//! can move to $+\infty$ is decided before any search, by Farkas's lemma on the
 //! signed rows (see [`separation`]): the rows of a
 //! binomial response of 1 enter with sign `+1` and of 0 with `-1`, those of
 //! a count of 0 with `-1`, and the other rows with both signs. When it can,
@@ -66,16 +72,16 @@
 //!
 //! The fit itself is then not at a maximum but has drifted along a
 //! separating direction until its deviance changed by less than its
-//! tolerance. Along Konis's separating direction `d` of the
-//! [`separation`] module, the rows whose signed margin `x̄_i' d` is positive
+//! tolerance. Along Konis's separating direction $d$ of the
+//! [`separation`] module, the rows whose signed margin $\bar x_i^\top d$ is positive
 //! have fitted means that go to their bounds, and their deviance to 0, while
-//! the margins of the other rows are 0. For a coefficient `j` with
-//! `d_j = 0`, moving the other coefficients along `d` leaves `β_j` and the
-//! other rows' likelihood as they are, so the profile deviance at every `b`
-//! is that of the rows that `d` does not separate, and so is `D̂`. Such a
+//! the margins of the other rows are 0. For a coefficient $j$ with
+//! $d_j = 0$, moving the other coefficients along $d$ leaves $\beta_j$ and the
+//! other rows' likelihood as they are, so the profile deviance at every $b$
+//! is that of the rows that $d$ does not separate, and so is $\hat D$. Such a
 //! coefficient is profiled on those rows alone, whose fits converge without
 //! drifting; the column of a dummy whose rows are all separated is aliased
-//! there. A coefficient that `d` moves is profiled on all rows, with `D̂`
+//! there. A coefficient that $d$ moves is profiled on all rows, with $\hat D$
 //! the deviance of the drifted fit, the supremum to within its tolerance.
 //! When the fit to the unseparated rows does not converge, every
 //! coefficient is profiled on all rows.
@@ -249,14 +255,16 @@ pub(crate) struct Local {
 const MAX_NEWTON_STEPS: usize = 30;
 
 /// One limit by the method of Venzon and Moolgavkar: Newton's method on the
-/// equations `l(β) = target` and `∂l/∂β_k = 0` for every free `k` other
-/// than `j`, from the maximum `start`, the limit being `β_j` at the
-/// solution. Each step solves the second equations to first order for the
-/// other coefficients as linear in the step `δ` of `β_j`, and the first to
-/// second order, a quadratic in `δ` whose root on the side searched is
-/// taken, at most `8 scale`. The iteration has converged when `|δ|` is at
-/// most `1e-9 scale`, or at most `1e-6 scale` and no smaller than the step
-/// before it, where the rounding of `l` stops its progress. `None` when an
+/// equations $l(\beta) = \text{target}$ and $\partial l / \partial \beta_k = 0$
+/// for every free $k$ other than $j$, from the maximum `start`, the limit
+/// being $\beta_j$ at the solution. Each step solves the second equations to
+/// first order for the other coefficients as linear in the step $\delta$ of
+/// $\beta_j$, and the first to second order, a quadratic in $\delta$ whose
+/// root on the side searched is taken, at most 8 times `scale` in size. The
+/// iteration has converged when $\lvert \delta \rvert$ is at most
+/// $10^{-9}$ times `scale`, or at most $10^{-6}$ times `scale` and no smaller
+/// than the step before it, where the rounding of $l$ stops its progress.
+/// `None` when an
 /// evaluation fails, a step has no real root, the iteration crosses to the
 /// other side of the estimate or does not converge in
 /// [`MAX_NEWTON_STEPS`], for the caller's search to take over.
@@ -332,7 +340,7 @@ pub(crate) fn venzon_moolgavkar(
     None
 }
 
-/// The scaled log-likelihood `-D(β) / (2φ)` of `data` under `model`, its
+/// The scaled log-likelihood $-D(\beta) / (2\phi)$ of `data` under `model`, its
 /// gradient and its expected information, over the columns `kept`, the
 /// others held at 0. The terms of each row are formed in parallel; the
 /// deviance is added in row order and the gradient and information in
