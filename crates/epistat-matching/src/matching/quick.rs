@@ -116,14 +116,15 @@ pub enum SeedMethod {
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct QuickMatchOptions {
-    /// Fewest cases in a subclass, at least 1. `min_anchors` in 0.2.
-    #[serde(alias = "min_anchors")]
-    pub min_cases: usize,
+    /// Fewest treated units in a subclass, at least 1. `min_anchors` in
+    /// 0.2.
+    #[serde(rename = "min_cases", alias = "min_anchors")]
+    pub min_treated: usize,
     /// Fewest controls in a subclass, at least 1. `min_candidates` in 0.2.
     #[serde(alias = "min_candidates")]
     pub min_controls: usize,
     /// Fewest units in a subclass, `size_constraint` of `quickmatch()`. The
-    /// default is `min_cases + min_controls`.
+    /// default is `min_treated + min_controls`.
     pub size: Option<usize>,
     /// Widest distance between two units of a subclass, `caliper` of
     /// `quickmatch()` in the units of the distance.
@@ -135,7 +136,7 @@ pub struct QuickMatchOptions {
 impl Default for QuickMatchOptions {
     fn default() -> Self {
         Self {
-            min_cases: 1,
+            min_treated: 1,
             min_controls: 1,
             size: None,
             caliper: None,
@@ -628,10 +629,10 @@ pub fn quick_clusters(
     if let Some(bad) = points.iter().position(|value| !value.is_finite()) {
         return Err(Error::NonFiniteCoordinate { unit: bad / dim });
     }
-    if options.min_cases == 0 || options.min_controls == 0 {
+    if options.min_treated == 0 || options.min_controls == 0 {
         return Err(Error::SubclassMinimum);
     }
-    let minimum_total = options.min_cases + options.min_controls;
+    let minimum_total = options.min_treated + options.min_controls;
     let size = options.size.unwrap_or(minimum_total);
     if size < minimum_total {
         return Err(Error::SizeBelowMinimums);
@@ -642,11 +643,11 @@ pub fn quick_clusters(
         return Err(Error::InvalidCaliper);
     }
     let anchors = anchor.iter().filter(|flag| **flag).count();
-    if anchors < options.min_cases || n - anchors < options.min_controls || n < size {
+    if anchors < options.min_treated || n - anchors < options.min_controls || n < size {
         return Err(Error::TooFewUnits { stratum: None });
     }
     let constraints = Constraints {
-        minimum: [options.min_cases, options.min_controls],
+        minimum: [options.min_treated, options.min_controls],
         size,
         radius: options.caliper.map(|caliper| caliper / 2.0),
     };
@@ -981,9 +982,9 @@ mod tests {
         }
         let size = options
             .size
-            .unwrap_or(options.min_cases + options.min_controls);
+            .unwrap_or(options.min_treated + options.min_controls);
         for subclass in 0..count {
-            assert!(anchors[subclass] >= options.min_cases);
+            assert!(anchors[subclass] >= options.min_treated);
             assert!(candidates[subclass] >= options.min_controls);
             assert!(anchors[subclass] + candidates[subclass] >= size);
         }
@@ -1185,7 +1186,7 @@ mod tests {
             for options in [
                 QuickMatchOptions::default(),
                 QuickMatchOptions {
-                    min_cases: 2,
+                    min_treated: 2,
                     min_controls: 1,
                     caliper: Some(1.5),
                     seed_method: SeedMethod::Lexical,
@@ -1247,7 +1248,7 @@ mod tests {
         let (anchors, candidates, points) = grouped(&[("x", 5, 5), ("y", 1, 0), ("z", 0, 1)]);
         let lookup = |row: &crate::types::BaseRecord| points.get(&row.id()).map(Vec::as_slice);
         let options = QuickMatchOptions {
-            min_cases: 2,
+            min_treated: 2,
             ..QuickMatchOptions::default()
         };
         let out = quick_match_subclasses(&anchors, &candidates, lookup, 1, &["g"], &options)
@@ -1290,10 +1291,10 @@ mod tests {
                 SeedMethod::Lexical,
             ] {
                 let (points, anchor) = sample(400, dim, 7 + dim as u64);
-                for (min_cases, min_controls, size) in [(1, 1, None), (1, 2, None), (2, 3, Some(7))]
+                for (min_treated, min_controls, size) in [(1, 1, None), (1, 2, None), (2, 3, Some(7))]
                 {
                     let options = QuickMatchOptions {
-                        min_cases,
+                        min_treated,
                         min_controls,
                         size,
                         caliper: None,

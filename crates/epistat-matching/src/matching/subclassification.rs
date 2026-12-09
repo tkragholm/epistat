@@ -53,11 +53,13 @@ use std::hash::BuildHasher;
 /// Reference population used to derive subclass cutpoints.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SubclassReferenceGroup {
-    /// Derive quantiles from case scores.
-    Cases,
-    /// Derive quantiles from control scores.
-    Controls,
-    /// Derive quantiles from pooled case + control scores.
+    /// Derive quantiles from the treated units' scores.
+    #[serde(rename = "Cases")]
+    Treated,
+    /// Derive quantiles from the control units' scores.
+    #[serde(rename = "Controls")]
+    Control,
+    /// Derive quantiles from the pooled scores of both groups.
     Pooled,
 }
 
@@ -354,8 +356,8 @@ pub fn subclassify_with_set_aside_scores<R: MatchingRecord, H: BuildHasher + Syn
             .collect()
     };
     match reference_group {
-        SubclassReferenceGroup::Cases => reference_scores.extend(extra(set_aside_anchors)),
-        SubclassReferenceGroup::Controls => reference_scores.extend(extra(set_aside_candidates)),
+        SubclassReferenceGroup::Treated => reference_scores.extend(extra(set_aside_anchors)),
+        SubclassReferenceGroup::Control => reference_scores.extend(extra(set_aside_candidates)),
         SubclassReferenceGroup::Pooled => {
             reference_scores.extend(extra(set_aside_anchors));
             reference_scores.extend(extra(set_aside_candidates));
@@ -439,8 +441,8 @@ fn resolve_reference_group(
     estimand: Estimand,
 ) -> SubclassReferenceGroup {
     reference_group.unwrap_or(match estimand {
-        Estimand::Att => SubclassReferenceGroup::Cases,
-        Estimand::Atc => SubclassReferenceGroup::Controls,
+        Estimand::Att => SubclassReferenceGroup::Treated,
+        Estimand::Atc => SubclassReferenceGroup::Control,
         // The ATE; the entry points refuse any other estimand.
         _ => SubclassReferenceGroup::Pooled,
     })
@@ -456,8 +458,8 @@ fn sorted_reference_scores(
 ) -> Vec<f64> {
     let (anchors, candidates) = scores.split_at(case_count);
     let mut scores: Vec<f64> = match reference_group {
-        SubclassReferenceGroup::Cases => anchors.iter().flatten().copied().collect(),
-        SubclassReferenceGroup::Controls => candidates.iter().flatten().copied().collect(),
+        SubclassReferenceGroup::Treated => anchors.iter().flatten().copied().collect(),
+        SubclassReferenceGroup::Control => candidates.iter().flatten().copied().collect(),
         SubclassReferenceGroup::Pooled => scores.iter().flatten().copied().collect(),
     };
     // Scores equal under the total order are the same bits, so the order among
@@ -747,8 +749,8 @@ mod tests {
                     .collect()
             };
             let mut reference_scores = match reference_group {
-                SubclassReferenceGroup::Cases => finite(anchors),
-                SubclassReferenceGroup::Controls => finite(candidates),
+                SubclassReferenceGroup::Treated => finite(anchors),
+                SubclassReferenceGroup::Control => finite(candidates),
                 SubclassReferenceGroup::Pooled => {
                     let mut pooled = finite(anchors);
                     pooled.extend(finite(candidates));
@@ -892,7 +894,7 @@ mod tests {
                     for min_n in [0, 1, 3] {
                         for reference_group in [
                             None,
-                            Some(SubclassReferenceGroup::Controls),
+                            Some(SubclassReferenceGroup::Control),
                             Some(SubclassReferenceGroup::Pooled),
                         ] {
                             let config = SubclassificationConfig {
@@ -1217,7 +1219,7 @@ mod tests {
         ]);
         let config = SubclassificationConfig {
             subclasses: 3,
-            reference_group: Some(SubclassReferenceGroup::Cases),
+            reference_group: Some(SubclassReferenceGroup::Treated),
             min_n: 1,
             ..Default::default()
         };

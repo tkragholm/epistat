@@ -694,8 +694,8 @@ pub enum ReferenceSpec {
 impl From<ReferenceSpec> for SubclassReferenceGroup {
     fn from(spec: ReferenceSpec) -> Self {
         match spec {
-            ReferenceSpec::Cases => Self::Cases,
-            ReferenceSpec::Controls => Self::Controls,
+            ReferenceSpec::Cases => Self::Treated,
+            ReferenceSpec::Controls => Self::Control,
             ReferenceSpec::Pooled => Self::Pooled,
         }
     }
@@ -724,7 +724,7 @@ impl Default for QuickSpec {
     fn default() -> Self {
         let options = QuickMatchOptions::default();
         Self {
-            min_cases: options.min_cases,
+            min_cases: options.min_treated,
             min_controls: options.min_controls,
             size: options.size,
             seed_method: options.seed_method,
@@ -2076,7 +2076,7 @@ fn run_untrimmed<R: MatchingRecord + CovariateRecord>(
                 .as_ref()
                 .ok_or_else(|| Error::option("distance", "no distance was built"))?;
             let options = QuickMatchOptions {
-                min_cases: spec.quick.min_cases,
+                min_treated: spec.quick.min_cases,
                 min_controls: spec.quick.min_controls,
                 size: spec.quick.size,
                 caliper: spec.distance.caliper(),
