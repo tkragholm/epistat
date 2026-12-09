@@ -5,27 +5,29 @@
 //!
 //! # Weights
 //!
-//! A treatment with levels `0, ..., K - 1` has the generalised propensity
-//! score `p_k(x) = P(A = k | x)` from a multinomial logistic model on the
-//! design `x`, fitted by maximum likelihood with the sample weights `s`. The
-//! weight of a person with level `a` is
+//! A treatment with levels $0, \dots, K - 1$ has the generalised propensity
+//! score $p_k(x) = \Pr(A = k \mid x)$ from a multinomial logistic model on the
+//! design $x$, fitted by maximum likelihood with the sample weights $s$. The
+//! weight of a person with level $a$ is
 //!
-//! ```text
-//! ATE                    w = 1 / p_a(x)
-//! ATT, focal level f     w = p_f(x) / p_a(x),   1 in the focal level
-//! stabilised             w times pi_a,          pi_a = sum s 1[A = a] / sum s
-//! ```
+//! $$
+//! \begin{aligned}
+//! &\text{ATE:} && w = 1 / p_a(x) \cr
+//! &\text{ATT, focal level } f\text{:} && w = p_f(x) / p_a(x), \quad 1 \text{ in the focal level} \cr
+//! &\text{stabilised:} && w \text{ times } \pi_a, \quad \pi_a = \textstyle\sum s \thinspace \mathbf{1}(A = a) / \sum s
+//! \end{aligned}
+//! $$
 //!
-//! A continuous treatment has the normal linear model `A | x ~ N(x' b, s^2)`,
-//! fitted by weighted least squares with `s^2 = sum s r^2 / sum s`, and the
-//! stabilised weight
+//! A continuous treatment has the normal linear model
+//! $A \mid x \sim N(x^\top b, s^2)$, fitted by weighted least squares with
+//! $s^2 = \sum s r^2 / \sum s$, and the stabilised weight
 //!
-//! ```text
-//! w = phi((A - m) / t) / t  /  ( phi((A - x' b) / s) / s )
-//! ```
+//! $$
+//! w = \frac{\phi((A - m) / t) / t}{\phi((A - x^\top b) / s) / s}
+//! $$
 //!
-//! with the marginal normal density of the treatment in the numerator, `m` and
-//! `t^2` the weighted mean and variance (`sum s` divisor), and `phi` the
+//! with the marginal normal density of the treatment in the numerator, $m$ and
+//! $t^2$ the weighted mean and variance ($\sum s$ divisor), and $\phi$ the
 //! standard normal density. The weights are those of `WeightIt` with `method =
 //! "glm"` for a multi-category treatment. For a continuous treatment `WeightIt`
 //! 2 takes the numerator as the average of the conditional densities, read
@@ -37,36 +39,49 @@
 //! The outcome estimates, a weighted least squares or generalised linear model
 //! with the weights `s w`, have the influence functions of the stacked
 //! estimating equations of the weight model and the outcome model, as in
-//! [`crate::balancing`]: `IF_i = H^-1 (U_i + B phi_i)` with `B = sum_j U_j
-//! dlog_j'`. The parameters `phi` of the weights and the derivatives of the log
-//! weights are
+//! [`crate::balancing`]: $\mathrm{IF}_ i = H^{-1} (U_i + B \phi_i)$ with
+//! $B = \sum_j U_j \thinspace \partial \log w_j^\top$. The parameters $\phi$ of
+//! the weights and the derivatives of the log weights are, for the
+//! multinomial model with coefficients $b_k$, $k = 1, \dots, K - 1$, and with
+//! stabilised weights the shares $\pi_k$,
 //!
-//! ```text
-//! multinomial   b_k, k = 1..K-1   dlog w / d b_k = -(1[a = k] - p_k) x            (ATE)
-//!                                                  (1[f = k] - 1[a = k]) x        (ATT, a != f)
-//!               pi_k, stabilised  dlog w / d pi_k = 1[a = k] / pi_k
-//! normal        b                 dlog w / d b    = -(A - x'b) x / s^2
-//!               s^2               dlog w / d s^2  = (1 - (A - x'b)^2 / s^2) / (2 s^2)
-//!               m                 dlog w / d m    = (A - m) / t^2
-//!               t^2               dlog w / d t^2  = ((A - m)^2 / t^2 - 1) / (2 t^2)
-//! ```
+//! $$
+//! \begin{aligned}
+//! \partial \log w / \partial b_k &= -(\mathbf{1}(a = k) - p_k) x && \text{(ATE)} \cr
+//! \partial \log w / \partial b_k &= (\mathbf{1}(f = k) - \mathbf{1}(a = k)) x && \text{(ATT, } a \ne f\text{)} \cr
+//! \partial \log w / \partial \pi_k &= \mathbf{1}(a = k) / \pi_k &&
+//! \end{aligned}
+//! $$
 //!
-//! with the influence functions of maximum likelihood for `b` and those of
-//! weighted means for `pi`, `s^2`, `m` and `t^2`. For the multinomial model
+//! and for the normal model with the parameters $b$, $s^2$, $m$ and $t^2$
+//!
+//! $$
+//! \begin{aligned}
+//! \partial \log w / \partial b &= -(A - x^\top b) x / s^2 \cr
+//! \partial \log w / \partial s^2 &= \bigl(1 - (A - x^\top b)^2 / s^2\bigr) / (2 s^2) \cr
+//! \partial \log w / \partial m &= (A - m) / t^2 \cr
+//! \partial \log w / \partial t^2 &= \bigl((A - m)^2 / t^2 - 1\bigr) / (2 t^2)
+//! \end{aligned}
+//! $$
+//!
+//! with the influence functions of maximum likelihood for $b$ and those of
+//! weighted means for $\pi$, $s^2$, $m$ and $t^2$. For the multinomial model
 //! these are formed one person at a time from the design and the fitted
-//! probabilities, `phi_i = G t_i` with `t_i` the person's scores and level
-//! terms and `G = diag(Cov b, I)`, so that `B phi_i = (B G) t_i` and no
-//! matrix with a row per person is kept. The variance and its rule
-//! are those of [`crate::balancing`]: `WeightIt`'s `glm_weightit` with `vcov =
-//! "asympt"`, clustered with the factor `G / (G - 1)`.
+//! probabilities, $\phi_i = G t_i$ with $t_i$ the person's scores and level
+//! terms and $G = \operatorname{diag}(\operatorname{Cov} b, I)$, so that
+//! $B \phi_i = (B G) t_i$ and no matrix with a row per person is kept. The
+//! variance and its rule are those of [`crate::balancing`]: `WeightIt`'s
+//! `glm_weightit` with `vcov = "asympt"`, clustered with the factor
+//! $G / (G - 1)$.
 //!
 //! # Balance
 //!
 //! [`GpsWeights::balance`] gives, for each covariate, a statistic before and
 //! after weighting, both with the sample weights. For a treatment with levels
 //! it is the largest standardised difference between the weighted means of
-//! two levels, the difference divided by `sqrt(mean_k v_k)` with `v_k` the
-//! variance of the covariate in level `k` before weighting (`sum s` divisor).
+//! two levels, the difference divided by $\sqrt{\operatorname{mean}_ k v_k}$
+//! with $v_k$ the variance of the covariate in level $k$ before weighting
+//! ($\sum s$ divisor).
 //! For a continuous treatment it is the weighted correlation of the treatment
 //! and the covariate. Both are 0 under exact balance.
 //!
@@ -791,8 +806,8 @@ fn level_mean(x: &[f64], levels: &[usize], k: usize, w: &[f64]) -> Option<f64> {
     (total > 0.0).then(|| compensated(idx().map(|i| w[i] * x[i])) / total)
 }
 
-/// `sqrt(mean_k v_k)` over the levels, `v_k` the variance of `x` in level `k`
-/// with the weights `s` and the `sum s` divisor.
+/// $\sqrt{\operatorname{mean}_ k v_k}$ over the levels, $v_k$ the variance of
+/// $x$ in level $k$ with the weights $s$ and the $\sum s$ divisor.
 fn pooled_sd(x: &[f64], levels: &[usize], k: usize, s: &[f64]) -> Option<f64> {
     let mut sum = 0.0;
     for level in 0..k {
@@ -980,15 +995,17 @@ enum GpsNuisance {
 /// The parameters are the coefficients of the levels after the first and,
 /// with stabilised weights, the share of each level. Person `i` has
 ///
-/// ```text
-/// t_i  = (s_i (1[a_i = l] - p_il) x_i  for l = 1..K-1,  s_i (1[a_i = l] - pi_l) / sum s  for l = 0..K-1)
-/// G    = diag(Cov, I)            phi_i = G t_i
-/// dlog = (c_il x_i               for l = 1..K-1,  1[a_i = l] / pi_l                  for l = 0..K-1)
-/// ```
+/// $$
+/// \begin{aligned}
+/// t_i &= \bigl( (s_i (\mathbf{1}(a_i = l) - p_{il}) x_i)_ {l = 1, \dots, K-1}, \thinspace (s_i (\mathbf{1}(a_i = l) - \pi_l) / \textstyle\sum s)_ {l = 0, \dots, K-1} \bigr) \cr
+/// G &= \operatorname{diag}(\operatorname{Cov}, I), \qquad \phi_i = G t_i \cr
+/// \partial \log w_i &= \bigl( (c_{il} x_i)_ {l = 1, \dots, K-1}, \thinspace (\mathbf{1}(a_i = l) / \pi_l)_ {l = 0, \dots, K-1} \bigr)
+/// \end{aligned}
+/// $$
 ///
-/// with `c_il = -(1[a_i = l] - p_il)` for the ATE, and for the ATT with
-/// focal level `f` 0 for a person of level `f` and `1[f = l] - 1[a_i = l]`
-/// otherwise.
+/// with $c_{il} = -(\mathbf{1}(a_i = l) - p_{il})$ for the ATE, and for the
+/// ATT with focal level $f$ 0 for a person of level $f$ and
+/// $\mathbf{1}(f = l) - \mathbf{1}(a_i = l)$ otherwise.
 struct LevelRows<'a> {
     nuisance: &'a LevelsNuisance,
     levels: &'a [usize],
