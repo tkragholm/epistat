@@ -326,7 +326,7 @@ impl Rmst {
     /// The three regressions on bound data, the engine of
     /// [`fit_adjusted`](Self::fit_adjusted): `covariates` has one row per
     /// row of `data` and no intercept. The weighted fit uses
-    /// `glm.control`'s defaults, 1e-8 and 25 iterations, as `rmst2` does.
+    /// `glm.control`'s defaults, $10^{-8}$ and 25 iterations, as `rmst2` does.
     ///
     /// # Errors
     ///
