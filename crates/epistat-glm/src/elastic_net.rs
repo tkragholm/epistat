@@ -9,17 +9,19 @@
 //!
 //! # Objective
 //!
-//! Let `w̄` be the prior weights scaled to mean 1, so that `Σ w̄ = n`, `x_j` the
-//! columns of the design, `o` the offset and `η = Xβ + o`. The fit minimises
+//! Let $\bar w$ be the prior weights scaled to mean 1, so that $\sum_i \bar w_i = n$,
+//! $x_j$ the columns of the design, $o$ the offset and $\eta = X\beta + o$. The
+//! estimate is the minimiser of
 //!
-//! ```text
-//! (1/n) Σ w̄ ℓ(y, η)  +  λ Σ_j f_j ( α |β_j| + (1 - α)/2 β_j² )
-//! ```
+//! $$
+//! \frac{1}{n} \sum_i \bar w_i \ell(y_i, \eta_i) + \lambda \sum_j f_j \Big(\alpha \lvert \beta_j \rvert + \frac{1 - \alpha}{2} \beta_j^2\Big)
+//! $$
 //!
-//! with the loss `ℓ = (y - η)² / 2` for the Gaussian family and the log-loss
-//! `ln(1 + e^η) - y η` for the binomial. `λ` is per observation, `α` is the
-//! [`mixing`](ElasticNet::mixing) (0 is ridge, 1 is lasso) and `f_j` is the penalty factor of
-//! column `j`, 1 by default. The design is used as given and is not
+//! with the loss $\ell = (y - \eta)^2 / 2$ for the Gaussian family and the log-loss
+//! $\log(1 + e^\eta) - y \eta$ for the binomial \[1, 2\]. $\lambda$ is per observation, $\alpha$ is the
+//! [`mixing`](ElasticNet::mixing) (0 is ridge, 1 is lasso) and $f_j$ is the penalty factor of
+//! column $j$, 1 by default. The fit reports no covariance or standard
+//! errors of the penalised coefficients. The design is used as given and is not
 //! standardised, which is glmnet's `standardize = FALSE`. There is no implicit
 //! intercept: a constant column in the design is the intercept, and a column
 //! with penalty factor 0 is not penalised. A column with no weighted variation
@@ -28,24 +30,26 @@
 //! # Algorithm
 //!
 //! For the Gaussian family the loss is quadratic, and the working response is
-//! `z = y - o`. For the binomial family each IRLS step takes the quadratic
-//! approximation of the log-loss at the current `η`, with `p = 1/(1 + e^-η)`
-//! clipped to `[c, 1 - c]`,
+//! $z = y - o$. For the binomial family each IRLS step takes the quadratic
+//! approximation of the log-loss at the current $\eta$, with $p = 1/(1 + e^{-\eta})$
+//! clipped to $\lbrack c, 1 - c \rbrack$, $c$ the
+//! [`probability_clip`](ElasticNet::probability_clip),
 //!
-//! ```text
-//! V = max(p (1 - p), c),      z - (η - o) = (y - p) / V,      W = w̄ V
-//! ```
+//! $$
+//! V = \max\big(p (1 - p), c\big), \qquad z - (\eta - o) = (y - p) / V, \qquad W = \bar w V
+//! $$
 //!
 //! and solves the penalised weighted least-squares problem
-//! `(1/2n) Σ W (z - Xβ)² + penalty` by cyclic coordinate descent. With
-//! `v_j = (1/n) Σ W x_ij²`, the residual `r = z - Xβ` and the soft-threshold
-//! `S(a, t) = sign(a) max(|a| - t, 0)`, coordinate `j` is updated to
+//! $\frac{1}{2n} \sum_i W_i (z_i - x_i^\top \beta)^2 + \text{penalty}$ by cyclic
+//! coordinate descent. With $v_j = \frac{1}{n} \sum_i W_i x_{ij}^2$, the residual
+//! $r = z - X\beta$ and the soft-threshold
+//! $S(a, t) = \operatorname{sign}(a) \max(\lvert a \rvert - t, 0)$, coordinate $j$ is updated to
 //!
-//! ```text
-//! β_j = S( v_j β_j + (1/n) Σ W x_ij r_i , λ α f_j ) / ( v_j + λ (1 - α) f_j )
-//! ```
+//! $$
+//! \beta_j \leftarrow \frac{S\big(v_j \beta_j + \frac{1}{n} \sum_i W_i x_{ij} r_i, \thickspace \lambda \alpha f_j\big)}{v_j + \lambda (1 - \alpha) f_j}
+//! $$
 //!
-//! and the residual is updated in place, so a pass costs `O(n p)`. This is the
+//! and the residual is updated in place, so a pass costs $O(n p)$. This is the
 //! form used for designs with more than 32 columns. With
 //! 32 or fewer, the fit works from the weighted Gram matrix, see below. The binomial
 //! step is halved towards the previous coefficients, up to 30 times, until the
@@ -59,29 +63,31 @@
 //!
 //! With at most 32 columns, glmnet's covariance
 //! updating is used. One pass over the rows at the current coefficients
-//! computes `η`, the probability, the log-loss, the working weights and
-//! response, and from them the weighted moments `Σ W x_j`, `Σ W x_j x_k` and
-//! `Σ W x_j r`. Coordinate descent then runs on those `p x p` moments alone. The
-//! gradient `g_j = (1/n) Σ W x_ij r_i` is kept up to date by
-//! `g_i -= C_ij Δβ_j` after each change, with `C` the weighted covariance of the
-//! columns, so a pass of coordinate descent costs `O(p²)` whatever `n` is. The
+//! computes $\eta$, the probability, the log-loss, the working weights and
+//! response, and from them the weighted moments $\sum_i W_i x_{ij}$,
+//! $\sum_i W_i x_{ij} x_{ik}$ and $\sum_i W_i x_{ij} r_i$. Coordinate descent then
+//! runs on those $p \times p$ moments alone. The
+//! gradient $g_j = \frac{1}{n} \sum_i W_i x_{ij} r_i$ is kept up to date by
+//! subtracting $C_{kj} \Delta\beta_j$ from every $g_k$ after each change, with $C$ the
+//! weighted covariance of the columns, so a pass of coordinate descent costs $O(p^2)$
+//! whatever $n$ is. The
 //! same row pass at the next coefficients, which the objective check of the
 //! step needs anyway, produces the moments of the next IRLS step, so an IRLS
-//! step costs one pass over the rows, `O(n p²)` for the moments and `O(n)`
-//! exponentials and logarithms, plus `O(p²)` per coordinate pass. The rows are
+//! step costs one pass over the rows, $O(n p^2)$ for the moments and $O(n)$
+//! exponentials and logarithms, plus $O(p^2)$ per coordinate pass. The rows are
 //! read once per step, in order, and nothing of size `n` is allocated besides
 //! the outputs.
 //!
 //! The columns are shifted by their prior-weighted mean once, before any pass,
 //! and the moments are taken about the shift, so that centring at the
-//! working-weighted means, `C_jk = M_jk - S_j S_k / T`, does not subtract two
+//! working-weighted means, $C_{jk} = M_{jk} - S_j S_k / T$, does not subtract two
 //! nearly equal large numbers when a column has a large mean and a small spread.
-//! A column whose variance is no more than `16 ε` times its second moment about
+//! A column whose variance is no more than $16 \varepsilon$ times its second moment about
 //! the shift has no variation that the arithmetic can resolve and is skipped.
 //!
 //! glmnet also keeps an active set of the coordinates that are not zero and
 //! screens the others with strong rules, which saves passes over the rows when
-//! `p` is large. With the moments in hand a pass costs `O(p²)` with `p` at most
+//! $p$ is large. With the moments in hand a pass costs $O(p^2)$ with $p$ at most
 //! 32, which is below the cost of one row, so neither is
 //! used here. With more columns the moments would cost more than the passes they
 //! replace, and the residual form above is used.
@@ -90,9 +96,9 @@
 //!
 //! A pass stops the coordinate descent when
 //!
-//! ```text
-//! max_j v_j (Δβ_j)²  <=  tolerance
-//! ```
+//! $$
+//! \max_j v_j (\Delta\beta_j)^2 \le \text{tolerance}
+//! $$
 //!
 //! which is glmnet's `thresh`, with a column's change weighted by its
 //! variance, so that the rule does not depend on the scale of a column. The
@@ -107,41 +113,41 @@
 //! centred at their working-weighted means for each solve and the constant
 //! column's coefficient is recovered afterwards, as glmnet does with its
 //! implicit intercept. The objective is unchanged, and a column with a large
-//! mean and a small spread does not compete with the intercept. `v_j` is then the
+//! mean and a small spread does not compete with the intercept. $v_j$ is then the
 //! weighted variance of the column. Without such a column nothing is centred
-//! and `v_j` is the weighted second moment. Near the solution the coefficient
-//! error is at most about `sqrt(tolerance / v_j) / (1 - ρ)` for column `j`,
-//! where `ρ < 1` is the contraction of a pass and grows with the correlation of
+//! and $v_j$ is the weighted second moment. Near the solution the coefficient
+//! error is at most about $\sqrt{\text{tolerance} / v_j} / (1 - \rho)$ for column $j$,
+//! where $\rho \lt 1$ is the contraction of a pass and grows with the correlation of
 //! the columns.
 //!
 //! # Agreement with glmnet
 //!
 //! For the binomial family the objective is glmnet's. For the Gaussian family
-//! glmnet standardises the response to unit weighted standard deviation `s`,
+//! glmnet standardises the response to unit weighted standard deviation $s$,
 //! about its weighted mean with weights summing to 1, and solves for the same
-//! `λ` on that scale. In the original units this leaves the lasso term alone
-//! and divides the ridge term by `s`:
+//! $\lambda$ on that scale. In the original units this leaves the lasso term alone
+//! and divides the ridge term by $s$:
 //!
-//! ```text
-//! (1/n) Σ w̄ (y - η)² / 2  +  λ Σ_j f_j ( α |β_j| + (1 - α)/(2 s) β_j² )
-//! ```
+//! $$
+//! \frac{1}{n} \sum_i \bar w_i (y_i - \eta_i)^2 / 2 + \lambda \sum_j f_j \Big(\alpha \lvert \beta_j \rvert + \frac{1 - \alpha}{2 s} \beta_j^2\Big)
+//! $$
 //!
 //! [`ResponseScaling::Glmnet`], the default, does this, and the fit then
 //! agrees with `glmnet(family = "gaussian", standardize = FALSE)` to the
 //! tolerance of the stopping rule. [`ResponseScaling::None`] uses the
-//! objective above without `s`, so that `λ` means the same in both families
-//! and does not change with the units of `y`. With ridge only, the two differ
-//! by a factor `s` in `λ`.
+//! objective above without $s$, so that $\lambda$ means the same in both families
+//! and does not change with the units of $y$. With ridge only, the two differ
+//! by a factor $s$ in $\lambda$.
 //!
 //! glmnet also rescales `penalty.factor` so that the factors sum to the
 //! number of columns of its design, which has no intercept column: a factor
 //! of 0 counts as a column and stays 0. [`PenaltyFactors::Glmnet`], the
 //! default, does the same here. The unpenalised constant column, if there is
 //! one, plays the part of glmnet's intercept and is left out of the count and
-//! the sum, so with `m` other columns each factor becomes
-//! `f_j m / Σ_k f_k`. Factors that already sum to `m` are unchanged, and so
+//! the sum, so with $m$ other columns each factor becomes
+//! $f_j m / \sum_k f_k$. Factors that already sum to $m$ are unchanged, and so
 //! are factors that are all 0. [`PenaltyFactors::AsGiven`] uses the factors
-//! as they are, so that `λ` multiplies them directly.
+//! as they are, so that $\lambda$ multiplies them directly.
 //!
 //! | glmnet | here |
 //! |---|---|
@@ -152,7 +158,7 @@
 //!
 //! # Warm starts
 //!
-//! `start` gives the coefficients to begin from, for a path of decreasing `λ`
+//! `start` gives the coefficients to begin from, for a path of decreasing $\lambda$
 //! where each fit starts from the last. The default is 0.
 //!
 //! # References
@@ -176,8 +182,8 @@ use crate::bind::{self, Roles, Settle, settle};
 use crate::columns::{column_slices, contiguous_copy};
 
 /// The largest number of columns for which the fit works from the weighted
-/// moments of the design. A pass over the rows then costs about `p²/2`
-/// multiply-adds per row for the moments, against `2 p` per coordinate pass for
+/// moments of the design. A pass over the rows then costs about $p^2/2$
+/// multiply-adds per row for the moments, against $2 p$ per coordinate pass for
 /// the residual form, which needs about ten passes: the two break even near 32.
 const COVARIANCE_MAX_COLUMNS: usize = 32;
 /// Passes of coordinate descent allowed per IRLS step, by default.
@@ -454,7 +460,7 @@ impl ElasticNetFit {
     }
 }
 
-/// Soft-thresholding, `S(a, t)`.
+/// Soft-thresholding, $S(a, t)$.
 fn soft_threshold(value: f64, threshold: f64) -> f64 {
     if value > threshold {
         value - threshold
@@ -467,7 +473,7 @@ fn soft_threshold(value: f64, threshold: f64) -> f64 {
 
 /// The penalty factor of each of the `p` columns: 1 without factors, the
 /// factors as given under [`PenaltyFactors::AsGiven`], and otherwise
-/// `f_j m / Σ_k f_k` over the `m` columns other than `intercept`, unless
+/// $f_j m / \sum_k f_k$ over the $m$ columns other than `intercept`, unless
 /// that sum is 0.
 fn penalty_factors(
     given: Option<&[f64]>,
@@ -493,12 +499,12 @@ fn penalty_factors(
     given.iter().map(|f| f * m / total).collect()
 }
 
-/// The probability at `eta`, kept within `[clip, 1 - clip]`.
+/// The probability at `eta`, kept within $\lbrack c, 1 - c \rbrack$, $c$ = `clip`.
 fn sigmoid_clipped(eta: f64, clip: f64) -> f64 {
     crate::expit(eta).clamp(clip, 1.0 - clip)
 }
 
-/// The penalty `Σ_j (l1_j |β_j| + l2_j β_j² / 2)`.
+/// The penalty $\sum_j (l_{1j} \lvert \beta_j \rvert + l_{2j} \beta_j^2 / 2)$.
 fn penalty(l1: &[f64], l2: &[f64], beta: &[f64]) -> f64 {
     lanes::sum_indexed(beta.len(), |j| {
         l1[j] * beta[j].abs() + 0.5 * l2[j] * beta[j] * beta[j]
@@ -522,7 +528,7 @@ struct Problem<'a> {
 }
 
 impl Problem<'_> {
-    /// `η = Xβ + o` and the probabilities clipped at `clip`.
+    /// $\eta = X\beta + o$ and the probabilities clipped at `clip`.
     fn predict(&self, beta: &[f64], clip: f64, eta: &mut [f64], probability: &mut [f64]) {
         for i in 0..self.n {
             let linear = lanes::sum_indexed(self.p, |j| self.x[(i, j)] * beta[j]);
@@ -531,7 +537,7 @@ impl Problem<'_> {
         }
     }
 
-    /// The penalty `Σ_j (l1_j |β_j| + l2_j β_j² / 2)`.
+    /// The penalty $\sum_j (l_{1j} \lvert \beta_j \rvert + l_{2j} \beta_j^2 / 2)$.
     fn penalty(&self, beta: &[f64]) -> f64 {
         penalty(&self.l1, &self.l2, beta)
     }
@@ -544,7 +550,7 @@ impl Problem<'_> {
         loss + self.penalty(beta)
     }
 
-    /// Cyclic coordinate descent on weights `w` and residual `r = z - Xβ`,
+    /// Cyclic coordinate descent on weights `w` and residual $r = z - X\beta$,
     /// updating `beta` and `r`. Returns whether it converged and the passes.
     fn descend(
         &self,
@@ -584,7 +590,7 @@ impl Problem<'_> {
         (false, max_passes)
     }
 
-    /// `v_j = (1/n) Σ W x_ij²` over `columns`.
+    /// $v_j = \frac{1}{n} \sum_i W_i x_{ij}^2$ over `columns`.
     fn variances(&self, columns: &[f64], w: &[f64]) -> Vec<f64> {
         (0..self.p)
             .map(|j| {
@@ -595,11 +601,11 @@ impl Problem<'_> {
     }
 
     /// One penalised weighted least-squares solve at weights `w` and residual
-    /// `r = z - Xβ`, updating `beta` and `r`. With an unpenalised constant
+    /// $r = z - X\beta$, updating `beta` and `r`. With an unpenalised constant
     /// column the other columns are centred at their `w`-weighted means, which
     /// leaves the objective unchanged, and the constant column's coefficient is
     /// recovered afterwards. Returns whether it converged, the passes, and the
-    /// largest `v_j (Δβ_j)²`.
+    /// largest $v_j (\Delta\beta_j)^2$.
     fn solve(
         &self,
         w: &[f64],
@@ -657,9 +663,10 @@ impl Problem<'_> {
 }
 
 /// The weighted moments of the design at one set of IRLS weights, all divided by
-/// `n` and taken about the column shift: `total = Σ W`, `residual = Σ W r`,
-/// `first_j = Σ W x_j`, `cross_j = Σ W x_j r` and `second_jk = Σ W x_j x_k` for
-/// `j <= k`.
+/// $n$ and taken about the column shift: `total` $= \sum_i W_i$, `residual`
+/// $= \sum_i W_i r_i$, `first[j]` $= \sum_i W_i x_{ij}$, `cross[j]`
+/// $= \sum_i W_i x_{ij} r_i$ and `second[j][k]` $= \sum_i W_i x_{ij} x_{ik}$ for
+/// $j \le k$.
 struct Moments {
     total: f64,
     residual: f64,
@@ -697,7 +704,7 @@ struct Covariance<'a> {
 }
 
 impl Covariance<'_> {
-    /// Coefficients of the shifted design that give the same `η` as `beta` on
+    /// Coefficients of the shifted design that give the same $\eta$ as `beta` on
     /// the design as given.
     fn shifted(&self, beta: &[f64]) -> Vec<f64> {
         let mut u = beta.to_vec();
@@ -716,12 +723,12 @@ impl Covariance<'_> {
         beta
     }
 
-    /// `Σ_{j != k} a_j b_j`, with term `k` taken as 0.
+    /// $\sum_{j \ne k} a_j b_j$, with term $k$ taken as 0.
     fn dot_excluding(&self, k: usize, a: &[f64], b: &[f64]) -> f64 {
         lanes::sum_indexed(self.p, |j| if j == k { 0.0 } else { a[j] * b[j] })
     }
 
-    /// The penalty `Σ_j (l1_j |β_j| + l2_j β_j² / 2)`. The unpenalised constant
+    /// The penalty $\sum_j (l_{1j} \lvert u_j \rvert + l_{2j} u_j^2 / 2)$. The unpenalised constant
     /// column is the only one whose coefficient differs between the shifted
     /// and the given design, so the penalty is the same on both.
     fn penalty(&self, u: &[f64]) -> f64 {
@@ -1009,7 +1016,7 @@ impl Covariance<'_> {
     /// updating the shifted coefficients `u`. With an unpenalised constant
     /// column the other columns are centred at their working-weighted means,
     /// which leaves the objective unchanged and is done on the moments. Returns
-    /// whether it converged, the passes, and the largest `v_j (Δβ_j)²` over the
+    /// whether it converged, the passes, and the largest $v_j (\Delta\beta_j)^2$ over the
     /// solve.
     fn solve(
         &self,
@@ -1762,12 +1769,12 @@ mod tests {
     /// The solver on the moments of the design and the one on the residual
     /// agree on four sizes, both families, with and without an intercept, with
     /// and without prior weights, offset and starting coefficients, and from
-    /// ridge to lasso. Both stop at `thresh = 1e-20` on `max_j v_j (Δβ_j)²`, so
-    /// a coefficient of a column with weighted variance `v` is determined to
-    /// about `sqrt(thresh / v)`. The two differ by at most twice that, times 10
+    /// ridge to lasso. Both stop at `thresh = 1e-20` on $\max_j v_j (\Delta\beta_j)^2$, so
+    /// a coefficient of a column with weighted variance $v$ is determined to
+    /// about $\sqrt{\text{thresh} / v}$. The two differ by at most twice that, times 10
     /// for the correlation of the columns. The prior weights are at least 0.5
     /// and the linear predictors stay within 1.5 of 0, so the working weights
-    /// are at least 0.1 and `v` is at least `0.05` times the variance of the
+    /// are at least 0.1 and $v$ is at least 0.05 times the variance of the
     /// column, which the bound uses. The linear predictor
     /// differs by at most the sum over columns of the half-range times that
     /// bound. The columns have means from 0 to 1000 and ranges from 3e-3 to 100.
