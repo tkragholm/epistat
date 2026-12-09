@@ -182,6 +182,8 @@ pub use times::{CurveAt, CurveIndex, ReadOptions};
 
 /// The estimator of the survival curve, `stype` in `survfit`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 #[non_exhaustive]
 pub enum SurvivalType {
     /// The Kaplan-Meier product limit, `stype = 1`.
@@ -193,6 +195,8 @@ pub enum SurvivalType {
 
 /// The estimator of the cumulative hazard, `ctype` in `survfit`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 #[non_exhaustive]
 pub enum HazardType {
     /// Nelson-Aalen, `ctype = 1`.
@@ -206,6 +210,8 @@ pub enum HazardType {
 /// The transformation of the confidence limits, `conf.type` in `survfit`. The
 /// same type is the one of [`cox::survfit`](crate::cox::survfit).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 #[non_exhaustive]
 pub enum ConfType {
     /// Limits on the log scale, `S exp(-+ z se)`, the upper limit at most 1.
@@ -226,6 +232,8 @@ pub enum ConfType {
 
 /// The standard error of the lower limit, `conf.lower` in `survfit`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 #[non_exhaustive]
 pub enum ConfLower {
     /// The curve's own standard error.
