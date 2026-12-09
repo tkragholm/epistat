@@ -4,22 +4,22 @@
 //!
 //! # Design
 //!
-//! Each case is compared with itself. For an event on day `t`, the hazard
-//! window is the `h` days `[t - l - h, t - l - 1]` before it, with `l` the lag,
-//! and each referent window is the hazard window moved by a shift `s`,
-//! `[t - l - h + s, t - l - 1 + s]` \[1\]. A set holds the hazard window, the
+//! Each case is compared with itself. For an event on day $t$, the hazard
+//! window is the $h$ days $[t - l - h,\ t - l - 1]$ before it, with $l$ the lag,
+//! and each referent window is the hazard window moved by a shift $s$,
+//! $[t - l - h + s,\ t - l - 1 + s]$ \[1\]. A set holds the hazard window, the
 //! case, and its referent windows, the controls, and the analysis is the
 //! conditional logistic regression of the exposure in the window on the case
 //! indicator within sets. Days are [`Day`]s, and both ends of a window are
 //! included; lengths, lags and shifts are whole numbers of days. The shifts are those of the [`Referent`]
 //! chosen:
 //!
-//! - [`Referent::Unidirectional`]: `-step, -2 step, .., -n step`, windows
+//! - [`Referent::Unidirectional`]: $-\text{step}, -2\thinspace\text{step}, \dots, -n\thinspace\text{step}$, windows
 //!   before the hazard window only.
-//! - [`Referent::Bidirectional`]: the same on both sides, `+-step, ..,
-//!   +-n step` \[2\].
-//! - [`Referent::TimeStratified`]: every shift that is a multiple of 7 days
-//!   and puts the day `t + s` in the same stratum as `t`: the calendar month,
+//! - [`Referent::Bidirectional`]: the same on both sides,
+//!   $\pm\text{step}, \dots, \pm n\thinspace\text{step}$ \[2\].
+//! - [`Referent::TimeStratified`]: every nonzero shift that is a multiple of 7 days
+//!   and puts the day $t + s$ in the same stratum as $t$: the calendar month,
 //!   quarter or year, or a block of fixed length ([`StratumUnit`]). The
 //!   referents are the days with the same weekday as the event in the same
 //!   stratum, which keeps the referent days balanced around the event and
@@ -36,7 +36,7 @@
 //! within the observation period of the person, and a set that has no referent
 //! left is dropped with its case. A set whose hazard window is not within
 //! observation is dropped too. Each of these is counted or listed in
-//! [`Windows`]. The shifts must be at least `h` days apart from zero (a step,
+//! [`Windows`]. The shifts must be at least $h$ days apart from zero (a step,
 //! and for time stratification 7 days or the spacing, of at least `h`) so that
 //! referent windows do not overlap the hazard window.
 //!
@@ -47,17 +47,16 @@
 //! of the window covered by any interval of the person, which counts a day
 //! covered by two intervals once, or whether that number is above zero. The
 //! intervals are sorted and merged by person, and each window is found by binary
-//! search, so the cost is `O((I + W) log I)` for `I` intervals and `W` windows.
+//! search, so the cost is $O((I + W) \log I)$ for $I$ intervals and $W$ windows.
 //!
 //! # Case-time-control
 //!
 //! The case-time-control design \[5\] adds sets of control persons, built the
 //! same way at a date matched to each case, and fits the conditional logistic
-//! model with the exposure and the exposure times the group, 1 for the sets of
-//! the cases and 0 for the sets of the controls. [`case_time_control_design`]
-//! forms those two columns. `exp` of the exposure coefficient is the odds ratio
-//! of the control persons, the time trend of the exposure, and `exp` of the
-//! interaction is the ratio of the case odds ratio to it, the case-time-control
+//! model with the exposure and the product of the exposure and the group (1 for the sets of
+//! the cases and 0 for the sets of the controls). [`case_time_control_design`]
+//! forms those two columns. $\exp(\hat\beta_{\text{exposure}})$ is the odds ratio
+//! of the control persons, the time trend of the exposure, and $\exp(\hat\beta_{\text{interaction}})$ is the ratio of the case odds ratio to it, the case-time-control
 //! estimate. It removes the bias of a trend in the exposure only if the trend is
 //! the same in cases and controls, which fails when it differs for reasons
 //! related to the event \[6\]. The matching of the control persons is the
@@ -300,14 +299,14 @@ pub enum StratumUnit {
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 #[non_exhaustive]
 pub enum Referent {
-    /// `n` windows before the hazard window, `step` days apart.
+    /// $n$ windows before the hazard window, `step` days apart.
     Unidirectional {
         /// The number of referent windows.
         n: usize,
         /// The days between windows, at least the hazard window length.
         step: i64,
     },
-    /// `n` windows on each side of the hazard window, `step` days apart.
+    /// $n$ windows on each side of the hazard window, `step` days apart.
     Bidirectional {
         /// The number of referent windows on each side.
         n: usize,
@@ -468,7 +467,7 @@ fn first_of_month(y: i64, months: i64) -> i64 {
     day::from_civil(y + months.div_euclid(12), months.rem_euclid(12) + 1, 1)
 }
 
-/// The first and last day of the stratum that holds `t`.
+/// The first and last day of the stratum that holds $t$.
 fn stratum_of(t: i64, unit: StratumUnit) -> (i64, i64) {
     let (y, m, _) = day::to_civil(t);
     match unit {
@@ -486,8 +485,8 @@ fn stratum_of(t: i64, unit: StratumUnit) -> (i64, i64) {
     }
 }
 
-/// The shifts that are nonzero multiples of `spacing` and keep `t` within
-/// `[first, last]`, in increasing order.
+/// The shifts that are nonzero multiples of `spacing` and keep $t$ within
+/// $[\text{first}, \text{last}]$, in increasing order.
 fn stratum_shifts(t: i64, first: i64, last: i64, spacing: i64) -> Vec<i64> {
     let below = (t - first) / spacing;
     let above = (last - t) / spacing;
@@ -497,7 +496,7 @@ fn stratum_shifts(t: i64, first: i64, last: i64, spacing: i64) -> Vec<i64> {
         .collect()
 }
 
-/// The shifts of the referent windows of an event on day `t`, in increasing
+/// The shifts of the referent windows of an event on day $t$, in increasing
 /// order.
 #[expect(
     clippy::cast_possible_wrap,
