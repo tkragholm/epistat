@@ -16,7 +16,7 @@ use epistat_simd::math;
 pub(crate) const LOGIT_ETA_CLAMP: f64 = 40.0;
 
 /// Bound on the gamma log-link linear predictor. Predictions clamp it, so
-/// `mu = exp(eta)` stays in roughly `[9e-14, 1e13]`, and a converged fit that
+/// $\mu = \exp(\eta)$ stays in roughly $[9 \cdot 10^{-14}, 10^{13}]$, and a converged fit that
 /// reaches it is refused with [`Error::Saturated`]: its predictions would no
 /// longer be multiplicative in the covariates.
 pub(crate) const GAMMA_LOG_LINK_ETA_CLAMP: f64 = 30.0;
@@ -112,8 +112,9 @@ pub(crate) fn separation(
     Ok(separated.then_some(InterceptOnly::Separable { minority, columns }))
 }
 
-/// The intercept `logit(p)` of the weighted share `p` of positive outcomes,
-/// with `p` kept in `[min_prevalence, 1 - min_prevalence]`, and zero slopes.
+/// The intercept $\operatorname{logit}(p)$ of the weighted share $p$ of
+/// positive outcomes, with $p$ kept in `[min_prevalence, 1 - min_prevalence]`,
+/// and zero slopes.
 pub(crate) fn prevalence_coefficients(
     y: &[f64],
     weights: &[f64],
@@ -207,7 +208,7 @@ pub(super) fn fit_gamma(
         .map(|fitted| PartEstimate::Glm(Box::new(fitted)))
 }
 
-/// The coefficients of the intercept-only log-link model: `ln` of the
+/// The coefficients of the intercept-only log-link model: $\log$ of the
 /// weighted mean of `y` and zero slopes, on the centred design and on the
 /// design as given alike.
 pub(crate) fn intercept_only_start(y: &[f64], weights: &[f64], p: usize) -> Vec<f64> {
@@ -226,7 +227,7 @@ pub(super) fn penalty_factors(p: usize) -> Vec<f64> {
 
 /// The binomial elastic net of [`epistat_glm::ElasticNet`], with the penalty
 /// on the sum scale of the weights: glm's is per unit of weight, so it is given
-/// `lambda / sum(w)`.
+/// $\lambda / \sum_i w_i$.
 fn elastic_net_logit(
     x: MatRef<'_, f64>,
     y: &[f64],
@@ -274,11 +275,13 @@ fn elastic_net_logit(
 /// [`elastic_net_wls`], since glm's elastic net has no gamma family.
 ///
 /// The working weights of the gamma family with log link are the prior
-/// weights, and the working response is `eta + (y - mu) / mu`. A step whose
-/// deviance is not finite is halved toward the coefficients before it, and
-/// the fit stops when `|D - D_old| / (|D| + 0.1)` falls below `tolerance`,
-/// or after `max_iterations` with its last coefficients, marked unconverged.
-/// The start is `warm`, or the intercept `ln` of the weighted mean of `y`.
+/// weights, and the working response is $z = \eta + (y - \mu) / \mu$. A step
+/// whose deviance is not finite is halved toward the coefficients before it,
+/// and the fit stops when
+/// $\lvert D - D_{\text{old}} \rvert / (\lvert D \rvert + 0.1)$ falls below
+/// `tolerance`, or after `max_iterations` with its last coefficients, marked
+/// unconverged. The start is `warm`, or the intercept $\log$ of the weighted
+/// mean of `y`.
 fn elastic_net_gamma(
     x: MatRef<'_, f64>,
     y: &[f64],
@@ -352,7 +355,8 @@ fn elastic_net_gamma(
     })
 }
 
-/// The gamma deviance `-2 sum w_i (ln(y_i / mu_i) - (y_i - mu_i) / mu_i)` of
+/// The gamma deviance
+/// $-2 \sum_i w_i \left( \log(y_i / \mu_i) - (y_i - \mu_i) / \mu_i \right)$ of
 /// positive outcomes, its terms added by the lanes of `epistat_stats`.
 pub(crate) fn gamma_deviance(y: &[f64], mu: &[f64], weights: &[f64]) -> f64 {
     let mut logs: Vec<f64> = y.iter().zip(mu).map(|(&yi, &mui)| yi / mui).collect();

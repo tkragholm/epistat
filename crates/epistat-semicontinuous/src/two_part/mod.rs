@@ -2,28 +2,30 @@
 //!
 //! # The model
 //!
-//! The mean of an outcome `y >= 0` is split into the probability that it is
+//! The mean of an outcome $y \ge 0$ is split into the probability that it is
 //! positive and the mean of the positive values,
 //!
-//! ```text
-//! E[y | x] = Pr(y > 0 | x) E[y | y > 0, x]
-//!          = expit(x' a) exp(x' b),
-//! ```
+//! $$
+//! \mathbb{E}[y \mid x] = \Pr(y > 0 \mid x) \thinspace \mathbb{E}[y \mid y > 0, x] = \operatorname{expit}(x^\top a) \exp(x^\top b),
+//! $$
 //!
-//! a logit fitted to the indicator `y > 0` on every row and a gamma regression
-//! with log link fitted to the positive rows \[1, 2\]. The two likelihoods
+//! a logit fitted to the indicator $\mathbf{1}(y > 0)$ on every row and a
+//! gamma regression with log link fitted to the positive rows \[1, 2\]. The
+//! estimands are $a$, the log odds ratios of a positive outcome, and $b$, the
+//! log ratios of the mean of the positive outcomes. The two likelihoods
 //! separate, so each part is fitted on its own.
 //!
 //! # Algorithm
 //!
-//! Each part is [`epistat_glm::Glm::fit`] with prior weights `w_i`: R's
+//! Each part is [`epistat_glm::Glm::fit`] with prior weights $w_i$: R's
 //! `glm.fit` iteration, step halving and convergence rule, the relative change
-//! of the deviance `|D - D_old| / (|D| + 0.1)` below `tolerance` \[3\]. The
-//! gamma part stops only when its coefficients have also stopped moving, by
-//! the rule and with the derivation of [`tweedie`](crate::tweedie#convergence):
-//! `max_j s_j |b_j - b_j,old| / (s_j |b_j| + 1)` below the same `tolerance`,
-//! with `s_j` the weighted standard deviation of centred column `j` and 1 for
-//! the intercept. The deviance rule alone leaves the gamma part, which glm
+//! of the deviance $\lvert D - D_{\text{old}} \rvert / (\lvert D \rvert + 0.1)$
+//! below `tolerance` \[3\]. The gamma part stops only when its coefficients
+//! have also stopped moving, by the rule and with the derivation of
+//! [`tweedie`](crate::tweedie#convergence):
+//! $\max_j s_j \lvert b_j - b_{j,\text{old}} \rvert / (s_j \lvert b_j \rvert + 1)$
+//! below the same `tolerance`, with $s_j$ the weighted standard deviation of
+//! centred column $j$ and 1 for the intercept. The deviance rule alone leaves the gamma part, which glm
 //! fits by Fisher scoring, short of its maximum by a distance that grows with
 //! the rows; the logit is fitted by Newton's method, which converges
 //! quadratically, and stops by the deviance rule alone. A logit step that
@@ -38,8 +40,8 @@
 //! intercept-only prevalence model and refuses it, with the fit inside, unless
 //! the policy accepts separation. A penalty on the slopes keeps the estimate finite under separation,
 //! so a penalised logit is fitted with its covariates. Without a warm start the gamma part starts from the intercept-only
-//! model, `ln` of the weighted mean of the positive outcomes, rather than at
-//! `mu = y`, from which a heavy-tailed outcome can send the linear predictor
+//! model, $\log$ of the weighted mean of the positive outcomes, rather than at
+//! $\mu = y$, from which a heavy-tailed outcome can send the linear predictor
 //! beyond the range of `exp`. A gamma fit whose linear predictor reaches 30 in
 //! absolute value is refused as saturated, and predictions clamp it there. A ridge or a normal
 //! prior penalty on every coefficient but the intercept is glm's ridge; an
@@ -56,15 +58,27 @@
 //! # Standard errors
 //!
 //! The model-based covariance of each part is glm's: the inverse of the
-//! information `X' W X + R` at the last working weights, ridge `R` included,
-//! scaled for the gamma part by the Pearson dispersion
-//! `sum w_i ((y_i - mu_i) / mu_i)^2 / (n - p)`, as R's `summary.glm` does.
-//! The sandwich is glm's [`Fit::sandwich`](epistat_glm::Fit::sandwich) without
-//! a small-sample factor: `B M B`, `B` the inverse information at unit
-//! dispersion and `M` the sum of the outer products of the score contributions
-//! `x_i w_i (y_i - p_i)` and `x_i w_i (y_i - mu_i) / mu_i`, summed within
-//! clusters first when cluster labels are given (HC0 without and CR0 with
-//! clusters) \[4\]. [`CostVariance`] chooses between them; by default clustered
+//! information $X^\top W X + R$ at the last working weights $W$, ridge $R$
+//! included, scaled for the gamma part by the Pearson dispersion
+//!
+//! $$
+//! \hat\phi = \frac{1}{n - k} \sum_{i : y_i > 0} w_i \left( \frac{y_i - \hat\mu_i}{\hat\mu_i} \right)^2,
+//! $$
+//!
+//! with $n$ the positive rows that entered and $k$ the coefficients, as R's
+//! `summary.glm` does. The sandwich is glm's
+//! [`Fit::sandwich`](epistat_glm::Fit::sandwich) without a small-sample
+//! factor,
+//!
+//! $$
+//! B M B, \qquad M = \sum_i u_i u_i^\top,
+//! $$
+//!
+//! with $B$ the inverse information at unit dispersion and $u_i$ the score
+//! contribution of row $i$, $x_i w_i (\mathbf{1}(y_i > 0) - \hat p_i)$ in the
+//! logit and $x_i w_i (y_i - \hat\mu_i) / \hat\mu_i$ in the gamma part, summed
+//! within clusters first when cluster labels are given (HC0 without and CR0
+//! with clusters) \[4\]. [`CostVariance`] chooses between them; by default clustered
 //! data get the sandwich. An elastic-net fit has no covariance, as glmnet
 //! reports none: the sandwich of a lasso is not a variance of its estimate.
 //!
@@ -118,7 +132,7 @@ use std::collections::BTreeSet;
 /// glm's ridge and glmnet do; a penalty on a design whose first column is not
 /// constant is refused with [`Error::Unsupported`]. [`TwoPart::fit`](crate::TwoPart::fit) refuses a penalty
 /// that is negative or not finite, an elastic-net mixing share outside
-/// `[0, 1]` and a prior scale that is not positive.
+/// $[0, 1]$ and a prior scale that is not positive.
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
@@ -135,13 +149,14 @@ pub enum Regularisation {
     ElasticNet {
         /// The overall penalty on the sum scale of the weights.
         lambda: f64,
-        /// The share of the penalty on the L1 norm, in `[0, 1]`: glmnet's
+        /// The share of the penalty on the L1 norm, in $[0, 1]$: glmnet's
         /// `alpha`, a parameter of the penalty, not a confidence level.
         alpha: f64,
     },
     /// Bayesian ridge (Normal prior), equivalent to an L2 penalty.
     BayesianRidge {
-        /// The standard deviation of the normal prior, giving an L2 penalty of `1 / prior_scale^2`.
+        /// The standard deviation $\sigma$ of the normal prior, giving an L2
+        /// penalty of $1 / \sigma^2$.
         prior_scale: f64,
     },
 }
@@ -192,7 +207,8 @@ pub(crate) struct TwoPartOptions {
     /// The most IRLS iterations of each part.
     pub max_iterations: usize,
     /// The relative change of the deviance below which a part has converged,
-    /// `|D - D_old| / (|D| + 0.1)`, R's `epsilon` and its default; for the
+    /// $\lvert D - D_{\text{old}} \rvert / (\lvert D \rvert + 0.1)$, R's
+    /// `epsilon` and its default; for the
     /// gamma part also the bound on the change of its coefficients
     /// ([`tweedie`](crate::tweedie#convergence)), which only extends the
     /// iteration up to `max_iterations`. Below about `1e-13` that change may
@@ -309,8 +325,8 @@ pub struct PartFit {
     /// without a covariance.
     pub se: Vec<Option<f64>>,
     /// The dispersion: 1 for the logit part, and for the gamma part R's
-    /// Pearson estimate `sum w_i ((y_i - mu_i) / mu_i)^2 / (n - p)` on the
-    /// positive rows, `None` without residual degrees of freedom. The
+    /// Pearson estimate $\sum_i w_i ((y_i - \hat\mu_i) / \hat\mu_i)^2 / (n - k)$
+    /// on the $n$ positive rows with $k$ coefficients, `None` without residual degrees of freedom. The
     /// model-based covariance of the gamma part is scaled by it.
     pub dispersion: Option<f64>,
     /// The residual degrees of freedom, the rows that entered the part (or
@@ -401,9 +417,9 @@ impl core::fmt::Display for PartFit {
 #[non_exhaustive]
 #[derive(Debug, Clone)]
 pub struct TwoPartFit {
-    /// The logit part, `Pr(y > 0)`.
+    /// The logit part, $\Pr(y > 0)$.
     pub logit: PartFit,
-    /// The gamma part with log link, `E[y | y > 0]`.
+    /// The gamma part with log link, $\mathbb{E}[y \mid y > 0]$.
     pub gamma: PartFit,
     /// Fit diagnostics.
     pub report: TwoPartReport,
@@ -473,9 +489,9 @@ impl core::fmt::Display for TwoPartFit {
 pub struct TwoPartPrediction {
     /// The probability of a positive outcome.
     pub prob_positive: Vec<f64>,
-    /// The mean of a positive outcome, `E[y | y > 0, x]`.
+    /// The mean of a positive outcome, $\mathbb{E}[y \mid y > 0, x]$.
     pub mean_positive: Vec<f64>,
-    /// The mean of the outcome, `E[y | x]`, the product of the two.
+    /// The mean of the outcome, $\mathbb{E}[y \mid x]$, the product of the two.
     pub mean: Vec<f64>,
 }
 
@@ -503,8 +519,9 @@ impl TwoPartFit {
     /// The mean of the predicted outcome over the rows of `x`, without forming the
     /// predictions.
     ///
-    /// With `weights` this is `Σ w_i m_i / Σ w_i` over the rows with `w_i != 0`, with
-    /// `None` it is the plain mean. It is bit-identical to averaging the column that
+    /// With `weights` this is $\sum_i w_i m_i / \sum_i w_i$, with $m_i$ the
+    /// predicted mean of row $i$, over the rows with $w_i \ne 0$; with `None`
+    /// it is the plain mean. It is bit-identical to averaging the column that
     /// [`CostModel::predict`] returns in row order. Only blocks of the linear predictors
     /// are held in memory.
     ///
@@ -602,7 +619,7 @@ impl From<&TwoPartFit> for TwoPartWarmStart {
     }
 }
 
-/// Fit the two-part model: a logit for `y > 0` on every row and a gamma
+/// Fit the two-part model: a logit for $y > 0$ on every row and a gamma
 /// regression with log link on the positive rows, from `warm` when given.
 ///
 /// The weights of `data` are case weights of both parts; a row with weight 0
@@ -1285,7 +1302,7 @@ mod tests {
         }
     }
 
-    /// The inverse of a symmetric positive-definite 2 x 2 matrix in closed
+    /// The inverse of a symmetric positive-definite $2 \times 2$ matrix in closed
     /// form, with its condition number in the 2-norm.
     fn inverse_2x2(a: [[f64; 2]; 2]) -> ([[f64; 2]; 2], f64) {
         let det = a[0][0] * a[1][1] + (-(a[0][1] * a[1][0]));

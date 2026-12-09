@@ -12,12 +12,17 @@ use crate::Error;
 /// The bound on the largest variance-weighted squared coefficient change.
 const TOLERANCE: f64 = 1e-14;
 
-/// Minimises `0.5 * sum w_i (z_i - x_i b)^2 + lambda * (alpha * |b|_1 + (1 - alpha) / 2 *
-/// |b|_2^2)` over the columns of `x` as given, with the first column, the intercept,
-/// unpenalised.
+/// Minimises
+///
+/// $$
+/// \frac{1}{2} \sum_i w_i (z_i - x_i^\top b)^2 + \lambda \sum_{j \ge 1} \left( \alpha \lvert b_j \rvert + \frac{1 - \alpha}{2} b_j^2 \right)
+/// $$
+///
+/// over the columns of `x` as given, with the first column, the intercept
+/// $b_0$, unpenalised.
 ///
 /// The penalty is on the sum scale of the weights. The fit is `ElasticNet`'s, whose
-/// penalty is per unit of weight, so it is run with `lambda / sum(w)`,
+/// penalty is per unit of weight, so it is run with $\lambda / \sum_i w_i$,
 /// [`ResponseScaling::None`], which leaves the response unscaled, and
 /// [`PenaltyFactors::AsGiven`], which leaves the factors as written. glmnet's own Gaussian
 /// objective divides the ridge term by the weighted standard deviation of `z`.
@@ -81,7 +86,7 @@ mod tests {
     }
 
     /// The fit against `glmnet(family = "gaussian", weights = w, standardize = FALSE)` on
-    /// the same design, with lambda and alpha mapped to glmnet's scaling as described in
+    /// the same design, with $\lambda$ and $\alpha$ mapped to glmnet's scaling as described in
     /// `tests/r/elastic_net_reference.R`.
     #[test]
     fn matches_glmnet() {
@@ -124,9 +129,10 @@ mod tests {
     }
 
     /// Largest violation of the subgradient conditions of the penalised objective: for
-    /// each penalised coefficient the gradient `-sum w x (z - x b) + lambda (1 - alpha)
-    /// b` must equal `-lambda alpha sign(b)` at a non-zero b and lie within
-    /// `[-lambda alpha, lambda alpha]` at zero. An unpenalised coefficient has zero
+    /// each penalised coefficient $b_j$ the gradient
+    /// $-\sum_i w_i x_{ij} (z_i - x_i^\top b) + \lambda (1 - \alpha) b_j$ must equal
+    /// $-\lambda \alpha \operatorname{sign}(b_j)$ at a non-zero $b_j$ and lie within
+    /// $[-\lambda \alpha, \lambda \alpha]$ at zero. An unpenalised coefficient has zero
     /// gradient.
     fn kkt_violation(
         x: &Mat<f64>,

@@ -34,7 +34,7 @@ pub struct BootstrapSummary {
     /// The mean of each coefficient.
     pub mean: Vec<f64>,
     /// The standard deviation of each coefficient over the draws, with the
-    /// `n - 1` divisor; `None` with fewer than two draws.
+    /// $n - 1$ divisor; `None` with fewer than two draws.
     pub se: Vec<Option<f64>>,
     /// The percentile interval of each coefficient.
     pub intervals: Vec<Interval>,
@@ -42,7 +42,7 @@ pub struct BootstrapSummary {
 
 /// Bootstrap the two-part model by resampling rows with replacement.
 ///
-/// Replicate `r` draws `n` rows with replacement from one
+/// Replicate $r$ draws $n$ rows with replacement from one
 /// [`Stream`](epistat_rng::Stream) seeded with `draws.seed`, the replicates
 /// drawn in turn, and fits them with the controls of `model` and the weights of the drawn
 /// rows, without the strategy's retries and without covariances. A replicate
