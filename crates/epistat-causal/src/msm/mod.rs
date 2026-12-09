@@ -177,8 +177,6 @@ pub struct PeriodOptions {
     /// these probabilities over every row; `ipwtm(trunc = t)` is
     /// `ProbabilityBounds::new(t, 1 - t)`. `None`, the default, keeps them.
     pub truncation: Option<ProbabilityBounds>,
-    #[doc(hidden)]
-    pub _extensible: epistat_core::Extensible,
 }
 
 /// A fitted treatment model.
@@ -565,8 +563,8 @@ fn fit_models(data: &Fitting<'_>, design: MatRef<'_, f64>, model: Model) -> Resu
         let (fit, coefficients) = fit_glm(&glm, &fit_data, model)?;
         let (_, bread) = scores_and_bread(&fit, &fit_data, model)?;
         let all = sub(&rows);
-        let p = glm
-            .predict(&fit, all.as_ref(), None)
+        let p = fit
+            .mean_at(all.as_ref(), None)
             .map_err(|e| Error::fit(model, e))?;
         let m = out.fitted.len();
         let eps10 = 10.0 * f64::EPSILON;

@@ -272,8 +272,8 @@ pub struct GestOptions {
     pub variance: WeightVariance,
     /// The scale of the blip function, by default linear.
     pub scale: BlipScale,
-    #[doc(hidden)]
-    pub _extensible: epistat_core::Extensible,
+    /// The level of the intervals of the table, by default 95%.
+    pub level: Level,
 }
 
 /// The estimates of one stage.
@@ -306,6 +306,8 @@ pub struct Gest {
     pub variance: WeightVariance,
     /// The scale of the blip function.
     pub scale: BlipScale,
+    /// The level of the intervals.
+    level: Level,
 }
 
 impl Gest {
@@ -323,8 +325,6 @@ impl Gest {
 /// from 1, with the sandwich covariance of the estimating equations
 /// ([`VarianceKind::Robust`]), the only one it has.
 impl Tidy for Gest {
-    type Error = Error;
-
     fn coefficients(&self, level: Level, variance: VarianceKind) -> Result<Coefficients> {
         if variance != VarianceKind::Robust {
             return Err(Error::invalid(
@@ -359,11 +359,12 @@ impl Tidy for Gest {
         VarianceKind::Robust
     }
 
-    fn glance(&self) -> Glance {
-        let n = self.influence.n_units();
-        Glance::new(n, n, true)
+    fn level(&self) -> Level {
+        self.level
     }
 }
+
+crate::fitted::fitted!(Gest, "G-estimation of a structural nested mean model", |s| diagnostics &crate::fitted::CLEAN, glance { let n = s.influence.n_units(); Glance::new(n, n) });
 
 /// G-estimation of a structural nested mean model for a binary treatment at
 /// one or more stages, with a linear, log or logit blip, as the module
@@ -474,7 +475,7 @@ pub fn g_estimation(input: &GestInput<'_>, opts: &GestOptions) -> Result<Gest> {
             let model = Model::Outcome;
             let data = glm_data(design, input.outcome, Some(&s), None, model)?;
             let (fit, gamma) = fit_glm(&root_glm(Family::Binomial, Link::Logit), &data, model)?;
-            check_separation_in(model, &fit.fitted)?;
+            check_separation_in(model, &fit.fitted())?;
             Some((design, data, fit, gamma))
         }
         None => None,
@@ -494,7 +495,7 @@ pub fn g_estimation(input: &GestInput<'_>, opts: &GestOptions) -> Result<Gest> {
         // The outcome with the later stages' effects blipped down; with the
         // logit blip, the linear predictor of the association model.
         let y: Vec<f64> = match (&association, scale) {
-            (Some((_, _, fit, _)), _) => fit.linear_predictor.clone(),
+            (Some((_, _, fit, _)), _) => fit.linear_predictor().to_vec(),
             (None, BlipScale::Log) => (0..n)
                 .map(|i| {
                     let mut effect = 0.0;
@@ -528,7 +529,7 @@ pub fn g_estimation(input: &GestInput<'_>, opts: &GestOptions) -> Result<Gest> {
             &propensity_data,
             model,
         )?;
-        check_separation(&pfit.fitted)?;
+        check_separation(&pfit.fitted())?;
         // The treatments and blip designs of the later stages, for their
         // `B_j`.
         let later: Vec<(&[f64], MatRef<'_, f64>)> = if estimated {
@@ -545,7 +546,7 @@ pub fn g_estimation(input: &GestInput<'_>, opts: &GestOptions) -> Result<Gest> {
             x: stage.treatment_free,
             h: stage.blip,
             a: stage.treatment,
-            ahat: &pfit.fitted,
+            ahat: &pfit.fitted(),
             z,
             later: &later,
             association: association.as_ref().map(|(design, ..)| *design),
@@ -613,6 +614,7 @@ pub fn g_estimation(input: &GestInput<'_>, opts: &GestOptions) -> Result<Gest> {
     let influence = row_influence(values, n, input.cluster.is_some())?;
     let covariance = influence.variance(clusters.as_ref()).map_err(Error::from)?;
     Ok(Gest {
+        level: opts.level,
         stages,
         covariance,
         influence,

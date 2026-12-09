@@ -239,14 +239,11 @@ pub struct IvOptions {
     /// [`SandwichAdjustment::Hc1`], the default of `sandwich::vcovCL` and
     /// Stata's `vce(robust)` and `vce(cluster)`.
     pub adjustment: SandwichAdjustment,
-    #[doc(hidden)]
-    pub _extensible: epistat_core::Extensible,
 }
 
 impl Default for IvOptions {
     fn default() -> Self {
         Self {
-            _extensible: epistat_core::Extensible::NEW,
             level: Level::default(),
             adjustment: SandwichAdjustment::Hc1,
         }
@@ -308,6 +305,8 @@ pub struct TwoSls {
     names: Vec<String>,
     clustered: bool,
     n: (usize, usize),
+    /// The level of the intervals.
+    level: Level,
 }
 
 impl TwoSls {
@@ -324,8 +323,6 @@ impl TwoSls {
 /// The default is the sandwich with clusters and the model-based covariance
 /// without.
 impl Tidy for TwoSls {
-    type Error = Error;
-
     fn coefficients(&self, level: Level, variance: VarianceKind) -> Result<Coefficients> {
         let covariance = match variance {
             VarianceKind::ModelBased => &self.model_covariance,
@@ -356,10 +353,12 @@ impl Tidy for TwoSls {
         }
     }
 
-    fn glance(&self) -> Glance {
-        Glance::new(self.n.0, self.n.1, true)
+    fn level(&self) -> Level {
+        self.level
     }
 }
+
+crate::fitted::fitted!(TwoSls, "Two-stage least squares", |s| diagnostics &crate::fitted::CLEAN, glance Glance::new(s.n.0, s.n.1));
 
 /// The checked data of an instrumental variable estimator.
 pub(crate) struct Checked {
@@ -726,6 +725,7 @@ pub fn two_sls(input: &IvInput<'_>, opts: &IvOptions) -> Result<TwoSls> {
         .chain((0..k0).map(|j| format!("exogenous{j}")))
         .collect();
     Ok(TwoSls {
+        level: opts.level,
         coefficients: beta,
         model_covariance,
         robust_covariance,
@@ -961,14 +961,11 @@ pub struct WaldInput<'a> {
 pub struct WaldOptions {
     /// The level of the confidence limits, by default 95%.
     pub level: Level,
-    #[doc(hidden)]
-    pub _extensible: epistat_core::Extensible,
 }
 
 impl Default for WaldOptions {
     fn default() -> Self {
         Self {
-            _extensible: epistat_core::Extensible::NEW,
             level: Level::default(),
         }
     }
@@ -1131,14 +1128,11 @@ pub struct TsriOptions {
     pub family: Family,
     /// The level of the confidence limits, by default 95%.
     pub level: Level,
-    #[doc(hidden)]
-    pub _extensible: epistat_core::Extensible,
 }
 
 impl Default for TsriOptions {
     fn default() -> Self {
         Self {
-            _extensible: epistat_core::Extensible::NEW,
             family: Family::Binomial,
             level: Level::default(),
         }
@@ -1170,6 +1164,8 @@ pub struct Tsri {
     pub family: Family,
     names: Vec<String>,
     n: (usize, usize),
+    /// The level of the intervals.
+    level: Level,
 }
 
 impl Tsri {
@@ -1184,8 +1180,6 @@ impl Tsri {
 /// the only one reported ([`VarianceKind::Robust`]), on the scale of the
 /// family's link: log odds ratios, log rate ratios or differences.
 impl Tidy for Tsri {
-    type Error = Error;
-
     fn coefficients(&self, level: Level, variance: VarianceKind) -> Result<Coefficients> {
         if variance != VarianceKind::Robust {
             return Err(Error::invalid(
@@ -1213,10 +1207,12 @@ impl Tidy for Tsri {
         VarianceKind::Robust
     }
 
-    fn glance(&self) -> Glance {
-        Glance::new(self.n.0, self.n.1, true)
+    fn level(&self) -> Level {
+        self.level
     }
 }
+
+crate::fitted::fitted!(Tsri, "Two-stage residual inclusion", |s| diagnostics &crate::fitted::CLEAN, glance Glance::new(s.n.0, s.n.1));
 
 /// Two-stage residual inclusion: a generalised linear model of the outcome on
 /// the regressors and the first-stage residuals, with the covariance of the
@@ -1258,7 +1254,7 @@ pub fn tsri(input: &IvInput<'_>, opts: &TsriOptions) -> Result<Tsri> {
         &glm_data(d.as_ref(), input.outcome, Some(omega), None, Model::Outcome)?,
         Model::Outcome,
     )?;
-    let mu = &fit.fitted;
+    let mu = &fit.fitted();
     let resid: Vec<f64> = (0..n).map(|i| input.outcome[i] - mu[i]).collect();
 
     // A = D' Omega V D; C = D' Omega V W; s = W' Omega (y - mu).
@@ -1334,9 +1330,10 @@ pub fn tsri(input: &IvInput<'_>, opts: &TsriOptions) -> Result<Tsri> {
         .chain((0..k1).map(|j| format!("residual{j}")))
         .collect();
     Ok(Tsri {
+        level: opts.level,
         coefficients: theta,
         covariance,
-        second_stage_covariance: fit.covariance.clone(),
+        second_stage_covariance: fit.covariance().clone(),
         endogeneity,
         influence,
         family: opts.family,
@@ -1355,6 +1352,6 @@ fn residual_test(b: &[f64], covariance: &Covariance, start: usize) -> Test {
         .collect();
     block
         .and_then(|block| Covariance::from_values(k1, &block).ok())
-        .and_then(|block| epistat_inference::wald::wald(b, &block).ok())
+        .and_then(|block| epistat_inference::wald::test(b, &block).ok())
         .unwrap_or_else(|| Test::chi_square(None, k1 as f64, None))
 }

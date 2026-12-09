@@ -52,7 +52,7 @@
 //!    targeted maximum likelihood estimation. U.C. Berkeley Division of
 //!    Biostatistics Working Paper Series. 2010;Working Paper 273.
 
-use epistat_core::{CaseWeights, Extensible};
+use epistat_core::CaseWeights;
 use epistat_glm::Family;
 use epistat_linalg::{Mat, MatRef};
 use rayon::prelude::*;
@@ -87,8 +87,6 @@ pub struct CrossFitOptions {
     /// One outcome model with the treatment as a covariate
     /// ([`OutcomeModel::Pooled`], the default) or one in each arm.
     pub outcome_model: OutcomeModel,
-    #[doc(hidden)]
-    pub _extensible: Extensible,
 }
 
 impl CrossFitOptions {
@@ -98,7 +96,6 @@ impl CrossFitOptions {
         Self {
             folds,
             outcome_model: OutcomeModel::Pooled,
-            _extensible: Extensible::NEW,
         }
     }
 }

@@ -1,7 +1,6 @@
 //! The folds of the cross-validation and of cross-fitting.
 
 use epistat_core::Seed;
-use epistat_rng::{FoldOptions, assign_folds};
 
 use crate::error::{Error, Result};
 use crate::shared::check_len;
@@ -81,8 +80,8 @@ pub(crate) fn check_given(fold: &[usize]) -> Result<usize> {
 /// turn, the rows with `false` first and the dealing carried on into the rows
 /// with `true`, so that each fold holds its share of each stratum and the
 /// fold sizes differ by at most one. A cluster belongs to the stratum `true`
-/// when any of its rows does. This is [`epistat_rng::assign_folds`] with the
-/// flags as strata 0 and 1.
+/// when any of its rows does. This is [`epistat_rng::Folds`] with the flags as
+/// strata 0 and 1.
 ///
 /// # Errors
 ///
@@ -102,23 +101,23 @@ pub fn draw_folds(
         check_len("cluster", c.len(), n)?;
     }
     let labels: Option<Vec<u32>> = strata.map(|s| s.iter().map(|&b| u32::from(b)).collect());
-    let options = FoldOptions {
-        strata: labels.as_deref(),
-        clusters: cluster,
-        ..FoldOptions::default()
-    };
+    let mut folds = epistat_rng::Folds::new(count, seed);
+    if let Some(labels) = labels.as_deref() {
+        folds = folds.strata(labels);
+    }
+    if let Some(cluster) = cluster {
+        folds = folds.clusters(cluster);
+    }
     if count < 2 {
         return Err(Error::invalid("folds", "needs at least two folds"));
     }
     // The lengths are checked, so the count of units is the one refusal left.
-    assign_folds(n, count, seed, &options)
-        .map(|folds| folds.fold)
-        .map_err(|_| {
-            Error::invalid(
-                "folds",
-                "outnumber the rows, or the clusters, to divide among them",
-            )
-        })
+    folds.assign(n).map(|folds| folds.fold).map_err(|_| {
+        Error::invalid(
+            "folds",
+            "outnumber the rows, or the clusters, to divide among them",
+        )
+    })
 }
 
 #[cfg(test)]

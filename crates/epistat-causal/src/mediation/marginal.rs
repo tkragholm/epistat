@@ -79,6 +79,8 @@ pub struct MarginalMediation {
     values: Vec<f64>,
     covariance: Covariance,
     n: (usize, usize),
+    /// The level of the intervals.
+    level: Level,
 }
 
 /// The table of the nested means `y11`, `y10`, `y01` and `y00` (`yem` with
@@ -87,8 +89,6 @@ pub struct MarginalMediation {
 /// `tnde`, `pnie` and `te`, with the covariance of their influence
 /// functions, reported as [`VarianceKind::Robust`].
 impl Tidy for MarginalMediation {
-    type Error = Error;
-
     fn coefficients(&self, level: Level, variance: VarianceKind) -> Result<Coefficients> {
         if variance != VarianceKind::Robust {
             return Err(Error::invalid(
@@ -111,10 +111,12 @@ impl Tidy for MarginalMediation {
         VarianceKind::Robust
     }
 
-    fn glance(&self) -> Glance {
-        Glance::new(self.n.0, self.n.1, true)
+    fn level(&self) -> Level {
+        self.level
     }
 }
+
+crate::fitted::fitted!(MarginalMediation, "Natural effects by weighting", |s| diagnostics &crate::fitted::CLEAN, glance Glance::new(s.n.0, s.n.1));
 
 /// The estimates of an estimator of the nested means and their influence
 /// functions on the dfbeta scale, `theta_hat - theta ~ sum_i D_i`.
@@ -200,6 +202,7 @@ pub(crate) fn finish(
         None
     };
     Ok(MarginalMediation {
+        level: level,
         nested,
         controlled_direct,
         pure_direct,

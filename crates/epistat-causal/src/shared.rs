@@ -21,10 +21,11 @@
 //! leave the standard errors `None`.
 
 use epistat_core::{
-    CaseWeights, Coefficients, Contrast, Covariance, EffectScale, Estimand, Estimate, Interval,
-    Level, Scale, VarianceKind,
+    CaseWeights, Coefficients, Contrast, Covariance, EffectScale, Estimand, Estimate, FitPolicy,
+    Interval, Level, VarianceKind,
 };
-use epistat_glm::{Fit, Glm, GlmData};
+use epistat_glm::engine::GlmData;
+use epistat_glm::{Glm, GlmFit};
 use epistat_inference::{ClusterRule, Clusters, Influence, InfluenceScale, Keys};
 
 use epistat_core::check;
@@ -220,12 +221,30 @@ pub(crate) fn finite_design(name: &'static str, m: epistat_linalg::MatRef<'_, f6
     Ok(())
 }
 
-/// A fit of a nuisance model that converged and has no aliased column, with
-/// its coefficients.
-pub(crate) fn fit_glm(glm: &Glm, data: &GlmData<'_>, model: Model) -> Result<(Fit, Vec<f64>)> {
-    let fit = glm.fit(data).map_err(|e| Error::fit(model, e))?;
-    let coefficients = fit.full_rank().map_err(|e| Error::fit(model, e))?;
+/// A fit of a nuisance model under the policy of `glm`, with no aliased
+/// column, and its coefficients. A fit the policy refuses is an error that
+/// names `model`.
+pub(crate) fn fit_glm(glm: &Glm, data: &GlmData<'_>, model: Model) -> Result<(GlmFit, Vec<f64>)> {
+    let fit = glm
+        .fit_data(data)
+        .map_err(|e| Error::fit(model, e.into_error()))?;
+    let coefficients = fit
+        .estimates()
+        .iter()
+        .enumerate()
+        .map(|(column, c)| c.ok_or(Error::Aliased { model, column }))
+        .collect::<Result<Vec<f64>>>()?;
     Ok((fit, coefficients))
+}
+
+/// The policy of a fit inside a step that checks the fit's convergence
+/// itself, such as the fluctuation of a targeted estimator or a learner of
+/// a super learner: the fit is returned whatever it flags, and the step
+/// decides.
+pub(crate) const fn step_policy() -> FitPolicy {
+    FitPolicy::strict()
+        .accept_non_convergence()
+        .accept_separation()
 }
 
 /// The data of a fit, as `GlmData` checks them.
@@ -339,7 +358,7 @@ pub(crate) fn se(variance: Option<f64>) -> Option<f64> {
 
 /// The Wald estimate of `value` against 0 at `level`.
 pub(crate) fn wald(value: f64, variance: Option<f64>, level: Level) -> Estimate {
-    epistat_stats::wald(value, se(variance), level, Scale::Identity)
+    epistat_stats::wald(value, se(variance), level)
 }
 
 /// The estimate of a ratio with the delta-method standard error, its interval

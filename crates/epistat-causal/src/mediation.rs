@@ -146,7 +146,8 @@ use epistat_core::{
     Bootstrap, CaseWeights, Coefficients, Covariance, EffectScale, Estimate, Glance, Level, Scale,
     Tidy, VarianceKind,
 };
-use epistat_glm::{Family, Fit, Glm, GlmData, Link};
+use epistat_glm::engine::GlmData;
+use epistat_glm::{Family, Glm, GlmFit, Link};
 use epistat_inference::bootstrap::unit_counts_of;
 use epistat_inference::interval::{Percentile, percentile};
 use epistat_inference::{Clusters, Influence, InfluenceScale, Keys};
@@ -228,14 +229,11 @@ pub struct MediationOptions {
     pub variance: MediationVariance,
     /// The level of the confidence limits, by default 95%.
     pub level: Level,
-    #[doc(hidden)]
-    pub _extensible: epistat_core::Extensible,
 }
 
 impl Default for MediationOptions {
     fn default() -> Self {
         Self {
-            _extensible: epistat_core::Extensible::NEW,
             mediator_model: Regression::Linear,
             outcome_model: Regression::Linear,
             interaction: true,
@@ -288,6 +286,8 @@ pub struct Mediation {
     effects: [f64; 6],
     covariance: Covariance,
     n: (usize, usize),
+    /// The level of the intervals.
+    level: Level,
 }
 
 const NAMES: [&str; 6] = ["cde", "pnde", "tnie", "tnde", "pnie", "te"];
@@ -298,8 +298,6 @@ const NAMES: [&str; 6] = ["cde", "pnde", "tnie", "tnde", "pnie", "te"];
 /// [`VarianceKind::Robust`] or [`VarianceKind::Replicate`] for the bootstrap.
 /// `exp` of the table gives odds ratios for a logistic outcome.
 impl Tidy for Mediation {
-    type Error = Error;
-
     fn coefficients(&self, level: Level, variance: VarianceKind) -> Result<Coefficients> {
         if variance != self.default_variance() {
             return Err(Error::invalid(
@@ -326,10 +324,12 @@ impl Tidy for Mediation {
         }
     }
 
-    fn glance(&self) -> Glance {
-        Glance::new(self.n.0, self.n.1, true)
+    fn level(&self) -> Level {
+        self.level
     }
 }
+
+crate::fitted::fitted!(Mediation, "Natural and controlled effects by the regression formulas", |s| diagnostics &crate::fitted::CLEAN, glance Glance::new(s.n.0, s.n.1));
 
 /// The fitted models: the parameters `phi = (b, t, s^2)` and what the
 /// variances need.
@@ -337,8 +337,8 @@ struct Fitted {
     beta: Vec<f64>,
     theta: Vec<f64>,
     sigma2: f64,
-    mediator: Fit,
-    outcome: Fit,
+    mediator: GlmFit,
+    outcome: GlmFit,
 }
 
 /// The parameters as a vector, `s^2` last (0 for a logistic mediator).
@@ -440,7 +440,7 @@ fn fit_models(
                 ));
             }
             let rss = compensated((0..n).map(|i| {
-                let r = y[i] - mediator.fitted[i];
+                let r = y[i] - mediator.fitted()[i];
                 omega[i] * r * r
             }));
             rss / df
@@ -577,7 +577,7 @@ fn parameter_covariance(
             for a in 0..p {
                 for b in 0..p {
                     sigma[(offset + a, offset + b)] =
-                        fit.covariance.get(a, b).ok_or(Error::Singular {
+                        fit.covariance().get(a, b).ok_or(Error::Singular {
                             model: if offset == 0 {
                                 Model::Mediator
                             } else {
@@ -588,7 +588,7 @@ fn parameter_covariance(
             }
         }
         if opts.mediator_model == Regression::Linear {
-            let df = f.mediator.residual_df as f64;
+            let df = f.mediator.residual_df() as f64;
             sigma[(k - 1, k - 1)] = 2.0 * f.sigma2 * f.sigma2 / df;
         }
         return Ok(sigma);
@@ -613,7 +613,7 @@ fn parameter_covariance(
         MatMut::from_column_major_slice_mut(second, n, pt),
     )?;
     if opts.mediator_model == Regression::Linear {
-        residual_variance_influence(input.mediator, &f.mediator.fitted, omega, last);
+        residual_variance_influence(input.mediator, &f.mediator.fitted(), omega, last);
     }
     let influence = Influence::from_values(
         values,
@@ -661,8 +661,8 @@ pub(crate) fn residual_variance_influence(
 fn delta_estimate(value: f64, variance: f64, level: Level, scale: EffectScale) -> Estimate {
     let se = se(Some(variance));
     match scale {
-        EffectScale::LogOddsRatio => epistat_stats::wald(value.exp(), se, level, Scale::Log),
-        _ => epistat_stats::wald(value, se, level, Scale::Identity),
+        EffectScale::LogOddsRatio => epistat_stats::wald_from_log(value, se, level),
+        _ => epistat_stats::wald(value, se, level),
     }
 }
 
@@ -841,6 +841,7 @@ pub fn mediate_regression(
             (estimates, proportion, covariance, 0)
         };
     Ok(Mediation {
+        level: opts.level,
         controlled_direct: estimates[0],
         pure_direct: estimates[1],
         total_indirect: estimates[2],

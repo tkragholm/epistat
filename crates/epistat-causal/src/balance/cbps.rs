@@ -189,7 +189,7 @@ use epistat_optim::bfgs::Bfgs;
 use epistat_simd::math;
 
 use super::{BalanceWeights, Nuisance, compensated, resolve_weights, summarise};
-use epistat_core::{CaseWeights, Estimand};
+use epistat_core::{CaseWeights, Estimand, FitPolicy};
 
 use epistat_core::check;
 
@@ -266,14 +266,11 @@ pub struct CbpsOptions {
     pub tolerance: f64,
     /// The most iterations of each solver. The default is 200.
     pub max_iterations: usize,
-    #[doc(hidden)]
-    pub _extensible: epistat_core::Extensible,
 }
 
 impl Default for CbpsOptions {
     fn default() -> Self {
         Self {
-            _extensible: epistat_core::Extensible::NEW,
             estimand: Estimand::Ate,
             identification: Identification::Over,
             two_step: true,
@@ -932,34 +929,33 @@ impl Problem {
     /// returned, since the start would rest on a search that met it.
     fn package_scale(&self, beta: &[f64]) -> Result<f64> {
         let mut failure = None;
-        let options = epistat_optim::brent::Brent {
-            tolerance: f64::EPSILON.powf(0.25),
-            ..epistat_optim::brent::Brent::default()
-        };
+        // The scale is the point the search reached, as the package takes it.
+        let options =
+            epistat_optim::brent::Brent::new().policy(FitPolicy::strict().accept_non_convergence());
         let objective = |a: f64| -> Result<f64> {
             let scaled: Vec<f64> = beta.iter().map(|b| b * a).collect();
             let e = self.probs(&scaled);
             let w = self.v_inverse(&e)?;
             Ok(quad(&w, &self.moments(&e)).0)
         };
-        let scale = epistat_optim::brent::minimize::<epistat_optim::Error>(
-            |a| match objective(a) {
-                Ok(value) => Ok(value),
-                Err(error) => {
-                    failure.get_or_insert(error);
-                    Ok(f64::INFINITY)
-                }
-            },
-            PACKAGE_SCALE.0,
-            PACKAGE_SCALE.1,
-            &options,
-        )
-        // The bracket is finite and ordered, so the search itself cannot fail.
-        .map_err(|_| Error::NotConverged {
-            model: Model::Balance,
-            iterations: None,
-        })?
-        .x;
+        let scale = options
+            .minimize::<epistat_optim::Error>(
+                |a| match objective(a) {
+                    Ok(value) => Ok(value),
+                    Err(error) => {
+                        failure.get_or_insert(error);
+                        Ok(f64::INFINITY)
+                    }
+                },
+                PACKAGE_SCALE.0,
+                PACKAGE_SCALE.1,
+            )
+            // The bracket is finite and ordered, so the search itself cannot fail.
+            .map_err(|_| Error::NotConverged {
+                model: Model::Balance,
+                iterations: None,
+            })?
+            .x;
         match failure {
             Some(error) => Err(error),
             None => Ok(scale),
@@ -1267,22 +1263,24 @@ pub fn cbps(input: &CbpsInput<'_>, opts: &CbpsOptions) -> Result<Cbps> {
                 let run = if let Some(w0) = &w_fixed {
                     prob.newton_fixed(w0, &s0, opts)
                 } else {
-                    let bfgs = Bfgs {
-                        max_iterations: opts.max_iterations,
-                        gradient_tolerance: opts.tolerance,
-                        cost_tolerance: 1e-300,
-                        ..Bfgs::default()
-                    };
+                    // The search is judged below by its gradient, so a search
+                    // that stopped at its limit is returned.
+                    let bfgs = Bfgs::new()
+                        .max_iterations(opts.max_iterations)
+                        .gradient_tolerance(opts.tolerance)
+                        .cost_tolerance(1e-300)
+                        .policy(FitPolicy::strict().accept_non_convergence());
                     bfgs.minimize(&s0, |b| prob.cu(b), None)
                         .map_err(|_| Error::NotConverged {
                             model: Model::Balance,
                             iterations: None,
                         })
                         .and_then(|m| {
+                            let converged = m.converged();
                             let (x, value, gradient, steps) =
                                 prob.polish_cu(m.x, m.value, m.gradient, opts.tolerance);
                             let iterations = m.iterations + steps;
-                            if m.converged
+                            if converged
                                 || max_abs(&gradient) <= opts.tolerance
                                 || gradient.iter().all(|g| g.abs() <= 1e-7)
                             {

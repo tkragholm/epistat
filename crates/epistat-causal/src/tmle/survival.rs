@@ -131,7 +131,7 @@ use epistat_core::{InputError, check};
 use crate::error::{Error, Model, Result, domain, domain_at, empty};
 use crate::shared::{
     case_weights, check_arms, check_design, check_finite, check_len, clusters, compensated,
-    contrast, fit_glm, glm_data, influence, row_keys, rule,
+    contrast, fit_glm, glm_data, influence, row_keys, rule, step_policy,
 };
 
 /// The data and the predictions of [`tmle_survival`]. Column `k - 1` of a
@@ -175,8 +175,6 @@ pub struct SurvivalOptions {
     pub propensity_bound: PropensityBound,
     /// The largest number of targeting rounds of each arm. The default is 50.
     pub max_iterations: usize,
-    #[doc(hidden)]
-    pub _extensible: epistat_core::Extensible,
 }
 
 impl SurvivalOptions {
@@ -185,7 +183,6 @@ impl SurvivalOptions {
     #[must_use]
     pub fn new(horizon: usize) -> Self {
         Self {
-            _extensible: epistat_core::Extensible::NEW,
             horizon,
             level: Level::default(),
             propensity_bound: PropensityBound::None,
@@ -357,7 +354,8 @@ fn target_arm(c: &Common<'_>, treated: bool) -> Result<Arm> {
         let weights: Vec<f64> = rows.iter().map(|&ik| c.w[ik / t]).collect();
         let what = Model::Fluctuation;
         let fit = Glm::new(Family::Binomial, Link::Logit)
-            .fit(&glm_data(
+            .policy(step_policy())
+            .fit_data(&glm_data(
                 design.as_ref(),
                 &dn,
                 Some(&weights),
@@ -365,7 +363,7 @@ fn target_arm(c: &Common<'_>, treated: bool) -> Result<Arm> {
                 what,
             )?)
             .ok()
-            .filter(|fit| fit.converged);
+            .filter(|fit| fit.converged());
         let fitted = fit.as_ref().and_then(|fit| {
             fluctuation_coefficient(
                 fit,

@@ -122,7 +122,7 @@ pub use learners::{ElasticNetLearner, GlmLearner, MeanLearner, SplineLearner};
 
 use std::fmt;
 
-use epistat_core::{CaseWeights, Extensible, Matrix};
+use epistat_core::{CaseWeights, Matrix};
 use epistat_glm::Family;
 use epistat_linalg::{Mat, MatRef};
 use epistat_simd::math;
@@ -255,8 +255,6 @@ pub struct SuperLearner {
     /// The bound `t` of the predictions before their logits are taken, in
     /// `(0, 0.5)`, `SuperLearner`'s `trimLogit`. The default is 0.001.
     pub trim: f64,
-    #[doc(hidden)]
-    pub _extensible: Extensible,
 }
 
 impl SuperLearner {
@@ -269,7 +267,6 @@ impl SuperLearner {
             folds: Folds::drawn(10, seed),
             combination: None,
             trim: 0.001,
-            _extensible: Extensible::NEW,
         }
     }
 

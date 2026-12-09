@@ -113,7 +113,8 @@
 use epistat_core::{
     CaseWeights, Coefficients, Contrast, Covariance, Estimand, Glance, Level, Tidy, VarianceKind,
 };
-use epistat_glm::{Family, Fit, Glm, GlmData, Link};
+use epistat_glm::engine::GlmData;
+use epistat_glm::{Family, Glm, GlmFit, Link};
 use epistat_inference::{Clusters, Influence};
 use epistat_linalg::{Mat, MatRef};
 use epistat_stats::weighted::ProbabilityBounds;
@@ -159,14 +160,11 @@ pub struct AipwOptions {
     /// instead of refusing it. The default refuses: such a prediction is
     /// usually a log odds or a percent, not a probability.
     pub clamp_predictions: bool,
-    #[doc(hidden)]
-    pub _extensible: epistat_core::Extensible,
 }
 
 impl Default for AipwOptions {
     fn default() -> Self {
         Self {
-            _extensible: epistat_core::Extensible::NEW,
             estimand: Estimand::Ate,
             level: Level::default(),
             truncation: None,
@@ -231,6 +229,8 @@ pub struct Aipw {
     /// The persons, and those of them with a positive weight.
     n: (usize, usize),
     covariance: Covariance,
+    /// The level of the intervals.
+    level: Level,
 }
 
 /// The cohort after trimming by the propensity.
@@ -265,8 +265,6 @@ impl Trimmed {
 /// with the influence-function covariance of [`Aipw::influence`], the only
 /// one the estimator has ([`VarianceKind::Robust`]).
 impl Tidy for Aipw {
-    type Error = Error;
-
     fn coefficients(&self, level: Level, variance: VarianceKind) -> Result<Coefficients> {
         let theta = [self.contrast.mean1.estimate, self.contrast.mean0.estimate];
         means_table(theta, &self.covariance, level, variance)
@@ -276,10 +274,12 @@ impl Tidy for Aipw {
         VarianceKind::Robust
     }
 
-    fn glance(&self) -> Glance {
-        Glance::new(self.n.0, self.n.1, true)
+    fn level(&self) -> Level {
+        self.level
     }
 }
+
+crate::fitted::fitted!(Aipw, "Augmented inverse probability weighting", |s| diagnostics &crate::fitted::CLEAN, glance Glance::new(s.n.0, s.n.1));
 
 /// What the estimators share: the terms of the ratios, and the influences of the
 /// means with the models taken as fixed.
@@ -475,6 +475,7 @@ fn finish(
     let (contrast, covariance) =
         contrast_and_covariance(c.theta, &influence, clusters.as_ref(), opts.level)?;
     Ok(Aipw {
+        level: opts.level,
         estimand: opts.estimand,
         contrast,
         influence,
@@ -647,7 +648,7 @@ fn fit_and_predict(
     y: &[f64],
     weights: &[f64],
     model: Model,
-) -> Result<(Fit, Vec<f64>)> {
+) -> Result<(GlmFit, Vec<f64>)> {
     fit_and_predict_data(glm, &glm_data(x, y, Some(weights), None, model)?, model)
 }
 
@@ -656,7 +657,7 @@ pub(crate) fn fit_and_predict_data(
     glm: &Glm,
     data: &GlmData<'_>,
     model: Model,
-) -> Result<(Fit, Vec<f64>)> {
+) -> Result<(GlmFit, Vec<f64>)> {
     fit_and_predict_rows(glm, data, data.x(), model)
 }
 
@@ -667,12 +668,12 @@ fn fit_and_predict_rows(
     data: &GlmData<'_>,
     x: MatRef<'_, f64>,
     model: Model,
-) -> Result<(Fit, Vec<f64>)> {
+) -> Result<(GlmFit, Vec<f64>)> {
     let (fit, coefficients) = fit_glm(glm, data, model)?;
     let mean = (0..x.nrows())
         .map(|i| {
             let eta: f64 = (0..x.ncols()).map(|j| x[(i, j)] * coefficients[j]).sum();
-            glm.link.inverse(eta)
+            glm.get_link().inverse(eta)
         })
         .collect();
     Ok((fit, mean))
@@ -684,7 +685,7 @@ fn fit_and_predict_rows(
 /// row of `x`, and the influence functions of the coefficients, one row per
 /// row of the data.
 fn correction(
-    fit: &Fit,
+    fit: &GlmFit,
     x: MatRef<'_, f64>,
     data: &GlmData<'_>,
     rhs: [&[f64]; 2],
@@ -821,7 +822,7 @@ fn check_glm(input: &GlmInput<'_>, family: Family, opts: &AipwOptions) -> Result
 fn fit_propensity<'a>(
     z: MatRef<'a, f64>,
     checked: &'a CheckedGlm,
-) -> Result<(Fit, GlmData<'a>, Vec<f64>)> {
+) -> Result<(GlmFit, GlmData<'a>, Vec<f64>)> {
     let propensity_data = glm_data(z, &checked.a, Some(&checked.omega), None, Model::Propensity)?;
     let (fit, propensity) = fit_and_predict_data(
         &Glm::new(Family::Binomial, Link::Logit),

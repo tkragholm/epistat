@@ -173,7 +173,7 @@
 //!    Robins J. Double/debiased machine learning for treatment and structural
 //!    parameters. Econom J. 2018;21(1):C1-68.
 
-use epistat_core::{CaseWeights, Extensible, Level};
+use epistat_core::{CaseWeights, Level};
 use epistat_glm::Family;
 use epistat_linalg::{Mat, MatRef};
 use epistat_simd::math;
@@ -284,8 +284,6 @@ pub struct EfficientOptions {
     pub max_iterations: usize,
     /// The level of the confidence limits, by default 95%.
     pub level: Level,
-    #[doc(hidden)]
-    pub _extensible: Extensible,
 }
 
 impl EfficientOptions {
@@ -300,7 +298,6 @@ impl EfficientOptions {
             outcome_bound: 1e-5,
             max_iterations: 10,
             level: Level::default(),
-            _extensible: Extensible::NEW,
         }
     }
 }

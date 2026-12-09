@@ -19,13 +19,13 @@
 //! [`root`] starts at `e = 0`, the predictions as given, and steps away from
 //! it in the direction of the root by `1 / max |x|`, doubling the step until
 //! the score changes sign. That brackets the root, and the ITP method of
-//! [`epistat_optim::root::itp`] then narrows the bracket to a width of
+//! [`Itp`] then narrows the bracket to a width of
 //! `2 eps / max |x|`, `eps` the machine epsilon: a change of the coefficient
 //! that moves no linear predictor by more than `2 eps`. ITP never takes more
 //! than one step beyond the count of bisection, and on a smooth score with a
 //! simple root it converges superlinearly.
 
-use epistat_optim::root::{Itp, itp};
+use epistat_optim::root::Itp;
 use epistat_simd::math;
 
 use crate::error::{Error, Model, Result};
@@ -132,21 +132,15 @@ pub(crate) fn root(data: &Logistic<'_>, model: Model) -> Result<(f64, usize)> {
         step *= 2.0;
     };
     let (lower, upper) = if up { (inner, outer) } else { (outer, inner) };
-    let found = itp(
-        |e| data.score(e, &mut buffer).0,
-        lower,
-        upper,
-        &Itp {
-            tolerance: f64::EPSILON / scale,
-            ..Itp::default()
-        },
-    )
-    // The bracket is finite and ordered and its ends differ in sign, and the
-    // score is finite, so the search cannot fail.
-    .map_err(|_| Error::NotConverged {
-        model,
-        iterations: None,
-    })?;
+    let found = Itp::new()
+        .tolerance(f64::EPSILON / scale)
+        .solve(|e| data.score(e, &mut buffer).0, lower, upper)
+        // The bracket is finite and ordered and its ends differ in sign, and the
+        // score is finite, so the search cannot fail.
+        .map_err(|_| Error::NotConverged {
+            model,
+            iterations: None,
+        })?;
     Ok((found.x, evaluations + found.evaluations))
 }
 

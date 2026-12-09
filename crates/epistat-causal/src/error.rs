@@ -6,12 +6,12 @@
 //! a rule that involves several arguments, or no single value, is
 //! [`Error::Invalid`]. The other variants are failures of the computation on
 //! input that was accepted, named by the [`Model`] or step that failed. An
-//! error of a crate below keeps its type and code. [`Classify`] gives a binding
-//! the kind and a stable code.
+//! error of a crate below keeps its type, concept and origin. [`Classify`]
+//! gives a binding the concept and the crate that raised the error.
 
 use core::fmt;
 
-use epistat_core::{Classify, ErrorKind, InputError};
+use epistat_core::{Classify, CoefficientError, Concept, FitError, InputError, Refusal};
 
 /// The model or step of an estimator that an error names.
 #[non_exhaustive]
@@ -96,7 +96,7 @@ pub enum Error {
     /// that is not finite or outside its domain. Nothing was estimated.
     #[error(transparent)]
     Input(#[from] InputError),
-    /// `causal.invalid`: the input breaks a rule of the method that involves
+    /// `input.domain`: the input breaks a rule of the method that involves
     /// several arguments or no single value, such as a treatment arm without
     /// persons or two rules for one variable. `index` is the row, variable or
     /// intervention the rule concerns, where there is one. Nothing was
@@ -110,7 +110,7 @@ pub enum Error {
         /// The rule it breaks.
         rule: &'static str,
     },
-    /// `causal.term`: a term of a model's formula names a variable that does
+    /// `input.domain`: a term of a model's formula names a variable that does
     /// not exist, a lag of 0, a current value simulated after the modelled
     /// variable, or an indicator of a value that is not finite; or the formula
     /// has no terms.
@@ -123,14 +123,14 @@ pub enum Error {
         /// What is wrong with the term.
         rule: &'static str,
     },
-    /// `causal.no_rows`: the data leave a model no rows to fit, as when every
+    /// `input.empty`: the data leave a model no rows to fit, as when every
     /// person has an event before the periods it models.
     #[error("{model}: no rows to fit")]
     NoRows {
         /// The model.
         model: Model,
     },
-    /// `causal.separation`: a fitted probability of person `row` is numerically
+    /// `fit.separation`: a fitted probability of person `row` is numerically
     /// 0 or 1, as under separation, or in a finite fit with an extreme linear
     /// predictor.
     #[error("{model}: person {row} has a fitted probability numerically 0 or 1")]
@@ -140,7 +140,7 @@ pub enum Error {
         /// The person, as its row.
         row: usize,
     },
-    /// `causal.aliased`: a column of a model's design is a linear combination
+    /// `fit.singular`: a column of a model's design is a linear combination
     /// of the others.
     #[error("{model}: design column {column} is aliased")]
     Aliased {
@@ -149,13 +149,13 @@ pub enum Error {
         /// The column.
         column: usize,
     },
-    /// `causal.singular`: a linear system of a model or step is singular.
+    /// `fit.singular`: a linear system of a model or step is singular.
     #[error("{model}: a linear system is singular")]
     Singular {
         /// The model or step.
         model: Model,
     },
-    /// `causal.infeasible`: no weights meet the conditions the method asks of
+    /// `fit.infeasible`: no weights meet the conditions the method asks of
     /// them, for example target moments outside the range of the group.
     #[error("{model}: {why}")]
     Infeasible {
@@ -164,7 +164,7 @@ pub enum Error {
         /// Why the conditions cannot be met.
         why: &'static str,
     },
-    /// `causal.not_converged`: an iteration did not reach its tolerance.
+    /// `fit.not_converged`: an iteration did not reach its tolerance.
     #[error("{model}: no convergence{}", iterations.map_or_default(|n| format!(" in {n} iterations")))]
     NotConverged {
         /// The model or step.
@@ -204,43 +204,56 @@ pub enum Error {
         /// Why it failed.
         source: Box<Error>,
     },
+    /// A result the estimator flagged and its specification did not
+    /// accept, such as a nuisance model that did not converge. The
+    /// concept is that of the concern.
+    #[error(transparent)]
+    Refused(#[from] Refusal),
+    /// A coefficient asked for by name that the result does not have.
+    #[error(transparent)]
+    Coefficient(#[from] CoefficientError),
 }
 
 impl Classify for Error {
-    fn kind(&self) -> ErrorKind {
-        match self {
-            Self::Input(e) => e.kind(),
-            Self::Fit { source, .. } => source.kind(),
-            Self::Linalg { source, .. } => source.kind(),
-            Self::Inference(e) => e.kind(),
-            Self::Learner { source, .. } => source.kind(),
-            Self::Invalid { .. } | Self::Term { .. } | Self::NoRows { .. } => ErrorKind::Input,
-            Self::Separation { .. }
-            | Self::Aliased { .. }
-            | Self::Singular { .. }
-            | Self::Infeasible { .. }
-            | Self::NotConverged { .. } => ErrorKind::Numerical,
-        }
-    }
-
-    fn code(&self) -> &'static str {
+    fn code(&self) -> Concept {
         match self {
             Self::Input(e) => e.code(),
             Self::Fit { source, .. } => source.code(),
             Self::Linalg { source, .. } => source.code(),
             Self::Inference(e) => e.code(),
             Self::Learner { source, .. } => source.code(),
-            Self::Invalid { .. } => "causal.invalid",
-            Self::NoRows { .. } => "causal.no_rows",
-            Self::Term { .. } => "causal.term",
-            Self::Separation { .. } => "causal.separation",
-            Self::Aliased { .. } => "causal.aliased",
-            Self::Singular { .. } => "causal.singular",
-            Self::Infeasible { .. } => "causal.infeasible",
-            Self::NotConverged { .. } => "causal.not_converged",
+            Self::Refused(refusal) => refusal.code(),
+            Self::Coefficient(e) => e.code(),
+            Self::Invalid { .. } | Self::Term { .. } => Concept::Domain,
+            Self::NoRows { .. } => Concept::Empty,
+            Self::Separation { .. } => Concept::Separation,
+            Self::Aliased { .. } | Self::Singular { .. } => Concept::Singular,
+            Self::Infeasible { .. } => Concept::Infeasible,
+            Self::NotConverged { .. } => Concept::NotConverged,
+        }
+    }
+
+    fn origin(&self) -> &'static str {
+        match self {
+            Self::Fit { source, .. } => source.origin(),
+            Self::Linalg { source, .. } => source.origin(),
+            Self::Inference(e) => e.origin(),
+            Self::Learner { source, .. } => source.origin(),
+            Self::Refused(refusal) => refusal.origin(),
+            Self::Coefficient(e) => e.origin(),
+            _ => ORIGIN,
         }
     }
 }
+
+impl<F> From<FitError<F, Self>> for Error {
+    fn from(error: FitError<F, Self>) -> Self {
+        error.into_error()
+    }
+}
+
+/// The crate named as the origin of its own errors.
+pub(crate) const ORIGIN: &str = "epistat-causal";
 
 impl Error {
     /// The error of a rule `rule` broken by `what`.

@@ -128,14 +128,11 @@ pub struct WeightingOptions {
     pub mediator_level: f64,
     /// The level of the confidence limits, by default 95%.
     pub level: Level,
-    #[doc(hidden)]
-    pub _extensible: epistat_core::Extensible,
 }
 
 impl Default for WeightingOptions {
     fn default() -> Self {
         Self {
-            _extensible: epistat_core::Extensible::NEW,
             form: WeightingForm::MediatorRatio,
             mediator_model: Regression::Linear,
             exposed: 1.0,
@@ -310,7 +307,7 @@ pub fn mediate_weighting(
     let model = Model::Propensity;
     let data = glm_data(z.as_ref(), &t, Some(&omega), None, model)?;
     let (fit, gamma) = fit_glm(&logistic, &data, model)?;
-    let e = fit.fitted.clone();
+    let e = fit.fitted().to_vec();
     check_extreme(&e, &omega, model)?;
     let phi_e = fit_influence(&fit, &data, model)?;
     let pe = gamma.len();
@@ -346,7 +343,7 @@ pub fn mediate_weighting(
         let linear = opts.mediator_model == Regression::Linear;
         let mut s2_column = vec![0.0; n];
         let s2 = linear.then(|| {
-            residual_variance_influence(input.mediator, &fit.fitted, &omega, &mut s2_column)
+            residual_variance_influence(input.mediator, &fit.fitted(), &omega, &mut s2_column)
         });
         let designs = [x(level(false)), x(level(true))];
         let eta: [Vec<f64>; 2] = core::array::from_fn(|l| {
@@ -374,9 +371,9 @@ pub fn mediate_weighting(
         let model = Model::MediatorPropensity;
         let data = glm_data(x.as_ref(), &t, Some(&omega), None, model)?;
         let (fit, delta) = fit_glm(&logistic, &data, model)?;
-        check_extreme(&fit.fitted, &omega, model)?;
+        check_extreme(fit.fitted(), &omega, model)?;
         let phi = fit_influence(&fit, &data, model)?;
-        let p = fit.fitted.clone();
+        let p = fit.fitted().to_vec();
         models.push(FittedModel {
             model,
             coefficients: delta,

@@ -140,7 +140,7 @@ use epistat_core::{Level, Reference, Test, VarianceKind};
 use epistat_inference::Clusters;
 use epistat_inference::sandwich::{SandwichAdjustment, meat_from};
 use epistat_linalg::{Mat, MatRef};
-use epistat_optim::root::{Itp, itp};
+use epistat_optim::root::Itp;
 use epistat_stats::dist::{chi_square, f};
 
 use crate::error::{Error, Model, Result};
@@ -244,14 +244,11 @@ pub struct AndersonRubinOptions {
     pub variance: VarianceKind,
     /// The small-sample factor of the sandwich, by default none (`HC0`).
     pub adjustment: SandwichAdjustment,
-    #[doc(hidden)]
-    pub _extensible: epistat_core::Extensible,
 }
 
 impl Default for AndersonRubinOptions {
     fn default() -> Self {
         Self {
-            _extensible: epistat_core::Extensible::NEW,
             null: 0.0,
             level: Level::default(),
             variance: VarianceKind::ModelBased,
@@ -284,14 +281,11 @@ pub struct ClrOptions {
     pub null: f64,
     /// The level of the set, by default 95%.
     pub level: Level,
-    #[doc(hidden)]
-    pub _extensible: epistat_core::Extensible,
 }
 
 impl Default for ClrOptions {
     fn default() -> Self {
         Self {
-            _extensible: epistat_core::Extensible::NEW,
             null: 0.0,
             level: Level::default(),
         }
@@ -495,7 +489,7 @@ fn robust(
                 let ya = vya[(a, b)].midpoint(vya[(b, a)]);
                 f * (vyy[(a, b)] - 2.0 * b0 * ya + b0 * b0 * vaa[(a, b)])
             });
-            epistat_inference::wald::wald(&g, v.as_ref())
+            epistat_inference::wald::test(&g, v.as_ref())
                 .unwrap_or_else(|_| Test::chi_square(None, lf, None))
         },
     );
@@ -587,21 +581,15 @@ pub fn conditional_lr(input: &IvInput<'_>, opts: &ClrOptions) -> Result<Clr> {
     let cut = if at(0.0) >= 0.0 {
         0.0
     } else {
-        itp(
-            at,
-            0.0,
-            lambda,
-            &Itp {
-                tolerance: f64::EPSILON * lambda,
-                ..Itp::default()
-            },
-        )
-        // The ends differ in sign: at lambda the p-value is 1 and alpha < 1.
-        .map_err(|_| Error::NotConverged {
-            model: Model::FirstStage,
-            iterations: None,
-        })?
-        .x
+        Itp::new()
+            .tolerance(f64::EPSILON * lambda)
+            .solve(at, 0.0, lambda)
+            // The ends differ in sign: at lambda the p-value is 1 and alpha < 1.
+            .map_err(|_| Error::NotConverged {
+                model: Model::FirstStage,
+                iterations: None,
+            })?
+            .x
     };
     // QT(beta) >= C: -(a' (Omega^-1 Psi Omega^-1 - C Omega^-1) a) <= 0 for a
     // = (beta, 1).

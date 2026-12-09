@@ -59,7 +59,7 @@
 //! ```
 //!
 //! with `IF_beta,i` the influence of the outcome model's coefficients, from
-//! `epistat_glm::Fit::influence_functions` (`sandwich::estfun` times `bread`,
+//! `epistat_glm::GlmFit::influence_functions` (`sandwich::estfun` times `bread`,
 //! with the working weights of the last iteration). The model is fitted by
 //! R's rule and on until its coefficients stop moving, so that the variance is
 //! evaluated at the root of the score equations: at R's rule alone a
@@ -111,7 +111,7 @@
 use epistat_core::{
     CaseWeights, Coefficients, Contrast, Covariance, Estimand, Glance, Level, Tidy, VarianceKind,
 };
-use epistat_glm::{Family, Fit, Glm, Link};
+use epistat_glm::{Family, Glm, GlmFit, Link};
 use epistat_inference::Influence;
 use epistat_linalg::{Attempt, Mat, MatRef, inverse, weighted_gram};
 
@@ -154,8 +154,6 @@ pub struct GcomputationOptions {
     pub estimand: Estimand,
     /// The level of the confidence limits, by default 95%.
     pub level: Level,
-    #[doc(hidden)]
-    pub _extensible: epistat_core::Extensible,
 }
 
 impl Default for GcomputationOptions {
@@ -163,7 +161,6 @@ impl Default for GcomputationOptions {
         Self {
             estimand: Estimand::Ate,
             level: Level::default(),
-            _extensible: epistat_core::Extensible::NEW,
         }
     }
 }
@@ -206,14 +203,14 @@ pub struct Gcomputation {
     /// The persons, and those of them with a positive weight.
     n: (usize, usize),
     covariance: Covariance,
+    /// The level of the intervals.
+    level: Level,
 }
 
 /// The table of the two means `mean1` and `mean0` on the outcome's scale,
 /// with the influence-function covariance of [`Gcomputation::influence`],
 /// the only one the estimator has ([`VarianceKind::Robust`]).
 impl Tidy for Gcomputation {
-    type Error = Error;
-
     fn coefficients(&self, level: Level, variance: VarianceKind) -> Result<Coefficients> {
         let theta = [self.contrast.mean1.estimate, self.contrast.mean0.estimate];
         means_table(theta, &self.covariance, level, variance)
@@ -223,10 +220,12 @@ impl Tidy for Gcomputation {
         VarianceKind::Robust
     }
 
-    fn glance(&self) -> Glance {
-        Glance::new(self.n.0, self.n.1, true)
+    fn level(&self) -> Level {
+        self.level
     }
 }
+
+crate::fitted::fitted!(Gcomputation, "G-computation", |s| diagnostics &crate::fitted::CLEAN, glance Glance::new(s.n.0, s.n.1));
 
 /// The checked data of an estimator.
 struct Prepared<'a> {
@@ -318,16 +317,15 @@ struct Standardised {
 /// over the target, the one routine of every estimator of the module.
 fn standardise(
     p: &Prepared<'_>,
-    glm: &Glm,
-    fit: &Fit,
+    fit: &GlmFit,
     designs: [MatRef<'_, f64>; 2],
 ) -> Result<Standardised> {
     let n = p.omega.len();
     let model = Model::Outcome;
     let mu = [
-        glm.predict(fit, designs[0], None)
+        fit.mean_at(designs[0], None)
             .map_err(|e| Error::fit(model, e))?,
-        glm.predict(fit, designs[1], None)
+        fit.mean_at(designs[1], None)
             .map_err(|e| Error::fit(model, e))?,
     ];
     let size = compensated((0..n).map(|i| p.omega[i] * p.target[i]));
@@ -372,6 +370,7 @@ fn finish(
     let (contrast, covariance) =
         contrast_and_covariance(s.theta, &influence, clusters.as_ref(), opts.level)?;
     Ok(Gcomputation {
+        level: opts.level,
         estimand: opts.estimand,
         form,
         contrast,
@@ -438,7 +437,7 @@ pub fn gcomputation_glm(
     let glm = root_glm(family, p.link);
     let (fit, beta) = fit_glm(&glm, &data, model)?;
     let outcome = fit_influence(&fit, &data, model)?;
-    let s = standardise(&p, &glm, &fit, [x1, x0])?;
+    let s = standardise(&p, &fit, [x1, x0])?;
     let columns = corrected_influence(
         Mat::<f64>::identity(2, 2).as_ref(),
         s.terms.as_ref(),
@@ -468,9 +467,7 @@ fn propensity(p: &Prepared<'_>, z: MatRef<'_, f64>) -> Result<Propensity> {
     let data = glm_data(z, &a, Some(&p.omega), None, model)?;
     let glm = root_glm(Family::Binomial, Link::Logit);
     let (fit, _) = fit_glm(&glm, &data, model)?;
-    let e = glm
-        .predict(&fit, z, None)
-        .map_err(|e| Error::fit(model, e))?;
+    let e = fit.mean_at(z, None).map_err(|e| Error::fit(model, e))?;
     check_separation(&e)?;
     let influence = fit_influence(&fit, &data, model)?;
     Ok(Propensity { e, influence })
@@ -555,7 +552,7 @@ pub fn regression_dr_glm(
             let data = glm_data(x.as_ref(), input.outcome, Some(&total), None, model)?;
             let (fit, beta) = fit_glm(&glm, &data, model)?;
             let outcome = fit_influence(&fit, &data, model)?;
-            let s = standardise(&p, &glm, &fit, [x1, x0])?;
+            let s = standardise(&p, &fit, [x1, x0])?;
             // H^-1 sum_j U_j dlog_j' = sum_j IF_beta,j kappa_j z_j'.
             let k = x.ncols();
             let shift = Mat::from_fn(k, q, |a, b| {
@@ -619,7 +616,7 @@ fn clever(
     let data = glm_data(x.as_ref(), input.outcome, Some(&p.omega), None, model)?;
     let (fit, beta) = fit_glm(glm, &data, model)?;
     let outcome = fit_influence(&fit, &data, model)?;
-    let s = standardise(p, glm, &fit, [x1.as_ref(), x0.as_ref()])?;
+    let s = standardise(p, &fit, [x1.as_ref(), x0.as_ref()])?;
     // The derivative of each person's linear predictor with respect to the
     // propensity's, `g_i`, and of each clever column, per unit of z_i.
     let slope = |i: usize, arm: bool| covariate_slope(arm, ps.e[i]);
@@ -638,8 +635,8 @@ fn clever(
                 .sum::<f64>()
         })
         .collect();
-    let working = &fit.working_weights;
-    let residual: Vec<f64> = (0..n).map(|i| input.outcome[i] - fit.fitted[i]).collect();
+    let working = &fit.working_weights();
+    let residual: Vec<f64> = (0..n).map(|i| input.outcome[i] - fit.fitted()[i]).collect();
     // B_gamma = sum_i [w_i r_i d x_i / d gamma - W_i x_i g_i z_i'], k + c x q.
     let b_gamma = Mat::from_fn(width, q, |a, b| {
         compensated((0..n).map(|i| {

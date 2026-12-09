@@ -114,8 +114,6 @@ pub struct OutcomeOptions {
     pub variance: WeightVariance,
     /// The level of the confidence limits, by default 95%.
     pub level: Level,
-    #[doc(hidden)]
-    pub _extensible: epistat_core::Extensible,
 }
 
 /// The weights of one group of persons.
@@ -190,8 +188,6 @@ impl WeightedRegression {
 /// covariance of the stacked estimating equations, a sandwich
 /// ([`VarianceKind::Robust`]), the only one it has.
 impl Tidy for WeightedRegression {
-    type Error = Error;
-
     fn coefficients(&self, level: Level, variance: VarianceKind) -> Result<Coefficients> {
         if variance != VarianceKind::Robust {
             return Err(Error::invalid(
@@ -219,11 +215,12 @@ impl Tidy for WeightedRegression {
         VarianceKind::Robust
     }
 
-    fn glance(&self) -> Glance {
-        let n = self.influence.n_units();
-        Glance::new(n, n, true)
+    fn level(&self) -> Level {
+        Level::P95
     }
 }
+
+crate::fitted::fitted!(WeightedRegression, "Weighted regression", |s| diagnostics &crate::fitted::CLEAN, glance { let n = s.influence.n_units(); Glance::new(n, n) });
 
 /// The mean outcome in each group and their contrast.
 #[non_exhaustive]
@@ -243,14 +240,14 @@ pub struct MeanDifference {
     /// Which variance it is.
     pub variance: WeightVariance,
     covariance: Covariance,
+    /// The level of the intervals.
+    level: Level,
 }
 
 /// The table of the two means `mean1` and `mean0` on the outcome's scale,
 /// with the influence-function covariance of [`MeanDifference::influence`],
 /// the only one it has ([`VarianceKind::Robust`]).
 impl Tidy for MeanDifference {
-    type Error = Error;
-
     fn coefficients(&self, level: Level, variance: VarianceKind) -> Result<Coefficients> {
         let theta = [self.contrast.mean1.estimate, self.contrast.mean0.estimate];
         means_table(theta, &self.covariance, level, variance)
@@ -260,11 +257,12 @@ impl Tidy for MeanDifference {
         VarianceKind::Robust
     }
 
-    fn glance(&self) -> Glance {
-        let n = self.influence.n_units();
-        Glance::new(n, n, true)
+    fn level(&self) -> Level {
+        self.level
     }
 }
+
+crate::fitted::fitted!(MeanDifference, "Weighted mean difference", |s| diagnostics &crate::fitted::CLEAN, glance { let n = s.influence.n_units(); Glance::new(n, n) });
 
 /// The totals of a [`GroupSummary`], added one person at a time.
 #[derive(Clone, Copy)]
@@ -502,6 +500,7 @@ impl BalanceWeights {
             options.level,
         )?;
         Ok(MeanDifference {
+            level: options.level,
             contrast,
             influence,
             variance: options.variance,

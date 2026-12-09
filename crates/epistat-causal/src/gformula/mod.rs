@@ -516,8 +516,6 @@ pub struct GFormulaOptions {
     /// person and period for each strategy. The default is false: the memory
     /// is `strategies * simulated * periods * (variables + 6)` values.
     pub keep_simulated: bool,
-    #[doc(hidden)]
-    pub _extensible: epistat_core::Extensible,
 }
 
 impl GFormulaOptions {
@@ -526,7 +524,6 @@ impl GFormulaOptions {
     #[must_use]
     pub fn new(seed: Seed) -> Self {
         Self {
-            _extensible: epistat_core::Extensible::NEW,
             simulated: None,
             periods: None,
             bootstrap: None,
@@ -718,7 +715,7 @@ pub fn gformula(
     let n = prepared.persons();
     let ones = vec![1.0; n];
     let fitted = fit::fit_all(&prepared, covariates, outcome, &ones)?;
-    let point_seed = replicate_seed(options.seed.value(), 0);
+    let point_seed = replicate_seed(options.seed, 0);
     let sources = simulate::sources(&ones, options.simulated, point_seed);
     let mut point = simulate::run(
         &prepared,
@@ -789,14 +786,14 @@ fn replicate_means<F>(
     simulate: F,
 ) -> Result<(Vec<Vec<Vec<f64>>>, usize)>
 where
-    F: Fn(&fit::Fitted, &[usize], u64) -> Result<Vec<Vec<f64>>> + Sync,
+    F: Fn(&fit::Fitted, &[usize], Seed) -> Result<Vec<Vec<f64>>> + Sync,
 {
     let n = prepared.persons();
     let bootstrap = options.bootstrap.unwrap_or(Bootstrap::new(0, options.seed));
     let replicates: Vec<Option<Vec<Vec<f64>>>> = (0..bootstrap.replicates)
         .into_par_iter()
         .map(|b| -> Result<Option<Vec<Vec<f64>>>> {
-            let seed = replicate_seed(bootstrap.seed.value(), b as u64 + 1);
+            let seed = replicate_seed(bootstrap.seed, b as u64 + 1);
             let counts: Vec<f64> = epistat_rng::resample_counts(n, replicate_seed(seed, 0))
                 .into_iter()
                 .map(f64::from)

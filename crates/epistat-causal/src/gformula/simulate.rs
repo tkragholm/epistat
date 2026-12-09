@@ -1,5 +1,6 @@
 //! The Monte Carlo simulation of the strategies.
 
+use epistat_core::Seed;
 use epistat_rng::{Stream, replicate_seed};
 use rayon::prelude::*;
 
@@ -96,7 +97,7 @@ impl Run {
     clippy::cast_sign_loss,
     reason = "the counts are small whole numbers"
 )]
-pub(super) fn sources(counts: &[f64], simulated: Option<usize>, seed: u64) -> Vec<usize> {
+pub(super) fn sources(counts: &[f64], simulated: Option<usize>, seed: Seed) -> Vec<usize> {
     let pool: Vec<usize> = counts
         .iter()
         .enumerate()
@@ -127,7 +128,7 @@ pub(super) fn run(
     outcome: &Outcome<'_>,
     fitted: &Fitted,
     sources: &[usize],
-    seed: u64,
+    seed: Seed,
     keep: bool,
 ) -> Result<Run> {
     let strategies = prepared.rules.len();
@@ -196,7 +197,7 @@ fn simulate_block(
     fitted: &Fitted,
     sources: &[usize],
     first: usize,
-    seed: u64,
+    seed: Seed,
     keep: bool,
 ) -> Result<Block> {
     let strategies = prepared.rules.len();
@@ -445,7 +446,7 @@ pub(super) fn run_nested(
     outcome: &Outcome<'_>,
     fitted: &Fitted,
     sources: &[usize],
-    seed: u64,
+    seed: Seed,
     plan: &NestedPlan,
 ) -> Result<NestedRun> {
     let reported = prepared.reported_periods().len();
@@ -485,7 +486,7 @@ fn nested_block(
     fitted: &Fitted,
     sources: &[usize],
     first: usize,
-    seed: u64,
+    seed: Seed,
     plan: &NestedPlan,
     quantities: usize,
 ) -> Result<Vec<Moments>> {

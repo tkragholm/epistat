@@ -149,14 +149,11 @@ pub struct InterventionalOptions {
     pub nodes: usize,
     /// The level of the confidence limits, by default 95%.
     pub level: Level,
-    #[doc(hidden)]
-    pub _extensible: epistat_core::Extensible,
 }
 
 impl Default for InterventionalOptions {
     fn default() -> Self {
         Self {
-            _extensible: epistat_core::Extensible::NEW,
             confounder_model: Regression::Linear,
             mediator_model: Regression::Linear,
             outcome_model: Regression::Linear,
@@ -484,7 +481,7 @@ pub fn mediate_interventional(
         phi.extend(&beta);
         let variance = linear.then(|| {
             let mut column = vec![0.0; n];
-            let s2 = residual_variance_influence(y, &fit.fitted, &omega, &mut column);
+            let s2 = residual_variance_influence(y, &fit.fitted(), &omega, &mut column);
             phi.push(s2);
             column
         });

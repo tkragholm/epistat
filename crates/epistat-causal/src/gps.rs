@@ -94,7 +94,8 @@
 //!    studies. R package, version 2.1.0.
 
 use epistat_core::{CaseWeights, Estimand};
-use epistat_glm::{Family, Glm, Link, Multinom, MultinomData};
+use epistat_glm::engine::MultinomData;
+use epistat_glm::{Family, Glm, Link, Multinom};
 use epistat_linalg::{Mat, MatRef};
 use epistat_simd::math;
 use epistat_stats::sum::Compensated;
@@ -146,10 +147,10 @@ pub struct GpsOptions {
     /// proportion of the person's level. The weights of a continuous
     /// treatment are always stabilised.
     pub stabilise: bool,
-    /// The controls of the multinomial fit.
+    /// The controls of the multinomial fit, and what it accepts: a fit that
+    /// did not converge or whose classes the covariates separate is refused
+    /// unless its policy accepts it.
     pub multinom: Multinom,
-    #[doc(hidden)]
-    pub _extensible: epistat_core::Extensible,
 }
 
 impl Default for GpsOptions {
@@ -158,8 +159,7 @@ impl Default for GpsOptions {
             estimand: Estimand::Ate,
             focal: None,
             stabilise: false,
-            multinom: Multinom::default(),
-            _extensible: epistat_core::Extensible::NEW,
+            multinom: Multinom::new(),
         }
     }
 }
@@ -465,13 +465,10 @@ fn levels(a: &[usize], x: MatRef<'_, f64>, s: Vec<f64>, opts: &GpsOptions) -> Re
         .case_weights(weights)
         .build()
         .map_err(|e| Error::fit(model, e))?;
-    let fit = opts.multinom.fit(&data).map_err(|e| Error::fit(model, e))?;
-    if !fit.converged {
-        return Err(Error::NotConverged {
-            model,
-            iterations: Some(fit.iterations),
-        });
-    }
+    let fit = opts
+        .multinom
+        .fit_data(&data)
+        .map_err(|e| Error::fit(model, e.into_error()))?;
     let prob = |i: usize, level: usize| fit.probabilities[i * k + level];
     let eps10 = 10.0 * f64::EPSILON;
     if let Some(row) = (0..n).find(|&i| (0..k).any(|l| prob(i, l) < eps10)) {
@@ -654,7 +651,7 @@ fn continuous(a: &[f64], x: MatRef<'_, f64>, s: Vec<f64>) -> Result<GpsWeights> 
     let data = glm_data(x, a, Some(&s), None, model)?;
     let (fit, beta) = fit_glm(&Glm::new(Family::Gaussian, Link::Identity), &data, model)?;
     let total = compensated(s.iter().copied());
-    let r: Vec<f64> = (0..n).map(|i| a[i] - fit.fitted[i]).collect();
+    let r: Vec<f64> = (0..n).map(|i| a[i] - fit.fitted()[i]).collect();
     let sigma2 = compensated((0..n).map(|i| s[i] * r[i] * r[i])) / total;
     let m = compensated((0..n).map(|i| s[i] * a[i])) / total;
     let tau2 = compensated((0..n).map(|i| s[i] * (a[i] - m) * (a[i] - m))) / total;

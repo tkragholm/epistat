@@ -2,14 +2,13 @@
 //! with main terms, with pairwise products or with natural splines, and the
 //! elastic net.
 
-use epistat_core::Extensible;
 use epistat_glm::{ElasticNet, Family, Glm, Link};
 use epistat_linalg::basis::{NaturalSpline, basis_matrix, natural_spline_knots};
 use epistat_linalg::{Mat, MatRef};
 
 use super::{Learner, LearnerData, Predictor};
 use crate::error::{Error, Result, domain};
-use crate::shared::{compensated, glm_data};
+use crate::shared::{compensated, glm_data, step_policy};
 
 /// The canonical link of the two families a learner fits.
 fn canonical(family: Family) -> Link {
@@ -43,15 +42,16 @@ fn glm_coefficients(design: MatRef<'_, f64>, data: &LearnerData<'_>) -> Result<V
     let glm = Glm::new(data.family, canonical(data.family));
     let weight = data.weight.map(|w| w.as_slice());
     let fit = glm
-        .fit(&glm_data(design, data.y, weight, None, model)?)
-        .map_err(|e| Error::fit(model, e))?;
-    if !fit.converged {
+        .policy(step_policy())
+        .fit_data(&glm_data(design, data.y, weight, None, model)?)
+        .map_err(|e| Error::fit(model, e.into_error()))?;
+    if !fit.converged() {
         return Err(Error::NotConverged {
             model,
-            iterations: Some(fit.iterations),
+            iterations: Some(fit.iterations()),
         });
     }
-    Ok(fit.coefficients.iter().map(|c| c.unwrap_or(0.0)).collect())
+    Ok(fit.estimates().iter().map(|c| c.unwrap_or(0.0)).collect())
 }
 
 /// The weighted mean of the outcome, `SuperLearner`'s `SL.mean`.
@@ -177,8 +177,6 @@ pub struct SplineLearner {
     /// The number of distinct values above which a column is a spline. The
     /// default is 4, `SuperLearner`'s `cts.num` for `SL.gam`.
     pub continuous_above: usize,
-    #[doc(hidden)]
-    pub _extensible: Extensible,
 }
 
 impl Default for SplineLearner {
@@ -186,7 +184,6 @@ impl Default for SplineLearner {
         Self {
             df: 3,
             continuous_above: 4,
-            _extensible: Extensible::NEW,
         }
     }
 }
@@ -294,8 +291,6 @@ pub struct ElasticNetLearner {
     pub standardize: bool,
     /// glmnet's `thresh`, by default `1e-7`.
     pub tolerance: f64,
-    #[doc(hidden)]
-    pub _extensible: Extensible,
 }
 
 impl Default for ElasticNetLearner {
@@ -305,7 +300,6 @@ impl Default for ElasticNetLearner {
             alpha: 1.0,
             standardize: true,
             tolerance: 1e-7,
-            _extensible: Extensible::NEW,
         }
     }
 }
@@ -345,20 +339,14 @@ impl Learner for ElasticNetLearner {
         });
         let mut penalty = vec![1.0; p + 1];
         penalty[0] = 0.0;
-        let net = ElasticNet {
-            family: data.family,
-            lambda: self.lambda,
-            alpha: self.alpha,
-            tolerance: self.tolerance,
-            penalty_factor: Some(penalty),
-            ..ElasticNet::default()
-        };
+        let net = ElasticNet::new(data.family, self.lambda, self.alpha)
+            .tolerance(self.tolerance)
+            .penalty_factor(penalty);
         let model = data.model;
         let weight = data.weight.map(|w| w.as_slice());
         let fit = net
-            .fit(&glm_data(design.as_ref(), data.y, weight, None, model)?)
-            .and_then(epistat_glm::ElasticNetFit::require_converged)
-            .map_err(|e| Error::fit(model, e))?;
+            .fit_data(&glm_data(design.as_ref(), data.y, weight, None, model)?)
+            .map_err(|e| Error::fit(model, e.into_error()))?;
         let mut beta = fit.coefficients;
         for j in 0..p {
             beta[j + 1] /= scale[j];

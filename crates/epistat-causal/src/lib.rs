@@ -207,6 +207,7 @@ pub mod balance;
 pub mod crossfit;
 mod dual;
 mod error;
+mod fitted;
 pub mod gcomputation;
 pub mod gformula;
 pub mod gps;

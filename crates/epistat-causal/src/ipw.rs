@@ -110,15 +110,12 @@ pub struct PropensityOptions {
     /// The population the weights refer to: [`Estimand::Ate`], the default,
     /// [`Estimand::Att`], [`Estimand::Atc`] or [`Estimand::Ato`].
     pub estimand: Estimand,
-    #[doc(hidden)]
-    pub _extensible: epistat_core::Extensible,
 }
 
 impl Default for PropensityOptions {
     fn default() -> Self {
         Self {
             estimand: Estimand::Ate,
-            _extensible: epistat_core::Extensible::NEW,
         }
     }
 }
@@ -327,9 +324,7 @@ pub fn propensity_weights(
     let data = glm_data(z, &a, Some(&s), None, model)?;
     let glm = root_glm(Family::Binomial, Link::Logit);
     let (fit, coefficients) = fit_glm(&glm, &data, model)?;
-    let e = glm
-        .predict(&fit, z, None)
-        .map_err(|e| Error::fit(model, e))?;
+    let e = fit.mean_at(z, None).map_err(|e| Error::fit(model, e))?;
     check_separation(&e)?;
     let influence = fit_influence(&fit, &data, model)?;
     let (weights, kappa): (Vec<f64>, Vec<f64>) = (0..n)
@@ -357,7 +352,7 @@ pub fn propensity_weights(
         input.treatment.to_vec(),
         controls,
         treated,
-        fit.iterations,
+        fit.iterations(),
         Nuisance { influence, dlog },
     );
     Ok(PropensityWeights {

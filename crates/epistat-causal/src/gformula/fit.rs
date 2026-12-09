@@ -2,14 +2,15 @@
 //! rows with each person's prior weight.
 
 use epistat_core::CaseWeights;
-use epistat_glm::{Family, Glm, Link, Multinom, MultinomData};
+use epistat_glm::engine::MultinomData;
+use epistat_glm::{Family, Glm, Link, Multinom};
 use epistat_linalg::Mat;
 
 use super::history::{History, Term};
 use super::prepare::Prepared;
 use super::{Censoring, Covariate, CovariateKind, FittedModel, Models, Outcome, Restriction};
 use crate::error::{Error, Model, Result};
-use crate::shared::{fit_glm, glm_data};
+use crate::shared::{fit_glm, glm_data, step_policy};
 
 /// A fitted linear predictor and how it maps to a mean; for a multinomial
 /// model, `classes - 1` linear predictors one after the other in `beta`.
@@ -265,7 +266,7 @@ fn fit_model(
     let rmse = (family == Family::Gaussian).then(|| {
         let (mut ss, mut total) = (0.0, 0.0);
         for i in 0..n {
-            let e = y[i] - fit.fitted[i];
+            let e = y[i] - fit.fitted()[i];
             ss += w[i] * e * e;
             total += w[i];
         }
@@ -326,9 +327,10 @@ fn fit_multinomial(
         .case_weights(weights)
         .build()
         .map_err(|e| Error::fit(what, e))?;
-    let fit = Multinom::default()
-        .fit(&data)
-        .map_err(|e| Error::fit(what, e))?;
+    let fit = Multinom::new()
+        .policy(step_policy())
+        .fit_data(&data)
+        .map_err(|e| Error::fit(what, e.into_error()))?;
     if !fit.converged {
         return Err(Error::NotConverged {
             model: what,

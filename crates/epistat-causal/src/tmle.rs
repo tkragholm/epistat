@@ -221,9 +221,10 @@ pub mod survival;
 pub use cross_validated::cv_tmle;
 
 use epistat_core::{
-    CaseWeights, Coefficients, Contrast, Covariance, Estimand, Glance, Level, Tidy, VarianceKind,
+    CaseWeights, Coefficients, Contrast, Covariance, Estimand, Glance, Level, Probability, Tidy,
+    VarianceKind,
 };
-use epistat_glm::{Family, Fit, Glm, Link};
+use epistat_glm::{Family, Glm, GlmFit, Link};
 use epistat_inference::{ClusterRule, Influence};
 use epistat_linalg::{Mat, MatRef};
 use epistat_simd::math;
@@ -234,7 +235,7 @@ use crate::error::{Error, Model, Result, domain, domain_at, empty};
 use crate::shared::{
     binary_predictions, case_weights, check_arms, check_design, check_estimand, check_finite,
     check_intercept, check_len, check_separation, clusters, compensated, contrast_and_covariance,
-    fit_glm, glm_data, influence, means_table, row_keys,
+    fit_glm, glm_data, influence, means_table, row_keys, step_policy,
 };
 use crate::stack::fit_influence;
 
@@ -317,14 +318,11 @@ pub struct TmleOptions {
     /// The fluctuation of the effect in the population. The default is
     /// [`Fluctuation::Covariate`], `tmle`'s.
     pub fluctuation: Fluctuation,
-    #[doc(hidden)]
-    pub _extensible: epistat_core::Extensible,
 }
 
 impl Default for TmleOptions {
     fn default() -> Self {
         Self {
-            _extensible: epistat_core::Extensible::NEW,
             estimand: Estimand::Ate,
             level: Level::default(),
             range: OutcomeRange::Observed,
@@ -366,8 +364,6 @@ pub struct TmleGlmOptions {
     /// fluctuation and the means ([`Variance::Stacked`]). See the module
     /// documentation for when each is right.
     pub variance: Variance,
-    #[doc(hidden)]
-    pub _extensible: epistat_core::Extensible,
 }
 
 /// How the outcome predictions were moved.
@@ -469,14 +465,14 @@ pub struct Tmle {
     /// [`TmleOptions::clamp_predictions`], 0 otherwise.
     pub n_clamped: usize,
     covariance: Covariance,
+    /// The level of the intervals.
+    level: Level,
 }
 
 /// The table of the two means `mean1` and `mean0` on the outcome's scale,
 /// with the influence-function covariance of [`Tmle::influence`], the only
 /// one the estimator has ([`VarianceKind::Robust`]).
 impl Tidy for Tmle {
-    type Error = Error;
-
     fn coefficients(&self, level: Level, variance: VarianceKind) -> Result<Coefficients> {
         let theta = [self.contrast.mean1.estimate, self.contrast.mean0.estimate];
         means_table(theta, &self.covariance, level, variance)
@@ -486,10 +482,12 @@ impl Tidy for Tmle {
         VarianceKind::Robust
     }
 
-    fn glance(&self) -> Glance {
-        Glance::new(self.targeted1.len(), self.n_used, true)
+    fn level(&self) -> Level {
+        self.level
     }
 }
+
+crate::fitted::fitted!(Tmle, "Targeted maximum likelihood estimation", |s| diagnostics &crate::fitted::CLEAN, glance Glance::new(s.targeted1.len(), s.n_used));
 
 /// The data after the checks, on the scale of the targeting.
 struct Prepared<'a> {
@@ -644,7 +642,9 @@ fn prepare<'a>(
 
 /// The bounds `[b, 1 - b]`.
 pub(crate) fn symmetric(b: f64) -> Result<ProbabilityBounds> {
-    ProbabilityBounds::new(b, 1.0 - b).map_err(|_| domain("propensity_bound", b, "(0, 0.5)"))
+    let bound = Probability::new(b).map_err(|_| domain("propensity_bound", b, "(0, 0.5)"))?;
+    ProbabilityBounds::new(bound, bound.complement())
+        .map_err(|_| domain("propensity_bound", b, "(0, 0.5)"))
 }
 
 fn check_propensity(g: &[f64]) -> Result<()> {
@@ -660,19 +660,19 @@ fn check_propensity(g: &[f64]) -> Result<()> {
 /// when the covariate is 0 for every person of positive weight, where every
 /// coefficient solves the score equation.
 pub(crate) fn fluctuation_coefficient(
-    fit: &Fit,
+    fit: &GlmFit,
     j: usize,
     column: impl IntoIterator<Item = f64>,
     weights: impl IntoIterator<Item = f64>,
     model: Model,
 ) -> Result<f64> {
-    if !fit.converged {
+    if !fit.converged() {
         return Err(Error::NotConverged {
             model,
-            iterations: Some(fit.iterations),
+            iterations: Some(fit.iterations()),
         });
     }
-    if let Some(e) = fit.coefficients[j] {
+    if let Some(e) = fit.estimates()[j] {
         return Ok(e);
     }
     if column
@@ -814,7 +814,8 @@ fn covariate_fit(
     };
     let design = Mat::from_fn(n, 2, clever);
     let fit = Glm::new(Family::Binomial, Link::Logit)
-        .fit(&glm_data(
+        .policy(step_policy())
+        .fit_data(&glm_data(
             design.as_ref(),
             &p.ystar,
             Some(&p.w),
@@ -822,8 +823,8 @@ fn covariate_fit(
             Model::Fluctuation,
         )?)
         .ok();
-    let iterations = fit.as_ref().map_or(0, |fit| fit.iterations);
-    let fit = fit.filter(|fit| fit.converged);
+    let iterations = fit.as_ref().map_or(0, |fit| fit.iterations());
+    let fit = fit.filter(|fit| fit.converged());
     let fitted = [0, 1].map(|j| {
         fit.as_ref().and_then(|fit| {
             fluctuation_coefficient(
@@ -1089,8 +1090,9 @@ fn intercept(rows: &[usize], a: &[f64], g: &[f64]) -> Result<Vec<f64>> {
     let ones = Mat::from_fn(rows.len(), 1, |_, _| 1.0);
     let what = Model::Propensity;
     let fit = Glm::new(Family::Binomial, Link::Logit)
-        .fit(&glm_data(ones.as_ref(), a, None, Some(&offset), what)?)
-        .map_err(|e| Error::fit(what, e))?;
+        .policy(step_policy())
+        .fit_data(&glm_data(ones.as_ref(), a, None, Some(&offset), what)?)
+        .map_err(|e| Error::fit(what, e.into_error()))?;
     let c = fluctuation_coefficient(
         &fit,
         0,
@@ -1368,6 +1370,7 @@ fn finish(
     let (contrast, covariance) =
         contrast_and_covariance(values, &influence, clusters.as_ref(), opts.level)?;
     Ok(Tmle {
+        level: opts.level,
         estimand: opts.estimand,
         contrast,
         initial,
@@ -1603,7 +1606,7 @@ mod tests {
 
     /// A logistic fit whose second column is aliased: a copy of the first, or
     /// zero.
-    fn aliased_fit(second: impl Fn(f64) -> f64) -> (Fit, Vec<f64>) {
+    fn aliased_fit(second: impl Fn(f64) -> f64) -> (GlmFit, Vec<f64>) {
         let n = 40_u32;
         let x: Vec<f64> = (0..n).map(|i| f64::from(i) / 10.0 - 2.0).collect();
         let y: Vec<f64> = (0..n).map(|i| f64::from(u8::from(i % 3 == 0))).collect();

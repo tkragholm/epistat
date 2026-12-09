@@ -46,7 +46,7 @@
 
 use std::collections::BTreeMap;
 
-use epistat_core::CaseWeights;
+use epistat_core::{CaseWeights, Probability};
 use epistat_stats::quantile;
 use epistat_stats::weighted::ProbabilityBounds;
 
@@ -74,16 +74,17 @@ pub struct OverlapOptions {
     /// The probabilities of the quantiles, each in `[0, 1]`. The default is
     /// 0, 0.01, 0.05, 0.25, 0.5, 0.75, 0.95, 0.99 and 1.
     pub probabilities: Vec<f64>,
-    #[doc(hidden)]
-    pub _extensible: epistat_core::Extensible,
 }
 
 impl Default for OverlapOptions {
     fn default() -> Self {
         Self {
-            bounds: ProbabilityBounds::new(0.1, 0.9).expect("0 <= 0.1 <= 0.9 <= 1"),
+            bounds: ProbabilityBounds::new(
+                Probability::new(0.1).expect("0.1 is a probability"),
+                Probability::new(0.9).expect("0.9 is a probability"),
+            )
+            .expect("0.1 <= 0.9"),
             probabilities: vec![0.0, 0.01, 0.05, 0.25, 0.5, 0.75, 0.95, 0.99, 1.0],
-            _extensible: epistat_core::Extensible::NEW,
         }
     }
 }

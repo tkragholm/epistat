@@ -17,7 +17,8 @@
 //! is formed from terms `t_i` of each person, `B phi_i` is formed as
 //! `(B G) t_i`.
 
-use epistat_glm::{Family, Fit, Glm, GlmData, Link};
+use epistat_glm::engine::GlmData;
+use epistat_glm::{ConvergenceRule, Family, Glm, GlmFit, Link};
 use epistat_inference::{Influence, InfluenceScale, Keys};
 use epistat_linalg::design::independent_columns;
 use epistat_linalg::{Attempt, Mat, MatMut, MatRef, inverse, weighted_gram, weighted_xtz};
@@ -412,18 +413,15 @@ pub(crate) fn weighted_glm(
 /// their root, which R's rule on the deviance alone leaves about the size of
 /// the last step away.
 pub(crate) fn root_glm(family: Family, link: Link) -> Glm {
-    Glm {
-        coefficient_tolerance: Some(1e-10),
-        ..Glm::new(family, link)
-    }
+    Glm::new(family, link).convergence(ConvergenceRule::DevianceAndCoefficients(1e-10))
 }
 
 /// The scores of a fit's coefficients, `n x k` row by row, and the inverse
 /// of the derivative of their sum, `H^-1`: `sandwich::estfun` and
-/// `sandwich::bread / N` of a `glm`, from one [`Fit::checked`]. Both take the
+/// `sandwich::bread / N` of a `glm`, from one [`GlmFit::checked`]. Both take the
 /// working weights of the last iteration.
 pub(crate) fn scores_and_bread(
-    fit: &Fit,
+    fit: &GlmFit,
     data: &GlmData<'_>,
     model: Model,
 ) -> Result<(epistat_core::Matrix, Mat<f64>)> {
@@ -434,7 +432,7 @@ pub(crate) fn scores_and_bread(
         clippy::cast_precision_loss,
         reason = "a count of rows, far below 2^53"
     )]
-    let total = (fit.rank + fit.residual_df) as f64;
+    let total = (fit.rank() + fit.residual_df()) as f64;
     let k = bread.n_rows();
     let inverse = Mat::from_fn(k, k, |a, b| bread.get(a, b).unwrap_or(f64::NAN) / total);
     Ok((scores, inverse))
@@ -442,10 +440,10 @@ pub(crate) fn scores_and_bread(
 
 /// The influence functions of a fit's coefficients on the dfbeta scale,
 /// `H^-1 U_i` of [`estimated_influence`] with the scores and bread of
-/// `sandwich` for a `glm`, [`Fit::influence_functions`], written into `out`,
+/// `sandwich` for a `glm`, [`GlmFit::influence_functions`], written into `out`,
 /// one row per row of the data. `data` are the data of the fit.
 pub(crate) fn fit_influence_into(
-    fit: &Fit,
+    fit: &GlmFit,
     data: &GlmData<'_>,
     model: Model,
     out: MatMut<'_, f64>,
@@ -456,8 +454,8 @@ pub(crate) fn fit_influence_into(
 }
 
 /// [`fit_influence_into`] in a new `n x k` matrix.
-pub(crate) fn fit_influence(fit: &Fit, data: &GlmData<'_>, model: Model) -> Result<Mat<f64>> {
-    let k = fit.coefficients.iter().filter(|c| c.is_some()).count();
+pub(crate) fn fit_influence(fit: &GlmFit, data: &GlmData<'_>, model: Model) -> Result<Mat<f64>> {
+    let k = fit.estimates().iter().filter(|c| c.is_some()).count();
     let mut out = Mat::<f64>::zeros(data.n_rows(), k);
     fit_influence_into(fit, data, model, out.as_mut())?;
     Ok(out)
