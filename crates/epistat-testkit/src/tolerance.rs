@@ -124,8 +124,9 @@ pub fn assert_close_to(what: &str, got: f64, expected: f64, tolerance: Tolerance
     );
 }
 
-/// Checks that two estimates of one quantity agree within `k` combined
-/// standard errors: `|a - b| <= k * sqrt(se_a^2 + se_b^2)`.
+/// Checks that two estimates $a$ and $b$ of one quantity, with standard errors
+/// $s_a$ = `se_a` and $s_b$ = `se_b`, agree within $k$ combined standard
+/// errors: $\lvert a - b \rvert \le k \sqrt{s_a^2 + s_b^2}$.
 ///
 /// Use it where both values carry sampling error that is independent between
 /// them, such as a Monte Carlo estimate against a reference computed with
@@ -134,8 +135,8 @@ pub fn assert_close_to(what: &str, got: f64, expected: f64, tolerance: Tolerance
 /// the reference is exact, pass `0.0` for its standard error. A tolerance in
 /// [`Tolerance`] is the tool for values that should agree up to rounding.
 ///
-/// If the difference is normal with the combined standard error, a `k` of 4
-/// rejects a correct implementation with probability about 6e-5.
+/// If the difference is normal with the combined standard error, a $k$ of 4
+/// rejects a correct implementation with probability about $6 \cdot 10^{-5}$.
 ///
 /// # Panics
 ///
