@@ -20,7 +20,7 @@ pub(crate) use engine::*;
 pub enum FlexparPredictType {
     /// The survivor function.
     Survival,
-    /// The cumulative hazard `-ln S`.
+    /// The cumulative hazard $-\log S$.
     CumulativeHazard,
     /// The hazard.
     Hazard,
@@ -179,7 +179,7 @@ fn log_hazard(scale: FlexparScale, p: &Point, time: f64) -> Option<(f64, Vec<f64
     Some((value, grad))
 }
 
-/// The hazard, its gradient, and the value of `m(eta) eta'(u) / t`.
+/// The hazard, its gradient, and the value of $m(\eta)\thinspace \eta^{\prime}(u) / t$.
 fn hazard(scale: FlexparScale, p: &Point, time: f64) -> (f64, Vec<f64>) {
     // The hazard factor is m = H' and its derivative in eta is H''.
     let (_, m, dm) = link::cumulative(scale, p.eta);

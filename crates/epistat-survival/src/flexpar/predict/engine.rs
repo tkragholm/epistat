@@ -18,7 +18,7 @@ pub struct FlexparPredictOptions {
     pub allow_non_monotone: bool,
 }
 
-/// Predictions for each row of `x_new` at each of `times`, as one vector of
+/// Predictions for each row of the new covariates at each of `times`, as one vector of
 /// predictions per row.
 ///
 /// # Errors
@@ -92,8 +92,8 @@ pub fn predict(
     Ok(out)
 }
 
-/// Contrasts of each row of `x_new` against the reference row `x_ref` (one row,
-/// or as many rows as `x_new`) at each of `times`.
+/// Contrasts of each row of the new covariates against the reference row (one row,
+/// or as many rows as the new covariates) at each of `times`.
 ///
 /// The limits of the hazard ratio are normal on the log scale, and those of the
 /// differences are normal on their own scale. A hazard ratio at a time where a

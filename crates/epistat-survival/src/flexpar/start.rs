@@ -26,7 +26,7 @@ pub(super) fn quantile_knots(events: &[f64], df: usize) -> Result<Vec<f64>> {
 
 /// The columns of `x` that cannot be estimated beside the intercept: constant
 /// columns, and columns that are linear combinations of earlier ones, found by
-/// the `L D L'` factorisation of the weighted correlation matrix of the
+/// the $L D L^\top$ factorisation of the weighted correlation matrix of the
 /// columns that vary.
 pub(super) fn aliased_columns(x: MatRef<'_, f64>, weight: Option<&[f64]>) -> Vec<bool> {
     let (n, p) = (x.nrows(), x.ncols());
@@ -158,7 +158,7 @@ fn nelson_aalen(
 
 /// Starting values: the baseline spline fitted by weighted least squares to the
 /// transformed Nelson-Aalen estimate at the event times, falling back to a
-/// straight line in `ln t` where that has a derivative that is not positive
+/// straight line in $\log t$ where that has a derivative that is not positive
 /// at every event. The covariate effects start at zero.
 pub(super) fn starting_values(
     design: &Design,

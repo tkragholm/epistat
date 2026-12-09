@@ -1,11 +1,11 @@
 //! The design of the linear predictor and of its derivative in log time.
 //!
-//! The parameters are ordered as the intercept `gamma_0`, the `df` baseline
-//! spline coefficients `gamma_1, ...`, one coefficient for each kept column of
+//! The parameters are ordered as the intercept $\gamma_0$, the $\text{df}$ baseline
+//! spline coefficients $\gamma_1, \dots$, one coefficient for each kept column of
 //! `x`, and then, for each time-varying term in order, the coefficients of the
 //! spline that multiplies its column. `fill` writes the row `z` of the design
-//! at a log time, so that `eta = z' theta`, and its derivative `w = dz/du`, so
-//! that `eta'(u) = w' theta`.
+//! at a log time, so that $\eta = z^\top \theta$, and its derivative $w = dz/du$, so
+//! that $\eta^{\prime}(u) = w^\top \theta$.
 
 use epistat_linalg::MatRef;
 use epistat_linalg::basis::{Basis, RestrictedCubic};

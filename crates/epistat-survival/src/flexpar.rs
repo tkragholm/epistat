@@ -5,28 +5,40 @@
 //!
 //! # The model
 //!
-//! With `u = ln t`, a spline `s(u)` and a linear predictor `x'beta`, the model
-//! is `g(S(t | x)) = eta(t | x)` with
+//! With $u = \log t$, a spline $s(u)$ and a linear predictor $x^\top\beta$, the model
+//! is $g(S(t \mid x)) = \eta(t \mid x)$ with
 //!
-//! ```text
-//! eta(t | x) = s(u) + x'beta + sum_j x_j s_j(u),
-//! s(u)       = gamma_0 + gamma_1 u + sum_{m=1}^{k-2} gamma_{m+1} v_m(u),
+//! $$
+//! \begin{aligned}
+//! \eta(t \mid x) &= s(u) + x^\top\beta + \sum_j x_j s_j(u), \cr
+//! s(u) &= \gamma_0 + \gamma_1 u + \sum_{m=1}^{k-2} \gamma_{m+1} v_m(u),
+//! \end{aligned}
+//! $$
 //!
-//! FlexparScale::Hazard   S = exp(-exp(eta))      g(S) = ln(-ln S)        proportional hazards
-//! FlexparScale::Odds     S = 1 / (1 + exp(eta))  g(S) = ln((1 - S) / S)  proportional odds
-//! FlexparScale::Probit   S = Phi(-eta)           g(S) = -Phi^-1(S)
-//! ```
+//! and one of three links, with the first giving proportional hazards, the
+//! second proportional odds and the third a probit scale:
 //!
-//! `v_m` are the nonlinear functions of Harrell's restricted cubic spline on `k`
-//! knots, so `s` is linear beyond the boundary knots. The baseline has `df =
-//! k - 1` degrees of freedom besides its intercept. The knots are, as in
+//! $$
+//! \begin{aligned}
+//! \text{Hazard} &: S = \exp(-\exp(\eta)), \qquad g(S) = \log(-\log S) \cr
+//! \text{Odds} &: S = \frac{1}{1 + \exp(\eta)}, \qquad g(S) = \log\frac{1 - S}{S} \cr
+//! \text{Probit} &: S = \Phi(-\eta), \qquad g(S) = -\Phi^{-1}(S)
+//! \end{aligned}
+//! $$
+//!
+//! for `FlexparScale::Hazard`, `FlexparScale::Odds` and `FlexparScale::Probit`.
+//! The estimand is the survivor function $S(t \mid x)$ and the coefficients
+//! $\beta$, and the hazard ratio $\exp(\beta_j + s_j(u))$ on the hazard scale.
+//! The $v_m$ are the nonlinear functions of Harrell's restricted cubic spline on $k$
+//! knots, so $s$ is linear beyond the boundary knots. The baseline has
+//! $\text{df} = k - 1$ degrees of freedom besides its intercept. The knots are, as in
 //! `stpm2` and `flexsurvspline`, the smallest and largest log event time and the
-//! `df - 1` type 7 quantiles of the log event times between them, at
-//! `j / df`. Time-varying effects are the terms `x_j s_j(u)`, where `s_j` is a
+//! $\text{df} - 1$ type 7 quantiles of the log event times between them, at
+//! $j / \text{df}$. Time-varying effects are the terms $x_j s_j(u)$, where $s_j$ is a
 //! spline without an intercept of its own degrees of freedom, with knots placed
-//! in the same way, so that `beta_j + s_j(u)` is the effect of `x_j` at time `t`.
-//! Under `FlexparScale::Hazard` the ratio of hazards for a unit change of `x_j` is
-//! `exp(beta_j + s_j(u))`. The functions of the baseline and of the
+//! in the same way, so that $\beta_j + s_j(u)$ is the effect of $x_j$ at time $t$.
+//! Under `FlexparScale::Hazard` the ratio of hazards for a unit change of $x_j$ is
+//! $\exp(\beta_j + s_j(u))$. The functions of the baseline and of the
 //! time-varying splines differ between packages, and so do their coefficients.
 //! The spaces they span are the same for the same knots, so the coefficients
 //! of the covariates, the curves and the log likelihood do not depend on the
@@ -34,31 +46,31 @@
 //!
 //! # Likelihood
 //!
-//! The hazard is `h(t | x) = m(eta) eta'(u) / t`, where `eta'(u) = w'theta` is
-//! the derivative of the linear predictor in `u` and `m = H'` for the
-//! cumulative hazard `H(eta) = -ln S` (see the table in the private module
-//! `link`): `e^eta`, `1 / (1 + e^-eta)` and the inverse Mills ratio
-//! `phi(eta) / Phi(-eta)`. A row with entry `t_0`, exit `t`, status `d` and
-//! weight `c` contributes
+//! The hazard is $h(t \mid x) = m(\eta)\thinspace \eta^{\prime}(u) / t$, where $\eta^{\prime}(u) = w^\top\theta$ is
+//! the derivative of the linear predictor in $u$ and $m = H^{\prime}$ for the
+//! cumulative hazard $H(\eta) = -\log S$ (see the table in the private module
+//! `link`): $e^\eta$, $1 / (1 + e^{-\eta})$ and the inverse Mills ratio
+//! $\phi(\eta) / \Phi(-\eta)$. The coefficients are fitted by maximum likelihood. A row with entry $t_0$, exit $t$, status $d$ and
+//! weight $c$ contributes
 //!
-//! ```text
-//! c [ d ( ln m(eta) + ln eta'(u) - ln t ) - H(eta) + H(eta_0) ],
-//! ```
+//! $$
+//! c \Bigl[ d \bigl( \log m(\eta) + \log \eta^{\prime}(u) - \log t \bigr) - H(\eta) + H(\eta_0) \Bigr],
+//! $$
 //!
-//! with the last term only for `t_0 > 0`, where `eta_0` is the linear predictor
-//! at `t_0`. The term `-ln t` is the Jacobian of the log time, so this is the
-//! likelihood of the density of `t`, as `survreg`, `flexsurv` and `stpm2` give
-//! it. For `df = 1` the three scales are the Weibull, the log-logistic and the
-//! log-normal distributions with `gamma_1 = 1 / sigma`, and the fit is `survreg`'s. Without delayed entry
-//! each term is concave in `theta` where `eta'(u) > 0`. Delayed entry adds the
-//! convex term `H(eta_0)`, so the information may fail to be positive definite
+//! with the last term only for $t_0 > 0$, where $\eta_0$ is the linear predictor
+//! at $t_0$. The term $-\log t$ is the Jacobian of the log time, so this is the
+//! likelihood of the density of $t$, as `survreg`, `flexsurv` and `stpm2` give
+//! it. For $\text{df} = 1$ the three scales are the Weibull, the log-logistic and the
+//! log-normal distributions with $\gamma_1 = 1 / \sigma$, and the fit is `survreg`'s. Without delayed entry
+//! each term is concave in $\theta$ where $\eta^{\prime}(u) > 0$. Delayed entry adds the
+//! convex term $H(\eta_0)$, so the information may fail to be positive definite
 //! away from the maximum. A row of weight 0 contributes nothing and does not
 //! count.
 //!
-//! The model is defined where `eta'(u) > 0` at every event time. The fit never
+//! The model is defined where $\eta^{\prime}(u) > 0$ at every event time. The fit never
 //! leaves that set, but the fitted curve may still decrease between event
 //! times or beyond the data. [`FlexParFit::monotone_on_data`] says whether
-//! `eta'(u) > 0` at every event time and on a grid in time of 101 points
+//! $\eta^{\prime}(u) > 0$ at every event time and on a grid in time of 101 points
 //! between the boundary knots for up to 200 rows spread through the data, and
 //! [`predict`] refuses to give survival curves of a fit where it is false
 //! unless [`FlexparPredictOptions::allow_non_monotone`] is set.
@@ -66,47 +78,53 @@
 //! # Excess hazard
 //!
 //! With an expected hazard [`bhazard`](Flexpar::bhazard) the model is for the excess hazard of
-//! Nelson et al. (2007): the observed hazard is `h*(t) + h_E(t | x)`, with `h*`
+//! Nelson et al. (2007): the observed hazard is $h^\ast(t) + h_E(t \mid x)$, with $h^\ast$
 //! the expected hazard of the reference population, given for each row at its
-//! exit time, and `h_E = e^eta eta'(u) / t` the hazard of the model on the
+//! exit time, and $h_E = e^\eta \eta^{\prime}(u) / t$ the hazard of the model on the
 //! hazard scale. The expected survival does not depend on the parameters, so
 //! a row contributes
 //!
-//! ```text
-//! c [ d ln( h*(t) + h_E(t) ) - H_E(t) + H_E(t_0) ],
-//! ```
+//! $$
+//! c \Bigl[ d \log\bigl( h^\ast(t) + h_E(t) \bigr) - H_E(t) + H_E(t_0) \Bigr],
+//! $$
 //!
-//! with `H_E = e^eta`. The score of the event term is `r` times that of
-//! `ln h_E`, with `r = h_E / (h* + h_E)`, and its information is
-//! `-r ln h_E'' - r (1 - r) (ln h_E)' (ln h_E)'^T`, which has a cross term
+//! with $H_E = e^\eta$. The score of the event term is $r$ times that of
+//! $\log h_E$, with $r = h_E / (h^\ast + h_E)$, and its information is
+//!
+//! $$
+//! -r\thinspace (\log h_E)^{\prime\prime} - r (1 - r)\thinspace (\log h_E)^{\prime} \bigl((\log h_E)^{\prime}\bigr)^\top,
+//! $$
+//!
+//! which has a cross term
 //! between the two parts of the gradient. It is not positive definite
 //! everywhere, and the Newton step handles that as in the ordinary model. The
-//! fitted `S(t | x) = exp(-H_E)` is the net survival, and [`predict`] gives it
-//! with its limits. With `h* = 0` the likelihood is the ordinary one.
+//! fitted $S(t \mid x) = \exp(-H_E)$ is the net survival, and [`predict`] gives it
+//! with its limits. With $h^\ast = 0$ the likelihood is the ordinary one.
 //!
 //! # Algorithm
 //!
 //! Newton's method with the analytic score and observed information
 //! ([`Flexpar::fit`]), starting from the baseline spline fitted by weighted least squares
-//! to the transformed Nelson-Aalen estimate (a straight line in `ln t`
-//! where that fit has `eta'(u) <= 0` at an event). A step that does not raise the
-//! log likelihood or leaves the set where `eta'(u) > 0` at every event is
+//! to the transformed Nelson-Aalen estimate (a straight line in $\log t$
+//! where that fit has $\eta^{\prime}(u) \le 0$ at an event). A step that does not raise the
+//! log likelihood or leaves the set where $\eta^{\prime}(u) > 0$ at every event is
 //! halved up to 40 times. Where the information is not positive definite the
-//! step solves the information plus a ridge from the ladder `1e-8, 1e-7, ...`
+//! step solves the information plus a ridge from the ladder $10^{-8}, 10^{-7}, \dots$
 //! times its largest diagonal element, and a fit that has not converged in
 //! `max_iterations` goes to BFGS of [`epistat_optim`] from its last point and
 //! then to Newton again. Convergence is declared when the Newton decrement
-//! `score' I^-1 score` is at most `tolerance (1 + |l|)`, with no ridge, and the
+//! $s^\top I^{-1} s$, with $s$ the score and $I$ the information, is at most
+//! $\text{tolerance}\cdot(1 + \lvert \ell \rvert)$ for the log likelihood $\ell$, with no ridge, and the
 //! decrement is twice the distance of the log likelihood from its maximum to
 //! second order. The covariance is the inverse of the observed information at the
-//! estimate. With a cluster in the data the robust covariance is `V M V` with
-//! the meat `M` the sum over clusters of the outer product of the cluster's
+//! estimate. With a cluster in the data the robust covariance is $V M V$ with
+//! $V$ the model-based covariance and the meat $M$ the sum over clusters of the outer product of the cluster's
 //! summed scores, without a small-sample factor.
 //!
 //! A covariate that is constant or a linear combination of the columns before
 //! it is aliased: its coefficient is `None`, and it is left out of the fit.
 //! The aliased columns are found from the weighted correlation matrix of the
-//! varying columns by the `L D L'` factorisation with a tolerance of `1e-10`.
+//! varying columns by the $L D L^\top$ factorisation with a tolerance of $10^{-10}$.
 //!
 //! # Predictions
 //!
@@ -115,21 +133,21 @@
 //! hazard ratio and the difference of two rows of the survivor function or of the
 //! hazard. Variances are by the delta method from the model-based or
 //! the robust covariance. Limits are normal on the log scale for the cumulative
-//! hazard, the hazard and the hazard ratio, and on the scale `ln(-ln S)` for the
-//! survivor function, which keeps them in `[0, 1]` and is the interval of
-//! `rstpm2`. On the hazard scale `ln H` is the linear predictor itself. The limits
+//! hazard, the hazard and the hazard ratio, and on the scale $\log(-\log S)$ for the
+//! survivor function, which keeps them in $[0, 1]$ and is the interval of
+//! `rstpm2`. On the hazard scale $\log H$ is the linear predictor itself. The limits
 //! of a difference are normal on its own scale. Times are those of the follow-up, so that a time below the
-//! first knot or above the last is extrapolated linearly in `ln t` on the
-//! scale of `eta`. The covariates of a prediction have the columns of `x`
+//! first knot or above the last is extrapolated linearly in $\log t$ on the
+//! scale of $\eta$. The covariates of a prediction have the columns of `x`
 //! of the fit. An offset is not part of a prediction.
 //!
 //! # Scale
 //!
 //! Each iteration is one pass over the rows in fixed blocks of 1024, each
 //! block summed on its own and the blocks added in order, so that the result does
-//! not depend on the number of threads. The work is `O(n q^2)` with `q` the
+//! not depend on the number of threads. The work is $O(n q^2)$ with $q$ the
 //! number of parameters, and the design rows are recomputed in every pass, so
-//! the memory is `O(q^2)` besides the data.
+//! the memory is $O(q^2)$ besides the data.
 //!
 //! # References
 //!
@@ -186,16 +204,16 @@ pub(crate) use self::predict::{FlexparPredictOptions, contrast, predict};
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 #[non_exhaustive]
 pub enum FlexparScale {
-    /// The log cumulative hazard `ln(-ln S)`: proportional hazards.
+    /// The log cumulative hazard $\log(-\log S)$: proportional hazards.
     Hazard,
-    /// The log cumulative odds `ln((1 - S) / S)`: proportional odds.
+    /// The log cumulative odds $\log\bigl((1 - S) / S\bigr)$: proportional odds.
     Odds,
-    /// The probit `-Phi^-1(S)`.
+    /// The probit $-\Phi^{-1}(S)$.
     Probit,
 }
 
 /// A covariate whose effect changes with time: the coefficient named
-/// `coefficient` times a spline in `ln t` of `df` degrees of freedom without
+/// `coefficient` times a spline in $\log t$ of `df` degrees of freedom without
 /// an intercept.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
@@ -206,7 +224,7 @@ pub struct TimeVarying {
     /// [`Flexpar::fit_data`].
     pub coefficient: String,
     /// The degrees of freedom of the spline, at least 1. One is a linear
-    /// function of `ln t`.
+    /// function of $\log t$.
     pub df: usize,
 }
 
@@ -267,7 +285,7 @@ epistat_core::spec! {
             code_order / get_code_order: CodeOrder = CodeOrder::Natural, r _;
         }
         maybe {
-            /// The knots of the baseline on the `ln t` scale, boundary knots
+            /// The knots of the baseline on the $\log t$ scale, boundary knots
             /// included and `df + 1` in all. Unset, the smallest and largest
             /// log event time and the quantiles between them.
             knots / get_knots: Vec<f64> as into, r "knots";
@@ -459,7 +477,7 @@ impl TimeVaryingFit {
         self.column
     }
 
-    /// The knots of the spline on the `ln t` scale, boundary knots included.
+    /// The knots of the spline on the $\log t$ scale, boundary knots included.
     #[must_use]
     pub fn knots(&self) -> &[f64] {
         &self.knots
@@ -564,7 +582,7 @@ impl FlexParFit {
         self.null_log_likelihood
     }
 
-    /// The knots of the baseline spline on the `ln t` scale.
+    /// The knots of the baseline spline on the $\log t$ scale.
     #[must_use]
     pub fn knots(&self) -> &[f64] {
         &self.knots
@@ -1039,7 +1057,7 @@ fn robust_variance(
     (0..q * q).map(|k| s[(k / q, k % q)]).collect()
 }
 
-/// Whether `eta'(u) > 0` at every event time and on a grid of times for rows
+/// Whether $\eta^{\prime}(u) > 0$ at every event time and on a grid of times for rows
 /// spread through the data.
 fn monotone_on_data(
     design: &Design,

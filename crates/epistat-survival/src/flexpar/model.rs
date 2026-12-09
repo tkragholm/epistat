@@ -123,7 +123,7 @@ impl Work {
 /// One row's log likelihood and the coefficients with which its score and
 /// information are built from `z`, `w` and `z0`:
 /// `score = sz z + sw w + s0 z0` and
-/// `information = a z z' + b w w' + a0 z0 z0' + cross (z w' + w z')`.
+/// $\text{information} = a\thinspace z z^\top + b\thinspace w w^\top + a_0\thinspace z_0 z_0^\top + \text{cross}\thinspace (z w^\top + w z^\top)$.
 #[derive(Debug)]
 pub(super) struct RowTerms {
     pub ll: f64,
@@ -178,11 +178,11 @@ fn dot(a: &[f64], b: &[f64]) -> f64 {
     a.iter().zip(b).map(|(x, y)| x * y).sum()
 }
 
-/// The rank-one terms `coefficient v v'` of the information that have not yet
+/// The rank-one terms $\text{coefficient}\cdot v v^\top$ of the information that have not yet
 /// been added to its lower triangle, at most [`PENDING`] of them, added as one
 /// run by [`epistat_simd::rank_one`] in the order they came.
 ///
-/// A row of the run with `coefficient v_i = 0` adds exact zeros to row `i` of
+/// A row of the run with $\text{coefficient}\cdot v_i = 0$ adds exact zeros to row `i` of
 /// the triangle, as `v` is finite. The triangle starts at `+0.0`, and a sum
 /// of floating-point values is `-0.0` only when both terms are, so its cells
 /// are what they would be with those zeros left out.
@@ -207,8 +207,8 @@ impl Pending {
     }
 }
 
-/// Adds `coefficient v v'` to the lower triangle one row at a time, leaving
-/// out the rows with `coefficient v_i = 0`: the reference for [`Pending`].
+/// Adds $\text{coefficient}\cdot v v^\top$ to the lower triangle one row at a time, leaving
+/// out the rows with $\text{coefficient}\cdot v_i = 0$: the reference for [`Pending`].
 #[cfg(test)]
 fn rank_one(info: &mut [f64], q: usize, coefficient: f64, v: &[f64]) {
     for i in 0..q {
@@ -222,7 +222,7 @@ fn rank_one(info: &mut [f64], q: usize, coefficient: f64, v: &[f64]) {
     }
 }
 
-/// Adds `coefficient (z w' + w z')` to the lower triangle.
+/// Adds $\text{coefficient}\cdot (z w^\top + w z^\top)$ to the lower triangle.
 fn cross_one(info: &mut [f64], q: usize, coefficient: f64, z: &[f64], w: &[f64]) {
     for i in 0..q {
         for j in 0..=i {
