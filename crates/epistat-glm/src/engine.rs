@@ -11,7 +11,10 @@
 //! | view | engine fit |
 //! |---|---|
 //! | [`GlmData`] | [`Glm::fit_data`](crate::Glm::fit_data), and the models built on it |
-//! | [`GeeData`] | [`Gee::fit`](crate::Gee::fit) |
+//! | [`GeeData`] | [`Gee::fit_data`](crate::Gee::fit_data) |
+//! | [`WithinData`] | [`Within::fit_data`](crate::Within::fit_data) |
+//! | [`FeolsData`] | [`Feols::fit_data`](crate::Feols::fit_data) |
+//! | [`ConditionalPoissonData`] | [`ConditionalPoisson::fit_data`](crate::ConditionalPoisson::fit_data) |
 //! | [`OrdinalData`] | [`Ordinal::fit_data`](crate::Ordinal::fit_data) |
 //! | [`MultinomData`] | [`Multinom::fit_data`](crate::Multinom::fit_data) |
 //!
@@ -28,3 +31,6 @@ pub use crate::data::{
     GeeData, GeeDataBuilder, GlmData, GlmDataBuilder, MultinomData, MultinomDataBuilder,
     OrdinalData, OrdinalDataBuilder,
 };
+pub use crate::conditional_poisson::ConditionalPoissonData;
+pub use crate::within::{WithinData, WithinDataBuilder};
+pub use crate::feols::{FeolsData, FeolsDataBuilder};

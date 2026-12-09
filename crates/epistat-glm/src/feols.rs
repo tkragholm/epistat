@@ -32,7 +32,7 @@
 //! # Covariances
 //!
 //! With `B = (X~' W X~)^-1`, the scores `s_i = w_i e_i x~_i`, `n` rows and
-//! `K` parameters, the covariances of [`Vcov`] are those of
+//! `K` parameters, the covariances of [`FeolsVcov`] are those of
 //! `fixest::vcov` 0.14.2 \[2\]:
 //!
 //! ```text
@@ -98,6 +98,7 @@
 //!    doi:10.1198/jbes.2010.07136
 
 use epistat_core::Missing;
+use epistat_core::covariance::Vcov;
 use epistat_core::role::Role;
 use epistat_core::{
     CodeOrder, Coefficients, Covariance, EffectScale, Estimator, FitError, InputError, Level,
@@ -137,9 +138,6 @@ epistat_core::spec! {
             singletons / get_singletons: Singletons = Singletons::Remove, r "fixef.rm";
             /// The controls of the demeaning.
             absorb / get_absorb: Absorb = Absorb::new(), r "fixef.tol";
-            /// The heteroskedasticity-robust covariance as the default of
-            /// the fit's table when there is no cluster role.
-            heteroskedastic / get_heteroskedastic: bool = false, r "vcov";
             /// The small-sample correction of the robust covariance.
             ssc / get_ssc: Ssc = Ssc::new(), r "ssc";
             /// The level of every interval the fit reports.
@@ -159,6 +157,11 @@ epistat_core::spec! {
             weights / get_weights: Weights as into, r "weights";
             /// The column of the clusters of the default covariance.
             cluster / get_cluster: String as into, r "cluster";
+            /// The covariance the fit's table reports: unset, it is
+            /// [`Vcov::Cluster`] with a cluster role and
+            /// [`Vcov::ModelBased`] otherwise; [`Vcov::Robust`] is
+            /// `fixest`'s `vcov = "hetero"`.
+            vcov / get_vcov: Vcov, r "vcov";
         }
     }
 }
@@ -166,6 +169,92 @@ epistat_core::spec! {
 impl Default for Feols {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+/// The data of a [`Feols`] fit: a design and an outcome with one row per
+/// input row of the fixed effects, and optional cluster codes for the
+/// covariance.
+#[derive(Clone, Copy, Debug)]
+pub struct FeolsData<'a> {
+    x: MatRef<'a, f64>,
+    y: &'a [f64],
+    fe: &'a FixedEffects,
+    cluster: Option<&'a [u32]>,
+}
+
+/// The builder of [`FeolsData`].
+#[derive(Clone, Copy, Debug)]
+#[must_use]
+pub struct FeolsDataBuilder<'a> {
+    data: FeolsData<'a>,
+}
+
+impl<'a> FeolsData<'a> {
+    /// The outcome `y` on the columns of `x` with the fixed effects `fe`.
+    pub const fn builder(
+        x: MatRef<'a, f64>,
+        y: &'a [f64],
+        fe: &'a FixedEffects,
+    ) -> FeolsDataBuilder<'a> {
+        FeolsDataBuilder {
+            data: Self {
+                x,
+                y,
+                fe,
+                cluster: None,
+            },
+        }
+    }
+
+    /// The design.
+    #[must_use]
+    pub const fn x(&self) -> MatRef<'a, f64> {
+        self.x
+    }
+
+    /// The outcome.
+    #[must_use]
+    pub const fn y(&self) -> &'a [f64] {
+        self.y
+    }
+
+    /// The fixed effects.
+    #[must_use]
+    pub const fn fixed_effects(&self) -> &'a FixedEffects {
+        self.fe
+    }
+
+    /// The cluster of each input row, if given.
+    #[must_use]
+    pub const fn cluster(&self) -> Option<&'a [u32]> {
+        self.cluster
+    }
+}
+
+impl<'a> FeolsDataBuilder<'a> {
+    /// The cluster of each input row, which the clustered covariance sums
+    /// the scores within.
+    pub const fn cluster(mut self, cluster: &'a [u32]) -> Self {
+        self.data.cluster = Some(cluster);
+        self
+    }
+
+    /// The view, checked.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Input`] for a design, outcome or cluster list of another
+    /// length than the input rows of the fixed effects.
+    pub fn build(self) -> Result<FeolsData<'a>, Error> {
+        let data = self.data;
+        let n_input = data.fe.n_input();
+        length("x", n_input, data.x.nrows())?;
+        length("y", n_input, data.y.len())?;
+        if let Some(cluster) = data.cluster {
+            length("cluster", n_input, cluster.len())?;
+        }
+        Ok(data)
     }
 }
 
@@ -225,7 +314,7 @@ pub struct FeolsFit {
 
 /// The covariance to compute.
 #[derive(Clone, Copy, Debug)]
-pub enum Vcov<'c> {
+pub enum FeolsVcov<'c> {
     /// Homoskedastic.
     Iid,
     /// Heteroskedasticity-robust (HC1).
@@ -479,24 +568,8 @@ impl Feols {
             .map(|name| Role::new("cluster", name).code(data, self.code_order))
             .transpose()?;
         let (x, coding) = bound.design.into_parts();
-        let mut fit = self.fit_owned(x, bound.outcome.values(), &fe)?;
-        fit.robust = match &cluster {
-            Some(cluster) => {
-                let ways = [cluster.codes().values()];
-                let v = fit.vcov(&fe, Vcov::Cluster(&ways), self.ssc)?;
-                let df = v
-                    .min_clusters
-                    .and_then(|g| g.checked_sub(1))
-                    .map(|d| d as f64);
-                Some((v.matrix, df))
-            }
-            None if self.heteroskedastic => {
-                let v = fit.vcov(&fe, Vcov::Hetero, self.ssc)?;
-                let n = fit.residuals.len();
-                Some((v.matrix, n.checked_sub(fit.n_parameters).map(|d| d as f64)))
-            }
-            None => None,
-        };
+        let mut fit = self.solve_owned(x, bound.outcome.values(), &fe)?;
+        fit.robust = self.robust(&fit, &fe, cluster.as_ref().map(|c| c.codes().values()))?;
         fit.names = Some(names);
         fit.coding = Some(coding);
         fit.fixed = Some(fe);
@@ -524,25 +597,22 @@ impl Estimator for Feols {
 }
 
 impl Feols {
-    /// Fits `y` on the columns of `x` with the fixed effects `fe`, the
-    /// engine of [`fit`](Self::fit). `x` and `y` have one row per input row
-    /// of `fe`; only the rows that enter are read. The specification's roles,
-    /// terms and fixed effects are not read.
+    /// Fits the outcome of `data` on the columns of its design with its
+    /// fixed effects, the engine of [`fit`](Self::fit), with the covariance
+    /// of [`vcov`](Self::vcov) over the clusters of `data`. The design and
+    /// outcome have one row per input row of the fixed effects; only the
+    /// rows that enter are read. The specification's roles, terms and fixed
+    /// effects are not read.
     ///
     /// # Errors
     ///
-    /// [`Error::Input`] for inputs of the wrong length, the errors of
-    /// [`FixedEffects::demean`], and [`Error::Solve`] when the normal
-    /// equations cannot be solved.
-    pub fn fit_data(
-        &self,
-        x: MatRef<'_, f64>,
-        y: &[f64],
-        fe: &FixedEffects,
-    ) -> Result<FeolsFit, Error> {
+    /// The errors of [`FixedEffects::demean`]; [`Error::Solve`] when the
+    /// normal equations cannot be solved; [`Error::Input`] for
+    /// [`Vcov::Cluster`] without clusters in `data`; and the errors of
+    /// [`FeolsFit::vcov`].
+    pub fn fit_data(&self, data: &FeolsData<'_>) -> Result<FeolsFit, Error> {
+        let (x, y, fe) = (data.x, data.y, data.fe);
         let n_input = fe.n_input();
-        length("x", n_input, x.nrows())?;
-        length("y", n_input, y.len())?;
         let p = x.ncols();
         // Columns of a column-major matrix are read in place; others are
         // copied.
@@ -569,17 +639,34 @@ impl Feols {
         let y_tilde = demeaned.columns.col_as_slice(p).to_vec();
         let mut matrix = std::mem::replace(&mut demeaned.columns, Mat::<f64>::zeros(0, 0));
         matrix.truncate(fe.n_rows(), p);
-        Self::solve(fe, matrix, &y_tilde, demeaned)
+        let mut fit = Self::solve(fe, matrix, &y_tilde, demeaned)?;
+        fit.robust = self.robust(&fit, fe, data.cluster)?;
+        fit.level = self.level;
+        Ok(fit)
     }
 
     /// [`Feols::fit_data`] with the design taken by value and demeaned in its own
     /// storage, so that no demeaned copy is made: the peak memory is about
-    /// half that of `fit`. The results are those of `fit` to the bit.
+    /// half that of `fit_data`. The results are those of `fit_data` to the
+    /// bit, for data without clusters.
     ///
     /// # Errors
     ///
-    /// As [`Feols::fit_data`].
+    /// As [`Feols::fit_data`], with [`Vcov::Cluster`] refused.
     pub fn fit_owned(
+        &self,
+        x: Mat<f64>,
+        y: &[f64],
+        fe: &FixedEffects,
+    ) -> Result<FeolsFit, Error> {
+        let mut fit = self.solve_owned(x, y, fe)?;
+        fit.robust = self.robust(&fit, fe, None)?;
+        fit.level = self.level;
+        Ok(fit)
+    }
+
+    /// The fit of [`fit_owned`](Self::fit_owned) without its covariance.
+    fn solve_owned(
         &self,
         mut x: Mat<f64>,
         y: &[f64],
@@ -590,6 +677,40 @@ impl Feols {
         length("y", n_input, y.len())?;
         let (y_tilde, demeaned) = fe.demean_matrix(&mut x, y, &self.absorb)?;
         Self::solve(fe, x, &y_tilde, demeaned)
+    }
+
+    /// The covariance of [`vcov`](Self::vcov) and its degrees of freedom,
+    /// `None` for the model-based covariance; unset, clustered over
+    /// `cluster` when given.
+    fn robust(
+        &self,
+        fit: &FeolsFit,
+        fe: &FixedEffects,
+        cluster: Option<&[u32]>,
+    ) -> Result<Option<(Covariance, Option<f64>)>, Error> {
+        let vcov = self.vcov.unwrap_or(if cluster.is_some() {
+            Vcov::Cluster
+        } else {
+            Vcov::ModelBased
+        });
+        Ok(match vcov {
+            Vcov::Cluster => {
+                let cluster = cluster.ok_or(InputError::RoleNotSet { role: "cluster" })?;
+                let ways = [cluster];
+                let v = fit.vcov(fe, FeolsVcov::Cluster(&ways), self.ssc)?;
+                let df = v
+                    .min_clusters
+                    .and_then(|g| g.checked_sub(1))
+                    .map(|d| d as f64);
+                Some((v.matrix, df))
+            }
+            Vcov::Robust => {
+                let v = fit.vcov(fe, FeolsVcov::Hetero, self.ssc)?;
+                let n = fit.residuals.len();
+                Some((v.matrix, n.checked_sub(fit.n_parameters).map(|d| d as f64)))
+            }
+            _ => None,
+        })
     }
 
     /// The fit from the demeaned covariates, one row per row that enters,
@@ -932,7 +1053,7 @@ impl FeolsFit {
     /// the [module](crate::feols#influence).
     ///
     /// ```
-    /// use epistat_glm::{Feols, FixedEffects, Singletons, Ssc, Vcov};
+    /// use epistat_glm::{Feols, FixedEffects, Singletons, Ssc, FeolsVcov};
     /// use epistat_inference::Clusters;
     /// use epistat_linalg::Mat;
     ///
@@ -945,7 +1066,7 @@ impl FeolsFit {
     /// let cluster = [0, 0, 1, 1, 2, 2, 3, 3, 3];
     /// let from_influence = influence.variance(Some(&Clusters::per_row(&cluster)?))?;
     /// let ssc = Ssc { k_adj: false, ..Ssc::new() };
-    /// let covariance = fit.vcov(&fe, Vcov::Cluster(&[&cluster]), ssc)?;
+    /// let covariance = fit.vcov(&fe, FeolsVcov::Cluster(&[&cluster]), ssc)?;
     /// let (a, b) = (from_influence.get(0, 0).unwrap(), covariance.matrix.get(0, 0).unwrap());
     /// assert!((a - b).abs() < 1e-12 * b);
     /// # Ok::<(), Box<dyn std::error::Error>>(())
@@ -1134,7 +1255,7 @@ impl FeolsFit {
     pub fn vcov(
         &self,
         fe: &FixedEffects,
-        kind: Vcov<'_>,
+        kind: FeolsVcov<'_>,
         ssc: Ssc,
     ) -> Result<FeolsCovariance, Error> {
         self.check(fe)?;
@@ -1143,20 +1264,20 @@ impl FeolsFit {
         let w = fe.weights();
         let score = |k: usize| w.map_or(1.0, |w| w[k]) * self.residuals[k];
         let ways = match kind {
-            Vcov::Cluster(ways) => {
+            FeolsVcov::Cluster(ways) => {
                 epistat_core::check::non_empty("cluster variables", ways.len())?;
                 for way in ways {
                     length("cluster codes", fe.n_input(), way.len())?;
                 }
                 Some(ways)
             }
-            Vcov::Iid | Vcov::Hetero => None,
+            FeolsVcov::Iid | FeolsVcov::Hetero => None,
         };
         let k = self.df_k(fe, ssc, ways);
         let design = self.design.as_ref();
         let mut min_clusters = None;
         let matrix: Option<Mat<f64>> = match kind {
-            Vcov::Iid => {
+            FeolsVcov::Iid => {
                 let denominator = if ssc.k_adj {
                     n.checked_sub(k)
                 } else {
@@ -1167,7 +1288,7 @@ impl FeolsFit {
                     Mat::from_fn(self.rank, self.rank, |a, b| s * self.bread[(a, b)])
                 })
             }
-            Vcov::Hetero => {
+            FeolsVcov::Hetero => {
                 let middle = meat(design, score, None)?;
                 let v = sandwich_with_inverse(self.bread.as_ref(), middle.as_ref());
                 let factor = if ssc.k_adj {
@@ -1177,7 +1298,7 @@ impl FeolsFit {
                 };
                 factor.map(|f| Mat::from_fn(self.rank, self.rank, |a, b| f * v[(a, b)]))
             }
-            Vcov::Cluster(ways) => {
+            FeolsVcov::Cluster(ways) => {
                 let singles: Vec<Clusters> = ways
                     .iter()
                     .map(|way| Clusters::from_codes(&Self::clusters_of(fe, way).0))

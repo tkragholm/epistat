@@ -95,9 +95,42 @@ const ALIASED: f64 = 1e-10;
 
 settle!(ConditionalPoissonFit);
 
+/// The data of a conditional Poisson model: a GLM view and the stratum of
+/// each row, whose intercepts are conditioned out.
+#[derive(Clone, Copy, Debug)]
+pub struct ConditionalPoissonData<'a> {
+    glm: GlmData<'a>,
+    strata: &'a Clusters,
+}
+
+impl<'a> ConditionalPoissonData<'a> {
+    /// The design, counts, prior weights and offset of `glm`, within the
+    /// strata `strata`, one code per row.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Input`] for strata of another length than the rows of `glm`.
+    pub fn new(glm: GlmData<'a>, strata: &'a Clusters) -> Result<Self, Error> {
+        crate::error::length("strata", glm.n_rows(), strata.len())?;
+        Ok(Self { glm, strata })
+    }
+
+    /// The design, counts, prior weights and offset.
+    #[must_use]
+    pub const fn glm(&self) -> &GlmData<'a> {
+        &self.glm
+    }
+
+    /// The stratum of each row.
+    #[must_use]
+    pub const fn strata(&self) -> &'a Clusters {
+        self.strata
+    }
+}
+
 epistat_core::spec! {
     /// A conditional Poisson model, as `gnm(eliminate = )` and
-    /// `fixest::fepois`: the counts, weights, offset and the group whose
+    /// `fixest::fepois`: the counts, weights, offset and the strata whose
     /// intercepts are conditioned out by name, the terms, and the controls
     /// of the fit.
     #[derive(Clone, Debug, PartialEq)]
@@ -119,16 +152,16 @@ epistat_core::spec! {
             /// default, or with [`Missing::DropRows`] its row left out and
             /// counted in the fit's diagnostics.
             missing / get_missing: Missing = Missing::Error, r "na.action";
-            /// The order in which the group role numbers its labels, which
-            /// is the order the groups' sums are added in.
-            group_order / get_group_order: CodeOrder = CodeOrder::Natural, r _;
+            /// The order in which the strata role numbers its labels, which
+            /// is the order the strata's sums are added in.
+            strata_order / get_strata_order: CodeOrder = CodeOrder::Natural, r _;
         }
         maybe {
             /// The column of the counts.
             outcome / get_outcome: String as into, r "formula";
-            /// The column of the groups whose intercepts are conditioned
+            /// The column of the strata whose intercepts are conditioned
             /// out, required.
-            group / get_group: String as into, r "eliminate";
+            strata / get_strata: String as into, r "eliminate";
             /// The column of the prior weights.
             weights / get_weights: Weights as into, r "weights";
             /// The column added to the linear predictor.
@@ -404,17 +437,17 @@ impl ConditionalPoisson {
         data: &Table<'_>,
         counts: Option<&[u32]>,
     ) -> Result<ConditionalPoissonFit, FitError<ConditionalPoissonFit, Error>> {
-        let group = self
-            .group
+        let strata = self
+            .strata
             .as_deref()
-            .ok_or(Error::from(InputError::RoleNotSet { role: "group" }))?;
+            .ok_or(Error::from(InputError::RoleNotSet { role: "strata" }))?;
         let roles = Roles {
             outcome: self.outcome.as_deref(),
             weights: self.weights.as_ref(),
             offset: self.offset.as_deref(),
             exposure: None,
-            cluster: Some(group),
-            cluster_order: self.group_order,
+            cluster: Some(strata),
+            cluster_order: self.strata_order,
             terms: &self.terms,
             intercept: Intercept::Absorbed,
         };
@@ -425,38 +458,37 @@ impl ConditionalPoisson {
         if counts.is_some() && self.weights.is_none() {
             bound.weight_kind = WeightKind::Prior;
         }
-        let groups = bound
+        let strata = bound
             .clusters
             .take()
-            .ok_or(Error::from(InputError::RoleNotSet { role: "group" }))?;
+            .ok_or(Error::from(InputError::RoleNotSet { role: "strata" }))?;
         let names = bound.names();
         let view = bind::view(&bound, &names, None)?;
-        bind::finish(self.fit_data(&view, &groups), |mut fit| {
+        let view = ConditionalPoissonData::new(view, &strata)?;
+        bind::finish(self.fit_data(&view), |mut fit| {
             kept.record(&mut fit.diagnostics);
             Ok(fit)
         })
     }
 
     /// Fits the model to the counts of `data` on its design, with its prior
-    /// weights and offset, within the groups of `groups`, one label per row:
-    /// the engine of [`fit`](Self::fit). The specification's roles and terms
-    /// are not read.
+    /// weights and offset, within its strata: the engine of
+    /// [`fit`](Self::fit). The specification's roles and terms are not read.
     ///
     /// # Errors
     ///
     /// [`FitError::Refused`] with the fit when it did not converge and the
     /// policy does not accept it. [`FitError::Failed`] with
-    /// [`Error::Input`] for a control out of range or groups not one per
-    /// row, [`Error::Unsupported`] for weights that are not prior weights,
+    /// [`Error::Input`] for a control out of range,
+    /// [`Error::Unsupported`] for weights that are not prior weights,
     /// [`Error::Response`] for a negative count, [`Error::Undefined`] when
-    /// no group has a positive total and two rows, and [`Error::Singular`]
+    /// no stratum has a positive total and two rows, and [`Error::Singular`]
     /// when the information cannot be factored.
     pub fn fit_data(
         &self,
-        data: &GlmData<'_>,
-        groups: &Clusters,
+        data: &ConditionalPoissonData<'_>,
     ) -> Result<ConditionalPoissonFit, FitError<ConditionalPoissonFit, Error>> {
-        let mut fit = self.fit_unchecked(data, groups)?;
+        let mut fit = self.fit_unchecked(&data.glm, data.strata)?;
         fit.level = self.level;
         fit.settle(self.policy)
     }

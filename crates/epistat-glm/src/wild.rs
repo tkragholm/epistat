@@ -864,7 +864,7 @@ mod tests {
 
     use super::*;
     use crate::absorb::Singletons;
-    use crate::feols::{Feols, GDf, KFixef, Ssc, Vcov};
+    use crate::feols::{Feols, GDf, KFixef, Ssc, FeolsVcov};
     use crate::fit::Glm;
 
     /// Rows in `firms` firms of five, a covariate correlated with the firm,
@@ -925,7 +925,7 @@ mod tests {
             ..Ssc::new()
         };
         let v = fit
-            .vcov(fe, Vcov::Cluster(&[&c.cluster]), ssc)
+            .vcov(fe, FeolsVcov::Cluster(&[&c.cluster]), ssc)
             .unwrap()
             .matrix;
         let b = fit.coefficients[0].unwrap();
@@ -1055,7 +1055,7 @@ mod tests {
         let w = c.weights.as_deref().unwrap();
         let weights = epistat_core::CaseWeights::new(w).unwrap();
         let data = GlmData::builder(x.as_ref(), &c.y)
-            .case_weights(weights)
+            .weights(weights)
             .build()
             .unwrap();
         let fit = Glm::new(Family::Gaussian, Link::Identity)

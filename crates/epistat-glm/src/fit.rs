@@ -308,6 +308,7 @@
 //!    inner products, triangular inversion and the Cholesky factorisation.
 
 use epistat_core::Missing;
+use epistat_core::covariance::Vcov;
 use epistat_core::{
     CodeOrder, Covariance, Diagnostics, FitError, FitPolicy, Level, WeightKind, Weights,
 };
@@ -372,8 +373,8 @@ epistat_core::spec! {
             /// Which steps are halved; see the
             /// [module documentation](self#step-halving).
             step_halving / get_step_halving: StepHalving = StepHalving::Invalid, r _;
-            /// The small-sample form of the robust covariance that a cluster
-            /// role or sampling weights make the default; `ClusterCount` is
+            /// The small-sample form of the sandwich, under [`Vcov::Robust`]
+            /// and [`Vcov::Cluster`]; `ClusterCount` is
             /// `sandwich::vcovCL`'s default for a `glm`.
             sandwich / get_sandwich: SandwichType = SandwichType::ClusterCount, r "type";
             /// The order in which the cluster role numbers its labels.
@@ -397,13 +398,13 @@ epistat_core::spec! {
             cluster / get_cluster: String as into, r "cluster";
             /// Starting coefficients, one per column of the design.
             start / get_start: Vec<f64> as into, r "start";
-            /// A heteroskedasticity-robust covariance without clusters, of
-            /// this form, as the default of the fit's table:
-            /// `sandwich::vcovHC(fit, type)` with `Unadjusted` for HC0,
-            /// `Hc1` and `Hc3`. It also sets the form under sampling
-            /// weights. With a cluster role the form is
-            /// [`sandwich`](Self::sandwich)'s, and setting both is refused.
-            robust / get_robust: SandwichType, r "vcov";
+            /// The covariance the fit's table reports. Unset, it is
+            /// [`Vcov::Cluster`] with a cluster role, [`Vcov::Robust`] under
+            /// sampling weights, and [`Vcov::ModelBased`] otherwise.
+            /// [`Vcov::Robust`] is `sandwich::vcovHC(fit, type)` with the
+            /// form of [`sandwich`](Self::sandwich); the model-based
+            /// covariance is refused under sampling weights.
+            vcov / get_vcov: Vcov, r "vcov";
         }
     }
 }

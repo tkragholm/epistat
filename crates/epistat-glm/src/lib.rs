@@ -258,7 +258,7 @@ pub use epistat_linalg::{Mat, MatRef};
 pub use epistat_stats::logistic::expit;
 pub use error::Error;
 pub use family::{Family, Link};
-pub use feols::{Feols, FeolsCovariance, FeolsFit, GDf, KFixef, Ssc, Vcov};
+pub use feols::{Feols, FeolsCovariance, FeolsFit, FeolsVcov, GDf, KFixef, Ssc};
 pub use fit::{ConvergenceRule, Glm, GlmFit, StepHalving};
 pub use gee::{Association, Correlation, Gee, GeeFit, RobustVariance};
 pub use hypotheses::{RobustReference, Variance, WaldReference};
@@ -296,7 +296,8 @@ pub use epistat_stats::Error as StatsError;
 /// let fit = Glm::poisson(Link::Log)
 ///     .outcome("y")
 ///     .terms("x")
-///     .robust(SandwichType::Hc1)
+///     .vcov(Vcov::Robust)
+///     .sandwich(SandwichType::Hc1)
 ///     .fit(&data)?;
 /// assert!(fit.tidy()?.get("x").is_some());
 /// # Ok::<(), Box<dyn std::error::Error>>(())
@@ -306,7 +307,7 @@ pub mod prelude {
         Absorb, Association, BrantTest, Correlation, ElasticNet, ElasticNetFit, Family, Feols,
         FeolsFit, FixedEffects, Gee, GeeFit, Glm, GlmFit, Link, Mat, MatRef, Multinom, MultinomFit,
         NegBin, NegBinFit, Ordinal, OrdinalFit, OrdinalLink, PenaltyFactors, ResponseScaling,
-        RiskFit, RiskRegression, RiskScale, SandwichType, ThetaRule, Vcov, between_within, brant,
+        RiskFit, RiskRegression, RiskScale, SandwichType, ThetaRule, between_within, brant,
         expit,
     };
     pub use epistat_core::{

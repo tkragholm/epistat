@@ -102,7 +102,8 @@ use epistat_stats::dist::gamma::{digamma, ln_gamma, trigamma};
 use rayon::prelude::*;
 
 use epistat_core::Missing;
-use epistat_core::{CodeOrder, Estimator, FitError, FitPolicy, Level, Table, Weights};
+use epistat_core::covariance::Vcov;
+use epistat_core::{CodeOrder, Estimator, FitError, FitPolicy, InputError, Level, Table, Weights};
 use epistat_linalg::design::{Intercept, Terms};
 
 use crate::bind::{self, Roles, Settle, settle};
@@ -152,7 +153,8 @@ epistat_core::spec! {
             /// default, or with [`Missing::DropRows`] its row left out and
             /// counted in the fit's diagnostics.
             missing / get_missing: Missing = Missing::Error, r "na.action";
-            /// The small-sample form of the sandwich under a cluster role.
+            /// The small-sample form of the sandwich, under [`Vcov::Robust`]
+            /// and [`Vcov::Cluster`].
             sandwich / get_sandwich: SandwichType = SandwichType::ClusterCount, r "type";
             /// The order in which the cluster role numbers its labels.
             cluster_order / get_cluster_order: CodeOrder = CodeOrder::Natural, r _;
@@ -175,6 +177,10 @@ epistat_core::spec! {
             /// The column of the clusters of the robust covariance, which
             /// then is the default of the fit's table.
             cluster / get_cluster: String as into, r "cluster";
+            /// The covariance the fit's table reports: unset, it is
+            /// [`Vcov::Cluster`] with a cluster role and
+            /// [`Vcov::ModelBased`] otherwise.
+            vcov / get_vcov: Vcov, r "vcov";
         }
     }
 }
@@ -228,13 +234,27 @@ impl NegBin {
         let view = bind::view(&bound, &names, None)?;
         bind::finish(self.fit_data(&view), |mut fit| {
             kept.record(&mut fit.diagnostics);
-            if bound.clusters.is_some() {
+            let vcov = self.vcov.unwrap_or(if bound.clusters.is_some() {
+                Vcov::Cluster
+            } else {
+                Vcov::ModelBased
+            });
+            let clusters = match vcov {
+                Vcov::Cluster => Some(
+                    bound
+                        .clusters
+                        .as_ref()
+                        .ok_or(InputError::RoleNotSet { role: "cluster" })?,
+                ),
+                _ => None,
+            };
+            if vcov != Vcov::ModelBased {
                 fit.glm.robust = Some(crate::robust::sandwich_of_finite(
                     self.link,
                     &fit.glm,
                     view.x(),
                     view.y(),
-                    bound.clusters.as_ref(),
+                    clusters,
                     self.sandwich,
                 )?);
             }

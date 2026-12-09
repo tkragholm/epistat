@@ -1,7 +1,10 @@
 //! [`Glm::fit`] on a table, and the prediction of its fit for new rows.
 
 use epistat_core::role::Nulls;
-use epistat_core::{Col, Estimator, FitError, Predict, Prediction, Table, Tidy, VarianceKind};
+use epistat_core::covariance::Vcov;
+use epistat_core::{
+    Col, Estimator, FitError, InputError, Predict, Prediction, Table, Tidy, VarianceKind,
+};
 use epistat_stats::dist::{normal, t};
 
 use crate::bind::{self, Bound, Roles};
@@ -81,12 +84,6 @@ impl Glm {
         data: &Table<'_>,
         counts: Option<&[u32]>,
     ) -> Result<GlmFit, FitError<GlmFit, Error>> {
-        if self.get_robust().is_some() && self.get_cluster().is_some() {
-            return Err(Error::Invalid(
-                "both robust and a cluster role: the clustered sandwich's form is set by sandwich",
-            )
-            .into());
-        }
         let roles = self.roles();
         let kept = bind::Kept::rows(data, &roles.columns(), *self.get_missing(), counts)?;
         let bound = bind::bind(&roles, kept.table(data), kept.counts(counts))?;
@@ -109,22 +106,37 @@ impl Glm {
         bound: &Bound<'_>,
     ) -> Result<GlmFit, Error> {
         let sampling = bound.weight_kind == epistat_core::WeightKind::Sampling;
-        let form = match (&bound.clusters, self.get_robust()) {
-            (Some(_), _) => Some(*self.get_sandwich()),
-            (None, Some(&form)) => Some(form),
-            (None, None) if sampling => Some(*self.get_sandwich()),
-            (None, None) => None,
+        let vcov = match (self.get_vcov(), &bound.clusters) {
+            (Some(&vcov), _) => vcov,
+            (None, Some(_)) => Vcov::Cluster,
+            (None, None) if sampling => Vcov::Robust,
+            (None, None) => Vcov::ModelBased,
         };
-        if let Some(form) = form {
+        let clusters = match vcov {
+            Vcov::ModelBased if sampling => {
+                return Err(Error::Unsupported {
+                    what: "the model-based covariance under sampling weights",
+                });
+            }
+            Vcov::Cluster => Some(
+                bound
+                    .clusters
+                    .as_ref()
+                    .ok_or(InputError::RoleNotSet { role: "cluster" })?,
+            ),
+            _ => None,
+        };
+        if vcov != Vcov::ModelBased {
+            let form = *self.get_sandwich();
             fit.robust = Some(crate::robust::sandwich_of_finite(
                 *self.get_link(),
                 &fit,
                 view.x(),
                 view.y(),
-                bound.clusters.as_ref(),
+                clusters,
                 form,
             )?);
-            fit.robust_form = Some(form.label(bound.clusters.is_some()));
+            fit.robust_form = Some(form.label(clusters.is_some()));
         }
         fit.coding = Some(bound.design.coding().clone());
         Ok(fit)

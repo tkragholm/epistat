@@ -172,6 +172,100 @@ epistat_core::spec! {
     }
 }
 
+/// The data of a [`Within`] fit: the outcome, the regressors as columns,
+/// the cluster of each row and optional weights, checked once when built.
+#[derive(Clone, Copy, Debug)]
+pub struct WithinData<'a> {
+    y: &'a [f64],
+    columns: &'a [&'a [f64]],
+    weights: Option<&'a [f64]>,
+    clusters: &'a Clusters,
+}
+
+/// The builder of [`WithinData`].
+#[derive(Clone, Copy, Debug)]
+#[must_use]
+pub struct WithinDataBuilder<'a> {
+    data: WithinData<'a>,
+}
+
+impl<'a> WithinData<'a> {
+    /// The outcome `y` on the regressors `columns`, one value per row each,
+    /// with the cluster of each row.
+    pub const fn builder(
+        y: &'a [f64],
+        columns: &'a [&'a [f64]],
+        clusters: &'a Clusters,
+    ) -> WithinDataBuilder<'a> {
+        WithinDataBuilder {
+            data: Self {
+                y,
+                columns,
+                weights: None,
+                clusters,
+            },
+        }
+    }
+
+    /// The outcome.
+    #[must_use]
+    pub const fn y(&self) -> &'a [f64] {
+        self.y
+    }
+
+    /// The regressors.
+    #[must_use]
+    pub const fn columns(&self) -> &'a [&'a [f64]] {
+        self.columns
+    }
+
+    /// The weights, 1 for every row when `None`.
+    #[must_use]
+    pub const fn weights(&self) -> Option<&'a [f64]> {
+        self.weights
+    }
+
+    /// The cluster of each row.
+    #[must_use]
+    pub const fn clusters(&self) -> &'a Clusters {
+        self.clusters
+    }
+}
+
+impl<'a> WithinDataBuilder<'a> {
+    /// A weight for each row.
+    pub const fn weights(mut self, weights: &'a [f64]) -> Self {
+        self.data.weights = Some(weights);
+        self
+    }
+
+    /// The view, checked.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Input`] for no columns, a column, weight or cluster list of
+    /// another length than `y`, a value that is not finite, or a weight that
+    /// is negative or not finite.
+    pub fn build(self) -> Result<WithinData<'a>, Error> {
+        let data = self.data;
+        let n = data.y.len();
+        if data.columns.is_empty() {
+            return Err(Error::Invalid("the model has no regressor"));
+        }
+        check::finite("outcome", data.y)?;
+        for (index, column) in data.columns.iter().enumerate() {
+            length("regressor", n, column.len())?;
+            check::finite_column("regressor", index, column)?;
+        }
+        if let Some(weight) = data.weights {
+            length("weight", n, weight.len())?;
+            weights("weight", weight)?;
+        }
+        length("clusters", n, data.clusters.len())?;
+        Ok(data)
+    }
+}
+
 /// The coefficients of a fit by [`Within`], one per regressor in the order
 /// of the design.
 #[derive(Clone, Debug, PartialEq)]
@@ -234,68 +328,47 @@ impl Within {
                     .map_or(&[][..], |column| column.as_slice())
             })
             .collect();
-        let ones;
-        let weight = match bound.weights() {
-            Some(w) => w,
-            None => {
-                ones = vec![1.0; data.n_rows()];
-                &ones
-            }
-        };
         let clusters = bound
             .clusters
             .as_ref()
             .ok_or(InputError::RoleNotSet { role: "cluster" })?;
-        let bootstrap = self
-            .bootstrap
-            .unwrap_or(Bootstrap::new(0, epistat_core::Seed(0)));
-        let mut fit = self.fit_data(
-            bound.outcome.values(),
-            &columns,
-            weight,
-            clusters,
-            bootstrap,
-        )?;
+        let mut view = WithinData::builder(bound.outcome.values(), &columns, clusters);
+        if let Some(w) = bound.weights() {
+            view = view.weights(w);
+        }
+        let mut fit = self.fit_data(&view.build()?)?;
         fit.names = Some(bound.design.names().to_vec());
         fit.coding = Some(bound.design.coding().clone());
         kept.record(&mut fit.diagnostics);
         Ok(fit)
     }
 
-    /// Fit `y` on the `columns` with the absorbed intercepts of
-    /// the specification's centre, weights `weight`, and the pairs cluster
-    /// bootstrap over `clusters`, the engine of [`fit`](Self::fit). The
-    /// specification's roles, terms and bootstrap are not read. See the
-    /// [module documentation](self).
+    /// Fits the outcome of `data` on its columns with the absorbed
+    /// intercepts of the specification's centre, its weights, and the pairs
+    /// cluster bootstrap of the specification over its clusters: the engine
+    /// of [`fit`](Self::fit). The specification's roles and terms are not
+    /// read. See the [module documentation](self).
     ///
     /// # Errors
     ///
-    /// [`Error::Input`] for no columns, a column, weight or cluster list of
-    /// another length than `y`, a value that is not finite, or a weight that
-    /// is negative or not finite; [`Error::Undefined`] for a group of zero
-    /// total weight; [`Error::Sum`] for a fixed-point total out of range.
-    pub fn fit_data(
-        &self,
-        y: &[f64],
-        columns: &[&[f64]],
-        weight: &[f64],
-        clusters: &Clusters,
-        bootstrap: Bootstrap,
-    ) -> Result<WithinFit, Error> {
+    /// [`Error::Undefined`] for a group of zero total weight;
+    /// [`Error::Sum`] for decimals out of range or a fixed-point total out
+    /// of range.
+    pub fn fit_data(&self, data: &WithinData<'_>) -> Result<WithinFit, Error> {
+        let (y, columns, clusters) = (data.y, data.columns, data.clusters);
+        let ones;
+        let weight = match data.weights {
+            Some(w) => w,
+            None => {
+                ones = vec![1.0; y.len()];
+                &ones
+            }
+        };
+        let bootstrap = self
+            .bootstrap
+            .unwrap_or(Bootstrap::new(0, epistat_core::Seed(0)));
         let n = y.len();
         let k = columns.len();
-        if k == 0 {
-            return Err(Error::Invalid("the model has no regressor"));
-        }
-        check::finite("outcome", y)?;
-        for (index, column) in columns.iter().enumerate() {
-            length("regressor", n, column.len())?;
-            check::finite_column("regressor", index, column)?;
-        }
-        length("weight", n, weight.len())?;
-        weights("weight", weight)?;
-        length("clusters", n, clusters.len())?;
-
         let sums = FixedPoint::new(self.decimals).map_err(Error::Sum)?;
         let centred = self.centre_columns(sums, y, columns, weight, clusters)?;
         let terms = Layout::new(k);
