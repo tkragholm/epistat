@@ -11,17 +11,18 @@ and scaling by powers of two, so they are the same on every platform and can be
 reproduced exactly in another language. Draws that take a logarithm, a sine
 or a cosine use those of `epistat_simd::math`, which are the same on every
 platform but can differ in the last bit from another language's maths library.
-Replicate seeds come from `replicate_seed(base, r)`, so a replicate draws the
+Replicate seeds come from `replicate_seed(base, r)`, with the base a `Seed`,
+so a replicate draws the
 same values whichever thread runs it.
 
 The streams are not those of R: nothing here reproduces what `set.seed()`
 gives, since R's default generator is Mersenne Twister.
 
 ```rust
-use epistat_rng::{Stream, replicate_seed, resample_counts};
+use epistat_rng::{Seed, Stream, replicate_seed, resample_counts};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let base = 20_381;
+    let base = Seed(20_381);
     for replicate in 0..3 {
         let seed = replicate_seed(base, replicate);
         let counts = resample_counts(10, seed);

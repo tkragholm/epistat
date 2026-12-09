@@ -47,11 +47,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 The same interval from the one-sample t-test, with its test of the mean 5:
 
 ```rust
-use epistat_stats::ttest::{TTestOptions, one_sample};
+use epistat_stats::ttest::TTest;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let x = [4.1, 5.0, 5.6, 4.8, 5.3, 6.0, 4.4, 5.1];
-    let result = one_sample(&x, TTestOptions { null: 5.0, ..TTestOptions::default() })?;
+    let result = TTest::new().mu(5.0).one_sample(&x)?;
     println!("{}, {}", result.estimate, result.test);
     Ok(())
 }
