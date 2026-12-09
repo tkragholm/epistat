@@ -245,28 +245,67 @@ pub struct Ends {
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Bounds {
+    effect: Ends,
+    risk1: Ends,
+    risk0: Ends,
+    risk_ratio: Option<ratio::RiskRatio>,
+}
+
+impl Bounds {
     /// The average effect, `E[Y(1)] - E[Y(0)]`.
-    pub effect: Ends,
+    #[must_use]
+    pub const fn effect(&self) -> &Ends {
+        &self.effect
+    }
+
     /// The risk with the treatment, `E[Y(1)]`.
-    pub risk1: Ends,
+    #[must_use]
+    pub const fn risk1(&self) -> &Ends {
+        &self.risk1
+    }
+
     /// The risk without it, `E[Y(0)]`.
-    pub risk0: Ends,
+    #[must_use]
+    pub const fn risk0(&self) -> &Ends {
+        &self.risk0
+    }
+
     /// The sharp bounds on the risk ratio `E[Y(1)] / E[Y(0)]`, `None` when
     /// the risk without the treatment is 0 throughout; see [`ratio`].
-    pub risk_ratio: Option<ratio::RiskRatio>,
+    #[must_use]
+    pub fn risk_ratio(&self) -> Option<&ratio::RiskRatio> {
+        self.risk_ratio.as_ref()
+    }
 }
 
 /// The result of [`ate_bounds`].
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct AteBounds {
+    bounds: Bounds,
+    assumptions: Assumptions,
+    one_arm: Vec<usize>,
+}
+
+impl AteBounds {
     /// The bounds.
-    pub bounds: Bounds,
+    #[must_use]
+    pub const fn bounds(&self) -> &Bounds {
+        &self.bounds
+    }
+
     /// The assumptions they rest on.
-    pub assumptions: Assumptions,
+    #[must_use]
+    pub const fn assumptions(&self) -> &Assumptions {
+        &self.assumptions
+    }
+
     /// The strata, by position, with persons in one arm only and a weight
     /// above 0, where the selection assumption restricts nothing.
-    pub one_arm: Vec<usize>,
+    #[must_use]
+    pub fn one_arm(&self) -> &[usize] {
+        &self.one_arm
+    }
 }
 
 /// The bounds on the average effect of the treatment of the tables
@@ -287,7 +326,7 @@ pub struct AteBounds {
 ///     unexposed_noncases: 260.0,
 /// };
 /// let manski = ate_bounds(&[table], &BoundsOptions::new())?.expect("no assumptions");
-/// let (lower, upper) = (manski.bounds.effect.lower.value, manski.bounds.effect.upper.value);
+/// let (lower, upper) = (manski.bounds().effect().lower.value, manski.bounds().effect().upper.value);
 /// assert!((upper - lower - 1.0).abs() < 1e-12);
 ///
 /// let options = BoundsOptions::new().assumptions(Assumptions {
@@ -295,8 +334,8 @@ pub struct AteBounds {
 ///     selection: Some(Monotone::Increasing),
 /// });
 /// let both = ate_bounds(&[table], &options)?.expect("the treated have the higher risk");
-/// assert_eq!(both.bounds.effect.lower.value, 0.0);
-/// assert!((both.bounds.effect.upper.value - (0.3 - 40.0 / 300.0)).abs() < 1e-12);
+/// assert_eq!(both.bounds().effect().lower.value, 0.0);
+/// assert!((both.bounds().effect().upper.value - (0.3 - 40.0 / 300.0)).abs() < 1e-12);
 /// # Ok::<(), epistat_epi::Error>(())
 /// ```
 ///

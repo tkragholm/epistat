@@ -47,7 +47,7 @@
 //!
 //! let tables = mantel_haenszel::tables_from_table(&data, "sex", "treated", "admitted")?;
 //! let pooled = mantel_haenszel::odds_ratio(&tables, Level::P95)?;
-//! println!("odds ratio within sex {}", pooled.estimate);
+//! println!("odds ratio within sex {}", pooled.estimate());
 //!
 //! let events = ObservedExpected { observed: 30.0, expected: 20.0 };
 //! let ratio = sir::sir(events, Level::P95, SirInterval::Exact)?;
@@ -154,7 +154,7 @@ pub use epistat_core::{Classify, ErrorKind, InputError};
 ///     .build()?;
 /// let table = Counts2x2::from_table(&data, "treated", "case")?;
 /// let pooled = mantel_haenszel::odds_ratio(&[table], Level::P95)?;
-/// assert!((pooled.estimate.estimate - 4.0).abs() < 1e-12);
+/// assert!((pooled.estimate().estimate - 4.0).abs() < 1e-12);
 /// # Ok::<(), epistat_epi::Error>(())
 /// ```
 pub mod prelude {

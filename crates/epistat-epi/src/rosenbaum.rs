@@ -249,16 +249,43 @@ pub enum WilcoxonDistribution {
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct WilcoxonBounds {
+    gamma: f64,
+    pairs: usize,
+    statistic: f64,
+    p_lower: f64,
+    p_upper: f64,
+}
+
+impl WilcoxonBounds {
     /// The sensitivity parameter.
-    pub gamma: f64,
+    #[must_use]
+    pub const fn gamma(&self) -> f64 {
+        self.gamma
+    }
+
     /// The number of pairs with a non-zero difference.
-    pub pairs: usize,
+    #[must_use]
+    pub const fn pairs(&self) -> usize {
+        self.pairs
+    }
+
     /// The signed rank statistic, the rank sum of the positive differences.
-    pub statistic: f64,
+    #[must_use]
+    pub const fn statistic(&self) -> f64 {
+        self.statistic
+    }
+
     /// The smaller bound of the one-sided p-value.
-    pub p_lower: f64,
+    #[must_use]
+    pub const fn p_lower(&self) -> f64 {
+        self.p_lower
+    }
+
     /// The larger bound of the one-sided p-value.
-    pub p_upper: f64,
+    #[must_use]
+    pub const fn p_upper(&self) -> f64 {
+        self.p_upper
+    }
 }
 
 /// The bounds of the one-sided signed rank test of positive differences.
@@ -481,12 +508,29 @@ fn shifted_statistic(sorted: &[f64], tau: f64) -> f64 {
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct HodgesLehmannBounds {
+    gamma: f64,
+    lower: f64,
+    upper: f64,
+}
+
+impl HodgesLehmannBounds {
     /// The sensitivity parameter.
-    pub gamma: f64,
+    #[must_use]
+    pub const fn gamma(&self) -> f64 {
+        self.gamma
+    }
+
     /// The lower bound of the estimate.
-    pub lower: f64,
+    #[must_use]
+    pub const fn lower(&self) -> f64 {
+        self.lower
+    }
+
     /// The upper bound of the estimate.
-    pub upper: f64,
+    #[must_use]
+    pub const fn upper(&self) -> f64 {
+        self.upper
+    }
 }
 
 /// The bounds of the Hodges-Lehmann estimate of the shift of paired
@@ -851,19 +895,51 @@ pub fn m_scores(sets: &[Vec<f64>], spec: &MScore) -> Result<Vec<Vec<f64>>, Error
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SetBounds {
+    gamma: f64,
+    statistic: f64,
+    expectation: f64,
+    variance: f64,
+    deviate: f64,
+    p_upper: f64,
+}
+
+impl SetBounds {
     /// The sensitivity parameter.
-    pub gamma: f64,
+    #[must_use]
+    pub const fn gamma(&self) -> f64 {
+        self.gamma
+    }
+
     /// The sum over sets of the treated unit's score.
-    pub statistic: f64,
+    #[must_use]
+    pub const fn statistic(&self) -> f64 {
+        self.statistic
+    }
+
     /// The largest expectation of the statistic under `gamma`.
-    pub expectation: f64,
+    #[must_use]
+    pub const fn expectation(&self) -> f64 {
+        self.expectation
+    }
+
     /// The variance at that expectation.
-    pub variance: f64,
+    #[must_use]
+    pub const fn variance(&self) -> f64 {
+        self.variance
+    }
+
     /// The standardised statistic, `(statistic - expectation) / sqrt(variance)`.
-    pub deviate: f64,
+    #[must_use]
+    pub const fn deviate(&self) -> f64 {
+        self.deviate
+    }
+
     /// The upper bound of the one-sided p-value, the normal tail of the
     /// deviate.
-    pub p_upper: f64,
+    #[must_use]
+    pub const fn p_upper(&self) -> f64 {
+        self.p_upper
+    }
 }
 
 /// The bound of the one-sided test from the scores of matched sets, the

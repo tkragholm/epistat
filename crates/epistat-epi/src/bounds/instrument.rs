@@ -174,17 +174,39 @@ pub enum Defiers {
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct IvBounds {
+    natural: Option<Bounds>,
+    sharp: Option<Bounds>,
+    instrumental_inequalities: bool,
+    monotonicity_inequalities: bool,
+}
+
+impl IvBounds {
     /// The natural bounds, `None` when the data contradict the mean
     /// independence they rest on.
-    pub natural: Option<Bounds>,
+    #[must_use]
+    pub fn natural(&self) -> Option<&Bounds> {
+        self.natural.as_ref()
+    }
+
     /// The sharp bounds of Balke and Pearl, without defiers when they are
     /// excluded; `None` when the inequalities of that model fail.
-    pub sharp: Option<Bounds>,
+    #[must_use]
+    pub fn sharp(&self) -> Option<&Bounds> {
+        self.sharp.as_ref()
+    }
+
     /// Whether the instrumental inequalities hold.
-    pub instrumental_inequalities: bool,
+    #[must_use]
+    pub const fn instrumental_inequalities(&self) -> bool {
+        self.instrumental_inequalities
+    }
+
     /// Whether the monotonicity inequalities hold, which a model without
     /// defiers needs.
-    pub monotonicity_inequalities: bool,
+    #[must_use]
+    pub const fn monotonicity_inequalities(&self) -> bool {
+        self.monotonicity_inequalities
+    }
 }
 
 /// Two candidates within this distance tie; see the [module](self).
@@ -473,10 +495,10 @@ impl Shares {
 ///     },
 /// ];
 /// let got = iv_bounds(&tables, Defiers::Allowed)?;
-/// assert!(got.instrumental_inequalities);
-/// let sharp = got.sharp.expect("the inequalities hold");
-/// assert!((sharp.effect.lower.value + 0.0054).abs() < 1e-4);
-/// assert!((sharp.effect.upper.value - 0.1946).abs() < 1e-4);
+/// assert!(got.instrumental_inequalities());
+/// let sharp = got.sharp().expect("the inequalities hold");
+/// assert!((sharp.effect().lower.value + 0.0054).abs() < 1e-4);
+/// assert!((sharp.effect().upper.value - 0.1946).abs() < 1e-4);
 /// # Ok::<(), epistat_epi::Error>(())
 /// ```
 ///

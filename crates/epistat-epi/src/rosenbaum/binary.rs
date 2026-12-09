@@ -81,20 +81,57 @@ pub enum BinaryDistribution {
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct BinaryBounds {
+    gamma: f64,
+    informative: usize,
+    statistic: u64,
+    expectation: f64,
+    variance: f64,
+    p_lower: f64,
+    p_upper: f64,
+}
+
+impl BinaryBounds {
     /// The sensitivity parameter.
-    pub gamma: f64,
+    #[must_use]
+    pub const fn gamma(&self) -> f64 {
+        self.gamma
+    }
+
     /// The strata whose margins leave the number of treated cases free.
-    pub informative: usize,
+    #[must_use]
+    pub const fn informative(&self) -> usize {
+        self.informative
+    }
+
     /// The number of treated cases, over all strata.
-    pub statistic: u64,
+    #[must_use]
+    pub const fn statistic(&self) -> u64 {
+        self.statistic
+    }
+
     /// The largest expectation of the statistic under `gamma`.
-    pub expectation: f64,
+    #[must_use]
+    pub const fn expectation(&self) -> f64 {
+        self.expectation
+    }
+
     /// The variance at that expectation.
-    pub variance: f64,
+    #[must_use]
+    pub const fn variance(&self) -> f64 {
+        self.variance
+    }
+
     /// The smaller bound of the one-sided p-value.
-    pub p_lower: f64,
+    #[must_use]
+    pub const fn p_lower(&self) -> f64 {
+        self.p_lower
+    }
+
     /// The larger bound of the one-sided p-value.
-    pub p_upper: f64,
+    #[must_use]
+    pub const fn p_upper(&self) -> f64 {
+        self.p_upper
+    }
 }
 
 /// The margins of a stratum: cases, non-cases, treated, and the range of

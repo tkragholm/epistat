@@ -1118,25 +1118,72 @@ pub(crate) fn parameter_names<S: Strata>() -> [String; 4] {
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 pub struct ProbResult {
+    risk_ratio: Option<Estimate>,
+    odds_ratio: Option<Estimate>,
+    risk_difference: Option<Estimate>,
+    risk_ratio_total: Option<Estimate>,
+    odds_ratio_total: Option<Estimate>,
+    risk_difference_total: Option<Estimate>,
+    n_draws_used: usize,
+    n_discarded: usize,
+    draws: Draws<Measures>,
+}
+
+impl ProbResult {
     /// The risk ratio with systematic error only.
-    pub risk_ratio: Option<Estimate>,
+    #[must_use]
+    pub fn risk_ratio(&self) -> Option<&Estimate> {
+        self.risk_ratio.as_ref()
+    }
+
     /// The odds ratio with systematic error only.
-    pub odds_ratio: Option<Estimate>,
+    #[must_use]
+    pub fn odds_ratio(&self) -> Option<&Estimate> {
+        self.odds_ratio.as_ref()
+    }
+
     /// The risk difference with systematic error only.
-    pub risk_difference: Option<Estimate>,
+    #[must_use]
+    pub fn risk_difference(&self) -> Option<&Estimate> {
+        self.risk_difference.as_ref()
+    }
+
     /// The risk ratio with systematic and random error.
-    pub risk_ratio_total: Option<Estimate>,
+    #[must_use]
+    pub fn risk_ratio_total(&self) -> Option<&Estimate> {
+        self.risk_ratio_total.as_ref()
+    }
+
     /// The odds ratio with systematic and random error.
-    pub odds_ratio_total: Option<Estimate>,
+    #[must_use]
+    pub fn odds_ratio_total(&self) -> Option<&Estimate> {
+        self.odds_ratio_total.as_ref()
+    }
+
     /// The risk difference with systematic and random error.
-    pub risk_difference_total: Option<Estimate>,
+    #[must_use]
+    pub fn risk_difference_total(&self) -> Option<&Estimate> {
+        self.risk_difference_total.as_ref()
+    }
+
     /// The draws kept.
-    pub n_draws_used: usize,
+    #[must_use]
+    pub const fn n_draws_used(&self) -> usize {
+        self.n_draws_used
+    }
+
     /// The draws discarded because a parameter or a corrected cell was out of
     /// range.
-    pub n_discarded: usize,
+    #[must_use]
+    pub const fn n_discarded(&self) -> usize {
+        self.n_discarded
+    }
+
     /// Every draw, kept or discarded, in the order drawn.
-    pub draws: Draws<Measures>,
+    #[must_use]
+    pub const fn draws(&self) -> &Draws<Measures> {
+        &self.draws
+    }
 }
 
 /// The corrected measures of one draw.
@@ -1657,17 +1704,44 @@ pub(crate) const SELECTION_NAMES: [&str; 4] = [
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 pub struct AdjustedResult {
+    adjusted: Option<Estimate>,
+    adjusted_total: Option<Estimate>,
+    n_draws_used: usize,
+    n_discarded: usize,
+    draws: Draws<f64>,
+}
+
+impl AdjustedResult {
     /// The adjusted measure with systematic error only.
-    pub adjusted: Option<Estimate>,
+    #[must_use]
+    pub fn adjusted(&self) -> Option<&Estimate> {
+        self.adjusted.as_ref()
+    }
+
     /// The adjusted measure with systematic and random error.
-    pub adjusted_total: Option<Estimate>,
+    #[must_use]
+    pub fn adjusted_total(&self) -> Option<&Estimate> {
+        self.adjusted_total.as_ref()
+    }
+
     /// The draws kept.
-    pub n_draws_used: usize,
+    #[must_use]
+    pub const fn n_draws_used(&self) -> usize {
+        self.n_draws_used
+    }
+
     /// The draws discarded because a parameter was out of range or a stratum
     /// cell negative.
-    pub n_discarded: usize,
+    #[must_use]
+    pub const fn n_discarded(&self) -> usize {
+        self.n_discarded
+    }
+
     /// Every draw, kept or discarded, in the order drawn.
-    pub draws: Draws<f64>,
+    #[must_use]
+    pub const fn draws(&self) -> &Draws<f64> {
+        &self.draws
+    }
 }
 
 /// The adjusted value of every draw, summarised.

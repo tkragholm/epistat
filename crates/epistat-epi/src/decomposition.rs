@@ -142,12 +142,29 @@ use crate::rates::StrataPair;
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Decomposition {
+    gap: f64,
+    composition: f64,
+    rate: f64,
+}
+
+impl Decomposition {
     /// The overall rate of A minus that of B.
-    pub gap: f64,
+    #[must_use]
+    pub const fn gap(&self) -> f64 {
+        self.gap
+    }
+
     /// The part from the difference in shares.
-    pub composition: f64,
+    #[must_use]
+    pub const fn composition(&self) -> f64 {
+        self.composition
+    }
+
     /// The part from the difference in rates.
-    pub rate: f64,
+    #[must_use]
+    pub const fn rate(&self) -> f64 {
+        self.rate
+    }
 }
 
 impl std::fmt::Display for Decomposition {
@@ -366,8 +383,8 @@ fn share_values(weights: &[f64]) -> Option<Vec<f64>> {
 ///     reference_shares: &[0.5, 0.5],
 ///     reference_rates: &[4.0, 12.0],
 /// })?;
-/// assert_eq!(d.gap, 2.0);
-/// assert_eq!(d.composition + d.rate, d.gap);
+/// assert_eq!(d.gap(), 2.0);
+/// assert_eq!(d.composition() + d.rate(), d.gap());
 /// # Ok::<(), epistat_epi::Error>(())
 /// ```
 ///
@@ -495,18 +512,45 @@ pub struct LevelSplit {
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct LevelDecomposition {
+    gap: f64,
+    at_reference_rates: LevelSplit,
+    at_own_rates: LevelSplit,
+    shared: usize,
+    unmatched: usize,
+}
+
+impl LevelDecomposition {
     /// The overall rate of A minus that of B, each over its own strata.
-    pub gap: f64,
+    #[must_use]
+    pub const fn gap(&self) -> f64 {
+        self.gap
+    }
+
     /// The split with B's rates as the standard: `composition = sum((a - b)
     /// q)` and `rate = sum(a (r - q))` over the shared strata.
-    pub at_reference_rates: LevelSplit,
+    #[must_use]
+    pub const fn at_reference_rates(&self) -> &LevelSplit {
+        &self.at_reference_rates
+    }
+
     /// The split with A's rates as the standard: `composition = sum((a - b)
     /// r)` and `rate = sum(b (r - q))` over the shared strata.
-    pub at_own_rates: LevelSplit,
+    #[must_use]
+    pub const fn at_own_rates(&self) -> &LevelSplit {
+        &self.at_own_rates
+    }
+
     /// Strata with positive weight in both populations.
-    pub shared: usize,
+    #[must_use]
+    pub const fn shared(&self) -> usize {
+        self.shared
+    }
+
     /// Strata with positive weight in one population only.
-    pub unmatched: usize,
+    #[must_use]
+    pub const fn unmatched(&self) -> usize {
+        self.unmatched
+    }
 }
 
 /// The Kitagawa decomposition of two weighted means whose populations need
@@ -685,7 +729,7 @@ pub struct LevelBootstrap {
 impl LevelBootstrap {
     /// One quantity of the decomposition at the point and in each replicate,
     /// undefined where the decomposition is. For example
-    /// `boot.replicated(|d| d.at_reference_rates.composition)`.
+    /// `boot.replicated(|d| d.at_reference_rates().composition)`.
     #[must_use]
     pub fn replicated(&self, part: impl Fn(&LevelDecomposition) -> f64) -> Replicated {
         Replicated::new(
@@ -908,14 +952,36 @@ fn part_variances(
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PoissonDecomposition {
+    gap: Estimate,
+    composition: Estimate,
+    rate: Estimate,
+    covariance: f64,
+}
+
+impl PoissonDecomposition {
     /// The crude rate of A minus that of B.
-    pub gap: Estimate,
+    #[must_use]
+    pub const fn gap(&self) -> &Estimate {
+        &self.gap
+    }
+
     /// The part from the difference in shares of person-time.
-    pub composition: Estimate,
+    #[must_use]
+    pub const fn composition(&self) -> &Estimate {
+        &self.composition
+    }
+
     /// The part from the difference in rates.
-    pub rate: Estimate,
+    #[must_use]
+    pub const fn rate(&self) -> &Estimate {
+        &self.rate
+    }
+
     /// The covariance of the composition part and the rate part.
-    pub covariance: f64,
+    #[must_use]
+    pub const fn covariance(&self) -> f64 {
+        self.covariance
+    }
 }
 
 /// The Kitagawa decomposition of the gap in crude rates between A and the

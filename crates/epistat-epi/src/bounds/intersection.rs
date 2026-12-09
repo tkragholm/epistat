@@ -296,31 +296,70 @@ pub struct IntersectionEnd {
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct IntersectionBounds {
+    lower: Option<IntersectionEnd>,
+    upper: Option<IntersectionEnd>,
+    interval: Option<Interval>,
+    set_interval: Option<Interval>,
+}
+
+impl IntersectionBounds {
     /// The lower end, `None` without lower bounding functions.
-    pub lower: Option<IntersectionEnd>,
+    #[must_use]
+    pub fn lower(&self) -> Option<&IntersectionEnd> {
+        self.lower.as_ref()
+    }
+
     /// The upper end, `None` without upper bounding functions.
-    pub upper: Option<IntersectionEnd>,
+    #[must_use]
+    pub fn upper(&self) -> Option<&IntersectionEnd> {
+        self.upper.as_ref()
+    }
+
     /// The interval for the parameter at the level, by inversion of the
     /// test; `None` when the test rejects every value, as when the data
     /// contradict the bounds. An end without bounding functions is `None`
     /// in the interval.
-    pub interval: Option<Interval>,
+    #[must_use]
+    pub fn interval(&self) -> Option<&Interval> {
+        self.interval.as_ref()
+    }
+
     /// The interval for the identified set: the one-sided limits at
     /// `(1 + level) / 2`, by Bonferroni's inequality, or the one limit at
     /// the level for a parameter with one end; `None` when the limits cross.
-    pub set_interval: Option<Interval>,
+    #[must_use]
+    pub fn set_interval(&self) -> Option<&Interval> {
+        self.set_interval.as_ref()
+    }
 }
 
 /// The intersection bounds of the effect and of the two risks.
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct ClrBounds {
+    effect: IntersectionBounds,
+    risk1: IntersectionBounds,
+    risk0: IntersectionBounds,
+}
+
+impl ClrBounds {
     /// The average effect, `E[Y(1)] - E[Y(0)]`.
-    pub effect: IntersectionBounds,
+    #[must_use]
+    pub const fn effect(&self) -> &IntersectionBounds {
+        &self.effect
+    }
+
     /// The risk with the treatment, `E[Y(1)]`.
-    pub risk1: IntersectionBounds,
+    #[must_use]
+    pub const fn risk1(&self) -> &IntersectionBounds {
+        &self.risk1
+    }
+
     /// The risk without it, `E[Y(0)]`.
-    pub risk0: IntersectionBounds,
+    #[must_use]
+    pub const fn risk0(&self) -> &IntersectionBounds {
+        &self.risk0
+    }
 }
 
 /// The bounds of an instrument that [`iv_intersection`] takes the functions
@@ -354,12 +393,12 @@ pub enum IvModel {
 ///     sample_size: 1_000.0,
 /// };
 /// let got = intersection_bounds(&functions, &ClrOptions::new(Seed(7)))?;
-/// let lower = got.lower.expect("lower functions");
+/// let lower = got.lower().expect("lower functions");
 /// // The plug-in end is biased upwards; the estimate corrects it.
 /// assert_eq!(lower.analog, 0.21);
 /// assert!(lower.estimate < lower.analog);
 /// assert!(lower.limit < lower.estimate);
-/// let interval = got.interval.expect("the test accepts values");
+/// let interval = got.interval().expect("the test accepts values");
 /// assert!(interval.lower.unwrap() < 0.21 && interval.upper.unwrap() > 0.60);
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
@@ -436,7 +475,7 @@ pub fn intersection_bounds(
 ///     ..BoundsOptions::default()
 /// };
 /// let got = ate_intersection(&[table], &bounds, &ClrOptions::new(Seed(11)))?;
-/// let lower = got.risk1.lower.expect("a lower end");
+/// let lower = got.risk1().lower().expect("a lower end");
 /// assert!(lower.estimate < lower.analog);
 /// assert_eq!(lower.selected, [0, 1]);
 /// # Ok::<(), epistat_epi::Error>(())
@@ -566,7 +605,7 @@ pub fn ate_intersection(
 ///     },
 /// ];
 /// let got = iv_intersection(&tables, IvModel::BalkePearl, &ClrOptions::new(Seed(3)))?;
-/// let effect = got.effect.interval.expect("the instrumental inequalities hold");
+/// let effect = got.effect().interval().expect("the instrumental inequalities hold");
 /// assert!(effect.lower.unwrap() < effect.upper.unwrap());
 /// # Ok::<(), epistat_epi::Error>(())
 /// ```

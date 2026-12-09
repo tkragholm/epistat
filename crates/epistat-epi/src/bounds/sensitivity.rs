@@ -81,9 +81,9 @@ use crate::{Counts2x2, Error};
 /// };
 /// let exchangeable = sensitivity_bounds(&[table], 0.0, StratumShares::Observed)?;
 /// let crude = 0.3 - 40.0 / 300.0;
-/// assert!((exchangeable.effect.lower.value - crude).abs() < 1e-12);
+/// assert!((exchangeable.effect().lower.value - crude).abs() < 1e-12);
 /// let wider = sensitivity_bounds(&[table], 0.05, StratumShares::Observed)?;
-/// assert!((wider.effect.lower.value - (crude - 0.05)).abs() < 1e-12);
+/// assert!((wider.effect().lower.value - (crude - 0.05)).abs() < 1e-12);
 /// # Ok::<(), epistat_epi::Error>(())
 /// ```
 ///
@@ -169,7 +169,7 @@ impl Line {
 /// // The crude difference, 1/6, over the unit by which the lower end falls.
 /// assert!((delta - 1.0 / 6.0).abs() < 1e-12);
 /// let at = sensitivity_bounds(&[table], delta, StratumShares::Observed)?;
-/// assert!(at.effect.lower.value.abs() < 1e-12);
+/// assert!(at.effect().lower.value.abs() < 1e-12);
 /// # Ok::<(), epistat_epi::Error>(())
 /// ```
 ///

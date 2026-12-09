@@ -200,10 +200,22 @@ impl Classification {
 /// A table at the point estimate and in each replicate of a bootstrap.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ReplicatedTable {
+    point: Classification,
+    replicates: Vec<Classification>,
+}
+
+impl ReplicatedTable {
     /// The table of all rows.
-    pub point: Classification,
+    #[must_use]
+    pub const fn point(&self) -> &Classification {
+        &self.point
+    }
+
     /// The table of each replicate, in replicate order.
-    pub replicates: Vec<Classification>,
+    #[must_use]
+    pub fn replicates(&self) -> &[Classification] {
+        &self.replicates
+    }
 }
 
 impl ReplicatedTable {

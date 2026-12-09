@@ -140,13 +140,25 @@ impl std::error::Error for MhError {}
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Pooled {
+    estimate: Estimate,
+    n_strata_used: usize,
+}
+
+impl Pooled {
     /// The estimate, a ratio or a difference, with its Wald interval and the
     /// two-sided normal p-value of no effect. A ratio is on [`Scale::Log`]:
     /// its standard error is that of the log ratio.
-    pub estimate: Estimate,
+    #[must_use]
+    pub const fn estimate(&self) -> &Estimate {
+        &self.estimate
+    }
+
     /// The number of strata that compare the two groups, those with persons or
     /// person-time in both.
-    pub n_strata_used: usize,
+    #[must_use]
+    pub const fn n_strata_used(&self) -> usize {
+        self.n_strata_used
+    }
 }
 
 impl fmt::Display for Pooled {
@@ -861,7 +873,7 @@ pub fn tables_from_records(
 /// let tables = tables_from_table(&data, "sex", "treated", "admitted")?;
 /// assert_eq!(tables.len(), 2);
 /// let pooled = odds_ratio(&tables, Level::P95)?;
-/// assert_eq!(pooled.n_strata_used, 2);
+/// assert_eq!(pooled.n_strata_used(), 2);
 /// # Ok::<(), epistat_epi::Error>(())
 /// ```
 ///
