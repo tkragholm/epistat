@@ -5,15 +5,15 @@
 //! changes neither the time to the event nor the time to censoring, the
 //! observed times and event indicators are fixed, and so is any score
 //! computed from them within a set. The treated unit's score summed over the
-//! sets is then a sum statistic, and its bound under `gamma` is that of
+//! sets is then a sum statistic, and its bound under $\Gamma$ = `gamma` is that of
 //! [`super::set_bounds`] \[1, chapter 4\], \[2\].
 //!
 //! # Algorithm
 //!
-//! Unit `j` had the event definitely before unit `k` when `j` had the event
-//! and either `t_j < t_k`, or `t_j = t_k` and `k` was censored: a unit
+//! Unit $j$ had the event definitely before unit $k$ when $j$ had the event
+//! and either $t_j \lt t_k$, or $t_j = t_k$ and $k$ was censored: a unit
 //! censored at the time of another's event is taken to have outlasted it, as
-//! by Gehan \[3\]. The score of `j` in its set is the number of units it
+//! by Gehan \[3\]. The score of $j$ in its set is the number of units it
 //! definitely preceded minus the number that definitely preceded it. Two
 //! events at the same time, and a pair in which the earlier time is a
 //! censoring, are not ordered and add nothing. With

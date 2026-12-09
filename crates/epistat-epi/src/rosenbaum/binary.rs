@@ -2,23 +2,24 @@
 //! Mantel-Haenszel test under hidden bias.
 //!
 //! A stratum is a 2 x 2 table of treated and control units by whether they
-//! had the outcome. Given its margins, the number of treated cases `X` has,
+//! had the outcome. Given its margins, the number of treated cases $X$ has,
 //! without hidden bias, the hypergeometric distribution. When the odds of
-//! treatment of two units in a stratum may differ by up to `gamma`, the
-//! distribution of `X` that gives the largest upper tail is Fisher's
-//! noncentral hypergeometric distribution with odds ratio `gamma`, and the
-//! one that gives the smallest has odds ratio `1 / gamma` \[1, chapter 4\].
+//! treatment of two units in a stratum may differ by up to $\Gamma$ =
+//! `gamma`, the distribution of $X$ that gives the largest upper tail is
+//! Fisher's noncentral hypergeometric distribution with odds ratio $\Gamma$,
+//! and the one that gives the smallest has odds ratio $1 / \Gamma$
+//! \[1, chapter 4\].
 //! The bounds on the one-sided p-value of the Mantel-Haenszel
 //! statistic, the total number of treated cases, are the upper tails of the
 //! sum of independent such variables over the strata.
 //!
 //! # Algorithm
 //!
-//! With `m1` cases, `m2` non-cases and `n` treated units in a stratum, `X`
-//! takes the values `max(0, n - m2) ..= min(n, m1)` with probabilities
-//! proportional to `C(m1, x) C(m2, n - x) w^x`, the noncentral
-//! hypergeometric distribution of `epistat_stats::dist::hypergeometric`,
-//! which forms them as a distribution tilted by `exp(x ln w)`
+//! With $m_1$ cases, $m_2$ non-cases and $n$ treated units in a stratum, $X$
+//! takes the values $x = \max(0, n - m_2), \dots, \min(n, m_1)$ with
+//! probabilities proportional to $\binom{m_1}{x} \binom{m_2}{n - x} w^x$, the
+//! noncentral hypergeometric distribution of `epistat_stats::dist::hypergeometric`,
+//! which forms them as a distribution tilted by $\exp(x \log w)$
 //! (`epistat_stats::dist::tilted`). A stratum with one treated unit, or one
 //! case, is a Bernoulli variable; the strata that share their margins are
 //! added up as one binomial, whose probabilities are R's `dbinom`. The
@@ -29,7 +30,7 @@
 //!
 //! In matched pairs only the discordant pairs carry information, and the
 //! bound is the binomial tail of the pairs in which the treated unit is the
-//! case, with probability `gamma / (1 + gamma)`.
+//! case, with probability $\Gamma / (1 + \Gamma)$.
 //!
 //! # Validation
 //!
@@ -160,7 +161,7 @@ impl Margins {
         self.treated.min(self.cases)
     }
 
-    /// The distribution of the number of treated cases with odds ratio `w`,
+    /// The distribution of the number of treated cases with odds ratio $w$,
     /// over `low ..= high`.
     fn distribution(&self, w: f64) -> Result<Noncentral, Error> {
         Hypergeometric::new(self.cases, self.noncases, self.treated)
@@ -234,7 +235,7 @@ fn prepare(strata: &[BinaryStratum]) -> Result<Prepared, Error> {
 }
 
 impl Prepared {
-    /// The mean and variance of the shifted statistic with odds ratio `w`.
+    /// The mean and variance of the shifted statistic with odds ratio $w$.
     fn moments(&self, w: f64) -> Result<(f64, f64), Error> {
         let mut mean = 0.0;
         let mut variance = 0.0;
@@ -386,7 +387,7 @@ mod tests {
         }
     }
 
-    /// The binomial tail by the sum of `C(n, k) p^k (1 - p)^(n - k)` with the
+    /// The binomial tail by the sum of $\binom{n}{k} p^k (1 - p)^{n - k}$ with the
     /// coefficients built up exactly in integers.
     fn binomial_tail(n: u64, from: u64, p: f64) -> f64 {
         let mut c = 1.0_f64;
