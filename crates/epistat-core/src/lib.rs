@@ -152,7 +152,12 @@ pub use spec::Specification;
 pub use time::{Horizon, Per, TimeUnit};
 pub use weights::{CaseWeights, WeightKind};
 
-/// The names a first program uses, for `use epistat_core::prelude::*;`.
+/// The names a first program uses, for `use epistat_core::prelude::*;`:
+/// the table, the four traits of a fit, the acceptances, the units and the
+/// result types every crate shares.
+///
+/// Each crate's prelude holds this one and its own types, so a glob import
+/// of several crates' preludes names each shared item once.
 ///
 /// ```
 /// use epistat_core::prelude::*;
@@ -161,16 +166,21 @@ pub use weights::{CaseWeights, WeightKind};
 /// let codes = Codes::from_labels(&["b", "a", "b"])?;
 /// assert_eq!(codes.codes(), &[1, 0, 1]);
 /// assert!(level.same_coverage(Level::alpha(0.05)?));
+/// let policy = FitPolicy::strict().accept_non_convergence();
+/// assert_ne!(policy, FitPolicy::strict());
 /// # Ok::<(), InputError>(())
 /// ```
 pub mod prelude {
     pub use crate::{
-        Bootstrap, CaseWeights, Classify, Codes, Coefficients, Col, Contrast, Covariance, Coverage,
-        Day, EffectScale, ErrorKind, Estimand, Estimate, EventStudy, Glance, InputError, Interval,
-        Level, Matrix, Panel, Permutation, NullDistribution, Scale, Seed, Term, Test, Tidy, TidyRow,
-        VarianceKind, WeightKind, check, day,
+        Bootstrap, CaseWeights, CellFailure, Classify, CodeOrder, Codes, Coefficients, Col, Column,
+        Concept, Contrast, Covariance, Coverage, Curve, Day, Diagnostics, EffectScale, Epoch,
+        ErrorKind, Estimand, Estimate, Estimator, EventStudy, FitError, FitPolicy, Fitted, Glance,
+        Horizon, InputError, Intervention, Interval, Level, Matrix, Missing, NonConvergence,
+        NullDistribution, OffTable, OpenProbability, Panel, Per, Permutation, Predict, Prediction,
+        Probability, PropensityRule, Refusal, Role, Scale, Seed, Separation, Setting, Solver,
+        Stabilisation, StandardErrors, Table, Term, Test, Tidy, TidyRow, TimeUnit, VarianceKind,
+        Vcov, WeightKind, Weights, check, day,
     };
-    pub use crate::{CodeOrder, Column, Epoch, Role, Table, Weights};
 }
 
 #[cfg(doctest)]
