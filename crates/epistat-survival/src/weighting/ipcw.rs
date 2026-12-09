@@ -6,31 +6,38 @@
 //! Censoring is treated as the event of a second process. A row is a censoring
 //! event when its status is 0 and, with an `id` column, it is the last row of its
 //! subject, so that a row that ends at a change of covariates is not one. The
-//! censoring survival of a subject at time `tau`, given entry at `s_0`, is
+//! censoring survival of a subject at time $\tau$, given entry at $s_0$, is
 //!
-//! ```text
-//! G(tau) = exp(-Lambda(tau)),   Lambda(tau) = sum over the rows k of the subject of
-//!          exp(x_k' b) (H_0(min(u_k, tau)) - H_0(s_k))      (Cox)
-//! G(tau) = S_KM(tau) / S_KM(s_0)                            (Kaplan-Meier)
-//! ```
+//! $$
+//! G(\tau) = \exp\bigl(-\Lambda(\tau)\bigr), \qquad
+//! \Lambda(\tau) = \sum_{k} \exp(x_k^\top b)
+//! \bigl( H_0(\min(u_k, \tau)) - H_0(s_k) \bigr)
+//! $$
 //!
-//! with `H_0` the Breslow or Efron baseline cumulative hazard of the censoring
-//! process, from [`crate::cox::basehaz`], `S_KM` the Kaplan-Meier curve of
-//! censoring from [`Survfit::fit_data`](crate::survfit::Survfit::fit_data), and `(s_k, u_k]` the rows. With
+//! for the Cox model, with the sum over the rows $k$ of the subject that start
+//! before $\tau$, and
+//!
+//! $$
+//! G(\tau) = \frac{S_{\text{KM}}(\tau)}{S_{\text{KM}}(s_0)}
+//! $$
+//!
+//! for the Kaplan-Meier model, with $H_0$ the Breslow or Efron baseline cumulative hazard of the censoring
+//! process, from [`crate::cox::basehaz`], $S_{\text{KM}}$ the Kaplan-Meier curve of
+//! censoring from [`Survfit::fit_data`](crate::survfit::Survfit::fit_data), and $(s_k, u_k]$ the rows. With
 //! the Kaplan-Meier model the groups are the strata of the data. The Cox model
-//! has the strata of the data and covariates `x` that may change between rows,
-//! which is the time-varying censoring model of Robins and Finkelstein (2000).
+//! has the strata of the data and covariates $x$ that may change between rows,
+//! which is the time-varying censoring model of Robins and Finkelstein \[1\].
 //!
-//! Two weights are returned for each row. At the stop of the row, `1 / G(u-)`
-//! with `G(u-)` the survival just before the stop: the weight of an event or
+//! Two weights are returned for each row. At the stop of the row, $1 / G(u-)$
+//! with $G(u-)$ the survival just before the stop: the weight of an event or
 //! of an outcome observed at the stop, which requires being uncensored before it.
-//! At the start, `1 / G(s)`: the weight that a row carries over its interval
+//! At the start, $1 / G(s)$: the weight that a row carries over its interval
 //! when the follow-up is split at cut points with [`crate::split::split`], so that
 //! the weight changes at each cut. It is the piecewise-constant form of the
 //! time-varying weight and approaches it as the cut points become dense.
 //!
 //! Stabilised weights multiply by the Kaplan-Meier censoring survival of the
-//! stratum in the same form, `G_0(u-) / G_0(s_0)`.
+//! stratum in the same form, $G_0(u-) / G_0(s_0)$.
 //!
 //! # Edge cases
 //!
@@ -41,12 +48,12 @@
 //!
 //! # References
 //!
-//! Robins JM, Finkelstein DM. Correcting for noncompliance and dependent
-//! censoring in an AIDS clinical trial with inverse probability of censoring
-//! weighted (IPCW) log-rank tests. Biometrics 2000;56(3):779-88.
-//! Robins JM, Rotnitzky A. Recovery of information and adjustment for
-//! dependent censoring using surrogate markers. In: AIDS Epidemiology,
-//! Birkhauser 1992:297-331.
+//! 1. Robins JM, Finkelstein DM. Correcting for noncompliance and dependent
+//!    censoring in an AIDS clinical trial with inverse probability of censoring
+//!    weighted (IPCW) log-rank tests. Biometrics 2000;56(3):779-88.
+//! 2. Robins JM, Rotnitzky A. Recovery of information and adjustment for
+//!    dependent censoring using surrogate markers. In: AIDS Epidemiology,
+//!    Birkhauser 1992:297-331.
 
 use core::fmt;
 
