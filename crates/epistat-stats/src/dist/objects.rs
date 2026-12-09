@@ -32,7 +32,7 @@
 //! `try_cdf`, `try_sf`, `try_quantile` and `try_isf`. They give the same bits
 //! where the plain method gives a number, and in place of NaN an error that
 //! tells the two causes apart: [`Error::Input`] for a NaN argument or a
-//! probability outside `[0, 1]`, and [`Error::NotConverged`] for an iteration
+//! probability outside `[0, 1]`, and [`Error::IterationFailed`] for an iteration
 //! that did not converge.
 
 use epistat_core::InputError;
@@ -863,11 +863,11 @@ fn probability(what: &'static str, p: f64) -> Result<(), Error> {
     }
 }
 
-/// `value`, or [`Error::NotConverged`] for `what` when it is NaN, once the
+/// `value`, or [`Error::IterationFailed`] for `what` when it is NaN, once the
 /// arguments have been checked.
 fn converged(what: &'static str, value: f64) -> Result<f64, Error> {
     if value.is_nan() {
-        Err(Error::NotConverged { what })
+        Err(Error::IterationFailed { what })
     } else {
         Ok(value)
     }
@@ -881,7 +881,7 @@ macro_rules! try_forms {
             ///
             /// # Errors
             ///
-            /// [`Error::Input`] for a NaN `x`, and [`Error::NotConverged`]
+            /// [`Error::Input`] for a NaN `x`, and [`Error::IterationFailed`]
             /// where the computation did not converge.
             pub fn try_cdf(&self, x: f64) -> Result<f64, Error> {
                 argument("x", x)?;
@@ -903,7 +903,7 @@ macro_rules! try_forms {
             /// # Errors
             ///
             /// [`Error::Input`] for `p` outside `[0, 1]`, and
-            /// [`Error::NotConverged`] where the inversion did not converge.
+            /// [`Error::IterationFailed`] where the inversion did not converge.
             pub fn try_quantile(&self, p: f64) -> Result<f64, Error> {
                 probability("p", p)?;
                 converged("the quantile", self.quantile(p))

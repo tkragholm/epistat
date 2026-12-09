@@ -52,7 +52,7 @@ pub enum Error {
     /// cubic spline, or fewer were asked for.
     #[error("a restricted cubic spline needs at least three knots")]
     TooFewKnots,
-    /// `input.domain`: the sample has too few values to place knots.
+    /// `input.empty`: the sample has too few values to place knots.
     #[error("too few observations to place the knots")]
     TooFewObservations,
     /// `input.domain`: fewer than three distinct knots can be placed.
@@ -161,11 +161,10 @@ impl Classify for Error {
             Self::Singular | Self::IllConditioned { .. } | Self::Constant { .. } => {
                 Concept::Singular
             }
-            Self::NoAttempts => Concept::Empty,
+            Self::NoAttempts | Self::TooFewObservations => Concept::Empty,
             Self::Boundary
             | Self::OutsideBoundary
             | Self::TooFewKnots
-            | Self::TooFewObservations
             | Self::TooFewDistinct
             | Self::Interaction { .. }
             | Self::NoSuchLevel { .. }

@@ -48,8 +48,8 @@ pub enum Error {
         /// The distinct sequences there are.
         sequences: usize,
     },
-    /// `fit.undefined`: no sequence has a positive weight, so
-    /// there is nothing to draw from.
+    /// `input.empty`: no sequence has a positive weight, so there is
+    /// nothing to draw from.
     #[error("no sequence has a positive weight; there is nothing to draw from")]
     NoPositiveWeight,
     /// `unsupported.combination`: a [`SequenceSet`](crate::SequenceSet) that
@@ -115,7 +115,7 @@ impl Classify for Error {
             | Self::UnknownDistance { .. }
             | Self::UnknownState { .. }
             | Self::NoRestarts => Concept::Domain,
-            Self::NoPositiveWeight => Concept::Undefined,
+            Self::NoPositiveWeight => Concept::Empty,
             Self::CostsOnSet => Concept::UnsupportedCombination,
             Self::DuplicateState { .. } => Concept::Duplicate,
             Self::Sum(error) => error.code(),

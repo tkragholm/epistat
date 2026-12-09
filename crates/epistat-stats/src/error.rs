@@ -14,7 +14,7 @@ pub enum Error {
     /// The input cannot be used.
     #[error(transparent)]
     Input(#[from] InputError),
-    /// `fit.undefined`: a cluster of a k-means partition lost all its
+    /// `fit.numerical`: a cluster of a k-means partition lost all its
     /// points, where R's `kmeans()` stops with "empty cluster".
     #[error("cluster {cluster} is empty")]
     EmptyCluster {
@@ -65,10 +65,12 @@ pub enum Error {
         /// The values.
         what: &'static str,
     },
-    /// `fit.not_converged`: an iteration inside `what`, such as the
-    /// continued fraction of the incomplete beta function, did not converge.
+    /// `fit.numerical`: an iteration inside `what`, such as the continued
+    /// fraction of the incomplete beta function, did not converge. No
+    /// option accepts it, so it is a breakdown of the computation, not a
+    /// refusal.
     #[error("{what} did not converge")]
-    NotConverged {
+    IterationFailed {
         /// The quantity whose computation did not converge.
         what: &'static str,
     },
@@ -89,11 +91,9 @@ impl Classify for Error {
             Self::Input(e) => e.code(),
             Self::FixedPointRounding { .. } | Self::FixedPointOverflow { .. } => Concept::Domain,
             Self::FixedPointNotFinite { .. } => Concept::NotFinite,
-            Self::EmptyCluster { .. } | Self::NonPositiveDivisor { .. } | Self::Constant { .. } => {
-                Concept::Undefined
-            }
+            Self::NonPositiveDivisor { .. } | Self::Constant { .. } => Concept::Undefined,
+            Self::EmptyCluster { .. } | Self::IterationFailed { .. } => Concept::Numerical,
             Self::UnsupportedWeights { .. } => Concept::UnsupportedOption,
-            Self::NotConverged { .. } => Concept::NotConverged,
         }
     }
 
