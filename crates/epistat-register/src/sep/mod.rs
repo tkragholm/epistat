@@ -360,12 +360,12 @@ pub const fn in_income_window(year: i32, index_year: i32) -> bool {
 /// The number of income groups in SEPLINE's income quintiles.
 pub const INCOME_GROUPS: u8 = 5;
 
-/// The income group, from 1 for the lowest, of a value that `below` of `n`
-/// values lie strictly below: `1 + floor(groups * below / n)`. Tied values
-/// share `below` and so a group, the one of the lowest-ranked of them, and
-/// with `n` not a multiple of `groups` the group sizes differ by at most one
-/// when there are no ties. `None` when `n` is 0, `groups` is 0 or `below` is
-/// not below `n`.
+/// The income group, from 1 for the lowest, of a value that $b$ of $n$
+/// values lie strictly below: $1 + \lfloor g b / n \rfloor$ for $g$ groups.
+/// Tied values share $b$ and so a group, the one of the lowest-ranked of
+/// them, and with $n$ not a multiple of $g$ the group sizes differ by at most
+/// one when there are no ties. `None` when $n$ is 0, $g$ is 0 or $b$ is not
+/// below $n$. The arguments are $b$ = `below`, $n$ = `n` and $g$ = `groups`.
 #[must_use]
 pub fn income_group(below: u64, n: u64, groups: u8) -> Option<u8> {
     if groups == 0 || below >= n {

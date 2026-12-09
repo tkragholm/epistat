@@ -13,9 +13,11 @@
 //!
 //! # Matching rule
 //!
-//! An item of length `L` is a range of `L`-character strings, `lo` to `hi`
-//! inclusive in byte order, and a prefix is the range with `lo == hi`. A code
-//! `c` matches the item when `len(c) >= L` and `lo <= c[..L] <= hi`. Codes are
+//! An item of length $L$ is a range of $L$-character strings, $\text{lo}$ to
+//! $\text{hi}$ inclusive in byte order, and a prefix is the range with
+//! $\text{lo} = \text{hi}$. A code $c$ matches the item when
+//! $\lvert c \rvert \ge L$ and $\text{lo} \le c_{1:L} \le \text{hi}$, with
+//! $c_{1:L}$ the first $L$ characters of $c$. Codes are
 //! upper-case ASCII letters and digits, as [`normalise_diagnosis_code`]
 //! leaves an ICD-10 code, so byte order puts `C09` before `C10`. A dot in a
 //! specification is ignored, so `E10.2` is `E102`. The Danish register prefix
@@ -32,14 +34,15 @@
 //! # Representation and algorithm
 //!
 //! Codes are at most eight characters. A set is stored as one sorted list of
-//! disjoint, non-adjacent intervals for each code length `l` from 1 to 8,
-//! over the alphabet `0`-`9`, `A`-`Z`, where the list of length `l` holds the strings of exactly `l` characters
-//! that the set contains, and the list of length 8 holds the strings of eight
-//! or more characters, compared on their first eight. An item of length `L`
-//! contributes to every length `l >= L` the interval `[lo, hi]` padded to `l`
-//! characters with `0` on the left and `Z` on the right:
-//! a string of `l` characters starts with a string in `[lo, hi]` exactly when
-//! it lies in the padded interval. Membership is one binary search in the list
+//! disjoint, non-adjacent intervals for each code length $l$ from 1 to 8,
+//! over the alphabet `0`-`9`, `A`-`Z`, where the list of length $l$ holds the
+//! strings of exactly $l$ characters that the set contains, and the list of
+//! length 8 holds the strings of eight or more characters, compared on their
+//! first eight. An item of length $L$ contributes to every length $l \ge L$
+//! the interval $[\text{lo}, \text{hi}]$ padded to $l$ characters, `lo` with
+//! `0` and `hi` with `Z` on the right: a string of $l$ characters starts with
+//! a string in $[\text{lo}, \text{hi}]$ exactly when it lies in the padded
+//! interval. Membership is one binary search in the list
 //! of the code's length. Union, intersection and difference are sweeps over the
 //! eight pairs of lists, and the result is exact for codes of every length
 //! because each length is kept apart. A set is empty exactly when all eight
