@@ -33,11 +33,11 @@
 //! outcome in `[0, 1]` or Gaussian; the treatment is the last column of the
 //! pooled model's covariates. Case weights go to every fit.
 //!
-//! [`Folds::Drawn`] deals the persons to the folds stratified by the
+//! [`FoldAssignment::Seeded`] deals the persons to the folds stratified by the
 //! treatment, so that each fold holds its share of each arm, and with
 //! clusters it deals the clusters whole, so that no cluster is both fitted
 //! and predicted. A super learner as the learner draws its own folds within
-//! each training set from its own seed; its [`Folds::Given`] does not fit a
+//! each training set from its own seed; its [`FoldAssignment::Given`] does not fit a
 //! training set and is refused.
 //!
 //! The folds are fitted in parallel and the predictions gathered by person,
@@ -60,7 +60,7 @@ use rayon::prelude::*;
 use crate::aipw::{AipwInput, ArmPredictions};
 use crate::error::{Error, Model, Result, domain_at, empty};
 use crate::shared::{case_weights, check_arms, check_design, check_finite, check_len};
-use crate::superlearner::{Folds, Learner, LearnerData, Rows, select_rows};
+use crate::superlearner::{FoldAssignment, Learner, LearnerData, Rows, select_rows};
 use crate::tmle::OutcomeModel;
 
 /// The data of [`cross_fit`].
@@ -83,7 +83,7 @@ pub struct CrossFitInput<'a> {
 #[derive(Debug, Clone, PartialEq)]
 pub struct CrossFitOptions {
     /// The folds.
-    pub folds: Folds,
+    pub folds: FoldAssignment,
     /// The family of the outcome learner: [`Family::Binomial`] for an
     /// outcome in `[0, 1]`, whose predictions are probabilities, or
     /// [`Family::Gaussian`].
@@ -97,7 +97,7 @@ impl CrossFitOptions {
     /// The options with `folds`, the outcome learner's `family` and the
     /// pooled outcome model.
     #[must_use]
-    pub const fn new(folds: Folds, family: Family) -> Self {
+    pub const fn new(folds: FoldAssignment, family: Family) -> Self {
         Self {
             folds,
             family,
@@ -147,7 +147,7 @@ impl CrossFitted {
 /// ```
 /// use epistat_causal::prelude::*;
 /// use epistat_causal::crossfit::{CrossFitInput, CrossFitOptions, cross_fit};
-/// use epistat_causal::superlearner::{Folds, GlmLearner, MeanLearner, SuperLearner};
+/// use epistat_causal::superlearner::{FoldAssignment, GlmLearner, MeanLearner, SuperLearner};
 ///
 /// let n = 200;
 /// let x = Mat::from_fn(n, 2, |i, j| ((i * (j + 3)) % 17) as f64 / 17.0);
@@ -172,7 +172,7 @@ impl CrossFitted {
 ///     vec![Box::new(MeanLearner), Box::new(GlmLearner::default())]
 /// };
 /// let learner = SuperLearner::new(library(), Seed(1));
-/// let options = CrossFitOptions::new(Folds::drawn(5, Seed(2)), Family::Binomial);
+/// let options = CrossFitOptions::new(FoldAssignment::seeded(5, Seed(2)), Family::Binomial);
 /// let fitted = cross_fit(&data, &learner, &learner, &options)?;
 /// let fit = Aipw::new(Estimand::Ate, Family::Binomial).fit_predictions(&fitted.input(&data))?;
 /// assert!(fit.difference().se.is_some());

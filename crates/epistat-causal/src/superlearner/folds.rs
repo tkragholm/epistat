@@ -8,10 +8,10 @@ use crate::shared::check_len;
 /// How the rows are divided into folds.
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Folds {
+pub enum FoldAssignment {
     /// `count` folds drawn from `seed` by [`draw_folds`], stratified as the
     /// method that draws them says.
-    Drawn {
+    Seeded {
         /// The number of folds, at least 2.
         count: usize,
         /// The seed of the draw.
@@ -22,11 +22,11 @@ pub enum Folds {
     Given(Vec<usize>),
 }
 
-impl Folds {
+impl FoldAssignment {
     /// `count` folds drawn from `seed`.
     #[must_use]
-    pub const fn drawn(count: usize, seed: Seed) -> Self {
-        Self::Drawn { count, seed }
+    pub const fn seeded(count: usize, seed: Seed) -> Self {
+        Self::Seeded { count, seed }
     }
 
     /// The fold of each of `n` rows and the number of folds.
@@ -37,7 +37,7 @@ impl Folds {
         cluster: Option<&[u32]>,
     ) -> Result<(Vec<usize>, usize)> {
         match self {
-            Self::Drawn { count, seed } => {
+            Self::Seeded { count, seed } => {
                 let fold = draw_folds(n, *count, *seed, strata, cluster)?;
                 Ok((fold, *count))
             }

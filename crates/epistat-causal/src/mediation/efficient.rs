@@ -77,7 +77,7 @@
 //! `medoutcon` maps it, and the estimates and influences are mapped back.
 //!
 //! With [`EfficientOptions::folds`] the persons are divided into folds
-//! ([`Folds`], stratified by the exposure, clusters whole) and each person's
+//! ([`FoldAssignment`], stratified by the exposure, clusters whole) and each person's
 //! predictions come from the models fitted to the other folds (cross-fitting,
 //! Chernozhukov et al. 2018); without them every model is fitted to every
 //! person. The folds are fitted in parallel and the predictions gathered by
@@ -185,7 +185,7 @@ use crate::error::{Error, Model, Result, domain, domain_at, empty};
 use crate::shared::{
     case_weights, check_arms, check_finite, check_len, compensated, finite_design, is_binary,
 };
-use crate::superlearner::{Folds, Learner, LearnerData, Predictor, Rows};
+use crate::superlearner::{FoldAssignment, Learner, LearnerData, Predictor, Rows};
 use crate::tmle::fluctuation::{Logistic, root};
 use crate::tmle::{expits, flag, logits};
 
@@ -268,7 +268,7 @@ pub struct EfficientOptions {
     pub estimator: EfficientEstimator,
     /// The folds of the cross-fitting, `None` to fit every model to every
     /// person.
-    pub folds: Option<Folds>,
+    pub folds: Option<FoldAssignment>,
     /// The bounds of `g(a | W)` and `h(a | M, W)` for each level `a`, by
     /// default none; `medoutcon`'s are `[0.005, 0.995]`.
     pub propensity_bound: Option<ProbabilityBounds>,
@@ -289,7 +289,7 @@ pub struct EfficientOptions {
 impl EfficientOptions {
     /// The options with `folds` and the defaults otherwise.
     #[must_use]
-    pub fn new(folds: Option<Folds>) -> Self {
+    pub fn new(folds: Option<FoldAssignment>) -> Self {
         Self {
             estimator: EfficientEstimator::Tmle,
             folds,
@@ -867,7 +867,7 @@ fn targeted(
 /// use epistat_causal::mediation::{
 ///     EfficientEstimator, EfficientInput, EfficientLearners, EfficientOptions, mediate_efficient,
 /// };
-/// use epistat_causal::superlearner::{Folds, GlmLearner};
+/// use epistat_causal::superlearner::{FoldAssignment, GlmLearner};
 /// use epistat_causal::Seed;
 /// use epistat_linalg::Mat;
 ///
@@ -895,7 +895,7 @@ fn targeted(
 /// let glm = GlmLearner::default();
 /// let options = EfficientOptions {
 ///     estimator: EfficientEstimator::OneStep,
-///     ..EfficientOptions::new(Some(Folds::drawn(5, Seed(1))))
+///     ..EfficientOptions::new(Some(FoldAssignment::seeded(5, Seed(1))))
 /// };
 /// let fit = mediate_efficient(&input, &EfficientLearners::all(&glm), &options)?;
 /// assert!(fit.total_indirect.se.is_some());

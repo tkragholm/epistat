@@ -19,7 +19,7 @@
 //!
 //! A learner is anything that fits on rows and predicts on rows, the
 //! [`Learner`] and [`Predictor`] traits. The rows are divided into `V` folds
-//! ([`Folds`]). For each learner `k` and fold `v` the learner is fitted to the
+//! ([`FoldAssignment`]). For each learner `k` and fold `v` the learner is fitted to the
 //! rows outside `v` and predicts the rows in `v`, which gives the matrix of
 //! cross-validated predictions `Z`, one column per learner. With case weights
 //! `w`,
@@ -73,12 +73,12 @@
 //!
 //! # Folds
 //!
-//! [`Folds::Drawn`] deals the rows to the folds in a random order from a
+//! [`FoldAssignment::Seeded`] deals the rows to the folds in a random order from a
 //! seed ([`draw_folds`]), the rows with outcome 0 first and then the rows
 //! with outcome 1 for a binary outcome, so that every fold holds its share of
 //! each, as `SuperLearner`'s `stratifyCV = TRUE`. With
 //! [`LearnerData::cluster`] the clusters are dealt whole, so that no cluster
-//! is both fitted and predicted in one fold. [`Folds::Given`] takes the folds
+//! is both fitted and predicted in one fold. [`FoldAssignment::Given`] takes the folds
 //! of the caller, `SuperLearner`'s `validRows`.
 //!
 //! # Threads
@@ -117,7 +117,7 @@ mod learners;
 
 pub use combine::{Combination, Combined, combine};
 pub(crate) use folds::check_given;
-pub use folds::{Folds, draw_folds};
+pub use folds::{FoldAssignment, draw_folds};
 pub use learners::{ElasticNetLearner, GlmLearner, MeanLearner, SplineLearner};
 
 use std::fmt;
@@ -248,7 +248,7 @@ pub struct SuperLearner {
     /// The learners, at least one.
     pub library: Vec<Box<dyn Learner>>,
     /// The folds of the cross-validation.
-    pub folds: Folds,
+    pub folds: FoldAssignment,
     /// The combination, `None` for the default of the outcome: the
     /// log-likelihood for a binary outcome and the least squares otherwise.
     pub combination: Option<Combination>,
@@ -264,7 +264,7 @@ impl SuperLearner {
     pub fn new(library: Vec<Box<dyn Learner>>, seed: epistat_core::Seed) -> Self {
         Self {
             library,
-            folds: Folds::drawn(10, seed),
+            folds: FoldAssignment::seeded(10, seed),
             combination: None,
             trim: 0.001,
         }

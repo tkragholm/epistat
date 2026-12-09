@@ -95,7 +95,7 @@ use crate::superlearner::check_given;
 /// ```
 /// use epistat_causal::prelude::*;
 /// use epistat_causal::crossfit::{CrossFitInput, CrossFitOptions, cross_fit};
-/// use epistat_causal::superlearner::{Folds, GlmLearner};
+/// use epistat_causal::superlearner::{FoldAssignment, GlmLearner};
 ///
 /// let n = 200;
 /// let x = Mat::from_fn(n, 2, |i, j| ((i * (j + 3)) % 17) as f64 / 17.0);
@@ -117,7 +117,7 @@ use crate::superlearner::check_given;
 ///     cluster: None,
 /// };
 /// let glm = GlmLearner::default();
-/// let options = CrossFitOptions::new(Folds::drawn(5, Seed(2)), Family::Binomial);
+/// let options = CrossFitOptions::new(FoldAssignment::seeded(5, Seed(2)), Family::Binomial);
 /// let fitted = cross_fit(&data, &glm, &glm, &options)?;
 /// let fit = Tmle::new(Estimand::Ate, Family::Binomial)
 ///     .fit_cross_validated(&fitted.input(&data), &fitted.fold)?;
