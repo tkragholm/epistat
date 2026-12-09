@@ -9,10 +9,11 @@
 //! which every unit is observed in every period. `N0` units are controls,
 //! never treated. The other `N1 = N - N0` units are treated from period
 //! `T0 + 1` on, so `T1 = T - T0` periods are post-treatment. `synthdid`
-//! handles this single adoption date only, which is [`estimate`];
-//! [`estimate_staggered`] handles several, one cohort at a time (below). The
+//! handles this single adoption date only, which is [`SynthDid::fit`];
+//! [`SynthDid::fit_staggered`] handles several, one cohort at a time
+//! (below). The
 //! units are taken in increasing code and the periods in increasing order.
-//! The standard error is chosen by [`SynthDidOptions::variance`].
+//! The standard error is chosen by [`SynthDid::variance`].
 //!
 //! # Algorithm
 //!
@@ -151,7 +152,7 @@
 //!   bootstrap draw names and the order of the jackknife's replicates, not
 //!   the estimate.
 //! - The estimate's interval is the normal one at
-//!   [`SynthDidOptions::level`]; `synthdid` reports the standard error
+//!   [`SynthDid::level`]; `synthdid` reports the standard error
 //!   alone.
 //! - The refits of the variance methods use the estimate's sparsification
 //!   setting and first-run limit. `synthdid` passes neither to its refits,
@@ -183,21 +184,23 @@ mod panel;
 mod staggered;
 mod variance;
 
-use epistat_core::{Acceptances, Diagnostics, FitPolicy};
+use epistat_core::{Acceptances, Diagnostics, FitError, FitPolicy, Table};
 use epistat_core::{Bootstrap, Estimate, InputError, Level, Seed};
 use epistat_inference::{ClusterRule, Influence, InfluenceScale, Keys};
 
-use crate::error::Error;
+use crate::error::{Error, ORIGIN};
 use crate::methods::staggered::StaggeredPanel;
 
 use epistat_stats::sum::lanes;
 use fit::{Data, Opts, Start};
 use panel::Grid;
-pub use staggered::{StaggeredSynthDid, SynthCohort, estimate_staggered};
+pub use staggered::{StaggeredSynthDidFit, SynthCohort};
 
 /// How a set of weights is found.
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum SynthWeights {
     /// Estimated by Frank-Wolfe from uniform weights.
     #[default]
@@ -216,6 +219,8 @@ pub enum SynthWeights {
 /// The standard error, as `vcov(estimate, method)` of `synthdid`.
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum SynthVariance {
     /// No standard error, as `synthdid_estimate` alone.
     #[default]
@@ -233,6 +238,8 @@ pub enum SynthVariance {
 /// The random draws of the placebo and the bootstrap.
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum SynthDraws {
     /// Draws from the root seed, as described in the module documentation;
     /// `synthdid` uses 200 replicates.
@@ -244,92 +251,162 @@ pub enum SynthDraws {
     Given(Vec<Vec<usize>>),
 }
 
-/// The options of [`estimate`] and [`estimate_staggered`]: the arguments of
-/// `synthdid_estimate`, with `None` for the defaults that depend on the
-/// data, the standard error of `vcov` and the level of the intervals. The
-/// default is `synthdid_estimate`; [`SynthDidOptions::synthetic_control`]
-/// and [`SynthDidOptions::did`] are the package's `sc_estimate` and
-/// `did_estimate`, the same function with other defaults.
-#[derive(Debug, Clone, PartialEq)]
-pub struct SynthDidOptions {
-    /// `noise.level`; `None` for the standard deviation of the controls'
-    /// first differences before adoption.
-    pub noise_level: Option<f64>,
-    /// `eta.omega`; `None` for `(N1 T1)^(1/4)`.
-    pub eta_omega: Option<f64>,
-    /// `eta.lambda`, default `1e-6`.
-    pub eta_lambda: f64,
-    /// `zeta.omega`; `None` for `eta_omega * noise_level`.
-    pub zeta_omega: Option<f64>,
-    /// `zeta.lambda`; `None` for `eta_lambda * noise_level`.
-    pub zeta_lambda: Option<f64>,
-    /// `omega.intercept`, default `true`.
-    pub omega_intercept: bool,
-    /// `lambda.intercept`, default `true`.
-    pub lambda_intercept: bool,
-    /// The unit weights.
-    pub omega: SynthWeights,
-    /// The time weights.
-    pub lambda: SynthWeights,
-    /// `min.decrease`; `None` for `1e-5 * noise_level`.
-    pub min_decrease: Option<f64>,
-    /// `max.iter`, default 10000.
-    pub max_iterations: usize,
-    /// `max.iter.pre.sparsify`, default 100.
-    pub max_iterations_pre_sparsify: usize,
-    /// Whether to sparsify between the two runs (`sparsify =
-    /// sparsify_function`, the default) or run once (`sparsify = NULL`).
-    pub sparsify: bool,
-    /// The standard error; by default none.
-    pub variance: SynthVariance,
-    /// The level of the normal intervals; by default 95%.
-    pub level: Level,
-}
-
-impl Default for SynthDidOptions {
-    /// `synthdid_estimate` with its defaults.
-    fn default() -> Self {
-        Self {
-            noise_level: None,
-            eta_omega: None,
-            eta_lambda: 1e-6,
-            zeta_omega: None,
-            zeta_lambda: None,
-            omega_intercept: true,
-            lambda_intercept: true,
-            omega: SynthWeights::Estimate,
-            lambda: SynthWeights::Estimate,
-            min_decrease: None,
-            max_iterations: 10_000,
-            max_iterations_pre_sparsify: 100,
-            sparsify: true,
-            variance: SynthVariance::None,
-            level: Level::default(),
+panel_spec! {
+    /// Synthetic difference-in-differences, as `synthdid_estimate` with its
+    /// defaults, with `None` for the defaults that depend on the data, the
+    /// standard error of `vcov` and the level of the intervals.
+    /// [`synthetic_control`](Self::synthetic_control) and
+    /// [`did`](Self::did) are the package's `sc_estimate` and
+    /// `did_estimate`, the same function with other defaults.
+    ///
+    /// [`fit`](Self::fit) and [`fit_staggered`](Self::fit_staggered) read
+    /// the columns their roles name from a balanced table, one row per unit
+    /// and period, and sort them by unit and period; the clusters are those
+    /// of the jackknife. [`fit_panel`](Self::fit_panel) and
+    /// [`fit_staggered_panel`](Self::fit_staggered_panel) take a
+    /// [`StaggeredPanel`] and ignore the roles.
+    #[derive(Debug, Clone, PartialEq)]
+    pub struct SynthDid {
+        required {}
+        optional {
+            /// `eta.lambda`, default `1e-6`.
+            eta_lambda / get_eta_lambda: f64 = 1e-6, r "eta.lambda";
+            /// `omega.intercept`, default `true`.
+            omega_intercept / get_omega_intercept: bool = true, r "omega.intercept";
+            /// `lambda.intercept`, default `true`.
+            lambda_intercept / get_lambda_intercept: bool = true, r "lambda.intercept";
+            /// The unit weights.
+            omega / get_omega: SynthWeights = SynthWeights::Estimate, r "weights$omega";
+            /// The time weights.
+            lambda / get_lambda: SynthWeights = SynthWeights::Estimate, r "weights$lambda";
+            /// `max.iter`, default 10000.
+            max_iterations / get_max_iterations: usize = 10_000, r "max.iter";
+            /// `max.iter.pre.sparsify`, default 100.
+            max_iterations_pre_sparsify / get_max_iterations_pre_sparsify: usize = 100,
+                r "max.iter.pre.sparsify";
+            /// Whether to sparsify between the two runs (`sparsify =
+            /// sparsify_function`, the default) or run once (`sparsify =
+            /// NULL`).
+            sparsify / get_sparsify: bool = true, r "sparsify";
+            /// The standard error; by default none.
+            variance / get_variance: SynthVariance = SynthVariance::None, r "method";
+            /// What the Frank-Wolfe runs accept. The default accepts a run
+            /// that stops at `max_iterations` with the objective still
+            /// falling, as `synthdid` does, and records it in the
+            /// diagnostics; [`FitPolicy::strict`] refuses it, with the fit
+            /// inside the error.
+            policy / get_policy: FitPolicy = FitPolicy::strict().accept_non_convergence(), r _;
+            /// The level of the normal intervals; by default 95%.
+            level / get_level: Level = Level::P95, r _;
         }
+        maybe {
+            /// `noise.level`; unset, the standard deviation of the controls'
+            /// first differences before adoption.
+            noise_level / get_noise_level: f64, r "noise.level";
+            /// `eta.omega`; unset, `(N1 T1)^(1/4)`.
+            eta_omega / get_eta_omega: f64, r "eta.omega";
+            /// `zeta.omega`; unset, `eta_omega * noise_level`.
+            zeta_omega / get_zeta_omega: f64, r "zeta.omega";
+            /// `zeta.lambda`; unset, `eta_lambda * noise_level`.
+            zeta_lambda / get_zeta_lambda: f64, r "zeta.lambda";
+            /// `min.decrease`; unset, `1e-5 * noise_level`.
+            min_decrease / get_min_decrease: f64, r "min.decrease";
+        }
+        weights: none;
     }
 }
 
-impl SynthDidOptions {
+impl SynthDid {
     /// `sc_estimate`: time weights fixed at zero, no intercept in the unit
     /// weights, `eta_omega = 1e-6`.
     #[must_use]
     pub fn synthetic_control() -> Self {
-        Self {
-            eta_omega: Some(1e-6),
-            omega_intercept: false,
-            lambda: SynthWeights::FixedZero,
-            ..Self::default()
-        }
+        Self::new()
+            .eta_omega(1e-6)
+            .omega_intercept(false)
+            .lambda(SynthWeights::FixedZero)
     }
 
     /// `did_estimate`: uniform unit and time weights.
     #[must_use]
     pub fn did() -> Self {
-        Self {
-            omega: SynthWeights::FixedUniform,
-            lambda: SynthWeights::FixedUniform,
-            ..Self::default()
-        }
+        Self::new()
+            .omega(SynthWeights::FixedUniform)
+            .lambda(SynthWeights::FixedUniform)
+    }
+
+    /// The estimate of the columns of `table` that the roles name, with a
+    /// single adoption period.
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Failed`] with [`Error::Input`] for a role that is not
+    /// set, a column that is missing, of the wrong kind or null where it may
+    /// not be, and the checks of [`StaggeredPanel`]; otherwise as
+    /// [`fit_panel`](Self::fit_panel).
+    pub fn fit(&self, table: &Table<'_>) -> Result<SynthDidFit, FitError<SynthDidFit, Error>> {
+        let bound = self.bind(table)?;
+        self.fit_panel(&bound.view()?)
+    }
+
+    /// The estimate of `synthdid_estimate`, `sc_estimate` or `did_estimate`
+    /// on `panel`, with a single adoption period, and the standard error of
+    /// [`variance`](Self::variance); the roles are not read.
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Refused`], with the fit, for a Frank-Wolfe run that has
+    /// not converged and a policy that does not accept it.
+    /// [`FitError::Failed`] with the errors of the panel's matrices:
+    /// [`Error::Unsupported`] for prior weights or comparison cohorts,
+    /// [`Error::Unbalanced`], [`Error::Adoption`],
+    /// [`Error::NoNeverTreated`] and [`Error::NoTreatment`];
+    /// [`Error::Unsupported`] for more than one adoption period, which
+    /// [`fit_staggered_panel`](Self::fit_staggered_panel) takes;
+    /// [`Error::NoiseLevel`] when the default noise level is undefined;
+    /// [`Error::Input`] for options that do not fit the panel; and for the
+    /// variance, [`Error::PlaceboControls`], [`Error::Draw`] and
+    /// [`Error::Input`] for fewer than two replicates.
+    pub fn fit_panel(
+        &self,
+        panel: &StaggeredPanel<'_>,
+    ) -> Result<SynthDidFit, FitError<SynthDidFit, Error>> {
+        FitError::check(estimate(panel, self)?, ORIGIN)
+    }
+
+    /// The cohort-by-cohort estimate of the columns of `table` that the
+    /// roles name.
+    ///
+    /// # Errors
+    ///
+    /// As [`fit`](Self::fit) for the table, and otherwise as
+    /// [`fit_staggered_panel`](Self::fit_staggered_panel).
+    pub fn fit_staggered(
+        &self,
+        table: &Table<'_>,
+    ) -> Result<StaggeredSynthDidFit, FitError<StaggeredSynthDidFit, Error>> {
+        let bound = self.bind(table)?;
+        self.fit_staggered_panel(&bound.view()?)
+    }
+
+    /// The cohort-by-cohort estimate described in the module documentation,
+    /// each cohort estimated with these options, and its standard error by
+    /// replaying the whole procedure; the roles are not read. Weights given
+    /// as vectors ([`SynthWeights::Start`], [`SynthWeights::Fixed`]) do not
+    /// carry across cohorts and are refused.
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Refused`], with the fit, for a Frank-Wolfe run of a
+    /// cohort that has not converged and a policy that does not accept it.
+    /// [`FitError::Failed`] with [`Error::Unsupported`] for weights given
+    /// as vectors, and the errors of [`fit_panel`](Self::fit_panel) for any
+    /// cohort.
+    pub fn fit_staggered_panel(
+        &self,
+        panel: &StaggeredPanel<'_>,
+    ) -> Result<StaggeredSynthDidFit, FitError<StaggeredSynthDidFit, Error>> {
+        FitError::check(staggered::estimate_staggered(panel, self)?, ORIGIN)
     }
 }
 
@@ -407,9 +484,9 @@ pub enum SynthUndefined {
 /// `did_estimate`, with the standard error of `vcov` when asked for.
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
-pub struct SynthDid {
+pub struct SynthDidFit {
     /// The average effect on the treated over the post periods, with the
-    /// standard error of [`SynthDidOptions::variance`] and its normal
+    /// standard error of [`SynthDid::variance`] and its normal
     /// interval and p-value; the standard error `None` without a variance or
     /// where `synthdid` returns NA (see [`SynthReplicates::undefined`]).
     pub estimate: Estimate,
@@ -519,7 +596,7 @@ fn domain(what: &'static str, value: f64, domain: &'static str) -> Error {
 /// Resolves the options for one cohort: the noise level, the penalties and
 /// the weight rules.
 pub(crate) fn resolve(
-    options: &SynthDidOptions,
+    options: &SynthDid,
     data: &Data<'_>,
     controls: &[usize],
     treated: usize,
@@ -611,27 +688,13 @@ pub(crate) fn resolve(
     ))
 }
 
-/// The estimate of `synthdid_estimate`, `sc_estimate` or `did_estimate` on a
-/// panel with a single adoption period, according to `options`, with the
-/// standard error of [`SynthDidOptions::variance`].
-///
-/// # Errors
-///
-/// The errors of the panel's matrices: [`Error::Unsupported`] for prior
-/// weights or comparison cohorts, [`Error::Unbalanced`],
-/// [`Error::Adoption`], [`Error::NoNeverTreated`] and
-/// [`Error::NoTreatment`]; [`Error::Unsupported`] for more than one
-/// adoption period, which [`estimate_staggered`] takes;
-/// [`Error::NoiseLevel`] when the default noise level is undefined;
-/// [`Error::Input`] for options that do not fit the panel; and for the
-/// variance, [`Error::PlaceboControls`], [`Error::Draw`] and
-/// [`Error::Input`] for fewer than two replicates.
-pub fn estimate(panel: &StaggeredPanel<'_>, options: &SynthDidOptions) -> Result<SynthDid, Error> {
+/// The single-adoption estimate of `options` on `panel`.
+fn estimate(panel: &StaggeredPanel<'_>, options: &SynthDid) -> Result<SynthDidFit, Error> {
     let grid = Grid::new(panel)?;
     let cohorts = grid.cohorts();
     let [(pre, treated)] = cohorts.as_slice() else {
         return Err(Error::Unsupported {
-            what: "synthdid::estimate with several adoption periods; estimate_staggered takes them",
+            what: "SynthDid::fit_panel with several adoption periods; fit_staggered_panel takes them",
         });
     };
     let (pre, treated) = (*pre, treated.clone());
@@ -659,11 +722,9 @@ pub fn estimate(panel: &StaggeredPanel<'_>, options: &SynthDidOptions) -> Result
     let level = options.level;
     let se = variance.as_ref().and_then(|v| v.se);
     let curve_se = |s: usize| variance.as_ref().and_then(|v| v.curve_se[s]);
-    Ok(SynthDid {
+    Ok(SynthDidFit {
         level,
-        diagnostics: Diagnostics::new(
-            Acceptances::none().with_policy(FitPolicy::strict().accept_non_convergence()),
-        )
+        diagnostics: Diagnostics::new(Acceptances::none().with_policy(options.policy))
         .with_convergence(
             fitted.converged,
             fitted

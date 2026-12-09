@@ -1,7 +1,7 @@
 //! Staggered adoption, one adoption cohort at a time against the
 //! never-treated units, aggregated by treated cells.
 
-use epistat_core::Estimate;
+use epistat_core::{Acceptances, Diagnostics, Estimate, Level};
 
 use crate::error::Error;
 use crate::methods::staggered::StaggeredPanel;
@@ -9,7 +9,7 @@ use crate::methods::staggered::StaggeredPanel;
 use super::fit;
 use super::panel::Grid;
 use super::variance::{self, CohortValue, Plan, PlanCohort};
-use super::{SynthDidOptions, SynthFit, SynthReplicates, SynthWeights, resolve, with_se};
+use super::{SynthDid, SynthFit, SynthReplicates, SynthWeights, resolve, with_se};
 use epistat_stats::sum::compensated;
 
 /// One adoption cohort of a staggered estimate.
@@ -27,16 +27,16 @@ pub struct SynthCohort {
     /// The cohort's effect in each of its post periods.
     pub effect_curve: Vec<f64>,
     /// The cohort's weights, whose unit weights follow
-    /// [`StaggeredSynthDid::controls`].
+    /// [`StaggeredSynthDidFit::controls`].
     pub fit: SynthFit,
 }
 
 /// A staggered estimate.
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
-pub struct StaggeredSynthDid {
+pub struct StaggeredSynthDidFit {
     /// The average effect over all treated cells, with the standard error of
-    /// [`SynthDidOptions::variance`], its normal interval and p-value.
+    /// [`SynthDid::variance`], its normal interval and p-value.
     pub estimate: Estimate,
     /// The effect at each event time `0, 1, ...` (periods since adoption),
     /// the cohorts' effect curves averaged with weights `N_a`, with a
@@ -51,21 +51,17 @@ pub struct StaggeredSynthDid {
     pub cohorts: Vec<SynthCohort>,
     /// The replicates of the standard error, `None` without a variance.
     pub variance: Option<SynthReplicates>,
+    /// The level of the intervals.
+    pub(crate) level: Level,
+    /// How the fit was reached.
+    pub(crate) diagnostics: Diagnostics,
 }
 
-/// The cohort-by-cohort estimate described in the module documentation, each
-/// cohort estimated with `options`, and its standard error by replaying the
-/// whole procedure. Weights given as vectors ([`SynthWeights::Start`],
-/// [`SynthWeights::Fixed`]) do not carry across cohorts and are refused.
-///
-/// # Errors
-///
-/// [`Error::Unsupported`] for weights given as vectors, and the errors of
-/// [`estimate`](super::estimate) for any cohort.
-pub fn estimate_staggered(
+/// The staggered estimate of `options` on `panel`.
+pub(super) fn estimate_staggered(
     panel: &StaggeredPanel<'_>,
-    options: &SynthDidOptions,
-) -> Result<StaggeredSynthDid, Error> {
+    options: &SynthDid,
+) -> Result<StaggeredSynthDidFit, Error> {
     let vector = |w: &SynthWeights| matches!(w, SynthWeights::Start(_) | SynthWeights::Fixed(_));
     if vector(&options.omega) || vector(&options.lambda) {
         return Err(Error::Unsupported {
@@ -134,7 +130,19 @@ pub fn estimate_staggered(
     let level = options.level;
     let se = variance.as_ref().and_then(|v| v.se);
     let curve_se = |e: usize| variance.as_ref().and_then(|v| v.curve_se[e]);
-    Ok(StaggeredSynthDid {
+    let converged = cohorts.iter().all(|c| c.fit.converged);
+    let iterations = cohorts
+        .iter()
+        .map(|c| {
+            let trace = &c.fit.trace;
+            trace.lambda.len().max(trace.omega.len()).max(trace.joint.len())
+        })
+        .max()
+        .unwrap_or(0);
+    Ok(StaggeredSynthDidFit {
+        level,
+        diagnostics: Diagnostics::new(Acceptances::none().with_policy(options.policy))
+            .with_convergence(converged, iterations),
         estimate: with_se(estimate, se, level),
         event_time: event_time
             .iter()

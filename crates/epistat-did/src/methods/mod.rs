@@ -1,15 +1,48 @@
 /// Writes the specification of an estimator that fits a staggered panel:
 /// the fields given, then the cluster order and the roles of the panel's
 /// columns, and `panel_roles`, which hands the roles to
-/// [`bind::BoundPanel`].
+/// [`bind::BoundPanel`]. A `maybe` block adds unset fields of the
+/// estimator's own; `weights: none;` leaves out the weights role of an
+/// estimator that takes no weights.
 macro_rules! panel_spec {
     (
         $(#[$meta:meta])*
         pub struct $name:ident {
             required { $($required:tt)* }
             optional { $($optional:tt)* }
+            $(maybe { $($maybe:tt)* })?
+            weights: none;
+        }
+    ) => {
+        panel_spec! {
+            @spec $(#[$meta])* $name [$($required)*] [$($optional)*] [$($($maybe)*)?] []
+        }
+        panel_spec! {
+            @roles $name, None, epistat_core::WeightKind::Prior
+        }
+    };
+    (
+        $(#[$meta:meta])*
+        pub struct $name:ident {
+            required { $($required:tt)* }
+            optional { $($optional:tt)* }
+            $(maybe { $($maybe:tt)* })?
             weights: $kind:expr, $weights_doc:literal;
         }
+    ) => {
+        panel_spec! {
+            @spec $(#[$meta])* $name [$($required)*] [$($optional)*] [$($($maybe)*)?] [
+                #[doc = $weights_doc]
+                weights / get_weights: String, r "weights";
+            ]
+        }
+        panel_spec! {
+            @roles $name, Some(weights), $kind
+        }
+    };
+    (
+        @spec $(#[$meta:meta])* $name:ident [$($required:tt)*] [$($optional:tt)*]
+        [$($maybe:tt)*] [$($weights:tt)*]
     ) => {
         epistat_core::spec! {
             $(#[$meta])*
@@ -24,6 +57,7 @@ macro_rules! panel_spec {
                         epistat_core::CodeOrder::Natural, r _;
                 }
                 maybe {
+                    $($maybe)*
                     /// The column of the unit, coded in natural order.
                     unit / get_unit: String, r _;
                     /// The column of the period, integers or dates.
@@ -35,15 +69,17 @@ macro_rules! panel_spec {
                     outcome / get_outcome: String, r _;
                     /// The covariates, without an intercept.
                     covariates / get_covariates: epistat_linalg::design::Terms, r _;
-                    #[doc = $weights_doc]
-                    weights / get_weights: String, r "weights";
+                    $($weights)*
                     /// The column of the clusters, constant within a unit;
                     /// without it each unit is its own cluster.
                     cluster / get_cluster: String, r "cluster";
                 }
             }
         }
-
+    };
+    (@weights $s:ident None) => { None };
+    (@weights $s:ident Some(weights)) => { $s.weights.as_ref() };
+    (@roles $name:ident, $($weights:ident)?$(($field:ident))?, $kind:expr) => {
         impl $name {
             /// The columns the roles name, for the table door.
             fn panel_roles(&self) -> $crate::methods::bind::PanelRoles<'_> {
@@ -53,7 +89,7 @@ macro_rules! panel_spec {
                     first_treated: self.first_treated.as_ref(),
                     outcome: self.outcome.as_ref(),
                     covariates: self.covariates.as_ref(),
-                    weights: self.weights.as_ref(),
+                    weights: panel_spec!(@weights self $($weights)?$(($field))?),
                     cluster: self.cluster.as_ref(),
                     cluster_order: self.cluster_order,
                     comparison_cohort: None,

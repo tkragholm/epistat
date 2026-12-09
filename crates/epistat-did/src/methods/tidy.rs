@@ -24,7 +24,8 @@
 //! - [`Dcdh`]: `effect(l)`, `placebo(l)` for `l = 1, 2, ...` and `average`, on the fit's
 //!   covariance of the effects and placebos; the average total effect has
 //!   only its own variance.
-//! - [`SynthDid`]: `att` and the post periods `rel(e)`, from `e = 0`, each
+//! - [`SynthDidFit`] and [`StaggeredSynthDidFit`]: `att` and the post
+//!   periods or event times `rel(e)`, from `e = 0`, each
 //!   with the variance of [`SynthDidOptions::variance`](crate::SynthDidOptions::variance)
 //!   and no covariance between them. Its kind is
 //!   [`VarianceKind::Replicate`], the variance over the jackknife,
@@ -59,7 +60,7 @@ use crate::methods::fe_output::relative_period_name;
 use crate::methods::fitted::{display, tidy_table};
 use crate::methods::imputation::{ImputationFit, ImputationTerm};
 use crate::methods::sunab::SunabFit;
-use crate::methods::synthdid::SynthDid;
+use crate::methods::synthdid::{StaggeredSynthDidFit, SynthDidFit};
 use crate::methods::triple_did::TripleDidFit;
 use crate::methods::twfe::TwfeFit;
 use crate::methods::two_period::TwoPeriodFit;
@@ -609,7 +610,7 @@ impl fmt::Display for Dcdh {
     }
 }
 
-impl Tidy for SynthDid {
+impl Tidy for SynthDidFit {
     fn coefficients(&self, level: Level, variance: VarianceKind) -> Result<Coefficients, Error> {
         only(variance, VarianceKind::Replicate)?;
         let all = std::iter::once(&self.estimate).chain(&self.effect_curve);
@@ -634,7 +635,7 @@ impl Tidy for SynthDid {
     }
 }
 
-impl Fitted for SynthDid {
+impl Fitted for SynthDidFit {
     type Error = Error;
 
     fn diagnostics(&self) -> &Diagnostics {
@@ -651,9 +652,57 @@ impl Fitted for SynthDid {
     }
 }
 
-impl fmt::Display for SynthDid {
+impl fmt::Display for SynthDidFit {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         display(self, "Synthetic difference-in-differences", f)
+    }
+}
+
+impl Tidy for StaggeredSynthDidFit {
+    fn coefficients(&self, level: Level, variance: VarianceKind) -> Result<Coefficients, Error> {
+        only(variance, VarianceKind::Replicate)?;
+        let all = std::iter::once(&self.estimate).chain(&self.event_time);
+        let names = std::iter::once("att".to_owned())
+            .chain(
+                (0_i64..)
+                    .zip(&self.event_time)
+                    .map(|(e, _)| relative_period_name(Some(e))),
+            )
+            .collect();
+        let estimates: Vec<Option<f64>> = all.clone().map(|e| Some(e.estimate)).collect();
+        let variances: Vec<Option<f64>> = all.map(|e| e.se.map(|se| se * se)).collect();
+        normal_table(names, &estimates, diagonal(&variances)?, level, variance)
+    }
+
+    fn default_variance(&self) -> VarianceKind {
+        VarianceKind::Replicate
+    }
+
+    fn level(&self) -> Level {
+        self.level
+    }
+}
+
+impl Fitted for StaggeredSynthDidFit {
+    type Error = Error;
+
+    fn diagnostics(&self) -> &Diagnostics {
+        &self.diagnostics
+    }
+
+    fn glance(&self) -> Glance {
+        let units = self.controls.len() + self.cohorts.iter().map(|c| c.treated.len()).sum::<usize>();
+        Glance::new(units, units)
+    }
+
+    fn to_table(&self) -> Table<'static> {
+        tidy_table(self)
+    }
+}
+
+impl fmt::Display for StaggeredSynthDidFit {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        display(self, "Staggered synthetic difference-in-differences", f)
     }
 }
 

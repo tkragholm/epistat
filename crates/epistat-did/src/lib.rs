@@ -258,7 +258,7 @@ pub use error::Error;
 pub use inference::did_clusters::{did_cluster_sums, did_covariance, did_standard_error};
 pub use methods::att_gt;
 pub use methods::bacon;
-pub use methods::bacon::{BaconComparison, BaconDecomposition, BaconKind, BaconWithin};
+pub use methods::bacon::{Bacon, BaconComparison, BaconDecomposition, BaconKind, BaconWithin};
 pub use methods::cohort;
 pub use methods::continuous;
 pub use methods::dcdh;
@@ -297,7 +297,7 @@ pub use methods::sunab::{
 };
 pub use methods::synthdid;
 pub use methods::synthdid::{
-    StaggeredSynthDid, SynthCohort, SynthDid, SynthDidOptions, SynthDraws, SynthFit,
+    StaggeredSynthDidFit, SynthCohort, SynthDid, SynthDidFit, SynthDraws, SynthFit,
     SynthReplicates, SynthTrace, SynthUndefined, SynthVariance, SynthWeights,
 };
 pub use methods::triple_did;
@@ -341,7 +341,7 @@ pub mod prelude {
     };
     pub use crate::{
         DcdhOptions, Etwfe, Imputation, MissingData, MissingOptions, StaggeredPanel,
-        StaggeredPanelBuilder, Sunab, SwitchingPanel, SynthDidOptions, Twfe, TwfeForm,
+        StaggeredPanelBuilder, Sunab, SwitchingPanel, SynthDid, Twfe, TwfeForm,
         TwoPeriodData, TwoPeriodDataBuilder, TwoStage, bacon, cohort, continuous,
         dcdh, did_cc, etwfe, imputation, missing, sunab, synthdid, triple_did, twfe, two_period,
         two_stage,

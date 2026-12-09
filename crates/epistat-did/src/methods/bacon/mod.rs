@@ -79,7 +79,7 @@
 //! 2. Flack E, Jee E. bacondecomp: Goodman-Bacon decomposition. R package
 //!    version 0.1.1, 2020.
 
-use epistat_core::{Acceptances, Diagnostics, Level};
+use epistat_core::{Acceptances, Diagnostics, FitError, Level, Table};
 use std::collections::{BTreeMap, BTreeSet};
 
 use epistat_glm::{Absorb, Error as AbsorbError, Feols, FixedEffects, Singletons};
@@ -225,19 +225,69 @@ fn group_means<K: Ord + Copy>(v: &[f64], key: impl Fn(usize) -> K) -> Vec<f64> {
         .collect()
 }
 
-/// The Goodman-Bacon decomposition of `panel`, as `bacondecomp::bacon`. The
-/// panel must be balanced and unweighted; its covariates are the time-varying
-/// controls of the decomposition. A unit whose first treated period lies after
-/// the last period is never treated, as it is to `bacondecomp`, which sees only
-/// the treatment of each row.
-///
-/// # Errors
-///
-/// [`Error::Unsupported`] for weights, [`Error::Unbalanced`] for a panel that
-/// is not balanced, [`Error::Periods`] for periods that span more than 2^32
-/// values, [`Error::Groups`] for fewer than two timing groups, and
-/// [`Error::Glm`] for the errors of the regressions.
-pub fn decompose(panel: &StaggeredPanel<'_>) -> Result<BaconDecomposition, Error> {
+panel_spec! {
+    /// The Goodman-Bacon decomposition of the two-way fixed-effects
+    /// estimate, as `bacondecomp::bacon`. The panel must be balanced and
+    /// unweighted; its covariates are the time-varying controls of the
+    /// decomposition. A unit whose first treated period lies after the last
+    /// period is never treated, as it is to `bacondecomp`, which sees only
+    /// the treatment of each row. The decomposition has no standard errors,
+    /// so the cluster role is refused.
+    ///
+    /// [`fit`](Self::fit) reads the columns its roles name from a table, one
+    /// row per unit and period, and sorts them by unit and period;
+    /// [`fit_panel`](Self::fit_panel) takes a [`StaggeredPanel`] and ignores
+    /// the roles.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct Bacon {
+        required {}
+        optional {}
+        weights: none;
+    }
+}
+
+impl Bacon {
+    /// The decomposition of the columns of `table` that the roles name.
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Failed`] with [`Error::Input`] for a role that is not
+    /// set, a column that is missing, of the wrong kind or null where it may
+    /// not be, and the checks of [`StaggeredPanel`]; [`Error::Unsupported`]
+    /// for a cluster role; otherwise as [`fit_panel`](Self::fit_panel).
+    pub fn fit(
+        &self,
+        table: &Table<'_>,
+    ) -> Result<BaconDecomposition, FitError<BaconDecomposition, Error>> {
+        if self.cluster.is_some() {
+            return Err(Error::Unsupported {
+                what: "clusters in the Goodman-Bacon decomposition, which has no standard errors",
+            }
+            .into());
+        }
+        let bound = self.bind(table)?;
+        self.fit_panel(&bound.view()?)
+    }
+
+    /// The decomposition of `panel`; the roles are not read.
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Failed`] with [`Error::Unsupported`] for weights,
+    /// [`Error::Unbalanced`] for a panel that is not balanced,
+    /// [`Error::Periods`] for periods that span more than 2^32 values,
+    /// [`Error::Groups`] for fewer than two timing groups, and
+    /// [`Error::Glm`] for the errors of the regressions.
+    pub fn fit_panel(
+        &self,
+        panel: &StaggeredPanel<'_>,
+    ) -> Result<BaconDecomposition, FitError<BaconDecomposition, Error>> {
+        Ok(decompose(panel)?)
+    }
+}
+
+/// The decomposition of `panel`.
+fn decompose(panel: &StaggeredPanel<'_>) -> Result<BaconDecomposition, Error> {
     let n = panel.len();
     if panel.weights().is_some() {
         return Err(Error::Unsupported {
