@@ -129,7 +129,7 @@
 //! |---|---|
 //! | [`Error`], [`CodeItemProblem`], [`CrosswalkProblem`], [`PedigreeProblem`] | `error` (private module, named at the root only) |
 //! | [`CpiTable`], `DENMARK_ANNUAL_CPI` | [`cpi`] |
-//! | [`AgeRule`], [`LeapBirthday`], [`age_at`], [`age_in_years`], [`birthday_on_age`] | [`age`] |
+//! | [`AgeRule`], [`LeapBirthday`], [`age_at`], [`ages_at`], [`birthday_on_age`] | [`age`] |
 //! | [`Icd10Chapter`], [`NormalizedDiagnosis`], [`UnknownChapter`], [`icd10_chapter_label`], [`normalize_diagnosis_code`] | [`icd10`] |
 //! | [`EmptyYears`], [`SAS_EPOCH_OFFSET_DAYS`], [`SAS_EPOCH_OFFSET_SECONDS`], [`YearOverlap`], [`YearOverlapOptions`], [`add_months`], [`add_years`], [`calendar_year_overlaps`], [`civil_from_days`], [`day_from_sas_seconds`], [`days_from_civil`], [`dominant_year`], [`overlap_weighted_mean`], [`sas_seconds_to_unix`], [`unix_seconds_to_sas`], [`year_from_days`] | [`person_time`] |
 //! | [`connected_components`] | [`relations`] |
@@ -196,7 +196,7 @@ pub mod stays;
 pub mod wtd;
 pub mod years_of_life;
 
-pub use age::{AgeRule, LeapBirthday, age_at, age_in_years, birthday_on_age};
+pub use age::{AgeRule, LeapBirthday, age_at, ages_at, birthday_on_age};
 pub use cpi::CpiTable;
 #[cfg(feature = "denmark")]
 pub use cpi::DENMARK_ANNUAL_CPI;
@@ -239,7 +239,7 @@ pub mod prelude {
     pub use crate::lexis::{Cuts, Split};
     pub use crate::{
         AgeRule, CpiTable, DateCol, Day, Icd10Chapter, LeapBirthday, MergedSpans, NormalizedDiagnosis,
-        YearOverlap, age, age_at, age_in_years, birthday_on_age, calendar_year_overlaps, codes,
+        YearOverlap, age, age_at, ages_at, birthday_on_age, calendar_year_overlaps, codes,
         comorbidity, connected_components, costs, cpi, events, exposure, icd10, intervals, lexis,
         merge_sorted_spans, normalize_diagnosis_code, pedigree, perinatal, person_time, pre2dup,
         relations, residence, snapshots, spans, wtd,

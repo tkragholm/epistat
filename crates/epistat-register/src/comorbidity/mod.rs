@@ -131,10 +131,11 @@
 mod denmark;
 mod quan;
 
-use epistat_core::InputError;
+use epistat_core::{DateCol, InputError};
 
 use crate::Error;
 use crate::codes::{CodeSet, EraCodeSet, Revision, revision_of};
+use crate::dates;
 use crate::error::{csr, length};
 use crate::events::{EventRows, Lookback};
 
@@ -435,15 +436,16 @@ pub struct ClassifiedCodes {
 }
 
 /// The index dates of persons, in rows sorted by person.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct IndexTable<'a> {
     /// The person of each index, a position among the persons of
     /// [`EventRows::person_offsets`].
     pub person: &'a [u32],
-    /// The index day of each index.
-    pub day: &'a [i64],
-    /// The first day the register could have recorded the person at each index.
-    pub history_start: &'a [i64],
+    /// The index day of each index, with no null.
+    pub day: DateCol<'a>,
+    /// The first day the register could have recorded the person at each
+    /// index, with no null.
+    pub history_start: DateCol<'a>,
 }
 
 /// The flags found for one index.
@@ -484,9 +486,9 @@ impl IndexFlags {
 ///
 /// # Errors
 ///
-/// [`Error::Input`] when the columns differ in length, the rows of a person
-/// are not sorted by day, the look-back is negative, or the rows are not a CSR
-/// layout, [`Error::OutOfRange`] when a person is out of range, and
+/// [`Error::Input`] when the columns differ in length or hold a null, the
+/// rows of a person are not sorted by day, or the rows are not a CSR layout,
+/// [`Error::OutOfRange`] when a person is out of range, and
 /// [`Error::Required`] for [`Lookback::None`].
 pub fn flags_at_index(
     rows: &EventRows<'_>,
@@ -494,9 +496,14 @@ pub fn flags_at_index(
     lookback: Lookback,
     include_index_day: bool,
 ) -> Result<Vec<IndexFlags>, Error> {
+    let row_day = dates::required("day", &rows.day)?;
+    let index_day = dates::required("index day", &indices.day)?;
+    let history_start = dates::required("history_start", &indices.history_start)?;
+    let (row_day, index_day, history_start) =
+        (row_day.values(), index_day.values(), history_start.values());
     let n = indices.person.len();
-    length("day", n, indices.day.len())?;
-    length("history_start", n, indices.history_start.len())?;
+    length("day", n, index_day.len())?;
+    length("history_start", n, history_start.len())?;
     if lookback == Lookback::None {
         return Err(Error::Required {
             what: "a look-back window",
@@ -504,8 +511,8 @@ pub fn flags_at_index(
         });
     }
     let offsets = rows.person_offsets;
-    csr("person_offsets", offsets, rows.day.len())?;
-    length("mask", rows.day.len(), rows.mask.len())?;
+    csr("person_offsets", offsets, row_day.len())?;
+    length("mask", row_day.len(), rows.mask.len())?;
     let persons = offsets.len() - 1;
     let mut out = Vec::with_capacity(n);
     for i in 0..n {
@@ -519,7 +526,7 @@ pub fn flags_at_index(
             });
         }
         let (a, b) = (offsets[p], offsets[p + 1]);
-        let days = &rows.day[a..b];
+        let days = &row_day[a..b];
         if let Some(at) = days.windows(2).position(|w| w[0] > w[1]) {
             return Err(InputError::Unsorted {
                 what: "day",
@@ -527,8 +534,8 @@ pub fn flags_at_index(
             }
             .into());
         }
-        let (index, history) = (indices.day[i], indices.history_start[i]);
-        let start = lookback.window_start(index, history)?.unwrap_or(history);
+        let (index, history) = (index_day[i], history_start[i]);
+        let start = lookback.start(index, history).unwrap_or(history);
         let end = index + i64::from(include_index_day);
         let lo = days.partition_point(|&d| d < start.max(history));
         let hi = days.partition_point(|&d| d < end);

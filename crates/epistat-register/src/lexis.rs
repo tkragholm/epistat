@@ -36,10 +36,10 @@
 //! - An empty interval (`start == end`) gives no piece. An interval with
 //!   `end < start` is refused, as is a missing cut column of the wrong length.
 //! - A cut equal to `start` or to `end` gives no extra piece.
-//! - An age whose birthday does not fit in an `i64` is refused.
+//! - An age whose birthday is not a [`Day`] is refused.
 //! - Pieces of one row are in time order and the rows are in input order.
 //! - Missing end of follow-up (open follow-up) is for the caller to close with
-//!   an explicit end day before the call.
+//!   an explicit end day before the call: a null day is refused.
 //!
 //! # Labels
 //!
@@ -55,8 +55,11 @@
 //! [`AgeRule::DaysOver365_25`] scale, where R's day scales are exact, and the
 //! labels with `Epi::timeBand` on the same pieces.
 
+use epistat_core::{Col, DateCol, Day};
+
 use crate::Error;
 use crate::age::{AgeRule, birthday_days};
+use crate::dates;
 use crate::error::{csr, length, row_count};
 use crate::person_time::{days_from_civil, year_from_days};
 
@@ -68,19 +71,19 @@ pub enum Cuts<'a> {
     /// The day each person reaches each of `ages` whole years: `birth` has one
     /// day per row.
     AgeYears {
-        /// Birth day of each row.
-        birth: &'a [i64],
+        /// Birth day of each row, with no null.
+        birth: &'a DateCol<'a>,
         /// The ages, in years, at which to cut, the same for every row.
         ages: &'a [u32],
         /// How an age is reckoned.
         rule: AgeRule,
     },
     /// The same days for every row.
-    CalendarPeriods(&'a [i64]),
+    CalendarPeriods(&'a [Day]),
     /// `entry + offset` for each offset, with one entry day per row.
     TimeSinceEntry {
-        /// Entry day of each row.
-        entry: &'a [i64],
+        /// Entry day of each row, with no null.
+        entry: &'a DateCol<'a>,
         /// Days since entry at which to cut, the same for every row.
         offsets: &'a [i64],
     },
@@ -88,9 +91,73 @@ pub enum Cuts<'a> {
     PerRow {
         /// CSR offsets, one more than there are rows.
         offsets: &'a [usize],
-        /// The cut days.
+        /// The cut days, with no null.
+        at: &'a DateCol<'a>,
+    },
+}
+
+/// [`Cuts`] with every day read as Unix days.
+#[derive(Clone, Copy, Debug)]
+enum Raw<'a> {
+    CalendarYears,
+    AgeYears {
+        birth: &'a [i64],
+        ages: &'a [u32],
+        rule: AgeRule,
+    },
+    CalendarPeriods(&'a [i64]),
+    TimeSinceEntry {
+        entry: &'a [i64],
+        offsets: &'a [i64],
+    },
+    PerRow {
+        offsets: &'a [usize],
         at: &'a [i64],
     },
+}
+
+/// The days each source of `cuts` reads, held while its [`Raw`] form
+/// borrows them: the day column of a source that has one, and the days of
+/// [`Cuts::CalendarPeriods`].
+type Held<'a> = Vec<(Option<Col<'a, i64>>, Vec<i64>)>;
+
+fn hold<'a>(cuts: &[Cuts<'a>]) -> Result<Held<'a>, Error> {
+    cuts.iter()
+        .map(|cut| {
+            Ok(match *cut {
+                Cuts::CalendarYears => (None, Vec::new()),
+                Cuts::AgeYears { birth, .. } => (Some(dates::required("birth", birth)?), Vec::new()),
+                Cuts::CalendarPeriods(days) => (None, days.iter().map(|d| d.unix_days()).collect()),
+                Cuts::TimeSinceEntry { entry, .. } => {
+                    (Some(dates::required("entry", entry)?), Vec::new())
+                }
+                Cuts::PerRow { at, .. } => (Some(dates::required("cut days", at)?), Vec::new()),
+            })
+        })
+        .collect()
+}
+
+fn raw<'h>(cuts: &'h [Cuts<'_>], held: &'h Held<'_>) -> Vec<Raw<'h>> {
+    cuts.iter()
+        .zip(held)
+        .map(|(cut, (col, days))| {
+            let col = col.as_ref().map_or(&[][..], Col::values);
+            match *cut {
+                Cuts::CalendarYears => Raw::CalendarYears,
+                Cuts::AgeYears { ages, rule, .. } => Raw::AgeYears {
+                    birth: col,
+                    ages,
+                    rule,
+                },
+                Cuts::CalendarPeriods(_) => Raw::CalendarPeriods(days),
+                Cuts::TimeSinceEntry { offsets, .. } => Raw::TimeSinceEntry {
+                    entry: col,
+                    offsets,
+                },
+                Cuts::PerRow { offsets, .. } => Raw::PerRow { offsets, at: col },
+            }
+        })
+        .collect()
 }
 
 /// The pieces of a split, in row order and in time order within a row.
@@ -100,9 +167,18 @@ pub struct Split {
     /// The input row of each piece.
     pub source_row: Vec<u32>,
     /// First day of each piece.
-    pub start: Vec<i64>,
+    pub start: Vec<Day>,
     /// One past the last day of each piece.
-    pub end: Vec<i64>,
+    pub end: Vec<Day>,
+}
+
+/// The labels of the pieces on one cut source, from [`labels`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Labels {
+    /// Calendar years, ages in years, or days since entry.
+    Number(Vec<Option<i64>>),
+    /// Cut days, of [`Cuts::CalendarPeriods`] and [`Cuts::PerRow`].
+    Day(Vec<Option<Day>>),
 }
 
 /// Cuts each interval `[start, end)` at the instants of `cuts`. A cut belongs
@@ -113,9 +189,9 @@ pub struct Split {
 /// [`Error::Input`] when the columns differ in length, there are more rows
 /// than a `u32` holds or a cut column does not have one entry per row,
 /// [`Error::EndBeforeStart`] when an interval ends before it starts, and
-/// [`Error::DayOverflow`] when an age has no birthday that fits in an
-/// `i64`.
-pub fn split_at(start: &[i64], end: &[i64], cuts: &[Cuts<'_>]) -> Result<Split, Error> {
+/// [`Error::DayOverflow`] when an age has no birthday that is a [`Day`].
+/// A null day in `start`, `end` or a cut column is [`Error::Input`].
+pub fn split_at(start: &DateCol<'_>, end: &DateCol<'_>, cuts: &[Cuts<'_>]) -> Result<Split, Error> {
     let mut out = Split::default();
     split_at_into(start, end, cuts, |row, s, e| {
         out.source_row.push(row);
@@ -134,15 +210,20 @@ pub fn split_at(start: &[i64], end: &[i64], cuts: &[Cuts<'_>]) -> Result<Split, 
 /// withdrawn, so a caller that needs all or nothing validates first with
 /// [`split_at`] or collects.
 pub fn split_at_into(
-    start: &[i64],
-    end: &[i64],
+    start: &DateCol<'_>,
+    end: &DateCol<'_>,
     cuts: &[Cuts<'_>],
-    mut emit: impl FnMut(u32, i64, i64),
+    mut emit: impl FnMut(u32, Day, Day),
 ) -> Result<(), Error> {
+    let start = dates::required("start", start)?;
+    let end = dates::required("end", end)?;
+    let (start, end) = (start.values(), end.values());
+    let held = hold(cuts)?;
+    let cuts = raw(cuts, &held);
     let n = start.len();
     length("end", n, end.len())?;
     let n32 = row_count("start", n)?;
-    for cut in cuts {
+    for cut in &cuts {
         check_cut(cut, n)?;
     }
     if let Some(row) = (0..n).find(|&r| end[r] < start[r]) {
@@ -156,17 +237,19 @@ pub fn split_at_into(
             continue;
         }
         at.clear();
-        for cut in cuts {
+        for cut in &cuts {
             gather(cut, r, s, e, &mut at)?;
         }
         at.sort_unstable();
         at.dedup();
+        // Every cut lies strictly between two Days of the row.
+        let day = |d: i64| Day::from_unix_days(d).unwrap_or(Day::MIN);
         let mut from = s;
         for &c in &at {
-            emit(row, from, c);
+            emit(row, day(from), day(c));
             from = c;
         }
-        emit(row, from, e);
+        emit(row, day(from), day(e));
     }
     Ok(())
 }
@@ -178,14 +261,14 @@ pub fn split_at_into(
 /// `cuts` are the sources the split was made with, in the same order, and the
 /// result has one column per source with one value per piece.
 ///
-/// - [`Cuts::CalendarYears`]: the calendar year of the piece.
-/// - [`Cuts::AgeYears`]: the largest of `ages` that the person has reached on
+/// - [`Raw::CalendarYears`]: the calendar year of the piece.
+/// - [`Raw::AgeYears`]: the largest of `ages` that the person has reached on
 ///   the first day of the piece, under the rule of the cut.
-/// - [`Cuts::CalendarPeriods`]: the latest cut day on or before the first day
+/// - [`Raw::CalendarPeriods`]: the latest cut day on or before the first day
 ///   of the piece.
-/// - [`Cuts::TimeSinceEntry`]: the largest offset with `entry + offset` on or
+/// - [`Raw::TimeSinceEntry`]: the largest offset with `entry + offset` on or
 ///   before the first day of the piece.
-/// - [`Cuts::PerRow`]: the latest of the row's cut days on or before the first
+/// - [`Raw::PerRow`]: the latest of the row's cut days on or before the first
 ///   day of the piece.
 ///
 /// A piece that starts before the first cut of a source is [`None`] on it, as
@@ -197,11 +280,13 @@ pub fn split_at_into(
 ///
 /// # Errors
 ///
-/// [`Error::Input`] when the columns of the split differ in length,
-/// [`Error::OutOfRange`] when a piece names a row beyond a cut source, and
-/// [`Error::DayOverflow`] when an age has no birthday that fits in an
-/// `i64`.
-pub fn labels(split: &Split, cuts: &[Cuts<'_>]) -> Result<Vec<Vec<Option<i64>>>, Error> {
+/// [`Error::Input`] when the columns of the split differ in length or a cut
+/// column holds a null, [`Error::OutOfRange`] when a piece names a row beyond
+/// a cut source, and [`Error::DayOverflow`] when an age has no birthday that
+/// is a [`Day`].
+pub fn labels(split: &Split, cuts: &[Cuts<'_>]) -> Result<Vec<Labels>, Error> {
+    let held = hold(cuts)?;
+    let raws = raw(cuts, &held);
     let pieces = split.start.len();
     length("source_row", pieces, split.source_row.len())?;
     length("end", pieces, split.end.len())?;
@@ -218,11 +303,11 @@ pub fn labels(split: &Split, cuts: &[Cuts<'_>]) -> Result<Vec<Vec<Option<i64>>>,
         .max()
         .unwrap_or(0);
     let mut out = Vec::with_capacity(cuts.len());
-    for cut in cuts {
+    for cut in &raws {
         let rows = match *cut {
-            Cuts::AgeYears { birth, .. } => Some(("birth", birth.len())),
-            Cuts::TimeSinceEntry { entry, .. } => Some(("entry", entry.len())),
-            Cuts::PerRow { offsets, .. } => Some(("cut offsets", offsets.len().saturating_sub(1))),
+            Raw::AgeYears { birth, .. } => Some(("birth", birth.len())),
+            Raw::TimeSinceEntry { entry, .. } => Some(("entry", entry.len())),
+            Raw::PerRow { offsets, .. } => Some(("cut offsets", offsets.len().saturating_sub(1))),
             _ => None,
         };
         if let Some((what, limit)) = rows
@@ -236,15 +321,15 @@ pub fn labels(split: &Split, cuts: &[Cuts<'_>]) -> Result<Vec<Vec<Option<i64>>>,
                 limit: limit as u64,
             });
         }
-        if let Cuts::PerRow { offsets, at } = *cut {
+        if let Raw::PerRow { offsets, at } = *cut {
             csr("cut offsets", offsets, at.len())?;
         }
         let mut column = Vec::with_capacity(pieces);
         for i in 0..pieces {
-            let (row, day) = (split.source_row[i] as usize, split.start[i]);
+            let (row, day) = (split.source_row[i] as usize, split.start[i].unix_days());
             let label = match *cut {
-                Cuts::CalendarYears => Some(year_from_days(day)),
-                Cuts::AgeYears { birth, ages, rule } => {
+                Raw::CalendarYears => Some(year_from_days(day)),
+                Raw::AgeYears { birth, ages, rule } => {
                     let mut reached = None;
                     for &age in ages {
                         let at =
@@ -258,31 +343,39 @@ pub fn labels(split: &Split, cuts: &[Cuts<'_>]) -> Result<Vec<Vec<Option<i64>>>,
                     }
                     reached
                 }
-                Cuts::CalendarPeriods(days) => latest(&mut days.iter().map(|&c| (c, c)), day),
-                Cuts::TimeSinceEntry { entry, offsets } => latest(
+                Raw::CalendarPeriods(days) => latest(&mut days.iter().map(|&c| (c, c)), day),
+                Raw::TimeSinceEntry { entry, offsets } => latest(
                     &mut offsets
                         .iter()
                         .filter_map(|&o| entry[row].checked_add(o).map(|c| (c, o))),
                     day,
                 ),
-                Cuts::PerRow { offsets, at } => latest(
+                Raw::PerRow { offsets, at } => latest(
                     &mut at[offsets[row]..offsets[row + 1]].iter().map(|&c| (c, c)),
                     day,
                 ),
             };
             column.push(label);
         }
-        out.push(column);
+        out.push(match cut {
+            Raw::CalendarPeriods(_) | Raw::PerRow { .. } => Labels::Day(
+                column
+                    .into_iter()
+                    .map(|d| d.and_then(Day::from_unix_days))
+                    .collect(),
+            ),
+            _ => Labels::Number(column),
+        });
     }
     Ok(out)
 }
 
-fn check_cut(cut: &Cuts<'_>, n: usize) -> Result<(), Error> {
+fn check_cut(cut: &Raw<'_>, n: usize) -> Result<(), Error> {
     match *cut {
-        Cuts::CalendarYears | Cuts::CalendarPeriods(_) => Ok(()),
-        Cuts::AgeYears { birth, .. } => length("birth", n, birth.len()),
-        Cuts::TimeSinceEntry { entry, .. } => length("entry", n, entry.len()),
-        Cuts::PerRow { offsets, at } => {
+        Raw::CalendarYears | Raw::CalendarPeriods(_) => Ok(()),
+        Raw::AgeYears { birth, .. } => length("birth", n, birth.len()),
+        Raw::TimeSinceEntry { entry, .. } => length("entry", n, entry.len()),
+        Raw::PerRow { offsets, at } => {
             length("cut offsets", n + 1, offsets.len())?;
             csr("cut offsets", offsets, at.len())
         }
@@ -290,19 +383,19 @@ fn check_cut(cut: &Cuts<'_>, n: usize) -> Result<(), Error> {
 }
 
 /// Appends the cuts of one source that lie strictly inside `(s, e)`.
-fn gather(cut: &Cuts<'_>, row: usize, s: i64, e: i64, at: &mut Vec<i64>) -> Result<(), Error> {
+fn gather(cut: &Raw<'_>, row: usize, s: i64, e: i64, at: &mut Vec<i64>) -> Result<(), Error> {
     let mut keep = |c: i64| {
         if c > s && c < e {
             at.push(c);
         }
     };
     match *cut {
-        Cuts::CalendarYears => {
+        Raw::CalendarYears => {
             for year in year_from_days(s) + 1..=year_from_days(e - 1) {
                 keep(days_from_civil(year, 1, 1));
             }
         }
-        Cuts::AgeYears { birth, ages, rule } => {
+        Raw::AgeYears { birth, ages, rule } => {
             for &age in ages {
                 let day = birthday_days(birth[row], age, rule).ok_or(Error::DayOverflow {
                     what: "birthday",
@@ -311,15 +404,15 @@ fn gather(cut: &Cuts<'_>, row: usize, s: i64, e: i64, at: &mut Vec<i64>) -> Resu
                 keep(day);
             }
         }
-        Cuts::CalendarPeriods(days) => days.iter().for_each(|&c| keep(c)),
-        Cuts::TimeSinceEntry { entry, offsets } => {
+        Raw::CalendarPeriods(days) => days.iter().for_each(|&c| keep(c)),
+        Raw::TimeSinceEntry { entry, offsets } => {
             for &offset in offsets {
                 if let Some(c) = entry[row].checked_add(offset) {
                     keep(c);
                 }
             }
         }
-        Cuts::PerRow { offsets, at: list } => {
+        Raw::PerRow { offsets, at: list } => {
             list[offsets[row]..offsets[row + 1]]
                 .iter()
                 .for_each(|&c| keep(c));

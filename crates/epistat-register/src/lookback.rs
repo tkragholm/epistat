@@ -25,28 +25,32 @@
 //! birth to eight years for a 1 January 1986 birth.
 //!
 //! ```
+//! use epistat_core::Day;
 //! use epistat_register::lookback::first_visible_day;
-//! use epistat_register::person_time::days_from_civil;
 //!
-//! let birth = days_from_civil(2000, 6, 15);
-//! let start = days_from_civil(1994, 1, 1);
-//! let first = first_visible_day(birth, 1990, start);
+//! let date = |y, m, d| Day::from_civil(y, m, d).expect("a date");
+//! let birth = date(2000, 6, 15);
+//! let start = date(1994, 1, 1);
+//! let first = first_visible_day(birth, 1990, start).expect("a day");
 //! // The 1990 twin lost the days from 15 June 1990 to 1 January 1994.
-//! assert_eq!(first - birth, start - days_from_civil(1990, 6, 15));
+//! assert_eq!(first - birth, start - date(1990, 6, 15));
 //! ```
+
+use epistat_core::Day;
 
 use crate::LeapBirthday;
 use crate::person_time::{add_years, year_from_days};
 
 /// The first day of a person's history that a twin born in
 /// `emulated_birth_year`, whose history starts on `history_start`, would see,
-/// counted as the same number of days from the person's own birth. Days are
-/// counted from 1970-01-01. See the [module](self).
+/// counted as the same number of days from the person's own birth, or
+/// `None` when that day is not a [`Day`]. See the [module](self).
 #[must_use]
-pub fn first_visible_day(birth: i64, emulated_birth_year: i32, history_start: i64) -> i64 {
+pub fn first_visible_day(birth: Day, emulated_birth_year: i32, history_start: Day) -> Option<Day> {
+    let (birth, history_start) = (birth.unix_days(), history_start.unix_days());
     let shift = i64::from(emulated_birth_year) - year_from_days(birth);
     let twin = add_years(birth, shift, LeapBirthday::February28);
-    birth + (history_start - twin)
+    Day::from_unix_days(birth + (history_start - twin))
 }
 
 #[cfg(test)]

@@ -49,6 +49,8 @@
 
 use std::ops::RangeInclusive;
 
+use epistat_core::Day;
+
 use crate::age::birthday_days;
 use crate::{AgeRule, LeapBirthday};
 
@@ -58,9 +60,9 @@ pub struct YearOfLife {
     /// Attained age in completed years.
     pub age: u32,
     /// The `age`-th birthday.
-    pub start: i64,
+    pub start: Day,
     /// The day before the next birthday.
-    pub end: i64,
+    pub end: Day,
     /// Days of the interval under observation, the exit day included.
     pub observed_days: i64,
     /// Death falls in the interval, on or before any emigration.
@@ -87,7 +89,7 @@ impl YearOfLife {
     /// The length of the interval, 365 or 366 days.
     #[must_use]
     pub const fn interval_days(&self) -> i64 {
-        self.end - self.start + 1
+        self.end.days_since(self.start) + 1
     }
 
     /// Observed days over the interval's length.
@@ -102,14 +104,14 @@ impl YearOfLife {
 
     /// Days from the start of the year to `through`, inclusive; negative for
     /// a year that begins after it.
-    const fn days_to(&self, through: i64) -> i64 {
-        through - self.start + 1
+    const fn days_to(&self, through: Day) -> i64 {
+        through.days_since(self.start) + 1
     }
 
     /// The year censored at `through`, the last day a register covers.
     /// `None` when no day of it is observed by then.
     #[must_use]
-    pub fn censored_at(&self, through: i64) -> Option<Censored> {
+    pub fn censored_at(&self, through: Day) -> Option<Censored> {
         let to_horizon = self.days_to(through);
         let observed_days = self.observed_days.min(to_horizon).max(0);
         if observed_days == 0 {
@@ -132,23 +134,34 @@ impl YearOfLife {
     /// `through`, a coverage end earlier than the one the year was censored
     /// at.
     #[must_use]
-    pub fn observed_through(&self, through: i64) -> bool {
+    pub fn observed_through(&self, through: Day) -> bool {
         self.observed_days.min(self.days_to(through)).max(0) == self.interval_days()
     }
 }
 
-/// The years of life `ages` of a person born on `birth`, with nullable
-/// `death` and `emigration`, that have at least one observed day. See the
-/// [module](self).
+/// The days on which a person left observation, each `None` when it did
+/// not happen. The fields are named so that the two cannot be swapped.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct ExitDays {
+    /// The day of death.
+    pub death: Option<Day>,
+    /// The day of emigration.
+    pub emigration: Option<Day>,
+}
+
+/// The years of life `ages` of a person born on `birth`, with the exits of
+/// `exits`, that have at least one observed day. See the [module](self).
 #[must_use]
 pub fn years_of_life(
-    birth: i64,
-    death: Option<i64>,
-    emigration: Option<i64>,
+    birth: Day,
+    exits: ExitDays,
     ages: RangeInclusive<u32>,
     leap: LeapBirthday,
 ) -> Vec<YearOfLife> {
     let rule = AgeRule::CivilYears(leap);
+    let birth = birth.unix_days();
+    let death = exits.death.map(Day::unix_days);
+    let emigration = exits.emigration.map(Day::unix_days);
     let exit = match (death, emigration) {
         (Some(d), Some(e)) => Some(d.min(e)),
         (one, other) => one.or(other),
@@ -163,6 +176,10 @@ pub fn years_of_life(
             break;
         };
         let end = next - 1;
+        let (Some(start_day), Some(end_day)) = (Day::from_unix_days(start), Day::from_unix_days(end))
+        else {
+            break;
+        };
         let observed_end = exit.map_or(end, |exit| end.min(exit));
         let observed_days = (observed_end - start + 1).max(0);
         if observed_days == 0 {
@@ -171,8 +188,8 @@ pub fn years_of_life(
         let within = |day: i64| (start..=end).contains(&day);
         out.push(YearOfLife {
             age,
-            start,
-            end,
+            start: start_day,
+            end: end_day,
             observed_days,
             died: death.is_some_and(|d| within(d) && emigration.is_none_or(|e| d <= e)),
             emigrated: emigration.is_some_and(|e| within(e) && death.is_none_or(|d| e < d)),

@@ -1,9 +1,8 @@
 //! Age in whole years at a date, under a named rule.
 //!
 //! A date is an `epistat_core::Day`, which carries its epoch, so a SAS date
-//! read as a Unix one cannot age a person by ten years. [`age_in_years`] is
-//! the same rule on days since 1970-01-01, for callers that hold columns of
-//! them.
+//! read as a Unix one cannot age a person by ten years. [`ages_at`] is the
+//! same rule over columns of dates, each a [`DateCol`] with its epoch named.
 //!
 //! ```
 //! use epistat_core::Day;
@@ -56,13 +55,19 @@
 //! - A reference date before the birth date gives [`None`].
 //! - On the birth date the age is 0 under both rules.
 
-use epistat_core::Day;
 use epistat_core::day::{is_leap_year, to_civil as civil_from_days};
+use epistat_core::{DateCol, Day};
+
+use crate::Error;
+use crate::dates;
+use crate::error::length;
 
 pub use epistat_core::day::LeapBirthday;
 
 /// The rule for counting whole years of age.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum AgeRule {
     /// Birthdays passed, with the given convention for a 29 February birth.
     CivilYears(LeapBirthday),
@@ -75,15 +80,40 @@ pub enum AgeRule {
 /// Returns [`None`] when `at` is before `birth`.
 #[must_use]
 pub fn age_at(birth: Day, at: Day, rule: AgeRule) -> Option<u32> {
-    age_in_years(birth.unix_days(), at.unix_days(), rule)
+    age_in_days(birth.unix_days(), at.unix_days(), rule)
 }
 
-/// Age in whole years on `at_day` for a person born on `birth_day`, both as
-/// days since 1970-01-01: [`age_at`] on day counts.
+/// The age in whole years of each row on its date `at` for a birth on
+/// `birth`: [`age_at`] row by row. A row is [`None`] when either date is null
+/// or `at` is before `birth`.
 ///
-/// Returns [`None`] when `at_day` is before `birth_day`.
-#[must_use]
-pub fn age_in_years(birth_day: i64, at_day: i64, rule: AgeRule) -> Option<u32> {
+/// ```
+/// use epistat_core::DateCol;
+/// use epistat_register::{AgeRule, LeapBirthday, ages_at};
+///
+/// // A birth on 29 February 2000 in SAS days, and two dates in Unix days.
+/// let birth = DateCol::sas(&[14_669_i64, 14_669])?;
+/// let at = DateCol::unix(&[17_955_i64, 17_956])?;
+/// let rule = AgeRule::CivilYears(LeapBirthday::March1);
+/// assert_eq!(ages_at(&birth, &at, rule)?, [Some(18), Some(19)]);
+/// # Ok::<(), epistat_register::Error>(())
+/// ```
+///
+/// # Errors
+///
+/// [`Error::Input`] when the columns differ in length.
+pub fn ages_at(birth: &DateCol<'_>, at: &DateCol<'_>, rule: AgeRule) -> Result<Vec<Option<u32>>, Error> {
+    let (birth, at) = (dates::nullable(birth), dates::nullable(at));
+    length("at", birth.len(), at.len())?;
+    Ok(birth
+        .iter()
+        .zip(at.iter())
+        .map(|(b, a)| age_in_days(b?, a?, rule))
+        .collect())
+}
+
+/// [`age_at`] on days since 1970-01-01.
+pub(crate) fn age_in_days(birth_day: i64, at_day: i64, rule: AgeRule) -> Option<u32> {
     if at_day < birth_day {
         return None;
     }

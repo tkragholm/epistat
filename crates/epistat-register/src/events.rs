@@ -82,18 +82,21 @@
 //!    study design in pharmacoepidemiology: historical foundations and
 //!    contemporary application. Curr Epidemiol Rep. 2015;2(4):221-8.
 
+use crate::dates;
 use crate::error::{csr, length};
 use crate::person_time::add_years;
 use crate::{Error, LeapBirthday};
-use epistat_core::{InputError, check};
+use epistat_core::{DateCol, Day, InputError, check};
 
 /// How far back from the entry day the prior window reaches.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum Lookback {
     /// No prior window.
     None,
-    /// A number of days, at least 0.
-    Days(i64),
+    /// A number of days.
+    Days(u32),
     /// A number of civil years, with the rule for a 29 February entry.
     Years(u32, LeapBirthday),
     /// Back to the start of the recorded history.
@@ -106,28 +109,19 @@ impl Lookback {
     ///
     /// # Errors
     ///
-    /// [`Error::Input`] for a negative number of days.
-    pub fn window_start(self, entry: i64, history_start: i64) -> Result<Option<i64>, Error> {
-        if let Self::Days(days) = self
-            && days < 0
-        {
-            return Err(InputError::Domain {
-                what: "lookback",
-                #[expect(clippy::cast_precision_loss, reason = "a number of days")]
-                value: days as f64,
-                domain: "[0, inf)",
-                row: None,
-            }
-            .into());
-        }
-        Ok(self.start(entry, history_start))
+    /// [`Error::DayOverflow`] when the first day of the window is not a
+    /// [`Day`].
+    pub fn window_start(self, entry: Day, history_start: Day) -> Result<Option<Day>, Error> {
+        self.start(entry.unix_days(), history_start.unix_days())
+            .map(|start| dates::day("lookback", 0, start))
+            .transpose()
     }
 
-    /// [`window_start`](Self::window_start) for a look-back already checked.
+    /// [`window_start`](Self::window_start) on Unix days.
     pub(crate) fn start(self, entry: i64, history_start: i64) -> Option<i64> {
         match self {
             Self::None => None,
-            Self::Days(days) => Some(entry.saturating_sub(days)),
+            Self::Days(days) => Some(entry.saturating_sub(i64::from(days))),
             Self::Years(years, leap) => Some(add_years(entry, -i64::from(years), leap)),
             Self::Unlimited => Some(history_start),
         }
@@ -136,6 +130,8 @@ impl Lookback {
 
 /// Which event of a confirmed pair gives the day of the case.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum CaseDate {
     /// The first of the two events.
     FirstEvent,
@@ -145,6 +141,8 @@ pub enum CaseDate {
 
 /// What makes two events a confirmed pair.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum ConfirmBy {
     /// The events are on different days.
     Dates,
@@ -153,48 +151,45 @@ pub enum ConfirmBy {
     Contacts,
 }
 
-/// The rule of one definition.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Rule {
-    /// The look-back of the prior window.
-    pub lookback: Lookback,
-    /// 1 when one event is a case, 2 when a second event must confirm it.
-    pub require: u32,
-    /// The longest time in days between the two events, or [`None`] for no
-    /// limit. Used when `require` is 2.
-    pub confirm_within: Option<i64>,
-    /// What makes the second event a confirmation. Used when `require` is 2.
-    pub confirm_by: ConfirmBy,
-    /// Which of the two events dates the case. Used when `require` is 2.
-    pub date_of_case: CaseDate,
-    /// Whether an event on the entry day is before entry.
-    pub entry_inclusive: bool,
-}
-
-impl Rule {
-    /// A rule where one event is a case and an event on the entry day is in
-    /// the follow-up window.
-    #[must_use]
-    pub const fn single(lookback: Lookback) -> Self {
-        Self {
-            lookback,
-            require: 1,
-            confirm_within: None,
-            confirm_by: ConfirmBy::Dates,
-            date_of_case: CaseDate::FirstEvent,
-            entry_inclusive: false,
+epistat_core::spec! {
+    /// The rule of one definition. By default one event is a case and an
+    /// event on the entry day is in the follow-up window.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct Rule {
+        required {
+            /// The look-back of the prior window.
+            lookback / get_lookback: Lookback, r _;
+        }
+        optional {
+            /// 1 when one event is a case, 2 when a second event must
+            /// confirm it.
+            require / get_require: u32 = 1, r _;
+            /// What makes the second event a confirmation. Used when
+            /// `require` is 2.
+            confirm_by / get_confirm_by: ConfirmBy = ConfirmBy::Dates, r _;
+            /// Which of the two events dates the case. Used when `require` is
+            /// 2.
+            date_of_case / get_date_of_case: CaseDate = CaseDate::FirstEvent, r _;
+            /// Whether an event on the entry day is before entry.
+            entry_inclusive / get_entry_inclusive: bool = false, r _;
+        }
+        maybe {
+            /// The longest time in days between the two events; no limit when
+            /// unset. Used when `require` is 2.
+            confirm_within / get_confirm_within: u32, r _;
         }
     }
 }
 
 /// The events of all persons, in CSR layout.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct EventRows<'a> {
     /// `person_offsets[p]..person_offsets[p + 1]` are the rows of person `p`.
     /// Its length is the number of persons plus one.
     pub person_offsets: &'a [usize],
-    /// The day of each row. Rows are sorted by day within a person.
-    pub day: &'a [i64],
+    /// The day of each row, with no null. Rows are sorted by day within a
+    /// person.
+    pub day: DateCol<'a>,
     /// Bit `k` of a row's mask is set when the row is a qualifying event of
     /// definition `k`.
     pub mask: &'a [u64],
@@ -202,15 +197,15 @@ pub struct EventRows<'a> {
     pub contact: Option<&'a [u32]>,
 }
 
-/// The windows of each person, one value per person.
-#[derive(Clone, Copy, Debug)]
+/// The windows of each person, one value per person, with no null.
+#[derive(Clone, Debug)]
 pub struct PersonWindows<'a> {
     /// The start of follow-up, or the index date.
-    pub entry: &'a [i64],
+    pub entry: DateCol<'a>,
     /// The end of follow-up, at least the entry.
-    pub exit: &'a [i64],
+    pub exit: DateCol<'a>,
     /// The first day the register could have recorded the person.
-    pub history_start: &'a [i64],
+    pub history_start: DateCol<'a>,
 }
 
 /// What the prior window shows.
@@ -232,9 +227,9 @@ pub enum PriorStatus {
 #[non_exhaustive]
 pub struct Outcome {
     /// The day of the first event in the follow-up window.
-    pub first_in_window: Option<i64>,
+    pub first_in_window: Option<Day>,
     /// The day of the case after the confirmation rule.
-    pub case_day: Option<i64>,
+    pub case_day: Option<Day>,
     /// What the prior window shows.
     pub prior: PriorStatus,
     /// The number of events in the follow-up window.
@@ -310,21 +305,29 @@ impl std::ops::Index<usize> for Outcomes {
     }
 }
 
+/// [`EventRows`] and [`PersonWindows`] with the days read as Unix days.
+struct Days<'a> {
+    day: &'a [i64],
+    entry: &'a [i64],
+    exit: &'a [i64],
+    history_start: &'a [i64],
+}
+
 fn validate(
     rows: &EventRows<'_>,
-    windows: &PersonWindows<'_>,
+    days: &Days<'_>,
     rules: &[Rule],
 ) -> Result<usize, Error> {
     let offsets = rows.person_offsets;
     let persons = offsets.len().saturating_sub(1);
-    csr("person_offsets", offsets, rows.day.len())?;
-    length("mask", rows.day.len(), rows.mask.len())?;
+    csr("person_offsets", offsets, days.day.len())?;
+    length("mask", days.day.len(), rows.mask.len())?;
     if let Some(contact) = rows.contact {
-        length("contact", rows.day.len(), contact.len())?;
+        length("contact", days.day.len(), contact.len())?;
     }
-    length("entry", persons, windows.entry.len())?;
-    length("exit", persons, windows.exit.len())?;
-    length("history_start", persons, windows.history_start.len())?;
+    length("entry", persons, days.entry.len())?;
+    length("exit", persons, days.exit.len())?;
+    length("history_start", persons, days.history_start.len())?;
     check::non_empty("rules", rules.len())?;
     if rules.len() > 64 {
         return Err(InputError::TooLarge {
@@ -344,31 +347,20 @@ fn validate(
             }
             .into());
         }
-        if let Some(within) = rule.confirm_within.filter(|&w| w < 0) {
-            return Err(InputError::Domain {
-                what: "confirm_within",
-                #[expect(clippy::cast_precision_loss, reason = "a number of days")]
-                value: within as f64,
-                domain: "[0, inf)",
-                row: Some(k),
-            }
-            .into());
-        }
         if rule.require == 2 && rule.confirm_by == ConfirmBy::Contacts && rows.contact.is_none() {
             return Err(Error::Required {
                 what: "the contact column",
                 by: "a rule that confirms by contacts",
             });
         }
-        rule.lookback.window_start(0, 0)?;
     }
     for p in 0..persons {
         let (a, b) = (offsets[p], offsets[p + 1]);
-        check::sorted_by("day", &rows.day[a..b], i64::cmp).map_err(|error| match error {
+        check::sorted_by("day", &days.day[a..b], i64::cmp).map_err(|error| match error {
             InputError::Unsorted { what, row } => InputError::Unsorted { what, row: a + row },
             other => other,
         })?;
-        if windows.entry[p] > windows.exit[p] {
+        if days.entry[p] > days.exit[p] {
             return Err(Error::EndBeforeStart {
                 what: "exit",
                 row: p,
@@ -385,18 +377,30 @@ fn validate(
 ///
 /// # Errors
 ///
-/// [`Error::Input`] when the columns differ in length, the offsets are
-/// not a CSR layout, the rows of a person are not sorted by day, there are no
-/// rules or more than 64, `require` is not 1 or 2, or a look-back or
-/// `confirm_within` is negative, [`Error::EndBeforeStart`] when a person's
-/// exit is before its entry, and [`Error::Required`] when a rule that confirms
-/// by contacts has no contact column.
+/// [`Error::Input`] when the columns differ in length or a day is null, the
+/// offsets are not a CSR layout, the rows of a person are not sorted by day,
+/// there are no rules or more than 64, or `require` is not 1 or 2,
+/// [`Error::EndBeforeStart`] when a person's exit is before its entry,
+/// [`Error::Required`] when a rule that confirms by contacts has no contact
+/// column, and [`Error::DayOverflow`] when the day of a case is not a
+/// [`Day`].
 pub fn evaluate(
     rows: &EventRows<'_>,
     windows: &PersonWindows<'_>,
     rules: &[Rule],
 ) -> Result<Outcomes, Error> {
-    let persons = validate(rows, windows, rules)?;
+    let day = dates::required("day", &rows.day)?;
+    let entry = dates::required("entry", &windows.entry)?;
+    let exit = dates::required("exit", &windows.exit)?;
+    let history_start = dates::required("history_start", &windows.history_start)?;
+    let held = Days {
+        day: day.values(),
+        entry: entry.values(),
+        exit: exit.values(),
+        history_start: history_start.values(),
+    };
+    let persons = validate(rows, &held, rules)?;
+    let windows = &held;
     let blank = Outcome {
         first_in_window: None,
         case_day: None,
@@ -413,7 +417,7 @@ pub fn evaluate(
     let mut next_other: Vec<usize> = Vec::new();
     for (p, span) in rows.person_offsets.windows(2).enumerate() {
         let (a, b) = (span[0], span[1]);
-        let days = &rows.day[a..b];
+        let days = &held.day[a..b];
         let masks = &rows.mask[a..b];
         let present = masks.iter().fold(0_u64, |acc, m| acc | m);
         let (entry, exit, history) = (windows.entry[p], windows.exit[p], windows.history_start[p]);
@@ -456,8 +460,8 @@ pub fn evaluate(
             let Some(&first) = events.first() else {
                 continue;
             };
-            outcome.first_in_window = Some(days[first]);
-            outcome.case_day = if rule.require == 1 {
+            outcome.first_in_window = Some(dates::day("day", a + first, days[first])?);
+            let case_day = if rule.require == 1 {
                 Some(days[first])
             } else {
                 confirmed_case(
@@ -468,6 +472,7 @@ pub fn evaluate(
                     &mut next_other,
                 )
             };
+            outcome.case_day = case_day.map(|d| dates::day("day", a, d)).transpose()?;
         }
     }
     Ok(out)
@@ -512,7 +517,7 @@ fn confirmed_case(
             continue;
         }
         let gap = days[events[j]] - days[events[i]];
-        if rule.confirm_within.is_none_or(|w| gap <= w) {
+        if rule.confirm_within.is_none_or(|w| gap <= i64::from(w)) {
             return Some(match rule.date_of_case {
                 CaseDate::FirstEvent => days[events[i]],
                 CaseDate::ConfirmingEvent => days[events[j]],
