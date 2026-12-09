@@ -9,19 +9,22 @@
 //!
 //! # Algorithm
 //!
-//! Let `reach` be the latest end seen in the current span. For row `i`,
+//! Let $\text{reach}$ be the latest end seen in the current span and $g$ the
+//! grace. Row $i$ begins a span when
 //!
-//! ```text
-//! begins(i) = new_key[i]  or  start[i] > reach + grace
-//! ```
+//! $$
+//! \text{new key}_ i \lor \text{start}_ i > \text{reach} + g.
+//! $$
 //!
-//! A row that begins a span closes the previous span, sets `reach = end[i]` and
-//! records `i` as the row of the latest end. Otherwise `reach` and the row of
-//! the latest end move to `i` only when `end[i] > reach`, so the row of the
-//! latest end is the first row that holds that end. With `grace = 0`, intervals
-//! that share a day merge, and intervals that touch with no day between
-//! them, such as days 1 to 5 and 6 to 7, do not. A grace of `g` allows `g`
-//! days between them.
+//! A row that begins a span closes the previous span, sets
+//! $\text{reach} = \text{end}_ i$ and records $i$ as the row of the latest end.
+//! Otherwise $\text{reach}$ and the row of the latest end move to $i$ only
+//! when $\text{end}_ i > \text{reach}$, so the row of the latest end is the
+//! first row that holds that end. With $g = 0$, intervals that share a day
+//! merge, and intervals that touch with no day between them, such as days 1
+//! to 5 and 6 to 7, do not. A grace of $g$ merges an interval that starts at
+//! most $g$ days after the latest end, so up to $g - 1$ days may lie between
+//! them.
 //!
 //! The sweep is one pass and takes no sorting. It checks the order it relies
 //! on, the starts of a key not decreasing, and refuses rows out of it. It is
@@ -33,7 +36,7 @@
 //! # Edge cases
 //!
 //! - The days are those of [`DateCol`]s, whose epoch was named where they were
-//!   made, and the grace is a number of days. The sum of `reach` and `grace`
+//!   made, and the grace is a number of days. The sum of $\text{reach}$ and $g$
 //!   saturates, so a very late end plus a grace cannot wrap round and merge
 //!   unrelated intervals.
 //! - An interval inside an earlier one does not shorten the reach.

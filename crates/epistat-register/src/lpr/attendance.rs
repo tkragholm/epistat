@@ -10,12 +10,13 @@
 //! admission. [`attended_inpatient`] applies the rule through
 //! [`crate::stays::stays`] with times in seconds:
 //!
-//! ```text
-//! gap      = 4 h  = 14 400 s
-//! minimum  = 12 h = 43 200 s
-//! inpatient(contact) = attended(contact)
-//!                      and length(stay of contact among attended) >= minimum
-//! ```
+//! $$
+//! \begin{aligned}
+//! \text{gap} &= 4 \text{ h} = 14\thinspace 400 \text{ s}, \cr
+//! \text{minimum} &= 12 \text{ h} = 43\thinspace 200 \text{ s}, \cr
+//! \text{inpatient}(c) &= \text{attended}(c) \wedge \bigl(\operatorname{length}(\text{stay of } c \text{ among the attended}) \ge \text{minimum}\bigr).
+//! \end{aligned}
+//! $$
 //!
 //! A contact without attendance is never inpatient by this rule and does not
 //! join or split the stays of the attended ones. An attended contact without

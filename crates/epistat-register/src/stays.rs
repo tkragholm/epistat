@@ -15,26 +15,27 @@
 //!
 //! The contacts of a person are sorted by start. A contact joins the current
 //! stay when its start is at most the latest discharge of the stay's earlier
-//! contacts plus the transfer gap `g`, and begins a new stay otherwise. With
-//! `reach` the latest discharge so far of the current stay, for contact `i`
+//! contacts plus the transfer gap $g$, and begins a new stay otherwise. With
+//! $\text{reach}$ the latest discharge so far of the current stay, contact
+//! $i$ begins a stay when
 //!
-//! ```text
-//! begins(i) = i is the person's first contact  or  start[i] > reach + g
-//! ```
+//! $$
+//! i \text{ is the first contact of the person} \lor \text{start}_ i > \text{reach} + g.
+//! $$
 //!
 //! A stay runs from the start of its first contact to the latest discharge of
-//! its contacts, both included, so its length is `end - start` in the unit of
-//! the columns. The members of a stay are consecutive rows, since a contact
+//! its contacts, both included, so its length is $\text{end} - \text{start}$
+//! in the unit of the columns. The members of a stay are consecutive rows, since a contact
 //! that does not begin a stay belongs to the one in progress.
 //!
 //! The ends are closed, as in [`crate::spans::merge_sorted_spans`], which
-//! is this sweep with every discharge known and without the members. With `g = 0`, contacts
+//! is this sweep with every discharge known and without the members. With $g = 0$, contacts
 //! that overlap or share a day join, and contacts that touch with no day
 //! between them, such as days 1 to 5 and 6 to 7, do not. Registers that date
 //! contacts by day usually record a transfer as a discharge on one day and an
 //! admission the same day or the next, so the transfer rule for dates is
-//! `g = 1`. For times in seconds the gap is a clock time, such as
-//! `4 * 3600`. The gap moves the number of admissions, so it is the caller's
+//! $g = 1$. For times in seconds the gap is a clock time, such as
+//! $4 \cdot 3600$. The gap moves the number of admissions, so it is the caller's
 //! to state.
 //!
 //! # Edge cases
@@ -54,7 +55,7 @@
 //!
 //! # Algorithm
 //!
-//! One pass over the rows, `O(n)`, with the reach held as the latest discharge
+//! One pass over the rows, $O(n)$, with the reach held as the latest discharge
 //! or as open. The sum of reach and gap saturates at the `i64` limit. The
 //! output is in row order and depends only on the input.
 //!
@@ -145,9 +146,9 @@ impl Stays {
             .collect()
     }
 
-    /// The length of each stay, `end - start` in the unit of the columns, or
-    /// `None` for a stay that has not ended. A stay of one same-day contact
-    /// has length 0.
+    /// The length of each stay, $\text{end} - \text{start}$ in the unit of the
+    /// columns, or `None` for a stay that has not ended. A stay of one
+    /// same-day contact has length 0.
     #[must_use]
     pub fn length(&self) -> Vec<Option<i64>> {
         self.start
