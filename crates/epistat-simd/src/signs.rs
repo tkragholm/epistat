@@ -1,8 +1,8 @@
-//! Sums of values with signs `±1` taken from random bits, the inner loop of
-//! the Rademacher multiplier bootstrap.
+//! Sums of values with signs $\pm 1$ taken from random bits, the inner loop
+//! of the Rademacher multiplier bootstrap.
 //!
-//! Bit `i mod 64` of word `i / 64` gives the sign of value `i`: a set bit is
-//! `+1` and a clear bit `-1`. The sign is applied by flipping the value's sign
+//! Bit $i \bmod 64$ of word $\lfloor i/64 \rfloor$ gives the sign of value
+//! $i$, counted from 0: a set bit is $+1$ and a clear bit $-1$. The sign is applied by flipping the value's sign
 //! bit, which for every value other than NaN is what multiplying it by `-1.0`
 //! gives, so these sums have the bits of the same sums written with a vector
 //! of signs, and no branch on the random bit.
@@ -37,10 +37,11 @@ fn lane_sums_body<const L: usize>(
 }
 
 /// `L` signed sums of the same values side by side, one per lane, each in the
-/// order of the values: lane `l` is `sum_i s_li values_i`. `words()` is called
-/// once for each block of 64 values, in order, and returns one word of signs
-/// per lane, so lane `l` of the result is what a sequential loop over the
-/// values gives with the signs of the `l`th word of every call.
+/// order of the values: lane $l$ is $\sum_i s_{li} v_i$ for the values $v_i$
+/// and the signs $s_{li}$ of lane $l$. `words()` is called once for each block
+/// of 64 values, in order, and returns one word of signs per lane, so lane $l$
+/// of the result is what a sequential loop over the values gives with the
+/// signs of word $l$ of every call.
 ///
 /// This is the draw of `L` replicates of a multiplier bootstrap, each with its
 /// own stream of words:
@@ -92,10 +93,10 @@ fn signed_dot_body(values: &[f64], words: &[u64]) -> f64 {
         + tail
 }
 
-/// `sum_i s_i values_i` with the signs of `words`, in the eight-lane order of
-/// [`lanes::dot`](crate::lanes::dot): it has the bits of
-/// `lanes::dot(values, signs)` with `signs[i]` `1.0` or `-1.0` by bit `i`,
-/// for values that are not NaN. One draw of words serves any number of
+/// $\sum_i s_i v_i$ for the values $v_i$ and the signs $s_i$ of `words`, in
+/// the eight-lane order of [`lanes::dot`](crate::lanes::dot): it has the
+/// bits of `lanes::dot(values, signs)` with `signs[i]` `1.0` or `-1.0` by bit
+/// $i$, for values that are not NaN. One draw of words serves any number of
 /// columns of values, so a replicate's signs are drawn once and read by bit.
 ///
 /// # Panics
@@ -144,7 +145,7 @@ mod tests {
             .collect()
     }
 
-    /// The signs as a vector of `±1.0` and the eight-lane dot over them.
+    /// The signs as a vector of $\pm 1$ and the eight-lane dot over them.
     fn reference_dot(values: &[f64], words: &[u64]) -> f64 {
         let signs: Vec<f64> = (0..values.len())
             .map(|i| {
