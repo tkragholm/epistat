@@ -584,11 +584,10 @@ pub(super) fn maximise(
             Some(t) => (-t.ll, t.score.iter().map(|s| -s).collect()),
             None => (1e300, vec![0.0; q]),
         };
-        let minimum = Bfgs {
-            max_iterations: 200,
-            ..Bfgs::default()
-        }
-        .minimize(&best.theta, f, None);
+        let minimum = Bfgs::new()
+            .max_iterations(200_usize)
+            .policy(epistat_core::FitPolicy::strict().accept_non_convergence())
+            .minimize(&best.theta, f, None);
         if let Ok(m) = minimum
             && m.value.is_finite()
             && m.value < 1e299

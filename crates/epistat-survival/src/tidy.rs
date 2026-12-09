@@ -27,6 +27,7 @@ use epistat_glm::Link;
 use crate::casecohort::CaseCohortFit;
 use crate::cox::CoxTtFit;
 use crate::error::{Error, Result};
+use crate::fitted::fitted_without_diagnostics;
 use crate::flexpar::{FlexParFit, FlexparScale};
 use crate::frailty::FrailtyFit;
 use crate::frailty::lognormal::LogNormalFit;
@@ -80,8 +81,6 @@ fn no_robust(what: &str) -> Error {
 }
 
 impl Tidy for SurvregFit {
-    type Error = Error;
-
     /// The regression coefficients on the log time scale, as
     /// `summary(survreg(..))` without its `Log(scale)` rows.
     fn coefficients(&self, level: Level, variance: VarianceKind) -> Result<Coefficients> {
@@ -110,16 +109,21 @@ impl Tidy for SurvregFit {
         }
     }
 
-    fn glance(&self) -> Glance {
-        Glance::new(self.n_rows, self.n_used, self.converged)
+    fn level(&self) -> Level {
+        Level::P95
+    }
+}
+
+impl SurvregFit {
+    /// The one-row summary of the fit.
+    pub(crate) fn summary(&self) -> Glance {
+        Glance::new(self.n_rows, self.n_used)
             .with_log_likelihood(Some(self.log_likelihood), Some(self.null_log_likelihood))
             .with_iterations(Some(self.iterations))
     }
 }
 
 impl Tidy for CoxTtFit {
-    type Error = Error;
-
     fn coefficients(&self, level: Level, variance: VarianceKind) -> Result<Coefficients> {
         self.fit.coefficient_table(level, variance)
     }
@@ -128,14 +132,19 @@ impl Tidy for CoxTtFit {
         self.fit.variance_used()
     }
 
-    fn glance(&self) -> Glance {
-        self.fit.glance()
+    fn level(&self) -> Level {
+        Level::P95
+    }
+}
+
+impl CoxTtFit {
+    /// The one-row summary of the fit.
+    pub(crate) fn summary(&self) -> Glance {
+        epistat_core::Fitted::glance(&self.fit)
     }
 }
 
 impl Tidy for MsModel {
-    type Error = Error;
-
     /// The coefficient of each term of the stacked Cox fit, in the order of
     /// [`MsModel::terms`].
     fn coefficients(&self, level: Level, variance: VarianceKind) -> Result<Coefficients> {
@@ -146,14 +155,19 @@ impl Tidy for MsModel {
         self.fit.variance_used()
     }
 
-    fn glance(&self) -> Glance {
-        self.fit.glance()
+    fn level(&self) -> Level {
+        Level::P95
+    }
+}
+
+impl MsModel {
+    /// The one-row summary of the fit.
+    pub(crate) fn summary(&self) -> Glance {
+        epistat_core::Fitted::glance(&self.fit)
     }
 }
 
 impl Tidy for FrailtyFit {
-    type Error = Error;
-
     /// The fixed effects, with the inverse of the whole penalised
     /// information as the model-based covariance (`coxph`'s `var`) and its
     /// sandwich as the robust one.
@@ -175,16 +189,21 @@ impl Tidy for FrailtyFit {
         VarianceKind::ModelBased
     }
 
-    fn glance(&self) -> Glance {
-        Glance::new(self.n_rows, self.n_used, self.converged)
+    fn level(&self) -> Level {
+        Level::P95
+    }
+}
+
+impl FrailtyFit {
+    /// The one-row summary of the fit.
+    pub(crate) fn summary(&self) -> Glance {
+        Glance::new(self.n_rows, self.n_used)
             .with_log_likelihood(Some(self.log_partial_likelihood), None)
             .with_iterations(Some(self.iterations))
     }
 }
 
 impl Tidy for LogNormalFit {
-    type Error = Error;
-
     /// The fixed effects, with the coefficient block of the inverse of the
     /// whole penalised information as the only covariance.
     fn coefficients(&self, level: Level, variance: VarianceKind) -> Result<Coefficients> {
@@ -201,16 +220,21 @@ impl Tidy for LogNormalFit {
         VarianceKind::ModelBased
     }
 
-    fn glance(&self) -> Glance {
-        Glance::new(self.n_rows, self.n_used, self.converged)
+    fn level(&self) -> Level {
+        Level::P95
+    }
+}
+
+impl LogNormalFit {
+    /// The one-row summary of the fit.
+    pub(crate) fn summary(&self) -> Glance {
+        Glance::new(self.n_rows, self.n_used)
             .with_log_likelihood(Some(self.integrated_log_likelihood), None)
             .with_iterations(Some(self.iterations))
     }
 }
 
 impl Tidy for CaseCohortFit {
-    type Error = Error;
-
     /// The log hazard ratios with the variance of the method, which includes
     /// the sampling of the subcohort, as the robust covariance, and the naive
     /// inverse information as the model-based one.
@@ -237,17 +261,22 @@ impl Tidy for CaseCohortFit {
         clippy::cast_sign_loss,
         reason = "the cohort size is a count of persons"
     )]
-    fn glance(&self) -> Glance {
+    fn level(&self) -> Level {
+        Level::P95
+    }
+}
+
+impl CaseCohortFit {
+    /// The one-row summary of the fit.
+    pub(crate) fn summary(&self) -> Glance {
         let n = self.n_cohort as usize;
-        Glance::new(n, self.n_subcohort + self.n_cases_outside, self.converged)
+        Glance::new(n, self.n_subcohort + self.n_cases_outside)
             .with_events(Some(self.n_cases))
             .with_iterations(Some(self.iterations))
     }
 }
 
 impl Tidy for EstimatedCox {
-    type Error = Error;
-
     /// The log hazard ratios of the weighted fit. The robust covariance is
     /// the one that accounts for the estimation of the weights, the
     /// model-based one the covariance that takes the weights as known.
@@ -269,14 +298,19 @@ impl Tidy for EstimatedCox {
         VarianceKind::Robust
     }
 
-    fn glance(&self) -> Glance {
-        self.fit.glance()
+    fn level(&self) -> Level {
+        Level::P95
+    }
+}
+
+impl EstimatedCox {
+    /// The one-row summary of the fit.
+    pub(crate) fn summary(&self) -> Glance {
+        epistat_core::Fitted::glance(&self.fit)
     }
 }
 
 impl Tidy for SccsFit {
-    type Error = Error;
-
     /// The log relative incidences, as `standardsccs`.
     fn coefficients(&self, level: Level, variance: VarianceKind) -> Result<Coefficients> {
         let covariance = match variance {
@@ -303,16 +337,21 @@ impl Tidy for SccsFit {
         }
     }
 
-    fn glance(&self) -> Glance {
-        Glance::new(self.n_persons, self.n_persons_used, self.converged)
+    fn level(&self) -> Level {
+        Level::P95
+    }
+}
+
+impl SccsFit {
+    /// The one-row summary of the fit.
+    pub(crate) fn summary(&self) -> Glance {
+        Glance::new(self.n_persons, self.n_persons_used)
             .with_log_likelihood(self.log_likelihood, self.null_log_likelihood)
             .with_iterations(Some(self.iterations))
     }
 }
 
 impl Tidy for EventDependentFit {
-    type Error = Error;
-
     /// The log relative incidences of the exposure levels, with the one
     /// covariance the fit has.
     fn coefficients(&self, level: Level, variance: VarianceKind) -> Result<Coefficients> {
@@ -329,15 +368,20 @@ impl Tidy for EventDependentFit {
         VarianceKind::ModelBased
     }
 
-    fn glance(&self) -> Glance {
-        Glance::new(self.n_cases, self.n_cases, self.converged)
+    fn level(&self) -> Level {
+        Level::P95
+    }
+}
+
+impl EventDependentFit {
+    /// The one-row summary of the fit.
+    pub(crate) fn summary(&self) -> Glance {
+        Glance::new(self.n_cases, self.n_cases)
             .with_iterations(Some(self.iterations))
     }
 }
 
 impl Tidy for ExcessFit {
-    type Error = Error;
-
     /// The log excess hazard ratios, as `relpois`.
     fn coefficients(&self, level: Level, variance: VarianceKind) -> Result<Coefficients> {
         let covariance = match &self.covariance {
@@ -357,8 +401,15 @@ impl Tidy for ExcessFit {
         VarianceKind::ModelBased
     }
 
-    fn glance(&self) -> Glance {
-        Glance::new(self.n_cells, self.n_cells, self.converged)
+    fn level(&self) -> Level {
+        Level::P95
+    }
+}
+
+impl ExcessFit {
+    /// The one-row summary of the fit.
+    pub(crate) fn summary(&self) -> Glance {
+        Glance::new(self.n_cells, self.n_cells)
             .with_log_likelihood(Some(self.log_likelihood), None)
             .with_deviance(Some(self.deviance), None)
             .with_iterations(Some(self.iterations))
@@ -366,8 +417,6 @@ impl Tidy for ExcessFit {
 }
 
 impl Tidy for FlexParFit {
-    type Error = Error;
-
     /// The coefficients of the columns of `x`, `beta`, on the scale of the
     /// model: log hazard ratios on the hazard scale, log odds ratios on the
     /// odds scale and the identity on the probit scale. The baseline spline
@@ -406,16 +455,21 @@ impl Tidy for FlexParFit {
         }
     }
 
-    fn glance(&self) -> Glance {
-        Glance::new(self.n_rows, self.n_rows, self.converged)
+    fn level(&self) -> Level {
+        Level::P95
+    }
+}
+
+impl FlexParFit {
+    /// The one-row summary of the fit.
+    pub(crate) fn summary(&self) -> Glance {
+        Glance::new(self.n_rows, self.n_rows)
             .with_log_likelihood(Some(self.log_likelihood), self.null_log_likelihood)
             .with_iterations(Some(self.iterations))
     }
 }
 
 impl Tidy for PseudoRegression {
-    type Error = Error;
-
     /// The coefficients of the generalised estimating equations on the
     /// pseudo-observations, with their sandwich covariance, the one
     /// covariance the fit has: differences on the identity link, log ratios
@@ -439,14 +493,19 @@ impl Tidy for PseudoRegression {
         VarianceKind::Robust
     }
 
-    fn glance(&self) -> Glance {
-        Glance::new(self.n_obs, self.n_obs, self.converged).with_iterations(Some(self.iterations))
+    fn level(&self) -> Level {
+        Level::P95
+    }
+}
+
+impl PseudoRegression {
+    /// The one-row summary of the fit.
+    pub(crate) fn summary(&self) -> Glance {
+        Glance::new(self.n_obs, self.n_obs).with_iterations(Some(self.iterations))
     }
 }
 
 impl Tidy for RmstRegression {
-    type Error = Error;
-
     /// The intercept, the arm and the covariates of the regression of the
     /// restricted mean, as `rmst2` with covariates: differences for
     /// [`RmstEffect::Difference`] and log ratios of means for the ratios,
@@ -469,7 +528,63 @@ impl Tidy for RmstRegression {
         VarianceKind::Robust
     }
 
-    fn glance(&self) -> Glance {
-        Glance::new(self.n_rows, self.n_used, true)
+    fn level(&self) -> Level {
+        Level::P95
     }
+}
+
+impl RmstRegression {
+    /// The one-row summary of the fit.
+    pub(crate) fn summary(&self) -> Glance {
+        Glance::new(self.n_rows, self.n_used)
+    }
+}
+
+fitted_without_diagnostics! {
+    SurvregFit => "Accelerated failure time model",
+    FrailtyFit => "Cox model with a shared gamma frailty",
+    LogNormalFit => "Cox model with a shared log-normal frailty",
+    CaseCohortFit => "Cox model of a case-cohort study",
+    SccsFit => "Self-controlled case series",
+    EventDependentFit => "Self-controlled case series for event-dependent exposures",
+    ExcessFit => "Excess hazard model",
+    FlexParFit => "Flexible parametric survival model",
+    PseudoRegression => "Regression on pseudo-observations",
+    RmstRegression => "Regression of the restricted mean survival time",
+}
+
+/// Implements [`Fitted`](epistat_core::Fitted) and `Display` for fits built
+/// around a Cox fit, whose diagnostics are those of the Cox fit.
+macro_rules! fitted_around_cox {
+    ($($fit:ty => $title:literal),* $(,)?) => {
+        $(
+            impl epistat_core::Fitted for $fit {
+                type Error = Error;
+
+                fn diagnostics(&self) -> &epistat_core::Diagnostics {
+                    epistat_core::Fitted::diagnostics(&self.fit)
+                }
+
+                fn glance(&self) -> Glance {
+                    self.summary()
+                }
+
+                fn to_table(&self) -> epistat_core::Table<'static> {
+                    crate::fitted::tidy_table(self)
+                }
+            }
+
+            impl core::fmt::Display for $fit {
+                fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                    crate::fitted::display(self, $title, f)
+                }
+            }
+        )*
+    };
+}
+
+fitted_around_cox! {
+    CoxTtFit => "Cox model with time-transformed covariates",
+    MsModel => "Multi-state Cox model",
+    EstimatedCox => "Cox model with estimated weights",
 }

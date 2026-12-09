@@ -1,12 +1,20 @@
 //! The data view of the models the estimators fit with `epistat-glm`, from
 //! the columns an estimator holds.
 
-use epistat_core::CaseWeights;
-use epistat_glm::GlmData;
+use epistat_core::{CaseWeights, FitPolicy};
+use epistat_glm::Glm;
+use epistat_glm::engine::GlmData;
 use epistat_glm::rows::RowsFit;
 use epistat_linalg::MatRef;
 
 use crate::error::{Error, Result};
+
+/// `glm` with non-convergence and separation accepted, for a model whose
+/// caller checks what it needs of the fit itself, as [`full_rank`] and
+/// `GlmFit::full_rank` do.
+pub(crate) fn accept_all(glm: Glm) -> Glm {
+    glm.policy(FitPolicy::strict().accept_non_convergence().accept_separation())
+}
 
 /// The data of a model fitted to `x` and `y`, with optional prior weights,
 /// offset and starting coefficients, checked as `GlmData` checks them.

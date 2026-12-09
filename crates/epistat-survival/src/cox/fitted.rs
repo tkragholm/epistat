@@ -4,7 +4,8 @@
 //! checks.
 
 use epistat_core::{
-    Coefficients, Covariance, EffectScale, Glance, Level, Tidy, VarianceKind, WeightKind,
+    Coefficients, Covariance, Diagnostics, EffectScale, Fitted, Glance, Level, Tidy, VarianceKind,
+    WeightKind,
 };
 use epistat_linalg::MatRef;
 use epistat_stats::likelihood;
@@ -549,8 +550,6 @@ fn no_robust() -> Error {
 }
 
 impl Tidy for CoxModelFit {
-    type Error = Error;
-
     /// The table of log hazard ratios, log subdistribution hazard ratios for
     /// a Fine-Gray fit or log odds ratios for a conditional logistic fit,
     /// with Wald intervals and p-values from the covariance of `variance`, as
@@ -562,7 +561,7 @@ impl Tidy for CoxModelFit {
             CoxModel::Cox => EffectScale::LogHazardRatio,
             CoxModel::ConditionalLogit => EffectScale::LogOddsRatio,
         };
-        Ok(epistat_stats::coefficients(
+        let table = epistat_stats::coefficients(
             self.names(),
             &self.coefficients,
             self.vcov(variance)?.clone(),
@@ -570,11 +569,29 @@ impl Tidy for CoxModelFit {
             variance,
             effect,
             None,
-        )?)
+        )?;
+        Ok(match &self.groups {
+            Some(groups) => table.with_groups(groups.clone())?,
+            None => table,
+        })
     }
 
     fn default_variance(&self) -> VarianceKind {
         self.variance_used()
+    }
+
+    /// The level of the specification the fit was made with, 95% for a fit
+    /// made by a step of another estimator.
+    fn level(&self) -> Level {
+        self.level
+    }
+}
+
+impl Fitted for CoxModelFit {
+    type Error = Error;
+
+    fn diagnostics(&self) -> &Diagnostics {
+        &self.diagnostics
     }
 
     fn glance(&self) -> Glance {
@@ -585,7 +602,7 @@ impl Tidy for CoxModelFit {
         )]
         let events = (self.n_events.fract() == 0.0 && self.n_events >= 0.0)
             .then_some(self.n_events as usize);
-        Glance::new(self.n_rows, self.n_used, self.converged)
+        Glance::new(self.n_rows, self.n_used)
             .with_events(events)
             .with_log_likelihood(
                 self.log_partial_likelihood,
@@ -597,6 +614,21 @@ impl Tidy for CoxModelFit {
                 None,
             )
             .with_iterations(Some(self.iterations))
+    }
+
+    fn to_table(&self) -> epistat_core::Table<'static> {
+        crate::fitted::tidy_table(self)
+    }
+}
+
+impl std::fmt::Display for CoxModelFit {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let title = match self.record.model {
+            CoxModel::Cox => "Cox proportional hazards model",
+            CoxModel::FineGray { .. } => "Fine-Gray model of the subdistribution hazard",
+            CoxModel::ConditionalLogit => "Conditional logistic regression",
+        };
+        crate::fitted::display(self, title, f)
     }
 }
 

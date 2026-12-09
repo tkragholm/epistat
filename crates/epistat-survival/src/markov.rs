@@ -126,7 +126,7 @@
 
 use std::collections::HashMap;
 
-use epistat_core::Bootstrap;
+use epistat_core::{Bootstrap, Seed};
 use epistat_rng::{Stream, replicate_seed};
 use epistat_stats::sum::{Compensated, compensated};
 use rayon::prelude::*;
@@ -236,7 +236,7 @@ fn cumulative_intensity(times: &[f64], increments: &[f64]) -> Steps {
 }
 
 /// Standard normal multipliers from the stream, one `Stream::normal` each.
-fn standard_normals(count: usize, seed: u64) -> Vec<f64> {
+fn standard_normals(count: usize, seed: Seed) -> Vec<f64> {
     let mut stream = Stream::seeded(seed);
     (0..count).map(|_| stream.normal()).collect()
 }
@@ -319,7 +319,7 @@ struct Computed {
 
 /// The observed traces, their variance, the summary statistic and the p-value,
 /// with one wild-bootstrap replicate per seed.
-fn titman_putter(stays: &Rows<'_>, grid: &[f64], qualifying: usize, seeds: &[u64]) -> Computed {
+fn titman_putter(stays: &Rows<'_>, grid: &[f64], qualifying: usize, seeds: &[Seed]) -> Computed {
     let at_risk: Vec<usize> = (0..stays.state.len())
         .filter(|&row| stays.state[row] == 0)
         .collect();
@@ -508,7 +508,7 @@ fn replicate_scores(centred: &[&[(u32, f64)]], variances: &[f64], multipliers: &
 
 /// The test on the stays as columns. `qualifying` is the number of qualifying
 /// states, and a stay in a state at or above it qualifies for none.
-fn run(stays: &Rows<'_>, grid: &[f64], qualifying: usize, seeds: &[u64]) -> Result<Computed> {
+fn run(stays: &Rows<'_>, grid: &[f64], qualifying: usize, seeds: &[Seed]) -> Result<Computed> {
     if qualifying == 0 || grid.is_empty() {
         return Err(Error::options(
             "the test needs at least one qualifying state and one landmark",
@@ -683,8 +683,8 @@ pub fn test(
         state: &state,
         event: &event,
     };
-    let seeds: Vec<u64> = (0..bootstrap.replicates as u64)
-        .map(|r| replicate_seed(bootstrap.seed.value(), r))
+    let seeds: Vec<Seed> = (0..bootstrap.replicates as u64)
+        .map(|r| replicate_seed(bootstrap.seed, r))
         .collect();
     let done = run(&stays, grid, qualifying.len(), &seeds)?;
     let width = qualifying.len();

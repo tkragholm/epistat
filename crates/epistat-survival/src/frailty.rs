@@ -283,7 +283,7 @@ pub mod lognormal;
 
 use std::borrow::Cow;
 
-use epistat_core::{Covariance, Interval, Level};
+use epistat_core::{Covariance, FitPolicy, Interval, Level};
 use epistat_linalg::{Mat, MatRef};
 use epistat_optim::{brent, root};
 use epistat_stats::dist::chi_square::{quantile as chi_square_quantile, sf as chi_square_sf};
@@ -918,11 +918,10 @@ fn find_root<'p, 'a>(
     tolerance: f64,
 ) -> Result<f64> {
     let mut failed = None;
-    let options = root::Itp {
-        tolerance,
-        ..root::Itp::default()
-    };
-    let found = root::itp(
+    let options = root::Itp::new()
+        .tolerance(tolerance)
+        .policy(FitPolicy::strict().accept_non_convergence());
+    let found = options.solve(
         |x| match f(search, x) {
             Ok(v) => v,
             Err(e) => {
@@ -932,12 +931,11 @@ fn find_root<'p, 'a>(
         },
         lower,
         upper,
-        &options,
     );
     if let Some(e) = failed {
         return Err(e);
     }
-    Ok(found?.x)
+    Ok(found.map_err(|e| Error::Optim(e.into_error()))?.x)
 }
 
 /// What the profile by the score found.
@@ -1161,11 +1159,10 @@ fn profile(search: &mut Search<'_, '_>, tolerance: f64) -> Result<(usize, ThetaS
         }
     };
     let _ = (f0, f1);
-    let options = brent::Brent {
-        tolerance,
-        ..brent::Brent::default()
-    };
-    let found = brent::minimize(|t| f(search, t), bracket.0, bracket.1, &options)?;
+    let options = brent::Brent::new()
+        .tolerance(tolerance)
+        .policy(FitPolicy::strict().accept_non_convergence());
+    let found = options.minimize(|t| f(search, t), bracket.0, bracket.1)?;
     let best = search
         .fits
         .iter()

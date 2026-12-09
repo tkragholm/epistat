@@ -147,7 +147,7 @@
 use std::borrow::Cow;
 use std::collections::HashMap;
 
-use epistat_core::{Bootstrap, CaseWeights};
+use epistat_core::{Bootstrap, CaseWeights, Seed};
 use epistat_inference::Influence;
 use epistat_rng::{dirichlet_weights, replicate_seed};
 use rayon::prelude::*;
@@ -1183,7 +1183,7 @@ fn replicate_groups(n_replicates: usize) -> Vec<(usize, usize)> {
 /// family `f` in replicate `first + r` at `LANES * f + r`.
 fn draw_group(
     n_families: usize,
-    seed: u64,
+    seed: Seed,
     first: usize,
     weights: &mut Vec<f64>,
     interleaved: &mut Vec<f64>,
@@ -1398,7 +1398,7 @@ pub fn bootstrap(
         },
         data.n_clusters(),
         cells,
-        bootstrap.seed.value(),
+        bootstrap.seed,
         ages.to_vec(),
         code,
         bootstrap.replicates,
@@ -1421,7 +1421,7 @@ fn bootstrap_core(
     frame: &Frame<'_>,
     n_families: usize,
     cells: &RowWindows,
-    root: u64,
+    root: Seed,
     ages: Vec<f64>,
     cause: i32,
     n_replicates: usize,

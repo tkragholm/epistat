@@ -700,10 +700,10 @@ impl Model {
             .iter()
             .map(|&a| f64::from(u8::from(a)))
             .collect();
-        let model = Glm::new(Family::Binomial, Link::Logit);
+        let model = crate::logistic::accept_all(Glm::new(Family::Binomial, Link::Logit));
         let propensity_data = crate::logistic::data(spec.propensity_x, &y, None, None, None)?;
         let glm = model
-            .fit(&propensity_data)
+            .fit_data(&propensity_data)
             .map_err(Error::model("treatment model"))?;
         glm.full_rank().map_err(Error::model("treatment model"))?;
         let estimated = opts.nuisance == Nuisance::Estimated;
@@ -714,8 +714,8 @@ impl Model {
             ));
         }
 
-        let fitted = model
-            .predict(&glm, spec.propensity_x, None)
+        let fitted = glm
+            .mean_at(spec.propensity_x, None)
             .map_err(Error::model("treatment model"))?;
         let mut n_trimmed = 0;
         let mut pi = Vec::with_capacity(n);

@@ -395,7 +395,7 @@ pub fn apc_fit(
     let (full, age_alone, age_drift, age_cohort, age_period) =
         (full?, age_alone?, age_drift?, age_cohort?, age_period?);
 
-    let width = full.fit.coefficients.len();
+    let width = full.fit.estimates().len();
     let drift_at = 1 + age_columns.len();
     let period_at = drift_at + 1;
     let cohort_at = period_at + period_curvature.len();
@@ -407,7 +407,7 @@ pub fn apc_fit(
     let drift = estimates(&full, &[unit(drift_at, width)], level)?.remove(0);
     let age_drift_estimate = estimates(
         &age_drift,
-        &[unit(drift_at, age_drift.fit.coefficients.len())],
+        &[unit(drift_at, age_drift.fit.estimates().len())],
         level,
     )?
     .remove(0);
@@ -443,8 +443,8 @@ pub fn apc_fit(
     });
 
     let deviance = |r: &Rates| ModelDeviance {
-        deviance: r.fit.deviance,
-        residual_df: r.fit.residual_df,
+        deviance: r.fit.deviance(),
+        residual_df: r.fit.residual_df(),
     };
     let (a, ad, ac, ap, apc) = (
         deviance(&age_alone),

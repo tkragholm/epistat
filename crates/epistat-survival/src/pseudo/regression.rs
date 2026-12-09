@@ -427,11 +427,12 @@ fn fit_parts(
         let z: Vec<f64> = (0..n)
             .map(|i| eta0 - o[i] + (y[i] - mean) / derivative)
             .collect();
-        let step = Glm::new(Family::Gaussian, epistat_glm::Link::Identity)
-            .fit(&crate::logistic::data(x, &z, Some(&w), None, None)?)
+        let step = crate::logistic::accept_all(Glm::new(Family::Gaussian, epistat_glm::Link::Identity))
+            .fit_data(&crate::logistic::data(x, &z, Some(&w), None, None)?)
             .map_err(Error::model("the starting regression"))?;
-        step.coefficients
-            .into_iter()
+        step.estimates()
+            .iter()
+            .copied()
             .collect::<Option<Vec<f64>>>()
             .ok_or_else(rank_deficient)?
     };
@@ -439,17 +440,14 @@ fn fit_parts(
     // One step of Fisher scoring is one iteration of the model, which also
     // detects an aliased column and halves a step that leaves the range of
     // the link. The stopping rule on the step is applied here.
-    let model = Glm {
-        max_iterations: 1,
-        ..Glm::new(Family::Gaussian, glm_link)
-    };
+    let model = crate::logistic::accept_all(Glm::new(Family::Gaussian, glm_link).max_iterations(1_usize));
     let mut beta = beta0;
     let mut solved = None;
     let (mut converged, mut iterations) = (false, 0);
     for _ in 0..opts.max_iterations {
         iterations += 1;
         let step = model
-            .fit(&crate::logistic::data(
+            .fit_data(&crate::logistic::data(
                 x,
                 y,
                 Some(&w),
@@ -458,7 +456,7 @@ fn fit_parts(
             )?)
             .map_err(Error::model("the regression"))?;
         let next = step
-            .coefficients
+            .estimates()
             .iter()
             .copied()
             .collect::<Option<Vec<f64>>>()
@@ -475,9 +473,9 @@ fn fit_parts(
         }
     }
     let solved = solved.ok_or_else(|| Error::internal("no iteration ran"))?;
-    let fitted = solved.fitted;
+    let fitted = solved.fitted().to_vec();
     let derivative: Vec<f64> = solved
-        .linear_predictor
+        .linear_predictor()
         .iter()
         .map(|&e| glm_link.derivative(e))
         .collect();

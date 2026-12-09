@@ -158,6 +158,7 @@
 use std::borrow::Cow;
 
 use epistat_inference::Influence;
+use epistat_core::Seed;
 use epistat_rng::{dirichlet_weights, replicate_seed};
 use epistat_stats::sum::compensated;
 use rayon::prelude::*;
@@ -619,7 +620,7 @@ fn bootstrap_rows(
     times: &[f64],
     horizons: &[f64],
     origin: f64,
-    seeds: &[u64],
+    seeds: &[Seed],
     n_clusters: usize,
     states: usize,
     rate_tolerance: f64,
@@ -1101,8 +1102,8 @@ pub fn bootstrap(
         .clusters
         .as_deref()
         .ok_or_else(|| Error::missing("the bootstrap needs a cluster column"))?;
-    let seeds: Vec<u64> = (0..bootstrap.replicates as u64)
-        .map(|r| replicate_seed(bootstrap.seed.value(), r))
+    let seeds: Vec<Seed> = (0..bootstrap.replicates as u64)
+        .map(|r| replicate_seed(bootstrap.seed, r))
         .collect();
     let values = bootstrap_rows(
         rows,

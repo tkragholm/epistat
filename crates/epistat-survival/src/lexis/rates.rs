@@ -85,7 +85,7 @@
 //!    chapters 22 to 24.
 
 use epistat_core::{InputError, Level, check};
-use epistat_glm::{Family, Fit, Glm, Link};
+use epistat_glm::{Family, Glm, GlmFit as Fit, Link};
 use epistat_linalg::Mat;
 use epistat_stats::dist::normal;
 
@@ -106,8 +106,8 @@ impl Default for RateOptions {
     fn default() -> Self {
         let glm = Glm::new(Family::Poisson, Link::Log);
         Self {
-            tolerance: glm.tolerance,
-            max_iterations: glm.max_iterations,
+            tolerance: *glm.get_tolerance(),
+            max_iterations: *glm.get_max_iterations(),
         }
     }
 }
@@ -272,11 +272,13 @@ pub fn fit_rates(
     let x = Mat::from_fn(keep.len(), columns.len(), |r, j| columns[j][keep[r]]);
     let y: Vec<f64> = keep.iter().map(|&i| events[i]).collect();
     let offset: Vec<f64> = keep.iter().map(|&i| length[i].ln()).collect();
-    let mut glm = Glm::new(Family::Poisson, Link::Log);
-    glm.tolerance = options.tolerance;
-    glm.max_iterations = options.max_iterations;
+    let glm = crate::logistic::accept_all(
+        Glm::new(Family::Poisson, Link::Log)
+            .tolerance(options.tolerance)
+            .max_iterations(options.max_iterations),
+    );
     let fit = glm
-        .fit(&crate::logistic::data(
+        .fit_data(&crate::logistic::data(
             x.as_ref(),
             &y,
             None,
@@ -346,7 +348,7 @@ impl Rates {
             Some(Unestimable::Separated { column })
         } else if self
             .fit
-            .coefficients
+            .estimates()
             .get(column)
             .is_some_and(Option::is_none)
         {
@@ -366,7 +368,7 @@ impl Rates {
     /// An input error when a contrast has the wrong length or a weight that
     /// is not finite.
     pub fn ci_lin(&self, contrasts: &[&[f64]], level: Level) -> Result<Vec<LinCi>> {
-        let p = self.fit.coefficients.len();
+        let p = self.fit.estimates().len();
         let z = normal::quantile(level.upper_probability());
         let mut out = Vec::with_capacity(contrasts.len());
         for (r, l) in contrasts.iter().enumerate() {
@@ -387,7 +389,7 @@ impl Rates {
             let weighted = || (0..p).filter(|&j| l[j] != 0.0);
             let unestimable = weighted()
                 .find(|j| self.separated.contains(j))
-                .or_else(|| weighted().find(|&j| self.fit.coefficients[j].is_none()))
+                .or_else(|| weighted().find(|&j| self.fit.estimates()[j].is_none()))
                 .and_then(|j| self.unestimable(j));
             if unestimable.is_some() {
                 out.push(LinCi {
@@ -403,7 +405,7 @@ impl Rates {
             let mut estimate = 0.0;
             for j in 0..p {
                 if l[j] != 0.0 {
-                    estimate += l[j] * self.fit.coefficients[j].unwrap_or(0.0);
+                    estimate += l[j] * self.fit.estimates()[j].unwrap_or(0.0);
                 }
             }
             let mut variance = Some(0.0);
@@ -415,7 +417,7 @@ impl Rates {
                     if l[b] == 0.0 {
                         continue;
                     }
-                    if let (Some(v), Some(acc)) = (self.fit.covariance.get(a, b), variance) {
+                    if let (Some(v), Some(acc)) = (self.fit.covariance().get(a, b), variance) {
                         variance = Some(acc + l[a] * l[b] * v);
                     } else {
                         variance = None;

@@ -4,7 +4,7 @@
 
 use std::borrow::Cow;
 
-use epistat_core::Bootstrap;
+use epistat_core::{Bootstrap, Seed};
 use epistat_rng::{dirichlet_weights, replicate_seed};
 use epistat_stats::sum::decimal::FixedPoint;
 use rayon::prelude::*;
@@ -201,7 +201,7 @@ impl Design<'_> {
     }
 
     /// Both differences for the replicate seeded with `seed`.
-    fn replicate(&self, seed: u64, scratch: &mut Scratch) -> Result<(Vec<f64>, Vec<f64>)> {
+    fn replicate(&self, seed: Seed, scratch: &mut Scratch) -> Result<(Vec<f64>, Vec<f64>)> {
         let p = &self.rows;
         let n = p.status.len();
         dirichlet_weights(p.n_clusters, seed, &mut scratch.draw);
@@ -402,7 +402,7 @@ pub fn stratum_weight_bootstrap(
         fixed_point,
     };
 
-    let seed = bootstrap.seed.value();
+    let seed = bootstrap.seed;
     let per_replicate: Vec<(Vec<f64>, Vec<f64>)> = (0..n_replicates as u64)
         .into_par_iter()
         .map_init(Scratch::default, |scratch, replicate| {

@@ -257,6 +257,7 @@ pub mod cox;
 pub mod crossover;
 mod error;
 mod expanded;
+mod fitted;
 pub mod fine_gray;
 pub mod flexpar;
 pub mod frailty;
@@ -296,11 +297,9 @@ pub use epistat_core::{
     Bootstrap, Coefficients, Col, Covariance, EffectScale, Glance, Level, Matrix, Seed, Tidy,
     VarianceKind,
 };
-/// The design matrix type the regressions take, column-major, and the
-/// function that builds one from columns, so that a caller needs no other
-/// crate for them. A design for Cox, Fine-Gray and the other models without
-/// an intercept is built with `from_columns(&columns, false)`.
-pub use epistat_linalg::{Mat, MatRef, design::from_columns};
+/// The design matrix type the engine fitters take, column-major, so that a
+/// caller needs no other crate for it.
+pub use epistat_linalg::{Mat, MatRef};
 pub use error::{Error, Result};
 pub use surv::{
     AnyOutcome, Cause, Followup, IntervalCensored, IntervalDataBuilder, IntervalKind, IntervalSurv,
@@ -315,7 +314,7 @@ pub use epistat_core::{
     Panel, WeightKind,
 };
 pub use epistat_glm::attributable::IntervalScale;
-pub use epistat_glm::{Error as GlmError, Fit as GlmFit, Link, SandwichType};
+pub use epistat_glm::{Error as GlmError, GlmFit, Link, SandwichType};
 pub use epistat_inference::{Error as InferenceError, Influence};
 pub use epistat_linalg::Error as LinalgError;
 pub use epistat_optim::Error as OptimError;
@@ -343,7 +342,7 @@ pub mod prelude {
     pub use crate::survfit::{self, Survfit, SurvfitOptions};
     pub use crate::{
         Bootstrap, Coefficients, Covariance, Level, Mat, MatRef, Seed, SurvBuf, SurvData,
-        SurvDataBuilder, Tidy, VarianceKind, from_columns,
+        SurvDataBuilder, Tidy, VarianceKind,
     };
     pub use crate::{
         clogit, multistate, pseudo, pyears, rmst, survdiff, survreg, timefix, weighting,

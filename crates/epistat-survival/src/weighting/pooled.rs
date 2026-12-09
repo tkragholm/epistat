@@ -230,15 +230,15 @@ fn fit_model(
         subset.as_ref()
     };
     let ys: Vec<f64> = kept.iter().map(|&i| y[i]).collect();
-    let glm = Glm::new(Family::Binomial, Link::Logit);
+    let glm = crate::logistic::accept_all(Glm::new(Family::Binomial, Link::Logit));
     let model = glm
-        .fit(&crate::logistic::data(x, &ys, None, None, None)?)
+        .fit_data(&crate::logistic::data(x, &ys, None, None, None)?)
         .map_err(Error::model(format!("{what} model")))?;
     let coefficients = model
         .full_rank()
         .map_err(Error::model(format!("{what} model")))?;
-    let probability = glm
-        .predict(&model, design, None)
+    let probability = model
+        .mean_at(design, None)
         .map_err(Error::model(format!("{what} model")))?;
     if let Some(i) = probability.iter().position(|&p| !(p > 0.0 && p < 1.0)) {
         return Err(Error::value(format!(

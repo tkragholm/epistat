@@ -56,7 +56,7 @@
 use epistat_core::{Contrast, Covariance, Estimate, Level, Scale};
 use epistat_linalg::{Factor, Mat};
 use epistat_stats::sum::Compensated;
-use epistat_stats::wald;
+use epistat_stats::{wald, wald_from_log};
 
 use super::adjust::Nuisance;
 use super::estimated::{OutcomeWeights, prepare};
@@ -182,7 +182,7 @@ impl WeightedKm {
         let g = self.check_positions(&[group], time)?[0];
         let m = self.times.len();
         let risk = 1.0 - self.surv[g * m + time];
-        Ok(wald(risk, self.se(group, time), level, Scale::Identity))
+        Ok(wald(risk, self.se(group, time), level))
     }
 
     /// The difference of the risks `(1 - S_group) - (1 - S_other)` at
@@ -224,8 +224,8 @@ impl WeightedKm {
         };
         let difference = self.surv[h * m + time] - self.surv[g * m + time];
         Ok(KmDifference {
-            difference: wald(difference, se(false), level, Scale::Identity),
-            known: wald(difference, se(true), level, Scale::Identity),
+            difference: wald(difference, se(false), level),
+            known: wald(difference, se(true), level),
         })
     }
 
@@ -282,12 +282,12 @@ impl WeightedKm {
                 let v = gg / (r1 * r1) + hh / (r0 * r0) - 2.0 * gh / (r1 * r0);
                 v.is_finite().then(|| v.max(0.0).sqrt())
             })();
-            wald(r1 / r0, se, level, Scale::Log)
+            ratio_wald(r1 / r0, se, level)
         });
         Ok(Contrast::new(
-            wald(r1, self.se(group, time), level, Scale::Identity),
-            wald(r0, self.se(other, time), level, Scale::Identity),
-            wald(r1 - r0, difference_se, level, Scale::Identity),
+            wald(r1, self.se(group, time), level),
+            wald(r0, self.se(other, time), level),
+            wald(r1 - r0, difference_se, level),
             ratio,
         ))
     }
@@ -803,4 +803,18 @@ fn curves(
         covariance: covariance::option_blocks(n_times, n_out, &cov)?,
         covariance_known: covariance::option_blocks(n_times, n_out, &cov_known)?,
     })
+}
+
+/// The Wald estimate of the ratio `ratio` with the standard error `se` of
+/// its log, at `level`: the interval and p-value of
+/// [`wald_from_log`] and the ratio itself as the point, with no interval for
+/// a ratio that is not positive and finite.
+fn ratio_wald(ratio: f64, se: Option<f64>, level: Level) -> Estimate {
+    if ratio > 0.0 && ratio.is_finite() {
+        let mut estimate = wald_from_log(ratio.ln(), se, level);
+        estimate.estimate = ratio;
+        estimate
+    } else {
+        Estimate::point(ratio).with_se(se).with_scale(Scale::Log)
+    }
 }

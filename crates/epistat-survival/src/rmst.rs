@@ -577,8 +577,8 @@ pub fn rmst2_regression(
             Link::Log,
         ),
     };
-    let fit = Glm::new(family, link)
-        .fit(&crate::logistic::data(
+    let fit = crate::logistic::accept_all(Glm::new(family, link))
+        .fit_data(&crate::logistic::data(
             x.as_ref(),
             &response,
             Some(&weight),

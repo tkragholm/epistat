@@ -269,13 +269,13 @@ fn fit_with(
         ));
     }
     let y: Vec<f64> = treatment.iter().map(|&a| f64::from(u8::from(a))).collect();
-    let model = Glm::new(Family::Binomial, Link::Logit)
-        .fit(&crate::logistic::data(design, &y, None, None, None)?)
+    let model = crate::logistic::accept_all(Glm::new(Family::Binomial, Link::Logit))
+        .fit_data(&crate::logistic::data(design, &y, None, None, None)?)
         .map_err(Error::model("propensity model"))?;
     let coefficients = model
         .full_rank()
         .map_err(Error::model("propensity model"))?;
-    let propensity = model.fitted;
+    let propensity = model.fitted().to_vec();
     if let Some(i) = propensity.iter().position(|&p| !(p > 0.0 && p < 1.0)) {
         return Err(Error::value(format!(
             "propensity model: subject {i} has fitted probability {}",

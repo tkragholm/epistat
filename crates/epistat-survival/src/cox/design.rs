@@ -387,7 +387,7 @@
     reason = "the entry point checks that the row count fits in u32"
 )]
 
-use epistat_core::{Covariance, InputError};
+use epistat_core::{Covariance, Diagnostics, InputError, Level, TermGroup};
 use epistat_inference::sandwich::{meat, sandwich_with_inverse};
 use epistat_linalg::{Mat, MatRef};
 use epistat_stats::dist::chi_square::sf as chi_square_sf;
@@ -473,6 +473,13 @@ pub struct CoxModelFit {
     pub(crate) names: Option<Vec<String>>,
     /// What the fit was made on, for the calls that take it back.
     pub(crate) record: Record,
+    /// How the fit was reached: its convergence, the columns whose
+    /// coefficient diverges, and the acceptances in force.
+    pub(crate) diagnostics: Diagnostics,
+    /// The level of every interval the fit reports by default.
+    pub(crate) level: Level,
+    /// The terms of the design, by name, for a fit made from a table.
+    pub(crate) groups: Option<Vec<TermGroup>>,
 }
 
 /// A chi-square test: the statistic, its degrees of freedom and the upper tail
@@ -556,6 +563,9 @@ impl CoxModelFit {
             monotone_columns: Vec::new(),
             names: None,
             record: Record::unrecorded(),
+            diagnostics: Diagnostics::default(),
+            level: Level::P95,
+            groups: None,
         })
     }
 }
@@ -1979,6 +1989,9 @@ pub(crate) fn newton(model: &impl PartialLikelihood, settings: &Newton<'_>) -> R
             monotone_columns: Vec::new(),
             names: None,
             record: Record::unrecorded(),
+            diagnostics: Diagnostics::default(),
+            level: Level::P95,
+            groups: None,
         });
     }
     let initial_loglik = start.loglik;
@@ -2207,6 +2220,9 @@ pub(crate) fn newton(model: &impl PartialLikelihood, settings: &Newton<'_>) -> R
         monotone_columns,
         names: None,
         record: Record::unrecorded(),
+        diagnostics: Diagnostics::default(),
+        level: Level::P95,
+        groups: None,
     })
 }
 

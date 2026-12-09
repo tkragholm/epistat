@@ -152,7 +152,6 @@ pub fn sample_controls(
     per_case: usize,
     seed: Seed,
 ) -> Result<Controls> {
-    let seed = seed.value();
     let n = cases.day.len();
     let m = candidates.person.len();
     check_lengths(&[("cases day", n), ("cases person", cases.person.len())])?;
@@ -265,7 +264,7 @@ pub fn sample_controls(
 
 /// `k` distinct members of `pool` that pass `ok`, uniformly, or all that pass
 /// when fewer do.
-fn draw(pool: &[usize], k: usize, ok: &impl Fn(usize) -> bool, seed: u64) -> Vec<usize> {
+fn draw(pool: &[usize], k: usize, ok: &impl Fn(usize) -> bool, seed: Seed) -> Vec<usize> {
     let mut rng = Stream::seeded(seed);
     let mut chosen: Vec<usize> = Vec::with_capacity(k);
     if pool.is_empty() {
