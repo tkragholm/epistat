@@ -2,23 +2,23 @@
 //!
 //! # Algorithm
 //!
-//! With the exit times `t_1 < t_2 < ...` of a group, `Y_l` the weight at risk
-//! and `n_l` the weight of the events counted at `t_l` (every event for the
+//! With the exit times $t_1 < t_2 < \dots$ of a group, $Y_l$ the weight at risk
+//! and $n_l$ the weight of the events counted at $t_l$ (every event for the
 //! hazard of any event, those of one cause for the hazard of a cause), the
 //! Nelson-Aalen estimate is
 //!
-//! ```text
-//! H(t) = sum over t_l <= t of n_l / Y_l.
-//! ```
+//! $$
+//! H(t) = \sum_{t_l \le t} \frac{n_l}{Y_l} .
+//! $$
 //!
-//! Weight row `i`, at risk on `(s_i, u_i]`, by `1 + e` and differentiate at
-//! `e = 0`. The numerator `n_l` moves with the weight of a row that has the event
-//! at `t_l`, and `Y_l` with the weight of a row at risk at it, so
+//! Weight row $i$, at risk on $(s_i, u_i]$, by $1 + e$ and differentiate at
+//! $e = 0$. The numerator $n_l$ moves with the weight of a row that has the event
+//! at $t_l$, and $Y_l$ with the weight of a row at risk at it, so
 //!
-//! ```text
-//! dH(t)/dw_i = 1(i has the counted event, u_i <= t) / Y(u_i)
-//!              - sum over t_l in (s_i, min(u_i, t)] of n_l / Y_l^2.
-//! ```
+//! $$
+//! \frac{\partial H(t)}{\partial w_i} = \frac{\mathbf{1}(i \text{ has the counted event},\ u_i \le t)}{Y(u_i)}
+//!   \thinspace {-} \sum_{t_l \in (s_i, \min(u_i, t)]} \frac{n_l}{Y_l^2} .
+//! $$
 //!
 //! The influence of a row is its weight times this, and that of a cluster the
 //! sum over its rows \[1\]\[2\]. The sum over exit times is a difference of prefix

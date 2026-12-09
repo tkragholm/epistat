@@ -6,30 +6,35 @@
 //! # Algorithm
 //!
 //! A pseudo-observation turns a censored subject into a value of the target
-//! `theta` that a regression can use, without a model for the censoring \[1\]. For
+//! $\theta$ that a regression can use, without a model for the censoring \[1\].
+//! The estimand is the target $\theta$ itself, and the regression on the
+//! pseudo-observations models its dependence on covariates. For
 //! the targets
 //!
-//! ```text
-//! Survival                         S(t)          the event-free probability
-//! CumulativeIncidence(k)           F_k(t)        the incidence of cause k
-//! RestrictedMean                   integral of S from the origin to t
-//! RestrictedTimeLost(k)            integral of F_k from the origin to t
-//! CumulativeHazard                 H(t), the sum of d / Y over the event times
-//!                                  up to t, every event counted
-//! CauseHazard(k)                   H_k(t), the same with the events of cause k
-//! ```
+//! $$
+//! \begin{aligned}
+//! \text{Survival} &: S(t), \text{ the event-free probability} \cr
+//! \text{CumulativeIncidence}(k) &: F_k(t), \text{ the incidence of cause } k \cr
+//! \text{RestrictedMean} &: \int_{o}^{t} S(u)\thinspace du, \text{ from the origin } o \cr
+//! \text{RestrictedTimeLost}(k) &: \int_{o}^{t} F_k(u)\thinspace du, \text{ from the origin } o \cr
+//! \text{CumulativeHazard} &: H(t) = \sum_{t_l \le t} d_l / Y_l, \text{ every event counted} \cr
+//! \text{CauseHazard}(k) &: H_k(t), \text{ the same with the events of cause } k
+//! \end{aligned}
+//! $$
 //!
-//! at the times `t` asked for, within each group (stratum) of the data, with
-//! `theta_hat` the estimate of the group from its `n` subjects, the
-//! pseudo-observation of subject `i` is
+//! at the times $t$ asked for, within each group (stratum) of the data, with
+//! $\hat\theta$ the estimate of the group from its $n$ subjects, the
+//! pseudo-observation of subject $i$ is
 //!
-//! ```text
-//! exact jackknife              n theta_hat - (n - 1) theta_hat(-i)
-//! infinitesimal jackknife      theta_hat + n U_i,   U_i = sum over rows of i of
-//!                                                     w dtheta_hat / dw
-//! ```
+//! $$
+//! \begin{aligned}
+//! \text{exact jackknife} &: n\hat\theta - (n - 1)\hat\theta_{(-i)} \cr
+//! \text{infinitesimal jackknife} &: \hat\theta + n U_i, \qquad
+//!   U_i = \sum_{\text{rows of } i} w\thinspace \frac{\partial \hat\theta}{\partial w}
+//! \end{aligned}
+//! $$
 //!
-//! where `theta_hat(-i)` is the estimate without subject `i`, and `U_i` is the
+//! where $\hat\theta_{(-i)}$ is the estimate without subject $i$, and $U_i$ is the
 //! influence of the subject, the derivative of the estimate with respect to the
 //! case weight of the rows times the weight, summed over the subject's rows \[2\].
 //! The infinitesimal one is what `survival::pseudo` computes, with its
@@ -42,13 +47,13 @@
 //! mean as `summary(, rmean = )`.
 //!
 //! A subject is the cluster column, else the id column, else the row. Rows of
-//! weight 0 are not used. The number of subjects of a group is `n`.
+//! weight 0 are not used. The number of subjects of a group is $n$.
 //!
 //! # Which jackknife
 //!
 //! The two are the same to first order, and differ in the second: the exact
-//! jackknife is `n` times the estimate less `n - 1` times the one with the
-//! subject deleted, and the infinitesimal one is `n` times the derivative. The
+//! jackknife is $n$ times the estimate less $n - 1$ times the one with the
+//! subject deleted, and the infinitesimal one is $n$ times the derivative. The
 //! exact jackknife is the one of the theory of the regression \[3\], and the
 //! infinitesimal one the one `survival` offers. `eventglm`'s default,
 //! `model.censoring = "independent"`, is the exact jackknife of the whole sample,
@@ -57,10 +62,10 @@
 //! [`pseudo_ipcw`].
 //!
 //! *Cost.* The infinitesimal jackknife of the survival probability, the
-//! restricted mean and the hazards is in closed form, `O(rows log events + rows
-//! times)` for the times asked for. The incidence and the time lost come from the
+//! restricted mean and the hazards is in closed form, $O(\text{rows} \cdot \log \text{events} + \text{rows} \cdot
+//! \text{times})$ for the times asked for. The incidence and the time lost come from the
 //! recursion of [`aalen_johansen::variance`](crate::aalen_johansen::variance),
-//! which costs `O(subjects exit times states)`. The time lost is the integral of
+//! which costs $O(\text{subjects} \cdot \text{exit times} \cdot \text{states})$. The time lost is the integral of
 //! the influence of the incidence, which needs it at every exit time before the
 //! largest horizon. The integral is a running sum, so the recursion is asked for
 //! a chunk of exit times at a time and the sums take each chunk in as it comes.
@@ -69,8 +74,8 @@
 //! recursion runs once for each chunk, so a smaller bound costs a longer run and
 //! not another answer: the values are the same bits for any bound. With no bound
 //! it is one run. The exact jackknife costs
-//! `O(subjects exit times)` for every target. It does not refit the curve for
-//! each subject, nor does it take the direct `O(n^2)` route. It edits the table
+//! $O(\text{subjects} \cdot \text{exit times})$ for every target. It does not refit the curve for
+//! each subject, nor does it take the direct $O(n^2)$ route. It edits the table
 //! of risk sets and events that the estimate is read from, needs no memory beyond
 //! that table and a few columns for each thread, and runs the subjects in
 //! parallel. It has no size guard, since its cost is that of the influence.
@@ -81,7 +86,7 @@
 //! default. Case weights enter as in the estimate. Under the infinitesimal
 //! jackknife the influence of a row is its weight times the derivative, which is
 //! the scale of the variance of the curve, the influence of a subject is the sum
-//! over its rows, and the multiplier `n` is the number of subjects, as in
+//! over its rows, and the multiplier $n$ is the number of subjects, as in
 //! `survival::pseudo`. That function returns one value per row when subjects
 //! are given by a cluster column and no id column, and multiplies by the number of rows. Here
 //! the rows of a cluster are collapsed, with the number of clusters as the
@@ -96,7 +101,7 @@
 //! # Multi-state processes
 //!
 //! [`pseudo_states`] makes pseudo-observations for a multi-state process read as
-//! [`multistate`](crate::multistate) reads it, with intervals `(start, stop]` in a
+//! [`multistate`](crate::multistate) reads it, with intervals $(\text{start}, \text{stop}]$ in a
 //! state, an id for each subject and a stratum column for one curve for each
 //! stratum, as `survival::pseudo` does on a multi-state `survfit`. The targets
 //! are the occupation probability of each state, the expected time in each
@@ -116,20 +121,22 @@
 //! # Inverse probability of censoring weighting
 //!
 //! [`pseudo_ipcw`] makes the pseudo-observations of `eventglm` with
-//! `model.censoring = "coxph"` \[4\]. For a subject with time `T`, status `D`
-//! (0 for censored) and censoring covariates `z`, and a time `t`, the outcome
-//! `V` is 1 less the indicator of an event before `t` for the survival, that
-//! indicator for the incidence of a cause, `min(T, t)` for the restricted mean and
-//! `(t - min(T, t))` for the time lost to a cause, and it is observed when
-//! `I = 1(T >= t or D > 0)`. With `G = G(min(T, t) | z)` the probability of not
-//! being censored from the Cox model of the censoring, fitted to `(T, 1(D = 0))`
-//! on `z` as [`cox::predict::survfit`](crate::cox::predict::survfit) gives its survival function,
-//! and `X = I V / G`, the pseudo-observation is
+//! `model.censoring = "coxph"` \[4\]. For a subject with time $T$, status $D$
+//! (0 for censored) and censoring covariates $z$, and a time $t$, the outcome
+//! $V$ is 1 less the indicator of an event before $t$ for the survival, that
+//! indicator for the incidence of a cause, $\min(T, t)$ for the restricted mean and
+//! $t - \min(T, t)$ for the time lost to a cause, and it is observed when
+//! $I = \mathbf{1}(T \ge t \text{ or } D > 0)$. With $G = G(\min(T, t) \mid z)$ the probability of not
+//! being censored from the Cox model of the censoring, fitted to $(T, \mathbf{1}(D = 0))$
+//! on $z$ as [`cox::predict::survfit`](crate::cox::predict::survfit) gives its survival function,
+//! and $X = I V / G$, the pseudo-observation is
 //!
-//! ```text
-//! Binder (eventglm's default)   X, the weighted outcome, whose mean is the estimate,
-//! Hajek                         n theta - (n - 1) theta(-i),  theta = sum X / sum (I / G).
-//! ```
+//! $$
+//! \begin{aligned}
+//! \text{Binder, the default of eventglm} &: X, \text{ the weighted outcome, whose mean is the estimate} \cr
+//! \text{Hajek} &: n\hat\theta - (n - 1)\hat\theta_{(-i)}, \qquad \hat\theta = \frac{\sum X}{\sum I / G}
+//! \end{aligned}
+//! $$
 //!
 //! Every row is a subject. `eventglm`'s default `"independent"` is the exact
 //! jackknife of the whole sample, and `"stratified"` the exact jackknife within the

@@ -5,21 +5,22 @@
 //! # Algorithm
 //!
 //! The process is that of [`multistate`](crate::multistate): intervals
-//! `(start, stop]` in a state, ending in a state or in censoring, with an id for
-//! each subject. For the occupation probability `p_j(t)` of state `j`, the time
-//! in state `j` up to `t`, `A_j(t)`, the integral of `p_j` from the origin, and
-//! the cumulative hazard `Lambda_jk(t)` of the transition from `j` to `k`, with
-//! `theta_hat` the estimate and `U_g` the influence of cluster `g`, the
+//! $(\text{start}, \text{stop}]$ in a state, ending in a state or in censoring, with an id for
+//! each subject. For the occupation probability $p_j(t)$ of state $j$, the time
+//! in state $j$ up to $t$, $A_j(t)$, the integral of $p_j$ from the origin, and
+//! the cumulative hazard $\Lambda_{jk}(t)$ of the transition from $j$ to $k$, which
+//! are the estimands, with
+//! $\hat\theta$ the estimate and $U_g$ the influence of cluster $g$, the
 //! derivative of the estimate with respect to the case weights of the cluster's
 //! rows times the weights, the pseudo-observation is
 //!
-//! ```text
-//! theta_hat + n U_g,        n the number of clusters,
-//! ```
+//! $$
+//! \hat\theta + n U_g, \qquad n \text{ the number of clusters,}
+//! $$
 //!
 //! as in [`pseudo`](crate::pseudo) \[1\]\[2\]. The cluster is the cluster column, else
 //! the id column. A stratum column gives one curve for each stratum, a cluster
-//! being in one stratum, and `n` is the number of clusters of the stratum.
+//! being in one stratum, and $n$ is the number of clusters of the stratum.
 //!
 //! The influence of the probabilities and of the integrals comes from
 //! [`multistate::variance`](crate::multistate::variance), whose recursion keeps
@@ -33,12 +34,12 @@
 //!
 //! The hazard of a transition has the closed form of [`hazard`](super::hazard)
 //! with the weight at risk taken in the state the transition leaves: a row
-//! in state `j` over `(s, u]` that ends in `k` has
+//! in state $j$ over $(s, u]$ that ends in $k$ has
 //!
-//! ```text
-//! dLambda_jk(t)/dw = 1(ends in k at u <= t) / Y_j(u)
-//!                    - sum over event times l in (s, min(u, t)] of n_jk(l) / Y_j(l)^2,
-//! ```
+//! $$
+//! \frac{\partial \Lambda_{jk}(t)}{\partial w} = \frac{\mathbf{1}(\text{ends in } k \text{ at } u \le t)}{Y_j(u)}
+//!   \thinspace {-} \sum_{l \in (s, \min(u, t)]} \frac{n_{jk}(l)}{Y_j(l)^2},
+//! $$
 //!
 //! and a row in another state has no influence on it. A move to the state the
 //! row is in counts as a transition, as in [`multistate::variance`](crate::multistate::variance).

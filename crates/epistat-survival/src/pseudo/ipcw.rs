@@ -4,31 +4,37 @@
 //!
 //! # Algorithm
 //!
-//! For a subject with follow-up time `T_i`, status `D_i` (0 for censored) and the
-//! covariates `z_i` of the censoring model, and a time `t`, the outcome of the
+//! For a subject with follow-up time $T_i$, status $D_i$ (0 for censored) and the
+//! covariates $z_i$ of the censoring model, and a time $t$, the outcome of the
 //! target is
 //!
-//! ```text
-//! Survival                  V_i = 1 - 1(T_i < t, D_i = 1)
-//! CumulativeIncidence(k)    V_i = 1(T_i < t, D_i = k)
-//! RestrictedMean            V_i = min(T_i, t)
-//! RestrictedTimeLost(k)     V_i = (t - min(T_i, t)) 1(D_i = k)
-//! ```
+//! $$
+//! \begin{aligned}
+//! \text{Survival} &: V_i = 1 - \mathbf{1}(T_i < t,\ D_i > 0) \cr
+//! \text{CumulativeIncidence}(k) &: V_i = \mathbf{1}(T_i < t,\ D_i = k) \cr
+//! \text{RestrictedMean} &: V_i = \min(T_i, t) \cr
+//! \text{RestrictedTimeLost}(k) &: V_i = \bigl(t - \min(T_i, t)\bigr)\thinspace \mathbf{1}(D_i = k)
+//! \end{aligned}
+//! $$
 //!
-//! and it is observed when `I_i = 1(T_i >= t or D_i > 0)`. The probability of not
-//! being censored, `G_i = G(min(T_i, t) | z_i)`, comes from the Cox model of the
-//! censoring, fitted to `(T_i, 1(D_i = 0))` on `z`, whose survival function at the
-//! subject's covariates is `exp(-theta_i H_0)` with the Efron or Breslow
+//! and it is observed when $I_i = \mathbf{1}(T_i \ge t \text{ or } D_i > 0)$. The estimand is the
+//! target at $t$. The probability of not
+//! being censored, $G_i = G(\min(T_i, t) \mid z_i)$, comes from the Cox model of the
+//! censoring, fitted to $(T_i, \mathbf{1}(D_i = 0))$ on $z$, whose survival function at the
+//! subject's covariates is $\exp(-\theta_i H_0)$ with the Efron or Breslow
 //! baseline of [`cox::predict`](crate::cox::predict), as `survfit.coxph` gives it
-//! \[1\]\[2\]. A time before the first exit time has `G = 1`. With
-//! `X_i = I_i V_i / G_i` and `n` subjects, the pseudo-observation is
+//! \[1\]\[2\]. A time before the first exit time has $G = 1$. With
+//! $X_i = I_i V_i / G_i$ and $n$ subjects, the pseudo-observation is
 //!
-//! ```text
-//! Binder:   theta_hat + (n - 1)(theta_hat - mean over j != i of X_j) = X_i,   theta_hat = mean X,
-//! Hajek:    n theta_hat - (n - 1) theta_hat(-i),   theta_hat = sum X / sum (I / G),
-//! ```
+//! $$
+//! \begin{aligned}
+//! \text{Binder} &: \hat\theta + (n - 1)\Bigl(\hat\theta - \frac{1}{n - 1}\sum_{j \ne i} X_j\Bigr) = X_i,
+//!   \qquad \hat\theta = \frac{1}{n}\sum_j X_j \cr
+//! \text{Hajek} &: n\hat\theta - (n - 1)\hat\theta_{(-i)}, \qquad \hat\theta = \frac{\sum X}{\sum I / G}
+//! \end{aligned}
+//! $$
 //!
-//! where `theta_hat(-i)` leaves out subject `i` from both sums. The Binder form
+//! where $\hat\theta_{(-i)}$ leaves out subject $i$ from both sums. The Binder form
 //! reduces to the weighted outcome itself. It is `eventglm`'s default. The
 //! regression on the pseudo-observations is [`Pseudo::regress`].
 //!

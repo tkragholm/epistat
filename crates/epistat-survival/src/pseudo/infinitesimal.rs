@@ -3,36 +3,42 @@
 //!
 //! # Algorithm
 //!
-//! Weight row `i` by `1 + e` and differentiate the curve at `e = 0`. With
-//! event times `t_1 < t_2 < ...`, `Y_l` the weight at risk and `d_l` the weight of
-//! events at `t_l`, `h_l = d_l / Y_l`, the Kaplan-Meier curve `S` has the
-//! derivative with respect to the weight of row `i`, which is at risk on
-//! `(s_i, u_i]` and has the event `delta_i`,
+//! Weight row $i$ by $1 + e$ and differentiate the curve at $e = 0$. With
+//! event times $t_1 < t_2 < \dots$, $Y_l$ the weight at risk and $d_l$ the weight of
+//! events at $t_l$, $h_l = d_l / Y_l$, the Kaplan-Meier curve $S$ has the
+//! derivative with respect to the weight of row $i$, which is at risk on
+//! $(s_i, u_i]$ and has the event $\delta_i$,
 //!
-//! ```text
-//! dS(t)/dw_i = S(t) [ A(min(u_i, t)) - A(min(s_i, t)) - delta_i 1(u_i <= t) b(u_i) ],
-//! A(x) = sum over event times <= x of  h_l / (Y_l (1 - h_l)),
-//! b(u) = 1 / (Y (1 - h)) at the event time u.
-//! ```
+//! $$
+//! \begin{aligned}
+//! \frac{\partial S(t)}{\partial w_i} &= S(t)\Bigl[ A\bigl(\min(u_i, t)\bigr) - A\bigl(\min(s_i, t)\bigr)
+//!   {}- \delta_i \mathbf{1}(u_i \le t)\thinspace b(u_i) \Bigr], \cr
+//! A(x) &= \sum_{t_l \le x} \frac{h_l}{Y_l (1 - h_l)}, \cr
+//! b(u) &= \frac{1}{Y (1 - h)} \text{ at the event time } u.
+//! \end{aligned}
+//! $$
 //!
-//! This follows from `log S = sum over l of log (Y_l - d_l) - log Y_l`, whose
-//! derivative with respect to the weight of a row at risk at `t_l` is
-//! `1 / (Y_l - d_l) - 1 / Y_l` when the row does not have the event there, and
-//! `-1 / Y_l` when it does \[1\]. Where `h_l = 1` the curve is zero from `t_l`, and
-//! `1 - h_l` is read as 1, as `survival` does. The influence of a row is its weight
+//! This follows from $\log S = \sum_l \bigl(\log (Y_l - d_l) - \log Y_l\bigr)$, whose
+//! derivative with respect to the weight of a row at risk at $t_l$ is
+//! $1 / (Y_l - d_l) - 1 / Y_l$ when the row does not have the event there, and
+//! $-1 / Y_l$ when it does \[1\]. Where $h_l = 1$ the curve is zero from $t_l$, and
+//! $1 - h_l$ is read as 1, as `survival` does. The influence of a row is its weight
 //! times the derivative, and that of a cluster the sum over its rows.
 //!
-//! The restricted mean `R(tau)` is the integral of `S` to `tau`, so its
+//! The restricted mean $R(\tau)$ is the integral of $S$ to $\tau$, so its
 //! derivative is the integral of the above. Exchanging the sum and the integral,
-//! with `Area_l` the area under `S` from `t_l` to `tau`,
+//! with $\mathrm{Area}_ {l}$ the area under $S$ from $t_l$ to $\tau$,
 //!
-//! ```text
-//! dR(tau)/dw_i = G(min(i_u, k)) - G(min(i_s, k)) - delta_i 1(i_u <= k) Area_{i_u} c_{i_u},
-//! G(j) = sum over l <= j of Area_l h_l c_l,        c_l = 1 / (Y_l (1 - h_l)),
-//! ```
+//! $$
+//! \begin{aligned}
+//! \frac{\partial R(\tau)}{\partial w_i} &= G\bigl(\min(i_u, k)\bigr) - G\bigl(\min(i_s, k)\bigr)
+//!   {}- \delta_i \mathbf{1}(i_u \le k)\thinspace \mathrm{Area}_ {i_u} c_{i_u}, \cr
+//! G(j) &= \sum_{l \le j} \mathrm{Area}_ {l}\thinspace h_l\thinspace c_l, \qquad c_l = \frac{1}{Y_l (1 - h_l)},
+//! \end{aligned}
+//! $$
 //!
-//! where `i_u` and `i_s` count the event times not after `u_i` and `s_i`, and
-//! `k` those not after `tau`, and `c_l` is 0 where `h_l = 1`, where `Area_l` is
+//! where $i_u$ and $i_s$ count the event times not after $u_i$ and $s_i$, and
+//! $k$ those not after $\tau$, and $c_l$ is 0 where $h_l = 1$, where $\mathrm{Area}_ {l}$ is
 //! 0 as well. A time `tau` costs a pass over the event times and one over the
 //! rows, and the rows' positions among the event times are found once.
 //!

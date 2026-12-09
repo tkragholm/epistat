@@ -5,7 +5,7 @@
 //! recursion of the estimate itself, so it is taken from
 //! [`aalen_johansen::variance`], which returns the influence of every cluster
 //! at the times asked for. The area under a curve has the influence
-//! `integral of U_g(s) ds`, the influence of the curve integrated, and the
+//! $\int U_g(s)\thinspace ds$, the influence of the curve integrated, and the
 //! integral needs the influence at every exit time up to the horizon. Holding all
 //! of it takes clusters by exit times by states values, so the influence is
 //! asked for a chunk of exit times at a time and integrated as it arrives, see

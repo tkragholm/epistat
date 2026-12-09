@@ -3,17 +3,18 @@
 //!
 //! # Algorithm
 //!
-//! The pseudo-values `y_ij` of subject `i` at time `j` are modelled by
-//! `mu_ij = g^-1(x_ij' beta + o_ij)`, with the link `g` identity, log or
-//! complementary log-log. With independence between and within the
+//! The pseudo-values $y_{ij}$ of subject $i$ at time $j$ are modelled by
+//! $\mu_{ij} = g^{-1}(x_{ij}^\top \beta + o_{ij})$, with the link $g$ identity, log or
+//! complementary log-log. The estimand is the coefficient vector $\beta$.
+//! With independence between and within the
 //! pseudo-values of a subject and a constant variance, the estimating
-//! equation of `beta` is
+//! equation of $\beta$ is
 //!
-//! ```text
-//! sum over i, j of  w_ij  mu'_ij  x_ij  (y_ij - mu_ij) = 0,
-//! ```
+//! $$
+//! \sum_{i, j} w_{ij}\thinspace \mu^{\prime}_ {ij}\thinspace x_{ij}\thinspace (y_{ij} - \mu_{ij}) = 0,
+//! $$
 //!
-//! with `mu' = d mu / d eta` and `w` a prior weight \[1\]\[2\]. This is the
+//! with $\mu^{\prime} = d\mu / d\eta$ and $w$ a prior weight \[1\]\[2\]. This is the
 //! equation `geese` solves with `corstr = "independence"`, and the one of a
 //! generalised linear model with constant variance, which is how `eventglm`
 //! starts. Each iteration is one step of [`epistat_glm::Glm`] with the Gaussian
@@ -34,23 +35,26 @@
 //!
 //! The covariance is the sandwich of Liang and Zeger \[3\],
 //!
-//! ```text
-//! V = A^-1 M A^-1,   A = sum w mu'^2 x x',   M = sum over subjects of s_i s_i',
-//! s_i = sum over j of w_ij mu'_ij x_ij (y_ij - mu_ij),
-//! ```
+//! $$
+//! \begin{aligned}
+//! \widehat{\operatorname{Var}}(\hat\beta) &= A^{-1} M A^{-1}, \qquad
+//!   A = \sum w\thinspace (\mu^{\prime})^2 x x^\top, \qquad M = \sum_{\text{subjects}} s_i s_i^\top, \cr
+//! s_i &= \sum_j w_{ij}\thinspace \mu^{\prime}_ {ij}\thinspace x_{ij}\thinspace (y_{ij} - \mu_{ij}),
+//! \end{aligned}
+//! $$
 //!
 //! with the subject as the cluster, so the several times of one subject are
 //! allowed to be correlated. No small-sample correction is made, as
 //! `geese` does none unless `jack` is asked for. The variance of the constant
-//! cancels, so it is not estimated. `M` is formed by
+//! cancels, so it is not estimated. $M$ is formed by
 //! [`epistat_inference::sandwich::meat`].
 //!
 //! With [`SandwichType::Hc3`] each score is divided by one less the leverage of
-//! its observation, `h_i = w_i mu'_i^2 x_i' A^-1 x_i`, so that
+//! its observation, $h_i = w_i\thinspace (\mu^{\prime}_ i)^2\thinspace x_i^\top A^{-1} x_i$, so that
 //!
-//! ```text
-//! V = A^-1 ( sum over i of s_i s_i' / (1 - h_i)^2 ) A^-1,
-//! ```
+//! $$
+//! \widehat{\operatorname{Var}}(\hat\beta) = A^{-1} \Bigl( \sum_i \frac{s_i s_i^\top}{(1 - h_i)^2} \Bigr) A^{-1},
+//! $$
 //!
 //! which is `sandwich::vcovHC(type = "HC3")` of the `glm` fit \[4\], and what
 //! `eventglm` reports for a single time. It is defined for one observation in
@@ -66,7 +70,7 @@
 //! - A design that is rank deficient is an error. `glm.fit` reports `NA` for the
 //!   aliased coefficients, and `geese` fails.
 //! - A mean of the pseudo-values outside the range of the link, which is
-//!   not positive for the log link and not in `(0, 1)` for complementary
+//!   not positive for the log link and not in $(0, 1)$ for complementary
 //!   log-log, has no start and is an error.
 //! - `eventglm` reports for one time the covariance of `sandwich::vcovHC` at
 //!   its default type, HC3, and for several times that of `geese`, which has no
@@ -494,7 +498,7 @@ impl PseudoRegression {
         &self.information
     }
 
-    /// The condition number of the information matrix `A` in the 1-norm.
+    /// The condition number of the information matrix $A$ in the 1-norm.
     /// Coefficients lose about this many times the rounding unit to the
     /// solve.
     #[must_use]
@@ -502,7 +506,7 @@ impl PseudoRegression {
         self.information_condition
     }
 
-    /// The leverage of each observation, `w mu'^2 x' A^-1 x`, when the
+    /// The leverage of each observation, $w\thinspace (\mu^{\prime})^2 x^\top A^{-1} x$, when the
     /// covariance is [`SandwichType::Hc3`], which divides each score by one less it.
     #[must_use]
     pub fn leverage(&self) -> Option<&[f64]> {
