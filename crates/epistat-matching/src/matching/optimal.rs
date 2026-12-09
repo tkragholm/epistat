@@ -36,12 +36,13 @@
 //!
 //! # Costs
 //!
-//! The solver takes integer costs. A distance `d` becomes
-//! `round(d * 2^k) + 1` for one power of two `2^k` per stratum, chosen so that
-//! the largest distance is about `2^40` (less when the stratum has more than
-//! 2^16 units). The error in one cost is at most `0.5 / 2^k + 1 / 2^k`, so the
-//! total distance of the result is within `1.5 n / 2^k` of the optimum for `n`
-//! matched pairs, and `2^k` is at least `2^40 / max d`. The added 1 keeps every
+//! The solver takes integer costs. A distance $d$ becomes
+//! $\operatorname{round}(d \cdot 2^k) + 1$ for one power of two $2^k$ per
+//! stratum, the largest with $2^k \max d \le 2^{40}$ (a smaller bound than
+//! $2^{40}$ when the stratum has more than about $2^{16}$ units). The error in
+//! one cost is at most $0.5 / 2^k + 1 / 2^k$, so the total distance of the
+//! result is within $1.5 n / 2^k$ of the optimum for $n$ matched pairs, and
+//! $2^k > 2^{39} / \max d$. The added 1 keeps every
 //! cost positive, which the network needs, and makes ties between solutions of
 //! equal total distance go to the one with fewer pairs, so more subclasses.
 //! optmatch rounds to a coarser grid (a tolerance of 0.001 times the number of
@@ -320,7 +321,7 @@ fn transpose(edges: &[Edge]) -> Vec<Edge> {
 }
 
 /// The largest power of two by which the distances can be scaled so that the
-/// largest is at most about `2^bits`.
+/// largest is at most $2^b$, with $b$ from 20 to 40, lower for more nodes.
 fn cost_scale(max_distance: f64, nodes: usize) -> f64 {
     let node_bits = i32::try_from((nodes + 2).bit_width()).unwrap_or(64);
     let bits = (56 - node_bits).clamp(20, 40);

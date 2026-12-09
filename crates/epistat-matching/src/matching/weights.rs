@@ -5,8 +5,8 @@
 //! The cases of a pair are its focal group, as the pair matchers take them:
 //! the treated units for the ATT and the untreated for the ATC. Every matched
 //! case weighs 1 and a control weighs the sum, over the pairs it is in, of
-//! `1 / m` with `m` the number of controls of the pair's case. A control used
-//! by two cases that each have two controls weighs `1/2 + 1/2 = 1`. For the
+//! $1 / m$ with $m$ the number of controls of the pair's case. A control used
+//! by two cases that each have two controls weighs $1/2 + 1/2 = 1$. For the
 //! ATE and the ATM every pair adds 1 to both its units. These are the raw weights
 //! of `matchit(normalize = FALSE)`; [`UnitWeightSet::normalized`] divides each
 //! group's positive weights by their mean, as `matchit()` does by default.
@@ -15,11 +15,11 @@
 //!
 //! # Effective sample size
 //!
-//! Kish's effective sample size of weights `w_i` is
+//! Kish's effective sample size of weights $w_i$ is
 //!
-//! ```text
-//! n_eff = (sum_i w_i)^2 / sum_i w_i^2
-//! ```
+//! $$
+//! n_{\text{eff}} = \frac{\bigl(\sum_i w_i\bigr)^2}{\sum_i w_i^2}
+//! $$
 //!
 //! It does not depend on the scale of the weights. A weight of 0 is a unit that
 //! is not in the sample. When the squares overflow or lose precision the
@@ -50,15 +50,15 @@ pub enum MatchWeightMethod {
     /// are stratum weights, which equal these only when every case has the
     /// same number of controls and both are normalized.
     PairCount,
-    /// Every matched case has weight 1, and a control has `1 / m` from each
-    /// case with `m` controls it was drawn for.
+    /// Every matched case has weight 1, and a control has $1 / m$ from each
+    /// case with $m$ controls it was drawn for.
     ///
     /// This is `matchit()`'s weighting, with or without replacement, for pairs
     /// whose cases are the focal group: the treated units under the ATT and
     /// the untreated under the ATC, as the pair matchers form them.
     CaseUnitControlFractional,
-    /// Every matched control has weight 1, and a case has `1 / m` from each
-    /// control drawn `m` times.
+    /// Every matched control has weight 1, and a case has $1 / m$ from each
+    /// control drawn $m$ times.
     ///
     /// This is `matchit()`'s weighting for pairs whose controls are the focal
     /// group, which the pair matchers do not form: pairs written with the
@@ -72,7 +72,7 @@ impl MatchWeightMethod {
     /// for the ATT and the ATC, pair counts for the ATE and the ATM.
     ///
     /// Under the ATC the cases are the untreated units, so the untreated weigh
-    /// 1 and a treated unit `1 / m` from each untreated unit with `m` matches,
+    /// 1 and a treated unit $1 / m$ from each untreated unit with $m$ matches,
     /// as `matchit(estimand = "ATC")` weighs them.
     ///
     /// # Errors

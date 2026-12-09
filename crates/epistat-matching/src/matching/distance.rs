@@ -9,23 +9,24 @@
 //! # Distances
 //!
 //! The birth-date distance is the absolute difference of the two birth dates
-//! in days. The propensity score distance is `|s_a - s_c|` of the two scores,
-//! and a pair with a score that is missing or not finite has none. The
-//! Euclidean distance of two vectors `x` and `y` of `p` values is
+//! in days. The propensity score distance is $\lvert s_a - s_c \rvert$ of the
+//! two scores, and a pair with a score that is missing or not finite has none.
+//! The Euclidean distance of two vectors $x$ and $y$ of $p$ values is
 //!
-//! ```text
-//! d(x, y) = sqrt( sum_j (x_j - y_j)^2 )
-//! ```
+//! $$
+//! d(x, y) = \sqrt{\sum_{j=1}^{p} (x_j - y_j)^2}
+//! $$
 //!
 //! with the squares added in column order by a plain multiply and add. The
-//! Mahalanobis distance with the inverse covariance matrix `M` is
+//! Mahalanobis distance with the inverse covariance matrix $M$ is
 //!
-//! ```text
-//! d(x, y) = sqrt( (x - y)' M (x - y) )
-//! ```
+//! $$
+//! d(x, y) = \sqrt{(x - y)^\top M (x - y)}
+//! $$
 //!
-//! Rubin \[1\] used it for matching. When `M` is positive definite with lower
-//! Cholesky factor `L` (`M = L L'`), the form equals `|L' (x - y)|^2`, so every
+//! Rubin \[1\] used it for matching. When $M$ is positive definite with lower
+//! Cholesky factor $L$ ($M = L L^\top$), the form equals
+//! $\lVert L^\top (x - y) \rVert^2$, so every
 //! vector is transformed once and a pair costs a pass over two transformed
 //! vectors. A matrix that is not positive definite keeps the plain form, summed
 //! in a fixed order, and a form that is negative beyond rounding gives the

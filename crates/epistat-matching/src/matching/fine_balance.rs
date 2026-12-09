@@ -40,11 +40,12 @@
 //!
 //! # Costs
 //!
-//! Distances are scaled to integers as in [`super::optimal`], to `2^b` for the
-//! largest `b` at most 40 for which the penalties of all levels stay inside the
-//! solver's range. The largest cost is about `n^levels` times the largest
-//! scaled distance for `n` pairs, so deep hierarchies on large problems get a
-//! coarser distance. An integer-cost problem with `b` below 10 is refused.
+//! Distances are scaled to integers as in [`super::optimal`], to $2^b$ for the
+//! largest $b$ at most 40 for which the penalties of all levels stay inside the
+//! solver's range. The largest cost is about $n^L$ times the largest
+//! scaled distance for $n$ pairs and $L$ levels, so deep hierarchies on large
+//! problems get a coarser distance. An integer-cost problem with $b$ below 10
+//! is refused.
 //!
 //! # Solving
 //!

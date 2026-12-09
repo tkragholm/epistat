@@ -10,7 +10,7 @@
 //! # Algorithm
 //!
 //! 1. Build a directed graph on the units. From each unit an arc points to its
-//!    nearest neighbours: the nearest `t_k` units of each group `k`, counting
+//!    nearest neighbours: the nearest $t_k$ units of each group $k$, counting
 //!    the unit itself in its own group, and then the nearest remaining units
 //!    until the unit and its neighbours number the size constraint. This is the
 //!    graph with the smallest arc lengths among those in which every unit and
@@ -928,7 +928,7 @@ where
     })
 }
 
-/// `L^T x` for a lower triangular `L`.
+/// $L^\top x$ for a lower triangular $L$.
 #[must_use]
 pub fn apply_transposed(lower: &[f64], vector: &[f64], dimension: usize) -> Vec<f64> {
     (0..dimension)
