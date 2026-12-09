@@ -3,14 +3,16 @@
 //! multi-state process and the Titman-Putter test of the Markov property.
 //!
 //! The estimators of the common analyses are specifications that read a
-//! [`Table`](epistat_core::Table) by column name: [`Cox`](cox::Cox),
-//! [`FineGray`](fine_gray::FineGray), [`Survfit`](survfit::Survfit),
-//! [`AalenJohansen`](aalen_johansen::AalenJohansen),
-//! [`Multistate`](multistate::Multistate) and
-//! [`Expected`](ratetable::Expected). The outcome is a [`Surv`]: the exit
-//! and entry time, the event column and the time unit. A model is refused
-//! with the fit inside the error when it did not converge or its likelihood
-//! is monotone, unless its policy accepts that, and curves come back as one
+//! [`Table`](epistat_core::Table) by column name: [`Cox`], [`FineGray`],
+//! [`Survfit`], [`AalenJohansen`], [`Multistate`], [`Expected`],
+//! [`Survreg`], [`Flexpar`], [`Frailty`] and others at the root of the
+//! crate. The outcome is a [`Surv`]: the exit time and the event column,
+//! with the entry time and the time unit when the data have them. A model of
+//! one event reads a status with several codes only with its `cause` set,
+//! the other codes censored, as R's `Surv(time, status == 1)`; Fine-Gray
+//! takes the cause in `new`. A model is refused with the fit inside the
+//! error when it did not converge or its likelihood is monotone, unless its
+//! policy accepts that, and curves come back as one
 //! [`Curve`](epistat_core::Curve). Each specification also fits a
 //! [`SurvData`], the checked columns of a follow-up table, through
 //! `fit_data`, the path the other estimators of the crate still take with
@@ -22,9 +24,9 @@
 //! `replicate_seed(seed, r)` only, through [`epistat_rng`]. Invalid input is
 //! an [`Error`] of kind input; confidence levels are a [`Level`].
 //!
-//! A Cox model with its hazard ratio, Kaplan-Meier curves by arm, and the
-//! Fine-Gray model and Aalen-Johansen incidence of a cause with a competing
-//! event:
+//! A cause-specific Cox model with its hazard ratio, Kaplan-Meier curves of
+//! the same cause by arm, and the Fine-Gray model and Aalen-Johansen
+//! incidence with the competing event:
 //!
 //! ```
 //! use epistat_survival::prelude::*;
@@ -32,38 +34,27 @@
 //! // Twelve persons in two arms: the time of the first event or of
 //! // censoring, and the status, 1 for the event of interest, 2 for a
 //! // competing event and 0 for censoring.
-//! let time = [2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0, 12.0, 13.0];
-//! let status = [1, 0, 1, 2, 1, 1, 0, 2, 1, 0, 1, 0];
-//! let event: Vec<i32> = status.iter().map(|&s| i32::from(s == 1)).collect();
-//! let arm = ["a", "b", "a", "b", "a", "b", "a", "b", "a", "b", "b", "a"];
 //! let data = Table::builder()
-//!     .f64("time", &time)
-//!     .i32("status", &status)
-//!     .i32("event", &event)
-//!     .text("arm", &arm)
+//!     .col("time", [2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0, 12.0, 13.0])
+//!     .col("status", [1, 0, 1, 2, 1, 1, 0, 2, 1, 0, 1, 0])
+//!     .col("arm", ["a", "b", "a", "b", "a", "b", "a", "b", "a", "b", "b", "a"])
 //!     .build()?;
+//! let surv = Surv::right("time", "status");
 //!
-//! // The cause-specific hazard of cause 1, the competing event censored.
-//! let cox = Cox::new(Surv::right("time", "status"))
-//!     .cause(1)
-//!     .terms(Terms::new().factor("arm"))
-//!     .fit(&data)?;
+//! // coxph(Surv(time, status == 1) ~ arm): the competing event censored.
+//! let cox = Cox::new(surv.clone()).cause(1).terms("arm").fit(&data)?;
 //! let hazard_ratio = cox.ratio("arm[b]")?;
 //! assert!(hazard_ratio.estimate > 0.0);
 //!
-//! // Kaplan-Meier curves of the event of interest, read at time 5.
-//! let km = Survfit::new(Surv::right("time", "event"))
-//!     .groups("arm")
-//!     .fit(&data)?;
-//! assert_eq!(km.at(Horizon::new(5.0)?)?.len(), 2);
+//! // survfit(Surv(time, status == 1) ~ arm), read at time 5, and the medians.
+//! let km = Survfit::new(surv.clone()).cause(1).groups("arm").fit(&data)?;
+//! assert_eq!(km.at(5.0)?.len(), 2);
+//! println!("{km}");
 //!
 //! // Both causes: the subdistribution hazard of cause 1 and the incidence.
-//! let both = Surv::right("time", "status");
-//! let fine_gray = FineGray::new(both.clone(), 1)
-//!     .terms(Terms::new().factor("arm"))
-//!     .fit(&data)?;
+//! let fine_gray = FineGray::new(surv.clone(), 1).terms("arm").fit(&data)?;
 //! assert!(fine_gray.ratio("arm[b]").is_ok());
-//! let incidence = AalenJohansen::new(both).fit(&data)?;
+//! let incidence = AalenJohansen::new(surv).groups("arm").fit(&data)?;
 //! assert_eq!(incidence.states(), ["1", "2"]);
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
@@ -205,8 +196,9 @@
 //! | `Surv(time, status)`, `Surv(start, stop, status)` | [`Surv::right`]`("time", "status")`, with [`entry`](Surv::entry) for delayed entry |
 //! | `coxph(Surv(t, d) ~ x + strata(s) + cluster(id), weights = w)` | [`Cox`](cox::Cox)`::new(surv).terms(..).strata("s").cluster("id").weights(..).fit(&data)` |
 //! | `summary(fit)$conf.int`, `exp(coef(fit))` | [`Tidy::tidy`], or `fit.ratio("x")` for one coefficient |
-//! | `cox.zph(fit)`, `residuals(fit, type = "dfbeta")`, `predict(fit)`, `survfit(fit, newdata)` | [`cox::zph`](fn@cox::zph), [`cox::residuals`](fn@cox::residuals), [`cox::predict`](fn@cox::predict), [`cox::survfit`] |
-//! | `survfit(Surv(t, d) ~ arm)` | [`Survfit`](survfit::Survfit)`::new(surv).groups("arm").fit(&data)` |
+//! | `cox.zph(fit)`, `residuals(fit, type = "dfbeta")`, `predict(fit, newdata)`, `survfit(fit, newdata)` | [`CoxModelFit::zph`], [`CoxModelFit::residuals`] and [`CoxModelFit::survfit`] given the fitted table, [`Predict`](epistat_core::Predict) given the new rows; on bound data [`cox::zph`](fn@cox::zph), [`cox::residuals`](fn@cox::residuals), [`cox::predict`](fn@cox::predict), [`cox::survfit`] |
+//! | `survfit(Surv(t, d) ~ arm)`, `survfit(Surv(t, d == 1) ~ arm)` | [`Survfit`]`::new(surv).groups("arm").fit(&data)`, with `.cause(1)` |
+//! | `print(km)`, `quantile(km, 0.5)`, `summary(km, times = 5)` | `println!("{km}")`, [`SurvfitFit::median`], [`SurvfitFit::at`]`(5.0)` |
 //! | `survdiff(Surv(t, d) ~ arm)` | [`survdiff::test`] |
 //! | `survfit(Surv(t, factor(status)) ~ 1)`, `cmprsk::cuminc` | [`AalenJohansen`](aalen_johansen::AalenJohansen)`::new(surv).fit(&data)` |
 //! | `survfit(Surv(t1, t2, state) ~ 1, id = id, istate = s0)` | [`Multistate`](multistate::Multistate)`::new(surv, "id").istate("s0").fit(&data)` |
@@ -324,6 +316,22 @@ pub use epistat_core::{
 /// caller needs no other crate for it.
 pub use epistat_linalg::{Mat, MatRef};
 pub use error::{Error, Result};
+// The specifications of the table door and their fits, at the root as in
+// every crate.
+pub use aalen_johansen::{AalenJohansen, AalenJohansenFit};
+pub use casecohort::{CaseCohort, CaseCohortFit};
+pub use cox::{Baseline, Cox, CoxModelFit, CoxTies};
+pub use fine_gray::FineGray;
+pub use flexpar::{FlexParFit, Flexpar};
+pub use frailty::lognormal::{LogNormalFit, LogNormalFrailty};
+pub use frailty::{Frailty, FrailtyFit};
+pub use multistate::Multistate;
+pub use pseudo::{PseudoGlm, PseudoRegression};
+pub use ratetable::{Expected, RateTable};
+pub use sccs::{Sccs, SccsFit};
+pub use standardise::Standardise;
+pub use survfit::{Survfit, SurvfitFit};
+pub use survreg::{Survreg, SurvregFit};
 pub use surv::{
     AnyOutcome, Cause, Followup, FollowupSurv, IntervalCensored, IntervalDataBuilder, IntervalKind,
     IntervalSurv, Levels, Outcome, OutcomeKind, Surv, SurvBuf, SurvBufBuilder, SurvData,
@@ -352,20 +360,20 @@ pub use epistat_stats::weighted::ProbabilityBounds;
 /// use epistat_survival::prelude::*;
 ///
 /// let data = Table::builder()
-///     .f64("time", &[1.0, 2.0, 3.0, 4.0, 5.0])
-///     .i32("status", &[1, 0, 1, 1, 0])
+///     .col("time", [1.0, 2.0, 3.0, 4.0, 5.0])
+///     .col("status", [1, 0, 1, 1, 0])
 ///     .build()?;
 /// let km = Survfit::new(Surv::right("time", "status")).fit(&data)?;
-/// assert_eq!(km.time(), [0.0, 1.0, 2.0, 3.0, 4.0, 5.0]);
+/// assert_eq!(km.curve().time(), [0.0, 1.0, 2.0, 3.0, 4.0, 5.0]);
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub mod prelude {
-    pub use crate::aalen_johansen::{self, AalenJohansen};
+    pub use crate::aalen_johansen::{self, AalenJohansen, AalenJohansenFit};
     pub use crate::cox::{self, Baseline, Cox, CoxModelFit, CoxTies};
     pub use crate::fine_gray::{self, FineGray};
     pub use crate::multistate::{self, Multistate};
     pub use crate::ratetable::{self, Expected, RateTable};
-    pub use crate::survfit::{self, Survfit};
+    pub use crate::survfit::{self, Survfit, SurvfitFit};
     pub use crate::{Bootstrap, Level, Seed, Surv, SurvData, Tidy};
     pub use crate::{clogit, pseudo, pyears, rmst, survdiff, survreg, timefix, weighting};
     pub use epistat_core::role::Weights;
