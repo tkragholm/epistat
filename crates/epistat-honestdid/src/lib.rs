@@ -81,6 +81,8 @@ mod tests;
 mod util;
 
 pub use error::{Error, SolverStatus};
+pub use honest::{JointPath, Sensitivity};
+pub use pretrends::Pretrends;
 
 // Types of other crates that the public signatures name, so that a caller
 // needs no second dependency, and no second version of one, to use them.

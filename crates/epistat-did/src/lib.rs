@@ -256,10 +256,12 @@ pub(crate) mod util;
 pub use error::Error;
 pub use inference::did_clusters::{did_cluster_sums, did_covariance, did_standard_error};
 pub use methods::att_gt;
+pub use methods::att_gt::{Aggregation, Aggte, AttGt, AttGtFit};
 pub use methods::bacon;
 pub use methods::bacon::{Bacon, BaconComparison, BaconDecomposition, BaconKind, BaconWithin};
 pub use methods::cohort;
 pub use methods::continuous;
+pub use methods::continuous::ContDid;
 pub use methods::dcdh;
 pub use methods::dcdh::{
     Dcdh, DcdhAvgTimePeriods, DcdhBootstrap, DcdhBootstrapTerm, DcdhDesign, DcdhEffectsEqual, DcdhFit,
@@ -267,6 +269,7 @@ pub use methods::dcdh::{
     DcdhSwitchDates, DcdhSwitchers, DcdhTerm, SwitchingPanel, SwitchingPanelBuilder,
 };
 pub use methods::did_cc;
+pub use methods::did_cc::DidCc;
 pub use methods::etwfe;
 pub use methods::etwfe::{
     EtwfeCoefficient, EtwfeControl, EtwfeEffect, EtwfeEffects, EtwfeFamily, Etwfe, EtwfeFit,
@@ -294,9 +297,11 @@ pub use methods::synthdid::{
     SynthReplicates, SynthTrace, SynthUndefined, SynthVariance, SynthWeights,
 };
 pub use methods::triple_did;
+pub use methods::triple_did::TripleDid;
 pub use methods::twfe;
 pub use methods::twfe::{Twfe, TwfeFit, TwfeForm, TwfeTerm};
 pub use methods::two_period;
+pub use methods::two_period::TwoPeriod;
 pub use methods::two_period::{TwoPeriodData, TwoPeriodDataBuilder};
 pub use methods::two_stage;
 pub use methods::two_stage::{TwoStage, TwoStageFit, TwoStageForm, TwoStageTerm};

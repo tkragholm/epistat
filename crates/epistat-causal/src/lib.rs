@@ -256,6 +256,18 @@ pub use epistat_core::{Bootstrap, CaseWeights, Contrast, Estimand, Estimate, Lev
 pub use epistat_inference::{ClusterRule, Clusters, Influence, KeyedBy};
 pub use epistat_stats::weighted::ProbabilityBounds;
 pub use error::{Error, Model, Result};
+pub use aipw::{Aipw, AipwFit};
+pub use balance::{Cbps, CbpsFit, EntropyBalance, EntropyBalanceFit};
+pub use gcomputation::{Gcomputation, GcomputationFit};
+pub use gps::{Gps, GpsOutcome};
+pub use ipw::{Ipw, IpwFit};
+pub use iv::{Tsri, TwoSls, WaldIv};
+pub use mediation::{MediateInterventional, MediateRegression, MediateWeighting};
+pub use msm::{MsmOutcome, MsmWeights};
+pub use snm::GEstimation;
+pub use tmle::survival::TmleSurvival;
+pub use tmle::{Tmle, TmleFit};
+pub use weak_iv::{AndersonRubin, Clr};
 
 // Types of other crates that the public signatures name, so that a caller
 // needs no second dependency, and no second version of one, to use them.
