@@ -5,44 +5,68 @@
 //! fits a panel of two periods from a table, or a [`ContinuousData`], the
 //! dose and outcome change of each unit, and returns a [`ContDidFit`].
 //!
-//! The Average Causal Response on the Treated (ACRT) is estimated with a sieve approximation to the
-//! dose-response function: the control trend is estimated, the treated units'
-//! outcome changes are projected onto a basis in the dose, and the derivative
-//! of the fitted function is averaged over the treated doses.
+//! The Average Causal Response on the Treated (ACRT) is estimated with a
+//! sieve approximation to the dose-response function: the control trend is
+//! estimated, the treated units' outcome changes are projected onto a basis
+//! in the dose, and the derivative of the fitted function is averaged over
+//! the treated doses.
+//!
+//! # Estimand
+//!
+//! With $m(d) = \mathbb{E}[\Delta Y \mid D = d] - \mathbb{E}[\Delta Y \mid D = 0]$,
+//! the estimand is $\mathbb{E}[m^{\prime}(D) \mid D \gt 0]$, the average over
+//! the treated doses of the slope of the dose-response function. Under
+//! strong parallel trends it is the ACRT of \[1\].
 //!
 //! # Algorithm
 //!
-//! With `ΔY_i` the outcome change, `D_i` the dose, `w_i` the weight and
-//! `ψ(d)` a `K`-dimensional basis, the units with `D = 0` are the controls `C`
-//! and those with `D > 0` the treated `T`. The estimator solves
+//! With $\Delta Y_i$ the outcome change, $D_i$ the dose, $w_i$ the weight and
+//! $\psi(d)$ a $K$-dimensional basis, the units with $D = 0$ are the
+//! controls $C$ and those with $D \gt 0$ the treated $T$. The estimator
+//! solves
 //!
-//! ```text
-//! m0 = sum_C w_i ΔY_i / W_C,                    W_C = sum_C w_i,
-//! θ  = H^-1 sum_T w_i ψ(D_i) (ΔY_i - m0),       H   = sum_T w_i ψ(D_i) ψ(D_i)',
-//! ACRT = (1 / n_T) sum_T ψ'(D_i)' θ,
-//! ```
+//! $$
+//! \begin{aligned}
+//! m_0 &= \frac{1}{W_C} \sum_{i \in C} w_i \Delta Y_i, \qquad
+//! W_C = \sum_{i \in C} w_i, \cr
+//! \theta &= H^{-1} \sum_{i \in T} w_i \psi(D_i) (\Delta Y_i - m_0), \qquad
+//! H = \sum_{i \in T} w_i \psi(D_i) \psi(D_i)^\top, \cr
+//! \mathrm{ACRT} &= \frac{1}{n_T} \sum_{i \in T} \psi^{\prime}(D_i)^\top \theta,
+//! \end{aligned}
+//! $$
 //!
-//! the last an unweighted mean over the `n_T` treated units.
+//! the last an unweighted mean over the $n_T$ treated units.
 //!
 //! # Influence function
 //!
-//! The three equations are estimating equations of `(m0, θ, ACRT)` averaged
-//! over all `n` units, so the influence function of a unit is the linearisation
-//! of the whole procedure, scaled so that `ACRT - ACRT_0 ≈ (1/n) sum_i IF_i`,
-//! the per-unit scale of [`epistat_inference::Influence`]. With `α = H^-1 dbar`,
-//! `dbar = (1 / n_T) sum_T ψ'(D_i)`, `r_i = ΔY_i - m0 - ψ(D_i)' θ` and
-//! `s = sum_T w_i ψ(D_i)`,
+//! The three equations are estimating equations of $(m_0, \theta, \mathrm{ACRT})$
+//! averaged over all $n$ units, so the influence function of a unit is the
+//! linearisation of the whole procedure, scaled so that
+//! $\widehat{\mathrm{ACRT}} - \mathrm{ACRT} \approx n^{-1} \sum_i \mathrm{IF}_ i$,
+//! the per-unit scale of [`epistat_inference::Influence`]. With
+//! $\alpha = H^{-1} \bar d$, $\bar d = n_T^{-1} \sum_{i \in T} \psi^{\prime}(D_i)$,
+//! $r_i = \Delta Y_i - m_0 - \psi(D_i)^\top \theta$ and
+//! $s = \sum_{i \in T} w_i \psi(D_i)$,
 //!
-//! ```text
-//! treated:   IF_i = (n / n_T)(ψ'(D_i)' θ - ACRT) + n w_i α' ψ(D_i) r_i
-//! control:   IF_i = - α' s · n w_i (ΔY_i - m0) / W_C
-//! ```
+//! $$
+//! \mathrm{IF}_ i = \begin{cases}
+//! \dfrac{n}{n_T} \bigl( \psi^{\prime}(D_i)^\top \theta - \mathrm{ACRT} \bigr) +
+//! n w_i \alpha^\top \psi(D_i) r_i & i \in T, \cr
+//! {-\alpha^\top s} \cdot n w_i (\Delta Y_i - m_0) / W_C & i \in C,
+//! \end{cases}
+//! $$
 //!
-//! and 0 for a unit with a negative dose, which is in neither group. The control
-//! term is the effect of the estimated trend through `θ`. It is zero, up to
-//! rounding, when the basis spans the constants, as the polynomial basis and
-//! the full B-spline basis do: the trend then moves only the constant of the
-//! fit, whose derivative is zero.
+//! and 0 for a unit with a negative dose, which is in neither group. The
+//! control term is the effect of the estimated trend through $\theta$. It is
+//! zero, up to rounding, when the basis spans the constants, as the
+//! polynomial basis and the full B-spline basis do: the trend then moves
+//! only the constant of the fit, whose derivative is zero.
+//!
+//! # Variance
+//!
+//! The standard error is
+//! $\sqrt{\sum_{i=1}^{n} (\mathrm{IF}_ i - \overline{\mathrm{IF}})^2} / n$,
+//! every unit its own cluster, and the interval is the normal one.
 //!
 //! # References
 //!
@@ -73,8 +97,8 @@ use crate::methods::two_period::row_influence;
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum BasisSpec {
-    /// The powers `1, d, ..., d^degree`, or without `constant` the powers
-    /// from `d`.
+    /// The powers $1, d, \dots, d^p$ with $p$ the `degree`, or without
+    /// `constant` the powers from $d$.
     Polynomial {
         /// The highest power.
         degree: usize,
