@@ -3,32 +3,38 @@
 //!
 //! # Method
 //!
-//! Take one stratum. At each distinct event time `t` let `n` be the number at
-//! risk, `d` the number of events and `n_j` the number at risk in group `j`.
-//! Under the hypothesis that the groups share one hazard, group `j` expects
-//! `d n_j / n` of the events, and the counts of the groups, given `n` and `d`,
+//! Take one stratum. At each distinct event time $t$ let $n$ be the number at
+//! risk, $d$ the number of events and $n_j$ the number at risk in group $j$.
+//! Under the hypothesis that the groups share one hazard, group $j$ expects
+//! $d n_j / n$ of the events, and the counts of the groups, given $n$ and $d$,
 //! are multivariate hypergeometric with covariance
 //!
-//! ```text
-//! d (n - d) / (n - 1) * (n_j [j = l] / n  -  n_j n_l / n^2).
-//! ```
+//! $$
+//! \frac{d (n - d)}{n - 1} \Bigl( \frac{n_j \mathbf{1}(j = l)}{n} - \frac{n_j n_l}{n^2} \Bigr).
+//! $$
 //!
-//! The G-rho weight `w(t) = S(t-)^rho` is the left-continuous Kaplan-Meier
-//! estimate of the pooled stratum raised to `rho`. Weighting the observed
-//! count of each time by `w`, the expected count `w d n_j / n` and the
-//! covariance by `w^2` gives, summed over the event times of every stratum,
-//! the observed counts `O_j`, the expected counts `E_j` and the variance
-//! matrix `V`. `rho = 0` is the log-rank test, `rho = 1` is the Peto and Peto
+//! The G-rho weight $w(t) = S(t-)^\rho$ is the left-continuous Kaplan-Meier
+//! estimate of the pooled stratum raised to $\rho$. Weighting the observed
+//! count of each time by $w$, the expected count $w d n_j / n$ and the
+//! covariance by $w^2$ gives, summed over the event times of every stratum,
+//! the observed counts $O_j$, the expected counts $E_j$ and the variance
+//! matrix $V$. $\rho = 0$ is the log-rank test, $\rho = 1$ is the Peto and Peto
 //! modification of the Gehan-Wilcoxon test that Harrington and Fleming
-//! describe. Any finite `rho` is accepted.
+//! describe \[3\]. Any finite $\rho$ is accepted.
 //!
-//! The statistic is `(O - E)' V^- (O - E)`, chi-square distributed with the
-//! rank of `V` degrees of freedom. The groups' counts are tied together, since
-//! `O - E` and every row of `V` sum to zero, so `V` has rank at most one less
-//! than the number of groups, and a generalised inverse is needed. `V` is
+//! The statistic is
+//!
+//! $$
+//! (O - E)^\top V^{-} (O - E),
+//! $$
+//!
+//! chi-square distributed with the
+//! rank of $V$ degrees of freedom. The groups' counts are tied together, since
+//! $O - E$ and every row of $V$ sum to zero, so $V$ has rank at most one less
+//! than the number of groups, and a generalised inverse is needed. $V$ is
 //! symmetric and small, so it is diagonalised by cyclic Jacobi rotations, an
 //! eigenvalue below the rank tolerance is treated as zero, and the statistic is
-//! the sum over the other eigenvalues of `(u' (O - E))^2 / lambda` with `u` the
+//! the sum over the other eigenvalues of $(u^\top (O - E))^2 / \lambda$ with $u$ the
 //! eigenvector. This is the same number as `survdiff` gets by dropping the
 //! first group and solving, because on the subspace where `O - E` lives the
 //! generalised inverse is unique. A group that is never at risk when an event
@@ -37,17 +43,18 @@
 //!
 //! # Errors of the computed numbers
 //!
-//! `O_j`, `E_j` and `V` are sums over at most `m` event times of terms that
+//! $O_j$, $E_j$ and $V$ are sums over at most $m$ event times of terms that
 //! are bounded by the expected count, so each carries a relative error of the
-//! order `m (1 + |rho|) eps`, the second factor from the powers of the product
-//! of up to `m` Kaplan-Meier factors. The variance is a sum of non-negative
-//! terms with one subtraction per term. The null eigenvalue of `V` is
-//! computed as about `m eps` times the largest. Jacobi's eigenvalues have an
-//! absolute error of a small multiple of `k eps lambda_max`. The rank
-//! tolerance is therefore `4 (m + k) eps lambda_max`, an eigenvalue below it
+//! order $m (1 + \lvert\rho\rvert) \varepsilon$, the second factor from the powers of the product
+//! of up to $m$ Kaplan-Meier factors. The variance is a sum of non-negative
+//! terms with one subtraction per term. The null eigenvalue of $V$ is
+//! computed as about $m \varepsilon$ times the largest. Jacobi's eigenvalues have an
+//! absolute error of a small multiple of $k \varepsilon \lambda_{\max}$. The rank
+//! tolerance is therefore $4 (m + k) \varepsilon \lambda_{\max}$, an eigenvalue below it
 //! is zero, and the statistic has a relative error of order
-//! `(m + k) eps lambda_max / lambda_min` over the retained eigenvalues, the
-//! condition number of `V` on its range. The p-value follows through the
+//! $(m + k) \varepsilon \lambda_{\max} / \lambda_{\min}$ over the retained eigenvalues, the
+//! condition number of $V$ on its range, with $\varepsilon$ the machine epsilon,
+//! $k$ the number of groups and $\lambda$ the eigenvalues of $V$. The p-value follows through the
 //! chi-square tail.
 //!
 //! # What survdiff supports
@@ -60,15 +67,16 @@
 //!
 //! # References
 //!
-//! - Mantel N (1966). Evaluation of survival data and two new rank order
-//!   statistics arising in its consideration. Cancer Chemotherapy Reports
-//!   50:163-170.
-//! - Peto R, Peto J (1972). Asymptotically efficient rank invariant test
-//!   procedures. Journal of the Royal Statistical Society A 135:185-207.
-//! - Harrington DP, Fleming TR (1982). A class of rank test procedures for
-//!   censored survival data. Biometrika 69:553-566.
-//! - Therneau TM, Grambsch PM (2000). Modeling Survival Data: Extending the
-//!   Cox Model. Springer.
+//! 1. Mantel N. Evaluation of survival data and two new rank order
+//!    statistics arising in its consideration. Cancer Chemother Rep
+//!    1966;50(3):163-70.
+//! 2. Peto R, Peto J. Asymptotically efficient rank invariant test
+//!    procedures. J R Stat Soc Ser A 1972;135(2):185-207.
+//! 3. Harrington DP, Fleming TR. A class of rank test procedures for
+//!    censored survival data. Biometrika 1982;69(3):553-66.
+//!    doi:10.1093/biomet/69.3.553
+//! 4. Therneau TM, Grambsch PM. Modeling survival data: extending the Cox
+//!    model. New York: Springer; 2000.
 
 use core::fmt;
 
@@ -127,7 +135,7 @@ epistat_core::spec! {
             surv / get_surv: Surv, r "formula";
         }
         optional {
-            /// The exponent of the weight `S(t-)^rho`: 0 is the log-rank
+            /// The exponent of the weight $S(t-)^\rho$: 0 is the log-rank
             /// test and 1 the Peto and Peto test. Any finite value.
             rho / get_rho: f64 = 0.0, r "rho";
             /// The rule that makes times equal when they differ by rounding
@@ -239,10 +247,10 @@ impl Survdiff {
     /// offset, the survival read from
     /// [`expected_survival`](Self::expected_survival).
     ///
-    /// The expected events are `sum(-ln S)`. For `rho = 0` the variance is
-    /// the same sum, and for other `rho` it is
-    /// `sum(1 - S^(2 rho)) / (2 rho)` with the observed-minus-expected
-    /// `sum(1/rho - (1/rho + status) S^rho)`. The statistic is the square of
+    /// The expected events are $\sum -\log S$, summed over the rows. For $\rho = 0$ the variance is
+    /// the same sum, and for other $\rho$ it is
+    /// $\sum (1 - S^{2\rho}) / (2\rho)$ with the observed-minus-expected
+    /// $\sum \bigl(1/\rho - (1/\rho + \text{status}) S^\rho\bigr)$. The statistic is the square of
     /// that over the variance, on one degree of freedom. Groups and strata
     /// play no part.
     ///
@@ -813,7 +821,7 @@ fn one_stratum(
     event_times
 }
 
-/// `d' V^- d` for a symmetric non-negative `V` of order `k` by its
+/// $d^\top V^{-} d$ for a symmetric non-negative $V$ of order $k$ by its
 /// eigendecomposition, with the rank of `V`. The statistic is `None` for rank 0.
 #[expect(clippy::cast_precision_loss, reason = "counts are far below 2^53")]
 fn quadratic_form(v: &[f64], d: &[f64], event_times: usize) -> (Option<f64>, usize) {
