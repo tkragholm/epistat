@@ -684,6 +684,10 @@ impl<'a> TextCol<'a> {
         self.validity.is_valid(row)
     }
 
+    pub(crate) const fn validity_parts(&self) -> &Validity<'a> {
+        &self.validity
+    }
+
     /// The bytes of row `row` whether or not it is null. The bytes of a
     /// valid row are UTF-8, checked when the column was made.
     pub(crate) fn raw_bytes(&self, row: usize) -> &[u8] {

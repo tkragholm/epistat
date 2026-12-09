@@ -300,6 +300,14 @@ impl<'a, T> Col<'a, T> {
         &self.validity
     }
 
+    /// A column that owns `values`, with `validity`.
+    pub(crate) fn owned_with(values: Vec<T>, validity: Validity<'a>) -> Self {
+        Self {
+            values: Buf::Owned(Arc::new(values)),
+            validity,
+        }
+    }
+
     pub(crate) fn into_buf(self) -> Buf<'a, T> {
         self.values
     }

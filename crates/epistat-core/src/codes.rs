@@ -21,8 +21,26 @@
 //! of `str::cmp`, for integer ids the numeric order. An estimator that orders
 //! its units by code therefore orders them as a sort of the caller's ids
 //! would.
+//!
+//! # The code order rule
+//!
+//! Every code role of a [`Table`](crate::Table) (cluster, stratum, id,
+//! group, unit) codes its column by one rule, [`CodeOrder::Natural`]:
+//! numbers by value, text by its bytes, and a factor's levels in the
+//! factor's own order. The codes then depend neither on the row order nor
+//! on a locale. Two other orders are kept as named options:
+//! [`CodeOrder::FirstSeen`] numbers labels as they first appear, and
+//! [`CodeOrder::Text`] orders numbers by their decimal text, so that 10
+//! comes before 9. [`Coded`] is a coded column with its labels.
+
+use core::cmp::Ordering;
+use core::fmt;
+use core::hash::Hash;
+use std::collections::HashMap;
+use std::collections::hash_map::Entry;
 
 use crate::check::InputError;
+use crate::col::Col;
 
 /// A label column as dense codes `0..k`, with the `k` distinct labels in
 /// sorted order.
@@ -126,6 +144,252 @@ impl<L> Codes<L> {
     pub fn into_parts(self) -> (Vec<u32>, Vec<L>) {
         (self.codes, self.labels)
     }
+}
+
+/// The order in which a code role numbers the distinct labels of a column.
+///
+/// ```
+/// use epistat_core::{CodeOrder, Table};
+/// use epistat_core::role::Role;
+///
+/// let ids = [10_i64, 9, 10, 2];
+/// let table = Table::builder().i64("id", &ids).build()?;
+/// let id = Role::new("id", "id");
+/// assert_eq!(id.code(&table, CodeOrder::Natural)?.codes().values(), [2, 1, 2, 0]);
+/// assert_eq!(id.code(&table, CodeOrder::FirstSeen)?.codes().values(), [0, 1, 0, 2]);
+/// assert_eq!(id.code(&table, CodeOrder::Text)?.codes().values(), [0, 2, 0, 1]);
+/// # Ok::<(), epistat_core::InputError>(())
+/// ```
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+pub enum CodeOrder {
+    /// Numbers by value, text by its bytes, a factor's levels in their
+    /// order. The codes do not depend on the row order.
+    #[default]
+    Natural,
+    /// The order in which the labels first appear in the rows.
+    FirstSeen,
+    /// The bytes of each label's text, numbers written in decimal with a
+    /// leading `-` when negative, so that 10 comes before 9. For text and
+    /// factors this is the order of the labels' bytes.
+    Text,
+}
+
+/// The distinct labels of a coded column, in code order.
+#[non_exhaustive]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Labels {
+    /// Signed integers, from an integer column or whole `f64`s.
+    Integers(Vec<i64>),
+    /// Unsigned 64-bit integers.
+    Unsigned(Vec<u64>),
+    /// Text, from a text column or a factor's levels.
+    Text(Vec<String>),
+}
+
+impl Labels {
+    /// The number of labels.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        match self {
+            Self::Integers(labels) => labels.len(),
+            Self::Unsigned(labels) => labels.len(),
+            Self::Text(labels) => labels.len(),
+        }
+    }
+
+    /// Whether there are no labels.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    /// The label of code `code`, `None` for a code that does not occur.
+    #[must_use]
+    pub fn get(&self, code: u32) -> Option<Label<'_>> {
+        let at = usize::try_from(code).ok()?;
+        match self {
+            Self::Integers(labels) => labels.get(at).copied().map(Label::Integer),
+            Self::Unsigned(labels) => labels.get(at).copied().map(Label::Unsigned),
+            Self::Text(labels) => labels.get(at).map(|label| Label::Text(label)),
+        }
+    }
+}
+
+/// One label of [`Labels`], printed as the caller wrote it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Label<'l> {
+    /// A signed integer.
+    Integer(i64),
+    /// An unsigned integer.
+    Unsigned(u64),
+    /// Text.
+    Text(&'l str),
+}
+
+impl fmt::Display for Label<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Integer(label) => write!(f, "{label}"),
+            Self::Unsigned(label) => write!(f, "{label}"),
+            Self::Text(label) => f.write_str(label),
+        }
+    }
+}
+
+/// A column coded by a code role: `u32` codes `0..k` with the `k` labels.
+///
+/// Rows a role reads as null keep their nulls, and hold code 0 among the
+/// values. The codes are borrowed from the table when its column already
+/// holds them: a `u32` column with no null whose values are `0..k`, each
+/// present, in the order asked for, or a factor of `u32` codes with no null
+/// whose levels are all used.
+#[derive(Clone, Debug)]
+pub struct Coded<'a> {
+    codes: Col<'a, u32>,
+    labels: Labels,
+}
+
+impl<'a> Coded<'a> {
+    pub(crate) const fn new(codes: Col<'a, u32>, labels: Labels) -> Self {
+        Self { codes, labels }
+    }
+
+    /// The code of each row, in row order.
+    #[must_use]
+    pub const fn codes(&self) -> &Col<'a, u32> {
+        &self.codes
+    }
+
+    /// The distinct labels, in code order.
+    #[must_use]
+    pub const fn labels(&self) -> &Labels {
+        &self.labels
+    }
+
+    /// The label of code `code`, `None` for a code that does not occur.
+    #[must_use]
+    pub fn label(&self, code: u32) -> Option<Label<'_>> {
+        self.labels.get(code)
+    }
+
+    /// The number of distinct labels, one more than the largest code.
+    #[must_use]
+    pub fn n_codes(&self) -> usize {
+        self.labels.len()
+    }
+
+    /// The codes and the labels, consuming the coding.
+    #[must_use]
+    pub fn into_parts(self) -> (Col<'a, u32>, Labels) {
+        (self.codes, self.labels)
+    }
+}
+
+/// Codes the valid rows of a column of `len` rows, whose row `row` has the
+/// label `key(row)` where `valid(row)`, in `order`. `text_key` gives the
+/// key [`CodeOrder::Text`] sorts by. Returns each row's code, 0 for a null
+/// row, and the distinct labels in code order.
+pub(crate) fn code_by<K, T>(
+    what: &'static str,
+    len: usize,
+    valid: impl Fn(usize) -> bool,
+    key: impl Fn(usize) -> K,
+    order: CodeOrder,
+    text_key: impl Fn(&K) -> T,
+) -> Result<(Vec<u32>, Vec<K>), InputError>
+where
+    K: Ord + Hash + Clone,
+    T: Ord,
+{
+    let (mut codes, mut distinct) = match order {
+        CodeOrder::Natural | CodeOrder::Text => {
+            let mut distinct: Vec<K> = (0..len).filter(|&row| valid(row)).map(&key).collect();
+            distinct.sort_unstable();
+            distinct.dedup();
+            check_count(what, distinct.len())?;
+            let codes = (0..len)
+                .map(|row| {
+                    if valid(row) {
+                        // Every label is among the distinct ones, and its
+                        // position is below their count, checked to fit.
+                        let at = distinct.binary_search(&key(row)).unwrap_or_else(|at| at);
+                        u32::try_from(at).unwrap_or(u32::MAX)
+                    } else {
+                        0
+                    }
+                })
+                .collect();
+            (codes, distinct)
+        }
+        CodeOrder::FirstSeen => {
+            let mut number: HashMap<K, u32> = HashMap::new();
+            let mut distinct = Vec::new();
+            let mut codes = Vec::with_capacity(len);
+            for row in 0..len {
+                if !valid(row) {
+                    codes.push(0);
+                    continue;
+                }
+                let label = key(row);
+                let code = match number.entry(label) {
+                    Entry::Occupied(entry) => *entry.get(),
+                    Entry::Vacant(entry) => {
+                        let next =
+                            u32::try_from(distinct.len()).map_err(|_| InputError::TooLarge {
+                                what,
+                                limit: u64::from(u32::MAX) + 1,
+                                found: distinct.len() as u64 + 1,
+                            })?;
+                        distinct.push(entry.key().clone());
+                        *entry.insert(next)
+                    }
+                };
+                codes.push(code);
+            }
+            (codes, distinct)
+        }
+    };
+    if order == CodeOrder::Text {
+        reorder(&mut codes, &mut distinct, |a, b| text_key(a).cmp(&text_key(b)));
+    }
+    Ok((codes, distinct))
+}
+
+/// Renumbers `codes` so that `distinct`, sorted by `compare`, is in code
+/// order.
+pub(crate) fn reorder<K>(
+    codes: &mut [u32],
+    distinct: &mut Vec<K>,
+    compare: impl Fn(&K, &K) -> Ordering,
+) {
+    let mut by: Vec<usize> = (0..distinct.len()).collect();
+    by.sort_by(|&a, &b| compare(&distinct[a], &distinct[b]));
+    let mut new_code = vec![0_u32; distinct.len()];
+    for (code, &old) in by.iter().enumerate() {
+        new_code[old] = u32::try_from(code).unwrap_or(u32::MAX);
+    }
+    for code in codes.iter_mut() {
+        if let Some(&new) = new_code.get(*code as usize) {
+            *code = new;
+        }
+    }
+    let mut old: Vec<Option<K>> = core::mem::take(distinct).into_iter().map(Some).collect();
+    *distinct = by.iter().filter_map(|&at| old[at].take()).collect();
+}
+
+/// `count` labels fit `u32` codes; returns the count as `u32`.
+pub(crate) fn check_count(what: &'static str, count: usize) -> Result<u32, InputError> {
+    let limit = u64::from(u32::MAX) + 1;
+    if count as u64 > limit {
+        return Err(InputError::TooLarge {
+            what,
+            limit,
+            found: count as u64,
+        });
+    }
+    Ok(u32::try_from(count).unwrap_or(u32::MAX))
 }
 
 #[cfg(test)]
