@@ -161,7 +161,9 @@ pub fn is_finite(matrix: faer::MatRef<'_, f64>) -> bool {
 
 /// The names a first program uses, for `use epistat_linalg::prelude::*;`.
 ///
-/// faer's `Col` is left out, since `epistat_core::Col` is a different type.
+/// faer's `Col` is left out, since `epistat_core::Col` is a different type,
+/// and so is the factorised matrix [`Factor`], since `Factor` in a prelude
+/// names the factor of a design, [`design::Factor`].
 ///
 /// ```
 /// use epistat_linalg::prelude::*;
@@ -175,9 +177,9 @@ pub fn is_finite(matrix: faer::MatRef<'_, f64>) -> bool {
 /// ```
 pub mod prelude {
     pub use crate::{
-        Attempt, CholeskySolver, Factor, Mat, MatRef, Method, Regularisation, Ridge, Side,
-        Solution, SolveOptions, basis, cholesky, cholesky_factor, convert, design, eigen, gram,
-        inverse, mat, small, solve, solve_with, weighted_gram, weighted_xtz, xtv,
+        Attempt, CholeskySolver, Mat, MatRef, Method, Regularisation, Ridge, Side, Solution,
+        SolveOptions, basis, cholesky, cholesky_factor, convert, design, eigen, gram, inverse,
+        mat, small, solve, solve_with, weighted_gram, weighted_xtz, xtv,
     };
     pub use epistat_core::{Covariance, Matrix};
 }
