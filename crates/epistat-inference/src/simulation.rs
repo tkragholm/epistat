@@ -3,25 +3,33 @@
 //!
 //! # Measures
 //!
-//! With `n` replicates, estimates `t_i`, model standard errors `s_i`, true
-//! values `theta_i`, `t_bar` the mean estimate and `z` the normal quantile at
+//! With $n$ replicates, estimates $t_i$, model standard errors $s_i$, true
+//! values $\theta_i$, $\bar t$ the mean estimate and $z$ the normal quantile at
 //! the level's upper probability, the measures of Morris, White and
-//! Crowther \[1\] (their Table 6) and their Monte Carlo standard errors are
+//! Crowther \[1\] (their Table 6) are
 //!
-//! ```text
-//! measure           value                                MCSE
-//! mean              t_bar                                E / sqrt(n)
-//! bias              sum (t_i - theta_i) / n              E / sqrt(n)
-//! empirical SE      E = sqrt(sum (t_i - t_bar)^2 / (n-1))  E / sqrt(2 (n - 1))
-//! model SE          M = sqrt(sum s_i^2 / n)              sqrt(V / (4 n M^2))
-//! relative error    100 (M / E - 1)                      100 (M / E) sqrt(V / (4 n M^4) + 1 / (2 (n - 1)))
-//! coverage          C = share with |t_i - theta_i| within z s_i    sqrt(C (1 - C) / n)
-//! ```
+//! $$
+//! \begin{aligned}
+//! \text{mean} &= \bar t = \frac{1}{n} \sum_{i=1}^{n} t_i, \cr
+//! \text{bias} &= \frac{1}{n} \sum_{i=1}^{n} (t_i - \theta_i), \cr
+//! \text{empirical SE} &= E = \sqrt{\frac{1}{n - 1} \sum_{i=1}^{n} (t_i - \bar t)^2}, \cr
+//! \text{model SE} &= M = \sqrt{\frac{1}{n} \sum_{i=1}^{n} s_i^2}, \cr
+//! \text{relative error} &= 100 \thinspace (M / E - 1), \cr
+//! \text{coverage} &= C = \frac{1}{n} \sum_{i=1}^{n} \mathbf{1}\bigl(t_i - z s_i \le \theta_i \le t_i + z s_i\bigr),
+//! \end{aligned}
+//! $$
 //!
-//! where `V = sum (s_i^2 - mean(s^2))^2 / (n - 1)` is the variance of the
-//! squared model standard errors. The model standard error is the root of
-//! the mean model variance, not the mean of the standard errors. A replicate
-//! covers when `t_i - z s_i <= theta_i <= t_i + z s_i`. These are the
+//! and their Monte Carlo standard errors, in the same order, are
+//!
+//! $$
+//! \frac{E}{\sqrt n}, \quad \frac{E}{\sqrt n}, \quad \frac{E}{\sqrt{2 (n - 1)}}, \quad
+//! \sqrt{\frac{V}{4 n M^2}}, \quad 100 \thinspace \frac{M}{E} \sqrt{\frac{V}{4 n M^4} + \frac{1}{2 (n - 1)}}, \quad
+//! \sqrt{\frac{C (1 - C)}{n}},
+//! $$
+//!
+//! where $V = \sum_{i=1}^{n} \bigl(s_i^2 - \overline{s^2}\bigr)^2 / (n - 1)$ is the variance of the
+//! squared model standard errors and $\overline{s^2}$ their mean. The model standard error is the root of
+//! the mean model variance, not the mean of the standard errors. These are the
 //! definitions of R's `rsimsum::simsum` \[2\], whose `thetamean` has no
 //! Monte Carlo standard error; the mean's here is that of the bias, since the
 //! two differ by the mean true value.
@@ -32,7 +40,7 @@
 //! number left, which [`SimulationSummary::replicates`] gives. No
 //! replicates, inputs of different lengths, values that are not finite and a
 //! negative standard error are errors. With one replicate every measure
-//! that divides by `n - 1` is `None`, and a relative error is `None` when the
+//! that divides by $n - 1$ is `None`, and a relative error is `None` when the
 //! empirical standard error is 0. The sums run over the fixed lanes of
 //! `epistat_stats::sum::lanes`.
 //!
