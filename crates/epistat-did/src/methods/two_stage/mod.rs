@@ -9,47 +9,60 @@
 //!    levels of one row kept. Rows whose untreated outcome cannot be imputed
 //!    are dropped.
 //! 2. The outcome is residualised on every remaining row,
-//!    `y~_it = y_it - alpha^_i - lambda^_t - x_it' delta^`.
-//! 3. The second stage regresses `y~` on the treatment indicators by weighted
+//!    $\tilde y_{it} = y_{it} - \hat\alpha_i - \hat\lambda_t - x_{it}^\top
+//!    \hat\delta$.
+//! 3. The second stage regresses $\tilde y$ on the treatment indicators by weighted
 //!    least squares over all rows, without an intercept: being treated
 //!    ([`TwoStageForm::Static`], `i(treat, ref = 0)`), or one indicator per
 //!    period relative to treatment of the units ever treated, with the
 //!    reference periods and the never treated left out
 //!    ([`TwoStageForm::EventStudy`], `i(rel, ref = c(-1, Inf))`). The
 //!    indicators are exclusive, so each coefficient is the weighted mean of
-//!    `y~` over its rows; an indicator without rows of positive weight has no
+//!    $\tilde y$ over its rows; an indicator without rows of positive weight has no
 //!    coefficient.
 //!
-//! For the static effect and for the horizons `k >= 0` the coefficients are
+//! For the static effect and for the horizons $k \ge 0$ the coefficients are
 //! the imputation estimates with the prior weights as target weights \[3\];
 //! the tests check this equality.
 //!
+//! # Estimand
+//!
+//! Under parallel trends and no anticipation in the first-stage model, the
+//! static coefficient estimates the prior-weighted mean of the treated rows'
+//! effects $\tau_{it} = y_{it} - y_{it}(0)$, and the coefficient of horizon
+//! $k \ge 0$ that mean over the rows $k$ periods after treatment \[1\]. A
+//! coefficient of a negative relative period estimates zero under those
+//! assumptions and serves as a pre-trend check.
+//!
 //! # Variance
 //!
-//! The coefficients `beta2` solve the moment conditions of the two stages
-//! jointly, and the GMM variance \[1\] has the influence of row `i`
+//! The coefficients $\hat\beta_2$ solve the moment conditions of the two
+//! stages jointly, and the GMM variance \[1\] has the influence of row $i$
 //!
-//! ```text
-//! psi_i = B2 [ w_i x2_i e2_i - 1[i untreated] w_i Gamma' z_i u_i ],
-//! B2 = (X2' W X2)^-1,      Gamma = (Z0' W0 Z0)^-1 Z' W X2,
-//! ```
+//! $$
+//! \begin{aligned}
+//! \psi_i &= B_2 \bigl[ w_i x_{2i} e_{2i} - \mathbf{1}(i \text{ untreated}) \thinspace w_i \Gamma^\top z_i u_i \bigr], \cr
+//! B_2 &= (X_2^\top W X_2)^{-1}, \qquad \Gamma = (Z_0^\top W_0 Z_0)^{-1} Z^\top W X_2,
+//! \end{aligned}
+//! $$
 //!
-//! with `e2` the second-stage residual, `u` the first-stage residual and `z`
+//! with $e_2$ the second-stage residual, $u$ the first-stage residual and $z$
 //! the first stage's covariates and dummies. The covariance is
-//! `sum_c (sum_{i in c} psi_i)(sum_{i in c} psi_i)'` over the clusters,
-//! without small-sample factors, as in the package. The intervals and
-//! p-values use the t distribution with `n - K` degrees of freedom, `n` the
-//! rows of positive weight in the estimation and `K` the coefficients, as
-//! `fixest` forms them from the package's covariance. The products
-//! `z_i' Gamma` on the untreated rows are the projections of the module
-//! `first_stage` of [`crate::imputation`] with the column `x2k` on the
-//! untreated rows and `w x2k` on the treated rows, so no dummies are formed.
+//! $\sum_c \bigl( \sum_{i \in c} \psi_i \bigr) \bigl( \sum_{i \in c} \psi_i \bigr)^\top$
+//! over the clusters, without small-sample factors, as in the package. The
+//! intervals and p-values use the t distribution with $n - K$ degrees of
+//! freedom, $n$ the rows of positive weight in the estimation and $K$ the
+//! coefficients, as `fixest` forms them from the package's covariance. The
+//! products $z_i^\top \Gamma$ on the untreated rows are the projections of
+//! the module `first_stage` of [`crate::imputation`] with the column
+//! $x_{2k}$ on the untreated rows and $w x_{2k}$ on the treated rows, so no
+//! dummies are formed.
 //! Clusters must contain whole units; they are the units by default.
 //!
 //! # Influence
 //!
-//! The influence function of a coefficient for unit `u` is `N sum_t
-//! psi_ut`, `N` the units in the estimation; it sums to zero over the units
+//! The influence function of a coefficient for unit $u$ is $N \sum_t
+//! \psi_{ut}$, $N$ the units in the estimation; it sums to zero over the units
 //! (the two stages' normal equations), so [`Influence::variance`] over the
 //! clusters gives the covariance above, under its rule
 //! [`ClusterRule::NoSmallSample`](epistat_inference::ClusterRule).
@@ -121,7 +134,7 @@ panel_spec! {
             /// The demeaning of the first stage and of the variance's
             /// projections.
             absorb / get_absorb: Absorb = Absorb::new(), r _;
-            /// Whether to return the projections `z_i' Gamma` of each term.
+            /// Whether to return the projections $z_i^\top \Gamma$ of each term.
             keep_projections / get_keep_projections: bool = false, r _;
             /// The level of the intervals.
             level / get_level: Level = Level::P95, r _;
@@ -220,14 +233,14 @@ impl TwoStageFit {
         &self.dropped_rows
     }
 
-    /// The residualised outcome `y - y^(0)` of every row, `None` on dropped
+    /// The residualised outcome $y_{it} - \hat y_{it}(0)$ of every row, `None` on dropped
     /// rows.
     #[must_use]
     pub fn residualised(&self) -> &[Option<f64>] {
         &self.residualised
     }
 
-    /// With [`TwoStage::keep_projections`], `z_i' Gamma` of each term
+    /// With [`TwoStage::keep_projections`], $z_i^\top \Gamma$ of each term
     /// on the untreated rows of the first stage, one value per row of the
     /// input and zero elsewhere.
     #[must_use]
