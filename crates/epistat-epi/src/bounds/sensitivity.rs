@@ -4,43 +4,48 @@
 //!
 //! # The definition
 //!
-//! Within each stratum `s` of the measured covariates, exchangeability says
+//! Within each stratum $s$ of the measured covariates, exchangeability says
 //! that the persons who did not get a treatment would have had the same risk
-//! under it as those who did. The sensitivity parameter `δ` allows them to
-//! differ by at most `δ`, for both potential outcomes:
+//! under it as those who did. The sensitivity parameter $\delta$ allows them
+//! to differ by at most $\delta$, for both potential outcomes:
 //!
-//! ```text
-//! | E[Y(1) | A = 0, s] - E[Y(1) | A = 1, s] | <= δ,
-//! | E[Y(0) | A = 1, s] - E[Y(0) | A = 0, s] | <= δ.
-//! ```
+//! $$
+//! \begin{aligned}
+//! \bigl\lvert \mathbb{E}[Y(1) \mid A = 0, s] - \mathbb{E}[Y(1) \mid A = 1, s] \bigr\rvert &\le \delta, \cr
+//! \bigl\lvert \mathbb{E}[Y(0) \mid A = 1, s] - \mathbb{E}[Y(0) \mid A = 0, s] \bigr\rvert &\le \delta.
+//! \end{aligned}
+//! $$
 //!
-//! With `p` the treated share of a stratum and `r1`, `r0` its observed
+//! With $p$ the treated share of a stratum and $r_1$, $r_0$ its observed
 //! risks, the risks then lie in
 //!
-//! ```text
-//! E[Y(1) | s]  in  p r1 + (1 - p) [max(0, r1 - δ), min(1, r1 + δ)],
-//! E[Y(0) | s]  in  (1 - p) r0 + p [max(0, r0 - δ), min(1, r0 + δ)],
-//! ```
+//! $$
+//! \begin{aligned}
+//! \mathbb{E}[Y(1) \mid s] &\in p r_1 + (1 - p) \bigl[\max(0, r_1 - \delta), \min(1, r_1 + \delta)\bigr], \cr
+//! \mathbb{E}[Y(0) \mid s] &\in (1 - p) r_0 + p \bigl[\max(0, r_0 - \delta), \min(1, r_0 + \delta)\bigr],
+//! \end{aligned}
+//! $$
 //!
 //! and the risk difference between the opposite ends, averaged over the
-//! strata with their weights. At `δ = 0` both ends are the standardised risk
-//! difference, the g-formula over the strata; at `δ = 1` nothing is assumed
-//! and they are Manski's bounds of [`ate_bounds`](crate::bounds::ate_bounds).
+//! strata with their weights. At $\delta = 0$ both ends are the standardised
+//! risk difference, the g-formula over the strata; at $\delta = 1$ nothing is
+//! assumed and they are Manski's bounds of [`ate_bounds`](crate::bounds::ate_bounds).
 //! A stratum with persons in one arm only has no observed risk to compare
-//! with, and its unobserved mean lies anywhere in `[0, 1]` for every `δ`.
+//! with, and its unobserved mean lies anywhere in $[0, 1]$ for every $\delta$.
 //! The standard errors of the ends are the delta method's, as in
-//! [`crate::bounds`], with a kink, and no standard error, where `r ± δ`
+//! [`crate::bounds`], with a kink, and no standard error, where $r \pm \delta$
 //! meets 0 or 1 exactly.
 //!
 //! # The tipping point
 //!
-//! The interval widens as `δ` grows, its lower end falling and its upper end
-//! rising, and it always holds 0 at `δ = 1`. The tipping point is the
-//! smallest `δ` at which it holds 0: the departure from exchangeability,
+//! The interval widens as $\delta$ grows, its lower end falling and its upper
+//! end rising, and it always holds 0 at $\delta = 1$. The tipping point is the
+//! smallest $\delta$ at which it holds 0: the departure from exchangeability,
 //! in risk within strata, that the conclusion about the sign of the effect
-//! can bear. It is 0 when the interval holds 0 already at `δ = 0`. Each end
-//! is piecewise linear in `δ`, with its breaks where `r1 - δ` or `r0 - δ`
-//! reaches 0 or `r1 + δ` or `r0 + δ` reaches 1. [`tipping_point`] finds the
+//! can bear. It is 0 when the interval holds 0 already at $\delta = 0$. Each
+//! end is piecewise linear in $\delta$, with its breaks where $r_1 - \delta$ or
+//! $r_0 - \delta$ reaches 0 or $r_1 + \delta$ or $r_0 + \delta$ reaches 1.
+//! [`tipping_point`] finds the
 //! segment between two breaks where the end crosses 0 by bisection over the
 //! sorted breaks and solves the line there, so the result is exact but for
 //! rounding.
@@ -122,10 +127,11 @@ fn always(bounds: Option<(Bounds, Vec<usize>)>) -> Bounds {
         .0
 }
 
-/// A stratum's terms of the two ends as functions of `δ`.
+/// A stratum's terms of the two ends as functions of $\delta$.
 struct Line {
     weight: f64,
-    /// `q11 - q01`, the observed parts.
+    /// $q_{11} - q_{01}$, the share of the stratum that is a treated case
+    /// less the share that is an untreated case: the observed parts.
     observed: f64,
     /// The untreated share and the treated risk, if there are treated.
     untreated: f64,
@@ -151,8 +157,8 @@ impl Line {
     }
 }
 
-/// The smallest `δ` at which the bounds of [`sensitivity_bounds`] hold 0,
-/// in `[0, 1]`; see the [module](self).
+/// The smallest $\delta$ at which the bounds of [`sensitivity_bounds`] hold 0,
+/// in $[0, 1]$; see the [module](self).
 ///
 /// ```
 /// use epistat_epi::Counts2x2;
