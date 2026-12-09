@@ -3,7 +3,7 @@
 //!
 //! # What it estimates
 //!
-//! The means `E[Y(1)]` and `E[Y(0)]` and their difference and ratio, as
+//! The means $\mathbb{E}[Y(1)]$ and $\mathbb{E}[Y(0)]$ and their difference and ratio, as
 //! [`super::tmle`], from out-of-fold predictions such as
 //! [`crate::crossfit::cross_fit`] gives. Zheng and van der Laan (2010) fit
 //! the initial models on the training sample of each fold, target them on
@@ -15,37 +15,41 @@
 //!
 //! # Algorithm
 //!
-//! With the folds `v = 1, ..., V`, the persons `I_v` of fold `v` and their
-//! weight `W_v = sum_{I_v} w`, and the predictions `Q_a` and `g` of each
-//! person from the models fitted outside its fold, mapped to `[0, 1]` and
+//! With the folds $v = 1, \dots, V$, the persons $I_v$ of fold $v$ and their
+//! weight $W_v = \sum_{I_v} w$, and the predictions $Q_a$ and $g$ of each
+//! person from the models fitted outside its fold, mapped to $[0, 1]$ and
 //! bounded as [`super::tmle`] maps and bounds them:
 //!
-//! ```text
-//! logit Q*_a = logit Q_a + e_a H_a                 (or + e_a, the weighted form)
-//!     e_a solves sum_i w_i H_a,i (Y*_i - Q*_a,i) = 0 over every person
-//! psi_a,v  = sum_{I_v} w Q*_a / W_v
-//! mean_a   = (1 / V) sum_v psi_a,v
-//! IF_a,i   = w_i [ 1(A_i = a) / g_a,i (Y_i - Q*_a,i) + Q*_a,i - psi_a,v(i) ] / (V W_v(i))
-//! ```
+//! $$
+//! \begin{aligned}
+//! \operatorname{logit} Q^\ast_a &= \operatorname{logit} Q_a + \epsilon_a H_a \quad \text{(or } {}+ \epsilon_a \text{, the weighted form)} \cr
+//! &\text{with } \epsilon_a \text{ solving } \textstyle\sum_i w_i H_{a,i} (Y^\ast_i - Q^\ast_{a,i}) = 0 \text{ over every person} \cr
+//! \psi_{a,v} &= \textstyle\sum_{I_v} w Q^\ast_a / W_v \cr
+//! \hat\theta_a &= V^{-1} \textstyle\sum_v \psi_{a,v} \cr
+//! \mathrm{IF}_ {a,i} &= w_i \bigl[ \mathbf{1}(A_i = a) / g_{a,i} \thinspace (Y_i - Q^\ast_{a,i}) + Q^\ast_{a,i} - \psi_{a,v(i)} \bigr] / (V W_{v(i)})
+//! \end{aligned}
+//! $$
 //!
 //! The fluctuation is fitted once, to the pooled out-of-fold predictions,
 //! which minimises the cross-validated risk of the fluctuated models, the
-//! choice of `e` in Zheng and van der Laan; [`super::Fluctuation`] chooses its
-//! form and the solver is that of [`super::tmle`]. The estimate is the mean
-//! of the validation plug-ins. The influence function is that of the mean of
-//! the fold estimates, centred within each fold, so its variance without
-//! clusters, `sum_i IF_a,i^2`, is the cross-validated variance
+//! choice of $\epsilon$ in Zheng and van der Laan; [`super::Fluctuation`]
+//! chooses its form and the solver is that of [`super::tmle`]. The estimate is
+//! the mean of the validation plug-ins. The influence function is that of the
+//! mean of the fold estimates, centred within each fold, so its variance
+//! without clusters, $\sum_i \mathrm{IF}_ {a,i}^2$, is the cross-validated
+//! variance
 //!
-//! ```text
-//! (1 / V^2) sum_v (1 / n_v) P_v IF_v^2
-//! ```
+//! $$
+//! \frac{1}{V^2} \sum_v \frac{1}{n_v} P_v \mathrm{IF}_ v^2
+//! $$
 //!
-//! of the fold estimates, which with folds of equal size is `sigma^2 / n`
-//! with Zheng and van der Laan's `sigma^2 = (1 / V) sum_v P_v IF_v^2`. With
-//! clusters the cluster sums are centred and multiplied by `G / (G - 1)`
+//! of the fold estimates, which with folds of equal size is $\sigma^2 / n$
+//! with Zheng and van der Laan's
+//! $\sigma^2 = V^{-1} \sum_v P_v \mathrm{IF}_ v^2$. With clusters the cluster
+//! sums are centred and multiplied by $G / (G - 1)$
 //! (`ClusterRule::SmallSample`); without them every person is a unit and
 //! there is no factor (`ClusterRule::NoSmallSample`), where [`super::tmle`]
-//! has `tmle`'s `n - 1` divisor.
+//! has `tmle`'s $n - 1$ divisor.
 //!
 //! With folds of equal weight the estimate is the plug-in of
 //! [`super::tmle`] on the same predictions, and the two differ in the

@@ -1,27 +1,30 @@
 //! The one-coefficient logistic fluctuation as a root of its score equation.
 //!
-//! A logistic regression of `y` on one covariate `x` with offset `o`, case
-//! weights `c` and no intercept has the score
+//! A logistic regression of $y$ on one covariate $x$ with offset $o$, case
+//! weights $c$ and no intercept has the score
 //!
-//! ```text
-//! U(e) = sum_i c_i x_i (y_i - expit(o_i + e x_i)),
-//! U'(e) = - sum_i c_i x_i^2 Q_i (1 - Q_i),           Q_i = expit(o_i + e x_i),
-//! ```
+//! $$
+//! \begin{aligned}
+//! U(e) &= \textstyle\sum_i c_i x_i \bigl(y_i - \operatorname{expit}(o_i + e x_i)\bigr), \cr
+//! U^{\prime}(e) &= -\textstyle\sum_i c_i x_i^2 Q_i (1 - Q_i), \qquad Q_i = \operatorname{expit}(o_i + e x_i),
+//! \end{aligned}
+//! $$
 //!
-//! which falls in `e` wherever it moves at all, so it has at most one root.
-//! The covariate form of the fluctuation has `x = H` and `c = w`; the weighted
-//! form has `x = 1` and `c = w H`. As `e` goes to `+inf` the score tends to
-//! `sum_{x > 0} c x (y - 1) + sum_{x < 0} c x y`, and as `e` goes to `-inf` to
-//! `sum_{x > 0} c x y + sum_{x < 0} c x (y - 1)`; with `y` in `[0, 1]` the
-//! first is at most 0 and the second at least 0, and the root is finite when
-//! the limit on the side of the root is not 0.
+//! which falls in $e$ wherever it moves at all, so it has at most one root.
+//! The covariate form of the fluctuation has $x = H$ and $c = w$; the weighted
+//! form has $x = 1$ and $c = w H$. As $e$ goes to $+\infty$ the score tends to
+//! $\sum_{x > 0} c x (y - 1) + \sum_{x \lt 0} c x y$, and as $e$ goes to
+//! $-\infty$ to $\sum_{x > 0} c x y + \sum_{x \lt 0} c x (y - 1)$; with $y$ in
+//! $[0, 1]$ the first is at most 0 and the second at least 0, and the root is
+//! finite when the limit on the side of the root is not 0.
 //!
-//! [`root`] starts at `e = 0`, the predictions as given, and steps away from
-//! it in the direction of the root by `1 / max |x|`, doubling the step until
-//! the score changes sign. That brackets the root, and the ITP method of
-//! [`Itp`] then narrows the bracket to a width of
-//! `2 eps / max |x|`, `eps` the machine epsilon: a change of the coefficient
-//! that moves no linear predictor by more than `2 eps`. ITP never takes more
+//! [`root`] starts at $e = 0$, the predictions as given, and steps away from
+//! it in the direction of the root by $1 / \max \lvert x \rvert$, doubling the
+//! step until the score changes sign. That brackets the root, and the ITP
+//! method of [`Itp`] then narrows the bracket to a width of
+//! $2 \epsilon / \max \lvert x \rvert$, $\epsilon$ the machine epsilon: a
+//! change of the coefficient that moves no linear predictor by more than
+//! $2 \epsilon$. ITP never takes more
 //! than one step beyond the count of bisection, and on a smooth score with a
 //! simple root it converges superlinearly.
 
@@ -44,8 +47,8 @@ pub(crate) struct Logistic<'a> {
 }
 
 impl Logistic<'_> {
-    /// `U(e)`, and the rounding bound `m eps sum |c x (y - Q)|` of its sum of
-    /// `m` terms.
+    /// $U(e)$, and the rounding bound
+    /// $m \epsilon \sum \lvert c x (y - Q) \rvert$ of its sum of $m$ terms.
     pub fn score(&self, e: f64, buffer: &mut Vec<f64>) -> (f64, f64) {
         buffer.clear();
         buffer.extend(
@@ -69,7 +72,7 @@ impl Logistic<'_> {
         (value, rounding)
     }
 
-    /// The limit of `U(e)` as `e` goes to `+inf` (`up`) or `-inf`.
+    /// The limit of $U(e)$ as $e$ goes to $+\infty$ (`up`) or $-\infty$.
     fn limit(&self, up: bool) -> f64 {
         compensated((0..self.covariate.len()).map(|i| {
             let x = self.covariate[i];
