@@ -210,15 +210,21 @@
 //! | `concordance(Surv(t, d) ~ score)` | [`Concordance`]`::new(surv, "score").fit(&data)` |
 //! | `royston(fit)` | [`Royston`](metrics::royston::Royston)`::new(surv, "lp").fit(&data)` |
 //! | `multipleNCC::wpl(...)` | [`Ncc`]`::new(cox, "sampled", m).fit(&data)` |
-//! | `pyears(Surv(t, d) ~ age + year)` | [`engine::pyears::estimate`] |
-//! | `survSplit`, `survcondense`, `survcheck` | [`engine::split::expand`], [`engine::condense::apply`], [`engine::survcheck::check`] |
-//! | `pseudo(survfit(...), times)`, `eventglm` | [`engine::pseudo::estimate`], [`PseudoGlm`] |
+//! | `pyears(Surv(t, d) ~ age + year)` | [`Pyears`]`::new(surv).cuts(..).apply(&data)` |
+//! | `survSplit`, `survcondense`, `survcheck`, `tmerge`, `Surv2data` | [`SplitTimes`]`::new(surv, cut).apply(&data)`, [`Condense`], [`Survcheck`], [`Tmerge`], [`Surv2`] |
+//! | `pseudo(survfit(...), times)`, `eventglm` | [`Pseudo`]`::new(surv, target, times).apply(&data)`, [`PseudoGlm`] |
 //! | `riskRegression::ate(...)` | [`aipw`], [`Standardise`], [`engine::standardise::cox`] |
 //! | `adjustedCurves::adjusted_rmst(adjustedsurv(...), to)` | [`engine::standardise::cox_rmst`], [`aipw::AipwSurv::rmst`] |
-//! | `Epi::apc.fit(data, parm = "ACP")` | [`engine::apc::apc_fit`] |
+//! | `Epi::apc.fit(data, parm = "ACP")` | [`Apc`]`::new("A", "P", "D", "Y").fit(&data)` |
 //! | `coxph(... + frailty(id))` | [`Frailty`](frailty::Frailty)`::new(surv, "id").terms(..).fit(&data)` |
 //! | `rstpm2::stpm2`, `flexsurvspline` | [`Flexpar`](flexpar::Flexpar)`::new(surv).terms(..).df(3).fit(&data)` |
-//! | `relsurv::rs.surv` | [`engine::relsurv::net_survival`] |
+//! | `relsurv::rs.surv`, `rs.diff`, `cmp.rel`, `rsadd`, `survexp` | [`RsSurv`]`::new(surv, rmap).fit(&data, &ratetable)`, [`RsDiff`], [`CmpRel`], [`Rsadd`], [`Survexp`] |
+//! | `riskRegression::CSC`, `predict(csc, newdata, times, cause)` | [`Csc`]`::new(surv, terms).fit(&data)`, then [`CscFit::predict`] |
+//! | `riskRegression::Score(list(risk), formula, data, times)` | [`Score`]`::new(surv, times, ["risk"]).fit(&data)`; [`Brier`], [`Calibration`], [`Rttright`] for one measure |
+//! | `mstate`: `coxph` on `msprep` data, `msfit`, `probtrans` | [`Msreg`]`::new(surv, "id").fit(&data)`, then [`Msfit`] and [`Probtrans`] |
+//! | `riskRegression::ipcw`, `ipw::ipwtm` | [`Ipcw`]`::new(surv).fit(&data)`, [`Ipwtm`] |
+//! | `WeightIt::coxph_weightit`, `adjustedsurv(method = "iptw_km")` | [`CoxphWeightit`]`::new(surv, terms).fit(&data, &weights)`, [`IptwKm`] |
+//! | the Titman-Putter test of the Markov property, case-crossover windows, the informative sets of a conditional model | [`Markov`], [`Crossover`], [`Informative`] |
 //! | `coxme::coxme(Surv(t, d) ~ x + (1 \| id))` | [`LogNormalFrailty`](frailty::lognormal::LogNormalFrailty)`::new(surv, "id").terms(..).fit(&data)` |
 //!
 //! # Ties in time
@@ -319,25 +325,46 @@ pub use error::{Error, Result};
 // The specifications of the table door and their fits, at the root as in
 // every crate.
 pub use aalen_johansen::{AalenJohansen, AalenJohansenFit};
+pub use absrisk::{Csc, CscFit};
+pub use apc::{Apc, ApcFit};
 pub use casecohort::{CaseCohort, CaseCohortFit};
 pub use clogit::Clogit;
 pub use concordance::{Concordance, ConcordanceFit};
+pub use condense::{Condense, Condensed};
 pub use cox::{Baseline, Cox, CoxModelFit, CoxTies};
+pub use crossover::Crossover;
 pub use fine_gray::FineGray;
 pub use flexpar::{FlexParFit, Flexpar};
 pub use frailty::lognormal::{LogNormalFit, LogNormalFrailty};
 pub use frailty::{Frailty, FrailtyFit};
+pub use informative::{Informative, InformativeSets};
+pub use markov::{Markov, MarkovTest};
+pub use metrics::brier::{Brier, BrierScore};
+pub use metrics::calibration::{Calibration, CalibrationGroups};
+pub use metrics::royston::Royston;
+pub use metrics::rttright::{Rttright, RttrightWeights};
+pub use metrics::score::{Score, ScoreFit};
+pub use msreg::{Msfit, Msreg, MsregFit, Probtrans};
 pub use multistate::{Multistate, MultistateFit};
 pub use ncc::Ncc;
-pub use pseudo::{PseudoGlm, PseudoRegression};
+pub use pseudo::{Pseudo, PseudoGlm, PseudoRegression, PseudoValues};
+pub use pyears::{Pyears, PyearsTable};
 pub use ratetable::{Expected, RateTable};
+pub use relsurv::{CmpRel, CmpRelFit, RsDiff, RsSurv, RsSurvFit, Rsadd, Survexp, SurvexpFit};
 pub use sccs::{Sccs, SccsFit};
 pub use standardise::{Standardise, Standardised};
 pub use rmst::{Rmst, Rmst2};
+pub use split::{Split, SplitTimes};
+pub use surv2::Surv2;
+pub use survcheck::{Survcheck, SurvcheckReport};
 pub use survdiff::{OneSample, Survdiff, SurvdiffTest};
 pub use survfit::{Survfit, SurvfitFit};
 pub use survreg::{Survreg, SurvregFit};
 pub use surv::{Followup, IntervalCensored, OutcomeKind, Surv};
+pub use tmerge::{Tmerge, TmergeRows};
+pub use weighting::ipcw::{Ipcw, IpcwWeights};
+pub use weighting::pooled::{Ipwtm, PooledIpcw};
+pub use weighting::{CoxphWeightit, IptwKm, IptwKmFit};
 
 // Types of other crates that the public signatures name, so that a caller
 // needs no second dependency, and no second version of one, to use them.
