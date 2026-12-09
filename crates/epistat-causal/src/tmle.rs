@@ -232,7 +232,7 @@ use epistat_stats::weighted::ProbabilityBounds;
 
 use crate::aipw::{AipwInput, GlmInput, Variance, fit_and_predict_data, fitted_mean};
 use crate::bind::Roles;
-use crate::choices::{DrEstimand, PredictionRange, Support};
+use crate::choices::{PredictionRange, Support};
 use crate::error::{Error, Model, Result, domain, domain_at, empty};
 use crate::shared::{
     binary_predictions, case_weights, check_arms, check_design, check_estimand, check_finite,
@@ -339,7 +339,7 @@ epistat_core::spec! {
     ///
     /// ```
     /// use epistat_causal::tmle::Tmle;
-    /// use epistat_causal::{DrEstimand, Family};
+    /// use epistat_causal::{Estimand, Family};
     /// use epistat_core::Table;
     /// use epistat_linalg::design::Terms;
     ///
@@ -355,11 +355,10 @@ epistat_core::spec! {
     ///     .bool("mace", &event)
     ///     .build()?;
     /// let x = Terms::new().numeric("age");
-    /// let fit = Tmle::new(DrEstimand::Ate, Family::Binomial)
+    /// let fit = Tmle::new(Estimand::Ate, Family::Binomial)
     ///     .outcome("mace")
     ///     .treatment("statin")
-    ///     .outcome_terms(x.clone())
-    ///     .propensity_terms(x)
+    ///     .terms(x)
     ///     .fit(&cohort)?;
     /// assert!(fit.contrast.difference.se.is_some());
     /// # Ok::<(), Box<dyn std::error::Error>>(())
@@ -368,17 +367,20 @@ epistat_core::spec! {
     pub struct Tmle {
         required {
             /// The population the effect refers to: everyone, the treated or
-            /// the controls, `tmle`'s `ATE`, `ATT` and `ATC`.
-            estimand / get_estimand: DrEstimand, r _;
+            /// the controls, `tmle`'s `ATE`, `ATT` and `ATC`. Another estimand
+            /// is refused at the fit.
+            estimand / get_estimand: Estimand, r _;
             /// The family of the outcome model: binomial, or Gaussian for a
             /// bounded continuous outcome.
             family / get_family: Family, r "family";
         }
         optional {
-            /// The covariates of the outcome model.
-            outcome_terms / get_outcome_terms: Terms = Terms::new(), r "Q.SL.library";
-            /// The covariates of the logistic propensity model.
-            propensity_terms / get_propensity_terms: Terms = Terms::new(), r "g.SL.library";
+            /// The covariates of both models, the outcome model and the
+            /// logistic propensity model, unless
+            /// [`outcome_terms`](Self::outcome_terms) or
+            /// [`propensity_terms`](Self::propensity_terms) sets a model's
+            /// own.
+            terms / get_terms: Terms = Terms::new(), r "W";
             /// The form of the fitted outcome model: one model with the
             /// treatment as a column, as `tmle`, or one in each arm.
             outcome_model / get_outcome_model: OutcomeModel = OutcomeModel::Pooled, r _;
@@ -432,6 +434,12 @@ epistat_core::spec! {
             /// The column of the clusters, whose influences are summed
             /// before the variance is formed.
             cluster / get_cluster: String, r "id";
+            /// The covariates of the outcome model alone, in place of
+            /// [`terms`](Self::terms).
+            outcome_terms / get_outcome_terms: Terms, r "Q.SL.library";
+            /// The covariates of the propensity model alone, in place of
+            /// [`terms`](Self::terms).
+            propensity_terms / get_propensity_terms: Terms, r "g.SL.library";
         }
     }
 }
@@ -440,7 +448,7 @@ impl Tmle {
     /// The settings of the specification.
     fn settings(&self) -> Settings {
         Settings {
-            estimand: self.estimand.into(),
+            estimand: self.estimand,
             level: self.level,
             range: self.range,
             propensity_bound: self.propensity_bound,
@@ -493,8 +501,8 @@ impl Tmle {
             cluster: self.cluster.as_deref(),
             cluster_order: self.cluster_order,
             terms: vec![
-                (&self.outcome_terms, Model::Outcome),
-                (&self.propensity_terms, Model::Propensity),
+                (self.outcome_terms.as_ref().unwrap_or(&self.terms), Model::Outcome),
+                (self.propensity_terms.as_ref().unwrap_or(&self.terms), Model::Propensity),
             ],
             missing: self.missing,
         };
@@ -1701,7 +1709,7 @@ fn finish(
         covariance,
         diagnostics: Diagnostics::new(Acceptances::none()),
         // Replaced by the specification that fits it.
-        spec: Tmle::new(DrEstimand::try_from(opts.estimand)?, Family::Gaussian),
+        spec: Tmle::new(opts.estimand, Family::Gaussian),
         rows: None,
     })
 }

@@ -119,7 +119,7 @@ use crate::superlearner::check_given;
 /// let glm = GlmLearner::default();
 /// let options = CrossFitOptions::new(Folds::drawn(5, Seed(2)), Family::Binomial);
 /// let fitted = cross_fit(&data, &glm, &glm, &options)?;
-/// let fit = Tmle::new(DrEstimand::Ate, Family::Binomial)
+/// let fit = Tmle::new(Estimand::Ate, Family::Binomial)
 ///     .fit_cross_validated(&fitted.input(&data), &fitted.fold)?;
 /// assert!(fit.contrast.difference.se.is_some());
 /// # Ok::<(), Box<dyn std::error::Error>>(())

@@ -198,7 +198,6 @@ use epistat_linalg::design::{Intercept, Terms};
 use epistat_core::check;
 
 use crate::bind::{Kept, WeightRole, binary, columns, design, required};
-use crate::choices::DrEstimand;
 use crate::error::{Error, Model, ORIGIN, Result, empty};
 use crate::shared::{check_design, check_estimand, fit_glm, glm_data};
 
@@ -295,7 +294,7 @@ epistat_core::spec! {
     ///
     /// ```
     /// use epistat_causal::balance::Cbps;
-    /// use epistat_causal::DrEstimand;
+    /// use epistat_causal::Estimand;
     /// use epistat_core::Table;
     /// use epistat_linalg::design::Terms;
     ///
@@ -303,7 +302,7 @@ epistat_core::spec! {
     /// let age: Vec<f64> = (0..n).map(|i| (i % 10) as f64 / 10.0).collect();
     /// let statin: Vec<bool> = (0..n).map(|i| (i * 7) % 10 < 3 + i % 4).collect();
     /// let cohort = Table::builder().f64("age", &age).bool("statin", &statin).build()?;
-    /// let fit = Cbps::new(DrEstimand::Ate)
+    /// let fit = Cbps::new(Estimand::Ate)
     ///     .treatment("statin")
     ///     .terms(Terms::new().numeric("age"))
     ///     .fit(&cohort)?;
@@ -314,8 +313,9 @@ epistat_core::spec! {
     pub struct Cbps {
         required {
             /// The population the weights refer to: the ATE, ATT or ATC,
-            /// `CBPS`'s `ATT = 0, 1, 2`.
-            estimand / get_estimand: DrEstimand, r "ATT";
+            /// `CBPS`'s `ATT = 0, 1, 2`. Another estimand is refused at
+            /// the fit.
+            estimand / get_estimand: Estimand, r "ATT";
         }
         optional {
             /// The covariates of the propensity model.
@@ -360,7 +360,7 @@ epistat_core::spec! {
 impl Cbps {
     fn options(&self) -> CbpsOptions {
         CbpsOptions {
-            estimand: self.estimand.into(),
+            estimand: self.estimand,
             identification: self.identification,
             two_step: self.two_step,
             start: self.start,

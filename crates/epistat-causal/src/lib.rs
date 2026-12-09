@@ -120,11 +120,10 @@
 //!     .bool("mace", &mace)
 //!     .build()?;
 //! let x = Terms::new().numeric("age");
-//! let fit = Aipw::new(DrEstimand::Ate, Family::Binomial)
+//! let fit = Aipw::new(Estimand::Ate, Family::Binomial)
 //!     .outcome("mace")
 //!     .treatment("statin")
-//!     .outcome_terms(x.clone())
-//!     .propensity_terms(x)
+//!     .terms(x)
 //!     .fit(&cohort)?;
 //! assert!(fit.difference().se.is_some());
 //! # Ok::<(), Box<dyn std::error::Error>>(())
@@ -237,7 +236,7 @@ pub mod superlearner;
 pub mod tmle;
 pub mod weak_iv;
 
-pub use choices::{DrEstimand, PredictionRange, PropensityRule, Support};
+pub use choices::{PredictionRange, PropensityRule, Support};
 pub use epistat_core::{Bootstrap, CaseWeights, Contrast, Estimand, Estimate, Level, Panel, Seed};
 pub use epistat_inference::{ClusterRule, Clusters, Influence, KeyedBy};
 pub use epistat_stats::weighted::ProbabilityBounds;
@@ -272,7 +271,7 @@ pub use epistat_linalg::design::{Factor, Knots, Spline, Terms};
 ///     weight: None,
 ///     cluster: None,
 /// };
-/// let fit = Aipw::new(DrEstimand::Ate, Family::Binomial).fit_predictions(&input)?;
+/// let fit = Aipw::new(Estimand::Ate, Family::Binomial).fit_predictions(&input)?;
 /// assert!(fit.contrast().mean1.estimate > fit.contrast().mean0.estimate);
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
@@ -302,7 +301,7 @@ pub mod prelude {
         Level, Seed,
     };
     pub use crate::engine::{self, AipwInput, ArmPredictions, GcomputationInput, GlmInput};
-    pub use crate::{DrEstimand, PredictionRange, PropensityRule, Support, Terms};
+    pub use crate::{PredictionRange, PropensityRule, Support, Terms};
     pub use epistat_core::{Estimator, Fitted, Table, Tidy};
     pub use epistat_glm::Family;
     pub use epistat_linalg::{Mat, MatRef};

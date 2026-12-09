@@ -1,71 +1,12 @@
-//! The choices the doubly robust estimators share: the population of the
-//! estimate, what is done with extreme propensities, and what is done with
-//! a given prediction outside the range of a binary outcome.
-
-use core::fmt;
+//! The choices the doubly robust estimators share: what is done with extreme
+//! propensities, and what is done with a given prediction outside the range
+//! of a binary outcome.
 
 pub use epistat_core::PropensityRule;
-use epistat_core::{Estimand, OpenProbability};
+use epistat_core::OpenProbability;
 use epistat_stats::weighted::ProbabilityBounds;
 
 use crate::error::{Error, Result};
-
-/// The population of a doubly robust estimate: everyone, the treated or the
-/// controls. It is the part of [`Estimand`] that augmented weighting,
-/// targeted learning and g-computation estimate, so an estimand they do
-/// not have is a compile error rather than a refusal at the fit.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
-pub enum DrEstimand {
-    /// The average effect in the population, R's `"ATE"`.
-    Ate,
-    /// The average effect among the treated, R's `"ATT"`.
-    Att,
-    /// The average effect among the controls, R's `"ATC"`.
-    Atc,
-}
-
-impl From<DrEstimand> for Estimand {
-    fn from(estimand: DrEstimand) -> Self {
-        match estimand {
-            DrEstimand::Ate => Self::Ate,
-            DrEstimand::Att => Self::Att,
-            DrEstimand::Atc => Self::Atc,
-        }
-    }
-}
-
-impl TryFrom<Estimand> for DrEstimand {
-    type Error = Error;
-
-    /// The doubly robust estimand of `estimand`.
-    ///
-    /// # Errors
-    ///
-    /// [`Error::Invalid`] for an estimand other than the ATE, ATT and ATC.
-    fn try_from(estimand: Estimand) -> Result<Self> {
-        match estimand {
-            Estimand::Ate => Ok(Self::Ate),
-            Estimand::Att => Ok(Self::Att),
-            Estimand::Atc => Ok(Self::Atc),
-            _ => Err(Error::invalid(
-                "estimand",
-                "is not estimated; the estimands are ATE, ATT and ATC",
-            )),
-        }
-    }
-}
-
-impl fmt::Display for DrEstimand {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Self::Ate => "ATE",
-            Self::Att => "ATT",
-            Self::Atc => "ATC",
-        })
-    }
-}
 
 /// The truncation bounds of `rule`, checked, or `None`.
 pub(crate) fn truncation(rule: PropensityRule) -> Result<Option<ProbabilityBounds>> {

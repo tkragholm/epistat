@@ -25,7 +25,6 @@ use super::config::{CbpsConfig, CbpsMethod};
 use super::encoding::CovariateMatrix;
 use super::logistic::LogisticFit;
 use crate::Error;
-use epistat_causal::DrEstimand;
 use epistat_causal::balance::{Cbps, CbpsInput, Identification, TwoStepStart};
 use epistat_core::{CaseWeights, Estimand};
 use epistat_linalg::Mat;
@@ -99,8 +98,8 @@ pub(super) fn fit_cbps(
     let treatment: Vec<bool> = labels.iter().map(|&label| label > 0.5).collect();
     let sample_weight = weights.map(CaseWeights::new).transpose()?;
     let estimand = match config.estimand {
-        Estimand::Att => DrEstimand::Att,
-        Estimand::Ate => DrEstimand::Ate,
+        Estimand::Att => Estimand::Att,
+        Estimand::Ate => Estimand::Ate,
         other => {
             return Err(Error::UnsupportedEstimand {
                 estimand: other,

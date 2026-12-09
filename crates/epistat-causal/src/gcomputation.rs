@@ -120,7 +120,6 @@ use epistat_linalg::{Attempt, Mat, MatRef, inverse, weighted_gram};
 
 use crate::aipw::{VarianceFunction, canonical};
 use crate::bind::Roles;
-use crate::choices::DrEstimand;
 use crate::counterfactual::Intervention;
 use crate::error::{Error, Model, Result, empty};
 use crate::ipw::treatment_weight;
@@ -181,7 +180,7 @@ epistat_core::spec! {
     ///
     /// ```
     /// use epistat_causal::gcomputation::Gcomputation;
-    /// use epistat_causal::{DrEstimand, Family};
+    /// use epistat_causal::{Estimand, Family};
     /// use epistat_core::Table;
     /// use epistat_linalg::design::Terms;
     ///
@@ -196,7 +195,7 @@ epistat_core::spec! {
     ///     .bool("statin", &treated)
     ///     .bool("mace", &event)
     ///     .build()?;
-    /// let fit = Gcomputation::new(DrEstimand::Ate, Family::Binomial)
+    /// let fit = Gcomputation::new(Estimand::Ate, Family::Binomial)
     ///     .outcome("mace")
     ///     .treatment("statin")
     ///     .terms(Terms::new().add("statin").numeric("age"))
@@ -208,8 +207,9 @@ epistat_core::spec! {
     pub struct Gcomputation {
         required {
             /// The population the means are standardised to: everyone, the
-            /// treated or the controls.
-            estimand / get_estimand: DrEstimand, r "subsetnew";
+            /// treated or the controls. Another estimand is refused at the
+            /// fit.
+            estimand / get_estimand: Estimand, r "subsetnew";
             /// The family of the outcome model, with its canonical link:
             /// Gaussian, binomial or Poisson.
             family / get_family: Family, r "family";
@@ -255,7 +255,7 @@ epistat_core::spec! {
 impl Gcomputation {
     fn settings(&self) -> Settings {
         Settings {
-            estimand: self.estimand.into(),
+            estimand: self.estimand,
             level: self.level,
             policy: self.nuisance_policy,
         }
@@ -352,7 +352,7 @@ impl Gcomputation {
     /// are not read.
     ///
     /// ```
-    /// use epistat_causal::DrEstimand;
+    /// use epistat_causal::Estimand;
     /// use epistat_causal::engine::GcomputationInput;
     /// use epistat_causal::gcomputation::Gcomputation;
     /// use epistat_glm::Family;
@@ -375,7 +375,7 @@ impl Gcomputation {
     ///     weight: None,
     ///     cluster: None,
     /// };
-    /// let fit = Gcomputation::new(DrEstimand::Ate, Family::Binomial).fit_data(&input)?;
+    /// let fit = Gcomputation::new(Estimand::Ate, Family::Binomial).fit_data(&input)?;
     /// assert!(fit.contrast.difference.se.is_some());
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
@@ -711,7 +711,7 @@ fn finish(
         covariance,
         diagnostics: Diagnostics::new(Acceptances::none()),
         // Replaced by the specification that fits it.
-        spec: Gcomputation::new(DrEstimand::try_from(opts.estimand)?, Family::Gaussian),
+        spec: Gcomputation::new(opts.estimand, Family::Gaussian),
         rows: None,
     })
 }

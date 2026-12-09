@@ -97,7 +97,6 @@ use epistat_simd::math;
 use epistat_core::check;
 
 use crate::bind::{Kept, WeightRole, binary, columns, design, required};
-use crate::choices::DrEstimand;
 use crate::error::{Error, Model, ORIGIN, Result, domain, empty};
 use crate::shared::{check_design, check_estimand, finite_design};
 
@@ -119,7 +118,8 @@ pub struct EntropyInput<'a> {
 /// What the estimator does besides the data, as the specification gives it.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct EntropyOptions {
-    /// The population to balance to: the ATE, ATT or ATC.
+    /// The population to balance to: the ATE, ATT or ATC. Another
+            /// estimand is refused at the fit.
     pub estimand: Estimand,
     /// The largest standardised difference between the weighted means and the
     /// target that is accepted. The default is `1e-10`.
@@ -145,7 +145,7 @@ epistat_core::spec! {
     ///
     /// ```
     /// use epistat_causal::balance::EntropyBalance;
-    /// use epistat_causal::DrEstimand;
+    /// use epistat_causal::Estimand;
     /// use epistat_core::Table;
     /// use epistat_linalg::design::Terms;
     ///
@@ -153,7 +153,7 @@ epistat_core::spec! {
     /// let age: Vec<f64> = (0..n).map(|i| (i % 10) as f64 / 10.0).collect();
     /// let statin: Vec<bool> = (0..n).map(|i| (i * 7) % 10 < 3 + i % 4).collect();
     /// let cohort = Table::builder().f64("age", &age).bool("statin", &statin).build()?;
-    /// let fit = EntropyBalance::new(DrEstimand::Att)
+    /// let fit = EntropyBalance::new(Estimand::Att)
     ///     .treatment("statin")
     ///     .terms(Terms::new().numeric("age"))
     ///     .fit(&cohort)?;
@@ -163,8 +163,9 @@ epistat_core::spec! {
     #[derive(Clone, Debug, PartialEq)]
     pub struct EntropyBalance {
         required {
-            /// The population to balance to: the ATE, ATT or ATC.
-            estimand / get_estimand: DrEstimand, r "estimand";
+            /// The population to balance to: the ATE, ATT or ATC. Another
+            /// estimand is refused at the fit.
+            estimand / get_estimand: Estimand, r "estimand";
         }
         optional {
             /// The covariates whose means are balanced.
@@ -208,11 +209,7 @@ epistat_core::spec! {
 impl EntropyBalance {
     const fn options(&self) -> EntropyOptions {
         EntropyOptions {
-            estimand: match self.estimand {
-                DrEstimand::Ate => Estimand::Ate,
-                DrEstimand::Att => Estimand::Att,
-                DrEstimand::Atc => Estimand::Atc,
-            },
+            estimand: self.estimand,
             tolerance: self.tolerance,
             max_iterations: self.max_iterations,
             policy: self.policy,

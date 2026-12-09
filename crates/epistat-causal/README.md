@@ -20,8 +20,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let fit = Aipw::new(DrEstimand::Ate, Family::Binomial)
         .outcome("mace")
         .treatment("statin")
-        .outcome_terms(x.clone())
-        .propensity_terms(x)
+        .terms(x)
         .fit(&cohort)?;
     println!("risk difference {}", fit.difference());
     Ok(())

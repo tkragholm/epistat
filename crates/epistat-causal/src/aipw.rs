@@ -125,7 +125,7 @@ use epistat_linalg::{Mat, MatRef};
 use epistat_stats::weighted::ProbabilityBounds;
 
 use crate::bind::Roles;
-use crate::choices::{DrEstimand, PredictionRange, PropensityRule};
+use crate::choices::{PredictionRange, PropensityRule};
 use crate::error::{Error, Model, Result, domain_at, empty};
 use crate::shared::{
     binary_predictions, case_weights, check_arms, check_design, check_estimand, check_finite,
@@ -166,7 +166,7 @@ epistat_core::spec! {
     ///
     /// ```
     /// use epistat_causal::aipw::Aipw;
-    /// use epistat_causal::{DrEstimand, Family};
+    /// use epistat_causal::{Estimand, Family};
     /// use epistat_core::Table;
     /// use epistat_linalg::design::Terms;
     ///
@@ -182,11 +182,10 @@ epistat_core::spec! {
     ///     .bool("mace", &event)
     ///     .build()?;
     /// let x = Terms::new().numeric("age");
-    /// let fit = Aipw::new(DrEstimand::Ate, Family::Binomial)
+    /// let fit = Aipw::new(Estimand::Ate, Family::Binomial)
     ///     .outcome("mace")
     ///     .treatment("statin")
-    ///     .outcome_terms(x.clone())
-    ///     .propensity_terms(x)
+    ///     .terms(x)
     ///     .fit(&cohort)?;
     /// let risk_difference = fit.difference();
     /// assert!(risk_difference.se.is_some());
@@ -196,17 +195,19 @@ epistat_core::spec! {
     pub struct Aipw {
         required {
             /// The population the effect refers to: everyone, the treated or
-            /// the controls.
-            estimand / get_estimand: DrEstimand, r "estimand";
+            /// the controls. Another estimand is refused at the fit.
+            estimand / get_estimand: Estimand, r "estimand";
             /// The family of the outcome model, with its canonical link:
             /// Gaussian, binomial or Poisson.
             family / get_family: Family, r "family";
         }
         optional {
-            /// The covariates of the outcome model, fitted in each arm.
-            outcome_terms / get_outcome_terms: Terms = Terms::new(), r "event";
-            /// The covariates of the logistic propensity model.
-            propensity_terms / get_propensity_terms: Terms = Terms::new(), r "treatment";
+            /// The covariates of both models, the outcome model fitted in
+            /// each arm and the logistic propensity model, unless
+            /// [`outcome_terms`](Self::outcome_terms) or
+            /// [`propensity_terms`](Self::propensity_terms) sets a model's
+            /// own.
+            terms / get_terms: Terms = Terms::new(), r "formula";
             /// What is done with propensities near 0 or 1: nothing by
             /// default, or truncation or trimming at bounds.
             propensity_rule / get_propensity_rule: PropensityRule = PropensityRule::None, r _;
@@ -237,6 +238,12 @@ epistat_core::spec! {
             /// The column of the clusters, whose influences are summed
             /// before the variance is formed.
             cluster / get_cluster: String, r "cluster";
+            /// The covariates of the outcome model alone, in place of
+            /// [`terms`](Self::terms).
+            outcome_terms / get_outcome_terms: Terms, r "event";
+            /// The covariates of the propensity model alone, in place of
+            /// [`terms`](Self::terms).
+            propensity_terms / get_propensity_terms: Terms, r "treatment";
         }
     }
 }
@@ -282,10 +289,12 @@ struct Settings {
 }
 
 impl Aipw {
-    /// The settings of the specification, with its bounds checked.
+    /// The settings of the specification, with its estimand and bounds
+    /// checked.
     fn settings(&self) -> Result<Settings> {
+        check_estimand(self.estimand)?;
         Ok(Settings {
-            estimand: self.estimand.into(),
+            estimand: self.estimand,
             level: self.level,
             truncation: crate::choices::truncation(self.propensity_rule)?,
             trim: crate::choices::trimming(self.propensity_rule)?,
@@ -328,8 +337,8 @@ impl Aipw {
             cluster: self.cluster.as_deref(),
             cluster_order: self.cluster_order,
             terms: vec![
-                (&self.outcome_terms, Model::Outcome),
-                (&self.propensity_terms, Model::Propensity),
+                (self.outcome_terms.as_ref().unwrap_or(&self.terms), Model::Outcome),
+                (self.propensity_terms.as_ref().unwrap_or(&self.terms), Model::Propensity),
             ],
             missing: self.missing,
         };
@@ -823,7 +832,7 @@ fn finish(
         covariance,
         diagnostics: Diagnostics::new(Acceptances::none()),
         // Replaced by the specification that fits it.
-        spec: Aipw::new(DrEstimand::try_from(opts.estimand)?, Family::Gaussian),
+        spec: Aipw::new(opts.estimand, Family::Gaussian),
         rows: None,
     })
 }
