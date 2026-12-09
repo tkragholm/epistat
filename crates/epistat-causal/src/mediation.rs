@@ -25,78 +25,98 @@
 //!
 //! # Models
 //!
-//! With exposure `A`, mediator `M`, outcome `Y` and covariates `C`:
-//!
-//! ```text
-//! mediator   linear     M = b0 + b1 A + b2' C + e,  var(e) = s^2
-//!            logistic   logit P(M = 1) = b0 + b1 A + b2' C
-//! outcome    linear     Y = t0 + t1 A + t2 M + t3 A M + t4' C + e
-//!            logistic   logit P(Y = 1) = t0 + t1 A + t2 M + t3 A M + t4' C
-//! ```
-//!
-//! fitted by weighted maximum likelihood with [`epistat_glm`], with `t3 = 0`
+//! With exposure $A$, mediator $M$, outcome $Y$ and covariates $C$, the
+//! mediator model is linear, $M = b_0 + b_1 A + b_2^\top C + e$ with
+//! $\operatorname{var}(e) = s^2$, or logistic,
+//! $\operatorname{logit} \Pr(M = 1) = b_0 + b_1 A + b_2^\top C$, and the
+//! outcome model is linear,
+//! $Y = t_0 + t_1 A + t_2 M + t_3 A M + t_4^\top C + e$, or logistic,
+//! $\operatorname{logit} \Pr(Y = 1) = t_0 + t_1 A + t_2 M + t_3 A M + t_4^\top C$,
+//! fitted by weighted maximum likelihood with [`epistat_glm`], with $t_3 = 0$
 //! when the interaction is left out.
 //!
 //! # Effects
 //!
-//! For the exposure levels `a` (exposed) and `a*` (reference), the covariates
-//! at `c` and the mediator level `m` of the controlled direct effect, with
-//! `bc = b2' c` and `d = a - a*`, the effects of Valeri and VanderWeele (2013)
+//! For the exposure levels $a$ (exposed) and $a^\ast$ (reference), the
+//! covariates at $c$ and the mediator level $m$ of the controlled direct
+//! effect, with $b_c = b_2^\top c$, $d = a - a^\ast$ and
+//! $h(x) = b_0 + b_1 x + b_c$, the effects of Valeri and VanderWeele (2013)
 //! and VanderWeele (2015, propositions 2.3 to 2.6) are, on the scale of the
 //! outcome model (differences for a linear outcome, log odds ratios for a
-//! logistic one):
+//! logistic one), $\mathrm{CDE} = (t_1 + t_3 m) d$ for every model and, with a
+//! linear mediator and a linear outcome,
 //!
-//! ```text
-//! all          CDE  = (t1 + t3 m) d
-//! linear M,    PNDE = (t1 + t3 (b0 + b1 a* + bc)) d
-//! linear Y     TNIE = (t2 + t3 a) b1 d
-//!              TNDE = (t1 + t3 (b0 + b1 a + bc)) d
-//!              PNIE = (t2 + t3 a*) b1 d
-//! linear M,    PNDE = (t1 + t3 (b0 + b1 a* + bc + t2 s^2)) d + t3^2 s^2 (a^2 - a*^2) / 2
-//! logistic Y   TNIE = (t2 + t3 a) b1 d
-//!              TNDE = (t1 + t3 (b0 + b1 a + bc + t2 s^2)) d + t3^2 s^2 (a^2 - a*^2) / 2
-//!              PNIE = (t2 + t3 a*) b1 d
-//! logistic M,  PNDE = t1 d + t3 d expit(b0 + b1 a* + bc)
-//! linear Y     TNIE = (t2 + t3 a) (expit(b0 + b1 a + bc) - expit(b0 + b1 a* + bc))
-//!              TNDE = t1 d + t3 d expit(b0 + b1 a + bc)
-//!              PNIE = (t2 + t3 a*) (expit(b0 + b1 a + bc) - expit(b0 + b1 a* + bc))
-//! logistic M,  PNDE = t1 d + L(t2 + t3 a + h(a*)) - L(t2 + t3 a* + h(a*))
-//! logistic Y   TNIE = L(h(a*)) - L(h(a)) + L(t2 + t3 a + h(a)) - L(t2 + t3 a + h(a*))
-//!              TNDE = t1 d + L(t2 + t3 a + h(a)) - L(t2 + t3 a* + h(a))
-//!              PNIE = L(h(a*)) - L(h(a)) + L(t2 + t3 a* + h(a)) - L(t2 + t3 a* + h(a*))
-//! ```
+//! $$
+//! \begin{aligned}
+//! \mathrm{PNDE} &= (t_1 + t_3 h(a^\ast)) d, & \mathrm{TNIE} &= (t_2 + t_3 a) b_1 d, \cr
+//! \mathrm{TNDE} &= (t_1 + t_3 h(a)) d, & \mathrm{PNIE} &= (t_2 + t_3 a^\ast) b_1 d;
+//! \end{aligned}
+//! $$
 //!
-//! with `h(x) = b0 + b1 x + bc` and `L(x) = log(1 + exp(x))`. The total effect
-//! is `TE = PNDE + TNIE = TNDE + PNIE`. For a logistic outcome the effects are
-//! odds ratios conditional on `C = c` and approximate risk ratios only when the
-//! outcome is rare; with a linear mediator the formulas also rest on that
-//! approximation. The proportion mediated is `TNIE / TE` for a linear outcome
-//! and `exp(PNDE) (exp(TNIE) - 1) / (exp(TE) - 1)` for a logistic one, the
-//! definitions of the R package `regmedint`.
+//! with a linear mediator and a logistic outcome,
+//!
+//! $$
+//! \begin{aligned}
+//! \mathrm{PNDE} &= (t_1 + t_3 (h(a^\ast) + t_2 s^2)) d + t_3^2 s^2 (a^2 - a^{\ast 2}) / 2, & \mathrm{TNIE} &= (t_2 + t_3 a) b_1 d, \cr
+//! \mathrm{TNDE} &= (t_1 + t_3 (h(a) + t_2 s^2)) d + t_3^2 s^2 (a^2 - a^{\ast 2}) / 2, & \mathrm{PNIE} &= (t_2 + t_3 a^\ast) b_1 d;
+//! \end{aligned}
+//! $$
+//!
+//! with a logistic mediator and a linear outcome,
+//!
+//! $$
+//! \begin{aligned}
+//! \mathrm{PNDE} &= t_1 d + t_3 d \operatorname{expit}(h(a^\ast)), & \mathrm{TNIE} &= (t_2 + t_3 a) \bigl(\operatorname{expit}(h(a)) - \operatorname{expit}(h(a^\ast))\bigr), \cr
+//! \mathrm{TNDE} &= t_1 d + t_3 d \operatorname{expit}(h(a)), & \mathrm{PNIE} &= (t_2 + t_3 a^\ast) \bigl(\operatorname{expit}(h(a)) - \operatorname{expit}(h(a^\ast))\bigr);
+//! \end{aligned}
+//! $$
+//!
+//! and with a logistic mediator and a logistic outcome, with
+//! $L(x) = \log(1 + e^x)$,
+//!
+//! $$
+//! \begin{aligned}
+//! \mathrm{PNDE} &= t_1 d + L(t_2 + t_3 a + h(a^\ast)) - L(t_2 + t_3 a^\ast + h(a^\ast)) \cr
+//! \mathrm{TNIE} &= L(h(a^\ast)) - L(h(a)) + L(t_2 + t_3 a + h(a)) - L(t_2 + t_3 a + h(a^\ast)) \cr
+//! \mathrm{TNDE} &= t_1 d + L(t_2 + t_3 a + h(a)) - L(t_2 + t_3 a^\ast + h(a)) \cr
+//! \mathrm{PNIE} &= L(h(a^\ast)) - L(h(a)) + L(t_2 + t_3 a^\ast + h(a)) - L(t_2 + t_3 a^\ast + h(a^\ast)).
+//! \end{aligned}
+//! $$
+//!
+//! The total effect is
+//! $\mathrm{TE} = \mathrm{PNDE} + \mathrm{TNIE} = \mathrm{TNDE} + \mathrm{PNIE}$.
+//! For a logistic outcome the effects are odds ratios conditional on $C = c$
+//! and approximate risk ratios only when the outcome is rare; with a linear
+//! mediator the formulas also rest on that approximation. The proportion
+//! mediated is $\mathrm{TNIE} / \mathrm{TE}$ for a linear outcome and
+//! $e^{\mathrm{PNDE}} (e^{\mathrm{TNIE}} - 1) / (e^{\mathrm{TE}} - 1)$ for a
+//! logistic one, the definitions of the R package `regmedint`.
 //!
 //! # Variance
 //!
-//! Every effect is a smooth function `g(phi)` of the parameters `phi = (b, t,
-//! s^2)`. Its gradient is exact, by forward-mode differentiation of the
-//! formulas, and the delta method gives `cov(g) = J cov(phi) J'`, with `cov(phi)`:
+//! Every effect is a smooth function $g(\phi)$ of the parameters
+//! $\phi = (b, t, s^2)$. Its gradient $J$ is exact, by forward-mode
+//! differentiation of the formulas, and the delta method gives
+//! $\operatorname{cov}(g) = J \operatorname{cov}(\phi) J^\top$, with
+//! $\operatorname{cov}(\phi)$:
 //!
-//! ```text
-//! ModelBased   block diagonal: each model's inverse information times its
-//!              dispersion, and var(s^2) = 2 s^4 / df of the linear mediator,
-//!              as regmedint
-//! Robust       the covariance of the stacked influence functions of the two
-//!              fits, IF_i = (X' Omega V X)^-1 w_i (y_i - mu_i) x_i and
-//!              w_i (r_i^2 - mean_w(r^2)) / sum w for s^2, the influence of
-//!              the residual variance with the n divisor, which has the same
-//!              limit; with the cross-model terms;
-//!              clustered when clusters are given, under the crate's rule
-//!              (the n divisor without clusters, G / (G - 1) with them)
-//! Bootstrap    the models refitted on each replicate's draw of persons, or
-//!              of clusters, from epistat_inference::bootstrap::unit_counts_of,
-//!              to the rows drawn and from the coefficients of the full fits;
-//!              the standard deviation of the replicates, percentile limits
-//!              (type 7) and the bootstrap p-value of 0
-//! ```
+//! - [`MediationVariance::ModelBased`]: block diagonal, each model's inverse
+//!   information times its dispersion, and
+//!   $\operatorname{var}(s^2) = 2 s^4 / \mathrm{df}$ of the linear mediator,
+//!   as `regmedint`.
+//! - [`MediationVariance::Robust`]: the covariance of the stacked influence
+//!   functions of the two fits,
+//!   $\mathrm{IF}_ i = (X^\top \Omega V X)^{-1} w_i (y_i - \mu_i) x_i$ and
+//!   $w_i (r_i^2 - \operatorname{mean}_ w(r^2)) / \sum w$ for $s^2$, the
+//!   influence of the residual variance with the $n$ divisor, which has the
+//!   same limit; with the cross-model terms; clustered when clusters are
+//!   given, under the crate's rule (the $n$ divisor without clusters,
+//!   $G / (G - 1)$ with them).
+//! - [`MediationVariance::Bootstrap`]: the models refitted on each
+//!   replicate's draw of persons, or of clusters, from
+//!   `epistat_inference::bootstrap::unit_counts_of`, to the rows drawn and
+//!   from the coefficients of the full fits; the standard deviation of the
+//!   replicates, percentile limits (type 7) and the bootstrap p-value of 0.
 //!
 //! The delta-method intervals are Wald intervals on the scale of the outcome
 //! model, exponentiated for odds ratios.
@@ -227,7 +247,7 @@ pub(crate) struct MediationOptions {
     pub interaction: bool,
     /// The exposure level `a`, by default 1.
     pub exposed: f64,
-    /// The reference exposure level `a*`, by default 0.
+    /// The reference exposure level $a^\ast$, by default 0.
     pub reference: f64,
     /// The mediator level of the controlled direct effect, by default 0.
     pub mediator_level: f64,
@@ -273,7 +293,7 @@ impl Mediation {
         &self.controlled_direct
     }
 
-    /// The pure natural direct effect, with the mediator as under `a*`.
+    /// The pure natural direct effect, with the mediator as under $a^\ast$.
     #[must_use]
     pub const fn pure_direct(&self) -> &Estimate {
         &self.pure_direct
@@ -291,13 +311,13 @@ impl Mediation {
         &self.total_direct
     }
 
-    /// The pure natural indirect effect, with the exposure at `a*`.
+    /// The pure natural indirect effect, with the exposure at $a^\ast$.
     #[must_use]
     pub const fn pure_indirect(&self) -> &Estimate {
         &self.pure_indirect
     }
 
-    /// The total effect, `PNDE + TNIE`.
+    /// The total effect, $\mathrm{PNDE} + \mathrm{TNIE}$.
     #[must_use]
     pub const fn total(&self) -> &Estimate {
         &self.total
@@ -403,7 +423,7 @@ crate::fitted::fitted!(Mediation, "Natural and controlled effects by the regress
 pub struct ExposureLevels {
     /// The exposed level `a`.
     pub exposed: f64,
-    /// The reference level `a*`.
+    /// The reference level $a^\ast$.
     pub reference: f64,
 }
 
@@ -716,7 +736,7 @@ impl Mediation {
     }
 }
 
-/// The fitted models: the parameters `phi = (b, t, s^2)` and what the
+/// The fitted models: the parameters $\phi = (b, t, s^2)$ and what the
 /// variances need.
 struct Fitted {
     beta: Vec<f64>,
@@ -726,7 +746,7 @@ struct Fitted {
     outcome: GlmFit,
 }
 
-/// The parameters as a vector, `s^2` last (0 for a logistic mediator).
+/// The parameters as a vector, $s^2$ last (0 for a logistic mediator).
 fn parameters(f: &Fitted) -> Vec<f64> {
     let mut phi = f.beta.clone();
     phi.extend(&f.theta);
@@ -847,7 +867,7 @@ fn fit_models(
 }
 
 /// The six effects on the outcome model's scale and the proportion mediated,
-/// as functions of the parameters `phi` with gradients of length `k`.
+/// as functions of the parameters $\phi$ with gradients of length $k$.
 fn effects(
     phi: &[f64],
     k: usize,
@@ -1021,10 +1041,11 @@ fn parameter_covariance(
     Ok(Mat::from_fn(k, k, |a, b| values[a * k + b]))
 }
 
-/// The weighted mean of the squared residuals `mean_w(r^2) = sum w r^2 / sum
-/// w`, the maximum likelihood estimate of a normal model's variance. Its
-/// influence on the dfbeta scale, `w_i (r_i^2 - mean_w(r^2)) / sum w`, goes
-/// into `out`, one value per row.
+/// The weighted mean of the squared residuals
+/// $\operatorname{mean}_ w(r^2) = \sum w r^2 / \sum w$, the maximum likelihood
+/// estimate of a normal model's variance. Its influence on the dfbeta scale,
+/// $w_i (r_i^2 - \operatorname{mean}_ w(r^2)) / \sum w$, goes into `out`, one
+/// value per row.
 pub(crate) fn residual_variance_influence(
     y: &[f64],
     fitted: &[f64],
@@ -1231,7 +1252,7 @@ pub(crate) fn mediate_regression(
     })
 }
 
-/// The sample covariance of two columns with the `n - 1` divisor, `None` for
+/// The sample covariance of two columns with the $n - 1$ divisor, `None` for
 /// fewer than two values.
 fn sample_covariance(x: &[f64], y: &[f64]) -> Option<f64> {
     let n = x.len();

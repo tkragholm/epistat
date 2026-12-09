@@ -35,7 +35,7 @@ impl FittedModel {
         &self.coefficients
     }
 
-    /// The residual variance of a normal linear model, `sum w r^2 / sum w`.
+    /// The residual variance of a normal linear model, $\sum w r^2 / \sum w$.
     #[must_use]
     pub const fn residual_variance(&self) -> Option<f64> {
         self.residual_variance
@@ -47,22 +47,22 @@ impl FittedModel {
 /// indirect effects as their differences.
 ///
 /// The effects have the names of [`Mediation`](super::Mediation), on the
-/// difference scale, with `y(e, m)` the mean with the exposure at level `e`
-/// and the mediator as under level `m`, 1 the exposed level `a` and 0 the
-/// reference `a*`:
+/// difference scale, with $y(e, m)$ the mean with the exposure at level $e$
+/// and the mediator as under level $m$, 1 the exposed level $a$ and 0 the
+/// reference $a^\ast$:
 ///
-/// ```text
-/// pure_direct     y(1, 0) - y(0, 0)
-/// total_indirect  y(1, 1) - y(1, 0)
-/// total_direct    y(1, 1) - y(0, 1)
-/// pure_indirect   y(0, 1) - y(0, 0)
-/// total           y(1, 1) - y(0, 0)
-/// proportion      total_indirect / total
-/// ```
+/// | Effect | Contrast |
+/// | --- | --- |
+/// | `pure_direct` | $y(1, 0) - y(0, 0)$ |
+/// | `total_indirect` | $y(1, 1) - y(1, 0)$ |
+/// | `total_direct` | $y(1, 1) - y(0, 1)$ |
+/// | `pure_indirect` | $y(0, 1) - y(0, 0)$ |
+/// | `total` | $y(1, 1) - y(0, 0)$ |
+/// | `proportion` | `total_indirect / total` |
 ///
 /// Each estimate has the standard error of the stacked estimating equations
-/// of the means and every model fitted, with the crate's rule: the `n`
-/// divisor without clusters and `G / (G - 1)` with `G` clusters.
+/// of the means and every model fitted, with the crate's rule: the $n$
+/// divisor without clusters and $G / (G - 1)$ with $G$ clusters.
 #[non_exhaustive]
 #[derive(Debug, Clone)]
 pub struct MarginalMediation {
@@ -94,14 +94,14 @@ impl MarginalMediation {
         &self.nested
     }
 
-    /// The controlled direct effect `E[Y(a, m) - Y(a*, m)]` at the mediator
+    /// The controlled direct effect $\mathbb{E}[Y(a, m) - Y(a^\ast, m)]$ at the mediator
     /// level of the options, where the estimator gives it.
     #[must_use]
     pub fn controlled_direct(&self) -> Option<&Estimate> {
         self.controlled_direct.as_ref()
     }
 
-    /// The pure natural direct effect, with the mediator as under `a*`.
+    /// The pure natural direct effect, with the mediator as under $a^\ast$.
     #[must_use]
     pub const fn pure_direct(&self) -> &Estimate {
         &self.pure_direct
@@ -119,7 +119,7 @@ impl MarginalMediation {
         &self.total_direct
     }
 
-    /// The pure natural indirect effect, with the exposure at `a*`.
+    /// The pure natural indirect effect, with the exposure at $a^\ast$.
     #[must_use]
     pub const fn pure_indirect(&self) -> &Estimate {
         &self.pure_indirect
@@ -199,7 +199,7 @@ impl Tidy for MarginalMediation {
 crate::fitted::fitted!(MarginalMediation, "Natural and interventional effects", |s| diagnostics &s.diagnostics, glance Glance::new(s.n.0, s.n.1));
 
 /// The estimates of an estimator of the nested means and their influence
-/// functions on the dfbeta scale, `theta_hat - theta ~ sum_i D_i`.
+/// functions on the dfbeta scale, $\hat\theta - \theta \approx \sum_i D_i$.
 pub(crate) struct NestedMeans {
     /// `[y11, y10, y01, y00]`.
     pub theta: [f64; 4],

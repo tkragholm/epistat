@@ -1,61 +1,67 @@
 //! Natural direct and indirect effects by weighting: the nested means
-//! `E[Y(a, M(a'))]` as weighted means of the outcome among the persons at
-//! exposure level `a`, with weights from the propensity model and either a
-//! mediator model or a model of the exposure given the mediator.
+//! $\mathbb{E}[Y(a, M(a^{\prime}))]$ as weighted means of the outcome among
+//! the persons at exposure level $a$, with weights from the propensity model
+//! and either a mediator model or a model of the exposure given the mediator.
 //!
 //! # Estimator
 //!
-//! With exposure `A` at the exposed level `a` or the reference `a*`,
-//! mediator `M`, outcome `Y`, covariates `C`, case weights `w` and the
-//! propensity `P(A = a | C)` from a logistic model on `(1, C)`, the mean
-//! with the exposure at `e` and the mediator as under `m` is the Hájek mean
+//! With exposure $A$ at the exposed level $a$ or the reference $a^\ast$,
+//! mediator $M$, outcome $Y$, covariates $C$, case weights $w$ and the
+//! propensity $\Pr(A = a \mid C)$ from a logistic model on $(1, C)$, the mean
+//! with the exposure at $e$ and the mediator as under $m$ is the Hájek mean
 //!
-//! ```text
-//! y(e, m) = sum_{A_i = e} w_i W_i Y_i / sum_{A_i = e} w_i W_i
-//! ```
+//! $$
+//! y(e, m) = \frac{\sum_{A_i = e} w_i W_i Y_i}{\sum_{A_i = e} w_i W_i}
+//! $$
 //!
 //! with one of two weights, equal by Bayes' rule when the models are right:
 //!
-//! ```text
-//! MediatorRatio    W = f(M | m, C) / (f(M | e, C) P(A = e | C))
-//! ExposureModels   W = P(A = m | M, C) / (P(A = e | M, C) P(A = m | C))
-//! ```
+//! $$
+//! \begin{aligned}
+//! &\text{MediatorRatio:} && W = \frac{f(M \mid m, C)}{f(M \mid e, C) \Pr(A = e \mid C)} \cr
+//! &\text{ExposureModels:} && W = \frac{\Pr(A = m \mid M, C)}{\Pr(A = e \mid M, C) \Pr(A = m \mid C)}
+//! \end{aligned}
+//! $$
 //!
 //! [`WeightingForm::MediatorRatio`] is the ratio of mediator probabilities of
-//! Hong (2010), with `f` from a model of the mediator on `(1, A, C)`: a
+//! Hong (2010), with $f$ from a model of the mediator on $(1, A, C)$: a
 //! logistic model of a binary mediator, or a normal linear model with
-//! variance `s^2 = sum w r^2 / sum w`, whose density ratio is `exp(-(r_m^2 -
-//! r_e^2) / (2 s^2))` with `r` the residual under each level.
+//! variance $s^2 = \sum w r^2 / \sum w$, whose density ratio is
+//! $\exp(-(r_m^2 - r_e^2) / (2 s^2))$ with $r$ the residual under each level.
 //! [`WeightingForm::ExposureModels`] replaces the mediator model with a
-//! logistic model of the exposure on `(1, M, C)` (Huber 2014; VanderWeele
+//! logistic model of the exposure on $(1, M, C)$ (Huber 2014; VanderWeele
 //! and Vansteelandt 2014), which needs no model of the mediator's
 //! distribution and suits a continuous mediator or several mediators as
-//! columns of `M`. With `e = m` both weights are `1 / P(A = e | C)`, inverse
-//! probability of treatment weighting.
+//! columns of $M$. With $e = m$ both weights are $1 / \Pr(A = e \mid C)$,
+//! inverse probability of treatment weighting.
 //!
 //! With a binary mediator and the ratio form, the controlled direct effect
-//! at mediator level `m*` is `y(a, m*) - y(a*, m*)`, each the Hájek mean
-//! among the persons at `A = e` and `M = m*` with the weight `1 / (P(M = m* |
-//! e, C) P(A = e | C))`.
+//! at mediator level $m^\ast$ is $y(a, m^\ast) - y(a^\ast, m^\ast)$, each the
+//! Hájek mean among the persons at $A = e$ and $M = m^\ast$ with the weight
+//! $1 / (\Pr(M = m^\ast \mid e, C) \Pr(A = e \mid C))$.
 //!
 //! # Variance
 //!
-//! Each mean solves `sum_i w_i 1{A_i = e} W_i(phi) (Y_i - y) = 0`, stacked with
-//! the score equations of the models, whose coefficients and residual
-//! variance are `phi`. On the dfbeta scale its influence is
+//! Each mean solves
+//! $\sum_i w_i \mathbf{1}(A_i = e) W_i(\phi) (Y_i - y) = 0$, stacked with the
+//! score equations of the models, whose coefficients and residual variance
+//! are $\phi$. On the dfbeta scale its influence is
 //!
-//! ```text
-//! IF_i = ( U_i + B phi_i ) / S,   U_i = w_i 1{A_i = e} W_i (Y_i - y),
-//! B = sum_j U_j dlog W_j / dphi,  S = sum_j w_j 1{A_j = e} W_j
-//! ```
+//! $$
+//! \begin{aligned}
+//! \mathrm{IF}_ i &= ( U_i + B \phi_i ) / S, & U_i &= w_i \mathbf{1}(A_i = e) W_i (Y_i - y), \cr
+//! B &= \textstyle\sum_j U_j \thinspace \partial \log W_j / \partial \phi, & S &= \textstyle\sum_j w_j \mathbf{1}(A_j = e) W_j
+//! \end{aligned}
+//! $$
 //!
-//! with `phi_i` the influence of the models' parameters (`sandwich`'s estfun
-//! times bread for each model, `w_i (r_i^2 - s^2) / sum w` for `s^2`), and,
-//! for a logistic model of a binary `V` with linear predictor `x' b`,
-//! `dlog P(V = v | x) / db = (v - P(V = 1 | x)) x`. The effects are
-//! differences of the means, with the difference of their influences, and
-//! the variances those of `Influence::variance` with the crate's rule (the
-//! `n` divisor without clusters, `G / (G - 1)` with `G` clusters).
+//! with $\phi_i$ the influence of the models' parameters (`sandwich`'s estfun
+//! times bread for each model, $w_i (r_i^2 - s^2) / \sum w$ for $s^2$), and,
+//! for a logistic model of a binary $V$ with linear predictor $x^\top b$,
+//! $\partial \log \Pr(V = v \mid x) / \partial b = (v - \Pr(V = 1 \mid x)) x$.
+//! The effects are differences of the means, with the difference of their
+//! influences, and the variances those of `Influence::variance` with the
+//! crate's rule (the $n$ divisor without clusters, $G / (G - 1)$ with $G$
+//! clusters).
 //!
 //! # Edge cases
 //!
@@ -130,7 +136,7 @@ pub(crate) struct WeightingOptions {
     pub mediator_model: Regression,
     /// The exposed level `a`, by default 1.
     pub exposed: f64,
-    /// The reference level `a*`, by default 0.
+    /// The reference level $a^\ast$, by default 0.
     pub reference: f64,
     /// The mediator level of the controlled direct effect, 0 or 1, by
     /// default 0; the effect is given for a logistic mediator model with
@@ -150,7 +156,7 @@ struct Target {
 }
 
 /// The Hájek mean of `y` with the weights `w W` of `target` and its
-/// influence on the dfbeta scale, with the parameters' influences `phi`.
+/// influence on the dfbeta scale, with the parameters' influences $\phi$.
 fn hajek(
     target: &Target,
     omega: &[f64],
