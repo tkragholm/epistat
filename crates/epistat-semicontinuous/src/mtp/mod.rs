@@ -51,8 +51,8 @@
 //! positive outcome, of $\beta$, log ratios of the marginal mean $\nu_{it}$, both
 //! for a subject and family with given random effects, and of $\kappa$ and
 //! $\omega^2$. Each is summarised over the retained draws of every chain by its
-//! posterior mean, its posterior standard deviation with the number of draws as
-//! divisor, and the 2.5%, 50% and 97.5% quantiles by R's type 7 rule
+//! posterior mean, its posterior standard deviation with the number of draws less
+//! one as divisor, as R's `sd`, and the 2.5%, 50% and 97.5% quantiles by R's type 7 rule
 //! ([`ParameterSummary`]); the interval between the outer two is the 95% credible
 //! interval. [`counterfactual_effects_summary`] summarises the period effects
 //! of an exposure by their posterior means and the same quantiles.

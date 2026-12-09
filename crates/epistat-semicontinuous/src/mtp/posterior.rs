@@ -48,7 +48,8 @@ impl MtpPosteriorSamples {
 pub struct ParameterSummary {
     /// The posterior mean.
     pub mean: Option<f64>,
-    /// The posterior standard deviation, with the number of draws as divisor.
+    /// The posterior standard deviation, with the number of draws less one
+    /// as divisor, as R's `sd`; `None` for a single draw.
     pub std_dev: Option<f64>,
     /// The 2.5% posterior quantile, by R's type 7 rule.
     pub q025: Option<f64>,
@@ -134,7 +135,8 @@ fn summarize_scalar_in_place(values: &mut [f64]) -> ParameterSummary {
 
     let n = usize_to_f64(values.len());
     let mean = epistat_stats::sum::lanes::sum(values) / n;
-    let variance = epistat_stats::sum::lanes::centred_squares(values, mean) / n.max(1.0);
+    // A single draw has no standard deviation: 0 / 0 is NaN, so `None`.
+    let variance = epistat_stats::sum::lanes::centred_squares(values, mean) / (n - 1.0);
 
     values.sort_by(f64::total_cmp);
 
@@ -183,5 +185,28 @@ mod tests {
         assert_eq!(summary.draw_count, 2);
         assert_eq!(summary.alpha.len(), 1);
         assert!((summary.alpha[0].mean.unwrap() - 1.0).abs() < 1.0e-12);
+    }
+
+    /// The standard deviation has divisor n - 1: on these five draws R's
+    /// sd() and coda's summary(mcmc(x)) give 1.294218, where divisor n gives
+    /// 1.157584.
+    #[test]
+    fn the_standard_deviation_is_that_of_r() {
+        let draw = |a: f64| MtpPosteriorDraw {
+            alpha: vec![a],
+            beta: vec![a],
+            kappa: a,
+            omega_sq: a,
+        };
+        let samples = MtpPosteriorSamples {
+            draws: [0.3, 1.1, 2.0, 2.4, 3.7].into_iter().map(draw).collect(),
+        };
+        let summary = summarize_posterior(&samples);
+        let sd = summary.alpha[0].std_dev.unwrap();
+        assert!((sd - 1.294_218_0).abs() < 1e-6, "{sd}");
+        let one = MtpPosteriorSamples {
+            draws: vec![draw(1.0)],
+        };
+        assert_eq!(summarize_posterior(&one).alpha[0].std_dev, None);
     }
 }
