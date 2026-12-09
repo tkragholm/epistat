@@ -77,57 +77,243 @@
 //! 5. Zhou T, Tong G, Li F, Thomas LE, Li F. PSweight: an R package for
 //!    propensity score weighting analysis. R J. 2022;14(1):282-300.
 
-use epistat_core::{CaseWeights, Estimand};
-use epistat_glm::{Family, Link};
+use epistat_core::{
+    Coefficients, Diagnostics, Estimand, Estimator, FitError, FitPolicy, Fitted, Glance, Level,
+    Missing, Table, Tidy, VarianceKind, Weights,
+};
+use epistat_glm::Family;
+use epistat_glm::engine::GlmData;
+use epistat_glm::propensity::{Propensity, PropensityWeights as GlmPropensityWeights};
+use epistat_linalg::design::Terms;
 use epistat_linalg::{Mat, MatRef};
 
 use crate::balance::{
     BalanceWeights, GroupSummary, MeanDifference, OutcomeOptions, WeightVariance,
     WeightedRegression, summarise,
 };
-use crate::error::{Error, Model, Result, empty};
-use crate::shared::{
-    case_weights, check_arms, check_design, check_intercept, check_separation, fit_glm, glm_data,
-};
-use crate::stack::{Nuisance, fit_influence, root_glm, weighted_glm};
+use crate::error::{Error, Model, Result};
+use crate::shared::{check_arms, check_intercept};
+use crate::stack::{Nuisance, weighted_glm};
 
-/// The data of [`propensity_weights`].
-#[derive(Debug, Clone, Copy)]
-pub struct PropensityInput<'a> {
-    /// Whether each person is treated.
-    pub treatment: &'a [bool],
-    /// The design of the propensity model, one row per person, with an
-    /// intercept column.
-    pub design: MatRef<'a, f64>,
-    /// Case weights, 1 for each person when `None`; a person of weight 0
-    /// leaves the estimates.
-    pub weight: Option<CaseWeights<'a>>,
-}
-
-/// What [`propensity_weights`] does besides the data.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct PropensityOptions {
-    /// The population the weights refer to: [`Estimand::Ate`], the default,
-    /// [`Estimand::Att`], [`Estimand::Atc`] or [`Estimand::Ato`].
-    pub estimand: Estimand,
-}
-
-impl Default for PropensityOptions {
-    fn default() -> Self {
-        Self {
-            estimand: Estimand::Ate,
+epistat_core::spec! {
+    /// Inverse probability of treatment weighting from a logistic propensity
+    /// model, with outcome estimates whose variance includes the estimation
+    /// of the model: the treatment and case weights by name, the covariates
+    /// as terms, and the population of the weights.
+    ///
+    /// The propensity model and the weights are those of
+    /// [`epistat_glm::propensity::Propensity`], which [`IpwFit::propensity_model`]
+    /// gives; the outcome estimates are methods of the fit.
+    ///
+    /// ```
+    /// use epistat_causal::balance::OutcomeOptions;
+    /// use epistat_causal::ipw::Ipw;
+    /// use epistat_core::{Estimand, Table};
+    /// use epistat_linalg::design::Terms;
+    ///
+    /// let n = 200;
+    /// let age: Vec<f64> = (0..n).map(|i| (i % 10) as f64 / 10.0).collect();
+    /// let treatment: Vec<bool> = (0..n).map(|i| (i * 7) % 10 < 3 + i % 4).collect();
+    /// let outcome: Vec<f64> = (0..n)
+    ///     .map(|i| f64::from(u8::from((i * 13) % 10 < 4 + usize::from(treatment[i]) * 2)))
+    ///     .collect();
+    /// let cohort = Table::builder()
+    ///     .f64("age", &age)
+    ///     .bool("statin", &treatment)
+    ///     .build()?;
+    /// let w = Ipw::new(Estimand::Ate)
+    ///     .treatment("statin")
+    ///     .terms(Terms::new().numeric("age"))
+    ///     .fit(&cohort)?;
+    /// let risks = w.mean_difference(&outcome, None, &OutcomeOptions::default())?;
+    /// assert!(risks.contrast.difference.se.is_some());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct Ipw {
+        required {
+            /// The population the weights refer to: [`Estimand::Ate`],
+            /// [`Estimand::Att`], [`Estimand::Atc`] or [`Estimand::Ato`].
+            estimand / get_estimand: Estimand, r "estimand";
         }
+        optional {
+            /// The covariates of the propensity model.
+            terms / get_terms: Terms = Terms::new(), r "formula";
+            /// What the propensity model accepts of a fit it flags:
+            /// non-convergence and separation are refused unless accepted
+            /// here.
+            nuisance_policy / get_nuisance_policy: FitPolicy = FitPolicy::strict(), r _;
+            /// What a null in a column a role or term reads does: refused by
+            /// default, or with [`Missing::DropRows`] its row left out and
+            /// counted in the diagnostics.
+            missing / get_missing: Missing = Missing::Error, r "na.action";
+        }
+        maybe {
+            /// The column of the treatment, a bool or 0 and 1.
+            treatment / get_treatment: String, r "formula";
+            /// The column of the case weights and what they mean.
+            weights / get_weights: Weights, r "s.weights";
+        }
+    }
+}
+
+impl Ipw {
+    /// The propensity specification of glm the weights come from.
+    fn propensity(&self) -> Propensity {
+        let mut spec = Propensity::new()
+            .estimand(self.estimand)
+            .terms(self.terms.clone())
+            .policy(self.nuisance_policy)
+            .missing(self.missing);
+        if let Some(treatment) = &self.treatment {
+            spec = spec.treatment(treatment.clone());
+        }
+        if let Some(weights) = &self.weights {
+            spec = spec.weights(weights.clone());
+        }
+        spec
+    }
+
+    /// Checks the estimand: the four with weights here.
+    fn check(&self) -> Result<()> {
+        if matches!(
+            self.estimand,
+            Estimand::Ate | Estimand::Att | Estimand::Atc | Estimand::Ato
+        ) {
+            Ok(())
+        } else {
+            Err(Error::invalid(
+                "estimand",
+                "is not estimated; the estimands are ATE, ATT, ATC and ATO",
+            ))
+        }
+    }
+
+    /// Fits the propensity model to `data`, the treatment and case weights
+    /// read from the columns the specification names and the design built
+    /// from its terms with an intercept, and weights the persons.
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Failed`] with [`Error::Invalid`] for an estimand other
+    /// than the ATE, ATT, ATC and ATO and an arm without persons of positive
+    /// weight, [`Error::Fit`] with the errors of
+    /// [`Propensity::fit`](epistat_glm::propensity::Propensity::fit), among
+    /// them a model the nuisance policy refuses and fitted probabilities
+    /// numerically 0 or 1, and [`Error::Aliased`] and
+    /// [`Error::NotConverged`] for a propensity model that has an aliased
+    /// column or does not converge.
+    pub fn fit(&self, data: &Table<'_>) -> core::result::Result<IpwFit, FitError<IpwFit, Error>> {
+        self.check()?;
+        let weights = self.propensity().fit(data).map_err(propensity_error)?;
+        Ok(self.weigh(weights)?)
+    }
+
+    /// The weights from a propensity model fitted to `data`, whose response
+    /// is the treatment in 0 and 1 and whose design has an intercept column,
+    /// the engine of [`fit`](Self::fit). The specification's roles and
+    /// terms are not read.
+    ///
+    /// # Errors
+    ///
+    /// As [`fit`](Self::fit), and [`Error::Invalid`] for a design without an
+    /// intercept.
+    pub fn fit_data(
+        &self,
+        data: &GlmData<'_>,
+    ) -> core::result::Result<IpwFit, FitError<IpwFit, Error>> {
+        self.check()?;
+        check_intercept("design", data.x())?;
+        let weights = self.propensity().fit_data(data).map_err(propensity_error)?;
+        Ok(self.weigh(weights)?)
+    }
+
+    /// The weights of `fit` with the influences their outcome estimates
+    /// need.
+    fn weigh(&self, fit: GlmPropensityWeights) -> Result<IpwFit> {
+        let n = fit.treatment().len();
+        let s = fit
+            .case_weights()
+            .map_or_else(|| vec![1.0; n], <[f64]>::to_vec);
+        check_arms(&s, fit.treatment())?;
+        let influence = fit
+            .influence()
+            .map_err(|e| Error::fit(Model::Propensity, e))?;
+        let q = influence.n_columns();
+        let values = influence.as_slice();
+        let influence = Mat::from_fn(n, q, |i, j| values[i * q + j]);
+        let estimand = self.estimand;
+        let weights = fit.weights().to_vec();
+        let treated = summarise(
+            estimand != Estimand::Att,
+            true,
+            fit.treatment(),
+            &s,
+            &weights,
+        );
+        let controls = summarise(
+            estimand != Estimand::Atc,
+            false,
+            fit.treatment(),
+            &s,
+            &weights,
+        );
+        let balance = BalanceWeights::new(
+            estimand,
+            weights,
+            s,
+            fit.treatment().to_vec(),
+            controls,
+            treated,
+            fit.model().iterations(),
+            Nuisance {
+                influence,
+                dlog: fit.log_weight_derivative(),
+            },
+        );
+        Ok(IpwFit {
+            balance,
+            propensity: fit,
+            spec: self.clone(),
+        })
+    }
+}
+
+/// A refused or failed propensity fit as the error of the propensity model.
+fn propensity_error(error: FitError<GlmPropensityWeights, epistat_glm::Error>) -> Error {
+    Error::fit(Model::Propensity, error.into_error())
+}
+
+impl Estimator for Ipw {
+    type Fit = IpwFit;
+    type Error = Error;
+
+    fn fit(&self, data: &Table<'_>) -> core::result::Result<IpwFit, FitError<IpwFit, Error>> {
+        Self::fit(self, data)
+    }
+
+    /// The fit with the resample counts multiplying the case weights.
+    fn fit_resampled(
+        &self,
+        data: &Table<'_>,
+        counts: &[u32],
+    ) -> core::result::Result<IpwFit, FitError<IpwFit, Error>> {
+        self.check()?;
+        let weights = self
+            .propensity()
+            .fit_resampled(data, counts)
+            .map_err(propensity_error)?;
+        Ok(self.weigh(weights)?)
     }
 }
 
 /// Inverse probability of treatment weights and what the variance of the
 /// estimates that use them needs.
-#[non_exhaustive]
 #[derive(Debug, Clone)]
-pub struct PropensityWeights {
+pub struct IpwFit {
     balance: BalanceWeights,
-    propensity: Vec<f64>,
-    coefficients: Vec<f64>,
+    propensity: GlmPropensityWeights,
+    spec: Ipw,
 }
 
 /// The weight of a person in arm `treated` with propensity `e` for the
@@ -146,7 +332,7 @@ pub(crate) fn treatment_weight(estimand: Estimand, treated: bool, e: f64) -> (f6
     }
 }
 
-impl PropensityWeights {
+impl IpwFit {
     /// The population the weights refer to.
     #[must_use]
     pub const fn estimand(&self) -> Estimand {
@@ -174,13 +360,32 @@ impl PropensityWeights {
     /// The fitted propensity of each person.
     #[must_use]
     pub fn propensity(&self) -> &[f64] {
-        &self.propensity
+        self.propensity.propensity()
     }
 
     /// The coefficients of the propensity model, one per design column.
     #[must_use]
-    pub fn coefficients(&self) -> &[f64] {
-        &self.coefficients
+    pub fn coefficients(&self) -> Vec<f64> {
+        self.propensity.coefficients()
+    }
+
+    /// The propensity model and its weights.
+    #[must_use]
+    pub const fn propensity_model(&self) -> &GlmPropensityWeights {
+        &self.propensity
+    }
+
+    /// The specification that was fitted.
+    #[must_use]
+    pub const fn spec(&self) -> &Ipw {
+        &self.spec
+    }
+
+    /// The rows of the table the persons are, when rows with a null were
+    /// left out; `None` when every row was read.
+    #[must_use]
+    pub fn rows(&self) -> Option<&[usize]> {
+        self.propensity.rows()
     }
 
     /// The summary of the weights of the treated.
@@ -237,7 +442,7 @@ impl PropensityWeights {
     ///
     /// # Errors
     ///
-    /// Those of [`PropensityWeights::weighted_regression`]; [`Error::Invalid`]
+    /// Those of [`IpwFit::weighted_regression`]; [`Error::Invalid`]
     /// for another family, and the errors of the fit.
     pub fn weighted_glm(
         &self,
@@ -260,106 +465,49 @@ impl PropensityWeights {
     }
 }
 
-/// Inverse probability of treatment weights from a logistic propensity model
-/// of `treatment` on `design`, as the module documentation describes.
-///
-/// ```
-/// use epistat_causal::balance::OutcomeOptions;
-/// use epistat_causal::ipw::{PropensityInput, PropensityOptions, propensity_weights};
-/// use epistat_linalg::Mat;
-///
-/// let n = 200;
-/// let age: Vec<f64> = (0..n).map(|i| (i % 10) as f64 / 10.0).collect();
-/// let treatment: Vec<bool> = (0..n).map(|i| (i * 7) % 10 < 3 + i % 4).collect();
-/// let outcome: Vec<f64> = (0..n)
-///     .map(|i| f64::from(u8::from((i * 13) % 10 < 4 + usize::from(treatment[i]) * 2)))
-///     .collect();
-/// let design = Mat::from_fn(n, 2, |i, j| if j == 0 { 1.0 } else { age[i] });
-/// let input = PropensityInput { treatment: &treatment, design: design.as_ref(), weight: None };
-/// let w = propensity_weights(&input, &PropensityOptions::default())?;
-/// let risks = w.mean_difference(&outcome, None, &OutcomeOptions::default())?;
-/// assert!(risks.contrast.difference.se.is_some());
-/// # Ok::<(), epistat_causal::Error>(())
-/// ```
-///
-/// # Errors
-///
-/// [`Error::Input`] for a design of another number of rows than the
-/// treatment, without columns or with a value that is not finite, case
-/// weights of another length and no persons; [`Error::Invalid`] for an
-/// estimand other than the ATE, ATT, ATC and ATO, an arm without persons of
-/// positive weight and a design without an intercept; [`Error::Separation`]
-/// for fitted probabilities numerically 0 or 1; [`Error::Aliased`] and
-/// [`Error::NotConverged`] for a propensity model that has an aliased column
-/// or does not converge.
-pub fn propensity_weights(
-    input: &PropensityInput<'_>,
-    opts: &PropensityOptions,
-) -> Result<PropensityWeights> {
-    let n = input.treatment.len();
-    if n == 0 {
-        return Err(empty("treatment"));
+/// The coefficients of the propensity model.
+impl Tidy for IpwFit {
+    fn coefficients(&self, level: Level, variance: VarianceKind) -> Result<Coefficients> {
+        self.propensity
+            .model()
+            .coefficients(level, variance)
+            .map_err(|e| Error::fit(Model::Propensity, e))
     }
-    let estimand = opts.estimand;
-    if !matches!(
-        estimand,
-        Estimand::Ate | Estimand::Att | Estimand::Atc | Estimand::Ato
-    ) {
-        return Err(Error::invalid(
-            "estimand",
-            "is not estimated; the estimands are ATE, ATT, ATC and ATO",
-        ));
+
+    fn default_variance(&self) -> VarianceKind {
+        self.propensity.model().default_variance()
     }
-    let z = input.design;
-    check_design("design", z, n)?;
-    check_intercept("design", z)?;
-    let s = case_weights("weight", input.weight, n)?;
-    check_arms(&s, input.treatment)?;
-    let a: Vec<f64> = input
-        .treatment
-        .iter()
-        .map(|&t| f64::from(u8::from(t)))
-        .collect();
-    let model = Model::Propensity;
-    let data = glm_data(z, &a, Some(&s), None, model)?;
-    let glm = root_glm(Family::Binomial, Link::Logit);
-    let (fit, coefficients) = fit_glm(&glm, &data, model)?;
-    let e = fit.mean_at(z, None).map_err(|e| Error::fit(model, e))?;
-    check_separation(&e)?;
-    let influence = fit_influence(&fit, &data, model)?;
-    let (weights, kappa): (Vec<f64>, Vec<f64>) = (0..n)
-        .map(|i| treatment_weight(estimand, input.treatment[i], e[i]))
-        .unzip();
-    let dlog = Mat::from_fn(n, z.ncols(), |i, j| kappa[i] * z[(i, j)]);
-    let treated = summarise(
-        estimand != Estimand::Att,
-        true,
-        input.treatment,
-        &s,
-        &weights,
-    );
-    let controls = summarise(
-        estimand != Estimand::Atc,
-        false,
-        input.treatment,
-        &s,
-        &weights,
-    );
-    let balance = BalanceWeights::new(
-        estimand,
-        weights,
-        s,
-        input.treatment.to_vec(),
-        controls,
-        treated,
-        fit.iterations(),
-        Nuisance { influence, dlog },
-    );
-    Ok(PropensityWeights {
-        balance,
-        propensity: e,
-        coefficients,
-    })
+
+    fn level(&self) -> Level {
+        self.propensity.model().level()
+    }
+}
+
+impl Fitted for IpwFit {
+    type Error = Error;
+
+    fn diagnostics(&self) -> &Diagnostics {
+        self.propensity.diagnostics()
+    }
+
+    fn glance(&self) -> Glance {
+        let positive = self.sample_weight().iter().filter(|&&s| s > 0.0).count();
+        Glance::new(self.treatment().len(), positive)
+    }
+
+    fn to_table(&self) -> Table<'static> {
+        crate::fitted::tidy_table(self)
+    }
+}
+
+impl core::fmt::Display for IpwFit {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        let title = format!(
+            "Inverse probability of treatment weights, {}, propensity model",
+            self.estimand()
+        );
+        crate::fitted::display(self, &title, f)
+    }
 }
 
 #[cfg(test)]

@@ -276,7 +276,7 @@ pub mod prelude {
     pub use crate::counterfactual::{Intervention, standardise};
     pub use crate::gcomputation::{self, Gcomputation, GcomputationFit, RegressionForm};
     pub use crate::gformula::{self, GFormula, GFormulaOptions, PersonPeriods};
-    pub use crate::ipw::{self, PropensityInput, PropensityOptions, PropensityWeights};
+    pub use crate::ipw::{self, Ipw, IpwFit};
     pub use crate::positivity::{self, CellInput, OverlapInput, OverlapOptions};
     pub use crate::tmle::survival::{SurvivalGlmInput, SurvivalInput, SurvivalOptions};
     pub use crate::tmle::{self, Tmle, TmleFit};
