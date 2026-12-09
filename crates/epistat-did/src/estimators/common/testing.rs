@@ -5,19 +5,19 @@
 use crate::util::usize_to_f64;
 use epistat_linalg::Mat;
 
-/// Compute `X' W X` given a precomputed `X' W`.
+/// Compute $X^\top W X$ given a precomputed $X^\top W$.
 #[must_use]
 pub fn xt_w_x(x_t_w: &Mat<f64>, x: &Mat<f64>) -> Mat<f64> {
     x_t_w * x
 }
 
-/// Compute `X' W b` given a precomputed `X' W`.
+/// Compute $X^\top W b$ given a precomputed $X^\top W$.
 #[must_use]
 pub fn xt_w_b(x_t_w: &Mat<f64>, b: &Mat<f64>) -> Mat<f64> {
     x_t_w * b
 }
 
-/// Clamp propensity scores into `[epsilon, 1 - epsilon]`.
+/// Clamp propensity scores into $\lbrack \epsilon, 1 - \epsilon \rbrack$.
 #[must_use]
 pub fn trim(propensity_scores: &[f64], epsilon: f64) -> Vec<f64> {
     propensity_scores
@@ -47,7 +47,7 @@ pub fn stabilize(weights: &[f64]) -> Vec<f64> {
 /// # Returns
 /// Returns a finite estimate on valid finite inputs.
 ///
-/// Propensity scores are internally clamped to `[1e-6, 1 - 1e-6]`.
+/// Propensity scores are internally clamped to $\lbrack 10^{-6}, 1 - 10^{-6} \rbrack$.
 ///
 /// # Errors
 /// Returns an error on length mismatch, empty inputs, or non-finite values.

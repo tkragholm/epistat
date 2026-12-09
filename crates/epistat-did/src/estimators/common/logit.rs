@@ -3,7 +3,7 @@
 //! # Convergence
 //!
 //! The iterations are those of R's `glm`, which takes full Newton steps and
-//! stops when the deviance `D` changes by less than `epsilon (|D| + 0.1)`.
+//! stops when the deviance $D$ changes by less than $\epsilon (\lvert D \rvert + 0.1)$.
 //! When the covariates separate the arms, or nearly do, a step can overshoot
 //! to coefficients of about `1e15`. Every fitted value is then 0 or 1, some of
 //! them on the wrong side, the deviance cannot change any more, and `glm`
@@ -12,22 +12,23 @@
 //! with it can take over.
 //!
 //! A fit is therefore converged here only if its score also allows it. The
-//! second derivative of the log-likelihood along column `j` is at most
-//! `sum_i w_i x_ij^2 / 4` in size, because `mu (1 - mu) <= 1/4` \[1\]. With
-//! `s_j = sum_i w_i x_ij (y_i - mu_i)` the score of the column, changing
-//! coefficient `j` alone lowers the deviance by at least
+//! second derivative of the log-likelihood along column $j$ is at most
+//! $\sum_i w_i x_{ij}^2 / 4$ in size, because $\mu (1 - \mu) \le 1/4$ \[1\].
+//! With $s_j = \sum_i w_i x_{ij} (y_i - \mu_i)$ the score of the column,
+//! changing coefficient $j$ alone lowers the deviance by at least
 //!
-//! ```text
-//! 4 s_j^2 / sum_i w_i x_ij^2,
-//! ```
+//! $$
+//! \frac{4 s_j^2}{\sum_i w_i x_{ij}^2},
+//! $$
 //!
 //! a lower bound on the distance to the minimum that needs no matrix inverse
 //! and does not depend on the column's units. An iteration that has converged
 //! by `glm`'s rule, and contracts the distance by a factor of two or more per
-//! step, is within `epsilon (|D| + 0.1)` of the minimum. Newton steps contract
-//! quadratically near a maximum and by the factor `e` along a separating
-//! direction. So a fit whose bound exceeds `epsilon (|D| + 0.1)` for some
-//! column has not converged. `epsilon` is taken as at least the machine
+//! step, is within $\epsilon (\lvert D \rvert + 0.1)$ of the minimum. Newton
+//! steps contract quadratically near a maximum and by the factor $e$ along a
+//! separating direction. So a fit whose bound exceeds
+//! $\epsilon (\lvert D \rvert + 0.1)$ for some column has not converged.
+//! $\epsilon$ is taken as at least the machine
 //! epsilon, the relative precision of the deviance.
 //!
 //! A separated fit that follows the likelihood to its limit passes: its
@@ -124,11 +125,11 @@ pub fn is_separation(error: &GlmError) -> bool {
 }
 
 /// Whether no column's score shows that the deviance can still fall by more
-/// than `tolerance (|deviance| + 0.1)`; see the
+/// than $\text{tolerance} \cdot (\lvert \text{deviance} \rvert + 0.1)$; see the
 /// [module documentation](self#convergence).
 ///
 /// `weight` is the weight of a row and `residual` its weighted residual
-/// `w (y - mu)`. Columns outside the model, `in_model` false, do not count.
+/// $w (y - \mu)$. Columns outside the model, `in_model` false, do not count.
 fn score_allows_maximum(
     design: MatRef<'_, f64>,
     weight: impl Fn(usize) -> f64,
@@ -158,10 +159,11 @@ fn score_allows_maximum(
 /// Rows with the same design row are collapsed to one row with a count and a
 /// number of successes. Grouped and ungrouped IRLS take the same steps, but
 /// the grouped deviance lacks the saturated term of the ungrouped one, so
-/// `glm`'s test `|D - D_old| / (|D| + 0.1) < epsilon` would stop at another
-/// iteration. This fit takes the first step from R's starting means
-/// `(y + 0.5) / 2`, then steps with [`Glm::fit`] from the coefficients so far,
-/// and applies the test to the ungrouped deviance. It therefore stops at the
+/// `glm`'s test
+/// $\lvert D - D_{\text{old}} \rvert / (\lvert D \rvert + 0.1) < \epsilon$
+/// would stop at another iteration. This fit takes the first step from R's
+/// starting means $(y + 0.5) / 2$, then steps with [`Glm::fit`] from the
+/// coefficients so far, and applies the test to the ungrouped deviance. It therefore stops at the
 /// iteration `glm` stops at on the ungrouped rows, and gives the same
 /// coefficients. Step halving in a step is limited to one halving.
 ///
@@ -271,8 +273,8 @@ pub fn fit_logit_collapsed(
     })
 }
 
-/// `-2 sum_g (s_g ln mu_g + (n_g - s_g) ln(1 - mu_g))`, the deviance of the
-/// ungrouped rows, at the means of [`fitted_mean`].
+/// $-2 \sum_g \lbrace s_g \log \mu_g + (n_g - s_g) \log(1 - \mu_g) \rbrace$,
+/// the deviance of the ungrouped rows, at the means of [`fitted_mean`].
 fn ungrouped_deviance(grouped: MatRef<'_, f64>, beta: &[f64], n: &[f64], s: &[f64]) -> f64 {
     let mut total = 0.0;
     for g in 0..grouped.nrows() {

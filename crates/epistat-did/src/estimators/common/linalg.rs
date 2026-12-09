@@ -14,20 +14,20 @@ pub(crate) fn product(lhs: MatRef<'_, f64>, rhs: MatRef<'_, f64>) -> Mat<f64> {
     out
 }
 
-/// Solve `(A + lambda I) X = B` for `X` by LU with partial pivoting, the
+/// Solve $(A + \lambda I) X = B$ for $X$ by LU with partial pivoting, the
 /// normal equations of the outcome regressions with a ridge `lambda` on every
 /// diagonal entry, the intercept's included.
 ///
-/// The ridge is absolute, not scaled to the diagonal of `A`, and no other
-/// factorisation is tried: a singular or nearly singular `A` plus a small
+/// The ridge is absolute, not scaled to the diagonal of $A$, and no other
+/// factorisation is tried: a singular or nearly singular $A$ plus a small
 /// ridge gives a finite solution that can be far from a least-squares one,
 /// and nothing in the result says so. R's `lm`, which the outcome
 /// regressions of `DRDID` use, has no ridge and reports aliased columns as
 /// `NA`; the parity tests set `lambda` to 0.
 ///
 /// # Errors
-/// Returns an error if `lambda` is not finite and non-negative, `A` is not
-/// square or `B` has another number of rows, or the solution contains a
+/// Returns an error if `lambda` is not finite and non-negative, $A$ is not
+/// square or $B$ has another number of rows, or the solution contains a
 /// non-finite value.
 pub fn ridge_solve_lu(
     mut a: Mat<f64>,
@@ -52,7 +52,7 @@ pub fn ridge_solve_lu(
     .map_err(|_| NON_FINITE)
 }
 
-/// Solve a dense linear system `A x = b` using Cholesky when possible.
+/// Solve a dense linear system $A x = b$ using Cholesky when possible.
 ///
 /// Fallback chain, each attempt running on one thread:
 /// 1. Cholesky (`LLT`) on SPD matrices.
@@ -68,7 +68,7 @@ pub fn solve_spd_system(a: &[f64], b: &[f64]) -> Result<Vec<f64>, &'static str> 
     solve_flat(a, b, &Attempt::SYMMETRIC)
 }
 
-/// Solve a dense linear system `A X = B` where `A` is square and `B` may have
+/// Solve a dense linear system $A X = B$ where $A$ is square and $B$ may have
 /// multiple right-hand sides.
 ///
 /// The same fallback chain as [`solve_spd_system`] is applied.
@@ -86,7 +86,7 @@ pub fn solve_spd_system_multi_rhs(a: &[f64], rhs: &Mat<f64>) -> Result<Mat<f64>,
         .map_err(|_| NON_FINITE)
 }
 
-/// Solve a dense linear system `A x = b` with robust full-pivot LU.
+/// Solve a dense linear system $A x = b$ with robust full-pivot LU.
 ///
 /// This explicit path is intended for rank-deficient or near-singular systems.
 ///
@@ -98,11 +98,11 @@ pub fn solve_general_system_robust(a: &[f64], b: &[f64]) -> Result<Vec<f64>, &'s
     solve_flat(a, b, &[Attempt::plain(Method::FullPivLu)])
 }
 
-/// Solve a dense linear system `A x = b` from flat row-major inputs.
+/// Solve a dense linear system $A x = b$ from flat row-major inputs.
 ///
 /// # Arguments
-/// - `a`: Flattened `n x n` coefficient matrix in row-major order.
-/// - `b`: Right-hand side vector with length `n`.
+/// - `a`: Flattened $n \times n$ coefficient matrix in row-major order.
+/// - `b`: Right-hand side vector with length $n$.
 ///
 /// # Errors
 /// Returns an error if:
@@ -137,7 +137,7 @@ impl SpdCholeskyScratch {
         }
     }
 
-    /// Solve `A x = b` by Cholesky, `A` row-major.
+    /// Solve $A x = b$ by Cholesky, $A$ row-major.
     ///
     /// # Errors
     /// Returns an error if dimensions mismatch, the factorisation fails, or the

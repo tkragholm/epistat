@@ -2,15 +2,17 @@
 //!
 //! The local-linear estimator implemented here is intended for semiparametric
 //! nuisance estimation in repeated-cross-section workflows such as
-//! [`DiD_CC`](crate::methods::did_cc). For a query point `x`, it fits a local
-//! weighted least-squares regression of `Y` on `[1, X - x]`, where weights are
+//! [`DiD_CC`](crate::methods::did_cc). For a query point $x$, it fits a local
+//! weighted least-squares regression of $Y$ on $(1, X - x)$, where weights are
 //! the product of sampling weights and Gaussian kernel weights. The fitted
-//! intercept is the estimated conditional mean `m(x)`.
+//! intercept is the estimated conditional mean $m(x)$.
 //!
-//! References:
-//! - Fan, J. and Gijbels, I. (1996). *Local Polynomial Modelling and Its
-//!   Applications*.
-//! - Sant'Anna, P. H. C. and Xu, L. (2026). `DiD_CC`.
+//! # References
+//!
+//! 1. Fan J, Gijbels I. Local polynomial modelling and its applications.
+//!    London: Chapman & Hall; 1996.
+//! 2. Sant'Anna PHC, Xu Q. Difference-in-differences with compositional
+//!    changes. Working paper, 2023.
 
 use epistat_linalg::{Mat, MatRef};
 use std::collections::HashMap;
