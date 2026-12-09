@@ -10,9 +10,9 @@
 //! $$
 //! \begin{array}{lll}
 //! \text{0:} & 0, & \cr
-//! \text{1:} & n_u / n_s, & \text{the arm's share,} \cr
-//! \text{own:} & x_{u,\text{case}} / n_s, & \text{the arm's observed risk } r_u, \cr
-//! \text{cross} + s\text{:} & (n_u / n_s) (x_{t,\text{case}} / n_t + s), & \text{the other arm's risk } r_t \text{, moved by } s,
+//! \text{1:} & n_u / n_s, & \text{the share of the arm,} \cr
+//! \text{own:} & x_{u,\text{case}} / n_s, & \text{the observed risk } r_u \text{ of the arm}, \cr
+//! \text{cross} + s\text{:} & (n_u / n_s) (x_{t,\text{case}} / n_t + s), & \text{the risk } r_t \text{ of the other arm, moved by } s,
 //! \end{array}
 //! $$
 //!
