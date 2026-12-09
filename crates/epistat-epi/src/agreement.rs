@@ -3,17 +3,21 @@
 //!
 //! # Formulas
 //!
-//! With `tp` true positives, `fn` false negatives, `fp` false positives and
-//! `tn` true negatives against the reference, and `n` their sum,
+//! With $\mathit{tp}$ true positives, $\mathit{fn}$ false negatives,
+//! $\mathit{fp}$ false positives and $\mathit{tn}$ true negatives against the
+//! reference, and $n$ their sum,
 //!
-//! ```text
-//! sensitivity                = tp / (tp + fn)
-//! specificity                = tn / (tn + fp)
-//! positive predictive value  = tp / (tp + fp)
-//! negative predictive value  = tn / (tn + fn)
-//! kappa                      = (p_o - p_e) / (1 - p_e),
-//! p_o = (tp + tn) / n,   p_e = ((tp + fn)(tp + fp) + (fn + tn)(fp + tn)) / n^2
-//! ```
+//! $$
+//! \begin{aligned}
+//! \text{sensitivity} &= \mathit{tp} / (\mathit{tp} + \mathit{fn}) \cr
+//! \text{specificity} &= \mathit{tn} / (\mathit{tn} + \mathit{fp}) \cr
+//! \text{positive predictive value} &= \mathit{tp} / (\mathit{tp} + \mathit{fp}) \cr
+//! \text{negative predictive value} &= \mathit{tn} / (\mathit{tn} + \mathit{fn}) \cr
+//! \kappa &= \frac{p_o - p_e}{1 - p_e}, \cr
+//! p_o &= \frac{\mathit{tp} + \mathit{tn}}{n}, \qquad
+//! p_e = \frac{(\mathit{tp} + \mathit{fn})(\mathit{tp} + \mathit{fp}) + (\mathit{fn} + \mathit{tn})(\mathit{fp} + \mathit{tn})}{n^2}
+//! \end{aligned}
+//! $$
 //!
 //! Kappa is Cohen's \[1\]: the agreement beyond what the two margins give by
 //! chance, as a share of the most there could be.
@@ -22,14 +26,14 @@
 //!
 //! A proportion is `None` when its denominator is zero. Kappa is `None` for an
 //! empty table and for a table in which the reference has one class only;
-//! with both classes present `p_e` is below 1. With one reference class the formula gives exactly 0
+//! with both classes present $p_e$ is below 1. With one reference class the formula gives exactly 0
 //! whatever the classification does, which is the absence of a measurement
 //! rather than poor agreement, as in a stratum in which everyone is a
 //! reference case. Kappa depends on the prevalence of the reference class, so
 //! high agreement can go with a low kappa \[2\].
 //!
 //! The cells are `f64`, so a table may be weighted or the sum of resampled
-//! clusters. For counts below `2^26` the sums and products are exact, and
+//! clusters. For counts below $2^{26}$ the sums and products are exact, and
 //! every result is the correctly rounded quotient of exact integers.
 //!
 //! # Bootstrap
@@ -39,7 +43,9 @@
 //! of each classification in every replicate. All classifications share the
 //! draws, so measures of different classifications are dependent as their
 //! point estimates are. A replicate's table is the per-cluster cells weighted
-//! by how often each cluster is drawn, so no rows are copied.
+//! by how often each cluster is drawn, so no rows are copied. The module
+//! gives no analytic variance: the spread of a measure over the replicates
+//! is its bootstrap variance.
 //!
 //! # References
 //!
@@ -91,7 +97,7 @@ impl Classification {
         }
     }
 
-    /// `tp / (tp + fn)`, `None` without a reference positive.
+    /// $\mathit{tp} / (\mathit{tp} + \mathit{fn})$, `None` without a reference positive.
     #[must_use]
     pub fn sensitivity(&self) -> Option<f64> {
         proportion(
@@ -100,7 +106,7 @@ impl Classification {
         )
     }
 
-    /// `tn / (tn + fp)`, `None` without a reference negative.
+    /// $\mathit{tn} / (\mathit{tn} + \mathit{fp})$, `None` without a reference negative.
     #[must_use]
     pub fn specificity(&self) -> Option<f64> {
         proportion(
@@ -109,7 +115,7 @@ impl Classification {
         )
     }
 
-    /// `tp / (tp + fp)`, `None` without a positive classification.
+    /// $\mathit{tp} / (\mathit{tp} + \mathit{fp})$, `None` without a positive classification.
     #[must_use]
     pub fn positive_predictive_value(&self) -> Option<f64> {
         proportion(
@@ -118,7 +124,7 @@ impl Classification {
         )
     }
 
-    /// `tn / (tn + fn)`, `None` without a negative classification.
+    /// $\mathit{tn} / (\mathit{tn} + \mathit{fn})$, `None` without a negative classification.
     #[must_use]
     pub fn negative_predictive_value(&self) -> Option<f64> {
         proportion(
@@ -332,8 +338,8 @@ mod tests {
     use super::{Bootstrap, Classification, cluster_bootstrap};
 
     /// Cohen's example of two raters, written as a classification and a
-    /// reference: 45 and 15 agreements, 25 and 15 disagreements, so p_o =
-    /// 0.6, p_e = 0.54 and kappa = 0.06 / 0.46.
+    /// reference: 45 and 15 agreements, 25 and 15 disagreements, so
+    /// $p_o = 0.6$, $p_e = 0.54$ and $\kappa = 0.06 / 0.46$.
     #[test]
     fn kappa_of_a_worked_table() {
         let table = Classification::new(45.0, 15.0, 25.0, 15.0);
