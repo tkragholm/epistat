@@ -23,6 +23,7 @@ pub(crate) mod moments;
 pub mod predict;
 pub mod residuals;
 pub(crate) mod sweep;
+mod table;
 pub mod tt;
 pub mod zph;
 pub use anova::{AnovaRow, AnovaTable, anova, anova_terms};

@@ -1003,6 +1003,9 @@ impl Cox {
             fit.coding = Some(design.coding().clone());
             fit.offset_column = self.get_offset().cloned();
             fit.baseline = *self.get_baseline();
+            if counts.is_none() {
+                fit.record.table = Some(Box::new(self.clone()));
+            }
             if counts.is_none() && self.get_cause().is_none() && fit.baseline == Baseline::Kept {
                 fit.horizon = HorizonBasis::of(&fit, &surv, design.x(), &bound, self)
                     .map(Box::new);

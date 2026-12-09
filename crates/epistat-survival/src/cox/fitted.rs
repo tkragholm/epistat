@@ -61,6 +61,9 @@ pub(crate) struct Record {
     /// Whether the case weights were sampling weights, which have no
     /// model-based variance.
     pub(crate) sampling: bool,
+    /// The specification of a fit made from a table, so that a later call
+    /// given the table binds its columns again.
+    pub(crate) table: Option<Box<Cox>>,
 }
 
 impl PartialEq for Record {
@@ -92,6 +95,7 @@ impl Record {
             design: 0,
             columns: 0,
             sampling: false,
+            table: None,
         }
     }
 
@@ -109,6 +113,7 @@ impl Record {
             design: fingerprint_design(x),
             columns: x.ncols(),
             sampling: data.weight_kind() == WeightKind::Sampling,
+            table: None,
         }
     }
 }
@@ -917,10 +922,10 @@ impl Predict for CoxModelFit {
             }
         }
         Ok(Table::builder()
-            .f64("estimate", Col::from_options(&estimate))
-            .f64("se", Col::from_options(&se))
-            .f64("lower", Col::from_options(&lower))
-            .f64("upper", Col::from_options(&upper))
+            .col("estimate", Col::from_options(&estimate))
+            .col("se", Col::from_options(&se))
+            .col("lower", Col::from_options(&lower))
+            .col("upper", Col::from_options(&upper))
             .build()?)
     }
 }
