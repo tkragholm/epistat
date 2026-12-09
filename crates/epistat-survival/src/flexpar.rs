@@ -65,7 +65,7 @@
 //!
 //! # Excess hazard
 //!
-//! With an expected hazard `bhazard` given to [`fit`] the model is for the excess hazard of
+//! With an expected hazard [`bhazard`](Flexpar::bhazard) the model is for the excess hazard of
 //! Nelson et al. (2007): the observed hazard is `h*(t) + h_E(t | x)`, with `h*`
 //! the expected hazard of the reference population, given for each row at its
 //! exit time, and `h_E = e^eta eta'(u) / t` the hazard of the model on the
@@ -87,7 +87,7 @@
 //! # Algorithm
 //!
 //! Newton's method with the analytic score and observed information
-//! ([`fit`]), starting from the baseline spline fitted by weighted least squares
+//! ([`Flexpar::fit`]), starting from the baseline spline fitted by weighted least squares
 //! to the transformed Nelson-Aalen estimate (a straight line in `ln t`
 //! where that fit has `eta'(u) <= 0` at an event). A step that does not raise the
 //! log likelihood or leaves the set where `eta'(u) > 0` at every event is
@@ -157,17 +157,24 @@ mod start;
 
 use std::collections::HashSet;
 
-use epistat_core::{Covariance, InputError, check};
+use epistat_core::role::{Role, Weights};
+use epistat_core::{
+    CodeOrder, Covariance, Diagnostics, Estimator, FitError, FitPolicy, InputError, Level, Missing,
+    Table, WeightKind, check,
+};
+use epistat_linalg::design::Terms;
 use epistat_inference::sandwich::sandwich_with_inverse;
 use epistat_linalg::{Mat, MatRef, row_scaled_gram};
 
 use self::design::{Design, Spline, TvcTerm};
 use self::model::{Block, Model, maximise};
+use crate::bind::{self, Roles};
 use crate::check::refuse_non_finite_matrix;
 use crate::covariance;
 use crate::error::{Error, Result};
+use crate::fitted::Naming;
 use crate::ldl;
-use crate::surv::SurvData;
+use crate::surv::{Surv, SurvData};
 
 pub use self::predict::{
     FlexparContrast, FlexparPredictOptions, FlexparPrediction, Predict, contrast, predict,
@@ -175,6 +182,8 @@ pub use self::predict::{
 
 /// The scale on which the survivor function is linear in the covariates.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 #[non_exhaustive]
 pub enum FlexparScale {
     /// The log cumulative hazard `ln(-ln S)`: proportional hazards.
@@ -185,59 +194,234 @@ pub enum FlexparScale {
     Probit,
 }
 
-/// A covariate whose effect changes with time: the column of `x` times a spline
-/// in `ln t` of `df` degrees of freedom without an intercept.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// A covariate whose effect changes with time: the coefficient named
+/// `coefficient` times a spline in `ln t` of `df` degrees of freedom without
+/// an intercept.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(deny_unknown_fields))]
 pub struct TimeVarying {
-    /// The column of the covariate matrix.
-    pub column: usize,
+    /// The name of the coefficient, as the design names it (`age`,
+    /// `sex[M]`), or `x0, x1, ..` for a design given to
+    /// [`Flexpar::fit_data`].
+    pub coefficient: String,
     /// The degrees of freedom of the spline, at least 1. One is a linear
     /// function of `ln t`.
     pub df: usize,
 }
 
-/// The settings of a fit.
-#[derive(Clone, Debug, PartialEq)]
-pub struct FlexParOptions {
-    /// The scale of the model.
-    pub scale: FlexparScale,
-    /// The degrees of freedom of the baseline spline besides its intercept, at least 1.
-    pub df: usize,
-    /// The knots of the baseline on the `ln t` scale, boundary knots included
-    /// and `df + 1` in all, or `None` for the smallest and largest log event
-    /// time and the quantiles between them.
-    pub knots: Option<Vec<f64>>,
-    /// The time-varying effects.
-    pub tvc: Vec<TimeVarying>,
-    /// Convergence is declared when the Newton decrement is at most
-    /// `tolerance (1 + |log likelihood|)`.
-    pub tolerance: f64,
-    /// The most Newton iterations in one run of the method.
-    pub max_iterations: usize,
-}
-
-impl Default for FlexParOptions {
-    fn default() -> Self {
+impl TimeVarying {
+    /// The coefficient named `coefficient` with a spline of `df` degrees of
+    /// freedom.
+    #[must_use]
+    pub fn new(coefficient: impl Into<String>, df: usize) -> Self {
         Self {
-            scale: FlexparScale::Hazard,
-            df: 3,
-            knots: None,
-            tvc: Vec::new(),
-            tolerance: 1e-12,
-            max_iterations: 50,
+            coefficient: coefficient.into(),
+            df,
         }
     }
 }
 
-impl FlexParOptions {
-    /// The defaults with the scale and degrees of freedom given.
-    #[must_use]
-    pub fn new(scale: FlexparScale, df: usize) -> Self {
-        Self {
-            scale,
-            df,
-            ..Self::default()
+epistat_core::spec! {
+    /// A flexible parametric survival model of Royston and Parmar,
+    /// `rstpm2::stpm2` and `flexsurv::flexsurvspline`: the outcome, the
+    /// terms, the clusters, weights, offset and expected hazard by column
+    /// name, the scale, the spline and the controls of the fit.
+    ///
+    /// [`fit`](Self::fit) reads the roles from a [`Table`] and builds the
+    /// design from [`terms`](Self::terms) without an intercept, which the
+    /// baseline spline has. A fit that did not converge is refused with the
+    /// fit inside the error, and one that diverges, a coefficient above 30
+    /// in absolute value, as separation, unless [`policy`](Self::policy)
+    /// accepts them.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct Flexpar {
+        required {
+            /// The outcome: the exit time, the entry time for left
+            /// truncation, and the event status, one code.
+            surv / get_surv: Surv, r "formula";
         }
+        optional {
+            /// The covariates, built into the design without an intercept.
+            terms / get_terms: Terms = Terms::new(), r "formula";
+            /// The scale of the model.
+            scale / get_scale: FlexparScale = FlexparScale::Hazard, r "scale";
+            /// The degrees of freedom of the baseline spline besides its
+            /// intercept, at least 1.
+            df / get_df: usize = 3, r "df";
+            /// The time-varying effects.
+            tvc / get_tvc: Vec<TimeVarying> = Vec::new(), r "tvc";
+            /// Convergence is declared when the Newton decrement is at most
+            /// `tolerance (1 + |log likelihood|)`.
+            tolerance / get_tolerance: f64 = 1e-12, r _;
+            /// The most Newton iterations in one run of the method.
+            max_iterations / get_max_iterations: usize = 50, r _;
+            /// What the fit accepts of a result it flags.
+            policy / get_policy: FitPolicy = FitPolicy::strict(), r _;
+            /// The level of every interval the fit reports.
+            level / get_level: Level = Level::P95, r _;
+            /// What a null in a column a role or term reads does.
+            missing / get_missing: Missing = Missing::Error, r "na.action";
+            /// The order in which the cluster and id roles number their
+            /// labels.
+            code_order / get_code_order: CodeOrder = CodeOrder::Natural, r _;
+        }
+        maybe {
+            /// The knots of the baseline on the `ln t` scale, boundary knots
+            /// included and `df + 1` in all. Unset, the smallest and largest
+            /// log event time and the quantiles between them.
+            knots / get_knots: Vec<f64>, r "knots";
+            /// The column of the clusters of the robust variance, which it
+            /// makes the default of the coefficient table.
+            cluster / get_cluster: String, r "cluster";
+            /// The column of the person of each row, which a scale other
+            /// than the hazard needs to refuse split follow-up.
+            id / get_id: String, r _;
+            /// The column of the case weights and what they mean. Sampling
+            /// weights need a cluster role.
+            weights / get_weights: Weights, r "weights";
+            /// The column of the offset, added to the linear predictor.
+            offset / get_offset: String, r "offset";
+            /// The column of the expected hazard of the reference population
+            /// at each row's exit time, for an excess hazard model on the
+            /// hazard scale.
+            bhazard / get_bhazard: String, r "bhazard";
+        }
+    }
+}
+
+impl Flexpar {
+    fn roles(&self) -> Roles<'_> {
+        Roles {
+            surv: Some(self.get_surv()),
+            weights: self.get_weights(),
+            offset: self.get_offset().map(String::as_str),
+            cluster: self.get_cluster().map(String::as_str),
+            id: self.get_id().map(String::as_str),
+            order: *self.get_code_order(),
+            terms: Some(self.get_terms()),
+            ..Roles::default()
+        }
+    }
+
+    /// Fits the model to `data`, with the coefficients named by the design.
+    /// See the [module documentation](self) for the method.
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Refused`] with the fit when it did not converge or
+    /// diverges, unless the [`policy`](Self::policy) accepts it.
+    /// [`FitError::Failed`] for a role that is not set, a column that is
+    /// missing, of the wrong kind or null, a design that cannot be built, a
+    /// time-varying effect of a coefficient the design does not have, and
+    /// the errors of [`fit_data`](Self::fit_data).
+    pub fn fit(&self, data: &Table<'_>) -> core::result::Result<FlexParFit, FitError<FlexParFit, Error>> {
+        self.fit_counted(data, None)
+    }
+
+    fn fit_counted(
+        &self,
+        data: &Table<'_>,
+        counts: Option<&[u32]>,
+    ) -> core::result::Result<FlexParFit, FitError<FlexParFit, Error>> {
+        let roles = self.roles();
+        let bhazard = self.get_bhazard().map(String::as_str);
+        let mut columns = roles.columns();
+        columns.extend(bhazard);
+        let kept = bind::Kept::rows(data, &columns, *self.get_missing(), counts)?;
+        let table = kept.table(data);
+        let expected = bhazard
+            .map(|name| Role::new("bhazard", name).numeric(table))
+            .transpose()
+            .map_err(Error::from)?;
+        let bound = bind::bind(&roles, table, kept.counts(counts))?;
+        let design = bound
+            .design()
+            .ok_or_else(|| Error::internal("a flexpar specification has terms"))?;
+        let surv = bound.data()?;
+        if bound.weight_kind() == WeightKind::Sampling && surv.cluster().is_none() {
+            return Err(sampling_without_cluster().into());
+        }
+        let result = self.fit_named(
+            &surv,
+            design.x(),
+            expected.as_ref().map(|c| c.values()),
+            Naming::of(design),
+        );
+        bind::finish(result, |mut fit| {
+            kept.record(&mut fit.diagnostics);
+            Ok(fit)
+        })
+    }
+
+    /// Fits the model to the design `x` on `data`, the engine of
+    /// [`fit`](Self::fit). `x` has one column for each covariate and no
+    /// intercept, since the baseline has its own; the coefficients are
+    /// named `x0, x1, ..`. `bhazard` is the expected hazard of the
+    /// reference population at the exit time of each row, for an excess
+    /// hazard model, or `None` for an ordinary model.
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Refused`] as for [`fit`](Self::fit). [`FitError::Failed`]
+    /// with an input error for inputs of other lengths, a covariate that is
+    /// not finite, an event code above 1, a time of a used row that is not
+    /// positive, a time-varying effect of a coefficient that is not there
+    /// or is aliased, knots that are not increasing (which is what ties among
+    /// the event times do to the quantiles), no events or fewer events than
+    /// parameters, a start value that makes the model undefined, a subject
+    /// with several rows under a scale other than the hazard, and sampling
+    /// weights without clusters.
+    pub fn fit_data(
+        &self,
+        data: &SurvData<'_>,
+        x: MatRef<'_, f64>,
+        bhazard: Option<&[f64]>,
+    ) -> core::result::Result<FlexParFit, FitError<FlexParFit, Error>> {
+        if data.weight_kind() == WeightKind::Sampling && data.cluster().is_none() {
+            return Err(sampling_without_cluster().into());
+        }
+        self.fit_named(data, x, bhazard, Naming::default())
+    }
+
+    fn fit_named(
+        &self,
+        data: &SurvData<'_>,
+        x: MatRef<'_, f64>,
+        bhazard: Option<&[f64]>,
+        naming: Naming,
+    ) -> core::result::Result<FlexParFit, FitError<FlexParFit, Error>> {
+        let names = naming.names(x.ncols());
+        let mut fit = fit(data, x, bhazard, self, &names)?;
+        fit.sampling = data.weight_kind() == WeightKind::Sampling;
+        fit.naming = naming;
+        fit.level = *self.get_level();
+        bind::settle(fit, |fit| &mut fit.diagnostics, *self.get_policy())
+    }
+}
+
+fn sampling_without_cluster() -> Error {
+    Error::missing(
+        "cluster: sampling weights have no model-based variance, so the robust one needs a \
+         cluster column, one code per person for one row per person",
+    )
+}
+
+impl Estimator for Flexpar {
+    type Fit = FlexParFit;
+    type Error = Error;
+
+    fn fit(&self, data: &Table<'_>) -> core::result::Result<FlexParFit, FitError<FlexParFit, Error>> {
+        Self::fit(self, data)
+    }
+
+    /// The fit with the resample counts as frequency weights.
+    fn fit_resampled(
+        &self,
+        data: &Table<'_>,
+        counts: &[u32],
+    ) -> core::result::Result<FlexParFit, FitError<FlexParFit, Error>> {
+        self.fit_counted(data, Some(counts))
     }
 }
 
@@ -289,10 +473,6 @@ pub struct FlexParFit {
     pub knots: Vec<f64>,
     /// The scale of the model.
     pub scale: FlexparScale,
-    /// The Newton iterations used, with those after a BFGS run.
-    pub iterations: usize,
-    /// Whether the Newton decrement fell below the tolerance.
-    pub converged: bool,
     /// Whether Newton's method stopped without converging and the estimate
     /// is that of Newton's method again from the minimum BFGS found.
     pub after_bfgs: bool,
@@ -309,6 +489,12 @@ pub struct FlexParFit {
     pub n_events: f64,
     design: Design,
     theta: Vec<f64>,
+    pub(crate) sampling: bool,
+    pub(crate) naming: Naming,
+    pub(crate) level: Level,
+    /// The convergence of the Newton iterations, with those after a BFGS
+    /// run, and a diverging fit as separation.
+    pub(crate) diagnostics: Diagnostics,
 }
 
 impl FlexParFit {
@@ -361,7 +547,7 @@ fn check_inputs(
     data: &SurvData<'_>,
     x: MatRef<'_, f64>,
     bhazard: Option<&[f64]>,
-    opts: &FlexParOptions,
+    opts: &Flexpar,
 ) -> Result<()> {
     let n = data.n_rows();
     if x.nrows() != n {
@@ -374,18 +560,19 @@ fn check_inputs(
             found: x.nrows(),
         }));
     }
-    if opts.df == 0 {
+    if *opts.get_df() == 0 {
         return Err(Error::options(
             "the baseline needs at least one degree of freedom",
         ));
     }
-    if opts.tolerance.is_nan() || opts.tolerance <= 0.0 || opts.max_iterations == 0 {
+    let tolerance = *opts.get_tolerance();
+    if tolerance.is_nan() || tolerance <= 0.0 || *opts.get_max_iterations() == 0 {
         return Err(Error::options(
             "tolerance and max_iterations must be positive",
         ));
     }
     if let Some(h) = bhazard {
-        if opts.scale != FlexparScale::Hazard {
+        if *opts.get_scale() != FlexparScale::Hazard {
             return Err(Error::options(
                 "an expected hazard needs the hazard scale: the excess hazard is additive on the hazard",
             ));
@@ -402,7 +589,9 @@ fn check_inputs(
     refuse_non_finite_matrix(x, "x")
 }
 
-/// Fits the model by maximum likelihood.
+/// Fits the model by maximum likelihood with no refusal, the engine of
+/// [`Flexpar::fit_data`]. `names` names the columns of `x` for the
+/// time-varying effects.
 ///
 /// `x` has one column for each covariate and no intercept, since the baseline
 /// has its own. Entry times (the start of a counting-process row) give left
@@ -428,12 +617,33 @@ fn check_inputs(
 /// # Panics
 ///
 /// Does not panic on valid input.
-pub fn fit(
+pub(crate) fn fit(
     data: &SurvData<'_>,
     x: MatRef<'_, f64>,
     bhazard: Option<&[f64]>,
-    opts: &FlexParOptions,
+    opts: &Flexpar,
+    names: &[String],
 ) -> Result<FlexParFit> {
+    let df = *opts.get_df();
+    let scale = *opts.get_scale();
+    let tolerance = *opts.get_tolerance();
+    let max_iterations = *opts.get_max_iterations();
+    let tvc_terms = opts
+        .get_tvc()
+        .iter()
+        .map(|t| {
+            let column = names
+                .iter()
+                .position(|name| *name == t.coefficient)
+                .ok_or_else(|| {
+                    Error::out_of_range(format!(
+                        "tvc: the design has no coefficient {}",
+                        t.coefficient
+                    ))
+                })?;
+            Ok((column, t.df))
+        })
+        .collect::<Result<Vec<(usize, usize)>>>()?;
     check_inputs(data, x, bhazard, opts)?;
     let surv = data.followup();
     if surv.n_codes() != 1 {
@@ -456,7 +666,7 @@ pub fn fit(
             return Err(Error::value(format!("row {i} has a negative entry time")));
         }
     }
-    if opts.scale != FlexparScale::Hazard
+    if scale != FlexparScale::Hazard
         && let Some(id) = data.id()
     {
         let mut seen = HashSet::new();
@@ -477,51 +687,50 @@ pub fn fit(
     }
     events.sort_by(f64::total_cmp);
 
-    let baseline_knots = match opts.knots.as_deref() {
+    let baseline_knots = match opts.get_knots().map(Vec::as_slice) {
         Some(k) => {
-            if k.len() != opts.df + 1 {
+            if k.len() != df + 1 {
                 return Err(Error::options(format!(
                     "df = {} needs {} knots, boundary knots included, and {} were given",
-                    opts.df,
-                    opts.df + 1,
+                    df,
+                    df + 1,
                     k.len()
                 )));
             }
             k.to_vec()
         }
-        None => start::quantile_knots(&events, opts.df)?,
+        None => start::quantile_knots(&events, df)?,
     };
     let p = x.ncols();
     let aliased = start::aliased_columns(x, weight);
     let kept: Vec<usize> = (0..p).filter(|&j| !aliased[j]).collect();
-    let mut tvc = Vec::with_capacity(opts.tvc.len());
-    for (j, t) in opts.tvc.iter().enumerate() {
-        if t.column >= p {
+    let mut tvc = Vec::with_capacity(tvc_terms.len());
+    for (j, &(column, tvc_df)) in tvc_terms.iter().enumerate() {
+        if column >= p {
             return Err(Error::out_of_range(format!(
-                "the time-varying column {} is out of range",
-                t.column
+                "the time-varying column {column} is out of range"
             )));
         }
-        if t.df == 0 {
+        if tvc_df == 0 {
             return Err(Error::options(
                 "a time-varying effect needs at least one degree of freedom",
             ));
         }
-        if aliased[t.column] {
+        if aliased[column] {
             return Err(Error::no_information(format!(
-                "the time-varying column {} is aliased with the intercept or another column",
-                t.column
+                "the time-varying coefficient {} is aliased with the intercept or another column",
+                names[column]
             )));
         }
-        if opts.tvc[..j].iter().any(|u| u.column == t.column) {
+        if tvc_terms[..j].iter().any(|u| u.0 == column) {
             return Err(Error::inconsistent(format!(
-                "column {} has two time-varying terms",
-                t.column
+                "coefficient {} has two time-varying terms",
+                names[column]
             )));
         }
         tvc.push(TvcTerm {
-            column: t.column,
-            spline: Spline::new(&start::quantile_knots(&events, t.df)?)?,
+            column,
+            spline: Spline::new(&start::quantile_knots(&events, tvc_df)?)?,
         });
     }
     let design = Design {
@@ -540,7 +749,7 @@ pub fn fit(
     }
     let model = Model {
         design: &design,
-        scale: opts.scale,
+        scale,
         x,
         stop,
         start,
@@ -549,8 +758,8 @@ pub fn fit(
         offset: data.offset(),
         bhazard,
     };
-    let theta0 = start::starting_values(&design, opts.scale, stop, start, event, weight);
-    let best = maximise(&model, &theta0, opts.tolerance, opts.max_iterations).ok_or_else(|| {
+    let theta0 = start::starting_values(&design, scale, stop, start, event, weight);
+    let best = maximise(&model, &theta0, tolerance, max_iterations).ok_or_else(|| {
         Error::undefined("starting values", "the model is undefined at the starting values: the derivative of the spline is not positive at every event")
     })?;
 
@@ -569,7 +778,7 @@ pub fn fit(
             design: &null_design,
             ..Model {
                 design: &design,
-                scale: opts.scale,
+                scale,
                 x,
                 stop,
                 start,
@@ -579,8 +788,8 @@ pub fn fit(
                 bhazard,
             }
         };
-        let s0 = start::starting_values(&null_design, opts.scale, stop, start, event, weight);
-        maximise(&null_model, &s0, opts.tolerance, opts.max_iterations)
+        let s0 = start::starting_values(&null_design, scale, stop, start, event, weight);
+        maximise(&null_model, &s0, tolerance, max_iterations)
             .filter(|m| m.converged)
             .map(|m| m.totals.ll)
     };
@@ -601,7 +810,7 @@ pub fn fit(
         _ => None,
     };
 
-    let gamma = theta[..=opts.df].to_vec();
+    let gamma = theta[..=df].to_vec();
     let xs = design.x_start();
     let mut beta: Vec<Option<f64>> = vec![None; p];
     for (slot, &col) in design.kept.iter().enumerate() {
@@ -621,6 +830,16 @@ pub fn fit(
     }
     let monotone = monotone_on_data(&design, &theta, x, stop, event, weight);
     let diverging = !best.converged && theta.iter().any(|v| v.abs() > 30.0);
+    let mut diagnostics = Diagnostics::default().with_convergence(best.converged, best.iterations);
+    if diverging {
+        let separated = beta
+            .iter()
+            .enumerate()
+            .filter(|(_, b)| b.is_some_and(|v| v.abs() > 30.0))
+            .map(|(j, _)| names[j].clone())
+            .collect();
+        diagnostics = diagnostics.with_separation(separated);
+    }
     let n_events = (0..n)
         .filter(|&i| event[i] != 0)
         .map(|i| weight.map_or(1.0, |w| w[i]))
@@ -635,9 +854,7 @@ pub fn fit(
         log_likelihood: best.totals.ll,
         null_log_likelihood,
         knots: baseline_knots,
-        scale: opts.scale,
-        iterations: best.iterations,
-        converged: best.converged,
+        scale,
         after_bfgs: best.after_bfgs,
         diverging,
         monotone_on_data: monotone,
@@ -645,6 +862,10 @@ pub fn fit(
         n_events,
         design,
         theta,
+        sampling: false,
+        naming: Naming::default(),
+        level: Level::P95,
+        diagnostics,
     };
     let d = result.dimension();
     result.covariance = inverse

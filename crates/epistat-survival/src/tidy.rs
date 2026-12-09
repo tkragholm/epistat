@@ -454,6 +454,7 @@ impl Tidy for FlexParFit {
                 .robust_covariance
                 .as_ref()
                 .ok_or_else(|| no_robust("flexpar"))?,
+            _ if self.sampling => return Err(no_model_based()),
             _ => self.covariance.as_ref().ok_or_else(|| {
                 Error::not_applicable("flexpar: the observed information is not positive definite")
             })?,
@@ -463,7 +464,8 @@ impl Tidy for FlexParFit {
             FlexparScale::Odds => EffectScale::LogOddsRatio,
             FlexparScale::Probit => EffectScale::Identity,
         };
-        table(
+        named(
+            &self.naming,
             &self.beta,
             block(source, &positions)?,
             level,
@@ -481,7 +483,7 @@ impl Tidy for FlexParFit {
     }
 
     fn level(&self) -> Level {
-        Level::P95
+        self.level
     }
 }
 
@@ -490,7 +492,7 @@ impl FlexParFit {
     pub(crate) fn summary(&self) -> Glance {
         Glance::new(self.n_rows, self.n_rows)
             .with_log_likelihood(Some(self.log_likelihood), self.null_log_likelihood)
-            .with_iterations(Some(self.iterations))
+            .with_iterations(self.diagnostics.convergence().map(|c| c.iterations))
     }
 }
 
@@ -569,6 +571,7 @@ fitted_with_diagnostics! {
     SurvregFit => "Accelerated failure time model",
     FrailtyFit => "Cox model with a shared gamma frailty",
     LogNormalFit => "Cox model with a shared log-normal frailty",
+    FlexParFit => "Flexible parametric survival model",
 }
 
 fitted_without_diagnostics! {
@@ -576,7 +579,6 @@ fitted_without_diagnostics! {
     SccsFit => "Self-controlled case series",
     EventDependentFit => "Self-controlled case series for event-dependent exposures",
     ExcessFit => "Excess hazard model",
-    FlexParFit => "Flexible parametric survival model",
     PseudoRegression => "Regression on pseudo-observations",
     RmstRegression => "Regression of the restricted mean survival time",
 }

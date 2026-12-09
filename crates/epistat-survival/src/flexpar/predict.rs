@@ -52,8 +52,9 @@ pub struct FlexparPredictOptions {
 pub struct FlexparPrediction {
     /// The time.
     pub time: f64,
-    /// The estimate.
-    pub estimate: f64,
+    /// The estimate, `None` where it is undefined, as a hazard ratio at a
+    /// time where a hazard is not positive.
+    pub estimate: Option<f64>,
     /// The standard error of the estimate by the delta method, `None` where
     /// it is undefined.
     pub se: Option<f64>,
@@ -210,10 +211,10 @@ pub fn predict(
                     let factor = (z * h1 / h * eta_se).exp();
                     FlexparPrediction {
                         time,
-                        estimate: s,
+                        estimate: Some(s),
                         se: defined(variance(fit, cov, &grad).sqrt()),
-                        lower: Some((-h * factor).exp()),
-                        upper: Some((-h / factor).exp()),
+                        lower: defined((-h * factor).exp()),
+                        upper: defined((-h / factor).exp()),
                     }
                 }
                 Predict::CumulativeHazard => {
@@ -222,10 +223,10 @@ pub fn predict(
                     let factor = (z * h1 / h * eta_se).exp();
                     FlexparPrediction {
                         time,
-                        estimate: h,
+                        estimate: Some(h),
                         se: defined(variance(fit, cov, &grad).sqrt()),
-                        lower: Some(h / factor),
-                        upper: Some(h * factor),
+                        lower: defined(h / factor),
+                        upper: defined(h * factor),
                     }
                 }
                 Predict::Hazard => {
@@ -237,10 +238,10 @@ pub fn predict(
                     });
                     FlexparPrediction {
                         time,
-                        estimate: h,
+                        estimate: Some(h),
                         se: defined(se),
-                        lower: limits.map(|l| l.0),
-                        upper: limits.map(|l| l.1),
+                        lower: limits.and_then(|l| defined(l.0)),
+                        upper: limits.and_then(|l| defined(l.1)),
                     }
                 }
             });
@@ -255,8 +256,8 @@ pub fn predict(
 ///
 /// The limits of the hazard ratio are normal on the log scale, and those of the
 /// differences are normal on their own scale. A hazard ratio at a time where a
-/// hazard is not positive has `None` limits and a `NaN` estimate and standard
-/// error, whatever the options.
+/// hazard is not positive has no estimate, standard error or limits,
+/// whatever the options.
 ///
 /// # Errors
 ///
@@ -290,7 +291,7 @@ pub fn contrast(
             let b = point(fit, x_ref, ref_row, time);
             let none = FlexparPrediction {
                 time,
-                estimate: f64::NAN,
+                estimate: None,
                 se: None,
                 lower: None,
                 upper: None,
@@ -304,10 +305,10 @@ pub fn contrast(
                             let ratio = (la - lb).exp();
                             FlexparPrediction {
                                 time,
-                                estimate: ratio,
+                                estimate: Some(ratio),
                                 se: defined(ratio * se_log),
-                                lower: Some(ratio * (-z * se_log).exp()),
-                                upper: Some(ratio * (z * se_log).exp()),
+                                lower: defined(ratio * (-z * se_log).exp()),
+                                upper: defined(ratio * (z * se_log).exp()),
                             }
                         }
                         _ => none,
@@ -335,10 +336,10 @@ pub fn contrast(
 fn wald(time: f64, estimate: f64, se: f64, z: f64) -> FlexparPrediction {
     FlexparPrediction {
         time,
-        estimate,
+        estimate: Some(estimate),
         se: defined(se),
-        lower: Some(estimate - z * se),
-        upper: Some(estimate + z * se),
+        lower: defined(estimate - z * se),
+        upper: defined(estimate + z * se),
     }
 }
 

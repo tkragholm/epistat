@@ -222,7 +222,8 @@
 //! | `adjustedCurves::adjusted_rmst(adjustedsurv(...), to)` | [`standardise::cox_rmst`], [`aipw::AipwSurv::rmst`] |
 //! | `Epi::apc.fit(data, parm = "ACP")` | [`apc::apc_fit`] |
 //! | `coxph(... + frailty(id))` | [`Frailty`](frailty::Frailty)`::new(surv, "id").terms(..).fit(&data)` |
-//! | `flexsurvspline`, `relsurv::rs.surv` | [`flexpar::fit`], [`relsurv::net_survival`] |
+//! | `rstpm2::stpm2`, `flexsurvspline` | [`Flexpar`](flexpar::Flexpar)`::new(surv).terms(..).df(3).fit(&data)` |
+//! | `relsurv::rs.surv` | [`relsurv::net_survival`] |
 //! | `coxme::coxme(Surv(t, d) ~ x + (1 \| id))` | [`LogNormalFrailty`](frailty::lognormal::LogNormalFrailty)`::new(surv, "id").terms(..).fit(&data)` |
 //!
 //! # Ties in time
