@@ -7,46 +7,45 @@
 //! incidence study), how far back the record reaches (the washout or
 //! look-back), and whether one event is enough or a second one must confirm
 //! it \[1, 2\]. Which rows are events, by code, contact type or diagnosis
-//! position, is the caller's: each row carries a mask with bit `k` set when it
-//! is a qualifying event of definition `k`, for instance from
+//! position, is the caller's: each row carries a mask with bit $k$ set when it
+//! is a qualifying event of definition $k$, for instance from
 //! [`CodeMap::classify`](crate::codes::CodeMap::classify). This module does
 //! the time logic, and one pass over a person serves up to 64 definitions.
 //!
 //! # Windows
 //!
-//! For a person with entry `e`, exit `x` and history start `h`, and a rule with
-//! look-back `L`:
-//!
-//! ```text
-//! window start         w = e + 1 if entry_day is Included else e
-//! prior window         [max(s, h), w)        s = e - L (see below)
-//! follow-up window     [max(w, h), x]
-//! ```
+//! For a person with entry $e$, exit $x$ and history start $h$, and a rule
+//! whose look-back starts on day $s$ (see below), the window start is
+//! $w = e + 1$ when `entry_day` is [`IndexDay::Included`] and $w = e$
+//! otherwise, the prior window is $[\max(s, h), w)$ and the follow-up window
+//! is $[\max(w, h), x]$.
 //!
 //! An event on the entry day is therefore before entry when `entry_day` is
-//! [`IndexDay::Included`] and in the follow-up window otherwise, never both. The look-back
-//! start `s` is by [`Lookback`]:
+//! [`IndexDay::Included`] and in the follow-up window otherwise, never both.
+//! The look-back start $s$ is by [`Lookback`]:
 //!
 //! - [`Lookback::None`]: there is no prior window and the status is
 //!   [`PriorStatus::NotAssessed`].
-//! - [`Lookback::Days`]: `s = e - d`. `heaven` looks back `look.back * 365.25`
-//!   days with `data.date >= index - look.back * 365.25`, which for whole days
-//!   is `Days(floor(365.25 * look.back))`.
-//! - [`Lookback::Years`]: the date `n` years before `e`, by civil years. For
-//!   an entry on 29 February in a year `n` years back that is not a leap year
+//! - [`Lookback::Days`]: $s = e - d$ for `Days(d)`. `heaven` looks back
+//!   $365.25 \thinspace \ell$ days, with $\ell$ its argument `look.back`, and
+//!   keeps `data.date >= index - look.back * 365.25`, which for whole days is
+//!   `Days(d)` with $d = \lfloor 365.25 \thinspace \ell \rfloor$.
+//! - [`Lookback::Years`]: the date $n$ years before $e$, by civil years. For
+//!   an entry on 29 February in a year $n$ years back that is not a leap year
 //!   the [`LeapBirthday`] rule says whether it is 28 February or 1 March.
-//! - [`Lookback::Unlimited`]: `s = h`, everything the register can have
+//! - [`Lookback::Unlimited`]: $s = h$, everything the register can have
 //!   recorded.
 //!
-//! An event before `h` lies before the register could have recorded it. It is
+//! An event before $h$ lies before the register could have recorded it. It is
 //! counted in [`Outcome::n_before_history`] and used for nothing else.
 //!
 //! # Prior status
 //!
 //! [`PriorStatus::Prevalent`] when an event lies in the prior window.
 //! [`PriorStatus::NoneObserved`] when none does and the window lies inside the
-//! recorded history, `s >= h`. [`PriorStatus::HistoryTooShort`] when none does
-//! and `s < h`: the person may have had an event before the register began.
+//! recorded history, $s \ge h$. [`PriorStatus::HistoryTooShort`] when none
+//! does and $s \lt h$: the person may have had an event before the register
+//! began.
 //! The caller decides how to treat the third state, as not prevalent, as
 //! unknown or as an exclusion. A person with no event and a window that starts
 //! before the register is not a person with a window and no event.
@@ -54,12 +53,13 @@
 //! # Confirmation
 //!
 //! With `require = 2` the case day is read from the events of the follow-up
-//! window sorted by day. Let `i` be the first event for which a later event
-//! `j` exists within `confirm_within_days` days of it, `day[j] - day[i] <=
-//! confirm_within_days` (no bound when it is [`None`]). With [`ConfirmBy::Dates`],
-//! `j` must be on a later day than `i`. With [`ConfirmBy::Contacts`], `j` must
-//! belong to a different contact, and may be on the same day. The case day is
-//! the day of `i` for [`CaseDate::FirstEvent`] and of the earliest such `j` for
+//! window sorted by day. Let $i$ be the first event for which a later event
+//! $j$ exists within $c$ days of it, $t_j - t_i \le c$, with $t$ the day of
+//! an event and $c$ the setting `confirm_within_days` (no bound when it is
+//! [`None`]). With [`ConfirmBy::Dates`], $j$ must be on a later day than $i$.
+//! With [`ConfirmBy::Contacts`], $j$ must belong to a different contact, and
+//! may be on the same day. The case day is the day of $i$ for
+//! [`CaseDate::FirstEvent`] and of the earliest such $j$ for
 //! [`CaseDate::ConfirmingEvent`]. Events outside the follow-up window confirm
 //! nothing.
 //!
@@ -69,9 +69,9 @@
 //! two binary searches. The events of a definition in a window are one scan
 //! of the window's rows, and the confirmation is one pass over them with a
 //! pointer to the next later day, or the next different contact. A person
-//! with no row for a definition costs a bit test. The work is `O(rows +
-//! persons x definitions + window rows)`, and no result depends on a thread
-//! count: the function is serial.
+//! with no row for a definition costs a bit test. The work is
+//! $O(\text{rows} + \text{persons} \times \text{definitions} + \text{window rows})$,
+//! and no result depends on a thread count: the function is serial.
 //!
 //! # References
 //!

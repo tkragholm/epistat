@@ -8,16 +8,16 @@
 //!
 //! # Rule
 //!
-//! A person born on day `b` is paired with a twin born on the same day and
-//! month in the emulated birth year, with 29 February moved to 28 February in
-//! a common year. The twin's history starts on `history_start`, so the twin
-//! lost `h = history_start - twin` days of childhood. The same number of days
-//! is hidden from the start of the person's life, and a record on day `d` is
-//! kept when
+//! A person born on day $b$ is paired with a twin born on day $b^{\prime}$, the
+//! same day and month in the emulated birth year, with 29 February moved to
+//! 28 February in a common year. The twin's history starts on `history_start`,
+//! day $s$, so the twin lost $h = s - b^{\prime}$ days of childhood. The same
+//! number of days is hidden from the start of the person's life, and a record
+//! on day $d$ is kept when
 //!
-//! ```text
-//! d >= b + h
-//! ```
+//! $$
+//! d \ge b + h.
+//! $$
 //!
 //! Pairing on day and month gives each person the window of their own twin,
 //! so the windows vary within a birth year as the real ones do: in a register
