@@ -49,7 +49,7 @@
 //! then has the influence functions
 //!
 //! $$
-//! \mathrm{IF}_i = H^{-1} (U_i + B \phi_i), \qquad
+//! \mathrm{IF}_ i = H^{-1} (U_i + B \phi_i), \qquad
 //! B = \sum_j U_j \Big(\frac{\partial \log w_j}{\partial \theta}\Big)^\top
 //! $$
 //!
