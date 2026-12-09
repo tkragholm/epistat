@@ -5,7 +5,7 @@
 //!
 //! The means $\mathbb{E}[Y(1)]$ and $\mathbb{E}[Y(0)]$ and their difference and ratio, as
 //! [`super::tmle`], from out-of-fold predictions such as
-//! [`crate::crossfit::cross_fit`] gives. Zheng and van der Laan (2010) fit
+//! [`crate::engine::cross_fit`] gives. Zheng and van der Laan (2010) fit
 //! the initial models on the training sample of each fold, target them on
 //! the validation sample, and average the plug-in estimates of the
 //! validation samples. The estimator keeps the efficient influence function
@@ -93,14 +93,14 @@ use crate::superlearner::check_given;
 /// The options are those of [`super::Tmle::fit_predictions`] for the effect
 /// in the population.
 /// The weights of the input are the case weights of the fluctuation and of
-/// the fold means. [`crate::crossfit::cross_fit`] gives predictions and folds
+/// the fold means. [`crate::engine::cross_fit`] gives predictions and folds
 /// for it:
 ///
 /// ```
 /// use epistat_causal::Family;
 /// use epistat_causal::prelude::*;
 /// use epistat_linalg::Mat;
-/// use epistat_causal::crossfit::{CrossFitInput, CrossFitOptions, cross_fit};
+/// use epistat_causal::engine::{CrossFitInput, CrossFitOptions, cross_fit};
 /// use epistat_causal::superlearner::{FoldAssignment, GlmLearner};
 ///
 /// let n = 200;
@@ -126,7 +126,7 @@ use crate::superlearner::check_given;
 /// let options = CrossFitOptions::new(FoldAssignment::seeded(5, Seed(2)), Family::Binomial);
 /// let fitted = cross_fit(&data, &glm, &glm, &options)?;
 /// let fit = Tmle::new(Estimand::Ate, Family::Binomial)
-///     .fit_cross_validated(&fitted.input(&data), &fitted.fold)?;
+///     .fit_cross_validated(&fitted.input(&data), fitted.fold())?;
 /// assert!(fit.difference().se.is_some());
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```

@@ -72,7 +72,7 @@ epistat_core::spec! {
     ///     .fit(&data)?;
     /// assert_eq!(w.models().len(), 2);
     /// // The first period's model leaves out the earlier treatment, zero there.
-    /// assert_eq!(w.models()[0].columns, [0, 1]);
+    /// assert_eq!(w.models()[0].columns(), [0, 1]);
     /// assert_eq!(w.weights(), w.stabilised().unwrap());
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```

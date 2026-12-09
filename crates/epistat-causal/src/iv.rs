@@ -1620,8 +1620,8 @@ epistat_core::spec! {
     ///     .endogenous(Terms::new().numeric("a"))
     ///     .instruments(Terms::new().numeric("z"))
     ///     .fit(&data)?;
-    /// assert!(fit.first_stage[0].f.statistic.unwrap() > 10.0);
-    /// assert!(fit.sargan.is_none());
+    /// assert!(fit.first_stage()[0].f().statistic().unwrap() > 10.0);
+    /// assert!(fit.sargan().is_none());
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[derive(Clone, Debug, PartialEq)]
@@ -1768,7 +1768,7 @@ epistat_core::spec! {
     /// let y: Vec<f64> = (0..n).map(|i| 2.0 * a[i] + ((i * 7) % 3) as f64).collect();
     /// let data = Table::builder().col("y", &y).col("a", &a).col("z", &z).build()?;
     /// let fit = WaldIv::new().outcome("y").endogenous("a").instrument("z").fit(&data)?;
-    /// assert!(fit.effect.is_some());
+    /// assert!(fit.effect().is_some());
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[derive(Clone, Debug, PartialEq)]

@@ -938,7 +938,7 @@ fn efficient_bounds(rule: PropensityRule) -> Result<Option<ProbabilityBounds>> {
 ///     ..EfficientOptions::new(Family::Gaussian, Some(FoldAssignment::seeded(5, Seed(1))))
 /// };
 /// let fit = mediate_efficient(&input, &EfficientLearners::all(&glm), &options)?;
-/// assert!(fit.total_indirect.se.is_some());
+/// assert!(fit.total_indirect().se.is_some());
 /// # Ok::<(), epistat_causal::Error>(())
 /// ```
 ///

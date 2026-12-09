@@ -1100,7 +1100,7 @@ epistat_core::spec! {
     /// let x = Terms::new().numeric("l");
     /// let stage = StageTerms::new("a", x.clone(), x.clone(), x);
     /// let fit = GEstimation::new(vec![stage]).outcome("y").fit(&data)?;
-    /// assert!((fit.stages[0].blip[0] - 0.5).abs() < 0.2);
+    /// assert!((fit.stages()[0].blip()[0] - 0.5).abs() < 0.2);
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[derive(Clone, Debug, PartialEq)]

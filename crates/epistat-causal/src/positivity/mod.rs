@@ -316,8 +316,8 @@ epistat_core::spec! {
     ///     .col("e", &propensity)
     ///     .build()?;
     /// let overlap = PropensityOverlap::new().treatment("a").propensity("e").fit(&data)?;
-    /// assert_eq!(overlap.treated.n, 3);
-    /// assert!(overlap.common_support.is_some());
+    /// assert_eq!(overlap.treated().n(), 3);
+    /// assert!(overlap.common_support().is_some());
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[derive(Clone, Debug, PartialEq)]

@@ -808,7 +808,7 @@ epistat_core::spec! {
     ///     .instruments(Terms::new().numeric("z"))
     ///     .fit(&data)?;
     /// assert!(ar.test().p_value().unwrap() < 0.05);
-    /// assert!(matches!(ar.set, Some(ConfidenceSet::Interval { .. })));
+    /// assert!(matches!(ar.set(), Some(ConfidenceSet::Interval { .. })));
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[derive(Clone, Debug, PartialEq)]

@@ -578,7 +578,7 @@ epistat_core::spec! {
     ///     .mediator("m")
     ///     .terms(Terms::new().numeric("c"))
     ///     .fit(&data)?;
-    /// assert!((fit.total_indirect.estimate - 1.0).abs() < 0.2);
+    /// assert!((fit.total_indirect().estimate - 1.0).abs() < 0.2);
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[derive(Clone, Debug, PartialEq)]

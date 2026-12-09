@@ -162,7 +162,7 @@ epistat_core::spec! {
     ///     .treatment("statin")
     ///     .terms(Terms::new().numeric("age"))
     ///     .fit(&cohort)?;
-    /// assert!(fit.max_imbalance < 1e-8);
+    /// assert!(fit.max_imbalance() < 1e-8);
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[derive(Clone, Debug, PartialEq)]
