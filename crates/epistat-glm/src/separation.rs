@@ -9,21 +9,21 @@
 //!
 //! # Definitions
 //!
-//! Write `x_i` for row `i` of the design and give each row of positive
-//! weight the sign `s_i = +1` when its response is 1 and `-1` when it is 0.
+//! Write $x_i$ for row $i$ of the design and give each row of positive
+//! weight the sign $s_i = +1$ when its response is 1 and $-1$ when it is 0.
 //! A row with a response strictly between 0 and 1, a proportion of several
 //! trials, has both outcomes and enters twice, once with each sign. The
-//! signed rows are `x̄_i = s_i x_i`. Albert and Anderson \[1\] showed that
+//! signed rows are $\bar x_i = s_i x_i$. Albert and Anderson \[1\] showed that
 //! the maximum likelihood estimate of a binomial model with the logit link
 //! (and the probit and complementary log-log links) is finite if and only if
-//! no direction `d` other than 0 has
+//! no direction $d$ other than 0 has
 //!
-//! ```text
-//! x̄_i' d >= 0   for every signed row i,
-//! ```
+//! $$
+//! \bar x_i^\top d \ge 0 \quad \text{for every signed row } i,
+//! $$
 //!
-//! for along such a `d` the log-likelihood never decreases. The data are
-//! then *separated*: *completely* when some `d` has every `x̄_i' d > 0`, so
+//! for along such a $d$ the log-likelihood never decreases. The data are
+//! then *separated*: *completely* when some $d$ has every $\bar x_i^\top d > 0$, so
 //! that every fitted probability goes to 0 or 1, and *quasi-completely*
 //! otherwise. Columns that are combinations of earlier ones are aliased and
 //! taken out first, as a fit takes them out, so that a direction of the null
@@ -34,75 +34,76 @@
 //! Konis \[2\] finds a separating direction as the solution of the linear
 //! programme
 //!
-//! ```text
-//! max  Σ_i x̄_i' d    subject to    x̄_i' d >= 0 for every i,   -1 <= d_j <= 1,
-//! ```
+//! $$
+//! \max_d \sum_i \bar x_i^\top d \quad \text{subject to} \quad \bar x_i^\top d \ge 0 \text{ for every } i, \quad -1 \le d_j \le 1,
+//! $$
 //!
-//! whose optimum is 0, at `d = 0`, exactly when the data are not separated.
+//! whose optimum is 0, at $d = 0$, exactly when the data are not separated.
 //! It is solved here through its dual, which has one row per column of the
 //! design and one column per signed row, the shape of
-//! [`epistat_optim::simplex::DenseSimplex`]: with `λ_i = μ_i - 1`,
+//! [`epistat_optim::simplex::DenseSimplex`]: with $\lambda_i = \mu_i - 1$,
 //!
-//! ```text
-//! min  Σ_j |(Σ_i μ_i x̄_i)_j|    subject to    μ_i >= 1,
-//! ```
+//! $$
+//! \min_\mu \sum_j \Big\lvert \Big(\sum_i \mu_i \bar x_i\Big)_ j \Big\rvert \quad \text{subject to} \quad \mu_i \ge 1,
+//! $$
 //!
-//! written with slacks `σ⁺, σ⁻ >= 0` as `Σ_i λ_i x̄_i - σ⁺ + σ⁻ = -Σ_i x̄_i`.
-//! The optimal `d` is the vector of duals of its equality rows. A
-//! coefficient whose `d_j` is positive goes to `+∞` and one whose `d_j` is
-//! negative to `-∞`; the others stay finite. This is the rule of
+//! written with slacks $\sigma^{+}, \sigma^{-} \ge 0$ as
+//! $\sum_i \lambda_i \bar x_i - \sigma^{+} + \sigma^{-} = -\sum_i \bar x_i$.
+//! The optimal $d$ is the vector of duals of its equality rows. A
+//! coefficient whose $d_j$ is positive goes to $+\infty$ and one whose $d_j$ is
+//! negative to $-\infty$; the others stay finite. This is the rule of
 //! `detect_separation`, on the same programme, so the signs agree with it
 //! wherever the programme has one solution. Under complete separation the
 //! separating directions form an open cone, and the signs of coefficients
 //! that it does not fix, such as the intercept, are those of the solution
 //! the simplex method reaches.
 //!
-//! `d_j` is read as 0 when `|d_j| s_j <= 1e-6`, with `s_j` the largest
-//! `|x_ij|` of column `j`, the most that column `j` adds to a margin
-//! `x̄_i' d`. The simplex method stops when no reduced cost exceeds `1e-9`
+//! $d_j$ is read as 0 when $\lvert d_j \rvert s_j \le 10^{-6}$, with $s_j$ the largest
+//! $\lvert x_{ij} \rvert$ of column $j$, the most that column $j$ adds to a margin
+//! $\bar x_i^\top d$. The simplex method stops when no reduced cost exceeds $10^{-9}$
 //! of the largest cost, which is 1, so the duals are optimal to about
-//! `1e-9` times the conditioning of the final basis; `1e-6` leaves three
-//! orders of magnitude for it. `detect_separation` reads `|d_j| <= 1e-4` as
-//! 0 without the scale `s_j`, which misses a separating column measured in
-//! large units, whose `d_j` is about `1 / s_j`. The programme itself is
-//! Konis's, with the box on `d` in the design's own units, so that its
+//! $10^{-9}$ times the conditioning of the final basis; $10^{-6}$ leaves three
+//! orders of magnitude for it. `detect_separation` reads $\lvert d_j \rvert \le 10^{-4}$ as
+//! 0 without the scale $s_j$, which misses a separating column measured in
+//! large units, whose $d_j$ is about $1 / s_j$. The programme itself is
+//! Konis's, with the box on $d$ in the design's own units, so that its
 //! solution is the one `detect_separation` finds.
 //!
 //! The programmes are solved on a design whose columns are centred and
-//! scaled, `x̃_j = (x_j - c_j) / h_j` with `c_j` the midpoint and `h_j` the
-//! half-range of column `j` over the rows used, when the design has a
-//! constant column `v` to absorb the centres, and `x̃_j = x_j / s_j`
-//! otherwise; the constant column becomes `sign(v)`. This is the change of
-//! variables `d = M d̃` with
+//! scaled, $\tilde x_j = (x_j - c_j) / h_j$ with $c_j$ the midpoint and $h_j$ the
+//! half-range of column $j$ over the rows used, when the design has a
+//! constant column $v$ to absorb the centres, and $\tilde x_j = x_j / s_j$
+//! otherwise; the constant column becomes $\operatorname{sign}(v)$. This is the change of
+//! variables $d = M \tilde d$ with
 //!
-//! ```text
-//! d_j = d̃_j / h_j,    d_0 = (d̃_0 - sign(v) Σ_{j≠0} c_j d̃_j / h_j) / |v|,
-//! ```
+//! $$
+//! d_j = \tilde d_j / h_j, \qquad d_0 = \Big(\tilde d_0 - \operatorname{sign}(v) \sum_{j \ne 0} c_j \tilde d_j / h_j\Big) / \lvert v \rvert,
+//! $$
 //!
-//! for the constant column 0, so `x̄_i' d = x̃_i' d̃` and every programme
-//! below has the same solutions in `d`, the box rows becoming `|(M d̃)_j| <=
-//! 1`. A column such as a calendar year, about 2000 with a range of 20, is
+//! for the constant column 0, so $\bar x_i^\top d = \tilde x_i^\top \tilde d$ and every programme
+//! below has the same solutions in $d$, the box rows becoming
+//! $\lvert (M \tilde d)_ j \rvert \le 1$. A column such as a calendar year, about 2000 with a range of 20, is
 //! otherwise nearly parallel to the constant column, and the bases of the
 //! simplex method nearly singular.
 //!
-//! Separation is complete exactly when no `μ >= 0` other than 0 has
-//! `Σ_i μ_i x̄_i = 0` (Gordan's theorem of the alternative \[3\]). This is
-//! decided by phase one of the simplex method on `Σ_i μ_i x̃_i = 0`,
-//! `Σ_i μ_i = 1`, `μ >= 0`, which is infeasible exactly when the separation
+//! Separation is complete exactly when no $\mu \ge 0$ other than 0 has
+//! $\sum_i \mu_i \bar x_i = 0$ (Gordan's theorem of the alternative \[3\]). This is
+//! decided by phase one of the simplex method on $\sum_i \mu_i \tilde x_i = 0$,
+//! $\sum_i \mu_i = 1$, $\mu \ge 0$, which is infeasible exactly when the separation
 //! is complete.
 //!
 //! The same theorem decides whether one coefficient can go to infinity in
 //! one direction without lowering the likelihood, which a profile
-//! likelihood interval needs: some separating `d` has `d_j > 0` exactly when
-//! `Σ_i μ_i x̄_i = -e_j` has no solution `μ >= 0` (Farkas's lemma \[3\]),
-//! solved as `Σ_i μ_i x̃_i = -M'e_j`.
+//! likelihood interval needs: some separating $d$ has $d_j > 0$ exactly when
+//! $\sum_i \mu_i \bar x_i = -e_j$ has no solution $\mu \ge 0$ (Farkas's lemma \[3\]),
+//! solved as $\sum_i \mu_i \tilde x_i = -M^\top e_j$.
 //! [`SeparationCheck::limits`] gives the signs of one solution of Konis's
 //! programme; the profile likelihood intervals ask
 //! this question for each coefficient and direction. For a Poisson or
 //! negative binomial outcome with the log link the same holds with a count
-//! of 0 entering with sign `-1` and a positive count with both signs
+//! of 0 entering with sign $-1$ and a positive count with both signs
 //! (Haberman \[5\]), so a coefficient of a group without events has its limit
-//! at `-∞`.
+//! at $-\infty$.
 //!
 //! With the log link a separated binomial outcome need not have an infinite
 //! estimate, since the fitted probabilities are bounded by 1; [`check`]
@@ -111,7 +112,7 @@
 //!
 //! The programme has as many columns as distinct signed rows, a signed row
 //! that repeats an earlier one adding nothing, and is solved by the dense
-//! simplex method, whose pricing costs `p` operations per column and pivot.
+//! simplex method, whose pricing costs $p$ operations per column and pivot.
 //! A binary or categorical design has few distinct rows. Leaving the repeats
 //! out changes no pivot and so no bit of a result. It does not depend on the
 //! number of threads.
@@ -157,9 +158,9 @@ const ALIAS_EPSILON: f64 = 1e-8;
 pub enum Limit {
     /// The estimate is finite.
     Finite,
-    /// The estimate goes to `+∞`.
+    /// The estimate goes to $+\infty$.
     PlusInfinity,
-    /// The estimate goes to `-∞`.
+    /// The estimate goes to $-\infty$.
     MinusInfinity,
 }
 
@@ -261,28 +262,28 @@ impl fmt::Display for SeparationCheck {
 /// How the response gives the signs of the rows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Rows {
-    /// A binomial proportion in `[0, 1]`: 1 with sign `+1`, 0 with `-1`, and
+    /// A binomial proportion in $[0, 1]$: 1 with sign $+1$, 0 with $-1$, and
     /// one strictly between with both.
     Binomial,
-    /// A count: 0 with sign `-1`, a positive count with both.
+    /// A count: 0 with sign $-1$, a positive count with both.
     Count,
 }
 
 /// The rows of a response as the linear programmes see them, formed once
 /// for all the questions a profile asks of them.
 pub(crate) struct Signed {
-    /// The distinct signed rows `x̃_i` over the kept columns, on the centred
+    /// The distinct signed rows $\tilde x_i$ over the kept columns, on the centred
     /// and scaled design of the module documentation, one after another in
     /// the order of their first occurrence: the columns of the programmes,
     /// in column-major order. See [`Collapse`].
     rows: Vec<f64>,
-    /// `-Σ_i x̃_i` over every signed row, repeats included, added in row
+    /// $-\sum_i \tilde x_i$ over every signed row, repeats included, added in row
     /// order: the right-hand side of Konis's programme.
     total: Vec<f64>,
-    /// The largest `|x_ij|` of each kept column over the rows used, 1 for a
+    /// The largest $\lvert x_{ij} \rvert$ of each kept column over the rows used, 1 for a
     /// column of zeros.
     scales: Vec<f64>,
-    /// The rows of the change of variables `d = M d̃`, over the kept
+    /// The rows of the change of variables $d = M \tilde d$, over the kept
     /// columns.
     m: Vec<Vec<f64>>,
     /// The columns of the design that are not aliased, in order.
@@ -525,7 +526,7 @@ impl Signed {
             .collect())
     }
 
-    /// Whether no `μ >= 0` with `Σ μ_i = 1` has `Σ μ_i x̄_i = 0`: whether
+    /// Whether no $\mu \ge 0$ with $\sum_i \mu_i = 1$ has $\sum_i \mu_i \bar x_i = 0$: whether
     /// some direction separates every row strictly.
     fn complete(&self) -> Result<bool, Error> {
         let k = self.kept.len();
@@ -540,8 +541,8 @@ impl Signed {
     }
 }
 
-/// Whether phase one of the simplex method finds `Σ λ_i a_i = g` with
-/// `λ >= 0` infeasible, with the columns `a_i` one after another in
+/// Whether phase one of the simplex method finds $\sum_i \lambda_i a_i = g$ with
+/// $\lambda \ge 0$ infeasible, with the columns $a_i$ one after another in
 /// `columns`.
 fn infeasible(columns: Vec<f64>, g: &[f64]) -> Result<bool, Error> {
     let mut lp = DenseSimplex::from_column_major(columns, g).map_err(Error::Programme)?;
@@ -623,7 +624,7 @@ pub fn check(data: &GlmData<'_>) -> Result<SeparationCheck, Error> {
     })
 }
 
-/// Whether coefficient `column` can go to `+∞` (with `upward`) or `-∞`
+/// Whether coefficient `column` can go to $+\infty$ (with `upward`) or $-\infty$
 /// without lowering the likelihood, with the signed rows `signed`: whether
 /// a direction along which the likelihood never falls moves it that way.
 /// `None` for an aliased column.
@@ -652,8 +653,8 @@ pub(crate) struct Recession {
 /// The rows of positive weight of `data` that Konis's separating direction,
 /// with `signed` its rows signed by `rows`, sends to a fitted mean at the bound of
 /// its range, and that direction; `None` when the rows are not separated. A
-/// row is separated when its signed margin `x̄_i' d` is
-/// positive by more than [`ZERO`] times `Σ_j |x_ij d_j|`, the size the
+/// row is separated when its signed margin $\bar x_i^\top d$ is
+/// positive by more than [`ZERO`] times $\sum_j \lvert x_{ij} d_j \rvert$, the size the
 /// rounding of the direction leaves on a margin that is 0; a row of a
 /// proportion strictly between 0 and 1, or of a positive count, enters
 /// with both signs, has a margin of 0 and is never separated.
