@@ -349,6 +349,7 @@ pub struct Coefficients {
     df: Option<f64>,
     exponentiated: bool,
     groups: Vec<TermGroup>,
+    form: Option<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -364,6 +365,11 @@ struct CoefficientsParts {
     exponentiated: bool,
     #[cfg_attr(feature = "serde", serde(default))]
     groups: Vec<TermGroup>,
+    #[cfg_attr(
+        feature = "serde",
+        serde(default, skip_serializing_if = "Option::is_none")
+    )]
+    form: Option<String>,
 }
 
 impl TryFrom<CoefficientsParts> for Coefficients {
@@ -394,6 +400,7 @@ impl TryFrom<CoefficientsParts> for Coefficients {
             df: None,
             exponentiated: parts.exponentiated,
             groups: Vec::new(),
+            form: parts.form,
         }
         .with_reference(parts.reference, parts.df)?
         .with_groups(parts.groups)
@@ -467,6 +474,7 @@ impl From<Coefficients> for CoefficientsParts {
             df: table.df,
             exponentiated: table.exponentiated,
             groups: table.groups,
+            form: table.form,
         }
     }
 }
@@ -504,6 +512,7 @@ impl Coefficients {
             df: None,
             exponentiated: false,
             groups: Vec::new(),
+            form: None,
         })
     }
 
@@ -772,6 +781,20 @@ impl Coefficients {
         self.variance
     }
 
+    /// The same table with the form of its covariance named, such as `HC3`
+    /// for a robust covariance, printed after the kind of variance.
+    #[must_use]
+    pub fn with_variance_form(mut self, form: impl Into<String>) -> Self {
+        self.form = Some(form.into());
+        self
+    }
+
+    /// The form of the covariance, where the table names one.
+    #[must_use]
+    pub fn variance_form(&self) -> Option<&str> {
+        self.form.as_deref()
+    }
+
     /// The scale of the coefficients.
     #[must_use]
     pub const fn effect(&self) -> EffectScale {
@@ -904,11 +927,11 @@ impl fmt::Display for Coefficients {
         } else {
             "pointwise"
         };
-        write!(
-            f,
-            "\n\nVariance: {}; {} {coverage} intervals",
-            self.variance, self.level
-        )?;
+        write!(f, "\n\nVariance: {}", self.variance)?;
+        if let Some(form) = &self.form {
+            write!(f, " ({form})")?;
+        }
+        write!(f, "; {} {coverage} intervals", self.level)?;
         if let (Reference::StudentT, Some(df)) = (self.reference, self.df) {
             write!(f, "; t on {} df", format::Trimmed(df, 6))?;
         }
