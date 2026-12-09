@@ -8,7 +8,7 @@
 //! aliased), row $k > 1$ of the table tests model $k$ against model $k - 1$:
 //!
 //! $$
-//! \chi^2_k = 2 (l_k - l_{k-1}), \qquad \mathrm{df} _k = r_k - r_{k-1}, \qquad p_k = \Pr(\chi^2 _{\mathrm{df} _k} > \chi^2_k).
+//! \chi^2_k = 2 (l_k - l_{k-1}), \qquad \nu_k = r_k - r_{k-1}, \qquad p_k = \Pr(\chi^2_{\nu_k} > \chi^2_k).
 //! $$
 //!
 //! The first row has the log likelihood only. This is the large-sample test of
