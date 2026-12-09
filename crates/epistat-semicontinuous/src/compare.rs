@@ -91,6 +91,50 @@ use crate::variance::CostVariance;
 use crate::{Error, lognormal, tweedie, two_part};
 use epistat_core::Seed;
 
+/// A model [`Compare`] and [`CrossValidate`] can include, the
+/// [`candidates`](Compare::candidates) setter's values.
+#[non_exhaustive]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+pub enum CandidateModel {
+    /// The two-part model, with its elastic-net variant when that is set.
+    TwoPart,
+    /// The Tweedie model.
+    Tweedie,
+    /// The log-normal model with smearing.
+    LogNormal,
+}
+
+impl CandidateModel {
+    /// The three models.
+    pub const ALL: [Self; 3] = [Self::TwoPart, Self::Tweedie, Self::LogNormal];
+}
+
+impl Compare {
+    /// Whether `model` is among the candidates.
+    fn includes(&self, model: CandidateModel) -> bool {
+        self.candidates.contains(&model)
+    }
+}
+
+impl CrossValidate {
+    /// Whether `model` is among the candidates.
+    fn includes(&self, model: CandidateModel) -> bool {
+        self.candidates.contains(&model)
+    }
+
+    /// The Tweedie powers cross-validated: none without
+    /// [`CandidateModel::Tweedie`].
+    fn powers(&self) -> &[f64] {
+        if self.includes(CandidateModel::Tweedie) {
+            &self.tweedie_powers
+        } else {
+            &[]
+        }
+    }
+}
+
 /// A model the comparison fits.
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -310,12 +354,8 @@ epistat_core::spec! {
             folds / get_folds: usize = 5, r "K";
             /// How the folds are cut.
             fold_rule / get_fold_rule: FoldRule = FoldRule::Clusters, r _;
-            /// Whether to fit the two-part model.
-            include_two_part / get_include_two_part: bool = true, r _;
-            /// Whether to fit the Tweedie model.
-            include_tweedie / get_include_tweedie: bool = true, r _;
-            /// Whether to fit the log-normal model.
-            include_lognormal / get_include_lognormal: bool = true, r _;
+            /// The models to fit: all three by default.
+            candidates / get_candidates: Vec<CandidateModel> as list = CandidateModel::ALL.to_vec(), r _;
         }
         maybe {
             /// The column of the outcome, non-negative.
@@ -414,10 +454,10 @@ epistat_core::spec! {
             tweedie / get_tweedie: Tweedie = Tweedie::new(1.5), r _;
             /// The controls of the log-normal fits.
             lognormal / get_lognormal: LogNormal = LogNormal::new(), r _;
-            /// Whether to cross-validate the two-part model.
-            include_two_part / get_include_two_part: bool = true, r _;
-            /// Whether to cross-validate the log-normal model.
-            include_lognormal / get_include_lognormal: bool = true, r _;
+            /// The models to cross-validate: all three by default. The
+            /// Tweedie model is left out without
+            /// [`CandidateModel::Tweedie`] or without powers.
+            candidates / get_candidates: Vec<CandidateModel> as list = CandidateModel::ALL.to_vec(), r _;
         }
         maybe {
             /// The column of the outcome, non-negative.
@@ -574,7 +614,7 @@ impl CrossValidate {
         let kept = roles.kept(data, None)?;
         let bound = roles.bind(kept.table(data), None)?;
         let names = bound.names();
-        let mut validation = cross_validate(&bound.view(&names)?, &self.tweedie_powers, self)?;
+        let mut validation = cross_validate(&bound.view(&names)?, self.powers(), self)?;
         validation.diagnostics = kept.record(validation.diagnostics);
         Ok(validation)
     }
@@ -597,7 +637,7 @@ impl CrossValidate {
     /// [`Error::Input`] for fewer than 2 folds or more folds than rows (or
     /// clusters), or a power that is not finite; the error of a fold's fit.
     pub fn fit_data(&self, data: &CostData<'_>) -> Result<CrossValidation, Error> {
-        cross_validate(data, &self.tweedie_powers, self)
+        cross_validate(data, self.powers(), self)
     }
 }
 
@@ -607,11 +647,11 @@ fn compare(data: &CostData<'_>, options: &Compare) -> Result<ModelComparison, Er
     let x = data.x();
     let y = data.y_column();
     let two_part_default = options
-        .include_two_part
+        .includes(CandidateModel::TwoPart)
         .then(|| two_part::fit(data, &options.two_part.controls(), None))
         .transpose()?;
     let two_part_elastic_net = options
-        .include_two_part
+        .includes(CandidateModel::TwoPart)
         .then_some(options.two_part_elastic_net.as_ref())
         .flatten()
         .map(|elastic_net| two_part::fit(data, &elastic_net.controls(), None))
@@ -625,11 +665,11 @@ fn compare(data: &CostData<'_>, options: &Compare) -> Result<ModelComparison, Er
         .or_else(|| options.tweedie_powers.first().copied())
         .unwrap_or(1.5);
     let tweedie_model = options
-        .include_tweedie
+        .includes(CandidateModel::Tweedie)
         .then(|| tweedie::fit(data, tweedie_power, &options.tweedie.controls(), None))
         .transpose()?;
     let lognormal_model = options
-        .include_lognormal
+        .includes(CandidateModel::LogNormal)
         .then(|| lognormal::fit(data, &options.lognormal.controls()))
         .transpose()?;
 
@@ -678,8 +718,12 @@ fn compare(data: &CostData<'_>, options: &Compare) -> Result<ModelComparison, Er
             .two_part(options.two_part.clone())
             .tweedie(options.tweedie.clone())
             .lognormal(options.lognormal.clone())
-            .include_two_part(options.include_two_part)
-            .include_lognormal(options.include_lognormal),
+            .candidates(
+                [CandidateModel::TwoPart, CandidateModel::LogNormal]
+                    .into_iter()
+                    .filter(|&model| options.includes(model))
+                    .chain([CandidateModel::Tweedie]),
+            ),
     )?;
     let cv_elastic_net = options
         .two_part_elastic_net
@@ -694,8 +738,7 @@ fn compare(data: &CostData<'_>, options: &Compare) -> Result<ModelComparison, Er
                     .two_part(elastic_net.clone())
                     .tweedie(options.tweedie.clone())
                     .lognormal(options.lognormal.clone())
-                    .include_two_part(true)
-                    .include_lognormal(false),
+                    .candidates([CandidateModel::TwoPart]),
             )
         })
         .transpose()?;
@@ -764,7 +807,7 @@ fn cross_validate(
             let mut tweedie = powers.iter().map(|_| zero_metrics()).collect::<Vec<_>>();
             let constant = is_constant(test.y());
 
-            if options.include_two_part {
+            if options.includes(CandidateModel::TwoPart) {
                 let fitted = two_part::fit(&train_data, &two_part_controls, None)?;
                 let prediction = fitted.predict(test.x.as_ref())?;
                 two_part = compute_model_fit_metrics(test.y(), &prediction.mean, None)?;
@@ -776,7 +819,7 @@ fn cross_validate(
                 tweedie[pos] = compute_model_fit_metrics(test.y(), &prediction.mean, Some(power))?;
             }
 
-            if options.include_lognormal {
+            if options.includes(CandidateModel::LogNormal) {
                 let model = lognormal::fit(&train_data, &lognormal_controls)?;
                 let prediction = model.predict(test.x.as_ref())?;
                 lognormal = positive_metrics(&test.y, &prediction.mean_positive)?;
@@ -796,10 +839,10 @@ fn cross_validate(
     let folds_used = fold_metrics.len();
     let constant_folds = fold_metrics.iter().filter(|fold| fold.constant).count();
     let two_part_metrics = options
-        .include_two_part
+        .includes(CandidateModel::TwoPart)
         .then(|| average_folds(fold_metrics.iter().map(|fold| &fold.two_part)));
     let lognormal_metrics = options
-        .include_lognormal
+        .includes(CandidateModel::LogNormal)
         .then(|| {
             let mut folds = fold_metrics
                 .iter()

@@ -83,9 +83,9 @@ impl Mtp {
             .get_period()
             .ok_or(InputError::RoleNotSet { role: "period" })?;
         let mut columns: Vec<&str> = vec![outcome.as_str(), id.as_str(), period.as_str()];
-        columns.extend(self.get_family().map(String::as_str));
+        columns.extend(self.get_family_id().map(String::as_str));
         columns.extend(self.get_terms().columns());
-        if let Some(terms) = self.get_binary_terms() {
+        if let Some(terms) = self.get_zero_terms() {
             columns.extend(terms.columns());
         }
         let kept = Kept::of(data, &columns, *self.get_missing(), None)?;
@@ -94,12 +94,12 @@ impl Mtp {
         let subjects = Role::new("id", id).code(table, CodeOrder::Natural)?;
         let time = Role::new("period", period).numeric(table)?;
         let families = self
-            .get_family()
-            .map(|name| Role::new("family", name).code(table, CodeOrder::Natural))
+            .get_family_id()
+            .map(|name| Role::new("family_id", name).code(table, CodeOrder::Natural))
             .transpose()?;
         let mean = Design::build(self.get_terms(), table, *self.get_intercept())?;
         let binary = self
-            .get_binary_terms()
+            .get_zero_terms()
             .map(|terms| Design::build(terms, table, *self.get_intercept()))
             .transpose()?;
         let x_mean = mean.x();
@@ -112,7 +112,7 @@ impl Mtp {
             time.values(),
         );
         if let Some(families) = &families {
-            builder = builder.families(families.codes().values());
+            builder = builder.family_id(families.codes().values());
         }
         let mut fit = self.fit_data(&builder.build()?)?;
         fit.diagnostics = kept.record(fit.diagnostics);
@@ -139,7 +139,7 @@ impl Mtp {
             return Err(crate::error::domain("chains", 0.0, "at least 1"));
         }
         let config = self.sampler_config();
-        if config.family_random_effects != FamilyRandomEffects::Disabled && data.family().is_none()
+        if config.family_random_effects != FamilyRandomEffects::None && data.family().is_none()
         {
             return Err(Error::MissingFamilies);
         }

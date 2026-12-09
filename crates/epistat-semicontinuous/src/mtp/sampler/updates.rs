@@ -359,7 +359,7 @@ pub(super) fn update_family_effects_block(
     scales: [f64; 2],
     min_draw_scale: f64,
 ) -> (usize, usize) {
-    if context.family_random_effects == FamilyRandomEffects::Disabled
+    if context.family_random_effects == FamilyRandomEffects::None
         || state.family_effects.is_empty()
     {
         return (0, 0);

@@ -428,7 +428,7 @@ impl<'a> LongitudinalData<'a> {
 
 impl<'a> LongitudinalDataBuilder<'a> {
     /// The family code of each row, for a family-level random intercept.
-    pub const fn families(mut self, family: &'a [u32]) -> Self {
+    pub const fn family_id(mut self, family: &'a [u32]) -> Self {
         self.data.family = Some(family);
         self
     }

@@ -203,7 +203,7 @@ pub use epistat_stats::Error as StatsError;
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub mod prelude {
-    pub use crate::compare::{self, Compare, CrossValidate, FoldRule};
+    pub use crate::compare::{self, CandidateModel, Compare, CrossValidate, FoldRule};
     pub use crate::engine::{CostData, CostDataBuilder, LongitudinalData, LongitudinalDataBuilder};
     pub use crate::lognormal::{self, LogNormalFit};
     pub use crate::mtp::{self, Mtp, MtpFit};

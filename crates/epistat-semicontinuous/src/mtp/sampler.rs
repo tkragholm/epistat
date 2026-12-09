@@ -438,7 +438,7 @@ pub(crate) fn fit_single_chain(
     config: MtpSamplerConfig,
 ) -> Result<(MtpReport, MtpPosteriorSamples), Error> {
     config.validate()?;
-    if config.family_random_effects != FamilyRandomEffects::Disabled && input.family_ids.is_none() {
+    if config.family_random_effects != FamilyRandomEffects::None && input.family_ids.is_none() {
         return Err(Error::MissingFamilies);
     }
     let options = config.fit_options;
@@ -447,7 +447,7 @@ pub(crate) fn fit_single_chain(
 
     let row_to_subject =
         build_row_to_subject_map(prepared.input.outcome.nrows(), &prepared.subjects);
-    let family_mapping = if config.family_random_effects == FamilyRandomEffects::Disabled {
+    let family_mapping = if config.family_random_effects == FamilyRandomEffects::None {
         None
     } else {
         input
@@ -510,7 +510,7 @@ pub(crate) fn fit_chains(
 ) -> Result<MultiChainFit, Error> {
     config.validate()?;
     validate_chain_count(chains, 2)?;
-    if config.family_random_effects != FamilyRandomEffects::Disabled && input.family_ids.is_none() {
+    if config.family_random_effects != FamilyRandomEffects::None && input.family_ids.is_none() {
         return Err(Error::MissingFamilies);
     }
     let options = config.fit_options;
@@ -518,7 +518,7 @@ pub(crate) fn fit_chains(
     let prepared = prepare_input(input);
     let row_to_subject =
         build_row_to_subject_map(prepared.input.outcome.nrows(), &prepared.subjects);
-    let family_mapping = if config.family_random_effects == FamilyRandomEffects::Disabled {
+    let family_mapping = if config.family_random_effects == FamilyRandomEffects::None {
         None
     } else {
         input
@@ -923,7 +923,7 @@ mod tests {
             structure: baseline.structure,
             prior_config: priors::MtpPriors::default(),
             positive_part_distribution: PositivePartDistribution::LogSkewNormal,
-            family_random_effects: FamilyRandomEffects::Disabled,
+            family_random_effects: FamilyRandomEffects::None,
         };
         let mut state = ChainState {
             alpha: baseline.alpha,

@@ -106,7 +106,7 @@ impl SamplerContext<'_> {
         {
             return false;
         }
-        if self.family_random_effects != FamilyRandomEffects::Disabled {
+        if self.family_random_effects != FamilyRandomEffects::None {
             let Some(row_to_family) = self.row_to_family else {
                 return false;
             };
@@ -474,7 +474,7 @@ impl SamplerContext<'_> {
     }
 
     pub(super) fn family_effect_log_prior(&self, effect: [f64; 2]) -> f64 {
-        if self.family_random_effects == FamilyRandomEffects::Disabled {
+        if self.family_random_effects == FamilyRandomEffects::None {
             0.0
         } else {
             priors::log_zero_mean_normal_density(

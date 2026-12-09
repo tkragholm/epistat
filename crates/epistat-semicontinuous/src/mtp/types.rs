@@ -59,7 +59,7 @@ pub enum PositivePartDistribution {
 pub enum FamilyRandomEffects {
     /// No family-level random effects.
     #[default]
-    Disabled,
+    None,
     /// Family-level random intercepts for binary and mean components.
     InterceptsOnly,
 }
@@ -203,7 +203,7 @@ epistat_core::spec! {
     /// outcome, the subject's id, the period's time and, for family
     /// intercepts, the family, each a column named by its setter. The
     /// covariates of both parts are [`terms`](Self::terms), unless
-    /// [`binary_terms`](Self::binary_terms) gives the logit others; each
+    /// [`zero_terms`](Self::zero_terms) gives the logit others; each
     /// design has an intercept unless [`intercept`](Self::intercept) says
     /// otherwise. Subjects and families are taken in the natural order of
     /// their labels.
@@ -239,14 +239,14 @@ epistat_core::spec! {
             /// The distribution of the positive part.
             positive_part / get_positive_part: PositivePartDistribution = PositivePartDistribution::LogSkewNormal, r _;
             /// Whether to add family-level random intercepts.
-            family_random_effects / get_family_random_effects: FamilyRandomEffects = FamilyRandomEffects::Disabled, r _;
+            family_random_effects / get_family_random_effects: FamilyRandomEffects = FamilyRandomEffects::None, r _;
             /// The number of chains. With one chain there is no convergence
             /// summary.
             chains / get_chains: usize = 4, r "chains";
             /// Whether the fit keeps every chain's draws.
             keep_draws / get_keep_draws: bool = false, r _;
             /// The covariates of the marginal mean, and of the logit unless
-            /// [`binary_terms`](Self::binary_terms) is set.
+            /// [`zero_terms`](Self::zero_terms) is set.
             terms / get_terms: Terms as into = Terms::new(), r "formula";
             /// Whether each design has a column of ones.
             intercept / get_intercept: Intercept = Intercept::Included, r "formula";
@@ -262,10 +262,10 @@ epistat_core::spec! {
             period / get_period: String as into, r "time";
             /// The column of the family of each row, read for family
             /// intercepts.
-            family / get_family: String as into, r "family";
+            family_id / get_family_id: String as into, r "family";
             /// The covariates of the logit for a positive outcome, when they
             /// differ from [`terms`](Self::terms).
-            binary_terms / get_binary_terms: Terms as into, r "hu";
+            zero_terms / get_zero_terms: Terms as into, r "hu";
         }
     }
 }
