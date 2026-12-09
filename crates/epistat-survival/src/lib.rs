@@ -207,9 +207,9 @@
 //! | `survreg(Surv(t, d) ~ x, dist = "weibull")` | [`Survreg`](survreg::Survreg)`::new(surv).terms(..).distribution(..).fit(&data)` |
 //! | `clogit(case ~ x + strata(set))` | [`Clogit`](clogit::Clogit)`::new().outcome("case").strata("set").terms(..).fit(&data)` |
 //! | `survRM2::rmst2(time, status, arm, tau)` | [`Rmst`]`::new(surv).treatment("arm").horizon(tau).fit(&data)` |
-| `concordance(Surv(t, d) ~ score)` | [`Concordance`]`::new(surv, "score").fit(&data)` |
-| `royston(fit)` | [`Royston`](metrics::royston::Royston)`::new(surv, "lp").fit(&data)` |
-| `multipleNCC::wpl(...)` | [`Ncc`]`::new(cox, "sampled", m).fit(&data)` |
+//! | `concordance(Surv(t, d) ~ score)` | [`Concordance`]`::new(surv, "score").fit(&data)` |
+//! | `royston(fit)` | [`Royston`](metrics::royston::Royston)`::new(surv, "lp").fit(&data)` |
+//! | `multipleNCC::wpl(...)` | [`Ncc`]`::new(cox, "sampled", m).fit(&data)` |
 //! | `pyears(Surv(t, d) ~ age + year)` | [`engine::pyears::estimate`] |
 //! | `survSplit`, `survcondense`, `survcheck` | [`engine::split::expand`], [`engine::condense::apply`], [`engine::survcheck::check`] |
 //! | `pseudo(survfit(...), times)`, `eventglm` | [`engine::pseudo::estimate`], [`PseudoGlm`] |
