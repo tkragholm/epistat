@@ -1,26 +1,27 @@
 //! Newton's method for a concave log likelihood with an analytic Hessian,
 //! damped where the Hessian is not negative definite and with step halving.
 //!
-//! At `θ` with gradient `g` and information `A = -H`, the step `d` solves
-//! `(A + λ D) d = g`, `D` the diagonal of `A` floored at 1, with `λ = 0`
-//! where `A` has a Cholesky factor and otherwise the smallest of `1e-8`,
-//! `1e-7`, ... that gives one. The step is halved until the log likelihood
-//! does not decrease. The iteration stops when the Newton decrement
-//! `g' A^-1 g`, the squared distance to the maximum in standard errors of a
+//! At $\theta$ with gradient $g$ and information $A = -H$, the step $d$ solves
+//! $(A + \lambda D) d = g$, $D$ the diagonal of $A$ floored at 1, with
+//! $\lambda = 0$ where $A$ has a Cholesky factor and otherwise the smallest of
+//! $10^{-8}, 10^{-7}, \dots$ that gives one. The step is halved until the log
+//! likelihood does not decrease. The iteration stops when the Newton decrement
+//! $g^\top A^{-1} g$, the squared distance to the maximum in standard errors of a
 //! quadratic model, is below the tolerance at an undamped step, after taking
-//! that step. The covariance is `A^-1` at the last point.
+//! that step. The covariance is $A^{-1}$ at the last point.
 //!
 //! # Rounding
 //!
 //! The log likelihood is a sum over rows, and its computed value is within
-//! `ρ = m ε Σ|t_i|` of the exact one for `m` terms `t_i` (see
-//! [`sum_rounding`]). Two computed values can therefore differ by up to
-//! `2 ρ` through rounding alone, which at `10^7` rows is far above the rise
-//! `g' A^-1 g / 2` that a step near the maximum makes. Comparing values there
+//! $\rho = m \varepsilon \sum_i \lvert t_i \rvert$ of the exact one for $m$
+//! terms $t_i$ (see [`sum_rounding`]). Two computed values can therefore
+//! differ by up to $2 \rho$ through rounding alone, which at $10^7$ rows is far
+//! above the rise $g^\top A^{-1} g / 2$ that a step near the maximum makes.
+//! Comparing values there
 //! would halve good steps on noise and stall the iteration short of a
 //! decrement the gradient, whose rounding is far smaller, can still reach.
-//! So an undamped full step whose predicted rise is within `2 ρ` and whose
-//! value falls by no more than `2 ρ` is taken on the quadratic model rather
+//! So an undamped full step whose predicted rise is within $2 \rho$ and whose
+//! value falls by no more than $2 \rho$ is taken on the quadratic model rather
 //! than halved; when the decrement is already below the tolerance, the
 //! iteration stops at the point before that step, as it does when no halved
 //! step rises either. The comparison decides only where it can, and the
@@ -31,7 +32,7 @@ use epistat_linalg::small::{cholesky_inverse, cholesky_solve};
 
 use crate::Error;
 
-/// The log likelihood, its gradient and the information `-H`, row-major.
+/// The log likelihood, its gradient and the information $-H$, row-major.
 pub(crate) struct Derivatives {
     pub value: f64,
     /// A bound on the rounding error of `value`, from [`sum_rounding`].
@@ -44,7 +45,7 @@ pub(crate) struct Derivatives {
 pub(crate) struct Maximum {
     pub parameters: Vec<f64>,
     pub value: f64,
-    /// `A^-1` at `parameters`, row-major, `None` where `A` has no Cholesky
+    /// $A^{-1}$ at `parameters`, row-major, `None` where $A$ has no Cholesky
     /// factor.
     pub covariance: Option<Vec<f64>>,
     pub iterations: usize,
@@ -52,14 +53,16 @@ pub(crate) struct Maximum {
 }
 
 /// A bound on the rounding error of a computed sum of `terms` terms whose
-/// absolute values add to `magnitude`: `terms ε magnitude`.
+/// absolute values add to `magnitude`: `terms` times $\varepsilon$ times
+/// `magnitude`, with $\varepsilon$ the machine epsilon.
 ///
-/// Added in any order, one by one or in blocks, a sum of `m` computed terms
-/// is within `(m - 1) u Σ|t_i|` of their exact sum to first order, with
-/// `u = ε / 2` the unit roundoff, since each term passes through at most
-/// `m - 1` additions (Higham, Accuracy and Stability of Numerical
-/// Algorithms, 2nd ed., 2002, section 4.2). The bound `m ε Σ|t_i|` leaves a
-/// further `(m + 1) u |t_i|` for the error of each term's own computation.
+/// Added in any order, one by one or in blocks, a sum of $m$ computed terms
+/// is within $(m - 1) u \sum_i \lvert t_i \rvert$ of their exact sum to first
+/// order, with $u = \varepsilon / 2$ the unit roundoff, since each term passes
+/// through at most $m - 1$ additions (Higham, Accuracy and Stability of
+/// Numerical Algorithms, 2nd ed., 2002, section 4.2). The bound
+/// $m \varepsilon \sum_i \lvert t_i \rvert$ leaves a further
+/// $(m + 1) u \lvert t_i \rvert$ for the error of each term's own computation.
 #[expect(
     clippy::cast_precision_loss,
     reason = "a count of terms, exact below 2^53"
@@ -82,8 +85,10 @@ pub(crate) fn step_taken(change: f64, rise: f64, rounding: f64) -> bool {
     change >= 0.0 || (within_rounding(rise, rounding) && within_rounding(change, rounding))
 }
 
-/// The lower Cholesky factor of `a + λ diag(max(a_jj, 1))` for the smallest
-/// `λ` in `0, 1e-8, 1e-7, ..., 1e8` that has one, with whether `λ` was 0.
+/// The lower Cholesky factor of
+/// $a + \lambda \operatorname{diag}(\max(a_{jj}, 1))$ for the smallest
+/// $\lambda$ in $0, 10^{-8}, 10^{-7}, \dots, 10^{8}$ that has one, with whether
+/// $\lambda$ was 0.
 /// Each is factorised in place in a copy, by tiles when `k` is large.
 fn damped_factor(a: &[f64], k: usize) -> Option<(Vec<f64>, bool)> {
     let mut l = a.to_vec();
