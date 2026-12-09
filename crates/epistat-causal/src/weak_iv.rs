@@ -136,7 +136,11 @@
 //!    and sensitivity analysis of instrumental variables models with one
 //!    endogenous variable. Obs Stud. 2021;7(2):1-24.
 
-use epistat_core::{Level, Reference, Test, VarianceKind};
+use epistat_core::{
+    Acceptances, CodeOrder, Diagnostics, Estimator, FitError, Fitted, Glance, Level, Missing,
+    Reference, Table, Test, VarianceKind, Weights,
+};
+use epistat_linalg::design::Terms;
 use epistat_inference::Clusters;
 use epistat_inference::sandwich::{SandwichAdjustment, meat_from};
 use epistat_linalg::{Mat, MatRef};
@@ -144,7 +148,9 @@ use epistat_optim::root::Itp;
 use epistat_stats::dist::{chi_square, f};
 
 use crate::error::{Error, Model, Result};
-use crate::iv::{IvInput, check, hcat, least_squares, symmetric_inverse, used_clusters};
+use crate::iv::{
+    IvInput, IvRoles, check, hcat, iv_roles, least_squares, symmetric_inverse, used_clusters,
+};
 use crate::shared::compensated;
 
 /// A set of values of a coefficient: the values a test does not reject.
@@ -231,9 +237,10 @@ impl ConfidenceSet {
     }
 }
 
-/// What [`anderson_rubin`] does besides the data.
+/// What the Anderson-Rubin test does besides the data, as the specification
+/// gives it.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct AndersonRubinOptions {
+pub(crate) struct AndersonRubinOptions {
     /// The coefficient under the null hypothesis, by default 0.
     pub null: f64,
     /// The level of the set, by default 95%.
@@ -246,25 +253,14 @@ pub struct AndersonRubinOptions {
     pub adjustment: SandwichAdjustment,
 }
 
-impl Default for AndersonRubinOptions {
-    fn default() -> Self {
-        Self {
-            null: 0.0,
-            level: Level::default(),
-            variance: VarianceKind::ModelBased,
-            adjustment: SandwichAdjustment::None,
-        }
-    }
-}
-
 /// The result of [`anderson_rubin`].
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
-pub struct AndersonRubin {
+pub struct AndersonRubinFit {
     /// The test of the null value: F on `l` and `n - k_0 - l` degrees of
     /// freedom, or chi-square on `l` with the robust variance.
     pub test: Test,
-    /// The values the test does not reject at [`AndersonRubin::level`];
+    /// The values the test does not reject at [`AndersonRubinFit::level`];
     /// `None` where the statistic is undefined and with the robust variance
     /// and more than one instrument.
     pub set: Option<ConfidenceSet>,
@@ -272,43 +268,43 @@ pub struct AndersonRubin {
     pub level: Level,
     /// The variance of the test.
     pub variance: VarianceKind,
+    n: (usize, usize),
+    diagnostics: Diagnostics,
+    rows: Option<Vec<usize>>,
+    spec: Option<AndersonRubin>,
 }
 
-/// What [`conditional_lr`] does besides the data.
+/// What the conditional likelihood ratio test does besides the data, as the
+/// specification gives it.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct ClrOptions {
+pub(crate) struct ClrOptions {
     /// The coefficient under the null hypothesis, by default 0.
     pub null: f64,
     /// The level of the set, by default 95%.
     pub level: Level,
 }
 
-impl Default for ClrOptions {
-    fn default() -> Self {
-        Self {
-            null: 0.0,
-            level: Level::default(),
-        }
-    }
-}
-
 /// The result of [`conditional_lr`].
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
-pub struct Clr {
+pub struct ClrFit {
     /// The test of the null value: the likelihood ratio statistic, with the
-    /// p-value of its distribution given [`Clr::qt`]
+    /// p-value of its distribution given [`ClrFit::qt`]
     /// ([`Reference::Exact`]); with one instrument the F test on 1 and `n -
     /// k_0 - 1` degrees of freedom.
     pub test: Test,
     /// The statistic `QT` at the null value that the test conditions on, a
     /// measure of the strength of the instruments.
     pub qt: Option<f64>,
-    /// The values the test does not reject at [`Clr::level`]; `None` without
+    /// The values the test does not reject at [`ClrFit::level`]; `None` without
     /// residual degrees of freedom.
     pub set: Option<ConfidenceSet>,
     /// The level of the set.
     pub level: Level,
+    n: (usize, usize),
+    diagnostics: Diagnostics,
+    rows: Option<Vec<usize>>,
+    spec: Option<Clr>,
 }
 
 /// The cross products of the module documentation, `[yy, ya, aa]`.
@@ -380,40 +376,13 @@ fn form(s: [f64; 3], b: [f64; 2]) -> f64 {
 /// The Anderson-Rubin test of a null value of the coefficient of one
 /// endogenous regressor and its set, as the module documentation describes.
 ///
-/// ```
-/// use epistat_causal::iv::IvInput;
-/// use epistat_causal::weak_iv::{AndersonRubinOptions, ConfidenceSet, anderson_rubin};
-/// use epistat_linalg::Mat;
-///
-/// let n = 200;
-/// let z: Vec<f64> = (0..n).map(|i| ((i * 7) % 11) as f64).collect();
-/// let u: Vec<f64> = (0..n).map(|i| ((i * 13) % 5) as f64 - 2.0).collect();
-/// let a: Vec<f64> = (0..n).map(|i| 0.5 * z[i] + u[i] + ((i * 3) % 4) as f64).collect();
-/// let y: Vec<f64> = (0..n).map(|i| 2.0 * a[i] + 3.0 * u[i] + ((i * 5) % 3) as f64).collect();
-/// let endogenous = Mat::from_fn(n, 1, |i, _| a[i]);
-/// let intercept = Mat::from_fn(n, 1, |_, _| 1.0);
-/// let instruments = Mat::from_fn(n, 1, |i, _| z[i]);
-/// let input = IvInput {
-///     outcome: &y,
-///     endogenous: endogenous.as_ref(),
-///     exogenous: intercept.as_ref(),
-///     instruments: instruments.as_ref(),
-///     weight: None,
-///     cluster: None,
-/// };
-/// let ar = anderson_rubin(&input, &AndersonRubinOptions::default())?;
-/// assert!(ar.test.p_value.unwrap() < 0.05);
-/// assert!(matches!(ar.set, Some(ConfidenceSet::Interval { .. })));
-/// # Ok::<(), epistat_causal::Error>(())
-/// ```
-///
 /// # Errors
 ///
-/// The errors of [`two_sls`](crate::iv::two_sls)'s input; [`Error::Invalid`]
+/// The errors of [`TwoSls::fit_data`](crate::iv::TwoSls::fit_data)'s input; [`Error::Invalid`]
 /// for more than one endogenous regressor or a variance other than the
 /// model-based and the robust; [`Error::Singular`] for covariates or
 /// instruments of deficient rank.
-pub fn anderson_rubin(input: &IvInput<'_>, opts: &AndersonRubinOptions) -> Result<AndersonRubin> {
+pub(crate) fn anderson_rubin(input: &IvInput<'_>, opts: &AndersonRubinOptions) -> Result<AndersonRubinFit> {
     let r = reduced_form(input)?;
     let (l, df) = (r.l as f64, r.df as f64);
     let alpha = opts.level.alpha_value();
@@ -443,11 +412,15 @@ pub fn anderson_rubin(input: &IvInput<'_>, opts: &AndersonRubinOptions) -> Resul
             ));
         }
     };
-    Ok(AndersonRubin {
+    Ok(AndersonRubinFit {
         test,
         set,
         level: opts.level,
         variance: opts.variance,
+        n: (input.outcome.len(), r.n_used),
+        diagnostics: Diagnostics::new(Acceptances::none()),
+        rows: None,
+        spec: None,
     })
 }
 
@@ -520,11 +493,11 @@ fn product(a: MatRef<'_, f64>, b: MatRef<'_, f64>) -> Mat<f64> {
 ///
 /// # Errors
 ///
-/// The errors of [`two_sls`](crate::iv::two_sls)'s input; [`Error::Invalid`]
+/// The errors of [`TwoSls::fit_data`](crate::iv::TwoSls::fit_data)'s input; [`Error::Invalid`]
 /// for more than one endogenous regressor or clusters; [`Error::Singular`]
 /// for covariates or instruments of deficient rank or a residual cross
 /// product matrix that is singular.
-pub fn conditional_lr(input: &IvInput<'_>, opts: &ClrOptions) -> Result<Clr> {
+pub(crate) fn conditional_lr(input: &IvInput<'_>, opts: &ClrOptions) -> Result<ClrFit> {
     if input.cluster.is_some() {
         return Err(Error::invalid(
             "cluster",
@@ -532,11 +505,16 @@ pub fn conditional_lr(input: &IvInput<'_>, opts: &ClrOptions) -> Result<Clr> {
         ));
     }
     let r = reduced_form(input)?;
-    let undefined = || Clr {
+    let n = (input.outcome.len(), r.n_used);
+    let undefined = || ClrFit {
         test: Test::new(None, None, None, Reference::Exact),
         qt: None,
         set: None,
         level: opts.level,
+        n,
+        diagnostics: Diagnostics::new(Acceptances::none()),
+        rows: None,
+        spec: None,
     };
     if r.df == 0 {
         return Ok(undefined());
@@ -599,11 +577,15 @@ pub fn conditional_lr(input: &IvInput<'_>, opts: &ClrOptions) -> Result<Clr> {
         ipi[2] - cut * inv[2],
     ];
     let set = ConfidenceSet::quadratic(-q[0], -2.0 * q[1], -q[2]);
-    Ok(Clr {
+    Ok(ClrFit {
         test,
         qt: Some(qt),
         set: Some(set),
         level: opts.level,
+        n,
+        diagnostics: Diagnostics::new(Acceptances::none()),
+        rows: None,
+        spec: None,
     })
 }
 
@@ -714,6 +696,412 @@ fn gauss_kronrod(g: impl Fn(f64) -> f64, a: f64, b: f64, relative: f64) -> f64 {
         }
     }
     total
+}
+
+
+/// The test and its set as one long, owned table of one row: `statistic`,
+/// `df`, `p_value`, and `lower` and `upper` of the set, null where it is not
+/// an interval.
+fn test_table(test: &Test, set: Option<&ConfidenceSet>) -> Table<'static> {
+    let (lower, upper) = match set {
+        Some(ConfidenceSet::Interval { lower, upper }) => (Some(*lower), Some(*upper)),
+        _ => (None, None),
+    };
+    let one = |v: Option<f64>| epistat_core::Col::from_options(&[v]);
+    Table::builder()
+        .f64("statistic", one(test.statistic))
+        .f64("df", one(test.df))
+        .f64("p_value", one(test.p_value))
+        .f64("lower", one(lower))
+        .f64("upper", one(upper))
+        .build()
+        .expect("five columns of one row with distinct names")
+}
+
+/// The printed form of a test and its set.
+fn display_test(
+    f: &mut core::fmt::Formatter<'_>,
+    title: &str,
+    test: &Test,
+    set: Option<&ConfidenceSet>,
+    level: Level,
+    diagnostics: &Diagnostics,
+) -> core::fmt::Result {
+    writeln!(f, "{title}")?;
+    writeln!(f, "{test}")?;
+    match set {
+        Some(set) => writeln!(f, "{level} set: {set:?}")?,
+        None => writeln!(f, "{level} set: undefined")?,
+    }
+    let lines = diagnostics.to_string();
+    if !lines.is_empty() {
+        write!(f, "{lines}")?;
+    }
+    Ok(())
+}
+
+epistat_core::spec! {
+    /// The Anderson-Rubin test of a null value of the coefficient of one
+    /// endogenous regressor, and its set, as `ivmodel::AR.test`: the roles
+    /// and terms of [`TwoSls`](crate::iv::TwoSls), with one endogenous
+    /// regressor.
+    ///
+    /// ```
+    /// use epistat_causal::weak_iv::{AndersonRubin, ConfidenceSet};
+    /// use epistat_core::Table;
+    /// use epistat_linalg::design::Terms;
+    ///
+    /// let n = 200;
+    /// let z: Vec<f64> = (0..n).map(|i| ((i * 7) % 11) as f64).collect();
+    /// let u: Vec<f64> = (0..n).map(|i| ((i * 13) % 5) as f64 - 2.0).collect();
+    /// let a: Vec<f64> = (0..n).map(|i| 0.5 * z[i] + u[i] + ((i * 3) % 4) as f64).collect();
+    /// let y: Vec<f64> = (0..n).map(|i| 2.0 * a[i] + 3.0 * u[i] + ((i * 5) % 3) as f64).collect();
+    /// let data = Table::builder().f64("y", &y).f64("a", &a).f64("z", &z).build()?;
+    /// let ar = AndersonRubin::new()
+    ///     .outcome("y")
+    ///     .endogenous(Terms::new().numeric("a"))
+    ///     .instruments(Terms::new().numeric("z"))
+    ///     .fit(&data)?;
+    /// assert!(ar.test.p_value.unwrap() < 0.05);
+    /// assert!(matches!(ar.set, Some(ConfidenceSet::Interval { .. })));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct AndersonRubin {
+        required {}
+        optional {
+            /// The endogenous regressor, one column.
+            endogenous / get_endogenous: Terms = Terms::new(), r "D";
+            /// The covariates; the intercept is added.
+            covariates / get_covariates: Terms = Terms::new(), r "X";
+            /// The excluded instruments.
+            instruments / get_instruments: Terms = Terms::new(), r "Z";
+            /// The coefficient under the null hypothesis.
+            null / get_null: f64 = 0.0, r "beta0";
+            /// The level of the set.
+            level / get_level: Level = Level::P95, r "alpha";
+            /// The homoskedastic F test ([`VarianceKind::ModelBased`], the
+            /// default, `ivmodel`'s) or the Wald test with the sandwich,
+            /// clustered with clusters ([`VarianceKind::Robust`]).
+            variance / get_variance: VarianceKind = VarianceKind::ModelBased, r "heteroSE";
+            /// The small-sample factor of the sandwich, none (`HC0`) by
+            /// default.
+            adjustment / get_adjustment: SandwichAdjustment = SandwichAdjustment::None, r _;
+            /// What a null in a column a role or term reads does: refused by
+            /// default, or with [`Missing::DropRows`] its row left out and
+            /// counted in the diagnostics.
+            missing / get_missing: Missing = Missing::Error, r _;
+            /// The order in which the cluster role numbers its labels.
+            cluster_order / get_cluster_order: CodeOrder = CodeOrder::Natural, r _;
+        }
+        maybe {
+            /// The column of the outcome: a number, or a bool or 0 and 1.
+            outcome / get_outcome: String, r "Y";
+            /// The column of the case weights and what they mean; frequency
+            /// weights are refused.
+            weights / get_weights: Weights, r _;
+            /// The column of the clusters of the robust test.
+            cluster / get_cluster: String, r "clusterID";
+        }
+    }
+}
+
+impl AndersonRubin {
+    /// The test on `data`, the roles read from the columns the
+    /// specification names and the designs built from its terms.
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Failed`] with [`Error::Input`] for a role or terms not
+    /// set, a column missing or of a kind its role cannot read and a null
+    /// unless [`Missing::DropRows`] is set; [`Error::Linalg`] for a design
+    /// that cannot be built; [`Error::Unsupported`] for frequency weights;
+    /// and the errors of [`fit_data`](Self::fit_data).
+    pub fn fit(
+        &self,
+        data: &Table<'_>,
+    ) -> core::result::Result<AndersonRubinFit, FitError<AndersonRubinFit, Error>> {
+        self.fit_counted(data, None)
+    }
+
+    fn fit_counted(
+        &self,
+        data: &Table<'_>,
+        counts: Option<&[u32]>,
+    ) -> core::result::Result<AndersonRubinFit, FitError<AndersonRubinFit, Error>> {
+        let roles = iv_roles!(self);
+        let kept = roles.kept(data, counts)?;
+        let bound = roles.bind(kept.table(data), kept.counts(counts))?;
+        let mut fit = self.fit_data(&bound.input()?)?;
+        fit.diagnostics = kept.record(fit.diagnostics);
+        fit.rows = kept.rows().map(<[usize]>::to_vec);
+        Ok(fit)
+    }
+
+    /// The test on the designs of `input`, the engine of
+    /// [`fit`](Self::fit). The specification's roles and terms are not read.
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Failed`] with the errors of
+    /// [`TwoSls::fit_data`](crate::iv::TwoSls::fit_data)'s input;
+    /// [`Error::Invalid`] for more than one endogenous regressor or a
+    /// variance other than the model-based and the robust;
+    /// [`Error::Singular`] for covariates or instruments of deficient rank.
+    pub fn fit_data(
+        &self,
+        input: &IvInput<'_>,
+    ) -> core::result::Result<AndersonRubinFit, FitError<AndersonRubinFit, Error>> {
+        let opts = AndersonRubinOptions {
+            null: self.null,
+            level: self.level,
+            variance: self.variance,
+            adjustment: self.adjustment,
+        };
+        let mut fit = anderson_rubin(input, &opts)?;
+        fit.spec = Some(self.clone());
+        Ok(fit)
+    }
+}
+
+impl Estimator for AndersonRubin {
+    type Fit = AndersonRubinFit;
+    type Error = Error;
+
+    fn fit(
+        &self,
+        data: &Table<'_>,
+    ) -> core::result::Result<AndersonRubinFit, FitError<AndersonRubinFit, Error>> {
+        Self::fit(self, data)
+    }
+
+    /// The test with the resample counts multiplying the case weights.
+    fn fit_resampled(
+        &self,
+        data: &Table<'_>,
+        counts: &[u32],
+    ) -> core::result::Result<AndersonRubinFit, FitError<AndersonRubinFit, Error>> {
+        self.fit_counted(data, Some(counts))
+    }
+}
+
+impl AndersonRubinFit {
+    /// The specification of the test, `None` for a test through the engine
+    /// alone.
+    #[must_use]
+    pub fn spec(&self) -> Option<&AndersonRubin> {
+        self.spec.as_ref()
+    }
+
+    /// The rows of the table the test used, when rows with a null were left
+    /// out; `None` when every row was used.
+    #[must_use]
+    pub fn rows(&self) -> Option<&[usize]> {
+        self.rows.as_deref()
+    }
+}
+
+impl Fitted for AndersonRubinFit {
+    type Error = Error;
+
+    fn diagnostics(&self) -> &Diagnostics {
+        &self.diagnostics
+    }
+
+    fn glance(&self) -> Glance {
+        Glance::new(self.n.0, self.n.1)
+    }
+
+    /// One row: the test and the set's limits.
+    fn to_table(&self) -> Table<'static> {
+        test_table(&self.test, self.set.as_ref())
+    }
+}
+
+impl core::fmt::Display for AndersonRubinFit {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        display_test(
+            f,
+            "Anderson-Rubin test",
+            &self.test,
+            self.set.as_ref(),
+            self.level,
+            &self.diagnostics,
+        )
+    }
+}
+
+epistat_core::spec! {
+    /// The conditional likelihood ratio test of Moreira (2003) of a null
+    /// value of the coefficient of one endogenous regressor, and its set,
+    /// homoskedastic, as `ivmodel::CLR`: the roles and terms of
+    /// [`TwoSls`](crate::iv::TwoSls), with one endogenous regressor and no
+    /// clusters.
+    ///
+    /// ```
+    /// use epistat_causal::weak_iv::Clr;
+    /// use epistat_core::Table;
+    /// use epistat_linalg::design::Terms;
+    ///
+    /// let n = 200;
+    /// let z: Vec<f64> = (0..n).map(|i| ((i * 7) % 11) as f64).collect();
+    /// let u: Vec<f64> = (0..n).map(|i| ((i * 13) % 5) as f64 - 2.0).collect();
+    /// let a: Vec<f64> = (0..n).map(|i| 0.5 * z[i] + u[i] + ((i * 3) % 4) as f64).collect();
+    /// let y: Vec<f64> = (0..n).map(|i| 2.0 * a[i] + 3.0 * u[i] + ((i * 5) % 3) as f64).collect();
+    /// let data = Table::builder().f64("y", &y).f64("a", &a).f64("z", &z).build()?;
+    /// let clr = Clr::new()
+    ///     .outcome("y")
+    ///     .endogenous(Terms::new().numeric("a"))
+    ///     .instruments(Terms::new().numeric("z"))
+    ///     .fit(&data)?;
+    /// assert!(clr.test.p_value.unwrap() < 0.05);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct Clr {
+        required {}
+        optional {
+            /// The endogenous regressor, one column.
+            endogenous / get_endogenous: Terms = Terms::new(), r "D";
+            /// The covariates; the intercept is added.
+            covariates / get_covariates: Terms = Terms::new(), r "X";
+            /// The excluded instruments.
+            instruments / get_instruments: Terms = Terms::new(), r "Z";
+            /// The coefficient under the null hypothesis.
+            null / get_null: f64 = 0.0, r "beta0";
+            /// The level of the set.
+            level / get_level: Level = Level::P95, r "alpha";
+            /// What a null in a column a role or term reads does: refused by
+            /// default, or with [`Missing::DropRows`] its row left out and
+            /// counted in the diagnostics.
+            missing / get_missing: Missing = Missing::Error, r _;
+            /// The order in which the cluster role numbers its labels.
+            cluster_order / get_cluster_order: CodeOrder = CodeOrder::Natural, r _;
+        }
+        maybe {
+            /// The column of the outcome: a number, or a bool or 0 and 1.
+            outcome / get_outcome: String, r "Y";
+            /// The column of the case weights and what they mean; frequency
+            /// weights are refused.
+            weights / get_weights: Weights, r _;
+            /// The column of clusters, which the test refuses.
+            cluster / get_cluster: String, r _;
+        }
+    }
+}
+
+impl Clr {
+    /// The test on `data`, the roles read from the columns the
+    /// specification names and the designs built from its terms.
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Failed`] with [`Error::Input`] for a role or terms not
+    /// set, a column missing or of a kind its role cannot read and a null
+    /// unless [`Missing::DropRows`] is set; [`Error::Linalg`] for a design
+    /// that cannot be built; [`Error::Unsupported`] for frequency weights;
+    /// and the errors of [`fit_data`](Self::fit_data).
+    pub fn fit(&self, data: &Table<'_>) -> core::result::Result<ClrFit, FitError<ClrFit, Error>> {
+        self.fit_counted(data, None)
+    }
+
+    fn fit_counted(
+        &self,
+        data: &Table<'_>,
+        counts: Option<&[u32]>,
+    ) -> core::result::Result<ClrFit, FitError<ClrFit, Error>> {
+        let roles = iv_roles!(self);
+        let kept = roles.kept(data, counts)?;
+        let bound = roles.bind(kept.table(data), kept.counts(counts))?;
+        let mut fit = self.fit_data(&bound.input()?)?;
+        fit.diagnostics = kept.record(fit.diagnostics);
+        fit.rows = kept.rows().map(<[usize]>::to_vec);
+        Ok(fit)
+    }
+
+    /// The test on the designs of `input`, the engine of
+    /// [`fit`](Self::fit). The specification's roles and terms are not read.
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Failed`] with the errors of
+    /// [`TwoSls::fit_data`](crate::iv::TwoSls::fit_data)'s input;
+    /// [`Error::Invalid`] for more than one endogenous regressor or
+    /// clusters; [`Error::Singular`] for covariates or instruments of
+    /// deficient rank or a residual cross product matrix that is singular.
+    pub fn fit_data(&self, input: &IvInput<'_>) -> core::result::Result<ClrFit, FitError<ClrFit, Error>> {
+        let opts = ClrOptions {
+            null: self.null,
+            level: self.level,
+        };
+        let mut fit = conditional_lr(input, &opts)?;
+        fit.spec = Some(self.clone());
+        Ok(fit)
+    }
+}
+
+impl Estimator for Clr {
+    type Fit = ClrFit;
+    type Error = Error;
+
+    fn fit(&self, data: &Table<'_>) -> core::result::Result<ClrFit, FitError<ClrFit, Error>> {
+        Self::fit(self, data)
+    }
+
+    /// The test with the resample counts multiplying the case weights.
+    fn fit_resampled(
+        &self,
+        data: &Table<'_>,
+        counts: &[u32],
+    ) -> core::result::Result<ClrFit, FitError<ClrFit, Error>> {
+        self.fit_counted(data, Some(counts))
+    }
+}
+
+impl ClrFit {
+    /// The specification of the test, `None` for a test through the engine
+    /// alone.
+    #[must_use]
+    pub fn spec(&self) -> Option<&Clr> {
+        self.spec.as_ref()
+    }
+
+    /// The rows of the table the test used, when rows with a null were left
+    /// out; `None` when every row was used.
+    #[must_use]
+    pub fn rows(&self) -> Option<&[usize]> {
+        self.rows.as_deref()
+    }
+}
+
+impl Fitted for ClrFit {
+    type Error = Error;
+
+    fn diagnostics(&self) -> &Diagnostics {
+        &self.diagnostics
+    }
+
+    fn glance(&self) -> Glance {
+        Glance::new(self.n.0, self.n.1)
+    }
+
+    /// One row: the test and the set's limits.
+    fn to_table(&self) -> Table<'static> {
+        test_table(&self.test, self.set.as_ref())
+    }
+}
+
+impl core::fmt::Display for ClrFit {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        display_test(
+            f,
+            "Conditional likelihood ratio test",
+            &self.test,
+            self.set.as_ref(),
+            self.level,
+            &self.diagnostics,
+        )
+    }
 }
 
 #[cfg(test)]
