@@ -904,7 +904,6 @@ dependencies = [
 name = "epistat-survival"
 version = "0.4.0"
 dependencies = [
- "arrow-array",
  "epistat-core",
  "epistat-epi",
  "epistat-glm",

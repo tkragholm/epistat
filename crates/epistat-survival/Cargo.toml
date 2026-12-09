@@ -25,8 +25,6 @@ default = ["parallel"]
 # On by default. Turns on faer's threads in the crates this one builds on.
 # Without it faer runs on one thread and the crate builds for WebAssembly.
 parallel = ["epistat-linalg/parallel", "epistat-inference/parallel", "epistat-glm/parallel"]
-# Empty. Kept until the umbrella crate's `arrow` feature stops naming it.
-arrow = []
 # Serialise and deserialise the specifications, as the bindings do.
 serde = ["dep:serde", "epistat-core/serde", "epistat-linalg/serde", "epistat-glm/serde"]
 
