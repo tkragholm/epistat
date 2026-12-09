@@ -401,6 +401,72 @@ pub enum RegimeAction {
         /// The largest value allowed.
         upper: f64,
     },
+    /// A dynamic strategy, as gfoRmula's `dynamic` interventions: where the
+    /// time-varying variable `variable`, `lag` periods earlier, meets
+    /// `test`, the variable takes `then`; elsewhere it takes `otherwise`.
+    /// `lag` 0 reads the current period, of a variable before this one in
+    /// the list of models; a value not yet simulated does not meet the
+    /// test.
+    ///
+    /// Treatment from the first flare on, kept once started:
+    ///
+    /// ```
+    /// use epistat_causal::gformula::{Compare, Regime, RegimeAction, RegimeValue};
+    ///
+    /// let first_flare = Regime::new().with(
+    ///     "drug",
+    ///     RegimeAction::Dynamic {
+    ///         variable: "flare".into(),
+    ///         lag: 0,
+    ///         test: Compare::Above(0.5),
+    ///         then: RegimeValue::Value(1.0),
+    ///         otherwise: RegimeValue::CarryForward,
+    ///     },
+    /// );
+    /// assert_eq!(first_flare.rules.len(), 1);
+    /// ```
+    Dynamic {
+        /// The time-varying variable the condition reads.
+        variable: String,
+        /// How many periods earlier, 0 for the current one.
+        lag: u32,
+        /// The comparison the value meets where `then` applies.
+        test: Compare,
+        /// The value where the test is met.
+        then: RegimeValue,
+        /// The value elsewhere.
+        otherwise: RegimeValue,
+    },
+}
+
+/// The value a dynamic rule of [`RegimeAction::Dynamic`] gives its
+/// variable.
+#[non_exhaustive]
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+pub enum RegimeValue {
+    /// A fixed value.
+    Value(f64),
+    /// The value the variable takes without the rule: its model's draw, or
+    /// at period 0 the observed value.
+    Natural,
+    /// The variable's own value at the previous period under the strategy.
+    /// Before period 0 it is 0, or with `baseline_lags` the natural value
+    /// at period 0, as lags read.
+    CarryForward,
+}
+
+impl RegimeValue {
+    /// The value at history `h` for variable `v`, whose natural value is
+    /// `natural`.
+    fn at(self, h: &History<'_>, v: usize, natural: f64) -> f64 {
+        match self {
+            Self::Value(c) => c,
+            Self::Natural => natural,
+            Self::CarryForward => h.lag(v, 1).unwrap_or(natural),
+        }
+    }
 }
 
 /// How one time-varying variable is set under a strategy.
@@ -471,8 +537,9 @@ impl Regime {
             .rules
             .iter()
             .map(|rule| {
+                let own = data.time_varying(&rule.variable)?;
                 Ok(Rule {
-                    variable: data.time_varying(&rule.variable)?,
+                    variable: own,
                     action: match &rule.action {
                         RegimeAction::Set(v) => Action::Set(*v),
                         RegimeAction::Schedule(v) => Action::Schedule(v.clone()),
@@ -480,6 +547,13 @@ impl Regime {
                             lower: *lower,
                             upper: *upper,
                         },
+                        RegimeAction::Dynamic {
+                            variable,
+                            lag,
+                            test,
+                            then,
+                            otherwise,
+                        } => dynamic(data, own, variable, *lag, *test, *then, *otherwise)?,
                     },
                     periods: rule.periods.clone(),
                 })
@@ -487,6 +561,34 @@ impl Regime {
             .collect::<Result<_>>()?;
         Ok(Intervention { rules })
     }
+}
+
+/// The engine action of a dynamic rule that sets variable `own`.
+fn dynamic(
+    data: &GFormulaData<'_, '_>,
+    own: usize,
+    variable: &str,
+    lag: u32,
+    test: Compare,
+    then: RegimeValue,
+    otherwise: RegimeValue,
+) -> Result<Action> {
+    let v = data.time_varying(variable)?;
+    if lag == 0 && v >= own {
+        return Err(Error::invalid(
+            "regimes",
+            "a dynamic rule reads the current period only of variables before the one it sets",
+        ));
+    }
+    let finite = |value: RegimeValue| !matches!(value, RegimeValue::Value(c) if !c.is_finite());
+    if !finite(then) || !finite(otherwise) {
+        return Err(Error::invalid("regimes", "a dynamic rule's value is not finite"));
+    }
+    Ok(Action::Dynamic(Box::new(move |h: &History<'_>, natural: f64| {
+        let value = if lag == 0 { h.current(v) } else { h.lag(v, lag) };
+        let chosen = if value.is_some_and(|x| test.holds(x)) { then } else { otherwise };
+        chosen.at(h, own, natural)
+    })))
 }
 
 epistat_core::spec! {
@@ -542,7 +644,7 @@ epistat_core::spec! {
     /// )
     /// .regimes([Regime::set("a", 1.0)])
     /// .fit(&table)?;
-    /// assert_eq!(fit.strategies.len(), 2);
+    /// assert_eq!(fit.strategies().len(), 2);
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[derive(Clone, Debug, PartialEq)]

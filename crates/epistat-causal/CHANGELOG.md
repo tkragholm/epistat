@@ -10,6 +10,7 @@ Every specification reads a `Table` through named roles, `fit(&data)`, and keeps
 - Re-exports the design module of epistat-linalg in place of its `Factor`.
 - The covariates of the mediation estimators and `TmleSurvival`, and the endogenous regressors and instruments of the IV estimators, code each factor and bool against its reference level, as R's formulas do with an intercept: a bool covariate is one column, not a pair aliased with the models' intercept.
 - `GFormula` reads bool baseline, time-varying and outcome columns as 0 and 1.
+- `GFormula` regimes take dynamic rules, `RegimeAction::Dynamic` with a `RegimeValue` for where a condition on the history holds and where it does not, as gfoRmula's dynamic interventions.
 - `TmleSurvival::new(horizon_index)`: the interval form is the setter `interval`, read by the table door, which refuses a specification without it.
 
 ## [0.1.0] - unreleased
