@@ -42,21 +42,26 @@
 //! [`sandwich_with_inverse`] forms the same `V = A^-1 M A^-T` from an inverse
 //! the caller already has, by two products, for a symmetric `A`.
 //!
-//! [`SandwichAdjustment`] gives the small-sample factor `c` that scales `V`,
-//! with `N` rows, a model of rank `K` and `G` clusters, and the call in R's
+//! [`SandwichType`] is the small-sample form of the sandwich, the `sandwich`
+//! setter of every specification that offers one. Its
+//! [`factor`](SandwichType::factor) is the factor `c` that scales `V`, with
+//! `N` rows, a model of rank `K` and `G` clusters, and the call in R's
 //! `sandwich` package and in Stata that applies the same factor:
 //!
 //! ```text
-//! adjustment     no clusters    clusters                         R                                   Stata
-//! None           1              1                                vcovHC(type = "HC0"),               -
+//! form           no clusters    clusters                         R                                   Stata
+//! Unadjusted     1              1                                vcovHC(type = "HC0"),               -
 //!                                                                vcovCL(type = "HC0", cadjust = FALSE)
 //! ClusterCount   N / (N - 1)    G / (G - 1)                      vcovCL(type = "HC0", cadjust = TRUE) -
 //! Hc1            N / (N - K)    G / (G - 1) (N - 1) / (N - K)    vcovHC(type = "HC1"),               vce(robust), vce(cluster g)
 //!                                                                vcovCL(type = "HC1", cadjust = TRUE)
+//! Hc3            1              not defined                      vcovHC(type = "HC3")                vce(hc3)
 //! ```
 //!
 //! Without clusters `ClusterCount` puts every row in its own cluster. The
 //! factor does not exist, and is `None`, where a denominator is not positive.
+//! `Hc3` divides each row's score by `1 - h_i`, its leverage; that division
+//! is the caller's, and its factor is 1.
 //!
 //! The default is `None`, no factor. The variance of an influence function
 //! has its own rule, [`ClusterRule`](crate::ClusterRule), whose default
@@ -186,35 +191,54 @@ pub fn meat_from(
     }
 }
 
-/// The small-sample factor of a sandwich covariance; the module has the
-/// table of each factor against R's `sandwich` and Stata.
+/// The small-sample form of a sandwich covariance; the module has the
+/// table of each form against R's `sandwich` and Stata.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
-pub enum SandwichAdjustment {
-    /// No factor, `HC0`.
+pub enum SandwichType {
+    /// No factor: `HC0`, and `CR0` with clusters.
     #[default]
-    None,
-    /// `G / (G - 1)` for `G` clusters, `N / (N - 1)` without them:
-    /// `vcovCL(type = "HC0", cadjust = TRUE)`.
-    ClusterCount,
+    Unadjusted,
     /// `N / (N - K)` without clusters, `G / (G - 1) (N - 1) / (N - K)` with
     /// them: `HC1`, Stata's `vce(robust)` and `vce(cluster)`.
     Hc1,
+    /// Each score divided by `1 - h_i`, `HC3`. Not defined with clusters.
+    Hc3,
+    /// `G / (G - 1)` for `G` clusters, `N / (N - 1)` without them:
+    /// `vcovCL(type = "HC0", cadjust = TRUE)`.
+    ClusterCount,
 }
 
-impl SandwichAdjustment {
+impl SandwichType {
+    /// The name of the form, as a coefficient table prints it: `HC0`,
+    /// `HC1`, `HC3` and `HC0 with N/(N-1)` without clusters; `CR0`, `CR1`
+    /// and `CR0 with G/(G-1)` with them.
+    #[must_use]
+    pub const fn label(self, clustered: bool) -> &'static str {
+        match (self, clustered) {
+            (Self::Unadjusted, false) => "HC0",
+            (Self::Hc1, false) => "HC1",
+            (Self::Hc3, _) => "HC3",
+            (Self::ClusterCount, false) => "HC0 with N/(N-1)",
+            (Self::Unadjusted, true) => "CR0",
+            (Self::Hc1, true) => "CR1",
+            (Self::ClusterCount, true) => "CR0 with G/(G-1)",
+        }
+    }
+
     /// The factor for `rows` rows, a model of rank `rank` and `clusters`
     /// clusters (`None` without clusters), or `None` where it does not exist:
-    /// fewer than two clusters, or no more rows than the rank.
+    /// fewer than two clusters, or no more rows than the rank. `Hc3` has the
+    /// factor 1; its division by `1 - h_i` is the caller's.
     ///
     /// The arithmetic is `g / (g - 1) * (n - 1) / (n - k)` from left to right
     /// for `Hc1` with clusters, as `sandwich::vcovCL` writes it.
     #[must_use]
     pub fn factor(self, rows: usize, rank: usize, clusters: Option<usize>) -> Option<f64> {
         match (self, clusters) {
-            (Self::None, _) => Some(1.0),
+            (Self::Unadjusted | Self::Hc3, _) => Some(1.0),
             (Self::ClusterCount, groups) => {
                 let g = groups.unwrap_or(rows);
                 (g >= 2).then(|| g as f64 / (g - 1) as f64)
@@ -533,24 +557,24 @@ mod tests {
 
     #[test]
     fn small_sample_factors() {
-        assert_eq!(SandwichAdjustment::None.factor(10, 3, Some(1)), Some(1.0));
+        assert_eq!(SandwichType::Unadjusted.factor(10, 3, Some(1)), Some(1.0));
         assert_eq!(
-            SandwichAdjustment::ClusterCount.factor(10, 3, Some(5)),
+            SandwichType::ClusterCount.factor(10, 3, Some(5)),
             Some(1.25)
         );
         assert_eq!(
-            SandwichAdjustment::ClusterCount.factor(5, 3, None),
+            SandwichType::ClusterCount.factor(5, 3, None),
             Some(1.25)
         );
         assert_eq!(
-            SandwichAdjustment::ClusterCount.factor(10, 3, Some(1)),
+            SandwichType::ClusterCount.factor(10, 3, Some(1)),
             None
         );
-        assert_eq!(SandwichAdjustment::Hc1.factor(10, 2, None), Some(1.25));
-        assert_eq!(SandwichAdjustment::Hc1.factor(2, 2, None), None);
+        assert_eq!(SandwichType::Hc1.factor(10, 2, None), Some(1.25));
+        assert_eq!(SandwichType::Hc1.factor(2, 2, None), None);
         let g = 4.0_f64 / 3.0 * 9.0 / 8.0;
         assert_eq!(
-            SandwichAdjustment::Hc1
+            SandwichType::Hc1
                 .factor(10, 2, Some(4))
                 .map(f64::to_bits),
             Some(g.to_bits())

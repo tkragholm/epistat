@@ -90,10 +90,10 @@
 //!
 //! | R | epistat |
 //! |---|---|
-//! | `sandwich::vcovHC(fit, type = "HC1")` | [`sandwich::SandwichAdjustment::Hc1`] without clusters, with [`sandwich::covariance`] |
-//! | `sandwich::vcovCL(fit, cluster = g, type = "HC1")` | [`sandwich::SandwichAdjustment::Hc1`] with clusters |
-//! | `sandwich::vcovCL(fit, cluster = g, type = "HC0", cadjust = TRUE)` | [`sandwich::SandwichAdjustment::ClusterCount`] |
-//! | `sandwich::vcovCL(fit, cluster = g, type = "HC0", cadjust = FALSE)` | [`sandwich::SandwichAdjustment::None`] |
+//! | `sandwich::vcovHC(fit, type = "HC1")` | [`sandwich::SandwichType::Hc1`] without clusters, with [`sandwich::covariance`] |
+//! | `sandwich::vcovCL(fit, cluster = g, type = "HC1")` | [`sandwich::SandwichType::Hc1`] with clusters |
+//! | `sandwich::vcovCL(fit, cluster = g, type = "HC0", cadjust = TRUE)` | [`sandwich::SandwichType::ClusterCount`] |
+//! | `sandwich::vcovCL(fit, cluster = g, type = "HC0", cadjust = FALSE)` | [`sandwich::SandwichType::Unadjusted`] |
 //! | `stats::p.adjust(p, "holm")` | [`multiplicity::adjust`]`(&p, Adjustment::Holm, None)` |
 //! | `mice::pool(fit)` for one coefficient | [`pooling::rubin`] with a [`Dfcom`] |
 //! | `boot::boot(data, statistic, R)` refitting a model | [`bootstrap()`] with [`Resample::rows`] |
@@ -135,6 +135,7 @@ pub use clusters::Clusters;
 pub use counterfactual::standardise;
 pub use delta::delta_method;
 pub use pooling::{Dfcom, rubin};
+pub use sandwich::SandwichType;
 pub use influence::{ClusterRule, Influence, InfluenceScale, KeyedBy, Keys};
 pub use input::CovarianceInput;
 
@@ -291,8 +292,8 @@ mod tests {
 
 /// The names a first program uses: the bootstrap driver, the delta method,
 /// Rubin's rules, the influence function and its clusters, the modules that
-/// turn them into variances and intervals, the main result types, and the
-/// `epistat_core` types their signatures take.
+/// turn them into variances and intervals, the main result types, and core's
+/// prelude.
 ///
 /// ```
 /// use epistat_inference::prelude::*;
@@ -309,15 +310,12 @@ pub mod prelude {
     pub use crate::pooling::{
         MultiMethod, MultiTest, NegativeRiv, Pooled, PooledOnScale, PooledVector, Transform,
     };
-    pub use crate::sandwich::SandwichAdjustment;
+    pub use crate::sandwich::SandwichType;
     pub use crate::simultaneous::MultiplierBands;
     pub use crate::{
         ClusterRule, Clusters, CovarianceInput, Dfcom, Influence, InfluenceScale, KeyedBy, Keys,
         Replicates, Resample, bootstrap, bootstrap_with, curve, delta, delta_method, influence,
         interval, multiplicity, pooling, rubin, sandwich, simultaneous, wald,
     };
-    pub use epistat_core::{
-        Bootstrap, CellFailure, CodeOrder, Covariance, Estimate, Interval, Level, Seed, Table,
-        Test,
-    };
+    pub use epistat_core::prelude::*;
 }

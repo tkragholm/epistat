@@ -760,6 +760,12 @@ pub struct MultiTest {
     pub truncated: bool,
 }
 
+impl AsRef<Test> for MultiTest {
+    fn as_ref(&self) -> &Test {
+        &self.test
+    }
+}
+
 impl MultiTest {
     /// The denominator degrees of freedom of the F test, infinite when the
     /// data sets agree.
