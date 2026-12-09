@@ -6,65 +6,70 @@
 //! # Groups
 //!
 //! [`Grouping::Quantiles`], the default with 10 groups, cuts the risks at
-//! their type 7 quantiles at `0, 1/g, ..., 1`, drops repeated cut points and
-//! puts each row in the group `(b_{k-1}, b_k]`, the first also holding
-//! `b_0`, as `hoslem.test` does with `cut(include.lowest = TRUE)`. These are
+//! their type 7 quantiles at $0, 1/g, \dots, 1$, drops repeated cut points
+//! and puts each row in the group $(b_{k-1}, b_k \rbrack$, the first also
+//! holding $b_0$, as `hoslem.test` does with `cut(include.lowest = TRUE)`. These are
 //! the groups of [`epistat_stats::cut::Cut`], which
 //! `epistat_survival::metrics::calibration` also uses. Rows of equal risk are
 //! always in one group, so the groups can differ in size, and with heavy ties
-//! there are fewer than `g`. When the risks take no more distinct values than
+//! there are fewer than $g$. When the risks take no more distinct values than
 //! there are cut points, each distinct risk is a group of its own, where
 //! `cut` would still cut at the quantiles.
 //!
 //! [`Grouping::EqualSize`] sorts the rows by risk, rows of equal risk in
-//! their order in the data, and puts the row of rank `r`, counted from 0 of
-//! `n`, in group `floor(r g / n)`: the "deciles of risk" of Hosmer and
+//! their order in the data, and puts the row of rank $r$, counted from 0 of
+//! $n$, in group $\lfloor r g / n \rfloor$: the "deciles of risk" of Hosmer and
 //! Lemeshow, of sizes that differ by at most one, at the cost of splitting
 //! rows of equal risk between neighbouring groups by their order.
 //!
 //! # Test
 //!
-//! With `m_k` rows in group `k`, `O_k` events and `E_k` the sum of the
-//! predicted risks, over the `G` groups that hold a row:
+//! With $m_k$ rows in group $k$, $O_k$ events and $E_k$ the sum of the
+//! predicted risks, over the $G$ groups that hold a row:
 //!
-//! ```text
-//! C = Σ_k [ (O_k - E_k)² / E_k + (O_k - E_k)² / (m_k - E_k) ]
-//!   = Σ_k (O_k - E_k)² / (E_k (1 - E_k / m_k))       on G - 2 df
-//! ```
+//! $$
+//! C = \sum_k \Big(\frac{(O_k - E_k)^2}{E_k} + \frac{(O_k - E_k)^2}{m_k - E_k}\Big)
+//!   = \sum_k \frac{(O_k - E_k)^2}{E_k (1 - E_k / m_k)},
+//! $$
 //!
 //! the sum over both columns of the table of events and non-events that
-//! `hoslem.test` forms. The statistic is `None` when a group has `E_k = 0`
-//! or `E_k = m_k`, where a term is undefined, and the p-value is `None`
-//! below three groups. The ratio `O_k / E_k` of each group is `None` where
-//! `E_k = 0`.
+//! `hoslem.test` forms, referred to a $\chi^2$ distribution on $G - 2$
+//! degrees of freedom. The statistic is `None` when a group has $E_k = 0$
+//! or $E_k = m_k$, where a term is undefined, and the p-value is `None`
+//! below three groups. The ratio $O_k / E_k$ of each group is `None` where
+//! $E_k = 0$.
 //!
 //! # Intercept and slope
 //!
 //! [`calibration_line`] fits the logistic regressions
 //!
-//! ```text
-//! logit P(y = 1) = a + b logit(p)          intercept a and slope b
-//! logit P(y = 1) = a_L + logit(p)          calibration in the large a_L
-//! ```
+//! $$
+//! \operatorname{logit} \Pr(y = 1) = a + b \operatorname{logit}(p),
+//! \qquad
+//! \operatorname{logit} \Pr(y = 1) = a_L + \operatorname{logit}(p),
+//! $$
 //!
-//! by [`Glm`] with its default controls. `a` and `b` are `rms::val.prob`'s
-//! `Intercept` and `Slope`; `a_L` is the intercept with the slope fixed at 1,
-//! as `glm(y ~ 1, offset = qlogis(p), family = binomial)`. Predictions that
-//! are right on average have `a_L = 0`, and predictions that are right at
-//! every level `a = 0` and `b = 1`; `b < 1` means predictions too extreme.
-//! The unreliability test of `val.prob`, `U`, is the likelihood ratio of
-//! `a = 0, b = 1`:
+//! the first with intercept $a$ and slope $b$, the second with the
+//! calibration in the large $a_L$, by [`Glm`] with its default controls. $a$
+//! and $b$ are `rms::val.prob`'s `Intercept` and `Slope`; $a_L$ is the
+//! intercept with the slope fixed at 1, as
+//! `glm(y ~ 1, offset = qlogis(p), family = binomial)`. Predictions that
+//! are right on average have $a_L = 0$, and predictions that are right at
+//! every level $a = 0$ and $b = 1$; $b \lt 1$ means predictions too extreme.
+//! The unreliability test of `val.prob`, $U$, is the likelihood ratio of
+//! $a = 0, b = 1$, on 2 degrees of freedom:
 //!
-//! ```text
-//! U = D(p) - D(a, b)           on 2 df
-//! ```
+//! $$
+//! U = D(p) - D(\hat a, \hat b), \qquad
+//! D(p) = -2 \sum_i \big(y_i \log p_i + (1 - y_i) \log(1 - p_i)\big),
+//! $$
 //!
-//! with `D(p) = -2 Σ [y ln p + (1 - y) ln(1 - p)]` and `D(a, b)` the
-//! deviance of the first fit, taken as 0 when rounding makes it negative.
+//! with $D(\hat a, \hat b)$ the deviance of the first fit, and $U$ taken as 0
+//! when rounding makes it negative.
 //! The estimates carry Wald intervals from the model-based standard errors,
 //! and their p-values test the value 0, as every
 //! [`Estimate`] does: for the slope the test of
-//! interest is `U`.
+//! interest is $U$.
 //!
 //! # References
 //!
@@ -118,22 +123,22 @@ pub struct RiskGroup {
     pub upper: f64,
     /// The number of rows.
     pub n: usize,
-    /// The number of events, `O`.
+    /// The number of events, $O$.
     pub observed: f64,
-    /// The sum of the predicted risks, `E`.
+    /// The sum of the predicted risks, $E$.
     pub expected: f64,
-    /// `O / E`, `None` where `E` is 0.
+    /// $O / E$, `None` where $E$ is 0.
     pub ratio: Option<f64>,
 }
 
 impl RiskGroup {
-    /// The observed risk, `O / n`.
+    /// The observed risk, $O / n$.
     #[must_use]
     pub fn observed_risk(&self) -> f64 {
         self.observed / self.n as f64
     }
 
-    /// The mean predicted risk, `E / n`.
+    /// The mean predicted risk, $E / n$.
     #[must_use]
     pub fn predicted_risk(&self) -> f64 {
         self.expected / self.n as f64
@@ -146,7 +151,7 @@ impl RiskGroup {
 pub struct HosmerLemeshow {
     /// The groups that hold a row, by ascending risk.
     pub groups: Vec<RiskGroup>,
-    /// The test on `G - 2` degrees of freedom.
+    /// The test on $G - 2$ degrees of freedom.
     pub test: Test,
 }
 
@@ -154,13 +159,13 @@ pub struct HosmerLemeshow {
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CalibrationLine {
-    /// The intercept `a` of the recalibration `a + b logit(p)`.
+    /// The intercept $a$ of the recalibration $a + b \operatorname{logit}(p)$.
     pub intercept: Estimate,
-    /// The slope `b`.
+    /// The slope $b$.
     pub slope: Estimate,
-    /// The intercept `a_L` with the slope fixed at 1.
+    /// The intercept $a_L$ with the slope fixed at 1.
     pub in_the_large: Estimate,
-    /// The likelihood ratio test of `a = 0, b = 1`, `val.prob`'s `U`.
+    /// The likelihood ratio test of $a = 0, b = 1$, `val.prob`'s $U$.
     pub unreliability: Test,
 }
 
