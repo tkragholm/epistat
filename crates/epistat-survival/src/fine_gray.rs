@@ -39,34 +39,34 @@
 //!
 //! Rows of weight 0 are individuals who do not take part. They are left out
 //! before the censoring distribution is estimated, so they have no rows and no
-//! say in `G` or in the last time the rows run to. The rows keep the row
+//! say in $G$ or in the last time the rows run to. The rows keep the row
 //! numbers of the data. The fit reports the rows of the data in `n_rows` and
 //! those of positive weight in `n_used`, as [`crate::cox::fit`] does.
 //!
 //! # The model
 //!
-//! Individual `i` has a time `x_i`, a cause code `c_i` with 0 for censoring, a
-//! weight `w_i` and covariates `z_i`. The cause of interest is `k`. The
-//! subdistribution hazard of `k` keeps an individual with a competing event, a
+//! Individual $i$ has a time $x_i$, a cause code $c_i$ with 0 for censoring, a
+//! weight $w_i$ and covariates $z_i$. The cause of interest is $k$. The
+//! subdistribution hazard of $k$ keeps an individual with a competing event, a
 //! cause other than `k` and 0, in the risk set after the event, because that
-//! individual could no longer have had the event `k` but would have been
+//! individual could no longer have had the event $k$ but would have been
 //! observed for it if the competing event had not happened \[1\]. The
 //! individual's weight after the event decreases with the chance that a
 //! censoring would have removed them:
 //!
-//! ```text
-//! weight at time s >= x_i:   w_i G(s) / G(x_i-)
-//! ```
+//! $$
+//! \text{weight at time } s \ge x_i: \quad w_i \thinspace \frac{G(s)}{G(x_i^-)}
+//! $$
 //!
-//! where `G` is the Kaplan-Meier estimate of the censoring distribution \[2\]
+//! where $G$ is the Kaplan-Meier estimate of the censoring distribution \[2\]
 //! of the individual's censoring stratum, censoring being the event and every
 //! failure of any cause being censored for it. The risk set at a censoring
-//! time `t` is the weight with a time strictly after `t` plus the weight
-//! censored at `t`, so a failure and a censoring at the same time are ordered
-//! failure first. Using `time >= t` would add every tied failure to the risk
-//! set and change every weight derived from `G`. `G(t-)` is `G` just before
-//! `t`, which is 1 before the first censoring. Past the largest time of a
-//! stratum, when that is below the largest time of all, its `G` is not
+//! time $t$ is the weight with a time strictly after $t$ plus the weight
+//! censored at $t$, so a failure and a censoring at the same time are ordered
+//! failure first. Using $\text{time} \ge t$ would add every tied failure to the
+//! risk set and change every weight derived from $G$. $G(t^-)$ is $G$ just
+//! before $t$, which is 1 before the first censoring. Past the largest time of
+//! a stratum, when that is below the largest time of all, its $G$ is not
 //! estimated and is 0, as in `crr`, so a competing event of the stratum
 //! leaves the risk set there.
 //!
@@ -75,72 +75,85 @@
 //! The rows are counting-process intervals. [`rows`] writes one
 //! row per individual and interval, which is the form `survival::finegray` in R
 //! produces. Individuals with the cause of interest or censored have the single
-//! row `(0, x_i]`. An individual with a competing event has rows at full weight
+//! row $(0, x_i]$. An individual with a competing event has rows at full weight
 //! to the first censoring time of its stratum at or after the event, then at
-//! `w_i G(max(s, x_i)) / G(x_i-)` for each interval `(s, s']` between later
-//! censoring times of its stratum, ending at the largest observed time. The
-//! denominator is `G` before the event, so an event that ties with a censoring
-//! time loses the weight of that censoring. `G` is read at `max(s, x_i)`
-//! because `G(s)` alone gives weights above 1 when the event falls after
+//! $w_i \thinspace G(\max(s, x_i)) / G(x_i^-)$ for each interval $(s, s^{\prime}]$ between
+//! later censoring times of its stratum, ending at the largest observed time.
+//! The denominator is $G$ before the event, so an event that ties with a
+//! censoring time loses the weight of that censoring. $G$ is read at
+//! $\max(s, x_i)$ because $G(s)$ alone gives weights above 1 when the event falls after
 //! censoring has begun. Rows of weight zero are left out.
 //!
 //! [`risk_rows`] sums the competing-event rows that share an interval, a
 //! covariate value and a stratum. These rows all end without an event, so
 //! they enter the partial likelihood only through weighted sums, and adding
-//! them is exact. The weight on the interval opening at censoring time `c_j`
-//! factorises as `G(c_j) w_i / G(x_i-)`, so one prefix sum of `w_i / G(x_i-)`
-//! over the event times, per covariate level and stratum, gives every
+//! them is exact. The weight on the interval opening at censoring time $c_j$
+//! factorises as $G(c_j) \thinspace w_i / G(x_i^-)$, so one prefix sum of
+//! $w_i / G(x_i^-)$ over the event times, per covariate level and stratum, gives every
 //! interval.
 //!
 //! # Algorithm of the fit
 //!
 //! A row of [`rows`] is in the risk set at an event time `t` of the cause
-//! when its interval holds `t`. For an individual with the cause or censored
-//! that is `t <= x_i`, at weight `w_i`. For a competing event it is every `t`
-//! up to the largest time, at weight `w_i` for `t <= x_i` and
-//! `w_i G_g(t-) / G_g(x_i-)` for `t > x_i`, with `g` the stratum: the rows
-//! between censoring times carry `G` of the censoring time that opens them,
-//! which is `G(t-)` for every `t` inside. `G(t-)` is common to everyone of the
-//! stratum at `t`, and `1 / G(x_i-)` belongs to the individual \[1\]. With
-//! `theta_i = exp(beta' z_i)` the sums over the risk set at `t` are therefore
+//! when its interval holds $t$. For an individual with the cause or censored
+//! that is $t \le x_i$, at weight $w_i$. For a competing event it is every $t$
+//! up to the largest time, at weight $w_i$ for $t \le x_i$ and
+//! $w_i \thinspace G_g(t^-) / G_g(x_i^-)$ for $t \gt x_i$, with $g$ the stratum: the rows
+//! between censoring times carry $G$ of the censoring time that opens them,
+//! which is $G(t^-)$ for every $t$ inside. $G(t^-)$ is common to everyone of
+//! the stratum at $t$, and $1 / G(x_i^-)$ belongs to the individual \[1\]. With
+//! $\theta_i = \exp(\beta^\top z_i)$ the sums over the risk set at $t$ are
+//! therefore
 //!
-//! ```text
-//! S_r(t) = sum over x_i >= t of w_i theta_i z_i^r
-//!        + sum over strata g of G_g(t-) A_r,g(t),
-//! A_r,g(t) = sum over competing events of g with x_i < t of
-//!            (w_i / G_g(x_i-)) theta_i z_i^r,
-//! ```
+//! $$
+//! \begin{aligned}
+//! S_r(t) &= \sum_{i : x_i \ge t} w_i \thinspace \theta_i \thinspace z_i^{\otimes r}
+//!   {}+ \sum_g G_g(t^-) \thinspace A_{r,g}(t) \cr
+//! A_{r,g}(t) &= \sum_{i \in g \text{ competing}, x_i \lt t}
+//!   \frac{w_i}{G_g(x_i^-)} \thinspace \theta_i \thinspace z_i^{\otimes r}
+//! \end{aligned}
+//! $$
 //!
-//! for `r = 0, 1, 2`, with `z^0 = 1`, `z^1 = z` and `z^2 = z z'`. The first sum
-//! is the risk set of an ordinary Cox model, accumulated as the time descends,
-//! and `A` a running sum accumulated as the time ascends. Given `S_r` the log
-//! partial likelihood, score and information are those of
-//! [`crate::cox::design`] with Breslow's or Efron's approximation, from the
-//! same code: with `D(t)` the events at `t`, `E_r` the sums over them, and the
-//! terms `(u, f)` of the approximation (one term of the summed event weight
-//! and `f = 0` for Breslow, `d` terms of the mean weight and `f = j / d` for
-//! Efron),
+//! for $r = 0, 1, 2$, with $z^{\otimes 0} = 1$, $z^{\otimes 1} = z$ and
+//! $z^{\otimes 2} = z z^\top$. The first sum is the risk set of an ordinary Cox
+//! model, accumulated as the time descends, and $A$ a running sum accumulated
+//! as the time ascends. Given $S_r$ the log partial likelihood, score and
+//! information are those of [`crate::cox::design`] with Breslow's or Efron's
+//! approximation, from the same code: with $D(t)$ the events at $t$, $E_r$ the
+//! sums over them, and the terms $(u, f)$ of the approximation (one term of the
+//! summed event weight and $f = 0$ for Breslow, $d$ terms of the mean weight and
+//! $f = j / d$ for Efron),
 //!
-//! ```text
-//! l(beta) = sum over t of [ sum over D(t) of w_i beta' z_i - sum over terms of u log D_0 ]
-//! U(beta) = sum over t of [ sum over D(t) of w_i z_i - sum over terms of u D_1 / D_0 ]
-//! I(beta) = sum over t, terms of u [ D_2 / D_0 - (D_1 / D_0)(D_1 / D_0)' ],
-//! D_r = S_r(t) - f E_r(t).
-//! ```
+//! $$
+//! \begin{aligned}
+//! \ell(\beta) &= \sum_t \Bigl[ \sum_{i \in D(t)} w_i \thinspace \beta^\top z_i
+//!   {}- \sum_{\text{terms}} u \log D_0 \Bigr] \cr
+//! U(\beta) &= \sum_t \Bigl[ \sum_{i \in D(t)} w_i z_i
+//!   {}- \sum_{\text{terms}} u \thinspace \frac{D_1}{D_0} \Bigr] \cr
+//! I(\beta) &= \sum_t \sum_{\text{terms}} u \Bigl[ \frac{D_2}{D_0}
+//!   {}- \frac{D_1}{D_0} \Bigl( \frac{D_1}{D_0} \Bigr)^\top \Bigr] \cr
+//! D_r &= S_r(t) - f \thinspace E_r(t)
+//! \end{aligned}
+//! $$
 //!
-//! An individual with a competing event and `G(x_i-) = 0` has no weight after
-//! the first censoring time at or after the event, so it counts at `w_i` up to
-//! that time and has no `A` term. With positive weights `G(x_i-)` is positive
+//! The estimand is the coefficient $\beta$ of the subdistribution hazard
+//! $\lambda_k(t \mid z) = \lambda_{k0}(t) \exp(\beta^\top z)$ \[1\], and the
+//! estimate is the root of $U(\beta) = 0$, with variance $I(\hat\beta)^{-1}$
+//! and, with clusters, the sandwich below.
+//!
+//! An individual with a competing event and $G(x_i^-) = 0$ has no weight after
+//! the first censoring time at or after the event, so it counts at $w_i$ up to
+//! that time and has no $A$ term. With positive weights $G(x_i^-)$ is positive
 //! for every individual, since the individual is in the risk set of every
-//! censoring before `x_i`, so this arises only from rounding.
+//! censoring before $x_i$, so this arises only from rounding.
 //!
 //! The descending sums are one pass over the individuals. The ascending sums
-//! are kept at checkpoints, one per block of about `sqrt(m s)` event times
-//! with `m` event times and `s` strata, and each block is summed again from its
+//! are kept at checkpoints, one per block of about $\sqrt{m s}$ event times
+//! with $m$ event times and $s$ strata, and each block is summed again from its
 //! checkpoint when the descending pass reaches it, so each sum is that of one
 //! ascending pass and the memory is that of the checkpoints and one block,
-//! `O(sqrt(m s) s p^2)`, besides the data. Each evaluation of the likelihood
-//! costs three passes over the individuals of `p^2` each and `m s p^2` for the
+//! $O(\sqrt{m s} \thinspace s p^2)$, besides the data. Each evaluation of the likelihood
+//! costs three passes over the individuals of $p^2$ each and $m s p^2$ for the
 //! strata. Nothing of the size of the rows is held: the rows of an individual
 //! with a competing event are as many as the censoring times after the event,
 //! which came to about 10 KB per individual on the cohort of
@@ -148,27 +161,29 @@
 //!
 //! The covariates are centred and scaled as `coxph` does it on the rows, by the
 //! weighted mean and mean absolute deviation with each individual's total row
-//! weight `w_i (1 + sum_j G(c_j) / G(x_i-))` over the censoring times `c_j` that
-//! open an interval of the individual, so the iteration, the aliasing rule and
+//! weight $w_i \bigl(1 + \sum_j G(c_j) / G(x_i^-)\bigr)$ over the censoring times
+//! $c_j$ that open an interval of the individual, so the iteration, the aliasing rule and
 //! the test for a diverging coefficient are those of `coxph` on the rows. The
 //! iteration is that of `coxph` on counting-process data (`agreg.fit`).
 //!
 //! # Robust variance
 //!
-//! With clusters the robust covariance is the sandwich `V (sum_g U_g U_g') V`
-//! of `coxph` on the rows with the clusters of the individuals \[3\], where
-//! `U_g` sums the score residuals of the rows in cluster `g`. The residuals of
-//! an individual's rows add up to
+//! With clusters the robust covariance is the sandwich
+//! $V \bigl(\sum_g U_g U_g^\top\bigr) V$ of `coxph` on the rows with the clusters
+//! of the individuals \[3\], where $U_g$ sums the score residuals of the rows in
+//! cluster $g$. The residuals of an individual's rows add up to
 //!
-//! ```text
-//! w_i (z_i - m(x_i)) [the event, with the correction of Efron's approximation]
-//! - w_i theta_i sum over t <= end_i of (z_i h_t - c_t)
-//! - (w_i / G_g(x_i-)) theta_i sum over t > x_i of G_g(t-) (z_i h_t - c_t)
-//! ```
+//! $$
+//! \begin{aligned}
+//! & w_i \bigl(z_i - m(x_i)\bigr) \quad \text{(the event, with the Efron correction)} \cr
+//! & {}- w_i \thinspace \theta_i \sum_{t \le \mathrm{end}_ i} (z_i h_t - c_t) \cr
+//! & {}- \frac{w_i}{G_g(x_i^-)} \thinspace \theta_i \sum_{t \gt x_i} G_g(t^-) (z_i h_t - c_t)
+//! \end{aligned}
+//! $$
 //!
-//! with `h_t` the sum over the terms at `t` of `u / D_0`, `c_t` that of
-//! `u D_1 / D_0^2`, `m(t)` the mean of `D_1 / D_0` over the terms, and `end_i`
-//! the last time at the individual's own weight. The first sum is a prefix sum
+//! with $h_t$ the sum over the terms at $t$ of $u / D_0$, $c_t$ that of
+//! $u D_1 / D_0^2$, $m(t)$ the mean of $D_1 / D_0$ over the terms, and
+//! $\mathrm{end}_ i$ the last time at the individual's own weight. The first sum is a prefix sum
 //! over the event times; the second is summed per stratum over the event times
 //! in descending order. The sandwich treats `G` as known, as `coxph` on the
 //! rows does. The variance of `crr` adds a term for the estimation of `G`
@@ -281,10 +296,10 @@ pub(crate) use engine::*;
 /// function.
 ///
 /// Censoring is the event and every failure, of any cause, is censored for it.
-/// The risk set at a censoring time `t` is the weight with a time strictly
-/// after `t` plus the weight censored at `t`, so a failure and a censoring at
-/// the same time are ordered failure first. Using `time >= t` would add every
-/// tied failure to the risk set and change every weight derived from `G`.
+/// The risk set at a censoring time $t$ is the weight with a time strictly
+/// after $t$ plus the weight censored at $t$, so a failure and a censoring at
+/// the same time are ordered failure first. Using $\text{time} \ge t$ would add
+/// every tied failure to the risk set and change every weight derived from $G$.
 ///
 /// The curve is 1 before the first censoring. Its times are also the times the
 /// Fine-Gray weights change, so the rows are split there.
@@ -488,7 +503,7 @@ impl<'a> Expansion<'a> {
         &self.curves[self.group_of(i)]
     }
 
-    /// One row `(0, x_i]` for each individual with the cause of interest or
+    /// One row $(0, x_i]$ for each individual with the cause of interest or
     /// censored. There is nothing to expand for them.
     fn direct_rows(&self, rows: &mut FineGrayRows) {
         for i in 0..self.time.len() {
@@ -507,12 +522,12 @@ impl<'a> Expansion<'a> {
     /// One row per individual and interval, as `survival::finegray` writes it.
     ///
     /// A competing-event individual runs at full weight to the first
-    /// censoring time at or after the event and at `w * G(max(start, x)) /
-    /// G(x-)` after it, split at every later censoring time and ending at the
-    /// largest observed time. The denominator is `G` before the event, so an
+    /// censoring time at or after the event and at
+    /// $w \thinspace G(\max(\text{start}, x)) / G(x^-)$ after it, split at every later
+    /// censoring time and ending at the largest observed time. The denominator is $G$ before the event, so an
     /// event that ties with a censoring time loses the weight of that
-    /// censoring, as in `survival::finegray`. `G` is read at `max(start, x)`
-    /// because `G(start)` alone gives weights above 1 when the event falls
+    /// censoring, as in `survival::finegray`. $G$ is read at $\max(\text{start}, x)$
+    /// because $G(\text{start})$ alone gives weights above 1 when the event falls
     /// after censoring has begun. Rows of weight zero are left out.
     fn expand(&self) -> FineGrayRows {
         let mut rows = FineGrayRows::default();
@@ -555,8 +570,8 @@ impl<'a> Expansion<'a> {
     /// The expansion with competing-event rows summed per interval, level and
     /// censoring stratum.
     ///
-    /// The weight on the interval opening at censoring time `c_j` factorises as
-    /// `G(c_j) * w_i / G(x_i-)`, so one prefix sum of `w_i / G(x_i-)` over event
+    /// The weight on the interval opening at censoring time $c_j$ factorises as
+    /// $G(c_j) \thinspace w_i / G(x_i^-)$, so one prefix sum of $w_i / G(x_i^-)$ over event
     /// times, per level and stratum, gives every interval. `level` codes the
     /// covariate; levels are emitted in order of their first competing-event
     /// individual.
@@ -1070,8 +1085,8 @@ fn fit(data: &SurvData<'_>, x: MatRef<'_, f64>, opts: &FineGray) -> Result<CoxMo
 /// Every row of [`rows`] has weight 1 when the case weights are 1 and no
 /// competing event has a later interval of positive weight, that is no
 /// censoring time at or after it in its stratum with a later time after
-/// that. Each individual is then the one row `(0, x_i]`, or for a competing
-/// event `(0, c]` with `c` the first censoring time at or after it or the
+/// that. Each individual is then the one row $(0, x_i]$, or for a competing
+/// event $(0, c]$ with $c$ the first censoring time at or after it or the
 /// largest time, and the fit is the Cox fit of those rows.
 fn exact(
     expansion: &Expansion<'_>,
@@ -1134,11 +1149,11 @@ fn exact(
 ///
 /// The covariates are centred and scaled as `coxph` does it on the rows of
 /// [`rows`]: by the mean and the mean absolute deviation weighted by the total
-/// weight of each individual's rows. A competing event at `x_i` has the row
-/// weight `w_i` up to the first censoring time at or after it and
-/// `w_i G(c_j) / G(x_i-)` on the interval opening at each later censoring time
-/// `c_j`, so its total is `w_i (1 + sum_j G(c_j) / G(x_i-))` over the
-/// intervals that have a length.
+/// weight of each individual's rows. A competing event at $x_i$ has the row
+/// weight $w_i$ up to the first censoring time at or after it and
+/// $w_i \thinspace G(c_j) / G(x_i^-)$ on the interval opening at each later censoring
+/// time $c_j$, so its total is $w_i \bigl(1 + \sum_j G(c_j) / G(x_i^-)\bigr)$ over
+/// the intervals that have a length.
 fn prepare(
     expansion: &Expansion<'_>,
     x: MatRef<'_, f64>,
@@ -1405,7 +1420,7 @@ mod tests {
     }
 
     /// A competing event that ties with a censoring time keeps the weight
-    /// `G(c) / G(x-)` after it. `survival::finegray(Surv(time, cf) ~ 1,
+    /// $G(c) / G(x^-)$ after it. `survival::finegray(Surv(time, cf) ~ 1,
     /// etype = "a")` on times 1 to 6 with causes 0, 2, 0, 1, 0, 1, 1 gives
     /// the second individual the rows `(0, 2]` at weight 1, `(2, 4]` at 0.8
     /// and `(4, 6]` at 0.5333333333, R 4.6.1, survival 3.8.6.
@@ -1880,19 +1895,20 @@ mod tests {
     ///
     /// Both compute the same weights and risk-set sums in another order. A
     /// weight after a competing event is the product of the case weight,
-    /// `G(t-)` and `1 / G(x-)`, rounded in another order, so the two differ by
-    /// `2 epsilon` relative. A risk-set sum of the Cox fit adds and removes up
-    /// to `k` row terms, and the sweep adds up to `2 n` terms, so every sum
-    /// differs by at most `f = (k + 2 n + 4) epsilon` relative. The rest is the
-    /// derivation of `tests/competing/r_fine_gray.rs`: a relative change `f` of the
-    /// sums moves the score in column `k` by at most `2 f W r_k`, with `W` the
-    /// weight of the events and `r_k` the range of the column, the root by
-    /// `db_j = sum_k |V_jk| 2 f W r_k`, the information by
-    /// `dI_kl = r_k r_l (2 f W + W sum_m r_m db_m)` and the covariance by
-    /// `dV = |V| dI |V|`. The solves add `8 p kappa epsilon` relative, with
-    /// `kappa` the 1-norm condition number of the information scaled to a
-    /// unit diagonal, which bounds the 2-norm condition number of the scaled
-    /// covariates the fit solves on up to the factor `p`.
+    /// $G(t^-)$ and $1 / G(x^-)$, rounded in another order, so the two differ by
+    /// $2 \epsilon$ relative. A risk-set sum of the Cox fit adds and removes up
+    /// to $k$ row terms, and the sweep adds up to $2 n$ terms, so every sum
+    /// differs by at most $f = (k + 2 n + 4) \epsilon$ relative. The rest is the
+    /// derivation of `tests/competing/r_fine_gray.rs`: a relative change $f$ of
+    /// the sums moves the score in column $k$ by at most $2 f W r_k$, with $W$
+    /// the weight of the events and $r_k$ the range of the column, the root by
+    /// $\delta b_j = \sum_k \lvert V_{jk} \rvert \thinspace 2 f W r_k$, the information by
+    /// $\delta I_{kl} = r_k r_l \bigl(2 f W + W \sum_m r_m \thinspace \delta b_m\bigr)$ and
+    /// the covariance by $\delta V = \lvert V \rvert \thinspace \delta I \thinspace \lvert V \rvert$.
+    /// The solves add $8 p \kappa \epsilon$ relative, with $\kappa$ the 1-norm
+    /// condition number of the information scaled to a unit diagonal, which
+    /// bounds the 2-norm condition number of the scaled covariates the fit
+    /// solves on up to the factor $p$.
     struct Bounds {
         f: f64,
         solve: f64,

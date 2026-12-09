@@ -48,9 +48,9 @@ pub(super) struct Sweep {
     pub(super) is_event: Vec<bool>,
     /// Individuals in descending order of `end`, ties in their order.
     pub(super) by_end: Vec<u32>,
-    /// The competing events with `G(x-) > 0`, in order of censoring stratum
+    /// The competing events with $G(x^-) \gt 0$, in order of censoring stratum
     /// and then of event time, ties in the order of the individuals:
-    /// individual, event time and `w / G(x-)`. Stratum `g` is
+    /// individual, event time and $w / G(x^-)$. Stratum `g` is
     /// `late_offset[g]..late_offset[g + 1]`.
     pub(super) late: Vec<u32>,
     pub(super) late_time: Vec<f64>,
@@ -69,8 +69,8 @@ pub(super) struct Sweep {
     pub(super) n_clusters: usize,
 }
 
-/// The risk scores at one point: `w exp(eta)` per individual, and
-/// `w exp(eta) / G(x-)` per competing event in the order of
+/// The risk scores at one point: $w \exp(\eta)$ per individual, and
+/// $w \exp(\eta) / G(x^-)$ per competing event in the order of
 /// [`Sweep::late`].
 struct Risk {
     eta: Vec<f64>,
@@ -79,9 +79,9 @@ struct Risk {
 }
 
 /// The per-time quantities of the score residuals: `hazard` is the sum of
-/// `u / D_0` over the terms at the time, `centre` the sum of `u D_1 / D_0^2`,
+/// $u / D_0$ over the terms at the time, `centre` the sum of $u D_1 / D_0^2$,
 /// `late_hazard` and `late_centre` the same with the fraction of the term as
-/// a factor, and `mean` the mean over the terms of `D_1 / D_0`.
+/// a factor, and `mean` the mean over the terms of $D_1 / D_0$.
 struct Increments {
     hazard: Vec<f64>,
     centre: Vec<f64>,
@@ -132,11 +132,11 @@ impl Sweep {
     /// Visit every event time in descending order with its position, the
     /// moment cells of the risk set and those of the events at the time.
     ///
-    /// The risk set at `t` is the individuals with `end >= t` at their own
+    /// The risk set at $t$ is the individuals with $\mathrm{end} \ge t$ at their own
     /// weight, summed as the time descends, and in each censoring stratum
-    /// `G(t-)` times the competing events before `t` at `w / G(x-)`, summed as
+    /// $G(t^-)$ times the competing events before $t$ at $w / G(x^-)$, summed as
     /// the time ascends. The ascending sums are kept at checkpoints, one per
-    /// block of about `sqrt(times * strata)` event times, and recomputed from
+    /// block of about $\sqrt{\text{times} \cdot \text{strata}}$ event times, and recomputed from
     /// there for each block, so the memory is that of the checkpoints and one
     /// block and the sums are those of one ascending pass.
     fn sweep(&self, risk: &Risk, mut visit: impl FnMut(usize, &[f64], &[f64])) {
@@ -286,10 +286,10 @@ impl Sweep {
     /// individual and the `p` values. `None` when a risk score or a
     /// denominator is not finite or not positive.
     ///
-    /// The residual is that of the individual's event, `w (x - mean)` with
-    /// the correction of Efron's approximation, less `w exp(eta)` times
-    /// `x h_t - c_t` summed over the event times at the individual's own
-    /// weight, less `w exp(eta) / G(x-)` times `G(t-) (x h_t - c_t)` summed
+    /// The residual is that of the individual's event, $w (x - m)$ with $m$ the
+    /// mean over the terms and the correction of Efron's approximation, less $w \exp(\eta)$ times
+    /// $x h_t - c_t$ summed over the event times at the individual's own
+    /// weight, less $w \exp(\eta) / G(x^-)$ times $G(t^-) (x h_t - c_t)$ summed
     /// over the event times after a competing event.
     fn score_residuals(&self, beta: &[f64], mut emit: impl FnMut(usize, &[f64])) -> Option<()> {
         let p = self.p;
