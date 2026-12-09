@@ -93,8 +93,8 @@ use core::fmt;
 
 use epistat_core::role::{Role, Weights};
 use epistat_core::{
-    Acceptances, CodeOrder, Coded, Col, Diagnostics, FitError, InputError, Missing, OffTable, Per,
-    Table, TimeUnit, check,
+    Acceptances, CodeOrder, Coded, Col, Column, Diagnostics, FitError, InputError, Missing,
+    OffTable, Per, Table, TimeUnit, check, day,
 };
 use epistat_stats::sum::compensated;
 
@@ -821,6 +821,12 @@ struct Named {
 /// follow-up, time 0 of the follow-up scale, in the table's unit; each
 /// factor to a column whose labels are levels of the table.
 ///
+/// A date column may give the calendar dimension: the date of time 0, put on
+/// the table's scale by the civil year and its fraction for a table in years
+/// and by Unix days for one in days. With it, a date column may give the age
+/// dimension: the birth date, the age being the days from it to the date of
+/// time 0 in the table's unit.
+///
 /// ```
 /// use epistat_core::{Per, Table, TimeUnit};
 /// use epistat_survival::Surv;
@@ -1032,16 +1038,45 @@ impl<'r> Expected<'r> {
             builder = builder.prior_weight(weight);
         }
         let on_scale = builder.build()?;
-        let mut origins: Vec<Col<'_, f64>> = Vec::new();
+        let is_date = |column: &str| matches!(table.get(column), Some(Column::Date(_)));
+        let entry = columns
+            .iter()
+            .zip(&named.kinds)
+            .find(|&(column, kind)| *kind == DimKind::Calendar && is_date(column))
+            .map(|(column, _)| Role::new("map", *column).date(table))
+            .transpose()
+            .map_err(Error::Input)?;
+        let mut origins: Vec<Origin<'_>> = Vec::new();
         let mut levels: Vec<Vec<u32>> = Vec::new();
         for (d, column) in columns.iter().enumerate() {
             match &named.labels[d] {
+                None if is_date(column) => {
+                    let days = Role::new("map", *column).date(table).map_err(Error::Input)?;
+                    let values = if named.kinds[d] == DimKind::Calendar {
+                        calendar_of_dates(days.values(), named.unit)?
+                    } else {
+                        let entry = entry.as_ref().ok_or_else(|| {
+                            Error::value(format!(
+                                "map: the age dimension {} is given by the birth date {column}, \
+                                 which needs the calendar dimension given by the date of time 0",
+                                named.names[d]
+                            ))
+                        })?;
+                        entry
+                            .values()
+                            .iter()
+                            .zip(days.values())
+                            .map(|(&at, &birth)| (at - birth) as f64 / named.unit.days())
+                            .collect()
+                    };
+                    origins.push(Origin::Owned(values));
+                }
                 None => {
-                    origins.push(
+                    origins.push(Origin::Column(
                         Role::new("map", *column)
                             .numeric(table)
                             .map_err(Error::Input)?,
-                    );
+                    ));
                 }
                 Some(labels) => {
                     let coded = Role::new("map", *column)
@@ -1076,7 +1111,7 @@ impl<'r> Expected<'r> {
                 }
             }
         }
-        let origin_slices: Vec<&[f64]> = origins.iter().map(Col::values).collect();
+        let origin_slices: Vec<&[f64]> = origins.iter().map(Origin::values).collect();
         let level_slices: Vec<&[u32]> = levels.iter().map(Vec::as_slice).collect();
         let counts = self
             .table
@@ -1097,6 +1132,47 @@ impl<'r> Expected<'r> {
         };
         let diagnostics = fit.diagnostics.clone();
         FitError::check_with(fit, ORIGIN, &diagnostics)
+    }
+}
+
+/// The value of an age or calendar dimension at time 0 of each row.
+enum Origin<'a> {
+    /// Read from a numeric column.
+    Column(Col<'a, f64>),
+    /// Computed from date columns.
+    Owned(Vec<f64>),
+}
+
+impl Origin<'_> {
+    fn values(&self) -> &[f64] {
+        match self {
+            Self::Column(col) => col.values(),
+            Self::Owned(values) => values,
+        }
+    }
+}
+
+/// The calendar time of each date of `days`, Unix days, in `unit`: the day
+/// count for days, and for years the civil year with the fraction of it
+/// passed, $y + (d - d_{y})/n_y$ with $d_y$ the day of 1 January and $n_y$
+/// the days of the year, so that a table by calendar year starts its cells on
+/// 1 January.
+fn calendar_of_dates(days: &[i64], unit: TimeUnit) -> Result<Vec<f64>> {
+    match unit {
+        TimeUnit::Days => Ok(days.iter().map(|&d| d as f64).collect()),
+        TimeUnit::Years => Ok(days
+            .iter()
+            .map(|&d| {
+                let year = day::year_of(d);
+                let first = day::from_civil(year, 1, 1);
+                let length = if day::is_leap_year(year) { 366.0 } else { 365.0 };
+                year as f64 + (d - first) as f64 / length
+            })
+            .collect()),
+        _ => Err(Error::unsupported(
+            "map",
+            "map: a calendar date is put on a rate table in days or years only",
+        )),
     }
 }
 
