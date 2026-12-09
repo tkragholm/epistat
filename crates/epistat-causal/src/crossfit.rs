@@ -29,8 +29,8 @@
 //!     the persons in v get e(x), mu1(x), mu0(x)
 //! ```
 //!
-//! The outcome learner fits a binomial model when every outcome is 0 or 1
-//! and a Gaussian one otherwise; the treatment is the last column of the
+//! The outcome learner fits the family the options name, binomial for an
+//! outcome in `[0, 1]` or Gaussian; the treatment is the last column of the
 //! pooled model's covariates. Case weights go to every fit.
 //!
 //! [`Folds::Drawn`] deals the persons to the folds stratified by the
@@ -58,8 +58,8 @@ use epistat_linalg::{Mat, MatRef};
 use rayon::prelude::*;
 
 use crate::aipw::{AipwInput, ArmPredictions};
-use crate::error::{Error, Model, Result, empty};
-use crate::shared::{case_weights, check_arms, check_design, check_finite, check_len, is_binary};
+use crate::error::{Error, Model, Result, domain_at, empty};
+use crate::shared::{case_weights, check_arms, check_design, check_finite, check_len};
 use crate::superlearner::{Folds, Learner, LearnerData, Rows, select_rows};
 use crate::tmle::OutcomeModel;
 
@@ -84,17 +84,23 @@ pub struct CrossFitInput<'a> {
 pub struct CrossFitOptions {
     /// The folds.
     pub folds: Folds,
+    /// The family of the outcome learner: [`Family::Binomial`] for an
+    /// outcome in `[0, 1]`, whose predictions are probabilities, or
+    /// [`Family::Gaussian`].
+    pub family: Family,
     /// One outcome model with the treatment as a covariate
     /// ([`OutcomeModel::Pooled`], the default) or one in each arm.
     pub outcome_model: OutcomeModel,
 }
 
 impl CrossFitOptions {
-    /// The options with `folds` and the pooled outcome model.
+    /// The options with `folds`, the outcome learner's `family` and the
+    /// pooled outcome model.
     #[must_use]
-    pub fn new(folds: Folds) -> Self {
+    pub const fn new(folds: Folds, family: Family) -> Self {
         Self {
             folds,
+            family,
             outcome_model: OutcomeModel::Pooled,
         }
     }
@@ -166,8 +172,9 @@ impl CrossFitted {
 ///     vec![Box::new(MeanLearner), Box::new(GlmLearner::default())]
 /// };
 /// let learner = SuperLearner::new(library(), Seed(1));
-/// let fitted = cross_fit(&data, &learner, &learner, &CrossFitOptions::new(Folds::drawn(5, Seed(2))))?;
-/// let fit = Aipw::new(DrEstimand::Ate, epistat_causal::Family::Binomial).fit_predictions(&fitted.input(&data))?;
+/// let options = CrossFitOptions::new(Folds::drawn(5, Seed(2)), Family::Binomial);
+/// let fitted = cross_fit(&data, &learner, &learner, &options)?;
+/// let fit = Aipw::new(DrEstimand::Ate, Family::Binomial).fit_predictions(&fitted.input(&data))?;
 /// assert!(fit.difference().se.is_some());
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
@@ -175,9 +182,10 @@ impl CrossFitted {
 /// # Errors
 ///
 /// [`Error::Input`] for inputs of different lengths, no persons, a value that
-/// is not finite or covariates without columns; [`Error::Invalid`] for a
-/// group without persons of positive weight and folds that do not fit the
-/// data; [`Error::Learner`] with the fold for a learner that fails, its source
+/// is not finite, covariates without columns and an outcome outside `[0, 1]`
+/// for the binomial family; [`Error::Invalid`] for a family other than the
+/// binomial and the Gaussian, a group without persons of positive weight and
+/// folds that do not fit the data; [`Error::Learner`] with the fold for a learner that fails, its source
 /// naming the outcome or the propensity model.
 pub fn cross_fit(
     input: &CrossFitInput<'_>,
@@ -197,14 +205,11 @@ pub fn cross_fit(
     if let Some(c) = input.cluster {
         check_len("cluster", c.len(), n)?;
     }
+    let family = options.family;
+    check_family(family, input.outcome)?;
     let (fold, count) = options
         .folds
         .assign(n, Some(input.treatment), input.cluster)?;
-    let family = if is_binary(input.outcome) {
-        Family::Binomial
-    } else {
-        Family::Gaussian
-    };
     let a: Vec<f64> = input
         .treatment
         .iter()
@@ -310,4 +315,20 @@ pub fn cross_fit(
         propensity,
         fold,
     })
+}
+
+/// A family a learner fits, and an outcome in `[0, 1]` for the binomial, so
+/// that a wrong family is refused before any fold is fitted.
+fn check_family(family: Family, outcome: &[f64]) -> Result<()> {
+    match family {
+        Family::Gaussian => Ok(()),
+        Family::Binomial => match outcome.iter().position(|y| !(0.0..=1.0).contains(y)) {
+            Some(i) => Err(domain_at("outcome", outcome[i], "[0, 1]", i)),
+            None => Ok(()),
+        },
+        _ => Err(Error::invalid(
+            "family",
+            "a learner fits a binomial or a Gaussian outcome",
+        )),
+    }
 }
