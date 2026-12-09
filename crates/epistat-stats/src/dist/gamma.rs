@@ -5,135 +5,147 @@
 //!
 //! # Algorithm
 //!
-//! [`ln_gamma`] is the Lanczos approximation with `g = 7` and nine
+//! [`ln_gamma`] is the Lanczos approximation with $g = 7$ and nine
 //! coefficients \[1\]:
 //!
-//! ```text
-//! Γ(x + 1) = sqrt(2π) (x + g + 1/2)^(x + 1/2) exp(-(x + g + 1/2)) A_g(x),
-//! A_g(x)   = c_0 + c_1 / (x + 1) + ... + c_8 / (x + 8),
-//! ```
+//! $$
+//! \begin{aligned}
+//! \Gamma(x + 1) &= \sqrt{2\pi} \thinspace (x + g + \tfrac{1}{2})^{x + 1/2} \exp\bigl(-(x + g + \tfrac{1}{2})\bigr) A_g(x), \cr
+//! A_g(x) &= c_0 + \frac{c_1}{x + 1} + \dots + \frac{c_8}{x + 8},
+//! \end{aligned}
+//! $$
 //!
 //! evaluated on the log scale, with the reflection
-//! `ln Γ(x) = ln(π / sin(π x)) - ln Γ(1 - x)` below `x = 1/2`. Its relative
-//! error is about `1e-15` for positive arguments.
+//! $\log \lvert \Gamma(x) \rvert = \log \lvert \pi / \sin(\pi x) \rvert - \log \Gamma(1 - x)$ below $x = 1/2$. Its relative
+//! error is about $10^{-15}$ for positive arguments.
 //!
-//! [`digamma`] `ψ(x) = d ln Γ(x) / dx` and [`trigamma`] `ψ'(x)` use the upward
+//! [`digamma`] $\psi(x) = \mathrm{d} \log \Gamma(x) / \mathrm{d}x$ and [`trigamma`] $\psi^{\prime}(x)$ use the upward
 //! recurrence
 //!
-//! ```text
-//! ψ(x) = ψ(x + 1) - 1/x,        ψ'(x) = ψ'(x + 1) + 1/x²
-//! ```
+//! $$
+//! \psi(x) = \psi(x + 1) - \frac{1}{x}, \qquad \psi^{\prime}(x) = \psi^{\prime}(x + 1) + \frac{1}{x^2}
+//! $$
 //!
-//! until `x >= 10`, and then the asymptotic series \[2\]
+//! until $x \ge 10$, and then the asymptotic series \[2\]
 //!
-//! ```text
-//! ψ(x)  = ln x - 1/(2x) - Σ_{k>=1} B_2k / (2k x^2k)
-//! ψ'(x) = 1/x + 1/(2x²) + Σ_{k>=1} B_2k / x^(2k+1)
-//! ```
+//! $$
+//! \begin{aligned}
+//! \psi(x) &= \log x - \frac{1}{2x} - \sum_{k \ge 1} \frac{B_{2k}}{2k \thinspace x^{2k}}, \cr
+//! \psi^{\prime}(x) &= \frac{1}{x} + \frac{1}{2x^2} + \sum_{k \ge 1} \frac{B_{2k}}{x^{2k+1}},
+//! \end{aligned}
+//! $$
 //!
-//! with the Bernoulli numbers `B_2 ... B_14`. The first omitted term is below
-//! `1e-17` of the result at `x = 10`. For `x < 0` the reflection
-//! `ψ(1 - x) - ψ(x) = π cot(π x)` and
-//! `ψ'(1 - x) + ψ'(x) = π² / sin²(π x)` is used. Both are NaN at `x = NaN`,
+//! with the Bernoulli numbers $B_2, \dots, B_{14}$. The first omitted term is below
+//! $10^{-17}$ of the result at $x = 10$. For $x \lt 0$ the reflection
+//! $\psi(1 - x) - \psi(x) = \pi \cot(\pi x)$ and
+//! $\psi^{\prime}(1 - x) + \psi^{\prime}(x) = \pi^2 / \sin^2(\pi x)$ is used. Both are NaN at a NaN $x$,
 //! digamma is NaN and trigamma infinite at zero and the negative integers.
 //!
-//! [`cdf`] `P(a, x)` and [`sf`] `Q(a, x)`, at `x` for the shape `a`, are the
+//! [`cdf`] $P(a, x)$ and [`sf`] $Q(a, x)$, at $x$ for the shape $a$, are the
 //! regularised incomplete gamma functions,
 //!
-//! ```text
-//! P(a, x) = γ(a, x) / Γ(a),    Q(a, x) = 1 - P(a, x) = Γ(a, x) / Γ(a).
-//! ```
+//! $$
+//! P(a, x) = \frac{\gamma(a, x)}{\Gamma(a)}, \qquad Q(a, x) = 1 - P(a, x) = \frac{\Gamma(a, x)}{\Gamma(a)}.
+//! $$
 //!
 //! They follow Gil, Segura and Temme \[3\]. One of the two, the primary, is
-//! computed directly and the other is one minus it: `P` where
-//! `a >= α(x)`, `Q` otherwise, with `α(x) = x` for `x >= 1/2` and
-//! `α(x) = ln(1/2) / ln(x/2)` below. The primary is at most about `0.7`, so
+//! computed directly and the other is one minus it: $P$ where
+//! $a \ge \alpha(x)$, $Q$ otherwise, with $\alpha(x) = x$ for $x \ge 1/2$ and
+//! $\alpha(x) = \log(1/2) / \log(x/2)$ below. The primary is at most about 0.7, so
 //! the subtraction costs at most a factor of about 2 in the other tail. With
-//! `λ = x / a`, `η² / 2 = λ - 1 - ln λ` (the sign of `η` that of `x - a`) and
-//! the prefactor `D(a, x) = x^a e^-x / Γ(a + 1)`, there are four regions:
+//! $\lambda = x / a$, $\eta^2 / 2 = \lambda - 1 - \log \lambda$ (the sign of $\eta$ that of $x - a$) and
+//! the prefactor $D(a, x) = x^a e^{-x} / \Gamma(a + 1)$, there are four regions:
 //!
-//! 1. For `a >= 12` and `|η| <= 1`, the uniform asymptotic expansion of
+//! 1. For $a \ge 12$ and $\lvert \eta \rvert \le 1$, the uniform asymptotic expansion of
 //!    Temme \[4\] (DLMF 8.12.3, 8.12.4):
 //!
-//!    ```text
-//!    Q(a, x) = erfc(η sqrt(a/2)) / 2 + R,   P(a, x) = erfc(-η sqrt(a/2)) / 2 - R,
-//!    R = exp(-a η²/2) / sqrt(2πa) S_a(η),
-//!    S_a(η) = a / (a + β_1) Σ_{n=0}^{25} β_n η^n,
-//!    β_n = (n + 2) β_{n+2} / a + d_{n+1},   β_26 = β_27 = 0,
-//!    ```
+//!    $$
+//!    \begin{aligned}
+//!    Q(a, x) &= \tfrac{1}{2} \operatorname{erfc}\bigl(\eta \sqrt{a/2}\bigr) + R, \qquad
+//!    P(a, x) = \tfrac{1}{2} \operatorname{erfc}\bigl(-\eta \sqrt{a/2}\bigr) - R, \cr
+//!    R &= \frac{\exp(-a \eta^2 / 2)}{\sqrt{2 \pi a}} S_a(\eta), \qquad
+//!    S_a(\eta) = \frac{a}{a + \beta_1} \sum_{n=0}^{25} \beta_n \eta^n, \cr
+//!    \beta_n &= (n + 2) \thinspace \beta_{n+2} / a + d_{n+1}, \qquad \beta_{26} = \beta_{27} = 0,
+//!    \end{aligned}
+//!    $$
 //!
-//!    the expansion of `S_a` in powers of `η` of \[3, eqs. 2.33-2.40\], with
-//!    `d_n` the coefficients of `η / (λ - 1) = Σ d_n η^n`, generated in exact
+//!    the expansion of $S_a$ in powers of $\eta$ of \[3, eqs. 2.33-2.40\], with
+//!    $d_n$ the coefficients of $\eta / (\lambda - 1) = \sum_n d_n \eta^n$, generated in exact
 //!    rational arithmetic by series reversion
-//!    (`tests/data/gamma_coefficients.py`). `erfc(z) / 2` is the normal tail
-//!    `Φ(-z sqrt 2)` of [`super::normal`]. `P` is primary for `η <= 0`.
-//! 2. For `a >= α(x)` elsewhere, the series for `P` (DLMF 8.11.4),
+//!    (`tests/data/gamma_coefficients.py`). $\operatorname{erfc}(z) / 2$ is the normal tail
+//!    $\Phi(-z \sqrt{2})$ of [`super::normal`]. $P$ is primary for $\eta \le 0$.
+//! 2. For $a \ge \alpha(x)$ elsewhere, the series for $P$ (DLMF 8.11.4),
 //!
-//!    ```text
-//!    P(a, x) = D(a, x) Σ_{n>=0} x^n / ((a + 1) ... (a + n)),
-//!    ```
+//!    $$
+//!    P(a, x) = D(a, x) \sum_{n \ge 0} \frac{x^n}{(a + 1) \dotsm (a + n)},
+//!    $$
 //!
-//!    whose terms are positive and fall by `x / (a + n) < 1`; it stops when
-//!    a term is below `eps / 2` of the sum.
-//! 3. For `a < α(x)` and `x <= 1.5`, the series for `Q` at small shapes of
+//!    whose terms are positive and fall by $x / (a + n) \lt 1$; it stops when
+//!    a term is below $\epsilon / 2$ of the sum.
+//! 3. For $a \lt \alpha(x)$ and $x \le 1.5$, the series for $Q$ at small shapes of
 //!    Gautschi \[6\] in the form of \[3, section 2.3\]:
 //!
-//!    ```text
-//!    Q(a, x) = -(1/Γ(1 + a) - 1) - expm1(a ln x) / Γ(1 + a)
-//!              - x^a / Γ(1 + a) a Σ_{n>=1} (-x)^n / ((a + n) n!),
-//!    ```
+//!    $$
+//!    Q(a, x) = -\Bigl(\frac{1}{\Gamma(1 + a)} - 1\Bigr) - \frac{\operatorname{expm1}(a \log x)}{\Gamma(1 + a)}
+//!    -{} \frac{x^a}{\Gamma(1 + a)} \thinspace a \sum_{n \ge 1} \frac{(-x)^n}{(a + n) \thinspace n!},
+//!    $$
 //!
-//!    with `1/Γ(1 + a) - 1` from its Taylor series (DLMF 5.7.1, the
-//!    coefficients from mpmath). `Q` is never formed as `1 - P` here, which
+//!    with $1/\Gamma(1 + a) - 1$ from its Taylor series (DLMF 5.7.1, the
+//!    coefficients from mpmath). $Q$ is never formed as $1 - P$ here, which
 //!    keeps it positive and accurate down to subnormal shapes, where it is
-//!    `a E1(x)` to first order.
-//! 4. For `a < α(x)` and `x > 1.5`, the continued fraction for `Q` in the
+//!    $a E_1(x)$ to first order.
+//! 4. For $a \lt \alpha(x)$ and $x > 1.5$, the continued fraction for $Q$ in the
 //!    even contraction of DLMF 8.9.2 \[3, eqs. 2.25, 2.26\],
 //!
-//!    ```text
-//!    Q(a, x) = D(a, x) a / (b_0 + a_1 / (b_1 + a_2 / (b_2 + ...))),
-//!    b_k = x + 2k + 1 - a,   a_k = -k (k - a),
-//!    ```
+//!    $$
+//!    Q(a, x) = D(a, x) \thinspace \cfrac{a}{b_0 + \cfrac{a_1}{b_1 + \cfrac{a_2}{b_2 + \dotsb}}}, \qquad
+//!    b_k = x + 2k + 1 - a, \qquad a_k = -k (k - a),
+//!    $$
 //!
 //!    evaluated by the modified Lentz method \[7, 8\], which stops when a
-//!    step changes the value by at most eps. It terminates for integer `a`.
+//!    step changes the value by at most $\epsilon$. It terminates for integer $a$.
 //!
-//! The prefactor is not formed as `exp(a ln x - x - ln Γ(a + 1))` for large
-//! shapes, whose terms of size `a ln a` cancel. From `a = 10` it is
-//! `exp(-a (λ - 1 - ln λ) - ln Γ*(a)) / sqrt(2πa)` \[3, eqs. 2.4-2.7\], with
-//! the gap and the Stirling correction `ln Γ*(a)` of `dist/stirling.rs`,
-//! which are also Loader's `bd0` and `stirlerr` \[11\] behind the Poisson
+//! The prefactor is not formed as $\exp(a \log x - x - \log \Gamma(a + 1))$ for large
+//! shapes, whose terms of size $a \log a$ cancel. From $a = 10$ it is
+//!
+//! $$
+//! D(a, x) = \frac{\exp\bigl(-a (\lambda - 1 - \log \lambda) - \log \Gamma^{\ast}(a)\bigr)}{\sqrt{2 \pi a}}
+//! $$
+//!
+//! \[3, eqs. 2.4-2.7\], with
+//! the gap and the Stirling correction $\log \Gamma^{\ast}(a)$ of `dist/stirling.rs`,
+//! which are also Loader's $\operatorname{bd0}$ and $\operatorname{stirlerr}$ \[11\] behind the Poisson
 //! and binomial point probabilities. Below
-//! `a = 10` it is the product `x^a e^-x / Γ(a + 1)`, with
-//! `Γ(a + 1) = (f + 1) ... (f + n) / Γ(1 + f)` for `a = n + f` and
-//! `1 / Γ(1 + f)` from its Taylor series (DLMF 5.7.1), a few roundings in
+//! $a = 10$ it is the product $x^a e^{-x} / \Gamma(a + 1)$, with
+//! $\Gamma(a + 1) = (f + 1) \dotsm (f + n) / \Gamma(1 + f)$ for $a = n + f$ and
+//! $1 / \Gamma(1 + f)$ from its Taylor series (DLMF 5.7.1), a few roundings in
 //! all, or its exponent where the product leaves the normal range. A prefactor near underflow is multiplied on the log scale, so
 //! that a subnormal result keeps its gradual underflow.
 //!
 //! The term limits come from \[3, Tables 2.1, 2.2\] and from a scan of the
-//! regions: at most 39 terms of the series for `P` and 69 of the fraction
-//! were needed, against limits of 200 and 2,000. The series for `Q` needs
+//! regions: at most 39 terms of the series for $P$ and 69 of the fraction
+//! were needed, against limits of 200 and 2,000. The series for $Q$ needs
 //! at most 22 terms. A function that reaches its limit returns NaN.
 //!
-//! At the edges: `P(a, 0) = 0`, `P(a, inf) = 1`, both before any logarithm.
-//! An infinite shape gives `P = 0` and `Q = 1` at finite `x` (the limit, as
-//! in R) and NaN at `x = inf`.
+//! At the edges: $P(a, 0) = 0$, $P(a, \infty) = 1$, both before any logarithm.
+//! An infinite shape gives $P = 0$ and $Q = 1$ at finite $x$ (the limit, as
+//! in R) and NaN at $x = \infty$.
 //!
-//! [`quantile`] inverts [`cdf`]. It solves `ln T(x) = ln t` for the smaller
-//! tail `T` (the upper tail, as `1 - p`, when `p > 1/2`), so a quantile in a
+//! [`quantile`] inverts [`cdf`]. It solves $\log T(x) = \log t$ for the smaller
+//! tail $T$ (the upper tail, as $1 - p$, when $p > 1/2$), so a quantile in a
 //! far tail keeps its relative precision. The start is the first terms of
-//! the inversion of the series at small `x`, `x = r + r² / (a + 1)` with
-//! `r = (p Γ(1 + a))^(1/a)` \[3, section 3\], where that is small, the
-//! leading term of the upper tail, `Q ≈ x^(a-1) e^-x / Γ(a)`, for small upper
+//! the inversion of the series at small $x$, $x = r + r^2 / (a + 1)$ with
+//! $r = (p \thinspace \Gamma(1 + a))^{1/a}$ \[3, section 3\], where that is small, the
+//! leading term of the upper tail, $Q \approx x^{a-1} e^{-x} / \Gamma(a)$, for small upper
 //! tails at shapes below 1, and the Wilson-Hilferty approximation \[9\]
-//! otherwise. Temme's asymptotic inversion in `η` \[5\] would give a closer
+//! otherwise. Temme's asymptotic inversion in $\eta$ \[5\] would give a closer
 //! start at large shapes. It is not used: from these starts at most four
-//! Newton steps bring the iterate within `1e-13` of the quantile, for shapes
-//! from 3 to `1e6` and probabilities from `1e-300` to `1 - 1e-8`. The
+//! Newton steps bring the iterate within $10^{-13}$ of the quantile, for shapes
+//! from 3 to $10^6$ and probabilities from $10^{-300}$ to $1 - 10^{-8}$. The
 //! remaining steps, up to about 55, are bisections within the bracket once a
 //! Newton step no longer halves, near the rounding of the tail, and a closer
 //! start does not remove them. Each step is a Newton step, with the density
-//! `x^(a-1) e^-x / Γ(a) = D(a, x) a / x` from the same prefactor. A step that
+//! $x^{a-1} e^{-x} / \Gamma(a) = D(a, x) \thinspace a / x$ from the same prefactor. A step that
 //! leaves the bracket of the values seen, or is longer than half the step
 //! before the last, is replaced by a bisection (doubling or halving while
 //! the bracket is open on one side, geometric while its ends differ by more
@@ -142,22 +154,22 @@
 //! inside the bracket.
 //!
 //! The chi-square distribution of [`super::chi_square`] is the gamma
-//! distribution with shape `k/2` at `x/2`.
+//! distribution with shape $k/2$ at $x/2$.
 //!
 //! # Accuracy
 //!
 //! Against mpmath at 60 digits (`tests/it/gamma_mpmath.rs`), the relative error
-//! of the smaller tail is below `4e-14` for `a < 12` and `2e-13` for shapes
-//! to `10^7`. The largest errors are in far tails, and are a few eps times
-//! `a (λ - 1 - ln λ) + a |λ - 1|`, the exponent of the prefactor and the
-//! rounding of `λ` within it, which is the function's own conditioning; the
-//! tests hold every case to `8 eps` times that sum.
+//! of the smaller tail is below $4 \times 10^{-14}$ for $a \lt 12$ and $2 \times 10^{-13}$ for shapes
+//! to $10^7$. The largest errors are in far tails, and are a few $\epsilon$ times
+//! $a (\lambda - 1 - \log \lambda) + a \lvert \lambda - 1 \rvert$, the exponent of the prefactor and the
+//! rounding of $\lambda$ within it, which is the function's own conditioning; the
+//! tests hold every case to $8 \epsilon$ times that sum.
 //!
 //! # Agreement with R
 //!
 //! The tests compare [`ln_gamma`] with R's `lgamma()`, [`digamma`] and
 //! [`trigamma`] with R's `digamma()` and `trigamma()`, the distribution
-//! functions with `pchisq()`, both tails, to `1e-13` relative, and the
+//! functions with `pchisq()`, both tails, to $10^{-13}$ relative, and the
 //! quantile with `qgamma()`.
 //!
 //! # References
@@ -217,7 +229,7 @@ const LANCZOS: [f64; 9] = [
     1.505_632_735_149_311_6e-7,
 ];
 
-/// `ln |Γ(x)|`, infinite at zero and the negative integers.
+/// $\log \lvert \Gamma(x) \rvert$, infinite at zero and the negative integers.
 #[must_use]
 pub fn ln_gamma(x: f64) -> f64 {
     if x.is_nan() {
@@ -240,7 +252,7 @@ pub fn ln_gamma(x: f64) -> f64 {
 
 const ASYMPTOTIC_FROM: f64 = 10.0;
 
-/// The digamma function `ψ(x) = d ln Γ(x) / dx`. NaN at zero and the negative
+/// The digamma function $\psi(x) = \mathrm{d} \log \Gamma(x) / \mathrm{d}x$. NaN at zero and the negative
 /// integers.
 #[must_use]
 pub fn digamma(x: f64) -> f64 {
@@ -269,7 +281,7 @@ pub fn digamma(x: f64) -> f64 {
     x.ln() - 0.5 / x - series - shift
 }
 
-/// The trigamma function `ψ'(x)`. Infinite at zero and the negative integers.
+/// The trigamma function $\psi^{\prime}(x)$. Infinite at zero and the negative integers.
 #[must_use]
 pub fn trigamma(x: f64) -> f64 {
     if x.is_nan() || x.is_infinite() && x < 0.0 {
@@ -299,15 +311,15 @@ pub fn trigamma(x: f64) -> f64 {
     1.0 / x + 0.5 * r + series / x + shift
 }
 
-/// The density at `x` of the gamma distribution with shape `shape` and
-/// scale 1, R's `dgamma(x, shape)`, `x^(shape - 1) e^-x / Gamma(shape)`.
+/// The density at $x$ of the gamma distribution with shape `shape` and
+/// scale 1, R's `dgamma(x, shape)`, $x^{a - 1} e^{-x} / \Gamma(a)$ with $a$ = `shape`.
 ///
 /// It is Loader's saddle-point form of the Poisson point probability, which
-/// avoids the cancellation of `(shape - 1) ln x - x - ln Gamma(shape)` for a
+/// avoids the cancellation of $(a - 1) \log x - x - \log \Gamma(a)$ for a
 /// large shape: `dpois(shape - 1, x)` from a shape of 1, and
-/// `dpois(shape, x) shape / x` below. At `x = 0` it is infinite for a shape
-/// below 1, 1 for a shape of 1 and 0 above; 0 for `x < 0` and `x = inf`.
-/// NaN for `shape` not positive and finite or `x` NaN.
+/// `dpois(shape, x) shape / x` below. At $x = 0$ it is infinite for a shape
+/// below 1, 1 for a shape of 1 and 0 above; 0 for $x < 0$ and `x = inf`.
+/// NaN for `shape` not positive and finite or $x$ NaN.
 #[must_use]
 pub fn pdf(x: f64, shape: f64) -> f64 {
     if x.is_nan() || !(shape > 0.0 && shape.is_finite()) {
@@ -354,42 +366,42 @@ pub fn ln_pdf(x: f64, shape: f64) -> f64 {
     }
 }
 
-/// `P(X <= x)` for `X` gamma with shape `shape` and scale 1, R's
+/// $\Pr(X \le x)$ for $X$ gamma with shape `shape` and scale 1, R's
 /// `pgamma(x, shape)`: the regularised lower incomplete gamma function
-/// `P(shape, x)`. NaN for `shape` not positive or `x` negative or NaN.
+/// $P(a, x)$ with $a$ = `shape`. NaN for `shape` not positive or $x$ negative or NaN.
 ///
-/// An infinite shape gives 0 at every finite `x`, the limit as the shape
+/// An infinite shape gives 0 at every finite $x$, the limit as the shape
 /// grows, and NaN at `x = inf`.
 #[must_use]
 pub fn cdf(x: f64, shape: f64) -> f64 {
     lower_regularised(shape, x)
 }
 
-/// `P(X > x)`, R's `pgamma(x, shape, lower.tail = FALSE)`: the regularised
-/// upper incomplete gamma function `Q(shape, x)`, computed directly so that a
+/// $\Pr(X > x)$, R's `pgamma(x, shape, lower.tail = FALSE)`: the regularised
+/// upper incomplete gamma function $Q(a, x)$ with $a$ = `shape`, computed directly so that a
 /// small tail keeps its relative precision. NaN as for [`cdf`].
 ///
-/// An infinite shape gives 1 at every finite `x` and NaN at `x = inf`.
+/// An infinite shape gives 1 at every finite $x$ and NaN at `x = inf`.
 #[must_use]
 pub fn sf(x: f64, shape: f64) -> f64 {
     upper_regularised(shape, x)
 }
 
-/// `P(a, x)`, the regularised lower incomplete gamma function, for `a > 0`
-/// and `x >= 0`; NaN otherwise.
+/// $P(a, x)$, the regularised lower incomplete gamma function, for $a > 0$
+/// and $x \ge 0$; NaN otherwise.
 pub(crate) fn lower_regularised(a: f64, x: f64) -> f64 {
     regularised(a, x).map_or(f64::NAN, |t| t.lower)
 }
 
-/// `Q(a, x) = 1 - P(a, x)`, the regularised upper incomplete gamma function,
-/// for `a > 0` and `x >= 0`; NaN otherwise.
+/// $Q(a, x) = 1 - P(a, x)$, the regularised upper incomplete gamma function,
+/// for $a > 0$ and $x \ge 0$; NaN otherwise.
 pub(crate) fn upper_regularised(a: f64, x: f64) -> f64 {
     regularised(a, x).map_or(f64::NAN, |t| t.upper)
 }
 
-/// The `p` quantile of the gamma distribution with shape `shape` and scale 1,
-/// R's `qgamma(p, shape)`. NaN when `shape` is not positive and finite or `p`
-/// is outside `[0, 1]`. The quantile of `p = 0` is 0 and of `p = 1` is
+/// The $p$ quantile of the gamma distribution with shape `shape` and scale 1,
+/// R's `qgamma(p, shape)`. NaN when `shape` is not positive and finite or $p$
+/// is outside $[0, 1]$. The quantile of $p = 0$ is 0 and of $p = 1$ is
 /// infinity.
 #[must_use]
 pub fn quantile(p: f64, shape: f64) -> f64 {
@@ -415,11 +427,11 @@ pub(crate) fn quantile_or_none(p: f64, shape: f64) -> Option<f64> {
     }
 }
 
-/// The upper-tail quantile, the `x` with `P(X > x) = p` for the gamma
+/// The upper-tail quantile, the $x$ with $\Pr(X > x) = p$ for the gamma
 /// distribution with shape `shape` and scale 1, R's
-/// `qgamma(p, shape, lower.tail = FALSE)`. It inverts `Q` directly for
-/// `p < 1/2`, so a small `p` keeps its precision, and is [`quantile`] at
-/// `1 - p`, which is exact, otherwise. Infinity at `p = 0` and 0 at `p = 1`;
+/// `qgamma(p, shape, lower.tail = FALSE)`. It inverts $Q$ directly for
+/// $p < 1/2$, so a small $p$ keeps its precision, and is [`quantile`] at
+/// $1 - p$, which is exact, otherwise. Infinity at $p = 0$ and 0 at $p = 1$;
 /// NaN as for [`quantile`].
 #[must_use]
 pub fn isf(p: f64, shape: f64) -> f64 {
@@ -445,7 +457,7 @@ pub(crate) fn isf_or_none(p: f64, shape: f64) -> Option<f64> {
     }
 }
 
-/// `P(a, x)` and `Q(a, x)`.
+/// $P(a, x)$ and $Q(a, x)$.
 #[derive(Clone, Copy, Debug)]
 struct Tails {
     lower: f64,
@@ -485,21 +497,21 @@ enum Side {
 /// The shape from which the uniform asymptotic expansion is used.
 const UNIFORM_FROM: f64 = 12.0;
 
-/// The largest `η² / 2 = λ - 1 - ln λ` of the uniform asymptotic expansion,
-/// `|η| <= 1`.
+/// The largest $\eta^2 / 2 = \lambda - 1 - \log \lambda$ of the uniform asymptotic expansion,
+/// $\lvert \eta \rvert \le 1$.
 const UNIFORM_GAP: f64 = 0.5;
 
-/// The largest `x` of the series for `Q` at small shapes.
+/// The largest $x$ of the series for $Q$ at small shapes.
 const SMALL_SHAPE_UP_TO: f64 = 1.5;
 
-/// The number of terms `N` of the expansion of `S_a(η)`, enough for double
-/// precision from `a = 12` (Gil, Segura and Temme 2012, section 2.5).
+/// The number of terms $N$ of the expansion of $S_a(\eta)$, enough for double
+/// precision from $a = 12$ (Gil, Segura and Temme 2012, section 2.5).
 const UNIFORM_TERMS: usize = 25;
 
-/// `d_n` for `n = 0 ... 26`, the coefficients of
-/// `η / (λ - 1) = Σ d_n η^n`, from the reversion of `η² / 2 = λ - 1 - ln λ`
+/// $d_n$ for $n = 0, \dots, 26$, the coefficients of
+/// $\eta / (\lambda - 1) = \sum_n d_n \eta^n$, from the reversion of $\eta^2 / 2 = \lambda - 1 - \log \lambda$
 /// in exact rational arithmetic by `tests/data/gamma_coefficients.py`.
-/// `d_0 ... d_11` are `1, -1/3, 1/12, -2/135, 1/864, 1/2835, -139/777600,
+/// $d_0, \dots, d_{11}$ are `1, -1/3, 1/12, -2/135, 1/864, 1/2835, -139/777600,
 /// 1/25515, -571/261273600, -281/151559100, 163879/197522841600` and
 /// `-5221/29554024500`.
 #[expect(
@@ -536,29 +548,29 @@ const ETA_RATIO: [f64; UNIFORM_TERMS + 2] = [
     8.099521156704561e-16,
 ];
 
-/// The term limit of the series for `P`. Its terms are positive and fall
-/// by the factor `x / (a + n) < 1` each; a scan of the region on a grid of
-/// 40 points per decade in `a` and `x` needed at most 39 terms, at
-/// `x = a` just below 12, and Gil, Segura and Temme (2012, Table 2.1) report
+/// The term limit of the series for $P$. Its terms are positive and fall
+/// by the factor $x / (a + n) \lt 1$ each; a scan of the region on a grid of
+/// 40 points per decade in $a$ and $x$ needed at most 39 terms, at
+/// $x = a$ just below 12, and Gil, Segura and Temme (2012, Table 2.1) report
 /// about 60 near the diagonal.
 const LOWER_SERIES_TERMS: usize = 200;
 
-/// The term limit of the series in `v` of the small-shape `Q`, whose terms
-/// are of size `x^n / n!` with `x <= 1.5`: `1.5^21 / 22!` is below
-/// `eps / 2` of the sum, so at most 22 terms are needed.
+/// The term limit of the series in $v$ of the small-shape $Q$, whose terms
+/// are of size $x^n / n!$ with $x \le 1.5$: $1.5^{21} / 22!$ is below
+/// $\epsilon / 2$ of the sum, so at most 22 terms are needed.
 const SMALL_SHAPE_TERMS: usize = 40;
 
-/// The term limit of the continued fraction for `Q`. The same scan needed
-/// at most 69 terms, near `x = 1.5` with a small shape, where the prefactor
+/// The term limit of the continued fraction for $Q$. The same scan needed
+/// at most 69 terms, near $x = 1.5$ with a small shape, where the prefactor
 /// does not underflow; Gil, Segura and Temme (2012, Table 2.2) report up to
-/// about 160 near the border of the uniform expansion at `x = 10^4`.
+/// about 160 near the border of the uniform expansion at $x = 10^4$.
 const FRACTION_TERMS: usize = 2_000;
 
 /// The value that stands in for a zero denominator in the modified Lentz
 /// method.
 const LENTZ_TINY: f64 = 1e-300;
 
-/// `ln 2^-1075`, below which a positive value rounds to zero.
+/// $\log 2^{-1075}$, below which a positive value rounds to zero.
 const LN_UNDERFLOW: f64 = -745.2;
 
 /// The exponent below which [`Prefactor::times`] forms its product on the
@@ -566,13 +578,13 @@ const LN_UNDERFLOW: f64 = -745.2;
 /// underflow.
 const LN_NEAR_UNDERFLOW: f64 = -700.0;
 
-/// The `x` below which `e^-x` is a normal double.
+/// The $x$ below which $e^{-x}$ is a normal double.
 const EXP_NORMAL_UP_TO: f64 = 700.0;
 
-/// `sqrt(2π)`.
+/// $\sqrt{2\pi}$.
 const SQRT_2PI: f64 = 2.506_628_274_631_000_5;
 
-/// `P(a, x)` and `Q(a, x)`, the smaller tail computed directly, or `None`
+/// $P(a, x)$ and $Q(a, x)$, the smaller tail computed directly, or `None`
 /// outside the domain or where a series or fraction did not converge within
 /// its term limit.
 fn regularised(a: f64, x: f64) -> Option<Tails> {
@@ -603,9 +615,9 @@ fn regularised(a: f64, x: f64) -> Option<Tails> {
     }
 }
 
-/// The border `α(x)` between the regions where `P` (shapes above it) and
-/// `Q` are computed directly: `x` from `x = 1/2`, and
-/// `ln(1/2) / ln(x / 2)` below.
+/// The border $\alpha(x)$ between the regions where $P$ (shapes above it) and
+/// $Q$ are computed directly: $x$ from $x = 1/2$, and
+/// $\log(1/2) / \log(x / 2)$ below.
 fn alpha(x: f64) -> f64 {
     if x >= 0.5 {
         x
@@ -616,7 +628,7 @@ fn alpha(x: f64) -> f64 {
     }
 }
 
-/// `D(a, x) = x^a e^-x / Γ(a + 1)` as `exp(log) * scale`.
+/// $D(a, x) = x^a e^{-x} / \Gamma(a + 1)$ as $\exp(\text{log}) \cdot \text{scale}$.
 #[derive(Clone, Copy, Debug)]
 struct Prefactor {
     log: f64,
@@ -624,10 +636,10 @@ struct Prefactor {
 }
 
 impl Prefactor {
-    /// Below [`STIRLING_FROM`] the product `x^a e^-x / Γ(a + 1)`, with
-    /// `Γ(a + 1)` from [`gamma_one_plus`], where it is a normal double, and
-    /// otherwise its exponent `a ln x - x - ln Γ(a + 1)`; from there `exp(-a (λ - 1 - ln λ) - ln Γ*(a)) / sqrt(2πa)`, whose
-    /// exponent has no terms of size `a ln a` to cancel.
+    /// Below [`STIRLING_FROM`] the product $x^a e^{-x} / \Gamma(a + 1)$, with
+    /// $\Gamma(a + 1)$ from [`gamma_one_plus`], where it is a normal double, and
+    /// otherwise its exponent $a \log x - x - \log \Gamma(a + 1)$; from there $\exp(-a (\lambda - 1 - \log \lambda) - \log \Gamma^{\ast}(a)) / \sqrt{2\pi a}$, whose
+    /// exponent has no terms of size $a \log a$ to cancel.
     fn new(a: f64, x: f64) -> Self {
         if a < STIRLING_FROM {
             let gamma = gamma_one_plus(a);
@@ -649,7 +661,7 @@ impl Prefactor {
         }
     }
 
-    /// `D(a, x) * m` for `m > 0`.
+    /// $D(a, x) \cdot m$ for $m > 0$.
     fn times(self, m: f64) -> f64 {
         if self.log > LN_NEAR_UNDERFLOW {
             self.log.exp() * self.scale * m
@@ -659,10 +671,10 @@ impl Prefactor {
     }
 }
 
-/// The uniform asymptotic expansion (DLMF 8.12.3, 8.12.4), for `a >= 12`
-/// and `|η| <= 1`, with `gap = η² / 2 = λ - 1 - ln λ`:
-/// `Q = erfc(η sqrt(a/2)) / 2 + R` and `P = erfc(-η sqrt(a/2)) / 2 - R`,
-/// `R = exp(-a η²/2) / sqrt(2πa) S_a(η)`, with `S_a` from the backward
+/// The uniform asymptotic expansion (DLMF 8.12.3, 8.12.4), for $a \ge 12$
+/// and $\lvert \eta \rvert \le 1$, with `gap` $= \eta^2 / 2 = \lambda - 1 - \log \lambda$:
+/// $Q = \operatorname{erfc}(\eta \sqrt{a/2}) / 2 + R$ and $P = \operatorname{erfc}(-\eta \sqrt{a/2}) / 2 - R$,
+/// $R = \exp(-a \eta^2/2) \thinspace S_a(\eta) / \sqrt{2\pi a}$, with $S_a$ from the backward
 /// recursion of Gil, Segura and Temme (2012, eqs. 2.33-2.40).
 fn uniform(a: f64, x: f64, gap: f64) -> Tails {
     let eta = (2.0 * gap).sqrt().copysign(x - a);
@@ -689,9 +701,9 @@ fn uniform(a: f64, x: f64, gap: f64) -> Tails {
     }
 }
 
-/// The series for `P` (DLMF 8.11.4), for `a >= α(x)`:
-/// `P(a, x) = D(a, x) Σ_{n>=0} x^n / ((a + 1) ... (a + n))`, stopped when a
-/// term is below `eps / 2` of the sum.
+/// The series for $P$ (DLMF 8.11.4), for $a \ge \alpha(x)$:
+/// $P(a, x) = D(a, x) \sum_{n \ge 0} x^n / ((a + 1) \dotsm (a + n))$, stopped when a
+/// term is below $\epsilon / 2$ of the sum.
 fn lower_series(a: f64, x: f64) -> Option<f64> {
     let (mut term, mut sum) = (1.0, 1.0);
     for n in 1..=LOWER_SERIES_TERMS {
@@ -704,14 +716,16 @@ fn lower_series(a: f64, x: f64) -> Option<f64> {
     None
 }
 
-/// The series for `Q` at small shapes, for `a < α(x)` and `x <= 1.5` (Gil,
-/// Segura and Temme 2012, section 2.3, after Gautschi 1979): `Q = u + v`
+/// The series for $Q$ at small shapes, for $a \lt \alpha(x)$ and $x \le 1.5$ (Gil,
+/// Segura and Temme 2012, section 2.3, after Gautschi 1979): $Q = u + v$
 /// with
 ///
-/// ```text
-/// u = 1 - x^a / Γ(1 + a) = -(1/Γ(1 + a) - 1) - expm1(a ln x) / Γ(1 + a),
-/// v = -x^a / Γ(1 + a) a Σ_{n>=1} (-x)^n / ((a + n) n!).
-/// ```
+/// $$
+/// \begin{aligned}
+/// u &= 1 - \frac{x^a}{\Gamma(1 + a)} = -\Bigl(\frac{1}{\Gamma(1 + a)} - 1\Bigr) - \frac{\operatorname{expm1}(a \log x)}{\Gamma(1 + a)}, \cr
+/// v &= -\frac{x^a}{\Gamma(1 + a)} \thinspace a \sum_{n \ge 1} \frac{(-x)^n}{(a + n) \thinspace n!}.
+/// \end{aligned}
+/// $$
 fn small_shape_upper(a: f64, x: f64) -> f64 {
     let g = reciprocal_gamma_minus_one(a);
     let e = (a * x.ln()).exp_m1();
@@ -731,19 +745,19 @@ fn small_shape_upper(a: f64, x: f64) -> f64 {
     u + v
 }
 
-/// The continued fraction for `Q` (Gil, Segura and Temme 2012, eqs. 2.25
-/// and 2.26, the even contraction of DLMF 8.9.2), for `x > 1.5` and
-/// `a < α(x)`:
+/// The continued fraction for $Q$ (Gil, Segura and Temme 2012, eqs. 2.25
+/// and 2.26, the even contraction of DLMF 8.9.2), for $x > 1.5$ and
+/// $a \lt \alpha(x)$:
 ///
-/// ```text
-/// Q(a, x) = D(a, x) a / (b_0 + a_1 / (b_1 + a_2 / (b_2 + ...))),
-/// b_k = x + 2k + 1 - a,   a_k = -k (k - a),
-/// ```
+/// $$
+/// Q(a, x) = D(a, x) \thinspace \cfrac{a}{b_0 + \cfrac{a_1}{b_1 + \cfrac{a_2}{b_2 + \dotsb}}}, \qquad
+/// b_k = x + 2k + 1 - a, \qquad a_k = -k (k - a),
+/// $$
 ///
-/// by the modified Lentz method. The fraction is at least 1 here (`Q` is
-/// below `a D(a, x)` for `x > a`, from `Γ(a, x) <= x^a e^-x / (x - a + 1)`
-/// for `a > 1` and `<= x^(a - 1) e^-x` for `a <= 1`), so where `a D(a, x)`
-/// is below the underflow threshold `Q` is 0 without the fraction.
+/// by the modified Lentz method. The fraction is at least 1 here ($Q$ is
+/// below $a D(a, x)$ for $x > a$, from $\Gamma(a, x) \le x^a e^{-x} / (x - a + 1)$
+/// for $a > 1$ and $\Gamma(a, x) \le x^{a - 1} e^{-x}$ for $a \le 1$), so where $a D(a, x)$
+/// is below the underflow threshold $Q$ is 0 without the fraction.
 fn upper_fraction(a: f64, x: f64) -> Option<f64> {
     let prefactor = Prefactor::new(a, x);
     if prefactor.log + (prefactor.scale * a).ln() < LN_UNDERFLOW {
@@ -784,8 +798,8 @@ fn upper_fraction(a: f64, x: f64) -> Option<f64> {
 /// fall through before it is below an ulp.
 const QUANTILE_STEPS: usize = 8_192;
 
-/// The quantile with tail probability `t` on `side`, `0 < t <= 1/2`: Newton
-/// on `ln T(x) = ln t`, `T` the tail, safeguarded by the bracket of the
+/// The quantile with tail probability $t$ on `side`, $0 \lt t \le 1/2$: Newton
+/// on $\log T(x) = \log t$, $T$ the tail, safeguarded by the bracket of the
 /// values seen.
 fn invert(t: f64, a: f64, side: Side) -> Option<f64> {
     let mut x = start(t, a, side);
@@ -865,10 +879,10 @@ fn bisect(lo: f64, hi: f64) -> f64 {
 }
 
 /// A starting value for [`invert`]. The lower tail starts from the first
-/// terms of the inversion of the series for `P` at small `x` (Gil, Segura and
-/// Temme 2012, section 3), `x = r + r² / (a + 1)` with
-/// `r = (t Γ(1 + a))^(1/a)`, where `r` is small, and the upper tail from
-/// `Q ≈ x^(a-1) e^-x / Γ(a)` at large `x`. Elsewhere the start is the
+/// terms of the inversion of the series for $P$ at small $x$ (Gil, Segura and
+/// Temme 2012, section 3), $x = r + r^2 / (a + 1)$ with
+/// $r = (t \thinspace \Gamma(1 + a))^{1/a}$, where $r$ is small, and, for shapes below 1, the upper tail from
+/// $Q \approx x^{a-1} e^{-x} / \Gamma(a)$ at large $x$. Elsewhere the start is the
 /// Wilson-Hilferty approximation (Wilson and Hilferty 1931).
 fn start(t: f64, a: f64, side: Side) -> f64 {
     let z = normal::quantile(t);
