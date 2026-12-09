@@ -1,6 +1,6 @@
 [package]
 name = "epistat-core"
-description = "The types every epistat crate shares: confidence levels, intervals, estimates, covariances, codes for labels, the person-period key, civil dates, input checks and error kinds"
+description = "The types every epistat crate shares: the Table of named columns, the Estimator, Fitted, Tidy and Predict traits, specifications, fit policies, confidence levels, intervals, estimates, covariances, curves, codes for labels, civil dates, input checks and error kinds"
 keywords = ["statistics", "epidemiology", "confidence-interval", "covariance"]
 categories = ["science", "data-structures"]
 version = "0.5.0"

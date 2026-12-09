@@ -114,7 +114,9 @@ pub mod column;
 pub mod role;
 pub mod table;
 pub use codes::{CodeOrder, Coded, Label, Labels};
-pub use column::{BoolCol, Column, ColumnKind, ColumnValue, DateCol, FactorCol, IntoColumn, TextCol};
+pub use column::{
+    BoolCol, Column, ColumnKind, ColumnValue, DateCol, FactorCol, IntoColumn, TextCol,
+};
 pub use day::Epoch;
 pub use role::{Events, Nulls, Role, WeightColumn, Weights};
 pub use table::{Table, TableBuilder};
@@ -172,14 +174,14 @@ pub use weights::{CaseWeights, WeightKind};
 /// ```
 pub mod prelude {
     pub use crate::{
-        Bootstrap, CaseWeights, CellFailure, Classify, CodeOrder, Codes, Coefficients, Col, Column,
-        Concept, Contrast, Covariance, Coverage, Curve, Day, Diagnostics, EffectScale, Epoch,
-        ErrorKind, Estimand, Estimate, Estimator, EventStudy, FitError, FitPolicy, Fitted, Glance,
-        Horizon, InputError, Intervention, Interval, Level, Matrix, Missing, NonConvergence,
-        NullDistribution, OffTable, OpenProbability, Panel, Per, Permutation, Predict, Prediction,
-        Probability, PropensityRule, Refusal, Role, Scale, Seed, Separation, Setting, Solver,
-        Stabilisation, StandardErrors, Table, Term, Test, Tidy, TidyRow, TimeUnit, VarianceKind,
-        Vcov, WeightKind, Weights, check, day,
+        Bootstrap, CaseWeights, CellFailure, Classify, CodeOrder, Codes, CoefficientError,
+        Coefficients, Col, Column, Concept, Contrast, Covariance, Coverage, Curve, Day,
+        Diagnostics, EffectScale, Epoch, ErrorKind, Estimand, Estimate, Estimator, EventStudy,
+        FitError, FitPolicy, Fitted, Glance, Horizon, InputError, Interval, Intervention, Level,
+        Matrix, Missing, NonConvergence, NullDistribution, OffTable, OpenProbability, Panel, Per,
+        Permutation, Predict, Prediction, Probability, PropensityRule, Refusal, Role, Scale, Seed,
+        Separation, Setting, Solver, Stabilisation, StandardErrors, Table, Term, Test, Tidy,
+        TidyRow, TimeUnit, VarianceKind, Vcov, WeightKind, Weights, check, day,
     };
 }
 
