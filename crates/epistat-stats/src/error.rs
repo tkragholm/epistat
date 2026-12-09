@@ -65,6 +65,13 @@ pub enum Error {
         /// The values.
         what: &'static str,
     },
+    /// `fit.not_converged`: an iteration inside `what`, such as the
+    /// continued fraction of the incomplete beta function, did not converge.
+    #[error("{what} did not converge")]
+    NotConverged {
+        /// The quantity whose computation did not converge.
+        what: &'static str,
+    },
     /// `unsupported.option`: `what` is not defined for weights of this
     /// kind, as the weighted variance for sampling weights.
     #[error("{what} is not defined for {kind:?} weights")]
@@ -86,6 +93,7 @@ impl Classify for Error {
                 Concept::Undefined
             }
             Self::UnsupportedWeights { .. } => Concept::UnsupportedOption,
+            Self::NotConverged { .. } => Concept::NotConverged,
         }
     }
 

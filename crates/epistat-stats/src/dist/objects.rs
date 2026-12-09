@@ -26,7 +26,14 @@
 //! `1e-16`, which `1 - p` would round to 1, still has its quantile:
 //! `Normal::STANDARD.isf(1e-17)` is 8.49 where `quantile(1.0 - 1e-17)` is
 //! infinite. The methods return NaN only for a probability outside `[0, 1]`
-//! or a NaN argument.
+//! or a NaN argument, or where an iteration inside them did not converge.
+//!
+//! An estimator that must not carry NaN forward calls the `try_` forms,
+//! `try_cdf`, `try_sf`, `try_quantile` and `try_isf`. They give the same bits
+//! where the plain method gives a number, and in place of NaN an error that
+//! tells the two causes apart: [`Error::Input`] for a NaN argument or a
+//! probability outside `[0, 1]`, and [`Error::NotConverged`] for an iteration
+//! that did not converge.
 
 use epistat_core::InputError;
 
@@ -825,6 +832,99 @@ impl Binomial {
         binomial::isf(q, self.trials, self.p)
     }
 }
+
+/// `x` is a number, not NaN.
+fn argument(what: &'static str, x: f64) -> Result<(), Error> {
+    if x.is_nan() {
+        Err(InputError::Domain {
+            what,
+            value: x,
+            domain: "a number, not NaN",
+            row: None,
+        }
+        .into())
+    } else {
+        Ok(())
+    }
+}
+
+/// `p` is a probability, in `[0, 1]`.
+fn probability(what: &'static str, p: f64) -> Result<(), Error> {
+    if (0.0..=1.0).contains(&p) {
+        Ok(())
+    } else {
+        Err(InputError::Domain {
+            what,
+            value: p,
+            domain: "[0, 1]",
+            row: None,
+        }
+        .into())
+    }
+}
+
+/// `value`, or [`Error::NotConverged`] for `what` when it is NaN, once the
+/// arguments have been checked.
+fn converged(what: &'static str, value: f64) -> Result<f64, Error> {
+    if value.is_nan() {
+        Err(Error::NotConverged { what })
+    } else {
+        Ok(value)
+    }
+}
+
+/// Writes the `try_` forms of the tail functions and their inverses.
+macro_rules! try_forms {
+    ($($name:ident),* $(,)?) => {$(
+        impl $name {
+            /// [`cdf`](Self::cdf), with an error in place of NaN.
+            ///
+            /// # Errors
+            ///
+            /// [`Error::Input`] for a NaN `x`, and [`Error::NotConverged`]
+            /// where the computation did not converge.
+            pub fn try_cdf(&self, x: f64) -> Result<f64, Error> {
+                argument("x", x)?;
+                converged("the distribution function", self.cdf(x))
+            }
+
+            /// [`sf`](Self::sf), with an error in place of NaN.
+            ///
+            /// # Errors
+            ///
+            /// As [`try_cdf`](Self::try_cdf).
+            pub fn try_sf(&self, x: f64) -> Result<f64, Error> {
+                argument("x", x)?;
+                converged("the survival function", self.sf(x))
+            }
+
+            /// [`quantile`](Self::quantile), with an error in place of NaN.
+            ///
+            /// # Errors
+            ///
+            /// [`Error::Input`] for `p` outside `[0, 1]`, and
+            /// [`Error::NotConverged`] where the inversion did not converge.
+            pub fn try_quantile(&self, p: f64) -> Result<f64, Error> {
+                probability("p", p)?;
+                converged("the quantile", self.quantile(p))
+            }
+
+            /// [`isf`](Self::isf), with an error in place of NaN.
+            ///
+            /// # Errors
+            ///
+            /// As [`try_quantile`](Self::try_quantile).
+            pub fn try_isf(&self, p: f64) -> Result<f64, Error> {
+                probability("p", p)?;
+                converged("the upper-tail quantile", self.isf(p))
+            }
+        }
+    )*};
+}
+
+try_forms!(
+    Normal, StudentT, ChiSquared, FisherF, Gamma, Beta, Poisson, Binomial
+);
 
 #[cfg(test)]
 mod tests {

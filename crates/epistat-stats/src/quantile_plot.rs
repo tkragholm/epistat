@@ -157,8 +157,8 @@ pub fn qqline(values: &[f64]) -> Result<QqLine, Error> {
     check::finite("values", values)?;
     let mut sorted = values.to_vec();
     sorted.sort_by(f64::total_cmp);
-    let quartile = |p: f64| type7(&sorted, p).unwrap_or(f64::NAN);
-    let (q1, q3) = (quartile(0.25), quartile(0.75));
+    let quartile = |p: f64| type7(&sorted, p).ok_or(InputError::Empty { what: "values" });
+    let (q1, q3) = (quartile(0.25)?, quartile(0.75)?);
     let (x1, x3) = (normal::quantile(0.25), normal::quantile(0.75));
     let slope = (q3 - q1) / (x3 - x1);
     Ok(QqLine {
