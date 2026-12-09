@@ -2,15 +2,16 @@
 //!
 //! # The model
 //!
-//! The mean is `mu = exp(x' b)` and the variance `phi mu^p`, with the power
-//! `p` in `[1, 2]`: at `p = 1` the quasi-Poisson, at `p = 2` the gamma, and in
-//! between the compound Poisson-gamma, which has a mass at zero and a
-//! continuous positive part \[1\]. Only the mean and variance are used, so the
-//! fit is the solution of the quasi-score equations
+//! The mean is $\mu = \exp(x^\top b)$ and the variance $\phi \mu^p$, with the
+//! power $p$ in $[1, 2]$: at $p = 1$ the quasi-Poisson, at $p = 2$ the gamma,
+//! and in between the compound Poisson-gamma, which has a mass at zero and a
+//! continuous positive part \[1\]. The estimand is $b$, whose entries are log
+//! ratios of the mean $\mathbb{E}[y \mid x]$. Only the mean and variance are
+//! used, so the fit is the solution of the quasi-score equations
 //!
-//! ```text
-//! sum_i w_i x_i (y_i - mu_i) mu_i^(1 - p) = 0.
-//! ```
+//! $$
+//! \sum_i w_i x_i (y_i - \mu_i) \mu_i^{1 - p} = 0.
+//! $$
 //!
 //! # Algorithm
 //!
@@ -20,70 +21,75 @@
 //! ([`epistat_glm::Glm::sufficient_decrease`]), and its convergence rule on the
 //! deviance
 //!
-//! ```text
-//! D = 2 sum_i w_i [ y_i^(2-p) / ((1-p)(2-p)) - y_i mu_i^(1-p) / (1-p) + mu_i^(2-p) / (2-p) ],
-//! ```
+//! $$
+//! D = 2 \sum_i w_i \left[ \frac{y_i^{2-p}}{(1-p)(2-p)} - \frac{y_i \mu_i^{1-p}}{1-p} + \frac{\mu_i^{2-p}}{2-p} \right],
+//! $$
 //!
-//! with its limits at `p = 1` and `p = 2`. At `p = 2` a zero outcome, which has
-//! no gamma density, contributes `2 w_i ln(10 mu_i)`, as in the quasi-likelihood
-//! of `statmod::tweedie`. The non-intercept columns are centred on their weighted
-//! means before the fit, and the iteration starts from the intercept-only model,
-//! `ln` of the weighted mean of `y`, or from the warm start. A converged fit whose
-//! largest `|x' b|` reaches 30 is refused with [`Error::Saturated`]. The
-//! quasi-likelihood used for information criteria is `-D / 2` \[2\].
+//! with its limits at $p = 1$ and $p = 2$. At $p = 2$ a zero outcome, which has
+//! no gamma density, contributes $2 w_i \log(10 \mu_i)$, as in the
+//! quasi-likelihood of `statmod::tweedie`. The non-intercept columns are
+//! centred on their weighted means before the fit, and the iteration starts
+//! from the intercept-only model, $\log$ of the weighted mean of $y$, or from
+//! the warm start. A converged fit whose largest $\lvert x^\top b \rvert$
+//! reaches 30 is refused with [`Error::Saturated`]. The quasi-likelihood used
+//! for information criteria is $-D / 2$ \[2\].
 //!
 //! The halving matters for dispersed outcomes. A step adds about
-//! `(y - mu) / mu` to the linear predictor of a level held by few rows. That is
-//! 99 where the outcome is 100 times its fitted mean, when `ln 100`, 4.6, is
-//! enough, and never below -1, so after an unhalved step of 99 the fit needs
+//! $(y - \mu) / \mu$ to the linear predictor of a level held by few rows. That
+//! is 99 where the outcome is 100 times its fitted mean, when $\log 100$, 4.6,
+//! is enough, and never below -1, so after an unhalved step of 99 the fit needs
 //! about 94 iterations to come back. The long step can still lower the
 //! deviance, so a rule against rising deviances alone lets it through.
 //!
 //! # Convergence
 //!
 //! The fit stops when two rules hold in the same iteration: R's rule on the
-//! deviance, `|D - D_old| / (|D| + 0.1) < tolerance`, and glm's rule on the
-//! coefficients ([`epistat_glm::Glm::coefficient_tolerance`]),
+//! deviance, $\lvert D - D_{\text{old}} \rvert / (\lvert D \rvert + 0.1) < \text{tolerance}$,
+//! and glm's rule on the coefficients
+//! ([`epistat_glm::Glm::coefficient_tolerance`]),
 //!
-//! ```text
-//! max_j  s_j |b_j - b_j,old| / (s_j |b_j| + 1)  <  tolerance,
-//! ```
+//! $$
+//! \max_j \frac{s_j \lvert b_j - b_{j,\text{old}} \rvert}{s_j \lvert b_j \rvert + 1} < \text{tolerance},
+//! $$
 //!
-//! on the centred design, with `s_j` the weighted root mean square of centred
-//! column `j`, its weighted standard deviation, and 1 for the intercept. The
+//! on the centred design, with $s_j$ the weighted root mean square of centred
+//! column $j$, its weighted standard deviation, and 1 for the intercept. The
 //! default `tolerance` is R's `epsilon`, `1e-8`, for both.
 //!
 //! The coefficient rule is there because the deviance rule alone stops this
 //! fit short of the maximum, the more so the more rows there are. The
 //! iteration is Fisher scoring, which shrinks the distance from the maximum by
-//! a factor `ρ` per step. Near the maximum `D - D_min` is about `φ z²`, with
-//! `z` the distance in standard errors, and `D` about `φ n`, so the deviance
-//! rule stops about `ρ sqrt(tolerance n)` standard errors short: at `ρ = 0.1`,
-//! `10^-3` at `10^4` rows and `3·10^-2` at `10^7`.
+//! a factor $\rho$ per step. Near the maximum $D - D_{\min}$ is about
+//! $\phi z^2$, with $z$ the distance in standard errors, and $D$ about
+//! $\phi n$, so the deviance rule stops about
+//! $\rho \sqrt{\text{tolerance} \cdot n}$ standard errors short: at
+//! $\rho = 0.1$, $10^{-3}$ at $10^4$ rows and $3 \cdot 10^{-2}$ at $10^7$.
 //!
 //! After a step that moves the coefficients by less than `tolerance` in the
-//! measure above, the fit is about `ρ / (1 - ρ)` times that step from the
-//! maximum, so within `tolerance` when `ρ < 1/2`. On thousands of weighted
-//! costs, as in this crate's tests, `ρ` is 0.02 to 0.08. On a small, dispersed
-//! sample, such as a bootstrap or subgroup slice of a few dozen rows, it can
-//! be near 0.8 with alternating signs, or above 1, and the coefficient rule may
-//! not hold within `max_iterations`. Newton's method, which solves with the
+//! measure above, the fit is about $\rho / (1 - \rho)$ times that step from
+//! the maximum, so within `tolerance` when $\rho < 1/2$. On thousands of
+//! weighted costs, as in this crate's tests, $\rho$ is 0.02 to 0.08. On a
+//! small, dispersed sample, such as a bootstrap or subgroup slice of a few
+//! dozen rows, it can be near 0.8 with alternating signs, or above 1, and the
+//! coefficient rule may not hold within `max_iterations`. Newton's method, which solves with the
 //! observed information instead of the expected one and converges
 //! quadratically, then takes the fit to the same maximum in up to
 //! `max_iterations` more steps. Should that fail as well, the fit is converged
 //! if the deviance rule held in the last of the first `max_iterations`
-//! iterations ([`epistat_glm::fit::converges`]). The `+ 1` and the
-//! scales `s_j` make the measure a relative change for a coefficient whose
-//! term `s_j b_j` of the linear predictor exceeds 1, and an absolute change of
-//! the linear predictor, in the units of `log(mu)`, for a smaller one,
-//! whatever the units of the column. In standard errors, a coefficient of a column little
-//! correlated with the others has `se_j ≈ sqrt(φ / n) / s_j`, so the distance
-//! is about `tolerance sqrt(n / φ) (s_j |b_j| + 1)` standard errors:
-//! `3·10^-5 (s_j |b_j| + 1)` at `10^7` rows and `φ = 1`, far below what the
-//! covariance resolves. The step cannot fall below the rounding of the
-//! normal equations, about `κ 10^-16` with `κ` the condition number of the
-//! information on the scaled columns, so `1e-8` is reached up to `κ` near
-//! `10^7`, and a tolerance below about `1e-13` may not be reached at all.
+//! iterations ([`epistat_glm::fit::converges`]). The $+1$ and the
+//! scales $s_j$ make the measure a relative change for a coefficient whose
+//! term $s_j b_j$ of the linear predictor exceeds 1, and an absolute change of
+//! the linear predictor, in the units of $\log \mu$, for a smaller one,
+//! whatever the units of the column. In standard errors, a coefficient of a
+//! column little correlated with the others has
+//! $\mathrm{se}_ j \approx \sqrt{\phi / n} / s_j$, so the distance is about
+//! $\text{tolerance} \cdot \sqrt{n / \phi} \thinspace (s_j \lvert b_j \rvert + 1)$
+//! standard errors: $3 \cdot 10^{-5} (s_j \lvert b_j \rvert + 1)$ at $10^7$
+//! rows and $\phi = 1$, far below what the covariance resolves. The step
+//! cannot fall below the rounding of the normal equations, about
+//! $\kappa \cdot 10^{-16}$ with $\kappa$ the condition number of the
+//! information on the scaled columns, so `1e-8` is reached up to $\kappa$ near
+//! $10^7$, and a tolerance below about `1e-13` may not be reached at all.
 //! The fit then stops by the rule above, with `max_iterations` 50 by default.
 //! A fit that neither method settles and whose deviance rule does not hold
 //! is refused, with the fit inside, unless the policy accepts
@@ -92,12 +98,24 @@
 //!
 //! # Standard errors
 //!
-//! The model-based covariance is `phi (X' diag(w mu^(2-p)) X)^-1` with the
-//! Pearson dispersion `phi = sum w_i (y_i - mu_i)^2 / mu_i^p / (n - k)`, as R's
-//! `summary.glm` reports it, and `None` when that matrix is singular. The
-//! sandwich has that inverse at `phi = 1` as its bread and meat from the
-//! quasi-score residual `w_i (y_i - mu_i) mu_i^(1-p)`, summed within clusters
-//! first when cluster labels are given \[3\]. Its inverse is taken by the
+//! The model-based covariance is
+//!
+//! $$
+//! \hat\phi \thinspace A^{-1}, \qquad A = X^\top \operatorname{diag}(w_i \hat\mu_i^{2-p}) X, \qquad \hat\phi = \frac{1}{n - k} \sum_i w_i \frac{(y_i - \hat\mu_i)^2}{\hat\mu_i^p},
+//! $$
+//!
+//! with the Pearson dispersion $\hat\phi$ as R's `summary.glm` reports it, $n$
+//! the rows with a positive weight (or the sum of frequency weights) and $k$
+//! the coefficients, and `None` when $A$ is singular. A ridge $\lambda$ is
+//! added to the diagonal of $A$ but the intercept's. The sandwich \[3\] is
+//!
+//! $$
+//! A^{-1} M A^{-1}, \qquad M = \sum_i r_i^2 x_i x_i^\top, \qquad r_i = w_i (y_i - \hat\mu_i) \hat\mu_i^{1-p},
+//! $$
+//!
+//! from the quasi-score residual $r_i$, and with cluster labels
+//! $M = \sum_g s_g s_g^\top$, $s_g = \sum_{i \in g} r_i x_i$, without a
+//! small-sample factor. Its inverse is taken by the
 //! symmetric factorisations and then by LU with a ridge of `1e-10` growing
 //! tenfold up to eight times, and the sandwich is `None` when none gives a
 //! finite one. [`CostVariance`] chooses, the sandwich by default for clustered
@@ -151,7 +169,7 @@ pub(crate) struct TweedieOptions {
     /// The most IRLS iterations.
     pub max_iterations: usize,
     /// The fit has converged when the relative change of the deviance,
-    /// `|D - D_old| / (|D| + 0.1)`, and the change of the coefficients are
+    /// $\lvert D - D_{\text{old}} \rvert / (\lvert D \rvert + 0.1)$, and the change of the coefficients are
     /// both below this, or when the first is in the last iteration
     /// ([convergence](self#convergence)); R's `epsilon` and
     /// its default.
@@ -191,7 +209,7 @@ impl Default for TweedieOptions {
 pub struct TweedieFit {
     /// The coefficients, one per column of the design.
     pub coefficients: Vec<f64>,
-    /// The Tweedie power `p`.
+    /// The Tweedie power $p$.
     pub power: f64,
     /// The covariance of the coefficients, `None` when the options asked for
     /// none ([`CostVariance::None`]) and when it is undefined ([`CostVariance`]).
@@ -200,7 +218,7 @@ pub struct TweedieFit {
     /// where the variance is undefined or negative, and for every coefficient
     /// without a covariance.
     pub se: Vec<Option<f64>>,
-    /// The Pearson dispersion `sum w_i (y_i - mu_i)^2 / mu_i^p / (n - k)`,
+    /// The Pearson dispersion $\sum_i w_i (y_i - \hat\mu_i)^2 / \hat\mu_i^p / (n - k)$,
     /// `None` without residual degrees of freedom or when no covariance was
     /// computed.
     pub dispersion: Option<f64>,
@@ -239,7 +257,7 @@ pub struct TweedieReport {
 #[non_exhaustive]
 #[derive(Debug, Clone)]
 pub struct TweediePrediction {
-    /// The predicted mean, `E[y | x]`.
+    /// The predicted mean, $\mathbb{E}[y \mid x]$.
     pub mean: Vec<f64>,
 }
 
@@ -313,8 +331,9 @@ impl TweedieFit {
     /// The mean of the predicted outcome over the rows of `x`, without forming the
     /// predictions.
     ///
-    /// With `weights` this is `Σ w_i m_i / Σ w_i` over the rows with `w_i != 0`, with
-    /// `None` it is the plain mean. It is bit-identical to averaging the column that
+    /// With `weights` this is $\sum_i w_i m_i / \sum_i w_i$, with $m_i$ the
+    /// predicted mean of row $i$, over the rows with $w_i \ne 0$; with `None`
+    /// it is the plain mean. It is bit-identical to averaging the column that
     /// [`CostModel::predict`] returns in row order. Only blocks of the linear predictors
     /// are held in memory.
     ///
@@ -350,7 +369,7 @@ impl TweedieFit {
         ))
     }
 
-    /// The quasi-log-likelihood `-D / 2` of `data`, with `D` the unweighted
+    /// The quasi-log-likelihood $-D / 2$ of `data`, with $D$ the unweighted
     /// deviance, as the information criteria of [`compare`](crate::compare)
     /// use it.
     ///
@@ -625,7 +644,7 @@ fn finalize_fit(
 ///
 /// # Errors
 ///
-/// [`Error::Input`] for a power outside `[1, 2]`; [`Error::Unsupported`] for a
+/// [`Error::Input`] for a power outside $[1, 2]$; [`Error::Unsupported`] for a
 /// model-based covariance with sampling weights, and for a ridge on a design
 /// whose first column is not a constant intercept; [`Error::Saturated`],
 /// [`Error::NotFinite`] or [`Error::Singular`] when the fit fails and the
@@ -654,7 +673,7 @@ pub(crate) fn fit(
 }
 
 /// The unweighted Tweedie deviance of `y` at the means `mu`, NaN for a power
-/// outside `[1, 2]`.
+/// outside $[1, 2]$.
 pub(crate) fn deviance(y: MatRef<'_, f64>, mu: &Mat<f64>, power: f64) -> f64 {
     if !power.is_finite() || !(1.0..=2.0).contains(&power) {
         return f64::NAN;
@@ -742,7 +761,7 @@ fn sample_weight_at(sample_weights: Option<MatRef<'_, f64>>, row: usize) -> f64 
     sample_weights.map_or(1.0, |weights| weights[(row, 0)])
 }
 
-/// The quasi-log-likelihood `-D / 2` of the unweighted deviance.
+/// The quasi-log-likelihood $-D / 2$ of the unweighted deviance.
 pub(crate) fn quasi_log_likelihood(y: MatRef<'_, f64>, mu: &Mat<f64>, power: f64) -> f64 {
     let dev = deviance(y, mu, power);
     if dev.is_finite() { -0.5 * dev } else { dev }
@@ -751,10 +770,11 @@ pub(crate) fn quasi_log_likelihood(y: MatRef<'_, f64>, mu: &Mat<f64>, power: f64
 /// Sandwich covariance from the Tweedie log-link quasi-score, `None` when the
 /// information matrix has no stabilised inverse.
 ///
-/// Row `i` contributes `u_i = x_i * w_i * (y_i - mu_i) * (dmu/deta) / V(mu_i)` with
-/// prior weight `w_i`, `V(mu) = mu^power` and `dmu/deta = mu`, so the score residual
-/// is `w_i * (y_i - mu_i) * mu_i^(1 - power)`. The clustered and unclustered meat
-/// are built from this one residual.
+/// Row $i$ contributes
+/// $u_i = x_i w_i (y_i - \mu_i) (\partial\mu / \partial\eta) / V(\mu_i)$ with
+/// prior weight $w_i$, $V(\mu) = \mu^p$ and $\partial\mu / \partial\eta = \mu$, so
+/// the score residual is $w_i (y_i - \mu_i) \mu_i^{1 - p}$, with $p$ the
+/// `power`. The clustered and unclustered meat are built from this one residual.
 fn robust_covariance(
     x: MatRef<'_, f64>,
     y: MatRef<'_, f64>,
@@ -788,7 +808,7 @@ const STABILISED: [Attempt; 5] = [
     ),
 ];
 
-/// The sandwich `A^-1 M A^-1` of the information `A` and meat `M` by
+/// The sandwich $A^{-1} M A^{-1}$ of the information $A$ and meat $M$ by
 /// [`STABILISED`], `None` when no factorisation gives a finite one.
 fn stabilized_sandwich(information: &Mat<f64>, meat: &Mat<f64>) -> Option<Mat<f64>> {
     epistat_inference::sandwich::sandwich(information.as_ref(), meat.as_ref(), &STABILISED).ok()
