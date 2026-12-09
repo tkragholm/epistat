@@ -1,12 +1,14 @@
 //! Building start-stop data from a base table and time-dependent covariates
 //! and events: the row logic of R's `survival::tmerge`.
 //!
-//! A [`Tmerge`] holds the intervals `(tstart, tstop]` of each subject and the
+//! [`Tmerge`] reads the base table and the spans by column name and gives a
+//! [`TmergeRows`], and [`TmergeRows::merge`] adds a variable from another
+//! table. A [`TmergeRows`] holds the intervals `(tstart, tstop]` of each subject and the
 //! variables added to them. It starts from the base table's ids and the
-//! follow-up spans ([`Tmerge::new`]), and each call of [`Tmerge::tdc`],
-//! [`Tmerge::cumtdc`], [`Tmerge::event`] or [`Tmerge::cumevent`] adds or
+//! follow-up spans ([`TmergeRows::new`]), and each call of [`TmergeRows::tdc`],
+//! [`TmergeRows::cumtdc`], [`TmergeRows::event`] or [`TmergeRows::cumevent`] adds or
 //! updates one variable, splitting intervals where it must. The base table
-//! itself is not touched. [`Tmerge::row`] gives for each output row the row of
+//! itself is not touched. [`TmergeRows::row`] gives for each output row the row of
 //! the base table it came from, so the caller carries every other column of
 //! the base table along with one indexed copy.
 //!
@@ -27,7 +29,7 @@
 //! overlap. When a subject has several rows in `spans`, the output is in order
 //! of first appearance of the id in `spans`, and within a subject by stop;
 //! otherwise the output is in the order of `spans`. With
-//! [`Tmerge::from_first_events`] the span of a subject is `(0, t]`, where `t`
+//! [`TmergeRows::from_first_events`] the span of a subject is `(0, t]`, where `t`
 //! is the time in its row of the event table, in which each subject appears
 //! once.
 //!
@@ -45,7 +47,7 @@
 //! - trailing, equal to the stop of an interval that the next does not touch,
 //!   including the last.
 //!
-//! The counts of each are in [`Tmerge::counts`].
+//! The counts of each are in [`TmergeRows::counts`].
 //!
 //! **Observations that are dropped.** An observation with no time, and one
 //! whose id is not in the base table (counted as `missid`), is dropped. With
@@ -108,7 +110,7 @@
 //!
 //! # Differences from R
 //!
-//! - The base table's own columns are not copied, see [`Tmerge::row`].
+//! - The base table's own columns are not copied, see [`TmergeRows::row`].
 //! - A variable has numbers only.
 //! - `init` cannot be given as a missing value when `tdcstart` is set.
 //! - R replaces a covariate by an event of the same name, and this refuses it.
@@ -136,58 +138,199 @@
     reason = "times are equal or they are not: a change takes effect at an exact time"
 )]
 
-use epistat_core::InputError;
+use core::fmt;
+
+use epistat_core::role::Role;
+use epistat_core::{CodeOrder, Coded, InputError, Table};
 
 use crate::check::check_lengths;
 use crate::error::{Error, Result};
 
-/// Settings of a [`Tmerge`].
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct TmergeOptions {
-    /// Move the time of a `tdc` or `cumtdc` observation later than the first
-    /// start of its subject by this much. Finite, not negative.
-    pub delay: f64,
-    /// Drop observations with a missing value, so that a covariate carries the
-    /// last value that is not missing forward.
-    pub na_rm: bool,
-    /// The value of a `tdc` or `cumtdc` before its first observation when the
-    /// operation has no `init`. `None` is missing.
-    pub tdcstart: Option<f64>,
-}
+pub(crate) mod engine;
+pub(crate) use engine::*;
 
-impl Default for TmergeOptions {
-    /// `tmerge`'s defaults: no delay, `na_rm` and a missing `tdcstart`.
-    fn default() -> Self {
-        Self {
-            delay: 0.0,
-            na_rm: true,
-            tdcstart: None,
+epistat_core::spec! {
+    /// Start-stop data built from a base table and its follow-up spans, the
+    /// first call of R's `tmerge(base, spans, id = id, tstart = start,
+    /// tstop = stop)`: the subject and the span columns by name, with the
+    /// options every later call shares.
+    ///
+    /// [`apply`](Self::apply) gives the intervals as [`TmergeRows`];
+    /// [`TmergeRows::merge`] adds a covariate or an event from a table of
+    /// observations, as the later calls of `tmerge` do. The subject column
+    /// has the name [`id`](Self::id) in every table, and subjects match by
+    /// their label. See the [module documentation](self) for the rules.
+    ///
+    /// ```
+    /// use epistat_core::Table;
+    /// use epistat_survival::tmerge::{Change, Tmerge};
+    ///
+    /// let base = Table::builder().col("id", [1, 2]).col("futime", [10.0, 8.0]).build()?;
+    /// let labs = Table::builder()
+    ///     .col("id", [1, 2])
+    ///     .col("day", [4.0, 9.0])
+    ///     .col("value", [2.5, 3.0])
+    ///     .build()?;
+    /// let mut rows = Tmerge::new("id", "futime").apply(&base, &base)?;
+    /// rows.merge("lab", Change::Tdc { init: None }, &labs, "day", Some("value"))?;
+    /// assert_eq!(rows.stop(), [4.0, 10.0, 8.0]);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct Tmerge {
+        required {
+            /// The column of the subject, in the base table, the spans and
+            /// every table of observations.
+            id / get_id: String as into, r "id";
+            /// The column of the stop of each span.
+            tstop / get_tstop: String as into, r "tstop";
+        }
+        optional {
+            /// How much later than its time a covariate observation takes
+            /// effect, after the first start of its subject.
+            delay / get_delay: f64 = 0.0, r "delay";
+            /// Whether an observation with no value is dropped, so a
+            /// covariate carries its last value forward.
+            na_rm / get_na_rm: bool = true, r "na.rm";
+        }
+        maybe {
+            /// The column of the start of each span; 0 without it.
+            tstart / get_tstart: String as into, r "tstart";
+            /// The value of a covariate before its first observation when
+            /// its change gives no initial value.
+            tdcstart / get_tdcstart: f64, r "tdcstart";
         }
     }
 }
 
-/// The follow-up spans of the first call: one row per interval.
-#[derive(Debug, Clone, Copy)]
-pub struct Spans<'a> {
-    /// The subject of each interval.
-    pub id: &'a [u32],
-    /// The start of each interval, or `None` for 0.
-    pub tstart: Option<&'a [f64]>,
-    /// The stop of each interval.
-    pub tstop: &'a [f64],
+impl Tmerge {
+    fn options(&self) -> TmergeOptions {
+        TmergeOptions {
+            delay: *self.get_delay(),
+            na_rm: *self.get_na_rm(),
+            tdcstart: self.get_tdcstart().copied(),
+        }
+    }
+
+    /// The intervals of each subject of `base`, one per row of `spans`.
+    /// `spans` may be `base` itself.
+    ///
+    /// # Errors
+    ///
+    /// An input error for a column that is missing, of the wrong kind or
+    /// null, a subject of `spans` that is not in `base`, and each failure of
+    /// the rules under **Spans** in the [module documentation](self).
+    pub fn apply(&self, base: &Table<'_>, spans: &Table<'_>) -> Result<TmergeRows> {
+        let base_id = Role::new("id", self.get_id()).code(base, CodeOrder::FirstSeen)?;
+        let subjects = Subjects::of(self.get_id(), &base_id);
+        let span_id = Role::new("id", self.get_id()).code(spans, CodeOrder::FirstSeen)?;
+        let span_codes = subjects.codes_in(&span_id);
+        if let Some(at) = span_codes.iter().position(|&code| code == u32::MAX) {
+            let label = span_id
+                .label(span_id.codes().values()[at])
+                .map_or_else(String::new, |l| l.to_string());
+            return Err(Error::inconsistent(format!(
+                "id: the subject {label} of the spans, row {at}, is not in the base table"
+            )));
+        }
+        let tstop = Role::new("tstop", self.get_tstop()).numeric(spans)?;
+        let tstart = self
+            .get_tstart()
+            .map(|name| Role::new("tstart", name).numeric(spans))
+            .transpose()?;
+        let mut rows = TmergeRows::new(
+            base_id.codes().values(),
+            &Spans {
+                id: &span_codes,
+                tstart: tstart.as_ref().map(|c| c.values()),
+                tstop: tstop.values(),
+            },
+            self.options(),
+        )?;
+        rows.subjects = Some(subjects);
+        Ok(rows)
+    }
 }
 
-/// The observations of one operation: rows with an id, a time and optionally
-/// a value.
-#[derive(Debug, Clone)]
-pub struct Observations<'a> {
-    /// The subject of each observation.
-    pub id: &'a [u32],
-    /// The time of each observation, `None` when missing.
-    pub time: epistat_core::Col<'a, f64>,
-    /// The value of each observation, `None` for an operation without
-    /// values.
-    pub value: Option<epistat_core::Col<'a, f64>>,
+/// The subjects of the base table by label, to find the subject of a row of
+/// another table.
+#[derive(Debug, Clone, PartialEq)]
+struct Subjects {
+    column: String,
+    by_label: Vec<(String, u32)>,
+}
+
+impl Subjects {
+    fn of(column: &str, coded: &Coded<'_>) -> Self {
+        let mut by_label: Vec<(String, u32)> = (0..coded.n_codes())
+            .map(|k| {
+                let code = u32::try_from(k).unwrap_or(u32::MAX);
+                let label = coded.label(code).map_or_else(String::new, |l| l.to_string());
+                (label, code)
+            })
+            .collect();
+        by_label.sort();
+        Self {
+            column: column.to_owned(),
+            by_label,
+        }
+    }
+
+    /// The base code of the subject of each row of `coded`, `u32::MAX` for
+    /// a subject the base table does not have.
+    fn codes_in(&self, coded: &Coded<'_>) -> Vec<u32> {
+        let own: Vec<u32> = (0..coded.n_codes())
+            .map(|k| {
+                let label = coded
+                    .label(u32::try_from(k).unwrap_or(u32::MAX))
+                    .map_or_else(String::new, |l| l.to_string());
+                self.by_label
+                    .binary_search_by(|(l, _)| l.as_str().cmp(label.as_str()))
+                    .map_or(u32::MAX, |at| self.by_label[at].1)
+            })
+            .collect();
+        coded.codes().values().iter().map(|&c| own[c as usize]).collect()
+    }
+}
+
+/// A variable that [`TmergeRows::merge`] adds or updates, the operations
+/// of `tmerge`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+#[non_exhaustive]
+pub enum Change {
+    /// `tdc`: a covariate that takes the value of its last observation.
+    Tdc {
+        /// The value before the first observation; `None` takes
+        /// [`Tmerge::tdcstart`].
+        init: Option<f64>,
+    },
+    /// `cumtdc`: a covariate that is the running total of its observations.
+    Cumtdc {
+        /// The value before the first observation; `None` takes
+        /// [`Tmerge::tdcstart`].
+        init: Option<f64>,
+    },
+    /// `event`: an event at each observation time.
+    Event,
+    /// `cumevent`: an event that records the running total.
+    Cumevent,
+}
+
+impl fmt::Display for TmergeRows {
+    /// The number of intervals and the variables.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{} intervals", self.len())?;
+        for variable in &self.variables {
+            let kind = match variable.kind {
+                Kind::Covariate => "covariate",
+                Kind::Event => "event",
+            };
+            write!(f, "\n{}: {kind}", variable.name)?;
+        }
+        Ok(())
+    }
 }
 
 /// What kind of variable an operation made.
@@ -238,7 +381,7 @@ pub struct Counts {
 
 /// Start-stop data being built.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Tmerge {
+pub struct TmergeRows {
     id: Vec<u32>,
     tstart: Vec<f64>,
     tstop: Vec<f64>,
@@ -246,6 +389,7 @@ pub struct Tmerge {
     variables: Vec<Variable>,
     counts: Vec<(String, Counts)>,
     options: TmergeOptions,
+    subjects: Option<Subjects>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -276,7 +420,7 @@ struct Ob {
     seq: usize,
 }
 
-impl Tmerge {
+impl TmergeRows {
     /// The first call: set the intervals of each subject.
     ///
     /// `base_id` is the id of each row of the base table and must be unique.
@@ -389,6 +533,7 @@ impl Tmerge {
             variables: Vec::new(),
             counts: Vec::new(),
             options,
+            subjects: None,
         })
     }
 
@@ -397,7 +542,7 @@ impl Tmerge {
     ///
     /// # Errors
     ///
-    /// As [`Tmerge::new`], when an id appears twice or a time is missing.
+    /// As [`TmergeRows::new`], when an id appears twice or a time is missing.
     pub fn from_first_events(
         base_id: &[u32],
         id: &[u32],
@@ -495,6 +640,73 @@ impl Tmerge {
         &self.counts
     }
 
+    /// Adds or updates the variable `name` from the observations in
+    /// `data`: the subject in the specification's id column, the time in
+    /// `time`, and the value in `value`, or none. A null time drops the
+    /// observation; a null value is a missing value. A subject that is not
+    /// in the base table is counted as `missid`.
+    ///
+    /// # Errors
+    ///
+    /// An input error for rows not made by [`Tmerge::apply`], a column that
+    /// is missing or of the wrong kind, a null id, and the errors of
+    /// [`tdc`](Self::tdc), [`cumtdc`](Self::cumtdc), [`event`](Self::event)
+    /// and [`cumevent`](Self::cumevent).
+    pub fn merge(
+        &mut self,
+        name: &str,
+        change: Change,
+        data: &Table<'_>,
+        time: &str,
+        value: Option<&str>,
+    ) -> Result<()> {
+        let subjects = self.subjects.as_ref().ok_or_else(|| {
+            Error::not_applicable(
+                "merge: these rows were built from codes, not by Tmerge::apply; add variables with \
+                 tdc, cumtdc, event or cumevent",
+            )
+        })?;
+        let coded = Role::new("id", &subjects.column).code(data, CodeOrder::FirstSeen)?;
+        let id = subjects.codes_in(&coded);
+        let obs = Observations {
+            id: &id,
+            time: Role::new("time", time).keep_nulls().numeric(data)?,
+            value: value
+                .map(|v| Role::new("value", v).keep_nulls().numeric(data))
+                .transpose()?,
+        };
+        match change {
+            Change::Tdc { init } => self.tdc(name, &obs, init),
+            Change::Cumtdc { init } => self.cumtdc(name, &obs, init),
+            Change::Event => self.event(name, &obs),
+            Change::Cumevent => self.cumevent(name, &obs),
+        }
+    }
+
+    /// One row per interval: `row`, the row of the base table, `tstart`,
+    /// `tstop`, and one column per variable, null where missing.
+    ///
+    /// # Panics
+    ///
+    /// Never: the columns have one length, and a variable is refused a
+    /// name already taken.
+    #[must_use]
+    pub fn to_table(&self) -> Table<'static> {
+        let mut builder = Table::builder()
+            .col("row", self.row.clone())
+            .col("tstart", self.tstart.clone())
+            .col("tstop", self.tstop.clone());
+        for variable in &self.variables {
+            builder = builder.col(
+                variable.name.as_str(),
+                epistat_core::Col::from_options(&variable.values),
+            );
+        }
+        builder
+            .build()
+            .expect("the columns have one length and distinct names")
+    }
+
     /// A covariate that changes value at the observation times.
     ///
     /// `init` is the value before the first observation, and `None` takes the
@@ -513,7 +725,7 @@ impl Tmerge {
     ///
     /// # Errors
     ///
-    /// As [`Tmerge::tdc`].
+    /// As [`TmergeRows::tdc`].
     pub fn cumtdc(&mut self, name: &str, obs: &Observations<'_>, init: Option<f64>) -> Result<()> {
         self.apply(Op::Cumtdc, name, obs, init)
     }
@@ -532,7 +744,7 @@ impl Tmerge {
     ///
     /// # Errors
     ///
-    /// As [`Tmerge::event`], and when a value is missing.
+    /// As [`TmergeRows::event`], and when a value is missing.
     pub fn cumevent(&mut self, name: &str, obs: &Observations<'_>) -> Result<()> {
         self.apply(Op::Cumevent, name, obs, None)
     }

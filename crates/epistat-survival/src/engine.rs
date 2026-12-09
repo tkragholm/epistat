@@ -226,6 +226,11 @@ pub mod timefix {
     pub use crate::timefix::engine::*;
 }
 
+/// The engine forms of [`crate::tmerge`].
+pub mod tmerge {
+    pub use crate::tmerge::engine::*;
+}
+
 /// The engine forms of [`crate::weighting`].
 pub mod weighting {
     /// The engine forms of [`crate::weighting::clone`].
