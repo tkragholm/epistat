@@ -17,11 +17,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
     let panel = StaggeredPanel::builder(&unit, &period, &cohort, &y).build()?;
-    let fit = att_gt::estimate(&panel, &AttGtOptions::default())?;
-    let dynamic = fit.aggregate(&AggteOptions {
-        aggregation: AggteType::Dynamic,
-        ..AggteOptions::default()
-    })?;
+    let fit = AttGt::new(Comparison::NeverTreated).fit_panel(&panel)?;
+    let dynamic = fit.aggregate(&Aggregation::dynamic())?;
     println!("{:?}", dynamic.overall);
     Ok(())
 }
@@ -56,7 +53,7 @@ standard error comes from the influence function of the whole procedure,
 estimated control trend included.
 
 For treatments that go on and off or take several values, such as benefit
-spells, `dcdh::estimate` is the event-study estimator of de Chaisemartin and
+spells, `Dcdh` is the event-study estimator of de Chaisemartin and
 D'Haultfoeuille as `did_multiplegt_dyn` of R's `DIDmultiplegtDYN` computes
 it: the effects of a group's first change of treatment against groups with
 the same baseline treatment that have not changed yet, for switchers in and
@@ -156,12 +153,12 @@ of the estimate, which the package's is not.
 
 When the pre-treatment outcome is missing for some units, missing at random
 given the covariates and treatment, or given those and the post-treatment
-outcome, `missing::estimate` estimates the two-period ATT by the efficient
+outcome, `MissingDid` estimates the two-period ATT by the efficient
 estimators of Testa, Kennedy and Reimherr, including the nested regression
 that the outcome-dependent case needs. It fits logistic models for the
 propensity and the probability of an observed baseline and least squares for
 the outcome regressions, on all units or cross-fitted over folds dealt from a
-seed (by cluster when there are clusters). `missing::from_predictions`
+seed (by cluster when there are clusters). `MissingDid::fit_predictions`
 takes out-of-fold predictions from any learner instead, which is how random
 forests or other flexible models are used. Probabilities near 0 or 1 are
 reported and can be refused at a floor of the caller's; they are not clipped.

@@ -14,63 +14,65 @@
 //!   bootstrap and uniform bands ([`att_gt::AttGtFit::aggregate`]), and gives
 //!   simultaneous bands over the cells, the Wald pre-test of `att_gt` and the
 //!   event study HonestDiD takes.
-//! - The two-period estimators of `DRDID` \[2\] on a [`TwoPeriodData`], a
-//!   panel of outcome changes or a repeated cross-section:
-//!   [`two_period::estimate`] by the improved, doubly robust, traditional
+//! - The two-period estimators of `DRDID` \[2\] on a table or a
+//!   [`TwoPeriodData`], a panel of outcome changes or a repeated
+//!   cross-section:
+//!   [`two_period::TwoPeriod`] by the improved, doubly robust, traditional
 //!   doubly robust, inverse probability weighting or outcome regression
 //!   estimator, with the nuisance models of the panel doubly robust
 //!   estimator in [`two_period::nuisance`].
 //! - Compositional changes in repeated cross-sections \[4\]:
-//!   [`did_cc::estimate`] under either assumption and the Hausman test of
-//!   stationarity [`did_cc::test`].
-//! - Doubly robust triple differences \[5\]: [`triple_did::estimate`].
+//!   [`did_cc::DidCc`] under either assumption and the Hausman test of
+//!   stationarity [`did_cc::DidCc::test`].
+//! - Doubly robust triple differences \[5\]: [`triple_did::TripleDid`].
 //! - The average causal response to a continuous treatment \[6\]:
-//!   [`continuous::estimate`], with the sieve's basis as a
+//!   [`continuous::ContDid`], with the sieve's basis as a
 //!   [`continuous::BasisSpec`].
 //! - Two-way fixed-effects regressions, static and event study with binned
-//!   end points, as `fixest::feols` fits them: [`twfe::fit`], and the
+//!   end points, as `fixest::feols` fits them: [`Twfe`], and the
 //!   Goodman-Bacon decomposition \[11\] of the static estimate into its 2x2
-//!   comparisons as `bacondecomp::bacon`: [`bacon::decompose`].
+//!   comparisons as `bacondecomp::bacon`: [`Bacon`].
 //! - Event-study effects for treatments that switch on and off or take
 //!   several values, as `DIDmultiplegtDYN` of de Chaisemartin and
-//!   D'Haultfoeuille \[8\]: [`dcdh::estimate`] on a [`SwitchingPanel`],
+//!   D'Haultfoeuille \[8\]: [`Dcdh`] on a table or a [`SwitchingPanel`],
 //!   whose treatment need not be absorbing and whose outcomes and
 //!   treatments may be missing.
 //! - Synthetic difference-in-differences \[9\], synthetic control and the
 //!   plain difference-in-differences beside them, as R's `synthdid` computes
-//!   them: [`synthdid::estimate`] with [`SynthDidOptions`], standard errors
-//!   by placebo, bootstrap or jackknife through [`SynthDidOptions::variance`],
-//!   and staggered adoption cohort by cohort in
-//!   [`synthdid::estimate_staggered`]. The module [`synthdid`] gives the
+//!   them: [`SynthDid`], standard errors by placebo, bootstrap or jackknife
+//!   through [`SynthDid::variance`], and staggered adoption cohort by
+//!   cohort in [`SynthDid::fit_staggered`]. The module [`synthdid`] gives the
 //!   algorithm.
 //! - The power of the pre-trends test and the distortion after passing it,
 //!   after Roth \[10\], are in the crate `epistat-honestdid`, which takes
 //!   the event study of [`att_gt::AttGtFit::event_study`].
 //! - The imputation estimator of Borusyak, Jaravel and Spiess \[12\]:
-//!   [`imputation::estimate`]; and the two-stage estimator of Gardner \[13\]:
-//!   [`two_stage::estimate`]. Both absorb the unit and period effects of the
+//!   [`Imputation`]; and the two-stage estimator of Gardner \[13\]:
+//!   [`TwoStage`]. Both absorb the unit and period effects of the
 //!   untreated rows with `epistat_glm::absorb`, so their cost is linear in
 //!   the rows.
 //! - The interaction-weighted event study of Sun and Abraham \[14\], as
-//!   `fixest::sunab` and `fixest::aggregate` compute it: [`sunab::fit`], with
+//!   `fixest::sunab` and `fixest::aggregate` compute it: [`Sunab`], with
 //!   the cohort and relative period coefficients and their aggregates by
 //!   relative period, by cohort and overall.
 //! - Wooldridge's extended two-way fixed-effects regression \[15\] and its
 //!   average effects, as `etwfe::etwfe` and `etwfe::emfx` compute them:
-//!   [`etwfe::fit`], for linear models and, by [`EtwfeOptions::family`], for
+//!   [`Etwfe`], for linear models and, by [`Etwfe::family`], for
 //!   the Poisson and logit models.
 //!
-//! The fixed-effects family takes a validated [`StaggeredPanel`], with the
-//! clusters of its covariances in the panel, and returns its estimates as
+//! Each estimator is a specification whose `fit` reads the columns its
+//! roles name from a [`Table`](epistat_core::Table) and whose other door
+//! takes a validated view such as a [`StaggeredPanel`]. The fixed-effects
+//! family clusters its covariances by the panel's clusters and returns its estimates as
 //! [`epistat_core::Estimate`]s with intervals at the options' `level`, its
 //! covariances as [`epistat_core::Covariance`] and its influence functions as
 //! [`epistat_inference::Influence`], each under the cluster rule of its R
 //! reference.
 //! - The two-period ATT when the pre-treatment outcome is missing at random,
-//!   after Testa, Kennedy and Reimherr \[16\]: [`missing::estimate`] with
+//!   after Testa, Kennedy and Reimherr \[16\]: [`MissingDid`] with
 //!   parametric nuisance models, with or without cross-fitting, and
-//!   [`missing::from_predictions`] for out-of-fold predictions of any
-//!   learner, on a validated [`MissingData`]; the module [`missing`] gives
+//!   [`MissingDid::fit_predictions`] for out-of-fold predictions of any
+//!   learner, on a table or a validated [`MissingData`]; the module [`missing`] gives
 //!   the algorithm.
 //! - The sensitivity analysis of Rambachan and Roth \[7\] is in the crate
 //!   `epistat-honestdid`, on the same event study.
@@ -107,12 +109,9 @@
 //!     .outcome("y")
 //!     .base_period(BasePeriod::Universal)
 //!     .fit(&table)?;
-//! let dynamic = fit.aggregate(&AggteOptions {
-//!     aggregation: AggteType::Dynamic,
-//!     ..AggteOptions::default()
-//! })?;
+//! let dynamic = fit.aggregate(&Aggregation::dynamic())?;
 //! assert!((dynamic.overall.unwrap().estimate.estimate - 2.0).abs() < 1e-12);
-//! let study = fit.event_study(&EventStudyOptions::default())?;
+//! let study = fit.event_study(&Aggregation::dynamic())?;
 //! assert_eq!(study.reference(), -1);
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
@@ -122,16 +121,16 @@
 //! | estimator | data | treatment | comparison by default | anticipation | covariates | event study for HonestDiD | R function |
 //! |---|---|---|---|---|---|---|---|
 //! | [`att_gt::AttGt`] | a table or a [`StaggeredPanel`], panel or [`cross_sections`](StaggeredPanel::cross_sections) | absorbing, binary | required | yes, [`AttGt::anticipation`](att_gt::AttGt::anticipation) | yes | [`AttGtFit::event_study`](att_gt::AttGtFit::event_study), universal base | `did::att_gt`, `aggte` |
-//! | [`two_period::estimate`] | [`TwoPeriodData`] | binary, two periods | the untreated | no | yes | no | `DRDID` |
-//! | [`twfe::fit`] | panel | absorbing, binary | every other row, through the fixed effects | no | yes | [`TwfeFit::event_study`] | `fixest::feols` |
-//! | [`sunab::fit`] | panel | absorbing, binary | never treated and cohorts without a treated row | no | yes | [`SunabFit::event_study`] | `fixest::sunab` |
-//! | [`etwfe::fit`] | panel | absorbing, binary | not yet treated | no | yes | no | `etwfe::etwfe`, `emfx` |
-//! | [`imputation::estimate`] | panel | absorbing, binary | untreated rows | no | yes | no | `didimputation::did_imputation` |
-//! | [`two_stage::estimate`] | panel | absorbing, binary | untreated rows | no | yes | no | `did2s::did2s` |
-//! | [`synthdid::estimate`] | balanced panel | block adoption, staggered through [`synthdid::estimate_staggered`] | never treated | no | no | no | `synthdid` |
-//! | [`dcdh::estimate`] | [`SwitchingPanel`] | switching, several values | not yet switched, same baseline | no | controls | no | `DIDmultiplegtDYN` |
-//! | [`continuous::estimate`] | two periods | continuous dose | untreated units | no | no | no | `contdid` |
-//! | [`did_cc::estimate`], [`triple_did::estimate`], [`missing::estimate`] | two periods | binary | the untreated | no | yes | no | none, `triplediff::ddd`, none |
+//! | [`two_period::TwoPeriod`] | a table or a [`TwoPeriodData`] | binary, two periods | the untreated | no | yes | no | `DRDID` |
+//! | [`Twfe`] | panel | absorbing, binary | every other row, through the fixed effects | no | yes | [`TwfeFit::event_study`] | `fixest::feols` |
+//! | [`Sunab`] | panel | absorbing, binary | never treated and cohorts without a treated row | no | yes | [`SunabFit::event_study`] | `fixest::sunab` |
+//! | [`Etwfe`] | panel | absorbing, binary | not yet treated | no | yes | no | `etwfe::etwfe`, `emfx` |
+//! | [`Imputation`] | panel | absorbing, binary | untreated rows | no | yes | no | `didimputation::did_imputation` |
+//! | [`TwoStage`] | panel | absorbing, binary | untreated rows | no | yes | no | `did2s::did2s` |
+//! | [`SynthDid`] | balanced panel | block adoption, staggered through [`SynthDid::fit_staggered`] | never treated | no | no | no | `synthdid` |
+//! | [`Dcdh`] | a table or a [`SwitchingPanel`] | switching, several values | not yet switched, same baseline | no | controls | no | `DIDmultiplegtDYN` |
+//! | [`continuous::ContDid`] | two periods | continuous dose | untreated units | no | no | no | `contdid` |
+//! | [`did_cc::DidCc`], [`triple_did::TripleDid`], [`MissingDid`] | two periods | binary | the untreated | no | yes | no | none, `triplediff::ddd`, none |
 //!
 //! The same panel under the defaults therefore estimates against different
 //! comparison groups: `att_gt` against the never treated, `etwfe` against
@@ -153,24 +152,24 @@
 //! | `did::att_gt(yname, tname, idname, gname, data, control_group = "nevertreated")` | [`AttGt::new`](att_gt::AttGt::new)`(Comparison::NeverTreated).outcome(..).period(..).unit(..).first_treated(..).fit(&table)` |
 //! | `att_gt(..., base_period = "universal", anticipation = 1)` | the setters [`base_period`](att_gt::AttGt::base_period) and [`anticipation`](att_gt::AttGt::anticipation) |
 //! | `att_gt(..., panel = FALSE)` | no [`unit`](att_gt::AttGt::unit) |
-//! | `aggte(fit, type = "dynamic")` | [`AttGtFit::aggregate`](att_gt::AttGtFit::aggregate) with [`AggteType::Dynamic`](att_gt::AggteType::Dynamic) |
+//! | `aggte(fit, type = "dynamic")` | [`AttGtFit::aggregate`](att_gt::AttGtFit::aggregate) with [`Aggregation::dynamic`](att_gt::Aggregation::dynamic)`()` |
 //! | `aggte(..., bstrap = TRUE, cband = TRUE)` | [`Inference::UniformBand`](att_gt::Inference::UniformBand)`(Bootstrap::new(999, Seed(s)))` |
 //! | `HonestDiD::honest_did(es)` | [`AttGtFit::event_study`](att_gt::AttGtFit::event_study), then `epistat_honestdid::honest::Sensitivity` |
-//! | `DRDID::drdid_panel`, `drdid_rc`, `drdid_imp_panel` | [`two_period::estimate`] on a [`TwoPeriodData`] |
-//! | `fixest::feols(y ~ i(rel, ref = -1) \| id + t)` | [`twfe::fit`] |
-//! | `bacondecomp::bacon(y ~ d, data, id_var, time_var)` | [`bacon::decompose`] |
-//! | `fixest::feols(y ~ sunab(cohort, t) \| id + t)`, `aggregate` | [`sunab::fit`] |
-//! | `etwfe::etwfe(...)`, `emfx` | [`etwfe::fit`] |
-//! | `didimputation::did_imputation` | [`imputation::estimate`] |
-//! | `did2s::did2s` | [`two_stage::estimate`] |
-//! | `synthdid::synthdid_estimate`, `vcov` | [`synthdid::estimate`] with [`SynthDidOptions`] |
-//! | `DIDmultiplegtDYN::did_multiplegt_dyn` | [`dcdh::estimate`] on a [`SwitchingPanel`] |
-//! | `triplediff::ddd` | [`triple_did::estimate`] |
-//! | `contdid::cont_did` | [`continuous::estimate`] |
+//! | `DRDID::drdid_panel`, `drdid_rc`, `drdid_imp_panel` | [`two_period::TwoPeriod`] |
+//! | `fixest::feols(y ~ i(rel, ref = -1) \| id + t)` | [`Twfe`] |
+//! | `bacondecomp::bacon(y ~ d, data, id_var, time_var)` | [`Bacon`] |
+//! | `fixest::feols(y ~ sunab(cohort, t) \| id + t)`, `aggregate` | [`Sunab`] |
+//! | `etwfe::etwfe(...)`, `emfx` | [`Etwfe`] |
+//! | `didimputation::did_imputation` | [`Imputation`] |
+//! | `did2s::did2s` | [`TwoStage`] |
+//! | `synthdid::synthdid_estimate`, `vcov` | [`SynthDid`] |
+//! | `DIDmultiplegtDYN::did_multiplegt_dyn` | [`Dcdh`] |
+//! | `triplediff::ddd` | [`triple_did::TripleDid`] |
+//! | `contdid::cont_did` | [`continuous::ContDid`] |
 //!
-//! Two refusals have no counterpart in R. [`continuous::estimate`] refuses a
+//! Two refusals have no counterpart in R. [`continuous::ContDid`] refuses a
 //! dose outside the boundary of its B-spline basis, where `splines::bs`
-//! extrapolates with a warning. [`did_cc::estimate`] refuses clusters: its
+//! extrapolates with a warning. [`did_cc::DidCc`] refuses clusters: its
 //! cross-fitting folds are drawn by row within the four cells, so the rows
 //! of one cluster could fall in different folds.
 //!
@@ -192,10 +191,10 @@
 //! Every result with estimates has a coefficient table through
 //! [`epistat_core::Tidy`]. The fixed-effects fits' tables use the fit's own
 //! covariance and reference distribution. Those of [`att_gt::AttGtFit`],
-//! [`att_gt::Aggte`], [`Dcdh`], [`SynthDid`] and [`BaconDecomposition`] are
+//! [`att_gt::Aggte`], [`DcdhFit`], [`SynthDidFit`] and [`BaconDecomposition`] are
 //! normal and pointwise, on the covariance of the influence functions
 //! (clustered as `did` clusters it), on the fit's covariance, on the
-//! variances of [`SynthDidOptions::variance`] without covariances between
+//! variances of [`SynthDid::variance`] without covariances between
 //! terms, and without standard errors for the 2x2 comparisons. With a
 //! bootstrap or a uniform band the fit's own intervals are the bootstrap's
 //! and differ from the table's.
@@ -330,8 +329,7 @@ pub use epistat_stats::Error as StatsError;
 /// ```
 pub mod prelude {
     pub use crate::att_gt::{
-        self, AggteOptions, AggteType, AttGt, BasePeriod, CellEstimator, Comparison, EventStudyOptions,
-        Inference,
+        self, Aggregation, AggteType, AttGt, BasePeriod, CellEstimator, Comparison, Inference,
     };
     pub use crate::{
         Dcdh, Etwfe, Imputation, MissingData, MissingDid, StaggeredPanel,
