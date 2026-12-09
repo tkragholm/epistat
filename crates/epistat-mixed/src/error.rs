@@ -28,15 +28,6 @@ pub enum Error {
         /// The response.
         value: f64,
     },
-    /// `fit.singular`: the design has no more rows than columns, so the
-    /// fixed effects and the residual variance are not identified.
-    #[error("{rows} rows for {coefficients} coefficients, more rows are needed")]
-    TooFewRows {
-        /// The rows of the design.
-        rows: usize,
-        /// Its columns.
-        coefficients: usize,
-    },
     /// `fit.singular`: the columns of the design are linearly dependent, so
     /// the fixed effects are not identified.
     #[error("the design matrix does not have full column rank")]
@@ -94,7 +85,7 @@ impl Classify for Error {
             Self::Coefficient(error) => error.code(),
             Self::Refused(refusal) => refusal.code(),
             Self::Response { .. } => Concept::Domain,
-            Self::TooFewRows { .. } | Self::RankDeficient => Concept::Singular,
+            Self::RankDeficient => Concept::Singular,
             Self::Unsupported { .. } => Concept::UnsupportedOption,
             Self::Mode { .. } | Self::NotFiniteStart => Concept::Numerical,
         }

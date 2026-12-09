@@ -1276,7 +1276,7 @@ impl Glmm {
     /// a tolerance that is not positive and finite, an iteration limit of 0
     /// or a number of nodes outside `1..=100`; [`Error::Design`] when the
     /// design cannot be built; [`Error::Response`] for a response outside
-    /// the family's support; [`Error::TooFewRows`] and
+    /// the family's support; [`InputError::TooFew`](epistat_core::InputError::TooFew) and
     /// [`Error::RankDeficient`] for a design whose fixed effects are not
     /// identified; [`Error::Start`] when the fit without random effects
     /// fails; [`Error::Mode`] and [`Error::NotFiniteStart`] when the

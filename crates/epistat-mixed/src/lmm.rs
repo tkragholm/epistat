@@ -94,8 +94,8 @@
 
 use epistat_core::role::Weights;
 use epistat_core::{
-    Covariance, Diagnostics, FitError, FitPolicy, Label, Labels, Level, Missing, Table,
-    check,
+    Covariance, Diagnostics, FitError, FitPolicy, InputError, Label, Labels, Level, Missing,
+    Table, check,
 };
 use epistat_linalg::cholesky::{Pivot, cholesky_lower, cholesky_lower_in_place};
 use epistat_linalg::design::{Coding, Intercept, Terms};
@@ -397,7 +397,7 @@ impl Lmm {
     /// null, a tolerance that is not positive and finite, an iteration limit
     /// of 0, or a weight that is not positive; [`Error::Unsupported`] for
     /// weights other than prior weights; [`Error::Design`] when the design
-    /// cannot be built; [`Error::TooFewRows`] and [`Error::RankDeficient`]
+    /// cannot be built; [`InputError::TooFew`] and [`Error::RankDeficient`]
     /// for a design whose fixed effects are not identified;
     /// [`Error::NotFiniteStart`] when the criterion is not finite at the
     /// start.
@@ -1242,7 +1242,12 @@ fn mul(a: &[f64], b: &[f64], q: usize) -> [f64; 4] {
 pub(crate) fn check_size(rows: usize, coefficients: usize) -> Result<(), Error> {
     check::non_empty("the columns of x", coefficients)?;
     if rows <= coefficients {
-        return Err(Error::TooFewRows { rows, coefficients });
+        return Err(InputError::TooFew {
+            what: "rows, more than the coefficients",
+            found: rows,
+            needed: coefficients + 1,
+        }
+        .into());
     }
     Ok(())
 }

@@ -115,10 +115,7 @@ pub use epistat_stats::Error as StatsError;
 /// ```
 pub mod prelude {
     pub use crate::{Criterion, Glmm, GlmmFit, Lmm, LmmFit, Nodes};
-    pub use epistat_core::{
-        Coefficients, Covariance, Fitted, FitPolicy, Label, Level, Missing, Table, Tidy,
-        VarianceKind, Weights,
-    };
+    pub use epistat_core::prelude::*;
     pub use epistat_glm::{Family, Link};
     pub use epistat_linalg::design::{Factor, Intercept, Terms};
 }
