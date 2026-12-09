@@ -1,12 +1,12 @@
 //! The power of the pre-trends test and the distortion after passing it,
 //! after Roth \[1\], as the R package `pretrends` 0.1.0 computes them.
 //!
-//! Event-study estimates `betahat` are approximately `N(beta, Sigma)`, with
-//! `beta = tau + delta`: the treatment effects plus a violation of parallel
-//! trends. The usual pre-test passes when no pre-period coefficient is
+//! Event-study estimates $\hat\beta$ are approximately $N(\beta, \Sigma)$,
+//! with $\beta = \tau + \delta$: the treatment effects plus a violation of
+//! parallel trends. The usual pre-test passes when no pre-period coefficient is
 //! individually significant. Roth shows that this test often has little
 //! power against violations that matter, and that the estimates of those who
-//! pass are distorted. Given a hypothesised `delta` over the coefficients
+//! pass are distorted. Given a hypothesised $\delta$ over the coefficients
 //! and no treatment effect, [`Pretrends::fit`] computes:
 //!
 //! - the probability that the test passes, its power, and the probability
@@ -14,59 +14,70 @@
 //! - the means of the pre- and post-period coefficients conditional on
 //!   passing, and the bias of the post-period ones;
 //! - the likelihood ratio of the observed pre-period coefficients under
-//!   `delta` against parallel trends, and the Bayes factor, the ratio of the
+//!   $\delta$ against parallel trends, and the Bayes factor, the ratio of the
 //!   probabilities of passing;
 //!
 //! and, for [`Violation::Power`], first the slope of the linear violation
-//! `delta_t = slope * (t - reference)` against which the test has the given
+//! $\delta_t = \text{slope} \cdot (t - \text{reference})$ against which the test has the given
 //! power, `pretrends::slope_for_power`.
 //!
 //! # Algorithm
 //!
-//! Let `X` be the pre-period block, `X ~ N(mu, S)` with `mu = delta_pre` and
-//! `S = Sigma_pre`, and `R = prod_j [-z s_j, z s_j]` the pass region, with
-//! `s_j = sqrt(S_jj)` and `z = Phi^{-1}(1 - alpha / 2)`.
+//! Let $X$ be the pre-period block, $X \sim N(\mu, S)$ with
+//! $\mu = \delta_{\text{pre}}$ and $S = \Sigma_{\text{pre}}$, and
+//! $R = \prod_j \lbrack -z s_j, z s_j \rbrack$ the pass region, with
+//! $s_j = \sqrt{S_{jj}}$ and $z = \Phi^{-1}(1 - \alpha / 2)$ or the given
+//! critical value. With $\varphi(x; \mu, S)$ the normal density and
+//! $x_{\text{obs}}$ the observed pre-period coefficients,
 //!
-//! ```text
-//! pass      = P(X in R)
-//! power     = 1 - pass
-//! BF        = pass(delta) / pass(0)
-//! LR        = N(x_obs; mu, S) / N(x_obs; 0, S)
-//! ```
+//! $$
+//! \begin{aligned}
+//! \text{pass} &= \Pr(X \in R), \cr
+//! \text{power} &= 1 - \text{pass}, \cr
+//! \text{BF} &= \text{pass}(\delta) / \text{pass}(0), \cr
+//! \text{LR} &= \varphi(x_{\text{obs}}; \mu, S) / \varphi(x_{\text{obs}}; 0, S).
+//! \end{aligned}
+//! $$
 //!
 //! The rectangle probability is computed by the transformation of Genz \[2\]:
 //! with the Cholesky factor `C` of the correlation matrix and the variables in
 //! the order that makes the early limits narrowest, the probability is the
-//! integral over the unit cube of `prod_i (e_i - d_i)`, where `d_i, e_i` are
-//! the normal probabilities of the limits shifted by the earlier, inverted
-//! variables. The last variable is integrated exactly, so the cube has
-//! dimension `p - 1`. The integral is evaluated by a randomly shifted
+//! integral over the unit cube of $\prod_i (e_i - d_i)$, where $d_i$ and
+//! $e_i$ are the normal probabilities of the limits shifted by the earlier,
+//! inverted variables. The last variable is integrated exactly, so the cube
+//! has dimension $p - 1$. The integral is evaluated by a randomly shifted
 //! rank-1 Korobov lattice \[3\], with the points mapped by the tent
 //! transform and, up to four integration variables, by the polynomial
-//! `x^3 (10 - 15 x + 6 x^2)` with its weight, which makes the integrand
-//! smooth and periodic. For each prime number of points the generator is
-//! chosen from a fixed candidate list by the weighted `P_2` criterion, and
+//! $x^3 (10 - 15 x + 6 x^2)$ with its weight $30 x^2 (1 - x)^2$, which makes
+//! the integrand smooth and periodic. For each prime number of points the generator is
+//! chosen from a fixed candidate list by the weighted $P_2$ criterion, and
 //! the shifts come from the caller's seed ([`Pretrends::bootstrap`]), so
 //! the result is a deterministic function of the inputs. The error is the
 //! standard error of the mean over the shifts. The number of points grows
-//! through primes up to `2^18` until the error is below
+//! through primes up to $2^{18}$ until the error is below
 //! [`Pretrends::tolerance`]. One and zero dimensions are exact.
 //!
 //! The conditional mean of the pre block is Tallis's formula \[4\],
 //!
-//! ```text
-//! E[X_k | X in R] = mu_k + (1 / pass) * sum_i S_ki
-//!     ( f_i(-z s_i) P(X_{-i} in R_{-i} | X_i = -z s_i)
-//!     - f_i( z s_i) P(X_{-i} in R_{-i} | X_i =  z s_i) ),
-//! ```
+//! $$
+//! \begin{aligned}
+//! \mathbb{E}\lbrack X_k \mid X \in R \rbrack = \mu_k + \frac{1}{\text{pass}} \sum_i S_{ki} \Bigl(
+//! & f_i(-z s_i) \Pr(X_{-i} \in R_{-i} \mid X_i = -z s_i) \cr
+//! & - f_i(z s_i) \Pr(X_{-i} \in R_{-i} \mid X_i = z s_i) \Bigr),
+//! \end{aligned}
+//! $$
 //!
-//! with `f_i` the `N(mu_i, S_ii)` density, so that `2p` rectangle
-//! probabilities of dimension `p - 1` are needed. The post block follows from
-//! the regression on the pre block,
-//! `E[Y | X in R] = beta_post + Sigma_post,pre S^{-1} (E[X | X in R] - mu)`.
+//! with $f_i$ the $N(\mu_i, S_{ii})$ density, so that $2p$ rectangle
+//! probabilities of dimension $p - 1$ are needed. The post block $Y$ follows
+//! from the regression on the pre block, with no treatment effect,
 //!
-//! The slope for a given power solves `power(slope * (t - reference)) =
-//! target` on `[0, 8 max_j s_j]` by the Illinois method. The error of the
+//! $$
+//! \mathbb{E}\lbrack Y \mid X \in R \rbrack = \delta_{\text{post}} + \Sigma_{\text{post},\text{pre}} S^{-1} \bigl(\mathbb{E}\lbrack X \mid X \in R \rbrack - \mu\bigr).
+//! $$
+//!
+//! The slope for a given power solves
+//! $\text{power}\bigl(\text{slope} \cdot (t - \text{reference})\bigr) = \text{target}$
+//! on $\lbrack 0, 8 \max_j s_j \rbrack$ by the Illinois method. The error of the
 //! solution in power is the error of the evaluation.
 //!
 //! # References
@@ -98,7 +109,8 @@ pub enum Violation {
     /// The violation at every coefficient, in the order of the event
     /// study's coefficients. R's `deltatrue`.
     Delta(Vec<f64>),
-    /// The linear violation `slope * (t - reference)` at relative period `t`.
+    /// The linear violation $\text{slope} \cdot (t - \text{reference})$ at
+    /// relative period $t$.
     LinearTrend {
         /// The slope, finite.
         slope: f64,
@@ -108,15 +120,16 @@ pub enum Violation {
     Power(f64),
 }
 
-/// The critical value `z` of the pre-test: a pre-period coefficient is
-/// significant when `|beta_j| > z s_j`.
+/// The critical value $z$ of the pre-test: a pre-period coefficient
+/// $\hat\beta_j$ with standard error $s_j$ is significant when
+/// $\lvert \hat\beta_j \rvert > z s_j$.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum Critical {
-    /// The two-sided normal quantile of the level, `z = Phi^{-1}(1 - alpha /
-    /// 2)`, R's `alpha`.
+    /// The two-sided normal quantile of the level,
+    /// $z = \Phi^{-1}(1 - \alpha / 2)$, R's `alpha`.
     Level(Level),
     /// The critical value itself, finite and positive; `pretrends` uses 1.96.
     Value(f64),
@@ -133,6 +146,15 @@ epistat_core::spec! {
     /// The power of the pre-trends test of an event study against a
     /// violation, and the distortion of the coefficients after passing it.
     /// R's `pretrends::pretrends` and `pretrends::slope_for_power`.
+    ///
+    /// The quantities are functions of the hypothesised $\delta$ and the
+    /// event study's covariance $\Sigma$, taken as known: the power
+    /// $1 - \Pr(X \in R)$, the means after passing and the bias
+    /// $\mathbb{E}\lbrack Y \mid X \in R \rbrack - \delta_{\text{post}}$
+    /// (the [module](self) gives the formulas). Nothing is estimated with
+    /// sampling error, so there is no variance; the errors reported are the
+    /// numerical errors of the integration. Reference: Roth, reference 1 of
+    /// the module.
     ///
     /// The lattice of the integration is shifted by random draws: twelve
     /// shifts give the error estimate eleven degrees of freedom. They are

@@ -1,11 +1,11 @@
 //! The engine of the pre-trends power.
 //!
-//! Event-study estimates `betahat` are approximately `N(beta, Sigma)`, with
-//! `beta = tau + delta`: the treatment effects plus a violation of parallel
-//! trends. The usual pre-test passes when no pre-period coefficient is
-//! individually significant at level `alpha`. Roth \[1\] shows that this test
+//! Event-study estimates $\hat\beta$ are approximately $N(\beta, \Sigma)$,
+//! with $\beta = \tau + \delta$: the treatment effects plus a violation of
+//! parallel trends. The usual pre-test passes when no pre-period coefficient is
+//! individually significant at level $\alpha$. Roth \[1\] shows that this test
 //! often has little power against violations that matter, and that the
-//! estimates of those who pass are distorted. Given a hypothesised `delta`
+//! estimates of those who pass are distorted. Given a hypothesised $\delta$
 //! over the coefficients, this module computes, as the R package `pretrends`
 //! does:
 //!
@@ -13,57 +13,69 @@
 //! - the means of the pre- and post-period coefficients conditional on
 //!   passing, and the bias of the post-period ones;
 //! - the likelihood ratio of the observed pre-period coefficients under
-//!   `delta` against parallel trends, and the Bayes factor, the ratio of the
+//!   $\delta$ against parallel trends, and the Bayes factor, the ratio of the
 //!   probabilities of passing;
-//! - the slope of a linear violation `delta_t = slope * (t - reference)`
-//!   against which the test has a given power, [`slope_for_power`].
+//! - the slope of a linear violation
+//!   $\delta_t = \text{slope} \cdot (t - \text{reference})$ against which
+//!   the test has a given power, [`slope_for_power`].
 //!
 //! # Algorithm
 //!
-//! Let `X` be the pre-period block, `X ~ N(mu, S)` with `mu = delta_pre` and
-//! `S = Sigma_pre`, and `R = prod_j [-z s_j, z s_j]` the pass region, with
-//! `s_j = sqrt(S_jj)` and `z = Phi^{-1}(1 - alpha / 2)`.
+//! Let $X$ be the pre-period block, $X \sim N(\mu, S)$ with
+//! $\mu = \delta_{\text{pre}}$ and $S = \Sigma_{\text{pre}}$, and
+//! $R = \prod_j \lbrack -z s_j, z s_j \rbrack$ the pass region, with
+//! $s_j = \sqrt{S_{jj}}$ and $z = \Phi^{-1}(1 - \alpha / 2)$ or the given
+//! critical value. With $\varphi(x; \mu, S)$ the normal density and
+//! $x_{\text{obs}}$ the observed pre-period coefficients,
 //!
-//! ```text
-//! pass      = P(X in R)
-//! power     = 1 - pass
-//! BF        = pass(delta) / pass(0)
-//! LR        = N(x_obs; mu, S) / N(x_obs; 0, S)
-//! ```
+//! $$
+//! \begin{aligned}
+//! \text{pass} &= \Pr(X \in R), \cr
+//! \text{power} &= 1 - \text{pass}, \cr
+//! \text{BF} &= \text{pass}(\delta) / \text{pass}(0), \cr
+//! \text{LR} &= \varphi(x_{\text{obs}}; \mu, S) / \varphi(x_{\text{obs}}; 0, S).
+//! \end{aligned}
+//! $$
 //!
 //! The rectangle probability is computed by the transformation of Genz \[2\]:
 //! with the Cholesky factor `C` of the correlation matrix and the variables in
 //! the order that makes the early limits narrowest, the probability is the
-//! integral over the unit cube of `prod_i (e_i - d_i)`, where `d_i, e_i` are
-//! the normal probabilities of the limits shifted by the earlier, inverted
-//! variables. The last variable is integrated exactly, so the cube has
-//! dimension `p - 1`. The integral is evaluated by a randomly shifted
+//! integral over the unit cube of $\prod_i (e_i - d_i)$, where $d_i$ and
+//! $e_i$ are the normal probabilities of the limits shifted by the earlier,
+//! inverted variables. The last variable is integrated exactly, so the cube
+//! has dimension $p - 1$. The integral is evaluated by a randomly shifted
 //! rank-1 Korobov lattice \[3\], with the points mapped by the tent
 //! transform and, up to four integration variables, by the polynomial
-//! `x^3 (10 - 15 x + 6 x^2)` with its weight, which makes the integrand
-//! smooth and periodic. For each prime number
+//! $x^3 (10 - 15 x + 6 x^2)$ with its weight $30 x^2 (1 - x)^2$, which makes
+//! the integrand smooth and periodic. For each prime number
 //! of points the generator is chosen from a fixed candidate list by the
-//! weighted `P_2` criterion, and the shifts come from a stream with a fixed
+//! weighted $P_2$ criterion, and the shifts come from a stream with a fixed
 //! seed, so the result is a deterministic function of the inputs. The error is
 //! the standard error of the mean over the shifts. The number of points grows
-//! through primes up to `2^18` until the error is below
+//! through primes up to $2^{18}$ until the error is below
 //! [`PretrendConfig::abs_tol`]. One and zero dimensions are exact.
 //!
 //! The conditional mean of the pre block is Tallis's formula \[4\],
 //!
-//! ```text
-//! E[X_k | X in R] = mu_k + (1 / pass) * sum_i S_ki
-//!     ( f_i(-z s_i) P(X_{-i} in R_{-i} | X_i = -z s_i)
-//!     - f_i( z s_i) P(X_{-i} in R_{-i} | X_i =  z s_i) ),
-//! ```
+//! $$
+//! \begin{aligned}
+//! \mathbb{E}\lbrack X_k \mid X \in R \rbrack = \mu_k + \frac{1}{\text{pass}} \sum_i S_{ki} \Bigl(
+//! & f_i(-z s_i) \Pr(X_{-i} \in R_{-i} \mid X_i = -z s_i) \cr
+//! & - f_i(z s_i) \Pr(X_{-i} \in R_{-i} \mid X_i = z s_i) \Bigr),
+//! \end{aligned}
+//! $$
 //!
-//! with `f_i` the `N(mu_i, S_ii)` density, so that `2p` rectangle
-//! probabilities of dimension `p - 1` are needed. The post block follows from
-//! the regression on the pre block,
-//! `E[Y | X in R] = beta_post + Sigma_post,pre S^{-1} (E[X | X in R] - mu)`.
+//! with $f_i$ the $N(\mu_i, S_{ii})$ density, so that $2p$ rectangle
+//! probabilities of dimension $p - 1$ are needed. The post block $Y$ follows
+//! from the regression on the pre block, with no treatment effect,
 //!
-//! The slope for a given power solves `power(slope * (t - reference)) =
-//! target` on `[0, 8 max_j s_j]` by the Illinois method. The error of the
+//! $$
+//! \mathbb{E}\lbrack Y \mid X \in R \rbrack = \delta_{\text{post}} + \Sigma_{\text{post},\text{pre}} S^{-1} \bigl(\mathbb{E}\lbrack X \mid X \in R \rbrack - \mu\bigr).
+//! $$
+//!
+//! The slope for a given power solves
+//! $\text{power}\bigl(\text{slope} \cdot (t - \text{reference})\bigr) = \text{target}$
+//! on $\lbrack 0, 8 \max_j s_j \rbrack$ by the Illinois method. The error of the
 //! solution in power is the error of the evaluation.
 //!
 //! # References
@@ -93,10 +105,10 @@ use crate::error::Error;
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PretrendConfig {
     /// Level of the test of each pre-period coefficient, which it passes
-    /// inside `+- Phi^{-1}(1 - alpha / 2)` standard errors.
+    /// inside $\pm \Phi^{-1}(1 - \alpha / 2)$ standard errors.
     pub level: Level,
     /// Critical value of the t-statistic of each pre-period coefficient. When
-    /// `None` it is `Phi^{-1}(1 - alpha / 2)`; the R package uses 1.96.
+    /// `None` it is $\Phi^{-1}(1 - \alpha / 2)$; the R package uses 1.96.
     pub threshold: Option<f64>,
     /// The lattice grows until the standard error of a rectangle probability
     /// is at most this.
@@ -318,7 +330,8 @@ pub fn analyse_pretest(
 }
 
 /// The probability that no pre-period coefficient is significant when the
-/// pre-period coefficients have mean `delta_pre` and covariance `cov_pre`.
+/// pre-period coefficients have mean $\delta_{\text{pre}}$ and covariance
+/// `cov_pre`.
 ///
 /// # Errors
 ///
@@ -349,7 +362,7 @@ pub fn pretest_pass_probability(
 /// # Errors
 ///
 /// An error if the input is malformed, `target_power` is not in `(0, 1)`, or
-/// the power at `8 * max_j s_j` is below the target.
+/// the power at $8 \max_j s_j$ is below the target.
 pub fn slope_for_power(
     input: &PretrendInput,
     reference_period: f64,
@@ -488,15 +501,16 @@ fn side_error(_: epistat_linalg::Error) -> Error {
     }
 }
 
-/// `S^{-1} b` for the row-major Cholesky factor `l` of side `n`.
+/// $S^{-1} b$ for the row-major Cholesky factor `l` of side `n`.
 fn chol_solve(l: &[f64], n: usize, b: &[f64]) -> Result<Vec<f64>, Error> {
     let mut x = b.to_vec();
     small::cholesky_solve(l, n, &mut x).map_err(side_error)?;
     Ok(x)
 }
 
-/// Bound on the error of `S^{-1} e` given componentwise errors `e`, by the
-/// absolute values of the inverse's columns.
+/// Bound on the error of $S^{-1} e$ given componentwise errors $e$,
+/// $\lvert S^{-1} \rvert e$, by the absolute values of the inverse's
+/// columns.
 fn chol_solve_abs_error(l: &[f64], n: usize, err: &[f64]) -> Result<Vec<f64>, Error> {
     let mut out = vec![0.0; n];
     for (j, e) in err.iter().enumerate() {
@@ -510,7 +524,7 @@ fn chol_solve_abs_error(l: &[f64], n: usize, err: &[f64]) -> Result<Vec<f64>, Er
     Ok(out)
 }
 
-/// `r' S^{-1} r` for the row-major Cholesky factor `l` of side `n`.
+/// $r^\top S^{-1} r$ for the row-major Cholesky factor `l` of side `n`.
 fn quad_form(l: &[f64], n: usize, r: &[f64]) -> Result<f64, Error> {
     small::quadratic_form_inverse(l, n, r).map_err(side_error)
 }
@@ -524,7 +538,8 @@ fn box_limits(cov: &[Vec<f64>], z: f64) -> Vec<(f64, f64)> {
         .collect()
 }
 
-/// `P(lower <= X <= upper)` for `X ~ N(mean, cov)`.
+/// $\Pr(\text{lower} \le X \le \text{upper})$ for
+/// $X \sim N(\text{mean}, \text{cov})$.
 fn rect_prob(
     limits: &[(f64, f64)],
     mean: &[f64],
@@ -555,8 +570,9 @@ fn phi_diff(lo: f64, hi: f64) -> f64 {
     d.max(0.0)
 }
 
-/// `Phi^{-1}` of the point at fraction `w` between `Phi(lo)` and `Phi(hi)`,
-/// computed in the tail that keeps precision.
+/// $\Phi^{-1}\bigl(\Phi(\text{lo}) + w (\Phi(\text{hi}) - \Phi(\text{lo}))\bigr)$,
+/// the point at fraction $w$ between $\Phi(\text{lo})$ and
+/// $\Phi(\text{hi})$, computed in the tail that keeps precision.
 fn trunc_inv(lo: f64, hi: f64, w: f64, diff: f64) -> f64 {
     if lo > 0.0 {
         -normal::quantile(normal::cdf(-hi) + (1.0 - w) * diff)
@@ -670,7 +686,7 @@ const PRIMES: [usize; 10] = [
 const MAX_DIM: usize = 63;
 /// Up to this many integration variables the lattice points are mapped
 /// through a polynomial that makes the integrand smooth and periodic (weight
-/// `30 x^2 (1-x)^2`); with more, the weights inflate the variance and the
+/// $30 x^2 (1 - x)^2$); with more, the weights inflate the variance and the
 /// tent map of the points is used.
 const SMOOTH_MAX_DIM: usize = 4;
 
@@ -682,9 +698,16 @@ fn lattice_cache() -> &'static Mutex<HashMap<usize, usize>> {
 /// Number of coordinates the generator is judged on.
 const CRITERION_DIM: usize = 12;
 
-/// Generating vector `(1, a, a^2, ...) mod n` of a Korobov lattice, with `a`
-/// chosen among 24 fixed candidates by the weighted `P_2` criterion over the
-/// first 12 coordinates with weights `1 / j^2`. The generator depends on `n`
+/// Generating vector $(1, a, a^2, \dots) \bmod n$ of a Korobov lattice, with
+/// $a$ chosen among 24 fixed candidates by the weighted $P_2$ criterion over
+/// the first 12 coordinates with weights $\gamma_j = 1 / j^2$,
+///
+/// $$
+/// P_2 = \frac{1}{n} \sum_{k=0}^{n-1} \prod_{j=1}^{12} \bigl(1 + 2 \pi^2 \gamma_j B_2(x_{kj})\bigr) - 1,
+/// $$
+///
+/// with $x_{kj}$ the fractional part of $k g_j / n$ and
+/// $B_2(x) = x^2 - x + 1/6$. The generator depends on `n`
 /// only, so every dimension uses its prefix.
 fn korobov(n: usize, dim: usize) -> Vec<usize> {
     let cached = lattice_cache().lock().ok().and_then(|g| g.get(&n).copied());
