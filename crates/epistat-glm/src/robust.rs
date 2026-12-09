@@ -3,38 +3,39 @@
 //!
 //! # Sandwich covariance
 //!
-//! For a model fitted by [`Glm::fit`] with the working weights `W_i = w_i
-//! μ'(η_i)² / V(μ_i)` of its last iteration and the working residuals
-//! `e_i = (y_i - μ_i) / μ'(η_i)`, the score of row `i` is `s_i = W_i e_i x_i`
-//! \[1, 2\]. The bread is `A^-1 = (X'WX)^-1`, which the fit stores as its
-//! covariance divided by its dispersion, and the meat `M` sums the scores
+//! For a model fitted by [`Glm::fit`] with the working weights
+//! $W_i = w_i \mu^{\prime}(\eta_i)^2 / V(\mu_i)$ of its last iteration and the working residuals
+//! $e_i = (y_i - \mu_i) / \mu^{\prime}(\eta_i)$, the score of row $i$ is $W_i e_i x_i$
+//! \[1, 2\]. The bread is $A^{-1} = (X^\top W X)^{-1}$, which the fit stores as its
+//! covariance divided by its dispersion, and the meat $M$ sums the scores
 //! row by row or within clusters first:
 //!
-//! ```text
-//! M = Σ_i r_i² x_i x_i'              r_i = W_i e_i
-//! M = Σ_g s_g s_g'                   s_g = Σ_{i in g} r_i x_i
-//! V = c A^-1 M A^-1
-//! ```
+//! $$
+//! \begin{aligned}
+//! M &= \sum_i r_i^2 x_i x_i^\top, & r_i &= W_i e_i, \cr
+//! M &= \sum_g s_g s_g^\top, & s_g &= \sum_{i \in g} r_i x_i, \cr
+//! V &= c A^{-1} M A^{-1}.
+//! \end{aligned}
+//! $$
 //!
 //! This is `sandwich::estfun.glm`, whose scores also use the weights of the
 //! last iteration and the residuals at the final means, and `bread.glm`.
-//! The factor `c` follows `sandwich::vcovHC` without clusters and
-//! `sandwich::vcovCL(cadjust = TRUE)` with them, with `N` the number of rows,
-//! `K` the rank of the model and `G` the number of clusters:
+//! The factor $c$ follows `sandwich::vcovHC` without clusters and
+//! `sandwich::vcovCL(cadjust = TRUE)` with them, with $N$ the number of rows,
+//! $K$ the rank of the model and $G$ the number of clusters:
 //!
-//! ```text
-//! type          no clusters                    clusters
-//! Unadjusted    1                              1
-//! Hc1           N / (N - K)                    G/(G-1) (N-1)/(N-K)
-//! ClusterCount  N / (N - 1)                    G/(G-1)
-//! Hc3           r_i replaced by r_i/(1-h_i)    not defined
-//! ```
+//! | type | no clusters | clusters |
+//! |---|---|---|
+//! | `Unadjusted` | $1$ | $1$ |
+//! | `Hc1` | $N / (N - K)$ | $\frac{G}{G - 1} \frac{N - 1}{N - K}$ |
+//! | `ClusterCount` | $N / (N - 1)$ | $G / (G - 1)$ |
+//! | `Hc3` | $1$, with $r_i$ replaced by $r_i / (1 - h_i)$ | not defined |
 //!
-//! where `h_i = W_i x_i' A^-1 x_i` is the leverage. `Unadjusted` with clusters
+//! where $h_i = W_i x_i^\top A^{-1} x_i$ is the leverage. `Unadjusted` with clusters
 //! has no small-sample factor, and `ClusterCount` is `sandwich::vcovCL(type =
 //! "HC0", cadjust = TRUE)`, every row its own cluster when there are none. The factors are
 //! those of [`SandwichType::factor`]. The covariance is `None` throughout where the
-//! factor does not exist (`N <= K` for `Hc1`, fewer than two clusters), and
+//! factor does not exist ($N \le K$ for `Hc1`, fewer than two clusters), and
 //! `None` for an aliased coefficient. A dispersion in the fit is divided out,
 //! so the sandwich is the same for a family with an estimated dispersion.
 //!
@@ -43,38 +44,38 @@
 //! [`GlmFit::scores`] and [`GlmFit::bread`] hand out the two pieces as
 //! `sandwich::estfun` and `sandwich::bread` give them for a `glm`, so that a
 //! caller can stack the influence functions of several fits or form its own
-//! meat. With `N` the rank and the residual degrees of freedom together (the
-//! rows of positive weight, or the sum of frequency weights) and `φ_s = 1`
+//! meat. With $N$ the rank and the residual degrees of freedom together (the
+//! rows of positive weight, or the sum of frequency weights) and $\phi_s = 1$
 //! for the binomial, Poisson and negative binomial families and
-//! `φ_s = Σ r_i² / Σ W_i` otherwise:
+//! $\phi_s = \sum_i r_i^2 / \sum_i W_i$ otherwise, the scores, one row per row of
+//! the data, and the bread are
 //!
-//! ```text
-//! scores   ψ_i = r_i x_i / φ_s          one row per row of the data
-//! bread    B   = N A^-1 φ_s
-//! ```
+//! $$
+//! \psi_i = r_i x_i / \phi_s, \qquad B = N A^{-1} \phi_s,
+//! $$
 //!
-//! over the columns that are not aliased. `φ_s` cancels in `B M B / N²` with
-//! `M = Σ ψ_i ψ_i'`, which is the `Unadjusted` sandwich, and `B ψ_i / N =
-//! A^-1 r_i x_i` is the influence function of the coefficients on their own
+//! over the columns that are not aliased. $\phi_s$ cancels in $B M B / N^2$ with
+//! $M = \sum_i \psi_i \psi_i^\top$, which is the `Unadjusted` sandwich, and
+//! $B \psi_i / N = A^{-1} r_i x_i$ is the influence function of the coefficients on their own
 //! scale, whose sum of outer products is the same sandwich. [`GlmFit::influence_functions`]
-//! gives it, formed from `ψ_i` and `B` as written, the `sandwich` product
+//! gives it, formed from $\psi_i$ and $B$ as written, the `sandwich` product
 //! `estfun(fit) %*% bread(fit) / N`.
 //!
 //! # Influence on the per-unit scale
 //!
 //! [`GlmFit::coefficient_influence`] gives the same values on the scale of
-//! [`epistat_inference::influence`], `β̂ - β ≈ Σ_i φ_i / n` over the `n` rows
+//! [`epistat_inference::influence`], $\hat\beta - \beta \approx \sum_i \phi_i / n$ over the $n$ rows
 //! of the data, as an [`Influence`] keyed by row:
 //!
-//! ```text
-//! φ_i = n A^-1 r_i x_i = n B ψ_i / N
-//! ```
+//! $$
+//! \phi_i = n A^{-1} r_i x_i = n B \psi_i / N.
+//! $$
 //!
-//! With no row of weight 0 and no frequency weights `N = n`, and `φ_i` is
+//! With no row of weight 0 and no frequency weights $N = n$, and $\phi_i$ is
 //! R's `estfun(fit) %*% bread(fit)` itself. Its rule is
 //! [`ClusterRule::SmallSample`], so that [`Influence::variance`] with
 //! clusters is the `ClusterCount` sandwich of [`GlmFit::sandwich`], and
-//! without them the `N / (N - 1)` form; under
+//! without them the $N / (N - 1)$ form; under
 //! [`ClusterRule::NoSmallSample`] it is the `Unadjusted` sandwich. The
 //! variance centres the values, whose mean is zero at the maximum, so the
 //! two agree to the convergence of the fit: with clusters the difference is
@@ -84,17 +85,17 @@
 //!
 //! [`RiskRegression`] fits the Poisson family with a log link to a 0/1
 //! outcome \[3\]. The coefficients are log risk ratios when the log-linear mean
-//! `P(y = 1 | x) = exp(x'β)` holds. The Poisson variance is wrong for a
+//! $\Pr(y = 1 \mid x) = \exp(x^\top \beta)$ holds. The Poisson variance is wrong for a
 //! binary outcome, so the standard errors are those of the sandwich. The
-//! estimate is consistent without the constraint `x'β <= 0`, but a fitted
+//! estimate is consistent without the constraint $x^\top \beta \le 0$, but a fitted
 //! probability above 1 shows that the model does not hold there, and
 //! [`RiskFit::n_fitted_above_one`] counts such rows.
 //!
-//! For risk differences the model is binomial with an identity link. It is
+//! For risk differences the model is binomial with an identity link \[4\]. It is
 //! fitted by the iteratively reweighted least squares of [`Glm`], from the
 //! family's starting means and, if the first step leaves the unit interval,
 //! from the least-squares coefficients. It fails with an [`Error`] when that
-//! does not give fitted probabilities inside `(0, 1)`, which is the case when
+//! does not give fitted probabilities inside $(0, 1)$, which is the case when
 //! the maximum lies on the boundary. The same sandwich is used.
 //!
 //! # References
@@ -129,9 +130,9 @@ use crate::{Error, Family, Glm, GlmData, Link, fit::GlmFit};
 
 pub use epistat_inference::sandwich::SandwichType;
 
-/// `c V` over the kept `columns`, placed in a `p x p` covariance with `None`
+/// $c V$ over the kept `columns`, placed in a $p \times p$ covariance with `None`
 /// in the rows and columns of the others, or `None` throughout when the factor
-/// `c` does not exist.
+/// $c$ does not exist.
 pub(crate) fn place(
     v: &Mat<f64>,
     factor: Option<f64>,
@@ -149,7 +150,7 @@ pub(crate) fn place(
     covariance(p, out)
 }
 
-/// The inverse of `X'WX` over the columns that are not aliased, from the
+/// The inverse of $X^\top W X$ over the columns that are not aliased, from the
 /// covariance of a fit and its dispersion.
 pub(crate) fn bread(fit: &GlmFit, columns: &[usize]) -> Result<Mat<f64>, Error> {
     let dispersion = fit
@@ -170,7 +171,7 @@ pub(crate) fn kept_columns(fit: &GlmFit) -> Vec<usize> {
         .collect()
 }
 
-/// The score factor `r_i = W_i e_i` of every row, 0 where the working weight
+/// The score factor $r_i = W_i e_i$ of every row, 0 where the working weight
 /// is not positive.
 fn row_scores(link: Link, fit: &GlmFit, y: &[f64]) -> Vec<f64> {
     let mut out = vec![0.0; y.len()];
@@ -185,8 +186,8 @@ fn row_scores(link: Link, fit: &GlmFit, y: &[f64]) -> Vec<f64> {
     out
 }
 
-/// The meat `M` from the pieces: the design without aliased columns, the row
-/// scores `r_i` and the leverages, for `Hc3`.
+/// The meat $M$ from the pieces: the design without aliased columns, the row
+/// scores $r_i$ and the leverages, for `Hc3`.
 fn meat_of(
     reduced: MatRef<'_, f64>,
     scores: &[f64],
@@ -294,9 +295,9 @@ impl GlmFit {
         })
     }
 
-    /// The score contributions of the rows, `n x k` over the `k` columns that
+    /// The score contributions of the rows, $n \times k$ over the $k$ columns that
     /// are not aliased, in their order, as `sandwich::estfun` gives them for
-    /// a `glm`: row `i` is `r_i x_i / φ_s`; see the
+    /// a `glm`: row $i$ is $r_i x_i / \phi_s$; see the
     /// [module](crate::robust#scores-and-bread).
     ///
     /// ```
@@ -319,14 +320,14 @@ impl GlmFit {
     ///
     /// [`Error::Input`] and [`Error::OtherData`] when `data` are not the data
     /// of the fit, and [`Error::Undefined`] for a family whose dispersion is
-    /// estimated when every score is 0, where `φ_s` is.
+    /// estimated when every score is 0, where $\phi_s$ is.
     pub fn scores_data(&self, data: &GlmData<'_>) -> Result<Matrix, Error> {
         self.checked(data)?.scores()
     }
 
-    /// The bread of the sandwich, `k x k` over the columns that are not
-    /// aliased, as `sandwich::bread` gives it for a `glm`: `N A^-1 φ_s`, with
-    /// `N` the rank and the residual degrees of freedom together; see the
+    /// The bread of the sandwich, $k \times k$ over the columns that are not
+    /// aliased, as `sandwich::bread` gives it for a `glm`: $N A^{-1} \phi_s$, with
+    /// $N$ the rank and the residual degrees of freedom together; see the
     /// [module](crate::robust#scores-and-bread).
     ///
     /// # Errors
@@ -337,14 +338,14 @@ impl GlmFit {
         self.checked(data)?.bread()
     }
 
-    /// The influence functions of the coefficients on their own scale, `n x
-    /// k` over the `k` columns that are not aliased: row `i` is `B ψ_i / N`
+    /// The influence functions of the coefficients on their own scale, $n \times
+    /// k$ over the $k$ columns that are not aliased: row $i$ is $B \psi_i / N$
     /// with the scores of [`scores`](Self::scores) and the bread of
     /// [`bread`](Self::bread), R's `estfun(fit) %*% bread(fit) / N`. The sum
     /// of their outer products is the `Unadjusted` sandwich; see the
     /// [module](crate::robust#scores-and-bread). These are the dfbeta-scale
-    /// values, `1/n` of those of
-    /// [`coefficient_influence`](Self::coefficient_influence) for `n` rows.
+    /// values, $1/n$ of those of
+    /// [`coefficient_influence`](Self::coefficient_influence) for $n$ rows.
     ///
     /// ```
     /// use epistat_glm::{Family, Glm, GlmData, Link};
@@ -370,8 +371,8 @@ impl GlmFit {
     /// The influence function of the coefficients on the per-unit scale of
     /// [`epistat_inference::influence`], one column per coefficient that is
     /// not aliased, in order, keyed by the rows of the data: value `i` of
-    /// column `a` is `n` times entry `(i, a)` of
-    /// [`influence_functions`](Self::influence_functions), with `n` the
+    /// column $a$ is $n$ times entry $(i, a)$ of
+    /// [`influence_functions`](Self::influence_functions), with $n$ the
     /// number of rows. [`Influence::variance`] gives the `ClusterCount`
     /// sandwich of [`sandwich`](Self::sandwich), clustered by positional
     /// clusters or by clusters from [`Clusters::per_row`]; see the
@@ -403,7 +404,7 @@ impl GlmFit {
         self.checked(data)?.coefficient_influence()
     }
 
-    /// `φ_s`: 1 for a family whose dispersion is fixed, `Σ r_i² / Σ W_i`
+    /// $\phi_s$: 1 for a family whose dispersion is fixed, $\sum_i r_i^2 / \sum_i W_i$
     /// otherwise, `None` where that is not positive and finite.
     fn score_scale(&self, r: &[f64]) -> Option<f64> {
         if self.family().fixed_dispersion() {
@@ -417,7 +418,7 @@ impl GlmFit {
 }
 
 /// A fit and its data, checked by [`GlmFit::checked`] to be the data of the fit,
-/// with the row scores `r_i` and `φ_s` of the
+/// with the row scores $r_i$ and $\phi_s$ of the
 /// [module](crate::robust#scores-and-bread) formed once.
 #[derive(Clone, Debug)]
 pub struct CheckedFit<'a> {
@@ -434,7 +435,7 @@ impl CheckedFit<'_> {
     /// # Errors
     ///
     /// [`Error::Undefined`] for a family whose dispersion is estimated when
-    /// every score is 0, where `φ_s` is.
+    /// every score is 0, where $\phi_s$ is.
     pub fn scores(&self) -> Result<Matrix, Error> {
         let (x, r, columns) = (self.x, &self.r, &self.columns);
         let scale = self.scale()?;
@@ -473,12 +474,12 @@ impl CheckedFit<'_> {
     }
 
     /// The influence functions of [`GlmFit::influence_functions`] written into
-    /// `out`, `n x k` and of any layout, such as columns of a larger matrix.
+    /// `out`, $n \times k$ and of any layout, such as columns of a larger matrix.
     ///
     /// # Errors
     ///
-    /// As [`bread`](Self::bread), and [`Error::Input`] when `out` is not `n x
-    /// k`.
+    /// As [`bread`](Self::bread), and [`Error::Input`] when `out` is not $n \times
+    /// k$.
     pub fn influence_into(&self, mut out: MatMut<'_, f64>) -> Result<(), Error> {
         crate::error::length("rows of the output", self.x.nrows(), out.nrows())?;
         crate::error::length("columns of the output", self.columns.len(), out.ncols())?;
@@ -528,12 +529,12 @@ impl CheckedFit<'_> {
         )?)
     }
 
-    /// `N`, the rank and the residual degrees of freedom together.
+    /// $N$, the rank and the residual degrees of freedom together.
     fn total(&self) -> f64 {
         (self.fit.rank + self.fit.residual_df) as f64
     }
 
-    /// `φ_s`, or [`Error::Undefined`] where it is not.
+    /// $\phi_s$, or [`Error::Undefined`] where it is not.
     fn scale(&self) -> Result<f64, Error> {
         self.scale
             .ok_or(Error::Undefined("the dispersion of the scores"))
