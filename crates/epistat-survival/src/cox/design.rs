@@ -18,7 +18,7 @@
 //! values.
 //!
 //! The times are first passed through the rule of `survival::aeqSurv`, as
-//! `coxph` does: times that differ by no more than `sqrt(eps)`, absolutely or
+//! `coxph` does: times that differ by no more than $\sqrt{\text{eps}}$, absolutely or
 //! relative to their mean, are made equal. `Cox::timefix` sets the rule,
 //! and `TimeFix::Exact` compares the times as they are. A missing entry time
 //! means that every row is at risk from the beginning.
@@ -38,39 +38,45 @@
 //!
 //! # Algorithm
 //!
-//! Row `i` has a covariate vector `x_i` of length `p`, a case weight `w_i > 0`,
-//! an entry time `a_i`, an exit time `t_i` and an event indicator `delta_i`.
+//! Row $i$ has a covariate vector $x_i$ of length $p$, a case weight $w_i > 0$,
+//! an entry time $a_i$, an exit time $t_i$ and an event indicator $\delta_i$.
 //! Rows are in strata, and a stratum has its own baseline hazard. At an event
-//! time `t` the risk set `R(t)` of a stratum is the rows with
-//! `a_j < t <= t_j`. With `theta_j = exp(beta' x_j)` the weighted sums over the
-//! risk set are
+//! time $t$ the risk set $R(t)$ of a stratum is the rows with
+//! $a_j < t \le t_j$. With $\theta_j = \exp(\beta^\top x_j + o_j)$, where $o_j$ is
+//! the offset, zero without one, the weighted sums over the risk set are
 //!
-//! ```text
-//! S_0(t) = sum over R(t) of w_j theta_j,
-//! S_1(t) = sum over R(t) of w_j theta_j x_j,
-//! S_2(t) = sum over R(t) of w_j theta_j x_j x_j'.
-//! ```
+//! $$
+//! \begin{aligned}
+//! S_0(t) &= \sum_{j \in R(t)} w_j \theta_j, \cr
+//! S_1(t) &= \sum_{j \in R(t)} w_j \theta_j x_j, \cr
+//! S_2(t) &= \sum_{j \in R(t)} w_j \theta_j x_j x_j^\top.
+//! \end{aligned}
+//! $$
 //!
-//! Let `D(t)` be the events at `t`, `d` their number and `w_bar` the mean of
-//! their weights, and let `E_0, E_1, E_2` be the sums above taken over `D(t)`
+//! Let $D(t)$ be the events at $t$, $d$ their number and $\bar w$ the mean of
+//! their weights, and let $E_0, E_1, E_2$ be the sums above taken over $D(t)$
 //! only. Breslow's approximation \[1\] gives every tied event the whole risk set
-//! as its denominator. Efron's approximation \[2\] gives the `k`-th tied event
-//! the risk set less `k / d` of the tied events, `k = 0, ..., d - 1`:
+//! as its denominator. Efron's approximation \[2\] gives the $k$-th tied event
+//! the risk set less $k / d$ of the tied events, $k = 0, \dots, d - 1$:
 //!
-//! ```text
-//! Breslow:  one term,   weight sum of w over D(t),  denominators S_r
-//! Efron:    d terms,    weight w_bar each,          denominators S_r - (k / d) E_r
-//! ```
+//! $$
+//! \begin{aligned}
+//! \text{Breslow:}\quad & \text{one term, weight } \textstyle\sum_{j \in D(t)} w_j, \text{ denominators } S_r \cr
+//! \text{Efron:}\quad & d \text{ terms, weight } \bar w \text{ each, denominators } S_r - \tfrac{k}{d} E_r
+//! \end{aligned}
+//! $$
 //!
-//! For a term with weight `u` and denominators `D_0, D_1, D_2`, the log
-//! partial likelihood \[3\] gains `u (beta' x - log D_0)` over the covariates of
+//! For a term with weight $u$ and denominators $D_0, D_1, D_2$, the log
+//! partial likelihood \[3\] gains $u (\beta^\top x_j + o_j - \log D_0)$ over the covariates of
 //! the events, so
 //!
-//! ```text
-//! l(beta) = sum over t of [ sum over D(t) of w beta' x  -  sum over terms of u log D_0 ]
-//! U(beta) = sum over t of [ sum over D(t) of w x  -  sum over terms of u D_1 / D_0 ]
-//! I(beta) = sum over t, terms of u [ D_2 / D_0  -  (D_1 / D_0)(D_1 / D_0)' ].
-//! ```
+//! $$
+//! \begin{aligned}
+//! l(\beta) &= \sum_t \Bigl[ \sum_{j \in D(t)} w_j (\beta^\top x_j + o_j) - \sum_{\text{terms at } t} u \log D_0 \Bigr], \cr
+//! U(\beta) &= \sum_t \Bigl[ \sum_{j \in D(t)} w_j x_j - \sum_{\text{terms at } t} u \tfrac{D_1}{D_0} \Bigr], \cr
+//! I(\beta) &= \sum_t \sum_{\text{terms at } t} u \Bigl[ \tfrac{D_2}{D_0} - \tfrac{D_1}{D_0} \bigl(\tfrac{D_1}{D_0}\bigr)^\top \Bigr].
+//! \end{aligned}
+//! $$
 //!
 //! Strata add their terms. A stratum with no event adds nothing.
 //!
@@ -80,40 +86,44 @@
 //! the discrete-time conditional logistic likelihood \[6\]. At an event time
 //! the `d` tied events are taken to be one set of `d` rows out of the risk set
 //! `R(t)` of size `n`, each set `S` having the probability proportional to
-//! the product of its risk scores. With `r_j = exp(beta' x_j + o_j)`:
+//! the product of its risk scores. With $r_j = \exp(\beta^\top x_j + o_j)$:
 //!
-//! ```text
-//! D_0 = sum over sets S of size d in R(t) of  prod over S of r_j
-//! D_1 = sum over sets S                       (sum over S of x_j) prod over S of r_j
-//! D_2 = sum over sets S                       (sum over S of x_j)(sum over S of x_j)' prod over S of r_j
-//! l(beta) = sum over t of [ sum over D(t) of beta' x + o  -  log D_0 ]
-//! U(beta) = sum over t of [ sum over D(t) of x  -  D_1 / D_0 ]
-//! I(beta) = sum over t of [ D_2 / D_0  -  (D_1 / D_0)(D_1 / D_0)' ].
-//! ```
+//! $$
+//! \begin{aligned}
+//! D_0 &= \sum_{S \subset R(t),\ \lvert S \rvert = d} \prod_{j \in S} r_j, \cr
+//! D_1 &= \sum_{S} \Bigl(\sum_{j \in S} x_j\Bigr) \prod_{j \in S} r_j, \cr
+//! D_2 &= \sum_{S} \Bigl(\sum_{j \in S} x_j\Bigr) \Bigl(\sum_{j \in S} x_j\Bigr)^\top \prod_{j \in S} r_j, \cr
+//! l(\beta) &= \sum_t \Bigl[ \sum_{j \in D(t)} (\beta^\top x_j + o_j) - \log D_0 \Bigr], \cr
+//! U(\beta) &= \sum_t \Bigl[ \sum_{j \in D(t)} x_j - \tfrac{D_1}{D_0} \Bigr], \cr
+//! I(\beta) &= \sum_t \Bigl[ \tfrac{D_2}{D_0} - \tfrac{D_1}{D_0} \bigl(\tfrac{D_1}{D_0}\bigr)^\top \Bigr].
+//! \end{aligned}
+//! $$
 //!
 //! The sums over sets are not enumerated. They follow the recursion of Gail,
-//! Lubin and Rubinstein \[6\] over the rows of the risk set `j = 1, ..., n`,
-//! with `D_r(m, j)` the sum over the sets of size `m` among the first `j` rows,
-//! `D_0(0, j) = 1` and `D_1(0, j) = D_2(0, j) = 0`:
+//! Lubin and Rubinstein \[6\] over the rows of the risk set $j = 1, \dots, n$,
+//! with $D_r(m, j)$ the sum over the sets of size $m$ among the first $j$ rows,
+//! $D_0(0, j) = 1$ and $D_1(0, j) = D_2(0, j) = 0$:
 //!
-//! ```text
-//! D_0(m, j) = D_0(m, j-1) + r_j D_0(m-1, j-1)
-//! D_1(m, j) = D_1(m, j-1) + r_j [ D_1(m-1, j-1) + x_j D_0(m-1, j-1) ]
-//! D_2(m, j) = D_2(m, j-1) + r_j [ D_2(m-1, j-1) + x_j D_1(m-1, j-1)'
-//!                                 + D_1(m-1, j-1) x_j' + x_j x_j' D_0(m-1, j-1) ]
-//! ```
+//! $$
+//! \begin{aligned}
+//! D_0(m, j) &= D_0(m, j-1) + r_j D_0(m-1, j-1), \cr
+//! D_1(m, j) &= D_1(m, j-1) + r_j \bigl[ D_1(m-1, j-1) + x_j D_0(m-1, j-1) \bigr], \cr
+//! D_2(m, j) &= D_2(m, j-1) + r_j \bigl[ D_2(m-1, j-1) + x_j D_1(m-1, j-1)^\top \cr
+//! &\qquad {}+ D_1(m-1, j-1) x_j^\top + x_j x_j^\top D_0(m-1, j-1) \bigr].
+//! \end{aligned}
+//! $$
 //!
-//! The risk set is scanned once for each such time, and only the `m` of the
-//! last row of the recursion is kept, so the memory is `d p^2` and the time
-//! `d n p^2` for a time with `d` tied events among `n` at risk and `p`
+//! The risk set is scanned once for each such time, and only the $m$ of the
+//! last row of the recursion is kept, so the memory is $d p^2$ and the time
+//! $d n p^2$ for a time with $d$ tied events among $n$ at risk and $p$
 //! columns. A time with one event costs the same as in a Breslow fit and is
 //! computed as one. The cost of a fit with exact ties is therefore the sum over
-//! the event times with ties of `d n p^2`, which is small for matched sets
+//! the event times with ties of $d n p^2$, which is small for matched sets
 //! and large for a stratum of many thousand rows with ties of many events. R
 //! refuses only when its working array overflows an `int`, which this
 //! algorithm does not need, so no limit is imposed here. For data with entry
 //! times R does not use the recursion but lists every subset of the risk set,
-//! which is of the order of `n` choose `d` per time, and so cannot fit a time
+//! which is of the order of $\binom{n}{d}$ per time, and so cannot fit a time
 //! with ten events among thirty at risk in reasonable time. A caller who
 //! expects large tied sets should expect the time, which is not reported.
 //!
@@ -127,7 +137,7 @@
 //! halving, and on running out of iterations `coxexact.fit` goes back to the
 //! last accepted point where `agexact.fit` keeps the last trial point. Both
 //! flag a coefficient as possibly infinite when the Newton step at the end
-//! exceeds both `eps` and `sqrt(eps)` times the coefficient, on the scaled
+//! exceeds both `eps` and $\sqrt{\text{eps}}$ times the coefficient, on the scaled
 //! covariates here, on the scale of the columns in R for data with entry times,
 //! so the flag can differ in a borderline case.
 //!
@@ -136,19 +146,19 @@
 //! The covariates are centred at their weighted mean and divided by their
 //! weighted mean absolute deviation, as `coxph` does, and the iteration runs on
 //! these. A column that is constant over the rows is set to zero. Starting at
-//! the coefficients `beta` of `Cox::start`, zero by default, with `l_0`
+//! the coefficients $\beta$ of `Cox::start`, zero by default, with $l_0$
 //! the log partial likelihood there:
 //!
-//! 1. The trial point is `beta + I^{-1} U`, with `I` and `U` taken at the last
+//! 1. The trial point is $\beta + I^{-1} U$, with $I$ and $U$ taken at the last
 //!    accepted `beta`. The first trial is the first Newton step.
-//! 2. The log partial likelihood `l` at the trial point is computed. When
-//!    `|1 - l_prev / l| <= eps` the fit has converged at the trial point, with
+//! 2. The log partial likelihood $l$ at the trial point is computed. When
+//!    $\lvert 1 - l_{\text{prev}} / l \rvert \le \text{eps}$ the fit has converged at the trial point, with
 //!    `eps` of `Cox::tolerance`, `1e-9` by default as in `coxph.control`.
-//! 3. Otherwise, when `l` is below the last accepted value, or is not finite,
-//!    the trial point moves back towards the last accepted `beta`, and step 2
-//!    is repeated. The `h`-th halving in a row sets the trial point to
-//!    `(trial + h beta) / (h + 1)`, so that the first goes half way, the second
-//!    two thirds of the way and so on. When `l` is not below the last accepted
+//! 3. Otherwise, when $l$ is below the last accepted value, or is not finite,
+//!    the trial point moves back towards the last accepted $\beta$, and step 2
+//!    is repeated. The $h$-th halving in a row sets the trial point to
+//!    $(\text{trial} + h \beta) / (h + 1)$, so that the first goes half way, the second
+//!    two thirds of the way and so on. When $l$ is not below the last accepted
 //!    value, the trial point is accepted, and the next trial is a Newton step
 //!    from it.
 //! 4. After `Cox::max_iterations` trial points without convergence, 20 by
@@ -174,30 +184,30 @@
 //! it reports. `iterations` is the number of trial points, and the variance is
 //! that of the point reported.
 //!
-//! The offset enters the linear predictor of every row, `beta' x_j + o_j`, and
+//! The offset enters the linear predictor of every row, $\beta^\top x_j + o_j$, and
 //! therefore the risk score and the log partial likelihood, but not the score
 //! or the information in any other way. The mean of the offsets is taken out
 //! before the fit, as `coxph` does, to keep the exponential in range. A constant
 //! added to every offset does not change the partial likelihood, so this changes
 //! no result.
 //!
-//! The Newton step solves `I s = U` by the factorisation `I = L D L'` of
+//! The Newton step solves $I s = U$ by the factorisation $I = L D L^\top$ of
 //! `coxph`. A pivot at most `1.8e-12` (`.Machine$double.eps^0.75`, `toler.chol`)
-//! of the largest diagonal element of `I` is treated as zero, and its column is
+//! of the largest diagonal element of $I$ is treated as zero, and its column is
 //! removed from the solve. A column removed this way is aliased with the
 //! columns before it, as when `coxph` reports `NA`, and its coefficient and
 //! standard error are `None`. The standard errors come from the diagonal of
-//! the inverse of `I` over the other columns, with `1 / sqrt` of the scale
+//! the inverse of $I$ over the other columns, with $1 / \sqrt{\cdot}$ of the scale
 //! undone, so they are on the scale of the columns given.
 //!
 //! # Covariance matrices
 //!
-//! `covariance` is the whole inverse `V`, not only its diagonal, on the scale
-//! of the columns given: entry `(a, b)` is `V_ab f_a f_b` with `f` the factor
-//! that undoes the scaling of the columns. Row-major, `p * p` entries, and
+//! `covariance` is the whole inverse $V$, not only its diagonal, on the scale
+//! of the columns given: entry $(a, b)$ is $V_{ab} f_a f_b$ with $f$ the factor
+//! that undoes the scaling of the columns. Row-major, $p \times p$ entries, and
 //! `None` in every entry whose row or column is an aliased coefficient, as the
 //! standard errors are. It is exactly symmetric. The standard errors are
-//! computed as `sqrt(V_aa) f_a`, which differs from the square root of the
+//! computed as $\sqrt{V_{aa}} f_a$, which differs from the square root of the
 //! diagonal entry in the last bits.
 //!
 //! # Cluster-robust variance
@@ -205,21 +215,21 @@
 //! With cluster codes the robust variance is the grouped sandwich estimate of
 //! Lin and Wei \[4\]:
 //!
-//! ```text
-//! V_robust = V (sum over clusters g of U_g U_g') V,    V = I(beta_hat)^{-1}
-//! ```
+//! $$
+//! V_{\text{robust}} = V \Bigl(\sum_{g} U_g U_g^\top\Bigr) V, \qquad V = I(\hat\beta)^{-1},
+//! $$
 //!
-//! with no small-sample factor, as `coxph` computes it. `U_g` is the sum within
-//! cluster `g` of the score residuals, which are defined below. The sum of the
-//! cross-products `U_g U_g'` is the meat of the sandwich. It is formed by
-//! `epistat_inference::sandwich::meat` from the matrix with one row `U_g` per
-//! cluster, and `V M V` is then formed here, in a fixed order and averaged with
-//! its transpose, since `V` has zero rows for aliased columns and is not the
+//! with no small-sample factor, as `coxph` computes it. $U_g$ is the sum within
+//! cluster $g$ of the score residuals, which are defined below. The sum of the
+//! cross-products $U_g U_g^\top$ is the meat of the sandwich. It is formed by
+//! `epistat_inference::sandwich::meat` from the matrix with one row $U_g$ per
+//! cluster, and $V M V$ is then formed here, in a fixed order and averaged with
+//! its transpose, since $V$ has zero rows for aliased columns and is not the
 //! inverse of a matrix that `epistat-inference` could factorise. The
 //! covariance of `epistat_inference::influence` is not used: it multiplies by
-//! `G / (G - 1)` and divides by `n^2`, which `coxph` does not. With a
+//! $G / (G - 1)$ and divides by $n^2$, which `coxph` does not. With a
 //! cluster code that no row carries, the cluster has no row and adds nothing.
-//! `robust_covariance` is the whole matrix `V M V` on the scale of the columns
+//! `robust_covariance` is the whole matrix $V M V$ on the scale of the columns
 //! given, laid out as `covariance`.
 //!
 //! # Score residuals
@@ -227,10 +237,10 @@
 //! [`score_residuals`] returns, for every row, the derivative of the log
 //! partial likelihood with respect to each coefficient through the case weight
 //! of the row, on the scale of the columns given. A row with an event
-//! contributes `w_j (x_j - m)` with `m` the mean over the terms at its time of
-//! `D_1 / D_0`. Every row contributes `-w_j theta_j sum_t (x_j h_t - c_t)` over
-//! the event times it is at risk at, where `h_t` is the sum of `u / D_0` over
-//! the terms at `t` and `c_t` the sum of `u D_1 / D_0^2`. The sums over the
+//! contributes $w_j (x_j - m)$ with $m$ the mean over the terms at its time of
+//! $D_1 / D_0$. Every row contributes $-w_j \theta_j \sum_t (x_j h_t - c_t)$ over
+//! the event times it is at risk at, where $h_t$ is the sum of $u / D_0$ over
+//! the terms at $t$ and $c_t$ the sum of $u D_1 / D_0^2$. The sums over the
 //! event times are differences of running sums over the times of the stratum.
 //! Under Efron's approximation a tied event is at risk in only part of the
 //! terms of its own time, and a final correction adds that back \[5\]. The
@@ -242,7 +252,7 @@
 //! events, is zero.
 //!
 //! The residuals are a separate function and not a field of the fit because
-//! they are `rows * p` numbers, which at `10^7` rows is `80` MB per column,
+//! they are $n p$ numbers, which at $n = 10^7$ rows is `80` MB per column,
 //! and most fits do not need them. The robust variance does not hold them
 //! either: it sums them by cluster as they are produced. The function repeats
 //! the sort of the rows by stratum and exit time, which costs a sort of the
@@ -253,28 +263,30 @@
 //!
 //! [`CoxTests`] in `CoxModelFit::tests` holds the three tests of
 //! `summary.coxph` that all coefficients equal their starting values, which are
-//! zero unless `Cox::start` says otherwise. With `d` the distance of the
-//! estimate from the starting values, `U_0` and `I_0` the score and information
-//! there, `l_0` and `l` the log partial likelihoods at the starting values and
-//! at the estimate, and `V` the covariance of the estimate:
+//! zero unless `Cox::start` says otherwise. With $d$ the distance of the
+//! estimate from the starting values, $U_0$ and $I_0$ the score and information
+//! there, $l_0$ and $l$ the log partial likelihoods at the starting values and
+//! at the estimate, and $V$ the covariance of the estimate:
 //!
-//! ```text
-//! likelihood ratio:  2 (l - l_0)
-//! Wald:              d' V^-1 d
-//! score (log-rank):  U_0' I_0^-1 U_0
-//! ```
+//! $$
+//! \begin{aligned}
+//! \text{likelihood ratio:} \quad & 2 (l - l_0), \cr
+//! \text{Wald:} \quad & d^\top V^{-1} d, \cr
+//! \text{score (log-rank):} \quad & U_0^\top I_0^{-1} U_0.
+//! \end{aligned}
+//! $$
 //!
 //! each with the rank of the fit as degrees of freedom, compared with the
 //! chi-square distribution. The Wald test is also given with the robust
 //! covariance (`robust_wald`, which `summary.coxph` reports as its Wald test
-//! when clusters are given). The robust score test replaces `I_0` by the sum of
+//! when clusters are given). The robust score test replaces $I_0$ by the sum of
 //! the cross-products of the cluster score sums at the starting values
 //! (`robust_score`, `rscore` of the `coxph` fit). `coxph` leaves the offset
 //! out of the residuals of that test, so its value is not that of the model with
 //! the offset. These tests use the offset.
 //!
-//! The model-based Wald statistic is computed as `d' I d` over the columns that
-//! are not aliased, which is the same quantity. The solves with `I_0` and with
+//! The model-based Wald statistic is computed as $d^\top I d$ over the columns that
+//! are not aliased, which is the same quantity. The solves with $I_0$ and with
 //! the robust covariance use the pivot rule described above, on the scaled
 //! covariates, and a test is `None` when the matrix does not have the rank of
 //! the fit, when the statistic is negative, or when it is not finite. The score
@@ -300,8 +312,8 @@
 //! The likelihood then rises towards a limit, the coefficient grows without
 //! bound, and `coxph` stops when the likelihood stops changing and warns that
 //! the coefficient may be infinite. It warns for column `j` when, at the end,
-//! the Newton step `|(I^{-1} U)_j|` on the scaled covariates exceeds
-//! `1e-9 + sqrt(1e-9)`. The fit does the same test, lists those columns in
+//! the Newton step $\lvert (I^{-1} U)_ j \rvert$ on the scaled covariates exceeds
+//! $10^{-9} + \sqrt{10^{-9}}$. The fit does the same test, lists those columns in
 //! `monotone_columns`, and reports every estimate and standard error as `None`.
 //! The other coefficients are conditional on a value of the diverging one that
 //! only the stopping rule chose, so they are not estimates either. The log
@@ -351,17 +363,17 @@
 //! sort.
 //!
 //! The sweep over the event times runs in pieces: a stratum of fewer than
-//! `2^14` rows is one piece, and a larger one is cut into blocks of event
+//! $2^{14}$ rows is one piece, and a larger one is cut into blocks of event
 //! times as the `sweep` module describes, each started from the risk-set sums
 //! of the rows before it. The pieces are grouped in order into tasks of at
-//! least `2^14` rows, each task sums its terms of the log partial likelihood,
+//! least $2^{14}$ rows, each task sums its terms of the log partial likelihood,
 //! the score and the information in the order of the sweep, and the sums of
 //! the tasks are added in task order. The pieces and the tasks depend on the
 //! data alone, so every result is the same on every number of threads. A fit
 //! of fewer rows is one task, one running sum over every stratum. The
 //! grouping changes the order of the additions in a larger fit, which moves
 //! its results by about the rounding error of the sums, a few hundred times
-//! the machine epsilon relative at `2 x 10^5` rows.
+//! the machine epsilon relative at $2 \times 10^5$ rows.
 //!
 //! # References
 //!
@@ -420,7 +432,7 @@ pub(crate) const MAX_ITERATIONS: usize = 20;
 /// Relative change of the log partial likelihood at convergence, `eps`.
 pub(crate) const EPS: f64 = 1e-9;
 /// Smallest pivot of the information matrix relative to its largest diagonal
-/// element, `.Machine$double.eps^0.75`, which is `2^-39`.
+/// element, `.Machine$double.eps^0.75`, which is $2^{-39}$.
 const TOLER_CHOL: f64 = 1.818_989_403_545_856_5e-12;
 
 /// One Cox fit on a design matrix, or the Fine-Gray fit, which has the same
@@ -1209,16 +1221,16 @@ impl Stratum {
 /// Working arrays of the recursion for the exact partial likelihood.
 #[derive(Default)]
 struct ExactScratch {
-    /// `D_0(m)` for `m = 0..=d`.
+    /// $D_0(m)$ for `m = 0..=d`.
     d0: Vec<f64>,
-    /// `D_1(m)`, `p` per `m`.
+    /// $D_1(m)$, $p$ per `m`.
     d1: Vec<f64>,
-    /// `D_2(m)`, the lower triangle of `p` by `p` per `m`.
+    /// $D_2(m)$, the lower triangle of $p$ by $p$ per `m`.
     d2: Vec<f64>,
 }
 
 impl ExactScratch {
-    /// The sums `D_0`, `D_1` and `D_2` of the module documentation over the
+    /// The sums $D_0$, $D_1$ and $D_2$ of the module documentation over the
     /// sets of each size up to `d` among `rows`, with risk scores `risk` and
     /// covariates `x` (`p` per row). The sums for size `m` are updated from
     /// size `m - 1`, downwards in `m`, so one pass over the rows needs the
@@ -2114,7 +2126,7 @@ fn cluster_meat(
     )
 }
 
-/// `y' A^- y` for the symmetric `p` by `p` matrix `a` with the pivot rule of
+/// $y^\top A^{-} y$ for the symmetric $p$ by $p$ matrix `a` with the pivot rule of
 /// `coxph`, and the rank of that rule, or `None` when `a` is not positive
 /// semi-definite.
 fn quadratic_form(a: &[f64], p: usize, y: &[f64]) -> Option<(f64, usize)> {
