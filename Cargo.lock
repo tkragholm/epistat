@@ -816,6 +816,7 @@ dependencies = [
  "epistat-simd",
  "epistat-testkit",
  "rayon",
+ "serde",
 ]
 
 [[package]]
@@ -839,6 +840,7 @@ dependencies = [
  "epistat-simd",
  "epistat-testkit",
  "rand_core 0.10.1",
+ "serde",
 ]
 
 [[package]]
