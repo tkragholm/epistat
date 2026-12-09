@@ -287,7 +287,7 @@ impl<'a> StaggeredPanel<'a> {
     }
 
     /// The periods as fixed-effect codes `period - min(period)`, `None` when
-    /// they span more than 2^32 values.
+    /// they span more than $2^{32}$ values.
     pub(crate) fn period_codes(&self) -> Option<Vec<u32>> {
         let period = self.period();
         let t_min = period.iter().copied().min().unwrap_or(0);

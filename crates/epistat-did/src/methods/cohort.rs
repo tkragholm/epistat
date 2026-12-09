@@ -10,7 +10,7 @@ use epistat_core::InputError;
 
 use crate::error::Error;
 
-/// 2^63: the whole numbers below it in magnitude convert to `i64` exactly.
+/// $2^{63}$: the whole numbers below it in magnitude convert to `i64` exactly.
 const LIMIT: f64 = 9_223_372_036_854_775_808.0;
 
 /// The first treated periods of a cohort column in R's coding: 0, an
