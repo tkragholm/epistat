@@ -3,27 +3,32 @@
 //!
 //! # Method
 //!
-//! Under the Poisson model `E[(y - μ)² - y] = 0`. Against the alternative
-//! `Var(y) = μ + α g(μ)` the auxiliary variable
+//! Under the Poisson model $\mathbb{E}\big((y - \mu)^2 - y\big) = 0$. Against
+//! the alternative $\operatorname{Var}(y) = \mu + \alpha g(\mu)$ the auxiliary
+//! variable
 //!
-//! ```text
-//! a_i = ((y_i - μ_i)² - y_i) / μ_i
-//! ```
+//! $$
+//! a_i = \frac{(y_i - \mu_i)^2 - y_i}{\mu_i}
+//! $$
 //!
-//! has mean `α g(μ_i) / μ_i`, and the test is the t statistic of the slope
-//! of the least-squares regression of `a` on `g(μ)/μ` without an intercept
-//! \[1\]. With `x_i = g(μ_i)/μ_i` and `m` rows,
+//! has mean $\alpha g(\mu_i) / \mu_i$, and the test is the t statistic of the
+//! slope of the least-squares regression of $a$ on $g(\mu)/\mu$ without an
+//! intercept \[1\]. With $x_i = g(\mu_i)/\mu_i$ and $m$ rows,
 //!
-//! ```text
-//! α̂ = Σ x a / Σ x²,   s² = Σ (a - α̂ x)² / (m - 1),   z = α̂ / (s / sqrt(Σ x²))
-//! ```
+//! $$
+//! \hat\alpha = \frac{\sum_i x_i a_i}{\sum_i x_i^2}, \qquad
+//! s^2 = \frac{\sum_i (a_i - \hat\alpha x_i)^2}{m - 1}, \qquad
+//! z = \frac{\hat\alpha}{s / \sqrt{\sum_i x_i^2}}.
+//! $$
 //!
-//! [`Trafo::Linear`] is `g(μ) = μ`, NB1, a variance `(1 + α) μ`;
-//! [`Trafo::Quadratic`] is `g(μ) = μ²`, NB2, the variance of the negative
-//! binomial `μ + α μ²`. [`Trafo::None`] tests the dispersion `φ` of the
-//! quasi-Poisson variance `φ μ`, with `z = sqrt(m) ā / sd(a)` and the
-//! estimate `φ̂ = 1 + ā`, as `trafo = NULL`. The statistic is referred to the
-//! standard normal, one-sided against overdispersion by default.
+//! [`Trafo::Linear`] is $g(\mu) = \mu$, NB1, a variance $(1 + \alpha) \mu$;
+//! [`Trafo::Quadratic`] is $g(\mu) = \mu^2$, NB2, the variance of the negative
+//! binomial $\mu + \alpha \mu^2$. [`Trafo::None`] tests the dispersion $\phi$
+//! of the quasi-Poisson variance $\phi \mu$, with
+//! $z = \sqrt{m} \thinspace \bar a / \operatorname{sd}(a)$, $\operatorname{sd}$ with
+//! divisor $m - 1$, and the estimate $\hat\phi = 1 + \bar a$, as
+//! `trafo = NULL`. The statistic is referred to the standard normal,
+//! one-sided against overdispersion by default.
 //!
 //! The means are the fitted means, the offset included. The rows of prior
 //! weight 0, which did not enter the fit, are left out; AER keeps them. The
@@ -51,12 +56,12 @@ use crate::{Error, Family, GlmData, GlmFit};
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum Trafo {
-    /// The quasi-Poisson variance `φ μ`, AER's `trafo = NULL`.
+    /// The quasi-Poisson variance $\phi \mu$, AER's `trafo = NULL`.
     #[default]
     None,
-    /// `μ + α μ`, NB1, AER's `trafo = 1`.
+    /// $\mu + \alpha \mu$, NB1, AER's `trafo = 1`.
     Linear,
-    /// `μ + α μ²`, NB2, AER's `trafo = 2`.
+    /// $\mu + \alpha \mu^2$, NB2, AER's `trafo = 2`.
     Quadratic,
 }
 
@@ -115,7 +120,7 @@ pub struct DispersionTest {
 }
 
 impl DispersionTest {
-    /// `α̂`, or the dispersion `φ̂ = 1 + ā` for [`Trafo::None`].
+    /// $\hat\alpha$, or the dispersion $\hat\phi = 1 + \bar a$ for [`Trafo::None`].
     #[must_use]
     pub const fn estimate(&self) -> f64 {
         self.estimate
