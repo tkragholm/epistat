@@ -1,72 +1,73 @@
 //! Critical values for simultaneous bands: the sup-t method.
 //!
-//! A band that covers `k` estimates at once, with probability `1 - alpha`
-//! for a [`Level`] of confidence `1 - alpha`,
-//! is `estimate_j +- c se_j` for a `c` larger than the pointwise normal
-//! critical value. The sup-t band takes `c` as the `1 - alpha` quantile of the
-//! maximum absolute standardised coordinate, `max_j |T_j|`, which keeps the
+//! A band that covers $k$ estimates at once, with probability $1 - \alpha$
+//! for a [`Level`] of confidence $1 - \alpha$,
+//! is $\hat\theta_j \pm c \thinspace \mathrm{se}_ j$ for a $c$ larger than the pointwise normal
+//! critical value. The sup-t band takes $c$ as the $1 - \alpha$ quantile of the
+//! maximum absolute standardised coordinate, $\max_j \lvert T_j \rvert$, which keeps the
 //! correlation between the estimates \[1\]. Two functions give `c`.
 //!
 //! # From a covariance matrix
 //!
-//! [`sup_t_from_covariance`] takes the covariance matrix `V` of a normally
-//! distributed estimator. It standardises `V` to the correlation matrix `R`,
-//! `R_ij = V_ij / (sd_i sd_j)` with entries clamped to `[-1, 1]` and a unit
-//! diagonal, factors `R = L L'` with a lower Cholesky factor, and draws
+//! [`sup_t_from_covariance`] takes the covariance matrix $V$ of a normally
+//! distributed estimator. It standardises $V$ to the correlation matrix $R$,
+//! $R_{ij} = V_{ij} / \sqrt{V_{ii} V_{jj}}$ with entries clamped to $[-1, 1]$ and a unit
+//! diagonal, factors $R = L L^\top$ with a lower Cholesky factor, and draws
 //!
-//! ```text
-//! T = L z,      z ~ N(0, I),      c = quantile_(1 - alpha) of max_j |T_j|
-//! ```
+//! $$
+//! T = L z, \qquad z \sim N(0, I),
+//! $$
 //!
-//! over the replicates of a [`Bootstrap`]. The quantile is R's type 7, which is what R's
+//! over the replicates of a [`Bootstrap`], and $c$ is the $1 - \alpha$
+//! quantile of $\max_j \lvert T_j \rvert$ over them. The quantile is R's type 7, which is what R's
 //! `quantile()` and the HonestDiD package return. A positive semidefinite
-//! `R` is accepted: a pivot below `1e-12` leaves its column of `L` at zero.
+//! $R$ is accepted: a pivot below $10^{-12}$ leaves its column of $L$ at zero.
 //! The normal draws are pairs from the Box-Muller transform, taken from the
-//! stream seeded with `replicate_seed(seed, r)` for replicate `r`, and
-//! `L z` is summed in column order without fused multiply-add.
+//! stream seeded with `replicate_seed(seed, r)` for replicate $r$, and
+//! $L z$ is summed in column order without fused multiply-add.
 //!
 //! # Multiplier bootstrap bands
 //!
 //! [`multiplier_bands`] is the band calculation of R's `did::mboot`, which
 //! `att_gt` and `aggte` call for their uniform bands \[2\]. Its input is one
-//! influence function per estimate, over `n` units, scaled so that
-//! `se = sqrt(sum psi^2) / n`. With `G` clusters (`G = n` without clustering)
-//! the influence functions are first summed within clusters. For each
-//! replicate there is one Rademacher multiplier `s_g = +-1` per cluster, shared
-//! by all estimates, and the draw for estimate `j` is
+//! influence function per estimate, over $n$ units, scaled so that
+//! $\mathrm{se} = \sqrt{\sum_i \psi_i^2} / n$. With $G$ clusters ($G = n$ without clustering)
+//! the influence functions are first summed within clusters, to $\psi_{jg}$. For each
+//! replicate there is one Rademacher multiplier $s_g = \pm 1$ per cluster, shared
+//! by all estimates, and the draw for estimate $j$ is
 //!
-//! ```text
-//! b_j = sqrt(G) * (sum_g s_g psi_jg) / G
-//! ```
+//! $$
+//! b_j = \sqrt{G} \thinspace \frac{1}{G} \sum_{g=1}^{G} s_g \psi_{jg}.
+//! $$
 //!
 //! The multipliers are the bits of `SplitMix64` outputs, 64 per output, lowest
-//! bit first, a set bit meaning `+1`, taken from the stream seeded with
+//! bit first, a set bit meaning $+1$, taken from the stream seeded with
 //! `replicate_seed(seed, r)`. Clusters are numbered by the caller, and `did`
 //! numbers them in increasing order of label ([`Clusters::from_sorted_labels`]).
 //!
-//! The scale of `b_j` is not the sample standard deviation. It is
+//! The scale of $b_j$ is not the sample standard deviation. It is
 //!
-//! ```text
-//! sigma_j = (b_j[ceil(0.75 B)] - b_j[ceil(0.25 B)]) / (qnorm(0.75) - qnorm(0.25))
-//! ```
+//! $$
+//! \sigma_j = \frac{b_{j,(\lceil 0.75 B \rceil)} - b_{j,(\lceil 0.25 B \rceil)}}{\Phi^{-1}(0.75) - \Phi^{-1}(0.25)}
+//! $$
 //!
-//! from the `B` sorted draws, so a few extreme draws do not move it. The
-//! maximum over estimates is `T_r = max_j |b_rj / sigma_j|`, and the critical
-//! value is the `1 - alpha` quantile of the `T_r` by R's type 1, the inverse
-//! empirical distribution function. The standard error of estimate `j` is
-//! `sigma_j sqrt(G) / n`.
+//! from the $B$ sorted draws $b_{j,(1)} \le \dots \le b_{j,(B)}$, so a few extreme draws do not move it. The
+//! maximum over estimates is $T_r = \max_j \lvert b_{rj} / \sigma_j \rvert$, and the critical
+//! value is the $1 - \alpha$ quantile of the $T_r$ by R's type 1, the inverse
+//! empirical distribution function. The standard error of estimate $j$ is
+//! $\sigma_j \sqrt{G} / n$.
 //!
 //! As in `did`, an estimate whose draws contain a NaN, or whose sum of squared
-//! draws is not above `10 sqrt(eps)`, takes no part in the maximum and has no
+//! draws is not above $10 \sqrt{\epsilon}$, $\epsilon$ the machine epsilon, takes no part in the maximum and has no
 //! standard error. A replicate whose maximum is not finite is dropped before
 //! the quantile. `did`'s callers raise a critical value below the pointwise
 //! normal one, or at 7 and above, to the pointwise one, and
 //! [`MultiplierBands::at_least_pointwise`] is the first of these.
 //!
-//! The quantile probability `1 - alpha` is the level's
+//! The quantile probability $1 - \alpha$ is the level's
 //! [`Level::confidence_value`] and the pointwise one is its
 //! [`Level::upper_probability`], so a level given as an alpha keeps the
-//! arithmetic of `1 - alpha` and `1 - alpha / 2`.
+//! arithmetic of $1 - \alpha$ and $1 - \alpha / 2$.
 //!
 //! # Determinism
 //!
@@ -111,7 +112,7 @@ const NEGATIVE_FLOOR: f64 = 1e-10;
 /// The sup-t critical value of a normal estimator with covariance
 /// `covariance`: the quantile (type 7) at the confidence of `level` of the
 /// maximum absolute standardised coordinate over the simulated replicates of
-/// `draws`. Replicate `r` draws from `replicate_seed(seed, r)`.
+/// `draws`. Replicate $r$ draws from `replicate_seed(seed, r)`.
 ///
 /// For one coordinate the value approaches the pointwise `normal` critical
 /// value as the number of replicates grows. The covariance is a faer matrix
@@ -222,7 +223,7 @@ pub(crate) fn lower_cholesky(mut matrix: Vec<f64>, n: usize) -> Result<Vec<f64>,
     Ok(matrix)
 }
 
-/// `out = L z` for a row-major lower triangular `L`.
+/// `out` $= L z$ for a row-major lower triangular $L$.
 fn lower_times(lower: &[f64], dim: usize, z: &[f64], out: &mut [f64]) {
     for (i, slot) in out.iter_mut().enumerate() {
         *slot = lanes::dot(&lower[i * dim..=i * dim + i], &z[..=i]);
@@ -256,12 +257,12 @@ impl MultiplierBands {
 /// Simultaneous bands by the multiplier bootstrap, as `did::mboot` computes
 /// them.
 ///
-/// `influence` is `n x k`, one column per estimate over the same `n` units.
+/// `influence` is $n \times k$, one column per estimate over the same $n$ units.
 /// `clusters` assigns the units to clusters, one multiplier per cluster, or is
 /// `None` for one per unit; the clusters are matched to the units by
-/// position. Replicate `r` draws its multipliers from
-/// `replicate_seed(seed, r)`. The band of estimate `j` is
-/// `estimate_j +- critical * se_j`.
+/// position. Replicate $r$ draws its multipliers from
+/// `replicate_seed(seed, r)`. The band of estimate $j$ is
+/// $\hat\theta_j \pm c \thinspace \mathrm{se}_ j$, $c$ the critical value.
 ///
 /// # Errors
 ///
@@ -450,9 +451,9 @@ mod tests {
         Mat::from_fn(columns[0].len(), columns.len(), |i, j| columns[j][i])
     }
 
-    /// The Monte Carlo standard error of the `1 - alpha` quantile of `maxima`,
-    /// `sqrt(p (1 - p) / B) / f`, with the density `f` from the quantiles at
-    /// `p +- 0.01`.
+    /// The Monte Carlo standard error of the $1 - \alpha$ quantile of `maxima`,
+    /// $\sqrt{p (1 - p) / B} / f$, with the density $f$ from the quantiles at
+    /// $p \pm 0.01$.
     fn quantile_se(maxima: &mut [f64], alpha: f64) -> f64 {
         let p = 1.0 - alpha;
         let b = maxima.len() as f64;
