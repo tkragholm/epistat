@@ -8,7 +8,7 @@
 //! statistics that need no refit.
 //!
 //! Each function takes a [`Bootstrap`], the number of replicates and a root
-//! seed. Replicate `r` draws from the stream seeded with
+//! seed. Replicate $r$ draws from the stream seeded with
 //! [`replicate_seed`]`(seed, r)`, so a replicate is the same whichever thread
 //! computes it and in whatever order. The output is the same on any number
 //! of threads.
@@ -17,27 +17,27 @@
 //!
 //! [`multiplier`] is the multiplier bootstrap of an asymptotically linear
 //! estimator \[1\], here with Rademacher multipliers \[2\]. Given the estimate
-//! and its influence function `psi`, each replicate is
+//! $\hat\theta$ and its influence function $\psi$ over $n$ units, each replicate is
 //!
-//! ```text
-//! estimate + sum_i s_i psi_i / n,      s_i = +1 or -1 with probability 1/2
-//! ```
+//! $$
+//! \hat\theta + \frac{1}{n} \sum_{i=1}^{n} s_i \psi_i, \qquad \Pr(s_i = 1) = \Pr(s_i = -1) = 1/2.
+//! $$
 //!
 //! The signs come from the bits of `SplitMix64` outputs, 64 per output, lowest
-//! bit first, a set bit meaning `+1`. The values are not centred.
+//! bit first, a set bit meaning $+1$. The values are not centred.
 //!
 //! [`cluster_totals`] is the pairs cluster bootstrap \[3\]\[4\], reduced to what
 //! an estimator that is linear in per-cluster totals needs. Each replicate
-//! draws `G` of the `G` clusters with replacement. If cluster `g` is drawn
-//! `k_g` times, then for each column `v` the replicate total is
+//! draws $G$ of the $G$ clusters with replacement. If cluster $g$ is drawn
+//! $k_g$ times, then for each column $v$ the replicate total is
 //!
-//! ```text
-//! T = sum_g k_g v_g
-//! ```
+//! $$
+//! T = \sum_{g=1}^{G} k_g v_g.
+//! $$
 //!
 //! The caller builds a ratio or other statistic from the totals, one row of
 //! a [`Matrix`] per replicate. The counts
-//! `k_g` come from `epistat_rng::resample_counts`, which draws each cluster
+//! $k_g$ come from `epistat_rng::resample_counts`, which draws each cluster
 //! index with the multiply-and-shift mapping of `Stream::below`, so the
 //! draws carry its negligible bias. All columns use the same counts within a
 //! replicate. [`cluster_mean_difference`] is one such statistic: the mean of a
@@ -57,11 +57,11 @@
 //! the shares of a reference mix.
 //!
 //! [`unit_counts_of`] gives those counts themselves, one replicate at a time,
-//! for a bootstrap that draws `n` units with replacement and refits on each
-//! replicate: replicate `r` is `resample_counts(n, replicate_seed(seed, r))`.
+//! for a bootstrap that draws $n$ units with replacement and refits on each
+//! replicate: replicate $r$ is `resample_counts(n, replicate_seed(seed, r))`.
 //! A caller refits replicate by replicate, in parallel if it likes, and
 //! never holds the counts of every replicate, which at 999 replicates of
-//! 10^7 units would be 40 GB.
+//! $10^7$ units would be 40 GB.
 //!
 //! # Determinism
 //!
@@ -112,8 +112,8 @@ pub mod standardised;
 pub mod weighted;
 
 /// Replicates of a linear estimator under the Rademacher multiplier
-/// bootstrap: `estimate + sum(s_i psi_i) / n` with independent signs `s_i`.
-/// Replicate `r` draws its signs from `replicate_seed(seed, r)`.
+/// bootstrap: $\hat\theta + \sum_i s_i \psi_i / n$ with independent signs $s_i$.
+/// Replicate $r$ draws its signs from `replicate_seed(seed, r)`.
 ///
 /// # Errors
 ///
@@ -153,8 +153,8 @@ pub fn multiplier(estimate: f64, psi: &[f64], bootstrap: Bootstrap) -> Result<Ve
 const LANES: usize = 8;
 
 /// Totals of per-cluster columns under the pairs cluster bootstrap: each
-/// replicate draws `G` of the `G` clusters with replacement, and a cluster
-/// drawn `k` times contributes `k` times its values. Replicate `r` draws from
+/// replicate draws $G$ of the $G$ clusters with replacement, and a cluster
+/// drawn $k$ times contributes $k$ times its values. Replicate $r$ draws from
 /// `replicate_seed(seed, r)`.
 ///
 /// Returns one row per replicate and one column per column of `columns`, or
@@ -290,7 +290,7 @@ pub fn cluster_mean_difference(
 /// pairs cluster bootstrap of [`cluster_totals`]: [`cluster_mean_difference`]
 /// with a weight for each row.
 ///
-/// Each group's mean is `sum w_i y_i / sum w_i` over its rows. Within each
+/// Each group's mean is $\sum_i w_i y_i / \sum_i w_i$ over its rows. Within each
 /// cluster the two sums of each group are correctly rounded sums
 /// ([`epistat_stats::sum::exact_by_group`]), and the point adds the clusters'
 /// sums with [`epistat_stats::sum::exact`], so neither depends on the order of
@@ -367,7 +367,7 @@ pub fn cluster_weighted_mean_difference(
 }
 
 /// How often each of `n` units is drawn, with replacement, in replicate
-/// `replicate` of `bootstrap`: `n` counts summing to `n`, from
+/// `replicate` of `bootstrap`: $n$ counts summing to $n$, from
 /// `resample_counts(n, replicate_seed(seed, replicate))`.
 ///
 /// The draws depend on the seed and the replicate number only, so replicates
