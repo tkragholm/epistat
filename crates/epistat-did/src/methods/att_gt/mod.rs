@@ -132,7 +132,7 @@ pub enum Comparison {
     /// For a risk-set matched panel, where each never-treated unit was sampled
     /// to match a treated unit of one cohort and is observed on that cohort's
     /// calendar. The panel names each never-treated unit's cohort in
-    /// [`StaggeredPanelBuilder::comparison_cohort`](crate::StaggeredPanelBuilder::comparison_cohort),
+    /// [`StaggeredPanelBuilder::comparison_cohort`](crate::engine::StaggeredPanelBuilder::comparison_cohort),
     /// and the unit is a comparator for that cohort's cells only; a unit
     /// matched to none is a comparator for no cell. Not-yet-treated units are
     /// never comparators. No `did` counterpart.
@@ -936,7 +936,7 @@ impl AttGt {
     ///
     /// ```
     /// use epistat_core::CellFailure;
-    /// use epistat_did::StaggeredPanel;
+    /// use epistat_did::engine::StaggeredPanel;
     /// use epistat_did::att_gt::{AttGt, Comparison, SmallNeverTreated};
     ///
     /// let unit = [0_u32, 0, 0, 1, 1, 1, 2, 2, 2, 3, 3, 3];

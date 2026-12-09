@@ -76,10 +76,11 @@
 //!   indicator of having switched times the direction of the switch, and
 //!   the normalisation and the average total effect the treatment itself.
 //! - [`DcdhFit::normalized_weights`] and [`DcdhFit::avg_time_periods`]
-//!   describe the switchers' treatment changes. [`design`],
-//!   [`first_switch_dates`], [`heterogeneity`], [`by`] and [`by_path`] are
-//!   the package's `design`, `date_first_switch`, `predict_het`, `by` and
-//!   `by_path`, and [`Dcdh::bootstrap`] its `bootstrap`.
+//!   describe the switchers' treatment changes. [`Dcdh::design`],
+//!   [`Dcdh::first_switch_dates`], [`Dcdh::heterogeneity`],
+//!   [`Dcdh::fit_by`] and [`Dcdh::fit_by_path`] are the package's
+//!   `design`, `date_first_switch`, `predict_het`, `by` and `by_path`,
+//!   and [`Dcdh::bootstrap`] its `bootstrap`.
 //!
 //! # Variance
 //!
@@ -221,20 +222,18 @@
 mod bootstrap;
 mod controls;
 mod core;
-mod data;
-mod design;
-mod het;
+pub(crate) mod data;
+pub(crate) mod design;
+pub(crate) mod het;
 mod panel;
-mod subsets;
+pub(crate) mod subsets;
 mod summaries;
 
 pub use self::bootstrap::{DcdhBootstrap, DcdhBootstrapTerm};
-pub use self::data::{SwitchingPanel, SwitchingPanelBuilder};
-pub use self::design::{
-    DcdhDesign, DcdhPath, DcdhSwitchDate, DcdhSwitchDates, design, first_switch_dates,
-};
-pub use self::het::{DcdhHeterogeneity, heterogeneity};
-pub use self::subsets::{DcdhPathResult, DcdhSubgroup, by, by_path};
+pub(crate) use self::data::SwitchingPanel;
+pub use self::design::{DcdhDesign, DcdhPath, DcdhSwitchDate, DcdhSwitchDates};
+pub use self::het::DcdhHeterogeneity;
+pub use self::subsets::{DcdhPathResult, DcdhSubgroup};
 
 use epistat_core::{Acceptances, CodeOrder, Diagnostics, Estimator, FitError, Missing, Table, Weights};
 use epistat_core::{Bootstrap, Covariance, Estimate, InputError, Interval, Level};
@@ -297,8 +296,8 @@ epistat_core::spec! {
     /// last two null where missing, and optionally sampling weights,
     /// controls, strata, clusters, subgroups and the covariates of the
     /// heterogeneity regression. [`fit_data`](Self::fit_data) takes a
-    /// [`SwitchingPanel`] and ignores the roles, as [`design`],
-    /// [`first_switch_dates`], [`heterogeneity`], [`by`] and [`by_path`] do.
+    /// [`SwitchingPanel`] and ignores the roles, as the functions of the
+    /// [`engine`](crate::engine) do.
     #[expect(
         clippy::struct_excessive_bools,
         reason = "the options are the R function's logical arguments"
@@ -363,8 +362,10 @@ epistat_core::spec! {
             /// treatment, at least 1.
             continuous / get_continuous: usize, r "continuous";
             /// The bootstrap of [`DcdhFit::bootstrap`], at least two
-            /// replicates; unset, the analytic inference alone. [`design`],
-            /// [`first_switch_dates`] and [`heterogeneity`] ignore it.
+            /// replicates; unset, the analytic inference alone.
+            /// [`design`](Self::design),
+            /// [`first_switch_dates`](Self::first_switch_dates) and
+            /// [`heterogeneity`](Self::heterogeneity) ignore it.
             bootstrap / get_bootstrap: Bootstrap, r "bootstrap";
             /// The column of the unit, the group.
             id / get_id: String as into, r "group";
@@ -385,9 +386,11 @@ epistat_core::spec! {
             strata / get_strata: String as into, r "trends_nonparam";
             /// The column of the clusters, constant within a unit.
             cluster / get_cluster: String as into, r "cluster";
-            /// The column of the subgroups of [`by`], constant within a unit.
+            /// The column of the subgroups of [`fit_by`](Self::fit_by),
+            /// constant within a unit.
             by / get_by: String as into, r "by";
-            /// The covariates of [`heterogeneity`], constant within a unit.
+            /// The covariates of [`heterogeneity`](Self::heterogeneity),
+            /// constant within a unit.
             het_terms / get_het_terms: epistat_linalg::design::Terms as into, r "predict_het";
         }
     }
@@ -408,25 +411,26 @@ impl Dcdh {
     }
 
     /// The treatment paths of the switchers in the columns of `table` that
-    /// the roles name, as [`design`] gives them for the panel.
+    /// the roles name, as [`dcdh_design`](crate::engine::dcdh_design) gives them for the panel.
     ///
     /// # Errors
     ///
     /// [`Error::Input`] for a role that is not set, a column that is missing
     /// or of the wrong kind, or a null where none may be; otherwise as
-    /// [`design`].
+    /// [`dcdh_design`](crate::engine::dcdh_design).
     pub fn design(&self, table: &Table<'_>, coverage: f64) -> Result<DcdhDesign, Error> {
         design::design(&self.bind(table)?.view()?, self, coverage)
     }
 
     /// The periods of the switchers' first change in treatment in the
-    /// columns of `table` that the roles name, as [`first_switch_dates`]
-    /// gives them for the panel.
+    /// columns of `table` that the roles name, as
+    /// [`first_switch_dates`](crate::engine::first_switch_dates) gives them
+    /// for the panel.
     ///
     /// # Errors
     ///
     /// As [`design`](Self::design), and otherwise as
-    /// [`first_switch_dates`].
+    /// [`first_switch_dates`](crate::engine::first_switch_dates).
     pub fn first_switch_dates(
         &self,
         table: &Table<'_>,
@@ -437,12 +441,14 @@ impl Dcdh {
 
     /// The heterogeneity of the effects in the covariates
     /// [`het_terms`](Self::het_terms) names, in the columns of
-    /// `table` that the roles name, as [`heterogeneity`] gives it for the
-    /// panel.
+    /// `table` that the roles name, as
+    /// [`dcdh_heterogeneity`](crate::engine::dcdh_heterogeneity) gives it
+    /// for the panel.
     ///
     /// # Errors
     ///
-    /// As [`design`](Self::design), and otherwise as [`heterogeneity`].
+    /// As [`design`](Self::design), and otherwise as
+    /// [`dcdh_heterogeneity`](crate::engine::dcdh_heterogeneity).
     pub fn heterogeneity(
         &self,
         table: &Table<'_>,
@@ -463,12 +469,13 @@ impl Dcdh {
     }
 
     /// The estimator for the most common treatment paths of the switchers
-    /// in the columns of `table` that the roles name, as [`by_path`] gives
-    /// it for the panel.
+    /// in the columns of `table` that the roles name, as
+    /// [`dcdh_by_path`](crate::engine::dcdh_by_path) gives it for the panel.
     ///
     /// # Errors
     ///
-    /// As [`design`](Self::design), and otherwise as [`by_path`].
+    /// As [`design`](Self::design), and otherwise as
+    /// [`dcdh_by_path`](crate::engine::dcdh_by_path).
     pub fn fit_by_path(
         &self,
         table: &Table<'_>,

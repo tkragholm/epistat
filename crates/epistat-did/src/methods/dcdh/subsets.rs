@@ -13,7 +13,7 @@ use super::design::ranked_paths;
 use super::panel::prepare;
 use super::{DcdhFit, Dcdh, SwitchingPanel, counts, domain, estimate, validate};
 
-/// The estimates for one level of [`by`].
+/// The estimates for one level of [`dcdh_by`](crate::engine::dcdh_by).
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 pub struct DcdhSubgroup {
@@ -23,7 +23,7 @@ pub struct DcdhSubgroup {
     pub result: Result<DcdhFit, Error>,
 }
 
-/// The estimates for one treatment path of [`by_path`].
+/// The estimates for one treatment path of [`dcdh_by_path`](crate::engine::dcdh_by_path).
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 pub struct DcdhPathResult {

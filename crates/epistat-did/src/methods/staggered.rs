@@ -45,7 +45,7 @@ use crate::methods::att_gt::Design;
 ///
 /// ```
 /// use epistat_core::Codes;
-/// use epistat_did::StaggeredPanel;
+/// use epistat_did::engine::StaggeredPanel;
 ///
 /// // Two counties by their numbers, observed in 2004 and 2005; the first
 /// // is treated from 2005.
@@ -137,7 +137,7 @@ impl<'a> StaggeredPanel<'a> {
     /// the rows need no unit code and may come in any order.
     ///
     /// ```
-    /// use epistat_did::StaggeredPanel;
+    /// use epistat_did::engine::StaggeredPanel;
     /// use epistat_did::att_gt::Design;
     ///
     /// let year = [2005, 2004, 2005, 2004];
@@ -455,7 +455,7 @@ fn constant_by_unit<T: PartialEq>(
 /// into labels.
 ///
 /// ```
-/// use epistat_did::StaggeredPanelData;
+/// use epistat_did::engine::StaggeredPanelData;
 /// use epistat_did::att_gt::{AttGt, Comparison, SmallNeverTreated};
 ///
 /// // Rows in any order, units by their names.

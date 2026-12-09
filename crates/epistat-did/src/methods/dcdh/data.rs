@@ -14,8 +14,8 @@ use crate::error::Error;
 /// the unit as a `u32` code, the period as an `i64`, the outcome and the
 /// treatment, each `None` where missing. Optional columns add sampling
 /// weights, the controls, the strata of `trends_nonparam`, the clusters of
-/// the variance, the subgroups of [`by`](super::by) and the covariates of
-/// [`heterogeneity`](super::heterogeneity). Its key is
+/// the variance, the subgroups of [`Dcdh::fit_by`](super::Dcdh::fit_by) and the covariates of
+/// [`Dcdh::heterogeneity`](super::Dcdh::heterogeneity). Its key is
 /// [`epistat_core::Panel`]: the rows are sorted by unit and then period with
 /// no pair repeated, and [`Panel::sort_order`] gives the order for unsorted
 /// input. Labels become codes with [`epistat_core::Codes::from_labels`],
@@ -40,7 +40,7 @@ use crate::error::Error;
 /// treatment is never observed takes no part.
 ///
 /// ```
-/// use epistat_did::SwitchingPanel;
+/// use epistat_did::engine::SwitchingPanel;
 ///
 /// // Two units over three periods; the first switches on in period 2 and
 /// // off again in period 3, the second is never treated.
@@ -295,14 +295,14 @@ impl<'a> SwitchingPanelBuilder<'a> {
     }
 
     /// Subgroup codes, one per row and constant within a unit, for
-    /// [`by`](super::by).
+    /// [`Dcdh::fit_by`](super::Dcdh::fit_by).
     pub const fn subgroups(mut self, subgroups: &'a [u32]) -> Self {
         self.subgroups = Some(subgroups);
         self
     }
 
     /// Covariates of the heterogeneity regression, one row per row and
-    /// constant within a unit, for [`heterogeneity`](super::heterogeneity).
+    /// constant within a unit, for [`Dcdh::heterogeneity`](super::Dcdh::heterogeneity).
     pub const fn het_covariates(mut self, covariates: MatRef<'a, f64>) -> Self {
         self.het_covariates = Some(covariates);
         self

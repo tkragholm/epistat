@@ -3,7 +3,7 @@
 //! R's `did` codes a never-treated unit's `gname` as 0, and `fixest::sunab`
 //! and `etwfe` use 0, a period beyond the panel, `Inf` or `NA`. Here a
 //! never-treated unit's first treated period is `None`, and a cohort of 0
-//! among positive periods is refused by [`StaggeredPanel`](crate::StaggeredPanel),
+//! among positive periods is refused by [`StaggeredPanel`](crate::engine::StaggeredPanel),
 //! since it would read as a cohort treated before the panel.
 
 use epistat_core::InputError;
@@ -18,10 +18,10 @@ const LIMIT: f64 = 9_223_372_036_854_775_808.0;
 /// value is the period itself, which must be a whole number.
 ///
 /// ```
-/// use epistat_did::cohort;
+/// use epistat_did::engine::cohort_from_r;
 ///
 /// let gname = [2004.0, 0.0, f64::INFINITY, 2006.0];
-/// assert_eq!(cohort::from_r(&gname)?, vec![Some(2004), None, None, Some(2006)]);
+/// assert_eq!(cohort_from_r(&gname)?, vec![Some(2004), None, None, Some(2006)]);
 /// # Ok::<(), epistat_did::Error>(())
 /// ```
 ///

@@ -85,10 +85,10 @@
 //!
 //! The R reference is `DRDID` 1.2.2.
 
-mod data;
-pub mod nuisance;
+pub(crate) mod data;
+pub(crate) mod nuisance;
 
-pub use data::{Design, TwoPeriodData, TwoPeriodDataBuilder};
+pub(crate) use data::{Design, TwoPeriodData};
 
 use epistat_core::{Acceptances, CaseWeights, CodeOrder, Diagnostics, FitError, Missing, Table, WeightKind, Weights};
 use epistat_linalg::design::Terms;
@@ -501,35 +501,6 @@ fn estimate(data: &TwoPeriodData<'_>, spec: &TwoPeriod) -> Result<TwoPeriodFit, 
         }
     };
     finish(data, spec, fit)
-}
-
-/// The canonical 2x2 difference in means of a repeated cross-section without
-/// covariates: the change of the treated arm's weighted mean minus the
-/// comparison arm's, with the standard error
-/// `sqrt(sum over the four cells of v_c / n_c)`, `v_c` the weighted variance of
-/// the cell with divisor `sum w` and `n_c = (sum w)^2 / sum w^2` its effective
-/// size, and the normal interval at `level`.
-///
-/// # Errors
-///
-/// [`Error::Unsupported`] for a panel or covariates, and [`Error::EmptyCell`]
-/// for an arm and period without rows.
-pub fn two_by_two(data: &TwoPeriodData<'_>, level: Level) -> Result<Estimate, Error> {
-    let Design::RepeatedCrossSection { post, outcome } = data.design() else {
-        return Err(Error::Unsupported {
-            what: "the 2x2 difference in means on a panel",
-        });
-    };
-    if data.covariates().is_some() {
-        return Err(Error::Unsupported {
-            what: "covariates in the 2x2 difference in means",
-        });
-    }
-    let rows = (0..data.len()).map(|i| (data.treated()[i], post[i], outcome[i], data.weight(i)));
-    let summary = crate::methods::standard::summarize_two_by_two(rows)?;
-    let (att, se, ci) =
-        crate::methods::standard::estimate_att_from_summary(summary, level.confidence_value());
-    Ok(estimate_from(att, se, ci, level))
 }
 
 fn panel(

@@ -9,7 +9,7 @@ use crate::error::Error;
 
 use super::{Dcdh, SwitchingPanel, counts, domain, validate};
 
-/// One treatment path of [`design`].
+/// One treatment path of [`dcdh_design`](crate::engine::dcdh_design).
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 pub struct DcdhPath {
@@ -22,7 +22,7 @@ pub struct DcdhPath {
     pub share: f64,
 }
 
-/// The result of [`design`].
+/// The result of [`dcdh_design`](crate::engine::dcdh_design).
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 pub struct DcdhDesign {
@@ -37,7 +37,7 @@ pub struct DcdhDesign {
     pub coverage: f64,
 }
 
-/// One date of [`first_switch_dates`].
+/// One date of [`first_switch_dates`](crate::engine::first_switch_dates).
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 pub struct DcdhSwitchDate {

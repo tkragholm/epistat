@@ -186,7 +186,7 @@ pub(crate) fn fit_drdid_panel_propensity_coefficients(
 }
 
 /// The propensity score of the panel doubly robust estimator; see
-/// [`propensity`](crate::two_period::nuisance::propensity). The fields are
+/// [`propensity`](crate::engine::nuisance::propensity). The fields are
 /// those of [`NuisanceFit`] by the names `kept_columns`,
 /// `propensity_coefficients`, `iterations` and `converged`.
 #[non_exhaustive]
@@ -204,7 +204,7 @@ pub struct Propensity {
 }
 
 /// The two nuisance models of one panel doubly robust fit; see
-/// [`fit`](crate::two_period::nuisance::fit).
+/// [`fit`](crate::engine::nuisance::fit).
 ///
 /// The coefficient vectors cover the kept columns only, in the design's order.
 #[non_exhaustive]
@@ -212,7 +212,7 @@ pub struct Propensity {
 pub struct NuisanceFit {
     /// One flag per column of the estimators' design, true where the fit kept
     /// it, by the per-arm rule of
-    /// [`independent_columns`](crate::two_period::nuisance::independent_columns).
+    /// [`independent_columns`](crate::engine::nuisance::independent_columns).
     pub kept_columns: Vec<bool>,
     /// Propensity score coefficients.
     pub propensity_coefficients: Vec<f64>,

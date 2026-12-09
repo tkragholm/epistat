@@ -246,7 +246,7 @@
 
 pub(crate) mod error;
 pub(crate) mod estimators;
-pub mod inference;
+pub(crate) mod inference;
 pub(crate) mod methods;
 #[cfg(test)]
 mod tests;
@@ -254,19 +254,17 @@ pub(crate) mod types;
 pub(crate) mod util;
 
 pub use error::Error;
-pub use inference::did_clusters::{did_cluster_sums, did_covariance, did_standard_error};
 pub use methods::att_gt;
 pub use methods::att_gt::{Aggregation, Aggte, AttGt, AttGtFit};
 pub use methods::bacon;
 pub use methods::bacon::{Bacon, BaconComparison, BaconDecomposition, BaconKind, BaconWithin};
-pub use methods::cohort;
 pub use methods::continuous;
 pub use methods::continuous::ContDid;
 pub use methods::dcdh;
 pub use methods::dcdh::{
     Dcdh, DcdhAvgTimePeriods, DcdhBootstrap, DcdhBootstrapTerm, DcdhDesign, DcdhEffectsEqual, DcdhFit,
     DcdhHeterogeneity, DcdhPath, DcdhPathResult, DcdhSubgroup, DcdhSwitchDate,
-    DcdhSwitchDates, DcdhSwitchers, DcdhTerm, SwitchingPanel, SwitchingPanelBuilder,
+    DcdhSwitchDates, DcdhSwitchers, DcdhTerm,
 };
 pub use methods::did_cc;
 pub use methods::did_cc::DidCc;
@@ -282,10 +280,9 @@ pub use methods::imputation::{
 };
 pub use methods::missing;
 pub use methods::missing::{
-    CrossFitFolds, MissingAssumption, MissingData, MissingDataBuilder, MissingDid, MissingDidFit,
-    MissingFolds, MissingNuisance, MissingPredictions, NestedOutcome, NuisanceModels,
+    MissingAssumption, MissingDid, MissingDidFit, MissingFolds, MissingNuisance, NestedOutcome,
+    NuisanceModels,
 };
-pub use methods::staggered::{StaggeredPanel, StaggeredPanelBuilder, StaggeredPanelData};
 pub use methods::sunab;
 pub use methods::sunab::{
     SunabAggregate, SunabBins, SunabCell, SunabComparison, Sunab, SunabFit, SunabReference,
@@ -302,9 +299,38 @@ pub use methods::twfe;
 pub use methods::twfe::{Twfe, TwfeFit, TwfeForm, TwfeTerm};
 pub use methods::two_period;
 pub use methods::two_period::TwoPeriod;
-pub use methods::two_period::{TwoPeriodData, TwoPeriodDataBuilder};
 pub use methods::two_stage;
 pub use methods::two_stage::{TwoStage, TwoStageFit, TwoStageForm, TwoStageTerm};
+
+/// The validated views that the specifications bind a table to, and the
+/// functions that take views or slices where a specification has a table
+/// door. Each specification's `fit_data` takes one of these views; other
+/// crates and callers who hold their columns in place build them here.
+/// The views and functions follow the crate's version but are not part of
+/// its front page.
+pub mod engine {
+    pub use crate::inference::did_clusters::{did_cluster_sums, did_covariance, did_standard_error};
+    pub use crate::methods::cohort::from_r as cohort_from_r;
+    pub use crate::methods::continuous::data::{ContinuousData, ContinuousDataBuilder};
+    pub use crate::methods::dcdh::data::{SwitchingPanel, SwitchingPanelBuilder};
+    pub use crate::methods::dcdh::design::{design as dcdh_design, first_switch_dates};
+    pub use crate::methods::dcdh::het::heterogeneity as dcdh_heterogeneity;
+    pub use crate::methods::dcdh::subsets::{by as dcdh_by, by_path as dcdh_by_path};
+    pub use crate::methods::missing::data::{
+        CrossFitFolds, MissingData, MissingDataBuilder, MissingPredictions, cross_fit_folds,
+    };
+    pub use crate::methods::staggered::{StaggeredPanel, StaggeredPanelBuilder, StaggeredPanelData};
+    pub use crate::methods::triple_did::data::{TripleDidData, TripleDidDataBuilder};
+    pub use crate::methods::two_period::data::{
+        Design as TwoPeriodDesign, TwoPeriodData, TwoPeriodDataBuilder, two_by_two,
+    };
+
+    /// The nuisance models of the panel doubly robust estimator, fitted on
+    /// a [`TwoPeriodData`].
+    pub mod nuisance {
+        pub use crate::methods::two_period::nuisance::*;
+    }
+}
 
 // Types of other crates that the public signatures name, so that a caller
 // needs no second dependency, and no second version of one, to use them.
@@ -317,20 +343,14 @@ pub use epistat_linalg::MatRef;
 pub use epistat_optim::Error as OptimError;
 pub use epistat_stats::Error as StatsError;
 
-/// The names a first program needs: the specifications, the data views and
-/// their builders, the entry modules, and the `epistat_core` types their
-/// signatures use.
+/// The names a first program needs: the specifications, the entry
+/// modules, and the `epistat_core` types their signatures use.
 ///
 /// ```
 /// use epistat_did::prelude::*;
 ///
-/// let unit = [0, 0, 1, 1];
-/// let period = [1, 2, 1, 2];
-/// let cohort = [Some(2), Some(2), None, None];
-/// let y = [1.0, 3.0, 1.0, 1.5];
-/// let panel = StaggeredPanel::builder(&unit, &period, &cohort, &y).build()?;
-/// assert_eq!(panel.n_units(), 2);
-/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// let spec = Twfe::new().outcome("y").period("period").id("unit");
+/// assert!(spec.get_id().is_some());
 /// ```
 pub mod prelude {
     pub use crate::att_gt::{
@@ -341,10 +361,9 @@ pub mod prelude {
     pub use crate::triple_did::TripleDid;
     pub use crate::two_period::{NuisanceOptions, TwoPeriod, TwoPeriodEstimator};
     pub use crate::{
-        Bacon, Dcdh, Etwfe, Imputation, MissingData, MissingDid, StaggeredPanel,
-        StaggeredPanelBuilder, Sunab, SwitchingPanel, SynthDid, Twfe, TwfeForm, TwoPeriodData,
-        TwoPeriodDataBuilder, TwoStage, TwoStageForm, bacon, cohort, continuous, dcdh, did_cc,
-        etwfe, imputation, missing, sunab, synthdid, triple_did, twfe, two_period, two_stage,
+        Bacon, Dcdh, Etwfe, Imputation, MissingDid, Sunab, SynthDid, Twfe, TwfeForm, TwoStage,
+        TwoStageForm, bacon, continuous, dcdh, did_cc, etwfe, imputation, missing, sunab,
+        synthdid, triple_did, twfe, two_period, two_stage,
     };
     pub use epistat_core::{
         Bootstrap, CaseWeights, CellFailure, Covariance, Estimate, Estimator, EventStudy,

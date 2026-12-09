@@ -8,7 +8,7 @@
 //! failed, with that crate's error as the source. [`Classify`] gives a
 //! binding the concept and the crate that raised it.
 //!
-//! [`StaggeredPanel`]: crate::StaggeredPanel
+//! [`StaggeredPanel`]: crate::engine::StaggeredPanel
 
 use std::fmt;
 

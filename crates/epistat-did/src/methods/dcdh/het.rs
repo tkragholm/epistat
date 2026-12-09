@@ -13,7 +13,7 @@ use crate::error::Error;
 use super::panel::{index_of, ordered, prepare};
 use super::{Dcdh, SwitchingPanel, counts, domain, validate};
 
-/// One coefficient of [`heterogeneity`].
+/// One coefficient of [`dcdh_heterogeneity`](crate::engine::dcdh_heterogeneity).
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 pub struct DcdhHeterogeneity {

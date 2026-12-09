@@ -22,7 +22,7 @@
 //! outcome, and a column that is a combination of kept ones gives the same
 //! fitted values without it. R's `did` returns `NA` for the cell instead.
 //!
-//! [`crate::two_period::nuisance::independent_columns`] applies the same rule
+//! [`crate::engine::nuisance::independent_columns`] applies the same rule
 //! for a caller, either per arm, as the panel estimator does, or on the pooled
 //! rows, which is a weaker test. A column that passes the pooled test can still fail within one
 //! arm, and the estimator then drops it as well.

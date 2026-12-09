@@ -29,7 +29,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let fit = AttGt::new(Comparison::NotYetTreated)
         .outcome("y")
         .period("year")
-        .unit("id")
+        .id("id")
         .first_treated("first_treat")
         .fit(&panel)?;
     println!("{fit}");
@@ -60,8 +60,8 @@ The crate documentation has a table of the estimators: their data,
 comparison group by default, anticipation, covariates, whether they give the
 event study `epistat-honestdid` takes, and the R function each follows. A
 never-treated unit's first treated period is `None`; R's 0 is refused among
-positive periods, and `cohort::from_r` converts R's coding. Repeated
-cross-sections are built with `StaggeredPanel::cross_sections`.
+positive periods, and `engine::cohort_from_r` converts R's coding. Repeated
+cross-sections are built with `engine::StaggeredPanel::cross_sections`.
 
 Also the two-period doubly robust estimators of `DRDID`, including the
 improved and locally efficient ones; the efficient ATT(g,t) that combines all

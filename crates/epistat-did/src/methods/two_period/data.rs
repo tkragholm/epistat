@@ -46,7 +46,8 @@ pub enum Design<'a> {
 /// those of `did` with `clustervars`.
 ///
 /// ```
-/// use epistat_did::two_period::{self, TwoPeriodData, TwoPeriodOptions};
+/// use epistat_did::engine::TwoPeriodData;
+/// use epistat_did::two_period::TwoPeriod;
 /// use epistat_linalg::MatRef;
 ///
 /// let treated = [true, true, true, false, false, false, false];
@@ -55,7 +56,7 @@ pub enum Design<'a> {
 /// let data = TwoPeriodData::panel(&treated, &change)
 ///     .covariates(MatRef::from_column_major_slice(&age, 7, 1))
 ///     .build()?;
-/// let fit = two_period::estimate(&data, &TwoPeriodOptions::default())?;
+/// let fit = TwoPeriod::new().fit_data(&data)?;
 /// assert!(fit.estimate.estimate > 1.5);
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
@@ -330,4 +331,36 @@ mod tests {
             })
         });
     }
+}
+
+/// The canonical 2x2 difference in means of a repeated cross-section without
+/// covariates: the change of the treated arm's weighted mean minus the
+/// comparison arm's, with the standard error
+/// `sqrt(sum over the four cells of v_c / n_c)`, `v_c` the weighted variance of
+/// the cell with divisor `sum w` and `n_c = (sum w)^2 / sum w^2` its effective
+/// size, and the normal interval at `level`.
+///
+/// # Errors
+///
+/// [`Error::Unsupported`] for a panel or covariates, and [`Error::EmptyCell`]
+/// for an arm and period without rows.
+pub fn two_by_two(
+    data: &TwoPeriodData<'_>,
+    level: epistat_core::Level,
+) -> Result<epistat_core::Estimate, Error> {
+    let Design::RepeatedCrossSection { post, outcome } = data.design() else {
+        return Err(Error::Unsupported {
+            what: "the 2x2 difference in means on a panel",
+        });
+    };
+    if data.covariates().is_some() {
+        return Err(Error::Unsupported {
+            what: "covariates in the 2x2 difference in means",
+        });
+    }
+    let rows = (0..data.len()).map(|i| (data.treated()[i], post[i], outcome[i], data.weight(i)));
+    let summary = crate::methods::standard::summarize_two_by_two(rows)?;
+    let (att, se, ci) =
+        crate::methods::standard::estimate_att_from_summary(summary, level.confidence_value());
+    Ok(crate::inference::estimate_from(att, se, ci, level))
 }

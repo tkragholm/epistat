@@ -1,5 +1,5 @@
 //! The canonical 2x2 difference in means, behind
-//! [`two_period::two_by_two`](crate::two_period::two_by_two).
+//! [`engine::two_by_two`](crate::engine::two_by_two).
 
 use crate::error::Error;
 use crate::inference::normal_interval;
