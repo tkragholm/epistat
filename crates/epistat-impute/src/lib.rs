@@ -1,60 +1,64 @@
 //! Multiple imputation by chained equations, as `mice` does it, with results
 //! that do not depend on the number of threads.
 //!
-//! [`impute`] fills the missing cells of an [`Incomplete`] data set `m` times.
-//! Each incomplete column is imputed from a regression on the others, in turn
-//! and repeatedly, so that mixed variable types need no joint model. The
-//! imputed data sets are analysed one by one and pooled by Rubin's rules:
-//! [`Imputed::pool`] and [`Imputed::pool_vector`] hand the completed data
-//! to an analysis function, which returns an [`Analysis`] (an estimate with
-//! its standard error or its variance) or a [`VectorAnalysis`] (estimates
-//! with their covariance), and pool the estimates with
-//! `epistat_inference::pooling`. The complete-data degrees of freedom are a
-//! [`Dfcom`]; `Dfcom::Infinite` differs from `mice`, which takes the
-//! residual degrees of freedom of the analysis model when it has them. The
-//! [`prelude`] holds the names a first program needs.
+//! [`Impute`] is the specification of an imputation, `mice::mice`'s call:
+//! the seed, the number of data sets and iterations, and by column name the
+//! method, the predictors and the kind of each column. [`Impute::apply`]
+//! fills the nulls of a [`Table`](epistat_core::Table) `m` times. Each
+//! incomplete column is imputed from a regression on the others, in turn and
+//! repeatedly, so that mixed variable types need no joint model. The result,
+//! [`Imputed`], gives each completed data set as a table, and pools by
+//! Rubin's rules: [`Imputed::pool_fits`] fits any model to each completed
+//! table and pools its coefficients term by term, as
+//! `mice::pool(with(imp, model))`; [`Imputed::pool`] and
+//! [`Imputed::pool_vector`] pool what an analysis function returns, an
+//! [`Analysis`] (an estimate with its standard error or its variance) or a
+//! [`VectorAnalysis`] (estimates with their covariance). The complete-data
+//! degrees of freedom are inference's [`Dfcom`]; `Dfcom::INFINITE` differs
+//! from `mice`, which takes the residual degrees of freedom of the analysis
+//! model when it has them. The [`engine`] holds the data and models of an
+//! imputation given as numbers, and the [`prelude`] the names a first program
+//! needs.
 //!
-//! Imputing one column from another, then pooling the mean of the imputed
-//! column:
+//! Imputing one column from another, then pooling a regression:
 //!
 //! ```
 //! use epistat_impute::prelude::*;
+//! use epistat_glm::{Glm, Link};
+//! use epistat_linalg::design::Terms;
 //!
 //! let x: Vec<f64> = (0..40).map(f64::from).collect();
-//! let y: Vec<f64> = x.iter().map(|v| 2.0 * v + (v * 0.7).sin()).collect();
-//! let missing_y: Vec<bool> = (0..40).map(|i| i % 5 == 0).collect();
-//! let data = Incomplete::new(
-//!     vec![Column::Continuous(x), Column::Continuous(y)],
-//!     &[vec![false; 40], missing_y],
-//! )?;
-//! let spec = ImputeSpec::default_for(&data)?;
-//! let imputed = impute(&data, &spec, &ImputeOptions::default(), Seed(2026))?;
-//! let pooled = imputed.pool(Dfcom::Infinite, |columns| {
-//!     let n = columns[1].len() as f64;
-//!     let mean = columns[1].iter().sum::<f64>() / n;
-//!     let ss = columns[1].iter().map(|v| (v - mean).powi(2)).sum::<f64>();
-//!     Ok::<_, std::convert::Infallible>(Analysis::with_variance(mean, ss / (n - 1.0) / n))
-//! })?;
-//! assert_eq!(pooled.m, 5);
-//! # Ok::<(), epistat_impute::Error>(())
+//! let y: Vec<Option<f64>> = x
+//!     .iter()
+//!     .enumerate()
+//!     .map(|(i, v)| (i % 5 != 0).then(|| 2.0 * v + (v * 0.7).sin()))
+//!     .collect();
+//! let data = Table::builder().f64("x", &x).f64("y", &y).build()?;
+//! let imputed = Impute::new(Seed(2026)).apply(&data)?;
+//! let model = Glm::gaussian(Link::Identity).outcome("y").terms(Terms::new().numeric("x"));
+//! let pooled = imputed.pool_fits(&model, Dfcom::residual(40, 2))?;
+//! assert!(pooled.get("x").is_some());
+//! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
 //! ## From R
 //!
 //! | R | epistat |
 //! |---|---|
-//! | `mice::mice(data, m = 5, maxit = 5, seed = s)` | [`impute`]`(&data, &spec, &`[`ImputeOptions`]`::default(), `[`Seed`]`(s))` on an [`Incomplete`], with `m` and `max_iterations` as fields of the options |
-//! | the default `method` | [`ImputeSpec::default_for`]`(&data)?` |
-//! | `method = c(x = "pmm")`, `"norm"`, `"logreg"`, `"polyreg"`, `"sample"` | [`ImputeSpec::set_method`]`(&data, "x", `[`Method::pmm`]`())` and the other [`Method`] variants |
-//! | `predictorMatrix`, `visitSequence` | the fields `predictors` and `visit_order` of [`ImputeSpec`], or [`ImputeSpec::set_predictors`] |
-//! | `method = "~ I(a * b)"` | [`Method::Passive`] with a [`PassiveFn`] |
-//! | `mice::complete(imp, k)` | [`Imputed::completed`] |
-//! | `mice::pool(with(imp, lm(y ~ x)))` | [`Imputed::pool`] for one estimate and [`Imputed::pool_vector`] for several, with a [`Dfcom`] |
-//! | `mice::nelsonaalen(data, time, status)` | [`nelson_aalen`] with [`Ties`] |
+//! | `mice::mice(data, m = 5, maxit = 5, seed = s)` | [`Impute::new`]`(`[`Seed`]`(s)).m(5).max_iterations(5).apply(&data)` on a table whose nulls are the missing cells |
+//! | the default `method` | what [`Impute::apply`] gives a column that [`Impute::method`] does not name |
+//! | `method = c(x = "pmm")`, `"norm"`, `"logreg"`, `"polyreg"`, `"sample"` | [`Impute::method`]`("x", `[`ImputeMethod::pmm`]`())` and the other [`ImputeMethod`] variants |
+//! | `predictorMatrix`, `visitSequence` | [`Impute::predictors_of`] and [`Impute::visit_order`] |
+//! | an integer column as a factor, `as.factor(x)` | [`Impute::kind`]`("x", `[`VariableKind::Nominal`]`)` |
+//! | `method = "~ I(a * b)"` | [`ImputeMethod::Passive`] with a [`PassiveFn`] |
+//! | `mice::complete(imp, k)` | [`Imputed::table`] |
+//! | `mice::pool(with(imp, lm(y ~ x)))` | [`Imputed::pool_fits`] with the model's specification and a [`Dfcom`] |
+//! | `mice::pool` of one estimate or several | [`Imputed::pool`] and [`Imputed::pool_vector`] |
+//! | `mice::nelsonaalen(data, time, status)` | [`nelson_aalen`] with [`NelsonAalenTies`] |
 //!
 //! # Methods
 //!
-//! | [`Method`] | Column | `mice` |
+//! | [`ImputeMethod`] | Column | `mice` |
 //! |---|---|---|
 //! | `Norm` | continuous | `norm` |
 //! | `Pmm` | continuous | `pmm`, with `donors` and `matchtype` |
@@ -107,7 +111,7 @@
 //!
 //! # Streams
 //!
-//! [`impute`] takes the seed as an argument, a [`Seed`], so that it cannot be
+//! [`Impute::new`] takes the seed, a [`Seed`], so that it cannot be
 //! confused with a count; there is no default seed. Every
 //! draw comes from a [`SplitMix64`](epistat_rng::Stream) stream seeded from
 //! the seed, the chain, the iteration, the column and the row: the seed
@@ -173,6 +177,7 @@
 #![warn(missing_docs)]
 
 mod data;
+mod door;
 mod error;
 mod impute;
 #[doc(hidden)]
@@ -181,44 +186,47 @@ mod pool;
 mod spec;
 pub mod survival;
 
-pub use data::{Column, Incomplete, Mask};
 pub use epistat_core::Seed;
+pub use epistat_inference::pooling::{Dfcom, Pooled, PooledVector};
 pub use error::{Error, Result};
-pub use impute::{Imputed, impute};
-pub use pool::{Analysis, Dfcom, VectorAnalysis};
-pub use spec::{ImputeOptions, ImputeSpec, MatchType, Method, PassiveFn};
-pub use survival::{Ties, nelson_aalen};
+pub use impute::Imputed;
+pub use pool::{Analysis, PooledFit, VectorAnalysis};
+pub use spec::{Impute, ImputeMethod, MatchType, PassiveFn, VariableKind};
+pub use survival::{NelsonAalenTies, nelson_aalen};
+
+/// The data and models of an imputation given as numbers, for a caller that
+/// builds them itself: [`Impute::apply_data`] takes them. They have no
+/// promise beyond that of the crate's version.
+pub mod engine {
+    pub use crate::data::{Column, Incomplete, Mask};
+    pub use crate::spec::ImputeModels;
+}
 
 // Types of other crates that the public signatures name, so that a caller
 // needs no second dependency, and no second version of one, to use them.
-pub use epistat_core::{Classify, ErrorKind, InputError};
+pub use epistat_core::{Classify, Concept, InputError};
 pub use epistat_glm::Error as GlmError;
 pub use epistat_inference::Error as InferenceError;
 pub use epistat_rng::Error as RngError;
 
-/// The names a first program needs: the data and its builders, the options
-/// and the models of an imputation, the call and its result, the pooling and
-/// the pooled results.
+/// The names a first program needs: the specification and its choices, the
+/// result, the pooling and the pooled results.
 ///
 /// ```
 /// use epistat_impute::prelude::*;
 ///
-/// let data = Incomplete::new(
-///     vec![Column::Continuous(vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0])],
-///     &[vec![false, false, true, false, false, false]],
-/// )?
-/// .with_names(&["income"])?;
-/// let imputed = impute(&data, &ImputeSpec::default_for(&data)?, &ImputeOptions::default(), Seed(1))?;
-/// assert_eq!(imputed.completed(0)?[0].len(), 6);
-/// # Ok::<(), epistat_impute::Error>(())
+/// let income = [Some(1.0), Some(2.0), None, Some(4.0), Some(5.0), Some(6.0)];
+/// let data = Table::builder().f64("income", &income).build()?;
+/// let imputed = Impute::new(Seed(1)).apply(&data)?;
+/// assert_eq!(imputed.table(0)?.n_rows(), 6);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub mod prelude {
     pub use crate::{
-        Analysis, Column, Dfcom, ImputeOptions, ImputeSpec, Imputed, Incomplete, Mask, MatchType,
-        Method, PassiveFn, Seed, Ties, VectorAnalysis, impute, nelson_aalen,
+        Analysis, Dfcom, Impute, ImputeMethod, Imputed, MatchType, NelsonAalenTies, PassiveFn,
+        Pooled, PooledFit, PooledVector, Seed, VariableKind, VectorAnalysis, nelson_aalen,
     };
-    pub use epistat_core::{Covariance, Level};
-    pub use epistat_inference::pooling::{Pooled, PooledVector};
+    pub use epistat_core::{Covariance, Level, Table};
 }
 
 #[cfg(doctest)]

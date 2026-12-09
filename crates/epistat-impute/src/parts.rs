@@ -1,7 +1,7 @@
 //! The elementary steps of the imputation methods, each a function of its
 //! inputs and of the random draws it needs.
 //!
-//! [`impute`](crate::impute) calls these with draws from its streams. They are
+//! [`Impute::apply`](crate::Impute::apply) calls these with draws from its streams. They are
 //! public so that a test can inject the draws and compare an intermediate
 //! result with `mice`'s, which is how the methods are checked, and hidden from
 //! the documentation: they are not part of the API and may change in any
@@ -67,7 +67,9 @@
 use std::ops::Range;
 
 use epistat_core::CaseWeights;
-use epistat_glm::{Family, Glm, GlmData, Link, Multinom, MultinomData};
+use epistat_core::{FitError, FitPolicy};
+use epistat_glm::engine::{GlmData, MultinomData};
+use epistat_glm::{Family, Glm, Link, Multinom};
 use epistat_linalg::cholesky::{Pivot, cholesky_lower};
 use epistat_linalg::design::{independent_columns, select_columns};
 use epistat_linalg::{Mat, MatRef};
@@ -115,20 +117,33 @@ pub fn linear_fit(x: MatRef<'_, f64>, y: &[f64], column: usize) -> Result<Linear
             parameters: p,
         });
     }
-    let fit = Glm::new(Family::Gaussian, Link::Identity).fit(&GlmData::builder(x, y).build()?)?;
-    if !fit.converged {
-        return Err(Error::NotConverged { column });
-    }
-    let active: Vec<bool> = fit.coefficients.iter().map(Option::is_some).collect();
+    let fit = converged(
+        Glm::new(Family::Gaussian, Link::Identity).fit_data(&GlmData::builder(x, y).build()?),
+        column,
+    )?;
+    let active: Vec<bool> = fit.estimates().iter().map(Option::is_some).collect();
     let covariance =
-        unscaled_covariance(fit.covariance.as_slice(), &active, fit.dispersion, column)?;
+        unscaled_covariance(fit.covariance().as_slice(), &active, fit.dispersion(), column)?;
     Ok(LinearFit {
-        coefficients: fit.coefficients.iter().map(|c| c.unwrap_or(0.0)).collect(),
+        coefficients: fit.estimates().iter().map(|c| c.unwrap_or(0.0)).collect(),
         active,
         covariance,
-        rss: fit.deviance,
+        rss: fit.deviance(),
         df: (n - p) as f64,
     })
+}
+
+/// The fit of a regression, with a fit refused for not converging as
+/// [`Error::NotConverged`] of `column`.
+fn converged(
+    result: std::result::Result<epistat_glm::GlmFit, FitError<epistat_glm::GlmFit, epistat_glm::Error>>,
+    column: usize,
+) -> Result<epistat_glm::GlmFit> {
+    match result {
+        Ok(fit) => Ok(fit),
+        Err(FitError::Refused(_)) => Err(Error::NotConverged { column }),
+        Err(FitError::Failed(error)) => Err(Error::Glm(error)),
+    }
 }
 
 /// The covariance of the active coefficients divided by the dispersion, which
@@ -460,22 +475,26 @@ pub fn logistic_fit(
     let data = GlmData::builder(x, y)
         .case_weights(CaseWeights::new(weights).map_err(epistat_glm::Error::from)?)
         .build()?;
-    let fit = Glm::new(Family::Binomial, Link::Logit).fit(&data)?;
-    if !fit.converged {
-        return Err(Error::NotConverged { column });
-    }
+    // The augmented rows of `mice:::augment` stand in for a separation
+    // check: a fit that did not converge is still refused.
+    let fit = converged(
+        Glm::new(Family::Binomial, Link::Logit)
+            .policy(FitPolicy::strict().accept_separation())
+            .fit_data(&data),
+        column,
+    )?;
     let p = x.ncols();
-    let active: Vec<bool> = fit.coefficients.iter().map(Option::is_some).collect();
+    let active: Vec<bool> = fit.estimates().iter().map(Option::is_some).collect();
     let keep: Vec<usize> = (0..p).filter(|&j| active[j]).collect();
     let mut covariance = Vec::with_capacity(keep.len() * keep.len());
     for &i in &keep {
         for &j in &keep {
             covariance
-                .push(fit.covariance.as_slice()[i * p + j].ok_or(Error::Covariance { column })?);
+                .push(fit.covariance().as_slice()[i * p + j].ok_or(Error::Covariance { column })?);
         }
     }
     Ok(LogisticFit {
-        coefficients: fit.coefficients.iter().map(|c| c.unwrap_or(0.0)).collect(),
+        coefficients: fit.estimates().iter().map(|c| c.unwrap_or(0.0)).collect(),
         active,
         covariance,
     })
@@ -520,7 +539,16 @@ pub fn multinomial_fit(
         .case_weights(weights)
         .build()
         .map_err(Error::Multinom)?;
-    let fit = Multinom::default().fit(&data).map_err(Error::Multinom)?;
+    // `mice`'s polyreg uses its multinomial fit as it ends; the augmented
+    // rows stand in for a separation check.
+    let fit = Multinom::new()
+        .policy(
+            FitPolicy::strict()
+                .accept_non_convergence()
+                .accept_separation(),
+        )
+        .fit_data(&data)
+        .map_err(|e| Error::Multinom(e.into()))?;
     let pa = reduced.ncols();
     let mut coefficients = vec![0.0; (classes - 1) * p];
     for class in 0..classes - 1 {

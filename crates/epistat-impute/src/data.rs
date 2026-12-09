@@ -131,7 +131,7 @@ impl Column {
 /// reference count.
 ///
 /// [`Imputed`]: crate::Imputed
-/// [`impute`]: crate::impute
+/// [`impute`]: crate::Impute::apply
 #[derive(Clone, Debug, PartialEq)]
 pub struct Incomplete {
     parts: Arc<Parts>,
@@ -210,7 +210,7 @@ impl Incomplete {
     /// by name and a column an error names can be reported by its name.
     ///
     /// ```
-    /// use epistat_impute::{Column, Incomplete};
+    /// use epistat_impute::engine::{Column, Incomplete};
     ///
     /// let data = Incomplete::new(
     ///     vec![Column::Continuous(vec![1.0, 2.0]), Column::Binary(vec![0, 1])],

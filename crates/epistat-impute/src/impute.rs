@@ -11,43 +11,30 @@ use crate::parts::{
     SortedDonors, augmentation_of, class_from_uniform, class_probabilities, design_matrix,
     draw_coefficients, draw_linear, linear_fit, logistic_fit, multinomial_fit,
 };
-use crate::spec::{ImputeOptions, ImputeSpec, MatchType, Method};
+use crate::spec::{ImputeOptions, ImputeModels, MatchType, ImputeMethod};
 
 /// The imputed values of every incomplete column, the diagnostics of the
 /// chains and what the imputation had to repair.
 ///
 /// Only the imputed cells are stored, as `mids$imp` of `mice` does, not `m`
 /// copies of the data. The result keeps the data it was imputed from, shared
-/// and not copied, so [`completed`](Imputed::completed) builds a completed
-/// data set and [`pool`](Imputed::pool) analyses them without being handed
-/// the data again.
-#[non_exhaustive]
-#[derive(Clone, Debug, PartialEq)]
+/// and not copied, so [`table`](Imputed::table) builds a completed data set
+/// and [`pool`](Imputed::pool) and [`pool_fits`](Imputed::pool_fits) analyse
+/// them without being handed the data again.
+#[derive(Clone, Debug)]
 pub struct Imputed {
-    /// The number of data sets.
-    pub m: usize,
-    /// The number of iterations of each chain.
-    pub max_iterations: usize,
-    /// For each column the rows that were missing, in increasing order. Empty
-    /// for a complete column.
-    pub missing_rows: Vec<Vec<usize>>,
-    /// The imputed values, by column, data set and missing cell in the order of
-    /// `missing_rows`. A binary or categorical value is its code.
-    pub values: Vec<Vec<Vec<f64>>>,
-    /// The mean of the imputed cells of each column after each iteration, by
-    /// column and then data set times `max_iterations` plus iteration, as the
-    /// chain means of `mice`.
-    pub chain_mean: Vec<Vec<f64>>,
-    /// The variance of the imputed cells, laid out as `chain_mean`, `None`
-    /// where fewer than two cells are imputed.
-    pub chain_variance: Vec<Vec<Option<f64>>>,
-    /// The number of regressions fitted with a column of the design left out
-    /// because it was a linear combination of earlier ones.
-    pub n_aliased_dropped: usize,
-    /// The number of regressions that had the rows of `mice:::augment` added.
-    pub n_augmented: usize,
-    /// The data that were imputed.
+    m: usize,
+    max_iterations: usize,
+    missing_rows: Vec<Vec<usize>>,
+    values: Vec<Vec<Vec<f64>>>,
+    chain_mean: Vec<Vec<f64>>,
+    chain_variance: Vec<Vec<Option<f64>>>,
+    n_aliased_dropped: usize,
+    n_augmented: usize,
     data: Incomplete,
+    /// How each column is written back into a table, for data read from
+    /// one.
+    pub(crate) forms: Option<std::sync::Arc<[crate::door::Form]>>,
 }
 
 impl Imputed {
@@ -56,11 +43,67 @@ impl Imputed {
     pub const fn data(&self) -> &Incomplete {
         &self.data
     }
+
+    /// The number of data sets.
+    #[must_use]
+    pub const fn m(&self) -> usize {
+        self.m
+    }
+
+    /// The number of iterations of each chain.
+    #[must_use]
+    pub const fn max_iterations(&self) -> usize {
+        self.max_iterations
+    }
+
+    /// For each column the rows that were missing, in increasing order.
+    /// Empty for a complete column.
+    #[must_use]
+    pub fn missing_rows(&self) -> &[Vec<usize>] {
+        &self.missing_rows
+    }
+
+    /// The imputed values, by column, data set and missing cell in the order
+    /// of [`missing_rows`](Self::missing_rows). A binary or categorical
+    /// value is its code.
+    #[must_use]
+    pub fn values(&self) -> &[Vec<Vec<f64>>] {
+        &self.values
+    }
+
+    /// The mean of the imputed cells of each column after each iteration, by
+    /// column and then data set times `max_iterations` plus iteration, as
+    /// the chain means of `mice`.
+    #[must_use]
+    pub fn chain_mean(&self) -> &[Vec<f64>] {
+        &self.chain_mean
+    }
+
+    /// The variance of the imputed cells, laid out as
+    /// [`chain_mean`](Self::chain_mean), `None` where fewer than two cells
+    /// are imputed.
+    #[must_use]
+    pub fn chain_variance(&self) -> &[Vec<Option<f64>>] {
+        &self.chain_variance
+    }
+
+    /// The number of regressions fitted with a column of the design left out
+    /// because it was a linear combination of earlier ones.
+    #[must_use]
+    pub const fn n_aliased_dropped(&self) -> usize {
+        self.n_aliased_dropped
+    }
+
+    /// The number of regressions that had the rows of `mice:::augment` added.
+    #[must_use]
+    pub const fn n_augmented(&self) -> usize {
+        self.n_augmented
+    }
 }
 
 struct Context<'a> {
     data: &'a Incomplete,
-    spec: &'a ImputeSpec,
+    spec: &'a ImputeModels,
     options: &'a ImputeOptions,
     seed: u64,
     observed: Vec<Vec<usize>>,
@@ -123,23 +166,6 @@ struct ChainOutput {
 /// `seed`, the chain, the iteration, the column and the row. See the crate
 /// documentation for the methods, the streams and the survival predictors.
 ///
-/// ```
-/// use epistat_impute::{Column, ImputeOptions, ImputeSpec, Incomplete, Seed, impute};
-///
-/// let x: Vec<f64> = (0..40).map(f64::from).collect();
-/// let y: Vec<f64> = x.iter().map(|v| 2.0 * v + (v * 0.7).sin()).collect();
-/// let missing_y: Vec<bool> = (0..40).map(|i| i % 5 == 0).collect();
-/// let data = Incomplete::new(
-///     vec![Column::Continuous(x), Column::Continuous(y)],
-///     &[vec![false; 40], missing_y],
-/// )?;
-/// let spec = ImputeSpec::default_for(&data)?;
-/// let imputed = impute(&data, &spec, &ImputeOptions::default(), Seed(2026))?;
-/// assert_eq!(imputed.values[1].len(), 5); // five data sets
-/// assert_eq!(imputed.values[1][0].len(), 8); // eight missing cells each
-/// # Ok::<(), epistat_impute::Error>(())
-/// ```
-///
 /// # Errors
 ///
 /// [`Error`]: no data set or iteration, a method list or predictor list
@@ -149,9 +175,9 @@ struct ChainOutput {
 /// for its model, a categorical level that never occurs among the observed
 /// values, a regression that did not converge, and a covariance that is not
 /// positive definite.
-pub fn impute(
+pub(crate) fn impute(
     data: &Incomplete,
-    spec: &ImputeSpec,
+    spec: &ImputeModels,
     options: &ImputeOptions,
     seed: Seed,
 ) -> Result<Imputed> {
@@ -169,7 +195,7 @@ pub fn impute(
     let passive = spec
         .methods
         .iter()
-        .any(|m| matches!(m, Some(Method::Passive(_))));
+        .any(|m| matches!(m, Some(ImputeMethod::Passive(_))));
     let shared = (0..n_columns)
         .map(|j| {
             (!passive && missing[j].is_empty()).then(|| {
@@ -218,10 +244,11 @@ pub fn impute(
         n_aliased_dropped: aliased,
         n_augmented: augmented,
         data: data.clone(),
+        forms: None,
     })
 }
 
-fn validate(data: &Incomplete, spec: &ImputeSpec, options: &ImputeOptions) -> Result<()> {
+fn validate(data: &Incomplete, spec: &ImputeModels, options: &ImputeOptions) -> Result<()> {
     at_least_one("m", options.m)?;
     at_least_one("max_iterations", options.max_iterations)?;
     let n = data.n_columns();
@@ -247,16 +274,16 @@ fn validate(data: &Incomplete, spec: &ImputeSpec, options: &ImputeOptions) -> Re
                 let fits = matches!(
                     (method, column),
                     (
-                        Method::Norm | Method::Pmm { .. } | Method::Passive(_),
+                        ImputeMethod::Norm | ImputeMethod::Pmm { .. } | ImputeMethod::Passive(_),
                         Column::Continuous(_)
-                    ) | (Method::Logreg, Column::Binary(_))
-                        | (Method::Polyreg { .. }, Column::Nominal { .. })
-                        | (Method::Sample, _)
+                    ) | (ImputeMethod::Logreg, Column::Binary(_))
+                        | (ImputeMethod::Polyreg { .. }, Column::Nominal { .. })
+                        | (ImputeMethod::Sample, _)
                 );
                 if !fits {
                     return Err(Error::WrongType { column: j });
                 }
-                if matches!(method, Method::Pmm { donors: 0, .. }) {
+                if matches!(method, ImputeMethod::Pmm { donors: 0, .. }) {
                     return Err(Error::NoDonors { column: j });
                 }
             }
@@ -310,7 +337,7 @@ const fn code(value: f64) -> usize {
 fn column_seed(seed: u64, chain: usize, iteration: usize, column: usize) -> u64 {
     let mut s = splitmix64(seed);
     for part in [chain, iteration, column] {
-        s = replicate_seed(s, part as u64);
+        s = replicate_seed(Seed(s), part as u64).value();
     }
     s
 }
@@ -320,7 +347,7 @@ fn column_seed(seed: u64, chain: usize, iteration: usize, column: usize) -> u64 
 const PARAMETER_ROW: u64 = u64::MAX;
 
 fn row_stream(column_seed: u64, row: usize) -> Stream {
-    Stream::seeded(replicate_seed(column_seed, row as u64))
+    Stream::seeded(replicate_seed(Seed(column_seed), row as u64))
 }
 
 fn run_chain(ctx: &Context<'_>, chain: usize) -> Result<ChainOutput> {
@@ -454,11 +481,11 @@ fn impute_column(
     let uniform = |row: usize| row_stream(seed, row).uniform();
 
     match method {
-        Method::Sample => Ok(mis
+        ImputeMethod::Sample => Ok(mis
             .iter()
             .map(|&r| y_obs[row_stream(seed, r).below(y_obs.len())])
             .collect()),
-        Method::Passive(f) => {
+        ImputeMethod::Passive(f) => {
             let column = f.call(
                 completed
                     .full()
@@ -469,18 +496,18 @@ fn impute_column(
             }
             Ok(mis.iter().map(|&r| column[r]).collect())
         }
-        Method::Norm | Method::Pmm { .. } => {
+        ImputeMethod::Norm | ImputeMethod::Pmm { .. } => {
             let cols = predictor_columns(data, completed, &spec.predictors[j]);
             let x = design_matrix(&cols, obs);
             let fit = linear_fit(x.as_ref(), &y_obs, j)?;
             drop(x);
             out.aliased += usize::from(fit.n_active() < fit.active.len());
-            let mut stream = Stream::seeded(replicate_seed(seed, PARAMETER_ROW));
+            let mut stream = Stream::seeded(replicate_seed(Seed(seed), PARAMETER_ROW));
             let chi = stream.chi_square(fit.df)?;
             let mut z = vec![0.0; fit.n_active()];
             stream.fill_normals(&mut z);
             let draw = draw_linear(&fit, chi, &z, j)?;
-            if let Method::Pmm { donors, match_type } = method {
+            if let ImputeMethod::Pmm { donors, match_type } = method {
                 let (obs_beta, mis_beta) = match match_type {
                     MatchType::Fitted => (&fit.coefficients, &fit.coefficients),
                     MatchType::Mixed => (&fit.coefficients, &draw.beta),
@@ -511,14 +538,14 @@ fn impute_column(
                 Ok(cells)
             }
         }
-        Method::Logreg => {
+        ImputeMethod::Logreg => {
             let cols = predictor_columns(data, completed, &spec.predictors[j]);
             let (x_aug, y_aug, w_aug, used) = augmented_problem(&cols, obs, &y_obs, &[0.0, 1.0]);
             out.augmented += usize::from(used);
             let fit = logistic_fit(x_aug.as_ref(), &y_aug, &w_aug, j)?;
             drop((x_aug, y_aug, w_aug));
             out.aliased += usize::from(fit.active.iter().any(|&a| !a));
-            let mut stream = Stream::seeded(replicate_seed(seed, PARAMETER_ROW));
+            let mut stream = Stream::seeded(replicate_seed(Seed(seed), PARAMETER_ROW));
             let mut z = vec![0.0; fit.active.iter().filter(|&&a| a).count()];
             stream.fill_normals(&mut z);
             let beta =
@@ -532,7 +559,7 @@ fn impute_column(
                 .map(|(&r, &p)| f64::from(u8::from(uniform(r) <= p)))
                 .collect())
         }
-        Method::Polyreg { proper } => {
+        ImputeMethod::Polyreg { proper } => {
             let Column::Nominal { levels, .. } = &data.columns()[j] else {
                 return Err(Error::WrongType { column: j });
             };
@@ -544,7 +571,7 @@ fn impute_column(
             let fit = multinomial_fit(x_aug.as_ref(), &y_class, *levels, &w_aug)?;
             out.aliased += usize::from(fit.active.iter().any(|&a| !a));
             let coefficients = if *proper {
-                let mut stream = Stream::seeded(replicate_seed(seed, PARAMETER_ROW));
+                let mut stream = Stream::seeded(replicate_seed(Seed(seed), PARAMETER_ROW));
                 let mut z = vec![0.0; fit.n_free()];
                 stream.fill_normals(&mut z);
                 fit.draw(&z, j)?

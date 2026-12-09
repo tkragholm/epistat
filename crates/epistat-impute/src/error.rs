@@ -5,9 +5,10 @@
 //! shared [`InputError`]. The input errors that name a column of the data,
 //! such as a method that does not apply to its type, have variants of their
 //! own. The rest are failures of a regression or a draw on accepted input.
-//! [`Classify`] gives a binding the kind and a stable code.
+//! [`Classify`] gives a binding the concept and the crate that raised the
+//! error.
 
-use epistat_core::{Classify, ErrorKind, InputError};
+use epistat_core::{Classify, Concept, InputError};
 use epistat_glm::Error as GlmError;
 use epistat_inference::Error as InferenceError;
 
@@ -21,7 +22,7 @@ pub enum Error {
     /// is not finite, a status other than 0 and 1.
     #[error(transparent)]
     Input(#[from] InputError),
-    /// `impute.value`: an observed binary value is not 0 or 1, or a code lies
+    /// `input.domain`: an observed binary value is not 0 or 1, or a code lies
     /// outside the levels of its column.
     #[error("column {column}, row {row}: the value is not valid for the column's type")]
     Value {
@@ -30,7 +31,7 @@ pub enum Error {
         /// The row.
         row: usize,
     },
-    /// `impute.levels`: a categorical column has fewer than two levels.
+    /// `input.domain`: a categorical column has fewer than two levels.
     #[error("column {column} has {levels} levels, at least 2 are needed")]
     Levels {
         /// The column.
@@ -38,7 +39,7 @@ pub enum Error {
         /// Its number of levels.
         levels: usize,
     },
-    /// `impute.empty_level`: a categorical column that is imputed or used as a
+    /// `input.domain`: a categorical column that is imputed or used as a
     /// predictor has a level that never occurs among its observed values.
     #[error("column {column}: level {level} does not occur among the observed values")]
     EmptyLevel {
@@ -47,39 +48,39 @@ pub enum Error {
         /// The level.
         level: usize,
     },
-    /// `impute.method_on_complete`: a column without missing cells has a
+    /// `unsupported.combination`: a column without missing cells has a
     /// method.
     #[error("column {column} has no missing cells but has a method")]
     MethodOnComplete {
         /// The column.
         column: usize,
     },
-    /// `impute.no_method`: an incomplete column has no method.
+    /// `unsupported.option`: an incomplete column has no method.
     #[error("column {column} has missing cells but no method")]
     NoMethod {
         /// The column.
         column: usize,
     },
-    /// `impute.no_donors`: predictive mean matching is asked for with no donor.
+    /// `input.domain`: predictive mean matching is asked for with no donor.
     #[error("column {column}: predictive mean matching needs at least one donor")]
     NoDonors {
         /// The column.
         column: usize,
     },
-    /// `impute.wrong_type`: the method does not apply to the column's type,
+    /// `input.column_kind`: the method does not apply to the column's type,
     /// such as a logistic regression of a continuous column.
     #[error("column {column}: the method does not apply to the column's type")]
     WrongType {
         /// The column.
         column: usize,
     },
-    /// `impute.nothing_observed`: a column has no observed value.
+    /// `input.empty`: a column has no observed value.
     #[error("column {column} has no observed value")]
     NothingObserved {
         /// The column.
         column: usize,
     },
-    /// `impute.predictor`: a predictor list names a column that does not exist,
+    /// `input.domain`: a predictor list names a column that does not exist,
     /// the column itself, or the same column twice.
     #[error("column {column}: predictor {predictor} is not valid")]
     Predictor {
@@ -88,23 +89,23 @@ pub enum Error {
         /// The offending predictor.
         predictor: usize,
     },
-    /// `impute.unknown_column`: no column has the name given.
+    /// `input.no_column`: no column has the name given.
     #[error("no column is called {name:?}")]
     UnknownColumn {
         /// The name given.
         name: String,
     },
-    /// `impute.duplicate_name`: two columns were given the same name.
+    /// `input.duplicate`: two columns were given the same name.
     #[error("two columns are called {name:?}")]
     DuplicateName {
         /// The name.
         name: String,
     },
-    /// `impute.visit_order`: the visit order does not list each incomplete
+    /// `input.domain`: the visit order does not list each incomplete
     /// column exactly once.
     #[error("the visit order must list each incomplete column once")]
     VisitOrder,
-    /// `impute.too_few_observed`: a column has too few observed rows for its
+    /// `fit.singular`: a column has too few observed rows for its
     /// regression.
     #[error("column {column}: {observed} observed rows for {parameters} parameters")]
     TooFewObserved {
@@ -115,14 +116,14 @@ pub enum Error {
         /// The parameters of its model, with the intercept.
         parameters: usize,
     },
-    /// `impute.passive`: a passive function returned a column of the wrong
+    /// `input.domain`: a passive function returned a column of the wrong
     /// length or a value that is not finite at a missing cell.
     #[error("column {column}: the passive function returned an invalid column")]
     Passive {
         /// The column.
         column: usize,
     },
-    /// `impute.covariance`: the covariance of the coefficients is undefined or
+    /// `fit.numerical`: the covariance of the coefficients is undefined or
     /// has no Cholesky factor.
     #[error(
         "column {column}: the covariance of the coefficients is undefined or not positive definite"
@@ -131,19 +132,19 @@ pub enum Error {
         /// The column.
         column: usize,
     },
-    /// `impute.not_converged`: a regression did not converge.
+    /// `fit.not_converged`: a regression did not converge.
     #[error("column {column}: the regression did not converge")]
     NotConverged {
         /// The column.
         column: usize,
     },
-    /// `impute.not_finite`: a predicted value or a draw was not finite.
+    /// `fit.numerical`: a predicted value or a draw was not finite.
     #[error("column {column}: a predicted value is not finite")]
     NotFinite {
         /// The column.
         column: usize,
     },
-    /// `impute.analysis`: an analysis function passed to the pooling returned
+    /// `fit.numerical`: an analysis function passed to the pooling returned
     /// an error.
     #[error("the analysis of data set {set} failed: {source}")]
     Analysis {
@@ -153,7 +154,7 @@ pub enum Error {
         #[source]
         source: Box<dyn std::error::Error + Send + Sync>,
     },
-    /// `impute.undefined_covariance`: the covariance an analysis passed to
+    /// `fit.undefined`: the covariance an analysis passed to
     /// the vector pooling returned has an undefined entry.
     #[error("the covariance of the analysis of data set {set} has an undefined entry")]
     UndefinedCovariance {
@@ -172,65 +173,75 @@ pub enum Error {
     /// The estimates could not be pooled.
     #[error(transparent)]
     Pooling(#[from] InferenceError),
+    /// The fit of data set `set` by [`Imputed::pool_fits`] failed or was
+    /// refused; its concept and origin are those of the fit's error.
+    ///
+    /// [`Imputed::pool_fits`]: crate::Imputed::pool_fits
+    #[error("the fit to data set {set} failed: {error}")]
+    Fit {
+        /// The data set.
+        set: usize,
+        /// The fit's error.
+        error: Box<dyn Classify>,
+    },
+    /// `input.not_constant`: the fits pooled by [`Imputed::pool_fits`] do
+    /// not have the same coefficients, as when a factor level is absent from
+    /// one completed data set.
+    ///
+    /// [`Imputed::pool_fits`]: crate::Imputed::pool_fits
+    #[error("the fit to data set {set} has other coefficients than the first")]
+    Terms {
+        /// The data set.
+        set: usize,
+    },
 }
 
 impl Classify for Error {
-    fn kind(&self) -> ErrorKind {
-        match self {
-            Self::Input(error) => error.kind(),
-            Self::Glm(error) | Self::Multinom(error) => error.kind(),
-            Self::Draw(error) => error.kind(),
-            Self::Pooling(error) => error.kind(),
-            Self::Value { .. }
-            | Self::Levels { .. }
-            | Self::EmptyLevel { .. }
-            | Self::MethodOnComplete { .. }
-            | Self::NoMethod { .. }
-            | Self::NoDonors { .. }
-            | Self::WrongType { .. }
-            | Self::NothingObserved { .. }
-            | Self::Predictor { .. }
-            | Self::UnknownColumn { .. }
-            | Self::DuplicateName { .. }
-            | Self::VisitOrder
-            | Self::TooFewObserved { .. }
-            | Self::Passive { .. } => ErrorKind::Input,
-            Self::Covariance { .. }
-            | Self::NotConverged { .. }
-            | Self::NotFinite { .. }
-            | Self::Analysis { .. }
-            | Self::UndefinedCovariance { .. } => ErrorKind::Numerical,
-        }
-    }
-
-    fn code(&self) -> &'static str {
+    fn code(&self) -> Concept {
         match self {
             Self::Input(error) => error.code(),
             Self::Glm(error) | Self::Multinom(error) => error.code(),
             Self::Draw(error) => error.code(),
             Self::Pooling(error) => error.code(),
-            Self::Value { .. } => "impute.value",
-            Self::Levels { .. } => "impute.levels",
-            Self::EmptyLevel { .. } => "impute.empty_level",
-            Self::MethodOnComplete { .. } => "impute.method_on_complete",
-            Self::NoMethod { .. } => "impute.no_method",
-            Self::NoDonors { .. } => "impute.no_donors",
-            Self::WrongType { .. } => "impute.wrong_type",
-            Self::NothingObserved { .. } => "impute.nothing_observed",
-            Self::Predictor { .. } => "impute.predictor",
-            Self::UnknownColumn { .. } => "impute.unknown_column",
-            Self::DuplicateName { .. } => "impute.duplicate_name",
-            Self::VisitOrder => "impute.visit_order",
-            Self::TooFewObserved { .. } => "impute.too_few_observed",
-            Self::Passive { .. } => "impute.passive",
-            Self::Covariance { .. } => "impute.covariance",
-            Self::NotConverged { .. } => "impute.not_converged",
-            Self::NotFinite { .. } => "impute.not_finite",
-            Self::Analysis { .. } => "impute.analysis",
-            Self::UndefinedCovariance { .. } => "impute.undefined_covariance",
+            Self::Fit { error, .. } => error.code(),
+            Self::Value { .. }
+            | Self::Levels { .. }
+            | Self::EmptyLevel { .. }
+            | Self::NoDonors { .. }
+            | Self::Predictor { .. }
+            | Self::VisitOrder
+            | Self::Passive { .. } => Concept::Domain,
+            Self::MethodOnComplete { .. } => Concept::UnsupportedCombination,
+            Self::NoMethod { .. } => Concept::UnsupportedOption,
+            Self::WrongType { .. } => Concept::ColumnKind,
+            Self::NothingObserved { .. } => Concept::Empty,
+            Self::UnknownColumn { .. } => Concept::NoColumn,
+            Self::DuplicateName { .. } => Concept::Duplicate,
+            Self::TooFewObserved { .. } => Concept::Singular,
+            Self::NotConverged { .. } => Concept::NotConverged,
+            Self::Covariance { .. } | Self::NotFinite { .. } | Self::Analysis { .. } => {
+                Concept::Numerical
+            }
+            Self::UndefinedCovariance { .. } => Concept::Undefined,
+            Self::Terms { .. } => Concept::NotConstant,
+        }
+    }
+
+    /// `"epistat-impute"`, or for a wrapped error of another crate the
+    /// crate that raised it.
+    fn origin(&self) -> &'static str {
+        match self {
+            Self::Glm(error) | Self::Multinom(error) => error.origin(),
+            Self::Draw(error) => error.origin(),
+            Self::Pooling(error) => error.origin(),
+            Self::Fit { error, .. } => error.origin(),
+            _ => ORIGIN,
         }
     }
 }
+
+/// The crate name every error raised here reports as its origin.
+pub(crate) const ORIGIN: &str = "epistat-impute";
 
 impl Error {
     /// The column of the data the error is about, for the errors that name

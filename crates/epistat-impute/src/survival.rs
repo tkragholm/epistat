@@ -15,15 +15,15 @@
 //!
 //! ```text
 //! H(t) = sum over event times s <= t of  h_s
-//! h_s  = d_s / n_s                        (Ties::Breslow)
-//! h_s  = sum_{k=0}^{d_s-1} 1 / (n_s - k)  (Ties::Efron)
+//! h_s  = d_s / n_s                        (NelsonAalenTies::Breslow)
+//! h_s  = sum_{k=0}^{d_s-1} 1 / (n_s - k)  (NelsonAalenTies::Efron)
 //! ```
 //!
 //! with `d_s` the events at time `s` and `n_s` the number with `T >= s`.
 //! The two agree without tied event times. The sort is `O(n log n)`.
-//! `Ties::Efron` is `mice::nelsonaalen`, which evaluates
+//! `NelsonAalenTies::Efron` is `mice::nelsonaalen`, which evaluates
 //! `survival::basehaz(coxph(Surv(time, status) ~ 1))` at each person's time,
-//! and `coxph` handles ties as Efron does. `Ties::Breslow` is the textbook
+//! and `coxph` handles ties as Efron does. `NelsonAalenTies::Breslow` is the textbook
 //! Nelson-Aalen estimator, `coxph(ties = "breslow")`. A person's own event at
 //! `T_i` is included in `H(T_i)`.
 //!
@@ -41,7 +41,7 @@ use crate::error::{Result, length};
 
 /// How the hazard of a time with tied events is formed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Ties {
+pub enum NelsonAalenTies {
     /// `d / n`: every tied event has the whole risk set as denominator.
     Breslow,
     /// `1/n + 1/(n-1) + ... + 1/(n-d+1)`: each tied event leaves the risk set
@@ -59,7 +59,7 @@ pub enum Ties {
 /// ([`InputError::Length`]), a time that is not finite
 /// ([`InputError::NotFinite`]) or negative, or a status other than 0 and 1
 /// ([`InputError::Domain`], with its row).
-pub fn nelson_aalen(time: &[f64], status: &[i32], ties: Ties) -> Result<Vec<f64>> {
+pub fn nelson_aalen(time: &[f64], status: &[i32], ties: NelsonAalenTies) -> Result<Vec<f64>> {
     check::non_empty("time", time.len())?;
     length("status", time.len(), status.len())?;
     check::finite("time", time)?;
@@ -97,8 +97,8 @@ pub fn nelson_aalen(time: &[f64], status: &[i32], ties: Ties) -> Result<Vec<f64>
             end += 1;
         }
         match ties {
-            Ties::Breslow => cumulative += events as f64 / at_risk as f64,
-            Ties::Efron => {
+            NelsonAalenTies::Breslow => cumulative += events as f64 / at_risk as f64,
+            NelsonAalenTies::Efron => {
                 for k in 0..events {
                     cumulative += 1.0 / (at_risk - k) as f64;
                 }
