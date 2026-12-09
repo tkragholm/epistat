@@ -41,7 +41,7 @@
 //! ## Sums
 //!
 //! The group sums `S_f` and the point's `A` and `c` are fixed-point sums
-//! ([`FixedPoint`]): each term is rounded to [`Within::sums`] decimals and the
+//! ([`FixedPoint`]): each term is rounded to [`Within::decimals`] decimals and the
 //! terms are added exactly, so the point estimate does not depend on the order
 //! of the rows. A column with large values needs few enough decimals that the
 //! scaled total stays below `10^38`.
@@ -92,15 +92,21 @@
 //!    designs: bias from non-shared confounders and measurement error.
 //!    Epidemiology. 2012;23(5):713-20. doi:10.1097/EDE.0b013e31825fa230
 
-use epistat_core::{Bootstrap, check};
+use epistat_core::{
+    Acceptances, Bootstrap, CodeOrder, Coefficients, Covariance, Diagnostics, EffectScale,
+    Estimator, FitError, Fitted, Glance, InputError, Level, Table, Tidy, VarianceKind, Weights,
+    check,
+};
 use epistat_inference::Clusters;
 use epistat_inference::bootstrap::{Replicated, cluster_totals};
+use epistat_linalg::design::{Coding, Intercept, Terms};
 use epistat_linalg::small::solve_dropping_aliased;
 use epistat_stats::sum::decimal::FixedPoint;
 use epistat_stats::sum::exact_by_group;
 use rayon::prelude::*;
 
 use crate::Error;
+use crate::bind::{self, Roles};
 use crate::error::{length, weights};
 
 /// The share of a regressor's own sum of squares below which its pivot is
@@ -120,45 +126,138 @@ pub enum Centre {
     Sample,
 }
 
-/// The controls of a fit by [`Within::fit`].
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Within {
-    /// Which rows share an absorbed intercept.
-    pub centre: Centre,
-    /// The decimals of the fixed-point sums.
-    pub sums: FixedPoint,
-    /// A pivot at most this share of `max(A_aa, 1)` drops regressor `a`.
-    pub tolerance: f64,
-    /// The leading regressors kept without the test.
-    pub always_keep: usize,
+epistat_core::spec! {
+    /// The weighted linear model with one absorbed factor and the pairs
+    /// cluster bootstrap of its coefficients: the outcome, weights and
+    /// clusters by name, the covariates as terms, and the controls of the
+    /// [module](self).
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct Within {
+        required {
+            /// Which rows share an absorbed intercept.
+            centre / get_centre: Centre, r _;
+            /// The decimals of the fixed-point sums.
+            decimals / get_decimals: u32, r _;
+        }
+        optional {
+            /// The covariates, built into the design without a column of
+            /// ones, which the centring absorbs.
+            terms / get_terms: Terms = Terms::new(), r "formula";
+            /// A pivot at most this share of $\max(A_{aa}, 1)$ drops
+            /// regressor $a$.
+            tolerance / get_tolerance: f64 = ALIAS_TOLERANCE, r _;
+            /// The leading regressors kept without the test.
+            always_keep / get_always_keep: usize = 1, r _;
+            /// The level of every interval the fit reports.
+            level / get_level: Level = Level::P95, r "level";
+            /// The order in which the cluster role numbers its labels.
+            cluster_order / get_cluster_order: CodeOrder = CodeOrder::Natural, r _;
+        }
+        maybe {
+            /// The column of the outcome.
+            outcome / get_outcome: String, r "formula";
+            /// The column of the weights, 1 for every row without it.
+            weights / get_weights: Weights, r "weights";
+            /// The column of the clusters, the groups of
+            /// [`Centre::Groups`] and the units the bootstrap draws.
+            cluster / get_cluster: String, r "cluster";
+            /// The replicates and seed of the bootstrap, none without it.
+            bootstrap / get_bootstrap: Bootstrap, r "R";
+        }
+    }
 }
 
-/// The coefficients of a fit by [`Within::fit`], one per regressor in the
-/// order given.
-#[non_exhaustive]
+/// The coefficients of a fit by [`Within`], one per regressor in the order
+/// of the design.
 #[derive(Clone, Debug, PartialEq)]
 pub struct WithinFit {
-    /// Each coefficient at the point and in each replicate, `None` where the
-    /// regressor was left out.
-    pub coefficients: Vec<Replicated>,
+    coefficients: Vec<Replicated>,
+    names: Option<Vec<String>>,
+    coding: Option<Coding>,
+    level: Level,
+    diagnostics: Diagnostics,
+}
+
+impl WithinFit {
+    /// Each coefficient at the point and in each replicate, `None` where
+    /// the regressor was left out.
+    #[must_use]
+    pub fn estimates(&self) -> &[Replicated] {
+        &self.coefficients
+    }
 }
 
 impl Within {
-    /// The controls for `centre`, with sums to `sums` decimals,
-    /// [`ALIAS_TOLERANCE`] and the first regressor kept without the test.
-    #[must_use]
-    pub fn new(centre: Centre, sums: FixedPoint) -> Self {
-        Self {
-            centre,
-            sums,
-            tolerance: ALIAS_TOLERANCE,
-            always_keep: 1,
-        }
+    /// Fits the model to `data`: the outcome, weights and clusters read from
+    /// the columns the specification names and the design built from its
+    /// terms without a column of ones, with the bootstrap of the
+    /// specification.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Input`] for an outcome or cluster role that is not set, a
+    /// column that is missing, of the wrong kind or null, and decimals out of
+    /// range; [`Error::Design`] when the design cannot be built; and the
+    /// errors of [`fit_data`](Self::fit_data).
+    pub fn fit(&self, data: &Table<'_>) -> Result<WithinFit, FitError<WithinFit, Error>> {
+        Ok(self.fit_counted(data, None)?)
+    }
+
+    fn fit_counted(&self, data: &Table<'_>, counts: Option<&[u32]>) -> Result<WithinFit, Error> {
+        let roles = Roles {
+            outcome: self.outcome.as_deref(),
+            weights: self.weights.as_ref(),
+            offset: None,
+            cluster: Some(
+                self.cluster
+                    .as_deref()
+                    .ok_or(InputError::RoleNotSet { role: "cluster" })?,
+            ),
+            cluster_order: self.cluster_order,
+            terms: &self.terms,
+            intercept: Intercept::Absorbed,
+        };
+        let bound = bind::bind(&roles, data, counts)?;
+        let x = bound.design.x();
+        let columns: Vec<&[f64]> = (0..x.ncols())
+            .map(|j| {
+                x.col(j)
+                    .try_as_col_major()
+                    .map_or(&[][..], |column| column.as_slice())
+            })
+            .collect();
+        let ones;
+        let weight = match bound.weights() {
+            Some(w) => w,
+            None => {
+                ones = vec![1.0; data.n_rows()];
+                &ones
+            }
+        };
+        let clusters = bound
+            .clusters
+            .as_ref()
+            .ok_or(InputError::RoleNotSet { role: "cluster" })?;
+        let bootstrap = self
+            .bootstrap
+            .unwrap_or(Bootstrap::new(0, epistat_core::Seed(0)));
+        let mut fit = self.fit_data(
+            bound.outcome.values(),
+            &columns,
+            weight,
+            clusters,
+            bootstrap,
+        )?;
+        fit.names = Some(bound.design.names().to_vec());
+        fit.coding = Some(bound.design.coding().clone());
+        Ok(fit)
     }
 
     /// Fit `y` on the `columns` with the absorbed intercepts of
-    /// the `centre` field, weights `weight`, and the pairs cluster
-    /// bootstrap over `clusters`. See the [module documentation](self).
+    /// the specification's centre, weights `weight`, and the pairs cluster
+    /// bootstrap over `clusters`, the engine of [`fit`](Self::fit). The
+    /// specification's roles, terms and bootstrap are not read. See the
+    /// [module documentation](self).
     ///
     /// # Errors
     ///
@@ -166,7 +265,7 @@ impl Within {
     /// another length than `y`, a value that is not finite, or a weight that
     /// is negative or not finite; [`Error::Undefined`] for a group of zero
     /// total weight; [`Error::Sum`] for a fixed-point total out of range.
-    pub fn fit(
+    pub fn fit_data(
         &self,
         y: &[f64],
         columns: &[&[f64]],
@@ -188,9 +287,10 @@ impl Within {
         weights("weight", weight)?;
         length("clusters", n, clusters.len())?;
 
-        let centred = self.centre(y, columns, weight, clusters)?;
-        let terms = Terms::new(k);
-        let (point_totals, per_cluster) = self.totals(&centred, weight, clusters, &terms)?;
+        let sums = FixedPoint::new(self.decimals).map_err(Error::Sum)?;
+        let centred = self.centre_columns(sums, y, columns, weight, clusters)?;
+        let terms = Layout::new(k);
+        let (point_totals, per_cluster) = Self::totals(sums, &centred, weight, clusters, &terms)?;
         let point = self.solve(&terms, &point_totals)?;
 
         let views: Vec<&[f64]> = per_cluster.iter().map(Vec::as_slice).collect();
@@ -206,12 +306,19 @@ impl Within {
         let coefficients = (0..k)
             .map(|a| Replicated::new(point[a], draws.iter().map(|draw| draw[a]).collect()))
             .collect();
-        Ok(WithinFit { coefficients })
+        Ok(WithinFit {
+            coefficients,
+            names: None,
+            coding: None,
+            level: self.level,
+            diagnostics: Diagnostics::new(Acceptances::none()),
+        })
     }
 
     /// The centred regressors and then the centred outcome, column by column.
-    fn centre(
+    fn centre_columns(
         &self,
+        fixed_point: FixedPoint,
         y: &[f64],
         columns: &[&[f64]],
         weight: &[f64],
@@ -227,16 +334,16 @@ impl Within {
         let mut value_sums = vec![vec![0_i128; groups]; values.len()];
         for (i, &w) in weight.iter().enumerate() {
             let group = group_of(i);
-            self.sums.add(&mut weight_sums[group], w).map_err(fixed)?;
+            fixed_point.add(&mut weight_sums[group], w).map_err(fixed)?;
             for (sums, column) in value_sums.iter_mut().zip(&values) {
-                self.sums
+                fixed_point
                     .add(&mut sums[group], w * column[i])
                     .map_err(fixed)?;
             }
         }
         let totals: Vec<f64> = weight_sums
             .iter()
-            .map(|&total| self.sums.value(total))
+            .map(|&total| fixed_point.value(total))
             .collect::<Result<_, _>>()
             .map_err(fixed)?;
         if totals.iter().any(|&total| total <= 0.0) && !y.is_empty() {
@@ -249,7 +356,7 @@ impl Within {
                 let means: Vec<f64> = sums
                     .iter()
                     .zip(&totals)
-                    .map(|(&sum, &total)| Ok(self.sums.value(sum)? / total))
+                    .map(|(&sum, &total)| Ok(fixed_point.value(sum)? / total))
                     .collect::<Result<_, epistat_stats::Error>>()
                     .map_err(fixed)?;
                 Ok(column
@@ -264,11 +371,11 @@ impl Within {
     /// The point's fixed-point totals of every term, and the correctly
     /// rounded sums of every term within each cluster, term by term.
     fn totals(
-        &self,
+        fixed_point: FixedPoint,
         centred: &[Vec<f64>],
         weight: &[f64],
         clusters: &Clusters,
-        terms: &Terms,
+        terms: &Layout,
     ) -> Result<(Vec<f64>, Vec<Vec<f64>>), Error> {
         let width = terms.len();
         let y = &centred[terms.k];
@@ -286,12 +393,12 @@ impl Within {
         for i in 0..weight.len() {
             row_terms(i, &mut row);
             for (total, &value) in fixed.iter_mut().zip(&row) {
-                self.sums.add(total, value).map_err(Error::Sum)?;
+                fixed_point.add(total, value).map_err(Error::Sum)?;
             }
         }
         let point = fixed
             .iter()
-            .map(|&total| self.sums.value(total))
+            .map(|&total| fixed_point.value(total))
             .collect::<Result<_, _>>()
             .map_err(Error::Sum)?;
         let per_cluster = exact_by_group(clusters.of(), clusters.count(), width, row_terms)
@@ -300,7 +407,7 @@ impl Within {
     }
 
     /// The coefficients from the totals of every term, `None` where dropped.
-    fn solve(&self, terms: &Terms, totals: &[f64]) -> Result<Vec<Option<f64>>, Error> {
+    fn solve(&self, terms: &Layout, totals: &[f64]) -> Result<Vec<Option<f64>>, Error> {
         let k = terms.k;
         let mut matrix = vec![0.0; k * k];
         for (t, (a, b)) in terms.pairs().enumerate() {
@@ -313,13 +420,147 @@ impl Within {
     }
 }
 
+impl Estimator for Within {
+    type Fit = WithinFit;
+    type Error = Error;
+
+    fn fit(&self, data: &Table<'_>) -> Result<WithinFit, FitError<WithinFit, Error>> {
+        Self::fit(self, data)
+    }
+
+    /// The fit with the resample counts as weights, multiplying the weights
+    /// when the specification has them.
+    fn fit_resampled(
+        &self,
+        data: &Table<'_>,
+        counts: &[u32],
+    ) -> Result<WithinFit, FitError<WithinFit, Error>> {
+        Ok(self.fit_counted(data, Some(counts))?)
+    }
+}
+
+impl WithinFit {
+    /// The covariance of the draws over the replicates in which every
+    /// coefficient that is defined at the point is defined and finite,
+    ///
+    /// $$\hat V_{ab} = \frac{1}{R' - 1} \sum_r (b^*_{ra} - \bar b^*_a)(b^*_{rb} - \bar b^*_b),$$
+    ///
+    /// each sum added in replicate order. `None` for an aliased coefficient,
+    /// and everywhere with fewer than two such replicates.
+    fn replicate_covariance(&self) -> Result<Covariance, Error> {
+        let k = self.coefficients.len();
+        let kept: Vec<usize> = (0..k)
+            .filter(|&a| self.coefficients[a].point().is_some())
+            .collect();
+        let n_draws = self.coefficients.first().map_or(0, |c| c.draws().len());
+        let usable: Vec<usize> = (0..n_draws)
+            .filter(|&r| {
+                kept.iter().all(|&a| {
+                    self.coefficients[a]
+                        .draws()
+                        .get(r)
+                        .copied()
+                        .flatten()
+                        .is_some_and(f64::is_finite)
+                })
+            })
+            .collect();
+        let mut values = vec![None; k * k];
+        if usable.len() >= 2 {
+            let draw = |a: usize, r: usize| self.coefficients[a].draws()[r].unwrap_or(f64::NAN);
+            let count = usable.len() as f64;
+            let means: Vec<f64> = (0..k)
+                .map(|a| {
+                    if kept.contains(&a) {
+                        usable.iter().map(|&r| draw(a, r)).sum::<f64>() / count
+                    } else {
+                        f64::NAN
+                    }
+                })
+                .collect();
+            for &a in &kept {
+                for &b in &kept {
+                    let sum: f64 = usable
+                        .iter()
+                        .map(|&r| (draw(a, r) - means[a]) * (draw(b, r) - means[b]))
+                        .sum();
+                    values[a * k + b] = Some(sum / (count - 1.0));
+                }
+            }
+        }
+        Ok(Covariance::new(k, values)?)
+    }
+}
+
+/// The point estimates with Wald intervals from the covariance of the
+/// bootstrap draws, referred to the normal.
+impl Tidy for WithinFit {
+    fn coefficients(&self, level: Level, variance: VarianceKind) -> Result<Coefficients, Error> {
+        if variance != VarianceKind::Replicate {
+            return Err(Error::Unsupported {
+                what: "a covariance of a within fit other than that of its bootstrap",
+            });
+        }
+        let k = self.coefficients.len();
+        let estimates: Vec<Option<f64>> = self.coefficients.iter().map(Replicated::point).collect();
+        let names = self
+            .names
+            .clone()
+            .unwrap_or_else(|| Coefficients::positional_names(k));
+        let table = epistat_stats::coefficients(
+            names,
+            &estimates,
+            self.replicate_covariance()?,
+            level,
+            variance,
+            EffectScale::Identity,
+            None,
+        )
+        .map_err(Error::Table)?;
+        match &self.coding {
+            Some(coding) => Ok(table.with_groups(coding.groups())?),
+            None => Ok(table),
+        }
+    }
+
+    fn default_variance(&self) -> VarianceKind {
+        VarianceKind::Replicate
+    }
+
+    fn level(&self) -> Level {
+        self.level
+    }
+}
+
+impl Fitted for WithinFit {
+    type Error = Error;
+
+    fn diagnostics(&self) -> &Diagnostics {
+        &self.diagnostics
+    }
+
+    fn glance(&self) -> Glance {
+        Glance::new(0, 0, true)
+    }
+
+    fn to_table(&self) -> Table<'static> {
+        crate::fitted::tidy_table(self)
+    }
+}
+
+impl core::fmt::Display for WithinFit {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        crate::fitted::display(self, "Within-cluster linear model", f)
+    }
+}
+
 /// The layout of the summed terms: the pairs `(a, b)` with `a <= b` of the
 /// normal matrix, row by row, then the right-hand side.
-struct Terms {
+struct Layout {
     k: usize,
 }
 
-impl Terms {
+impl Layout {
     const fn new(k: usize) -> Self {
         Self { k }
     }
