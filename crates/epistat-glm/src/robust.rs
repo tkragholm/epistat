@@ -637,6 +637,43 @@ impl RiskFit {
     }
 }
 
+/// The data of a risk regression: a GLM view and, for a clustered
+/// sandwich, the cluster of each row.
+#[derive(Clone, Copy, Debug)]
+pub struct RiskData<'a> {
+    glm: GlmData<'a>,
+    cluster: Option<&'a Clusters>,
+}
+
+impl<'a> RiskData<'a> {
+    /// The design, binary outcome, prior weights and offset of `glm`, with
+    /// the scores of the sandwich summed within `cluster` when given, one
+    /// code per row.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Input`] for clusters of another length than the rows of
+    /// `glm`.
+    pub fn new(glm: GlmData<'a>, cluster: Option<&'a Clusters>) -> Result<Self, Error> {
+        if let Some(cluster) = cluster {
+            crate::error::length("cluster", glm.n_rows(), cluster.len())?;
+        }
+        Ok(Self { glm, cluster })
+    }
+
+    /// The design, outcome, prior weights and offset.
+    #[must_use]
+    pub const fn glm(&self) -> &GlmData<'a> {
+        &self.glm
+    }
+
+    /// The cluster of each row, if the sandwich is clustered.
+    #[must_use]
+    pub const fn cluster(&self) -> Option<&'a Clusters> {
+        self.cluster
+    }
+}
+
 impl RiskRegression {
     /// The roles of the specification.
     fn roles(&self) -> Roles<'_> {
@@ -676,7 +713,8 @@ impl RiskRegression {
         let bound = bind::bind(&roles, kept.table(data), kept.counts(counts))?;
         let names = bound.names();
         let view = bind::view(&bound, &names, None)?;
-        bind::finish(self.fit_data(&view, bound.clusters.as_ref()), |mut fit| {
+        let view = RiskData::new(view, bound.clusters.as_ref())?;
+        bind::finish(self.fit_data(&view), |mut fit| {
             fit.fit.coding = Some(bound.design.coding().clone());
             kept.record(&mut fit.fit.diagnostics);
             Ok(fit)
@@ -684,9 +722,9 @@ impl RiskRegression {
     }
 
     /// Fits the model to the binary outcome of `data`, in $[0, 1]$, the
-    /// engine of [`fit`](Self::fit), with the scores summed within
-    /// `clusters` when given. The prior weights and offset of `data` enter
-    /// the fit; its starting coefficients are not used.
+    /// engine of [`fit`](Self::fit), with the scores summed within the
+    /// clusters of `data` when it has them. The prior weights and offset of
+    /// the view enter the fit; its starting coefficients are not used.
     ///
     /// # Errors
     ///
@@ -694,11 +732,8 @@ impl RiskRegression {
     /// policy does not accept it; [`FitError::Failed`] with
     /// [`Error::Response`] for a response outside $[0, 1]$, and the errors of
     /// [`Glm::fit_data`] and of the sandwich.
-    pub fn fit_data(
-        &self,
-        data: &GlmData<'_>,
-        clusters: Option<&Clusters>,
-    ) -> Result<RiskFit, FitError<RiskFit, Error>> {
+    pub fn fit_data(&self, data: &RiskData<'_>) -> Result<RiskFit, FitError<RiskFit, Error>> {
+        let (clusters, data) = (data.cluster(), data.glm());
         let (x, y) = (data.x(), data.y());
         if let Some((row, &value)) = y
             .iter()

@@ -15,6 +15,7 @@
 //! | [`WithinData`] | [`Within::fit_data`](crate::Within::fit_data) |
 //! | [`FeolsData`] | [`Feols::fit_data`](crate::Feols::fit_data) |
 //! | [`ConditionalPoissonData`] | [`ConditionalPoisson::fit_data`](crate::ConditionalPoisson::fit_data) |
+//! | [`RiskData`] | [`RiskRegression::fit_data`](crate::RiskRegression::fit_data) |
 //! | [`OrdinalData`] | [`Ordinal::fit_data`](crate::Ordinal::fit_data) |
 //! | [`MultinomData`] | [`Multinom::fit_data`](crate::Multinom::fit_data) |
 //!
@@ -29,6 +30,7 @@
 
 pub use crate::between::between_within;
 pub use crate::conditional_poisson::ConditionalPoissonData;
+pub use crate::robust::RiskData;
 pub use crate::data::{
     GeeData, GeeDataBuilder, GlmData, GlmDataBuilder, MultinomData, MultinomDataBuilder,
     OrdinalData, OrdinalDataBuilder,
