@@ -10,6 +10,11 @@
 //!   prints.
 //! - A curve is a core `Curve` or a fit that holds one, through
 //!   `AsRef<Curve>`.
+//! - A data operation turns a table into rows with `apply`, and its output
+//!   has `to_table` and prints. A null in a column it reads is refused, so
+//!   it takes no `missing`.
+//! - A second stage runs over a first stage given as its `model` and reads
+//!   rows by that model's `missing`, so it takes no `missing` of its own.
 //!
 //! A list here that names a type the crates do not have, or a type without
 //! the bound, does not compile: that is the failure.
@@ -18,7 +23,7 @@
 use core::fmt::Display;
 
 use epistat::core::spec::{Setter, Specification};
-use epistat::core::{Curve, Estimator, Fitted, Test};
+use epistat::core::{Curve, Estimator, Fitted, Table, Test};
 
 /// The name of a type without its path and generic arguments.
 fn short<T: ?Sized>() -> &'static str {
@@ -51,6 +56,16 @@ const fn test_result<T: AsRef<Test> + Display>() {}
 const fn curve<T: AsRef<Curve> + Display>() {}
 
 const fn fitted<T: Fitted>() {}
+
+/// `$spec` is a specification and `$output`, what its `apply` gives, has
+/// `to_table` and prints.
+macro_rules! data_operation {
+    ($spec:ty => $output:ty) => {{
+        let _: fn(&$output) -> Table<'static> = <$output>::to_table;
+        let _ = <$output as Display>::fmt;
+        specification::<$spec>()
+    }};
+}
 
 macro_rules! each {
     ($f:ident: $($path:ty),* $(,)?) => {
@@ -139,8 +154,8 @@ fn estimators() -> Vec<(&'static str, &'static [Setter])> {
     ]
 }
 
-/// Every specification that reads a table without fitting a model: tests,
-/// data operations and second stages.
+/// Every specification that reads a table without fitting a model and is
+/// not a data operation: tests, weights and summaries.
 fn table_readers() -> Vec<(&'static str, &'static [Setter])> {
     each![specification:
         epistat::causal::GpsOutcome,
@@ -152,15 +167,7 @@ fn table_readers() -> Vec<(&'static str, &'static [Setter])> {
         epistat::glm::ClassicPark,
         epistat::glm::Park,
         epistat::matching::MatchOutcome,
-        epistat::register::Age,
-        epistat::register::AsOf,
-        epistat::register::Cases,
-        epistat::register::Comorbidity,
-        epistat::register::ExposurePeriods,
-        epistat::register::Lexis,
-        epistat::register::MergeSpans,
         epistat::register::Pre2dup,
-        epistat::register::YearOverlaps,
         epistat::semicontinuous::compare::Compare,
         epistat::semicontinuous::compare::CrossValidate,
         epistat::stats::TTest,
@@ -170,10 +177,8 @@ fn table_readers() -> Vec<(&'static str, &'static [Setter])> {
         epistat::survival::CloneCensorWeight,
         epistat::survival::CmpRel,
         epistat::survival::Concordance,
-        epistat::survival::Condense,
         epistat::survival::CoxphResponse,
         epistat::survival::CoxphWeightit,
-        epistat::survival::Crossover,
         epistat::survival::Csc,
         epistat::survival::Informative,
         epistat::survival::Initiators,
@@ -191,12 +196,40 @@ fn table_readers() -> Vec<(&'static str, &'static [Setter])> {
         epistat::survival::Rsadd,
         epistat::survival::Rttright,
         epistat::survival::Score,
-        epistat::survival::SplitTimes,
-        epistat::survival::Surv2,
         epistat::survival::Survcheck,
         epistat::survival::Survdiff,
         epistat::survival::Survexp,
-        epistat::survival::Tmerge,
+    ]
+}
+
+/// The data operations, each with the type of its output.
+fn data_operations() -> Vec<(&'static str, &'static [Setter])> {
+    vec![
+        data_operation!(epistat::register::Age => epistat::register::Ages),
+        data_operation!(epistat::register::AsOf => epistat::register::asof::AsOfRows),
+        data_operation!(epistat::register::Cases => epistat::register::events::CaseOutcomes),
+        data_operation!(
+            epistat::register::Comorbidity => epistat::register::comorbidity::ComorbidityScores
+        ),
+        data_operation!(
+            epistat::register::ExposurePeriods => epistat::register::exposure::Episodes
+        ),
+        data_operation!(epistat::register::Lexis => epistat::register::lexis::Pieces),
+        data_operation!(epistat::register::MergeSpans => epistat::register::Spans),
+        data_operation!(epistat::register::YearOverlaps => epistat::register::person_time::Years),
+        data_operation!(epistat::survival::Condense => epistat::survival::Condensed),
+        data_operation!(epistat::survival::Crossover => epistat::survival::crossover::Windows),
+        data_operation!(epistat::survival::SplitTimes => epistat::survival::Split),
+        data_operation!(epistat::survival::Surv2 => epistat::survival::surv2::Counting),
+        data_operation!(epistat::survival::Tmerge => epistat::survival::TmergeRows),
+    ]
+}
+
+/// The second stages, which run over the first stage they hold as `model`.
+fn second_stages() -> Vec<(&'static str, &'static [Setter])> {
+    each![specification:
+        epistat::survival::Ncc,
+        epistat::survival::Standardise,
     ]
 }
 
@@ -295,6 +328,30 @@ fn every_specification_that_reads_a_table_takes_missing() {
 }
 
 #[test]
+fn data_operations_refuse_nulls_rather_than_take_missing() {
+    let failures: Vec<&str> = data_operations()
+        .into_iter()
+        .filter(|(_, setters)| setters.iter().any(|s| s.name == "missing"))
+        .map(|(name, _)| name)
+        .collect();
+    assert!(failures.is_empty(), "missing on a data operation: {failures:?}");
+}
+
+#[test]
+fn second_stages_read_rows_through_their_first_stage() {
+    let mut failures = Vec::new();
+    for (name, setters) in second_stages() {
+        if !setters.iter().any(|s| s.name == "model") {
+            failures.push(format!("{name}: no model"));
+        }
+        if setters.iter().any(|s| s.name == "missing") {
+            failures.push(format!("{name}: missing of its own"));
+        }
+    }
+    assert!(failures.is_empty(), "second stages: {failures:?}");
+}
+
+#[test]
 fn every_iterative_model_takes_a_policy() {
     let failures: Vec<&str> = iterative()
         .into_iter()
@@ -320,7 +377,11 @@ fn every_method_with_nuisance_models_takes_a_nuisance_policy() {
 #[test]
 fn weights_carry_their_kind() {
     let mut failures = Vec::new();
-    for (name, setters) in estimators().into_iter().chain(table_readers()) {
+    for (name, setters) in estimators()
+        .into_iter()
+        .chain(table_readers())
+        .chain(data_operations())
+    {
         for setter in setters.iter().filter(|s| s.name == "weights") {
             if setter.type_name() != "Weights" {
                 failures.push(format!("{name}.weights: {}", setter.ty));
