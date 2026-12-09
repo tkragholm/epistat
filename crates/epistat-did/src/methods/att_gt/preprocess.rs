@@ -18,7 +18,7 @@
 //!    [`UnbalancedPanel`] says.
 //! 5. Under the never-treated comparison group, a never-treated group with
 //!    fewer rows per period than the number of covariates plus 5 is refused
-//!    ([`AttGtOptions::refuse_small_never_treated`](super::AttGtOptions)).
+//!    ([`AttGt::refuse_small_never_treated`](super::AttGt::refuse_small_never_treated)).
 //!
 //! The base periods are then read from the sorted list of the remaining
 //! periods ([`cell_grid`]), which is what lets the periods have gaps.
@@ -26,7 +26,7 @@
 use std::collections::BTreeMap;
 
 use super::rows::Rows;
-use super::{AttGtSample, BasePeriod, ComparisonGroup, Config, UnbalancedPanel};
+use super::{AttGtSample, BasePeriod, Comparison, Config, UnbalancedPanel};
 use crate::error::Error;
 
 /// Whether rows are units observed over time or independent observations.
@@ -115,7 +115,7 @@ pub(super) fn preprocess(rows: &Rows<'_>, config: Config, route: Route) -> Resul
     // 2. No never-treated units: the last cohort is the comparison group.
     let mut excluded_cohort = None;
     if cohort.iter().all(Option::is_some) {
-        if config.comparison_group == ComparisonGroup::MatchedNeverTreated {
+        if config.comparison_group == Comparison::MatchedNeverTreated {
             return Err(Error::NoNeverTreated);
         }
         let latest = cohort.iter().flatten().copied().max().unwrap_or(0);
@@ -126,7 +126,7 @@ pub(super) fn preprocess(rows: &Rows<'_>, config: Config, route: Route) -> Resul
                 sample.dropped_late_rows += 1;
             }
         }
-        if config.comparison_group == ComparisonGroup::NeverTreated {
+        if config.comparison_group == Comparison::NeverTreated {
             for value in &mut cohort {
                 if *value == Some(latest) {
                     *value = None;
@@ -200,8 +200,7 @@ pub(super) fn preprocess(rows: &Rows<'_>, config: Config, route: Route) -> Resul
 
     // 5. The size of the never-treated group: `did` stops when it has fewer
     // rows per period than the covariates plus 5.
-    if config.refuse_small_never_treated && config.comparison_group == ComparisonGroup::NeverTreated
-    {
+    if config.refuse_small_never_treated && config.comparison_group == Comparison::NeverTreated {
         let never = (0..n).filter(|&i| keep[i] && cohort[i].is_none()).count();
         let per_period =
             crate::util::usize_to_f64(never) / crate::util::usize_to_f64(periods.len());

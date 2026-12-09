@@ -1,13 +1,13 @@
 //! Group-time average treatment effects for staggered adoption, ATT(g,t), as
 //! R's `did::att_gt` estimates them, and their aggregations, as `did::aggte`.
 //!
-//! [`estimate`] takes a [`StaggeredPanel`] and [`AttGtOptions`] and returns an
-//! [`AttGt`]: one [`AttGtCell`] per cell attempted, with its estimate or the
+//! The specification [`AttGt`] fits a table, or a [`StaggeredPanel`], and
+//! returns an [`AttGtFit`]: one [`AttGtCell`] per cell attempted, with its estimate or the
 //! reason it was skipped, the influence function of the estimated cells and
-//! the sample after `did`'s pre-processing. [`AttGt::aggregate`] forms the
-//! event-study, cohort, calendar and overall summaries, [`AttGt::bands`] the
-//! simultaneous bands over the cells, [`AttGt::pretest`] the Wald pre-test,
-//! and [`AttGt::event_study`] the event study that HonestDiD takes.
+//! the sample after `did`'s pre-processing. [`AttGtFit::aggregate`] forms the
+//! event-study, cohort, calendar and overall summaries, [`AttGtFit::bands`] the
+//! simultaneous bands over the cells, [`AttGtFit::pretest`] the Wald pre-test,
+//! and [`AttGtFit::event_study`] the event study that HonestDiD takes.
 //!
 //! # Algorithm
 //!
@@ -78,11 +78,13 @@
 use std::fmt;
 
 use epistat_core::{
-    Acceptances, Bootstrap, Covariance, Diagnostics, Estimate, EventStudy, InputError, Level, check,
+    Acceptances, Bootstrap, CellFailure, CodeOrder, Concept, Covariance, Diagnostics, Estimate,
+    EventStudy, FitError, FitPolicy, InputError, Level, SkippedCell, Table, check,
 };
 use epistat_inference::{ClusterRule, Clusters, Influence, InfluenceScale, Keys};
+use epistat_linalg::design::Terms;
 
-use crate::error::Error;
+use crate::error::{Error, ORIGIN};
 use crate::inference::did_clusters::standard_error;
 use crate::inference::normal_interval;
 use crate::methods::staggered::StaggeredPanel;
@@ -91,6 +93,7 @@ use crate::types::DrDidConfig;
 mod aggregation;
 pub mod aggte;
 mod bands;
+mod bind;
 mod efficient;
 mod overlap;
 mod pair_estimators;
@@ -112,11 +115,14 @@ pub use pretest::PretrendWald;
 use rows::Rows;
 
 /// Which units serve as comparison for each cohort, `did`'s `control_group`.
+/// It defines the estimand, so [`AttGt::new`] takes it and there is no
+/// default.
 #[non_exhaustive]
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
-pub enum ComparisonGroup {
-    /// Units never treated in the sample, `"nevertreated"`, `did`'s default.
-    #[default]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+pub enum Comparison {
+    /// Units never treated in the sample, `"nevertreated"`.
     NeverTreated,
     /// Units not yet treated at the later of the cell's two periods plus the
     /// anticipation periods, `"notyettreated"`.
@@ -141,6 +147,8 @@ pub enum ComparisonGroup {
 /// `g - 1 - anticipation`.
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum BasePeriod {
     /// Pre-treatment cells compare a period with the previous one, and
     /// post-treatment cells use the cohort's base, `"varying"`, `did`'s
@@ -156,6 +164,8 @@ pub enum BasePeriod {
 /// `did`'s `allow_unbalanced_panel`. A repeated cross-section ignores it.
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum UnbalancedPanel {
     /// Drop every unit missing from some period and report how many, as
     /// `allow_unbalanced_panel = FALSE`, `did`'s default.
@@ -175,9 +185,11 @@ pub enum UnbalancedPanel {
 }
 
 /// The covariates the overlap check of a cell reads. See
-/// [`AttGtOptions::refuse_poor_overlap`].
+/// [`AttGt::refuse_poor_overlap`].
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum OverlapDesign {
     /// Every covariate, as `did` does. The default. A covariate that is
     /// constant in one arm of the cell can separate the arms here although
@@ -201,12 +213,14 @@ pub enum OverlapDesign {
 /// | [`TraditionalDoublyRobust`](Self::TraditionalDoublyRobust) | refused | `DRDID::drdid_rc1` |
 /// | [`InverseProbabilityWeighting`](Self::InverseProbabilityWeighting) | `DRDID::std_ipw_did_panel` | `DRDID::std_ipw_did_rc` |
 /// | [`OutcomeRegression`](Self::OutcomeRegression) | `DRDID::reg_did_panel` | `DRDID::reg_did_rc` |
-/// | [`Efficient`](Self::Efficient) | GLS over the baselines; no covariates, anticipation or comparators other than the never treated ([`AttGtOptions::efficient`]) | GLS over the traditional doubly robust baseline pairs |
+/// | [`Efficient`](Self::Efficient) | GLS over the baselines; no covariates, anticipation or comparators other than the never treated ([`AttGt::efficient`]) | GLS over the traditional doubly robust baseline pairs |
 ///
 /// An unbalanced panel under [`UnbalancedPanel::RepeatedCrossSection`] is
 /// fitted with the repeated cross-section column.
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum Estimator {
     /// `"dr"`, `did`'s default: `DRDID::drdid_panel` on a panel and the
     /// locally efficient `DRDID::drdid_rc` on a repeated cross-section, which
@@ -252,129 +266,130 @@ pub enum Design {
     RepeatedCrossSection,
 }
 
-/// The options of [`estimate`], with `did::att_gt`'s defaults, except that
-/// the cells' intervals are analytic and pointwise. R's `att_gt` bootstraps
-/// (`bstrap = TRUE`) and prints uniform bands (`cband = TRUE`), which need a
-/// seed: [`AttGt::bands`] gives the bands over the cells, and
-/// [`AggteOptions::inference`] with [`Inference::UniformBand`] those of an
-/// aggregation, as R prints them.
-///
-/// A [`StaggeredPanel::cross_sections`] view is estimated as repeated
-/// cross-sections, `panel = FALSE`; an event study for HonestDiD needs
-/// [`BasePeriod::Universal`].
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "four independent switches of `did::att_gt`, each named as R names it"
-)]
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct AttGtOptions {
-    /// The estimator of each cell, `est_method`.
-    pub estimator: Estimator,
-    /// Panel or repeated cross-section, `panel`. Repeated cross-sections
-    /// built as a panel with invented unit codes are estimated as such when
-    /// this says so; the view records its design instead.
-    #[doc(hidden)]
-    #[deprecated(
-        since = "0.1.0",
-        note = "build repeated cross-sections with StaggeredPanel::cross_sections, which \
-                records the design; removed in 0.2.0"
-    )]
-    pub design: Design,
-    /// The comparison group, `control_group`.
-    pub comparison_group: ComparisonGroup,
-    /// The base period, `base_period`.
-    pub base_period: BasePeriod,
-    /// Periods before first treatment in which effects may already occur,
-    /// `anticipation`; not negative. The default is 0.
-    pub anticipation: i64,
-    /// How an unbalanced panel is treated, `allow_unbalanced_panel`.
-    pub unbalanced: UnbalancedPanel,
-    /// Whether a cell that cannot be fitted is reported in its
-    /// [`AttGtCell::skipped`] rather than ending the call with
-    /// [`Error::CellFailed`]. `did` sets such a cell to NA; the default is
-    /// `true`.
-    pub skip_failed_cells: bool,
-    /// Whether a never-treated comparison group with fewer rows per period
-    /// than the number of covariates plus 5 is refused, as `did::att_gt`
-    /// stops. Read only under [`ComparisonGroup::NeverTreated`]; it never
-    /// changes an estimate. The default is `true`.
-    pub refuse_small_never_treated: bool,
-    /// Whether a doubly robust or weighting cell whose largest fitted
-    /// propensity score is 0.999 or more is skipped, as `did::att_gt` sets it
-    /// to NA. The score is that of an unweighted logistic regression of the
-    /// cell's arm on its design; without covariates it is the treated share.
-    /// Every cell's largest score is reported in [`AttGtCell::overlap`]
-    /// whatever this is. The default is `true`. When `false`, a cell whose
-    /// propensity score does not reach the maximum of its likelihood is still
-    /// not estimated, with [`FitFailure::Propensity`].
-    pub refuse_poor_overlap: bool,
-    /// The covariates of that logistic regression. The default is
-    /// [`OverlapDesign::Full`].
-    pub overlap_design: OverlapDesign,
-    /// The nuisance models of the two-period estimators.
-    pub nuisance: NuisanceOptions,
-    /// The confidence level of the cells' intervals, `1 - alp`.
-    pub level: Level,
-    /// A multiplier bootstrap for the cells' intervals, `DRDID`'s `boot =
-    /// TRUE`: percentile intervals of Rademacher draws of each cell's
-    /// influence function. `None`, the default, gives normal intervals. Not
-    /// with clusters, whose intervals are analytic; [`AttGt::bands`] is the
-    /// clustered bootstrap.
-    pub bootstrap: Option<Bootstrap>,
-    /// Whether the influence function, `n_units x n_cells` values, is kept.
-    /// Without it [`AttGt::aggregate`], [`AttGt::bands`], [`AttGt::pretest`]
-    /// and [`AttGt::event_study`] refuse with [`Error::NoInfluence`]; the
-    /// cells' clustered standard errors are formed before it is dropped. The
-    /// default is `true`.
-    pub keep_influence: bool,
-}
-
-impl Default for AttGtOptions {
-    #[expect(
-        deprecated,
-        reason = "the deprecated `design` keeps its default for one release"
-    )]
-    fn default() -> Self {
-        Self {
-            estimator: Estimator::default(),
-            design: Design::default(),
-            comparison_group: ComparisonGroup::default(),
-            base_period: BasePeriod::default(),
-            anticipation: 0,
-            unbalanced: UnbalancedPanel::default(),
-            skip_failed_cells: true,
-            refuse_small_never_treated: true,
-            refuse_poor_overlap: true,
-            overlap_design: OverlapDesign::Full,
-            nuisance: NuisanceOptions::default(),
-            level: Level::default(),
-            bootstrap: None,
-            keep_influence: true,
+epistat_core::spec! {
+    /// ATT(g,t) of Callaway and Sant'Anna, `did::att_gt`, with `did`'s
+    /// defaults except that the cells' intervals are analytic and pointwise
+    /// and that a cell that cannot be estimated is refused.
+    ///
+    /// [`fit`](Self::fit) reads the columns its roles name from a table:
+    /// the unit, the period, the period each unit is first treated (null for
+    /// never treated), the outcome, and optionally covariates, sampling
+    /// weights, clusters and a matched comparison cohort. Without a unit the
+    /// rows are repeated cross-sections, `panel = FALSE`.
+    /// [`fit_panel`](Self::fit_panel) takes a [`StaggeredPanel`] instead and
+    /// ignores the roles.
+    ///
+    /// R's `att_gt` bootstraps (`bstrap = TRUE`) and prints uniform bands
+    /// (`cband = TRUE`), which need a seed: [`AttGtFit::bands`] gives the
+    /// bands over the cells, and [`AggteOptions::inference`] with
+    /// [`Inference::UniformBand`] those of an aggregation, as R prints them.
+    /// An event study for HonestDiD needs [`BasePeriod::Universal`].
+    #[derive(Debug, Clone, PartialEq)]
+    pub struct AttGt {
+        required {
+            /// The comparison group.
+            comparison / get_comparison: Comparison, r "control_group";
+        }
+        optional {
+            /// The estimator of each cell.
+            estimator / get_estimator: Estimator = Estimator::DoublyRobust, r "est_method";
+            /// The base period.
+            base_period / get_base_period: BasePeriod = BasePeriod::Varying, r "base_period";
+            /// Periods before first treatment in which effects may already
+            /// occur; not negative.
+            anticipation / get_anticipation: i64 = 0, r "anticipation";
+            /// How a panel whose units are not observed in every period is
+            /// treated.
+            unbalanced / get_unbalanced: UnbalancedPanel = UnbalancedPanel::Balance,
+                r "allow_unbalanced_panel";
+            /// What a cell that cannot be estimated does to the fit.
+            /// [`CellFailure::Error`], the default, refuses the fit, with the
+            /// fit and each failed cell's key and reason inside the
+            /// [`FitError`]; [`CellFailure::Skip`] returns it with the cells
+            /// listed in its diagnostics, as `did` sets them to NA.
+            cells / get_cells: CellFailure = CellFailure::Error, r _;
+            /// Whether a never-treated comparison group with fewer rows per
+            /// period than the number of covariates plus 5 is refused, as
+            /// `did::att_gt` stops. Read only under
+            /// [`Comparison::NeverTreated`]; it never changes an estimate.
+            refuse_small_never_treated / get_refuse_small_never_treated: bool = true, r _;
+            /// Whether a doubly robust or weighting cell whose largest fitted
+            /// propensity score is 0.999 or more fails, as `did::att_gt`
+            /// sets it to NA. The score is that of an unweighted logistic
+            /// regression of the cell's arm on its design; without
+            /// covariates it is the treated share. Every cell's largest score
+            /// is reported in [`AttGtCell::overlap`] whatever this is.
+            refuse_poor_overlap / get_refuse_poor_overlap: bool = true, r _;
+            /// The covariates of that logistic regression.
+            overlap_design / get_overlap_design: OverlapDesign = OverlapDesign::Full, r _;
+            /// The nuisance models of the two-period estimators, with what
+            /// their propensity fits accept; see
+            /// [`nuisance_policy`](Self::nuisance_policy).
+            nuisance / get_nuisance: NuisanceOptions = NuisanceOptions::default(), r _;
+            /// The confidence level of the cells' intervals, `1 - alp`.
+            level / get_level: Level = Level::P95, r "alp";
+            /// Whether the influence function, `n_units x n_cells` values, is
+            /// kept. Without it [`AttGtFit::aggregate`], [`AttGtFit::bands`],
+            /// [`AttGtFit::pretest`] and [`AttGtFit::event_study`] refuse with
+            /// [`Error::NoInfluence`]; the cells' clustered standard errors
+            /// are formed before it is dropped.
+            keep_influence / get_keep_influence: bool = true, r _;
+            /// How the cluster labels are numbered. The codes order the
+            /// clusters in the cluster sums, so the last bits of a clustered
+            /// standard error follow it.
+            cluster_order / get_cluster_order: CodeOrder = CodeOrder::Natural, r _;
+        }
+        maybe {
+            /// The column of the unit; unset for repeated cross-sections.
+            unit / get_unit: String, r "idname";
+            /// The column of the period, integers or dates.
+            period / get_period: String, r "tname";
+            /// The column of the period each unit is first treated, null for
+            /// never treated, constant within a unit.
+            first_treated / get_first_treated: String, r "gname";
+            /// The column of the outcome.
+            outcome / get_outcome: String, r "yname";
+            /// The covariates, read at the earlier period of each cell; the
+            /// estimator adds the intercept.
+            covariates / get_covariates: Terms, r "xformla";
+            /// The column of the sampling weights, positive and, on a panel,
+            /// constant within a unit.
+            weights / get_weights: String, r "weightsname";
+            /// The column of the clusters, constant within a unit. They
+            /// cluster the cells' standard errors and every aggregation,
+            /// band and pre-test.
+            cluster / get_cluster: String, r "clustervars";
+            /// The column of the cohort each never-treated unit was matched
+            /// to, read under [`Comparison::MatchedNeverTreated`].
+            comparison_cohort / get_comparison_cohort: String, r _;
+            /// A multiplier bootstrap for the cells' intervals, `DRDID`'s
+            /// `boot = TRUE`: percentile intervals of Rademacher draws of
+            /// each cell's influence function. Unset, the intervals are
+            /// normal. Not with clusters, whose intervals are analytic;
+            /// [`AttGtFit::bands`] is the clustered bootstrap.
+            bootstrap / get_bootstrap: Bootstrap, r "biters";
         }
     }
 }
 
-impl AttGtOptions {
-    /// The options of the efficient ATT(g,t) of Chen, Sant'Anna and Xie:
+impl AttGt {
+    /// The efficient ATT(g,t) of Chen, Sant'Anna and Xie:
     /// [`Estimator::Efficient`] against the never treated without
-    /// anticipation, which is what it takes on a panel, and the defaults
-    /// otherwise. The panel must have no covariates; repeated
-    /// cross-sections may.
-    ///
-    /// ```
-    /// use epistat_did::att_gt::{AttGtOptions, Estimator};
-    ///
-    /// let options = AttGtOptions::efficient();
-    /// assert_eq!(options.estimator, Estimator::Efficient);
-    /// ```
+    /// anticipation, which is what it takes on a panel. The panel must have
+    /// no covariates; repeated cross-sections may.
     #[must_use]
     pub fn efficient() -> Self {
-        Self {
-            estimator: Estimator::Efficient,
-            comparison_group: ComparisonGroup::NeverTreated,
-            anticipation: 0,
-            ..Self::default()
-        }
+        Self::new(Comparison::NeverTreated).estimator(Estimator::Efficient)
+    }
+
+    /// What the propensity fits of the cells accept: a design that
+    /// separates the arms and a fit that has not converged. Strict, the
+    /// default, makes either a failed cell, with the reason
+    /// `fit.separation` or `fit.propensity`.
+    #[must_use]
+    pub const fn nuisance_policy(mut self, policy: FitPolicy) -> Self {
+        self.nuisance.policy = policy;
+        self
     }
 }
 
@@ -438,6 +453,33 @@ pub enum SkipReason {
 }
 
 impl SkipReason {
+    /// The workspace concept of the reason, the code of the cell in the
+    /// diagnostics.
+    #[must_use]
+    pub const fn concept(self) -> Concept {
+        match self {
+            Self::NoTreated
+            | Self::NoComparison
+            | Self::NoTreatedBase
+            | Self::NoTreatedLater
+            | Self::NoComparisonBase
+            | Self::NoComparisonLater
+            | Self::NoBaselines
+            | Self::FitFailed(
+                FitFailure::Empty | FitFailure::NoTreated | FitFailure::NoComparison,
+            ) => Concept::Empty,
+            Self::PoorOverlap | Self::FitFailed(FitFailure::InvalidWeight) => Concept::Domain,
+            Self::NotFinite
+            | Self::FitFailed(FitFailure::InvalidOutcome | FitFailure::InvalidCovariate) => {
+                Concept::NotFinite
+            }
+            Self::FitFailed(FitFailure::Singular) => Concept::Singular,
+            Self::FitFailed(FitFailure::Propensity) => Concept::NotConverged,
+            Self::FitFailed(FitFailure::Separation) => Concept::Separation,
+            Self::OverlapFitFailed | Self::FitFailed(FitFailure::Other) => Concept::Numerical,
+        }
+    }
+
     /// A stable code naming the reason, such as `"no_treated"` or
     /// `"fit.singular"`.
     #[must_use]
@@ -476,7 +518,7 @@ impl fmt::Display for SkipReason {
 }
 
 /// The overlap diagnostic of a cell: the largest propensity score of `did`'s
-/// overlap check. See [`AttGtOptions::refuse_poor_overlap`].
+/// overlap check. See [`AttGt::refuse_poor_overlap`].
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Overlap {
@@ -531,7 +573,7 @@ pub struct AttGtCell {
     /// `time - group`.
     pub event_time: i64,
     /// The estimate with its standard error, interval at
-    /// [`AttGtOptions::level`] and normal p-value; `None` for a skipped cell.
+    /// [`AttGt::level`] and normal p-value; `None` for a skipped cell.
     pub estimate: Option<Estimate>,
     /// Treated units (panel) or rows (repeated cross-section) the cell used.
     pub n_treated: usize,
@@ -559,10 +601,10 @@ pub struct AttGtCell {
 /// periods is recoded as never treated. Without never-treated units, the
 /// periods from `c - anticipation` on are dropped, `c` the last cohort, which
 /// then serves as comparison group: as not-yet-treated units under
-/// [`ComparisonGroup::NotYetTreated`], recoded as never treated under
-/// [`ComparisonGroup::NeverTreated`]. Units treated in the first period, or
+/// [`Comparison::NotYetTreated`], recoded as never treated under
+/// [`Comparison::NeverTreated`]. Units treated in the first period, or
 /// within the anticipation periods of it, are dropped. On a panel the panel is
-/// then balanced or not as [`AttGtOptions::unbalanced`] says. Base periods
+/// then balanced or not as [`AttGt::unbalanced`] says. Base periods
 /// are taken from the sorted list of the remaining periods, so periods need
 /// not be consecutive. The efficient estimator applies none of this.
 #[non_exhaustive]
@@ -608,7 +650,7 @@ pub struct AttGtSample {
 /// sample stay consistent for the methods that read them together.
 #[non_exhaustive]
 #[derive(Debug, Clone)]
-pub struct AttGt {
+pub struct AttGtFit {
     cells: Vec<AttGtCell>,
     influence: Option<Influence>,
     sample: AttGtSample,
@@ -619,7 +661,7 @@ pub struct AttGt {
     pub(crate) diagnostics: Diagnostics,
 }
 
-impl AttGt {
+impl AttGtFit {
     /// Every cell attempted, in the order of `did::att_gt`: by cohort, then
     /// by period.
     #[must_use]
@@ -631,7 +673,7 @@ impl AttGt {
     /// `j`-th cell whose [`AttGtCell::estimate`] is `Some`, and its units are
     /// [`AttGtSample::units`]. Its rule is `did`'s,
     /// [`ClusterRule::NoSmallSample`]. `None` when
-    /// [`AttGtOptions::keep_influence`] was off.
+    /// [`AttGt::keep_influence`] was off.
     #[must_use]
     pub const fn influence(&self) -> Option<&Influence> {
         self.influence.as_ref()
@@ -709,7 +751,7 @@ impl AttGt {
     /// # Errors
     ///
     /// [`Error::Unsupported`] for a fit under a varying base period, with the
-    /// option to set, and otherwise as [`AttGt::aggregate`] and
+    /// option to set, and otherwise as [`AttGtFit::aggregate`] and
     /// [`Aggte::event_study`].
     pub fn event_study(&self, options: &EventStudyOptions) -> Result<EventStudy, Error> {
         if self.base_period != BasePeriod::Universal {
@@ -727,165 +769,209 @@ impl AttGt {
     }
 }
 
-/// ATT(g,t) of the panel, `did::att_gt`.
-///
-/// The panel's weights are sampling weights, `weightsname`, and must be
-/// positive; on a panel they must be the same on every row of a unit. Its
-/// covariates are `xformla` without the intercept, which the estimator adds,
-/// read at the earlier period of each cell. Its clusters, `clustervars`,
-/// cluster the cells' standard errors and every aggregation, band and
-/// pre-test. A matched design names each never-treated unit's cohort in the
-/// panel's comparison cohort, read under
-/// [`ComparisonGroup::MatchedNeverTreated`]. On a repeated cross-section each
-/// row is its own observation and its unit code is not read.
-///
-/// The first cell that cannot be fitted ends the call unless
-/// [`AttGtOptions::skip_failed_cells`] is set, which it is by default; a
-/// skipped cell is reported with its reason.
-///
-/// ```
-/// use epistat_did::StaggeredPanel;
-/// use epistat_did::att_gt::{self, AggteOptions, AggteType, AttGtOptions};
-///
-/// // Twenty units over four periods: ten first treated in period 3, whose
-/// // outcome rises by 2 from then on, and ten never treated.
-/// let mut unit = Vec::new();
-/// let mut period = Vec::new();
-/// let mut cohort = Vec::new();
-/// let mut y = Vec::new();
-/// for u in 0..20_u32 {
-///     for t in 1..=4_i64 {
-///         unit.push(u);
-///         period.push(t);
-///         cohort.push((u < 10).then_some(3));
-///         let effect = if u < 10 && t >= 3 { 2.0 } else { 0.0 };
-///         y.push(f64::from(u % 4) + 0.5 * t as f64 + effect);
-///     }
-/// }
-/// let panel = StaggeredPanel::builder(&unit, &period, &cohort, &y).build()?;
-/// let fit = att_gt::estimate(&panel, &AttGtOptions::default())?;
-/// let after = fit.cells().iter().find(|cell| cell.time == 4).unwrap();
-/// assert!((after.estimate.unwrap().estimate - 2.0).abs() < 1e-12);
-///
-/// let dynamic = fit.aggregate(&AggteOptions {
-///     aggregation: AggteType::Dynamic,
-///     ..AggteOptions::default()
-/// })?;
-/// let overall = dynamic.overall.unwrap();
-/// assert!((overall.estimate.estimate - 2.0).abs() < 1e-12);
-/// # Ok::<(), Box<dyn std::error::Error>>(())
-/// ```
-///
-/// # Errors
-///
-/// - [`Error::Input`] for an invalid option, a weight that is not positive,
-///   a weight that changes within a unit on a panel, or a repeated
-///   cross-section with more rows than `u32` can number.
-/// - [`Error::Unsupported`] for the traditional doubly robust estimator on a
-///   panel; the efficient estimator on a panel with covariates, another
-///   comparison group or anticipation; and a cell bootstrap with clusters.
-/// - [`Error::NoNeverTreated`] for a comparison group that needs
-///   never-treated units the sample does not have, and
-///   [`Error::SmallNeverTreatedGroup`] when `did` would refuse its size.
-/// - [`Error::CellFailed`] for a cell that cannot be fitted when cells are not
-///   skipped, and [`Error::NoEstimableCells`] when no cell is estimated.
-/// - The efficient estimator's [`Error::NoPrePeriods`],
-///   [`Error::NoPostPeriods`] and [`Error::Singular`].
-pub fn estimate(panel: &StaggeredPanel<'_>, options: &AttGtOptions) -> Result<AttGt, Error> {
-    let design = design(panel, options);
-    validate(panel, options, design)?;
-    let rows = Rows::new(panel);
-    let config = Config::new(options);
-    let output = match (options.estimator, design) {
-        (Estimator::Efficient, Design::Panel) => {
-            let unsupported = if rows.n_covariates() > 0 {
-                Some("the efficient estimator on a panel with covariates")
-            } else if options.comparison_group != ComparisonGroup::NeverTreated {
-                Some(
-                    "the efficient estimator on a panel with comparators other than the never treated",
-                )
-            } else if options.anticipation != 0 {
-                Some("the efficient estimator on a panel with anticipation")
-            } else {
-                None
-            };
-            if let Some(what) = unsupported {
-                return Err(Error::Unsupported { what });
-            }
-            efficient::estimate_panel(&rows, config.drdid.confidence_level)?
-        }
-        (Estimator::Efficient, Design::RepeatedCrossSection) => {
-            efficient::estimate_repeated(&rows, config)?
-        }
-        (Estimator::TraditionalDoublyRobust, Design::Panel) => {
-            return Err(Error::Unsupported {
-                what: "the traditional doubly robust estimator on a panel",
-            });
-        }
-        (estimator, Design::Panel) => {
-            let estimator = match estimator {
-                Estimator::InverseProbabilityWeighting => {
-                    panel_pairs::Estimator::InverseProbabilityWeighting
-                }
-                Estimator::OutcomeRegression => panel_pairs::Estimator::OutcomeRegression,
-                _ => panel_pairs::Estimator::DoublyRobust,
-            };
-            panel_pairs::estimate(&rows, config, estimator)?
-        }
-        (estimator, Design::RepeatedCrossSection) => {
-            let estimator = match estimator {
-                Estimator::TraditionalDoublyRobust => {
-                    pair_estimators::Estimator::TraditionalDoublyRobust
-                }
-                Estimator::InverseProbabilityWeighting => {
-                    pair_estimators::Estimator::InverseProbabilityWeighting
-                }
-                Estimator::OutcomeRegression => pair_estimators::Estimator::OutcomeRegression,
-                _ => pair_estimators::Estimator::DoublyRobust,
-            };
-            pair_estimators::estimate(&rows, config, estimator)?
-        }
-    };
-    assemble(panel, options, design, output)
-}
+impl AttGt {
+    /// The fit to the columns of `table` that the roles name.
+    ///
+    /// The unit, the cluster and the matched cohort are coded as
+    /// [`Role::code`] codes them, the unit in natural order and the cluster
+    /// in [`cluster_order`](Self::cluster_order), and the rows are sorted by
+    /// unit and period. The checks are those of [`StaggeredPanel`], and the
+    /// estimate is that of [`fit_panel`](Self::fit_panel).
+    ///
+    /// ```
+    /// use epistat_core::{CellFailure, Table};
+    /// use epistat_did::att_gt::{AggteOptions, AggteType, AttGt, Comparison};
+    ///
+    /// // Twenty units over four periods: ten first treated in period 3, whose
+    /// // outcome rises by 2 from then on, and ten never treated.
+    /// let mut unit = Vec::new();
+    /// let mut period = Vec::new();
+    /// let mut cohort = Vec::new();
+    /// let mut y = Vec::new();
+    /// for u in 0..20_i64 {
+    ///     for t in 1..=4_i64 {
+    ///         unit.push(u);
+    ///         period.push(t);
+    ///         cohort.push((u < 10).then_some(3_i64));
+    ///         let effect = if u < 10 && t >= 3 { 2.0 } else { 0.0 };
+    ///         y.push((u % 4) as f64 + 0.5 * t as f64 + effect);
+    ///     }
+    /// }
+    /// let table = Table::builder()
+    ///     .i64("id", unit)
+    ///     .i64("year", period)
+    ///     .i64("first_treat", cohort.as_slice())
+    ///     .f64("y", y)
+    ///     .build()?;
+    /// let fit = AttGt::new(Comparison::NeverTreated)
+    ///     .unit("id")
+    ///     .period("year")
+    ///     .first_treated("first_treat")
+    ///     .outcome("y")
+    ///     .cells(CellFailure::Skip)
+    ///     .fit(&table)?;
+    /// let after = fit.cells().iter().find(|cell| cell.time == 4).unwrap();
+    /// assert!((after.estimate.unwrap().estimate - 2.0).abs() < 1e-12);
+    ///
+    /// let dynamic = fit.aggregate(&AggteOptions {
+    ///     aggregation: AggteType::Dynamic,
+    ///     ..AggteOptions::default()
+    /// })?;
+    /// assert!((dynamic.overall.unwrap().estimate.estimate - 2.0).abs() < 1e-12);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Failed`] with [`Error::Input`] for a role that is not set
+    /// ([`InputError::RoleNotSet`]), a column that is missing, of the wrong
+    /// kind or null where it may not be, and the checks of
+    /// [`StaggeredPanel`]; [`Error::Design`] for covariates that cannot be
+    /// written as a design matrix; otherwise as
+    /// [`fit_panel`](Self::fit_panel).
+    pub fn fit(&self, table: &Table<'_>) -> Result<AttGtFit, FitError<AttGtFit, Error>> {
+        let bound = bind::Bound::read(self, table)?;
+        self.fit_panel(&bound.view()?)
+    }
 
-/// The design of the estimate: repeated cross-sections when the view holds
-/// them, or when the deprecated option asks for them on a panel.
-fn design(panel: &StaggeredPanel<'_>, options: &AttGtOptions) -> Design {
-    #[expect(
-        deprecated,
-        reason = "the deprecated `design` is honoured for one release"
-    )]
-    let asked = options.design;
-    match panel.design() {
-        Design::Panel => asked,
-        _ => Design::RepeatedCrossSection,
+    /// ATT(g,t) of the panel, `did::att_gt`; the roles are not read.
+    ///
+    /// The panel's weights are sampling weights, `weightsname`, and must be
+    /// positive; on a panel they must be the same on every row of a unit. Its
+    /// covariates are `xformla` without the intercept, which the estimator adds,
+    /// read at the earlier period of each cell. Its clusters, `clustervars`,
+    /// cluster the cells' standard errors and every aggregation, band and
+    /// pre-test. A matched design names each never-treated unit's cohort in the
+    /// panel's comparison cohort, read under
+    /// [`Comparison::MatchedNeverTreated`]. On a repeated cross-section each
+    /// row is its own observation and its unit code is not read.
+    ///
+    /// Each cell that cannot be estimated is kept with its reason in
+    /// [`AttGtCell::skipped`] and listed in the diagnostics as a skipped
+    /// key, `cohort(g):period(t)`. Under [`CellFailure::Error`], the
+    /// default, a fit with such a cell is refused.
+    ///
+    /// ```
+    /// use epistat_core::CellFailure;
+    /// use epistat_did::StaggeredPanel;
+    /// use epistat_did::att_gt::{AttGt, Comparison};
+    ///
+    /// let unit = [0_u32, 0, 0, 1, 1, 1, 2, 2, 2, 3, 3, 3];
+    /// let period = [1_i64, 2, 3, 1, 2, 3, 1, 2, 3, 1, 2, 3];
+    /// let cohort = [Some(3_i64), Some(3), Some(3), Some(3), Some(3), Some(3),
+    ///               None, None, None, None, None, None];
+    /// let y = [1.0, 1.5, 4.0, 2.0, 2.5, 5.0, 1.0, 1.5, 2.0, 2.0, 2.5, 3.0];
+    /// let panel = StaggeredPanel::builder(&unit, &period, &cohort, &y).build()?;
+    /// let fit = AttGt::new(Comparison::NeverTreated)
+    ///     .refuse_small_never_treated(false)
+    ///     .cells(CellFailure::Skip)
+    ///     .fit_panel(&panel)?;
+    /// let last = fit.cells().iter().find(|cell| cell.time == 3).unwrap();
+    /// assert!((last.estimate.unwrap().estimate - 2.0).abs() < 1e-12);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Refused`], with the fit, when a cell failed and
+    /// [`cells`](Self::cells) does not skip it. [`FitError::Failed`] with:
+    ///
+    /// - [`Error::Input`] for an invalid option, a weight that is not positive,
+    ///   a weight that changes within a unit on a panel, or a repeated
+    ///   cross-section with more rows than `u32` can number.
+    /// - [`Error::Unsupported`] for the traditional doubly robust estimator on a
+    ///   panel; the efficient estimator on a panel with covariates, another
+    ///   comparison group or anticipation; and a cell bootstrap with clusters.
+    /// - [`Error::NoNeverTreated`] for a comparison group that needs
+    ///   never-treated units the sample does not have, and
+    ///   [`Error::SmallNeverTreatedGroup`] when `did` would refuse its size.
+    /// - [`Error::NoEstimableCells`] when no cell is estimated.
+    /// - The efficient estimator's [`Error::NoPrePeriods`],
+    ///   [`Error::NoPostPeriods`] and [`Error::Singular`].
+    pub fn fit_panel(
+        &self,
+        panel: &StaggeredPanel<'_>,
+    ) -> Result<AttGtFit, FitError<AttGtFit, Error>> {
+        let design = panel.design();
+        validate(panel, self, design)?;
+        let rows = Rows::new(panel);
+        let config = Config::new(self);
+        let output = match (self.estimator, design) {
+            (Estimator::Efficient, Design::Panel) => {
+                let unsupported = if rows.n_covariates() > 0 {
+                    Some("the efficient estimator on a panel with covariates")
+                } else if self.comparison != Comparison::NeverTreated {
+                    Some(
+                        "the efficient estimator on a panel with comparators other than the never treated",
+                    )
+                } else if self.anticipation != 0 {
+                    Some("the efficient estimator on a panel with anticipation")
+                } else {
+                    None
+                };
+                if let Some(what) = unsupported {
+                    return Err(Error::Unsupported { what }.into());
+                }
+                efficient::estimate_panel(&rows, config.drdid.confidence_level)?
+            }
+            (Estimator::Efficient, Design::RepeatedCrossSection) => {
+                efficient::estimate_repeated(&rows, config)?
+            }
+            (Estimator::TraditionalDoublyRobust, Design::Panel) => {
+                return Err(Error::Unsupported {
+                    what: "the traditional doubly robust estimator on a panel",
+                }
+                .into());
+            }
+            (estimator, Design::Panel) => {
+                let estimator = match estimator {
+                    Estimator::InverseProbabilityWeighting => {
+                        panel_pairs::Estimator::InverseProbabilityWeighting
+                    }
+                    Estimator::OutcomeRegression => panel_pairs::Estimator::OutcomeRegression,
+                    _ => panel_pairs::Estimator::DoublyRobust,
+                };
+                panel_pairs::estimate(&rows, config, estimator)?
+            }
+            (estimator, Design::RepeatedCrossSection) => {
+                let estimator = match estimator {
+                    Estimator::TraditionalDoublyRobust => {
+                        pair_estimators::Estimator::TraditionalDoublyRobust
+                    }
+                    Estimator::InverseProbabilityWeighting => {
+                        pair_estimators::Estimator::InverseProbabilityWeighting
+                    }
+                    Estimator::OutcomeRegression => pair_estimators::Estimator::OutcomeRegression,
+                    _ => pair_estimators::Estimator::DoublyRobust,
+                };
+                pair_estimators::estimate(&rows, config, estimator)?
+            }
+        };
+        let fit = assemble(panel, self, design, output)?;
+        FitError::check(fit, ORIGIN)
     }
 }
 
-/// The checks of [`estimate`] that the panel's builder does not make.
-fn validate(
-    panel: &StaggeredPanel<'_>,
-    options: &AttGtOptions,
-    design: Design,
-) -> Result<(), Error> {
-    if options.anticipation < 0 {
+/// The checks of [`AttGt::fit_panel`] that the panel's builder does not
+/// make.
+fn validate(panel: &StaggeredPanel<'_>, spec: &AttGt, design: Design) -> Result<(), Error> {
+    if spec.anticipation < 0 {
         return Err(InputError::Domain {
             what: "anticipation",
-            value: options.anticipation as f64,
+            value: spec.anticipation as f64,
             domain: "[0, inf)",
             row: None,
         }
         .into());
     }
-    options.nuisance.validate()?;
-    if let Some(bootstrap) = options.bootstrap {
+    spec.nuisance.validate()?;
+    if let Some(bootstrap) = spec.bootstrap {
         if bootstrap.replicates == 0 {
             return Err(domain("bootstrap replicates", 0.0, "[1, inf)"));
         }
         if panel.clusters().is_some() {
             return Err(Error::Unsupported {
-                what: "a cell bootstrap with clusters; AttGt::bands is the clustered bootstrap",
+                what: "a cell bootstrap with clusters; AttGtFit::bands is the clustered bootstrap",
             });
         }
     }
@@ -953,10 +1039,10 @@ fn position_clusters(
 /// panel has clusters, and the influence function.
 fn assemble(
     panel: &StaggeredPanel<'_>,
-    options: &AttGtOptions,
+    spec: &AttGt,
     design: Design,
     output: Output,
-) -> Result<AttGt, Error> {
+) -> Result<AttGtFit, Error> {
     let Output {
         attempts,
         influence,
@@ -965,9 +1051,9 @@ fn assemble(
     let n = sample.units.len();
     let clusters = position_clusters(panel, design, &sample.units);
     let numbered = clusters.as_deref().map(Clusters::from_codes);
-    let confidence = options.level.confidence_value();
+    let confidence = spec.level.confidence_value();
     let mut column = 0;
-    let cells = attempts
+    let cells: Vec<AttGtCell> = attempts
         .into_iter()
         .map(|attempt| {
             let (estimate, counts, columns_dropped) = match attempt.result {
@@ -982,7 +1068,7 @@ fn assemble(
                     };
                     column += 1;
                     (
-                        Some(cell_estimate(fit.att, se, ci, options.level)),
+                        Some(cell_estimate(fit.att, se, ci, spec.level)),
                         (fit.treated_n, fit.control_n, fit.total_weight),
                         fit.columns_dropped,
                     )
@@ -1005,7 +1091,20 @@ fn assemble(
             }
         })
         .collect();
-    let influence = if options.keep_influence {
+    let accepted = Acceptances::none()
+        .with_policy(spec.nuisance.policy)
+        .with_cells(spec.cells);
+    let diagnostics = cells
+        .iter()
+        .filter_map(|cell: &AttGtCell| cell.skipped.map(|reason| (cell, reason)))
+        .fold(Diagnostics::new(accepted), |diagnostics, (cell, reason)| {
+            diagnostics.with_skipped(SkippedCell::new(
+                format!("cohort({}):period({})", cell.group, cell.time),
+                reason.concept(),
+                reason.code(),
+            ))
+        });
+    let influence = if spec.keep_influence {
         Some(Influence::from_values(
             influence,
             Keys::Units(sample.units.clone()),
@@ -1016,28 +1115,31 @@ fn assemble(
     } else {
         None
     };
-    Ok(AttGt {
+    Ok(AttGtFit {
         cells,
         influence,
         sample,
         clusters,
-        anticipation: options.anticipation,
-        base_period: options.base_period,
-        level: options.level,
-        diagnostics: Diagnostics::new(Acceptances::none()),
+        anticipation: spec.anticipation,
+        base_period: spec.base_period,
+        level: spec.level,
+        diagnostics,
     })
 }
 
 pub(super) use crate::inference::estimate_from as cell_estimate;
 
-/// The settings every route reads, from [`AttGtOptions`].
+/// The settings every route reads, from [`AttGt`].
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Config {
-    pub comparison_group: ComparisonGroup,
+    pub comparison_group: Comparison,
     pub base_period: BasePeriod,
     pub anticipation: i64,
     pub unbalanced: UnbalancedPanel,
-    pub skip_failed_cells: bool,
+    /// Read by the efficient estimator on repeated cross-sections, which
+    /// drops a baseline pair missing one of its four cells under
+    /// [`CellFailure::Skip`] and fails otherwise.
+    pub cells: CellFailure,
     pub refuse_small_never_treated: bool,
     pub refuse_poor_overlap: bool,
     pub overlap_design: OverlapDesign,
@@ -1045,25 +1147,18 @@ pub(super) struct Config {
 }
 
 impl Config {
-    fn new(options: &AttGtOptions) -> Self {
+    fn new(spec: &AttGt) -> Self {
         Self {
-            comparison_group: options.comparison_group,
-            base_period: options.base_period,
-            anticipation: options.anticipation,
-            unbalanced: options.unbalanced,
-            skip_failed_cells: options.skip_failed_cells,
-            refuse_small_never_treated: options.refuse_small_never_treated,
-            refuse_poor_overlap: options.refuse_poor_overlap,
-            overlap_design: options.overlap_design,
-            drdid: options.nuisance.config(options.level, options.bootstrap),
+            comparison_group: spec.comparison,
+            base_period: spec.base_period,
+            anticipation: spec.anticipation,
+            unbalanced: spec.unbalanced,
+            cells: spec.cells,
+            refuse_small_never_treated: spec.refuse_small_never_treated,
+            refuse_poor_overlap: spec.refuse_poor_overlap,
+            overlap_design: spec.overlap_design,
+            drdid: spec.nuisance.config(spec.level, spec.bootstrap),
         }
-    }
-}
-
-#[cfg(test)]
-impl Default for Config {
-    fn default() -> Self {
-        Self::new(&AttGtOptions::default())
     }
 }
 
@@ -1102,40 +1197,24 @@ pub(super) struct Output {
 
 /// The attempt of cell `(group, time, base)`, with its influence vector
 /// appended to `influence` when it was fitted.
-///
-/// # Errors
-/// [`Error::CellFailed`] for a cell that could not be fitted when cells are
-/// not skipped.
 pub(super) fn record(
     (group, time, base): (i64, i64, i64),
     fitted: Result<(CellFit, Vec<f64>), SkipReason>,
     overlap: Option<Overlap>,
     influence: &mut Vec<f64>,
-    config: Config,
-) -> Result<Attempt, Error> {
-    let result = match fitted {
-        Ok((fit, psi)) => {
-            influence.extend_from_slice(&psi);
-            Ok(fit)
-        }
-        Err(reason) if config.skip_failed_cells => Err(reason),
-        Err(reason) => {
-            return Err(Error::CellFailed {
-                group,
-                time,
-                base,
-                reason,
-            });
-        }
-    };
-    Ok(Attempt {
+) -> Attempt {
+    let result = fitted.map(|(fit, psi)| {
+        influence.extend_from_slice(&psi);
+        fit
+    });
+    Attempt {
         group,
         time,
         base,
         result,
         overlap,
         efficient: None,
-    })
+    }
 }
 
 /// The output of a route, or [`Error::NoEstimableCells`] when no cell was
@@ -1159,20 +1238,18 @@ pub(super) fn finish(
 /// `group` whose later period is `pair_time`.
 ///
 /// `comparison_cohort` is the cohort a never-treated unit was matched to, and
-/// is read only under [`ComparisonGroup::MatchedNeverTreated`].
+/// is read only under [`Comparison::MatchedNeverTreated`].
 fn is_control_for_pair(
     cohort: Option<i64>,
     comparison_cohort: Option<i64>,
     group: i64,
     pair_time: i64,
-    mode: ComparisonGroup,
+    mode: Comparison,
     anticipation: i64,
 ) -> bool {
     match mode {
-        ComparisonGroup::NeverTreated => cohort.is_none(),
-        ComparisonGroup::NotYetTreated => cohort.is_none_or(|g| g > pair_time + anticipation),
-        ComparisonGroup::MatchedNeverTreated => {
-            cohort.is_none() && comparison_cohort == Some(group)
-        }
+        Comparison::NeverTreated => cohort.is_none(),
+        Comparison::NotYetTreated => cohort.is_none_or(|g| g > pair_time + anticipation),
+        Comparison::MatchedNeverTreated => cohort.is_none() && comparison_cohort == Some(group),
     }
 }

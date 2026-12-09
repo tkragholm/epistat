@@ -1,6 +1,6 @@
 //! Aggregation of ATT(g,t) into the four summaries `did::aggte` produces.
 //!
-//! [`AttGt::aggregate`] forms the summary [`AggteOptions::aggregation`]
+//! [`AttGtFit::aggregate`] forms the summary [`AggteOptions::aggregation`]
 //! names, with the weights [`AggteOptions::weights`] names.
 //!
 //! # The weights are estimated, and that shows up in the standard error
@@ -98,7 +98,7 @@ use crate::inference::{estimate_from_parts, finite, normal_interval, z_score_for
 use crate::util::usize_to_f64;
 
 use super::bands::by_unit;
-use super::{AttGt, BasePeriod, aggregation, cell_estimate};
+use super::{AttGtFit, BasePeriod, aggregation, cell_estimate};
 use epistat_stats::sum::{compensated, lanes};
 
 /// Which summary to produce, `aggte(type = ...)`.
@@ -179,7 +179,7 @@ impl Inference {
     }
 }
 
-/// The options of [`AttGt::aggregate`], with `did::aggte`'s defaults except
+/// The options of [`AttGtFit::aggregate`], with `did::aggte`'s defaults except
 /// that the inference is analytic and pointwise: R bootstraps and prints a
 /// uniform band, which needs a seed, and none is chosen for the caller. Set
 /// `inference: Inference::UniformBand(Bootstrap::new(1_000, seed))` for R's
@@ -297,7 +297,7 @@ impl AggteOptions {
     }
 }
 
-/// The options of [`AttGt::event_study`]: the restrictions of the event-time
+/// The options of [`AttGtFit::event_study`]: the restrictions of the event-time
 /// path and the weights of its cells, `aggte(type = "dynamic")`'s
 /// `balance_e`, `min_e` and `max_e`. The event study carries the
 /// coefficients and their analytic covariance, so it has no level and no
@@ -484,8 +484,8 @@ impl Aggte {
 /// The refusal of an event study under a varying base period, whose
 /// pre-treatment cells are not measured against one reference.
 pub(super) const VARYING_BASE: Error = Error::Unsupported {
-    what: "an event study under a varying base period, `did`'s default; set `base_period: \
-           BasePeriod::Universal` in the AttGtOptions of att_gt::estimate",
+    what: "an event study under a varying base period, `did`'s default; set \
+           `.base_period(BasePeriod::Universal)` on the AttGt specification",
 };
 
 /// A fitted cell as the aggregations read it.
@@ -1066,8 +1066,8 @@ fn apply_bootstrap(
     Ok(summary)
 }
 
-/// [`AttGt::aggregate`].
-pub(super) fn aggregate(fit: &AttGt, options: &AggteOptions) -> Result<Aggte, Error> {
+/// [`AttGtFit::aggregate`].
+pub(super) fn aggregate(fit: &AttGtFit, options: &AggteOptions) -> Result<Aggte, Error> {
     let influence = fit.kept_influence()?;
     let inference = options.resolved_inference()?;
     let cells: Vec<Cell> = fit
@@ -1115,7 +1115,7 @@ pub(super) fn aggregate(fit: &AttGt, options: &AggteOptions) -> Result<Aggte, Er
 /// The public summary, with the points' and the overall effect's influence
 /// functions in one [`Influence`].
 fn into_aggte(
-    fit: &AttGt,
+    fit: &AttGtFit,
     options: &AggteOptions,
     summary: &Summary,
     cells_influence: &Influence,

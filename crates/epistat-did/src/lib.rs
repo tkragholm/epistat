@@ -5,13 +5,13 @@
 //! # The estimators
 //!
 //! - ATT(g,t), the average effect at time `t` on the cohort first treated at
-//!   `g` \[1\], in [`att_gt`]: [`att_gt::estimate`] on a [`StaggeredPanel`]
-//!   by the doubly robust estimator, inverse probability weighting or outcome
+//!   `g` \[1\], in [`att_gt`]: [`att_gt::AttGt`] on a table or a
+//!   [`StaggeredPanel`], by the doubly robust estimator, inverse probability weighting or outcome
 //!   regression, on a panel or repeated cross-sections, after
 //!   `did::att_gt`'s pre-processing, and the efficient estimator over all
 //!   baseline periods \[3\]. The result aggregates by event time, cohort,
 //!   calendar time or overall as `did::aggte` does, with the multiplier
-//!   bootstrap and uniform bands ([`att_gt::AttGt::aggregate`]), and gives
+//!   bootstrap and uniform bands ([`att_gt::AttGtFit::aggregate`]), and gives
 //!   simultaneous bands over the cells, the Wald pre-test of `att_gt` and the
 //!   event study HonestDiD takes.
 //! - The two-period estimators of `DRDID` \[2\] on a [`TwoPeriodData`], a
@@ -45,7 +45,7 @@
 //!   algorithm.
 //! - The power of the pre-trends test and the distortion after passing it,
 //!   after Roth \[10\], are in the crate `epistat-honestdid`, which takes
-//!   the event study of [`att_gt::AttGt::event_study`].
+//!   the event study of [`att_gt::AttGtFit::event_study`].
 //! - The imputation estimator of Borusyak, Jaravel and Spiess \[12\]:
 //!   [`imputation::estimate`]; and the two-stage estimator of Gardner \[13\]:
 //!   [`two_stage::estimate`]. Both absorb the unit and period effects of the
@@ -85,21 +85,28 @@
 //! // Twenty units over four periods: ten first treated in period 3, whose
 //! // outcome rises by 2 from then on, and ten never treated.
 //! let (mut unit, mut period, mut cohort, mut y) = (vec![], vec![], vec![], vec![]);
-//! for u in 0..20_u32 {
+//! for u in 0..20_i64 {
 //!     for t in 1..=4_i64 {
 //!         unit.push(u);
 //!         period.push(t);
-//!         cohort.push((u < 10).then_some(3));
+//!         cohort.push((u < 10).then_some(3_i64));
 //!         let effect = if u < 10 && t >= 3 { 2.0 } else { 0.0 };
-//!         y.push(f64::from(u % 4) + 0.5 * t as f64 + effect);
+//!         y.push((u % 4) as f64 + 0.5 * t as f64 + effect);
 //!     }
 //! }
-//! let panel = StaggeredPanel::builder(&unit, &period, &cohort, &y).build()?;
-//! let options = AttGtOptions {
-//!     base_period: BasePeriod::Universal,
-//!     ..AttGtOptions::default()
-//! };
-//! let fit = att_gt::estimate(&panel, &options)?;
+//! let table = Table::builder()
+//!     .i64("id", unit)
+//!     .i64("year", period)
+//!     .i64("first_treat", cohort.as_slice())
+//!     .f64("y", y)
+//!     .build()?;
+//! let fit = AttGt::new(Comparison::NeverTreated)
+//!     .unit("id")
+//!     .period("year")
+//!     .first_treated("first_treat")
+//!     .outcome("y")
+//!     .base_period(BasePeriod::Universal)
+//!     .fit(&table)?;
 //! let dynamic = fit.aggregate(&AggteOptions {
 //!     aggregation: AggteType::Dynamic,
 //!     ..AggteOptions::default()
@@ -114,7 +121,7 @@
 //!
 //! | estimator | data | treatment | comparison by default | anticipation | covariates | event study for HonestDiD | R function |
 //! |---|---|---|---|---|---|---|---|
-//! | [`att_gt::estimate`] | [`StaggeredPanel`], panel or [`cross_sections`](StaggeredPanel::cross_sections) | absorbing, binary | never treated | yes, [`AttGtOptions::anticipation`](att_gt::AttGtOptions::anticipation) | yes | [`AttGt::event_study`](att_gt::AttGt::event_study), universal base | `did::att_gt`, `aggte` |
+//! | [`att_gt::AttGt`] | a table or a [`StaggeredPanel`], panel or [`cross_sections`](StaggeredPanel::cross_sections) | absorbing, binary | required | yes, [`AttGt::anticipation`](att_gt::AttGt::anticipation) | yes | [`AttGtFit::event_study`](att_gt::AttGtFit::event_study), universal base | `did::att_gt`, `aggte` |
 //! | [`two_period::estimate`] | [`TwoPeriodData`] | binary, two periods | the untreated | no | yes | no | `DRDID` |
 //! | [`twfe::fit`] | panel | absorbing, binary | every other row, through the fixed effects | no | yes | [`TwfeFit::event_study`] | `fixest::feols` |
 //! | [`sunab::fit`] | panel | absorbing, binary | never treated and cohorts without a treated row | no | yes | [`SunabFit::event_study`] | `fixest::sunab` |
@@ -143,12 +150,12 @@
 //!
 //! | R | epistat |
 //! |---|---|
-//! | `did::att_gt(yname, tname, idname, gname, data)` | [`att_gt::estimate`]`(&panel, &`[`AttGtOptions`](att_gt::AttGtOptions)`::default())` on [`StaggeredPanel::builder`]`(&unit, &period, &first_treated, &y)` |
-//! | `att_gt(..., control_group = "notyettreated", base_period = "universal", anticipation = 1)` | [`AttGtOptions`](att_gt::AttGtOptions) `comparison_group`, `base_period` and `anticipation` |
-//! | `att_gt(..., panel = FALSE)` | [`StaggeredPanel::cross_sections`] |
-//! | `aggte(fit, type = "dynamic")` | [`AttGt::aggregate`](att_gt::AttGt::aggregate) with [`AggteType::Dynamic`](att_gt::AggteType::Dynamic) |
+//! | `did::att_gt(yname, tname, idname, gname, data, control_group = "nevertreated")` | [`AttGt::new`](att_gt::AttGt::new)`(Comparison::NeverTreated).outcome(..).period(..).unit(..).first_treated(..).fit(&table)` |
+//! | `att_gt(..., base_period = "universal", anticipation = 1)` | the setters [`base_period`](att_gt::AttGt::base_period) and [`anticipation`](att_gt::AttGt::anticipation) |
+//! | `att_gt(..., panel = FALSE)` | no [`unit`](att_gt::AttGt::unit) |
+//! | `aggte(fit, type = "dynamic")` | [`AttGtFit::aggregate`](att_gt::AttGtFit::aggregate) with [`AggteType::Dynamic`](att_gt::AggteType::Dynamic) |
 //! | `aggte(..., bstrap = TRUE, cband = TRUE)` | [`Inference::UniformBand`](att_gt::Inference::UniformBand)`(Bootstrap::new(999, Seed(s)))` |
-//! | `HonestDiD::honest_did(es)` | [`AttGt::event_study`](att_gt::AttGt::event_study), then `epistat_honestdid::honest::summarize` |
+//! | `HonestDiD::honest_did(es)` | [`AttGtFit::event_study`](att_gt::AttGtFit::event_study), then `epistat_honestdid::honest::Sensitivity` |
 //! | `DRDID::drdid_panel`, `drdid_rc`, `drdid_imp_panel` | [`two_period::estimate`] on a [`TwoPeriodData`] |
 //! | `fixest::feols(y ~ i(rel, ref = -1) \| id + t)` | [`twfe::fit`] |
 //! | `bacondecomp::bacon(y ~ d, data, id_var, time_var)` | [`bacon::decompose`] |
@@ -184,7 +191,7 @@
 //!
 //! Every result with estimates has a coefficient table through
 //! [`epistat_core::Tidy`]. The fixed-effects fits' tables use the fit's own
-//! covariance and reference distribution. Those of [`att_gt::AttGt`],
+//! covariance and reference distribution. Those of [`att_gt::AttGtFit`],
 //! [`att_gt::Aggte`], [`Dcdh`], [`SynthDid`] and [`BaconDecomposition`] are
 //! normal and pointwise, on the covariance of the influence functions
 //! (clustered as `did` clusters it), on the fit's covariance, on the
@@ -329,8 +336,8 @@ pub use epistat_stats::Error as StatsError;
 /// ```
 pub mod prelude {
     pub use crate::att_gt::{
-        self, AggteOptions, AggteType, AttGtOptions, BasePeriod, ComparisonGroup, Estimator,
-        EventStudyOptions, Inference,
+        self, AggteOptions, AggteType, AttGt, BasePeriod, Comparison, Estimator, EventStudyOptions,
+        Inference,
     };
     pub use crate::{
         DcdhOptions, EtwfeOptions, ImputationOptions, MissingData, MissingOptions, StaggeredPanel,
@@ -340,7 +347,8 @@ pub mod prelude {
         two_stage,
     };
     pub use epistat_core::{
-        Bootstrap, CaseWeights, Covariance, Estimate, EventStudy, Interval, Level, Seed, Tidy,
+        Bootstrap, CaseWeights, CellFailure, Covariance, Estimate, EventStudy, FitPolicy, Fitted,
+        Interval, Level, Seed, Table, Tidy,
     };
 }
 

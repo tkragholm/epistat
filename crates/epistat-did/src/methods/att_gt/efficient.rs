@@ -50,7 +50,7 @@
 //!
 //! Neither design applies `did`'s pre-processing: every unit, or every row,
 //! is a position of the influence vectors, and the cells are aggregated by
-//! [`AttGt::aggregate`](super::AttGt::aggregate) as any other.
+//! [`AttGtFit::aggregate`](super::AttGtFit::aggregate) as any other.
 //!
 //! # References
 //!
@@ -61,6 +61,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use epistat_core::CellFailure;
 use epistat_linalg::matmul;
 use epistat_linalg::{Accum, Attempt as SolveAttempt, Mat, MatRef, Method, Par, Ridge, solve};
 
@@ -73,7 +74,7 @@ use super::pair_estimators::{build_pair_rows, missing_pair_cell};
 use super::preprocess::row_code;
 use super::rows::Rows;
 use super::{
-    AttGtSample, Attempt, BasePeriod, CellFit, ComparisonGroup, Config, EfficientBaseline,
+    AttGtSample, Attempt, BasePeriod, CellFit, Comparison, Config, EfficientBaseline,
     EfficientWeights, Output, SkipReason,
 };
 use epistat_stats::sum::{compensated, lanes};
@@ -220,7 +221,7 @@ pub(super) fn estimate_repeated(rows: &Rows<'_>, config: Config) -> Result<Outpu
         .collect::<BTreeSet<_>>()
         .into_iter()
         .collect();
-    if config.comparison_group == ComparisonGroup::NeverTreated
+    if config.comparison_group == Comparison::NeverTreated
         && rows.cohort.iter().all(Option::is_some)
     {
         return Err(Error::NoNeverTreated);
@@ -379,7 +380,7 @@ fn collect_dr_baseline_samples(
         let cell = (group, time, baseline_time);
         let (pair_rows, pair_indices) = build_pair_rows(rows, cell, config);
         if let Some(reason) = missing_pair_cell(&pair_rows) {
-            if config.skip_failed_cells {
+            if matches!(config.cells, CellFailure::Skip) {
                 continue;
             }
             return Err(Error::CellFailed {

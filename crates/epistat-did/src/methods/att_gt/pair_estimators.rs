@@ -24,7 +24,7 @@ use crate::util::usize_to_f64;
 use super::panel_pairs::{OverlapRows, check_overlap};
 use super::preprocess::{Prepared, Route, cell_grid, preprocess};
 use super::rows::Rows;
-use super::{CellFit, ComparisonGroup, Config, FitFailure, Output, Overlap, SkipReason};
+use super::{CellFit, Comparison, Config, FitFailure, Output, Overlap, SkipReason};
 
 /// A two-period repeated cross-section estimator.
 type PairEstimator =
@@ -131,7 +131,7 @@ fn pair_role(
     i: usize,
     cohort: Option<i64>,
     (group, time, baseline_time): (i64, i64, i64),
-    comparison_group: ComparisonGroup,
+    comparison_group: Comparison,
     anticipation: i64,
 ) -> Option<bool> {
     let period = rows.period[i];
@@ -289,13 +289,7 @@ pub(super) fn estimate(
                 estimator,
                 &mut overlap,
             );
-            attempts.push(super::record(
-                cell,
-                fitted,
-                overlap,
-                &mut influence,
-                config,
-            )?);
+            attempts.push(super::record(cell, fitted, overlap, &mut influence));
         }
     }
     super::finish(attempts, influence, prepared.sample)

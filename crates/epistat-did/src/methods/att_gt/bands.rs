@@ -30,7 +30,7 @@ use epistat_inference::Clusters;
 use epistat_inference::simultaneous::multiplier_bands;
 use epistat_linalg::Mat;
 
-use super::AttGt;
+use super::AttGtFit;
 use crate::error::Error;
 
 /// The simultaneous band of one cell.
@@ -73,8 +73,12 @@ pub(super) fn by_unit(columns: &[&[f64]]) -> Result<Mat<f64>, epistat_inference:
     Ok(Mat::from_fn(n, columns.len(), |i, j| columns[j][i]))
 }
 
-/// [`AttGt::bands`].
-pub(super) fn bands(fit: &AttGt, level: Level, bootstrap: Bootstrap) -> Result<AttGtBands, Error> {
+/// [`AttGtFit::bands`].
+pub(super) fn bands(
+    fit: &AttGtFit,
+    level: Level,
+    bootstrap: Bootstrap,
+) -> Result<AttGtBands, Error> {
     let influence = fit.kept_influence()?;
     let columns: Vec<&[f64]> = (0..influence.n_columns())
         .map(|j| influence.column(j))

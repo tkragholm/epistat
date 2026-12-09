@@ -199,6 +199,9 @@ pub enum Error {
     /// A solver refused its problem, as the Frank-Wolfe steps of synthdid.
     #[error(transparent)]
     Optim(#[from] epistat_optim::Error),
+    /// Covariates that cannot be written as a design matrix.
+    #[error(transparent)]
+    Design(#[from] epistat_linalg::Error),
     /// An error of `epistat-rng`, such as a fold count the rows cannot fill.
     #[error(transparent)]
     Rng(#[from] epistat_rng::Error),
@@ -338,6 +341,7 @@ impl Classify for Error {
             Self::Stats(error) => error.code(),
             Self::Optim(error) => error.code(),
             Self::Rng(error) => error.code(),
+            Self::Design(error) => error.code(),
             Self::Refused(refusal) => refusal.code(),
             Self::Coefficient(error) => error.code(),
             Self::NoTreatment
@@ -391,6 +395,7 @@ impl Classify for Error {
             Self::Stats(error) => error.origin(),
             Self::Optim(error) => error.origin(),
             Self::Rng(error) => error.origin(),
+            Self::Design(error) => error.origin(),
             Self::Refused(refusal) => refusal.origin(),
             Self::Coefficient(error) => error.origin(),
             _ => ORIGIN,

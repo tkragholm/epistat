@@ -55,7 +55,7 @@
 //! likelihood of separated arms to its limit and gives an estimate, and
 //! which only warns when the iterations run out. `did::att_gt` sets such a
 //! cell to NA by its overlap check, which
-//! [`att_gt`](crate::att_gt::AttGtOptions::refuse_poor_overlap) applies by
+//! [`att_gt`](crate::att_gt::AttGt::refuse_poor_overlap) applies by
 //! default. A separated score that does reach its limit is estimated here as
 //! in `DRDID`.
 //!
@@ -125,6 +125,7 @@ pub enum Estimator {
 
 /// The nuisance models of the two-period estimators.
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct NuisanceOptions {
     /// Propensity scores are clipped to `[propensity_clip, 1 - propensity_clip]`;
     /// in `(0, 0.5)`. The default is 1e-6.

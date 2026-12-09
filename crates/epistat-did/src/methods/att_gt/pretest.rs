@@ -34,13 +34,13 @@
 use epistat_inference::wald::test as wald;
 use epistat_linalg::{Attempt, Mat, Method, solve};
 
-use super::AttGt;
+use super::AttGtFit;
 use crate::error::Error;
 use crate::inference::did_clusters::standard_error;
 use crate::inference::did_variance;
 use epistat_inference::Clusters;
 
-/// The result of [`AttGt::pretest`].
+/// The result of [`AttGtFit::pretest`].
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 pub struct PretrendWald {
@@ -55,8 +55,8 @@ pub struct PretrendWald {
     pub cells: Vec<(i64, i64)>,
 }
 
-/// [`AttGt::pretest`].
-pub(super) fn pretest(fit: &AttGt) -> Result<PretrendWald, Error> {
+/// [`AttGtFit::pretest`].
+pub(super) fn pretest(fit: &AttGtFit) -> Result<PretrendWald, Error> {
     let influence = fit.kept_influence()?;
     let clusters = match fit.clusters.as_deref() {
         Some(codes) => Clusters::from_codes(codes),

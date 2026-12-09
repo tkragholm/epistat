@@ -16,7 +16,7 @@
 //! give a table on a normal reference with [`VarianceKind::Robust`], their
 //! only kind:
 //!
-//! - [`AttGt`]: the cells `cohort(g):period(t)`, on the covariance of their
+//! - [`AttGtFit`]: the cells `cohort(g):period(t)`, on the covariance of their
 //!   influence functions, clustered as `did` clusters it when the panel has
 //!   clusters. A cell without an estimate has none in the table.
 //! - [`Aggte`]: the points `rel(e)`, `cohort(g)` or `period(t)` and the
@@ -33,7 +33,7 @@
 //!   `treated(g):untreated(h)` or `treated(g):never`, and `within`, without
 //!   standard errors.
 //!
-//! At the fit's level and without a bootstrap, the intervals of [`AttGt`],
+//! At the fit's level and without a bootstrap, the intervals of [`AttGtFit`],
 //! [`Aggte`] and [`Dcdh`] are those of the fit to rounding. With a
 //! bootstrap or a uniform band the fit's own intervals are the bootstrap's;
 //! the table's stay normal and pointwise.
@@ -48,7 +48,7 @@ use epistat_inference::{Clusters, Influence};
 
 use crate::error::Error;
 use crate::inference::did_variance;
-use crate::methods::att_gt::{Aggte, AggteType, AttGt};
+use crate::methods::att_gt::{Aggte, AggteType, AttGtFit};
 use crate::methods::bacon::BaconDecomposition;
 use crate::methods::dcdh::Dcdh;
 use crate::methods::etwfe::{EtwfeFit, EtwfeTerm};
@@ -425,7 +425,7 @@ fn columns_of(estimated: impl Iterator<Item = bool>) -> Vec<Option<usize>> {
         .collect()
 }
 
-impl Tidy for AttGt {
+impl Tidy for AttGtFit {
     fn coefficients(&self, level: Level, variance: VarianceKind) -> Result<Coefficients, Error> {
         robust_only(variance)?;
         let influence = self.influence().ok_or(Error::NoInfluence)?;
@@ -450,7 +450,7 @@ impl Tidy for AttGt {
     }
 }
 
-impl Fitted for AttGt {
+impl Fitted for AttGtFit {
     type Error = Error;
 
     fn diagnostics(&self) -> &Diagnostics {
@@ -467,7 +467,7 @@ impl Fitted for AttGt {
     }
 }
 
-impl fmt::Display for AttGt {
+impl fmt::Display for AttGtFit {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         display(
             self,
