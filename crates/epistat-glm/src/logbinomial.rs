@@ -136,10 +136,7 @@ impl LogBinomial {
     /// policy does not accept it; [`FitError::Failed`] with the errors of
     /// reading the roles and building the design, as in
     /// [`Glm::fit`](crate::Glm::fit), and of [`fit_data`](Self::fit_data).
-    pub fn fit(
-        &self,
-        data: &Table<'_>,
-    ) -> Result<LogBinomialFit, FitError<LogBinomialFit, Error>> {
+    pub fn fit(&self, data: &Table<'_>) -> Result<LogBinomialFit, FitError<LogBinomialFit, Error>> {
         self.fit_counted(data, None)
     }
 

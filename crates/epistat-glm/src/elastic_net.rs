@@ -3,7 +3,7 @@
 //!
 //! [`ElasticNet::fit`] takes a [`GlmData`]: a design matrix, a response, and
 //! optional prior weights, offset and starting coefficients. The per-column
-//! penalty factors are a field of the model, [`ElasticNet::penalty_factor`].
+//! penalty factors are a setting of the model, [`ElasticNet::penalty_factor`].
 //! It returns an [`ElasticNetFit`] with the coefficients, whether the iteration
 //! converged, and the number of IRLS steps and coordinate passes it took.
 //!
@@ -18,7 +18,7 @@
 //!
 //! with the loss `ℓ = (y - η)² / 2` for the Gaussian family and the log-loss
 //! `ln(1 + e^η) - y η` for the binomial. `λ` is per observation, `α` is the
-//! mixing parameter (0 is ridge, 1 is lasso) and `f_j` is the penalty factor of
+//! [`mixing`](ElasticNet::mixing) (0 is ridge, 1 is lasso) and `f_j` is the penalty factor of
 //! column `j`, 1 by default. The design is used as given and is not
 //! standardised, which is glmnet's `standardize = FALSE`. There is no implicit
 //! intercept: a constant column in the design is the intercept, and a column
@@ -164,12 +164,14 @@
 //!    net. J R Stat Soc Ser B. 2005;67(2):301-20.
 //!    doi:10.1111/j.1467-9868.2005.00503.x
 
-use epistat_core::InputError;
+use epistat_core::{CodeOrder, Estimator, FitError, FitPolicy, InputError, Level, Table, Weights};
 use epistat_linalg::MatRef;
+use epistat_linalg::design::{Intercept, Terms};
 use epistat_stats::sum::lanes;
 
 use crate::{Error, Family, GlmData};
 
+use crate::bind::{self, Roles, Settle, settle};
 use crate::columns::{column_slices, contiguous_copy};
 
 /// The largest number of columns for which the fit works from the weighted
@@ -186,6 +188,8 @@ const MAX_HALVINGS: usize = 30;
 /// documentation.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum ResponseScaling {
     /// The objective as written, whatever the units of the response.
     None,
@@ -199,6 +203,8 @@ pub enum ResponseScaling {
 /// How the penalty factors are applied, see the module documentation.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum PenaltyFactors {
     /// glmnet's: rescaled to sum to the number of columns other than an
     /// unpenalised constant column.
@@ -208,107 +214,166 @@ pub enum PenaltyFactors {
     AsGiven,
 }
 
-/// An elastic-net model and its fitting controls, built as a struct literal
-/// so that `lambda` and `alpha` are named.
-///
-/// One default differs from `glmnet`: the design is not standardised
-/// (`standardize = FALSE`). The Gaussian response is scaled and the penalty
-/// factors are rescaled as glmnet does them, unless [`ElasticNet::scaling`]
-/// and [`ElasticNet::penalty_scaling`] say otherwise.
-/// `lambda` is per observation, glmnet's scale: the loss is a weighted mean
-/// over the rows, so the same `lambda` penalises the same amount whatever
-/// the number of rows. The default `lambda` is 0, no penalty, and the default
-/// `alpha` glmnet's 1, the lasso.
-///
-/// ```
-/// use epistat_glm::{ElasticNet, Family, GlmData, from_columns};
-///
-/// let x = from_columns(&[&[1.0, 2.0, 3.0, 4.0, 5.0, 6.0]], true)?;
-/// let y = [0.0, 1.0, 0.0, 1.0, 1.0, 1.0];
-/// let model = ElasticNet {
-///     family: Family::Binomial,
-///     lambda: 0.05,
-///     alpha: 0.5,
-///     penalty_factor: Some(vec![0.0, 1.0]),
-///     ..ElasticNet::default()
-/// };
-/// let fit = model.fit(&GlmData::builder(x.as_ref(), &y).build()?)?.require_converged()?;
-/// assert_eq!(fit.coefficients.len(), 2);
-/// # Ok::<(), Box<dyn std::error::Error>>(())
-/// ```
-#[derive(Clone, Debug, PartialEq)]
-pub struct ElasticNet {
-    /// [`Family::Gaussian`] or [`Family::Binomial`].
-    pub family: Family,
-    /// The penalty per observation, `λ`.
-    pub lambda: f64,
-    /// The mixing parameter in `[0, 1]`, 0 for ridge and 1 for lasso.
-    pub alpha: f64,
-    /// The bound on the largest variance-weighted squared coefficient change,
-    /// glmnet's `thresh`.
-    pub tolerance: f64,
-    /// Passes of coordinate descent allowed per IRLS step.
-    pub max_passes: usize,
-    /// IRLS steps allowed for the binomial family.
-    pub max_iterations: usize,
-    /// The binomial probabilities are kept within `[c, 1 - c]`, and the working
-    /// weight is at least `c`.
-    pub probability_clip: f64,
-    /// The treatment of the response's spread, for the Gaussian family.
-    pub scaling: ResponseScaling,
-    /// The factor that multiplies the penalty of each column, glmnet's
-    /// `penalty.factor`: 1 for every column when `None`, 0 for an unpenalised
-    /// column such as the intercept.
-    pub penalty_factor: Option<Vec<f64>>,
-    /// Whether the penalty factors are rescaled as glmnet rescales them.
-    pub penalty_scaling: PenaltyFactors,
-}
-
-impl Default for ElasticNet {
-    /// The Gaussian lasso without a penalty, `lambda` 0, with glmnet's
-    /// `thresh` of `1e-7`, 10,000 passes, 100 IRLS steps, a probability clip of
-    /// `1e-8`, glmnet's response scaling and no penalty factors, rescaled as
-    /// glmnet does when given.
-    fn default() -> Self {
-        Self::lasso(Family::Gaussian, 0.0)
-    }
-}
-
-impl ElasticNet {
-    /// The lasso, `alpha` 1, of `family` with the penalty `lambda` per
-    /// observation and the controls of [`ElasticNet::default`].
-    #[must_use]
-    pub const fn lasso(family: Family, lambda: f64) -> Self {
-        Self::with_controls(family, lambda, 1.0)
-    }
-
-    /// Ridge regression, `alpha` 0, of `family` with the penalty `lambda` per
-    /// observation and the controls of [`ElasticNet::default`].
-    #[must_use]
-    pub const fn ridge(family: Family, lambda: f64) -> Self {
-        Self::with_controls(family, lambda, 0.0)
-    }
-
-    const fn with_controls(family: Family, lambda: f64, alpha: f64) -> Self {
-        Self {
-            family,
-            lambda,
-            alpha,
-            tolerance: 1e-7,
-            max_passes: DEFAULT_MAX_PASSES,
-            max_iterations: 100,
-            probability_clip: 1e-8,
-            scaling: ResponseScaling::Glmnet,
-            penalty_factor: None,
-            penalty_scaling: PenaltyFactors::Glmnet,
+epistat_core::spec! {
+    /// An elastic-net model and its fitting controls: the family, the
+    /// penalty and its mixing, the outcome, weights and offset by name, and
+    /// the terms.
+    ///
+    /// One default differs from `glmnet`: the design is not standardised
+    /// (`standardize = FALSE`). The Gaussian response is scaled and the
+    /// penalty factors are rescaled as glmnet does them, unless
+    /// [`scaling`](Self::scaling) and [`penalty_scaling`](Self::penalty_scaling)
+    /// say otherwise. `lambda` is per observation, glmnet's scale: the loss
+    /// is a weighted mean over the rows, so the same `lambda` penalises the
+    /// same amount whatever the number of rows. Fitted from a table with an
+    /// intercept and no penalty factors, the intercept is not penalised, as
+    /// glmnet's.
+    ///
+    /// ```
+    /// use epistat_core::{Table, Tidy};
+    /// use epistat_glm::{ElasticNet, Family};
+    /// use epistat_linalg::design::Terms;
+    ///
+    /// let x = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0];
+    /// let y = [0.0, 1.0, 0.0, 1.0, 1.0, 1.0];
+    /// let data = Table::builder().f64("x", &x).f64("y", &y).build()?;
+    /// let fit = ElasticNet::new(Family::Binomial, 0.05, 0.5)
+    ///     .outcome("y")
+    ///     .terms(Terms::new().numeric("x"))
+    ///     .fit(&data)?;
+    /// assert_eq!(fit.coefficients.len(), 2);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct ElasticNet {
+        required {
+            /// [`Family::Gaussian`] or [`Family::Binomial`].
+            family / get_family: Family, r "family";
+            /// The penalty per observation, $\lambda$.
+            lambda / get_lambda: f64, r "lambda";
+            /// The mixing in $[0, 1]$, 0 for ridge and 1 for lasso.
+            mixing / get_mixing: f64, r "alpha";
+        }
+        optional {
+            /// The covariates, built into the design.
+            terms / get_terms: Terms = Terms::new(), r "x";
+            /// Whether the design has a column of ones.
+            intercept / get_intercept: Intercept = Intercept::Included, r "intercept";
+            /// The bound on the largest variance-weighted squared coefficient
+            /// change.
+            tolerance / get_tolerance: f64 = 1e-7, r "thresh";
+            /// Passes of coordinate descent allowed per IRLS step.
+            max_passes / get_max_passes: usize = DEFAULT_MAX_PASSES, r "maxit";
+            /// IRLS steps allowed for the binomial family.
+            max_iterations / get_max_iterations: usize = 100, r _;
+            /// The binomial probabilities are kept within $[c, 1 - c]$, and
+            /// the working weight is at least $c$.
+            probability_clip / get_probability_clip: f64 = 1e-8, r _;
+            /// The treatment of the response's spread, for the Gaussian
+            /// family.
+            scaling / get_scaling: ResponseScaling = ResponseScaling::Glmnet, r _;
+            /// Whether the penalty factors are rescaled as glmnet rescales
+            /// them.
+            penalty_scaling / get_penalty_scaling: PenaltyFactors = PenaltyFactors::Glmnet, r _;
+            /// What the fit accepts of a result it flags: non-convergence is
+            /// refused unless accepted here.
+            policy / get_policy: FitPolicy = FitPolicy::strict(), r _;
+            /// The level of every interval the fit reports.
+            level / get_level: Level = Level::P95, r _;
+        }
+        maybe {
+            /// The factor that multiplies the penalty of each column of the
+            /// design: 1 for every column when not set, 0 for an
+            /// unpenalised column such as the intercept.
+            penalty_factor / get_penalty_factor: Vec<f64>, r "penalty.factor";
+            /// The column of the outcome.
+            outcome / get_outcome: String, r "y";
+            /// The column of the case weights and what they mean.
+            weights / get_weights: Weights, r "weights";
+            /// The column added to the linear predictor.
+            offset / get_offset: String, r "offset";
         }
     }
 }
 
+impl ElasticNet {
+    /// The lasso, mixing 1, of `family` with the penalty `lambda` per
+    /// observation.
+    #[must_use]
+    pub fn lasso(family: Family, lambda: f64) -> Self {
+        Self::new(family, lambda, 1.0)
+    }
+
+    /// Ridge regression, mixing 0, of `family` with the penalty `lambda` per
+    /// observation.
+    #[must_use]
+    pub fn ridge(family: Family, lambda: f64) -> Self {
+        Self::new(family, lambda, 0.0)
+    }
+
+    /// Fits the model to `data`, the outcome, weights and offset read from
+    /// the columns the specification names and the design built from its
+    /// terms.
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Refused`] with the fit when it did not converge and the
+    /// policy does not accept it; [`FitError::Failed`] with the errors of
+    /// reading the roles and building the design, as in
+    /// [`Glm::fit`](crate::Glm::fit), and of [`fit_data`](Self::fit_data).
+    pub fn fit(&self, data: &Table<'_>) -> Result<ElasticNetFit, FitError<ElasticNetFit, Error>> {
+        self.fit_counted(data, None)
+    }
+
+    fn fit_counted(
+        &self,
+        data: &Table<'_>,
+        counts: Option<&[u32]>,
+    ) -> Result<ElasticNetFit, FitError<ElasticNetFit, Error>> {
+        let roles = Roles {
+            outcome: self.outcome.as_deref(),
+            weights: self.weights.as_ref(),
+            offset: self.offset.as_deref(),
+            cluster: None,
+            cluster_order: CodeOrder::Natural,
+            terms: &self.terms,
+            intercept: self.intercept,
+        };
+        let bound = bind::bind(&roles, data, counts)?;
+        let names = bound.names();
+        let view = bind::view(&bound, &names, None)?;
+        if self.penalty_factor.is_none() && self.intercept == Intercept::Included {
+            let mut factors = vec![1.0; names.len()];
+            factors[0] = 0.0;
+            self.clone().penalty_factor(factors).fit_data(&view)
+        } else {
+            self.fit_data(&view)
+        }
+    }
+}
+
+impl Estimator for ElasticNet {
+    type Fit = ElasticNetFit;
+    type Error = Error;
+
+    fn fit(&self, data: &Table<'_>) -> Result<ElasticNetFit, FitError<ElasticNetFit, Error>> {
+        Self::fit(self, data)
+    }
+
+    fn fit_resampled(
+        &self,
+        data: &Table<'_>,
+        counts: &[u32],
+    ) -> Result<ElasticNetFit, FitError<ElasticNetFit, Error>> {
+        self.fit_counted(data, Some(counts))
+    }
+}
+
+settle!(ElasticNetFit);
+
 /// A fitted elastic net.
 #[non_exhaustive]
 #[derive(Clone, Debug)]
-#[must_use = "a fit can stop without converging: check `converged` or call `require_converged()`"]
 pub struct ElasticNetFit {
     /// The coefficients, one per column of the design.
     pub coefficients: Vec<f64>,
@@ -330,6 +395,7 @@ pub struct ElasticNetFit {
     pub(crate) names: Vec<String>,
     /// How the fit was reached and what it accepts.
     pub(crate) diagnostics: epistat_core::Diagnostics,
+    pub(crate) level: Level,
 }
 
 impl ElasticNetFit {
@@ -1039,6 +1105,7 @@ impl Covariance<'_> {
                 converged,
                 names: Vec::new(),
                 diagnostics: crate::fitted::iterative(converged, 1),
+                level: Level::P95,
             };
         }
 
@@ -1103,29 +1170,40 @@ impl Covariance<'_> {
             converged,
             names: Vec::new(),
             diagnostics: crate::fitted::iterative(converged, iterations),
+            level: Level::P95,
         }
     }
 }
 
 impl ElasticNet {
-    /// Fits the model to the response of `data` on the columns of its design.
+    /// Fits the model to the response of `data` on the columns of its
+    /// design, the engine of [`fit`](Self::fit); the specification's roles
+    /// and terms are not read.
     ///
     /// The prior weights are 1 and the offset 0 when the data have none, and
     /// the starting coefficients are 0 unless given.
     ///
-    /// A fit that does not meet the stopping rule within its limits is
-    /// returned with `converged` false and the coefficients it reached.
-    ///
     /// # Errors
     ///
-    /// [`Error::Unsupported`] for a family other than Gaussian and binomial,
-    /// [`Error::Input`] for a `lambda` that is negative or not finite, an
-    /// `alpha` outside `[0, 1]`, a control out of range, penalty factors of
+    /// [`FitError::Refused`] with the fit when it does not meet the stopping
+    /// rule within its limits and the policy does not accept it.
+    /// [`FitError::Failed`] with [`Error::Unsupported`] for a family other than Gaussian and binomial,
+    /// [`Error::Input`] for a `lambda` that is negative or not finite, a
+    /// mixing outside $[0, 1]$, a control out of range, penalty factors of
     /// the wrong length or negative, or no row of positive weight,
     /// [`Error::Response`] for a response outside the family's support, and
     /// [`Error::ConstantResponse`] when glmnet's scaling has no spread to
     /// scale by.
-    pub fn fit(&self, data: &GlmData<'_>) -> Result<ElasticNetFit, Error> {
+    pub fn fit_data(
+        &self,
+        data: &GlmData<'_>,
+    ) -> Result<ElasticNetFit, FitError<ElasticNetFit, Error>> {
+        let mut fit = self.fit_unchecked(data)?;
+        fit.level = self.level;
+        fit.settle(self.policy)
+    }
+
+    fn fit_unchecked(&self, data: &GlmData<'_>) -> Result<ElasticNetFit, Error> {
         data.prior_weights_only("frequency or sampling weights for an elastic net")?;
         let covariance = data.n_columns() <= COVARIANCE_MAX_COLUMNS;
         let mut fit = self.fit_with(covariance, data)?;
@@ -1161,8 +1239,8 @@ impl ElasticNet {
         if !(self.lambda.is_finite() && self.lambda >= 0.0) {
             return Err(domain("lambda", self.lambda, "[0, inf)"));
         }
-        if !(0.0..=1.0).contains(&self.alpha) {
-            return Err(domain("alpha", self.alpha, "[0, 1]"));
+        if !(0.0..=1.0).contains(&self.mixing) {
+            return Err(domain("mixing", self.mixing, "[0, 1]"));
         }
         crate::error::tolerance("tolerance", self.tolerance)?;
         crate::error::iterations("max_passes", self.max_passes)?;
@@ -1222,8 +1300,8 @@ impl ElasticNet {
             }
             l2_scale = 1.0 / scale;
         }
-        let l1_base = self.lambda * self.alpha;
-        let l2_base = self.lambda * (1.0 - self.alpha) * l2_scale;
+        let l1_base = self.lambda * self.mixing;
+        let l2_base = self.lambda * (1.0 - self.mixing) * l2_scale;
         let given = |j: usize| penalty_factor.map_or(1.0, |f| f[j]);
         // The unpenalised constant column, which stands for the intercept.
         // A factor of 0 stays 0 under the rescaling, so it is found the same
@@ -1308,6 +1386,7 @@ impl ElasticNet {
                 converged,
                 names: Vec::new(),
                 diagnostics: crate::fitted::iterative(converged, 1),
+                level: Level::P95,
             });
         }
 
@@ -1366,6 +1445,7 @@ impl ElasticNet {
             converged,
             names: Vec::new(),
             diagnostics: crate::fitted::iterative(converged, iterations),
+            level: Level::P95,
         })
     }
 }

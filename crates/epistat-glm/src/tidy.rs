@@ -665,7 +665,7 @@ impl Tidy for ElasticNetFit {
     }
 
     fn level(&self) -> Level {
-        Level::P95
+        self.level
     }
 }
 
