@@ -3,54 +3,76 @@
 //! test, the likelihood ratio tests of homogeneity and trend over strata, and
 //! the excess absolute risk.
 //!
-//! The expected count `E = sum_s y_s lambda_s` comes from the person-time of a
-//! cohort and the rates of a reference population, for which see
+//! The expected count $E = \sum_s y_s \lambda_s$ comes from the person-time $y_s$
+//! in each stratum $s$ of a cohort and the rates $\lambda_s$ of a reference
+//! population, for which see
 //! `epistat_survival::ratetable`. The reference rates are taken as fixed.
 //!
 //! # Algorithm
 //!
-//! With `O` observed and `E` expected events, `SIR = O / E`. Four intervals are
-//! offered, all for the Poisson mean `O` and divided by `E`:
+//! With $O$ observed and $E$ expected events, $\mathrm{SIR} = O / E$. Four
+//! intervals are offered, all for the Poisson mean $O$ and divided by $E$.
+//! The exact limits of Garwood are
 //!
-//! ```text
-//! Exact (Garwood)   lower = Q_gamma(a, O) / E,  upper = Q_gamma(1 - a, O + 1) / E
-//! Byar              the cube-root form of epistat_stats::dist::poisson, divided by E
-//! Wald              exp(ln SIR -/+ z / sqrt(O)), undefined for O = 0
-//! Profile           the t with 2 [ O ln(O / (E t)) - (O - E t) ] = z^2, one on each side of O / E
-//! ```
+//! $$
+//! \text{lower} = Q_\Gamma(a; O) / E, \qquad \text{upper} = Q_\Gamma(1 - a; O + 1) / E,
+//! $$
 //!
-//! Here `a` is the level's [`Level::lower_probability`], `(1 - level) / 2`
-//! for a confidence, and `z` the normal quantile at its
+//! with $Q_\Gamma(p; k)$ the $p$ quantile of the gamma distribution of shape
+//! $k$ and scale 1. Byar's limits are the cube-root form of
+//! `epistat_stats::dist::poisson`, divided by $E$. The Wald limits are
+//!
+//! $$
+//! \exp\bigl(\log \mathrm{SIR} \mp z / \sqrt{O}\bigr),
+//! $$
+//!
+//! undefined for $O = 0$. The profile limits are the two $t$, one on each side
+//! of $O / E$, with
+//!
+//! $$
+//! 2 \bigl[ O \log\bigl(O / (E t)\bigr) - (O - E t) \bigr] = z^2.
+//! $$
+//!
+//! Here $a$ is the level's [`Level::lower_probability`], $(1 - \text{level}) / 2$
+//! for a confidence, and $z$ the normal quantile at its
 //! [`Level::upper_probability`].
 //!
 //! The profile limits are the likelihood ratio interval of a Poisson mean with
-//! offset `ln E`. Each is the root of a smooth function that is monotone on its
-//! side of `O`. The root is found by Newton steps inside a bracket, and a step
+//! offset $\log E$. Each is the root of a smooth function that is monotone on its
+//! side of $O$. The root is found by Newton steps inside a bracket, and a step
 //! that leaves the bracket is replaced by a bisection, so the iteration always
 //! ends. It stops when a step is within four units in the last place of the
-//! value. For `O = 0` the lower limit is 0 and the upper is `z^2 / (2 E)`.
+//! value. For $O = 0$ the lower limit is 0 and the upper is $z^2 / (2 E)$.
 //!
 //! The p-value is the exact two-sided one of `stats::poisson.test(O, E)`: the
-//! total probability of the counts that are not more likely than `O` under a
-//! Poisson distribution of mean `E`, within a relative `1e-7`. It needs an
-//! integer count and is `None` for a fractional `O`.
+//! total probability of the counts that are not more likely than $O$ under a
+//! Poisson distribution of mean $E$, within a relative `1e-7`. It needs an
+//! integer count and is `None` for a fractional $O$.
 //!
-//! Over strata `g` with `SIR_all = sum O_g / sum E_g`, the likelihood ratio
-//! test of equal SIRs is
+//! Over strata $g$ with $\mathrm{SIR}_{\text{all}} = \sum_g O_g / \sum_g E_g$,
+//! the likelihood ratio test of equal SIRs is
 //!
-//! ```text
-//! G = 2 sum_g [ O_g ln(O_g / (E_g SIR_all)) - (O_g - E_g SIR_all) ],      df = strata - 1
-//! ```
+//! $$
+//! G = 2 \sum_g \bigl[ O_g \log\bigl(O_g / (E_g \mathrm{SIR}_{\text{all}})\bigr) - (O_g - E_g \mathrm{SIR}_{\text{all}}) \bigr]
+//! $$
 //!
-//! with `O ln(O / x) = 0` at `O = 0`. The test of trend is the likelihood
-//! ratio test of `ln SIR_g = a + b s_g` against `b = 0`, with the scores `s_g`
+//! on one degree of freedom less than the strata, with $O \log(O / x) = 0$ at
+//! $O = 0$. The test of trend is the likelihood ratio test of
+//! $\log \mathrm{SIR}_g = a + b s_g$ against $b = 0$, with the scores $s_g$
 //! and 1 degree of freedom. The model is a Poisson regression with offset
-//! `ln E_g`, fitted by Newton steps with step halving from the null model on
-//! the centred scores, so the log-likelihood increases at every step. The
-//! statistic is accumulated per stratum as
-//! `2 sum_g [ O_g (eta_g - a_0) - (mu_g - E_g e^{a_0}) ]`, which does not cancel.
+//! $\log E_g$, fitted by Newton steps with step halving from the null model on
+//! the centred scores, so the log-likelihood increases at every step. With
+//! $\eta_g = a + b s_g$ and $\mu_g = E_g e^{\eta_g}$ at the fit and
+//! $a_0 = \log \mathrm{SIR}_{\text{all}}$, the statistic is accumulated per
+//! stratum as
 //!
-//! The excess absolute risk is `(O - E) / time` times the multiplier of a
+//! $$
+//! 2 \sum_g \bigl[ O_g (\eta_g - a_0) - (\mu_g - E_g e^{a_0}) \bigr],
+//! $$
+//!
+//! which does not cancel.
+//!
+//! The excess absolute risk is $(O - E) / \text{time}$ times the multiplier of a
 //! [`Per`] for the unit of the person-time.
 //!
 //! The observed and expected counts are named fields of
@@ -59,10 +81,10 @@
 //!
 //! # Undefined values
 //!
-//! With `E = 0` there is no ratio, and [`sir`] is the error
-//! [`Error::ZeroExpected`]. With `O = 0` and `E > 0` the ratio is 0 and the
+//! With $E = 0$ there is no ratio, and [`sir`] is the error
+//! [`Error::ZeroExpected`]. With $O = 0$ and $E > 0$ the ratio is 0 and the
 //! lower limit is 0, except with the Wald interval, which is then `None`. A
-//! stratum with `E = 0` in a test over strata is the same error, since its
+//! stratum with $E = 0$ in a test over strata is the same error, since its
 //! ratio is undefined and dropping it would change the question. A test over
 //! fewer than two strata, a test of trend with equal scores or with no
 //! maximum likelihood estimate of the slope, and an excess risk over no
@@ -73,9 +95,9 @@
 //! The exact limits and the exact p-value have the accuracy of
 //! [`epistat_stats::dist::gamma::quantile`] and of the Poisson point probabilities, about
 //! `1e-13` relative. The profile limits are roots of a function whose
-//! derivative is `2 (E - O / t)` at the root, so their relative error is a few
+//! derivative is $2 (E - O / t)$ at the root, so their relative error is a few
 //! units of machine epsilon times the condition of the root, which is about
-//! `sqrt(O)` for large `O`. The tests state the deviation from R.
+//! $\sqrt{O}$ for large $O$. The tests state the deviation from R.
 //!
 //! # References
 //!
@@ -122,9 +144,9 @@ impl std::error::Error for SirError {}
 /// observed count may be fractional, as when it is a sum of weights.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ObservedExpected {
-    /// The events observed, `O`.
+    /// The events observed, $O$.
     pub observed: f64,
-    /// The events expected at the reference rates, `E`.
+    /// The events expected at the reference rates, $E$.
     pub expected: f64,
 }
 
@@ -199,13 +221,15 @@ fn check_count(observed: f64, expected: f64, row: Option<usize>) -> Result<(), E
     count("expected", expected, row)
 }
 
-/// The SIR `observed / expected` of `events` with the interval `method` at
+/// The SIR $O / E$ of `events` with the interval `method` at
 /// `level` and the exact two-sided p-value that the ratio is 1.
 ///
-/// A fractional observed count has no exact p-value. With
-/// [`SirInterval::Wald`] the estimate is on [`Scale::Log`] with the standard
-/// error `1 / sqrt(O)` of `ln SIR`; the other intervals have no standard
-/// error.
+/// The estimand is the ratio of the event rate in the cohort to that of the
+/// reference population over the same person-time, with the reference rates
+/// taken as known. A fractional observed count has no exact p-value. With
+/// [`SirInterval::Wald`] the estimate is on [`Scale::Log`] with the Poisson
+/// standard error $1 / \sqrt{O}$ of $\log \mathrm{SIR}$; the other intervals
+/// have no standard error. See the [module](self) for the intervals.
 ///
 /// ```
 /// use epistat_core::Level;
@@ -270,7 +294,7 @@ pub fn sir(events: ObservedExpected, level: Level, method: SirInterval) -> Resul
     })
 }
 
-/// The mean `mu` with `2 [ o ln(o / mu) - o + mu ] = c` above or below `o`.
+/// The mean $\mu$ with $2 [ o \log(o / \mu) - o + \mu ] = c$ above or below $o$.
 fn profile_limit(o: f64, c: f64, upper: bool) -> f64 {
     if o == 0.0 {
         return if upper { c / 2.0 } else { 0.0 };
@@ -467,7 +491,7 @@ pub fn sir_trend(strata: SirStrata<'_>, score: &[f64]) -> Result<Test, Error> {
     Ok(chi_square(statistic.max(0.0), 1))
 }
 
-/// The excess absolute risk `(observed - expected) / time` of `events` over
+/// The excess absolute risk $(O - E) / \text{time}$ of `events` over
 /// the person-time `time`, given in `unit`, expressed `per` person-time, as
 /// per 1000 person-years.
 ///
