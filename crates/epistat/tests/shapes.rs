@@ -80,6 +80,7 @@ fn estimators() -> Vec<(&'static str, &'static [Setter])> {
         epistat::causal::TwoSls,
         epistat::causal::WaldIv,
         epistat::causal::gformula::GFormula,
+        epistat::causal::missing_data::ResponseWeighting,
         epistat::causal::positivity::EmptyCells,
         epistat::causal::positivity::PropensityOverlap,
         epistat::did::AttGt,
@@ -132,9 +133,7 @@ fn estimators() -> Vec<(&'static str, &'static [Setter])> {
         epistat::survival::LogNormalFrailty,
         epistat::survival::Multistate,
         epistat::survival::PseudoGlm,
-        epistat::survival::Rmst,
         epistat::survival::Sccs,
-        epistat::survival::Standardise,
         epistat::survival::Survfit,
         epistat::survival::Survreg,
     ]
@@ -146,6 +145,12 @@ fn table_readers() -> Vec<(&'static str, &'static [Setter])> {
     each![specification:
         epistat::causal::GpsOutcome,
         epistat::causal::MsmOutcome,
+        epistat::epi::balance::BalanceTable,
+        epistat::epi::balance::KolmogorovSmirnov,
+        epistat::glm::BetweenWithin,
+        epistat::glm::Brant,
+        epistat::glm::ClassicPark,
+        epistat::glm::Park,
         epistat::matching::MatchOutcome,
         epistat::register::Age,
         epistat::register::AsOf,
@@ -154,12 +159,44 @@ fn table_readers() -> Vec<(&'static str, &'static [Setter])> {
         epistat::register::ExposurePeriods,
         epistat::register::Lexis,
         epistat::register::MergeSpans,
+        epistat::register::Pre2dup,
         epistat::register::YearOverlaps,
         epistat::semicontinuous::compare::Compare,
         epistat::semicontinuous::compare::CrossValidate,
         epistat::stats::TTest,
+        epistat::survival::Apc,
+        epistat::survival::Brier,
+        epistat::survival::Calibration,
+        epistat::survival::CloneCensorWeight,
+        epistat::survival::CmpRel,
+        epistat::survival::Concordance,
+        epistat::survival::Condense,
+        epistat::survival::CoxphResponse,
+        epistat::survival::CoxphWeightit,
+        epistat::survival::Crossover,
+        epistat::survival::Csc,
+        epistat::survival::Informative,
+        epistat::survival::Initiators,
+        epistat::survival::Ipcw,
+        epistat::survival::IptwKm,
+        epistat::survival::Ipwtm,
+        epistat::survival::Markov,
+        epistat::survival::Msreg,
+        epistat::survival::Pseudo,
+        epistat::survival::Pyears,
+        epistat::survival::Rmst,
+        epistat::survival::Royston,
+        epistat::survival::RsDiff,
+        epistat::survival::RsSurv,
+        epistat::survival::Rsadd,
+        epistat::survival::Rttright,
+        epistat::survival::Score,
+        epistat::survival::SplitTimes,
+        epistat::survival::Surv2,
+        epistat::survival::Survcheck,
         epistat::survival::Survdiff,
-        epistat::impute::Impute,
+        epistat::survival::Survexp,
+        epistat::survival::Tmerge,
     ]
 }
 
@@ -197,14 +234,23 @@ fn iterative() -> Vec<(&'static str, &'static [Setter])> {
         epistat::semicontinuous::Tweedie,
         epistat::semicontinuous::TwoPart,
         epistat::sequences::KMedoids,
+        epistat::survival::Apc,
         epistat::survival::CaseCohort,
         epistat::survival::Clogit,
+        epistat::survival::CloneCensorWeight,
         epistat::survival::Cox,
+        epistat::survival::CoxphResponse,
+        epistat::survival::CoxphWeightit,
+        epistat::survival::Csc,
         epistat::survival::FineGray,
         epistat::survival::Flexpar,
         epistat::survival::Frailty,
+        epistat::survival::Initiators,
+        epistat::survival::Ipcw,
         epistat::survival::LogNormalFrailty,
+        epistat::survival::Msreg,
         epistat::survival::PseudoGlm,
+        epistat::survival::Rsadd,
         epistat::survival::Sccs,
         epistat::survival::Survreg,
     ]
@@ -225,12 +271,15 @@ fn with_nuisance_models() -> Vec<(&'static str, &'static [Setter])> {
         epistat::causal::Tmle,
         epistat::causal::TmleSurvival,
         epistat::causal::gformula::GFormula,
+        epistat::causal::missing_data::ResponseWeighting,
         epistat::did::AttGt,
         epistat::did::DidCc,
         epistat::did::MissingDid,
         epistat::did::TripleDid,
         epistat::did::TwoPeriod,
         epistat::matching::MatchGroups,
+        epistat::survival::CloneCensorWeight,
+        epistat::survival::Initiators,
     ]
 }
 
@@ -289,6 +338,14 @@ fn tests_hold_a_core_test() {
     test_result::<epistat::survival::SurvdiffTest>();
     test_result::<epistat::did::DidCcTest>();
     test_result::<epistat::inference::pooling::MultiTest>();
+    test_result::<epistat::glm::AnovaTest>();
+    test_result::<epistat::glm::BrantTest>();
+    test_result::<epistat::glm::ParkTest>();
+    test_result::<epistat::glm::ClassicParkTest>();
+    test_result::<epistat::glm::DispersionTest>();
+    test_result::<epistat::glm::wild::WildTest>();
+    test_result::<epistat::epi::balance::KsTest>();
+    test_result::<epistat::survival::relsurv::NetSurvivalTest>();
 }
 
 #[test]
@@ -297,6 +354,10 @@ fn curves_are_core_curves() {
     curve::<epistat::survival::SurvfitFit>();
     curve::<epistat::survival::AalenJohansenFit>();
     curve::<epistat::survival::MultistateFit>();
+    curve::<epistat::survival::IptwKmFit>();
+    curve::<epistat::survival::RsSurvFit>();
+    curve::<epistat::survival::SurvexpFit>();
+    curve::<epistat::survival::CmpRelFit>();
 }
 
 #[test]
@@ -305,4 +366,15 @@ fn results_outside_an_estimator_are_fitted() {
     fitted::<epistat::did::Aggte>();
     fitted::<epistat::matching::EffectEstimates>();
     fitted::<epistat::impute::PooledFit>();
+    fitted::<epistat::survival::ApcFit>();
+    fitted::<epistat::survival::BrierScore>();
+    fitted::<epistat::survival::CalibrationGroups>();
+    fitted::<epistat::survival::CscFit>();
+    fitted::<epistat::survival::IpcwWeights>();
+    fitted::<epistat::survival::MsregFit>();
+    fitted::<epistat::survival::ScoreFit>();
+    fitted::<epistat::survival::CloneCensorWeightFit>();
+    fitted::<epistat::survival::InitiatorsFit>();
+    fitted::<epistat::survival::weighting::cox::EstimatedCox>();
+    fitted::<epistat::survival::relsurv::ExcessFit>();
 }
