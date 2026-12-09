@@ -317,7 +317,8 @@ impl BalanceReport {
 ///
 /// Weights are the matching weights multiplied by the sampling weights, so a
 /// unit is matched when that product is positive. The effective sample size of
-/// a set of weights is `sum(w)^2 / sum(w^2)`, `None` when no weight is positive.
+/// a set of weights $w_i$ is $(\sum_i w_i)^2 / \sum_i w_i^2$, `None` when no
+/// weight is positive.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct GroupSampleSizes {
@@ -525,9 +526,10 @@ pub enum NumericBalanceTransform {
     /// Include only observed covariates.
     #[default]
     None,
-    /// Include squared numeric terms (for example `age^2`).
+    /// Include squared numeric terms (for example $\text{age}^2$).
     Squares,
-    /// Include squared terms and pairwise interactions (for example `age * income`).
+    /// Include squared terms and pairwise interactions (for example
+    /// $\text{age} \times \text{income}$).
     ///
     /// As with `interactions = TRUE` in MatchIt, the columns are the numeric
     /// covariates and one indicator per level of each categorical covariate,

@@ -280,8 +280,8 @@ pub struct BalanceRow {
 
 impl BalanceRow {
     /// The term as `summary.matchit()` names it: the column, the column
-    /// followed by the level (`raceblack`), `distance`, `age^2` or
-    /// `age * educ`.
+    /// followed by the level (`raceblack`), `distance`, `"age^2"` or
+    /// `"age * educ"`.
     #[must_use]
     pub fn term(&self) -> &str {
         &self.term
@@ -1046,7 +1046,7 @@ fn assemble(
     rows
 }
 
-/// The factors of a product term, `age^2` or `age * educ`.
+/// The factors of a product term, `"age^2"` or `"age * educ"`.
 fn factors(term: &str) -> Vec<&str> {
     term.strip_suffix("^2").map_or_else(
         || term.split(" * ").collect(),

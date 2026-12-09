@@ -1260,7 +1260,7 @@ impl Matched {
     }
 
     /// Kish's effective sample size of the weights of `role`'s matched
-    /// units, `(sum w)^2 / sum w^2`, summed in the order of the ids' codes,
+    /// units, $(\sum_i w_i)^2 / \sum_i w_i^2$, summed in the order of the ids' codes,
     /// as [`UnitTable`] lists them. `None` when no unit of the role is
     /// matched.
     #[must_use]
