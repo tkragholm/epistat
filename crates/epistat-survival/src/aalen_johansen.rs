@@ -500,6 +500,12 @@ impl AalenJohansenFit {
     pub const fn curves(&self) -> &Curves {
         &self.curves
     }
+
+    /// The curves of the engine, taken out of the fit.
+    #[must_use]
+    pub fn into_curves(self) -> Curves {
+        self.curves
+    }
 }
 
 impl fmt::Display for AalenJohansenFit {
