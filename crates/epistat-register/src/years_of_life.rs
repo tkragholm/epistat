@@ -27,12 +27,13 @@
 //!
 //! Every interval is closed, its days counted at both ends.
 //!
-//! - Year of life `a` runs from the `a`-th birthday to the day before the
-//!   `a + 1`-th, so it has 365 or 366 days. [`LeapBirthday`] says where the
+//! - Year of life $a$ runs from the $a$-th birthday to the day before the
+//!   $(a + 1)$-th, so it has 365 or 366 days. [`LeapBirthday`] says where the
 //!   birthday of a 29 February birth falls in a common year.
 //! - Follow-up ends on the earlier of death and emigration, and that day is
-//!   observed. Observed days are `min(end, exit) - start + 1`, and a year of
-//!   life with none gives no row.
+//!   observed. Observed days are
+//!   $\min(\text{end}, \text{exit}) - \text{start} + 1$, and a year of life
+//!   with none gives no row.
 //! - A death is an event of the year it falls in only on or before any
 //!   emigration: a death after emigration is outside follow-up. An emigration
 //!   is an event only before any death, so on the same day the death counts.

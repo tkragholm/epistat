@@ -15,11 +15,12 @@
 //!
 //! # Summation order
 //!
-//! A sum rule adds its columns by splitting them in halves at `len / 2`,
-//! summing each half the same way and adding the two ([`sum_in_halves`]). That
-//! is the order in which polars' `sum_horizontal` adds, so a pipeline that
-//! summed its price fields with polars gets the same doubles; adding left to
-//! right can differ in the last bit for three or more columns.
+//! A sum rule adds its $n$ columns by splitting them in halves at
+//! $\lfloor n / 2 \rfloor$, summing each half the same way and adding the two
+//! ([`sum_in_halves`]). That is the order in which polars' `sum_horizontal`
+//! adds, so a pipeline that summed its price fields with polars gets the same
+//! doubles; adding left to right can differ in the last bit for three or more
+//! columns.
 
 use epistat_core::Col;
 
@@ -84,8 +85,8 @@ pub struct Priced {
 }
 
 /// Row `row` of `columns` summed with a null as zero, split in halves at
-/// `len / 2`. One column is returned as it is, negative zero included, as
-/// polars does.
+/// $\lfloor n / 2 \rfloor$ for $n$ columns. One column is returned as it is,
+/// negative zero included, as polars does.
 ///
 /// # Panics
 ///

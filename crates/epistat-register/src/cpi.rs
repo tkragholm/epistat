@@ -7,13 +7,12 @@
 //!
 //! # Algorithm
 //!
-//! With `cpi[y]` the index of year `y`, a value `v` recorded in year `y` is
-//! expressed in the prices of year `r` by
+//! With $I_y$ the index of year $y$, a value $v$ recorded in year $y$ is
+//! expressed in the prices of year $r$ by
 //!
-//! ```text
-//! factor(y, r) = cpi[r] / cpi[y]
-//! deflated     = v * factor(y, r)
-//! ```
+//! $$
+//! \operatorname{factor}(y, r) = I_r / I_y, \qquad v_r = v \cdot \operatorname{factor}(y, r).
+//! $$
 //!
 //! The factor is computed first and then multiplied, so a caller that joins the
 //! factor to its rows and multiplies gets the same bits as
@@ -134,7 +133,8 @@ impl CpiTable {
     }
 
     /// The multiplicative factor that converts `year` values to `reference_year`
-    /// prices: `cpi[reference_year] / cpi[year]`.
+    /// prices: $I_r / I_y$, with $I$ the index, $r$ the reference year and
+    /// $y$ the year.
     ///
     /// # Errors
     ///
