@@ -2,7 +2,7 @@
 //! variance.
 //!
 //! The estimator matches every unit of the target group on the covariates,
-//! with replacement, to the `M` nearest units of the other treatment group,
+//! with replacement, to the $M$ nearest units of the other treatment group,
 //! and averages the differences in outcome. It estimates the average effect
 //! in the treated ([`Estimand::Att`]), the controls ([`Estimand::Atc`]) or
 //! everyone ([`Estimand::Ate`]). Its variance is not the variance of a mean of
@@ -17,73 +17,105 @@
 //! Covariates are standardised by their sample standard deviation over all
 //! units. The distance is Euclidean in the standardised covariates
 //! ([`DistanceWeight::Diagonal`]) or Mahalanobis ([`DistanceWeight::Mahalanobis`]),
-//! with the covariance of the standardised covariates taken with divisor `n`.
-//! The `M` nearest units of the other group are the matches. All units
-//! within `distance_tolerance` of the `M`-th nearest distance are matches
-//! as well, and each match of unit `i` counts `1 / |J(i)|` where `J(i)` is
-//! the set of its matches. The set `J(i)` depends on the other group only, so
-//! the same unit can be a match for many others. `K_j` is the sum of these
-//! counts over the units `j` is a match for, and `KK_j` the sum of their
-//! squares.
+//! with the covariance of the standardised covariates taken with divisor $n$.
+//! The $M$ nearest units of the other group are the matches. All units
+//! within `distance_tolerance` of the $M$-th nearest distance are matches
+//! as well, and each match of unit $i$ counts $1 / \lvert J(i) \rvert$ where
+//! $J(i)$ is the set of its matches. The set $J(i)$ depends on the other
+//! group only, so the same unit can be a match for many others. With the sum
+//! over the units $i$ that $j$ is a match for,
+//!
+//! $$
+//! K_j = \sum_{i \thinspace : \thinspace j \in J(i)} \frac{1}{\lvert J(i) \rvert},
+//! \qquad
+//! KK_j = \sum_{i \thinspace : \thinspace j \in J(i)} \frac{1}{\lvert J(i) \rvert^2}.
+//! $$
 //!
 //! The neighbours, for the matches and for the conditional variance, are
 //! found on a k-d tree over each group (Friedman, Bentley and Finkel, 1977)
 //! when the group is large enough and the covariates few enough for one to
-//! pay: the `M`-th nearest distance first, then every unit within the
-//! tolerance of it. That is an expected `O(log n)` per unit in few
-//! covariates where a scan of the other group costs `O(n)`, and it finds the
+//! pay: the $M$-th nearest distance first, then every unit within the
+//! tolerance of it. That is an expected $O(\log n)$ per unit in few
+//! covariates where a scan of the other group costs $O(n)$, and it finds the
 //! units the scan finds, ties included, since the box bounds of the tree are
 //! never above the rounded distances they bound. Smaller groups are scanned.
 //!
 //! # Estimate
 //!
-//! With `Y_i(0)` replaced by the mean outcome over `J(i)` for a treated unit
-//! `i`, and `Y_i(1)` replaced the same way for a control, the estimate is
-//! the mean over the target units of `Y_i(1) - Y_i(0)`. For the ATC the roles of
-//! the groups are swapped and the sign of the difference reversed.
+//! For a treated unit $i$, $\hat Y_i(0)$ is the mean outcome over $J(i)$ and
+//! $\hat Y_i(1) = Y_i$. For a control the roles are swapped. With $N$ target
+//! units, the estimate is
+//!
+//! $$
+//! \hat\tau = \frac{1}{N} \sum_{i \in \text{target}} D_i,
+//! \qquad
+//! D_i = \hat Y_i(1) - \hat Y_i(0) = \frac{1}{\lvert J(i) \rvert} \sum_{j \in J(i)} D_{ij},
+//! $$
+//!
+//! where $D_{ij}$ is the difference of unit $i$ to its match $j$, treated
+//! minus control. For the ATC the roles of the groups are swapped and the
+//! sign of the difference reversed.
+//!
+//! With $A$ the treatment, the estimand is
+//! $\mathbb{E}\lbrack Y(1) - Y(0) \mid A = 1 \rbrack$ for the ATT,
+//! $\mathbb{E}\lbrack Y(1) - Y(0) \mid A = 0 \rbrack$ for the ATC and
+//! $\mathbb{E}\lbrack Y(1) - Y(0) \rbrack$ for the ATE.
 //!
 //! With `bias_adjust`, the outcome of a match is first corrected for the
 //! difference in covariates to its case (Abadie and Imbens \[2\]). The
-//! outcome of a control `j` matched to unit `i` becomes
-//! `Y_j + (Z_i - Z_j)' a_0`, with `a_0` the coefficients of the weighted
-//! least squares regression of the outcome on an intercept and `Z` among the
-//! controls, each weighted by `K_j`. For a treated match `a_1` is
-//! obtained the same way among the treated, which the ATT does not need. `Z`
-//! is the matching covariates unless others are given.
+//! outcome of a control $j$ matched to unit $i$ becomes
+//! $Y_j + (Z_i - Z_j)^\top \hat a_0$, with $\hat a_0$ the coefficients,
+//! intercept left out, of the weighted least squares regression of the
+//! outcome on an intercept and $Z$ among the controls with $K_j > 0$, each
+//! weighted by $K_j$. For a treated match $\hat a_1$ is obtained the same way
+//! among the treated, which the ATT does not need. $Z$ is the matching
+//! covariates unless others are given.
 //!
 //! # Variance
 //!
-//! With `N` target units, `sigma_i^2` the conditional variance of the outcome
-//! of unit `i` given its covariates, `tau` the estimate and `D_i` the
-//! difference `Y_i - Y_i(other)` of a case (adjusted when the estimate
-//! is), the estimated variance of the population effect is
+//! With $\sigma_i^2$ the conditional variance of the outcome of unit $i$
+//! given its covariates and $D_i$ adjusted when the estimate is, the
+//! estimated variance of the population effect is
 //!
-//! ```text
-//! V = (1 / N^2) ( sum_i sigma_i^2 c_i (K_i^2 + e K_i - KK_i)
-//!                 + sum_{i in cases} (D_i - tau)^2 )
-//! ```
+//! $$
+//! \hat V = \frac{1}{N^2} \Bigl( \sum_i \hat\sigma_i^2 c_i \bigl(K_i^2 + e K_i - KK_i\bigr) +
+//! \sum_{i \in \text{target}} (D_i - \hat\tau)^2 \Bigr)
+//! $$
 //!
-//! where for the ATT and ATC the sum over `i` is over the units of the other
-//! group and `c_i = 1`, `e = 0`, and for the ATE it is over all units, with
-//! `e = 2`. The estimated variance of the sample effect is
+//! where for the ATT and ATC the first sum is over the units of the other
+//! group with $c_i = 1$ and $e = 0$, and for the ATE it is over all units,
+//! with $c_i = 1$ and $e = 2$. The estimated variance of the sample effect is
 //!
-//! ```text
-//! V_sample = (1 / N^2) sum_i sigma_i^2 (a_i + c_i K_i)^2
-//! ```
+//! $$
+//! \hat V_{\text{sample}} = \frac{1}{N^2} \sum_i \hat\sigma_i^2 (a_i + c_i K_i)^2
+//! $$
 //!
-//! with `a_i` 1 for a case and 0 for a unit of the other group when
-//! estimating an effect in one group, and 1 for every unit for the ATE. The
-//! conditional part is `max(V_sample, V) - V_sample`. With bias adjustment
-//! `D_i` is the adjusted difference. The standard error is the square root
-//! of `V`. [`AbadieImbensEstimate::se_standard`] is the one that treats the
-//! `D_i` as independent.
+//! with $a_i = 1$ for a target unit and $a_i = 0$ for a unit of the other
+//! group when estimating an effect in one group, and $a_i = 1$ for every unit
+//! for the ATE. The conditional part is
+//! $\max(\hat V_{\text{sample}}, \hat V) - \hat V_{\text{sample}}$. The
+//! standard error is $\sqrt{\hat V}$. [`AbadieImbensEstimate::se_standard`]
+//! is the one that treats the differences as independent, of the unadjusted
+//! differences $D_{ij}$ and estimate $\hat\tau_{\text{raw}}$:
 //!
-//! `sigma_i^2` is estimated with `var_calc` matches. With `var_calc = 0` it
-//! is the same for every unit, half the mean square of `D_i - tau`, which
-//! is right under homoskedasticity. With `var_calc = J` it is the sample
-//! variance of the outcome of unit `i` and of its `J` nearest neighbours in
-//! its own treatment group, excluding itself, with ties at the `J`-th nearest
-//! distance all included.
+//! $$
+//! \mathrm{se}_ {\text{standard}} = \frac{1}{N} \Bigl( \sum_{i \in \text{target}}
+//! \frac{1}{\lvert J(i) \rvert} \sum_{j \in J(i)} (D_{ij} - \hat\tau_{\text{raw}})^2 \Bigr)^{1/2}.
+//! $$
+//!
+//! $\hat\sigma_i^2$ is estimated with `var_calc` matches. With `var_calc = 0`
+//! it is the same for every unit, half the mean square of the differences
+//! about the estimate, which is right under homoskedasticity:
+//!
+//! $$
+//! \hat\sigma^2 = \frac{1}{2N} \sum_{i \in \text{target}} \frac{1}{\lvert J(i) \rvert}
+//! \sum_{j \in J(i)} (D_{ij} - \hat\tau)^2 .
+//! $$
+//!
+//! With `var_calc` $= J$ it is the sample variance, with divisor one less
+//! than the number of outcomes, of the outcome of unit $i$ and of its $J$
+//! nearest neighbours in its own treatment group, excluding itself, with
+//! ties at the $J$-th nearest distance all included.
 //!
 //! # What is not here
 //!
@@ -147,7 +179,7 @@ pub struct AbadieImbensSpec {
     pub var_calc: usize,
     /// The distance, `Weight` in `Match`.
     pub weight: DistanceWeight,
-    /// Distances within this of the `M`-th nearest also match, `distance.tolerance`
+    /// Distances within this of the $M$-th nearest also match, `distance.tolerance`
     /// in `Match`.
     pub distance_tolerance: f64,
 }
@@ -324,8 +356,8 @@ impl AbadieImbensEstimate {
         self.units
     }
 
-    /// How often each unit is a match, in the weights of `K_j` (zero for a
-    /// unit that is no one's match).
+    /// How often each unit is a match, $K_j$ (zero for a unit that is no
+    /// one's match).
     #[must_use]
     pub fn times_matched(&self) -> &[f64] {
         &self.times_matched
