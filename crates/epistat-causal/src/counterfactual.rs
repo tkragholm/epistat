@@ -30,9 +30,9 @@
 //! let statin: Vec<bool> = (0..n).map(|i| i % 3 == 0).collect();
 //! let mace: Vec<bool> = (0..n).map(|i| (i * 7) % 10 < 3 + usize::from(statin[i])).collect();
 //! let cohort = Table::builder()
-//!     .f64("age", &age)
-//!     .bool("statin", &statin)
-//!     .bool("mace", &mace)
+//!     .col("age", &age)
+//!     .col("statin", &statin)
+//!     .col("mace", &mace)
 //!     .build()?;
 //! let fit = Glm::new(Family::Binomial, Link::Logit)
 //!     .outcome("mace")

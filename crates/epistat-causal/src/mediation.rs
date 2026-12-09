@@ -447,7 +447,7 @@ macro_rules! mediation_roles {
             exposure: $spec.exposure.as_deref(),
             mediator: $spec.mediator.as_deref(),
             confounder: $confounder,
-            covariates: &$spec.covariates,
+            covariates: &$spec.terms,
             weights: $spec.weights.as_ref(),
             cluster: $spec.cluster.as_deref(),
             cluster_order: $spec.cluster_order,
@@ -477,7 +477,7 @@ epistat_core::spec! {
     /// let m: Vec<f64> = (0..n).map(|i| 0.5 * a[i] + c[i] + ((i * 13) % 7) as f64 / 7.0).collect();
     /// let y: Vec<f64> = (0..n).map(|i| a[i] + 2.0 * m[i] + ((i * 5) % 11) as f64 / 11.0).collect();
     /// let data = Table::builder()
-    ///     .f64("y", &y).f64("a", &a).f64("m", &m).f64("c", &c)
+    ///     .col("y", &y).col("a", &a).col("m", &m).col("c", &c)
     ///     .build()?;
     /// let models = MediationModels { mediator: Regression::Linear, outcome: Regression::Linear };
     /// let levels = ExposureLevels { exposed: 1.0, reference: 0.0 };
@@ -485,7 +485,7 @@ epistat_core::spec! {
     ///     .outcome("y")
     ///     .exposure("a")
     ///     .mediator("m")
-    ///     .covariates(Terms::new().numeric("c"))
+    ///     .terms(Terms::new().numeric("c"))
     ///     .fit(&data)?;
     /// assert!((fit.total_indirect.estimate - 1.0).abs() < 0.2);
     /// # Ok::<(), Box<dyn std::error::Error>>(())
@@ -500,7 +500,7 @@ epistat_core::spec! {
         }
         optional {
             /// The covariates of both models.
-            covariates / get_covariates: Terms = Terms::new(), r "cvar";
+            terms / get_terms: Terms as into = Terms::new(), r "cvar";
             /// Whether the outcome model has the exposure-mediator product.
             interaction / get_interaction: bool = true, r "interaction";
             /// The mediator level of the controlled direct effect.
@@ -519,21 +519,21 @@ epistat_core::spec! {
         }
         maybe {
             /// The column of the outcome: a number, or a bool or 0 and 1.
-            outcome / get_outcome: String, r "yvar";
+            outcome / get_outcome: String as into, r "yvar";
             /// The column of the exposure: a number, or a bool or 0 and 1.
-            exposure / get_exposure: String, r "avar";
+            exposure / get_exposure: String as into, r "avar";
             /// The column of the mediator: a number, or a bool or 0 and 1.
-            mediator / get_mediator: String, r "mvar";
+            mediator / get_mediator: String as into, r "mvar";
             /// The covariate values the effects are evaluated at, one per
             /// column of the covariates' design; their weighted means when
             /// unset.
-            covariates_at / get_covariates_at: Vec<f64>, r "c_cond";
+            covariates_at / get_covariates_at: Vec<f64> as list, r "c_cond";
             /// The column of the case weights and what they mean; frequency
             /// weights are refused.
-            weights / get_weights: Weights, r _;
+            weights / get_weights: Weights as into, r _;
             /// The column of the clusters of the robust or bootstrap
             /// variance.
-            cluster / get_cluster: String, r _;
+            cluster / get_cluster: String as into, r _;
         }
     }
 }

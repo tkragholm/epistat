@@ -549,7 +549,7 @@ epistat_core::spec! {
     /// let m: Vec<f64> = (0..n).map(|i| 0.5 * a[i] + l[i] + ((i * 17) % 7) as f64 / 7.0).collect();
     /// let y: Vec<f64> = (0..n).map(|i| a[i] + 2.0 * m[i] + l[i] + ((i * 5) % 11) as f64 / 11.0).collect();
     /// let data = Table::builder()
-    ///     .f64("y", &y).f64("a", &a).f64("m", &m).f64("l", &l).f64("c", &c)
+    ///     .col("y", &y).col("a", &a).col("m", &m).col("l", &l).col("c", &c)
     ///     .build()?;
     /// let fit = MediateInterventional::new(ExposureLevels { exposed: 1.0, reference: 0.0 })
     ///     .outcome("y")
@@ -557,7 +557,7 @@ epistat_core::spec! {
     ///     .mediator("m")
     ///     .confounder("l")
     ///     .confounder_model(Regression::Logistic)
-    ///     .covariates(Terms::new().numeric("c"))
+    ///     .terms(Terms::new().numeric("c"))
     ///     .fit(&data)?;
     /// assert!(fit.total_indirect.se.is_some());
     /// # Ok::<(), Box<dyn std::error::Error>>(())
@@ -570,7 +570,7 @@ epistat_core::spec! {
         }
         optional {
             /// The covariates of the three models.
-            covariates / get_covariates: Terms = Terms::new(), r "basec";
+            terms / get_terms: Terms as into = Terms::new(), r "basec";
             /// The model of the confounder, linear by default.
             confounder_model / get_confounder_model: Regression = Regression::Linear, r "postcreg";
             /// The model of the mediator, linear by default.
@@ -595,19 +595,19 @@ epistat_core::spec! {
         }
         maybe {
             /// The column of the outcome: a number, or a bool or 0 and 1.
-            outcome / get_outcome: String, r "outcome";
+            outcome / get_outcome: String as into, r "outcome";
             /// The column of the exposure: a number, or a bool or 0 and 1.
-            exposure / get_exposure: String, r "exposure";
+            exposure / get_exposure: String as into, r "exposure";
             /// The column of the mediator: a number, or a bool or 0 and 1.
-            mediator / get_mediator: String, r "mediator";
+            mediator / get_mediator: String as into, r "mediator";
             /// The column of the confounder of the mediator and the outcome
             /// that the exposure affects: a number, or a bool or 0 and 1.
-            confounder / get_confounder: String, r "postc";
+            confounder / get_confounder: String as into, r "postc";
             /// The column of the case weights and what they mean; frequency
             /// weights are refused.
-            weights / get_weights: Weights, r _;
+            weights / get_weights: Weights as into, r _;
             /// The column of the clusters.
-            cluster / get_cluster: String, r _;
+            cluster / get_cluster: String as into, r _;
         }
     }
 }

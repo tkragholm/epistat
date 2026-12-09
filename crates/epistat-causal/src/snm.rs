@@ -1025,7 +1025,7 @@ epistat_core::spec! {
     /// let l: Vec<f64> = (0..n).map(|i| ((i * 37) % 100) as f64 / 50.0 - 1.0).collect();
     /// let a: Vec<f64> = (0..n).map(|i| f64::from(u8::from((i * 7) % 10 < 4 + usize::from(l[i] > 0.0) * 2))).collect();
     /// let y: Vec<f64> = (0..n).map(|i| 1.0 + l[i] + a[i] * (0.5 + 0.3 * l[i]) + ((i * 13) % 7) as f64 / 7.0).collect();
-    /// let data = Table::builder().f64("y", &y).f64("a", &a).f64("l", &l).build()?;
+    /// let data = Table::builder().col("y", &y).col("a", &a).col("l", &l).build()?;
     /// let x = Terms::new().numeric("l");
     /// let stage = StageTerms::new("a", x.clone(), x.clone(), x);
     /// let fit = GEstimation::new(vec![stage]).outcome("y").fit(&data)?;
@@ -1036,7 +1036,7 @@ epistat_core::spec! {
     pub struct GEstimation {
         required {
             /// The stages in time order.
-            stages / get_stages: Vec<StageTerms>, r "blip.mod";
+            stages / get_stages: Vec<StageTerms> as list, r "blip.mod";
         }
         optional {
             /// The scale of the blip function, linear by default.
@@ -1057,16 +1057,16 @@ epistat_core::spec! {
         maybe {
             /// The column of the outcome after the last stage: a number, or
             /// a bool or 0 and 1.
-            outcome / get_outcome: String, r "outcome";
+            outcome / get_outcome: String as into, r "outcome";
             /// The terms of the association model of [`BlipScale::Logit`],
             /// a logistic regression of the outcome on the treatment and the
             /// history with an intercept; refused with another scale.
-            association / get_association: Terms, r _;
+            association / get_association: Terms as into, r _;
             /// The column of the case weights and what they mean; frequency
             /// weights are refused.
-            weights / get_weights: Weights, r "weights";
+            weights / get_weights: Weights as into, r "weights";
             /// The column of the clusters.
-            cluster / get_cluster: String, r _;
+            cluster / get_cluster: String as into, r _;
         }
     }
 }

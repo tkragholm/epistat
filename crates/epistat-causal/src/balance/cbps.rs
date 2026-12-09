@@ -301,7 +301,7 @@ epistat_core::spec! {
     /// let n = 200;
     /// let age: Vec<f64> = (0..n).map(|i| (i % 10) as f64 / 10.0).collect();
     /// let statin: Vec<bool> = (0..n).map(|i| (i * 7) % 10 < 3 + i % 4).collect();
-    /// let cohort = Table::builder().f64("age", &age).bool("statin", &statin).build()?;
+    /// let cohort = Table::builder().col("age", &age).col("statin", &statin).build()?;
     /// let fit = Cbps::new(Estimand::Ate)
     ///     .treatment("statin")
     ///     .terms(Terms::new().numeric("age"))
@@ -319,7 +319,7 @@ epistat_core::spec! {
         }
         optional {
             /// The covariates of the propensity model.
-            terms / get_terms: Terms = Terms::new(), r "formula";
+            terms / get_terms: Terms as into = Terms::new(), r "formula";
             /// Just or over identified; over identified by default.
             identification / get_identification: Identification = Identification::Over, r "method";
             /// Whether the weighting matrix is fixed (the default) or updated
@@ -349,10 +349,10 @@ epistat_core::spec! {
         }
         maybe {
             /// The column of the treatment: a bool, or 0 and 1.
-            treatment / get_treatment: String, r "formula";
+            treatment / get_treatment: String as into, r "formula";
             /// The column of the sample weights and what they mean;
             /// frequency weights are refused.
-            weights / get_weights: Weights, r "sample.weights";
+            weights / get_weights: Weights as into, r "sample.weights";
         }
     }
 }

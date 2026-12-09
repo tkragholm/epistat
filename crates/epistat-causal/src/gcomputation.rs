@@ -192,9 +192,9 @@ epistat_core::spec! {
     ///     .map(|i| (i * 13) % 10 < 4 + usize::from(treated[i]) * 2)
     ///     .collect();
     /// let cohort = Table::builder()
-    ///     .f64("age", &age)
-    ///     .bool("statin", &treated)
-    ///     .bool("mace", &event)
+    ///     .col("age", &age)
+    ///     .col("statin", &treated)
+    ///     .col("mace", &event)
     ///     .build()?;
     /// let fit = Gcomputation::new(Estimand::Ate, Family::Binomial)
     ///     .outcome("mace")
@@ -217,10 +217,10 @@ epistat_core::spec! {
         }
         optional {
             /// The terms of the outcome model, which read the treatment.
-            terms / get_terms: Terms = Terms::new(), r "fit";
+            terms / get_terms: Terms as into = Terms::new(), r "fit";
             /// The covariates of the logistic propensity model of the doubly
             /// robust forms.
-            propensity_terms / get_propensity_terms: Terms = Terms::new(), r "treatment";
+            propensity_terms / get_propensity_terms: Terms as into = Terms::new(), r "treatment";
             /// What the outcome and propensity models accept of a fit they
             /// flag: non-convergence and separation are refused unless
             /// accepted here.
@@ -236,19 +236,19 @@ epistat_core::spec! {
         }
         maybe {
             /// The column of the outcome: a number, or a bool or 0 and 1.
-            outcome / get_outcome: String, r "event";
+            outcome / get_outcome: String as into, r "event";
             /// The column of the treatment: a bool, or 0 and 1.
-            treatment / get_treatment: String, r "X";
+            treatment / get_treatment: String as into, r "X";
             /// The doubly robust form, which adds the logistic propensity
             /// model of [`propensity_terms`](Self::propensity_terms); unset,
             /// g-computation with the outcome model alone.
             doubly_robust / get_doubly_robust: RegressionForm, r _;
             /// The column of the case weights and what they mean; frequency
             /// weights are refused.
-            weights / get_weights: Weights, r "weights";
+            weights / get_weights: Weights as into, r "weights";
             /// The column of the clusters, whose influences are summed
             /// before the variance is formed.
-            cluster / get_cluster: String, r "clusterid";
+            cluster / get_cluster: String as into, r "clusterid";
         }
     }
 }

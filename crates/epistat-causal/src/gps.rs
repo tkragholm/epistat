@@ -208,7 +208,7 @@ epistat_core::spec! {
     /// let n = 300;
     /// let x: Vec<f64> = (0..n).map(|i| ((i * 37) % 100) as f64 / 50.0 - 1.0).collect();
     /// let a: Vec<i32> = (0..n).map(|i| ((i * 7 + usize::from(x[i] > 0.0)) % 3) as i32).collect();
-    /// let cohort = Table::builder().f64("x", &x).i32("drug", &a).build()?;
+    /// let cohort = Table::builder().col("x", &x).col("drug", &a).build()?;
     /// let weights = Gps::new(GpsEstimand::Ate)
     ///     .treatment("drug")
     ///     .terms(Terms::new().numeric("x"))
@@ -226,7 +226,7 @@ epistat_core::spec! {
         }
         optional {
             /// The covariates of the treatment model.
-            terms / get_terms: Terms = Terms::new(), r "formula";
+            terms / get_terms: Terms as into = Terms::new(), r "formula";
             /// Whether the treatment has levels, the default, or is
             /// continuous.
             kind / get_kind: GpsTreatmentKind = GpsTreatmentKind::Levels, r _;
@@ -248,10 +248,10 @@ epistat_core::spec! {
         }
         maybe {
             /// The column of the treatment.
-            treatment / get_treatment: String, r "formula";
+            treatment / get_treatment: String as into, r "formula";
             /// The column of the sample weights and what they mean;
             /// frequency weights are refused.
-            weights / get_weights: Weights, r "s.weights";
+            weights / get_weights: Weights as into, r "s.weights";
         }
     }
 }
@@ -642,7 +642,7 @@ epistat_core::spec! {
     /// let x: Vec<f64> = (0..n).map(|i| ((i * 37) % 100) as f64 / 50.0 - 1.0).collect();
     /// let a: Vec<i32> = (0..n).map(|i| ((i * 7 + usize::from(x[i] > 0.0)) % 3) as i32).collect();
     /// let y: Vec<f64> = (0..n).map(|i| f64::from(a[i]) + x[i] + ((i * 11) % 7) as f64 / 7.0).collect();
-    /// let cohort = Table::builder().f64("x", &x).i32("drug", &a).f64("y", &y).build()?;
+    /// let cohort = Table::builder().col("x", &x).col("drug", &a).col("y", &y).build()?;
     /// let weights = Gps::new(GpsEstimand::Ate)
     ///     .treatment("drug")
     ///     .terms(Terms::new().numeric("x"))
@@ -665,7 +665,7 @@ epistat_core::spec! {
         optional {
             /// The terms of the model: the treatment and, for a conditional
             /// effect, covariates; the intercept is added.
-            terms / get_terms: Terms = Terms::new(), r "formula";
+            terms / get_terms: Terms as into = Terms::new(), r "formula";
             /// What the variance takes into account: the estimation of the
             /// weights by default, or the weights taken as known.
             variance / get_variance: WeightVariance = WeightVariance::Estimated, r _;
@@ -674,10 +674,10 @@ epistat_core::spec! {
         }
         maybe {
             /// The column of the outcome: a number, or a bool or 0 and 1.
-            outcome / get_outcome: String, r "formula";
+            outcome / get_outcome: String as into, r "formula";
             /// The column of the clusters; every person their own cluster
             /// when unset.
-            cluster / get_cluster: String, r "cluster";
+            cluster / get_cluster: String as into, r "cluster";
         }
     }
 }

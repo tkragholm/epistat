@@ -152,7 +152,7 @@ epistat_core::spec! {
     /// let n = 200;
     /// let age: Vec<f64> = (0..n).map(|i| (i % 10) as f64 / 10.0).collect();
     /// let statin: Vec<bool> = (0..n).map(|i| (i * 7) % 10 < 3 + i % 4).collect();
-    /// let cohort = Table::builder().f64("age", &age).bool("statin", &statin).build()?;
+    /// let cohort = Table::builder().col("age", &age).col("statin", &statin).build()?;
     /// let fit = EntropyBalance::new(Estimand::Att)
     ///     .treatment("statin")
     ///     .terms(Terms::new().numeric("age"))
@@ -169,7 +169,7 @@ epistat_core::spec! {
         }
         optional {
             /// The covariates whose means are balanced.
-            terms / get_terms: Terms = Terms::new(), r "formula";
+            terms / get_terms: Terms as into = Terms::new(), r "formula";
             /// The highest power of each column that is not binary to
             /// balance as well, centred at its mean; 1 balances the means
             /// only.
@@ -195,13 +195,13 @@ epistat_core::spec! {
         }
         maybe {
             /// The column of the treatment: a bool, or 0 and 1.
-            treatment / get_treatment: String, r "formula";
+            treatment / get_treatment: String as into, r "formula";
             /// The column of the sample weights and what they mean;
             /// frequency weights are refused.
-            weights / get_weights: Weights, r "s.weights";
+            weights / get_weights: Weights as into, r "s.weights";
             /// The column of the base weights the weights stay close to; a
             /// person with base weight 0 gets weight 0.
-            base_weights / get_base_weights: String, r "base.weight";
+            base_weights / get_base_weights: String as into, r "base.weight";
         }
     }
 }

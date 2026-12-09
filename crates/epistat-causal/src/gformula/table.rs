@@ -33,7 +33,7 @@ use crate::error::{Error, Result};
 /// let a: Vec<f64> = (0..n).map(|r| f64::from(u8::from((r * 13) % 10 < 4))).collect();
 /// let y: Vec<bool> = (0..n).map(|r| (r * 17) % 23 == 0).collect();
 /// let table = Table::builder()
-///     .u32("id", &id).i64("t", &t).f64("l", &l).f64("a", &a).bool("y", &y)
+///     .col("id", &id).col("t", &t).col("l", &l).col("a", &a).col("y", &y)
 ///     .build()?;
 /// let data = GFormulaData::read(&table, "id", "t", &[], &["l", "a"])?;
 /// let (l, a) = (data.time_varying("l")?, data.time_varying("a")?);

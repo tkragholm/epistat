@@ -351,9 +351,9 @@ epistat_core::spec! {
     ///     .map(|i| (i * 13) % 10 < 4 + usize::from(treated[i]) * 2)
     ///     .collect();
     /// let cohort = Table::builder()
-    ///     .f64("age", &age)
-    ///     .bool("statin", &treated)
-    ///     .bool("mace", &event)
+    ///     .col("age", &age)
+    ///     .col("statin", &treated)
+    ///     .col("mace", &event)
     ///     .build()?;
     /// let x = Terms::new().numeric("age");
     /// let fit = Tmle::new(Estimand::Ate, Family::Binomial)
@@ -381,7 +381,7 @@ epistat_core::spec! {
             /// [`outcome_terms`](Self::outcome_terms) or
             /// [`propensity_terms`](Self::propensity_terms) sets a model's
             /// own.
-            terms / get_terms: Terms = Terms::new(), r "W";
+            terms / get_terms: Terms as into = Terms::new(), r "W";
             /// The form of the fitted outcome model: one model with the
             /// treatment as a column, as `tmle`, or one in each arm.
             outcome_model / get_outcome_model: OutcomeModel = OutcomeModel::Pooled, r _;
@@ -426,21 +426,21 @@ epistat_core::spec! {
         }
         maybe {
             /// The column of the outcome: a number, or a bool or 0 and 1.
-            outcome / get_outcome: String, r "Y";
+            outcome / get_outcome: String as into, r "Y";
             /// The column of the treatment: a bool, or 0 and 1.
-            treatment / get_treatment: String, r "A";
+            treatment / get_treatment: String as into, r "A";
             /// The column of the case weights and what they mean; frequency
             /// weights are refused.
-            weights / get_weights: Weights, r "obsWeights";
+            weights / get_weights: Weights as into, r "obsWeights";
             /// The column of the clusters, whose influences are summed
             /// before the variance is formed.
-            cluster / get_cluster: String, r "id";
+            cluster / get_cluster: String as into, r "id";
             /// The covariates of the outcome model alone, in place of
             /// [`terms`](Self::terms).
-            outcome_terms / get_outcome_terms: Terms, r "Q.SL.library";
+            outcome_terms / get_outcome_terms: Terms as into, r "Q.SL.library";
             /// The covariates of the propensity model alone, in place of
             /// [`terms`](Self::terms).
-            propensity_terms / get_propensity_terms: Terms, r "g.SL.library";
+            propensity_terms / get_propensity_terms: Terms as into, r "g.SL.library";
         }
     }
 }

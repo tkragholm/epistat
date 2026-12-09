@@ -1421,7 +1421,7 @@ macro_rules! iv_roles {
         IvRoles {
             outcome: $spec.outcome.as_deref(),
             endogenous: &$spec.endogenous,
-            covariates: &$spec.covariates,
+            covariates: &$spec.terms,
             instruments: &$spec.instruments,
             weights: $spec.weights.as_ref(),
             cluster: $spec.cluster.as_deref(),
@@ -1453,7 +1453,7 @@ epistat_core::spec! {
     /// let u: Vec<f64> = (0..n).map(|i| ((i * 13) % 5) as f64 - 2.0).collect();
     /// let a: Vec<f64> = (0..n).map(|i| 0.5 * z[i] + u[i] + ((i * 3) % 4) as f64).collect();
     /// let y: Vec<f64> = (0..n).map(|i| 2.0 * a[i] + 3.0 * u[i] + ((i * 5) % 3) as f64).collect();
-    /// let data = Table::builder().f64("y", &y).f64("a", &a).f64("z", &z).build()?;
+    /// let data = Table::builder().col("y", &y).col("a", &a).col("z", &z).build()?;
     /// let fit = TwoSls::new()
     ///     .outcome("y")
     ///     .endogenous(Terms::new().numeric("a"))
@@ -1468,13 +1468,13 @@ epistat_core::spec! {
         required {}
         optional {
             /// The endogenous regressors.
-            endogenous / get_endogenous: Terms = Terms::new(), r "formula";
+            endogenous / get_endogenous: Terms as into = Terms::new(), r "formula";
             /// The covariates, which are their own instruments; the
             /// intercept is added.
-            covariates / get_covariates: Terms = Terms::new(), r "formula";
+            terms / get_terms: Terms as into = Terms::new(), r "formula";
             /// The excluded instruments, at least as many columns as the
             /// endogenous regressors.
-            instruments / get_instruments: Terms = Terms::new(), r "formula";
+            instruments / get_instruments: Terms as into = Terms::new(), r "formula";
             /// The small-sample factor of the robust covariance:
             /// [`SandwichAdjustment::Hc1`] by default, as `sandwich::vcovCL`
             /// and Stata's `vce(robust)` and `vce(cluster)`.
@@ -1490,12 +1490,12 @@ epistat_core::spec! {
         }
         maybe {
             /// The column of the outcome: a number, or a bool or 0 and 1.
-            outcome / get_outcome: String, r "formula";
+            outcome / get_outcome: String as into, r "formula";
             /// The column of the case weights and what they mean; frequency
             /// weights are refused.
-            weights / get_weights: Weights, r "weights";
+            weights / get_weights: Weights as into, r "weights";
             /// The column of the clusters of the robust covariance.
-            cluster / get_cluster: String, r "cluster";
+            cluster / get_cluster: String as into, r "cluster";
         }
     }
 }
@@ -1605,7 +1605,7 @@ epistat_core::spec! {
     /// let z: Vec<bool> = (0..n).map(|i| i % 2 == 0).collect();
     /// let a: Vec<f64> = (0..n).map(|i| f64::from(u8::from(z[i] || i % 5 == 0))).collect();
     /// let y: Vec<f64> = (0..n).map(|i| 2.0 * a[i] + ((i * 7) % 3) as f64).collect();
-    /// let data = Table::builder().f64("y", &y).f64("a", &a).bool("z", &z).build()?;
+    /// let data = Table::builder().col("y", &y).col("a", &a).col("z", &z).build()?;
     /// let fit = WaldIv::new().outcome("y").exposure("a").instrument("z").fit(&data)?;
     /// assert!(fit.effect.is_some());
     /// # Ok::<(), Box<dyn std::error::Error>>(())
@@ -1625,16 +1625,16 @@ epistat_core::spec! {
         }
         maybe {
             /// The column of the outcome: a number, or a bool or 0 and 1.
-            outcome / get_outcome: String, r "formula";
+            outcome / get_outcome: String as into, r "formula";
             /// The column of the exposure: a number, or a bool or 0 and 1.
-            exposure / get_exposure: String, r "formula";
+            exposure / get_exposure: String as into, r "formula";
             /// The column of the binary instrument: a bool, or 0 and 1.
-            instrument / get_instrument: String, r "formula";
+            instrument / get_instrument: String as into, r "formula";
             /// The column of the case weights and what they mean; frequency
             /// weights are refused.
-            weights / get_weights: Weights, r "weights";
+            weights / get_weights: Weights as into, r "weights";
             /// The column of the clusters.
-            cluster / get_cluster: String, r "cluster";
+            cluster / get_cluster: String as into, r "cluster";
         }
     }
 }
@@ -1797,7 +1797,7 @@ epistat_core::spec! {
     /// let z: Vec<f64> = (0..n).map(|i| ((i * 7) % 11) as f64 / 10.0).collect();
     /// let a: Vec<f64> = (0..n).map(|i| z[i] + ((i * 3) % 4) as f64 / 4.0).collect();
     /// let y: Vec<bool> = (0..n).map(|i| (i * 13) % 10 < 3 + (a[i] * 2.0) as usize).collect();
-    /// let data = Table::builder().bool("y", &y).f64("a", &a).f64("z", &z).build()?;
+    /// let data = Table::builder().col("y", &y).col("a", &a).col("z", &z).build()?;
     /// let fit = Tsri::new(Family::Binomial)
     ///     .outcome("y")
     ///     .endogenous(Terms::new().numeric("a"))
@@ -1816,12 +1816,12 @@ epistat_core::spec! {
         }
         optional {
             /// The endogenous regressors.
-            endogenous / get_endogenous: Terms = Terms::new(), r "formula";
+            endogenous / get_endogenous: Terms as into = Terms::new(), r "formula";
             /// The covariates, which are their own instruments; the
             /// intercept is added.
-            covariates / get_covariates: Terms = Terms::new(), r "formula";
+            terms / get_terms: Terms as into = Terms::new(), r "formula";
             /// The excluded instruments.
-            instruments / get_instruments: Terms = Terms::new(), r "formula";
+            instruments / get_instruments: Terms as into = Terms::new(), r "formula";
             /// The level of the intervals.
             level / get_level: Level = Level::P95, r "level";
             /// What a null in a column a role or term reads does: refused by
@@ -1833,12 +1833,12 @@ epistat_core::spec! {
         }
         maybe {
             /// The column of the outcome: a number, or a bool or 0 and 1.
-            outcome / get_outcome: String, r "formula";
+            outcome / get_outcome: String as into, r "formula";
             /// The column of the case weights and what they mean; frequency
             /// weights are refused.
-            weights / get_weights: Weights, r "weights";
+            weights / get_weights: Weights as into, r "weights";
             /// The column of the clusters.
-            cluster / get_cluster: String, r "cluster";
+            cluster / get_cluster: String as into, r "cluster";
         }
     }
 }

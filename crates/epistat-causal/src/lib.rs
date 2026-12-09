@@ -115,9 +115,9 @@
 //!     .map(|i| (i * 13) % 10 < 4 + usize::from(statin[i]) * 2)
 //!     .collect();
 //! let cohort = Table::builder()
-//!     .f64("age", &age)
-//!     .bool("statin", &statin)
-//!     .bool("mace", &mace)
+//!     .col("age", &age)
+//!     .col("statin", &statin)
+//!     .col("mace", &mace)
 //!     .build()?;
 //! let x = Terms::new().numeric("age");
 //! let fit = Aipw::new(Estimand::Ate, Family::Binomial)

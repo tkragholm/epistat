@@ -923,13 +923,13 @@ epistat_core::spec! {
     /// let time: Vec<i64> = (0..n).map(|i| 1 + ((i * 17) % 4) as i64).collect();
     /// let event: Vec<bool> = (0..n).map(|i| (i * 11) % 5 < 2 + usize::from(!a[i])).collect();
     /// let data = Table::builder()
-    ///     .i64("t", &time).bool("d", &event).bool("a", &a).f64("x", &x)
+    ///     .col("t", &time).col("d", &event).col("a", &a).col("x", &x)
     ///     .build()?;
     /// let fit = TmleSurvival::new(3, IntervalForm::Linear)
     ///     .time("t")
     ///     .event("d")
     ///     .treatment("a")
-    ///     .covariates(Terms::new().numeric("x"))
+    ///     .terms(Terms::new().numeric("x"))
     ///     .fit(&data)?;
     /// assert!(fit.difference().se.is_some());
     /// # Ok::<(), Box<dyn std::error::Error>>(())
@@ -946,7 +946,7 @@ epistat_core::spec! {
         }
         optional {
             /// The baseline covariates of the three models.
-            covariates / get_covariates: Terms = Terms::new(), r "adjustVars";
+            terms / get_terms: Terms as into = Terms::new(), r "adjustVars";
             /// The lower bound `b` of `g_a G(k - 1)`; none by default.
             propensity_bound / get_propensity_bound: PropensityBound = PropensityBound::None, r "gtol";
             /// The largest number of targeting rounds of each arm.
@@ -963,17 +963,17 @@ epistat_core::spec! {
         maybe {
             /// The column of the last interval in which each person was
             /// observed: an integer column, or whole numbers, at least 1.
-            time / get_time: String, r "ftime";
+            time / get_time: String as into, r "ftime";
             /// The column of whether the person had the event in that
             /// interval: a bool, or 0 and 1.
-            event / get_event: String, r "ftype";
+            event / get_event: String as into, r "ftype";
             /// The column of the treatment: a bool, or 0 and 1.
-            treatment / get_treatment: String, r "trt";
+            treatment / get_treatment: String as into, r "trt";
             /// The column of the case weights and what they mean; frequency
             /// weights are refused.
-            weights / get_weights: Weights, r _;
+            weights / get_weights: Weights as into, r _;
             /// The column of the clusters.
-            cluster / get_cluster: String, r _;
+            cluster / get_cluster: String as into, r _;
         }
     }
 }
@@ -1020,7 +1020,7 @@ impl TmleSurvival {
         let read = columns(
             &[Some(time), Some(event), Some(treatment), self.cluster.as_deref()],
             self.weights.as_ref(),
-            &[&self.covariates],
+            &[&self.terms],
         );
         let kept = Kept::of(data, &read, self.missing, counts)?;
         let table = kept.table(data);
@@ -1045,7 +1045,7 @@ impl TmleSurvival {
             .collect::<Result<Vec<usize>>>()?;
         let event = binary(table, "event", event)?;
         let treatment = binary(table, "treatment", treatment)?;
-        let covariates = design(table, &self.covariates, Intercept::Excluded, Model::Outcome)?;
+        let covariates = design(table, &self.terms, Intercept::Excluded, Model::Outcome)?;
         let weights = WeightRole::read(table, self.weights.as_ref(), kept.counts(counts))?;
         let clusters = crate::bind::clusters(table, self.cluster.as_deref(), self.cluster_order)?;
         let last = time.iter().copied().max().unwrap_or(0);

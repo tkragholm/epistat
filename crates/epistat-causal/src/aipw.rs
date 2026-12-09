@@ -177,9 +177,9 @@ epistat_core::spec! {
     ///     .map(|i| (i * 13) % 10 < 4 + usize::from(treated[i]) * 2)
     ///     .collect();
     /// let cohort = Table::builder()
-    ///     .f64("age", &age)
-    ///     .bool("statin", &treated)
-    ///     .bool("mace", &event)
+    ///     .col("age", &age)
+    ///     .col("statin", &treated)
+    ///     .col("mace", &event)
     ///     .build()?;
     /// let x = Terms::new().numeric("age");
     /// let fit = Aipw::new(Estimand::Ate, Family::Binomial)
@@ -207,7 +207,7 @@ epistat_core::spec! {
             /// [`outcome_terms`](Self::outcome_terms) or
             /// [`propensity_terms`](Self::propensity_terms) sets a model's
             /// own.
-            terms / get_terms: Terms = Terms::new(), r "formula";
+            terms / get_terms: Terms as into = Terms::new(), r "formula";
             /// What is done with propensities near 0 or 1: nothing by
             /// default, or truncation or trimming at bounds.
             propensity_rule / get_propensity_rule: PropensityRule = PropensityRule::None, r _;
@@ -229,21 +229,21 @@ epistat_core::spec! {
         }
         maybe {
             /// The column of the outcome: a number, or a bool or 0 and 1.
-            outcome / get_outcome: String, r "event";
+            outcome / get_outcome: String as into, r "event";
             /// The column of the treatment: a bool, or 0 and 1.
-            treatment / get_treatment: String, r "treatment";
+            treatment / get_treatment: String as into, r "treatment";
             /// The column of the case weights and what they mean; frequency
             /// weights are refused.
-            weights / get_weights: Weights, r "weights";
+            weights / get_weights: Weights as into, r "weights";
             /// The column of the clusters, whose influences are summed
             /// before the variance is formed.
-            cluster / get_cluster: String, r "cluster";
+            cluster / get_cluster: String as into, r "cluster";
             /// The covariates of the outcome model alone, in place of
             /// [`terms`](Self::terms).
-            outcome_terms / get_outcome_terms: Terms, r "event";
+            outcome_terms / get_outcome_terms: Terms as into, r "event";
             /// The covariates of the propensity model alone, in place of
             /// [`terms`](Self::terms).
-            propensity_terms / get_propensity_terms: Terms, r "treatment";
+            propensity_terms / get_propensity_terms: Terms as into, r "treatment";
         }
     }
 }

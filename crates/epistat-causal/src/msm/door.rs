@@ -59,8 +59,8 @@ epistat_core::spec! {
     ///     .map(|r| if r % periods == 0 { 0.0 } else { f64::from(u8::from(a[r - 1])) })
     ///     .collect();
     /// let data = Table::builder()
-    ///     .u32("id", &unit).i64("t", &period).bool("a", &a)
-    ///     .f64("l", &l).f64("earlier", &earlier)
+    ///     .col("id", &unit).col("t", &period).col("a", &a)
+    ///     .col("l", &l).col("earlier", &earlier)
     ///     .build()?;
     /// let w = MsmWeights::new()
     ///     .unit("id")
@@ -82,7 +82,7 @@ epistat_core::spec! {
         optional {
             /// The terms of the denominator model: the confounders up to
             /// the period and the earlier treatment; the intercept is added.
-            denominator / get_denominator: Terms = Terms::new(), r "denominator";
+            denominator / get_denominator: Terms as into = Terms::new(), r "denominator";
             /// One pooled model over the periods, the default, or a model per
             /// period.
             models / get_models: ModelForm = ModelForm::Pooled, r _;
@@ -98,22 +98,22 @@ epistat_core::spec! {
         }
         maybe {
             /// The column of the unit.
-            unit / get_unit: String, r "id";
+            unit / get_unit: String as into, r "id";
             /// The column of the period: an integer column, or whole numbers.
-            period / get_period: String, r "timevar";
+            period / get_period: String as into, r "timevar";
             /// The column of the treatment of the period: a bool, or 0 and 1.
-            treatment / get_treatment: String, r "exposure";
+            treatment / get_treatment: String as into, r "exposure";
             /// The terms of the numerator model of stabilised weights, the
             /// earlier treatment and the baseline covariates; the intercept is
             /// added. Plain weights only when unset.
-            numerator / get_numerator: Terms, r "numerator";
+            numerator / get_numerator: Terms as into, r "numerator";
             /// The truncation of the weights at the type 7 quantiles `t` and
             /// `1 - t` over every row, as `ipwtm(trunc = t)`; `t` at most
             /// one half.
             truncation / get_truncation: Probability, r "trunc";
             /// The column of the case weights and what they mean, the same in
             /// each row of a unit; frequency weights are refused.
-            weights / get_weights: Weights, r _;
+            weights / get_weights: Weights as into, r _;
         }
     }
 }
@@ -292,12 +292,12 @@ impl Fitted for PeriodWeights {
     fn to_table(&self) -> Table<'static> {
         let periods: Vec<i64> = self.period_of_row.iter().map(|&p| self.periods[p]).collect();
         let mut table = Table::builder()
-            .i64("period", Col::from_vec(periods))
-            .bool("treatment", self.treatment.clone())
-            .f64("weight", Col::from_vec(self.weights.clone()))
-            .f64("plain", Col::from_vec(self.plain.clone()));
+            .col("period", Col::from_vec(periods))
+            .col("treatment", self.treatment.clone())
+            .col("weight", Col::from_vec(self.weights.clone()))
+            .col("plain", Col::from_vec(self.plain.clone()));
         if let Some(stabilised) = &self.stabilised {
-            table = table.f64("stabilised", Col::from_vec(stabilised.clone()));
+            table = table.col("stabilised", Col::from_vec(stabilised.clone()));
         }
         table
             .build()
@@ -368,8 +368,8 @@ epistat_core::spec! {
     ///     .collect();
     /// let y: Vec<f64> = (0..n).map(|r| 0.5 * cumulative[r] + l[r] + ((r * 3) % 5) as f64 / 5.0).collect();
     /// let data = Table::builder()
-    ///     .u32("id", &unit).i64("t", &period).bool("a", &a)
-    ///     .f64("l", &l).f64("cum_a", &cumulative).f64("y", &y)
+    ///     .col("id", &unit).col("t", &period).col("a", &a)
+    ///     .col("l", &l).col("cum_a", &cumulative).col("y", &y)
     ///     .build()?;
     /// let w = MsmWeights::new()
     ///     .unit("id")
@@ -396,7 +396,7 @@ epistat_core::spec! {
             /// The terms of the model: the treatment history, such as its
             /// cumulative sum, and the baseline covariates; the intercept is
             /// added.
-            terms / get_terms: Terms = Terms::new(), r "formula";
+            terms / get_terms: Terms as into = Terms::new(), r "formula";
             /// The rows the model is fitted on: every row by default, or the
             /// last row of each unit.
             rows / get_rows: OutcomeRows = OutcomeRows::Every, r _;
@@ -408,10 +408,10 @@ epistat_core::spec! {
         }
         maybe {
             /// The column of the outcome: a number, or a bool or 0 and 1.
-            outcome / get_outcome: String, r "formula";
+            outcome / get_outcome: String as into, r "formula";
             /// The column of the clusters of the units, the same in each row
             /// of a unit; every unit its own cluster when unset.
-            cluster / get_cluster: String, r "cluster";
+            cluster / get_cluster: String as into, r "cluster";
         }
     }
 }

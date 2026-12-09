@@ -709,11 +709,11 @@ fn test_table(test: &Test, set: Option<&ConfidenceSet>) -> Table<'static> {
     };
     let one = |v: Option<f64>| epistat_core::Col::from_options(&[v]);
     Table::builder()
-        .f64("statistic", one(test.statistic))
-        .f64("df", one(test.df))
-        .f64("p_value", one(test.p_value))
-        .f64("lower", one(lower))
-        .f64("upper", one(upper))
+        .col("statistic", one(test.statistic))
+        .col("df", one(test.df))
+        .col("p_value", one(test.p_value))
+        .col("lower", one(lower))
+        .col("upper", one(upper))
         .build()
         .expect("five columns of one row with distinct names")
 }
@@ -756,7 +756,7 @@ epistat_core::spec! {
     /// let u: Vec<f64> = (0..n).map(|i| ((i * 13) % 5) as f64 - 2.0).collect();
     /// let a: Vec<f64> = (0..n).map(|i| 0.5 * z[i] + u[i] + ((i * 3) % 4) as f64).collect();
     /// let y: Vec<f64> = (0..n).map(|i| 2.0 * a[i] + 3.0 * u[i] + ((i * 5) % 3) as f64).collect();
-    /// let data = Table::builder().f64("y", &y).f64("a", &a).f64("z", &z).build()?;
+    /// let data = Table::builder().col("y", &y).col("a", &a).col("z", &z).build()?;
     /// let ar = AndersonRubin::new()
     ///     .outcome("y")
     ///     .endogenous(Terms::new().numeric("a"))
@@ -771,11 +771,11 @@ epistat_core::spec! {
         required {}
         optional {
             /// The endogenous regressor, one column.
-            endogenous / get_endogenous: Terms = Terms::new(), r "D";
+            endogenous / get_endogenous: Terms as into = Terms::new(), r "D";
             /// The covariates; the intercept is added.
-            covariates / get_covariates: Terms = Terms::new(), r "X";
+            terms / get_terms: Terms as into = Terms::new(), r "X";
             /// The excluded instruments.
-            instruments / get_instruments: Terms = Terms::new(), r "Z";
+            instruments / get_instruments: Terms as into = Terms::new(), r "Z";
             /// The coefficient under the null hypothesis.
             null / get_null: f64 = 0.0, r "beta0";
             /// The level of the set.
@@ -796,12 +796,12 @@ epistat_core::spec! {
         }
         maybe {
             /// The column of the outcome: a number, or a bool or 0 and 1.
-            outcome / get_outcome: String, r "Y";
+            outcome / get_outcome: String as into, r "Y";
             /// The column of the case weights and what they mean; frequency
             /// weights are refused.
-            weights / get_weights: Weights, r _;
+            weights / get_weights: Weights as into, r _;
             /// The column of the clusters of the robust test.
-            cluster / get_cluster: String, r "clusterID";
+            cluster / get_cluster: String as into, r "clusterID";
         }
     }
 }
@@ -948,7 +948,7 @@ epistat_core::spec! {
     /// let u: Vec<f64> = (0..n).map(|i| ((i * 13) % 5) as f64 - 2.0).collect();
     /// let a: Vec<f64> = (0..n).map(|i| 0.5 * z[i] + u[i] + ((i * 3) % 4) as f64).collect();
     /// let y: Vec<f64> = (0..n).map(|i| 2.0 * a[i] + 3.0 * u[i] + ((i * 5) % 3) as f64).collect();
-    /// let data = Table::builder().f64("y", &y).f64("a", &a).f64("z", &z).build()?;
+    /// let data = Table::builder().col("y", &y).col("a", &a).col("z", &z).build()?;
     /// let clr = Clr::new()
     ///     .outcome("y")
     ///     .endogenous(Terms::new().numeric("a"))
@@ -962,11 +962,11 @@ epistat_core::spec! {
         required {}
         optional {
             /// The endogenous regressor, one column.
-            endogenous / get_endogenous: Terms = Terms::new(), r "D";
+            endogenous / get_endogenous: Terms as into = Terms::new(), r "D";
             /// The covariates; the intercept is added.
-            covariates / get_covariates: Terms = Terms::new(), r "X";
+            terms / get_terms: Terms as into = Terms::new(), r "X";
             /// The excluded instruments.
-            instruments / get_instruments: Terms = Terms::new(), r "Z";
+            instruments / get_instruments: Terms as into = Terms::new(), r "Z";
             /// The coefficient under the null hypothesis.
             null / get_null: f64 = 0.0, r "beta0";
             /// The level of the set.
@@ -980,12 +980,12 @@ epistat_core::spec! {
         }
         maybe {
             /// The column of the outcome: a number, or a bool or 0 and 1.
-            outcome / get_outcome: String, r "Y";
+            outcome / get_outcome: String as into, r "Y";
             /// The column of the case weights and what they mean; frequency
             /// weights are refused.
-            weights / get_weights: Weights, r _;
+            weights / get_weights: Weights as into, r _;
             /// The column of clusters, which the test refuses.
-            cluster / get_cluster: String, r _;
+            cluster / get_cluster: String as into, r _;
         }
     }
 }

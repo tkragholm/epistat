@@ -20,16 +20,16 @@ pub(crate) fn coefficient_table(table: &Coefficients) -> Table<'static> {
         Col::from_options(&values)
     };
     Table::builder()
-        .text(
+        .col(
             "term",
             rows.iter().map(|r| r.term.clone()).collect::<Vec<String>>(),
         )
-        .f64("estimate", column(|r| r.estimate))
-        .f64("se", column(|r| r.std_error))
-        .f64("statistic", column(|r| r.statistic))
-        .f64("p_value", column(|r| r.p_value))
-        .f64("lower", column(|r| r.conf_low))
-        .f64("upper", column(|r| r.conf_high))
+        .col("estimate", column(|r| r.estimate))
+        .col("se", column(|r| r.std_error))
+        .col("statistic", column(|r| r.statistic))
+        .col("p_value", column(|r| r.p_value))
+        .col("lower", column(|r| r.conf_low))
+        .col("upper", column(|r| r.conf_high))
         .build()
         .expect("the columns of a coefficient table have one length and distinct names")
 }
@@ -40,8 +40,8 @@ pub(crate) fn tidy_table<T: Tidy>(fit: &T) -> Table<'static> {
     fit.tidy().map_or_else(
         |_| {
             Table::builder()
-                .text("term", Vec::<String>::new())
-                .f64("estimate", Col::from_vec(Vec::new()))
+                .col("term", Vec::<String>::new())
+                .col("estimate", Vec::<f64>::new())
                 .build()
                 .expect("two empty columns")
         },
@@ -132,10 +132,10 @@ pub(crate) fn weights_table(
     propensity: Option<&[f64]>,
 ) -> Table<'static> {
     let mut table = Table::builder()
-        .f64("weight", Col::from_vec(weights.to_vec()))
-        .f64("sample_weight", Col::from_vec(sample_weight.to_vec()));
+        .col("weight", Col::from_vec(weights.to_vec()))
+        .col("sample_weight", Col::from_vec(sample_weight.to_vec()));
     if let Some(propensity) = propensity {
-        table = table.f64("propensity", Col::from_vec(propensity.to_vec()));
+        table = table.col("propensity", Col::from_vec(propensity.to_vec()));
     }
     table
         .build()
@@ -180,15 +180,15 @@ pub(crate) fn estimates_table(rows: &[(&str, Option<&epistat_core::Estimate>)]) 
         Col::from_options(&values)
     };
     Table::builder()
-        .text(
+        .col(
             "term",
             rows.iter().map(|(name, _)| (*name).to_owned()).collect::<Vec<String>>(),
         )
-        .f64("estimate", column(|e| Some(e.estimate)))
-        .f64("se", column(|e| e.se))
-        .f64("p_value", column(|e| e.p_value))
-        .f64("lower", column(|e| e.interval.and_then(|i| i.lower)))
-        .f64("upper", column(|e| e.interval.and_then(|i| i.upper)))
+        .col("estimate", column(|e| Some(e.estimate)))
+        .col("se", column(|e| e.se))
+        .col("p_value", column(|e| e.p_value))
+        .col("lower", column(|e| e.interval.and_then(|i| i.lower)))
+        .col("upper", column(|e| e.interval.and_then(|i| i.upper)))
         .build()
         .expect("the columns of an estimates table have one length and distinct names")
 }
