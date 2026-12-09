@@ -82,7 +82,7 @@ pub(super) fn pretest(fit: &AttGtFit) -> Result<PretrendWald, Error> {
         return Err(Error::Singular);
     }
     let test = wald(&atts, matrix.as_ref()).map_err(|_| Error::NotFinite)?;
-    let (Some(statistic), Some(p_value)) = (test.statistic, test.p_value) else {
+    let (Some(statistic), Some(p_value)) = (test.statistic(), test.p_value()) else {
         return Err(Error::NotFinite);
     };
     Ok(PretrendWald {

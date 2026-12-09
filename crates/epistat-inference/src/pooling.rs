@@ -771,7 +771,7 @@ impl MultiTest {
     /// data sets agree.
     #[must_use]
     pub const fn df2(&self) -> f64 {
-        match self.test.distribution {
+        match self.test.distribution() {
             NullDistribution::F { df2 } => df2,
             _ => f64::INFINITY,
         }

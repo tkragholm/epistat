@@ -966,7 +966,7 @@ pub fn eliminate(
                 });
             }
             row.test
-                .p_value
+                .p_value()
                 .filter(|p| !p.is_nan())
                 .map(|p| Preference {
                     class: 1,
@@ -979,7 +979,7 @@ pub fn eliminate(
         for (i, row) in table.terms.iter().enumerate() {
             if row.df < 0.5 {
                 aliased = Some(i);
-            } else if let Some(p) = row.test.p_value
+            } else if let Some(p) = row.test.p_value()
                 && worst.is_none_or(|(q, _)| p > q)
             {
                 worst = Some((p, i));

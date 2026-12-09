@@ -49,13 +49,13 @@ impl KsTest {
     /// distribution functions.
     #[must_use]
     pub fn statistic(&self) -> f64 {
-        self.test.statistic.unwrap_or(f64::NAN)
+        self.test.statistic().unwrap_or(f64::NAN)
     }
 
     /// The two-sided p-value.
     #[must_use]
     pub fn p_value(&self) -> f64 {
-        self.test.p_value.unwrap_or(f64::NAN)
+        self.test.p_value().unwrap_or(f64::NAN)
     }
 
     /// Whether the p-value is the exact one; otherwise it is the limiting

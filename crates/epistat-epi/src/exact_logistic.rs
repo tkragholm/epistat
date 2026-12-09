@@ -434,9 +434,9 @@ impl fmt::Display for ExactFit {
             writeln!(
                 f,
                 "Joint score = {}, p = {}; joint probability test p = {}",
-                number(joint.score.statistic),
-                number(joint.score.p_value),
-                number(joint.probability.p_value)
+                number(joint.score.statistic()),
+                number(joint.score.p_value()),
+                number(joint.probability.p_value())
             )?;
         }
         writeln!(
@@ -467,7 +467,7 @@ impl fmt::Display for ExactFit {
             };
             let p = term
                 .sufficient
-                .p_value
+                .p_value()
                 .map_or_else(|| "NA".into(), |p| format!("{p:.4}"));
             writeln!(
                 f,

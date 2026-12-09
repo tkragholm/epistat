@@ -302,7 +302,7 @@ impl GlmFit {
         }
         let inner = Covariance::from_values(q, &values)?;
         let chi = wald::test(&estimates, &inner)?;
-        let statistic = chi.statistic.ok_or(Error::Undefined("a Wald statistic"))?;
+        let statistic = chi.statistic().ok_or(Error::Undefined("a Wald statistic"))?;
         let q = q as f64;
         Ok(match reference {
             WaldReference::ChiSquare => chi,

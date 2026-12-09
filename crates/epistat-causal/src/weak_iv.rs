@@ -709,9 +709,9 @@ fn test_table(test: &Test, set: Option<&ConfidenceSet>) -> Table<'static> {
     };
     let one = |v: Option<f64>| epistat_core::Col::from_options(&[v]);
     Table::builder()
-        .col("statistic", one(test.statistic))
-        .col("df", one(test.df))
-        .col("p_value", one(test.p_value))
+        .col("statistic", one(test.statistic()))
+        .col("df", one(test.df()))
+        .col("p_value", one(test.p_value()))
         .col("lower", one(lower))
         .col("upper", one(upper))
         .build()

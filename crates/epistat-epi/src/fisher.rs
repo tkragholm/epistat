@@ -137,7 +137,7 @@ impl FisherTest {
     /// The p-value of the alternative asked for.
     #[must_use]
     pub fn p_value(&self) -> f64 {
-        self.test.p_value.unwrap_or(f64::NAN)
+        self.test.p_value().unwrap_or(f64::NAN)
     }
 
     /// The conditional maximum likelihood estimate of the odds ratio, `None`

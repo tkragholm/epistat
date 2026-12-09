@@ -65,15 +65,10 @@ pub enum NullDistribution {
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Test {
-    /// The statistic, `None` where it is undefined.
-    pub statistic: Option<f64>,
-    /// The degrees of freedom, or the numerator degrees of freedom of an F
-    /// test; `None` for a normal or exact reference.
-    pub df: Option<f64>,
-    /// The p-value, `None` where it is undefined.
-    pub p_value: Option<f64>,
-    /// The distribution the p-value is read from.
-    pub distribution: NullDistribution,
+    statistic: Option<f64>,
+    df: Option<f64>,
+    p_value: Option<f64>,
+    distribution: NullDistribution,
 }
 
 impl Test {
@@ -130,6 +125,31 @@ impl Test {
     #[must_use]
     pub const fn kolmogorov(statistic: Option<f64>, p_value: Option<f64>) -> Self {
         Self::new(statistic, None, p_value, NullDistribution::Kolmogorov)
+    }
+
+    /// The statistic, `None` where it is undefined.
+    #[must_use]
+    pub const fn statistic(&self) -> Option<f64> {
+        self.statistic
+    }
+
+    /// The degrees of freedom, or the numerator degrees of freedom of an F
+    /// test; `None` for a normal or exact reference.
+    #[must_use]
+    pub const fn df(&self) -> Option<f64> {
+        self.df
+    }
+
+    /// The p-value, `None` where it is undefined.
+    #[must_use]
+    pub const fn p_value(&self) -> Option<f64> {
+        self.p_value
+    }
+
+    /// The distribution the p-value is read from.
+    #[must_use]
+    pub const fn distribution(&self) -> NullDistribution {
+        self.distribution
     }
 }
 

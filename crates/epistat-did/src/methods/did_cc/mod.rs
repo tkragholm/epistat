@@ -292,9 +292,9 @@ impl epistat_core::Fitted for DidCcTest {
         Table::builder()
             .col("difference", one(defined(self.difference)))
             .col("se", one(defined(self.se)))
-            .col("statistic", one(test.statistic))
-            .col("df", one(test.df))
-            .col("p_value", one(test.p_value))
+            .col("statistic", one(test.statistic()))
+            .col("df", one(test.df()))
+            .col("p_value", one(test.p_value()))
             .build()
             .expect("five columns of one row with distinct names")
     }
