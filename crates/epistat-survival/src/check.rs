@@ -1,10 +1,10 @@
 //! Input checks shared by the estimators, so a refusal reads the same whichever
 //! estimator raised it.
 
-use epistat_core::{InputError, check};
+use epistat_core::{Horizon, InputError, TimeUnit, check};
 use epistat_linalg::MatRef;
 
-use crate::error::Result;
+use crate::error::{Error, Result};
 
 /// Refuse columns of different lengths.
 ///
@@ -157,4 +157,20 @@ mod tests {
             "times is not finite at row 1"
         );
     }
+}
+
+/// The time of `horizon` in the unit `unit` of the data's time.
+///
+/// # Errors
+///
+/// [`Error::Missing`](crate::Error::Missing) when the horizon is
+/// given in a unit and the data's time has none, so it cannot be converted.
+pub(crate) fn horizon_time(horizon: Horizon, unit: Option<TimeUnit>) -> Result<f64> {
+    horizon.time_in(unit).ok_or_else(|| {
+        Error::missing(format!(
+            "unit: the horizon is in {} and the time of the data has no unit; give the \
+             outcome a unit or the horizon in the data's unit",
+            horizon.unit().map_or("a unit", TimeUnit::as_str)
+        ))
+    })
 }

@@ -73,7 +73,7 @@ use super::prepare::sort_rows;
 use crate::error::{Error, Result};
 use crate::surv::SurvData;
 use crate::timefix::TimeFix;
-use epistat_core::InputError;
+use epistat_core::{Horizon, InputError};
 use epistat_stats::cut::Cut;
 
 /// How the rows are divided into groups.
@@ -150,33 +150,26 @@ pub struct Calibration {
     pub n_used: usize,
 }
 
-/// Predicted and observed risk by `time` in groups of `risk`.
+/// Predicted and observed risk by `horizon` in groups of `risk`.
 ///
 /// `risk` has one value per row of the data: the predicted probability of the
-/// event of interest by `time`.
+/// event of interest by the horizon.
 ///
 /// # Errors
 ///
 /// An input error when the data is interval-censored, has a start column or
 /// a weight other than 0 and 1, has no row of positive weight, or `cause` is
-/// outside the event codes; when `time` is not finite; when `risk` has another
+/// outside the event codes; when the horizon is given in a unit; when `risk` has another
 /// length than the data or a value outside `[0, 1]`; when the number of
 /// groups is 0, or the breaks are not finite or do not cover every prediction.
 pub fn estimate(
     data: &SurvData<'_>,
     risk: &[f64],
-    time: f64,
+    horizon: Horizon,
     opts: &CalibrationOptions,
 ) -> Result<Calibration> {
     let sorted = sort_rows(data, opts.timefix, opts.cause)?;
-    if !time.is_finite() {
-        return Err(Error::from(InputError::Domain {
-            what: "time",
-            value: time,
-            domain: "(-inf, inf)",
-            row: None,
-        }));
-    }
+    let time = crate::check::horizon_time(horizon, None)?;
     if risk.len() != sorted.n_rows {
         if risk.is_empty() {
             return Err(Error::from(InputError::Empty { what: "risk" }));

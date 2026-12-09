@@ -113,7 +113,7 @@
 
 use std::ops::Range;
 
-use epistat_core::{Covariance, InputError, Level as ConfidenceLevel};
+use epistat_core::{Covariance, Horizon, InputError, Level as ConfidenceLevel};
 
 use epistat_linalg::MatRef;
 use epistat_stats::dist::normal;
@@ -440,25 +440,27 @@ pub fn cox<'a>(
 /// model, the exact area under the standardised survival curve `1 - F_a`,
 /// as `adjusted_rmst` of adjustedCurves with `method = "direct"`.
 ///
-/// The arguments are those of [`cox`](fn@cox) with `tau` for the times. The
+/// The arguments are those of [`cox`](fn@cox) with `horizon` for the times. The
 /// curve changes at the event times of the model, so the area is the sum of
-/// its steps over the event times up to `tau`. With `opts.se` its covariance
+/// its steps over the event times up to the horizon. With `opts.se` its covariance
 /// is that of the integrated influence function; see [`area`] for the
 /// formulas and the contrasts.
 ///
 /// # Errors
 ///
-/// The errors of [`cox`](fn@cox), and an input error for a `tau` that is not
-/// positive and finite or is after the last follow-up time of a stratum.
+/// The errors of [`cox`](fn@cox), and an input error for a horizon that is
+/// not positive, is given in a unit, or is after the last follow-up time of
+/// a stratum.
 pub fn cox_rmst<'a>(
     data: &SurvData<'a>,
     design: MatRef<'a, f64>,
     fit: &'a CoxModelFit,
     options: &Cox,
     levels: &[ExposureLevel<'_>],
-    tau: f64,
+    horizon: Horizon,
     opts: &StandardiseOptions,
 ) -> Result<StandardisedRmst> {
+    let tau = crate::check::horizon_time(horizon, None)?;
     fit.check_input(data, design, Some(options))?;
     let fixed = data.clone().with_timefix(*options.get_timefix())?;
     let models = vec![ModelInput {

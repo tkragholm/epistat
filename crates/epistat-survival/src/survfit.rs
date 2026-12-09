@@ -169,7 +169,8 @@ mod times;
 
 use epistat_core::role::Weights;
 use epistat_core::{
-    CodeOrder, Coded, Curve, CurveRow, InputError, Level, Measure, Missing, Table, TimeUnit,
+    CodeOrder, Coded, Curve, CurveRow, Horizon, InputError, Level, Measure, Missing, Table,
+    TimeUnit,
 };
 
 use crate::bind::{self, Kept, Roles};
@@ -177,6 +178,7 @@ use crate::error::{Error, Result};
 use crate::surv::{Surv, SurvData};
 use crate::timefix::TimeFix;
 
+pub(crate) use rmean::restricted_mean;
 pub use rmean::RestrictedMean;
 pub use times::{CurveAt, CurveIndex, ReadOptions};
 
@@ -591,16 +593,17 @@ impl GroupCurve {
         Ok(self.quantiles(&[0.5])?[0])
     }
 
-    /// The restricted mean survival time up to `tau` and its standard error.
+    /// The restricted mean survival time up to `horizon` and its standard
+    /// error, R's `print(fit, rmean = )`.
     ///
     /// See the [module documentation](self) for the formulas.
     ///
     /// # Errors
     ///
-    /// An input error when `tau` is not finite or is before the origin of
-    /// the curve.
-    pub fn rmean(&self, tau: f64) -> Result<RestrictedMean> {
-        rmean::restricted_mean(self, tau)
+    /// An input error when the horizon is before the origin of the curve,
+    /// or is given in a unit, which a curve of the engine does not record.
+    pub fn rmean(&self, horizon: Horizon) -> Result<RestrictedMean> {
+        rmean::restricted_mean(self, crate::check::horizon_time(horizon, None)?)
     }
 }
 

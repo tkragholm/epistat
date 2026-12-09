@@ -92,7 +92,7 @@
     reason = "tied predictions are equal values, which is the definition of a tie"
 )]
 
-use epistat_core::{Covariance, InputError};
+use epistat_core::{Covariance, Horizon, InputError};
 use epistat_linalg::Mat;
 
 use super::prepare::{check_times, sort_rows};
@@ -242,22 +242,23 @@ fn round_like_r(x: f64, digits: i32) -> f64 {
 /// pseudo-values, as `plotCalibration(method = "nne")` with pseudo-values.
 ///
 /// `risk` has one value per row of the data: the predicted probability of the
-/// event of interest by `time`.
+/// event of interest by the horizon.
 ///
 /// # Errors
 ///
 /// An input error when the data is interval-censored, has a start column, a
 /// cluster, id or stratum column or a weight other than 0 and 1, has no row of
-/// positive weight, or `cause` is outside the event codes; when `time` is not
-/// finite or after the last observed time; when `risk` has another length than
+/// positive weight, or `cause` is outside the event codes; when the horizon
+/// is given in a unit or is after the last observed time; when `risk` has another length than
 /// the data or a value outside `[0, 1]`; when the bandwidth is not positive
 /// and finite; and when fewer than two rows are used.
 pub fn smoothed_curve(
     data: &SurvData<'_>,
     risk: &[f64],
-    time: f64,
+    horizon: Horizon,
     opts: &SmoothOptions,
 ) -> Result<SmoothedCurve> {
+    let time = crate::check::horizon_time(horizon, None)?;
     let (rows, y) = pseudo_risk(data, time, opts.timefix, opts.cause)?;
     let n = rows.len();
     if n < 2 {
@@ -502,9 +503,10 @@ impl Recalibration {
 pub fn slope_intercept(
     data: &SurvData<'_>,
     risk: &[f64],
-    time: f64,
+    horizon: Horizon,
     opts: &RecalibrationOptions,
 ) -> Result<Recalibration> {
+    let time = crate::check::horizon_time(horizon, None)?;
     let (rows, y) = pseudo_risk(data, time, opts.timefix, opts.cause)?;
     let n = rows.len();
     check_risk(risk, data.n_rows(), true)?;

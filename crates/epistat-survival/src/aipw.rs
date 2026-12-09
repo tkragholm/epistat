@@ -159,7 +159,7 @@
 //!    differences in restricted mean lifetimes in observational studies.
 //!    Biometrics 2012;68(4):999-1009.
 
-use epistat_core::Covariance;
+use epistat_core::{Covariance, Horizon};
 use epistat_core::InputError;
 use epistat_core::Level;
 use epistat_glm::{Family, Glm, Link};
@@ -334,14 +334,15 @@ impl AipwSurv {
     /// which has the rule of the risks' own.
     ///
     /// The risks change at the exit times of the data, so the area is exact
-    /// when `times` holds every distinct exit time up to `tau`; with fewer
-    /// times it is the area of the curve read at those times.
+    /// when `times` holds every distinct exit time up to the horizon; with
+    /// fewer times it is the area of the curve read at those times.
     ///
     /// # Errors
     ///
-    /// An input error for a `tau` that is not positive and finite, and for a
-    /// risk at a time up to `tau` that is not defined.
-    pub fn rmst(&self, tau: f64) -> Result<crate::standardise::StandardisedRmst> {
+    /// An input error for a horizon that is not positive or is given in a
+    /// unit, and for a risk at a time up to the horizon that is not defined.
+    pub fn rmst(&self, horizon: Horizon) -> Result<crate::standardise::StandardisedRmst> {
+        let tau = crate::check::horizon_time(horizon, None)?;
         let k = self.times.len();
         let n = self.influence.keys().len();
         let (_, widths) = crate::standardise::area::widths(&self.times, tau)?;

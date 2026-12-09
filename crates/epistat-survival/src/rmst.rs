@@ -33,8 +33,8 @@
 //!
 //! # The horizon
 //!
-//! The horizon has no default. [`Tau::Fixed`] is a horizon the caller
-//! chooses, which is the question the analysis asks. [`Tau::Largest`] is the
+//! The horizon has no default. [`RmstHorizon::At`] is a horizon the caller
+//! chooses, which is the question the analysis asks. [`RmstHorizon::Largest`] is the
 //! rule of `rmst2` when it is given no `tau`: the largest horizon up to which
 //! both curves are determined by the data. A curve is determined to its last
 //! time, and beyond it only when every row at the last time has the event, so
@@ -110,7 +110,7 @@
 //!    time with the subject's baseline covariates in survival analysis,
 //!    Biostatistics 15: 222-233.
 
-use epistat_core::{Covariance, InputError, Level};
+use epistat_core::{Covariance, Horizon, InputError, Level};
 use epistat_glm::{Family, Glm, Link};
 use epistat_inference::sandwich::sandwich;
 use epistat_linalg::{Attempt, Mat, MatRef, weighted_gram};
@@ -123,12 +123,12 @@ use crate::surv::SurvData;
 use crate::survfit::{ConfType, GroupCurve, Survfit, by_strata};
 use crate::timefix::TimeFix;
 
-/// The horizon of the restricted means.
+/// The horizon of the restricted means, `tau` of `rmst2`.
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]
-pub enum Tau {
-    /// A horizon chosen by the caller.
-    Fixed(f64),
+pub enum RmstHorizon {
+    /// A horizon chosen by the caller, in the data's unit.
+    At(Horizon),
     /// The largest horizon up to which both curves are determined, the rule
     /// `rmst2` follows without a `tau`. See the [module documentation](self).
     Largest,
@@ -138,7 +138,7 @@ pub enum Tau {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct RmstOptions {
     /// The horizon. It has no default.
-    pub tau: Tau,
+    pub horizon: RmstHorizon,
     /// How near-equal times are treated. The default is `survival`'s rule,
     /// see [`TimeFix`].
     pub timefix: TimeFix,
@@ -150,9 +150,9 @@ impl RmstOptions {
     /// Options with the horizon given, the tie rule of `survfit` and 95 per
     /// cent limits.
     #[must_use]
-    pub fn new(tau: Tau) -> Self {
+    pub fn new(horizon: RmstHorizon) -> Self {
         Self {
-            tau,
+            horizon,
             timefix: TimeFix::default(),
             level: Level::default(),
         }
@@ -211,7 +211,7 @@ pub struct RmstContrast {
 pub struct Rmst2 {
     /// The horizon used.
     pub tau: f64,
-    /// The largest horizon the data determine, see [`Tau::Largest`].
+    /// The largest horizon the data determine, see [`RmstHorizon::Largest`].
     pub tau_largest: f64,
     /// The reference group, the arm with the smaller code.
     pub group0: GroupRmst,
@@ -320,12 +320,10 @@ fn horizon(data: &SurvData<'_>, opts: &RmstOptions) -> Result<(GroupCurve, Group
     let (limit0, limit1) = (determined_to(curve0), determined_to(curve1));
     let last = curve0.time[curve0.time.len() - 1].max(curve1.time[curve1.time.len() - 1]);
     let tau_largest = limit0.min(limit1).min(last);
-    let tau = match opts.tau {
-        Tau::Largest => tau_largest,
-        Tau::Fixed(tau) => {
-            if !tau.is_finite() {
-                return Err(Error::options("the horizon must be finite"));
-            }
+    let tau = match opts.horizon {
+        RmstHorizon::Largest => tau_largest,
+        RmstHorizon::At(horizon) => {
+            let tau = crate::check::horizon_time(horizon, None)?;
             if tau > tau_largest {
                 return Err(Error::options(format!(
                     "the horizon {tau} is above {tau_largest}, the largest up to which \
@@ -354,7 +352,7 @@ fn ends_in_event(curve: &GroupCurve) -> bool {
 }
 
 fn group_rmst(curve: &GroupCurve, tau: f64, z: f64) -> Result<GroupRmst> {
-    let r = curve.rmean(tau)?;
+    let r = crate::survfit::restricted_mean(curve, tau)?;
     let half = r.se.map(|se| z * se);
     let rmtl = tau - r.mean;
     Ok(GroupRmst {
@@ -413,7 +411,7 @@ pub struct RmstRegression {
     pub effect: RmstEffect,
     /// The horizon used.
     pub tau: f64,
-    /// The largest horizon the data determine, see [`Tau::Largest`].
+    /// The largest horizon the data determine, see [`RmstHorizon::Largest`].
     pub tau_largest: f64,
     /// The coefficients: the intercept, the arm and then the covariates.
     pub coefficients: Vec<f64>,

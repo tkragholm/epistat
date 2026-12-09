@@ -16,7 +16,7 @@ pub struct RestrictedMean {
     pub se: Option<f64>,
 }
 
-pub(super) fn restricted_mean(curve: &GroupCurve, tau: f64) -> Result<RestrictedMean> {
+pub(crate) fn restricted_mean(curve: &GroupCurve, tau: f64) -> Result<RestrictedMean> {
     if !tau.is_finite() {
         return Err(Error::options(
             "the horizon of a restricted mean must be finite",
