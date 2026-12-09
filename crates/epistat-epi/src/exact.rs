@@ -2,13 +2,13 @@
 //!
 //! # Algorithm
 //!
-//! The p-value of an observed count `x` is the total probability of the
-//! outcomes whose point probability is not above that of `x`, within a
+//! The p-value of an observed count $x$ is the total probability of the
+//! outcomes whose point probability is not above that of $x$, within a
 //! relative tolerance of `1e-7`, as R collects them. On the side of the mean
-//! opposite `x`, those outcomes form a tail beyond some count, which is found
+//! opposite $x$, those outcomes form a tail beyond some count, which is found
 //! by counting the outcomes up to the mean (or from the mean up to a point
 //! where the probabilities have fallen below that of `x`). The p-value is the
-//! tail of `x` plus that other tail, capped at 1, with both tails from
+//! tail of $x$ plus that other tail, capped at 1, with both tails from
 //! [`epistat_stats::dist`].
 
 use epistat_stats::dist::{binomial, poisson};
@@ -19,7 +19,7 @@ use epistat_stats::dist::{binomial, poisson};
 pub(crate) const REL_ERR: f64 = 1.0 + 1e-7;
 
 /// The two-sided p-value of an exact Poisson test of `x` against the mean
-/// `m > 0`, as `stats::poisson.test`: the total probability of the outcomes
+/// $m > 0$, as `stats::poisson.test`: the total probability of the outcomes
 /// with a probability not above that of `x`, within [`REL_ERR`].
 #[expect(
     clippy::float_cmp,

@@ -1,23 +1,23 @@
 //! The range of point estimates and the confidence interval of an additive
 //! effect under hidden bias, from an m-statistic over matched sets.
 //!
-//! For an effect `tau` added to every treated response, the m-statistic of
-//! the sets with `tau` taken from each treated response has, under `gamma`,
+//! For an effect $\tau$ added to every treated response, the m-statistic of
+//! the sets with $\tau$ taken from each treated response has, under $\Gamma$,
 //! the bound of [`super::set_bounds`] on its deviate. The confidence interval
-//! at `gamma` holds the `tau` that the bound does not reject, and the range
-//! of point estimates holds the `tau` at which the deviate can be zero
+//! at $\Gamma$ holds the $\tau$ that the bound does not reject, and the range
+//! of point estimates holds the $\tau$ at which the deviate can be zero
 //! \[1\].
 //!
 //! # Algorithm
 //!
 //! As `sensitivitymw::senmwCI`: the lower end of the point estimates is the
-//! `tau` where the deviate bound of the shifted sets crosses 0, and the lower
-//! limit of the interval the `tau` where it crosses `z`, the normal quantile
-//! at the level's [`Level::confidence_value`], `1 - alpha`, for a one-sided
-//! interval and at its [`Level::upper_probability`], `1 - alpha / 2`, for a
+//! $\tau$ where the deviate bound of the shifted sets crosses 0, and the lower
+//! limit of the interval the $\tau$ where it crosses $z$, the normal quantile
+//! at the level's [`Level::confidence_value`], $1 - \alpha$, for a one-sided
+//! interval and at its [`Level::upper_probability`], $1 - \alpha / 2$, for a
 //! two-sided one. The upper ends
 //! come from the same search on the negated responses. The scores, scale
-//! included, are recomputed at each `tau`, as `senmwCI` does. Each crossing
+//! included, are recomputed at each $\tau$, as `senmwCI` does. Each crossing
 //! is bracketed by $\min(\text{treated}) - \max(\text{controls})$, where every treated unit
 //! is the largest of its set and the deviate is at its largest, and
 //! $\max(\text{treated}) - \min(\text{controls})$, where it is at its smallest, and bisected
