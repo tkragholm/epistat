@@ -3,13 +3,18 @@
 //!
 //! # Method
 //!
+//! The estimand is the coefficient vector $\beta$ of the linear model
+//! $y_i = x_i^\top \beta + \sum_q \alpha_{q, g_q(i)} + \varepsilon_i$, with the
+//! fixed effects $\alpha$ of the absorbed factors as nuisance parameters.
 //! [`Feols::fit`] demeans the outcome and the covariates by
 //! [`FixedEffects::demean`] and solves the weighted normal equations of the
-//! demeaned columns (the Frisch-Waugh-Lovell theorem \[1\]):
+//! demeaned columns $\tilde X$ and $\tilde y$ (the Frisch-Waugh-Lovell
+//! theorem \[1\]):
 //!
-//! ```text
-//! beta = (X~' W X~)^-1 X~' W y~,      e = y~ - X~ beta
-//! ```
+//! $$
+//! \hat\beta = (\tilde X^\top W \tilde X)^{-1} \tilde X^\top W \tilde y, \qquad
+//! e = \tilde y - \tilde X \hat\beta
+//! $$
 //!
 //! [`Feols::fit_owned`] takes the design by value and demeans its columns in
 //! their own storage, so the demeaned design is the only copy of it; the
@@ -25,35 +30,40 @@
 //! covariate centred at its mean, which is the rule of `Glm::fit` applied to
 //! the norms before demeaning; its coefficient is `None`, as `fixest` drops
 //! it. The Gram-Schmidt pass is skipped when every Cholesky pivot of
-//! `X~' W X~` exceeds `1e-10` of the squared centred norm, a margin over the
-//! rule's `1e-14` that rounding cannot cross, so the decision is the same. The fixed effects of the fit are those of `y - X beta`, which by
-//! linearity are those of `y` minus `beta` times those of each covariate.
+//! $\tilde X^\top W \tilde X$ exceeds `1e-10` of the squared centred norm, a
+//! margin over the rule's `1e-14` that rounding cannot cross, so the decision
+//! is the same. The fixed effects of the fit are those of $y - X \hat\beta$,
+//! which by linearity are those of $y$ minus $\hat\beta$ times those of each
+//! covariate.
 //!
 //! # Covariances
 //!
-//! With `B = (X~' W X~)^-1`, the scores `s_i = w_i e_i x~_i`, `n` rows and
-//! `K` parameters, the covariances of [`FeolsVcov`] are those of
-//! `fixest::vcov` 0.14.2 \[2\]:
+//! With $B = (\tilde X^\top W \tilde X)^{-1}$, the scores
+//! $s_i = w_i e_i \tilde x_i$, $n$ rows and $K$ parameters, the covariances
+//! of [`FeolsVcov`] are those of `fixest::vcov` 0.14.2 \[2, 3\]:
 //!
-//! ```text
-//! iid        (sum w e^2) / (n - K) B
-//! hetero     n / (n - K) B (sum_i s_i s_i') B
-//! cluster    a (n - 1) / (n - K) sum_c (-1)^(|c| + 1) b_c B (sum_g s_g s_g') B
-//! ```
+//! $$
+//! \begin{aligned}
+//! V_{\text{iid}} &= \frac{\sum_i w_i e_i^2}{n - K} B \cr
+//! V_{\text{hetero}} &= \frac{n}{n - K} B \Big(\sum_i s_i s_i^\top\Big) B \cr
+//! V_{\text{cluster}} &= a \frac{n - 1}{n - K} \sum_c (-1)^{\lvert c \rvert + 1} b_c
+//!   B \Big(\sum_g s_g s_g^\top\Big) B
+//! \end{aligned}
+//! $$
 //!
-//! For clusters, `c` runs over the non-empty sets of the cluster variables,
+//! For clusters, $c$ runs over the non-empty sets of the cluster variables,
 //! clustered by the intersection of their values (one way: the variable
-//! itself; two ways: the two and their intersection, subtracted), and `s_g`
-//! sums the scores of a cluster. With [`GDf::Min`] `a = G/(G - 1)` for the
-//! smallest number of clusters `G` of a single variable and `b_c = 1`; with
-//! [`GDf::Conventional`] `a = 1` and `b_c = G_c/(G_c - 1)`. Without
-//! [`Ssc::k_adj`] the factors in `n` and `K` are 1, except that the iid
-//! covariance divides by `n - 1`; without [`Ssc::g_adj`] `a = b_c = 1`.
+//! itself; two ways: the two and their intersection, subtracted), and $s_g$
+//! sums the scores of a cluster. With [`GDf::Min`] $a = G/(G - 1)$ for the
+//! smallest number of clusters $G$ of a single variable and $b_c = 1$; with
+//! [`GDf::Conventional`] $a = 1$ and $b_c = G_c/(G_c - 1)$. Without
+//! [`Ssc::k_adj`] the factors in $n$ and $K$ are 1, except that the iid
+//! covariance divides by $n - 1$; without [`Ssc::g_adj`] $a = b_c = 1$.
 //!
-//! `K` counts the covariates that are not aliased and the fixed effects. With
-//! `G_q` levels of factor `q` and `Q` factors, `fixest` counts `sum G_q - (Q -
-//! 1)` fixed effects, and [`KFixef`] and [`Ssc::k_exact`] change that as in
-//! `fixest`'s `ssc_compute_K`:
+//! $K$ counts the covariates that are not aliased and the fixed effects. With
+//! $G_q$ levels of factor $q$ and $Q$ factors, `fixest` counts
+//! $\sum_q G_q - (Q - 1)$ fixed effects, and [`KFixef`] and [`Ssc::k_exact`]
+//! change that as in `fixest`'s `ssc_compute_K`:
 //!
 //! - [`KFixef::None`]: no fixed effects.
 //! - [`KFixef::Full`], and [`KFixef::Nonnested`] without clusters: all of
@@ -61,10 +71,10 @@
 //!   [`FixedEffectValues::references`].
 //! - [`KFixef::Nonnested`] with clusters: a factor is nested when each of its
 //!   levels lies in one cluster of some cluster variable. When all are,
-//!   `K` is the covariates plus 1. Otherwise each nested factor counts
-//!   nothing (`G_q - 1` fewer); with `k_exact`, `fixest` subtracts the
+//!   $K$ is the covariates plus 1. Otherwise each nested factor counts
+//!   nothing ($G_q - 1$ fewer); with `k_exact`, `fixest` subtracts the
 //!   references from the full count instead, with the references of the
-//!   nested factors set to their levels when more than one is nested. `K` is
+//!   nested factors set to their levels when more than one is nested. $K$ is
 //!   at least the covariates plus 1.
 //!
 //! `fixest` makes a covariance that is not positive definite positive
@@ -74,18 +84,18 @@
 //!
 //! # Influence
 //!
-//! [`FeolsFit::influence`] is `B s_i` for each row, the first-order
-//! contribution of the row to `beta - beta_0`. Its sums within clusters give
-//! the unadjusted clustered covariance `B (sum_g s_g s_g') B`.
+//! [`FeolsFit::influence`] is $B s_i$ for each row, the first-order
+//! contribution of the row to $\hat\beta - \beta_0$. Its sums within clusters
+//! give the unadjusted clustered covariance $B (\sum_g s_g s_g^\top) B$.
 //!
 //! [`FeolsFit::coefficient_influence`] gives the same values on the per-unit
-//! scale of `epistat_inference::influence`, `n B s_i` over the `n` rows that
+//! scale of `epistat_inference::influence`, $n B s_i$ over the $n$ rows that
 //! enter, as an `Influence` keyed by input row, the scale of
 //! `GlmFit::coefficient_influence` for a generalised linear model. Its rule is
 //! `ClusterRule::SmallSample`, so its variance with one cluster variable is
-//! the cluster covariance with `Ssc { k_adj: false, .. }`, `G/(G - 1) B
-//! (sum_g s_g s_g') B`, and under `ClusterRule::NoSmallSample` without
-//! clusters it is the hetero covariance with `k_adj: false`.
+//! the cluster covariance with `Ssc { k_adj: false, ..Ssc::new() }`,
+//! $G/(G - 1) \cdot B (\sum_g s_g s_g^\top) B$, and under `ClusterRule::NoSmallSample` without
+//! clusters it is the hetero covariance with [`Ssc::k_adj`] false.
 //!
 //! # References
 //!
@@ -311,20 +321,20 @@ impl FeolsFit {
         &self.residuals
     }
 
-    /// `sum w e^2`.
+    /// $\sum_i w_i e_i^2$.
     #[must_use]
     pub const fn rss(&self) -> f64 {
         self.rss
     }
 
-    /// `rss / (n - K)` with `K` the parameters of [`FeolsFit::n_parameters`],
+    /// $\mathrm{RSS} / (n - K)$ with $K$ the parameters of [`FeolsFit::n_parameters`],
     /// `None` without residual degrees of freedom.
     #[must_use]
     pub const fn sigma2(&self) -> Option<f64> {
         self.sigma2
     }
 
-    /// `1 - rss / sum w y~^2`, `None` when the outcome does not vary within
+    /// $1 - \mathrm{RSS} / \sum_i w_i \tilde y_i^2$, `None` when the outcome does not vary within
     /// the fixed effects.
     #[must_use]
     pub const fn r2_within(&self) -> Option<f64> {
@@ -851,7 +861,7 @@ impl Feols {
     }
 }
 
-/// The coefficients with the iid covariance $\sigma^2 (\tilde X' W \tilde X)^{-1}$,
+/// The coefficients with the iid covariance $\sigma^2 (\tilde X^\top W \tilde X)^{-1}$,
 /// the `vcov = "iid"` of `fixest::feols` with its default small-sample
 /// correction, referred to $t$ on $n - K$ degrees of freedom; or, for a fit
 /// from a table with a cluster role or a heteroskedastic specification, that
@@ -959,7 +969,7 @@ impl FeolsFit {
     }
 
     /// The number of parameters `fixest` reports as `nparams`: the covariates
-    /// that are not aliased and `sum G_q - (Q - 1)` fixed effects.
+    /// that are not aliased and $\sum_q G_q - (Q - 1)$ fixed effects.
     #[must_use]
     pub const fn n_parameters(&self) -> usize {
         self.n_parameters
@@ -1012,7 +1022,7 @@ impl FeolsFit {
         self.design.as_ref()
     }
 
-    /// `(X~' W X~)^-1` over the covariates that are not aliased.
+    /// $(\tilde X^\top W \tilde X)^{-1}$ over the covariates that are not aliased.
     #[must_use]
     pub fn bread(&self) -> MatRef<'_, f64> {
         self.bread.as_ref()
@@ -1036,7 +1046,7 @@ impl FeolsFit {
         Ok(fe.normalise(&self.alpha))
     }
 
-    /// `B w_i e_i x~_i` for each row that enters: one row per row, one column
+    /// $B w_i e_i \tilde x_i$ for each row that enters: one row per row, one column
     /// per covariate that is not aliased, with `fe` the fixed effects the fit
     /// was made with. These are the dfbeta-scale values, whose squares sum to
     /// the variance, `1/n` of those of [`FeolsFit::coefficient_influence`].
@@ -1076,7 +1086,7 @@ impl FeolsFit {
     /// input rows ([`FixedEffects::rows`]), under
     /// [`ClusterRule::SmallSample`]. [`Influence::variance`] with clusters
     /// from [`Clusters::per_row`] over the input rows is the cluster
-    /// covariance of [`FeolsFit::vcov`] with `Ssc { k_adj: false, .. }`; see
+    /// covariance of [`FeolsFit::vcov`] with `Ssc { k_adj: false, ..Ssc::new() }`; see
     /// the [module](crate::feols#influence).
     ///
     /// ```
@@ -1128,8 +1138,8 @@ impl FeolsFit {
         )?)
     }
 
-    /// The influence summed within groups: `B sum_{i in g} w_i e_i x~_i` for
-    /// each group `g` of `groups` (one code below `count` per row that enters),
+    /// The influence summed within groups: $B \sum_{i \in g} w_i e_i \tilde x_i$ for
+    /// each group $g$ of `groups` (one code below `count` per row that enters),
     /// one row per group, one column per covariate that is not aliased, with
     /// `fe` the fixed effects the fit was made with. The scores are added in
     /// row order and then multiplied by `B`, so no matrix of one row per row
