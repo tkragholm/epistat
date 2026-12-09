@@ -340,6 +340,8 @@ impl MtpSamplerConfig {
 ///
 /// It has no [`Tidy`](epistat_core::Tidy) table: its summaries are of the
 /// posterior draws, not estimates with a covariance.
+/// [`Fitted::to_table`](epistat_core::Fitted::to_table) gives the posterior
+/// summary of every parameter, one row each.
 #[non_exhaustive]
 #[derive(Debug, Clone)]
 pub struct MtpFit {
@@ -358,9 +360,11 @@ pub struct MtpFit {
     pub convergence: Option<MtpConvergenceSummary>,
     /// Every chain's draws, when the options keep them.
     pub draws: Option<Vec<super::posterior::MtpPosteriorSamples>>,
+    /// The rows of the panel fitted to.
+    pub(crate) n: usize,
     /// The rows left out under [`Missing::DropRows`] and the acceptance
     /// that left them out.
-    pub diagnostics: Diagnostics,
+    pub(crate) diagnostics: Diagnostics,
 }
 
 /// Component-wise acceptance rates from the MCMC sampler, over all iterations.
