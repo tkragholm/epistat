@@ -286,6 +286,20 @@ impl Diagnostics {
         }
     }
 
+    /// The error concept of a refusal for `concern`: for
+    /// [`Concern::Solver`], [`Concept::LimitReached`] when a search stopped
+    /// at a limit is not accepted, [`Concept::AlmostSolved`] otherwise.
+    pub(crate) fn concept(&self, concern: Concern) -> Concept {
+        if concern == Concern::Solver
+            && self.limit_reached > 0
+            && !self.accepted.solver().accepts_limit_reached()
+        {
+            Concept::LimitReached
+        } else {
+            concern.concept()
+        }
+    }
+
     /// The option value that accepts what is present of `concern`: for
     /// [`Concern::Solver`], the value for the case not yet accepted, or the
     /// value in force once every case is.

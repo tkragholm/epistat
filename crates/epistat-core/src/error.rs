@@ -31,7 +31,8 @@
 //! | `fit.not_converged` | refused | the fit did not converge |
 //! | `fit.separation` | refused | separation, or a monotone likelihood |
 //! | `fit.cells_failed` | refused | cells of an estimate failed or were refused |
-//! | `fit.almost_solved` | refused | a program ended almost, not fully, solved, or a search stopped at a limit before proving its solution optimal |
+//! | `fit.almost_solved` | refused | a program ended almost, not fully, solved |
+//! | `fit.limit_reached` | refused | a search stopped at a node or time limit before proving its solution optimal |
 //! | `fit.off_table` | refused | follow-up time lies off a rate table |
 //! | `fit.undefined` | undefined | the whole estimand is undefined, as with no events |
 //! | `fit.singular` | numerical | a singular or aliased system |
@@ -40,7 +41,7 @@
 //! | `unsupported.option` | unsupported | an option the method does not offer for this input |
 //! | `unsupported.combination` | unsupported | options that cannot be combined |
 //!
-//! The five `refused` concepts are the refusals of the acceptance rule: the
+//! The six `refused` concepts are the refusals of the acceptance rule: the
 //! method found that the number it was about to return cannot be trusted,
 //! and the caller may accept it by an option that names the concern (see
 //! [`crate::policy`]).
@@ -164,11 +165,13 @@ pub enum Concept {
     /// `fit.cells_failed`: cells of an estimate failed or were refused.
     #[cfg_attr(feature = "serde", serde(rename = "fit.cells_failed"))]
     CellsFailed,
-    /// `fit.almost_solved`: a program ended almost, not fully, solved, or a
-    /// search stopped at a node or time limit before proving its solution
-    /// optimal.
+    /// `fit.almost_solved`: a program ended almost, not fully, solved.
     #[cfg_attr(feature = "serde", serde(rename = "fit.almost_solved"))]
     AlmostSolved,
+    /// `fit.limit_reached`: a search stopped at a node or time limit before
+    /// proving its solution optimal.
+    #[cfg_attr(feature = "serde", serde(rename = "fit.limit_reached"))]
+    LimitReached,
     /// `fit.off_table`: follow-up time lies off a rate table.
     #[cfg_attr(feature = "serde", serde(rename = "fit.off_table"))]
     OffTable,
@@ -198,7 +201,7 @@ pub enum Concept {
 
 impl Concept {
     /// Every concept, in the order of the list in [`crate::error`].
-    pub const ALL: [Self; 22] = [
+    pub const ALL: [Self; 23] = [
         Self::Length,
         Self::Empty,
         Self::Missing,
@@ -214,6 +217,7 @@ impl Concept {
         Self::Separation,
         Self::CellsFailed,
         Self::AlmostSolved,
+        Self::LimitReached,
         Self::OffTable,
         Self::Undefined,
         Self::Singular,
@@ -242,6 +246,7 @@ impl Concept {
             Self::Separation => "fit.separation",
             Self::CellsFailed => "fit.cells_failed",
             Self::AlmostSolved => "fit.almost_solved",
+            Self::LimitReached => "fit.limit_reached",
             Self::OffTable => "fit.off_table",
             Self::Undefined => "fit.undefined",
             Self::Singular => "fit.singular",
@@ -271,6 +276,7 @@ impl Concept {
             | Self::Separation
             | Self::CellsFailed
             | Self::AlmostSolved
+            | Self::LimitReached
             | Self::OffTable => ErrorKind::Refused,
             Self::Undefined => ErrorKind::Undefined,
             Self::Singular | Self::Infeasible | Self::Numerical => ErrorKind::Numerical,

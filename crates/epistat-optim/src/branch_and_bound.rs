@@ -128,7 +128,8 @@
 //! limit is reached. Every relaxation solved counts as a node, those of the
 //! cuts and of the heuristics included. A search that stops at a limit with
 //! an integer solution is refused by default: [`BranchAndBound::solve`]
-//! returns [`FitError::Refused`] with the solution inside, and
+//! returns [`FitError::Refused`] with the solution inside, coded
+//! `fit.limit_reached`, and
 //! `.solver(Solver::AcceptLimitReached)` accepts it. Then
 //! [`Solution::status`] says which limit, and [`Solution::bound`] is the best
 //! upper bound proved, never below the incumbent's value. The gap

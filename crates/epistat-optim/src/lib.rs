@@ -62,8 +62,8 @@
 //! diagnostics inside, unless their [`FitPolicy`] accepts non-convergence
 //! ([`termination`] says more). `?` turns the refusal into
 //! [`Error::Refused`]. Branch and bound refuses in the same way a search that
-//! stopped at its node or time limit, unless `Solver::AcceptLimitReached`
-//! accepts it. The simplex solvers return [`Error::IterationLimit`] when
+//! stopped at its node or time limit, coded `fit.limit_reached`, unless
+//! `Solver::AcceptLimitReached` accepts it. The simplex solvers return [`Error::IterationLimit`] when
 //! their pivot budget runs out.
 #![warn(missing_docs)]
 

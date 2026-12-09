@@ -74,7 +74,11 @@ impl Concern {
         Self::OffTable,
     ];
 
-    /// The error concept of a refusal for this concern.
+    /// The error concept of a refusal for this concern. For
+    /// [`Solver`](Self::Solver), which has two cases, the concept of a
+    /// program that ended almost solved; a refusal of a search stopped at a
+    /// limit is [`Concept::LimitReached`] (see
+    /// [`Refusal`](crate::Refusal)).
     #[must_use]
     pub const fn concept(self) -> Concept {
         match self {

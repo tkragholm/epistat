@@ -63,9 +63,10 @@ pub enum Error {
     /// `fit.numerical`: an objective value of Nelder-Mead at a trial point
     /// cannot be ordered, such as NaN.
     Unordered,
-    /// An iterative search refused its result, which did not converge, and
-    /// the caller passed the refusal on with `?`. The code is that of the
-    /// [`Refusal`], `fit.not_converged`.
+    /// A search refused its result and the caller passed the refusal on
+    /// with `?`. The code is that of the [`Refusal`]: `fit.not_converged`
+    /// for an iterative search that did not converge, `fit.limit_reached`
+    /// for a branch and bound search stopped at its node or time limit.
     Refused(Refusal),
 }
 

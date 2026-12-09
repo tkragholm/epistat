@@ -151,7 +151,7 @@ impl std::error::Error for Refusal {}
 
 impl Classify for Refusal {
     fn code(&self) -> Concept {
-        self.concern.concept()
+        self.diagnostics.concept(self.concern)
     }
 
     fn origin(&self) -> &'static str {
