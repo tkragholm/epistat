@@ -51,6 +51,7 @@
 //! 2. Seaman SR, White IR. Review of inverse probability weighting for
 //!    dealing with missing data. Stat Methods Med Res. 2013;22(3):278-95.
 
+use epistat_core::FitError;
 use epistat_glm::response::ResponseModel;
 use epistat_linalg::{Mat, MatRef};
 
@@ -59,7 +60,7 @@ use super::cox::{EstimatedCox, fit_prepared};
 use super::estimated::Prepared;
 use super::stack::{check_subjects, units};
 use crate::cox::Cox;
-use crate::error::Result;
+use crate::error::{Error, Result};
 use crate::surv::SurvData;
 
 pub(crate) mod engine;

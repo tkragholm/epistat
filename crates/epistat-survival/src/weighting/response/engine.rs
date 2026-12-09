@@ -18,19 +18,21 @@ use super::*;
 ///
 /// # Errors
 ///
-/// An input error for the invalid input of [`crate::cox::fit`], for data with
-/// case weights, for `subject` of the wrong length or naming an unknown
-/// person, or `None` when the rows are not the persons, for rows of one
-/// person in several clusters, and for exact ties; [`crate::Error::IterationFailed`]
-/// and [`crate::Error::Aliased`] for a fit that does not converge or has an
-/// aliased column, and the errors of a solve that fails.
+/// [`FitError::Refused`] with the fit when it did not converge and the
+/// policy of `opts` does not accept it. [`FitError::Failed`] for the
+/// invalid input of [`crate::cox::fit`], for data with case weights, for
+/// `subject` of the wrong length or naming an unknown person, or `None`
+/// when the rows are not the persons, for rows of one person in several
+/// clusters, and for exact ties; [`crate::Error::IterationFailed`] and
+/// [`crate::Error::Aliased`] for a fit that breaks down or has an aliased
+/// column, and the errors of a solve that fails.
 pub fn cox_fit(
     data: &SurvData<'_>,
     x: MatRef<'_, f64>,
     response: &ResponseModel,
     subject: Option<&[u32]>,
     opts: &Cox,
-) -> Result<EstimatedCox> {
+) -> core::result::Result<EstimatedCox, FitError<EstimatedCox, Error>> {
     let n = data.n_rows();
     let n_subjects = response.len();
     check_subjects(n, n_subjects, subject)?;
@@ -47,7 +49,7 @@ pub fn cox_fit(
         subject_of_row,
         unit_of_subject,
     };
-    fit_prepared(
+    let fit = fit_prepared(
         data,
         x,
         opts,
@@ -57,5 +59,6 @@ pub fn cox_fit(
             n_units,
             nuisances: vec![Box::new(nuisance)],
         },
-    )
+    )?;
+    crate::bind::settle(fit, |e| &mut e.fit.diagnostics, *opts.get_policy())
 }

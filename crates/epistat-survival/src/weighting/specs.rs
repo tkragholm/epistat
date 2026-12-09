@@ -10,6 +10,7 @@ use epistat_core::{
     Missing, Table,
 };
 use epistat_glm::PropensityWeights;
+use epistat_glm::response::ResponseModel;
 use epistat_linalg::design::Terms;
 
 use super::cox::EstimatedCox;
@@ -145,6 +146,106 @@ impl CoxphWeightit {
             &cox,
             &OutcomeWeights::iptw(weights, subject.as_deref()),
         );
+        bind::finish(result, |mut fit| {
+            kept.record(&mut fit.fit.diagnostics);
+            Ok(fit)
+        })
+    }
+}
+
+epistat_core::spec! {
+    /// A Cox model of the complete cases weighted by the inverse of their
+    /// probability of being complete, from a fitted [`ResponseModel`], with
+    /// the variance that accounts for the estimation of that probability,
+    /// for a covariate missing at random.
+    ///
+    /// [`fit`](Self::fit) takes the table of the persons, one row each in
+    /// the order of the response model, and gives an [`EstimatedCox`],
+    /// refused with the fit inside when it did not converge and the policy
+    /// does not accept it. The rows of the persons the response model
+    /// counts incomplete are not read, so their covariates may be null. See
+    /// the [module documentation](super::response).
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct CoxphResponse {
+        required {
+            /// The outcome: the exit time, the entry time and the status.
+            surv / get_surv: Surv, r "formula";
+            /// The covariates, built without an intercept.
+            terms / get_terms: Terms as into, r "formula";
+        }
+        optional {
+            /// How tied events enter the partial likelihood.
+            ties / get_ties: CoxTies = CoxTies::Efron, r "ties";
+            /// The rule that makes times equal when they differ by rounding
+            /// error.
+            timefix / get_timefix: TimeFix = TimeFix::default(), r _;
+            /// What the fit accepts: non-convergence and a monotone
+            /// likelihood.
+            policy / get_policy: FitPolicy = FitPolicy::strict(), r _;
+            /// What a null in a column a role reads does, in the rows of the
+            /// complete persons.
+            missing / get_missing: Missing = Missing::Error, r _;
+            /// The order in which the strata are numbered.
+            code_order / get_code_order: CodeOrder = CodeOrder::Natural, r _;
+        }
+        maybe {
+            /// The column of the strata of the baseline hazard.
+            strata / get_strata: String as into, r "formula";
+        }
+    }
+}
+
+impl CoxphResponse {
+    /// The weighted Cox model of `data` on the weights of `response`.
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Refused`] with the fit when it did not converge and the
+    /// policy does not accept it. [`FitError::Failed`] for a table whose
+    /// number of rows is not the number of persons of `response`, a column
+    /// that is missing, of the wrong kind or null in the row of a complete
+    /// person, and the errors of
+    /// [`engine::weighting::response::cox_fit`](crate::engine::weighting::response::cox_fit).
+    pub fn fit(
+        &self,
+        data: &Table<'_>,
+        response: &ResponseModel,
+    ) -> core::result::Result<EstimatedCox, FitError<EstimatedCox, Error>> {
+        if data.n_rows() != response.len() {
+            return Err(Error::mismatch(format!(
+                "data: {} rows for the {} persons of the response model; give one row per \
+                 person in its order",
+                data.n_rows(),
+                response.len()
+            ))
+            .into());
+        }
+        let complete: Vec<usize> = (0..data.n_rows())
+            .filter(|&i| response.complete()[i])
+            .collect();
+        let persons = data.select(&complete).map_err(Error::from)?;
+        let roles = Roles {
+            surv: Some(self.get_surv()),
+            strata: self.get_strata().map(String::as_str),
+            order: *self.get_code_order(),
+            terms: Some(self.get_terms()),
+            ..Roles::default()
+        };
+        let kept = Kept::rows(&persons, &roles.columns(), *self.get_missing(), None)?;
+        let table = kept.table(&persons);
+        let bound = bind::bind(&roles, table, None)?;
+        let surv = bound.data()?;
+        let design = bound
+            .design()
+            .ok_or_else(|| Error::internal("the specification has terms"))?;
+        let subject: Vec<u32> = (0..table.n_rows())
+            .map(|i| u32::try_from(complete[kept.source_row(i)]).unwrap_or(u32::MAX))
+            .collect();
+        let cox = Cox::new(self.get_surv().clone())
+            .ties(*self.get_ties())
+            .timefix(*self.get_timefix())
+            .policy(*self.get_policy());
+        let result = super::response::cox_fit(&surv, design.x(), response, Some(&subject), &cox);
         bind::finish(result, |mut fit| {
             kept.record(&mut fit.fit.diagnostics);
             Ok(fit)

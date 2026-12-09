@@ -173,6 +173,6 @@ pub use adjust::WeightAt;
 pub use clone::{CloneCensorWeight, CloneCensorWeightFit};
 pub use epistat_glm::propensity::{OptimalSubset, Propensity, PropensityWeights, Stabilisation};
 pub use estimated::{OutcomeCensoring, OutcomeWeights};
-pub use specs::{CoxphWeightit, IptwKm, IptwKmFit};
+pub use specs::{CoxphResponse, CoxphWeightit, IptwKm, IptwKmFit};
 pub use summary::WeightSummary;
 pub use trials::{Initiators, InitiatorsFit};

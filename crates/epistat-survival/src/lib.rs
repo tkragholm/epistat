@@ -365,8 +365,8 @@ pub use tmerge::{Tmerge, TmergeRows};
 pub use weighting::ipcw::{Ipcw, IpcwWeights};
 pub use weighting::pooled::{Ipwtm, PooledIpcw};
 pub use weighting::{
-    CloneCensorWeight, CloneCensorWeightFit, CoxphWeightit, Initiators, InitiatorsFit, IptwKm,
-    IptwKmFit,
+    CloneCensorWeight, CloneCensorWeightFit, CoxphResponse, CoxphWeightit, Initiators,
+    InitiatorsFit, IptwKm, IptwKmFit,
 };
 
 // Types of other crates that the public signatures name, so that a caller
