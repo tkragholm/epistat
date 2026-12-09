@@ -27,9 +27,9 @@
 //!
 //! $$
 //! \begin{aligned}
-//! \phi ={}& \frac{A}{\mathbb{E}[A]} \Bigl( Y_1 - \mu_0(X,1) - \frac{R_0}{\gamma(X,1)} \bigl(Y_0 - \mu_0(X,1)\bigr) - \mu_1(X,0) + \mu_0(X,0) \Bigr) \cr
-//! &- \frac{(1 - A) \thinspace \pi(X)}{\bigl(1 - \pi(X)\bigr) \mathbb{E}[A]} \Bigl( Y_1 - \mu_1(X,0) - \frac{R_0}{\gamma(X,0)} \bigl(Y_0 - \mu_0(X,0)\bigr) \Bigr) \cr
-//! &- \frac{A}{\mathbb{E}[A]} \thinspace \theta.
+//! \phi ={}& \frac{A}{\mathbb{E} \lbrack A \rbrack} \Bigl( Y_1 - \mu_0(X,1) - \frac{R_0}{\gamma(X,1)} \bigl(Y_0 - \mu_0(X,1)\bigr) - \mu_1(X,0) + \mu_0(X,0) \Bigr) \cr
+//! &- \frac{(1 - A) \thinspace \pi(X)}{\bigl(1 - \pi(X)\bigr) \mathbb{E} \lbrack A \rbrack} \Bigl( Y_1 - \mu_1(X,0) - \frac{R_0}{\gamma(X,0)} \bigl(Y_0 - \mu_0(X,0)\bigr) \Bigr) \cr
+//! &- \frac{A}{\mathbb{E} \lbrack A \rbrack} \thinspace \theta.
 //! \end{aligned}
 //! $$
 //!
@@ -40,9 +40,9 @@
 //!
 //! $$
 //! \begin{aligned}
-//! \phi ={}& \frac{A}{\mathbb{E}[A]} \Bigl( Y_1 - \mu_0(X,Y_1,1) - \frac{R_0}{\gamma(X,Y_1,1)} \bigl(Y_0 - \mu_0(X,Y_1,1)\bigr) - \mu_1(X,0) + \eta_0(X) \Bigr) \cr
-//! &- \frac{(1 - A) \thinspace \pi(X)}{\bigl(1 - \pi(X)\bigr) \mathbb{E}[A]} \Bigl( Y_1 - \mu_0(X,Y_1,0) - \frac{R_0}{\gamma(X,Y_1,0)} \bigl(Y_0 - \mu_0(X,Y_1,0)\bigr) - \mu_1(X,0) + \eta_0(X) \Bigr) \cr
-//! &- \frac{A}{\mathbb{E}[A]} \thinspace \theta.
+//! \phi ={}& \frac{A}{\mathbb{E} \lbrack A \rbrack} \Bigl( Y_1 - \mu_0(X,Y_1,1) - \frac{R_0}{\gamma(X,Y_1,1)} \bigl(Y_0 - \mu_0(X,Y_1,1)\bigr) - \mu_1(X,0) + \eta_0(X) \Bigr) \cr
+//! &- \frac{(1 - A) \thinspace \pi(X)}{\bigl(1 - \pi(X)\bigr) \mathbb{E} \lbrack A \rbrack} \Bigl( Y_1 - \mu_0(X,Y_1,0) - \frac{R_0}{\gamma(X,Y_1,0)} \bigl(Y_0 - \mu_0(X,Y_1,0)\bigr) - \mu_1(X,0) + \eta_0(X) \Bigr) \cr
+//! &- \frac{A}{\mathbb{E} \lbrack A \rbrack} \thinspace \theta.
 //! \end{aligned}
 //! $$
 //!
@@ -54,7 +54,7 @@
 //! # Algorithm
 //!
 //! The estimator solves $\frac{1}{n} \sum_i \phi_i = 0$ with the nuisance
-//! functions replaced by estimates and $\mathbb{E}[A]$ by the share treated:
+//! functions replaced by estimates and $\mathbb{E} \lbrack A \rbrack$ by the share treated:
 //!
 //! $$
 //! \hat\theta = \frac{\sum_i \bigl[ A_i t_{1i} - (1 - A_i) \frac{\pi_i}{1 - \pi_i} t_{0i} \bigr]}{\sum_i A_i},
@@ -130,7 +130,7 @@
 //!
 //! # Variance
 //!
-//! The influence function returned is $\phi_i$ with $\mathbb{E}[A]$ replaced
+//! The influence function returned is $\phi_i$ with $\mathbb{E} \lbrack A \rbrack$ replaced
 //! by the share treated, which sums to zero over the units at the estimate,
 //! as an [`Influence`] keyed by row under [`ClusterRule::NoSmallSample`]. The
 //! standard error is the standard deviation of the $\phi_i$ (divisor $n$)
