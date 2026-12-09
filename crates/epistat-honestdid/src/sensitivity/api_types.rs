@@ -4,19 +4,20 @@ use crate::util::InferenceConfig;
 
 /// Sensitivity restrictions for `HonestDiD` robustness analysis.
 ///
-/// `Smoothness(M)` corresponds to the `ΔSD(M)` class, which bounds changes in
-/// slope across adjacent event-time violations.
+/// `Smoothness(M)` corresponds to the $\Delta^{SD}(M)$ class, which bounds
+/// changes in slope across adjacent event-time violations.
 ///
-/// `RelativeMagnitude(Mbar)` corresponds to the `ΔRM(Mbar)` class, which bounds
+/// `RelativeMagnitude(Mbar)` corresponds to the $\Delta^{RM}(\bar M)$ class, which bounds
 /// post-treatment violations by a multiple of the largest pre-treatment
 /// violation.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum HonestSensitivity {
-    /// Smoothness restriction `ΔSD(M)`. The value is `M >= 0`, the bound on the
-    /// change of slope between adjacent event times.
+    /// Smoothness restriction $\Delta^{SD}(M)$. The value is $M \ge 0$, the
+    /// bound on the change of slope between adjacent event times.
     Smoothness(f64),
-    /// Relative-magnitude restriction `ΔRM(Mbar)`. The value is `Mbar >= 0`, the
-    /// factor applied to the largest pre-treatment violation.
+    /// Relative-magnitude restriction $\Delta^{RM}(\bar M)$. The value is
+    /// $\bar M \ge 0$, the factor applied to the largest pre-treatment
+    /// violation.
     RelativeMagnitude(f64),
 }
 
@@ -86,7 +87,7 @@ pub struct HonestOriginalConfidenceSet {
     pub ci: (f64, f64),
 }
 
-/// Exact `ΔRM(Mbar)` identified set.
+/// Exact $\Delta^{RM}(\bar M)$ identified set.
 #[derive(Debug, Clone, PartialEq)]
 pub struct HonestIdentifiedSet {
     /// Smallest value of the effect functional consistent with the restriction
@@ -158,26 +159,26 @@ pub enum HonestBiasDirection {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HonestMonotonicityDirection {
     /// The deviation from parallel trends is restricted to be non-decreasing in
-    /// event time, across the pre- and post-treatment periods (`ΔI`). The
+    /// event time, across the pre- and post-treatment periods ($\Delta^{I}$). The
     /// deviation at the reference period is zero, so the pre-period deviations
     /// are at most 0 and the post-period deviations at least 0.
     Increasing,
     /// The deviation from parallel trends is restricted to be non-increasing in
-    /// event time, across the pre- and post-treatment periods (`ΔD`).
+    /// event time, across the pre- and post-treatment periods ($\Delta^{D}$).
     Decreasing,
 }
 
-/// Which pre-treatment violation the relative-magnitude bound `Mbar` is
+/// Which pre-treatment violation the relative-magnitude bound $\bar M$ is
 /// multiplied by.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HonestRelativeMagnitudeBound {
     /// Post-period changes in the deviation from parallel trends are bounded by
-    /// `Mbar` times the largest such change between adjacent pre-periods
-    /// (`ΔRM`). This is the default.
+    /// $\bar M$ times the largest such change between adjacent pre-periods
+    /// ($\Delta^{RM}$). This is the default.
     ParallelTrendsDeviation,
-    /// Post-period deviations from a linear trend are bounded by `Mbar` times
+    /// Post-period deviations from a linear trend are bounded by $\bar M$ times
     /// the largest pre-period deviation from a linear trend, the largest second
-    /// difference of the pre-period coefficients (`ΔSDRM`).
+    /// difference of the pre-period coefficients ($\Delta^{SDRM}$).
     LinearTrendDeviation,
 }
 
@@ -221,9 +222,9 @@ pub struct SmoothnessConfidenceSetConfig {
     /// Hybrid conditional confidence-set mode. The default is
     /// [`SmoothnessHybrid::Flci`].
     pub hybrid: SmoothnessHybrid,
-    /// Size `κ` of the first-stage test of the hybrid, a probability in
-    /// `[0, alpha]` where `alpha = 1 - confidence_level`. The default is
-    /// `alpha / 10`.
+    /// Size $\kappa$ of the first-stage test of the hybrid, a probability in
+    /// $\lbrack 0, \alpha \rbrack$ where $\alpha = 1 - \text{confidence level}$.
+    /// The default is $\alpha / 10$.
     pub hybrid_kappa: f64,
     /// Whether the ARP test uses only the moments that involve a post-treatment
     /// coefficient. It has no effect when there is a single post period. The
@@ -290,9 +291,9 @@ pub struct RelativeMagnitudeConfidenceSetConfig {
     /// Hybrid conditional confidence-set mode. The default is
     /// [`RelativeMagnitudeHybrid::LeastFavorable`].
     pub hybrid: RelativeMagnitudeHybrid,
-    /// Size `κ` of the first-stage test of the hybrid, a probability in
-    /// `[0, alpha]` where `alpha = 1 - confidence_level`. The default is
-    /// `alpha / 10`.
+    /// Size $\kappa$ of the first-stage test of the hybrid, a probability in
+    /// $\lbrack 0, \alpha \rbrack$ where $\alpha = 1 - \text{confidence level}$.
+    /// The default is $\alpha / 10$.
     pub hybrid_kappa: f64,
     /// Number of simulated draws behind the least-favorable critical value,
     /// positive.
@@ -497,7 +498,7 @@ pub struct HonestJointPathRegion {
 /// `HonestDiD` region.
 ///
 /// The functional is represented by post-treatment weights `post_weights`, applied to
-/// `τ_post`.
+/// $\tau_{\text{post}}$.
 #[derive(Debug, Clone, PartialEq)]
 pub struct HonestDirectionalFunctionalPoint {
     /// Weights of the functional on the post-treatment coefficients, one per
@@ -511,7 +512,7 @@ pub struct HonestDirectionalFunctionalPoint {
 /// Simultaneous region over a finite set of post-treatment linear functionals.
 ///
 /// This extends path-wise period intervals by allowing arbitrary direction sets
-/// over `τ_post`. It is a practical approximation to the full optimization
+/// over $\tau_{\text{post}}$. It is a practical approximation to the full optimization
 /// surface: tighter than per-period rectangles when informative directions are
 /// supplied, but still finite-direction rather than continuum-tight.
 #[derive(Debug, Clone, PartialEq)]
@@ -658,11 +659,11 @@ pub type SmoothnessMultiFlciResult = HonestMultiFlciResult;
 /// envelope.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct HonestOptimizationSurfaceConfig {
-    /// Include the basis direction `e_t` of each post period, which selects a
+    /// Include the basis direction $e_t$ of each post period, which selects a
     /// single period's coefficient.
     pub include_basis: bool,
-    /// Include the contrast `(e_i - e_j) / sqrt(2)` of every pair of post
-    /// periods `i < j`. Has no effect with a single post period.
+    /// Include the contrast $(e_i - e_j) / \sqrt{2}$ of every pair of post
+    /// periods $i \lt j$. Has no effect with a single post period.
     pub include_pairwise_contrasts: bool,
     /// Number of directions drawn at random, each normalised to unit length with
     /// the sign fixed so that its first non-zero weight is positive. Directions
@@ -750,7 +751,7 @@ pub struct HonestOptimizationSurfaceAdaptiveRunConfig {
 /// assessment.
 ///
 /// Each functional is converted to a vector of weights over the post-treatment
-/// coefficients `τ_post`, which is what the lower-level `HonestDiD` routines
+/// coefficients $\tau_{\text{post}}$, which is what the lower-level `HonestDiD` routines
 /// take. Periods are matched against the labels in
 /// [`HonestEventStudyInput::post_periods`].
 #[derive(Debug, Clone, PartialEq)]

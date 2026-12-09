@@ -6,16 +6,16 @@
 //! Implemented scope:
 //! - Original confidence sets for linear functionals of post-treatment
 //!   event-study coefficients.
-//! - Smoothness-based robustness (`ΔSD(M)`), with sign and monotonicity
-//!   variants.
-//! - Exact relative-magnitude identified sets (`ΔRM(Mbar)`).
+//! - Smoothness-based robustness ($\Delta^{SD}(M)$), with sign and
+//!   monotonicity variants.
+//! - Exact relative-magnitude identified sets ($\Delta^{RM}(\bar M)$).
 //! - Relative-magnitude conditional confidence sets for arbitrary
-//!   post-treatment linear functionals `l' τ_post`.
+//!   post-treatment linear functionals $l^\top \tau_{\text{post}}$.
 //! - Event-study-facing API helpers that lift the scalar routines onto a typed
 //!   event-study coefficient and covariance surface.
 //! - Simultaneous joint post-treatment path regions constructed from scalar
 //!   `HonestDiD` intervals, either with a conservative Bonferroni correction or
-//!   a tighter covariance-aware simulated max-`t` critical value.
+//!   a tighter covariance-aware simulated max-$\lvert t \rvert$ critical value.
 //!
 //! Limitation:
 //! - Joint regions over several post-treatment functionals use a finite set of
@@ -24,31 +24,35 @@
 //!   `HonestDiD` optimization surface.
 //!
 //! Mathematical setup:
-//! Let `β̂ = (β̂_pre, β̂_post)` denote the event-study coefficient vector and
-//! `Σ` its covariance matrix. For a post-treatment linear functional
-//! `θ = l' τ_post`, the original confidence set is formed from:
+//! Let $\hat\beta = (\hat\beta_{\text{pre}}, \hat\beta_{\text{post}})$ denote
+//! the event-study coefficient vector and $\Sigma$ its covariance matrix. For
+//! a post-treatment linear functional $\theta = l^\top \tau_{\text{post}}$,
+//! the original confidence set is formed from
 //!
-//! ```text
-//! θ̂ = l' β̂_post
-//! Var(θ̂) = l' Σ_post l
-//! ```
+//! $$
+//! \hat\theta = l^\top \hat\beta_{\text{post}}, \qquad
+//! \operatorname{Var}(\hat\theta) = l^\top \Sigma_{\text{post}} l.
+//! $$
 //!
-//! Under `ΔRM(Mbar)`, each change of the violation `δ` between adjacent
-//! post-treatment periods is bounded by `Mbar` times the largest such change
-//! between adjacent pre-treatment periods:
+//! Under $\Delta^{RM}(\bar M)$, each change of the violation $\delta$
+//! between adjacent post-treatment periods is bounded by $\bar M$ times the
+//! largest such change between adjacent pre-treatment periods, with
+//! $\delta_0 = 0$ at the reference period:
 //!
-//! ```text
-//! |δ_{t+1} − δ_t| ≤ Mbar · max_{s<0} |δ_{s+1} − δ_s|    for t ≥ 0
-//! ```
+//! $$
+//! \lvert \delta_{t+1} - \delta_t \rvert \le \bar M \max_{s \lt 0} \lvert \delta_{s+1} - \delta_s \rvert \quad \text{for } t \ge 0.
+//! $$
 //!
 //! The exact identified set implemented here follows the LP construction used
 //! by the `HonestDiD` package. The conditional confidence-set path follows the
 //! same branch-wise least-favorable hybrid test used there for scalar targets.
 //!
-//! References:
-//! - Rambachan, A. and Roth, J. (2023). "A More Credible Approach to Parallel
-//!   Trends". *Review of Economic Studies*.
-//! - `HonestDiD` R package, the reference for the implemented `ΔRM` paths.
+//! # References
+//!
+//! 1. Rambachan A, Roth J. A more credible approach to parallel trends. Rev
+//!    Econ Stud 2023;90(5):2555-91. doi:10.1093/restud/rdad018
+//! 2. The `HonestDiD` R package, the reference for the implemented
+//!    $\Delta^{RM}$ paths.
 
 mod adaptive_grid;
 mod api_types;
