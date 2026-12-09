@@ -1,21 +1,22 @@
 //! Park tests of the variance function of a fitted model.
 //!
-//! A model for a mean `μ` with variance `Var(Y | X) = κ μ^λ` has squared raw
-//! residuals with `E[r²] = κ μ^λ`, so `ln E[r²] = ln κ + λ ln μ`. Both tests
-//! estimate `λ` from that line: about 0 for a Gaussian variance, 1 for a
+//! A model for a mean $\mu$ with variance $\operatorname{Var}(Y \mid X) = \kappa \mu^\lambda$
+//! has squared raw residuals with $\mathbb{E}[r^2] = \kappa \mu^\lambda$, so
+//! $\log \mathbb{E}[r^2] = \log \kappa + \lambda \log \mu$. Both tests
+//! estimate $\lambda$ from that line: about 0 for a Gaussian variance, 1 for a
 //! Poisson, 2 for a gamma and 3 for an inverse Gaussian variance \[1\].
 //!
 //! # Modified Park test
 //!
 //! [`Park`] is the test of Manning and Mullahy \[1\]. With the
-//! fitted means `μ` and the raw residuals `r = y - μ`, it fits
+//! fitted means $\mu$ and the raw residuals $r = y - \mu$, it fits
 //!
-//! ```text
-//! E[r²] = exp(γ + λ ln μ)
-//! ```
+//! $$
+//! \mathbb{E}[r^2] = \exp(\gamma + \lambda \log \mu)
+//! $$
 //!
 //! by a gamma GLM with a log link, by [`Glm::fit`] with R's defaults, and
-//! reports `λ`, with the Wald t test of `λ` against [`Park::null`]. It is the fit of R's
+//! reports $\lambda$, with the Wald t test of $\lambda$ against [`Park::null`]. It is the fit of R's
 //! `glm(r2 ~ log(mu), family = Gamma(link = "log"))`, with the same iteration
 //! counts and, to 1e-11, the same coefficients. The residual is on the raw
 //! scale of the outcome, not the log scale, which is the point of the
@@ -36,17 +37,17 @@
 //! over orders of magnitude, and from there the first steps can overshoot
 //! until the deviance is not finite, where R and the default [`Park`] fail.
 //! [`Park::start`] with [`ParkStart::Intercept`] starts instead
-//! from the fit without `ln μ`, the intercept at the log of the weighted mean
+//! from the fit without $\log \mu$, the intercept at the log of the weighted mean
 //! squared residual and the power at 0, and reaches R's fit from that start.
 //!
 //! # Classic Park test
 //!
 //! [`ClassicPark`] is the original test \[2\]: ordinary least squares of
-//! `ln r²` on `ln μ`, over the rows with a positive mean and a non-zero residual.
-//! Its slope estimates `λ` only when the errors of the log-squared residuals
-//! have a mean that does not depend on `μ`, which holds for a gamma variance
+//! $\log r^2$ on $\log \mu$, over the rows with a positive mean and a non-zero residual.
+//! Its slope estimates $\lambda$ only when the errors of the log-squared residuals
+//! have a mean that does not depend on $\mu$, which holds for a gamma variance
 //! and not in general, so it is biased where the modified test is not \[1\]. The
-//! standard error is the least-squares one on `n - 2` degrees of freedom.
+//! standard error is the least-squares one on $n - 2$ degrees of freedom.
 //!
 //! Both tests read the fitted means and the outcome from the columns their
 //! specifications name; [`engine::modified_park_test`] and
@@ -89,7 +90,7 @@ pub enum ParkStart {
     /// deviance is not finite, where R stops with an error.
     #[default]
     Response,
-    /// The fit without `ln μ`: the intercept at the log of the weighted mean
+    /// The fit without $\log \mu$: the intercept at the log of the weighted mean
     /// squared residual and the power at 0. Every row starts at the same
     /// mean, and the iterations reach the fit on data where they diverge
     /// from [`ParkStart::Response`].
@@ -115,7 +116,7 @@ epistat_core::spec! {
     #[derive(Clone, Debug, PartialEq)]
     pub struct Park {
         optional {
-            /// The power `λ` under the null hypothesis of the test: 2, the
+            /// The power $\lambda$ under the null hypothesis of the test: 2, the
             /// gamma variance, by default.
             null / get_null: f64 = 2.0, r _;
             /// Where the gamma fit starts.
@@ -145,12 +146,12 @@ impl Default for Park {
 }
 
 epistat_core::spec! {
-    /// The classic Park test, least squares of `ln r²` on `ln μ`; see the
+    /// The classic Park test, least squares of $\log r^2$ on $\log \mu$; see the
     /// [module](self).
     #[derive(Clone, Debug, PartialEq)]
     pub struct ClassicPark {
         optional {
-            /// The power `λ` under the null hypothesis of the test: 2, the
+            /// The power $\lambda$ under the null hypothesis of the test: 2, the
             /// gamma variance, by default.
             null / get_null: f64 = 2.0, r _;
             /// What a null in a column the test reads does.
@@ -185,13 +186,13 @@ pub struct ParkTest {
 }
 
 impl ParkTest {
-    /// The intercept `γ`.
+    /// The intercept $\gamma$.
     #[must_use]
     pub const fn intercept(&self) -> f64 {
         self.intercept
     }
 
-    /// The estimated power `λ` of the mean in the variance function.
+    /// The estimated power $\lambda$ of the mean in the variance function.
     #[must_use]
     pub const fn power(&self) -> f64 {
         self.power
@@ -260,13 +261,13 @@ pub struct ClassicParkTest {
 }
 
 impl ClassicParkTest {
-    /// The intercept of `ln r²` on `ln μ`.
+    /// The intercept of $\log r^2$ on $\log \mu$.
     #[must_use]
     pub const fn intercept(&self) -> f64 {
         self.intercept
     }
 
-    /// The slope, the estimate of the power `λ`.
+    /// The slope, the estimate of the power $\lambda$.
     #[must_use]
     pub const fn power(&self) -> f64 {
         self.power
@@ -284,7 +285,7 @@ impl ClassicParkTest {
         self.rows
     }
 
-    /// The t test of the slope against [`ClassicPark::null`], on `n - 2`
+    /// The t test of the slope against [`ClassicPark::null`], on $n - 2$
     /// degrees of freedom, two-sided.
     #[must_use]
     pub const fn test(&self) -> &Test {
@@ -349,7 +350,7 @@ impl Park {
     /// The test of the fitted means in the column [`fitted`](Self::fitted)
     /// against the outcome in [`outcome`](Self::outcome) of `data`.
     ///
-    /// `Ok(None)` when fewer than three rows qualify or `ln μ` does not vary
+    /// `Ok(None)` when fewer than three rows qualify or $\log \mu$ does not vary
     /// among them, which leave the slope undefined.
     ///
     /// # Errors
@@ -441,7 +442,7 @@ impl ClassicPark {
     /// The test of the fitted means in the column [`fitted`](Self::fitted)
     /// against the outcome in [`outcome`](Self::outcome) of `data`.
     ///
-    /// `Ok(None)` when fewer than three rows qualify or `ln μ` does not
+    /// `Ok(None)` when fewer than three rows qualify or $\log \mu$ does not
     /// vary.
     ///
     /// # Errors
