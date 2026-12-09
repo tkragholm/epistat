@@ -4,42 +4,44 @@
 //!
 //! # Polynomial
 //!
-//! [`Polynomial`] of degree `d` has the `d + 1` functions
+//! [`Polynomial`] of degree $d$ has the $d + 1$ functions
 //!
-//! ```text
-//! 1, x, x^2, ..., x^d
-//! ```
+//! $$
+//! 1, x, x^2, \dots, x^d
+//! $$
 //!
-//! with the derivatives `0, 1, 2x, ..., d x^(d-1)`. Powers are built by
+//! with the derivatives $0, 1, 2x, \dots, d x^{d-1}$. Powers are built by
 //! repeated multiplication.
 //!
 //! # B-splines
 //!
-//! [`BSpline`] of degree `d` is built on the augmented knot vector
+//! [`BSpline`] of degree $d$ is built on the augmented knot vector
 //!
-//! ```text
-//! t = ( lower x (d+1),  internal knots,  upper x (d+1) )
-//! ```
+//! $$
+//! t = (\underbrace{a, \dots, a}_ {d+1}, \kappa_1, \dots, \kappa_m, \underbrace{b, \dots, b}_ {d+1}),
+//! $$
 //!
-//! where the boundary knots are repeated `d + 1` times and the internal knots
-//! are sorted and lie strictly inside `(lower, upper)`. Repeated internal
-//! knots are allowed. With `m` internal knots there are `n = m + d + 1`
-//! functions. The Cox-de Boor recursion \[1, 2, 3\] defines function `i` of
-//! degree `k` by
+//! where $a$ = `lower` and $b$ = `upper` are the boundary knots, repeated
+//! $d + 1$ times, and the internal knots $\kappa_1 \le \dots \le \kappa_m$
+//! lie strictly inside $(a, b)$. Repeated internal knots are allowed. There
+//! are $n = m + d + 1$ functions. The Cox-de Boor recursion \[1, 2, 3\]
+//! defines function $i$ of degree $k$ by
 //!
-//! ```text
-//! B(i, 0)(x) = 1 if t[i] <= x < t[i+1], else 0
+//! $$
+//! B_{i,0}(x) = \begin{cases} 1 & t_i \le x \lt t_{i+1}, \cr 0 & \text{otherwise,} \end{cases}
+//! $$
 //!
-//! B(i, k)(x) =   (x - t[i])       / (t[i+k]   - t[i])   * B(i,   k-1)(x)
-//!              + (t[i+k+1] - x)   / (t[i+k+1] - t[i+1]) * B(i+1, k-1)(x)
-//! ```
+//! $$
+//! B_{i,k}(x) = \frac{x - t_i}{t_{i+k} - t_i} B_{i,k-1}(x) +
+//! \frac{t_{i+k+1} - x}{t_{i+k+1} - t_{i+1}} B_{i+1,k-1}(x),
+//! $$
 //!
 //! where a term whose denominator is zero is left out. The first derivative is
 //!
-//! ```text
-//! B'(i, k)(x) =   k / (t[i+k]   - t[i])   * B(i,   k-1)(x)
-//!               - k / (t[i+k+1] - t[i+1]) * B(i+1, k-1)(x)
-//! ```
+//! $$
+//! B_{i,k}^{\prime}(x) = \frac{k}{t_{i+k} - t_i} B_{i,k-1}(x) -
+//! \frac{k}{t_{i+k+1} - t_{i+1}} B_{i+1,k-1}(x),
+//! $$
 //!
 //! with the same rule for a zero denominator, and it is 0 for degree 0 \[3\].
 //!
@@ -48,18 +50,20 @@
 //! [`BSpline::new`] returns an [`Error`] for internal knots that are
 //! unsorted or not strictly inside the boundary, and for a boundary that is
 //! not finite and increasing. The degree-0 functions are half open, which would leave the right end of
-//! the interval with every function zero. The last function is therefore also
-//! 1 when `x` is within 1e-12 of `upper`, so the basis sums to one on the
-//! whole closed interval and its derivatives sum to zero. Outside
-//! `[lower, upper]` every function is 0. The recursion is evaluated directly
-//! without caching, which costs `O(2^d)` calls per function and suits the low
-//! degrees of series estimators.
+//! the interval with every function zero. The last function of degree 0, on
+//! the last span before $b$, is therefore also 1 when
+//! $\lvert x - b \rvert \lt 10^{-12}$, so the basis sums to one on the whole
+//! closed interval and its derivatives sum to zero. Outside $[a, b]$ every
+//! function is 0, but for $x$ less than $10^{-12}$ above $b$, where that rule
+//! still applies. The recursion is evaluated directly without caching, which
+//! costs $O(2^d)$ calls per function and suits the low degrees of series
+//! estimators.
 //!
 //! This is the basis of R's `splines::bs` with `intercept = TRUE`. The
 //! integration test `tests/it/r_splines.rs` compares values and first
 //! derivatives of a cubic with three internal knots against
 //! `splines::splineDesign` of R \[4\], and they agree to within four units in
-//! the last place, or within an absolute 1e-14 for values and 1e-12 for
+//! the last place, or within an absolute $10^{-14}$ for values and $10^{-12}$ for
 //! derivatives, on the test grid.
 //!
 //! # Restricted and natural cubic splines
@@ -69,8 +73,8 @@
 //! the basis of `splines::ns`. [`harrell_knots`] and [`natural_spline_knots`]
 //! place their knots as R does, and [`basis_matrix`] builds the design matrix of
 //! any basis over a vector of values. Each is explained in its own module.
-//! [`BSpline::nonzero_values_into`] evaluates only the `d + 1` functions that are
-//! not zero at a point, by the triangular scheme of de Boor, in `O(d^2)`.
+//! [`BSpline::nonzero_values_into`] evaluates only the $d + 1$ functions that are
+//! not zero at a point, by the triangular scheme of de Boor, in $O(d^2)$.
 //!
 //! # References
 //!
@@ -140,10 +144,10 @@ pub trait Basis: sealed::Sealed {
     }
 }
 
-/// `1, x, x^2, ..., x^degree`.
+/// $1, x, x^2, \dots, x^d$, with $d$ = `degree`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Polynomial {
-    /// The highest power of `x`.
+    /// The highest power of $x$.
     pub degree: usize,
 }
 
@@ -173,7 +177,7 @@ impl Basis for Polynomial {
     }
 }
 
-/// B-splines of a given degree on `[lower, upper]` with sorted internal
+/// B-splines of a given degree on $[\text{lower}, \text{upper}]$ with sorted internal
 /// knots, by the Cox-de Boor recursion. The same basis as R's
 /// `splines::bs(x, knots, degree, intercept = TRUE, Boundary.knots)`.
 ///
@@ -218,8 +222,8 @@ impl BSpline {
         self.degree
     }
 
-    /// The span `s` with `t[s] <= x < t[s + 1]`, the last span for `x = upper`;
-    /// `None` outside `[lower, upper]` and for NaN.
+    /// The span $s$ with $t_s \le x \lt t_{s+1}$, the last span for
+    /// $x = \text{upper}$; `None` outside $[\text{lower}, \text{upper}]$ and for NaN.
     fn span(&self, x: f64) -> Option<usize> {
         let t = &self.knots;
         let n = self.len();
@@ -230,11 +234,12 @@ impl BSpline {
         Some(after.saturating_sub(1).clamp(self.degree, n - 1))
     }
 
-    /// Writes the values of the `degree + 1` functions that are not zero at `x`
-    /// into `out` and returns the index of the first of them, by the triangular
-    /// scheme of de Boor in `O(degree^2)`. The other functions are zero. The
-    /// values equal [`Basis::values_into`] up to rounding and, like it, the last
-    /// function is 1 at `x = upper`. `None` for `x` outside `[lower, upper]`.
+    /// Writes the values of the $d + 1$ functions that are not zero at $x$,
+    /// $d$ = `degree`, into `out` and returns the index of the first of them,
+    /// by the triangular scheme of de Boor in $O(d^2)$. The other functions are
+    /// zero. The values equal [`Basis::values_into`] up to rounding and, like
+    /// it, the last function is 1 at $x = \text{upper}$. `None` for $x$ outside
+    /// $[\text{lower}, \text{upper}]$.
     ///
     /// # Panics
     ///
@@ -266,10 +271,11 @@ impl BSpline {
         Some(span - d)
     }
 
-    /// The values and derivatives up to `order` of the `degree + 1` functions
-    /// that are not zero at `x`, as `result[k][j]` for the `k`-th derivative of
+    /// The values and derivatives up to `order` of the $d + 1$ functions
+    /// that are not zero at $x$, as `result[k][j]` for the $k$-th derivative of
     /// function `first + j`, with the index `first`. The recurrence is the
-    /// derivative scheme of Piegl and Tiller. `None` outside `[lower, upper]`.
+    /// derivative scheme of Piegl and Tiller. `None` outside
+    /// $[\text{lower}, \text{upper}]$.
     #[expect(
         clippy::cast_possible_wrap,
         clippy::cast_sign_loss,
