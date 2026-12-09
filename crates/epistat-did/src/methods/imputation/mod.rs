@@ -4,60 +4,69 @@
 //!
 //! # Algorithm
 //!
-//! Unit `i` is first treated in period `g_i` (never, for the never treated),
-//! and row `(i, t)` is treated when `t >= g_i`. The untreated outcomes follow
+//! Unit $i$ is first treated in period $g_i$ (never, for the never treated),
+//! and row $(i, t)$ is treated when $t \ge g_i$. The untreated outcomes follow
 //!
-//! ```text
-//! Y_it(0) = alpha_i + lambda_t + x_it' delta + e_it
-//! ```
+//! $$
+//! Y_{it}(0) = \alpha_i + \lambda_t + x_{it}^\top \delta + e_{it}.
+//! $$
 //!
-//! 1. The unit and period effects and `delta` are fitted by weighted least
+//! 1. The unit and period effects and $\delta$ are fitted by weighted least
 //!    squares on the untreated rows of positive weight: the effects are
 //!    absorbed by [`epistat_glm::absorb`] and the fit is
 //!    [`epistat_glm::feols`], so the cost is linear in the rows and no dummies
 //!    are formed. Levels with one row are kept (`fixef.rm = "none"`).
-//! 2. The untreated outcome of every row is imputed, `Y^_it(0) = alpha^_i +
-//!    lambda^_t + x_it' delta^`, and `tau^_it = Y_it - Y^_it(0)`. A row whose
+//! 2. The untreated outcome of every row is imputed, $\hat Y_{it}(0) =
+//!    \hat\alpha_i + \hat\lambda_t + x_{it}^\top \hat\delta$, and
+//!    $\hat\tau_{it} = Y_{it} - \hat Y_{it}(0)$. A row whose
 //!    unit or period has no untreated row of positive weight cannot be
 //!    imputed and is dropped, as the package drops it. So is a row whose unit
 //!    and period lie in different connected components of the untreated rows,
 //!    where the sum of the two effects is not identified; the package imputes
 //!    such a row with whatever normalisation `fixest::fixef` chose.
-//! 3. An estimand is a weighted mean of the `tau^_it` over the treated rows
-//!    that remain, `tau^_w = sum w_it tau^_it`, with weights `w_it`
-//!    proportional to the prior weight times a target: being treated (the
-//!    static effect), `t - g_i = h` for a horizon `h`, or the caller's column,
-//!    scaled to sum to one.
+//! 3. An estimand is a weighted mean of the $\hat\tau_{it}$ over the treated
+//!    rows that remain, $\hat\tau_w = \sum_{it} w_{it} \hat\tau_{it}$, with
+//!    weights $w_{it}$ proportional to the prior weight times a target: being
+//!    treated (the static effect), $t - g_i = h$ for a horizon $h$, or the
+//!    caller's column, scaled to sum to one.
+//!
+//! # Estimand
+//!
+//! The weighted mean $\tau_w = \sum_{it} w_{it} \tau_{it}$ of the treated
+//! rows' effects $\tau_{it} = Y_{it} - Y_{it}(0)$, under parallel trends and
+//! no anticipation in the model above (\[1\], section 2).
 //!
 //! # Variance
 //!
-//! The estimator is linear in the outcomes, `tau^_w = sum_it v_it Y_it`, with
-//! `v_it = w_it` on the treated rows and
+//! The estimator is linear in the outcomes, $\hat\tau_w = \sum_{it} v_{it}
+//! Y_{it}$, with $v_{it} = w_{it}$ on the treated rows and
 //!
-//! ```text
-//! v_0 = -W0 Z0 (Z0' W0 Z0)^-1 Z1' w_1
-//! ```
+//! $$
+//! v_0 = -W_0 Z_0 (Z_0^\top W_0 Z_0)^{-1} Z_1^\top w_1
+//! $$
 //!
-//! on the untreated rows, `Z` the covariates and the unit and period dummies,
-//! `W0` the prior weights of the untreated rows (equation 6 of \[1\]). The
-//! fitted values `Z0 (Z0' W0 Z0)^-1 Z1' w_1` are found without forming the
-//! dummies, by the projection of the module `first_stage`. The conservative
-//! variance of \[1\] (theorem 3, equation 8, clustered) is
+//! on the untreated rows, $Z$ the covariates and the unit and period dummies,
+//! $W_0$ the prior weights of the untreated rows (equation 6 of \[1\]). The
+//! fitted values $Z_0 (Z_0^\top W_0 Z_0)^{-1} Z_1^\top w_1$ are found without
+//! forming the dummies, by the projection of the module `first_stage`. The
+//! conservative variance of \[1\] (theorem 3, equation 8, clustered) is
 //!
-//! ```text
-//! V = sum_c ( sum_{it in c} v_it e~_it )^2
-//! ```
+//! $$
+//! \hat V = \sum_c \Bigl( \sum_{it \in c} v_{it} \tilde e_{it} \Bigr)^2
+//! $$
 //!
-//! with `e~_it` the first-stage residual on the untreated rows and
-//! `tau^_it - tau_bar_{g t}` on the treated rows, where the auxiliary model of
-//! the effects is the mean by cohort and period (equation 10),
+//! with $\tilde e_{it}$ the first-stage residual on the untreated
+//! rows and $\hat\tau_{it} - \bar\tau_{gt}$ on the treated rows, where the
+//! auxiliary model of the effects is the mean by cohort and period
+//! (equation 10),
 //!
-//! ```text
-//! tau_bar_{g t} = sum_{cohort g, period t} v_it^2 tau^_it / sum v_it^2,
-//! ```
+//! $$
+//! \bar\tau_{gt} = \frac{\sum_{i \in g} v_{it}^2 \hat\tau_{it}}{\sum_{i \in g} v_{it}^2},
+//! $$
 //!
-//! zero where the sum of `v^2` is zero. There is no small-sample factor, as in
-//! the package, and no leave-out correction, which the package does not
+//! the sums over the treated rows of cohort $g$ in period $t$, and zero where
+//! the sum of $v_{it}^2$ is zero. There is no small-sample factor, as in the
+//! package, and no leave-out correction, which the package does not
 //! implement. Clusters must contain whole units; they are the units by
 //! default.
 //!
@@ -65,22 +74,23 @@
 //!
 //! The test of \[1\] (section 4.4) fits, on the untreated rows only, the
 //! first-stage model with indicators of the periods relative to treatment of
-//! the units treated later, `1[t - g_i = k]`. As in the package, which writes
-//! the indicators with `fixest::i`, the smallest relative period present (the
-//! never treated, when there are any) is the reference, the rest are fitted
-//! with all ([`PretrendPeriods::All`]) or with those requested
+//! the units treated later, $\mathbf{1}(t - g_i = k)$. As in the package,
+//! which writes the indicators with `fixest::i`, the smallest relative period
+//! present (the never treated, when there are any) is the reference, the rest
+//! are fitted with all ([`PretrendPeriods::All`]) or with those requested
 //! ([`PretrendPeriods::Periods`]), an indicator that is collinear with the others and
 //! the fixed effects is dropped, and the covariance is `fixest`'s clustered
 //! one with its default small-sample correction.
 //!
 //! # Influence
 //!
-//! The influence function of an estimand for unit `u` is `N sum_{t} v_ut
-//! e~_ut`, with `N` the units in the estimation, so that the sums of the
-//! influence within clusters, divided by `N`, are the terms of `V`. Its rule
-//! is [`ClusterRule::NoSmallSample`](epistat_inference::ClusterRule), as the
+//! The influence function of an estimand for unit $u$ is $N \sum_t v_{ut}
+//! \tilde e_{ut}$, with $N$ the units in the estimation, so that the
+//! sums of the influence within clusters, divided by $N$, are the terms of
+//! $\hat V$. Its rule is
+//! [`ClusterRule::NoSmallSample`](epistat_inference::ClusterRule), as the
 //! package has no small-sample factor. [`Influence::variance`] centres the
-//! influence, which changes the variance by `N` times the squared mean; the
+//! influence, which changes the variance by $N$ times the squared mean; the
 //! mean is zero when the weights are constant within each cohort and period
 //! (no prior weights, or weights that are constant within cells).
 //!
@@ -89,15 +99,15 @@
 //! The intervals and p-values of the estimands and of the pre-trend
 //! coefficients use the normal distribution at [`Imputation::level`],
 //! as the package forms `estimate +- 1.96 se`; at the default level the
-//! quantile is `1.959964`, not the package's rounded `1.96`.
+//! quantile is 1.959964, not the package's rounded 1.96.
 //!
 //! # Weights in the variance
 //!
-//! With prior weights that vary, `did_imputation` 0.5.1 computes `v_0` as
-//! `-W0 Z0 (Z0' W0^2 Z0)^-1 Z1' W1 w_1`, which is not the derivative of its
-//! own estimate; with constant weights the two agree. This module uses the
-//! formula above; the reference script records both (`tests/data/
-//! generate_imputation_reference.R`).
+//! With prior weights that vary, `did_imputation` 0.5.1 computes $v_0$ as
+//! $-W_0 Z_0 (Z_0^\top W_0^2 Z_0)^{-1} Z_1^\top W_1 w_1$, which is not the
+//! derivative of its own estimate; with constant weights the two agree. This
+//! module uses the formula above; the reference script records both
+//! (`tests/data/generate_imputation_reference.R`).
 //!
 //! # References
 //!
@@ -136,7 +146,7 @@ pub(crate) enum ImputationTarget {
     /// One mean over every treated row, the package's default.
     #[default]
     Static,
-    /// One mean per horizon `t - g >= 0`: the given horizons, or with `None`
+    /// One mean per horizon $t - g \ge 0$: the given horizons, or with `None`
     /// every horizon of the panel (`horizon = TRUE`).
     Horizons(Option<Vec<i64>>),
     /// One mean per column of the caller's weights, named here and read
@@ -175,13 +185,13 @@ panel_spec! {
             /// The demeaning of the first stage and of the variance's
             /// projections.
             absorb / get_absorb: Absorb = Absorb::new(), r _;
-            /// Whether to return the weights `v_it` of every estimand.
+            /// Whether to return the weights $v_{it}$ of every estimand.
             keep_weights / get_keep_weights: bool = false, r _;
             /// The level of the intervals.
             level / get_level: Level = Level::P95, r _;
         }
         maybe {
-            /// One effect per horizon `t - g`, each at least 0, `horizon =
+            /// One effect per horizon $t - g$, each at least 0, `horizon =
             /// c(..)`; an empty list is every horizon of the panel,
             /// `horizon = TRUE`. Unset, and without
             /// [`target_weights`](Self::target_weights), the static effect
@@ -263,7 +273,7 @@ pub struct ImputationPretrends {
     pub covariance: Covariance,
     /// The influence functions of the coefficients that were estimated, one
     /// column each in their order with one value per unit in the estimation
-    /// in increasing code, under `fixest`'s factor `G/(G - 1)`; `None` when
+    /// in increasing code, under `fixest`'s factor $G/(G - 1)$; `None` when
     /// none was. [`ImputationPretrends::influence_of`] finds the column of a
     /// coefficient.
     pub influence: Option<Influence>,
@@ -307,7 +317,8 @@ impl ImputationFit {
         &self.effects
     }
 
-    /// The covariance of the estimands, `sum_c s_c s_c'`, `None` where an
+    /// The covariance of the estimands, $\sum_c s_c s_c^\top$, with $s_c$ the
+    /// cluster sums of the terms of $\hat V$, `None` where an
     /// estimand is undefined.
     #[must_use]
     pub const fn covariance(&self) -> &Covariance {
@@ -365,14 +376,14 @@ impl ImputationFit {
         &self.dropped_rows
     }
 
-    /// `y - y^(0)` on every row: the imputed effect on treated rows, the
+    /// $Y_{it} - \hat Y_{it}(0)$ on every row: the imputed effect on treated rows, the
     /// first-stage residual on untreated rows, `None` on dropped rows.
     #[must_use]
     pub fn residualised(&self) -> &[Option<f64>] {
         &self.residualised
     }
 
-    /// With [`Imputation::keep_weights`], the weights `v_it` of each
+    /// With [`Imputation::keep_weights`], the weights $v_{it}$ of each
     /// estimand, one per row of the input, zero on rows outside the
     /// estimation.
     #[must_use]
@@ -395,7 +406,7 @@ impl ImputationFit {
 pub(crate) struct Prepared {
     /// Period codes from 0.
     pub(crate) time: Vec<u32>,
-    /// `t - g` for rows of units that are ever treated.
+    /// $t - g$ for rows of units that are ever treated.
     pub(crate) event: Vec<Option<i64>>,
     pub(crate) treated: Vec<bool>,
     pub(crate) weight: Vec<f64>,
@@ -493,7 +504,7 @@ impl UnitIndex {
     }
 }
 
-/// The covariance `sum_c s_c s_c'` of columns of cluster sums, `None` where
+/// The covariance $\sum_c s_c s_c^\top$ of columns of cluster sums, `None` where
 /// a column is undefined.
 pub(crate) fn outer_covariance(sums: &[Option<Vec<f64>>]) -> Result<Covariance, Error> {
     let k = sums.len();

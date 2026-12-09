@@ -5,31 +5,33 @@
 //!
 //! # Projections
 //!
-//! Both estimators need, for a vector `b` of sums over the regressors, the
-//! fitted values `h = Z0 M0^-1 b` on the untreated rows, with `Z0 = [X0 D0]`
-//! the covariates and the fixed-effect dummies of those rows and
-//! `M0 = Z0' W Z0`. Here `b = Z0' W base + Z1' c`: a column `base` on the
-//! untreated rows and a vector `c` on the treated rows. `M0` is not formed.
-//! The level sums `b_D = D0' W base + D1' c` of every factor are solved for
-//! coefficients `alpha` with `D0' W D0 alpha = b_D` by
+//! Both estimators need, for a vector $b$ of sums over the regressors, the
+//! fitted values $h = Z_0 M_0^{-1} b$ on the untreated rows, with
+//! $Z_0 = [X_0 \thinspace D_0]$ the covariates and the fixed-effect dummies
+//! of those rows and $M_0 = Z_0^\top W Z_0$. Here $b = Z_0^\top W
+//! \text{base} + Z_1^\top c$: a column $\text{base}$ on the untreated rows
+//! and a vector $c$ on the treated rows. $M_0$ is not formed. The level
+//! sums $b_D = D_0^\top W \text{base} + D_1^\top c$ of every factor are
+//! solved for coefficients $\alpha$ with $D_0^\top W D_0 \alpha = b_D$ by
 //! [`FixedEffects::solve_sums`], the solver of [`FixedEffects::demean`]
-//! run on the sums, and `f_D = D0 alpha`
-//! ([`FixedEffects::fitted`]) is unique although `alpha` is not. The sums lie
-//! in the range of `D0' W D0` when every treated row's levels are connected
-//! to untreated rows, which is what makes the row imputable. Nothing in this
-//! depends on the number of factors.
+//! run on the sums, and $f_D = D_0 \alpha$
+//! ([`FixedEffects::fitted`]) is unique although $\alpha$ is not. The sums
+//! lie in the range of $D_0^\top W D_0$ when every treated row's levels are
+//! connected to untreated rows, which is what makes the row imputable.
+//! Nothing in this depends on the number of factors.
 //!
-//! With `X~0` the demeaned covariates and `B = (X~0' W X~0)^-1`, the block
-//! solution of the normal equations is
+//! With $\tilde X_0$ the demeaned covariates and $B = (\tilde X_0^\top W
+//! \tilde X_0)^{-1}$, the block solution of the normal equations is
 //!
-//! ```text
-//! gamma_X = B (X0' W base + X1' c - X0' W f_D),      h = f_D + X~0 gamma_X.
-//! ```
+//! $$
+//! \gamma_X = B \bigl( X_0^\top W \text{base} + X_1^\top c - X_0^\top W f_D \bigr),
+//! \qquad h = f_D + \tilde X_0 \gamma_X.
+//! $$
 //!
-//! `f_D` is a sum of fixed effects by construction, so `h` lies in the span
-//! of `Z0` to rounding, and the iteration's error appears only in the normal
-//! equations `Z0' W h = b`, which bound the distance to the exact projection
-//! (the tests check that bound).
+//! $f_D$ is a sum of fixed effects by construction, so $h$ lies in the span
+//! of $Z_0$ to rounding, and the iteration's error appears only in the normal
+//! equations $Z_0^\top W h = b$, which bound the distance to the exact
+//! projection (the tests check that bound).
 
 use epistat_glm::{Absorb, Error as AbsorbError, FeolsFit, FixedEffects};
 use epistat_linalg::MatRef;
@@ -37,9 +39,9 @@ use rayon::prelude::*;
 
 /// The rows of a staggered panel after the first stage.
 pub(crate) struct FirstStage {
-    /// Whether the row is treated, `t >= g`.
+    /// Whether the row is treated, $t \ge g$.
     pub(crate) treated: Vec<bool>,
-    /// `y - y_hat(0)`, `None` for rows whose untreated outcome cannot be
+    /// $Y_{it} - \hat Y_{it}(0)$, `None` for rows whose untreated outcome cannot be
     /// imputed.
     pub(crate) adjusted: Vec<Option<f64>>,
     /// The prior weight of each row, 1 without weights.
@@ -132,9 +134,9 @@ impl<'a> Projector<'a> {
         }
     }
 
-    /// `h = Z0 M0^-1 (Z0' W base + Z1' c)` on the rows of the fit
-    /// ([`FixedEffects::rows`]), for the treated rows `rows` that can be
-    /// imputed.
+    /// $h = Z_0 M_0^{-1} (Z_0^\top W \text{base} + Z_1^\top c)$ on the rows
+    /// of the fit ([`FixedEffects::rows`]), for the treated rows `rows` that
+    /// can be imputed.
     pub(crate) fn project(
         &self,
         target: &Projection<'_>,
