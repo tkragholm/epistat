@@ -1,36 +1,36 @@
 //! The one error of the crate.
 //!
 //! Every estimator returns [`Error`]. A caller matches on its variants, and a
-//! binding reads the [`ErrorKind`] and the stable code that [`Classify`]
-//! gives.
+//! binding reads the concept, kind and origin that [`Classify`] gives. The
+//! concept is one of core's list (see [`epistat_core::error`]), the same in
+//! every epistat crate.
 //!
-//! Input the estimator cannot use is of kind [`ErrorKind::Input`].
 //! [`Error::Input`] carries the shared [`InputError`] of the checks every
 //! epistat crate makes: a column of the wrong length, a value that is not
-//! finite, an empty or unsorted column. The refusals the shared checks have no
-//! variant for are grouped by what is wrong, each with its own code and a
-//! sentence that names the argument:
+//! finite, an empty or unsorted column, a role not set or a column the
+//! table does not have. The refusals the shared checks have no variant for
+//! are grouped by what is wrong, each with a sentence that names the
+//! argument:
 //!
-//! | variant | code | the input |
+//! | variant | concept | the input |
 //! |---|---|---|
-//! | [`Error::Mismatch`] | `survival.mismatch` | arguments that disagree in size or shape |
-//! | [`Error::OutOfRange`] | `survival.out_of_range` | a code, index or cause outside its range |
-//! | [`Error::Missing`] | `survival.missing` | a column or argument the call needs is not given |
-//! | [`Error::Options`] | `survival.options` | an option outside its range, or options that do not go together |
-//! | [`Error::Value`] | `survival.value` | a value outside its domain |
-//! | [`Error::Order`] | `survival.order` | rows, intervals or cut points not in the order or layout needed |
-//! | [`Error::Inconsistent`] | `survival.inconsistent` | data that contradict themselves |
-//! | [`Error::NoInformation`] | `survival.no_information` | data that leave nothing to estimate |
-//! | [`Error::Fit`] | `survival.fit` | a fit that lacks what the call needs or is not of these data |
-//! | [`Error::NotApplicable`] | `survival.not_applicable` | data of a form the method does not take |
-//!
-//! The documentation of each function calls all of these an input error.
+//! | [`Error::Mismatch`] | `input.length` | arguments that disagree in size or shape |
+//! | [`Error::OutOfRange`] | `input.domain` | a code, index or cause outside its range |
+//! | [`Error::Missing`] | `input.role` | a column or argument the call needs is not given |
+//! | [`Error::Options`] | `input.domain` | an option outside its range, or options that do not go together |
+//! | [`Error::Value`] | `input.domain` | a value outside its domain |
+//! | [`Error::Order`] | `input.unsorted` | rows, intervals or cut points not in the order or layout needed |
+//! | [`Error::Inconsistent`] | `input.not_constant` | data that contradict themselves |
+//! | [`Error::NoInformation`] | `fit.undefined` | data that leave nothing to estimate |
+//! | [`Error::Fit`] | `input.domain` | a fit that lacks what the call needs or is not of these data |
+//! | [`Error::NotApplicable`] | `input.domain` | data of a form the method does not take |
 //!
 //! The other variants are failures of the computation on accepted input, an
-//! option the method does not offer, and the errors of the crates survival
-//! builds on, kept with their source.
+//! option the method does not offer, a fit refused for a concern its
+//! specification does not accept, and the errors of the crates survival
+//! builds on, kept with their source and origin.
 
-use epistat_core::{Classify, ErrorKind, InputError};
+use epistat_core::{Classify, CoefficientError, Concept, FitError, InputError, Refusal};
 
 /// Why an estimator refused its input or could not finish.
 #[non_exhaustive]
@@ -51,59 +51,59 @@ pub enum Error {
         /// The number of offending rows.
         count: usize,
     },
-    /// `survival.mismatch`: arguments that must agree in size or shape do not,
+    /// Arguments that must agree in size or shape do not,
     /// in a way a single length does not describe: a design with another number
     /// of columns than the fit, a matrix of predictions that is not rows by
     /// times.
     #[error("{0}")]
     Mismatch(String),
-    /// `survival.out_of_range`: a code, an index or a cause lies outside the
+    /// A code, an index or a cause lies outside the
     /// range the data, the fit or the options define, or names something that
     /// is not there: a cause above the number of event codes, a column outside
     /// the design, an id not among the subjects.
     #[error("{0}")]
     OutOfRange(String),
-    /// `survival.missing`: a column or an argument the call needs is not given,
+    /// A column or an argument the call needs is not given,
     /// such as the start times of a multi-state estimate or the cause when the
     /// status has several codes.
     #[error("{0}")]
     Missing(String),
-    /// `survival.options`: an option lies outside its range, or two options do
+    /// An option lies outside its range, or two options do
     /// not go together, such as an iteration limit of 0 or a degree of freedom
     /// for a distribution without one.
     #[error("{0}")]
     Options(String),
-    /// `survival.value`: a value of the data lies outside its domain where the
+    /// A value of the data lies outside its domain where the
     /// shared checks cannot name it, such as a stop time not above its start or
     /// a weight other than 0 and 1 where only those select rows.
     #[error("{0}")]
     Value(String),
-    /// `survival.order`: rows, intervals or cut points are not in the order or
+    /// Rows, intervals or cut points are not in the order or
     /// the layout the method needs: the rows of a subject apart, intervals that
     /// overlap, knots that do not increase.
     #[error("{0}")]
     Order(String),
-    /// `survival.inconsistent`: the data contradict themselves, such as a
+    /// The data contradict themselves, such as a
     /// subject with two observations at one time or a cluster that changes
     /// within a subject.
     #[error("{0}")]
     Inconsistent(String),
-    /// `survival.no_information`: the data are well formed and leave the method
+    /// The data are well formed and leave the method
     /// nothing to estimate: no event, no row with a positive weight, a group
     /// without subjects.
     #[error("{0}")]
     NoInformation(String),
-    /// `survival.fit`: a fit passed to a later call lacks what the call needs,
+    /// A fit passed to a later call lacks what the call needs,
     /// such as a robust covariance or an estimate, or is not a fit of the data
     /// given.
     #[error("{0}")]
     Fit(String),
-    /// `survival.not_applicable`: the data have a form the method does not
+    /// The data have a form the method does not
     /// take, such as delayed entry for the Ederer I estimator or several event
     /// codes where the method needs a binary status.
     #[error("{0}")]
     NotApplicable(String),
-    /// `survival.unsupported`: the options or the data ask for something the
+    /// The options or the data ask for something the
     /// method does not do, such as a robust variance of the exact partial
     /// likelihood.
     #[error("not available: {message}")]
@@ -113,25 +113,25 @@ pub enum Error {
         /// What is not available.
         message: String,
     },
-    /// `survival.not_converged`: an iteration did not meet its criterion within
+    /// An iteration did not meet its criterion within
     /// its limit.
     #[error("no convergence in {iterations} iterations")]
     NotConverged {
         /// The iterations run.
         iterations: usize,
     },
-    /// `survival.aliased`: column `column` of a design is a combination of the
+    /// Column `column` of a design is a combination of the
     /// columns before it, where the method needs every coefficient.
     #[error("design column {column} is aliased")]
     Aliased {
         /// The first aliased column.
         column: usize,
     },
-    /// `survival.singular`: an information or covariance matrix that must be
+    /// An information or covariance matrix that must be
     /// inverted is singular.
     #[error("the information matrix is singular")]
     Singular,
-    /// `survival.undefined`: a quantity the computation needs is not defined on
+    /// A quantity the computation needs is not defined on
     /// this input, such as a risk score that overflows or a risk set whose
     /// weights sum to 0.
     #[error("undefined: {message}")]
@@ -141,7 +141,7 @@ pub enum Error {
         /// Where and why it is not defined.
         message: String,
     },
-    /// `survival.not_positive_definite`: a matrix the computation factorises or
+    /// A matrix the computation factorises or
     /// inverts, an information or a covariance, is not positive definite where
     /// the method needs it to be.
     #[error("undefined: {message}")]
@@ -151,7 +151,7 @@ pub enum Error {
         /// Where it is not positive definite.
         message: String,
     },
-    /// `survival.not_identified`: the data do not identify a parameter of the
+    /// The data do not identify a parameter of the
     /// model, such as a frailty variance when every cluster has one row.
     #[error("undefined: {message}")]
     NotIdentified {
@@ -160,7 +160,7 @@ pub enum Error {
         /// Why the data do not identify it.
         message: String,
     },
-    /// `survival.internal`: a step of the computation broke an invariant it
+    /// A step of the computation broke an invariant it
     /// relies on. This is a fault of the crate, not of the input, and is worth
     /// reporting.
     #[error("internal: {0}")]
@@ -199,6 +199,15 @@ pub enum Error {
     /// A root or a minimum could not be found.
     #[error(transparent)]
     Optim(#[from] epistat_optim::Error),
+    /// A coefficient asked for by name is not in the fit's table, or has no
+    /// estimate or ratio.
+    #[error(transparent)]
+    Coefficient(#[from] CoefficientError),
+    /// A fit was refused for a concern its specification does not accept,
+    /// such as non-convergence or a monotone likelihood; the refused fit
+    /// itself is in the [`FitError`] the fit returned.
+    #[error(transparent)]
+    Refused(#[from] Refusal),
 }
 
 impl Error {
@@ -289,74 +298,83 @@ impl Error {
         }
     }
 
-    /// A closure that wraps a glm error as the failure of `model`.
-    pub(crate) fn model(model: impl Into<String>) -> impl FnOnce(epistat_glm::Error) -> Self {
+    /// A closure that wraps a glm error, or a refused or failed glm fit, as
+    /// the failure of `model`.
+    pub(crate) fn model<E: Into<epistat_glm::Error>>(
+        model: impl Into<String>,
+    ) -> impl FnOnce(E) -> Self {
         let model = model.into();
-        move |source| Self::Model { model, source }
+        move |source| Self::Model {
+            model,
+            source: source.into(),
+        }
     }
 }
 
 impl Classify for Error {
-    fn kind(&self) -> ErrorKind {
-        match self {
-            Self::Input(error) | Self::Counted { error, .. } => error.kind(),
-            Self::Mismatch(_)
-            | Self::OutOfRange(_)
-            | Self::Missing(_)
-            | Self::Options(_)
-            | Self::Value(_)
-            | Self::Order(_)
-            | Self::Inconsistent(_)
-            | Self::NoInformation(_)
-            | Self::Fit(_)
-            | Self::NotApplicable(_) => ErrorKind::Input,
-            Self::Unsupported { .. } => ErrorKind::Unsupported,
-            Self::NotConverged { .. }
-            | Self::Aliased { .. }
-            | Self::Singular
-            | Self::Undefined { .. }
-            | Self::NotPositiveDefinite { .. }
-            | Self::NotIdentified { .. }
-            | Self::Internal(_) => ErrorKind::Numerical,
-            Self::Model { source, .. } | Self::Glm(source) => source.kind(),
-            Self::Linalg(error) => error.kind(),
-            Self::Inference(error) => error.kind(),
-            Self::Stats(error) => error.kind(),
-            Self::Frailty { source, .. } => source.kind(),
-            Self::Optim(error) => error.kind(),
-        }
-    }
-
-    fn code(&self) -> &'static str {
+    fn code(&self) -> Concept {
         match self {
             Self::Input(error) | Self::Counted { error, .. } => error.code(),
-            Self::Mismatch(_) => "survival.mismatch",
-            Self::OutOfRange(_) => "survival.out_of_range",
-            Self::Missing(_) => "survival.missing",
-            Self::Options(_) => "survival.options",
-            Self::Value(_) => "survival.value",
-            Self::Order(_) => "survival.order",
-            Self::Inconsistent(_) => "survival.inconsistent",
-            Self::NoInformation(_) => "survival.no_information",
-            Self::Fit(_) => "survival.fit",
-            Self::NotApplicable(_) => "survival.not_applicable",
-            Self::Unsupported { .. } => "survival.unsupported",
-            Self::NotConverged { .. } => "survival.not_converged",
-            Self::Aliased { .. } => "survival.aliased",
-            Self::Singular => "survival.singular",
-            Self::Undefined { .. } => "survival.undefined",
-            Self::NotPositiveDefinite { .. } => "survival.not_positive_definite",
-            Self::NotIdentified { .. } => "survival.not_identified",
-            Self::Internal(_) => "survival.internal",
+            Self::Mismatch(_) => Concept::Length,
+            Self::OutOfRange(_)
+            | Self::Options(_)
+            | Self::Value(_)
+            | Self::Fit(_)
+            | Self::NotApplicable(_) => Concept::Domain,
+            Self::Missing(_) => Concept::Role,
+            Self::Order(_) => Concept::Unsorted,
+            Self::Inconsistent(_) => Concept::NotConstant,
+            Self::NoInformation(_) | Self::NotIdentified { .. } => Concept::Undefined,
+            Self::Unsupported { .. } => Concept::UnsupportedOption,
+            Self::NotConverged { .. } => Concept::NotConverged,
+            Self::Aliased { .. } | Self::Singular => Concept::Singular,
+            Self::Undefined { .. } | Self::NotPositiveDefinite { .. } | Self::Internal(_) => {
+                Concept::Numerical
+            }
             Self::Model { source, .. } | Self::Glm(source) => source.code(),
             Self::Linalg(error) => error.code(),
             Self::Inference(error) => error.code(),
             Self::Stats(error) => error.code(),
             Self::Frailty { source, .. } => source.code(),
             Self::Optim(error) => error.code(),
+            Self::Coefficient(error) => error.code(),
+            Self::Refused(refusal) => refusal.code(),
+        }
+    }
+
+    /// `"epistat-survival"`, or for a wrapped error of another crate, or a
+    /// refusal, the crate that raised it.
+    fn origin(&self) -> &'static str {
+        match self {
+            Self::Input(error) | Self::Counted { error, .. } => error.origin(),
+            Self::Model { source, .. } | Self::Glm(source) => source.origin(),
+            Self::Linalg(error) => error.origin(),
+            Self::Inference(error) => error.origin(),
+            Self::Stats(error) => error.origin(),
+            Self::Frailty { source, .. } => source.origin(),
+            Self::Optim(error) => error.origin(),
+            Self::Coefficient(error) => error.origin(),
+            Self::Refused(refusal) => refusal.origin(),
+            _ => ORIGIN,
         }
     }
 }
+
+impl<F> From<FitError<F, Self>> for Error {
+    fn from(error: FitError<F, Self>) -> Self {
+        error.into_error()
+    }
+}
+
+impl<F> From<FitError<F, epistat_glm::Error>> for Error {
+    /// A refused or failed glm fit, as the glm error it converts into.
+    fn from(error: FitError<F, epistat_glm::Error>) -> Self {
+        Self::Glm(error.into_error())
+    }
+}
+
+/// The crate name every error raised here reports as its origin.
+pub(crate) const ORIGIN: &str = "epistat-survival";
 
 /// The message of [`Error::Counted`]: the column, the number of its rows that
 /// fail and the first of them.
