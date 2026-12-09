@@ -84,7 +84,7 @@
 //! relative residual of `1e-12` in the norm of the preconditioner. A step that
 //! lowers `PPL` is halved, up to 40 times. The iteration has converged when the
 //! decrement `U' H^{-1} U` at the last accepted point is at most
-//! `FrailtyOptions::tolerance`; the step it predicts is then taken. The
+//! [`Frailty::tolerance`]; the step it predicts is then taken. The
 //! decrement is the squared length of the step in standard errors. At theta = 0
 //! the model is the Cox model, fitted by Newton's method on the coefficients
 //! alone with the frailties at 0. Each fit of a search starts from the fit at
@@ -164,7 +164,7 @@
 //! the smallest theta is an error. The profile-likelihood interval
 //! (`theta_interval`) is the two roots of `c(theta) - c(theta_hat) + q / 2`,
 //! `q` the chi-square quantile on one degree of freedom at
-//! `FrailtyOptions::level`, found by the same root finder after the same
+//! [`Frailty::level`], found by the same root finder after the same
 //! steps, with the lower limit 0 when `c(0)` is above the cut. The standard
 //! error of `ln theta` (`ln_theta_se`) is from the second derivative of `c`
 //! in `ln theta` by a central difference of its score with steps of `1e-3`,
@@ -283,19 +283,26 @@ pub mod lognormal;
 
 use std::borrow::Cow;
 
-use epistat_core::{Covariance, FitPolicy, Interval, Level};
+use epistat_core::role::Weights;
+use epistat_core::{
+    CodeOrder, Covariance, Diagnostics, Estimator, FitError, FitPolicy, Interval, Level, Missing,
+    Table, WeightKind,
+};
+use epistat_linalg::design::Terms;
 use epistat_linalg::{Mat, MatRef};
 use epistat_optim::{brent, root};
 use epistat_stats::dist::chi_square::{quantile as chi_square_quantile, sf as chi_square_sf};
 
 use self::em::{EmInput, fit_em};
 use self::engine::{Determinant, Eval, Failure, Layout, Penalty, Rows, State};
+use crate::bind::{self, Roles};
 use crate::check::{check_lengths, refuse_non_finite_matrix};
 use crate::covariance;
 use crate::cox::CoxTies;
 use crate::error::{Error, Result};
+use crate::fitted::Naming;
 use crate::ldl;
-use crate::surv::SurvData;
+use crate::surv::{Surv, SurvData};
 use crate::timefix::TimeFix;
 
 /// The profile search reports theta as 0 when the profile still rises at the
@@ -309,11 +316,13 @@ const ALIAS_TOLERANCE: f64 = 1e-10;
 /// How the variance of the frailty is chosen.
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum Theta {
     /// A given variance, finite and not negative. Zero is the Cox model.
     Fixed(f64),
     /// The maximum of the profile marginal log likelihood on `ln theta`, to
-    /// within `FrailtyOptions::theta_tolerance`: the root of its score for
+    /// within [`Frailty::theta_tolerance`]: the root of its score for
     /// Breslow ties, Brent's minimiser for Efron ties.
     ///
     /// The maximum is located only to within that tolerance. A change in the
@@ -326,6 +335,8 @@ pub enum Theta {
 
 /// How the model is fitted at a given theta.
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 #[non_exhaustive]
 pub enum FrailtyMethod {
     /// Newton's method on the penalised partial likelihood with the whole
@@ -343,47 +354,232 @@ pub enum FrailtyMethod {
     },
 }
 
-/// What [`fit`] takes besides the data and the design.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct FrailtyOptions {
-    /// Breslow or Efron. Exact ties are refused. `Efron`, as in `coxph`.
-    pub ties: CoxTies,
-    /// The rule that makes nearly equal times equal, as in [`crate::cox::fit`].
-    pub timefix: TimeFix,
-    /// The event code to model, as in [`crate::cox::Cox`].
-    pub cause: Option<u32>,
-    /// How theta is chosen. [`Theta::Profile`] by default.
-    pub theta: Theta,
-    /// How the model is fitted at each theta.
-    pub method: FrailtyMethod,
-    /// The Newton iteration has converged when the decrement
-    /// `U' H^-1 U` is at most this. It must be positive; `1e-10` by default.
-    pub tolerance: f64,
-    /// Most Newton trial points at one theta, 50 by default.
-    pub max_iterations: usize,
-    /// The tolerance on `ln theta` of the root finder (Breslow ties) or
-    /// of Brent's method (Efron ties) for [`Theta::Profile`], `1e-6` by
-    /// default.
-    pub theta_tolerance: f64,
-    /// The level of the profile-likelihood interval of theta, which
-    /// [`Theta::Profile`] gives with Breslow ties; `None` leaves the interval
-    /// out and saves its fits, about ten. A 95% level by default.
-    pub level: Option<Level>,
+/// Whether [`Theta::Profile`] with Breslow ties gives the profile-likelihood
+/// interval of theta, which costs about ten more fits.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+#[non_exhaustive]
+pub enum ThetaInterval {
+    /// The interval at the fit's level.
+    Profile,
+    /// No interval, and none of its fits.
+    Omitted,
 }
 
-impl Default for FrailtyOptions {
-    fn default() -> Self {
-        Self {
-            ties: CoxTies::Efron,
-            timefix: TimeFix::default(),
-            cause: None,
-            theta: Theta::Profile,
-            method: FrailtyMethod::Penalised,
-            tolerance: 1e-10,
-            max_iterations: 50,
-            theta_tolerance: 1e-6,
-            level: Some(Level::default()),
+epistat_core::spec! {
+    /// A Cox model with a shared gamma frailty, R's `coxph` with a
+    /// `frailty()` term: the outcome, the terms, the column of the shared
+    /// frailty, the strata, weights and offset by column name, how theta is
+    /// chosen and the controls of the fit.
+    ///
+    /// [`fit`](Self::fit) reads the roles from a [`Table`] and builds the
+    /// design from [`terms`](Self::terms) without an intercept. A final fit
+    /// that did not converge, or a profile still rising at the largest
+    /// theta tried ([`ThetaStatus::Unbounded`]), is refused with the fit
+    /// inside the error unless [`policy`](Self::policy) accepts
+    /// non-convergence. [`fit_data`](Self::fit_data) fits a design built by
+    /// the caller on a [`SurvData`] whose cluster column holds the frailty
+    /// groups.
+    ///
+    /// ```
+    /// use epistat_core::{Table, Tidy};
+    /// use epistat_linalg::design::Terms;
+    /// use epistat_survival::Surv;
+    /// use epistat_survival::frailty::{Frailty, Theta};
+    ///
+    /// let time = [2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0, 12.0, 13.0];
+    /// let status = [1, 0, 1, 1, 1, 0, 1, 0, 1, 1, 1, 0];
+    /// let age = [50.0, 61.0, 45.0, 70.0, 58.0, 49.0, 66.0, 53.0, 62.0, 57.0, 48.0, 64.0];
+    /// let family = [1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6];
+    /// let data = Table::builder()
+    ///     .f64("time", &time)
+    ///     .i32("status", &status)
+    ///     .f64("age", &age)
+    ///     .i32("family", &family)
+    ///     .build()?;
+    /// let fit = Frailty::new(Surv::right().time("time").event("status"), "family")
+    ///     .terms(Terms::new().numeric("age"))
+    ///     .theta(Theta::Fixed(0.5))
+    ///     .fit(&data)?;
+    /// assert!(fit.ratio("age")?.estimate > 0.0);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct Frailty {
+        required {
+            /// The outcome: the exit time, the entry time for delayed entry,
+            /// and the event status.
+            surv / get_surv: Surv, r "formula";
+            /// The column of the groups that share a frailty, `x` of
+            /// `frailty(x)`.
+            frailty / get_frailty: String, r "frailty";
         }
+        optional {
+            /// The covariates, built into the design without an intercept.
+            terms / get_terms: Terms = Terms::new(), r "formula";
+            /// Breslow or Efron; exact ties are refused.
+            ties / get_ties: CoxTies = CoxTies::Efron, r "ties";
+            /// The rule that makes nearly equal times equal.
+            timefix / get_timefix: TimeFix = TimeFix::default(), r "timefix";
+            /// How theta is chosen.
+            theta / get_theta: Theta = Theta::Profile, r "theta";
+            /// How the model is fitted at each theta.
+            method / get_method: FrailtyMethod = FrailtyMethod::Penalised, r "method";
+            /// The Newton iteration has converged when the decrement
+            /// `U' H^-1 U` is at most this; positive.
+            tolerance / get_tolerance: f64 = 1e-10, r "eps";
+            /// The most Newton trial points at one theta.
+            max_iterations / get_max_iterations: usize = 50, r "outer.max";
+            /// The tolerance on `ln theta` of the root finder (Breslow ties)
+            /// or of Brent's method (Efron ties) for [`Theta::Profile`].
+            theta_tolerance / get_theta_tolerance: f64 = 1e-6, r _;
+            /// Whether the profile-likelihood interval of theta is given.
+            theta_interval / get_theta_interval: ThetaInterval = ThetaInterval::Profile, r _;
+            /// What the fit accepts of a result it flags: non-convergence is
+            /// refused unless accepted here.
+            policy / get_policy: FitPolicy = FitPolicy::strict(), r _;
+            /// The level of every interval the fit reports, the
+            /// profile-likelihood interval of theta among them.
+            level / get_level: Level = Level::P95, r _;
+            /// What a null in a column a role or term reads does.
+            missing / get_missing: Missing = Missing::Error, r "na.action";
+            /// The order in which the frailty and strata roles number their
+            /// labels.
+            code_order / get_code_order: CodeOrder = CodeOrder::Natural, r _;
+        }
+        maybe {
+            /// The event code to model, required when the event column has
+            /// several codes, as for [`Cox`](crate::cox::Cox).
+            cause / get_cause: u32, r _;
+            /// The column of the strata, each with its own baseline hazard.
+            strata / get_strata: String, r "strata";
+            /// The column of the case weights and what they mean. Sampling
+            /// weights are refused: the fit has no variance for them.
+            weights / get_weights: Weights, r "weights";
+            /// The column of the offset, added to the linear predictor.
+            offset / get_offset: String, r "offset";
+        }
+    }
+}
+
+impl Frailty {
+    fn roles(&self) -> Roles<'_> {
+        Roles {
+            surv: Some(self.get_surv()),
+            weights: self.get_weights(),
+            offset: self.get_offset().map(String::as_str),
+            strata: self.get_strata().map(String::as_str),
+            cluster: Some(self.get_frailty()),
+            order: *self.get_code_order(),
+            terms: Some(self.get_terms()),
+            ..Roles::default()
+        }
+    }
+
+    /// Fits the model to `data`: the outcome, frailty groups, strata,
+    /// weights and offset read from the columns the specification names,
+    /// and the design built from its terms without an intercept. The
+    /// coefficients are named by the design. See the
+    /// [module documentation](self) for the method.
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Refused`] with the fit when the final fit did not
+    /// converge or theta is unbounded, unless the [`policy`](Self::policy)
+    /// accepts non-convergence. [`FitError::Failed`] with [`Error::Input`]
+    /// for a role that is not set, a column that is missing, of the wrong
+    /// kind or null; [`Error::Linalg`] when the design cannot be built; and
+    /// the errors of [`fit_data`](Self::fit_data).
+    pub fn fit(&self, data: &Table<'_>) -> core::result::Result<FrailtyFit, FitError<FrailtyFit, Error>> {
+        self.fit_counted(data, None)
+    }
+
+    fn fit_counted(
+        &self,
+        data: &Table<'_>,
+        counts: Option<&[u32]>,
+    ) -> core::result::Result<FrailtyFit, FitError<FrailtyFit, Error>> {
+        bind::fit_table(
+            &self.roles(),
+            *self.get_missing(),
+            data,
+            counts,
+            |bound, surv, design| {
+                if bound.weight_kind() == WeightKind::Sampling {
+                    return Err(sampling_refused().into());
+                }
+                self.fit_named(surv, design.x(), Naming::of(design))
+            },
+            |fit| &mut fit.diagnostics,
+        )
+    }
+
+    /// Fits the model to the design `x` on `data`, whose cluster column
+    /// holds the groups that share a frailty: the engine of
+    /// [`fit`](Self::fit). The specification's roles and terms are not read.
+    /// The coefficients are named `x0, x1, ..` by position.
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Refused`] as for [`fit`](Self::fit). [`FitError::Failed`]
+    /// with an input error when `x` has another number of rows than `data`
+    /// or a value that is not finite, when the data has no cluster column,
+    /// when the ties are exact, when an option is out of its range, when
+    /// theta is estimated or EM is asked for and a case weight is not 1,
+    /// when EM is asked for with Efron ties, when the data have sampling
+    /// weights, and when a fit meets a risk score that is not finite or an
+    /// information that is not positive definite. Under [`Theta::Profile`]
+    /// such a failure at a trial theta is [`Error::Frailty`], which names
+    /// the theta.
+    pub fn fit_data(
+        &self,
+        data: &SurvData<'_>,
+        x: MatRef<'_, f64>,
+    ) -> core::result::Result<FrailtyFit, FitError<FrailtyFit, Error>> {
+        if data.weight_kind() == WeightKind::Sampling {
+            return Err(sampling_refused().into());
+        }
+        self.fit_named(data, x, Naming::default())
+    }
+
+    fn fit_named(
+        &self,
+        data: &SurvData<'_>,
+        x: MatRef<'_, f64>,
+        naming: Naming,
+    ) -> core::result::Result<FrailtyFit, FitError<FrailtyFit, Error>> {
+        let mut fit = fit(data, x, self)?;
+        fit.naming = naming;
+        fit.level = *self.get_level();
+        bind::settle(fit, |fit| &mut fit.diagnostics, *self.get_policy())
+    }
+}
+
+fn sampling_refused() -> Error {
+    Error::unsupported(
+        "weights",
+        "weights: a frailty model has no variance for sampling weights",
+    )
+}
+
+impl Estimator for Frailty {
+    type Fit = FrailtyFit;
+    type Error = Error;
+
+    fn fit(&self, data: &Table<'_>) -> core::result::Result<FrailtyFit, FitError<FrailtyFit, Error>> {
+        Self::fit(self, data)
+    }
+
+    /// The fit with the resample counts as frequency weights. Estimating
+    /// theta needs case weights of 1, so a resampled fit takes a fixed
+    /// theta.
+    fn fit_resampled(
+        &self,
+        data: &Table<'_>,
+        counts: &[u32],
+    ) -> core::result::Result<FrailtyFit, FitError<FrailtyFit, Error>> {
+        self.fit_counted(data, Some(counts))
     }
 }
 
@@ -414,8 +610,9 @@ pub struct ThetaStep {
     pub theta: f64,
     /// The partial log likelihood at the solution for this theta.
     pub log_partial_likelihood: f64,
-    /// The profile marginal log likelihood, `c.loglik` of `coxph`.
-    pub marginal_log_likelihood: f64,
+    /// The profile marginal log likelihood, `c.loglik` of `coxph`, `None`
+    /// when a case weight is not 1.
+    pub marginal_log_likelihood: Option<f64>,
     /// Whether the fit at this theta converged.
     pub converged: bool,
 }
@@ -491,7 +688,7 @@ pub struct FrailtyFit {
     /// The score of the profile in theta at the reported theta, for Breslow
     /// ties and case weights of 1; near 0 at an interior estimate.
     pub theta_score: Option<f64>,
-    /// The profile-likelihood interval of theta at `FrailtyOptions::level`:
+    /// The profile-likelihood interval of theta at [`Frailty::level`]:
     /// the thetas where the profile is `q / 2` below its maximum, `q` the
     /// chi-square quantile on one degree of freedom. The lower limit is 0
     /// when the profile at 0 is above that cut, and the upper limit `None`
@@ -507,10 +704,6 @@ pub struct FrailtyFit {
     pub ln_theta_se: Option<f64>,
     /// Every theta fitted, in order.
     pub history: Vec<ThetaStep>,
-    /// Trial points (Newton) or EM steps of the final fit.
-    pub iterations: usize,
-    /// Whether the final fit converged.
-    pub converged: bool,
     /// The summed weight of the events.
     pub n_events: f64,
     /// Every row of the data.
@@ -519,6 +712,11 @@ pub struct FrailtyFit {
     pub n_used: usize,
     /// Clusters with a row of positive weight.
     pub n_clusters: usize,
+    pub(crate) naming: Naming,
+    pub(crate) level: Level,
+    /// The convergence of the final fit, in trial points (Newton) or EM
+    /// steps, recorded as not converged also when theta is unbounded.
+    pub(crate) diagnostics: Diagnostics,
 }
 
 /// The columns of the design that are not constant and not linear
@@ -841,7 +1039,7 @@ impl Search<'_, '_> {
             .map(|f| ThetaStep {
                 theta: f.theta,
                 log_partial_likelihood: f.eval.loglik,
-                marginal_log_likelihood: f.marginal.unwrap_or(f64::NAN),
+                marginal_log_likelihood: f.marginal,
                 converged: f.converged,
             })
             .collect()
@@ -1209,14 +1407,19 @@ fn check_offset(data: &SurvData<'_>) -> Result<()> {
     Ok(())
 }
 
-fn check_options(opts: &FrailtyOptions, data: &SurvData<'_>) -> Result<()> {
-    check_iteration(opts.ties, opts.tolerance, opts.max_iterations)?;
-    if !(opts.theta_tolerance.is_finite() && opts.theta_tolerance > 0.0) {
+fn check_options(opts: &Frailty, data: &SurvData<'_>) -> Result<()> {
+    check_iteration(
+        *opts.get_ties(),
+        *opts.get_tolerance(),
+        *opts.get_max_iterations(),
+    )?;
+    let theta_tolerance = *opts.get_theta_tolerance();
+    if !(theta_tolerance.is_finite() && theta_tolerance > 0.0) {
         return Err(Error::options(
             "theta_tolerance: must be finite and positive",
         ));
     }
-    match opts.theta {
+    match *opts.get_theta() {
         Theta::Fixed(t) if !(t.is_finite() && t >= 0.0) => {
             return Err(Error::options(
                 "theta: a fixed theta must be finite and not negative",
@@ -1227,9 +1430,9 @@ fn check_options(opts: &FrailtyOptions, data: &SurvData<'_>) -> Result<()> {
     if let FrailtyMethod::Em {
         max_iterations,
         tolerance,
-    } = opts.method
+    } = *opts.get_method()
     {
-        if opts.ties != CoxTies::Breslow {
+        if *opts.get_ties() != CoxTies::Breslow {
             return Err(Error::options(
                 "method: EM gives the maximum of the marginal likelihood for Breslow ties only",
             ));
@@ -1367,8 +1570,9 @@ fn prepare<'a>(
     })
 }
 
-/// Fit a shared gamma frailty Cox model. See the module documentation for
-/// the model, the algorithm and what each field means.
+/// Fit a shared gamma frailty Cox model with no refusal, the engine of
+/// [`Frailty::fit_data`]. See the module documentation for the model, the
+/// algorithm and what each field means.
 ///
 /// # Errors
 ///
@@ -1388,11 +1592,12 @@ fn prepare<'a>(
     clippy::too_many_lines,
     reason = "the checks, the search and the assembly of the result in order"
 )]
-pub fn fit(data: &SurvData<'_>, x: MatRef<'_, f64>, opts: &FrailtyOptions) -> Result<FrailtyFit> {
+pub(crate) fn fit(data: &SurvData<'_>, x: MatRef<'_, f64>, opts: &Frailty) -> Result<FrailtyFit> {
     check_lengths(&[("data", data.n_rows()), ("x", x.nrows())])?;
     refuse_non_finite_matrix(x, "x")?;
     check_options(opts, data)?;
-    let prepared = prepare(data, x, opts.ties, opts.timefix, opts.cause)?;
+    let ties = *opts.get_ties();
+    let prepared = prepare(data, x, ties, *opts.get_timefix(), opts.get_cause().copied())?;
     let Prepared {
         data,
         layout,
@@ -1406,8 +1611,8 @@ pub fn fit(data: &SurvData<'_>, x: MatRef<'_, f64>, opts: &FrailtyOptions) -> Re
         rows,
     } = prepared;
     let p = kept.len();
-    let estimated = !matches!(opts.theta, Theta::Fixed(_));
-    let em = matches!(opts.method, FrailtyMethod::Em { .. });
+    let estimated = !matches!(*opts.get_theta(), Theta::Fixed(_));
+    let em = matches!(*opts.get_method(), FrailtyMethod::Em { .. });
     if (estimated || em) && !layout.unit_weights {
         return Err(Error::not_applicable(
             "weight: estimating theta and EM need case weights of 1, for which the marginal \
@@ -1421,14 +1626,14 @@ pub fn fit(data: &SurvData<'_>, x: MatRef<'_, f64>, opts: &FrailtyOptions) -> Re
     }
     let zero_offset = vec![0.0; rows];
     let x_kept = Mat::from_fn(rows, p, |i, c| xk[i * p + c]);
-    let em_input = match opts.method {
+    let em_input = match *opts.get_method() {
         FrailtyMethod::Em {
             max_iterations,
             tolerance,
         } => Some(EmInput {
             data: &data,
             x: x_kept.as_ref(),
-            cause: opts.cause,
+            cause: opts.get_cause().copied(),
             offset: data.offset().unwrap_or(&zero_offset),
             cluster: &cluster,
             max_iterations,
@@ -1439,9 +1644,9 @@ pub fn fit(data: &SurvData<'_>, x: MatRef<'_, f64>, opts: &FrailtyOptions) -> Re
     let problem = Problem {
         layout,
         distribution: Distribution::Gamma,
-        tolerance: opts.tolerance,
-        max_iterations: opts.max_iterations,
-        method: opts.method,
+        tolerance: *opts.get_tolerance(),
+        max_iterations: *opts.get_max_iterations(),
+        method: *opts.get_method(),
         em: em_input,
     };
     let mut search = Search {
@@ -1450,7 +1655,7 @@ pub fn fit(data: &SurvData<'_>, x: MatRef<'_, f64>, opts: &FrailtyOptions) -> Re
     };
     let mut theta_interval = None;
     let mut ln_theta_se = None;
-    let (chosen, status) = match opts.theta {
+    let (chosen, status) = match *opts.get_theta() {
         Theta::Fixed(theta) => {
             if problem.layout.unit_weights && theta > 0.0 {
                 search.run(0.0)?;
@@ -1464,13 +1669,17 @@ pub fn fit(data: &SurvData<'_>, x: MatRef<'_, f64>, opts: &FrailtyOptions) -> Re
             }
             (search.fits.len() - 1, ThetaStatus::Fixed)
         }
-        Theta::Profile if opts.ties == CoxTies::Breslow => {
-            let found = profile_by_score(&mut search, opts.theta_tolerance, opts.level)?;
+        Theta::Profile if ties == CoxTies::Breslow => {
+            let found = profile_by_score(
+                &mut search,
+                *opts.get_theta_tolerance(),
+                (*opts.get_theta_interval() == ThetaInterval::Profile).then_some(*opts.get_level()),
+            )?;
             theta_interval = found.interval;
             ln_theta_se = found.ln_theta_se;
             (found.chosen, found.status)
         }
-        Theta::Profile => profile(&mut search, opts.theta_tolerance)?,
+        Theta::Profile => profile(&mut search, *opts.get_theta_tolerance())?,
     };
     if estimated && status != ThetaStatus::Boundary && singletons(&cluster, g as usize) {
         return Err(Error::not_identified(
@@ -1479,7 +1688,7 @@ pub fn fit(data: &SurvData<'_>, x: MatRef<'_, f64>, opts: &FrailtyOptions) -> Re
              profile is not on the boundary",
         ));
     }
-    let score_at_zero = if opts.ties == CoxTies::Breslow && problem.layout.unit_weights {
+    let score_at_zero = if ties == CoxTies::Breslow && problem.layout.unit_weights {
         if search.fits.iter().any(|f| f.theta == 0.0) {
             Some(search.score(0.0)?)
         } else {
@@ -1488,7 +1697,7 @@ pub fn fit(data: &SurvData<'_>, x: MatRef<'_, f64>, opts: &FrailtyOptions) -> Re
     } else {
         None
     };
-    let theta_score = if opts.ties == CoxTies::Breslow && problem.layout.unit_weights {
+    let theta_score = if ties == CoxTies::Breslow && problem.layout.unit_weights {
         Some(search.score(search.fits[chosen].theta)?)
     } else {
         None
@@ -1582,12 +1791,16 @@ pub fn fit(data: &SurvData<'_>, x: MatRef<'_, f64>, opts: &FrailtyOptions) -> Re
         theta_interval,
         ln_theta_se,
         history,
-        iterations: chosen.iterations,
-        converged: chosen.converged,
         n_events,
         n_rows: rows,
         n_used,
         n_clusters: g as usize,
+        naming: Naming::default(),
+        level: *opts.get_level(),
+        diagnostics: Diagnostics::default().with_convergence(
+            chosen.converged && status != ThetaStatus::Unbounded,
+            chosen.iterations,
+        ),
     })
 }
 

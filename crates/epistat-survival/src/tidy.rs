@@ -200,7 +200,8 @@ impl Tidy for FrailtyFit {
             VarianceKind::Robust => self.covariance_sandwich.clone(),
             _ => self.covariance.clone(),
         };
-        table(
+        named(
+            &self.naming,
             &self.coefficients,
             covariance,
             level,
@@ -214,7 +215,7 @@ impl Tidy for FrailtyFit {
     }
 
     fn level(&self) -> Level {
-        Level::P95
+        self.level
     }
 }
 
@@ -223,7 +224,7 @@ impl FrailtyFit {
     pub(crate) fn summary(&self) -> Glance {
         Glance::new(self.n_rows, self.n_used)
             .with_log_likelihood(Some(self.log_partial_likelihood), None)
-            .with_iterations(Some(self.iterations))
+            .with_iterations(self.diagnostics.convergence().map(|c| c.iterations))
     }
 }
 
@@ -231,7 +232,8 @@ impl Tidy for LogNormalFit {
     /// The fixed effects, with the coefficient block of the inverse of the
     /// whole penalised information as the only covariance.
     fn coefficients(&self, level: Level, variance: VarianceKind) -> Result<Coefficients> {
-        table(
+        named(
+            &self.naming,
             &self.coefficients,
             self.covariance.clone(),
             level,
@@ -245,7 +247,7 @@ impl Tidy for LogNormalFit {
     }
 
     fn level(&self) -> Level {
-        Level::P95
+        self.level
     }
 }
 
@@ -254,7 +256,7 @@ impl LogNormalFit {
     pub(crate) fn summary(&self) -> Glance {
         Glance::new(self.n_rows, self.n_used)
             .with_log_likelihood(Some(self.integrated_log_likelihood), None)
-            .with_iterations(Some(self.iterations))
+            .with_iterations(self.diagnostics.convergence().map(|c| c.iterations))
     }
 }
 
@@ -565,11 +567,11 @@ impl RmstRegression {
 
 fitted_with_diagnostics! {
     SurvregFit => "Accelerated failure time model",
+    FrailtyFit => "Cox model with a shared gamma frailty",
+    LogNormalFit => "Cox model with a shared log-normal frailty",
 }
 
 fitted_without_diagnostics! {
-    FrailtyFit => "Cox model with a shared gamma frailty",
-    LogNormalFit => "Cox model with a shared log-normal frailty",
     CaseCohortFit => "Cox model of a case-cohort study",
     SccsFit => "Self-controlled case series",
     EventDependentFit => "Self-controlled case series for event-dependent exposures",

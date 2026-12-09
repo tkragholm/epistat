@@ -221,8 +221,9 @@
 //! | `riskRegression::ate(...)` | [`aipw`], [`standardise::cox`] |
 //! | `adjustedCurves::adjusted_rmst(adjustedsurv(...), to)` | [`standardise::cox_rmst`], [`aipw::AipwSurv::rmst`] |
 //! | `Epi::apc.fit(data, parm = "ACP")` | [`apc::apc_fit`] |
-//! | `coxph(... + frailty(id))`, `flexsurvspline`, `relsurv::rs.surv` | [`frailty::fit`], [`flexpar::fit`], [`relsurv::net_survival`] |
-//! | `coxme::coxme(Surv(t, d) ~ x + (1 \| id))` | [`frailty::lognormal::fit`] |
+//! | `coxph(... + frailty(id))` | [`Frailty`](frailty::Frailty)`::new(surv, "id").terms(..).fit(&data)` |
+//! | `flexsurvspline`, `relsurv::rs.surv` | [`flexpar::fit`], [`relsurv::net_survival`] |
+//! | `coxme::coxme(Surv(t, d) ~ x + (1 \| id))` | [`LogNormalFrailty`](frailty::lognormal::LogNormalFrailty)`::new(surv, "id").terms(..).fit(&data)` |
 //!
 //! # Ties in time
 //!

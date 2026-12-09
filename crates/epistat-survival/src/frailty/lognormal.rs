@@ -201,31 +201,40 @@
 //! 8. Harville DA. Bayesian inference for variance components using only
 //!    error contrasts. Biometrika. 1974;61(2):383-5.
 
-use epistat_core::{Covariance, Interval, Level};
+use epistat_core::role::Weights;
+use epistat_core::{
+    CodeOrder, Covariance, Diagnostics, Estimator, FitError, FitPolicy, Interval, Level, Missing,
+    Table, WeightKind,
+};
 use epistat_linalg::MatRef;
+use epistat_linalg::design::Terms;
 use epistat_stats::dist::chi_square::sf as chi_square_sf;
 
 use super::engine::{Determinant, Failure};
 use super::{
     BoundaryTest, Distribution, FrailtyMethod, Prepared, Problem, Search, ThetaStatus,
     check_iteration, check_offset, expand, failure, prepare, profile, profile_interval, singletons,
-    standard_errors,
+    ThetaInterval, sampling_refused, standard_errors,
 };
+use crate::bind::{self, Roles};
 use crate::check::{check_lengths, refuse_non_finite_matrix};
 use crate::covariance;
 use crate::cox::CoxTies;
 use crate::error::{Error, Result};
-use crate::surv::SurvData;
+use crate::fitted::Naming;
+use crate::surv::{Surv, SurvData};
 use crate::timefix::TimeFix;
 
 /// How the variance of the log frailty is chosen.
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum Variance {
     /// A given variance, finite and not negative. Zero is the Cox model.
     Fixed(f64),
     /// The maximum of the criterion on `ln sigma^2`, to within
-    /// [`LogNormalOptions::variance_tolerance`].
+    /// [`LogNormalFrailty::variance_tolerance`].
     ///
     /// The maximum is located only to within that tolerance. A change in the
     /// last bits of any arithmetic in the fit, from another mathematical
@@ -238,6 +247,8 @@ pub enum Variance {
 /// The likelihood whose maximum estimates the variance.
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum Criterion {
     /// The integrated partial likelihood, `coxme`'s criterion.
     MaximumLikelihood,
@@ -249,6 +260,8 @@ pub enum Criterion {
 /// How the log determinant of the Laplace approximation is computed.
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum LogDeterminant {
     /// The whole frailty block of the information, at `O(m^3)` with `m` the
     /// smaller of the number of clusters and of the columns of its low-rank
@@ -259,50 +272,185 @@ pub enum LogDeterminant {
     Diagonal,
 }
 
-/// What [`fit`] takes besides the data and the design.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct LogNormalOptions {
-    /// Breslow or Efron. Exact ties are refused. `Efron`, as in `coxme`.
-    pub ties: CoxTies,
-    /// The rule that makes nearly equal times equal, as in [`crate::cox::fit`].
-    pub timefix: TimeFix,
-    /// The event code to model, as in [`crate::cox::Cox`].
-    pub cause: Option<u32>,
-    /// How the variance is chosen. [`Variance::Estimated`] by default.
-    pub variance: Variance,
-    /// The criterion that is reported and, for [`Variance::Estimated`],
-    /// maximised. [`Criterion::MaximumLikelihood`] by default.
-    pub criterion: Criterion,
-    /// How the log determinant is computed. [`LogDeterminant::Exact`] by
-    /// default.
-    pub log_determinant: LogDeterminant,
-    /// The Newton iteration has converged when the decrement `U' H^-1 U` is
-    /// at most this. It must be positive; `1e-10` by default.
-    pub tolerance: f64,
-    /// Most Newton trial points at one variance, 50 by default.
-    pub max_iterations: usize,
-    /// The tolerance on `ln sigma^2` of Brent's method, `1e-6` by default.
-    pub variance_tolerance: f64,
-    /// The level of the profile-likelihood interval of the variance, given
-    /// when it is estimated; `None` leaves the interval out and saves its
-    /// fits. A 95% level by default.
-    pub level: Option<Level>,
+epistat_core::spec! {
+    /// A Cox model with a shared log-normal frailty, R's
+    /// `coxme(Surv(t, d) ~ x + (1 | id))`: the outcome, the terms, the
+    /// column of the shared frailty, the strata, weights and offset by
+    /// column name, how the variance is chosen and the controls of the fit.
+    ///
+    /// [`fit`](Self::fit) reads the roles from a [`Table`] and builds the
+    /// design from [`terms`](Self::terms) without an intercept. A final fit
+    /// that did not converge, or a criterion still rising at the largest
+    /// variance tried, is refused with the fit inside the error unless
+    /// [`policy`](Self::policy) accepts non-convergence.
+    /// [`fit_data`](Self::fit_data) fits a design built by the caller on a
+    /// [`SurvData`] whose cluster column holds the frailty groups.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct LogNormalFrailty {
+        required {
+            /// The outcome: the exit time, the entry time for delayed entry,
+            /// and the event status.
+            surv / get_surv: Surv, r "formula";
+            /// The column of the groups that share a frailty, `id` of
+            /// `(1 | id)`.
+            frailty / get_frailty: String, r "formula";
+        }
+        optional {
+            /// The covariates, built into the design without an intercept.
+            terms / get_terms: Terms = Terms::new(), r "formula";
+            /// Breslow or Efron; exact ties are refused.
+            ties / get_ties: CoxTies = CoxTies::Efron, r "ties";
+            /// The rule that makes nearly equal times equal.
+            timefix / get_timefix: TimeFix = TimeFix::default(), r _;
+            /// How the variance is chosen.
+            variance / get_variance: Variance = Variance::Estimated, r "vfixed";
+            /// The criterion that is reported and, for
+            /// [`Variance::Estimated`], maximised.
+            criterion / get_criterion: Criterion = Criterion::MaximumLikelihood, r _;
+            /// How the log determinant is computed.
+            log_determinant / get_log_determinant: LogDeterminant = LogDeterminant::Exact, r "sparse";
+            /// The Newton iteration has converged when the decrement
+            /// `U' H^-1 U` is at most this; positive.
+            tolerance / get_tolerance: f64 = 1e-10, r _;
+            /// The most Newton trial points at one variance.
+            max_iterations / get_max_iterations: usize = 50, r _;
+            /// The tolerance on `ln sigma^2` of Brent's method.
+            variance_tolerance / get_variance_tolerance: f64 = 1e-6, r _;
+            /// Whether the profile-likelihood interval of the variance is
+            /// given when it is estimated.
+            variance_interval / get_variance_interval: ThetaInterval = ThetaInterval::Profile, r _;
+            /// What the fit accepts of a result it flags: non-convergence is
+            /// refused unless accepted here.
+            policy / get_policy: FitPolicy = FitPolicy::strict(), r _;
+            /// The level of every interval the fit reports.
+            level / get_level: Level = Level::P95, r _;
+            /// What a null in a column a role or term reads does.
+            missing / get_missing: Missing = Missing::Error, r "na.action";
+            /// The order in which the frailty and strata roles number their
+            /// labels.
+            code_order / get_code_order: CodeOrder = CodeOrder::Natural, r _;
+        }
+        maybe {
+            /// The event code to model, required when the event column has
+            /// several codes.
+            cause / get_cause: u32, r _;
+            /// The column of the strata, each with its own baseline hazard.
+            strata / get_strata: String, r "strata";
+            /// The column of the case weights and what they mean. Sampling
+            /// weights are refused.
+            weights / get_weights: Weights, r "weights";
+            /// The column of the offset, added to the linear predictor.
+            offset / get_offset: String, r "offset";
+        }
+    }
 }
 
-impl Default for LogNormalOptions {
-    fn default() -> Self {
-        Self {
-            ties: CoxTies::Efron,
-            timefix: TimeFix::default(),
-            cause: None,
-            variance: Variance::Estimated,
-            criterion: Criterion::MaximumLikelihood,
-            log_determinant: LogDeterminant::Exact,
-            tolerance: 1e-10,
-            max_iterations: 50,
-            variance_tolerance: 1e-6,
-            level: Some(Level::default()),
+impl LogNormalFrailty {
+    fn roles(&self) -> Roles<'_> {
+        Roles {
+            surv: Some(self.get_surv()),
+            weights: self.get_weights(),
+            offset: self.get_offset().map(String::as_str),
+            strata: self.get_strata().map(String::as_str),
+            cluster: Some(self.get_frailty()),
+            order: *self.get_code_order(),
+            terms: Some(self.get_terms()),
+            ..Roles::default()
         }
+    }
+
+    /// Fits the model to `data`, with the coefficients named by the design.
+    /// See the [module documentation](self) for the method.
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Refused`] with the fit when the final fit did not
+    /// converge or the variance is unbounded, unless the
+    /// [`policy`](Self::policy) accepts non-convergence.
+    /// [`FitError::Failed`] for a role that is not set, a column that is
+    /// missing, of the wrong kind or null, a design that cannot be built,
+    /// and the errors of [`fit_data`](Self::fit_data).
+    pub fn fit(
+        &self,
+        data: &Table<'_>,
+    ) -> core::result::Result<LogNormalFit, FitError<LogNormalFit, Error>> {
+        self.fit_counted(data, None)
+    }
+
+    fn fit_counted(
+        &self,
+        data: &Table<'_>,
+        counts: Option<&[u32]>,
+    ) -> core::result::Result<LogNormalFit, FitError<LogNormalFit, Error>> {
+        bind::fit_table(
+            &self.roles(),
+            *self.get_missing(),
+            data,
+            counts,
+            |bound, surv, design| {
+                if bound.weight_kind() == WeightKind::Sampling {
+                    return Err(sampling_refused().into());
+                }
+                self.fit_named(surv, design.x(), Naming::of(design))
+            },
+            |fit| &mut fit.diagnostics,
+        )
+    }
+
+    /// Fits the model to the design `x` on `data`, whose cluster column
+    /// holds the groups that share a frailty: the engine of
+    /// [`fit`](Self::fit). The coefficients are named `x0, x1, ..`.
+    ///
+    /// # Errors
+    ///
+    /// [`FitError::Refused`] as for [`fit`](Self::fit). [`FitError::Failed`]
+    /// with an input error when `x` has another number of rows than `data`
+    /// or a value that is not finite, when the data has no cluster column or
+    /// sampling weights, when the ties are exact, when an option is out of
+    /// its range, and when a fit meets a risk score that is not finite or an
+    /// information that is not positive definite.
+    pub fn fit_data(
+        &self,
+        data: &SurvData<'_>,
+        x: MatRef<'_, f64>,
+    ) -> core::result::Result<LogNormalFit, FitError<LogNormalFit, Error>> {
+        if data.weight_kind() == WeightKind::Sampling {
+            return Err(sampling_refused().into());
+        }
+        self.fit_named(data, x, Naming::default())
+    }
+
+    fn fit_named(
+        &self,
+        data: &SurvData<'_>,
+        x: MatRef<'_, f64>,
+        naming: Naming,
+    ) -> core::result::Result<LogNormalFit, FitError<LogNormalFit, Error>> {
+        let mut fit = fit(data, x, self)?;
+        fit.naming = naming;
+        fit.level = *self.get_level();
+        bind::settle(fit, |fit| &mut fit.diagnostics, *self.get_policy())
+    }
+}
+
+impl Estimator for LogNormalFrailty {
+    type Fit = LogNormalFit;
+    type Error = Error;
+
+    fn fit(
+        &self,
+        data: &Table<'_>,
+    ) -> core::result::Result<LogNormalFit, FitError<LogNormalFit, Error>> {
+        Self::fit(self, data)
+    }
+
+    /// The fit with the resample counts as frequency weights.
+    fn fit_resampled(
+        &self,
+        data: &Table<'_>,
+        counts: &[u32],
+    ) -> core::result::Result<LogNormalFit, FitError<LogNormalFit, Error>> {
+        self.fit_counted(data, Some(counts))
     }
 }
 
@@ -314,8 +462,9 @@ pub struct VarianceStep {
     pub variance: f64,
     /// The partial log likelihood at the solution for this variance.
     pub log_partial_likelihood: f64,
-    /// The integrated partial log likelihood.
-    pub integrated_log_likelihood: f64,
+    /// The integrated partial log likelihood, `None` where it is not
+    /// defined.
+    pub integrated_log_likelihood: Option<f64>,
     /// Whether the fit at this variance converged.
     pub converged: bool,
 }
@@ -365,17 +514,13 @@ pub struct LogNormalFit {
     /// variance is estimated.
     pub likelihood_ratio: Option<BoundaryTest>,
     /// The profile-likelihood interval of the variance at
-    /// [`LogNormalOptions::level`]. The lower limit is 0 when the integrated
+    /// [`LogNormalFrailty::level`]. The lower limit is 0 when the integrated
     /// likelihood at 0 is above the cut, and the upper limit `None` when it is
     /// still above it at `1e4`. Given when the variance is estimated, inside
     /// the range searched or on the boundary.
     pub variance_interval: Option<Interval>,
     /// Every variance fitted, in order, when the variance is estimated.
     pub history: Vec<VarianceStep>,
-    /// Newton trial points of the final fit.
-    pub iterations: usize,
-    /// Whether the final fit converged.
-    pub converged: bool,
     /// The summed weight of the events.
     pub n_events: f64,
     /// Every row of the data.
@@ -384,16 +529,26 @@ pub struct LogNormalFit {
     pub n_used: usize,
     /// Clusters with a row of positive weight.
     pub n_clusters: usize,
+    pub(crate) naming: Naming,
+    pub(crate) level: Level,
+    /// The convergence of the final fit in Newton trial points, recorded as
+    /// not converged also when the variance is unbounded.
+    pub(crate) diagnostics: Diagnostics,
 }
 
-fn check_options(opts: &LogNormalOptions, data: &SurvData<'_>) -> Result<()> {
-    check_iteration(opts.ties, opts.tolerance, opts.max_iterations)?;
-    if !(opts.variance_tolerance.is_finite() && opts.variance_tolerance > 0.0) {
+fn check_options(opts: &LogNormalFrailty, data: &SurvData<'_>) -> Result<()> {
+    check_iteration(
+        *opts.get_ties(),
+        *opts.get_tolerance(),
+        *opts.get_max_iterations(),
+    )?;
+    let variance_tolerance = *opts.get_variance_tolerance();
+    if !(variance_tolerance.is_finite() && variance_tolerance > 0.0) {
         return Err(Error::options(
             "variance_tolerance: must be finite and positive",
         ));
     }
-    if let Variance::Fixed(v) = opts.variance
+    if let Variance::Fixed(v) = *opts.get_variance()
         && !(v.is_finite() && v >= 0.0)
     {
         return Err(Error::options(
@@ -422,10 +577,10 @@ fn check_options(opts: &LogNormalOptions, data: &SurvData<'_>) -> Result<()> {
     clippy::too_many_lines,
     reason = "the checks, the search and the assembly of the result in order"
 )]
-pub fn fit(
+pub(crate) fn fit(
     data: &SurvData<'_>,
     x: MatRef<'_, f64>,
-    opts: &LogNormalOptions,
+    opts: &LogNormalFrailty,
 ) -> Result<LogNormalFit> {
     check_lengths(&[("data", data.n_rows()), ("x", x.nrows())])?;
     refuse_non_finite_matrix(x, "x")?;
@@ -440,25 +595,31 @@ pub fn fit(
         n_events,
         rows,
         ..
-    } = prepare(data, x, opts.ties, opts.timefix, opts.cause)?;
+    } = prepare(
+        data,
+        x,
+        *opts.get_ties(),
+        *opts.get_timefix(),
+        opts.get_cause().copied(),
+    )?;
     if n_events == 0.0 {
         return Err(Error::no_information(
             "status: there is no event among the rows used",
         ));
     }
-    let determinant = match opts.log_determinant {
+    let determinant = match *opts.get_log_determinant() {
         LogDeterminant::Exact => Determinant::Exact,
         LogDeterminant::Diagonal => Determinant::Diagonal,
     };
-    let restricted = opts.criterion == Criterion::Restricted;
+    let restricted = *opts.get_criterion() == Criterion::Restricted;
     let problem = Problem {
         layout,
         distribution: Distribution::LogNormal {
             determinant,
             restricted,
         },
-        tolerance: opts.tolerance,
-        max_iterations: opts.max_iterations,
+        tolerance: *opts.get_tolerance(),
+        max_iterations: *opts.get_max_iterations(),
         method: FrailtyMethod::Penalised,
         em: None,
     };
@@ -466,8 +627,8 @@ pub fn fit(
         problem: &problem,
         fits: Vec::new(),
     };
-    let estimated = !matches!(opts.variance, Variance::Fixed(_));
-    let (chosen, status) = match opts.variance {
+    let estimated = !matches!(opts.get_variance(), Variance::Fixed(_));
+    let (chosen, status) = match *opts.get_variance() {
         Variance::Fixed(v) => {
             search.run(0.0)?;
             if v > 0.0 {
@@ -475,7 +636,7 @@ pub fn fit(
             }
             (search.fits.len() - 1, ThetaStatus::Fixed)
         }
-        Variance::Estimated => profile(&mut search, opts.variance_tolerance)?,
+        Variance::Estimated => profile(&mut search, *opts.get_variance_tolerance())?,
     };
     if estimated && status != ThetaStatus::Boundary && singletons(&cluster, g as usize) {
         return Err(Error::not_identified(
@@ -490,7 +651,9 @@ pub fn fit(
         .find(|f| f.theta == 0.0)
         .and_then(|f| f.marginal)
         .expect("every fit starts with the Cox model");
-    let variance_interval = match (estimated, opts.level, status) {
+    let level = (*opts.get_variance_interval() == ThetaInterval::Profile)
+        .then_some(*opts.get_level());
+    let variance_interval = match (estimated, level, status) {
         (true, Some(level), ThetaStatus::Interior | ThetaStatus::Boundary) => {
             let theta_hat = (status == ThetaStatus::Interior).then(|| search.fits[chosen].theta);
             let smallest = search
@@ -505,7 +668,7 @@ pub fn fit(
                 smallest,
                 cox_log_likelihood,
                 level,
-                opts.variance_tolerance,
+                *opts.get_variance_tolerance(),
             )?)
         }
         _ => None,
@@ -517,7 +680,7 @@ pub fn fit(
             .map(|f| VarianceStep {
                 variance: f.theta,
                 log_partial_likelihood: f.eval.loglik,
-                integrated_log_likelihood: f.marginal.unwrap_or(f64::NAN),
+                integrated_log_likelihood: f.marginal,
                 converged: f.converged,
             })
             .collect()
@@ -584,12 +747,16 @@ pub fn fit(
         likelihood_ratio,
         variance_interval,
         history,
-        iterations: chosen.iterations,
-        converged: chosen.converged,
         n_events,
         n_rows: rows,
         n_used,
         n_clusters: g as usize,
+        naming: Naming::default(),
+        level: *opts.get_level(),
+        diagnostics: Diagnostics::default().with_convergence(
+            chosen.converged && status != ThetaStatus::Unbounded,
+            chosen.iterations,
+        ),
     })
 }
 

@@ -485,3 +485,27 @@ pub(crate) fn settle<F: Fitted>(
     *slot = taken.with_accepted(accepted);
     FitError::check(fit, ORIGIN)
 }
+
+/// Fits a specification with a follow-up outcome to `data`: the rows kept
+/// under `missing`, the roles bound, the design built, `fit` run on them,
+/// and the rows left out recorded in the diagnostics `diagnostics` gives.
+pub(crate) fn fit_table<F>(
+    roles: &Roles<'_>,
+    missing: Missing,
+    data: &Table<'_>,
+    counts: Option<&[u32]>,
+    fit: impl FnOnce(&Bound<'_>, &SurvData<'_>, &Design) -> core::result::Result<F, FitError<F, Error>>,
+    diagnostics: impl FnOnce(&mut F) -> &mut Diagnostics,
+) -> core::result::Result<F, FitError<F, Error>> {
+    let kept = Kept::rows(data, &roles.columns(), missing, counts)?;
+    let bound = bind(roles, kept.table(data), kept.counts(counts))?;
+    let design = bound
+        .design()
+        .ok_or_else(|| Error::internal("the specification has terms"))?;
+    let surv = bound.data()?;
+    let result = fit(&bound, &surv, design);
+    finish(result, |mut fitted| {
+        kept.record(diagnostics(&mut fitted));
+        Ok(fitted)
+    })
+}
