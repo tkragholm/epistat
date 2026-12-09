@@ -2,18 +2,18 @@
 //!
 //! # Formulas
 //!
-//! With `n` values `x_i`,
+//! With $n$ values $x_i$,
 //!
-//! ```text
-//! mean     = sum(x_i) / n,
-//! variance = sum((x_i - mean)^2) / (n - d),    d = 1 or 0,
-//! sd       = sqrt(variance),
-//! ```
+//! $$
+//! \bar x = \frac{1}{n} \sum_{i=1}^{n} x_i, \qquad
+//! s^2 = \frac{1}{n - d} \sum_{i=1}^{n} (x_i - \bar x)^2, \qquad
+//! s = \sqrt{s^2}, \qquad d \in \lbrace 0, 1 \rbrace,
+//! $$
 //!
-//! where the divisor is `n - 1`, R's `var` and `sd` and the unbiased
-//! estimator, or `n`, the variance of the sample as a population. The
+//! where the divisor is $n - 1$, R's `var` and `sd` and the unbiased
+//! estimator, or $n$, the variance of the sample as a population. The
 //! deviations are taken from the mean in a second pass rather than through
-//! `E[x^2] - mean^2`, which loses precision for a large mean and a small
+//! $\overline{x^2} - \bar x^2$, which loses precision for a large mean and a small
 //! spread.
 //!
 //! # Summation order
@@ -25,7 +25,7 @@
 //! # Edge cases
 //!
 //! `None` for an empty sample, a value that is NaN or infinite, and a
-//! variance whose divisor is not positive (one value with `n - 1`).
+//! variance whose divisor is not positive (one value with $n - 1$).
 
 use crate::sum::lanes;
 
@@ -33,10 +33,10 @@ use crate::sum::lanes;
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Divisor {
-    /// `n - 1`, R's `var` and `sd`.
+    /// $n - 1$, R's `var` and `sd`.
     #[default]
     NMinusOne,
-    /// `n`.
+    /// $n$.
     N,
 }
 

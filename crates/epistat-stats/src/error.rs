@@ -22,7 +22,7 @@ pub enum Error {
         cluster: usize,
     },
     /// `input.domain`: the rounding of a fixed-point sum to
-    /// `places` decimals could take more than `1e-12` of the magnitude of its
+    /// `places` decimals could take more than $10^{-12}$ of the magnitude of its
     /// terms, which are too small for the decimals kept.
     #[error(
         "the terms are too small for a sum to {places} decimals: its rounding of up to {bound:e} \
@@ -37,7 +37,7 @@ pub enum Error {
         magnitude: f64,
     },
     /// `input.domain`: a term or the total of a fixed-point sum
-    /// to `places` decimals has a magnitude of `10^(38 - places)` or more.
+    /// to `places` decimals has a magnitude of $10^{38 - \text{places}}$ or more.
     #[error("a term or the total is too large for a sum to {places} decimals")]
     FixedPointOverflow {
         /// The decimals each term is rounded to.
@@ -51,7 +51,7 @@ pub enum Error {
         places: u32,
     },
     /// `fit.undefined`: the divisor `what` is zero or negative,
-    /// as the divisor `W - sum(w^2) / W` of a weighted variance is when one
+    /// as the divisor $W - \sum_i w_i^2 / W$ of a weighted variance is when one
     /// row carries all the weight.
     #[error("{what} is not positive")]
     NonPositiveDivisor {

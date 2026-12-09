@@ -2,21 +2,25 @@
 //!
 //! # Formulas
 //!
-//! ```text
-//! expit(eta)     = 1 / (1 + exp(-eta))           = exp(eta) / (1 + exp(eta)),
-//! logit(p)       = ln(p / (1 - p)),
-//! log1p_exp(x)   = ln(1 + exp(x))                = x + ln(1 + exp(-x)),
-//! log_expit(eta) = ln(expit(eta))                = -log1p_exp(-eta).
-//! ```
+//! $$
+//! \begin{aligned}
+//! \operatorname{expit}(\eta) &= \frac{1}{1 + \exp(-\eta)} = \frac{\exp(\eta)}{1 + \exp(\eta)}, \cr
+//! \operatorname{logit}(p) &= \log\frac{p}{1 - p}, \cr
+//! \log(1 + \exp(x)) &= x + \log(1 + \exp(-x)), \cr
+//! \log \operatorname{expit}(\eta) &= -\log(1 + \exp(-\eta)),
+//! \end{aligned}
+//! $$
 //!
-//! [`expit`] takes the first form for `eta >= 0` and the second below, so the
+//! the last two being [`log1p_exp`] and [`log_expit`].
+//!
+//! [`expit`] takes the first form for $\eta \ge 0$ and the second below, so the
 //! exponential always has a non-positive argument: it neither overflows nor
 //! rounds a small tail probability to 0 before it is formed. It does not keep
 //! the result off 0 and 1; a caller that needs that clamps, as R's
 //! `binomial()$linkinv` does. [`log1p_exp`] likewise takes the form whose
 //! exponential has a non-positive argument, so it is accurate for both large
-//! positive arguments, where it is `x` plus a small correction, and large
-//! negative ones, where it is `exp(x)`. These are the two branches of R's
+//! positive arguments, where it is $x$ plus a small correction, and large
+//! negative ones, where it is $\exp(x)$. These are the two branches of R's
 //! `plogis` and `log1pexp`.
 //!
 //! [`expit`] and [`log1p_exp`] are those of `epistat_simd::math`, and
@@ -24,7 +28,7 @@
 //! every platform; for many values the slice forms of `epistat_simd::math`
 //! give the same bits faster.
 
-/// The logistic function `1 / (1 + exp(-eta))`, R's `plogis(eta)`, evaluated
+/// The logistic function $1 / (1 + \exp(-\eta))$, R's `plogis(eta)`, evaluated
 /// with the exponential of a non-positive argument so that it neither
 /// overflows nor loses the small tail.
 #[must_use]
@@ -32,7 +36,7 @@ pub fn expit(eta: f64) -> f64 {
     epistat_simd::math::expit(eta)
 }
 
-/// The log odds `ln(p / (1 - p))`, R's `qlogis(p)`: `-inf` at 0, `inf` at 1
+/// The log odds $\log(p / (1 - p))$, R's `qlogis(p)`: `-inf` at 0, `inf` at 1
 /// and NaN outside `[0, 1]`.
 #[must_use]
 pub fn logit(p: f64) -> f64 {
@@ -42,14 +46,14 @@ pub fn logit(p: f64) -> f64 {
     epistat_simd::math::ln(p / (1.0 - p))
 }
 
-/// `ln(1 + exp(x))`, without overflow for large `x` and without losing
-/// `exp(x)` for very negative `x`.
+/// $\log(1 + \exp(x))$, without overflow for large $x$ and without losing
+/// $\exp(x)$ for very negative $x$.
 #[must_use]
 pub fn log1p_exp(x: f64) -> f64 {
     epistat_simd::math::log1p_exp(x)
 }
 
-/// `ln(expit(eta))`, the log-likelihood contribution of an event, accurate
+/// $\log \operatorname{expit}(\eta)$, the log-likelihood contribution of an event, accurate
 /// where `expit` rounds to 0 or 1.
 #[must_use]
 pub fn log_expit(eta: f64) -> f64 {

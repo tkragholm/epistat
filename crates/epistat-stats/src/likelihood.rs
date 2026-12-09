@@ -2,29 +2,32 @@
 //!
 //! # Formulas
 //!
-//! [`log_sum_exp`] subtracts the maximum `M` so that no term overflows:
+//! [`log_sum_exp`] subtracts the maximum $M$ so that no term overflows:
 //!
-//! ```text
-//! ln(sum_i exp(v_i)) = M + ln(sum_i exp(v_i - M))
-//! ```
+//! $$
+//! \log \sum_i \exp(v_i) = M + \log \sum_i \exp(v_i - M).
+//! $$
 //!
-//! [`softmax`] replaces `v_i` by `exp(v_i - log_sum_exp(v))`, so that the values
+//! [`softmax`] replaces $v_i$ by $\exp\bigl(v_i - \log \sum_j \exp(v_j)\bigr)$, so that the values
 //! sum to 1, and returns the log-sum.
 //!
-//! With log-likelihood `ll`, `k` parameters and `n` observations, the criteria are
+//! With log-likelihood $\ell$, $k$ parameters and $n$ observations, the criteria
+//! of Akaike \[1\], Schwarz \[2\] and Sclove \[3\] are
 //!
-//! ```text
-//! AIC   = -2 ll + 2 k                   (Akaike \[1\])
-//! BIC   = -2 ll + k ln(n)               (Schwarz \[2\])
-//! SABIC = -2 ll + k ln((n + 2) / 24)    (Sclove \[3\])
-//! ```
+//! $$
+//! \begin{aligned}
+//! \mathrm{AIC} &= -2 \ell + 2 k, \cr
+//! \mathrm{BIC} &= -2 \ell + k \log n, \cr
+//! \mathrm{SABIC} &= -2 \ell + k \log\bigl((n + 2) / 24\bigr).
+//! \end{aligned}
+//! $$
 //!
-//! [`sabic`] replaces `n` in the BIC by `(n + 2) / 24`, so its penalty is negative
+//! [`sabic`] replaces $n$ in the BIC by $(n + 2) / 24$, so its penalty is negative
 //! for fewer than 22 observations.
 //!
 //! [`information_criteria`] returns the three together and gives `None` where a
 //! criterion is undefined. The BIC needs at least one observation, since
-//! `ln(0)` is `-inf`. The SABIC is defined for every `n >= 0`. A NaN
+//! $\log 0$ is $-\infty$. The SABIC is defined for every $n \ge 0$. A NaN
 //! log-likelihood has no criteria. The terms are added without a fused
 //! multiply-add, so a result can differ in the last bit from one computed with
 //! `mul_add`.
@@ -38,7 +41,7 @@
 //! 3. Sclove SL. Application of model-selection criteria to some problems in
 //!    multivariate analysis. Psychometrika 1987;52:333-343.
 
-/// `ln(sum(exp(values)))`, shifted by the maximum so that no term overflows.
+/// $\log \sum_i \exp(v_i)$ of the `values`, shifted by the maximum so that no term overflows.
 ///
 /// Returns `-inf` for no values or when every value is `-inf`, and `inf` when
 /// any value is `inf`.
@@ -53,7 +56,7 @@ pub fn log_sum_exp(values: &[f64]) -> f64 {
 }
 
 /// Replaces log-weights by the probabilities they define,
-/// `exp(v - log_sum_exp(values))`, and returns the log-sum.
+/// $\exp\bigl(v_i - \log \sum_j \exp(v_j)\bigr)$, and returns the log-sum.
 ///
 /// Values that are all `-inf` are left as they are, since they define no
 /// distribution.
@@ -67,19 +70,20 @@ pub fn softmax(values: &mut [f64]) -> f64 {
     log_sum
 }
 
-/// Akaike's information criterion, `-2 ll + 2 k`, for `k` parameters.
+/// Akaike's information criterion, $-2 \ell + 2 k$, for log-likelihood $\ell$
+/// and $k$ parameters.
 #[must_use]
 pub fn aic(log_likelihood: f64, parameters: usize) -> f64 {
     -2.0 * log_likelihood + 2.0 * parameters as f64
 }
 
-/// Schwarz's Bayesian information criterion, `-2 ll + k ln(n)`.
+/// Schwarz's Bayesian information criterion, $-2 \ell + k \log n$.
 #[must_use]
 pub fn bic(log_likelihood: f64, parameters: usize, observations: usize) -> f64 {
     -2.0 * log_likelihood + parameters as f64 * (observations as f64).ln()
 }
 
-/// Sclove's sample-size adjusted BIC, `-2 ll + k ln((n + 2) / 24)`.
+/// Sclove's sample-size adjusted BIC, $-2 \ell + k \log((n + 2) / 24)$.
 #[must_use]
 pub fn sabic(log_likelihood: f64, parameters: usize, observations: usize) -> f64 {
     -2.0 * log_likelihood + parameters as f64 * ((observations as f64 + 2.0) / 24.0).ln()
@@ -168,7 +172,7 @@ mod tests {
     }
 
     /// `estep.rs` of latent_class: the maximum by `fold`, the sum of the
-    /// shifted exponentials and the posterior as `exp(v - log_sum)`.
+    /// shifted exponentials and the posterior as $\exp(v - \text{log-sum})$.
     #[test]
     fn latent_class_copy_gives_the_same_bits() {
         for values in [
