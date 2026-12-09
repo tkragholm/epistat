@@ -293,6 +293,11 @@
 //! so with a nonzero ridge it is the covariance of the penalised normal
 //! equations and not $\hat\phi (X^\top W X)^{-1}$.
 //!
+//! The penalised likelihood has a finite maximum along every penalised
+//! coefficient, so under a ridge separation can send only the intercept to
+//! infinity, when every row has the same outcome at a bound of its range.
+//! That is all the separation check of a ridge fit looks for.
+//!
 //! # Arguments
 //!
 //! The data come as a [`GlmData`], which has checked the lengths and that
@@ -358,7 +363,8 @@ epistat_core::spec! {
     /// [`fit`](Self::fit) reads its roles from a [`Table`](epistat_core::Table)
     /// by name and builds the design from [`terms`](Self::terms), with an
     /// intercept unless [`no_intercept`](Self::no_intercept) is set. A fit
-    /// that did not converge, or a binomial outcome the covariates separate,
+    /// that did not converge, or an outcome the covariates separate (a
+    /// binomial outcome, or a count with a group of rows without events),
     /// is refused through [`FitError::Refused`] with the fit inside, unless
     /// [`policy`](Self::policy) accepts it.
     #[derive(Clone, Debug, PartialEq)]
@@ -391,7 +397,10 @@ epistat_core::spec! {
             /// The most iterations.
             max_iterations / get_max_iterations: usize = 25, r "maxit";
             /// Added to the diagonal of $X^\top W X$ for every coefficient but the
-            /// first, which is then the intercept and must be constant.
+            /// first, which is then the intercept and must be constant. A
+            /// nonzero ridge bounds every penalised coefficient, so the
+            /// separation check looks only at the intercept; see
+            /// [`fit_data`](Self::fit_data).
             ridge / get_ridge: f64 = 0.0, r _;
             /// When the iteration stops; see the
             /// [module documentation](self#convergence).
@@ -1023,15 +1032,25 @@ impl Glm {
     /// before them are aliased: their coefficients and standard errors are
     /// `None`, as R's `NA`, and the others are fitted without them.
     ///
-    /// For the binomial and quasi-binomial families with the logit, probit
-    /// and complementary log-log links, [`separation::check`] runs before
-    /// the fit unless the policy accepts separation, and the columns it
-    /// finds are recorded in the fit's diagnostics.
+    /// Unless the policy accepts separation, the fit is checked for it when
+    /// its estimates can go to infinity: the binomial and quasi-binomial
+    /// families with the logit, probit and complementary log-log links, and
+    /// the Poisson, quasi-Poisson, negative binomial and Tweedie (power from
+    /// 1 to below 2) families with the log link, where a group of rows
+    /// without events sends its coefficient to $-\infty$. The check of the
+    /// [`separation`](crate::separation) module decides it, after the fit
+    /// and only when the fit does not itself show that no direction
+    /// separates the rows, and the columns it finds are recorded in the
+    /// fit's diagnostics. With a nonzero [`ridge`](Self::ridge) the
+    /// penalised likelihood has a finite maximum along every penalised
+    /// coefficient, so only the intercept can go to infinity, when every
+    /// row has the same outcome at a bound of its range (every binomial
+    /// outcome 0 or every one 1, every count 0), and only that is checked.
     ///
     /// # Errors
     ///
     /// [`FitError::Refused`], with the fit, when it did not converge or the
-    /// classes are separated and the policy does not accept it.
+    /// rows are separated and the policy does not accept it.
     /// [`FitError::Failed`] with [`Error::Input`] for a control outside its
     /// range or a family parameter outside its range,
     /// [`Error::Unsupported`] for a link the family does not take (see
@@ -1040,23 +1059,23 @@ impl Glm {
     /// outside the family's support, [`Error::NoValidStart`] and
     /// [`Error::StepHalving`] when the iteration leaves the family's domain,
     /// [`Error::Refused`] coded `fit.separation`, with the separated
-    /// columns in its diagnostics, when the classes are separated and the
-    /// iteration fails,
+    /// columns in its diagnostics, when the rows are separated and the
+    /// iteration fails, [`Error::Programme`] when the separation check's
+    /// simplex method fails,
     /// and [`Error::Design`] and [`Error::Solve`] when the normal equations
     /// cannot be formed or solved.
-    ///
-    /// [`separation::check`]: crate::separation::check
     pub fn fit_data(&self, data: &GlmData<'_>) -> Result<GlmFit, FitError<GlmFit, Error>> {
         self.check_controls(data)?;
-        let separated = if self.policy.get_separation().accepts() || !self.binary_logistic() {
-            None
-        } else {
-            let check = crate::separation::check(data)?;
-            check.separated().then(|| check.infinite())
-        };
+        let rows = self
+            .separation_rows()
+            .filter(|_| !self.policy.get_separation().accepts());
         let fit = match self.irls(data) {
             Ok(fit) => fit,
             Err(error) => {
+                let separated = match rows {
+                    Some(rows) => self.separated_columns(data, rows, None)?,
+                    None => None,
+                };
                 return Err(FitError::Failed(match separated {
                     Some(columns) => {
                         let names = crate::tidy::names_of(data.names(), data.x().ncols());
@@ -1067,8 +1086,35 @@ impl Glm {
                 }));
             }
         };
+        let separated = match rows {
+            Some(rows) => self.separated_columns(data, rows, Some(&fit))?,
+            None => None,
+        };
         let fit = fit.with_separation(separated);
         FitError::check(fit, ORIGIN)
+    }
+
+    /// The columns of `data` whose estimates separation sends to infinity
+    /// for the rows signed by `rows`, `None` when it finds none: under a
+    /// ridge only the intercept's, otherwise those of the
+    /// [`separation`](crate::separation) programmes, which do not run when
+    /// `fit` certifies that the rows are not separated.
+    fn separated_columns(
+        &self,
+        data: &GlmData<'_>,
+        rows: crate::separation::Rows,
+        fit: Option<&GlmFit>,
+    ) -> Result<Option<Vec<usize>>, Error> {
+        if self.ridge != 0.0 {
+            return Ok(
+                crate::separation::constant_at_bound(data, rows).then(|| vec![0]),
+            );
+        }
+        if fit.is_some_and(|fit| crate::separation::certified(fit, data, rows)) {
+            return Ok(None);
+        }
+        let check = crate::separation::check_rows(data, rows)?;
+        Ok(check.separated().then(|| check.infinite()))
     }
 
     /// [`fit_data`](Self::fit_data) accepting every concern, for a fit
@@ -1077,11 +1123,26 @@ impl Glm {
         self.lenient().fit_data(data).map_err(Error::from)
     }
 
-    /// Whether the family and link are those whose estimates separation
-    /// sends to infinity.
-    const fn binary_logistic(&self) -> bool {
-        matches!(self.family, Family::Binomial | Family::QuasiBinomial)
-            && matches!(self.link, Link::Logit | Link::Probit | Link::Cloglog)
+    /// How separation signs the rows of the outcome for the family and
+    /// link, `None` where no estimate can go to infinity: the binomial
+    /// families with the logit, probit and complementary log-log links, and
+    /// the count families and the Tweedie family with zeros under the log
+    /// link.
+    pub(crate) fn separation_rows(&self) -> Option<crate::separation::Rows> {
+        use crate::separation::Rows;
+        match (self.family, self.link) {
+            (Family::Binomial | Family::QuasiBinomial, Link::Logit | Link::Probit | Link::Cloglog) => {
+                Some(Rows::Binomial)
+            }
+            (
+                Family::Poisson | Family::QuasiPoisson | Family::NegativeBinomial { .. },
+                Link::Log,
+            ) => Some(Rows::Count),
+            (Family::Tweedie { power }, Link::Log) if (1.0..2.0).contains(&power) => {
+                Some(Rows::Count)
+            }
+            _ => None,
+        }
     }
 
     /// The checks of the controls and the data that come before any fit.

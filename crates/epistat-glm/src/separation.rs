@@ -117,6 +117,41 @@
 //! out changes no pivot and so no bit of a result. It does not depend on the
 //! number of threads.
 //!
+//! # A certificate from the fit
+//!
+//! [`Glm::fit_data`](crate::Glm::fit_data) fits first and runs the
+//! programmes only when the fit does not already show that no direction
+//! separates the rows. By Stiemke's theorem of the alternative \[3\], no
+//! $d \ne 0$ has $\bar x_i^\top d \ge 0$ for every signed row exactly when some
+//! $\mu \gt 0$ has $\sum_i \mu_i \bar x_i = 0$, the columns being independent. The
+//! score of the fit is such a sum: with $g_i = \mu^{\prime}(\eta_i) / V(\mu_i)$ and
+//! prior weight $w_i$, a binomial row has the multipliers
+//! $w_i g_i y_i (1 - \mu_i)$ of $x_i$ and $w_i g_i (1 - y_i) \mu_i$ of $-x_i$, and a
+//! count $w_i g_i y_i$ and $w_i g_i \mu_i$. They are positive where the signed
+//! rows exist, and their sum over the signed rows is the score, 0 at the
+//! maximum. One Newton correction with $H = X^\top W X$, the information the
+//! fit's covariance inverts, gives multipliers $\mu^{\prime}$ with a residual
+//! $r = \sum_i \mu^{\prime}_i \bar x_i$ at the level of rounding. Giving each signed row
+//! the share $D_i$ of its row's working weight (half for a row that enters
+//! twice), a further correction $D_i \bar x_i^\top H^{-1} r$ makes the sum
+//! exactly 0, and since $D_i \bar x_i^\top H^{-1} \bar x_i \le 1$, a leverage, it keeps
+//! every multiplier positive when
+//!
+//! $$
+//! \sqrt{r^\top H^{-1} r} \lt \min_i \mu^{\prime}_i / \sqrt{D_i}.
+//! $$
+//!
+//! The left side is bounded above by twice the sum of that norm, from the
+//! fit's inverse, and $\sum_j e_j \sqrt{(H^{-1})_{jj}}$, with
+//! $e_j = \gamma_m \sum_i \mu^{\prime}_i \lvert x_{ij} \rvert$ the rounding bound of entry
+//! $j$ of $r$, a sum over the $m$ signed rows \[6\]. The inverse is checked
+//! along $r$ against $H$ itself. Under separation the multipliers of the
+//! separated rows go to 0 with their fitted means at a bound, and no such
+//! sum exists, so the bound fails and the programmes decide. The
+//! certificate costs a few passes over the design, against the fit's
+//! several passes that each form $X^\top W X$. It leaves every result as the
+//! programmes give it: where it holds they find no separating direction.
+//!
 //! # References
 //!
 //! 1. Albert A, Anderson JA. On the existence of maximum likelihood
@@ -132,6 +167,8 @@
 //! 5. Haberman SJ. The Analysis of Frequency Data. Chicago: University of
 //!    Chicago Press; 1974. Theorem 2.3, the existence of maximum likelihood
 //!    estimates in log-linear models.
+//! 6. Higham NJ. Accuracy and Stability of Numerical Algorithms. 2nd ed.
+//!    Philadelphia: SIAM; 2002. Chapter 4, the error of a sum.
 
 use core::fmt;
 use core::hash::{BuildHasherDefault, Hasher};
@@ -141,9 +178,11 @@ use std::collections::hash_map::Entry;
 use epistat_core::InputError;
 use epistat_optim::simplex::DenseSimplex;
 
-use crate::columns::{column_slices, contiguous_copy};
+use rayon::prelude::*;
+
+use crate::columns::{column_slices, contiguous_copy, linear_predictor_into};
 use crate::fit::exact_independent_columns;
-use crate::{Error, GlmData};
+use crate::{Error, GlmData, GlmFit};
 
 /// A component of a separating direction at or below this, times its
 /// column's scale, is read as 0, as the module documentation derives.
@@ -580,7 +619,13 @@ fn infeasible(columns: Vec<f64>, g: &[f64]) -> Result<bool, Error> {
 /// when no row has a positive weight, and [`Error::Programme`] when the
 /// simplex method fails.
 pub fn check(data: &GlmData<'_>) -> Result<SeparationCheck, Error> {
-    let signed = Signed::of(data, Rows::Binomial)?;
+    check_rows(data, Rows::Binomial)
+}
+
+/// [`check`] with the rows signed by `rows`: a binomial proportion or a
+/// count.
+pub(crate) fn check_rows(data: &GlmData<'_>, rows: Rows) -> Result<SeparationCheck, Error> {
+    let signed = Signed::of(data, rows)?;
     let p = signed.p;
     let mut limits = vec![None; p];
     let mut direction = vec![None; p];
@@ -702,6 +747,178 @@ pub(crate) fn separated_rows(
         direction,
         separated,
     }))
+}
+
+/// Whether every row of positive weight of `data` has the same outcome at a
+/// bound of its range, signed by `rows`: every binomial outcome 0 or every
+/// one 1, or every count 0. The intercept is then the one coefficient a
+/// ridge leaves free to go to infinity.
+pub(crate) fn constant_at_bound(data: &GlmData<'_>, rows: Rows) -> bool {
+    let (y, weights) = (data.y(), data.weights());
+    let mut used = (0..y.len()).filter(|&i| weights.is_none_or(|w| w[i] > 0.0));
+    let Some(first) = used.next() else {
+        return false;
+    };
+    let outcome = |i: usize| match rows {
+        Rows::Binomial if y[i] >= 1.0 => Some(true),
+        Rows::Binomial | Rows::Count if y[i] <= 0.0 => Some(false),
+        _ => None,
+    };
+    let Some(side) = outcome(first) else {
+        return false;
+    };
+    used.all(|i| outcome(i) == Some(side))
+}
+
+/// Whether the fit `fit` of `data` shows that no direction separates the
+/// rows of its outcome signed by `rows`, so that the linear programmes need
+/// not run; see the [module documentation](self#a-certificate-from-the-fit).
+/// `false` says only that the fit does not show it.
+pub(crate) fn certified(fit: &GlmFit, data: &GlmData<'_>, rows: Rows) -> bool {
+    certificate(fit, data, rows).unwrap_or(false)
+}
+
+/// [`certified`], `None` where a quantity it needs is undefined.
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "a count of signed rows, far below 2^53"
+)]
+fn certificate(fit: &GlmFit, data: &GlmData<'_>, rows: Rows) -> Option<bool> {
+    let kept: Vec<usize> = fit
+        .estimates()
+        .iter()
+        .enumerate()
+        .filter_map(|(j, b)| b.map(|_| j))
+        .collect();
+    if kept.is_empty() {
+        return Some(true);
+    }
+    let k = kept.len();
+    // The inverse of H = X'WX over the kept columns, W the working weights
+    // the fit's covariance was formed with.
+    let dispersion = fit.dispersion().filter(|d| d.is_finite() && *d > 0.0)?;
+    let covariance = fit.information_covariance();
+    let mut inverse = vec![0.0; k * k];
+    for (a, &i) in kept.iter().enumerate() {
+        for (b, &j) in kept.iter().enumerate() {
+            inverse[a * k + b] = covariance.get(i, j)? / dispersion;
+        }
+    }
+    let times = |v: &[f64]| -> Vec<f64> {
+        (0..k)
+            .map(|a| inverse[a * k..][..k].iter().zip(v).map(|(c, x)| c * x).sum())
+            .collect()
+    };
+    let (x, y, weights) = (data.x(), data.y(), data.weights());
+    let copy = contiguous_copy(x);
+    let all = column_slices(x, &copy);
+    let columns: Vec<&[f64]> = kept.iter().map(|&j| all[j]).collect();
+    let (mu, eta, working) = (fit.fitted(), fit.linear_predictor(), fit.working_weights());
+    let (family, link) = (fit.family(), fit.link());
+    let n = y.len();
+    // The multipliers of each row's signed rows, `plus` of $x_i$ and `minus`
+    // of $-x_i$, 0 for a signed row that is absent, and the share of the
+    // row's working weight each takes in the correction.
+    let mut plus = vec![0.0; n];
+    let mut minus = vec![0.0; n];
+    let mut share_plus = vec![0.0; n];
+    let mut share_minus = vec![0.0; n];
+    let mut signed = 0_usize;
+    for i in 0..n {
+        let w = weights.map_or(1.0, |w| w[i]);
+        if w <= 0.0 {
+            continue;
+        }
+        let (has_plus, has_minus) = match rows {
+            Rows::Binomial => (y[i] > 0.0, y[i] < 1.0),
+            Rows::Count => (y[i] > 0.0, true),
+        };
+        let slope = link.derivative(eta[i]) / family.variance(mu[i]);
+        let (a, b) = match rows {
+            Rows::Binomial => (w * slope * y[i] * (1.0 - mu[i]), w * slope * (1.0 - y[i]) * mu[i]),
+            Rows::Count => (w * slope * y[i], w * slope * mu[i]),
+        };
+        if (has_plus && !(a > 0.0 && a.is_finite())) || (has_minus && !(b > 0.0 && b.is_finite())) {
+            return Some(false);
+        }
+        let both = has_plus && has_minus;
+        let share = if both { working[i] / 2.0 } else { working[i] };
+        if has_plus {
+            plus[i] = a;
+            share_plus[i] = share;
+            signed += 1;
+        }
+        if has_minus {
+            minus[i] = b;
+            share_minus[i] = share;
+            signed += 1;
+        }
+    }
+    // X' v over the kept columns, each column's sum in row order.
+    let transposed = |v: &[f64]| -> Vec<f64> {
+        columns
+            .par_iter()
+            .map(|column| column.iter().zip(v).map(|(x, v)| x * v).sum())
+            .collect()
+    };
+    let difference: Vec<f64> = plus.iter().zip(&minus).map(|(a, b)| a - b).collect();
+    let step = times(&transposed(&difference));
+    let mut along = vec![0.0; n];
+    linear_predictor_into(&columns, &step, None, &mut along);
+    for i in 0..n {
+        if plus[i] > 0.0 {
+            plus[i] -= share_plus[i] * along[i];
+            if !(plus[i] > 0.0) {
+                return Some(false);
+            }
+        }
+        if minus[i] > 0.0 {
+            minus[i] += share_minus[i] * along[i];
+            if !(minus[i] > 0.0) {
+                return Some(false);
+            }
+        }
+    }
+    let difference: Vec<f64> = plus.iter().zip(&minus).map(|(a, b)| a - b).collect();
+    let residual = transposed(&difference);
+    // The rounding of `residual`: each entry is a sum of `signed` terms.
+    let unit = f64::EPSILON / 2.0;
+    let gamma = signed as f64 * unit / (1.0 - signed as f64 * unit);
+    let rounding: f64 = columns
+        .par_iter()
+        .map(|column| {
+            column
+                .iter()
+                .zip(plus.iter().zip(&minus))
+                .map(|(x, (a, b))| x.abs() * (a + b))
+                .sum::<f64>()
+        })
+        .collect::<Vec<f64>>()
+        .iter()
+        .enumerate()
+        .map(|(a, size)| gamma * size * inverse[a * k + a].max(0.0).sqrt())
+        .sum();
+    // The H^{-1} norm of the residual, from the fit's inverse and, as a
+    // check of that inverse along it, from H itself.
+    let z = times(&residual);
+    let quadratic: f64 = residual.iter().zip(&z).map(|(r, z)| r * z).sum();
+    linear_predictor_into(&columns, &z, None, &mut along);
+    let direct: f64 = along
+        .iter()
+        .zip(working)
+        .map(|(v, w)| w * v * v)
+        .sum();
+    if !(quadratic >= 0.0 && direct.is_finite()) || (direct - quadratic).abs() > 0.5 * quadratic {
+        return Some(false);
+    }
+    let bound = 2.0 * (quadratic.max(direct).sqrt() + rounding);
+    // The smallest multiplier against the square root of its share.
+    let room = (0..n)
+        .flat_map(|i| [(plus[i], share_plus[i]), (minus[i], share_minus[i])])
+        .filter(|&(_, share)| share > 0.0)
+        .map(|(m, share)| m / share.sqrt())
+        .fold(f64::INFINITY, f64::min);
+    Some(bound.is_finite() && bound < room)
 }
 
 #[cfg(test)]
