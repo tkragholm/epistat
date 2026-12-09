@@ -33,14 +33,121 @@
 //! Rows of weight 0 are left out, as the fits do. A value that is not finite
 //! is an error.
 
+use core::fmt;
 use std::collections::HashMap;
 
-use epistat_core::check;
+use epistat_core::role::{Role, Weights};
+use epistat_core::{CodeOrder, InputError, Missing, Table, check};
 use epistat_linalg::MatRef;
+use epistat_linalg::design::{Design, Intercept, Terms};
 
+use crate::bind::{self, Kept, Roles};
 use crate::check::{check_lengths, check_row_count, refuse_non_finite_matrix};
 use crate::error::{Error, Result};
-use crate::surv::SurvData;
+use crate::surv::{Surv, SurvData};
+
+epistat_core::spec! {
+    /// The matched sets of a conditional logistic model, or the strata of a
+    /// stratified Cox model, that carry information about the covariates:
+    /// the sets or strata and the terms by column name, with the outcome as
+    /// a binary case column or as a survival outcome.
+    ///
+    /// [`apply`](Self::apply) gives the [`InformativeSets`]. With
+    /// [`outcome`](Self::outcome) the sets are those of [`Clogit`](crate::Clogit),
+    /// with [`surv`](Self::surv) the strata of [`Cox`](crate::Cox); exactly
+    /// one is set. See the [module documentation](self) for what the count
+    /// means in each.
+    ///
+    /// ```
+    /// use epistat_core::Table;
+    /// use epistat_survival::informative::Informative;
+    ///
+    /// let data = Table::builder()
+    ///     .col("set", [1, 1, 2, 2])
+    ///     .col("case", [1, 0, 1, 0])
+    ///     .col("exposed", [1.0, 0.0, 1.0, 1.0])
+    ///     .build()?;
+    /// let sets = Informative::new("set", "exposed").outcome("case").apply(&data)?;
+    /// assert_eq!(sets.n_informative_sets, 1);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct Informative {
+        required {
+            /// The column of the matched set or stratum.
+            strata / get_strata: String as into, r _;
+            /// The covariates, built without an intercept.
+            terms / get_terms: Terms as into, r _;
+        }
+        optional {
+            /// What a null in a column a role reads does.
+            missing / get_missing: Missing = Missing::Error, r _;
+            /// The order in which the sets are numbered.
+            code_order / get_code_order: CodeOrder = CodeOrder::Natural, r _;
+        }
+        maybe {
+            /// The binary column of the cases, for matched sets.
+            outcome / get_outcome: String as into, r _;
+            /// The survival outcome, for the strata of a Cox model.
+            surv / get_surv: Surv, r _;
+            /// The column of the case weights; a row of weight 0 is left
+            /// out.
+            weights / get_weights: Weights as into, r _;
+        }
+    }
+}
+
+impl Informative {
+    /// The informative sets or strata of `data`.
+    ///
+    /// # Errors
+    ///
+    /// An input error when neither or both of the outcome and the survival
+    /// outcome are set, for a column that is missing, of the wrong kind or
+    /// null, and the errors of the engine forms
+    /// [`informative_sets`](crate::engine::informative::informative_sets) and
+    /// [`informative_strata`](crate::engine::informative::informative_strata).
+    pub fn apply(&self, data: &Table<'_>) -> Result<InformativeSets> {
+        let roles = Roles {
+            surv: self.get_surv(),
+            strata: Some(self.get_strata()),
+            weights: self.get_weights(),
+            order: *self.get_code_order(),
+            terms: Some(self.get_terms()),
+            ..Roles::default()
+        };
+        let mut columns = roles.columns();
+        columns.extend(self.get_outcome().map(String::as_str));
+        let kept = Kept::rows(data, &columns, *self.get_missing(), None)?;
+        let table = kept.table(data);
+        match (self.get_outcome(), self.get_surv()) {
+            (Some(outcome), None) => {
+                let case = Role::new("outcome", outcome).binary(table)?;
+                let set = Role::new("strata", self.get_strata()).code(table, *self.get_code_order())?;
+                let weights = self.get_weights().map(|w| w.read(table)).transpose()?;
+                let design = Design::build(self.get_terms(), table, Intercept::Absorbed)?;
+                let case: Vec<bool> = case.values().to_vec();
+                informative_sets(
+                    &case,
+                    set.codes().values(),
+                    design.x(),
+                    weights.as_ref().map(|w| w.values()),
+                )
+            }
+            (None, Some(_)) => {
+                let bound = bind::bind(&roles, table, None)?;
+                let design = bound
+                    .design()
+                    .ok_or_else(|| Error::internal("the specification has terms"))?;
+                informative_strata(&bound.data()?, design.x())
+            }
+            (None, None) => Err(InputError::RoleNotSet { role: "outcome" }.into()),
+            (Some(_), Some(_)) => Err(Error::options(
+                "outcome and surv: set one, the cases of matched sets or the outcome of a Cox model",
+            )),
+        }
+    }
+}
 
 pub(crate) mod engine;
 #[allow(unused_imports)]
@@ -97,6 +204,45 @@ pub struct InformativeSets {
 }
 
 
+
+impl fmt::Display for InformativeSets {
+    /// The informative sets of all, with their rows and cases.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "{} of {} sets informative, with {} of {} rows and {} cases",
+            self.n_informative_sets,
+            self.n_sets,
+            self.n_informative_rows,
+            self.n_rows,
+            self.n_informative_cases
+        )
+    }
+}
+
+impl InformativeSets {
+    /// One row per set: `set`, its code, `rows`, `cases`, `varies` and
+    /// `informative`.
+    ///
+    /// # Panics
+    ///
+    /// Never: the columns have one length and distinct names.
+    #[must_use]
+    pub fn to_table(&self) -> Table<'static> {
+        let sets = &self.sets;
+        Table::builder()
+            .col("set", sets.iter().map(|s| s.set).collect::<Vec<u32>>())
+            .col("rows", sets.iter().map(|s| s.rows as u64).collect::<Vec<u64>>())
+            .col("cases", sets.iter().map(|s| s.cases as u64).collect::<Vec<u64>>())
+            .col("varies", sets.iter().map(|s| s.varies).collect::<Vec<bool>>())
+            .col(
+                "informative",
+                sets.iter().map(SetInformation::is_informative).collect::<Vec<bool>>(),
+            )
+            .build()
+            .expect("the columns have one length and distinct names")
+    }
+}
 
 #[expect(
     clippy::float_cmp,
