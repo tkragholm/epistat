@@ -251,8 +251,8 @@ pub(super) fn combine_posteriors(chains: &[MtpPosteriorSamples]) -> MtpPosterior
 /// the inverse of information plus prior precision of $\alpha$ and of $\beta$ at the
 /// baseline estimate, and the squared initial scale of $\log \omega^2$ from `tuning`.
 /// A subject's random-effect step is $2.38 / \sqrt{d}$ times the Cholesky factor of the
-/// current random-effects covariance, with $d$ the random effects of a subject, the scale that suits a conditional posterior close to
-/// the random-effects prior.
+/// current random-effects covariance, with $d$ the random effects of a subject: the
+/// scale that suits a conditional posterior close to the random-effects prior.
 pub(super) fn build_initial_proposal_scales(
     input: &LongitudinalInput,
     row_to_subject: &[usize],
@@ -443,7 +443,7 @@ pub(super) fn run_mcmc_chain(
 
 /// One Robbins-Monro step of every step size from the acceptance rates in `counts`, the
 /// counts of the last interval. A scale whose block made no proposal in the interval,
-/// such as `kappa` under the log-normal positive part, is left as it is.
+/// such as $\kappa$ under the log-normal positive part, is left as it is.
 pub(super) fn adapt_proposal_scales(
     proposal_scales: &mut ProposalScales,
     counts: &AcceptanceCounts,

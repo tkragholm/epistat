@@ -5,7 +5,7 @@
 //! criteria and $K$-fold cross-validated metrics, with the Tweedie powers ranked
 //! on their own. [`CrossValidate`] runs the cross-validation alone and
 //! [`select`] fits a grid of Tweedie powers and the log-normal model, with the
-//! classic Park test. Each names the models by [`Candidate`].
+//! classic Park test \[1, 2\]. Each names the models by [`Candidate`].
 //!
 //! [`Compare`] and [`CrossValidate`] read the outcome, the covariates, the
 //! weights and the clusters from a table by the names their setters give, as
@@ -77,6 +77,14 @@
 //! # Weights
 //!
 //! Every fit uses the weights and clusters of the data.
+//!
+//! # References
+//!
+//! 1. Park RE. Estimation with heteroscedastic error terms. Econometrica.
+//!    1966;34(4):888.
+//! 2. Manning WG, Mullahy J. Estimating log models: to transform or not to
+//!    transform? J Health Econ. 2001;20(4):461-94.
+//!    doi:10.1016/S0167-6296(01)00086-8
 
 use epistat_core::role::Weights;
 use epistat_core::{Acceptances, CaseWeights, Diagnostics, Missing, Table, WeightKind, check};
@@ -534,9 +542,10 @@ impl CrossValidation {
     }
 }
 
-/// The classic Park test: the slope of $\log (y - \hat\mu)^2$ on $\log \hat\mu$
+/// The classic Park test of Park (1966): the slope of $\log (y - \hat\mu)^2$ on $\log \hat\mu$
 /// from a gamma fit of the positive outcomes, an estimate of the power of the mean in
-/// the variance.
+/// the variance. It is biased where the modified test of Manning and Mullahy (2001) is
+/// not, and reported for comparison. The [module](self#references) lists both papers.
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ParkTest {

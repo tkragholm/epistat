@@ -167,6 +167,14 @@ pub struct PosteriorPredictiveSummary {
 /// - posterior interval for Brier score of positive-probability predictions,
 /// - calibration bins comparing posterior-mean predicted probability against observed rates.
 ///
+/// In each draw, at random effects of zero, over the $n$ rows with
+/// $p_i = \operatorname{expit}(x_i^\top \alpha)$ and $\nu_i = \exp(v_i^\top \beta)$, the
+/// three quantities are
+///
+/// $$
+/// \frac{1}{n} \sum_i (1 - p_i), \qquad \frac{1}{n} \sum_i \nu_i, \qquad \frac{1}{n} \sum_i \left( p_i - \mathbf{1}(y_i > 0) \right)^2.
+/// $$
+///
 /// # Errors
 ///
 /// Returns `Error` if inputs/draws are invalid.

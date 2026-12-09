@@ -302,7 +302,7 @@ impl RowLikelihoodCache {
         self.total = total;
     }
 
-    /// Accept a `kappa` proposal: only the row log-likelihoods change.
+    /// Accept a $\kappa$ proposal: only the row log-likelihoods change.
     const fn accept_rows(&mut self, row_scratch: &mut Vec<f64>, total: f64) {
         std::mem::swap(&mut self.row_log_likelihood, row_scratch);
         self.total = total;
