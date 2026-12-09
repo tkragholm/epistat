@@ -31,7 +31,8 @@
 //! | [`day`], [`Day`] | civil dates as `i64` days since 1970-01-01, and one such date |
 //! | [`CaseWeights`], [`WeightKind`] | a checked column of case weights and what they mean |
 //! | [`check`], [`InputError`] | the input checks every estimator shares |
-//! | [`ErrorKind`], [`Classify`] | what kind of failure an error is, and its stable code |
+//! | [`ErrorKind`], [`Classify`], [`Concept`] | what kind of failure an error is, and its stable code |
+//! | [`spec!`], [`Specification`] | a method's specification type, and its setters as data |
 //!
 //! An estimate with its interval, built and printed:
 //!
@@ -147,6 +148,7 @@ pub use policy::{
 pub use probability::{OpenProbability, Probability};
 pub use propensity::{PropensityRule, Stabilisation};
 pub use refusal::{FitError, Refusal, Refused};
+pub use spec::Specification;
 pub use time::{Horizon, Per, TimeUnit};
 pub use weights::{CaseWeights, WeightKind};
 

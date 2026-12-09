@@ -7,7 +7,7 @@
 //! setter named after each field sets the rest:
 //!
 //! ```
-//! use epistat_core::{Estimand, FitPolicy, Level, OpenProbability};
+//! use epistat_core::{Estimand, FitPolicy, Horizon, Level, OpenProbability, PropensityRule};
 //!
 //! epistat_core::spec! {
 //!     /// Augmented inverse probability weighting, as an example.
@@ -20,19 +20,19 @@
 //!         optional {
 //!             /// The level of the intervals.
 //!             level / get_level: Level = Level::P95, r "conf.level";
-//!             /// What the propensity model accepts of its own fit.
-//!             propensity_policy / get_propensity_policy: FitPolicy = FitPolicy::strict(), r _;
-//!         }
+//!             /// What the outcome and propensity models accept of their
+//!             /// own fits.
+//!             nuisance_policy / get_nuisance_policy: FitPolicy = FitPolicy::strict(), r _;
+//!             /// What is done with propensities near 0 or 1.
+//!             propensity_rule / get_propensity_rule: PropensityRule = PropensityRule::None, r "trim";
 //!             /// The number of folds of cross-fitting.
 //!             folds / get_folds: u32 = 5, r "V";
 //!         }
 //!         maybe {
 //!             /// The column of the outcome.
 //!             outcome / get_outcome: String as into, r "outcome";
-//!             /// The propensity score below which rows are trimmed.
-//!             trim / get_trim: OpenProbability, r "trim";
-//!             /// The columns the propensity model adjusts for.
-//!             confounders / get_confounders: Vec<String> as list, r "W";
+//!             /// The times at which risks are compared.
+//!             horizons / get_horizons: Vec<Horizon> as list, r "times";
 //!         }
 //!     }
 //! }
@@ -40,13 +40,14 @@
 //! let aipw = Aipw::new(Estimand::Att)
 //!     .outcome("mace")
 //!     .folds(10)
-//!     .trim(OpenProbability::new(0.01)?)
-//!     .confounders(["age", "sex"])
-//!     .propensity_policy(FitPolicy::strict().accept_separation());
+//!     .propensity_rule(PropensityRule::trim_symmetric(OpenProbability::new(0.01)?))
+//!     .horizons([1.0, 5.0])
+//!     .nuisance_policy(FitPolicy::strict().accept_separation());
 //! assert_eq!(*aipw.get_estimand(), Estimand::Att);
 //! assert_eq!(aipw.get_outcome().map(String::as_str), Some("mace"));
 //! assert_eq!(*aipw.get_folds(), 10);
 //! assert_eq!(*aipw.get_level(), Level::P95);
+//! assert_eq!(aipw.get_horizons().map(Vec::len), Some(2));
 //! # Ok::<(), epistat_core::InputError>(())
 //! ```
 //!
@@ -93,6 +94,106 @@
 //! The attributes written before `struct`, such as `#[derive(..)]`, go onto
 //! the type. Because the fields are private, a new option is an addition
 //! that breaks no caller.
+//!
+//! The type also implements [`Specification`], whose
+//! [`SETTERS`](Specification::SETTERS) lists every field with its type, R
+//! argument and group. A binding reads its keyword names from it, and a
+//! test checks every specification's names against one vocabulary. A
+//! specification written by hand, such as one with a type parameter,
+//! implements [`Specification`] itself in the same form.
+
+/// A method's specification: the names of its setters, as data.
+///
+/// ```
+/// use epistat_core::spec::{SetterKind, Specification};
+/// use epistat_core::Level;
+///
+/// epistat_core::spec! {
+///     /// A test, as an example.
+///     #[derive(Clone, Debug)]
+///     pub struct Example {
+///         optional {
+///             /// The level of the interval.
+///             level / get_level: Level = Level::P95, r "conf.level";
+///         }
+///     }
+/// }
+///
+/// let level = &Example::SETTERS[0];
+/// assert_eq!(level.name, "level");
+/// assert_eq!(level.ty, "Level");
+/// assert_eq!(level.r, Some("conf.level"));
+/// assert_eq!(level.kind, SetterKind::Optional);
+/// assert_eq!(level.default, Some("Level::P95"));
+/// ```
+pub trait Specification {
+    /// Every setter, in the order the fields are written: required, then
+    /// optional, then maybe.
+    const SETTERS: &'static [Setter];
+
+    /// The setter named `name`, if the specification has one.
+    #[must_use]
+    fn setter(name: &str) -> Option<&'static Setter> {
+        Self::SETTERS.iter().find(|setter| setter.name == name)
+    }
+}
+
+/// Which group of [`spec!`](crate::spec!) a field is in.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum SetterKind {
+    /// A parameter of `new`, with no default.
+    Required,
+    /// A field with a default.
+    Optional,
+    /// A field that is `None` until set.
+    Maybe,
+}
+
+/// One setter of a specification.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Setter {
+    /// The setter's name, which is also the field's and the serde key.
+    pub name: &'static str,
+    /// The field's type as written, such as `"Level"` or `"Vec<String>"`.
+    pub ty: &'static str,
+    /// The R argument the setter follows, `None` for an epistat option.
+    pub r: Option<&'static str>,
+    /// The group the field is in.
+    pub kind: SetterKind,
+    /// The default as written, for an optional field.
+    pub default: Option<&'static str>,
+}
+
+impl Setter {
+    /// A setter with every part given; [`spec!`](crate::spec!) writes these.
+    #[must_use]
+    pub const fn new(
+        name: &'static str,
+        ty: &'static str,
+        r: Option<&'static str>,
+        kind: SetterKind,
+        default: Option<&'static str>,
+    ) -> Self {
+        Self {
+            name,
+            ty,
+            r,
+            kind,
+            default,
+        }
+    }
+
+    /// The last path segment of the type without its generic arguments:
+    /// `"Terms"` for `"epistat_linalg::design::Terms"`, `"Vec"` for
+    /// `"Vec<String>"`.
+    #[must_use]
+    pub fn type_name(&self) -> &'static str {
+        let head = self.ty.split('<').next().unwrap_or(self.ty);
+        head.rsplit("::").next().unwrap_or(head).trim()
+    }
+}
 
 /// A list field of a specification, written `as list` in [`spec!`]: the
 /// type of its items.
@@ -117,6 +218,12 @@ macro_rules! spec {
     };
     (@r $r:literal) => {
         concat!("Follows R's `", $r, "`.")
+    };
+    (@rname _) => {
+        ::core::option::Option::None
+    };
+    (@rname $r:literal) => {
+        ::core::option::Option::Some($r)
     };
     (@arg $ty:ty) => {
         $ty
@@ -239,6 +346,38 @@ macro_rules! spec {
                     self.$mfield.as_ref()
                 }
             )*)?
+        }
+
+        impl $crate::spec::Specification for $name {
+            const SETTERS: &'static [$crate::spec::Setter] = &[
+                $($(
+                    $crate::spec::Setter::new(
+                        stringify!($rfield),
+                        stringify!($rty),
+                        $crate::spec!(@rname $rr),
+                        $crate::spec::SetterKind::Required,
+                        ::core::option::Option::None,
+                    ),
+                )*)?
+                $($(
+                    $crate::spec::Setter::new(
+                        stringify!($ofield),
+                        stringify!($oty),
+                        $crate::spec!(@rname $or),
+                        $crate::spec::SetterKind::Optional,
+                        ::core::option::Option::Some(stringify!($odefault)),
+                    ),
+                )*)?
+                $($(
+                    $crate::spec::Setter::new(
+                        stringify!($mfield),
+                        stringify!($mty),
+                        $crate::spec!(@rname $mr),
+                        $crate::spec::SetterKind::Maybe,
+                        ::core::option::Option::None,
+                    ),
+                )*)?
+            ];
         }
 
         #[cfg(feature = "serde")]
