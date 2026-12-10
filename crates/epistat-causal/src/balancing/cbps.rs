@@ -1932,7 +1932,7 @@ mod tests {
     #[test]
     fn the_exact_hessian_is_the_jacobian_of_the_gradient() {
         let n = 200;
-        let mut rng = epistat_rng::Stream::seeded(5);
+        let mut rng = epistat_rng::Stream::seeded(epistat_core::Seed(5));
         let x = Mat::from_fn(n, 3, |_, c| if c == 0 { 1.0 } else { rng.normal() });
         let t: Vec<bool> = (0..n)
             .map(|i| rng.uniform() < epistat_stats::logistic::expit(0.4 * x[(i, 1)] - 0.3))

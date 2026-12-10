@@ -2042,9 +2042,9 @@ mod tests {
         let column: Vec<f64> = x.iter().map(|&v| second(v)).collect();
         let design = Mat::from_fn(x.len(), 2, |i, j| if j == 0 { x[i] } else { column[i] });
         let fit = Glm::new(Family::Binomial, Link::Logit)
-            .fit(&glm_data(design.as_ref(), &y, None, None, Model::Fluctuation).unwrap())
+            .fit_data(&glm_data(design.as_ref(), &y, None, None, Model::Fluctuation).unwrap())
             .unwrap();
-        assert!(fit.converged && fit.coefficients[1].is_none());
+        assert!(fit.converged() && fit.estimates()[1].is_none());
         (fit, column)
     }
 
@@ -2069,7 +2069,7 @@ mod tests {
         assert_eq!(
             fluctuation_coefficient(&fit, 0, column.iter().copied(), ones(), Model::Fluctuation)
                 .unwrap(),
-            fit.coefficients[0].unwrap()
+            fit.estimates()[0].unwrap()
         );
     }
 }

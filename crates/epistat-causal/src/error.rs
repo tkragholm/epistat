@@ -358,7 +358,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn codes_are_unique_and_kinds_follow_the_variant() {
+    fn concepts_follow_the_variant() {
         let own = [
             Error::invalid("treatment", "both groups need persons"),
             Error::NoRows {
@@ -389,15 +389,23 @@ mod tests {
                 iterations: Some(25),
             },
         ];
-        epistat_testkit::assert_codes_unique("causal", &own);
-        epistat_testkit::assert_codes_documented(include_str!("error.rs"), &own);
-        assert_eq!(own[0].kind(), ErrorKind::Input);
-        assert_eq!(own[1].kind(), ErrorKind::Input);
-        assert_eq!(own[2].kind(), ErrorKind::Input);
-        for error in &own[3..] {
-            assert_eq!(error.kind(), ErrorKind::Numerical, "{error:?}");
-        }
-        assert_eq!(empty("treatment").code(), "input.empty");
+        epistat_testkit::assert_concepts_documented(include_str!("error.rs"), &own);
+        epistat_testkit::assert_origin(ORIGIN, &own);
+        let concepts: Vec<Concept> = own.iter().map(Classify::code).collect();
+        assert_eq!(
+            concepts,
+            [
+                Concept::Domain,
+                Concept::Empty,
+                Concept::Domain,
+                Concept::Separation,
+                Concept::Singular,
+                Concept::Singular,
+                Concept::Infeasible,
+                Concept::Numerical,
+            ]
+        );
+        assert_eq!(empty("treatment").code(), Concept::Empty);
         assert_eq!(
             Error::invalid_at("variable", 2, "needs two classes").to_string(),
             "variable 2: needs two classes"
@@ -408,13 +416,13 @@ mod tests {
                 iterations: None
             }
             .to_string(),
-            "the model of variable 1: no convergence"
+            "the model of variable 1: the search did not converge"
         );
     }
 
     #[test]
     fn a_fit_keeps_its_convergence_and_aliasing_typed() {
         let aliased = Error::fit(Model::Outcome, epistat_glm::Error::Aliased { column: 2 });
-        assert_eq!(aliased.code(), "causal.aliased");
+        assert_eq!(aliased.code(), Concept::Singular);
     }
 }
