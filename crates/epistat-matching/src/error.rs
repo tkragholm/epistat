@@ -329,15 +329,6 @@ pub enum Error {
     /// `input.domain`: the selection was not paired.
     #[error("the selection was not paired; give mahvars to pair the selected units")]
     NotPaired,
-    /// `input.domain`: an exposure-density pair does not match
-    /// the cohort.
-    #[error("the pair of units {case_id} and {control_id} does not match the cohort")]
-    InconsistentPair {
-        /// The case's code.
-        case_id: u32,
-        /// The control's code.
-        control_id: u32,
-    },
     /// `input.unsorted`: the periods of a person do not
     /// increase.
     #[error(
@@ -745,18 +736,6 @@ pub enum Error {
         /// The number given.
         found: usize,
     },
-    /// `input.domain`: a unit of an imputed data set is not in the
-    /// first.
-    #[error(
-        "unit {id} of data set {set} is not in the first data set; \
-         the across approach needs the same units in every set"
-    )]
-    UnitsDiffer {
-        /// The data set.
-        set: usize,
-        /// The unit's code.
-        id: u32,
-    },
     /// `input.domain`: the group labels do not lie in `0..groups` with at
     /// least two groups, or the focal group is not one of them.
     #[error(
@@ -834,13 +813,6 @@ pub enum Error {
     /// and a whole-number ratio.
     #[error("pairing needs the ATT or the ATE and a whole-number ratio")]
     PairingNeedsWholeRatio,
-    /// `unsupported.combination`: reestimating the score is not available
-    /// with the across approach.
-    #[error(
-        "reestimate is not available with the across approach; \
-         the score is fitted in each set before it is averaged"
-    )]
-    ReestimateAcross,
     /// `fit.undefined`: no case and control form an admissible pair.
     #[error("no case and control form an admissible pair")]
     NoMatches,
@@ -1024,7 +996,6 @@ impl Classify for Error {
             | Self::UnknownControl { .. }
             | Self::NoFixedRoles { .. }
             | Self::NotPaired
-            | Self::InconsistentPair { .. }
             | Self::UnknownMember { .. }
             | Self::Binning { .. }
             | Self::InvalidElasticNet
@@ -1052,7 +1023,6 @@ impl Classify for Error {
             | Self::ZeroMatches
             | Self::Outcome { .. }
             | Self::Bootstrap
-            | Self::UnitsDiffer { .. }
             | Self::Groups { .. }
             | Self::Clusters
             | Self::NotOneTreated { .. }
@@ -1121,7 +1091,6 @@ impl Classify for Error {
             | Self::ReestimateWithoutDiscard
             | Self::SamplingWeightsNeedProfile
             | Self::PairingNeedsWholeRatio
-            | Self::ReestimateAcross
             | Self::RematchedWithReplacement => Concept::UnsupportedCombination,
             Self::ConstantCovariate(_)
             | Self::ZeroWithinGroupVariance { .. }
@@ -1283,10 +1252,6 @@ mod tests {
             Error::UnknownControl { id: 0 },
             Error::NoFixedRoles { output: "x" },
             Error::NotPaired,
-            Error::InconsistentPair {
-                case_id: 0,
-                control_id: 0,
-            },
             Error::PeriodsNotIncreasing { id: 0, period: 0 },
             Error::InconsistentDate { period: 0 },
             Error::DatesNotIncreasing { period: 0 },
@@ -1383,7 +1348,6 @@ mod tests {
             Error::TooFewRows,
             Error::Bootstrap,
             Error::TooFewSets { found: 0 },
-            Error::UnitsDiffer { set: 0, id: 0 },
             Error::Groups { groups: 0 },
             Error::Clusters,
             Error::EmptySupport { group: 0 },
@@ -1402,7 +1366,6 @@ mod tests {
             },
             Error::SamplingWeightsNeedProfile,
             Error::PairingNeedsWholeRatio,
-            Error::ReestimateAcross,
             Error::NoMatches,
             Error::Infeasible {
                 stratum: 0,
@@ -1462,7 +1425,6 @@ mod tests {
                 | Error::UnknownControl { .. }
                 | Error::NoFixedRoles { .. }
                 | Error::NotPaired
-                | Error::InconsistentPair { .. }
                 | Error::PeriodsNotIncreasing { .. }
                 | Error::InconsistentDate { .. }
                 | Error::DatesNotIncreasing { .. }
@@ -1531,7 +1493,6 @@ mod tests {
                 | Error::TooFewRows
                 | Error::Bootstrap
                 | Error::TooFewSets { .. }
-                | Error::UnitsDiffer { .. }
                 | Error::Groups { .. }
                 | Error::Clusters
                 | Error::EmptySupport { .. }
@@ -1544,7 +1505,6 @@ mod tests {
                 | Error::UnsupportedEstimand { .. }
                 | Error::SamplingWeightsNeedProfile
                 | Error::PairingNeedsWholeRatio
-                | Error::ReestimateAcross
                 | Error::NoMatches
                 | Error::Infeasible { .. }
                 | Error::TooLarge { .. }

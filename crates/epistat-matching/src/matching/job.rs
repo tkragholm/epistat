@@ -133,9 +133,6 @@ pub struct MatchJob<Mode, R, S, G = (), P = DefaultRiskSetPolicy> {
     strategy: S,
     constraints: G,
     risk_set_policy: P,
-    /// Strata keys that some case and some control must carry, or the job
-    /// refuses to run.
-    required_keys: Vec<&'static str>,
     record: PhantomData<R>,
 }
 
@@ -157,7 +154,6 @@ impl<'a, R: RoleIndexedRecord>
             strategy: RandomSelection::seeded(seed),
             constraints: (),
             risk_set_policy: DefaultRiskSetPolicy,
-            required_keys: Vec::new(),
             record: PhantomData,
         }
     }
@@ -181,7 +177,6 @@ impl<'a, R: MatchingRecord>
             strategy: RandomSelection::seeded(seed),
             constraints: (),
             risk_set_policy: DefaultRiskSetPolicy,
-            required_keys: Vec::new(),
             record: PhantomData,
         }
     }
@@ -287,7 +282,6 @@ where
             strategy,
             constraints: self.constraints,
             risk_set_policy: self.risk_set_policy,
-            required_keys: self.required_keys,
             record: PhantomData,
         }
     }
@@ -314,7 +308,6 @@ where
                 second: group,
             },
             risk_set_policy: self.risk_set_policy,
-            required_keys: self.required_keys,
             record: PhantomData,
         }
     }
@@ -363,7 +356,6 @@ where
             strategy: self.strategy,
             constraints: (self.constraints, constraint),
             risk_set_policy: self.risk_set_policy,
-            required_keys: self.required_keys,
             record: PhantomData,
         }
     }
@@ -400,7 +392,6 @@ where
             strategy: Rounds(self.strategy),
             constraints: self.constraints,
             risk_set_policy: self.risk_set_policy,
-            required_keys: self.required_keys,
             record: PhantomData,
         }
     }
@@ -578,7 +569,6 @@ where
             strategy: self.strategy,
             constraints: self.constraints,
             risk_set_policy,
-            required_keys: self.required_keys,
             record: PhantomData,
         }
     }
@@ -610,9 +600,6 @@ where
     {
         matched_estimand(self.criteria.estimand, "matching")?;
         self.constraints.check()?;
-        let cohort = self.mode.cohort;
-        let cases = cohort.iter().filter(|record| record.event_date().is_some());
-        require_keys(self.required_keys.iter().copied(), &cases, &cohort.iter())?;
         let window = birth_window(
             self.mode.birth_window_set && self.mode.distance_config.is_some(),
             &self.criteria,
@@ -683,11 +670,6 @@ where
     {
         matched_estimand(self.criteria.estimand, "matching")?;
         self.constraints.check()?;
-        require_keys(
-            self.required_keys.iter().copied(),
-            &self.mode.anchors.iter(),
-            &self.mode.candidates.iter(),
-        )?;
         let window = birth_window(
             self.mode.birth_window_set && self.mode.distance_config.is_some(),
             &self.criteria,

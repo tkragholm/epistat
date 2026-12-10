@@ -256,7 +256,7 @@ fn every_variant_kind_and_concept_is_stable() {
         Error::NoSharedStratum,
         Error::NoMatches,
         Error::SingularCovariance,
-        Error::ReestimateAcross,
+        Error::ReestimateWithoutDiscard,
         Error::UnknownColumn {
             name: "sex".into(),
             known: vec!["gender".into()],
