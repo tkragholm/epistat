@@ -5,6 +5,7 @@
 //! tails to the centre of each distribution, with both `I_x(a, b)` and its
 //! complement `I_y(b, a)`.
 
+use epistat_kernels::math;
 use epistat_stats::dist::beta::regularised;
 use epistat_stats::dist::gamma::ln_gamma;
 use epistat_testkit::load_json;
@@ -33,7 +34,7 @@ const CENTRED_FROM: f64 = 10.0;
 
 /// `z - ln(1 + z)`, accurate enough for a bound.
 fn gap(z: f64) -> f64 {
-    z - z.ln_1p()
+    z - math::ln_1p(z)
 }
 
 /// The relative error allowed in the tail that the function computes
@@ -70,12 +71,12 @@ fn direct_bound(a: f64, b: f64, x: f64, y: f64) -> f64 {
         a * gap(u) + b * gap(v) + a * u.abs() + b * v.abs() + 1.0
     } else {
         let (ln_x, ln_y) = if x <= y {
-            (x.ln(), (-x).ln_1p())
+            (math::ln(x), math::ln_1p(-x))
         } else {
-            ((-y).ln_1p(), y.ln())
+            (math::ln_1p(-y), math::ln(y))
         };
         let ln_beta = if large >= 1000.0 {
-            ln_gamma(small).abs() + small * large.ln() + small
+            ln_gamma(small).abs() + small * math::ln(large) + small
         } else {
             ln_gamma(a).abs() + ln_gamma(b).abs() + ln_gamma(a + b).abs()
         };

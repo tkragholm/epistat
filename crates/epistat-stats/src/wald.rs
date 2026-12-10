@@ -34,6 +34,7 @@ use epistat_core::{
     Coefficients, Covariance, EffectScale, Estimate, Interval, Level, NullDistribution, Scale,
     Term, VarianceKind, check,
 };
+use epistat_kernels::math;
 
 use crate::Error;
 use crate::dist::{normal, t};
@@ -86,7 +87,7 @@ pub fn wald(estimate: f64, se: Option<f64>, level: Level) -> Estimate {
 /// ```
 #[must_use]
 pub fn wald_from_log(log_estimate: f64, se: Option<f64>, level: Level) -> Estimate {
-    let point = Estimate::point(log_estimate.exp())
+    let point = Estimate::point(math::exp(log_estimate))
         .with_se(se)
         .with_scale(Scale::Log);
     let Some(se) = se.filter(|s| s.is_finite() && *s >= 0.0) else {
@@ -99,8 +100,8 @@ pub fn wald_from_log(log_estimate: f64, se: Option<f64>, level: Level) -> Estima
     let p_value = (se > 0.0).then(|| normal::two_sided_p(log_estimate / se));
     point
         .with_interval(Some(Interval::new(
-            Some((log_estimate - z * se).exp()),
-            Some((log_estimate + z * se).exp()),
+            Some(math::exp(log_estimate - z * se)),
+            Some(math::exp(log_estimate + z * se)),
             level,
         )))
         .with_p_value(p_value)
@@ -219,9 +220,12 @@ mod tests {
         assert_eq!(e.lower(), Some(2.0 - z * 0.5));
         assert_eq!(e.upper(), Some(2.0 + z * 0.5));
         assert_eq!(e.p_value, Some(2.0 * normal::cdf(-4.0)));
-        let r = wald_from_log(2.0_f64.ln(), Some(0.5), level);
-        assert_eq!(r.lower(), Some((2.0_f64.ln() - z * 0.5).exp()));
-        assert_eq!(r.p_value, Some(2.0 * normal::cdf(-(2.0_f64.ln() / 0.5))));
+        let r = wald_from_log(math::ln(2.0_f64), Some(0.5), level);
+        assert_eq!(r.lower(), Some(math::exp(math::ln(2.0_f64) - z * 0.5)));
+        assert_eq!(
+            r.p_value,
+            Some(2.0 * normal::cdf(-(math::ln(2.0_f64) / 0.5)))
+        );
         assert_eq!(r.scale, Scale::Log);
         assert_eq!(r.interval.map(|i| i.level), Some(level));
     }
@@ -236,7 +240,7 @@ mod tests {
         assert_eq!(zero.p_value, None);
         // A ratio of -1 has no logarithm, so no interval.
         assert_eq!(
-            wald_from_log((-1.0_f64).ln(), Some(0.2), level).interval,
+            wald_from_log(math::ln(-1.0_f64), Some(0.2), level).interval,
             None
         );
         assert_eq!(wald(1.0, Some(f64::NAN), level).interval, None);

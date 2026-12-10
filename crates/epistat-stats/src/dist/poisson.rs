@@ -262,6 +262,7 @@ pub fn cipoisson(count: f64, time: f64, level: Level, method: Method) -> Result<
 #[cfg(test)]
 mod tests {
     use super::*;
+    use epistat_kernels::math;
 
     #[test]
     fn zero_count_has_a_lower_limit_of_zero() {
@@ -269,7 +270,7 @@ mod tests {
         assert_eq!(ci.lower, Some(0.0));
         let upper = ci.upper.unwrap();
         // -ln(0.025) / 2, from the exponential distribution.
-        assert!((upper - (-(0.025_f64).ln()) / 2.0).abs() < 1e-12);
+        assert!((upper - (-math::ln(0.025_f64)) / 2.0).abs() < 1e-12);
         assert_eq!(
             cipoisson(0.0, 1.0, Level::default(), Method::Anscombe)
                 .unwrap()
@@ -296,8 +297,8 @@ mod tests {
     #[test]
     fn the_distribution_functions_follow_r() {
         // dpois(3, 2) and ppois(2, 2) in closed form.
-        assert!((pmf(3.0, 2.0) - 8.0 * (-2.0_f64).exp() / 6.0).abs() < 1e-15);
-        assert!((cdf(2.0, 2.0) - 5.0 * (-2.0_f64).exp()).abs() < 1e-14);
+        assert!((pmf(3.0, 2.0) - 8.0 * math::exp(-2.0_f64) / 6.0).abs() < 1e-15);
+        assert!((cdf(2.0, 2.0) - 5.0 * math::exp(-2.0_f64)).abs() < 1e-14);
         assert_eq!(cdf(2.5, 2.0).to_bits(), cdf(2.0, 2.0).to_bits());
         assert!((cdf(4.0, 3.0) + sf(4.0, 3.0) - 1.0).abs() < 1e-15);
         assert_eq!(pmf(2.5, 2.0), 0.0);

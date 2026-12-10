@@ -36,6 +36,7 @@
 //! that did not converge.
 
 use epistat_core::InputError;
+use epistat_kernels::math;
 
 use super::{beta, binomial, chi_square, f, gamma, normal, poisson, t};
 use crate::Error;
@@ -120,7 +121,7 @@ impl Normal {
     /// The log of the density, finite where the density underflows.
     #[must_use]
     pub fn ln_pdf(&self, x: f64) -> f64 {
-        normal::ln_pdf(self.z(x)) - self.sd.ln()
+        normal::ln_pdf(self.z(x)) - math::ln(self.sd)
     }
 
     /// $\Pr(X \le x)$.
@@ -222,13 +223,13 @@ impl StudentT {
     /// $\log \Pr(T \le x)$, the log of [`StudentT::cdf`].
     #[must_use]
     pub fn ln_cdf(&self, x: f64) -> f64 {
-        self.cdf(x).ln()
+        math::ln(self.cdf(x))
     }
 
     /// $\log \Pr(T > x)$, the log of [`StudentT::sf`].
     #[must_use]
     pub fn ln_sf(&self, x: f64) -> f64 {
-        self.sf(x).ln()
+        math::ln(self.sf(x))
     }
 
     /// $\Pr(\lvert T \rvert > \lvert x \rvert)$, the two-sided p-value of a t statistic.
@@ -309,13 +310,13 @@ impl ChiSquared {
     /// $\log \Pr(X \le x)$, the log of [`ChiSquared::cdf`].
     #[must_use]
     pub fn ln_cdf(&self, x: f64) -> f64 {
-        self.cdf(x).ln()
+        math::ln(self.cdf(x))
     }
 
     /// $\log \Pr(X > x)$, the log of [`ChiSquared::sf`].
     #[must_use]
     pub fn ln_sf(&self, x: f64) -> f64 {
-        self.sf(x).ln()
+        math::ln(self.sf(x))
     }
 
     /// The $x$ with $\Pr(X \le x) = p$.
@@ -398,13 +399,13 @@ impl FisherF {
     /// $\log \Pr(F \le x)$, the log of [`FisherF::cdf`].
     #[must_use]
     pub fn ln_cdf(&self, x: f64) -> f64 {
-        self.cdf(x).ln()
+        math::ln(self.cdf(x))
     }
 
     /// $\log \Pr(F > x)$, the log of [`FisherF::sf`].
     #[must_use]
     pub fn ln_sf(&self, x: f64) -> f64 {
-        self.sf(x).ln()
+        math::ln(self.sf(x))
     }
 
     /// The $x$ with $\Pr(F \le x) = p$.
@@ -493,7 +494,7 @@ impl Gamma {
     /// The log of the density.
     #[must_use]
     pub fn ln_pdf(&self, x: f64) -> f64 {
-        gamma::ln_pdf(x / self.scale, self.shape) - self.scale.ln()
+        gamma::ln_pdf(x / self.scale, self.shape) - math::ln(self.scale)
     }
 
     /// $\Pr(X \le x)$.
@@ -511,13 +512,13 @@ impl Gamma {
     /// $\log \Pr(X \le x)$, the log of [`Gamma::cdf`].
     #[must_use]
     pub fn ln_cdf(&self, x: f64) -> f64 {
-        self.cdf(x).ln()
+        math::ln(self.cdf(x))
     }
 
     /// $\log \Pr(X > x)$, the log of [`Gamma::sf`].
     #[must_use]
     pub fn ln_sf(&self, x: f64) -> f64 {
-        self.sf(x).ln()
+        math::ln(self.sf(x))
     }
 
     /// The $x$ with $\Pr(X \le x) = p$.
@@ -603,13 +604,13 @@ impl Beta {
     /// $\log \Pr(X \le x)$, the log of [`Beta::cdf`].
     #[must_use]
     pub fn ln_cdf(&self, x: f64) -> f64 {
-        self.cdf(x).ln()
+        math::ln(self.cdf(x))
     }
 
     /// $\log \Pr(X > x)$, the log of [`Beta::sf`].
     #[must_use]
     pub fn ln_sf(&self, x: f64) -> f64 {
-        self.sf(x).ln()
+        math::ln(self.sf(x))
     }
 
     /// The $x$ with $\Pr(X \le x) = p$.
@@ -698,13 +699,13 @@ impl Poisson {
     /// $\log \Pr(X \le x)$, the log of [`Poisson::cdf`].
     #[must_use]
     pub fn ln_cdf(&self, x: f64) -> f64 {
-        self.cdf(x).ln()
+        math::ln(self.cdf(x))
     }
 
     /// $\log \Pr(X > x)$, the log of [`Poisson::sf`].
     #[must_use]
     pub fn ln_sf(&self, x: f64) -> f64 {
-        self.sf(x).ln()
+        math::ln(self.sf(x))
     }
 
     /// The smallest count $k$ with $\Pr(X \le k) \ge p$, R's `qpois(p, lambda)`.
@@ -809,13 +810,13 @@ impl Binomial {
     /// $\log \Pr(X \le x)$, the log of [`Binomial::cdf`].
     #[must_use]
     pub fn ln_cdf(&self, x: f64) -> f64 {
-        self.cdf(x).ln()
+        math::ln(self.cdf(x))
     }
 
     /// $\log \Pr(X > x)$, the log of [`Binomial::sf`].
     #[must_use]
     pub fn ln_sf(&self, x: f64) -> f64 {
-        self.sf(x).ln()
+        math::ln(self.sf(x))
     }
 
     /// The smallest count $k$ with $\Pr(X \le k) \ge q$, R's

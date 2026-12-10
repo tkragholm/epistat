@@ -7,6 +7,7 @@
     reason = "counts and infinite logarithms are compared exactly"
 )]
 
+use epistat_kernels::math;
 use epistat_stats::dist::Hypergeometric;
 use epistat_stats::dist::hypergeometric::{cdf, isf, ln_pmf, pmf, quantile, sf};
 use epistat_testkit::load_json;
@@ -163,6 +164,6 @@ fn noncentral_matches_its_definition() {
     }
     assert_eq!(urn.noncentral(0.0).unwrap().pmf(lo), 1.0);
     assert_eq!(urn.noncentral(f64::INFINITY).unwrap().pmf(hi), 1.0);
-    let by_log = central.with_log_odds_ratio(psi.ln()).unwrap();
+    let by_log = central.with_log_odds_ratio(math::ln(psi)).unwrap();
     assert_eq!(by_log.probabilities(), shifted.probabilities());
 }

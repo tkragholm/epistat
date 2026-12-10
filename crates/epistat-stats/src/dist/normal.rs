@@ -438,7 +438,7 @@ pub fn quantile(p: f64) -> f64 {
         return q * horner(r, &A) / horner(r, &B);
     }
     let tail = if q > 0.0 { 1.0 - p } else { p };
-    let r = (-tail.ln()).sqrt();
+    let r = (-math::ln(tail)).sqrt();
     let value = if r <= 5.0 {
         let r = r - 1.6;
         horner(r, &C) / horner(r, &D)
@@ -534,16 +534,16 @@ fn far_tail_truncated_quantile(p: f64, l: f64, u: f64) -> Option<f64> {
     if q == 1.0 {
         return Some(sign * b);
     }
-    let ln_mills_a = mills_ratio(a).ln();
+    let ln_mills_a = math::ln(mills_ratio(a));
     let ln_ratio = |x: f64| {
         if x == f64::INFINITY {
             f64::NEG_INFINITY
         } else {
-            (a - x) * (a + x) / 2.0 + mills_ratio(x).ln() - ln_mills_a
+            (a - x) * (a + x) / 2.0 + math::ln(mills_ratio(x)) - ln_mills_a
         }
     };
     // ln(1 - q (1 - r(b))), with 1 - r(b) = -expm1(ln r(b)).
-    let target = (-q * -ln_ratio(b).exp_m1()).ln_1p();
+    let target = math::ln_1p(-q * -math::exp_m1(ln_ratio(b)));
     let mut x = (a * a - 2.0 * target).sqrt().clamp(a, b);
     for _ in 0..MAX_NEWTON_STEPS {
         let next = (x + (ln_ratio(x) - target) * mills_ratio(x)).clamp(a, b);
@@ -746,7 +746,7 @@ mod tests {
                 (0.95_f64, truncated_quantile(0.95, lower, upper)),
                 (0.05, -truncated_quantile(0.95, -upper, -lower)),
             ] {
-                let approximate = lower - (1.0_f64 - p).ln() / lower;
+                let approximate = lower - math::ln(1.0_f64 - p) / lower;
                 assert!(
                     (z - approximate).abs() < 1e-2,
                     "{p} on ({lower}, {upper}): {z}"
@@ -801,7 +801,7 @@ mod tests {
                 if t.is_infinite() {
                     0.0
                 } else {
-                    ((a - t) * (a + t) / 2.0).exp() * mills_ratio(t) / mills_ratio(a)
+                    math::exp((a - t) * (a + t) / 2.0) * mills_ratio(t) / mills_ratio(a)
                 }
             };
             let share = (1.0 - ratio(y)) / (1.0 - ratio(b));

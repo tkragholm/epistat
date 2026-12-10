@@ -48,6 +48,8 @@
 
 use std::f64::consts::PI;
 
+use epistat_kernels::math;
+
 use super::beta::regularised;
 
 /// $\log f(z)$ of the t density with $\nu$ = `nu` degrees of freedom, R's
@@ -68,7 +70,7 @@ pub fn ln_pdf(z: f64, nu: f64) -> f64 {
 /// about $\epsilon \thinspace \nu \log \nu$ absolute.
 #[must_use]
 pub fn pdf(z: f64, nu: f64) -> f64 {
-    ln_density(z, nu).exp()
+    math::exp(ln_density(z, nu))
 }
 
 /// The log of [`pdf`], from the same terms.
@@ -79,12 +81,12 @@ pub(crate) fn ln_density(z: f64, nu: f64) -> f64 {
     if nu.is_infinite() {
         return super::normal::ln_pdf(z);
     }
-    let constant = super::beta::ln_gamma_ratio(0.5 * nu, 0.5) - 0.5 * (nu * PI).ln();
+    let constant = super::beta::ln_gamma_ratio(0.5 * nu, 0.5) - 0.5 * math::ln(nu * PI);
     let ratio = z * z / nu;
     let ln_kernel = if ratio.is_finite() {
-        ratio.ln_1p()
+        math::ln_1p(ratio)
     } else {
-        2.0 * z.abs().ln() - nu.ln()
+        2.0 * math::ln(z.abs()) - math::ln(nu)
     };
     constant - f64::midpoint(nu, 1.0) * ln_kernel
 }
@@ -102,9 +104,9 @@ fn upper_tail(z: f64, nu: f64) -> f64 {
     // The leading term of I_x(a, 1/2) at small x, with B(a, 1/2) =
     // Gamma(a) Gamma(1/2) / Gamma(a + 1/2).
     let a = 0.5 * nu;
-    let ln_x = nu.ln() - 2.0 * z.ln();
-    let ln_beta = 0.5 * PI.ln() - super::beta::ln_gamma_ratio(a, 0.5);
-    0.5 * (a * ln_x - a.ln() - ln_beta).exp()
+    let ln_x = math::ln(nu) - 2.0 * math::ln(z);
+    let ln_beta = 0.5 * math::ln(PI) - super::beta::ln_gamma_ratio(a, 0.5);
+    0.5 * math::exp(a * ln_x - math::ln(a) - ln_beta)
 }
 
 /// $\Pr(T \le z)$ for $T$ t-distributed with `nu` degrees of freedom, R's
@@ -206,7 +208,7 @@ pub(crate) fn search(p: f64, nu: f64) -> f64 {
         } else {
             hi = t;
         }
-        let density = ln_density(t, nu).exp();
+        let density = math::exp(ln_density(t, nu));
         let newton = t + (tail - target) / density;
         let next = if newton > lo && newton < hi {
             newton

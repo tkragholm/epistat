@@ -15,6 +15,7 @@
 //! appends them to that file. Print them with
 //! `STUDY_PATH_PRINT=1 cargo test --test it study_path:: -- --nocapture`.
 use epistat_core::CaseWeights;
+use epistat_kernels::math;
 use epistat_stats::dist::{chi_square, normal};
 use epistat_stats::{compat, sum, weighted};
 use epistat_testkit::{Fingerprint, SplitMix64};
@@ -74,7 +75,7 @@ fn slice() -> Slice {
         let cost = if zero {
             0.0
         } else {
-            (8.0 + stream.uniform(-1.5, 2.5)).exp()
+            math::exp(8.0 + stream.uniform(-1.5, 2.5))
         };
         slice.cost.push(cost);
         slice

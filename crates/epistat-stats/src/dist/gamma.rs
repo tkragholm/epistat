@@ -207,6 +207,8 @@
 
 use std::f64::consts::{LN_2, PI};
 
+use epistat_kernels::math;
+
 use super::normal;
 use super::stirling::{
     STIRLING_FROM, gamma_one_plus, ln_gamma_star, ratio_gap, reciprocal_gamma_minus_one,
@@ -239,7 +241,7 @@ pub fn ln_gamma(x: f64) -> f64 {
         return f64::INFINITY;
     }
     if x < 0.5 {
-        return (PI / (PI * x).sin()).abs().ln() - ln_gamma(1.0 - x);
+        return math::ln((PI / (PI * x).sin()).abs()) - ln_gamma(1.0 - x);
     }
     let x = x - 1.0;
     let mut sum = LANCZOS[0];
@@ -247,7 +249,7 @@ pub fn ln_gamma(x: f64) -> f64 {
         sum += c / (x + i as f64);
     }
     let t = x + LANCZOS_G + 0.5;
-    0.5 * (2.0 * PI).ln() + (x + 0.5) * t.ln() - t + sum.ln()
+    0.5 * math::ln(2.0 * PI) + (x + 0.5) * math::ln(t) - t + math::ln(sum)
 }
 
 const ASYMPTOTIC_FROM: f64 = 10.0;
@@ -278,7 +280,7 @@ pub fn digamma(x: f64) -> f64 {
             + r * (-1.0 / 120.0
                 + r * (1.0 / 252.0
                     + r * (-1.0 / 240.0 + r * (1.0 / 132.0 + r * (-691.0 / 32760.0 + r / 12.0))))));
-    x.ln() - 0.5 / x - series - shift
+    math::ln(x) - 0.5 / x - series - shift
 }
 
 /// The trigamma function $\psi^{\prime}(x)$. Infinite at zero and the negative integers.
@@ -360,7 +362,7 @@ pub fn ln_pdf(x: f64, shape: f64) -> f64 {
         };
     }
     if shape < 1.0 {
-        super::discrete::ln_dpois(shape, x) + (shape / x).ln()
+        super::discrete::ln_dpois(shape, x) + math::ln(shape / x)
     } else {
         super::discrete::ln_dpois(shape - 1.0, x)
     }
@@ -624,7 +626,7 @@ fn alpha(x: f64) -> f64 {
     } else {
         // ln(x / 2) as a difference, so that it does not underflow for
         // subnormal x.
-        -LN_2 / (x.ln() - LN_2)
+        -LN_2 / (math::ln(x) - LN_2)
     }
 }
 
@@ -644,13 +646,13 @@ impl Prefactor {
         if a < STIRLING_FROM {
             let gamma = gamma_one_plus(a);
             if x < EXP_NORMAL_UP_TO {
-                let d = x.powf(a) * (-x).exp() / gamma;
+                let d = x.powf(a) * math::exp(-x) / gamma;
                 if d.is_finite() && d >= f64::MIN_POSITIVE {
                     return Self { log: 0.0, scale: d };
                 }
             }
             Self {
-                log: a * x.ln() - x - gamma.ln(),
+                log: a * math::ln(x) - x - math::ln(gamma),
                 scale: 1.0,
             }
         } else {
@@ -664,9 +666,9 @@ impl Prefactor {
     /// $D(a, x) \cdot m$ for $m > 0$.
     fn times(self, m: f64) -> f64 {
         if self.log > LN_NEAR_UNDERFLOW {
-            self.log.exp() * self.scale * m
+            math::exp(self.log) * self.scale * m
         } else {
-            (self.log + (self.scale * m).ln()).exp()
+            math::exp(self.log + math::ln(self.scale * m))
         }
     }
 }
@@ -691,7 +693,7 @@ fn uniform(a: f64, x: f64, gap: f64) -> Tails {
         next = beta;
     }
     let s = a / (a + beta_1) * sum;
-    let r = (-(a * gap)).exp() / (SQRT_2PI * a.sqrt()) * s;
+    let r = math::exp(-(a * gap)) / (SQRT_2PI * a.sqrt()) * s;
     // erfc(z) / 2 = Φ(-z sqrt 2), so erfc(η sqrt(a/2)) / 2 = Φ(-η sqrt a).
     let y = eta * a.sqrt();
     if eta <= 0.0 {
@@ -728,7 +730,7 @@ fn lower_series(a: f64, x: f64) -> Option<f64> {
 /// $$
 fn small_shape_upper(a: f64, x: f64) -> f64 {
     let g = reciprocal_gamma_minus_one(a);
-    let e = (a * x.ln()).exp_m1();
+    let e = math::exp_m1(a * math::ln(x));
     let reciprocal = 1.0 + g;
     let u = -g - e * reciprocal;
     let (mut term, mut sum) = (1.0, 0.0);
@@ -760,7 +762,7 @@ fn small_shape_upper(a: f64, x: f64) -> f64 {
 /// is below the underflow threshold $Q$ is 0 without the fraction.
 fn upper_fraction(a: f64, x: f64) -> Option<f64> {
     let prefactor = Prefactor::new(a, x);
-    if prefactor.log + (prefactor.scale * a).ln() < LN_UNDERFLOW {
+    if prefactor.log + math::ln(prefactor.scale * a) < LN_UNDERFLOW {
         return Some(0.0);
     }
     let b_0 = x + 1.0 - a;
@@ -830,9 +832,9 @@ fn invert(t: f64, a: f64, side: Side) -> Option<f64> {
         // f(x) = x^(a-1) e^-x / Γ(a) = D(a, x) a / x.
         let density = Prefactor::new(a, x).times(a / x);
         let gap = if (value - t).abs() <= 0.5 * t {
-            ((value - t) / t).ln_1p()
+            math::ln_1p((value - t) / t)
         } else {
-            value.ln() - t.ln()
+            math::ln(value) - math::ln(t)
         };
         let slope = match side {
             Side::Lower => density / value,
@@ -894,7 +896,7 @@ fn start(t: f64, a: f64, side: Side) -> f64 {
     let wilson_hilferty = a * cube * cube * cube;
     match side {
         Side::Lower => {
-            let r = ((t.ln() + ln_gamma(a + 1.0)) / a).exp();
+            let r = math::exp((math::ln(t) + ln_gamma(a + 1.0)) / a);
             if r < 0.2 * (a + 1.0) || wilson_hilferty.is_nan() || wilson_hilferty <= 0.0 {
                 r + r * r / (a + 1.0)
             } else {
@@ -902,11 +904,11 @@ fn start(t: f64, a: f64, side: Side) -> f64 {
             }
         }
         Side::Upper => {
-            let base = -(t.ln() + ln_gamma(a));
+            let base = -(math::ln(t) + ln_gamma(a));
             if a < 1.0 && base > 1.0 {
                 let mut x = base;
                 for _ in 0..3 {
-                    x = base + (a - 1.0) * x.ln();
+                    x = base + (a - 1.0) * math::ln(x);
                 }
                 x
             } else if wilson_hilferty > 0.0 {
@@ -925,20 +927,20 @@ mod tests {
     #[test]
     fn known_values() {
         assert!((ln_gamma(1.0)).abs() < 1e-15);
-        assert!((ln_gamma(5.0) - 24f64.ln()).abs() < 1e-14);
-        assert!((ln_gamma(0.5) - PI.sqrt().ln()).abs() < 1e-15);
+        assert!((ln_gamma(5.0) - math::ln(24f64)).abs() < 1e-14);
+        assert!((ln_gamma(0.5) - math::ln(PI.sqrt())).abs() < 1e-15);
         assert_eq!(ln_gamma(0.0).to_bits(), f64::INFINITY.to_bits());
         assert_eq!(ln_gamma(-2.0).to_bits(), f64::INFINITY.to_bits());
         // P(1, x) = 1 - exp(-x).
-        assert!((lower_regularised(1.0, 2.0) - (1.0 - (-2.0f64).exp())).abs() < 1e-15);
-        assert!((upper_regularised(1.0, 50.0) / (-50.0f64).exp() - 1.0).abs() < 1e-12);
+        assert!((lower_regularised(1.0, 2.0) - (1.0 - math::exp(-2.0f64))).abs() < 1e-15);
+        assert!((upper_regularised(1.0, 50.0) / math::exp(-50.0f64) - 1.0).abs() < 1e-12);
     }
 
     #[test]
     fn digamma_and_trigamma_known_values() {
         let euler = std::f64::consts::EULER_GAMMA;
         assert!((digamma(1.0) + euler).abs() < 1e-15);
-        assert!((digamma(0.5) + euler + 2.0 * 2f64.ln()).abs() < 1e-14);
+        assert!((digamma(0.5) + euler + 2.0 * math::ln(2f64)).abs() < 1e-14);
         assert!((trigamma(1.0) - PI * PI / 6.0).abs() < 1e-14);
         assert!((trigamma(0.5) - PI * PI / 2.0).abs() < 1e-14);
         assert!(digamma(0.0).is_nan() && digamma(-3.0).is_nan());
@@ -981,7 +983,7 @@ mod tests {
         // Shape 1 is the exponential distribution: q = -ln(1 - p).
         for p in [1e-10, 0.01, 0.3, 0.5, 0.9, 0.999] {
             let got = quantile(p, 1.0);
-            let want = -(-p).ln_1p();
+            let want = -math::ln_1p(-p);
             assert!((got - want).abs() <= 1e-12 * want, "{p}: {got} {want}");
         }
     }

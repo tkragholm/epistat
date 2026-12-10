@@ -15,6 +15,8 @@
 //! The functions agree with R's `pf` and `qf` to about $10^{-13}$ relative, not
 //! bit for bit.
 
+use epistat_kernels::math;
+
 use super::beta::{ln_power_factor, power_factor, regularised};
 use super::gamma::ln_gamma;
 
@@ -59,7 +61,7 @@ pub fn sf(f: f64, df1: f64, df2: f64) -> f64 {
     let (a, b) = (0.5 * df2, 0.5 * df1);
     if df2 >= 1e7 {
         let c = 0.5 * df1 * f;
-        let density = ((b - 1.0) * c.ln() - c - ln_gamma(b)).exp();
+        let density = math::exp((b - 1.0) * math::ln(c) - c - ln_gamma(b));
         return super::chi_square::sf(df1 * f, df1) + density * c * (c - b + 1.0) / df2;
     }
     let denominator = df2 + df1 * f;
@@ -138,10 +140,10 @@ pub fn ln_pdf(f: f64, df1: f64, df2: f64) -> f64 {
         return f64::NEG_INFINITY;
     }
     if f == 0.0 {
-        return at_zero(df1).ln();
+        return math::ln(at_zero(df1));
     }
     if df2.is_infinite() {
-        return df1.ln() + super::chi_square::ln_pdf(df1 * f, df1);
+        return math::ln(df1) + super::chi_square::ln_pdf(df1 * f, df1);
     }
     let denominator = df2 + df1 * f;
     ln_power_factor(
@@ -149,7 +151,7 @@ pub fn ln_pdf(f: f64, df1: f64, df2: f64) -> f64 {
         0.5 * df2,
         df1 * f / denominator,
         df2 / denominator,
-    ) - f.ln()
+    ) - math::ln(f)
 }
 
 /// The density at 0, which $f^{\nu_1 / 2 - 1}$ sets.

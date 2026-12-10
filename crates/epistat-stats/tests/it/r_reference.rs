@@ -2,6 +2,7 @@
 //! to two units in the last place because R's own last bit depends on whether
 //! it was compiled with fused multiply-add.
 
+use epistat_kernels::math;
 use epistat_stats::dist::{chi_square, gamma, normal};
 use epistat_stats::quantile;
 use epistat_testkit::Tolerance;
@@ -133,8 +134,8 @@ mod cipoisson_values {
 /// last place for the Newton stopping rule.
 fn qgamma_tolerance(x: f64, shape: f64, t: f64) -> f64 {
     let ln_norm = epistat_stats::dist::gamma::ln_gamma(shape);
-    let exponent = ((shape - 1.0) * x.ln()).abs() + x + ln_norm.abs();
-    let density = ((shape - 1.0) * x.ln() - x - ln_norm).exp();
+    let exponent = ((shape - 1.0) * math::ln(x)).abs() + x + ln_norm.abs();
+    let density = math::exp((shape - 1.0) * math::ln(x) - x - ln_norm);
     8.0 * f64::EPSILON * exponent * t / (x * density) + 8.0 * f64::EPSILON
 }
 
@@ -220,8 +221,8 @@ mod student_large_values {
 /// fraction.
 fn beta_bound(a: f64, b: f64, x: f64, y: f64) -> f64 {
     use epistat_stats::dist::gamma::ln_gamma;
-    let terms = (a * x.ln()).abs()
-        + (b * y.ln()).abs()
+    let terms = (a * math::ln(x)).abs()
+        + (b * math::ln(y)).abs()
         + ln_gamma(a).abs()
         + ln_gamma(b).abs()
         + ln_gamma(a + b).abs();
@@ -291,7 +292,7 @@ fn pt_qt_and_pbeta() {
         // A relative error d in the tail moves the quantile by
         // d tail / (t f(t)) in relative terms.
         let tail = p.min(1.0 - p);
-        let density = t::ln_pdf(want, nu).exp();
+        let density = math::exp(t::ln_pdf(want, nu));
         let mut bound = t_bound(want, nu) * tail / (want.abs() * density) + 16.0 * f64::EPSILON;
         if nu < 1.0 {
             // R's qt finds the root for fewer than one degree of freedom by a
@@ -346,9 +347,13 @@ fn large_beta_bound(a: f64, b: f64, x: f64, y: f64) -> f64 {
         let s = a + b;
         let scaled = if x <= y { s * x - a } else { b - s * y };
         let (u, v) = (scaled / a, -scaled / b);
-        a * (u - u.ln_1p()) + b * (v - v.ln_1p()) + a * u.abs() + b * v.abs() + 1.0
+        a * (u - math::ln_1p(u)) + b * (v - math::ln_1p(v)) + a * u.abs() + b * v.abs() + 1.0
     } else {
-        (a * x.ln()).abs() + (b * y.ln()).abs() + ln_gamma(small).abs() + small * large.ln() + small
+        (a * math::ln(x)).abs()
+            + (b * math::ln(y)).abs()
+            + ln_gamma(small).abs()
+            + small * math::ln(large)
+            + small
     };
     8.0 * f64::EPSILON * terms + (64.0 + 4.0 * (a + b).sqrt()) * f64::EPSILON
 }
@@ -440,7 +445,7 @@ fn the_t_distribution_far_in_the_tail_agrees_with_r() {
             continue;
         }
         let a = 0.5 * nu;
-        let ln_x = nu.ln() - 2.0 * want.abs().ln();
+        let ln_x = math::ln(nu) - 2.0 * math::ln(want.abs());
         let tail_error = f64::EPSILON * (a * ln_x.abs() + 64.0);
         let deviation = ((got - want) / want).abs();
         assert!(
@@ -453,7 +458,7 @@ fn the_t_distribution_far_in_the_tail_agrees_with_r() {
         let (want, want_ln) = (f64::from_bits(cdf), f64::from_bits(ln_density));
         let got = t::cdf(z, nu);
         let a = 0.5 * nu;
-        let ln_x = nu.ln() - 2.0 * z.abs().ln();
+        let ln_x = math::ln(nu) - 2.0 * math::ln(z.abs());
         let allowed = f64::EPSILON * (a * ln_x.abs() + 64.0) * want + 4.0 * f64::from_bits(1);
         assert!(
             (got - want).abs() <= allowed,

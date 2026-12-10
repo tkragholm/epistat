@@ -66,6 +66,7 @@
 )]
 
 use epistat_core::InputError;
+use epistat_kernels::math;
 
 use super::discrete::{dbinom, floor_count, ln_dbinom, smallest_count, support_point};
 use super::tilted::Tilted;
@@ -382,13 +383,13 @@ impl Hypergeometric {
     /// $\log \Pr(X \le x)$, the log of [`Hypergeometric::cdf`].
     #[must_use]
     pub fn ln_cdf(&self, x: f64) -> f64 {
-        self.cdf(x).ln()
+        math::ln(self.cdf(x))
     }
 
     /// $\log \Pr(X > x)$, the log of [`Hypergeometric::sf`].
     #[must_use]
     pub fn ln_sf(&self, x: f64) -> f64 {
-        self.sf(x).ln()
+        math::ln(self.sf(x))
     }
 
     /// The smallest $x$ with $\Pr(X \le x) \ge q$, R's `qhyper(q, m, n, k)`.
@@ -472,7 +473,7 @@ impl Noncentral {
         Ok(Self::of(Tilted::from_logs(
             central.support().0,
             ln_points,
-            odds_ratio.ln(),
+            math::ln(odds_ratio),
         )))
     }
 
@@ -500,7 +501,7 @@ impl Noncentral {
     /// The distribution of `tilted`, whose slope is the log odds ratio.
     fn of(tilted: Tilted) -> Self {
         Self {
-            odds_ratio: tilted.slope().exp(),
+            odds_ratio: math::exp(tilted.slope()),
             tilted,
         }
     }

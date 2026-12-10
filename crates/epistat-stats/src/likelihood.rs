@@ -41,6 +41,8 @@
 //! 3. Sclove SL. Application of model-selection criteria to some problems in
 //!    multivariate analysis. Psychometrika 1987;52:333-343.
 
+use epistat_kernels::math;
+
 /// $\log \sum_i \exp(v_i)$ of the `values`, shifted by the maximum so that no term overflows.
 ///
 /// Returns `-inf` for no values or when every value is `-inf`, and `inf` when
@@ -51,8 +53,8 @@ pub fn log_sum_exp(values: &[f64]) -> f64 {
     if max.is_infinite() {
         return max;
     }
-    let sum: f64 = values.iter().map(|&v| (v - max).exp()).sum();
-    max + sum.ln()
+    let sum: f64 = values.iter().map(|&v| math::exp(v - max)).sum();
+    max + math::ln(sum)
 }
 
 /// Replaces log-weights by the probabilities they define,
@@ -64,7 +66,7 @@ pub fn softmax(values: &mut [f64]) -> f64 {
     let log_sum = log_sum_exp(values);
     if log_sum.is_finite() {
         for value in values.iter_mut() {
-            *value = (*value - log_sum).exp();
+            *value = math::exp(*value - log_sum);
         }
     }
     log_sum
@@ -80,13 +82,13 @@ pub fn aic(log_likelihood: f64, parameters: usize) -> f64 {
 /// Schwarz's Bayesian information criterion, $-2 \ell + k \log n$.
 #[must_use]
 pub fn bic(log_likelihood: f64, parameters: usize, observations: usize) -> f64 {
-    -2.0 * log_likelihood + parameters as f64 * (observations as f64).ln()
+    -2.0 * log_likelihood + parameters as f64 * math::ln(observations as f64)
 }
 
 /// Sclove's sample-size adjusted BIC, $-2 \ell + k \log((n + 2) / 24)$.
 #[must_use]
 pub fn sabic(log_likelihood: f64, parameters: usize, observations: usize) -> f64 {
-    -2.0 * log_likelihood + parameters as f64 * ((observations as f64 + 2.0) / 24.0).ln()
+    -2.0 * log_likelihood + parameters as f64 * math::ln((observations as f64 + 2.0) / 24.0)
 }
 
 /// The three information criteria of one fit.
@@ -125,8 +127,8 @@ mod tests {
 
     #[test]
     fn log_sum_exp_does_not_overflow() {
-        assert!((log_sum_exp(&[1000.0, 1000.0]) - (1000.0 + 2f64.ln())).abs() < 1e-12);
-        assert!((log_sum_exp(&[0.0, 1.0f64.ln()]) - 2f64.ln()).abs() < 1e-15);
+        assert!((log_sum_exp(&[1000.0, 1000.0]) - (1000.0 + math::ln(2f64))).abs() < 1e-12);
+        assert!((log_sum_exp(&[0.0, math::ln(1.0f64)]) - math::ln(2f64)).abs() < 1e-15);
         assert_eq!(
             f64::to_bits(log_sum_exp(&[])),
             f64::to_bits(f64::NEG_INFINITY)
@@ -153,8 +155,8 @@ mod tests {
     #[test]
     fn criteria() {
         assert!((aic(-100.0, 3) - 206.0).abs() < 1e-12);
-        assert!((bic(-100.0, 3, 50) - (200.0 + 3.0 * 50f64.ln())).abs() < 1e-12);
-        assert!((sabic(-100.0, 3, 46) - (200.0 + 3.0 * 2f64.ln())).abs() < 1e-12);
+        assert!((bic(-100.0, 3, 50) - (200.0 + 3.0 * math::ln(50f64))).abs() < 1e-12);
+        assert!((sabic(-100.0, 3, 46) - (200.0 + 3.0 * math::ln(2f64))).abs() < 1e-12);
     }
 
     #[test]
@@ -182,9 +184,9 @@ mod tests {
             vec![-2.0; 7],
         ] {
             let max_log = values.iter().fold(f64::NEG_INFINITY, |a, &b| a.max(b));
-            let sum_exp: f64 = values.iter().map(|&lp| (lp - max_log).exp()).sum();
-            let log_sum = max_log + sum_exp.ln();
-            let posterior: Vec<f64> = values.iter().map(|&lp| (lp - log_sum).exp()).collect();
+            let sum_exp: f64 = values.iter().map(|&lp| math::exp(lp - max_log)).sum();
+            let log_sum = max_log + math::ln(sum_exp);
+            let posterior: Vec<f64> = values.iter().map(|&lp| math::exp(lp - log_sum)).collect();
             let mut ours = values.clone();
             let ours_log_sum = softmax(&mut ours);
             assert_eq!(ours_log_sum.to_bits(), log_sum.to_bits());

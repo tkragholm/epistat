@@ -28,12 +28,14 @@
 //! every platform; for many values the slice forms of `epistat_kernels::math`
 //! give the same bits faster.
 
+use epistat_kernels::math;
+
 /// The logistic function $1 / (1 + \exp(-\eta))$, R's `plogis(eta)`, evaluated
 /// with the exponential of a non-positive argument so that it neither
 /// overflows nor loses the small tail.
 #[must_use]
 pub fn expit(eta: f64) -> f64 {
-    epistat_kernels::math::expit(eta)
+    math::expit(eta)
 }
 
 /// The log odds $\log(p / (1 - p))$, R's `qlogis(p)`: `-inf` at 0, `inf` at 1
@@ -43,14 +45,14 @@ pub fn logit(p: f64) -> f64 {
     if !(0.0..=1.0).contains(&p) {
         return f64::NAN;
     }
-    epistat_kernels::math::ln(p / (1.0 - p))
+    math::ln(p / (1.0 - p))
 }
 
 /// $\log(1 + \exp(x))$, without overflow for large $x$ and without losing
 /// $\exp(x)$ for very negative $x$.
 #[must_use]
 pub fn log1p_exp(x: f64) -> f64 {
-    epistat_kernels::math::log1p_exp(x)
+    math::log1p_exp(x)
 }
 
 /// $\log \operatorname{expit}(\eta)$, the log-likelihood contribution of an event, accurate
@@ -69,7 +71,7 @@ mod tests {
         assert_eq!(expit(0.0), 0.5);
         // plogis(-800) in R is about 3.7e-348, which underflows; plogis(-700)
         // is exp(-700) to relative 1e-304.
-        assert!((expit(-700.0) / (-700.0_f64).exp() - 1.0).abs() < 1e-15);
+        assert!((expit(-700.0) / math::exp(-700.0_f64) - 1.0).abs() < 1e-15);
         assert_eq!(expit(800.0), 1.0);
         for eta in [-30.0, -2.5, -0.1, 0.1, 2.5, 30.0] {
             assert!((expit(eta) + expit(-eta) - 1.0).abs() <= f64::EPSILON);
@@ -86,11 +88,11 @@ mod tests {
     fn logs_are_accurate_in_both_tails() {
         // ln(1 + e^x) = x + ln(1 + e^-x); at x = 50 the correction is e^-50.
         assert_eq!(log1p_exp(1000.0), 1000.0);
-        assert!((log1p_exp(-50.0) / (-50.0_f64).exp() - 1.0).abs() < 1e-15);
+        assert!((log1p_exp(-50.0) / math::exp(-50.0_f64) - 1.0).abs() < 1e-15);
         assert!((log1p_exp(0.0) - std::f64::consts::LN_2).abs() <= f64::EPSILON);
         assert!((log_expit(-1000.0) + 1000.0).abs() <= f64::EPSILON * 1000.0);
         for eta in [-5.0, -0.3, 0.0, 0.7, 4.0] {
-            assert!((log_expit(eta) - expit(eta).ln()).abs() < 1e-15);
+            assert!((log_expit(eta) - math::ln(expit(eta))).abs() < 1e-15);
         }
     }
 

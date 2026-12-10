@@ -56,6 +56,8 @@
 //! 3. Loader C. Fast and accurate computation of binomial probabilities.
 //!    2000. <https://www.r-project.org/doc/reports/CLoader-dbinom-2002.pdf>
 
+use epistat_kernels::math;
+
 /// $\log(2\pi) / 2$.
 pub(crate) const LN_SQRT_2PI: f64 = 0.918_938_533_204_672_8;
 
@@ -100,7 +102,7 @@ pub(crate) fn log1pmx(z: f64) -> f64 {
         }
         z * z * sum
     } else {
-        z - z.ln_1p()
+        z - math::ln_1p(z)
     }
 }
 
@@ -108,7 +110,7 @@ pub(crate) fn log1pmx(z: f64) -> f64 {
 pub(crate) fn ratio_gap(x: f64, a: f64) -> f64 {
     let lambda = x / a;
     if lambda < 1.0 - SERIES_WITHIN {
-        (lambda - 1.0) - lambda.ln()
+        (lambda - 1.0) - math::ln(lambda)
     } else {
         log1pmx((x - a) / a)
     }
@@ -132,7 +134,7 @@ pub(crate) fn ln_gamma_star(a: f64) -> f64 {
         }
         sum / a
     } else {
-        gamma_one_plus(a).ln() - ((a + 0.5) * a.ln() - a + LN_SQRT_2PI)
+        math::ln(gamma_one_plus(a)) - ((a + 0.5) * math::ln(a) - a + LN_SQRT_2PI)
     }
 }
 
@@ -222,7 +224,7 @@ mod tests {
                     }
                     w * w * s
                 };
-                let direct = w - w.ln_1p();
+                let direct = w - math::ln_1p(w);
                 assert!(
                     (series - direct).abs() <= 32.0 * f64::EPSILON * direct,
                     "{w}"
@@ -237,7 +239,7 @@ mod tests {
         // The direct form's absolute error is a few eps times
         // |ln Γ(10)| + 9.5 ln 10 + 10, about 45 eps.
         let a = STIRLING_FROM;
-        let direct = gamma_one_plus(a).ln() - ((a + 0.5) * a.ln() - a + LN_SQRT_2PI);
+        let direct = math::ln(gamma_one_plus(a)) - ((a + 0.5) * math::ln(a) - a + LN_SQRT_2PI);
         assert!((ln_gamma_star(a) - direct).abs() <= 200.0 * f64::EPSILON);
         // ln Γ*(1) = 1 - ln(2π)/2.
         assert!((ln_gamma_star(1.0) - (1.0 - LN_SQRT_2PI)).abs() <= 8.0 * f64::EPSILON);
@@ -258,7 +260,7 @@ mod tests {
     #[test]
     fn bd0_is_the_deviance() {
         for (x, m) in [(3.0_f64, 2.0_f64), (100.0, 101.0), (1e-3, 5.0), (50.0, 0.5)] {
-            let direct: f64 = x * (x / m).ln() + m - x;
+            let direct: f64 = x * math::ln(x / m) + m - x;
             assert!((bd0(x, m) - direct).abs() <= 1e-13 * direct.abs().max(1.0));
         }
     }

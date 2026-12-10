@@ -75,6 +75,7 @@ pub(crate) fn quantile_or_none(p: f64, df: f64) -> Option<f64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use epistat_kernels::math;
 
     #[test]
     fn edges() {
@@ -91,7 +92,7 @@ mod tests {
     #[test]
     fn two_degrees_of_freedom_are_exponential() {
         for p in [0.01_f64, 0.3, 0.5, 0.95, 0.999] {
-            let want = -2.0 * (-p).ln_1p();
+            let want = -2.0 * math::ln_1p(-p);
             let got = quantile(p, 2.0);
             assert!((got - want).abs() <= 1e-12 * want, "{p}: {got}");
             assert!((cdf(got, 2.0) - p).abs() < 1e-12);

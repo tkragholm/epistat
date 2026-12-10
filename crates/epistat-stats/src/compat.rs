@@ -46,6 +46,8 @@
 
 use std::f64::consts::SQRT_2;
 
+use epistat_kernels::math;
+
 /// [`crate::dist::normal::cdf`] by the error-function approximation 7.1.26 of Abramowitz and
 /// Stegun (1964), whose absolute error is below $1.5 \times 10^{-7}$.
 #[must_use]
@@ -61,7 +63,7 @@ pub fn erf_as26(x: f64) -> f64 {
     let t = 1.0 / (1.0 + 0.327_591_1 * x);
     let poly = (((1.061_405_429 * t - 1.453_152_027) * t + 1.421_413_741) * t - 0.284_496_736) * t
         + 0.254_829_592;
-    sign * (1.0 - poly * t * (-x * x).exp())
+    sign * (1.0 - poly * t * math::exp(-x * x))
 }
 
 /// [`crate::dist::normal::quantile`] by Acklam's rational approximation, whose relative error is
@@ -113,14 +115,14 @@ pub fn quantile_acklam(p: f64) -> f64 {
             / ((((D[0] * q + D[1]) * q + D[2]) * q + D[3]) * q + 1.0)
     };
     if p < P_LOW {
-        tail((-2.0 * p.ln()).sqrt())
+        tail((-2.0 * math::ln(p)).sqrt())
     } else if p <= 1.0 - P_LOW {
         let q = p - 0.5;
         let r = q * q;
         (((((A[0] * r + A[1]) * r + A[2]) * r + A[3]) * r + A[4]) * r + A[5]) * q
             / (((((B[0] * r + B[1]) * r + B[2]) * r + B[3]) * r + B[4]) * r + 1.0)
     } else {
-        -tail((-2.0 * (1.0 - p).ln()).sqrt())
+        -tail((-2.0 * math::ln(1.0 - p)).sqrt())
     }
 }
 

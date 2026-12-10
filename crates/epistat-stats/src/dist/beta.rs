@@ -76,6 +76,8 @@
 //!    arguments and order. Journal of Computational Physics 1986; 64(2):
 //!    490-509.
 
+use epistat_kernels::math;
+
 use super::gamma::ln_gamma;
 
 /// From this smaller shape on, $x^a y^b / B(a, b)$ is formed about the mean
@@ -197,7 +199,7 @@ fn log1p_gap(z: f64, ratio: f64) -> f64 {
         }
         z * w - 2.0 * w * w2 * sum
     } else {
-        z - ratio.ln()
+        z - math::ln(ratio)
     }
 }
 
@@ -238,13 +240,13 @@ fn stirling_correction(z: f64) -> f64 {
 /// error is $\epsilon$ times its own size.
 pub(super) fn power_factor(a: f64, b: f64, x: f64, y: f64, ln_beta: Option<f64>) -> f64 {
     let (scale, exponent) = power_parts(a, b, x, y, ln_beta);
-    scale * exponent.exp()
+    scale * math::exp(exponent)
 }
 
 /// $\log(x^a y^b / B(a, b))$, from the terms of [`power_factor`].
 pub(super) fn ln_power_factor(a: f64, b: f64, x: f64, y: f64) -> f64 {
     let (scale, exponent) = power_parts(a, b, x, y, None);
-    scale.ln() + exponent
+    math::ln(scale) + exponent
 }
 
 /// `(scale, exponent)` with $x^a y^b / B(a, b)$ equal to `scale` times the exponential of `exponent`, as
@@ -263,9 +265,9 @@ fn power_parts(a: f64, b: f64, x: f64, y: f64, ln_beta: Option<f64>) -> (f64, f6
         ((a / s * b / std::f64::consts::TAU).sqrt(), exponent)
     } else {
         let (ln_x, ln_y) = if x <= y {
-            (x.ln(), (-x).ln_1p())
+            (math::ln(x), math::ln_1p(-x))
         } else {
-            ((-y).ln_1p(), y.ln())
+            (math::ln_1p(-y), math::ln(y))
         };
         let ln_beta = ln_beta.unwrap_or_else(|| self::ln_beta(a, b));
         (1.0, a * ln_x + b * ln_y - ln_beta)
@@ -329,13 +331,13 @@ pub fn ln_pdf(x: f64, a: f64, b: f64) -> f64 {
         return f64::NEG_INFINITY;
     }
     if x == 0.0 {
-        return end_density(a, b).ln();
+        return math::ln(end_density(a, b));
     }
     if x >= 1.0 {
-        return end_density(b, a).ln();
+        return math::ln(end_density(b, a));
     }
     let y = 1.0 - x;
-    ln_power_factor(a, b, x, y) - x.ln() - y.ln()
+    ln_power_factor(a, b, x, y) - math::ln(x) - math::ln(y)
 }
 
 /// The density at the end of the interval where the shape `near` acts:
@@ -391,8 +393,8 @@ fn regularised_with(a: f64, b: f64, x: f64, y: f64, ln_beta: Option<f64>) -> f64
 /// with $x = 1 / (1 + e^{-t})$, $F = I_x(a, b)$ and $S = 1 - F = I_y(b, a)$.
 /// $F$ and $S$ are NaN when the continued fraction does not converge.
 fn beta_at_logit(a: f64, b: f64, ln_beta: f64, t: f64) -> (f64, f64, f64, f64) {
-    let (ln_x, ln_y) = (-(-t).exp().ln_1p(), -t.exp().ln_1p());
-    let (x, y) = (ln_x.exp(), ln_y.exp());
+    let (ln_x, ln_y) = (-math::log1p_exp(-t), -math::log1p_exp(t));
+    let (x, y) = (math::exp(ln_x), math::exp(ln_y));
     (
         ln_x,
         ln_y,
@@ -438,7 +440,11 @@ pub(crate) fn quantile_or_none(p: f64, a: f64, b: f64) -> Option<f64> {
         return Some(1.0);
     }
     let upper = p > 0.5;
-    let ln_target = if upper { (1.0 - p).ln() } else { p.ln() };
+    let ln_target = if upper {
+        math::ln(1.0 - p)
+    } else {
+        math::ln(p)
+    };
     invert(a, b, upper, ln_target)
 }
 
@@ -465,7 +471,11 @@ pub(crate) fn isf_or_none(p: f64, a: f64, b: f64) -> Option<f64> {
     }
     // quantile(1 - p) solves the upper tail when 1 - p > 1/2, at ln p.
     let upper = p < 0.5;
-    let ln_target = if upper { p.ln() } else { (1.0 - p).ln() };
+    let ln_target = if upper {
+        math::ln(p)
+    } else {
+        math::ln(1.0 - p)
+    };
     invert(a, b, upper, ln_target)
 }
 
@@ -477,12 +487,12 @@ fn invert(a: f64, b: f64, upper: bool, ln_target: f64) -> Option<f64> {
     // the quantile) and the slope of the excess in t.
     let evaluate = |t: f64| -> Option<(f64, f64)> {
         let (ln_x, ln_y, lower, tail) = beta_at_logit(a, b, ln_beta, t);
-        let density = (a * ln_x + b * ln_y - ln_beta).exp();
+        let density = math::exp(a * ln_x + b * ln_y - ln_beta);
         let (value, sign) = if upper { (tail, -1.0) } else { (lower, 1.0) };
         if value.is_nan() {
             return None;
         }
-        Some((sign * (value.ln() - ln_target), density / value))
+        Some((sign * (math::ln(value) - ln_target), density / value))
     };
     // x = 0 and x = 1 are reached at |t| of about 745.
     let (mut lo, mut hi) = (-745.0_f64, 745.0_f64);
@@ -521,16 +531,16 @@ fn invert(a: f64, b: f64, upper: bool, ln_target: f64) -> Option<f64> {
     if value.is_nan() {
         return None;
     }
-    let density = (a * ln_x + b * ln_y - ln_beta).exp();
-    let excess = sign * (value.ln() - ln_target);
+    let density = math::exp(a * ln_x + b * ln_y - ln_beta);
+    let excess = sign * (math::ln(value) - ln_target);
     if t < 0.0 {
-        let x = ln_x.exp();
-        let step = -excess * ln_y.exp() * value / density;
-        Some(x + x * step.exp_m1())
+        let x = math::exp(ln_x);
+        let step = -excess * math::exp(ln_y) * value / density;
+        Some(x + x * math::exp_m1(step))
     } else {
-        let y = ln_y.exp();
-        let step = excess * ln_x.exp() * value / density;
-        Some(1.0 - (y + y * step.exp_m1()))
+        let y = math::exp(ln_y);
+        let step = excess * math::exp(ln_x) * value / density;
+        Some(1.0 - (y + y * math::exp_m1(step)))
     }
 }
 
@@ -550,7 +560,7 @@ pub(super) fn ln_gamma_ratio(a: f64, b: f64) -> f64 {
         let z2 = z * z;
         (1.0 / 12.0 - (1.0 / 360.0 - (1.0 / 1260.0 - 1.0 / (1680.0 * z2)) / z2) / z2) / z
     };
-    b * a.ln() + (a + b - 0.5) * (b / a).ln_1p() - b + c(a + b) - c(a)
+    b * math::ln(a) + (a + b - 0.5) * math::ln_1p(b / a) - b + c(a + b) - c(a)
 }
 
 #[cfg(test)]
@@ -604,10 +614,10 @@ mod tests {
             let s = a + b;
             let scaled = if x <= y { s * x - a } else { b - s * y };
             let (u, v) = (scaled / a, -scaled / b);
-            a * (u - u.ln_1p()) + b * (v - v.ln_1p()) + a * u.abs() + b * v.abs() + 1.0
+            a * (u - math::ln_1p(u)) + b * (v - math::ln_1p(v)) + a * u.abs() + b * v.abs() + 1.0
         } else {
-            (a * x.ln()).abs()
-                + (b * y.ln()).abs()
+            (a * math::ln(x)).abs()
+                + (b * math::ln(y)).abs()
                 + ln_gamma(a).abs()
                 + ln_gamma(b).abs()
                 + ln_gamma(a + b).abs()
@@ -646,15 +656,23 @@ mod tests {
         for shape in [1e-3, 0.3, 1.0, 2.5, 40.0, 1e4] {
             for x in XS {
                 let y = 1.0 - x;
-                let power = (shape * x.ln()).exp();
-                assert_tail(shape, 1.0, x, y, power, -(shape * x.ln()).exp_m1(), 4.0);
-                let power = (shape * (-x).ln_1p()).exp();
+                let power = math::exp(shape * math::ln(x));
+                assert_tail(
+                    shape,
+                    1.0,
+                    x,
+                    y,
+                    power,
+                    -math::exp_m1(shape * math::ln(x)),
+                    4.0,
+                );
+                let power = math::exp(shape * math::ln_1p(-x));
                 assert_tail(
                     1.0,
                     shape,
                     x,
                     y,
-                    -(shape * (-x).ln_1p()).exp_m1(),
+                    -math::exp_m1(shape * math::ln_1p(-x)),
                     power,
                     4.0,
                 );

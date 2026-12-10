@@ -39,6 +39,8 @@
 //! 1. Loader C. Fast and accurate computation of binomial probabilities.
 //!    2000. <https://www.r-project.org/doc/reports/CLoader-dbinom-2002.pdf>
 
+use epistat_kernels::math;
+
 use super::beta::regularised as regularised_beta;
 use super::gamma::{lower_regularised, upper_regularised};
 use super::stirling::{bd0, ln_gamma_star as stirlerr};
@@ -71,9 +73,9 @@ pub(crate) fn dpois(x: f64, m: f64) -> f64 {
         return f64::from(x == 0.0);
     }
     if x == 0.0 {
-        return (-m).exp();
+        return math::exp(-m);
     }
-    (-stirlerr(x) - bd0(x, m)).exp() / (TWO_PI * x).sqrt()
+    math::exp(-stirlerr(x) - bd0(x, m)) / (TWO_PI * x).sqrt()
 }
 
 /// $\log \Pr(X = x)$ for $X$ Poisson with mean $m \ge 0$, from the terms of
@@ -86,7 +88,7 @@ pub(crate) fn ln_dpois(x: f64, m: f64) -> f64 {
     if x == 0.0 {
         return -m;
     }
-    -stirlerr(x) - bd0(x, m) - 0.5 * (TWO_PI * x).ln()
+    -stirlerr(x) - bd0(x, m) - 0.5 * math::ln(TWO_PI * x)
 }
 
 /// $\Pr(X \le x)$ for $X$ Poisson with mean $m > 0$, and $x$ an integer.
@@ -121,13 +123,13 @@ pub(crate) fn dbinom(x: f64, n: f64, p: f64) -> f64 {
         return f64::from(x == n);
     }
     if x == 0.0 {
-        return (n * q.ln()).exp();
+        return math::exp(n * math::ln(q));
     }
     if x == n {
-        return (n * p.ln()).exp();
+        return math::exp(n * math::ln(p));
     }
     let lc = stirlerr(n) - stirlerr(x) - stirlerr(n - x) - bd0(x, n * p) - bd0(n - x, n * q);
-    (lc).exp() * (n / (TWO_PI * x * (n - x))).sqrt()
+    math::exp(lc) * (n / (TWO_PI * x * (n - x))).sqrt()
 }
 
 /// $\log \Pr(X = x)$ for $X$ binomial with $n$ trials and probability $p$, from
@@ -146,13 +148,13 @@ pub(crate) fn ln_dbinom(x: f64, n: f64, p: f64) -> f64 {
         return if x == n { 0.0 } else { f64::NEG_INFINITY };
     }
     if x == 0.0 {
-        return n * (-p).ln_1p();
+        return n * math::ln_1p(-p);
     }
     if x == n {
-        return n * p.ln();
+        return n * math::ln(p);
     }
     let lc = stirlerr(n) - stirlerr(x) - stirlerr(n - x) - bd0(x, n * p) - bd0(n - x, n * q);
-    lc + 0.5 * (n / (TWO_PI * x * (n - x))).ln()
+    lc + 0.5 * math::ln(n / (TWO_PI * x * (n - x)))
 }
 
 /// The relative amount by which a lower-tail probability is lowered before
@@ -257,9 +259,9 @@ mod tests {
 
     #[test]
     fn small_cases_are_closed_form() {
-        assert!((dpois(3.0, 2.0) - 8.0 * (-2.0_f64).exp() / 6.0).abs() < 1e-15);
+        assert!((dpois(3.0, 2.0) - 8.0 * math::exp(-2.0_f64) / 6.0).abs() < 1e-15);
         assert!((dbinom(2.0, 5.0, 0.3) - 10.0 * 0.09 * 0.343).abs() < 1e-15);
-        assert!((ppois_lower(2.0, 2.0) - 5.0 * (-2.0_f64).exp()).abs() < 1e-14);
+        assert!((ppois_lower(2.0, 2.0) - 5.0 * math::exp(-2.0_f64)).abs() < 1e-14);
         let total: f64 = (0..=5).map(|i| dbinom(f64::from(i), 5.0, 0.3)).sum();
         assert!((total - 1.0).abs() < 1e-14);
         assert!((pbinom_lower(2.0, 5.0, 0.3) + pbinom_upper(2.0, 5.0, 0.3) - 1.0).abs() < 1e-14);

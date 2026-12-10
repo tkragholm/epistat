@@ -6,6 +6,7 @@
 //! across `x = a λ` for `λ` from `1e-3` to 10, and shapes from `1e5` to
 //! `1e7` near the centre, with both `P(a, x)` and `Q(a, x)`.
 
+use epistat_kernels::math;
 use epistat_stats::dist::gamma::{cdf, ln_gamma, quantile, sf};
 use epistat_stats::dist::{chi_square, normal};
 use epistat_testkit::load_json;
@@ -42,7 +43,7 @@ const STIRLING_FROM: f64 = 10.0;
 /// `λ - 1 - ln λ` at `λ = x / a`, accurate enough for a bound.
 fn gap(a: f64, x: f64) -> f64 {
     let lambda = x / a;
-    lambda - 1.0 - lambda.ln()
+    lambda - 1.0 - math::ln(lambda)
 }
 
 /// The relative error allowed in the tail that the function computes
@@ -65,11 +66,11 @@ fn gap(a: f64, x: f64) -> f64 {
 /// of each and the roundings of the sum, fraction or series.
 fn bound(a: f64, x: f64) -> f64 {
     let exponent = if a < STIRLING_FROM {
-        let product = x.powf(a) * (-x).exp() / ln_gamma(a + 1.0).exp();
+        let product = x.powf(a) * math::exp(-x) / math::exp(ln_gamma(a + 1.0));
         if x < 700.0 && product.is_finite() && product >= 1.01 * f64::MIN_POSITIVE {
             1.0
         } else {
-            (a * x.ln()).abs() + x + ln_gamma(a + 1.0).abs()
+            (a * math::ln(x)).abs() + x + ln_gamma(a + 1.0).abs()
         }
     } else {
         a * gap(a, x) + a * (x / a - 1.0).abs()
@@ -161,8 +162,8 @@ fn closed_forms() {
     for x in [1e-10_f64, 0.003, 0.5, 1.0, 4.0, 30.0, 700.0] {
         // exp and expm1 are correctly rounded to within an ulp or so.
         let tolerance = bound(1.0, x) + 2.0 * EPS;
-        let p = -(-x).exp_m1();
-        let q = (-x).exp();
+        let p = -math::exp_m1(-x);
+        let q = math::exp(-x);
         assert!((cdf(x, 1.0) - p).abs() <= tolerance * p, "P(1, {x})");
         assert!((sf(x, 1.0) - q).abs() <= tolerance * q, "Q(1, {x})");
     }
@@ -215,7 +216,7 @@ fn recurrence() {
 
 /// The density `x^(a-1) e^-x / Γ(a)`, accurate enough for a bound.
 fn density(a: f64, x: f64) -> f64 {
-    ((a - 1.0) * x.ln() - x - ln_gamma(a)).exp()
+    math::exp((a - 1.0) * math::ln(x) - x - ln_gamma(a))
 }
 
 /// Values at a border of the regions and one ulp either side agree within
@@ -253,7 +254,7 @@ fn continuity_across_the_borders() {
         continuous(&around(x).map(|a| (a, x)), &format!("a = α({x})"));
     }
     for x in [1e-300_f64, 1e-8, 0.01, 0.2, 0.4999] {
-        let alpha = -std::f64::consts::LN_2 / (x.ln() - std::f64::consts::LN_2);
+        let alpha = -std::f64::consts::LN_2 / (math::ln(x) - std::f64::consts::LN_2);
         continuous(&around(alpha).map(|a| (a, x)), &format!("a = α({x})"));
     }
     for a in [1e-3, 0.3, 1.0, 1.4999] {
@@ -267,7 +268,7 @@ fn continuity_across_the_borders() {
         for (lo, hi) in [(0.25, 0.35), (2.2, 2.5)] {
             // The x where λ - 1 - ln λ = 1/2, by bisection on the formed gap.
             let (mut lo, mut hi) = (a * lo, a * hi);
-            let below = |x: f64| x / a - 1.0 - (x / a).ln() <= 0.5;
+            let below = |x: f64| x / a - 1.0 - math::ln(x / a) <= 0.5;
             let inside_lo = below(lo);
             for _ in 0..200 {
                 let mid = f64::midpoint(lo, hi);
@@ -422,7 +423,7 @@ fn the_quantile_inverts_both_tails() {
     println!("worst deviation of the quantile's tail, in units of its bound: {worst:.3}");
     // Shape 1 and the chi-square with 2 degrees of freedom are -ln(1 - p).
     for p in [1e-300_f64, 1e-12, 0.1, 0.5, 0.9, 1.0 - 1e-12] {
-        let want = -(-p).ln_1p();
+        let want = -math::ln_1p(-p);
         assert!((quantile(p, 1.0) - want).abs() <= 8.0 * EPS * want, "{p}");
         let want = 2.0 * want;
         let got = chi_square::quantile(p, 2.0);
