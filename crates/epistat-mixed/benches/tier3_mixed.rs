@@ -30,8 +30,9 @@ mod common;
 use common::{Lines, Rng, Table, Writer};
 use epistat_glm::{Family, Link};
 use epistat_linalg::{Mat, MatRef};
-use epistat_mixed::Nodes;
-use epistat_mixed::{Criterion, Error, Glmm, Lmm, MixedData};
+use epistat_mixed::Quadrature;
+use epistat_mixed::engine::MixedData;
+use epistat_mixed::{Criterion, Error, Glmm, Lmm};
 
 const SEED: u64 = 20_261_223;
 
@@ -100,13 +101,16 @@ fn main() {
             let slope = (method == "lmm_slope").then(|| table.col("t"));
             let xt = Mat::from_fn(rows, 4, |i, j| [1.0, x1[i], x2[i], table.col("t")[i]][j]);
             let (times, fit) = common::timed(common::reps(), || {
-                Lmm::new(Criterion::Reml)
-                    .fit(&view(xt.as_ref(), table.col("yg"), &cluster, slope, None, None).unwrap())
+                Lmm::new()
+                    .criterion(Criterion::Reml)
+                    .fit_data(
+                        &view(xt.as_ref(), table.col("yg"), &cluster, slope, None, None).unwrap(),
+                    )
                     .expect("lmer")
             });
-            lines.push_all("theta", &fit.theta);
-            lines.push_all("beta", &fit.coefficients);
-            lines.push("loglik", fit.log_likelihood);
+            lines.push_all("theta", fit.theta());
+            lines.push_all("beta", fit.estimates());
+            lines.push("loglik", fit.log_likelihood());
             times
         }
         _ => {
@@ -117,15 +121,16 @@ fn main() {
                 other => panic!("unknown method {other}"),
             };
             let (times, fit) = common::timed(common::reps(), || {
-                Glmm::new(family, link, Nodes::Adaptive(nodes))
-                    .fit(
+                Glmm::new(family, link)
+                    .quadrature(Quadrature::Adaptive(nodes))
+                    .fit_data(
                         &view(x.as_ref(), table.col(response), &cluster, None, None, None).unwrap(),
                     )
                     .expect("glmer")
             });
-            lines.push_all("theta", &[fit.theta]);
-            lines.push_all("beta", &fit.coefficients);
-            lines.push("loglik", fit.log_likelihood);
+            lines.push_all("theta", &[fit.theta()]);
+            lines.push_all("beta", fit.estimates());
+            lines.push("loglik", fit.log_likelihood());
             times
         }
     };
@@ -146,7 +151,7 @@ fn view<'a>(
         data = data.slope(slope);
     }
     if let Some(weights) = weights {
-        data = data.weights(weights);
+        data = data.weights(epistat_core::CaseWeights::new(weights)?);
     }
     if let Some(offset) = offset {
         data = data.offset(offset);

@@ -1,7 +1,8 @@
 //! Simulated clustered data for the behaviour, thread and golden tests.
 
 use epistat_linalg::{Mat, MatRef};
-use epistat_mixed::{Error, MixedData};
+use epistat_mixed::Error;
+use epistat_mixed::engine::MixedData;
 use epistat_testkit::SplitMix64;
 
 /// A data set: design, response, cluster labels, slope variable, weights
@@ -93,7 +94,7 @@ pub fn view<'a>(
         data = data.slope(slope);
     }
     if let Some(weights) = weights {
-        data = data.weights(weights);
+        data = data.weights(epistat_core::CaseWeights::new(weights)?);
     }
     if let Some(offset) = offset {
         data = data.offset(offset);

@@ -41,11 +41,13 @@
 //! tolerance of `1e-13` to better than `1e-8` relative in every case.
 
 use epistat_core::Covariance;
+use epistat_core::Fitted;
 use epistat_glm::{Family, Link};
 use epistat_linalg::{Mat, MatRef};
-use epistat_mixed::Nodes;
+use epistat_mixed::Quadrature;
+use epistat_mixed::engine::MixedData;
 use epistat_mixed::quadrature::gauss_hermite;
-use epistat_mixed::{Error, Glmm, GlmmFit, MixedData};
+use epistat_mixed::{Error, Glmm, GlmmFit};
 use epistat_testkit::load_json;
 use serde::Deserialize;
 
@@ -144,8 +146,10 @@ fn deviation(a: &[f64], b: &[f64]) -> f64 {
 
 fn model(case: &Case, nodes: usize) -> Glmm {
     match case.family.as_str() {
-        "binomial" => Glmm::new(Family::Binomial, Link::Logit, Nodes::Adaptive(nodes)),
-        _ => Glmm::new(Family::Poisson, Link::Log, Nodes::Adaptive(nodes)),
+        "binomial" => {
+            Glmm::new(Family::Binomial, Link::Logit).quadrature(Quadrature::Adaptive(nodes))
+        }
+        _ => Glmm::new(Family::Poisson, Link::Log).quadrature(Quadrature::Adaptive(nodes)),
     }
 }
 
@@ -155,7 +159,7 @@ fn design(case: &Case) -> Mat<f64> {
 
 fn evaluate(case: &Case, x: &Mat<f64>, nodes: usize, par: &[f64]) -> GlmmFit {
     model(case, nodes)
-        .evaluate(
+        .evaluate_data(
             &view(
                 x.as_ref(),
                 &case.y,
@@ -234,14 +238,14 @@ fn fixed_parameters_match_glmer() {
             for point in &entry.at {
                 let got = evaluate(case, &x, entry.nodes, &point.par);
                 let lme4 = lme4_log_likelihood(case, entry.nodes, point.deviance);
-                let d_lme4 = deviation(&[got.log_likelihood], &[lme4]);
-                let d = deviation(&[got.log_likelihood], &[point.transcribed]);
+                let d_lme4 = deviation(&[got.log_likelihood()], &[lme4]);
+                let d = deviation(&[got.log_likelihood()], &[point.transcribed]);
                 assert!(
                     d < 1e-11,
                     "{} nAGQ {}: {} against {}",
                     case.name,
                     entry.nodes,
-                    got.log_likelihood,
+                    got.log_likelihood(),
                     point.transcribed
                 );
                 worst_dev = worst_dev.max(d);
@@ -250,11 +254,11 @@ fn fixed_parameters_match_glmer() {
                     "{} nAGQ {}: {} against lme4's {lme4}",
                     case.name,
                     entry.nodes,
-                    got.log_likelihood
+                    got.log_likelihood()
                 );
                 worst_lag = worst_lag.max(d_lme4);
-                let dm = deviation(&got.modes, &point.modes)
-                    .max(deviation(&got.mode_variances, &point.mode_var));
+                let dm = deviation(got.modes(), &point.modes)
+                    .max(deviation(got.mode_variances(), &point.mode_var));
                 assert!(
                     dm < 1e-10,
                     "{} nAGQ {}: modes deviate by {dm:e}",
@@ -285,7 +289,7 @@ fn fixed_parameters_match_glmer() {
                         Some(inv[0].sqrt()),
                     )
                 };
-                let dc = deviation(&entries(&got.covariance), &cov_beta);
+                let dc = deviation(&entries(got.covariance()), &cov_beta);
                 assert!(
                     dc < 1e-6,
                     "{} nAGQ {}: covariance deviates by {dc:e}",
@@ -293,7 +297,7 @@ fn fixed_parameters_match_glmer() {
                     entry.nodes
                 );
                 worst_cov = worst_cov.max(dc);
-                if let (Some(a), Some(b)) = (got.theta_se, theta_se) {
+                if let (Some(a), Some(b)) = (got.theta_se(), theta_se) {
                     let d = deviation(&[a], &[b]);
                     assert!(
                         d < 1e-6,
@@ -303,7 +307,7 @@ fn fixed_parameters_match_glmer() {
                     );
                     worst_cov = worst_cov.max(d);
                 } else {
-                    assert_eq!(got.theta_se.is_some(), theta_se.is_some());
+                    assert_eq!(got.theta_se().is_some(), theta_se.is_some());
                 }
             }
         }
@@ -320,7 +324,7 @@ fn the_optimum_matches_glmer() {
         let x = design(case);
         for entry in &case.fits {
             let fit = model(case, entry.nodes)
-                .fit(
+                .fit_data(
                     &view(
                         x.as_ref(),
                         &case.y,
@@ -333,16 +337,18 @@ fn the_optimum_matches_glmer() {
                 )
                 .unwrap();
             assert_eq!(
-                fit.singular, entry.singular,
+                fit.singular(),
+                entry.singular,
                 "{} nAGQ {}",
-                case.name, entry.nodes
+                case.name,
+                entry.nodes
             );
             assert!(
-                fit.convergence.unwrap().converged,
+                fit.diagnostics().convergence().unwrap().converged,
                 "{} nAGQ {}: {:?}",
                 case.name,
                 entry.nodes,
-                fit.convergence
+                fit.diagnostics().convergence()
             );
             let point = &entry.at[0];
             let k = point.par.len();
@@ -360,13 +366,13 @@ fn the_optimum_matches_glmer() {
             let delta: Vec<f64> = (0..free.len())
                 .map(|a| {
                     (0..free.len())
-                        .map(|b| inv[a * free.len() + b] * at_r.gradient[free[b]])
+                        .map(|b| inv[a * free.len() + b] * at_r.gradient()[free[b]])
                         .sum()
                 })
                 .collect();
             let norm = |v: &[f64]| v.iter().map(|x| x * x).sum::<f64>().sqrt();
-            let mut ours = vec![fit.theta];
-            ours.extend_from_slice(&fit.coefficients);
+            let mut ours = vec![fit.theta()];
+            ours.extend_from_slice(fit.estimates());
             let mut theirs = vec![entry.theta];
             theirs.extend_from_slice(&entry.beta);
             let distance = norm(
@@ -382,7 +388,7 @@ fn the_optimum_matches_glmer() {
                 case.name,
                 entry.nodes,
                 norm(&delta),
-                fit.log_likelihood - lme4_log_likelihood(case, entry.nodes, point.deviance)
+                fit.log_likelihood() - lme4_log_likelihood(case, entry.nodes, point.deviance)
             );
             assert!(
                 distance <= bound,
@@ -392,7 +398,7 @@ fn the_optimum_matches_glmer() {
             );
             let want = lme4_log_likelihood(case, entry.nodes, point.deviance);
             assert!(
-                fit.log_likelihood >= want - 1e-12 * want.abs(),
+                fit.log_likelihood() >= want - 1e-12 * want.abs(),
                 "{} nAGQ {}",
                 case.name,
                 entry.nodes
@@ -403,10 +409,10 @@ fn the_optimum_matches_glmer() {
             } else {
                 entry.log_lik + case.saturated
             };
-            assert!(deviation(&[fit.log_likelihood], &[reported]) < 1e-9);
-            let dm = deviation(&fit.modes, &entry.modes)
-                .max(deviation(&fit.mode_variances, &entry.mode_var));
-            let dv = deviation(&entries(&fit.covariance), &entry.vcov);
+            assert!(deviation(&[fit.log_likelihood()], &[reported]) < 1e-9);
+            let dm = deviation(fit.modes(), &entry.modes)
+                .max(deviation(fit.mode_variances(), &entry.mode_var));
+            let dv = deviation(&entries(fit.covariance()), &entry.vcov);
             eprintln!("    modes {dm:e}, vcov {dv:e}");
             assert!(
                 dm < 1e-5 && dv < 5e-5,
@@ -429,7 +435,7 @@ fn quadrature_with_25_nodes_is_the_integral() {
             let mut values = Vec::new();
             for nodes in [1, 5, 15, 25] {
                 let got = evaluate(case, &x, nodes, &par);
-                values.push(got.log_likelihood);
+                values.push(got.log_likelihood());
             }
             eprintln!(
                 "{} at the nAGQ {} estimate: log likelihood by 1, 5, 15, 25 nodes {values:?}, integrate() {}",
@@ -459,7 +465,7 @@ fn view<'a>(
         data = data.slope(slope);
     }
     if let Some(weights) = weights {
-        data = data.weights(weights);
+        data = data.weights(epistat_core::CaseWeights::new(weights)?);
     }
     if let Some(offset) = offset {
         data = data.offset(offset);

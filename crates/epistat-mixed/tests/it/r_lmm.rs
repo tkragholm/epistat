@@ -28,8 +28,10 @@
 //! relative `1e-6`, above `δ` times their derivatives in `θ` in these data.
 
 use epistat_core::Covariance;
+use epistat_core::Fitted;
 use epistat_linalg::{Mat, MatRef};
-use epistat_mixed::{Criterion, Error, Lmm, LmmFit, MixedData};
+use epistat_mixed::engine::MixedData;
+use epistat_mixed::{Criterion, Error, Lmm, LmmFit};
 use epistat_testkit::load_json;
 use serde::Deserialize;
 
@@ -125,9 +127,9 @@ fn design(case: &Case) -> Mat<f64> {
     Mat::from_fn(case.x.len(), p, |i, j| case.x[i][j])
 }
 
-fn evaluate(model: Lmm, case: &Case, x: &Mat<f64>, theta: &[f64]) -> LmmFit {
+fn evaluate(model: &Lmm, case: &Case, x: &Mat<f64>, theta: &[f64]) -> LmmFit {
     model
-        .evaluate(
+        .evaluate_data(
             &view(
                 x.as_ref(),
                 &case.y,
@@ -145,14 +147,14 @@ fn evaluate(model: Lmm, case: &Case, x: &Mat<f64>, theta: &[f64]) -> LmmFit {
 /// The worst deviation of each reported quantity.
 fn compare(got: &LmmFit, want: &Report) -> [f64; 8] {
     [
-        deviation(&[got.criterion], &[want.criterion]),
-        deviation(&[got.log_likelihood], &[want.log_lik]),
-        deviation(&got.coefficients, &want.beta),
-        deviation(&[got.sigma], &[want.sigma]),
-        deviation(&entries(&got.covariance), &want.vcov),
-        deviation(&entries(&got.random_covariance), &want.random_cov),
-        deviation(&got.modes, &want.modes),
-        deviation(&got.mode_covariances, &want.mode_cov),
+        deviation(&[got.criterion()], &[want.criterion]),
+        deviation(&[got.log_likelihood()], &[want.log_lik]),
+        deviation(got.estimates(), &want.beta),
+        deviation(&[got.sigma()], &[want.sigma]),
+        deviation(&entries(got.covariance()), &want.vcov),
+        deviation(&entries(got.random_covariance()), &want.random_cov),
+        deviation(got.modes(), &want.modes),
+        deviation(got.mode_covariances(), &want.mode_cov),
     ]
 }
 
@@ -177,9 +179,9 @@ fn fixed_theta_matches_lmer() {
             (Criterion::Reml, &case.fits.reml),
             (Criterion::Ml, &case.fits.ml),
         ] {
-            let model = Lmm::new(criterion);
+            let model = Lmm::new().criterion(criterion);
             for want in std::iter::once(&entry.fit).chain(&entry.at) {
-                let got = evaluate(model, case, &x, &want.theta);
+                let got = evaluate(&model, case, &x, &want.theta);
                 for (name, d) in NAMES.iter().zip(compare(&got, want)) {
                     assert!(
                         d < 1e-10,
@@ -204,9 +206,9 @@ fn the_optimum_matches_lmer() {
             (Criterion::Reml, &case.fits.reml),
             (Criterion::Ml, &case.fits.ml),
         ] {
-            let model = Lmm::new(criterion);
+            let model = Lmm::new().criterion(criterion);
             let fit = model
-                .fit(
+                .fit_data(
                     &view(
                         x.as_ref(),
                         &case.y,
@@ -219,17 +221,22 @@ fn the_optimum_matches_lmer() {
                 )
                 .unwrap();
             let want = &entry.fit;
-            assert_eq!(fit.singular, entry.singular, "{} {criterion:?}", case.name);
+            assert_eq!(
+                fit.singular(),
+                entry.singular,
+                "{} {criterion:?}",
+                case.name
+            );
             assert!(
-                fit.convergence.unwrap().converged,
+                fit.diagnostics().convergence().unwrap().converged,
                 "{} {criterion:?}: {:?} gradient {:?} theta {:?}",
                 case.name,
-                fit.convergence,
-                fit.gradient,
-                fit.theta
+                fit.diagnostics().convergence(),
+                fit.gradient(),
+                fit.theta()
             );
             // lmer's distance from the optimum, to first order.
-            let at_r = evaluate(model, case, &x, &want.theta);
+            let at_r = evaluate(&model, case, &x, &want.theta);
             let k = want.theta.len();
             let free: Vec<usize> = (0..k)
                 .filter(|&j| !(entry.singular && want.theta[j] == 0.0 && (j == 0 || j == 2)))
@@ -241,18 +248,18 @@ fn the_optimum_matches_lmer() {
                 let mut minus = want.theta.clone();
                 plus[j] += step;
                 minus[j] -= step;
-                let gp = evaluate(model, case, &x, &plus).gradient;
-                let gm = evaluate(model, case, &x, &minus).gradient;
+                let gp = evaluate(&model, case, &x, &plus).gradient().to_vec();
+                let gm = evaluate(&model, case, &x, &minus).gradient().to_vec();
                 for (b, &l) in free.iter().enumerate() {
                     h[a * free.len() + b] = (gp[l] - gm[l]) / (2.0 * step);
                 }
             }
-            let g: Vec<f64> = free.iter().map(|&j| at_r.gradient[j]).collect();
+            let g: Vec<f64> = free.iter().map(|&j| at_r.gradient()[j]).collect();
             let delta = solve(&h, &g);
             let delta_norm = delta.iter().map(|d| d * d).sum::<f64>().sqrt();
             let theta_norm = want.theta.iter().map(|d| d * d).sum::<f64>().sqrt();
             let distance = fit
-                .theta
+                .theta()
                 .iter()
                 .zip(&want.theta)
                 .map(|(a, b)| (a - b) * (a - b))
@@ -262,20 +269,20 @@ fn the_optimum_matches_lmer() {
             eprintln!(
                 "{} {criterion:?}: |theta - lmer| {distance:e}, bound {bound:e}, criterion {:e} below lmer",
                 case.name,
-                want.criterion - fit.criterion
+                want.criterion - fit.criterion()
             );
             assert!(
                 distance <= bound,
                 "{} {criterion:?}: theta {:?} against {:?}",
                 case.name,
-                fit.theta,
+                fit.theta(),
                 want.theta
             );
             assert!(
-                fit.criterion <= want.criterion + 1e-11 * want.criterion.abs(),
+                fit.criterion() <= want.criterion + 1e-11 * want.criterion.abs(),
                 "{} {criterion:?}: criterion {} above lmer's {}",
                 case.name,
-                fit.criterion,
+                fit.criterion(),
                 want.criterion
             );
             for (name, d) in NAMES.iter().zip(compare(&fit, want)) {
@@ -327,7 +334,7 @@ fn view<'a>(
         data = data.slope(slope);
     }
     if let Some(weights) = weights {
-        data = data.weights(weights);
+        data = data.weights(epistat_core::CaseWeights::new(weights)?);
     }
     if let Some(offset) = offset {
         data = data.offset(offset);

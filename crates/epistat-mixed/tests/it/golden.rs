@@ -14,7 +14,7 @@ use crate::common;
 use common::{simulate, view};
 use epistat_core::Covariance;
 use epistat_glm::{Family, Link};
-use epistat_mixed::Nodes;
+use epistat_mixed::Quadrature;
 use epistat_mixed::{Criterion, Glmm, Lmm};
 use epistat_testkit::Fingerprint;
 
@@ -115,8 +115,9 @@ fn mixed_model_bits_are_recorded() {
     let d = simulate(700, "gaussian", 21);
     for (label, criterion) in [("reml", Criterion::Reml), ("ml", Criterion::Ml)] {
         for (shape, slope) in [("intercept", None), ("slope", Some(&d.slope[..]))] {
-            let fit = Lmm::new(criterion)
-                .fit(
+            let fit = Lmm::new()
+                .criterion(criterion)
+                .fit_data(
                     &view(
                         d.x.as_ref(),
                         &d.y,
@@ -129,18 +130,18 @@ fn mixed_model_bits_are_recorded() {
                 )
                 .unwrap();
             let name = format!("lmm/{label}/{shape}");
-            check(&format!("{name}/beta"), &fit.coefficients);
+            check(&format!("{name}/beta"), fit.estimates());
             check(
                 &format!("{name}/beta_covariance"),
-                &entries(&fit.covariance),
+                &entries(fit.covariance()),
             );
-            check(&format!("{name}/theta"), &fit.theta);
+            check(&format!("{name}/theta"), fit.theta());
             check(
                 &format!("{name}/sigma criterion"),
-                &[fit.sigma, fit.criterion],
+                &[fit.sigma(), fit.criterion()],
             );
-            check(&format!("{name}/modes"), &fit.modes);
-            check(&format!("{name}/mode_covariances"), &fit.mode_covariances);
+            check(&format!("{name}/modes"), fit.modes());
+            check(&format!("{name}/mode_covariances"), fit.mode_covariances());
         }
     }
     for (kind, family, link) in [
@@ -149,8 +150,9 @@ fn mixed_model_bits_are_recorded() {
     ] {
         let d = simulate(700, kind, 22);
         for nodes in [1, 9] {
-            let fit = Glmm::new(family, link, Nodes::Adaptive(nodes))
-                .fit(
+            let fit = Glmm::new(family, link)
+                .quadrature(Quadrature::Adaptive(nodes))
+                .fit_data(
                     &view(
                         d.x.as_ref(),
                         &d.y,
@@ -163,17 +165,17 @@ fn mixed_model_bits_are_recorded() {
                 )
                 .unwrap();
             let name = format!("glmm/{kind}/{nodes}");
-            check(&format!("{name}/beta"), &fit.coefficients);
+            check(&format!("{name}/beta"), fit.estimates());
             check(
                 &format!("{name}/beta_covariance"),
-                &entries(&fit.covariance),
+                &entries(fit.covariance()),
             );
             check(
                 &format!("{name}/theta se loglik"),
-                &[fit.theta, fit.theta_se.unwrap(), fit.log_likelihood],
+                &[fit.theta(), fit.theta_se().unwrap(), fit.log_likelihood()],
             );
-            check(&format!("{name}/modes"), &fit.modes);
-            check(&format!("{name}/mode_variances"), &fit.mode_variances);
+            check(&format!("{name}/modes"), fit.modes());
+            check(&format!("{name}/mode_variances"), fit.mode_variances());
         }
     }
 }

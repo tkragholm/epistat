@@ -10,10 +10,10 @@
 use crate::common;
 
 use common::{simulate, view};
-use epistat_core::{Classify, InputError};
+use epistat_core::{Classify, Concept, Fitted, InputError, Label};
 use epistat_glm::{Family, Link};
 use epistat_linalg::Mat;
-use epistat_mixed::Nodes;
+use epistat_mixed::Quadrature;
 use epistat_mixed::{Criterion, Error, Glmm, Lmm};
 use epistat_testkit::{BadInput, assert_rejects_bad_input_with_codes};
 
@@ -26,7 +26,7 @@ fn the_lmm_gradient_is_the_derivative_of_the_criterion() {
     let d = simulate(400, "gaussian", 1);
     for criterion in [Criterion::Reml, Criterion::Ml] {
         for slope in [None, Some(&d.slope[..])] {
-            let model = Lmm::new(criterion);
+            let model = Lmm::new().criterion(criterion);
             let theta: Vec<f64> = if slope.is_some() {
                 vec![0.7, 0.2, 0.25]
             } else {
@@ -34,7 +34,7 @@ fn the_lmm_gradient_is_the_derivative_of_the_criterion() {
             };
             let at = |t: &[f64]| {
                 model
-                    .evaluate(
+                    .evaluate_data(
                         &view(
                             d.x.as_ref(),
                             &d.y,
@@ -48,14 +48,14 @@ fn the_lmm_gradient_is_the_derivative_of_the_criterion() {
                     )
                     .unwrap()
             };
-            let got = at(&theta).gradient;
+            let got = at(&theta).gradient().to_vec();
             let mut fd = vec![0.0; theta.len()];
             for j in 0..theta.len() {
                 let h = 1e-5;
                 let (mut a, mut b) = (theta.clone(), theta.clone());
                 a[j] += h;
                 b[j] -= h;
-                fd[j] = (at(&a).criterion - at(&b).criterion) / (2.0 * h);
+                fd[j] = (at(&a).criterion() - at(&b).criterion()) / (2.0 * h);
             }
             let scale = largest(&fd).max(1.0);
             for j in 0..theta.len() {
@@ -76,11 +76,11 @@ fn the_glmm_gradient_is_the_derivative_of_the_likelihood() {
     ] {
         let d = simulate(300, kind, 2);
         for nodes in [1, 7] {
-            let model = Glmm::new(family, link, Nodes::Adaptive(nodes));
+            let model = Glmm::new(family, link).quadrature(Quadrature::Adaptive(nodes));
             let par = [0.7, 0.25, 0.45, -0.35];
             let at = |p: &[f64]| {
                 model
-                    .evaluate(
+                    .evaluate_data(
                         &view(
                             d.x.as_ref(),
                             &d.y,
@@ -95,14 +95,14 @@ fn the_glmm_gradient_is_the_derivative_of_the_likelihood() {
                     )
                     .unwrap()
             };
-            let got = at(&par).gradient;
+            let got = at(&par).gradient().to_vec();
             let mut fd = vec![0.0; par.len()];
             for j in 0..par.len() {
                 let h = 1e-5;
                 let (mut a, mut b) = (par.to_vec(), par.to_vec());
                 a[j] += h;
                 b[j] -= h;
-                fd[j] = -2.0 * (at(&a).log_likelihood - at(&b).log_likelihood) / (2.0 * h);
+                fd[j] = -2.0 * (at(&a).log_likelihood() - at(&b).log_likelihood()) / (2.0 * h);
             }
             let scale = largest(&fd).max(1.0);
             for j in 0..par.len() {
@@ -119,12 +119,12 @@ fn the_glmm_gradient_is_the_derivative_of_the_likelihood() {
 fn absent_weights_and_offset_are_ones_and_zeros() {
     let d = simulate(200, "gaussian", 3);
     let (ones, zeros) = (vec![1.0; d.y.len()], vec![0.0; d.y.len()]);
-    let model = Lmm::new(Criterion::Reml);
+    let model = Lmm::new().criterion(Criterion::Reml);
     let a = model
-        .fit(&view(d.x.as_ref(), &d.y, &d.cluster, Some(&d.slope), None, None).unwrap())
+        .fit_data(&view(d.x.as_ref(), &d.y, &d.cluster, Some(&d.slope), None, None).unwrap())
         .unwrap();
     let b = model
-        .fit(
+        .fit_data(
             &view(
                 d.x.as_ref(),
                 &d.y,
@@ -136,17 +136,17 @@ fn absent_weights_and_offset_are_ones_and_zeros() {
             .unwrap(),
         )
         .unwrap();
-    assert_eq!(a.coefficients, b.coefficients);
-    assert_eq!(a.theta, b.theta);
-    assert_eq!(a.criterion.to_bits(), b.criterion.to_bits());
+    assert_eq!(a.estimates(), b.estimates());
+    assert_eq!(a.theta(), b.theta());
+    assert_eq!(a.criterion().to_bits(), b.criterion().to_bits());
     let d = simulate(200, "binomial", 3);
     let (ones, zeros) = (vec![1.0; d.y.len()], vec![0.0; d.y.len()]);
-    let model = Glmm::new(Family::Binomial, Link::Logit, Nodes::Adaptive(3));
+    let model = Glmm::new(Family::Binomial, Link::Logit).quadrature(Quadrature::Adaptive(3));
     let a = model
-        .fit(&view(d.x.as_ref(), &d.y, &d.cluster, None, None, None).unwrap())
+        .fit_data(&view(d.x.as_ref(), &d.y, &d.cluster, None, None, None).unwrap())
         .unwrap();
     let b = model
-        .fit(
+        .fit_data(
             &view(
                 d.x.as_ref(),
                 &d.y,
@@ -158,9 +158,9 @@ fn absent_weights_and_offset_are_ones_and_zeros() {
             .unwrap(),
         )
         .unwrap();
-    assert_eq!(a.coefficients, b.coefficients);
-    assert_eq!(a.theta.to_bits(), b.theta.to_bits());
-    assert_eq!(a.log_likelihood.to_bits(), b.log_likelihood.to_bits());
+    assert_eq!(a.estimates(), b.estimates());
+    assert_eq!(a.theta().to_bits(), b.theta().to_bits());
+    assert_eq!(a.log_likelihood().to_bits(), b.log_likelihood().to_bits());
 }
 
 #[test]
@@ -171,9 +171,9 @@ fn the_order_of_the_rows_does_not_matter() {
     let pick = |v: &[f64]| order.iter().map(|&i| v[i]).collect::<Vec<f64>>();
     let x = Mat::from_fn(n, 3, |i, j| d.x[(order[i], j)]);
     let cluster: Vec<u32> = order.iter().map(|&i| d.cluster[i]).collect();
-    let model = Glmm::new(Family::Poisson, Link::Log, Nodes::Adaptive(5));
+    let model = Glmm::new(Family::Poisson, Link::Log).quadrature(Quadrature::Adaptive(5));
     let a = model
-        .fit(
+        .fit_data(
             &view(
                 d.x.as_ref(),
                 &d.y,
@@ -186,7 +186,7 @@ fn the_order_of_the_rows_does_not_matter() {
         )
         .unwrap();
     let b = model
-        .fit(
+        .fit_data(
             &view(
                 x.as_ref(),
                 &pick(&d.y),
@@ -198,12 +198,12 @@ fn the_order_of_the_rows_does_not_matter() {
             .unwrap(),
         )
         .unwrap();
-    assert_eq!(a.groups, b.groups);
+    assert_eq!(a.groups(), b.groups());
     for (u, v) in a
-        .coefficients
+        .estimates()
         .iter()
-        .chain(&a.modes)
-        .zip(b.coefficients.iter().chain(&b.modes))
+        .chain(a.modes())
+        .zip(b.estimates().iter().chain(b.modes()))
     {
         assert!((u - v).abs() < 1e-8 * (1.0 + v.abs()));
     }
@@ -211,9 +211,9 @@ fn the_order_of_the_rows_does_not_matter() {
     let x = Mat::from_fn(d.y.len(), 3, |i, j| d.x[(d.y.len() - 1 - i, j)]);
     let rev = |v: &[f64]| v.iter().rev().copied().collect::<Vec<f64>>();
     let cluster: Vec<u32> = d.cluster.iter().rev().copied().collect();
-    let model = Lmm::new(Criterion::Ml);
+    let model = Lmm::new().criterion(Criterion::Ml);
     let a = model
-        .fit(
+        .fit_data(
             &view(
                 d.x.as_ref(),
                 &d.y,
@@ -226,7 +226,7 @@ fn the_order_of_the_rows_does_not_matter() {
         )
         .unwrap();
     let b = model
-        .fit(
+        .fit_data(
             &view(
                 x.as_ref(),
                 &rev(&d.y),
@@ -239,10 +239,10 @@ fn the_order_of_the_rows_does_not_matter() {
         )
         .unwrap();
     for (u, v) in a
-        .coefficients
+        .estimates()
         .iter()
-        .chain(&a.theta)
-        .zip(b.coefficients.iter().chain(&b.theta))
+        .chain(a.theta())
+        .zip(b.estimates().iter().chain(b.theta()))
     {
         assert!((u - v).abs() < 1e-8 * (1.0 + v.abs()));
     }
@@ -255,29 +255,31 @@ fn a_model_without_cluster_variation_is_singular() {
     let x = Mat::from_fn(n, 1, |_, _| 1.0);
     let cluster: Vec<u32> = (0..n).map(|i| u32::try_from(i / 4).unwrap()).collect();
     let y: Vec<f64> = (0..n).map(|i| [1.0, -1.0, 0.5, -0.5][i % 4]).collect();
-    let fit = Lmm::new(Criterion::Reml)
-        .fit(&view(x.as_ref(), &y, &cluster, None, None, None).unwrap())
+    let fit = Lmm::new()
+        .criterion(Criterion::Reml)
+        .fit_data(&view(x.as_ref(), &y, &cluster, None, None, None).unwrap())
         .unwrap();
-    assert!(fit.singular);
-    assert_eq!(fit.theta, [0.0]);
-    assert_eq!(fit.icc, Some(0.0));
-    assert!(fit.modes.iter().all(|&b| b == 0.0));
+    assert!(fit.singular());
+    assert_eq!(fit.theta(), [0.0]);
+    assert_eq!(fit.icc(), Some(0.0));
+    assert!(fit.modes().iter().all(|&b| b == 0.0));
     let yb: Vec<f64> = (0..n).map(|i| [1.0, 0.0, 1.0, 0.0][i % 4]).collect();
-    let fit = Glmm::new(Family::Binomial, Link::Logit, Nodes::Adaptive(1))
-        .fit(&view(x.as_ref(), &yb, &cluster, None, None, None).unwrap())
+    let fit = Glmm::new(Family::Binomial, Link::Logit)
+        .quadrature(Quadrature::Adaptive(1))
+        .fit_data(&view(x.as_ref(), &yb, &cluster, None, None, None).unwrap())
         .unwrap();
-    assert!(fit.singular);
-    assert_eq!(fit.theta.to_bits(), 0.0_f64.to_bits());
-    assert_eq!(fit.theta_se, None);
-    assert!(fit.covariance.get(0, 0).is_some());
+    assert!(fit.singular());
+    assert_eq!(fit.theta().to_bits(), 0.0_f64.to_bits());
+    assert_eq!(fit.theta_se(), None);
+    assert!(fit.covariance().get(0, 0).is_some());
 }
 
 #[test]
 fn invalid_input_is_an_error() {
     let d = simulate(50, "binomial", 5);
     let n = d.y.len();
-    let lmm = Lmm::new(Criterion::Reml);
-    let glmm = Glmm::new(Family::Binomial, Link::Logit, Nodes::Adaptive(1));
+    let lmm = Lmm::new().criterion(Criterion::Reml);
+    let glmm = Glmm::new(Family::Binomial, Link::Logit).quadrature(Quadrature::Adaptive(1));
     let data = view(d.x.as_ref(), &d.y, &d.cluster, None, None, None).unwrap();
     assert!(matches!(
         view(d.x.as_ref(), &d.y[1..], &d.cluster, None, None, None),
@@ -315,7 +317,7 @@ fn invalid_input_is_an_error() {
     y[2] = 1.5;
     let outside = view(d.x.as_ref(), &y, &d.cluster, None, None, None).unwrap();
     assert!(matches!(
-        glmm.fit(&outside),
+        glmm.fit_data(&outside).map_err(Error::from),
         Err(Error::Response { row: 2, .. })
     ));
     let doubled = Mat::from_fn(n, 4, |i, j| {
@@ -326,8 +328,10 @@ fn invalid_input_is_an_error() {
         }
     });
     assert_eq!(
-        lmm.fit(&view(doubled.as_ref(), &d.y, &d.cluster, None, None, None).unwrap())
-            .unwrap_err(),
+        Error::from(
+            lmm.fit_data(&view(doubled.as_ref(), &d.y, &d.cluster, None, None, None).unwrap())
+                .unwrap_err()
+        ),
         Error::RankDeficient
     );
     for (family, link) in [
@@ -335,15 +339,24 @@ fn invalid_input_is_an_error() {
         (Family::Binomial, Link::Probit),
     ] {
         assert!(matches!(
-            Glmm::new(family, link, Nodes::Adaptive(1)).fit(&data),
+            Glmm::new(family, link)
+                .quadrature(Quadrature::Adaptive(1))
+                .fit_data(&data)
+                .map_err(Error::from),
             Err(Error::Unsupported { .. })
         ));
     }
     let sloped = view(d.x.as_ref(), &d.y, &d.cluster, Some(&d.slope), None, None).unwrap();
-    assert!(matches!(glmm.fit(&sloped), Err(Error::Unsupported { .. })));
+    assert!(matches!(
+        glmm.fit_data(&sloped).map_err(Error::from),
+        Err(Error::Unsupported { .. })
+    ));
     for nodes in [0, 101] {
         assert!(matches!(
-            Glmm::new(Family::Binomial, Link::Logit, Nodes::Adaptive(nodes)).fit(&data),
+            Glmm::new(Family::Binomial, Link::Logit)
+                .quadrature(Quadrature::Adaptive(nodes))
+                .fit_data(&data)
+                .map_err(Error::from),
             Err(Error::Input(InputError::Domain { what: "nodes", .. }))
         ));
     }
@@ -358,14 +371,15 @@ fn invalid_input_is_an_error() {
     )
     .unwrap();
     assert_eq!(
-        lmm.fit(&small).unwrap_err(),
-        Error::TooFewRows {
-            rows: 3,
-            coefficients: 3
-        }
+        Error::from(lmm.fit_data(&small).unwrap_err()),
+        Error::Input(InputError::TooFew {
+            what: "rows, more than the coefficients",
+            found: 3,
+            needed: 4
+        })
     );
     assert!(matches!(
-        lmm.evaluate(&sloped, &[1.0]),
+        lmm.evaluate_data(&sloped, &[1.0]),
         Err(Error::Input(InputError::Length {
             what: "theta",
             expected: 3,
@@ -373,22 +387,20 @@ fn invalid_input_is_an_error() {
         }))
     ));
     assert!(matches!(
-        glmm.evaluate(&data, f64::NAN, &[0.0; 3]),
+        glmm.evaluate_data(&data, f64::NAN, &[0.0; 3]),
         Err(Error::Input(InputError::NotFinite { what: "theta", .. }))
     ));
-    let mut bad = lmm;
-    bad.tolerance = 0.0;
+    let bad = lmm.clone().tolerance(0.0);
     assert!(matches!(
-        bad.fit(&data),
+        bad.fit_data(&data).map_err(Error::from),
         Err(Error::Input(InputError::Domain {
             what: "tolerance",
             ..
         }))
     ));
-    bad = lmm;
-    bad.max_iterations = 0;
+    let bad = lmm.max_iterations(0);
     assert!(matches!(
-        bad.fit(&data),
+        bad.fit_data(&data).map_err(Error::from),
         Err(Error::Input(InputError::Domain {
             what: "max_iterations",
             ..
@@ -412,7 +424,7 @@ fn the_entry_points_refuse_bad_columns_with_the_shared_codes() {
         _ => Some(bad.column(y)),
     };
     let lmm = Lmm::default();
-    let glmm = Glmm::new(Family::Binomial, Link::Logit, Nodes::Adaptive(3));
+    let glmm = Glmm::new(Family::Binomial, Link::Logit).quadrature(Quadrature::Adaptive(3));
     for (label, column) in [("y", 0), ("slope", 1), ("weights", 2), ("offset", 3)] {
         let d = &gaussian;
         let call = |bad: BadInput, evaluate: bool| {
@@ -434,9 +446,9 @@ fn the_entry_points_refuse_bad_columns_with_the_shared_codes() {
             );
             Some(data.and_then(|data| {
                 if evaluate {
-                    lmm.evaluate(&data, &[0.5, 0.1, 0.4])
+                    lmm.evaluate_data(&data, &[0.5, 0.1, 0.4])
                 } else {
-                    lmm.fit(&data)
+                    lmm.fit_data(&data).map_err(Error::from)
                 }
             }))
         };
@@ -463,9 +475,9 @@ fn the_entry_points_refuse_bad_columns_with_the_shared_codes() {
             );
             Some(data.and_then(|data| {
                 if evaluate {
-                    glmm.evaluate(&data, 0.5, &[0.1, 0.2, 0.3])
+                    glmm.evaluate_data(&data, 0.5, &[0.1, 0.2, 0.3])
                 } else {
-                    glmm.fit(&data)
+                    glmm.fit_data(&data).map_err(Error::from)
                 }
             }))
         };
@@ -483,7 +495,7 @@ fn the_entry_points_refuse_bad_columns_with_the_shared_codes() {
             .map(|_| ())
             .unwrap_err()
             .code(),
-        "input.empty"
+        Concept::Empty
     );
 }
 
@@ -492,27 +504,26 @@ fn every_fit_gives_a_table_and_its_modes_by_label() {
     use epistat_core::{EffectScale, Tidy};
     let d = simulate(50, "binomial", 5);
     let data = view(d.x.as_ref(), &d.y, &d.cluster, None, None, None).unwrap();
-    let fit = Glmm::binomial()
-        .fit(&data)
-        .unwrap()
-        .require_converged()
-        .unwrap();
+    // The default policy refuses a fit that did not converge.
+    let fit = Glmm::binomial().fit_data(&data).unwrap();
+    assert_eq!(fit.diagnostics().converged(), Some(true));
     let table = fit.tidy().unwrap();
     assert_eq!(table.effect(), EffectScale::LogOddsRatio);
-    assert_eq!(table.len(), fit.coefficients.len());
-    let label = fit.groups[2];
-    assert_eq!(fit.mode(label), Some(fit.modes[2]));
-    assert_eq!(fit.mode(u32::MAX), None);
+    assert_eq!(table.len(), fit.estimates().len());
+    let label = fit.groups().get(2).unwrap();
+    assert_eq!(fit.mode(label), Some(fit.modes()[2]));
+    assert_eq!(fit.mode(Label::Integer(i64::from(u32::MAX))), None);
     assert!(fit.glance().aic.is_some());
-    let theta = fit.theta;
+    let theta = fit.theta();
     let evaluated = Glmm::binomial()
-        .evaluate(&data, theta, &fit.coefficients)
+        .evaluate_data(&data, theta, fit.estimates())
         .unwrap();
-    assert!(matches!(
-        evaluated.require_converged(),
-        Err(Error::NotConverged { iterations: 0 })
-    ));
-    let lmm = Lmm::default().fit(&data).unwrap();
-    let q = lmm.random_covariance.dim();
-    assert_eq!(lmm.mode(lmm.groups[0]), Some(&lmm.modes[..q]));
+    // An evaluation optimises nothing, so it reports no convergence.
+    assert_eq!(evaluated.diagnostics().convergence(), None);
+    let lmm = Lmm::default().fit_data(&data).unwrap();
+    let q = lmm.random_covariance().dim();
+    assert_eq!(
+        lmm.mode(lmm.groups().get(0).unwrap()),
+        Some(&lmm.modes()[..q])
+    );
 }
