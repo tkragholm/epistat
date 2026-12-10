@@ -16,6 +16,7 @@ mod treatment_sim;
 #[path = "../trial_msm_run/mod.rs"]
 mod trial_msm_run;
 
+mod aipw_spec_nuisance;
 mod aipw_surv_grid;
 mod bad_input;
 mod casecohort_checks;
