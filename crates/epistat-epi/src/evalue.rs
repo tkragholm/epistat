@@ -442,7 +442,7 @@ pub fn hazard_ratio_to_rr(hazard_ratio: f64, outcome: Outcome) -> Result<f64, Er
     Ok(match outcome {
         Outcome::Rare => hr,
         Outcome::Common => {
-            (1.0 - 0.5_f64.powf(hr.sqrt())) / (1.0 - 0.5_f64.powf((1.0 / hr).sqrt()))
+            (1.0 - math::pow(0.5_f64, hr.sqrt())) / (1.0 - math::pow(0.5_f64, (1.0 / hr).sqrt()))
         }
     })
 }

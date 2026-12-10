@@ -273,7 +273,8 @@ pub fn sir(events: ObservedExpected, level: Level, method: SirInterval) -> Resul
             }
         }
         SirInterval::Profile => {
-            let c = normal::two_sided_z(level).powi(2);
+            let z = normal::two_sided_z(level);
+            let c = z * z;
             (
                 Some(profile_limit(observed, c, false) / expected),
                 Some(profile_limit(observed, c, true) / expected),
@@ -552,7 +553,8 @@ mod tests {
         for (o, e) in [(0.0, 3.0), (1.0, 2.0), (7.0, 4.0), (250.0, 200.0)] {
             let level = Level::default();
             let r = sir(oe(o, e), level, SirInterval::Profile).unwrap();
-            let c = normal::two_sided_z(level).powi(2);
+            let z = normal::two_sided_z(level);
+            let c = z * z;
             for t in [r.lower().unwrap(), r.upper().unwrap()] {
                 let mu = e * t;
                 if mu > 0.0 {

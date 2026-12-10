@@ -201,6 +201,7 @@ epistat_core::spec! {
     /// ```
     /// use epistat_core::{Estimator, Table};
     /// use epistat_epi::exact_logistic::ExactLogistic;
+    /// use epistat_kernels::math;
     ///
     /// // 3 of 44 exposed and 9 of 36 unexposed with the event, as two rows of
     /// // trials.
@@ -217,7 +218,7 @@ epistat_core::spec! {
     /// let term = fit.term("exposed").expect("the term");
     /// // The conditional estimate of the odds ratio is Fisher's, 0.2237.
     /// let estimate = term.estimate().expect("an interior statistic");
-    /// assert!((estimate.estimate.exp() - 0.223_720_366).abs() < 1e-8);
+    /// assert!((math::exp(estimate.estimate) - 0.223_720_366).abs() < 1e-8);
     /// // The probability test is Fisher's exact test.
     /// assert!((term.probability().p_value().unwrap() - 0.030_079_159_175_167).abs() < 1e-12);
     /// # Ok::<(), Box<dyn std::error::Error>>(())

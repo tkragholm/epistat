@@ -588,10 +588,10 @@ pub fn cramers_v_weighted(weights_a: &[f64], weights_b: &[f64]) -> Result<f64, E
         let expected_a = row * total_a / n;
         let expected_b = row * total_b / n;
         if expected_a > 0.0 {
-            chi2 += (ca - expected_a).powi(2) / expected_a;
+            chi2 += ((ca - expected_a) * (ca - expected_a)) / expected_a;
         }
         if expected_b > 0.0 {
-            chi2 += (cb - expected_b).powi(2) / expected_b;
+            chi2 += ((cb - expected_b) * (cb - expected_b)) / expected_b;
         }
     }
     Ok((chi2 / n).sqrt())
@@ -624,10 +624,10 @@ pub fn cramers_v(counts_a: &[usize], counts_b: &[usize]) -> Result<f64, Error> {
         let expected_a = row * na / n;
         let expected_b = row * nb / n;
         if expected_a > 0.0 {
-            chi2 += (ca as f64 - expected_a).powi(2) / expected_a;
+            chi2 += ((ca as f64 - expected_a) * (ca as f64 - expected_a)) / expected_a;
         }
         if expected_b > 0.0 {
-            chi2 += (cb as f64 - expected_b).powi(2) / expected_b;
+            chi2 += ((cb as f64 - expected_b) * (cb as f64 - expected_b)) / expected_b;
         }
     }
     // Two groups, so min(rows - 1, columns - 1) is 1 for two or more

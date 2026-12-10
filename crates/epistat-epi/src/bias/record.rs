@@ -297,7 +297,7 @@ mod tests {
             .collect();
         let n = logs.len() as f64;
         let mean = logs.iter().sum::<f64>() / n;
-        let sd = (logs.iter().map(|x| (x - mean).powi(2)).sum::<f64>() / (n - 1.0)).sqrt();
+        let sd = (logs.iter().map(|x| (x - mean) * (x - mean)).sum::<f64>() / (n - 1.0)).sqrt();
         let allowed = 4.0 * (std::f64::consts::PI / 2.0).sqrt() * sd / n.sqrt();
         let adjusted = r.adjusted.unwrap();
         assert!(

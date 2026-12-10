@@ -102,7 +102,7 @@ fn theta_tolerance(slope: f64, scale: f64) -> f64 {
 /// `fisher.test` stops `uniroot` at its default tolerance,
 /// `.Machine$double.eps^0.25`, on `ψ` when `ψ < 1` and on `1 / ψ` otherwise.
 fn r_close(got: f64, want: f64) -> bool {
-    let tol = f64::EPSILON.powf(0.25);
+    let tol = math::pow(f64::EPSILON, 0.25);
     if got == want {
         return true;
     }

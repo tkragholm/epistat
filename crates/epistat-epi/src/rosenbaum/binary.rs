@@ -377,6 +377,7 @@ pub fn binary_sensitivity_value(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use epistat_kernels::math;
 
     fn pair(treated: u64, control: u64) -> BinaryStratum {
         BinaryStratum {
@@ -398,7 +399,7 @@ mod tests {
             }
             if k >= from {
                 let (up, down) = (i32::try_from(k).unwrap(), i32::try_from(n - k).unwrap());
-                total += c * p.powi(up) * (1.0 - p).powi(down);
+                total += c * math::powi(p, up) * math::powi(1.0 - p, down);
             }
         }
         total

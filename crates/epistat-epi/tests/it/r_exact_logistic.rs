@@ -392,7 +392,7 @@ fn one_binary_term_is_fishers_test() {
         ),
     ] {
         assert!((got - math::ln(own)).abs() < 1e-9, "{got} {own}");
-        let tol = f64::EPSILON.powf(0.25);
+        let tol = math::pow(f64::EPSILON, 0.25);
         if r <= 1.0 {
             assert!((math::exp(got) - r).abs() <= tol, "{got} {r}");
         } else {
@@ -442,7 +442,7 @@ fn stata_manual_examples() {
     let case = |name: &str| reference.cases.iter().find(|c| c.name == name).unwrap();
     let close = |got: f64, printed: f64, decimals: i32| {
         assert!(
-            (got - printed).abs() <= 0.5 * 10f64.powi(-decimals) * (1.0 + 1e-9),
+            (got - printed).abs() <= 0.5 * math::powi(10f64, -decimals) * (1.0 + 1e-9),
             "{got} printed as {printed}"
         );
     };

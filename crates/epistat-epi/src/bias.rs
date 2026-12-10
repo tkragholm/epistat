@@ -1441,9 +1441,9 @@ fn measures(t: &Counts2x2) -> Option<Measures> {
 
 /// The standard error of the risk difference of a table.
 fn rd_standard_error(t: &Counts2x2) -> f64 {
-    (t.exposed_cases * t.exposed_noncases / (t.exposed_cases + t.exposed_noncases).powi(3)
+    (t.exposed_cases * t.exposed_noncases / math::powi(t.exposed_cases + t.exposed_noncases, 3)
         + t.unexposed_cases * t.unexposed_noncases
-            / (t.unexposed_cases + t.unexposed_noncases).powi(3))
+            / math::powi(t.unexposed_cases + t.unexposed_noncases, 3))
     .sqrt()
 }
 
@@ -2528,11 +2528,11 @@ mod tests {
         if x <= a {
             0.0
         } else if x < b {
-            h * (x - a).powi(2) / (2.0 * (b - a))
+            h * ((x - a) * (x - a)) / (2.0 * (b - a))
         } else if x <= c {
             h * (b - a) / 2.0 + h * (x - b)
         } else if x < d {
-            1.0 - h * (d - x).powi(2) / (2.0 * (d - c))
+            1.0 - h * ((d - x) * (d - x)) / (2.0 * (d - c))
         } else {
             1.0
         }
@@ -2601,7 +2601,8 @@ mod tests {
                 .map(|_| binomial(&mut stream, n, p).unwrap() as f64)
                 .collect();
             let mean = draws.iter().sum::<f64>() / f64::from(reps);
-            let var = draws.iter().map(|x| (x - mean).powi(2)).sum::<f64>() / f64::from(reps - 1);
+            let var =
+                draws.iter().map(|x| (x - mean) * (x - mean)).sum::<f64>() / f64::from(reps - 1);
             let (m, v) = (n as f64 * p, n as f64 * p * (1.0 - p));
             assert!(
                 (mean - m).abs() < 5.0 * (v / f64::from(reps)).sqrt(),
