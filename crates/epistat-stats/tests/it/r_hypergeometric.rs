@@ -144,7 +144,7 @@ fn noncentral_matches_its_definition() {
     let mut weights = Vec::new();
     let mut x = lo;
     while x <= hi {
-        weights.push(urn.pmf(x) * psi.powf(x));
+        weights.push(urn.pmf(x) * math::pow(psi, x));
         x += 1.0;
     }
     let total: f64 = weights.iter().sum();

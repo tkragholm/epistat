@@ -66,7 +66,7 @@ fn gap(a: f64, x: f64) -> f64 {
 /// of each and the roundings of the sum, fraction or series.
 fn bound(a: f64, x: f64) -> f64 {
     let exponent = if a < STIRLING_FROM {
-        let product = x.powf(a) * math::exp(-x) / math::exp(ln_gamma(a + 1.0));
+        let product = math::pow(x, a) * math::exp(-x) / math::exp(ln_gamma(a + 1.0));
         if x < 700.0 && product.is_finite() && product >= 1.01 * f64::MIN_POSITIVE {
             1.0
         } else {

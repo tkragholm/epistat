@@ -771,6 +771,7 @@ fn blocked_pairwise(values: &[f64]) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use epistat_kernels::math;
 
     #[test]
     fn the_running_sum_has_the_bits_of_the_iterator_sum() {
@@ -1036,12 +1037,12 @@ mod tests {
             let mantissa = (next() >> 11) as f64 / (1_u64 << 53) as f64 + 0.5;
             let sign = if r & 8 == 0 { 1.0 } else { -1.0 };
             let v = match kind {
-                0 => sign * mantissa * 2.0_f64.powi(((r >> 8) % 2_000) as i32 - 1_000),
+                0 => sign * mantissa * math::powi(2.0_f64, ((r >> 8) % 2_000) as i32 - 1_000),
                 1 => sign * f64::from_bits((r >> 12) % (1 << 52)),
-                2 => sign * mantissa * 2.0_f64.powi(((r >> 8) % 120) as i32 - 60),
+                2 => sign * mantissa * math::powi(2.0_f64, ((r >> 8) % 120) as i32 - 60),
                 3 => terms.last().map_or(1.0, |&last: &f64| -last),
-                4 => sign * 2.0_f64.powi(53),
-                5 => sign * 2.0_f64.powi(((r >> 8) % 1_074) as i32 - 1_074),
+                4 => sign * math::powi(2.0_f64, 53),
+                5 => sign * math::powi(2.0_f64, ((r >> 8) % 1_074) as i32 - 1_074),
                 6 => sign * (1.0 + f64::EPSILON * ((r >> 8) % 4) as f64),
                 _ => 0.0,
             };
@@ -1076,7 +1077,7 @@ mod tests {
 
     #[test]
     fn exact_sums_round_ties_to_even_after_many_terms() {
-        let ulp_half = 2.0_f64.powi(-53);
+        let ulp_half = math::powi(2.0_f64, -53);
         // `powi(-1_074)` divides by an infinite power unless it is evaluated
         // at compile time.
         let smallest = f64::from_bits(1);
@@ -1089,7 +1090,7 @@ mod tests {
             for filler in [0, 31, 32, 33, 500] {
                 let mut terms = vec![1.0, tie, pad];
                 for i in 0..filler {
-                    let v = 2.0_f64.powi(i % 600 - 300);
+                    let v = math::powi(2.0_f64, i % 600 - 300);
                     terms.push(v);
                     terms.push(-v);
                 }

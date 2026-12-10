@@ -335,7 +335,7 @@ fn variance_of(values: &[f64], weights: Option<&[f64]>, kind: WeightKind) -> Res
     let deviations: Vec<f64> = x
         .iter()
         .zip(&weight_of)
-        .map(|(&x, &w)| w * (x - mean).powi(2))
+        .map(|(&x, &w)| w * ((x - mean) * (x - mean)))
         .collect();
     Ok(blocked(&deviations) / divisor)
 }

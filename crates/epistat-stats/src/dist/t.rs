@@ -235,7 +235,7 @@ mod tests {
     fn one_degree_of_freedom_is_the_cauchy_distribution() {
         for z in [-30.0, -3.0, -0.4, 0.0, 0.7, 2.0, 25.0] {
             let (cdf, sf) = cdf_sf(z, 1.0);
-            let (want_cdf, want_sf) = (0.5 + z.atan() / PI, 0.5 - z.atan() / PI);
+            let (want_cdf, want_sf) = (0.5 + math::atan(z) / PI, 0.5 - math::atan(z) / PI);
             let (small, want) = if z > 0.0 {
                 (sf, want_sf)
             } else {

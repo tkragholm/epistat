@@ -105,11 +105,12 @@ pub use epistat_core::{
 /// The names a first program uses, for `use epistat_stats::prelude::*;`.
 ///
 /// ```
+/// use epistat_kernels::math;
 /// use epistat_stats::prelude::*;
 ///
 /// let z = Normal::new(0.0, 1.0)?;
 /// assert!((z.quantile(0.975) - 1.959_963_984_540_054).abs() < 1e-12);
-/// let hr = wald_from_log(0.51_f64.ln(), Some(0.09), Level::P95);
+/// let hr = wald_from_log(math::ln(0.51), Some(0.09), Level::P95);
 /// assert!(hr.interval.is_some());
 /// # Ok::<(), epistat_stats::Error>(())
 /// ```

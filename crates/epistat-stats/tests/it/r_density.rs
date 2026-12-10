@@ -21,6 +21,7 @@
 //! which `density(x, bw = "SJ")` inherits: that bandwidth is checked to
 //! `0.01 * h_max / h`, relative, the tolerance R gives it.
 
+use epistat_kernels::math;
 use epistat_stats::density::{Bandwidth, KernelDensity, quantile_influence};
 use epistat_testkit::load_json;
 use serde::Deserialize;
@@ -87,7 +88,7 @@ fn bandwidths_match_bw_nrd0_and_bw_sj() {
                 .1;
         let iqr = epistat_stats::quantile::type7(&sorted, 0.75).unwrap()
             - epistat_stats::quantile::type7(&sorted, 0.25).unwrap();
-        let h_max = 1.144 * sd.min(iqr / 1.349) * n.powf(-0.2);
+        let h_max = 1.144 * sd.min(iqr / 1.349) * math::pow(n, -0.2);
         assert_eq!(case.sj_default, case.density_sj_bw, "{name}");
         relative(
             h,

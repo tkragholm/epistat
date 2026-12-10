@@ -65,10 +65,11 @@ const MAX_POINT: f64 = 9_007_199_254_740_992.0;
 /// them.
 ///
 /// ```
+/// use epistat_kernels::math;
 /// use epistat_stats::dist::tilted::Tilted;
 ///
 /// // Weights 1, 0, 2 and 1 on the points -1 to 2.
-/// let base = Tilted::new(-1.0, &[0.0, f64::NEG_INFINITY, 2f64.ln(), 0.0])?;
+/// let base = Tilted::new(-1.0, &[0.0, f64::NEG_INFINITY, math::ln(2.0), 0.0])?;
 /// assert_eq!(base.support(), (-1.0, 2.0));
 /// assert!((base.pmf(1.0) - 0.5).abs() < 1e-15);
 /// assert_eq!(base.pmf(0.0), 0.0);

@@ -491,11 +491,14 @@ fn finish(d: f64, se: f64, df: f64, means: Option<(f64, f64)>, options: &TTest) 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use epistat_kernels::math;
 
     #[test]
     fn the_paired_test_is_the_one_sample_test_of_the_differences() {
-        let x: Vec<f64> = (0..37).map(|i| f64::from(i).sin() * 3.0 + 10.0).collect();
-        let y: Vec<f64> = (0..37).map(|i| f64::from(i).cos() + 9.5).collect();
+        let x: Vec<f64> = (0..37)
+            .map(|i| math::sin(f64::from(i)) * 3.0 + 10.0)
+            .collect();
+        let y: Vec<f64> = (0..37).map(|i| math::cos(f64::from(i)) + 9.5).collect();
         let differences: Vec<f64> = x.iter().zip(&y).map(|(a, b)| a - b).collect();
         let options = TTest::new();
         assert_eq!(

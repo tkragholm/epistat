@@ -572,7 +572,7 @@ mod tests {
         // pbeta(0.3, 2, 5) in R is 1 - (1 - 0.3)^5 (1 + 5 * 0.3) for these shapes:
         // I_x(2, 5) = 1 - sum_{j<2} C(6, j) x^j (1 - x)^(6 - j).
         let x = 0.3_f64;
-        let want = 1.0 - (1.0 - x).powi(6) - 6.0 * x * (1.0 - x).powi(5);
+        let want = 1.0 - math::powi(1.0 - x, 6) - 6.0 * x * math::powi(1.0 - x, 5);
         // The continued fraction and the log-gamma prefactor agree with R's
         // pbeta to about 1e-14 relative (module documentation).
         assert!((cdf(x, 2.0, 5.0) - want).abs() < 1e-14);
@@ -685,7 +685,7 @@ mod tests {
         // I_x(1/2, 1/2) = (2 / pi) arcsin(sqrt x), and the complement is the
         // same at y. Above 1/2 the arcsine of sqrt x is ill-conditioned, so the
         // reference there is one minus that of y.
-        let arcsine = |x: f64| std::f64::consts::FRAC_2_PI * x.sqrt().asin();
+        let arcsine = |x: f64| std::f64::consts::FRAC_2_PI * math::asin(x.sqrt());
         for x in XS {
             let y = 1.0 - x;
             let (want, other) = if x <= 0.5 {
@@ -712,7 +712,7 @@ mod tests {
             }
             choose = choose * u128::from(n - j) / u128::from(j + 1);
         }
-        let scale = 16.0_f64.powi(i32::try_from(n).unwrap());
+        let scale = math::powi(16.0_f64, i32::try_from(n).unwrap());
         (lower as f64 / scale, upper as f64 / scale)
     }
 
@@ -748,7 +748,7 @@ mod tests {
         for z in [1e-3_f64, 0.3, 1.0, 2.0, 7.5, 40.0, 1e3] {
             for (nu, one) in [(1.0_f64, true), (2.0, false)] {
                 let want = if one {
-                    (1.0 / z).atan() * std::f64::consts::FRAC_1_PI
+                    math::atan(1.0 / z) * std::f64::consts::FRAC_1_PI
                 } else {
                     let r = (2.0 + z * z).sqrt();
                     1.0 / (r * (r + z))

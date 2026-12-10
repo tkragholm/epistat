@@ -179,7 +179,7 @@ fn spread(values: &[f64]) -> (Vec<f64>, f64, f64) {
 
 /// $n^{\text{power}}$ for a count $n$.
 fn count_power(n: usize, power: f64) -> f64 {
-    (n as f64).powf(power)
+    math::pow(n as f64, power)
 }
 
 /// R's `bw.nrd0` of at least two finite values.
@@ -261,11 +261,11 @@ fn sheather_jones(values: &[f64]) -> Result<f64, Error> {
     let root_2pi = 1.0 / FRAC_1_SQRT_2PI;
     let s = |h: f64| {
         let sum = binned_sum(&counts, width, h, |d| d * d - 6.0 * d + 3.0);
-        (2.0 * sum + 3.0 * nf) / (pairs * h.powi(5) * root_2pi)
+        (2.0 * sum + 3.0 * nf) / (pairs * math::powi(h, 5) * root_2pi)
     };
     let t = |h: f64| {
         let sum = binned_sum(&counts, width, h, |d| ((d - 15.0) * d + 45.0) * d - 15.0);
-        -(2.0 * sum - 15.0 * nf) / (pairs * h.powi(7) * root_2pi)
+        -(2.0 * sum - 15.0 * nf) / (pairs * math::powi(h, 7) * root_2pi)
     };
     let scale = sd.min(iqr / 1.349);
     let a = 1.24 * scale * count_power(n, -1.0 / 7.0);
@@ -278,11 +278,11 @@ fn sheather_jones(values: &[f64]) -> Result<f64, Error> {
     if !(td.is_finite() && td > 0.0) {
         return Err(sparse);
     }
-    let alpha = 1.357 * (s(a) / td).powf(1.0 / 7.0);
+    let alpha = 1.357 * math::pow(s(a) / td, 1.0 / 7.0);
     if !alpha.is_finite() {
         return Err(sparse);
     }
-    let equation = |h: f64| (c1 / s(alpha * h.powf(5.0 / 7.0))).powf(0.2) - h;
+    let equation = |h: f64| math::pow(c1 / s(alpha * math::pow(h, 5.0 / 7.0)), 0.2) - h;
     let h_max = 1.144 * scale * count_power(n, -0.2);
     let (mut lower, mut upper) = (0.1 * h_max, h_max);
     let mut tries = 1;
@@ -485,13 +485,13 @@ mod tests {
         // The quartiles coincide: the standard deviation is used.
         let x = [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 9.0];
         let (_, sd, _) = spread(&x);
-        let want = 0.9 * sd * 7.0_f64.powf(-0.2);
+        let want = 0.9 * sd * math::pow(7.0_f64, -0.2);
         assert_eq!(Bandwidth::Nrd0.select(&x).unwrap(), want);
         // All equal: |x_1|, then 1.
         let h = Bandwidth::Nrd0.select(&[2.0, 2.0]).unwrap();
-        assert_eq!(h, 0.9 * 2.0 * 2.0_f64.powf(-0.2));
+        assert_eq!(h, 0.9 * 2.0 * math::pow(2.0_f64, -0.2));
         let h = Bandwidth::Nrd0.select(&[0.0, 0.0]).unwrap();
-        assert_eq!(h, 0.9 * 2.0_f64.powf(-0.2));
+        assert_eq!(h, 0.9 * math::pow(2.0_f64, -0.2));
     }
 
     #[test]

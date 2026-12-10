@@ -241,7 +241,7 @@ pub fn ln_gamma(x: f64) -> f64 {
         return f64::INFINITY;
     }
     if x < 0.5 {
-        return math::ln((PI / (PI * x).sin()).abs()) - ln_gamma(1.0 - x);
+        return math::ln((PI / math::sin(PI * x)).abs()) - ln_gamma(1.0 - x);
     }
     let x = x - 1.0;
     let mut sum = LANCZOS[0];
@@ -265,7 +265,7 @@ pub fn digamma(x: f64) -> f64 {
         return f64::NAN;
     }
     if x < 0.0 {
-        return digamma(1.0 - x) - PI / (PI * x).tan();
+        return digamma(1.0 - x) - PI / math::tan(PI * x);
     }
     let mut x = x;
     let mut shift = 0.0;
@@ -293,7 +293,7 @@ pub fn trigamma(x: f64) -> f64 {
         return f64::INFINITY;
     }
     if x < 0.0 {
-        let s = (PI * x).sin();
+        let s = math::sin(PI * x);
         return PI * PI / (s * s) - trigamma(1.0 - x);
     }
     let mut x = x;
@@ -646,7 +646,7 @@ impl Prefactor {
         if a < STIRLING_FROM {
             let gamma = gamma_one_plus(a);
             if x < EXP_NORMAL_UP_TO {
-                let d = x.powf(a) * math::exp(-x) / gamma;
+                let d = math::pow(x, a) * math::exp(-x) / gamma;
                 if d.is_finite() && d >= f64::MIN_POSITIVE {
                     return Self { log: 0.0, scale: d };
                 }
