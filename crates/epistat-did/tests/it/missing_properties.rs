@@ -2,12 +2,13 @@
 //! the complete-data case against the panel DR-DiD estimator, clusters,
 //! cross-fitting, the simulation design of the paper, and the errors.
 
-use epistat_core::InputError;
-use epistat_did::missing::{self, cross_fit_folds};
-use epistat_did::two_period::{self, Estimator, NuisanceOptions, TwoPeriodOptions, nuisance};
+use epistat_core::{FitError, FitPolicy, InputError, OpenProbability, PropensityRule};
+use epistat_did::engine::{
+    MissingData, MissingPredictions, TwoPeriodData, cross_fit_folds, nuisance,
+};
+use epistat_did::two_period::{NuisanceOptions, TwoPeriod, TwoPeriodEstimator};
 use epistat_did::{
-    Error, MissingAssumption, MissingAtt, MissingData, MissingFolds, MissingOptions,
-    MissingPredictions, NuisanceModels, TwoPeriodData,
+    CrossFitting, Error, MissingAssumption, MissingDid, MissingDidFit, NuisanceModels,
 };
 use epistat_linalg::Mat;
 use epistat_linalg::MatRef;
@@ -18,16 +19,12 @@ const U: f64 = f64::EPSILON / 2.0;
 
 /// The panel doubly robust ATT of `data`.
 fn dr_panel(data: &TwoPeriodData<'_>, nuisance: NuisanceOptions) -> (f64, Vec<f64>) {
-    let fit = two_period::estimate(
-        data,
-        &TwoPeriodOptions {
-            estimator: Estimator::DoublyRobust,
-            nuisance,
-            ..TwoPeriodOptions::default()
-        },
-    )
-    .unwrap();
-    (fit.estimate.estimate, fit.influence.column(0).to_vec())
+    let fit = TwoPeriod::new()
+        .estimator(TwoPeriodEstimator::DoublyRobust)
+        .nuisance(nuisance)
+        .fit_data(data)
+        .unwrap();
+    (fit.effect().estimate, fit.influence().column(0).to_vec())
 }
 
 fn expit(x: f64) -> f64 {
@@ -59,7 +56,7 @@ struct Sim {
 }
 
 fn simulate(n: usize, seed: u64, assumption: MissingAssumption) -> Sim {
-    let mut s = Stream::seeded(seed);
+    let mut s = Stream::seeded(epistat_core::Seed(seed));
     let mut z = Mat::zeros(n, 4);
     let (mut treated, mut y0, mut y1) = (Vec::new(), Vec::new(), Vec::new());
     for i in 0..n {
@@ -99,18 +96,24 @@ fn with<'a>(sim: &'a Sim, x: &'a Mat<f64>) -> MissingData<'a> {
         .unwrap()
 }
 
+/// The specification under `assumption` with `folds`, every covariate in
+/// every model.
+fn spec(assumption: MissingAssumption, folds: Option<CrossFitting>) -> MissingDid {
+    let spec = MissingDid::new().assumption(assumption);
+    match folds {
+        Some(folds) => spec.folds(folds),
+        None => spec,
+    }
+}
+
 /// The estimate under `assumption` with `folds`, every covariate in every
 /// model.
-fn fit(data: &MissingData<'_>, assumption: MissingAssumption, folds: MissingFolds) -> MissingAtt {
-    missing::estimate(
-        data,
-        &MissingOptions {
-            assumption,
-            folds,
-            ..MissingOptions::default()
-        },
-    )
-    .unwrap()
+fn fit(
+    data: &MissingData<'_>,
+    assumption: MissingAssumption,
+    folds: Option<CrossFitting>,
+) -> MissingDidFit {
+    spec(assumption, folds).fit_data(data).unwrap()
 }
 
 /// Three strata of a discrete covariate, every pre-treatment outcome
@@ -126,7 +129,7 @@ struct Strata {
 }
 
 fn strata(n: usize, seed: u64) -> Strata {
-    let mut s = Stream::seeded(seed);
+    let mut s = Stream::seeded(epistat_core::Seed(seed));
     let mut out = Strata {
         stratum: Vec::new(),
         dummies: Mat::zeros(n, 2),
@@ -207,25 +210,25 @@ fn complete_data_with_a_saturated_covariate_is_the_panel_dr_estimate() {
         .covariates(d.dummies.as_ref())
         .build()
         .unwrap();
-    let mine = fit(&data, MissingAssumption::MarX, MissingFolds::None);
-    assert_eq!(mine.nuisance.gamma_treated, vec![1.0; n]);
-    assert_eq!(mine.nuisance.gamma_control, vec![1.0; n]);
+    let mine = fit(&data, MissingAssumption::MarX, None);
+    assert_eq!(mine.nuisance().gamma_treated, vec![1.0; n]);
+    assert_eq!(mine.nuisance().gamma_control, vec![1.0; n]);
     // Its nuisance errors: the control weights and the regression of the
     // change, `mu1(X, 0) - mu0(X, 0)`, against the closed form. The control
     // term sums a weight constant within a stratum times residuals that sum
     // to the regression error, so the estimate errs by at most twice the
     // largest regression error; a control's influence errs by its weight
     // error times its residual plus its weight times its regression error.
-    let nu = &mine.nuisance;
+    let nu = &mine.nuisance();
     let dm: Vec<f64> = (0..n)
         .map(|i| nu.post_control[i] - nu.pre_control[i] - mean0[d.stratum[i]])
         .collect();
     let dm_max = dm.iter().map(|v| v.abs()).fold(0.0, f64::max);
     let theta_bound = 2.0 * dm_max + rounding;
     assert!(
-        (mine.estimate.estimate - theta).abs() <= theta_bound,
+        (mine.effect().estimate - theta).abs() <= theta_bound,
         "{} vs {theta}",
-        mine.estimate.estimate
+        mine.effect().estimate
     );
     for i in 0..n {
         let r = delta[i] - mean0[d.stratum[i]];
@@ -237,7 +240,7 @@ fn complete_data_with_a_saturated_covariate_is_the_panel_dr_estimate() {
             nf / n1 * ((w - odds[d.stratum[i]]).abs() * r.abs() + w * dm[i].abs())
         } + rounding;
         assert!(
-            (mine.influence.column(0)[i] - phi[i]).abs() <= bound,
+            (mine.influence().column(0)[i] - phi[i]).abs() <= bound,
             "unit {i}"
         );
     }
@@ -247,16 +250,13 @@ fn complete_data_with_a_saturated_covariate_is_the_panel_dr_estimate() {
     for i in 0..n {
         covariates.extend_from_slice(&[d.dummies[(i, 0)], d.dummies[(i, 1)]]);
     }
-    let nuisance_options = NuisanceOptions {
-        ridge: 0.0,
-        ..NuisanceOptions::default()
-    };
+    let nuisance_options = NuisanceOptions::new().ridge(0.0);
     let data = TwoPeriodData::panel(&d.treated, &delta)
         .covariates(MatRef::from_row_major_slice(&covariates, n, 2))
         .build()
         .unwrap();
     let (dr, dr_influence) = dr_panel(&data, nuisance_options);
-    let fit = nuisance::fit(&data, &nuisance_options).unwrap();
+    let fit = nuisance::fit(&data, &nuisance_options, FitPolicy::strict()).unwrap();
     // Its errors, from its own nuisance fit. With weights constant within a
     // stratum and saturated models, the estimation terms of its influence
     // function reduce to multiples of `C`, the weighted mean of the control
@@ -326,7 +326,7 @@ fn complete_data_is_the_panel_dr_estimate_with_unnormalised_control_weights() {
     // to zero under either weighting.
     let sim = simulate(4000, 5, MissingAssumption::MarX);
     let n = sim.treated.len();
-    let mut noise = Stream::seeded(55);
+    let mut noise = Stream::seeded(epistat_core::Seed(55));
     let complete: Vec<Option<f64>> = (0..n)
         .map(|i| {
             let z1 = sim.z[(i, 0)];
@@ -343,8 +343,8 @@ fn complete_data_is_the_panel_dr_estimate_with_unnormalised_control_weights() {
         .covariates(MatRef::from_row_major_slice(&covariates, n, 4))
         .build()
         .unwrap();
-    let fit = nuisance::fit(&data, &NuisanceOptions::default()).unwrap();
-    let (dr, _) = dr_panel(&data, NuisanceOptions::default());
+    let fit = nuisance::fit(&data, &NuisanceOptions::new(), FitPolicy::strict()).unwrap();
+    let (dr, _) = dr_panel(&data, NuisanceOptions::new());
     let ones = vec![1.0; n];
     assert!(
         fit.propensity_scores.iter().all(|&p| p < 0.995),
@@ -353,22 +353,22 @@ fn complete_data_is_the_panel_dr_estimate_with_unnormalised_control_weights() {
     // Its nuisance as predictions: gamma 1, the change regression as
     // `mu1(X, 0) - mu0(X, 0)` with `mu0` zero.
     let zeros = vec![0.0; n];
-    let mine = missing::from_predictions(
-        &MissingData::builder(&sim.treated, &complete, &sim.y1)
-            .build()
-            .unwrap(),
-        &MissingPredictions {
-            propensity: &fit.propensity_scores,
-            gamma_treated: &ones,
-            gamma_control: &ones,
-            pre_treated: &zeros,
-            post_control: &fit.outcome_predictions,
-            pre_control: &zeros,
-            nested_control: None,
-        },
-        &MissingOptions::default(),
-    )
-    .unwrap();
+    let mine = MissingDid::new()
+        .fit_predictions(
+            &MissingData::builder(&sim.treated, &complete, &sim.y1)
+                .build()
+                .unwrap(),
+            &MissingPredictions {
+                propensity: &fit.propensity_scores,
+                gamma_treated: &ones,
+                gamma_control: &ones,
+                pre_treated: &zeros,
+                post_control: &fit.outcome_predictions,
+                pre_control: &zeros,
+                nested_control: None,
+            },
+        )
+        .unwrap();
     // DRDID gives T - C, with C the control residuals weighted by w / sum w;
     // this estimator T - C sum w / n1. Each side sums n terms of size at
     // most `size` (Higham, section 4.2) and forms a term in a few operations.
@@ -389,39 +389,39 @@ fn complete_data_is_the_panel_dr_estimate_with_unnormalised_control_weights() {
     let bound = 16.0 * n as f64 * U * size * n as f64 / n1;
     let expected = dr + c * (1.0 - w_sum / n1);
     assert!(
-        (mine.estimate.estimate - dr).abs() > 1e3 * bound,
+        (mine.effect().estimate - dr).abs() > 1e3 * bound,
         "the weightings differ here"
     );
     assert!(
-        (mine.estimate.estimate - expected).abs() <= bound,
+        (mine.effect().estimate - expected).abs() <= bound,
         "{} vs {expected}",
-        mine.estimate.estimate
+        mine.effect().estimate
     );
 }
 
 #[test]
 fn singleton_clusters_give_the_unclustered_standard_error() {
     let sim = simulate(2000, 3, MissingAssumption::MarX);
-    let plain = fit(&sim.data(), MissingAssumption::MarX, MissingFolds::None);
+    let plain = fit(&sim.data(), MissingAssumption::MarX, None);
     let singletons: Vec<u32> = (0..2000).collect();
     let clustered = fit(
         &MissingData::builder(&sim.treated, &sim.y0, &sim.y1)
             .covariates(sim.z.as_ref())
-            .clusters(&singletons)
+            .cluster(&singletons)
             .build()
             .unwrap(),
         MissingAssumption::MarX,
-        MissingFolds::None,
+        None,
     );
     assert_eq!(
-        plain.estimate.estimate.to_bits(),
-        clustered.estimate.estimate.to_bits()
+        plain.effect().estimate.to_bits(),
+        clustered.effect().estimate.to_bits()
     );
-    assert_eq!(plain.influence, clustered.influence);
+    assert_eq!(plain.influence(), clustered.influence());
     // The same centred sum of squares formed in two ways, each erring by at
     // most `2 n u` relative.
-    let bound = 4.0 * 2000.0 * U * plain.estimate.se.unwrap();
-    assert!((plain.estimate.se.unwrap() - clustered.estimate.se.unwrap()).abs() <= bound);
+    let bound = 4.0 * 2000.0 * U * plain.effect().se.unwrap();
+    assert!((plain.effect().se.unwrap() - clustered.effect().se.unwrap()).abs() <= bound);
 }
 
 /// Each unit appears twice, the copies forming a cluster. Cross-fitting
@@ -439,19 +439,16 @@ fn cross_fitting_keeps_a_cluster_in_one_fold() {
     let labels: Vec<u32> = (0..3000).map(|i| i / 2).collect();
     let data = MissingData::builder(&treated, &y0, &y1)
         .covariates(z.as_ref())
-        .clusters(&labels)
+        .cluster(&labels)
         .build()
         .unwrap();
     let est = fit(
         &data,
         MissingAssumption::MarXY1,
-        MissingFolds::CrossFit {
-            folds: 4,
-            seed: epistat_core::Seed(4),
-        },
+        Some(CrossFitting::new(4, epistat_core::Seed(4))),
     );
-    assert_eq!(est.folds, 4);
-    let nu = &est.nuisance;
+    assert_eq!(est.folds(), 4);
+    let nu = &est.nuisance();
     let nested = nu.nested_control.as_ref().unwrap();
     for i in (0..n).step_by(2) {
         for v in [
@@ -468,8 +465,8 @@ fn cross_fitting_keeps_a_cluster_in_one_fold() {
     }
     // And the folds differ: the copies' predictions are not those of a fit
     // on all units.
-    let all = fit(&data, MissingAssumption::MarXY1, MissingFolds::None);
-    assert_ne!(all.nuisance.propensity, nu.propensity);
+    let all = fit(&data, MissingAssumption::MarXY1, None);
+    assert_ne!(all.nuisance().propensity, nu.propensity);
 }
 
 /// The folds are dealt in turn from a random order, so their sizes differ
@@ -499,7 +496,7 @@ fn the_folds_are_balanced_and_keep_clusters_whole() {
     let sim = simulate(1000, 7, MissingAssumption::MarX);
     let labels: Vec<u32> = (0..1000).map(|i| (i * 7) % 100).collect();
     let data = MissingData::builder(&sim.treated, &sim.y0, &sim.y1)
-        .clusters(&labels)
+        .cluster(&labels)
         .build()
         .unwrap();
     let grouped = cross_fit_folds(&data, 4, epistat_core::Seed(7)).unwrap();
@@ -514,7 +511,7 @@ fn the_folds_are_balanced_and_keep_clusters_whole() {
     assert!(cross_fit_folds(&data, 101, epistat_core::Seed(7)).is_err());
     assert!(
         MissingData::builder(&sim.treated, &sim.y0, &sim.y1)
-            .clusters(&labels[..999])
+            .cluster(&labels[..999])
             .build()
             .is_err()
     );
@@ -527,14 +524,11 @@ fn cross_fitting_does_not_depend_on_the_number_of_threads() {
         let est = fit(
             &sim.data(),
             MissingAssumption::MarXY1,
-            MissingFolds::CrossFit {
-                folds: 5,
-                seed: epistat_core::Seed(9),
-            },
+            Some(CrossFitting::new(5, epistat_core::Seed(9))),
         );
-        let mut out = vec![est.estimate.estimate, est.estimate.se.unwrap()];
-        out.extend_from_slice(est.influence.column(0));
-        out.extend(est.nuisance.nested_control.unwrap());
+        let mut out = vec![est.effect().estimate, est.effect().se.unwrap()];
+        out.extend_from_slice(est.influence().column(0));
+        out.extend(est.nuisance().nested_control.clone().unwrap());
         out
     });
 }
@@ -549,26 +543,20 @@ fn cross_fitting_does_not_depend_on_the_number_of_threads() {
 fn the_estimate_recovers_the_att_of_the_paper_design() {
     for assumption in [MissingAssumption::MarX, MissingAssumption::MarXY1] {
         let sim = simulate(20_000, 2026, assumption);
-        for folds in [
-            MissingFolds::None,
-            MissingFolds::CrossFit {
-                folds: 5,
-                seed: epistat_core::Seed(1),
-            },
-        ] {
+        for folds in [None, Some(CrossFitting::new(5, epistat_core::Seed(1)))] {
             let est = fit(&sim.data(), assumption, folds);
             assert!(
-                (est.estimate.estimate - 5.0).abs() < 4.0 * est.estimate.se.unwrap(),
+                (est.effect().estimate - 5.0).abs() < 4.0 * est.effect().se.unwrap(),
                 "{assumption:?} {folds:?}: {} se {}",
-                est.estimate.estimate,
-                est.estimate.se.unwrap()
+                est.effect().estimate,
+                est.effect().se.unwrap()
             );
             assert!(
-                est.estimate.lower().unwrap() < est.estimate.estimate
-                    && est.estimate.estimate < est.estimate.upper().unwrap()
+                est.effect().lower().unwrap() < est.effect().estimate
+                    && est.effect().estimate < est.effect().upper().unwrap()
             );
-            let total = neumaier(est.influence.column(0).iter().copied());
-            let size: f64 = est.influence.column(0).iter().map(|v| v.abs()).sum();
+            let total = neumaier(est.influence().column(0).iter().copied());
+            let size: f64 = est.influence().column(0).iter().map(|v| v.abs()).sum();
             assert!(total.abs() <= 4.0 * 20_000.0 * U * size);
         }
     }
@@ -588,16 +576,13 @@ fn invalid_input_is_an_error() {
         pre_control: &sim.y1,
         nested_control: None,
     };
-    let config = MissingOptions::default();
-    let run = |p: &MissingPredictions<'_>, assumption, config: &MissingOptions| {
-        missing::from_predictions(
-            &sim.data(),
-            p,
-            &MissingOptions {
-                assumption,
-                ..config.clone()
-            },
-        )
+    let config = MissingDid::new();
+    let run = |p: &MissingPredictions<'_>, assumption, config: &MissingDid| {
+        config
+            .clone()
+            .assumption(assumption)
+            .fit_predictions(&sim.data(), p)
+            .map_err(FitError::into_error)
     };
     assert!(run(&p, MissingAssumption::MarX, &config).is_ok());
     assert_eq!(
@@ -613,22 +598,36 @@ fn invalid_input_is_an_error() {
         Error::NestedRegression
     );
     // A gamma at the caller's floor, for a unit whose Y0 is observed.
-    let floor = MissingOptions {
-        gamma_floor: 0.5,
-        ..config.clone()
-    };
+    let floor = config.clone().gamma_floor(0.5);
     assert!(matches!(
         run(&p, MissingAssumption::MarX, &floor),
         Err(Error::MissingnessRange { .. })
     ));
-    // A propensity at the ceiling, for a control.
-    let ceiling = MissingOptions {
-        propensity_ceiling: 0.5,
-        ..config.clone()
+    // A propensity of 1 for a control is refused as it is, and moved into
+    // the bounds of a truncation; trimming is refused.
+    let mut one = half.clone();
+    let control = (0..n).find(|&i| !sim.treated[i]).unwrap();
+    one[control] = 1.0;
+    let at_one = MissingPredictions {
+        propensity: &one,
+        ..p
     };
     assert!(matches!(
-        run(&p, MissingAssumption::MarX, &ceiling),
-        Err(Error::PropensityRange { .. })
+        run(&at_one, MissingAssumption::MarX, &config),
+        Err(Error::PropensityRange { unit, value }) if unit == control && value.to_bits() == 1.0_f64.to_bits()
+    ));
+    let bound = OpenProbability::new(0.01).unwrap();
+    let truncated = config
+        .clone()
+        .propensity_rule(PropensityRule::truncate_symmetric(bound));
+    let fit = run(&at_one, MissingAssumption::MarX, &truncated).unwrap();
+    assert_eq!(fit.propensity_range().1, bound.complement().value());
+    let trimmed = config
+        .clone()
+        .propensity_rule(PropensityRule::trim_symmetric(bound));
+    assert!(matches!(
+        run(&p, MissingAssumption::MarX, &trimmed),
+        Err(Error::Unsupported { .. })
     ));
     // A value that is not finite.
     let mut bad = sim.y1.clone();
@@ -642,15 +641,13 @@ fn invalid_input_is_an_error() {
         Err(Error::Input(InputError::NotFinite { row: 3, .. }))
     ));
 
-    let fit = |data: &MissingData<'_>, models: NuisanceModels, folds| {
-        missing::estimate(
-            data,
-            &MissingOptions {
-                models,
-                folds,
-                ..config.clone()
-            },
-        )
+    let fit = |data: &MissingData<'_>, models: NuisanceModels, folds: Option<CrossFitting>| {
+        let spec = config.clone().models(models);
+        let spec = match folds {
+            Some(folds) => spec.folds(folds),
+            None => spec,
+        };
+        spec.fit_data(data).map_err(FitError::into_error)
     };
     let every = || NuisanceModels::default();
     let first_four = || Some(vec![0, 1, 2, 3]);
@@ -669,7 +666,7 @@ fn invalid_input_is_an_error() {
         .build()
         .unwrap();
     assert_eq!(
-        fit(&data, every(), MissingFolds::None).unwrap_err(),
+        fit(&data, every(), None).unwrap_err(),
         Error::NoObservedPre { treated: false }
     );
     // A constant covariate, two that are proportional, and one that does
@@ -682,7 +679,7 @@ fn invalid_input_is_an_error() {
                 propensity: Some(vec![0, 4]),
                 ..four()
             },
-            MissingFolds::None
+            None
         ),
         Err(Error::ConstantCovariate { column: Some(4) })
     ));
@@ -696,7 +693,7 @@ fn invalid_input_is_an_error() {
                 outcome: Some(vec![0, 4]),
                 ..four()
             },
-            MissingFolds::None
+            None
         ),
         Err(Error::NuisanceFit { .. })
     ));
@@ -707,22 +704,26 @@ fn invalid_input_is_an_error() {
                 outcome: Some(vec![9]),
                 ..four()
             },
-            MissingFolds::None
+            None
         ),
         Err(Error::Input(InputError::NotBelow {
             what: "covariate column",
             ..
         }))
     ));
-    assert!(matches!(
-        fit(
-            &sim.data(),
-            every(),
-            MissingFolds::CrossFit {
-                folds: 1,
-                seed: epistat_core::Seed(0)
-            }
+    let one_fold = fit(
+        &sim.data(),
+        every(),
+        Some(CrossFitting::new(1, epistat_core::Seed(0))),
+    );
+    assert!(
+        matches!(
+            one_fold,
+            Err(Error::Rng(epistat_rng::Error::Input(InputError::Domain {
+                what: "folds",
+                ..
+            })))
         ),
-        Err(Error::Input(InputError::Domain { what: "folds", .. }))
-    ));
+        "{one_fold:?}"
+    );
 }

@@ -11,13 +11,13 @@
 //!    the two computations. Under the outcome-dependent assumption the
 //!    reference's nested regression is the one of its code, fitted on all
 //!    units.
-//! 2. The nuisance fits: the predictions of `missing::estimate`'s logistic and
+//! 2. The nuisance fits: the predictions of `MissingDid::fit_data`'s logistic and
 //!    least-squares models agree with the reference's, within the
 //!    reference's solver gap and the forward error of the normal equations.
 //!    The nested regression is compared with the paper's, fitted among the
 //!    controls, which the script adds.
 //! 3. The estimate, influence function and standard error of
-//!    `missing::estimate` against those of the estimator on the reference
+//!    `MissingDid::fit_data` against those of the estimator on the reference
 //!    predictions, within the propagation of the tolerances of check 2. Under
 //!    the outcome-independent assumption the reference code is the paper's
 //!    estimator, so this is compared with its estimate directly.
@@ -27,11 +27,8 @@
 
 use std::collections::HashMap;
 
-use epistat_did::missing::{self, from_predictions};
-use epistat_did::{
-    MissingAssumption, MissingAtt, MissingData, MissingOptions, MissingPredictions, NestedOutcome,
-    NuisanceModels,
-};
+use epistat_did::engine::{MissingData, MissingPredictions};
+use epistat_did::{MissingAssumption, MissingDid, MissingDidFit, NestedOutcome, NuisanceModels};
 use epistat_linalg::Mat;
 use epistat_testkit::{Tolerance, assert_close_to, load_json};
 use serde::Deserialize;
@@ -119,11 +116,8 @@ impl Case {
     }
 
     /// The options of the reference's assumption.
-    fn options(&self) -> MissingOptions {
-        MissingOptions {
-            assumption: self.assumption(),
-            ..MissingOptions::default()
-        }
+    fn options(&self) -> MissingDid {
+        MissingDid::new().assumption(self.assumption())
     }
 
     fn fit(&self, spec: &Spec, key: &str) -> &Fit {
@@ -266,7 +260,7 @@ fn reference_influence(case: &Case, spec: &Spec, n_treated: f64) -> Vec<f64> {
 /// the norm of the difference of the influence functions over `n`.
 fn check(
     what: &str,
-    got: &MissingAtt,
+    got: &MissingDidFit,
     theta: f64,
     phi: &[f64],
     se: f64,
@@ -278,26 +272,26 @@ fn check(
     let n1 = treated.iter().filter(|&&a| a).count() as f64;
     let theta_bound = theta_bound + 2.0 * U * theta.abs();
     assert!(
-        (got.estimate.estimate - theta).abs() <= theta_bound,
+        (got.effect().estimate - theta).abs() <= theta_bound,
         "{what}: att {} vs {theta}, bound {theta_bound:e}",
-        got.estimate.estimate
+        got.effect().estimate
     );
     let mut squared = 0.0;
     for i in 0..phi.len() {
         let a = if treated[i] { 1.0 } else { 0.0 };
         let bound = n / n1 * (term_bounds[i] + a * theta_bound)
-            + 8.0 * U * phi[i].abs().max(got.influence.column(0)[i].abs());
-        let diff = (got.influence.column(0)[i] - phi[i]).abs();
+            + 8.0 * U * phi[i].abs().max(got.influence().column(0)[i].abs());
+        let diff = (got.influence().column(0)[i] - phi[i]).abs();
         assert!(
             diff <= bound,
             "{what}: influence {i} {} vs {}, bound {bound:e}",
-            got.influence.column(0)[i],
+            got.influence().column(0)[i],
             phi[i]
         );
         squared += bound * bound;
     }
     let uncentred = got
-        .influence
+        .influence()
         .column(0)
         .iter()
         .map(|v| v * v)
@@ -305,11 +299,11 @@ fn check(
         .sqrt()
         / n;
     let se_bound =
-        (got.estimate.se.unwrap() - uncentred).abs() + squared.sqrt() / n + 4.0 * n * U * se;
+        (got.effect().se.unwrap() - uncentred).abs() + squared.sqrt() / n + 4.0 * n * U * se;
     assert!(
-        (got.estimate.se.unwrap() - se).abs() <= se_bound,
+        (got.effect().se.unwrap() - se).abs() <= se_bound,
         "{what}: se {} vs {se}, bound {se_bound:e}",
-        got.estimate.se.unwrap()
+        got.effect().se.unwrap()
     );
 }
 
@@ -322,7 +316,7 @@ fn the_estimator_on_the_reference_predictions_is_the_reference_code() {
         for spec in &case.specs {
             let what = format!("{} {}", case.assumption, name(spec));
             let p = case.predictions(spec, "eta_all_units");
-            let got = from_predictions(&case.data(), &p, &case.options()).unwrap();
+            let got = case.options().fit_predictions(&case.data(), &p).unwrap();
             let s = sensitivity(case, &p);
             let (theta_bound, term_bounds) = rounding_bound(&s, n_treated);
             let phi = reference_influence(case, spec, n_treated);
@@ -340,7 +334,7 @@ fn the_estimator_on_the_reference_predictions_is_the_reference_code() {
     }
 }
 
-/// The bound on the difference between `missing::estimate`'s prediction of a
+/// The bound on the difference between `MissingDid::fit_data`'s prediction of a
 /// nuisance and the reference's, per unit.
 ///
 /// The reference's own error is its recorded gap. The crate solves the normal
@@ -415,21 +409,18 @@ fn the_nuisance_fits_and_the_estimate_agree_with_the_reference() {
                 outcome: Some(cols(spec.mu).to_vec()),
                 nested: Some(cols(spec.eta).to_vec()),
             };
-            let config = MissingOptions {
-                models,
-                nested_outcome: if spec.augmentation {
-                    NestedOutcome::Augmented
-                } else {
-                    NestedOutcome::Plain
-                },
-                ..case.options()
+            let nested_outcome = if spec.augmentation {
+                NestedOutcome::Augmented
+            } else {
+                NestedOutcome::Plain
             };
+            let config = case.options().models(models).nested_outcome(nested_outcome);
             let data = MissingData::builder(&case.treated, &case.y0, &case.y1)
                 .covariates(covariates.as_ref())
                 .build()
                 .unwrap();
-            let got = missing::estimate(&data, &config).unwrap();
-            assert_eq!(got.folds, 1);
+            let got = config.fit_data(&data).unwrap();
+            assert_eq!(got.folds(), 1);
 
             // Check 2: the predictions, model by model.
             let all = vec![true; n];
@@ -439,7 +430,7 @@ fn the_nuisance_fits_and_the_estimate_agree_with_the_reference() {
                 a.iter().zip(b).map(|(&x, &y)| x && y).collect()
             };
             let mut bounds = [0.0; 7];
-            let nu = &got.nuisance;
+            let nu = &got.nuisance();
             let checks: [Check<'_>; 6] = [
                 ("pi", &nu.propensity, true, all.clone(), 5),
                 (
@@ -525,13 +516,13 @@ fn the_nuisance_fits_and_the_estimate_agree_with_the_reference() {
                 .collect();
             let theta_bound = term_bounds.iter().sum::<f64>() / n_treated + rounding;
             if mar_xy1 {
-                let on_reference = from_predictions(&case.data(), &p, &config).unwrap();
+                let on_reference = config.fit_predictions(&case.data(), &p).unwrap();
                 check(
                     &what,
                     &got,
-                    on_reference.estimate.estimate,
-                    on_reference.influence.column(0),
-                    on_reference.estimate.se.unwrap(),
+                    on_reference.effect().estimate,
+                    on_reference.influence().column(0),
+                    on_reference.effect().se.unwrap(),
                     theta_bound,
                     &term_bounds,
                     &case.treated,
@@ -570,13 +561,11 @@ fn the_reference_code_and_the_paper_differ_in_the_nested_regression() {
         .unwrap();
     let mut largest: f64 = 0.0;
     for spec in &case.specs {
-        let paper = from_predictions(
-            &case.data(),
-            &case.predictions(spec, "eta_controls"),
-            &case.options(),
-        )
-        .unwrap();
-        largest = largest.max((paper.estimate.estimate - spec.estimate).abs());
+        let paper = case
+            .options()
+            .fit_predictions(&case.data(), &case.predictions(spec, "eta_controls"))
+            .unwrap();
+        largest = largest.max((paper.effect().estimate - spec.estimate).abs());
     }
     assert!(largest > 0.1, "largest difference {largest}");
 }

@@ -27,8 +27,8 @@
 mod common;
 
 use common::{Lines, Rng, Table, Writer};
-use epistat_did::missing;
-use epistat_did::{MissingAssumption, MissingData, MissingFolds, MissingOptions};
+use epistat_did::engine::MissingData;
+use epistat_did::{CrossFitting, MissingAssumption, MissingDid};
 use epistat_linalg::Mat;
 
 const SEED: u64 = 20_261_125;
@@ -63,15 +63,12 @@ fn main() {
     let z = Mat::from_fn(t.len(), 4, |i, j| t.col(["z1", "z2", "z3", "z4"][j])[i]);
     let treated = t.flags("t");
     let (assumption, observed, folds) = match method.as_str() {
-        "missing_marx" => (MissingAssumption::MarX, "rx", MissingFolds::None),
-        "missing_marxy1" => (MissingAssumption::MarXY1, "ry", MissingFolds::None),
+        "missing_marx" => (MissingAssumption::MarX, "rx", None),
+        "missing_marxy1" => (MissingAssumption::MarXY1, "ry", None),
         "missing_marxy1_cf5" => (
             MissingAssumption::MarXY1,
             "ry",
-            MissingFolds::CrossFit {
-                folds: 5,
-                seed: epistat_core::Seed(1),
-            },
+            Some(CrossFitting::new(5, epistat_core::Seed(1))),
         ),
         other => panic!("unknown method {other}"),
     };
@@ -85,21 +82,19 @@ fn main() {
         .covariates(z.as_ref())
         .build()
         .expect("data");
-    let config = MissingOptions {
-        assumption,
-        folds,
-        ..MissingOptions::default()
+    let config = MissingDid::new().assumption(assumption);
+    let config = match folds {
+        Some(folds) => config.folds(folds),
+        None => config,
     };
-    let (times, est) = common::timed(common::reps(), || {
-        missing::estimate(&data, &config).expect("estimate")
-    });
+    let (times, est) = common::timed(common::reps(), || config.fit_data(&data).expect("estimate"));
     let mut lines = Lines::default();
     let prefix = if assumption == MissingAssumption::MarX {
         ""
     } else {
         "info_"
     };
-    lines.push(&format!("{prefix}att"), est.estimate.estimate);
-    lines.push(&format!("{prefix}se"), est.estimate.se.unwrap());
+    lines.push(&format!("{prefix}att"), est.effect().estimate);
+    lines.push(&format!("{prefix}se"), est.effect().se.unwrap());
     common::finish(&method, n, &times, &lines);
 }
