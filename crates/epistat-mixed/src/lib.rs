@@ -107,8 +107,8 @@ pub use epistat_stats::Error as StatsError;
 /// ```
 /// use epistat_mixed::prelude::*;
 ///
-/// let y = [0.0, 1.0, 0.0, 0.0, 1.0, 1.0, 1.0, 0.0];
-/// let g = [1_i32, 1, 2, 2, 3, 3, 4, 4];
+/// let y = [0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 1.0, 0.0, 1.0, 1.0, 1.0];
+/// let g = [1_i32, 1, 1, 2, 2, 2, 3, 3, 3, 4, 4, 4];
 /// let data = Table::builder().col("y", &y).col("g", &g).build()?;
 /// let fit = Glmm::binomial().quadrature(Quadrature::Adaptive(5)).outcome("y").group("g").fit(&data)?;
 /// assert_eq!(fit.n_groups(), 4);

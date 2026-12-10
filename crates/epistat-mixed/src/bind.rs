@@ -6,7 +6,7 @@ use core::fmt;
 
 use epistat_core::role::{Role, WeightColumn, Weights};
 use epistat_core::{
-    Acceptances, CaseWeights, Coded, CodeOrder, Coefficients, Col, Column, Diagnostics, FitPolicy,
+    Acceptances, CaseWeights, CodeOrder, Coded, Coefficients, Col, Column, Diagnostics, FitPolicy,
     InputError, Labels, Missing, Table, Tidy,
 };
 use epistat_linalg::design::{Coding, Design, Intercept, Terms};
@@ -42,10 +42,16 @@ pub(crate) struct Bound<'t> {
 impl Roles<'_> {
     /// The columns the roles read.
     fn columns(&self) -> Vec<&str> {
-        let mut columns: Vec<&str> = [self.outcome, self.group, self.slope, self.offset, self.exposure]
-            .into_iter()
-            .flatten()
-            .collect();
+        let mut columns: Vec<&str> = [
+            self.outcome,
+            self.group,
+            self.slope,
+            self.offset,
+            self.exposure,
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
         if let Some(weights) = self.weights {
             columns.push(weights.column());
         }
@@ -129,7 +135,9 @@ fn log_exposure<'t>(name: &str, table: &Table<'t>) -> Result<Col<'t, f64>, Error
         }
         .into());
     }
-    Ok(Col::from_vec(column.values().iter().map(|value| value.ln()).collect()))
+    Ok(Col::from_vec(
+        column.values().iter().map(|value| value.ln()).collect(),
+    ))
 }
 
 impl Bound<'_> {

@@ -154,8 +154,8 @@ use epistat_core::{
 };
 use epistat_glm::engine::GlmData;
 use epistat_glm::{Family, Glm, Link};
-use epistat_linalg::design::{Coding, Intercept, Terms};
 use epistat_linalg::cholesky::{Pivot, cholesky_lower_in_place};
+use epistat_linalg::design::{Coding, Intercept, Terms};
 use epistat_linalg::small::{cholesky_inverse, cholesky_solve};
 use epistat_linalg::{Mat, MatRef, matvec_into, xtv};
 use epistat_optim::bfgs::Bfgs;
@@ -163,13 +163,13 @@ use epistat_simd::math;
 use epistat_stats::dist::gamma::ln_gamma;
 use rayon::prelude::*;
 
+use crate::Error;
 use crate::bind::{self, Roles};
+use crate::data::MixedData;
 use crate::error::{ORIGIN, iterations, tolerance};
 use crate::groups::Groups;
 use crate::lmm::{BLOCK, check_size, covariance, position};
 use crate::quadrature::gauss_hermite;
-use crate::Error;
-use crate::data::MixedData;
 
 /// `lme4`'s tolerance below which $\theta$ counts as zero.
 const SINGULAR: f64 = 1e-4;
@@ -376,6 +376,7 @@ impl GlmmFit {
     }
 
     /// The specification the fit was made by.
+    #[must_use]
     pub const fn spec(&self) -> &Glmm {
         &self.spec
     }
@@ -1350,7 +1351,11 @@ impl Glmm {
         // The fit without random effects only starts the search, so its own
         // convergence and separation are not the model's.
         let start = Glm::new(*self.get_family(), *self.get_link())
-            .policy(FitPolicy::strict().accept_non_convergence().accept_separation())
+            .policy(
+                FitPolicy::strict()
+                    .accept_non_convergence()
+                    .accept_separation(),
+            )
             .fit_data(&start.build()?)
             .map_err(epistat_glm::Error::from)?;
         let mut params = Vec::with_capacity(p + 1);
@@ -1364,8 +1369,8 @@ impl Glmm {
         h0[0] = 1.0;
         for i in 0..p {
             for j in 0..p {
-                h0[(1 + i) * k + 1 + j] = scale
-                    * start.covariance().as_slice()[i * p + j].ok_or(Error::RankDeficient)?;
+                h0[(1 + i) * k + 1 + j] =
+                    scale * start.covariance().as_slice()[i * p + j].ok_or(Error::RankDeficient)?;
             }
         }
         let mut modes = vec![0.0; problem.groups.count()];

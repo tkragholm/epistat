@@ -128,8 +128,8 @@
 
 use epistat_core::role::Weights;
 use epistat_core::{
-    Covariance, Diagnostics, FitError, FitPolicy, InputError, Label, Labels, Level, Missing,
-    Table, check,
+    Covariance, Diagnostics, FitError, FitPolicy, InputError, Label, Labels, Level, Missing, Table,
+    check,
 };
 use epistat_linalg::cholesky::{Pivot, cholesky_lower, cholesky_lower_in_place};
 use epistat_linalg::design::{Coding, Intercept, Terms};
@@ -140,11 +140,11 @@ use epistat_linalg::{MatRef, matvec_into, weighted_gram, weighted_xtz};
 use epistat_optim::bfgs::Bfgs;
 use rayon::prelude::*;
 
+use crate::Error;
 use crate::bind::{self, Roles};
+use crate::data::MixedData;
 use crate::error::{ORIGIN, iterations, tolerance};
 use crate::groups::Groups;
-use crate::Error;
-use crate::data::MixedData;
 
 /// Clusters per block of a parallel sum. The sums of a block are taken in
 /// cluster order and the blocks are added in order, so the block size fixes
@@ -358,6 +358,7 @@ impl LmmFit {
     }
 
     /// The specification the fit was made by.
+    #[must_use]
     pub const fn spec(&self) -> &Lmm {
         &self.spec
     }
@@ -503,16 +504,16 @@ impl Lmm {
         }
         let mut fit = problem.at(&theta)?;
         fit.diagnostics = bind::diagnostics(*self.get_policy(), Some((converged, iterations)));
-        self.label(fit, data)
+        Ok(self.label(fit, data))
     }
 
     /// `fit` with the names, rows, groups and specification of `data` and
     /// `self`.
-    fn label(&self, mut fit: LmmFit, data: &MixedData<'_>) -> Result<LmmFit, Error> {
+    fn label(&self, mut fit: LmmFit, data: &MixedData<'_>) -> LmmFit {
         fit.names = data.term_names();
         fit.n_rows = data.n_rows();
         fit.spec = self.clone();
-        Ok(fit)
+        fit
     }
 
     /// The fit at a given $\theta$, with $\beta$, $\sigma$ and everything else at their
@@ -532,7 +533,7 @@ impl Lmm {
         check::finite("theta", theta)?;
         let mut fit = problem.at(theta)?;
         fit.diagnostics = bind::diagnostics(*self.get_policy(), None);
-        self.label(fit, data)
+        Ok(self.label(fit, data))
     }
 
     /// Minimises the criterion over the free entries of `theta`, in place,

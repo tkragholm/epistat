@@ -138,40 +138,45 @@ mod tests {
     use super::*;
 
     #[test]
-    fn codes_are_distinct_and_kinds_follow_the_variant() {
+    fn each_variant_has_its_concept_and_origin() {
         let own = [
-            Error::Response {
-                row: 0,
-                value: -1.0,
-            },
-            Error::TooFewRows {
-                rows: 2,
-                coefficients: 2,
-            },
-            Error::Unsupported { what: "a link" },
-            Error::RankDeficient,
-            Error::Mode { cluster: 3 },
-            Error::NotFiniteStart,
-            Error::NotConverged { iterations: 200 },
+            (
+                Error::Response {
+                    row: 0,
+                    value: -1.0,
+                },
+                Concept::Domain,
+            ),
+            (
+                Error::Unsupported { what: "a link" },
+                Concept::UnsupportedOption,
+            ),
+            (Error::RankDeficient, Concept::Singular),
+            (Error::Mode { cluster: 3 }, Concept::Numerical),
+            (Error::NotFiniteStart, Concept::Numerical),
         ];
-        epistat_testkit::assert_codes_unique("mixed", &own);
-        epistat_testkit::assert_codes_documented(include_str!("error.rs"), &own);
-        for error in &own[..2] {
-            assert_eq!(error.kind(), ErrorKind::Input, "{error:?}");
+        for (error, concept) in &own {
+            assert_eq!(error.code(), *concept, "{error:?}");
+            assert_eq!(error.origin(), ORIGIN, "{error:?}");
         }
-        assert_eq!(own[2].kind(), ErrorKind::Unsupported);
-        for error in &own[3..] {
-            assert_eq!(error.kind(), ErrorKind::Numerical, "{error:?}");
-        }
+        let errors: Vec<Error> = own.iter().map(|(error, _)| error.clone()).collect();
+        epistat_testkit::assert_codes_documented(include_str!("error.rs"), &errors);
         assert_eq!(
             Error::from(InputError::Empty { what: "x" }).code(),
-            "input.empty"
+            Concept::Empty
         );
-        assert_eq!(
-            Error::Linalg(epistat_linalg::Error::Singular).code(),
-            "linalg.singular"
-        );
-        assert_eq!(tolerance(0.0).map_err(|e| e.code()), Err("input.domain"));
-        assert_eq!(iterations(0).map_err(|e| e.code()), Err("input.domain"));
+        let linalg = Error::Linalg(epistat_linalg::Error::Singular);
+        assert_eq!(linalg.code(), Concept::Singular);
+        assert_eq!(linalg.origin(), "epistat-linalg");
+        let unconverged = Error::from(Refusal::new(
+            epistat_core::Concern::NonConvergence,
+            ORIGIN,
+            epistat_core::Diagnostics::new(epistat_core::Acceptances::none())
+                .with_convergence(false, 200),
+        ));
+        assert_eq!(unconverged.code(), Concept::NotConverged);
+        assert_eq!(unconverged.origin(), ORIGIN);
+        assert_eq!(tolerance(0.0).map_err(|e| e.code()), Err(Concept::Domain));
+        assert_eq!(iterations(0).map_err(|e| e.code()), Err(Concept::Domain));
     }
 }
