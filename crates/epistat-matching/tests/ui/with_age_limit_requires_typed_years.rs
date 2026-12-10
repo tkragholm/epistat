@@ -1,11 +1,11 @@
 use epistat_matching::Day;
-use epistat_matching::MatchJob;
+use epistat_matching::engine::MatchJob;
 
 fn main() {
-    let records = vec![epistat_matching::RoleTransitionRecord::from_record(
-        epistat_matching::BaseRecord::new(
+    let records = vec![epistat_matching::engine::RoleTransitionRecord::from_record(
+        epistat_matching::engine::BaseRecord::new(
             0,
-            Day::from_civil(2010, 1, 1).expect("valid date"),
+            Day::civil(2010, 1, 1).expect("valid date"),
         ),
         None,
     )];

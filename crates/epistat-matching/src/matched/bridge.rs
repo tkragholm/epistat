@@ -87,7 +87,7 @@ impl Matched {
     ///     .run()?;
     /// let matched = Matched::from_outcome(&outcome, &ids)?;
     /// assert_eq!(matched.n_sets(), 1);
-    /// assert_eq!(matched.unit_table().weight, [1.0, 0.5, 0.5]);
+    /// assert_eq!(matched.unit_table().weight(), [1.0, 0.5, 0.5]);
     /// assert_eq!(matched.effective_sample_size(MatchRole::Control), Some(2.0));
     /// # Ok::<(), epistat_matching::Error>(())
     /// ```

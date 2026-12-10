@@ -198,3 +198,100 @@ fn estimate_and_standard_errors_agree_with_match() {
     }
     println!("{count} runs; worst ratios of deviation to tolerance: {worst:?}");
 }
+
+/// The table door gives the engine's estimate to the bit, with and without
+/// the bias adjustment and with regressors that are not the matching
+/// covariates, and its effect is the bias-adjusted estimate with the
+/// population standard error.
+#[test]
+fn the_table_door_gives_the_engine_estimate() {
+    use epistat_core::{Classify, Concept, Table};
+    use epistat_linalg::design::Terms;
+    use epistat_matching::abadie_imbens::AbadieImbens;
+
+    let r = reference();
+    let s = &r.sim;
+    let treated: Vec<bool> = s.treat.iter().map(|t| *t > 0.5).collect();
+    let table = Table::builder()
+        .col("treat", &treated[..])
+        .col("y", s.y.clone())
+        .col("x1", s.x1.clone())
+        .col("x2", s.x2.clone())
+        .col("x3", s.x3.clone())
+        .col("x4", s.x4.clone())
+        .col("extra", s.extra.clone())
+        .build()
+        .expect("a table");
+    let covariates = || {
+        Terms::new()
+            .numeric("x1")
+            .numeric("x2")
+            .numeric("x3")
+            .numeric("x4")
+    };
+    for (estimand, bias, with_z) in [
+        (Estimand::Att, false, false),
+        (Estimand::Ate, true, false),
+        (Estimand::Atc, true, true),
+    ] {
+        let mut door = AbadieImbens::new(estimand)
+            .treatment("treat")
+            .outcome("y")
+            .terms(covariates())
+            .ratio(3)
+            .bias_adjust(bias)
+            .var_calc(2);
+        if with_z {
+            door = door.bias_terms(covariates().numeric("extra"));
+        }
+        let fit = door.fit(&table).expect("a fit");
+        let engine = abadie_imbens(
+            &data(&r, "sim", with_z),
+            &AbadieImbensSpec {
+                target: estimand,
+                matches: 3,
+                bias_adjust: bias,
+                var_calc: 2,
+                ..AbadieImbensSpec::new()
+            },
+        )
+        .expect("an estimate");
+        let label = format!("{estimand:?} bias {bias} z {with_z}");
+        assert_eq!(fit.details(), &engine, "{label}");
+        assert_eq!(fit.estimand(), estimand, "{label}");
+        assert_eq!(
+            fit.effect().estimate.to_bits(),
+            engine.estimate().to_bits(),
+            "{label}"
+        );
+        assert_eq!(fit.effect().se.map(f64::to_bits), Some(engine.se().to_bits()), "{label}");
+        if bias {
+            assert_ne!(engine.estimate(), engine.estimate_unadjusted(), "{label}");
+        } else {
+            assert_eq!(
+                engine.estimate().to_bits(),
+                engine.estimate_unadjusted().to_bits(),
+                "{label}"
+            );
+        }
+    }
+
+    let missing = AbadieImbens::new(Estimand::Att)
+        .treatment("treat")
+        .outcome("y")
+        .terms(covariates().numeric("x5"))
+        .fit(&table)
+        .expect_err("no column x5")
+        .into_error();
+    assert_eq!(missing.code(), Concept::NoColumn, "{missing:?}");
+    let no_outcome = AbadieImbens::new(Estimand::Att)
+        .treatment("treat")
+        .terms(covariates())
+        .fit(&table)
+        .expect_err("no outcome role")
+        .into_error();
+    assert!(
+        matches!(no_outcome, epistat_matching::Error::Option { option: "outcome", .. }),
+        "{no_outcome:?}"
+    );
+}

@@ -1,10 +1,10 @@
 use epistat_matching::Day;
-use epistat_matching::MatchJob;
+use epistat_matching::engine::MatchJob;
 
 fn main() {
-    let anchors = vec![epistat_matching::BaseRecord::new(
+    let anchors = vec![epistat_matching::engine::BaseRecord::new(
         0,
-        Day::from_civil(2010, 1, 1).expect("valid date"),
+        Day::civil(2010, 1, 1).expect("valid date"),
     )];
     let candidates = anchors.clone();
 
