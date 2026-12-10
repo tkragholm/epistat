@@ -20,12 +20,13 @@
 //! difference between the finite differences with and without Richardson
 //! extrapolation, which bounds the error of the reference.
 
+use crate::iptw::{self, IptwOptions};
 use epistat_core::Estimand;
+use epistat_core::Stabilisation;
 use epistat_linalg::Mat;
-use epistat_survival::SurvData;
+use epistat_survival::engine::SurvData;
+use epistat_survival::engine::weighting::km::{KmOptions, estimate};
 use epistat_survival::weighting::OutcomeWeights;
-use epistat_survival::weighting::iptw::{self, IptwOptions};
-use epistat_survival::weighting::km::{KmOptions, estimate};
 use epistat_testkit::load_json;
 use serde::Deserialize;
 
@@ -78,17 +79,17 @@ fn weighted_curves_match_survfit_and_finite_differences() {
     for r in &reference.km {
         let m_times = r.times.len();
         let entry = r.start.iter().any(|&s| s > 0.0);
-        let mut builder = SurvData::builder(&r.stop, &r.status).stratum(&stratum);
+        let mut builder = SurvData::builder(&r.stop, &r.status).strata(&stratum);
         if entry {
-            builder = builder.start(&r.start);
+            builder = builder.entry(&r.start);
         }
         // Known weights: R's own weights.
         let known_data = {
             let mut b = SurvData::builder(&r.stop, &r.status)
-                .stratum(&stratum)
-                .case_weights(epistat_survival::CaseWeights::new(&r.iptw_weights).unwrap());
+                .strata(&stratum)
+                .weights(epistat_survival::CaseWeights::new(&r.iptw_weights).unwrap());
             if entry {
-                b = b.start(&r.start);
+                b = b.entry(&r.start);
             }
             b.build().unwrap()
         };
@@ -99,15 +100,15 @@ fn weighted_curves_match_survfit_and_finite_differences() {
             &OutcomeWeights::known(),
         )
         .unwrap();
-        assert_eq!(k.groups, vec![0, 1]);
+        assert_eq!(k.groups(), vec![0, 1]);
         let mut worst = [0.0f64; 4];
         for g in 0..2 {
             for t in 0..m_times {
                 let tol = r.surv[t][g] * 4.0 * (n + m_times) as f64 * EPS;
-                let dev = (k.surv[g * m_times + t] - r.surv[t][g]).abs() / tol;
+                let dev = (k.surv()[g * m_times + t] - r.surv[t][g]).abs() / tol;
                 assert!(dev <= 1.0, "{} curve ({t},{g})", r.name);
                 worst[0] = worst[0].max(dev);
-                let se = k.se_known(k.groups[g], t).unwrap();
+                let se = k.se_known(k.groups()[g], t).unwrap();
                 let tol = r.se_robust_survfit[g * m_times + t] * 4.0 * (n + m_times) as f64 * EPS;
                 let dev = (se - r.se_robust_survfit[g * m_times + t]).abs() / tol.max(1e-300);
                 // survfit prints its standard error to the rounding of its own sums.
@@ -127,7 +128,11 @@ fn weighted_curves_match_survfit_and_finite_differences() {
                 "ATT" => Estimand::Att,
                 _ => Estimand::Atc,
             },
-            stabilise: r.stabilise,
+            stabilisation: if r.stabilise {
+                Stabilisation::Marginal
+            } else {
+                Stabilisation::None
+            },
             optimal_subset: None,
             ..Default::default()
         };
@@ -160,7 +165,7 @@ fn weighted_curves_match_survfit_and_finite_differences() {
                 let s = r.surv[t][g];
                 let tol = s * (4.0 * omega * (1.0 + s.ln().abs()) + 8.0 * m_times as f64 * EPS);
                 assert!(
-                    (est.surv[g * m_times + t] - s).abs() <= tol,
+                    (est.surv()[g * m_times + t] - s).abs() <= tol,
                     "{} estimated-weight curve ({t},{g})",
                     r.name
                 );
@@ -172,13 +177,13 @@ fn weighted_curves_match_survfit_and_finite_differences() {
                 for h in 0..2 {
                     for (mine, theirs, plain, slot) in [
                         (
-                            est.covariance[t].get(g, h),
+                            est.covariance()[t].get(g, h),
                             r.covariance[t][g][h],
                             r.covariance_plain[t][g][h],
                             1,
                         ),
                         (
-                            est.covariance_known[t].get(g, h),
+                            est.covariance_known()[t].get(g, h),
                             r.known[t][g][h],
                             r.known_plain[t][g][h],
                             2,
@@ -213,13 +218,13 @@ fn weighted_curves_match_survfit_and_finite_differences() {
                 })
                 .sum();
             assert!(
-                (d.difference.estimate - (r.surv[t][0] - r.surv[t][1])).abs() <= tol,
+                (d.difference().estimate - (r.surv[t][0] - r.surv[t][1])).abs() <= tol,
                 "{} difference ({t})",
                 r.name
             );
             for (mine, cov, plain) in [
-                (d.difference.se, &r.covariance, &r.covariance_plain),
-                (d.known.se, &r.known, &r.known_plain),
+                (d.difference().se, &r.covariance, &r.covariance_plain),
+                (d.known().se, &r.known, &r.known_plain),
             ] {
                 let entry = |g: usize, h: usize| {
                     let scale = (r.covariance[t][g][g] * r.covariance[t][h][h]).sqrt();

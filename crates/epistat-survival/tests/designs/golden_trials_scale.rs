@@ -13,18 +13,19 @@
 //! were recorded. Elsewhere the test computes them and, when `EPISTAT_HASH_OUT`
 //! is set, appends them to that file.
 
+use epistat_core::FitPolicy;
 use epistat_core::Panel;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
+use epistat_survival::engine::weighting::clone::{CloneInput, clone_censor, deviation_weights};
+use epistat_survival::engine::weighting::trials::WeightRows;
+use epistat_survival::engine::weighting::trials::{
+    MsmInput, PersonPeriod, TrialRows, WeightModel, fit_msm, switch_weights, trial_weights,
+};
 use epistat_survival::weighting::clone::{
-    Adherence, CloneDesign, CloneInput, DeviationDesign, DeviationModel, DeviationWeights,
-    Strategy, clone_censor, deviation_weights,
+    Adherence, CloneDesign, DeviationDesign, DeviationModel, DeviationWeights, Strategy,
 };
-use epistat_survival::weighting::trials::WeightRows;
-use epistat_survival::weighting::trials::{
-    Msm, MsmInput, PersonPeriod, TrialDesign, TrialRows, TrialSpans, WeightModel, fit_msm,
-    switch_weights, trial_weights,
-};
+use epistat_survival::weighting::trials::{Msm, TrialDesign, TrialSpans};
 
 fn expit(x: f64) -> f64 {
     1.0 / (1.0 + (-x).exp())
@@ -44,7 +45,7 @@ struct Periods {
 }
 
 fn periods(n: usize, length: usize, seed: u64) -> Periods {
-    let mut rng = Stream::seeded(seed);
+    let mut rng = Stream::seeded(epistat_core::Seed(seed));
     let mut d = Periods {
         id: Vec::new(),
         period: Vec::new(),
@@ -87,9 +88,9 @@ fn periods(n: usize, length: usize, seed: u64) -> Periods {
 }
 
 fn flatten(m: &Msm) -> Vec<f64> {
-    let mut v = m.coefficients.clone();
-    v.extend(m.covariance.as_slice().iter().map(|x| x.unwrap()));
-    v.extend([m.n_rows as f64, m.n_persons as f64]);
+    let mut v = m.estimates().to_vec();
+    v.extend(m.covariance().as_slice().iter().map(|x| x.unwrap()));
+    v.extend([m.n_rows() as f64, m.n_persons() as f64]);
     v
 }
 
@@ -134,7 +135,7 @@ fn trial_msm_both(d: &Periods) -> (Msm, Msm) {
     }
     let tw = trial_weights(
         &data,
-        &w.weight,
+        w.weight(),
         &TrialRows {
             unit: &tid,
             trial_period: &tstart,
@@ -148,12 +149,15 @@ fn trial_msm_both(d: &Periods) -> (Msm, Msm) {
         [1.0, f64::from(u8::from(d.a[s])), f, f * f, d.x1[s]][j]
     });
     let y: Vec<bool> = src.iter().map(|&(_, r)| d.outcome[r]).collect();
-    let full = fit_msm(MsmInput {
-        design: design.as_ref(),
-        outcome: &y,
-        weight: &tw,
-        unit: &tid,
-    })
+    let full = fit_msm(
+        MsmInput {
+            design: design.as_ref(),
+            outcome: &y,
+            weight: &tw,
+            unit: &tid,
+        },
+        FitPolicy::strict(),
+    )
     .unwrap();
     // The same trials as spans: each starts at a row and runs to the last row
     // of its person.
@@ -167,20 +171,23 @@ fn trial_msm_both(d: &Periods) -> (Msm, Msm) {
         start.push(s);
         end.push(e);
     }
-    let spans = fit_msm(TrialDesign {
-        data,
-        row_weight: &w.weight,
-        trials: TrialSpans {
-            start: &start,
-            end: &end,
+    let spans = fit_msm(
+        TrialDesign {
+            data,
+            row_weight: w.weight(),
+            trials: TrialSpans {
+                start: &start,
+                end: &end,
+            },
+            outcome: &d.outcome,
+            columns: 5,
+            design: &|s, r, out| {
+                let f = (d.period[r] - d.period[s]) as f64;
+                out.copy_from_slice(&[1.0, f64::from(u8::from(d.a[s])), f, f * f, d.x1[s]]);
+            },
         },
-        outcome: &d.outcome,
-        columns: 5,
-        design: &|s, r, out| {
-            let f = (d.period[r] - d.period[s]) as f64;
-            out.copy_from_slice(&[1.0, f64::from(u8::from(d.a[s])), f, f * f, d.x1[s]]);
-        },
-    })
+        FitPolicy::strict(),
+    )
     .unwrap();
     (full, spans)
 }
@@ -208,42 +215,45 @@ fn ccw_both(d: &Periods) -> (Msm, Msm) {
     .unwrap();
     let m = c.len();
     let den = Mat::from_fn(m, 5, |i, j| {
-        let s = c.row[i] as usize;
+        let s = c.row()[i] as usize;
         let p = period[s] as f64;
         [1.0, d.l[s], d.l0[s], p, p * p][j]
     });
-    let num = Mat::from_fn(m, 2, |i, j| [1.0, period[c.row[i] as usize] as f64][j]);
+    let num = Mat::from_fn(m, 2, |i, j| [1.0, period[c.row()[i] as usize] as f64][j]);
     let model = DeviationModel {
         denominator: den.as_ref().into(),
         numerator: Some(num.as_ref().into()),
     };
-    let w = deviation_weights(&c, &[model, model], None).unwrap();
-    let keep: Vec<usize> = (0..m).filter(|&i| !c.deviation[i]).collect();
+    let w = deviation_weights(&c, &[model, model], None, FitPolicy::strict()).unwrap();
+    let keep: Vec<usize> = (0..m).filter(|&i| !c.deviation()[i]).collect();
     let design = Mat::from_fn(keep.len(), 5, |k, j| {
         let i = keep[k];
-        let p = period[c.row[i] as usize] as f64;
-        let arm = c.arm[i] as f64;
+        let p = period[c.row()[i] as usize] as f64;
+        let arm = c.arm()[i] as f64;
         [1.0, arm, p, p * p, arm * p][j]
     });
-    let y: Vec<bool> = keep.iter().map(|&i| c.outcome[i]).collect();
-    let wt: Vec<f64> = keep.iter().map(|&i| w.weight[i]).collect();
-    let person: Vec<u32> = keep.iter().map(|&i| c.person[i]).collect();
-    let full = fit_msm(MsmInput {
-        design: design.as_ref(),
-        outcome: &y,
-        weight: &wt,
-        unit: &person,
-    })
+    let y: Vec<bool> = keep.iter().map(|&i| c.outcome()[i]).collect();
+    let wt: Vec<f64> = keep.iter().map(|&i| w.weight()[i]).collect();
+    let person: Vec<u32> = keep.iter().map(|&i| c.person()[i]).collect();
+    let full = fit_msm(
+        MsmInput {
+            design: design.as_ref(),
+            outcome: &y,
+            weight: &wt,
+            unit: &person,
+        },
+        FitPolicy::strict(),
+    )
     .unwrap();
     // The weights again from designs formed row by row, which must be the
     // same, with and without case weights and a numerator.
     let den_fill = |i: usize, out: &mut [f64]| {
-        let s = c.row[i] as usize;
+        let s = c.row()[i] as usize;
         let p = period[s] as f64;
         out.copy_from_slice(&[1.0, d.l[s], d.l0[s], p, p * p]);
     };
     let num_fill = |i: usize, out: &mut [f64]| {
-        out.copy_from_slice(&[1.0, period[c.row[i] as usize] as f64]);
+        out.copy_from_slice(&[1.0, period[c.row()[i] as usize] as f64]);
     };
     let rows_model = DeviationModel {
         denominator: DeviationDesign::Rows {
@@ -255,10 +265,11 @@ fn ccw_both(d: &Periods) -> (Msm, Msm) {
             fill: &num_fill,
         }),
     };
-    let by_rows = deviation_weights(&c, &[rows_model, rows_model], None).unwrap();
+    let by_rows =
+        deviation_weights(&c, &[rows_model, rows_model], None, FitPolicy::strict()).unwrap();
     assert_eq!(weights_bits(&by_rows), weights_bits(&w));
     let counts: Vec<f64> = (0..m)
-        .map(|i| f64::from(u8::try_from(c.person[i] % 3).unwrap()))
+        .map(|i| f64::from(u8::try_from(c.person()[i] % 3).unwrap()))
         .collect();
     let unstabilised = DeviationModel {
         numerator: None,
@@ -270,29 +281,46 @@ fn ccw_both(d: &Periods) -> (Msm, Msm) {
     };
     assert_eq!(
         weights_bits(
-            &deviation_weights(&c, &[rows_unstabilised, rows_model], Some(&counts)).unwrap()
+            &deviation_weights(
+                &c,
+                &[rows_unstabilised, rows_model],
+                Some(&counts),
+                FitPolicy::strict()
+            )
+            .unwrap()
         ),
-        weights_bits(&deviation_weights(&c, &[unstabilised, model], Some(&counts)).unwrap())
+        weights_bits(
+            &deviation_weights(
+                &c,
+                &[unstabilised, model],
+                Some(&counts),
+                FitPolicy::strict()
+            )
+            .unwrap()
+        )
     );
-    let rows = fit_msm(CloneDesign {
-        cloned: &c,
-        weight: &by_rows.weight,
-        columns: 5,
-        design: &|i, out| {
-            let p = period[c.row[i] as usize] as f64;
-            let arm = c.arm[i] as f64;
-            out.copy_from_slice(&[1.0, arm, p, p * p, arm * p]);
+    let rows = fit_msm(
+        CloneDesign {
+            cloned: &c,
+            weight: by_rows.weight(),
+            columns: 5,
+            design: &|i, out| {
+                let p = period[c.row()[i] as usize] as f64;
+                let arm = c.arm()[i] as f64;
+                out.copy_from_slice(&[1.0, arm, p, p * p, arm * p]);
+            },
         },
-    })
+        FitPolicy::strict(),
+    )
     .unwrap();
     (full, rows)
 }
 
 fn weights_bits(w: &DeviationWeights) -> Vec<u64> {
-    w.weight
+    w.weight()
         .iter()
-        .chain(&w.probability)
-        .chain(w.coefficients.iter().flatten())
+        .chain(w.probability())
+        .chain(w.estimates().iter().flatten())
         .map(|v| v.to_bits())
         .collect()
 }
@@ -345,14 +373,17 @@ fn spans_are_checked() {
     let w = vec![1.0; d.id.len()];
     let design = |_: usize, _: usize, out: &mut [f64]| out.fill(1.0);
     let fit = |start: &[usize], end: &[usize]| {
-        fit_msm(TrialDesign {
-            data,
-            row_weight: &w,
-            trials: TrialSpans { start, end },
-            outcome: &d.outcome,
-            columns: 1,
-            design: &design,
-        })
+        fit_msm(
+            TrialDesign {
+                data,
+                row_weight: &w,
+                trials: TrialSpans { start, end },
+                outcome: &d.outcome,
+                columns: 1,
+                design: &design,
+            },
+            FitPolicy::strict(),
+        )
     };
     let last = d.id.iter().position(|&i| i != d.id[0]).unwrap();
     assert!(fit(&[0], &[0]).is_err());

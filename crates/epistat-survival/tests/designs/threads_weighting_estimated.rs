@@ -2,18 +2,20 @@
 //! treatment and censoring weights give identical bits in rayon pools of 1, 2, 3,
 //! 4 and 8 threads.
 
+use crate::iptw::{self, IptwOptions};
+use epistat_core::Stabilisation;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
-use epistat_survival::cox::CoxOptions;
-use epistat_survival::weighting::cox as wcox;
-use epistat_survival::weighting::ipcw::{CensoringModel, IpcwOptions};
-use epistat_survival::weighting::iptw::{self, IptwOptions};
-use epistat_survival::weighting::km::{self, KmOptions};
-use epistat_survival::weighting::pooled;
-use epistat_survival::weighting::pooled::PooledEvent;
-use epistat_survival::weighting::pooled::PooledOptions;
+use epistat_survival::Covariance;
+use epistat_survival::engine;
+use epistat_survival::engine::SurvData;
+use epistat_survival::engine::weighting::ipcw::CensoringModel;
+use epistat_survival::engine::weighting::ipcw::IpcwOptions;
+use epistat_survival::engine::weighting::km::KmOptions;
+use epistat_survival::engine::weighting::pooled::PooledEvent;
+use epistat_survival::engine::weighting::pooled::PooledOptions;
 use epistat_survival::weighting::{OutcomeCensoring, OutcomeWeights, WeightAt};
-use epistat_survival::{Covariance, SurvData};
+use epistat_survival::{Cox, Surv};
 use epistat_testkit::{POOLS, assert_same_on_pools};
 
 struct Simulated {
@@ -31,7 +33,7 @@ struct Simulated {
 
 fn simulate() -> Simulated {
     let n = 600;
-    let mut rng = Stream::seeded(21);
+    let mut rng = Stream::seeded(epistat_core::Seed(21));
     let (mut id, mut start, mut stop, mut status, mut arm, mut cluster) = (
         Vec::new(),
         Vec::new(),
@@ -98,23 +100,23 @@ fn estimated_weight_variances_are_the_same_on_every_pool() {
     let x_out = Mat::from_fn(rows, 2, |i, j| s.z[(i, 3 - j)]);
     let numerator = Mat::from_fn(rows, 2, |i, j| s.z[(i, 3 * j)]);
     let plain = SurvData::builder(&s.stop, &s.status)
-        .start(&s.start)
+        .entry(&s.start)
         .id(&s.id)
         .build()
         .unwrap();
     let arms = SurvData::builder(&s.stop, &s.status)
-        .start(&s.start)
+        .entry(&s.start)
         .id(&s.id)
-        .stratum(&s.arm)
+        .strata(&s.arm)
         .cluster(&s.cluster)
         .build()
         .unwrap();
     let times = [3.0, 6.0, 10.0];
-    let cox_opts = CoxOptions::default();
+    let cox_opts = Cox::new(Surv::engine());
     for stabilise in [false, true] {
         assert_same_on_pools(&POOLS, || {
             let num = stabilise.then(|| numerator.as_ref());
-            let pooled_fit = pooled::fit(
+            let pooled_fit = engine::weighting::pooled::fit(
                 &plain,
                 PooledEvent::Censoring { censored: None },
                 s.z.as_ref(),
@@ -125,12 +127,16 @@ fn estimated_weight_variances_are_the_same_on_every_pool() {
             let propensity =
                 iptw::fit(&s.treat, s.z_subject.as_ref(), &IptwOptions::default()).unwrap();
             let ipcw_opts = IpcwOptions {
-                stabilise,
+                stabilisation: if stabilise {
+                    Stabilisation::Marginal
+                } else {
+                    Stabilisation::None
+                },
                 ..IpcwOptions::default()
             };
-            let mut out = pooled_fit.weight.clone();
-            out.extend(&pooled_fit.weight_before);
-            out.extend(&pooled_fit.coefficients);
+            let mut out = pooled_fit.weight().to_vec();
+            out.extend(pooled_fit.weight_before());
+            out.extend(pooled_fit.estimates());
             let cox_cases = [
                 OutcomeWeights {
                     iptw: None,
@@ -160,11 +166,12 @@ fn estimated_weight_variances_are_the_same_on_every_pool() {
                 },
             ];
             for est in &cox_cases {
-                let fit = wcox::fit(&plain, x_out.as_ref(), &cox_opts, est).unwrap();
-                out.extend(fit.coefficients.iter().map(|c| c.unwrap()));
-                out.extend(fit.covariance.as_slice().iter().map(|v| v.unwrap()));
+                let fit =
+                    engine::weighting::cox::fit(&plain, x_out.as_ref(), &cox_opts, est).unwrap();
+                out.extend(fit.estimates().iter().map(|c| c.unwrap()));
+                out.extend(fit.covariance().as_slice().iter().map(|v| v.unwrap()));
                 out.extend(
-                    fit.known_weights_covariance
+                    fit.known_weights_covariance()
                         .as_slice()
                         .iter()
                         .map(|v| v.unwrap()),
@@ -190,18 +197,20 @@ fn estimated_weight_variances_are_the_same_on_every_pool() {
                 },
             ];
             for est in &km_cases {
-                let curves = km::estimate(&arms, &times, &KmOptions::default(), est).unwrap();
-                out.extend(&curves.surv);
+                let curves =
+                    engine::weighting::km::estimate(&arms, &times, &KmOptions::default(), est)
+                        .unwrap();
+                out.extend(curves.surv());
                 out.extend(
                     curves
-                        .covariance
+                        .covariance()
                         .iter()
                         .flat_map(Covariance::as_slice)
                         .map(|v| v.unwrap_or(f64::NAN)),
                 );
                 out.extend(
                     curves
-                        .covariance_known
+                        .covariance_known()
                         .iter()
                         .flat_map(Covariance::as_slice)
                         .map(|v| v.unwrap_or(f64::NAN)),

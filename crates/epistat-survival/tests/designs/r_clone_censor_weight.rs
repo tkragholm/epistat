@@ -16,14 +16,14 @@
 //! within `1e-8`. Observed agreement is `3e-13`.
 
 use crate::ccw_run;
+use epistat_core::FitPolicy;
 
 use epistat_core::Panel;
 use epistat_core::{Bootstrap, Seed};
 use epistat_linalg::Mat;
-use epistat_survival::weighting::clone::{
-    Adherence, CloneInput, DeviationModel, Strategy, clone_censor, deviation_weights,
-};
-use epistat_survival::weighting::trials::bootstrap_trials;
+use epistat_survival::engine::weighting::clone::{CloneInput, clone_censor, deviation_weights};
+use epistat_survival::engine::weighting::trials::bootstrap_trials;
+use epistat_survival::weighting::clone::{Adherence, DeviationModel, Strategy};
 
 fn dense(c: &epistat_survival::Covariance) -> Vec<f64> {
     c.as_slice().iter().map(|v| v.unwrap()).collect()
@@ -43,17 +43,20 @@ fn the_clones_the_weights_and_the_outcome_model_agree_with_the_reference() {
     let d = ccw_run::data(&r);
     let c = ccw_run::cloned(&r, &d);
     let k = &r.clones;
-    assert_eq!(c.row.iter().map(|&r| r as usize).collect::<Vec<_>>(), k.row);
-    assert_eq!(c.arm, k.arm);
+    assert_eq!(
+        c.row().iter().map(|&r| r as usize).collect::<Vec<_>>(),
+        k.row
+    );
+    assert_eq!(c.arm(), k.arm);
     let as_u8 = |v: &[bool]| v.iter().map(|&b| u8::from(b)).collect::<Vec<_>>();
-    assert_eq!(as_u8(&c.deviation), k.dev);
-    assert_eq!(as_u8(&c.at_risk), k.risk);
-    assert_eq!(as_u8(&c.outcome), k.outcome);
+    assert_eq!(as_u8(c.deviation()), k.dev);
+    assert_eq!(as_u8(c.at_risk()), k.risk);
+    assert_eq!(as_u8(c.outcome()), k.outcome);
     let o = ccw_run::analyse(&r, &c, None);
     assert!(worst(&o.probability, &k.pd) < 1e-10);
     assert!(worst(&o.weight, &k.weight) < 1e-9);
-    assert!(worst(&o.msm.coefficients, &r.msm_coef) < 1e-8);
-    assert!(worst(&dense(&o.msm.covariance), &r.msm_vcov) < 1e-8);
+    assert!(worst(o.msm.estimates(), &r.msm_coef) < 1e-8);
+    assert!(worst(&dense(o.msm.covariance()), &r.msm_vcov) < 1e-8);
     assert!(worst(&o.risk[0], &r.cum_inc_0) < 1e-8);
     assert!(worst(&o.risk[1], &r.cum_inc_1) < 1e-8);
 }
@@ -92,13 +95,13 @@ fn the_rules_of_the_strategies_on_a_small_data_set() {
     for i in 0..c.len() {
         if by
             .last()
-            .is_none_or(|b| b.0 != c.person[i] as usize || b.1 != c.arm[i])
+            .is_none_or(|b| b.0 != c.person()[i] as usize || b.1 != c.arm()[i])
         {
-            by.push((c.person[i] as usize, c.arm[i], Vec::new(), false));
+            by.push((c.person()[i] as usize, c.arm()[i], Vec::new(), false));
         }
         let last = by.last_mut().unwrap();
-        last.2.push(c.row[i] as usize);
-        last.3 = c.deviation[i];
+        last.2.push(c.row()[i] as usize);
+        last.3 = c.deviation()[i];
     }
     let expect = [
         // person 0: not started at the end of the grace period (period 2): the
@@ -118,11 +121,11 @@ fn the_rules_of_the_strategies_on_a_small_data_set() {
         (3, 1, vec![12], true),
     ];
     assert_eq!(by, expect);
-    assert_eq!(c.n_persons, 4);
-    assert_eq!(c.n_without_follow_up, 0);
+    assert_eq!(c.n_persons(), 4);
+    assert_eq!(c.n_without_follow_up(), 0);
     // The deviation row carries no outcome and the never clone of person 0 keeps
     // its outcome.
-    assert_eq!(c.outcome.iter().filter(|&&o| o).count(), 1);
+    assert_eq!(c.outcome().iter().filter(|&&o| o).count(), 1);
     // A grace period beyond the follow-up is an error.
     let long = [Strategy::InitiateWithin {
         grace: 9,
@@ -150,15 +153,15 @@ fn a_numerator_equal_to_the_denominator_gives_weights_of_one() {
     let c = ccw_run::cloned(&r, &d);
     let m = c.len();
     let den = Mat::from_fn(m, 3, |i, j| {
-        let s = c.row[i] as usize;
+        let s = c.row()[i] as usize;
         [1.0, r.input.l[s], r.input.period[s] as f64][j]
     });
     let model = DeviationModel {
         denominator: den.as_ref().into(),
         numerator: Some(den.as_ref().into()),
     };
-    let w = deviation_weights(&c, &[model, model], None).unwrap();
-    assert!(w.weight.iter().all(|&v| (v - 1.0).abs() < 1e-12));
+    let w = deviation_weights(&c, &[model, model], None, FitPolicy::strict()).unwrap();
+    assert!(w.weight().iter().all(|&v| (v - 1.0).abs() < 1e-12));
 }
 
 #[test]
@@ -170,7 +173,7 @@ fn a_bootstrap_of_counts_of_one_is_the_data_and_depends_on_the_seed_only() {
     let plain = ccw_run::analyse(&r, &c, None);
     let counted = ccw_run::analyse(&r, &c, Some(&ones));
     assert!(worst(&plain.weight, &counted.weight) < 1e-12);
-    assert!(worst(&plain.msm.coefficients, &counted.msm.coefficients) < 1e-10);
+    assert!(worst(plain.msm.estimates(), counted.msm.estimates()) < 1e-10);
 
     let run = |t: usize| {
         let pool = rayon::ThreadPoolBuilder::new()

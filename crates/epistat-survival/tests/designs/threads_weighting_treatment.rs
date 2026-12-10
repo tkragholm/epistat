@@ -4,16 +4,18 @@
 
 use crate::treatment_sim;
 
+use crate::iptw::{self, IptwOptions, OptimalSubset};
 use epistat_core::Estimand;
+use epistat_core::Probability;
+use epistat_core::Stabilisation;
 use epistat_linalg::Mat;
 use epistat_stats::weighted::ProbabilityBounds;
-use epistat_survival::SurvData;
-use epistat_survival::cox::CoxOptions;
-use epistat_survival::weighting::cox as wcox;
-use epistat_survival::weighting::iptw::{self, IptwOptions, OptimalSubset};
-use epistat_survival::weighting::pooled::PooledOptions;
-use epistat_survival::weighting::pooled::{PooledEvent, TreatmentHistory};
+use epistat_survival::engine;
+use epistat_survival::engine::SurvData;
+use epistat_survival::engine::weighting::pooled::PooledOptions;
+use epistat_survival::engine::weighting::pooled::{PooledEvent, TreatmentHistory};
 use epistat_survival::weighting::{OutcomeCensoring, OutcomeWeights, WeightAt};
+use epistat_survival::{Cox, Surv};
 use epistat_testkit::{POOLS, assert_same_on_pools};
 
 #[test]
@@ -30,24 +32,24 @@ fn overlap_weights_are_the_same_on_every_pool() {
                 s.z.as_ref(),
                 &IptwOptions {
                     estimand,
-                    stabilise: false,
+                    stabilisation: Stabilisation::None,
                     optimal_subset,
                     ..Default::default()
                 },
             )
             .unwrap();
-            let mut out = w.weights.clone();
-            out.extend(&w.propensity);
-            out.extend(&w.coefficients);
-            out.extend(w.cutoff);
-            for g in [w.summary.treated.unwrap(), w.summary.control.unwrap()] {
+            let mut out = w.weights().to_vec();
+            out.extend(w.propensity());
+            out.extend(w.model().estimates().iter().map(|c| c.unwrap()));
+            out.extend(w.cutoff());
+            for g in [w.treated().unwrap(), w.control().unwrap()] {
                 out.extend([
-                    g.sum,
-                    g.min,
-                    g.max,
-                    g.mean,
-                    g.coefficient_of_variation.unwrap(),
-                    g.effective_sample_size,
+                    g.sum(),
+                    g.min(),
+                    g.max(),
+                    g.mean(),
+                    g.coefficient_of_variation().unwrap(),
+                    g.effective_sample_size(),
                 ]);
             }
             out
@@ -67,7 +69,7 @@ fn treatment_weights_are_the_same_on_every_pool() {
         }
     });
     let data = SurvData::builder(&s.stop, &s.status)
-        .start(&s.start)
+        .entry(&s.start)
         .id(&s.id)
         .build()
         .unwrap();
@@ -78,7 +80,7 @@ fn treatment_weights_are_the_same_on_every_pool() {
         (TreatmentHistory::First, true, None),
     ] {
         assert_same_on_pools(&POOLS, || {
-            let w = epistat_survival::weighting::pooled::fit(
+            let w = epistat_survival::engine::weighting::pooled::fit(
                 &data,
                 PooledEvent::Treatment {
                     treated: &s.row_treated,
@@ -87,17 +89,21 @@ fn treatment_weights_are_the_same_on_every_pool() {
                 s.design.as_ref(),
                 stabilise.then(|| numerator.as_ref()),
                 &PooledOptions {
-                    truncation: trunc
-                        .map(|(l, u): (f64, f64)| ProbabilityBounds::new(l, u).unwrap()),
-                    ..Default::default()
+                    truncation: trunc.map(|(l, u): (f64, f64)| {
+                        ProbabilityBounds::new(
+                            Probability::new(l).unwrap(),
+                            Probability::new(u).unwrap(),
+                        )
+                        .unwrap()
+                    }),
                 },
             )
             .unwrap();
-            let mut out = w.weight.clone();
-            out.extend(&w.weight_before);
-            out.extend(&w.probability);
-            out.extend(&w.coefficients);
-            out.extend(w.untruncated.iter().flatten());
+            let mut out = w.weight().to_vec();
+            out.extend(w.weight_before());
+            out.extend(w.probability());
+            out.extend(w.estimates());
+            out.extend(w.untruncated().into_iter().flatten());
             let estimated = OutcomeWeights {
                 iptw: None,
                 subject: None,
@@ -106,11 +112,17 @@ fn treatment_weights_are_the_same_on_every_pool() {
                     at: WeightAt::Stop,
                 }),
             };
-            let cox = wcox::fit(&data, x.as_ref(), &CoxOptions::default(), &estimated).unwrap();
-            out.extend(cox.coefficients.iter().map(|c| c.unwrap()));
-            out.extend(cox.covariance.as_slice().iter().map(|v| v.unwrap()));
+            let cox = engine::weighting::cox::fit(
+                &data,
+                x.as_ref(),
+                &Cox::new(Surv::engine()),
+                &estimated,
+            )
+            .unwrap();
+            out.extend(cox.estimates().iter().map(|c| c.unwrap()));
+            out.extend(cox.covariance().as_slice().iter().map(|v| v.unwrap()));
             out.extend(
-                cox.known_weights_covariance
+                cox.known_weights_covariance()
                     .as_slice()
                     .iter()
                     .map(|v| v.unwrap()),

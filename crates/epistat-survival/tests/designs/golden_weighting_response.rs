@@ -12,12 +12,13 @@
 //! that file.
 
 use epistat_core::CaseWeights;
+use epistat_core::Stabilisation;
 use epistat_glm::response::{ResponseModel, ResponseOptions};
 use epistat_linalg::Mat;
-use epistat_survival::SurvData;
-use epistat_survival::cox::CoxOptions;
+use epistat_survival::engine;
+use epistat_survival::engine::SurvData;
 use epistat_survival::weighting::cox::EstimatedCox;
-use epistat_survival::weighting::response;
+use epistat_survival::{Cox, Surv};
 use epistat_testkit::{Fingerprint, assert_same_on_threads, load_json};
 use serde::Deserialize;
 
@@ -72,7 +73,7 @@ fn model(c: &Scenario) -> ResponseModel {
             .as_deref()
             .map(|w| CaseWeights::new(w).unwrap()),
         &ResponseOptions {
-            stabilise: true,
+            stabilisation: Stabilisation::Marginal,
             ..Default::default()
         },
     )
@@ -97,7 +98,7 @@ fn fit(
         .map(|&i| c.cluster.as_deref().unwrap()[i])
         .collect();
     let subject: Vec<u32> = rows.iter().map(|&i| u32::try_from(i).unwrap()).collect();
-    let mut builder = SurvData::builder(&stop, &status).start(&start);
+    let mut builder = SurvData::builder(&stop, &status).entry(&start);
     if clustered {
         builder = builder.cluster(&cluster);
     }
@@ -111,14 +112,15 @@ fn fit(
         }
     });
     let subject = (rows.len() != c.v.len()).then_some(subject.as_slice());
-    response::cox_fit(&data, x.as_ref(), m, subject, &CoxOptions::default()).unwrap()
+    engine::weighting::response::cox_fit(&data, x.as_ref(), m, subject, &Cox::new(Surv::engine()))
+        .unwrap()
 }
 
 fn values(f: &EstimatedCox) -> Vec<f64> {
-    let mut out: Vec<f64> = f.coefficients.iter().map(|c| c.unwrap()).collect();
-    out.extend(f.covariance.as_slice().iter().map(|v| v.unwrap()));
+    let mut out: Vec<f64> = f.estimates().iter().map(|c| c.unwrap()).collect();
+    out.extend(f.covariance().as_slice().iter().map(|v| v.unwrap()));
     out.extend(
-        f.known_weights_covariance
+        f.known_weights_covariance()
             .as_slice()
             .iter()
             .map(|v| v.unwrap()),
@@ -195,36 +197,43 @@ fn refusals() {
     let persons = u32::try_from(n).unwrap();
     let x = Mat::from_fn(n, 1, |i, _| c.x2[i]);
     let data = SurvData::builder(&c.stop, &c.status).build().unwrap();
-    let opts = CoxOptions::default();
+    let opts = Cox::new(Surv::engine());
     // A subject map of the wrong length, one naming an unknown person, and
     // rows that are not the persons without a map.
     let short: Vec<u32> = (0..persons - 1).collect();
-    assert!(response::cox_fit(&data, x.as_ref(), &m, Some(&short), &opts).is_err());
+    assert!(
+        engine::weighting::response::cox_fit(&data, x.as_ref(), &m, Some(&short), &opts).is_err()
+    );
     let mut unknown: Vec<u32> = (0..persons).collect();
     unknown[3] = persons;
-    assert!(response::cox_fit(&data, x.as_ref(), &m, Some(&unknown), &opts).is_err());
+    assert!(
+        engine::weighting::response::cox_fit(&data, x.as_ref(), &m, Some(&unknown), &opts).is_err()
+    );
     let half = SurvData::builder(&c.stop[..n / 2], &c.status[..n / 2])
         .build()
         .unwrap();
     let xh = Mat::from_fn(n / 2, 1, |i, _| c.x2[i]);
-    assert!(response::cox_fit(&half, xh.as_ref(), &m, None, &opts).is_err());
+    assert!(engine::weighting::response::cox_fit(&half, xh.as_ref(), &m, None, &opts).is_err());
     // Data that carries case weights of its own.
     let ones = vec![1.0; n];
     let weighted = SurvData::builder(&c.stop, &c.status)
-        .case_weights(CaseWeights::new(&ones).unwrap())
+        .weights(CaseWeights::new(&ones).unwrap())
         .build()
         .unwrap();
-    assert!(response::cox_fit(&weighted, x.as_ref(), &m, None, &opts).is_err());
+    assert!(engine::weighting::response::cox_fit(&weighted, x.as_ref(), &m, None, &opts).is_err());
 
     // The response model: everyone complete, a design of another length,
     // and sample weights of another length.
     let z = Mat::from_fn(n, 2, |i, j| if j == 0 { 1.0 } else { c.v[i] });
     let options = ResponseOptions::default();
     let all = vec![true; n];
-    let code = |e: epistat_glm::Error| epistat_core::Classify::code(&e);
+    let error = ResponseModel::fit(&all, z.as_ref(), None, &options)
+        .unwrap_err()
+        .into_error();
+    assert!(matches!(error, epistat_glm::Error::Invalid(_)), "{error}");
     assert_eq!(
-        code(ResponseModel::fit(&all, z.as_ref(), None, &options).unwrap_err()),
-        "glm.invalid"
+        epistat_core::Classify::code(&error),
+        epistat_core::Concept::Domain
     );
     assert!(ResponseModel::fit(&c.complete[1..], z.as_ref(), None, &options).is_err());
     let w = vec![1.0; n - 1];

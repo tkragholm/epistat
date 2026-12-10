@@ -17,7 +17,6 @@ mod treatment_sim;
 mod trial_msm_run;
 
 mod aipw_surv_grid;
-mod arrow_survdata;
 mod bad_input;
 mod casecohort_checks;
 mod crossover_checks;
@@ -34,6 +33,7 @@ mod golden_trials_scale;
 mod golden_weighting_response;
 mod golden_weighting_treatment;
 mod influence_extensions;
+mod iptw;
 mod lexis_edges;
 mod lexis_separation;
 mod ncc_checks;

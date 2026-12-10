@@ -15,13 +15,14 @@
 //! product limit of `ate`, so that case is checked against the area from `ate`
 //! only.
 
+use epistat_core::StandardErrors;
 use epistat_linalg::Mat;
-use epistat_survival::SurvData;
-use epistat_survival::aipw::{AipwCensoring, AipwSurvOptions, AipwSurvSpec, aipw_cox};
-use epistat_survival::cox::{self, CoxOptions, Ties};
-use epistat_survival::standardise::{
-    Counterfactual, ExposureLevel, StandardiseOptions, StandardisedRmst, cox_rmst,
-};
+use epistat_survival::aipw::AipwCensoring;
+use epistat_survival::engine::SurvData;
+use epistat_survival::engine::aipw::{AipwSurvOptions, AipwSurvSpec, aipw_cox};
+use epistat_survival::engine::standardise::{StandardiseOptions, cox_rmst};
+use epistat_survival::standardise::{Counterfactual, ExposureLevel, StandardisedRmst};
+use epistat_survival::{Cox, CoxTies, Surv};
 use epistat_testkit::load_json;
 use serde::Deserialize;
 
@@ -80,20 +81,19 @@ fn check(label: &str, got: &StandardisedRmst, want: &Area, tau: f64) {
     let se = got.se().unwrap();
     let c = got.contrast(1, 0).unwrap();
     let abs = 2e-12 * tau;
-    close("rmst0", got.rmst[0], want.rmst0, abs);
-    close("rmst1", got.rmst[1], want.rmst1, abs);
-    close(
-        "difference",
-        c.difference.estimate.unwrap(),
-        want.diff,
-        2.0 * abs,
-    );
-    close("ratio", c.ratio.estimate.unwrap(), want.ratio, 4.0 * abs);
+    close("rmst0", got.rmst()[0], want.rmst0, abs);
+    close("rmst1", got.rmst()[1], want.rmst1, abs);
+    close("difference", c.difference.estimate, want.diff, 2.0 * abs);
+    close("ratio", c.ratio.unwrap().estimate, want.ratio, 4.0 * abs);
     for (what, g, w) in [
         ("se0", se[0].unwrap(), want.se0),
         ("se1", se[1].unwrap(), want.se1),
         ("difference se", c.difference.se.unwrap(), want.diff_se),
-        ("log ratio se", c.ratio.se.unwrap(), want.log_ratio_se),
+        (
+            "log ratio se",
+            c.ratio.unwrap().se.unwrap(),
+            want.log_ratio_se,
+        ),
     ] {
         assert!(rel(g, w) < 1e-11, "{label} {what}: {g} against {w}");
     }
@@ -125,11 +125,8 @@ fn the_areas_agree_with_adjusted_rmst_and_ate() {
         let tau = case.tau;
 
         // The g-formula.
-        let options = CoxOptions {
-            ties: Ties::Breslow,
-            ..CoxOptions::default()
-        };
-        let fit = cox::fit(&data, x.as_ref(), &options).unwrap();
+        let options = Cox::new(Surv::engine()).ties(CoxTies::Breslow);
+        let fit = options.fit_data(&data, x.as_ref()).unwrap();
         let levels = [
             ExposureLevel::single(Counterfactual::Columns(&set0)),
             ExposureLevel::single(Counterfactual::Columns(&set1)),
@@ -142,14 +139,14 @@ fn the_areas_agree_with_adjusted_rmst_and_ate() {
             &levels,
             tau,
             &StandardiseOptions {
-                se: true,
+                se: StandardErrors::Compute,
                 ..StandardiseOptions::default()
             },
         )
         .unwrap();
         check(&format!("{} direct", case.name), &direct, &case.direct, tau);
         for (l, &want) in case.adjustedcurves_direct.iter().enumerate() {
-            assert!((direct.rmst[l] - want).abs() <= 2e-12 * tau);
+            assert!((direct.rmst()[l] - want).abs() <= 2e-12 * tau);
         }
 
         // The augmented estimator at every exit time up to tau.
@@ -175,7 +172,7 @@ fn the_areas_agree_with_adjusted_rmst_and_ate() {
             &spec,
             &case.exits,
             &AipwSurvOptions {
-                ties: Ties::Breslow,
+                ties: CoxTies::Breslow,
                 ..AipwSurvOptions::default()
             },
         )
@@ -184,7 +181,7 @@ fn the_areas_agree_with_adjusted_rmst_and_ate() {
         check(&format!("{} aiptw", case.name), &aiptw, &case.aiptw, tau);
         if case.censor == "cox" {
             for (l, &want) in case.adjustedcurves_aiptw.iter().enumerate() {
-                assert!((aiptw.rmst[l] - want).abs() <= 2e-12 * tau);
+                assert!((aiptw.rmst()[l] - want).abs() <= 2e-12 * tau);
             }
         }
     }
@@ -204,11 +201,8 @@ fn a_horizon_before_every_time_is_the_horizon() {
     let n = s.time.len();
     let x = Mat::from_fn(n, 3, |i, j| [s.a[i], s.x1[i], s.x2[i]][j]);
     let data = SurvData::builder(&s.time, &s.status).build().unwrap();
-    let options = CoxOptions {
-        ties: Ties::Breslow,
-        ..CoxOptions::default()
-    };
-    let fit = cox::fit(&data, x.as_ref(), &options).unwrap();
+    let options = Cox::new(Surv::engine()).ties(CoxTies::Breslow);
+    let fit = options.fit_data(&data, x.as_ref()).unwrap();
     let (set0, set1) = ([(0usize, 0.0)], [(0usize, 1.0)]);
     let levels = [
         ExposureLevel::single(Counterfactual::Columns(&set0)),
@@ -225,7 +219,7 @@ fn a_horizon_before_every_time_is_the_horizon() {
         &StandardiseOptions::default(),
     )
     .unwrap();
-    assert_eq!(r.rmst, vec![first / 2.0; 2]);
+    assert_eq!(r.rmst(), vec![first / 2.0; 2]);
     assert!(r.se().is_none());
     for tau in [0.0, -1.0, f64::NAN, 1e9] {
         assert!(

@@ -27,13 +27,14 @@
 //!   V_jj)`, plus twice the difference between the Richardson-extrapolated and
 //!   the plain central-difference covariance of the reference.
 
+use crate::iptw::{self, IptwOptions, OptimalSubset};
 use epistat_core::Estimand;
+use epistat_core::Stabilisation;
 use epistat_linalg::Mat;
-use epistat_survival::SurvData;
-use epistat_survival::cox::CoxOptions;
+use epistat_survival::engine;
+use epistat_survival::engine::SurvData;
 use epistat_survival::weighting::OutcomeWeights;
-use epistat_survival::weighting::cox as wcox;
-use epistat_survival::weighting::iptw::{self, IptwOptions, OptimalSubset};
+use epistat_survival::{Cox, Surv};
 use epistat_testkit::load_json;
 use serde::Deserialize;
 
@@ -149,7 +150,7 @@ fn weights_match_weightit_and_psweight() {
         let (estimand, optimal_subset) = estimand(&r.estimand);
         let opts = IptwOptions {
             estimand,
-            stabilise: false,
+            stabilisation: Stabilisation::None,
             optimal_subset,
             ..Default::default()
         };
@@ -158,46 +159,46 @@ fn weights_match_weightit_and_psweight() {
         let mut worst = 0.0f64;
         for (i, &eta_i) in eta.iter().enumerate() {
             if r.weights[i].to_bits() == 0 {
-                assert_eq!(w.weights[i].to_bits(), 0, "{} weight {i}", r.name);
+                assert_eq!(w.weights()[i].to_bits(), 0, "{} weight {i}", r.name);
                 continue;
             }
             let tol = r.weights[i] * (2.0 * eta_i + 4.0 * EPS);
-            let d = (w.weights[i] - r.weights[i]).abs() / tol;
+            let d = (w.weights()[i] - r.weights[i]).abs() / tol;
             assert!(
                 d <= 1.0,
                 "{} weight {i}: {} against {}",
                 r.name,
-                w.weights[i],
+                w.weights()[i],
                 r.weights[i]
             );
             worst = worst.max(d);
-            let dp = (w.propensity[i] - r.propensity[i]).abs() / (eta_i / 4.0 + 4.0 * EPS);
+            let dp = (w.propensity()[i] - r.propensity[i]).abs() / (eta_i / 4.0 + 4.0 * EPS);
             assert!(dp <= 1.0, "{} propensity {i}", r.name);
         }
         if let Some(alpha) = r.alpha {
-            let mine = w.cutoff.unwrap();
+            let mine = w.cutoff().unwrap();
             assert!(
                 (mine - alpha).abs() <= 1e-9,
                 "{} alpha {mine} against {alpha}",
                 r.name
             );
         } else {
-            assert!(w.cutoff.is_none());
+            assert!(w.cutoff().is_none());
         }
         let omega = eta.iter().map(|e| 2.0 * e + 4.0 * EPS).fold(0.0, f64::max);
         let rel = 4.0 * omega + 16.0 * n as f64 * EPS;
         for (mine, theirs, label) in [
-            (w.summary.treated.unwrap(), &r.treated, "treated"),
-            (w.summary.control.unwrap(), &r.control, "control"),
+            (w.treated().unwrap(), &r.treated, "treated"),
+            (w.control().unwrap(), &r.control, "control"),
         ] {
-            assert_eq!(mine.n, theirs.n);
+            assert_eq!(mine.n(), theirs.n);
             for (m, t, what) in [
-                (mine.sum, theirs.sum, "sum"),
-                (mine.mean, theirs.mean, "mean"),
-                (mine.min, theirs.min, "min"),
-                (mine.max, theirs.max, "max"),
-                (mine.coefficient_of_variation.unwrap(), theirs.cv, "cv"),
-                (mine.effective_sample_size, theirs.ess, "ess"),
+                (mine.sum(), theirs.sum, "sum"),
+                (mine.mean(), theirs.mean, "mean"),
+                (mine.min(), theirs.min, "min"),
+                (mine.max(), theirs.max, "max"),
+                (mine.coefficient_of_variation().unwrap(), theirs.cv, "cv"),
+                (mine.effective_sample_size(), theirs.ess, "ess"),
             ] {
                 assert!(
                     (m - t).abs() <= rel * t.abs() + 4.0 * EPS,
@@ -210,10 +211,10 @@ fn weights_match_weightit_and_psweight() {
             for group in [true, false] {
                 let sum: f64 = (0..n)
                     .filter(|&i| treat[i] == group)
-                    .map(|i| w.weights[i])
+                    .map(|i| w.weights()[i])
                     .sum();
                 for i in (0..n).filter(|&i| treat[i] == group) {
-                    let mine = w.weights[i] / sum;
+                    let mine = w.weights()[i] / sum;
                     assert!(
                         (mine - ps[i]).abs() <= rel * ps[i],
                         "{} PSweight weight {i}: {mine} against {}",
@@ -226,7 +227,7 @@ fn weights_match_weightit_and_psweight() {
         if r.name == "ato" {
             for j in 0..z.ncols() {
                 let gap: f64 = (0..n)
-                    .map(|i| z[(i, j)] * w.weights[i] * if treat[i] { 1.0 } else { -1.0 })
+                    .map(|i| z[(i, j)] * w.weights()[i] * if treat[i] { 1.0 } else { -1.0 })
                     .sum();
                 let tol: f64 = (0..n)
                     .map(|i| z[(i, j)].abs() * (eta[i] / 4.0 + 4.0 * EPS + 4.0 * n as f64 * EPS))
@@ -259,12 +260,12 @@ fn caller_alpha_trims_the_optimal_subset() {
         &treat,
         z.as_ref(),
         &IptwOptions {
-            optimal_subset: crump.cutoff.map(OptimalSubset::Alpha),
+            optimal_subset: crump.cutoff().map(OptimalSubset::Alpha),
             ..IptwOptions::default()
         },
     )
     .unwrap();
-    assert_eq!(crump.weights, same.weights);
+    assert_eq!(crump.weights(), same.weights());
     let wide = iptw::fit(
         &treat,
         z.as_ref(),
@@ -274,9 +275,9 @@ fn caller_alpha_trims_the_optimal_subset() {
         },
     )
     .unwrap();
-    for (i, &p) in wide.propensity.iter().enumerate() {
+    for (i, &p) in wide.propensity().iter().enumerate() {
         let inside = (0.05..=0.95).contains(&p);
-        assert_eq!(wide.weights[i] != 0.0, inside);
+        assert_eq!(wide.weights()[i] != 0.0, inside);
     }
     assert!(
         iptw::fit(
@@ -317,13 +318,13 @@ fn cox_variances_match_finite_differences_of_refits() {
         let (estimand, optimal_subset) = estimand(&c.estimand);
         let opts = IptwOptions {
             estimand,
-            stabilise: false,
+            stabilisation: Stabilisation::None,
             optimal_subset,
             ..Default::default()
         };
         let w = iptw::fit(&treat, z.as_ref(), &opts).unwrap();
         // Rows of weight 0 do not enter the fit.
-        let keep: Vec<usize> = (0..n).filter(|&i| w.weights[i] > 0.0).collect();
+        let keep: Vec<usize> = (0..n).filter(|&i| w.weights()[i] > 0.0).collect();
         let stop: Vec<f64> = keep.iter().map(|&i| reference.stop[i]).collect();
         let status: Vec<i32> = keep.iter().map(|&i| reference.status[i]).collect();
         let subject: Vec<u32> = keep.iter().map(|&i| u32::try_from(i).unwrap()).collect();
@@ -335,12 +336,10 @@ fn cox_variances_match_finite_differences_of_refits() {
             }
         });
         let data = SurvData::builder(&stop, &status).build().unwrap();
-        let cox_opts = CoxOptions {
-            tolerance: 1e-13,
-            max_iterations: 100,
-            ..CoxOptions::default()
-        };
-        let fit = wcox::fit(
+        let cox_opts = Cox::new(Surv::engine())
+            .tolerance(1e-13)
+            .max_iterations(100);
+        let fit = engine::weighting::cox::fit(
             &data,
             x.as_ref(),
             &cox_opts,
@@ -350,7 +349,7 @@ fn cox_variances_match_finite_differences_of_refits() {
         let eta = eta_bounds(&z, &ri.coefficients, ri.kappa);
         let omega = eta.iter().map(|e| 2.0 * e + 4.0 * EPS).fold(0.0, f64::max);
         let v = &fit
-            .fit
+            .fit()
             .vcov(epistat_core::VarianceKind::ModelBased)
             .unwrap();
         let diag: Vec<f64> = (0..p).map(|i| v.get(i, i).unwrap().sqrt()).collect();
@@ -373,16 +372,16 @@ fn cox_variances_match_finite_differences_of_refits() {
             .sum();
         let rel = 16.0 * (bound * big_x + omega) + 16.0 * n as f64 * EPS;
         for j in 0..p {
-            let d = (fit.coefficients[j].unwrap() - c.coefficients[j]).abs()
+            let d = (fit.estimates()[j].unwrap() - c.coefficients[j]).abs()
                 / (bound * c.coefficients[j].abs().max(1.0)
                     + 2.0 * omega * c.coefficients[j].abs());
             assert!(d <= 1.0, "{} coefficient {j}", c.estimand);
         }
         let mut worst = (0.0f64, 0.0f64);
         for (mine, theirs, plain, slot) in [
-            (&fit.covariance, &c.covariance, &c.covariance_plain, 0),
+            (&fit.covariance(), &c.covariance, &c.covariance_plain, 0),
             (
-                &fit.known_weights_covariance,
+                &fit.known_weights_covariance(),
                 &c.robust_covariance,
                 &c.robust_covariance_plain,
                 1,
@@ -408,7 +407,7 @@ fn cox_variances_match_finite_differences_of_refits() {
                 }
             }
         }
-        assert_ne!(fit.covariance, fit.known_weights_covariance);
+        assert_ne!(fit.covariance(), fit.known_weights_covariance());
         println!(
             "{}: worst deviation in tolerances: adjusted {:.3e}, robust {:.3e}",
             c.estimand, worst.0, worst.1

@@ -8,16 +8,18 @@
     reason = "the inputs are a few thousand rows, far below the limits of the casts"
 )]
 
+use crate::iptw::{self, IptwOptions};
 use epistat_core::Estimand;
+use epistat_core::Stabilisation;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
-use epistat_survival::SurvData;
-use epistat_survival::cox::CoxOptions;
+use epistat_survival::engine;
+use epistat_survival::engine::SurvData;
+use epistat_survival::engine::weighting::ipcw::CensoringModel;
+use epistat_survival::engine::weighting::ipcw::IpcwOptions;
+use epistat_survival::engine::weighting::km::KmOptions;
 use epistat_survival::weighting::OutcomeWeights;
-use epistat_survival::weighting::cox as wcox;
-use epistat_survival::weighting::ipcw::{self, CensoringModel, IpcwOptions};
-use epistat_survival::weighting::iptw::{self, IptwOptions};
-use epistat_survival::weighting::km::{self, KmOptions};
+use epistat_survival::{Cox, Surv};
 use epistat_testkit::{POOLS, assert_same_on_pools};
 
 struct Simulated {
@@ -31,7 +33,7 @@ struct Simulated {
 
 fn simulate() -> Simulated {
     let n = 1500;
-    let mut rng = Stream::seeded(8);
+    let mut rng = Stream::seeded(epistat_core::Seed(8));
     let mut cols = [Vec::new(), Vec::new()];
     let mut treat = Vec::new();
     let (mut stop, mut start, mut status, mut subject) =
@@ -89,12 +91,12 @@ fn weighting_is_the_same_on_every_pool() {
         .map(|i| u32::from(s.treat[s.subject[i] as usize]))
         .collect();
     let data = SurvData::builder(&s.stop, &s.status)
-        .start(&s.start)
+        .entry(&s.start)
         .build()
         .unwrap();
     let arms = SurvData::builder(&s.stop, &s.status)
-        .start(&s.start)
-        .stratum(&stratum)
+        .entry(&s.start)
+        .strata(&stratum)
         .build()
         .unwrap();
     let times = [3.0, 6.0, 10.0, 15.0];
@@ -109,57 +111,61 @@ fn weighting_is_the_same_on_every_pool() {
                 s.z.as_ref(),
                 &IptwOptions {
                     estimand,
-                    stabilise,
+                    stabilisation: if stabilise {
+                        Stabilisation::Marginal
+                    } else {
+                        Stabilisation::None
+                    },
                     optimal_subset: None,
                     ..Default::default()
                 },
             )
             .unwrap();
-            let mut out = w.weights.clone();
-            out.extend(&w.propensity);
-            out.extend(&w.coefficients);
-            for g in [w.summary.treated.unwrap(), w.summary.control.unwrap()] {
+            let mut out = w.weights().to_vec();
+            out.extend(w.propensity());
+            out.extend(w.model().estimates().iter().map(|c| c.unwrap()));
+            for g in [w.treated().unwrap(), w.control().unwrap()] {
                 out.extend([
-                    g.sum,
-                    g.min,
-                    g.max,
-                    g.mean,
-                    g.coefficient_of_variation.unwrap(),
-                    g.effective_sample_size,
+                    g.sum(),
+                    g.min(),
+                    g.max(),
+                    g.mean(),
+                    g.coefficient_of_variation().unwrap(),
+                    g.effective_sample_size(),
                 ]);
             }
-            let cox = wcox::fit(
+            let cox = engine::weighting::cox::fit(
                 &data,
                 x.as_ref(),
-                &CoxOptions::default(),
+                &Cox::new(Surv::engine()),
                 &OutcomeWeights::iptw(&w, Some(&s.subject)),
             )
             .unwrap();
-            out.extend(cox.coefficients.iter().map(|c| c.unwrap()));
-            out.extend(cox.covariance.as_slice().iter().map(|v| v.unwrap()));
+            out.extend(cox.estimates().iter().map(|c| c.unwrap()));
+            out.extend(cox.covariance().as_slice().iter().map(|v| v.unwrap()));
             out.extend(
-                cox.known_weights_covariance
+                cox.known_weights_covariance()
                     .as_slice()
                     .iter()
                     .map(|v| v.unwrap()),
             );
             out.extend(
-                cox.weight_covariance
+                cox.weight_covariance()
                     .as_ref()
                     .unwrap()
                     .as_slice()
                     .iter()
                     .map(|v| v.unwrap()),
             );
-            let curves = km::estimate(
+            let curves = engine::weighting::km::estimate(
                 &arms,
                 &times,
                 &KmOptions::default(),
                 &OutcomeWeights::iptw(&w, Some(&s.subject)),
             )
             .unwrap();
-            out.extend(&curves.surv);
-            for matrix in curves.covariance.iter().chain(&curves.covariance_known) {
+            out.extend(curves.surv());
+            for matrix in curves.covariance().iter().chain(curves.covariance_known()) {
                 out.extend(matrix.as_slice().iter().map(|v| v.unwrap_or(f64::NAN)));
             }
             out
@@ -173,13 +179,17 @@ fn censoring_weights_are_the_same_on_every_pool() {
     let rows = s.stop.len();
     let x = Mat::from_fn(rows, 2, |i, j| s.z[(s.subject[i] as usize, j + 1)]);
     let data = SurvData::builder(&s.stop, &s.status)
-        .start(&s.start)
+        .entry(&s.start)
         .id(&s.subject)
         .build()
         .unwrap();
     for stabilise in [false, true] {
         let opts = IpcwOptions {
-            stabilise,
+            stabilisation: if stabilise {
+                Stabilisation::Marginal
+            } else {
+                Stabilisation::None
+            },
             ..IpcwOptions::default()
         };
         assert_same_on_pools(&POOLS, || {
@@ -188,9 +198,9 @@ fn censoring_weights_are_the_same_on_every_pool() {
                 CensoringModel::KaplanMeier,
                 CensoringModel::Cox { x: x.as_ref() },
             ] {
-                let w = ipcw::fit(&data, model, &opts).unwrap();
-                out.extend(&w.weight_at_stop);
-                out.extend(&w.weight_at_start);
+                let w = engine::weighting::ipcw::fit(&data, model, &opts).unwrap();
+                out.extend(w.weight_at_stop());
+                out.extend(w.weight_at_start());
             }
             out
         });

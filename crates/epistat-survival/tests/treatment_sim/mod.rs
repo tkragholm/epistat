@@ -21,7 +21,7 @@ pub struct Simulated {
 
 pub fn simulate() -> Simulated {
     let n = 1500;
-    let mut rng = Stream::seeded(81);
+    let mut rng = Stream::seeded(epistat_core::Seed(81));
     let mut cols = [Vec::new(), Vec::new()];
     let mut treat = Vec::new();
     let (mut stop, mut start, mut status, mut id) =

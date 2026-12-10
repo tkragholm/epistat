@@ -4,7 +4,7 @@
 use crate::ccw_run;
 
 use epistat_core::{Bootstrap, Seed};
-use epistat_survival::weighting::trials::bootstrap_trials;
+use epistat_survival::engine::weighting::trials::bootstrap_trials;
 use epistat_testkit::{POOLS, assert_same_on_pools};
 
 #[test]

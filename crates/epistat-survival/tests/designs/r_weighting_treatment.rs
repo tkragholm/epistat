@@ -28,14 +28,15 @@
 //! crate differ from R's by a relative `omega`, which moves the covariance by at
 //! most `16 omega sqrt(V_ii V_jj)`; the sums of the crate add `64 rows eps`.
 
+use epistat_core::Probability;
 use epistat_linalg::Mat;
 use epistat_stats::weighted::ProbabilityBounds;
-use epistat_survival::SurvData;
-use epistat_survival::cox::CoxOptions;
-use epistat_survival::weighting::cox as wcox;
-use epistat_survival::weighting::pooled::PooledOptions;
-use epistat_survival::weighting::pooled::{PooledEvent, TreatmentHistory};
+use epistat_survival::engine;
+use epistat_survival::engine::SurvData;
+use epistat_survival::engine::weighting::pooled::PooledOptions;
+use epistat_survival::engine::weighting::pooled::{PooledEvent, TreatmentHistory};
 use epistat_survival::weighting::{OutcomeCensoring, OutcomeWeights, WeightAt};
+use epistat_survival::{Cox, Surv};
 use epistat_testkit::load_json;
 use serde::Deserialize;
 
@@ -133,13 +134,13 @@ fn weights_match_ipwtm() {
         let z = matrix(&c.design);
         let zn = c.numerator_design.as_ref().map(|m| matrix(m));
         let data = SurvData::builder(&c.stop, &c.status)
-            .start(&c.start)
+            .entry(&c.start)
             .id(&c.id)
             .build()
             .unwrap();
         let treated: Vec<bool> = c.treated.iter().map(|&a| a == 1).collect();
         let trunc = c.trunc.map(|t| (t, 1.0 - t));
-        let w = epistat_survival::weighting::pooled::fit(
+        let w = epistat_survival::engine::weighting::pooled::fit(
             &data,
             PooledEvent::Treatment {
                 treated: &treated,
@@ -148,15 +149,20 @@ fn weights_match_ipwtm() {
             z.as_ref(),
             zn.as_ref().map(Mat::as_ref),
             &PooledOptions {
-                truncation: trunc.map(|(l, u): (f64, f64)| ProbabilityBounds::new(l, u).unwrap()),
-                ..Default::default()
+                truncation: trunc.map(|(l, u): (f64, f64)| {
+                    ProbabilityBounds::new(
+                        Probability::new(l).unwrap(),
+                        Probability::new(u).unwrap(),
+                    )
+                    .unwrap()
+                }),
             },
         )
         .unwrap();
         assert_eq!(c.stabilise, zn.is_some());
-        assert_eq!(w.treated.as_ref(), Some(&treated));
+        assert_eq!(w.treated(), Some(treated.as_slice()));
         assert_eq!(
-            w.active.iter().map(|&a| u8::from(a)).collect::<Vec<_>>(),
+            w.active().iter().map(|&a| u8::from(a)).collect::<Vec<_>>(),
             c.active
         );
         let eta_d = eta_bounds(&z, &c.coefficients, c.kappa_den);
@@ -170,7 +176,7 @@ fn weights_match_ipwtm() {
                 )
             },
         );
-        let untruncated = w.untruncated.as_ref().unwrap_or(&w.weight);
+        let untruncated = w.untruncated().unwrap_or(w.weight());
         let mut worst = [0.0f64; 4];
         let (mut l, mut m_rows, mut max_rel) = (0.0f64, 0usize, 0.0f64);
         let mut bounds = vec![(0.0, 0usize, 0.0, 0usize); n];
@@ -205,22 +211,22 @@ fn weights_match_ipwtm() {
             if c.trunc.is_none() {
                 let theirs = c.weights_before[i];
                 let tol = theirs * (2.0 * before_l + 4.0 * (before_m as f64 + 1.0) * EPS);
-                let dev = (w.weight_before[i] - theirs).abs() / tol;
+                let dev = (w.weight_before()[i] - theirs).abs() / tol;
                 assert!(dev <= 1.0, "{} before {i}", c.name);
                 worst[2] = worst[2].max(dev);
             }
             let tol = eta_d[i] / 4.0 + 4.0 * EPS;
-            let dev = (w.probability[i] - c.probability[i]).abs() / tol;
+            let dev = (w.probability()[i] - c.probability[i]).abs() / tol;
             assert!(dev <= 1.0, "{} probability {i}", c.name);
             worst[3] = worst[3].max(dev);
         }
         if let Some(t) = &c.ipw_truncated {
-            assert!(w.untruncated.is_some());
+            assert!(w.untruncated().is_some());
             for (i, &ipw) in t.iter().enumerate() {
                 for (mine, theirs, what) in [
-                    (w.weight[i], ipw, "against ipwtm"),
-                    (w.weight[i], c.truncated[i], "against the by-hand"),
-                    (w.weight_before[i], c.truncated_before[i], "before"),
+                    (w.weight()[i], ipw, "against ipwtm"),
+                    (w.weight()[i], c.truncated[i], "against the by-hand"),
+                    (w.weight_before()[i], c.truncated_before[i], "before"),
                 ] {
                     let tol = theirs * (max_rel + 2.0 * EPS);
                     assert!(
@@ -231,8 +237,8 @@ fn weights_match_ipwtm() {
                 }
             }
             let (lo, hi) = (
-                w.weight.iter().copied().fold(f64::INFINITY, f64::min),
-                w.weight.iter().copied().fold(0.0, f64::max),
+                w.weight().iter().copied().fold(f64::INFINITY, f64::min),
+                w.weight().iter().copied().fold(0.0, f64::max),
             );
             assert!(
                 untruncated.iter().any(|&u| u < lo) || untruncated.iter().any(|&u| u > hi),
@@ -240,7 +246,7 @@ fn weights_match_ipwtm() {
                 c.name
             );
         } else {
-            assert!(w.untruncated.is_none());
+            assert!(w.untruncated().is_none());
         }
         println!(
             "{}: worst deviation in tolerances: weight {:.3e}, against ipwtm {:.3e}, before {:.3e}, probability {:.3e}",
@@ -257,13 +263,13 @@ fn variances_match_the_jackknife_of_refits() {
         let z = matrix(&c.design);
         let zn = c.numerator_design.as_ref().map(|m| matrix(m));
         let data = SurvData::builder(&c.stop, &c.status)
-            .start(&c.start)
+            .entry(&c.start)
             .id(&c.id)
             .build()
             .unwrap();
         let treated: Vec<bool> = c.treated.iter().map(|&a| a == 1).collect();
         let trunc = c.trunc.map(|t| (t, 1.0 - t));
-        let w = epistat_survival::weighting::pooled::fit(
+        let w = epistat_survival::engine::weighting::pooled::fit(
             &data,
             PooledEvent::Treatment {
                 treated: &treated,
@@ -272,8 +278,13 @@ fn variances_match_the_jackknife_of_refits() {
             z.as_ref(),
             zn.as_ref().map(Mat::as_ref),
             &PooledOptions {
-                truncation: trunc.map(|(l, u): (f64, f64)| ProbabilityBounds::new(l, u).unwrap()),
-                ..Default::default()
+                truncation: trunc.map(|(l, u): (f64, f64)| {
+                    ProbabilityBounds::new(
+                        Probability::new(l).unwrap(),
+                        Probability::new(u).unwrap(),
+                    )
+                    .unwrap()
+                }),
             },
         )
         .unwrap();
@@ -284,11 +295,9 @@ fn variances_match_the_jackknife_of_refits() {
                 c.x1[i]
             }
         });
-        let opts = CoxOptions {
-            tolerance: FIT_TOLERANCE,
-            max_iterations: 100,
-            ..CoxOptions::default()
-        };
+        let opts = Cox::new(Surv::engine())
+            .tolerance(FIT_TOLERANCE)
+            .max_iterations(100);
         let estimated = OutcomeWeights {
             iptw: None,
             subject: None,
@@ -297,11 +306,11 @@ fn variances_match_the_jackknife_of_refits() {
                 at: WeightAt::Stop,
             }),
         };
-        let fit = wcox::fit(&data, x.as_ref(), &opts, &estimated).unwrap();
-        let n = fit.n_units as f64;
+        let fit = engine::weighting::cox::fit(&data, x.as_ref(), &opts, &estimated).unwrap();
+        let n = fit.n_units() as f64;
         let used = c.ipw_truncated.as_ref().unwrap_or(&c.ipw_weights);
         let omega = w
-            .weight
+            .weight()
             .iter()
             .zip(used)
             .map(|(a, b)| (a - b).abs() / b)
@@ -314,9 +323,9 @@ fn variances_match_the_jackknife_of_refits() {
         };
         let mut worst = [0.0f64; 3];
         for (slot, (mine, theirs, plain)) in [
-            (flat(&fit.covariance), &c.covariance, &c.covariance_plain),
+            (flat(fit.covariance()), &c.covariance, &c.covariance_plain),
             (
-                flat(&fit.known_weights_covariance),
+                flat(fit.known_weights_covariance()),
                 &c.known,
                 &c.known_plain,
             ),
@@ -345,14 +354,15 @@ fn variances_match_the_jackknife_of_refits() {
         }
         for i in 0..m {
             let tol = 16.0 * omega * (n * c.known[i][i]).sqrt() + 64.0 * rows as f64 * EPS;
-            let dev = (fit.coefficients[i].unwrap() - c.estimate[i]).abs() / tol;
+            let dev = (fit.estimates()[i].unwrap() - c.estimate[i]).abs() / tol;
             assert!(dev <= 1.0, "{} estimate {i}", c.name);
             worst[2] = worst[2].max(dev);
         }
         let differs = (0..m).any(|i| {
-            (fit.covariance.get(i, i).unwrap() - fit.known_weights_covariance.get(i, i).unwrap())
-                .abs()
-                > 1e-6 * fit.known_weights_covariance.get(i, i).unwrap()
+            (fit.covariance().get(i, i).unwrap()
+                - fit.known_weights_covariance().get(i, i).unwrap())
+            .abs()
+                > 1e-6 * fit.known_weights_covariance().get(i, i).unwrap()
         });
         assert!(
             differs,

@@ -3,13 +3,13 @@
 
 use crate::aipw_surv_sim;
 
-use epistat_survival::aipw::{Estimator, Nuisance};
+use epistat_survival::aipw::{AipwEstimator, Nuisance};
 use epistat_testkit::{POOLS, assert_same_on_pools};
 
 #[test]
 fn the_risks_are_the_same_on_every_pool() {
     let s = aipw_surv_sim::simulate(1200, 7);
-    for estimator in [Estimator::Aiptw, Estimator::Iptw] {
+    for estimator in [AipwEstimator::Aiptw, AipwEstimator::Iptw] {
         for km in [true, false] {
             assert_same_on_pools(&POOLS, || {
                 aipw_surv_sim::flatten(&aipw_surv_sim::run(&s, estimator, km, &[2.0, 5.0, 8.0]))
@@ -23,7 +23,7 @@ fn the_risks_are_the_same_on_every_pool() {
         assert_same_on_pools(&POOLS, || {
             aipw_surv_sim::flatten(&aipw_surv_sim::run_with(
                 &s,
-                Estimator::Iptw,
+                AipwEstimator::Iptw,
                 km,
                 &[2.0, 5.0, 8.0],
                 Nuisance::Estimated,

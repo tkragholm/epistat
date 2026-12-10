@@ -12,7 +12,7 @@
 
 use crate::aipw_surv_sim;
 
-use epistat_survival::aipw::Estimator;
+use epistat_survival::aipw::AipwEstimator;
 use epistat_testkit::Fingerprint;
 
 /// `(name, length, digest)` of each recorded output.
@@ -26,7 +26,10 @@ const EXPECTED: &[(&str, usize, u64)] = &[
 fn outputs() -> Vec<(String, Vec<f64>)> {
     let s = aipw_surv_sim::simulate(1200, 7);
     let mut out = Vec::new();
-    for (name, estimator) in [("aiptw", Estimator::Aiptw), ("iptw", Estimator::Iptw)] {
+    for (name, estimator) in [
+        ("aiptw", AipwEstimator::Aiptw),
+        ("iptw", AipwEstimator::Iptw),
+    ] {
         for (label, km) in [("km", true), ("cox", false)] {
             let r = aipw_surv_sim::run(&s, estimator, km, &[2.0, 5.0, 8.0]);
             out.push((format!("{name} {label}"), aipw_surv_sim::flatten(&r)));

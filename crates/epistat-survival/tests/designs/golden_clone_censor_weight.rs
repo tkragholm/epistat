@@ -31,7 +31,10 @@ const EXPECTED: &[(&str, usize, u64)] = &[
 
 #[test]
 fn the_root_seed_draws_the_recorded_replicate() {
-    assert_eq!(epistat_rng::replicate_seed(ROOT, 0), 99);
+    assert_eq!(
+        epistat_rng::replicate_seed(epistat_core::Seed(ROOT), 0),
+        epistat_core::Seed(99)
+    );
 }
 
 #[test]

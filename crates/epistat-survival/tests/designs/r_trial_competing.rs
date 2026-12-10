@@ -18,8 +18,9 @@
 //! rounding error `eps / h = 2e-10` against gradients of order `0.1`, so the
 //! standard errors agree to `1e-8` relative; they are checked to `1e-7`.
 
+use epistat_core::FitPolicy;
 use epistat_linalg::Mat;
-use epistat_survival::weighting::trials::{
+use epistat_survival::engine::weighting::trials::{
     MsmInput, Population, cumulative_incidence_competing, fit_msm, fit_msm_competing,
 };
 use epistat_testkit::load_json;
@@ -93,25 +94,25 @@ fn the_two_models_and_the_risks_agree_with_r() {
         unit: &d.id,
     };
     let fit = fit_msm_competing(&input, &competing).expect("fits");
-    assert!(worst(&fit.event.coefficients, &r.event_coef, 1.0) < 1e-10);
-    assert!(worst(&fit.competing.coefficients, &r.competing_coef, 1.0) < 1e-10);
+    assert!(worst(fit.event().estimates(), &r.event_coef, 1.0) < 1e-10);
+    assert!(worst(fit.competing().estimates(), &r.competing_coef, 1.0) < 1e-10);
     assert!(
         worst(
-            &values(&fit.event.covariance),
+            &values(fit.event().covariance()),
             &r.event_vcov,
             largest(&r.event_vcov)
         ) < 1e-8
     );
     assert!(
         worst(
-            &values(&fit.competing.covariance),
+            &values(fit.competing().covariance()),
             &r.competing_vcov,
             largest(&r.competing_vcov)
         ) < 1e-8
     );
-    let p = fit.event.coefficients.len();
+    let p = fit.event().estimates().len();
     let cross: Vec<f64> = (0..p * p)
-        .map(|k| fit.covariance.get(k / p, p + k % p).unwrap())
+        .map(|k| fit.covariance().get(k / p, p + k % p).unwrap())
         .collect();
     assert!(
         worst(&cross, &r.cross, largest(&r.cross)) < 1e-8,
@@ -120,12 +121,15 @@ fn the_two_models_and_the_risks_agree_with_r() {
     );
     // The competing model is fit_msm on every row with the competing event as
     // the outcome.
-    let alone = fit_msm(MsmInput {
-        outcome: &competing,
-        ..input
-    })
+    let alone = fit_msm(
+        MsmInput {
+            outcome: &competing,
+            ..input
+        },
+        FitPolicy::strict(),
+    )
     .expect("fit");
-    assert_eq!(alone, fit.competing);
+    assert_eq!(&alone, fit.competing());
 
     let base: Vec<usize> = (0..n).filter(|&i| d.t[i] == 0.0).collect();
     for (arm, want) in [(0.0, &r.arm0), (1.0, &r.arm1)] {
@@ -141,13 +145,13 @@ fn the_two_models_and_the_risks_agree_with_r() {
             },
         )
         .expect("risks");
-        assert!(worst(&got.risk, &want.risk, 1.0) < 1e-10, "arm {arm}");
-        assert!(worst(&got.competing_risk, &want.competing_risk, 1.0) < 1e-10);
-        for (g, w) in got.se.iter().zip(&want.se) {
+        assert!(worst(got.risk(), &want.risk, 1.0) < 1e-10, "arm {arm}");
+        assert!(worst(got.competing_risk(), &want.competing_risk, 1.0) < 1e-10);
+        for (g, w) in got.se().iter().zip(&want.se) {
             let g = g.unwrap();
             assert!((g - w).abs() / w < 1e-7, "arm {arm}: {g} against {w}");
         }
-        for (g, w) in got.competing_se.iter().zip(&want.competing_se) {
+        for (g, w) in got.competing_se().iter().zip(&want.competing_se) {
             let g = g.unwrap();
             assert!((g - w).abs() / w < 1e-7, "arm {arm}: {g} against {w}");
         }

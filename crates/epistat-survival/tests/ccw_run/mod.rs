@@ -4,14 +4,14 @@
 #![allow(dead_code, reason = "each test file uses part of this module")]
 #![expect(clippy::cast_precision_loss, reason = "periods are small integers")]
 
-use epistat_core::Panel;
+use epistat_core::{FitPolicy, Panel};
 use epistat_linalg::Mat;
-use epistat_survival::weighting::clone::{
-    Adherence, CloneInput, Cloned, DeviationModel, Strategy, clone_censor, deviation_weights,
+use epistat_survival::engine::weighting::clone::{CloneInput, clone_censor, deviation_weights};
+use epistat_survival::engine::weighting::trials::{
+    MsmInput, Population, cumulative_incidence, fit_msm,
 };
-use epistat_survival::weighting::trials::{
-    Msm, MsmInput, Population, cumulative_incidence, fit_msm,
-};
+use epistat_survival::weighting::clone::{Adherence, Cloned, DeviationModel, Strategy};
+use epistat_survival::weighting::trials::Msm;
 use epistat_testkit::load_json;
 use serde::Deserialize;
 
@@ -103,37 +103,40 @@ pub struct Outputs {
 pub fn analyse(r: &Reference, c: &Cloned, case: Option<&[f64]>) -> Outputs {
     let m = c.len();
     let den = Mat::from_fn(m, 5, |i, j| {
-        let s = c.row[i] as usize;
+        let s = c.row()[i] as usize;
         let p = r.input.period[s] as f64;
         [1.0, r.input.l[s], r.input.l0[s], p, p * p][j]
     });
     let num = Mat::from_fn(m, 2, |i, j| {
-        [1.0, r.input.period[c.row[i] as usize] as f64][j]
+        [1.0, r.input.period[c.row()[i] as usize] as f64][j]
     });
     let model = DeviationModel {
         denominator: den.as_ref().into(),
         numerator: Some(num.as_ref().into()),
     };
-    let w = deviation_weights(c, &[model, model], case).unwrap();
-    let keep: Vec<usize> = (0..m).filter(|&i| !c.deviation[i]).collect();
+    let w = deviation_weights(c, &[model, model], case, FitPolicy::strict()).unwrap();
+    let keep: Vec<usize> = (0..m).filter(|&i| !c.deviation()[i]).collect();
     let design = Mat::from_fn(keep.len(), 5, |k, j| {
         let i = keep[k];
-        let p = r.input.period[c.row[i] as usize] as f64;
-        let arm = c.arm[i] as f64;
+        let p = r.input.period[c.row()[i] as usize] as f64;
+        let arm = c.arm()[i] as f64;
         [1.0, arm, p, p * p, arm * p][j]
     });
-    let outcome: Vec<bool> = keep.iter().map(|&i| c.outcome[i]).collect();
+    let outcome: Vec<bool> = keep.iter().map(|&i| c.outcome()[i]).collect();
     let weight: Vec<f64> = keep
         .iter()
-        .map(|&i| w.weight[i] * case.map_or(1.0, |k| k[i]))
+        .map(|&i| w.weight()[i] * case.map_or(1.0, |k| k[i]))
         .collect();
-    let person: Vec<u32> = keep.iter().map(|&i| c.person[i]).collect();
-    let msm = fit_msm(MsmInput {
-        design: design.as_ref(),
-        outcome: &outcome,
-        weight: &weight,
-        unit: &person,
-    })
+    let person: Vec<u32> = keep.iter().map(|&i| c.person()[i]).collect();
+    let msm = fit_msm(
+        MsmInput {
+            design: design.as_ref(),
+            outcome: &outcome,
+            weight: &weight,
+            unit: &person,
+        },
+        FitPolicy::strict(),
+    )
     .unwrap();
     let risk_of = |arm: f64| {
         let designs: Vec<Mat<f64>> = r
@@ -147,11 +150,12 @@ pub fn analyse(r: &Reference, c: &Cloned, case: Option<&[f64]>) -> Outputs {
         let refs: Vec<_> = designs.iter().map(Mat::as_ref).collect();
         cumulative_incidence(&msm, &Population::Designs(&refs))
             .unwrap()
-            .risk
+            .risk()
+            .to_vec()
     };
     Outputs {
-        weight: w.weight,
-        probability: w.probability,
+        weight: w.weight().to_vec(),
+        probability: w.probability().to_vec(),
         risk: [risk_of(0.0), risk_of(1.0)],
         msm,
     }
@@ -161,8 +165,8 @@ impl Outputs {
     pub fn flatten(&self) -> Vec<f64> {
         let mut v = self.weight.clone();
         v.extend(&self.probability);
-        v.extend(&self.msm.coefficients);
-        v.extend(self.msm.covariance.as_slice().iter().map(|x| x.unwrap()));
+        v.extend(self.msm.estimates());
+        v.extend(self.msm.covariance().as_slice().iter().map(|x| x.unwrap()));
         v.extend(&self.risk[0]);
         v.extend(&self.risk[1]);
         v

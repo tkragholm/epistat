@@ -15,7 +15,7 @@
 
 use crate::aipw_surv_sim;
 
-use epistat_survival::aipw::{Estimator, Nuisance};
+use epistat_survival::aipw::{AipwEstimator, Nuisance};
 use epistat_testkit::Fingerprint;
 
 /// `(name, length, digest)` of each recorded output.
@@ -35,7 +35,7 @@ fn outputs() -> Vec<(String, Vec<f64>)> {
     for (label, km) in [("km", true), ("cox", false)] {
         let r = aipw_surv_sim::run_with(
             &s,
-            Estimator::Iptw,
+            AipwEstimator::Iptw,
             km,
             &[2.0, 5.0, 8.0],
             Nuisance::Estimated,

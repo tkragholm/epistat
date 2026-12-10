@@ -16,10 +16,12 @@
 //! `|L|` times that, plus `4 eps`. For Kaplan-Meier there is no coefficient and
 //! the bound is `4 n eps |L|`. The `L` is read from the weight of R.
 
+use epistat_core::Stabilisation;
 use epistat_linalg::Mat;
-use epistat_survival::SurvData;
-use epistat_survival::cox::Ties;
-use epistat_survival::weighting::ipcw::{CensoringModel, IpcwOptions, fit};
+use epistat_survival::CoxTies;
+use epistat_survival::engine::SurvData;
+use epistat_survival::engine::weighting::ipcw::CensoringModel;
+use epistat_survival::engine::weighting::ipcw::{IpcwOptions, fit};
 use epistat_testkit::load_json;
 use serde::Deserialize;
 
@@ -59,10 +61,10 @@ fn censoring_weights_match_r() {
         let n = r.stop.len();
         let x = Mat::from_fn(n, 2, |i, j| r.x[i][j]);
         let mut builder = SurvData::builder(&r.stop, &r.status)
-            .start(&r.start)
+            .entry(&r.start)
             .id(&r.id);
         if r.by_group {
-            builder = builder.stratum(&r.group);
+            builder = builder.strata(&r.group);
         }
         let data = builder.build().unwrap();
         let model = if r.model == "km" {
@@ -71,11 +73,15 @@ fn censoring_weights_match_r() {
             CensoringModel::Cox { x: x.as_ref() }
         };
         let opts = IpcwOptions {
-            stabilise: r.stabilise,
-            ties: if r.ties == "efron" {
-                Ties::Efron
+            stabilisation: if r.stabilise {
+                Stabilisation::Marginal
             } else {
-                Ties::Breslow
+                Stabilisation::None
+            },
+            ties: if r.ties == "efron" {
+                CoxTies::Efron
+            } else {
+                CoxTies::Breslow
             },
             ..IpcwOptions::default()
         };
@@ -86,7 +92,7 @@ fn censoring_weights_match_r() {
                 let big_x: f64 = (0..2)
                     .map(|j| {
                         (0..n).map(|i| x[(i, j)].abs()).fold(0.0, f64::max)
-                            * w.coefficients.as_ref().unwrap()[j].unwrap().abs().max(1.0)
+                            * w.estimates().as_ref().unwrap()[j].unwrap().abs().max(1.0)
                     })
                     .sum();
                 4.0 * (bound * big_x + n as f64 * EPS)
@@ -96,8 +102,8 @@ fn censoring_weights_match_r() {
         let mut worst = [0.0f64; 2];
         for i in 0..n {
             for (k, (mine, theirs)) in [
-                (w.weight_at_stop[i], r.weight_stop[i]),
-                (w.weight_at_start[i], r.weight_start[i]),
+                (w.weight_at_stop()[i], r.weight_stop[i]),
+                (w.weight_at_start()[i], r.weight_start[i]),
             ]
             .into_iter()
             .enumerate()
@@ -118,7 +124,7 @@ fn censoring_weights_match_r() {
             r.name, worst[0], worst[1]
         );
         // The censoring events are the last rows with status 0.
-        assert_eq!(w.censored.iter().filter(|&&c| c).count(), {
+        assert_eq!(w.censored().iter().filter(|&&c| c).count(), {
             let mut last = std::collections::HashMap::new();
             for i in 0..n {
                 let e = last.entry(r.id[i]).or_insert(i);

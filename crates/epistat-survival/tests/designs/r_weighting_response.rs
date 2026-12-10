@@ -39,11 +39,12 @@
 //! in units of its tolerance.
 
 use epistat_core::CaseWeights;
+use epistat_core::Stabilisation;
 use epistat_glm::response::{ResponseModel, ResponseOptions};
 use epistat_linalg::Mat;
-use epistat_survival::SurvData;
-use epistat_survival::cox::{CoxOptions, Ties};
-use epistat_survival::weighting::response;
+use epistat_survival::engine;
+use epistat_survival::engine::SurvData;
+use epistat_survival::{Cox, CoxTies, Surv};
 use epistat_testkit::load_json;
 use serde::Deserialize;
 
@@ -116,7 +117,11 @@ fn the_stacked_variance_matches_the_sandwich_written_out_in_r() {
                 .as_deref()
                 .map(|w| CaseWeights::new(w).unwrap()),
             &ResponseOptions {
-                stabilise: c.stabilise,
+                stabilisation: if c.stabilise {
+                    Stabilisation::Marginal
+                } else {
+                    Stabilisation::None
+                },
                 ..Default::default()
             },
         )
@@ -169,26 +174,25 @@ fn the_stacked_variance_matches_the_sandwich_written_out_in_r() {
         });
         let mut builder = SurvData::builder(&c.stop, &c.status);
         if let Some(start) = &c.start {
-            builder = builder.start(start);
+            builder = builder.entry(start);
         }
         if let Some(cluster) = &c.cluster {
             builder = builder.cluster(cluster);
         }
         let data = builder.build().unwrap();
-        let opts = CoxOptions {
-            ties: if c.ties == "breslow" {
-                Ties::Breslow
+        let opts = Cox::new(Surv::engine())
+            .ties(if c.ties == "breslow" {
+                CoxTies::Breslow
             } else {
-                Ties::Efron
-            },
-            tolerance: 1e-13,
-            ..CoxOptions::default()
-        };
-        let got = response::cox_fit(&data, x.as_ref(), &model, None, &opts).unwrap();
+                CoxTies::Efron
+            })
+            .tolerance(1e-13);
+        let got =
+            engine::weighting::response::cox_fit(&data, x.as_ref(), &model, None, &opts).unwrap();
 
         let mut worst = [0.0_f64; 3];
         for j in 0..2 {
-            let g = got.coefficients[j].unwrap();
+            let g = got.estimates()[j].unwrap();
             let want = c.coefficients[j];
             let tol = bound * want.abs().max(1.0)
                 + omega_bound * (n as f64 * c.known_covariance[j][j]).sqrt();
@@ -214,8 +218,8 @@ fn the_stacked_variance_matches_the_sandwich_written_out_in_r() {
                 .sum::<f64>();
         let known_rel = 16.0 * (bound * big_x + omega_bound) + 16.0 * n as f64 * EPS;
         for (k, (cov, want)) in [
-            (&got.covariance, &c.covariance),
-            (&got.known_weights_covariance, &c.known_covariance),
+            (&got.covariance(), &c.covariance),
+            (&got.known_weights_covariance(), &c.known_covariance),
         ]
         .into_iter()
         .enumerate()
@@ -242,7 +246,7 @@ fn the_stacked_variance_matches_the_sandwich_written_out_in_r() {
         }
         // Accounting for the estimated weights changes the variance.
         assert!(
-            (got.covariance.get(0, 0).unwrap() - c.known_covariance[0][0]).abs()
+            (got.covariance().get(0, 0).unwrap() - c.known_covariance[0][0]).abs()
                 > 1e-3 * c.known_covariance[0][0],
             "{}",
             c.name
@@ -254,7 +258,7 @@ fn the_stacked_variance_matches_the_sandwich_written_out_in_r() {
 
         if let Some(boot) = &c.bootstrap {
             for j in 0..2 {
-                let se = got.se[j].unwrap();
+                let se = got.se()[j].unwrap();
                 let mc = boot.se[j] / (2.0 * (boot.replicates as f64 - 1.0)).sqrt();
                 let d = (se - boot.se[j]).abs() / mc;
                 assert!(

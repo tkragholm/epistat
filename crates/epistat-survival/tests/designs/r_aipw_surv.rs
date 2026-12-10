@@ -22,11 +22,10 @@
 //! tolerance `1e-11`.
 
 use epistat_linalg::Mat;
-use epistat_survival::SurvData;
-use epistat_survival::aipw::{
-    AipwCensoring, AipwSurvOptions, AipwSurvSpec, Estimator, Nuisance, aipw_cox,
-};
-use epistat_survival::cox::Ties;
+use epistat_survival::CoxTies;
+use epistat_survival::aipw::{AipwCensoring, AipwEstimator, Nuisance};
+use epistat_survival::engine::SurvData;
+use epistat_survival::engine::aipw::{AipwSurvOptions, AipwSurvSpec, aipw_cox};
 use epistat_survival::standardise::Counterfactual;
 use epistat_testkit::load_json;
 use serde::Deserialize;
@@ -89,7 +88,10 @@ fn the_risks_agree_with_ate() {
         } else {
             AipwCensoring::Cox { x: cx.as_ref() }
         };
-        for (est, block) in [(Estimator::Aiptw, &s.aiptw), (Estimator::Iptw, &s.iptw)] {
+        for (est, block) in [
+            (AipwEstimator::Aiptw, &s.aiptw),
+            (AipwEstimator::Iptw, &s.iptw),
+        ] {
             let spec = AipwSurvSpec {
                 treatment: &treated,
                 outcome_x: x.as_ref(),
@@ -106,26 +108,27 @@ fn the_risks_agree_with_ate() {
                 &s.times,
                 &AipwSurvOptions {
                     estimator: est,
-                    ties: Ties::Breslow,
+                    ties: CoxTies::Breslow,
                     ..AipwSurvOptions::default()
                 },
             )
             .unwrap();
             let k = s.times.len();
-            let c = out.risks.contrast(1, 0).unwrap();
+            let c = out.risks().contrast(1, 0).unwrap();
             let mut worst = [0.0f64; 5];
             for t in 0..k {
-                worst[0] = worst[0].max((out.risks.risk[k + t].unwrap() - block.mean1[t]).abs());
-                worst[0] = worst[0].max((out.risks.risk[t].unwrap() - block.mean0[t]).abs());
-                let se = out.risks.se.as_ref().unwrap();
+                worst[0] =
+                    worst[0].max((out.risks().risk()[k + t].unwrap() - block.mean1[t]).abs());
+                worst[0] = worst[0].max((out.risks().risk()[t].unwrap() - block.mean0[t]).abs());
+                let se = out.risks().se().unwrap();
                 worst[1] = worst[1].max(rel(se[k + t].unwrap(), block.se1[t]));
                 worst[1] = worst[1].max(rel(se[t].unwrap(), block.se0[t]));
-                worst[2] = worst[2].max((c.difference[t].unwrap() - block.diff[t]).abs());
+                worst[2] = worst[2].max((c.difference()[t].unwrap() - block.diff[t]).abs());
                 worst[3] = worst[3].max(rel(
-                    c.difference_inference.as_ref().unwrap().se[t].unwrap(),
+                    c.difference_inference().as_ref().unwrap().se()[t].unwrap(),
                     block.diff_se[t],
                 ));
-                worst[4] = worst[4].max((c.ratio[t].unwrap() - block.ratio[t]).abs());
+                worst[4] = worst[4].max((c.ratio()[t].unwrap() - block.ratio[t]).abs());
             }
             let label = format!("{} {:?}", s.name, est);
             assert!(worst[0] < 2e-12, "{label}: risks {}", worst[0]);
@@ -133,7 +136,7 @@ fn the_risks_agree_with_ate() {
             assert!(worst[2] < 2e-12, "{label}: differences {}", worst[2]);
             assert!(worst[3] < 1e-11, "{label}: difference se {}", worst[3]);
             assert!(worst[4] < 2e-12, "{label}: ratios {}", worst[4]);
-            assert_eq!(out.n_trimmed, 0);
+            assert_eq!(out.n_trimmed(), 0);
         }
     }
 }
@@ -201,24 +204,24 @@ fn the_estimated_nuisance_variance_agrees_with_reweighting() {
             &spec,
             &s.times,
             &AipwSurvOptions {
-                estimator: Estimator::Iptw,
-                ties: Ties::Breslow,
+                estimator: AipwEstimator::Iptw,
+                ties: CoxTies::Breslow,
                 nuisance: Nuisance::Estimated,
                 ..AipwSurvOptions::default()
             },
         )
         .unwrap();
         let k = s.times.len();
-        let c = out.risks.contrast(1, 0).unwrap();
-        let se = out.risks.se.as_ref().unwrap();
+        let c = out.risks().contrast(1, 0).unwrap();
+        let se = out.risks().se().unwrap();
         // The reweighting's derivatives are within `step_error` of the
         // exact ones (a hundredth of it for central differences), and the
         // models agree to the `1e-11` of the test above.
         let tol = w.step_error + 1e-11;
-        let diff_se = &c.difference_inference.as_ref().unwrap().se;
+        let diff_se = &c.difference_inference().as_ref().unwrap().se();
         for t in 0..k {
-            assert!(rel(out.risks.risk[t].unwrap(), w.risk0[t]) < 2e-12);
-            assert!(rel(out.risks.risk[k + t].unwrap(), w.risk1[t]) < 2e-12);
+            assert!(rel(out.risks().risk()[t].unwrap(), w.risk0[t]) < 2e-12);
+            assert!(rel(out.risks().risk()[k + t].unwrap(), w.risk1[t]) < 2e-12);
             for (got, want, what) in [
                 (se[t].unwrap(), w.reweighting.se0[t], "se0"),
                 (se[k + t].unwrap(), w.reweighting.se1[t], "se1"),

@@ -7,13 +7,13 @@
     reason = "periods and times are small integers"
 )]
 
-use epistat_core::Panel;
+use epistat_core::{FitPolicy, Panel};
 use epistat_linalg::Mat;
-use epistat_survival::weighting::trials::WeightRows;
-use epistat_survival::weighting::trials::{
-    CumulativeIncidence, MsmInput, PersonPeriod, Population, TrialRows, TrialWeightFit,
-    WeightModel, censoring_weights, cumulative_incidence, fit_msm, switch_weights, trial_weights,
+use epistat_survival::engine::weighting::trials::{
+    MsmInput, PersonPeriod, Population, TrialRows, WeightModel, WeightRows, censoring_weights,
+    cumulative_incidence, fit_msm, switch_weights, trial_weights,
 };
+use epistat_survival::weighting::trials::{CumulativeIncidence, TrialWeightFit};
 use epistat_testkit::load_json;
 use serde::Deserialize;
 
@@ -110,7 +110,7 @@ pub fn run(a: &Analysis) -> Outputs {
         denominator: den.as_ref(),
     };
     let sw = switch_weights(&data, &model, &WeightRows::default()).unwrap();
-    let mut row_weight = sw.weight.clone();
+    let mut row_weight = sw.weight().to_vec();
     let (mut censor_denominator, mut censor_numerator) = (Vec::new(), Vec::new());
     if a.use_censor {
         let censored: Vec<bool> = w.censored.iter().map(|&v| v > 0.5).collect();
@@ -122,11 +122,11 @@ pub fn run(a: &Analysis) -> Outputs {
             &WeightRows::default(),
         )
         .unwrap();
-        for (v, c) in row_weight.iter_mut().zip(&cw.weight) {
+        for (v, c) in row_weight.iter_mut().zip(cw.weight()) {
             *v *= c;
         }
-        censor_denominator = cw.denominator_probability;
-        censor_numerator = cw.numerator_probability;
+        censor_denominator = cw.denominator_probability().to_vec();
+        censor_numerator = cw.numerator_probability().to_vec();
     }
     let t = &a.trials;
     let m = t.id.len();
@@ -154,12 +154,15 @@ pub fn run(a: &Analysis) -> Outputs {
         ][j]
     });
     let outcome: Vec<bool> = t.outcome.iter().map(|&v| v > 0.5).collect();
-    let msm = fit_msm(MsmInput {
-        design: design.as_ref(),
-        outcome: &outcome,
-        weight: &t.weight,
-        unit: &t.id,
-    })
+    let msm = fit_msm(
+        MsmInput {
+            design: design.as_ref(),
+            outcome: &outcome,
+            weight: &t.weight,
+            unit: &t.id,
+        },
+        FitPolicy::strict(),
+    )
     .unwrap();
     let base: Vec<usize> = (0..m)
         .filter(|&i| t.trial_period[i] == 0 && t.followup_time[i] == 0)
@@ -185,23 +188,23 @@ pub fn run(a: &Analysis) -> Outputs {
         })
         .collect();
     Outputs {
-        switch_denominator: sw.denominator_probability,
-        switch_numerator: sw.numerator_probability,
+        switch_denominator: sw.denominator_probability().to_vec(),
+        switch_numerator: sw.numerator_probability().to_vec(),
         censor_denominator,
         censor_numerator,
         row_weight,
         trial_weight,
-        coefficients: msm.coefficients.clone(),
+        coefficients: msm.estimates().to_vec(),
         covariance: msm
-            .covariance
+            .covariance()
             .as_slice()
             .iter()
             .map(|x| x.unwrap())
             .collect(),
-        risk: [ci[0].risk.clone(), ci[1].risk.clone()],
+        risk: [ci[0].risk().to_vec(), ci[1].risk().to_vec()],
         std_err: [
-            ci[0].se.iter().map(|v| v.unwrap()).collect(),
-            ci[1].se.iter().map(|v| v.unwrap()).collect(),
+            ci[0].se().iter().map(|v| v.unwrap()).collect(),
+            ci[1].se().iter().map(|v| v.unwrap()).collect(),
         ],
         msm,
         designs,

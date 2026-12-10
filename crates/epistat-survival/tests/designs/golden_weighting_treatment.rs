@@ -13,16 +13,18 @@
 
 use crate::treatment_sim;
 
+use crate::iptw::{self, IptwOptions, OptimalSubset};
 use epistat_core::Estimand;
+use epistat_core::Probability;
+use epistat_core::Stabilisation;
 use epistat_linalg::Mat;
 use epistat_stats::weighted::ProbabilityBounds;
-use epistat_survival::SurvData;
-use epistat_survival::cox::CoxOptions;
-use epistat_survival::weighting::cox as wcox;
-use epistat_survival::weighting::iptw::{self, IptwOptions, OptimalSubset};
-use epistat_survival::weighting::pooled::PooledOptions;
-use epistat_survival::weighting::pooled::{PooledEvent, TreatmentHistory};
+use epistat_survival::engine;
+use epistat_survival::engine::SurvData;
+use epistat_survival::engine::weighting::pooled::PooledOptions;
+use epistat_survival::engine::weighting::pooled::{PooledEvent, TreatmentHistory};
 use epistat_survival::weighting::{OutcomeCensoring, OutcomeWeights, WeightAt};
+use epistat_survival::{Cox, Surv};
 use epistat_testkit::Fingerprint;
 
 /// `(name, length, digest)` of each recorded field.
@@ -66,15 +68,18 @@ fn fields() -> Vec<(String, Vec<f64>)> {
             s.z.as_ref(),
             &IptwOptions {
                 estimand,
-                stabilise: false,
+                stabilisation: Stabilisation::None,
                 optimal_subset,
                 ..Default::default()
             },
         )
         .unwrap();
-        out.push((format!("{name}/weights"), w.weights.clone()));
-        out.push((format!("{name}/propensity"), w.propensity.clone()));
-        out.push((format!("{name}/alpha"), w.cutoff.into_iter().collect()));
+        out.push((format!("{name}/weights"), w.weights().to_vec()));
+        out.push((format!("{name}/propensity"), w.propensity().to_vec()));
+        out.push((
+            format!("{name}/alpha"),
+            w.cutoff().into_iter().collect::<Vec<_>>(),
+        ));
     }
     let rows = s.stop.len();
     let x = Mat::from_fn(rows, 2, |i, j| {
@@ -85,7 +90,7 @@ fn fields() -> Vec<(String, Vec<f64>)> {
         }
     });
     let data = SurvData::builder(&s.stop, &s.status)
-        .start(&s.start)
+        .entry(&s.start)
         .id(&s.id)
         .build()
         .unwrap();
@@ -100,7 +105,7 @@ fn fields() -> Vec<(String, Vec<f64>)> {
         ),
         ("first stab", TreatmentHistory::First, true, None),
     ] {
-        let w = epistat_survival::weighting::pooled::fit(
+        let w = epistat_survival::engine::weighting::pooled::fit(
             &data,
             PooledEvent::Treatment {
                 treated: &s.row_treated,
@@ -109,13 +114,18 @@ fn fields() -> Vec<(String, Vec<f64>)> {
             s.design.as_ref(),
             stabilise.then(|| numerator.as_ref()),
             &PooledOptions {
-                truncation: trunc.map(|(l, u): (f64, f64)| ProbabilityBounds::new(l, u).unwrap()),
-                ..Default::default()
+                truncation: trunc.map(|(l, u): (f64, f64)| {
+                    ProbabilityBounds::new(
+                        Probability::new(l).unwrap(),
+                        Probability::new(u).unwrap(),
+                    )
+                    .unwrap()
+                }),
             },
         )
         .unwrap();
-        out.push((format!("{name}/weight"), w.weight.clone()));
-        out.push((format!("{name}/weight_before"), w.weight_before.clone()));
+        out.push((format!("{name}/weight"), w.weight().to_vec()));
+        out.push((format!("{name}/weight_before"), w.weight_before().to_vec()));
         let estimated = OutcomeWeights {
             iptw: None,
             subject: None,
@@ -124,18 +134,23 @@ fn fields() -> Vec<(String, Vec<f64>)> {
                 at: WeightAt::Stop,
             }),
         };
-        let cox = wcox::fit(&data, x.as_ref(), &CoxOptions::default(), &estimated).unwrap();
+        let cox =
+            engine::weighting::cox::fit(&data, x.as_ref(), &Cox::new(Surv::engine()), &estimated)
+                .unwrap();
         out.push((
             format!("{name}/coefficients"),
-            cox.coefficients.iter().map(|c| c.unwrap()).collect(),
+            cox.estimates()
+                .iter()
+                .map(|c| c.unwrap())
+                .collect::<Vec<_>>(),
         ));
         let dense = |c: &epistat_survival::Covariance| -> Vec<f64> {
             c.as_slice().iter().map(|x| x.unwrap()).collect()
         };
-        out.push((format!("{name}/covariance"), dense(&cox.covariance)));
+        out.push((format!("{name}/covariance"), dense(cox.covariance())));
         out.push((
             format!("{name}/robust"),
-            dense(&cox.known_weights_covariance),
+            dense(cox.known_weights_covariance()),
         ));
     }
     out

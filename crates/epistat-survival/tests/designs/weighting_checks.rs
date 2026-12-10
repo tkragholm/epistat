@@ -11,15 +11,17 @@
     reason = "the inputs have a few dozen rows, far below the limits of the casts"
 )]
 
+use crate::iptw::{self, IptwOptions};
 use epistat_core::Estimand;
+use epistat_core::Stabilisation;
 use epistat_linalg::Mat;
-use epistat_survival::SurvData;
-use epistat_survival::cox::CoxOptions;
+use epistat_survival::engine;
+use epistat_survival::engine::SurvData;
+use epistat_survival::engine::weighting::ipcw::CensoringModel;
+use epistat_survival::engine::weighting::ipcw::IpcwOptions;
+use epistat_survival::engine::weighting::km::KmOptions;
 use epistat_survival::weighting::OutcomeWeights;
-use epistat_survival::weighting::cox as wcox;
-use epistat_survival::weighting::ipcw::{self, CensoringModel, IpcwOptions};
-use epistat_survival::weighting::iptw::{self, IptwOptions};
-use epistat_survival::weighting::km::{self, KmOptions};
+use epistat_survival::{Cox, Surv};
 
 fn design(n: usize) -> (Mat<f64>, Vec<bool>) {
     let z = Mat::from_fn(n, 2, |i, j| {
@@ -44,7 +46,7 @@ fn propensity_model_input_is_checked() {
     assert!(iptw::fit(&all, z.as_ref(), &ok).is_err());
     let att = IptwOptions {
         estimand: Estimand::Att,
-        stabilise: true,
+        stabilisation: Stabilisation::Marginal,
         optimal_subset: None,
         ..Default::default()
     };
@@ -63,7 +65,7 @@ fn propensity_model_input_is_checked() {
 fn weights_of_each_estimand() {
     let (z, treat) = design(60);
     let ate = iptw::fit(&treat, z.as_ref(), &IptwOptions::default()).unwrap();
-    for ((&w, &p), &a) in ate.weights.iter().zip(&ate.propensity).zip(&treat) {
+    for ((&w, &p), &a) in ate.weights().iter().zip(ate.propensity()).zip(&treat) {
         let expected = if a { 1.0 / p } else { 1.0 / (1.0 - p) };
         assert!((w - expected).abs() <= 8.0 * f64::EPSILON * expected);
     }
@@ -72,14 +74,14 @@ fn weights_of_each_estimand() {
         z.as_ref(),
         &IptwOptions {
             estimand: Estimand::Att,
-            stabilise: false,
+            stabilisation: Stabilisation::None,
             optimal_subset: None,
             ..Default::default()
         },
     )
     .unwrap();
     assert!(
-        att.weights
+        att.weights()
             .iter()
             .zip(&treat)
             .all(|(&w, &a)| !a || w == 1.0)
@@ -89,17 +91,22 @@ fn weights_of_each_estimand() {
         z.as_ref(),
         &IptwOptions {
             estimand: Estimand::Atc,
-            stabilise: false,
+            stabilisation: Stabilisation::None,
             optimal_subset: None,
             ..Default::default()
         },
     )
     .unwrap();
-    assert!(atc.weights.iter().zip(&treat).all(|(&w, &a)| a || w == 1.0));
+    assert!(
+        atc.weights()
+            .iter()
+            .zip(&treat)
+            .all(|(&w, &a)| a || w == 1.0)
+    );
     // The weights of the treated and of the controls each sum to the size of the sample in the
     // average treatment effect, as the sums of the inverse of a propensity score do.
-    let summary = ate.summary;
-    assert!(summary.treated.unwrap().effective_sample_size < summary.treated.unwrap().n as f64);
+    let treated = ate.treated().unwrap();
+    assert!(treated.effective_sample_size() < treated.n() as f64);
 }
 
 #[test]
@@ -113,10 +120,10 @@ fn outcome_input_is_checked() {
     let x = Mat::from_fn(30, 1, |i, _| f64::from(u8::from(treat[i])));
     let data = SurvData::builder(&stop, &status).build().unwrap();
     assert!(
-        wcox::fit(
+        engine::weighting::cox::fit(
             &data,
             x.as_ref(),
-            &CoxOptions::default(),
+            &Cox::new(Surv::engine()),
             &OutcomeWeights::iptw(&w, None)
         )
         .is_ok()
@@ -124,34 +131,34 @@ fn outcome_input_is_checked() {
     // Weights already on the data.
     let weights = vec![1.0; 30];
     let weighted = SurvData::builder(&stop, &status)
-        .case_weights(epistat_survival::CaseWeights::new(&weights).unwrap())
+        .weights(epistat_survival::CaseWeights::new(&weights).unwrap())
         .build()
         .unwrap();
     assert!(
-        wcox::fit(
+        engine::weighting::cox::fit(
             &weighted,
             x.as_ref(),
-            &CoxOptions::default(),
+            &Cox::new(Surv::engine()),
             &OutcomeWeights::iptw(&w, None)
         )
         .is_err()
     );
     // A subject map of the wrong length, or naming a missing subject.
     assert!(
-        wcox::fit(
+        engine::weighting::cox::fit(
             &data,
             x.as_ref(),
-            &CoxOptions::default(),
+            &Cox::new(Surv::engine()),
             &OutcomeWeights::iptw(&w, Some(&[0, 1]))
         )
         .is_err()
     );
     let beyond: Vec<u32> = (0..30).map(|_| 30).collect();
     assert!(
-        wcox::fit(
+        engine::weighting::cox::fit(
             &data,
             x.as_ref(),
-            &CoxOptions::default(),
+            &Cox::new(Surv::engine()),
             &OutcomeWeights::iptw(&w, Some(&beyond))
         )
         .is_err()
@@ -162,10 +169,10 @@ fn outcome_input_is_checked() {
         .unwrap();
     let x20 = Mat::from_fn(20, 1, |i, _| x[(i, 0)]);
     assert!(
-        wcox::fit(
+        engine::weighting::cox::fit(
             &few,
             x20.as_ref(),
-            &CoxOptions::default(),
+            &Cox::new(Surv::engine()),
             &OutcomeWeights::iptw(&w, None)
         )
         .is_err()
@@ -174,7 +181,7 @@ fn outcome_input_is_checked() {
     let multi: Vec<i32> = (0..30).map(|i| i % 3).collect();
     let competing = SurvData::builder(&stop, &multi).n_codes(2).build().unwrap();
     assert!(
-        km::estimate(
+        engine::weighting::km::estimate(
             &competing,
             &[3.0],
             &KmOptions::default(),
@@ -183,7 +190,7 @@ fn outcome_input_is_checked() {
         .is_err()
     );
     assert!(
-        km::estimate(
+        engine::weighting::km::estimate(
             &competing,
             &[3.0],
             &KmOptions {
@@ -195,7 +202,7 @@ fn outcome_input_is_checked() {
         .is_ok()
     );
     assert!(
-        km::estimate(
+        engine::weighting::km::estimate(
             &competing,
             &[3.0],
             &KmOptions {
@@ -207,7 +214,7 @@ fn outcome_input_is_checked() {
         .is_err()
     );
     assert!(
-        km::estimate(
+        engine::weighting::km::estimate(
             &data,
             &[f64::NAN],
             &KmOptions::default(),
@@ -227,18 +234,18 @@ fn the_covariance_between_two_curves_is_symmetric_and_holds_the_variance() {
     let status: Vec<i32> = (0..60).map(|i| i32::from(i % 4 != 0)).collect();
     let stratum: Vec<u32> = treat.iter().map(|&t| u32::from(t)).collect();
     let data = SurvData::builder(&stop, &status)
-        .stratum(&stratum)
+        .strata(&stratum)
         .build()
         .unwrap();
     let times = [3.0, 8.0, 12.0];
-    let curves = km::estimate(
+    let curves = engine::weighting::km::estimate(
         &data,
         &times,
         &KmOptions::default(),
         &OutcomeWeights::iptw(&w, None),
     )
     .unwrap();
-    assert_eq!(curves.groups.len(), 2);
+    assert_eq!(curves.groups().len(), 2);
     for time in 0..times.len() {
         let (a, b) = (
             curves.covariance_between(0, 1, time).unwrap(),
@@ -264,17 +271,17 @@ fn a_curve_at_zero_has_no_variance() {
     let stop: Vec<f64> = (1..=60).map(f64::from).collect();
     let status = vec![1; 60];
     let data = SurvData::builder(&stop, &status).build().unwrap();
-    let curves = km::estimate(
+    let curves = engine::weighting::km::estimate(
         &data,
         &[0.5, 6.0, 60.0],
         &KmOptions::default(),
         &OutcomeWeights::iptw(&w, None),
     )
     .unwrap();
-    assert_eq!(curves.surv[0], 1.0);
+    assert_eq!(curves.surv()[0], 1.0);
     assert_eq!(curves.se(0, 0), Some(0.0));
     assert!(curves.se(0, 1).is_some());
-    assert_eq!(curves.surv[2], 0.0);
+    assert_eq!(curves.surv()[2], 0.0);
     assert!(curves.se(0, 2).is_none());
     assert!(curves.se_known(0, 2).is_none());
 }
@@ -285,17 +292,21 @@ fn censoring_weights_edge_cases() {
     let stop: Vec<f64> = (1..=10).map(f64::from).collect();
     let status = vec![1; 10];
     let data = SurvData::builder(&stop, &status).build().unwrap();
-    let w = ipcw::fit(&data, CensoringModel::KaplanMeier, &IpcwOptions::default()).unwrap();
-    assert!(w.weight_at_stop.iter().all(|&x| x == 1.0));
-    assert!(w.weight_at_start.iter().all(|&x| x == 1.0));
-    assert!(w.censored.iter().all(|&c| !c));
+    let w =
+        engine::weighting::ipcw::fit(&data, CensoringModel::KaplanMeier, &IpcwOptions::default())
+            .unwrap();
+    assert!(w.weight_at_stop().iter().all(|&x| x == 1.0));
+    assert!(w.weight_at_start().iter().all(|&x| x == 1.0));
+    assert!(w.censored().iter().all(|&c| !c));
     // One censoring at 4 of 10: the weight after it is 1 / (1 - 1/7)... for the rows at risk.
     let mut status = vec![1; 10];
     status[3] = 0;
     let data = SurvData::builder(&stop, &status).build().unwrap();
-    let w = ipcw::fit(&data, CensoringModel::KaplanMeier, &IpcwOptions::default()).unwrap();
+    let w =
+        engine::weighting::ipcw::fit(&data, CensoringModel::KaplanMeier, &IpcwOptions::default())
+            .unwrap();
     // 7 rows at risk at time 4, one censored: G(t) = 6 / 7 after 4.
-    for (i, (&t, &got)) in stop.iter().zip(&w.weight_at_stop).enumerate() {
+    for (i, (&t, &got)) in stop.iter().zip(w.weight_at_stop()).enumerate() {
         let expected = if t > 4.0 { 7.0 / 6.0 } else { 1.0 };
         assert!(
             (got - expected).abs() <= 8.0 * f64::EPSILON * expected,
@@ -305,14 +316,20 @@ fn censoring_weights_edge_cases() {
     // A subject with two rows at the same stop is refused.
     let id = [0, 0, 1, 1, 2, 2, 3, 3, 4, 4];
     let dup = SurvData::builder(&stop, &status).id(&id).build().unwrap();
-    assert!(ipcw::fit(&dup, CensoringModel::KaplanMeier, &IpcwOptions::default()).is_ok());
+    assert!(
+        engine::weighting::ipcw::fit(&dup, CensoringModel::KaplanMeier, &IpcwOptions::default())
+            .is_ok()
+    );
     let same = vec![1.0; 10];
     let tied = SurvData::builder(&same, &status).id(&id).build().unwrap();
-    assert!(ipcw::fit(&tied, CensoringModel::KaplanMeier, &IpcwOptions::default()).is_err());
+    assert!(
+        engine::weighting::ipcw::fit(&tied, CensoringModel::KaplanMeier, &IpcwOptions::default())
+            .is_err()
+    );
     // A design with another number of rows.
     let x = Mat::from_fn(9, 1, |_, _| 0.5);
     assert!(
-        ipcw::fit(
+        engine::weighting::ipcw::fit(
             &data,
             CensoringModel::Cox { x: x.as_ref() },
             &IpcwOptions::default()
@@ -328,11 +345,11 @@ fn weighted_curves_read_without_index_arithmetic() {
     let status = [1, 0, 1, 1, 0, 1, 1, 0];
     let arm = [0, 0, 0, 0, 1, 1, 1, 1];
     let data = SurvData::builder(&stop, &status)
-        .stratum(&arm)
+        .strata(&arm)
         .build()
         .unwrap();
     let times = [1.5, 3.0, 4.5];
-    let curves = km::estimate(
+    let curves = engine::weighting::km::estimate(
         &data,
         &times,
         &KmOptions::default(),
@@ -340,17 +357,17 @@ fn weighted_curves_read_without_index_arithmetic() {
     )
     .unwrap();
     let m = times.len();
-    assert_eq!(curves.survival(1, 2), Some(curves.surv[m + 2]));
+    assert_eq!(curves.survival(1, 2), Some(curves.surv()[m + 2]));
     assert_eq!(curves.survival(2, 0), None);
     assert_eq!(curves.position_at(3.2), Some(1));
     assert_eq!(curves.position_at(1.0), None);
     let d = curves.risk_difference(1, 0, 1, Level::default()).unwrap();
     assert_eq!(
-        d.difference.estimate.to_bits(),
-        (curves.surv[1] - curves.surv[m + 1]).to_bits()
+        d.difference().estimate.to_bits(),
+        (curves.surv()[1] - curves.surv()[m + 1]).to_bits()
     );
     let risk = curves.risk(0, 1, Level::default()).unwrap();
-    assert_eq!(risk.estimate.to_bits(), (1.0 - curves.surv[1]).to_bits());
+    assert_eq!(risk.estimate.to_bits(), (1.0 - curves.surv()[1]).to_bits());
     assert!(curves.risk_difference(0, 2, 0, Level::default()).is_err());
     assert!(curves.risk(0, 3, Level::default()).is_err());
 }

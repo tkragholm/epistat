@@ -27,18 +27,19 @@
 //! The crate's own error is the rounding of sums of `n` terms, `64 n eps`
 //! relative to `sqrt(V_ii V_jj)`.
 
+use crate::iptw::{self, IptwOptions};
 use epistat_core::Estimand;
+use epistat_core::Stabilisation;
 use epistat_linalg::Mat;
-use epistat_survival::SurvData;
-use epistat_survival::cox::{CoxOptions, Ties};
-use epistat_survival::weighting::cox as wcox;
-use epistat_survival::weighting::ipcw::{self, CensoringModel, IpcwOptions};
-use epistat_survival::weighting::iptw::{self, IptwOptions};
-use epistat_survival::weighting::km::{self, KmOptions};
-use epistat_survival::weighting::pooled;
-use epistat_survival::weighting::pooled::PooledEvent;
-use epistat_survival::weighting::pooled::PooledOptions;
+use epistat_survival::engine;
+use epistat_survival::engine::SurvData;
+use epistat_survival::engine::weighting::ipcw::CensoringModel;
+use epistat_survival::engine::weighting::ipcw::IpcwOptions;
+use epistat_survival::engine::weighting::km::KmOptions;
+use epistat_survival::engine::weighting::pooled::PooledEvent;
+use epistat_survival::engine::weighting::pooled::PooledOptions;
 use epistat_survival::weighting::{OutcomeCensoring, OutcomeWeights, WeightAt};
+use epistat_survival::{Cox, CoxTies, Surv};
 use epistat_testkit::load_json;
 use serde::Deserialize;
 
@@ -138,10 +139,10 @@ fn run(reference: &Reference, c: &Case) -> Output {
     let stratum: Vec<u32> = c.a.clone();
     let km_outcome = c.spec.outcome == "km";
     let mut builder = SurvData::builder(&c.stop, &c.status)
-        .start(&c.start)
+        .entry(&c.start)
         .id(&c.id);
     if km_outcome {
-        builder = builder.stratum(&stratum);
+        builder = builder.strata(&stratum);
     }
     if let Some(cl) = &c.cluster {
         builder = builder.cluster(cl);
@@ -154,7 +155,11 @@ fn run(reference: &Reference, c: &Case) -> Output {
             zi.as_ref(),
             &IptwOptions {
                 estimand: Estimand::Ate,
-                stabilise: s.stab,
+                stabilisation: if s.stab {
+                    Stabilisation::Marginal
+                } else {
+                    Stabilisation::None
+                },
                 optimal_subset: None,
                 ..Default::default()
             },
@@ -167,7 +172,7 @@ fn run(reference: &Reference, c: &Case) -> Output {
         .as_ref()
         .filter(|s| s.model == "pooled")
         .map(|s| {
-            pooled::fit(
+            engine::weighting::pooled::fit(
                 &data,
                 PooledEvent::Censoring { censored: None },
                 z.as_ref(),
@@ -184,11 +189,15 @@ fn run(reference: &Reference, c: &Case) -> Output {
         .map_or_default(|cols| cols.iter().map(|name| column(c, name)).collect());
     let x_cens = Mat::from_fn(rows, cens_cols.len(), |i, j| cens_cols[j][i]);
     let ipcw_opts = c.spec.cens.as_ref().map(|s| IpcwOptions {
-        stabilise: s.stab,
-        ties: if s.ties.as_deref() == Some("breslow") {
-            Ties::Breslow
+        stabilisation: if s.stab {
+            Stabilisation::Marginal
         } else {
-            Ties::Efron
+            Stabilisation::None
+        },
+        ties: if s.ties.as_deref() == Some("breslow") {
+            CoxTies::Breslow
+        } else {
+            CoxTies::Efron
         },
         ..IpcwOptions::default()
     });
@@ -208,14 +217,14 @@ fn run(reference: &Reference, c: &Case) -> Output {
         .is_some_and(|s| s.by_group == Some(true))
     {
         SurvData::builder(&c.stop, &c.status)
-            .start(&c.start)
+            .entry(&c.start)
             .id(&c.id)
-            .stratum(&stratum)
+            .strata(&stratum)
             .build()
             .unwrap()
     } else {
         SurvData::builder(&c.stop, &c.status)
-            .start(&c.start)
+            .entry(&c.start)
             .id(&c.id)
             .build()
             .unwrap()
@@ -254,16 +263,16 @@ fn run(reference: &Reference, c: &Case) -> Output {
     let mut weights = vec![1.0; rows];
     if let Some(w) = &iptw_fit {
         for (i, x) in weights.iter_mut().enumerate() {
-            *x *= w.weights[c.id[i] as usize];
+            *x *= w.weights()[c.id[i] as usize];
         }
     }
     if let Some(p) = &pooled_fit {
         let s = c.spec.cens.as_ref().unwrap();
         for (i, x) in weights.iter_mut().enumerate() {
             *x *= if s.at == "stop" {
-                p.weight[i]
+                p.weight()[i]
             } else {
-                p.weight_before[i]
+                p.weight_before()[i]
             };
         }
     }
@@ -273,32 +282,39 @@ fn run(reference: &Reference, c: &Case) -> Output {
         } else {
             CensoringModel::Cox { x: x_cens.as_ref() }
         };
-        let w = ipcw::fit(&hazard_data, model, ipcw_opts.as_ref().unwrap()).unwrap();
+        let w =
+            engine::weighting::ipcw::fit(&hazard_data, model, ipcw_opts.as_ref().unwrap()).unwrap();
         for (i, x) in weights.iter_mut().enumerate() {
             *x *= if s.at == "stop" {
-                w.weight_at_stop[i]
+                w.weight_at_stop()[i]
             } else {
-                w.weight_at_start[i]
+                w.weight_at_start()[i]
             };
         }
     }
     if km_outcome {
         let t = reference.times.len();
-        let est = km::estimate(&data, &reference.times, &KmOptions::default(), &estimated).unwrap();
-        assert_eq!(est.groups, vec![0, 1]);
+        let est = engine::weighting::km::estimate(
+            &data,
+            &reference.times,
+            &KmOptions::default(),
+            &estimated,
+        )
+        .unwrap();
+        assert_eq!(est.groups(), vec![0, 1]);
         let m = 2 * t;
         let mut adjusted = vec![vec![f64::NAN; m]; m];
         let mut known = vec![vec![f64::NAN; m]; m];
         for ti in 0..t {
             for g in 0..2 {
                 for h in 0..2 {
-                    adjusted[g * t + ti][h * t + ti] = est.covariance[ti].get(g, h).unwrap();
-                    known[g * t + ti][h * t + ti] = est.covariance_known[ti].get(g, h).unwrap();
+                    adjusted[g * t + ti][h * t + ti] = est.covariance()[ti].get(g, h).unwrap();
+                    known[g * t + ti][h * t + ti] = est.covariance_known()[ti].get(g, h).unwrap();
                 }
             }
         }
         Output {
-            estimate: est.surv.clone(),
+            estimate: est.surv().to_vec(),
             adjusted,
             known,
             weights,
@@ -309,12 +325,10 @@ fn run(reference: &Reference, c: &Case) -> Output {
             1 => c.x1[i],
             _ => c.l[i],
         });
-        let opts = CoxOptions {
-            tolerance: FIT_TOLERANCE,
-            max_iterations: 100,
-            ..CoxOptions::default()
-        };
-        let fit = wcox::fit(&data, x.as_ref(), &opts, &estimated).unwrap();
+        let opts = Cox::new(Surv::engine())
+            .tolerance(FIT_TOLERANCE)
+            .max_iterations(100);
+        let fit = engine::weighting::cox::fit(&data, x.as_ref(), &opts, &estimated).unwrap();
         let p = 3;
         let flat = |v: &epistat_survival::Covariance| {
             (0..p)
@@ -322,9 +336,9 @@ fn run(reference: &Reference, c: &Case) -> Output {
                 .collect()
         };
         Output {
-            estimate: fit.coefficients.iter().map(|c| c.unwrap()).collect(),
-            adjusted: flat(&fit.covariance),
-            known: flat(&fit.known_weights_covariance),
+            estimate: fit.estimates().iter().map(|c| c.unwrap()).collect(),
+            adjusted: flat(fit.covariance()),
+            known: flat(fit.known_weights_covariance()),
             weights,
         }
     }

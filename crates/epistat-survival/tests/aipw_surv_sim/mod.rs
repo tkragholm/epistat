@@ -3,12 +3,11 @@
 
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
-use epistat_survival::SurvData;
-use epistat_survival::aipw::{
-    AipwCensoring, AipwSurv, AipwSurvOptions, AipwSurvSpec, Estimator, Nuisance, aipw_cox,
-};
-use epistat_survival::cox::Ties;
+use epistat_survival::aipw::{AipwCensoring, AipwEstimator, AipwSurv, Nuisance};
+use epistat_survival::engine::SurvData;
+use epistat_survival::engine::aipw::{AipwSurvOptions, AipwSurvSpec, aipw_cox};
 use epistat_survival::standardise::Counterfactual;
+use epistat_survival::{Cox, CoxTies as Ties, Surv};
 
 pub struct Simulated {
     pub time: Vec<f64>,
@@ -20,7 +19,7 @@ pub struct Simulated {
 }
 
 pub fn simulate(n: usize, seed: u64) -> Simulated {
-    let mut rng = Stream::seeded(seed);
+    let mut rng = Stream::seeded(epistat_core::Seed(seed));
     let (mut time, mut status, mut treated) = (Vec::new(), Vec::new(), Vec::new());
     let mut cols: Vec<[f64; 2]> = Vec::new();
     for _ in 0..n {
@@ -53,13 +52,13 @@ pub fn simulate(n: usize, seed: u64) -> Simulated {
     }
 }
 
-pub fn run(s: &Simulated, estimator: Estimator, km: bool, times: &[f64]) -> AipwSurv {
+pub fn run(s: &Simulated, estimator: AipwEstimator, km: bool, times: &[f64]) -> AipwSurv {
     run_with(s, estimator, km, times, Nuisance::Known)
 }
 
 pub fn run_with(
     s: &Simulated,
-    estimator: Estimator,
+    estimator: AipwEstimator,
     km: bool,
     times: &[f64],
     nuisance: Nuisance,
@@ -102,14 +101,14 @@ pub fn run_with(
 
 pub fn flatten(r: &AipwSurv) -> Vec<f64> {
     let mut v = Vec::new();
-    for x in [&r.risks.risk].into_iter().chain(r.risks.se.as_ref()) {
+    for x in [r.risks().risk()].into_iter().chain(r.risks().se()) {
         v.extend(x.iter().map(|o| o.unwrap_or(f64::NAN)));
     }
-    for c in r.risks.covariance.iter().flatten() {
+    for c in r.risks().covariance().into_iter().flatten() {
         v.extend(c.as_slice().iter().map(|o| o.unwrap_or(f64::NAN)));
     }
-    for j in 0..r.influence.n_columns() {
-        v.extend(r.influence.column(j));
+    for j in 0..r.influence().n_columns() {
+        v.extend(r.influence().column(j));
     }
     v
 }
@@ -118,28 +117,23 @@ pub fn flatten(r: &AipwSurv) -> Vec<f64> {
 /// model of the event and of the augmented curves read at `times`, each as
 /// `[rmst0, rmst1, se0, se1, difference se, log ratio se]`.
 pub fn rmst(s: &Simulated, times: &[f64], tau: f64) -> Vec<f64> {
-    use epistat_survival::cox::{self, CoxOptions};
-    use epistat_survival::standardise::{
-        ExposureLevel, StandardiseOptions, StandardisedRmst, cox_rmst,
-    };
+    use epistat_survival::engine::standardise::{StandardiseOptions, cox_rmst};
+    use epistat_survival::standardise::{ExposureLevel, StandardisedRmst};
     let flat = |r: &StandardisedRmst| -> Vec<f64> {
         let se = r.se().unwrap();
         let c = r.contrast(1, 0).unwrap();
         vec![
-            r.rmst[0],
-            r.rmst[1],
+            r.rmst()[0],
+            r.rmst()[1],
             se[0].unwrap(),
             se[1].unwrap(),
             c.difference.se.unwrap(),
-            c.ratio.se.unwrap(),
+            c.ratio.unwrap().se.unwrap(),
         ]
     };
     let data = SurvData::builder(&s.time, &s.status).build().unwrap();
-    let options = CoxOptions {
-        ties: Ties::Breslow,
-        ..CoxOptions::default()
-    };
-    let fit = cox::fit(&data, s.outcome_x.as_ref(), &options).unwrap();
+    let options = Cox::new(Surv::engine()).ties(Ties::Breslow);
+    let fit = options.fit_data(&data, s.outcome_x.as_ref()).unwrap();
     let (set0, set1) = ([(0usize, 0.0)], [(0usize, 1.0)]);
     let levels = [
         ExposureLevel::single(Counterfactual::Columns(&set0)),
@@ -153,12 +147,12 @@ pub fn rmst(s: &Simulated, times: &[f64], tau: f64) -> Vec<f64> {
         &levels,
         tau,
         &StandardiseOptions {
-            se: true,
+            se: epistat_core::StandardErrors::Compute,
             ..StandardiseOptions::default()
         },
     )
     .unwrap();
-    let aiptw = run(s, Estimator::Aiptw, true, times).rmst(tau).unwrap();
+    let aiptw = run(s, AipwEstimator::Aiptw, true, times).rmst(tau).unwrap();
     let mut out = flat(&direct);
     out.extend(flat(&aiptw));
     out

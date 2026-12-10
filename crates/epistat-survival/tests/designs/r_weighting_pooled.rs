@@ -17,8 +17,9 @@
 //! bounds over the `m` rows. A fitted probability differs by at most `eta / 4`.
 
 use epistat_linalg::Mat;
-use epistat_survival::SurvData;
-use epistat_survival::weighting::pooled::{PooledEvent, PooledOptions, fit};
+use epistat_survival::engine::SurvData;
+use epistat_survival::engine::weighting::pooled::PooledEvent;
+use epistat_survival::engine::weighting::pooled::{PooledOptions, fit};
 use epistat_testkit::load_json;
 use serde::Deserialize;
 
@@ -87,7 +88,7 @@ fn pooled_weights_match_ipwtm_and_glm() {
         let z = matrix(&c.design);
         let zn = c.numerator_design.as_ref().map(|m| matrix(m));
         let data = SurvData::builder(&c.stop, &c.status)
-            .start(&c.start)
+            .entry(&c.start)
             .id(&c.id)
             .build()
             .unwrap();
@@ -103,9 +104,9 @@ fn pooled_weights_match_ipwtm_and_glm() {
         )
         .unwrap();
         assert_eq!(c.stabilise, zn.is_some());
-        assert_eq!(w.censored, censored);
+        assert_eq!(w.censored(), censored);
         assert_eq!(
-            w.active.iter().map(|&a| u8::from(a)).collect::<Vec<_>>(),
+            w.active().iter().map(|&a| u8::from(a)).collect::<Vec<_>>(),
             c.active
         );
         let eta_d = eta_bounds(&z, &c.coefficients, c.kappa_den);
@@ -134,10 +135,10 @@ fn pooled_weights_match_ipwtm_and_glm() {
                 m_rows += 1;
             }
             for (mine, theirs, big_l, rows, slot) in [
-                (w.weight[i], c.weights[i], l, m_rows, 0),
-                (w.weight[i], c.ipw_weights[i], l, m_rows, 1),
+                (w.weight()[i], c.weights[i], l, m_rows, 0),
+                (w.weight()[i], c.ipw_weights[i], l, m_rows, 1),
                 (
-                    w.weight_before[i],
+                    w.weight_before()[i],
                     c.weights_before[i],
                     before_l,
                     before_m,
@@ -154,11 +155,11 @@ fn pooled_weights_match_ipwtm_and_glm() {
                 worst[slot] = worst[slot].max(dev);
             }
             let tol = eta_d[i] / 4.0 + 4.0 * EPS;
-            let dev = (w.probability[i] - c.probability[i]).abs() / tol;
+            let dev = (w.probability()[i] - c.probability[i]).abs() / tol;
             assert!(dev <= 1.0, "{} probability {i}", c.name);
             worst[3] = worst[3].max(dev);
         }
-        for (j, (a, b)) in w.coefficients.iter().zip(&c.coefficients).enumerate() {
+        for (j, (a, b)) in w.estimates().iter().zip(&c.coefficients).enumerate() {
             let d = (a - b).abs() / (bound_d * b.abs().max(1.0));
             assert!(d <= 1.0, "{} coefficient {j}", c.name);
         }
@@ -177,10 +178,10 @@ fn pooled_weights_match_ipwtm_and_glm() {
                 &PooledOptions::default(),
             )
             .unwrap();
-            assert_eq!(d.censored, censored);
+            assert_eq!(d.censored(), censored);
             assert_eq!(
-                d.weight.iter().map(|x| x.to_bits()).collect::<Vec<_>>(),
-                w.weight.iter().map(|x| x.to_bits()).collect::<Vec<_>>()
+                d.weight().iter().map(|x| x.to_bits()).collect::<Vec<_>>(),
+                w.weight().iter().map(|x| x.to_bits()).collect::<Vec<_>>()
             );
         }
     }

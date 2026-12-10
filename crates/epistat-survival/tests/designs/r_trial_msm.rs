@@ -21,7 +21,8 @@
 use crate::trial_msm_run;
 
 use epistat_linalg::Mat;
-use epistat_survival::weighting::trials::{Population, cumulative_incidence};
+use epistat_survival::engine::weighting::trials::Population;
+use epistat_survival::engine::weighting::trials::cumulative_incidence;
 
 fn worst(a: &[f64], b: &[f64]) -> f64 {
     assert_eq!(a.len(), b.len());
@@ -71,20 +72,20 @@ fn the_standard_error_of_the_incidence_is_the_delta_method() {
     // derivatives with a covariance of order 1, so it agrees to 1e-7 relative.
     let a = trial_msm_run::load().pop().unwrap();
     let o = trial_msm_run::run(&a);
-    let p = o.msm.coefficients.len();
+    let p = o.msm.estimates().len();
     let h = 1e-5;
     let risk_at = |coef: &[f64]| -> Vec<f64> {
-        let mut msm = o.msm.clone();
-        msm.coefficients = coef.to_vec();
+        let msm = o.msm.clone().with_estimates(coef.to_vec()).unwrap();
         let refs: Vec<_> = o.designs[1].iter().map(Mat::as_ref).collect();
         cumulative_incidence(&msm, &Population::Designs(&refs))
             .unwrap()
-            .risk
+            .risk()
+            .to_vec()
     };
     let k = o.risk[1].len();
     let mut grad = vec![vec![0.0; p]; k];
     for j in 0..p {
-        let (mut up, mut down) = (o.msm.coefficients.clone(), o.msm.coefficients.clone());
+        let (mut up, mut down) = (o.msm.estimates().to_vec(), o.msm.estimates().to_vec());
         up[j] += h;
         down[j] -= h;
         let (ru, rd) = (risk_at(&up), risk_at(&down));
@@ -96,7 +97,7 @@ fn the_standard_error_of_the_incidence_is_the_delta_method() {
         let mut var = 0.0;
         for i in 0..p {
             for j in 0..p {
-                var += g[i] * o.msm.covariance.get(i, j).unwrap() * g[j];
+                var += g[i] * o.msm.covariance().get(i, j).unwrap() * g[j];
             }
         }
         let se = var.sqrt();

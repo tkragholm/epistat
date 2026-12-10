@@ -5,11 +5,10 @@
 use epistat_inference::{Clusters, Error as InferenceError, KeyedBy};
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
-use epistat_survival::SurvData;
-use epistat_survival::aipw::{
-    AipwCensoring, AipwSurv, AipwSurvOptions, AipwSurvSpec, Estimator, aipw_cox,
-};
-use epistat_survival::cox::Ties;
+use epistat_survival::CoxTies;
+use epistat_survival::aipw::{AipwCensoring, AipwEstimator, AipwSurv};
+use epistat_survival::engine::SurvData;
+use epistat_survival::engine::aipw::{AipwSurvOptions, AipwSurvSpec, aipw_cox};
 use epistat_survival::standardise::Counterfactual;
 use epistat_testkit::load_json;
 use serde::Deserialize;
@@ -56,8 +55,8 @@ fn run(s: &Scenario, km: bool, grid: Option<usize>) -> AipwSurv {
         &spec,
         &s.times,
         &AipwSurvOptions {
-            estimator: Estimator::Aiptw,
-            ties: Ties::Breslow,
+            estimator: AipwEstimator::Aiptw,
+            ties: CoxTies::Breslow,
             grid,
             ..AipwSurvOptions::default()
         },
@@ -66,9 +65,9 @@ fn run(s: &Scenario, km: bool, grid: Option<usize>) -> AipwSurv {
 }
 
 fn worst(a: &AipwSurv, b: &AipwSurv) -> f64 {
-    let se = |r: &AipwSurv| r.risks.se.clone().unwrap();
+    let se = |r: &AipwSurv| r.risks().se().unwrap().to_vec();
     let mut w: f64 = 0.0;
-    for (x, y) in a.risks.risk.iter().zip(&b.risks.risk) {
+    for (x, y) in a.risks().risk().iter().zip(b.risks().risk()) {
         w = w.max((x.unwrap() - y.unwrap()).abs());
     }
     for (x, y) in se(a).iter().zip(se(b).iter()) {
@@ -85,7 +84,7 @@ fn unit_clusters_on_the_row_keyed_influence_are_refused() {
     ));
     let s = r.scenarios.iter().find(|s| s.name == "km").unwrap();
     let fit = run(s, true, None);
-    let influence = &fit.influence;
+    let influence = &fit.influence();
     assert_eq!(influence.keyed_by(), KeyedBy::Rows);
     // Person codes in an order other than the rows, and a family per person:
     // a lookup by code would succeed, since every row number is also a
@@ -154,7 +153,7 @@ fn the_error_of_the_grid_falls_with_many_censoring_times() {
     // 6000 persons with continuous times, so that there are about 1500 censoring
     // times and a cell of a grid of 64 holds some twenty of them.
     let n = 6000;
-    let mut rng = Stream::seeded(5);
+    let mut rng = Stream::seeded(epistat_core::Seed(5));
     let (mut time, mut status, mut a, mut x1, mut x2) =
         (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
     for _ in 0..n {
