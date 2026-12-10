@@ -5,17 +5,23 @@
 use core::fmt;
 
 use epistat_core::curve::{CurveRow, Measure};
+use std::collections::BTreeMap;
+
+use epistat_core::role::Role;
 use epistat_core::{
-    CodeOrder, Curve, Diagnostics, FitError, FitPolicy, Fitted, Glance, Horizon, InputError, Level,
-    Missing, Table,
+    CodeOrder, Coded, Curve, Diagnostics, FitError, FitPolicy, Fitted, Glance, Horizon, InputError,
+    Label, Level, Missing, Table,
 };
 use epistat_glm::PropensityWeights;
 use epistat_glm::response::ResponseModel;
 use epistat_linalg::design::Terms;
 
+use super::adjust::WeightAt;
 use super::cox::EstimatedCox;
-use super::estimated::OutcomeWeights;
+use super::estimated::{OutcomeCensoring, OutcomeWeights};
+use super::ipcw::{CensoringModel as HazardModel, IpcwOptions};
 use super::km::{KmOptions, WeightedKm};
+use crate::aipw::CensoringModel;
 use crate::bind::{self, Kept, Roles};
 use crate::cox::{Cox, CoxTies};
 use crate::error::{Error, Result};
@@ -260,11 +266,27 @@ impl CoxphResponse {
 epistat_core::spec! {
     /// Kaplan-Meier curves weighted by estimated propensity weights, with
     /// the variance that accounts for the estimation of the weights, R's
-    /// `adjustedCurves::adjustedsurv(method = "iptw_km")`.
+    /// `adjustedCurves::adjustedsurv(method = "iptw_km")`, and optionally
+    /// by the inverse probability of remaining uncensored.
     ///
     /// [`fit`](Self::fit) takes the table the propensity model was fitted
-    /// to and its [`PropensityWeights`], and gives an [`IptwKmFit`], one
-    /// curve per group at the horizons.
+    /// to, one row per person, and its [`PropensityWeights`].
+    /// [`fit_periods`](Self::fit_periods) takes a table of several rows per
+    /// person, such as one per person and month from their entry to their
+    /// exit times, with the person in the [`id`](Self::id) column, and the
+    /// table of the persons the propensity model was fitted to, which has
+    /// the same column: each row gets the weight of its person. Both give an
+    /// [`IptwKmFit`], one curve per group at the horizons.
+    ///
+    /// With a [`censoring_model`](Self::censoring_model) each row is also
+    /// weighted by the inverse of the probability of remaining uncensored,
+    /// from a Kaplan-Meier curve of censoring in each group or a Cox model
+    /// of the censoring hazard stratified by group, fitted to the same rows,
+    /// and the variance accounts for that model too. A row of one row per
+    /// person takes the weight at its exit time, $1 / G(T^-)$; a row of
+    /// split follow-up, under [`fit_periods`](Self::fit_periods), the
+    /// weight at its entry time, $1 / G(\text{start})$, which it carries
+    /// over its interval.
     #[derive(Clone, Debug, PartialEq)]
     pub struct IptwKm {
         required {
@@ -283,14 +305,121 @@ epistat_core::spec! {
             missing / get_missing: Missing = Missing::Error, r _;
             /// The order in which the groups are numbered.
             code_order / get_code_order: CodeOrder = CodeOrder::Natural, r _;
+            /// The model of the censoring weights, none by default:
+            /// [`CensoringModel::KaplanMeierByArm`] for a Kaplan-Meier curve
+            /// of censoring in each group, [`CensoringModel::KaplanMeier`]
+            /// for one curve without groups, and [`CensoringModel::Cox`] for
+            /// a Cox model on the censoring terms, stratified by group.
+            censoring_model / get_censoring_model: CensoringModel = CensoringModel::None, r _;
+            /// What the Cox model of censoring accepts of its fit:
+            /// non-convergence and a monotone likelihood are refused unless
+            /// accepted here.
+            nuisance_policy / get_nuisance_policy: FitPolicy = FitPolicy::strict(), r _;
         }
         maybe {
             /// The column of the groups, normally the treatment arm.
             group / get_group: String as into, r "variable";
             /// The event of interest when the status has several codes.
             cause / get_cause: u32, r _;
+            /// The column of the person, in the table of
+            /// [`fit_periods`](Self::fit_periods) and in the table of the
+            /// persons; integers, whole numbers or text.
+            id / get_id: String as into, r _;
+            /// The covariates of a Cox model of censoring, which may change
+            /// between the rows of a person.
+            censoring_terms / get_censoring_terms: Terms as into, r _;
         }
     }
+}
+
+/// A person's id as a key that matches across tables: integers of any
+/// kind by value, text by its bytes.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum IdKey {
+    Number(i128),
+    Text(String),
+    Flag(bool),
+}
+
+impl IdKey {
+    fn of(label: Label<'_>) -> Self {
+        match label {
+            Label::Integer(v) => Self::Number(i128::from(v)),
+            Label::Unsigned(v) => Self::Number(i128::from(v)),
+            Label::Text(v) => Self::Text(v.to_owned()),
+            Label::Bool(v) => Self::Flag(v),
+            _ => Self::Text(label.to_string()),
+        }
+    }
+}
+
+/// The key of each code of `coded`.
+fn keys(coded: &Coded<'_>) -> Vec<IdKey> {
+    (0..coded.n_codes())
+        .filter_map(|code| u32::try_from(code).ok().and_then(|c| coded.label(c)))
+        .map(IdKey::of)
+        .collect()
+}
+
+/// The person of the propensity weights of each row of `table`, read from
+/// the column `id` of `table` and of `persons`, the table the propensity
+/// model was fitted to.
+fn persons_by_id(
+    table: &Table<'_>,
+    persons: &Table<'_>,
+    id: &str,
+    weights: &PropensityWeights,
+) -> Result<Vec<u32>> {
+    let role = Role::new("id", id);
+    let of_persons = role.code(persons, CodeOrder::Natural)?;
+    let person_keys = keys(&of_persons);
+    let n_persons = weights.weights().len();
+    let person_rows: Vec<usize> = weights
+        .rows()
+        .map_or_else(|| (0..n_persons).collect(), <[usize]>::to_vec);
+    if person_rows.last().is_some_and(|&r| r >= persons.n_rows()) || persons.n_rows() < n_persons
+    {
+        return Err(Error::mismatch(format!(
+            "persons: {} rows for the {n_persons} persons of the propensity weights; give the \
+             table the propensity model was fitted to",
+            persons.n_rows()
+        )));
+    }
+    let codes = of_persons.codes().values();
+    let mut person_of: BTreeMap<&IdKey, u32> = BTreeMap::new();
+    for (p, &row) in person_rows.iter().enumerate() {
+        let key = &person_keys[codes[row] as usize];
+        let person = u32::try_from(p).unwrap_or(u32::MAX);
+        if let Some(&first) = person_of.get(key) {
+            return Err(Error::from(InputError::DuplicateOf {
+                what: "id among the persons",
+                row,
+                first: person_rows[first as usize],
+            }));
+        }
+        person_of.insert(key, person);
+    }
+    let of_rows = role.code(table, CodeOrder::Natural)?;
+    let person_of_code: Vec<Option<u32>> = keys(&of_rows)
+        .iter()
+        .map(|key| person_of.get(key).copied())
+        .collect();
+    of_rows
+        .codes()
+        .values()
+        .iter()
+        .enumerate()
+        .map(|(row, &code)| {
+            person_of_code[code as usize].ok_or_else(|| {
+                Error::from(InputError::Domain {
+                    what: "id",
+                    value: f64::from(code),
+                    domain: "the ids of the persons the propensity model read",
+                    row: Some(row),
+                })
+            })
+        })
+        .collect()
 }
 
 impl IptwKm {
@@ -300,21 +429,122 @@ impl IptwKm {
     ///
     /// An input error for a column that is missing, of the wrong kind or
     /// null, a row the propensity model did not read, a horizon in a unit
-    /// the outcome does not state, and the errors of
-    /// [`engine::weighting::km::estimate`](crate::engine::weighting::km::estimate).
+    /// the outcome does not state; unsupported when `id` is set, which
+    /// [`fit_periods`](Self::fit_periods) reads; a censoring model that
+    /// does not fit the groups or lacks its terms; and the errors of
+    /// [`engine::weighting::km::estimate`](crate::engine::weighting::km::estimate),
+    /// a Cox model of censoring that did not converge among them.
     pub fn fit(&self, data: &Table<'_>, weights: &PropensityWeights) -> Result<IptwKmFit> {
-        let roles = Roles {
+        if self.get_id().is_some() {
+            return Err(Error::unsupported(
+                "id",
+                "an id names several rows per person; call fit_periods with the table of the \
+                 persons the propensity model was fitted to",
+            ));
+        }
+        let roles = self.roles(None);
+        let kept = Kept::rows(data, &roles.columns(), *self.get_missing(), None)?;
+        let table = kept.table(data);
+        let subject = persons(&kept, table.n_rows(), weights)?;
+        self.estimate(&roles, &kept, data, subject.as_deref(), weights, WeightAt::Stop)
+    }
+
+    /// The weighted curves of `data`, several rows per person with the
+    /// person in the [`id`](Self::id) column, on `weights`, the propensity
+    /// weights fitted to `persons`, which has the same column. Each row
+    /// gets the weight of its person, matched by id.
+    ///
+    /// # Errors
+    ///
+    /// As [`fit`](Self::fit), and an input error when `id` is not set, an
+    /// id is null, repeated among the persons the propensity model read or
+    /// not among them.
+    pub fn fit_periods(
+        &self,
+        data: &Table<'_>,
+        persons: &Table<'_>,
+        weights: &PropensityWeights,
+    ) -> Result<IptwKmFit> {
+        let id = self
+            .get_id()
+            .ok_or(Error::from(InputError::RoleNotSet { role: "id" }))?;
+        let roles = self.roles(Some(id));
+        let kept = Kept::rows(data, &roles.columns(), *self.get_missing(), None)?;
+        let table = kept.table(data);
+        let subject = persons_by_id(table, persons, id, weights)?;
+        self.estimate(&roles, &kept, data, Some(&subject), weights, WeightAt::Start)
+    }
+
+    /// The roles the curves read, with the person's column `id`.
+    fn roles<'s>(&'s self, id: Option<&'s str>) -> Roles<'s> {
+        Roles {
             surv: Some(self.get_surv()),
             strata: self.get_group().map(String::as_str),
             order: *self.get_code_order(),
+            id,
+            terms: match self.get_censoring_model() {
+                CensoringModel::Cox => self.get_censoring_terms(),
+                _ => None,
+            },
             ..Roles::default()
-        };
-        let kept = Kept::rows(data, &roles.columns(), *self.get_missing(), None)?;
+        }
+    }
+
+    /// The curves of the kept rows of `data`, the row `i` of person
+    /// `subject[i]` of `weights`, with the censoring weight of each row at
+    /// `at`.
+    fn estimate(
+        &self,
+        roles: &Roles<'_>,
+        kept: &Kept<'_>,
+        data: &Table<'_>,
+        subject: Option<&[u32]>,
+        weights: &PropensityWeights,
+        at: WeightAt,
+    ) -> Result<IptwKmFit> {
         let table = kept.table(data);
-        let bound = bind::bind(&roles, table, None)?;
+        let bound = bind::bind(roles, table, None)?;
         let surv = bound.data()?;
         let times = bind::horizon_times(self.get_horizons(), bound.unit())?;
-        let subject = persons(&kept, table.n_rows(), weights)?;
+        let model = match (self.get_censoring_model(), self.get_group()) {
+            (CensoringModel::None, _) => None,
+            (CensoringModel::KaplanMeier, None) | (CensoringModel::KaplanMeierByArm, Some(_)) => {
+                Some(HazardModel::KaplanMeier)
+            }
+            (CensoringModel::KaplanMeier, Some(_)) => {
+                return Err(Error::unsupported(
+                    "censoring_model",
+                    "the Kaplan-Meier curve of censoring is fitted in each group; use \
+                     CensoringModel::KaplanMeierByArm, or no group",
+                ));
+            }
+            (CensoringModel::KaplanMeierByArm, None) => {
+                return Err(Error::options(
+                    "censoring_model: KaplanMeierByArm needs the group column",
+                ));
+            }
+            (CensoringModel::Cox, _) => Some(HazardModel::Cox {
+                x: bound
+                    .design()
+                    .ok_or_else(|| {
+                        Error::options("censoring_terms: a Cox model of censoring needs terms")
+                    })?
+                    .x(),
+            }),
+        };
+        let options = IpcwOptions {
+            timefix: *self.get_timefix(),
+            policy: *self.get_nuisance_policy(),
+            ..IpcwOptions::default()
+        };
+        let mut outcome_weights = OutcomeWeights::iptw(weights, subject);
+        if let Some(model) = model {
+            outcome_weights = outcome_weights.with_censoring(OutcomeCensoring::Hazard {
+                model,
+                options: &options,
+                at,
+            });
+        }
         let km = super::km::estimate(
             &surv,
             &times,
@@ -322,7 +552,7 @@ impl IptwKm {
                 timefix: *self.get_timefix(),
                 cause: self.get_cause().copied(),
             },
-            &OutcomeWeights::iptw(weights, subject.as_deref()),
+            &outcome_weights,
         )?;
         let labels: Vec<String> = km
             .groups

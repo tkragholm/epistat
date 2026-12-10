@@ -8,6 +8,7 @@ Every specification reads a `Table` through named roles, `fit(&data)`, and keeps
 - New specifications: `CoxphResponse`, `CloneCensorWeight` and `Initiators`. Curves and tests read as core's `Curve` and `Test`.
 - `Initiators::interaction` adds the follow-up time by the assigned treatment to the outcome model, R's `assigned_treatment:followup_time`, and `first_period` and `last_period` set the periods in which trials start, as `initiators` does.
 - `CloneCensorWeight::interaction` adds the follow-up time by each strategy's indicator to the outcome model, and `strategy_terms` gives each strategy's model of the deviation its own terms, for a term that is constant on one strategy's rows at risk.
+- `IptwKm::fit_periods` reads several rows per person, such as one per person and month, with each row weighted by its person's propensity weight matched by `id` against the table of the persons; `censoring_model` and `censoring_terms` add censoring weights from a Kaplan-Meier curve of censoring in each group or a Cox model, with the variance that accounts for them.
 - `Rsadd` takes a `level`; the excess hazard and event-dependent SCCS fits report theirs, and wrapped fits report the level of their Cox fit.
 - `SplitTimes` and `Condense` refuse nulls and have no `missing` setter.
 - `Multistate`'s curves end at the last follow-up time, as `survfit`'s and `Survfit`'s do, and `Multistate::rmean(horizon)` gives the restricted time in each state with its infinitesimal jackknife standard error, read with `MultistateFit::rmean()`.
