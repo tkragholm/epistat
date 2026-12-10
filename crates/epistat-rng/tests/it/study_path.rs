@@ -16,8 +16,8 @@
 //! others were recorded on aarch64 macOS.
 
 use epistat_rng::{
-    Stream, dirichlet_scale, dirichlet_weights, replicate_seed, resample_counts, seeded_id_hash,
-    splitmix64,
+    Seed, Stream, dirichlet_scale, dirichlet_weights, replicate_seed, resample_counts,
+    seeded_id_hash, splitmix64,
 };
 use epistat_testkit::Fingerprint;
 
@@ -44,7 +44,7 @@ impl Hash {
     }
 }
 
-const SEED: u64 = 20_260_819;
+const SEED: Seed = Seed(20_260_819);
 
 fn cases() -> Vec<(&'static str, u64)> {
     let mut out = Vec::new();
@@ -80,7 +80,7 @@ fn cases() -> Vec<(&'static str, u64)> {
 
     let mut h = Hash::new();
     for replicate in 0..2_000 {
-        h.word(replicate_seed(SEED, replicate));
+        h.word(replicate_seed(SEED, replicate).value());
         h.word(splitmix64(replicate));
     }
     for id in ["0000000001", "1234567890", "9999999967", ""] {

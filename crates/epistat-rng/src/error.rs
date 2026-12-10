@@ -52,3 +52,27 @@ impl Classify for Error {
         "epistat-rng"
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_input_error_keeps_its_concept_and_names_this_crate() {
+        let error = Error::from(InputError::Domain {
+            what: "shape",
+            value: -1.0,
+            domain: "(0, inf)",
+            row: None,
+        });
+        epistat_testkit::assert_concepts(&[(error.clone(), Concept::Domain)]);
+        epistat_testkit::assert_origin("epistat-rng", &[error]);
+    }
+
+    /// Crates that wrap this error stay under clippy's 128-byte
+    /// `result_large_err` threshold.
+    #[test]
+    fn the_error_stays_small() {
+        assert!(size_of::<Error>() <= 80, "{}", size_of::<Error>());
+    }
+}

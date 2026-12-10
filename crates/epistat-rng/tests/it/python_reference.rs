@@ -1,9 +1,9 @@
 //! Draws checked against an independent Python implementation of the same
 //! stream, seeded with 20261119.
 
-use epistat_rng::{Stream, dirichlet_weights, replicate_seed, resample_counts};
+use epistat_rng::{Seed, Stream, dirichlet_weights, replicate_seed, resample_counts};
 
-const SEED: u64 = 20_261_119;
+const SEED: Seed = Seed(20_261_119);
 
 #[test]
 fn raw_outputs() {
@@ -50,7 +50,7 @@ fn shuffle() {
 
 #[test]
 fn replicate_seeds() {
-    assert_eq!(replicate_seed(SEED, 3), 0xB620_93D6_5767_7A54);
+    assert_eq!(replicate_seed(SEED, 3), Seed(0xB620_93D6_5767_7A54));
 }
 
 #[test]

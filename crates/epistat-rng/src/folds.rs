@@ -238,11 +238,7 @@ mod tests {
     #[test]
     fn strata_are_dealt_evenly_across_and_within_folds() {
         let strata: Vec<u32> = (0..103).map(|i| i % 7 % 3).collect();
-        let options = FoldOptions {
-            strata: Some(&strata),
-            ..FoldOptions::default()
-        };
-        let folds = assign_folds(103, 5, Seed(3), &options).unwrap();
+        let folds = Folds::new(5, Seed(3)).strata(&strata).assign(103).unwrap();
         assert!(spread(&sizes(&folds, |_| true)) <= 1);
         for s in 0..3 {
             assert!(spread(&sizes(&folds, |i| strata[i] == s)) <= 1);
@@ -258,12 +254,11 @@ mod tests {
         let strata: Vec<u32> = (0..60_usize)
             .map(|i| u32::from(i.is_multiple_of(3) && i < 24))
             .collect();
-        let options = FoldOptions {
-            strata: Some(&strata),
-            clusters: Some(&clusters),
-            ..FoldOptions::default()
-        };
-        let folds = assign_folds(60, 4, Seed(9), &options).unwrap();
+        let folds = Folds::new(4, Seed(9))
+            .strata(&strata)
+            .cluster(&clusters)
+            .assign(60)
+            .unwrap();
         for i in 0..60 {
             assert_eq!(folds.fold[i], folds.fold[3 * (i / 3)]);
             assert_eq!(folds.round[i], folds.round[3 * (i / 3)]);
@@ -277,12 +272,8 @@ mod tests {
     #[test]
     fn the_draw_shuffles_each_stratum_in_turn_with_one_stream() {
         let strata: Vec<u32> = (0..11).map(|i| [2, 0, 2, 1][i % 4]).collect();
-        let options = FoldOptions {
-            strata: Some(&strata),
-            ..FoldOptions::default()
-        };
-        let folds = assign_folds(11, 3, Seed(21), &options).unwrap();
-        let mut stream = Stream::seeded(21);
+        let folds = Folds::new(3, Seed(21)).strata(&strata).assign(11).unwrap();
+        let mut stream = Stream::seeded(Seed(21));
         let mut dealt = 0;
         for s in 0..3 {
             let mut members: Vec<usize> = (0..11).filter(|&i| strata[i] == s).collect();
@@ -297,22 +288,14 @@ mod tests {
 
     #[test]
     fn counts_and_lengths_are_checked() {
-        let none = FoldOptions::default();
-        assert!(assign_folds(5, 1, Seed(1), &none).is_err());
-        assert!(assign_folds(5, 6, Seed(1), &none).is_err());
-        assert!(assign_folds(5, 5, Seed(1), &none).is_ok());
+        let folds = |count| Folds::new(count, Seed(1));
+        assert!(folds(1).assign(5).is_err());
+        assert!(folds(6).assign(5).is_err());
+        assert!(folds(5).assign(5).is_ok());
         let clusters = [1, 1, 2, 2, 2];
-        let clustered = FoldOptions {
-            clusters: Some(&clusters),
-            ..FoldOptions::default()
-        };
-        assert!(assign_folds(5, 3, Seed(1), &clustered).is_err());
-        assert!(assign_folds(4, 2, Seed(1), &clustered).is_err());
+        assert!(folds(3).cluster(&clusters).assign(5).is_err());
+        assert!(folds(2).cluster(&clusters).assign(4).is_err());
         let strata = [0, 1];
-        let stratified = FoldOptions {
-            strata: Some(&strata),
-            ..FoldOptions::default()
-        };
-        assert!(assign_folds(5, 2, Seed(1), &stratified).is_err());
+        assert!(folds(2).strata(&strata).assign(5).is_err());
     }
 }

@@ -255,7 +255,9 @@ impl Stream {
     /// A stream that starts from `seed`.
     #[must_use]
     pub const fn seeded(seed: Seed) -> Self {
-        Self { state: seed.value() }
+        Self {
+            state: seed.value(),
+        }
     }
 
     /// The stream of replicate `replicate` under the root seed `seed`:
@@ -477,7 +479,7 @@ mod tests {
     fn the_rand_core_view_is_the_same_stream() {
         use rand_core::{Rng, SeedableRng};
         let mut via_rand = Stream::seed_from_u64(5);
-        let mut direct = Stream::seeded(5);
+        let mut direct = Stream::seeded(Seed(5));
         assert_eq!(Rng::next_u64(&mut via_rand), direct.next_u64());
         assert_eq!(
             Rng::next_u32(&mut via_rand),
@@ -493,7 +495,7 @@ mod tests {
 
     #[test]
     fn seed_zero_gives_the_published_outputs() {
-        let mut stream = Stream::seeded(0);
+        let mut stream = Stream::seeded(Seed(0));
         let first: Vec<u64> = (0..4).map(|_| stream.next_u64()).collect();
         assert_eq!(
             first,
@@ -508,24 +510,24 @@ mod tests {
 
     #[test]
     fn the_python_reference_in_the_docs_gives_these_values() {
-        assert_eq!(Stream::seeded(0).next_u64(), 0xE220_A839_7B1D_CDAF);
+        assert_eq!(Stream::seeded(Seed(0)).next_u64(), 0xE220_A839_7B1D_CDAF);
         assert_eq!(
-            Stream::seeded(0).uniform().to_bits(),
+            Stream::seeded(Seed(0)).uniform().to_bits(),
             0.883_310_808_213_642_6_f64.to_bits()
         );
-        assert_eq!(replicate_seed(1, 2), 0xF893_A2EE_FB32_555E);
+        assert_eq!(replicate_seed(Seed(1), 2), Seed(0xF893_A2EE_FB32_555E));
     }
 
     #[test]
     fn derive_folds_the_replicate_seed_over_the_path() {
-        const AT_COMPILE_TIME: u64 = derive(1, &[2]);
-        assert_eq!(derive(7, &[]), 7);
-        assert_eq!(derive(7, &[3]), replicate_seed(7, 3));
+        const AT_COMPILE_TIME: Seed = derive(Seed(1), &[2]);
+        assert_eq!(derive(Seed(7), &[]), Seed(7));
+        assert_eq!(derive(Seed(7), &[3]), replicate_seed(Seed(7), 3));
         assert_eq!(
-            derive(7, &[3, 11]),
-            replicate_seed(replicate_seed(7, 3), 11)
+            derive(Seed(7), &[3, 11]),
+            replicate_seed(replicate_seed(Seed(7), 3), 11)
         );
-        assert_eq!(AT_COMPILE_TIME, 0xF893_A2EE_FB32_555E);
+        assert_eq!(AT_COMPILE_TIME, Seed(0xF893_A2EE_FB32_555E));
     }
 
     #[test]
@@ -533,25 +535,31 @@ mod tests {
         let seeds = replicate_seeds(Bootstrap::new(5, Seed(42)));
         assert_eq!(seeds.len(), 5);
         for (r, &seed) in seeds.iter().enumerate() {
-            assert_eq!(seed, replicate_seed(42, r as u64));
+            assert_eq!(seed, replicate_seed(Seed(42), r as u64));
         }
         assert_eq!(
             replicate_seeds(Bootstrap::new(0, Seed(42))),
-            Vec::<u64>::new()
+            Vec::<Seed>::new()
         );
     }
 
     #[test]
     fn the_id_hash_starts_from_fnv1a() {
         // FNV-1a of "" and of "a" are the published test vectors.
-        assert_eq!(seeded_id_hash(b"", 0), splitmix64(0xCBF2_9CE4_8422_2325));
-        assert_eq!(seeded_id_hash(b"a", 0), splitmix64(0xAF63_DC4C_8601_EC8C));
-        assert_ne!(seeded_id_hash(b"a", 1), seeded_id_hash(b"a", 2));
+        assert_eq!(
+            seeded_id_hash(b"", Seed(0)),
+            splitmix64(0xCBF2_9CE4_8422_2325)
+        );
+        assert_eq!(
+            seeded_id_hash(b"a", Seed(0)),
+            splitmix64(0xAF63_DC4C_8601_EC8C)
+        );
+        assert_ne!(seeded_id_hash(b"a", Seed(1)), seeded_id_hash(b"a", Seed(2)));
     }
 
     #[test]
     fn uniform_and_below_stay_in_range() {
-        let mut stream = Stream::seeded(1);
+        let mut stream = Stream::seeded(Seed(1));
         let mut seen = [false; 7];
         for _ in 0..10_000 {
             assert!((0.0..1.0).contains(&stream.uniform()));
@@ -564,7 +572,7 @@ mod tests {
     #[test]
     fn shuffle_permutes() {
         let mut items: Vec<usize> = (0..64).collect();
-        Stream::seeded(99).shuffle(&mut items);
+        Stream::seeded(Seed(99)).shuffle(&mut items);
         let mut sorted = items.clone();
         sorted.sort_unstable();
         assert_eq!(sorted, (0..64).collect::<Vec<_>>());
@@ -573,35 +581,35 @@ mod tests {
 
     #[test]
     fn choice_of_nothing_is_none() {
-        assert_eq!(Stream::seeded(3).choice::<u8>(&[]), None);
-        assert_eq!(Stream::seeded(3).choice(&[5]), Some(&5));
+        assert_eq!(Stream::seeded(Seed(3)).choice::<u8>(&[]), None);
+        assert_eq!(Stream::seeded(Seed(3)).choice(&[5]), Some(&5));
     }
 
     #[test]
     fn resample_counts_add_up() {
-        let counts = resample_counts(1_000, 4);
+        let counts = resample_counts(1_000, Seed(4));
         assert_eq!(counts.iter().sum::<u32>(), 1_000);
-        assert_eq!(resample_counts(0, 4), Vec::<u32>::new());
+        assert_eq!(resample_counts(0, Seed(4)), Vec::<u32>::new());
     }
 
     #[test]
     fn dirichlet_weights_have_mean_one() {
         let mut weights = vec![9.0];
-        dirichlet_weights(500, 11, &mut weights);
+        dirichlet_weights(500, Seed(11), &mut weights);
         assert_eq!(weights.len(), 500);
         assert!(weights.iter().all(|&w| w > 0.0 && w.is_finite()));
         assert!((weights.iter().sum::<f64>() - 500.0).abs() < 1e-9);
-        dirichlet_weights(0, 11, &mut weights);
+        dirichlet_weights(0, Seed(11), &mut weights);
         assert_eq!(weights, Vec::<f64>::new());
     }
 
     #[test]
     fn rademacher_signs_come_from_the_bits() {
         let values = vec![1.0; 70];
-        let mut stream = Stream::seeded(8);
+        let mut stream = Stream::seeded(Seed(8));
         let sum = rademacher_sum(&values, &mut stream);
 
-        let mut reference = Stream::seeded(8);
+        let mut reference = Stream::seeded(Seed(8));
         let first = reference.next_u64();
         let second = reference.next_u64() & ((1 << 6) - 1);
         let plus = first.count_ones() + second.count_ones();
@@ -645,7 +653,7 @@ mod tests {
                 })
                 .collect();
             let mut lanes: [Stream; 8] =
-                std::array::from_fn(|l| Stream::seeded(replicate_seed(9, l as u64)));
+                std::array::from_fn(|l| Stream::seeded(replicate_seed(Seed(9), l as u64)));
             let mut singles = lanes.clone();
             let mut references = lanes.clone();
             let got = rademacher_sums(&values, &mut lanes);
@@ -656,7 +664,8 @@ mod tests {
                 assert_eq!(lanes[l], references[l]);
                 assert_eq!(singles[l], references[l]);
             }
-            let mut four: [Stream; 4] = std::array::from_fn(|l| Stream::seeded(l as u64 + 100));
+            let mut four: [Stream; 4] =
+                std::array::from_fn(|l| Stream::seeded(Seed(l as u64 + 100)));
             let mut ref_four = four.clone();
             let got = rademacher_sums(&values, &mut four);
             for l in 0..4 {

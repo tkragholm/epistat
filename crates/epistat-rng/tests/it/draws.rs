@@ -2,7 +2,7 @@
 //! Carlo error, and bit identity with their formulas and with the copies the
 //! consumers hold.
 
-use epistat_core::{Classify, ErrorKind, InputError};
+use epistat_core::{Classify, Concept, ErrorKind, InputError, Seed};
 use epistat_rng::{Covariance, Error, Stream, dirichlet_scale, dirichlet_weights};
 use epistat_simd::math;
 use epistat_testkit::assert_within_standard_errors;
@@ -29,30 +29,30 @@ fn check(sample: &[f64], mean: f64, variance: f64) {
 
 #[test]
 fn normal_has_mean_zero_and_variance_one() {
-    let mut stream = Stream::seeded(1);
+    let mut stream = Stream::seeded(Seed(1));
     let sample: Vec<f64> = (0..DRAWS).map(|_| stream.normal()).collect();
     check(&sample, 0.0, 1.0);
     let mut sample = vec![0.0; DRAWS + 1];
-    Stream::seeded(3).fill_normals(&mut sample);
+    Stream::seeded(Seed(3)).fill_normals(&mut sample);
     check(&sample, 0.0, 1.0);
 }
 
 #[test]
 fn gamma_chi_square_and_beta_have_their_moments() {
     for (shape, scale) in [(0.5, 2.0), (1.0, 1.0), (3.0, 0.5), (12.5, 2.0)] {
-        let mut stream = Stream::seeded(4);
+        let mut stream = Stream::seeded(Seed(4));
         let sample: Vec<f64> = (0..DRAWS)
             .map(|_| stream.gamma(shape, scale).unwrap())
             .collect();
         check(&sample, shape * scale, shape * scale * scale);
     }
     for df in [1.0, 3.0, 10.0] {
-        let mut stream = Stream::seeded(5);
+        let mut stream = Stream::seeded(Seed(5));
         let sample: Vec<f64> = (0..DRAWS).map(|_| stream.chi_square(df).unwrap()).collect();
         check(&sample, df, 2.0 * df);
     }
     for (a, b) in [(2.0, 2.0), (0.5, 1.5), (5.0, 1.0)] {
-        let mut stream = Stream::seeded(6);
+        let mut stream = Stream::seeded(Seed(6));
         let sample: Vec<f64> = (0..DRAWS).map(|_| stream.beta(a, b).unwrap()).collect();
         let s = a + b;
         check(&sample, a / s, a * b / (s * s * (s + 1.0)));
@@ -75,7 +75,7 @@ fn scale_matrix() -> [f64; 9] {
 }
 
 fn mean_of_matrices(draw: impl Fn(&mut Stream) -> Vec<f64>, entry: usize) -> Vec<f64> {
-    let mut stream = Stream::seeded(7);
+    let mut stream = Stream::seeded(Seed(7));
     (0..DRAWS / 4).map(|_| draw(&mut stream)[entry]).collect()
 }
 
@@ -84,14 +84,18 @@ fn a_scale_given_itself_draws_as_its_cholesky_factor() {
     // S = L L' with L = [[2, 0], [1, 3]].
     let factor = [2.0, 0.0, 1.0, 3.0];
     let scale = Covariance::from_values(2, &[4.0, 2.0, 2.0, 10.0]).unwrap();
-    let by_factor = Stream::seeded(11).wishart(6.0, &factor, 2).unwrap();
-    let by_scale = Stream::seeded(11).wishart_from_scale(6.0, &scale).unwrap();
+    let by_factor = Stream::seeded(Seed(11)).wishart(6.0, &factor, 2).unwrap();
+    let by_scale = Stream::seeded(Seed(11))
+        .wishart_from_scale(6.0, &scale)
+        .unwrap();
     assert_eq!(
         by_factor.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
         by_scale.iter().map(|v| v.to_bits()).collect::<Vec<_>>()
     );
-    let inverse = Stream::seeded(11).inverse_wishart(6.0, &factor, 2).unwrap();
-    let inverse_by_scale = Stream::seeded(11)
+    let inverse = Stream::seeded(Seed(11))
+        .inverse_wishart(6.0, &factor, 2)
+        .unwrap();
+    let inverse_by_scale = Stream::seeded(Seed(11))
         .inverse_wishart_from_scale(6.0, &scale)
         .unwrap();
     assert_eq!(
@@ -105,7 +109,7 @@ fn a_scale_given_itself_draws_as_its_cholesky_factor() {
 
 #[test]
 fn a_scale_that_is_not_a_covariance_is_refused() {
-    let mut stream = Stream::seeded(3);
+    let mut stream = Stream::seeded(Seed(3));
     let scale = |values: &[f64]| Covariance::from_values(2, values).unwrap();
     assert!(matches!(
         stream.wishart_from_scale(4.0, &Covariance::from_values(0, &[]).unwrap()),
@@ -162,14 +166,14 @@ fn wishart_and_inverse_wishart_have_their_means() {
 
 #[test]
 fn wishart_is_exactly_symmetric_and_the_one_by_one_case_is_a_scaled_chi_square() {
-    let draw = Stream::seeded(8).wishart(5.0, &FACTOR, 3).unwrap();
+    let draw = Stream::seeded(Seed(8)).wishart(5.0, &FACTOR, 3).unwrap();
     for i in 0..3 {
         for j in 0..i {
             assert_eq!(draw[i * 3 + j].to_bits(), draw[j * 3 + i].to_bits());
         }
     }
-    let one = Stream::seeded(9).wishart(4.0, &[1.5], 1).unwrap()[0];
-    let chi = Stream::seeded(9).chi_square(4.0).unwrap();
+    let one = Stream::seeded(Seed(9)).wishart(4.0, &[1.5], 1).unwrap()[0];
+    let chi = Stream::seeded(Seed(9)).chi_square(4.0).unwrap();
     assert_eq!(
         one.to_bits(),
         (1.5 * chi.sqrt() * (1.5 * chi.sqrt())).to_bits()
@@ -179,14 +183,16 @@ fn wishart_is_exactly_symmetric_and_the_one_by_one_case_is_a_scaled_chi_square()
 #[test]
 fn inverse_wishart_inverts_a_wishart_draw_of_the_inverse_scale() {
     // For one dimension the inverse Wishart is scale / chi-square.
-    let one = Stream::seeded(10).inverse_wishart(6.0, &[2.0], 1).unwrap()[0];
-    let chi = Stream::seeded(10).chi_square(6.0).unwrap();
+    let one = Stream::seeded(Seed(10))
+        .inverse_wishart(6.0, &[2.0], 1)
+        .unwrap()[0];
+    let chi = Stream::seeded(Seed(10)).chi_square(6.0).unwrap();
     assert!((one - 4.0 / chi).abs() <= 4.0 / chi * 1e-15);
 }
 
 #[test]
 fn invalid_parameters_are_errors_and_draw_nothing() {
-    let mut stream = Stream::seeded(11);
+    let mut stream = Stream::seeded(Seed(11));
     let before = stream.clone();
     let invalid: [Result<f64, Error>; 6] = [
         stream.gamma(0.0, 1.0),
@@ -210,7 +216,7 @@ fn invalid_parameters_are_errors_and_draw_nothing() {
 
 #[test]
 fn a_refusal_names_the_parameter_and_is_an_input_error() {
-    let mut stream = Stream::seeded(11);
+    let mut stream = Stream::seeded(Seed(11));
     let error = stream.gamma(-2.0, 1.0).unwrap_err();
     assert_eq!(
         error,
@@ -223,7 +229,7 @@ fn a_refusal_names_the_parameter_and_is_an_input_error() {
     );
     assert_eq!(
         (error.kind(), error.code()),
-        (ErrorKind::Input, "input.domain")
+        (ErrorKind::Input, Concept::Domain)
     );
     assert_eq!(error.to_string(), "shape is -2, outside (0, inf)");
     assert_eq!(
@@ -284,7 +290,7 @@ fn did_methods_signs(stream: &mut Stream, signs: &mut [f64]) {
 
 /// A downstream copy of the cluster weight scale.
 fn kernels_cluster_weight_scale(n_clusters: usize, seed: u64) -> f64 {
-    let mut stream = Stream::seeded(seed);
+    let mut stream = Stream::seeded(Seed(seed));
     let mut sum = 0.0f64;
     for _ in 0..n_clusters {
         sum += stream.exp1();
@@ -299,8 +305,8 @@ fn kernels_cluster_weight_scale(n_clusters: usize, seed: u64) -> f64 {
 #[test]
 fn normals_are_the_box_muller_formulas_to_the_bit() {
     for seed in [0, 1, 99, u64::MAX] {
-        let mut a = Stream::seeded(seed);
-        let mut b = Stream::seeded(seed);
+        let mut a = Stream::seeded(Seed(seed));
+        let mut b = Stream::seeded(Seed(seed));
         for _ in 0..500 {
             assert_eq!(a.normal().to_bits(), box_muller(&mut b).0.to_bits());
         }
@@ -308,8 +314,8 @@ fn normals_are_the_box_muller_formulas_to_the_bit() {
         for len in [0, 1, 2, 7, 64, 65, 255, 256, 257, 301] {
             let mut x = vec![0.0; len];
             let mut y = vec![0.0; len];
-            let mut a = Stream::seeded(seed);
-            let mut b = Stream::seeded(seed);
+            let mut a = Stream::seeded(Seed(seed));
+            let mut b = Stream::seeded(Seed(seed));
             a.fill_normals(&mut x);
             box_muller_pairs(&mut b, &mut y);
             assert_eq!(
@@ -326,8 +332,8 @@ fn signs_are_the_consumers_signs_to_the_bit() {
     for len in [0, 1, 63, 64, 65, 200] {
         let mut x = vec![0.0; len];
         let mut y = vec![0.0; len];
-        let mut a = Stream::seeded(5);
-        let mut b = Stream::seeded(5);
+        let mut a = Stream::seeded(Seed(5));
+        let mut b = Stream::seeded(Seed(5));
         a.fill_signs(&mut x);
         did_methods_signs(&mut b, &mut y);
         assert_eq!(
@@ -342,13 +348,13 @@ fn signs_are_the_consumers_signs_to_the_bit() {
 fn the_dirichlet_scale_is_the_kernels_copy_and_the_weights_scale() {
     for (n, seed) in [(0, 1), (1, 1), (10, 2), (1_000, 3)] {
         assert_eq!(
-            dirichlet_scale(n, seed).to_bits(),
+            dirichlet_scale(n, Seed(seed)).to_bits(),
             kernels_cluster_weight_scale(n, seed).to_bits()
         );
         let mut weights = Vec::new();
-        dirichlet_weights(n, seed, &mut weights);
-        let mut stream = Stream::seeded(seed);
-        let scale = dirichlet_scale(n, seed);
+        dirichlet_weights(n, Seed(seed), &mut weights);
+        let mut stream = Stream::seeded(Seed(seed));
+        let scale = dirichlet_scale(n, Seed(seed));
         for &weight in &weights {
             assert_eq!(weight.to_bits(), (stream.exp1() * scale).to_bits());
         }
@@ -383,8 +389,8 @@ fn stats_bias_binomial(stream: &mut Stream, mut n: u64, mut p: f64) -> Option<u6
 
 #[test]
 fn binomial_draws_are_the_bias_analysis_draws() {
-    let mut ours = Stream::seeded(23);
-    let mut theirs = Stream::seeded(23);
+    let mut ours = Stream::seeded(Seed(23));
+    let mut theirs = Stream::seeded(Seed(23));
     for (n, p) in [
         (0_u64, 0.5),
         (5, 0.0),
@@ -415,7 +421,7 @@ fn binomial_draws_are_the_bias_analysis_draws() {
 
 #[test]
 fn binomial_has_its_mean_and_variance() {
-    let mut stream = Stream::seeded(7);
+    let mut stream = Stream::seeded(Seed(7));
     for (n, p) in [(7_u64, 0.4), (30, 0.1), (1_000, 0.3), (1_000_000, 0.02)] {
         let sample: Vec<f64> = (0..20_000)
             .map(|_| stream.binomial(n, p).unwrap() as f64)
