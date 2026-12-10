@@ -23,8 +23,9 @@
 mod common;
 
 use common::{Lines, Rng, Table, Writer};
-use epistat_core::{Bootstrap, Seed};
-use epistat_did::{StaggeredPanel, SynthDidOptions, SynthDraws, SynthVariance, synthdid};
+use epistat_core::{Bootstrap, FitPolicy, Seed};
+use epistat_did::engine::StaggeredPanel;
+use epistat_did::{SynthDid, SynthDraws, SynthVariance};
 
 const SEED: u64 = 20_261_125;
 const FACTORS: usize = 3;
@@ -121,44 +122,44 @@ fn main() {
         return;
     }
     let (kind, options) = match method.as_str() {
-        "synthdid_t20" => ("sdid20", SynthDidOptions::default()),
+        "synthdid_t20" => ("sdid20", SynthDid::new()),
         "synthdid_placebo_t20" => (
             "sdid20",
-            SynthDidOptions {
-                variance: SynthVariance::Placebo(SynthDraws::Seeded(Bootstrap::new(
-                    20,
-                    Seed(SEED),
-                ))),
-                ..SynthDidOptions::default()
-            },
+            SynthDid::new().variance(SynthVariance::Placebo(SynthDraws::Seeded(Bootstrap::new(
+                20,
+                Seed(SEED),
+            )))),
         ),
-        "synthdid_t100" => ("sdid100", SynthDidOptions::default()),
+        "synthdid_t100" => ("sdid100", SynthDid::new()),
         "synthdid_jk_t100" => (
             "sdid100",
-            SynthDidOptions {
-                variance: SynthVariance::Jackknife,
-                ..SynthDidOptions::default()
-            },
+            SynthDid::new().variance(SynthVariance::Jackknife),
         ),
-        "sc_t100" => ("sdid100", SynthDidOptions::synthetic_control()),
+        "sc_t100" => ("sdid100", SynthDid::synthetic_control()),
         _ => panic!("unknown method {method}"),
     };
+    // R's synthdid stops a Frank-Wolfe run at its iteration limit without a
+    // warning; the benchmark accepts that as R does.
+    let options = options.policy(FitPolicy::strict().accept_non_convergence());
     let long = read(kind, n);
     let panel = long.panel();
     let (times, estimate) = common::timed(common::reps(), || {
-        synthdid::estimate(&panel, &options).expect("estimate")
+        options.fit_data(&panel).expect("estimate")
     });
     let mut lines = Lines::default();
-    lines.push("estimate", estimate.estimate.estimate);
-    lines.push_all("lambda", &estimate.fit.lambda);
-    lines.push_all("omega", &estimate.fit.omega);
-    let curve: Vec<f64> = estimate.effect_curve.iter().map(|e| e.estimate).collect();
+    lines.push("estimate", estimate.effect().estimate);
+    lines.push_all("lambda", &estimate.fit().lambda);
+    lines.push_all("omega", &estimate.fit().omega);
+    let curve: Vec<f64> = estimate.effect_curve().iter().map(|e| e.estimate).collect();
     lines.push_all("curve", &curve);
-    lines.push("info_lambda_steps", estimate.fit.trace.lambda.len() as f64);
-    lines.push("info_omega_steps", estimate.fit.trace.omega.len() as f64);
+    lines.push(
+        "info_lambda_steps",
+        estimate.fit().trace.lambda.len() as f64,
+    );
+    lines.push("info_omega_steps", estimate.fit().trace.omega.len() as f64);
     match method.as_str() {
-        "synthdid_jk_t100" => lines.push_opt("se", estimate.estimate.se),
-        "synthdid_placebo_t20" => lines.push_opt("info_se", estimate.estimate.se),
+        "synthdid_jk_t100" => lines.push_opt("se", estimate.effect().se),
+        "synthdid_placebo_t20" => lines.push_opt("info_se", estimate.effect().se),
         _ => {}
     }
     common::finish(&method, n, &times, &lines);

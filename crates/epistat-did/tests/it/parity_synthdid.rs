@@ -30,16 +30,31 @@
 //! one; a standard error of `B` replicates that each differ by at most `d`
 //! differs by at most `2 sqrt(B) d`.
 
-use epistat_core::{Bootstrap, Codes, Estimate, Panel, Seed};
+use epistat_core::{Bootstrap, Codes, Concept, Estimate, FitError, FitPolicy, Panel, Seed};
+use epistat_did::engine::StaggeredPanel;
 use epistat_did::{
-    Error, StaggeredPanel, SynthDid, SynthDidOptions, SynthDraws, SynthFit, SynthReplicates,
-    SynthUndefined, SynthVariance, SynthWeights, synthdid,
+    Error, StaggeredSynthDidFit, SynthDid, SynthDidFit, SynthDraws, SynthFit, SynthReplicates,
+    SynthUndefined, SynthVariance, SynthWeights,
 };
 use epistat_linalg::Mat;
 use epistat_testkit::{assert_same_on_threads, load_json};
 use serde::Deserialize;
 
 const U: f64 = f64::EPSILON / 2.0;
+
+/// The error of a fit that fails, with a refusal as the crate's error.
+trait Failed {
+    fn failed(self) -> Error;
+}
+
+impl<F> Failed for Result<F, FitError<F, Error>> {
+    fn failed(self) -> Error {
+        match self {
+            Ok(_) => panic!("the fit succeeded"),
+            Err(e) => e.into_error(),
+        }
+    }
+}
 
 #[derive(Deserialize, Clone)]
 struct Fit {
@@ -244,7 +259,7 @@ impl Columns {
             b = b.covariates(x.as_ref());
         }
         if let Some(c) = &self.clusters {
-            b = b.clusters(c);
+            b = b.cluster(c);
         }
         b.build().expect("panel")
     }
@@ -313,11 +328,11 @@ struct Got<'a> {
 }
 
 impl<'a> Got<'a> {
-    fn single(e: &'a SynthDid) -> Self {
+    fn single(e: &'a SynthDidFit) -> Self {
         Self {
-            estimate: e.estimate.estimate,
-            curve: e.effect_curve.iter().map(|e| e.estimate).collect(),
-            fit: &e.fit,
+            estimate: e.effect().estimate,
+            curve: e.effect_curve().iter().map(|e| e.estimate).collect(),
+            fit: e.fit(),
         }
     }
 }
@@ -400,17 +415,17 @@ impl<'a> Se<'a> {
         }
     }
 
-    fn single(e: &'a SynthDid) -> Self {
-        Self::of(&e.estimate, &e.effect_curve, e.variance.as_ref())
+    fn single(e: &'a SynthDidFit) -> Self {
+        Self::of(e.effect(), e.effect_curve(), e.variance())
     }
 
-    fn staggered(e: &'a epistat_did::StaggeredSynthDid) -> Self {
-        Self::of(&e.estimate, &e.event_time, e.variance.as_ref())
+    fn staggered(e: &'a StaggeredSynthDidFit) -> Self {
+        Self::of(e.effect(), e.event_time(), e.variance())
     }
 }
 
 fn check_replicates(name: &str, got: &Se<'_>, want: &Resampled, tol: f64) {
-    let du = worst(&got.replicates.replicates, &want.replicates);
+    let du = worst(got.replicates.replicates(), &want.replicates);
     let se = got.value.expect("defined");
     let ds = (se - want.se).abs();
     let curve: Vec<f64> = got.curve.iter().map(|v| v.expect("defined")).collect();
@@ -424,21 +439,48 @@ fn check_replicates(name: &str, got: &Se<'_>, want: &Resampled, tol: f64) {
     assert!(dc <= tol_se, "{name}: curve se differs by {dc:e}");
 }
 
-fn config(name: &str) -> SynthDidOptions {
+/// R's policy: `synthdid` stops a Frank-Wolfe search at its iteration limit
+/// without a warning, where the estimator refuses it by default.
+fn r_policy() -> FitPolicy {
+    FitPolicy::strict().accept_non_convergence()
+}
+
+/// `synthdid_estimate` with R's policy.
+fn synthdid() -> SynthDid {
+    SynthDid::new().policy(r_policy())
+}
+
+fn config(name: &str) -> SynthDid {
     match name {
-        "synthdid" => SynthDidOptions::default(),
-        "sc" => SynthDidOptions::synthetic_control(),
-        "did" => SynthDidOptions::did(),
+        "synthdid" => synthdid(),
+        "sc" => SynthDid::synthetic_control().policy(r_policy()),
+        "did" => SynthDid::did().policy(r_policy()),
         _ => unreachable!(),
     }
 }
 
-/// `options` with the standard error `variance`.
-fn with(options: &SynthDidOptions, variance: SynthVariance) -> SynthDidOptions {
-    SynthDidOptions {
-        variance,
-        ..options.clone()
+/// The default policy refuses the California fit, whose searches stop at
+/// their iteration limit, and returns the fit with the refusal.
+#[test]
+fn the_default_policy_refuses_a_search_that_stops_at_its_limit() {
+    let r = reference().california;
+    let columns = Columns::single(&r.y, r.n0, r.t0);
+    let p = columns.panel();
+    let accepted = synthdid().fit_data(&p).expect("estimate");
+    match SynthDid::new().fit_data(&p) {
+        Err(FitError::Refused(refused)) => {
+            assert_eq!(
+                refused.fit().effect().estimate.to_bits(),
+                accepted.effect().estimate.to_bits()
+            );
+        }
+        other => panic!("not refused: {other:?}"),
     }
+}
+
+/// `options` with the standard error `variance`.
+fn with(options: &SynthDid, variance: SynthVariance) -> SynthDid {
+    options.clone().variance(variance)
 }
 
 fn given(method: &str, draws: &[Vec<usize>]) -> SynthVariance {
@@ -467,8 +509,8 @@ fn california_matches_synthdid() {
     let scale = max_abs(&r.y);
     for (name, want) in [("synthdid", &r.synthdid), ("sc", &r.sc), ("did", &r.did)] {
         let options = config(name);
-        let est = synthdid::estimate(&p, &options).expect("estimate");
-        assert!((est.fit.noise_level - r.noise_level).abs() <= 1e-13 * r.noise_level);
+        let est = options.fit_data(&p).expect("estimate");
+        assert!((est.fit().noise_level - r.noise_level).abs() <= 1e-13 * r.noise_level);
         let tol = tolerances(&want.fit, r.n0, r.t0, scale, r.y.len(), r.y[0].len());
         check_fit(
             &format!("california {name}"),
@@ -477,18 +519,26 @@ fn california_matches_synthdid() {
             &tol,
         );
         // One treated unit: synthdid's jackknife and bootstrap are NA.
-        let jk = synthdid::estimate(&p, &with(&options, SynthVariance::Jackknife)).unwrap();
-        let replicates = jk.variance.as_ref().expect("variance");
-        assert_eq!(replicates.undefined, Some(SynthUndefined::OneTreatedUnit));
-        assert!(jk.estimate.se.is_none() && jk.estimate.interval.is_none());
-        let draws = [vec![0; 39], vec![0; 39]];
-        let bs = synthdid::estimate(&p, &with(&options, given("bootstrap", &draws))).unwrap();
+        let jk = with(&options, SynthVariance::Jackknife)
+            .fit_data(&p)
+            .unwrap();
+        let replicates = jk.variance().expect("variance");
         assert_eq!(
-            bs.variance.as_ref().and_then(|v| v.undefined),
-            Some(SynthUndefined::OneTreatedUnit)
+            replicates.undefined(),
+            Some(&SynthUndefined::OneTreatedUnit)
+        );
+        assert!(jk.effect().se.is_none() && jk.effect().interval.is_none());
+        let draws = [vec![0; 39], vec![0; 39]];
+        let bs = with(&options, given("bootstrap", &draws))
+            .fit_data(&p)
+            .unwrap();
+        assert_eq!(
+            bs.variance().and_then(SynthReplicates::undefined),
+            Some(&SynthUndefined::OneTreatedUnit)
         );
         let placebo = want.placebo.as_ref().expect("placebo");
-        let got = synthdid::estimate(&p, &with(&options, given("placebo", &placebo.draws)))
+        let got = with(&options, given("placebo", &placebo.draws))
+            .fit_data(&p)
             .expect("placebo");
         let tol = replicate_tolerance(&want.fit, r.n0, r.t0, scale, r.y.len(), r.y[0].len());
         check_replicates(
@@ -550,19 +600,19 @@ fn california_long_data_gives_the_same_estimate() {
     let long = StaggeredPanel::builder(&unit, &period, &first_treated, &outcome)
         .build()
         .expect("panel");
-    let est = synthdid::estimate(&long, &SynthDidOptions::default()).expect("estimate");
+    let est = synthdid().fit_data(&long).expect("estimate");
     let labels = |codes: &[u32]| -> Vec<i64> {
         codes
             .iter()
             .map(|&c| *names.label(c).expect("code"))
             .collect()
     };
-    assert_eq!(labels(&est.controls), r.row_units[..r.n0].to_vec());
-    assert_eq!(labels(&est.treated), r.row_units[r.n0..].to_vec());
+    assert_eq!(labels(est.controls()), r.row_units[..r.n0].to_vec());
+    assert_eq!(labels(est.treated()), r.row_units[r.n0..].to_vec());
     let columns = Columns::single(&r.y, r.n0, r.t0);
-    let matrix = synthdid::estimate(&columns.panel(), &SynthDidOptions::default()).unwrap();
-    assert_eq!(est.estimate, matrix.estimate);
-    assert_eq!(est.fit, matrix.fit);
+    let matrix = synthdid().fit_data(&columns.panel()).unwrap();
+    assert_eq!(est.effect(), matrix.effect());
+    assert_eq!(est.fit(), matrix.fit());
 }
 
 #[test]
@@ -573,9 +623,10 @@ fn simulated_panel_matches_synthdid_with_every_variance() {
     let scale = max_abs(&r.y);
     for (name, want) in [("synthdid", &r.synthdid), ("sc", &r.sc), ("did", &r.did)] {
         let options = config(name);
-        let est =
-            synthdid::estimate(&p, &with(&options, SynthVariance::Jackknife)).expect("estimate");
-        assert!((est.fit.noise_level - r.noise_level).abs() <= 1e-13 * r.noise_level);
+        let est = with(&options, SynthVariance::Jackknife)
+            .fit_data(&p)
+            .expect("estimate");
+        assert!((est.fit().noise_level - r.noise_level).abs() <= 1e-13 * r.noise_level);
         let tol = tolerances(&want.fit, r.n0, r.t0, scale, r.y.len(), r.y[0].len());
         check_fit(&format!("sim {name}"), &Got::single(&est), &want.fit, &tol);
         check_replicates(
@@ -587,9 +638,8 @@ fn simulated_panel_matches_synthdid_with_every_variance() {
         // The influence values reproduce the jackknife through the shared
         // variance with one cluster per unit.
         let influence = est
-            .variance
-            .as_ref()
-            .and_then(|v| v.influence.as_ref())
+            .variance()
+            .and_then(SynthReplicates::influence)
             .expect("influence");
         let se = influence
             .variance(None)
@@ -597,12 +647,13 @@ fn simulated_panel_matches_synthdid_with_every_variance() {
             .get(0, 0)
             .expect("defined")
             .sqrt();
-        let jk = est.estimate.se.expect("se");
+        let jk = est.effect().se.expect("se");
         assert!((se - jk).abs() <= 1e-12 * se, "{se} vs {jk}");
         let refit_tol = replicate_tolerance(&want.fit, r.n0, r.t0, scale, r.y.len(), r.y[0].len());
         for (method, want) in [("placebo", &want.placebo), ("bootstrap", &want.bootstrap)] {
             let want = want.as_ref().unwrap();
-            let got = synthdid::estimate(&p, &with(&options, given(method, &want.draws)))
+            let got = with(&options, given(method, &want.draws))
+                .fit_data(&p)
                 .expect("variance");
             check_replicates(
                 &format!("sim {name} {method}"),
@@ -621,69 +672,34 @@ fn options_of_synthdid_estimate_match() {
     let p = columns.panel();
     let scale = max_abs(&r.y);
     let o = &r.options;
-    let base = SynthDidOptions::default;
-    let cases: [(&str, SynthDidOptions, &Fit); 7] = [
-        (
-            "no sparsify",
-            SynthDidOptions {
-                sparsify: false,
-                ..base()
-            },
-            &o.no_sparsify,
-        ),
+    let base = synthdid;
+    let cases: [(&str, SynthDid, &Fit); 7] = [
+        ("no sparsify", base().sparsify(false), &o.no_sparsify),
         (
             "no intercepts",
-            SynthDidOptions {
-                omega_intercept: false,
-                lambda_intercept: false,
-                ..base()
-            },
+            base().omega_intercept(false).lambda_intercept(false),
             &o.no_intercepts,
         ),
-        (
-            "eta omega",
-            SynthDidOptions {
-                eta_omega: Some(0.3),
-                ..base()
-            },
-            &o.eta_omega,
-        ),
-        (
-            "noise level",
-            SynthDidOptions {
-                noise_level: Some(2.0),
-                ..base()
-            },
-            &o.noise_level,
-        ),
+        ("eta omega", base().eta_omega(0.3), &o.eta_omega),
+        ("noise level", base().noise_level(2.0), &o.noise_level),
         (
             "max iter",
-            SynthDidOptions {
-                max_iterations: 50,
-                max_iterations_pre_sparsify: 10,
-                ..base()
-            },
+            base().max_iterations(50).max_iterations_pre_sparsify(10),
             &o.max_iter,
         ),
         (
             "lambda fixed",
-            SynthDidOptions {
-                lambda: SynthWeights::Fixed(o.lambda_given.clone()),
-                ..base()
-            },
+            base().lambda(SynthWeights::Fixed(o.lambda_given.clone())),
             &o.lambda_fixed,
         ),
         (
             "lambda start",
-            SynthDidOptions {
-                lambda: SynthWeights::Start(o.lambda_given.clone()),
-                ..base()
-            },
+            base().lambda(SynthWeights::Start(o.lambda_given.clone())),
             &o.lambda_start,
         ),
     ];
     for (name, options, want) in cases {
-        let est = synthdid::estimate(&p, &options).expect("estimate");
+        let est = options.fit_data(&p).expect("estimate");
         check_fit(
             name,
             &Got::single(&est),
@@ -701,8 +717,9 @@ fn covariates_match_synthdid() {
     let scale = max_abs(&r.y).max(r.x.iter().map(|b| max_abs(b)).fold(0.0, f64::max));
     for (name, want) in [("synthdid", &r.synthdid), ("sc", &r.sc), ("did", &r.did)] {
         let options = config(name);
-        let est =
-            synthdid::estimate(&p, &with(&options, SynthVariance::Jackknife)).expect("estimate");
+        let est = with(&options, SynthVariance::Jackknife)
+            .fit_data(&p)
+            .expect("estimate");
         let tol = tolerances(&want.fit, r.n0, r.t0, scale, r.y.len(), r.y[0].len());
         check_fit(
             &format!("covariates {name}"),
@@ -726,7 +743,9 @@ fn covariates_match_synthdid() {
             } else {
                 want.bootstrap.as_ref().unwrap()
             };
-            let got = synthdid::estimate(&p, &with(&options, given(method, &want.draws))).unwrap();
+            let got = with(&options, given(method, &want.draws))
+                .fit_data(&p)
+                .unwrap();
             check_replicates(
                 &format!("covariates {method}"),
                 &Se::single(&got),
@@ -747,16 +766,17 @@ fn staggered_adoption_matches_the_cohort_by_cohort_reference() {
     let scale = max_abs(&r.y);
     for (name, want) in [("synthdid", &r.synthdid), ("did", &r.did)] {
         let options = config(name);
-        let est = synthdid::estimate_staggered(&p, &with(&options, SynthVariance::Jackknife))
+        let est = with(&options, SynthVariance::Jackknife)
+            .fit_staggered_data(&p)
             .expect("estimate");
-        assert_eq!(est.cohorts.len(), want.cohorts.len());
+        assert_eq!(est.cohorts().len(), want.cohorts.len());
         let mut tol = 0.0_f64;
         let mut refit_tol = 0.0_f64;
-        for (got, cohort) in est.cohorts.iter().zip(&want.cohorts) {
+        for (got, cohort) in est.cohorts().iter().zip(&want.cohorts) {
             assert_eq!(got.adoption, i64::try_from(cohort.adoption).unwrap());
             let t = tolerances(
                 &cohort.fit,
-                est.controls.len(),
+                est.controls().len(),
                 cohort.adoption,
                 scale,
                 n,
@@ -773,7 +793,7 @@ fn staggered_adoption_matches_the_cohort_by_cohort_reference() {
                 &t,
             );
             tol = tol.max(t.estimate);
-            let controls = est.controls.len();
+            let controls = est.controls().len();
             refit_tol = refit_tol.max(replicate_tolerance(
                 &cohort.fit,
                 controls,
@@ -784,10 +804,10 @@ fn staggered_adoption_matches_the_cohort_by_cohort_reference() {
             ));
         }
         assert!(
-            (est.estimate.estimate - want.estimate).abs() <= tol,
+            (est.effect().estimate - want.estimate).abs() <= tol,
             "{name}: aggregate"
         );
-        let event_time: Vec<f64> = est.event_time.iter().map(|e| e.estimate).collect();
+        let event_time: Vec<f64> = est.event_time().iter().map(|e| e.estimate).collect();
         assert!(
             worst(&event_time, &want.event_time) <= tol,
             "{name}: event time"
@@ -799,7 +819,8 @@ fn staggered_adoption_matches_the_cohort_by_cohort_reference() {
             tol,
         );
         for (method, want) in [("placebo", &want.placebo), ("bootstrap", &want.bootstrap)] {
-            let got = synthdid::estimate_staggered(&p, &with(&options, given(method, &want.draws)))
+            let got = with(&options, given(method, &want.draws))
+                .fit_staggered_data(&p)
                 .unwrap();
             check_replicates(
                 &format!("staggered {name} {method}"),
@@ -818,13 +839,13 @@ fn one_cohort_is_the_single_date_estimate() {
     let r = reference().sim;
     let columns = Columns::single(&r.y, r.n0, r.t0);
     let p = columns.panel();
-    let options = with(&SynthDidOptions::default(), seeded("placebo", 20, 7));
-    let single = synthdid::estimate(&p, &options).unwrap();
-    let staggered = synthdid::estimate_staggered(&p, &options).unwrap();
-    assert_eq!(single.estimate, staggered.estimate);
-    assert_eq!(single.effect_curve, staggered.event_time);
-    assert_eq!(single.variance, staggered.variance);
-    assert_eq!(single.fit, staggered.cohorts[0].fit);
+    let options = with(&synthdid(), seeded("placebo", 20, 7));
+    let single = options.fit_data(&p).unwrap();
+    let staggered = options.fit_staggered_data(&p).unwrap();
+    assert_eq!(single.effect(), staggered.effect());
+    assert_eq!(single.effect_curve(), staggered.event_time());
+    assert_eq!(single.variance(), staggered.variance());
+    assert_eq!(single.fit(), &staggered.cohorts()[0].fit);
 }
 
 /// The seeded placebo and bootstrap against R's own, which used R's
@@ -846,15 +867,15 @@ fn seeded_draws_agree_with_r_within_monte_carlo_error() {
             r.synthdid.bootstrap.as_ref().unwrap()
         };
         let b = want.replicates.len();
-        let options = with(&SynthDidOptions::default(), seeded(method, b, 20_261_125));
-        let got = synthdid::estimate(&p, &options).unwrap();
+        let options = with(&synthdid(), seeded(method, b, 20_261_125));
+        let got = options.fit_data(&p).unwrap();
         let u = &want.replicates;
         let mean = u.iter().sum::<f64>() / b as f64;
         let m2 = u.iter().map(|v| (v - mean).powi(2)).sum::<f64>() / b as f64;
         let m4 = u.iter().map(|v| (v - mean).powi(4)).sum::<f64>() / b as f64;
         let kurtosis = m4 / (m2 * m2);
         let relative = ((kurtosis - 1.0) / (4.0 * b as f64)).sqrt() * 2.0_f64.sqrt();
-        let se = got.estimate.se.unwrap();
+        let se = got.effect().se.unwrap();
         eprintln!(
             "{method}: epistat {se:.4}, R {:.4}, allowed {:.4}",
             want.se,
@@ -872,10 +893,10 @@ fn seeded_variance_does_not_depend_on_threads() {
     assert_same_on_threads(|| {
         let mut out = Vec::new();
         for method in ["placebo", "bootstrap"] {
-            let options = with(&SynthDidOptions::default(), seeded(method, 16, 11));
-            let e = synthdid::estimate(&p, &options).unwrap();
-            out.extend(e.variance.unwrap().replicates);
-            out.push(e.estimate.estimate);
+            let options = with(&synthdid(), seeded(method, 16, 11));
+            let e = options.fit_data(&p).unwrap();
+            out.extend(e.variance().unwrap().replicates());
+            out.push(e.effect().estimate);
         }
         out
     });
@@ -887,13 +908,13 @@ fn singleton_clusters_are_the_unit_jackknife() {
     let r = reference().sim;
     let plain = Columns::single(&r.y, r.n0, r.t0);
     let clustered = Columns::single(&r.y, r.n0, r.t0).with_clusters(|u| u);
-    let options = with(&SynthDidOptions::default(), SynthVariance::Jackknife);
-    let a = synthdid::estimate(&plain.panel(), &options).unwrap();
-    let b = synthdid::estimate(&clustered.panel(), &options).unwrap();
-    assert_eq!(a.estimate, b.estimate);
-    let (a, b) = (a.variance.unwrap(), b.variance.unwrap());
-    assert_eq!(a.replicates, b.replicates);
-    assert!(a.influence.is_some() && b.influence.is_none());
+    let options = with(&synthdid(), SynthVariance::Jackknife);
+    let a = options.fit_data(&plain.panel()).unwrap();
+    let b = options.fit_data(&clustered.panel()).unwrap();
+    assert_eq!(a.effect(), b.effect());
+    let (a, b) = (a.variance().unwrap(), b.variance().unwrap());
+    assert_eq!(a.replicates(), b.replicates());
+    assert!(a.influence().is_some() && b.influence().is_none());
 }
 
 #[test]
@@ -901,21 +922,18 @@ fn refuses_what_it_cannot_estimate() {
     use epistat_core::Classify;
     let r = reference().sim;
     let n = r.y.len();
-    let default = SynthDidOptions::default();
+    let default = synthdid();
     // No treated unit, every unit treated, treatment from the first period.
     let none = Columns::new(&r.y, &vec![None; n]);
-    assert_eq!(
-        synthdid::estimate(&none.panel(), &default).unwrap_err(),
-        Error::NoTreatment
-    );
+    assert_eq!(default.fit_data(&none.panel()).failed(), Error::NoTreatment);
     let all = Columns::new(&r.y, &vec![Some(r.t0); n]);
     assert_eq!(
-        synthdid::estimate(&all.panel(), &default).unwrap_err(),
+        default.fit_data(&all.panel()).failed(),
         Error::NoNeverTreated
     );
     let first = Columns::single(&r.y, r.n0, 0);
     assert!(matches!(
-        synthdid::estimate(&first.panel(), &default).unwrap_err(),
+        default.fit_data(&first.panel()).failed(),
         Error::Adoption { .. }
     ));
     // Two adoption periods are the staggered estimator's.
@@ -924,68 +942,54 @@ fn refuses_what_it_cannot_estimate() {
         .collect();
     let two = Columns::new(&r.y, &two);
     assert!(matches!(
-        synthdid::estimate(&two.panel(), &default).unwrap_err(),
+        default.fit_data(&two.panel()).failed(),
         Error::Unsupported { .. }
     ));
-    assert!(synthdid::estimate_staggered(&two.panel(), &default).is_ok());
+    assert!(default.fit_staggered_data(&two.panel()).is_ok());
     // One pre-period leaves no first difference for the noise level.
     let one = Columns::single(&r.y, r.n0, 1);
-    assert_eq!(
-        synthdid::estimate(&one.panel(), &default).unwrap_err(),
-        Error::NoiseLevel
-    );
-    let given_noise = SynthDidOptions {
-        noise_level: Some(1.0),
-        ..SynthDidOptions::default()
-    };
-    assert!(synthdid::estimate(&one.panel(), &given_noise).is_ok());
+    assert_eq!(default.fit_data(&one.panel()).failed(), Error::NoiseLevel);
+    let given_noise = synthdid().noise_level(1.0);
+    assert!(given_noise.fit_data(&one.panel()).is_ok());
     let columns = Columns::single(&r.y, r.n0, r.t0);
     let p = columns.panel();
     let bad = [vec![0; r.n0]];
-    let error = synthdid::estimate(&p, &with(&default, given("placebo", &bad))).unwrap_err();
-    assert_eq!(error.code(), "input.domain");
+    let error = with(&default, given("placebo", &bad)).fit_data(&p).failed();
+    assert_eq!(error.code(), Concept::Domain);
     let bad = [(0..r.n0).collect::<Vec<_>>(), vec![0; r.n0]];
     assert_eq!(
-        synthdid::estimate(&p, &with(&default, given("placebo", &bad))).unwrap_err(),
+        with(&default, given("placebo", &bad)).fit_data(&p).failed(),
         Error::Draw { replicate: 1 }
     );
     // A bootstrap draw of controls only is refused rather than redrawn.
     let bad = [vec![0; n], vec![0; n]];
     assert_eq!(
-        synthdid::estimate(&p, &with(&default, given("bootstrap", &bad))).unwrap_err(),
+        with(&default, given("bootstrap", &bad))
+            .fit_data(&p)
+            .failed(),
         Error::Draw { replicate: 0 }
     );
-    let error = synthdid::estimate(&p, &with(&default, seeded("bootstrap", 1, 3))).unwrap_err();
-    assert_eq!(error.code(), "input.domain");
+    let error = with(&default, seeded("bootstrap", 1, 3))
+        .fit_data(&p)
+        .failed();
+    assert_eq!(error.code(), Concept::Domain);
     // Ten treated units and twelve controls: too few controls for the placebo.
     let small = Columns::single(&r.y[r.n0 - 12..], 12, r.t0);
-    let did = with(&SynthDidOptions::did(), seeded("placebo", 2, 1));
-    assert!(synthdid::estimate(&small.panel(), &did).is_ok());
+    let did = with(&SynthDid::did(), seeded("placebo", 2, 1));
+    assert!(did.fit_data(&small.panel()).is_ok());
     let tiny = Columns::single(&r.y[r.n0 - 10..], 10, r.t0);
-    assert_eq!(
-        synthdid::estimate(&tiny.panel(), &did).unwrap_err(),
-        Error::PlaceboControls
-    );
+    assert_eq!(did.fit_data(&tiny.panel()).failed(), Error::PlaceboControls);
     // Weight vectors do not carry across cohorts.
     let s = reference().staggered;
     let sp = Columns::new(&s.y, &s.adoption);
-    let options = SynthDidOptions {
-        lambda: SynthWeights::Start(vec![1.0]),
-        ..SynthDidOptions::default()
-    };
+    let options = synthdid().lambda(SynthWeights::Start(vec![1.0]));
     assert!(matches!(
-        synthdid::estimate_staggered(&sp.panel(), &options).unwrap_err(),
+        options.fit_staggered_data(&sp.panel()).failed(),
         Error::Unsupported { .. }
     ));
     // Weights of the wrong length.
-    let options = SynthDidOptions {
-        lambda: SynthWeights::Fixed(vec![1.0]),
-        ..SynthDidOptions::default()
-    };
-    assert_eq!(
-        synthdid::estimate(&p, &options).unwrap_err().code(),
-        "input.length"
-    );
+    let options = synthdid().lambda(SynthWeights::Fixed(vec![1.0]));
+    assert_eq!(options.fit_data(&p).failed().code(), Concept::Length);
     // An unbalanced panel and prior weights.
     let unit = [0, 0, 1];
     let period = [0, 1, 0];
@@ -994,10 +998,7 @@ fn refuses_what_it_cannot_estimate() {
     let unbalanced = StaggeredPanel::builder(&unit, &period, &first[..], &y)
         .build()
         .unwrap();
-    assert_eq!(
-        synthdid::estimate(&unbalanced, &default).unwrap_err(),
-        Error::Unbalanced
-    );
+    assert_eq!(default.fit_data(&unbalanced).failed(), Error::Unbalanced);
     let weights = vec![1.0; columns.outcome.len()];
     let weighted = StaggeredPanel::builder(
         &columns.unit,
@@ -1009,7 +1010,7 @@ fn refuses_what_it_cannot_estimate() {
     .build()
     .unwrap();
     assert!(matches!(
-        synthdid::estimate(&weighted, &default).unwrap_err(),
+        default.fit_data(&weighted).failed(),
         Error::Unsupported { .. }
     ));
 }
@@ -1033,23 +1034,23 @@ fn staggered_labels_and_clusters() {
     let outcome = s.y.concat();
     let pairs: Vec<u32> = unit.iter().map(|u| (u - 100) / 2).collect();
     let p = StaggeredPanel::builder(&unit, &period, &first_treated, &outcome)
-        .clusters(&pairs)
+        .cluster(&pairs)
         .build()
         .unwrap();
-    let options = with(&SynthDidOptions::default(), SynthVariance::Jackknife);
-    let est = synthdid::estimate_staggered(&p, &options).unwrap();
-    assert!((est.estimate.estimate - s.synthdid.estimate).abs() < 1e-12);
-    assert!(est.cohorts.iter().all(|c| c.adoption >= 2001));
+    let options = with(&synthdid(), SynthVariance::Jackknife);
+    let est = options.fit_staggered_data(&p).unwrap();
+    assert!((est.effect().estimate - s.synthdid.estimate).abs() < 1e-12);
+    assert!(est.cohorts().iter().all(|c| c.adoption >= 2001));
     assert_eq!(
-        est.controls[0],
+        est.controls()[0],
         100 + u32::try_from(s.adoption.iter().position(Option::is_none).unwrap()).unwrap()
     );
     // The units are independent, so the cluster jackknife estimates the same
     // standard error as the unit jackknife; half of it is far outside the
     // error of either estimate.
-    let replicates = est.variance.as_ref().unwrap();
-    assert_eq!(replicates.replicates.len(), n.div_ceil(2));
-    let se = est.estimate.se.expect("defined");
+    let replicates = est.variance().unwrap();
+    assert_eq!(replicates.replicates().len(), n.div_ceil(2));
+    let se = est.effect().se.expect("defined");
     assert!(se.is_finite() && se > 0.5 * s.synthdid.jackknife.se, "{se}");
     // A unit treated in the first period is refused.
     let mut first = first_treated.clone();
@@ -1061,7 +1062,7 @@ fn staggered_labels_and_clusters() {
         .build()
         .unwrap();
     assert_eq!(
-        synthdid::estimate_staggered(&p, &SynthDidOptions::default()).unwrap_err(),
+        synthdid().fit_staggered_data(&p).failed(),
         Error::Adoption {
             unit: 100 + u32::try_from(victim).unwrap()
         }
