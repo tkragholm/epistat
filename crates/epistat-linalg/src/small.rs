@@ -48,6 +48,8 @@
 //! 1. Golub GH, Van Loan CF. Matrix Computations. 4th ed. Baltimore: Johns
 //!    Hopkins University Press; 2013. Sections 3.1 and 4.2.
 
+use epistat_kernels::math;
+
 use crate::Error;
 use crate::error::check_length;
 
@@ -126,7 +128,7 @@ pub fn log_det_from_cholesky(l: &[f64], k: usize) -> Result<f64, Error> {
     check(l, k, k)?;
     let mut sum = 0.0;
     for i in 0..k {
-        sum += l[i * k + i].ln();
+        sum += math::ln(l[i * k + i]);
     }
     Ok(2.0 * sum)
 }
@@ -383,7 +385,7 @@ mod tests {
         let det = 4.0 * (3.0 * 2.0 - 0.25) - 2.0 * (2.0 * 2.0 - 0.2) + 0.4 * (1.0 - 1.2);
         // Three logarithms of values near 2, each within an ulp, and their sum:
         // a few units of 2^-52 on a value near 3.
-        assert!((log_det_from_cholesky(&l, 3).unwrap() - f64::ln(det)).abs() < 1e-14);
+        assert!((log_det_from_cholesky(&l, 3).unwrap() - math::ln(det)).abs() < 1e-14);
     }
 
     #[test]
