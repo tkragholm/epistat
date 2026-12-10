@@ -418,7 +418,7 @@ fn check_r_never_treated(period: &[i64], first_treated: &[Option<i64>]) -> Resul
             value: 0.0,
             domain: "a period, or None for never treated: R's did codes never treated as 0, \
                      which here is a cohort treated before the panel; pass None, or convert \
-                     R's column with epistat_did::cohort::from_r",
+                     R's column with epistat_did::cohort_from_r",
             row: Some(row),
         });
     }
