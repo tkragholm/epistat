@@ -199,7 +199,7 @@ impl MsmWeights {
             key,
             treatment: treatment.values(),
             design: denominator.x(),
-            numerator: numerator.as_ref().map(|d| d.x()),
+            numerator: numerator.as_ref().map(epistat_linalg::design::Design::x),
             weight,
         };
         let mut fit = self.fit_data(&input)?;
@@ -495,8 +495,8 @@ impl MsmOutcome {
             .cluster
             .as_deref()
             .map(|name| -> Result<Vec<u32>> {
-                let coded = Role::new("cluster", name).code(table, self.cluster_order)?;
-                let codes = coded.codes().values();
+                let column = Role::new("cluster", name).code(table, self.cluster_order)?;
+                let codes = column.codes().values();
                 weights
                     .unit_start
                     .iter()

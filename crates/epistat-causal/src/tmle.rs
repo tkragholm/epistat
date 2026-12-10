@@ -1045,7 +1045,7 @@ fn prepare<'a>(
             }
             (lower, lower0, Some(bounds))
         }
-        _ => {
+        PropensityRule::Trim { .. } => {
             return Err(Error::Unsupported {
                 what: "trimming the propensity; truncate it instead",
             });
@@ -1242,8 +1242,8 @@ fn covariate_fit(
             Model::Fluctuation,
         )?)
         .ok();
-    let iterations = fit.as_ref().map_or(0, |fit| fit.iterations());
-    let fit = fit.filter(|fit| fit.converged());
+    let iterations = fit.as_ref().map_or(0, epistat_glm::GlmFit::iterations);
+    let fit = fit.filter(epistat_glm::GlmFit::converged);
     let fitted = [0, 1].map(|j| {
         fit.as_ref().and_then(|fit| {
             fluctuation_coefficient(

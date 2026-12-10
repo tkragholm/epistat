@@ -201,7 +201,7 @@ pub fn empty_cells(input: &CellInput<'_>) -> Result<Cells> {
         })
         .collect();
     Ok(Cells {
-        n_cells,
+        cell_count: n_cells,
         n_persons: empty.iter().map(|c| c.n_treated + c.n_controls).sum(),
         weight: compensated(empty.iter().map(|c| c.weight_treated + c.weight_controls)),
         empty,

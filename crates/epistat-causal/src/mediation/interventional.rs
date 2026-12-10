@@ -449,7 +449,7 @@ pub(crate) fn mediate_interventional(
         phi.extend(&beta);
         let variance = linear.then(|| {
             let mut column = vec![0.0; n];
-            let s2 = residual_variance_influence(y, &fit.fitted(), &omega, &mut column);
+            let s2 = residual_variance_influence(y, fit.fitted(), &omega, &mut column);
             phi.push(s2);
             column
         });
@@ -664,8 +664,7 @@ impl MediateInterventional {
             confounder: bound
                 .confounder
                 .as_ref()
-                .map(|c| c.values())
-                .unwrap_or_default(),
+                .map_or_default(epistat_core::Col::values),
             covariates: bound.covariates.x(),
             weight: bound.case_weights()?,
             cluster: bound.cluster(),

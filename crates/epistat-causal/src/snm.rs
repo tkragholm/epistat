@@ -541,7 +541,7 @@ pub(crate) fn g_estimation(input: &GestInput<'_>, opts: &GestOptions) -> Result<
                 &data,
                 model,
             )?;
-            check_separation_in(model, &fit.fitted())?;
+            check_separation_in(model, fit.fitted())?;
             Some((design, data, fit, gamma))
         }
         None => None,
@@ -595,7 +595,7 @@ pub(crate) fn g_estimation(input: &GestInput<'_>, opts: &GestOptions) -> Result<
             &propensity_data,
             model,
         )?;
-        check_separation(&pfit.fitted())?;
+        check_separation(pfit.fitted())?;
         // The treatments and blip designs of the later stages, for their
         // `B_j`.
         let later: Vec<(&[f64], MatRef<'_, f64>)> = if estimated {
@@ -612,7 +612,7 @@ pub(crate) fn g_estimation(input: &GestInput<'_>, opts: &GestOptions) -> Result<
             x: stage.treatment_free,
             h: stage.blip,
             a: stage.treatment,
-            ahat: &pfit.fitted(),
+            ahat: pfit.fitted(),
             z,
             later: &later,
             association: association.as_ref().map(|(design, ..)| *design),

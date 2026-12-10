@@ -484,7 +484,7 @@ impl IpwFit {
     /// errors: `NoSmallSample` without clusters, `SmallSample` with them.
     #[must_use]
     pub const fn influence(&self) -> &Influence {
-        &self.means.influence()
+        self.means.influence()
     }
 
     /// The weight of each person, to be multiplied with the case weight.

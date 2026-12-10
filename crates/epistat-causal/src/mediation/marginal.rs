@@ -282,7 +282,7 @@ pub(crate) fn finish(
         None
     };
     Ok(MarginalMediation {
-        level: level,
+        level,
         nested,
         controlled_direct,
         pure_direct,

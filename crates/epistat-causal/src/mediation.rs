@@ -1038,7 +1038,7 @@ fn parameter_covariance(
         MatMut::from_column_major_slice_mut(second, n, pt),
     )?;
     if opts.mediator_model == Regression::Linear {
-        residual_variance_influence(input.mediator, &f.mediator.fitted(), omega, last);
+        residual_variance_influence(input.mediator, f.mediator.fitted(), omega, last);
     }
     let influence = Influence::from_values(
         values,

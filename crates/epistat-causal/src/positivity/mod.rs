@@ -236,7 +236,7 @@ impl Cell {
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 pub struct Cells {
-    n_cells: usize,
+    cell_count: usize,
     empty: Vec<Cell>,
     n_persons: usize,
     weight: f64,
@@ -249,7 +249,7 @@ impl Cells {
     /// The number of cells with persons of positive weight.
     #[must_use]
     pub const fn n_cells(&self) -> usize {
-        self.n_cells
+        self.cell_count
     }
 
     /// The cells with persons in one arm and none in the other, in increasing
@@ -579,11 +579,11 @@ impl EmptyCells {
                     .map_err(Error::from)
             })
             .collect::<Result<Vec<_>>>()?;
-        let codes: Vec<&[u32]> = coded.iter().map(|c| c.codes().values()).collect();
+        let columns: Vec<&[u32]> = coded.iter().map(|c| c.codes().values()).collect();
         let weights = WeightRole::read(table, self.weights.as_ref(), None)?;
         let input = CellInput {
             treatment: a.values(),
-            covariates: &codes,
+            covariates: &columns,
             weight: weights.case_weights()?,
         };
         let mut cells = empty_cells(&input)?;
@@ -690,7 +690,7 @@ impl core::fmt::Display for Cells {
             f,
             "{} of {} covariate cells have persons in one arm only, {} persons",
             self.empty.len(),
-            self.n_cells,
+            self.cell_count,
             self.n_persons
         )?;
         let lines = self.diagnostics.to_string();

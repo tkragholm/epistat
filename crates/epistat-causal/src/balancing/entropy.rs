@@ -277,7 +277,7 @@ impl EntropyBalance {
             treatment: treated.values(),
             covariates: expanded.as_ref().map_or_else(|| x.x(), Mat::as_ref),
             sample_weight: weights.case_weights()?,
-            base_weight: base.as_ref().map(|b| b.values()),
+            base_weight: base.as_ref().map(epistat_core::Col::values),
         };
         let mut fit = self.compute(&input)?;
         fit.diagnostics = kept.record(fit.diagnostics);

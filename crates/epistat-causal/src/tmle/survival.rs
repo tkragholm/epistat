@@ -410,7 +410,7 @@ fn target_arm(c: &Common<'_>, treated: bool) -> Result<Arm> {
                 what,
             )?)
             .ok()
-            .filter(|fit| fit.converged());
+            .filter(epistat_glm::GlmFit::converged);
         let fitted = fit.as_ref().and_then(|fit| {
             fluctuation_coefficient(
                 fit,
@@ -559,7 +559,7 @@ pub(crate) fn tmle_survival(
             }
             lower
         }
-        _ => {
+        PropensityRule::Trim { .. } => {
             return Err(Error::Unsupported {
                 what: "trimming the propensity; truncate it instead",
             });

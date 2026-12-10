@@ -326,7 +326,7 @@ pub(crate) fn mediate_weighting(
         let linear = opts.mediator_model == Regression::Linear;
         let mut s2_column = vec![0.0; n];
         let s2 = linear.then(|| {
-            residual_variance_influence(input.mediator, &fit.fitted(), &omega, &mut s2_column)
+            residual_variance_influence(input.mediator, fit.fitted(), &omega, &mut s2_column)
         });
         let designs = [x(level(false)), x(level(true))];
         let eta: [Vec<f64>; 2] = core::array::from_fn(|l| {
