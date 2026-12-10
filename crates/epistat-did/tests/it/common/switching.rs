@@ -5,7 +5,7 @@
 #![allow(clippy::float_cmp, reason = "a weight of exactly 1 is the default")]
 
 use epistat_core::{Codes, Panel};
-use epistat_did::SwitchingPanel;
+use epistat_did::engine::SwitchingPanel;
 use epistat_linalg::Mat;
 
 /// One input row with the caller's labels.
@@ -138,10 +138,10 @@ impl Columns {
             b = b.strata(s);
         }
         if let Some(c) = &self.clusters {
-            b = b.clusters(c);
+            b = b.cluster(c);
         }
         if let Some(s) = &self.subgroups {
-            b = b.subgroups(s);
+            b = b.by(s);
         }
         if let Some(h) = &self.het {
             b = b.het_covariates(h.as_ref());

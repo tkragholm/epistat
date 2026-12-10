@@ -1,4 +1,4 @@
-//! Properties of `dcdh::estimate` that hold without a reference: exact
+//! Properties of `Dcdh::fit_data` that hold without a reference: exact
 //! effects on outcomes without noise, also with group-specific linear trends
 //! under `trends_lin`, the same switchers at every horizon under
 //! `same_switchers`, `by` with one level, independence of the thread count,
@@ -16,8 +16,9 @@
 
 use crate::switching;
 
-use epistat_core::{Classify, InputError};
-use epistat_did::{Dcdh, DcdhOptions, DcdhSwitchers, Error, SwitchingPanel, dcdh};
+use epistat_core::{Classify, Concept, FitError, InputError};
+use epistat_did::engine::{SwitchingPanel, dcdh_by};
+use epistat_did::{Dcdh, DcdhFit, DcdhSwitchers, Error};
 use switching::{Columns, Row};
 
 const EPS: f64 = f64::EPSILON;
@@ -39,8 +40,10 @@ fn row(group: i64, time: i64, d: f64, y: f64) -> Row {
     Row::new(group, time, d, y)
 }
 
-fn estimate(rows: &[Row], options: &DcdhOptions) -> Result<Dcdh, Error> {
-    dcdh::estimate(&Columns::new(rows).panel(), options)
+fn estimate(rows: &[Row], options: &Dcdh) -> Result<DcdhFit, Error> {
+    options
+        .fit_data(&Columns::new(rows).panel())
+        .map_err(FitError::into_error)
 }
 
 /// The value of an estimate.
@@ -74,22 +77,14 @@ fn absorbing() -> Vec<Row> {
 fn noiseless_absorbing_effects_are_exact() {
     let rows = absorbing();
     let tol = 16.0 * rows.len() as f64 * EPS;
-    let r = estimate(
-        &rows,
-        &DcdhOptions {
-            effects: 4,
-            placebo: 2,
-            ..DcdhOptions::default()
-        },
-    )
-    .expect("estimate");
-    assert_eq!(r.effects.len(), 4);
-    for (l, e) in r.effects.iter().enumerate() {
+    let r = estimate(&rows, &Dcdh::new().effects(4).placebo(2)).expect("estimate");
+    assert_eq!(r.effects().len(), 4);
+    for (l, e) in r.effects().iter().enumerate() {
         let want = 1.0 + 0.5 * l as f64;
         let got = value(e).expect("effect");
         assert!((got - want).abs() <= tol * want, "effect {}: {got}", l + 1);
     }
-    for p in &r.placebos {
+    for p in r.placebos() {
         assert!(value(p).expect("placebo").abs() <= tol, "placebo");
     }
 }
@@ -105,18 +100,9 @@ fn trends_lin_removes_group_trends() {
         *r.outcome.as_mut().expect("outcome") += slope * r.time as f64;
     }
     let tol = 16.0 * rows.len() as f64 * EPS * 8.0;
-    let r = estimate(
-        &rows,
-        &DcdhOptions {
-            effects: 4,
-            placebo: 2,
-            trends_lin: true,
-            ..DcdhOptions::default()
-        },
-    )
-    .expect("estimate");
-    assert_eq!(r.effects.len(), 4);
-    for (l, e) in r.effects.iter().enumerate() {
+    let r = estimate(&rows, &Dcdh::new().effects(4).placebo(2).trends_lin(true)).expect("estimate");
+    assert_eq!(r.effects().len(), 4);
+    for (l, e) in r.effects().iter().enumerate() {
         let want = 1.0 + 0.5 * l as f64;
         let got = value(e).expect("effect");
         assert!(
@@ -125,21 +111,14 @@ fn trends_lin_removes_group_trends() {
             l + 1
         );
     }
-    for p in &r.placebos {
+    for p in r.placebos() {
         assert!(value(p).expect("placebo").abs() <= 2.0 * tol, "placebo");
     }
-    assert!(r.average_total_effect.estimate.is_none());
+    assert!(r.average_total_effect().estimate.is_none());
     // Without the option the trends, which differ by cohort, bias the
     // effects.
-    let plain = estimate(
-        &rows,
-        &DcdhOptions {
-            effects: 4,
-            ..DcdhOptions::default()
-        },
-    )
-    .expect("estimate");
-    assert!((value(&plain.effects[3]).expect("effect") - 2.5).abs() > 0.01);
+    let plain = estimate(&rows, &Dcdh::new().effects(4)).expect("estimate");
+    assert!((value(&plain.effects()[3]).expect("effect") - 2.5).abs() > 0.01);
 }
 
 #[test]
@@ -147,23 +126,21 @@ fn same_switchers_are_the_same_at_every_horizon() {
     let rows = moving(2, 1.0, 11);
     let r = estimate(
         &rows,
-        &DcdhOptions {
-            effects: 3,
-            placebo: 2,
-            same_switchers: true,
-            same_switchers_pl: true,
-            ..DcdhOptions::default()
-        },
+        &Dcdh::new()
+            .effects(3)
+            .placebo(2)
+            .same_switchers(true)
+            .same_switchers_pl(true),
     )
     .expect("estimate");
     // The placebos keep those of the effects' switchers that also allow
     // every placebo.
-    let (n, n_pl) = (r.effects[0].n_switchers, r.placebos[0].n_switchers);
+    let (n, n_pl) = (r.effects()[0].n_switchers, r.placebos()[0].n_switchers);
     assert!(n > 0.0 && n_pl > 0.0 && n_pl <= n);
-    for e in &r.effects {
+    for e in r.effects() {
         assert_eq!(e.n_switchers, n, "switchers at {}", e.relative_period);
     }
-    for e in &r.placebos {
+    for e in r.placebos() {
         assert_eq!(e.n_switchers, n_pl, "switchers at {}", e.relative_period);
     }
 }
@@ -171,14 +148,10 @@ fn same_switchers_are_the_same_at_every_horizon() {
 #[test]
 fn by_with_one_level_is_the_whole_panel() {
     let rows = moving(3, 0.7, 5);
-    let config = DcdhOptions {
-        effects: 2,
-        placebo: 1,
-        ..DcdhOptions::default()
-    };
+    let config = Dcdh::new().effects(2).placebo(1);
     let whole = estimate(&rows, &config).expect("estimate");
     let columns = Columns::new(&rows).with_subgroups(&vec![4; rows.len()]);
-    let by = dcdh::by(&columns.panel(), &config).expect("by");
+    let by = dcdh_by(&columns.panel(), &config).expect("by");
     assert_eq!(by.len(), 1);
     assert_eq!(
         columns.subgroups_of.as_ref().unwrap().label(by[0].level),
@@ -222,19 +195,17 @@ fn average_total_effect_is_the_contemporaneous_effect() {
         for switchers in [DcdhSwitchers::Both, DcdhSwitchers::In, DcdhSwitchers::Out] {
             let r = estimate(
                 &rows,
-                &DcdhOptions {
-                    effects: 3,
-                    switchers,
-                    dont_drop_larger_lower: true,
-                    ..DcdhOptions::default()
-                },
+                &Dcdh::new()
+                    .effects(3)
+                    .switchers(switchers)
+                    .dont_drop_larger_lower(true),
             );
             let Ok(r) = r else {
                 assert!(matches!(r, Err(Error::NoEffect)));
                 continue;
             };
             ran += 1;
-            let got = value(&r.average_total_effect).expect("average");
+            let got = value(r.average_total_effect()).expect("average");
             assert!(
                 (got - 1.7).abs() <= tol * 1.7,
                 "{levels} levels, {switchers:?}: {got}"
@@ -250,21 +221,13 @@ fn average_total_effect_is_the_contemporaneous_effect() {
 #[test]
 fn results_do_not_depend_on_the_thread_count() {
     let rows = moving(3, 0.8, 5);
-    let plain = DcdhOptions {
-        effects: 3,
-        placebo: 2,
-        ..DcdhOptions::default()
-    };
+    let plain = Dcdh::new().effects(3).placebo(2);
     let configs = [
-        plain,
-        DcdhOptions {
-            trends_lin: true,
-            ..plain
-        },
-        DcdhOptions {
-            bootstrap: Some(epistat_core::Bootstrap::new(7, epistat_core::Seed(3))),
-            ..plain
-        },
+        plain.clone(),
+        plain.clone().trends_lin(true),
+        plain
+            .clone()
+            .bootstrap(epistat_core::Bootstrap::new(7, epistat_core::Seed(3))),
     ];
     for config in configs {
         let runs = epistat_testkit::on_threads(&[1, 2, 3, 4, 8, 12], || {
@@ -279,11 +242,7 @@ fn results_do_not_depend_on_the_thread_count() {
 #[test]
 fn clusters_of_one_group_give_the_unclustered_inference() {
     let rows = moving(2, 0.8, 9);
-    let config = DcdhOptions {
-        effects: 2,
-        placebo: 1,
-        ..DcdhOptions::default()
-    };
+    let config = Dcdh::new().effects(2).placebo(1);
     let plain = estimate(&rows, &config).expect("estimate");
     let clustered_rows: Vec<Row> = rows
         .iter()
@@ -293,11 +252,11 @@ fn clusters_of_one_group_give_the_unclustered_inference() {
         })
         .collect();
     let clustered = estimate(&clustered_rows, &config).expect("estimate");
-    for (a, b) in plain.effects.iter().zip(&clustered.effects) {
+    for (a, b) in plain.effects().iter().zip(clustered.effects()) {
         assert_eq!(a.estimate, b.estimate);
     }
-    assert_eq!(plain.covariance, clustered.covariance);
-    assert_eq!(plain.influence, clustered.influence);
+    assert_eq!(plain.covariance(), clustered.covariance());
+    assert_eq!(plain.influence(), clustered.influence());
 }
 
 /// The reported variance, `sum_g psi_g^2 / G^2`, does not centre the
@@ -313,20 +272,12 @@ fn the_influence_function_gives_the_standard_errors() {
         *r.outcome.as_mut().expect("outcome") += rng.next() - 0.5;
     }
     let tol = 16.0 * rows.len() as f64 * EPS;
-    let r = estimate(
-        &rows,
-        &DcdhOptions {
-            effects: 3,
-            placebo: 2,
-            ..DcdhOptions::default()
-        },
-    )
-    .expect("estimate");
-    let influence = r.influence.as_ref().expect("influence");
-    assert_eq!(influence.units(), Some(&r.units[..]));
+    let r = estimate(&rows, &Dcdh::new().effects(3).placebo(2)).expect("estimate");
+    let influence = r.influence().expect("influence");
+    assert_eq!(influence.units(), Some(r.units()));
     let centred = influence.variance(None).expect("variance");
-    let g = r.n_units as f64;
-    let terms: Vec<_> = r.effects.iter().chain(&r.placebos).collect();
+    let g = r.n_units() as f64;
+    let terms: Vec<_> = r.effects().iter().chain(r.placebos()).collect();
     for (j, t) in terms.iter().enumerate() {
         let se = t.estimate.and_then(|e| e.se).expect("se");
         let psi = influence.column(j);
@@ -345,45 +296,32 @@ fn the_influence_function_gives_the_standard_errors() {
 #[test]
 fn invalid_input_is_refused() {
     let rows = absorbing();
-    let config = DcdhOptions::default();
-    let input = |r: Result<Dcdh, Error>| match r {
+    let config = Dcdh::new();
+    let input = |r: Result<DcdhFit, Error>| match r {
         Err(Error::Input(e)) => e,
         other => panic!("expected an input error, got {other:?}"),
     };
     let empty =
         SwitchingPanel::builder(&[], &[], &[] as &[Option<f64>], &[] as &[Option<f64>]).build();
     assert!(matches!(empty, Err(Error::Input(InputError::Empty { .. }))));
-    let error = input(estimate(
-        &rows,
-        &DcdhOptions {
-            effects: 0,
-            ..config
-        },
-    ));
-    assert_eq!(error.code(), "input.domain");
+    let error = input(estimate(&rows, &config.clone().effects(0)));
+    assert_eq!(error.code(), Concept::Domain);
     let error = estimate(
         &rows,
-        &DcdhOptions {
-            bootstrap: Some(epistat_core::Bootstrap::new(1, epistat_core::Seed(3))),
-            ..config
-        },
+        &config
+            .clone()
+            .bootstrap(epistat_core::Bootstrap::new(1, epistat_core::Seed(3))),
     );
-    assert_eq!(error.map(|_| ()).unwrap_err().code(), "input.domain");
+    assert_eq!(error.map(|_| ()).unwrap_err().code(), Concept::Domain);
     assert!(matches!(
-        estimate(
-            &rows,
-            &DcdhOptions {
-                same_switchers_pl: true,
-                ..config
-            }
-        ),
+        estimate(&rows, &config.clone().same_switchers_pl(true)),
         Err(Error::Unsupported { .. })
     ));
     let (unit, period) = ([0, 0, 1, 1], [1, 2, 1, 2]);
     let y = [Some(0.0); 4];
     let d = [Some(0.0), Some(1.0), Some(0.0), Some(0.0)];
     let nested = SwitchingPanel::builder(&unit, &period, &y[..], &d[..])
-        .clusters(&[0, 1, 2, 2])
+        .cluster(&[0, 1, 2, 2])
         .build();
     assert_eq!(
         nested.map(|p| p.len()),
@@ -411,8 +349,8 @@ fn bad_columns_are_input_errors() {
     let d = panel.treatment().to_vec();
     let y: Vec<f64> = panel.outcome().iter().map(|v| v.unwrap()).collect();
     let reversed: Vec<i64> = period.iter().rev().copied().collect();
-    let options = DcdhOptions::default();
-    assert_rejects_bad_input("dcdh::estimate", |bad| {
+    let options = Dcdh::new();
+    assert_rejects_bad_input("Dcdh::fit_data", |bad| {
         let y: Vec<Option<f64>> = bad.column(&y).into_iter().map(Some).collect();
         let built = match bad {
             BadInput::Unsorted => SwitchingPanel::builder(&unit, &reversed, &y, &d).build(),
@@ -422,6 +360,6 @@ fn bad_columns_are_input_errors() {
             }
             _ => SwitchingPanel::builder(&unit, &period, &y, &d).build(),
         };
-        Some(built.and_then(|panel| dcdh::estimate(&panel, &options)))
+        Some(built.and_then(|panel| options.fit_data(&panel).map_err(FitError::into_error)))
     });
 }

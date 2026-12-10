@@ -1,4 +1,4 @@
-//! `dcdh::estimate` checked against `DIDmultiplegtDYN::did_multiplegt_dyn` on
+//! `Dcdh::fit_data` checked against `DIDmultiplegtDYN::did_multiplegt_dyn` on
 //! simulated panels: an absorbing binary treatment, a binary treatment that
 //! goes on and off (both directions, each alone, never-switchers as the only
 //! controls, normalised with the equality test), a treatment with three
@@ -30,7 +30,7 @@
 
 use crate::switching;
 
-use epistat_did::{DcdhEffectsEqual, DcdhOptions, DcdhSwitchers, DcdhTerm, dcdh};
+use epistat_did::{Dcdh, DcdhEffectsEqual, DcdhSwitchers, DcdhTerm};
 use epistat_linalg::{Attempt, Mat, Method, solve};
 use epistat_testkit::{Tolerance, load_json};
 use serde::Deserialize;
@@ -153,26 +153,26 @@ fn observations(case: &Case) -> Vec<Row> {
         .collect()
 }
 
-fn config(args: &Args) -> DcdhOptions {
-    DcdhOptions {
-        effects: args.effects,
-        placebo: args.placebo,
-        normalized: args.normalized,
-        switchers: match args.switchers.as_deref() {
-            Some("in") => DcdhSwitchers::In,
-            Some("out") => DcdhSwitchers::Out,
-            _ => DcdhSwitchers::Both,
-        },
-        only_never_switchers: args.only_never_switchers,
-        dont_drop_larger_lower: args.dont_drop_larger_lower,
-        drop_if_d_miss_before_first_switch: args.drop_if_d_miss_before_first_switch,
-        effects_equal: if args.effects_equal {
-            DcdhEffectsEqual::All
-        } else {
-            DcdhEffectsEqual::No
-        },
-        ..DcdhOptions::default()
-    }
+fn config(args: &Args) -> Dcdh {
+    let switchers = match args.switchers.as_deref() {
+        Some("in") => DcdhSwitchers::In,
+        Some("out") => DcdhSwitchers::Out,
+        _ => DcdhSwitchers::Both,
+    };
+    let effects_equal = if args.effects_equal {
+        DcdhEffectsEqual::All
+    } else {
+        DcdhEffectsEqual::None
+    };
+    Dcdh::new()
+        .effects(args.effects)
+        .placebo(args.placebo)
+        .normalized(args.normalized)
+        .switchers(switchers)
+        .only_never_switchers(args.only_never_switchers)
+        .dont_drop_larger_lower(args.dont_drop_larger_lower)
+        .drop_if_d_miss_before_first_switch(args.drop_if_d_miss_before_first_switch)
+        .effects_equal(effects_equal)
 }
 
 thread_local! {
@@ -421,29 +421,30 @@ fn dcdh_matches_did_multiplegt_dyn() {
         // differ between 2.2.0 and 2.4.0 (`rsum`); see the R script.
         let se_too = case.name != "controls_two_baselines";
         let cfg = config(&case.args);
-        let r =
-            dcdh::estimate(&columns.panel(), &cfg).unwrap_or_else(|e| panic!("{}: {e}", case.name));
+        let r = cfg
+            .fit_data(&columns.panel())
+            .unwrap_or_else(|e| panic!("{}: {e}", case.name));
         let name = &case.name;
-        assert_eq!(r.effects.len(), case.effects.len(), "{name}: effects");
-        for (i, (e, row)) in r.effects.iter().zip(&case.effects).enumerate() {
+        assert_eq!(r.effects().len(), case.effects.len(), "{name}: effects");
+        for (i, (e, row)) in r.effects().iter().zip(&case.effects).enumerate() {
             check_row(&format!("{name} effect {}", i + 1), e, row, tol, se_too);
         }
         check_row(
             &format!("{name} average"),
-            &r.average_total_effect,
+            r.average_total_effect(),
             &case.ate,
             tol,
             se_too,
         );
         let placebos = case.placebos.clone().unwrap_or_default();
-        assert_eq!(r.placebos.len(), placebos.len(), "{name}: placebos");
-        for (i, (e, row)) in r.placebos.iter().zip(&placebos).enumerate() {
+        assert_eq!(r.placebos().len(), placebos.len(), "{name}: placebos");
+        for (i, (e, row)) in r.placebos().iter().zip(&placebos).enumerate() {
             check_row(&format!("{name} placebo {}", i + 1), e, row, tol, se_too);
         }
         if let Some(want) = case.delta_d_avg_total {
             close(
                 &format!("{name} delta_D_avg_total"),
-                r.delta_d_avg_total.expect("delta_D_avg_total"),
+                r.delta_d_avg_total().expect("delta_D_avg_total"),
                 want,
                 1.0,
                 tol,
@@ -452,32 +453,32 @@ fn dcdh_matches_did_multiplegt_dyn() {
         if !se_too {
             continue;
         }
-        let k = r.effects.len() + r.placebos.len();
+        let k = r.effects().len() + r.placebos().len();
         let cov = |rows: std::ops::Range<usize>| -> Vec<Vec<f64>> {
             rows.clone()
                 .map(|a| {
                     rows.clone()
-                        .map(|b| r.covariance.get(a, b).expect("covariance"))
+                        .map(|b| r.covariance().get(a, b).expect("covariance"))
                         .collect()
                 })
                 .collect()
         };
         let b_eff: Vec<f64> = r
-            .effects
+            .effects()
             .iter()
             .map(|e| e.estimate.map_or(0.0, |e| e.estimate))
             .collect();
         let b_pl: Vec<f64> = r
-            .placebos
+            .placebos()
             .iter()
             .map(|e| e.estimate.map_or(0.0, |e| e.estimate))
             .collect();
-        let v_eff = cov(0..r.effects.len());
-        let v_pl = cov(r.effects.len()..k);
+        let v_eff = cov(0..r.effects().len());
+        let v_pl = cov(r.effects().len()..k);
         if case.p_jointeffects.is_some() {
             check_p(
                 &format!("{name} joint effects"),
-                r.p_joint_effects,
+                r.p_joint_effects(),
                 case.p_jointeffects,
                 p_tolerance(&b_eff, &v_eff, tol),
             );
@@ -485,7 +486,7 @@ fn dcdh_matches_did_multiplegt_dyn() {
         if case.p_jointplacebo.is_some() {
             check_p(
                 &format!("{name} joint placebos"),
-                r.p_joint_placebos,
+                r.p_joint_placebos(),
                 case.p_jointplacebo,
                 p_tolerance(&b_pl, &v_pl, tol),
             );
@@ -494,19 +495,19 @@ fn dcdh_matches_did_multiplegt_dyn() {
             let (db, dvd) = demeaned(&b_eff, &v_eff);
             check_p(
                 &format!("{name} equal effects"),
-                r.p_equal_effects,
+                r.p_equal_effects(),
                 case.p_equality_effects,
                 p_tolerance(&db, &dvd, tol),
             );
         }
 
         let vt = &case.var_terms;
-        let groups = columns.labels(&r.units);
-        let clusters = r.clusters.as_ref().map(|c| columns.cluster_labels(c));
+        let groups = columns.labels(r.units());
+        let clusters = r.clusters().as_ref().map(|c| columns.cluster_labels(c));
         let cl = clusters.as_ref();
-        let l = r.effects.len();
+        let l = r.effects().len();
         for i in 0..l {
-            let delta = r.normalization.get(i).copied().flatten().unwrap_or(1.0);
+            let delta = r.normalization().get(i).copied().flatten().unwrap_or(1.0);
             check_terms(
                 &format!("{name} effect {}", i + 1),
                 r.influence_of(i),
@@ -518,9 +519,9 @@ fn dcdh_matches_did_multiplegt_dyn() {
                 tol,
             );
         }
-        for i in 0..r.placebos.len() {
+        for i in 0..r.placebos().len() {
             let delta = r
-                .placebo_normalization
+                .placebo_normalization()
                 .get(i)
                 .copied()
                 .flatten()
@@ -538,7 +539,7 @@ fn dcdh_matches_did_multiplegt_dyn() {
         }
         check_terms(
             &format!("{name} average"),
-            r.influence_of(l + r.placebos.len()),
+            r.influence_of(l + r.placebos().len()),
             &vt.average,
             &vt.ids,
             &groups,

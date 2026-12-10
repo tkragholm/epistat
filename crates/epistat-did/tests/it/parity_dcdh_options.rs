@@ -1,4 +1,4 @@
-//! The options of `dcdh::estimate` and the functions around it checked
+//! The options of `Dcdh::fit_data` and the functions around it checked
 //! against `DIDmultiplegtDYN::did_multiplegt_dyn` 2.2.0 on simulated panels:
 //! `trends_lin` (absorbing and on-off treatments, weighted and clustered,
 //! with controls, `trends_nonparam`, normalised), `same_switchers` and
@@ -39,7 +39,10 @@
 use crate::switching;
 
 use epistat_core::{Bootstrap, Seed};
-use epistat_did::{Dcdh, DcdhOptions, DcdhSwitchers, DcdhTerm, SwitchingPanel, dcdh};
+use epistat_did::engine::{
+    SwitchingPanel, dcdh_by, dcdh_by_path, dcdh_design, dcdh_heterogeneity, first_switch_dates,
+};
+use epistat_did::{Dcdh, DcdhFit, DcdhSwitchers, DcdhTerm};
 use epistat_linalg::{Attempt, Mat, Method, solve};
 use epistat_testkit::{Tolerance, load_json};
 use serde::Deserialize;
@@ -258,23 +261,25 @@ fn observations(args: &Args, d: &Data) -> Vec<Row> {
         .collect()
 }
 
-fn config(args: &Args) -> DcdhOptions {
-    DcdhOptions {
-        effects: args.effects,
-        placebo: args.placebo,
-        normalized: args.normalized,
-        switchers: match args.switchers.as_deref() {
-            Some("in") => DcdhSwitchers::In,
-            Some("out") => DcdhSwitchers::Out,
-            _ => DcdhSwitchers::Both,
-        },
-        trends_lin: args.trends_lin,
-        same_switchers: args.same_switchers,
-        same_switchers_pl: args.same_switchers_pl,
-        less_conservative_se: args.less_conservative_se,
-        continuous: args.continuous,
-        avg_time_periods: true,
-        ..DcdhOptions::default()
+fn config(args: &Args) -> Dcdh {
+    let switchers = match args.switchers.as_deref() {
+        Some("in") => DcdhSwitchers::In,
+        Some("out") => DcdhSwitchers::Out,
+        _ => DcdhSwitchers::Both,
+    };
+    let spec = Dcdh::new()
+        .effects(args.effects)
+        .placebo(args.placebo)
+        .normalized(args.normalized)
+        .switchers(switchers)
+        .trends_lin(args.trends_lin)
+        .same_switchers(args.same_switchers)
+        .same_switchers_pl(args.same_switchers_pl)
+        .less_conservative_se(args.less_conservative_se)
+        .average_time_periods(true);
+    match args.continuous {
+        Some(order) => spec.continuous(order),
+        None => spec,
     }
 }
 
@@ -361,10 +366,10 @@ fn check_row(what: &str, e: &DcdhTerm, row: &[Option<f64>], tol: f64, dw: bool) 
     );
 }
 
-fn check_results(name: &str, r: &Dcdh, want: &Results, trends_lin: bool, tol: f64) {
+fn check_results(name: &str, r: &DcdhFit, want: &Results, trends_lin: bool, tol: f64) {
     let effects = want.effects.as_ref().expect("R's effects");
-    assert_eq!(r.effects.len(), effects.len(), "{name}: effects");
-    for (i, (e, row)) in r.effects.iter().zip(effects).enumerate() {
+    assert_eq!(r.effects().len(), effects.len(), "{name}: effects");
+    for (i, (e, row)) in r.effects().iter().zip(effects).enumerate() {
         check_row(
             &format!("{name} effect {}", i + 1),
             e,
@@ -374,20 +379,23 @@ fn check_results(name: &str, r: &Dcdh, want: &Results, trends_lin: bool, tol: f6
         );
     }
     if trends_lin {
-        assert!(r.average_total_effect.estimate.is_none(), "{name}: average");
-        assert!(r.delta_d_avg_total.is_none(), "{name}: delta_D_avg_total");
+        assert!(
+            r.average_total_effect().estimate.is_none(),
+            "{name}: average"
+        );
+        assert!(r.delta_d_avg_total().is_none(), "{name}: delta_D_avg_total");
     } else if let Some(ate) = &want.ate {
         check_row(
             &format!("{name} average"),
-            &r.average_total_effect,
+            r.average_total_effect(),
             ate,
             tol,
             true,
         );
     }
     let placebos = want.placebos.clone().unwrap_or_default();
-    assert_eq!(r.placebos.len(), placebos.len(), "{name}: placebos");
-    for (i, (e, row)) in r.placebos.iter().zip(&placebos).enumerate() {
+    assert_eq!(r.placebos().len(), placebos.len(), "{name}: placebos");
+    for (i, (e, row)) in r.placebos().iter().zip(&placebos).enumerate() {
         check_row(
             &format!("{name} placebo {}", i + 1),
             e,
@@ -399,45 +407,45 @@ fn check_results(name: &str, r: &Dcdh, want: &Results, trends_lin: bool, tol: f6
     if !trends_lin && let Some(want) = want.delta_d_avg_total {
         close(
             &format!("{name} delta_D_avg_total"),
-            r.delta_d_avg_total.expect("delta_D_avg_total"),
+            r.delta_d_avg_total().expect("delta_D_avg_total"),
             want,
             1.0,
             tol,
         );
     }
-    let k = r.effects.len() + r.placebos.len();
+    let k = r.effects().len() + r.placebos().len();
     let cov = |rows: std::ops::Range<usize>| -> Vec<Vec<f64>> {
         rows.clone()
             .map(|a| {
                 rows.clone()
-                    .map(|b| r.covariance.get(a, b).expect("covariance"))
+                    .map(|b| r.covariance().get(a, b).expect("covariance"))
                     .collect()
             })
             .collect()
     };
     let b_eff: Vec<f64> = r
-        .effects
+        .effects()
         .iter()
         .map(|e| e.estimate.map_or(0.0, |e| e.estimate))
         .collect();
     let b_pl: Vec<f64> = r
-        .placebos
+        .placebos()
         .iter()
         .map(|e| e.estimate.map_or(0.0, |e| e.estimate))
         .collect();
     for (got, want, b, v, what) in [
         (
-            r.p_joint_effects,
+            r.p_joint_effects(),
             want.p_jointeffects,
             &b_eff,
-            cov(0..r.effects.len()),
+            cov(0..r.effects().len()),
             "joint effects",
         ),
         (
-            r.p_joint_placebos,
+            r.p_joint_placebos(),
             want.p_jointplacebo,
             &b_pl,
-            cov(r.effects.len()..k),
+            cov(r.effects().len()..k),
             "joint placebos",
         ),
     ] {
@@ -575,16 +583,18 @@ fn options_match_did_multiplegt_dyn() {
         let tol = case_tol(case, obs.len());
         let cfg = config(&case.args);
         let name = &case.name;
-        let r = dcdh::estimate(&panel, &cfg).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let r = cfg
+            .fit_data(&panel)
+            .unwrap_or_else(|e| panic!("{name}: {e}"));
         check_results(name, &r, &case.results, case.args.trends_lin, tol);
 
         let vt = &case.var_terms;
-        let groups = columns.labels(&r.units);
-        let clusters = r.clusters.as_ref().map(|c| columns.cluster_labels(c));
+        let groups = columns.labels(r.units());
+        let clusters = r.clusters().as_ref().map(|c| columns.cluster_labels(c));
         let cl = clusters.as_ref();
-        let l = r.effects.len();
+        let l = r.effects().len();
         for i in 0..l {
-            let delta = r.normalization.get(i).copied().flatten().unwrap_or(1.0);
+            let delta = r.normalization().get(i).copied().flatten().unwrap_or(1.0);
             check_terms(
                 &format!("{name} effect {}", i + 1),
                 r.influence_of(i),
@@ -596,9 +606,9 @@ fn options_match_did_multiplegt_dyn() {
                 tol,
             );
         }
-        for i in 0..r.placebos.len() {
+        for i in 0..r.placebos().len() {
             let delta = r
-                .placebo_normalization
+                .placebo_normalization()
                 .get(i)
                 .copied()
                 .flatten()
@@ -617,7 +627,7 @@ fn options_match_did_multiplegt_dyn() {
         if !case.args.trends_lin {
             check_terms(
                 &format!("{name} average"),
-                r.influence_of(l + r.placebos.len()),
+                r.influence_of(l + r.placebos().len()),
                 &vt.average,
                 &vt.ids,
                 &groups,
@@ -636,7 +646,7 @@ fn options_match_did_multiplegt_dyn() {
             .is_some_and(|s| !s.is_empty());
         if let Some(want) = case.normalized_weights.as_ref().filter(|_| !one_direction) {
             // R's matrix: row k (the lag), column l (the effect).
-            for (l, w) in r.normalized_weights.iter().enumerate() {
+            for (l, w) in r.normalized_weights().iter().enumerate() {
                 let w = w.as_ref().expect("weights");
                 for (k, v) in w.iter().enumerate() {
                     let r_value = want[k][l].expect("weight");
@@ -654,7 +664,7 @@ fn options_match_did_multiplegt_dyn() {
             }
         }
         if let Some(want) = &case.avg_time_periods {
-            let got = r.avg_time_periods.as_ref().expect("avg_time_periods");
+            let got = r.average_time_periods().expect("avg_time_periods");
             match want.average {
                 Some(a) => close(
                     &format!("{name} avg_cumul"),
@@ -709,12 +719,12 @@ fn options_match_did_multiplegt_dyn() {
 fn check_design(
     name: &str,
     panel: &SwitchingPanel<'_>,
-    cfg: &DcdhOptions,
+    cfg: &Dcdh,
     p: f64,
     want: &Design,
     tol: f64,
 ) {
-    let got = dcdh::design(panel, cfg, p).expect("design");
+    let got = dcdh_design(panel, cfg, p).expect("design");
     assert_eq!(
         got.effects as f64, want.constants[0],
         "{name}: design effects"
@@ -768,11 +778,11 @@ fn check_design(
 fn check_dates(
     name: &str,
     panel: &SwitchingPanel<'_>,
-    cfg: &DcdhOptions,
+    cfg: &Dcdh,
     by_baseline: bool,
     want: &[SwitchTable],
 ) {
-    let got = dcdh::first_switch_dates(panel, cfg, by_baseline).expect("dates");
+    let got = first_switch_dates(panel, cfg, by_baseline).expect("dates");
     assert_eq!(got.len(), want.len(), "{name}: first-switch tables");
     for (g, w) in got.iter().zip(want) {
         assert_eq!(g.baseline, w.baseline, "{name}: baseline");
@@ -825,7 +835,7 @@ fn heterogeneity_matches_predict_het() {
         });
         let cfg = config(&case.args);
         let columns = Columns::new(&obs).with_het(&x);
-        let got = dcdh::heterogeneity(&columns.panel(), &cfg, selected.as_deref())
+        let got = dcdh_heterogeneity(&columns.panel(), &cfg, selected.as_deref())
             .unwrap_or_else(|e| panic!("{name}: {e}"));
         let want = case.predict_het.as_ref().expect("R's table");
         assert_eq!(got.len(), want.len(), "{name}: rows");
@@ -912,7 +922,7 @@ fn subgroups_match_by_and_by_path() {
         if case.args.by.is_some() {
             let by = case.data.sub.as_ref().expect("sub");
             let columns = Columns::new(&obs).with_subgroups(by);
-            let got = dcdh::by(&columns.panel(), &cfg).expect("by");
+            let got = dcdh_by(&columns.panel(), &cfg).expect("by");
             let labels = columns.subgroups_of.as_ref().expect("subgroups");
             assert_eq!(got.len(), levels.len(), "{name}: levels");
             for ((g, level), want) in got.iter().zip(levels).zip(results) {
@@ -925,7 +935,7 @@ fn subgroups_match_by_and_by_path() {
             let k = case.args.by_path.expect("by_path");
             let columns = Columns::new(&obs);
             let got =
-                dcdh::by_path(&columns.panel(), &cfg, usize::try_from(k).ok()).expect("by_path");
+                dcdh_by_path(&columns.panel(), &cfg, usize::try_from(k).ok()).expect("by_path");
             assert_eq!(got.len(), levels.len(), "{name}: paths");
             for (level, want) in levels.iter().zip(results) {
                 let path: Vec<f64> = level
@@ -934,9 +944,9 @@ fn subgroups_match_by_and_by_path() {
                     .collect();
                 let g = got
                     .iter()
-                    .find(|g| g.path == path)
+                    .find(|g| g.path() == path)
                     .unwrap_or_else(|| panic!("{name}: no path {level}"));
-                let r = g.result.as_ref().expect("estimates");
+                let r = g.result().as_ref().expect("estimates");
                 check_results(&format!("{name} {level}"), r, want, false, tol);
             }
         }
@@ -966,9 +976,11 @@ fn bootstrap_matches_did_multiplegt_dyn() {
                     })
                 })
                 .collect();
-            let r = dcdh::estimate(&Columns::new(&rows).panel(), &cfg).expect("replicate");
+            let r = cfg
+                .fit_data(&Columns::new(&rows).panel())
+                .expect("replicate");
             for (i, w) in want.effects.values().iter().enumerate() {
-                let got = r.effects[i].estimate.expect("effect").estimate;
+                let got = r.effects()[i].estimate.expect("effect").estimate;
                 let w = w.expect("R's effect");
                 close(
                     &format!("{name} replicate {j} effect {}", i + 1),
@@ -981,7 +993,7 @@ fn bootstrap_matches_did_multiplegt_dyn() {
             }
             for (i, w) in want.placebos.iter().flat_map(OneOrMany::values).enumerate() {
                 let w = w.expect("R's placebo");
-                let got = r.placebos[i].estimate.expect("placebo").estimate;
+                let got = r.placebos()[i].estimate.expect("placebo").estimate;
                 close(
                     &format!("{name} replicate {j} placebo {}", i + 1),
                     got,
@@ -991,7 +1003,7 @@ fn bootstrap_matches_did_multiplegt_dyn() {
                 );
             }
             if let Some(w) = want.ate {
-                let got = r.average_total_effect.estimate.expect("average").estimate;
+                let got = r.average_total_effect().estimate.expect("average").estimate;
                 close(
                     &format!("{name} replicate {j} average"),
                     got,
@@ -1022,13 +1034,14 @@ fn bootstrap_matches_did_multiplegt_dyn() {
         let full = Columns::new(&obs);
         let panel = full.panel();
         let bootstrap = |replicates: usize, seed: u64| {
-            let options = DcdhOptions {
-                bootstrap: Some(Bootstrap::new(replicates, Seed(seed))),
-                ..cfg
-            };
-            dcdh::estimate(&panel, &options)
+            let options = cfg
+                .clone()
+                .bootstrap(Bootstrap::new(replicates, Seed(seed)));
+            options
+                .fit_data(&panel)
                 .expect("bootstrap")
-                .bootstrap
+                .bootstrap()
+                .cloned()
                 .expect("bootstrap")
         };
         let own = bootstrap(case.reps, 20_251_125);
