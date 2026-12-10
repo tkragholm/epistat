@@ -2,6 +2,7 @@
 //! pair, written to CSV or, with the `arrow` feature, to an Arrow record
 //! batch, with the rows replaced by the caller's labels.
 
+use std::collections::HashMap;
 use std::fmt::Display;
 use std::io::{self, Write};
 
@@ -251,6 +252,13 @@ impl Matched {
     /// One row per unit and set, as `get_matches()`. For subclasses and
     /// strata, which `get_matches()` does not take, one row per unit in a
     /// subclass with its weight, as [`Self::unit_table`].
+    ///
+    /// The focal unit of a set comes first, then its controls in the order
+    /// `get_matches()` lists them: going through the sets in order and each
+    /// set's controls in the order they were assigned, a control takes its
+    /// place from the first time it is met. Without replacement that is the
+    /// order of assignment. With replacement a control that an earlier set
+    /// used comes before one that is new to this set.
     #[must_use]
     pub fn long_table(&self) -> LongTable {
         if self.kind != MatchKind::Pairs {
@@ -276,25 +284,39 @@ impl Matched {
             index_day: self.set_index_day.as_ref().map(|_| Vec::with_capacity(n)),
             later_index_day: self.later_index_day.as_ref().map(|_| Vec::with_capacity(n)),
         };
+        // The rank of each control row: the order in which the sets, in
+        // order and each in assignment order, first meet it.
+        let mut first_met: HashMap<u32, usize> = HashMap::new();
+        for set in self.sets() {
+            for &row in set.controls {
+                let next = first_met.len();
+                first_met.entry(row).or_insert(next);
+            }
+        }
         let mut slot = 0;
+        let mut controls: Vec<(u32, usize)> = Vec::new();
         for set in self.sets() {
             let day = self
                 .set_index_day
                 .as_ref()
                 .map(|days| days[set.set as usize]);
-            for (position, row) in std::iter::once(set.focal)
-                .chain(set.controls.iter().copied())
-                .enumerate()
-            {
-                let focal = position == 0;
+            controls.clear();
+            controls.extend(set.controls.iter().enumerate().map(|(k, &row)| (row, slot + k)));
+            controls.sort_by_key(|&(row, _)| first_met[&row]);
+            slot += set.controls.len();
+            let members = std::iter::once((set.focal, None))
+                .chain(controls.iter().map(|&(row, slot)| (row, Some(slot))));
+            for (row, control_slot) in members {
                 table.row.push(row);
                 table.set.push(set.set);
-                table.role.push(if focal {
+                table.role.push(if control_slot.is_none() {
                     self.focal_role
                 } else {
                     self.other_role
                 });
-                table.weight.push(if focal { 1.0 } else { weights[slot] });
+                table
+                    .weight
+                    .push(control_slot.map_or(1.0, |slot| weights[slot]));
                 table.pass.push(set.pass);
                 if let (Some(out), Some(day)) = (&mut table.index_day, day) {
                     out.push(day);
@@ -302,10 +324,7 @@ impl Matched {
                 if let (Some(out), Some(later)) =
                     (&mut table.later_index_day, &self.later_index_day)
                 {
-                    out.push(if focal { None } else { later[slot] });
-                }
-                if !focal {
-                    slot += 1;
+                    out.push(control_slot.and_then(|slot| later[slot]));
                 }
             }
         }
