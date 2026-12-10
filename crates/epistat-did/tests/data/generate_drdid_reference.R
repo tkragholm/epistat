@@ -18,8 +18,12 @@ library(DRDID)
 library(did)
 library(jsonlite)
 
-# Versions: written with R 4.6.2, DRDID 1.3.0, did 2.5.1 and jsonlite 2.0.0.
-stopifnot(packageVersion("DRDID") == "1.3.0",
+# Versions: R 4.6.2, DRDID 1.4.1, did 2.5.1 and jsonlite 2.0.0.
+# drdid_panel_ref.json was written with DRDID 1.3.0, and 1.4.1 reproduces it
+# to 1e-11. drdid_rc_efficient_ref.json was written with 1.4.1: DRDID 1.4.0
+# changed the sign of the period-0 outcome-regression term in the influence
+# function of drdid_rc.
+stopifnot(packageVersion("DRDID") == "1.4.1",
           packageVersion("did") == "2.5.1",
           packageVersion("jsonlite") == "2.0.0")
 cat(R.version.string, "\n")

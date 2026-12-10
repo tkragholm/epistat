@@ -1,4 +1,7 @@
-# Two-period IPW and outcome-regression DiD references, DRDID 1.3.0.
+# Two-period IPW and outcome-regression DiD references, DRDID 1.4.1. DRDID
+# 1.4.0 changed the sign of the period-0 outcome-regression term in the
+# influence function of drdid_rc1; the other results agree with DRDID 1.3.0
+# to 1e-12.
 #
 # Run from the crate root:  Rscript tests/data/generate_ipw_or_reference.R
 #
@@ -12,7 +15,7 @@ suppressMessages({
   library(DRDID)
   library(jsonlite)
 })
-stopifnot(packageVersion("DRDID") == "1.3.0",
+stopifnot(packageVersion("DRDID") == "1.4.1",
           packageVersion("jsonlite") == "2.0.0")
 cat(R.version.string, "\n")
 

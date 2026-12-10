@@ -23,10 +23,13 @@ suppressMessages({
   library(DRDID)
   library(jsonlite)
 
-# Versions: reproduces the stored fixtures exactly with R 4.6.2, did 2.5.1, DRDID 1.3.0
-# and jsonlite 2.0.0.
+# Versions: R 4.6.2, did 2.5.1, DRDID 1.4.1 and jsonlite 2.0.0. The panel
+# fixtures were written with DRDID 1.3.0, and 1.4.1 reproduces them to 1e-12.
+# cs_rc_ref.json and drdid_rc1_cells_ref.json were written with 1.4.1: DRDID
+# 1.4.0 changed the sign of the period-0 outcome-regression term in the
+# influence functions of drdid_rc and drdid_rc1.
 stopifnot(packageVersion("did") == "2.5.1",
-          packageVersion("DRDID") == "1.3.0",
+          packageVersion("DRDID") == "1.4.1",
           packageVersion("jsonlite") == "2.0.0")
 cat(R.version.string, "\n")
 })

@@ -1,5 +1,8 @@
 # did::att_gt references for the IPW and outcome-regression routes and for
-# att_gt's pre-processing, did 2.5.1 and DRDID 1.3.0.
+# att_gt's pre-processing, did 2.5.1 and DRDID 1.4.1. DRDID 1.4.0 changed the
+# sign of the period-0 outcome-regression term in the influence function of
+# drdid_rc, which the doubly robust runs on repeated cross-sections and on
+# unbalanced panels call; the other runs agree with DRDID 1.3.0 to 1e-12.
 #
 # Run from the crate root:  Rscript tests/data/generate_att_gt_rules_reference.R
 #
@@ -16,7 +19,7 @@ suppressMessages({
   library(jsonlite)
 })
 stopifnot(packageVersion("did") == "2.5.1",
-          packageVersion("DRDID") == "1.3.0",
+          packageVersion("DRDID") == "1.4.1",
           packageVersion("jsonlite") == "2.0.0")
 cat(R.version.string, "\n")
 
