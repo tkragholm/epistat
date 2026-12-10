@@ -1161,6 +1161,12 @@ pub struct BootstrapSummary {
 }
 
 impl BootstrapSummary {
+    /// The estimate in the matched sample.
+    #[must_use]
+    pub const fn estimate(&self) -> f64 {
+        self.estimate
+    }
+
     /// The standard deviation of the replicates.
     #[must_use]
     pub const fn se(&self) -> f64 {
@@ -1218,6 +1224,13 @@ impl BootstrapEffects {
     #[must_use]
     pub const fn difference(&self) -> &BootstrapStatistic {
         &self.difference
+    }
+
+    /// The ratio of the average predictions, for a logistic model, when it
+    /// is defined in every replicate and in the sample.
+    #[must_use]
+    pub fn risk_ratio(&self) -> Option<&BootstrapStatistic> {
+        self.ratio.as_ref()
     }
 
     /// The odds ratio, under the same condition.
