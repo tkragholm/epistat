@@ -4,18 +4,21 @@
 
 use epistat_causal::CaseWeights;
 use epistat_causal::balancing::{WeightVariance, WeightedRegression};
-use epistat_causal::gps::{GpsInput, GpsOptions, GpsTreatment, gps_weights};
-use epistat_causal::missing_data::{ResponseInput, ResponseOptions, response_weights};
-use epistat_causal::snm::{BlipScale, GestInput, GestOptions, GestStage, g_estimation};
+use epistat_causal::engine::{
+    GestInput, GestStage, GpsInput, GpsTreatment, ResponseInput, ResponseOptions, response_weights,
+};
+use epistat_causal::gps::{Gps, GpsEstimand};
+use epistat_causal::snm::{BlipScale, GEstimation, StageTerms};
+use epistat_core::Stabilisation;
 use epistat_glm::Family;
 use epistat_linalg::Mat;
 
 use crate::balance_sim::Simulated;
 
 fn regression(r: &WeightedRegression, out: &mut Vec<f64>) {
-    out.extend(&r.coefficients);
+    out.extend(r.estimates());
     out.extend(
-        r.covariance
+        r.covariance()
             .as_slice()
             .iter()
             .map(|v| v.unwrap_or(f64::NAN)),
@@ -36,15 +39,13 @@ pub fn gps(s: &Simulated) -> Vec<f64> {
         GpsTreatment::Levels(&levels),
         GpsTreatment::Continuous(&dose),
     ] {
-        let w = gps_weights(
-            &GpsInput {
+        let w = Gps::new(GpsEstimand::Ate)
+            .fit_data(&GpsInput {
                 treatment,
                 design: design.as_ref(),
                 weight: Some(CaseWeights::new(&s.s).expect("weights")),
-            },
-            &GpsOptions::default(),
-        )
-        .expect("gps_weights");
+            })
+            .expect("gps_weights");
         out.extend(w.weights());
         let z = match treatment {
             GpsTreatment::Levels(_) => {
@@ -62,7 +63,7 @@ pub fn gps(s: &Simulated) -> Vec<f64> {
             .expect("regression");
         regression(&r, &mut out);
         for b in w.balance(s.c.as_ref()).expect("balance") {
-            out.extend([b.before.unwrap_or(f64::NAN), b.after.unwrap_or(f64::NAN)]);
+            out.extend([b.before().unwrap_or(f64::NAN), b.after().unwrap_or(f64::NAN)]);
         }
     }
     out
@@ -88,7 +89,7 @@ pub fn missing(s: &Simulated) -> Vec<f64> {
         _ => 0.0,
     });
     let mut out = Vec::new();
-    for stabilise in [false, true] {
+    for stabilisation in [Stabilisation::None, Stabilisation::Marginal] {
         let w = response_weights(
             &ResponseInput {
                 complete: &complete,
@@ -96,14 +97,14 @@ pub fn missing(s: &Simulated) -> Vec<f64> {
                 weight: Some(CaseWeights::new(&s.s).expect("weights")),
             },
             &ResponseOptions {
-                stabilise,
+                stabilisation,
                 ..ResponseOptions::default()
             },
         )
         .expect("response_weights");
         out.extend(w.weights());
         let r = w
-            .weighted_regression(
+            .weighted_regression_data(
                 &s.y,
                 x.as_ref(),
                 Some(&s.cluster),
@@ -112,7 +113,7 @@ pub fn missing(s: &Simulated) -> Vec<f64> {
             .expect("regression");
         regression(&r, &mut out);
         let g = w
-            .weighted_glm(
+            .weighted_glm_data(
                 &s.y,
                 x.as_ref(),
                 Family::Gaussian,
@@ -138,14 +139,14 @@ fn treatments(s: &Simulated) -> (Vec<f64>, Vec<f64>) {
 }
 
 fn gest_numbers(fit: &epistat_causal::snm::Gest, out: &mut Vec<f64>) {
-    for stage in &fit.stages {
-        out.extend(&stage.blip);
-        out.extend(&stage.treatment_free);
-        out.extend(&stage.propensity);
-        out.extend(&stage.association);
+    for stage in fit.stages() {
+        out.extend(stage.blip());
+        out.extend(stage.treatment_free());
+        out.extend(stage.propensity());
+        out.extend(stage.association());
     }
     out.extend(
-        fit.covariance
+        fit.covariance()
             .as_slice()
             .iter()
             .map(|v| v.unwrap_or(f64::NAN)),
@@ -204,15 +205,11 @@ pub fn snm_scale(s: &Simulated) -> Vec<f64> {
             ..log
         };
         for (input, scale) in [(log, BlipScale::Log), (logit, BlipScale::Logit)] {
-            let fit = g_estimation(
-                &input,
-                &GestOptions {
-                    variance,
-                    scale,
-                    ..GestOptions::default()
-                },
-            )
-            .expect("g_estimation");
+            let fit = GEstimation::new(Vec::<StageTerms>::new())
+                .variance(variance)
+                .scale(scale)
+                .fit_data(&input)
+                .expect("g_estimation");
             gest_numbers(&fit, &mut out);
         }
     }
@@ -255,21 +252,17 @@ pub fn snm(s: &Simulated) -> Vec<f64> {
     };
     let mut out = Vec::new();
     for variance in [WeightVariance::Estimated, WeightVariance::Fixed] {
-        let fit = g_estimation(
-            &input,
-            &GestOptions {
-                variance,
-                ..GestOptions::default()
-            },
-        )
-        .expect("g_estimation");
-        for stage in &fit.stages {
-            out.extend(&stage.blip);
-            out.extend(&stage.treatment_free);
-            out.extend(&stage.propensity);
+        let fit = GEstimation::new(Vec::<StageTerms>::new())
+            .variance(variance)
+            .fit_data(&input)
+            .expect("g_estimation");
+        for stage in fit.stages() {
+            out.extend(stage.blip());
+            out.extend(stage.treatment_free());
+            out.extend(stage.propensity());
         }
         out.extend(
-            fit.covariance
+            fit.covariance()
                 .as_slice()
                 .iter()
                 .map(|v| v.unwrap_or(f64::NAN)),

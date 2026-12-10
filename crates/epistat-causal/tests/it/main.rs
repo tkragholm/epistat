@@ -1,7 +1,7 @@
 //! The integration tests of epistat-causal, one module per test file, built as
 //! one binary.
 
-//TODO mod balance_sim;
+mod balance_sim;
 //TODO mod gformula_sim;
 //TODO mod iv_sim;
 //TODO mod mediation_sim;
@@ -12,7 +12,7 @@
 mod sim;
 //TODO mod superlearner_sim;
 //TODO mod tmle_sim;
-//TODO mod weighting_run;
+mod weighting_run;
 
 //TODO mod bad_input;
 //TODO mod balance_checks;
@@ -20,7 +20,7 @@ mod sim;
 //TODO mod empty_input;
 //TODO mod gformula_checks;
 mod golden_aipw;
-//TODO mod golden_balance;
+mod golden_balance;
 //TODO mod golden_gformula;
 //TODO mod golden_iv;
 //TODO mod golden_mediation;
@@ -30,7 +30,7 @@ mod golden_aipw;
 //TODO mod golden_superlearner;
 //TODO mod golden_tmle;
 //TODO mod golden_tmle_variants;
-//TODO mod golden_weighting;
+mod golden_weighting;
 //TODO mod iv_checks;
 //TODO mod mediation_checks;
 //TODO mod mediation_efficient_checks;
@@ -69,7 +69,7 @@ mod r_aipw;
 //TODO mod refusals;
 //TODO mod superlearner_checks;
 mod threads_aipw;
-//TODO mod threads_balance;
+mod threads_balance;
 //TODO mod threads_gformula;
 //TODO mod threads_iv;
 //TODO mod threads_mediation;
@@ -78,6 +78,6 @@ mod threads_aipw;
 //TODO mod threads_point;
 //TODO mod threads_superlearner;
 //TODO mod threads_tmle;
-//TODO mod threads_weighting;
+mod threads_weighting;
 //TODO mod tmle_checks;
 //TODO mod weighting_checks;

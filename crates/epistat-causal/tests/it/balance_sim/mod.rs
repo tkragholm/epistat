@@ -17,7 +17,7 @@ pub struct Simulated {
 }
 
 pub fn simulate(n: usize) -> Simulated {
-    let mut rng = Stream::seeded(31);
+    let mut rng = Stream::seeded(epistat_causal::Seed(31));
     let (mut y, mut a, mut s, mut q, mut cluster) =
         (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
     let mut cols = [Vec::new(), Vec::new(), Vec::new()];
@@ -55,12 +55,12 @@ pub fn flatten(w: &BalanceWeights, s: &Simulated) -> Vec<f64> {
     use epistat_causal::balancing::{OutcomeOptions, WeightVariance};
     let mut out = w.weights().to_vec();
     for g in [w.controls(), w.treated()] {
-        out.extend([g.sum, g.min, g.max, g.effective_sample_size.unwrap_or(0.0)]);
+        out.extend([g.sum(), g.min(), g.max(), g.effective_sample_size().unwrap_or(0.0)]);
     }
     let mut extra = Vec::new();
     for variance in [WeightVariance::Estimated, WeightVariance::Fixed] {
         let r = w
-            .mean_difference(
+            .mean_difference_with(
                 &s.y,
                 Some(&s.cluster),
                 &OutcomeOptions {
@@ -69,7 +69,7 @@ pub fn flatten(w: &BalanceWeights, s: &Simulated) -> Vec<f64> {
                 },
             )
             .unwrap();
-        let c = &r.contrast;
+        let c = r.contrast();
         for e in [c.mean1, c.mean0, c.difference] {
             out.extend([
                 e.estimate,
@@ -80,8 +80,8 @@ pub fn flatten(w: &BalanceWeights, s: &Simulated) -> Vec<f64> {
             ]);
         }
         extra.extend(c.ratio.map(|e| e.estimate));
-        extra.extend(r.influence.column(0));
-        extra.extend(r.influence.column(1));
+        extra.extend(r.influence().column(0));
+        extra.extend(r.influence().column(1));
     }
     let design = Mat::from_fn(s.y.len(), 3, |i, j| match j {
         0 => 1.0,
@@ -91,9 +91,9 @@ pub fn flatten(w: &BalanceWeights, s: &Simulated) -> Vec<f64> {
     let reg = w
         .weighted_regression(&s.y, design.as_ref(), None, WeightVariance::Estimated)
         .unwrap();
-    out.extend(&reg.coefficients);
+    out.extend(reg.estimates());
     out.extend(
-        reg.covariance
+        reg.covariance()
             .as_slice()
             .iter()
             .map(|v| v.unwrap_or(f64::NAN)),

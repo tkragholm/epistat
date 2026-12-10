@@ -15,9 +15,9 @@ use crate::balance_sim;
 use epistat_causal::CaseWeights;
 use epistat_causal::Estimand;
 use epistat_causal::balancing::{
-    CbpsInput, CbpsOptions, EntropyInput, EntropyOptions, Identification, balance_columns, cbps,
-    entropy_balance,
+    Cbps, EntropyBalance, Identification, TwoStepStart, balance_columns,
 };
+use epistat_causal::engine::{CbpsInput, EntropyInput};
 use epistat_testkit::Fingerprint;
 
 /// `(name, length, digest)` of each recorded output.
@@ -39,51 +39,41 @@ fn outputs() -> Vec<(String, Vec<f64>)> {
         ("ate", Estimand::Ate),
         ("atc", Estimand::Atc),
     ] {
-        let r = entropy_balance(
-            &EntropyInput {
+        let r = EntropyBalance::new(target)
+            .fit_data(&EntropyInput {
                 treatment: &s.a,
                 covariates: cols.as_ref(),
                 sample_weight: Some(CaseWeights::new(&s.s).expect("weights")),
                 base_weight: Some(&s.q),
-            },
-            &EntropyOptions {
-                estimand: target,
-                ..EntropyOptions::default()
-            },
-        )
-        .unwrap();
-        let mut v = balance_sim::flatten(&r.weights, &s);
-        v.extend(r.multipliers.iter().flatten());
+            })
+            .unwrap();
+        let mut v = balance_sim::flatten(r.balance(), &s);
+        v.extend(r.multipliers().iter().flatten());
         out.push((format!("entropy {name}"), v));
     }
-    for (name, target, identification, two_step) in [
-        ("ate exact", Estimand::Ate, Identification::Exact, true),
-        ("att over", Estimand::Att, Identification::Over, true),
+    for (name, target, identification, start) in [
+        ("ate exact", Estimand::Ate, Identification::Exact, TwoStepStart::Package),
+        ("att over", Estimand::Att, Identification::Over, TwoStepStart::Package),
         (
             "atc over updated",
             Estimand::Atc,
             Identification::Over,
-            false,
+            TwoStepStart::Updated,
         ),
     ] {
-        let r = cbps(
-            &CbpsInput {
+        let r = Cbps::new(target)
+            .identification(identification)
+            .start(start)
+            .fit_data(&CbpsInput {
                 treatment: &s.a,
                 design: s.x.as_ref(),
                 sample_weight: Some(CaseWeights::new(&s.s).expect("weights")),
-            },
-            &CbpsOptions {
-                estimand: target,
-                identification,
-                two_step,
-                ..CbpsOptions::default()
-            },
-        )
-        .unwrap();
-        let mut v = balance_sim::flatten(&r.weights, &s);
-        v.extend(&r.coefficients);
-        v.extend(&r.propensity);
-        v.extend([r.objective.unwrap_or(f64::NAN), r.max_imbalance]);
+            })
+            .unwrap();
+        let mut v = balance_sim::flatten(r.balance(), &s);
+        v.extend(r.estimates());
+        v.extend(r.propensity());
+        v.extend([r.objective().unwrap_or(f64::NAN), r.max_imbalance()]);
         out.push((format!("cbps {name}"), v));
     }
     out
