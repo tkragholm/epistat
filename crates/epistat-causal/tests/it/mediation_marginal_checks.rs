@@ -5,14 +5,16 @@
 
 use crate::mediation_sim::{Confounded, simulate_confounded};
 
-use epistat_causal::balancing::OutcomeOptions;
-use epistat_causal::ipw::{PropensityInput, PropensityOptions, propensity_weights};
+use epistat_causal::engine::{InterventionalInput, MediationInput};
+use epistat_causal::Estimand;
+use epistat_causal::ipw::{Ipw, IpwInput};
 use epistat_causal::mediation::{
-    InterventionalInput, InterventionalOptions, MarginalMediation, MediationInput, Regression,
-    WeightingForm, WeightingOptions, mediate_interventional, mediate_weighting,
+    ExposureLevels, MarginalMediation, MediateInterventional, MediateWeighting, Regression,
+    WeightingForm,
 };
-use epistat_causal::{CaseWeights, Error};
+use epistat_causal::{CaseWeights, Concept, Error, FitError};
 use epistat_core::Classify;
+use epistat_glm::engine::GlmData;
 use epistat_linalg::Mat;
 use epistat_testkit::{BadInput, assert_rejects_bad_input_with_codes};
 
@@ -40,9 +42,36 @@ fn interventional_input(d: &Confounded) -> InterventionalInput<'_> {
     }
 }
 
-fn beside(bad: BadInput) -> &'static str {
+const LEVELS: ExposureLevels = ExposureLevels {
+    exposed: 1.0,
+    reference: 0.0,
+};
+
+fn weighting() -> MediateWeighting {
+    MediateWeighting::new(LEVELS)
+}
+
+fn interventional() -> MediateInterventional {
+    MediateInterventional::new(LEVELS)
+}
+
+fn mediate_weighting(
+    spec: &MediateWeighting,
+    input: &MediationInput<'_>,
+) -> Result<MarginalMediation, Error> {
+    spec.fit_data(input).map_err(FitError::into_error)
+}
+
+fn mediate_interventional(
+    spec: &MediateInterventional,
+    input: &InterventionalInput<'_>,
+) -> Result<MarginalMediation, Error> {
+    spec.fit_data(input).map_err(FitError::into_error)
+}
+
+fn beside(bad: BadInput) -> Concept {
     match bad {
-        BadInput::Empty => "input.length",
+        BadInput::Empty => Concept::Length,
         other => other.code(),
     }
 }
@@ -80,11 +109,11 @@ fn bad_columns_are_refused() {
                                 weight: Some(w),
                                 ..base
                             };
-                            mediate_weighting(&i, &WeightingOptions::default()).map(|_| ())
+                            mediate_weighting(&weighting(), &i).map(|_| ())
                         });
                     }
                 };
-                mediate_weighting(&i, &WeightingOptions::default()).map(|_| ())
+                mediate_weighting(&weighting(), &i).map(|_| ())
             })
         });
     }
@@ -113,7 +142,7 @@ fn bad_columns_are_refused() {
                         ..inter
                     },
                 };
-                mediate_interventional(&i, &InterventionalOptions::default()).map(|_| ())
+                mediate_interventional(&interventional(), &i).map(|_| ())
             })
         });
     }
@@ -125,18 +154,15 @@ fn rules_of_the_methods_are_refused() {
     let base = weighting_input(&d);
     let continuous: Vec<f64> = d.a.iter().map(|a| a + 0.5).collect();
     let at = [0.0, 0.0];
-    let logistic = WeightingOptions {
-        mediator_model: Regression::Logistic,
-        ..WeightingOptions::default()
-    };
-    let cases: [(&str, MediationInput<'_>, WeightingOptions); 5] = [
+    let logistic = weighting().mediator_model(Regression::Logistic);
+    let cases: [(&str, MediationInput<'_>, MediateWeighting); 5] = [
         (
             "an exposure at a third level",
             MediationInput {
                 exposure: &continuous,
                 ..base
             },
-            WeightingOptions::default(),
+            weighting(),
         ),
         (
             "covariate values",
@@ -144,85 +170,74 @@ fn rules_of_the_methods_are_refused() {
                 covariates_at: Some(&at),
                 ..base
             },
-            WeightingOptions::default(),
+            weighting(),
         ),
-        ("a logistic mediator that is not binary", base, logistic),
+        (
+            "a logistic mediator that is not binary",
+            base,
+            logistic.clone(),
+        ),
         (
             "a controlled level of a binary mediator other than 0 and 1",
             MediationInput {
                 mediator: &d.mb,
                 ..base
             },
-            WeightingOptions {
-                mediator_level: 0.5,
-                ..logistic
-            },
+            logistic.mediator_level(0.5),
         ),
         (
             "equal levels",
             base,
-            WeightingOptions {
+            MediateWeighting::new(ExposureLevels {
                 exposed: 0.0,
-                ..WeightingOptions::default()
-            },
+                reference: 0.0,
+            }),
         ),
     ];
-    for (what, i, o) in cases {
-        let error = mediate_weighting(&i, &o).unwrap_err();
-        assert_eq!(error.code(), "causal.invalid", "{what}: {error}");
+    for (what, i, spec) in cases {
+        let error = mediate_weighting(&spec, &i).unwrap_err();
+        assert_eq!(error.code(), Concept::Domain, "{what}: {error}");
     }
     let inter = interventional_input(&d);
-    let cases: [(&str, InterventionalOptions); 3] = [
+    let cases: [(&str, MediateInterventional); 3] = [
         (
             "a logistic confounder model of a continuous mediator",
-            InterventionalOptions {
-                mediator_model: Regression::Logistic,
-                ..InterventionalOptions::default()
-            },
+            interventional().mediator_model(Regression::Logistic),
         ),
         (
             "a logistic model of a continuous outcome",
-            InterventionalOptions {
-                outcome_model: Regression::Logistic,
-                ..InterventionalOptions::default()
-            },
+            interventional().outcome_model(Regression::Logistic),
         ),
         (
             "equal levels",
-            InterventionalOptions {
+            MediateInterventional::new(ExposureLevels {
+                exposed: 1.0,
                 reference: 1.0,
-                ..InterventionalOptions::default()
-            },
+            }),
         ),
     ];
-    for (what, o) in cases {
-        let error = mediate_interventional(&inter, &o).unwrap_err();
-        assert_eq!(error.code(), "causal.invalid", "{what}: {error}");
+    for (what, spec) in cases {
+        let error = mediate_interventional(&spec, &inter).unwrap_err();
+        assert_eq!(error.code(), Concept::Domain, "{what}: {error}");
     }
     for nodes in [0, 101] {
-        let error = mediate_interventional(
-            &inter,
-            &InterventionalOptions {
-                nodes,
-                ..InterventionalOptions::default()
-            },
-        )
-        .unwrap_err();
-        assert_eq!(error.code(), "input.domain", "nodes {nodes}: {error}");
+        let error = mediate_interventional(&interventional().quadrature_nodes(nodes), &inter)
+            .unwrap_err();
+        assert_eq!(error.code(), Concept::Domain, "nodes {nodes}: {error}");
     }
 }
 
 /// The effects are the differences of the means, and their table rows the
 /// estimates.
 fn assert_effects_add_up(fit: &MarginalMediation) {
-    let [[y00, y01], [y10, y11]] = fit.nested.map(|r| r.map(|e| e.estimate));
+    let [[y00, y01], [y10, y11]] = fit.nested().map(|r| r.map(|e| e.estimate));
     let tolerance = 1e-15 * 4.0;
     for (got, want) in [
-        (fit.pure_direct.estimate, y10 - y00),
-        (fit.total_indirect.estimate, y11 - y10),
-        (fit.total_direct.estimate, y11 - y01),
-        (fit.pure_indirect.estimate, y01 - y00),
-        (fit.total.estimate, y11 - y00),
+        (fit.pure_direct().estimate, y10 - y00),
+        (fit.total_indirect().estimate, y11 - y10),
+        (fit.total_direct().estimate, y11 - y01),
+        (fit.pure_indirect().estimate, y01 - y00),
+        (fit.total().estimate, y11 - y00),
     ] {
         assert!((got - want).abs() <= tolerance * want.abs().max(1.0));
     }
@@ -234,33 +249,26 @@ fn equal_levels_are_inverse_probability_weighting() {
     let n = d.y.len();
     let treated: Vec<bool> = d.a.iter().map(|&a| a > 0.5).collect();
     let z = Mat::from_fn(n, 3, |i, j| if j == 0 { 1.0 } else { d.c[(i, j - 1)] });
-    let ipw = propensity_weights(
-        &PropensityInput {
-            treatment: &treated,
-            design: z.as_ref(),
-            weight: None,
-        },
-        &PropensityOptions::default(),
-    )
-    .expect("ipw")
-    .mean_difference(&d.y, None, &OutcomeOptions::default())
-    .expect("means");
+    let y: Vec<f64> = treated.iter().map(|&a| f64::from(u8::from(a))).collect();
+    let propensity = GlmData::builder(z.as_ref(), &y).build().expect("data");
+    let ipw = Ipw::new(Estimand::Ate)
+        .outcome("y")
+        .fit_data(&IpwInput {
+            propensity: &propensity,
+            outcome: &d.y,
+            cluster: None,
+        })
+        .expect("ipw");
     for form in [WeightingForm::MediatorRatio, WeightingForm::ExposureModels] {
-        let fit = mediate_weighting(
-            &weighting_input(&d),
-            &WeightingOptions {
-                form,
-                ..WeightingOptions::default()
-            },
-        )
-        .expect("weighting");
+        let fit = mediate_weighting(&weighting().form(form), &weighting_input(&d))
+            .expect("weighting");
         assert_effects_add_up(&fit);
         // The same Hájek means with the propensity model in the variance;
         // the propensity models are fitted to different rules of
         // convergence, which moves the means at 1e-10.
         for (got, want) in [
-            (fit.nested[1][1], ipw.contrast.mean1),
-            (fit.nested[0][0], ipw.contrast.mean0),
+            (fit.nested()[1][1], ipw.contrast().mean1),
+            (fit.nested()[0][0], ipw.contrast().mean0),
         ] {
             assert!((got.estimate - want.estimate).abs() <= 1e-9, "{form:?}");
             let (g, w) = (got.se.expect("se"), want.se.expect("se"));
@@ -268,17 +276,16 @@ fn equal_levels_are_inverse_probability_weighting() {
         }
     }
     for (mediator, model) in [(&d.mb, Regression::Logistic), (&d.m, Regression::Linear)] {
+        let spec = interventional()
+            .confounder_model(Regression::Logistic)
+            .mediator_model(model)
+            .outcome_model(Regression::Logistic);
         let fit = mediate_interventional(
+            &spec,
             &InterventionalInput {
                 outcome: &d.y,
                 mediator,
                 ..interventional_input(&d)
-            },
-            &InterventionalOptions {
-                confounder_model: Regression::Logistic,
-                mediator_model: model,
-                outcome_model: Regression::Logistic,
-                ..InterventionalOptions::default()
             },
         )
         .expect("interventional");

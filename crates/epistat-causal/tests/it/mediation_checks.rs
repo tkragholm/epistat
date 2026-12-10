@@ -3,10 +3,11 @@
 //! model-based variance, equal exposure levels, the identity `TE = PNDE + TNIE
 //! = TNDE + PNIE`, and the effects without interaction.
 
+use epistat_causal::engine::MediationInput;
 use epistat_causal::mediation::{
-    MediationInput, MediationOptions, MediationVariance, Regression, mediate_regression,
+    ExposureLevels, MediateRegression, Mediation, MediationModels, MediationVariance, Regression,
 };
-use epistat_causal::{CaseWeights, Error};
+use epistat_causal::{CaseWeights, Concept, Error, FitError};
 use epistat_core::Classify;
 use epistat_linalg::Mat;
 use epistat_testkit::{BadInput, assert_rejects_bad_input_with_codes};
@@ -59,9 +60,29 @@ fn input(d: &Data) -> MediationInput<'_> {
     }
 }
 
-fn beside(bad: BadInput) -> &'static str {
+const LEVELS: ExposureLevels = ExposureLevels {
+    exposed: 1.0,
+    reference: 0.0,
+};
+
+/// The specification of linear models, the defaults of the estimator.
+fn linear() -> MediateRegression {
+    MediateRegression::new(
+        MediationModels {
+            mediator: Regression::Linear,
+            outcome: Regression::Linear,
+        },
+        LEVELS,
+    )
+}
+
+fn mediate(spec: &MediateRegression, input: &MediationInput<'_>) -> Result<Mediation, Error> {
+    spec.fit_data(input).map_err(FitError::into_error)
+}
+
+fn beside(bad: BadInput) -> Concept {
     match bad {
-        BadInput::Empty => "input.length",
+        BadInput::Empty => Concept::Length,
         other => other.code(),
     }
 }
@@ -93,11 +114,11 @@ fn bad_columns_are_refused() {
                                 weight: Some(w),
                                 ..base
                             };
-                            mediate_regression(&i, &MediationOptions::default()).map(|_| ())
+                            mediate(&linear(), &i).map(|_| ())
                         });
                     }
                 };
-                mediate_regression(&i, &MediationOptions::default()).map(|_| ())
+                mediate(&linear(), &i).map(|_| ())
             })
         });
     }
@@ -106,19 +127,22 @@ fn bad_columns_are_refused() {
         covariates_at: Some(&short[..0]),
         ..base
     };
-    let error = mediate_regression(&i, &MediationOptions::default()).unwrap_err();
-    assert_eq!(error.code(), "input.length");
+    let error = mediate(&linear(), &i).unwrap_err();
+    assert_eq!(error.code(), Concept::Length);
 }
 
 #[test]
 fn rules_of_the_method_are_refused() {
     let d = data();
     let base = input(&d);
-    let logistic_mediator = MediationOptions {
-        mediator_model: Regression::Logistic,
-        ..MediationOptions::default()
-    };
-    let cases: [(&str, MediationInput<'_>, MediationOptions); 3] = [
+    let logistic_mediator = MediateRegression::new(
+        MediationModels {
+            mediator: Regression::Logistic,
+            outcome: Regression::Linear,
+        },
+        LEVELS,
+    );
+    let cases: [(&str, MediationInput<'_>, MediateRegression); 3] = [
         (
             "a logistic mediator that is not binary",
             base,
@@ -130,35 +154,34 @@ fn rules_of_the_method_are_refused() {
                 cluster: Some(&[0; N]),
                 ..base
             },
-            MediationOptions::default(),
+            linear(),
         ),
         (
             "equal levels",
             base,
-            MediationOptions {
-                exposed: 0.0,
-                ..MediationOptions::default()
-            },
+            MediateRegression::new(
+                MediationModels {
+                    mediator: Regression::Linear,
+                    outcome: Regression::Linear,
+                },
+                ExposureLevels {
+                    exposed: 0.0,
+                    reference: 0.0,
+                },
+            ),
         ),
     ];
-    for (what, i, o) in cases {
-        let error = mediate_regression(&i, &o).unwrap_err();
-        assert_eq!(error.code(), "causal.invalid", "{what}: {error}");
+    for (what, i, spec) in cases {
+        let error = mediate(&spec, &i).unwrap_err();
+        assert_eq!(error.code(), Concept::Domain, "{what}: {error}");
     }
     // One cluster leaves no robust variance.
     let one = MediationInput {
         cluster: Some(&[0; N]),
         ..base
     };
-    let error = mediate_regression(
-        &one,
-        &MediationOptions {
-            variance: MediationVariance::Robust,
-            ..MediationOptions::default()
-        },
-    )
-    .unwrap_err();
-    assert_eq!(error.code(), "causal.invalid");
+    let error = mediate(&linear().variance(MediationVariance::Robust), &one).unwrap_err();
+    assert_eq!(error.code(), Concept::Domain);
 }
 
 #[test]
@@ -170,32 +193,32 @@ fn the_effects_add_up() {
                 outcome,
                 ..input(&d)
             };
-            let fit = mediate_regression(
-                &i,
-                &MediationOptions {
-                    outcome_model: model,
-                    interaction,
-                    ..MediationOptions::default()
+            let spec = MediateRegression::new(
+                MediationModels {
+                    mediator: Regression::Linear,
+                    outcome: model,
                 },
+                LEVELS,
             )
-            .expect("mediate_regression");
+            .interaction(interaction);
+            let fit = mediate(&spec, &i).expect("mediate_regression");
             let v = |e: epistat_core::Estimate| {
-                if fit.scale.is_log() {
+                if fit.scale().is_log() {
                     e.estimate.ln()
                 } else {
                     e.estimate
                 }
             };
-            let te = v(fit.total);
+            let te = v(*fit.total());
             let tolerance = 1e-13 * te.abs().max(1.0);
-            assert!((v(fit.pure_direct) + v(fit.total_indirect) - te).abs() <= tolerance);
-            assert!((v(fit.total_direct) + v(fit.pure_indirect) - te).abs() <= tolerance);
+            assert!((v(*fit.pure_direct()) + v(*fit.total_indirect()) - te).abs() <= tolerance);
+            assert!((v(*fit.total_direct()) + v(*fit.pure_indirect()) - te).abs() <= tolerance);
             if !interaction && model == Regression::Linear {
                 // Without interaction the direct effects are one, and the
                 // indirect effect is the product of the coefficients.
-                assert_eq!(fit.pure_direct.estimate, fit.total_direct.estimate);
-                let product = fit.mediator_coefficients[1] * fit.outcome_coefficients[2];
-                assert!((fit.total_indirect.estimate - product).abs() <= 1e-14);
+                assert_eq!(fit.pure_direct().estimate, fit.total_direct().estimate);
+                let product = fit.mediator_coefficients()[1] * fit.outcome_coefficients()[2];
+                assert!((fit.total_indirect().estimate - product).abs() <= 1e-14);
             }
         }
     }
