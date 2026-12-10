@@ -147,6 +147,7 @@ mod tests {
     use super::Alphabet;
     use crate::Error;
     use epistat_core::Classify;
+    use epistat_core::Concept;
 
     #[test]
     fn labels_round_trip_through_ranks() {
@@ -164,11 +165,11 @@ mod tests {
         let code = |error: Error| error.code();
         assert_eq!(
             code(Alphabet::new(Vec::<String>::new()).unwrap_err()),
-            "input.empty"
+            Concept::Empty
         );
         assert_eq!(
             code(Alphabet::new((0..257).map(|i| i.to_string())).unwrap_err()),
-            "input.too_large"
+            Concept::Domain
         );
         assert!(Alphabet::new((0..256).map(|i| i.to_string())).is_ok());
         assert_eq!(
@@ -183,6 +184,6 @@ mod tests {
                 row: 1
             }
         );
-        assert_eq!(code(states.decode(&[0, 2]).unwrap_err()), "input.domain");
+        assert_eq!(code(states.decode(&[0, 2]).unwrap_err()), Concept::Domain);
     }
 }

@@ -10,7 +10,7 @@
 use std::time::Instant;
 
 use epistat_core::Seed;
-use epistat_sequences::{Distance, FitSettings, SequenceSet, fit_typology};
+use epistat_sequences::{Distance, KMedoids, SequenceSet, fit_typology};
 
 fn setting(name: &str, default: usize) -> usize {
     std::env::var(name)
@@ -44,16 +44,17 @@ fn main() {
         }
     }
     let weights = vec![1.0; n];
-    let panel = SequenceSet::new(&encoded, length, alphabet, None).expect("a valid panel");
+    let panel = SequenceSet::builder(&encoded)
+        .length(length)
+        .alphabet(alphabet)
+        .build()
+        .expect("a valid panel");
     let distance = match which.as_str() {
         "ham" => Distance::Hamming,
         "om" => Distance::optimal_matching(),
         _ => Distance::dynamic_hamming(),
     };
-    let settings = FitSettings {
-        restarts: 10,
-        ..FitSettings::new(distance, 6)
-    };
+    let settings = KMedoids::new(distance, 6).restarts(10);
     println!("{which}: n {n}, length {length}, alphabet {alphabet}, stay {stay}");
     let mut times = Vec::new();
     for run in 0..runs {
@@ -62,7 +63,9 @@ fn main() {
         let elapsed = start.elapsed().as_secs_f64();
         println!(
             "run {run}: wall {elapsed:.3} s, objective {}, iterations {}, silhouette {:?}",
-            fit.attempt.objective, fit.attempt.iterations, fit.silhouette
+            fit.attempt.objective,
+            fit.attempt.iterations(),
+            fit.silhouette
         );
         times.push(elapsed);
     }

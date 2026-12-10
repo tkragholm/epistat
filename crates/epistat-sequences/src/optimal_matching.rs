@@ -93,10 +93,10 @@ use crate::error::{below, check_symbols, length};
 use crate::fit::{
     FitDistance, check_lengths, check_partition, check_types, check_weights, fit, refuse,
 };
-use epistat_core::{FitError, FitPolicy};
 use crate::positionwise::SequenceSet;
 use crate::silhouette::{rank_labels, weighted_average};
-use crate::{KMedoidsFit, Error, Restarts};
+use crate::{Error, KMedoidsFit, Restarts};
+use epistat_core::{FitError, FitPolicy};
 
 /// Rows of the triangle one worker takes at a time in the cluster sums.
 ///
@@ -409,7 +409,15 @@ impl CondensedMatrix {
             matrix: self,
             offsets,
         };
-        fit(&distance, count, weights, k, restarts, max_iterations, policy)
+        fit(
+            &distance,
+            count,
+            weights,
+            k,
+            restarts,
+            max_iterations,
+            policy,
+        )
     }
 
     /// Weighted sum of distances from every sequence to every cluster.
@@ -844,6 +852,7 @@ pub fn condensed(
 mod tests {
     use super::{CondensedMatrix, TILE, align, condensed};
     use crate::Restarts;
+    use epistat_core::FitPolicy;
     use epistat_core::Seed;
     use epistat_rng::Stream;
 
@@ -999,7 +1008,7 @@ mod tests {
 
     /// A triangle of distinct values, so a misplaced index cannot pass by luck.
     fn triangle(n: usize) -> CondensedMatrix {
-        let mut stream = Stream::seeded(20_260_810);
+        let mut stream = Stream::seeded(Seed(20_260_810));
         let values = (0..n * (n - 1) / 2)
             .map(|_| stream.uniform() as f32)
             .collect();
@@ -1029,7 +1038,7 @@ mod tests {
 
     fn fixture(n: usize, k: usize) -> (CondensedMatrix, Vec<f64>, Vec<u32>) {
         let matrix = triangle(n);
-        let mut stream = Stream::seeded(7);
+        let mut stream = Stream::seeded(Seed(7));
         let weights = (0..n).map(|_| 1.0 + stream.uniform()).collect();
         let labels = (0..n).map(|_| stream.below(k) as u32).collect();
         (matrix, weights, labels)
@@ -1076,7 +1085,7 @@ mod tests {
         // Label 2 is unused, and every sequence still gets its own-cluster sum.
         let n = 300;
         let matrix = triangle(n);
-        let mut stream = Stream::seeded(1);
+        let mut stream = Stream::seeded(Seed(1));
         let weights: Vec<f64> = (0..n).map(|_| 1.0 + stream.uniform()).collect();
         let labels: Vec<u32> = (0..n).map(|i| u32::from(i % 2 != 0)).collect();
         let owned = matrix.own_cluster_sums(&weights, &labels, 3);
@@ -1210,15 +1219,19 @@ mod tests {
         assert!(condensed(&[0, 2], &[2], &substitution, 2, 1.0).is_err());
         let matrix = hamming_triangle(&SEQUENCES);
         let offsets: Vec<u32> = (0..12).collect();
-        assert!(matrix.kmedoids(&offsets, &WEIGHTS, 0, &one(), 5).is_err());
         assert!(
             matrix
-                .kmedoids(&offsets, &WEIGHTS[1..], 2, &one(), 5)
+                .kmedoids(&offsets, &WEIGHTS, 0, &one(), 5, FitPolicy::strict())
                 .is_err()
         );
         assert!(
             matrix
-                .kmedoids(&[0, 99], &[1.0, 1.0], 1, &one(), 5)
+                .kmedoids(&offsets, &WEIGHTS[1..], 2, &one(), 5, FitPolicy::strict())
+                .is_err()
+        );
+        assert!(
+            matrix
+                .kmedoids(&[0, 99], &[1.0, 1.0], 1, &one(), 5, FitPolicy::strict())
                 .is_err()
         );
         assert!(matrix.silhouette(&offsets, &WEIGHTS, &[0; 11]).is_err());
@@ -1230,13 +1243,17 @@ mod tests {
         let matrix = hamming_triangle(&SEQUENCES);
         let offsets: Vec<u32> = (0..12).collect();
         let six = Restarts::from_seed(Seed(1), 6).unwrap();
-        let fit = matrix.kmedoids(&offsets, &WEIGHTS, 3, &six, 30).unwrap();
-        assert!(fit.converged);
+        let fit = matrix
+            .kmedoids(&offsets, &WEIGHTS, 3, &six, 30, FitPolicy::strict())
+            .unwrap();
+        assert!(fit.converged());
         // The two heavy sequences differ at two positions and belong to
         // different types, and the all-N sequences share one.
         assert_ne!(fit.labels[0], fit.labels[1]);
         assert_eq!(fit.labels[3], fit.labels[4]);
-        let again = matrix.kmedoids(&offsets, &WEIGHTS, 3, &six, 30).unwrap();
+        let again = matrix
+            .kmedoids(&offsets, &WEIGHTS, 3, &six, 30, FitPolicy::strict())
+            .unwrap();
         assert_eq!(fit, again);
     }
 }

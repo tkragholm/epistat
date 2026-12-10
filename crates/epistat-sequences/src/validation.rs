@@ -125,7 +125,7 @@ use crate::error::{ORIGIN, check_symbols, length, weights as check_weight_values
 use crate::nulls::{self, NullModel};
 use crate::optimal_matching::CondensedMatrix;
 use crate::positionwise::{self, SequenceSet};
-use crate::{KMedoidsFit, Error, Restarts};
+use crate::{Error, KMedoidsFit, Restarts};
 
 /// The distances a typology can be fitted with, each with its costs.
 ///
@@ -1191,12 +1191,14 @@ pub fn refit_agreements(
 #[cfg(test)]
 mod tests {
     use super::{
-        Costs, Distance, FitSettings, NullModel, OmCosts, Restarts, SequenceSet, collapse,
+        Costs, Distance, KMedoids, NullModel, OmCosts, Restarts, SequenceSet, collapse,
         fit_typology, indel_for, null_silhouettes, null_summary, partition_agreement,
         refit_agreements, substitution_costs, transition_costs,
     };
+    use crate::{ConstantCosts, RefitWeights};
     use crate::{nulls, positionwise};
     use epistat_core::{Bootstrap, Seed};
+    use epistat_core::{FitError, FitPolicy};
     use epistat_rng::replicate_seed;
 
     #[test]
@@ -1271,7 +1273,11 @@ mod tests {
         // A always becomes B, so the pair costs 2 - 1 = 1 at every position,
         // and C never meets either, so its pairs cost 2.
         let encoded = [0u8, 1, 0, 1, 2, 2];
-        let panel = SequenceSet::new(&encoded, 2, 3, None).unwrap();
+        let panel = SequenceSet::builder(&encoded)
+            .length(2)
+            .alphabet(3)
+            .build()
+            .unwrap();
         let costs = transition_costs(&panel, &[1.0, 2.0, 1.0]).unwrap();
         let at = |position: usize, first: usize, second: usize| {
             costs[(position * 3 + first) * 3 + second]
@@ -1287,12 +1293,8 @@ mod tests {
         assert!((pooled[2] - 2.0).abs() < 1e-15);
     }
 
-    fn settings(distance: Distance, k: usize) -> FitSettings {
-        FitSettings {
-            restarts: 2,
-            max_iterations: 10,
-            ..FitSettings::new(distance, k)
-        }
+    fn settings(distance: Distance, k: usize) -> KMedoids {
+        KMedoids::new(distance, k).restarts(2).max_iterations(10)
     }
 
     #[test]
@@ -1306,7 +1308,11 @@ mod tests {
     #[test]
     fn every_distance_gives_one_silhouette_per_null_replicate() {
         let encoded: Vec<u8> = (0..40u8).map(|i| (i / 3 + i % 2) % 3).collect();
-        let panel = SequenceSet::new(&encoded, 4, 3, None).unwrap();
+        let panel = SequenceSet::builder(&encoded)
+            .length(4)
+            .alphabet(3)
+            .build()
+            .unwrap();
         let weights: Vec<f64> = (0..10).map(|i| 1.0 + f64::from(i)).collect();
         for distance in [
             Distance::Hamming,
@@ -1369,14 +1375,20 @@ mod tests {
                 encoded.extend_from_slice(&[group; 4]);
             }
         }
-        let panel = SequenceSet::new(&encoded, 4, 2, None).unwrap();
+        let panel = SequenceSet::builder(&encoded)
+            .length(4)
+            .alphabet(2)
+            .build()
+            .unwrap();
         let weights = vec![1.0; 10];
         let reference: Vec<u32> = (0..10).map(|i| u32::from(i >= 5)).collect();
         let replicate_weights = vec![2.0; 20];
         let result = refit_agreements(
             &panel,
-            &weights,
-            &replicate_weights,
+            RefitWeights {
+                full: &weights,
+                replicates: &replicate_weights,
+            },
             &reference,
             &settings(Distance::Hamming, 2),
             Seed(3),
@@ -1392,8 +1404,10 @@ mod tests {
         let sparse = [vec![1.0], vec![0.0; 9]].concat();
         let none = refit_agreements(
             &panel,
-            &weights,
-            &sparse,
+            RefitWeights {
+                full: &weights,
+                replicates: &sparse,
+            },
             &reference,
             &settings(Distance::Hamming, 2),
             Seed(3),
@@ -1403,8 +1417,10 @@ mod tests {
         // Zero full-data weight leaves both measures undefined, not the entry.
         let weightless = refit_agreements(
             &panel,
-            &[0.0; 10],
-            &replicate_weights,
+            RefitWeights {
+                full: &[0.0; 10],
+                replicates: &replicate_weights,
+            },
             &reference,
             &settings(Distance::Hamming, 2),
             Seed(3),
@@ -1419,27 +1435,35 @@ mod tests {
     #[test]
     fn the_null_loop_equals_a_hand_rolled_loop() {
         let encoded: Vec<u8> = (0..40u8).map(|i| (i / 3 + i % 2) % 3).collect();
-        let panel = SequenceSet::new(&encoded, 4, 3, None).unwrap();
+        let panel = SequenceSet::builder(&encoded)
+            .length(4)
+            .alphabet(3)
+            .build()
+            .unwrap();
         let weights: Vec<f64> = (0..10).map(|i| 1.0 + f64::from(i)).collect();
         let model = NullModel::FirstOrderMarkov;
-        let given = FitSettings {
-            restarts: 3,
-            max_iterations: 10,
-            ..FitSettings::new(Distance::Hamming, 2)
-        };
+        let given = KMedoids::new(Distance::Hamming, 2)
+            .restarts(3)
+            .max_iterations(10);
         let got =
             null_silhouettes(&panel, &weights, model, &given, Bootstrap::new(4, Seed(7))).unwrap();
         let by_hand: Vec<Option<f64>> = (0..4u64)
             .map(|r| {
-                let seed = Seed(replicate_seed(7, r));
+                let seed = replicate_seed(Seed(7), r);
                 let drawn = nulls::null_sequences(&panel, &weights, model, seed).unwrap();
                 let (encoded, merged, kept) = collapse(&drawn, 4, &weights, 3);
                 if merged.len() < 2 {
                     return None;
                 }
-                let null = SequenceSet::new(&encoded, 4, kept.len(), None).unwrap();
+                let null = SequenceSet::builder(&encoded)
+                    .length(4)
+                    .alphabet(kept.len())
+                    .build()
+                    .unwrap();
                 let restarts = Restarts::from_seed(seed, 3).unwrap();
-                let fit = positionwise::kmedoids(&null, &merged, 2, &restarts, 10).unwrap();
+                let fit =
+                    positionwise::kmedoids(&null, &merged, 2, &restarts, 10, FitPolicy::strict())
+                        .unwrap();
                 positionwise::silhouette(&null, &merged, &fit.labels).unwrap()
             })
             .collect();
@@ -1452,18 +1476,27 @@ mod tests {
     #[test]
     fn a_typology_is_the_chain_of_its_parts() {
         let encoded: Vec<u8> = (0..40u8).map(|i| (i / 3 + i % 2) % 3).collect();
-        let panel = SequenceSet::new(&encoded, 4, 3, None).unwrap();
+        let panel = SequenceSet::builder(&encoded)
+            .length(4)
+            .alphabet(3)
+            .build()
+            .unwrap();
         let weights: Vec<f64> = (0..10).map(|i| 10.0 - f64::from(i)).collect();
         let costs = transition_costs(&panel, &weights).unwrap();
-        let costed = SequenceSet::new(&encoded, 4, 3, Some(&costs)).unwrap();
+        let costed = SequenceSet::builder(&encoded)
+            .length(4)
+            .alphabet(3)
+            .costs(&costs)
+            .build()
+            .unwrap();
         let restarts = Restarts::from_seed(Seed(5), 3).unwrap();
-        let attempt = positionwise::kmedoids(&costed, &weights, 2, &restarts, 10).unwrap();
+        let attempt =
+            positionwise::kmedoids(&costed, &weights, 2, &restarts, 10, FitPolicy::strict())
+                .unwrap();
         let silhouette = positionwise::silhouette(&costed, &weights, &attempt.labels).unwrap();
-        let given = FitSettings {
-            restarts: 3,
-            max_iterations: 10,
-            ..FitSettings::new(Distance::dynamic_hamming(), 2)
-        };
+        let given = KMedoids::new(Distance::dynamic_hamming(), 2)
+            .restarts(3)
+            .max_iterations(10);
         let typology = fit_typology(&panel, &weights, &given, Seed(5)).unwrap();
         assert_eq!(typology.attempt, attempt);
         assert_eq!(
@@ -1471,10 +1504,7 @@ mod tests {
             silhouette.map(f64::to_bits)
         );
         for distance in [Distance::Hamming, Distance::optimal_matching()] {
-            let settings = FitSettings {
-                distance,
-                ..given.clone()
-            };
+            let settings = given.clone().distance(distance);
             assert_eq!(
                 fit_typology(&panel, &weights, &settings, Seed(5))
                     .unwrap()
@@ -1489,7 +1519,11 @@ mod tests {
     #[test]
     fn a_fit_with_one_type_has_no_silhouette() {
         let encoded: Vec<u8> = (0..40u8).map(|i| (i / 3 + i % 2) % 3).collect();
-        let panel = SequenceSet::new(&encoded, 4, 3, None).unwrap();
+        let panel = SequenceSet::builder(&encoded)
+            .length(4)
+            .alphabet(3)
+            .build()
+            .unwrap();
         let weights = vec![1.0; 10];
         let typology =
             fit_typology(&panel, &weights, &settings(Distance::Hamming, 1), Seed(5)).unwrap();
@@ -1499,7 +1533,11 @@ mod tests {
     #[test]
     fn cost_helpers_refuse_what_does_not_fit() {
         let encoded = [0u8, 1, 0, 1, 2, 2];
-        let panel = SequenceSet::new(&encoded, 2, 3, None).unwrap();
+        let panel = SequenceSet::builder(&encoded)
+            .length(2)
+            .alphabet(3)
+            .build()
+            .unwrap();
         assert!(transition_costs(&panel, &[1.0, 1.0]).is_err());
         assert!(transition_costs(&panel, &[1.0; 4]).is_err());
         assert!(substitution_costs(encoded.chunks(2), &[1.0, 1.0], 3).is_err());
@@ -1513,7 +1551,11 @@ mod tests {
     #[test]
     fn given_costs_equal_to_the_derived_ones_give_the_same_typology() {
         let encoded: Vec<u8> = (0..40u8).map(|i| (i / 3 + i % 2) % 3).collect();
-        let set = SequenceSet::new(&encoded, 4, 3, None).unwrap();
+        let set = SequenceSet::builder(&encoded)
+            .length(4)
+            .alphabet(3)
+            .build()
+            .unwrap();
         let weights: Vec<f64> = (0..10).map(|i| 10.0 - f64::from(i)).collect();
         let pairs = [
             (
@@ -1545,11 +1587,16 @@ mod tests {
         let encoded: Vec<u8> = (0..40u8).map(|i| (i / 3 + i % 2) % 3).collect();
         let weights = vec![1.0; 10];
         let table = vec![1.0; 4 * 3 * 3];
-        let costed = SequenceSet::new(&encoded, 4, 3, Some(&table)).unwrap();
+        let costed = SequenceSet::builder(&encoded)
+            .length(4)
+            .alphabet(3)
+            .costs(&table)
+            .build()
+            .unwrap();
         let hamming = settings(Distance::dynamic_hamming(), 2);
         assert_eq!(
             fit_typology(&costed, &weights, &hamming, Seed(1)),
-            Err(crate::Error::CostsOnSet)
+            Err(FitError::Failed(crate::Error::CostsOnSet))
         );
         assert_eq!(
             null_silhouettes(
@@ -1563,16 +1610,38 @@ mod tests {
         );
         let reference = vec![0; 10];
         assert_eq!(
-            refit_agreements(&costed, &weights, &weights, &reference, &hamming, Seed(1)),
+            refit_agreements(
+                &costed,
+                RefitWeights {
+                    full: &weights,
+                    replicates: &weights
+                },
+                &reference,
+                &hamming,
+                Seed(1)
+            ),
             Err(crate::Error::CostsOnSet)
         );
-        let set = SequenceSet::new(&encoded, 4, 3, None).unwrap();
+        let set = SequenceSet::builder(&encoded)
+            .length(4)
+            .alphabet(3)
+            .build()
+            .unwrap();
         let short = Distance::DynamicHamming {
             costs: Costs::Given(vec![1.0; 9]),
         };
         assert!(fit_typology(&set, &weights, &settings(short, 2), Seed(1)).is_err());
         let narrow = Distance::OptimalMatching {
-            costs: Costs::Given(OmCosts::constant(2, 2.0, 1.0).unwrap()),
+            costs: Costs::Given(
+                OmCosts::constant(
+                    2,
+                    ConstantCosts {
+                        substitution: 2.0,
+                        indel: 1.0,
+                    },
+                )
+                .unwrap(),
+            ),
         };
         assert!(fit_typology(&set, &weights, &settings(narrow, 2), Seed(1)).is_err());
     }
@@ -1583,12 +1652,25 @@ mod tests {
     fn a_null_keeps_the_given_costs_of_its_states() {
         // State 3 never occurs, so every null is re-ranked onto three states.
         let encoded: Vec<u8> = (0..40u8).map(|i| (i / 3 + i % 2) % 3).collect();
-        let set = SequenceSet::new(&encoded, 4, 4, None).unwrap();
+        let set = SequenceSet::builder(&encoded)
+            .length(4)
+            .alphabet(4)
+            .build()
+            .unwrap();
         let weights: Vec<f64> = (0..10).map(|i| 1.0 + f64::from(i)).collect();
         let model = NullModel::FirstOrderMarkov;
         let given = settings(
             Distance::OptimalMatching {
-                costs: Costs::Given(OmCosts::constant(4, 2.0, 1.0).unwrap()),
+                costs: Costs::Given(
+                    OmCosts::constant(
+                        4,
+                        ConstantCosts {
+                            substitution: 2.0,
+                            indel: 1.0,
+                        },
+                    )
+                    .unwrap(),
+                ),
             },
             2,
         );
@@ -1596,18 +1678,31 @@ mod tests {
             null_silhouettes(&set, &weights, model, &given, Bootstrap::new(3, Seed(7))).unwrap();
         let by_hand: Vec<Option<f64>> = (0..3u64)
             .map(|r| {
-                let seed = Seed(replicate_seed(7, r));
+                let seed = replicate_seed(Seed(7), r);
                 let drawn = nulls::null_sequences(&set, &weights, model, seed).unwrap();
                 let (encoded, merged, kept) = collapse(&drawn, 4, &weights, 4);
                 if merged.len() < 2 {
                     return None;
                 }
-                let null = SequenceSet::new(&encoded, 4, kept.len(), None).unwrap();
-                let costs = OmCosts::constant(kept.len(), 2.0, 1.0).unwrap();
+                let null = SequenceSet::builder(&encoded)
+                    .length(4)
+                    .alphabet(kept.len())
+                    .build()
+                    .unwrap();
+                let costs = OmCosts::constant(
+                    kept.len(),
+                    ConstantCosts {
+                        substitution: 2.0,
+                        indel: 1.0,
+                    },
+                )
+                .unwrap();
                 let matrix = crate::CondensedMatrix::optimal_matching(&null, &costs).unwrap();
                 let order: Vec<u32> = (0..null.count() as u32).collect();
                 let restarts = Restarts::from_seed(seed, 2).unwrap();
-                let fit = matrix.kmedoids(&order, &merged, 2, &restarts, 10).unwrap();
+                let fit = matrix
+                    .kmedoids(&order, &merged, 2, &restarts, 10, FitPolicy::strict())
+                    .unwrap();
                 matrix.silhouette(&order, &merged, &fit.labels).unwrap()
             })
             .collect();
@@ -1631,7 +1726,11 @@ mod tests {
             encoded.extend_from_slice(&distinct[row * 4..row * 4 + 4]);
             repeated.push(0.5);
         }
-        let set = SequenceSet::new(&encoded, 4, 3, None).unwrap();
+        let set = SequenceSet::builder(&encoded)
+            .length(4)
+            .alphabet(3)
+            .build()
+            .unwrap();
         let costs = OmCosts::trate(&set, &repeated).unwrap();
         let given = settings(
             Distance::OptimalMatching {
@@ -1641,7 +1740,11 @@ mod tests {
         );
         let typology = fit_typology(&set, &repeated, &given, Seed(5)).unwrap();
 
-        let unique = SequenceSet::new(&distinct, 4, 3, None).unwrap();
+        let unique = SequenceSet::builder(&distinct)
+            .length(4)
+            .alphabet(3)
+            .build()
+            .unwrap();
         let mut summed = weights.clone();
         for row in [0usize, 2, 4, 6, 8] {
             summed[row] += 0.5;
@@ -1671,7 +1774,9 @@ mod tests {
         let matrix = crate::CondensedMatrix::optimal_matching(&unique, &costs).unwrap();
         let order: Vec<u32> = (0..10).collect();
         let restarts = Restarts::from_seed(Seed(5), 2).unwrap();
-        let full = matrix.kmedoids(&order, &summed, 2, &restarts, 10).unwrap();
+        let full = matrix
+            .kmedoids(&order, &summed, 2, &restarts, 10, FitPolicy::strict())
+            .unwrap();
         assert_eq!(alone.attempt, full);
     }
 }

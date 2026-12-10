@@ -34,11 +34,7 @@ impl Restarts {
     ///
     /// [`Error::NoRestarts`] when `count` is zero.
     pub fn from_seed(seed: Seed, count: usize) -> Result<Self, Error> {
-        Self::from_seeds(
-            (0..count as u64)
-                .map(|i| replicate_seed(seed, i))
-                .collect(),
-        )
+        Self::from_seeds((0..count as u64).map(|i| replicate_seed(seed, i)).collect())
     }
 
     /// Restarts with exactly these seeds, in this order. The earliest of
@@ -80,7 +76,7 @@ mod tests {
         let three = Restarts::from_seed(Seed(9), 3).unwrap();
         let five = Restarts::from_seed(Seed(9), 5).unwrap();
         assert_eq!(three.seeds(), &five.seeds()[..3]);
-        assert_eq!(three.seeds()[2], Seed(replicate_seed(9, 2)));
+        assert_eq!(three.seeds()[2], replicate_seed(Seed(9), 2));
         assert_eq!(three.len(), 3);
     }
 

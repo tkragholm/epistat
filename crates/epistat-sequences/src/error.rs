@@ -243,12 +243,32 @@ mod tests {
     }
 
     #[test]
-    fn codes_are_unique_prefixed_and_documented() {
-        epistat_testkit::assert_codes_unique("sequences", &every_variant());
-        epistat_testkit::assert_codes_documented(include_str!("error.rs"), &every_variant());
+    fn errors_name_their_documented_concepts() {
+        let concepts = [
+            Concept::Length,
+            Concept::Domain,
+            Concept::Domain,
+            Concept::Empty,
+            Concept::UnsupportedCombination,
+            Concept::Domain,
+            Concept::Domain,
+            Concept::Duplicate,
+        ];
+        let cases: Vec<(Error, Concept)> = every_variant().into_iter().zip(concepts).collect();
+        assert_eq!(cases.len(), every_variant().len());
+        epistat_testkit::assert_concepts(&cases);
+        epistat_testkit::assert_concepts_documented(include_str!("error.rs"), &every_variant());
+        epistat_testkit::assert_origin(ORIGIN, &every_variant());
         assert_eq!(
             Error::from(InputError::Empty { what: "x" }).code(),
-            "input.empty"
+            Concept::Empty
         );
+    }
+
+    /// Crates that wrap this error stay under clippy's 128-byte
+    /// `result_large_err` threshold.
+    #[test]
+    fn the_error_stays_small() {
+        assert!(size_of::<Error>() <= 80, "{}", size_of::<Error>());
     }
 }

@@ -179,7 +179,9 @@ pub use validation::{
 
 // Types of other crates that the public signatures name, so that a caller
 // needs no second dependency, and no second version of one, to use them.
-pub use epistat_core::{Classify, Concept, Diagnostics, ErrorKind, FitError, FitPolicy, InputError};
+pub use epistat_core::{
+    Classify, Concept, Diagnostics, ErrorKind, FitError, FitPolicy, InputError,
+};
 
 /// What one seeding and its alternating loop settle.
 ///
@@ -287,9 +289,9 @@ pub(crate) fn best_attempt(attempts: Vec<KMedoidsFit>) -> Option<KMedoidsFit> {
 /// ```
 pub mod prelude {
     pub use crate::{
-        Agreement, Alphabet, CondensedMatrix, ConstantCosts, Costs, Distance, KMedoids, KMedoidsFit,
-        NullModel, OmCosts, RefitWeights, Restarts, SequenceSet, Typology, fit_typology,
-        null_sequences, null_silhouettes, partition_agreement, refit_agreements,
+        Agreement, Alphabet, CondensedMatrix, ConstantCosts, Costs, Distance, KMedoids,
+        KMedoidsFit, NullModel, OmCosts, RefitWeights, Restarts, SequenceSet, Typology,
+        fit_typology, null_sequences, null_silhouettes, partition_agreement, refit_agreements,
     };
     pub use epistat_core::prelude::*;
 }

@@ -5,12 +5,12 @@
 //! panel fixes how many weights there are, so it has the code of a length
 //! error.
 
-use epistat_core::{Bootstrap, Seed};
+use epistat_core::{Bootstrap, Concept, FitPolicy, Seed};
 use epistat_sequences::positionwise::{self, silhouette};
 use epistat_sequences::{
-    Distance, FitSettings, NullModel, Restarts, SequenceSet, condensed, fit_typology, indel_for,
-    null_sequences, null_silhouettes, partition_agreement, refit_agreements, substitution_costs,
-    transition_costs,
+    Distance, KMedoids, NullModel, RefitWeights, Restarts, SequenceSet, condensed, fit_typology,
+    indel_for, null_sequences, null_silhouettes, partition_agreement, refit_agreements,
+    substitution_costs, transition_costs,
 };
 use epistat_testkit::{BadInput, assert_rejects_bad_input_with_codes};
 
@@ -19,13 +19,17 @@ const WEIGHTS: [f64; 5] = [1.0, 2.0, 3.0, 4.0, 5.0];
 const LABELS: [u32; 5] = [0, 1, 0, 1, 1];
 
 fn panel() -> SequenceSet<'static> {
-    SequenceSet::new(&ENCODED, 4, 3, None).unwrap()
+    SequenceSet::builder(&ENCODED)
+        .length(4)
+        .alphabet(3)
+        .build()
+        .unwrap()
 }
 
 /// The code of each kind of bad weight column.
-fn code(bad: BadInput) -> &'static str {
+fn code(bad: BadInput) -> Concept {
     match bad {
-        BadInput::Empty => "input.length",
+        BadInput::Empty => Concept::Length,
         other => other.code(),
     }
 }
@@ -40,12 +44,8 @@ fn length_only(bad: BadInput) -> Option<Vec<f64>> {
     matches!(bad, BadInput::Empty | BadInput::Mismatched).then(|| bad.column(&WEIGHTS))
 }
 
-fn settings(distance: Distance) -> FitSettings {
-    FitSettings {
-        restarts: 2,
-        max_iterations: 10,
-        ..FitSettings::new(distance, 2)
-    }
+fn settings(distance: Distance) -> KMedoids {
+    KMedoids::new(distance, 2).restarts(2).max_iterations(10)
 }
 
 #[test]
@@ -80,8 +80,10 @@ fn weights_of_the_replicate_loops_are_checked() {
         weights(bad).map(|w| {
             refit_agreements(
                 &panel,
-                &w,
-                &WEIGHTS,
+                RefitWeights {
+                    full: &w,
+                    replicates: &WEIGHTS,
+                },
                 &LABELS,
                 &settings(Distance::Hamming),
                 Seed(1),
@@ -101,7 +103,8 @@ fn weights_of_a_position_wise_fit_are_checked() {
     let panel = panel();
     let restarts = Restarts::from_seed(Seed(1), 2).unwrap();
     assert_rejects_bad_input_with_codes("positionwise::kmedoids", code, |bad| {
-        weights(bad).map(|w| positionwise::kmedoids(&panel, &w, 2, &restarts, 10))
+        weights(bad)
+            .map(|w| positionwise::kmedoids(&panel, &w, 2, &restarts, 10, FitPolicy::strict()))
     });
     assert_rejects_bad_input_with_codes("positionwise::silhouette", code, |bad| {
         weights(bad).map(|w| silhouette(&panel, &w, &LABELS))
@@ -131,17 +134,31 @@ fn a_panel_refuses_a_ragged_or_empty_shape() {
     let code =
         |result: Result<SequenceSet<'_>, epistat_sequences::Error>| result.err().map(|e| e.code());
     assert_eq!(
-        code(SequenceSet::new(&ENCODED[..19], 4, 3, None)),
-        Some("sequences.ragged")
+        code(
+            SequenceSet::builder(&ENCODED[..19])
+                .length(4)
+                .alphabet(3)
+                .build()
+        ),
+        Some(Concept::Length)
     );
+    assert!(matches!(
+        SequenceSet::builder(&ENCODED[..19])
+            .length(4)
+            .alphabet(3)
+            .build(),
+        Err(epistat_sequences::Error::Ragged { .. })
+    ));
     assert_eq!(
-        code(SequenceSet::new(&ENCODED, 0, 3, None)),
-        Some("input.domain")
+        code(SequenceSet::builder(&ENCODED).length(0).alphabet(3).build()),
+        Some(Concept::Domain)
     );
-    assert_eq!(
-        Distance::named("lcs").unwrap_err().code(),
-        "sequences.unknown_distance"
-    );
+    let unknown = Distance::named("lcs").unwrap_err();
+    assert_eq!(unknown.code(), Concept::Domain);
+    assert!(matches!(
+        unknown,
+        epistat_sequences::Error::UnknownDistance { .. }
+    ));
 }
 
 #[test]
@@ -154,7 +171,7 @@ fn the_cluster_sums_and_the_triangle_refuse_bad_input() {
     let substitution = [0.0_f32, 1.0, 2.0, 1.0, 0.0, 1.0, 2.0, 1.0, 0.0];
     assert_rejects_bad_input_with_codes(
         "condensed",
-        |_| "input.length",
+        |_| Concept::Length,
         |bad| {
             matches!(bad, BadInput::Empty | BadInput::Mismatched).then(|| {
                 let short = if bad == BadInput::Empty {

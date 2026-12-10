@@ -11,7 +11,7 @@ use epistat_rng::Stream;
 use rayon::prelude::*;
 
 use crate::error::{ORIGIN, below, length, weights as weight_values};
-use crate::{KMedoidsFit, Error, Restarts, best_attempt};
+use crate::{Error, KMedoidsFit, Restarts, best_attempt};
 
 /// What a fit needs to know about a distance. Positions are the caller's
 /// order of the sequences, the order the seeding walks and a tie between two
@@ -99,7 +99,15 @@ pub(crate) fn fit<D: FitDistance>(
     // caller's, so the set is one deterministic fit.
     let attempts: Vec<KMedoidsFit> = epistat_optim::multistart::run(restarts.len(), |attempt| {
         let mut stream = Stream::seeded(restarts.seeds()[attempt]);
-        one_fit(distance, count, weights, k, max_iterations, policy, &mut stream)
+        one_fit(
+            distance,
+            count,
+            weights,
+            k,
+            max_iterations,
+            policy,
+            &mut stream,
+        )
     });
     best_attempt(attempts).ok_or(Error::NoRestarts)
 }

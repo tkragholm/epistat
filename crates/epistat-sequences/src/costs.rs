@@ -290,7 +290,11 @@ mod tests {
     #[test]
     fn trate_is_the_pooled_substitution_costs_and_their_indel() {
         let encoded: Vec<u8> = (0..40u8).map(|i| (i / 3 + i % 2) % 3).collect();
-        let set = SequenceSet::new(&encoded, 4, 3, None).unwrap();
+        let set = SequenceSet::builder(&encoded)
+            .length(4)
+            .alphabet(3)
+            .build()
+            .unwrap();
         let weights: Vec<f64> = (0..10).map(|i| 1.0 + f64::from(i)).collect();
         let costs = OmCosts::trate(&set, &weights).unwrap();
         let substitution = substitution_costs(encoded.chunks(4), &weights, 3).unwrap();

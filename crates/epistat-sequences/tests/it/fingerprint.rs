@@ -9,12 +9,12 @@
 //! run `GOLDEN_PRINT=1 cargo test -p epistat-sequences --test it fingerprint:: -- --nocapture`
 //! on that target and paste the printed constant.
 
-use epistat_core::{Bootstrap, Seed};
+use epistat_core::{Bootstrap, FitPolicy, Seed};
 use epistat_sequences::positionwise::{self, SequenceSet};
 use epistat_sequences::{
-    Attempt, Distance, FitSettings, NullModel, Restarts, condensed, fit_typology, indel_for,
-    null_sequences, null_silhouettes, partition_agreement, refit_agreements, substitution_costs,
-    transition_costs,
+    Distance, KMedoids, KMedoidsFit, NullModel, RefitWeights, Restarts, condensed, fit_typology,
+    indel_for, null_sequences, null_silhouettes, partition_agreement, refit_agreements,
+    substitution_costs, transition_costs,
 };
 use epistat_testkit::{Fingerprint, SplitMix64, on_threads};
 
@@ -48,37 +48,43 @@ fn weights() -> Vec<f64> {
     (0..COUNT).map(|_| generator.uniform(0.5, 3.0)).collect()
 }
 
-fn attempt(h: Fingerprint, attempt: &Attempt) -> Fingerprint {
+fn attempt(h: Fingerprint, attempt: &KMedoidsFit) -> Fingerprint {
     let h = attempt
         .medoids
         .iter()
         .chain(&attempt.labels)
         .fold(h, |h, &m| h.u64(u64::from(m)));
-    h.u64(attempt.iterations as u64)
-        .u64(u64::from(attempt.converged))
+    h.u64(attempt.iterations() as u64)
+        .u64(u64::from(attempt.converged()))
         .f64(attempt.objective)
 }
 
-fn settings(distance: Distance) -> FitSettings {
-    FitSettings {
-        restarts: 4,
-        max_iterations: 50,
-        ..FitSettings::new(distance, K)
-    }
+fn settings(distance: Distance) -> KMedoids {
+    KMedoids::new(distance, K).restarts(4).max_iterations(50)
 }
 
 fn fingerprint() -> u64 {
     let encoded = encoded();
     let weights = weights();
-    let panel = SequenceSet::new(&encoded, LENGTH, ALPHABET, None).unwrap();
+    let panel = SequenceSet::builder(&encoded)
+        .length(LENGTH)
+        .alphabet(ALPHABET)
+        .build()
+        .unwrap();
     let restarts = Restarts::from_seed(Seed(11), 4).unwrap();
     let mut h = Fingerprint::new();
 
     // Dynamic Hamming: the costs, the fit, its sums and silhouette.
     let costs = transition_costs(&panel, &weights).unwrap();
     h = h.f64s(&costs);
-    let costed = SequenceSet::new(&encoded, LENGTH, ALPHABET, Some(&costs)).unwrap();
-    let fit = positionwise::kmedoids(&costed, &weights, K, &restarts, 50).unwrap();
+    let costed = SequenceSet::builder(&encoded)
+        .length(LENGTH)
+        .alphabet(ALPHABET)
+        .costs(&costs)
+        .build()
+        .unwrap();
+    let fit =
+        positionwise::kmedoids(&costed, &weights, K, &restarts, 50, FitPolicy::strict()).unwrap();
     h = attempt(h, &fit);
     h = h.f64s(&positionwise::cluster_distance_sums(&costed, &weights, &fit.labels, K).unwrap());
     h = h.option_f64(positionwise::silhouette(&costed, &weights, &fit.labels).unwrap());
@@ -107,7 +113,7 @@ fn fingerprint() -> u64 {
         .fold(h, |h, &d| h.u64(u64::from(d.to_bits())));
     let offsets: Vec<u32> = (0..u32::try_from(COUNT).unwrap()).collect();
     let fit = matrix
-        .kmedoids(&offsets, &weights, K, &restarts, 50)
+        .kmedoids(&offsets, &weights, K, &restarts, 50, FitPolicy::strict())
         .unwrap();
     h = attempt(h, &fit);
     h = h.f64s(
@@ -155,8 +161,10 @@ fn fingerprint() -> u64 {
     for distance in [Distance::dynamic_hamming(), Distance::optimal_matching()] {
         let agreements = refit_agreements(
             &panel,
-            &weights,
-            &replicate_weights,
+            RefitWeights {
+                full: &weights,
+                replicates: &replicate_weights,
+            },
             &reference,
             &settings(distance.clone()),
             Seed(3),

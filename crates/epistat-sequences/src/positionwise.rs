@@ -82,7 +82,7 @@ use crate::fit::{
     FitDistance, check_lengths, check_partition, check_types, check_weights, fit, refuse,
 };
 use crate::silhouette::{rank_labels, weighted_average};
-use crate::{KMedoidsFit, Error, Restarts};
+use crate::{Error, KMedoidsFit, Restarts};
 
 /// A set of equal-length rank-encoded sequences and the position-wise costs
 /// over them.
@@ -448,7 +448,14 @@ pub fn kmedoids(
     max_iterations: usize,
     policy: FitPolicy,
 ) -> Result<KMedoidsFit, FitError<KMedoidsFit, Error>> {
-    refuse(kmedoids_unrefused(panel, weights, k, restarts, max_iterations, policy)?)
+    refuse(kmedoids_unrefused(
+        panel,
+        weights,
+        k,
+        restarts,
+        max_iterations,
+        policy,
+    )?)
 }
 
 /// [`kmedoids`] with the best attempt returned whether or not it converged.
@@ -462,7 +469,15 @@ pub(crate) fn kmedoids_unrefused(
 ) -> Result<KMedoidsFit, Error> {
     check_weights(panel.count, weights)?;
     check_types(panel.count, k)?;
-    fit(panel, panel.count, weights, k, restarts, max_iterations, policy)
+    fit(
+        panel,
+        panel.count,
+        weights,
+        k,
+        restarts,
+        max_iterations,
+        policy,
+    )
 }
 
 /// The medoids whose distances a [`MedoidTable`] adds side by side.
@@ -661,6 +676,7 @@ mod tests {
     use super::{SequenceSet, kmedoids, silhouette};
     use crate::Restarts;
     use epistat_core::Seed;
+    use epistat_core::{FitError, FitPolicy};
 
     #[test]
     fn plain_hamming_counts_the_bytes_that_differ() {
@@ -674,8 +690,11 @@ mod tests {
         for length in [1usize, 2, 7, 8, 9, 15, 16, 17, 31, 64, 100, 121] {
             for alphabet in [2u8, 6, 200] {
                 let encoded: Vec<u8> = (0..length * 6).map(|_| next() % alphabet).collect();
-                let panel =
-                    SequenceSet::new(&encoded, length, usize::from(alphabet), None).unwrap();
+                let panel = SequenceSet::builder(&encoded)
+                    .length(length)
+                    .alphabet(usize::from(alphabet))
+                    .build()
+                    .unwrap();
                 for a in 0..6 {
                     for b in 0..6 {
                         let (left, right) = (panel.at(a), panel.at(b));
@@ -723,7 +742,12 @@ mod tests {
                     }
                 })
                 .collect();
-            let panel = SequenceSet::new(&encoded, length, alphabet, Some(&costs)).unwrap();
+            let panel = SequenceSet::builder(&encoded)
+                .length(length)
+                .alphabet(alphabet)
+                .costs(&costs)
+                .build()
+                .unwrap();
             for k in [1, 2, 7, 8, 9, 17] {
                 let medoids: Vec<u32> = (0..k).map(|_| (next() % count as u64) as u32).collect();
                 let expected: Vec<(usize, u64)> = (0..count)
@@ -773,7 +797,11 @@ mod tests {
         // `wcClusterQuality(d, cl, weights = w)$stats[["ASWw"]]`, WeightedCluster
         // 2.0, TraMineR 2.2.13, R 4.6.1, on Hamming distances.
         let (bytes, alphabet) = encoded();
-        let panel = SequenceSet::new(&bytes, 8, alphabet, None).expect("a valid panel");
+        let panel = SequenceSet::builder(&bytes)
+            .length(8)
+            .alphabet(alphabet)
+            .build()
+            .expect("a valid panel");
         let value = silhouette(&panel, &WEIGHTS, &PARTITION).unwrap().unwrap();
         assert!((value - 0.981_074_279_353).abs() < 1e-9, "{value}");
     }
@@ -781,7 +809,11 @@ mod tests {
     #[test]
     fn fewer_than_two_labels_have_no_silhouette() {
         let (bytes, alphabet) = encoded();
-        let panel = SequenceSet::new(&bytes, 8, alphabet, None).expect("a valid panel");
+        let panel = SequenceSet::builder(&bytes)
+            .length(8)
+            .alphabet(alphabet)
+            .build()
+            .expect("a valid panel");
         assert_eq!(silhouette(&panel, &WEIGHTS, &[3; 12]).unwrap(), None);
     }
 
@@ -791,8 +823,17 @@ mod tests {
         // branch of the medoid cost rather than the `W - f_p` shortcut.
         let (bytes, alphabet) = encoded();
         let ones = vec![1.0; 8 * alphabet * alphabet];
-        let plain = SequenceSet::new(&bytes, 8, alphabet, None).expect("a valid panel");
-        let costed = SequenceSet::new(&bytes, 8, alphabet, Some(&ones)).expect("a valid panel");
+        let plain = SequenceSet::builder(&bytes)
+            .length(8)
+            .alphabet(alphabet)
+            .build()
+            .expect("a valid panel");
+        let costed = SequenceSet::builder(&bytes)
+            .length(8)
+            .alphabet(alphabet)
+            .costs(&ones)
+            .build()
+            .expect("a valid panel");
         let left = silhouette(&plain, &WEIGHTS, &PARTITION).unwrap().unwrap();
         let right = silhouette(&costed, &WEIGHTS, &PARTITION).unwrap().unwrap();
         assert!((left - right).abs() < 1e-12, "{left} against {right}");
@@ -810,18 +851,55 @@ mod tests {
                 encoded.extend_from_slice(&sequence);
             }
         }
-        let panel = SequenceSet::new(&encoded, 5, 3, None).unwrap();
+        let panel = SequenceSet::builder(&encoded)
+            .length(5)
+            .alphabet(3)
+            .build()
+            .unwrap();
         let weights: Vec<f64> = (0..12).map(|i| 1.0 + f64::from(i % 6)).collect();
         let four = Restarts::from_seed(Seed(3), 4).unwrap();
-        let fit = kmedoids(&panel, &weights, 2, &four, 20).unwrap();
-        assert!(fit.converged);
+        let fit = kmedoids(&panel, &weights, 2, &four, 20, FitPolicy::strict()).unwrap();
+        assert!(fit.converged());
         assert_eq!(fit.labels.len(), 12);
         let first = fit.labels[0];
         assert!(fit.labels[..6].iter().all(|&label| label == first));
         assert!(fit.labels[6..].iter().all(|&label| label != first));
-        let again = kmedoids(&panel, &weights, 2, &four, 20).unwrap();
+        let again = kmedoids(&panel, &weights, 2, &four, 20, FitPolicy::strict()).unwrap();
         assert_eq!(fit, again);
         assert!(silhouette(&panel, &weights, &fit.labels).unwrap().unwrap() > 0.5);
+    }
+
+    #[test]
+    fn a_fit_stopped_before_convergence_is_refused_unless_accepted() {
+        // Twelve sequences in three groups; one iteration from random
+        // medoids leaves a medoid to move for at least one seed.
+        let encoded: Vec<u8> = (0..60u8).map(|i| (i / 7 + i % 3) % 3).collect();
+        let panel = SequenceSet::builder(&encoded)
+            .length(5)
+            .alphabet(3)
+            .build()
+            .unwrap();
+        let weights: Vec<f64> = (0..12).map(|i| 1.0 + f64::from(i % 5)).collect();
+        let unconverged = (0..64)
+            .find_map(|seed| {
+                let one = Restarts::from_seeds(vec![Seed(seed)]).unwrap();
+                let accepted = FitPolicy::strict().accept_non_convergence();
+                let fit = kmedoids(&panel, &weights, 3, &one, 1, accepted).unwrap();
+                (!fit.converged()).then_some((one, fit))
+            })
+            .expect("a seed whose single iteration moves a medoid");
+        let (one, fit) = unconverged;
+        assert_eq!(fit.iterations(), 1);
+        let refused = kmedoids(&panel, &weights, 3, &one, 1, FitPolicy::strict()).unwrap_err();
+        assert!(matches!(refused, FitError::Refused(_)));
+        // The same fit is inside the refusal; only the acceptance recorded in
+        // its diagnostics differs.
+        let inside = refused.fit().unwrap();
+        assert_eq!(
+            (&inside.medoids, &inside.labels, inside.objective.to_bits()),
+            (&fit.medoids, &fit.labels, fit.objective.to_bits())
+        );
+        assert!(!inside.converged());
     }
 
     #[test]
@@ -829,7 +907,11 @@ mod tests {
         let encoded: Vec<u8> = (0..12u8)
             .flat_map(|i| [i % 3, (i / 2) % 3, i % 2])
             .collect();
-        let panel = SequenceSet::new(&encoded, 3, 3, None).unwrap();
+        let panel = SequenceSet::builder(&encoded)
+            .length(3)
+            .alphabet(3)
+            .build()
+            .unwrap();
         let weights: Vec<f64> = (0..12).map(|i| 1.0 + f64::from(i % 4)).collect();
         let seeds: Vec<Seed> = [5, 5 + 7919, 5 + 2 * 7919, 5 + 3 * 7919].map(Seed).to_vec();
         let all = kmedoids(
@@ -838,6 +920,7 @@ mod tests {
             3,
             &Restarts::from_seeds(seeds.clone()).unwrap(),
             20,
+            FitPolicy::strict(),
         )
         .unwrap();
         let best = seeds
@@ -849,6 +932,7 @@ mod tests {
                     3,
                     &Restarts::from_seeds(vec![seed]).unwrap(),
                     20,
+                    FitPolicy::strict(),
                 )
                 .unwrap()
             })
@@ -865,13 +949,42 @@ mod tests {
 
     #[test]
     fn invalid_panels_and_fits_are_refused() {
-        assert!(SequenceSet::new(&[0, 1, 0], 0, 2, None).is_err());
-        assert!(SequenceSet::new(&[0, 1, 0], 2, 2, None).is_err());
-        assert!(SequenceSet::new(&[0, 3], 2, 2, None).is_err());
-        assert!(SequenceSet::new(&[0, 1], 2, 2, Some(&[1.0; 7])).is_err());
-        let panel = SequenceSet::new(&[0, 1, 1, 0], 2, 2, None).unwrap();
-        assert!(kmedoids(&panel, &[1.0, 1.0], 0, &one(), 5).is_err());
-        assert!(kmedoids(&panel, &[1.0, 1.0], 3, &one(), 5).is_err());
-        assert!(kmedoids(&panel, &[1.0], 1, &one(), 5).is_err());
+        assert!(
+            SequenceSet::builder(&[0, 1, 0])
+                .length(0)
+                .alphabet(2)
+                .build()
+                .is_err()
+        );
+        assert!(
+            SequenceSet::builder(&[0, 1, 0])
+                .length(2)
+                .alphabet(2)
+                .build()
+                .is_err()
+        );
+        assert!(
+            SequenceSet::builder(&[0, 3])
+                .length(2)
+                .alphabet(2)
+                .build()
+                .is_err()
+        );
+        assert!(
+            SequenceSet::builder(&[0, 1])
+                .length(2)
+                .alphabet(2)
+                .costs(&[1.0; 7])
+                .build()
+                .is_err()
+        );
+        let panel = SequenceSet::builder(&[0, 1, 1, 0])
+            .length(2)
+            .alphabet(2)
+            .build()
+            .unwrap();
+        assert!(kmedoids(&panel, &[1.0, 1.0], 0, &one(), 5, FitPolicy::strict()).is_err());
+        assert!(kmedoids(&panel, &[1.0, 1.0], 3, &one(), 5, FitPolicy::strict()).is_err());
+        assert!(kmedoids(&panel, &[1.0], 1, &one(), 5, FitPolicy::strict()).is_err());
     }
 }

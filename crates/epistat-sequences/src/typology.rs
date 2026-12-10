@@ -505,11 +505,10 @@ fn stability(
 #[cfg(test)]
 mod tests {
     use epistat_core::{Bootstrap, Seed};
-    use epistat_stats::sum::decimal::FixedPoint;
 
-    use super::{People, Validation, pairwise, typology_report};
+    use super::{People, ValidationOptions, pairwise, typology_report};
     use crate::positionwise::SequenceSet;
-    use crate::validation::{Distance, FitSettings};
+    use crate::validation::{Distance, KMedoids};
 
     fn sixteen() -> (Vec<u8>, Vec<f64>, Vec<u32>, Vec<bool>) {
         // Two courses, each with a variant, carried by 16 people in 8 families.
@@ -530,15 +529,17 @@ mod tests {
     #[test]
     fn shares_sum_to_one_hundred_in_each_arm() {
         let (encoded, weight, cluster, exposed) = sixteen();
-        let set = SequenceSet::new(&encoded, 4, 2, None).unwrap();
+        let set = SequenceSet::builder(&encoded)
+            .length(4)
+            .alphabet(2)
+            .build()
+            .unwrap();
         let people = People::new(&set, &weight, &cluster, &exposed).unwrap();
-        let validation = Validation {
-            bootstrap: Bootstrap::new(20, Seed(4)),
-            stability: (0..5).map(Seed).collect(),
-            stability_types: vec![2, 3, 9],
-            ..Validation::new(FixedPoint::new(15).unwrap())
-        };
-        let settings = FitSettings::new(Distance::Hamming, 2);
+        let validation = ValidationOptions::new(15)
+            .bootstrap(Bootstrap::new(20, Seed(4)))
+            .stability((0..5).map(Seed).collect())
+            .stability_types(vec![2, 3, 9]);
+        let settings = KMedoids::new(Distance::Hamming, 2);
         let report = typology_report(&people, &settings, Seed(1), &validation).unwrap();
         assert_eq!(report.distinct.len(), 4);
         let exposed_total: f64 = report.shares.iter().map(|s| s.share[0].unwrap()).sum();
@@ -558,15 +559,17 @@ mod tests {
     #[test]
     fn the_report_does_not_depend_on_threads() {
         let (encoded, weight, cluster, exposed) = sixteen();
-        let set = SequenceSet::new(&encoded, 4, 2, None).unwrap();
+        let set = SequenceSet::builder(&encoded)
+            .length(4)
+            .alphabet(2)
+            .build()
+            .unwrap();
         let people = People::new(&set, &weight, &cluster, &exposed).unwrap();
-        let validation = Validation {
-            bootstrap: Bootstrap::new(30, Seed(9)),
-            stability: (10..20).map(Seed).collect(),
-            stability_types: vec![2],
-            ..Validation::new(FixedPoint::new(15).unwrap())
-        };
-        let settings = FitSettings::new(Distance::dynamic_hamming(), 2);
+        let validation = ValidationOptions::new(15)
+            .bootstrap(Bootstrap::new(30, Seed(9)))
+            .stability((10..20).map(Seed).collect())
+            .stability_types(vec![2]);
+        let settings = KMedoids::new(Distance::dynamic_hamming(), 2);
         let run = || typology_report(&people, &settings, Seed(2), &validation).unwrap();
         let one = rayon::ThreadPoolBuilder::new()
             .num_threads(1)
@@ -586,11 +589,11 @@ mod tests {
 
     #[test]
     fn no_people_is_refused() {
-        let set = SequenceSet::new(&[], 3, 2, None);
+        let set = SequenceSet::builder(&[]).length(3).alphabet(2).build();
         if let Ok(set) = set {
             let people = People::new(&set, &[], &[], &[]).unwrap();
-            let settings = FitSettings::new(Distance::Hamming, 1);
-            let validation = Validation::new(FixedPoint::new(6).unwrap());
+            let settings = KMedoids::new(Distance::Hamming, 1);
+            let validation = ValidationOptions::new(6);
             assert!(typology_report(&people, &settings, Seed(1), &validation).is_err());
         }
     }

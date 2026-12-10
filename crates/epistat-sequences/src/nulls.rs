@@ -256,7 +256,11 @@ mod tests {
     const WEIGHTS: [f64; 3] = [3.0, 1.0, 2.0];
 
     fn panel() -> SequenceSet<'static> {
-        SequenceSet::new(&ENCODED, 4, 3, None).expect("a valid panel")
+        SequenceSet::builder(&ENCODED)
+            .length(4)
+            .alphabet(3)
+            .build()
+            .expect("a valid panel")
     }
 
     #[test]
@@ -293,7 +297,11 @@ mod tests {
     fn the_markov_model_stays_in_an_absorbing_state() {
         // State 1 is never left, so once drawn it repeats.
         let encoded = [0u8, 1, 1, 1, 1, 1, 1, 1];
-        let panel = SequenceSet::new(&encoded, 4, 2, None).unwrap();
+        let panel = SequenceSet::builder(&encoded)
+            .length(4)
+            .alphabet(2)
+            .build()
+            .unwrap();
         let drawn =
             null_sequences(&panel, &[1.0, 1.0], NullModel::FirstOrderMarkov, Seed(3)).unwrap();
         for sequence in drawn.chunks(4) {
