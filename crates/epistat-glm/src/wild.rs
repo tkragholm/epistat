@@ -1108,7 +1108,13 @@ mod tests {
         let q: Vec<f64> = (0..k)
             .map(|p| (0..k).map(|j| bread[(p, j)] * a[j]).sum())
             .collect();
-        let meat: f64 = s.iter().map(|s| dot(&q, s).powi(2)).sum();
+        let meat: f64 = s
+            .iter()
+            .map(|s| {
+                let d = dot(&q, s);
+                d * d
+            })
+            .sum();
         let c = g as f64 / (g - 1) as f64 * (n as f64 - 1.0) / (n - k) as f64;
         (dot(a, &beta) - r) / (c * meat).sqrt()
     }

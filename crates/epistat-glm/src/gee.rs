@@ -158,6 +158,7 @@ use epistat_core::{
     Weights,
 };
 use epistat_inference::sandwich::sandwich_with_inverse;
+use epistat_kernels::math;
 use epistat_linalg::design::{Intercept, Terms};
 use epistat_linalg::{Attempt, Factor, Mat, MatRef, Method, Regularisation};
 use rayon::prelude::*;
@@ -920,7 +921,9 @@ fn ar1_root(z: &[f64], counts: &[f64]) -> Result<f64, Error> {
         for d in 1..z.len() {
             if counts[d] > 0.0 {
                 let d_i = d as i32;
-                total += f64::from(d_i) * a.powi(d_i - 1) * (z[d] - counts[d] * a.powi(d_i));
+                total += f64::from(d_i)
+                    * math::powi(a, d_i - 1)
+                    * (z[d] - counts[d] * math::powi(a, d_i));
             }
         }
         total
@@ -1173,7 +1176,7 @@ impl Panel {
                 scratch.clear();
                 scratch.extend_from_slice(&buffer[..m * c]);
                 let rho: Vec<f64> = (0..m - 1)
-                    .map(|j| alpha.powi((self.wave[lo + j + 1] - self.wave[lo + j]) as i32))
+                    .map(|j| math::powi(*alpha, (self.wave[lo + j + 1] - self.wave[lo + j]) as i32))
                     .collect();
                 for j in 0..m {
                     let mut diagonal = if j == 0 {
@@ -1406,7 +1409,7 @@ mod tests {
                             alpha
                         }
                     }
-                    _ => alpha.powi((waves[a] as i32 - waves[b] as i32).abs()),
+                    _ => math::powi(alpha, (waves[a] as i32 - waves[b] as i32).abs()),
                 };
                 let product: f64 = (0..m).map(|l| r(j, l) * inverse[l * m + k]).sum();
                 let want = f64::from(u8::from(j == k));

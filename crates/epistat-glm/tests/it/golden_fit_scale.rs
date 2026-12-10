@@ -24,7 +24,7 @@ use common::*;
 
 fn normal(rng: &mut SplitMix64) -> f64 {
     let (u, v) = (1.0 - rng.unit(), rng.unit());
-    (-2.0 * math::ln(u)).sqrt() * (std::f64::consts::TAU * v).cos()
+    (-2.0 * math::ln(u)).sqrt() * math::sin_cos_turns(v).1
 }
 
 fn hash_options(h: Fingerprint, values: &[Option<f64>]) -> Fingerprint {

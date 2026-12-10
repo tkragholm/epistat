@@ -48,7 +48,7 @@ impl Rows for Held {
 
 fn normal(rng: &mut SplitMix64) -> f64 {
     let (u, v) = (1.0 - rng.unit(), rng.unit());
-    (-2.0 * math::ln(u)).sqrt() * (2.0 * std::f64::consts::PI * v).cos()
+    (-2.0 * math::ln(u)).sqrt() * math::sin_cos_turns(v).1
 }
 
 /// `n` rows of an intercept, two covariates and, with `aliased`, a column

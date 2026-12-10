@@ -320,10 +320,10 @@ fn anscombe_power(y: f64, mu: f64, w: f64, power: f64) -> f64 {
         if exponent == 0.0 {
             math::ln(t)
         } else {
-            t.powf(exponent) / exponent
+            math::pow(t, exponent) / exponent
         }
     };
-    w.sqrt() * (transform(y) - transform(mu)) / mu.powf(power / 6.0)
+    w.sqrt() * (transform(y) - transform(mu)) / math::pow(mu, power / 6.0)
 }
 
 impl GlmFit {
@@ -384,7 +384,7 @@ impl GlmFit {
                     Family::Tweedie { power } => anscombe_power(yi, mu, w, power),
                     Family::Binomial | Family::QuasiBinomial => {
                         let a = |t: f64| beta_scale * beta::cdf(t, 2.0 / 3.0, 2.0 / 3.0);
-                        w.sqrt() * (a(yi) - a(mu)) / (mu * (1.0 - mu)).powf(1.0 / 6.0)
+                        w.sqrt() * (a(yi) - a(mu)) / math::pow(mu * (1.0 - mu), 1.0 / 6.0)
                     }
                     Family::NegativeBinomial { .. } => unreachable!("refused above"),
                 },

@@ -128,6 +128,7 @@ use epistat_core::{
     CodeOrder, Coefficients, Covariance, EffectScale, Estimator, FitError, FitPolicy, Glance,
     Level, Missing, OpenProbability, Table, Tidy, VarianceKind, WeightKind, Weights,
 };
+use epistat_kernels::math;
 use epistat_linalg::design::{Intercept, Terms};
 use epistat_linalg::{Attempt, Factor, Mat, MatRef, weighted_gram, xtv};
 use epistat_stats::dist::normal;
@@ -549,7 +550,7 @@ fn frisch_newton(
                 let ds = -p.da;
                 g += (p.z + fd * p.dz) * (p.a + fp * p.da) + (p.v + fd * p.dv) * (p.s + fp * ds);
             }
-            let mu = mu0 * (g / mu0).powi(3) / (2.0 * n as f64);
+            let mu = mu0 * math::powi(g / mu0, 3) / (2.0 * n as f64);
             let xi = |p: &Point| mu * (1.0 / p.a - 1.0 / p.s);
             rows.pass(|p, q, rhs, _, _| {
                 let (dadz, dsdv) = (p.da * p.dz, -p.da * p.dv);
@@ -618,7 +619,7 @@ enum Side {
     reason = "a positive size below the rows"
 )]
 fn subsample_size(n: usize, p: usize) -> usize {
-    ((p as f64).sqrt() * (n as f64).powf(2.0 / 3.0)).round() as usize
+    ((p as f64).sqrt() * math::pow(n as f64, 2.0 / 3.0)).round() as usize
 }
 
 /// The scaled problem on the rows `middle`, in order, with each nonempty
@@ -1256,13 +1257,13 @@ fn bandwidth(tau: f64, n: usize, rule: Bandwidth) -> f64 {
     match rule {
         Bandwidth::HallSheather => {
             let z = normal::quantile(0.975);
-            n.powf(-1.0 / 3.0)
-                * z.powf(2.0 / 3.0)
-                * (1.5 * f0 * f0 / (2.0 * x0 * x0 + 1.0)).powf(1.0 / 3.0)
+            math::pow(n, -1.0 / 3.0)
+                * math::pow(z, 2.0 / 3.0)
+                * math::pow(1.5 * f0 * f0 / (2.0 * x0 * x0 + 1.0), 1.0 / 3.0)
         }
         Bandwidth::Bofinger => {
             let d = 2.0 * x0 * x0 + 1.0;
-            n.powf(-0.2) * (4.5 * f0.powi(4) / (d * d)).powf(0.2)
+            math::pow(n, -0.2) * math::pow(4.5 * math::powi(f0, 4) / (d * d), 0.2)
         }
     }
 }
@@ -1345,7 +1346,6 @@ impl core::fmt::Display for QuantRegFit {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use epistat_kernels::math;
     use epistat_testkit::{POOLS, SplitMix64, assert_same_on_pools};
 
     /// `n` rows of an intercept, a uniform covariate and a dummy, which is 1
@@ -1356,7 +1356,7 @@ mod tests {
         let mut rng = SplitMix64::new(1997);
         let mut x = Mat::from_fn(n, 3, |_, j| if j == 0 { 1.0 } else { 0.0 });
         let mut y = vec![0.0; n];
-        let scale = 10_f64.powi(digits);
+        let scale = math::powi(10_f64, digits);
         for i in 0..n {
             let u = 4.0 * rng.unit();
             let d = match rare {
@@ -1364,7 +1364,7 @@ mod tests {
                 None => f64::from(u8::from(rng.unit() < 0.4)),
             };
             let (a, b) = (1.0 - rng.unit(), rng.unit());
-            let z = (-2.0 * math::ln(a)).sqrt() * (std::f64::consts::TAU * b).cos();
+            let z = (-2.0 * math::ln(a)).sqrt() * math::sin_cos_turns(b).1;
             x[(i, 1)] = u;
             x[(i, 2)] = d;
             y[i] = ((1.0 + 0.5 * u - 0.3 * d + (0.5 + 0.4 * u) * z) * scale).round() / scale;

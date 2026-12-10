@@ -18,7 +18,7 @@ fn attributable_fraction_does_not_depend_on_the_number_of_threads() {
     let z: Vec<f64> = (0..n)
         .map(|_| {
             let (a, b) = (1.0 - rng.unit(), rng.unit());
-            (-2.0 * math::ln(a)).sqrt() * (std::f64::consts::TAU * b).cos()
+            (-2.0 * math::ln(a)).sqrt() * math::sin_cos_turns(b).1
         })
         .collect();
     let e: Vec<f64> = (0..n)

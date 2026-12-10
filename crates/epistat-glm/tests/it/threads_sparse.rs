@@ -19,7 +19,7 @@ fn sample(n: usize) -> (Mat<f64>, Vec<f64>) {
     let rows: Vec<[f64; 4]> = (0..n)
         .map(|_| {
             let (a, b) = (1.0 - rng.unit(), rng.unit());
-            let z = (-2.0 * math::ln(a)).sqrt() * (std::f64::consts::TAU * b).cos();
+            let z = (-2.0 * math::ln(a)).sqrt() * math::sin_cos_turns(b).1;
             let e = f64::from(u8::from(rng.unit() < 0.4));
             let d = f64::from(u8::from(rng.unit() < 0.05));
             [1.0, z, e, d]

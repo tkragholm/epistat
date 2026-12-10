@@ -707,7 +707,7 @@ impl NegBin {
         let (theta, information, log_likelihood_value, alternations);
         match self.theta_rule {
             ThetaRule::RParity => {
-                let eps = f64::EPSILON.powf(0.25);
+                let eps = math::pow(f64::EPSILON, 0.25);
                 let initial = theta_ml(y, &mu, w, n_w, self.max_iterations, eps);
                 if no_estimate(&initial, y, &mu, w) {
                     return finish(poisson_limit(first));

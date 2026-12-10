@@ -2204,7 +2204,7 @@ mod tests {
             assert!(lambda > 0.0, "{name}");
             let norm_v = (0..n).map(|k| wf[k] * vf[k] * vf[k]).sum::<f64>().sqrt();
             let error = (0..n)
-                .map(|k| wf[k] * (r[k] - exact[k].to_f64()).powi(2))
+                .map(|k| wf[k] * ((r[k] - exact[k].to_f64()) * (r[k] - exact[k].to_f64())))
                 .sum::<f64>()
                 .sqrt();
             let bound = gamma2.sqrt() / lambda.sqrt() + (n * m) as f64 * f64::EPSILON * norm_v;

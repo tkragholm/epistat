@@ -6,6 +6,7 @@ use epistat_core::{Concern, FitPolicy, Fitted};
 use epistat_glm::engine::GlmData;
 use epistat_glm::separation::{self, Kind, Limit};
 use epistat_glm::{CountDist, Error, Family, Glm, Hurdle, Link, ZeroInfl};
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 use epistat_testkit::load_json;
 use serde::Deserialize;
@@ -240,8 +241,8 @@ fn a_basis_left_singular_by_rounding_is_recovered() {
             1.0,
             f64::from(uniform() < 0.3),
             age,
-            (age - 60.0).max(0.0).powi(3) / 1e4,
-            (age - 150.0).max(0.0).powi(3) / 1e4,
+            math::powi((age - 60.0).max(0.0), 3) / 1e4,
+            math::powi((age - 150.0).max(0.0), 3) / 1e4,
             2000.0 + (uniform() * 11.0).floor(),
             [0.25, 0.5, 1.0][(uniform() * 3.0) as usize],
         ];

@@ -1511,12 +1511,12 @@ mod tests {
             let t = i as f64;
             match j {
                 0 => 1.0,
-                1 => (t * 0.7).sin() * 2.0,
-                _ => (t * 0.3).cos() + 0.5 * (t * 0.7).sin(),
+                1 => math::sin(t * 0.7) * 2.0,
+                _ => math::cos(t * 0.3) + 0.5 * math::sin(t * 0.7),
             }
         });
         let y = (0..n)
-            .map(|i| 1.0 + 0.8 * x[(i, 1)] - 0.5 * x[(i, 2)] + (i as f64 * 1.3).sin() * 0.4)
+            .map(|i| 1.0 + 0.8 * x[(i, 1)] - 0.5 * x[(i, 2)] + math::sin(i as f64 * 1.3) * 0.4)
             .collect();
         (x, y)
     }
@@ -1659,7 +1659,7 @@ mod tests {
         let y: Vec<f64> = (0..80)
             .map(|i| {
                 f64::from(u8::from(
-                    x[(i, 1)] * 0.8 + (i as f64 * 2.1).sin() * 3.0 > 0.3,
+                    x[(i, 1)] * 0.8 + math::sin(i as f64 * 2.1) * 3.0 > 0.3,
                 ))
             })
             .collect();

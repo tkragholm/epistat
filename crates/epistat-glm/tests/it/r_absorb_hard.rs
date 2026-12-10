@@ -77,7 +77,7 @@ fn the_solver_meets_the_criterion_and_its_bound_on_hard_designs() {
         let total: f64 = w.iter().sum();
         let mean = (0..n).map(|k| w[k] * y[k]).sum::<f64>() / total;
         let norm_v = (0..n)
-            .map(|k| w[k] * (y[k] - mean).powi(2))
+            .map(|k| w[k] * ((y[k] - mean) * (y[k] - mean)))
             .sum::<f64>()
             .sqrt();
         let out = fe.demean(&[&case.y], &control(tol)).unwrap();
@@ -106,7 +106,7 @@ fn the_solver_meets_the_criterion_and_its_bound_on_hard_designs() {
             }
         }
         let error = (0..n)
-            .map(|k| w[k] * (r[k] - case.exact_residuals[k]).powi(2))
+            .map(|k| w[k] * ((r[k] - case.exact_residuals[k]) * (r[k] - case.exact_residuals[k])))
             .sum::<f64>()
             .sqrt();
         let bound = gamma2.sqrt() / case.lambda_plus.sqrt() + (n * m) as f64 * EPS * norm_v;
@@ -166,7 +166,7 @@ fn the_solver_solves_from_level_sums() {
         }
         let norm_v = (0..n).map(|k| w[k] * y[k] * y[k]).sum::<f64>().sqrt();
         let error = (0..n)
-            .map(|k| w[k] * (r[k] - case.exact_residuals[k]).powi(2))
+            .map(|k| w[k] * ((r[k] - case.exact_residuals[k]) * (r[k] - case.exact_residuals[k])))
             .sum::<f64>()
             .sqrt();
         let bound = gamma2.sqrt() / case.lambda_plus.sqrt() + (n * m) as f64 * EPS * norm_v;

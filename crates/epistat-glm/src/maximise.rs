@@ -203,6 +203,7 @@ pub(crate) fn newton(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use epistat_kernels::math;
 
     #[test]
     fn a_quadratic_is_maximised_in_one_step() {
@@ -233,13 +234,13 @@ mod tests {
     fn a_step_that_overshoots_is_halved() {
         // l = -cosh(x) - y^2 from a start where the full Newton step in x
         // lands further from the maximum.
-        let value = |t: &[f64]| Some(-t[0].cosh() - t[1] * t[1]);
+        let value = |t: &[f64]| Some(-math::cosh(t[0]) - t[1] * t[1]);
         let derivatives = |t: &[f64]| {
             Some(Derivatives {
-                value: -t[0].cosh() - t[1] * t[1],
+                value: -math::cosh(t[0]) - t[1] * t[1],
                 rounding: 0.0,
-                gradient: vec![-t[0].sinh(), -2.0 * t[1]],
-                information: vec![t[0].cosh(), 0.0, 0.0, 2.0],
+                gradient: vec![-math::sinh(t[0]), -2.0 * t[1]],
+                information: vec![math::cosh(t[0]), 0.0, 0.0, 2.0],
             })
         };
         let max = newton(value, derivatives, vec![4.0, 1.0], 1e-14, 50).unwrap();

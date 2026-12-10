@@ -1844,7 +1844,7 @@ mod tests {
                 ((z ^ (z >> 31)) >> 11) as f64 / (1_u64 << 53) as f64
             };
             let (a, b) = (1.0 - unit(), unit());
-            (-2.0 * math::ln(a)).sqrt() * (std::f64::consts::TAU * b).cos()
+            (-2.0 * math::ln(a)).sqrt() * math::sin_cos_turns(b).1
         }
     }
 

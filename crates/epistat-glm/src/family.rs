@@ -358,7 +358,7 @@ impl Family {
             Self::Binomial | Self::QuasiBinomial => mu * (1.0 - mu),
             Self::Poisson | Self::QuasiPoisson => mu,
             Self::Gamma => mu * mu,
-            Self::Tweedie { power } => mu.powf(power),
+            Self::Tweedie { power } => math::pow(mu, power),
             Self::NegativeBinomial { theta } => mu + mu * mu / theta,
         }
     }
@@ -442,13 +442,13 @@ impl Family {
                     return Self::Gamma.deviance_from(y, mu, weight, ln);
                 }
                 let y_term = if y > 0.0 {
-                    y.powf(2.0 - power) / ((1.0 - power) * (2.0 - power))
+                    math::pow(y, 2.0 - power) / ((1.0 - power) * (2.0 - power))
                 } else {
                     0.0
                 };
                 2.0 * weight
-                    * (y_term - y * mu.powf(1.0 - power) / (1.0 - power)
-                        + mu.powf(2.0 - power) / (2.0 - power))
+                    * (y_term - y * math::pow(mu, 1.0 - power) / (1.0 - power)
+                        + math::pow(mu, 2.0 - power) / (2.0 - power))
             }
         }
     }

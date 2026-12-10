@@ -223,11 +223,14 @@ fn the_criterion_bounds_the_distance_to_the_exact_projection() {
             }
             let mean_v: f64 = (0..n).map(|k| w[k] * column[k]).sum::<f64>() / w.iter().sum::<f64>();
             let norm_v: f64 = (0..n)
-                .map(|k| w[k] * (column[k] - mean_v).powi(2))
+                .map(|k| w[k] * ((column[k] - mean_v) * (column[k] - mean_v)))
                 .sum::<f64>()
                 .sqrt();
             let error: f64 = (0..n)
-                .map(|k| w[k] * (r[k] - case.exact_residuals[k][j]).powi(2))
+                .map(|k| {
+                    w[k] * ((r[k] - case.exact_residuals[k][j])
+                        * (r[k] - case.exact_residuals[k][j]))
+                })
                 .sum::<f64>()
                 .sqrt();
             let bound = gamma2.sqrt() / case.lambda_plus.sqrt() + (n * m) as f64 * EPS * norm_v;
@@ -345,7 +348,7 @@ fn coefficients_covariances_and_fixed_effects_match_fixest() {
                 let m: f64 = c.iter().zip(&w).map(|(v, w)| v * w).sum::<f64>() / tw;
                 (c.iter()
                     .zip(&w)
-                    .map(|(v, w)| w * (v - m).powi(2))
+                    .map(|(v, w)| w * ((v - m) * (v - m)))
                     .sum::<f64>()
                     / tw)
                     .sqrt()
@@ -820,7 +823,10 @@ fn solving_from_level_sums_gives_the_projection_of_the_column() {
                 .sum::<f64>()
                 .sqrt();
             let error: f64 = (0..n)
-                .map(|k| w[k] * (r[k] - case.exact_residuals[k][j]).powi(2))
+                .map(|k| {
+                    w[k] * ((r[k] - case.exact_residuals[k][j])
+                        * (r[k] - case.exact_residuals[k][j]))
+                })
                 .sum::<f64>()
                 .sqrt();
             let bound = gamma2.sqrt() / case.lambda_plus.sqrt() + (n * m) as f64 * EPS * norm_v;

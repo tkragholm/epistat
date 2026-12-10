@@ -13,7 +13,7 @@ use epistat_testkit::{POOLS, SplitMix64, assert_same_on_pools};
 
 fn normal(rng: &mut SplitMix64) -> f64 {
     let (u, v) = (1.0 - rng.unit(), rng.unit());
-    (-2.0 * math::ln(u)).sqrt() * (std::f64::consts::TAU * v).cos()
+    (-2.0 * math::ln(u)).sqrt() * math::sin_cos_turns(v).1
 }
 
 /// A Poisson draw by inversion, for small means.
