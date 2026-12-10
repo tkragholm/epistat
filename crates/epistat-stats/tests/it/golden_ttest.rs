@@ -1,10 +1,10 @@
 //! The bits of the t-tests on seeded samples, as an FNV-1a digest of the
-//! `to_bits` of each output with its length. To record, run on aarch64 macOS
+//! `to_bits` of each output with its length. To record, run on x86_64
 //! with `GOLDEN_RECORD=1 -- --nocapture` and paste the lines.
 //!
 //! The bits depend on the platform's `ln`, `exp` and `pow` through the t
 //! distribution, so the test asserts the recorded values only on the target
-//! they were recorded on, aarch64 macOS, and only once they are recorded;
+//! they were recorded on, x86_64, and only once they are recorded;
 //! until then `EXPECTED` is empty and nothing is asserted. Elsewhere it
 //! computes the hashes and, when `EPISTAT_HASH_OUT` is set, appends them to
 //! that file. The tests use no threads.

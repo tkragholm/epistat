@@ -2,7 +2,7 @@
 //! ratio summaries and the counts of draws, for misclassification of the
 //! exposure and the outcome with and without random error, selection and
 //! confounding, and the risk difference corrected for missed exposure.
-//! Recorded on aarch64 macOS and asserted only there. Elsewhere the tests
+//! Recorded on x86_64 and asserted only there. Elsewhere the tests
 //! compute the hashes and, when `EPISTAT_HASH_OUT` is set, append them to that
 //! file.
 use epistat_core::{Bootstrap, Estimate, Level, Probability, Seed};

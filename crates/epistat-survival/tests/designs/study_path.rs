@@ -30,7 +30,7 @@
 //! whether it converged.
 //!
 //! A change that moves a hash moves the study's hazard ratios. The hashes
-//! were recorded on aarch64 macOS and are asserted only there. Elsewhere the
+//! were recorded on x86_64 and are asserted only there. Elsewhere the
 //! test computes them and, when `EPISTAT_HASH_OUT` is set, appends them to that
 //! file. Print them with
 //! `STUDY_PATH_PRINT=1 cargo test --test designs study_path:: -- --nocapture`.

@@ -6,7 +6,7 @@
 //! the hash alone and a value that moves in its last bit changes it. `Debug`
 //! prints an `f64` with the fewest digits that read back to the same bits.
 //! Run with `--nocapture` to print the current hashes. They are asserted only
-//! on aarch64 macOS, where they were recorded. Elsewhere the test computes them
+//! on x86_64, where they were recorded. Elsewhere the test computes them
 //! and, when `EPISTAT_HASH_OUT` is set, appends them to that file.
 
 use std::fmt::Debug;
@@ -293,7 +293,7 @@ fn engine_outputs_are_bit_identical_to_the_recorded_hashes() {
     for (name, hash) in current {
         epistat_testkit::hash_out(name, *hash);
     }
-    // The hashes were recorded on aarch64 macOS; other platforms' maths
+    // The hashes were recorded on x86_64; other platforms' maths
     // libraries differ in the last bits.
     if !epistat_testkit::RECORDED_PLATFORM {
         return;

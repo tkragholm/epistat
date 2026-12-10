@@ -16,7 +16,7 @@
 //! prints the largest deviation in units of its bound.
 //!
 //! The test also hashes a few outputs with `Fingerprint`. The hash is asserted
-//! only on aarch64 macOS, where it is recorded; until it is, `EXPECTED` is
+//! only on x86_64, where it is recorded; until it is, `EXPECTED` is
 //! empty and nothing is asserted. Everywhere it is appended to the file named
 //! by `EPISTAT_HASH_OUT` when that is set.
 

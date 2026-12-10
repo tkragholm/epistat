@@ -3,7 +3,7 @@
 //! run with `GOLDEN_RECORD=1 -- --nocapture` and paste the lines.
 //!
 //! The standard errors pass through `sqrt` alone, but the asserted values
-//! are recorded on aarch64 macOS, as for every golden test of the crate;
+//! are recorded on x86_64, as for every golden test of the crate;
 //! until they are, `EXPECTED` is empty and nothing is asserted. Everywhere it
 //! computes the hashes and, when `EPISTAT_HASH_OUT` is set, appends them to
 //! that file.

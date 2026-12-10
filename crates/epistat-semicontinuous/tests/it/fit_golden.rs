@@ -5,7 +5,7 @@
 //! iteration counts. Any change to the order of floating-point operations in
 //! the fitters changes a hash.
 //!
-//! The hashes were recorded on aarch64 macOS. The libm `exp` and `ln` and the
+//! The hashes were recorded on x86_64. The libm `exp` and `ln` and the
 //! gemm kernels faer selects differ between CPUs, so the test asserts them only
 //! on that target. Elsewhere it computes them and, when `EPISTAT_HASH_OUT` is
 //! set, appends them to that file. Regenerate with

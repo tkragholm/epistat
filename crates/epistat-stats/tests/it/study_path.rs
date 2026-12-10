@@ -10,7 +10,7 @@
 //! that moves a hash moves a protected study, so a port of these calls to new
 //! paths must reproduce every hash.
 //!
-//! The hashes were recorded on aarch64 macOS and are asserted only there.
+//! The hashes were recorded on x86_64 and are asserted only there.
 //! Elsewhere the test computes them and, when `EPISTAT_HASH_OUT` is set,
 //! appends them to that file. Print them with
 //! `STUDY_PATH_PRINT=1 cargo test --test it study_path:: -- --nocapture`.

@@ -5,7 +5,7 @@
 //!
 //! The bits depend on the platform's `ln` and `exp`, which come from its maths
 //! library, so the test asserts the recorded values only on the target it was
-//! recorded on, aarch64 macOS. CI's macOS runner is that target. Thread-count
+//! recorded on, x86_64. CI's Linux runners are that target. Thread-count
 //! independence, which does not depend on the platform, is checked everywhere
 //! by the thread tests. Elsewhere it computes the hashes and, when
 //! `EPISTAT_HASH_OUT` is set, appends them to that file.

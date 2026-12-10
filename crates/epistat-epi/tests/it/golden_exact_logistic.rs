@@ -4,7 +4,7 @@
 //! run with `GOLDEN_RECORD=1 -- --nocapture` and paste the lines.
 //!
 //! The bits depend on the platform's `ln` and `exp`, so the test asserts the
-//! recorded values only on aarch64 macOS, where they are recorded; until they
+//! recorded values only on x86_64, where they are recorded; until they
 //! are, `EXPECTED` is empty and nothing is asserted. Elsewhere it computes
 //! the hashes and, when `EPISTAT_HASH_OUT` is set, appends them to that file.
 //! The method uses no threads and no draws.

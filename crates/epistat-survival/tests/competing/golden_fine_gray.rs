@@ -6,7 +6,7 @@
 //! FNV-1a hash of its bit patterns ([`Fingerprint`]) and each scalar of a fit
 //! is kept as its bits, so a change of the last bit of any value fails. The
 //! fit uses `exp` from the platform's maths library, so the values were
-//! recorded on aarch64 macOS and another libm could differ in the last bit.
+//! recorded on x86_64 and another libm could differ in the last bit.
 //!
 //! To record the table again after an intended change, run with
 //! `GOLDEN_RECORD=1 cargo test --test competing golden_fine_gray:: -- --nocapture` and
@@ -14,7 +14,7 @@
 //!
 //! The bits depend on the platform's `ln` and `exp`, which come from its maths
 //! library, so the test asserts the recorded values only on the target it was
-//! recorded on, aarch64 macOS. CI's macOS runner is that target. Thread-count
+//! recorded on, x86_64. CI's Linux runners are that target. Thread-count
 //! independence, which does not depend on the platform, is checked everywhere
 //! by the thread tests. Elsewhere it computes the hashes and, when
 //! `EPISTAT_HASH_OUT` is set, appends them to that file.

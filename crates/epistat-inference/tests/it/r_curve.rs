@@ -270,7 +270,7 @@ fn simultaneous_band_uses_the_sup_t_value() {
     assert_same_on_threads(values);
     // The band goes through `ln`, `exp` and the normal draws' `cos`, whose last
     // bits depend on the maths library and, on Windows, on the processor the
-    // library dispatches for, so the bits are checked only on aarch64 macOS,
+    // library dispatches for, so the bits are checked only on x86_64,
     // where they were recorded. Elsewhere the hash is written to
     // `EPISTAT_HASH_OUT` when that is set.
     let r = run();

@@ -8,7 +8,7 @@
 //! steps.
 //!
 //! The bits depend on the platform's `ln` and `exp`, so the hashes are
-//! asserted only on the target they were recorded on, aarch64 macOS. Elsewhere
+//! asserted only on the target they were recorded on, x86_64. Elsewhere
 //! the test computes them and, when `EPISTAT_HASH_OUT` is set, appends them to
 //! that file.
 

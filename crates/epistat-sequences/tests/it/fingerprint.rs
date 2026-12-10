@@ -5,7 +5,7 @@
 //!
 //! The digest is the same on any thread count, which is checked everywhere.
 //! The costs go through `ln`, whose last bit depends on the maths library, so
-//! the recorded value is compared only on aarch64 macOS. To record it again,
+//! the recorded value is compared only on x86_64. To record it again,
 //! run `GOLDEN_PRINT=1 cargo test -p epistat-sequences --test it fingerprint:: -- --nocapture`
 //! on that target and paste the printed constant.
 
@@ -18,7 +18,7 @@ use epistat_sequences::{
 };
 use epistat_testkit::{Fingerprint, SplitMix64, on_threads};
 
-/// The digest recorded on aarch64 macOS.
+/// The digest recorded on x86_64.
 const RECORDED: Option<u64> = Some(0xcedd_aaff_1bb3_3ac8);
 
 const COUNT: usize = 36;

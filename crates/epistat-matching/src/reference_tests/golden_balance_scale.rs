@@ -9,7 +9,7 @@
 //!
 //! The hash is of the summary written as JSON, whose numbers round-trip, so a
 //! change to any last bit changes it. The hashes are asserted only on
-//! aarch64 macOS, where the other pinned hashes of the workspace are recorded.
+//! x86_64, where the other pinned hashes of the workspace are recorded.
 //! Elsewhere the test computes them and, when `EPISTAT_HASH_OUT` is set,
 //! appends them to that file.
 

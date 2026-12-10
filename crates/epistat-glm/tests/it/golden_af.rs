@@ -4,7 +4,7 @@
 //! again, run with `GOLDEN_RECORD=1 -- --nocapture` and paste the lines.
 //!
 //! The bits depend on the platform's `ln` and `exp`, so the test asserts the
-//! recorded values only on the target it was recorded on, aarch64 macOS.
+//! recorded values only on the target it was recorded on, x86_64.
 //! Thread-count independence is checked everywhere by `threads_af`. Elsewhere
 //! it computes the hashes and, when `EPISTAT_HASH_OUT` is set, appends them to
 //! that file.

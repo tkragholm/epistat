@@ -6,7 +6,7 @@
 //! coefficients, a binary one by logistic regression, a nominal one by
 //! multinomial regression without drawn coefficients and a sampled one.
 //! The fingerprint depends on the platform's `ln`, `exp` and `cos`, so it is
-//! checked only on aarch64 macOS, where it was recorded. Elsewhere the test
+//! checked only on x86_64, where it was recorded. Elsewhere the test
 //! computes it and, when `EPISTAT_HASH_OUT` is set, appends it to that file.
 
 use crate::engine::{ImputeOptions, impute};

@@ -1,8 +1,11 @@
 #!/bin/sh
 # Records the hash of every pinned result in the workspace, so that two commits
-# can be compared on a machine where the recorded constants are not asserted
-# (the constants were recorded on aarch64 macOS; on other targets the golden,
-# fingerprint and study-path tests only compute their hashes).
+# can be compared, or one target with another. The constants were recorded on
+# x86_64 with AVX2 and FMA. The maths is the same on every target, as it goes
+# through epistat-kernels, but on aarch64 a result that passes through faer's
+# matrix kernels may differ in the last bits, so the golden, fingerprint and
+# study-path tests assert their constants only on x86_64 and elsewhere only
+# compute their hashes.
 #
 # Usage, from the workspace root:
 #   scripts/hashes.sh before.txt     on the base commit

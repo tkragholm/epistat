@@ -4,7 +4,7 @@
 //! points, and the MTP sampler with its convergence and posterior predictive summaries.
 //!
 //! Each entry is a testkit fingerprint over the bit patterns of every number the call
-//! returns. The hashes were recorded on aarch64 macOS, for the reason `fit_golden`
+//! returns. The hashes were recorded on x86_64, for the reason `fit_golden`
 //! gives, and the test asserts them only on that target. Elsewhere it computes them
 //! and, when `EPISTAT_HASH_OUT` is set, appends them to that file. Print them with
 //! `GOLDEN_PRINT=1 cargo test --test it estimator_fingerprints:: -- --nocapture`.

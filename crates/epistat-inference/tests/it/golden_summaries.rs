@@ -1,10 +1,10 @@
 //! The bits of the one-step correction and of a simulation study's summary
 //! on seeded values, as an FNV-1a digest of the `to_bits` of each output
-//! with its length. To record, run on aarch64 macOS with `GOLDEN_RECORD=1 --
+//! with its length. To record, run on x86_64 with `GOLDEN_RECORD=1 --
 //! --nocapture` and paste the lines.
 //!
 //! The coverage goes through the normal quantile, so the test asserts the
-//! recorded values only on the target they were recorded on, aarch64 macOS,
+//! recorded values only on the target they were recorded on, x86_64,
 //! and only once they are recorded; until then `EXPECTED` is empty and
 //! nothing is asserted. Elsewhere it computes the hashes and, when
 //! `EPISTAT_HASH_OUT` is set, appends them to that file. The methods use no

@@ -498,7 +498,7 @@ fn degrees_of_freedom_helpers() {
 
 /// The p-value goes through `ln`, `exp` and `powf`, whose last bits depend on
 /// the maths library and, on Windows, on the processor the library dispatches
-/// for, so the bits are checked only on aarch64 macOS, where they were recorded.
+/// for, so the bits are checked only on x86_64, where they were recorded.
 /// Elsewhere the test computes the hash and, when `EPISTAT_HASH_OUT` is set,
 /// appends it to that file.
 #[test]

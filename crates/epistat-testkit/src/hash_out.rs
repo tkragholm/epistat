@@ -3,9 +3,13 @@ use std::io::Write;
 
 use crate::Fingerprint;
 
-/// Whether the recorded hashes were produced on this target, aarch64 macOS.
-/// Tests assert against their recorded constants only where this is true.
-pub const RECORDED_PLATFORM: bool = cfg!(all(target_os = "macos", target_arch = "aarch64"));
+/// Whether the recorded constants apply to this target, x86_64.
+///
+/// The constants were recorded on x86_64 with AVX2 and FMA. The maths is the
+/// same on every target, as it goes through `epistat-kernels`, but on aarch64 a
+/// result that passes through faer's matrix kernels may differ in the last
+/// bits, so tests assert their constants only where this is true.
+pub const RECORDED_PLATFORM: bool = cfg!(target_arch = "x86_64");
 
 /// Appends one line, `<crate>/<test-file>/<case> <hex hash>`, to the file named
 /// by the environment variable `EPISTAT_HASH_OUT`, and does nothing when the

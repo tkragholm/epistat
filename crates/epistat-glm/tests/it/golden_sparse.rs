@@ -7,7 +7,7 @@
 //! The separation check uses no `ln` or `exp`, so its digest is the same on
 //! every platform and is asserted everywhere. The others depend on the
 //! platform's `ln` and `exp`, so their recorded values are asserted only on
-//! aarch64 macOS, where they are recorded; until they are, `EXPECTED` is
+//! x86_64, where they are recorded; until they are, `EXPECTED` is
 //! empty and nothing is asserted. Everywhere the hashes are computed and,
 //! when `EPISTAT_HASH_OUT` is set, appended to that file.
 

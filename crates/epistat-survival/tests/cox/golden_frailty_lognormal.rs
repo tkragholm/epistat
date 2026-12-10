@@ -1,7 +1,7 @@
 //! The bits of `frailty::lognormal::fit` on varied inputs, pinned by a hash of
 //! every output field, so that a change to any last bit is a failure here. The
 //! bits depend on the platform's `ln` and `exp`, so the test asserts the
-//! recorded values only on the target it was recorded on, aarch64 macOS.
+//! recorded values only on the target it was recorded on, x86_64.
 //! Elsewhere it computes the hashes and, when `EPISTAT_HASH_OUT` is set,
 //! appends them to that file.
 
@@ -167,7 +167,7 @@ fn bits_are_pinned() {
     assert_eq!(cases, want, "recorded:\n{}", recorded.join("\n"));
 }
 
-/// `(name, hash)` of each case, recorded on aarch64 macOS.
+/// `(name, hash)` of each case, recorded on x86_64.
 const EXPECTED: &[(&str, u64)] = &[
     ("fixed efron", 0x9f3e_ebac_d16a_ec7c),
     ("fixed breslow entry weights strata", 0x7b95_9340_3459_8105),

@@ -3,7 +3,10 @@
 //! tolerances, a `SplitMix64` generator for test problems, a marker for
 //! undefined values, loading of reference values written by R, and checks
 //! that an entry point refuses bad input with an error and that a crate's
-//! errors name the shared concepts they document. There is no stability promise for any of it.
+//! errors name the shared concepts they document, and a log of the hashes of
+//! pinned results with [`RECORDED_PLATFORM`], the target on which their
+//! recorded constants are asserted (x86_64). There is no stability promise for
+//! any of it.
 //!
 //! A test compares a result with a reference under a tolerance:
 //!

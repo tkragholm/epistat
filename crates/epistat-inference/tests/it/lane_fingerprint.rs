@@ -3,7 +3,7 @@
 //! and AVX2 builds and on any thread count, because the lane width and the
 //! order of the additions are fixed in the source. The digest also covers
 //! normal tail probabilities and normal draws, which go through the platform's
-//! libm, so its recorded value is compared only on aarch64 macOS. Equality
+//! libm, so its recorded value is compared only on x86_64. Equality
 //! across thread counts is checked everywhere.
 
 use epistat_core::{Bootstrap, Level, Seed};
@@ -136,7 +136,7 @@ fn the_lane_reductions_have_fixed_bits() {
     // The digest covers the normal distribution function and normal draws,
     // which go through `exp`, `ln` and `cos`, whose last bits depend on the
     // maths library and, on Windows, on the processor the library dispatches
-    // for, so the constant is checked only on aarch64 macOS, where it was
+    // for, so the constant is checked only on x86_64, where it was
     // recorded. The thread counts above must agree everywhere. Elsewhere the
     // digest is written to `EPISTAT_HASH_OUT` when that is set.
     epistat_testkit::hash_out("lane_reductions", expected);

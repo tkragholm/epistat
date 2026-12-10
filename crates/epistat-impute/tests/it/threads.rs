@@ -8,7 +8,7 @@
 //! draw that depended on how rows or chains were divided would show.
 //!
 //! The fingerprint depends on the platform's `ln`, `exp` and `cos`, so it is
-//! checked only on aarch64 macOS, where it was recorded. Elsewhere the test
+//! checked only on x86_64, where it was recorded. Elsewhere the test
 //! computes it and, when `EPISTAT_HASH_OUT` is set, appends it to that file.
 
 use crate::engine::{ImputeOptions, impute};

@@ -1,11 +1,11 @@
 //! The bits of the scores and bread of a fit, the calibration of a binary
 //! prediction and the stepwise selections on seeded data, as an FNV-1a digest
 //! of the `to_bits` of each output with its length, computed in rayon pools
-//! of 1, 3 and 8 threads, which must agree. To record again, run on aarch64
-//! macOS with `GOLDEN_RECORD=1 -- --nocapture` and paste the lines.
+//! of 1, 3 and 8 threads, which must agree. To record again, run on x86_64
+//! with `GOLDEN_RECORD=1 -- --nocapture` and paste the lines.
 //!
 //! The bits depend on the platform's `ln` and `exp`, so the test asserts the
-//! recorded values only on the target they were recorded on, aarch64 macOS,
+//! recorded values only on the target they were recorded on, x86_64,
 //! and only once they are recorded; until then `EXPECTED` is empty and
 //! nothing is asserted. Elsewhere it computes the hashes and, when
 //! `EPISTAT_HASH_OUT` is set, appends them to that file.

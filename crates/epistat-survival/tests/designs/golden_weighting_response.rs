@@ -6,7 +6,7 @@
 //! The recorded values are an FNV-1a digest of the `to_bits` of the outputs,
 //! with their length. To record again, run with
 //! `GOLDEN_RECORD=1 -- --nocapture` and paste the line. The bits depend on
-//! the platform's `ln` and `exp`, so the digest is asserted only on aarch64 macOS, where it is
+//! the platform's `ln` and `exp`, so the digest is asserted only on x86_64, where it is
 //! recorded; until it is, `EXPECTED` is empty and nothing is asserted.
 //! Elsewhere it is computed and, when `EPISTAT_HASH_OUT` is set, appended to
 //! that file.
