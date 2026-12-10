@@ -502,11 +502,11 @@ fn controlled(
     let resid = fit.residuals();
     let p: Vec<f64> = d.iter().zip(resid).map(|(a, b)| a - b).collect();
     let key_g = |i: usize| cohort[i].unwrap_or(i64::MAX);
-    let d_i = group_means(&resid, |i| panel.unit[i]);
-    let d_t = group_means(&resid, |i| panel.time[i]);
-    let d_bar = mean(&resid);
-    let d_kt = group_means(&resid, |i| (key_g(i), panel.time[i]));
-    let d_k = group_means(&resid, key_g);
+    let d_i = group_means(resid, |i| panel.unit[i]);
+    let d_t = group_means(resid, |i| panel.time[i]);
+    let d_bar = mean(resid);
+    let d_kt = group_means(resid, |i| (key_g(i), panel.time[i]));
+    let d_k = group_means(resid, key_g);
     let d_it: Vec<f64> = (0..n).map(|i| resid[i] - d_i[i] - d_t[i] + d_bar).collect();
     let d_ikt: Vec<f64> = (0..n)
         .map(|i| resid[i] - d_i[i] - (d_kt[i] - d_k[i]))

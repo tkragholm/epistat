@@ -133,7 +133,7 @@ pub(super) fn pretest(fit: &AttGtFit) -> Result<PretrendWald, Error> {
     let (Some(statistic), Some(p_value)) = (test.statistic(), test.p_value()) else {
         return Err(Error::NotFinite);
     };
-    #[allow(clippy::cast_precision_loss)]
+    #[expect(clippy::cast_precision_loss, reason = "a count of cells")]
     let degrees = k as f64;
     Ok(PretrendWald {
         test: Test::new(

@@ -93,7 +93,7 @@ impl Tidy for TwfeFit {
             )
             .collect();
         self.table
-            .table(names, &estimates, &self.covariance(), level, variance)
+            .table(names, &estimates, self.covariance(), level, variance)
     }
 
     fn default_variance(&self) -> VarianceKind {
@@ -146,7 +146,7 @@ impl Tidy for SunabFit {
             )
             .collect();
         self.table
-            .table(names, &estimates, &self.covariance(), level, variance)
+            .table(names, &estimates, self.covariance(), level, variance)
     }
 
     fn default_variance(&self) -> VarianceKind {
@@ -211,7 +211,7 @@ impl Tidy for EtwfeFit {
             .map(|c| value(c.estimate.as_ref()))
             .collect();
         self.table
-            .table(names, &estimates, &self.covariance(), level, variance)
+            .table(names, &estimates, self.covariance(), level, variance)
     }
 
     fn default_variance(&self) -> VarianceKind {
@@ -264,7 +264,7 @@ impl Tidy for ImputationFit {
             .map(|effect| value(effect.estimate()))
             .collect();
         self.table
-            .table(names, &estimates, &self.covariance(), level, variance)
+            .table(names, &estimates, self.covariance(), level, variance)
     }
 
     fn default_variance(&self) -> VarianceKind {
@@ -315,7 +315,7 @@ impl Tidy for TwoStageFit {
             .map(|term| value(term.estimate.as_ref()))
             .collect();
         self.table
-            .table(names, &estimates, &self.covariance(), level, variance)
+            .table(names, &estimates, self.covariance(), level, variance)
     }
 
     fn default_variance(&self) -> VarianceKind {

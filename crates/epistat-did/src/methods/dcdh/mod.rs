@@ -336,10 +336,6 @@ epistat_core::spec! {
     /// heterogeneity regression. [`fit_data`](Self::fit_data) takes a
     /// [`SwitchingPanel`] and ignores the roles, as the functions of the
     /// [`engine`](crate::engine) do.
-    #[expect(
-        clippy::struct_excessive_bools,
-        reason = "the options are the R function's logical arguments"
-    )]
     #[derive(Debug, Clone, PartialEq)]
     pub struct Dcdh {
         optional {

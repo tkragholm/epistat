@@ -241,9 +241,9 @@ fn whole_units(data: &Table<'_>, id: &str, complete: &[usize]) -> Result<Vec<usi
         is_complete[row] = true;
     }
     let with_id = data.complete_rows(&[id])?;
-    let coded = Role::new("id", id).code(&data.select(&with_id)?, CodeOrder::Natural)?;
-    let codes = coded.codes().values();
-    let mut whole = vec![true; coded.n_codes()];
+    let units = Role::new("id", id).code(&data.select(&with_id)?, CodeOrder::Natural)?;
+    let codes = units.codes().values();
+    let mut whole = vec![true; units.n_codes()];
     for (&row, &code) in with_id.iter().zip(codes) {
         if !is_complete[row] {
             whole[code as usize] = false;
@@ -335,7 +335,7 @@ pub(crate) fn binary(
     table: &Table<'_>,
 ) -> Result<Vec<bool>, InputError> {
     let col = Role::new(role, name).binary(table)?;
-    Ok(col.iter().map(|v| v.unwrap_or_default()).collect())
+    Ok(col.iter().map(Option::unwrap_or_default).collect())
 }
 
 /// The codes of a code role, nulls refused, with their labels.
@@ -345,16 +345,18 @@ pub(crate) fn codes(
     table: &Table<'_>,
     order: CodeOrder,
 ) -> Result<(Vec<u32>, Labels), InputError> {
-    let coded = Role::new(role, name).code(table, order)?;
-    let (codes, labels) = coded.into_parts();
+    let (codes, labels) = Role::new(role, name).code(table, order)?.into_parts();
     Ok((codes.values().to_vec(), labels))
 }
+
+/// A design matrix with its column names.
+pub(crate) type NamedDesign = (Mat<f64>, Vec<String>);
 
 /// The design of covariates without an intercept, with its column names.
 pub(crate) fn covariates(
     terms: Option<&Terms>,
     table: &Table<'_>,
-) -> Result<Option<(Mat<f64>, Vec<String>)>, Error> {
+) -> Result<Option<NamedDesign>, Error> {
     let Some(terms) = terms else {
         return Ok(None);
     };
