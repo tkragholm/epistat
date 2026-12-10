@@ -367,6 +367,21 @@ impl Estimator for MatchGroups {
     }
 }
 
+/// The error of a design built from `terms`: a column the table does not
+/// have, or cannot read, is an input error with the table's own concept,
+/// and anything else a problem with the terms.
+pub(crate) fn design_error(error: epistat_linalg::Error) -> Error {
+    match error {
+        epistat_linalg::Error::Input(input) => Error::Input(input),
+        epistat_linalg::Error::InVariable { error, .. }
+            if matches!(*error, epistat_linalg::Error::Input(_)) =>
+        {
+            design_error(*error)
+        }
+        other => Error::option("terms", other.to_string()),
+    }
+}
+
 /// The rows of `table` with a value in every one of `columns` under
 /// [`Missing::DropRows`], as a table when a row was left out, and the
 /// number left out; nothing is left out under [`Missing::Error`].
@@ -786,8 +801,8 @@ impl MatchOutcome {
             .into_values();
         let mut units = UnitData::new((0..n).collect(), data.treated(), spread(outcome))?;
         if !self.terms.is_empty() {
-            let design = Design::build(&self.terms, read, Intercept::Absorbed)
-                .map_err(|e| Error::option("terms", e.to_string()))?;
+            let design =
+                Design::build(&self.terms, read, Intercept::Absorbed).map_err(design_error)?;
             let x = design.x();
             for (j, name) in design.coding().names().iter().enumerate() {
                 let values: Vec<f64> = (0..x.nrows()).map(|i| x[(i, j)]).collect();

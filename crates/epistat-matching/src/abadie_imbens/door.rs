@@ -11,7 +11,7 @@ use epistat_stats::dist::normal;
 
 use super::{AbadieImbensData, AbadieImbensEstimate, AbadieImbensSpec, DistanceWeight, abadie_imbens};
 use crate::Error;
-use crate::door::kept_rows;
+use crate::door::{design_error, kept_rows};
 
 epistat_core::spec! {
     /// The matching estimator of Abadie and Imbens on the columns of a
@@ -190,8 +190,7 @@ fn values(col: &Col<'_, f64>) -> Vec<f64> {
 
 /// The columns of the design of `terms` in `table`, without an intercept.
 fn covariates(terms: &Terms, table: &Table<'_>) -> Result<Vec<Vec<f64>>, Error> {
-    let design = Design::build(terms, table, Intercept::Absorbed)
-        .map_err(|e| Error::option("terms", e.to_string()))?;
+    let design = Design::build(terms, table, Intercept::Absorbed).map_err(design_error)?;
     let x = design.x();
     Ok((0..x.ncols())
         .map(|j| (0..x.nrows()).map(|i| x[(i, j)]).collect())
