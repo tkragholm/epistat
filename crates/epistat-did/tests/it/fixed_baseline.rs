@@ -282,7 +282,8 @@ fn without_clusters_each_unit_is_a_cluster() {
 }
 
 /// The curve over the union of the samples gives each contrast its own
-/// standard error, to rounding: the values outside a sample are zero.
+/// standard error, to rounding: each contrast's influence function is
+/// centred in its own sample and zero outside it.
 #[track_caller]
 fn same_standard_errors(fit: &FixedBaselineFit) {
     let curve = fit.curve().expect("curve").expect("estimated");
@@ -293,7 +294,10 @@ fn same_standard_errors(fit: &FixedBaselineFit) {
         .filter_map(|c| c.result.as_ref().ok());
     for (se, contrast) in standard_errors.iter().zip(estimated) {
         let (got, want) = (se.expect("se"), contrast.se.expect("se"));
-        assert!((got - want).abs() <= 1e-12 * want, "{got} against {want}");
+        assert!(
+            (got - want).abs() <= 16.0 * f64::EPSILON * want,
+            "{got} against {want}"
+        );
     }
 }
 

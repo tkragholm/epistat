@@ -72,10 +72,15 @@
 //! [`FixedBaselineFit::curve`] puts the contrasts on one influence function
 //! over the union $U$ of their samples, for window averages and sums across
 //! event times. The fit at $e$ has
-//! $\hat\theta_e - \theta_e \approx \sum_{i \in S_e} \psi_{ie} / n_e$; on
-//! $U$, with $n$ units, unit $i$ of $S_e$ has the value
-//! $\psi_{ie} n / n_e$ and a unit outside $S_e$ the value 0, which leaves
-//! the sum, and so the variance, unchanged.
+//! $\hat\theta_e - \theta_e \approx \sum_{i \in S_e} \psi_{ie} / n_e$, and
+//! its variance is that of $\psi_{ie}$ centred at its mean $\bar\psi_e$ over
+//! $S_e$. On $U$, with $n$ units, unit $i$ of $S_e$ has the value
+//! $(\psi_{ie} - \bar\psi_e) n / n_e$ and a unit outside $S_e$ the value 0.
+//! Each column then has mean zero over $U$, so centring it there changes
+//! nothing, and its variance is the contrast's own. A combination of the
+//! columns has the variance of the same combination of the centred
+//! contrasts, as the cluster sums of each contrast's own centred influence
+//! function give it.
 //!
 //! The event times are fitted in parallel, and every sum runs in a fixed
 //! order, so the results do not depend on the number of threads.
@@ -97,6 +102,7 @@ use std::collections::HashMap;
 use epistat_core::{CaseWeights, InputError, Interval, check};
 use epistat_inference::{ClusterRule, Clusters, Influence, InfluenceScale, Keys};
 use epistat_linalg::MatRef;
+use epistat_stats::sum::lanes;
 use rayon::prelude::*;
 
 use crate::error::Error;
@@ -386,17 +392,15 @@ impl FixedBaselineFit {
         let n = union.len();
         let mut values = vec![0.0; n * estimated.len()];
         for (j, (_, fitted)) in estimated.iter().enumerate() {
-            let scale = n as f64 / fitted.influence.n_units() as f64;
+            let own = fitted.influence.column(0);
+            let n_e = fitted.influence.n_units() as f64;
+            let mean = lanes::sum(own) / n_e;
+            let scale = n as f64 / n_e;
             let column = &mut values[j * n..(j + 1) * n];
-            for (key, value) in fitted
-                .influence
-                .keys()
-                .iter()
-                .zip(fitted.influence.column(0))
-            {
+            for (key, value) in fitted.influence.keys().iter().zip(own) {
                 // Every key is in the union.
                 let at = union.binary_search(key).unwrap_or(0);
-                column[at] = value * scale;
+                column[at] = (value - mean) * scale;
             }
         }
         let influence = Influence::from_values(
@@ -663,4 +667,67 @@ fn sample(
         sample.rows.push(row);
     }
     sample
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A contrast whose influence function, on the units `keys`, is `psi`.
+    fn contrast(event_time: i64, keys: Vec<u32>, psi: Vec<f64>) -> BaselineContrast {
+        let influence = Influence::from_values(
+            psi,
+            Keys::Units(keys),
+            1,
+            InfluenceScale::PerUnit,
+            ClusterRule::NoSmallSample,
+        )
+        .expect("influence");
+        BaselineContrast {
+            event_time,
+            n_treated: 1,
+            n_control: 1,
+            result: Ok(Contrast {
+                estimate: 0.0,
+                se: None,
+                interval: None,
+                se_unclustered: None,
+                n_clusters: 0,
+                influence,
+                covariates: Vec::new(),
+                columns_dropped: 0,
+                total_weight: 0.0,
+            }),
+        }
+    }
+
+    /// An influence function whose mean is not zero, as a fit stopped at its
+    /// tolerance leaves it, is centred in its own sample: with the units 0,
+    /// 1 and 2 in one sample and 1 to 4 in the other, the standard errors are
+    /// those of each sample alone, $\sqrt{14} / 3$ and $\sqrt{2} / 4$.
+    #[test]
+    fn each_contrast_is_centred_in_its_own_sample() {
+        let fit = FixedBaselineFit {
+            baseline: -1,
+            contrasts: vec![
+                contrast(0, vec![0, 1, 2], vec![1.0, 2.0, 6.0]),
+                contrast(1, vec![1, 2, 3, 4], vec![0.0, 1.0, 1.0, 2.0]),
+            ],
+            clusters: None,
+        };
+        let curve = fit.curve().expect("curve").expect("estimated");
+        let se: Vec<f64> = curve
+            .standard_errors()
+            .expect("standard errors")
+            .into_iter()
+            .map(|se| se.expect("se"))
+            .collect();
+        let want = [14.0_f64.sqrt() / 3.0, 2.0_f64.sqrt() / 4.0];
+        for (got, want) in se.iter().zip(want) {
+            assert!(
+                (got - want).abs() <= 4.0 * f64::EPSILON * want,
+                "{got} against {want}"
+            );
+        }
+    }
 }
