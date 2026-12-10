@@ -7,10 +7,10 @@
 //! an infinity in the matrix or the right-hand side before they factorise;
 //! the wrappers of `solve` return faer's result for them as it is.
 
+use epistat_core::{Concept, Table};
 use epistat_linalg::basis::{
     BSpline, NaturalSpline, RestrictedCubic, harrell_knots, natural_spline_knots,
 };
-use epistat_core::{Concept, Table};
 use epistat_linalg::design::{Design, Intercept, Terms, independent_columns};
 use epistat_linalg::{
     Attempt, Error, Mat, congruence, inverse, small, solve, weighted_gram, weighted_xtz,
@@ -36,7 +36,7 @@ fn columns(bad: BadInput) -> bool {
 
 /// A design with an intercept and the column `X`.
 fn design() -> Mat<f64> {
-    let table = Table::builder().col("x", &X).build().unwrap();
+    let table = Table::builder().col("x", X).build().unwrap();
     let terms = Terms::new().numeric("x");
     Design::build(&terms, &table, Intercept::Included)
         .unwrap()
@@ -47,7 +47,11 @@ fn design() -> Mat<f64> {
 /// The design of the numeric columns `a` and `b`, without an intercept.
 fn design_of(a: &[f64], b: &[f64]) -> Result<Design, epistat_linalg::Error> {
     let table = Table::builder().col("a", a).col("b", b).build()?;
-    Design::build(&Terms::new().numeric("a").numeric("b"), &table, Intercept::Excluded)
+    Design::build(
+        &Terms::new().numeric("a").numeric("b"),
+        &table,
+        Intercept::Excluded,
+    )
 }
 
 #[test]

@@ -369,6 +369,10 @@ impl Terms {
     /// unless the terms declare it elsewhere; use [`numeric`](Self::numeric)
     /// or [`factor`](Self::factor) for it.
     #[must_use]
+    #[expect(
+        clippy::should_implement_trait,
+        reason = "adds a term as `+` does in an R formula; it is not arithmetic"
+    )]
     pub fn add(self, column: impl Into<String>) -> Self {
         self.main(Variable::Column(column.into()))
     }
@@ -398,7 +402,10 @@ impl Terms {
     /// rest of the terms or its kind, or a typed [`Variable`], [`Factor`] or
     /// [`Spline`].
     #[must_use]
-    pub fn interaction<V: Into<Variable>>(mut self, variables: impl IntoIterator<Item = V>) -> Self {
+    pub fn interaction<V: Into<Variable>>(
+        mut self,
+        variables: impl IntoIterator<Item = V>,
+    ) -> Self {
         self.terms.push(Entry::Interaction(
             variables.into_iter().map(Into::into).collect(),
         ));

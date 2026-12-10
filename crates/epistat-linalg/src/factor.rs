@@ -296,10 +296,7 @@ pub fn solve_with(
                 if let Some(limit) = options.tolerance
                     && rcond < limit
                 {
-                    return Err(Error::IllConditioned {
-                        rcond,
-                        limit,
-                    });
+                    return Err(Error::IllConditioned { rcond, limit });
                 }
                 return Ok(Solution {
                     x,

@@ -176,12 +176,12 @@ pub fn is_finite(matrix: faer::MatRef<'_, f64>) -> bool {
 /// # Ok::<(), epistat_linalg::Error>(())
 /// ```
 pub mod prelude {
-    pub use crate::{
-        Attempt, CholeskySolver, Mat, MatRef, Method, Ridge, Side, Solution,
-        SolveOptions, basis, cholesky, cholesky_factor, convert, design, eigen, gram, inverse,
-        mat, small, solve, solve_with, weighted_gram, weighted_xtz, xtv,
-    };
     pub use crate::design::{Design, Factor, Intercept, Knots, Spline, Terms};
+    pub use crate::{
+        Attempt, CholeskySolver, Mat, MatRef, Method, Ridge, Side, Solution, SolveOptions, basis,
+        cholesky, cholesky_factor, convert, design, eigen, gram, inverse, mat, small, solve,
+        solve_with, weighted_gram, weighted_xtz, xtv,
+    };
     pub use epistat_core::prelude::*;
 }
 

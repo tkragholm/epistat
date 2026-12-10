@@ -69,9 +69,7 @@ pub enum Error {
     },
     /// `input.column_kind`: a variable's column holds integers, which can be
     /// a number or a code, and the terms do not say which.
-    #[error(
-        "the column \"{variable}\" holds integers; say whether it is numeric or a factor"
-    )]
+    #[error("the column \"{variable}\" holds integers; say whether it is numeric or a factor")]
     Ambiguous {
         /// The variable.
         variable: String,
@@ -273,10 +271,7 @@ mod tests {
                 Concept::UnsupportedCombination,
             ),
             (Error::Constant { name: s("x") }, Concept::Singular),
-            (
-                Error::Singular.in_variable("age"),
-                Concept::Singular,
-            ),
+            (Error::Singular.in_variable("age"), Concept::Singular),
         ];
         epistat_testkit::assert_concepts(&cases);
         let errors: Vec<Error> = cases.iter().map(|(error, _)| error.clone()).collect();

@@ -12,7 +12,9 @@ use faer::{Mat, MatRef};
 
 use super::terms::{Factor, Knots, Spline, SplineKind, Terms, Variable};
 use crate::Error;
-use crate::basis::{NaturalSpline, RestrictedCubic, basis_matrix, harrell_knots, natural_spline_knots};
+use crate::basis::{
+    NaturalSpline, RestrictedCubic, basis_matrix, harrell_knots, natural_spline_knots,
+};
 
 /// The role a design's columns are read for, as errors name it.
 const ROLE: &str = "covariate";
@@ -401,17 +403,19 @@ impl Design {
             let mut ids: Vec<usize> = Vec::with_capacity(term.len());
             for variable in term {
                 let column = variable.column();
-                let id = columns.iter().position(|&c| c == column).unwrap_or_else(|| {
-                    columns.push(column);
-                    mentions.push(Vec::new());
-                    columns.len() - 1
-                });
+                let id = columns
+                    .iter()
+                    .position(|&c| c == column)
+                    .unwrap_or_else(|| {
+                        columns.push(column);
+                        mentions.push(Vec::new());
+                        columns.len() - 1
+                    });
                 mentions[id].push(variable);
                 ids.push(id);
             }
             let distinct: BTreeSet<usize> = ids.iter().copied().collect();
-            if terms.is_interaction(index) && (distinct.len() < 2 || distinct.len() != ids.len())
-            {
+            if terms.is_interaction(index) && (distinct.len() < 2 || distinct.len() != ids.len()) {
                 let label = term
                     .iter()
                     .map(Variable::column)
@@ -708,7 +712,9 @@ fn part_names(variable: &VariableCoding, coding: PartCoding) -> Vec<String> {
         VariableCoding::Numeric { column } => vec![column.clone()],
         VariableCoding::Spline(spline) => {
             let label = spline.label();
-            (1..=spline.len()).map(|k| format!("{label}[{k}]")).collect()
+            (1..=spline.len())
+                .map(|k| format!("{label}[{k}]"))
+                .collect()
         }
         VariableCoding::Factor(factor) => levels_in(factor, coding)
             .map(|level| format!("{}[{}]", factor.column, factor.levels.label(level)))
@@ -925,15 +931,16 @@ fn resolve(
             let found = Role::new(ROLE, column).column(table)?;
             let levels = find_levels(found, column)?;
             let labels = levels.labels();
-            let reference = match factor.get_reference() {
-                None => 0,
-                Some(level) => labels.iter().position(|l| l == level).ok_or_else(|| {
-                    Error::NoSuchLevel {
-                        level: level.to_owned(),
-                        levels: labels.join(", "),
-                    }
-                })?,
-            };
+            let reference =
+                match factor.get_reference() {
+                    None => 0,
+                    Some(level) => labels.iter().position(|l| l == level).ok_or_else(|| {
+                        Error::NoSuchLevel {
+                            level: level.to_owned(),
+                            levels: labels.join(", "),
+                        }
+                    })?,
+                };
             if levels.len() < 2 {
                 return Err(Error::OneLevel {
                     level: labels.into_iter().next().unwrap_or_default(),
@@ -1228,8 +1235,9 @@ fn code_rows(column: &Column<'_>, name: &str, levels: &Levels) -> Result<Vec<u32
             (0..rows)
                 .map(|row| match col.code(row) {
                     None => Ok(NULL),
-                    Some(level) => map[level as usize]
-                        .ok_or_else(|| unseen(level_label(col, level as usize))),
+                    Some(level) => {
+                        map[level as usize].ok_or_else(|| unseen(level_label(col, level as usize)))
+                    }
                 })
                 .collect()
         }
