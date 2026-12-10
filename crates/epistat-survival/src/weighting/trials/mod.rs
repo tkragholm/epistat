@@ -428,6 +428,23 @@ impl Msm {
             .map(|v| v.map(|v| v.max(0.0).sqrt()))
             .collect()
     }
+
+    /// The same model with the coefficients `estimates`, for reading what
+    /// follows from an estimate, such as the cumulative incidence, apart
+    /// from the fit that found it. The covariance, the counts and the
+    /// diagnostics are kept.
+    ///
+    /// # Errors
+    ///
+    /// An input error when there is not one coefficient per column.
+    pub fn with_estimates(mut self, estimates: Vec<f64>) -> Result<Self> {
+        check_lengths(&[
+            ("columns", self.coefficients.len()),
+            ("estimates", estimates.len()),
+        ])?;
+        self.coefficients = estimates;
+        Ok(self)
+    }
 }
 
 impl<'a> From<MsmInput<'a>> for MsmRows<'a> {
