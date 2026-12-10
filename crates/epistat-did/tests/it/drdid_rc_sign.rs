@@ -44,10 +44,20 @@ fn the_period_0_regression_term_has_the_sign_of_drdid_1_4() {
             0.300_121_326_545,
         ),
     ] {
-        let fit = TwoPeriod::new().estimator(estimator).fit_data(&data).unwrap();
+        let fit = TwoPeriod::new()
+            .estimator(estimator)
+            .fit_data(&data)
+            .unwrap();
         let effect = fit.effect();
-        assert!((effect.estimate - att).abs() < 1e-9, "{estimator:?} att {}", effect.estimate);
+        assert!(
+            (effect.estimate - att).abs() < 1e-9,
+            "{estimator:?} att {}",
+            effect.estimate
+        );
         let got = effect.se.unwrap();
-        assert!((got - se).abs() < 1e-9, "{estimator:?} se {got} against {se}");
+        assert!(
+            (got - se).abs() < 1e-9,
+            "{estimator:?} se {got} against {se}"
+        );
     }
 }
