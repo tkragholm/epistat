@@ -24,8 +24,7 @@
 use epistat_core::{InputError, Level};
 use epistat_inference::Error;
 use epistat_inference::pooling::{
-    MultiTest, NegativeRiv, PooledVector, Transform, d1, d2, d3, dfcom_events, dfcom_residual,
-    rubin, rubin_transformed, rubin_vector,
+    Dfcom, MultiTest, NegativeRiv, PooledVector, Transform, d1, d2, d3, rubin_values, rubin_vector,
 };
 use epistat_linalg::{Mat, MatRef};
 use epistat_testkit::load_json;
@@ -201,6 +200,28 @@ fn vector(q: &[&[f64]], u: &[&[f64]]) -> Result<PooledVector, Error> {
     rubin_vector(estimates.as_ref(), &views)
 }
 
+/// The complete-data degrees of freedom `df`, infinite for `None`.
+fn dfcom(df: Option<f64>) -> Dfcom {
+    df.map_or(Dfcom::INFINITE, |df| Dfcom::finite(df).unwrap())
+}
+
+fn rubin(
+    estimates: &[f64],
+    variances: &[f64],
+    df: Option<f64>,
+) -> Result<epistat_inference::pooling::Pooled, Error> {
+    rubin_values(estimates, variances, dfcom(df))
+}
+
+fn rubin_transformed(
+    estimates: &[f64],
+    ses: &[f64],
+    transform: Transform,
+    df: Option<f64>,
+) -> Result<epistat_inference::pooling::PooledOnScale, Error> {
+    epistat_inference::pooling::rubin_transformed(estimates, ses, transform, dfcom(df))
+}
+
 fn test_d1(
     q: &[&[f64]],
     u: &[&[f64]],
@@ -209,7 +230,7 @@ fn test_d1(
 ) -> Result<MultiTest, Error> {
     let (estimates, covariances) = matrices(q, u);
     let views: Vec<MatRef<'_, f64>> = covariances.iter().map(Mat::as_ref).collect();
-    d1(estimates.as_ref(), &views, null, dfcom)
+    d1(estimates.as_ref(), &views, null, self::dfcom(dfcom))
 }
 
 #[test]
@@ -236,7 +257,7 @@ fn pooled_vector_matches_mice_pool() {
             let est: Vec<f64> = q.iter().map(|f| f[j]).collect();
             let var: Vec<f64> = u.iter().map(|f| f[j * p + j]).collect();
             let s = rubin(&est, &var, Some(case.pooled.dfcom[j])).unwrap();
-            worst.rel(&name, s.df.unwrap(), case.pooled.df[j], 1e-9);
+            worst.rel(&name, s.df().unwrap(), case.pooled.df[j], 1e-9);
             if let Some(want) = case.pooled.p[j] {
                 let got = s.p_value(0.0).unwrap().unwrap();
                 worst.prob(&name, got, want, 1e-9);
@@ -265,11 +286,16 @@ fn d1_matches_mitml() {
         let t = test_d1(&q, &u, None, None).unwrap();
         let bound = solve_bound(&case);
         if case.d1.f > 1e-6 {
-            worst.rel(name, t.test.statistic.unwrap(), case.d1.f, bound);
+            worst.rel(name, t.test().statistic().unwrap(), case.d1.f, bound);
         }
-        worst.rel(name, t.riv, case.d1.riv, bound.max(1e-9));
+        worst.rel(name, t.riv(), case.d1.riv, bound.max(1e-9));
         worst.rel(name, t.df2(), case.d1.df2, bound.max(1e-9));
-        worst.prob(name, t.test.p_value.unwrap(), case.d1.p, bound.max(1e-9));
+        worst.prob(
+            name,
+            t.test().p_value().unwrap(),
+            case.d1.p,
+            bound.max(1e-9),
+        );
         let c = test_d1(&q, &u, None, Some(case.dfcom));
         if case.k * (case.m - 1) <= 4 {
             assert!(matches!(c, Err(Error::Imputations { .. })), "{name}");
@@ -277,12 +303,12 @@ fn d1_matches_mitml() {
         }
         let c = c.unwrap();
         if case.d1_dfcom.f > 1e-6 {
-            worst.rel(name, c.test.statistic.unwrap(), case.d1_dfcom.f, bound);
+            worst.rel(name, c.test().statistic().unwrap(), case.d1_dfcom.f, bound);
         }
         worst.rel(name, c.df2(), case.d1_dfcom.df2, bound.max(1e-9));
         worst.prob(
             name,
-            c.test.p_value.unwrap(),
+            c.test().p_value().unwrap(),
             case.d1_dfcom.p,
             bound.max(1e-9),
         );
@@ -304,13 +330,16 @@ fn d2_matches_mitml() {
             let stats: Vec<f64> = stats.iter().map(|d| d.max(0.0)).collect();
             let t = d2(&stats, case.k).unwrap();
             if want.f < 0.0 {
-                assert!(t.truncated && t.test.statistic.unwrap() == 0.0, "{name}");
-                assert_eq!(t.test.p_value, Some(1.0));
+                assert!(
+                    t.truncated() && t.test().statistic().unwrap() == 0.0,
+                    "{name}"
+                );
+                assert_eq!(t.test().p_value(), Some(1.0));
             } else {
-                worst.rel(name, t.test.statistic.unwrap(), want.f, 1e-9);
-                worst.prob(name, t.test.p_value.unwrap(), want.p, 1e-9);
+                worst.rel(name, t.test().statistic().unwrap(), want.f, 1e-9);
+                worst.prob(name, t.test().p_value().unwrap(), want.p, 1e-9);
             }
-            worst.rel(name, t.riv, want.riv, 1e-9);
+            worst.rel(name, t.riv(), want.riv, 1e-9);
             worst.rel(name, t.df2(), want.df2, 1e-9);
         }
     }
@@ -326,24 +355,26 @@ fn d3_matches_mice() {
         let name = &case.name;
         checked += 1;
         let t = d3(&w.lr_own, &w.lr_pooled, case.k, NegativeRiv::Keep).unwrap();
-        worst.rel(name, t.riv, w.riv, 1e-9);
+        worst.rel(name, t.riv(), w.riv, 1e-9);
         if w.f != 0.0 {
-            worst.rel(name, t.test.statistic.unwrap(), w.f, 1e-9);
+            worst.rel(name, t.test().statistic().unwrap(), w.f, 1e-9);
         }
         worst.rel(name, t.df2(), w.df2, 1e-9);
-        worst.prob(name, t.test.p_value.unwrap(), w.p, 1e-9);
+        worst.prob(name, t.test().p_value().unwrap(), w.p, 1e-9);
         let truncated = d3(&w.lr_own, &w.lr_pooled, case.k, NegativeRiv::Truncate).unwrap();
         if w.riv < 0.0 {
-            assert!(truncated.truncated && truncated.riv == 0.0 && truncated.df2().is_infinite());
+            assert!(
+                truncated.truncated() && truncated.riv() == 0.0 && truncated.df2().is_infinite()
+            );
             let dtilde = w.lr_pooled.iter().sum::<f64>() / case.m as f64;
             worst.rel(
                 name,
-                truncated.test.statistic.unwrap(),
+                truncated.test().statistic().unwrap(),
                 dtilde / case.k as f64,
                 1e-12,
             );
         } else {
-            assert!(!truncated.truncated);
+            assert!(!truncated.truncated());
             assert_eq!(truncated, t);
         }
     }
@@ -364,11 +395,11 @@ fn transformed_pooling_matches_pool_scalar() {
         };
         let name = &c.name;
         let p = rubin_transformed(&c.q, &c.se, kind, c.dfcom).unwrap();
-        worst.rel(name, p.pooled.estimate, c.qbar, 1e-12);
-        worst.rel(name, p.pooled.within, c.ubar, 1e-12);
-        worst.rel(name, p.pooled.between, c.b, 1e-12);
-        worst.rel(name, p.pooled.total, c.t, 1e-12);
-        worst.rel(name, p.pooled.df.unwrap(), c.df, 1e-9);
+        worst.rel(name, p.pooled.estimate(), c.qbar, 1e-12);
+        worst.rel(name, p.pooled.within(), c.ubar, 1e-12);
+        worst.rel(name, p.pooled.between(), c.b, 1e-12);
+        worst.rel(name, p.pooled.total(), c.t, 1e-12);
+        worst.rel(name, p.pooled.df().unwrap(), c.df, 1e-9);
         worst.rel(name, p.estimate, c.estimate, 1e-12);
         let interval = p.interval(Level::alpha(0.05).unwrap());
         let (lo, hi) = (interval.lower.unwrap(), interval.upper.unwrap());
@@ -429,11 +460,18 @@ fn distribution_tails_match_r() {
     let mut worst_t = Worst(0.0);
     for g in &r.pt {
         // A pooled estimate z standard errors from the null, on nu degrees of freedom.
-        // Two equal sets of variance 1 pool to a total variance of 1; the
-        // estimate and the degrees of freedom are then set to the case's.
-        let mut pooled = rubin(&[0.0, 0.0], &[1.0, 1.0], None).unwrap();
-        pooled.estimate = g.z;
-        pooled.df = Some(g.nu);
+        // Two equal sets of estimate z and variance 1 pool to a total
+        // variance of 1 with no between variance, whose degrees of freedom
+        // are the observed-data value (d + 1) / (d + 3) d of the
+        // complete-data d, which is solved for nu.
+        let d = f64::midpoint(
+            g.nu - 1.0,
+            (g.nu - 1.0).mul_add(g.nu - 1.0, 12.0 * g.nu).sqrt(),
+        );
+        let pooled = rubin(&[g.z, g.z], &[1.0, 1.0], Some(d)).unwrap();
+        assert_eq!((pooled.estimate(), pooled.total()), (g.z, 1.0));
+        let df = pooled.df().unwrap();
+        assert!((df - g.nu).abs() <= 1e-12 * g.nu, "df {df} for nu {}", g.nu);
         let got = pooled.p_value(0.0).unwrap().unwrap();
         worst_t.prob(
             &format!("pt nu {} z {}", g.nu, g.z),
@@ -447,10 +485,15 @@ fn distribution_tails_match_r() {
 
 #[test]
 fn degrees_of_freedom_helpers() {
-    assert_eq!(dfcom_residual(100, 4).to_bits(), 96.0_f64.to_bits());
-    assert_eq!(dfcom_residual(3, 4).to_bits(), 1.0_f64.to_bits());
-    assert_eq!(dfcom_events(60, 3).to_bits(), 57.0_f64.to_bits());
-    assert_eq!(dfcom_events(2, 3).to_bits(), 1.0_f64.to_bits());
+    let get = |d: Dfcom| d.get().unwrap().to_bits();
+    assert_eq!(get(Dfcom::residual(100, 4)), 96.0_f64.to_bits());
+    assert_eq!(get(Dfcom::residual(3, 4)), 1.0_f64.to_bits());
+    assert_eq!(get(Dfcom::events(60, 3)), 57.0_f64.to_bits());
+    assert_eq!(get(Dfcom::events(2, 3)), 1.0_f64.to_bits());
+    assert_eq!(Dfcom::INFINITE.get(), None);
+    for bad in [0.0, -1.0, f64::NAN, f64::INFINITY] {
+        assert!(Dfcom::finite(bad).is_err(), "{bad}");
+    }
 }
 
 /// The p-value goes through `ln`, `exp` and `powf`, whose last bits depend on
@@ -472,12 +515,12 @@ fn fingerprint_of_the_tests() {
     let w = case.d3.as_ref().unwrap();
     let c = d3(&w.lr_own, &w.lr_pooled, case.k, NegativeRiv::Keep).unwrap();
     let hash = epistat_testkit::Fingerprint::new()
-        .f64(a.test.statistic.unwrap())
+        .f64(a.test().statistic().unwrap())
         .f64(a.df2())
-        .option_f64(a.test.p_value)
-        .f64(b.test.statistic.unwrap())
+        .option_f64(a.test().p_value())
+        .f64(b.test().statistic().unwrap())
         .f64(b.df2())
-        .f64(c.test.statistic.unwrap())
+        .f64(c.test().statistic().unwrap())
         .f64(c.df2())
         .finish();
     eprintln!("pooling fingerprint {hash:#018x}");

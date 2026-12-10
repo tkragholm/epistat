@@ -233,4 +233,3 @@ pub fn gradient(at: &[f64], g: impl Fn(&[f64]) -> f64) -> Result<Vec<f64>, Error
     }
     Ok(out)
 }
-

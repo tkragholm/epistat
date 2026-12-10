@@ -482,7 +482,7 @@ mod tests {
         let groups = sums[0].len();
         let mut draws = Vec::new();
         for r in 0..replicates {
-            let mut stream = Stream::seeded(replicate_seed(seed, r as u64));
+            let mut stream = Stream::seeded(replicate_seed(Seed(seed), r as u64));
             let mut signs = Vec::new();
             while signs.len() < groups {
                 let bits = stream.next_u64();
@@ -739,7 +739,7 @@ mod tests {
         let lower = lower_cholesky(correlation(cov.as_ref()).unwrap(), dim).unwrap();
         (0..draws as u64)
             .map(|r| {
-                let mut stream = Stream::seeded(replicate_seed(seed, r));
+                let mut stream = Stream::seeded(replicate_seed(Seed(seed), r));
                 let mut z = vec![0.0; dim];
                 stream.fill_normals(&mut z);
                 let mut best = 0.0_f64;
@@ -779,8 +779,8 @@ mod tests {
             for seed in 0..50 {
                 let mut a = vec![0.0; len];
                 let mut b = vec![0.0; len];
-                let mut sa = Stream::seeded(replicate_seed(7, seed));
-                let mut sb = Stream::seeded(replicate_seed(7, seed));
+                let mut sa = Stream::seeded(replicate_seed(Seed(7), seed));
+                let mut sb = Stream::seeded(replicate_seed(Seed(7), seed));
                 sa.fill_normals(&mut a);
                 reference_normals(&mut sb, &mut b);
                 let bits = |v: &[f64]| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();

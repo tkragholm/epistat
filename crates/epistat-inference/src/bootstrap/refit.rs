@@ -264,7 +264,11 @@ impl<T> Replicates<T> {
     pub fn map<U>(&self, f: impl Fn(&T) -> U) -> Replicates<U> {
         Replicates {
             point: f(&self.point),
-            draws: self.draws.iter().map(|draw| draw.as_ref().map(&f)).collect(),
+            draws: self
+                .draws
+                .iter()
+                .map(|draw| draw.as_ref().map(&f))
+                .collect(),
             bootstrap: self.bootstrap,
             units: self.units,
             diagnostics: self.diagnostics.clone(),
@@ -290,7 +294,10 @@ impl Replicates<f64> {
                 needed: 2,
             }));
         }
-        #[expect(clippy::cast_precision_loss, reason = "replicate counts are far below 2^53")]
+        #[expect(
+            clippy::cast_precision_loss,
+            reason = "replicate counts are far below 2^53"
+        )]
         let r = draws.len() as f64;
         let mean = lanes::sum(&draws) / r;
         Ok((lanes::centred_squares(&draws, mean) / (r - 1.0)).sqrt())
@@ -384,10 +391,9 @@ where
     units.replicate(point, resample, bootstrap, |counts| {
         match spec.fit_resampled(data, counts) {
             Ok(fit) => statistic(&fit).map_err(|error| (error.code(), error.to_string())),
-            Err(FitError::Refused(refused)) => Err((
-                refused.refusal().code(),
-                refused.refusal().to_string(),
-            )),
+            Err(FitError::Refused(refused)) => {
+                Err((refused.refusal().code(), refused.refusal().to_string()))
+            }
             Err(FitError::Failed(error)) => Err((error.code(), error.to_string())),
         }
     })

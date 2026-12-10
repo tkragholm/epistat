@@ -734,8 +734,8 @@ fn single_se(psi: &[f64], clusters: Option<&Clusters>) -> Result<f64, Error> {
     let sizes = clusters.map(cluster_sizes);
     let centred = centred(psi, clusters.zip(sizes.as_deref()));
     let nf = n as f64;
-    let variance = rule_factor(ClusterRule::SmallSample, groups) * lanes::dot(&centred, &centred)
-        / (nf * nf);
+    let variance =
+        rule_factor(ClusterRule::SmallSample, groups) * lanes::dot(&centred, &centred) / (nf * nf);
     if variance.is_finite() {
         Ok(variance.sqrt())
     } else {
@@ -954,7 +954,8 @@ mod tests {
         let error = units
             .variance(Some(&Clusters::per_row(&family_by_row).unwrap()))
             .unwrap_err();
-        assert_eq!(error.code(), "inference.key_mismatch");
+        assert!(matches!(error, Error::KeyMismatch { .. }));
+        assert_eq!(error.code(), epistat_core::Concept::Domain);
         assert_eq!(error.kind(), epistat_core::ErrorKind::Input);
     }
 
@@ -1102,34 +1103,25 @@ mod tests {
     }
 
     #[test]
-    #[expect(
-        deprecated,
-        reason = "the deprecated constructors must keep building the same values"
-    )]
-    fn one_constructor_with_the_scale_named_builds_the_four_old_ones() {
+    fn values_on_the_dfbeta_scale_are_multiplied_by_the_number_of_keys() {
         let values = vec![0.25, -0.5, 0.125, 1.5, -0.75, 0.0];
         let keys = vec![4, 1, 7];
         let rule = ClusterRule::SmallSample;
         let build = |keys: Keys, scale| {
             Influence::from_values(values.clone(), keys, 2, scale, rule).unwrap()
         };
+        let units = build(Keys::Units(keys.clone()), InfluenceScale::PerUnit);
         assert_eq!(
-            build(Keys::Units(keys.clone()), InfluenceScale::PerUnit),
-            Influence::new(values.clone(), keys.clone(), 2, rule).unwrap()
+            (units.keyed_by(), units.column(0)),
+            (KeyedBy::Units, &values[..3])
         );
-        assert_eq!(
-            build(Keys::Rows(keys.clone()), InfluenceScale::PerUnit),
-            Influence::over_rows(values.clone(), keys.clone(), 2, rule).unwrap()
-        );
-        assert_eq!(
-            build(Keys::Units(keys.clone()), InfluenceScale::Dfbeta),
-            Influence::from_dfbeta(values.clone(), keys.clone(), 2, rule).unwrap()
-        );
+        assert_eq!(units.units(), Some(&keys[..]));
+        let over_rows = build(Keys::Rows(keys.clone()), InfluenceScale::PerUnit);
+        assert_eq!(over_rows.rows(), Some(&keys[..]));
+        assert_eq!(over_rows.column(1), &values[3..]);
+        let dfbeta = build(Keys::Units(keys.clone()), InfluenceScale::Dfbeta);
+        assert_eq!(dfbeta.column(0), [0.75, -1.5, 0.375]);
         let rows = build(Keys::Rows(keys.clone()), InfluenceScale::Dfbeta);
-        assert_eq!(
-            rows,
-            Influence::from_dfbeta_over_rows(values.clone(), keys, 2, rule).unwrap()
-        );
         assert_eq!(rows.keyed_by(), KeyedBy::Rows);
         assert_eq!(rows.column(1), [4.5, -2.25, 0.0]);
         assert!(matches!(
@@ -1252,38 +1244,15 @@ mod tests {
     }
 
     #[test]
-    #[expect(deprecated, reason = "the 0.3 functions keep their bits")]
-    fn the_earlier_functions_keep_their_rules() {
+    fn singleton_clusters_take_the_small_sample_factor_of_their_count() {
+        // G / (G - 1) times the sum of squares over n^2; the influence
+        // function has mean 0, so centring leaves it.
         let psi = [1.0, -2.0, 0.5, 0.5];
-        let variance = clustered_variance(&psi, &Clusters::singletons(4).unwrap())
+        let variance = one(&psi, ClusterRule::SmallSample)
+            .variance(Some(&Clusters::singletons(4).unwrap()))
             .unwrap()
+            .get(0, 0)
             .unwrap();
         assert!((variance - 4.0 / 3.0 * 5.5 / 16.0).abs() < 1e-15);
-        let one_cluster = Clusters::from_labels_first_seen(&[7, 7]).unwrap();
-        assert_eq!(clustered_variance(&psi[..2], &one_cluster), Ok(None));
-        assert_eq!(clustered_standard_error(&psi[..2], &one_cluster), Ok(None));
-        assert_eq!(
-            clustered_covariance(&[&psi[..2], &psi[..2]], &one_cluster),
-            Ok(None)
-        );
-        let a = [1.0, -2.0, 0.5, 0.5, 3.0];
-        let b = [0.0, 1.0, -1.0, 2.0, 0.5];
-        let clusters = Clusters::from_labels_first_seen(&[1, 1, 2, 3, 3]).unwrap();
-        let covariance = clustered_covariance(&[&a, &b], &clusters).unwrap().unwrap();
-        assert_eq!(
-            covariance[0].to_bits(),
-            clustered_variance(&a, &clusters)
-                .unwrap()
-                .unwrap()
-                .to_bits()
-        );
-        assert!(matches!(
-            standard_error(&[]),
-            Err(Error::Input(InputError::Empty { .. }))
-        ));
-        assert!(matches!(
-            clustered_variance(&[1.0], &Clusters::singletons(2).unwrap()),
-            Err(Error::Input(InputError::Length { .. }))
-        ));
     }
 }

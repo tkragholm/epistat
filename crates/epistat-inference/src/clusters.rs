@@ -49,7 +49,6 @@ pub struct Clusters {
 }
 
 impl Clusters {
-
     /// Numbers the distinct labels in the order they first appear.
     ///
     /// # Errors
@@ -370,16 +369,6 @@ mod tests {
             (&[1, 1, 0][..], Some(KeyedBy::Rows))
         );
         assert!(Clusters::per_row(&[]).is_err());
-    }
-
-    #[test]
-    #[expect(deprecated, reason = "the 0.3 name keeps its numbering")]
-    fn the_deprecated_name_numbers_by_first_appearance() {
-        let labels = ["b", "a", "b"];
-        assert_eq!(
-            Clusters::from_labels(&labels).unwrap(),
-            Clusters::from_labels_first_seen(&labels).unwrap()
-        );
     }
 
     #[test]

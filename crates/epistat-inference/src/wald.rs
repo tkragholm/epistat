@@ -106,30 +106,30 @@ mod tests {
     #[test]
     fn a_diagonal_covariance_sums_the_squared_z_scores() {
         let covariance = mat![[4.0, 0.0], [0.0, 0.25]];
-        let test = wald(&[2.0, 1.0], covariance.as_ref()).unwrap();
-        assert!((test.statistic.unwrap() - 5.0).abs() < 1e-14);
-        assert_eq!(test.df, Some(2.0));
+        let test = test(&[2.0, 1.0], covariance.as_ref()).unwrap();
+        assert!((test.statistic().unwrap() - 5.0).abs() < 1e-14);
+        assert_eq!(test.df(), Some(2.0));
         // P(chi-square(2) > 5) = exp(-5 / 2).
-        assert!((test.p_value.unwrap() - (-2.5f64).exp()).abs() < 1e-15);
+        assert!((test.p_value().unwrap() - (-2.5f64).exp()).abs() < 1e-15);
     }
 
     #[test]
     fn one_estimate_at_the_normal_critical_value() {
-        let test = wald(&[1.959_963_984_540_054], mat![[1.0]].as_ref()).unwrap();
-        assert!((test.p_value.unwrap() - 0.05).abs() < 1e-14);
+        let test = test(&[1.959_963_984_540_054], mat![[1.0]].as_ref()).unwrap();
+        assert!((test.p_value().unwrap() - 0.05).abs() < 1e-14);
     }
 
     #[test]
     fn a_covariance_below_the_machine_epsilon_in_condition_is_refused() {
         let near = mat![[1.0, 1.0], [1.0, 1.0 + f64::EPSILON]];
         assert!(matches!(
-            wald(&[1.0, 2.0], near.as_ref()),
+            test(&[1.0, 2.0], near.as_ref()),
             Err(Error::Solve(epistat_linalg::Error::IllConditioned { .. }))
         ));
         // R's solve accepts a reciprocal condition of about 2.5e-13, and so
         // does the test.
         let poor = mat![[1.0, 1.0], [1.0, 1.0 + 1e-12]];
-        assert!(wald(&[1.0, 1.0], poor.as_ref()).is_ok());
+        assert!(test(&[1.0, 1.0], poor.as_ref()).is_ok());
     }
 
     #[test]
@@ -137,20 +137,20 @@ mod tests {
         let m = mat![[2.0, 0.3], [0.3, 0.5]];
         let c = epistat_core::Covariance::from_values(2, &[2.0, 0.3, 0.3, 0.5]).unwrap();
         assert_eq!(
-            wald(&[0.7, -0.2], &c).unwrap(),
-            wald(&[0.7, -0.2], m.as_ref()).unwrap()
+            test(&[0.7, -0.2], &c).unwrap(),
+            test(&[0.7, -0.2], m.as_ref()).unwrap()
         );
         let undefined = epistat_core::Covariance::new(1, vec![None]).unwrap();
         assert!(matches!(
-            wald(&[1.0], &undefined),
+            test(&[1.0], &undefined),
             Err(Error::Input(InputError::NotFinite { .. }))
         ));
         assert!(matches!(
-            wald(&[f64::NAN], mat![[1.0]].as_ref()),
+            test(&[f64::NAN], mat![[1.0]].as_ref()),
             Err(Error::Input(InputError::NotFinite { .. }))
         ));
         assert!(matches!(
-            wald(&[1.0], mat![[f64::INFINITY]].as_ref()),
+            test(&[1.0], mat![[f64::INFINITY]].as_ref()),
             Err(Error::Input(InputError::NotFinite { .. }))
         ));
     }
@@ -158,11 +158,11 @@ mod tests {
     #[test]
     fn errors() {
         assert!(matches!(
-            wald(&[], mat![[1.0]].as_ref()),
+            test(&[], mat![[1.0]].as_ref()),
             Err(Error::Input(InputError::Empty { .. }))
         ));
         assert!(matches!(
-            wald(&[1.0, 2.0], mat![[1.0]].as_ref()),
+            test(&[1.0, 2.0], mat![[1.0]].as_ref()),
             Err(Error::Input(InputError::Length { .. }))
         ));
     }

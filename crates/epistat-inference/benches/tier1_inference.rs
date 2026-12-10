@@ -14,7 +14,7 @@ mod common;
 
 use common::{Lines, Rng, Table, Writer};
 use epistat_inference::multiplicity::{Adjustment, adjust};
-use epistat_inference::pooling::{d1, d2, rubin, rubin_vector};
+use epistat_inference::pooling::{Dfcom, d1, d2, rubin_values, rubin_vector};
 
 const SEED: u64 = 20_261_204;
 const K: usize = 3;
@@ -82,20 +82,21 @@ fn main() {
         let dfcom = t.col("dfcom")[0];
         let (times, r) = common::timed(common::reps().max(50), || {
             (
-                rubin(&scalar_q, &scalar_u, Some(dfcom)).expect("rubin"),
+                rubin_values(&scalar_q, &scalar_u, Dfcom::finite(dfcom).expect("dfcom"))
+                    .expect("rubin"),
                 rubin_vector(qs.as_ref(), &us).expect("vector"),
-                d1(qs.as_ref(), &us, None, Some(dfcom)).expect("d1"),
+                d1(qs.as_ref(), &us, None, Dfcom::finite(dfcom).expect("dfcom")).expect("d1"),
                 d2(&wald, K).expect("d2"),
             )
         });
-        lines.push("scalar_estimate", r.0.estimate);
-        lines.push("scalar_total", r.0.total);
-        lines.push_opt("scalar_df", r.0.df);
+        lines.push("scalar_estimate", r.0.estimate());
+        lines.push("scalar_total", r.0.total());
+        lines.push_opt("scalar_df", r.0.df());
         lines.push_all("vector_estimate", &r.1.estimate);
-        lines.push("d1_statistic", r.2.test.statistic.unwrap());
+        lines.push("d1_statistic", r.2.test().statistic().unwrap());
         lines.push("d1_df2", r.2.df2());
-        lines.push_opt("d1_p", r.2.test.p_value);
-        lines.push("d2_statistic", r.3.test.statistic.unwrap());
+        lines.push_opt("d1_p", r.2.test().p_value());
+        lines.push("d2_statistic", r.3.test().statistic().unwrap());
         lines.push("d2_df2", r.3.df2());
         times
     } else {

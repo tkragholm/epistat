@@ -375,10 +375,8 @@ mod tests {
     }
 
     #[test]
-    #[expect(deprecated, reason = "the clamping form stays until its removal")]
     fn a_negative_variance_has_no_standard_error() {
         let v = mat![[-4.0, 0.0, 0.0], [0.0, 9.0, 0.0], [0.0, 0.0, f64::NAN]];
-        assert_eq!(standard_errors(v.as_ref())[..2], [0.0, 3.0]);
         assert_eq!(defined_standard_errors(v.as_ref()), [None, Some(3.0), None]);
     }
 
@@ -559,21 +557,13 @@ mod tests {
             SandwichType::ClusterCount.factor(10, 3, Some(5)),
             Some(1.25)
         );
-        assert_eq!(
-            SandwichType::ClusterCount.factor(5, 3, None),
-            Some(1.25)
-        );
-        assert_eq!(
-            SandwichType::ClusterCount.factor(10, 3, Some(1)),
-            None
-        );
+        assert_eq!(SandwichType::ClusterCount.factor(5, 3, None), Some(1.25));
+        assert_eq!(SandwichType::ClusterCount.factor(10, 3, Some(1)), None);
         assert_eq!(SandwichType::Hc1.factor(10, 2, None), Some(1.25));
         assert_eq!(SandwichType::Hc1.factor(2, 2, None), None);
         let g = 4.0_f64 / 3.0 * 9.0 / 8.0;
         assert_eq!(
-            SandwichType::Hc1
-                .factor(10, 2, Some(4))
-                .map(f64::to_bits),
+            SandwichType::Hc1.factor(10, 2, Some(4)).map(f64::to_bits),
             Some(g.to_bits())
         );
         let v = mat![[1.0, 2.0], [2.0, 4.0]];

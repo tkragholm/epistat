@@ -132,9 +132,8 @@ pub fn multiplier(estimate: f64, psi: &[f64], bootstrap: Bootstrap) -> Result<Ve
         .for_each(|(block, chunk)| {
             let first = (block * LANES) as u64;
             if chunk.len() == LANES {
-                let mut streams: [Stream; LANES] = std::array::from_fn(|l| {
-                    Stream::seeded(replicate_seed(seed, first + l as u64))
-                });
+                let mut streams: [Stream; LANES] =
+                    std::array::from_fn(|l| Stream::seeded(replicate_seed(seed, first + l as u64)));
                 let sums = rademacher_sums(psi, &mut streams);
                 for (slot, sum) in chunk.iter_mut().zip(sums) {
                     *slot = estimate + sum / n;
@@ -167,7 +166,11 @@ const LANES: usize = 8;
 /// value, at its row and column, or for a total that overflows.
 pub fn cluster_totals(columns: &[&[f64]], bootstrap: Bootstrap) -> Result<Matrix<f64>, Error> {
     let totals = cluster_totals_flat(columns, bootstrap)?;
-    let rows = if totals.is_empty() { 0 } else { bootstrap.replicates };
+    let rows = if totals.is_empty() {
+        0
+    } else {
+        bootstrap.replicates
+    };
     Ok(Matrix::new(rows, columns.len(), totals)?)
 }
 
@@ -272,6 +275,7 @@ pub fn cluster_mean_difference(
     } else {
         let views: Vec<&[f64]> = cells.iter().map(Vec::as_slice).collect();
         cluster_totals_flat(&views, bootstrap)?
+            .as_slice()
             .as_chunks::<4>()
             .0
             .iter()
@@ -352,6 +356,7 @@ pub fn cluster_weighted_mean_difference(
     } else {
         let views: Vec<&[f64]> = cells.iter().map(Vec::as_slice).collect();
         cluster_totals_flat(&views, bootstrap)?
+            .as_slice()
             .as_chunks::<4>()
             .0
             .iter()
@@ -392,7 +397,9 @@ mod tests {
         assert_same_on_threads(|| {
             let mut out = multiplier(1.0, &psi, Bootstrap::new(500, Seed(42))).unwrap();
             out.extend(
-                cluster_totals(&[&columns, &columns], Bootstrap::new(200, Seed(7))).unwrap(),
+                cluster_totals(&[&columns, &columns], Bootstrap::new(200, Seed(7)))
+                    .unwrap()
+                    .as_slice(),
             );
             let bootstrap = Bootstrap::new(50, Seed(3));
             let counts: Vec<Vec<u32>> = (0..bootstrap.replicates)
@@ -408,8 +415,10 @@ mod tests {
     fn a_cluster_total_matches_its_resample_counts() {
         let values = [1.0, 10.0, 100.0];
         let totals = cluster_totals(&[&values], Bootstrap::new(3, Seed(5))).unwrap();
-        for (r, &total) in totals.iter().enumerate() {
-            let counts = resample_counts(3, replicate_seed(5, r as u64));
+        // One row per replicate, one column per column of sums.
+        assert_eq!((totals.n_rows(), totals.n_columns()), (3, 1));
+        for (r, &total) in totals.as_slice().iter().enumerate() {
+            let counts = resample_counts(3, replicate_seed(Seed(5), r as u64));
             assert_eq!(unit_counts_of(3, Bootstrap::new(3, Seed(5)), r), counts);
             let expected: f64 = counts
                 .iter()
@@ -443,7 +452,7 @@ mod tests {
             for replicates in [0usize, 1, 7, 8, 9, 16, 17, 100] {
                 let want: Vec<f64> = (0..replicates as u64)
                     .map(|r| {
-                        let mut stream = Stream::seeded(replicate_seed(3, r));
+                        let mut stream = Stream::seeded(replicate_seed(Seed(3), r));
                         0.25 + rademacher_sum(&psi, &mut stream) / n as f64
                     })
                     .collect();
@@ -489,6 +498,7 @@ mod tests {
         ];
         let totals = cluster_totals(&cells, Bootstrap::new(40, Seed(3))).unwrap();
         let expected: Vec<Option<f64>> = totals
+            .as_slice()
             .as_chunks::<4>()
             .0
             .iter()
@@ -544,6 +554,7 @@ mod tests {
         ];
         let totals = cluster_totals(&cells, bootstrap).unwrap();
         let expected: Vec<Option<f64>> = totals
+            .as_slice()
             .as_chunks::<4>()
             .0
             .iter()

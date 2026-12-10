@@ -171,7 +171,9 @@
 //!    interest in prognostic modelling studies after multiple imputation:
 //!    current practice and guidelines. BMC Med Res Methodol. 2009;9:57.
 
-use epistat_core::{Covariance, Estimate, InputError, Interval, Level, NullDistribution, Scale, Test, check};
+use epistat_core::{
+    Covariance, Estimate, InputError, Interval, Level, NullDistribution, Scale, Test, check,
+};
 use epistat_linalg::{Attempt, Mat, MatRef, Method, solve};
 use epistat_stats::dist::f::sf as f_sf;
 use epistat_stats::dist::t::quantile as t_quantile;
@@ -261,7 +263,10 @@ impl Dfcom {
     /// as `mice::get.dfcom` takes them. The information of a Cox model is in
     /// the events, not the rows.
     #[must_use]
-    #[expect(clippy::cast_precision_loss, reason = "event counts are far below 2^53")]
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "event counts are far below 2^53"
+    )]
     pub fn events(events: usize, coefficients: usize) -> Self {
         Self(Some(events.saturating_sub(coefficients).max(1) as f64))
     }

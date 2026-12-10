@@ -447,17 +447,6 @@ mod tests {
     }
 
     #[test]
-    #[expect(deprecated, reason = "the 0.3 names still name the same rules")]
-    fn the_names_of_0_3_are_the_same_rules() {
-        assert_eq!(Percentile::OutwardFromLast, Percentile::OutwardRank);
-        assert_eq!(Percentile::OutwardFromCount, Percentile::OutwardCount);
-        assert!(matches!(
-            Percentile::OutwardRank,
-            Percentile::OutwardFromLast
-        ));
-    }
-
-    #[test]
     fn a_nan_replicate_is_an_error() {
         let nan_at = |row| {
             Err(Error::Input(InputError::NotFinite {
@@ -495,19 +484,5 @@ mod tests {
         let confidence = try_normal(1.0, 0.5, Level::default()).unwrap();
         assert!((confidence.upper.unwrap() - upper).abs() < 1e-15);
         assert_eq!(normal_limits(0.0, f64::NAN, Level::default()).lower, None);
-    }
-
-    #[test]
-    #[expect(
-        deprecated,
-        reason = "the unchecked interval of 0.3 is the same arithmetic"
-    )]
-    fn the_unchecked_interval_of_0_3_is_the_same_arithmetic() {
-        for se in [0.5, -0.5, f64::NAN, f64::INFINITY] {
-            assert_eq!(
-                normal(1.0, se, Level::P95),
-                normal_limits(1.0, se, Level::P95)
-            );
-        }
     }
 }

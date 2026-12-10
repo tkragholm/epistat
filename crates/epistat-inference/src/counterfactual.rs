@@ -74,10 +74,7 @@ where
             compensated(values.iter().zip(w).map(|(&v, &w)| v * w)),
             compensated(w.iter().copied()),
         ),
-        None => (
-            compensated(values.iter().copied()),
-            values.len() as f64,
-        ),
+        None => (compensated(values.iter().copied()), values.len() as f64),
     };
     Ok(total / weight)
 }

@@ -286,6 +286,7 @@ fn standardise(members: &[usize], differences: &[Option<f64>], shares: &[f64]) -
 
 #[cfg(test)]
 mod tests {
+    use epistat_core::Seed;
     use epistat_stats::sum::decimal::FixedPoint;
 
     use super::{Mix, mean_differences};
@@ -307,7 +308,8 @@ mod tests {
         let windows: [&[u32]; 2] = [&[0, 1, 4], &[2, 3, 4]];
         let pools: [&[usize]; 2] = [&[0, 1], &[1]];
         let mix = Mix::new(&[0.75, 0.25], &pools, &[(0, 1)]).unwrap();
-        let result = mean_differences(&rows, &value, &windows, &mix, places(), &[1, 2]).unwrap();
+        let result =
+            mean_differences(&rows, &value, &windows, &mix, places(), &[Seed(1), Seed(2)]).unwrap();
         assert_eq!(result.windows[0].means, [Some(2.0), Some(1.0)]);
         assert_eq!(result.windows[1].difference.point(), Some(3.0));
         assert_eq!(result.pools[0].point(), Some(0.75 * 1.0 + 0.25 * 3.0));
@@ -326,7 +328,7 @@ mod tests {
         let windows: [&[u32]; 2] = [&[0, 2], &[1]];
         let pools: [&[usize]; 1] = [&[0, 1]];
         let mix = Mix::new(&[0.5, 0.5], &pools, &[]).unwrap();
-        let result = mean_differences(&rows, &value, &windows, &mix, places(), &[7]).unwrap();
+        let result = mean_differences(&rows, &value, &windows, &mix, places(), &[Seed(7)]).unwrap();
         assert_eq!(result.windows[1].difference.point(), None);
         assert_eq!(result.pools[0].point(), Some(1.0));
     }
@@ -344,7 +346,7 @@ mod tests {
         let windows: [&[u32]; 2] = [&first, &second];
         let pools: [&[usize]; 1] = [&[0, 1]];
         let mix = Mix::new(&[0.3, 0.7], &pools, &[]).unwrap();
-        let seeds: Vec<u64> = (0..50).collect();
+        let seeds: Vec<Seed> = (0..50).map(Seed).collect();
         let run = || mean_differences(&rows, &value, &windows, &mix, places(), &seeds).unwrap();
         let one = rayon::ThreadPoolBuilder::new()
             .num_threads(1)

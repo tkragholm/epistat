@@ -135,10 +135,10 @@ pub use bootstrap::{Replicates, Resample, bootstrap, bootstrap_with};
 pub use clusters::Clusters;
 pub use counterfactual::standardise;
 pub use delta::delta_method;
-pub use pooling::{Dfcom, rubin};
-pub use sandwich::SandwichType;
 pub use influence::{ClusterRule, Influence, InfluenceScale, KeyedBy, Keys};
 pub use input::CovarianceInput;
+pub use pooling::{Dfcom, rubin};
+pub use sandwich::SandwichType;
 
 // Types of other crates that the public signatures name, so that a caller
 // needs no second dependency, and no second version of one, to use them.
@@ -263,31 +263,63 @@ mod tests {
     use super::*;
 
     #[test]
-    fn codes_are_distinct_and_kinds_follow_the_variant() {
-        let errors = [
-            Error::NotFinite,
-            Error::NotSymmetric,
-            Error::Imputations {
-                what: "D1",
-                k: 1,
-                m: 2,
-            },
-            Error::KeyMismatch {
-                influence: KeyedBy::Rows,
-                clusters: KeyedBy::Units,
-            },
-            Error::Solve(epistat_linalg::Error::Singular),
+    fn errors_name_their_documented_concepts() {
+        let cases = [
+            (Error::NotFinite, Concept::Numerical),
+            (
+                Error::Numerical {
+                    what: "the delta method",
+                    reason: "the function is not finite",
+                },
+                Concept::Numerical,
+            ),
+            (Error::NotSymmetric, Concept::Domain),
+            (
+                Error::Imputations {
+                    what: "D1",
+                    k: 1,
+                    m: 2,
+                },
+                Concept::Length,
+            ),
+            (
+                Error::KeyMismatch {
+                    influence: KeyedBy::Rows,
+                    clusters: KeyedBy::Units,
+                },
+                Concept::Domain,
+            ),
         ];
-        epistat_testkit::assert_codes_unique("inference", &errors);
-        // The last error wraps linalg's, whose code linalg documents.
-        epistat_testkit::assert_codes_documented(include_str!("lib.rs"), &errors[..4]);
+        epistat_testkit::assert_concepts(&cases);
+        let own: Vec<Error> = cases.iter().map(|(error, _)| error.clone()).collect();
+        epistat_testkit::assert_concepts_documented(include_str!("lib.rs"), &own);
+        epistat_testkit::assert_origin(ORIGIN, &own);
         assert_eq!(Error::NotFinite.kind(), ErrorKind::Numerical);
         assert_eq!(Error::NotSymmetric.kind(), ErrorKind::Input);
         let input = Error::from(InputError::Empty { what: "x" });
         assert_eq!(
             (input.kind(), input.code()),
-            (ErrorKind::Input, "input.empty")
+            (ErrorKind::Input, Concept::Empty)
         );
+        // A wrapped error keeps the code and the origin of the crate that
+        // raised it.
+        let solve = Error::Solve(epistat_linalg::Error::Singular);
+        assert_eq!(
+            (solve.code(), solve.origin()),
+            (Concept::Singular, "epistat-linalg")
+        );
+        let sum = Error::Sum(epistat_stats::Error::FixedPointOverflow { places: 15 });
+        assert_eq!(
+            (sum.code(), sum.origin()),
+            (Concept::Domain, "epistat-stats")
+        );
+    }
+
+    /// Crates that wrap this error stay under clippy's 128-byte
+    /// `result_large_err` threshold.
+    #[test]
+    fn the_error_stays_small() {
+        assert!(size_of::<Error>() <= 80, "{}", size_of::<Error>());
     }
 }
 

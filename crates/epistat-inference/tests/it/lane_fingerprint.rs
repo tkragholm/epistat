@@ -6,15 +6,14 @@
 //! libm, so its recorded value is compared only on aarch64 macOS. Equality
 //! across thread counts is checked everywhere.
 
-#![expect(deprecated, reason = "the digest pins the 0.3 influence functions")]
-
 use epistat_core::{Bootstrap, Level, Seed};
-use epistat_epi::{balance, rosenbaum, signed_rank};
+use epistat_epi::engine::balance;
+use epistat_epi::{rosenbaum, signed_rank};
 use epistat_inference::Clusters;
 use epistat_inference::bootstrap;
-use epistat_inference::influence::{clustered_covariance, clustered_variance, standard_error};
 use epistat_inference::simultaneous::multiplier_bands;
 use epistat_linalg::Mat;
+use epistat_stats::sum::lanes;
 use epistat_stats::{mcmc, quantile};
 use epistat_testkit::{Fingerprint, on_threads};
 
@@ -22,6 +21,48 @@ fn data(n: usize, salt: usize) -> Vec<f64> {
     (0..n)
         .map(|i| (((i + salt) * 2_654_435_761) % 1_000_003) as f64 / 997.0 - 500.0)
         .collect()
+}
+
+/// The standard error of an influence function, centred, with the divisor
+/// `n`: `sqrt(mean((psi - mean(psi))^2)) / sqrt(n)`.
+fn standard_error(psi: &[f64]) -> f64 {
+    let n = psi.len() as f64;
+    let mean = lanes::sum(psi) / n;
+    (lanes::centred_squares(psi, mean) / n).sqrt() / n.sqrt()
+}
+
+/// The sum of `values` in each of `count` clusters, in observation order.
+fn cluster_sums(values: &[f64], of: &[u32], count: usize) -> Vec<f64> {
+    let mut sums = vec![0.0; count];
+    for (value, &cluster) in values.iter().zip(of) {
+        sums[cluster as usize] += value;
+    }
+    sums
+}
+
+/// The uncentred cluster-robust covariance of the columns,
+/// `G / (G - 1) * sum_g s_ga s_gb / n^2` with cluster sums `s`, row-major.
+/// The diagonal of one column is its variance through `lanes::sum_squares`.
+fn clustered(columns: &[&[f64]], clusters: &Clusters) -> Vec<f64> {
+    let (n, g) = (clusters.len() as f64, clusters.count() as f64);
+    let sums: Vec<Vec<f64>> = columns
+        .iter()
+        .map(|c| cluster_sums(c, clusters.of(), clusters.count()))
+        .collect();
+    let k = columns.len();
+    let mut covariance = vec![0.0; k * k];
+    for a in 0..k {
+        for b in a..k {
+            let cross = if k == 1 {
+                lanes::sum_squares(&sums[a])
+            } else {
+                lanes::dot(&sums[a], &sums[b])
+            };
+            covariance[a * k + b] = g / (g - 1.0) * cross / (n * n);
+            covariance[b * k + a] = covariance[a * k + b];
+        }
+    }
+    covariance
 }
 
 fn fingerprint() -> u64 {
@@ -47,25 +88,27 @@ fn fingerprint() -> u64 {
         let (m, mx) = balance::eqq_distance(&x, &y).unwrap_or((f64::NAN, f64::NAN));
         h = h.f64(m).f64(mx);
         let wy = data(n + 5, 4).iter().map(|v| v.abs()).collect::<Vec<_>>();
-        if let Some((m, mx)) = balance::eqq_distance_weighted(&x, &w, &y, &wy) {
+        if let Ok((m, mx)) = balance::eqq_distance_weighted(&x, &w, &y, &wy) {
             h = h.f64(m).f64(mx);
         }
-        h = h.option_f64(balance::cramers_v_weighted(
-            &w,
-            &w.iter().rev().copied().collect::<Vec<_>>(),
-        ));
+        h = h.option_f64(
+            balance::cramers_v_weighted(&w, &w.iter().rev().copied().collect::<Vec<_>>()).ok(),
+        );
         if let Ok(b) = rosenbaum::wilcoxon_bounds(&x, 1.5, rosenbaum::WilcoxonDistribution::Normal)
         {
-            h = h.f64(b.statistic);
+            h = h.f64(b.statistic());
         }
-        h = h.f64(standard_error(&x).unwrap());
+        h = h.f64(standard_error(&x));
         let clusters =
             Clusters::from_labels_first_seen(&(0..n).map(|i| i % 11).collect::<Vec<_>>()).unwrap();
-        h = h.option_f64(clustered_variance(&x, &clusters).unwrap());
-        if let Some(cov) = clustered_covariance(&[&x, &w], &clusters).unwrap() {
-            h = h.f64s(&cov);
-        }
-        h = h.f64s(&bootstrap::cluster_totals(&[&x, &w], Bootstrap::new(40, Seed(9))).unwrap());
+        assert!(clusters.count() >= 2);
+        h = h.option_f64(Some(clustered(&[&x], &clusters)[0].max(0.0)));
+        h = h.f64s(&clustered(&[&x, &w], &clusters));
+        h = h.f64s(
+            bootstrap::cluster_totals(&[&x, &w], Bootstrap::new(40, Seed(9)))
+                .unwrap()
+                .as_slice(),
+        );
         h = h.f64s(&bootstrap::multiplier(1.0, &x, Bootstrap::new(40, Seed(5))).unwrap());
         let both = Mat::from_fn(x.len(), 2, |i, j| [x[i], w[i]][j]);
         let bands = multiplier_bands(

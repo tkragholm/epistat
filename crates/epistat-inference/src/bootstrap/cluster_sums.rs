@@ -472,7 +472,7 @@ mod tests {
 
     fn sums(clusters: usize, columns: usize) -> ClusterSums {
         let mut sums = ClusterSums::zeros(clusters, columns);
-        let mut stream = Stream::seeded(7);
+        let mut stream = Stream::seeded(Seed(7));
         for c in 0..columns {
             for g in 0..clusters {
                 sums.add(c, g, stream.uniform() * 100.0 - 30.0);
@@ -482,7 +482,7 @@ mod tests {
     }
 
     /// The totals under the $\operatorname{Exp}(1)$ variates of `seed`, times the scale.
-    fn scaled_totals(sums: &ClusterSums, seed: u64) -> Vec<f64> {
+    fn scaled_totals(sums: &ClusterSums, seed: Seed) -> Vec<f64> {
         let mut variates = vec![0.0; sums.clusters()];
         Stream::seeded(seed).fill_exp1(&mut variates);
         let scale = dirichlet_scale(sums.clusters(), seed);
@@ -502,7 +502,7 @@ mod tests {
     fn each_total_is_the_left_to_right_sum_under_the_dirichlet_weights() {
         // Across a tile boundary and a block boundary.
         let sums = sums(CLUSTER_TILE * 2 + 3, 5);
-        let seeds: Vec<u64> = (0..19).map(|r| replicate_seed(11, r)).collect();
+        let seeds: Vec<Seed> = (0..19).map(|r| replicate_seed(Seed(11), r)).collect();
         let drawn = sums.map_replicates(&seeds, <[f64]>::to_vec).unwrap();
         let mut weights = Vec::new();
         for (&seed, totals) in seeds.iter().zip(&drawn) {
@@ -531,8 +531,8 @@ mod tests {
     fn every_level_gives_the_same_totals() {
         for columns in [1, 4, 6] {
             let sums = sums(CLUSTER_TILE + 5, columns);
-            let seeds: Vec<u64> = (0..REPLICATE_BLOCK as u64)
-                .map(|r| replicate_seed(5, r))
+            let seeds: Vec<Seed> = (0..REPLICATE_BLOCK as u64)
+                .map(|r| replicate_seed(Seed(5), r))
                 .collect();
             epistat_simd::same_at_every_level(|level| {
                 sums.block_totals_at(level, &Terms::new(&sums), &seeds)
@@ -548,7 +548,7 @@ mod tests {
     fn sparse_and_repeated_columns_have_the_bits_of_the_full_sum() {
         let clusters = CLUSTER_TILE * 2 + 3;
         let mut sums = ClusterSums::zeros(clusters, 7);
-        let mut stream = Stream::seeded(9);
+        let mut stream = Stream::seeded(Seed(9));
         for g in 0..clusters {
             let (value, rare) = (stream.uniform() - 0.4, stream.uniform());
             sums.add(0, g, value);
@@ -563,7 +563,7 @@ mod tests {
         sums.add(4, clusters - 1, 2.5);
         let terms = Terms::new(&sums);
         assert_eq!((terms.dense.len(), terms.sparse.len()), (1, 4));
-        let seeds: Vec<u64> = (0..11).map(|r| replicate_seed(2, r)).collect();
+        let seeds: Vec<Seed> = (0..11).map(|r| replicate_seed(Seed(2), r)).collect();
         let drawn = sums.map_replicates(&seeds, <[f64]>::to_vec).unwrap();
         for (&seed, totals) in seeds.iter().zip(&drawn) {
             same_bits(totals, &scaled_totals(&sums, seed));
@@ -573,7 +573,7 @@ mod tests {
     #[test]
     fn replicates_do_not_depend_on_the_thread_count() {
         let sums = sums(300, 4);
-        let seeds: Vec<u64> = (0..40).map(|r| replicate_seed(3, r)).collect();
+        let seeds: Vec<Seed> = (0..40).map(|r| replicate_seed(Seed(3), r)).collect();
         let many = sums.map_replicates(&seeds, <[f64]>::to_vec).unwrap();
         let one = rayon::ThreadPoolBuilder::new()
             .num_threads(1)
@@ -587,7 +587,9 @@ mod tests {
     fn edges() {
         let empty = ClusterSums::zeros(0, 2);
         assert_eq!(
-            empty.map_replicates(&[1, 2], <[f64]>::to_vec).unwrap(),
+            empty
+                .map_replicates(&[Seed(1), Seed(2)], <[f64]>::to_vec)
+                .unwrap(),
             vec![vec![-0.0, -0.0]; 2]
         );
         assert!(ClusterSums::from_columns(&[&[1.0, 2.0], &[1.0]]).is_err());
@@ -596,7 +598,7 @@ mod tests {
         assert_eq!(two.column(1), &[3.0, 4.0]);
         let mut nan = ClusterSums::zeros(2, 1);
         nan.add(0, 1, f64::NAN);
-        assert!(nan.map_replicates(&[1], <[f64]>::to_vec).is_err());
+        assert!(nan.map_replicates(&[Seed(1)], <[f64]>::to_vec).is_err());
         assert_eq!(mean_difference([3.0, 1.0, 1.0, 2.0]), Some(2.5));
         assert_eq!(mean_difference([3.0, 0.0, 1.0, 2.0]), None);
     }

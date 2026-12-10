@@ -5,7 +5,7 @@
 //! inside), so `Unsorted` is not tried, and a kind an entry point accepts is
 //! not tried either: a replicate that is infinite is a valid draw.
 
-use epistat_core::{Bootstrap, Level, Seed};
+use epistat_core::{Bootstrap, Concept, Level, Seed};
 use epistat_inference::Clusters;
 use epistat_inference::bootstrap;
 use epistat_inference::curve::{Band, contrast_curve};
@@ -13,11 +13,12 @@ use epistat_inference::influence::{ClusterRule, Influence, InfluenceScale, Keys}
 use epistat_inference::interval::{self, Percentile};
 use epistat_inference::multiplicity::{Adjustment, adjust};
 use epistat_inference::pooling::{
-    NegativeRiv, Transform, d1, d2, d3, rubin, rubin_transformed, rubin_vector,
+    Dfcom, NegativeRiv, Transform, d1, d2, d3, rubin_transformed, rubin_values as rubin,
+    rubin_vector,
 };
 use epistat_inference::sandwich::{meat, meat_from};
 use epistat_inference::simultaneous::{multiplier_bands, sup_t_from_covariance};
-use epistat_inference::wald::wald;
+use epistat_inference::wald::test as wald;
 use epistat_linalg::Mat;
 use epistat_linalg::basis::Polynomial;
 use epistat_testkit::{BadInput, assert_rejects_bad_input_with_codes};
@@ -27,15 +28,15 @@ const VARIANCES: [f64; 6] = [0.1, 0.2, 0.15, 0.3, 0.12, 0.2];
 
 /// The code of a bad column among several: an empty column differs in length
 /// from the others, so it is a length error.
-fn several(bad: BadInput) -> &'static str {
+fn several(bad: BadInput) -> Concept {
     match bad {
-        BadInput::Empty => "input.length",
+        BadInput::Empty => Concept::Length,
         other => other.code(),
     }
 }
 
 /// The code of a bad column that stands alone.
-fn single(bad: BadInput) -> &'static str {
+fn single(bad: BadInput) -> Concept {
     bad.code()
 }
 
@@ -125,10 +126,10 @@ fn influence_and_bootstraps_refuse_bad_columns() {
 #[test]
 fn pooling_and_tests_refuse_bad_columns() {
     assert_rejects_bad_input_with_codes("rubin", single, |bad| {
-        columns(bad).then(|| rubin(&bad.column(&VALUES), &VARIANCES, None))
+        columns(bad).then(|| rubin(&bad.column(&VALUES), &VARIANCES, Dfcom::INFINITE))
     });
     assert_rejects_bad_input_with_codes("rubin variances", several, |bad| {
-        columns(bad).then(|| rubin(&VALUES, &bad.column(&VARIANCES), None))
+        columns(bad).then(|| rubin(&VALUES, &bad.column(&VARIANCES), Dfcom::INFINITE))
     });
     assert_rejects_bad_input_with_codes("d2", single, |bad| {
         one(bad).then(|| d2(&bad.column(&VARIANCES), 2))
@@ -137,7 +138,7 @@ fn pooling_and_tests_refuse_bad_columns() {
     // error. No p-values adjust to none, as R's `p.adjust` gives.
     assert_rejects_bad_input_with_codes(
         "adjust",
-        |_| "input.domain",
+        |_| Concept::Domain,
         |bad| {
             matches!(bad, BadInput::Nan | BadInput::Infinite)
                 .then(|| adjust(&bad.column(&[0.01, 0.2, 0.04]), Adjustment::Holm, None))
@@ -149,7 +150,7 @@ fn pooling_and_tests_refuse_bad_columns() {
     let x = Mat::from_fn(6, 2, |i, j| if j == 0 { 1.0 } else { VALUES[i] });
     assert_rejects_bad_input_with_codes(
         "meat_from residuals",
-        |_| "input.length",
+        |_| Concept::Length,
         |bad| {
             matches!(bad, BadInput::Empty | BadInput::Mismatched)
                 .then(|| meat_from(x.as_ref(), Some(&bad.column(&VARIANCES)), None))
@@ -171,7 +172,7 @@ fn vector_pooling_and_scales_refuse_bad_columns() {
                 estimates(&bad.column(&VALUES)).as_ref(),
                 &covariances,
                 None,
-                None,
+                Dfcom::INFINITE,
             )
         })
     });
@@ -179,8 +180,14 @@ fn vector_pooling_and_scales_refuse_bad_columns() {
         columns(bad).then(|| d3(&bad.column(&VARIANCES), &VARIANCES, 1, NegativeRiv::Keep))
     });
     assert_rejects_bad_input_with_codes("rubin_transformed", several, |bad| {
-        columns(bad)
-            .then(|| rubin_transformed(&VARIANCES, &bad.column(&VARIANCES), Transform::Log, None))
+        columns(bad).then(|| {
+            rubin_transformed(
+                &VARIANCES,
+                &bad.column(&VARIANCES),
+                Transform::Log,
+                Dfcom::INFINITE,
+            )
+        })
     });
 }
 

@@ -763,8 +763,8 @@ mod tests {
     use epistat_rng::{Stream, dirichlet_scale, replicate_seed};
     use epistat_testkit::assert_same_on_threads;
 
-    fn seeds(n: u64, root: u64) -> Vec<u64> {
-        (0..n).map(|r| replicate_seed(root, r)).collect()
+    fn seeds(n: u64, root: u64) -> Vec<Seed> {
+        (0..n).map(|r| replicate_seed(Seed(root), r)).collect()
     }
 
     fn bits(estimate: &Replicated) -> Vec<Option<u64>> {
@@ -908,14 +908,15 @@ mod tests {
         let exposed = [true, false];
         assert!(ArmRows::new(&weight, &[0], &exposed).is_err());
         let rows = ArmRows::new(&weight, &cluster, &exposed).unwrap();
-        assert!(mean_differences(&rows, &[&[1.0]], &[&[0]], &[1]).is_err());
-        assert!(mean_differences(&rows, &[&[1.0, 2.0]], &[&[0, 2]], &[1]).is_err());
+        assert!(mean_differences(&rows, &[&[1.0]], &[&[0]], &[Seed(1)]).is_err());
+        assert!(mean_differences(&rows, &[&[1.0, 2.0]], &[&[0, 2]], &[Seed(1)]).is_err());
         let inf = [f64::INFINITY, 1.0];
-        assert!(mean_differences(&rows, &[&inf], &[&[0, 1]], &[1]).is_err());
+        assert!(mean_differences(&rows, &[&inf], &[&[0, 1]], &[Seed(1)]).is_err());
         for p in [1.5, -0.1, f64::NAN] {
             let search = QuantileSearch::Exact;
             assert!(
-                quantile_differences(&rows, &[1.0, 2.0], &[&[0, 1]], &[p], &[1], search).is_err()
+                quantile_differences(&rows, &[1.0, 2.0], &[&[0, 1]], &[p], &[Seed(1)], search)
+                    .is_err()
             );
         }
     }
@@ -955,9 +956,10 @@ mod tests {
         let rows = ArmRows::new(&weight, &cluster, &exposed).unwrap();
         let window = [0, 1, 2];
         let median = |search| {
-            quantile_differences(&rows, &value, &[&window], &[0.5], &[1], search).unwrap()[0][0]
-                .point()
-                .unwrap()
+            quantile_differences(&rows, &value, &[&window], &[0.5], &[Seed(1)], search).unwrap()[0]
+                [0]
+            .point()
+            .unwrap()
         };
         assert_eq!(median(QuantileSearch::Tolerant), 1.0);
         assert_eq!(median(QuantileSearch::Exact), 2.0);
@@ -1145,7 +1147,7 @@ mod tests {
         let rows = ArmRows::new(&weight, &cluster, &exposed).unwrap();
         let window: [&[u32]; 1] = [&[0, 1, 2]];
         let sums = FixedPoint::new(15).unwrap();
-        let out = mean_contrasts(&rows, &[&value], &window, sums, &[1, 2]).unwrap();
+        let out = mean_contrasts(&rows, &[&value], &window, sums, &[Seed(1), Seed(2)]).unwrap();
         let [e, c] = out[0].arms;
         assert_eq!((e.observed, e.usable, e.mean), (1, 1, Some(1.0)));
         assert_eq!((c.observed, c.usable, c.nonzero, c.mean), (1, 0, 1, None));

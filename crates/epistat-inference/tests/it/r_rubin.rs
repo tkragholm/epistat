@@ -18,7 +18,7 @@
 //! limit, `df_obs`.
 
 use epistat_core::Level;
-use epistat_inference::pooling::rubin;
+use epistat_inference::pooling::{Dfcom, Pooled, rubin_values};
 use epistat_testkit::{Tolerance, assert_close, load_json};
 use serde::Deserialize;
 
@@ -86,6 +86,20 @@ fn reference_was_made_by_the_documented_versions() {
     assert_eq!(r.versions.mice, "3.19.0");
 }
 
+/// The scalar rule with the complete-data degrees of freedom `dfcom`,
+/// infinite for `None`.
+fn rubin(
+    estimates: &[f64],
+    variances: &[f64],
+    dfcom: Option<f64>,
+) -> Result<Pooled, epistat_inference::Error> {
+    let dfcom = match dfcom {
+        Some(df) => Dfcom::finite(df)?,
+        None => Dfcom::INFINITE,
+    };
+    rubin_values(estimates, variances, dfcom)
+}
+
 #[test]
 fn pooled_coefficients_match_mice_pool() {
     let tight = Tolerance::exact().rel(1e-12).abs(1e-14);
@@ -95,14 +109,14 @@ fn pooled_coefficients_match_mice_pool() {
         for j in 0..case.terms.len() {
             let p = rubin(&case.estimates[j], &case.variances[j], Some(case.dfcom)).unwrap();
             got.extend([
-                p.estimate,
-                p.within,
-                p.between,
-                p.total,
-                p.df.unwrap(),
-                p.riv.unwrap(),
-                p.lambda.unwrap(),
-                p.fmi.unwrap(),
+                p.estimate(),
+                p.within(),
+                p.between(),
+                p.total(),
+                p.df().unwrap(),
+                p.riv().unwrap(),
+                p.lambda().unwrap(),
+                p.fmi().unwrap(),
             ]);
             let c = &case.pooled;
             want.extend([
@@ -135,17 +149,27 @@ fn pooled_scalars_match_mice_pool_scalar() {
             (1e-12, 1e-12)
         };
         assert_close(
-            &[p.estimate, p.within, p.between, p.total, p.riv.unwrap()],
+            &[
+                p.estimate(),
+                p.within(),
+                p.between(),
+                p.total(),
+                p.riv().unwrap(),
+            ],
             &[s.qbar, s.ubar, s.b, s.t, s.r],
             tight,
         );
-        assert_close(&[p.df.unwrap()], &[s.df], Tolerance::exact().rel(df_tol));
-        assert_close(&[p.fmi.unwrap()], &[s.fmi], Tolerance::exact().rel(fmi_tol));
+        assert_close(&[p.df().unwrap()], &[s.df], Tolerance::exact().rel(df_tol));
+        assert_close(
+            &[p.fmi().unwrap()],
+            &[s.fmi],
+            Tolerance::exact().rel(fmi_tol),
+        );
         if s.b == 0.0 {
             // The limit: df is the observed-data value (n-1+1)/(n-1+3)*(n-1).
             let d = dfcom.unwrap();
             assert_eq!(
-                p.df.unwrap().to_bits(),
+                p.df().unwrap().to_bits(),
                 ((d + 1.0) / (d + 3.0) * d).to_bits()
             );
         }
@@ -157,8 +181,8 @@ fn pooled_scalars_match_mice_pool_scalar() {
 fn undefined_statistics_are_none_and_bad_input_is_an_error() {
     let p = rubin(&[1.0, 1.0], &[0.0, 0.0], None).unwrap();
     assert_eq!(p.se(), None);
-    assert_eq!(p.df, None);
-    assert_eq!(p.lambda, None);
+    assert_eq!(p.df(), None);
+    assert_eq!(p.lambda(), None);
     let interval = p.interval(Level::alpha(0.05).unwrap());
     assert_eq!((interval.lower, interval.upper), (None, None));
     assert!(rubin(&[1.0], &[0.1], None).is_err());
@@ -176,5 +200,5 @@ fn interval_uses_the_t_quantile_on_the_pooled_degrees_of_freedom() {
     // qt(0.975, 68.2995918367348) = 1.99531 (R).
     let half = (hi - lo) / 2.0;
     assert!((half / p.se().unwrap() - 1.99531).abs() < 1e-5, "{half}");
-    assert!((f64::midpoint(lo, hi) - p.estimate).abs() < 1e-14);
+    assert!((f64::midpoint(lo, hi) - p.estimate()).abs() < 1e-14);
 }
