@@ -361,6 +361,7 @@ impl MissingDid {
             id: self.id.as_ref(),
             period: self.period.as_ref(),
             outcome: self.outcome.as_ref(),
+            change: None,
             arms: Arms::Treated(treated),
             covariates: self.terms.as_ref(),
             weights: None,

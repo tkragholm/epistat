@@ -172,6 +172,7 @@ impl TripleDid {
             id: self.id.as_ref(),
             period: self.period.as_ref(),
             outcome: self.outcome.as_ref(),
+            change: None,
             arms: Arms::Triple { treated, partition },
             covariates: self.terms.as_ref(),
             weights: self.weights.as_ref(),

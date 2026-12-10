@@ -72,6 +72,7 @@ impl TwoByTwo {
             id: None,
             period: self.period.as_ref(),
             outcome: self.outcome.as_ref(),
+            change: None,
             arms: Arms::Treated(required(self.treated.as_ref(), "treated")?),
             covariates: None,
             weights: self.weights.as_ref(),

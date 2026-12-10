@@ -428,6 +428,7 @@ impl DidCc {
             id: None,
             period: self.period.as_ref(),
             outcome: self.outcome.as_ref(),
+            change: None,
             arms: Arms::Treated(required(self.treated.as_ref(), "treated")?),
             covariates: self.terms.as_ref(),
             weights: self.weights.as_ref(),

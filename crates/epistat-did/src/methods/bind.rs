@@ -666,6 +666,9 @@ pub(crate) struct TwoPeriodRoles<'s> {
     pub id: Option<&'s String>,
     pub period: Option<&'s String>,
     pub outcome: Option<&'s String>,
+    /// The column of each unit's change in outcome, for a table of one row
+    /// per unit; `id`, `period` and `outcome` are then not set.
+    pub change: Option<&'s String>,
     pub arms: Arms<'s>,
     pub covariates: Option<&'s Terms>,
     pub weights: Option<&'s Weights>,
@@ -695,6 +698,7 @@ impl TwoPeriodRoles<'_> {
                 self.outcome
                     .filter(|_| !self.missing_pre)
                     .map(String::as_str),
+                self.change.map(String::as_str),
                 Some(first),
                 second,
                 self.weights.map(Weights::column),
@@ -821,34 +825,6 @@ impl BoundTwoPeriods {
         if let Some(counts) = counts {
             epistat_core::check::same_length("resample counts", table.n_rows(), counts.len())?;
         }
-        let period_role = Role::new("period", required(roles.period, "period")?);
-        let period = present(integers(&period_role, table)?);
-        let mut distinct: Vec<i64> = period.clone();
-        distinct.sort_unstable();
-        distinct.dedup();
-        if distinct.len() != 2 {
-            return Err(InputError::Domain {
-                what: "period",
-                value: distinct.len() as f64,
-                domain: "exactly two distinct periods",
-                row: None,
-            }
-            .into());
-        }
-        let later = distinct[1];
-        let outcome_name = required(roles.outcome, "outcome")?;
-        let outcome: Vec<Option<f64>> = if roles.missing_pre {
-            Role::new("outcome", outcome_name)
-                .keep_nulls()
-                .numeric(table)?
-                .iter()
-                .collect()
-        } else {
-            numeric("outcome", outcome_name, table)?
-                .into_iter()
-                .map(Some)
-                .collect()
-        };
         let (first, second) = match roles.arms {
             Arms::Treated(name) => (
                 binary("treated", name, table)?
@@ -880,6 +856,51 @@ impl BoundTwoPeriods {
             .map(|name| codes("cluster", name, table, roles.cluster_order))
             .transpose()?
             .map(|(codes, _)| codes);
+        if let Some(change_name) = roles.change {
+            let change = numeric("change", change_name, table)?;
+            return Ok((
+                Self {
+                    post: None,
+                    pre: vec![Some(0.0); change.len()],
+                    post_outcome: change,
+                    first,
+                    second,
+                    weights,
+                    covariates,
+                    clusters,
+                    dropped: Dropped::NONE,
+                },
+                counts.map(<[u32]>::to_vec),
+            ));
+        }
+        let period_role = Role::new("period", required(roles.period, "period")?);
+        let period = present(integers(&period_role, table)?);
+        let mut distinct: Vec<i64> = period.clone();
+        distinct.sort_unstable();
+        distinct.dedup();
+        if distinct.len() != 2 {
+            return Err(InputError::Domain {
+                what: "period",
+                value: distinct.len() as f64,
+                domain: "exactly two distinct periods",
+                row: None,
+            }
+            .into());
+        }
+        let later = distinct[1];
+        let outcome_name = required(roles.outcome, "outcome")?;
+        let outcome: Vec<Option<f64>> = if roles.missing_pre {
+            Role::new("outcome", outcome_name)
+                .keep_nulls()
+                .numeric(table)?
+                .iter()
+                .collect()
+        } else {
+            numeric("outcome", outcome_name, table)?
+                .into_iter()
+                .map(Some)
+                .collect()
+        };
         let Some(unit_name) = roles.id else {
             if let Some(row) = outcome.iter().position(Option::is_none) {
                 return Err(InputError::Missing {

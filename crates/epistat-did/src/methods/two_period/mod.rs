@@ -348,7 +348,9 @@ epistat_core::spec! {
     /// clusters. With a unit the rows are a panel: each unit has one row in
     /// each period, its treatment, weight and cluster are the same in both,
     /// and its covariates are read at the earlier period. Without a unit
-    /// each row is its own observation, `panel = FALSE`.
+    /// each row is its own observation, `panel = FALSE`. A panel may also be
+    /// given as one row per unit with its change in outcome, set by
+    /// [`change`](Self::change) in place of the id, period and outcome.
     /// [`fit_data`](Self::fit_data) takes a [`TwoPeriodData`] instead and
     /// ignores the roles.
     #[derive(Debug, Clone, PartialEq)]
@@ -386,6 +388,12 @@ epistat_core::spec! {
             treated / get_treated: String as into, r "dname";
             /// The column of the outcome.
             outcome / get_outcome: String as into, r "yname";
+            /// The column of each unit's change in outcome from the earlier
+            /// period to the later, for a panel given as one row per unit,
+            /// the `y1 - y0` of `DRDID::drdid_panel`. With it the id, period
+            /// and outcome are not set, and the treatment, weight, cluster
+            /// and covariates are read from the unit's row.
+            change / get_change: String as into, r _;
             /// The covariates, without the intercept, which the estimators
             /// add.
             terms / get_terms: Terms as into, r "xformla";
@@ -474,11 +482,20 @@ impl TwoPeriodFit {
 impl TwoPeriod {
     /// The columns the roles name.
     fn roles(&self) -> Result<TwoPeriodRoles<'_>, Error> {
+        if self.change.is_some()
+            && (self.id.is_some() || self.period.is_some() || self.outcome.is_some())
+        {
+            return Err(Error::Unsupported {
+                what: "a change column with id, period or outcome: the change is read from one \
+                       row per unit, without the two periods",
+            });
+        }
         Ok(TwoPeriodRoles {
             method: "TwoPeriod",
             id: self.id.as_ref(),
             period: self.period.as_ref(),
             outcome: self.outcome.as_ref(),
+            change: self.change.as_ref(),
             arms: Arms::Treated(required(self.treated.as_ref(), "treated")?),
             covariates: self.terms.as_ref(),
             weights: self.weights.as_ref(),
