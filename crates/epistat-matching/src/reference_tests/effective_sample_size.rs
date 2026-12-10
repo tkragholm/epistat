@@ -1,24 +1,18 @@
 //! Effective sample size: the value does not depend on the scale of the weights,
 //! and a weight that is negative or not finite is an error.
 
-#![expect(
-    deprecated,
-    reason = "the tests check the deprecated items until they are removed"
-)]
-
-use crate::codes;
+use super::codes;
 
 use epistat_core::Day;
 use epistat_core::Estimand;
 use epistat_core::{Classify, ErrorKind};
-use epistat_matching::{
-    BalanceRecord, BalanceReportOptions, BalanceWeights, CovariateValue, balance_summary,
-};
+use crate::balance::{BalanceWeights, balance_summary};
+use epistat_matching::engine::{BalanceRecord, BalanceReportOptions, CovariateValue};
 use epistat_stats::weighted::effective_sample_size;
 use std::collections::HashMap;
 
 fn day() -> Day {
-    Day::from_civil(2000, 1, 1).unwrap()
+    Day::civil(2000, 1, 1).unwrap()
 }
 
 fn rec(id: &str, x: f64) -> BalanceRecord {

@@ -625,12 +625,12 @@ mod tests {
 
     #[test]
     fn register_spells_become_half_open_periods() {
+        let day = |d: i64| Day::from_unix_days(d).unwrap();
         let mut spells = epistat_register::residence::Spells::default();
         spells.person_offsets = vec![0, 2, 2, 3];
-        spells.from = vec![None, Some(10), Some(-1)];
-        spells.to = vec![Some(4), None, Some(-1)];
+        spells.from = vec![None, Some(day(10)), Some(day(-1))];
+        spells.to = vec![Some(day(4)), None, Some(day(-1))];
         let periods = ResidenceSpell::from_register(&spells).unwrap();
-        let day = |d: i64| Day::from_unix_days(d).unwrap();
         assert_eq!(
             periods,
             vec![
@@ -665,12 +665,14 @@ mod tests {
         ));
         let mut far = epistat_register::residence::Spells::default();
         far.person_offsets = vec![0, 1];
-        far.from = vec![Some(i64::MAX)];
-        far.to = vec![None];
+        // The last day of a spell is inclusive, so a spell to the last day a
+        // `Day` holds has no end in the half-open form.
+        far.from = vec![None];
+        far.to = vec![Some(Day::MAX)];
         assert_eq!(
             ResidenceSpell::from_register(&far),
             Err(crate::Error::DateOutOfRange {
-                column: "from".into(),
+                column: "to".into(),
                 row: 0
             })
         );
@@ -732,54 +734,6 @@ mod tests {
 
         assert!(constraint.allows(&case, &control_no_gender, &ctx));
         assert!(!ExactMatchConstraint::on_key("sex").allows(&case, &control_no_gender, &ctx));
-    }
-
-    #[test]
-    #[expect(
-        deprecated,
-        reason = "the released wrapper is checked against its successor"
-    )]
-    fn gender_match_is_exact_match_on_a_key_with_its_reason() {
-        let mut case = record("case", date(2010, 1, 1));
-        case.strata.insert("sex".to_string(), "M".to_string());
-        let mut control_f = record("ctf", date(2010, 1, 3));
-        control_f.strata.insert("sex".to_string(), "F".to_string());
-        let control_none = record("ctn", date(2010, 1, 2));
-        let criteria = crate::types::MatchingCriteria::default();
-        let used_controls = UsedControlsVec::with_capacity(0);
-        let used_unique = FxHashSet::default();
-        let unique_interner = RapidHashMap::default();
-        let ctx = ConstraintContext {
-            criteria: &criteria,
-            used_controls: &used_controls,
-            used_unique: &used_unique,
-            unique_interner: &unique_interner,
-            control_idx: ControlIdx::new(0),
-            case_strata_values: None,
-            control_strata_values: None,
-        };
-        for (old, new) in [
-            (
-                GenderMatch::same_as_case(),
-                ExactMatchConstraint::on_key("sex"),
-            ),
-            (
-                GenderMatch::same_as_case_or_unknown(),
-                ExactMatchConstraint::on_key("sex").allowing_unknown(),
-            ),
-        ] {
-            let new = new.with_reason("gender_mismatch");
-            assert_eq!(
-                Constraint::<BaseRecord>::reason(&old),
-                Constraint::<BaseRecord>::reason(&new)
-            );
-            for control in [&case, &control_f, &control_none] {
-                assert_eq!(
-                    old.allows(&case, control, &ctx),
-                    new.allows(&case, control, &ctx)
-                );
-            }
-        }
     }
 
     #[test]
@@ -940,7 +894,7 @@ mod named_caliper_tests {
     use epistat_core::Day;
 
     fn day(y: i64, m: i64, d: i64) -> Day {
-        Day::from_civil(y, m, d).expect("valid date")
+        Day::civil(y, m, d).expect("valid date")
     }
 
     fn record(id: &str, value: Option<f64>) -> BaseRecord {

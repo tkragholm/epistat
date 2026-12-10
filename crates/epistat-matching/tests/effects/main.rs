@@ -13,16 +13,41 @@ mod common;
 #[path = "../common/r_reference.rs"]
 mod r_reference;
 
-mod effective_sample_size;
+use epistat_matching::effects::MatchedSample;
+
+/// The sample of matched rows of a data set as R gives them: `rows` from 1,
+/// each row's weight and set, the treatment, outcome and covariates of every
+/// row of the data. Rows of weight 0 are left out, as `match_data()` leaves
+/// them out, and each row is its own unit.
+fn sample_of_rows(
+    rows: &[usize],
+    weight: &[f64],
+    set: &[Option<usize>],
+    treated: &[bool],
+    outcome: &[f64],
+    covariates: &[&[f64]],
+) -> MatchedSample {
+    let keep: Vec<usize> = (0..rows.len()).filter(|&i| weight[i] > 0.0).collect();
+    let row = |i: usize| rows[i] - 1;
+    MatchedSample::new(
+        keep.iter().map(|&i| treated[row(i)]).collect(),
+        keep.iter().map(|&i| weight[i]).collect(),
+        keep.iter().map(|&i| outcome[row(i)]).collect(),
+        covariates
+            .iter()
+            .map(|column| keep.iter().map(|&i| column[row(i)]).collect())
+            .collect(),
+        keep.iter().map(|&i| set[i]).collect(),
+        keep.iter().map(|&i| row(i)).collect(),
+    )
+    .expect("a valid sample")
+}
+
 mod effects_end_to_end;
 mod engine_balance;
 mod from_matched;
-mod golden_balance_scale;
 mod matched_tables;
 mod r_abadie_imbens;
-mod r_atc;
-mod r_balance;
-mod r_balance_weights;
 mod r_cbps;
 mod r_cv_glmnet;
 mod r_effects;

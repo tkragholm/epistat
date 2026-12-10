@@ -427,7 +427,7 @@ pub(super) mod reference {
                     continue;
                 };
                 let share = outcome.subclasses[subclass]
-                    .subclass_propensity
+                    .subclass_propensity()
                     .expect("a kept subclass has units");
                 let id = row.id();
                 for (weights, estimand) in [
@@ -523,7 +523,7 @@ pub(super) mod reference {
                 .map(|i| {
                     let mut record = BaseRecord::new(
                         first + u32::try_from(i).expect("a small count"),
-                        Day::from_civil(2010, 1, 1).expect("valid test date"),
+                        Day::civil(2010, 1, 1).expect("valid test date"),
                     );
                     let missing = |rng: &mut Lcg| holes && rng.below(60) == 0;
                     if !missing(&mut rng) {
@@ -561,6 +561,27 @@ pub(super) mod reference {
 mod tests {
     use super::*;
     use crate::test_utils::code;
+
+    #[test]
+    fn subclassed_units_give_weight_maps_of_the_kept_units() {
+        let units = SubclassedUnits {
+            ids: ["a1", "a2", "a3", "c1", "c2", "c3", "c4"]
+                .map(code)
+                .to_vec(),
+            case_count: 3,
+            // a3 and c4 are dropped.
+            subclass: vec![Some(0), Some(0), None, Some(0), Some(0), Some(1), None],
+            subclasses: crate::matching::subclassification::build_subclass_summaries(
+                &[2, 1],
+                &[2, 1],
+            ),
+            trimmed: crate::TrimmedUnits::default(),
+        };
+        let weights = units.unit_weights(Estimand::Att).unwrap();
+        assert_eq!(weights.case.len(), 2);
+        assert_eq!(weights.control.len(), 3);
+        assert!(units.unit_weights(Estimand::Atm).is_none());
+    }
     use crate::types::BaseRecord;
     use epistat_core::Day;
     use std::collections::HashMap;
@@ -568,7 +589,7 @@ mod tests {
     fn record(id: &str, sex: &str, area: &str) -> BaseRecord {
         let mut record = BaseRecord::new(
             code(id),
-            Day::from_civil(2010, 1, 1).expect("valid test date"),
+            Day::civil(2010, 1, 1).expect("valid test date"),
         );
         record.strata.insert("sex".into(), sex.into());
         record.strata.insert("area".into(), area.into());

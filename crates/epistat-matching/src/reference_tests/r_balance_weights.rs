@@ -36,26 +36,20 @@
 //! pair distance is compared only above it.
 
 #![expect(
-    deprecated,
-    reason = "the tests check the deprecated items until they are removed"
-)]
-#![expect(
     clippy::float_cmp,
     reason = "statistics that are exactly zero or one in the reference are compared for equality"
 )]
 
-use crate::codes;
-use crate::r_reference;
+use super::codes;
+use super::r_reference;
 use codes::code;
 
 use epistat_core::Day;
 use epistat_core::Estimand;
-use epistat_matching::{
-    BalanceRecord, BalanceReport, BalanceReportOptions, BalanceSummary, BalanceWeights,
-    CategoricalBalance, CovariateValue, NumericBalance, NumericBalanceTransform, SampleSizeTable,
-    UnitWeightSet, balance_improvement, balance_summary,
-};
-use epistat_matching::{MatchOutcome, MatchedPair};
+use crate::balance::{BalanceWeights, balance_summary};
+use epistat_matching::engine::{BalanceRecord, BalanceReport, BalanceReportOptions, BalanceSummary, CategoricalBalance, CovariateValue, NumericBalance, NumericBalanceTransform, SampleSizeTable, UnitWeightSet};
+use epistat_matching::PassOutcome;
+use epistat_matching::engine::MatchedPair;
 use epistat_testkit::{Tolerance, load_json, na_f64, na_f64_vec};
 use r_reference::{Versions, assert_r_version};
 use serde::Deserialize;
@@ -130,7 +124,7 @@ fn load() -> Reference {
 }
 
 fn day() -> Day {
-    Day::from_civil(2000, 1, 1).unwrap()
+    Day::civil(2000, 1, 1).unwrap()
 }
 
 #[track_caller]
@@ -206,8 +200,8 @@ fn estimand(name: &str) -> Estimand {
     }
 }
 
-fn outcome(pairs: &[(String, String)], estimand: Estimand) -> MatchOutcome {
-    MatchOutcome::from_pairs(
+fn outcome(pairs: &[(String, String)], estimand: Estimand) -> PassOutcome {
+    PassOutcome::from_pairs(
         pairs
             .iter()
             .map(|(treated, control)| MatchedPair::new(code(treated), code(control)))
@@ -506,11 +500,11 @@ fn compare_pair_distances(label: &str, summary: &BalanceSummary, fit: &Fit) {
 /// Improvements against `summary(improvement = TRUE)`.
 #[track_caller]
 fn compare_improvement(label: &str, report: &BalanceReport, fit: &Fit) {
-    let improvement = balance_improvement(report);
+    let improvement = crate::balance::Balance::improvement_of_report(report);
     let subclass_formula = fit.name.starts_with("subclass");
     let (std, raw) = (&fit.std, &fit.raw);
     let mut compared = 0;
-    for row in &improvement.numeric {
+    for row in &improvement {
         let Some(reduction) = std.reduction.get(&row.name) else {
             continue;
         };

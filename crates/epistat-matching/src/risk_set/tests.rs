@@ -119,7 +119,7 @@ fn the_defaults_have_no_birth_window_and_no_age_limit() {
     assert_eq!(options.constraints, Vec::<Constraint>::new());
     assert_eq!(options.age_limit, None);
     assert!(options.alive && options.resident);
-    assert_eq!(options.controls, ControlReuse::Once);
+    assert_eq!(options.control_reuse, ControlReuse::Once);
     assert_eq!(options.pass_seeds, PassSeeds::Replicate);
     assert_eq!(options.passes, vec![Pass::new("all", [])]);
 }
@@ -131,7 +131,7 @@ fn pass_seeds_derive_or_add() {
     assert_eq!(PassSeeds::Legacy.seed(Seed(u64::MAX), 1), Seed(0));
     assert_eq!(
         PassSeeds::Replicate.seed(Seed(41), 1),
-        Seed(epistat_rng::replicate_seed(41, 1))
+        epistat_rng::replicate_seed(Seed(41), 1)
     );
     assert_ne!(PassSeeds::Replicate.seed(Seed(41), 0), Seed(41));
 }

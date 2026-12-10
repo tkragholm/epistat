@@ -9,53 +9,40 @@
 //! The error tests check that every invalid option is an error that names the
 //! option, and that the typed job's way of reporting an invalid configuration,
 //! a count in the diagnostics of an empty outcome, is an error from the spec.
+//!
+//! The spec is the crate's own, so these are unit tests. They share the
+//! integration tests' helpers in `tests/common`.
 
-#![expect(
-    deprecated,
-    reason = "the tests check the deprecated items until they are removed"
-)]
 #![expect(
     clippy::unreadable_literal,
     reason = "the hashes are pasted as the test prints them"
 )]
 
-use crate::codes;
-use crate::common;
+#[path = "../../tests/common/codes.rs"]
+mod codes;
+#[path = "../../tests/common/mod.rs"]
+mod common;
+
 use codes::code;
 
-use common::{Level, Person, cohort, records};
+use crate::balance::{BalanceWeights, balance_summary};
+use crate::matching::estimate_propensity_and_match;
+use crate::spec::{MatchSpec, SpecOutput, run_spec};
+
+use common::cohort;
 use epistat_core::Estimand;
 use epistat_core::{Day, Seed};
 use epistat_matching::Error;
-use epistat_matching::output::{MatchDataOptions, Units, get_matches, match_data};
-use epistat_matching::spec::{
+use crate::spec::{
     AssignmentSpec, BinningSpec, CardinalitySpec, CemSpec, CemVariableSpec, CovarianceSpec,
     CovariatesSpec, DiscardSpec, DistanceSpec, EstimatorSpec, FitFuncSpec, FullSpec, GeneticSpec,
-    K2kSpec, LambdaSpec, LinkSpec, LossSpec, MatchMethod, MatchMode, MissingSpec, NearestSpec,
+    K2kSpec, LambdaSpec, LinkSpec, LossSpec, MatchMethod, MissingSpec, NearestSpec,
     OrderSpec, ScaleSpec, StdCaliperEach, StdCaliperSpec, SubclassSpec, TransformSpec,
     VariableRatioSpec,
 };
-use epistat_matching::{
-    AgeLimitYears, BaseRecord, BirthDateWindowDays, MatchJob, MatchOutcome, MatchRatio, MatchSpec,
-    MatchedPair, MatchingRecord, RoleTransitionRecord, SpecInput, run_spec,
-};
-use epistat_matching::{
-    BalanceRecord, BalanceReportOptions, BalanceWeights, CemBinning, CemVariable, CommonSupport,
-    CovariateEncodingConfig, CovariateValue, DeterministicSelection, DistanceCaliper,
-    DistanceConfig, ElasticNetCvConfig, EuclideanPreparationConfig, EuclideanScale, LambdaRule,
-    LogisticRegressionConfig, MahalanobisPreparationConfig, MatchOrder, MatchWeightMethod,
-    MatchingCriteria, NearestBirthDateSelection, PairDistanceMatrix, PropensityEstimator,
-    PropensityLink, PropensityScoreConfig, PropensityScoreEstimate, PropensityScoreOutputScale,
-    Rounds, SpecOutput, SubclassificationConfig, UnitRole, VariableRatio, balance_summary,
-    cem_k2k_pairs, cem_strata, cem_subclasses, estimate_propensity_and_match,
-    exact_match_subclasses, match_weights_from_pairs, pair_weights_from_pairs,
-    prepare_euclidean_distance_config, prepare_mahalanobis_distance_config,
-    prepare_propensity_distance_config, subclassify_by_propensity_score_map,
-};
-use epistat_matching::{
-    CardinalityLimits, CardinalityRequest, CbpsConfig, CbpsMethod, GeneticFit, GeneticMatchOptions,
-    GeneticProblem, GeneticSearch, QuickMatchOptions, match_cardinality, quick_match_subclasses,
-};
+use epistat_matching::engine::{BaseRecord, BirthDateWindowDays, MatchJob, MatchRatio, MatchedPair, MatchingRecord, PassOutcome};
+use epistat_matching::engine::{BalanceRecord, BalanceReportOptions, CemBinning, CemVariable, CommonSupport, CovariateEncodingConfig, CovariateValue, DeterministicSelection, DistanceCaliper, DistanceConfig, ElasticNetCvConfig, EuclideanPreparationConfig, EuclideanScale, LambdaRule, LogisticRegressionConfig, MahalanobisPreparationConfig, MatchOrder, MatchWeightMethod, MatchingCriteria, NearestBirthDateSelection, PairDistanceMatrix, PropensityEstimator, PropensityLink, PropensityScoreConfig, PropensityScoreEstimate, PropensityScoreOutputScale, Rounds, SubclassificationConfig, VariableRatio, cem_k2k_pairs, cem_strata, cem_subclasses, exact_match_subclasses, match_weights_from_pairs, pair_weights_from_pairs, prepare_euclidean_distance_config, prepare_mahalanobis_distance_config, prepare_propensity_distance_config, subclassify_by_propensity_score_map};
+use epistat_matching::engine::{CardinalityLimits, CardinalityRequest, CbpsConfig, CbpsMethod, GeneticFit, GeneticMatchOptions, GeneticProblem, GeneticSearch, QuickMatchOptions, match_cardinality, quick_match_subclasses};
 use std::collections::BTreeMap;
 
 fn fnv(text: &str) -> u64 {
@@ -67,7 +54,7 @@ fn fnv(text: &str) -> u64 {
     hash
 }
 
-fn hashes(outcome: &MatchOutcome, labels: &[String]) -> (u64, u64) {
+fn hashes(outcome: &PassOutcome, labels: &[String]) -> (u64, u64) {
     let unit =
         match_weights_from_pairs(&outcome.pairs, MatchWeightMethod::CaseUnitControlFractional)
             .to_table();
@@ -120,28 +107,12 @@ fn standard_inputs(seed: u64) -> (Vec<BalanceRecord>, Vec<BalanceRecord>) {
     (anchors, candidates)
 }
 
-fn transition_cohort(
-    people: &[Person],
-    with_family: bool,
-) -> Vec<RoleTransitionRecord<BalanceRecord>> {
-    records(people, Level::Municipality, with_family, false)
-        .into_iter()
-        .map(|row| RoleTransitionRecord::from_record(balance(&row.record), row.transition_date))
-        .collect()
-}
-
 fn run_pairs(
     spec: &MatchSpec,
     anchors: &[BalanceRecord],
     candidates: &[BalanceRecord],
-) -> MatchOutcome {
-    match run_spec(
-        spec,
-        SpecInput::Standard {
-            cases: anchors,
-            controls: candidates,
-        },
-    )
+) -> PassOutcome {
+    match run_spec(spec, anchors, candidates)
     .expect("valid spec")
     {
         SpecOutput::Pairs { outcome, .. } => *outcome,
@@ -149,7 +120,7 @@ fn run_pairs(
     }
 }
 
-fn same(left: &MatchOutcome, right: &MatchOutcome) {
+fn same(left: &PassOutcome, right: &PassOutcome) {
     assert!(!left.pairs.is_empty(), "no pairs, test is vacuous");
     assert_eq!(format!("{left:?}"), format!("{right:?}"));
 }
@@ -237,78 +208,6 @@ fn spec_reproduces_golden_lowest_index() {
 }
 
 #[test]
-fn spec_reproduces_golden_risk_set_nearest_birth_date() {
-    let people = cohort(4_000, 100, 10, 14);
-    let cohort_records = transition_cohort(&people, false);
-    let spec = MatchSpec {
-        mode: MatchMode::RiskSet,
-        method: MatchMethod::NearestBirthDate,
-        seed: Some(99),
-        ratio: 3,
-        birth_window_days: 60,
-        age_limit_years: Some(6),
-        exact: vec!["sex".into(), "municipality".into()],
-        require_alive: true,
-        ..MatchSpec::default()
-    };
-    let output = run_spec(
-        &spec,
-        SpecInput::RiskSet {
-            cohort: &cohort_records,
-        },
-    )
-    .expect("valid spec");
-    let SpecOutput::Pairs { outcome, .. } = output else {
-        panic!("expected pairs");
-    };
-    let by_hand = MatchJob::new_transition(&cohort_records, Seed(99))
-        .with_ratio(MatchRatio::new(3).unwrap())
-        .with_birth_window(BirthDateWindowDays::new(60).unwrap())
-        .with_age_limit(AgeLimitYears::new(6).unwrap())
-        .with_exact_matches(["sex", "municipality"])
-        .with_alive_check()
-        .with_strategy(NearestBirthDateSelection)
-        .run()
-        .expect("a valid job");
-    same(&outcome, &by_hand);
-    assert_eq!(
-        hashes(&outcome, &common::labels(&people)),
-        (0x2c4ad6fd67c312f7, 0x585c1833c1e022cf)
-    );
-}
-
-#[test]
-fn spec_reproduces_golden_risk_set_unique_by_family() {
-    let people = cohort(4_000, 100, 10, 15);
-    let cohort_records = transition_cohort(&people, true);
-    let spec = MatchSpec {
-        mode: MatchMode::RiskSet,
-        seed: Some(99),
-        ratio: 3,
-        birth_window_days: 60,
-        age_limit_years: Some(6),
-        exact: vec!["sex".into(), "municipality".into()],
-        unique_by_key: Some("family".into()),
-        require_alive: true,
-        ..MatchSpec::default()
-    };
-    let output = run_spec(
-        &spec,
-        SpecInput::RiskSet {
-            cohort: &cohort_records,
-        },
-    )
-    .expect("valid spec");
-    let SpecOutput::Pairs { outcome, .. } = output else {
-        panic!("expected pairs");
-    };
-    assert_eq!(
-        hashes(&outcome, &common::labels(&people)),
-        (0x2bbae3fb40e82c17, 0x790c1ec42bf6ecb7)
-    );
-}
-
-#[test]
 fn spec_with_sex_antiexact_and_caliper_matches_the_typed_job() {
     let (mut anchors, mut candidates) = standard_inputs(22);
     for (index, record) in anchors.iter_mut().chain(candidates.iter_mut()).enumerate() {
@@ -329,7 +228,9 @@ fn spec_with_sex_antiexact_and_caliper_matches_the_typed_job() {
         .with_ratio(MatchRatio::new(2).unwrap())
         .with_birth_window(BirthDateWindowDays::new(25).unwrap())
         .with_exact_matches(["municipality"])
-        .with_gender_match()
+        .with_constraint(
+            crate::constraints::ExactMatchConstraint::on_key("sex").with_reason("gender_mismatch"),
+        )
         .with_antiexact("family")
         .with_constraint(epistat_matching::constraints::caliper_on_field::<
             BalanceRecord,
@@ -419,7 +320,7 @@ fn covariate_inputs() -> (Vec<BalanceRecord>, Vec<BalanceRecord>) {
     let mut candidates: Vec<_> = candidates.into_iter().take(240).collect();
     for row in anchors.iter_mut().chain(candidates.iter_mut()) {
         row.core.strata.clear();
-        row.core.birth_date = Day::from_civil(2000, 1, 1).unwrap();
+        row.core.birth_date = Day::civil(2000, 1, 1).unwrap();
     }
     with_covariates(&mut anchors, 0, true);
     with_covariates(&mut candidates, 1000, false);
@@ -464,13 +365,7 @@ fn spec_nearest_on_a_propensity_score_matches_the_typed_job() {
     let SpecOutput::Pairs {
         outcome,
         propensity,
-    } = run_spec(
-        &spec,
-        SpecInput::Standard {
-            cases: &anchors,
-            controls: &candidates,
-        },
-    )
+    } = run_spec(&spec, &anchors, &candidates)
     .expect("valid spec")
     else {
         panic!("expected pairs");
@@ -662,25 +557,19 @@ fn spec_exact_and_subclass_match_the_functions_they_wrap() {
         seed: Some(0),
         ..MatchSpec::default()
     };
-    let SpecOutput::Exact(outcome) = run_spec(
-        &spec,
-        SpecInput::Standard {
-            cases: &anchors,
-            controls: &candidates,
-        },
-    )
+    let SpecOutput::Exact(outcome) = run_spec(&spec, &anchors, &candidates)
     .expect("valid spec") else {
         panic!("expected exact output");
     };
     let by_hand = exact_match_subclasses(&anchors, &candidates, &["sex", "municipality"]).unwrap();
     assert!(by_hand.retained_units() > 0);
     assert_eq!(
-        format!("{:?}", outcome.assignments_sorted()),
-        format!("{:?}", by_hand.assignments_sorted())
+        format!("{:?}", outcome.assignments().collect::<Vec<_>>()),
+        format!("{:?}", by_hand.assignments().collect::<Vec<_>>())
     );
     assert_eq!(
-        format!("{:?}", outcome.att_weights_sorted()),
-        format!("{:?}", by_hand.att_weights_sorted())
+        format!("{:?}", outcome.weights(Estimand::Att)),
+        format!("{:?}", by_hand.weights(Estimand::Att))
     );
     assert_eq!(outcome.dropped_ids(), by_hand.dropped_ids());
 
@@ -703,13 +592,7 @@ fn spec_exact_and_subclass_match_the_functions_they_wrap() {
         seed: Some(0),
         ..MatchSpec::default()
     };
-    let SpecOutput::Subclass { outcome, .. } = run_spec(
-        &spec,
-        SpecInput::Standard {
-            cases: &anchors,
-            controls: &candidates,
-        },
-    )
+    let SpecOutput::Subclass { outcome, .. } = run_spec(&spec, &anchors, &candidates)
     .expect("valid spec") else {
         panic!("expected subclass output");
     };
@@ -742,12 +625,12 @@ fn spec_exact_and_subclass_match_the_functions_they_wrap() {
     .expect("valid subclassification settings");
     assert!(by_hand.retained_units() > 0);
     assert_eq!(
-        format!("{:?}", outcome.assignments_sorted()),
-        format!("{:?}", by_hand.assignments_sorted())
+        format!("{:?}", outcome.assignments().collect::<Vec<_>>()),
+        format!("{:?}", by_hand.assignments().collect::<Vec<_>>())
     );
     assert_eq!(
-        format!("{:?}", outcome.weights_sorted()),
-        format!("{:?}", by_hand.weights_sorted())
+        format!("{:?}", outcome.weights()),
+        format!("{:?}", by_hand.weights())
     );
 }
 
@@ -769,13 +652,7 @@ fn spec_quick_gives_subclasses_and_weights_for_balance() {
         seed: Some(0),
         ..MatchSpec::default()
     };
-    let SpecOutput::Quick(outcome) = run_spec(
-        &spec,
-        SpecInput::Standard {
-            cases: &anchors,
-            controls: &candidates,
-        },
-    )
+    let SpecOutput::Quick(outcome) = run_spec(&spec, &anchors, &candidates)
     .expect("valid spec") else {
         panic!("expected quick output");
     };
@@ -800,7 +677,7 @@ fn spec_quick_gives_subclasses_and_weights_for_balance() {
             prepared
                 .estimate
                 .position(row.id())
-                .map(|position| std::slice::from_ref(&prepared.estimate.distance_scores[position]))
+                .map(|position| std::slice::from_ref(&prepared.estimate.distance_scores()[position]))
         },
         1,
         &[],
@@ -808,7 +685,7 @@ fn spec_quick_gives_subclasses_and_weights_for_balance() {
     )
     .unwrap();
     assert!(outcome.subclasses.len() > 1);
-    assert_eq!(outcome.assignments_sorted(), by_hand.assignments_sorted());
+    assert_eq!(outcome.assignments().collect::<Vec<_>>(), by_hand.assignments().collect::<Vec<_>>());
     assert_eq!(outcome.subclass, by_hand.subclass);
     assert_eq!(outcome.dropped_ids(), by_hand.dropped_ids());
     assert_eq!(outcome.retained_units(), anchors.len() + candidates.len());
@@ -829,13 +706,7 @@ fn spec_quick_gives_subclasses_and_weights_for_balance() {
     assert!(!report.numeric.is_empty());
 
     let message = |spec: MatchSpec| {
-        run_spec(
-            &spec,
-            SpecInput::Standard {
-                cases: &anchors,
-                controls: &candidates,
-            },
-        )
+        run_spec(&spec, &anchors, &candidates)
         .unwrap_err()
         .to_string()
     };
@@ -912,13 +783,7 @@ fn a_spec_round_trips_through_json() {
 
 fn message(spec: &MatchSpec) -> String {
     let (anchors, candidates) = standard_inputs(26);
-    match run_spec(
-        spec,
-        SpecInput::Standard {
-            cases: &anchors,
-            controls: &candidates,
-        },
-    ) {
+    match run_spec(spec, &anchors, &candidates) {
         Ok(_) => panic!("the spec should be refused"),
         Err(error) => error.to_string(),
     }
@@ -1020,22 +885,6 @@ fn invalid_specs_are_errors_that_name_the_option() {
         })
         .contains("propensity")
     );
-    assert!(
-        message(&MatchSpec {
-            require_alive: true,
-            seed: Some(0),
-            ..defaults()
-        })
-        .contains("risk_set")
-    );
-    assert!(
-        message(&MatchSpec {
-            mode: MatchMode::RiskSet,
-            seed: Some(0),
-            ..defaults()
-        })
-        .contains("one cohort")
-    );
 }
 
 #[test]
@@ -1051,13 +900,7 @@ fn a_covariate_that_is_missing_from_the_units_is_a_distance_error() {
         seed: Some(0),
         ..MatchSpec::default()
     };
-    let error = run_spec(
-        &spec,
-        SpecInput::Standard {
-            cases: &anchors,
-            controls: &candidates,
-        },
-    )
+    let error = run_spec(&spec, &anchors, &candidates)
     .expect_err("weight is not a covariate of the units");
     assert!(matches!(error, Error::NoObservedValues { .. }), "{error}");
 }
@@ -1085,13 +928,7 @@ fn the_typed_jobs_invalid_outcome_is_an_error_from_the_spec() {
         seed: Some(0),
         ..MatchSpec::default()
     };
-    let error = run_spec(
-        &spec,
-        SpecInput::Standard {
-            cases: &anchors,
-            controls: &candidates,
-        },
-    )
+    let error = run_spec(&spec, &anchors, &candidates)
     .expect_err("refused");
     assert!(error.to_string().contains("nearest.m_order"));
 
@@ -1130,10 +967,6 @@ fn error_types_display_and_are_errors() {
     let mahalanobis = Error::ZeroDimension;
     is_error(&mahalanobis);
     assert!(mahalanobis.to_string().contains("covariates"));
-    let spec_error = Error::InputMode {
-        mode: MatchMode::Standard,
-    };
-    is_error(&spec_error);
 }
 
 #[test]
@@ -1160,62 +993,10 @@ fn a_configuration_the_matcher_refuses_is_an_error_not_an_empty_match() {
         seed: Some(0),
         ..MatchSpec::default()
     };
-    let error = run_spec(
-        &spec,
-        SpecInput::Standard {
-            cases: &anchors,
-            controls: &candidates,
-        },
-    )
+    let error = run_spec(&spec, &anchors, &candidates)
     .expect_err("refused by the matcher");
     assert!(matches!(error, Error::InvalidCriteria(_)), "{error}");
     assert!(error.to_string().contains("nearest_options"));
-}
-
-#[test]
-fn spec_risk_set_with_resident_check_and_caliper_matches_the_typed_job() {
-    let people = cohort(3_000, 100, 8, 31);
-    let mut cohort_records = transition_cohort(&people, false);
-    for (index, row) in cohort_records.iter_mut().enumerate() {
-        row.record
-            .core
-            .numerics
-            .insert("y".into(), (index % 9) as f64);
-    }
-    let spec = MatchSpec {
-        mode: MatchMode::RiskSet,
-        seed: Some(7),
-        ratio: 2,
-        ratio_fallback: vec![1],
-        birth_window_days: 45,
-        exact: vec!["sex".into()],
-        calipers: BTreeMap::from([("y".to_string(), 4.0)]),
-        require_alive: true,
-        require_resident: true,
-        ..MatchSpec::default()
-    };
-    let SpecOutput::Pairs { outcome, .. } = run_spec(
-        &spec,
-        SpecInput::RiskSet {
-            cohort: &cohort_records,
-        },
-    )
-    .expect("valid spec") else {
-        panic!("expected pairs");
-    };
-    let by_hand = MatchJob::new_transition(&cohort_records, Seed(7))
-        .with_ratio(MatchRatio::new(2).unwrap())
-        .with_ratio_fallback(vec![MatchRatio::new(1).unwrap()])
-        .with_birth_window(BirthDateWindowDays::new(45).unwrap())
-        .with_exact_matches(["sex"])
-        .with_constraints(vec![epistat_matching::constraints::caliper_on_field::<
-            RoleTransitionRecord<BalanceRecord>,
-        >("y", 4.0)])
-        .with_alive_check()
-        .with_resident_check()
-        .run()
-        .expect("a valid job");
-    same(&outcome, &by_hand);
 }
 
 /// Covariate inputs with the region also as a strata key, which coarsened exact
@@ -1247,10 +1028,7 @@ fn cem_variables() -> Vec<CemVariableSpec> {
 #[test]
 fn spec_cem_matches_the_functions_it_wraps() {
     let (anchors, candidates) = cem_inputs();
-    let input = SpecInput::Standard {
-        cases: &anchors,
-        controls: &candidates,
-    };
+    let input = (&anchors, &candidates);
     let by_hand_variables = [
         CemVariable::numeric("age", CemBinning::Bins(4)),
         CemVariable::categorical("region", vec![]),
@@ -1265,18 +1043,18 @@ fn spec_cem_matches_the_functions_it_wraps() {
         seed: Some(0),
         ..MatchSpec::default()
     };
-    let SpecOutput::Exact(outcome) = run_spec(&spec, input.clone()).expect("valid spec") else {
+    let SpecOutput::Exact(outcome) = run_spec(&spec, input.0, input.1).expect("valid spec") else {
         panic!("expected strata");
     };
     let by_hand = cem_subclasses(&anchors, &candidates, &by_hand_variables).unwrap();
     assert!(by_hand.retained_units() > 0);
     assert_eq!(
-        format!("{:?}", outcome.assignments_sorted()),
-        format!("{:?}", by_hand.assignments_sorted())
+        format!("{:?}", outcome.assignments().collect::<Vec<_>>()),
+        format!("{:?}", by_hand.assignments().collect::<Vec<_>>())
     );
     assert_eq!(
-        format!("{:?}", outcome.ate_weights_sorted()),
-        format!("{:?}", by_hand.ate_weights_sorted())
+        format!("{:?}", outcome.weights(Estimand::Ate)),
+        format!("{:?}", by_hand.weights(Estimand::Ate))
     );
 
     let spec = MatchSpec {
@@ -1296,7 +1074,7 @@ fn spec_cem_matches_the_functions_it_wraps() {
         seed: Some(0),
         ..MatchSpec::default()
     };
-    let SpecOutput::Pairs { outcome, .. } = run_spec(&spec, input.clone()).expect("valid spec")
+    let SpecOutput::Pairs { outcome, .. } = run_spec(&spec, input.0, input.1).expect("valid spec")
     else {
         panic!("expected pairs");
     };
@@ -1364,13 +1142,7 @@ fn spec_nearest_on_a_distance_matrix_matches_the_typed_job() {
         seed: Some(0),
         ..MatchSpec::default()
     };
-    let SpecOutput::Pairs { outcome, .. } = run_spec(
-        &spec,
-        SpecInput::Standard {
-            cases: &anchors,
-            controls: &candidates,
-        },
-    )
+    let SpecOutput::Pairs { outcome, .. } = run_spec(&spec, &anchors, &candidates)
     .expect("valid spec") else {
         panic!("expected pairs");
     };
@@ -1498,7 +1270,7 @@ fn cem_and_matrix_specs_round_trip_through_json() {
 /// the same distance, and refuses options the methods do not use.
 #[test]
 fn optimal_and_full_specs_equal_the_typed_calls() {
-    use epistat_matching::{FullMatchConfig, OptimalRequest, match_full, match_optimal};
+    use epistat_matching::engine::{FullMatchConfig, OptimalRequest, match_full, match_optimal};
 
     let (anchors, candidates) = covariate_inputs();
     let distance = DistanceSpec::Propensity {
@@ -1523,10 +1295,7 @@ fn optimal_and_full_specs_equal_the_typed_calls() {
         None,
     )
     .unwrap();
-    let input = SpecInput::Standard {
-        cases: &anchors,
-        controls: &candidates,
-    };
+    let input = (&anchors, &candidates);
     let base = MatchSpec {
         distance,
         birth_window_days: 36_500,
@@ -1546,7 +1315,7 @@ fn optimal_and_full_specs_equal_the_typed_calls() {
         ratio: 2,
         ..base.clone()
     };
-    let SpecOutput::Pairs { outcome, .. } = run_spec(&spec, input.clone()).expect("valid spec")
+    let SpecOutput::Pairs { outcome, .. } = run_spec(&spec, input.0, input.1).expect("valid spec")
     else {
         panic!("expected pairs");
     };
@@ -1562,7 +1331,7 @@ fn optimal_and_full_specs_equal_the_typed_calls() {
         },
         ..base.clone()
     };
-    let SpecOutput::Full(outcome) = run_spec(&spec, input.clone()).expect("valid spec") else {
+    let SpecOutput::Full(outcome) = run_spec(&spec, input.0, input.1).expect("valid spec") else {
         panic!("expected full output");
     };
     let config = FullMatchConfig {
@@ -1595,7 +1364,7 @@ fn optimal_and_full_specs_equal_the_typed_calls() {
         },
     ] {
         assert!(matches!(
-            run_spec(&bad, input.clone()),
+            run_spec(&bad, input.0, input.1),
             Err(Error::Option { .. })
         ));
     }
@@ -1738,13 +1507,7 @@ fn spec_reestimate_matches_estimate_propensity_and_match() {
             let SpecOutput::Pairs {
                 outcome,
                 propensity,
-            } = run_spec(
-                &spec,
-                SpecInput::Standard {
-                    cases: &anchors,
-                    controls: &candidates,
-                },
-            )
+            } = run_spec(&spec, &anchors, &candidates)
             .expect("valid spec")
             else {
                 panic!("expected pairs");
@@ -1790,23 +1553,23 @@ fn spec_reestimate_matches_estimate_propensity_and_match() {
             let propensity = propensity.expect("the refitted model is reported");
             let by_id = |estimate: &PropensityScoreEstimate| {
                 estimate
-                    .ids
+                    .ids()
                     .iter()
-                    .zip(&estimate.probabilities)
+                    .zip(estimate.probabilities())
                     .map(|(id, value)| (*id, value.to_bits()))
                     .collect::<BTreeMap<_, _>>()
             };
             assert_eq!(by_id(&propensity), by_id(&by_hand.propensity));
             assert_eq!(
-                propensity.discarded_cases,
-                by_hand.propensity.discarded_cases
+                propensity.discarded_cases(),
+                by_hand.propensity.discarded_cases()
             );
             assert_eq!(
-                propensity.discarded_controls,
-                by_hand.propensity.discarded_controls
+                propensity.discarded_controls(),
+                by_hand.propensity.discarded_controls()
             );
             assert!(
-                !propensity.discarded_cases.is_empty() || !propensity.discarded_controls.is_empty(),
+                !propensity.discarded_cases().is_empty() || !propensity.discarded_controls().is_empty(),
                 "the policy trims units"
             );
         }
@@ -1843,13 +1606,7 @@ fn spec_elastic_net_with_a_penalty_ratio_matches_the_typed_job() {
         let SpecOutput::Pairs {
             outcome,
             propensity,
-        } = run_spec(
-            &spec,
-            SpecInput::Standard {
-                cases: &anchors,
-                controls: &candidates,
-            },
-        )
+        } = run_spec(&spec, &anchors, &candidates)
         .expect("valid spec")
         else {
             panic!("expected pairs");
@@ -1861,8 +1618,8 @@ fn spec_elastic_net_with_a_penalty_ratio_matches_the_typed_job() {
                 ..CovariateEncodingConfig::default()
             },
             estimator: PropensityEstimator::ElasticNetCv(ElasticNetCvConfig {
-                alpha: 0.5,
-                nfolds: 4,
+                mixing: 0.5,
+                folds: 4,
                 nlambda: 20,
                 lambda_min_ratio: ratio,
                 rule: LambdaRule::Min,
@@ -1879,7 +1636,7 @@ fn spec_elastic_net_with_a_penalty_ratio_matches_the_typed_job() {
             .run()
             .expect("a valid job");
         same(&outcome, &by_hand);
-        paths.push(format!("{:?}", propensity.expect("reported").probabilities));
+        paths.push(format!("{:?}", propensity.expect("reported").probabilities()));
     }
     assert_ne!(paths[0], paths[1], "the penalty ratio changes the fit");
 }
@@ -1909,13 +1666,7 @@ fn spec_cbps_matches_the_typed_job() {
         let SpecOutput::Pairs {
             outcome,
             propensity,
-        } = run_spec(
-            &spec,
-            SpecInput::Standard {
-                cases: &anchors,
-                controls: &candidates,
-            },
-        )
+        } = run_spec(&spec, &anchors, &candidates)
         .expect("valid spec")
         else {
             panic!("expected pairs");
@@ -1944,8 +1695,8 @@ fn spec_cbps_matches_the_typed_job() {
             .expect("a valid job");
         same(&outcome, &by_hand);
         let reported = propensity.expect("reported");
-        assert!(reported.converged);
-        assert!(reported.cbps.is_some());
+        assert!(reported.converged());
+        assert!(reported.cbps().is_some());
     }
     let json = r#"{"kind": "cbps"}"#;
     assert_eq!(
@@ -1974,13 +1725,7 @@ fn spec_cbps_refuses_an_estimand_it_does_not_define() {
         seed: Some(0),
         ..MatchSpec::default()
     };
-    let result = run_spec(
-        &spec,
-        SpecInput::Standard {
-            cases: &anchors,
-            controls: &candidates,
-        },
-    );
+    let result = run_spec(&spec, &anchors, &candidates);
     assert!(result.is_err());
 }
 
@@ -2063,13 +1808,7 @@ fn the_std_caliper_flag_and_the_named_form_both_read_from_json() {
 fn invalid_support_and_ratio_options_are_errors_that_name_the_option() {
     let (anchors, candidates) = covariate_inputs();
     let run = |spec: MatchSpec| {
-        run_spec(
-            &spec,
-            SpecInput::Standard {
-                cases: &anchors,
-                controls: &candidates,
-            },
-        )
+        run_spec(&spec, &anchors, &candidates)
         .expect_err("invalid spec")
         .to_string()
     };
@@ -2167,119 +1906,16 @@ fn invalid_support_and_ratio_options_are_errors_that_name_the_option() {
     );
 }
 
-#[test]
-fn a_risk_set_outcome_has_a_long_form_with_a_role_in_each_pair() {
-    let people = cohort(4_000, 100, 10, 14);
-    let cohort_records = transition_cohort(&people, false);
-    let spec = MatchSpec {
-        mode: MatchMode::RiskSet,
-        method: MatchMethod::NearestBirthDate,
-        seed: Some(99),
-        ratio: 3,
-        birth_window_days: 60,
-        age_limit_years: Some(6),
-        exact: vec!["sex".into(), "municipality".into()],
-        require_alive: true,
-        ..MatchSpec::default()
-    };
-    let output = run_spec(
-        &spec,
-        SpecInput::RiskSet {
-            cohort: &cohort_records,
-        },
-    )
-    .expect("valid spec");
-    let SpecOutput::Pairs { outcome, .. } = output else {
-        panic!("expected pairs");
-    };
-    let ids: Vec<u32> = cohort_records
-        .iter()
-        .map(epistat_matching::MatchingRecord::id)
-        .collect();
-    let units = Units::without_fixed_roles(ids).expect("unique ids");
-    let long = get_matches(&outcome, &units, false).expect("long form of a risk-set match");
-
-    let cases: std::collections::BTreeSet<u32> = outcome
-        .pairs
-        .iter()
-        .map(|pair: &MatchedPair| pair.case_id)
-        .collect();
-    let anchor_rows = long.role.iter().filter(|r| **r == UnitRole::Case).count();
-    assert_eq!(anchor_rows, cases.len(), "one pair per case");
-    assert_eq!(long.len(), cases.len() + outcome.pairs.len());
-    assert_eq!(long.pair_id.last().copied().flatten(), Some(cases.len()));
-
-    // A case can be a control in the pairs of earlier cases.
-    let controls: std::collections::BTreeSet<u32> = outcome
-        .pairs
-        .iter()
-        .map(|pair: &MatchedPair| pair.control_id)
-        .collect();
-    let both: Vec<u32> = cases.intersection(&controls).copied().collect();
-    assert!(!both.is_empty(), "some case is also a control");
-    let person: u32 = *both.first().expect("one");
-    let roles_of_person: std::collections::BTreeSet<_> = long
-        .id
-        .iter()
-        .zip(&long.role)
-        .filter(|(id, _)| **id == person)
-        .map(|(_, role)| format!("{role:?}"))
-        .collect();
-    assert_eq!(roles_of_person.len(), 2, "both roles for {person}");
-
-    // Each pair is its anchor first, then its controls, weighing 1 together.
-    let mut start = 0;
-    while start < long.len() {
-        let pair = long.pair_id[start];
-        let end = (start..long.len())
-            .find(|row| long.pair_id[*row] != pair)
-            .unwrap_or(long.len());
-        assert_eq!(long.role[start], UnitRole::Case);
-        assert!(
-            long.role[start + 1..end]
-                .iter()
-                .all(|r| *r == UnitRole::Control)
-        );
-        let controls: f64 = long.weight[start + 1..end].iter().sum();
-        assert!((controls - 1.0).abs() < 1e-12);
-        start = end;
-    }
-    // The controls of each case are the pairs of the outcome, as a set.
-    let mut from_long: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
-    let mut current = 0;
-    for (&id, role) in long.id.iter().zip(&long.role) {
-        if *role == UnitRole::Case {
-            current = id;
-        } else {
-            from_long.entry(current).or_default().push(id);
-        }
-    }
-    let mut from_outcome: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
-    for pair in &outcome.pairs {
-        from_outcome
-            .entry(pair.case_id)
-            .or_default()
-            .push(pair.control_id);
-    }
-    for controls in from_long.values_mut().chain(from_outcome.values_mut()) {
-        controls.sort_unstable();
-    }
-    assert_eq!(from_long, from_outcome);
-}
-
 /// A spec with fine balance gives what the typed call gives, balances the
 /// categories of the anchors, and is refused with other methods.
 #[test]
 fn fine_balance_spec_equals_the_typed_call() {
-    use epistat_matching::{FineBalance, OptimalRequest, match_fine_balance};
+    use epistat_matching::engine::{FineBalance, OptimalRequest, match_fine_balance};
 
     let (anchors, candidates) = standard_inputs(24);
     let anchors: Vec<_> = anchors.into_iter().take(40).collect();
     let candidates: Vec<_> = candidates.into_iter().take(300).collect();
-    let input = SpecInput::Standard {
-        cases: &anchors,
-        controls: &candidates,
-    };
+    let input = (&anchors, &candidates);
     let balance = FineBalance::on_keys(["sex", "municipality"]);
     let spec = MatchSpec {
         method: MatchMethod::Optimal,
@@ -2289,7 +1925,7 @@ fn fine_balance_spec_equals_the_typed_call() {
         seed: Some(0),
         ..MatchSpec::default()
     };
-    let SpecOutput::Pairs { outcome, .. } = run_spec(&spec, input.clone()).expect("valid spec")
+    let SpecOutput::Pairs { outcome, .. } = run_spec(&spec, input.0, input.1).expect("valid spec")
     else {
         panic!("expected pairs");
     };
@@ -2300,8 +1936,8 @@ fn fine_balance_spec_equals_the_typed_call() {
     };
     let request = OptimalRequest::new(&criteria, &());
     let by_hand = match_fine_balance(&anchors, &candidates, &request, &balance).expect("feasible");
-    assert_eq!(outcome.pairs, by_hand.outcome.pairs);
-    assert_eq!(by_hand.outcome.pairs.len(), 80);
+    assert_eq!(outcome.pairs, by_hand.outcome().pairs);
+    assert_eq!(by_hand.outcome().pairs.len(), 80);
 
     let bad = MatchSpec {
         method: MatchMethod::Full,
@@ -2309,81 +1945,9 @@ fn fine_balance_spec_equals_the_typed_call() {
         seed: Some(0),
         ..MatchSpec::default()
     };
-    assert!(matches!(run_spec(&bad, input), Err(Error::Option { .. })));
+    assert!(matches!(run_spec(&bad, input.0, input.1), Err(Error::Option { .. })));
     let again: MatchSpec = serde_json::from_str(&serde_json::to_string(&spec).unwrap()).unwrap();
     assert_eq!(spec, again);
-}
-
-#[test]
-fn spec_discard_in_risk_set_mode_matches_the_typed_job_with_common_support() {
-    let people = cohort(1_500, 100, 10, 14);
-    let records = transition_cohort(&people, false);
-    let scores: BTreeMap<u32, f64> = records
-        .iter()
-        .enumerate()
-        .map(|(i, r)| (r.id(), ((i * 37) % 101) as f64 / 10.0))
-        .collect();
-    let spec = MatchSpec {
-        mode: MatchMode::RiskSet,
-        method: MatchMethod::LowestIndex,
-        distance: DistanceSpec::Scores {
-            scores: scores.clone(),
-            caliper: None,
-        },
-        discard: Some(DiscardSpec::Both),
-        seed: Some(3),
-        ratio: 2,
-        birth_window_days: 60,
-        age_limit_years: Some(6),
-        exact: vec!["sex".into()],
-        require_alive: true,
-        ..MatchSpec::default()
-    };
-    let SpecOutput::Pairs { outcome, .. } =
-        run_spec(&spec, SpecInput::RiskSet { cohort: &records }).expect("valid spec")
-    else {
-        panic!("expected pairs");
-    };
-    let by_hand = MatchJob::new_transition(&records, Seed(3))
-        .with_ratio(MatchRatio::new(2).unwrap())
-        .with_birth_window(BirthDateWindowDays::new(60).unwrap())
-        .with_age_limit(AgeLimitYears::new(6).unwrap())
-        .with_exact_matches(["sex"])
-        .with_alive_check()
-        .with_distance_config(DistanceConfig::propensity_score_map(
-            scores.into_iter().collect(),
-            None,
-        ))
-        .with_common_support(Some(CommonSupport::Both))
-        .with_strategy(DeterministicSelection)
-        .run()
-        .expect("a valid job");
-    same(&outcome, &by_hand);
-    assert!(
-        outcome.diagnostics.common_support_trimmed_cases
-            + outcome.diagnostics.common_support_trimmed_controls
-            > 0,
-        "nothing was trimmed, test is vacuous"
-    );
-
-    // A propensity model is not a distance in risk-set mode.
-    let propensity = MatchSpec {
-        distance: DistanceSpec::Propensity {
-            covariates: CovariatesSpec {
-                names: vec!["age".into()],
-                missing: MissingSpec::Error,
-            },
-            link: LinkSpec::Logit,
-            estimator: EstimatorSpec::Glm,
-            scale: ScaleSpec::Probability,
-            sampling_weights: None,
-            caliper: None,
-        },
-        ..spec
-    };
-    let error = run_spec(&propensity, SpecInput::RiskSet { cohort: &records })
-        .expect_err("not available in risk-set mode");
-    assert!(error.to_string().contains("discard"), "{error}");
 }
 
 fn option_named(error: &Error) -> &str {
@@ -2441,13 +2005,7 @@ fn spec_genetic_equals_the_direct_search() {
         seed: Some(5),
         ..MatchSpec::default()
     };
-    let SpecOutput::Genetic { outcome, search } = run_spec(
-        &spec,
-        SpecInput::Standard {
-            cases: &anchors,
-            controls: &candidates,
-        },
-    )
+    let SpecOutput::Genetic { outcome, search } = run_spec(&spec, &anchors, &candidates)
     .expect("valid spec") else {
         panic!("expected genetic output");
     };
@@ -2502,14 +2060,14 @@ fn spec_genetic_equals_the_direct_search() {
         )
         .unwrap();
 
-    assert_eq!(search.weights, by_hand.weights);
-    assert_eq!(search.matches, by_hand.matches);
-    assert_eq!(search.generations, by_hand.generations);
+    assert_eq!(search.weights(), by_hand.weights());
+    assert_eq!(search.matches(), by_hand.matches());
+    assert_eq!(search.generations(), by_hand.generations());
     let pairs: Vec<(u32, u32)> = by_hand
-        .matches
-        .focal
+        .matches()
+        .focal()
         .iter()
-        .zip(&by_hand.matches.control)
+        .zip(by_hand.matches().control())
         .map(|(f, c)| (ids[*f], ids[*c]))
         .collect();
     let from_spec: Vec<(u32, u32)> = outcome
@@ -2529,18 +2087,12 @@ fn spec_genetic_equals_the_direct_search() {
     );
 
     // A repeat run is the same, and the seed is read.
-    let again = run_spec(
-        &spec,
-        SpecInput::Standard {
-            cases: &anchors,
-            controls: &candidates,
-        },
-    )
+    let again = run_spec(&spec, &anchors, &candidates)
     .unwrap();
     let SpecOutput::Genetic { search: repeat, .. } = again else {
         panic!("expected genetic output");
     };
-    assert_eq!(repeat.weights, search.weights);
+    assert_eq!(repeat.weights(), search.weights());
 }
 
 /// Exact keys, calipers on a covariate and antiexact keys reach the problem:
@@ -2561,13 +2113,7 @@ fn spec_genetic_constraints_hold_in_the_pairs() {
         seed: Some(0),
         ..MatchSpec::default()
     };
-    let SpecOutput::Genetic { outcome, .. } = run_spec(
-        &spec,
-        SpecInput::Standard {
-            cases: &anchors,
-            controls: &candidates,
-        },
-    )
+    let SpecOutput::Genetic { outcome, .. } = run_spec(&spec, &anchors, &candidates)
     .expect("valid spec") else {
         panic!("expected genetic output");
     };
@@ -2590,10 +2136,7 @@ fn spec_genetic_constraints_hold_in_the_pairs() {
 #[test]
 fn spec_genetic_rejects_invalid_options() {
     let (anchors, candidates) = covariate_inputs();
-    let input = SpecInput::Standard {
-        cases: &anchors,
-        controls: &candidates,
-    };
+    let input = (&anchors, &candidates);
     let base = MatchSpec {
         method: MatchMethod::Genetic,
         genetic: short_genetic(),
@@ -2641,7 +2184,6 @@ fn spec_genetic_rejects_invalid_options() {
         ),
         ("birth_window_days", with(&|s| s.birth_window_days = 10)),
         ("discard", with(&|s| s.discard = Some(DiscardSpec::Both))),
-        ("method", with(&|s| s.mode = MatchMode::RiskSet)),
         (
             "calipers",
             with(&|s| {
@@ -2660,12 +2202,12 @@ fn spec_genetic_rejects_invalid_options() {
         ),
     ];
     for (option, spec) in cases {
-        let error = run_spec(&spec, input.clone()).expect_err(option);
+        let error = run_spec(&spec, input.0, input.1).expect_err(option);
         assert_eq!(option_named(&error), option, "{error}");
     }
     // Covariates that cannot be encoded are the distance's error.
     let missing = with(&|s| s.genetic.covariates = covariates(&["nosuch"]));
-    assert!(run_spec(&missing, input).is_err());
+    assert!(run_spec(&missing, input.0, input.1).is_err());
 }
 
 /// Genetic matching through the spec reaches `estimate_effects`, and the
@@ -2683,13 +2225,7 @@ fn spec_genetic_feeds_effects_and_balance() {
         seed: Some(0),
         ..MatchSpec::default()
     };
-    let SpecOutput::Genetic { outcome, .. } = run_spec(
-        &spec,
-        SpecInput::Standard {
-            cases: &anchors,
-            controls: &candidates,
-        },
-    )
+    let SpecOutput::Genetic { outcome, .. } = run_spec(&spec, &anchors, &candidates)
     .unwrap() else {
         panic!("expected genetic output");
     };
@@ -2699,25 +2235,43 @@ fn spec_genetic_feeds_effects_and_balance() {
         .map(|row| row.core.id)
         .collect();
     let treated: Vec<bool> = (0..ids.len()).map(|i| i < anchors.len()).collect();
-    let units = Units::new(ids.clone(), treated.clone()).unwrap();
-    let data = match_data(&outcome, &units, MatchDataOptions::default()).unwrap();
-    assert_eq!(data.len(), 2 * anchors.len(), "60 pairs, one control each");
+    // The match on the rows, whose labels sort in row order.
+    let row = |id: u32| u32::try_from(ids.iter().position(|&u| u == id).unwrap()).unwrap();
+    let pairs = outcome
+        .pairs()
+        .iter()
+        .map(|pair| MatchedPair::new(row(pair.case_id), row(pair.control_id)))
+        .collect();
+    let labels: Vec<String> = (0..ids.len()).map(|i| format!("{i:04}")).collect();
+    let matched =
+        crate::Matched::from_outcome(&PassOutcome::from_pairs(pairs, Estimand::Att), &labels)
+            .unwrap();
+    assert_eq!(
+        matched.unit_table().row().len(),
+        2 * anchors.len(),
+        "60 pairs, one control each"
+    );
     let age = numeric_column(&anchors, &candidates, "age");
     let y: Vec<f64> = treated
         .iter()
         .zip(&age)
         .map(|(t, a)| 3.0 * f64::from(u8::from(*t)) + 0.25 * a)
         .collect();
-    let unit_data = UnitData::new(ids, treated, y)
+    let rows: Vec<u32> = (0..u32::try_from(ids.len()).unwrap()).collect();
+    let unit_data = UnitData::new(rows, treated, y)
         .unwrap()
         .with_covariate("age", age)
         .unwrap();
-    let sample = MatchedSample::from_match_data(&data, &unit_data).unwrap();
-    let estimates = estimate_effects(&sample, &EffectSpec::new(OutcomeModel::Linear)).unwrap();
+    let sample = MatchedSample::from_matched(&matched, &unit_data).unwrap();
+    let estimates = estimate_effects(
+        &sample,
+        &EffectSpec::new(OutcomeModel::Linear, Estimand::Att),
+    )
+    .unwrap();
     assert!(
-        (estimates.difference.estimate - 3.0).abs() < 1e-9,
+        (estimates.difference().estimate - 3.0).abs() < 1e-9,
         "{}",
-        estimates.difference.estimate
+        estimates.difference().estimate
     );
 
     let weights = BalanceWeights::from_outcome(&outcome).expect("a matched estimand");
@@ -2762,17 +2316,15 @@ fn spec_cardinality_equals_the_direct_call() {
     let age = numeric_column(&anchors, &candidates, "age");
     let income = numeric_column(&anchors, &candidates, "income");
     let columns = vec![age, income];
-    let input = SpecInput::Standard {
-        cases: &anchors,
-        controls: &candidates,
-    };
+    let input = (&anchors, &candidates);
     let limits = CardinalityLimits {
-        time: None,
-        nodes: Some(2_000),
+        time_limit: None,
+        node_limit: Some(2_000),
+        ..CardinalityLimits::default()
     };
 
     // One stratum, 1:1.
-    let SpecOutput::Cardinality(found) = run_spec(&cardinality_spec(), input.clone()).unwrap()
+    let SpecOutput::Cardinality(found) = run_spec(&cardinality_spec(), input.0, input.1).unwrap()
     else {
         panic!("expected cardinality output");
     };
@@ -2780,12 +2332,16 @@ fn spec_cardinality_equals_the_direct_call() {
     request.tols = vec![0.25];
     request.limits = limits;
     let by_hand = match_cardinality(&request).unwrap();
-    assert_eq!(found.outcome.weights, by_hand.weights);
-    assert_eq!(found.outcome.selected, by_hand.selected);
-    assert_eq!(found.outcome.strata, by_hand.strata);
-    assert!(found.outcome.selected.iter().any(|s| *s));
-    assert_eq!(found.ids.len(), treated.len());
-    assert_eq!(found.anchor, treated);
+    assert_eq!(found.outcome.weights(), by_hand.weights());
+    assert_eq!(found.outcome.selected(), by_hand.selected());
+    assert_eq!(found.outcome.strata(), by_hand.strata());
+    assert!(found.outcome.selected().iter().any(|s| *s));
+    let ids: Vec<u32> = anchors
+        .iter()
+        .chain(&candidates)
+        .map(|row| row.core.id)
+        .collect();
+    assert_eq!(found.ids, ids, "the cases first, then the controls");
 
     // Exact strata, 1:2, for the effect in the whole sample, paired.
     let mut spec = cardinality_spec();
@@ -2794,7 +2350,7 @@ fn spec_cardinality_equals_the_direct_call() {
     spec.cardinality.ratio = Some(2.0);
     spec.cardinality.tols = vec![0.5];
     spec.cardinality.mahvars = vec!["age".into(), "income".into()];
-    let SpecOutput::Cardinality(found) = run_spec(&spec, input.clone()).unwrap() else {
+    let SpecOutput::Cardinality(found) = run_spec(&spec, input.0, input.1).unwrap() else {
         panic!("expected cardinality output");
     };
     let exact: Vec<u64> = (0..treated.len()).map(|k| (k % 2) as u64).collect();
@@ -2806,21 +2362,18 @@ fn spec_cardinality_equals_the_direct_call() {
     request.pair_on = &columns;
     request.limits = limits;
     let by_hand = match_cardinality(&request).unwrap();
-    assert_eq!(found.outcome.weights, by_hand.weights);
-    assert_eq!(found.outcome.pairs, by_hand.pairs);
-    assert!(found.outcome.pairs.is_some());
-    let long = found.get_matches(false).expect("a paired selection");
-    assert!(!long.is_empty());
+    assert_eq!(found.outcome.weights(), by_hand.weights());
+    assert_eq!(found.outcome.pairs(), by_hand.pairs());
+    assert!(found.outcome.pairs().is_some());
+    let paired = found.outcome.pairs().expect("a paired selection");
+    assert!(paired.iter().any(Option::is_some));
 }
 
 /// Profile matching, sampling weights and the errors of the method.
 #[test]
 fn spec_cardinality_profile_and_errors() {
     let (anchors, candidates) = covariate_inputs();
-    let input = SpecInput::Standard {
-        cases: &anchors,
-        controls: &candidates,
-    };
+    let input = (&anchors, &candidates);
     let mut profile = cardinality_spec();
     profile.cardinality.ratio = None;
     profile.cardinality.tols = vec![0.5];
@@ -2831,22 +2384,19 @@ fn spec_cardinality_profile_and_errors() {
             .map(|row| (row.core.id, 1.0))
             .collect(),
     );
-    let SpecOutput::Cardinality(found) = run_spec(&profile, input.clone()).unwrap() else {
+    let SpecOutput::Cardinality(found) = run_spec(&profile, input.0, input.1).unwrap() else {
         panic!("expected cardinality output");
     };
     // The treated are all kept for the effect in the treated.
     let kept_anchors = found
         .outcome
-        .selected
+        .selected()
         .iter()
-        .zip(&found.anchor)
-        .filter(|(selected, anchor)| **selected && **anchor)
+        .take(anchors.len())
+        .filter(|selected| **selected)
         .count();
     assert_eq!(kept_anchors, anchors.len());
-    assert!(
-        found.get_matches(false).is_err(),
-        "no pairs without mahvars"
-    );
+    assert!(found.outcome.pairs().is_none(), "no pairs without mahvars");
 
     let base = cardinality_spec();
     let with = |edit: &dyn Fn(&mut MatchSpec)| {
@@ -2900,7 +2450,6 @@ fn spec_cardinality_profile_and_errors() {
                 s.cardinality.mahvars = vec!["age".into()];
             }),
         ),
-        ("method", with(&|s| s.mode = MatchMode::RiskSet)),
         ("exact", with(&|s| s.exact = vec!["nokey".into()])),
         (
             "cardinality",
@@ -2912,7 +2461,7 @@ fn spec_cardinality_profile_and_errors() {
         ),
     ];
     for (option, spec) in cases {
-        let error = run_spec(&spec, input.clone()).expect_err(option);
+        let error = run_spec(&spec, input.0, input.1).expect_err(option);
         assert_eq!(option_named(&error), option, "{error}");
     }
 
@@ -2924,7 +2473,7 @@ fn spec_cardinality_profile_and_errors() {
         .enumerate()
     {
         let mut row = BalanceRecord {
-            core: BaseRecord::new(code(&format!("u{i}")), Day::from_civil(2000, 1, 1).unwrap()),
+            core: BaseRecord::new(code(&format!("u{i}")), Day::civil(2000, 1, 1).unwrap()),
             covariates: std::collections::HashMap::new(),
         };
         row.covariates
@@ -2949,13 +2498,7 @@ fn spec_cardinality_profile_and_errors() {
         seed: Some(0),
         ..MatchSpec::default()
     };
-    let error = run_spec(
-        &infeasible,
-        SpecInput::Standard {
-            cases: &anchors,
-            controls: &candidates,
-        },
-    )
+    let error = run_spec(&infeasible, &anchors, &candidates)
     .expect_err("no subset meets the tolerance");
     assert!(
         matches!(error, Error::InfeasibleBalance { stratum: 0 }),
@@ -2963,58 +2506,54 @@ fn spec_cardinality_profile_and_errors() {
     );
 }
 
-/// Cardinality matching through the spec reaches `estimate_effects` through
-/// `match_data`, and the balance report takes its weights.
+/// Cardinality matching through the spec reaches `estimate_effects` with the
+/// selected units and their weights, and the balance report takes its
+/// weights.
 #[test]
 fn spec_cardinality_feeds_effects_and_balance() {
     use epistat_matching::effects::{
-        Clustering, EffectSpec, MatchedSample, OutcomeModel, UnitData, estimate_effects,
+        Clustering, EffectSpec, MatchedSample, OutcomeModel, estimate_effects,
     };
     let (anchors, candidates) = covariate_inputs();
-    let SpecOutput::Cardinality(found) = run_spec(
-        &cardinality_spec(),
-        SpecInput::Standard {
-            cases: &anchors,
-            controls: &candidates,
-        },
-    )
-    .unwrap() else {
+    let SpecOutput::Cardinality(found) =
+        run_spec(&cardinality_spec(), &anchors, &candidates).unwrap()
+    else {
         panic!("expected cardinality output");
     };
-    let data = found.match_data(MatchDataOptions::default()).unwrap();
-    let selected = found.outcome.selected.iter().filter(|s| **s).count();
-    assert_eq!(data.len(), selected);
-    assert!(data.weight.iter().all(|w| *w > 0.0));
+    let weights = found.outcome.weights();
+    let kept: Vec<usize> = (0..found.ids.len()).filter(|&i| weights[i] > 0.0).collect();
+    let selected = found.outcome.selected().iter().filter(|s| **s).count();
+    assert_eq!(kept.len(), selected);
+    let anchor = |i: usize| i < anchors.len();
     let age = numeric_column(&anchors, &candidates, "age");
-    let y: Vec<f64> = found
-        .anchor
-        .iter()
-        .zip(&age)
-        .map(|(t, a)| 3.0 * f64::from(u8::from(*t)) + 0.25 * a)
-        .collect();
-    let unit_data = UnitData::new(found.ids.clone(), found.anchor.clone(), y)
-        .unwrap()
-        .with_covariate("age", age)
-        .unwrap();
-    let sample = MatchedSample::from_match_data(&data, &unit_data).unwrap();
+    let y = |i: usize| 3.0 * f64::from(u8::from(anchor(i))) + 0.25 * age[i];
+    let sample = MatchedSample::new(
+        kept.iter().map(|&i| anchor(i)).collect(),
+        kept.iter().map(|&i| weights[i]).collect(),
+        kept.iter().map(|&i| y(i)).collect(),
+        vec![kept.iter().map(|&i| age[i]).collect()],
+        vec![None; kept.len()],
+        kept.clone(),
+    )
+    .unwrap();
     // A selection that is not paired has no pairs to cluster by.
     let effect = EffectSpec {
         clustering: Clustering::Unit,
-        ..EffectSpec::new(OutcomeModel::Linear)
+        ..EffectSpec::new(OutcomeModel::Linear, Estimand::Att)
     };
     let estimates = estimate_effects(&sample, &effect).unwrap();
     assert!(
-        (estimates.difference.estimate - 3.0).abs() < 1e-9,
+        (estimates.difference().estimate - 3.0).abs() < 1e-9,
         "{}",
-        estimates.difference.estimate
+        estimates.difference().estimate
     );
 
-    let weights = BalanceWeights::from_unit_weights(
-        &anchors,
-        &candidates,
-        &found.unit_weights(),
-        Estimand::Att,
-    );
+    let unit_weights: std::collections::HashMap<u32, f64> = kept
+        .iter()
+        .map(|&i| (found.ids[i], weights[i]))
+        .collect();
+    let weights =
+        BalanceWeights::from_unit_weights(&anchors, &candidates, &unit_weights, Estimand::Att);
     weights.validate().unwrap();
     let report = balance_summary(
         &anchors,

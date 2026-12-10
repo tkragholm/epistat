@@ -1093,7 +1093,7 @@ mod tests {
     }
 
     fn origin() -> Day {
-        Day::from_civil(2000, 1, 1).expect("valid date")
+        Day::civil(2000, 1, 1).expect("valid date")
     }
 
     /// A cohort with many ties: birth dates on few days, case dates on few

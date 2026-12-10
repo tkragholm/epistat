@@ -11,12 +11,10 @@ use epistat_core::Seed;
 use epistat_core::{Codes, Day};
 use epistat_matching::constraints::caliper_on_field;
 use epistat_matching::risk_set::{AgeLimit, Options, Pass, PassSeeds, Ratio};
-use epistat_matching::{
-    AgeLimitYears, BaseRecord, BirthDateWindowDays, MatchJob, MatchOutcome, MatchRatio,
-    MatchedPair, MatchingRecord, RoleTransitionRecord,
-};
-use epistat_matching::{Constraint, DateCol, Matched, Residence, RiskSetCohort};
-use epistat_matching::{DefaultRiskSetPolicy, RiskSetPolicy};
+use epistat_matching::engine::{AgeLimitYears, BaseRecord, BirthDateWindowDays, MatchJob, PassOutcome, MatchRatio, MatchedPair, MatchingRecord, RoleTransitionRecord};
+use epistat_matching::{Constraint, Matched};
+use epistat_matching::engine::{DateCol, Residence, RiskSetCohort};
+use epistat_matching::engine::{DefaultRiskSetPolicy, RiskSetPolicy};
 use std::collections::{HashMap, HashSet};
 use std::hash::{BuildHasherDefault, Hasher};
 
@@ -82,7 +80,7 @@ pub struct Person {
 /// A cohort of `n` people of whom about `cases_per_mille` per thousand are exposed.
 pub fn cohort(n: usize, cases_per_mille: u64, municipalities: u64, seed: u64) -> Vec<Person> {
     let mut rng = Lcg::new(seed);
-    let base = Day::from_civil(2000, 1, 1).expect("valid date");
+    let base = Day::civil(2000, 1, 1).expect("valid date");
     let mut people: Vec<Person> = (0..n)
         .map(|i| {
             // Ids that do not sort in cohort order.
@@ -248,7 +246,7 @@ pub fn sets(people: &[Person]) -> Sets {
 
 /// Two passes shaped like a register-study caller: municipality, then region
 /// for the cases the first pass left unmatched.
-pub fn two_pass(people: &[Person], seed: u64, with_caliper: bool) -> (MatchOutcome, MatchOutcome) {
+pub fn two_pass(people: &[Person], seed: u64, with_caliper: bool) -> (PassOutcome, PassOutcome) {
     let s = sets(people);
     let none = IdSet::default();
     let ratio = MatchRatio::new(4).unwrap();
@@ -313,7 +311,7 @@ fn days(n: u64) -> i64 {
 /// The debug rendering of an outcome with `avg_controls_per_case` written as
 /// the plain number the golden hashes were taken with: `Some(x)` as `x`, and
 /// `None` as `0.0`.
-pub fn golden_debug(outcome: &MatchOutcome, labels: &[String]) -> String {
+pub fn golden_debug(outcome: &PassOutcome, labels: &[String]) -> String {
     let text = recorded_names(&relabel(&format!("{outcome:?}"), labels));
     let marker = "avg_controls_per_case: ";
     let Some(start) = text.find(marker).map(|at| at + marker.len()) else {
@@ -330,10 +328,19 @@ pub fn golden_debug(outcome: &MatchOutcome, labels: &[String]) -> String {
     format!("{}{value}{}", &text[..start], &rest[length..])
 }
 
-/// The debug rendering in the field and variant names of 0.2, which the
-/// golden hashes were recorded with: the diagnostics of 0.3 say case and
-/// control where 0.2 said anchor and candidate. The values are untouched.
+/// The debug rendering in the type, field and variant names of 0.2, which
+/// the golden hashes were recorded with: the outcome was `MatchOutcome`, and
+/// the diagnostics of 0.3 say case and control where 0.2 said anchor and
+/// candidate. The values are untouched.
 fn recorded_names(text: &str) -> String {
+    let renamed;
+    let text = match text.strip_prefix("PassOutcome {") {
+        Some(rest) => {
+            renamed = format!("MatchOutcome {{{rest}");
+            renamed.as_str()
+        }
+        None => text,
+    };
     let Some(at) = text.find("diagnostics: MatchDiagnostics {") else {
         return text.to_string();
     };
@@ -451,8 +458,8 @@ pub fn door_pairs(matched: &Matched, people: &[Person], pass: u16) -> Vec<Matche
     let table = matched.pair_table().expect("risk sets are pairs");
     let code = |row: u32| people[row as usize].code;
     (0..table.len())
-        .filter(|&i| table.pass[i] == pass)
-        .map(|i| MatchedPair::new(code(table.focal[i]), code(table.control[i])))
+        .filter(|&i| table.pass()[i] == pass)
+        .map(|i| MatchedPair::new(code(table.focal()[i]), code(table.control()[i])))
         .collect()
 }
 

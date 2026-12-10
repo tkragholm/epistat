@@ -9,7 +9,7 @@
 )]
 
 use epistat_core::Day;
-use epistat_matching::{BalanceRecord, CovariateValue};
+use epistat_matching::engine::{BalanceRecord, CovariateValue};
 use epistat_testkit::load_json;
 use serde::de::DeserializeOwned;
 use std::collections::HashMap;
@@ -64,7 +64,7 @@ pub fn covariate_unit(
     id: u32,
     covariates: impl IntoIterator<Item = (String, CovariateValue)>,
 ) -> BalanceRecord {
-    let mut record = BalanceRecord::new(id, Day::from_civil(2010, 1, 1).expect("valid date"));
+    let mut record = BalanceRecord::new(id, Day::civil(2010, 1, 1).expect("valid date"));
     record.covariates.extend(covariates);
     record
 }

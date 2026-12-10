@@ -9,36 +9,33 @@
 //! and birth dates within a few days), missing values in every kind of column,
 //! and are run on several seeds. After every entry point the cohort must not
 //! have built the per-row maps, which would cost what owned records cost.
+//!
+//! The spec and the balance functions on records are the crate's own, so
+//! these are unit tests. They share the integration tests' panel helper.
 
-#![expect(
-    deprecated,
-    reason = "the tests check the deprecated items until they are removed"
-)]
+#[path = "../tests/common/trial_panel.rs"]
+mod trial_panel;
 
-use crate::trial_panel;
-use epistat_core::Seed;
-use epistat_matching::output::{MatchDataOptions, Units, match_data};
-use epistat_matching::spec::{
+use crate::balance::{BalanceWeights, balance_report, balance_summary};
+use crate::spec::{
     BinningSpec, CemSpec, CemVariableSpec, CovarianceSpec, CovariatesSpec, DistanceSpec,
-    EstimatorSpec, LinkSpec, MatchMethod, MatchMode, MissingSpec, ScaleSpec, StdCaliperSpec,
-    SubclassSpec, TransformSpec,
+    EstimatorSpec, LinkSpec, MatchMethod, MatchSpec, MissingSpec, ScaleSpec, SpecOutput,
+    StdCaliperSpec, SubclassSpec, TransformSpec, run_spec,
 };
-use epistat_matching::{
-    BalanceRecord, BalanceReportOptions, BalanceWeights, CovariateValue, NumericBalanceTransform,
-    SpecOutput, balance_diagnostics, balance_report, balance_summary,
-};
-use std::collections::BTreeMap;
-use trial_panel::{PanelPeriod, PanelPerson, PanelRows};
-
-use epistat_core::Day;
+use epistat_core::{Day, Estimand, Seed};
 use epistat_matching::effects::{
     Clustering, EffectSpec, MatchedSample, OutcomeModel, UnitData, estimate_effects,
 };
-use epistat_matching::{
-    AgeLimitYears, BirthDateWindowDays, MatchJob, MatchRatio, MatchSpec, RoleTransitionRecord,
-    SpecInput, run_spec,
+use epistat_matching::engine::{
+    AgeLimitYears, BalanceRecord, BalanceReportOptions, BirthDateWindowDays,
+    CovariateValue, MatchJob, MatchRatio, MatchedPair, MatchingRecord,
+    NearestBirthDateSelection, NumericBalanceTransform, RoleTransitionRecord, TrialMatching,
+    TrialOptions, match_trials, trial_seed,
 };
-use epistat_matching::{Cohort, CohortRow};
+use epistat_matching::engine::{Cohort, CohortRow};
+use epistat_matching::{ControlReuse, Matched, PassOutcome};
+use std::collections::BTreeMap;
+use trial_panel::{PanelPeriod, PanelPerson, PanelRows};
 
 const SEEDS: [u64; 3] = [1, 2, 3];
 const COVARIATES: [&str; 3] = ["x1", "x2", "x3"];
@@ -206,7 +203,7 @@ struct Unit {
 }
 
 fn origin() -> Day {
-    Day::from_civil(2000, 1, 1).expect("valid date")
+    Day::civil(2000, 1, 1).expect("valid date")
 }
 
 fn day(offset: u64) -> Day {
@@ -538,20 +535,8 @@ fn standard_matching_is_the_same_on_rows() {
         let cohort = cohort(&units);
         let g = groups(&units, &cohort);
         for (name, spec) in standard_specs() {
-            let on_owned = run_spec(
-                &spec,
-                SpecInput::Standard {
-                    cases: &g.anchors,
-                    controls: &g.candidates,
-                },
-            );
-            let on_rows = run_spec(
-                &spec,
-                SpecInput::Standard {
-                    cases: &g.anchor_rows,
-                    controls: &g.candidate_rows,
-                },
-            );
+            let on_owned = run_spec(&spec, &g.anchors, &g.candidates);
+            let on_rows = run_spec(&spec, &g.anchor_rows, &g.candidate_rows);
             assert!(on_owned.is_ok(), "{name}, seed {seed}: {on_owned:?}");
             assert_same(
                 &format!("{on_owned:?}"),
@@ -576,7 +561,10 @@ fn match_job_nearest_is_the_same_on_rows() {
             .with_birth_window(window)
             .with_exact_matches(["s"])
             .with_unique_by_key(Some("fam".to_string()))
-            .with_gender_match()
+            .with_constraint(
+                crate::constraints::ExactMatchConstraint::on_key("sex")
+                    .with_reason("gender_mismatch"),
+            )
             .run()
             .expect("a valid job");
         let on_rows = MatchJob::new_standard(&g.anchor_rows, &g.candidate_rows, Seed(seed))
@@ -584,10 +572,13 @@ fn match_job_nearest_is_the_same_on_rows() {
             .with_birth_window(window)
             .with_exact_matches(["s"])
             .with_unique_by_key(Some("fam".to_string()))
-            .with_gender_match()
+            .with_constraint(
+                crate::constraints::ExactMatchConstraint::on_key("sex")
+                    .with_reason("gender_mismatch"),
+            )
             .run()
             .expect("a valid job");
-        assert!(on_owned.matched_cases > 0);
+        assert!(on_owned.matched_cases() > 0);
         assert_same(
             &format!("{on_owned:?}"),
             &format!("{on_rows:?}"),
@@ -604,74 +595,57 @@ fn risk_set_owned(units: &[Unit]) -> Vec<RoleTransitionRecord<BalanceRecord>> {
         .collect()
 }
 
-fn risk_set_specs() -> Vec<(&'static str, MatchSpec)> {
-    let base = MatchSpec {
-        mode: MatchMode::RiskSet,
-        method: MatchMethod::Random,
-        exact: vec!["s".into()],
-        birth_window_days: 4,
-        require_alive: true,
-        age_limit_years: Some(6),
-        seed: Some(7),
-        ..MatchSpec::default()
-    };
-    let mut field_caliper = BTreeMap::new();
-    field_caliper.insert("x1".to_string(), 0.5);
-    vec![
-        ("risk_set", base.clone()),
-        (
-            "risk_set_replace",
-            MatchSpec {
-                replace: true,
-                ratio: 3,
-                ..base.clone()
-            },
-        ),
-        (
-            "risk_set_resident_caliper_unique",
-            MatchSpec {
-                require_resident: true,
-                calipers: field_caliper,
-                unique_by_key: Some("fam".into()),
-                match_sex: true,
-                sex_key: "sex".into(),
-                ..base.clone()
-            },
-        ),
-        (
-            "risk_set_nearest_birth_date",
-            MatchSpec {
-                method: MatchMethod::NearestBirthDate,
-                ratio: 2,
-                ..base.clone()
-            },
-        ),
-        (
-            "exposure_density",
-            MatchSpec {
-                mode: MatchMode::ExposureDensity,
-                ..base
-            },
-        ),
-    ]
-}
-
+/// Risk-set matching on owned records and on rows by the job, in the
+/// configurations the risk-set mode of the spec ran: random draws, with
+/// replacement, with residence, a caliper, a unique key and sex, and the
+/// nearest birth date.
 #[test]
-fn risk_set_and_exposure_density_are_the_same_on_rows() {
+fn risk_set_matching_is_the_same_on_rows() {
+    // One macro for both record types, which the job takes through
+    // different trait bounds.
+    macro_rules! runs {
+        ($cohort:expr) => {{
+            let job = |replace: bool, ratio: usize| {
+                MatchJob::new_transition($cohort, Seed(7))
+                    .with_ratio(MatchRatio::new(ratio).expect("non-zero ratio"))
+                    .with_birth_window(BirthDateWindowDays::new(4).expect("non-negative window"))
+                    .with_age_limit(AgeLimitYears::new(6).expect("positive age"))
+                    .with_exact_matches(["s"])
+                    .with_replacement(replace)
+                    .with_alive_check()
+            };
+            vec![
+                format!("{:?}", job(false, 1).run()),
+                format!("{:?}", job(true, 3).run()),
+                format!(
+                    "{:?}",
+                    job(false, 1)
+                        .with_resident_check()
+                        .with_constraints(vec![crate::constraints::caliper_on_field("x1", 0.5)])
+                        .with_unique_by_key(Some("fam".to_string()))
+                        .with_constraint(
+                            crate::constraints::ExactMatchConstraint::on_key("sex")
+                                .with_reason("gender_mismatch"),
+                        )
+                        .run()
+                ),
+                format!(
+                    "{:?}",
+                    job(false, 2).with_strategy(NearestBirthDateSelection).run()
+                ),
+            ]
+        }};
+    }
     for seed in SEEDS {
         let units = units(seed, 3000);
         let cohort = cohort(&units);
         let owned = risk_set_owned(&units);
         let rows = cohort.risk_set_rows();
-        for (name, spec) in risk_set_specs() {
-            let on_owned = run_spec(&spec, SpecInput::RiskSet { cohort: &owned });
-            let on_rows = run_spec(&spec, SpecInput::RiskSet { cohort: &rows });
-            assert!(on_owned.is_ok(), "{name}, seed {seed}: {on_owned:?}");
-            assert_same(
-                &format!("{on_owned:?}"),
-                &format!("{on_rows:?}"),
-                &format!("{name}, seed {seed}"),
-            );
+        let on_owned: Vec<String> = runs!(&owned);
+        let on_rows: Vec<String> = runs!(&rows);
+        for (k, (owned, rows)) in on_owned.iter().zip(&on_rows).enumerate() {
+            assert!(owned.starts_with("Ok("), "run {k}, seed {seed}: {owned}");
+            assert_same(owned, rows, &format!("run {k}, seed {seed}"));
         }
         assert!(!cohort.has_built_record_maps());
     }
@@ -714,7 +688,7 @@ fn match_job_transition_is_the_same_on_rows() {
             )])
             .run()
             .expect("a valid job");
-        assert!(on_owned.matched_cases > 0);
+        assert!(on_owned.matched_cases() > 0);
         assert_same(
             &format!("{on_owned:?}"),
             &format!("{on_rows:?}"),
@@ -756,35 +730,36 @@ fn sequential_trials_are_the_same_on_rows() {
         let cohort = cohort(&units);
         let owned_panel = panel(&units, |i| owned(&units[i]));
         let row_panel = panel(&units, |i| cohort.row(i).expect("row in cohort"));
-        for replace in [false, true] {
-            let spec = MatchSpec {
-                mode: MatchMode::SequentialTrials,
-                method: MatchMethod::Random,
-                exact: vec!["s".into()],
-                birth_window_days: 4,
-                require_alive: true,
-                age_limit_years: Some(8),
-                replace,
-                seed: Some(seed),
-                ..MatchSpec::default()
+        for reuse in [ControlReuse::Once, ControlReuse::Replace] {
+            let options = TrialOptions {
+                control_reuse: reuse,
+                ..TrialOptions::default()
             };
-            let on_owned = run_spec(
-                &spec,
-                SpecInput::Trials {
-                    panel: &PanelRows::of(&owned_panel).panel(),
-                },
-            );
-            let on_rows = run_spec(
-                &spec,
-                SpecInput::Trials {
-                    panel: &PanelRows::of(&row_panel).panel(),
-                },
-            );
+            // One macro for both record types.
+            macro_rules! run {
+                ($panel:expr) => {
+                    match_trials(
+                        &PanelRows::of($panel).panel(),
+                        &options,
+                        &TrialMatching::default(),
+                        |pool| {
+                            pool.job(trial_seed(Seed(seed), pool.period()))
+                                .with_birth_window(BirthDateWindowDays::new(4).expect("a window"))
+                                .with_age_limit(AgeLimitYears::new(8).expect("positive age"))
+                                .with_exact_matches(["s"])
+                                .with_alive_check()
+                                .run()
+                        },
+                    )
+                };
+            }
+            let on_owned = run!(&owned_panel);
+            let on_rows = run!(&row_panel);
             assert!(on_owned.is_ok(), "seed {seed}: {on_owned:?}");
             assert_same(
                 &format!("{on_owned:?}"),
                 &format!("{on_rows:?}"),
-                &format!("seed {seed}, replace {replace}"),
+                &format!("seed {seed}, {reuse:?}"),
             );
         }
         assert!(!cohort.has_built_record_maps());
@@ -798,13 +773,7 @@ fn balance_and_effects_are_the_same_on_rows() {
         let cohort = cohort(&units);
         let g = groups(&units, &cohort);
         let spec = standard_specs().remove(0).1;
-        let Ok(SpecOutput::Pairs { outcome, .. }) = run_spec(
-            &spec,
-            SpecInput::Standard {
-                cases: &g.anchors,
-                controls: &g.candidates,
-            },
-        ) else {
+        let Ok(SpecOutput::Pairs { outcome, .. }) = run_spec(&spec, &g.anchors, &g.candidates) else {
             panic!("pairs")
         };
         let options = BalanceReportOptions {
@@ -830,20 +799,6 @@ fn balance_and_effects_are_the_same_on_rows() {
             &format!("{summary_rows:?}"),
             "summary_owned",
         );
-        let diagnostics_owned =
-            balance_diagnostics(&g.anchors, &g.candidates, &outcome, &["s".to_string()]);
-        let diagnostics_rows = balance_diagnostics(
-            &g.anchor_rows,
-            &g.candidate_rows,
-            &outcome,
-            &["s".to_string()],
-        );
-        assert_same(
-            &format!("{diagnostics_owned:?}"),
-            &format!("{diagnostics_rows:?}"),
-            "diagnostics_owned",
-        );
-
         let unit_of = |code: u32| {
             units
                 .iter()
@@ -861,11 +816,23 @@ fn balance_and_effects_are_the_same_on_rows() {
                 .expect("unit data")
                 .with_covariate("x1", x1)
                 .expect("covariate");
-            let anchor = (0..ids.len()).map(|i| i < g.anchors.len()).collect();
-            let units = Units::new(ids, anchor).expect("distinct ids");
-            let md = match_data(&outcome, &units, MatchDataOptions::default()).expect("match data");
-            let sample = MatchedSample::from_match_data(&md, &data).expect("sample");
-            let mut spec = EffectSpec::new(OutcomeModel::Linear);
+            // The pairs on the positions of the ids, whose labels sort in
+            // that order.
+            let row = |id: u32| {
+                u32::try_from(ids.iter().position(|&u| u == id).expect("a matched id"))
+                    .expect("a row")
+            };
+            let pairs = outcome
+                .pairs()
+                .iter()
+                .map(|pair| MatchedPair::new(row(pair.case_id), row(pair.control_id)))
+                .collect();
+            let labels: Vec<String> = (0..ids.len()).map(|i| format!("{i:05}")).collect();
+            let matched =
+                Matched::from_outcome(&PassOutcome::from_pairs(pairs, Estimand::Att), &labels)
+                    .expect("pairs among the ids");
+            let sample = MatchedSample::from_matched(&matched, &data).expect("sample");
+            let mut spec = EffectSpec::new(OutcomeModel::Linear, Estimand::Att);
             spec.clustering = Clustering::Pair;
             estimate_effects(&sample, &spec).expect("effects")
         };
@@ -873,13 +840,13 @@ fn balance_and_effects_are_the_same_on_rows() {
             .anchors
             .iter()
             .chain(&g.candidates)
-            .map(epistat_matching::MatchingRecord::id)
+            .map(MatchingRecord::id)
             .collect();
         let ids_rows = g
             .anchor_rows
             .iter()
             .chain(&g.candidate_rows)
-            .map(epistat_matching::MatchingRecord::id)
+            .map(MatchingRecord::id)
             .collect();
         assert_eq!(
             format!("{:?}", effect(ids_owned)),

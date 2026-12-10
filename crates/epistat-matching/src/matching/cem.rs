@@ -663,7 +663,7 @@ mod tests {
     fn unit(id: &str, x: f64, group: &str) -> BaseRecord {
         let mut record = BaseRecord::new(
             code(id),
-            Day::from_civil(2010, 1, 1).expect("valid test date"),
+            Day::civil(2010, 1, 1).expect("valid test date"),
         )
         .with_numeric("x", x);
         record.strata.insert("g".into(), group.into());

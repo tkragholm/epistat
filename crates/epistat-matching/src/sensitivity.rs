@@ -59,8 +59,6 @@
 //! values in `tests/effects/r_rosenbaum_methods.rs`.
 
 use crate::{Error, MatchKind, MatchRole, Matched};
-#[cfg(test)]
-use std::collections::BTreeMap;
 
 use epistat_core::Level;
 pub use epistat_epi::evalue::{
@@ -495,170 +493,70 @@ pub fn censored_sensitivity_value(
 }
 
 #[cfg(test)]
-#[expect(
-    deprecated,
-    reason = "the tests check the deprecated items until they are removed"
-)]
 mod tests {
     use super::*;
-    use crate::UnitRole;
-    use crate::test_utils::code;
+    use crate::test_utils::test_outcome;
+    use crate::types::MatchedPair;
 
-    fn units() -> UnitData {
-        UnitData::new(
-            ["a", "b", "c", "d", "e"].map(code).to_vec(),
-            vec![true, false, true, false, false],
-            vec![5.0, 3.0, 7.0, 4.0, 1.0],
-        )
-        .unwrap()
+    /// The outcome of the units a to e, rows 0 to 4.
+    const OUTCOME: [f64; 5] = [5.0, 3.0, 7.0, 4.0, 1.0];
+
+    /// The result of `pairs` of rows among the units a to e.
+    fn matched(pairs: &[(u32, u32)]) -> Matched {
+        let labels: Vec<String> = ["a", "b", "c", "d", "e"].map(String::from).to_vec();
+        let pairs: Vec<MatchedPair> = pairs
+            .iter()
+            .map(|&(case, control)| MatchedPair::new(case, control))
+            .collect();
+        let cases = pairs
+            .iter()
+            .map(|pair| pair.case_id)
+            .collect::<std::collections::BTreeSet<_>>()
+            .len();
+        Matched::from_outcome(&test_outcome(pairs, cases, 0), &labels).unwrap()
     }
 
     #[test]
-    fn sets_are_read_from_the_long_form() {
-        let long = LongMatches {
-            id: ["a", "b", "c", "d", "e"].map(code).to_vec(),
-            role: vec![
-                UnitRole::Case,
-                UnitRole::Control,
-                UnitRole::Case,
-                UnitRole::Control,
-                UnitRole::Control,
-            ],
-            pair_id: vec![Some(1), Some(1), Some(2), Some(2), Some(2)],
-            weight: vec![1.0, 1.0, 1.0, 0.5, 0.5],
-        };
-        let sets = matched_sets(&long, &units()).unwrap();
+    fn sets_are_read_from_the_match() {
+        let sets = matched_sets_from(&matched(&[(0, 1), (2, 3), (2, 4)]), &OUTCOME).unwrap();
         assert_eq!(sets.len(), 2);
+        assert_eq!(sets[0].treated, 5.0);
         assert_eq!(sets[0].controls, vec![3.0]);
+        assert_eq!(sets[1].treated, 7.0);
         assert_eq!(sets[1].controls, vec![4.0, 1.0]);
-        assert_eq!(
+        assert!(matches!(
             pair_differences(&sets),
-            Err(Error::NotAPair {
-                set: 2,
-                controls: 2
-            })
-        );
+            Err(Error::NotAPair { controls: 2, .. })
+        ));
     }
 
     #[test]
-    fn a_set_without_one_treated_unit_is_an_error() {
-        let long = LongMatches {
-            id: ["b", "d"].map(code).to_vec(),
-            role: vec![UnitRole::Case, UnitRole::Control],
-            pair_id: vec![Some(1), Some(1)],
-            weight: vec![1.0, 1.0],
-        };
+    fn a_unit_in_two_sets_is_an_error() {
         assert_eq!(
-            matched_sets(&long, &units()),
-            Err(Error::NotOneTreated { set: 1, treated: 0 })
-        );
-    }
-
-    #[test]
-    fn a_unit_twice_in_one_set_is_an_error() {
-        let long = LongMatches {
-            id: ["a", "b", "b"].map(code).to_vec(),
-            role: vec![UnitRole::Case, UnitRole::Control, UnitRole::Control],
-            pair_id: vec![Some(1), Some(1), Some(1)],
-            weight: vec![1.0, 0.5, 0.5],
-        };
-        assert_eq!(
-            matched_sets(&long, &units()),
+            matched_sets_from(&matched(&[(0, 1), (2, 1)]), &OUTCOME),
             Err(Error::ReusedUnit {
-                id: code("b").to_string()
+                id: "in row 1".to_string()
             })
         );
     }
-    fn matched_sets_by_map(long: &LongMatches, units: &UnitData) -> Result<Vec<MatchedSet>, Error> {
-        let mut by_pair: BTreeMap<usize, (Vec<f64>, Vec<f64>)> = BTreeMap::new();
-        let mut set_of: BTreeMap<u32, usize> = BTreeMap::new();
-        for row in 0..long.len() {
-            let Some(pair) = long.pair_id[row] else {
-                continue;
-            };
-            let id = long.id[row];
-            if set_of.insert(id, pair).is_some() {
-                return Err(Error::ReusedUnit { id: id.to_string() });
-            }
-            let (treated, outcome) = units.treatment_and_outcome(long.id[row])?;
-            let entry = by_pair.entry(pair).or_default();
-            if treated {
-                entry.0.push(outcome);
-            } else {
-                entry.1.push(outcome);
-            }
-        }
-        if by_pair.is_empty() {
-            return Err(Error::NoSets);
-        }
-        by_pair
-            .into_iter()
-            .map(|(pair, (treated, controls))| {
-                if treated.len() != 1 {
-                    return Err(Error::NotOneTreated {
-                        set: pair,
-                        treated: treated.len(),
-                    });
-                }
-                if controls.is_empty() {
-                    return Err(Error::NoControl { set: pair });
-                }
-                Ok(MatchedSet {
-                    treated: treated[0],
-                    controls,
-                })
-            })
-            .collect()
-    }
 
-    /// The sets equal those of the reference that keeps the units in a map and
-    /// the pairs in a tree, and so do the errors, on rows with unused pair
-    /// numbers, rows without a pair, a unit used twice, a set with two treated
-    /// units and a set with no control.
     #[test]
-    fn matched_sets_equal_the_reference() {
-        let ids: Vec<u32> = (0..12).map(|i| code(&format!("u{i}"))).collect();
-        let treated: Vec<bool> = (0..12).map(|i| i % 3 == 0).collect();
-        let outcome: Vec<f64> = (0..12).map(|i| f64::from(i) * 1.5 - 4.0).collect();
-        let data = UnitData::new(ids.clone(), treated, outcome).unwrap();
-        let row = |id: &str, pair: Option<usize>| (code(id), pair);
-        let cases: Vec<Vec<(u32, Option<usize>)>> = vec![
-            // Pairs and a set of three, numbered with gaps and out of order.
-            vec![
-                row("u3", Some(7)),
-                row("u4", Some(7)),
-                row("u0", Some(2)),
-                row("u1", Some(2)),
-                row("u2", Some(2)),
-                row("u6", Some(9)),
-                row("u5", Some(9)),
-                row("u7", None),
-            ],
-            // A unit twice.
-            vec![row("u0", Some(1)), row("u1", Some(1)), row("u1", Some(2))],
-            // Two treated units in one set.
-            vec![row("u0", Some(1)), row("u3", Some(1)), row("u1", Some(1))],
-            // No control.
-            vec![row("u0", Some(1)), row("u3", Some(2)), row("u4", Some(2))],
-            // An unknown unit.
-            vec![row("u0", Some(1)), row("zz", Some(1))],
-            // An unknown unit twice, then a known one.
-            vec![row("zz", Some(1)), row("zz", Some(2))],
-            // Nothing in a set.
-            vec![row("u0", None)],
-        ];
-        for rows in cases {
-            let long = LongMatches {
-                id: rows.iter().map(|r| r.0).collect(),
-                role: rows.iter().map(|_| UnitRole::Case).collect(),
-                pair_id: rows.iter().map(|r| r.1).collect(),
-                weight: rows.iter().map(|_| 1.0).collect(),
-            };
-            assert_eq!(
-                format!("{:?}", matched_sets(&long, &data)),
-                format!("{:?}", matched_sets_by_map(&long, &data)),
-                "{rows:?}"
-            );
-        }
+    fn the_outcome_must_cover_the_rows_and_be_finite_where_matched() {
+        let pairs = matched(&[(0, 1), (2, 3)]);
+        assert!(matches!(
+            matched_sets_from(&pairs, &OUTCOME[..3]),
+            Err(Error::Input(_))
+        ));
+        let mut outcome = OUTCOME;
+        outcome[4] = f64::NAN;
+        assert_eq!(matched_sets_from(&pairs, &outcome).unwrap().len(), 2);
+        outcome[3] = f64::INFINITY;
+        assert_eq!(
+            matched_sets_from(&pairs, &outcome),
+            Err(Error::Value {
+                what: "outcome",
+                row: 3
+            })
+        );
     }
 }

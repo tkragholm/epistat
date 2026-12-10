@@ -33,25 +33,19 @@
 //! MatchIt rescales the weights of each group to sum to the number of its
 //! kept units. The test applies the same rescaling to the crate's weights.
 
-#![expect(
-    deprecated,
-    reason = "the tests check the deprecated items until they are removed"
-)]
-
-use crate::codes;
-use crate::r_reference;
+use super::codes;
+use super::r_reference;
 
 use epistat_core::Day;
 use epistat_core::Estimand;
-use epistat_matching::spec::{
+use crate::spec::{
     CovariatesSpec, DiscardSpec, DistanceSpec, GeneticSpec, LinkSpec, MatchMethod, ScaleSpec,
     SubclassSpec,
 };
-use epistat_matching::{
-    BalanceRecord, CovariateValue, PropensityScoreEstimate, SpecOutput, SubclassedUnits,
-    SubclassificationOutcome, TrimmedUnits,
-};
-use epistat_matching::{MatchOutcome, MatchSpec, SpecInput, run_spec};
+use crate::spec::SpecOutput;
+use epistat_matching::engine::{BalanceRecord, CovariateValue, PropensityScoreEstimate, SubclassedUnits, SubclassificationOutcome, TrimmedUnits};
+use crate::spec::{MatchSpec, run_spec};
+use epistat_matching::PassOutcome;
 
 use r_reference::{Versions, assert_r_version, reference as load_reference};
 use serde::Deserialize;
@@ -128,7 +122,7 @@ fn row_of(id: u32) -> usize {
 
 /// The units of the data, treated first as anchors, with rows numbered from 1.
 fn units(data: &Data) -> (Vec<BalanceRecord>, Vec<BalanceRecord>) {
-    let birth = Day::from_civil(2010, 1, 1).expect("valid date");
+    let birth = Day::civil(2010, 1, 1).expect("valid date");
     let mut anchors = Vec::new();
     let mut candidates = Vec::new();
     for (row, label) in data.treat.iter().enumerate() {
@@ -401,8 +395,8 @@ fn check_matchit_cutpoints_include_discarded(label: &str, run: &Run, data: &Data
 
 fn check_subclass(label: &str, run: &Run, data: &Data, outcome: &SubclassificationOutcome) {
     let q_cut = run.q_cut.as_ref().expect("q.cut");
-    assert_eq!(outcome.quantile_cuts.len(), q_cut.len(), "{label}: cuts");
-    for (a, b) in outcome.quantile_cuts.iter().zip(q_cut) {
+    assert_eq!(outcome.quantile_cuts().len(), q_cut.len(), "{label}: cuts");
+    for (a, b) in outcome.quantile_cuts().iter().zip(q_cut) {
         assert!(
             (a - b).abs() <= DISTANCE_TOLERANCE * b.abs().max(1.0),
             "{label}: cutpoint {a} against {b}"
@@ -441,8 +435,13 @@ fn check_subclass(label: &str, run: &Run, data: &Data, outcome: &Subclassificati
             "{label}: subclass of {row}"
         );
     }
-    let (ids, values) = outcome.weights_sorted();
-    let weights: HashMap<u32, f64> = ids.into_iter().zip(values).collect();
+    let weights: HashMap<u32, f64> = (0..outcome.len())
+        .filter_map(|position| {
+            outcome
+                .weight(position)
+                .map(|weight| (outcome.id(position), weight))
+        })
+        .collect();
     check_weights(label, run, &rescaled(data, &weights));
 }
 
@@ -491,7 +490,7 @@ fn check_full(label: &str, run: &Run, data: &Data, outcome: &SubclassedUnits, ke
     }
 }
 
-fn check_optimal(label: &str, run: &Run, data: &Data, outcome: &MatchOutcome, kept: &[usize]) {
+fn check_optimal(label: &str, run: &Run, data: &Data, outcome: &PassOutcome, kept: &[usize]) {
     let reference = run.pairs.as_ref().expect("pairs");
     let r_pairs: Vec<(usize, usize)> = reference
         .treated
@@ -534,7 +533,7 @@ fn check_optimal(label: &str, run: &Run, data: &Data, outcome: &MatchOutcome, ke
     }
 }
 
-fn check_genetic(label: &str, run: &Run, outcome: &MatchOutcome) {
+fn check_genetic(label: &str, run: &Run, outcome: &PassOutcome) {
     let reference = run.pairs.as_ref().expect("pairs");
     let mut ours: HashMap<usize, BTreeSet<usize>> = HashMap::new();
     for pair in &outcome.pairs {
@@ -569,13 +568,7 @@ fn trimmed_units_and_results_equal_matchit_for_each_method() {
             "{} {} reestimate {} {}",
             run.method, run.policy, run.reestimate, run.estimand
         );
-        let output = run_spec(
-            &spec_of(run),
-            SpecInput::Standard {
-                cases: &anchors,
-                controls: &candidates,
-            },
-        )
+        let output = run_spec(&spec_of(run), &anchors, &candidates)
         .unwrap_or_else(|error| panic!("{label}: {error}"));
         let discarded: BTreeSet<usize> = run.discarded.iter().copied().collect();
         let kept: Vec<usize> = (1..=reference.data.treat.len())
@@ -595,7 +588,7 @@ fn trimmed_units_and_results_equal_matchit_for_each_method() {
                 check_matchit_cutpoints_include_discarded(&label, run, &reference.data);
                 if run.reestimate
                     && outcome
-                        .quantile_cuts
+                        .quantile_cuts()
                         .iter()
                         .zip(run.q_cut_with_discard.as_ref().expect("cuts"))
                         .any(|(a, b)| (a - b).abs() > 1e-6)
@@ -619,10 +612,13 @@ fn trimmed_units_and_results_equal_matchit_for_each_method() {
                     r_partition(expected),
                     "{label}: partition"
                 );
-                let (ids, values) = outcome
-                    .weights_sorted(Estimand::Att)
-                    .expect("weights for att");
-                let weights: HashMap<u32, f64> = ids.into_iter().zip(values).collect();
+                let weights: HashMap<u32, f64> = (0..outcome.len())
+                    .filter_map(|position| {
+                        outcome
+                            .weight(Estimand::Att, position)
+                            .map(|weight| (outcome.id(position), weight))
+                    })
+                    .collect();
                 check_weights(&label, run, &rescaled(&reference.data, &weights));
             }
             SpecOutput::Pairs {
@@ -690,13 +686,7 @@ fn trimming_counts_match_the_listed_units() {
     let reference = reference();
     let (anchors, candidates) = units(&reference.data);
     for run in reference.runs.iter().filter(|run| run.method == "optimal") {
-        let SpecOutput::Pairs { outcome, .. } = run_spec(
-            &spec_of(run),
-            SpecInput::Standard {
-                cases: &anchors,
-                controls: &candidates,
-            },
-        )
+        let SpecOutput::Pairs { outcome, .. } = run_spec(&spec_of(run), &anchors, &candidates)
         .expect("valid spec") else {
             panic!("expected pairs");
         };

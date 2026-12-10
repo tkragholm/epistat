@@ -1112,6 +1112,63 @@ impl Balance {
             .collect()
     }
 
+    /// The improvement of the numeric rows of a report on records, for the
+    /// reference tests that compare the report with R.
+    #[cfg(test)]
+    pub(crate) fn improvement_of_report(
+        report: &crate::types::BalanceReport,
+    ) -> Vec<NumericImprovement> {
+        let stats = |mean_case, mean_control, smd, var_ratio, ecdf: (_, _), eqq: (_, _)| Stats {
+            mean_case,
+            mean_control,
+            smd,
+            var_ratio,
+            ecdf_mean: ecdf.0,
+            ecdf_max: ecdf.1,
+            eqq_mean: eqq.0,
+            eqq_max: eqq.1,
+        };
+        let rows = report
+            .numeric
+            .iter()
+            .map(|row| BalanceRow {
+                term: row.name.clone(),
+                covariate: Some(row.name.clone()),
+                level: None,
+                kind: TermKind::Continuous,
+                before: stats(
+                    row.mean_case_pre,
+                    row.mean_control_pre,
+                    row.smd_pre,
+                    row.var_ratio_pre,
+                    (row.ecdf_mean_diff_pre, row.ecdf_max_diff_pre),
+                    (row.eqq_mean_diff_pre, row.eqq_max_diff_pre),
+                ),
+                after: stats(
+                    row.mean_case_post,
+                    row.mean_control_post,
+                    row.smd_post,
+                    row.var_ratio_post,
+                    (row.ecdf_mean_diff_post, row.ecdf_max_diff_post),
+                    (row.eqq_mean_diff_post, row.eqq_max_diff_post),
+                ),
+                pair_distance: None,
+                raw_pair_distance: None,
+            })
+            .collect();
+        Self {
+            rows,
+            sample_sizes: SampleSizeTable::default(),
+            estimand: Estimand::Att,
+            risk_set: false,
+            sampled: false,
+            pair_distances: false,
+            across_subclasses: false,
+            options: BalanceOptions::default(),
+        }
+        .improvement()
+    }
+
     /// The checks of the thresholds after matching, one per term that is
     /// checked on anything, in the order of the rows, as `bal.tab()`'s
     /// `M.Threshold`, `V.Threshold` and `KS.Threshold` columns.

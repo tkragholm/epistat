@@ -1290,15 +1290,9 @@ mod tests {
 
     /// The subclasses of a full match as they were built with maps keyed by id,
     /// kept to check the columns against.
-    #[expect(
-        deprecated,
-        reason = "the reference builds the deprecated table it checks"
-    )]
     mod reference {
         use super::*;
         use crate::matching::subclassification::subclass_weight_for_estimand;
-        use crate::matching::weights::{UnitRole, UnitWeightSet};
-        use crate::output::{MatchData, Units};
         use std::collections::HashMap;
 
         pub struct Maps {
@@ -1339,7 +1333,7 @@ mod tests {
             let mut candidate_effect = HashMap::new();
             let mut population_effect = HashMap::new();
             for (id, is_case, subclass) in case_flags {
-                let Some(share) = subclasses[subclass].subclass_propensity else {
+                let Some(share) = subclasses[subclass].subclass_propensity() else {
                     continue;
                 };
                 anchor_effect.insert(
@@ -1372,59 +1366,10 @@ mod tests {
                 ate_weights: population_effect,
             }
         }
-
-        pub fn match_data(
-            maps: &Maps,
-            units: &Units,
-            weights: &HashMap<u32, f64>,
-            normalize: bool,
-            drop_unmatched: bool,
-        ) -> MatchData {
-            let mut set = UnitWeightSet::default();
-            for (id, is_case) in units.ids().iter().zip(units.case_flags()) {
-                let Some(weight) = weights.get(id) else {
-                    continue;
-                };
-                if *is_case {
-                    set.case.insert(*id, *weight);
-                } else {
-                    set.control.insert(*id, *weight);
-                }
-            }
-            let set = if normalize { set.normalized() } else { set };
-            let mut out = MatchData {
-                id: Vec::new(),
-                role: Vec::new(),
-                weight: Vec::new(),
-                subclass: Vec::new(),
-            };
-            for (id, is_case) in units.ids().iter().zip(units.case_flags()) {
-                let group = if *is_case { &set.case } else { &set.control };
-                let weight = group.get(id).copied();
-                if weight.is_none() && drop_unmatched {
-                    continue;
-                }
-                out.id.push(*id);
-                out.role.push(if *is_case {
-                    UnitRole::Case
-                } else {
-                    UnitRole::Control
-                });
-                out.weight.push(weight.unwrap_or(0.0));
-                out.subclass.push(
-                    weight
-                        .and_then(|_| maps.assignments.get(id))
-                        .map(|subclass| subclass + 1),
-                );
-            }
-            out
-        }
     }
 
     #[test]
-    #[expect(deprecated, reason = "the reference is the deprecated table")]
     fn the_columns_equal_the_maps_keyed_by_id() {
-        use crate::output::Units;
         use crate::types::BaseRecord;
         let mut state = 99_u64;
         let mut below = move |bound: usize| {
@@ -1478,29 +1423,6 @@ mod tests {
                         new.weight(estimand, position),
                         map.get(&new.id(position)).copied(),
                         "{round} {estimand:?}"
-                    );
-                }
-                // Rows in a shuffled data order.
-                let mut order: Vec<usize> = (0..new.len()).collect();
-                for i in (1..order.len()).rev() {
-                    order.swap(i, below(i + 1));
-                }
-                let units = Units::new(
-                    order.iter().map(|p| new.id(*p)).collect(),
-                    order.iter().map(|p| new.is_case(*p)).collect(),
-                )
-                .unwrap();
-                for (normalize, drop_unmatched) in [(true, true), (false, false), (true, false)] {
-                    assert_eq!(
-                        new.match_data_for(&units, estimand, normalize, drop_unmatched),
-                        Some(reference::match_data(
-                            &old,
-                            &units,
-                            map,
-                            normalize,
-                            drop_unmatched
-                        )),
-                        "{round} {estimand:?} {normalize} {drop_unmatched}"
                     );
                 }
             }

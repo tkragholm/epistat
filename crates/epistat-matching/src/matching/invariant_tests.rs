@@ -2,7 +2,7 @@
 //! used twice without replacement, and the same pairs from equal requests.
 
 use crate::constraints::Constraint;
-use crate::matching::{StandardMatchRequest, match_standard};
+use crate::matching::engine::{StandardMatchRequest, match_standard};
 use crate::role_transition::{TransitionMatchRequest, match_transition_ordered};
 use crate::test_utils::code;
 use crate::{

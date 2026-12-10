@@ -87,6 +87,19 @@ pub(crate) fn balance_summary<R: CovariateRecord>(
     Ok(compute_summary(cases, controls, weights, options, true))
 }
 
+/// The balance report of the pairs of an outcome, for the tests that read
+/// the report on records.
+#[cfg(test)]
+pub(crate) fn balance_report<R: CovariateRecord>(
+    cases: &[R],
+    controls: &[R],
+    outcome: &crate::PassOutcome,
+    options: &BalanceReportOptions,
+) -> Result<BalanceReport, Error> {
+    let weights = BalanceWeights::from_outcome(outcome)?;
+    Ok(compute_summary(cases, controls, &weights, options, false).report)
+}
+
 fn compute_summary<R: CovariateRecord>(
     cases: &[R],
     controls: &[R],
@@ -1810,11 +1823,6 @@ mod tests {
         assert_eq!(numeric.var_ratio_pre, None);
         assert_eq!(numeric.smd_post, None);
         assert_eq!(numeric.var_ratio_post, None);
-
-        let summary = balance_threshold_summary(&report, &BalanceThresholds::default());
-        assert_eq!(summary.numeric[0].smd_post_ok, Some(false));
-        assert_eq!(summary.numeric[0].var_ratio_post_ok, Some(false));
-        assert!(!summary.all_enabled_checks_ok);
     }
 
     #[test]
@@ -1841,92 +1849,6 @@ mod tests {
         assert_eq!(numeric.smd_post, None);
         assert_eq!(numeric.ecdf_max_diff_post, None);
         assert_eq!(numeric.eqq_mean_diff_post, None);
-    }
-
-    #[test]
-    fn threshold_summary_reports_pass_and_fail() {
-        let report = BalanceReport {
-            numeric: vec![NumericBalance {
-                name: "x".to_string(),
-                mean_case_pre: Some(0.0),
-                mean_control_pre: Some(0.0),
-                smd_pre: Some(0.0),
-                var_ratio_pre: Some(1.0),
-                ecdf_mean_diff_pre: Some(0.0),
-                ecdf_max_diff_pre: Some(0.0),
-                eqq_mean_diff_pre: Some(0.0),
-                eqq_max_diff_pre: Some(0.0),
-                mean_case_post: Some(0.0),
-                mean_control_post: Some(0.0),
-                smd_post: Some(0.05),
-                var_ratio_post: Some(1.0),
-                ecdf_mean_diff_post: Some(0.02),
-                ecdf_max_diff_post: Some(0.06),
-                eqq_mean_diff_post: Some(0.03),
-                eqq_max_diff_post: Some(0.40),
-            }],
-            categorical: Vec::new(),
-        };
-
-        let passing = balance_threshold_summary(
-            &report,
-            &BalanceThresholds {
-                eqq_max_diff_max: Some(0.5),
-                ..BalanceThresholds::default()
-            },
-        );
-        assert!(passing.all_enabled_checks_ok);
-        assert_eq!(passing.numeric[0].smd_post_ok, Some(true));
-        assert_eq!(passing.numeric[0].eqq_max_diff_post_ok, Some(true));
-
-        let failing = balance_threshold_summary(
-            &report,
-            &BalanceThresholds {
-                ecdf_max_diff_max: Some(0.05),
-                ..BalanceThresholds::default()
-            },
-        );
-        assert!(!failing.all_enabled_checks_ok);
-        assert_eq!(failing.numeric[0].ecdf_max_diff_post_ok, Some(false));
-    }
-
-    #[test]
-    fn threshold_summary_supports_disabling_checks() {
-        let report = BalanceReport {
-            numeric: vec![NumericBalance {
-                name: "x".to_string(),
-                mean_case_pre: Some(0.0),
-                mean_control_pre: Some(0.0),
-                smd_pre: Some(0.0),
-                var_ratio_pre: Some(1.0),
-                ecdf_mean_diff_pre: Some(0.0),
-                ecdf_max_diff_pre: Some(0.0),
-                eqq_mean_diff_pre: Some(0.0),
-                eqq_max_diff_pre: Some(0.0),
-                mean_case_post: Some(0.0),
-                mean_control_post: Some(0.0),
-                smd_post: Some(5.0),
-                var_ratio_post: Some(5.0),
-                ecdf_mean_diff_post: Some(5.0),
-                ecdf_max_diff_post: Some(5.0),
-                eqq_mean_diff_post: Some(5.0),
-                eqq_max_diff_post: Some(5.0),
-            }],
-            categorical: Vec::new(),
-        };
-
-        let summary = balance_threshold_summary(
-            &report,
-            &BalanceThresholds {
-                smd_abs_max: None,
-                var_ratio_min: None,
-                var_ratio_max: None,
-                ecdf_max_diff_max: None,
-                eqq_max_diff_max: None,
-            },
-        );
-        assert!(summary.all_enabled_checks_ok);
-        assert_eq!(summary.numeric[0].smd_post_ok, None);
     }
 
     fn numeric_record(id: &str, age: f64, region: &str) -> BalanceRecord {
@@ -2066,42 +1988,6 @@ mod tests {
         assert!((age.mean_control_post.unwrap() - mean).abs() < 1e-12);
         let ess = summary.sample_sizes.controls.all_ess.unwrap();
         assert!((ess - 25.0 / 11.0).abs() < 1e-12);
-    }
-
-    #[test]
-    fn improvement_is_none_where_the_statistic_is_zero_before_matching() {
-        let report = BalanceReport {
-            numeric: vec![
-                NumericBalance {
-                    name: "a".to_string(),
-                    smd_pre: Some(0.4),
-                    smd_post: Some(-0.1),
-                    var_ratio_pre: Some(2.0),
-                    var_ratio_post: Some(1.0),
-                    ecdf_mean_diff_pre: Some(0.0),
-                    ecdf_mean_diff_post: Some(0.0),
-                    ecdf_max_diff_pre: Some(0.2),
-                    ecdf_max_diff_post: None,
-                    ..NumericBalance::default()
-                },
-                NumericBalance {
-                    name: "b".to_string(),
-                    var_ratio_pre: Some(0.5),
-                    var_ratio_post: Some(1.25),
-                    ..NumericBalance::default()
-                },
-            ],
-            categorical: Vec::new(),
-        };
-        let improvement = balance_improvement(&report);
-        let a = &improvement.numeric[0];
-        assert!((a.smd.unwrap() - 75.0).abs() < 1e-12);
-        assert!((a.var_ratio.unwrap() - 100.0).abs() < 1e-12);
-        assert_eq!(a.ecdf_mean, None);
-        assert_eq!(a.ecdf_max, None);
-        // A ratio of 0.5 is as far from 1 as a ratio of 2, so 1.25 is closer.
-        let expected = 100.0 * (0.5_f64.ln().abs() - 1.25_f64.ln().abs()) / 0.5_f64.ln().abs();
-        assert!((improvement.numeric[1].var_ratio.unwrap() - expected).abs() < 1e-12);
     }
 
     #[test]
@@ -2289,7 +2175,7 @@ mod tests {
             } else {
                 case.variance
                     .zip(control.variance)
-                    .and_then(|(a, b)| variance_ratio(a, b))
+                    .and_then(|(a, b)| statistic(variance_ratio(a, b)))
             }
         };
 
@@ -2304,7 +2190,7 @@ mod tests {
                     .iter()
                     .map(|unit| (unit.value, unit.is_case, unit.weight(matched)))
                     .collect_vec();
-                split_pair(ecdf_distance_weighted(&points))
+                split_pair(statistic(ecdf_distance_weighted(&points)))
             }
         };
         let eqq = |matched: bool, case: GroupMoments, control: GroupMoments| {
@@ -2321,12 +2207,12 @@ mod tests {
                 };
                 let ((case_values, case_weights), (control_values, control_weights)) =
                     (group(true), group(false));
-                split_pair(eqq_distance_weighted(
+                split_pair(statistic(eqq_distance_weighted(
                     &case_values,
                     &case_weights,
                     &control_values,
                     &control_weights,
-                ))
+                )))
             }
         };
         let (ecdf_mean_diff_pre, ecdf_max_diff_pre) = ecdf(false, case_pre, control_pre);

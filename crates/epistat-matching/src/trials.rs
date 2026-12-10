@@ -1291,7 +1291,7 @@ mod tests {
     use crate::types::BaseRecord;
 
     fn day(n: u64) -> Day {
-        Day::from_civil(2020, 1, 1)
+        Day::civil(2020, 1, 1)
             .expect("valid")
             .checked_add_days(i64::try_from(n * 30).expect("a small count"))
             .expect("in range")
@@ -1329,7 +1329,7 @@ mod tests {
 
     fn person(id: &str, rows: &[(i64, bool, Option<bool>, bool)]) -> TrialPerson<BaseRecord> {
         TrialPerson {
-            record: BaseRecord::new(code(id), Day::from_civil(1980, 1, 1).expect("valid")),
+            record: BaseRecord::new(code(id), Day::civil(1980, 1, 1).expect("valid")),
             periods: rows
                 .iter()
                 .map(|&(period, eligible, treatment, event)| TrialPeriod {
@@ -1505,7 +1505,7 @@ mod tests {
         (0..n)
             .map(|i| {
                 let birth = crate::test_utils::days_after(
-                    Day::from_civil(2012, 1, 1).expect("valid"),
+                    Day::civil(2012, 1, 1).expect("valid"),
                     next(1500),
                 );
                 let high = u32::try_from(next(1 << 11)).expect("11 bits") << 20;

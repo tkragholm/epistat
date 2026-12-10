@@ -25,24 +25,17 @@
 //! 4. `run_spec` with a Mahalanobis distance reproduces MatchIt's
 //!    `distance = "mahalanobis"` partition and weights.
 
-#![expect(
-    deprecated,
-    reason = "the tests check the deprecated items until they are removed"
-)]
-
-use crate::codes;
-use crate::r_reference;
+use super::codes;
+use super::r_reference;
 use codes::code;
 
 use epistat_core::Day;
 use epistat_core::Estimand;
 use epistat_matching::Error;
-use epistat_matching::spec::{DistanceSpec, MatchMethod};
-use epistat_matching::{
-    BalanceRecord, CovariateValue, MatchSpec, QuickMatchOptions, SeedMethod, SpecInput, SpecOutput,
-    SubclassedUnits, quick_clusters, quick_match_subclasses, run_spec,
-};
-use epistat_matching::{BaseRecord, MatchingRecord};
+use crate::spec::{DistanceSpec, MatchMethod};
+use crate::spec::{MatchSpec, SpecOutput, run_spec};
+use epistat_matching::engine::{BalanceRecord, CovariateValue, QuickMatchOptions, SeedMethod, SubclassedUnits, quick_clusters, quick_match_subclasses};
+use epistat_matching::engine::{BaseRecord, MatchingRecord};
 
 use epistat_testkit::Tolerance;
 use r_reference::{Versions, assert_r_version, reference as load_reference};
@@ -138,7 +131,7 @@ fn same_partition(a: &[Option<usize>], b: &[Option<usize>]) -> bool {
 
 fn options_of(run: &QmRun) -> QuickMatchOptions {
     QuickMatchOptions {
-        min_cases: run.min_cases,
+        min_treated: run.min_cases,
         min_controls: run.min_controls,
         size: run.size,
         caliper: run.caliper,
@@ -188,9 +181,9 @@ fn assert_constraints(labels: &[Option<usize>], anchor: &[bool], options: &Quick
     }
     let size = options
         .size
-        .unwrap_or(options.min_cases + options.min_controls);
+        .unwrap_or(options.min_treated + options.min_controls);
     for subclass in 0..count {
-        assert!(anchors[subclass] >= options.min_cases, "anchors");
+        assert!(anchors[subclass] >= options.min_treated, "anchors");
         assert!(candidates[subclass] >= options.min_controls, "candidates");
         assert!(anchors[subclass] + candidates[subclass] >= size, "size");
     }
@@ -361,7 +354,7 @@ fn largest_distance_is_within_four_times_the_optimum() {
 }
 
 fn units(data: &Dataset, point_of: &[Vec<f64>]) -> (Vec<BaseRecord>, Vec<BaseRecord>) {
-    let birth = Day::from_civil(2000, 1, 1).expect("valid date");
+    let birth = Day::civil(2000, 1, 1).expect("valid date");
     let mut anchors = Vec::new();
     let mut candidates = Vec::new();
     for (row, treat) in data.treat.iter().enumerate() {
@@ -428,10 +421,12 @@ fn check_against_matchit(
         .collect();
     assert!(same_partition(&ours, &run.subclass), "{label}: partition");
     let weights: HashMap<u32, f64> = {
-        let (ids, values) = got
-            .weights_sorted(estimand_of(&run.estimand))
-            .expect("weights");
-        ids.into_iter().zip(values).collect()
+        // The weights of the kept units by id.
+(0..got.len())
+.filter_map(|position| {
+got.weight(estimand_of(&run.estimand), position).map(|weight| (got.id(position), weight))
+})
+.collect()
     };
     let unscaled: Vec<Option<f64>> = (0..n)
         .map(|row| weights.get(&code(&format!("u{row}"))).copied())
@@ -505,7 +500,7 @@ fn mahalanobis_spec_equals_matchit() {
         .iter()
         .find(|d| d.name == "mahal_120")
         .expect("data set");
-    let birth = Day::from_civil(2000, 1, 1).expect("valid date");
+    let birth = Day::civil(2000, 1, 1).expect("valid date");
     let mut anchors = Vec::new();
     let mut candidates = Vec::new();
     for (row, treat) in data.treat.iter().enumerate() {
@@ -536,13 +531,7 @@ fn mahalanobis_spec_equals_matchit() {
         };
         spec.quick.seed_method = seed_method(&run.seed_method);
         check_against_matchit(data, run, |_, _| {
-            match run_spec(
-                &spec,
-                SpecInput::Standard {
-                    cases: &anchors,
-                    controls: &candidates,
-                },
-            )
+            match run_spec(&spec, &anchors, &candidates)
             .expect("runs")
             {
                 SpecOutput::Quick(outcome) => *outcome,
@@ -596,7 +585,7 @@ fn time_on_a_line_and_in_the_plane() {
             for (min_cases, min_controls, size) in [(1, 1, None), (2, 3, Some(7))] {
                 for method in [SeedMethod::InwardsUpdating, SeedMethod::Lexical] {
                     let options = QuickMatchOptions {
-                        min_cases,
+                        min_treated: min_cases,
                         min_controls,
                         size,
                         caliper: None,

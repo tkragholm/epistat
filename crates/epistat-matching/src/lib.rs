@@ -221,6 +221,11 @@
 //! | the views, [`engine::MatchJob`], the record traits and the methods' functions at the root | [`engine`] |
 #![warn(missing_docs)]
 
+// The unit tests that share the integration tests' helpers name the crate
+// as those helpers do.
+#[cfg(test)]
+extern crate self as epistat_matching;
+
 // ---------------------------------------------------------------------------
 // Shared builder-setter macros, which remove identical 3-line setter bodies
 // that arise from the builder pattern on structs with a `reason` or
@@ -419,6 +424,8 @@ pub(crate) const fn days_from_ce(day: Day) -> f64 {
 pub mod abadie_imbens;
 mod balance;
 mod cohort;
+#[cfg(test)]
+mod cohort_rows_tests;
 pub mod constraints;
 mod door;
 pub use door::{EffectFit, MatchGroups, MatchOutcome, MatchedEffect};
@@ -441,6 +448,10 @@ mod role_transition;
 pub mod sensitivity;
 mod sorting;
 mod spec;
+#[cfg(test)]
+mod reference_tests;
+#[cfg(test)]
+mod thread_tests;
 pub mod treatment;
 mod trials;
 mod types;

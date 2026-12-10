@@ -1978,10 +1978,6 @@ pub(crate) fn match_nearest<R: MatchingRecord, G: ConstraintGroup<R> + ?Sized>(
     )
 }
 
-#[expect(
-    deprecated,
-    reason = "the tests check the deprecated items until they are removed"
-)]
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1990,7 +1986,8 @@ mod tests {
         OrderSpec, TransformSpec,
     };
     use crate::test_utils::code;
-    use crate::{BalanceRecord, CovariateValue, SpecOutput};
+    use crate::spec::SpecOutput;
+    use crate::{BalanceRecord, CovariateValue};
 
     #[test]
     fn the_bitmap_availability_agrees_with_the_union_find_forests() {
@@ -2069,7 +2066,7 @@ mod tests {
     /// scan chunk, so the scan is split.
     #[test]
     fn vector_searches_equal_the_pair_by_pair_scan() {
-        use crate::{MatchSpec, SpecInput, run_spec};
+        use crate::spec::{MatchSpec, run_spec};
         use std::sync::Mutex;
         use std::sync::atomic::Ordering;
         static SERIAL: Mutex<()> = Mutex::new(());
@@ -2153,13 +2150,7 @@ mod tests {
                             .build()
                             .expect("thread pool");
                         let out = pool.install(|| {
-                            run_spec(
-                                &spec,
-                                SpecInput::Standard {
-                                    cases: anchors,
-                                    controls: candidates,
-                                },
-                            )
+                            run_spec(&spec, anchors, candidates)
                         });
                         SEARCH_FOR_TESTS.store(0, Ordering::Relaxed);
                         match out.expect("match") {

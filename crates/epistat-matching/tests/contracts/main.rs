@@ -21,7 +21,4 @@ mod optimal_scale;
 mod options_serde;
 mod score_inputs;
 mod scores_by_position;
-mod spec;
-mod spec_validation;
-mod threads;
 mod threads_multi;

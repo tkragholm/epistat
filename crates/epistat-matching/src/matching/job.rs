@@ -747,10 +747,6 @@ fn birth_window<R: MatchingRecord>(
     })
 }
 
-#[expect(
-    deprecated,
-    reason = "the tests check the deprecated items until they are removed"
-)]
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -805,55 +801,6 @@ mod tests {
         assert_eq!((limited.matched_cases, limited.pairs.len()), (0, 0));
     }
 
-    /// Sex stored under another key is an error, not a run in which every
-    /// control is refused.
-    #[test]
-    fn a_gender_match_needs_cases_and_controls_with_the_sex_key() {
-        use crate::types::RoleTransitionRecord;
-
-        let person = |id: &str, key: &str| {
-            let mut record = BaseRecord::new(code(id), date(2010, 1, 1));
-            record.strata.insert(key.to_string(), "F".to_string());
-            record
-        };
-        let ratio = MatchRatio::new(1).expect("non-zero ratio");
-        let cases = vec![person("a1", "sex")];
-        let controls = vec![person("c1", "gender")];
-        assert_eq!(
-            MatchJob::new_standard(&cases, &controls, Seed(1))
-                .with_ratio(ratio)
-                .with_gender_match()
-                .run()
-                .unwrap_err(),
-            Error::MissingStratum {
-                key: "sex".to_string(),
-                group: "control"
-            }
-        );
-        let records = vec![
-            RoleTransitionRecord::from_record(person("a1", "gender"), Some(date(2012, 1, 1))),
-            RoleTransitionRecord::from_record(person("c1", "sex"), None),
-        ];
-        assert_eq!(
-            MatchJob::new_transition(&records, Seed(1))
-                .with_ratio(ratio)
-                .with_gender_match()
-                .run()
-                .unwrap_err(),
-            Error::MissingStratum {
-                key: "sex".to_string(),
-                group: "case"
-            }
-        );
-        let both = vec![person("c1", "sex")];
-        let outcome = MatchJob::new_standard(&cases, &both, Seed(1))
-            .with_ratio(ratio)
-            .with_gender_match()
-            .run()
-            .expect("both groups carry the key");
-        assert_eq!(outcome.pairs.len(), 1);
-    }
-
     #[test]
     fn with_replacement_counts_anchors_without_candidates_as_unmatched() {
         let anchors = vec![
@@ -897,7 +844,7 @@ mod tests {
     }
 
     #[test]
-    fn match_job_with_gender_match_helper() {
+    fn match_job_with_an_exact_constraint_on_sex() {
         let mut a1 = BaseRecord::new(code("a1"), date(2010, 1, 1));
         a1.strata.insert("sex".to_string(), "M".to_string());
 
@@ -912,7 +859,7 @@ mod tests {
 
         let result = MatchJob::new_standard(&anchors, &candidates, Seed(42))
             .with_ratio(MatchRatio::new(1).expect("non-zero ratio"))
-            .with_gender_match()
+            .with_constraint(crate::constraints::ExactMatchConstraint::on_key("sex"))
             .run()
             .expect("a valid job");
 

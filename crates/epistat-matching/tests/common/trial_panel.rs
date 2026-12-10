@@ -5,7 +5,7 @@
 
 use epistat_core::Day;
 use epistat_core::Panel;
-use epistat_matching::{MatchingRecord, TrialOptions, TrialPanel, expand_trial_columns};
+use epistat_matching::engine::{MatchingRecord, TrialOptions, TrialPanel, expand_trial_columns};
 
 /// One period of one person.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

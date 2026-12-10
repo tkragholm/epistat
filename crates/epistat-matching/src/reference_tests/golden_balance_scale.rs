@@ -13,18 +13,10 @@
 //! Elsewhere the test computes them and, when `EPISTAT_HASH_OUT` is set,
 //! appends them to that file.
 
-#![expect(
-    deprecated,
-    reason = "the tests check the deprecated items until they are removed"
-)]
-
 use epistat_core::Estimand;
 use epistat_core::{Codes, Day};
-use epistat_matching::{
-    BalanceRecord, BalanceReportOptions, BalanceSummary, BalanceWeights, Cohort, CohortRow,
-    CovariateValue, MatchedPair, NumericBalanceTransform, SupplementalBalanceCovariates,
-    UnitWeightSet, balance_summary,
-};
+use crate::balance::{BalanceWeights, balance_summary};
+use epistat_matching::engine::{BalanceRecord, BalanceReportOptions, BalanceSummary, Cohort, CohortRow, CovariateValue, MatchedPair, NumericBalanceTransform, SupplementalBalanceCovariates, UnitWeightSet};
 use epistat_testkit::{Fingerprint, SplitMix64, on_threads};
 use rapidhash::RapidHashMap;
 use std::collections::HashMap;
@@ -41,7 +33,7 @@ fn hash(summary: &BalanceSummary) -> u64 {
 }
 
 fn date() -> Day {
-    Day::from_civil(2001, 2, 3).expect("a date")
+    Day::civil(2001, 2, 3).expect("a date")
 }
 
 /// Every seventh unit a case, the next unit its paired control with weight

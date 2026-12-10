@@ -33,20 +33,14 @@
 //! 1e-12. The differences are means and standard deviations of up to 614
 //! values and are compared to 1e-10 relative.
 
-#![expect(
-    deprecated,
-    reason = "the tests check the deprecated items until they are removed"
-)]
-
-use crate::codes;
-use crate::r_reference;
+use super::codes;
+use super::r_reference;
 
 use epistat_core::Estimand;
-use epistat_matching::spec::{DistanceSpec, MatchMethod};
-use epistat_matching::{
-    BalanceRecord, BalanceReportOptions, CovariateValue, MatchSpec, MatchWeightMethod, SpecInput,
-    SpecOutput, balance_report, run_spec,
-};
+use crate::spec::{DistanceSpec, MatchMethod};
+use crate::balance::balance_report;
+use crate::spec::{MatchSpec, SpecOutput, run_spec};
+use epistat_matching::engine::{BalanceRecord, BalanceReportOptions, CovariateValue, MatchWeightMethod};
 use epistat_testkit::Tolerance;
 use r_reference::{Versions, assert_r_version, covariate_unit, reference};
 use serde::Deserialize;
@@ -239,10 +233,8 @@ fn atc_pairs_weights_and_balance_agree_with_matchit_and_cobalt() {
         }
         let SpecOutput::Pairs { outcome, .. } = run_spec(
             &spec(run, &units, &reference.matrix),
-            SpecInput::Standard {
-                cases: &controls,
-                controls: &treated,
-            },
+            &controls,
+            &treated,
         )
         .unwrap_or_else(|error| panic!("{label}: {error}")) else {
             panic!("{label}: expected pairs");
@@ -274,7 +266,7 @@ fn atc_pairs_weights_and_balance_agree_with_matchit_and_cobalt() {
         let normalized = raw.normalized();
         let exact = Tolerance::exact().abs(1e-12);
         for (row, (id, treat)) in run.ids.iter().zip(&run.treat).enumerate() {
-            let weight_of = |set: &epistat_matching::UnitWeightSet| {
+            let weight_of = |set: &epistat_matching::engine::UnitWeightSet| {
                 if *treat == 0 {
                     set.case_weight(units.labels.code(id))
                 } else {

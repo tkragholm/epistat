@@ -1415,7 +1415,7 @@ mod tests {
                 .wrapping_add(1_442_695_040_888_963_407);
             usize::try_from((state >> 33) % u64::try_from(bound).unwrap()).unwrap()
         };
-        let first = Day::from_civil(1990, 1, 1).unwrap();
+        let first = Day::civil(1990, 1, 1).unwrap();
         for n in [0_usize, 1, 5, 4095, 4096, 4097, 30_000] {
             let mut ranks: Vec<u32> = (0..u32::try_from(n).unwrap()).collect();
             for i in (1..n).rev() {
@@ -1442,10 +1442,10 @@ mod tests {
     #[test]
     fn age_limit_agrees_with_adding_whole_years_to_the_birth_date() {
         for birth in [
-            Day::from_civil(2000, 2, 29).unwrap(),
-            Day::from_civil(2001, 2, 28).unwrap(),
-            Day::from_civil(2003, 12, 31).unwrap(),
-            Day::from_civil(2004, 3, 1).unwrap(),
+            Day::civil(2000, 2, 29).unwrap(),
+            Day::civil(2001, 2, 28).unwrap(),
+            Day::civil(2003, 12, 31).unwrap(),
+            Day::civil(2004, 3, 1).unwrap(),
         ] {
             for limit in [1_u8, 4, 6, 18] {
                 let limit_date = birth.checked_add_months(i64::from(limit) * 12).unwrap();

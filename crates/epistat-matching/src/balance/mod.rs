@@ -10,6 +10,8 @@ pub use door::{
 };
 pub(crate) use input::BalanceWeights;
 pub(crate) use report::balance_summary;
+#[cfg(test)]
+pub(crate) use report::balance_report;
 
 #[cfg(feature = "bench-internals")]
 #[must_use]

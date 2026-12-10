@@ -5,11 +5,11 @@ use crate::matching::CovariateRecord;
 use crate::types::{BaseRecord, CovariateRef};
 
 fn date(y: i64, m: i64, d: i64) -> Day {
-    Day::from_civil(y, m, d).expect("a valid date")
+    Day::civil(y, m, d).expect("a valid date")
 }
 
 fn unix(y: i64, m: i64, d: i64) -> i64 {
-    Day::from_civil(y, m, d).expect("a date").unix_days()
+    Day::civil(y, m, d).expect("a date").unix_days()
 }
 
 /// The rows of a view are the records the same values make through
@@ -77,7 +77,7 @@ fn the_rows_of_a_view_equal_base_records_of_the_same_values() {
 }
 
 /// The order of a view's rows, from the codes of its ids, is the text order
-/// of the ids, for integer ids too: 10, 100, 9.
+/// of the ids, and with `CodeOrder::Text` for integer ids too: 10, 100, 9.
 #[test]
 fn the_order_from_the_codes_of_string_ids_is_the_engines() {
     let mut state = 7_u64;
@@ -108,7 +108,7 @@ fn the_order_from_the_codes_of_string_ids_is_the_engines() {
         .rows()
         .map(|row| BaseRecord::new(row.id(), birth))
         .collect();
-    let engine = IdOrder::of(&records).expect("fits");
+    let engine = crate::role_transition::IdRanks::of(&records).expect("fits");
     assert_eq!(data.id_order().by_id(), engine.by_id());
     for idx in 0..ids.len() {
         assert_eq!(data.id_order().rank(idx), engine.rank(idx));
@@ -117,12 +117,27 @@ fn the_order_from_the_codes_of_string_ids_is_the_engines() {
 
     let numbers = [10_u64, 9, 100];
     let data = TreatmentData::builder(&numbers, &[true, false, false])
+        .code_order(epistat_core::CodeOrder::Text)
         .build()
         .expect("distinct ids");
     assert_eq!(data.id_order().by_id(), &[0, 2, 1]);
     let codes: Vec<u32> = data.cohort().rows().map(|row| row.id()).collect();
     assert_eq!(codes, [0, 2, 1]);
     assert_eq!(data.cohort().label(2), Some("9"));
+}
+
+/// By default integer ids are coded by value: 9, 10, 100.
+#[test]
+fn integer_ids_are_coded_by_value_by_default() {
+    let numbers = [10_u64, 9, 100];
+    let data = TreatmentData::builder(&numbers, &[true, false, false])
+        .build()
+        .expect("distinct ids");
+    assert_eq!(data.id_order().by_id(), &[1, 0, 2]);
+    let codes: Vec<u32> = data.cohort().rows().map(|row| row.id()).collect();
+    assert_eq!(codes, [1, 0, 2]);
+    assert_eq!(data.cohort().label(0), Some("9"));
+    assert_eq!(data.cohort().label(2), Some("100"));
 }
 
 #[test]
@@ -454,18 +469,18 @@ fn the_codes_of_an_engine_outcome_read_back_to_the_ids() {
         .expect("labels")
         .expect("one pass");
     let table = matched.pair_table().expect("pairs");
-    assert_eq!(outcome.pairs.len(), table.focal.len());
+    assert_eq!(outcome.pairs.len(), table.focal().len());
     for (k, pair) in outcome.pairs.iter().enumerate() {
         assert_eq!(
             cohort.label(pair.case_id),
-            Some(ids[table.focal[k] as usize])
+            Some(ids[table.focal()[k] as usize])
         );
         assert_eq!(
             cohort.label(pair.control_id),
-            Some(ids[table.control[k] as usize])
+            Some(ids[table.control()[k] as usize])
         );
         assert_eq!(
-            cohort.code_of(ids[table.focal[k] as usize]),
+            cohort.code_of(ids[table.focal()[k] as usize]),
             Some(pair.case_id)
         );
     }

@@ -155,10 +155,9 @@ impl ImputedEffects {
 ///
 /// # Errors
 ///
-/// [`Error::TooFewSets`] for fewer than two sets and
-/// [`Error::Inference`] when the pooling fails, for instance when
+/// [`Error::TooFewSets`] for fewer than two sets, [`Error::Input`] when
 /// `df` is [`CompleteDataDf::RowsLessCoefficients`] and a data set has no more
-/// rows than coefficients.
+/// rows than coefficients, and [`Error::Inference`] when the pooling fails.
 pub fn pool_effects(
     estimates: &[EffectEstimates],
     df: CompleteDataDf,
@@ -253,4 +252,48 @@ pub fn pooled_from_matched(
 /// first set that failed, whichever thread finished first.
 fn in_set_order<T>(results: Vec<Result<T, Error>>) -> Result<Vec<T>, Error> {
     results.into_iter().collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::effects::OutcomeModel;
+    use epistat_core::Estimand;
+
+    /// The effect of one small sample whose outcome depends on `shift`.
+    fn estimates(shift: f64) -> EffectEstimates {
+        let treated = vec![true, true, true, false, false, false];
+        let outcome = vec![3.0 + shift, 4.5, 5.0, 2.0, 2.5 - shift, 3.5];
+        let sample = MatchedSample::new(
+            treated,
+            vec![1.0; 6],
+            outcome,
+            Vec::new(),
+            vec![Some(0), Some(1), Some(2), Some(0), Some(1), Some(2)],
+            (0..6).collect(),
+        )
+        .expect("a valid sample");
+        estimate_effects(
+            &sample,
+            &EffectSpec::new(OutcomeModel::Linear, Estimand::Att),
+        )
+        .expect("a fit")
+    }
+
+    /// Sets with no more rows than coefficients: the clamped rule pools with
+    /// one degree of freedom, the unclamped rule has none to give and refuses
+    /// the input.
+    #[test]
+    fn sets_without_residual_degrees_of_freedom() {
+        let mut tiny = vec![estimates(0.0), estimates(0.4), estimates(-0.3)];
+        for e in &mut tiny {
+            e.rows = e.coefficients.len();
+        }
+        let pooled = pool_effects(&tiny, CompleteDataDf::Residual).unwrap();
+        assert_eq!(pooled.complete_data_df(), Some(1.0));
+        assert!(matches!(
+            pool_effects(&tiny, CompleteDataDf::RowsLessCoefficients),
+            Err(Error::Input(_))
+        ));
+    }
 }

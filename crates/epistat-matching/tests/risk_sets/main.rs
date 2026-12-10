@@ -15,8 +15,6 @@ mod r_reference;
 #[path = "../common/trial_panel.rs"]
 mod trial_panel;
 
-mod arrow;
-mod cohort_rows;
 mod fine_balance_brute;
 mod golden;
 mod newcomer_task5;

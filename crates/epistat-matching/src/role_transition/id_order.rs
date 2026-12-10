@@ -196,7 +196,7 @@ mod tests {
     use epistat_core::Day;
 
     fn records(ids: &[u32]) -> Vec<BaseRecord> {
-        let birth = Day::from_civil(2000, 1, 1).expect("valid date");
+        let birth = Day::civil(2000, 1, 1).expect("valid date");
         ids.iter().map(|&id| BaseRecord::new(id, birth)).collect()
     }
 

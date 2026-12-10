@@ -1350,7 +1350,7 @@ mod tests {
     #[test]
     fn a_bootstrap_needs_two_replicates() {
         let sample = pairs_sample();
-        let spec = EffectSpec::new(OutcomeModel::Linear);
+        let spec = EffectSpec::new(OutcomeModel::Linear, Estimand::Att);
         assert_eq!(
             bootstrap(
                 &sample,
@@ -1372,7 +1372,7 @@ mod tests {
     #[test]
     fn a_model_without_covariates_gives_the_difference_in_means() {
         let sample = pairs_sample();
-        let out = estimate_effects(&sample, &EffectSpec::new(OutcomeModel::Linear)).unwrap();
+        let out = estimate_effects(&sample, &EffectSpec::new(OutcomeModel::Linear, Estimand::Att)).unwrap();
         // Treated mean 4.625, control mean 2.0.
         assert!((out.difference.estimate - 2.625).abs() < 1e-12);
         assert!((out.mean_treated - 4.625).abs() < 1e-12);
@@ -1384,7 +1384,7 @@ mod tests {
     fn one_cluster_has_no_covariance() {
         let mut sample = pairs_sample();
         sample.pair = vec![Some(0); 16];
-        let out = estimate_effects(&sample, &EffectSpec::new(OutcomeModel::Linear)).unwrap();
+        let out = estimate_effects(&sample, &EffectSpec::new(OutcomeModel::Linear, Estimand::Att)).unwrap();
         assert!(out.covariance.is_none());
         assert_eq!(out.difference.se, None);
     }
@@ -1393,9 +1393,9 @@ mod tests {
     fn rows_without_a_pair_need_clustering_by_unit() {
         let mut sample = pairs_sample();
         sample.pair = vec![None; 16];
-        let pair = estimate_effects(&sample, &EffectSpec::new(OutcomeModel::Linear));
-        assert_eq!(pair.unwrap_err(), Error::MissingPair { row: 0 });
-        let mut spec = EffectSpec::new(OutcomeModel::Linear);
+        let pair = estimate_effects(&sample, &EffectSpec::new(OutcomeModel::Linear, Estimand::Att));
+        assert_eq!(pair.unwrap_err().into_error(), Error::MissingPair { row: 0 });
+        let mut spec = EffectSpec::new(OutcomeModel::Linear, Estimand::Att);
         spec.clustering = Clustering::Unit;
         assert!(
             estimate_effects(&sample, &spec)
@@ -1420,15 +1420,15 @@ mod tests {
                 *w = 0.0;
             }
         }
-        let out = estimate_effects(&sample, &EffectSpec::new(OutcomeModel::Linear));
-        assert_eq!(out.unwrap_err(), Error::EmptyTarget);
+        let out = estimate_effects(&sample, &EffectSpec::new(OutcomeModel::Linear, Estimand::Att));
+        assert_eq!(out.unwrap_err().into_error(), Error::EmptyTarget);
     }
 
     #[test]
     fn a_logistic_outcome_outside_the_unit_interval_is_an_error() {
         let sample = pairs_sample();
-        let out = estimate_effects(&sample, &EffectSpec::new(OutcomeModel::Logistic));
-        assert_eq!(out.unwrap_err(), Error::Outcome { row: 0 });
+        let out = estimate_effects(&sample, &EffectSpec::new(OutcomeModel::Logistic, Estimand::Att));
+        assert_eq!(out.unwrap_err().into_error(), Error::Outcome { row: 0 });
     }
 
     #[test]
@@ -1440,40 +1440,17 @@ mod tests {
         );
         assert_eq!(dup.unwrap_err(), Error::DuplicateId { id: code("a") });
         let units = UnitData::new(vec![code("a")], vec![true], vec![1.0]).unwrap();
-        let data = MatchData {
-            id: vec![code("b")],
-            role: vec![crate::UnitRole::Case],
-            weight: vec![1.0],
-            subclass: vec![Some(1)],
-        };
+        assert_eq!(units.treatment_and_outcome(code("a")), Ok((true, 1.0)));
         assert_eq!(
-            MatchedSample::from_match_data(&data, &units).unwrap_err(),
-            Error::UnknownUnit { id: code("b") }
+            units.treatment_and_outcome(code("b")),
+            Err(Error::UnknownUnit { id: code("b") })
         );
-    }
-
-    #[test]
-    #[expect(
-        deprecated,
-        reason = "the released draws are checked against the counts"
-    )]
-    fn resamples_are_the_draws_the_counts_tally() {
-        let a = cluster_resamples(5, Bootstrap::new(20, Seed(3)));
-        assert_eq!(a, cluster_resamples(5, Bootstrap::new(20, Seed(3))));
-        assert_ne!(a, cluster_resamples(5, Bootstrap::new(20, Seed(4))));
-        for (r, draw) in a.iter().enumerate() {
-            let mut counts = vec![0_u32; 5];
-            for &c in draw {
-                counts[c] += 1;
-            }
-            assert_eq!(counts, resample_counts(5, replicate_seed(3, r as u64)));
-        }
     }
 
     #[test]
     fn the_bootstrap_summarises_its_replicates() {
         let sample = pairs_sample();
-        let spec = EffectSpec::new(OutcomeModel::Linear);
+        let spec = EffectSpec::new(OutcomeModel::Linear, Estimand::Att);
         let out = bootstrap(
             &sample,
             &spec,

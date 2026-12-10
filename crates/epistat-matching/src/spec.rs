@@ -2529,3 +2529,8 @@ mod code_keys {
         .transpose()
     }
 }
+
+#[cfg(test)]
+mod contract_tests;
+#[cfg(test)]
+mod validation_tests;

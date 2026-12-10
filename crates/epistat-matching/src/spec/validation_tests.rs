@@ -2,28 +2,24 @@
 //! finite, and time limits that a duration cannot hold are errors, and the
 //! error names the option or the unit.
 
-#![expect(
-    deprecated,
-    reason = "the tests check the deprecated items until they are removed"
-)]
-
-use crate::codes;
+#[path = "../../tests/common/codes.rs"]
+mod codes;
 use codes::code;
 
 use epistat_core::Day;
 use epistat_core::Estimand;
 use epistat_matching::Error;
-use epistat_matching::FineBalance;
-use epistat_matching::spec::{
+use epistat_matching::engine::FineBalance;
+use crate::spec::{
     BinningSpec, CardinalitySpec, CemSpec, CemVariableSpec, CovarianceSpec, CovariatesSpec,
     DistanceSpec, MatchMethod, NearestSpec, TransformSpec, VariableRatioSpec,
 };
-use epistat_matching::{BalanceRecord, SpecOutput};
-use epistat_matching::{MatchSpec, RoleTransitionRecord, SpecInput, run_spec};
+use crate::spec::{MatchSpec, SpecOutput, run_spec};
+use epistat_matching::engine::BalanceRecord;
 use std::collections::BTreeMap;
 
 fn day(day: i64) -> Day {
-    Day::from_civil(2000, 1, day).expect("valid date")
+    Day::civil(2000, 1, day).expect("valid date")
 }
 
 fn units() -> (Vec<BalanceRecord>, Vec<BalanceRecord>) {
@@ -47,13 +43,7 @@ fn units() -> (Vec<BalanceRecord>, Vec<BalanceRecord>) {
 
 fn run(spec: &MatchSpec) -> Result<SpecOutput, Error> {
     let (anchors, candidates) = units();
-    run_spec(
-        spec,
-        SpecInput::Standard {
-            cases: &anchors,
-            controls: &candidates,
-        },
-    )
+    run_spec(spec, &anchors, &candidates)
 }
 
 fn names(error: &Error, option: &str) {
@@ -194,16 +184,6 @@ fn a_distance_caliper_is_an_error_for_the_subclass_method() {
 }
 
 #[test]
-fn trial_options_outside_trial_mode_are_an_error() {
-    let mut spec = MatchSpec {
-        seed: Some(0),
-        ..MatchSpec::default()
-    };
-    spec.trials.first_period = Some(3);
-    names(&spec.validate().expect_err("standard mode"), "trials");
-}
-
-#[test]
 fn a_variable_ratio_needs_a_score_distance() {
     let spec = MatchSpec {
         method: MatchMethod::Nearest,
@@ -270,8 +250,8 @@ fn a_unit_without_a_score_is_an_error_naming_the_unit() {
     );
 }
 
-/// `match_sex` on a key that no case or no control carries is refused, in
-/// standard and in risk-set input, instead of refusing every control.
+/// `match_sex` on a key that no case or no control carries is refused instead
+/// of refusing every control.
 #[test]
 fn a_sex_key_no_case_or_control_carries_is_refused() {
     let spec = MatchSpec {
@@ -282,27 +262,6 @@ fn a_sex_key_no_case_or_control_carries_is_refused() {
     };
     assert_eq!(
         run(&spec).expect_err("no unit has the key gender"),
-        Error::MissingStratum {
-            key: "gender".to_string(),
-            group: "case",
-        }
-    );
-    let (anchors, candidates) = units();
-    let cohort: Vec<_> = anchors
-        .iter()
-        .map(|record| RoleTransitionRecord::from_record(record.clone(), Some(day(20))))
-        .chain(
-            candidates
-                .iter()
-                .map(|record| RoleTransitionRecord::from_record(record.clone(), None)),
-        )
-        .collect();
-    let risk_set = MatchSpec {
-        mode: epistat_matching::spec::MatchMode::RiskSet,
-        ..spec.clone()
-    };
-    assert_eq!(
-        run_spec(&risk_set, SpecInput::RiskSet { cohort: &cohort }).expect_err("no key"),
         Error::MissingStratum {
             key: "gender".to_string(),
             group: "case",

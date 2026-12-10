@@ -13,21 +13,17 @@
 //! `std_caliper` set for the field. The pairs are integers, so they must be
 //! equal as sets.
 
-#![expect(
-    deprecated,
-    reason = "the tests check the deprecated items until they are removed"
-)]
-
-use crate::codes;
+use super::codes;
 use codes::code;
 
 use epistat_core::Day;
-use epistat_matching::spec::{
+use crate::spec::{
     AssignmentSpec, CovariatesSpec, DiscardSpec, DistanceSpec, EstimatorSpec, LinkSpec,
     MatchMethod, MissingSpec, NearestSpec, OrderSpec, ScaleSpec, StdCaliperEach, StdCaliperSpec,
 };
-use epistat_matching::{BalanceRecord, CovariateValue, SpecOutput};
-use epistat_matching::{MatchSpec, SpecInput, run_spec};
+use crate::spec::SpecOutput;
+use epistat_matching::engine::{BalanceRecord, CovariateValue};
+use crate::spec::{MatchSpec, run_spec};
 use epistat_testkit::load_json;
 use serde::Deserialize;
 use std::collections::BTreeMap;
@@ -60,7 +56,7 @@ fn pairs_from_spec(
     case: &Case,
     reestimate: bool,
 ) -> BTreeSet<(usize, usize)> {
-    let birth = Day::from_civil(2010, 1, 1).expect("valid date");
+    let birth = Day::civil(2010, 1, 1).expect("valid date");
     let mut anchors = Vec::new();
     let mut candidates = Vec::new();
     let mut scores = BTreeMap::new();
@@ -118,13 +114,7 @@ fn pairs_from_spec(
         seed: Some(0),
         ..Default::default()
     };
-    let output = run_spec(
-        &spec,
-        SpecInput::Standard {
-            cases: &anchors,
-            controls: &candidates,
-        },
-    )
+    let output = run_spec(&spec, &anchors, &candidates)
     .expect("the spec runs");
     let SpecOutput::Pairs { outcome, .. } = output else {
         panic!("nearest matching returns pairs");

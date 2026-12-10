@@ -38,7 +38,7 @@ use epistat_core::{Col, Day};
 /// assert_eq!(DateCol::unix_days(col).null_count(), 1);
 ///
 /// // Days since 1960-01-01, as SAS stores them.
-/// let sas = [Day::from_civil(2024, 2, 29).expect("a date").sas_days()];
+/// let sas = [Day::civil(2024, 2, 29).expect("a date").sas_days()];
 /// assert_eq!(DateCol::sas_days(&sas[..]).len(), 1);
 /// # Ok::<(), epistat_core::InputError>(())
 /// ```
@@ -381,7 +381,7 @@ mod tests {
 
     #[test]
     fn day_columns_name_their_epoch() {
-        let leap = Day::from_civil(2024, 2, 29).expect("a date");
+        let leap = Day::civil(2024, 2, 29).expect("a date");
         let unix = [leap.unix_days()];
         let unix32 = [i32::try_from(leap.unix_days()).expect("fits")];
         let sas = [leap.sas_days()];

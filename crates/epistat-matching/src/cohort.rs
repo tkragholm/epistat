@@ -311,7 +311,7 @@ enum Covariate {
 /// ```
 /// use epistat_matching::{Cohort, CovariateRecord, CovariateRef, Day, MatchingRecord};
 ///
-/// let day = |d| Day::from_civil(2010, 1, d).unwrap();
+/// let day = |d| Day::civil(2010, 1, d).unwrap();
 /// let cohort = Cohort::builder(["a", "b"], vec![day(1), day(2)])
 ///     .stratum("sex", [Some("F"), None])
 ///     .numeric_field_and_covariate("x", [Some(1.5), Some(f64::NAN)])

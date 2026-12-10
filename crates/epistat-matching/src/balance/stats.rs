@@ -28,10 +28,18 @@ pub(super) fn standard_deviation(variance: f64) -> Option<f64> {
 mod tests {
     use super::*;
     use crate::matching::to_f64;
-    use epistat_epi::engine::balance::{
-        ecdf_distance as ecdf_distance_stats, eqq_distance as eqq_distance_stats,
-    };
+    use epistat_epi::engine::balance::{ecdf_distance, eqq_distance};
     use itertools::Itertools;
+
+    /// The two eCDF distances, `None` where they are undefined.
+    fn ecdf_distance_stats(case: &[f64], control: &[f64]) -> Option<(f64, f64)> {
+        ecdf_distance(case, control).ok()
+    }
+
+    /// The two eQQ distances, `None` where they are undefined.
+    fn eqq_distance_stats(case: &[f64], control: &[f64]) -> Option<(f64, f64)> {
+        eqq_distance(case, control).ok()
+    }
 
     fn quantile_from_sorted_reference(sorted: &[f64], numerator: usize, denominator: usize) -> f64 {
         if sorted.len() == 1 || denominator == 0 {

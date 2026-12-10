@@ -8,7 +8,7 @@
 //! report is computed on exactly those pairs, so the comparison does not depend
 //! on how pairs are selected.
 //!
-//! The pairs are given to `balance_report` as a `MatchOutcome`
+//! The pairs are given to `balance_report` as a `PassOutcome`
 //! whose realised estimand is the one R used, with the focal group as the
 //! cases, as the pair matchers form them: under the ATC the cases are the
 //! controls and each pair is written control first. The report derives the
@@ -37,23 +37,17 @@
 //! units, the pair distance, the improvement and interactions with factor
 //! dummies. Cramér's V is in neither MatchIt nor cobalt.
 
-#![expect(
-    deprecated,
-    reason = "the tests check the deprecated items until they are removed"
-)]
-
-use crate::codes;
-use crate::r_reference;
+use super::codes;
+use super::r_reference;
 use codes::code;
 
 use epistat_core::Day;
 use epistat_core::Estimand;
-use epistat_matching::MatchWeightMethod;
-use epistat_matching::{
-    BalanceRecord, BalanceReport, BalanceReportOptions, CovariateValue, NumericBalance,
-    NumericBalanceTransform, SupplementalBalanceCovariates, balance_report,
-};
-use epistat_matching::{MatchOutcome, MatchedPair};
+use epistat_matching::engine::MatchWeightMethod;
+use crate::balance::balance_report;
+use epistat_matching::engine::{BalanceRecord, BalanceReport, BalanceReportOptions, CovariateValue, NumericBalance, NumericBalanceTransform, SupplementalBalanceCovariates};
+use epistat_matching::PassOutcome;
+use epistat_matching::engine::MatchedPair;
 use epistat_testkit::{Tolerance, load_json, na_f64, na_f64_vec};
 use r_reference::{Versions, assert_r_version};
 use serde::Deserialize;
@@ -130,7 +124,7 @@ fn load() -> Reference {
 }
 
 fn day() -> Day {
-    Day::from_civil(2000, 1, 1).unwrap()
+    Day::civil(2000, 1, 1).unwrap()
 }
 
 struct Groups {
@@ -191,8 +185,8 @@ fn estimand(name: &str) -> Estimand {
 /// An outcome of `pairs`, each written treated first, with the focal group
 /// as the cases: the treated for the ATT and the ATE, the controls for the
 /// ATC.
-fn outcome(pairs: &[(String, String)], estimand: Estimand) -> MatchOutcome {
-    MatchOutcome::from_pairs(
+fn outcome(pairs: &[(String, String)], estimand: Estimand) -> PassOutcome {
+    PassOutcome::from_pairs(
         pairs
             .iter()
             .map(|(treated, control)| {
@@ -482,7 +476,7 @@ fn standardised_differences_before_matching_under_the_ate() {
             &sample.cases,
             &sample.controls,
             &outcome(&[], Estimand::Ate),
-            &epistat_matching::BalanceReportOptions::default(),
+            &epistat_matching::engine::BalanceReportOptions::default(),
         )
         .expect("a matched estimand");
         for row in &report.numeric {
@@ -776,7 +770,7 @@ fn covariates_without_variance_have_no_standardised_difference() {
         &sample.cases,
         &sample.controls,
         &outcome(&degenerate.pairs, Estimand::Att),
-        &epistat_matching::BalanceReportOptions::default(),
+        &epistat_matching::engine::BalanceReportOptions::default(),
     )
     .expect("a matched estimand");
     let row = |name: &str| report.numeric.iter().find(|row| row.name == name).unwrap();

@@ -73,12 +73,12 @@ impl Matched {
     ///     BaseRecord, MatchJob, MatchRatio, Matched, MatchRole, RoleTransitionRecord, Seed,
     /// };
     ///
-    /// let day = |d| Day::from_civil(2010, 1, d).unwrap();
+    /// let day = |d| Day::civil(2010, 1, d).unwrap();
     /// // The ids in text order, so the record of `ids[i]` has the code `i`.
     /// let ids = ["a", "p1", "p2"];
     /// let records: Vec<_> = (0..3_u32)
     ///     .map(|i| {
-    ///         let index = (i == 0).then(|| Day::from_civil(2012, 6, 1).unwrap());
+    ///         let index = (i == 0).then(|| Day::civil(2012, 6, 1).unwrap());
     ///         RoleTransitionRecord::from_record(BaseRecord::new(i, day(1 + i64::from(i))), index)
     ///     })
     ///     .collect();

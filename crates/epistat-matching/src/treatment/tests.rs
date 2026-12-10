@@ -2,8 +2,8 @@
 //! unmatched units, and the door against `run_spec` on the same data.
 
 use super::*;
-use crate::matched::{MatchKind, Role, Unmatched};
-use crate::spec::{SpecInput, SpecOutput, run_spec};
+use crate::matched::{MatchKind, MatchRole as Role, Unmatched};
+use crate::spec::{SpecOutput, run_spec};
 use crate::types::ConstraintReason;
 use crate::{ColumnKind, MatchingRecord};
 
@@ -59,7 +59,7 @@ fn groups(data: &TreatmentData) -> (Vec<crate::CohortRow<'_>>, Vec<crate::Cohort
 fn with_method(method: Method) -> Options {
     Options {
         method,
-        ..Options::default()
+        ..Options::new(Estimand::Att)
     }
 }
 
@@ -72,7 +72,7 @@ fn option_of(error: &Error) -> &'static str {
 
 #[test]
 fn the_defaults_are_matchit_s() {
-    let options = Options::default();
+    let options = Options::new(Estimand::Att);
     assert_eq!(options.method, Method::Nearest(Nearest::default()));
     assert_eq!(
         Nearest::default(),
@@ -84,7 +84,6 @@ fn the_defaults_are_matchit_s() {
             variable_ratio: None,
             mahvars: None,
             assignment: None,
-            _extensible: epistat_core::Extensible::NEW,
         }
     );
     assert_eq!(
@@ -111,12 +110,12 @@ fn a_seed_is_required_exactly_when_the_method_draws() {
             m_order: Some(Order::Random),
             ..Nearest::default()
         }),
-        ..Options::default()
+        ..Options::new(Estimand::Att)
     };
     let random = Options {
         method: Method::RandomEligible(RandomEligible::default()),
         distance: Distance::None,
-        ..Options::default()
+        ..Options::new(Estimand::Att)
     };
     for options in [random_order, random] {
         assert_eq!(option_of(&options.check().unwrap_err()), "seed");
@@ -253,7 +252,7 @@ fn options_that_do_not_fit_are_refused_before_the_data() {
         (
             Options {
                 distance: Distance::None,
-                ..Options::default()
+                ..Options::new(Estimand::Att)
             },
             "distance",
         ),
@@ -264,16 +263,6 @@ fn options_that_do_not_fit_are_refused_before_the_data() {
                 ..with_method(Method::Subclass(Subclass::default()))
             },
             "distance",
-        ),
-        (
-            Options {
-                distance: Distance::Score {
-                    column: "age".to_string(),
-                },
-                covariates: Covariates::Named(vec!["income".to_string()]),
-                ..Options::default()
-            },
-            "covariates",
         ),
         (
             with_method(Method::Full(Full {
@@ -293,7 +282,7 @@ fn options_that_do_not_fit_are_refused_before_the_data() {
         (
             Options {
                 constraints: vec![Constraint::birth_window(30)],
-                ..Options::default()
+                ..Options::new(Estimand::Att)
             },
             "constraints",
         ),
@@ -302,14 +291,14 @@ fn options_that_do_not_fit_are_refused_before_the_data() {
                 constraints: vec![
                     Constraint::within("age", 1.0).on_missing(CaliperMissing::MatchMissing),
                 ],
-                ..Options::default()
+                ..Options::new(Estimand::Att)
             },
             "constraints",
         ),
         (
             Options {
                 constraints: vec![Constraint::exact("region").missing_as_level()],
-                ..Options::default()
+                ..Options::new(Estimand::Att)
             },
             "constraints",
         ),
@@ -329,7 +318,9 @@ fn options_that_do_not_fit_are_refused_before_the_data() {
         ),
     ];
     for (options, option) in refused {
-        let error = options.check().unwrap_err();
+        let error = options
+            .check()
+            .expect_err(&format!("{options:?} is refused"));
         assert_eq!(option_of(&error), option, "{options:?}: {error}");
         assert!(Plan::new(options).is_err());
     }
@@ -347,14 +338,16 @@ fn options_read_back_from_their_serde_form() {
         }),
         estimand: Estimand::Atc,
         constraints: vec![Constraint::exact("region")],
-        ..Options::default()
+        ..Options::new(Estimand::Att)
     };
     let text = serde_json::to_string(&options).expect("serialises");
     let back: Options = serde_json::from_str(&text).expect("reads back");
     assert_eq!(back, options);
     let full: Options =
-        serde_json::from_str(r#"{"method": {"kind": "full", "max_controls": 3.0}}"#)
-            .expect("a partial form takes the defaults");
+        serde_json::from_str(
+            r#"{"method": {"kind": "full", "max_controls": 3.0}, "estimand": "att"}"#,
+        )
+        .expect("a partial form takes the defaults");
     assert_eq!(
         full.method,
         Method::Full(Full {
@@ -367,6 +360,10 @@ fn options_read_back_from_their_serde_form() {
         serde_json::from_str::<Options>(r#"{"method": {"kind": "full", "ratio": 2}}"#).is_err()
     );
     assert!(serde_json::from_str::<Options>(r#"{"ratio": 2}"#).is_err());
+    // The estimand has no default.
+    let missing = serde_json::from_str::<Options>(r#"{"method": {"kind": "full"}}"#)
+        .expect_err("no estimand");
+    assert!(missing.to_string().contains("estimand"), "{missing}");
 }
 
 #[test]
@@ -374,7 +371,7 @@ fn columns_the_data_lack_or_hold_otherwise_are_refused() {
     let data = data(60);
     let unknown = Options {
         covariates: Covariates::Named(vec!["age".to_string(), "sex".to_string()]),
-        ..Options::default()
+        ..Options::new(Estimand::Att)
     };
     match match_groups(&data, &unknown) {
         Err(Error::UnknownColumn { name, known }) => {
@@ -385,7 +382,7 @@ fn columns_the_data_lack_or_hold_otherwise_are_refused() {
     }
     let within_on_category = Options {
         constraints: vec![Constraint::within("region", 1.0)],
-        ..Options::default()
+        ..Options::new(Estimand::Att)
     };
     assert!(matches!(
         match_groups(&data, &within_on_category),
@@ -409,7 +406,7 @@ fn columns_the_data_lack_or_hold_otherwise_are_refused() {
         .build()
         .expect("a valid view");
     assert_eq!(
-        match_groups(&one_group, &Options::default()).unwrap_err(),
+        match_groups(&one_group, &Options::new(Estimand::Att)).unwrap_err(),
         Error::EmptyGroup
     );
 }
@@ -457,13 +454,7 @@ fn the_door_gives_the_pairs_weights_and_diagnostics_of_run_spec() {
         let SpecOutput::Pairs {
             outcome,
             propensity,
-        } = run_spec(
-            &spec,
-            SpecInput::Standard {
-                cases: &cases,
-                controls: &controls,
-            },
-        )
+        } = run_spec(&spec, &cases, &controls)
         .expect("runs")
         else {
             panic!("pairs");
@@ -484,8 +475,8 @@ fn the_door_gives_the_pairs_weights_and_diagnostics_of_run_spec() {
             matched
                 .propensity()
                 .expect("a fitted score")
-                .distance_scores,
-            propensity.distance_scores
+                .distance_scores(),
+            propensity.distance_scores()
         );
         let weights = matched.to_unit_weight_table(&ids).expect("labels");
         let engine = crate::match_weights_from_pairs(
@@ -525,13 +516,7 @@ fn a_method_that_draws_nothing_gives_the_same_bits_for_any_seed() {
                 seed: Some(seed),
                 ..options.to_spec(options.spec_distance(map.clone(), None))
             };
-            let output = run_spec(
-                &spec,
-                SpecInput::Standard {
-                    cases: &cases,
-                    controls: &controls,
-                },
-            )
+            let output = run_spec(&spec, &cases, &controls)
             .expect("runs");
             format!("{output:?}")
         };
@@ -550,7 +535,7 @@ fn random_choice_among_the_eligible_follows_its_seed() {
             Constraint::within_days("visit", 30),
         ],
         seed: Some(seed),
-        ..Options::default()
+        ..Options::new(Estimand::Att)
     };
     let pairs = |seed| {
         match_groups(&data, &options(seed))
@@ -567,8 +552,8 @@ fn random_choice_among_the_eligible_follows_its_seed() {
     );
     let rows: Vec<_> = data.cohort().rows().collect();
     for set in matched.sets() {
-        let focal = rows[set.focal as usize];
-        for &control in set.controls {
+        let focal = rows[set.focal() as usize];
+        for &control in set.controls() {
             let control = rows[control as usize];
             assert_eq!(focal.stratum("region"), control.stratum("region"));
             let days = |record: crate::CohortRow<'_>| record.numeric("visit").expect("a day");
@@ -603,7 +588,7 @@ fn every_focal_unit_is_matched_or_has_a_reason() {
             column: "score".to_string(),
         },
         constraints: vec![Constraint::exact("site"), Constraint::within("income", 0.5)],
-        ..Options::default()
+        ..Options::new(Estimand::Att)
     };
     let matched = match_groups(&data, &options).expect("matches");
     assert_eq!(matched.n_sets(), 2);
@@ -642,7 +627,7 @@ fn exact_and_coarsened_matching_give_strata_with_weights() {
         method: Method::Exact,
         distance: Distance::None,
         covariates: Covariates::Named(vec!["region".to_string()]),
-        ..Options::default()
+        ..Options::new(Estimand::Att)
     };
     let matched = match_groups(&data, &exact).expect("matches");
     assert_eq!(matched.kind(), MatchKind::Strata);
@@ -651,24 +636,24 @@ fn exact_and_coarsened_matching_give_strata_with_weights() {
     assert_eq!(matched.sets().len(), 0);
     let rows: Vec<_> = data.cohort().rows().collect();
     for subclass in matched.subclasses() {
-        let region = rows[subclass.focal[0] as usize].stratum("region");
+        let region = rows[subclass.focal()[0] as usize].stratum("region");
         assert!(
             subclass
-                .focal
+                .focal()
                 .iter()
-                .chain(&subclass.others)
+                .chain(subclass.others())
                 .all(|&row| rows[row as usize].stratum("region") == region)
         );
-        for &row in &subclass.focal {
-            assert_eq!(matched.sets_of(row, Role::Treated), [subclass.set]);
+        for &row in subclass.focal() {
+            assert_eq!(matched.sets_of(row, Role::Treated), [subclass.set()]);
             assert_eq!(matched.sets_of(row, Role::Control), [0_u32; 0]);
         }
     }
     // Under the ATT the treated weigh 1.
     let table = matched.unit_table();
-    for (at, role) in table.role.iter().enumerate() {
+    for (at, role) in table.role().iter().enumerate() {
         if *role == Role::Treated {
-            assert_eq!(table.weight[at].to_bits(), 1.0_f64.to_bits());
+            assert_eq!(table.weight()[at].to_bits(), 1.0_f64.to_bits());
         }
     }
     let cem = Options {
@@ -679,12 +664,12 @@ fn exact_and_coarsened_matching_give_strata_with_weights() {
         distance: Distance::None,
         covariates: Covariates::Named(vec!["age".to_string(), "region".to_string()]),
         estimand: Estimand::Ate,
-        ..Options::default()
+        ..Options::new(Estimand::Att)
     };
     let matched = match_groups(&data, &cem).expect("matches");
     assert_eq!(matched.kind(), MatchKind::Strata);
     assert!(matched.n_sets() > 1, "coarsened strata of age and region");
-    assert_eq!(matched.estimand().requested, Estimand::Ate);
+    assert_eq!(matched.estimand().requested(), Estimand::Ate);
 }
 
 #[test]
@@ -696,7 +681,7 @@ fn the_untreated_are_focal_under_the_atc() {
             replace: true,
             ..Nearest::default()
         }),
-        ..Options::default()
+        ..Options::new(Estimand::Att)
     };
     let matched = match_groups(&data, &options).expect("matches");
     assert_eq!(
@@ -706,13 +691,13 @@ fn the_untreated_are_focal_under_the_atc() {
     assert_eq!(matched.n_focal(), data.len() - data.n_treated());
     let treated = data.treated();
     for set in matched.sets() {
-        assert!(!treated[set.focal as usize]);
-        assert!(set.controls.iter().all(|&row| treated[row as usize]));
+        assert!(!treated[set.focal() as usize]);
+        assert!(set.controls().iter().all(|&row| treated[row as usize]));
     }
     let sizes = matched.sample_sizes();
-    assert_eq!(sizes.focal_role, Role::Control);
-    assert_eq!(sizes.other.all, data.n_treated());
-    assert_eq!(matched.estimand().requested, Estimand::Atc);
+    assert_eq!(sizes.focal_role(), Role::Control);
+    assert_eq!(sizes.other().all(), data.n_treated());
+    assert_eq!(matched.estimand().requested(), Estimand::Atc);
 }
 
 #[test]
@@ -726,18 +711,18 @@ fn the_further_methods_draw_only_as_their_options_say() {
             }),
             ..Genetic::default()
         }),
-        ..Options::default()
+        ..Options::new(Estimand::Att)
     };
     let cv = Options {
         distance: Distance::Propensity(Propensity {
             model: PsModel::ElasticNetCv {
-                alpha: 1.0,
+                mixing: 1.0,
                 folds: 5,
                 rule: PenaltyRule::OneStandardError,
             },
             ..Propensity::default()
         }),
-        ..Options::default()
+        ..Options::new(Estimand::Att)
     };
     let k2k = |distance| Options {
         method: Method::Cem(Cem {
@@ -748,7 +733,7 @@ fn the_further_methods_draw_only_as_their_options_say() {
             ..Cem::default()
         }),
         distance: Distance::None,
-        ..Options::default()
+        ..Options::new(Estimand::Att)
     };
     let drawing = [genetic(100, 0), genetic(0, 50), cv, k2k(Distance::None)];
     for options in drawing {
@@ -769,7 +754,7 @@ fn the_further_methods_draw_only_as_their_options_say() {
         Options {
             method: Method::Cardinality(Cardinality::default()),
             distance: Distance::None,
-            ..Options::default()
+            ..Options::new(Estimand::Att)
         },
     ];
     for options in quiet {
@@ -791,7 +776,7 @@ fn the_further_options_refuse_what_they_cannot_read() {
             ..Propensity::default()
         }),
         estimand: Estimand::Atc,
-        ..Options::default()
+        ..Options::new(Estimand::Att)
     };
     assert!(matches!(
         cbps_atc.check(),
@@ -803,7 +788,7 @@ fn the_further_options_refuse_what_they_cannot_read() {
             ..Genetic::default()
         }),
         estimand: Estimand::Atc,
-        ..Options::default()
+        ..Options::new(Estimand::Att)
     };
     assert!(matches!(
         genetic_atc.check(),
@@ -825,7 +810,7 @@ fn the_further_options_refuse_what_they_cannot_read() {
                     column: "age".to_string(),
                 },
                 discard: Some(Discard::group(DiscardGroup::Both).reestimated()),
-                ..Options::default()
+                ..Options::new(Estimand::Att)
             },
         ),
         (
@@ -833,7 +818,7 @@ fn the_further_options_refuse_what_they_cannot_read() {
             Options {
                 distance: Distance::Mahalanobis(Mahalanobis::default()),
                 discard: Some(Discard::group(DiscardGroup::Treated)),
-                ..Options::default()
+                ..Options::new(Estimand::Att)
             },
         ),
         (
@@ -899,13 +884,13 @@ fn the_further_options_refuse_what_they_cannot_read() {
             Options {
                 distance: Distance::Propensity(Propensity {
                     model: PsModel::ElasticNet {
-                        alpha: 1.5,
+                        mixing: 1.5,
                         lambda: 0.1,
-                        standardize: true,
+                        standardise: true,
                     },
                     ..Propensity::default()
                 }),
-                ..Options::default()
+                ..Options::new(Estimand::Att)
             },
         ),
         (
@@ -916,7 +901,7 @@ fn the_further_options_refuse_what_they_cannot_read() {
                     link: Link::Probit,
                     ..Propensity::default()
                 }),
-                ..Options::default()
+                ..Options::new(Estimand::Att)
             },
         ),
         (
@@ -988,7 +973,7 @@ fn sampling_weights_are_checked_where_they_enter_and_refused_where_unread() {
     let prior = epistat_core::CaseWeights::new(&[1.0, 1.0, 2.0, 1.0]).expect("weights");
     let error = TreatmentData::builder(&ids, &treated)
         .numeric("x", &x[..])
-        .sampling_weights(prior)
+        .weights(prior)
         .build()
         .unwrap_err();
     assert_eq!(option_of(&error), "sampling_weights");
@@ -996,7 +981,7 @@ fn sampling_weights_are_checked_where_they_enter_and_refused_where_unread() {
     assert!(matches!(
         TreatmentData::builder(&ids, &treated)
             .numeric("x", &x[..])
-            .sampling_weights(short)
+            .weights(short)
             .build(),
         Err(Error::ColumnLength { .. })
     ));
@@ -1015,10 +1000,10 @@ fn sampling_weights_are_checked_where_they_enter_and_refused_where_unread() {
         })
         .collect();
     let weighted = rebuild_with_weights(&plain, &ids, &weights);
-    assert_eq!(weighted.sampling_weights(), Some(&weights[..]));
+    assert_eq!(weighted.weights(), Some(&weights[..]));
     let mahalanobis = Options {
         distance: Distance::Mahalanobis(Mahalanobis::default()),
-        ..Options::default()
+        ..Options::new(Estimand::Att)
     };
     assert!(match_groups(&plain, &mahalanobis).is_ok());
     assert_eq!(
@@ -1027,15 +1012,15 @@ fn sampling_weights_are_checked_where_they_enter_and_refused_where_unread() {
     );
     // The weights enter the propensity model and are given with the result,
     // apart from the matching weights.
-    let unweighted = match_groups(&plain, &Options::default()).expect("matches");
-    let matched = match_groups(&weighted, &Options::default()).expect("matches");
+    let unweighted = match_groups(&plain, &Options::new(Estimand::Att)).expect("matches");
+    let matched = match_groups(&weighted, &Options::new(Estimand::Att)).expect("matches");
     assert_ne!(matched.distance(), unweighted.distance());
     assert_eq!(matched.sampling_weights(), Some(&weights[..]));
     assert!(unweighted.sampling_weights().is_none());
     assert!(
         matched
             .unit_table()
-            .weight
+            .weight()
             .iter()
             .all(|&weight| weight.to_bits() == 1.0_f64.to_bits())
     );
@@ -1058,7 +1043,7 @@ fn rebuild_with_weights(plain: &TreatmentData, ids: &[String], weights: &[f64]) 
         .numeric("age", &age)
         .numeric("income", &income)
         .categorical("region", &region)
-        .sampling_weights(epistat_core::CaseWeights::sampling(weights).expect("weights"))
+        .weights(epistat_core::CaseWeights::sampling(weights).expect("weights"))
         .build()
         .expect("a valid view")
 }
@@ -1089,13 +1074,7 @@ fn fine_balance_and_k2k_through_the_door_are_those_of_run_spec() {
         .zip(matched.distance().expect("scores").iter().copied())
         .collect();
     let spec = options.to_spec(options.spec_distance(scores, None));
-    let SpecOutput::Pairs { outcome, .. } = run_spec(
-        &spec,
-        SpecInput::Standard {
-            cases: &cases,
-            controls: &controls,
-        },
-    )
+    let SpecOutput::Pairs { outcome, .. } = run_spec(&spec, &cases, &controls)
     .expect("runs") else {
         panic!("pairs");
     };
@@ -1118,9 +1097,9 @@ fn fine_balance_and_k2k_through_the_door_are_those_of_run_spec() {
         .count()
     };
     for region in ["north", "south"] {
-        let focal = count(&mut matched.sets().map(|set| set.focal), region);
+        let focal = count(&mut matched.sets().map(|set| set.focal()), region);
         let others = count(
-            &mut matched.sets().flat_map(|set| set.controls.iter().copied()),
+            &mut matched.sets().flat_map(|set| set.controls().iter().copied()),
             region,
         );
         assert_eq!(focal, others, "{region}");
@@ -1133,11 +1112,11 @@ fn fine_balance_and_k2k_through_the_door_are_those_of_run_spec() {
         }),
         distance: Distance::None,
         covariates: Covariates::Named(vec!["region".to_string(), "income".to_string()]),
-        ..Options::default()
+        ..Options::new(Estimand::Att)
     };
     let matched = match_groups(&data, &k2k).expect("matches");
     assert_eq!(matched.kind(), MatchKind::Pairs);
-    assert!(matched.sets().all(|set| set.controls.len() == 1));
+    assert!(matched.sets().all(|set| set.controls().len() == 1));
     assert_eq!(
         matched.n_sets() + matched.unmatched().len(),
         data.n_treated()
@@ -1155,7 +1134,7 @@ fn discarded_units_are_listed_and_counted_by_group() {
     let data = data(90);
     let options = Options {
         discard: Some(Discard::group(DiscardGroup::Both)),
-        ..Options::default()
+        ..Options::new(Estimand::Att)
     };
     let matched = match_groups(&data, &options).expect("matches");
     let scores = matched.distance().expect("scores");
@@ -1176,14 +1155,14 @@ fn discarded_units_are_listed_and_counted_by_group() {
     assert_eq!(matched.discarded(), want);
     let sizes = matched.sample_sizes();
     assert_eq!(
-        sizes.other.discarded,
+        sizes.other().discarded(),
         (0..data.len())
             .filter(|&row| !data.treated()[row] && outside(row))
             .count()
     );
     assert_eq!(
-        sizes.focal.matched + sizes.focal.unmatched + sizes.focal.discarded,
-        sizes.focal.all
+        sizes.focal().matched() + sizes.focal().unmatched() + sizes.focal().discarded(),
+        sizes.focal().all()
     );
     assert_eq!(matched.passes()[0].discarded, want.len());
     assert!(matched.to_string().contains("outside common support"));
@@ -1204,7 +1183,7 @@ fn the_further_options_read_back_from_their_serde_form() {
         }),
         distance: Distance::Propensity(Propensity {
             model: PsModel::ElasticNetCv {
-                alpha: 0.5,
+                mixing: 0.5,
                 folds: 5,
                 rule: PenaltyRule::Min,
             },
@@ -1212,14 +1191,14 @@ fn the_further_options_read_back_from_their_serde_form() {
         }),
         discard: Some(Discard::group(DiscardGroup::Control).reestimated()),
         seed: Some(Seed(11)),
-        ..Options::default()
+        ..Options::new(Estimand::Att)
     };
     let text = serde_json::to_string(&options).expect("serialises");
     let back: Options = serde_json::from_str(&text).expect("reads back");
     assert_eq!(back, options);
     let genetic: Options = serde_json::from_str(
         r#"{"method": {"kind": "genetic", "population": 0, "loss": {"kind": "qq_mean_max"}},
-            "distance": {"kind": "none"}}"#,
+            "distance": {"kind": "none"}, "estimand": "att"}"#,
     )
     .expect("reads");
     assert_eq!(
@@ -1242,15 +1221,15 @@ fn the_penalised_and_balancing_models_are_those_of_run_spec() {
     let models = [
         (
             PsModel::ElasticNet {
-                alpha: 0.5,
+                mixing: 0.5,
                 lambda: 0.02,
-                standardize: true,
+                standardise: true,
             },
             None,
         ),
         (
             PsModel::ElasticNetCv {
-                alpha: 1.0,
+                mixing: 1.0,
                 folds: 5,
                 rule: PenaltyRule::OneStandardError,
             },
@@ -1266,7 +1245,7 @@ fn the_penalised_and_balancing_models_are_those_of_run_spec() {
         let options = Options {
             distance: Distance::Propensity(propensity),
             seed,
-            ..Options::default()
+            ..Options::new(Estimand::Att)
         };
         let matched = match_groups(&data, &options).expect("matches");
         let spec = MatchSpec {
@@ -1278,13 +1257,7 @@ fn the_penalised_and_balancing_models_are_those_of_run_spec() {
         let SpecOutput::Pairs {
             outcome,
             propensity,
-        } = run_spec(
-            &spec,
-            SpecInput::Standard {
-                cases: &cases,
-                controls: &controls,
-            },
-        )
+        } = run_spec(&spec, &cases, &controls)
         .expect("runs")
         else {
             panic!("pairs");
@@ -1294,8 +1267,8 @@ fn the_penalised_and_balancing_models_are_those_of_run_spec() {
             matched
                 .propensity()
                 .expect("a fitted score")
-                .distance_scores,
-            propensity.distance_scores,
+                .distance_scores(),
+            propensity.distance_scores(),
             "{model:?}"
         );
         let ids: Vec<String> = data
@@ -1315,4 +1288,52 @@ fn the_penalised_and_balancing_models_are_those_of_run_spec() {
             "{model:?}"
         );
     }
+}
+
+/// With a given score the terms are not matched on: the pairs are those of
+/// the score alone, and the terms are covariates of the balance table.
+#[test]
+fn a_given_score_with_terms_matches_on_the_score_and_balances_the_terms() {
+    use epistat_core::Table;
+    use epistat_linalg::design::Terms;
+
+    let treat = [true, true, true, false, false, false, false, false];
+    let score = [0.30, 0.50, 0.70, 0.29, 0.52, 0.69, 0.10, 0.90];
+    let age = [30.0, 42.0, 25.0, 60.0, 33.0, 45.0, 22.0, 39.0];
+    let income = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0];
+    let table = Table::builder()
+        .col("treat", &treat[..])
+        .col("score", &score[..])
+        .col("age", &age[..])
+        .col("income", &income[..])
+        .build()
+        .expect("a table");
+    let on_score = crate::MatchGroups::new(Estimand::Att)
+        .treatment("treat")
+        .distance(Distance::Score {
+            column: "score".to_string(),
+        });
+    let with_terms = on_score
+        .clone()
+        .terms(Terms::new().numeric("age"))
+        .fit(&table)
+        .expect("a score with terms is accepted");
+    let alone = on_score.fit(&table).expect("a match");
+    let pairs = |m: &crate::Matched| {
+        let table = m.pair_table().expect("pairs");
+        table
+            .focal()
+            .iter()
+            .copied()
+            .zip(table.control().iter().copied())
+            .collect::<Vec<_>>()
+    };
+    // The largest score is matched first, as MatchIt's default order.
+    assert_eq!(pairs(&with_terms), [(2, 5), (1, 4), (0, 3)]);
+    assert_eq!(pairs(&with_terms), pairs(&alone));
+    let balance = with_terms.balance(&table).expect("a balance table");
+    // The default covariates are every column the view reads, the score
+    // column with the terms; income is not read.
+    let terms: Vec<&str> = balance.rows().iter().map(|row| row.term()).collect();
+    assert_eq!(terms, ["distance", "score", "age"]);
 }

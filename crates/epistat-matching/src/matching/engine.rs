@@ -1487,7 +1487,7 @@ mod strata_group_order_tests {
 
     fn anchor(id: &str, site: &str) -> BaseRecord {
         let mut record =
-            BaseRecord::new(code(id), Day::from_civil(2005, 1, 1).expect("valid date"));
+            BaseRecord::new(code(id), Day::civil(2005, 1, 1).expect("valid date"));
         record.strata.insert("site".to_string(), site.to_string());
         record
     }
@@ -1546,7 +1546,7 @@ mod pool_scan_tests {
     }
 
     fn origin() -> Day {
-        Day::from_civil(2000, 1, 1).expect("valid date")
+        Day::civil(2000, 1, 1).expect("valid date")
     }
 
     /// A cohort with few distinct dates, so that many events and entries tie.

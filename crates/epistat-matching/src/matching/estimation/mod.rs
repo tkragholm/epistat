@@ -809,10 +809,6 @@ pub(crate) fn estimate_propensity_and_match<
     })
 }
 
-#[expect(
-    deprecated,
-    reason = "the tests check the deprecated items until they are removed"
-)]
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1452,6 +1448,7 @@ mod tests {
                 iterations: 0,
                 aliased_columns: Vec::new(),
                 fitted_at_boundary: false,
+                separated: Vec::new(),
                 lambda: None,
                 cross_validation: None,
                 cbps: None,

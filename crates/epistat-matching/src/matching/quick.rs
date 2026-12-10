@@ -1128,7 +1128,7 @@ mod tests {
                     continue;
                 };
                 // Both minimums are at least 1, so both groups are present.
-                let Some(share) = outcome.subclasses[*subclass].subclass_propensity else {
+                let Some(share) = outcome.subclasses[*subclass].subclass_propensity() else {
                     unreachable!("a kept subclass has units");
                 };
                 for (weights, estimand) in [
@@ -1223,7 +1223,7 @@ mod tests {
         Vec<crate::types::BaseRecord>,
         HashMap<u32, Vec<f64>>,
     ) {
-        let date = epistat_core::Day::from_civil(2010, 1, 1).expect("valid test date");
+        let date = epistat_core::Day::civil(2010, 1, 1).expect("valid test date");
         let (mut anchors, mut candidates) = (Vec::new(), Vec::new());
         let mut points = HashMap::new();
         for (group, case_count, control_count) in groups {

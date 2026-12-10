@@ -1176,157 +1176,67 @@ impl From<CoefficientError> for Error {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use epistat_testkit::{assert_concepts_documented, assert_origin};
 
-    /// One value of every variant whose code is the crate's own. The match
-    /// below has no wildcard, so a new variant does not compile until it is
-    /// listed here.
+    /// One value of every variant whose concept is the crate's own. The
+    /// match below has no wildcard, so a new variant does not compile until
+    /// it is listed here.
     fn every_own_variant() -> Vec<Error> {
         let errors = vec![
-            Error::Option {
-                option: "x",
-                message: String::new(),
-            },
+            Error::Option { option: "x", message: String::new() },
             Error::NegativeBirthDateWindow,
             Error::ZeroMatchRatio,
             Error::InvalidCriteria(InvalidCriteriaReason::StudyOptions),
             Error::CommonSupport(CommonSupportFailureReason::NoOverlap),
-            Error::InputMode {
-                mode: MatchMode::Standard,
-            },
             Error::DuplicateId { id: 0 },
             Error::EventBeforeBirth { id: 0 },
-            Error::ColumnLength {
-                column: String::new(),
-                found: 0,
-                expected: 0,
-            },
-            Error::DuplicateColumn {
-                column: String::new(),
-            },
-            Error::TooManyValues {
-                column: String::new(),
-            },
-            Error::MissingColumn {
-                column: String::new(),
-                present: Vec::new(),
-            },
-            Error::DuplicateIdRows {
-                id: String::new(),
-                first: 0,
-                row: 1,
-            },
-            Error::AmbiguousLabel {
-                column: String::new(),
-                text: String::new(),
-            },
-            Error::NonFiniteValue {
-                column: String::new(),
-                row: 0,
-                id: String::new(),
-            },
-            Error::UnknownColumn {
-                name: String::new(),
-                known: Vec::new(),
-            },
-            Error::DataMismatch {
-                reason: String::new(),
-            },
-            Error::WrongColumnKind {
-                name: String::new(),
-                expected: crate::ColumnKind::Categorical,
-                found: crate::ColumnKind::Numeric,
-            },
-            Error::NullKey {
-                column: String::new(),
-                row: 0,
-                id: String::new(),
-            },
-            Error::IndexBeforeBirth {
-                id: String::new(),
-                row: 0,
-            },
-            Error::UnknownSpellPerson {
-                person: String::new(),
-                row: 0,
-            },
-            Error::SpellOrder {
-                person: String::new(),
-                row: 0,
-            },
-            Error::MissingStratum {
-                key: "x".to_string(),
-                group: "case",
-            },
-            Error::Unaccounted {
-                cases: 2,
-                accounted: 1,
-            },
-            Error::TooFewLabels { row: 3, labels: 2 },
-            Error::Write {
-                message: String::new(),
-            },
-            Error::WrongType {
-                column: String::new(),
-                found: String::new(),
-                expected: "x",
-            },
-            Error::NullValue {
-                column: String::new(),
-                row: 0,
-            },
-            Error::DateOutOfRange {
-                column: String::new(),
-                row: 0,
-            },
+            Error::ColumnLength { column: String::new(), found: 0, expected: 0 },
+            Error::DuplicateColumn { column: String::new() },
+            Error::TooManyValues { column: String::new() },
+            Error::MissingColumn { column: String::new(), present: Vec::new() },
+            Error::DuplicateIdRows { id: String::new(), first: 0, row: 0 },
+            Error::AmbiguousLabel { column: String::new(), text: String::new() },
+            Error::NonFiniteValue { column: String::new(), row: 0, id: String::new() },
+            Error::UnknownColumn { name: String::new(), known: Vec::new() },
+            Error::DataMismatch { reason: String::new() },
+            Error::WrongColumnKind { name: String::new(), expected: crate::ColumnKind::Numeric, found: crate::ColumnKind::Numeric },
+            Error::NullKey { column: String::new(), row: 0, id: String::new() },
+            Error::IndexBeforeBirth { id: String::new(), row: 0 },
+            Error::UnknownSpellPerson { person: String::new(), row: 0 },
+            Error::SpellOrder { person: String::new(), row: 0 },
+            Error::MissingStratum { key: String::new(), group: "x" },
+            Error::Unaccounted { cases: 0, accounted: 0 },
+            Error::TooFewLabels { row: 0, labels: 0 },
+            Error::Write { message: String::new() },
+            Error::WrongType { column: String::new(), found: String::new(), expected: "x" },
+            Error::NullValue { column: String::new(), row: 0 },
+            Error::DateOutOfRange { column: String::new(), row: 0 },
             Error::Value { what: "x", row: 0 },
-            Error::InvalidWeight { id: 0, weight: 0.0 },
+            Error::InvalidWeight { id: 0, weight: 1.0 },
             Error::UnknownUnit { id: 0 },
             Error::UnknownCase { id: 0 },
             Error::UnknownControl { id: 0 },
             Error::NoFixedRoles { output: "x" },
             Error::NotPaired,
-            Error::InconsistentPair {
-                case_id: 0,
-                control_id: 0,
-            },
+            Error::InconsistentPair { case_id: 0, control_id: 0 },
             Error::PeriodsNotIncreasing { id: 0, period: 0 },
             Error::InconsistentDate { period: 0 },
             Error::DatesNotIncreasing { period: 0 },
-            Error::StrataRows {
-                expected: 0,
-                found: 0,
-            },
+            Error::StrataRows { expected: 0, found: 0 },
             Error::UnknownMember { id: 0, period: 0 },
             Error::NoVariables,
-            Error::MissingValue {
-                id: 0,
-                variable: String::new(),
-            },
+            Error::MissingValue { id: 0, variable: String::new() },
             Error::NoSharedStratum,
-            Error::Binning {
-                variable: String::new(),
-                message: String::new(),
-            },
+            Error::Binning { variable: String::new(), message: String::new() },
             Error::CemOrder,
             Error::EmptyGroup,
-            Error::MissingValues {
-                covariate: String::new(),
-            },
-            Error::NonFiniteCovariate {
-                id: 0,
-                covariate: String::new(),
-            },
-            Error::MixedCovariateType {
-                covariate: String::new(),
-            },
-            Error::NoObservedValues {
-                covariate: String::new(),
-            },
+            Error::MissingValues { covariate: String::new() },
+            Error::NonFiniteCovariate { id: 0, covariate: String::new() },
+            Error::MixedCovariateType { covariate: String::new() },
+            Error::NoObservedValues { covariate: String::new() },
             Error::NoCovariates,
             Error::ConstantCovariate(0),
-            Error::ZeroWithinGroupVariance {
-                column: String::new(),
-            },
+            Error::ZeroWithinGroupVariance { column: String::new() },
             Error::InvalidElasticNet,
             Error::InvalidModelControl,
             Error::InvalidCrossValidation,
@@ -1342,14 +1252,8 @@ mod tests {
             Error::InverseCovarianceLength,
             Error::VectorLength,
             Error::NotPositiveSemiDefinite,
-            Error::DistanceNotANumber {
-                case: 0,
-                control: 0,
-            },
-            Error::NegativeDistance {
-                case: 0,
-                control: 0,
-            },
+            Error::DistanceNotANumber { case: 0, control: 0 },
+            Error::NegativeDistance { case: 0, control: 0 },
             Error::Coordinates,
             Error::NonFiniteCoordinate { unit: 0 },
             Error::MissingCoordinates { id: 0 },
@@ -1361,7 +1265,7 @@ mod tests {
             Error::TooManyUnits,
             Error::NoSubclasses,
             Error::ZeroMaxRatio,
-            Error::NegativeCaliperDays(0),
+            Error::NegativeCaliperDays(-1),
             Error::AverageNotAboveOne,
             Error::MinimumBelowOne,
             Error::MinimumNotBelowAverage,
@@ -1373,10 +1277,7 @@ mod tests {
             Error::InvalidRatio(String::new()),
             Error::InvalidTolerance,
             Error::OneGroup,
-            Error::TooManyMatches {
-                asked: 0,
-                available: 0,
-            },
+            Error::TooManyMatches { asked: 0, available: 0 },
             Error::TooManyVarianceMatches { asked: 0, group: 0 },
             Error::ZeroMatches,
             Error::MissingPair { row: 0 },
@@ -1391,25 +1292,16 @@ mod tests {
             Error::EmptySupport { group: 0 },
             Error::NotOneTreated { set: 0, treated: 0 },
             Error::NoControl { set: 0 },
-            Error::NotAPair {
-                set: 0,
-                controls: 0,
-            },
+            Error::NotAPair { set: 0, controls: 0 },
             Error::ReusedUnit { id: String::new() },
             Error::NoSets,
-            Error::NotBinary(0.0),
-            Error::UnsupportedEstimand {
-                estimand: epistat_core::Estimand::Ato,
-                method: "x",
-            },
+            Error::NotBinary(0.5),
+            Error::UnsupportedEstimand { estimand: epistat_core::Estimand::Atm, method: "x" },
             Error::SamplingWeightsNeedProfile,
             Error::PairingNeedsWholeRatio,
             Error::ReestimateAcross,
             Error::NoMatches,
-            Error::Infeasible {
-                stratum: 0,
-                message: String::new(),
-            },
+            Error::Infeasible { stratum: 0, message: String::new() },
             Error::TooLarge { stratum: 0 },
             Error::InfeasibleBalance { stratum: 0 },
             Error::NoSolutionInTime { stratum: 0 },
@@ -1420,21 +1312,17 @@ mod tests {
             Error::LinearSystem,
             Error::Separated,
             Error::Aliased,
-            Error::NotConverged,
-            Error::Replicate {
-                index: 0,
-                reason: String::new(),
-            },
+            Error::RematchedWithReplacement,
+            Error::Replicate { index: 0, reason: String::new() },
         ];
         for error in &errors {
             match error {
-                Error::Input(_)
+                Error::Input { .. }
                 | Error::Option { .. }
-                | Error::NegativeBirthDateWindow
-                | Error::ZeroMatchRatio
-                | Error::InvalidCriteria(_)
-                | Error::CommonSupport(_)
-                | Error::InputMode { .. }
+                | Error::NegativeBirthDateWindow { .. }
+                | Error::ZeroMatchRatio { .. }
+                | Error::InvalidCriteria { .. }
+                | Error::CommonSupport { .. }
                 | Error::DuplicateId { .. }
                 | Error::EventBeforeBirth { .. }
                 | Error::ColumnLength { .. }
@@ -1464,7 +1352,7 @@ mod tests {
                 | Error::UnknownCase { .. }
                 | Error::UnknownControl { .. }
                 | Error::NoFixedRoles { .. }
-                | Error::NotPaired
+                | Error::NotPaired { .. }
                 | Error::InconsistentPair { .. }
                 | Error::PeriodsNotIncreasing { .. }
                 | Error::InconsistentDate { .. }
@@ -1472,122 +1360,125 @@ mod tests {
                 | Error::StrataRows { .. }
                 | Error::UnknownMember { .. }
                 | Error::Trial { .. }
-                | Error::NoVariables
+                | Error::NoVariables { .. }
                 | Error::MissingValue { .. }
-                | Error::NoSharedStratum
+                | Error::NoSharedStratum { .. }
                 | Error::Binning { .. }
-                | Error::CemOrder
-                | Error::EmptyGroup
+                | Error::CemOrder { .. }
+                | Error::EmptyGroup { .. }
                 | Error::MissingValues { .. }
                 | Error::NonFiniteCovariate { .. }
                 | Error::MixedCovariateType { .. }
                 | Error::NoObservedValues { .. }
-                | Error::NoCovariates
-                | Error::ConstantCovariate(_)
+                | Error::NoCovariates { .. }
+                | Error::ConstantCovariate { .. }
                 | Error::ZeroWithinGroupVariance { .. }
-                | Error::InvalidElasticNet
-                | Error::InvalidModelControl
-                | Error::InvalidCrossValidation
+                | Error::InvalidElasticNet { .. }
+                | Error::InvalidModelControl { .. }
+                | Error::InvalidCrossValidation { .. }
                 | Error::InvalidSamplingWeight { .. }
-                | Error::ReestimateWithoutDiscard
-                | Error::NoCommonSupport
-                | Error::CbpsNeedsIntercept
-                | Error::NotFullRank
-                | Error::InvalidCbps
-                | Error::InvalidCovariance
-                | Error::DistanceBuild
-                | Error::ZeroDimension
-                | Error::InverseCovarianceLength
-                | Error::VectorLength
-                | Error::NotPositiveSemiDefinite
+                | Error::ReestimateWithoutDiscard { .. }
+                | Error::NoCommonSupport { .. }
+                | Error::CbpsNeedsIntercept { .. }
+                | Error::NotFullRank { .. }
+                | Error::InvalidCbps { .. }
+                | Error::InvalidCovariance { .. }
+                | Error::DistanceBuild { .. }
+                | Error::ZeroDimension { .. }
+                | Error::InverseCovarianceLength { .. }
+                | Error::VectorLength { .. }
+                | Error::NotPositiveSemiDefinite { .. }
                 | Error::DistanceNotANumber { .. }
                 | Error::NegativeDistance { .. }
-                | Error::Coordinates
+                | Error::Coordinates { .. }
                 | Error::NonFiniteCoordinate { .. }
                 | Error::MissingCoordinates { .. }
-                | Error::SubclassMinimum
-                | Error::SizeBelowMinimums
-                | Error::InvalidCaliper
+                | Error::SubclassMinimum { .. }
+                | Error::SizeBelowMinimums { .. }
+                | Error::InvalidCaliper { .. }
                 | Error::TooFewUnits { .. }
-                | Error::NoSubclass
-                | Error::TooManyUnits
-                | Error::NoSubclasses
-                | Error::ZeroMaxRatio
-                | Error::NegativeCaliperDays(_)
-                | Error::AverageNotAboveOne
-                | Error::MinimumBelowOne
-                | Error::MinimumNotBelowAverage
-                | Error::MaximumNotAboveAverage
-                | Error::Shape(_)
-                | Error::NotFinite(_)
-                | Error::Invalid(_)
-                | Error::NegativeTolerance
-                | Error::InvalidRatio(_)
-                | Error::InvalidTolerance
-                | Error::OneGroup
+                | Error::NoSubclass { .. }
+                | Error::TooManyUnits { .. }
+                | Error::NoSubclasses { .. }
+                | Error::ZeroMaxRatio { .. }
+                | Error::NegativeCaliperDays { .. }
+                | Error::AverageNotAboveOne { .. }
+                | Error::MinimumBelowOne { .. }
+                | Error::MinimumNotBelowAverage { .. }
+                | Error::MaximumNotAboveAverage { .. }
+                | Error::Shape { .. }
+                | Error::NotFinite { .. }
+                | Error::Invalid { .. }
+                | Error::NegativeTolerance { .. }
+                | Error::InvalidRatio { .. }
+                | Error::InvalidTolerance { .. }
+                | Error::OneGroup { .. }
                 | Error::TooManyMatches { .. }
                 | Error::TooManyVarianceMatches { .. }
-                | Error::ZeroMatches
+                | Error::ZeroMatches { .. }
                 | Error::MissingPair { .. }
-                | Error::EmptyTarget
+                | Error::EmptyTarget { .. }
                 | Error::Outcome { .. }
-                | Error::TooFewRows
-                | Error::Bootstrap
+                | Error::TooFewRows { .. }
+                | Error::Bootstrap { .. }
                 | Error::TooFewSets { .. }
                 | Error::UnitsDiffer { .. }
                 | Error::Groups { .. }
-                | Error::Clusters
+                | Error::Clusters { .. }
                 | Error::EmptySupport { .. }
                 | Error::NotOneTreated { .. }
                 | Error::NoControl { .. }
                 | Error::NotAPair { .. }
                 | Error::ReusedUnit { .. }
-                | Error::NoSets
-                | Error::NotBinary(_)
+                | Error::NoSets { .. }
+                | Error::NotBinary { .. }
                 | Error::UnsupportedEstimand { .. }
-                | Error::SamplingWeightsNeedProfile
-                | Error::PairingNeedsWholeRatio
-                | Error::ReestimateAcross
-                | Error::NoMatches
+                | Error::SamplingWeightsNeedProfile { .. }
+                | Error::PairingNeedsWholeRatio { .. }
+                | Error::ReestimateAcross { .. }
+                | Error::NoMatches { .. }
                 | Error::Infeasible { .. }
                 | Error::TooLarge { .. }
                 | Error::InfeasibleBalance { .. }
                 | Error::NoSolutionInTime { .. }
-                | Error::Solver(_)
-                | Error::ZeroVarianceGroup
-                | Error::SingularCovariance
-                | Error::SingularRegression
-                | Error::LinearSystem
-                | Error::Separated
-                | Error::Aliased
-                | Error::NotConverged
+                | Error::Solver { .. }
+                | Error::ZeroVarianceGroup { .. }
+                | Error::SingularCovariance { .. }
+                | Error::SingularRegression { .. }
+                | Error::LinearSystem { .. }
+                | Error::Separated { .. }
+                | Error::Aliased { .. }
+                | Error::RematchedWithReplacement { .. }
                 | Error::Replicate { .. }
-                | Error::Glm(_)
-                | Error::Optim(_)
-                | Error::Causal(_)
-                | Error::Inference(_)
-                | Error::Stats(_)
-                | Error::Epi(_) => {}
+                | Error::Glm { .. }
+                | Error::Optim { .. }
+                | Error::Causal { .. }
+                | Error::Inference { .. }
+                | Error::Stats { .. }
+                | Error::Epi { .. }
+                | Error::Refused { .. }
+                | Error::Coefficient { .. } => {}
             }
         }
         errors
     }
 
     #[test]
-    fn every_code_is_unique_and_names_the_crate() {
-        epistat_testkit::assert_codes_unique("matching", &every_own_variant());
-        epistat_testkit::assert_codes_documented(include_str!("error.rs"), &every_own_variant());
+    fn every_concept_is_documented_and_the_origin_is_the_crate() {
+        let errors = every_own_variant();
+        assert_concepts_documented(include_str!("error.rs"), &errors);
+        assert_origin(ORIGIN, &errors);
     }
 
     #[test]
-    fn a_delegating_variant_has_the_code_of_its_source() {
+    fn a_delegating_variant_has_the_concept_and_origin_of_its_source() {
         let input = Error::from(InputError::Empty { what: "x" });
-        assert_eq!(input.code(), "input.empty");
+        assert_eq!(input.code(), Concept::Empty);
         let trial = Error::Trial {
             period: 1,
             source: Box::new(Error::NoMatches),
         };
         assert_eq!(trial.code(), Error::NoMatches.code());
-        assert_eq!(trial.kind(), Error::NoMatches.kind());
+        assert_eq!(trial.origin(), ORIGIN);
     }
 }

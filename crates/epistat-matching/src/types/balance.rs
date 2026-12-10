@@ -582,32 +582,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn balance_thresholds_default_is_reasonable() {
-        let thresholds = BalanceThresholds::default();
-        assert_eq!(thresholds.smd_abs_max, Some(0.1));
-        assert_eq!(thresholds.var_ratio_min, Some(0.8));
-        assert_eq!(thresholds.var_ratio_max, Some(1.25));
-        assert_eq!(thresholds.ecdf_max_diff_max, Some(0.1));
-        assert_eq!(thresholds.eqq_max_diff_max, None);
-    }
-
-    #[test]
     fn balance_report_options_defaults_to_no_transforms() {
         let options = BalanceReportOptions::default();
         assert_eq!(options.numeric_transforms, NumericBalanceTransform::None);
         assert!(options.supplemental_covariates.cases.is_empty());
         assert!(options.supplemental_covariates.controls.is_empty());
-    }
-
-    #[test]
-    fn balance_threshold_presets_are_ordered_by_strictness() {
-        let strict = BalanceThresholds::strict();
-        let moderate = BalanceThresholds::moderate();
-        let lenient = BalanceThresholds::lenient();
-
-        assert!(strict.smd_abs_max < moderate.smd_abs_max);
-        assert!(moderate.smd_abs_max < lenient.smd_abs_max);
-        assert!(strict.ecdf_max_diff_max < moderate.ecdf_max_diff_max);
-        assert!(moderate.ecdf_max_diff_max < lenient.ecdf_max_diff_max);
     }
 }

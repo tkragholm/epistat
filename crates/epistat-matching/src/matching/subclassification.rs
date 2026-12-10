@@ -760,10 +760,6 @@ fn dropped_only_outcome<R: MatchingRecord>(
 
 use super::to_f64;
 
-#[expect(
-    deprecated,
-    reason = "the tests check the deprecated items until they are removed"
-)]
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -777,14 +773,19 @@ mod tests {
     }
 
     fn coded(id: u32) -> BaseRecord {
-        BaseRecord::new(id, Day::from_civil(2010, 1, 1).expect("valid test date"))
+        BaseRecord::new(id, Day::civil(2010, 1, 1).expect("valid test date"))
     }
 
     const CLOSE: Tolerance = Tolerance::exact().abs(1e-12);
 
     fn weights(outcome: &SubclassificationOutcome) -> HashMap<u32, f64> {
-        let (ids, values) = outcome.weights_sorted();
-        ids.into_iter().zip(values).collect()
+        (0..outcome.len())
+            .filter_map(|position| {
+                outcome
+                    .weight(position)
+                    .map(|weight| (outcome.id(position), weight))
+            })
+            .collect()
     }
 
     fn assigned(outcome: &SubclassificationOutcome) -> HashMap<u32, usize> {

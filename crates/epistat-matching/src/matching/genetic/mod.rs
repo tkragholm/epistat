@@ -807,7 +807,7 @@ mod tests {
     use epistat_stats::sum::lanes;
 
     fn data(n: usize) -> (Vec<bool>, Vec<Vec<f64>>) {
-        let mut stream = Stream::seeded(5);
+        let mut stream = Stream::seeded(Seed(5));
         let focal: Vec<bool> = (0..n).map(|i| i % 4 == 0).collect();
         let columns = (0..3)
             .map(|_| (0..n).map(|_| stream.uniform() * 10.0).collect())
@@ -944,7 +944,7 @@ mod tests {
         // Many controls on a coarse grid, so that distances tie across the
         // chunk boundaries and the order among ties is tested.
         let n = 20_000;
-        let mut stream = Stream::seeded(11);
+        let mut stream = Stream::seeded(Seed(11));
         let focal: Vec<bool> = (0..n).map(|i| i < 40).collect();
         let columns: Vec<Vec<f64>> = (0..2)
             .map(|_| {
@@ -987,7 +987,7 @@ mod tests {
     #[test]
     fn the_tree_gives_the_pairs_of_the_scan() {
         let n = 3_000;
-        let mut stream = Stream::seeded(17);
+        let mut stream = Stream::seeded(Seed(17));
         for p in 2..=4 {
             let focal: Vec<bool> = (0..n).map(|i| i % 5 == 0).collect();
             let columns: Vec<Vec<f64>> = (0..p)
@@ -1105,8 +1105,8 @@ mod tests {
         let second = problem.search(&fit, &search).unwrap();
         assert_eq!(first, second);
         let start = problem.loss(&[1.0, 1.0, 1.0], &fit, Seed(0)).unwrap();
-        assert_ne!(first.loss.compare(&start, 0.0), std::cmp::Ordering::Less);
-        for pair in first.history.windows(2) {
+        assert_ne!(first.loss().compare(&start, 0.0), std::cmp::Ordering::Less);
+        for pair in first.history().windows(2) {
             assert_ne!(pair[1].compare(&pair[0], 0.0), std::cmp::Ordering::Less);
         }
         assert!(

@@ -14,20 +14,14 @@
 //! only where two candidates' distances lie within that of each other, which
 //! the continuous covariates make absent.
 
-#![expect(
-    deprecated,
-    reason = "the tests check the deprecated items until they are removed"
-)]
-
-use crate::codes;
-use crate::r_reference;
+use super::codes;
+use super::r_reference;
 
 use epistat_core::Day;
 use epistat_core::Seed;
-use epistat_matching::{
-    BalanceRecord, CovariateValue, DistanceCaliper, MatchingCriteria, PropensityScoreConfig,
-};
-use epistat_matching::{CommonSupport, NearestSelection, estimate_propensity_and_match};
+use epistat_matching::engine::{BalanceRecord, CovariateValue, DistanceCaliper, MatchingCriteria, PropensityScoreConfig};
+use crate::matching::estimate_propensity_and_match;
+use epistat_matching::engine::{CommonSupport, NearestSelection};
 
 use r_reference::{Versions, assert_r_version, reference as load_reference};
 use serde::Deserialize;
@@ -98,7 +92,7 @@ fn reference_was_made_by_the_documented_versions() {
 #[test]
 fn matching_after_reestimation_keeps_the_units_matchit_keeps() {
     let reference = reference();
-    let birth = Day::from_civil(2010, 1, 1).expect("valid date");
+    let birth = Day::civil(2010, 1, 1).expect("valid date");
     let mut runs_with_discards = 0;
     for run in &reference.runs {
         let data = &reference.data[&run.data];
@@ -146,9 +140,9 @@ fn matching_after_reestimation_keeps_the_units_matchit_keeps() {
         );
         let mut discarded: Vec<usize> = matched
             .propensity
-            .discarded_cases
+            .discarded_cases()
             .iter()
-            .chain(&matched.propensity.discarded_controls)
+            .chain(matched.propensity.discarded_controls())
             .map(|&id| codes::unnumber(id))
             .collect();
         discarded.sort_unstable();
