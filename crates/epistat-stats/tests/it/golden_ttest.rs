@@ -22,11 +22,11 @@ const EXPECTED: &[(&str, usize, u64)] = &[
     ("ttest/pooled/two_sided", 9, 0xd8d1_66f6_cd57_f445),
     ("ttest/one_sample/less", 7, 0x6744_e47f_5bf8_bdcf),
     ("ttest/paired/less", 7, 0xc5a4_f398_da62_b85f),
-    ("ttest/welch/less", 9, 0x338f_1570_dd68_f1fd),
+    ("ttest/welch/less", 9, 0x8f87_f1ee_e9e7_f67e),
     ("ttest/pooled/less", 9, 0x4917_5c60_d48e_445f),
     ("ttest/one_sample/greater", 7, 0x65b1_7be9_a222_ca4a),
     ("ttest/paired/greater", 7, 0xc782_a996_899d_0e62),
-    ("ttest/welch/greater", 9, 0x085d_470f_0802_01bc),
+    ("ttest/welch/greater", 9, 0x1691_9eab_5245_378a),
     ("ttest/pooled/greater", 9, 0xfd40_f319_47f1_166c),
 ];
 

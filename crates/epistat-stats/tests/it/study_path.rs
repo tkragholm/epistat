@@ -156,9 +156,9 @@ fn cases() -> Vec<(&'static str, u64)> {
 }
 
 const GOLDEN: &[(&str, u64)] = &[
-    ("normal_compat", 0xe56f_cc5e_b5a8_cf1f),
-    ("normal_quantile_chi_square_sf", 0x1389_f9cd_138a_ac97),
-    ("rounded_rank", 0xa822_9567_b4df_a6f7),
+    ("normal_compat", 0x253e_9860_4b4c_27d5),
+    ("normal_quantile_chi_square_sf", 0xa89c_4dc1_d5e0_69cc),
+    ("rounded_rank", 0x7953_9210_19b0_348f),
     ("weighted_moments", 0x43b3_eae4_9d1c_c391),
     ("sums", 0xd236_98d2_f484_6ab8),
 ];

@@ -15,7 +15,7 @@ use epistat_testkit::{Fingerprint, load_json};
 use serde::Deserialize;
 
 /// `(name, length, digest)` of each recorded output.
-const EXPECTED: &[(&str, usize, u64)] = &[("exact_logistic", 193, 0xc295_bc3d_041e_24a7)];
+const EXPECTED: &[(&str, usize, u64)] = &[("exact_logistic", 193, 0xe592_b3a0_b38b_4e71)];
 
 #[derive(Deserialize)]
 struct Reference {

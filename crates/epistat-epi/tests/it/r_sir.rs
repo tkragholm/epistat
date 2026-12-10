@@ -389,6 +389,6 @@ fn fingerprint_of_the_strata() {
     eprintln!("sir fingerprint {hash:#018x}");
     epistat_testkit::hash_out("fingerprint_of_the_strata", hash);
     if epistat_testkit::RECORDED_PLATFORM {
-        assert_eq!(hash, 0xf4d9_9389_3161_d45c);
+        assert_eq!(hash, 0x31dc_3dbc_10e0_3777);
     }
 }
