@@ -42,6 +42,7 @@ mod r_aipw_surv;
 mod r_apc;
 mod r_casecohort;
 mod r_clone_censor_weight;
+mod r_clone_spec;
 mod r_clone_strategies;
 mod r_crossover;
 mod r_crossover_strata;
