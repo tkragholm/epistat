@@ -30,15 +30,15 @@ fn design() -> Mat<f64> {
 }
 
 /// The code of each kind of bad column beside a design of fixed rows.
-fn code(bad: BadInput) -> &'static str {
+fn code(bad: BadInput) -> Concept {
     match bad {
-        BadInput::Empty => "input.length",
+        BadInput::Empty => Concept::Length,
         other => other.code(),
     }
 }
 
 /// The code of each kind of bad argument that fixes the number of rows.
-fn first(bad: BadInput) -> &'static str {
+fn first(bad: BadInput) -> Concept {
     bad.code()
 }
 

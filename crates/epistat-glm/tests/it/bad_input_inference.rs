@@ -3,7 +3,7 @@
 //! offset of the wrong length, data other than the fit's, and requests the
 //! fit cannot answer.
 
-use epistat_core::{CaseWeights, Level};
+use epistat_core::{CaseWeights, Concept, Level};
 use epistat_glm::GlmFit;
 use epistat_glm::diagnostics::{GoodnessOfFit, Residual};
 use epistat_glm::engine::GlmData;
@@ -57,7 +57,7 @@ fn predictions_refuse_bad_rows_and_offsets() {
     assert_rejects_bad_input_with_codes(
         "predictions offset",
         |bad| match bad {
-            BadInput::Empty => "input.length",
+            BadInput::Empty => Concept::Length,
             other => other.code(),
         },
         |bad| {

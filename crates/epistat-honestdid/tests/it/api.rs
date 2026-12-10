@@ -572,7 +572,7 @@ fn bad_columns_are_input_errors() {
         bound: RmBound::ParallelTrends,
     };
     let length_if_empty = |bad: BadInput| match bad {
-        BadInput::Empty => Concept::Length.as_str(),
+        BadInput::Empty => Concept::Length,
         other => other.code(),
     };
     let rows = |summary: honest::SensitivitySummary| summary.rows().len();
@@ -584,7 +584,7 @@ fn bad_columns_are_input_errors() {
     });
     assert_rejects_bad_input_with_codes(
         "summarize Mbar",
-        |_| Concept::Domain.as_str(),
+        |_| Concept::Domain,
         |bad| {
             matches!(bad, BadInput::Nan | BadInput::Infinite).then(|| {
                 let values = rm(bad.column(&[0.0, 0.5, 1.0]));

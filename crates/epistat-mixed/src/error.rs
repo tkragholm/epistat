@@ -177,7 +177,7 @@ mod tests {
             assert_eq!(error.origin(), ORIGIN, "{error:?}");
         }
         let errors: Vec<Error> = own.iter().map(|(error, _)| error.clone()).collect();
-        epistat_testkit::assert_codes_documented(include_str!("error.rs"), &errors);
+        epistat_testkit::assert_concepts_documented(include_str!("error.rs"), &errors);
         assert_eq!(
             Error::from(InputError::Empty { what: "x" }).code(),
             Concept::Empty

@@ -3,7 +3,7 @@
 //! check, not a panic. No entry point here takes sorted input, so the unsorted
 //! kind is not tried.
 
-use epistat_core::CaseWeights;
+use epistat_core::{CaseWeights, Concept};
 use epistat_glm::engine::{
     FeolsData, GeeData, GlmData, MultinomData, OrdinalData, RiskData, between_within, brant,
     classic_park_test, modified_park_test,
@@ -21,9 +21,9 @@ const N: usize = 24;
 
 /// The code of the shared check for each kind of bad column. The design
 /// fixes the number of rows, so an empty column beside it is a length error.
-fn code(bad: BadInput) -> &'static str {
+fn code(bad: BadInput) -> Concept {
     match bad {
-        BadInput::Empty => "input.length",
+        BadInput::Empty => Concept::Length,
         other => other.code(),
     }
 }
@@ -209,7 +209,7 @@ fn feols_and_the_park_tests_refuse_bad_columns() {
 fn the_park_controls_and_the_between_within_split_refuse_a_wrong_length() {
     let y = counts();
     let fitted: Vec<f64> = (0..N).map(|i| 1.0 + i as f64).collect();
-    let length = |_: BadInput| "input.length";
+    let length = |_: BadInput| Concept::Length;
     assert_rejects_bad_input_with_codes("Park with a model", length, |bad| {
         matches!(bad, BadInput::Mismatched).then(|| {
             modified_park_test(

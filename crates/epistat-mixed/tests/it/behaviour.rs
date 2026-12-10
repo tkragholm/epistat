@@ -416,7 +416,7 @@ fn the_entry_points_refuse_bad_columns_with_the_shared_codes() {
     let gaussian = simulate(40, "gaussian", 6);
     let binary = simulate(40, "binomial", 6);
     let code = |bad: BadInput| match bad {
-        BadInput::Empty => "input.length",
+        BadInput::Empty => Concept::Length,
         other => other.code(),
     };
     let spoil = |bad: BadInput, y: &[f64]| match bad {

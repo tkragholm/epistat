@@ -633,7 +633,7 @@ fn the_entry_points_refuse_bad_columns_with_the_shared_codes() {
         .map(|j| (0..data.rows()).map(|r| data.missing(j).get(r)).collect())
         .collect();
     let with_empty_as_length = |bad: BadInput| match bad {
-        BadInput::Empty => "input.length",
+        BadInput::Empty => Concept::Length,
         other => other.code(),
     };
     // Column 1 is complete, so a NaN in it is an observed value.
