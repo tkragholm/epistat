@@ -1,3 +1,8 @@
+#![expect(
+    clippy::disallowed_methods,
+    reason = "the tests compare the kernels with the platform's functions on special values and with f64::powi"
+)]
+
 use super::reference::{self, Dd};
 use super::*;
 use crate::same_at_every_level;
