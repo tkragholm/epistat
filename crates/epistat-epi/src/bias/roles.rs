@@ -357,3 +357,85 @@ impl Pairs {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use epistat_core::{Classify, Concept};
+
+    use super::{PpvSe, Predictive, SeSp};
+    use crate::Error;
+
+    fn is_input<T>(result: &Result<T, Error>) -> bool {
+        matches!(result, Err(Error::Input(_)))
+    }
+
+    fn is_invalid<T>(result: &Result<T, Error>) -> bool {
+        matches!(result, Err(e @ Error::Invalid { .. }) if e.code() == Concept::Domain)
+    }
+
+    #[test]
+    fn sesp_takes_a_pair_better_than_chance() {
+        let pair = SeSp::new(0.9, 0.95).unwrap();
+        assert_eq!(pair.sensitivity.value(), 0.9);
+        assert_eq!(pair.specificity.value(), 0.95);
+        assert_eq!(pair.checked(), Ok(pair));
+        assert!(SeSp::new(1.0, f64::EPSILON).is_ok());
+    }
+
+    #[test]
+    fn sesp_refuses_a_pair_no_better_than_chance() {
+        assert!(is_invalid(&SeSp::new(0.5, 0.5)));
+        assert!(is_invalid(&SeSp::new(0.4, 0.5)));
+        assert!(is_invalid(&SeSp::new(0.0, 0.0)));
+    }
+
+    #[test]
+    fn sesp_refuses_numbers_outside_the_unit_interval() {
+        for (se, sp) in [
+            (1.1, 0.9),
+            (-0.1, 0.9),
+            (0.9, 1.5),
+            (f64::NAN, 0.9),
+            (0.9, f64::INFINITY),
+        ] {
+            assert!(is_input(&SeSp::new(se, sp)), "{se} {sp}");
+        }
+    }
+
+    #[test]
+    fn predictive_takes_any_two_probabilities() {
+        let pair = Predictive::new(0.8, 0.9).unwrap();
+        assert_eq!(pair.ppv.value(), 0.8);
+        assert_eq!(pair.npv.value(), 0.9);
+        assert!(Predictive::new(0.0, 1.0).is_ok());
+        assert!(Predictive::new(0.3, 0.2).is_ok());
+    }
+
+    #[test]
+    fn predictive_refuses_numbers_outside_the_unit_interval() {
+        for (ppv, npv) in [(1.1, 0.9), (-0.1, 0.9), (0.9, 1.5), (0.9, f64::NAN)] {
+            assert!(is_input(&Predictive::new(ppv, npv)), "{ppv} {npv}");
+        }
+    }
+
+    #[test]
+    fn ppvse_takes_a_sensitivity_above_zero() {
+        let pair = PpvSe::new(0.7, 0.6).unwrap();
+        assert_eq!(pair.ppv.value(), 0.7);
+        assert_eq!(pair.sensitivity.value(), 0.6);
+        assert_eq!(pair.checked(), Ok(pair));
+        assert!(PpvSe::new(0.0, 1.0).is_ok());
+    }
+
+    #[test]
+    fn ppvse_refuses_a_sensitivity_of_zero() {
+        assert!(is_invalid(&PpvSe::new(0.7, 0.0)));
+    }
+
+    #[test]
+    fn ppvse_refuses_numbers_outside_the_unit_interval() {
+        for (ppv, se) in [(1.1, 0.6), (-0.1, 0.6), (0.7, 1.5), (f64::NAN, 0.6)] {
+            assert!(is_input(&PpvSe::new(ppv, se)), "{ppv} {se}");
+        }
+    }
+}
