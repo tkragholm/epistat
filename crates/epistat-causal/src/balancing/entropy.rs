@@ -525,7 +525,7 @@ fn evaluate(u: MatRef<'_, f64>, a: &[f64], lambda: &[f64]) -> (f64, Vec<f64>, f6
         .map(|(&ex, &ai)| if ai > 0.0 { ai * ex } else { 0.0 })
         .collect();
     let z = compensated(e.iter().copied());
-    (mx + z.ln(), e, z)
+    (mx + math::ln(z), e, z)
 }
 
 fn solve_arm(u: MatRef<'_, f64>, a: &[f64], opts: &EntropyOptions) -> Result<Armsolve> {

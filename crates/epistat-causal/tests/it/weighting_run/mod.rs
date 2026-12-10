@@ -14,6 +14,7 @@ use epistat_glm::Family;
 use epistat_linalg::Mat;
 
 use crate::balance_sim::Simulated;
+use epistat_kernels::math;
 
 fn regression(r: &WeightedRegression, out: &mut Vec<f64>) {
     out.extend(r.estimates());
@@ -81,7 +82,7 @@ pub fn missing(s: &Simulated) -> Vec<f64> {
     let complete: Vec<bool> = (0..n)
         .map(|i| {
             let eta = 0.8 + 0.5 * s.c[(i, 0)] - 0.4 * s.c[(i, 1)] + 0.2 * s.y[i];
-            s.q[i] - 0.5 < 1.0 / (1.0 + (-eta).exp())
+            s.q[i] - 0.5 < math::expit(eta)
         })
         .collect();
     let z = Mat::from_fn(n, 4, |i, j| if j < 3 { s.x[(i, j)] } else { s.y[i] });
@@ -135,7 +136,7 @@ fn treatments(s: &Simulated) -> (Vec<f64>, Vec<f64>) {
     let a2: Vec<f64> = (0..s.y.len())
         .map(|i| {
             let eta = -0.2 + 0.5 * s.c[(i, 2)] + 0.4 * a1[i];
-            f64::from(u8::from(s.q[i] - 0.5 < 1.0 / (1.0 + (-eta).exp())))
+            f64::from(u8::from(s.q[i] - 0.5 < math::expit(eta)))
         })
         .collect();
     (a1, a2)
@@ -165,7 +166,7 @@ pub fn snm_scale(s: &Simulated) -> Vec<f64> {
     let n = s.y.len();
     let (a1, a2) = treatments(s);
     let positive: Vec<f64> = (0..n)
-        .map(|i| (0.25 * s.y[i] + a2[i] * (0.3 + 0.2 * s.c[(i, 2)])).exp())
+        .map(|i| math::exp(0.25 * s.y[i] + a2[i] * (0.3 + 0.2 * s.c[(i, 2)])))
         .collect();
     let binary: Vec<f64> = s.y.iter().map(|&y| f64::from(u8::from(y > 1.0))).collect();
     let x = Mat::from_fn(n, 4, |i, j| s.x[(i, j)]);

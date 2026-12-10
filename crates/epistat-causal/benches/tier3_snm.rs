@@ -25,12 +25,13 @@ use epistat_causal::engine::{GestInput, GestStage};
 use epistat_causal::snm::{BlipScale, GEstimation, StageTerms};
 use epistat_glm::engine::GlmData;
 use epistat_glm::{Family, Glm, Link};
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 
 const SEED: u64 = 20_261_208;
 
 fn expit(z: f64) -> f64 {
-    1.0 / (1.0 + (-z).exp())
+    math::expit(z)
 }
 
 fn generate(n: usize) {

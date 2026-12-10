@@ -290,7 +290,7 @@ pub enum OutcomeRange {
 /// persons.
 pub fn default_propensity_bound(n: usize) -> Result<OpenProbability> {
     let m = n as f64;
-    let b = 5.0 / m.sqrt() / m.ln();
+    let b = 5.0 / m.sqrt() / math::ln(m);
     if !(b > 0.0 && b < 0.5) {
         return Err(Error::invalid(
             "propensity_rule",
@@ -1417,7 +1417,7 @@ impl ArmData<'_> {
         let m = n as f64;
         let rounding =
             m * f64::EPSILON * compensated((0..n).map(|i| (p.w[i] * term(i)).abs())) / total;
-        let tolerance = (se / (m.sqrt() * m.ln())).max(rounding);
+        let tolerance = (se / (m.sqrt() * math::ln(m))).max(rounding);
         score.is_finite() && score.abs() <= tolerance
     }
 

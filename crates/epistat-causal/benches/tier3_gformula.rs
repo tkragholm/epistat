@@ -29,6 +29,7 @@ use epistat_causal::engine::{
 };
 use epistat_causal::gformula::CovariateKind;
 use epistat_causal::{Bootstrap, Seed};
+use epistat_kernels::math;
 
 /// The root seed of the simulation and the bootstrap of every run here.
 const GFORMULA_SEED: u64 = 20_261_124;
@@ -36,7 +37,7 @@ const SEED: u64 = 20_261_210;
 const PERIODS: usize = 6;
 
 fn expit(x: f64) -> f64 {
-    1.0 / (1.0 + (-x).exp())
+    math::expit(x)
 }
 
 fn generate(n: usize) {

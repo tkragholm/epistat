@@ -46,6 +46,7 @@ use epistat_causal::superlearner::{
 };
 use epistat_causal::{CaseWeights, Model};
 use epistat_glm::Family;
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 use epistat_testkit::load_json;
 use serde::Deserialize;
@@ -129,7 +130,7 @@ fn weights(w: &[f64]) -> Option<CaseWeights<'_>> {
 
 fn logit(p: f64) -> f64 {
     let p = p.clamp(TRIM, 1.0 - TRIM);
-    (p / (1.0 - p)).ln()
+    math::ln(p / (1.0 - p))
 }
 
 #[test]

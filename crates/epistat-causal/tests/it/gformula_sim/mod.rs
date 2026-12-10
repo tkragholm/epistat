@@ -12,6 +12,7 @@ use epistat_causal::engine::{
 };
 use epistat_causal::gformula::{CovariateKind, GFormulaFit, SimulatedEstimate};
 use epistat_core::Panel;
+use epistat_kernels::math;
 use epistat_rng::Stream;
 
 pub struct Sim {
@@ -27,7 +28,7 @@ pub struct Sim {
 }
 
 fn expit(x: f64) -> f64 {
-    1.0 / (1.0 + (-x).exp())
+    math::expit(x)
 }
 
 fn bernoulli(s: &mut Stream, p: f64) -> f64 {

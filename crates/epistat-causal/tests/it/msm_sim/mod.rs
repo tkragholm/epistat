@@ -10,6 +10,7 @@ use epistat_causal::engine::{MsmInput, PeriodInput};
 use epistat_causal::msm::{ModelForm, MsmWeights, PeriodWeights, TreatmentHistory, WeightsAt};
 use epistat_core::{Panel, Probability};
 use epistat_glm::Family;
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
 
@@ -34,7 +35,7 @@ pub struct Simulated {
 }
 
 fn expit(z: f64) -> f64 {
-    1.0 / (1.0 + (-z).exp())
+    math::expit(z)
 }
 
 pub fn simulate() -> Simulated {

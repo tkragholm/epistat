@@ -9,6 +9,7 @@ use epistat_causal::mediation::{
 };
 use epistat_causal::{CaseWeights, Concept, Error, FitError};
 use epistat_core::Classify;
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 use epistat_testkit::{BadInput, assert_rejects_bad_input_with_codes};
 
@@ -204,7 +205,7 @@ fn the_effects_add_up() {
             let fit = mediate(&spec, &i).expect("mediate_regression");
             let v = |e: epistat_core::Estimate| {
                 if fit.scale().is_log() {
-                    e.estimate.ln()
+                    math::ln(e.estimate)
                 } else {
                     e.estimate
                 }

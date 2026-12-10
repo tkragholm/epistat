@@ -41,6 +41,7 @@ use epistat_causal::mediation::{
 use epistat_causal::superlearner::{FoldAssignment, GlmLearner};
 use epistat_causal::{Bootstrap, Seed};
 use epistat_glm::Family;
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 
 const LEVELS: ExposureLevels = ExposureLevels {
@@ -51,7 +52,7 @@ const LEVELS: ExposureLevels = ExposureLevels {
 const SEED: u64 = 20_261_205;
 
 fn expit(z: f64) -> f64 {
-    1.0 / (1.0 + (-z).exp())
+    math::expit(z)
 }
 
 fn generate(n: usize) {
@@ -292,7 +293,7 @@ fn main() {
         ("pnie", *fit.pure_indirect()),
         ("te", *fit.total()),
     ] {
-        lines.push(name, e.estimate.ln());
+        lines.push(name, math::ln(e.estimate));
         lines.push_opt(&format!("se_{name}"), e.se);
     }
     common::finish(&method, n, &times, &lines);

@@ -1,6 +1,7 @@
 //! The simulated data of the thread and golden tests of the balance module.
 
 use epistat_causal::balancing::BalanceWeights;
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
 
@@ -24,8 +25,8 @@ pub fn simulate(n: usize) -> Simulated {
     for i in 0..n {
         let u = rng.normal();
         let v = f64::from(u8::from(rng.uniform() < 0.4));
-        let w = (rng.normal() * 0.5).exp();
-        let e = 1.0 / (1.0 + (-(-0.3 + 0.6 * u - 0.5 * v + 0.25 * w)).exp());
+        let w = math::exp(rng.normal() * 0.5);
+        let e = math::expit(-0.3 + 0.6 * u - 0.5 * v + 0.25 * w);
         let t = rng.uniform() < e;
         y.push(1.0 + 0.5 * u - 0.8 * v + 0.3 * w + 1.2 * f64::from(u8::from(t)) + rng.normal());
         a.push(t);

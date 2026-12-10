@@ -18,6 +18,7 @@ use epistat_causal::mediation::{
 use epistat_causal::superlearner::{FoldAssignment, GlmLearner};
 use epistat_causal::{Bootstrap, CaseWeights, Error, Interval, Level, Panel, Seed};
 use epistat_glm::Family;
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
 
@@ -32,7 +33,7 @@ pub struct Simulated {
 }
 
 fn expit(z: f64) -> f64 {
-    1.0 / (1.0 + (-z).exp())
+    math::expit(z)
 }
 
 pub fn simulate() -> Simulated {

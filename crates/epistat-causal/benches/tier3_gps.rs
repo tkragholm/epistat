@@ -17,6 +17,7 @@ use common::{Lines, Rng, Table, Writer};
 use epistat_causal::balancing::WeightVariance;
 use epistat_causal::engine::{GpsInput, GpsTreatment};
 use epistat_causal::gps::{Gps, GpsEstimand};
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 
 const SEED: u64 = 20_261_206;
@@ -27,7 +28,7 @@ fn generate(n: usize) {
     for _ in 0..n {
         let x1 = rng.normal();
         let x2 = f64::from(u8::from(rng.bernoulli(0.4)));
-        let e = [0.0, 0.5 * x1 - 0.3 * x2, -0.4 + 0.3 * x1 + 0.6 * x2].map(f64::exp);
+        let e = [0.0, 0.5 * x1 - 0.3 * x2, -0.4 + 0.3 * x1 + 0.6 * x2].map(math::exp);
         let total = e[0] + e[1] + e[2];
         let u = rng.uniform();
         let level = usize::from(u >= e[0] / total) + usize::from(u >= (e[0] + e[1]) / total);

@@ -109,6 +109,7 @@ use crate::shared::{
     glm_data, is_binary,
 };
 use crate::stack::{NuisanceRef, estimated_influence, fit_influence, root_glm};
+use epistat_kernels::math;
 
 /// The weights of [`MediateWeighting`].
 #[non_exhaustive]
@@ -532,7 +533,7 @@ impl Second {
                         }
                         let squares = rm * rm - re * re;
                         dlog[(i, offset + p)] = squares / (2.0 * s2 * s2);
-                        (-squares / (2.0 * s2)).exp()
+                        math::exp(-squares / (2.0 * s2))
                     }
                 }
             }

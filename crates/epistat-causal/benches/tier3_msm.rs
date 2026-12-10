@@ -24,13 +24,14 @@ use epistat_causal::engine::{MsmInput, PeriodInput};
 use epistat_causal::msm::{ModelForm, MsmWeights};
 use epistat_core::Panel;
 use epistat_glm::Family;
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 
 const SEED: u64 = 20_261_205;
 const PERIODS: usize = 4;
 
 fn expit(z: f64) -> f64 {
-    1.0 / (1.0 + (-z).exp())
+    math::expit(z)
 }
 
 fn generate(n: usize) {

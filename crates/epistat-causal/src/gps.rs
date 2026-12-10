@@ -1135,7 +1135,7 @@ fn continuous(a: &[f64], x: MatRef<'_, f64>, s: Vec<f64>) -> Result<GpsWeights> 
     let mut w: Vec<f64> = (0..n)
         .map(|i| {
             let c = a[i] - m;
-            0.5 * (r[i] * r[i] / sigma2 - c * c / tau2) + 0.5 * (sigma2 / tau2).ln()
+            0.5 * (r[i] * r[i] / sigma2 - c * c / tau2) + 0.5 * math::ln(sigma2 / tau2)
         })
         .collect();
     math::exp_in_place(&mut w);

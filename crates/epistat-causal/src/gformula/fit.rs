@@ -11,6 +11,7 @@ use super::prepare::Prepared;
 use super::{Censoring, Covariate, CovariateKind, FittedModel, Models, Outcome, Restriction};
 use crate::error::{Error, Model, Result};
 use crate::shared::{fit_glm, glm_data};
+use epistat_kernels::math;
 
 /// A fitted linear predictor and how it maps to a mean; for a multinomial
 /// model, `classes - 1` linear predictors one after the other in `beta`.
@@ -43,7 +44,7 @@ impl Linear {
                 for (xj, b) in x.iter().zip(&self.beta[(c - 1) * q..c * q]) {
                     eta += xj * b;
                 }
-                eta.exp()
+                math::exp(eta)
             })
             .collect();
         let total = 1.0 + exps.iter().sum::<f64>();

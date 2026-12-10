@@ -9,6 +9,7 @@ use epistat_causal::{Estimand, FitError, OpenProbability, PropensityRule, Suppor
 use epistat_core::FitPolicy;
 use epistat_glm::engine::GlmData;
 use epistat_glm::{Family, Glm, GlmFit, Link};
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
 
@@ -19,7 +20,7 @@ struct Data {
 }
 
 fn expit(z: f64) -> f64 {
-    1.0 / (1.0 + (-z).exp())
+    math::expit(z)
 }
 
 fn simulate(seed: u64, n: usize) -> Data {
@@ -76,7 +77,7 @@ fn logistic(x: &Mat<f64>, y: &[f64], offset: Option<&[f64]>) -> GlmFit {
 }
 
 fn binomial_deviance(y: f64, q: f64) -> f64 {
-    let term = |a: f64, b: f64| if a > 0.0 { a * (a / b).ln() } else { 0.0 };
+    let term = |a: f64, b: f64| if a > 0.0 { a * math::ln(a / b) } else { 0.0 };
     2.0 * (term(y, q) + term(1.0 - y, 1.0 - q))
 }
 
@@ -181,7 +182,7 @@ fn poor_overlap_fluctuation_is_the_root_of_its_score() {
             panic!("targeting");
         };
         // The fluctuation as one logistic fit, which is what fails.
-        let logit = |q: f64| (q / (1.0 - q)).ln();
+        let logit = |q: f64| math::ln(q / (1.0 - q));
         let clever = |i: usize| -> [f64; 2] {
             if d.a[i] {
                 [0.0, 1.0 / g[i]]

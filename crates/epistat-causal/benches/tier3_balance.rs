@@ -25,6 +25,7 @@ use epistat_causal::balancing::{
     BalanceWeights, Cbps, EntropyBalance, Identification, WeightVariance, balance_columns,
 };
 use epistat_causal::engine::{CbpsInput, EntropyInput};
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 
 const SEED: u64 = 20_261_208;
@@ -36,7 +37,7 @@ fn generate(n: usize) {
         let (x1, x2) = (rng.normal(), rng.normal());
         let x3 = f64::from(u8::from(rng.bernoulli(0.4)));
         let x4 = rng.gamma(2.0);
-        let p = 1.0 / (1.0 + (-(-0.3 + 0.5 * x1 - 0.3 * x2 - 0.4 * x3 + 0.2 * x4)).exp());
+        let p = math::expit(-0.3 + 0.5 * x1 - 0.3 * x2 - 0.4 * x3 + 0.2 * x4);
         let a = f64::from(u8::from(rng.bernoulli(p)));
         let y = 1.0 + 0.5 * x1 - 0.8 * x3 + 0.3 * x4 + 1.2 * a + rng.normal();
         out.row(&[a, x1, x2, x3, x4, y]);

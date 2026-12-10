@@ -164,6 +164,7 @@ use crate::iv::{
     IvInput, IvRoles, check, hcat, iv_roles, least_squares, symmetric_inverse, used_clusters,
 };
 use crate::shared::compensated;
+use epistat_kernels::math;
 
 /// A set of values of a coefficient: the values a test does not reject.
 #[non_exhaustive]
@@ -654,14 +655,14 @@ pub(crate) fn conditional_p(m: f64, qt: f64, l: usize, df: f64) -> f64 {
     let lf = l as f64;
     let ln_k = epistat_stats::dist::gamma::ln_gamma(lf / 2.0)
         - epistat_stats::dist::gamma::ln_gamma((lf - 1.0) / 2.0)
-        - 0.5 * std::f64::consts::PI.ln();
+        - 0.5 * math::ln(std::f64::consts::PI);
     let power = i32::try_from(l - 2).unwrap_or(i32::MAX);
     let integrand = |x: f64| {
         let s = x.sin();
         chi_square::sf((qt + m) / (1.0 + qt * s * s / m), lf) * x.cos().powi(power)
     };
     let value = gauss_kronrod(integrand, 0.0, std::f64::consts::FRAC_PI_2, 1e-13);
-    (2.0 * ln_k.exp() * value).min(1.0)
+    (2.0 * math::exp(ln_k) * value).min(1.0)
 }
 
 /// The nodes of the 15-point Kronrod rule on `[-1, 1]` from the largest, the
