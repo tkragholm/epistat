@@ -999,7 +999,7 @@ impl MultistateFit {
     /// [`Multistate::rmean`], one per state in the order of
     /// [`states`](Self::states), `None` when no horizon was set.
     ///
-    /// The time in state $j$ is $\int_o^\tau \hat p_j(u)\,du$ from the origin
+    /// The time in state $j$ is $\int_o^\tau \hat p_j(u)\thinspace du$ from the origin
     /// $o$ of the curves to the horizon $\tau$, the `rmean` column of
     /// `summary(fit, rmean = tau)$table` for a multi-state `survfit`, and the
     /// times sum to $\tau - o$. A horizon past the last follow-up holds the

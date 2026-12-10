@@ -131,19 +131,19 @@
 //! rows exist, and their sum over the signed rows is the score, 0 at the
 //! maximum. One Newton correction with $H = X^\top W X$, the information the
 //! fit's covariance inverts, gives multipliers $\mu^{\prime}$ with a residual
-//! $r = \sum_i \mu^{\prime}_i \bar x_i$ at the level of rounding. Giving each signed row
+//! $r = \sum_i \mu_i^{\prime} \bar x_i$ at the level of rounding. Giving each signed row
 //! the share $D_i$ of its row's working weight (half for a row that enters
 //! twice), a further correction $D_i \bar x_i^\top H^{-1} r$ makes the sum
 //! exactly 0, and since $D_i \bar x_i^\top H^{-1} \bar x_i \le 1$, a leverage, it keeps
 //! every multiplier positive when
 //!
 //! $$
-//! \sqrt{r^\top H^{-1} r} \lt \min_i \mu^{\prime}_i / \sqrt{D_i}.
+//! \sqrt{r^\top H^{-1} r} \lt \min_i \mu_i^{\prime} / \sqrt{D_i}.
 //! $$
 //!
 //! The left side is bounded above by twice the sum of that norm, from the
-//! fit's inverse, and $\sum_j e_j \sqrt{(H^{-1})_{jj}}$, with
-//! $e_j = \gamma_m \sum_i \mu^{\prime}_i \lvert x_{ij} \rvert$ the rounding bound of entry
+//! fit's inverse, and $\sum_j e_j \sqrt{\lparen H^{-1} \rparen_{jj}}$, with
+//! $e_j = \gamma_m \sum_i \mu_i^{\prime} \lvert x_{ij} \rvert$ the rounding bound of entry
 //! $j$ of $r$, a sum over the $m$ signed rows \[6\]. The inverse is checked
 //! along $r$ against $H$ itself. Under separation the multipliers of the
 //! separated rows go to 0 with their fitted means at a bound, and no such
