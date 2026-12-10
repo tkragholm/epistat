@@ -8,6 +8,8 @@
 //! Both count whole days here, so agreement is exact. The differences are in
 //! the module documentation of `epistat_register::exposure`.
 
+#[allow(unused_imports)]
+use crate::days::*;
 use epistat_register::exposure::{
     Assumption, Dispensings, DoseRule, Pauses, Stock, Supply, exposure_periods,
 };
@@ -67,7 +69,7 @@ fn periods_agree_with_heaven() {
     let d = Dispensings {
         person_offsets: &dispensing_offsets,
         group: &group,
-        day: &r.day,
+        day: ucol(&r.day),
         quantity: &r.quantity,
     };
     let pause_offsets = offsets(&r.pause_id, persons);
@@ -81,8 +83,8 @@ fn periods_agree_with_heaven() {
         }];
         let pauses = Pauses {
             person_offsets: &pause_offsets,
-            start: &r.pause_start,
-            end: &r.pause_end,
+            start: ucol(&r.pause_start),
+            end: ucol(&r.pause_end),
         };
         let s = Supply {
             assumptions: &assumptions,
@@ -96,7 +98,13 @@ fn periods_agree_with_heaven() {
         let compared = |person: u32| !case.pauses || r.pause_ok.contains(&person);
         let got: Vec<(u32, i64, i64)> = (0..p.len())
             .filter(|&i| compared(p.person()[i]))
-            .map(|i| (p.person()[i], p.start()[i], p.end_day(i).unwrap()))
+            .map(|i| {
+                (
+                    p.person()[i],
+                    p.start()[i].unix_days(),
+                    p.end_day(i).unwrap().unix_days(),
+                )
+            })
             .collect();
         let want: Vec<(u32, i64, i64)> = (0..want.id.len())
             .filter(|&i| compared(want.id[i]))

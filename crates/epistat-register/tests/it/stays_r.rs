@@ -3,6 +3,8 @@
 //! (`tests/data/stays_reference.R`), for transfer gaps of 0, 1 and 4 days.
 //! The results are integers, so agreement is exact.
 
+#[allow(unused_imports)]
+use crate::days::*;
 use epistat_register::stays::{Contacts, stays};
 use epistat_testkit::{Fingerprint, load_json};
 use serde::Deserialize;
@@ -106,7 +108,7 @@ fn a_million_contacts() {
         1,
     )
     .unwrap();
-    let merged = epistat_register::merge_sorted_spans(&new_key, &start, &end, 1).unwrap();
+    let merged = epistat_register::engine::merge_sorted_spans(&new_key, &start, &end, 1).unwrap();
     assert_eq!(got.len(), merged.first_row.len());
     assert_eq!(got.last_row, merged.last_row);
     assert_eq!(got.stay_of_row.len(), 1_000_000);

@@ -3,6 +3,8 @@
 //! (`tests/data/pedigree_reference.R`). Kinship values are sums of powers of
 //! one half, exact in a double, so the comparison is exact.
 
+#[allow(unused_imports)]
+use crate::days::*;
 use epistat_register::pedigree::{
     CousinKinds, FamilyLinks, Pedigree, SiblingKinds, delivery_order, multiple_birth_groups,
 };
@@ -170,31 +172,30 @@ fn pair_kinds_clusters_and_births_agree_with_r() {
     }
 
     assert_eq!(
-        ped.family_clusters(FamilyLinks::SharedParents).unwrap(),
+        ped.family_clusters(FamilyLinks::SharedParents),
         k.clusters
     );
     fp = fp.u64(k.clusters.iter().map(|&c| u64::from(c)).sum());
 
-    let births = multiple_birth_groups(&opt(&k.birth_mother), &opt_i(&k.birth_day), 0).unwrap();
+    let births = multiple_birth_groups(&opt(&k.birth_mother), &uocol(opt_i(&k.birth_day)), 0).unwrap();
     assert_eq!(births.group, k.group);
     assert_eq!(births.size, k.size);
     assert!(k.size.contains(&Some(2)));
-    let order = delivery_order(&opt(&k.birth_mother), &opt_i(&k.birth_day), 0).unwrap();
+    let order = delivery_order(&opt(&k.birth_mother), &uocol(opt_i(&k.birth_day)), 0).unwrap();
     assert_eq!(order, k.order);
     assert!(k.order.iter().any(|o| *o >= Some(2)));
     assert_eq!(fp.finish(), 12_360_024_851_349_320_220, "golden hash");
 
     assert_eq!(
-        ped.family_clusters(FamilyLinks::ParentsAndChildren)
-            .unwrap(),
+        ped.family_clusters(FamilyLinks::ParentsAndChildren),
         k.pedigree_clusters
     );
     let day2 = opt_i(&k.birth_day2);
     for t in &k.tolerance {
-        let births = multiple_birth_groups(&opt(&k.birth_mother), &day2, t.tolerance).unwrap();
+        let births = multiple_birth_groups(&opt(&k.birth_mother), &uocol(&day2), t.tolerance).unwrap();
         assert_eq!(births.group, t.group, "tolerance {}", t.tolerance);
         assert_eq!(births.size, t.size, "tolerance {}", t.tolerance);
-        let order = delivery_order(&opt(&k.birth_mother), &day2, t.tolerance).unwrap();
+        let order = delivery_order(&opt(&k.birth_mother), &uocol(&day2), t.tolerance).unwrap();
         assert_eq!(order, t.order, "tolerance {}", t.tolerance);
     }
     // The tolerance changes the deliveries of these data.

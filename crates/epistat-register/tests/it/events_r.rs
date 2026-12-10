@@ -4,7 +4,10 @@
 //! look-back of `look.back * 365.25` days. The results are integers and
 //! strings, so agreement is exact.
 
+#[allow(unused_imports)]
+use crate::days::*;
 use epistat_register::LeapBirthday;
+use epistat_register::comorbidity::IndexDay;
 use epistat_register::events::{
     CaseDate, ConfirmBy, EventRows, Lookback, PersonWindows, PriorStatus, Rule, evaluate,
 };
@@ -33,16 +36,22 @@ struct Reference {
 
 /// The rules of the reference script, in order.
 fn rules() -> Vec<Rule> {
-    let base = |lookback, inclusive| Rule {
-        entry_inclusive: inclusive,
-        ..Rule::single(lookback)
+    let base = |lookback, inclusive: bool| {
+        Rule::new(lookback).entry_day(if inclusive {
+            IndexDay::Included
+        } else {
+            IndexDay::Excluded
+        })
     };
-    let confirm = |within: Option<i64>, date, lookback, inclusive| Rule {
-        require: 2,
-        confirm_within: within,
-        confirm_by: ConfirmBy::Dates,
-        date_of_case: date,
-        ..base(lookback, inclusive)
+    let confirm = |within: Option<u32>, date, lookback, inclusive| {
+        let rule = base(lookback, inclusive)
+            .require(2)
+            .confirm_by(ConfirmBy::Dates)
+            .date_of_case(date);
+        match within {
+            Some(days) => rule.confirm_within_days(days),
+            None => rule,
+        }
     };
     vec![
         base(Lookback::Days(365), false),
@@ -85,15 +94,15 @@ fn run(r: &Reference) -> epistat_register::events::Outcomes {
     let day = ints(&r.day);
     let rows = EventRows {
         person_offsets: &offsets,
-        day: &day,
+        day: ucol(&day),
         mask: &r.mask,
         contact: None,
     };
     let (entry, exit, history) = (ints(&r.entry), ints(&r.exit), ints(&r.history));
     let windows = PersonWindows {
-        entry: &entry,
-        exit: &exit,
-        history_start: &history,
+        entry: ucol(&entry),
+        exit: ucol(&exit),
+        history_start: ucol(&history),
     };
     evaluate(&rows, &windows, &rules()).unwrap()
 }
@@ -111,14 +120,14 @@ fn every_definition_agrees_with_r() {
         for (p, o) in g.iter().enumerate() {
             let label = format!("rule {k} person {p}");
             let day = |v: Option<f64>| v.map(|x| ints(&[x])[0]);
-            assert_eq!(o.first_in_window, day(e.first[p]), "{label} first");
-            assert_eq!(o.case_day, day(e.case[p]), "{label} case");
+            assert_eq!(o.first_in_window, day(e.first[p]).map(uday), "{label} first");
+            assert_eq!(o.case_day, day(e.case[p]).map(uday), "{label} case");
             assert_eq!(o.prior, status(&e.prior[p]), "{label} prior");
             assert_eq!(o.n_events_in_window, e.n[p], "{label} n");
             assert_eq!(o.n_before_history, e.before[p], "{label} before history");
             fp = fp
-                .u64(o.first_in_window.map_or(u64::MAX, i64::cast_unsigned))
-                .u64(o.case_day.map_or(u64::MAX, i64::cast_unsigned))
+                .u64(o.first_in_window.map_or(u64::MAX, |d| d.unix_days().cast_unsigned()))
+                .u64(o.case_day.map_or(u64::MAX, |d| d.unix_days().cast_unsigned()))
                 .u64(o.prior as u64)
                 .u64(u64::from(o.n_events_in_window));
             seen[0] += usize::from(o.prior == PriorStatus::Prevalent);

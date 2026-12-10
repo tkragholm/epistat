@@ -10,6 +10,8 @@
 //! error of at most `2000 * eps` of the total, below `5e-13`; the crate's sum
 //! of at most eight supply shares adds less. `1e-12` covers both.
 
+#[allow(unused_imports)]
+use crate::days::*;
 use epistat_register::exposure::{
     Assumption, Dispensings, DoseMode, DoseRule, PointTable, Stock, Supply, Windows,
     cumulative_dose, exposed_on, exposure_periods,
@@ -38,7 +40,7 @@ struct Episodes {
 struct Points {
     person: Vec<u32>,
     day: Vec<i64>,
-    lag: Vec<i64>,
+    lag: Vec<u32>,
     exposed: Vec<bool>,
 }
 
@@ -47,7 +49,7 @@ struct WindowRef {
     person: Vec<u32>,
     start: Vec<i64>,
     end: Vec<i64>,
-    lag: Vec<i64>,
+    lag: Vec<u32>,
     at_dispensing: Vec<f64>,
     prorated: Vec<f64>,
 }
@@ -101,7 +103,7 @@ fn observed_and_fixed_rules_give_the_episodes_of_adherer() {
     let d = Dispensings {
         person_offsets: &o,
         group: &group,
-        day: &r.day,
+        day: ucol(&r.day),
         quantity: &r.quantity,
     };
     assert_eq!(r.episodes.len(), 4);
@@ -121,10 +123,12 @@ fn observed_and_fixed_rules_give_the_episodes_of_adherer() {
         let label = format!("{} rule, gap {}", e.rule, e.gap);
         assert_eq!(p.len(), e.id.len(), "{label}: number of episodes");
         assert_eq!(p.person(), e.id, "{label}");
-        assert_eq!(p.start(), e.start, "{label}");
+        assert_eq!(p.start(), udays(&e.start), "{label}");
         assert_close(p.end(), &e.end, Tolerance::exact());
         // The ends are whole days, so the first day without supply is the end.
-        let whole: Vec<f64> = (0..p.len()).map(|i| p.end_day(i).unwrap() as f64).collect();
+        let whole: Vec<f64> = (0..p.len())
+            .map(|i| p.end_day(i).unwrap().unix_days() as f64)
+            .collect();
         assert_close(&whole, &e.end, Tolerance::exact());
     }
 }
@@ -137,7 +141,7 @@ fn exposure_on_a_day_and_cumulative_doses_agree_with_base_r() {
     let d = Dispensings {
         person_offsets: &o,
         group: &group,
-        day: &r.day,
+        day: ucol(&r.day),
         quantity: &r.quantity,
     };
     let assumptions = assumption(&r, 30.0);
@@ -155,7 +159,7 @@ fn exposure_on_a_day_and_cumulative_doses_agree_with_base_r() {
         let q = PointTable {
             person: &pts.person[i..=i],
             group: &[0],
-            day: &pts.day[i..=i],
+            day: ucol(&pts.day[i..=i]),
         };
         assert_eq!(
             exposed_on(&periods, &q, pts.lag[i]).unwrap()[0],
@@ -170,8 +174,8 @@ fn exposure_on_a_day_and_cumulative_doses_agree_with_base_r() {
         let one = Windows {
             person: &w.person[i..=i],
             group: &[0],
-            start: &w.start[i..=i],
-            end: &w.end[i..=i],
+            start: ucol(&w.start[i..=i]),
+            end: ucol(&w.end[i..=i]),
         };
         let at = cumulative_dose(&d, &one, w.lag[i], DoseMode::AtDispensing).unwrap();
         assert_eq!(at[0].to_bits(), w.at_dispensing[i].to_bits(), "window {i}");

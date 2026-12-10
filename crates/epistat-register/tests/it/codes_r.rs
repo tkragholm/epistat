@@ -2,9 +2,11 @@
 //! written out in base R (`tests/data/codes_reference.R`). Every result is a
 //! set, a level, a string or a count, so agreement is exact.
 
-use epistat_register::codes::atc::{self, Level};
+#[allow(unused_imports)]
+use crate::days::*;
+use epistat_register::codes::atc::{self, AtcLevel};
 use epistat_register::codes::{
-    CodeMap, CodeSet, Crosswalk, EraCodeSet, MapKind, Revision, normalize_any,
+    CodeMap, CodeSet, Crosswalk, EraCodeSet, MapKind, Revision, normalise_any,
 };
 use epistat_testkit::load_json;
 use serde::Deserialize;
@@ -121,11 +123,11 @@ fn sets_and_their_combinations_agree_with_r() {
 fn atc_levels_and_ancestors_agree_with_r() {
     let r = reference();
     let levels = [
-        Level::Anatomical,
-        Level::Therapeutic,
-        Level::Pharmacological,
-        Level::Chemical,
-        Level::Substance,
+        AtcLevel::Anatomical,
+        AtcLevel::Therapeutic,
+        AtcLevel::Pharmacological,
+        AtcLevel::Chemical,
+        AtcLevel::Substance,
     ];
     for (i, code) in r.atc.code.iter().enumerate() {
         let want = usize::try_from(r.atc.level[i]).ok().map(|l| levels[l]);
@@ -152,7 +154,7 @@ fn routing_by_revision_agrees_with_r() {
         icd10: CodeSet::parse("I21").unwrap(),
     };
     for (i, raw) in r.routing.raw.iter().enumerate() {
-        let got = normalize_any(raw);
+        let got = normalise_any(raw);
         let want = r.routing.revision[i].as_deref().map(|rev| {
             let revision = if rev == "Icd8" {
                 Revision::Icd8

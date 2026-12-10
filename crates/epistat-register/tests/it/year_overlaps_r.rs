@@ -2,7 +2,9 @@
 //! tabulated by year in base R (`tests/data/year_overlaps_reference.R`). The
 //! counts are integers, so agreement is exact.
 
-use epistat_register::person_time::{YearOverlapOptions, calendar_year_overlaps_with};
+#[allow(unused_imports)]
+use crate::days::*;
+use epistat_register::person_time::{EmptyYears, YearOverlapOptions, calendar_year_overlaps_with};
 use epistat_testkit::{Fingerprint, load_json};
 use serde::Deserialize;
 
@@ -25,14 +27,15 @@ fn overlaps_agree_with_days_counted_by_year() {
     ));
     let mut fp = Fingerprint::new();
     for i in 0..r.start.len() {
-        let options = YearOverlapOptions {
-            floor: r.floor[i],
-            cap: r.cap[i],
-            keep_empty: true,
-            ..YearOverlapOptions::default()
-        };
+        let mut options = YearOverlapOptions::new().empty_years(EmptyYears::Keep);
+        if let Some(floor) = r.floor[i] {
+            options = options.floor(uday(floor));
+        }
+        if let Some(cap) = r.cap[i] {
+            options = options.cap(uday(cap));
+        }
         let mut out = Vec::new();
-        calendar_year_overlaps_with(r.start[i], r.end[i], &options, &mut out);
+        calendar_year_overlaps_with(uday(r.start[i]), uday(r.end[i]), &options, &mut out);
         let years: Vec<i64> = out.iter().map(|y| y.calendar_year).collect();
         let days: Vec<i64> = out.iter().map(|y| y.overlap_days).collect();
         let lengths: Vec<i64> = out.iter().map(|y| y.calendar_days).collect();

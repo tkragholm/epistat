@@ -4,7 +4,10 @@
 //! rules, nearest, and on or before else after. The answers are row numbers,
 //! so agreement is exact.
 
-use epistat_register::asof::{AsOf, Granularity, Policy, Records, Ties, as_of};
+#[allow(unused_imports)]
+use crate::days::*;
+use epistat_register::asof::{AsofTies, Granularity, Roll};
+use epistat_register::engine::{AsOfRule, Records, as_of_with};
 use epistat_testkit::{Fingerprint, load_json};
 use serde::Deserialize;
 
@@ -28,14 +31,14 @@ struct Reference {
     cases: Vec<Case>,
 }
 
-fn policy(name: &str) -> Policy {
+fn policy(name: &str) -> Roll {
     match name {
-        "before" => Policy::Before,
-        "on_or_before" => Policy::OnOrBefore,
-        "after" => Policy::After,
-        "on_or_after" => Policy::OnOrAfter,
-        "nearest" => Policy::Nearest,
-        "on_or_before_else_after" => Policy::OnOrBeforeElseAfter,
+        "before" => Roll::Before,
+        "on_or_before" => Roll::OnOrBefore,
+        "after" => Roll::After,
+        "on_or_after" => Roll::OnOrAfter,
+        "nearest" => Roll::Nearest,
+        "on_or_before_else_after" => Roll::OnOrBeforeElseAfter,
         other => panic!("unknown policy {other}"),
     }
 }
@@ -57,26 +60,26 @@ fn records_in_force_agree_with_rolling_joins() {
     let day: Vec<Option<i64>> = r.record_day.iter().copied().map(Some).collect();
     let records = Records {
         key_offsets: &offsets,
-        day: &day,
+        day: uocol(&day),
     };
+    let query_day = uocol(&r.query_day);
     let mut fp = Fingerprint::new();
     for case in &r.cases {
-        let rule = AsOf {
-            policy: policy(&case.policy),
-            max_gap: case.gap,
-            ties: if case.ties == "first" {
-                Ties::First
+        let rule = AsOfRule::new()
+            .roll(policy(&case.policy))
+            .ties(if case.ties == "first" {
+                AsofTies::First
             } else {
-                Ties::Last
-            },
-            granularity: if case.year {
-                Granularity::Year
-            } else {
-                Granularity::Day
-            },
-            ..AsOf::default()
+                AsofTies::Last
+            });
+        let gap = case.gap.map(|gap| u32::try_from(gap).expect("a gap of at least 0"));
+        let rule = match (case.year, gap) {
+            (false, None) => rule,
+            (false, Some(gap)) => rule.max_gap_days(gap),
+            (true, None) => rule.granularity(Granularity::Year),
+            (true, Some(gap)) => rule.granularity(Granularity::Year).max_gap_years(gap),
         };
-        let got = as_of(&records, &r.query_key, &r.query_day, &rule).unwrap();
+        let got = as_of_with(&records, &r.query_key, &query_day, &rule).unwrap();
         let label = format!(
             "{} ties {} year {} gap {:?}",
             case.policy, case.ties, case.year, case.gap
@@ -118,14 +121,10 @@ fn a_million_records() {
         .collect();
     let records = Records {
         key_offsets: &offsets,
-        day: &day,
+        day: uocol(&day),
     };
-    let rule = AsOf {
-        policy: Policy::Nearest,
-        max_gap: Some(365),
-        ..AsOf::default()
-    };
-    let got = as_of(&records, &query_key, &query_day, &rule).unwrap();
+    let rule = AsOfRule::new().roll(Roll::Nearest).max_gap_days(365);
+    let got = as_of_with(&records, &query_key, &uocol(&query_day), &rule).unwrap();
     assert_eq!(got.len(), 1_000_000);
     assert!(got.iter().any(Option::is_some));
 }

@@ -9,8 +9,12 @@
 //! additions of numbers below `10^4`, each off by at most half an ulp,
 //! `10 * eps` relative.
 
+#[allow(unused_imports)]
+use crate::days::*;
 use epistat_register::exposure::Pauses;
-use epistat_register::pre2dup::{GlobalParameters, GroupParameters, Purchases, drug_use_periods};
+use epistat_core::Col;
+use epistat_register::engine::{Purchases, drug_use_periods};
+use epistat_register::pre2dup::{GroupParameters, Pre2dup};
 use epistat_testkit::{Tolerance, assert_close, load_json};
 use serde::Deserialize;
 
@@ -83,15 +87,15 @@ fn periods_agree_with_the_method_written_in_r() {
     let p = Purchases {
         person_offsets: &o,
         group: &vec![Some(0); n],
-        day: &r.rows.day,
-        ddd: &ddd,
+        day: ucol(&r.rows.day),
+        ddd: Col::from(&ddd[..]),
         packages: &r.rows.packages,
-        typical_refill_days: &r.rows.refill,
+        typical_refill_days: Col::from(&r.rows.refill[..]),
     };
     let stays = Pauses {
         person_offsets: &so,
-        start: &r.stays.start,
-        end: &r.stays.end,
+        start: ucol(&r.stays.start),
+        end: ucol(&r.stays.end),
     };
     let g = GroupParameters {
         lower_ddd_per_day: r.group.lower,
@@ -99,11 +103,10 @@ fn periods_agree_with_the_method_written_in_r() {
         upper_ddd_per_day: r.group.upper,
         min_period_days: r.group.min_period,
         max_refill_days: r.group.max_refill,
-        ..GroupParameters::UNSET
     };
-    let got = drug_use_periods(&p, &[g], &GlobalParameters::TANSKANEN_2015, Some(&stays)).unwrap();
+    let got = drug_use_periods(&p, &Pre2dup::new([g]), Some(&stays)).unwrap();
     assert_eq!(got.person(), r.periods.person);
-    assert_eq!(got.start(), r.periods.start);
+    assert_eq!(got.start(), udays(&r.periods.start));
     assert_eq!(got.n_purchases(), r.periods.n);
     let tol = Tolerance::exact().rel(1e-13);
     assert_close(got.end(), &r.periods.end, tol);

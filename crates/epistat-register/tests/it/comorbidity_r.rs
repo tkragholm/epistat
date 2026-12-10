@@ -10,9 +10,11 @@
 //!
 //! Flags are integers and weights are integers, so agreement is exact.
 
+#[allow(unused_imports)]
+use crate::days::*;
 use epistat_register::codes::Dictionary;
 use epistat_register::comorbidity::{
-    ComorbidityMap, Weights, charlson_original, charlson_quan2011, elixhauser_van_walraven,
+    ComorbidityMap, ScoreWeights, charlson_original, charlson_quan2011, elixhauser_van_walraven,
 };
 use epistat_testkit::{Fingerprint, assert_same_on_threads, load_json};
 use serde::Deserialize;
@@ -205,7 +207,7 @@ fn check_persons(
     codes: &[Vec<String>],
     raw: &Scored,
     hier: &Scored,
-    weights: &[(&Weights, &[f64])],
+    weights: &[(&ScoreWeights, &[f64])],
     label: &str,
 ) {
     let flags = person_masks(map, codes);

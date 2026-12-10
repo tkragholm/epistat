@@ -4,6 +4,8 @@
 //! reference is a second implementation. The results are integers, so
 //! agreement is exact.
 
+#[allow(unused_imports)]
+use crate::days::*;
 use epistat_register::residence::{
     Direction, Events, SameDay, first_departure_on_or_after, residence_spells, resident_on,
 };
@@ -61,7 +63,7 @@ fn spells_residence_and_departures_agree_with_r() {
         .collect();
     let e = Events {
         person_offsets: &offsets,
-        day: &r.events.day,
+        day: ucol(&r.events.day),
         direction: &direction,
     };
     let s = residence_spells(&e, SameDay::Cancel).unwrap();
@@ -74,14 +76,14 @@ fn spells_residence_and_departures_agree_with_r() {
         ));
     }
     assert_eq!(person, r.spells.person);
-    assert_eq!(s.from, r.spells.from);
-    assert_eq!(s.to, r.spells.to);
+    assert_eq!(s.from, uodays(&r.spells.from));
+    assert_eq!(s.to, uodays(&r.spells.to));
 
     let q = &r.queries;
-    let resident = resident_on(&s, &q.person, &q.day).unwrap();
+    let resident = resident_on(&s, &q.person, &ucol(&q.day)).unwrap();
     assert_eq!(resident, q.resident);
-    let departure = first_departure_on_or_after(&e, SameDay::Cancel, &q.person, &q.day).unwrap();
-    assert_eq!(departure, q.departure);
+    let departure = first_departure_on_or_after(&e, SameDay::Cancel, &q.person, &ucol(&q.day)).unwrap();
+    assert_eq!(departure, uodays(&q.departure));
     // Both outcomes occur, or agreement says little.
     assert!(resident.iter().filter(|&&x| x).count() > 500);
     assert!(resident.iter().filter(|&&x| !x).count() > 500);
@@ -91,14 +93,14 @@ fn spells_residence_and_departures_agree_with_r() {
             .unwrap()
             .to
             .iter()
-            .map(|t| t.map_or(f64::NAN, |d| d as f64))
+            .map(|t| t.map_or(f64::NAN, |d| d.unix_days() as f64))
             .collect()
     });
     let mut fp = Fingerprint::new();
     for i in 0..s.from.len() {
         fp = fp
-            .u64(s.from[i].map_or(u64::MAX, i64::cast_unsigned))
-            .u64(s.to[i].map_or(u64::MAX, i64::cast_unsigned));
+            .u64(s.from[i].map_or(u64::MAX, |d| d.unix_days().cast_unsigned()))
+            .u64(s.to[i].map_or(u64::MAX, |d| d.unix_days().cast_unsigned()));
     }
     assert_eq!(fp.finish(), 4_660_581_780_602_145_558, "golden hash");
 }

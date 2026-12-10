@@ -14,10 +14,14 @@
 //! `STUDY_PATH_PRINT=1 cargo test --test it study_path:: --features denmark -- --nocapture`.
 #![cfg(feature = "denmark")]
 
+#[allow(unused_imports)]
+use crate::days::*;
 use epistat_register::person_time::{
-    calendar_year_overlaps, civil_from_days, days_from_civil, year_from_days,
+    EmptyYears, YearOverlapOptions, calendar_year_overlaps_with, civil_from_days, days_from_civil,
+    year_from_days,
 };
-use epistat_register::{CpiTable, DENMARK_ANNUAL_CPI, connected_components, merge_sorted_spans};
+use epistat_register::engine::merge_sorted_spans;
+use epistat_register::{CpiTable, DENMARK_ANNUAL_CPI, connected_components};
 use epistat_testkit::{Fingerprint, SplitMix64};
 
 struct Hash(Fingerprint);
@@ -131,7 +135,17 @@ fn cases() -> Vec<(&'static str, u64)> {
         let end = start + i64::try_from(stream.below(2_500)).expect("small");
         let floor = (stream.below(3) == 0).then(|| start + 200);
         overlaps.clear();
-        calendar_year_overlaps(start, end, floor, stream.below(2) == 0, &mut overlaps);
+        let empty_years = if stream.below(2) == 0 {
+            EmptyYears::Keep
+        } else {
+            EmptyYears::Skip
+        };
+        let options = YearOverlapOptions::new().empty_years(empty_years);
+        let options = match floor {
+            Some(floor) => options.floor(uday(floor)),
+            None => options,
+        };
+        calendar_year_overlaps_with(uday(start), uday(end), &options, &mut overlaps);
         for overlap in &overlaps {
             h.int(overlap.calendar_year);
             h.int(overlap.overlap_days);

@@ -14,7 +14,11 @@
 //! order 10, so the two sums differ by rounding of about `n * 10 * n * eps`,
 //! below `1e-8` for these `n`.
 
-use epistat_register::wtd::{Family, WaitingTime, fit_wtd, waiting_times};
+#[allow(unused_imports)]
+use crate::days::*;
+use epistat_core::Fitted;
+use epistat_register::engine::{fit_waiting_times, waiting_times};
+use epistat_register::wtd::{WaitingTime, Wtd, WtdFamily};
 use epistat_testkit::load_json;
 use serde::Deserialize;
 
@@ -58,8 +62,8 @@ fn fits_agree_with_the_likelihood_in_r() {
     for p in 0..persons {
         offsets[p + 1] += offsets[p];
     }
-    #[expect(clippy::cast_precision_loss, reason = "a window of days")]
-    let delta = (r.window.end - r.window.start) as f64;
+    let (start, end) = (uday(r.window.start), uday(r.window.end));
+    let day = ucol(&r.day);
     assert_eq!(r.fits.len(), 4);
     for f in &r.fits {
         let direction = match f.direction.as_str() {
@@ -67,24 +71,29 @@ fn fits_agree_with_the_likelihood_in_r() {
             _ => WaitingTime::Reverse,
         };
         let family = match f.family.as_str() {
-            "lognormal" => Family::LogNormal,
-            _ => Family::Weibull,
+            "lognormal" => WtdFamily::LogNormal,
+            _ => WtdFamily::Weibull,
         };
-        let times =
-            waiting_times(&offsets, &r.day, r.window.start, r.window.end, direction).unwrap();
+        let times = waiting_times(&offsets, &day, start, end, direction).unwrap();
         assert_eq!(times.len(), f.n, "{} {}", f.direction, f.family);
-        let fit = fit_wtd(&times, delta, family).unwrap();
-        assert!(fit.converged, "{} {}", f.direction, f.family);
-        let g = fit.gradient.iter().map(|v| v * v).sum::<f64>().sqrt();
+        let fit = fit_waiting_times(&Wtd::new(family, start, end), &times).unwrap();
+        assert_eq!(
+            fit.diagnostics().converged(),
+            Some(true),
+            "{} {}",
+            f.direction,
+            f.family
+        );
+        let g = fit.gradient().iter().map(|v| v * v).sum::<f64>().sqrt();
         let bound = 2.0 * (g + f.gradient_norm) / f.min_eigen;
         assert!(bound < 1e-6, "the bound itself is tight: {bound:e}");
         for j in 0..3 {
             assert!(
-                (fit.estimation_scale[j] - f.x[j]).abs() <= bound,
+                (fit.estimation_scale()[j] - f.x[j]).abs() <= bound,
                 "{} {} parameter {j}: {} against {} (bound {bound:e})",
                 f.direction,
                 f.family,
-                fit.estimation_scale[j],
+                fit.estimation_scale()[j],
                 f.x[j]
             );
         }
@@ -96,7 +105,7 @@ fn fits_agree_with_the_likelihood_in_r() {
             f.family,
             f.duration
         );
-        assert!((fit.log_likelihood - f.loglik).abs() < 1e-8);
+        assert!((fit.log_likelihood() - f.loglik).abs() < 1e-8);
         // The simulated inter-arrival distribution has its 80th percentile at
         // 112.1 days; the estimates are near it.
         assert!((duration - 112.1).abs() < 15.0);

@@ -4,7 +4,9 @@
 //! The pieces are integers, so agreement is exact. The labels of the pieces
 //! are checked against `Epi::timeBand(x, scale, "left")`.
 
-use epistat_register::lexis::{Cuts, labels, split_at};
+#[allow(unused_imports)]
+use crate::days::*;
+use epistat_register::lexis::{Cuts, Labels, labels, split_at};
 use epistat_register::{AgeRule, LeapBirthday};
 use epistat_testkit::{Fingerprint, assert_same_on_threads, load_json};
 use serde::Deserialize;
@@ -32,6 +34,13 @@ fn ints(values: &[f64]) -> Vec<i64> {
     values.iter().map(|&v| v as i64).collect()
 }
 
+fn numbers(labels: &Labels) -> &[Option<i64>] {
+    match labels {
+        Labels::Number(numbers) => numbers,
+        Labels::Day(_) => panic!("labels of days"),
+    }
+}
+
 #[test]
 fn pieces_agree_with_epi_and_popepi() {
     let r: Reference = load_json(concat!(
@@ -42,11 +51,12 @@ fn pieces_agree_with_epi_and_popepi() {
     let cuts = [
         Cuts::CalendarYears,
         Cuts::AgeYears {
-            birth: &birth,
+            birth: &ucol(&birth),
             ages: &r.ages,
             rule: AgeRule::DaysOver365_25,
         },
     ];
+    let (start, end) = (ucol(&start), ucol(&end));
     let split = split_at(&start, &end, &cuts).unwrap();
     // Each piece's labels against Epi::timeBand(x, scale, "left").
     let label = labels(&split, &cuts).unwrap();
@@ -54,9 +64,9 @@ fn pieces_agree_with_epi_and_popepi() {
         .map(|i| {
             (
                 i64::from(split.source_row[i]),
-                split.start[i],
-                label[0][i],
-                label[1][i],
+                split.start[i].unix_days(),
+                numbers(&label[0])[i],
+                numbers(&label[1])[i],
             )
         })
         .collect();
@@ -82,8 +92,8 @@ fn pieces_agree_with_epi_and_popepi() {
         .map(|i| {
             (
                 i64::from(split.source_row[i]),
-                split.start[i],
-                split.end[i] - split.start[i],
+                split.start[i].unix_days(),
+                split.end[i].days_since(split.start[i]),
             )
         })
         .collect();
@@ -97,7 +107,7 @@ fn pieces_agree_with_epi_and_popepi() {
     assert_eq!(got, want);
     assert_same_on_threads(|| {
         let again = split_at(&start, &end, &[Cuts::CalendarYears]).unwrap();
-        again.start.iter().map(|&s| s as f64).collect()
+        again.start.iter().map(|s| s.unix_days() as f64).collect()
     });
     let mut fp = Fingerprint::new();
     for (row, s, d) in &got {
@@ -114,7 +124,7 @@ fn pieces_agree_with_epi_and_popepi() {
         &start,
         &end,
         &[Cuts::AgeYears {
-            birth: &birth,
+            birth: &ucol(&birth),
             ages: &r.ages,
             rule: AgeRule::CivilYears(LeapBirthday::March1),
         }],

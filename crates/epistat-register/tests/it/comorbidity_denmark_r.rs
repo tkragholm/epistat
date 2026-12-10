@@ -5,12 +5,16 @@
 //!
 //! Flags and weights are integers, so agreement is exact.
 
+#[allow(unused_imports)]
+use crate::days::*;
 use std::collections::HashMap;
 
-use epistat_register::codes::{Dictionary, normalize_any};
+use epistat_register::codes::{Dictionary, normalise_any};
 use epistat_register::comorbidity::{
-    ComorbidityMap, IndexTable, charlson_denmark_weights, flags_at_index,
+    ComorbidityMap, IncompleteHistory, IndexDay, IndexTable, charlson_denmark_weights,
+    flags_at_index,
 };
+use epistat_core::{DateCol, Day};
 use epistat_register::events::{EventRows, Lookback};
 use epistat_testkit::load_json;
 use serde::Deserialize;
@@ -88,7 +92,7 @@ fn every_code_has_the_conditions_heaven_finds() {
         .collect();
     let mut matched = 0;
     for raw in &codes {
-        let (_, normalized) = normalize_any(raw).unwrap();
+        let (_, normalized) = normalise_any(raw).unwrap();
         let got = map.mask(&normalized);
         assert_eq!(got, want.get(raw.as_str()).copied().unwrap_or(0), "{raw}");
         matched += usize::from(got != 0);
@@ -122,7 +126,7 @@ fn flags_and_scores_equal_charlson_index() {
     order.sort_by_key(|&i| (p.person[i], p.day[i], i));
     let normalized: Vec<String> = order
         .iter()
-        .map(|&i| normalize_any(&p.code[i]).unwrap().1)
+        .map(|&i| normalise_any(&p.code[i]).unwrap().1)
         .collect();
     let refs: Vec<&str> = normalized.iter().map(String::as_str).collect();
     let dict = Dictionary::new(&refs).unwrap();
@@ -137,23 +141,23 @@ fn flags_and_scores_equal_charlson_index() {
     }
     let rows = EventRows {
         person_offsets: &offsets,
-        day: &day,
+        day: ucol(&day),
         mask: &mask,
         contact: None,
     };
     let persons: Vec<u32> = (0..u32::try_from(n).unwrap()).collect();
     let index = IndexTable {
         person: &persons,
-        day: &p.index,
-        history_start: &vec![i64::MIN / 4; n],
+        day: ucol(&p.index),
+        history_start: DateCol::of_days(vec![Day::MIN; n]),
     };
     // heaven keeps the dates d >= index - 5 * 365.25, which for whole days is
     // d >= index - 1826, and the index day itself.
-    let found = flags_at_index(&rows, &index, Lookback::Days(1826), true).unwrap();
+    let found = flags_at_index(&rows, &index, Lookback::Days(1826), IndexDay::Included).unwrap();
     for k in 0..n {
         let flags = map.apply_hierarchy(found[k].flags);
         assert_eq!(flags, p.flags[k], "person {k}");
-        let score = found[k].score(&map, &weights, false).unwrap().unwrap();
+        let score = found[k].score(&map, &weights, IncompleteHistory::Score).unwrap().unwrap();
         assert_eq!(score.to_bits(), p.score[k].to_bits(), "person {k}");
     }
     assert!(p.score.iter().any(|&s| s >= 8.0));
