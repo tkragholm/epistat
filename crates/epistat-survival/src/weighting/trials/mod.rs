@@ -124,15 +124,10 @@ mod limits;
 pub(crate) mod protocol;
 
 pub use bootstrap::PersonCounts;
-#[allow(unused_imports)]
-pub(crate) use bootstrap::bootstrap_trials;
 pub use competing::{CompetingIncidence, MsmCompeting};
-#[allow(unused_imports)]
-pub(crate) use competing::{cumulative_incidence_competing, fit_msm_competing};
 pub use initiators::{Initiators, InitiatorsFit, TimeTrend, TrialEstimand};
 pub use limits::WeightLimits;
 pub use protocol::ProtocolRows;
-#[allow(unused_imports)]
 pub(crate) use protocol::{ProtocolPanel, protocol_rows};
 
 pub(crate) mod engine;

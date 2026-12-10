@@ -129,7 +129,7 @@
 //! a `survreg` formula does. The null model, the starting values, the
 //! iteration, the linear predictors of the fit and with them every residual
 //! use it. A prediction for new rows takes its offsets from
-//! [`SurvregPredictOptions::offset`] and is zero without them.
+//! [`SurvregPredictOptions::offset`](crate::engine::survreg::SurvregPredictOptions::offset) and is zero without them.
 //!
 //! # The t distribution
 //!
@@ -250,8 +250,6 @@ use newton::{Control, Problem, factorise, newton};
 pub use predict::{
     Dfbeta, SurvregPredictType, SurvregPrediction, SurvregResidualKind, TermsReference,
 };
-#[allow(unused_imports)]
-pub(crate) use predict::{DfbetaOptions, SurvregPredictOptions};
 
 use crate::bind::{self, Kept, Roles};
 use crate::covariance;

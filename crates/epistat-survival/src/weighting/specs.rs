@@ -377,8 +377,7 @@ fn persons_by_id(
     let person_rows: Vec<usize> = weights
         .rows()
         .map_or_else(|| (0..n_persons).collect(), <[usize]>::to_vec);
-    if person_rows.last().is_some_and(|&r| r >= persons.n_rows()) || persons.n_rows() < n_persons
-    {
+    if person_rows.last().is_some_and(|&r| r >= persons.n_rows()) || persons.n_rows() < n_persons {
         return Err(Error::mismatch(format!(
             "persons: {} rows for the {n_persons} persons of the propensity weights; give the \
              table the propensity model was fitted to",
@@ -446,7 +445,14 @@ impl IptwKm {
         let kept = Kept::rows(data, &roles.columns(), *self.get_missing(), None)?;
         let table = kept.table(data);
         let subject = persons(&kept, table.n_rows(), weights)?;
-        self.estimate(&roles, &kept, data, subject.as_deref(), weights, WeightAt::Stop)
+        self.estimate(
+            &roles,
+            &kept,
+            data,
+            subject.as_deref(),
+            weights,
+            WeightAt::Stop,
+        )
     }
 
     /// The weighted curves of `data`, several rows per person with the
@@ -472,7 +478,14 @@ impl IptwKm {
         let kept = Kept::rows(data, &roles.columns(), *self.get_missing(), None)?;
         let table = kept.table(data);
         let subject = persons_by_id(table, persons, id, weights)?;
-        self.estimate(&roles, &kept, data, Some(&subject), weights, WeightAt::Start)
+        self.estimate(
+            &roles,
+            &kept,
+            data,
+            Some(&subject),
+            weights,
+            WeightAt::Start,
+        )
     }
 
     /// The roles the curves read, with the person's column `id`.

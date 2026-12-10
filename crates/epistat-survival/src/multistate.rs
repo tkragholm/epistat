@@ -1022,7 +1022,6 @@ impl AsRef<Curve> for MultistateFit {
     }
 }
 
-
 impl fmt::Display for MultistateFit {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}", self.curve)?;
@@ -1139,6 +1138,10 @@ impl OccupationEstimate {
 /// The replicates of a clustered bootstrap, with the rows behind them.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
+#[expect(
+    clippy::struct_field_names,
+    reason = "the field is the quantity the struct is named for, as its accessor is"
+)]
 pub struct Replicates {
     pub(crate) values: Vec<f64>,
     pub(crate) n_replicates: usize,

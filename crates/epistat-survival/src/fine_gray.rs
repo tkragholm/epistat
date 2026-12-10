@@ -1312,8 +1312,8 @@ mod tests {
     use epistat_rng::Stream;
 
     use super::{
-        CensoringStrata, Expansion, FineGray, FineGrayRows, RowsOptions, censoring_curve,
-        fit, risk_rows, row_codes, rows, with_expansion,
+        CensoringStrata, Expansion, FineGray, FineGrayRows, RowsOptions, censoring_curve, fit,
+        risk_rows, row_codes, rows, with_expansion,
     };
     use crate::check::check_lengths;
     use crate::cox::{Cox, CoxModelFit, CoxTies};
@@ -2119,7 +2119,8 @@ mod tests {
                             for (slot, value) in largest.iter_mut().zip(absolute) {
                                 *slot = slot.max(value);
                             }
-                            let score = |fit: &CoxModelFit| fit.tests.score.unwrap().statistic().unwrap();
+                            let score =
+                                |fit: &CoxModelFit| fit.tests.score.unwrap().statistic().unwrap();
                             assert!(
                                 (score(&got) - score(&want)).abs()
                                     <= 1e3 * rows as f64 * f64::EPSILON * score(&want).max(1.0),

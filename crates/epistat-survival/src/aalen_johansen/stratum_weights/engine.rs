@@ -1,7 +1,13 @@
 //! The engine forms of [`stratum_weights`](super): the functions on bound data
 //! and their options, public in [`crate::engine`].
 
-#[allow(unused_imports)]
+#[cfg_attr(
+    not(test),
+    expect(
+        clippy::wildcard_imports,
+        reason = "the engine forms are the parent module split off, and read its items as their own"
+    )
+)]
 use super::*;
 
 /// What [`stratum_weight_bootstrap`] does besides the data and the

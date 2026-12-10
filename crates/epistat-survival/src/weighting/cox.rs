@@ -96,7 +96,6 @@ fn cox_model(data: &SurvData<'_>, x: MatRef<'_, f64>, opts: &Cox) -> Result<CoxM
     model.diagnostics = diagnostics_of(&model, *opts.get_max_iterations(), &names);
     Ok(model)
 }
-#[allow(unused_imports)]
 pub(crate) use engine::*;
 
 /// The fit weighted by the propensity weights of `iptw` alone, with the

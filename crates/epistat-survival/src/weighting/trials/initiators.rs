@@ -473,7 +473,7 @@ impl Initiators {
         let fill = |first: usize, row: usize, out: &mut [f64]| {
             let covariates = baseline
                 .as_ref()
-                .map(|b| b.x())
+                .map(epistat_linalg::design::Design::x)
                 .into_iter()
                 .flat_map(|x| (0..q).map(move |j| x[(first, j)]));
             write_row(

@@ -143,9 +143,7 @@ fn input_that_survfit_cannot_use_is_refused() {
         .build()
         .unwrap();
     assert!(by_strata(&nothing, &Survfit::engine()).is_err());
-    let curve = &by_strata(&plain, &Survfit::engine())
-        .unwrap()
-        .groups[0];
+    let curve = &by_strata(&plain, &Survfit::engine()).unwrap().groups[0];
     assert!(curve.quantiles(&[1.5]).is_err());
     assert!(curve.quantiles(&[f64::NAN]).is_err());
     assert!(curve.rmean(-1.0).is_err());

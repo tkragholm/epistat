@@ -157,7 +157,6 @@ use crate::survcheck::Policy;
 use crate::timefix::TimeFix;
 
 pub(crate) mod engine;
-#[allow(unused_imports)]
 pub(crate) use engine::*;
 
 /// For each query time, the sum of `values` over the risk set `entry < t <= exit`.

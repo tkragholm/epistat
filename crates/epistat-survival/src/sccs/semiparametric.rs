@@ -48,11 +48,10 @@ use super::{PieceSpec, SccsData, check_spec};
 use crate::error::{Error, Result};
 
 pub(crate) mod engine;
-pub(crate) use engine::*;
 
 /// The pieces of the semiparametric case series: one of unit length per case
 /// and distinct event time in its observation, built by
-/// [`semiparametric_pieces`]. The columns are read through the methods of the
+/// [`semiparametric_pieces`](crate::engine::sccs::semiparametric_pieces). The columns are read through the methods of the
 /// same names.
 #[derive(Debug, Clone)]
 #[non_exhaustive]

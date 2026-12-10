@@ -132,7 +132,7 @@ impl Informative {
                     &case,
                     set.codes().values(),
                     design.x(),
-                    weights.as_ref().map(|w| w.values()),
+                    weights.as_ref().map(epistat_core::WeightColumn::values),
                 )
             }
             (None, Some(_)) => {
@@ -151,7 +151,6 @@ impl Informative {
 }
 
 pub(crate) mod engine;
-#[allow(unused_imports)]
 pub(crate) use engine::*;
 
 /// What one set or stratum holds.
@@ -208,6 +207,10 @@ impl SetInformation {
 /// The sets of a data set and how many carry information.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
+#[expect(
+    clippy::struct_field_names,
+    reason = "the field is the quantity the struct is named for, as its accessor is"
+)]
 pub struct InformativeSets {
     pub(crate) sets: Vec<SetInformation>,
     pub(crate) n_sets: usize,

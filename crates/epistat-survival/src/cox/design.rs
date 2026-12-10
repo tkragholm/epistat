@@ -450,8 +450,8 @@ const TOLER_CHOL: f64 = 1.818_989_403_545_856_5e-12;
 /// parts. See [`Cox::fit`](crate::cox::Cox::fit) for when entries are `None`.
 ///
 /// The parts are read through methods: the fit is taken back by
-/// [`residuals`](fn@super::residuals), [`zph`](fn@super::zph),
-/// [`anova`](fn@super::anova) and [`FittedModel::new`](super::FittedModel::new),
+/// [`residuals`](fn@crate::engine::cox::residuals), [`zph`](fn@crate::engine::cox::zph),
+/// [`anova`](fn@crate::engine::cox::anova) and [`FittedModel::new`](super::FittedModel::new),
 /// which rely on it being what [`Cox::fit`](crate::cox::Cox::fit) returned for the data and design they
 /// are given, and a caller cannot edit it. [`vcov`](Self::vcov) and
 /// [`se`](Self::se) give the covariance and standard errors of either kind,

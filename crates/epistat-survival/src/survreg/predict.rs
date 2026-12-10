@@ -283,10 +283,10 @@ impl SurvregFit {
             _ => &[],
         };
         let variance = if options.se.computed() {
-            Some(if options.vcov != Vcov::ModelBased {
-                self.dense_of(self.robust_covariance.as_slice())?
-            } else {
+            Some(if options.vcov == Vcov::ModelBased {
                 self.dense_variance()?
+            } else {
+                self.dense_of(self.robust_covariance.as_slice())?
             })
         } else {
             None

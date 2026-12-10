@@ -185,7 +185,6 @@ use crate::timefix::TimeFix;
 
 pub use rmean::RestrictedMean;
 pub(crate) use rmean::restricted_mean;
-#[allow(unused_imports)]
 pub(crate) use times::ReadOptions;
 pub use times::{CurveAt, CurveIndex};
 
@@ -217,7 +216,7 @@ pub enum HazardType {
 }
 
 /// The transformation of the confidence limits, `conf.type` in `survfit`. The
-/// same type is the one of [`cox::survfit`](crate::cox::survfit).
+/// same type is the one of [`cox::survfit`](crate::engine::cox::survfit).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
@@ -583,8 +582,7 @@ impl SurvfitFit {
                     )));
                 }
                 let read = group.at(&[time], &options)?;
-                let (Some(&surv), Some(&n_risk)) = (read.surv.first(), read.n_risk.first())
-                else {
+                let (Some(&surv), Some(&n_risk)) = (read.surv.first(), read.n_risk.first()) else {
                     return Err(Error::value(format!(
                         "at: the time {time} is after the last time of group {label}, {end}; \
                          at_extended reads past it as summary(fit, times =, extend = TRUE) does"
@@ -679,7 +677,6 @@ impl AsRef<Curve> for SurvfitFit {
         &self.curve
     }
 }
-
 
 impl fmt::Display for SurvfitFit {
     /// The variance and level, then per group the rows, the events, and

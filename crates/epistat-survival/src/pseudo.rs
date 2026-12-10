@@ -59,7 +59,7 @@
 //! `model.censoring = "independent"`, is the exact jackknife of the whole sample,
 //! and `"stratified"` is the exact jackknife within strata, which a stratum column
 //! gives here. Its weighted constructions, with a Cox model of the censoring, are
-//! [`pseudo_ipcw`].
+//! [`pseudo_ipcw`](crate::engine::pseudo::pseudo_ipcw).
 //!
 //! *Cost.* The infinitesimal jackknife of the survival probability, the
 //! restricted mean and the hazards is in closed form, $O(\text{rows} \cdot \log \text{events} + \text{rows} \cdot
@@ -100,7 +100,7 @@
 //!
 //! # Multi-state processes
 //!
-//! [`pseudo_states`] makes pseudo-observations for a multi-state process read as
+//! [`pseudo_states`](crate::engine::pseudo::pseudo_states) makes pseudo-observations for a multi-state process read as
 //! [`multistate`](crate::multistate) reads it, with intervals $(\text{start}, \text{stop}]$ in a
 //! state, an id for each subject and a stratum column for one curve for each
 //! stratum, as `survival::pseudo` does on a multi-state `survfit`. The targets
@@ -120,7 +120,7 @@
 //!
 //! # Inverse probability of censoring weighting
 //!
-//! [`pseudo_ipcw`] makes the pseudo-observations of `eventglm` with
+//! [`pseudo_ipcw`](crate::engine::pseudo::pseudo_ipcw) makes the pseudo-observations of `eventglm` with
 //! `model.censoring = "coxph"` \[4\]. For a subject with time $T$, status $D$
 //! (0 for censored) and censoring covariates $z$, and a time $t$, the outcome
 //! $V$ is 1 less the indicator of an event before $t$ for the survival, that
@@ -192,13 +192,9 @@ use crate::surv::SurvData;
 use crate::timefix::TimeFix;
 
 pub use ipcw::IpcwMethod;
-#[allow(unused_imports)]
-pub(crate) use ipcw::{PseudoIpcwOptions, pseudo_ipcw};
 pub use regression::{PseudoData, PseudoDataBuilder, PseudoGlm, PseudoRegression, TimeEffects};
 
 pub use states::{StateEstimate, StatePseudo, StateTarget};
-#[allow(unused_imports)]
-pub(crate) use states::{StateOptions, pseudo_states};
 
 pub(crate) mod engine;
 pub(crate) use engine::*;

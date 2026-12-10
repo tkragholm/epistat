@@ -685,6 +685,10 @@ impl ScoreBrier {
 /// The index of prediction accuracy at each time.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
+#[expect(
+    clippy::struct_field_names,
+    reason = "the field is the quantity the struct is named for, as its accessor is"
+)]
 pub struct Ipa {
     pub(crate) times: Vec<f64>,
     pub(crate) ipa: Vec<Option<f64>>,
@@ -715,6 +719,10 @@ impl Ipa {
 /// The area under the ROC curve at each time.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
+#[expect(
+    clippy::struct_field_names,
+    reason = "the field is the quantity the struct is named for, as its accessor is"
+)]
 pub struct Auc {
     pub(crate) times: Vec<f64>,
     pub(crate) auc: Vec<Option<f64>>,

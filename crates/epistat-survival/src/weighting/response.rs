@@ -66,7 +66,6 @@ use crate::error::{Error, Result};
 use crate::surv::SurvData;
 
 pub(crate) mod engine;
-#[allow(unused_imports)]
 pub(crate) use engine::*;
 
 /// The response model of missing-data weights, as a term of the variance.

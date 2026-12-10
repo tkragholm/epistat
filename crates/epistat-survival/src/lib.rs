@@ -75,7 +75,7 @@
 //!   and iteration limits, a cluster-robust variance, and the Wald, score and
 //!   likelihood-ratio tests of the coefficients, its residuals as `residuals.coxph`,
 //!   the test of proportional hazards of `cox.zph`, and time-transform
-//!   covariates as `coxph(tt = )` ([`cox::fit_tt`]).
+//!   covariates as `coxph(tt = )` ([`cox::fit_tt`](crate::engine::cox::fit_tt)).
 //! - [`casecohort`]: the Cox model of a case-cohort study with the variance of the sampling of the
 //!   subcohort, by the five methods of `survival::cch`.
 //! - [`clogit`]: conditional logistic regression for matched sets, as `clogit`,
@@ -326,13 +326,13 @@ pub use error::{Error, Result};
 // every crate.
 pub use aalen_johansen::{AalenJohansen, AalenJohansenFit, ArmIncidence, ArmIncidenceFit};
 pub use absrisk::{Csc, CscFit};
+pub use aipw::{AipwSurvival, AipwSurvivalFit};
 pub use apc::{Apc, ApcFit};
 pub use casecohort::{CaseCohort, CaseCohortFit};
 pub use clogit::Clogit;
 pub use concordance::{Concordance, ConcordanceFit};
 pub use condense::{Condense, Condensed};
 pub use cox::{Baseline, Cox, CoxModelFit, CoxTies};
-pub use aipw::{AipwSurvival, AipwSurvivalFit};
 pub use crossover::Crossover;
 pub use fine_gray::FineGray;
 pub use flexpar::{FlexParFit, Flexpar};

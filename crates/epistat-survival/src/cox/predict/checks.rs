@@ -2,13 +2,13 @@
 //! that do not need R: a case worked by hand, rows of weight zero, the
 //! independence of the curves from the means, and the refusals.
 
+use crate::Covariance;
 use crate::cox::predict::{
     BaselineOptions, Centring, ConfType, CoxHazardType, CoxPredictOptions, CoxPredictType,
     CoxSurvfitOptions, CoxVariance, FittedModel, NewData, PredictReference, basehaz, predict,
     predict_terms, survfit,
 };
 use crate::cox::{Cox, CoxModelFit, CoxTies, fit};
-use crate::Covariance;
 use crate::engine::SurvData;
 use epistat_core::{Classify, ErrorKind};
 use epistat_linalg::Mat;

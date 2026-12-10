@@ -72,8 +72,8 @@
 //! times or beyond the data. [`FlexParFit::monotone_on_data`] says whether
 //! $\eta^{\prime}(u) > 0$ at every event time and on a grid in time of 101 points
 //! between the boundary knots for up to 200 rows spread through the data, and
-//! [`predict`] refuses to give survival curves of a fit where it is false
-//! unless [`FlexparPredictOptions::allow_non_monotone`] is set.
+//! [`predict`](crate::engine::flexpar::predict) refuses to give survival curves of a fit where it is false
+//! unless [`FlexparPredictOptions::allow_non_monotone`](crate::engine::flexpar::FlexparPredictOptions::allow_non_monotone) is set.
 //!
 //! # Excess hazard
 //!
@@ -98,7 +98,7 @@
 //! which has a cross term
 //! between the two parts of the gradient. It is not positive definite
 //! everywhere, and the Newton step handles that as in the ordinary model. The
-//! fitted $S(t \mid x) = \exp(-H_E)$ is the net survival, and [`predict`] gives it
+//! fitted $S(t \mid x) = \exp(-H_E)$ is the net survival, and [`predict`](crate::engine::flexpar::predict) gives it
 //! with its limits. With $h^\ast = 0$ the likelihood is the ordinary one.
 //!
 //! # Algorithm
@@ -128,8 +128,8 @@
 //!
 //! # Predictions
 //!
-//! [`predict`] gives, for each row of covariates and each time, the survivor
-//! function, the cumulative hazard or the hazard, and [`contrast`] gives the
+//! [`predict`](crate::engine::flexpar::predict) gives, for each row of covariates and each time, the survivor
+//! function, the cumulative hazard or the hazard, and [`contrast`](crate::engine::flexpar::contrast) gives the
 //! hazard ratio and the difference of two rows of the survivor function or of the
 //! hazard. Variances are by the delta method from the model-based or
 //! the robust covariance. Limits are normal on the log scale for the cumulative
@@ -195,8 +195,6 @@ use crate::ldl;
 use crate::surv::{Surv, SurvData};
 
 pub use self::predict::{FlexparContrast, FlexparPredictType, FlexparPrediction};
-#[allow(unused_imports)]
-pub(crate) use self::predict::{FlexparPredictOptions, contrast, predict};
 
 /// The scale on which the survivor function is linear in the covariates.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -371,7 +369,7 @@ impl Flexpar {
         let result = self.fit_named(
             &surv,
             design.x(),
-            expected.as_ref().map(|c| c.values()),
+            expected.as_ref().map(epistat_core::Col::values),
             Naming::of(design),
         );
         bind::finish(result, |mut fit| {

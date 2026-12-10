@@ -18,7 +18,6 @@ use crate::error::{Error, Result};
 use crate::surv::SurvData;
 
 pub(crate) mod engine;
-pub(crate) use engine::*;
 
 /// Whether and why a level has the standardised estimates.
 #[non_exhaustive]
@@ -43,7 +42,7 @@ pub enum Group {
     Pooled,
 }
 
-/// One level at one age, from [`case_mix`].
+/// One level at one age, from [`case_mix`](crate::engine::aalen_johansen::case_mix).
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 pub struct CaseMixRow {
@@ -178,7 +177,7 @@ impl CaseMixRow {
     }
 }
 
-/// The result of [`case_mix`].
+/// The result of [`case_mix`](crate::engine::aalen_johansen::case_mix).
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 pub struct CaseMix {
@@ -357,6 +356,7 @@ impl CellArms {
 
 #[cfg(test)]
 mod tests {
+    use super::engine::{CaseMixData, CaseMixOptions, case_mix};
     use super::*;
     use epistat_core::Seed;
     use epistat_testkit::assert_same_on_threads;

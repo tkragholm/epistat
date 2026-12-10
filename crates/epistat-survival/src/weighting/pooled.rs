@@ -307,7 +307,6 @@ impl fmt::Display for PooledIpcw {
         Ok(())
     }
 }
-#[allow(unused_imports)]
 pub(crate) use engine::*;
 
 /// The weights of a pooled logistic model of censoring, and what the variance of

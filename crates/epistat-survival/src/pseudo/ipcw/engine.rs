@@ -1,7 +1,13 @@
 //! The engine forms of [`ipcw`](super): the functions on bound data
 //! and their options, public in [`crate::engine`].
 
-#[allow(unused_imports)]
+#[cfg_attr(
+    not(test),
+    expect(
+        clippy::wildcard_imports,
+        reason = "the engine forms are the parent module split off, and read its items as their own"
+    )
+)]
 use super::*;
 
 /// What [`pseudo_ipcw`] does besides the data, the censoring covariates and the

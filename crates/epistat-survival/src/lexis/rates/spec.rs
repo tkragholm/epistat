@@ -185,7 +185,9 @@ fn band_name(column: &str, breaks: &[f64], band: u32) -> String {
         .checked_sub(1)
         .and_then(|i| breaks.get(i))
         .map_or_else(|| "-Inf".to_owned(), f64::to_string);
-    let upper = breaks.get(k).map_or_else(|| "Inf".to_owned(), f64::to_string);
+    let upper = breaks
+        .get(k)
+        .map_or_else(|| "Inf".to_owned(), f64::to_string);
     format!("{column}[{lower},{upper})")
 }
 
@@ -267,7 +269,13 @@ impl LexisRatesFit {
             .with_iterations(Some(fit.iterations()));
         let events = self.rates.events();
         if events.fract() == 0.0 && events >= 0.0 {
-            glance = glance.with_events(Some(events as usize));
+            #[expect(
+                clippy::cast_possible_truncation,
+                clippy::cast_sign_loss,
+                reason = "a whole, non-negative count of events"
+            )]
+            let count = events as usize;
+            glance = glance.with_events(Some(count));
         }
         glance
     }

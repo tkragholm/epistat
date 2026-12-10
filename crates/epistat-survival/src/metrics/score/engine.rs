@@ -1,13 +1,23 @@
 //! The engine forms of [`score`](super): the functions on bound data
 //! and their options, public in [`crate::engine`].
 
-#[allow(unused_imports)]
+#[cfg_attr(
+    not(test),
+    expect(
+        clippy::wildcard_imports,
+        reason = "the engine forms are the parent module split off, and read its items as their own"
+    )
+)]
 use super::*;
 
 /// How the censoring distribution is obtained, with the columns of the data
 /// a model of it reads.
 #[derive(Debug, Clone, Default)]
 #[non_exhaustive]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "made once per call and passed by reference"
+)]
 pub enum ScoreCensoring<'a> {
     /// The Kaplan-Meier estimate of the censoring times, `cens.model = "km"`.
     #[default]

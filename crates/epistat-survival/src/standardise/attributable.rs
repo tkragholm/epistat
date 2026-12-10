@@ -77,8 +77,6 @@ use super::Standardised;
 use crate::error::{Error, Result};
 
 pub(crate) mod engine;
-#[allow(unused_imports)]
-pub(crate) use engine::*;
 
 /// The attributable fraction at each time of a [`Standardised`] result.
 #[derive(Debug, Clone, PartialEq)]

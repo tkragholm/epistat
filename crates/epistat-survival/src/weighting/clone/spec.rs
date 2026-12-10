@@ -114,8 +114,8 @@ fn write_row(
     out: &mut [f64],
 ) {
     out[0] = 1.0;
-    for k in 1..strategies {
-        out[k] = f64::from(u8::from(arm == k));
+    for (k, value) in out[..strategies].iter_mut().enumerate().skip(1) {
+        *value = f64::from(u8::from(arm == k));
     }
     let mut at = strategies;
     follow.write(followup as f64, &mut out[at..]);
@@ -172,7 +172,7 @@ impl CloneCensorWeight {
             columns.extend(triggers.iter().map(String::as_str));
         }
         columns.extend(self.get_denominator_terms().columns());
-        for terms in self.get_strategy_terms().map(Vec::as_slice).unwrap_or_default() {
+        for terms in self.get_strategy_terms().map_or_default(Vec::as_slice) {
             columns.extend(terms.columns());
         }
         columns.extend(self.get_outcome_terms().columns());
@@ -191,13 +191,12 @@ impl CloneCensorWeight {
         let panel = long.panel()?;
         let triggers = self
             .get_triggers()
-            .map(Vec::as_slice)
-            .unwrap_or_default()
+            .map_or_default(Vec::as_slice)
             .iter()
             .map(|name| Role::new("triggers", name).numeric(table))
             .collect::<core::result::Result<Vec<_>, _>>()
             .map_err(Error::from)?;
-        let covariates: Vec<&[f64]> = triggers.iter().map(|c| c.values()).collect();
+        let covariates: Vec<&[f64]> = triggers.iter().map(epistat_core::Col::values).collect();
         let strategies = self.get_strategies();
         let cloned = clone_censor(
             &CloneInput {
@@ -268,18 +267,18 @@ impl CloneCensorWeight {
         };
         let q = baseline.as_ref().map_or(0, Design::ncols);
         let first_rows = long.person_starts();
-        let follow = (
-            *self.get_include_followup_time(),
-            *self.get_interaction(),
-        );
+        let follow = (*self.get_include_followup_time(), *self.get_interaction());
         let n_strategies = strategies.len();
-        let columns = n_strategies + follow.0.columns() + n_strategies.saturating_sub(1) * follow.1.columns() + q;
+        let columns = n_strategies
+            + follow.0.columns()
+            + n_strategies.saturating_sub(1) * follow.1.columns()
+            + q;
         let period = &long.period;
         let fill = |r: usize, out: &mut [f64]| {
             let first = first_rows[cloned.person()[r] as usize];
             let covariates = baseline
                 .as_ref()
-                .map(|b| b.x())
+                .map(epistat_linalg::design::Design::x)
                 .into_iter()
                 .flat_map(|x| (0..q).map(move |j| x[(first, j)]));
             write_row(

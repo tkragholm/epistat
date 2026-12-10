@@ -571,7 +571,13 @@ impl Fitted for ApcFit {
             )
             .with_iterations(self.diagnostics.convergence().map(|c| c.iterations));
         if self.n_events.fract() == 0.0 && self.n_events >= 0.0 {
-            glance = glance.with_events(Some(self.n_events as usize));
+            #[expect(
+                clippy::cast_possible_truncation,
+                clippy::cast_sign_loss,
+                reason = "a whole, non-negative count of events"
+            )]
+            let count = self.n_events as usize;
+            glance = glance.with_events(Some(count));
         }
         glance
     }

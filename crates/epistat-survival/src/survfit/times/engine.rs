@@ -1,9 +1,6 @@
 //! The engine forms of [`times`](super): the functions on bound data
 //! and their options, public in [`crate::engine`].
 
-#[allow(unused_imports)]
-use super::*;
-
 /// How a read behaves where `summary.survfit` has arguments.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct ReadOptions {

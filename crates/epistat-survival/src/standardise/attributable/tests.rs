@@ -3,7 +3,7 @@
 //! that are not numbers.
 
 use crate::standardise::Standardised;
-use crate::standardise::attributable::af_from_standardised;
+use crate::standardise::attributable::engine::af_from_standardised;
 use crate::{Covariance, Level};
 use epistat_glm::attributable::IntervalScale;
 

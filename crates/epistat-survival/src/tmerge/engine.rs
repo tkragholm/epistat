@@ -2,10 +2,7 @@
 //! observations on codes that [`TmergeRows::new`] and its operations take,
 //! public in [`crate::engine`].
 
-#[allow(unused_imports)]
-use super::*;
-
-/// Settings of a [`TmergeRows`].
+/// Settings of a [`TmergeRows`](crate::tmerge::TmergeRows).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct TmergeOptions {
     /// Move the time of a `tdc` or `cumtdc` observation later than the first

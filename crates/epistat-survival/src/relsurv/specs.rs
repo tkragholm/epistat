@@ -359,6 +359,11 @@ impl Fitted for RsSurvFit {
         &self.diagnostics
     }
 
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "the numbers at risk at the start are whole counts of persons"
+    )]
     fn glance(&self) -> Glance {
         let n = self
             .curves
@@ -772,6 +777,11 @@ impl Fitted for CmpRelFit {
         &self.diagnostics
     }
 
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "the numbers at risk at the start are whole counts of persons"
+    )]
     fn glance(&self) -> Glance {
         let n = self
             .curves

@@ -12,15 +12,15 @@
 //! $$
 //!
 //! The first row has the log likelihood only. This is the large-sample test of
-//! the model with the extra terms against the one without \[1\]. [`anova`]
-//! takes the fits and tests them in the order given. [`anova_terms`] is the form
+//! the model with the extra terms against the one without \[1\]. [`anova`](crate::engine::cox::anova)
+//! takes the fits and tests them in the order given. [`anova_terms`](crate::engine::cox::anova_terms) is the form
 //! of `anova.coxph` for one model: it fits the design with its term groups added
 //! one at a time, in order, with [`Cox::fit`](crate::cox::Cox::fit), and the first row is the
 //! null model, the log partial likelihood at zero coefficients.
 //!
 //! # What is checked
 //!
-//! A fit carries no copy of its data, so what [`anova`] can check from the fits
+//! A fit carries no copy of its data, so what [`anova`](crate::engine::cox::anova) can check from the fits
 //! is that they agree in the number of rows, the number of rows used and the
 //! summed weight of the events, that every one has an estimate and has
 //! converged, that the ranks strictly increase, and that the log likelihood
@@ -31,7 +31,7 @@
 //! offset and tie rule are the same, and that the columns of one model span
 //! those of the previous. `survival` checks the number of rows and events too,
 //! and warns of the rest in the same way. The caller is responsible for them.
-//! [`anova_terms`] fits every model itself on one data set and design, so it
+//! [`anova_terms`](crate::engine::cox::anova_terms) fits every model itself on one data set and design, so it
 //! has none of these gaps.
 //!
 //! `survival` takes the absolute value of the differences and so accepts the
@@ -53,7 +53,6 @@ use crate::error::{Error, Result};
 use crate::surv::SurvData;
 
 pub(crate) mod engine;
-pub(crate) use engine::*;
 
 /// The relative change of the log likelihood at which `coxph` stops.
 const EPS: f64 = 1e-9;
@@ -103,7 +102,7 @@ impl AnovaRow {
     }
 }
 
-/// An analysis of deviance table, the result of [`anova`] and [`anova_terms`].
+/// An analysis of deviance table, the result of [`anova`](crate::engine::cox::anova) and [`anova_terms`](crate::engine::cox::anova_terms).
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct AnovaTable {
@@ -114,7 +113,7 @@ pub struct AnovaTable {
 }
 
 impl AnovaTable {
-    /// One row per model. For [`anova_terms`] the first row is the null model
+    /// One row per model. For [`anova_terms`](crate::engine::cox::anova_terms) the first row is the null model
     /// and row `k` adds term `k - 1`.
     #[must_use]
     pub fn rows(&self) -> &[AnovaRow] {
@@ -161,7 +160,7 @@ fn compare(smaller: (f64, usize), larger: (f64, usize)) -> Result<(f64, usize, O
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::engine::anova;
     use crate::cox::{Cox, fit};
     use crate::engine::SurvData;
     use epistat_linalg::Mat;

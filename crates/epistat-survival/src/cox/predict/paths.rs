@@ -48,7 +48,6 @@ use crate::check::check_lengths;
 use crate::error::{Error, Result};
 
 pub(crate) mod engine;
-pub(crate) use engine::*;
 
 /// The curve of one subject, at the baseline times inside its intervals.
 #[derive(Debug, Clone, PartialEq)]
@@ -136,7 +135,7 @@ impl PathCurve {
     }
 }
 
-/// The curves of [`survfit_paths`], one per subject in order of first appearance.
+/// The curves of [`survfit_paths`](crate::engine::cox::survfit_paths), one per subject in order of first appearance.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct PathCurves {

@@ -45,4 +45,3 @@ use crate::error::{Error, Result};
 use epistat_core::Level;
 
 pub(crate) mod engine;
-pub(crate) use engine::*;

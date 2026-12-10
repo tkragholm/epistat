@@ -101,7 +101,6 @@ use crate::covariance;
 use crate::error::{Error, Result};
 
 pub(crate) mod engine;
-pub(crate) use engine::*;
 
 /// The two outcome models of the stacked trials with a competing event.
 #[derive(Debug, Clone, PartialEq)]

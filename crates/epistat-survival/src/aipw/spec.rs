@@ -147,7 +147,9 @@ impl AipwSurvival {
         let bound = bind::bind(&roles, table, None)?;
         let surv = bound.data()?;
         let times = bind::horizon_times(self.get_horizons(), bound.unit())?;
-        let treated = Role::new("treatment", treatment).binary(table)?.into_values();
+        let treated = Role::new("treatment", treatment)
+            .binary(table)?
+            .into_values();
         let covariates = Design::build(self.get_terms(), table, Intercept::Absorbed)?;
         let n = table.n_rows();
         let p = covariates.x().ncols();
@@ -166,7 +168,9 @@ impl AipwSurvival {
                      to KaplanMeier",
                 ));
             }
-            CensoringModel::Cox => Some(Design::build(censoring_terms, table, Intercept::Absorbed)?),
+            CensoringModel::Cox => {
+                Some(Design::build(censoring_terms, table, Intercept::Absorbed)?)
+            }
             _ => None,
         };
         let arm: Vec<u32> = treated.iter().map(|&t| u32::from(t)).collect();
@@ -197,10 +201,13 @@ impl AipwSurvival {
             product_limit: *self.get_product_limit(),
             grid: self.get_grid().copied(),
             propensity_rule: *self.get_propensity_rule(),
-            nuisance: self.get_nuisance().copied().unwrap_or(match self.get_estimator() {
-                AipwEstimator::Iptw => Nuisance::Estimated,
-                _ => Nuisance::Known,
-            }),
+            nuisance: self
+                .get_nuisance()
+                .copied()
+                .unwrap_or(match self.get_estimator() {
+                    AipwEstimator::Iptw => Nuisance::Estimated,
+                    _ => Nuisance::Known,
+                }),
         };
         let estimate = super::engine::aipw_cox(&surv, &spec, &times, &options)?;
         let curve = risk_curve(&estimate, bound.unit(), *self.get_level())?;
@@ -239,7 +246,7 @@ fn risk_curve(
         return Ok(curve.build()?);
     };
     for (a, label) in ARMS.iter().enumerate() {
-        curve.series(*label, "event", times[0], last)?;
+        curve.series(label, "event", times[0], last)?;
         for (k, &time) in times.iter().enumerate() {
             let at = a * t + k;
             let Some(risk) = risks.risk()[at] else {

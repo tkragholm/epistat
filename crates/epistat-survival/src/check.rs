@@ -101,6 +101,23 @@ pub(crate) fn check_ascending(values: &[f64], name: &'static str, strict: bool) 
     Ok(())
 }
 
+/// The time of `horizon` in the unit `unit` of the data's time.
+///
+/// # Errors
+///
+/// An input error for a time that is NaN or infinite, and
+/// [`Error::Missing`](crate::Error::Missing) when the horizon is given in a
+/// unit and the data's time has none, so it cannot be converted.
+pub(crate) fn horizon_time(horizon: Horizon, unit: Option<TimeUnit>) -> Result<f64> {
+    horizon.time_in(unit)?.ok_or_else(|| {
+        Error::missing(format!(
+            "unit: the horizon is in {} and the time of the data has no unit; give the \
+             outcome a unit or the horizon in the data's unit",
+            horizon.unit().map_or("a unit", TimeUnit::as_str)
+        ))
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::{check_ascending, check_lengths, refuse_non_finite, refuse_non_finite_matrix};
@@ -157,21 +174,4 @@ mod tests {
             "times is not finite at row 1"
         );
     }
-}
-
-/// The time of `horizon` in the unit `unit` of the data's time.
-///
-/// # Errors
-///
-/// An input error for a time that is NaN or infinite, and
-/// [`Error::Missing`](crate::Error::Missing) when the horizon is given in a
-/// unit and the data's time has none, so it cannot be converted.
-pub(crate) fn horizon_time(horizon: Horizon, unit: Option<TimeUnit>) -> Result<f64> {
-    horizon.time_in(unit)?.ok_or_else(|| {
-        Error::missing(format!(
-            "unit: the horizon is in {} and the time of the data has no unit; give the \
-             outcome a unit or the horizon in the data's unit",
-            horizon.unit().map_or("a unit", TimeUnit::as_str)
-        ))
-    })
 }

@@ -25,9 +25,9 @@ impl CoxModelFit {
     /// # Errors
     ///
     /// [`Error::Unsupported`] for a fit not made from a table by
-    /// [`Cox::fit`] (use [`zph`](super::zph()) with its data and design),
+    /// [`Cox::fit`] (use [`zph`](crate::engine::cox::zph()) with its data and design),
     /// an input error when `data` is not the table of the fit, and the
-    /// errors of [`zph`](super::zph()).
+    /// errors of [`zph`](crate::engine::cox::zph()).
     pub fn zph(&self, data: &Table<'_>, transform: ZphTransform) -> Result<CoxZph> {
         let names = self.names();
         let groups = self.groups.as_ref().map(|groups| {
@@ -63,9 +63,9 @@ impl CoxModelFit {
     /// # Errors
     ///
     /// [`Error::Unsupported`] for a fit not made from a table by
-    /// [`Cox::fit`] (use [`residuals`](super::residuals()) with its data and
+    /// [`Cox::fit`] (use [`residuals`](crate::engine::cox::residuals()) with its data and
     /// design), an input error when `data` is not the table of the fit, and
-    /// the errors of [`residuals`](super::residuals()).
+    /// the errors of [`residuals`](crate::engine::cox::residuals()).
     pub fn residuals(&self, data: &Table<'_>, options: &ResidualOptions) -> Result<CoxResiduals> {
         self.with_table(data, |_, surv, x, _| residuals(surv, x, self, options))
     }
@@ -78,11 +78,11 @@ impl CoxModelFit {
     /// # Errors
     ///
     /// [`Error::Unsupported`] for a fit not made from a table by
-    /// [`Cox::fit`] (use [`survfit`](super::survfit()) with a
+    /// [`Cox::fit`] (use [`survfit`](crate::engine::cox::survfit()) with a
     /// [`FittedModel`]); an input error when `data` is not the table of the
     /// fit, and for a column of `new` that is missing, of another kind or
     /// null, a level or stratum the fit did not see; and the errors of
-    /// [`survfit`](super::survfit()).
+    /// [`survfit`](crate::engine::cox::survfit()).
     pub fn survfit(
         &self,
         data: &Table<'_>,
@@ -100,7 +100,7 @@ impl CoxModelFit {
             let stratum = match (spec.get_strata(), bound.strata()) {
                 (Some(name), Some(coded)) => {
                     let labels = StrataLabels::of(name, *spec.get_code_order(), coded);
-                    let codes = labels
+                    let stratum_of_row = labels
                         .codes(new)?
                         .into_iter()
                         .enumerate()
@@ -114,7 +114,7 @@ impl CoxModelFit {
                             })
                         })
                         .collect::<Result<Vec<u32>>>()?;
-                    Some(codes)
+                    Some(stratum_of_row)
                 }
                 _ => None,
             };

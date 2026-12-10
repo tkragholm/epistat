@@ -283,25 +283,19 @@ mod specs;
 pub(crate) mod standardise;
 
 pub use cohort::ExpectedCurve;
-#[allow(unused_imports)]
 pub(crate) use cohort::{ExpectedMethod, expected_survival};
 pub use crude::CrudeMortality;
-#[allow(unused_imports)]
 pub(crate) use crude::crude_mortality;
 pub use difference::NetSurvivalTest;
-#[allow(unused_imports)]
 pub(crate) use difference::net_survival_test;
 pub use estimator::{Grid, NetMethod, NetSurvival, NetSurvivalAt, NetTransform};
-#[allow(unused_imports)]
 pub(crate) use estimator::{NetOptions, net_survival};
 pub use excess::ExcessFit;
-#[allow(unused_imports)]
 pub(crate) use excess::{ExcessOptions, excess_hazard};
 pub use expected::ExpectedHazard;
 pub use specs::{
     CmpRel, CmpRelFit, ExcessCells, RmapEntry, RsDiff, RsSurv, RsSurvFit, Rsadd, Survexp,
     SurvexpFit, SurvexpMethod,
 };
-#[allow(unused_imports)]
 pub(crate) use standardise::standardise_net;
 pub use standardise::{ICSS, StandardisedNet};

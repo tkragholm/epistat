@@ -138,7 +138,7 @@ impl Condense {
             ..Roles::default()
         };
         let mut columns = roles.columns();
-        let key_columns: Vec<&str> = self.get_terms().map(Terms::columns).unwrap_or_default();
+        let key_columns: Vec<&str> = self.get_terms().map_or_default(Terms::columns);
         columns.extend(&key_columns);
         let kept = Kept::rows(data, &columns, Missing::Error, None)?;
         let table = kept.table(data);

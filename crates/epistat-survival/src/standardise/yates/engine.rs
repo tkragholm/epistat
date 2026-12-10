@@ -1,7 +1,13 @@
 //! The engine forms of [`yates`](super): the functions on bound data
 //! and their options, public in [`crate::engine`].
 
-#[allow(unused_imports)]
+#[cfg_attr(
+    not(test),
+    expect(
+        clippy::wildcard_imports,
+        reason = "the engine forms are the parent module split off, and read its items as their own"
+    )
+)]
 use super::*;
 
 /// The options of [`yates`].
@@ -11,7 +17,7 @@ pub struct YatesOptions {
     pub link: InverseLink,
     /// The covariate vector subtracted from every row before the linear
     /// predictor is formed: the means of the covariates of a Cox fit, as
-    /// `coxph` centres at, [`cox::reference_means`](crate::cox::reference_means)
+    /// `coxph` centres at, [`cox::reference_means`](crate::engine::cox::reference_means)
     /// with `Centring::Coxph`, or `None` for a model with an intercept.
     pub centre: Option<Vec<f64>>,
     /// The tests. `Global`, as `yates`.

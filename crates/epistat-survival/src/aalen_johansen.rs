@@ -120,7 +120,7 @@
 //! which other cells are asked for. The output holds the incidence of each arm, not their difference, so a
 //! caller can form a difference, a ratio or per-arm bands from the same draws.
 //!
-//! [`stratum_weight_bootstrap`] bootstraps the risk difference between two
+//! [`stratum_weight_bootstrap`](crate::engine::aalen_johansen::stratum_weight_bootstrap) bootstraps the risk difference between two
 //! arms over the whole frame, once with the design weights fixed and once
 //! with stratum weights recomputed from each replicate's draw, which is not a
 //! reweighting of fixed rows: the weight of a comparator depends on the draw
@@ -178,8 +178,8 @@ use crate::survfit::ConfType;
 use crate::survfit::confint::{Scale, limits};
 use crate::timefix::TimeFix;
 
-pub(crate) mod engine;
 mod arms;
+pub(crate) mod engine;
 pub use arms::{ArmIncidence, ArmIncidenceFit, ArmIncidenceRow};
 pub(crate) use engine::*;
 
@@ -188,11 +188,7 @@ const CENSORED: i32 = 0;
 pub(crate) mod case_mix;
 pub(crate) mod stratum_weights;
 pub use case_mix::{CaseMix, CaseMixRow, Group, Standardisation};
-#[allow(unused_imports)]
-pub(crate) use case_mix::{CaseMixData, CaseMixOptions, case_mix};
 pub use stratum_weights::StratumWeightDraws;
-#[allow(unused_imports)]
-pub(crate) use stratum_weights::{StratumWeightOptions, stratum_weight_bootstrap};
 
 /// Advances the estimator over one distinct time.
 ///
@@ -600,7 +596,6 @@ impl AsRef<Curve> for AalenJohansenFit {
         &self.curve
     }
 }
-
 
 impl fmt::Display for AalenJohansenFit {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

@@ -6,7 +6,6 @@ use rayon::prelude::*;
 use crate::error::{Error, Result};
 
 pub(crate) mod engine;
-pub(crate) use engine::*;
 
 /// How often each person is drawn in one resample of the persons with
 /// replacement, for the case weights of a bootstrap replicate.
@@ -24,7 +23,7 @@ pub struct PersonCounts {
 
 impl PersonCounts {
     /// The counts of the distinct ids of `ids` in replicate `replicate` of
-    /// `bootstrap`, the counts [`bootstrap_trials`] gives that replicate.
+    /// `bootstrap`, the counts [`bootstrap_trials`](crate::engine::weighting::trials::bootstrap_trials) gives that replicate.
     #[must_use]
     pub fn draw(ids: &[u32], bootstrap: Bootstrap, replicate: usize) -> Self {
         let persons = distinct(ids);
@@ -82,6 +81,7 @@ fn distinct(ids: &[u32]) -> Vec<u32> {
 
 #[cfg(test)]
 mod tests {
+    use super::engine::bootstrap_trials;
     use super::*;
     use epistat_core::Seed;
 

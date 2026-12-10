@@ -77,7 +77,7 @@ impl Default for Roles<'_> {
 impl<'s> Roles<'s> {
     /// The columns the roles read.
     pub(crate) fn columns(&self) -> Vec<&'s str> {
-        let mut columns: Vec<&'s str> = self.surv.map(Surv::columns).unwrap_or_default();
+        let mut columns: Vec<&'s str> = self.surv.map_or_default(Surv::columns);
         columns.extend(
             [self.offset, self.strata, self.cluster, self.id, self.istate]
                 .into_iter()
@@ -421,7 +421,7 @@ fn common<'t>(roles: &Roles<'_>, table: &Table<'t>, counts: Option<&[u32]>) -> R
         .map(|name| {
             Role::new("istate", name)
                 .event(table)
-                .map(|e| e.into_status())
+                .map(epistat_core::Events::into_status)
         })
         .transpose()?;
     let design = roles

@@ -48,7 +48,6 @@ use crate::error::{Error, Result};
 use epistat_core::Seed;
 
 pub(crate) mod engine;
-pub(crate) use engine::*;
 
 /// Who may serve as the control of a case event on day $t$.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -191,7 +191,7 @@
 //!
 //! Rows of weight zero are dropped from the baseline, where `survival` keeps
 //! them in the count of events at a time and in the times of the curve.
-//! Curves for a covariate path are in [`survfit_paths`].
+//! Curves for a covariate path are in [`survfit_paths`](crate::engine::cox::survfit_paths).
 //!
 //! # Agreement with R
 //!
@@ -794,8 +794,6 @@ impl SurvCurves {
 
 pub(crate) mod paths;
 pub use paths::{PathCurve, PathCurves};
-#[allow(unused_imports)]
-pub(crate) use paths::{PathData, survfit_paths};
 
 // -- sums
 

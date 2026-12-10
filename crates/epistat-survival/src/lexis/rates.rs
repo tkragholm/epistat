@@ -95,8 +95,8 @@ use crate::error::{Error, Result};
 
 pub(crate) mod engine;
 mod spec;
-pub use spec::{LexisRates, LexisRatesFit, Scale};
 pub(crate) use engine::*;
+pub use spec::{LexisRates, LexisRatesFit, Scale};
 
 impl Default for RateOptions {
     /// `glm.control`'s defaults: `1e-8` and 25 iterations.

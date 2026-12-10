@@ -89,7 +89,7 @@
 //! the same model without building its design, from the clones and a function
 //! that forms the design of a clone row. The person bootstrap that refits
 //! everything, which is the variance to report, is
-//! [`trials::bootstrap_trials`](super::trials::bootstrap_trials) on the ids of
+//! [`trials::bootstrap_trials`](crate::engine::weighting::trials::bootstrap_trials) on the ids of
 //! the input, with [`Cloned::case_weights`] turning a resample into weights of
 //! the clone rows.
 //!
@@ -321,7 +321,7 @@ impl Cloned {
 
     /// The case weight of each clone row in a resample of the persons: the
     /// count of its person in `counts`, from
-    /// [`trials::bootstrap_trials`](super::trials::bootstrap_trials) or
+    /// [`trials::bootstrap_trials`](crate::engine::weighting::trials::bootstrap_trials) or
     /// [`PersonCounts::draw`] on the ids of the input.
     ///
     /// # Errors

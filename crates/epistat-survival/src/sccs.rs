@@ -110,14 +110,14 @@
 //! violated when death or emigration follows the event, and (c) exposure after
 //! an event does not depend on the event, which is violated when the exposure
 //! treats the early symptoms of the event. A pre-exposure window in the design
-//! shows (c). [`fit_event_dependent`] fits the extension of Farrington et al.
+//! shows (c). [`fit_event_dependent`](crate::engine::sccs::fit_event_dependent) fits the extension of Farrington et al.
 //! \[3\] for exposures that the event censors or stops, as
 //! `SCCS::eventdepenexp`. The extension for event-dependent observation
 //! periods \[4\] (`SCCS::eventdepenobs`) and the smooth age effect of \[5\]
 //! (`SCCS::smoothagesccs`, and with a smooth exposure effect too,
-//! `nonparasccs`) are not provided. [`semiparametric_pieces`] gives the
+//! `nonparasccs`) are not provided. [`semiparametric_pieces`](crate::engine::sccs::semiparametric_pieces) gives the
 //! semiparametric case series, with an age effect free at every event time,
-//! as `SCCS::semisccs`, and [`sample_size`] the number of cases a design
+//! as `SCCS::semisccs`, and [`sample_size`](crate::engine::sccs::sample_size) the number of cases a design
 //! needs, as `SCCS::samplesize`.
 //!
 //! # Scale
@@ -157,13 +157,7 @@ pub(crate) mod sample_size;
 pub(crate) mod semiparametric;
 
 pub use event_dependent::EventDependentFit;
-#[allow(unused_imports)]
-pub(crate) use event_dependent::{EventDependentOptions, EventDependentSpec, fit_event_dependent};
-#[allow(unused_imports)]
-pub(crate) use sample_size::{SampleSizeSpec, sample_size};
 pub use semiparametric::SemiparametricPieces;
-#[allow(unused_imports)]
-pub(crate) use semiparametric::semiparametric_pieces;
 
 use epistat_core::role::Role;
 use epistat_core::{
@@ -984,6 +978,10 @@ fn informative_by_column(data: &SccsData<'_>, x: MatRef<'_, f64>, persons: &Pers
 /// [`SccsFit::relative_incidence`].
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]
+#[expect(
+    clippy::struct_field_names,
+    reason = "the field is the quantity the struct is named for, as its accessor is"
+)]
 pub struct RelativeIncidence {
     pub(crate) coefficient: f64,
     pub(crate) se: f64,

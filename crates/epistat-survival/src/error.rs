@@ -473,7 +473,8 @@ mod tests {
             .lines()
             .filter_map(|line| {
                 let line = line.trim_start();
-                line.strip_prefix("//!").or_else(|| line.strip_prefix("///"))
+                line.strip_prefix("//!")
+                    .or_else(|| line.strip_prefix("///"))
             })
             .collect();
         for error in &own {

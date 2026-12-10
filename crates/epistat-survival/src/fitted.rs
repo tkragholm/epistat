@@ -156,9 +156,9 @@ impl StrataLabels {
                 })?;
             fit_code.push(u32::try_from(found).unwrap_or(u32::MAX));
         }
-        let codes = coded.codes();
+        let new_code = coded.codes();
         Ok((0..new.n_rows())
-            .map(|i| codes.get(i).map(|c| fit_code[c as usize]))
+            .map(|i| new_code.get(i).map(|c| fit_code[c as usize]))
             .collect())
     }
 }

@@ -60,11 +60,11 @@
 //! estimate. It removes the bias of a trend in the exposure only if the trend is
 //! the same in cases and controls, which fails when it differs for reasons
 //! related to the event \[6\]. The matching of the control persons is the
-//! caller's, by `epistat-matching` or by [`sample_controls`], which draws
+//! caller's, by `epistat-matching` or by [`sample_controls`](crate::engine::crossover::sample_controls), which draws
 //! control persons at the date of each case: people without the event by
 //! then for the case-time-control design, or people who have it later for the
 //! case-case-time-control design \[7\], whose controls are closer to the cases
-//! in whatever leads to the event. [`case_time_control_windows`] builds the
+//! in whatever leads to the event. [`case_time_control_windows`](crate::engine::crossover::case_time_control_windows) builds the
 //! windows of both and the group of each window.
 //!
 //! # Agreement with R
@@ -80,7 +80,7 @@
 //! `season::casecross` (season 0.3.16), which puts the hazard on the event day
 //! itself; a hazard window here ends the day before, so its one-day windows
 //! stand for the day after them. No R package samples control persons at the
-//! case's date by these rules, so [`sample_controls`] is checked for
+//! case's date by these rules, so [`sample_controls`](crate::engine::crossover::sample_controls) is checked for
 //! eligibility, uniformity and thread independence on its own.
 //!
 //! # References
@@ -103,8 +103,6 @@
 
 pub(crate) mod controls;
 
-#[allow(unused_imports)]
-pub(crate) use controls::{Candidates, CaseEvents, case_time_control_windows, sample_controls};
 pub use controls::{CaseTimeControlWindows, ControlRule, Controls};
 
 use core::fmt;

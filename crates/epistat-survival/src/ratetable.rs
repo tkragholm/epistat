@@ -729,7 +729,7 @@ pub struct RateTableBuilder<'d, 't> {
     dims: Vec<(DimKind, String)>,
 }
 
-impl<'d, 't> RateTableBuilder<'d, 't> {
+impl<'t> RateTableBuilder<'_, 't> {
     /// An age dimension read from `column`: the age at the start of each
     /// row's cell, in the table's [`unit`](Self::unit).
     pub fn age(mut self, column: impl Into<String>) -> Self {
@@ -775,6 +775,10 @@ impl<'d, 't> RateTableBuilder<'d, 't> {
     /// than two distinct values; and the errors of
     /// [`from_long_columns`](RateTable::from_long_columns), such as a cell
     /// given twice or not at all.
+    ///
+    /// # Panics
+    ///
+    /// Never: every factor dimension is coded once.
     pub fn build(self) -> Result<RateTable> {
         let rates = Role::new("rate", self.rate.as_str()).numeric(self.data)?;
         let mut starts: Vec<(Col<'t, f64>, f64)> = Vec::new();
@@ -813,14 +817,14 @@ impl<'d, 't> RateTableBuilder<'d, 't> {
         let mut labels = Vec::with_capacity(self.dims.len());
         for (kind, _) in &self.dims {
             if *kind == DimKind::Factor {
-                let coded = factors.next().expect("one coding per factor");
+                let factor = factors.next().expect("one coding per factor");
                 long.push(LongDim::Factor {
-                    level: coded.codes().values(),
+                    level: factor.codes().values(),
                 });
                 labels.push(Some(
-                    (0..coded.n_codes())
+                    (0..factor.n_codes())
                         .map(|code| {
-                            coded
+                            factor
                                 .label(u32::try_from(code).unwrap_or(u32::MAX))
                                 .map_or_else(String::new, |label| label.to_string())
                         })
@@ -1176,9 +1180,9 @@ pub(crate) fn on_table<'t>(
     })?;
     for (dimension, _) in map {
         if !named.names.contains(dimension) {
-            return Err(
-                Error::value(format!("map: the rate table has no dimension {dimension}")).into(),
-            );
+            return Err(Error::value(format!(
+                "map: the rate table has no dimension {dimension}"
+            )));
         }
     }
     let columns: Vec<&str> = named
@@ -1221,7 +1225,7 @@ pub(crate) fn on_table<'t>(
         .iter()
         .zip(&named.kinds)
         .find(|&(column, kind)| *kind == DimKind::Calendar && is_date(column))
-        .map(|(column, _)| Role::new("map", *column).date(cohort))
+        .map(|(column, _)| Role::new("map", column).date(cohort))
         .transpose()
         .map_err(Error::Input)?;
     let mut origins: Vec<Vec<f64>> = Vec::new();
@@ -1229,7 +1233,7 @@ pub(crate) fn on_table<'t>(
     for (d, column) in columns.iter().enumerate() {
         match &named.labels[d] {
             None if is_date(column) => {
-                let days = Role::new("map", *column)
+                let days = Role::new("map", column)
                     .date(cohort)
                     .map_err(Error::Input)?;
                 let values = if named.kinds[d] == DimKind::Calendar {
@@ -1253,7 +1257,7 @@ pub(crate) fn on_table<'t>(
             }
             None => {
                 origins.push(
-                    Role::new("map", *column)
+                    Role::new("map", column)
                         .numeric(cohort)
                         .map_err(Error::Input)?
                         .values()
@@ -1261,7 +1265,7 @@ pub(crate) fn on_table<'t>(
                 );
             }
             Some(labels) => {
-                let coded = Role::new("map", *column)
+                let coded = Role::new("map", column)
                     .code(cohort, CodeOrder::Natural)
                     .map_err(Error::Input)?;
                 let translate: Vec<u32> = (0..coded.n_codes())
@@ -1588,7 +1592,8 @@ mod tests {
         );
         assert!(short_end.is_err());
         assert!(
-            RateTable::from_long_columns(&[LongDim::Factor { level: &[0] }], &[0.1, 0.2], 1.0).is_err()
+            RateTable::from_long_columns(&[LongDim::Factor { level: &[0] }], &[0.1, 0.2], 1.0)
+                .is_err()
         );
     }
 

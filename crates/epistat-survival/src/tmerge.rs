@@ -244,7 +244,7 @@ impl Tmerge {
             base_id.codes().values(),
             &Spans {
                 id: &span_codes,
-                tstart: tstart.as_ref().map(|c| c.values()),
+                tstart: tstart.as_ref().map(epistat_core::Col::values),
                 tstop: tstop.values(),
             },
             self.options(),

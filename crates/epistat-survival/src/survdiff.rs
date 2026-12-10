@@ -408,7 +408,6 @@ impl AsRef<Test> for SurvdiffTest {
     }
 }
 
-
 impl fmt::Display for SurvdiffTest {
     /// One line per group with its rows, observed and expected events, then
     /// the test.
@@ -479,7 +478,6 @@ impl AsRef<Test> for OneSample {
         &self.test
     }
 }
-
 
 impl fmt::Display for OneSample {
     /// The observed and expected events, then the test.

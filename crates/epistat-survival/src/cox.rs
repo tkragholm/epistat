@@ -29,36 +29,20 @@ mod table;
 pub mod tt;
 pub mod zph;
 pub use anova::{AnovaRow, AnovaTable};
-#[allow(unused_imports)]
-pub(crate) use anova::{anova, anova_terms};
 pub(crate) use design::fit;
-#[allow(unused_imports)]
 pub(crate) use design::score_residuals;
 pub use design::{Cox, CoxModelFit, CoxTests};
 pub use fitted::CoxModel;
-#[allow(unused_imports)]
-pub(crate) use predict::predict_expected_martingale;
 pub use predict::{
     BaselineHazard, Centring, ConfType, CoxHazardType, CoxPredictType, CoxPrediction, CoxVariance,
     CurveTimes, CurveType, PathCurve, PathCurves, PredictReference, RowCurve, StratumBaseline,
     SurvCurves, TermsPrediction,
 };
-#[allow(unused_imports)]
-pub(crate) use predict::{
-    BaselineOptions, CoxPredictOptions, CoxSurvfitOptions, FittedModel, NewData, basehaz, predict,
-    predict_terms, reference_means, reference_offset, survfit,
-};
-#[allow(unused_imports)]
-pub(crate) use predict::{PathData, survfit_paths};
+pub(crate) use predict::{BaselineOptions, FittedModel, basehaz};
+pub(crate) use residuals::ResidualOptions;
 pub use residuals::{Collapse, CoxResidualKind, CoxResiduals};
-#[allow(unused_imports)]
-pub(crate) use residuals::{ResidualOptions, residuals};
 pub use tt::{CoxTtFit, RiskSetTransform, TimeTransform, TtColumn};
-#[allow(unused_imports)]
-pub(crate) use tt::{TtOptions, fit_tt};
 pub use zph::{CoxZph, ZphTransform};
-#[allow(unused_imports)]
-pub(crate) use zph::{ZphOptions, zph};
 
 /// How events that share a time are placed in the partial likelihood, R's
 /// `ties`.

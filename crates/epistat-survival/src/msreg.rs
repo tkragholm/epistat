@@ -5,7 +5,7 @@
 //!
 //! [`fit`] is `coxph` with a multi-state outcome, `Surv(start, stop, state)`
 //! with `id` and `istate`, and the stacked `coxph` of `mstate` that
-//! `msprep` prepares. [`MsModel::msfit`] is `mstate::msfit` and [`probtrans`]
+//! `msprep` prepares. [`MsModel::msfit`] is `mstate::msfit` and [`probtrans`](crate::engine::msreg::probtrans)
 //! is `mstate::probtrans`.
 //!
 //! # The model
@@ -22,7 +22,7 @@
 //! for a subject in state $a$ at $t$, where $g(k)$ is the baseline hazard
 //! the transition has and $x_k$ is the covariate vector of the transition.
 //! The estimand of the fit is $\beta$, by partial likelihood, and of
-//! [`MsModel::msfit`] and [`probtrans`] the cumulative hazards and transition
+//! [`MsModel::msfit`] and [`probtrans`](crate::engine::msreg::probtrans) the cumulative hazards and transition
 //! probabilities below, for a covariate profile.
 //! Each coefficient of $\beta$ belongs to a term. A term is one column of the
 //! covariates, or the constant 1, and the set of transitions it applies to,
@@ -102,7 +102,7 @@
 //! coefficients they share, and from the baseline they share, which `mstate`
 //! cannot have because each of its transitions has its own stratum.
 //!
-//! [`probtrans`] takes those cumulative hazards and forms the transition
+//! [`probtrans`](crate::engine::msreg::probtrans) takes those cumulative hazards and forms the transition
 //! matrix by the product integral of Aalen and Johansen \[3\]
 //!
 //! $$
@@ -150,7 +150,7 @@
 //! $$
 //!
 //! with $B = I + dA_j$, and $P_{j+1}^\top \otimes I$ in place of $P_{j+1}^\top \otimes B$ for the
-//! Greenwood form. [`ProbTransOptions::covariance`] gives the whole covariance
+//! Greenwood form. [`ProbTransOptions::covariance`](crate::engine::msreg::ProbTransOptions::covariance) gives the whole covariance
 //! matrix of the probabilities at each time. In the fixed horizon `mstate`
 //! returns that array one slice off the rows of its result, the slice `k + 1`
 //! holding the covariance of the matrix of row `k` (its standard errors in row
@@ -160,7 +160,7 @@
 //! # Several profiles, and profiles that differ between transitions
 //!
 //! [`MsModel::msfit_many`] makes the cumulative hazards of several profiles with
-//! one computation of the baseline hazards, and [`probtrans_many`] the
+//! one computation of the baseline hazards, and [`probtrans_many`](crate::engine::msreg::probtrans_many) the
 //! probabilities of several. A profile is [`MsProfile::Same`], the values of
 //! the covariate columns for every transition, or [`MsProfile::ByTransition`],
 //! a vector for each transition, the `newdata` of `msfit` with one row for each
@@ -246,14 +246,10 @@ use crate::surv::{SurvBuf, SurvData};
 use crate::survcheck::Policy;
 use crate::timefix::TimeFix;
 
-#[allow(unused_imports)]
-pub(crate) use hazard::MsFitOptions;
 pub use hazard::{CumulativeHazards, MsProfile, MsVarType, Msfit};
 pub use probtrans::{
     ProbTrans, ProbTransDirection, ProbTransMethod, Probtrans, TransitionCovariance,
 };
-#[allow(unused_imports)]
-pub(crate) use probtrans::{ProbTransOptions, probtrans, probtrans_many};
 
 pub(crate) mod engine;
 pub(crate) use engine::*;
@@ -384,7 +380,9 @@ impl Msreg {
         let bound = bind::bind(&roles, table, None)?;
         let surv = bound.data()?;
         let empty = Mat::<f64>::zeros(table.n_rows(), 0);
-        let x = bound.design().map_or(empty.as_ref(), |d| d.x());
+        let x = bound
+            .design()
+            .map_or(empty.as_ref(), epistat_linalg::design::Design::x);
         let model = fit(&surv, x, &self.options())?;
         let result = MsregFit {
             model,

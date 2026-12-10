@@ -1,7 +1,13 @@
 //! The engine forms of [`mod`](super): the functions on bound data
 //! and their options, public in [`crate::engine`].
 
-#[allow(unused_imports)]
+#[cfg_attr(
+    not(test),
+    expect(
+        clippy::wildcard_imports,
+        reason = "the engine forms are the parent module split off, and read its items as their own"
+    )
+)]
 use super::*;
 
 /// The rows of a person-period data set, ordered by person and then period.
@@ -36,7 +42,7 @@ pub struct WeightRows<'a> {
     pub fitted: Option<&'a [bool]>,
     /// The case weight of each row in the fits, 1 for every row when `None`. A
     /// row of weight 0 does not count towards the two values of the response a
-    /// fit needs. The counts of a resample of persons (see [`bootstrap_trials`])
+    /// fit needs. The counts of a resample of persons (see [`bootstrap_trials`](crate::engine::weighting::trials::bootstrap_trials))
     /// give the fits of the resample.
     pub case_weight: Option<&'a [f64]>,
     /// What the models accept of a fit that did not converge: refused, as

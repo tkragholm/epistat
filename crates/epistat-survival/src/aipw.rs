@@ -316,7 +316,7 @@ fn truncation(rule: PropensityRule) -> Result<Option<ProbabilityBounds>> {
                     ))
                 })
         }
-        _ => Err(Error::unsupported(
+        PropensityRule::Trim { .. } => Err(Error::unsupported(
             "propensity_rule",
             "trimming the propensities: AIPW for survival truncates them only",
         )),
