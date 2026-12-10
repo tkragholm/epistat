@@ -215,10 +215,10 @@ fn check_stats(
     raw: &Table,
     pairs: bool,
 ) {
-    let terms: Vec<&str> = balance.rows().iter().map(|row| row.term()).collect();
+    let terms: Vec<&str> = balance.rows().iter().map(epistat_matching::BalanceRow::term).collect();
     assert_eq!(terms, table.term, "{label}: the terms");
     let pick = |row: &epistat_matching::BalanceRow| -> Stats {
-        if after { row.after().clone() } else { row.before().clone() }
+        if after { *row.after() } else { *row.before() }
     };
     let columns: [StatColumn; 6] = [
         ("Means Treated", |s| s.mean_case()),
@@ -351,7 +351,7 @@ fn label_of(check: Option<bool>, limit: &str) -> String {
 fn check_cobalt(label: &str, balance: &Balance, run: &Run) {
     let cobalt = &run.cobalt;
     let terms: Vec<String> = cobalt.term.iter().map(|t| t.replace('_', "")).collect();
-    let ours: Vec<&str> = balance.rows().iter().map(|row| row.term()).collect();
+    let ours: Vec<&str> = balance.rows().iter().map(epistat_matching::BalanceRow::term).collect();
     assert_eq!(ours, terms, "{label}: cobalt's terms");
     let kinds = cobalt.labels("type");
     for (row, kind) in balance.rows().iter().zip(&kinds) {
@@ -535,7 +535,7 @@ fn check_printed(label: &str, balance: &Balance, printed: &[String], subclass: b
                 .mean_diff()
                 .is_some_and(|d| d.abs() < f64::EPSILON.sqrt())
         })
-        .map(|row| row.term())
+        .map(epistat_matching::BalanceRow::term)
         .collect();
     for lines in [&mut ours, &mut want] {
         let mut matched = false;
@@ -575,7 +575,6 @@ fn matched_balance_equals_summary_matchit_and_bal_tab_on_lalonde() {
             mean_diff: Some(0.1),
             variance_ratio: Some(2.0),
             ks: Some(0.05),
-            ..Thresholds::default()
         },
         ..BalanceOptions::default()
     };

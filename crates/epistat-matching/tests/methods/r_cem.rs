@@ -384,7 +384,6 @@ fn k2k_pairs_match_matchit() {
                         } else {
                             EuclideanScale::PooledWithinGroupSd
                         },
-                        ..Default::default()
                     },
                 )
                 .expect("euclidean")

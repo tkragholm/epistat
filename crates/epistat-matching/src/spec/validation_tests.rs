@@ -2,8 +2,7 @@
 //! finite, and time limits that a duration cannot hold are errors, and the
 //! error names the option or the unit.
 
-#[path = "../../tests/common/codes.rs"]
-mod codes;
+use crate::test_support::codes;
 use codes::code;
 
 use epistat_core::Day;

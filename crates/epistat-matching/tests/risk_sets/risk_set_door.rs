@@ -622,7 +622,7 @@ proptest::proptest! {
         for row in matched
             .sets()
             .map(|set| set.focal())
-            .chain(matched.unmatched().iter().map(|unit| unit.row()))
+            .chain(matched.unmatched().iter().map(epistat_matching::UnmatchedUnit::row))
         {
             proptest::prop_assert!(!seen[row as usize], "row {} twice", row);
             seen[row as usize] = true;

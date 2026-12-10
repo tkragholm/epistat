@@ -18,10 +18,8 @@
     reason = "the hashes are pasted as the test prints them"
 )]
 
-#[path = "../../tests/common/codes.rs"]
-mod codes;
-#[path = "../../tests/common/mod.rs"]
-mod common;
+use crate::test_support::codes;
+use crate::test_support::common;
 
 use codes::code;
 
@@ -535,7 +533,6 @@ fn spec_nearest_with_mahvars_and_euclidean_match_the_typed_jobs() {
                 ..CovariateEncodingConfig::default()
             },
             scale: EuclideanScale::PooledWithinGroupSd,
-            ..Default::default()
         },
     )
     .unwrap();
@@ -619,7 +616,6 @@ fn spec_exact_and_subclass_match_the_functions_they_wrap() {
             subclasses: 5,
             reference_group: None,
             min_n: 1,
-            ..Default::default()
         },
     )
     .expect("valid subclassification settings");

@@ -284,7 +284,7 @@ fn finish(
             .rows()
             .iter()
             .filter(move |row| row.role() == role)
-            .map(|row| row.match_weight())
+            .map(epistat_matching::engine::UnitWeightRow::match_weight)
     };
     let effective_sample_sizes = [
         effective_sample_size(&role(UnitRole::Case).collect::<Vec<_>>()).expect("weights"),
@@ -293,12 +293,12 @@ fn finish(
             &unit_weights
                 .rows()
                 .iter()
-                .map(|row| row.analysis_weight())
+                .map(epistat_matching::engine::UnitWeightRow::analysis_weight)
                 .collect::<Vec<_>>(),
         )
         .expect("weights"),
     ];
-    let unit_weight_total = unit_weights.rows().iter().map(|row| row.match_weight()).sum();
+    let unit_weight_total = unit_weights.rows().iter().map(epistat_matching::engine::UnitWeightRow::match_weight).sum();
     MatchOutput {
         pairs,
         passes,

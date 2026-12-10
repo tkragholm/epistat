@@ -67,6 +67,11 @@ mod threads_enet_cv;
 
 /// The coefficients of the outcome model of an effect estimate, in the
 /// order of its coefficient table.
+///
+/// # Panics
+///
+/// When the estimate has no coefficient table or a term no estimate.
+#[must_use]
 pub fn coefficients_of(out: &epistat_matching::effects::EffectEstimates) -> Vec<f64> {
     use epistat_core::Tidy;
     out.tidy()

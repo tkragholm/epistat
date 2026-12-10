@@ -975,7 +975,6 @@ mod tests {
                                 subclasses,
                                 reference_group,
                                 min_n,
-                                ..Default::default()
                             };
                             let context = format!(
                                 "seed {seed} {estimand:?} {subclasses} {min_n} {reference_group:?}"
@@ -1111,7 +1110,6 @@ mod tests {
             subclasses: 2,
             reference_group: Some(SubclassReferenceGroup::Pooled),
             min_n: 0,
-            ..Default::default()
         };
 
         let outcome = subclassify_by_propensity_score_map(
@@ -1160,7 +1158,6 @@ mod tests {
             subclasses: 2,
             reference_group: Some(SubclassReferenceGroup::Pooled),
             min_n: 0,
-            ..Default::default()
         };
 
         let outcome = subclassify_by_propensity_score_map(
@@ -1193,7 +1190,6 @@ mod tests {
             subclasses: 2,
             reference_group: Some(SubclassReferenceGroup::Pooled),
             min_n: 0,
-            ..Default::default()
         };
 
         let outcome = subclassify_by_propensity_score_map(
@@ -1259,7 +1255,6 @@ mod tests {
             subclasses: 2,
             reference_group: Some(SubclassReferenceGroup::Pooled),
             min_n: 0,
-            ..Default::default()
         };
         let outcome = subclassify_by_propensity_score_map(
             &anchors,
@@ -1295,7 +1290,6 @@ mod tests {
             subclasses: 3,
             reference_group: Some(SubclassReferenceGroup::Treated),
             min_n: 1,
-            ..Default::default()
         };
         let outcome = subclassify_by_propensity_score_map(
             &anchors,
@@ -1329,7 +1323,6 @@ mod tests {
             subclasses: 2,
             reference_group: Some(SubclassReferenceGroup::Pooled),
             min_n: 1,
-            ..Default::default()
         };
         let outcome = subclassify_by_propensity_score_map(
             &anchors,

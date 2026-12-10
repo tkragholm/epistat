@@ -160,11 +160,11 @@ fn weights(
     let data = PersonPeriod {
         panel: Panel::new(&cols.unit, &cols.period).expect("sorted"),
         treatment: &treatment,
-        previous: &chosen.previous(),
+        previous: chosen.previous(),
     };
     let n = cols.len();
     let rows = WeightRows {
-        fitted: Some(&chosen.fitted()),
+        fitted: Some(chosen.fitted()),
         case_weight: None,
         ..WeightRows::default()
     };
@@ -186,12 +186,12 @@ fn weights(
         }
     };
     check(
-        &switch.denominator_coefficients(),
+        switch.denominator_coefficients(),
         [&models.d0, &models.d1],
         "switch denominator",
     );
     check(
-        &switch.numerator_coefficients(),
+        switch.numerator_coefficients(),
         [&models.n0, &models.n1],
         "switch numerator",
     );
@@ -212,12 +212,12 @@ fn weights(
         .expect("censoring weights");
         let models = a.censor_coef.as_ref().expect("censoring models");
         check(
-            &cens.denominator_coefficients(),
+            cens.denominator_coefficients(),
             [&models.d0, &models.d1],
             "censoring denominator",
         );
         check(
-            &cens.numerator_coefficients(),
+            cens.numerator_coefficients(),
             [&models.n0, &models.n1],
             "censoring numerator",
         );
@@ -298,7 +298,7 @@ fn truncated_weights_agree_with_trial_emulation() {
         )
         .expect("outcome model");
         let what = &a.analysis_weights;
-        assert!(worst(&msm.estimates(), &a.msm_coef) < 1e-6, "{what}");
+        assert!(worst(msm.estimates(), &a.msm_coef) < 1e-6, "{what}");
         let covariance: Vec<f64> = msm
             .covariance()
             .as_slice()

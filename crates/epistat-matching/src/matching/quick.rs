@@ -1300,7 +1300,6 @@ mod tests {
                         size,
                         caliper: None,
                         seed_method: method,
-                        ..Default::default()
                     };
                     let labels = quick_clusters(&points, dim, &anchor, &options).unwrap();
                     assert!(labels.iter().all(Option::is_some));

@@ -214,7 +214,7 @@ fn balance_tables_totals_and_pairs_match_rcbalance() {
             );
         }
 
-        let pairs = pairs_of(&ours.outcome());
+        let pairs = pairs_of(ours.outcome());
         let r_matches = run.matches.as_ref().expect("matches");
         let r_pairs: BTreeSet<(usize, usize)> = r_matches
             .iter()
@@ -261,7 +261,7 @@ fn balance_tables_totals_and_pairs_match_rcbalance() {
         let deviation: usize = ours.levels().iter().map(BalanceLevel::total_deviation).sum();
         if deviation == 0 {
             let exact = exact.unwrap_or_else(|error| panic!("{label}: {error}"));
-            assert_eq!(pairs_of(&exact.outcome()), pairs, "{label}: exact mode");
+            assert_eq!(pairs_of(exact.outcome()), pairs, "{label}: exact mode");
         } else {
             assert!(
                 matches!(exact, Err(Error::Infeasible { .. })),

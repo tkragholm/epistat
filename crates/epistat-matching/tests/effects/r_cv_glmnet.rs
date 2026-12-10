@@ -216,9 +216,9 @@ fn cross_validation_matches_cv_glmnet() {
                 })
                 .fold(0.0_f64, f64::max)
         };
-        let lambda_dev = worst(&cv.lambda(), &case.lambda, true);
-        let cvm_dev = worst(&cv.deviance(), &case.cvm, false);
-        let cvsd_dev = worst(&cv.deviance_se(), &case.cvsd, false);
+        let lambda_dev = worst(cv.lambda(), &case.lambda, true);
+        let cvm_dev = worst(cv.deviance(), &case.cvm, false);
+        let cvsd_dev = worst(cv.deviance_se(), &case.cvsd, false);
         println!(
             "{}: lambda {lambda_dev:e}, cvm {cvm_dev:e}, cvsd {cvsd_dev:e}",
             case.name

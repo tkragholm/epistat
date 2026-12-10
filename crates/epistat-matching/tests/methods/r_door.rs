@@ -230,7 +230,7 @@ fn the_door_gives_matchit_s_matched_sets_and_weights_on_lalonde() {
                 .filter(|entry| entry.matched.is_empty())
                 .map(|entry| entry.focal)
                 .collect();
-            let listed: Vec<u32> = matched.unmatched().iter().map(|unit| unit.row()).collect();
+            let listed: Vec<u32> = matched.unmatched().iter().map(epistat_matching::UnmatchedUnit::row).collect();
             if optimal {
                 assert_eq!(
                     listed.len(),

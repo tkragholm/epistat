@@ -260,7 +260,7 @@ fn bootstrap_agrees_with_boot() {
         let label = format!("{} {}", run.case, run.outcome);
         compare(
             &format!("{label} difference"),
-            &out.difference(),
+            out.difference(),
             &run.difference,
             rel,
         );

@@ -270,7 +270,6 @@ fn problem(scenario: &Scenario, run: &Run, order: &[usize]) -> GeneticProblem {
             calipers,
             exact,
             forbidden,
-            ..Default::default()
         },
         f64::EPSILON.sqrt(),
     )

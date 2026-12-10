@@ -39,7 +39,7 @@ fn outcome_hash(outcome: &PassOutcome, labels: &[String]) -> u64 {
 }
 
 fn weights_hash(outcome: &PassOutcome, labels: &[String]) -> u64 {
-    pairs_hash(&outcome.pairs(), labels)
+    pairs_hash(outcome.pairs(), labels)
 }
 
 /// The hash of the unit and pair weights of `pairs`, which reads the pairs in
@@ -167,7 +167,7 @@ fn check_door(name: &str, matched: &Matched, people: &[Person], expected: &[(u64
                 .rows()
                 .iter()
                 .filter(|row| role.is_none_or(|role| row.role() == role))
-                .map(|row| row.match_weight())
+                .map(epistat_matching::engine::UnitWeightRow::match_weight)
                 .collect::<Vec<_>>(),
         )
         .expect("weights from the matcher")
@@ -189,7 +189,7 @@ fn check_door(name: &str, matched: &Matched, people: &[Person], expected: &[(u64
         ess(None),
         "{name}"
     );
-    let total: f64 = unit.rows().iter().map(|row| row.match_weight()).sum();
+    let total: f64 = unit.rows().iter().map(epistat_matching::engine::UnitWeightRow::match_weight).sum();
     let door_total: f64 = matched.unit_table().weight().iter().sum();
     assert_eq!(door_total.to_bits(), total.to_bits(), "{name}");
 }

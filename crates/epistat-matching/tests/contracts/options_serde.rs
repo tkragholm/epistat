@@ -53,7 +53,6 @@ fn every_method() -> Vec<Method> {
         Method::Optimal(Optimal {
             ratio: 2,
             fine_balance: Some(FineBalance::default()),
-            ..Optimal::default()
         }),
         Method::Full(Full {
             min_controls: 0.5,
@@ -61,7 +60,6 @@ fn every_method() -> Vec<Method> {
             omit_fraction: Some(0.1),
             mean_controls: None,
             caliper: Some(Caliper::Units(0.05)),
-            ..Full::default()
         }),
         Method::Quick(Quick {
             size: Some(4),
@@ -85,7 +83,6 @@ fn every_method() -> Vec<Method> {
             n: 8,
             min_n: 2,
             reference: Some(Reference::Pooled),
-            ..Subclass::default()
         }),
         Method::Exact,
         Method::Cem(Cem {
@@ -102,9 +99,7 @@ fn every_method() -> Vec<Method> {
             k2k: Some(K2k {
                 distance: Distance::Euclidean { scaled: true },
                 m_order: Some(Order::Data),
-                ..K2k::default()
             }),
-            ..Cem::default()
         }),
         Method::Cardinality(Cardinality {
             ratio: None,
@@ -119,7 +114,6 @@ fn every_method() -> Vec<Method> {
         Method::RandomEligible(RandomEligible {
             ratio: 4,
             replace: true,
-            ..RandomEligible::default()
         }),
     ]
 }
@@ -276,9 +270,7 @@ fn every_balance_option_round_trips() {
             mean_diff: Some(0.1),
             variance_ratio: Some(2.0),
             ks: Some(0.05),
-            ..Thresholds::default()
         },
-        ..BalanceOptions::default()
     });
 }
 

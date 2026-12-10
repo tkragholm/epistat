@@ -1319,8 +1319,8 @@ mod tests {
             match error {
                 Error::Input { .. }
                 | Error::Option { .. }
-                | Error::NegativeBirthDateWindow { .. }
-                | Error::ZeroMatchRatio { .. }
+                | Error::NegativeBirthDateWindow
+                | Error::ZeroMatchRatio
                 | Error::InvalidCriteria { .. }
                 | Error::CommonSupport { .. }
                 | Error::DuplicateId { .. }
@@ -1352,7 +1352,7 @@ mod tests {
                 | Error::UnknownCase { .. }
                 | Error::UnknownControl { .. }
                 | Error::NoFixedRoles { .. }
-                | Error::NotPaired { .. }
+                | Error::NotPaired
                 | Error::InconsistentPair { .. }
                 | Error::PeriodsNotIncreasing { .. }
                 | Error::InconsistentDate { .. }
@@ -1360,95 +1360,95 @@ mod tests {
                 | Error::StrataRows { .. }
                 | Error::UnknownMember { .. }
                 | Error::Trial { .. }
-                | Error::NoVariables { .. }
+                | Error::NoVariables
                 | Error::MissingValue { .. }
-                | Error::NoSharedStratum { .. }
+                | Error::NoSharedStratum
                 | Error::Binning { .. }
-                | Error::CemOrder { .. }
-                | Error::EmptyGroup { .. }
+                | Error::CemOrder
+                | Error::EmptyGroup
                 | Error::MissingValues { .. }
                 | Error::NonFiniteCovariate { .. }
                 | Error::MixedCovariateType { .. }
                 | Error::NoObservedValues { .. }
-                | Error::NoCovariates { .. }
+                | Error::NoCovariates
                 | Error::ConstantCovariate { .. }
                 | Error::ZeroWithinGroupVariance { .. }
-                | Error::InvalidElasticNet { .. }
-                | Error::InvalidModelControl { .. }
-                | Error::InvalidCrossValidation { .. }
+                | Error::InvalidElasticNet
+                | Error::InvalidModelControl
+                | Error::InvalidCrossValidation
                 | Error::InvalidSamplingWeight { .. }
-                | Error::ReestimateWithoutDiscard { .. }
-                | Error::NoCommonSupport { .. }
-                | Error::CbpsNeedsIntercept { .. }
-                | Error::NotFullRank { .. }
-                | Error::InvalidCbps { .. }
-                | Error::InvalidCovariance { .. }
-                | Error::DistanceBuild { .. }
-                | Error::ZeroDimension { .. }
-                | Error::InverseCovarianceLength { .. }
-                | Error::VectorLength { .. }
-                | Error::NotPositiveSemiDefinite { .. }
+                | Error::ReestimateWithoutDiscard
+                | Error::NoCommonSupport
+                | Error::CbpsNeedsIntercept
+                | Error::NotFullRank
+                | Error::InvalidCbps
+                | Error::InvalidCovariance
+                | Error::DistanceBuild
+                | Error::ZeroDimension
+                | Error::InverseCovarianceLength
+                | Error::VectorLength
+                | Error::NotPositiveSemiDefinite
                 | Error::DistanceNotANumber { .. }
                 | Error::NegativeDistance { .. }
-                | Error::Coordinates { .. }
+                | Error::Coordinates
                 | Error::NonFiniteCoordinate { .. }
                 | Error::MissingCoordinates { .. }
-                | Error::SubclassMinimum { .. }
-                | Error::SizeBelowMinimums { .. }
-                | Error::InvalidCaliper { .. }
+                | Error::SubclassMinimum
+                | Error::SizeBelowMinimums
+                | Error::InvalidCaliper
                 | Error::TooFewUnits { .. }
-                | Error::NoSubclass { .. }
-                | Error::TooManyUnits { .. }
-                | Error::NoSubclasses { .. }
-                | Error::ZeroMaxRatio { .. }
+                | Error::NoSubclass
+                | Error::TooManyUnits
+                | Error::NoSubclasses
+                | Error::ZeroMaxRatio
                 | Error::NegativeCaliperDays { .. }
-                | Error::AverageNotAboveOne { .. }
-                | Error::MinimumBelowOne { .. }
-                | Error::MinimumNotBelowAverage { .. }
-                | Error::MaximumNotAboveAverage { .. }
+                | Error::AverageNotAboveOne
+                | Error::MinimumBelowOne
+                | Error::MinimumNotBelowAverage
+                | Error::MaximumNotAboveAverage
                 | Error::Shape { .. }
                 | Error::NotFinite { .. }
                 | Error::Invalid { .. }
-                | Error::NegativeTolerance { .. }
+                | Error::NegativeTolerance
                 | Error::InvalidRatio { .. }
-                | Error::InvalidTolerance { .. }
-                | Error::OneGroup { .. }
+                | Error::InvalidTolerance
+                | Error::OneGroup
                 | Error::TooManyMatches { .. }
                 | Error::TooManyVarianceMatches { .. }
-                | Error::ZeroMatches { .. }
+                | Error::ZeroMatches
                 | Error::MissingPair { .. }
-                | Error::EmptyTarget { .. }
+                | Error::EmptyTarget
                 | Error::Outcome { .. }
-                | Error::TooFewRows { .. }
-                | Error::Bootstrap { .. }
+                | Error::TooFewRows
+                | Error::Bootstrap
                 | Error::TooFewSets { .. }
                 | Error::UnitsDiffer { .. }
                 | Error::Groups { .. }
-                | Error::Clusters { .. }
+                | Error::Clusters
                 | Error::EmptySupport { .. }
                 | Error::NotOneTreated { .. }
                 | Error::NoControl { .. }
                 | Error::NotAPair { .. }
                 | Error::ReusedUnit { .. }
-                | Error::NoSets { .. }
+                | Error::NoSets
                 | Error::NotBinary { .. }
                 | Error::UnsupportedEstimand { .. }
-                | Error::SamplingWeightsNeedProfile { .. }
-                | Error::PairingNeedsWholeRatio { .. }
-                | Error::ReestimateAcross { .. }
-                | Error::NoMatches { .. }
+                | Error::SamplingWeightsNeedProfile
+                | Error::PairingNeedsWholeRatio
+                | Error::ReestimateAcross
+                | Error::NoMatches
                 | Error::Infeasible { .. }
                 | Error::TooLarge { .. }
                 | Error::InfeasibleBalance { .. }
                 | Error::NoSolutionInTime { .. }
                 | Error::Solver { .. }
-                | Error::ZeroVarianceGroup { .. }
-                | Error::SingularCovariance { .. }
-                | Error::SingularRegression { .. }
-                | Error::LinearSystem { .. }
-                | Error::Separated { .. }
-                | Error::Aliased { .. }
-                | Error::RematchedWithReplacement { .. }
+                | Error::ZeroVarianceGroup
+                | Error::SingularCovariance
+                | Error::SingularRegression
+                | Error::LinearSystem
+                | Error::Separated
+                | Error::Aliased
+                | Error::RematchedWithReplacement
                 | Error::Replicate { .. }
                 | Error::Glm { .. }
                 | Error::Optim { .. }

@@ -559,7 +559,7 @@ fn cardinality_and_profile_matching_select_matchit_s_numbers_of_units() {
         };
         let sizes = matched.sample_sizes();
         let (treated, control) = (sizes.focal().matched(), sizes.other().matched());
-        if strata.iter().all(|stratum| stratum.proven_optimal()) {
+        if strata.iter().all(epistat_matching::engine::StratumReport::proven_optimal) {
             assert_eq!(
                 (treated, control),
                 (run.selected_treated, run.selected_control),

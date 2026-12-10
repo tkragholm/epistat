@@ -12,12 +12,9 @@
 //! Some entry points are the crate's own, so these are unit tests. They share
 //! the integration tests' helpers in `tests/common`.
 
-#[path = "../tests/common/codes.rs"]
-mod codes;
-#[path = "../tests/common/mod.rs"]
-mod common;
-#[path = "../tests/common/trial_panel.rs"]
-mod trial_panel;
+use crate::test_support::codes;
+use crate::test_support::common;
+use crate::test_support::trial_panel;
 
 use crate::balance::balance_report;
 use crate::matching::estimate_propensity_and_match;
@@ -134,9 +131,9 @@ impl Digest {
     }
 
     fn estimate(&mut self, estimate: &PropensityScoreEstimate) {
-        self.columns(&estimate.ids(), &estimate.probabilities());
-        self.columns(&estimate.ids(), &estimate.linear_predictor());
-        self.columns(&estimate.ids(), &estimate.distance_scores());
+        self.columns(estimate.ids(), estimate.probabilities());
+        self.columns(estimate.ids(), estimate.linear_predictor());
+        self.columns(estimate.ids(), estimate.distance_scores());
         self.debug(&estimate.estimates());
         self.debug(&estimate.column_names());
         self.text(estimate.estimator());
@@ -525,7 +522,6 @@ fn run_with_balance_and_balance_reports() {
                     } else {
                         SupplementalBalanceCovariates::default()
                     },
-                    ..Default::default()
                 };
                 let report = balance_report(&cases, &controls, &first, &options)
                     .expect("a matched estimand");
@@ -807,7 +803,6 @@ fn nearest_matching_on_prepared_distances() {
                 encoding: impute.clone(),
                 covariance_strategy: MahalanobisCovarianceStrategy::FullSample,
                 transform: MahalanobisTransform::RankTieAdjusted,
-                ..Default::default()
             },
         )
         .unwrap();
@@ -818,7 +813,6 @@ fn nearest_matching_on_prepared_distances() {
             &EuclideanPreparationConfig {
                 encoding: impute.clone(),
                 scale: EuclideanScale::PooledWithinGroupSd,
-                ..Default::default()
             },
         )
         .unwrap();
@@ -864,7 +858,6 @@ fn mahalanobis_preparation_and_matching() {
                     missing_value_policy: MissingValuePolicy::Impute,
                     ..CovariateEncodingConfig::default()
                 },
-                ..Default::default()
             };
             assert_same_on_pools(&POOLS, || {
                 let mut d = Digest::default();
@@ -911,7 +904,6 @@ fn euclidean_preparation_and_matching() {
                 missing_value_policy: MissingValuePolicy::Impute,
                 ..CovariateEncodingConfig::default()
             },
-            ..Default::default()
         };
         assert_same_on_pools(&POOLS, || {
             let mut d = Digest::default();
@@ -987,7 +979,6 @@ fn subclassification() {
                         subclasses,
                         reference_group: None,
                         min_n: 1,
-                        ..Default::default()
                     },
                 )
                 .expect("valid subclassification settings");
@@ -1350,7 +1341,6 @@ fn generalised_full_matching() {
                     size,
                     caliper,
                     seed_method: method,
-                    ..Default::default()
                 };
                 let labels = quick_clusters(&line, 1, &anchor_line, &options).unwrap();
                 assert!(labels.iter().flatten().count() > 0, "vacuous");
@@ -1502,7 +1492,7 @@ fn fine_balance_matching() {
         let mut d = Digest::default();
         let out = match_fine_balance(&anchors, &candidates, &request, &balance).unwrap();
         assert_ne!(out.outcome().pairs.len(), 0);
-        d.outcome(&out.outcome());
+        d.outcome(out.outcome());
         d.debug(&out.levels());
         d.0
     });

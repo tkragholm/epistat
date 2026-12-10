@@ -434,25 +434,25 @@ fn selection_sizes_and_balance_agree_with_matchit() {
             }
             Err(e) => panic!("{}: {e}", case.name),
         };
-        let ours = selected_from(&outcome.weights());
+        let ours = selected_from(outcome.weights());
         eprintln!(
             "{}: {} selected, HiGHS {}, bound {}, proven {}, {} nodes, {:?}",
             case.name,
             ours.iter().filter(|&&b| b).count(),
             case.n_selected,
-            outcome.strata().iter().map(|s| s.bound()).sum::<f64>(),
-            outcome.strata().iter().all(|s| s.proven_optimal()),
-            outcome.strata().iter().map(|s| s.nodes()).sum::<u64>(),
+            outcome.strata().iter().map(epistat_matching::engine::StratumReport::bound).sum::<f64>(),
+            outcome.strata().iter().all(epistat_matching::engine::StratumReport::proven_optimal),
+            outcome.strata().iter().map(epistat_matching::engine::StratumReport::nodes).sum::<u64>(),
             t0.elapsed()
         );
-        let violation = worst_violation(case, data, &treated, &outcome.selected());
+        let violation = worst_violation(case, data, &treated, outcome.selected());
         worst_ours = worst_ours.max(violation);
         assert!(
             violation < 1e-8,
             "{}: balance broken by {violation}",
             case.name
         );
-        for (i, (a, b)) in expected_weights(case, &treated, &outcome.selected())
+        for (i, (a, b)) in expected_weights(case, &treated, outcome.selected())
             .iter()
             .zip(outcome.weights())
             .enumerate()
@@ -464,7 +464,7 @@ fn selection_sizes_and_balance_agree_with_matchit() {
             );
         }
         let n_ours = ours.iter().filter(|&&b| b).count();
-        let proven = outcome.strata().iter().all(|s| s.proven_optimal());
+        let proven = outcome.strata().iter().all(epistat_matching::engine::StratumReport::proven_optimal);
         if case.optimal {
             // A search that closes proves its subset the largest, so it equals
             // HiGHS's. One that stops at its node limit can only be smaller.

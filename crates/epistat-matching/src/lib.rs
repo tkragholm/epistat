@@ -451,6 +451,8 @@ mod spec;
 #[cfg(test)]
 mod reference_tests;
 #[cfg(test)]
+mod test_support;
+#[cfg(test)]
 mod thread_tests;
 pub mod treatment;
 mod trials;
@@ -548,6 +550,13 @@ pub mod engine {
         RiskSetCohortBuilder, SpellEnd, TreatmentData, TreatmentDataBuilder, UnixDays,
     };
 }
+#[cfg_attr(
+    not(test),
+    expect(
+        clippy::wildcard_imports,
+        reason = "the crate's own modules name the engine's items from the root"
+    )
+)]
 pub(crate) use engine::*;
 
 // The types of other epistat crates that the public items name, so a

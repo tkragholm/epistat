@@ -269,7 +269,7 @@ fn cbps_matches_the_minimum_and_cbps() {
                 + distance_from_gradient(fit, fit.grad_star, 0.0)
                 + rounding
                 + weighting;
-            let theta = in_row_order(estimate, &estimate.linear_predictor(), n);
+            let theta = in_row_order(estimate, estimate.linear_predictor(), n);
             let to_star = max_abs_diff(&theta, &fit.star_linear);
             assert!(
                 to_star <= ours_distance,
@@ -331,7 +331,7 @@ fn cbps_matches_the_minimum_and_cbps() {
             );
 
             // The balance moments, against the moments at the minimum.
-            let p = in_row_order(estimate, &estimate.probabilities(), n);
+            let p = in_row_order(estimate, estimate.probabilities(), n);
             let balance = balance_of(data, fit, &p);
             let bound = balance_bound(data, fit, &p, ours_distance);
             for ((got, want), tol) in balance.iter().zip(&fit.balance_star).zip(&bound) {
@@ -444,8 +444,8 @@ fn the_linear_scale_distance_is_the_linear_predictor() {
         for fit in &data.fits {
             let label = format!("{} {} {}", data.name, fit.estimand, fit.method);
             let ours = fit_ours(data, fit, PropensityScoreOutputScale::LinearPredictor);
-            let scores = in_row_order(&ours.estimate, &ours.estimate.distance_scores(), n);
-            let theta = in_row_order(&ours.estimate, &ours.estimate.linear_predictor(), n);
+            let scores = in_row_order(&ours.estimate, ours.estimate.distance_scores(), n);
+            let theta = in_row_order(&ours.estimate, ours.estimate.linear_predictor(), n);
             assert_eq!(scores, theta, "{label}");
         }
     }

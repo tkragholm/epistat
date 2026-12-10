@@ -1334,6 +1334,6 @@ fn a_given_score_with_terms_matches_on_the_score_and_balances_the_terms() {
     let balance = with_terms.balance(&table).expect("a balance table");
     // The default covariates are every column the view reads, the score
     // column with the terms; income is not read.
-    let terms: Vec<&str> = balance.rows().iter().map(|row| row.term()).collect();
+    let terms: Vec<&str> = balance.rows().iter().map(crate::BalanceRow::term).collect();
     assert_eq!(terms, ["distance", "score", "age"]);
 }

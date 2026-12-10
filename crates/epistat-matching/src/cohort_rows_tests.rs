@@ -13,8 +13,7 @@
 //! The spec and the balance functions on records are the crate's own, so
 //! these are unit tests. They share the integration tests' panel helper.
 
-#[path = "../tests/common/trial_panel.rs"]
-mod trial_panel;
+use crate::test_support::trial_panel;
 
 use crate::balance::{BalanceWeights, balance_report, balance_summary};
 use crate::spec::{

@@ -1753,7 +1753,6 @@ mod tests {
                     cases: supplemental_cases,
                     controls: supplemental_controls,
                 },
-                ..Default::default()
             },
         )
         .expect("a matched estimand");

@@ -65,7 +65,7 @@ fn effects_do_not_depend_on_the_number_of_threads() {
     assert_same_on_pools(&POOLS, || {
         let out = estimate_effects(&sample, &spec).unwrap();
         let mut bits = crate::coefficients_of(&out);
-        bits.extend(out.covariance().clone().unwrap());
+        bits.extend(out.covariance().unwrap());
         bits.push(out.difference().estimate);
         bits.push(out.difference().se.unwrap());
         bits.push(out.odds_ratio().unwrap().se.unwrap());

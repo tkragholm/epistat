@@ -218,7 +218,6 @@ mod tests {
             allow_replacement: true,
             estimand: Estimand::Ate,
             common_support: Some(CommonSupport::Both),
-            ..Default::default()
         }
         .validate()
         .expect("valid criteria");

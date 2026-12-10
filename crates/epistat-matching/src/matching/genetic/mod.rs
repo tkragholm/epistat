@@ -904,7 +904,6 @@ mod tests {
             calipers: vec![Some(2.0), None, None],
             exact: vec![false, false, false],
             forbidden: forbidden.clone(),
-            ..Default::default()
         };
         let problem =
             GeneticProblem::new(&focal, &columns, &columns, &order, options, 1e-8).unwrap();
@@ -1023,7 +1022,6 @@ mod tests {
                     } else {
                         Vec::new()
                     },
-                    ..Default::default()
                 };
                 let problem =
                     GeneticProblem::new(&focal, &columns, &columns, &order, options, 1e-8).unwrap();

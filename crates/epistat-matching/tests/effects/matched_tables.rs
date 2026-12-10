@@ -201,7 +201,7 @@ fn the_summary_is_laid_out_as_matchit_prints_it() {
     let sets: usize = matched
         .passes()
         .iter()
-        .flat_map(|pass| pass.set_sizes())
+        .flat_map(epistat_matching::PassSummary::set_sizes)
         .map(|&(_, n)| n)
         .sum();
     assert_eq!(sets, matched.n_sets());
