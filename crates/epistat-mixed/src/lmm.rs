@@ -131,6 +131,7 @@ use epistat_core::{
     Covariance, Diagnostics, FitError, FitPolicy, InputError, Label, Labels, Level, Missing, Table,
     check,
 };
+use epistat_kernels::math;
 use epistat_linalg::cholesky::{Pivot, cholesky_lower, cholesky_lower_in_place};
 use epistat_linalg::design::{Coding, Intercept, Terms};
 use epistat_linalg::small::{
@@ -781,7 +782,7 @@ impl<'a> Problem<'a> {
         let mut log_w = 0.0;
         for i in 0..n {
             yy += w[i] * y[i] * y[i];
-            log_w += w[i].ln();
+            log_w += math::ln(w[i]);
         }
 
         let mut s = vec![0.0; count * q * q];
@@ -922,7 +923,7 @@ impl<'a> Problem<'a> {
                 for i in b * BLOCK..((b + 1) * BLOCK).min(count) {
                     let cl = self.cluster::<Q>(i, &lam, &mut cmat);
                     for a in 0..q {
-                        log_det += 2.0 * cl.l[a * q + a].ln();
+                        log_det += 2.0 * math::ln(cl.l[a * q + a]);
                         cc += cl.c[a] * cl.c[a];
                     }
                     for (j, total) in ctv.iter_mut().enumerate() {
@@ -1009,7 +1010,8 @@ impl<'a> Problem<'a> {
     /// The criterion from $\sum_i \log \lvert A_i \rvert$, the factor of $M$ and $r^2$.
     fn criterion(&self, log_det: f64, r: &[f64], r2: f64) -> Result<f64, Error> {
         let nu = self.nu();
-        let mut d = log_det + nu * (1.0 + (2.0 * std::f64::consts::PI * r2 / nu).ln()) - self.log_w;
+        let mut d =
+            log_det + nu * (1.0 + math::ln(2.0 * std::f64::consts::PI * r2 / nu)) - self.log_w;
         if self.reml {
             d += log_det_from_cholesky(r, self.p)?;
         }

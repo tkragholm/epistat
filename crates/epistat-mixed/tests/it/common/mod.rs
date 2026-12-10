@@ -1,5 +1,6 @@
 //! Simulated clustered data for the behaviour, thread and golden tests.
 
+use epistat_kernels::math;
 use epistat_linalg::{Mat, MatRef};
 use epistat_mixed::Error;
 use epistat_mixed::engine::MixedData;
@@ -18,7 +19,7 @@ pub struct Data {
 
 fn normal(rng: &mut SplitMix64) -> f64 {
     let (a, b) = (1.0 - rng.unit(), rng.unit());
-    (-2.0 * a.ln()).sqrt() * (std::f64::consts::TAU * b).cos()
+    (-2.0 * math::ln(a)).sqrt() * (std::f64::consts::TAU * b).cos()
 }
 
 /// `clusters` clusters of 1 to 6 rows with labels in a scrambled order, three
@@ -47,11 +48,11 @@ pub fn simulate(clusters: usize, kind: &str, seed: u64) -> Data {
             let eta = 0.3 + 0.5 * x1 - 0.4 * x2 + o + b0;
             let response = match kind {
                 "gaussian" => eta + 0.2 * t + b1 * t + normal(&mut rng),
-                "binomial" => f64::from(u8::from(rng.unit() < 1.0 / (1.0 + (-eta).exp()))),
+                "binomial" => f64::from(u8::from(rng.unit() < math::expit(eta))),
                 _ => {
                     // Poisson by inversion.
-                    let mean = eta.exp();
-                    let (mut k, mut p, u) = (0.0, (-mean).exp(), rng.unit());
+                    let mean = math::exp(eta);
+                    let (mut k, mut p, u) = (0.0, math::exp(-mean), rng.unit());
                     let mut cdf = p;
                     while u > cdf && k < 1000.0 {
                         k += 1.0;

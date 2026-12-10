@@ -24,6 +24,8 @@
     reason = "a benchmark program: sizes and labels are small whole numbers"
 )]
 
+use epistat_kernels::math;
+
 #[path = "../../../bench/tier1/common.rs"]
 mod common;
 
@@ -37,7 +39,7 @@ use epistat_mixed::{Criterion, Error, Glmm, Lmm};
 const SEED: u64 = 20_261_223;
 
 fn expit(v: f64) -> f64 {
-    1.0 / (1.0 + (-v).exp())
+    math::expit(v)
 }
 
 fn generate_mix(n: usize) {
@@ -59,7 +61,7 @@ fn generate_mix(n: usize) {
             let yb = f64::from(u8::from(
                 rng.bernoulli(expit(-0.5 + 0.6 * x1 - 0.4 * x2 + b0)),
             ));
-            let yc = rng.poisson((0.2 + 0.3 * x1 + 0.2 * x2 + c).exp());
+            let yc = rng.poisson(math::exp(0.2 + 0.3 * x1 + 0.2 * x2 + c));
             out.row(&[id, x1, x2, t, yg, yb, yc]);
         }
         id += 1.0;

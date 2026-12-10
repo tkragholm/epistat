@@ -681,7 +681,7 @@ impl<'a> Problem<'a> {
         let log_weights = nodes
             .iter()
             .zip(&node_weights)
-            .map(|(z, w)| w.ln() + z * z / 2.0)
+            .map(|(z, &w)| math::ln(w) + z * z / 2.0)
             .collect();
         let mut constant = 0.0;
         for i in 0..n {
@@ -843,10 +843,10 @@ impl<'a> Problem<'a> {
         let top = terms.iter().copied().fold(f64::NEG_INFINITY, f64::max);
         let mut sum = 0.0;
         for t in terms.iter_mut() {
-            *t = (*t - top).exp();
+            *t = math::exp(*t - top);
             sum += *t;
         }
-        let log_l = s.ln() + top + sum.ln();
+        let log_l = math::ln(s) + top + math::ln(sum);
         let mut d_theta = 0.0;
         if let Some(coef) = coef {
             for t in terms.iter_mut() {

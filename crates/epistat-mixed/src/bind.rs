@@ -9,6 +9,7 @@ use epistat_core::{
     Acceptances, CaseWeights, CodeOrder, Coded, Coefficients, Col, Column, Diagnostics, FitPolicy,
     InputError, Labels, Missing, Table, Tidy,
 };
+use epistat_kernels::math;
 use epistat_linalg::design::{Coding, Design, Intercept, Terms};
 
 use crate::Error;
@@ -136,7 +137,11 @@ fn log_exposure<'t>(name: &str, table: &Table<'t>) -> Result<Col<'t, f64>, Error
         .into());
     }
     Ok(Col::from_vec(
-        column.values().iter().map(|value| value.ln()).collect(),
+        column
+            .values()
+            .iter()
+            .map(|&value| math::ln(value))
+            .collect(),
     ))
 }
 
