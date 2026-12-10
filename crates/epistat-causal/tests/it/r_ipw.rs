@@ -31,8 +31,10 @@ use crate::point_data;
 use crate::r_gcomputation::{Summary, compare, target};
 
 use epistat_causal::CaseWeights;
-use epistat_causal::balancing::{OutcomeOptions, WeightVariance};
-use epistat_causal::ipw::{PropensityInput, PropensityOptions, propensity_weights};
+use epistat_causal::balancing::WeightVariance;
+use epistat_causal::engine::IpwInput;
+use epistat_causal::ipw::Ipw;
+use epistat_glm::engine::GlmData;
 use epistat_linalg::Mat;
 use epistat_testkit::load_json;
 use serde::Deserialize;
@@ -81,22 +83,27 @@ fn hajek_means_match_weightit() {
     let n = d.n as f64;
     let z = Mat::from_fn(d.n, 3, |i, j| [1.0, d.x1[i], d.x2[i]][j]);
     for s in &r.scenarios {
-        let w = propensity_weights(
-            &PropensityInput {
-                treatment: &d.treatment,
-                design: z.as_ref(),
-                weight: s
-                    .weighted
-                    .then(|| CaseWeights::new(&d.weight).expect("weights")),
-            },
-            &PropensityOptions {
-                estimand: target(&s.target),
-                ..PropensityOptions::default()
-            },
-        )
-        .unwrap();
+        let treatment: Vec<f64> = d.treatment.iter().map(|&a| f64::from(u8::from(a))).collect();
+        let mut builder = GlmData::builder(z.as_ref(), &treatment);
+        if s.weighted {
+            builder = builder.weights(CaseWeights::new(&d.weight).expect("weights"));
+        }
+        let propensity = builder.build().unwrap();
+        let fit = |variance| {
+            Ipw::new(target(&s.target))
+                .variance(variance)
+                .fit_data(&IpwInput {
+                    propensity: &propensity,
+                    outcome: d.outcome(&s.outcome),
+                    cluster: s.clustered.then_some(d.cluster.as_slice()),
+                })
+                .unwrap()
+        };
         let bound = 8.0 * s.kappa * EPS;
-        for (j, (&g, &want)) in w.coefficients().iter().zip(&s.coefficients).enumerate() {
+        let coefficients = fit(WeightVariance::Estimated);
+        let coefficients = coefficients.propensity_model().model().estimates();
+        for (j, (g, &want)) in coefficients.iter().zip(&s.coefficients).enumerate() {
+            let g = g.expect("coefficient");
             assert!(
                 (g - want).abs() <= bound * want.abs().max(1.0),
                 "{} coefficient {j}: {g} against {want}",
@@ -115,17 +122,8 @@ fn hajek_means_match_weightit() {
             ),
             (WeightVariance::Fixed, &s.fixed, 0.0),
         ] {
-            let got = w
-                .mean_difference(
-                    d.outcome(&s.outcome),
-                    s.clustered.then_some(d.cluster.as_slice()),
-                    &OutcomeOptions {
-                        variance,
-                        ..OutcomeOptions::default()
-                    },
-                )
-                .unwrap();
-            let worst = compare(&s.name, &got.contrast, want, point, |_, se| {
+            let got = fit(variance);
+            let worst = compare(&s.name, got.contrast(), want, point, |_, se| {
                 se * (bound * lipschitz * n.sqrt() / se.max(1e-3) + 16.0 * n * EPS + shift)
             });
             println!(

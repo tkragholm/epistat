@@ -38,9 +38,8 @@ use crate::point_data;
 
 use epistat_causal::CaseWeights;
 use epistat_causal::Estimand;
-use epistat_causal::gcomputation::{
-    Gcomputation, GcomputationInput, GcomputationOptions, gcomputation_glm,
-};
+use epistat_causal::engine::GcomputationInput;
+use epistat_causal::gcomputation::{Gcomputation, GcomputationFit};
 use epistat_glm::Family;
 use epistat_testkit::load_json;
 use serde::Deserialize;
@@ -163,7 +162,7 @@ pub fn compare(
     worst
 }
 
-fn run(d: &point_data::Data, s: &Scenario) -> Gcomputation {
+fn run(d: &point_data::Data, s: &Scenario) -> GcomputationFit {
     let (x1, x0) = (d.interaction_design(1.0), d.interaction_design(0.0));
     let input = GcomputationInput {
         outcome: d.outcome(&s.outcome),
@@ -175,15 +174,9 @@ fn run(d: &point_data::Data, s: &Scenario) -> Gcomputation {
             .then(|| CaseWeights::new(&d.weight).expect("weights")),
         cluster: s.clustered.then_some(d.cluster.as_slice()),
     };
-    gcomputation_glm(
-        &input,
-        family(&s.outcome),
-        &GcomputationOptions {
-            estimand: target(&s.target),
-            ..GcomputationOptions::default()
-        },
-    )
-    .unwrap()
+    Gcomputation::new(target(&s.target), family(&s.outcome))
+        .fit_data(&input)
+        .unwrap()
 }
 
 #[test]
@@ -194,7 +187,7 @@ fn gcomputation_matches_stdglm() {
     for s in &reference.scenarios {
         let got = run(&d, s);
         let bound = 8.0 * s.kappa * EPS;
-        for (j, (&g, &w)) in got.coefficients.iter().zip(&s.coefficients).enumerate() {
+        for (j, (&g, &w)) in got.estimates().iter().zip(&s.coefficients).enumerate() {
             assert!(
                 (g - w).abs() <= bound * w.abs().max(1.0),
                 "{} coefficient {j}: {g} against {w}",
@@ -219,7 +212,7 @@ fn gcomputation_matches_stdglm() {
             ..*want
         };
         let lipschitz: f64 = s.lipschitz.iter().sum();
-        let worst = compare(&s.name, &got.contrast, &converted, point, |_, se| {
+        let worst = compare(&s.name, got.contrast(), &converted, point, |_, se| {
             se * (bound * lipschitz * n.sqrt() / se.max(1e-3) + 16.0 * n * EPS + s.weight_shift)
         });
         println!("{}: worst deviation in tolerances {worst:.3e}", s.name);
@@ -242,7 +235,7 @@ fn gcomputation_matches_riskregression_ate() {
     let theta = [want.mean1, want.mean0];
     let point = [0, 1].map(|m| bound * s.lipschitz[m] + 16.0 * n * EPS * theta[m].abs().max(1.0));
     let lipschitz: f64 = s.lipschitz.iter().sum();
-    let worst = compare("ate", &got.contrast, want, point, |_, se| {
+    let worst = compare("ate", got.contrast(), want, point, |_, se| {
         se * (bound * lipschitz * n.sqrt() / se.max(1e-3) + 16.0 * n * EPS)
     });
     println!("riskRegression::ate: worst deviation in tolerances {worst:.3e}");

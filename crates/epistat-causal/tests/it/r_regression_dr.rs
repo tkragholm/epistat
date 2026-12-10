@@ -28,9 +28,8 @@ use crate::point_data;
 use crate::r_gcomputation::{Summary, compare, family, target};
 
 use epistat_causal::CaseWeights;
-use epistat_causal::gcomputation::{
-    GcomputationInput, GcomputationOptions, RegressionForm, gcomputation_glm, regression_dr_glm,
-};
+use epistat_causal::engine::GcomputationInput;
+use epistat_causal::gcomputation::{Gcomputation, RegressionForm};
 use epistat_linalg::Mat;
 use epistat_testkit::load_json;
 use serde::Deserialize;
@@ -89,36 +88,28 @@ fn regression_forms_match_the_jackknife_of_refits() {
                 .then(|| CaseWeights::new(&d.weight).expect("weights")),
             cluster: s.clustered.then_some(d.cluster.as_slice()),
         };
-        let opts = GcomputationOptions {
-            estimand: target(&s.target),
-            ..GcomputationOptions::default()
-        };
-        let fam = family(&s.outcome);
+        let spec = Gcomputation::new(target(&s.target), family(&s.outcome));
         let got = match s.form.as_str() {
-            "weighted" => {
-                regression_dr_glm(&input, z.as_ref(), fam, RegressionForm::Weighted, &opts)
-            }
-            "clever" => regression_dr_glm(
-                &input,
-                z.as_ref(),
-                fam,
-                RegressionForm::CleverCovariates,
-                &opts,
-            ),
-            _ => gcomputation_glm(&input, fam, &opts),
+            "weighted" => spec
+                .doubly_robust(RegressionForm::Weighted)
+                .fit_doubly_robust_data(&input, z.as_ref()),
+            "clever" => spec
+                .doubly_robust(RegressionForm::CleverCovariates)
+                .fit_doubly_robust_data(&input, z.as_ref()),
+            _ => spec.fit_data(&input),
         }
         .unwrap();
         let bound = 8.0 * s.kappa * EPS;
-        for (j, (&g, &w)) in got.coefficients.iter().zip(&s.coefficients).enumerate() {
+        for (j, (&g, &w)) in got.estimates().iter().zip(&s.coefficients).enumerate() {
             assert!(
                 (g - w).abs() <= bound * w.abs().max(1.0),
                 "{} coefficient {j}: {g} against {w}",
                 s.name
             );
         }
-        assert_eq!(got.coefficients.len(), s.coefficients.len());
+        assert_eq!(got.estimates().len(), s.coefficients.len());
         assert_eq!(
-            got.propensity.is_some(),
+            got.propensity().is_some(),
             !s.propensity_coefficients.is_empty() && s.form != "gcomputation"
         );
         let want = &s.stacked;
@@ -133,7 +124,7 @@ fn regression_forms_match_the_jackknife_of_refits() {
             s.stacked_plain.se_ratio,
         ];
         let lipschitz: f64 = s.lipschitz.iter().sum();
-        let worst = compare(&s.name, &got.contrast, want, point, |k, w| {
+        let worst = compare(&s.name, got.contrast(), want, point, |k, w| {
             let v = w * w;
             let truncation = (plain[k] * plain[k] - v).abs();
             let rounding = 3.0 * FIT_TOLERANCE / H * (units * v).sqrt() * 2.0;

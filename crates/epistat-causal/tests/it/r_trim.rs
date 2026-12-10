@@ -26,8 +26,10 @@
 //!
 //! `ate` gives `sqrt(sum IF^2)`, the estimator's rule without clusters.
 
-use epistat_causal::ProbabilityBounds;
-use epistat_causal::aipw::{Aipw, AipwInput, AipwOptions, GlmInput, aipw, aipw_glm};
+use epistat_causal::aipw::{Aipw, AipwFit};
+use epistat_causal::engine::{AipwInput, ArmPredictions, GlmInput};
+use epistat_causal::{Estimand, PropensityRule};
+use epistat_core::OpenProbability;
 use epistat_glm::Family;
 use epistat_linalg::Mat;
 use epistat_testkit::load_json;
@@ -80,12 +82,12 @@ struct Reference {
 /// means' `point` and a standard error's `se_tol(se)`.
 fn compare(
     name: &str,
-    got: &Aipw,
+    got: &AipwFit,
     want: &Summary,
     point: [f64; 2],
     se_tol: impl Fn(f64) -> f64,
 ) -> f64 {
-    let c = &got.contrast;
+    let c = got.contrast();
     let r = c.ratio.unwrap();
     let [t1, t0] = point;
     let ratio_tol = (t1 + want.ratio.abs() * t0) / want.mean0.abs();
@@ -137,29 +139,26 @@ fn trimming_matches_psweight_and_riskregression() {
     let d = point_data::load();
     let x = Mat::from_fn(d.n, 3, |i, j| [1.0, d.x1[i], d.x2[i]][j]);
     for s in &r.scenarios {
-        let bounds = ProbabilityBounds::new(s.delta, 1.0 - s.delta).unwrap();
-        let opts = AipwOptions {
-            trim: Some(bounds),
-            ..AipwOptions::default()
+        let trim = |lower: f64, upper: f64| PropensityRule::Trim {
+            lower: OpenProbability::new(lower).unwrap(),
+            upper: OpenProbability::new(upper).unwrap(),
         };
-        let got = aipw_glm(
-            &GlmInput {
+        let got = Aipw::new(Estimand::Ate, Family::Binomial)
+            .propensity_rule(trim(s.delta, 1.0 - s.delta))
+            .fit_data(&GlmInput {
                 outcome: &d.binary,
                 treatment: &d.treatment,
                 outcome_design: x.as_ref(),
                 propensity_design: x.as_ref(),
                 weight: None,
                 cluster: None,
-            },
-            Family::Binomial,
-            &opts,
-        )
-        .unwrap();
-        let t = got.trimmed.as_ref().unwrap();
-        let kept: Vec<usize> = (0..d.n).filter(|&i| t.kept[i]).collect();
+            })
+            .unwrap();
+        let t = got.trimmed().unwrap();
+        let kept: Vec<usize> = (0..d.n).filter(|&i| t.kept()[i]).collect();
         assert_eq!(kept, s.kept, "delta {}", s.delta);
-        assert_eq!(t.n_removed, s.n_removed);
-        assert_eq!(t.n_removed, s.trim_sum.iter().sum::<usize>());
+        assert_eq!(t.n_removed(), s.n_removed);
+        assert_eq!(t.n_removed(), s.trim_sum.iter().sum::<usize>());
         let n = s.kept.len() as f64;
         let bound = 8.0 * s.kappa * EPS;
         let want = &s.stacked;
@@ -182,23 +181,21 @@ fn trimming_matches_psweight_and_riskregression() {
         for (t, &i) in s.kept.iter().enumerate() {
             (mu1[i], mu0[i], e[i]) = (s.mu1[t], s.mu0[t], s.propensity[t]);
         }
-        let core = aipw(
-            &AipwInput {
+        let core = Aipw::new(Estimand::Ate, Family::Binomial)
+            .propensity_rule(trim(lower, upper))
+            .fit_predictions(&AipwInput {
                 outcome: &d.binary,
                 treatment: &d.treatment,
-                mu1: &mu1,
-                mu0: &mu0,
+                predictions: ArmPredictions {
+                    treated: &mu1,
+                    control: &mu0,
+                },
                 propensity: &e,
                 weight: None,
                 cluster: None,
-            },
-            &AipwOptions {
-                trim: Some(ProbabilityBounds::new(lower, upper).unwrap()),
-                ..AipwOptions::default()
-            },
-        )
-        .unwrap();
-        assert_eq!(core.trimmed.as_ref().unwrap().n_removed, s.n_removed);
+            })
+            .unwrap();
+        assert_eq!(core.trimmed().unwrap().n_removed(), s.n_removed);
         let rel = 64.0 * n * EPS;
         let k = &s.known;
         let worst = compare(
