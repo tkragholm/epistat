@@ -5,16 +5,12 @@
 //! tests reject at their level exactly, and the Fieller set as the robust
 //! Anderson-Rubin set.
 
-use epistat_causal::iv::{
-    IvInput, IvOptions, TsriOptions, WaldInput, WaldOptions, tsri, two_sls, wald_iv,
-};
-use epistat_causal::weak_iv::{
-    AndersonRubinOptions, ClrOptions, ConfidenceSet, anderson_rubin, conditional_lr,
-};
-use epistat_causal::{CaseWeights, Error};
-use epistat_core::{Classify, Tidy, VarianceKind};
+use epistat_causal::engine::{IvInput, WaldInput};
+use epistat_causal::iv::{Tsri, TwoSls, WaldIv};
+use epistat_causal::weak_iv::{AndersonRubin, Clr, ConfidenceSet};
+use epistat_causal::{CaseWeights, Concept, Error, FitError, SandwichType};
+use epistat_core::{Classify, Tidy, Vcov, VarianceKind};
 use epistat_glm::Family;
-use epistat_inference::sandwich::SandwichAdjustment;
 use epistat_linalg::Mat;
 use epistat_testkit::{BadInput, assert_rejects_bad_input_with_codes};
 
@@ -69,11 +65,26 @@ fn input<'a>(y: &'a [f64], d: &'a Designs) -> IvInput<'a> {
     }
 }
 
+fn two_sls(i: &IvInput<'_>) -> Result<epistat_causal::iv::TwoSlsFit, Error> {
+    TwoSls::new().fit_data(i).map_err(FitError::into_error)
+}
+
+fn tsri(i: &IvInput<'_>) -> Result<(), Error> {
+    Tsri::new(Family::Binomial)
+        .fit_data(i)
+        .map(|_| ())
+        .map_err(FitError::into_error)
+}
+
+fn wald(i: &WaldInput<'_>) -> Result<epistat_causal::iv::WaldIvFit, Error> {
+    WaldIv::new().fit_data(i).map_err(FitError::into_error)
+}
+
 /// The code of a bad column beside the outcome, which fixes the number of
 /// persons, so an empty column is one of the wrong length.
-fn beside(bad: BadInput) -> &'static str {
+fn beside(bad: BadInput) -> Concept {
     match bad {
-        BadInput::Empty => "input.length",
+        BadInput::Empty => Concept::Length,
         other => other.code(),
     }
 }
@@ -91,7 +102,10 @@ fn two_stage_estimators_refuse_bad_columns() {
                 exogenous: Mat::from_fn(n, 2, |i, j| if j == 0 { 1.0 } else { x(i) }),
                 instruments: Mat::from_fn(n, 2, |i, j| if j == 0 { z(i) } else { z(i) * z(i) }),
             };
-            two_sls(&input(&c, &d), &IvOptions::default()).map(|_| ())
+            TwoSls::new()
+                .fit_data(&input(&c, &d))
+                .map(|_| ())
+                .map_err(FitError::into_error)
         })
     });
     assert_rejects_bad_input_with_codes("two_sls weight", beside, |bad| {
@@ -102,7 +116,10 @@ fn two_stage_estimators_refuse_bad_columns() {
                     weight: Some(w),
                     ..input(&y, &d)
                 };
-                two_sls(&i, &IvOptions::default()).map(|_| ())
+                TwoSls::new()
+                    .fit_data(&i)
+                    .map(|_| ())
+                    .map_err(FitError::into_error)
             })
         })
     });
@@ -110,31 +127,28 @@ fn two_stage_estimators_refuse_bad_columns() {
         (bad != BadInput::Unsorted && bad != BadInput::Empty).then(|| {
             let c = bad.column(&yb);
             if c.len() == N {
-                tsri(&input(&c, &d), &TsriOptions::default()).map(|_| ())
+                tsri(&input(&c, &d))
             } else {
                 let i = IvInput {
                     outcome: &c,
                     ..input(&yb, &d)
                 };
-                tsri(&i, &TsriOptions::default()).map(|_| ())
+                tsri(&i)
             }
         })
     });
     // A design with a value that is not finite.
     let mut bad = designs();
     bad.instruments[(3, 1)] = f64::NAN;
-    let error = two_sls(&input(&y, &bad), &IvOptions::default()).unwrap_err();
-    assert_eq!(error.code(), "input.not_finite");
+    let error = two_sls(&input(&y, &bad)).unwrap_err();
+    assert_eq!(error.code(), Concept::NotFinite);
     // A design of another number of rows.
     let short = Mat::from_fn(N - 1, 1, |i, _| a(i));
     let i = IvInput {
         endogenous: short.as_ref(),
         ..input(&y, &d)
     };
-    assert_eq!(
-        two_sls(&i, &IvOptions::default()).unwrap_err().code(),
-        "input.length"
-    );
+    assert_eq!(two_sls(&i).unwrap_err().code(), Concept::Length);
 }
 
 #[test]
@@ -143,7 +157,7 @@ fn the_wald_estimator_refuses_bad_columns() {
     let instrument: Vec<bool> = (0..N).map(|i| z(i) > 0.0).collect();
     let base = WaldInput {
         outcome: &y,
-        exposure: &e,
+        endogenous: &e,
         instrument: &instrument,
         weight: None,
         cluster: None,
@@ -159,42 +173,36 @@ fn the_wald_estimator_refuses_bad_columns() {
                     }
                 } else {
                     WaldInput {
-                        exposure: &c,
+                        endogenous: &c,
                         ..base
                     }
                 };
-                wald_iv(&i, &WaldOptions::default()).map(|_| ())
+                wald(&i).map(|_| ())
             })
         });
     }
     // One value of the instrument only.
     let all = vec![true; N];
-    let error = wald_iv(
-        &WaldInput {
-            instrument: &all,
-            ..base
-        },
-        &WaldOptions::default(),
-    )
+    let error = wald(&WaldInput {
+        instrument: &all,
+        ..base
+    })
     .unwrap_err();
-    assert_eq!(error.code(), "causal.invalid");
+    assert_eq!(error.code(), Concept::Domain);
     // An instrument that does not move the exposure: no effect.
     let flat = vec![0.5; N];
-    let r = wald_iv(
-        &WaldInput {
-            exposure: &flat,
-            ..base
-        },
-        &WaldOptions::default(),
-    )
+    let r = wald(&WaldInput {
+        endogenous: &flat,
+        ..base
+    })
     .expect("wald_iv");
-    assert!(r.effect.is_none());
-    assert_eq!(r.exposure_difference.estimate, 0.0);
+    assert!(r.effect().is_none());
+    assert_eq!(r.exposure_difference().estimate, 0.0);
     // Its Fieller set holds every effect or none, as the instrument's effect
     // on the outcome is or is not significant.
     assert!(matches!(
-        r.fieller,
-        Some(ConfidenceSet::WholeLine | ConfidenceSet::Empty)
+        r.fieller(),
+        Some(&ConfidenceSet::WholeLine | &ConfidenceSet::Empty)
     ));
 }
 
@@ -209,36 +217,26 @@ fn an_unidentified_or_collinear_model_is_refused() {
         instruments: one.as_ref(),
         ..input(&y, &d)
     };
-    let error = two_sls(&under, &IvOptions::default()).unwrap_err();
-    assert_eq!(error.code(), "causal.invalid", "{error}");
+    let error = two_sls(&under).unwrap_err();
+    assert_eq!(error.code(), Concept::Domain, "{error}");
     let collinear = Mat::from_fn(N, 2, |i, j| z(i) * (1.0 + j as f64));
     let i = IvInput {
         instruments: collinear.as_ref(),
         ..input(&y, &d)
     };
-    assert_eq!(
-        two_sls(&i, &IvOptions::default()).unwrap_err().code(),
-        "causal.singular"
-    );
+    assert_eq!(two_sls(&i).unwrap_err().code(), Concept::Singular);
     // An instrument that is an exogenous regressor gives a singular X_hat.
     let copy = Mat::from_fn(N, 1, |i, _| x(i));
     let i = IvInput {
         instruments: copy.as_ref(),
         ..input(&y, &d)
     };
-    assert_eq!(
-        two_sls(&i, &IvOptions::default()).unwrap_err().code(),
-        "causal.singular"
-    );
-    let gamma = tsri(
-        &input(&y, &d),
-        &TsriOptions {
-            family: Family::Gamma,
-            ..TsriOptions::default()
-        },
-    )
-    .unwrap_err();
-    assert_eq!(gamma.code(), "causal.invalid");
+    assert_eq!(two_sls(&i).unwrap_err().code(), Concept::Singular);
+    let gamma = Tsri::new(Family::Gamma)
+        .fit_data(&input(&y, &d))
+        .unwrap_err()
+        .into_error();
+    assert_eq!(gamma.code(), Concept::Domain);
 }
 
 #[test]
@@ -249,34 +247,34 @@ fn persons_of_weight_zero_leave_the_estimate() {
     for v in w.iter_mut().skip(50) {
         *v = 0.0;
     }
-    let weighted = two_sls(
-        &IvInput {
+    let weighted = TwoSls::new()
+        .fit_data(&IvInput {
             weight: Some(CaseWeights::new(&w).unwrap()),
             ..input(&y, &d)
-        },
-        &IvOptions::default(),
-    )
-    .expect("weighted");
+        })
+        .expect("weighted");
     let m = 50;
     let sub = Designs {
         endogenous: Mat::from_fn(m, 1, |i, _| a(i)),
         exogenous: Mat::from_fn(m, 2, |i, j| if j == 0 { 1.0 } else { x(i) }),
         instruments: Mat::from_fn(m, 2, |i, j| if j == 0 { z(i) } else { z(i) * z(i) }),
     };
-    let dropped = two_sls(&input(&y[..m], &sub), &IvOptions::default()).expect("dropped");
-    assert_eq!(weighted.df_residual, dropped.df_residual);
-    for (p, q) in weighted.coefficients.iter().zip(&dropped.coefficients) {
+    let dropped = TwoSls::new()
+        .fit_data(&input(&y[..m], &sub))
+        .expect("dropped");
+    assert_eq!(weighted.df_residual(), dropped.df_residual());
+    for (p, q) in weighted.estimates().iter().zip(dropped.estimates()) {
         assert!((p - q).abs() <= 1e-12 * q.abs().max(1.0), "{p} against {q}");
     }
     let (f1, f2) = (
-        weighted.first_stage[0].f.statistic.unwrap(),
-        dropped.first_stage[0].f.statistic.unwrap(),
+        weighted.first_stage()[0].f().statistic().unwrap(),
+        dropped.first_stage()[0].f().statistic().unwrap(),
     );
     assert!((f1 - f2).abs() <= 1e-10 * f2);
     for e in 0..9 {
         let (p, q) = (
-            weighted.robust_covariance.get(e / 3, e % 3).unwrap(),
-            dropped.robust_covariance.get(e / 3, e % 3).unwrap(),
+            weighted.robust_covariance().get(e / 3, e % 3).unwrap(),
+            dropped.robust_covariance().get(e / 3, e % 3).unwrap(),
         );
         assert!(
             (p - q).abs() <= 1e-12 * q.abs().max(1e-3),
@@ -289,14 +287,16 @@ fn persons_of_weight_zero_leave_the_estimate() {
 fn the_tables_report_what_the_fits_have() {
     let (y, yb) = (outcome(), binary());
     let d = designs();
-    let fit = two_sls(&input(&y, &d), &IvOptions::default()).expect("two_sls");
+    let fit = TwoSls::new().fit_data(&input(&y, &d)).expect("two_sls");
     assert_eq!(fit.tidy().unwrap().variance(), VarianceKind::ModelBased);
     assert!(
         fit.coefficients(epistat_core::Level::default(), VarianceKind::Replicate)
             .is_err()
     );
     assert_eq!(fit.names()[0], "endogenous0");
-    let r = tsri(&input(&yb, &d), &TsriOptions::default()).expect("tsri");
+    let r = Tsri::new(Family::Binomial)
+        .fit_data(&input(&yb, &d))
+        .expect("tsri");
     assert!(
         r.coefficients(epistat_core::Level::default(), VarianceKind::ModelBased)
             .is_err()
@@ -315,26 +315,27 @@ fn the_weak_instrument_tests_refuse_what_they_do_not_do() {
         endogenous: two.as_ref(),
         ..input(&y, &d)
     };
-    let ar = anderson_rubin(&i, &AndersonRubinOptions::default()).unwrap_err();
-    assert_eq!(ar.code(), "causal.invalid", "{ar}");
-    let clr = conditional_lr(&i, &ClrOptions::default()).unwrap_err();
-    assert_eq!(clr.code(), "causal.invalid", "{clr}");
+    let ar = AndersonRubin::new().fit_data(&i).unwrap_err().into_error();
+    assert_eq!(ar.code(), Concept::Domain, "{ar}");
+    let clr = Clr::new().fit_data(&i).unwrap_err().into_error();
+    assert_eq!(clr.code(), Concept::Domain, "{clr}");
     let cluster: Vec<u32> = (0..N).map(|i| u32::try_from(i % 6).unwrap()).collect();
     let clustered = IvInput {
         cluster: Some(&cluster),
         ..input(&y, &d)
     };
-    let error = conditional_lr(&clustered, &ClrOptions::default()).unwrap_err();
-    assert_eq!(error.code(), "causal.invalid", "{error}");
-    let error = anderson_rubin(
-        &input(&y, &d),
-        &AndersonRubinOptions {
-            variance: VarianceKind::Replicate,
-            ..AndersonRubinOptions::default()
-        },
-    )
-    .unwrap_err();
-    assert_eq!(error.code(), "causal.invalid", "{error}");
+    let error = Clr::new()
+        .fit_data(&clustered)
+        .unwrap_err()
+        .into_error();
+    assert_eq!(error.code(), Concept::Domain, "{error}");
+    // A cluster-robust variance needs the clusters.
+    let error = AndersonRubin::new()
+        .vcov(Vcov::Cluster)
+        .fit_data(&input(&y, &d))
+        .unwrap_err()
+        .into_error();
+    assert_eq!(error.code(), Concept::Role, "{error}");
     assert_rejects_bad_input_with_codes("anderson_rubin weight", beside, |bad| {
         (bad != BadInput::Unsorted).then(|| {
             let c = bad.column(&vec![1.0; N]);
@@ -343,7 +344,10 @@ fn the_weak_instrument_tests_refuse_what_they_do_not_do() {
                     weight: Some(w),
                     ..input(&y, &d)
                 };
-                anderson_rubin(&i, &AndersonRubinOptions::default()).map(|_| ())
+                AndersonRubin::new()
+                    .fit_data(&i)
+                    .map(|_| ())
+                    .map_err(FitError::into_error)
             })
         })
     });
@@ -353,8 +357,8 @@ fn the_weak_instrument_tests_refuse_what_they_do_not_do() {
         instruments: collinear.as_ref(),
         ..input(&y, &d)
     };
-    let error = anderson_rubin(&i, &AndersonRubinOptions::default()).unwrap_err();
-    assert_eq!(error.code(), "causal.singular", "{error}");
+    let error = AndersonRubin::new().fit_data(&i).unwrap_err().into_error();
+    assert_eq!(error.code(), Concept::Singular, "{error}");
 }
 
 /// The finite ends of a set.
@@ -380,39 +384,29 @@ fn the_tests_reject_the_ends_of_their_sets_at_their_level() {
         ..input(&y, &d)
     };
     let cases = [
-        (input(&y, &d), VarianceKind::ModelBased),
-        (robust, VarianceKind::Robust),
+        (input(&y, &d), Vcov::ModelBased),
+        (robust, Vcov::Cluster),
     ];
-    for (i, variance) in cases {
-        let opts = AndersonRubinOptions {
-            variance,
-            adjustment: SandwichAdjustment::Hc1,
-            ..AndersonRubinOptions::default()
-        };
-        let set = anderson_rubin(&i, &opts).unwrap().set.expect("a set");
-        let ends = ends(&set);
+    for (i, vcov) in cases {
+        let spec = AndersonRubin::new()
+            .vcov(vcov)
+            .sandwich(SandwichType::Hc1);
+        let fit = spec.fit_data(&i).unwrap();
+        let set = fit.set().expect("a set");
+        let ends = ends(set);
         assert_eq!(ends.len(), 2, "{set:?}");
         for end in ends {
-            let at = anderson_rubin(&i, &AndersonRubinOptions { null: end, ..opts }).unwrap();
-            let p = at.test.p_value.unwrap();
-            assert!((p - 0.05).abs() < 1e-9, "{variance:?}: p {p} at {end}");
+            let at = spec.clone().null(end).fit_data(&i).unwrap();
+            let p = at.test().p_value().unwrap();
+            assert!((p - 0.05).abs() < 1e-9, "{vcov:?}: p {p} at {end}");
         }
     }
     let i = input(&y, &d);
-    let set = conditional_lr(&i, &ClrOptions::default())
-        .unwrap()
-        .set
-        .expect("a set");
-    for end in ends(&set) {
-        let at = conditional_lr(
-            &i,
-            &ClrOptions {
-                null: end,
-                ..ClrOptions::default()
-            },
-        )
-        .unwrap();
-        let p = at.test.p_value.unwrap();
+    let fit = Clr::new().fit_data(&i).unwrap();
+    let set = fit.set().expect("a set");
+    for end in ends(set) {
+        let at = Clr::new().null(end).fit_data(&i).unwrap();
+        let p = at.test().p_value().unwrap();
         assert!((p - 0.05).abs() < 1e-9, "CLR: p {p} at {end}");
     }
     // With one instrument both statistics are 0 at the two-stage least
@@ -422,26 +416,16 @@ fn the_tests_reject_the_ends_of_their_sets_at_their_level() {
         instruments: one.as_ref(),
         ..input(&y, &d)
     };
-    let beta = two_sls(&just, &IvOptions::default()).unwrap().coefficients[0];
-    let ar = anderson_rubin(
-        &just,
-        &AndersonRubinOptions {
-            null: beta,
-            ..AndersonRubinOptions::default()
-        },
-    )
-    .unwrap();
-    assert!(ar.test.statistic.unwrap() < 1e-10, "{:?}", ar.test);
-    assert!(ar.set.unwrap().contains(beta));
-    let clr = conditional_lr(
-        &just,
-        &ClrOptions {
-            null: beta,
-            ..ClrOptions::default()
-        },
-    )
-    .unwrap();
-    assert!(clr.test.statistic.unwrap() < 1e-10, "{:?}", clr.test);
+    let beta = TwoSls::new().fit_data(&just).unwrap().estimates()[0];
+    let ar = AndersonRubin::new()
+        .null(beta)
+        .vcov(Vcov::ModelBased)
+        .fit_data(&just)
+        .unwrap();
+    assert!(ar.test().statistic().unwrap() < 1e-10, "{:?}", ar.test());
+    assert!(ar.set().unwrap().contains(beta));
+    let clr = Clr::new().null(beta).fit_data(&just).unwrap();
+    assert!(clr.test().statistic().unwrap() < 1e-10, "{:?}", clr.test());
 }
 
 #[test]
@@ -456,44 +440,61 @@ fn the_fieller_set_is_the_robust_anderson_rubin_set() {
     for clustered in [false, true] {
         let cluster = clustered.then_some(cluster.as_slice());
         let weight = Some(CaseWeights::new(&w).unwrap());
-        let wald = wald_iv(
-            &WaldInput {
-                outcome: &y,
-                exposure: &e,
-                instrument: &instrument,
-                weight,
-                cluster,
-            },
-            &WaldOptions::default(),
-        )
+        let wald = wald(&WaldInput {
+            outcome: &y,
+            endogenous: &e,
+            instrument: &instrument,
+            weight,
+            cluster,
+        })
         .unwrap();
-        let ar = anderson_rubin(
-            &IvInput {
+        let ar = AndersonRubin::new()
+            .vcov(if clustered {
+                Vcov::Cluster
+            } else {
+                Vcov::Robust
+            })
+            // wald_iv's clustered variance has the factor G / (G - 1).
+            .sandwich(if clustered {
+                SandwichType::ClusterCount
+            } else {
+                SandwichType::Unadjusted
+            })
+            .fit_data(&IvInput {
                 outcome: &y,
                 endogenous: endogenous.as_ref(),
                 exogenous: intercept.as_ref(),
                 instruments: z1.as_ref(),
                 weight,
                 cluster,
-            },
-            &AndersonRubinOptions {
-                variance: VarianceKind::Robust,
-                // wald_iv's clustered variance has the factor G / (G - 1).
-                adjustment: if clustered {
-                    SandwichAdjustment::ClusterCount
-                } else {
-                    SandwichAdjustment::None
-                },
-                ..AndersonRubinOptions::default()
-            },
-        )
-        .unwrap();
-        let (f, r) = (wald.fieller.unwrap(), ar.set.unwrap());
-        assert!(f.contains(wald.effect.unwrap().estimate));
-        let (fe, re) = (ends(&f), ends(&r));
-        assert_eq!(std::mem::discriminant(&f), std::mem::discriminant(&r));
+            })
+            .unwrap();
+        let (f, r) = (wald.fieller().unwrap(), ar.set().unwrap());
+        assert!(f.contains(wald.effect().unwrap().estimate));
+        let (fe, re) = (ends(f), ends(r));
+        assert_eq!(std::mem::discriminant(f), std::mem::discriminant(r));
         for (p, q) in fe.iter().zip(&re) {
             assert!((p - q).abs() <= 1e-12 * q.abs().max(1.0), "{p} against {q}");
         }
     }
+}
+
+#[test]
+fn two_stage_least_squares_defaults_to_the_hc1_sandwich() {
+    let y = outcome();
+    let d = designs();
+    let fit = |sandwich: Option<SandwichType>| {
+        let spec = sandwich.map_or_else(TwoSls::new, |s| TwoSls::new().sandwich(s));
+        spec.fit_data(&input(&y, &d)).expect("two_sls")
+    };
+    let default = fit(None);
+    assert_eq!(*default.sandwich(), SandwichType::Hc1);
+    assert_eq!(
+        default.robust_covariance(),
+        fit(Some(SandwichType::Hc1)).robust_covariance()
+    );
+    assert_ne!(
+        default.robust_covariance(),
+        fit(Some(SandwichType::Unadjusted)).robust_covariance()
+    );
 }
