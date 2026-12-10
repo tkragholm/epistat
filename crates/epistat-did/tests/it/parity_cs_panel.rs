@@ -1,4 +1,4 @@
-//! Parity of the panel `ATT(g,t)` route against `did` 2.5.1 and `DRDID` 1.3.0.
+//! Parity of the panel `ATT(g,t)` route against `did` 2.5.1 and `DRDID` 1.4.1.
 //!
 //! Fixtures are written by `tests/data/generate_cs_panel_reference.R`, which records
 //! every `att_gt` default it overrides. Three of those defaults are the usual
@@ -11,13 +11,14 @@ use epistat_testkit::load_json;
 
 use crate::rows;
 
-use epistat_core::{Bootstrap, InputError, Level, Seed};
+use epistat_core::{Bootstrap, CellFailure, InputError, Level, Seed};
+use epistat_did::Error;
 use epistat_did::att_gt::{
-    AggteOptions, AggteType, AggteWeights, AttGt, AttGtOptions, BasePeriod, ComparisonGroup,
-    Design, Estimator, NuisanceOptions,
+    Aggregation, AggteType, AttGt, AttGtFit, BasePeriod, CellEstimator as Estimator, CellWeights,
+    Comparison, Design, NuisanceOptions,
 };
-use epistat_did::two_period::{self, TwoPeriodOptions};
-use epistat_did::{Error, TwoPeriodData};
+use epistat_did::engine::TwoPeriodData;
+use epistat_did::two_period::{TwoPeriod, TwoPeriodEstimator};
 use epistat_linalg::MatRef;
 use rows::{Cell, Obs, Summary};
 use serde::Deserialize;
@@ -73,26 +74,26 @@ fn observations(rows: &[DataRow]) -> Vec<Obs> {
         .collect()
 }
 
-fn universal_config(comparison_group: ComparisonGroup) -> AttGtOptions {
-    AttGtOptions {
-        comparison_group,
-        base_period: BasePeriod::Universal,
-        ..AttGtOptions::default()
-    }
+/// `att_gt` with a universal base period; a cell that cannot be estimated is
+/// skipped, as `att_gt` sets it to NA.
+fn universal_config(comparison: Comparison) -> AttGt {
+    AttGt::new(comparison)
+        .cells(CellFailure::Skip)
+        .base_period(BasePeriod::Universal)
 }
 
 /// A fit with its cells and influence vectors read out.
 struct Out {
-    fit: AttGt,
+    fit: AttGtFit,
     estimates: Vec<Cell>,
     influence_functions: Vec<Vec<f64>>,
 }
 
-fn fit(rows: &[Obs], options: &AttGtOptions) -> Out {
+fn fit(rows: &[Obs], options: &AttGt) -> Out {
     fit_design(rows, Design::Panel, options)
 }
 
-fn fit_design(rows: &[Obs], design: Design, options: &AttGtOptions) -> Out {
+fn fit_design(rows: &[Obs], design: Design, options: &AttGt) -> Out {
     let fit = rows::fit_design(rows, design, options).expect("ATT(g,t)");
     Out {
         estimates: rows::cells(&fit),
@@ -141,15 +142,11 @@ fn drdid_panel_matches_r_on_one_lifted_cell() {
         ))
         .build()
         .expect("data");
-    let fit = two_period::estimate(
-        &data,
-        &TwoPeriodOptions {
-            estimator: two_period::Estimator::DoublyRobust,
-            ..TwoPeriodOptions::default()
-        },
-    )
-    .expect("panel fit");
-    let (att, se) = (fit.estimate.estimate, fit.estimate.se.expect("se"));
+    let fit = TwoPeriod::new()
+        .estimator(TwoPeriodEstimator::DoublyRobust)
+        .fit_data(&data)
+        .expect("panel fit");
+    let (att, se) = (fit.effect().estimate, fit.effect().se.expect("se"));
 
     assert!(
         (att - fixture.att).abs() < 1e-10,
@@ -161,8 +158,8 @@ fn drdid_panel_matches_r_on_one_lifted_cell() {
         "se {se} vs R {}",
         fixture.se
     );
-    assert_eq!(fit.influence.n_units(), fixture.inffunc.len());
-    for (ours, theirs) in fit.influence.column(0).iter().zip(&fixture.inffunc) {
+    assert_eq!(fit.influence().n_units(), fixture.inffunc.len());
+    for (ours, theirs) in fit.influence().column(0).iter().zip(&fixture.inffunc) {
         assert!((ours - theirs).abs() < 1e-9, "influence {ours} vs {theirs}");
     }
 }
@@ -174,7 +171,7 @@ fn panel_att_gt_matches_r_universal_never_treated() {
 
     let out = fit(
         &observations(&fixture.data_subset),
-        &universal_config(ComparisonGroup::NeverTreated),
+        &universal_config(Comparison::NeverTreated),
     );
 
     // R emits the anchor cell (g, g-1) with att = 0 and se = NA under a universal
@@ -285,7 +282,7 @@ fn panel_att_gt_matches_r_universal_not_yet_treated() {
 
     let out = fit(
         &observations(&base_fixture.data_subset),
-        &universal_config(ComparisonGroup::NotYetTreated),
+        &universal_config(Comparison::NotYetTreated),
     );
 
     let expected = (0..fixture.att.len())
@@ -352,7 +349,7 @@ fn universal_run() -> (Out, Aggregations) {
     let fixture: CsPanelWithAgg = load_json("tests/data/cs_panel_dr_universal_ref.json");
     let out = fit(
         &observations(&fixture.data_subset),
-        &universal_config(ComparisonGroup::NeverTreated),
+        &universal_config(Comparison::NeverTreated),
     );
     (out, fixture.aggregations)
 }
@@ -409,10 +406,9 @@ fn check_path(label: &str, got: &Summary, want: &AggRef) {
 fn run(out: &Out, aggregation: AggteType, balance_e: Option<i64>) -> Summary {
     rows::summary(
         &out.fit
-            .aggregate(&AggteOptions {
-                aggregation,
-                balance_e,
-                ..AggteOptions::default()
+            .aggregate(&match balance_e {
+                Some(e) => Aggregation::new(aggregation).balance_e(e),
+                None => Aggregation::new(aggregation),
             })
             .expect("aggregate"),
     )
@@ -546,11 +542,7 @@ fn aggregated_variance_uses_the_influence_functions_not_the_diagonal() {
     let estimates = &out.estimates;
     let aggregated = rows::summary(
         &out.fit
-            .aggregate(&AggteOptions {
-                aggregation: AggteType::Dynamic,
-                weights: AggteWeights::TreatedCount,
-                ..AggteOptions::default()
-            })
+            .aggregate(&Aggregation::dynamic().cell_weights(CellWeights::TreatedCount))
             .expect("aggregate"),
     );
 
@@ -618,10 +610,10 @@ fn clustered_mboot_bands_agree_with_did() {
     let fixture: ClusteredRef = load_json("tests/data/cs_panel_mboot_clustered_ref.json");
     let base: CsPanelWithAgg = load_json("tests/data/cs_panel_dr_universal_ref.json");
     let rows = observations(&base.data_subset);
-    let plain = fit(&rows, &universal_config(ComparisonGroup::NeverTreated));
+    let plain = fit(&rows, &universal_config(Comparison::NeverTreated));
     let out = fit(
         &clustered(&rows, &fixture.unit_order, &fixture.cluster_of_unit),
-        &universal_config(ComparisonGroup::NeverTreated),
+        &universal_config(Comparison::NeverTreated),
     );
     // `unit_order` is the sorted id list, which is exactly our unit index.
     assert_eq!(fixture.unit_order.len(), out.influence_functions[0].len());
@@ -708,13 +700,10 @@ fn clustering_by_unit_reproduces_the_unclustered_standard_error() {
         .collect();
     let by_unit = fit(
         &clustered(&rows, &ids, &singleton),
-        &universal_config(ComparisonGroup::NeverTreated),
+        &universal_config(Comparison::NeverTreated),
     );
 
-    let options = AggteOptions {
-        aggregation: AggteType::Dynamic,
-        ..AggteOptions::default()
-    };
+    let options = Aggregation::dynamic();
     let plain = rows::summary(&out.fit.aggregate(&options).expect("unclustered"));
     let clustered = rows::summary(
         &by_unit
@@ -782,7 +771,7 @@ fn weights_flow_through_estimation_and_aggregation() {
         })
         .collect::<Vec<_>>();
 
-    let out = fit(&rows, &universal_config(ComparisonGroup::NeverTreated));
+    let out = fit(&rows, &universal_config(Comparison::NeverTreated));
 
     let expected = (0..fixture.att.len())
         .filter(|&i| fixture.se[i].is_some())
@@ -845,7 +834,7 @@ fn clustered_per_cell_standard_errors_match_did() {
             &fixture.unit_order,
             &fixture.cluster_of_unit,
         ),
-        &universal_config(ComparisonGroup::NeverTreated),
+        &universal_config(Comparison::NeverTreated),
     )
     .estimates;
 
@@ -898,7 +887,7 @@ fn clustered_per_cell_reduces_to_the_pair_estimator() {
         .collect();
     let same = fit(
         &clustered(&rows, &ids, &singleton),
-        &universal_config(ComparisonGroup::NeverTreated),
+        &universal_config(Comparison::NeverTreated),
     )
     .estimates;
 
@@ -935,12 +924,11 @@ fn aggte_dynamic_trimming_matches_r() {
     for want in &fixtures {
         let got = rows::summary(
             &out.fit
-                .aggregate(&AggteOptions {
-                    aggregation: AggteType::Dynamic,
-                    min_e: Some(i64::from(want.min_e)),
-                    max_e: Some(i64::from(want.max_e)),
-                    ..AggteOptions::default()
-                })
+                .aggregate(
+                    &Aggregation::dynamic()
+                        .min_e(i64::from(want.min_e))
+                        .max_e(i64::from(want.max_e)),
+                )
                 .expect("trimmed dynamic"),
         );
 
@@ -977,7 +965,7 @@ fn aggte_dynamic_trimming_matches_r() {
 /// repeated-cross-section estimator. This crate's RC route implements the
 /// TRADITIONAL one, `DRDID::drdid_rc1`. On mpdta the point estimates agree to
 /// 1e-9 and the standard errors differ by about 2.8%: for cell (2004, 2004),
-/// 0.0922804 traditional against 0.0897358 locally efficient.
+/// 0.0922849 traditional against 0.0897404 locally efficient.
 ///
 /// So the reference here is `drdid_rc1`, cell by cell. Comparing against `did`'s
 /// `panel = FALSE` output would be comparing against a different estimator and
@@ -1007,10 +995,7 @@ fn rc_route_matches_the_traditional_estimator_and_aggregates() {
     let out = fit_design(
         &rows,
         Design::RepeatedCrossSection,
-        &AttGtOptions {
-            estimator: Estimator::TraditionalDoublyRobust,
-            ..universal_config(ComparisonGroup::NeverTreated)
-        },
+        &universal_config(Comparison::NeverTreated).estimator(Estimator::TraditionalDoublyRobust),
     );
     assert_eq!(out.estimates.len(), cells.len());
 
@@ -1025,20 +1010,12 @@ fn rc_route_matches_the_traditional_estimator_and_aggregates() {
             ours.att,
             want.att
         );
-        // Loose by the standards of the panel route's 1e-10. Our traditional RC
-        // standard error tracks drdid_rc1 to within 9e-4 relative but is not
-        // identical to it. The crate's 1e-8 ridge is NOT the cause: disabling it
-        // leaves the worst deviation at 8.5e-4 unchanged. Nor is it a general
-        // weakness of this crate's repeated-cross-section code, since
-        // `two_period::estimate` with `Estimator::DoublyRobust` on a repeated
-        // cross-section matches DRDID::drdid_rc to 1.5e-11
-        // on the point estimate and 3.4e-12 on the standard error. Something in
-        // the TRADITIONAL variant specifically is slightly off, and since `did`
-        // calls the locally efficient one, it is bounded here rather than chased.
+        // The worst cell is 1.5e-10 relative; the crate's 1e-8 ridge and the
+        // logit's stopping rule account for that.
         let relative = (ours.se - want.se_traditional).abs() / want.se_traditional;
         worst_se = worst_se.max(relative);
         assert!(
-            relative < 1e-3,
+            relative < 1e-9,
             "rc se({}, {}) {} vs drdid_rc1 {} (relative {relative:e})",
             ours.group,
             ours.time,
@@ -1113,7 +1090,7 @@ fn a_repeated_panel_row_is_refused() {
     let mut rows = observations(&fixture.data_subset);
     rows.push(rows[0].clone());
 
-    let err = rows::fit(&rows, &universal_config(ComparisonGroup::NeverTreated))
+    let err = rows::fit(&rows, &universal_config(Comparison::NeverTreated))
         .expect_err("a duplicated panel row must be refused");
     assert!(
         matches!(err, Error::Input(InputError::Duplicate { .. })),
@@ -1146,13 +1123,7 @@ fn efficient_rc_route_matches_did_panel_false() {
     let out = fit_design(
         &rows,
         Design::RepeatedCrossSection,
-        &AttGtOptions {
-            nuisance: NuisanceOptions {
-                ridge: 0.0,
-                ..NuisanceOptions::default()
-            },
-            ..universal_config(ComparisonGroup::NeverTreated)
-        },
+        &universal_config(Comparison::NeverTreated).nuisance(NuisanceOptions::new().ridge(0.0)),
     );
 
     let expected = (0..did_rc.att.len())
@@ -1210,11 +1181,7 @@ fn the_fixed_weight_event_time_aggregation_understates_multi_cohort_cells() {
 
     let fixed = rows::summary(
         &out.fit
-            .aggregate(&AggteOptions {
-                aggregation: AggteType::Dynamic,
-                weights: AggteWeights::TreatedCount,
-                ..AggteOptions::default()
-            })
+            .aggregate(&Aggregation::dynamic().cell_weights(CellWeights::TreatedCount))
             .expect("fixed-weight aggregation"),
     );
     let ported = run(&out, AggteType::Dynamic, None);
@@ -1298,7 +1265,7 @@ struct CsPanelCellsAndAgg {
 fn cohort_calendar_and_overall_match_aggte() {
     let fixture: CsPanelCellsAndAgg = load_json("tests/data/cs_panel_dr_universal_ref.json");
     let rows = observations(&fixture.data_subset);
-    let out = fit(&rows, &universal_config(ComparisonGroup::NeverTreated));
+    let out = fit(&rows, &universal_config(Comparison::NeverTreated));
     let sample = out.fit.sample();
 
     let mut sorted_ids = fixture
