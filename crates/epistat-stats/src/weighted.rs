@@ -259,7 +259,9 @@ pub fn try_mean(values: &[f64], weights: Option<CaseWeights<'_>>) -> Result<f64,
 /// frequency weights that sum to 1; and [`Error::UnsupportedWeights`] for
 /// sampling weights.
 pub fn try_variance(values: &[f64], weights: Option<CaseWeights<'_>>) -> Result<f64, Error> {
-    let kind = weights.as_ref().map_or(WeightKind::Prior, CaseWeights::kind);
+    let kind = weights
+        .as_ref()
+        .map_or(WeightKind::Prior, CaseWeights::kind);
     if kind == WeightKind::Sampling {
         return Err(Error::UnsupportedWeights {
             what: "the weighted variance",
@@ -419,6 +421,10 @@ pub enum WeightLimits {
 impl WeightLimits {
     /// The 1st and 99th percentiles, `TrialEmulation`'s `"p99"`.
     #[must_use]
+    #[expect(
+        clippy::missing_panics_doc,
+        reason = "0.01 and 0.99 are probabilities, so it does not panic"
+    )]
     pub fn p99() -> Self {
         Self::Quantiles {
             lower: Probability::new(0.01).expect("0.01 lies in [0, 1]"),

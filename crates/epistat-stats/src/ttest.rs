@@ -247,7 +247,7 @@ impl TTest {
                 kept = data.select(&data.complete_rows(&names)?)?;
                 &kept
             }
-            _ => data,
+            Missing::Error => data,
         };
         let x = Role::new("outcome", outcome).numeric(data)?;
         match (paired, treatment) {
