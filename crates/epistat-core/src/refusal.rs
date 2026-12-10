@@ -84,18 +84,18 @@ use crate::policy::Concern;
 pub struct Refusal {
     concern: Concern,
     origin: &'static str,
-    diagnostics: Diagnostics,
+    diagnostics: Box<Diagnostics>,
 }
 
 impl Refusal {
     /// A refusal for `concern` by the crate `origin`, of a result with
     /// `diagnostics`.
     #[must_use]
-    pub const fn new(concern: Concern, origin: &'static str, diagnostics: Diagnostics) -> Self {
+    pub fn new(concern: Concern, origin: &'static str, diagnostics: Diagnostics) -> Self {
         Self {
             concern,
             origin,
-            diagnostics,
+            diagnostics: Box::new(diagnostics),
         }
     }
 
@@ -116,14 +116,14 @@ impl Refusal {
 
     /// The refused result's diagnostics.
     #[must_use]
-    pub const fn diagnostics(&self) -> &Diagnostics {
+    pub fn diagnostics(&self) -> &Diagnostics {
         &self.diagnostics
     }
 
     /// The diagnostics, taken out.
     #[must_use]
     pub fn into_diagnostics(self) -> Diagnostics {
-        self.diagnostics
+        *self.diagnostics
     }
 }
 
@@ -187,7 +187,7 @@ impl<F> Refused<F> {
 
     /// The refused result's diagnostics.
     #[must_use]
-    pub const fn diagnostics(&self) -> &Diagnostics {
+    pub fn diagnostics(&self) -> &Diagnostics {
         &self.refusal.diagnostics
     }
 
