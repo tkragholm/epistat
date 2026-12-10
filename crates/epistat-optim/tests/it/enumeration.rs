@@ -17,8 +17,23 @@
               that are far below the limits of the types"
 )]
 
+use epistat_core::{Classify, Concept, FitError, Solver};
 use epistat_optim::Error;
-use epistat_optim::branch_and_bound::{MixedBinaryProgram, Options, Status, solve};
+use epistat_optim::branch_and_bound::{
+    BranchAndBound as Options, MixedBinaryProgram, Solution, Status,
+};
+
+/// The search under `options`, a search stopped at its node limit accepted,
+/// so a test reads its bound and status.
+fn solve(program: &MixedBinaryProgram<'_>, options: &Options) -> Result<Solution, Error> {
+    options
+        .solver(Solver::AcceptLimitReached)
+        .solve(program)
+        .map_err(|error| match error {
+            FitError::Failed(error) => error,
+            FitError::Refused(_) => unreachable!("a search stopped at a limit is accepted"),
+        })
+}
 use epistat_optim::min_cost_flow::MinCostFlow;
 
 use epistat_testkit::SplitMix64 as Rng;
@@ -294,10 +309,7 @@ fn real_programs_agree_with_enumeration() {
 fn integer_programs_without_heuristics_agree_with_enumeration() {
     let mut rng = Rng::new(1234);
     let mut failures = Vec::new();
-    let options = Options {
-        neighbourhood_search: false,
-        ..Options::default()
-    };
+    let options = Options::new().neighbourhood_search(false);
     for trial in 0..2000 {
         let nbin = 5 + trial % 8;
         let n = nbin;
@@ -545,6 +557,7 @@ fn a_huge_capacity_negative_cycle_is_solved_exactly() {
 fn bounds_under_node_limits_hold() {
     let mut rng = Rng::new(4242);
     let mut failures = Vec::new();
+    let mut limited = 0_usize;
     for trial in 0..1500 {
         let nbin = 8 + trial % 9;
         let integer_data = trial % 2 == 0;
@@ -608,12 +621,9 @@ fn bounds_under_node_limits_hold() {
         };
         for nodes in [1_u64, 2, 3, 5, 8, 13] {
             for heuristics in [false, true] {
-                let options = Options {
-                    node_limit: Some(nodes),
-                    time_limit: None,
-                    neighbourhood_search: heuristics,
-                    ..Default::default()
-                };
+                let options = Options::new()
+                    .node_limit(nodes)
+                    .neighbourhood_search(heuristics);
                 let tol = 1e-7 * optimum.abs().max(1.0);
                 match solve(&program, &options) {
                     Ok(s) => {
@@ -644,6 +654,26 @@ fn bounds_under_node_limits_hold() {
                                 s.objective
                             ));
                         }
+                        // By default a search stopped at its limit is
+                        // refused, with the same solution inside.
+                        let by_default = options.solve(&program);
+                        let refused = match &by_default {
+                            Ok(d) => s.status != Status::Optimal || d.x != s.x,
+                            Err(FitError::Refused(r)) => {
+                                s.status == Status::Optimal
+                                    || r.fit().x != s.x
+                                    || r.refusal().code() != Concept::LimitReached
+                            }
+                            Err(FitError::Failed(_)) => true,
+                        };
+                        if refused {
+                            failures.push(format!(
+                                "trial {trial} nodes {nodes}: {:?} by default, {:?} accepted",
+                                by_default.map(|d| d.status),
+                                s.status
+                            ));
+                        }
+                        limited += usize::from(s.status != Status::Optimal);
                     }
                     Err(Error::NoSolution { bound, .. }) => {
                         if bound < optimum - tol {
@@ -655,6 +685,7 @@ fn bounds_under_node_limits_hold() {
             }
         }
     }
+    assert!(limited > 0, "no search stopped at its node limit");
     assert!(
         failures.is_empty(),
         "{} failures: {:#?}",

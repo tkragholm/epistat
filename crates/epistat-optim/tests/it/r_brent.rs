@@ -1,4 +1,4 @@
-//! `brent::minimize` against R's `optimize` (`tests/data/brent.R`): the same
+//! `Brent::minimise` against R's `optimize` (`tests/data/brent.R`): the same
 //! number of points is evaluated, in the same order, and the same minimum is
 //! returned. `optimize` evaluates the function once more at the minimum to
 //! report its value, so its list has one point more than the search's.
@@ -18,8 +18,9 @@
     reason = "R's values as R printed them, with 17 significant digits"
 )]
 
+use crate::brent::minimize;
 use epistat_optim::Error;
-use epistat_optim::brent::{Brent, minimize};
+use epistat_optim::brent::Brent;
 
 type Case = (&'static str, f64, f64, f64, f64, &'static [f64]);
 
@@ -193,10 +194,7 @@ fn points_and_minimum_equal_optimize() {
             },
             lower,
             upper,
-            &Brent {
-                tolerance: tol,
-                ..Brent::default()
-            },
+            &Brent::new().tolerance(tol),
         )
         .unwrap();
         let search = &points[..points.len() - 1];

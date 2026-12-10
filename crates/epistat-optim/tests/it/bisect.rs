@@ -1,8 +1,24 @@
-//! `root::bisect` against survival's `log_product_limit` bisection, copied
-//! here as it is written there: the same root to the bit.
+//! `Bisection::solve` against survival's `log_product_limit` bisection,
+//! copied here as it is written there: the same root to the bit.
 
+use epistat_core::Classify;
+use epistat_core::{Concept, FitPolicy};
 use epistat_optim::Error;
-use epistat_optim::root::{Bisection, bisect};
+use epistat_optim::root::{Bisection, Root};
+
+/// The search under `options`, a result that did not converge accepted, so
+/// a test reads its iterations; a refusal is checked on its own below.
+fn bisect(
+    f: impl FnMut(f64) -> f64,
+    lower: f64,
+    upper: f64,
+    options: &Bisection,
+) -> Result<Root, Error> {
+    options
+        .policy(FitPolicy::strict().accept_non_convergence())
+        .solve(f, lower, upper)
+        .map_err(Error::from)
+}
 
 /// epistat-survival `cox/predict.rs`, the bisection of `log_product_limit`,
 /// as written there after its bracket is found.
@@ -45,7 +61,7 @@ fn bisection_is_survivals_to_the_bit() {
         let want = survival_bisection(g, s0, lo, hi);
         let got = bisect(|l| g(l) - s0, lo, hi, &Bisection::default()).unwrap();
         assert_eq!(got.x.to_bits(), want.to_bits(), "{w:?} {theta:?} {s0}");
-        assert!(got.converged);
+        assert!(got.converged());
     }
 }
 
@@ -54,20 +70,18 @@ fn a_decreasing_function_and_the_stopping_rules() {
     let root = bisect(|x| 1.0 - x, 0.0, 3.0, &Bisection::default()).unwrap();
     // The last bracket has relative width at most 2 eps around the root.
     assert!((root.x - 1.0).abs() <= 2.0 * f64::EPSILON);
-    assert!(root.converged);
+    assert!(root.converged());
     assert_eq!(root.evaluations, root.iterations + 3);
-    let coarse = Bisection {
-        absolute_tolerance: 0.25,
-        ..Bisection::default()
-    };
+    let coarse = Bisection::new().absolute_tolerance(0.25);
     let root = bisect(|x| x - 0.3, 0.0, 1.0, &coarse).unwrap();
-    assert!(root.converged && root.iterations == 2 && (root.x - 0.3).abs() <= 0.125);
-    let limited = Bisection {
-        max_iterations: 3,
-        ..Bisection::default()
-    };
+    assert!(root.converged() && root.iterations == 2 && (root.x - 0.3).abs() <= 0.125);
+    let limited = Bisection::new().max_iterations(3);
     let root = bisect(|x| x - 0.3, 0.0, 1.0, &limited).unwrap();
-    assert!(!root.converged && root.iterations == 3);
+    assert!(!root.converged() && root.iterations == 3);
+    // By default a search stopped at its limit is refused, with the root.
+    let refused = limited.solve(|x| x - 0.3, 0.0, 1.0).unwrap_err();
+    assert_eq!(refused.fit().map(|root| root.iterations), Some(3));
+    assert_eq!(Error::from(refused).code(), Concept::NotConverged);
 }
 
 #[test]
@@ -83,10 +97,7 @@ fn invalid_input_is_refused() {
             Err(Error::Input(_))
         ));
     }
-    let negative = Bisection {
-        relative_tolerance: -1.0,
-        ..Bisection::default()
-    };
+    let negative = Bisection::new().relative_tolerance(-1.0);
     assert!(matches!(
         bisect(f, 0.0, 1.0, &negative),
         Err(Error::Input(_))

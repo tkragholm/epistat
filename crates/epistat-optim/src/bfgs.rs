@@ -717,7 +717,12 @@ fn norm(a: &[f64]) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use epistat_core::InputError;
+    use epistat_core::{Classify, Concept, Concern, InputError};
+
+    /// The error of a search that failed, or of one refused.
+    fn error(result: Result<Minimum, FitError<Minimum, Error>>) -> Error {
+        Error::from(result.unwrap_err())
+    }
 
     fn rosenbrock(p: &[f64]) -> (f64, Vec<f64>) {
         let (x, y) = (p[0], p[1]);
@@ -741,27 +746,20 @@ mod tests {
             let gradient = p.iter().map(|x| 2.0 * x).collect();
             (value, gradient)
         };
-        let solver = Bfgs {
-            gradient_tolerance: 1e-30,
-            cost_tolerance: 1e-9,
-            ..Bfgs::default()
-        };
+        let solver = Bfgs::new().gradient_tolerance(1e-30).cost_tolerance(1e-9);
         let minimum = solver.minimise(&start, rounded_up, None).unwrap();
-        assert!(minimum.converged);
+        assert!(minimum.converged());
         assert_eq!(minimum.termination, Termination::CostTolerance);
         assert_eq!(minimum.x, start);
     }
 
     #[test]
     fn rosenbrock_converges() {
-        let solver = Bfgs {
-            max_iterations: 200,
-            ..Bfgs::default()
-        };
+        let solver = Bfgs::new().max_iterations(200);
         let minimum = solver.minimise(&[-1.2, 1.0], rosenbrock, None).unwrap();
-        assert!(minimum.converged);
+        assert!(minimum.converged());
         assert!(minimum.termination.is_converged());
-        let minimum = minimum.require_converged().unwrap();
+        assert_eq!(minimum.diagnostics().unaccepted(), None);
         assert!(
             (minimum.x[0] - 1.0).abs() < 1e-6 && (minimum.x[1] - 1.0).abs() < 1e-6,
             "{:?}",
@@ -772,19 +770,17 @@ mod tests {
     #[test]
     fn evaluations_count_every_call() {
         let mut calls = 0;
-        let minimum = Bfgs {
-            max_iterations: 200,
-            ..Bfgs::default()
-        }
-        .minimise(
-            &[-1.2, 1.0],
-            |p| {
-                calls += 1;
-                rosenbrock(p)
-            },
-            None,
-        )
-        .unwrap();
+        let minimum = Bfgs::new()
+            .max_iterations(200)
+            .minimise(
+                &[-1.2, 1.0],
+                |p| {
+                    calls += 1;
+                    rosenbrock(p)
+                },
+                None,
+            )
+            .unwrap();
         assert_eq!(minimum.evaluations, calls);
         assert!(minimum.evaluations > minimum.iterations);
     }
@@ -833,7 +829,8 @@ mod tests {
         assert!(minimum.value.is_finite() && minimum.x[0] > -1.0);
         eprintln!(
             "TERMINATION {:?} {}",
-            minimum.termination, minimum.converged
+            minimum.termination,
+            minimum.converged()
         );
     }
 
@@ -861,26 +858,34 @@ mod tests {
     }
 
     #[test]
-    fn an_iteration_limit_is_ok_with_a_flag_or_an_error_on_request() {
-        let solver = Bfgs {
-            max_iterations: 2,
-            ..Bfgs::default()
-        };
-        let minimum = solver.minimise(&[-1.2, 1.0], rosenbrock, None).unwrap();
-        assert!(!minimum.converged);
-        assert_eq!(minimum.termination, Termination::MaxIterations);
+    fn an_iteration_limit_is_refused_unless_accepted() {
+        let accept = FitPolicy::strict().accept_non_convergence();
+        let solver = Bfgs::new().max_iterations(2);
+        let refused = solver.minimise(&[-1.2, 1.0], rosenbrock, None).unwrap_err();
+        let fit = refused.fit().expect("the minimum inside the refusal");
+        assert_eq!(fit.termination, Termination::MaxIterations);
+        assert_eq!(refused.code(), Concept::NotConverged);
         assert_eq!(
-            minimum.require_converged(),
-            Err(Error::NotConverged {
-                termination: Termination::MaxIterations,
-                iterations: 2,
-            })
+            refused.to_string(),
+            "the fit did not converge after 2 iterations; \
+             FitPolicy::accept_non_convergence() accepts it"
         );
+        let minimum = solver
+            .policy(accept)
+            .minimise(&[-1.2, 1.0], rosenbrock, None)
+            .unwrap();
+        assert!(!minimum.converged());
+        assert_eq!(minimum.termination, Termination::MaxIterations);
+        assert_eq!(minimum.x, fit.x);
+        assert!(minimum.diagnostics().flags(Concern::NonConvergence));
         // A gradient that points the wrong way: every step raises the cost.
         let wrong = |p: &[f64]| (p[0] * p[0], vec![-1.0]);
-        let rejected = Bfgs::default().minimise(&[1.0], wrong, None).unwrap();
+        let rejected = Bfgs::new()
+            .policy(accept)
+            .minimise(&[1.0], wrong, None)
+            .unwrap();
         assert_eq!(rejected.termination, Termination::StepRejected);
-        assert!(!rejected.converged);
+        assert!(!rejected.converged());
         assert_eq!(rejected.x, [1.0]);
     }
 
@@ -888,13 +893,11 @@ mod tests {
     fn errors() {
         let f = |p: &[f64]| (p[0], vec![1.0]);
         assert_eq!(
-            Bfgs::default().minimise(&[], f, None).unwrap_err(),
+            error(Bfgs::default().minimise(&[], f, None)),
             Error::Input(InputError::Empty { what: "x0" })
         );
         assert_eq!(
-            Bfgs::default()
-                .minimise(&[1.0], f, Some(vec![1.0, 0.0]))
-                .unwrap_err(),
+            error(Bfgs::default().minimise(&[1.0], f, Some(vec![1.0, 0.0]))),
             Error::Input(InputError::Length {
                 what: "inverse_hessian",
                 expected: 1,
@@ -903,7 +906,7 @@ mod tests {
         );
         let nan = |_: &[f64]| (f64::NAN, vec![0.0]);
         assert!(matches!(
-            Bfgs::default().minimise(&[1.0], nan, None).unwrap_err(),
+            error(Bfgs::default().minimise(&[1.0], nan, None)),
             Error::Input(InputError::Domain {
                 what: "cost at x0",
                 ..
@@ -912,9 +915,7 @@ mod tests {
         // A negative definite starting inverse Hessian points uphill.
         let g = |p: &[f64]| (p[0] * p[0], vec![2.0 * p[0]]);
         assert_eq!(
-            Bfgs::default()
-                .minimise(&[1.0], g, Some(vec![-1.0]))
-                .unwrap_err(),
+            error(Bfgs::default().minimise(&[1.0], g, Some(vec![-1.0]))),
             Error::NotDescent
         );
     }

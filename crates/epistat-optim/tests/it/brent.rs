@@ -1,4 +1,4 @@
-//! `brent::minimize` against closed-form minima, and its rule for values that
+//! `Brent::minimise` against closed-form minima, and its rule for values that
 //! are not finite.
 //!
 //! The search stops when the interval around `x` is no wider than about
@@ -8,16 +8,31 @@
 //! evaluations to shrink an interval of width `w` that far, which bounds the
 //! count on the smooth cases.
 
+use epistat_core::{Classify, Concept, FitError, FitPolicy};
 use epistat_optim::Error;
-use epistat_optim::brent::{Brent, Minimum, minimize};
+use epistat_optim::brent::{Brent, Minimum};
+
+/// The search under `options`, a result that did not converge accepted, so
+/// a test reads its iterations; a refusal is checked on its own below.
+pub(crate) fn minimize<E: From<Error>>(
+    f: impl FnMut(f64) -> Result<f64, E>,
+    lower: f64,
+    upper: f64,
+    options: &Brent,
+) -> Result<Minimum, E> {
+    options
+        .policy(FitPolicy::strict().accept_non_convergence())
+        .minimise(f, lower, upper)
+        .map_err(|error| match error {
+            FitError::Failed(error) => error,
+            FitError::Refused(_) => unreachable!("non-convergence is accepted"),
+        })
+}
 
 fn run(f: impl Fn(f64) -> f64, lower: f64, upper: f64, tolerance: f64) -> Minimum {
-    let options = Brent {
-        tolerance,
-        ..Brent::default()
-    };
+    let options = Brent::new().tolerance(tolerance);
     let m = minimize::<Error>(|x| Ok(f(x)), lower, upper, &options).unwrap();
-    assert!(m.converged);
+    assert!(m.converged());
     assert_eq!(m.evaluations, m.iterations + 1);
     m
 }
@@ -200,10 +215,7 @@ fn invalid_input_is_refused() {
         (0.0, 1.0, -1.0),
         (0.0, 1.0, f64::NAN),
     ] {
-        let options = Brent {
-            tolerance,
-            ..Brent::default()
-        };
+        let options = Brent::new().tolerance(tolerance);
         assert!(matches!(
             minimize(f, lower, upper, &options),
             Err(Error::Input(_))
@@ -213,11 +225,13 @@ fn invalid_input_is_refused() {
 
 #[test]
 fn the_iteration_limit_ends_the_search_unconverged() {
-    let options = Brent {
-        tolerance: 1e-10,
-        max_iterations: 3,
-        ..Default::default()
-    };
+    let options = Brent::new().tolerance(1e-10).max_iterations(3);
     let m = minimize::<Error>(|x| Ok((x - 0.3).powi(2)), 0.0, 1.0, &options).unwrap();
-    assert_eq!((m.iterations, m.evaluations, m.converged), (3, 4, false));
+    assert_eq!((m.iterations, m.evaluations, m.converged()), (3, 4, false));
+    // By default a search stopped at its limit is refused, with the minimum.
+    let refused = options
+        .minimise(|x| Ok::<_, Error>((x - 0.3).powi(2)), 0.0, 1.0)
+        .unwrap_err();
+    assert_eq!(refused.fit().map(|m| m.iterations), Some(3));
+    assert_eq!(refused.code(), Concept::NotConverged);
 }

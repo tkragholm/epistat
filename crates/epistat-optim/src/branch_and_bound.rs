@@ -2788,7 +2788,7 @@ mod tests {
             binary: &[true; 3],
             integer: &[],
         };
-        let s = solve(&program, &Options::default()).unwrap();
+        let s = solve(&program, &BranchAndBound::default()).unwrap();
         assert_eq!(s.status, Status::Optimal);
         assert_eq!(s.objective, 9.0);
         assert_eq!(s.gap(), 0.0);
@@ -2808,7 +2808,7 @@ mod tests {
             integer: &[],
         };
         assert!(matches!(
-            solve(&program, &Options::default()),
+            solve(&program, &BranchAndBound::default()),
             Err(Error::Infeasible)
         ));
     }
@@ -2870,7 +2870,7 @@ mod tests {
                 integer: &[],
             };
             let reference = brute_force(m, &columns, &cost, &row_lo, &row_hi, col_hi[nbin], nbin);
-            let got = solve(&program, &Options::default());
+            let got = solve(&program, &BranchAndBound::default());
             match (reference, got) {
                 (Some(r), Ok(s)) => {
                     assert_eq!(s.status, Status::Optimal);
@@ -2909,20 +2909,14 @@ mod tests {
             binary: &vec![true; n],
             integer: &[],
         };
-        let limited = Options {
-            node_limit: Some(20_000),
-            ..Options::default()
-        };
+        let limited = BranchAndBound::new().node_limit(20_000);
         let full = solve(&program, &limited).unwrap();
         for (heuristics, nodes) in [(false, 1), (true, 2), (true, 3)] {
             let cut = solve(
                 &program,
-                &Options {
-                    node_limit: Some(nodes),
-                    time_limit: None,
-                    neighbourhood_search: heuristics,
-                    ..Options::default()
-                },
+                &BranchAndBound::new()
+                    .node_limit(nodes)
+                    .neighbourhood_search(heuristics),
             );
             match cut {
                 Ok(s) if s.status == Status::Optimal => {
@@ -3128,10 +3122,7 @@ mod tests {
                 .map(|p| p.1)
                 .fold(f64::NEG_INFINITY, f64::max);
             for heuristics in [true, false] {
-                let options = Options {
-                    neighbourhood_search: heuristics,
-                    ..Options::default()
-                };
+                let options = BranchAndBound::new().neighbourhood_search(heuristics);
                 match solve(&random.program(), &options) {
                     Ok(s) => {
                         assert_eq!(s.status, Status::Optimal, "trial {trial}");
@@ -3371,7 +3362,7 @@ mod tests {
         let (x, v, cutoff) = repair_from_root(&program, 0.0).expect("a solution");
         assert_eq!(v, cutoff);
         assert!(row_violation(&program, &x) <= 1e-9 * 4000.0);
-        let s = solve(&program, &Options::default()).unwrap();
+        let s = solve(&program, &BranchAndBound::default()).unwrap();
         assert_eq!(s.status, Status::Optimal);
         assert_eq!(s.objective, v);
     }
@@ -3392,10 +3383,7 @@ mod tests {
                 .map(|p| p.1)
                 .fold(f64::NEG_INFINITY, f64::max);
             for heuristics in [true, false] {
-                let options = Options {
-                    neighbourhood_search: heuristics,
-                    ..Options::default()
-                };
+                let options = BranchAndBound::new().neighbourhood_search(heuristics);
                 match solve(&random.program(), &options) {
                     Ok(s) => {
                         assert_eq!(s.status, Status::Optimal, "trial {trial}");

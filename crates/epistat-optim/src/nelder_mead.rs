@@ -367,7 +367,12 @@ impl NelderMead {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use epistat_core::InputError;
+    use epistat_core::{Classify, Concept, InputError};
+
+    /// The error of a search that failed, or of one refused.
+    fn error(result: Result<Minimum, FitError<Minimum, Error>>) -> Error {
+        Error::from(result.unwrap_err())
+    }
 
     fn rosenbrock(p: &[f64]) -> f64 {
         let (x, y) = (p[0], p[1]);
@@ -376,14 +381,10 @@ mod tests {
 
     #[test]
     fn rosenbrock_converges_near_one() {
-        let nm = NelderMead {
-            sd_tolerance: 1e-12,
-            max_iterations: 2000,
-            ..NelderMead::default()
-        };
+        let nm = NelderMead::new().sd_tolerance(1e-12).max_iterations(2000);
         let simplex = vec![vec![-1.2, 1.0], vec![-1.0, 1.0], vec![-1.2, 1.2]];
         let m = nm.minimise(simplex, rosenbrock).unwrap();
-        assert!(m.converged);
+        assert!(m.converged());
         assert!((m.x[0] - 1.0).abs() < 1e-4, "{:?}", m.x);
         assert!((m.x[1] - 1.0).abs() < 1e-4, "{:?}", m.x);
     }
@@ -397,16 +398,13 @@ mod tests {
             vec![0.0, 1.0, 0.0],
             vec![0.0, 0.0, 1.0],
         ];
-        let nm = NelderMead {
-            sd_tolerance: 1e-14,
-            ..NelderMead::default()
-        };
+        let nm = NelderMead::new().sd_tolerance(1e-14);
         let m = nm
             .minimise(simplex, |p| {
                 p.iter().zip(&target).map(|(a, b)| (a - b) * (a - b)).sum()
             })
             .unwrap();
-        assert!(m.converged);
+        assert!(m.converged());
         for (a, b) in m.x.iter().zip(&target) {
             assert!((a - b).abs() < 1e-5, "{:?}", m.x);
         }
@@ -414,28 +412,24 @@ mod tests {
 
     #[test]
     fn iteration_cap_stops_early() {
-        let nm = NelderMead {
-            max_iterations: 3,
-            sd_tolerance: 1e-12,
-            ..NelderMead::default()
-        };
+        let nm = NelderMead::new().max_iterations(3).sd_tolerance(1e-12);
         let simplex = vec![vec![-1.2, 1.0], vec![-1.0, 1.0], vec![-1.2, 1.2]];
+        let refused = nm.minimise(simplex.clone(), rosenbrock).unwrap_err();
+        assert_eq!(refused.code(), Concept::NotConverged);
+        assert_eq!(
+            refused.fit().map(|m| (m.termination, m.iterations)),
+            Some((Termination::MaxIterations, 3))
+        );
         let mut calls = 0;
         let m = nm
+            .policy(FitPolicy::strict().accept_non_convergence())
             .minimise(simplex, |p| {
                 calls += 1;
                 rosenbrock(p)
             })
             .unwrap();
-        assert!(!m.converged);
+        assert!(!m.converged());
         assert_eq!(m.termination, Termination::MaxIterations);
-        assert!(matches!(
-            m.clone().require_converged(),
-            Err(Error::NotConverged {
-                termination: Termination::MaxIterations,
-                iterations: 3
-            })
-        ));
         assert_eq!(m.iterations, 3);
         assert_eq!(m.evaluations, calls);
         assert!(m.evaluations >= 3 + 3);
@@ -445,24 +439,24 @@ mod tests {
     fn rejects_bad_simplices() {
         let nm = NelderMead::default();
         let f = |p: &[f64]| p[0];
-        let empty = Err(Error::Input(InputError::Empty { what: "simplex" }));
-        assert_eq!(nm.minimise(vec![], f), empty);
-        assert_eq!(nm.minimise(vec![vec![], vec![]], f), empty);
+        let empty = Error::Input(InputError::Empty { what: "simplex" });
+        assert_eq!(error(nm.minimise(vec![], f)), empty);
+        assert_eq!(error(nm.minimise(vec![vec![], vec![]], f)), empty);
         assert_eq!(
-            nm.minimise(vec![vec![0.0, 1.0], vec![1.0], vec![2.0, 2.0]], f),
-            Err(Error::Input(InputError::Length {
+            error(nm.minimise(vec![vec![0.0, 1.0], vec![1.0], vec![2.0, 2.0]], f)),
+            Error::Input(InputError::Length {
                 what: "vertex",
                 expected: 2,
                 found: 1
-            }))
+            })
         );
         assert_eq!(
-            nm.minimise(vec![vec![0.0, 1.0], vec![1.0, 0.0]], f),
-            Err(Error::Input(InputError::Length {
+            error(nm.minimise(vec![vec![0.0, 1.0], vec![1.0, 0.0]], f)),
+            Error::Input(InputError::Length {
                 what: "simplex",
                 expected: 3,
                 found: 2
-            }))
+            })
         );
     }
 }

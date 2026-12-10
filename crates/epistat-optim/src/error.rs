@@ -135,10 +135,9 @@ impl Classify for Error {
             Self::Infeasible | Self::DualInfeasible => Concept::Infeasible,
             Self::Unbounded => Concept::Undefined,
             Self::Singular => Concept::Singular,
-            Self::Numerical
-            | Self::NotDescent
-            | Self::NonFinite { .. }
-            | Self::Unordered => Concept::Numerical,
+            Self::Numerical | Self::NotDescent | Self::NonFinite { .. } | Self::Unordered => {
+                Concept::Numerical
+            }
             Self::IterationLimit | Self::TimeLimit | Self::NoSolution { .. } => {
                 Concept::LimitReached
             }
@@ -166,48 +165,56 @@ pub(crate) const fn domain(what: &'static str, value: f64, domain: &'static str)
 #[cfg(test)]
 mod tests {
     use super::*;
+    use epistat_core::{Acceptances, Concern, Diagnostics, ErrorKind};
 
     #[test]
-    fn codes_are_distinct_and_kinds_follow_the_cause() {
-        let all = [
-            Error::NoSignChange,
-            Error::Overflow,
-            Error::Infeasible,
-            Error::Unbounded,
-            Error::DualInfeasible,
-            Error::Singular,
-            Error::IterationLimit,
-            Error::TimeLimit,
-            Error::NoSolution {
-                status: Status::NodeLimit,
-                bound: 1.0,
-            },
-            Error::Numerical,
-            Error::NotDescent,
-            Error::NonFinite { x: 0.5 },
-            Error::Unordered,
-            Error::NotConverged {
-                termination: Termination::MaxIterations,
-                iterations: 100,
-            },
+    fn errors_name_their_documented_concepts() {
+        let unconverged = Refusal::new(
+            Concern::NonConvergence,
+            ORIGIN,
+            Diagnostics::new(Acceptances::none()).with_convergence(false, 100),
+        );
+        let cases = [
+            (domain("tol", -1.0, "(0, inf)"), Concept::Domain),
+            (Error::NoSignChange, Concept::Domain),
+            (Error::Overflow, Concept::Domain),
+            (Error::Infeasible, Concept::Infeasible),
+            (Error::Unbounded, Concept::Undefined),
+            (Error::DualInfeasible, Concept::Infeasible),
+            (Error::Singular, Concept::Singular),
+            (Error::IterationLimit, Concept::LimitReached),
+            (Error::TimeLimit, Concept::LimitReached),
+            (
+                Error::NoSolution {
+                    status: Status::NodeLimit,
+                    bound: 1.0,
+                },
+                Concept::LimitReached,
+            ),
+            (Error::Numerical, Concept::Numerical),
+            (Error::NotDescent, Concept::Numerical),
+            (Error::NonFinite { x: 0.5 }, Concept::Numerical),
+            (Error::Unordered, Concept::Numerical),
+            (Error::from(unconverged), Concept::NotConverged),
         ];
-        epistat_testkit::assert_codes_unique("optim", &all);
-        epistat_testkit::assert_codes_documented(include_str!("error.rs"), &all);
+        epistat_testkit::assert_concepts(&cases);
+        let errors: Vec<Error> = cases.iter().map(|(error, _)| error.clone()).collect();
+        epistat_testkit::assert_concepts_documented(include_str!("error.rs"), &errors);
+        epistat_testkit::assert_origin(ORIGIN, &errors);
         assert_eq!(Error::NoSignChange.kind(), ErrorKind::Input);
         assert_eq!(Error::Infeasible.kind(), ErrorKind::Numerical);
-        let input = domain("tol", -1.0, "(0, inf)");
+        assert_eq!(errors[14].kind(), ErrorKind::Refused);
         assert_eq!(
-            (input.kind(), input.code()),
-            (ErrorKind::Input, "input.domain")
+            errors[14].to_string(),
+            "the fit did not converge after 100 iterations; \
+             FitPolicy::accept_non_convergence() accepts it"
         );
-        let unconverged = Error::NotConverged {
-            termination: Termination::StepRejected,
-            iterations: 3,
-        };
-        assert_eq!(unconverged.kind(), ErrorKind::Numerical);
-        assert_eq!(
-            unconverged.to_string(),
-            "the search did not converge in 3 iterations: a step was not finite or raised the cost"
-        );
+    }
+
+    /// Crates that wrap this error stay under clippy's 128-byte
+    /// `result_large_err` threshold.
+    #[test]
+    fn the_error_stays_small() {
+        assert!(size_of::<Error>() <= 80, "{}", size_of::<Error>());
     }
 }

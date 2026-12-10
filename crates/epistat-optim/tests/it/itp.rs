@@ -9,8 +9,9 @@
 //! is `n_half + n0 + 3`: the two ends, at most `n_half + n0` steps (Theorem
 //! 2.1), and the evaluation at the returned midpoint.
 
+use epistat_core::{Classify, Concept, FitPolicy};
 use epistat_optim::Error;
-use epistat_optim::root::{Itp, Root, itp};
+use epistat_optim::root::{Itp, Root};
 
 fn n_half(lower: f64, upper: f64, tolerance: f64) -> usize {
     let steps = ((upper - lower) / (2.0 * tolerance)).log2().ceil().max(0.0);
@@ -24,10 +25,16 @@ fn n_half(lower: f64, upper: f64, tolerance: f64) -> usize {
 }
 
 fn options(tolerance: f64) -> Itp {
-    Itp {
-        tolerance,
-        ..Itp::default()
-    }
+    Itp::new().tolerance(tolerance)
+}
+
+/// The search under `options`, a result that did not converge accepted, so
+/// a test reads its iterations; a refusal is checked on its own below.
+fn itp(f: impl FnMut(f64) -> f64, lower: f64, upper: f64, options: &Itp) -> Result<Root, Error> {
+    options
+        .policy(FitPolicy::strict().accept_non_convergence())
+        .solve(f, lower, upper)
+        .map_err(Error::from)
 }
 
 /// Runs `itp`, and checks the bound on evaluations, that the count returned
@@ -50,7 +57,7 @@ fn solve(f: impl Fn(f64) -> f64, lower: f64, upper: f64, tolerance: f64) -> Root
     )
     .unwrap();
     assert_eq!(root.evaluations, calls);
-    assert!(root.converged);
+    assert!(root.converged());
     assert!(
         calls <= n_half(lower, upper, tolerance) + 1 + 3,
         "{calls} evaluations on [{lower}, {upper}]"
@@ -330,34 +337,13 @@ fn invalid_input_is_refused() {
         ));
     }
     for bad in [
-        Itp {
-            tolerance: 0.0,
-            ..Itp::default()
-        },
-        Itp {
-            tolerance: f64::INFINITY,
-            ..Itp::default()
-        },
-        Itp {
-            kappa1: Some(0.0),
-            ..Itp::default()
-        },
-        Itp {
-            kappa1: Some(f64::NAN),
-            ..Itp::default()
-        },
-        Itp {
-            kappa2: 0.99,
-            ..Itp::default()
-        },
-        Itp {
-            kappa2: 2.7,
-            ..Itp::default()
-        },
-        Itp {
-            kappa2: f64::NAN,
-            ..Itp::default()
-        },
+        Itp::new().tolerance(0.0),
+        Itp::new().tolerance(f64::INFINITY),
+        Itp::new().kappa1(0.0),
+        Itp::new().kappa1(f64::NAN),
+        Itp::new().kappa2(0.99),
+        Itp::new().kappa2(2.7),
+        Itp::new().kappa2(f64::NAN),
     ] {
         assert!(
             matches!(itp(f, 0.0, 1.0, &bad), Err(Error::Input(_))),
@@ -368,16 +354,16 @@ fn invalid_input_is_refused() {
 
 #[test]
 fn an_iteration_limit_below_the_bound_ends_unconverged() {
-    let limited = Itp {
-        tolerance: 1e-12,
-        max_iterations: 2,
-        ..Itp::default()
-    };
+    let limited = Itp::new().tolerance(1e-12).max_iterations(2);
     let found = itp(|x| x.cos() - x, 0.0, 1.0, &limited).unwrap();
     assert_eq!(
-        (found.iterations, found.evaluations, found.converged),
+        (found.iterations, found.evaluations, found.converged()),
         (2, 5, false)
     );
+    // By default a search stopped at its limit is refused, with the root.
+    let refused = limited.solve(|x| x.cos() - x, 0.0, 1.0).unwrap_err();
+    assert_eq!(refused.fit().map(|root| root.iterations), Some(2));
+    assert_eq!(refused.code(), Concept::NotConverged);
 }
 
 #[test]

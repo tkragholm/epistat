@@ -517,17 +517,13 @@ mod tests {
         let solution = problem
             .solve(
                 vec![0.5, 0.5],
-                FrankWolfeOptions {
-                    tolerance: 0.0,
-                    max_iterations: 50,
-                    ..FrankWolfeOptions::default()
-                },
+                &FrankWolfe::new().tolerance(0.0).max_iterations(50),
             )
             .unwrap();
         // One exact line search along the only direction lands on the minimum.
         assert!((solution.x[0] - 0.3).abs() < 1e-15, "{:?}", solution.x);
         assert!((solution.x[1] - 0.7).abs() < 1e-15, "{:?}", solution.x);
-        assert!(solution.converged);
+        assert!(solution.converged());
     }
 
     /// A step with the gradient formed from $A x$, as every step did before
