@@ -2,11 +2,7 @@
 
 ## [0.5.0] - unreleased
 
-Version 0.5.0 with the other crates; no change to the kernels.
-
-## [0.1.0] - unreleased
-
-The first release: vector kernels compiled for each instruction set and chosen at run time, with the same bits at every one.
+The first release, with the other crates at 0.5.0: numerical kernels with the same bits on every CPU, instruction set and thread count, vectorised where that pays. A kernel over many values is compiled for each instruction set and chosen for the CPU at run time. The functions of `math` are written in plain IEEE operations, so they give the same bits on every platform, which the platform's maths library does not.
 
 ### Added
 
