@@ -41,7 +41,7 @@
 //! learners' bounds times the weights.
 
 use epistat_causal::superlearner::{
-    Combination, ElasticNetLearner, Folds, GlmLearner, Learner, LearnerData, MeanLearner,
+    Combination, ElasticNetLearner, FoldAssignment, GlmLearner, Learner, LearnerData, MeanLearner,
     Predictor, SplineLearner, SuperLearner, combine,
 };
 use epistat_causal::{CaseWeights, Model};
@@ -114,7 +114,7 @@ fn library() -> Vec<Box<dyn Learner>> {
         Box::new(SplineLearner::default()),
         Box::new(ElasticNetLearner {
             lambda: 0.01,
-            alpha: 0.5,
+            mixing: 0.5,
             tolerance: 1e-20,
             ..ElasticNetLearner::default()
         }),
@@ -161,17 +161,17 @@ fn super_learner_matches_superlearner() {
             model: Model::Outcome,
         };
         let learner = SuperLearner {
-            folds: Folds::Given(r.fold.clone()),
+            folds: FoldAssignment::Given(r.fold.clone()),
             combination: Some(combination),
             ..SuperLearner::new(library(), epistat_causal::Seed(1))
         };
         let fit = learner.train(&data).unwrap();
-        assert_eq!(fit.fold, r.fold);
+        assert_eq!(fit.fold(), r.fold);
         let k = s.z.len();
         let total: f64 = s.weights.iter().sum();
         // The learners' cross-validated predictions and risks.
         for j in 0..k {
-            let got: Vec<f64> = fit.out_of_fold.column(j).collect();
+            let got: Vec<f64> = fit.out_of_fold().column(j).collect();
             for i in 0..n {
                 assert!(
                     (got[i] - s.z[j][i]).abs() <= s.bound[j],
@@ -196,10 +196,10 @@ fn super_learner_matches_superlearner() {
                 / total;
             let tol = slope * s.bound[j] + 16.0 * nf * EPS * s.risk[j].max(1.0);
             assert!(
-                (fit.risk[j] - s.risk[j]).abs() <= tol,
+                (fit.risk()[j] - s.risk[j]).abs() <= tol,
                 "{} risk {j}: {} against {}",
                 s.name,
-                fit.risk[j],
+                fit.risk()[j],
                 s.risk[j]
             );
         }
@@ -217,14 +217,14 @@ fn super_learner_matches_superlearner() {
         let on_r = combine(z.as_ref(), &s.y, weight, combination, TRIM).unwrap();
         for j in 0..k {
             assert!(
-                (on_r.coefficients[j] - s.exact[j]).abs() <= tol_weight,
+                (on_r.estimates()[j] - s.exact[j]).abs() <= tol_weight,
                 "{} weight {j} on R's predictions: {} against {}, tolerance {tol_weight:e}",
                 s.name,
-                on_r.coefficients[j],
+                on_r.estimates()[j],
                 s.exact[j]
             );
             assert!(
-                (on_r.risk[j] - s.risk[j]).abs() <= 16.0 * nf * EPS * s.risk[j].max(1.0),
+                (on_r.risk()[j] - s.risk[j]).abs() <= 16.0 * nf * EPS * s.risk[j].max(1.0),
                 "{} risk {j} on R's predictions",
                 s.name
             );
@@ -233,7 +233,7 @@ fn super_learner_matches_superlearner() {
         // minimiser and against SuperLearner's.
         let tol_own: Vec<f64> = (0..k).map(|j| tol_weight + s.lip[j]).collect();
         for j in 0..k {
-            let got = fit.coefficients[j];
+            let got = fit.estimates()[j];
             assert!(
                 (got - s.exact[j]).abs() <= tol_own[j],
                 "{} weight {j}: {got} against {}, tolerance {:e}",

@@ -15,10 +15,12 @@
 //! predictions only the fluctuation's term is left.
 
 use epistat_causal::CaseWeights;
-use epistat_causal::aipw::AipwInput;
-use epistat_causal::crossfit::{CrossFitInput, CrossFitOptions, cross_fit};
-use epistat_causal::superlearner::{Folds, GlmLearner};
-use epistat_causal::tmle::{Fluctuation, OutcomeModel, Tmle, TmleOptions, cv_tmle};
+use epistat_causal::aipw::ArmPredictions;
+use epistat_causal::engine::{AipwInput, CrossFitInput, CrossFitOptions, cross_fit};
+use epistat_causal::superlearner::{FoldAssignment, GlmLearner};
+use epistat_causal::tmle::{Fluctuation, OutcomeModel, Tmle, TmleFit};
+use epistat_causal::Estimand;
+use epistat_glm::Family;
 use epistat_linalg::Mat;
 use epistat_testkit::load_json;
 use serde::Deserialize;
@@ -75,8 +77,8 @@ fn weights(w: &[f64]) -> Option<CaseWeights<'_>> {
 
 /// The eight numbers of the reference: the means, the difference, their
 /// standard errors, and the initial plug-ins.
-fn numbers(r: &Tmle) -> [f64; 8] {
-    let c = &r.contrast;
+fn numbers(r: &TmleFit) -> [f64; 8] {
+    let c = r.contrast();
     [
         c.mean1.estimate,
         c.mean0.estimate,
@@ -84,8 +86,8 @@ fn numbers(r: &Tmle) -> [f64; 8] {
         c.mean1.se.unwrap(),
         c.mean0.se.unwrap(),
         c.difference.se.unwrap(),
-        r.initial.mean1,
-        r.initial.mean0,
+        r.initial().mean1(),
+        r.initial().mean0(),
     ]
 }
 
@@ -105,21 +107,26 @@ fn cross_fitting_and_cv_tmle_match_the_estimator_written_out() {
             weight,
             cluster: s.cluster.as_deref(),
         };
+        let family = if s.y.iter().all(|&y| y == 0.0 || y == 1.0) {
+            Family::Binomial
+        } else {
+            Family::Gaussian
+        };
         let options = CrossFitOptions {
             outcome_model: if s.by_arm {
                 OutcomeModel::ByArm
             } else {
                 OutcomeModel::Pooled
             },
-            ..CrossFitOptions::new(Folds::Given(r.fold.clone()))
+            ..CrossFitOptions::new(FoldAssignment::Given(r.fold.clone()), family)
         };
         let glm = GlmLearner::default();
         let fitted = cross_fit(&data, &glm, &glm, &options).unwrap();
-        assert_eq!(fitted.fold, r.fold);
+        assert_eq!(fitted.fold(), r.fold);
         for (name, got, want) in [
-            ("mu1", &fitted.mu1, &s.mu1),
-            ("mu0", &fitted.mu0, &s.mu0),
-            ("propensity", &fitted.propensity, &s.propensity),
+            ("mu1", fitted.mu1(), &s.mu1),
+            ("mu0", fitted.mu0(), &s.mu0),
+            ("propensity", fitted.propensity(), &s.propensity),
         ] {
             for i in 0..n {
                 assert!(
@@ -131,29 +138,30 @@ fn cross_fitting_and_cv_tmle_match_the_estimator_written_out() {
                 );
             }
         }
-        let opts = TmleOptions {
-            fluctuation: if s.weighted {
-                Fluctuation::Weighted
-            } else {
-                Fluctuation::Covariate
-            },
-            ..TmleOptions::default()
-        };
-        let own = cv_tmle(&fitted.input(&data), &fitted.fold, &opts).unwrap();
-        let given = cv_tmle(
-            &AipwInput {
-                outcome: &s.y,
-                treatment: &treatment,
-                mu1: &s.mu1,
-                mu0: &s.mu0,
-                propensity: &s.propensity,
-                weight,
-                cluster: s.cluster.as_deref(),
-            },
-            &r.fold,
-            &opts,
-        )
-        .unwrap();
+        let spec = Tmle::new(Estimand::Ate, Family::Binomial).fluctuation(if s.weighted {
+            Fluctuation::Weighted
+        } else {
+            Fluctuation::Covariate
+        });
+        let own = spec
+            .fit_cross_validated(&fitted.input(&data), fitted.fold())
+            .unwrap();
+        let given = spec
+            .fit_cross_validated(
+                &AipwInput {
+                    outcome: &s.y,
+                    treatment: &treatment,
+                    predictions: ArmPredictions {
+                        treated: &s.mu1,
+                        control: &s.mu0,
+                    },
+                    propensity: &s.propensity,
+                    weight,
+                    cluster: s.cluster.as_deref(),
+                },
+                &r.fold,
+            )
+            .unwrap();
         for (result, nuisance) in [(&own, 1.0), (&given, 0.0)] {
             for (k, (&g, &want)) in numbers(result).iter().zip(&s.numbers).enumerate() {
                 let tol = 8.0 * s.kappa * EPS * (nuisance * s.lip_nuis[k] + s.lip_eps[k])
