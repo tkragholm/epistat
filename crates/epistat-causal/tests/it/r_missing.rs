@@ -104,7 +104,12 @@ fn weighted_complete_cases_match_the_r_analysis() {
         .expect("response_weights");
         let p = 4.0 + 3.0 + f64::from(u8::from(s.stabilize));
         let bound = 16.0 * p * s.kappa * EPS;
-        close(w.response_coefficients(), &s.alpha, bound, &format!("{name} alpha"));
+        close(
+            w.response_coefficients(),
+            &s.alpha,
+            bound,
+            &format!("{name} alpha"),
+        );
         close(w.probability(), &s.probability, bound, &format!("{name} p"));
         let x = Mat::from_fn(n, 3, |i, j| [1.0, s.x[i], r.z1[i]][j]);
         let cluster = s.clustered.then_some(r.cl.as_slice());

@@ -7,9 +7,7 @@
 //! data. A restriction or a rule that needs a function of the history is a
 //! closure and goes through [`engine::gformula`](crate::engine::gformula).
 
-use epistat_core::{
-    Bootstrap, Estimator, FitError, FitPolicy, Level, Missing, Seed, Table,
-};
+use epistat_core::{Bootstrap, Estimator, FitError, FitPolicy, Level, Missing, Seed, Table};
 
 use super::closures::{
     Action, Censoring, Competing, Covariate, GFormulaOptions, Intervention, Outcome, Restriction,
@@ -224,7 +222,11 @@ impl CovariateModel {
                 let (lag, test) = (*lag, *test);
                 Some(Restriction::When {
                     applies: Box::new(move |h: &History<'_>| {
-                        let value = if lag == 0 { h.current(v) } else { h.lag(v, lag) };
+                        let value = if lag == 0 {
+                            h.current(v)
+                        } else {
+                            h.lag(v, lag)
+                        };
                         value.is_some_and(|x| test.holds(x))
                     }),
                     otherwise: *otherwise,
@@ -582,13 +584,26 @@ fn dynamic(
     }
     let finite = |value: RegimeValue| !matches!(value, RegimeValue::Value(c) if !c.is_finite());
     if !finite(then) || !finite(otherwise) {
-        return Err(Error::invalid("regimes", "a dynamic rule's value is not finite"));
+        return Err(Error::invalid(
+            "regimes",
+            "a dynamic rule's value is not finite",
+        ));
     }
-    Ok(Action::Dynamic(Box::new(move |h: &History<'_>, natural: f64| {
-        let value = if lag == 0 { h.current(v) } else { h.lag(v, lag) };
-        let chosen = if value.is_some_and(|x| test.holds(x)) { then } else { otherwise };
-        chosen.at(h, own, natural)
-    })))
+    Ok(Action::Dynamic(Box::new(
+        move |h: &History<'_>, natural: f64| {
+            let value = if lag == 0 {
+                h.current(v)
+            } else {
+                h.lag(v, lag)
+            };
+            let chosen = if value.is_some_and(|x| test.holds(x)) {
+                then
+            } else {
+                otherwise
+            };
+            chosen.at(h, own, natural)
+        },
+    )))
 }
 
 epistat_core::spec! {
@@ -712,7 +727,10 @@ impl Estimator for GFormula {
     type Fit = GFormulaFit;
     type Error = Error;
 
-    fn fit(&self, data: &Table<'_>) -> core::result::Result<GFormulaFit, FitError<GFormulaFit, Error>> {
+    fn fit(
+        &self,
+        data: &Table<'_>,
+    ) -> core::result::Result<GFormulaFit, FitError<GFormulaFit, Error>> {
         Self::fit(self, data)
     }
 
@@ -749,7 +767,11 @@ impl GFormula {
 
     fn run(&self, input: &Table<'_>) -> Result<GFormulaFit> {
         let baseline: Vec<&str> = self.baseline.iter().map(String::as_str).collect();
-        let names: Vec<&str> = self.covariate_models.iter().map(|c| c.name.as_str()).collect();
+        let names: Vec<&str> = self
+            .covariate_models
+            .iter()
+            .map(|c| c.name.as_str())
+            .collect();
         let mut read: Vec<&str> = vec![self.id.as_str(), self.period.as_str()];
         read.extend(&baseline);
         read.extend(&names);
@@ -844,7 +866,10 @@ impl GFormula {
                 ..
             } => (
                 Some(data.events(event)?),
-                competing.as_ref().map(|c| data.events(&c.event)).transpose()?,
+                competing
+                    .as_ref()
+                    .map(|c| data.events(&c.event))
+                    .transpose()?,
                 censoring
                     .as_ref()
                     .map(|c| data.events(&c.censored))

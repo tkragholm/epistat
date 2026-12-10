@@ -1,15 +1,13 @@
 //! The closure form of the g-formula: person-period slices, models with
 //! closures for restrictions and dynamic rules, and the simulation.
 
-use epistat_core::{
-    Acceptances, Bootstrap, Diagnostics, FitPolicy, Interval, Level, Panel, Seed,
-};
+use epistat_core::{Acceptances, Bootstrap, Diagnostics, FitPolicy, Interval, Level, Panel, Seed};
 use epistat_inference::interval::{self, Percentile};
 use epistat_rng::replicate_seed;
 use rayon::prelude::*;
 
 use super::{
-    CovariateKind, GFormulaFit, IntervalMethod, Comparison, Otherwise, SimulatedEstimate, Strategy,
+    Comparison, CovariateKind, GFormulaFit, IntervalMethod, Otherwise, SimulatedEstimate, Strategy,
     WeightCutoff, fit, history::History, history::Term, prepare, simulate,
 };
 use crate::error::Result;
@@ -325,7 +323,13 @@ pub fn gformula(
     let prepared = prepare::prepare(data, covariates, outcome, interventions, options)?;
     let n = prepared.persons();
     let ones = vec![1.0; n];
-    let fitted = fit::fit_all(&prepared, covariates, outcome, &ones, options.nuisance_policy)?;
+    let fitted = fit::fit_all(
+        &prepared,
+        covariates,
+        outcome,
+        &ones,
+        options.nuisance_policy,
+    )?;
     let point_seed = replicate_seed(options.seed, 0);
     let sources = simulate::sources(&ones, options.simulated, point_seed);
     let mut point = simulate::run(
@@ -411,7 +415,13 @@ where
                 .into_iter()
                 .map(f64::from)
                 .collect();
-            let Ok(fitted) = fit::fit_all(prepared, covariates, outcome, &counts, options.nuisance_policy) else {
+            let Ok(fitted) = fit::fit_all(
+                prepared,
+                covariates,
+                outcome,
+                &counts,
+                options.nuisance_policy,
+            ) else {
                 return Ok(None);
             };
             let sources = simulate::sources(&counts, options.simulated, seed);

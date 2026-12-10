@@ -344,7 +344,11 @@ fn main_models_and_observed_risk_match_gformula() {
                 let fit = g.models().covariates()[j].as_ref().expect("fitted");
                 assert_close(coefficients(fit), &m.coefficients[name], COEF);
             }
-            assert_close(&g.models().outcome().estimates(), &m.coefficients["Y"], COEF);
+            assert_close(
+                &g.models().outcome().estimates(),
+                &m.coefficients["Y"],
+                COEF,
+            );
             let d = g.models().competing().expect("competing");
             assert_close(&d.estimates(), &m.coefficients["D"], COEF);
             let rmse = g.models().covariates()[1].as_ref().unwrap().rmse().unwrap();
@@ -484,7 +488,11 @@ fn check_exact(g: &GFormulaFit, e: &Exact, periods: usize) {
     assert_eq!(g.periods().len(), periods);
     let a = g.models().covariates()[0].as_ref().unwrap();
     assert_close(&a.estimates(), &e.coefficients["A"], COEF);
-    assert_close(&g.models().outcome().estimates(), &e.coefficients["Y"], COEF);
+    assert_close(
+        &g.models().outcome().estimates(),
+        &e.coefficients["Y"],
+        COEF,
+    );
     let d = g.models().competing().unwrap();
     assert_close(&d.estimates(), &e.coefficients["D"], COEF);
     for s in 1..=3 {
@@ -638,9 +646,17 @@ fn end_of_follow_up_agrees_with_gformula() {
         assert_close(&l.estimates(), &run.coefficients["L"], COEF);
         assert_close(&z.estimates(), &run.coefficients["Z"], COEF);
         assert_close(&[z.rmse().unwrap()], &[run.rmse["Z"]], COEF);
-        assert_close(&g.models().outcome().estimates(), &run.coefficients[y], COEF);
+        assert_close(
+            &g.models().outcome().estimates(),
+            &run.coefficients[y],
+            COEF,
+        );
         if !binary {
-            assert_close(&[g.models().outcome().rmse().unwrap()], &[run.rmse[y]], COEF);
+            assert_close(
+                &[g.models().outcome().rmse().unwrap()],
+                &[run.rmse[y]],
+                COEF,
+            );
         }
         assert_close(&[g.observed()[0].unwrap()], &[run.observed], COUNTS);
         for (s, point) in run.mc.iter().enumerate() {
@@ -719,7 +735,11 @@ fn deterministic_end_of_follow_up_matches_gformula() {
         .unwrap();
         let z = g.models().covariates()[0].as_ref().unwrap();
         assert_close(&z.estimates(), &exact.coefficients["Z"], COEF);
-        assert_close(&g.models().outcome().estimates(), &exact.coefficients[y], COEF);
+        assert_close(
+            &g.models().outcome().estimates(),
+            &exact.coefficients[y],
+            COEF,
+        );
         for s in 1..=2 {
             let v = g.strategies()[s].value()[0].estimate().unwrap();
             assert_close(&[v], &[exact.value[s]], DETERMINISTIC);
@@ -799,7 +819,11 @@ fn two_periods_match_the_exact_g_formula() {
         &t.coefficients["A"],
         COEF,
     );
-    assert_close(&g.models().outcome().estimates(), &t.coefficients["Y"], COEF);
+    assert_close(
+        &g.models().outcome().estimates(),
+        &t.coefficients["Y"],
+        COEF,
+    );
     assert_close(
         &g.models().competing().unwrap().estimates(),
         &t.coefficients["D"],

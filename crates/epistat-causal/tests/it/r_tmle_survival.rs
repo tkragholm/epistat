@@ -141,7 +141,8 @@ fn matches_the_hand_written_estimator() {
             let want = if k < 4 {
                 s.numbers[k]
             } else {
-                let r = rule::conversion(got.influence(), combinations[k - 4], s.cluster.as_deref());
+                let r =
+                    rule::conversion(got.influence(), combinations[k - 4], s.cluster.as_deref());
                 s.numbers[k] * r.sqrt()
             };
             let tol = 8.0 * EPS * s.lipschitz[k] + 16.0 * cells * EPS * want.abs().max(1.0);
@@ -163,10 +164,12 @@ fn matches_the_hand_written_estimator() {
         }
         // Targeting stopped by its rule, at the mean R found.
         let stop = (n as f64).sqrt() * (n as f64).ln();
-        for ((g, w), se) in got.score().iter().zip(&s.scores).zip([
-            contrast.mean1.se.unwrap(),
-            contrast.mean0.se.unwrap(),
-        ]) {
+        for ((g, w), se) in got
+            .score()
+            .iter()
+            .zip(&s.scores)
+            .zip([contrast.mean1.se.unwrap(), contrast.mean0.se.unwrap()])
+        {
             assert!(g.abs() <= se / stop, "{}: score {g}", s.name);
             let tol = 8.0 * EPS * s.lipschitz[2] + 16.0 * cells * EPS;
             assert!((g - w).abs() <= tol, "{}: score {g} against {w}", s.name);

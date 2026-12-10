@@ -15,11 +15,11 @@
 //! predictions only the fluctuation's term is left.
 
 use epistat_causal::CaseWeights;
+use epistat_causal::Estimand;
 use epistat_causal::aipw::ArmPredictions;
 use epistat_causal::engine::{AipwInput, CrossFitInput, CrossFitOptions, cross_fit};
 use epistat_causal::superlearner::{FoldAssignment, GlmLearner};
 use epistat_causal::tmle::{Fluctuation, OutcomeModel, Tmle, TmleFit};
-use epistat_causal::Estimand;
 use epistat_glm::Family;
 use epistat_linalg::Mat;
 use epistat_testkit::load_json;

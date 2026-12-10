@@ -10,14 +10,12 @@ use epistat_causal::engine::{
 };
 use epistat_causal::gcomputation::{Gcomputation, RegressionForm};
 use epistat_causal::ipw::{Ipw, IpwFit};
-use epistat_causal::{
-    CaseWeights, Concept, Error, Estimand, FitError, PropensityRule,
-};
+use epistat_causal::{CaseWeights, Concept, Error, Estimand, FitError, PropensityRule};
 use epistat_core::{Classify, Level, OpenProbability, Table, Tidy, VarianceKind};
-use epistat_linalg::design::Terms;
 use epistat_glm::engine::GlmData;
 use epistat_glm::{Family, Glm, Link};
 use epistat_linalg::Mat;
+use epistat_linalg::design::Terms;
 
 fn input<'a>(
     d: &'a point_data::Data,

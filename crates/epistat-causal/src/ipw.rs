@@ -85,8 +85,8 @@ use epistat_glm::Family;
 use epistat_glm::engine::GlmData;
 use epistat_glm::propensity::{Propensity, PropensityWeights as GlmPropensityWeights};
 use epistat_inference::Influence;
-use epistat_linalg::design::{Intercept, Terms};
 use epistat_linalg::Mat;
+use epistat_linalg::design::{Intercept, Terms};
 
 use crate::balancing::{
     BalanceWeights, GroupSummary, MeanDifference, OutcomeOptions, WeightVariance,

@@ -351,8 +351,14 @@ impl Aipw {
             cluster: self.cluster.as_deref(),
             cluster_order: self.cluster_order,
             terms: vec![
-                (self.outcome_terms.as_ref().unwrap_or(&self.terms), Model::Outcome),
-                (self.propensity_terms.as_ref().unwrap_or(&self.terms), Model::Propensity),
+                (
+                    self.outcome_terms.as_ref().unwrap_or(&self.terms),
+                    Model::Outcome,
+                ),
+                (
+                    self.propensity_terms.as_ref().unwrap_or(&self.terms),
+                    Model::Propensity,
+                ),
             ],
             missing: self.missing,
         };

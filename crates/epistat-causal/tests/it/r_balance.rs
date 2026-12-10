@@ -283,15 +283,14 @@ fn entropy_balancing_matches_weightit_and_the_own_solver() {
     for case in &r.ebal {
         let cols = balance_columns(d.raw().as_ref(), case.moments, case.int).unwrap();
         assert_eq!(cols.ncols(), case.ncol, "{}", case.name);
-        let res = opts(&case.estimand).fit_data(
-            &EntropyInput {
+        let res = opts(&case.estimand)
+            .fit_data(&EntropyInput {
                 treatment: &t,
                 covariates: cols.as_ref(),
                 sample_weight: case.use_s.then(|| CaseWeights::new(&d.s).expect("weights")),
                 base_weight: case.use_q.then_some(&d.q[..]),
-            },
-        )
-        .unwrap();
+            })
+            .unwrap();
         assert!(res.max_imbalance() <= 1e-12, "{}", case.name);
         assert_weights(
             res.weights(),
@@ -324,15 +323,14 @@ fn entropy_balancing_matches_the_ebal_package() {
     let d = &r.main;
     let t = d.treatment();
     let case = r.ebal.iter().find(|c| c.name == "att_m1_q").unwrap();
-    let res = opts("ATT").fit_data(
-        &EntropyInput {
+    let res = opts("ATT")
+        .fit_data(&EntropyInput {
             treatment: &t,
             covariates: d.raw().as_ref(),
             sample_weight: None,
             base_weight: Some(&d.q),
-        },
-    )
-    .unwrap();
+        })
+        .unwrap();
     let controls: Vec<f64> = (0..t.len())
         .filter(|&i| !t[i])
         .map(|i| res.weights()[i])
@@ -372,16 +370,15 @@ fn an_unreachable_target_is_refused_where_weightit_returns_unbalanced_weights() 
         1 => d.x2[i],
         _ => r.infeasible.x3[i],
     });
-    let err = opts("ATT").fit_data(
-        &EntropyInput {
+    let err = opts("ATT")
+        .fit_data(&EntropyInput {
             treatment: &t,
             covariates: c.as_ref(),
             sample_weight: None,
             base_weight: None,
-        },
-    )
-    .unwrap_err()
-    .into_error();
+        })
+        .unwrap_err()
+        .into_error();
     assert!(
         matches!(err, epistat_causal::Error::Infeasible { .. }),
         "{err}"
@@ -482,15 +479,14 @@ fn the_stacked_variance_of_entropy_balancing_is_the_infinitesimal_jackknife() {
     let means = Mat::from_fn(n, 2, |i, j| f64::from(u8::from((d.a[i] > 0.5) == (j == 1))));
     for (ijs, design) in [(&r.ij_ebal, &reg), (&r.ij_ebal_means, &means)] {
         for ij in ijs {
-            let res = opts(&ij.estimand).fit_data(
-                &EntropyInput {
+            let res = opts(&ij.estimand)
+                .fit_data(&EntropyInput {
                     treatment: &t,
                     covariates: d.raw().as_ref(),
                     sample_weight: Some(CaseWeights::new(&d.s).expect("weights")),
                     base_weight: Some(&d.q),
-                },
-            )
-            .unwrap();
+                })
+                .unwrap();
             let fit = res
                 .balance()
                 .weighted_regression(&d.y, design.as_ref(), None, WeightVariance::Estimated)
@@ -552,14 +548,13 @@ fn cbps_matches_the_package_and_the_own_solver() {
     let x = d.design();
     let n = t.len();
     for case in &r.cbps {
-        let res = cbps_opts(&case.att, &case.ident, case.twostep, case.std).fit_data(
-            &CbpsInput {
+        let res = cbps_opts(&case.att, &case.ident, case.twostep, case.std)
+            .fit_data(&CbpsInput {
                 treatment: &t,
                 design: x.as_ref(),
                 sample_weight: case.use_s.then(|| CaseWeights::new(&d.s).expect("weights")),
-            },
-        )
-        .unwrap();
+            })
+            .unwrap();
         let k = 4.0_f64;
         let flip = case.att == "ATC";
         let pkg: Vec<f64> = case
@@ -654,14 +649,14 @@ fn cbps_from_the_package_start_is_the_package() {
     let n = t.len();
     let mut checked = 0;
     for case in r.cbps.iter().filter(|case| case.twostep) {
-        let res = cbps_opts(&case.att, &case.ident, case.twostep, case.std).start(TwoStepStart::Package).fit_data(
-            &CbpsInput {
+        let res = cbps_opts(&case.att, &case.ident, case.twostep, case.std)
+            .start(TwoStepStart::Package)
+            .fit_data(&CbpsInput {
                 treatment: &t,
                 design: x.as_ref(),
                 sample_weight: case.use_s.then(|| CaseWeights::new(&d.s).expect("weights")),
-            },
-        )
-        .unwrap();
+            })
+            .unwrap();
         let scale = res.start_scale().expect("the package's start has a scale");
         assert!((0.8..=1.1).contains(&scale), "{}: scale {scale}", case.name);
         let flip = case.att == "ATC";
@@ -766,14 +761,13 @@ fn the_stacked_variance_of_the_continuously_updated_cbps_is_the_infinitesimal_ja
         _ => d.x1[i],
     });
     for ij in &updated.ij_cbps_cu {
-        let res = cbps_opts(&ij.estimand, "over", false, ij.std.unwrap()).fit_data(
-            &CbpsInput {
+        let res = cbps_opts(&ij.estimand, "over", false, ij.std.unwrap())
+            .fit_data(&CbpsInput {
                 treatment: &t,
                 design: x.as_ref(),
                 sample_weight: Some(CaseWeights::new(&d.s).expect("weights")),
-            },
-        )
-        .unwrap();
+            })
+            .unwrap();
         let fit = res
             .balance()
             .weighted_regression(&d.y, reg.as_ref(), None, WeightVariance::Estimated)
@@ -797,15 +791,14 @@ fn the_stacked_standard_error_agrees_with_a_bootstrap_that_refits_the_weights() 
     let t = d.treatment();
     let x = d.design();
     for b in &r.boot_ebal {
-        let res = opts(&b.estimand).fit_data(
-            &EntropyInput {
+        let res = opts(&b.estimand)
+            .fit_data(&EntropyInput {
                 treatment: &t,
                 covariates: d.raw().as_ref(),
                 sample_weight: None,
                 base_weight: None,
-            },
-        )
-        .unwrap();
+            })
+            .unwrap();
         let md = res
             .balance()
             .mean_difference_with(
@@ -820,14 +813,13 @@ fn the_stacked_standard_error_agrees_with_a_bootstrap_that_refits_the_weights() 
         check_boot(&md.contrast().difference, b, "ebal");
     }
     for b in &r.boot_cbps {
-        let res = cbps_opts(&b.estimand, b.ident.as_deref().unwrap(), true, true).fit_data(
-            &CbpsInput {
+        let res = cbps_opts(&b.estimand, b.ident.as_deref().unwrap(), true, true)
+            .fit_data(&CbpsInput {
                 treatment: &t,
                 design: x.as_ref(),
                 sample_weight: None,
-            },
-        )
-        .unwrap();
+            })
+            .unwrap();
         let md = res
             .balance()
             .mean_difference_with(

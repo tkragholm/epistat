@@ -2,12 +2,12 @@
 //! structural model fitted with them.
 
 use epistat_core::{
-    Acceptances, CaseWeights, Col, CodeOrder, Diagnostics, Estimator, FitError, Fitted, Glance,
-    FitPolicy, Level, Missing, Panel, Probability, Role, Table, WeightKind, Weights,
+    Acceptances, CaseWeights, CodeOrder, Col, Diagnostics, Estimator, FitError, FitPolicy, Fitted,
+    Glance, Level, Missing, Panel, Probability, Role, Table, WeightKind, Weights,
 };
 use epistat_glm::Family;
-use epistat_stats::weighted::ProbabilityBounds;
 use epistat_linalg::design::{Intercept, Terms};
+use epistat_stats::weighted::ProbabilityBounds;
 
 use super::{
     ModelForm, MsmInput, PeriodInput, PeriodOptions, PeriodWeights, TreatmentHistory,
@@ -24,7 +24,10 @@ fn per_unit(what: &'static str, values: &[f64], key: &Panel<'_>) -> Result<Vec<f
         .map(|(_, rows)| {
             let first = values[rows.start];
             if values[rows].iter().any(|&v| v.to_bits() != first.to_bits()) {
-                return Err(Error::invalid(what, "the value is the same in every row of a unit"));
+                return Err(Error::invalid(
+                    what,
+                    "the value is the same in every row of a unit",
+                ));
             }
             Ok(first)
         })
@@ -168,7 +171,12 @@ impl MsmWeights {
         let period = crate::bind::periods(table, period)?;
         let key = Panel::new(unit.codes().values(), &period).map_err(Error::from)?;
         let treatment = binary(table, "treatment", treatment)?;
-        let denominator = design(table, &self.denominator, Intercept::Included, Model::Propensity)?;
+        let denominator = design(
+            table,
+            &self.denominator,
+            Intercept::Included,
+            Model::Propensity,
+        )?;
         let numerator = self
             .numerator
             .as_ref()
@@ -296,7 +304,11 @@ impl Fitted for PeriodWeights {
     /// One row per row of the table: `period`, `treatment`, `weight`,
     /// `plain` and, with a numerator model, `stabilised`.
     fn to_table(&self) -> Table<'static> {
-        let periods: Vec<i64> = self.period_of_row.iter().map(|&p| self.periods[p]).collect();
+        let periods: Vec<i64> = self
+            .period_of_row
+            .iter()
+            .map(|&p| self.periods[p])
+            .collect();
         let mut table = Table::builder()
             .col("period", Col::from_vec(periods))
             .col("treatment", self.treatment.clone())
@@ -321,7 +333,11 @@ impl core::fmt::Display for PeriodWeights {
             self.n_units()
         )?;
         if let Some(q) = WeightQuantiles::new(&self.weights) {
-            write!(f, "weights {:.4} to {:.4}, mean {:.4}", q.min, q.max, q.mean)?;
+            write!(
+                f,
+                "weights {:.4} to {:.4}, mean {:.4}",
+                q.min, q.max, q.mean
+            )?;
             match q.effective_sample_size {
                 Some(ess) => writeln!(f, ", effective sample size {ess:.1}")?,
                 None => writeln!(f)?,
@@ -486,7 +502,11 @@ impl MsmOutcome {
                     .iter()
                     .enumerate()
                     .map(|(u, &start)| {
-                        let end = weights.unit_start.get(u + 1).copied().unwrap_or(codes.len());
+                        let end = weights
+                            .unit_start
+                            .get(u + 1)
+                            .copied()
+                            .unwrap_or(codes.len());
                         if codes[start..end].iter().any(|&c| c != codes[start]) {
                             return Err(Error::invalid(
                                 "cluster",

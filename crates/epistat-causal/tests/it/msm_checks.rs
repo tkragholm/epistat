@@ -15,10 +15,7 @@ use epistat_glm::engine::GlmData;
 use epistat_linalg::Mat;
 use epistat_linalg::design::Terms;
 
-fn period_weights(
-    input: &PeriodInput<'_>,
-    spec: &MsmWeights,
-) -> Result<PeriodWeights, Error> {
+fn period_weights(input: &PeriodInput<'_>, spec: &MsmWeights) -> Result<PeriodWeights, Error> {
     spec.fit_data(input).map_err(FitError::into_error)
 }
 

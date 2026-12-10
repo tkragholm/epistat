@@ -47,9 +47,7 @@ fn estimators_without_clusters_are_the_same_on_every_pool() {
             outcome: &s.yb,
             ..input
         };
-        let fit = Tsri::new(Family::Binomial)
-            .fit_data(&binary)
-            .expect("tsri");
+        let fit = Tsri::new(Family::Binomial).fit_data(&binary).expect("tsri");
         out.extend(fit.estimates());
         out.extend(fit.covariance().as_slice().iter().flatten());
         out

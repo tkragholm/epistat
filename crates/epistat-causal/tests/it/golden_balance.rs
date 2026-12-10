@@ -52,8 +52,18 @@ fn outputs() -> Vec<(String, Vec<f64>)> {
         out.push((format!("entropy {name}"), v));
     }
     for (name, target, identification, start) in [
-        ("ate exact", Estimand::Ate, Identification::Exact, TwoStepStart::Package),
-        ("att over", Estimand::Att, Identification::Over, TwoStepStart::Package),
+        (
+            "ate exact",
+            Estimand::Ate,
+            Identification::Exact,
+            TwoStepStart::Package,
+        ),
+        (
+            "att over",
+            Estimand::Att,
+            Identification::Over,
+            TwoStepStart::Package,
+        ),
         (
             "atc over updated",
             Estimand::Atc,

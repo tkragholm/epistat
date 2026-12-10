@@ -101,8 +101,8 @@ use epistat_core::{
     Acceptances, CaseWeights, CodeOrder, Diagnostics, Estimator, FitError, FitPolicy, Level,
     Missing, Table, Weights,
 };
-use epistat_linalg::design::Terms;
 use epistat_glm::{Family, Link};
+use epistat_linalg::design::Terms;
 use epistat_linalg::{Mat, MatRef};
 
 use super::marginal::{FittedModel, MarginalMediation, NestedMeans, finish};

@@ -1,9 +1,9 @@
 //! The simulated data of the thread and golden tests.
 
 use epistat_causal::CaseWeights;
-use epistat_causal::{Estimate, Seed};
 use epistat_causal::aipw::AipwFit;
 use epistat_causal::engine::GlmInput;
+use epistat_causal::{Estimate, Seed};
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
 

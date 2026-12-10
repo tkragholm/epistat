@@ -337,7 +337,13 @@ pub fn gformula_mediation(
 
     let n = prepared.persons();
     let ones = vec![1.0; n];
-    let fitted = fit::fit_all(&prepared, covariates, outcome, &ones, options.nuisance_policy)?;
+    let fitted = fit::fit_all(
+        &prepared,
+        covariates,
+        outcome,
+        &ones,
+        options.nuisance_policy,
+    )?;
     let point_seed = replicate_seed(options.seed, 0);
     let sources = simulate::sources(&ones, options.simulated, point_seed);
     let point = simulate::run_nested(

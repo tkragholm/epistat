@@ -128,8 +128,14 @@ fn cross_fitting_keeps_clusters_together_and_cv_tmle_with_equal_folds_is_tmle() 
     let cv = spec.fit_cross_validated(&given, fitted.fold()).unwrap();
     let pooled = spec.fit_predictions(&given).unwrap();
     for (a, b) in [
-        (cv.contrast().mean1.estimate, pooled.contrast().mean1.estimate),
-        (cv.contrast().mean0.estimate, pooled.contrast().mean0.estimate),
+        (
+            cv.contrast().mean1.estimate,
+            pooled.contrast().mean1.estimate,
+        ),
+        (
+            cv.contrast().mean0.estimate,
+            pooled.contrast().mean0.estimate,
+        ),
     ] {
         // Sums of 3000 terms in two orders.
         assert!((a - b).abs() <= 3000.0 * f64::EPSILON, "{a} against {b}");

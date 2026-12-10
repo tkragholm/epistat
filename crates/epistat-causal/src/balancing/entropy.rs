@@ -124,7 +124,7 @@ pub struct EntropyInput<'a> {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct EntropyOptions {
     /// The population to balance to: the ATE, ATT or ATC. Another
-            /// estimand is refused at the fit.
+    /// estimand is refused at the fit.
     pub estimand: Estimand,
     /// The largest standardised difference between the weighted means and the
     /// target that is accepted. The default is `1e-10`.
@@ -391,7 +391,10 @@ impl core::fmt::Display for EntropyBalanceFit {
             f,
             "Entropy balancing weights",
             &self.balance.estimand(),
-            &[("treated", self.balance.treated()), ("controls", self.balance.controls())],
+            &[
+                ("treated", self.balance.treated()),
+                ("controls", self.balance.controls()),
+            ],
             &self.diagnostics,
         )
     }

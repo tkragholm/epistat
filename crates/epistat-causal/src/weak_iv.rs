@@ -149,12 +149,12 @@
 //!    endogenous variable. Obs Stud. 2021;7(2):1-24.
 
 use epistat_core::{
-    Acceptances, CodeOrder, Diagnostics, Estimator, FitError, Fitted, Glance, Level, Missing,
-    InputError, NullDistribution, Table, Test, Vcov, VarianceKind, Weights,
+    Acceptances, CodeOrder, Diagnostics, Estimator, FitError, Fitted, Glance, InputError, Level,
+    Missing, NullDistribution, Table, Test, VarianceKind, Vcov, Weights,
 };
-use epistat_linalg::design::Terms;
 use epistat_inference::Clusters;
 use epistat_inference::sandwich::{SandwichType, meat_from};
+use epistat_linalg::design::Terms;
 use epistat_linalg::{Mat, MatRef};
 use epistat_optim::root::Itp;
 use epistat_stats::dist::{chi_square, f};
@@ -427,7 +427,10 @@ fn form(s: [f64; 3], b: [f64; 2]) -> f64 {
 /// for more than one endogenous regressor or a variance other than the
 /// model-based and the robust; [`Error::Singular`] for covariates or
 /// instruments of deficient rank.
-pub(crate) fn anderson_rubin(input: &IvInput<'_>, opts: &AndersonRubinOptions) -> Result<AndersonRubinFit> {
+pub(crate) fn anderson_rubin(
+    input: &IvInput<'_>,
+    opts: &AndersonRubinOptions,
+) -> Result<AndersonRubinFit> {
     let r = reduced_form(input)?;
     let (l, df) = (r.l as f64, r.df as f64);
     let alpha = opts.level.alpha_value();
@@ -595,7 +598,12 @@ pub(crate) fn conditional_lr(input: &IvInput<'_>, opts: &ClrOptions) -> Result<C
     let lr = (lambda - qt).max(0.0);
     let p_value = conditional_p(lr, qt, r.l, df);
     let test = if r.l == 1 {
-        Test::new(Some(lr), Some(1.0), Some(p_value), NullDistribution::F { df2: df })
+        Test::new(
+            Some(lr),
+            Some(1.0),
+            Some(p_value),
+            NullDistribution::F { df2: df },
+        )
     } else {
         Test::new(Some(lr), None, Some(p_value), NullDistribution::Exact)
     };
@@ -742,7 +750,6 @@ fn gauss_kronrod(g: impl Fn(f64) -> f64, a: f64, b: f64, relative: f64) -> f64 {
     }
     total
 }
-
 
 /// The test and its set as one long, owned table of one row: `statistic`,
 /// `df`, `p_value`, and `lower` and `upper` of the set, null where it is not
@@ -1092,7 +1099,10 @@ impl Clr {
     /// [`Error::Invalid`] for more than one endogenous regressor or
     /// clusters; [`Error::Singular`] for covariates or instruments of
     /// deficient rank or a residual cross product matrix that is singular.
-    pub fn fit_data(&self, input: &IvInput<'_>) -> core::result::Result<ClrFit, FitError<ClrFit, Error>> {
+    pub fn fit_data(
+        &self,
+        input: &IvInput<'_>,
+    ) -> core::result::Result<ClrFit, FitError<ClrFit, Error>> {
         let opts = ClrOptions {
             null: self.null,
             level: self.level,

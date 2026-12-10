@@ -59,7 +59,10 @@ impl<'d, 't> GFormulaData<'d, 't> {
         let period = crate::bind::periods(table, period)?;
         Panel::new(&unit, &period)?;
         let read = |names: &[&str], role| -> Result<Vec<Vec<f64>>> {
-            names.iter().map(|name| numbers(table, role, name)).collect()
+            names
+                .iter()
+                .map(|name| numbers(table, role, name))
+                .collect()
         };
         Ok(Self {
             table,
@@ -92,9 +95,15 @@ impl<'d, 't> GFormulaData<'d, 't> {
     ///
     /// [`Error::Invalid`] for a name not among the time-varying variables.
     pub fn time_varying(&self, name: &str) -> Result<usize> {
-        self.time_varying_names.iter().position(|n| n == name).ok_or_else(|| {
-            Error::invalid("time_varying", "a name among the time-varying variables read")
-        })
+        self.time_varying_names
+            .iter()
+            .position(|n| n == name)
+            .ok_or_else(|| {
+                Error::invalid(
+                    "time_varying",
+                    "a name among the time-varying variables read",
+                )
+            })
     }
 
     /// The column `name` of the table as an event indicator: a bool, or 0
@@ -120,7 +129,10 @@ impl<'d, 't> GFormulaData<'d, 't> {
         numbers(self.table, "outcome", name)
     }
 
-    pub(crate) fn with_periods<R>(&self, f: impl FnOnce(&PersonPeriods<'_>) -> Result<R>) -> Result<R> {
+    pub(crate) fn with_periods<R>(
+        &self,
+        f: impl FnOnce(&PersonPeriods<'_>) -> Result<R>,
+    ) -> Result<R> {
         let baseline: Vec<&[f64]> = self.baseline.iter().map(Vec::as_slice).collect();
         let time_varying: Vec<&[f64]> = self.time_varying.iter().map(Vec::as_slice).collect();
         let data = PersonPeriods {

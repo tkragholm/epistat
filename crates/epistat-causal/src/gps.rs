@@ -108,14 +108,14 @@
 //! 5. Greifer N. WeightIt: weighting for covariate balance in observational
 //!    studies. R package, version 2.1.0.
 
-use epistat_core::{
-    Acceptances, CaseWeights, CodeOrder, Diagnostics, Estimand, Estimator, FitError, FitPolicy, Stabilisation,
-    Fitted, Glance, Level, Missing, Table, Weights,
-};
 use epistat_core::role::Role;
-use epistat_linalg::design::{Intercept, Terms};
+use epistat_core::{
+    Acceptances, CaseWeights, CodeOrder, Diagnostics, Estimand, Estimator, FitError, FitPolicy,
+    Fitted, Glance, Level, Missing, Stabilisation, Table, Weights,
+};
 use epistat_glm::engine::MultinomData;
 use epistat_glm::{Family, Glm, Link, Multinom};
+use epistat_linalg::design::{Intercept, Terms};
 use epistat_linalg::{Mat, MatRef};
 use epistat_simd::math;
 use epistat_stats::sum::Compensated;
@@ -310,7 +310,10 @@ impl Gps {
     /// treatment does not have; [`Error::Linalg`] for a design that cannot
     /// be built; [`Error::Unsupported`] for frequency weights; and the
     /// errors of [`fit_data`](Self::fit_data).
-    pub fn fit(&self, data: &Table<'_>) -> core::result::Result<GpsWeights, FitError<GpsWeights, Error>> {
+    pub fn fit(
+        &self,
+        data: &Table<'_>,
+    ) -> core::result::Result<GpsWeights, FitError<GpsWeights, Error>> {
         self.fit_counted(data, None)
     }
 
@@ -331,7 +334,8 @@ impl Gps {
                 let coded = Role::new("treatment", treatment)
                     .code(table, CodeOrder::Natural)
                     .map_err(Error::from)?;
-                let levels: Vec<usize> = coded.codes().values().iter().map(|&c| c as usize).collect();
+                let levels: Vec<usize> =
+                    coded.codes().values().iter().map(|&c| c as usize).collect();
                 let focal = match &self.estimand {
                     GpsEstimand::Ate => None,
                     GpsEstimand::Att(label) => Some(
@@ -343,7 +347,10 @@ impl Gps {
                                     .is_some_and(|l| l.to_string() == *label)
                             })
                             .ok_or_else(|| {
-                                Error::invalid("estimand", "the focal level is not a level of the treatment")
+                                Error::invalid(
+                                    "estimand",
+                                    "the focal level is not a level of the treatment",
+                                )
                             })?,
                     ),
                 };
@@ -409,7 +416,10 @@ impl Estimator for Gps {
     type Fit = GpsWeights;
     type Error = Error;
 
-    fn fit(&self, data: &Table<'_>) -> core::result::Result<GpsWeights, FitError<GpsWeights, Error>> {
+    fn fit(
+        &self,
+        data: &Table<'_>,
+    ) -> core::result::Result<GpsWeights, FitError<GpsWeights, Error>> {
         Self::fit(self, data)
     }
 
@@ -459,7 +469,9 @@ impl Fitted for GpsWeights {
 impl core::fmt::Display for GpsWeights {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         let names: Vec<String> = if self.levels.is_some() {
-            (0..self.groups.len()).map(|k| format!("level {k}")).collect()
+            (0..self.groups.len())
+                .map(|k| format!("level {k}"))
+                .collect()
         } else {
             vec!["everyone".to_owned()]
         };

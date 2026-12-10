@@ -521,10 +521,10 @@ pub fn gformula_values(fit: &GFormulaMediation) -> Vec<f64> {
         fit.proportion_mediated(),
     ] {
         for e in q {
-            let interval = e
-                .interval()
-                .copied()
-                .unwrap_or(Interval::new(None, None, Level::default()));
+            let interval =
+                e.interval()
+                    .copied()
+                    .unwrap_or(Interval::new(None, None, Level::default()));
             out.extend([
                 e.estimate().unwrap_or(f64::NAN),
                 e.monte_carlo_se().unwrap_or(f64::NAN),

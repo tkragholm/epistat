@@ -264,8 +264,7 @@ fn one_step_score_converges_with_the_step() {
             })
             .collect();
         let last = runs.last().unwrap();
-        let curvature =
-            2.0 * last.n_used() as f64 * last.contrast().difference.se.unwrap().powi(2);
+        let curvature = 2.0 * last.n_used() as f64 * last.contrast().difference.se.unwrap().powi(2);
         for (r, &h) in runs.iter().zip(&steps) {
             let &Targeting::OneStep { steps: k, .. } = r.targeting() else {
                 panic!("targeting");

@@ -5,8 +5,8 @@
 
 use crate::mediation_sim::{Confounded, simulate_confounded};
 
-use epistat_causal::engine::{InterventionalInput, MediationInput};
 use epistat_causal::Estimand;
+use epistat_causal::engine::{InterventionalInput, MediationInput};
 use epistat_causal::ipw::{Ipw, IpwInput};
 use epistat_causal::mediation::{
     ExposureLevels, MarginalMediation, MediateInterventional, MediateWeighting, Regression,
@@ -221,8 +221,8 @@ fn rules_of_the_methods_are_refused() {
         assert_eq!(error.code(), Concept::Domain, "{what}: {error}");
     }
     for nodes in [0, 101] {
-        let error = mediate_interventional(&interventional().quadrature_nodes(nodes), &inter)
-            .unwrap_err();
+        let error =
+            mediate_interventional(&interventional().quadrature_nodes(nodes), &inter).unwrap_err();
         assert_eq!(error.code(), Concept::Domain, "nodes {nodes}: {error}");
     }
 }
@@ -260,8 +260,8 @@ fn equal_levels_are_inverse_probability_weighting() {
         })
         .expect("ipw");
     for form in [WeightingForm::MediatorRatio, WeightingForm::ExposureModels] {
-        let fit = mediate_weighting(&weighting().form(form), &weighting_input(&d))
-            .expect("weighting");
+        let fit =
+            mediate_weighting(&weighting().form(form), &weighting_input(&d)).expect("weighting");
         assert_effects_add_up(&fit);
         // The same Hájek means with the propensity model in the variance;
         // the propensity models are fitted to different rules of

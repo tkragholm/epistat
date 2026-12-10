@@ -223,10 +223,10 @@ use epistat_core::{
     EffectScale, Estimate, Estimator, FitError, Fitted, Glance, InputError, Level, Missing,
     NullDistribution, Table, Test, Tidy, VarianceKind, Weights,
 };
-use epistat_linalg::design::{Design, Intercept, Terms};
 use epistat_glm::{Family, Glm};
 use epistat_inference::sandwich::{SandwichType, meat, sandwich_with_inverse};
 use epistat_inference::{Clusters, Influence, InfluenceScale, Keys};
+use epistat_linalg::design::{Design, Intercept, Terms};
 use epistat_linalg::{
     Attempt, BlockSum, Factor, Mat, MatRef, Method, ROW_BLOCK, block_scaled_gram, weighted_gram,
     weighted_xtz, xtv,
@@ -591,7 +591,12 @@ fn f_test(restricted: f64, full: f64, df1: usize, df2: usize) -> Test {
     let (d1, d2) = (df1 as f64, df2 as f64);
     let statistic = (df2 > 0 && full > 0.0).then(|| ((restricted - full) / d1) / (full / d2));
     let p_value = statistic.map(|f| epistat_stats::dist::f::sf(f, d1, d2));
-    Test::new(statistic, Some(d1), p_value, NullDistribution::F { df2: d2 })
+    Test::new(
+        statistic,
+        Some(d1),
+        p_value,
+        NullDistribution::F { df2: d2 },
+    )
 }
 
 /// The inverse of a factorised symmetric matrix, made exactly symmetric.
@@ -1526,19 +1531,31 @@ impl IvRoles<'_> {
     /// 0 and 1; the covariates with an intercept; the endogenous regressors
     /// and the instruments with each factor and bool coded against its
     /// reference level and no column of ones, since the covariates hold it.
-    pub(crate) fn bind<'t>(&self, table: &Table<'t>, counts: Option<&[u32]>) -> Result<BoundIv<'t>> {
+    pub(crate) fn bind<'t>(
+        &self,
+        table: &Table<'t>,
+        counts: Option<&[u32]>,
+    ) -> Result<BoundIv<'t>> {
         let outcome = outcome_column(table, required("outcome", self.outcome)?)?;
         if self.endogenous.is_empty() {
             return Err(InputError::RoleNotSet { role: "endogenous" }.into());
         }
         if self.instruments.is_empty() {
-            return Err(InputError::RoleNotSet { role: "instruments" }.into());
+            return Err(InputError::RoleNotSet {
+                role: "instruments",
+            }
+            .into());
         }
         Ok(BoundIv {
             outcome,
             endogenous: design(table, self.endogenous, Intercept::Absorbed, Model::Outcome)?,
             covariates: design(table, self.covariates, Intercept::Included, Model::Outcome)?,
-            instruments: design(table, self.instruments, Intercept::Absorbed, Model::FirstStage)?,
+            instruments: design(
+                table,
+                self.instruments,
+                Intercept::Absorbed,
+                Model::FirstStage,
+            )?,
             weights: WeightRole::read(table, self.weights, counts)?,
             clusters: crate::bind::clusters(table, self.cluster, self.cluster_order)?,
         })
@@ -1672,7 +1689,10 @@ impl TwoSls {
     /// unless [`Missing::DropRows`] is set; [`Error::Linalg`] for a design
     /// that cannot be built; [`Error::Unsupported`] for frequency weights;
     /// and the errors of [`fit_data`](Self::fit_data).
-    pub fn fit(&self, data: &Table<'_>) -> core::result::Result<TwoSlsFit, FitError<TwoSlsFit, Error>> {
+    pub fn fit(
+        &self,
+        data: &Table<'_>,
+    ) -> core::result::Result<TwoSlsFit, FitError<TwoSlsFit, Error>> {
         self.fit_counted(data, None)
     }
 
@@ -1811,7 +1831,10 @@ impl WaldIv {
     /// column missing or of a kind its role cannot read and a null unless
     /// [`Missing::DropRows`] is set; [`Error::Unsupported`] for frequency
     /// weights; and the errors of [`fit_data`](Self::fit_data).
-    pub fn fit(&self, data: &Table<'_>) -> core::result::Result<WaldIvFit, FitError<WaldIvFit, Error>> {
+    pub fn fit(
+        &self,
+        data: &Table<'_>,
+    ) -> core::result::Result<WaldIvFit, FitError<WaldIvFit, Error>> {
         self.fit_counted(data, None)
     }
 
@@ -1824,7 +1847,12 @@ impl WaldIv {
         let endogenous = required("endogenous", self.endogenous.as_deref())?;
         let instrument = required("instrument", self.instrument.as_deref())?;
         let read = columns(
-            &[Some(outcome), Some(endogenous), Some(instrument), self.cluster.as_deref()],
+            &[
+                Some(outcome),
+                Some(endogenous),
+                Some(instrument),
+                self.cluster.as_deref(),
+            ],
             self.weights.as_ref(),
             &[],
         );
@@ -2031,7 +2059,12 @@ impl Tsri {
         let mut fit = self.fit_data(&bound.input()?)?;
         fit.names = bound
             .names()
-            .chain(bound.endogenous_names().iter().map(|name| format!("residual({name})")))
+            .chain(
+                bound
+                    .endogenous_names()
+                    .iter()
+                    .map(|name| format!("residual({name})")),
+            )
             .collect();
         fit.diagnostics = kept.record(fit.diagnostics);
         fit.rows = kept.rows().map(<[usize]>::to_vec);
@@ -2052,7 +2085,10 @@ impl Tsri {
     /// [`Error::SearchFailed`] and [`Error::Fit`] for a second-stage fit that
     /// has an aliased column, does not converge or has an outcome outside the
     /// family's support.
-    pub fn fit_data(&self, input: &IvInput<'_>) -> core::result::Result<TsriFit, FitError<TsriFit, Error>> {
+    pub fn fit_data(
+        &self,
+        input: &IvInput<'_>,
+    ) -> core::result::Result<TsriFit, FitError<TsriFit, Error>> {
         let opts = TsriOptions {
             family: self.family,
             level: self.level,

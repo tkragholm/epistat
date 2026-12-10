@@ -135,12 +135,12 @@
 //!    incidence of rare outcomes. Stat Med. 2018;37(2):280-93.
 
 use epistat_core::{
-    Acceptances, CaseWeights, CodeOrder, Contrast, Diagnostics, Estimator, FitError, Fitted,
-    FitPolicy, Glance, Level, Matrix, Missing, Role, Table, Weights,
+    Acceptances, CaseWeights, CodeOrder, Contrast, Diagnostics, Estimator, FitError, FitPolicy,
+    Fitted, Glance, Level, Matrix, Missing, Role, Table, Weights,
 };
-use epistat_linalg::design::{Intercept, Terms};
 use epistat_glm::{Family, Glm, Link};
 use epistat_inference::{ClusterRule, Clusters, Influence, InfluenceScale, Keys};
+use epistat_linalg::design::{Intercept, Terms};
 use epistat_linalg::{Mat, MatRef};
 
 use super::fluctuation::{self, Logistic};
@@ -513,7 +513,10 @@ fn check_matrix(
 /// [`Error::Infeasible`] for a round whose score equation has no finite root
 /// and a targeted hazard of 1; [`Error::SearchFailed`] for targeting that does
 /// not meet its rule.
-pub(crate) fn tmle_survival(input: &SurvivalInput<'_>, opts: &SurvivalOptions) -> Result<SurvivalTmle> {
+pub(crate) fn tmle_survival(
+    input: &SurvivalInput<'_>,
+    opts: &SurvivalOptions,
+) -> Result<SurvivalTmle> {
     let n = input.treatment.len();
     if n == 0 {
         return Err(empty("treatment"));
@@ -897,7 +900,8 @@ pub(crate) fn tmle_survival_glm(
         .iter()
         .map(|&b| f64::from(u8::from(b)))
         .collect();
-    let propensity_coefficients = fit_logistic(input.propensity, &a, &w, Model::Propensity, opts.policy)?;
+    let propensity_coefficients =
+        fit_logistic(input.propensity, &a, &w, Model::Propensity, opts.policy)?;
     let z = input.propensity;
     let propensity = expits(
         (0..n)
@@ -1146,7 +1150,12 @@ impl TmleSurvival {
             )
         })?;
         let read = columns(
-            &[Some(time), Some(event), Some(treatment), self.cluster.as_deref()],
+            &[
+                Some(time),
+                Some(event),
+                Some(treatment),
+                self.cluster.as_deref(),
+            ],
             self.weights.as_ref(),
             &[&self.terms],
         );
@@ -1178,7 +1187,9 @@ impl TmleSurvival {
         let clusters = crate::bind::clusters(table, self.cluster.as_deref(), self.cluster_order)?;
         let last = time.iter().copied().max().unwrap_or(0);
         if self.horizon_index > last {
-            return Err(Error::invalid("horizon_index", "at most the last interval observed").into());
+            return Err(
+                Error::invalid("horizon_index", "at most the last interval observed").into(),
+            );
         }
         let event = event.values();
         let censored = (0..time.len()).any(|i| time[i] < last && !event[i]);
@@ -1196,7 +1207,11 @@ impl TmleSurvival {
         let censoring_fill =
             |i: usize, k: usize, a: bool, out: &mut [f64]| censoring.fill(i, k, a, out);
         let z = Mat::from_fn(time.len(), 1 + covariates.x().ncols(), |i, j| {
-            if j == 0 { 1.0 } else { covariates.x()[(i, j - 1)] }
+            if j == 0 {
+                1.0
+            } else {
+                covariates.x()[(i, j - 1)]
+            }
         });
         let input = SurvivalGlmInput {
             time: &time,

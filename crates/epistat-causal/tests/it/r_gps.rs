@@ -21,8 +21,8 @@
 //! The balance statistics are sums of the weights times the covariates
 //! divided by a scale, so they move as the weights.
 
-use epistat_causal::balancing::WeightVariance;
 use epistat_causal::CaseWeights;
+use epistat_causal::balancing::WeightVariance;
 use epistat_causal::engine::{GpsInput, GpsTreatment};
 use epistat_causal::gps::{Gps, GpsEstimand, GpsWeights};
 use epistat_core::Stabilisation;
@@ -90,14 +90,17 @@ fn fit(r: &Reference, s: &Scenario) -> GpsWeights {
             .weighted
             .then(|| CaseWeights::new(&r.sw).expect("weights")),
     };
-    Gps::new(s.focal.map_or(GpsEstimand::Ate, |k| GpsEstimand::Att(k.to_string())))
-        .stabilisation(if s.stabilize {
-            Stabilisation::Marginal
-        } else {
-            Stabilisation::None
-        })
-        .fit_data(&input)
-        .expect("gps_weights")
+    Gps::new(
+        s.focal
+            .map_or(GpsEstimand::Ate, |k| GpsEstimand::Att(k.to_string())),
+    )
+    .stabilisation(if s.stabilize {
+        Stabilisation::Marginal
+    } else {
+        Stabilisation::None
+    })
+    .fit_data(&input)
+    .expect("gps_weights")
 }
 
 fn largest(m: &[Vec<f64>]) -> f64 {

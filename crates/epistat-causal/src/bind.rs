@@ -266,12 +266,20 @@ pub(crate) fn clusters<'t>(
 }
 
 /// The column of a numeric role.
-pub(crate) fn numeric<'t>(table: &Table<'t>, role: &'static str, name: &str) -> Result<Col<'t, f64>> {
+pub(crate) fn numeric<'t>(
+    table: &Table<'t>,
+    role: &'static str,
+    name: &str,
+) -> Result<Col<'t, f64>> {
     Ok(Role::new(role, name).numeric(table)?)
 }
 
 /// The column of a binary role: a bool, or 0 and 1.
-pub(crate) fn binary<'t>(table: &Table<'t>, role: &'static str, name: &str) -> Result<Col<'t, bool>> {
+pub(crate) fn binary<'t>(
+    table: &Table<'t>,
+    role: &'static str,
+    name: &str,
+) -> Result<Col<'t, bool>> {
     Ok(Role::new(role, name).binary(table)?)
 }
 

@@ -35,7 +35,11 @@ fn entropy_balancing_matches_the_target_moments_exactly() {
                 base_weight: Some(&sim.q),
             })
             .unwrap();
-        assert!(r.max_imbalance() <= 1e-10, "{target:?} {}", r.max_imbalance());
+        assert!(
+            r.max_imbalance() <= 1e-10,
+            "{target:?} {}",
+            r.max_imbalance()
+        );
         let w = &r.balance().weights();
         let all: Vec<usize> = (0..sim.a.len()).collect();
         let tr: Vec<usize> = all.iter().copied().filter(|&i| sim.a[i]).collect();
@@ -65,7 +69,10 @@ fn entropy_balancing_matches_the_target_moments_exactly() {
             }
         }
         let size: f64 = tgt.iter().map(|&i| sim.s[i]).sum();
-        for (g, summary) in [(false, r.balance().controls()), (true, r.balance().treated())] {
+        for (g, summary) in [
+            (false, r.balance().controls()),
+            (true, r.balance().treated()),
+        ] {
             if summary.weighted() {
                 assert!((summary.sum() - size).abs() <= 1e-9 * size, "{g}");
             }
@@ -144,13 +151,12 @@ fn entropy_balancing_refuses_a_hull_problem_without_a_marginal_cause() {
 fn entropy_balancing_refuses_constant_and_collinear_columns() {
     let sim = balance_sim::simulate(300);
     let constant = Mat::from_fn(300, 2, |i, j| if j == 0 { sim.c[(i, 0)] } else { 3.0 });
-    let r = EntropyBalance::new(Estimand::Ate).fit_data(
-        &EntropyInput {
+    let r = EntropyBalance::new(Estimand::Ate)
+        .fit_data(&EntropyInput {
             covariates: constant.as_ref(),
             ..base(&sim)
-        },
-    )
-    .map_err(FitError::into_error);
+        })
+        .map_err(FitError::into_error);
     assert!(
         matches!(r, Err(Error::Invalid { index: Some(1), .. })),
         "{r:?}"
@@ -158,13 +164,12 @@ fn entropy_balancing_refuses_constant_and_collinear_columns() {
     let collinear = Mat::from_fn(300, 2, |i, j| {
         sim.c[(i, 0)] * (1.0 + f64::from(u8::try_from(j).unwrap()))
     });
-    let r = EntropyBalance::new(Estimand::Ate).fit_data(
-        &EntropyInput {
+    let r = EntropyBalance::new(Estimand::Ate)
+        .fit_data(&EntropyInput {
             covariates: collinear.as_ref(),
             ..base(&sim)
-        },
-    )
-    .map_err(FitError::into_error);
+        })
+        .map_err(FitError::into_error);
     assert!(matches!(r, Err(Error::Aliased { column: 1, .. })), "{r:?}");
 }
 
@@ -174,34 +179,28 @@ fn entropy_balancing_refuses_bad_inputs() {
     let short = vec![1.0; 99];
     // A column of the wrong length is refused by the estimator; the values
     // themselves are checked when the weights are built.
-    let r = EntropyBalance::new(Estimand::Ate).fit_data(
-        &EntropyInput {
-            sample_weight: Some(CaseWeights::new(&short).expect("weights")),
-            ..base(&sim)
-        },
-    );
+    let r = EntropyBalance::new(Estimand::Ate).fit_data(&EntropyInput {
+        sample_weight: Some(CaseWeights::new(&short).expect("weights")),
+        ..base(&sim)
+    });
     assert!(
         matches!(r, Err(ref e) if e.kind() == ErrorKind::Input),
         "{r:?}"
     );
     let neg: Vec<f64> = (0..100).map(|i| if i == 3 { -1.0 } else { 1.0 }).collect();
-    let r = EntropyBalance::new(Estimand::Ate).fit_data(
-        &EntropyInput {
-            base_weight: Some(&neg),
-            ..base(&sim)
-        },
-    );
+    let r = EntropyBalance::new(Estimand::Ate).fit_data(&EntropyInput {
+        base_weight: Some(&neg),
+        ..base(&sim)
+    });
     assert!(
         matches!(r, Err(ref e) if e.kind() == ErrorKind::Input),
         "{r:?}"
     );
     let all_treated = vec![true; 100];
-    let r = EntropyBalance::new(Estimand::Ate).fit_data(
-        &EntropyInput {
-            treatment: &all_treated,
-            ..base(&sim)
-        },
-    );
+    let r = EntropyBalance::new(Estimand::Ate).fit_data(&EntropyInput {
+        treatment: &all_treated,
+        ..base(&sim)
+    });
     assert!(r.is_err());
 }
 
@@ -261,7 +260,9 @@ fn a_case_weight_of_two_is_a_repeated_row() {
                 },
             )
             .unwrap();
-        assert!((d1.contrast().difference.estimate - d2.contrast().difference.estimate).abs() <= 1e-9);
+        assert!(
+            (d1.contrast().difference.estimate - d2.contrast().difference.estimate).abs() <= 1e-9
+        );
     }
     // CBPS, over identified.
     let x2 = Mat::from_fn(
@@ -304,7 +305,11 @@ fn cbps_balances_the_weighted_groups_and_flips_for_the_controls() {
                 sample_weight: Some(CaseWeights::new(&sim.s).expect("weights")),
             })
             .unwrap();
-        assert!(r.max_imbalance() <= 1e-8, "{target:?} {}", r.max_imbalance());
+        assert!(
+            r.max_imbalance() <= 1e-8,
+            "{target:?} {}",
+            r.max_imbalance()
+        );
         assert!(r.objective().is_none() && r.start().is_none());
         for g in [r.balance().controls(), r.balance().treated()] {
             assert!((g.sum() - 1.0).abs() <= 1e-12);

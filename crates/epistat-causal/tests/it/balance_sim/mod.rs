@@ -55,7 +55,12 @@ pub fn flatten(w: &BalanceWeights, s: &Simulated) -> Vec<f64> {
     use epistat_causal::balancing::{OutcomeOptions, WeightVariance};
     let mut out = w.weights().to_vec();
     for g in [w.controls(), w.treated()] {
-        out.extend([g.sum(), g.min(), g.max(), g.effective_sample_size().unwrap_or(0.0)]);
+        out.extend([
+            g.sum(),
+            g.min(),
+            g.max(),
+            g.effective_sample_size().unwrap_or(0.0),
+        ]);
     }
     let mut extra = Vec::new();
     for variance in [WeightVariance::Estimated, WeightVariance::Fixed] {

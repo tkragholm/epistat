@@ -354,7 +354,10 @@ fn robust_anderson_rubin_matches_sandwich() {
                     .sandwich(sandwich)
                     .fit_data(&d.input())
                     .expect("anderson_rubin");
-                let (got, want) = (fit.test().statistic().expect("statistic"), robust.statistic[j]);
+                let (got, want) = (
+                    fit.test().statistic().expect("statistic"),
+                    robust.statistic[j],
+                );
                 let rel = 4.0 * d0 * robust.amplification[j];
                 assert!(
                     (got - want).abs() <= rel * want,
@@ -381,7 +384,10 @@ fn robust_anderson_rubin_matches_sandwich() {
                         };
                         assert_set(&format!("{what}: robust set"), got, want, root);
                     }
-                    _ => assert!(fit.set().is_none(), "{what}: no set with several instruments"),
+                    _ => assert!(
+                        fit.set().is_none(),
+                        "{what}: no set with several instruments"
+                    ),
                 }
             }
         }
@@ -439,9 +445,7 @@ fn conditional_lr_matches_ivmodel() {
         // R's sets at the cut-off -/+ uniroot's tolerance: the distance of
         // their ends from those of the tight set bounds ivmodel's error, and
         // 1e-9 of it the error of the cut-offs of both tight sets.
-        let fit = Clr::new()
-            .fit_data(&d.input())
-            .expect("conditional_lr");
+        let fit = Clr::new().fit_data(&d.input()).expect("conditional_lr");
         let got = fit.set().expect("a set");
         let ends: Vec<f64> = [&s.clr_set_low, &s.clr_set_high]
             .iter()

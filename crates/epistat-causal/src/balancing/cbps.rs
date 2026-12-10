@@ -203,8 +203,8 @@ use epistat_simd::math;
 
 use super::{BalanceWeights, Nuisance, compensated, resolve_weights, summarise};
 use epistat_core::{
-    Acceptances, CaseWeights, Diagnostics, Estimand, Estimator, FitError, FitPolicy,
-    Fitted, Glance, Level, Missing, Table, Weights,
+    Acceptances, CaseWeights, Diagnostics, Estimand, Estimator, FitError, FitPolicy, Fitted,
+    Glance, Level, Missing, Table, Weights,
 };
 use epistat_linalg::design::{Intercept, Terms};
 
@@ -303,7 +303,6 @@ pub(crate) struct CbpsOptions {
     /// refused unless accepted.
     pub policy: FitPolicy,
 }
-
 
 epistat_core::spec! {
     /// The covariate balancing propensity score for a binary treatment, as
@@ -544,7 +543,10 @@ impl core::fmt::Display for CbpsFit {
             f,
             "Covariate balancing propensity score weights",
             &self.balance.estimand(),
-            &[("treated", self.balance.treated()), ("controls", self.balance.controls())],
+            &[
+                ("treated", self.balance.treated()),
+                ("controls", self.balance.controls()),
+            ],
             &self.diagnostics,
         )
     }
@@ -1174,7 +1176,11 @@ impl Problem {
     /// the iterations and whether the conditions met the tolerance. A point
     /// at the iteration limit or where no step is accepted is returned as
     /// not converged.
-    fn just_identified(&self, start: &[f64], opts: &CbpsOptions) -> Result<(Vec<f64>, usize, bool)> {
+    fn just_identified(
+        &self,
+        start: &[f64],
+        opts: &CbpsOptions,
+    ) -> Result<(Vec<f64>, usize, bool)> {
         let k = self.k();
         let mut beta = start.to_vec();
         let mut f = self.potential(&beta);

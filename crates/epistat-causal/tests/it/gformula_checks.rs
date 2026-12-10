@@ -187,8 +187,12 @@ fn bootstrap_limits_follow_the_method() {
         p.strategies()[1].value()[2].se()
     );
     assert_ne!(
-        g.strategies()[1].value()[2].interval().and_then(|i| i.lower),
-        p.strategies()[1].value()[2].interval().and_then(|i| i.lower)
+        g.strategies()[1].value()[2]
+            .interval()
+            .and_then(|i| i.lower),
+        p.strategies()[1].value()[2]
+            .interval()
+            .and_then(|i| i.lower)
     );
     // The reference's own difference is 0 in every replicate.
     assert_eq!(g.strategies()[0].difference()[2].se(), Some(0.0));

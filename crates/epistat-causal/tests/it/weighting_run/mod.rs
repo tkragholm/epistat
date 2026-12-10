@@ -63,7 +63,10 @@ pub fn gps(s: &Simulated) -> Vec<f64> {
             .expect("regression");
         regression(&r, &mut out);
         for b in w.balance(s.c.as_ref()).expect("balance") {
-            out.extend([b.before().unwrap_or(f64::NAN), b.after().unwrap_or(f64::NAN)]);
+            out.extend([
+                b.before().unwrap_or(f64::NAN),
+                b.after().unwrap_or(f64::NAN),
+            ]);
         }
     }
     out

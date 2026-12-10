@@ -83,7 +83,11 @@ fn hajek_means_match_weightit() {
     let n = d.n as f64;
     let z = Mat::from_fn(d.n, 3, |i, j| [1.0, d.x1[i], d.x2[i]][j]);
     for s in &r.scenarios {
-        let treatment: Vec<f64> = d.treatment.iter().map(|&a| f64::from(u8::from(a))).collect();
+        let treatment: Vec<f64> = d
+            .treatment
+            .iter()
+            .map(|&a| f64::from(u8::from(a)))
+            .collect();
         let mut builder = GlmData::builder(z.as_ref(), &treatment);
         if s.weighted {
             builder = builder.weights(CaseWeights::new(&d.weight).expect("weights"));

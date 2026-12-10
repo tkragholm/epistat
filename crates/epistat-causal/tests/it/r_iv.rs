@@ -493,9 +493,7 @@ fn gaussian_residual_inclusion_is_two_stage_least_squares() {
         weight: None,
         cluster: None,
     };
-    let control = Tsri::new(Family::Gaussian)
-        .fit_data(&input)
-        .expect("tsri");
+    let control = Tsri::new(Family::Gaussian).fit_data(&input).expect("tsri");
     let tsls = TwoSls::new()
         .sandwich(SandwichType::Unadjusted)
         .fit_data(&input)

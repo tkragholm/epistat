@@ -47,8 +47,8 @@
 pub(crate) mod forms;
 
 use epistat_core::{
-    Diagnostics, Estimator, FitError, Fitted, Glance, Missing, OpenProbability,
-    PropensityRule, Table, Weights,
+    Diagnostics, Estimator, FitError, Fitted, Glance, Missing, OpenProbability, PropensityRule,
+    Table, Weights,
 };
 use epistat_linalg::design::Terms;
 use epistat_stats::weighted::ProbabilityBounds;
@@ -272,11 +272,13 @@ impl Cells {
     }
 }
 
-
 /// The bounds that count as outside the overlap: those of a trimming or a
 /// truncation, none for no rule.
 fn count_bounds(rule: PropensityRule) -> Result<ProbabilityBounds> {
-    match (crate::choices::trimming(rule)?, crate::choices::truncation(rule)?) {
+    match (
+        crate::choices::trimming(rule)?,
+        crate::choices::truncation(rule)?,
+    ) {
         (Some(bounds), _) | (None, Some(bounds)) => Ok(bounds),
         (None, None) => Ok(ProbabilityBounds::new(
             epistat_core::Probability::new(0.0).expect("0 is a probability"),
@@ -289,9 +291,7 @@ fn count_bounds(rule: PropensityRule) -> Result<ProbabilityBounds> {
 /// The rule of thumb of Crump and others (2009): propensities outside
 /// `[0.1, 0.9]` are counted.
 fn crump_rule() -> PropensityRule {
-    PropensityRule::trim_symmetric(
-        OpenProbability::new(0.1).expect("0.1 is an open probability"),
-    )
+    PropensityRule::trim_symmetric(OpenProbability::new(0.1).expect("0.1 is an open probability"))
 }
 
 /// The quantile probabilities of the overlap summary by default.
@@ -362,7 +362,11 @@ impl PropensityOverlap {
     pub fn fit(&self, data: &Table<'_>) -> core::result::Result<Overlap, FitError<Overlap, Error>> {
         let treatment = required("treatment", self.treatment.as_deref())?;
         let propensity = required("propensity", self.propensity.as_deref())?;
-        let read = columns(&[Some(treatment), Some(propensity)], self.weights.as_ref(), &[]);
+        let read = columns(
+            &[Some(treatment), Some(propensity)],
+            self.weights.as_ref(),
+            &[],
+        );
         let kept = Kept::of(data, &read, self.missing, None)?;
         let table = kept.table(data);
         let a = binary(table, "treatment", treatment)?;
@@ -439,17 +443,37 @@ impl Fitted for Overlap {
         let mut table = Table::builder()
             .col(
                 "arm",
-                arms.iter().map(|(name, _)| (*name).to_owned()).collect::<Vec<String>>(),
+                arms.iter()
+                    .map(|(name, _)| (*name).to_owned())
+                    .collect::<Vec<String>>(),
             )
-            .col("n", arms.iter().map(|(_, a)| a.n as f64).collect::<Vec<f64>>())
-            .col("weight", arms.iter().map(|(_, a)| a.weight).collect::<Vec<f64>>())
+            .col(
+                "n",
+                arms.iter().map(|(_, a)| a.n as f64).collect::<Vec<f64>>(),
+            )
+            .col(
+                "weight",
+                arms.iter().map(|(_, a)| a.weight).collect::<Vec<f64>>(),
+            )
             .col("min", arms.iter().map(|(_, a)| a.min).collect::<Vec<f64>>())
             .col("max", arms.iter().map(|(_, a)| a.max).collect::<Vec<f64>>())
-            .col("n_below", arms.iter().map(|(_, a)| a.n_below as f64).collect::<Vec<f64>>())
-            .col("n_above", arms.iter().map(|(_, a)| a.n_above as f64).collect::<Vec<f64>>())
+            .col(
+                "n_below",
+                arms.iter()
+                    .map(|(_, a)| a.n_below as f64)
+                    .collect::<Vec<f64>>(),
+            )
+            .col(
+                "n_above",
+                arms.iter()
+                    .map(|(_, a)| a.n_above as f64)
+                    .collect::<Vec<f64>>(),
+            )
             .col(
                 "n_outside_support",
-                arms.iter().map(|(_, a)| a.n_outside_support as f64).collect::<Vec<f64>>(),
+                arms.iter()
+                    .map(|(_, a)| a.n_outside_support as f64)
+                    .collect::<Vec<f64>>(),
             );
         for (j, p) in self.probabilities.iter().enumerate() {
             let values: Vec<f64> = arms.iter().map(|(_, a)| a.quantiles[j]).collect();
@@ -627,10 +651,34 @@ impl Fitted for Cells {
         };
         Table::builder()
             .col("cell", self.empty.iter().map(cell).collect::<Vec<String>>())
-            .col("n_treated", self.empty.iter().map(|c| c.n_treated as f64).collect::<Vec<f64>>())
-            .col("n_controls", self.empty.iter().map(|c| c.n_controls as f64).collect::<Vec<f64>>())
-            .col("weight_treated", self.empty.iter().map(|c| c.weight_treated).collect::<Vec<f64>>())
-            .col("weight_controls", self.empty.iter().map(|c| c.weight_controls).collect::<Vec<f64>>())
+            .col(
+                "n_treated",
+                self.empty
+                    .iter()
+                    .map(|c| c.n_treated as f64)
+                    .collect::<Vec<f64>>(),
+            )
+            .col(
+                "n_controls",
+                self.empty
+                    .iter()
+                    .map(|c| c.n_controls as f64)
+                    .collect::<Vec<f64>>(),
+            )
+            .col(
+                "weight_treated",
+                self.empty
+                    .iter()
+                    .map(|c| c.weight_treated)
+                    .collect::<Vec<f64>>(),
+            )
+            .col(
+                "weight_controls",
+                self.empty
+                    .iter()
+                    .map(|c| c.weight_controls)
+                    .collect::<Vec<f64>>(),
+            )
             .build()
             .expect("the columns of the cell table have one length and distinct names")
     }

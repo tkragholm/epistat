@@ -211,8 +211,8 @@ use epistat_core::{
     Acceptances, CaseWeights, CodeOrder, Coefficients, Covariance, Diagnostics, EffectScale,
     Estimator, FitError, FitPolicy, Glance, Level, Missing, Table, Tidy, VarianceKind, Weights,
 };
-use epistat_linalg::design::{Design, Intercept, Terms};
 use epistat_glm::{Family, Link};
+use epistat_linalg::design::{Design, Intercept, Terms};
 use epistat_linalg::{Attempt, Mat, MatRef, Method, inverse};
 use epistat_simd::math::{exp, expit, ln};
 use epistat_stats::sum::Compensated;
@@ -1193,7 +1193,12 @@ impl GEstimation {
             .map(|s| -> Result<BoundStage<'_>> {
                 Ok(BoundStage {
                     treatment: outcome_column(table, &s.treatment)?,
-                    propensity: design(table, &s.propensity, Intercept::Included, Model::Propensity)?,
+                    propensity: design(
+                        table,
+                        &s.propensity,
+                        Intercept::Included,
+                        Model::Propensity,
+                    )?,
                     blip: design(table, &s.blip, Intercept::Included, Model::Outcome)?,
                     treatment_free: design(
                         table,
@@ -1232,7 +1237,12 @@ impl GEstimation {
             bound
                 .iter()
                 .enumerate()
-                .flat_map(|(k, s)| s.blip.names().iter().map(move |n| format!("stage{}.{n}", k + 1)))
+                .flat_map(|(k, s)| {
+                    s.blip
+                        .names()
+                        .iter()
+                        .map(move |n| format!("stage{}.{n}", k + 1))
+                })
                 .collect(),
         );
         fit.diagnostics = kept.record(fit.diagnostics);
@@ -1259,7 +1269,10 @@ impl GEstimation {
     /// association model missing with the logit blip or given with another;
     /// [`Error::SearchFailed`] for a stage of a log or logit blip whose
     /// Newton iteration does not converge.
-    pub fn fit_data(&self, input: &GestInput<'_>) -> core::result::Result<Gest, FitError<Gest, Error>> {
+    pub fn fit_data(
+        &self,
+        input: &GestInput<'_>,
+    ) -> core::result::Result<Gest, FitError<Gest, Error>> {
         let opts = GestOptions {
             variance: self.variance,
             scale: self.scale,

@@ -14,8 +14,8 @@ use epistat_causal::ipw::Ipw;
 use epistat_causal::positivity::ArmOverlap;
 use epistat_causal::{CaseWeights, Contrast, Estimand, Influence, PropensityRule};
 use epistat_core::OpenProbability;
-use epistat_glm::engine::GlmData;
 use epistat_glm::Family;
+use epistat_glm::engine::GlmData;
 use epistat_linalg::Mat;
 
 /// The designs with the treatment set to 1 and 0: intercept, treatment, the
@@ -206,7 +206,11 @@ pub fn positivity(s: &sim::Simulated) -> Vec<f64> {
         weight,
     })
     .unwrap();
-    out.extend([cells.n_cells() as f64, cells.n_persons() as f64, cells.weight()]);
+    out.extend([
+        cells.n_cells() as f64,
+        cells.n_persons() as f64,
+        cells.weight(),
+    ]);
     for c in cells.empty() {
         out.extend(c.codes().iter().map(|&k| f64::from(k)));
         out.extend([

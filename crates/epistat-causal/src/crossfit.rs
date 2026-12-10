@@ -466,7 +466,12 @@ impl CrossFit {
         Ok(self.run(data, outcome, propensity)?)
     }
 
-    fn run(&self, data: &Table<'_>, outcome: &dyn Learner, propensity: &dyn Learner) -> Result<CrossFitFit> {
+    fn run(
+        &self,
+        data: &Table<'_>,
+        outcome: &dyn Learner,
+        propensity: &dyn Learner,
+    ) -> Result<CrossFitFit> {
         let mut roles = Roles {
             outcome: self.outcome.as_deref(),
             treatment: self.treatment.as_deref(),

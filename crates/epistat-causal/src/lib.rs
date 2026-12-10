@@ -253,14 +253,14 @@ pub mod superlearner;
 pub mod tmle;
 pub mod weak_iv;
 
+pub use aipw::{Aipw, AipwFit};
+pub use balancing::{Cbps, CbpsFit, EntropyBalance, EntropyBalanceFit};
 pub use choices::{PredictionRange, PropensityRule, Support};
+pub use crossfit::{CrossFit, CrossFitFit};
 pub use epistat_core::{Bootstrap, CaseWeights, Contrast, Estimand, Estimate, Level, Panel, Seed};
 pub use epistat_inference::{ClusterRule, Clusters, Influence, KeyedBy};
 pub use epistat_stats::weighted::ProbabilityBounds;
 pub use error::{Error, Model, Result};
-pub use aipw::{Aipw, AipwFit};
-pub use balancing::{Cbps, CbpsFit, EntropyBalance, EntropyBalanceFit};
-pub use crossfit::{CrossFit, CrossFitFit};
 pub use gcomputation::{Gcomputation, GcomputationFit};
 pub use gps::{Gps, GpsOutcome};
 pub use ipw::{Ipw, IpwFit};

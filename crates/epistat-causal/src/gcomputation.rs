@@ -115,9 +115,8 @@
 
 use epistat_core::{
     Acceptances, CaseWeights, CodeOrder, Coefficients, Contrast, Covariance, Diagnostics, Estimand,
-    Estimate,
-    Estimator, FitError, FitPolicy, Fitted, Glance, InputError, Level, Missing, Table, Tidy,
-    VarianceKind, Weights,
+    Estimate, Estimator, FitError, FitPolicy, Fitted, Glance, InputError, Level, Missing, Table,
+    Tidy, VarianceKind, Weights,
 };
 use epistat_glm::{Family, Glm, GlmFit, Link};
 use epistat_inference::Influence;
@@ -331,7 +330,11 @@ impl Gcomputation {
         let kept = Kept::of(data, &read, self.missing, counts)?;
         let table = kept.table(data);
         let bound = roles.bind(table, kept.counts(counts))?;
-        let groups = self.by.as_deref().map(|name| Groups::read(table, name)).transpose()?;
+        let groups = self
+            .by
+            .as_deref()
+            .map(|name| Groups::read(table, name))
+            .transpose()?;
         let arm = |value: bool| -> Result<Mat<f64>> {
             let counterfactual = Intervention::set(treatment, value).apply(table)?;
             bound.designs[0]
@@ -447,7 +450,13 @@ impl Gcomputation {
         propensity_design: MatRef<'_, f64>,
     ) -> core::result::Result<GcomputationFit, FitError<GcomputationFit, Error>> {
         let form = self.doubly_robust.unwrap_or(RegressionForm::Weighted);
-        let fit = regression_dr_glm(input, propensity_design, self.family, form, &self.settings())?;
+        let fit = regression_dr_glm(
+            input,
+            propensity_design,
+            self.family,
+            form,
+            &self.settings(),
+        )?;
         Ok(self.finished(fit))
     }
 }
@@ -665,7 +674,13 @@ impl core::fmt::Display for GcomputationFit {
         crate::fitted::display_contrast(f, &title, &self.contrast, &self.diagnostics)?;
         for group in &self.subgroups {
             writeln!(f)?;
-            writeln!(f, "Within {} = {} (n = {})", self.spec.by.as_deref().unwrap_or("by"), group.level, group.n)?;
+            writeln!(
+                f,
+                "Within {} = {} (n = {})",
+                self.spec.by.as_deref().unwrap_or("by"),
+                group.level,
+                group.n
+            )?;
             match f.precision() {
                 Some(d) => write!(f, "{:.d$}", group.contrast)?,
                 None => write!(f, "{}", group.contrast)?,
@@ -882,7 +897,13 @@ fn gcomputation_glm(
         let cluster = clusters(input.cluster, n)?;
         for (code, level) in groups.labels.iter().enumerate() {
             let target: Vec<f64> = (0..n)
-                .map(|i| if groups.codes[i] as usize == code { p.target[i] } else { 0.0 })
+                .map(|i| {
+                    if groups.codes[i] as usize == code {
+                        p.target[i]
+                    } else {
+                        0.0
+                    }
+                })
                 .collect();
             let positive = (0..n).filter(|&i| p.omega[i] * target[i] > 0.0).count();
             if positive == 0 {
@@ -892,7 +913,10 @@ fn gcomputation_glm(
                     "a level with no persons of positive weight in the population of the estimand",
                 ));
             }
-            let within = Prepared { target, ..p.clone() };
+            let within = Prepared {
+                target,
+                ..p.clone()
+            };
             let (s, columns) = standardised(&within)?;
             let influence = influence(
                 [columns.column(0), columns.column(1)],
@@ -933,7 +957,9 @@ impl Groups {
         let labels = (0..coded.n_codes())
             .map(|code| {
                 let code = u32::try_from(code).expect("codes are u32");
-                coded.label(code).map_or_else(String::new, |label| label.to_string())
+                coded
+                    .label(code)
+                    .map_or_else(String::new, |label| label.to_string())
             })
             .collect();
         Ok(Self {

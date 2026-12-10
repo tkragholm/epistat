@@ -77,7 +77,12 @@ fn rules_of_the_method_are_refused() {
     let no_intercept = Mat::from_fn(N, 1, |i, _| x(i));
     let att = |focal: &str| GpsEstimand::Att(focal.to_string());
     let cases: [(&str, GpsTreatment<'_>, &Mat<f64>, GpsEstimand); 6] = [
-        ("one level", GpsTreatment::Levels(&one), &d, GpsEstimand::Ate),
+        (
+            "one level",
+            GpsTreatment::Levels(&one),
+            &d,
+            GpsEstimand::Ate,
+        ),
         (
             "a level without persons",
             GpsTreatment::Levels(&gap),

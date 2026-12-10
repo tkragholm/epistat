@@ -9,7 +9,7 @@ use epistat_causal::engine::{IvInput, WaldInput};
 use epistat_causal::iv::{Tsri, TwoSls, WaldIv};
 use epistat_causal::weak_iv::{AndersonRubin, Clr, ConfidenceSet};
 use epistat_causal::{CaseWeights, Concept, Error, FitError, SandwichType};
-use epistat_core::{Classify, Tidy, Vcov, VarianceKind};
+use epistat_core::{Classify, Tidy, VarianceKind, Vcov};
 use epistat_glm::Family;
 use epistat_linalg::Mat;
 use epistat_testkit::{BadInput, assert_rejects_bad_input_with_codes};
@@ -324,10 +324,7 @@ fn the_weak_instrument_tests_refuse_what_they_do_not_do() {
         cluster: Some(&cluster),
         ..input(&y, &d)
     };
-    let error = Clr::new()
-        .fit_data(&clustered)
-        .unwrap_err()
-        .into_error();
+    let error = Clr::new().fit_data(&clustered).unwrap_err().into_error();
     assert_eq!(error.code(), Concept::Domain, "{error}");
     // A cluster-robust variance needs the clusters.
     let error = AndersonRubin::new()
@@ -383,14 +380,9 @@ fn the_tests_reject_the_ends_of_their_sets_at_their_level() {
         cluster: Some(&cluster),
         ..input(&y, &d)
     };
-    let cases = [
-        (input(&y, &d), Vcov::ModelBased),
-        (robust, Vcov::Cluster),
-    ];
+    let cases = [(input(&y, &d), Vcov::ModelBased), (robust, Vcov::Cluster)];
     for (i, vcov) in cases {
-        let spec = AndersonRubin::new()
-            .vcov(vcov)
-            .sandwich(SandwichType::Hc1);
+        let spec = AndersonRubin::new().vcov(vcov).sandwich(SandwichType::Hc1);
         let fit = spec.fit_data(&i).unwrap();
         let set = fit.set().expect("a set");
         let ends = ends(set);

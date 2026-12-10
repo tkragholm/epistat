@@ -158,10 +158,13 @@ fn family(name: &str) -> Family {
 }
 
 fn spec(s: &Scenario, family: Family) -> Aipw {
-    let rule = s.trunc.as_ref().map_or(PropensityRule::None, |t| PropensityRule::Truncate {
-        lower: OpenProbability::new(t[0]).unwrap(),
-        upper: OpenProbability::new(t[1]).unwrap(),
-    });
+    let rule = s
+        .trunc
+        .as_ref()
+        .map_or(PropensityRule::None, |t| PropensityRule::Truncate {
+            lower: OpenProbability::new(t[0]).unwrap(),
+            upper: OpenProbability::new(t[1]).unwrap(),
+        });
     Aipw::new(target(&s.target), family).propensity_rule(rule)
 }
 

@@ -238,9 +238,8 @@ pub mod survival;
 
 use epistat_core::{
     Acceptances, CaseWeights, CodeOrder, Coefficients, Contrast, Covariance, Diagnostics, Estimand,
-    Estimate,
-    Estimator, FitError, FitPolicy, Fitted, Glance, Level, Missing, OpenProbability, Probability,
-    Table, Tidy, VarianceKind, Weights,
+    Estimate, Estimator, FitError, FitPolicy, Fitted, Glance, Level, Missing, OpenProbability,
+    Probability, Table, Tidy, VarianceKind, Weights,
 };
 use epistat_glm::{Family, Glm, GlmFit, Link};
 use epistat_inference::{ClusterRule, Influence};
@@ -507,8 +506,14 @@ impl Tmle {
             cluster: self.cluster.as_deref(),
             cluster_order: self.cluster_order,
             terms: vec![
-                (self.outcome_terms.as_ref().unwrap_or(&self.terms), Model::Outcome),
-                (self.propensity_terms.as_ref().unwrap_or(&self.terms), Model::Propensity),
+                (
+                    self.outcome_terms.as_ref().unwrap_or(&self.terms),
+                    Model::Outcome,
+                ),
+                (
+                    self.propensity_terms.as_ref().unwrap_or(&self.terms),
+                    Model::Propensity,
+                ),
             ],
             missing: self.missing,
         };

@@ -161,20 +161,20 @@ pub use weighting::{MediateWeighting, WeightingForm};
 
 use epistat_core::{
     Acceptances, Bootstrap, CaseWeights, CodeOrder, Coded, Coefficients, Col, Covariance,
-    Diagnostics, EffectScale, Estimate, Estimator, FitError, FitPolicy, Glance, Level, Missing, Scale, Table,
-    Tidy, VarianceKind, Weights,
+    Diagnostics, EffectScale, Estimate, Estimator, FitError, FitPolicy, Glance, Level, Missing,
+    Scale, Table, Tidy, VarianceKind, Weights,
 };
-use epistat_linalg::design::{Design, Intercept, Terms};
 use epistat_glm::engine::GlmData;
 use epistat_glm::{Family, Glm, GlmFit, Link};
 use epistat_inference::bootstrap::unit_counts_of;
 use epistat_inference::interval::{Percentile, percentile};
 use epistat_inference::{Clusters, Influence, InfluenceScale, Keys};
+use epistat_linalg::design::{Design, Intercept, Terms};
 use epistat_linalg::{Mat, MatMut, congruence};
 use rayon::prelude::*;
 
-use crate::dual::Dual;
 use crate::bind::{Kept, WeightRole, columns, design, outcome_column, required};
+use crate::dual::Dual;
 use crate::error::{Error, Model, Result, empty};
 use crate::shared::{
     case_weights, check_finite, check_len, clusters, coefficient_table, compensated, finite_design,
@@ -468,7 +468,13 @@ impl MediationRoles<'_> {
     /// The rows of `data` the fit reads.
     pub(crate) fn kept<'t>(&self, data: &Table<'t>, counts: Option<&[u32]>) -> Result<Kept<'t>> {
         let read = columns(
-            &[self.outcome, self.exposure, self.mediator, self.confounder, self.cluster],
+            &[
+                self.outcome,
+                self.exposure,
+                self.mediator,
+                self.confounder,
+                self.cluster,
+            ],
             self.weights,
             &[self.covariates],
         );
@@ -515,7 +521,10 @@ impl BoundMediation<'_> {
 
     /// The engine view of the bound table, with the covariate values the
     /// effects are evaluated at.
-    pub(crate) fn input<'b>(&'b self, covariates_at: Option<&'b [f64]>) -> Result<MediationInput<'b>> {
+    pub(crate) fn input<'b>(
+        &'b self,
+        covariates_at: Option<&'b [f64]>,
+    ) -> Result<MediationInput<'b>> {
         Ok(MediationInput {
             outcome: self.outcome.values(),
             exposure: self.exposure.values(),
@@ -646,7 +655,10 @@ impl MediateRegression {
     /// [`Missing::DropRows`] is set; [`Error::Linalg`] for a design that
     /// cannot be built; [`Error::Unsupported`] for frequency weights; and
     /// the errors of [`fit_data`](Self::fit_data).
-    pub fn fit(&self, data: &Table<'_>) -> core::result::Result<Mediation, FitError<Mediation, Error>> {
+    pub fn fit(
+        &self,
+        data: &Table<'_>,
+    ) -> core::result::Result<Mediation, FitError<Mediation, Error>> {
         self.fit_counted(data, None)
     }
 

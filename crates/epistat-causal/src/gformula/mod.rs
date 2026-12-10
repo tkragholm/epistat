@@ -184,13 +184,13 @@
 //! 8. Chan TF, Golub GH, LeVeque RJ. Algorithms for computing the sample
 //!    variance: analysis and recommendations. Am Stat. 1983;37(3):242-7.
 
+pub(crate) mod closures;
 mod fit;
 mod history;
 pub(crate) mod mediation;
 mod prepare;
 mod simulate;
 mod spec;
-pub(crate) mod closures;
 pub(crate) mod table;
 
 use epistat_core::{Col, Diagnostics, Fitted, Glance, Interval, Table};
@@ -688,4 +688,3 @@ impl core::fmt::Display for GFormulaFit {
         Ok(())
     }
 }
-

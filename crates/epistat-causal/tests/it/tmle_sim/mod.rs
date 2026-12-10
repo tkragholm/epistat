@@ -3,8 +3,8 @@
 
 use epistat_causal::Estimand;
 use epistat_causal::Influence;
-use epistat_causal::aipw::Variance;
 use epistat_causal::aipw::ArmPredictions;
+use epistat_causal::aipw::Variance;
 use epistat_causal::engine::AipwInput;
 use epistat_causal::tmle::{
     Fluctuation, OutcomeModel, Targeting, Tmle, TmleFit, default_propensity_bound,
@@ -121,7 +121,11 @@ pub fn flatten(r: &TmleFit) -> Vec<f64> {
     for t in r.targeted1().iter().chain(r.targeted0()) {
         out.push(t.unwrap_or(f64::NAN));
     }
-    out.extend([r.initial().mean1(), r.initial().mean0(), r.initial().difference()]);
+    out.extend([
+        r.initial().mean1(),
+        r.initial().mean0(),
+        r.initial().difference(),
+    ]);
     out.extend(r.influence().column(0));
     out.extend(r.influence().column(1));
     out
@@ -206,7 +210,11 @@ pub fn run_survival(s: &Simulated, horizon: usize) -> Vec<f64> {
         push_estimate(&mut out, &e);
     }
     out.extend(by_person(r.influence(), n));
-    out.extend([r.initial().mean1(), r.initial().mean0(), r.initial().difference()]);
+    out.extend([
+        r.initial().mean1(),
+        r.initial().mean0(),
+        r.initial().difference(),
+    ]);
     out.extend(r.influence().column(0));
     out.extend(r.influence().column(1));
     out

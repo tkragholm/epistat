@@ -2,8 +2,8 @@
 //! propensities, and what is done with a given prediction outside the range
 //! of a binary outcome.
 
-pub use epistat_core::PropensityRule;
 use epistat_core::OpenProbability;
+pub use epistat_core::PropensityRule;
 use epistat_inference::sandwich::SandwichType;
 use epistat_stats::weighted::ProbabilityBounds;
 

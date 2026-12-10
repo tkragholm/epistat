@@ -683,7 +683,10 @@ fn observed(a: bool, p: f64) -> f64 {
 /// one; [`Error::Separation`] for a fitted probability numerically 0 or 1 in
 /// a row of a fit; [`Error::Aliased`] for a model with an aliased column, and
 /// a refusal of the nuisance policy for one that does not converge.
-pub(crate) fn period_weights(input: &PeriodInput<'_>, opts: &PeriodOptions) -> Result<PeriodWeights> {
+pub(crate) fn period_weights(
+    input: &PeriodInput<'_>,
+    opts: &PeriodOptions,
+) -> Result<PeriodWeights> {
     let key = input.key;
     let n = key.len();
     crate::shared::check_len("treatment", input.treatment.len(), n)?;
