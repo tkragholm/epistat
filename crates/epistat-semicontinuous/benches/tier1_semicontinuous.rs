@@ -11,6 +11,7 @@
 mod common;
 
 use common::{Lines, Rng, Table, Writer};
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 use epistat_semicontinuous::TwoPart;
 use epistat_semicontinuous::engine::CostData;
@@ -23,9 +24,9 @@ fn generate(n: usize) {
     for _ in 0..n {
         let x1 = 2.0 * rng.uniform() - 1.0;
         let x2 = f64::from(u8::from(rng.bernoulli(0.3)));
-        let prob = 1.0 / (1.0 + (-(0.2 + 0.8 * x1 - 0.5 * x2)).exp());
+        let prob = math::expit(0.2 + 0.8 * x1 - 0.5 * x2);
         let y = if rng.bernoulli(prob) {
-            (1.0 + 0.3 * x1 + 0.2 * x2).exp() * -rng.uniform().ln()
+            math::exp(1.0 + 0.3 * x1 + 0.2 * x2) * -math::ln(rng.uniform())
         } else {
             0.0
         };

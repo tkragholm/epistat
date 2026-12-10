@@ -4,6 +4,7 @@
 //! `tests/r/weighted_loglik.R`: 200 rows with weights 1, 2 and 3.
 
 use epistat_core::{CaseWeights, Seed};
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 use epistat_semicontinuous::compare::{Candidate, Compare, ModelComparison};
 use epistat_semicontinuous::engine::CostData;
@@ -124,9 +125,12 @@ fn a_weighted_log_likelihood_is_the_weighted_sum_of_its_terms() {
         / 6.0;
     let shape = 1.0 / phi;
     let gamma = |yi: f64| {
-        (shape - 1.0) * yi.ln() - yi / (mu * phi) - ln_gamma(shape) - shape * (mu * phi).ln()
+        (shape - 1.0) * math::ln(yi)
+            - yi / (mu * phi)
+            - ln_gamma(shape)
+            - shape * math::ln(mu * phi)
     };
-    let binomial = 6.0 * p.ln() + 4.0 * (1.0 - p).ln();
+    let binomial = 6.0 * math::ln(p) + 4.0 * math::ln(1.0 - p);
     let by_hand = binomial + 2.0 * gamma(1.5) + gamma(2.0) + 2.0 * gamma(4.0) + gamma(0.5);
     let two_part = TwoPart::new().fit_data(&data).unwrap();
     close(two_part.log_likelihood(&data).unwrap(), by_hand);

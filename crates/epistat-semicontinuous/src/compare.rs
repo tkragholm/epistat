@@ -115,6 +115,7 @@ use crate::utils::column_mat;
 use crate::variance::CostVariance;
 use crate::{Error, lognormal, tweedie, two_part};
 use epistat_core::Seed;
+use epistat_kernels::math;
 
 /// A model [`Compare`] and [`CrossValidate`] can include, the
 /// [`candidates`](Compare::candidates) setter's values.
@@ -1057,7 +1058,7 @@ fn compute_model_fit_metrics(
         let diff = yi - mui;
         mse += diff * diff;
         mae += diff.abs();
-        let log_diff = yi.max(0.0).ln_1p() - mui.max(0.0).ln_1p();
+        let log_diff = math::ln_1p(yi.max(0.0)) - math::ln_1p(mui.max(0.0));
         log_error_sq_sum += log_diff * log_diff;
         let dev = yi - mean_y;
         sst += dev * dev;

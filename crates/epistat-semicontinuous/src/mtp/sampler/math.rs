@@ -17,6 +17,7 @@ use crate::utils::{
 use epistat_core::InputError;
 
 use super::{BaselineEstimate, MIN_WEIGHT, RIDGE_L2};
+use epistat_kernels::math;
 
 pub(super) fn build_family_rows(
     row_to_family: Option<&[usize]>,
@@ -80,7 +81,7 @@ pub(super) fn proposal_factor(covariance: &Mat<f64>) -> Mat<f64> {
 }
 
 pub(super) fn should_accept(log_acceptance: f64, rng: &mut Stream) -> bool {
-    log_acceptance >= 0.0 || rng.uniform().ln() < log_acceptance
+    log_acceptance >= 0.0 || math::ln(rng.uniform()) < log_acceptance
 }
 
 /// Multiplier $\exp\left( c / \sqrt{k} \cdot (r - r^{\ast}) \right)$ of a Robbins-Monro
@@ -90,7 +91,7 @@ pub(super) fn should_accept(log_acceptance: f64, rng: &mut Stream) -> bool {
 pub(super) fn robbins_monro_factor(acceptance: f64, step: usize, tuning: MtpProposalTuning) -> f64 {
     let target = f64::midpoint(tuning.acceptance_target_low, tuning.acceptance_target_high);
     let gain = tuning.adaptation_gain / usize_to_f64(step.max(1)).sqrt();
-    (gain * (acceptance - target)).exp()
+    math::exp(gain * (acceptance - target))
 }
 
 pub(super) fn adapt_vector_scale(
@@ -261,7 +262,7 @@ pub(super) fn residual_variance_with_subject_offsets(
                     input.time[row_idx],
                     structure,
                 );
-            let residual = input.outcome[(row_idx, 0)].ln() - mean_value;
+            let residual = math::ln(input.outcome[(row_idx, 0)]) - mean_value;
             residual * residual
         })
         .collect();

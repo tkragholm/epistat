@@ -126,9 +126,7 @@ pub(crate) fn prevalence_coefficients(
     let positive = epistat_stats::sum::lanes::dot(y, weights);
     if total > 0.0 && columns > 0 {
         let p = (positive / total).clamp(min_prevalence, 1.0 - min_prevalence);
-        beta[0] = (p / (1.0 - p))
-            .ln()
-            .clamp(-LOGIT_ETA_CLAMP, LOGIT_ETA_CLAMP);
+        beta[0] = math::ln(p / (1.0 - p)).clamp(-LOGIT_ETA_CLAMP, LOGIT_ETA_CLAMP);
     }
     beta
 }
@@ -215,7 +213,7 @@ pub(crate) fn intercept_only_start(y: &[f64], weights: &[f64], p: usize) -> Vec<
     let mut beta = vec![0.0; p];
     let mean = epistat_stats::sum::lanes::dot(y, weights) / epistat_stats::sum::lanes::sum(weights);
     if p > 0 && mean > 0.0 {
-        beta[0] = mean.ln();
+        beta[0] = math::ln(mean);
     }
     beta
 }
@@ -297,7 +295,7 @@ fn elastic_net_gamma(
             let total = epistat_stats::sum::lanes::sum(weights);
             let mean = epistat_stats::sum::lanes::dot(y, weights) / total;
             if p > 0 && mean > 0.0 {
-                beta[0] = mean.ln();
+                beta[0] = math::ln(mean);
             }
             beta
         }

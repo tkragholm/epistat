@@ -28,6 +28,7 @@ use super::updates::{
     fixed_effect_block_into, update_family_effects_block, update_fixed_effects_block,
     update_kappa_block, update_random_effects_block, update_sigma_block,
 };
+use epistat_kernels::math;
 
 pub(super) fn estimate_correlated_random_effects(
     prepared: &MtpPreparedInput<'_>,
@@ -165,7 +166,7 @@ pub(super) fn initialize_estimation_state(
     let x_mean_positive = select_rows(&input.x_mean, &positive_indices);
     let outcome_positive = select_values(&input.outcome, &positive_indices);
     let log_outcome_positive = Mat::from_fn(outcome_positive.nrows(), 1, |row, _| {
-        outcome_positive[(row, 0)].ln()
+        math::ln(outcome_positive[(row, 0)])
     });
 
     let (alpha_column, _) = fit_logistic_irls_with_offset(

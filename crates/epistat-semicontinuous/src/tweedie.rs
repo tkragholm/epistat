@@ -857,6 +857,7 @@ mod tests {
     use super::*;
     use crate::utils::usize_to_f64;
     use epistat_core::CaseWeights;
+    use epistat_kernels::math;
 
     /// The fit of `x` and the outcome column `y` with the public entry
     /// point, clustered when `clusters` is given.
@@ -936,7 +937,7 @@ mod tests {
             let exposed = f64::from(u32::try_from(i % 2).unwrap());
             let lin = 1.3f64 * exposed + (0.02f64 * (cov - 1025.0) + 9.0);
             let perturb = [0.7, 1.0, 1.4][i % 3];
-            lin.exp() * perturb
+            math::exp(lin) * perturb
         });
 
         let model =
@@ -955,7 +956,7 @@ mod tests {
                 .mean,
         );
         let ratio = mean_exposed / mean_unexposed;
-        let expected = model.coefficients[1].exp();
+        let expected = math::exp(model.coefficients[1]);
 
         assert!(
             (ratio - expected).abs() / expected < 1e-6,
@@ -984,7 +985,7 @@ mod tests {
         });
         let y = Mat::from_fn(n, 1, |i, _| {
             let cov = 1000.0 + usize_to_f64(i % 40);
-            (0.01f64 * (cov - 1020.0) + 8.5).exp() * [0.8, 1.0, 1.2][i % 3]
+            math::exp(0.01f64 * (cov - 1020.0) + 8.5) * [0.8, 1.0, 1.2][i % 3]
         });
 
         let model =
@@ -1016,7 +1017,7 @@ mod tests {
         // headline. Strict strategy (the default) surfaces it directly with no ridge retry.
         let n = 50;
         let x = Mat::from_fn(n, 1, |_, _| 1.0); // intercept-only
-        let y = Mat::from_fn(n, 1, |_, _| 34.0_f64.exp());
+        let y = Mat::from_fn(n, 1, |_, _| math::exp(34.0_f64));
         let result = fit_tweedie(x.as_ref(), y.as_ref(), None, 2.0, TweedieOptions::default());
         assert!(
             result.is_err(),
@@ -1070,7 +1071,7 @@ mod tests {
             Mat::from_fn(n, 1, |i, _| {
                 let lin = 0.4f64 * usize_to_f64(i % 6) + 1.0;
                 let perturb = 0.4f64 * (usize_to_f64(i % 3) - 1.0) + 1.0; // 0.6, 1.0, 1.4
-                lin.exp() * perturb * scale
+                math::exp(lin) * perturb * scale
             })
         };
         let clusters: Vec<u32> = (0..n)
@@ -1152,12 +1153,12 @@ mod tests {
 
         // Intercept -> ln(10); slope -> ln(30) - ln(10) = ln(3).
         assert!(
-            (model.coefficients[0] - 10f64.ln()).abs() < 1e-4,
+            (model.coefficients[0] - math::ln(10f64)).abs() < 1e-4,
             "intercept = {}",
             model.coefficients[0]
         );
         assert!(
-            (model.coefficients[1] - 3f64.ln()).abs() < 1e-4,
+            (model.coefficients[1] - math::ln(3f64)).abs() < 1e-4,
             "slope = {}",
             model.coefficients[1]
         );
@@ -1189,8 +1190,8 @@ mod tests {
         let model =
             fit(&data, 2.0, &TweedieOptions::default(), None).expect("weighted power-2 fit");
         assert_eq!(model.deviance(&data).map(f64::is_finite), Ok(true));
-        assert!((model.coefficients[0] - 5f64.ln()).abs() < 1e-4);
-        assert!((model.coefficients[1] - (50f64.ln() - 5f64.ln())).abs() < 1e-4);
+        assert!((model.coefficients[0] - math::ln(5f64)).abs() < 1e-4);
+        assert!((model.coefficients[1] - (math::ln(50f64) - math::ln(5f64))).abs() < 1e-4);
     }
 
     #[test]

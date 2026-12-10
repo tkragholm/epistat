@@ -13,6 +13,7 @@ use super::likelihood::logistic_stable;
 
 use super::posterior::MtpPosteriorSamples;
 use super::types::{MtpConvergenceSummary, validate_chain_count, validate_draw_dimensions};
+use epistat_kernels::math;
 
 /// Lag-$k$ autocorrelation for a scalar chain, `None` when the lag is not shorter than
 /// the chain or the chain is constant.
@@ -228,7 +229,7 @@ pub fn posterior_predictive_summary(
         for (row, probability_sum) in predicted_probability_sum.iter_mut().enumerate() {
             let p_positive = logistic_stable(dot_row(&input.x_binary, row, &draw.alpha));
             // MTP beta parameterizes the marginal mean directly.
-            let expected = dot_row(&input.x_mean, row, &draw.beta).exp();
+            let expected = math::exp(dot_row(&input.x_mean, row, &draw.beta));
             let observed_positive = if input.outcome[(row, 0)] > 0.0 {
                 1.0
             } else {

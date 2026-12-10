@@ -638,6 +638,7 @@ mod tests {
     use crate::mtp::types::MtpProposalTuning;
     use crate::mtp::types::{MtpFitOptions, test_config, test_fit_options};
     use crate::utils::{matrix_is_finite, usize_to_f64, weighted_xtx, weighted_xtz};
+    use epistat_kernels::math;
     use epistat_linalg::Mat;
 
     fn basic_input() -> LongitudinalInput {
@@ -650,7 +651,7 @@ mod tests {
                 if row % 3 == 0 {
                     0.0
                 } else {
-                    (2.0f64 + subj_intercept + subj_slope * time).exp()
+                    math::exp(2.0f64 + subj_intercept + subj_slope * time)
                 }
             }),
             Mat::from_fn(

@@ -9,6 +9,7 @@
 
 use crate::fits;
 use epistat_core::CaseWeights;
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 use epistat_semicontinuous::CostVariance;
 use epistat_semicontinuous::LogNormal;
@@ -75,8 +76,8 @@ fn fixture(weighted: bool) -> Fixture {
         if stream.uniform() < 0.4 {
             continue;
         }
-        let noise = -stream.uniform().max(1e-12).ln();
-        y[i] = 1_000.0 * (8.0f64 + eta).exp() / 3_000.0 * noise;
+        let noise = -math::ln(stream.uniform().max(1e-12));
+        y[i] = 1_000.0 * math::exp(8.0f64 + eta) / 3_000.0 * noise;
     }
     let mut clusters = Vec::with_capacity(N_ROWS);
     let mut cluster = 0_u32;

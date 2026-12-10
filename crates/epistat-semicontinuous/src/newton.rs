@@ -45,6 +45,7 @@ use epistat_linalg::{Attempt, MatRef, matvec_into, row_scaled_gram, xtv};
 
 use crate::data::column;
 use crate::glm_part::SUFFICIENT_DECREASE;
+use epistat_kernels::math;
 
 /// The change of a deviance that rounding can make, relative to the sum of the sizes
 /// of its terms.
@@ -55,7 +56,7 @@ const MAX_HALVINGS: usize = 60;
 
 /// $(\exp(a e) - 1) / a$, and its limit $e$ at $a = 0$.
 fn power_term(a: f64, e: f64) -> f64 {
-    if a == 0.0 { e } else { (a * e).exp_m1() / a }
+    if a == 0.0 { e } else { math::exp_m1(a * e) / a }
 }
 
 /// The linear predictor of some coefficients, with the penalised deviance up to a
@@ -124,8 +125,8 @@ impl Problem<'_> {
                 .zip(self.y)
                 .zip(self.weights)
                 .map(|((&e, &y), &w)| {
-                    let outcome = y * ((1.0 - self.power) * e).exp();
-                    let mean = ((2.0 - self.power) * e).exp();
+                    let outcome = y * math::exp((1.0 - self.power) * e);
+                    let mean = math::exp((2.0 - self.power) * e);
                     let curvature = (self.power - 1.0) * outcome + (2.0 - self.power) * mean;
                     (w * (outcome - mean), w * curvature)
                 })
@@ -170,6 +171,7 @@ impl Problem<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use epistat_kernels::math;
     use epistat_linalg::Mat;
 
     /// One indicator: each group's fitted mean is its weighted mean outcome, for every
@@ -186,7 +188,7 @@ mod tests {
             let total: f64 = weights[rows.clone()].iter().sum();
             rows.map(|i| weights[i] * y[i]).sum::<f64>() / total
         };
-        let expected = [mean(4..60).ln(), (mean(0..4) / mean(4..60)).ln()];
+        let expected = [math::ln(mean(4..60)), math::ln(mean(0..4) / mean(4..60))];
         for power in [1.0, 1.3, 1.5, 1.999, 2.0] {
             let problem = Problem {
                 x: x.as_ref(),

@@ -36,6 +36,7 @@
 
 use crate::fits;
 use epistat_core::{CaseWeights, Covariance, Interval, Level, Matrix, Seed};
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 use epistat_rng::{dirichlet_weights, replicate_seed};
 use epistat_semicontinuous::CostVariance;
@@ -232,11 +233,11 @@ fn slice(floor_zeros: bool) -> Slice {
                 + 0.15 * x[(i, 4)]
                 + 0.02 * x[(i, 5)];
             let zero = stream.unit() < 0.35 - 0.1 * x[(i, 1)];
-            let noise = -(1.0 - stream.unit()).ln() - (1.0 - stream.unit()).ln();
+            let noise = -math::ln(1.0 - stream.unit()) - math::ln(1.0 - stream.unit());
             y[i] = if zero {
                 if floor_zeros { 1.0 } else { 0.0 }
             } else {
-                (8.0 + eta).exp() / 2.0 * noise + 1.0
+                math::exp(8.0 + eta) / 2.0 * noise + 1.0
             };
             weights[i] = weight;
             clusters.push(code);
@@ -490,7 +491,7 @@ fn mtp(out: &mut Vec<(&'static str, u64)>) {
             design[(i, 3)] = (subject + 1) as f64;
             let p = 0.55 + 0.15 * f64::from(exposed);
             outcome[i] = if stream.unit() < p {
-                (7.5 + 0.4 * f64::from(exposed) + level + 0.6 * (stream.unit() - 0.5)).exp()
+                math::exp(7.5 + 0.4 * f64::from(exposed) + level + 0.6 * (stream.unit() - 0.5))
             } else {
                 0.0
             };

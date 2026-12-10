@@ -13,6 +13,7 @@
 //! that is meant to alter results.
 use crate::fits;
 use epistat_core::{CaseWeights, Covariance};
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 use epistat_semicontinuous::LogNormal;
 use epistat_semicontinuous::Tweedie;
@@ -85,9 +86,9 @@ fn fixture(zeros: bool, weighted: bool, clustered: bool) -> Fixture {
             0.2 * x[(i, 2)] - 0.1 * x[(i, 9)] + 0.15 * x[(i, 10)],
         );
         let is_zero = zeros && stream.uniform() < 0.4 - 0.1 * x[(i, 3)];
-        let noise = -stream.uniform().max(1e-12).ln() - stream.uniform().max(1e-12).ln();
+        let noise = -math::ln(stream.uniform().max(1e-12)) - math::ln(stream.uniform().max(1e-12));
         if !is_zero {
-            y[i] = (8.0f64 + eta).exp() / 2.0 * noise + 1.0;
+            y[i] = math::exp(8.0f64 + eta) / 2.0 * noise + 1.0;
         }
     }
     let mut input = Fixture {

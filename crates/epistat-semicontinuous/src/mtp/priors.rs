@@ -1,5 +1,6 @@
 //! Prior specifications and log-density helpers for MTP.
 
+use epistat_kernels::math;
 use epistat_stats::dist::gamma::ln_gamma;
 
 /// Hyperparameters for the correlated MTP prior set.
@@ -75,7 +76,7 @@ pub(crate) fn log_uniform_density(value: f64, low: f64, high: f64) -> f64 {
         return f64::NAN;
     }
     if (low..=high).contains(&value) {
-        -(high - low).ln()
+        -math::ln(high - low)
     } else {
         f64::NEG_INFINITY
     }
@@ -89,7 +90,8 @@ pub(crate) fn log_inverse_gamma_density(value: f64, shape: f64, scale: f64) -> f
         return f64::NEG_INFINITY;
     }
 
-    (shape * scale.ln() + (-ln_gamma(shape))) - ((shape + 1.0) * value.ln() + (scale / value))
+    (shape * math::ln(scale) + (-ln_gamma(shape)))
+        - ((shape + 1.0) * math::ln(value) + (scale / value))
 }
 
 /// The log-density of $\mathrm{N}(0, \sigma^2)$, with $\sigma^2$ the `variance`.
@@ -98,7 +100,7 @@ pub(crate) fn log_zero_mean_normal_density(value: f64, variance: f64) -> f64 {
     if variance <= 0.0 {
         return f64::NEG_INFINITY;
     }
-    -0.5 * (std::f64::consts::TAU.ln() + variance.ln() + value * value / variance)
+    -0.5 * (math::ln(std::f64::consts::TAU) + math::ln(variance) + value * value / variance)
 }
 
 #[cfg(test)]

@@ -11,6 +11,7 @@
 //! `sqrt(phi)` are compared with them.
 
 use crate::fits;
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 use epistat_rng::{Stream, replicate_seed};
 use epistat_semicontinuous::CostVariance;
@@ -36,11 +37,11 @@ fn two_part_fixture() -> (Mat<f64>, Vec<f64>) {
         x[(i, 1)] = 2.0f64.mul_add(stream.uniform(), -1.0);
         x[(i, 2)] = if stream.uniform() < 0.3 { 1.0 } else { 0.0 };
         let eta_logit = 0.8f64.mul_add(x[(i, 1)], 0.2) - 0.5 * x[(i, 2)];
-        let prob = 1.0 / (1.0 + (-eta_logit).exp());
+        let prob = math::expit(eta_logit);
         let positive = stream.uniform() < prob;
-        let draw = -(1.0 - stream.uniform()).ln();
+        let draw = -math::ln(1.0 - stream.uniform());
         if positive {
-            let mean = 0.3f64.mul_add(x[(i, 1)], 1.0 + 0.2 * x[(i, 2)]).exp();
+            let mean = math::exp(0.3f64.mul_add(x[(i, 1)], 1.0 + 0.2 * x[(i, 2)]));
             y[i] = mean * draw;
         }
     }
@@ -210,7 +211,7 @@ fn tweedie_standard_errors_match_r_at_power_one_and_a_half() {
         x[(i, 0)] = 1.0;
         x[(i, 1)] = 2.0f64.mul_add(stream.uniform(), -1.0);
         x[(i, 2)] = if stream.uniform() < 0.3 { 1.0 } else { 0.0 };
-        let mu = 0.3f64.mul_add(x[(i, 1)], 2.0 + 0.2 * x[(i, 2)]).exp();
+        let mu = math::exp(0.3f64.mul_add(x[(i, 1)], 2.0 + 0.2 * x[(i, 2)]));
         y[i] = rng.gamma(mu.sqrt(), mu.sqrt()).expect("gamma parameters");
     }
     let data = CostData::builder(x.as_ref(), &y).build().expect("data");

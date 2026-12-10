@@ -12,6 +12,7 @@ use crate::fits;
 use epistat_core::{
     Bootstrap, CaseWeights, Covariance, Interval, Level, Matrix, Seed, Tidy, VarianceKind,
 };
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 use epistat_rng::Stream as Draws;
 use epistat_semicontinuous::CostVariance;
@@ -91,9 +92,9 @@ fn fixture(seed: u64) -> Fixture {
         }
         let eta = 0.3 * x[(i, 1)] - 0.2 * x[(i, 2)] + 0.25 * x[(i, 4)] - 0.1 * x[(i, 5)];
         let zero = stream.uniform() < 0.35 - 0.1 * x[(i, 3)];
-        let noise = -stream.uniform().max(1e-12).ln() - stream.uniform().max(1e-12).ln();
+        let noise = -math::ln(stream.uniform().max(1e-12)) - math::ln(stream.uniform().max(1e-12));
         if !zero {
-            y[i] = (6.0 + eta).exp() / 2.0 * noise + 1.0;
+            y[i] = math::exp(6.0 + eta) / 2.0 * noise + 1.0;
         }
     }
     let mut clusters = Vec::with_capacity(N_ROWS);
@@ -169,9 +170,9 @@ fn panel(subjects: usize, periods: usize, seed: u64) -> Panel {
         let level = 0.6 * draws.normal();
         for period in 0..periods {
             let t = 2.0 * period as f64 / (periods - 1) as f64 - 1.0;
-            let probability = 1.0 / (1.0 + (0.35 - 0.8 * t).exp());
+            let probability = math::expit(0.8 * t - 0.35);
             let y = if draws.uniform() < probability {
-                (1.2 + 0.55 * t + level + 0.6 * draws.normal()).exp()
+                math::exp(1.2 + 0.55 * t + level + 0.6 * draws.normal())
             } else {
                 0.0
             };
@@ -438,7 +439,7 @@ fn compact(out: &mut Golden, input: &Fixture, warm: &TwoPartWarmStart) {
     let y = &input.y;
     let mut stream = Stream(99);
     let weights: Vec<f64> = (0..N_ROWS)
-        .map(|_| -stream.uniform().max(1e-12).ln())
+        .map(|_| -math::ln(stream.uniform().max(1e-12)))
         .collect();
     let mut scratch = PreparedScratch::default();
 

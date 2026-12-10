@@ -26,6 +26,7 @@
 use crate::fits;
 use epistat_core::{CaseWeights, Concern, FitError};
 use epistat_glm::fit::coefficient_change;
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 use epistat_rng::{dirichlet_weights, replicate_seed};
 use epistat_semicontinuous::CostVariance;
@@ -79,11 +80,11 @@ fn costs(floor: bool) -> Costs {
             }
             let eta = 0.45 * row[1] + 0.1 * row[2] - 0.2 * row[3] + 0.15 * row[4] + 0.02 * row[5];
             let zero = stream.unit() < 0.35 - 0.1 * row[1];
-            let noise = -(1.0 - stream.unit()).ln() - (1.0 - stream.unit()).ln();
+            let noise = -math::ln(1.0 - stream.unit()) - math::ln(1.0 - stream.unit());
             y.push(if zero {
                 if floor { 1.0 } else { 0.0 }
             } else {
-                (8.0 + eta).exp() / 2.0 * noise + 1.0
+                math::exp(8.0 + eta) / 2.0 * noise + 1.0
             });
             weights.push(weight);
             family_of_row.push(families);

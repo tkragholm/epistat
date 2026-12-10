@@ -9,6 +9,7 @@ use super::posterior::MtpPosteriorSamples;
 use super::types::validate_draw_dimensions;
 use crate::Error;
 use epistat_core::InputError;
+use epistat_kernels::math;
 
 /// Exposed/unexposed design scenarios for posterior contrast calculations,
 /// one row per period.
@@ -135,8 +136,8 @@ pub fn counterfactual_effects(
 
         // MTP's beta gives the mean over both parts on the log scale, here at
         // random effects of zero.
-        let mean_exposed = dot_row(scenario.mean_design_exposed, row, &beta).exp();
-        let mean_unexposed = dot_row(scenario.mean_design_unexposed, row, &beta).exp();
+        let mean_exposed = math::exp(dot_row(scenario.mean_design_exposed, row, &beta));
+        let mean_unexposed = math::exp(dot_row(scenario.mean_design_unexposed, row, &beta));
 
         let additive_effect = mean_exposed - mean_unexposed;
         let multiplicative_effect = ratio(mean_exposed, mean_unexposed);
@@ -204,8 +205,9 @@ pub fn counterfactual_effects_summary(
             let p_unexposed =
                 logistic_stable(dot_row(scenario.binary_design_unexposed, row, &draw.alpha));
 
-            let mean_exposed = dot_row(scenario.mean_design_exposed, row, &draw.beta).exp();
-            let mean_unexposed = dot_row(scenario.mean_design_unexposed, row, &draw.beta).exp();
+            let mean_exposed = math::exp(dot_row(scenario.mean_design_exposed, row, &draw.beta));
+            let mean_unexposed =
+                math::exp(dot_row(scenario.mean_design_unexposed, row, &draw.beta));
             let additive_effect = mean_exposed - mean_unexposed;
             // An undefined ratio enters the draws as NaN, so that its summary is
             // undefined rather than formed from a floored denominator.

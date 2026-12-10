@@ -363,7 +363,7 @@ pub(crate) fn log_likelihood(
         if yi > 0.0 && wi > 0.0 {
             let resid = ln_y[i] - eta[(i, 0)];
             let term = (-0.5f64)
-                * (std::f64::consts::TAU.ln() + sigma2.ln() + resid * resid / sigma2)
+                * (math::ln(std::f64::consts::TAU) + math::ln(sigma2) + resid * resid / sigma2)
                 + (-ln_y[i]);
             if weights.is_some() {
                 loglik += wi * term;
@@ -533,6 +533,7 @@ mod tests {
     use super::*;
     use crate::utils::usize_to_f64;
     use epistat_core::CaseWeights;
+    use epistat_kernels::math;
     use epistat_linalg::Mat;
 
     #[test]
@@ -628,7 +629,7 @@ mod tests {
                 if i % 7 == 0 {
                     0.0
                 } else {
-                    (0.1f64 * usize_to_f64(i) + 1.0).exp() * [0.6, 1.0, 1.5][i % 3]
+                    math::exp(0.1f64 * usize_to_f64(i) + 1.0) * [0.6, 1.0, 1.5][i % 3]
                 }
             })
             .collect();

@@ -7,6 +7,7 @@
 
 use crate::fits;
 use epistat_core::{CaseWeights, Covariance, InputError};
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 use epistat_semicontinuous::Error;
 use epistat_semicontinuous::LogNormal;
@@ -52,9 +53,9 @@ fn sample(n: usize, seed: u64) -> (Mat<f64>, Vec<f64>) {
     for i in 0..n {
         let eta = 0.4f64.mul_add(x[(i, 1)], 0.2 * x[(i, 2)] - 0.1 * x[(i, 6)]);
         let is_zero = stream.uniform() < 0.4 - 0.1 * x[(i, 3)];
-        let noise = -stream.uniform().max(1e-12).ln() - stream.uniform().max(1e-12).ln();
+        let noise = -math::ln(stream.uniform().max(1e-12)) - math::ln(stream.uniform().max(1e-12));
         if !is_zero {
-            y[i] = (6.0f64 + eta).exp() / 2.0 * noise + 1.0;
+            y[i] = math::exp(6.0f64 + eta) / 2.0 * noise + 1.0;
         }
     }
     (x, y)

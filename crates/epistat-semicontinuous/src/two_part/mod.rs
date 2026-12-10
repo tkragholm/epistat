@@ -971,6 +971,7 @@ mod tests {
     use crate::utils::usize_to_f64;
     use approx::assert_relative_eq;
     use epistat_core::{Bootstrap, CaseWeights, Matrix, Seed};
+    use epistat_kernels::math;
     use rstest::rstest;
 
     fn fitted(x: &Mat<f64>, y: &[f64], options: TwoPartOptions) -> TwoPartFit {
@@ -1016,9 +1017,9 @@ mod tests {
         let mut y = vec![0.0; n];
         let mut rng = epistat_rng::Stream::seeded(Seed(42));
         for i in 0..n {
-            let p = 1.0 / (1.0 + (-(0.5f64 * x[(i, 1)] + (-1.0))).exp());
+            let p = math::expit(0.5f64 * x[(i, 1)] + (-1.0));
             if rng.uniform() < p {
-                let mean = (0.3f64 * x[(i, 1)] + 1.0).exp();
+                let mean = math::exp(0.3f64 * x[(i, 1)] + 1.0);
                 y[i] = mean * (0.5 + rng.uniform());
             }
         }
@@ -1396,7 +1397,7 @@ mod tests {
         let pearson: f64 = positive
             .iter()
             .map(|&i| {
-                let mu = (beta[0] * x[(i, 0)] + (beta[1] * x[(i, 1)])).exp();
+                let mu = math::exp(beta[0] * x[(i, 0)] + (beta[1] * x[(i, 1)]));
                 ((y[i] - mu) / mu).powi(2)
             })
             .sum::<f64>()
@@ -1530,7 +1531,7 @@ mod tests {
                 let weight = if positive_only {
                     1.0
                 } else {
-                    let prob = 1.0 / (1.0 + (-(beta[0] * x[(i, 0)] + (beta[1] * x[(i, 1)]))).exp());
+                    let prob = math::expit(beta[0] * x[(i, 0)] + (beta[1] * x[(i, 1)]));
                     prob * (1.0 - prob)
                 };
                 for (a, row) in information.iter_mut().enumerate() {
@@ -1584,7 +1585,7 @@ mod tests {
         let d = 2.0 * kappa * gamma_m * 2.0_f64.sqrt() * largest;
         let (mut squares, mut moved) = (0.0, 0.0);
         for &i in kept.iter().filter(|&&i| y[i] > 0.0) {
-            let ratio = y[i] / (beta[0] * x[(i, 0)] + (beta[1] * x[(i, 1)])).exp();
+            let ratio = y[i] / math::exp(beta[0] * x[(i, 0)] + (beta[1] * x[(i, 1)]));
             let r = ratio - 1.0;
             squares += r * r;
             moved += 2.0 * r.abs() * ratio * 3.95 * d;
