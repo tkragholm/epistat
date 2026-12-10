@@ -90,10 +90,16 @@ fn exponent(v: f64) -> i32 {
     i32::try_from((v.to_bits() >> 52) & 0x7ff).expect("an 11-bit field") - 1023
 }
 
+/// $2^k$ for a normal power, $-1022 \le k \le 1023$, built from its bits.
+fn pow2(k: i32) -> f64 {
+    assert!((-1022..=1023).contains(&k), "2^{k} is not a normal f64");
+    f64::from_bits(u64::try_from(k + 1023).expect("a biased exponent") << 52)
+}
+
 /// $v \cdot 2^k$, in two steps so that $2^k$ itself need not be an `f64`.
 pub fn ldexp(v: f64, k: i32) -> f64 {
     let half = k / 2;
-    v * 2.0_f64.powi(half) * 2.0_f64.powi(k - half)
+    v * pow2(half) * pow2(k - half)
 }
 
 /// $e^r$ for $\lvert r \rvert$ up to about 0.5, by its Taylor series.
@@ -637,7 +643,7 @@ pub fn hypot(x: f64, y: f64) -> (Dd, i32) {
     // The exponent of the larger, read from its normal multiple when it is
     // subnormal.
     let k = if big < f64::MIN_POSITIVE {
-        exponent(big * 2f64.powi(52)) - 52
+        exponent(big * pow2(52)) - 52
     } else {
         exponent(big)
     };
