@@ -878,3 +878,33 @@ fn the_logarithms_are_exact_at_the_powers_of_their_base() {
         p *= 10.0;
     }
 }
+
+#[test]
+fn powi_multiplies_in_the_stated_order() {
+    let mut bits = Bits(0x9041);
+    for _ in 0..2_000 {
+        let x = bits.uniform(-3.0, 3.0);
+        let mut squares = [x; 7];
+        for j in 1..7 {
+            squares[j] = squares[j - 1] * squares[j - 1];
+        }
+        for n in 0..100_i32 {
+            let mut want = 1.0;
+            for (j, &s) in squares.iter().enumerate() {
+                if n >> j & 1 == 1 {
+                    want *= s;
+                }
+            }
+            assert_eq!(powi(x, n).to_bits(), want.to_bits(), "{x:e}^{n}");
+            assert_eq!(powi(x, -n).to_bits(), (1.0 / want).to_bits(), "{x:e}^-{n}");
+            // f64::powi with an exponent known only at run time.
+            let std = x.powi(core::hint::black_box(n));
+            assert_eq!(powi(x, n).to_bits(), std.to_bits(), "std {x:e}^{n}");
+        }
+    }
+    assert_eq!(powi(f64::NAN, 0), 1.0);
+    assert_eq!(powi(0.0, -1), f64::INFINITY);
+    assert_eq!(powi(-0.0, -1), f64::NEG_INFINITY);
+    assert_eq!(powi(2.0, i32::MIN), 0.0);
+    assert_eq!(powi(-2.0, 3), -8.0);
+}

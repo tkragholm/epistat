@@ -12,7 +12,7 @@ The first release, with the other crates at 0.5.0: numerical kernels with the sa
 - `tiles`: `solve_panel` and `update_trailing`, the inner steps of a tiled Cholesky factorisation.
 - `rank_one`: `add_rows` and `add_listed_rows`, `sum c_i x_i` and the lower triangle of `sum c_i x_i x_i'` over a run of rows.
 - `math`: `exp`, `exp_m1`, `ln`, `ln_1p`, `log1p_exp` and `expit`, each as a scalar function and over a slice (`exp_into`, `exp_in_place` and so on), with the same bits at every level and within 1 ulp (2.3 for `expit`) of the exact result.
-- `math`: `pow`, `sin`, `cos`, `tan`, `atan`, `atan2`, `asin`, `acos`, `hypot`, `log2`, `log10`, `sinh`, `cosh`, `tanh` and `atanh`, one value at a time, from the `libm` crate pinned at 0.2.16, whose bits are the same on every CPU.
+- `math`: `pow`, `sin`, `cos`, `tan`, `atan`, `atan2`, `asin`, `acos`, `hypot`, `log2`, `log10`, `sinh`, `cosh`, `tanh` and `atanh`, one value at a time, from the `libm` crate pinned at 0.2.16, whose bits are the same on every CPU; and `powi`, repeated squaring in the order that `f64::powi` uses for an exponent known only at run time.
 - `math::sin_cos_turns` and `sin_cos_turns_into`: the sine and cosine of `2π t`, within 1 ulp and with the same bits at every level, for the Box-Muller normal draws.
 - `level`, the CPU's level, and `run`, a closure compiled for a level.
 - With the `test-levels` feature, `levels` and `same_at_every_level`, for tests that run a kernel at every level the CPU has.

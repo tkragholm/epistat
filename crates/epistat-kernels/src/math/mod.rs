@@ -133,6 +133,11 @@
 //! their base, and the reduction of `sin`, `cos` and `tan` is exact at any
 //! size. The special values are those of the C library.
 //!
+//! `powi(x, n)` is this crate's own: repeated squaring in the order of
+//! LLVM's `__powidf2`, the squares $x^{2^j}$ multiplied into the result from
+//! $j = 0$ up where bit $j$ of $\lvert n \rvert$ is set, and
+//! $1/x^{\lvert n \rvert}$ for a negative $n$.
+//!
 //! # Slices
 //!
 //! `exp_into(x, out)` writes `exp(x[i])` to `out[i]`, and `exp_in_place`
