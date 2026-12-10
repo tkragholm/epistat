@@ -22,9 +22,8 @@ mod common;
 use common::{Lines, Rng, Table, Writer};
 use epistat_glm::response::{ResponseModel, ResponseOptions};
 use epistat_linalg::Mat;
-use epistat_survival::SurvData;
-use epistat_survival::cox::CoxOptions;
-use epistat_survival::weighting::response;
+use epistat_survival::engine::SurvData;
+use epistat_survival::{Cox, Surv};
 
 const SEED: u64 = 20_261_204;
 
@@ -70,15 +69,15 @@ fn main() {
     let (times, fit) = common::timed(common::reps(), || {
         let model = ResponseModel::fit(&complete, z.as_ref(), None, &ResponseOptions::default())
             .expect("response model");
-        response::cox_fit(&data, x.as_ref(), &model, None, &CoxOptions::default()).expect("fit")
+        epistat_survival::engine::weighting::response::cox_fit(&data, x.as_ref(), &model, None, &Cox::new(Surv::engine())).expect("fit")
     });
     let mut lines = Lines::default();
     let coefficients: Vec<f64> = fit
-        .coefficients
+        .estimates()
         .iter()
         .map(|c| c.unwrap_or(f64::NAN))
         .collect();
-    let se: Vec<f64> = fit.se.iter().map(|s| s.unwrap_or(f64::NAN)).collect();
+    let se: Vec<f64> = fit.se().iter().map(|s| s.unwrap_or(f64::NAN)).collect();
     lines.push_all("beta", &coefficients);
     lines.push_all("se", &se);
     common::finish(&method, n, &times, &lines);

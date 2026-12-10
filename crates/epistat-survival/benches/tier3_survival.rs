@@ -29,11 +29,11 @@ mod common;
 
 use common::{Lines, Rng, Table, Writer};
 use epistat_linalg::Mat;
-use epistat_survival::SurvData;
-use epistat_survival::flexpar::{
-    FlexParOptions, FlexparContrast, FlexparPredictOptions, FlexparScale, Predict, TimeVarying,
-    contrast, fit, predict,
-};
+use epistat_survival::engine::SurvData;
+use epistat_core::FitPolicy;
+use epistat_survival::flexpar::{FlexparContrast, FlexparPredictType, FlexparScale, TimeVarying};
+use epistat_survival::{Flexpar, Surv};
+use epistat_survival::engine::flexpar::{FlexparPredictOptions, contrast, predict};
 
 const SEED: u64 = 20_261_208;
 const DF: usize = 4;
@@ -71,7 +71,7 @@ fn main() {
     let entry = matches!(method.as_str(), "flexpar_entry" | "flexpar_tvc");
     let mut builder = SurvData::builder(t.col("time"), &status);
     if entry {
-        builder = builder.start(t.col("start"));
+        builder = builder.entry(t.col("start"));
     }
     let data = builder.build().expect("data");
     let scale = match method.as_str() {
@@ -80,24 +80,25 @@ fn main() {
         "flexpar_hazard" | "flexpar_entry" | "flexpar_tvc" => FlexparScale::Hazard,
         other => panic!("unknown method {other}"),
     };
-    let tvc = [TimeVarying { column: 1, df: 2 }];
-    let options = FlexParOptions {
-        tvc: if method == "flexpar_tvc" {
+    let tvc = [TimeVarying::new("x1", 2)];
+    let options = Flexpar::new(Surv::engine())
+        .scale(scale)
+        .df(DF)
+        .tvc(if method == "flexpar_tvc" {
             tvc.to_vec()
         } else {
             Vec::new()
-        },
-        ..FlexParOptions::new(scale, DF)
-    };
+        })
+        .policy(FitPolicy::strict().accept_non_convergence().accept_separation());
     let (times, f) = common::timed(common::reps(), || {
-        fit(&data, x.as_ref(), None, &options).expect("flexpar")
+        options.fit_data(&data, x.as_ref(), None).expect("flexpar")
     });
     let mut lines = Lines::default();
-    lines.push("loglik", f.log_likelihood);
+    lines.push("loglik", f.log_likelihood());
     if method != "flexpar_tvc" {
         lines.push_all(
             "beta",
-            &f.beta
+            &f.beta()
                 .iter()
                 .map(|b| b.unwrap_or(f64::NAN))
                 .collect::<Vec<_>>(),
@@ -105,9 +106,9 @@ fn main() {
     }
     let profile = Mat::from_fn(1, 2, |_, j| [0.5, 1.0][j]);
     let o = FlexparPredictOptions::default();
-    let s = predict(&f, profile.as_ref(), &AT, Predict::Survival, &o).expect("predict");
+    let s = predict(&f, profile.as_ref(), &AT, FlexparPredictType::Survival, &o).expect("predict");
     for (p, &tau) in s[0].iter().zip(&AT) {
-        lines.push(&format!("surv_{tau}"), p.estimate);
+        lines.push(&format!("surv_{tau}"), p.estimate().unwrap());
     }
     if method == "flexpar_tvc" {
         let reference = Mat::from_fn(1, 2, |_, j| [0.5, 0.0][j]);
@@ -121,7 +122,7 @@ fn main() {
         )
         .expect("contrast");
         for (p, &tau) in hr[0].iter().zip(&AT) {
-            lines.push(&format!("hr_{tau}"), p.estimate);
+            lines.push(&format!("hr_{tau}"), p.estimate().unwrap());
         }
     }
     common::finish(&method, n, &times, &lines);

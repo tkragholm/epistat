@@ -31,15 +31,16 @@ mod common;
 use common::{Lines, Rng, Table, Writer};
 use epistat_glm::attributable::IntervalScale;
 use epistat_linalg::Mat;
-use epistat_survival::cox::{CoxOptions, Ties, fit};
-use epistat_survival::crossover::{
-    ExposureIntervals, Measure, Observation, Referent, StratumUnit, build_windows,
-    exposure_in_windows,
-};
-use epistat_survival::sccs::{ExposureSeries, PieceSpec, SccsOptions, WindowSpec, fit as sccs_fit};
-use epistat_survival::standardise::attributable::af_from_standardised;
-use epistat_survival::standardise::{Counterfactual, ExposureLevel, StandardiseOptions};
-use epistat_survival::{Day, SurvData};
+use epistat_survival::{Cox, CoxTies, Surv};
+use epistat_survival::crossover::{Measure, Referent, StratumUnit};
+use epistat_survival::engine::crossover::{ExposureIntervals, Observation, build_windows, exposure_in_windows};
+use epistat_survival::Sccs;
+use epistat_survival::engine::sccs::{ExposureSeries, PieceSpec, WindowSpec};
+use epistat_survival::engine::standardise::af_from_standardised;
+use epistat_survival::standardise::{Counterfactual, ExposureLevel};
+use epistat_survival::engine::standardise::{StandardiseOptions};
+use epistat_survival::Day;
+use epistat_survival::engine::SurvData;
 
 const SEED: u64 = 20_261_207;
 
@@ -165,23 +166,20 @@ fn main() {
                 age_cuts: &[200.0, 400.0, 700.0],
                 calendar: None,
             };
-            let opts = SccsOptions {
-                robust: true,
-                ..SccsOptions::default()
-            };
+            let opts = Sccs::new();
             let (times, result) = common::timed(common::reps(), || {
-                let pieces = epistat_survival::sccs::build(&spec).expect("pieces");
+                let pieces = epistat_survival::engine::sccs::build(&spec).expect("pieces");
                 let length = pieces.length();
                 let x = pieces.design();
-                let f = sccs_fit(&pieces.data(&length), x.as_ref(), &opts).expect("sccs");
-                (pieces.person().len(), f)
+                let f = opts.fit_data(&pieces.data(&length), x.as_ref()).expect("sccs");
+                (pieces.id().len(), f)
             });
             lines.push("pieces", result.0 as f64);
-            for (j, c) in result.1.coefficients.iter().enumerate() {
+            for (j, c) in result.1.estimates().iter().enumerate() {
                 lines.push_opt(&format!("coef{j}"), *c);
             }
-            lines.push_opt("loglik", result.1.log_likelihood);
-            lines.push("iterations", result.1.iterations as f64);
+            lines.push_opt("loglik", result.1.log_likelihood());
+            lines.push("iterations", result.1.iterations() as f64);
             times
         }
         "crossover" => {
@@ -227,7 +225,7 @@ fn main() {
                 let days = exposure_in_windows(
                     &w,
                     &ExposureIntervals {
-                        person: &ex_person,
+                        id: &ex_person,
                         start: &ex_start,
                         end: &ex_end,
                     },
@@ -247,14 +245,11 @@ fn main() {
             let x = Mat::from_fn(n, 3, |i, j| [e[i], z[i], e[i] * z[i]][j]);
             let x0 = Mat::from_fn(n, 3, |i, j| if j == 1 { x[(i, j)] } else { 0.0 });
             let data = SurvData::builder(time, &status).build().expect("data");
-            let options = CoxOptions {
-                ties: Ties::Breslow,
-                ..CoxOptions::default()
-            };
-            let model = fit(&data, x.as_ref(), &options).expect("cox");
+            let options = Cox::new(Surv::engine()).ties(CoxTies::Breslow);
+            let model = options.fit_data(&data, x.as_ref()).expect("cox");
             let at = [1.0, 2.0, 4.0, 8.0, 16.0];
             let (times, curve) = common::timed(common::reps(), || {
-                let s = epistat_survival::standardise::cox(
+                let s = epistat_survival::engine::standardise::cox(
                     &data,
                     x.as_ref(),
                     &model,
@@ -265,7 +260,7 @@ fn main() {
                     ],
                     &at,
                     &StandardiseOptions {
-                        se: true,
+                        se: epistat_core::StandardErrors::Compute,
                         ..StandardiseOptions::default()
                     },
                 )
@@ -281,8 +276,8 @@ fn main() {
                 .expect("af")
             });
             for k in 0..at.len() {
-                lines.push_opt(&format!("af{k}"), curve.af[k]);
-                lines.push_opt(&format!("se{k}"), curve.se[k]);
+                lines.push_opt(&format!("af{k}"), curve.af()[k]);
+                lines.push_opt(&format!("se{k}"), curve.se()[k]);
             }
             times
         }

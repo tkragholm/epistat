@@ -19,7 +19,7 @@ mod common;
 
 use common::{Lines, Rng, Table, Writer};
 use epistat_core::Level;
-use epistat_survival::apc::{ApcOptions, apc_fit};
+use epistat_survival::engine::apc::{ApcOptions, apc_fit};
 
 const SEED: u64 = 20_261_204;
 
@@ -56,7 +56,7 @@ fn main() {
         .expect("fit")
     });
     let mut lines = Lines::default();
-    lines.push_opt("drift", fit.drift.map(|d| d.estimate));
-    lines.push("deviance", fit.deviances.age_period_cohort.deviance);
+    lines.push_opt("drift", fit.drift().map(|d| d.estimate));
+    lines.push("deviance", fit.deviances().age_period_cohort().deviance());
     common::finish(&method, n, &times, &lines);
 }

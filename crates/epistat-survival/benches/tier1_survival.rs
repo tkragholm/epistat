@@ -25,12 +25,17 @@ use epistat_epi::PersonTime2;
 use epistat_epi::rates::{Strata, direct_standardised, rate_ratio};
 use epistat_epi::sir::{SirInterval, sir};
 use epistat_linalg::Mat;
-use epistat_survival::SurvData;
-use epistat_survival::pyears::{Dimension, PyearsOptions};
+use epistat_survival::engine::SurvData;
+use epistat_survival::pyears::{Dimension};
+use epistat_survival::engine::pyears::{PyearsOptions};
 use epistat_survival::ratetable::{RateDim, RateTable};
-use epistat_survival::weighting::pooled::PooledOptions;
-use epistat_survival::weighting::pooled::{PooledEvent, TreatmentHistory};
-use epistat_survival::weighting::{IptwOptions, iptw};
+use epistat_survival::engine::weighting::pooled::PooledOptions;
+use epistat_survival::engine::weighting::pooled::{PooledEvent, TreatmentHistory};
+use epistat_core::{Per, Stabilisation, TimeUnit};
+use epistat_epi::sir::ObservedExpected;
+use epistat_glm::ConvergenceRule;
+use epistat_glm::engine::GlmData;
+use epistat_glm::propensity::Propensity;
 
 const SEED: u64 = 20_261_206;
 const YEAR_DAYS: f64 = 365.25;
@@ -171,7 +176,7 @@ fn main() {
                 let weights: Vec<f64> = (1..=AGE_BANDS).map(|a| a as f64).collect();
                 let (times, out) = common::timed(common::reps(), || {
                     let table =
-                        epistat_survival::pyears::estimate(&data, &dims, &PyearsOptions::default())
+                        epistat_survival::engine::pyears::estimate(&data, &dims, &PyearsOptions::default())
                             .expect("pyears");
                     let mut by_sex = Vec::new();
                     for s in 0..2 {
@@ -180,8 +185,8 @@ fn main() {
                         for y in 0..years.len() - 1 {
                             for a in 0..AGE_BANDS {
                                 let cell = table.index(&[a, y, s]).expect("cell");
-                                events[a] += table.events[cell];
-                                time[a] += table.person_time[cell];
+                                events[a] += table.events()[cell];
+                                time[a] += table.person_time()[cell];
                             }
                         }
                         let standardised = direct_standardised(
@@ -191,9 +196,10 @@ fn main() {
                             },
                             &weights,
                             Level::default(),
-                            1.0,
+                            Per::new(1.0, TimeUnit::Days),
+                            TimeUnit::Days,
                         )
-                        .expect("rate");
+                        .ok();
                         by_sex.push((events, time, standardised));
                     }
                     let (e0, t0) = (by_sex[0].0.iter().sum::<f64>(), by_sex[0].1.iter().sum());
@@ -207,13 +213,13 @@ fn main() {
                         },
                         Level::default(),
                     )
-                    .expect("rate ratio");
+                    .ok();
                     (by_sex, ratio)
                 });
                 for (s, (events, time, standardised)) in out.0.iter().enumerate() {
                     lines.push(&format!("events_sex{s}"), events.iter().sum());
                     lines.push(&format!("person_time_sex{s}"), time.iter().sum());
-                    let rate = standardised.map(|s| s.rate);
+                    let rate = standardised.as_ref().map(|s| &s.rate);
                     lines.push_opt(&format!("std_rate_sex{s}"), rate.map(|r| r.estimate));
                     lines.push_opt(&format!("std_se_sex{s}"), rate.and_then(|r| r.se));
                 }
@@ -226,20 +232,22 @@ fn main() {
                 let (times, result) = common::timed(common::reps(), || {
                     let expected = table.expected(&data, &origins, &[&sex]).expect("expected");
                     let ratio = sir(
-                        observed,
-                        expected.total,
+                        ObservedExpected {
+                            observed,
+                            expected: expected.total(),
+                        },
                         Level::default(),
                         SirInterval::Exact,
                     )
-                    .expect("sir");
+                    .ok();
                     (expected, ratio)
                 });
                 lines.push("observed", observed);
-                lines.push("expected", result.0.total);
-                lines.push("offtable", result.0.offtable);
-                lines.push_opt("sir", result.1.map(|r| r.estimate));
-                lines.push_opt("lower", result.1.and_then(|r| r.lower()));
-                lines.push_opt("upper", result.1.and_then(|r| r.upper()));
+                lines.push("expected", result.0.total());
+                lines.push("offtable", result.0.offtable());
+                lines.push_opt("sir", result.1.as_ref().map(|r| r.estimate));
+                lines.push_opt("lower", result.1.as_ref().and_then(|r| r.lower()));
+                lines.push_opt("upper", result.1.as_ref().and_then(|r| r.upper()));
                 times
             }
         }
@@ -248,24 +256,31 @@ fn main() {
             let treated = t.flags("a");
             let cols = [t.col("x1"), t.col("x2"), t.col("x3"), t.col("x4")];
             let design = Mat::from_fn(n, 5, |i, j| if j == 0 { 1.0 } else { cols[j - 1][i] });
-            let options = IptwOptions {
-                estimand: Estimand::Ato,
-                stabilise: false,
-                optimal_subset: None,
-                ..Default::default()
-            };
+            // R's deviance rule, as `WeightIt`'s `glm`.
+            let options = Propensity::new()
+                .estimand(Estimand::Ato)
+                .stabilisation(Stabilisation::None)
+                .convergence(ConvergenceRule::Deviance);
+            let y: Vec<f64> = treated.iter().map(|&a| f64::from(u8::from(a))).collect();
             let (times, fit) = common::timed(common::reps(), || {
-                iptw::fit(&treated, design.as_ref(), &options).expect("overlap weights")
+                let data = GlmData::builder(design.as_ref(), &y).build().expect("data");
+                options.fit_data(&data).expect("overlap weights")
             });
-            lines.push_all("coef", &fit.coefficients);
+            let coefficients: Vec<f64> = fit
+                .model()
+                .estimates()
+                .iter()
+                .map(|c| c.unwrap_or(f64::NAN))
+                .collect();
+            lines.push_all("coef", &coefficients);
             let (mut w1, mut w0, mut wx1, mut wx0) = (0.0, 0.0, 0.0, 0.0);
             for i in 0..n {
                 if treated[i] {
-                    w1 += fit.weights[i];
-                    wx1 += fit.weights[i] * cols[0][i];
+                    w1 += fit.weights()[i];
+                    wx1 += fit.weights()[i] * cols[0][i];
                 } else {
-                    w0 += fit.weights[i];
-                    wx0 += fit.weights[i] * cols[0][i];
+                    w0 += fit.weights()[i];
+                    wx0 += fit.weights()[i] * cols[0][i];
                 }
             }
             lines.push("sum_w_treated", w1);
@@ -274,7 +289,7 @@ fn main() {
             lines.push("sum_wx1_control", wx0);
             lines.push(
                 "mean_propensity",
-                fit.propensity.iter().sum::<f64>() / n as f64,
+                fit.propensity().iter().sum::<f64>() / n as f64,
             );
             times
         }
@@ -295,12 +310,12 @@ fn main() {
             });
             let zn = Mat::from_fn(rows, 2, |i, j| if j == 0 { 1.0 } else { x1[i] });
             let data = SurvData::builder(&stop, &status)
-                .start(&start)
+                .entry(&start)
                 .id(&id)
                 .build()
                 .expect("data");
             let (times, fit) = common::timed(common::reps(), || {
-                epistat_survival::weighting::pooled::fit(
+                epistat_survival::engine::weighting::pooled::fit(
                     &data,
                     PooledEvent::Treatment {
                         treated: &treated,
@@ -315,16 +330,16 @@ fn main() {
                 )
                 .expect("ipwtm")
             });
-            lines.push_all("coef_den", &fit.coefficients);
+            lines.push_all("coef_den", fit.estimates());
             lines.push_all(
                 "coef_num",
-                fit.numerator_coefficients.as_deref().unwrap_or(&[]),
+                fit.numerator_coefficients().unwrap_or(&[]),
             );
-            lines.push("sum_w", fit.weight.iter().sum());
-            lines.push("sum_w_square", fit.weight.iter().map(|w| w * w).sum());
-            lines.push("max_w", fit.weight.iter().copied().fold(f64::MIN, f64::max));
+            lines.push("sum_w", fit.weight().iter().sum());
+            lines.push("sum_w_square", fit.weight().iter().map(|w| w * w).sum());
+            lines.push("max_w", fit.weight().iter().copied().fold(f64::MIN, f64::max));
             for i in [0, 7, 8, rows / 2, rows - 1] {
-                lines.push(&format!("w{i}"), fit.weight[i]);
+                lines.push(&format!("w{i}"), fit.weight()[i]);
             }
             times
         }

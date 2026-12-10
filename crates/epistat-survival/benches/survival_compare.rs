@@ -40,15 +40,11 @@
 
 use epistat_core::{Bootstrap, Seed};
 use epistat_linalg::Mat;
-use epistat_survival::SurvData;
-use epistat_survival::aalen_johansen::{
-    self, AalenJohansenOptions, BootstrapOptions, Draw, RowWindows,
-};
-use epistat_survival::cox::{self, CoxOptions, Ties};
-use epistat_survival::fine_gray::{self, FineGrayOptions};
-use epistat_survival::multistate;
-use epistat_survival::split::SplitOptions;
-use epistat_survival::survfit::{self, SurvfitOptions};
+use epistat_survival::engine::SurvData;
+use epistat_survival::aalen_johansen::Draw;
+use epistat_survival::engine::aalen_johansen::{AalenJohansenOptions, BootstrapOptions, RowWindows};
+use epistat_survival::{Cox, CoxTies, FineGray, Surv, Survfit};
+use epistat_survival::engine::split::SplitOptions;
 use std::fmt::Write as _;
 use std::fs;
 use std::io::{BufRead, Write as _};
@@ -211,17 +207,17 @@ impl Frame {
 
     fn cut(c: &Cohort) -> Self {
         let data = SurvData::builder(&c.time, &c.status)
-            .start(&c.entry)
+            .entry(&c.entry)
             .n_codes(2)
             .build()
             .expect("data");
-        let s = epistat_survival::split::expand(&data, &[CUT], &SplitOptions::default())
+        let s = epistat_survival::engine::split::expand(&data, &[CUT], &SplitOptions::default())
             .expect("split");
         Self {
-            start: s.start,
-            stop: s.stop,
-            status: s.status,
-            row: s.row,
+            start: s.start().to_vec(),
+            stop: s.stop().to_vec(),
+            status: s.status().to_vec(),
+            row: s.row().to_vec(),
         }
     }
 
@@ -253,26 +249,22 @@ fn step_at(times: &[f64], values: &[f64], at: f64, before: f64) -> f64 {
     if k == 0 { before } else { values[k - 1] }
 }
 
-fn run_cox(ties: Ties, f: &Frame, c: &Cohort, reps: usize) -> Timed {
+fn run_cox(ties: CoxTies, f: &Frame, c: &Cohort, reps: usize) -> Timed {
     let (x1, x2) = (f.pick(&c.x1), f.pick(&c.x2));
     let x = Mat::from_fn(x1.len(), 2, |i, j| if j == 0 { x1[i] } else { x2[i] });
     let data = SurvData::builder(&f.stop, &f.status)
-        .start(&f.start)
+        .entry(&f.start)
         .n_codes(2)
         .build()
         .expect("data");
-    let opts = CoxOptions {
-        ties,
-        cause: Some(1),
-        ..CoxOptions::default()
-    };
-    let (times, fit) = timed(reps, || cox::fit(&data, x.as_ref(), &opts).expect("cox"));
+    let opts = Cox::new(Surv::engine()).ties(ties).cause(1);
+    let (times, fit) = timed(reps, || opts.fit_data(&data, x.as_ref()).expect("cox"));
     let mut lines = String::new();
     for (k, name) in ["x1", "x2"].iter().enumerate() {
         let _ = writeln!(
             lines,
             "coef_{name},{}\nse_{name},{}",
-            fit.coefficients()[k].expect("coefficient"),
+            fit.estimates()[k].expect("coefficient"),
             fit.se(epistat_core::VarianceKind::ModelBased).unwrap()[k].expect("se")
         );
     }
@@ -283,21 +275,21 @@ fn run_cox(ties: Ties, f: &Frame, c: &Cohort, reps: usize) -> Timed {
 fn run_aj(f: &Frame, c: &Cohort, reps: usize) -> Timed {
     let arm = f.pick(&c.arm);
     let data = SurvData::builder(&f.stop, &f.status)
-        .start(&f.start)
+        .entry(&f.start)
         .n_codes(2)
         .build()
         .expect("data");
     let (times, curves) = timed(reps, || {
-        aalen_johansen::estimate(&data, Some(&arm), &AalenJohansenOptions::default()).expect("aj")
+        epistat_survival::engine::aalen_johansen::estimate(&data, Some(&arm), &AalenJohansenOptions::default()).expect("aj")
     });
     let mut lines = String::new();
     for g in [0u32, 1] {
-        let idx: Vec<usize> = (0..curves.group.len())
-            .filter(|&i| curves.group[i] == g)
+        let idx: Vec<usize> = (0..curves.group().len())
+            .filter(|&i| curves.group()[i] == g)
             .collect();
-        let t: Vec<f64> = idx.iter().map(|&i| curves.time[i]).collect();
-        for (k, cause) in curves.causes.iter().enumerate() {
-            let v: Vec<f64> = idx.iter().map(|&i| curves.cif[k][i]).collect();
+        let t: Vec<f64> = idx.iter().map(|&i| curves.time()[i]).collect();
+        for (k, cause) in curves.causes().iter().enumerate() {
+            let v: Vec<f64> = idx.iter().map(|&i| curves.cif()[k][i]).collect();
             for at in GRID {
                 let _ = writeln!(
                     lines,
@@ -327,7 +319,7 @@ fn run_aj_boot(c: &Cohort, reps: usize) -> Timed {
     let opts = BootstrapOptions::new(Draw::PerCell);
     let ages = GRID.to_vec();
     let (times, (yes, no, ok)) = timed(reps, || {
-        aalen_johansen::bootstrap(
+        epistat_survival::engine::aalen_johansen::bootstrap(
             &data,
             &exposed,
             &cells,
@@ -365,16 +357,16 @@ fn run_finegray(c: &Cohort, reps: usize) -> Timed {
         .n_codes(2)
         .build()
         .expect("data");
-    let opts = FineGrayOptions::new(1);
+    let opts = FineGray::new(Surv::engine(), 1);
     let (times, fit) = timed(reps, || {
-        fine_gray::fit(&data, x.as_ref(), &opts).expect("fg")
+        opts.fit_data(&data, x.as_ref()).expect("fg")
     });
     let mut lines = String::new();
     for (k, name) in ["x1", "x2"].iter().enumerate() {
         let _ = writeln!(
             lines,
             "coef_{name},{}\nse_{name},{}",
-            fit.coefficients()[k].expect("coefficient"),
+            fit.estimates()[k].expect("coefficient"),
             fit.se(epistat_core::VarianceKind::ModelBased).unwrap()[k].expect("se")
         );
     }
@@ -385,26 +377,29 @@ fn run_survfit(f: &Frame, c: &Cohort, reps: usize) -> Timed {
     let arm = f.pick(&c.arm);
     let event: Vec<i32> = f.status.iter().map(|&s| i32::from(s > 0)).collect();
     let data = SurvData::builder(&f.stop, &event)
-        .start(&f.start)
+        .entry(&f.start)
         .build()
         .expect("data");
     let (times, fit) = timed(reps, || {
-        survfit::estimate(&data, Some(&arm), &SurvfitOptions::default()).expect("survfit")
+        Survfit::new(Surv::engine())
+            .fit_data(&data, Some(&arm))
+            .expect("survfit")
     });
     let mut lines = String::new();
-    for g in &fit.groups {
+    for (_, g) in fit.groups() {
         for at in GRID {
-            let s = step_at(&g.time, &g.surv, at, 1.0);
-            let k = g.time.partition_point(|&t| t <= at);
+            let s = step_at(g.time(), g.surv(), at, 1.0);
+            let k = g.time().partition_point(|&t| t <= at);
             let se = if k == 0 {
                 0.0
             } else {
-                g.se[k - 1].unwrap_or(f64::NAN)
+                g.se()[k - 1].unwrap_or(f64::NAN)
             };
             let _ = writeln!(
                 lines,
                 "surv_arm{}_t{at},{s}\nse_arm{}_t{at},{se}",
-                g.group, g.group
+                g.group(),
+                g.group()
             );
         }
     }
@@ -478,7 +473,7 @@ fn run_multistate(cut: bool, c: &Cohort, reps: usize) -> Timed {
         }
     }
     let data = SurvData::builder(&stop, &status)
-        .start(&start)
+        .entry(&start)
         .id(&id)
         .istate(&istate)
         .n_codes(3)
@@ -490,21 +485,21 @@ fn run_multistate(cut: bool, c: &Cohort, reps: usize) -> Timed {
     event_times.sort_by(f64::total_cmp);
     event_times.dedup();
     let (times, est) = timed(reps, || {
-        multistate::estimate(
+        epistat_survival::engine::multistate::estimate(
             &data,
             &event_times,
-            &multistate::MultistateOptions::default(),
+            &epistat_survival::engine::multistate::MultistateOptions::default(),
         )
         .expect("multistate")
     });
     let mut lines = String::new();
     for at in GRID {
         let k = event_times.partition_point(|&t| t <= at);
-        for s in 0..est.n_states {
+        for s in 0..est.n_states() {
             let p = if k == 0 {
-                est.initial[s]
+                est.initial()[s]
             } else {
-                est.probabilities[(k - 1) * est.n_states + s]
+                est.probabilities()[(k - 1) * est.n_states() + s]
             };
             let _ = writeln!(lines, "p{}_t{at},{p}", s + 1);
         }
@@ -551,12 +546,12 @@ fn main() {
     let result = match base {
         "split" => {
             let data = SurvData::builder(&c.time, &c.status)
-                .start(&c.entry)
+                .entry(&c.entry)
                 .n_codes(2)
                 .build()
                 .expect("data");
             let (times, s) = timed(reps, || {
-                epistat_survival::split::expand(&data, &[CUT], &SplitOptions::default())
+                epistat_survival::engine::split::expand(&data, &[CUT], &SplitOptions::default())
                     .expect("split")
             });
             Timed {
@@ -564,9 +559,9 @@ fn main() {
                 lines: format!("pieces,{}\n", s.len()),
             }
         }
-        "cox_breslow" => run_cox(Ties::Breslow, &frame, &c, reps),
-        "cox_efron" => run_cox(Ties::Efron, &frame, &c, reps),
-        "cox_exact" => run_cox(Ties::Exact, &frame, &c, reps),
+        "cox_breslow" => run_cox(CoxTies::Breslow, &frame, &c, reps),
+        "cox_efron" => run_cox(CoxTies::Efron, &frame, &c, reps),
+        "cox_exact" => run_cox(CoxTies::Exact, &frame, &c, reps),
         "aj" => run_aj(&frame, &c, reps),
         "aj_boot" => run_aj_boot(&c, reps),
         "finegray" => run_finegray(&c, reps),

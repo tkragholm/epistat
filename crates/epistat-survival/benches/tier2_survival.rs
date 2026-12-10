@@ -45,23 +45,19 @@
 mod common;
 
 use common::{Lines, Rng, Table, Writer};
-use epistat_core::Panel;
+use epistat_core::{FitPolicy, Panel};
 use epistat_linalg::Mat;
-use epistat_survival::SurvData;
-use epistat_survival::aipw::{
-    AipwCensoring, AipwSurvOptions, AipwSurvSpec, Estimator, Nuisance, aipw_cox,
-};
-use epistat_survival::cox::{self, CoxOptions, Ties};
-use epistat_survival::standardise::{Counterfactual, ExposureLevel, StandardiseOptions, cox_rmst};
-use epistat_survival::weighting::clone::{
-    Adherence, CloneDesign, CloneInput, DeviationDesign, DeviationModel, Strategy, clone_censor,
-    deviation_weights,
-};
-use epistat_survival::weighting::trials::WeightRows;
-use epistat_survival::weighting::trials::{
-    MsmInput, PersonPeriod, TrialDesign, TrialRows, TrialSpans, WeightModel, fit_msm,
-    switch_weights, trial_weights,
-};
+use epistat_survival::engine::SurvData;
+use epistat_survival::aipw::{AipwCensoring, AipwEstimator, Nuisance};
+use epistat_survival::engine::aipw::{AipwSurvOptions, AipwSurvSpec, aipw_cox};
+use epistat_survival::{Cox, CoxTies, Surv};
+use epistat_survival::standardise::{Counterfactual, ExposureLevel};
+use epistat_survival::engine::standardise::{StandardiseOptions, cox_rmst};
+use epistat_survival::weighting::clone::{Adherence, CloneDesign, DeviationDesign, DeviationModel, Strategy};
+use epistat_survival::engine::weighting::clone::{CloneInput, clone_censor, deviation_weights};
+use epistat_survival::engine::weighting::trials::WeightRows;
+use epistat_survival::weighting::trials::{TrialDesign, TrialSpans};
+use epistat_survival::engine::weighting::trials::{MsmInput, PersonPeriod, TrialRows, WeightModel, fit_msm, switch_weights, trial_weights};
 
 const SEED: u64 = 20_261_207;
 const PERIODS: usize = 8;
@@ -166,11 +162,11 @@ fn main() {
             let estimated = method == "iptw_cox_estimated";
             let opts = AipwSurvOptions {
                 estimator: if estimated {
-                    Estimator::Iptw
+                    AipwEstimator::Iptw
                 } else {
-                    Estimator::Aiptw
+                    AipwEstimator::Aiptw
                 },
-                ties: Ties::Breslow,
+                ties: CoxTies::Breslow,
                 nuisance: if estimated {
                     Nuisance::Estimated
                 } else {
@@ -182,14 +178,14 @@ fn main() {
             let (times, r) = common::timed(common::reps(), || {
                 aipw_cox(&data, &spec, &at, &opts).expect("aipw")
             });
-            let c = r.risks.contrast(1, 0).expect("contrast");
+            let c = r.risks().contrast(1, 0).expect("contrast");
             for (k, &tau) in at.iter().enumerate() {
-                lines.push_opt(&format!("risk0_{tau}"), r.risks.risk[k]);
-                lines.push_opt(&format!("risk1_{tau}"), r.risks.risk[at.len() + k]);
-                lines.push_opt(&format!("diff_{tau}"), c.difference[k]);
+                lines.push_opt(&format!("risk0_{tau}"), r.risks().risk()[k]);
+                lines.push_opt(&format!("risk1_{tau}"), r.risks().risk()[at.len() + k]);
+                lines.push_opt(&format!("diff_{tau}"), c.difference()[k]);
                 lines.push_opt(
                     &format!("diff_se_{tau}"),
-                    c.difference_inference.as_ref().and_then(|i| i.se[k]),
+                    c.difference_inference().as_ref().and_then(|i| i.se()[k]),
                 );
             }
             times
@@ -202,26 +198,23 @@ fn main() {
             let data = SurvData::builder(t.col("time"), &status)
                 .build()
                 .expect("data");
-            let options = CoxOptions {
-                ties: Ties::Breslow,
-                ..CoxOptions::default()
-            };
+            let options = Cox::new(Surv::engine()).ties(CoxTies::Breslow);
             let (set0, set1) = ([(0_usize, 0.0)], [(0_usize, 1.0)]);
             let levels = [
                 ExposureLevel::single(Counterfactual::Columns(&set0)),
                 ExposureLevel::single(Counterfactual::Columns(&set1)),
             ];
             let opts = StandardiseOptions {
-                se: true,
+                se: epistat_core::StandardErrors::Compute,
                 ..StandardiseOptions::default()
             };
             let (times, r) = common::timed(common::reps(), || {
-                let fit = cox::fit(&data, x.as_ref(), &options).expect("cox");
+                let fit = options.fit_data(&data, x.as_ref()).expect("cox");
                 cox_rmst(&data, x.as_ref(), &fit, &options, &levels, 5.0, &opts).expect("rmst")
             });
             let c = r.contrast(1, 0).expect("contrast");
-            lines.push("rmst0", r.rmst[0]);
-            lines.push("rmst1", r.rmst[1]);
+            lines.push("rmst0", r.rmst()[0]);
+            lines.push("rmst1", r.rmst()[1]);
             lines.push_opt("diff_se", c.difference.se);
             times
         }
@@ -276,7 +269,7 @@ fn main() {
                     switch_weights(&data, &model, &WeightRows::default()).expect("switch weights");
                 let tw = trial_weights(
                     &data,
-                    &w.weight,
+                    &w.weight(),
                     &TrialRows {
                         unit: &tid,
                         trial_period: &tstart,
@@ -289,11 +282,13 @@ fn main() {
                     outcome: &y,
                     weight: &tw,
                     unit: &tid,
-                })
+                },
+                    FitPolicy::strict(),
+                )
                 .expect("msm")
             });
             lines.push("rows", m as f64);
-            lines.push_all("coef", &msm.coefficients);
+            lines.push_all("coef", msm.estimates());
             for (i, se) in msm.se().into_iter().enumerate() {
                 lines.push_opt(&format!("se{i}"), se);
             }
@@ -327,36 +322,38 @@ fn main() {
                 .expect("clones");
                 let m = c.len();
                 let den = Mat::from_fn(m, 5, |i, j| {
-                    let s = c.row[i] as usize;
+                    let s = c.row()[i] as usize;
                     let p = period[s] as f64;
                     [1.0, l[s], l0[s], p, p * p][j]
                 });
-                let num = Mat::from_fn(m, 2, |i, j| [1.0, period[c.row[i] as usize] as f64][j]);
+                let num = Mat::from_fn(m, 2, |i, j| [1.0, period[c.row()[i] as usize] as f64][j]);
                 let model = DeviationModel {
                     denominator: den.as_ref().into(),
                     numerator: Some(num.as_ref().into()),
                 };
-                let w = deviation_weights(&c, &[model, model], None).expect("weights");
-                let keep: Vec<usize> = (0..m).filter(|&i| !c.deviation[i]).collect();
+                let w = deviation_weights(&c, &[model, model], None, FitPolicy::strict()).expect("weights");
+                let keep: Vec<usize> = (0..m).filter(|&i| !c.deviation()[i]).collect();
                 let design = Mat::from_fn(keep.len(), 5, |k, j| {
                     let i = keep[k];
-                    let p = period[c.row[i] as usize] as f64;
-                    let arm = c.arm[i] as f64;
+                    let p = period[c.row()[i] as usize] as f64;
+                    let arm = c.arm()[i] as f64;
                     [1.0, arm, p, p * p, arm * p][j]
                 });
-                let y: Vec<bool> = keep.iter().map(|&i| c.outcome[i]).collect();
-                let wt: Vec<f64> = keep.iter().map(|&i| w.weight[i]).collect();
-                let person: Vec<u32> = keep.iter().map(|&i| c.person[i]).collect();
+                let y: Vec<bool> = keep.iter().map(|&i| c.outcome()[i]).collect();
+                let wt: Vec<f64> = keep.iter().map(|&i| w.weight()[i]).collect();
+                let person: Vec<u32> = keep.iter().map(|&i| c.person()[i]).collect();
                 fit_msm(MsmInput {
                     design: design.as_ref(),
                     outcome: &y,
                     weight: &wt,
                     unit: &person,
-                })
+                },
+                    FitPolicy::strict(),
+                )
                 .expect("msm")
             });
             lines.push("rows", rows as f64);
-            lines.push_all("coef", &msm.coefficients);
+            lines.push_all("coef", msm.estimates());
             for (i, se) in msm.se().into_iter().enumerate() {
                 lines.push_opt(&format!("se{i}"), se);
             }
@@ -406,7 +403,7 @@ fn main() {
                     switch_weights(&data, &model, &WeightRows::default()).expect("switch weights");
                 fit_msm(TrialDesign {
                     data,
-                    row_weight: &w.weight,
+                    row_weight: &w.weight(),
                     trials: TrialSpans {
                         start: &start,
                         end: &end,
@@ -417,11 +414,13 @@ fn main() {
                         let f = (period[r] - period[s]) as f64;
                         out.copy_from_slice(&[1.0, f64::from(u8::from(a[s])), f, f * f, x1[s]]);
                     },
-                })
+                },
+                    FitPolicy::strict(),
+                )
                 .expect("msm")
             });
             lines.push("rows", m as f64);
-            lines.push_all("coef", &msm.coefficients);
+            lines.push_all("coef", msm.estimates());
             for (i, se) in msm.se().into_iter().enumerate() {
                 lines.push_opt(&format!("se{i}"), se);
             }
@@ -462,12 +461,12 @@ fn main() {
                 )
                 .expect("clones");
                 let den = |i: usize, out: &mut [f64]| {
-                    let s = c.row[i] as usize;
+                    let s = c.row()[i] as usize;
                     let p = period[s] as f64;
                     out.copy_from_slice(&[1.0, l[s], l0[s], p, p * p]);
                 };
                 let num = |i: usize, out: &mut [f64]| {
-                    out.copy_from_slice(&[1.0, period[c.row[i] as usize] as f64]);
+                    out.copy_from_slice(&[1.0, period[c.row()[i] as usize] as f64]);
                 };
                 let model = DeviationModel {
                     denominator: DeviationDesign::Rows {
@@ -479,21 +478,23 @@ fn main() {
                         fill: &num,
                     }),
                 };
-                let w = deviation_weights(&c, &[model, model], None).expect("weights");
+                let w = deviation_weights(&c, &[model, model], None, FitPolicy::strict()).expect("weights");
                 fit_msm(CloneDesign {
                     cloned: &c,
-                    weight: &w.weight,
+                    weight: &w.weight(),
                     columns: 5,
                     design: &|i, out| {
-                        let p = period[c.row[i] as usize] as f64;
-                        let arm = c.arm[i] as f64;
+                        let p = period[c.row()[i] as usize] as f64;
+                        let arm = c.arm()[i] as f64;
                         out.copy_from_slice(&[1.0, arm, p, p * p, arm * p]);
                     },
-                })
+                },
+                    FitPolicy::strict(),
+                )
                 .expect("msm")
             });
             lines.push("rows", rows as f64);
-            lines.push_all("coef", &msm.coefficients);
+            lines.push_all("coef", msm.estimates());
             for (i, se) in msm.se().into_iter().enumerate() {
                 lines.push_opt(&format!("se{i}"), se);
             }

@@ -39,12 +39,12 @@ mod common;
 
 use common::{Lines, Rng, Table, Writer};
 use epistat_linalg::Mat;
-use epistat_survival::SurvData;
-use epistat_survival::flexpar::{FlexParOptions, FlexparScale};
+use epistat_survival::engine::SurvData;
+use epistat_survival::flexpar::FlexparScale;
+use epistat_survival::{Flexpar, Surv};
 use epistat_survival::ratetable::{RateDim, RateTable};
-use epistat_survival::relsurv::{
-    ExcessOptions, ExpectedHazard, Grid, NetMethod, NetOptions, excess_hazard, net_survival,
-};
+use epistat_survival::relsurv::{ExpectedHazard, Grid, NetMethod};
+use epistat_survival::engine::relsurv::{ExcessOptions, NetOptions, excess_hazard, net_survival};
 
 const SEED: u64 = 20_261_123;
 const DAY0: f64 = 3652.0;
@@ -126,7 +126,7 @@ fn main() {
     let entry = matches!(method.as_str(), "excess_poisson");
     let mut builder = SurvData::builder(time, &status);
     if entry {
-        builder = builder.start(start);
+        builder = builder.entry(start);
     }
     let data = builder.build().expect("data");
     let mut lines = Lines::default();
@@ -158,8 +158,8 @@ fn main() {
                 ""
             };
             for years in [1.0, 3.0, 5.0] {
-                let k = curve.times.partition_point(|&s| s <= years * YEAR);
-                lines.push(&format!("{prefix}surv_{years}"), curve.survival[k - 1]);
+                let k = curve.times().partition_point(|&s| s <= years * YEAR);
+                lines.push(&format!("{prefix}surv_{years}"), curve.survival()[k - 1]);
             }
             times
         }
@@ -170,14 +170,14 @@ fn main() {
                     .expect("expected");
                 excess_hazard(
                     &data,
-                    epistat_survival::Mat::from_fn(x1.len(), 2, |i, j| [x1, x2][j][i]).as_ref(),
+                    epistat_survival::engine::Mat::from_fn(x1.len(), 2, |i, j| [x1, x2][j][i]).as_ref(),
                     &e,
                     &ExcessOptions::new(&cuts),
                 )
                 .expect("excess")
             });
             let b: Vec<f64> = f
-                .coefficients
+                .estimates()
                 .iter()
                 .map(|v| v.unwrap_or(f64::NAN))
                 .collect();
@@ -194,14 +194,21 @@ fn main() {
                 let bh: Vec<f64> = (0..n)
                     .map(|i| e.hazard(i, time[i]).expect("hazard") * YEAR)
                     .collect();
-                let opts = FlexParOptions::new(FlexparScale::Hazard, 4);
-                epistat_survival::flexpar::fit(&fit_data, x.as_ref(), Some(&bh), &opts)
+                let opts = Flexpar::new(Surv::engine())
+                    .scale(FlexparScale::Hazard)
+                    .df(4)
+                    .policy(
+                        epistat_core::FitPolicy::strict()
+                            .accept_non_convergence()
+                            .accept_separation(),
+                    );
+                opts.fit_data(&fit_data, x.as_ref(), Some(&bh))
                     .expect("flexpar")
             });
-            lines.push("loglik", f.log_likelihood);
+            lines.push("loglik", f.log_likelihood());
             lines.push_all(
                 "beta",
-                &f.beta
+                &f.beta()
                     .iter()
                     .map(|b| b.unwrap_or(f64::NAN))
                     .collect::<Vec<_>>(),

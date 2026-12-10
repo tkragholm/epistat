@@ -51,10 +51,11 @@ mod common;
 
 use common::{Lines, Rng, Table, Writer};
 use epistat_linalg::Mat;
-use epistat_survival::SurvData;
-use epistat_survival::cox::Ties;
-use epistat_survival::frailty::lognormal::{self, LogDeterminant, LogNormalOptions, Variance};
-use epistat_survival::frailty::{FrailtyOptions, Theta, fit};
+use epistat_survival::engine::SurvData;
+use epistat_core::FitPolicy;
+use epistat_survival::frailty::lognormal::{LogDeterminant, Variance};
+use epistat_survival::frailty::{Theta, ThetaInterval};
+use epistat_survival::{CoxTies, Frailty, LogNormalFrailty, Surv};
 
 const SEED: u64 = 20_261_123;
 const THETA: f64 = 0.5;
@@ -108,7 +109,7 @@ fn main() {
     let x = Mat::from_fn(n, 2, |i, j| [x1[i], x2[i]][j]);
     let mut builder = SurvData::builder(t.col("time"), &status).cluster(&cluster);
     if method == "frailty_entry" {
-        builder = builder.start(t.col("start"));
+        builder = builder.entry(t.col("start"));
     }
     let data = builder.build().expect("data");
     if method.starts_with("lognormal_") {
@@ -119,37 +120,36 @@ fn main() {
         "frailty_profile" => Theta::Profile,
         other => panic!("unknown method {other}"),
     };
-    let options = FrailtyOptions {
-        ties: Ties::Efron,
-        theta,
-        ..FrailtyOptions::default()
-    };
+    let options = Frailty::new(Surv::engine(), "cluster")
+        .ties(CoxTies::Efron)
+        .theta(theta)
+        .policy(FitPolicy::strict().accept_non_convergence().accept_separation());
     let (times, f) = common::timed(common::reps(), || {
-        fit(&data, x.as_ref(), &options).expect("frailty")
+        options.fit_data(&data, x.as_ref()).expect("frailty")
     });
     let value = |v: Option<f64>| v.unwrap_or(f64::NAN);
     let mut lines = Lines::default();
     let dense = method == "frailty_dense";
     if method == "frailty_profile" {
-        lines.push_opt("c_loglik", f.marginal_log_likelihood);
-        lines.push("info_theta", f.theta);
+        lines.push_opt("c_loglik", f.marginal_log_likelihood());
+        lines.push("info_theta", f.theta());
     } else {
         lines.push_all(
             "beta",
-            &f.coefficients.iter().map(|&b| value(b)).collect::<Vec<_>>(),
+            &f.estimates().iter().map(|&b| value(b)).collect::<Vec<_>>(),
         );
         let (se, other) = if dense {
-            (&f.se, &f.diagonal_se)
+            (f.se(), f.diagonal_se())
         } else {
-            (&f.diagonal_se, &f.se)
+            (f.diagonal_se(), f.se())
         };
         lines.push_all("se", &se.iter().map(|&s| value(s)).collect::<Vec<_>>());
         lines.push_all(
             "info_se_other",
             &other.iter().map(|&s| value(s)).collect::<Vec<_>>(),
         );
-        lines.push("loglik", f.log_partial_likelihood);
-        lines.push_opt("c_loglik", f.marginal_log_likelihood);
+        lines.push("loglik", f.log_partial_likelihood());
+        lines.push_opt("c_loglik", f.marginal_log_likelihood());
     }
     common::finish(&method, n, &times, &lines);
 }
@@ -161,34 +161,33 @@ fn lognormal_main(method: &str, n: usize, data: &SurvData<'_>, x: epistat_linalg
         "lognormal_ml" => (Variance::Estimated, LogDeterminant::Diagonal),
         other => panic!("unknown method {other}"),
     };
-    let options = LogNormalOptions {
-        ties: Ties::Efron,
-        variance,
-        log_determinant,
-        level: None,
-        ..LogNormalOptions::default()
-    };
+    let options = LogNormalFrailty::new(Surv::engine(), "cluster")
+        .ties(CoxTies::Efron)
+        .variance(variance)
+        .log_determinant(log_determinant)
+        .variance_interval(ThetaInterval::None)
+        .policy(FitPolicy::strict().accept_non_convergence().accept_separation());
     let (times, f) = common::timed(common::reps(), || {
-        lognormal::fit(data, x, &options).expect("log-normal frailty")
+        options.fit_data(data, x).expect("log-normal frailty")
     });
     let value = |v: Option<f64>| v.unwrap_or(f64::NAN);
     let mut lines = Lines::default();
     if method == "lognormal_ml" {
-        lines.push("integrated", f.integrated_log_likelihood);
-        lines.push("info_variance", f.variance);
+        lines.push("integrated", f.integrated_log_likelihood());
+        lines.push("info_variance", f.variance());
     } else {
         lines.push_all(
             "beta",
-            &f.coefficients.iter().map(|&b| value(b)).collect::<Vec<_>>(),
+            &f.estimates().iter().map(|&b| value(b)).collect::<Vec<_>>(),
         );
         let se = if method == "lognormal_exact" {
-            &f.se
+            f.se()
         } else {
-            &f.diagonal_se
+            f.diagonal_se()
         };
         lines.push_all("se", &se.iter().map(|&s| value(s)).collect::<Vec<_>>());
-        lines.push("loglik", f.log_partial_likelihood);
-        lines.push("integrated", f.integrated_log_likelihood);
+        lines.push("loglik", f.log_partial_likelihood());
+        lines.push("integrated", f.integrated_log_likelihood());
     }
     common::finish(method, n, &times, &lines);
 }

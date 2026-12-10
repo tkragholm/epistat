@@ -35,10 +35,10 @@ mod common;
 
 use common::{Lines, Rng, Table, Writer};
 use epistat_linalg::Mat;
-use epistat_survival::SurvData;
-use epistat_survival::casecohort::{CaseCohortMethod, CaseCohortOptions, fit as cch_fit};
-use epistat_survival::cox::CoxOptions;
-use epistat_survival::ncc::{NccDesign, inclusion_probabilities, weights};
+use epistat_survival::engine::SurvData;
+use epistat_survival::casecohort::CaseCohortMethod;
+use epistat_survival::{CaseCohort, Cox, Surv};
+use epistat_survival::engine::ncc::{NccDesign, inclusion_probabilities, weights};
 
 const SEED: u64 = 20_261_209;
 const CONTROLS: usize = 3;
@@ -156,19 +156,14 @@ fn main() {
         let by_stratum = sizes.col("size").to_vec();
         let cohort_size: &[f64] = if stratified { &by_stratum } else { &cohort };
         let strata = stratified.then_some(stratum.as_slice());
+        let spec = CaseCohort::new(Surv::engine(), m, cohort_size);
         let (times, f) = common::timed(common::reps(), || {
-            cch_fit(
-                &data,
-                x.as_ref(),
-                &sub,
-                strata,
-                &CaseCohortOptions::new(m, cohort_size),
-            )
-            .expect("case-cohort fit")
+            spec.fit_data(&data, x.as_ref(), &sub, strata)
+                .expect("case-cohort fit")
         });
         for j in 0..2 {
-            lines.push_opt(&format!("coef{j}"), f.coefficients[j]);
-            lines.push_opt(&format!("se{j}"), f.covariance.get(j, j).map(f64::sqrt));
+            lines.push_opt(&format!("coef{j}"), f.estimates()[j]);
+            lines.push_opt(&format!("se{j}"), f.covariance().get(j, j).map(f64::sqrt));
         }
         times
     } else {
@@ -188,11 +183,11 @@ fn main() {
                 let (times, inc) = common::timed(common::reps(), || {
                     inclusion_probabilities(&design).expect("probabilities")
                 });
-                lines.push("sum_p", inc.probability.iter().sum());
+                lines.push("sum_p", inc.probability().iter().sum());
                 let first: Vec<f64> = (0..n)
                     .filter(|&i| sampled[i] && !case[i])
                     .take(10)
-                    .map(|i| inc.probability[i])
+                    .map(|i| inc.probability()[i])
                     .collect();
                 lines.push_all("p", &first);
                 times
@@ -208,13 +203,13 @@ fn main() {
                     let inc = inclusion_probabilities(&design).expect("probabilities");
                     let w_all = weights(&inc, &sampled, &case).expect("weights");
                     let w: Vec<f64> = rows.iter().map(|&i| w_all[i]).collect();
-                    epistat_survival::ncc::fit(&data, x.as_ref(), &w, &CoxOptions::default())
+                    epistat_survival::engine::ncc::fit(&data, x.as_ref(), &w, &Cox::new(Surv::engine()))
                         .expect("fit")
                 });
                 let robust = model
                     .vcov(epistat_core::VarianceKind::Robust)
                     .expect("robust covariance");
-                for (j, &coefficient) in model.coefficients().iter().enumerate().take(2) {
+                for (j, &coefficient) in model.estimates().iter().enumerate().take(2) {
                     lines.push_opt(&format!("coef{j}"), coefficient);
                     lines.push_opt(&format!("se{j}"), robust.get(j, j).map(f64::sqrt));
                 }

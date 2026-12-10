@@ -22,8 +22,8 @@ mod common;
 
 use common::{Lines, Rng};
 use epistat_linalg::Mat;
-use epistat_survival::SurvData;
-use epistat_survival::cox::{CoxOptions, fit};
+use epistat_survival::engine::SurvData;
+use epistat_survival::{Cox, Surv};
 
 const SEED: u64 = 20_261_125;
 const HORIZON: f64 = 3652.0;
@@ -97,22 +97,22 @@ fn main() {
     let d = data(n, p, entry);
     let mut builder = SurvData::builder(&d.stop, &d.status);
     if let Some(start) = &d.start {
-        builder = builder.start(start);
+        builder = builder.entry(start);
     }
     if let Some(stratum) = &d.stratum {
-        builder = builder.stratum(stratum);
+        builder = builder.strata(stratum);
     }
     if let Some(cluster) = &d.cluster {
         builder = builder.cluster(cluster);
     }
     let surv = builder.build().expect("data");
-    let opts = CoxOptions::default();
+    let opts = Cox::new(Surv::engine());
     let (times, f) = common::timed(common::reps(), || {
-        fit(&surv, d.x.as_ref(), &opts).expect("cox fit")
+        opts.fit_data(&surv, d.x.as_ref()).expect("cox fit")
     });
     let mut lines = Lines::default();
     for (j, (&coef, &se)) in f
-        .coefficients()
+        .estimates()
         .iter()
         .zip(f.se(epistat_core::VarianceKind::ModelBased).unwrap())
         .enumerate()
