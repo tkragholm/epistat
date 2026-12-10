@@ -136,6 +136,7 @@ fn christoffel(z: f64, k: usize) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use epistat_kernels::math;
 
     #[test]
     fn the_rule_integrates_normal_moments_exactly() {
@@ -151,7 +152,7 @@ mod tests {
                 let moment: f64 = z
                     .iter()
                     .zip(&w)
-                    .map(|(z, w)| w * z.powi(i32::try_from(2 * m).unwrap()))
+                    .map(|(z, w)| w * math::powi(*z, i32::try_from(2 * m).unwrap()))
                     .sum();
                 assert!(
                     (moment - double_factorial).abs() <= 1e-12 * double_factorial,

@@ -19,7 +19,7 @@ pub struct Data {
 
 fn normal(rng: &mut SplitMix64) -> f64 {
     let (a, b) = (1.0 - rng.unit(), rng.unit());
-    (-2.0 * math::ln(a)).sqrt() * (std::f64::consts::TAU * b).cos()
+    (-2.0 * math::ln(a)).sqrt() * math::sin_cos_turns(b).1
 }
 
 /// `clusters` clusters of 1 to 6 rows with labels in a scrambled order, three
