@@ -25,6 +25,7 @@
     reason = "a benchmark program: each program uses part of this module, and sizes and codes are small whole numbers"
 )]
 
+use epistat_kernels::math;
 use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::fs;
@@ -83,7 +84,7 @@ impl Rng {
 
     pub fn normal(&mut self) -> f64 {
         let (u, v) = (self.uniform(), self.uniform());
-        (-2.0 * u.ln()).sqrt() * (std::f64::consts::TAU * v).cos()
+        (-2.0 * math::ln(u)).sqrt() * math::sin_cos_turns(v).1
     }
 
     /// A whole number in `0..k`.
@@ -102,8 +103,8 @@ impl Rng {
         let c = 1.0 / (9.0 * d).sqrt();
         loop {
             let x = self.normal();
-            let v = (1.0 + c * x).powi(3);
-            if v > 0.0 && self.uniform().ln() < 0.5 * x * x + d - d * v + d * v.ln() {
+            let v = math::powi(1.0 + c * x, 3);
+            if v > 0.0 && math::ln(self.uniform()) < 0.5 * x * x + d - d * v + d * math::ln(v) {
                 return d * v;
             }
         }
@@ -115,7 +116,7 @@ impl Rng {
         if mean > 30.0 {
             return (mean + mean.sqrt() * self.normal()).round().max(0.0);
         }
-        let limit = (-mean).exp();
+        let limit = math::exp(-mean);
         let (mut k, mut p) = (0.0, 1.0);
         loop {
             p *= self.uniform();
