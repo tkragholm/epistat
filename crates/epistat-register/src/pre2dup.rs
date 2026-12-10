@@ -1020,6 +1020,9 @@ pub(crate) mod engine {
 
 #[cfg(test)]
 mod tests {
+    #[allow(unused_imports)]
+    use crate::test_days::*;
+    use super::engine::{Purchases, drug_use_periods};
     use super::*;
 
     /// Table 2 of Tanskanen et al.: five purchases of 10 DDD, 10, 5, 15 and 10
@@ -1049,22 +1052,26 @@ mod tests {
             upper_ddd_per_day: 10.0,
             min_period_days: 15.0,
             max_refill_days: 120.0,
-            ..GroupParameters::UNSET
         }
     }
 
-    fn run(days: &[i64], ddd: &[f64]) -> DrugUsePeriods {
+    fn run_with(days: &[i64], ddd: &[f64], pre2dup: &Pre2dup) -> DrugUsePeriods {
         let n = days.len();
         let ddd: Vec<Option<f64>> = ddd.iter().map(|&d| Some(d)).collect();
+        let none = vec![None; n];
         let p = Purchases {
             person_offsets: &[0, n],
             group: &vec![Some(0); n],
-            day: days,
-            ddd: &ddd,
+            day: ucol(days),
+            ddd: Col::from(&ddd[..]),
             packages: &vec![1.0; n],
-            typical_refill_days: &vec![None; n],
+            typical_refill_days: Col::from(&none[..]),
         };
-        drug_use_periods(&p, &[group()], &GlobalParameters::TANSKANEN_2015, None).unwrap()
+        drug_use_periods(&p, pre2dup, None).unwrap()
+    }
+
+    fn run(days: &[i64], ddd: &[f64]) -> DrugUsePeriods {
+        run_with(days, ddd, &Pre2dup::new([group()]))
     }
 
     #[test]
@@ -1074,10 +1081,23 @@ mod tests {
         assert_eq!(p.n_purchases, [5]);
     }
 
+    /// Equation 3 of the paper prints the weight of the coefficient of
+    /// variation as 0.5, while equation 2 names it DVAR, so the end of a
+    /// period does not follow `dvar`. Here a larger `dvar` lengthens the
+    /// refill lengths, which keeps the period whole, and leaves its end.
+    #[test]
+    fn the_end_of_a_period_weighs_the_variation_by_one_half_whatever_dvar() {
+        let days = [0, 10, 15, 30, 40];
+        let paper = run(&days, &[10.0; 5]);
+        let wider = run_with(&days, &[10.0; 5], &Pre2dup::new([group()]).dvar(2.0));
+        assert_eq!(wider.n_purchases, [5]);
+        assert_eq!(wider.end[0].to_bits(), paper.end[0].to_bits());
+    }
+
     #[test]
     fn a_long_gap_ends_a_period_and_a_lone_purchase_lasts_its_single_duration() {
         let p = run(&[0, 30, 60, 90, 400], &[30.0; 5]);
-        assert_eq!(p.start, [0, 400]);
+        assert_eq!(p.start, udays(&[0, 400]));
         // The lone purchase: 30 DDD * 1.2 / 1 DDD a day = 36 days.
         assert!((p.end[1] - 436.0).abs() < 1e-12);
         // A single purchase shorter than the minimum period lasts the minimum.
@@ -1090,28 +1110,28 @@ mod tests {
         let p = Purchases {
             person_offsets: &[0, 1],
             group: &[Some(0)],
-            day: &[0],
-            ddd: &[Some(1.0)],
+            day: ucol([0]),
+            ddd: Col::from(&[Some(1.0)][..]),
             packages: &[1.0],
-            typical_refill_days: &[None],
+            typical_refill_days: Col::from(&[None][..]),
         };
-        let g = GlobalParameters::TANSKANEN_2015;
-        assert!(drug_use_periods(&p, &[], &g, None).is_err());
+        let g = |groups: &[GroupParameters]| Pre2dup::new(groups.to_vec());
+        assert!(drug_use_periods(&p, &g(&[]), None).is_err());
         let bad = GroupParameters {
             lower_ddd_per_day: 2.0,
             upper_ddd_per_day: 1.0,
             ..group()
         };
-        assert!(drug_use_periods(&p, &[bad], &g, None).is_err());
+        assert!(drug_use_periods(&p, &g(&[bad]), None).is_err());
         let forgotten = GroupParameters {
             lower_ddd_per_day: 0.3,
             common_ddd_per_day: 1.0,
             upper_ddd_per_day: 10.0,
             min_period_days: 15.0,
-            ..GroupParameters::UNSET
+            max_refill_days: f64::NAN,
         };
         assert!(matches!(
-            drug_use_periods(&p, &[forgotten], &g, None),
+            drug_use_periods(&p, &g(&[forgotten]), None),
             Err(Error::Input(InputError::Domain {
                 what: "max_refill_days",
                 row: Some(0),
@@ -1119,14 +1139,14 @@ mod tests {
             }))
         ));
         let zero = Purchases {
-            ddd: &[Some(0.0)],
-            ..p
+            ddd: Col::from(&[Some(0.0)][..]),
+            ..p.clone()
         };
-        assert!(drug_use_periods(&zero, &[group()], &g, None).is_err());
+        assert!(drug_use_periods(&zero, &g(&[group()]), None).is_err());
         let stranger = Purchases {
             group: &[Some(3)],
             ..p
         };
-        assert!(drug_use_periods(&stranger, &[group()], &g, None).is_err());
+        assert!(drug_use_periods(&stranger, &g(&[group()]), None).is_err());
     }
 }
