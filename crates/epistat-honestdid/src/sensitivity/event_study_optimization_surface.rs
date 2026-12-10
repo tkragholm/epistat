@@ -96,7 +96,7 @@ fn refine_direction_with_argmin(
     let problem = DirectionVarianceObjective { sigma_post };
     let minimum = solver
         .minimise(simplex, |param| problem.cost(param))
-        .map_err(|error| EngineError::Optim(error.into_error()))?;
+        .map_err(|error| EngineError::optim(error.into_error()))?;
     Ok(canonicalize_unit_direction(&minimum.x))
 }
 

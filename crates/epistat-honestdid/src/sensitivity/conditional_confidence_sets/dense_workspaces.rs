@@ -65,7 +65,7 @@ impl ConditionalMomentLpWorkspace {
             .collect();
         let mut g = vec![0.0; k + 1];
         g[0] = 1.0;
-        let mut lp = DenseSimplex::new(&columns, &g).map_err(EngineError::Optim)?;
+        let mut lp = DenseSimplex::new(&columns, &g).map_err(EngineError::optim)?;
         lp.set_memory(BASIS_MEMORY);
         Ok(Self {
             lp,
@@ -95,7 +95,7 @@ impl ConditionalMomentLpWorkspace {
             *dst = y / self.scale;
         }
         self.lp.set_cost(&self.cost_scratch);
-        self.lp.solve().map_err(EngineError::Optim)
+        self.lp.solve().map_err(EngineError::optim)
     }
 
     /// # Errors
@@ -182,7 +182,7 @@ impl<'a> DualMaxLpWorkspace<'a> {
         if width > 0 {
             g[0] = 1.0;
         }
-        let mut lp = DenseSimplex::new(w_t, &g).map_err(EngineError::Optim)?;
+        let mut lp = DenseSimplex::new(w_t, &g).map_err(EngineError::optim)?;
         lp.set_memory(BASIS_MEMORY);
         Ok(Self {
             lp,
@@ -304,7 +304,7 @@ impl<'a> DualMaxLpWorkspace<'a> {
             }),
             Err(status) => {
                 solve_dual_max_with_clarabel_fallback(self.w_t, &self.f_scratch, counter)
-                    .map_err(|_| EngineError::Optim(status))
+                    .map_err(|_| EngineError::optim(status))
             }
         }
     }
@@ -440,7 +440,7 @@ mod tests {
                     let error = workspace.solve_in_place(&y_vec).unwrap_err();
                     assert_eq!(
                         error,
-                        EngineError::Optim(epistat_optim::Error::Infeasible),
+                        EngineError::optim(epistat_optim::Error::Infeasible),
                         "{error}"
                     );
                     continue;
@@ -556,8 +556,8 @@ mod tests {
                 EngineError::Solver {
                     status: crate::SolverStatus::Infeasible,
                     ..
-                } | EngineError::Optim(epistat_optim::Error::Infeasible)
-            ),
+                }
+            ) || matches!(&error, EngineError::Optim(optim) if **optim == epistat_optim::Error::Infeasible),
             "{error}"
         );
     }

@@ -88,15 +88,33 @@ pub enum Error {
     },
     /// A simulated critical value failed.
     #[error(transparent)]
-    Inference(#[from] epistat_inference::Error),
+    Inference(Box<epistat_inference::Error>),
     /// A program or optimisation of epistat-optim failed.
     #[error(transparent)]
-    Optim(#[from] epistat_optim::Error),
+    Optim(Box<epistat_optim::Error>),
     /// A result the analysis refuses to return as trusted, such as rows
     /// whose programs ended almost solved; the
     /// [`FitError`](epistat_core::FitError) the call returned holds it.
     #[error(transparent)]
-    Refused(#[from] Refusal),
+    Refused(Box<Refusal>),
+}
+
+impl From<epistat_inference::Error> for Error {
+    fn from(error: epistat_inference::Error) -> Self {
+        Self::Inference(Box::new(error))
+    }
+}
+
+impl From<epistat_optim::Error> for Error {
+    fn from(error: epistat_optim::Error) -> Self {
+        Self::Optim(Box::new(error))
+    }
+}
+
+impl From<Refusal> for Error {
+    fn from(error: Refusal) -> Self {
+        Self::Refused(Box::new(error))
+    }
 }
 
 /// How a linear or conic program ended without a solution.
@@ -171,6 +189,17 @@ pub(crate) const ORIGIN: &str = "epistat-honestdid";
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Results that carry the error stay small enough to pass by value:
+    /// the large payloads are boxed.
+    #[test]
+    fn the_error_is_small() {
+        assert!(
+            std::mem::size_of::<Error>() <= 80,
+            "{}",
+            std::mem::size_of::<Error>()
+        );
+    }
 
     #[test]
     fn each_variant_has_its_concept_and_origin() {

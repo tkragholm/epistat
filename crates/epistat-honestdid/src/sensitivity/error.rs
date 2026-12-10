@@ -32,12 +32,20 @@ pub(crate) enum EngineError {
     /// than the functionals.
     Internal(&'static str),
     /// A simulation of a critical value failed.
-    Inference(epistat_inference::Error),
+    Inference(Box<epistat_inference::Error>),
     /// A program of epistat-optim failed.
-    Optim(epistat_optim::Error),
+    Optim(Box<epistat_optim::Error>),
 }
 
 impl EngineError {
+    pub(crate) fn inference(error: epistat_inference::Error) -> Self {
+        Self::Inference(Box::new(error))
+    }
+
+    pub(crate) fn optim(error: epistat_optim::Error) -> Self {
+        Self::Optim(Box::new(error))
+    }
+
     /// A value outside its domain.
     pub(crate) const fn domain(what: &'static str, value: f64, domain: &'static str) -> Self {
         Self::Input(InputError::Domain {

@@ -173,7 +173,7 @@ pub(super) fn sup_t_critical_value(
         level,
         epistat_core::Bootstrap::new(simulation_draws, epistat_core::Seed(simulation_seed)),
     )
-    .map_err(EngineError::Inference)
+    .map_err(EngineError::inference)
 }
 
 /// Covariance of the linear functionals $w_i^\top \beta$, $w_i$ the rows of
