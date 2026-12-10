@@ -20,7 +20,7 @@
 //! assert_eq!(
 //!     diagnostics.to_string(),
 //!     "converged in 7 iterations\n\
-//!      separation in parity[4] (accepted: Separation::Accept)",
+//!      separation in parity[4] (accepted: FitPolicy::accept_separation())",
 //! );
 //!
 //! let strict = Diagnostics::new(Acceptances::none()).with_convergence(false, 25);
@@ -364,24 +364,16 @@ impl Diagnostics {
     /// The two concerns a [`FitPolicy`](crate::FitPolicy) carries are named
     /// by its setter, the others by the option value.
     pub(crate) fn acceptance(&self, concern: Concern) -> String {
-        let mut values = vec![self.refusal_acceptance(concern)];
+        let mut values = vec![self.acceptance_one(concern)];
         if !self.is_accepted(concern) {
             values.extend(
                 self.unaccepted_all()
                     .into_iter()
                     .filter(|&other| other != concern)
-                    .map(|other| self.refusal_acceptance(other)),
+                    .map(|other| self.acceptance_one(other)),
             );
         }
         values.join(" with ")
-    }
-
-    fn refusal_acceptance(&self, concern: Concern) -> String {
-        match concern {
-            Concern::NonConvergence => "FitPolicy::accept_non_convergence()".to_owned(),
-            Concern::Separation => "FitPolicy::accept_separation()".to_owned(),
-            _ => self.acceptance_one(concern),
-        }
     }
 
     /// The line for `concern` without its acceptance, and, when `concern`

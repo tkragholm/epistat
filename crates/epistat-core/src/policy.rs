@@ -91,14 +91,16 @@ impl Concern {
         }
     }
 
-    /// The option value that accepts this concern, as a caller writes it,
-    /// such as `"Separation::Accept"`. For [`Solver`](Self::Solver), which
-    /// has one value for each of its two cases, both values.
+    /// What a caller writes to accept this concern: the [`FitPolicy`]
+    /// setter for the two concerns a policy carries, such as
+    /// `"FitPolicy::accept_separation()"`, and the option value for the
+    /// others, such as `"CellFailure::Skip"`. For [`Solver`](Self::Solver),
+    /// which has one value for each of its two cases, both values.
     #[must_use]
     pub const fn acceptance(self) -> &'static str {
         match self {
-            Self::NonConvergence => "NonConvergence::Accept",
-            Self::Separation => "Separation::Accept",
+            Self::NonConvergence => "FitPolicy::accept_non_convergence()",
+            Self::Separation => "FitPolicy::accept_separation()",
             Self::CellFailure => "CellFailure::Skip",
             Self::Solver => "Solver::AcceptAlmostSolved or Solver::AcceptLimitReached",
             Self::Missing => "Missing::DropRows",
