@@ -44,7 +44,7 @@ fn input<'a>(d: &'a Confounded, c: &'a Columns) -> EfficientInput<'a> {
 
 /// Binomial for an outcome of 0 and 1, Gaussian otherwise.
 fn family_of(outcome: &[f64]) -> Family {
-    if outcome.iter().all(|&y| y == 0.0 || y == 1.0) {
+    if outcome.iter().all(|&y| matches!(y, 0.0 | 1.0)) {
         Family::Binomial
     } else {
         Family::Gaussian

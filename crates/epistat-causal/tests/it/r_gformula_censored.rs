@@ -125,11 +125,11 @@ fn the_models_and_the_weighted_observed_risk_agree_with_gformula() {
         .expect("g-formula")
     };
     let g = run(&outcome);
-    assert!(worst(&g.models().outcome().estimates(), &r.outcome_coef) < 1e-9);
+    assert!(worst(g.models().outcome().estimates(), &r.outcome_coef) < 1e-9);
     let competing_model = g.models().competing().expect("competing model");
-    assert!(worst(&competing_model.estimates(), &r.competing_coef) < 1e-9);
+    assert!(worst(competing_model.estimates(), &r.competing_coef) < 1e-9);
     let censoring_model = g.models().censoring().expect("censoring model");
-    assert!(worst(&censoring_model.estimates(), &r.censoring_coef) < 1e-9);
+    assert!(worst(censoring_model.estimates(), &r.censoring_coef) < 1e-9);
     let observed: Vec<f64> = g.observed().iter().map(|o| o.expect("defined")).collect();
     assert!(
         worst(&observed, &r.observed) < 1e-8,

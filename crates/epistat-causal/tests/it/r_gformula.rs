@@ -209,7 +209,7 @@ const DETERMINISTIC: Tolerance = Tolerance::exact().abs(1.1e-9);
 const COUNTS: Tolerance = Tolerance::exact().rel(1e-14).abs(1e-16);
 
 fn coefficients(model: &epistat_causal::gformula::FittedModel) -> &[f64] {
-    &model.estimates()
+    model.estimates()
 }
 
 // main: time-varying L1 = 0, L2 = 1, A = 2; baseline V = 0, W = 1.
@@ -344,13 +344,9 @@ fn main_models_and_observed_risk_match_gformula() {
                 let fit = g.models().covariates()[j].as_ref().expect("fitted");
                 assert_close(coefficients(fit), &m.coefficients[name], COEF);
             }
-            assert_close(
-                &g.models().outcome().estimates(),
-                &m.coefficients["Y"],
-                COEF,
-            );
+            assert_close(g.models().outcome().estimates(), &m.coefficients["Y"], COEF);
             let d = g.models().competing().expect("competing");
-            assert_close(&d.estimates(), &m.coefficients["D"], COEF);
+            assert_close(d.estimates(), &m.coefficients["D"], COEF);
             let rmse = g.models().covariates()[1].as_ref().unwrap().rmse().unwrap();
             assert_close(&[rmse], &[m.rmse["L2"]], COEF);
             let observed: Vec<f64> = g.observed().iter().map(|o| o.unwrap()).collect();
@@ -487,21 +483,17 @@ fn deterministic_risks_match_gformula() {
 fn check_exact(g: &GFormulaFit, e: &Exact, periods: usize) {
     assert_eq!(g.periods().len(), periods);
     let a = g.models().covariates()[0].as_ref().unwrap();
-    assert_close(&a.estimates(), &e.coefficients["A"], COEF);
-    assert_close(
-        &g.models().outcome().estimates(),
-        &e.coefficients["Y"],
-        COEF,
-    );
+    assert_close(a.estimates(), &e.coefficients["A"], COEF);
+    assert_close(g.models().outcome().estimates(), &e.coefficients["Y"], COEF);
     let d = g.models().competing().unwrap();
-    assert_close(&d.estimates(), &e.coefficients["D"], COEF);
-    for s in 1..=3 {
-        let risk: Vec<f64> = g.strategies()[s]
+    assert_close(d.estimates(), &e.coefficients["D"], COEF);
+    for (strategy, want) in g.strategies().iter().zip(&e.risk).skip(1) {
+        let risk: Vec<f64> = strategy
             .value()
             .iter()
             .map(|v| v.estimate().unwrap())
             .collect();
-        assert_close(&risk, &e.risk[s], DETERMINISTIC);
+        assert_close(&risk, want, DETERMINISTIC);
     }
     let observed: Vec<f64> = g.observed().iter().map(|o| o.unwrap()).collect();
     assert_close(&observed, &e.observed, COUNTS);
@@ -560,12 +552,16 @@ fn bootstrap_matches_gformula_and_covers_the_truth() {
                 }
             }
             // The natural course reproduces the observed risk.
-            for t in 0..m.periods {
-                let v = &g.strategies()[0].value()[t];
+            for (v, observed) in g.strategies()[0]
+                .value()
+                .iter()
+                .zip(&m.observed)
+                .take(m.periods)
+            {
                 assert_within_standard_errors(
                     v.estimate().unwrap(),
                     v.se().unwrap(),
-                    m.observed[t],
+                    *observed,
                     0.0,
                     4.0,
                 );
@@ -643,14 +639,10 @@ fn end_of_follow_up_agrees_with_gformula() {
         assert_eq!(g.periods(), vec![3]);
         let l = g.models().covariates()[0].as_ref().unwrap();
         let z = g.models().covariates()[1].as_ref().unwrap();
-        assert_close(&l.estimates(), &run.coefficients["L"], COEF);
-        assert_close(&z.estimates(), &run.coefficients["Z"], COEF);
+        assert_close(l.estimates(), &run.coefficients["L"], COEF);
+        assert_close(z.estimates(), &run.coefficients["Z"], COEF);
         assert_close(&[z.rmse().unwrap()], &[run.rmse["Z"]], COEF);
-        assert_close(
-            &g.models().outcome().estimates(),
-            &run.coefficients[y],
-            COEF,
-        );
+        assert_close(g.models().outcome().estimates(), &run.coefficients[y], COEF);
         if !binary {
             assert_close(
                 &[g.models().outcome().rmse().unwrap()],
@@ -734,15 +726,15 @@ fn deterministic_end_of_follow_up_matches_gformula() {
         )
         .unwrap();
         let z = g.models().covariates()[0].as_ref().unwrap();
-        assert_close(&z.estimates(), &exact.coefficients["Z"], COEF);
+        assert_close(z.estimates(), &exact.coefficients["Z"], COEF);
         assert_close(
-            &g.models().outcome().estimates(),
+            g.models().outcome().estimates(),
             &exact.coefficients[y],
             COEF,
         );
-        for s in 1..=2 {
-            let v = g.strategies()[s].value()[0].estimate().unwrap();
-            assert_close(&[v], &[exact.value[s]], DETERMINISTIC);
+        for (strategy, want) in g.strategies().iter().zip(&exact.value).skip(1).take(2) {
+            let v = strategy.value()[0].estimate().unwrap();
+            assert_close(&[v], &[*want], DETERMINISTIC);
         }
     }
 }
@@ -810,22 +802,18 @@ fn two_periods_match_the_exact_g_formula() {
     )
     .unwrap();
     assert_close(
-        &g.models().covariates()[0].as_ref().unwrap().estimates(),
+        g.models().covariates()[0].as_ref().unwrap().estimates(),
         &t.coefficients["L"],
         COEF,
     );
     assert_close(
-        &g.models().covariates()[1].as_ref().unwrap().estimates(),
+        g.models().covariates()[1].as_ref().unwrap().estimates(),
         &t.coefficients["A"],
         COEF,
     );
+    assert_close(g.models().outcome().estimates(), &t.coefficients["Y"], COEF);
     assert_close(
-        &g.models().outcome().estimates(),
-        &t.coefficients["Y"],
-        COEF,
-    );
-    assert_close(
-        &g.models().competing().unwrap().estimates(),
+        g.models().competing().unwrap().estimates(),
         &t.coefficients["D"],
         COEF,
     );

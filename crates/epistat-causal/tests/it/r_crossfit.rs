@@ -107,7 +107,7 @@ fn cross_fitting_and_cv_tmle_match_the_estimator_written_out() {
             weight,
             cluster: s.cluster.as_deref(),
         };
-        let family = if s.y.iter().all(|&y| y == 0.0 || y == 1.0) {
+        let family = if s.y.iter().all(|&y| matches!(y, 0.0 | 1.0)) {
             Family::Binomial
         } else {
             Family::Gaussian

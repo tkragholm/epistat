@@ -168,7 +168,7 @@ pub fn run_weak(s: &Simulated) -> Vec<f64> {
                 .fit_data(&input)
                 .expect("anderson_rubin");
             out.extend(test_numbers(ar.test()));
-            out.extend(set_numbers(ar.set().cloned()));
+            out.extend(set_numbers(ar.set().copied()));
         }
         let clr = Clr::new()
             .null(0.5)
@@ -179,7 +179,7 @@ pub fn run_weak(s: &Simulated) -> Vec<f64> {
             .expect("conditional_lr");
         out.extend(test_numbers(clr.test()));
         out.push(clr.qt().unwrap_or(f64::NAN));
-        out.extend(set_numbers(clr.set().cloned()));
+        out.extend(set_numbers(clr.set().copied()));
     }
     let exposure: Vec<f64> = (0..n).map(|i| s.endogenous[(i, 0)]).collect();
     let wald = WaldIv::new()
@@ -191,6 +191,6 @@ pub fn run_weak(s: &Simulated) -> Vec<f64> {
             cluster: Some(&s.cluster),
         })
         .expect("wald_iv");
-    out.extend(set_numbers(wald.fieller().cloned()));
+    out.extend(set_numbers(wald.fieller().copied()));
     out
 }

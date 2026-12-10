@@ -135,7 +135,11 @@ fn efficient_estimators_match_medoutcon() {
                 EfficientEstimator::OneStep
             };
             // The family of the outcome scaled to [0, 1].
-            let family = if s.y.iter().all(|&y| y == lo || y == hi) {
+            let family = if s
+                .y
+                .iter()
+                .all(|&y| y.to_bits() == lo.to_bits() || y.to_bits() == hi.to_bits())
+            {
                 Family::Binomial
             } else {
                 Family::Gaussian
