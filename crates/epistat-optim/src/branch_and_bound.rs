@@ -32,7 +32,7 @@
 //!
 //!    $$
 //!    L(y) = \sum_j \max(r_j l_j, \thinspace r_j u_j) +
-//!      \sum_i \max\bigl(-y_i r^{\text{lo}}_ i, \thinspace -y_i r^{\text{hi}}_ i\bigr),
+//!    \sum_i \max\bigl(-y_i r^{\text{lo}}_ i, \thinspace -y_i r^{\text{hi}}_ i\bigr),
 //!    \qquad r_j = c_j + a_j^\top y,
 //!    $$
 //!
