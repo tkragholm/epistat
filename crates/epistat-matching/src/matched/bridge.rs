@@ -393,7 +393,7 @@ impl Matched {
                 })
             })
             .collect::<Result<Vec<_>, Error>>()?;
-        rows.sort_unstable_by(|a, b| (a.unit_id(), a.role()).cmp(&(b.unit_id(), b.role())));
+        rows.sort_unstable_by_key(|a| (a.unit_id(), a.role()));
         Ok(UnitWeightTable { rows })
     }
 

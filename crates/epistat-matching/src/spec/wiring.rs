@@ -547,7 +547,6 @@ pub(super) fn run_genetic<R: MatchingRecord + CovariateRecord>(
             calipers,
             exact,
             forbidden,
-            ..Default::default()
         },
         genetic.tolerance,
     )?;

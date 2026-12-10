@@ -824,7 +824,7 @@ fn trimmed_units(output: &SpecOutput) -> TrimmedUnits {
             units.trimmed.clone()
         }
         SpecOutput::Subclass { outcome, .. } => outcome.trimmed().clone(),
-        _ => TrimmedUnits::default(),
+        SpecOutput::Cardinality(_) => TrimmedUnits::default(),
     };
     let estimate = match output {
         SpecOutput::Pairs { propensity, .. } | SpecOutput::Subclass { propensity, .. } => {
@@ -940,7 +940,7 @@ fn from_pairs(
         strata: None,
         unmatched,
         other_dropped: 0,
-        estimand: Some(EstimandReport::from_diagnostics(&outcome.diagnostics())),
+        estimand: Some(EstimandReport::from_diagnostics(outcome.diagnostics())),
         engine: Some(engine),
     })
 }

@@ -738,10 +738,6 @@ impl Default for QuickSpec {
 /// within 30 days of birth, one control per case, no replacement.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "each flag is one named option of matchit() or of the typed job"
-)]
 pub(crate) struct MatchSpec {
     /// How controls are chosen.
     pub method: MatchMethod,
@@ -1142,7 +1138,6 @@ impl MatchSpec {
             allow_replacement: self.replace,
             estimand: self.estimand,
             common_support: self.discard.map(Into::into),
-            ..Default::default()
         }
     }
 
@@ -1541,7 +1536,6 @@ pub(crate) fn propensity_config(
                 .collect::<RapidHashMap<_, _>>()
         }),
         reestimate,
-        ..Default::default()
     })
 }
 
@@ -1609,7 +1603,6 @@ pub(crate) fn build_distance<R: CovariateRecord>(
                     TransformSpec::Rank => MahalanobisTransform::Rank,
                     TransformSpec::RankTieAdjusted => MahalanobisTransform::RankTieAdjusted,
                 },
-                ..Default::default()
             };
             BuiltDistance {
                 config: Some(
@@ -1652,7 +1645,6 @@ pub(crate) fn build_distance<R: CovariateRecord>(
                 } else {
                     EuclideanScale::None
                 },
-                ..Default::default()
             };
             BuiltDistance {
                 config: Some(
@@ -2047,7 +2039,6 @@ fn run_untrimmed<R: MatchingRecord + CovariateRecord>(
                 subclasses: spec.subclass.n,
                 reference_group: spec.subclass.reference.map(Into::into),
                 min_n: spec.subclass.min_n,
-                ..Default::default()
             };
             let outcome = subclassify_by_propensity_score_map(
                 anchors,
@@ -2081,7 +2072,6 @@ fn run_untrimmed<R: MatchingRecord + CovariateRecord>(
                 size: spec.quick.size,
                 caliper: spec.distance.caliper(),
                 seed_method: spec.quick.seed_method,
-                ..Default::default()
             };
             let outcome = run_quick(config, anchors, candidates, &spec.exact, &options)?;
             return Ok(SpecOutput::Quick(Box::new(outcome)));
@@ -2134,7 +2124,6 @@ fn run_untrimmed<R: MatchingRecord + CovariateRecord>(
                     min_controls: spec.full.min_controls,
                     max_controls: spec.full.max_controls.unwrap_or(f64::INFINITY),
                     retain,
-                    ..Default::default()
                 };
                 let outcome = match_full(anchors, candidates, &request, &config)?;
                 return Ok(SpecOutput::Full(Box::new(outcome)));
@@ -2335,7 +2324,7 @@ fn run_trimmed<R: MatchingRecord + CovariateRecord>(
     let first_fit = first.propensity.map(Box::new);
     let refit_estimate = first_fit.clone();
     let with_discarded = |refit: Box<PropensityScoreEstimate>| match refit_estimate {
-        Some(first) => Box::new(first.with_refit(*refit, &trimmed.cases(), &trimmed.controls())),
+        Some(first) => Box::new(first.with_refit(*refit, trimmed.cases(), trimmed.controls())),
         None => refit,
     };
     let mut output = match output {
@@ -2389,7 +2378,6 @@ fn run_trimmed_subclass<R: MatchingRecord>(
         subclasses: spec.subclass.n,
         reference_group: spec.subclass.reference.map(Into::into),
         min_n: spec.subclass.min_n,
-        ..Default::default()
     };
     let set_aside = |rows: &[R], out: &std::collections::HashSet<usize>| -> Vec<f64> {
         rows.iter()

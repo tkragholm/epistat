@@ -201,6 +201,10 @@ impl UnitTable {
     /// `weight`, `weight_normalized` and, when the match had one score per
     /// unit, `distance`.
     #[must_use]
+    #[expect(
+        clippy::missing_panics_doc,
+        reason = "the columns are built here with one length and distinct names"
+    )]
     pub fn to_table(&self) -> epistat_core::Table<'static> {
         let role: Vec<&'static str> = self
             .role

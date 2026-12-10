@@ -694,7 +694,7 @@ impl Matched {
             .unmatched()
             .iter()
             .filter(|unit| unit.reason() == &Unmatched::Discarded)
-            .map(|unit| unit.row())
+            .map(super::super::matched::UnmatchedUnit::row)
             .chain(self.other_discarded_rows().iter().copied())
         {
             if discarded.is_empty() {
@@ -999,7 +999,7 @@ fn assemble(
     for (name, kind) in covariates {
         if *kind == ColumnKind::Categorical {
             binary_columns.insert(name.clone());
-            let Some(at) = report.categorical().iter().position(|c| &c.name() == name) else {
+            let Some(at) = report.categorical().iter().position(|c| c.name() == name) else {
                 continue;
             };
             let covariate = &report.categorical()[at];

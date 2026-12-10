@@ -99,8 +99,7 @@ pub(super) fn fit_glm(
         .collect();
     let separated = epistat_core::Fitted::diagnostics(&fit)
         .separated()
-        .map(<[String]>::to_vec)
-        .unwrap_or_default();
+        .map_or_default(<[String]>::to_vec);
     Ok(LogisticFit {
         separated,
         coefficients: fit.estimates().to_vec(),

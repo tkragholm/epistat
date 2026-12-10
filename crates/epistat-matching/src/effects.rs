@@ -320,6 +320,9 @@ pub struct MatchedSample {
     unit: Vec<usize>,
 }
 
+/// The row, role, set and weight of each unit of a matched sample.
+type SampleColumns<'t> = (&'t [u32], &'t [MatchRole], Cow<'t, [Option<u32>]>, &'t [f64]);
+
 impl MatchedSample {
     /// A sample from its columns. `unit` numbers the units, so that rows of
     /// the same unit share a number, and `pair` the pairs or subclasses, `None`
@@ -436,7 +439,7 @@ impl MatchedSample {
         }
         let long;
         let unit;
-        let (rows, roles, sets, weights): (&[u32], &[MatchRole], Cow<'_, [Option<u32>]>, &[f64]) =
+        let (rows, roles, sets, weights): SampleColumns<'_> =
             if matched.replacement() {
                 long = matched.long_table();
                 let sets = long.set().iter().copied().map(Some).collect();
@@ -853,8 +856,7 @@ fn fit_model(sample: &MatchedSample, spec: &EffectSpec) -> Result<ModelFit, Erro
     let fit = glm.fit_data(&data).map_err(FitError::into_error)?;
     let separated = epistat_core::Fitted::diagnostics(&fit)
         .separated()
-        .map(<[String]>::to_vec)
-        .unwrap_or_default();
+        .map_or_default(<[String]>::to_vec);
     let beta = fit
         .estimates()
         .iter()

@@ -579,9 +579,9 @@ pub(crate) fn kind_of(
         found,
     };
     match (column, declared) {
-        (Column::F64(_), None | Some(ColumnKind::Numeric)) => Ok(ColumnKind::Numeric),
+        (Column::F64(_), None | Some(ColumnKind::Numeric))
+        | (Column::Bool(_), Some(ColumnKind::Numeric)) => Ok(ColumnKind::Numeric),
         (Column::F64(_), Some(kind)) => Err(wrong(kind, ColumnKind::Numeric)),
-        (Column::Bool(_), Some(ColumnKind::Numeric)) => Ok(ColumnKind::Numeric),
         (
             Column::Bool(_) | Column::Text(_) | Column::Factor(_),
             None | Some(ColumnKind::Categorical),

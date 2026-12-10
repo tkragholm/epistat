@@ -424,13 +424,13 @@ impl PassOutcome {
     /// The unit weights of the pairs by `method`.
     #[must_use]
     pub fn match_weights(&self, method: MatchWeightMethod) -> UnitWeightSet {
-        match_weights_from_pairs(&self.pairs(), method)
+        match_weights_from_pairs(self.pairs(), method)
     }
 
     /// The pair weights of the pairs by `method`.
     #[must_use]
     pub fn pair_weights(&self, method: MatchWeightMethod) -> PairWeightSet {
-        pair_weights_from_pairs(&self.pairs(), method)
+        pair_weights_from_pairs(self.pairs(), method)
     }
 }
 
