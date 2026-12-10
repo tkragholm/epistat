@@ -20,7 +20,7 @@
 //! | module | kernels |
 //! |---|---|
 //! | [`lanes`] | sums, sums of a map and dot products over eight fixed lanes, and $A^\top x$ column by column |
-//! | [`math`] | `exp`, `ln`, `ln_1p`, `exp_m1`, `log1p_exp`, `expit` and the sine and cosine of an angle in turns, over a slice or one value |
+//! | [`math`] | `exp`, `ln`, `ln_1p`, `exp_m1`, `log1p_exp`, `expit` and the sine and cosine of an angle in turns, over a slice or one value; `pow`, the trigonometric and hyperbolic functions, `log2`, `log10` and `hypot` from a pinned `libm`, one value at a time |
 //! | [`finite`] | the position of the first value that is not finite, or fails a test |
 //! | [`signs`] | sums of values with signs from random bits, one lane per replicate |
 //! | [`tiles`] | the panel solve and trailing update of a tiled Cholesky factorisation |

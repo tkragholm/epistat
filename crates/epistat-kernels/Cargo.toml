@@ -23,6 +23,10 @@ test-levels = ["fearless_simd/force_support_fallback"]
 [dependencies]
 # Held to 1.2.x: the rounding of each level was checked against 1.2.0.
 fearless_simd = { version = "~1.2", default-features = false, features = ["std"] }
+# Pinned exactly: its bits are part of epistat's results, so an update is a
+# numerical change with its own changelog line. Without the `arch` feature
+# every function takes the portable path.
+libm = { version = "=0.2.16", default-features = false }
 
 [dev-dependencies]
 fearless_simd = { version = "~1.2", default-features = false, features = ["std", "force_support_fallback"] }
