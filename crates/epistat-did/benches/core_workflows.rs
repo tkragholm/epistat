@@ -1,9 +1,10 @@
 use criterion::{Criterion, Throughput, criterion_group, criterion_main};
-use epistat_core::{Bootstrap, Seed};
-use epistat_did::att_gt::{self, AttGtOptions, Estimator};
-use epistat_did::did_cc::{self, Assumption, CrossFitting, DidCcOptions};
-use epistat_did::two_period::{self, NuisanceOptions, TwoPeriodOptions};
-use epistat_did::{StaggeredPanel, TwoPeriodData};
+use epistat_core::{Bootstrap, CellFailure, Seed};
+use epistat_did::att_gt::{AttGt, CellEstimator, Comparison};
+use epistat_did::did_cc::Assumption;
+use epistat_did::engine::{StaggeredPanel, TwoPeriodData};
+use epistat_did::two_period::{NuisanceOptions, TwoPeriodEstimator};
+use epistat_did::{CrossFitting, DidCc, TwoPeriod};
 use epistat_linalg::MatRef;
 
 fn usize_to_f64(value: usize) -> f64 {
@@ -204,11 +205,8 @@ fn bench_drdid_panel(criterion: &mut Criterion) {
     group.throughput(Throughput::Elements(throughput));
     group.bench_function("20k_rows_6_covariates", |bencher| {
         let data = rows.panel();
-        let options = TwoPeriodOptions {
-            estimator: two_period::Estimator::DoublyRobust,
-            ..TwoPeriodOptions::default()
-        };
-        bencher.iter(|| two_period::estimate(&data, &options).expect("panel drdid"));
+        let options = TwoPeriod::new().estimator(TwoPeriodEstimator::DoublyRobust);
+        bencher.iter(|| options.fit_data(&data).expect("panel drdid"));
     });
     group.finish();
 }
@@ -220,10 +218,8 @@ fn bench_drdid_improved_repeated(criterion: &mut Criterion) {
     group.throughput(Throughput::Elements(throughput));
     group.bench_function("8k_per_period_3_covariates", |bencher| {
         let data = rows.repeated();
-        bencher.iter(|| {
-            two_period::estimate(&data, &TwoPeriodOptions::default())
-                .expect("improved repeated drdid")
-        });
+        let options = TwoPeriod::new();
+        bencher.iter(|| options.fit_data(&data).expect("improved repeated drdid"));
     });
     group.finish();
 }
@@ -236,15 +232,16 @@ fn bench_att_gt_dr(criterion: &mut Criterion) {
         .covariates(covariates)
         .build()
         .expect("repeated cross-sections");
-    let options = AttGtOptions {
-        estimator: Estimator::TraditionalDoublyRobust,
-        ..AttGtOptions::default()
-    };
+    // att_gt skips a cell it cannot estimate, where the estimator refuses
+    // one by default.
+    let options = AttGt::new(Comparison::NeverTreated)
+        .estimator(CellEstimator::TraditionalDoublyRobust)
+        .cells(CellFailure::Skip);
     let throughput = u64::try_from(n).expect("row count fits u64");
     let mut group = criterion.benchmark_group("att_gt_dr");
     group.throughput(Throughput::Elements(throughput));
     group.bench_function("8k_units_6_periods", |bencher| {
-        bencher.iter(|| att_gt::estimate(&panel, &options).expect("att_gt dr"));
+        bencher.iter(|| options.fit_data(&panel).expect("att_gt dr"));
     });
     group.finish();
 }
@@ -252,23 +249,13 @@ fn bench_att_gt_dr(criterion: &mut Criterion) {
 fn bench_did_cc(criterion: &mut Criterion) {
     let rows = build_did_cc_rows(4_000);
     let throughput = u64::try_from(rows.len()).expect("row count fits u64");
-    let options = |assumption| DidCcOptions {
-        assumption,
-        ..DidCcOptions::default()
-    };
-    let cross_fit = |assumption| DidCcOptions {
-        assumption,
-        nuisance: NuisanceOptions {
-            max_iterations: 1_000,
-            tolerance: 1e-6,
-            ..NuisanceOptions::default()
-        },
-        bootstrap: Some(Bootstrap::new(19, Seed(17_431))),
-        cross_fitting: Some(CrossFitting {
-            folds: 4,
-            seed: epistat_core::Seed(17),
-        }),
-        ..DidCcOptions::default()
+    let options = |assumption| DidCc::new().assumption(assumption);
+    let cross_fit = |assumption| {
+        DidCc::new()
+            .assumption(assumption)
+            .nuisance(NuisanceOptions::new().max_iterations(1_000).tolerance(1e-6))
+            .bootstrap(Bootstrap::new(19, Seed(17_431)))
+            .folds(CrossFitting::new(4, Seed(17)))
     };
     let cross_fit_rows = build_did_cc_rows(1_000);
     let (data, cross_fit_data) = (rows.repeated(), cross_fit_rows.repeated());
@@ -276,31 +263,40 @@ fn bench_did_cc(criterion: &mut Criterion) {
     group.throughput(Throughput::Elements(throughput));
 
     group.bench_function("robust_4k_per_cell", |bencher| {
-        bencher.iter(|| did_cc::estimate(&data, &options(Assumption::Robust)).expect("robust"));
+        bencher.iter(|| options(Assumption::Robust).fit_data(&data).expect("robust"));
     });
     group.bench_function("stationary_4k_per_cell", |bencher| {
         bencher.iter(|| {
-            did_cc::estimate(&data, &options(Assumption::Stationary)).expect("stationary")
+            options(Assumption::Stationary)
+                .fit_data(&data)
+                .expect("stationary")
         });
     });
     group.bench_function("hausman_4k_per_cell", |bencher| {
-        bencher.iter(|| did_cc::test(&data, &options(Assumption::Robust)).expect("hausman"));
+        bencher.iter(|| {
+            options(Assumption::Robust)
+                .test_data(&data)
+                .expect("hausman")
+        });
     });
     group.bench_function("robust_cross_fit_1k_per_cell", |bencher| {
         bencher.iter(|| {
-            did_cc::estimate(&cross_fit_data, &cross_fit(Assumption::Robust))
+            cross_fit(Assumption::Robust)
+                .fit_data(&cross_fit_data)
                 .expect("robust cross-fit")
         });
     });
     group.bench_function("stationary_cross_fit_1k_per_cell", |bencher| {
         bencher.iter(|| {
-            did_cc::estimate(&cross_fit_data, &cross_fit(Assumption::Stationary))
+            cross_fit(Assumption::Stationary)
+                .fit_data(&cross_fit_data)
                 .expect("stationary cross-fit")
         });
     });
     group.bench_function("hausman_cross_fit_1k_per_cell", |bencher| {
         bencher.iter(|| {
-            did_cc::test(&cross_fit_data, &cross_fit(Assumption::Robust))
+            cross_fit(Assumption::Robust)
+                .test_data(&cross_fit_data)
                 .expect("hausman cross-fit")
         });
     });

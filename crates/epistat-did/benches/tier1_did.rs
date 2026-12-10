@@ -37,8 +37,10 @@
 mod common;
 
 use common::{Lines, Rng, Table, Writer};
-use epistat_did::att_gt;
-use epistat_did::{DcdhOptions, StaggeredPanel, SwitchingPanel, TwfeOptions, TwfeSpec, dcdh, twfe};
+use epistat_core::CellFailure;
+use epistat_did::att_gt::{self, AttGt, Comparison};
+use epistat_did::engine::{StaggeredPanel, SwitchingPanel};
+use epistat_did::{Dcdh, Twfe, TwfeForm};
 
 const SEED: u64 = 20_261_208;
 const PERIODS: usize = 6;
@@ -134,17 +136,13 @@ fn twfe(n: usize) {
     let panel = StaggeredPanel::builder(&unit, &time, &first, t.col("y"))
         .build()
         .expect("panel");
-    let config = TwfeOptions {
-        spec: TwfeSpec::EventStudy {
-            reference: -1,
-            bins: Some((-5, 5)),
-        },
-        ..TwfeOptions::default()
-    };
-    let (times, result) =
-        common::timed(common::reps(), || twfe::fit(&panel, &config).expect("twfe"));
+    let config = Twfe::new().form(TwfeForm::EventStudy {
+        reference: -1,
+        bins: Some((-5, 5)),
+    });
+    let (times, result) = common::timed(common::reps(), || config.fit_data(&panel).expect("twfe"));
     let mut lines = Lines::default();
-    for term in &result.terms {
+    for term in result.terms() {
         let r = term.relative_period.unwrap_or(0);
         lines.push_opt(&format!("coef_rel{r}"), term.estimate.map(|e| e.estimate));
         lines.push_opt(&format!("se_rel{r}"), term.estimate.and_then(|e| e.se));
@@ -162,24 +160,17 @@ fn run_dcdh(n: usize, method: &str) {
     let panel = SwitchingPanel::builder(&unit, &period, &y, &d)
         .build()
         .expect("panel");
-    let config = DcdhOptions {
-        effects: 3,
-        placebo: 2,
-        trends_lin: method == "dcdh_trends_lin",
-        same_switchers: method == "dcdh_same_switchers",
-        less_conservative_se: method == "dcdh_less_conservative",
-        ..DcdhOptions::default()
-    };
+    let config = Dcdh::new()
+        .effects(3)
+        .placebo(2)
+        .trends_lin(method == "dcdh_trends_lin")
+        .same_switchers(method == "dcdh_same_switchers")
+        .less_conservative_se(method == "dcdh_less_conservative");
     let mut lines = Lines::default();
     if method == "dcdh_bootstrap" {
-        let options = DcdhOptions {
-            bootstrap: Some(epistat_core::Bootstrap::new(50, epistat_core::Seed(1))),
-            ..config
-        };
-        let (times, r) = common::timed(common::reps(), || {
-            dcdh::estimate(&panel, &options).expect("dcdh")
-        });
-        for e in &r.bootstrap.expect("bootstrap").effects {
+        let options = config.bootstrap(epistat_core::Bootstrap::new(50, epistat_core::Seed(1)));
+        let (times, r) = common::timed(common::reps(), || options.fit_data(&panel).expect("dcdh"));
+        for e in &r.bootstrap().expect("bootstrap").effects {
             lines.push(
                 &format!("est_effect{}", e.relative_period),
                 e.estimate.map_or(f64::NAN, |e| e.estimate),
@@ -192,21 +183,19 @@ fn run_dcdh(n: usize, method: &str) {
         common::finish(method, n, &times, &lines);
         return;
     }
-    let (times, r) = common::timed(common::reps(), || {
-        dcdh::estimate(&panel, &config).expect("dcdh")
-    });
+    let (times, r) = common::timed(common::reps(), || config.fit_data(&panel).expect("dcdh"));
     let rows = r
-        .effects
+        .effects()
         .iter()
         .map(|e| (format!("effect{}", e.relative_period), e))
         .chain(
-            r.placebos
+            r.placebos()
                 .iter()
                 .map(|e| (format!("placebo{}", -e.relative_period), e)),
         )
         .chain(std::iter::once((
             "average".to_string(),
-            &r.average_total_effect,
+            r.average_total_effect(),
         )));
     for (name, e) in rows {
         if e.estimate.is_none() && name == "average" {
@@ -276,30 +265,28 @@ fn main() {
         ))
         .build()
         .expect("panel");
+    // did skips a cell it cannot estimate; the estimator refuses one by
+    // default.
+    let spec = AttGt::new(Comparison::NeverTreated).cells(CellFailure::Skip);
     if let Some(aggregation) = aggregation {
-        let fit = att_gt::estimate(&panel, &att_gt::AttGtOptions::default()).expect("att_gt");
-        let options = att_gt::AggteOptions {
-            aggregation,
-            ..att_gt::AggteOptions::default()
-        };
+        let fit = spec.fit_data(&panel).expect("att_gt");
+        let options = att_gt::Aggregation::new(aggregation);
         let (times, summary) = common::timed(common::reps(), || {
             fit.aggregate(&options).expect("aggregate")
         });
         let mut lines = Lines::default();
-        for point in &summary.points {
+        for point in summary.points() {
             lines.push(&format!("att_{}", point.key), point.estimate.estimate);
             lines.push_opt(&format!("se_{}", point.key), point.estimate.se);
         }
-        if let Some(overall) = &summary.overall {
-            lines.push("att_overall", overall.estimate.estimate);
-            lines.push_opt("se_overall", overall.estimate.se);
+        if let Some(overall) = summary.overall() {
+            lines.push("att_overall", overall.estimate);
+            lines.push_opt("se_overall", overall.se);
         }
         common::finish(&method, n, &times, &lines);
         return;
     }
-    let (times, fit) = common::timed(common::reps(), || {
-        att_gt::estimate(&panel, &att_gt::AttGtOptions::default()).expect("att_gt")
-    });
+    let (times, fit) = common::timed(common::reps(), || spec.fit_data(&panel).expect("att_gt"));
     let estimates: Vec<(i64, i64, f64, f64)> = fit
         .cells()
         .iter()
