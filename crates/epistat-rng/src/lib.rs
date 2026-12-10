@@ -648,7 +648,7 @@ mod tests {
                     if i % 17 == 5 {
                         specials[i % specials.len()]
                     } else {
-                        (i as f64 * 0.37).sin() * 1e-3 * (1.0 + i as f64)
+                        math::sin(i as f64 * 0.37) * 1e-3 * (1.0 + i as f64)
                     }
                 })
                 .collect();

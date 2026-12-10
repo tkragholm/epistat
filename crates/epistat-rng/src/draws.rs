@@ -168,7 +168,7 @@ impl Stream {
     fn gamma_unchecked(&mut self, shape: f64, scale: f64) -> f64 {
         if shape < 1.0 {
             let u = (1.0_f64 - self.uniform()).max(f64::MIN_POSITIVE);
-            return self.gamma_unchecked(shape + 1.0, scale) * u.powf(1.0 / shape);
+            return self.gamma_unchecked(shape + 1.0, scale) * math::pow(u, 1.0 / shape);
         }
         let shape_minus_third = shape - (1.0 / 3.0);
         let coefficient = (1.0 / (9.0 * shape_minus_third)).sqrt();

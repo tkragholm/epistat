@@ -15,8 +15,8 @@ const K: f64 = 5.0;
 fn moments(sample: &[f64]) -> (f64, f64, f64, f64) {
     let n = sample.len() as f64;
     let mean = sample.iter().sum::<f64>() / n;
-    let m2 = sample.iter().map(|x| (x - mean).powi(2)).sum::<f64>() / n;
-    let m4 = sample.iter().map(|x| (x - mean).powi(4)).sum::<f64>() / n;
+    let m2 = sample.iter().map(|x| (x - mean) * (x - mean)).sum::<f64>() / n;
+    let m4 = sample.iter().map(|x| math::powi(x - mean, 4)).sum::<f64>() / n;
     let variance = m2 * n / (n - 1.0);
     (mean, (m2 / n).sqrt(), variance, ((m4 - m2 * m2) / n).sqrt())
 }
